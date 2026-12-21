@@ -173,12 +173,19 @@ func (c *Service) notifyChange(ctx context.Context) {
 	if c.closing.Load() {
 		return
 	}
-	if c.bumpDomain != nil {
-		c.bumpDomain(protocol.StampConnectors)
-	}
 	if c.syncSlices != nil {
 		c.syncSlices(ctx, protocol.SliceMaskCollab)
 	}
+}
+
+func (c *Service) notifyInMemoryChange(ctx context.Context) {
+	if c.closing.Load() {
+		return
+	}
+	if c.bumpDomain != nil {
+		c.bumpDomain(protocol.StampConnectors)
+	}
+	c.notifyChange(ctx)
 }
 
 func (c *Service) broadcastProgLocked() {
@@ -409,7 +416,7 @@ func (c *Service) Login(ctx context.Context, req protocol.ConnectorLoginInput) (
 	c.mu.Lock()
 	c.pairCodes[id] = code
 	c.mu.Unlock()
-	c.notifyChange(ctx)
+	c.notifyInMemoryChange(ctx)
 	return c.statusOf(ctx, id), nil
 }
 
@@ -462,7 +469,7 @@ func (c *Service) loginWeixin(ctx context.Context, req protocol.ConnectorLoginIn
 	c.mu.Unlock()
 	c.opMu.Unlock()
 
-	c.notifyChange(ctx)
+	c.notifyInMemoryChange(ctx)
 	c.waitWeixinMoment(ctx, attempt, progCh)
 	return c.statusOf(ctx, protocol.ConnectorIDWeixin), nil
 }

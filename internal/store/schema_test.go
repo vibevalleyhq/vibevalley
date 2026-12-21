@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"vibevalley.dev/vibevalley/internal/store"
+	"vibevalley.dev/vibevalley/pkg/agent/durable"
 	"vibevalley.dev/vibevalley/pkg/db"
 )
 
@@ -307,108 +308,28 @@ func TestVerifySchemaRejectsDriftedColumnAndMissingTable(t *testing.T) {
 	}
 }
 
-func TestAlpha18PreSpineUpgradeAndVacuumBackupRotation(t *testing.T) {
+func TestMigrationVacuumBackupRotation(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	dir := t.TempDir()
 	dbPath := filepath.Join(dir, "server.db")
 
-	// Seed a DB downgraded to exact pre-spine alpha.18 schema.
 	d, err := store.OpenAt(ctx, dbPath)
 	if err != nil {
 		t.Fatalf("OpenAt: %v", err)
 	}
 	_ = d.Close()
 
+	// Roll back migration 0015 so reopening triggers a pending forward migration and pre-migration VACUUM backup.
 	raw, err := db.OpenSQLiteFile(ctx, dbPath)
 	if err != nil {
 		t.Fatalf("raw open: %v", err)
 	}
-	downgradeSQL := `
-		PRAGMA foreign_keys = OFF;
-		DROP TABLE session_inbox;
-		DROP INDEX session_owner;
-		ALTER TABLE session DROP COLUMN crew_state;
-		ALTER TABLE session DROP COLUMN user_questions;
-		ALTER TABLE session RENAME COLUMN permission_mode TO pm_0013;
-		ALTER TABLE session ADD COLUMN permission_mode TEXT CHECK (permission_mode IS NULL OR permission_mode IN ('ask', 'acceptEdits', 'bypass', 'readOnly', 'plan'));
-		ALTER TABLE session DROP COLUMN pm_0013;
-		ALTER TABLE session DROP COLUMN owner_type;
-		ALTER TABLE session DROP COLUMN owner_id;
-		ALTER TABLE session DROP COLUMN mode;
-		ALTER TABLE session ADD COLUMN base TEXT;
-		ALTER TABLE session ADD COLUMN helper_mode TEXT;
-		DROP TABLE entity_link;
-		CREATE TABLE entity_link (
-			source_kind TEXT NOT NULL,
-			source_id TEXT NOT NULL,
-			kind TEXT NOT NULL,
-			target_kind TEXT NOT NULL,
-			target_id TEXT NOT NULL,
-			origin TEXT NOT NULL,
-			reason TEXT,
-			created_by TEXT NOT NULL,
-			created_at INTEGER NOT NULL,
-			PRIMARY KEY (source_kind, source_id, kind, target_kind, target_id)
-		);
-		DROP INDEX connector_outbox_waiting;
-		ALTER TABLE connector_outbox DROP COLUMN meta;
-		ALTER TABLE connector_outbox DROP COLUMN available_at;
-		CREATE INDEX connector_outbox_waiting ON connector_outbox (connector, state, seq);
-		ALTER TABLE issue DROP COLUMN refining;
-		ALTER TABLE issue_comment DROP COLUMN mentions;
-
-		CREATE TABLE channel_delivery (
-			id INTEGER PRIMARY KEY AUTOINCREMENT,
-			message_id TEXT NOT NULL,
-			channel_id TEXT NOT NULL,
-			recipient_kind TEXT NOT NULL,
-			recipient_id TEXT NOT NULL,
-			reason TEXT NOT NULL,
-			wakes BOOLEAN NOT NULL DEFAULT FALSE,
-			held_by TEXT,
-			status TEXT NOT NULL DEFAULT 'pending',
-			created_at INTEGER NOT NULL,
-			settled_at INTEGER
-		);
-		CREATE TABLE session_mailbox (
-			id INTEGER PRIMARY KEY AUTOINCREMENT,
-			session_id TEXT NOT NULL,
-			idempotency_key TEXT NOT NULL UNIQUE,
-			source TEXT NOT NULL,
-			source_message_id TEXT,
-			payload TEXT NOT NULL,
-			status TEXT NOT NULL,
-			created_at INTEGER NOT NULL,
-			updated_at INTEGER NOT NULL,
-			result TEXT,
-			locked_until INTEGER
-		);
-
-		INSERT INTO channel (id, type, is_default, created_at, name) VALUES ('general', 'channel', 1, 100, 'general');
-		INSERT INTO session (id, controller, role, name, profile, runtime, brief, cwd, policy, bindings, hired_at, runs, phase, departed, base, helper_mode)
-		VALUES
-			('orchestrator', 'daemon', 'orchestrator', 'Orch', 'main', 'claude', '', NULL, '{}', '[]', 100, 0, 'idle', 0, NULL, NULL),
-			('w1', 'user', NULL, 'W1', NULL, 'claude', '', '/tmp/ws', '{}', '[]', 100, 0, 'idle', 0, 'main', NULL),
-			('helper-1', 'issueBoard', 'worker', 'Helper', NULL, 'claude', '', NULL, '{}', '[]', 100, 0, 'idle', 0, NULL, 'drafting');
-		INSERT INTO entity_link (source_kind, source_id, kind, target_kind, target_id, origin, created_by, created_at)
-		VALUES ('issue', 'iss-1', 'helper_session', 'session', 'helper-1', 'explicit', 'user:self', 100);
-		INSERT INTO channel_delivery (message_id, channel_id, recipient_kind, recipient_id, reason, wakes, held_by, status, created_at, settled_at)
-		VALUES
-			('m1', 'general', 'agent', 'orchestrator', 'mention', 1, NULL, 'delivered', 1000, 1050),
-			('m2', 'general', 'user', 'user', 'direct', 0, NULL, 'pending', 2000, NULL);
-		INSERT INTO session_mailbox (session_id, idempotency_key, source, source_message_id, payload, status, created_at, updated_at, result, locked_until)
-		VALUES
-			('w1', 'mb-key-1', 'workspace_user', 'm3', '{"text":"hi"}', 'done', 3000, 3100, NULL, NULL),
-			('orchestrator', 'mb-key-2', 'channel_orchestrator', 'm4', '{"text":"ping"}', 'pending', 4000, 4000, NULL, NULL);
-		INSERT INTO connector_outbox (connector, message_id, body, state, created_at)
-		VALUES ('feishu', 'm1', 'hello', 'sent', 1000);
-		UPDATE session SET permission_mode = 'readOnly' WHERE id = 'w1';
-		DELETE FROM seaql_server_migrations WHERE version <> 'm20261203_000001_baseline';
-		PRAGMA foreign_keys = ON;
-	`
-	if err := raw.ExecScript(ctx, downgradeSQL); err != nil {
-		t.Fatalf("downgrade script: %v", err)
+	if err := raw.ExecScript(ctx, `
+		DROP TABLE project;
+		DELETE FROM seaql_server_migrations WHERE version = 'm20261221_000001_projects_table';
+	`); err != nil {
+		t.Fatalf("rollback 0015: %v", err)
 	}
 	_ = raw.Close()
 
@@ -423,25 +344,9 @@ func TestAlpha18PreSpineUpgradeAndVacuumBackupRotation(t *testing.T) {
 
 	upgraded, err := store.OpenAt(ctx, dbPath)
 	if err != nil {
-		t.Fatalf("upgrade alpha.18 DB failed: %v", err)
+		t.Fatalf("reopen after 0015 rollback failed: %v", err)
 	}
 	defer func() { _ = upgraded.Close() }()
-
-	var policy string
-	if err := upgraded.Pool().Reader().QueryRowVal(ctx, `SELECT permission_mode FROM session WHERE id = 'w1'`).Scan(&policy); err != nil || policy != "plan" {
-		t.Fatalf("expected legacy readOnly permission upgraded to 'plan', got %q (%v)", policy, err)
-	}
-	// Verify all migrated rows.
-	var inboxCount int64
-	_ = upgraded.Pool().Reader().QueryRowVal(ctx, `SELECT COUNT(*) FROM session_inbox`).Scan(&inboxCount)
-	if inboxCount != 4 {
-		t.Fatalf("expected 4 migrated session_inbox rows, got %d", inboxCount)
-	}
-	var helperMode string
-	_ = upgraded.Pool().Reader().QueryRowVal(ctx, `SELECT mode FROM session WHERE id = 'helper-1'`).Scan(&helperMode)
-	if helperMode != "draft" {
-		t.Fatalf("expected helper-1 mode='draft', got %q", helperMode)
-	}
 
 	// Verify backup rotated to keep 5 files and oldest evicted.
 	entries, _ := os.ReadDir(backupDir)
@@ -460,7 +365,7 @@ func TestAlpha18PreSpineUpgradeAndVacuumBackupRotation(t *testing.T) {
 	}
 }
 
-func TestDatabaseWALConcurrencyAndDurableStore(t *testing.T) {
+func TestDatabaseWALConcurrency(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	dir := t.TempDir()
@@ -470,98 +375,40 @@ func TestDatabaseWALConcurrencyAndDurableStore(t *testing.T) {
 	}
 	defer func() { _ = database.Close() }()
 
-	// Seed channel row, hold BEGIN IMMEDIATE write tx, verify 6 concurrent readers don't block.
+	// Seed channel row, hold active WriteTx, verify 6 concurrent readers don't block.
 	if err := database.Pool().ExecScript(ctx, `INSERT INTO channel (id, type, is_default, created_at, name) VALUES ('c1', 'channel', 1, 100, 'general');`); err != nil {
 		t.Fatalf("seed channel: %v", err)
 	}
-	wtx, err := database.BeginTx(ctx)
-	if err != nil {
-		t.Fatalf("BeginTx: %v", err)
-	}
-	if _, err := wtx.ExecVal(ctx, `INSERT INTO channel (id, type, is_default, created_at, name) VALUES ('c2', 'channel', 0, 200, 'pending')`); err != nil {
-		t.Fatalf("insert c2: %v", err)
-	}
-
-	start := time.Now()
-	var wg sync.WaitGroup
-	errs := make(chan error, 6)
-	for range 6 {
-		wg.Go(func() {
-			var cnt int64
-			if err := database.Pool().Reader().QueryRowVal(ctx, `SELECT COUNT(*) FROM channel`).Scan(&cnt); err != nil {
-				errs <- err
-				return
-			}
-			if cnt != 1 {
-				errs <- fmt.Errorf("expected 1 committed channel, got %d", cnt)
-			}
-		})
-	}
-	wg.Wait()
-	close(errs)
-	for err := range errs {
-		t.Fatalf("concurrent reader error: %v", err)
-	}
-	if time.Since(start) > time.Second {
-		t.Fatalf("WAL readers stalled: %v", time.Since(start))
-	}
-	if _, err := wtx.Commit(); err != nil {
-		t.Fatalf("commit: %v", err)
-	}
-
-	// DurableStore roundtrip across all 6 durable tables.
-	ds := database.Durable()
-	if err := ds.UpsertConversation(ctx, store.DurableConversationRecord{
-		ID: "conv-1", OwnerTaskID: "task-1", HeadSeq: 1, NextSeq: 2, MetadataJSON: "{}", CreatedAtMs: 100, UpdatedAtMs: 100,
+	if err := database.WriteTx(ctx, 0, nil, func(wtx *db.Tx) error {
+		if _, err := wtx.ExecVal(ctx, `INSERT INTO channel (id, type, is_default, created_at, name) VALUES ('c2', 'channel', 0, 200, 'pending')`); err != nil {
+			return err
+		}
+		start := time.Now()
+		var wg sync.WaitGroup
+		errs := make(chan error, 6)
+		for range 6 {
+			wg.Go(func() {
+				var cnt int64
+				if err := database.Pool().Reader().QueryRowVal(ctx, `SELECT COUNT(*) FROM channel`).Scan(&cnt); err != nil {
+					errs <- err
+					return
+				}
+				if cnt != 1 {
+					errs <- fmt.Errorf("expected 1 committed channel, got %d", cnt)
+				}
+			})
+		}
+		wg.Wait()
+		close(errs)
+		for err := range errs {
+			return fmt.Errorf("concurrent reader error: %w", err)
+		}
+		if time.Since(start) > time.Second {
+			return fmt.Errorf("WAL readers stalled: %v", time.Since(start))
+		}
+		return nil
 	}); err != nil {
-		t.Fatalf("UpsertConversation: %v", err)
-	}
-	conv, err := ds.GetConversation(ctx, "conv-1")
-	if err != nil || conv == nil || conv.OwnerTaskID != "task-1" {
-		t.Fatalf("GetConversation: %+v err=%v", conv, err)
-	}
-	if err := ds.AppendEntry(ctx, store.DurableEntryRecord{
-		ConversationID: "conv-1", Seq: 1, Kind: "message", PayloadJSON: `{"role":"user"}`, CreatedAtMs: 101,
-	}); err != nil {
-		t.Fatalf("AppendEntry: %v", err)
-	}
-	entries, err := ds.ListEntries(ctx, "conv-1", 0, 10)
-	if err != nil || len(entries) != 1 {
-		t.Fatalf("ListEntries: %+v err=%v", entries, err)
-	}
-	rev1, err := ds.PutDocumentCAS(ctx, store.DurableDocumentRecord{
-		ScopeKind: "global", ScopeID: "s1", DocKind: "state", StateJSON: `{"v":1}`, UpdatedAtMs: 102,
-	}, 0)
-	if err != nil || rev1 != 1 {
-		t.Fatalf("PutDocumentCAS insert: rev=%d err=%v", rev1, err)
-	}
-	if _, err := ds.PutDocumentCAS(ctx, store.DurableDocumentRecord{
-		ScopeKind: "global", ScopeID: "s1", DocKind: "state", StateJSON: `{"v":2}`, UpdatedAtMs: 103,
-	}, 99); !store.IsRevisionConflict(err) {
-		t.Fatalf("expected revision conflict, got %v", err)
-	}
-	if err := ds.UpsertSubmission(ctx, store.DurableSubmissionRecord{
-		ID: "sub-1", ConversationID: "conv-1", RequestID: "req-1", Kind: "turn", Status: "queued",
-		PayloadJSON: "{}", ResultJSON: "{}", CreatedAtMs: 104, UpdatedAtMs: 104,
-	}); err != nil {
-		t.Fatalf("UpsertSubmission: %v", err)
-	}
-	if err := ds.UpsertTask(ctx, store.DurableTaskRecord{
-		ID: "task-1", ConversationID: "conv-1", Kind: "agent", IsModelTask: true, Status: "running",
-		RestartLimit: 5, CheckpointJSON: "{}", WaitTaskIDsJSON: "[]", MemoJSON: "{}", ResultJSON: "{}",
-		CreatedAtMs: 105, UpdatedAtMs: 105,
-	}); err != nil {
-		t.Fatalf("UpsertTask: %v", err)
-	}
-	if err := ds.InsertSignal(ctx, store.DurableSignalRecord{
-		ID: "sig-1", InsertSeq: 1, TaskID: "task-1", SignalName: "steer", SignalKey: "k1",
-		PayloadJSON: "{}", CreatedAtMs: 106,
-	}); err != nil {
-		t.Fatalf("InsertSignal: %v", err)
-	}
-	ok, err := ds.ConsumeSignal(ctx, "sig-1", 107)
-	if err != nil || !ok {
-		t.Fatalf("ConsumeSignal: ok=%v err=%v", ok, err)
+		t.Fatalf("WriteTx WAL concurrency: %v", err)
 	}
 }
 
@@ -600,9 +447,12 @@ func TestSqlcSchemaMatchesLiveMigratedDB(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListExistingTables(sqlc): %v", err)
 	}
-	// Exclude SeaORM migration history tables from migrated DB comparison.
+	// Exclude migration history tables and the 6 durable_* tables owned by pkg/agent/durable (not sqlc).
 	delete(migTables, store.ServerMigrationsTable)
 	delete(migTables, store.DurableMigrationsTable)
+	for _, dt := range durable.AllDurableTables() {
+		delete(migTables, dt.TableName())
+	}
 
 	if len(migTables) != len(sqlcTables) {
 		t.Fatalf("table count mismatch: migrated=%d schema.sql=%d", len(migTables), len(sqlcTables))

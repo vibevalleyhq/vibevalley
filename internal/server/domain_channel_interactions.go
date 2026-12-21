@@ -7,6 +7,7 @@ import (
 
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/store"
+	"vibevalley.dev/vibevalley/pkg/db"
 )
 
 // ReactionSet toggles a reaction emoji on a message.
@@ -58,16 +59,10 @@ func (c *channelService) ReactionSet(ctx context.Context, req protocol.ReactionS
 	msg.Reactions = nextReactions
 	raw, _ := json.Marshal(msg.Reactions)
 	s := string(raw)
-	tx, err := c.beginTx(ctx)
-	if err != nil {
-		return protocol.ChatMessage{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
-	}
-	defer func() { _ = tx.Rollback() }()
-	rev, _ := c.chRepo.BumpRevisionInTx(ctx, tx, row.ChannelID)
-	if err := c.chRepo.SetReactionsInTx(ctx, tx, req.Id, &s, rev); err != nil {
-		return protocol.ChatMessage{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
-	}
-	if _, err := tx.Commit(); err != nil {
+	if err := c.chRepo.WriteTx(ctx, protocol.SliceMaskCollab, []protocol.DomainStampKind{protocol.StampChannels}, func(tx *db.Tx) error {
+		rev, _ := c.chRepo.BumpRevisionInTx(ctx, tx, row.ChannelID)
+		return c.chRepo.SetReactionsInTx(ctx, tx, req.Id, &s, rev)
+	}); err != nil {
 		return protocol.ChatMessage{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
 	c.notifySlices(ctx, protocol.SliceMaskCollab)
@@ -91,16 +86,10 @@ func (c *channelService) PinSet(ctx context.Context, req protocol.ChannelPinSetI
 		now := c.nowMS()
 		pinAt = &now
 	}
-	tx, err := c.beginTx(ctx)
-	if err != nil {
-		return protocol.ChatMessage{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
-	}
-	defer func() { _ = tx.Rollback() }()
-	rev, _ := c.chRepo.BumpRevisionInTx(ctx, tx, row.ChannelID)
-	if err := c.chRepo.SetPinnedInTx(ctx, tx, req.Id, pinAt, rev); err != nil {
-		return protocol.ChatMessage{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
-	}
-	if _, err := tx.Commit(); err != nil {
+	if err := c.chRepo.WriteTx(ctx, protocol.SliceMaskCollab, []protocol.DomainStampKind{protocol.StampChannels}, func(tx *db.Tx) error {
+		rev, _ := c.chRepo.BumpRevisionInTx(ctx, tx, row.ChannelID)
+		return c.chRepo.SetPinnedInTx(ctx, tx, req.Id, pinAt, rev)
+	}); err != nil {
 		return protocol.ChatMessage{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
 	updated, _ := c.chRepo.MessageByID(ctx, req.Id)
@@ -140,17 +129,11 @@ func (c *channelService) ThreadCreate(ctx context.Context, req protocol.ChannelT
 	if existing, _ := c.findChannel(ctx, id); existing != nil {
 		return id, nil
 	}
-	tx, err := c.beginTx(ctx)
-	if err != nil {
-		return "", protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
-	}
-	defer func() { _ = tx.Rollback() }()
-	if err := c.chRepo.CreateThreadInTx(ctx, tx, store.NewThread{
-		ID: id, RootID: row.ID, RootNumber: row.Number, ParentID: row.ChannelID, At: c.nowMS(),
+	if err := c.chRepo.WriteTx(ctx, protocol.SliceMaskCollab, []protocol.DomainStampKind{protocol.StampChannels}, func(tx *db.Tx) error {
+		return c.chRepo.CreateThreadInTx(ctx, tx, store.NewThread{
+			ID: id, RootID: row.ID, RootNumber: row.Number, ParentID: row.ChannelID, At: c.nowMS(),
+		})
 	}); err != nil {
-		return "", protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
-	}
-	if _, err := tx.Commit(); err != nil {
 		return "", protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
 	c.notifySlices(ctx, protocol.SliceMaskCollab)
@@ -171,15 +154,11 @@ func (c *channelService) ArchiveSet(ctx context.Context, req protocol.OnSet) *pr
 		now := c.nowMS()
 		at = &now
 	}
-	tx, err := c.beginTx(ctx)
-	if err != nil {
+	if err := c.chRepo.WriteTx(ctx, protocol.SliceMaskCollab|protocol.SliceMaskInbox, []protocol.DomainStampKind{protocol.StampChannels}, func(tx *db.Tx) error {
+		return c.chRepo.SetArchivedInTx(ctx, tx, req.Id, at)
+	}); err != nil {
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
-	defer func() { _ = tx.Rollback() }()
-	if err := c.chRepo.SetArchivedInTx(ctx, tx, req.Id, at); err != nil {
-		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
-	}
-	_, _ = tx.Commit()
 	c.notifySlices(ctx, protocol.SliceMaskCollab|protocol.SliceMaskInbox)
 	return nil
 }
@@ -189,15 +168,11 @@ func (c *channelService) NotifySet(ctx context.Context, req protocol.NotifyReque
 	if existing, _ := c.findChannel(ctx, req.Id); existing == nil {
 		return protocol.NewApiError(protocol.BizCodeChannelNotFound, "channel not found")
 	}
-	tx, err := c.beginTx(ctx)
-	if err != nil {
+	if err := c.chRepo.WriteTx(ctx, protocol.SliceMaskCollab, []protocol.DomainStampKind{protocol.StampChannels}, func(tx *db.Tx) error {
+		return c.chRepo.SetNotifyInTx(ctx, tx, req.Id, req.Notify)
+	}); err != nil {
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
-	defer func() { _ = tx.Rollback() }()
-	if err := c.chRepo.SetNotifyInTx(ctx, tx, req.Id, req.Notify); err != nil {
-		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
-	}
-	_, _ = tx.Commit()
 	c.notifySlices(ctx, protocol.SliceMaskCollab)
 	return nil
 }
@@ -214,7 +189,6 @@ func (c *channelService) MarkRead(ctx context.Context, req protocol.ChannelMarkR
 	if err := c.chRepo.SetReadCursor(ctx, who, req.Id, req.Number, c.nowMS()); err != nil {
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
-	c.bumpDomain.Bump(protocol.StampChannels)
 	c.notifySlices(ctx, protocol.SliceMaskCollab|protocol.SliceMaskInbox)
 	return nil
 }
@@ -229,16 +203,11 @@ func (c *channelService) MarkUnread(ctx context.Context, req protocol.ChannelMar
 		who = req.From.String()
 	}
 	before := max(req.Number-1, 0)
-	tx, err := c.beginTx(ctx)
-	if err != nil {
+	if err := c.chRepo.WriteTx(ctx, protocol.SliceMaskCollab|protocol.SliceMaskInbox, []protocol.DomainStampKind{protocol.StampChannels}, func(tx *db.Tx) error {
+		return c.chRepo.MarkUnreadInTx(ctx, tx, who, req.Id, before, c.nowMS())
+	}); err != nil {
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
-	defer func() { _ = tx.Rollback() }()
-	if err := c.chRepo.MarkUnreadInTx(ctx, tx, who, req.Id, before, c.nowMS()); err != nil {
-		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
-	}
-	_, _ = tx.Commit()
-	c.bumpDomain.Bump(protocol.StampChannels)
 	c.notifySlices(ctx, protocol.SliceMaskCollab|protocol.SliceMaskInbox)
 	return nil
 }

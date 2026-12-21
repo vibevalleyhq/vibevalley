@@ -1,6 +1,7 @@
 package feed
 
 import (
+	"context"
 	"sync"
 	"testing"
 
@@ -113,5 +114,41 @@ func TestStateFeedDomainStampsAtomicAndDirtyOps(t *testing.T) {
 	mask := f.TakeDirty()
 	if !mask.Contains(protocol.SliceKindOps) {
 		t.Fatalf("expected BumpDomain to mark SliceMaskOps dirty, got mask=%d", mask)
+	}
+}
+
+func TestStateFeedFlushSyncClearsDirtyBitsAndPreservesConcurrentWrites(t *testing.T) {
+	f := NewStateFeed()
+	defer f.Close()
+
+	// Without a bound flusher, FlushSync must not clear dirty bits.
+	f.MarkDirty(protocol.SliceMaskBoard | protocol.SliceMaskOps)
+	f.FlushSync(context.Background(), protocol.SliceMaskBoard)
+	if got := f.TakeDirty(); got != (protocol.SliceMaskBoard | protocol.SliceMaskOps) {
+		t.Fatalf("FlushSync without flusher cleared dirty bits: got=%d", got)
+	}
+
+	// With a bound flusher, FlushSync clears only the flushed bits so TakeDirty will not double-project.
+	var flushed []protocol.SliceMask
+	f.BindFlusher(func(_ context.Context, mask protocol.SliceMask) {
+		flushed = append(flushed, mask)
+	})
+	f.MarkDirty(protocol.SliceMaskBoard | protocol.SliceMaskOps)
+	f.FlushSync(context.Background(), protocol.SliceMaskBoard)
+	if len(flushed) != 1 || flushed[0] != protocol.SliceMaskBoard {
+		t.Fatalf("unexpected flushed masks: %v", flushed)
+	}
+	if rem := f.TakeDirty(); rem != protocol.SliceMaskOps {
+		t.Fatalf("expected only SliceMaskOps to remain dirty after FlushSync(Board), got=%d", rem)
+	}
+
+	// Concurrent MarkDirty during FlushSync must be preserved for the next flush.
+	f.BindFlusher(func(_ context.Context, mask protocol.SliceMask) {
+		f.MarkDirty(protocol.SliceMaskBoard)
+	})
+	f.MarkDirty(protocol.SliceMaskBoard)
+	f.FlushSync(context.Background(), protocol.SliceMaskBoard)
+	if rem := f.TakeDirty(); rem != protocol.SliceMaskBoard {
+		t.Fatalf("expected concurrent dirty bit during FlushSync to be preserved, got=%d", rem)
 	}
 }

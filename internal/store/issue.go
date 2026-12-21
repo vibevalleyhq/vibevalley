@@ -733,6 +733,14 @@ func (s *IssueRepo) CountByEffectiveStatus(ctx context.Context) (map[protocol.Is
 // RepairDriftedStatus reconciles persisted status columns on closed rows whose
 // delivered/canceled/closed_at metadata drifted from status.
 func (s *IssueRepo) RepairDriftedStatus(ctx context.Context) (int64, error) {
-	n, err := sqliteQ(s.db.writer()).IssueRepairDriftedStatus(ctx)
-	return n, wrapErr("issue.repair_drifted_status", err)
+	var n int64
+	err := s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
+		cnt, err := sqliteQ(tx).IssueRepairDriftedStatus(ctx)
+		if err != nil {
+			return wrapErr("issue.repair_drifted_status", err)
+		}
+		n = cnt
+		return nil
+	})
+	return n, err
 }

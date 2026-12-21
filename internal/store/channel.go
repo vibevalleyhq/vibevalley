@@ -46,6 +46,11 @@ func newChannelRepo(d *Database) *ChannelRepo {
 	return &ChannelRepo{db: d}
 }
 
+// WriteTx executes fn inside a tracked write transaction on the shared database pool.
+func (s *ChannelRepo) WriteTx(ctx context.Context, mask protocol.SliceMask, stamps []protocol.DomainStampKind, fn func(tx *db.Tx) error) error {
+	return s.db.WriteTx(ctx, mask, stamps, fn)
+}
+
 func channelBoolInt(b bool) int64 {
 	if b {
 		return 1
@@ -180,22 +185,21 @@ func (s *ChannelRepo) UpdateChannelInTx(ctx context.Context, tx *db.Tx, id strin
 }
 
 func (s *ChannelRepo) SetResidentSession(ctx context.Context, id string, sessionID *string, at int64) error {
-	err := sqliteQ(s.db.writer()).ChannelSetResidentSession(ctx, sqlitegen.ChannelSetResidentSessionParams{
-		ResidentSessionID: nullString(sessionID),
-		UpdatedAt:         at,
-		ChannelID:         id,
+	return s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
+		return s.SetResidentSessionInTx(ctx, tx, id, sessionID, at)
 	})
-	return wrapErr("channel.set_resident_session", err)
 }
 
 func (s *ChannelRepo) UpsertResidentSession(ctx context.Context, channelID, agentID, sessionID string, at int64) error {
-	err := sqliteQ(s.db.writer()).ChannelUpsertAgentBinding(ctx, sqlitegen.ChannelUpsertAgentBindingParams{
-		ChannelID:         channelID,
-		AgentID:           strings.TrimSpace(agentID),
-		ResidentSessionID: sql.NullString{String: strings.TrimSpace(sessionID), Valid: strings.TrimSpace(sessionID) != ""},
-		UpdatedAt:         at,
+	return s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
+		err := sqliteQ(tx).ChannelUpsertAgentBinding(ctx, sqlitegen.ChannelUpsertAgentBindingParams{
+			ChannelID:         channelID,
+			AgentID:           strings.TrimSpace(agentID),
+			ResidentSessionID: sql.NullString{String: strings.TrimSpace(sessionID), Valid: strings.TrimSpace(sessionID) != ""},
+			UpdatedAt:         at,
+		})
+		return wrapErr("channel.upsert_resident_session", err)
 	})
-	return wrapErr("channel.upsert_resident_session", err)
 }
 
 func (s *ChannelRepo) SetResidentSessionInTx(ctx context.Context, tx *db.Tx, id string, sessionID *string, at int64) error {
@@ -569,7 +573,9 @@ func setReadCursorOn(ctx context.Context, exec db.Executor, participant, channel
 }
 
 func (s *ChannelRepo) UpsertParticipant(ctx context.Context, p ParticipantRow) error {
-	return upsertDirectoryAndOptionalRoomOn(ctx, s.db.writer(), p)
+	return s.db.WriteTx(ctx, protocol.SliceMaskCollab, []protocol.DomainStampKind{protocol.StampChannels}, func(tx *db.Tx) error {
+		return upsertDirectoryAndOptionalRoomOn(ctx, tx, p)
+	})
 }
 
 func (s *ChannelRepo) UpsertParticipantInTx(ctx context.Context, tx *db.Tx, p ParticipantRow) error {
@@ -577,13 +583,15 @@ func (s *ChannelRepo) UpsertParticipantInTx(ctx context.Context, tx *db.Tx, p Pa
 }
 
 func (s *ChannelRepo) AddParticipant(ctx context.Context, id string, kind protocol.ActorKind, name string, at int64) error {
-	err := sqliteQ(s.db.writer()).ChannelAddParticipant(ctx, sqlitegen.ChannelAddParticipantParams{
-		ParticipantID: id,
-		Kind:          string(kind),
-		Name:          name,
-		JoinedAt:      at,
+	return s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
+		err := sqliteQ(tx).ChannelAddParticipant(ctx, sqlitegen.ChannelAddParticipantParams{
+			ParticipantID: id,
+			Kind:          string(kind),
+			Name:          name,
+			JoinedAt:      at,
+		})
+		return wrapErr("channel.add_participant", err)
 	})
-	return wrapErr("channel.add_participant", err)
 }
 
 func (s *ChannelRepo) Participants(ctx context.Context) ([]ParticipantRow, error) {
@@ -611,7 +619,9 @@ func (s *ChannelRepo) ParticipantLeftInTx(ctx context.Context, tx *db.Tx, id str
 }
 
 func (s *ChannelRepo) AddMember(ctx context.Context, channelID, participant string, from int64) error {
-	return addMemberOn(ctx, s.db.writer(), channelID, participant, from, false)
+	return s.db.WriteTx(ctx, protocol.SliceMaskCollab, []protocol.DomainStampKind{protocol.StampChannels}, func(tx *db.Tx) error {
+		return addMemberOn(ctx, tx, channelID, participant, from, false)
+	})
 }
 
 func (s *ChannelRepo) AddMemberInTx(ctx context.Context, tx *db.Tx, channelID, participant string, from int64, isHome bool) error {
@@ -647,7 +657,9 @@ func (s *ChannelRepo) DeleteMentionsForMessageInTx(ctx context.Context, tx *db.T
 }
 
 func (s *ChannelRepo) SetReadCursor(ctx context.Context, participant, channelID string, upto, at int64) error {
-	return setReadCursorOn(ctx, s.db.writer(), participant, channelID, upto, at)
+	return s.db.WriteTx(ctx, protocol.SliceMaskCollab|protocol.SliceMaskInbox, []protocol.DomainStampKind{protocol.StampChannels}, func(tx *db.Tx) error {
+		return setReadCursorOn(ctx, tx, participant, channelID, upto, at)
+	})
 }
 
 func (s *ChannelRepo) SetReadCursorInTx(ctx context.Context, tx *db.Tx, participant, channelID string, upto, at int64) error {

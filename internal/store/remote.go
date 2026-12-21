@@ -62,20 +62,20 @@ func (r remoteDeviceRow) toSummary() (protocol.RemoteDeviceSummary, error) {
 }
 
 func (s *RemoteRepo) InsertDevice(ctx context.Context, device protocol.RemoteDeviceSummary, tokenHash string) error {
-	exec := s.db.writer()
-	var err error
-	err = sqliteQ(exec).RemoteInsertDevice(ctx, sqlitegen.RemoteInsertDeviceParams{
-		ID:         device.Id,
-		Name:       device.Name,
-		Platform:   string(device.Platform),
-		TokenHash:  tokenHash,
-		Scope:      device.Scope,
-		CreatedAt:  device.CreatedAt,
-		LastSeenAt: nullInt64(device.LastSeenAt),
-		ExpiresAt:  nullInt64(device.ExpiresAt),
-		RevokedAt:  nullInt64(device.RevokedAt),
+	return s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
+		err := sqliteQ(tx).RemoteInsertDevice(ctx, sqlitegen.RemoteInsertDeviceParams{
+			ID:         device.Id,
+			Name:       device.Name,
+			Platform:   string(device.Platform),
+			TokenHash:  tokenHash,
+			Scope:      device.Scope,
+			CreatedAt:  device.CreatedAt,
+			LastSeenAt: nullInt64(device.LastSeenAt),
+			ExpiresAt:  nullInt64(device.ExpiresAt),
+			RevokedAt:  nullInt64(device.RevokedAt),
+		})
+		return wrapErr("remote.insert_device", err)
 	})
-	return wrapErr("remote.insert_device", err)
 }
 
 func (s *RemoteRepo) FindDeviceByTokenHash(ctx context.Context, tokenHash string) (*protocol.RemoteDeviceSummary, error) {
@@ -152,55 +152,61 @@ func (s *RemoteRepo) ListDevices(ctx context.Context) ([]protocol.RemoteDeviceSu
 }
 
 func (s *RemoteRepo) TouchDeviceLastSeen(ctx context.Context, id string, at int64) error {
-	exec := s.db.writer()
 	ts := sql.NullInt64{Int64: at, Valid: true}
-	var err error
-	err = sqliteQ(exec).RemoteTouchDeviceLastSeen(ctx, sqlitegen.RemoteTouchDeviceLastSeenParams{
-		LastSeenAt: ts,
-		ID:         id,
+	return s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
+		err := sqliteQ(tx).RemoteTouchDeviceLastSeen(ctx, sqlitegen.RemoteTouchDeviceLastSeenParams{
+			LastSeenAt: ts,
+			ID:         id,
+		})
+		return wrapErr("remote.touch_last_seen", err)
 	})
-	return wrapErr("remote.touch_last_seen", err)
 }
 
 func (s *RemoteRepo) RotateDeviceToken(ctx context.Context, id, newTokenHash string, newExpiresAt, at int64) (*protocol.RemoteDeviceSummary, error) {
-	res, _, err := db.RunTx(ctx, s.db.Pool(), func(tx *db.Tx) (*protocol.RemoteDeviceSummary, error) {
+	var res *protocol.RemoteDeviceSummary
+	err := s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
 		device, err := findRemoteDeviceByID(ctx, tx, id)
 		if err != nil || device == nil || device.RevokedAt != nil {
-			return nil, err
+			return err
 		}
 		exp := sql.NullInt64{Int64: newExpiresAt, Valid: true}
 		seen := sql.NullInt64{Int64: at, Valid: true}
-		err = sqliteQ(tx).RemoteRotateDeviceToken(ctx, sqlitegen.RemoteRotateDeviceTokenParams{
+		if err := sqliteQ(tx).RemoteRotateDeviceToken(ctx, sqlitegen.RemoteRotateDeviceTokenParams{
 			TokenHash:  newTokenHash,
 			ExpiresAt:  exp,
 			LastSeenAt: seen,
 			ID:         id,
-		})
-		if err != nil {
-			return nil, wrapErr("remote.rotate_token", err)
+		}); err != nil {
+			return wrapErr("remote.rotate_token", err)
 		}
-		return findRemoteDeviceByID(ctx, tx, id)
+		updated, err := findRemoteDeviceByID(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		res = updated
+		return nil
 	})
 	return res, err
 }
 
 func (s *RemoteRepo) RevokeDevice(ctx context.Context, id string, at int64) (bool, error) {
-	res, _, err := db.RunTx(ctx, s.db.Pool(), func(tx *db.Tx) (bool, error) {
+	var found bool
+	err := s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
 		device, err := findRemoteDeviceByID(ctx, tx, id)
 		if err != nil || device == nil {
-			return false, err
+			return err
 		}
 		if device.RevokedAt == nil {
 			revoked := sql.NullInt64{Int64: at, Valid: true}
-			err = sqliteQ(tx).RemoteRevokeDevice(ctx, sqlitegen.RemoteRevokeDeviceParams{
+			if err := sqliteQ(tx).RemoteRevokeDevice(ctx, sqlitegen.RemoteRevokeDeviceParams{
 				RevokedAt: revoked,
 				ID:        id,
-			})
-			if err != nil {
-				return false, wrapErr("remote.revoke_device", err)
+			}); err != nil {
+				return wrapErr("remote.revoke_device", err)
 			}
 		}
-		return true, nil
+		found = true
+		return nil
 	})
-	return res, err
+	return found, err
 }

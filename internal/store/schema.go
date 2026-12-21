@@ -4,10 +4,13 @@
 // agent tables) and internal row structures are kept private inside internal/store.
 package store
 
-import "vibevalley.dev/vibevalley/pkg/db"
+import (
+	"vibevalley.dev/vibevalley/pkg/agent/durable"
+	"vibevalley.dev/vibevalley/pkg/db"
+)
 
 // SchemaTable is the exhaustive catalog of every server & kit SQL table in server.db
-// (excluding the 6 durable_* tables, which live in DurableTable).
+// (excluding the 6 durable_* tables owned by pkg/agent/durable).
 type SchemaTable uint8
 
 const (
@@ -161,49 +164,7 @@ func (t SchemaTable) TableName() string {
 	}
 }
 
-// DurableTable is the exhaustive catalog of all 6 durable agent execution tables.
-type DurableTable uint8
-
-const (
-	DurableConversation DurableTable = iota
-	DurableDocument
-	DurableEntry
-	DurableSignal
-	DurableSubmission
-	DurableTask
-)
-
-// AllDurableTables lists all 6 durable execution tables.
-var AllDurableTables = []DurableTable{
-	DurableConversation,
-	DurableDocument,
-	DurableEntry,
-	DurableSignal,
-	DurableSubmission,
-	DurableTask,
-}
-
-// TableName returns the canonical SQL table name.
-func (t DurableTable) TableName() string {
-	switch t {
-	case DurableConversation:
-		return "durable_conversation"
-	case DurableDocument:
-		return "durable_document"
-	case DurableEntry:
-		return "durable_entry"
-	case DurableSignal:
-		return "durable_signal"
-	case DurableSubmission:
-		return "durable_submission"
-	case DurableTask:
-		return "durable_task"
-	default:
-		return ""
-	}
-}
-
-// Private table definitions (exact column order & names matching crates/store-sql + v/db + v/agent).
+// Private table definitions (exact column order & names matching server.db schema).
 // Kept unexported so DB table schemas never leak outside internal/store.
 var (
 	tblAttachment = db.ExpectedTable{
@@ -427,46 +388,6 @@ var (
 		Columns: []string{"name", "last_number"},
 	}
 
-	// 6 durable agent tables (v/agent/src/durable/entities/).
-	tblDurableConversation = db.ExpectedTable{
-		Name: "durable_conversation",
-		Columns: []string{
-			"id", "owner_task_id", "parent_id", "fork_entry_seq", "head_seq",
-			"next_seq", "provider_affinity", "metadata_json", "created_at_ms", "updated_at_ms",
-		},
-	}
-	tblDurableDocument = db.ExpectedTable{
-		Name:    "durable_document",
-		Columns: []string{"scope_kind", "scope_id", "doc_kind", "rev", "state_json", "updated_at_ms"},
-	}
-	tblDurableEntry = db.ExpectedTable{
-		Name:    "durable_entry",
-		Columns: []string{"conversation_id", "seq", "kind", "payload_json", "created_at_ms"},
-	}
-	tblDurableSignal = db.ExpectedTable{
-		Name: "durable_signal",
-		Columns: []string{
-			"id", "insert_seq", "task_id", "signal_name", "signal_key",
-			"payload_json", "consumed", "consumed_at_ms", "created_at_ms",
-		},
-	}
-	tblDurableSubmission = db.ExpectedTable{
-		Name: "durable_submission",
-		Columns: []string{
-			"id", "conversation_id", "request_id", "kind", "status",
-			"payload_json", "notify_task_id", "result_json", "created_at_ms", "updated_at_ms",
-		},
-	}
-	tblDurableTask = db.ExpectedTable{
-		Name: "durable_task",
-		Columns: []string{
-			"id", "conversation_id", "owner_task_id", "dedup_key", "kind",
-			"is_model_task", "status", "terminal_reason", "restart_count", "restart_limit",
-			"phase_name", "checkpoint_json", "wake_until_ms", "wait_mode",
-			"wait_task_ids_json", "wait_signal_name", "memo_json", "result_json",
-			"error_text", "created_at_ms", "updated_at_ms",
-		},
-	}
 	tblDomainKV = db.ExpectedTable{
 		Name:    "domain_kv",
 		Columns: []string{"namespace", "key", "value_json", "updated_at"},
@@ -540,12 +461,12 @@ var kitTableDefs = []db.ExpectedTable{
 }
 
 var durableTableDefs = []db.ExpectedTable{
-	tblDurableConversation,
-	tblDurableDocument,
-	tblDurableEntry,
-	tblDurableSignal,
-	tblDurableSubmission,
-	tblDurableTask,
+	durable.ConversationTableDef.Expected(),
+	durable.DocumentTableDef.Expected(),
+	durable.EntryTableDef.Expected(),
+	durable.SignalTableDef.Expected(),
+	durable.SubmissionTableDef.Expected(),
+	durable.TaskTableDef.Expected(),
 }
 
 // ExpectedFullSchema returns ExpectedTable descriptors for all 38 tables

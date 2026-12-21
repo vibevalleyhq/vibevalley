@@ -8,8 +8,8 @@ import (
 	"vibevalley.dev/vibevalley/pkg/db"
 )
 
-// Store is the single pure-persistence root bundling Database and all domain repos
-// plus the 6-table DurableStore.
+// Store is the single pure-persistence root bundling Database and all domain repos.
+// The 6 durable_* execution tables on the shared SQLite pool are owned exclusively by pkg/agent/durable.
 type Store struct {
 	Database  *Database
 	Outbox    *OutboxRepo
@@ -28,7 +28,6 @@ type Store struct {
 	Remote    *RemoteRepo
 	KV        *KVRepo
 	User      *UserRepo
-	Durable   *DurableStore
 }
 
 // NewStore builds a Store over an existing Database.
@@ -51,7 +50,6 @@ func NewStore(d *Database) *Store {
 		Remote:    newRemoteRepo(d),
 		KV:        newKVRepo(d),
 		User:      newUserRepo(d),
-		Durable:   d.Durable(),
 	}
 }
 
@@ -109,10 +107,6 @@ func (s *Store) Metrics() *db.QueryMetrics { return s.Database.Metrics() }
 
 func (s *Store) NextSeq(ctx context.Context, name string, atLeast int64) (int64, error) {
 	return s.Database.NextSeq(ctx, name, atLeast)
-}
-
-func (s *Store) BeginTx(ctx context.Context) (*db.Tx, error) {
-	return s.Database.BeginTx(ctx)
 }
 
 func (s *Store) BeginReadTx(ctx context.Context) (*db.Tx, error) {
@@ -282,52 +276,17 @@ func (s *Store) UpdateNoteMeta(ctx context.Context, update NoteMetaUpdate) error
 	})
 }
 
-// IssueForSession resolves the Issue owned by a worker, drafting, or readonly helper session:
-// 1. O(1) PK lookup on session.(owner_type, owner_id) (canonical spine)
-// 2. Fallback narrow SQL prefilter for unbackfilled fixture rows.
+// IssueForSession resolves the Issue owned by a worker, drafting, or readonly helper session
+// via O(1) PK lookup on session.(owner_type, owner_id).
 func (s *Store) IssueForSession(ctx context.Context, sessionID string) (*protocol.Issue, error) {
 	owner, err := s.Session.OwnerOf(ctx, sessionID)
 	if err != nil {
 		return nil, err
 	}
-	if owner != nil && owner.OwnerType == "issue" {
-		iss, err := s.Issue.Get(ctx, owner.OwnerID)
-		if err != nil {
-			return nil, err
-		}
-		if iss != nil {
-			return iss, nil
-		}
+	if owner == nil || owner.OwnerType != "issue" {
+		return nil, nil
 	}
-
-	exec := s.Database.reader()
-	var candidateIDs []string
-	pattern := `"` + sessionID + `"`
-	candidateIDs, err = sqliteQ(exec).ServiceFindIssueIDsBySessionPattern(ctx, pattern)
-	if err != nil {
-		return nil, wrapErr("service.issue_for_session", err)
-	}
-
-	for _, cid := range candidateIDs {
-		cand, err := s.Issue.Get(ctx, cid)
-		if err != nil {
-			return nil, err
-		}
-		if cand == nil {
-			continue
-		}
-		for _, a := range cand.Assignments {
-			for _, e := range a.Executions {
-				if e.Session == sessionID {
-					return cand, nil
-				}
-			}
-		}
-		if cand.Refining != nil && cand.Refining.Session == sessionID {
-			return cand, nil
-		}
-	}
-	return nil, nil
+	return s.Issue.Get(ctx, owner.OwnerID)
 }
 
 // SessionsForIssues loads only the sessions needed to derive a single issue (and its descendants):
@@ -389,22 +348,21 @@ func (s *Store) SeedForTest(ctx context.Context, issues []protocol.Issue, sessio
 		if err := s.Issue.PutBatch(ctx, issues); err != nil {
 			return err
 		}
-		_, _, err := db.RunTx(ctx, s.Database.Pool(), func(tx *db.Tx) (struct{}, error) {
+		if err := s.Database.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
 			for _, iss := range issues {
 				if len(iss.Relations) > 0 {
 					if err := replaceIssueRelationsConn(ctx, tx, iss.Id, iss.Relations, "user:self", iss.CreatedAt); err != nil {
-						return struct{}{}, err
+						return err
 					}
 				}
 				if iss.Repo != nil {
 					if err := syncPrimaryProjectConn(ctx, tx, protocol.EntityRef{Kind: protocol.EntityKindIssue, ID: iss.Id}, iss.Repo, "user:self", iss.CreatedAt); err != nil {
-						return struct{}{}, err
+						return err
 					}
 				}
 			}
-			return struct{}{}, nil
-		})
-		if err != nil {
+			return nil
+		}); err != nil {
 			return err
 		}
 	}

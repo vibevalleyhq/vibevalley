@@ -153,85 +153,80 @@ func pullRowsToRecords(rows []pullRow) ([]PullRecord, error) {
 }
 
 func (s *PullRepo) Upsert(ctx context.Context, input UpsertPullInput) (PullRecord, error) {
-	exec := s.db.writer()
 	id := newUUIDv7()
-	var (
-		row pullRow
-		err error
-	)
-	r, e := sqliteQ(exec).PullUpsert(ctx, sqlitegen.PullUpsertParams{
-		ID:        id,
-		Platform:  string(input.Platform),
-		Repo:      input.Repo,
-		Number:    input.Number,
-		Url:       input.URL,
-		Branch:    input.Branch,
-		Base:      input.Base,
-		State:     string(input.State),
-		IssueID:   nullString(input.IssueID),
-		CreatedAt: input.At,
-		UpdatedAt: input.At,
-	})
-	err = e
-	if err == nil {
+	var row pullRow
+	err := s.db.WriteTx(ctx, protocol.SliceMaskBoard, []protocol.DomainStampKind{protocol.StampIssues}, func(tx *db.Tx) error {
+		r, err := sqliteQ(tx).PullUpsert(ctx, sqlitegen.PullUpsertParams{
+			ID:        id,
+			Platform:  string(input.Platform),
+			Repo:      input.Repo,
+			Number:    input.Number,
+			Url:       input.URL,
+			Branch:    input.Branch,
+			Base:      input.Base,
+			State:     string(input.State),
+			IssueID:   nullString(input.IssueID),
+			CreatedAt: input.At,
+			UpdatedAt: input.At,
+		})
+		if db.IsNotFound(err) {
+			return errCustom("pull.upsert returned no row")
+		}
+		if err != nil {
+			return wrapErr("pull.upsert", err)
+		}
 		row = pullRowFromSQLite(r)
-	}
-	if db.IsNotFound(err) {
-		return PullRecord{}, errCustom("pull.upsert returned no row")
-	}
+		return nil
+	})
 	if err != nil {
-		return PullRecord{}, wrapErr("pull.upsert", err)
+		return PullRecord{}, err
 	}
-	s.db.notifyDomainDirty(protocol.SliceMaskBoard, protocol.StampIssues)
 	return row.toRecord()
 }
 
 func (s *PullRepo) SetState(ctx context.Context, id string, state protocol.PullRequestState, at int64) (PullRecord, error) {
-	exec := s.db.writer()
-	var (
-		row pullRow
-		err error
-	)
-	r, e := sqliteQ(exec).PullSetState(ctx, sqlitegen.PullSetStateParams{
-		State:     string(state),
-		UpdatedAt: at,
-		ID:        id,
-	})
-	err = e
-	if err == nil {
+	var row pullRow
+	err := s.db.WriteTx(ctx, protocol.SliceMaskBoard, []protocol.DomainStampKind{protocol.StampIssues}, func(tx *db.Tx) error {
+		r, err := sqliteQ(tx).PullSetState(ctx, sqlitegen.PullSetStateParams{
+			State:     string(state),
+			UpdatedAt: at,
+			ID:        id,
+		})
+		if db.IsNotFound(err) {
+			return errNotFound("pull " + id + " not found")
+		}
+		if err != nil {
+			return wrapErr("pull.set_state", err)
+		}
 		row = pullRowFromSQLite(r)
-	}
-	if db.IsNotFound(err) {
-		return PullRecord{}, errNotFound("pull " + id + " not found")
-	}
+		return nil
+	})
 	if err != nil {
-		return PullRecord{}, wrapErr("pull.set_state", err)
+		return PullRecord{}, err
 	}
-	s.db.notifyDomainDirty(protocol.SliceMaskBoard, protocol.StampIssues)
 	return row.toRecord()
 }
 
 func (s *PullRepo) ObserveChecks(ctx context.Context, id, fingerprint string, revision, at int64) (PullRecord, error) {
-	exec := s.db.writer()
-	var (
-		row pullRow
-		err error
-	)
-	r, e := sqliteQ(exec).PullObserveChecks(ctx, sqlitegen.PullObserveChecksParams{
-		CheckFingerprint: fingerprint,
-		CheckRevision:    revision,
-		UpdatedAt:        at,
-		ID:               id,
-	})
-	err = e
-	if err == nil {
+	var row pullRow
+	err := s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
+		r, err := sqliteQ(tx).PullObserveChecks(ctx, sqlitegen.PullObserveChecksParams{
+			CheckFingerprint: fingerprint,
+			CheckRevision:    revision,
+			UpdatedAt:        at,
+			ID:               id,
+		})
+		if db.IsNotFound(err) {
+			return errNotFound("pull " + id + " not found")
+		}
+		if err != nil {
+			return wrapErr("pull.observe_checks", err)
+		}
 		row = pullRowFromSQLite(r)
-	}
-	if db.IsNotFound(err) {
-		return PullRecord{}, errNotFound("pull " + id + " not found")
-	}
+		return nil
+	})
 	if err != nil {
-		return PullRecord{}, wrapErr("pull.observe_checks", err)
+		return PullRecord{}, err
 	}
 	return row.toRecord()
 }
@@ -382,25 +377,21 @@ func (s *PullRepo) KnownEvents(ctx context.Context, pullID string) ([]KnownPullE
 }
 
 func (s *PullRepo) KeepEvent(ctx context.Context, pullID, key string, botRoundKey *string, botRound *int64) error {
-	_, _, err := db.RunTx(ctx, s.db.Pool(), func(tx *db.Tx) (struct{}, error) {
-		var (
-			raw string
-			err error
-		)
-		raw, err = sqliteQ(tx).PullGetKnownEvents(ctx, pullID)
+	return s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
+		raw, err := sqliteQ(tx).PullGetKnownEvents(ctx, pullID)
 		if db.IsNotFound(err) {
-			return struct{}{}, nil
+			return nil
 		}
 		if err != nil {
-			return struct{}{}, wrapErr("pull.keep_event.select", err)
+			return wrapErr("pull.keep_event.select", err)
 		}
 		events, err := db.DecodeJSON[[]KnownPullEvent](raw)
 		if err != nil {
-			return struct{}{}, errCustom("corrupt pull.known_events JSON: " + err.Error())
+			return errCustom("corrupt pull.known_events JSON: " + err.Error())
 		}
 		for _, e := range events {
 			if e.Key == key {
-				return struct{}{}, nil
+				return nil
 			}
 		}
 		events = append(events, KnownPullEvent{
@@ -410,13 +401,12 @@ func (s *PullRepo) KeepEvent(ctx context.Context, pullID, key string, botRoundKe
 		})
 		encoded, err := db.EncodeJSON(events)
 		if err != nil {
-			return struct{}{}, wrapErr("pull.keep_event.encode", err)
+			return wrapErr("pull.keep_event.encode", err)
 		}
 		err = sqliteQ(tx).PullSetKnownEvents(ctx, sqlitegen.PullSetKnownEventsParams{
 			KnownEvents: encoded,
 			ID:          pullID,
 		})
-		return struct{}{}, wrapErr("pull.keep_event.update", err)
+		return wrapErr("pull.keep_event.update", err)
 	})
-	return err
 }

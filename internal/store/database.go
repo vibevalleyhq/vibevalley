@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -17,6 +18,7 @@ import (
 
 	"vibevalley.dev/vibevalley/internal/protocol"
 	sqlitedb "vibevalley.dev/vibevalley/internal/store/sqlite"
+	"vibevalley.dev/vibevalley/pkg/agent/durable"
 	"vibevalley.dev/vibevalley/pkg/core"
 	"vibevalley.dev/vibevalley/pkg/db"
 )
@@ -31,50 +33,31 @@ const (
 //   - Physically separated writePool (MaxOpenConns=1, _txlock=immediate, WAL)
 //     and readPool (query_only=ON, max=6).
 //   - Mechanism tables (`seq_counter`, `outbox_item`) run on kit/db SeqAllocator and SqlOutbox.
-//   - Durable execution tables (6 `durable_*` tables) run on DurableStore.
+//   - Durable execution tables (6 `durable_*` tables) are owned by pkg/agent/durable on the shared pool.
 type Database struct {
 	config        db.DatabaseConfig
 	pool          *db.SqlPool
 	seq           *db.SeqAllocator
 	outbox        *db.SqlOutbox
-	durable       *DurableStore
 	tasks         *core.TaskGroup
 	onDomainDirty atomic.Pointer[func(protocol.SliceMask, []protocol.DomainStampKind)]
+	txDirtyMu     sync.Mutex
+	txDirty       map[*db.Tx]*txDirtyAcc
 	closeOnce     sync.Once
 }
 
-func hasPreSquashServerMigrations(ctx context.Context, pool *db.SqlPool) (bool, error) {
-	const existsSQL = `SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'seaql_server_migrations' LIMIT 1`
-	var one int
-	err := pool.Writer().QueryRowVal(ctx, existsSQL).Scan(&one)
-	if db.IsNotFound(err) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
+type txDirtyAcc struct {
+	mask   protocol.SliceMask
+	stamps []protocol.DomainStampKind
+}
 
-	rows, err := pool.Writer().QueryVal(ctx, fmt.Sprintf(`SELECT version FROM "%s"`, ServerMigrationsTable))
-	if err != nil {
-		return false, err
-	}
-	defer rows.Close()
-
-	hasAny := false
-	for rows.Next() {
-		hasAny = true
-		var v string
-		if err := rows.Scan(&v); err != nil {
-			return false, err
-		}
-		if v == BaselineMigrationVersion {
-			return false, nil
+func (a *txDirtyAcc) add(mask protocol.SliceMask, stamps ...protocol.DomainStampKind) {
+	a.mask |= mask
+	for _, st := range stamps {
+		if !slices.Contains(a.stamps, st) {
+			a.stamps = append(a.stamps, st)
 		}
 	}
-	if err := rows.Err(); err != nil {
-		return false, err
-	}
-	return hasAny, nil
 }
 
 func sqliteHasUserTables(ctx context.Context, pool *db.SqlPool) (bool, error) {
@@ -119,7 +102,7 @@ func pruneOldMigrationBackups(backupDir string, keep int) {
 	}
 }
 
-func backupSQLiteBeforeMigration(ctx context.Context, pool *db.SqlPool, dbPath string, forceBackup bool) (string, error) {
+func backupSQLiteBeforeMigration(ctx context.Context, pool *db.SqlPool, dbPath string) (string, error) {
 	if dbPath == "" {
 		return "", nil
 	}
@@ -127,18 +110,16 @@ func backupSQLiteBeforeMigration(ctx context.Context, pool *db.SqlPool, dbPath s
 	if err != nil || !hasTables {
 		return "", err
 	}
-	if !forceBackup {
-		srvPending, err := HasPendingServerMigrations(ctx, pool)
-		if err != nil {
-			return "", err
-		}
-		durPending, err := HasPendingDurableMigrations(ctx, pool)
-		if err != nil {
-			return "", err
-		}
-		if !srvPending && !durPending {
-			return "", nil
-		}
+	srvPending, err := HasPendingServerMigrations(ctx, pool)
+	if err != nil {
+		return "", err
+	}
+	durPending, err := HasPendingDurableMigrations(ctx, pool)
+	if err != nil {
+		return "", err
+	}
+	if !srvPending && !durPending {
+		return "", nil
 	}
 
 	home := filepath.Dir(dbPath)
@@ -161,22 +142,9 @@ func backupSQLiteBeforeMigration(ctx context.Context, pool *db.SqlPool, dbPath s
 }
 
 func runMigrationsAndVerify(ctx context.Context, pool *db.SqlPool, dbPath string) error {
-	preSquash, err := hasPreSquashServerMigrations(ctx, pool)
-	if err != nil {
-		return wrapErr("check pre-squash migrations", err)
-	}
 	if pool.Backend() == db.BackendSQLite && dbPath != "" {
-		if _, err := backupSQLiteBeforeMigration(ctx, pool, dbPath, preSquash); err != nil {
+		if _, err := backupSQLiteBeforeMigration(ctx, pool, dbPath); err != nil {
 			return err
-		}
-	}
-	if preSquash {
-		slog.Info("clearing pre-squash server migration history before applying baseline",
-			slog.String("backend", pool.Backend().String()),
-			slog.String("baseline", BaselineMigrationVersion),
-		)
-		if err := pool.ExecScript(ctx, fmt.Sprintf(`DELETE FROM "%s";`, ServerMigrationsTable)); err != nil {
-			return wrapErr("clear pre-squash history", err)
 		}
 	}
 
@@ -232,10 +200,9 @@ func testTemplateCachePath() string {
 		_, _ = h.Write([]byte(m.Filename))
 		_, _ = h.Write([]byte(m.SQL))
 	}
-	for _, m := range sqlitedb.DurableMigrations() {
+	for _, m := range durable.Migrations() {
 		_, _ = h.Write([]byte(m.Version))
-		_, _ = h.Write([]byte(m.Filename))
-		_, _ = h.Write([]byte(m.SQL))
+		_, _ = h.Write([]byte(m.SQLiteSQL))
 	}
 	_, _ = h.Write([]byte(sqlitedb.CanonicalSchemaSQL))
 	sum := h.Sum(nil)
@@ -353,8 +320,8 @@ func OpenConfig(ctx context.Context, cfg db.DatabaseConfig) (*Database, error) {
 		pool:    pool,
 		seq:     db.NewSeqAllocator(pool),
 		outbox:  db.NewSqlOutbox(pool),
-		durable: NewDurableStore(pool),
 		tasks:   core.NewTaskGroup(context.Background()),
+		txDirty: make(map[*db.Tx]*txDirtyAcc),
 	}
 
 	if cfg.Backend == db.BackendSQLite && dbPath != "" && !isGoTestBinary() {
@@ -376,9 +343,7 @@ func (d *Database) Backend() db.Backend       { return d.pool.Backend() }
 func (d *Database) Config() db.DatabaseConfig { return d.config }
 func (d *Database) Path() string              { return d.pool.Path() }
 func (d *Database) Metrics() *db.QueryMetrics { return d.pool.Metrics() }
-func (d *Database) Durable() *DurableStore    { return d.durable }
 
-func (d *Database) writer() db.Executor { return d.pool.Writer() }
 func (d *Database) reader() db.Executor { return d.pool.Reader() }
 
 // SetOnDomainDirty registers a post-commit callback fired whenever a repository writes domain state.
@@ -403,35 +368,59 @@ func (d *Database) markTxDirty(tx *db.Tx, mask protocol.SliceMask, stamps ...pro
 	if tx == nil || (mask == 0 && len(stamps) == 0) {
 		return
 	}
+	d.txDirtyMu.Lock()
+	acc := d.txDirty[tx]
+	if acc != nil {
+		acc.add(mask, stamps...)
+		d.txDirtyMu.Unlock()
+		return
+	}
+	d.txDirtyMu.Unlock()
 	cp := append([]protocol.DomainStampKind(nil), stamps...)
 	tx.OnCommit(func() { d.notifyDomainDirty(mask, cp...) })
 }
 
-// WriteTx executes fn inside a write transaction and emits (mask, stamps) via OnDomainDirty
-// strictly after Commit succeeds. Rolled-back transactions never fire the dirty hook.
+func (d *Database) runTrackedWriteTx(tx *db.Tx, mask protocol.SliceMask, stamps []protocol.DomainStampKind, fn func(tx *db.Tx) error) error {
+	acc := &txDirtyAcc{}
+	acc.add(mask, stamps...)
+	d.txDirtyMu.Lock()
+	d.txDirty[tx] = acc
+	d.txDirtyMu.Unlock()
+	defer func() {
+		d.txDirtyMu.Lock()
+		delete(d.txDirty, tx)
+		d.txDirtyMu.Unlock()
+	}()
+	if err := fn(tx); err != nil {
+		return err
+	}
+	d.txDirtyMu.Lock()
+	finalMask := acc.mask
+	finalStamps := append([]protocol.DomainStampKind(nil), acc.stamps...)
+	d.txDirtyMu.Unlock()
+	if finalMask != 0 || len(finalStamps) > 0 {
+		tx.OnCommit(func() { d.notifyDomainDirty(finalMask, finalStamps...) })
+	}
+	return nil
+}
+
+// WriteTx executes fn inside a write transaction and emits the unioned dirty mask and deduplicated
+// stamps via OnDomainDirty strictly once after Commit succeeds. Rolled-back transactions never fire.
 func (d *Database) WriteTx(ctx context.Context, mask protocol.SliceMask, stamps []protocol.DomainStampKind, fn func(tx *db.Tx) error) error {
 	_, _, err := db.RunTx(ctx, d.pool, func(tx *db.Tx) (struct{}, error) {
-		if err := fn(tx); err != nil {
-			return struct{}{}, err
-		}
-		d.markTxDirty(tx, mask, stamps...)
-		return struct{}{}, nil
+		return struct{}{}, d.runTrackedWriteTx(tx, mask, stamps, fn)
 	})
 	return err
 }
 
-// WriteTxRetry executes fn inside a CAS revision-retry write transaction and emits (mask, stamps)
-// via OnDomainDirty strictly once after the winning attempt commits.
+// WriteTxRetry executes fn inside a CAS revision-retry write transaction and emits the unioned dirty
+// mask and deduplicated stamps via OnDomainDirty strictly once after the winning attempt commits.
 func (d *Database) WriteTxRetry(ctx context.Context, mask protocol.SliceMask, stamps []protocol.DomainStampKind, fn func(tx *db.Tx) error) error {
 	_, _, err := db.RunTxRetry(ctx, d.pool, db.TxOptions{
 		MaxAttempts: DefaultCASAttempts,
 		IsRetryable: IsRevisionConflict,
 	}, func(tx *db.Tx) (struct{}, error) {
-		if err := fn(tx); err != nil {
-			return struct{}{}, err
-		}
-		d.markTxDirty(tx, mask, stamps...)
-		return struct{}{}, nil
+		return struct{}{}, d.runTrackedWriteTx(tx, mask, stamps, fn)
 	})
 	return err
 }
@@ -440,15 +429,6 @@ func (d *Database) WriteTxRetry(ctx context.Context, mask protocol.SliceMask, st
 func (d *Database) EnqueueOutboxInTx(ctx context.Context, tx *db.Tx, topic, payloadJSON string, nowMs int64) (int64, error) {
 	id, err := d.outbox.EnqueueInTx(ctx, tx, topic, payloadJSON, nowMs, nowMs)
 	return id, wrapErr("database.enqueue_outbox_in_tx", err)
-}
-
-// BeginTx starts an explicit write transaction (`BEGIN IMMEDIATE` on SQLite).
-func (d *Database) BeginTx(ctx context.Context) (*db.Tx, error) {
-	tx, err := d.pool.BeginWrite(ctx)
-	if err != nil {
-		return nil, wrapErr("begin write tx", err)
-	}
-	return tx, nil
 }
 
 // BeginReadTx starts a consistent read-only snapshot transaction on the read pool.

@@ -332,6 +332,11 @@ func putIssueCheckedImpl(ctx context.Context, exec db.Executor, t *protocol.Issu
 
 var issueDirtyStamps = []protocol.DomainStampKind{protocol.StampIssues}
 
+// WriteTx executes fn inside a tracked write transaction on the shared database pool.
+func (s *IssueRepo) WriteTx(ctx context.Context, mask protocol.SliceMask, stamps []protocol.DomainStampKind, fn func(tx *db.Tx) error) error {
+	return s.db.WriteTx(ctx, mask, stamps, fn)
+}
+
 func (s *IssueRepo) SetAcceptanceProgressInTx(ctx context.Context, tx *db.Tx, noteID string, progress protocol.AcceptanceProgress) (bool, error) {
 	raw, err := db.EncodeJSON(progress)
 	if err != nil {

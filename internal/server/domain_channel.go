@@ -27,7 +27,6 @@ type channelDeps struct {
 	StorageRepo   *store.StorageRepo
 	KV            *store.KVRepo
 	Storage       storage.Backend
-	BeginTx       func(ctx context.Context) (*db.Tx, error)
 	Clock         kitcore.Clock
 	ResolveHandle func(ctx context.Context, raw string) (*store.UserRow, error)
 	SyncSlices    feed.SyncFunc
@@ -44,7 +43,6 @@ type channelService struct {
 	kv              *store.KVRepo
 	machineBindings map[string]string
 	storage         storage.Backend
-	beginTx         func(ctx context.Context) (*db.Tx, error)
 	clock           kitcore.Clock
 	resolveHandle   func(ctx context.Context, raw string) (*store.UserRow, error)
 	syncSlices      feed.SyncFunc
@@ -64,7 +62,6 @@ func openChannelService(ctx context.Context, deps channelDeps) *channelService {
 		storageRepo:   deps.StorageRepo,
 		kv:            deps.KV,
 		storage:       deps.Storage,
-		beginTx:       deps.BeginTx,
 		clock:         clk,
 		resolveHandle: deps.ResolveHandle,
 		syncSlices:    deps.SyncSlices,
@@ -258,44 +255,43 @@ func (c *channelService) Create(ctx context.Context, req protocol.ChannelRequest
 	caller := ActorFrom(ctx)
 	now := c.nowMS()
 	id := kitcore.PrefixedID("ch")
-	if err := c.chRepo.CreateChannel(ctx, store.NewChannel{
-		ID:           id,
-		IsDefault:    false,
-		Name:         name,
-		Description:  req.Description,
-		Repo:         normalizeOptionalTrimmed(req.Repo),
-		Orchestrator: normalizeOptionalTrimmed(req.Orchestrator),
-		At:           now,
-	}); err != nil {
-		return "", protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
-	}
 	isPrivate := req.Visibility != nil && *req.Visibility == protocol.ChannelVisibilityPrivate
+	var participants []store.ParticipantRow
 	if isPrivate {
-		if err := c.userRepo.SetChannelVisibility(ctx, id, protocol.ChannelVisibilityPrivate, caller.ParticipantString(), now); err != nil {
-			return "", protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
-		}
+		participants = append(participants, store.ParticipantRow{
+			ChannelID: id, ID: caller.ParticipantString(), Kind: protocol.ActorKindUser, Name: caller.DisplayName, JoinedAt: now,
+		})
 	}
-	if isPrivate || len(req.Members) > 0 {
-		tx, err := c.beginTx(ctx)
-		if err != nil {
-			return "", protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
-		}
-		defer func() { _ = tx.Rollback() }()
-		if isPrivate {
-			_ = c.chRepo.UpsertParticipantInTx(ctx, tx, store.ParticipantRow{
-				ChannelID: id, ID: caller.ParticipantString(), Kind: protocol.ActorKindUser, Name: caller.DisplayName, JoinedAt: now,
+	for _, m := range req.Members {
+		if pid, kind, mName, apiErr := c.resolveParticipantInput(ctx, m); apiErr == nil {
+			participants = append(participants, store.ParticipantRow{
+				ChannelID: id, ID: pid, Kind: kind, Name: mName, JoinedAt: now,
 			})
 		}
-		for _, m := range req.Members {
-			if pid, kind, mName, apiErr := c.resolveParticipantInput(ctx, m); apiErr == nil {
-				_ = c.chRepo.UpsertParticipantInTx(ctx, tx, store.ParticipantRow{
-					ChannelID: id, ID: pid, Kind: kind, Name: mName, JoinedAt: now,
-				})
+	}
+	if err := c.chRepo.WriteTx(ctx, protocol.SliceMaskCollab, []protocol.DomainStampKind{protocol.StampChannels}, func(tx *db.Tx) error {
+		if err := c.chRepo.CreateChannelInTx(ctx, tx, store.NewChannel{
+			ID:           id,
+			IsDefault:    false,
+			Name:         name,
+			Description:  req.Description,
+			Repo:         normalizeOptionalTrimmed(req.Repo),
+			Orchestrator: normalizeOptionalTrimmed(req.Orchestrator),
+			At:           now,
+		}); err != nil {
+			return err
+		}
+		if isPrivate {
+			if err := c.userRepo.SetChannelVisibilityInTx(ctx, tx, id, protocol.ChannelVisibilityPrivate, caller.ParticipantString(), now); err != nil {
+				return err
 			}
 		}
-		if _, err := tx.Commit(); err != nil {
-			return "", protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
+		for _, p := range participants {
+			_ = c.chRepo.UpsertParticipantInTx(ctx, tx, p)
 		}
+		return nil
+	}); err != nil {
+		return "", protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
 	c.notifySlices(ctx, protocol.SliceMaskCollab)
 	return id, nil
@@ -310,67 +306,64 @@ func (c *channelService) Update(ctx context.Context, req protocol.ChannelUpdateI
 	if existing == nil {
 		return protocol.NewApiError(protocol.BizCodeChannelNotFound, "channel not found")
 	}
-	tx, err := c.beginTx(ctx)
-	if err != nil {
-		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
-	}
-	defer func() { _ = tx.Rollback() }()
 	sqlStamped := false
-	if req.Name != nil && strings.TrimSpace(*req.Name) != "" {
-		n := strings.TrimSpace(*req.Name)
-		if err := c.chRepo.RenameChannelInTx(ctx, tx, req.Id, &n); err != nil {
-			return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
+	if err := c.chRepo.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
+		if req.Name != nil && strings.TrimSpace(*req.Name) != "" {
+			n := strings.TrimSpace(*req.Name)
+			if err := c.chRepo.RenameChannelInTx(ctx, tx, req.Id, &n); err != nil {
+				return err
+			}
+			sqlStamped = true
 		}
-		sqlStamped = true
-	}
-	if req.Description != nil || req.Repo != nil || req.Orchestrator != nil {
-		desc := existing.Description
-		if req.Description != nil {
-			desc = req.Description
-		}
-		repo := existing.Repo
-		if req.Repo != nil {
-			repo = normalizeOptionalTrimmed(req.Repo)
-		}
-		orch := existing.Orchestrator
-		orchChanged := false
-		if req.Orchestrator != nil {
-			nextOrch := normalizeOptionalTrimmed(req.Orchestrator)
-			orchChanged = kitcore.DerefString(nextOrch) != kitcore.DerefString(orch)
-			orch = nextOrch
-		}
-		repoChanged := req.Repo != nil && kitcore.DerefString(repo) != kitcore.DerefString(existing.Repo)
-		now := c.nowMS()
-		if err := c.chRepo.UpdateChannelInTx(ctx, tx, req.Id, desc, repo, orch, now); err != nil {
-			return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
-		}
-		sqlStamped = true
-		// Reset resident session when bound agent, repository, or machine changes so the next message opens a fresh session with the new profile/cwd/machine.
-		if (orchChanged || repoChanged) && orch != nil {
-			if err := c.chRepo.SetResidentSessionInTx(ctx, tx, req.Id, nil, now); err != nil {
-				return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
+		if req.Description != nil || req.Repo != nil || req.Orchestrator != nil {
+			desc := existing.Description
+			if req.Description != nil {
+				desc = req.Description
+			}
+			repo := existing.Repo
+			if req.Repo != nil {
+				repo = normalizeOptionalTrimmed(req.Repo)
+			}
+			orch := existing.Orchestrator
+			orchChanged := false
+			if req.Orchestrator != nil {
+				nextOrch := normalizeOptionalTrimmed(req.Orchestrator)
+				orchChanged = kitcore.DerefString(nextOrch) != kitcore.DerefString(orch)
+				orch = nextOrch
+			}
+			repoChanged := req.Repo != nil && kitcore.DerefString(repo) != kitcore.DerefString(existing.Repo)
+			now := c.nowMS()
+			if err := c.chRepo.UpdateChannelInTx(ctx, tx, req.Id, desc, repo, orch, now); err != nil {
+				return err
+			}
+			sqlStamped = true
+			// Reset resident session when bound agent, repository, or machine changes so the next message opens a fresh session with the new profile/cwd/machine.
+			if (orchChanged || repoChanged) && orch != nil {
+				if err := c.chRepo.SetResidentSessionInTx(ctx, tx, req.Id, nil, now); err != nil {
+					return err
+				}
 			}
 		}
-	}
-	if req.MachineId != nil {
-		prevMachine := c.ChannelMachine(ctx, req.Id)
-		nextMachine := strings.TrimSpace(*req.MachineId)
-		if nextMachine == protocol.LocalMachineId {
-			nextMachine = ""
-		}
-		if prevMachine != nextMachine {
-			if err := c.chRepo.SetResidentSessionInTx(ctx, tx, req.Id, nil, c.nowMS()); err != nil {
-				return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
+		if req.MachineId != nil {
+			prevMachine := c.ChannelMachine(ctx, req.Id)
+			nextMachine := strings.TrimSpace(*req.MachineId)
+			if nextMachine == protocol.LocalMachineId {
+				nextMachine = ""
+			}
+			if prevMachine != nextMachine {
+				if err := c.chRepo.SetResidentSessionInTx(ctx, tx, req.Id, nil, c.nowMS()); err != nil {
+					return err
+				}
 			}
 		}
-	}
-	if req.Category != nil {
-		if err := c.chRepo.SetCategoryInTx(ctx, tx, req.Id, req.Category); err != nil {
-			return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
+		if req.Category != nil {
+			if err := c.chRepo.SetCategoryInTx(ctx, tx, req.Id, req.Category); err != nil {
+				return err
+			}
+			sqlStamped = true
 		}
-		sqlStamped = true
-	}
-	if _, err := tx.Commit(); err != nil {
+		return nil
+	}); err != nil {
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
 	if req.MachineId != nil {
@@ -468,56 +461,58 @@ func (c *channelService) Send(ctx context.Context, req protocol.SayRequest) (pro
 		(sender != caller.ParticipantString() || senderName != caller.DisplayName) {
 		return protocol.ChatMessage{}, protocol.NewApiError(protocol.BizCodeForbidden, "cannot send as another user")
 	}
-	tx, err := c.beginTx(ctx)
-	if err != nil {
-		return protocol.ChatMessage{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
-	}
-	defer func() { _ = tx.Rollback() }()
-	var sendKeyPtr *string
-	if req.SendKey != nil {
-		if sk := strings.TrimSpace(*req.SendKey); sk != "" {
-			sendKeyPtr = &sk
-			if existingMsg, err := c.chRepo.MessageBySendKeyInTx(ctx, tx, sender, sk); err == nil && existingMsg != nil {
-				return msgRowToChatMessage(*existingMsg), nil
+	var dedupMsg *store.MsgRow
+	if err := c.chRepo.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
+		var sendKeyPtr *string
+		if req.SendKey != nil {
+			if sk := strings.TrimSpace(*req.SendKey); sk != "" {
+				sendKeyPtr = &sk
+				if existingMsg, err := c.chRepo.MessageBySendKeyInTx(ctx, tx, sender, sk); err == nil && existingMsg != nil {
+					dedupMsg = existingMsg
+					return nil
+				}
 			}
 		}
-	}
-	_ = c.chRepo.UpsertParticipantInTx(ctx, tx, store.ParticipantRow{
-		ID: sender, Kind: senderKind, Name: senderName, JoinedAt: now,
-	})
-	rev, err := c.chRepo.BumpRevisionInTx(ctx, tx, req.Id)
-	if err != nil {
+		_ = c.chRepo.UpsertParticipantInTx(ctx, tx, store.ParticipantRow{
+			ID: sender, Kind: senderKind, Name: senderName, JoinedAt: now,
+		})
+		rev, err := c.chRepo.BumpRevisionInTx(ctx, tx, req.Id)
+		if err != nil {
+			return err
+		}
+		num, err := c.chRepo.InsertMessageInTx(ctx, tx, store.NewMessage{
+			ID:          msgID,
+			ChannelID:   req.Id,
+			Sender:      sender,
+			SenderKind:  senderKind,
+			SenderName:  senderName,
+			SenderAgent: req.Agent,
+			Kind:        protocol.MessageKindChat,
+			Body:        text,
+			Meta:        meta,
+			SendKey:     sendKeyPtr,
+			At:          now,
+			Revision:    rev,
+			ReplyNumber: req.ReplyTo,
+		})
+		if err != nil {
+			return err
+		}
+		if err := c.chRepo.TouchChannelInTx(ctx, tx, req.Id, num); err != nil {
+			return err
+		}
+		if err := c.writeMentions(ctx, tx, msgID, targets); err != nil {
+			return err
+		}
+		if senderKind == protocol.ActorKindUser {
+			_ = c.chRepo.SetReadCursorInTx(ctx, tx, sender, req.Id, num, now)
+		}
+		return nil
+	}); err != nil {
 		return protocol.ChatMessage{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
-	num, err := c.chRepo.InsertMessageInTx(ctx, tx, store.NewMessage{
-		ID:          msgID,
-		ChannelID:   req.Id,
-		Sender:      sender,
-		SenderKind:  senderKind,
-		SenderName:  senderName,
-		SenderAgent: req.Agent,
-		Kind:        protocol.MessageKindChat,
-		Body:        text,
-		Meta:        meta,
-		SendKey:     sendKeyPtr,
-		At:          now,
-		Revision:    rev,
-		ReplyNumber: req.ReplyTo,
-	})
-	if err != nil {
-		return protocol.ChatMessage{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
-	}
-	if err := c.chRepo.TouchChannelInTx(ctx, tx, req.Id, num); err != nil {
-		return protocol.ChatMessage{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
-	}
-	if err := c.writeMentions(ctx, tx, msgID, targets); err != nil {
-		return protocol.ChatMessage{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
-	}
-	if senderKind == protocol.ActorKindUser {
-		_ = c.chRepo.SetReadCursorInTx(ctx, tx, sender, req.Id, num, now)
-	}
-	if _, err := tx.Commit(); err != nil {
-		return protocol.ChatMessage{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
+	if dedupMsg != nil {
+		return msgRowToChatMessage(*dedupMsg), nil
 	}
 	row, _ := c.chRepo.MessageByID(ctx, msgID)
 	var msg protocol.ChatMessage
@@ -587,22 +582,16 @@ func (c *channelService) MessageUpdate(ctx context.Context, req protocol.Message
 	if apiErr != nil {
 		return protocol.ChatMessage{}, apiErr
 	}
-	tx, err := c.beginTx(ctx)
-	if err != nil {
-		return protocol.ChatMessage{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
-	}
-	defer func() { _ = tx.Rollback() }()
-	rev, _ := c.chRepo.BumpRevisionInTx(ctx, tx, row.ChannelID)
-	if err := c.chRepo.EditMessageInTx(ctx, tx, req.Id, req.Text, c.nowMS(), rev); err != nil {
-		return protocol.ChatMessage{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
-	}
-	if err := c.chRepo.DeleteMentionsForMessageInTx(ctx, tx, req.Id); err != nil {
-		return protocol.ChatMessage{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
-	}
-	if err := c.writeMentions(ctx, tx, req.Id, targets); err != nil {
-		return protocol.ChatMessage{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
-	}
-	if _, err := tx.Commit(); err != nil {
+	if err := c.chRepo.WriteTx(ctx, protocol.SliceMaskCollab|protocol.SliceMaskInbox, []protocol.DomainStampKind{protocol.StampChannels}, func(tx *db.Tx) error {
+		rev, _ := c.chRepo.BumpRevisionInTx(ctx, tx, row.ChannelID)
+		if err := c.chRepo.EditMessageInTx(ctx, tx, req.Id, req.Text, c.nowMS(), rev); err != nil {
+			return err
+		}
+		if err := c.chRepo.DeleteMentionsForMessageInTx(ctx, tx, req.Id); err != nil {
+			return err
+		}
+		return c.writeMentions(ctx, tx, req.Id, targets)
+	}); err != nil {
 		return protocol.ChatMessage{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
 	c.notifySlices(ctx, protocol.SliceMaskCollab|protocol.SliceMaskInbox)
@@ -619,17 +608,10 @@ func (c *channelService) MessageDelete(ctx context.Context, id string) *protocol
 	if apiErr != nil {
 		return apiErr
 	}
-	tx, err := c.beginTx(ctx)
-	if err != nil {
-		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
-	}
-	defer func() { _ = tx.Rollback() }()
-	rev, _ := c.chRepo.BumpRevisionInTx(ctx, tx, row.ChannelID)
-	if err := c.chRepo.DeleteMessageInTx(ctx, tx, id, c.nowMS(), rev); err != nil {
-		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
-	}
-	_, err = tx.Commit()
-	if err != nil {
+	if err := c.chRepo.WriteTx(ctx, protocol.SliceMaskCollab|protocol.SliceMaskInbox, []protocol.DomainStampKind{protocol.StampChannels}, func(tx *db.Tx) error {
+		rev, _ := c.chRepo.BumpRevisionInTx(ctx, tx, row.ChannelID)
+		return c.chRepo.DeleteMessageInTx(ctx, tx, id, c.nowMS(), rev)
+	}); err != nil {
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
 	c.notifySlices(ctx, protocol.SliceMaskCollab|protocol.SliceMaskInbox)
@@ -679,15 +661,11 @@ func (c *channelService) Delete(ctx context.Context, id string) *protocol.ApiErr
 	if existing.IsDefault {
 		return protocol.NewApiError(protocol.BizCodeChannelRefused, "cannot delete default channel")
 	}
-	tx, err := c.beginTx(ctx)
-	if err != nil {
+	if err := c.chRepo.WriteTx(ctx, protocol.SliceMaskCollab|protocol.SliceMaskInbox, []protocol.DomainStampKind{protocol.StampChannels}, func(tx *db.Tx) error {
+		return c.chRepo.DeleteChannelInTx(ctx, tx, id)
+	}); err != nil {
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
-	defer func() { _ = tx.Rollback() }()
-	if err := c.chRepo.DeleteChannelInTx(ctx, tx, id); err != nil {
-		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
-	}
-	_, _ = tx.Commit()
 	c.notifySlices(ctx, protocol.SliceMaskCollab|protocol.SliceMaskInbox)
 	return nil
 }

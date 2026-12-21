@@ -211,11 +211,12 @@ func policyFromSQLite(r sqlitegen.ChannelPolicy) ChannelPolicyRow {
 
 // EnsureSelfOwner idempotently seeds the solo local owner row (`id = "self"`).
 func (s *UserRepo) EnsureSelfOwner(ctx context.Context, nowMS int64) error {
-	exec := s.db.writer()
-	return wrapErr("user.ensure_self", sqliteQ(exec).UserEnsureSelf(ctx, sqlitegen.UserEnsureSelfParams{
-		CreatedAt: nowMS,
-		UpdatedAt: nowMS,
-	}))
+	return s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
+		return wrapErr("user.ensure_self", sqliteQ(tx).UserEnsureSelf(ctx, sqlitegen.UserEnsureSelfParams{
+			CreatedAt: nowMS,
+			UpdatedAt: nowMS,
+		}))
+	})
 }
 
 // CountActiveTeamOwners returns the count of active owner accounts excluding solo `"self"`.
@@ -227,27 +228,19 @@ func (s *UserRepo) CountActiveTeamOwners(ctx context.Context) (int64, error) {
 
 // BootstrapOwner atomically creates the first team owner + initial session token when no team owner exists.
 func (s *UserRepo) BootstrapOwner(ctx context.Context, u UserRow, tok UserTokenRow) error {
-	_, _, err := db.RunTx(ctx, s.db.Pool(), func(tx *db.Tx) (struct{}, error) {
-		var (
-			cnt int64
-			err error
-		)
-		cnt, err = sqliteQ(tx).UserCountActiveTeamOwners(ctx)
+	return s.db.WriteTx(ctx, protocol.SliceMaskCollab, nil, func(tx *db.Tx) error {
+		cnt, err := sqliteQ(tx).UserCountActiveTeamOwners(ctx)
 		if err != nil {
-			return struct{}{}, wrapErr("user.bootstrap.count", err)
+			return wrapErr("user.bootstrap.count", err)
 		}
 		if cnt > 0 {
-			return struct{}{}, ErrAlreadyBootstrapped
+			return ErrAlreadyBootstrapped
 		}
 		if err := insertUserExec(ctx, tx, u); err != nil {
-			return struct{}{}, err
+			return err
 		}
-		if err := insertTokenExec(ctx, tx, tok); err != nil {
-			return struct{}{}, err
-		}
-		return struct{}{}, nil
+		return insertTokenExec(ctx, tx, tok)
 	})
-	return err
 }
 
 func insertUserExec(ctx context.Context, exec db.Executor, u UserRow) error {
@@ -286,7 +279,9 @@ func insertTokenExec(ctx context.Context, exec db.Executor, t UserTokenRow) erro
 
 // CreateUser inserts a new app_user row.
 func (s *UserRepo) CreateUser(ctx context.Context, u UserRow) error {
-	return insertUserExec(ctx, s.db.writer(), u)
+	return s.db.WriteTx(ctx, protocol.SliceMaskCollab, nil, func(tx *db.Tx) error {
+		return insertUserExec(ctx, tx, u)
+	})
 }
 
 // GetUser fetches a user by primary key ID, returning (nil, nil) if not found.
@@ -370,40 +365,42 @@ func (s *UserRepo) UpdateProfile(ctx context.Context, id, displayName string, em
 		UpdatedAt:   nowMS,
 		ID:          id,
 	}
-	exec := s.db.writer()
-	var (
-		n   int64
-		err error
-	)
-	n, err = sqliteQ(exec).UserUpdateProfile(ctx, arg)
-	return n > 0, wrapErr("user.update_profile", err)
+	var updated bool
+	err := s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
+		n, err := sqliteQ(tx).UserUpdateProfile(ctx, arg)
+		if err != nil {
+			return wrapErr("user.update_profile", err)
+		}
+		if n > 0 {
+			updated = true
+			s.db.markTxDirty(tx, protocol.SliceMaskCollab)
+		}
+		return nil
+	})
+	return updated, err
 }
 
 // UpdateRoleStatus atomically updates role/status/profile while preventing demoting/disabling
 // the last active team owner, and revoking all tokens when disabling a user.
 func (s *UserRepo) UpdateRoleStatus(ctx context.Context, id string, role protocol.UserRole, status protocol.UserStatus, displayName string, email *string, nowMS int64) (bool, error) {
-	updated, _, err := db.RunTx(ctx, s.db.Pool(), func(tx *db.Tx) (bool, error) {
-		var (
-			cur sqlitegen.AppUser
-			err error
-		)
-		cur, err = sqliteQ(tx).UserGetByID(ctx, id)
+	var updated bool
+	err := s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
+		cur, err := sqliteQ(tx).UserGetByID(ctx, id)
 		if db.IsNotFound(err) {
-			return false, nil
+			return nil
 		}
 		if err != nil {
-			return false, wrapErr("user.update_role.get", err)
+			return wrapErr("user.update_role.get", err)
 		}
 		wasActiveTeamOwner := cur.ID != "self" && cur.Role == string(protocol.UserRoleOwner) && cur.Status == string(protocol.UserStatusActive)
 		willStayActiveOwner := role == protocol.UserRoleOwner && status == protocol.UserStatusActive
 		if wasActiveTeamOwner && !willStayActiveOwner {
-			var ownerCnt int64
-			ownerCnt, err = sqliteQ(tx).UserCountActiveTeamOwners(ctx)
+			ownerCnt, err := sqliteQ(tx).UserCountActiveTeamOwners(ctx)
 			if err != nil {
-				return false, wrapErr("user.update_role.count", err)
+				return wrapErr("user.update_role.count", err)
 			}
 			if ownerCnt <= 1 {
-				return false, ErrLastOwner
+				return ErrLastOwner
 			}
 		}
 
@@ -415,55 +412,55 @@ func (s *UserRepo) UpdateRoleStatus(ctx context.Context, id string, role protoco
 			UpdatedAt:   nowMS,
 			ID:          id,
 		}
-		var n int64
-		n, err = sqliteQ(tx).UserUpdateRoleStatus(ctx, arg)
+		n, err := sqliteQ(tx).UserUpdateRoleStatus(ctx, arg)
 		if err != nil {
-			return false, wrapErr("user.update_role.exec", err)
+			return wrapErr("user.update_role.exec", err)
 		}
 		if status == protocol.UserStatusDisabled {
-			_, err = sqliteQ(tx).UserRevokeAllUserTokens(ctx, sqlitegen.UserRevokeAllUserTokensParams{
+			if _, err := sqliteQ(tx).UserRevokeAllUserTokens(ctx, sqlitegen.UserRevokeAllUserTokensParams{
 				RevokedAt: sql.NullInt64{Int64: nowMS, Valid: true},
 				UserID:    id,
-			})
-			if err != nil {
-				return false, wrapErr("user.update_role.revoke_tokens", err)
+			}); err != nil {
+				return wrapErr("user.update_role.revoke_tokens", err)
 			}
 		}
-		return n > 0, nil
+		if n > 0 {
+			updated = true
+			s.db.markTxDirty(tx, protocol.SliceMaskCollab)
+		}
+		return nil
 	})
 	return updated, err
 }
 
 // UpdatePasswordHash updates password_hash and optionally revokes all other session tokens.
 func (s *UserRepo) UpdatePasswordHash(ctx context.Context, userID, passwordHash, keepTokenID string, revokeOtherSessions bool, nowMS int64) error {
-	_, _, err := db.RunTx(ctx, s.db.Pool(), func(tx *db.Tx) (struct{}, error) {
-		var err error
-		_, err = sqliteQ(tx).UserUpdatePasswordHash(ctx, sqlitegen.UserUpdatePasswordHashParams{
+	return s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
+		if _, err := sqliteQ(tx).UserUpdatePasswordHash(ctx, sqlitegen.UserUpdatePasswordHashParams{
 			PasswordHash: sql.NullString{String: passwordHash, Valid: true},
 			UpdatedAt:    nowMS,
 			ID:           userID,
-		})
-		if err != nil {
-			return struct{}{}, wrapErr("user.update_password", err)
+		}); err != nil {
+			return wrapErr("user.update_password", err)
 		}
 		if revokeOtherSessions {
-			_, err = sqliteQ(tx).UserRevokeOtherSessions(ctx, sqlitegen.UserRevokeOtherSessionsParams{
+			if _, err := sqliteQ(tx).UserRevokeOtherSessions(ctx, sqlitegen.UserRevokeOtherSessionsParams{
 				RevokedAt: sql.NullInt64{Int64: nowMS, Valid: true},
 				UserID:    userID,
 				ID:        keepTokenID,
-			})
-			if err != nil {
-				return struct{}{}, wrapErr("user.revoke_other_sessions", err)
+			}); err != nil {
+				return wrapErr("user.revoke_other_sessions", err)
 			}
 		}
-		return struct{}{}, nil
+		return nil
 	})
-	return err
 }
 
 // CreateToken inserts a new session or PAT record.
 func (s *UserRepo) CreateToken(ctx context.Context, t UserTokenRow) error {
-	return insertTokenExec(ctx, s.db.writer(), t)
+	return s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
+		return insertTokenExec(ctx, tx, t)
+	})
 }
 
 // AuthenticateTokenHash verifies a SHA-256 token hash against active tokens + active users.
@@ -506,21 +503,18 @@ func (s *UserRepo) AuthenticateTokenHash(ctx context.Context, tokenHash string, 
 
 // TouchTokenLastUsed updates last_used_at for tokenID.
 func (s *UserRepo) TouchTokenLastUsed(ctx context.Context, tokenID string, nowMS int64) error {
-	exec := s.db.writer()
-	return wrapErr("user.touch_token", sqliteQ(exec).UserTouchTokenLastUsed(ctx, sqlitegen.UserTouchTokenLastUsedParams{
-		LastUsedAt: sql.NullInt64{Int64: nowMS, Valid: true},
-		ID:         tokenID,
-	}))
+	return s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
+		return wrapErr("user.touch_token", sqliteQ(tx).UserTouchTokenLastUsed(ctx, sqlitegen.UserTouchTokenLastUsedParams{
+			LastUsedAt: sql.NullInt64{Int64: nowMS, Valid: true},
+			ID:         tokenID,
+		}))
+	})
 }
 
 // ListTokens lists all tokens owned by userID.
 func (s *UserRepo) ListTokens(ctx context.Context, userID string) ([]UserTokenRow, error) {
 	exec := s.db.reader()
-	var (
-		rows []sqlitegen.UserToken
-		err  error
-	)
-	rows, err = sqliteQ(exec).UserListTokensByUser(ctx, userID)
+	rows, err := sqliteQ(exec).UserListTokensByUser(ctx, userID)
 	if err != nil {
 		return nil, wrapErr("user.list_tokens", err)
 	}
@@ -533,31 +527,37 @@ func (s *UserRepo) ListTokens(ctx context.Context, userID string) ([]UserTokenRo
 
 // RevokeToken revokes one token owned by userID.
 func (s *UserRepo) RevokeToken(ctx context.Context, userID, tokenID string, nowMS int64) (bool, error) {
-	exec := s.db.writer()
-	var (
-		n   int64
-		err error
-	)
-	n, err = sqliteQ(exec).UserRevokeTokenByID(ctx, sqlitegen.UserRevokeTokenByIDParams{
-		RevokedAt: sql.NullInt64{Int64: nowMS, Valid: true},
-		ID:        tokenID,
-		UserID:    userID,
+	var revoked bool
+	err := s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
+		n, err := sqliteQ(tx).UserRevokeTokenByID(ctx, sqlitegen.UserRevokeTokenByIDParams{
+			RevokedAt: sql.NullInt64{Int64: nowMS, Valid: true},
+			ID:        tokenID,
+			UserID:    userID,
+		})
+		if err != nil {
+			return wrapErr("user.revoke_token", err)
+		}
+		revoked = n > 0
+		return nil
 	})
-	return n > 0, wrapErr("user.revoke_token", err)
+	return revoked, err
 }
 
 // RevokeTokenByHash revokes a token by its SHA-256 hash.
 func (s *UserRepo) RevokeTokenByHash(ctx context.Context, tokenHash string, nowMS int64) (bool, error) {
-	exec := s.db.writer()
-	var (
-		n   int64
-		err error
-	)
-	n, err = sqliteQ(exec).UserRevokeTokenByHash(ctx, sqlitegen.UserRevokeTokenByHashParams{
-		RevokedAt: sql.NullInt64{Int64: nowMS, Valid: true},
-		TokenHash: tokenHash,
+	var revoked bool
+	err := s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
+		n, err := sqliteQ(tx).UserRevokeTokenByHash(ctx, sqlitegen.UserRevokeTokenByHashParams{
+			RevokedAt: sql.NullInt64{Int64: nowMS, Valid: true},
+			TokenHash: tokenHash,
+		})
+		if err != nil {
+			return wrapErr("user.revoke_token_hash", err)
+		}
+		revoked = n > 0
+		return nil
 	})
-	return n > 0, wrapErr("user.revoke_token_hash", err)
+	return revoked, err
 }
 
 // CreateInvite inserts a new user_invite record.
@@ -570,18 +570,15 @@ func (s *UserRepo) CreateInvite(ctx context.Context, inv UserInviteRow) error {
 		ExpiresAt: nullInt64(inv.ExpiresAt),
 		CreatedAt: inv.CreatedAt,
 	}
-	exec := s.db.writer()
-	return wrapErr("user.create_invite", sqliteQ(exec).UserInsertInvite(ctx, arg))
+	return s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
+		return wrapErr("user.create_invite", sqliteQ(tx).UserInsertInvite(ctx, arg))
+	})
 }
 
 // ListInvites returns all invites ordered by created_at DESC.
 func (s *UserRepo) ListInvites(ctx context.Context) ([]UserInviteRow, error) {
 	exec := s.db.reader()
-	var (
-		rows []sqlitegen.UserInvite
-		err  error
-	)
-	rows, err = sqliteQ(exec).UserListInvites(ctx)
+	rows, err := sqliteQ(exec).UserListInvites(ctx)
 	if err != nil {
 		return nil, wrapErr("user.list_invites", err)
 	}
@@ -594,54 +591,54 @@ func (s *UserRepo) ListInvites(ctx context.Context) ([]UserInviteRow, error) {
 
 // RevokeInvite revokes an invite code.
 func (s *UserRepo) RevokeInvite(ctx context.Context, code string, nowMS int64) (bool, error) {
-	exec := s.db.writer()
-	var (
-		n   int64
-		err error
-	)
-	n, err = sqliteQ(exec).UserRevokeInvite(ctx, sqlitegen.UserRevokeInviteParams{
-		RevokedAt: sql.NullInt64{Int64: nowMS, Valid: true},
-		Code:      code,
+	var revoked bool
+	err := s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
+		n, err := sqliteQ(tx).UserRevokeInvite(ctx, sqlitegen.UserRevokeInviteParams{
+			RevokedAt: sql.NullInt64{Int64: nowMS, Valid: true},
+			Code:      code,
+		})
+		if err != nil {
+			return wrapErr("user.revoke_invite", err)
+		}
+		revoked = n > 0
+		return nil
 	})
-	return n > 0, wrapErr("user.revoke_invite", err)
+	return revoked, err
 }
 
 // RedeemInviteAndCreateUser atomically validates & consumes an invite code, inserts the new user
 // with the invite's bound role, and mints their initial session token.
 func (s *UserRepo) RedeemInviteAndCreateUser(ctx context.Context, code string, u UserRow, tok UserTokenRow, nowMS int64) (UserRow, error) {
-	created, _, err := db.RunTx(ctx, s.db.Pool(), func(tx *db.Tx) (UserRow, error) {
-		var (
-			inv sqlitegen.UserInvite
-			err error
-		)
-		inv, err = sqliteQ(tx).UserGetInvite(ctx, code)
+	var created UserRow
+	err := s.db.WriteTx(ctx, protocol.SliceMaskCollab, nil, func(tx *db.Tx) error {
+		inv, err := sqliteQ(tx).UserGetInvite(ctx, code)
 		if db.IsNotFound(err) {
-			return UserRow{}, ErrInviteInvalid
+			return ErrInviteInvalid
 		}
 		if err != nil {
-			return UserRow{}, wrapErr("user.redeem_invite.get", err)
+			return wrapErr("user.redeem_invite.get", err)
 		}
 
-		var n int64
-		n, err = sqliteQ(tx).UserConsumeInvite(ctx, sqlitegen.UserConsumeInviteParams{
+		n, err := sqliteQ(tx).UserConsumeInvite(ctx, sqlitegen.UserConsumeInviteParams{
 			Code:  code,
 			NowMs: sql.NullInt64{Int64: nowMS, Valid: true},
 		})
 		if err != nil {
-			return UserRow{}, wrapErr("user.redeem_invite.consume", err)
+			return wrapErr("user.redeem_invite.consume", err)
 		}
 		if n == 0 {
-			return UserRow{}, ErrInviteInvalid
+			return ErrInviteInvalid
 		}
 
 		u.Role = protocol.UserRole(inv.Role)
 		if err := insertUserExec(ctx, tx, u); err != nil {
-			return UserRow{}, err
+			return err
 		}
 		if err := insertTokenExec(ctx, tx, tok); err != nil {
-			return UserRow{}, err
+			return err
 		}
-		return u, nil
+		created = u
+		return nil
 	})
 	return created, err
 }
@@ -659,6 +656,7 @@ func (s *UserRepo) UpsertIdentity(ctx context.Context, id UserIdentityRow) error
 	if arg.ProfileJson == "" {
 		arg.ProfileJson = "{}"
 	}
-	exec := s.db.writer()
-	return wrapErr("user.upsert_identity", sqliteQ(exec).UserUpsertIdentity(ctx, arg))
+	return s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
+		return wrapErr("user.upsert_identity", sqliteQ(tx).UserUpsertIdentity(ctx, arg))
+	})
 }

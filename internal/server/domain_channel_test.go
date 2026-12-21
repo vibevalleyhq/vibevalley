@@ -21,7 +21,7 @@ func TestSendPreservesUploadedAttachmentsAndViewContext(t *testing.T) {
 	clock := kitcore.NewManualClock(1_735_000_000_000)
 	objects := storage.NewMemoryBackend(clock)
 	deps := channelDeps{
-		ChannelRepo: sqlSvc.Channel, UserRepo: sqlSvc.User, BeginTx: sqlSvc.BeginTx,
+		ChannelRepo: sqlSvc.Channel, UserRepo: sqlSvc.User,
 		StorageRepo: sqlSvc.Storage, Storage: objects, Clock: clock,
 	}
 	svc := openChannelService(ctx, deps)
@@ -97,7 +97,6 @@ func TestChannelServiceIsolatedLifecycle(t *testing.T) {
 	svc := openChannelService(ctx, channelDeps{
 		ChannelRepo: sqlSvc.Channel,
 		UserRepo:    sqlSvc.User,
-		BeginTx:     sqlSvc.BeginTx,
 		Clock:       kitcore.NewManualClock(1_735_000_000_000),
 		SyncSlices: func(_ context.Context, mask protocol.SliceMask) {
 			synced |= mask

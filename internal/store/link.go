@@ -266,8 +266,14 @@ func newEntityLinkRepo(d *Database) *EntityLinkRepo {
 }
 
 func (s *EntityLinkRepo) Upsert(ctx context.Context, link domaincore.CanonicalLink) (protocol.EntityLink, error) {
-	res, _, err := db.RunTx(ctx, s.db.Pool(), func(tx *db.Tx) (protocol.EntityLink, error) {
-		return upsertLinkExec(ctx, tx, link)
+	var res protocol.EntityLink
+	err := s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
+		v, err := upsertLinkExec(ctx, tx, link)
+		if err != nil {
+			return err
+		}
+		res = v
+		return nil
 	})
 	return res, err
 }
@@ -277,15 +283,19 @@ func (s *EntityLinkRepo) Delete(ctx context.Context, source protocol.EntityRef, 
 	if kind.IsSymmetric() {
 		src, dst = domaincore.NormalizeEntityPair(src, dst)
 	}
-	err := sqliteQ(s.db.writer()).LinkDelete(ctx, sqlitegen.LinkDeleteParams{
-		SourceKind: string(src.Kind), SourceID: src.ID,
-		Kind: string(kind), TargetKind: string(dst.Kind), TargetID: dst.ID,
+	return s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
+		err := sqliteQ(tx).LinkDelete(ctx, sqlitegen.LinkDeleteParams{
+			SourceKind: string(src.Kind), SourceID: src.ID,
+			Kind: string(kind), TargetKind: string(dst.Kind), TargetID: dst.ID,
+		})
+		return wrapErr("entity_link.delete", err)
 	})
-	return wrapErr("entity_link.delete", err)
 }
 
 func (s *EntityLinkRepo) DeleteForEntity(ctx context.Context, kind protocol.EntityKind, id string) error {
-	return deleteForEntityExec(ctx, s.db.writer(), kind, id)
+	return s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
+		return deleteForEntityExec(ctx, tx, kind, id)
+	})
 }
 
 func (s *EntityLinkRepo) DeleteForEntityInTx(ctx context.Context, tx *db.Tx, kind protocol.EntityKind, id string) error {
@@ -297,10 +307,9 @@ func (s *EntityLinkRepo) SetPrimaryThreadInTx(ctx context.Context, tx *db.Tx, is
 }
 
 func (s *EntityLinkRepo) ReplaceParsedLinks(ctx context.Context, source protocol.EntityRef, links []protocol.NoteLinkRef, createdBy string, createdAt int64) error {
-	_, _, err := db.RunTx(ctx, s.db.Pool(), func(tx *db.Tx) (struct{}, error) {
-		return struct{}{}, replaceParsedLinksConn(ctx, tx, source, links, createdBy, createdAt)
+	return s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
+		return replaceParsedLinksConn(ctx, tx, source, links, createdBy, createdAt)
 	})
-	return err
 }
 
 func (s *EntityLinkRepo) ReplaceParsedLinksInTx(ctx context.Context, tx *db.Tx, source protocol.EntityRef, links []protocol.NoteLinkRef, createdBy string, createdAt int64) error {
@@ -312,10 +321,9 @@ func (s *EntityLinkRepo) SyncPrimaryProjectInTx(ctx context.Context, tx *db.Tx, 
 }
 
 func (s *EntityLinkRepo) ReplaceIssueRelations(ctx context.Context, issueID string, relations []protocol.IssueRelation, createdBy string, at int64) error {
-	_, _, err := db.RunTx(ctx, s.db.Pool(), func(tx *db.Tx) (struct{}, error) {
-		return struct{}{}, replaceIssueRelationsConn(ctx, tx, issueID, relations, createdBy, at)
+	return s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
+		return replaceIssueRelationsConn(ctx, tx, issueID, relations, createdBy, at)
 	})
-	return err
 }
 
 func (s *EntityLinkRepo) ReplaceIssueRelationsInTx(ctx context.Context, tx *db.Tx, issueID string, relations []protocol.IssueRelation, createdBy string, at int64) error {

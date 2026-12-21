@@ -231,13 +231,19 @@ func (s *IssueRepo) DeleteComment(ctx context.Context, issueID, commentID string
 }
 
 func (s *IssueRepo) DeleteCommentsForIssue(ctx context.Context, issueID string) (int64, error) {
-	exec := s.db.writer()
-	var (
-		n   int64
-		err error
-	)
-	n, err = sqliteQ(exec).IssueDeleteCommentsForIssue(ctx, issueID)
-	return n, wrapErr("issue.delete_comments_for_issue", err)
+	var n int64
+	err := s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
+		cnt, err := sqliteQ(tx).IssueDeleteCommentsForIssue(ctx, issueID)
+		if err != nil {
+			return wrapErr("issue.delete_comments_for_issue", err)
+		}
+		n = cnt
+		if cnt > 0 {
+			s.db.markTxDirty(tx, protocol.SliceMaskBoard, protocol.StampIssues)
+		}
+		return nil
+	})
+	return n, err
 }
 
 func (s *IssueRepo) CountComments(ctx context.Context, issueID string) (int64, error) {
@@ -291,20 +297,20 @@ func (s *IssueRepo) AppendActivities(ctx context.Context, records []protocol.Iss
 	if len(records) == 0 {
 		return nil
 	}
-	_, _, err := db.RunTx(ctx, s.db.Pool(), func(tx *db.Tx) (struct{}, error) {
+	return s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
 		for _, rec := range records {
 			actorJSON, err := db.EncodeJSON(rec.Actor)
 			if err != nil {
-				return struct{}{}, wrapErr("issue.append_activities", err)
+				return wrapErr("issue.append_activities", err)
 			}
 			payloadJSON, err := db.EncodeJSON(rec.Payload)
 			if err != nil {
-				return struct{}{}, wrapErr("issue.append_activities", err)
+				return wrapErr("issue.append_activities", err)
 			}
 			if rec.SessionId != nil && strings.TrimSpace(*rec.SessionId) != "" {
 				sidJSON, err := json.Marshal(strings.TrimSpace(*rec.SessionId))
 				if err != nil {
-					return struct{}{}, wrapErr("issue.append_activities", err)
+					return wrapErr("issue.append_activities", err)
 				}
 				if strings.HasSuffix(payloadJSON, "}") {
 					payloadJSON = payloadJSON[:len(payloadJSON)-1] + `,"sessionId":` + string(sidJSON) + "}"
@@ -318,22 +324,23 @@ func (s *IssueRepo) AppendActivities(ctx context.Context, records []protocol.Iss
 				Payload:   payloadJSON,
 				CreatedAt: rec.CreatedAt,
 			}
-			err = sqliteQ(tx).IssueInsertActivity(ctx, p)
-			if err != nil {
-				return struct{}{}, wrapErr("issue.append_activities", err)
+			if err := sqliteQ(tx).IssueInsertActivity(ctx, p); err != nil {
+				return wrapErr("issue.append_activities", err)
 			}
 		}
-		return struct{}{}, nil
+		return nil
 	})
-	return err
 }
 
 func (s *IssueRepo) DeleteActivitiesForIssue(ctx context.Context, issueID string) (int64, error) {
-	exec := s.db.writer()
-	var (
-		n   int64
-		err error
-	)
-	n, err = sqliteQ(exec).IssueDeleteActivitiesForIssue(ctx, issueID)
-	return n, wrapErr("issue.delete_activities_for_issue", err)
+	var n int64
+	err := s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
+		cnt, err := sqliteQ(tx).IssueDeleteActivitiesForIssue(ctx, issueID)
+		if err != nil {
+			return wrapErr("issue.delete_activities_for_issue", err)
+		}
+		n = cnt
+		return nil
+	})
+	return n, err
 }

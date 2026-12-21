@@ -10,6 +10,7 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/store"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
+	"vibevalley.dev/vibevalley/pkg/db"
 )
 
 func TestSidebarPreviewsRespectVisibilityAndOrder(t *testing.T) {
@@ -22,7 +23,7 @@ func TestSidebarPreviewsRespectVisibilityAndOrder(t *testing.T) {
 	clock := kitcore.NewManualClock(1_735_000_000_000)
 	var synced protocol.SliceMask
 	svc := openChannelService(ctx, channelDeps{
-		ChannelRepo: st.Channel, UserRepo: st.User, BeginTx: st.BeginTx, Clock: clock,
+		ChannelRepo: st.Channel, UserRepo: st.User, Clock: clock,
 		SyncSlices: func(_ context.Context, mask protocol.SliceMask) { synced |= mask },
 	})
 
@@ -31,15 +32,9 @@ func TestSidebarPreviewsRespectVisibilityAndOrder(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	tx, err := st.BeginTx(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = tx.Rollback() }()
-	if err := st.Channel.PlaceChannelInTx(ctx, tx, "manual", 1); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := tx.Commit(); err != nil {
+	if err := st.WriteTx(ctx, protocol.SliceMaskCollab, []protocol.DomainStampKind{protocol.StampChannels}, func(tx *db.Tx) error {
+		return st.Channel.PlaceChannelInTx(ctx, tx, "manual", 1)
+	}); err != nil {
 		t.Fatal(err)
 	}
 	send := func(id, body string) protocol.ChatMessage {
@@ -125,7 +120,7 @@ func TestTeamMessageChangesPreserveMentionAccess(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = st.Close() })
 	svc := openChannelService(ctx, channelDeps{
-		ChannelRepo: st.Channel, UserRepo: st.User, BeginTx: st.BeginTx,
+		ChannelRepo: st.Channel, UserRepo: st.User,
 		ResolveHandle: func(_ context.Context, handle string) (*store.UserRow, error) {
 			if handle == "mei" {
 				return &store.UserRow{ID: "mei", DisplayName: "Mei"}, nil

@@ -273,34 +273,27 @@ func TestOptimisticLockingCASAndHooksRollback(t *testing.T) {
 		t.Fatalf("cron rev after MutateCAS = (%d, %v), want 3", crev3, err)
 	}
 
-	// 3. PostCommitHooks & RunTxWithEvents discard on rollback / retry, fire FIFO on commit.
-	const sliceBoard = db.DirtyMask(1 << 0)
+	// 3. PostCommitHooks discard on rollback / retry, fire FIFO on commit via WriteTx / WriteTxRetry.
 	var hookLog []string
-	_, _, _, err = db.RunTxWithEvents[struct{}, string](ctx, svc.Pool(), db.TxOptions{MaxAttempts: 1}, func(tx *db.Tx, ev *db.EventCollector[string]) (struct{}, error) {
+	err = svc.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
 		tx.OnCommit(func() { hookLog = append(hookLog, "should-not-run") })
-		ev.Emit("rolled-back-event")
-		return struct{}{}, fmt.Errorf("intentional rollback")
+		return fmt.Errorf("intentional rollback")
 	})
 	if err == nil || len(hookLog) != 0 {
 		t.Fatalf("expected rollback to discard hooks, err=%v hookLog=%v", err, hookLog)
 	}
 	attempts := 0
-	_, mask, events, err := db.RunTxWithEvents[struct{}, string](ctx, svc.Pool(), db.TxOptions{
-		MaxAttempts: 3,
-		IsRetryable: IsRevisionConflict,
-	}, func(tx *db.Tx, ev *db.EventCollector[string]) (struct{}, error) {
+	err = svc.WriteTxRetry(ctx, 0, nil, func(tx *db.Tx) error {
 		attempts++
-		tx.MarkDirty(sliceBoard)
 		tx.OnCommit(func() { hookLog = append(hookLog, fmt.Sprintf("attempt-%d-a", attempts)) })
 		tx.OnCommit(func() { hookLog = append(hookLog, fmt.Sprintf("attempt-%d-b", attempts)) })
-		ev.Emit(fmt.Sprintf("ev-%d", attempts))
 		if attempts == 1 {
-			return struct{}{}, &DbError{Kind: DbErrRevisionConflict, ConflictEntity: "test", ConflictID: "1", ExpectedRev: 1}
+			return &DbError{Kind: DbErrRevisionConflict, ConflictEntity: "test", ConflictID: "1", ExpectedRev: 1}
 		}
-		return struct{}{}, nil
+		return nil
 	})
-	if err != nil || attempts != 2 || !mask.Has(sliceBoard) || len(events) != 1 || events[0] != "ev-2" {
-		t.Fatalf("retry result mismatch: attempts=%d mask=%v events=%v err=%v", attempts, mask, events, err)
+	if err != nil || attempts != 2 {
+		t.Fatalf("retry result mismatch: attempts=%d err=%v", attempts, err)
 	}
 	if strings.Join(hookLog, ",") != "attempt-2-a,attempt-2-b" {
 		t.Fatalf("expected FIFO hooks from winning attempt only, got %v", hookLog)
@@ -491,24 +484,22 @@ func TestChannelFTSDeliveriesAndNoteLifecycle(t *testing.T) {
 	}
 
 	// Channel + message + FTS5 search + delivery settle + delete channel cleanup.
-	tx, err := svc.BeginTx(ctx)
-	if err != nil {
-		t.Fatalf("BeginTx: %v", err)
-	}
-	if err := svc.Channel.CreateChannelInTx(ctx, tx, NewChannel{ID: "ch-1", Name: "general", At: 100}); err != nil {
-		t.Fatalf("CreateChannel: %v", err)
-	}
-	num, err := svc.Channel.InsertMessageInTx(ctx, tx, NewMessage{
-		ID: "m1", ChannelID: "ch-1", Sender: "user:self", SenderKind: protocol.ActorKindUser,
-		SenderName: "User", Kind: protocol.MessageKindChat,
-		Body: "Check https://example.com about quantum widgets", Meta: strPtr(`{"attachments":[{"type":"image/png"}]}`),
-		At: 200, Revision: 1,
-	})
-	if err != nil || num != 1 {
-		t.Fatalf("InsertMessage = (%d, %v)", num, err)
-	}
-	if _, err := tx.Commit(); err != nil {
-		t.Fatalf("Commit: %v", err)
+	if err := svc.WriteTx(ctx, protocol.SliceMaskCollab, []protocol.DomainStampKind{protocol.StampChannels}, func(tx *db.Tx) error {
+		if err := svc.Channel.CreateChannelInTx(ctx, tx, NewChannel{ID: "ch-1", Name: "general", At: 100}); err != nil {
+			return err
+		}
+		num, err := svc.Channel.InsertMessageInTx(ctx, tx, NewMessage{
+			ID: "m1", ChannelID: "ch-1", Sender: "user:self", SenderKind: protocol.ActorKindUser,
+			SenderName: "User", Kind: protocol.MessageKindChat,
+			Body: "Check https://example.com about quantum widgets", Meta: strPtr(`{"attachments":[{"type":"image/png"}]}`),
+			At: 200, Revision: 1,
+		})
+		if err != nil || num != 1 {
+			return fmt.Errorf("InsertMessage = (%d, %v)", num, err)
+		}
+		return nil
+	}); err != nil {
+		t.Fatalf("CreateChannel + InsertMessage WriteTx: %v", err)
 	}
 
 	hits, err := svc.Channel.SearchMessages(ctx, SearchParams{
@@ -518,12 +509,10 @@ func TestChannelFTSDeliveriesAndNoteLifecycle(t *testing.T) {
 		t.Fatalf("FTS5 SearchMessages: %+v err=%v", hits, err)
 	}
 	// DeleteChannelInTx cleans session_inbox too.
-	tx2, _ := svc.BeginTx(ctx)
-	if err := svc.Channel.DeleteChannelInTx(ctx, tx2, "ch-1"); err != nil {
-		t.Fatalf("DeleteChannelInTx: %v", err)
-	}
-	if _, err := tx2.Commit(); err != nil {
-		t.Fatalf("Commit delete: %v", err)
+	if err := svc.WriteTx(ctx, protocol.SliceMaskCollab, []protocol.DomainStampKind{protocol.StampChannels}, func(tx *db.Tx) error {
+		return svc.Channel.DeleteChannelInTx(ctx, tx, "ch-1")
+	}); err != nil {
+		t.Fatalf("DeleteChannelInTx WriteTx: %v", err)
 	}
 	var inboxLeft int64
 	_ = svc.Pool().Reader().QueryRowVal(ctx, `SELECT COUNT(*) FROM "session_inbox" WHERE "channel_id" = 'ch-1'`).Scan(&inboxLeft)
@@ -767,31 +756,24 @@ func TestServiceReadsFrozenRustSeededDatabase(t *testing.T) {
 	} else if len(vers["note_body_1"]) == 0 {
 		t.Fatalf("expected versions for note_body_1")
 	}
-	if conv, err := svc.Durable.GetConversation(ctx, "dconv_1"); err != nil || conv == nil {
-		t.Fatalf("Durable.GetConversation on Rust seed: (%+v, %v)", conv, err)
-	}
-	if task, err := svc.Durable.GetTask(ctx, "dtask_1"); err != nil || task == nil {
-		t.Fatalf("Durable.GetTask on Rust seed: (%+v, %v)", task, err)
-	}
-
 	// Verify concurrent WAL reads via Service while a write transaction is open.
-	tx, err := svc.BeginTx(ctx)
-	if err != nil {
-		t.Fatalf("BeginTx: %v", err)
-	}
-	var wg sync.WaitGroup
-	errCh := make(chan error, 8)
-	for range 8 {
-		wg.Go(func() {
-			if _, err := svc.Issue.All(ctx); err != nil {
-				errCh <- err
-			}
-		})
-	}
-	wg.Wait()
-	close(errCh)
-	_ = tx.Rollback()
-	for err := range errCh {
-		t.Fatalf("concurrent WAL read failed under active writer: %v", err)
+	if err := svc.WriteTx(ctx, 0, nil, func(_ *db.Tx) error {
+		var wg sync.WaitGroup
+		errCh := make(chan error, 8)
+		for range 8 {
+			wg.Go(func() {
+				if _, err := svc.Issue.All(ctx); err != nil {
+					errCh <- err
+				}
+			})
+		}
+		wg.Wait()
+		close(errCh)
+		for err := range errCh {
+			return fmt.Errorf("concurrent WAL read failed under active writer: %w", err)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
 	}
 }

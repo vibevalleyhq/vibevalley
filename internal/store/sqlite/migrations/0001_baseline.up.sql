@@ -151,6 +151,7 @@ CREATE TABLE IF NOT EXISTS issue (
     acceptance_note_id TEXT,
     acceptance TEXT,
     revision INTEGER NOT NULL DEFAULT 1,
+    refining TEXT,
     FOREIGN KEY (body_note_id) REFERENCES note (id) ON DELETE RESTRICT
 );
 CREATE INDEX IF NOT EXISTS issue_parent ON issue (parent);

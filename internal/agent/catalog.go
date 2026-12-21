@@ -528,7 +528,6 @@ func (a *Service) MemoryCreate(ctx context.Context, req protocol.MemoryCreateInp
 	if err != nil || created == nil {
 		return protocol.Memory{}, protocol.NewApiError(protocol.BizCodeInternalError, "failed to load created memory")
 	}
-	a.bumpDomain(protocol.StampMemory)
 	return *created, nil
 }
 
@@ -600,7 +599,6 @@ func (a *Service) MemoryDelete(ctx context.Context, req protocol.MemoryDeleteInp
 	if n == 0 {
 		return protocol.NewApiError(protocol.BizCodeMemoryNotFound, "memory not found")
 	}
-	a.bumpDomain(protocol.StampMemory)
 	return nil
 }
 

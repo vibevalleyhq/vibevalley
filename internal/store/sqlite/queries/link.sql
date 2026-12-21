@@ -140,12 +140,6 @@ WHERE target_kind = 'issue'
   AND kind IN ('related', 'duplicate')
 ORDER BY created_at ASC;
 
--- name: ServiceFindIssueIDsBySessionPattern :many
-SELECT id
-FROM issue
-WHERE INSTR(assignments, sqlc.arg('pattern')) > 0
-   OR INSTR(COALESCE(auto_review, ''), sqlc.arg('pattern')) > 0;
-
 -- name: ServiceListIssueRefiningByIDs :many
 SELECT refining
 FROM issue

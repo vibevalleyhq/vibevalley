@@ -365,7 +365,9 @@ func (s *SessionRepo) PutInTx(ctx context.Context, tx *db.Tx, sess *protocol.Ses
 }
 
 func (s *SessionRepo) SetOwner(ctx context.Context, sessionID, ownerType, ownerID string) error {
-	return setSessionOwnerImpl(ctx, s.db.writer(), sessionID, ownerType, ownerID)
+	return s.db.WriteTx(ctx, protocol.SliceMaskSessions, nil, func(tx *db.Tx) error {
+		return setSessionOwnerImpl(ctx, tx, sessionID, ownerType, ownerID)
+	})
 }
 
 func (s *SessionRepo) SetOwnerInTx(ctx context.Context, tx *db.Tx, sessionID, ownerType, ownerID string) error {
@@ -537,13 +539,15 @@ func (s *SessionRepo) PutCrew(ctx context.Context, id string, snap *protocol.Ses
 		}
 		raw = sql.NullString{String: encoded, Valid: true}
 	}
-	if err := sqliteQ(s.db.writer()).SessionPutCrewState(ctx, sqlitegen.SessionPutCrewStateParams{
-		CrewState: raw,
-		ID:        id,
-	}); err != nil {
-		return wrapErr("session.put_crew", err)
-	}
-	return nil
+	return s.db.WriteTx(ctx, protocol.SliceMaskSessions, nil, func(tx *db.Tx) error {
+		if err := sqliteQ(tx).SessionPutCrewState(ctx, sqlitegen.SessionPutCrewStateParams{
+			CrewState: raw,
+			ID:        id,
+		}); err != nil {
+			return wrapErr("session.put_crew", err)
+		}
+		return nil
+	})
 }
 
 func extrasImpl(ctx context.Context, exec db.Executor) (map[string]SessionExtra, error) {
@@ -574,7 +578,9 @@ func putExtraImpl(ctx context.Context, exec db.Executor, sessionID string, extra
 }
 
 func (s *SessionRepo) PutExtra(ctx context.Context, sessionID string, extra SessionExtra) error {
-	return putExtraImpl(ctx, s.db.writer(), sessionID, extra)
+	return s.db.WriteTx(ctx, protocol.SliceMaskSessions, nil, func(tx *db.Tx) error {
+		return putExtraImpl(ctx, tx, sessionID, extra)
+	})
 }
 
 func (s *SessionRepo) PutExtraInTx(ctx context.Context, tx *db.Tx, sessionID string, extra SessionExtra) error {
@@ -586,7 +592,9 @@ func removeExtraImpl(ctx context.Context, exec db.Executor, sessionID string) er
 }
 
 func (s *SessionRepo) RemoveExtra(ctx context.Context, sessionID string) error {
-	return removeExtraImpl(ctx, s.db.writer(), sessionID)
+	return s.db.WriteTx(ctx, protocol.SliceMaskSessions, nil, func(tx *db.Tx) error {
+		return removeExtraImpl(ctx, tx, sessionID)
+	})
 }
 
 func (s *SessionRepo) RemoveExtraInTx(ctx context.Context, tx *db.Tx, sessionID string) error {

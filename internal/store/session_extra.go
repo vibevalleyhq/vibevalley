@@ -74,81 +74,94 @@ func (s *SessionRepo) EnqueueMailbox(ctx context.Context, sessionID, idempotency
 		SourceMessageID: nullString(sourceMessageID), Wakes: source != MailboxSourcePassiveContext,
 		Payload: payload, CreatedAt: at, UpdatedAt: at,
 	}
-	exec := s.db.writer()
-	var (
-		r   sqlitegen.SessionInbox
-		err error
-	)
-	q := sqliteQ(exec)
-	if err := q.SessionInsertMailboxDoNothing(ctx, p); err != nil {
-		return MailboxEntry{}, wrapErr("session.enqueue_mailbox", err)
-	}
-	r, err = q.SessionGetMailboxByIdempotencyKey(ctx, idempotencyKey)
-	if db.IsNotFound(err) {
-		return MailboxEntry{}, errNotFound(fmt.Sprintf("inbox entry %s missing", idempotencyKey))
-	}
-	if err != nil {
-		return MailboxEntry{}, wrapErr("session.enqueue_mailbox.fetch", err)
-	}
-	return decodeMailboxRow(r)
+	var entry MailboxEntry
+	err := s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
+		q := sqliteQ(tx)
+		if err := q.SessionInsertMailboxDoNothing(ctx, p); err != nil {
+			return wrapErr("session.enqueue_mailbox", err)
+		}
+		r, err := q.SessionGetMailboxByIdempotencyKey(ctx, idempotencyKey)
+		if db.IsNotFound(err) {
+			return errNotFound(fmt.Sprintf("inbox entry %s missing", idempotencyKey))
+		}
+		if err != nil {
+			return wrapErr("session.enqueue_mailbox.fetch", err)
+		}
+		decoded, err := decodeMailboxRow(r)
+		if err != nil {
+			return err
+		}
+		entry = decoded
+		return nil
+	})
+	return entry, err
 }
 
 func (s *SessionRepo) WithdrawMailbox(ctx context.Context, idempotencyKey string, at int64) (bool, error) {
 	p := sqlitegen.SessionWithdrawMailboxParams{UpdatedAt: at, IdempotencyKey: idempotencyKey}
-	exec := s.db.writer()
-	var (
-		n   int64
-		err error
-	)
-	n, err = sqliteQ(exec).SessionWithdrawMailbox(ctx, p)
-	return n > 0, wrapErr("session.withdraw_mailbox", err)
+	var withdrew bool
+	err := s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
+		n, err := sqliteQ(tx).SessionWithdrawMailbox(ctx, p)
+		if err != nil {
+			return wrapErr("session.withdraw_mailbox", err)
+		}
+		withdrew = n > 0
+		return nil
+	})
+	return withdrew, err
 }
 
 func (s *SessionRepo) WithdrawMailboxByMessage(ctx context.Context, messageID string, at int64) (int64, error) {
 	p := sqlitegen.SessionWithdrawMailboxByMessageParams{UpdatedAt: at, SourceMessageID: sql.NullString{String: messageID, Valid: true}}
-	exec := s.db.writer()
-	var (
-		n   int64
-		err error
-	)
-	n, err = sqliteQ(exec).SessionWithdrawMailboxByMessage(ctx, p)
-	return n, wrapErr("session.withdraw_mailbox_by_message", err)
+	var n int64
+	err := s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
+		cnt, err := sqliteQ(tx).SessionWithdrawMailboxByMessage(ctx, p)
+		if err != nil {
+			return wrapErr("session.withdraw_mailbox_by_message", err)
+		}
+		n = cnt
+		return nil
+	})
+	return n, err
 }
 
 func (s *SessionRepo) ClaimMailboxByKey(ctx context.Context, idempotencyKey string, at int64) (bool, error) {
 	p := sqlitegen.SessionClaimMailboxByKeyParams{
 		At: at, LockedUntil: sql.NullInt64{Int64: at + DefaultMailboxLeaseMs, Valid: true}, IdempotencyKey: idempotencyKey,
 	}
-	exec := s.db.writer()
-	var (
-		n   int64
-		err error
-	)
-	n, err = sqliteQ(exec).SessionClaimMailboxByKey(ctx, p)
-	return n > 0, wrapErr("session.claim_mailbox_by_key", err)
+	var claimed bool
+	err := s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
+		n, err := sqliteQ(tx).SessionClaimMailboxByKey(ctx, p)
+		if err != nil {
+			return wrapErr("session.claim_mailbox_by_key", err)
+		}
+		claimed = n > 0
+		return nil
+	})
+	return claimed, err
 }
 
 func (s *SessionRepo) ClaimNextMailbox(ctx context.Context, sessionID string, at int64) (*MailboxEntry, error) {
 	p := sqlitegen.SessionClaimNextMailboxParams{
 		At: at, LockedUntil: sql.NullInt64{Int64: at + DefaultMailboxLeaseMs, Valid: true}, RecipientID: sessionID,
 	}
-	exec := s.db.writer()
-	var (
-		r   sqlitegen.SessionInbox
-		err error
-	)
-	r, err = sqliteQ(exec).SessionClaimNextMailbox(ctx, p)
-	if db.IsNotFound(err) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, wrapErr("session.claim_next_mailbox", err)
-	}
-	entry, err := decodeMailboxRow(r)
-	if err != nil {
-		return nil, err
-	}
-	return &entry, nil
+	var entry *MailboxEntry
+	err := s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
+		r, err := sqliteQ(tx).SessionClaimNextMailbox(ctx, p)
+		if db.IsNotFound(err) {
+			return nil
+		}
+		if err != nil {
+			return wrapErr("session.claim_next_mailbox", err)
+		}
+		decoded, err := decodeMailboxRow(r)
+		if err != nil {
+			return err
+		}
+		entry = &decoded
+		return nil
+	})
+	return entry, err
 }
 
 func (s *SessionRepo) SettleMailbox(ctx context.Context, id int64, ok bool, result *string, at int64) error {
@@ -157,19 +170,14 @@ func (s *SessionRepo) SettleMailbox(ctx context.Context, id int64, ok bool, resu
 		status = MailboxStatusDone
 	}
 	p := sqlitegen.SessionSettleMailboxParams{Status: string(status), Result: nullString(result), UpdatedAt: at, ID: id}
-	exec := s.db.writer()
-	var err error
-	err = sqliteQ(exec).SessionSettleMailbox(ctx, p)
-	return wrapErr("session.settle_mailbox", err)
+	return s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
+		return wrapErr("session.settle_mailbox", sqliteQ(tx).SessionSettleMailbox(ctx, p))
+	})
 }
 
 func (s *SessionRepo) ListMailbox(ctx context.Context, sessionID string) ([]MailboxEntry, error) {
 	exec := s.db.reader()
-	var (
-		rows []sqlitegen.SessionInbox
-		err  error
-	)
-	rows, err = sqliteQ(exec).SessionListMailbox(ctx, sessionID)
+	rows, err := sqliteQ(exec).SessionListMailbox(ctx, sessionID)
 	if err != nil {
 		return nil, wrapErr("session.list_mailbox", err)
 	}
@@ -178,27 +186,26 @@ func (s *SessionRepo) ListMailbox(ctx context.Context, sessionID string) ([]Mail
 
 func (s *SessionRepo) DrainPassiveContext(ctx context.Context, sessionID string, at int64) ([]MailboxEntry, error) {
 	p := sqlitegen.SessionDrainPassiveContextParams{UpdatedAt: at, RecipientID: sessionID}
-	exec := s.db.writer()
-	var (
-		rows []sqlitegen.SessionInbox
-		err  error
-	)
-	rows, err = sqliteQ(exec).SessionDrainPassiveContext(ctx, p)
-	if err != nil {
-		return nil, wrapErr("session.drain_passive_context", err)
-	}
-	items, err := decodeMailboxRows(rows)
-	if err != nil {
-		return nil, err
-	}
-	sort.Slice(items, func(i, j int) bool { return items[i].ID < items[j].ID })
-	return items, nil
+	var items []MailboxEntry
+	err := s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
+		rows, err := sqliteQ(tx).SessionDrainPassiveContext(ctx, p)
+		if err != nil {
+			return wrapErr("session.drain_passive_context", err)
+		}
+		decoded, err := decodeMailboxRows(rows)
+		if err != nil {
+			return err
+		}
+		sort.Slice(decoded, func(i, j int) bool { return decoded[i].ID < decoded[j].ID })
+		items = decoded
+		return nil
+	})
+	return items, err
 }
 
 func (s *SessionRepo) HasPendingIssueComments(ctx context.Context, sessionID string) (bool, error) {
 	exec := s.db.reader()
-	var err error
-	_, err = sqliteQ(exec).SessionHasPendingIssueComments(ctx, sessionID)
+	_, err := sqliteQ(exec).SessionHasPendingIssueComments(ctx, sessionID)
 	if db.IsNotFound(err) {
 		return false, nil
 	}
@@ -212,81 +219,78 @@ func (s *SessionRepo) ClaimPendingIssueComments(ctx context.Context, sessionID s
 	p := sqlitegen.SessionClaimPendingIssueCommentsParams{
 		At: at, LockedUntil: sql.NullInt64{Int64: at + DefaultMailboxLeaseMs, Valid: true}, RecipientID: sessionID,
 	}
-	exec := s.db.writer()
-	var (
-		rows []sqlitegen.SessionInbox
-		err  error
-	)
-	rows, err = sqliteQ(exec).SessionClaimPendingIssueComments(ctx, p)
-	if err != nil {
-		return nil, wrapErr("session.claim_pending_issue_comments", err)
-	}
-	items, err := decodeMailboxRows(rows)
-	if err != nil {
-		return nil, err
-	}
-	sort.Slice(items, func(i, j int) bool { return items[i].ID < items[j].ID })
-	return items, nil
+	var items []MailboxEntry
+	err := s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
+		rows, err := sqliteQ(tx).SessionClaimPendingIssueComments(ctx, p)
+		if err != nil {
+			return wrapErr("session.claim_pending_issue_comments", err)
+		}
+		decoded, err := decodeMailboxRows(rows)
+		if err != nil {
+			return err
+		}
+		sort.Slice(decoded, func(i, j int) bool { return decoded[i].ID < decoded[j].ID })
+		items = decoded
+		return nil
+	})
+	return items, err
 }
 
 func (s *SessionRepo) RequeueClaimedMailboxes(ctx context.Context, ids []int64, at int64) error {
 	if len(ids) == 0 {
 		return nil
 	}
-	exec := s.db.writer()
-	chunkSize := MaxSQLBindParams - 4
-	for start := 0; start < len(ids); start += chunkSize {
-		chunk := ids[start:min(start+chunkSize, len(ids))]
-		var err error
-		err = sqliteQ(exec).SessionRequeueClaimedMailboxes(ctx, sqlitegen.SessionRequeueClaimedMailboxesParams{
-			At: at, Ids: chunk,
-		})
-		if err != nil {
-			return wrapErr("session.requeue_claimed_mailboxes", err)
+	return s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
+		chunkSize := MaxSQLBindParams - 4
+		for start := 0; start < len(ids); start += chunkSize {
+			chunk := ids[start:min(start+chunkSize, len(ids))]
+			if err := sqliteQ(tx).SessionRequeueClaimedMailboxes(ctx, sqlitegen.SessionRequeueClaimedMailboxesParams{
+				At: at, Ids: chunk,
+			}); err != nil {
+				return wrapErr("session.requeue_claimed_mailboxes", err)
+			}
 		}
-	}
-	return nil
+		return nil
+	})
 }
 
 func (s *SessionRepo) RecoverClaimedMailboxes(ctx context.Context, at int64) (int64, error) {
-	exec := s.db.writer()
-	var (
-		n   int64
-		err error
-	)
-	n, err = sqliteQ(exec).SessionRecoverClaimedMailboxes(ctx, at)
-	return n, wrapErr("session.recover_claimed_mailboxes", err)
+	var n int64
+	err := s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
+		cnt, err := sqliteQ(tx).SessionRecoverClaimedMailboxes(ctx, at)
+		if err != nil {
+			return wrapErr("session.recover_claimed_mailboxes", err)
+		}
+		n = cnt
+		return nil
+	})
+	return n, err
 }
 
 func (s *SessionRepo) PruneSettledInboxBatch(ctx context.Context, beforeMs, limit int64) (int64, error) {
 	if limit <= 0 {
 		return 0, nil
 	}
-	res, _, err := db.RunTx(ctx, s.db.Pool(), func(tx *db.Tx) (int64, error) {
-		var (
-			ids []int64
-			err error
-		)
-		ids, err = sqliteQ(tx).SessionListPrunableSettledInboxIDs(ctx, sqlitegen.SessionListPrunableSettledInboxIDsParams{
+	var total int64
+	err := s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
+		ids, err := sqliteQ(tx).SessionListPrunableSettledInboxIDs(ctx, sqlitegen.SessionListPrunableSettledInboxIDsParams{
 			UpdatedAt: beforeMs, Limit: limit,
 		})
 		if err != nil {
-			return 0, wrapErr("session.prune_settled_inbox.select", err)
+			return wrapErr("session.prune_settled_inbox.select", err)
 		}
 		if len(ids) == 0 {
-			return 0, nil
+			return nil
 		}
-		var total int64
 		for start := 0; start < len(ids); start += defaultInChunkSize {
 			chunk := ids[start:min(start+defaultInChunkSize, len(ids))]
-			var n int64
-			n, err = sqliteQ(tx).SessionDeleteInboxByIDs(ctx, chunk)
+			n, err := sqliteQ(tx).SessionDeleteInboxByIDs(ctx, chunk)
 			if err != nil {
-				return total, wrapErr("session.prune_settled_inbox.delete", err)
+				return wrapErr("session.prune_settled_inbox.delete", err)
 			}
 			total += n
 		}
-		return total, nil
+		return nil
 	})
-	return res, err
+	return total, err
 }

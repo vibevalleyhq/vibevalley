@@ -161,7 +161,6 @@ func (m *NoteManager) Create(ctx context.Context, maker Maker, req protocol.Note
 		return protocol.Note{}, err
 	}
 	m.cacheCreatedDoc(id, doc, at)
-	m.host.MarkDirty(protocol.SliceMaskCollab)
 	return m.Get(ctx, id)
 }
 
@@ -227,7 +226,6 @@ func (m *NoteManager) VersionWithMeta(ctx context.Context, maker Maker, req prot
 	}); err != nil {
 		return protocol.Note{}, err
 	}
-	m.host.MarkDirty(protocol.SliceMaskCollab)
 	return m.Get(ctx, fresh.ID)
 }
 
@@ -324,7 +322,6 @@ func (m *NoteManager) Update(ctx context.Context, req protocol.NoteUpdateRequest
 	}); err != nil {
 		return protocol.Note{}, err
 	}
-	m.host.MarkDirty(protocol.SliceMaskCollab)
 	return m.Get(ctx, row.ID)
 }
 
@@ -395,7 +392,6 @@ func (m *NoteManager) Delete(ctx context.Context, id protocol.NoteId) error {
 		return err
 	}
 	m.emitChange(id, protocol.NoteEvent{Tag: protocol.NoteEventTagReset})
-	m.host.MarkDirty(protocol.SliceMaskCollab)
 	return nil
 }
 

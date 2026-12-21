@@ -310,12 +310,15 @@ func (f *StateFeed) BindFlusher(fn func(ctx context.Context, mask protocol.Slice
 	f.flusher.Store(&fn)
 }
 
-// FlushSync synchronously projects and publishes the slices in mask through the bound L4 projector.
+// FlushSync synchronously projects and publishes the slices in mask through the bound L4 projector,
+// atomically clearing those pending dirty bits before projection so background flushers do not
+// double-project while preserving any bits dirtied concurrently during Flush.
 func (f *StateFeed) FlushSync(ctx context.Context, mask protocol.SliceMask) {
 	if f == nil || mask.IsEmpty() {
 		return
 	}
 	if fn := f.flusher.Load(); fn != nil && *fn != nil {
+		f.dirty.And(^uint32(mask))
 		(*fn)(ctx, mask)
 	}
 }

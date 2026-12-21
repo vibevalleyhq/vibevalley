@@ -38,26 +38,26 @@ func (s *KVRepo) Get(ctx context.Context, namespace, key string) (string, bool, 
 
 // Put upserts (namespace, key) with valueJSON and updatedAt.
 func (s *KVRepo) Put(ctx context.Context, namespace, key, valueJSON string, updatedAt int64) error {
-	exec := s.db.writer()
-	var err error
-	err = sqliteQ(exec).UpsertDomainKV(ctx, sqlitegen.UpsertDomainKVParams{
-		Namespace: namespace,
-		Key:       key,
-		ValueJson: valueJSON,
-		UpdatedAt: updatedAt,
+	return s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
+		err := sqliteQ(tx).UpsertDomainKV(ctx, sqlitegen.UpsertDomainKVParams{
+			Namespace: namespace,
+			Key:       key,
+			ValueJson: valueJSON,
+			UpdatedAt: updatedAt,
+		})
+		return wrapErr("kv.put", err)
 	})
-	return wrapErr("kv.put", err)
 }
 
 // Delete removes (namespace, key) if present.
 func (s *KVRepo) Delete(ctx context.Context, namespace, key string) error {
-	exec := s.db.writer()
-	var err error
-	err = sqliteQ(exec).DeleteDomainKV(ctx, sqlitegen.DeleteDomainKVParams{
-		Namespace: namespace,
-		Key:       key,
+	return s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
+		err := sqliteQ(tx).DeleteDomainKV(ctx, sqlitegen.DeleteDomainKVParams{
+			Namespace: namespace,
+			Key:       key,
+		})
+		return wrapErr("kv.delete", err)
 	})
-	return wrapErr("kv.delete", err)
 }
 
 // ListNamespace returns all key -> valueJSON entries in namespace.

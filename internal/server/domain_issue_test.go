@@ -30,7 +30,6 @@ func openTestIssueService(t *testing.T, onDone func(context.Context, string)) (*
 	svc := openIssueService(ctx, issueDeps{
 		IssueRepo:         sqlSvc.Issue,
 		SessionRepo:       sqlSvc.Session,
-		Pool:              sqlSvc.Pool(),
 		SessionsForIssues: sqlSvc.SessionsForIssues,
 		Clock:             kitcore.NewManualClock(1_735_000_000_000),
 		WorkRoot:          workRoot,

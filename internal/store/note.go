@@ -264,12 +264,15 @@ func (s *NoteRepo) AddSuggestion(ctx context.Context, sug StoredSuggestion) erro
 		Change: changeStr, CursorStart: nullString(sug.Wire.CursorStart), CursorEnd: nullString(sug.Wire.CursorEnd),
 		StartOffset: startOff, EndOffset: endOff, CreatedAt: sug.Wire.CreatedAt,
 	}
-	exec := s.db.writer()
-	return wrapErr("note.add_suggestion", sqliteQ(exec).NoteInsertSuggestion(ctx, arg))
+	return s.db.WriteTx(ctx, protocol.SliceMaskCollab, []protocol.DomainStampKind{protocol.StampNotes}, func(tx *db.Tx) error {
+		return wrapErr("note.add_suggestion", sqliteQ(tx).NoteInsertSuggestion(ctx, arg))
+	})
 }
 
 func (s *NoteRepo) ResolveSuggestion(ctx context.Context, id string, status protocol.SuggestionStatus, at int64, by string) error {
-	return resolveSuggestionImpl(ctx, s.db.writer(), id, status, at, by)
+	return s.db.WriteTx(ctx, protocol.SliceMaskCollab, []protocol.DomainStampKind{protocol.StampNotes}, func(tx *db.Tx) error {
+		return resolveSuggestionImpl(ctx, tx, id, status, at, by)
+	})
 }
 
 func (s *NoteRepo) StoredSuggestion(ctx context.Context, id string) (*StoredSuggestion, error) {
@@ -348,7 +351,9 @@ func (s *NoteRepo) ListCollabSnapshots(ctx context.Context, limit int) ([]Collab
 }
 
 func (s *NoteRepo) UpsertCollabSnapshot(ctx context.Context, noteID string, snapshot []byte, updatedAt int64) error {
-	return upsertCollabSnapshotImpl(ctx, s.db.writer(), noteID, snapshot, updatedAt)
+	return s.db.WriteTx(ctx, protocol.SliceMaskCollab, []protocol.DomainStampKind{protocol.StampNotes}, func(tx *db.Tx) error {
+		return upsertCollabSnapshotImpl(ctx, tx, noteID, snapshot, updatedAt)
+	})
 }
 
 func (s *NoteRepo) UpsertCollabSnapshotInTx(ctx context.Context, tx *db.Tx, noteID string, snapshot []byte, updatedAt int64) error {
@@ -499,33 +504,25 @@ func (s *NoteRepo) PruneExcessNoteChangesBatch(ctx context.Context, keepPerNote,
 	if keepPerNote < 0 || limit <= 0 {
 		return 0, nil
 	}
-	deleted, _, err := db.RunTx(ctx, s.db.Pool(), func(tx *db.Tx) (int64, error) {
-		var (
-			keys []sqlitegen.NoteListExcessChangeKeysRow
-			err  error
-		)
-		keys, err = sqliteQ(tx).NoteListExcessChangeKeys(ctx, sqlitegen.NoteListExcessChangeKeysParams{
+	var total int64
+	err := s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
+		keys, err := sqliteQ(tx).NoteListExcessChangeKeys(ctx, sqlitegen.NoteListExcessChangeKeysParams{
 			KeepPerNote: keepPerNote, BatchLimit: limit,
 		})
 		if err != nil {
-			return 0, wrapErr("note.prune_excess_changes.select", err)
+			return wrapErr("note.prune_excess_changes.select", err)
 		}
-		var total int64
 		for _, k := range keys {
 			arg := sqlitegen.NoteDeleteChangeByKeyParams{NoteID: k.NoteID, Seq: k.Seq}
-			var (
-				n   int64
-				err error
-			)
-			n, err = sqliteQ(tx).NoteDeleteChangeByKey(ctx, arg)
+			n, err := sqliteQ(tx).NoteDeleteChangeByKey(ctx, arg)
 			if err != nil {
-				return 0, wrapErr("note.prune_excess_changes.delete", err)
+				return wrapErr("note.prune_excess_changes.delete", err)
 			}
 			total += n
 		}
-		return total, nil
+		return nil
 	})
-	return deleted, err
+	return total, err
 }
 
 func setNoteParentOrderConn(ctx context.Context, exec db.Executor, id string, parentID *string, sortOrder, at int64) error {

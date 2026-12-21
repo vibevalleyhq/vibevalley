@@ -767,36 +767,6 @@ func (q *Queries) LinkUpsert(ctx context.Context, arg LinkUpsertParams) error {
 	return err
 }
 
-const serviceFindIssueIDsBySessionPattern = `-- name: ServiceFindIssueIDsBySessionPattern :many
-SELECT id
-FROM issue
-WHERE INSTR(assignments, ?1) > 0
-   OR INSTR(COALESCE(auto_review, ''), ?1) > 0
-`
-
-func (q *Queries) ServiceFindIssueIDsBySessionPattern(ctx context.Context, pattern string) ([]string, error) {
-	rows, err := q.db.QueryContext(ctx, serviceFindIssueIDsBySessionPattern, pattern)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []string{}
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		items = append(items, id)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const serviceListIssueRefiningByIDs = `-- name: ServiceListIssueRefiningByIDs :many
 SELECT refining
 FROM issue

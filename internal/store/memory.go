@@ -287,22 +287,24 @@ func (s *MemoryRepo) RecordRecalled(ctx context.Context, ids []string, at int64)
 	if len(ids) == 0 {
 		return 0, nil
 	}
-	exec := s.db.writer()
 	var affected int64
 	chunkSize := MaxSQLBindParams - 4
 	recAt := sql.NullInt64{Int64: at, Valid: true}
-	for start := 0; start < len(ids); start += chunkSize {
-		end := min(start+chunkSize, len(ids))
-		n, err := sqliteQ(exec).MemoryRecordRecalled(ctx, sqlitegen.MemoryRecordRecalledParams{
-			RecalledAt: recAt,
-			Ids:        ids[start:end],
-		})
-		if err != nil {
-			return affected, wrapErr("memory.record_recalled", err)
+	err := s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
+		for start := 0; start < len(ids); start += chunkSize {
+			end := min(start+chunkSize, len(ids))
+			n, err := sqliteQ(tx).MemoryRecordRecalled(ctx, sqlitegen.MemoryRecordRecalledParams{
+				RecalledAt: recAt,
+				Ids:        ids[start:end],
+			})
+			if err != nil {
+				return wrapErr("memory.record_recalled", err)
+			}
+			affected += n
 		}
-		affected += n
-	}
-	return affected, nil
+		return nil
+	})
+	return affected, err
 }
 
 // Search searches active memories for agent using SQLite FTS5 (`memory_fts`) or PostgreSQL

@@ -190,8 +190,10 @@ func (s *SessionRepo) SetRunPgid(ctx context.Context, runID string, pgid *uint32
 	if pgid != nil {
 		val = sql.NullInt64{Int64: int64(*pgid), Valid: true}
 	}
-	err := sqliteQ(s.db.writer()).SessionSetRunPgid(ctx, sqlitegen.SessionSetRunPgidParams{Pgid: val, ID: runID})
-	return wrapErr("update session_run.pgid", err)
+	return s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
+		err := sqliteQ(tx).SessionSetRunPgid(ctx, sqlitegen.SessionSetRunPgidParams{Pgid: val, ID: runID})
+		return wrapErr("update session_run.pgid", err)
+	})
 }
 
 func (s *SessionRepo) ActiveRunPgids(ctx context.Context) ([]RunPgid, error) {

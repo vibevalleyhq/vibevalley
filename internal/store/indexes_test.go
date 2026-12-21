@@ -115,15 +115,12 @@ func TestInsertMessageInTxConcurrentContiguousNumbers(t *testing.T) {
 	}
 	defer func() { _ = svc.Close() }()
 
-	_, _, err = db.RunTx(ctx, svc.Pool(), func(tx *db.Tx) (struct{}, error) {
-		return struct{}{}, svc.Channel.CreateChannelInTx(ctx, tx, store.NewChannel{
-			ID:   "ch-conc",
-			Name: "conc",
-			At:   1000,
-		})
-	})
-	if err != nil {
-		t.Fatalf("CreateChannelInTx: %v", err)
+	if err := svc.Channel.CreateChannel(ctx, store.NewChannel{
+		ID:   "ch-conc",
+		Name: "conc",
+		At:   1000,
+	}); err != nil {
+		t.Fatalf("CreateChannel: %v", err)
 	}
 
 	const workers = 16
@@ -138,8 +135,9 @@ func TestInsertMessageInTxConcurrentContiguousNumbers(t *testing.T) {
 		wg.Add(1)
 		go func(idx int) {
 			defer wg.Done()
-			num, _, err := db.RunTxRetry(ctx, svc.Pool(), db.TxOptions{MaxAttempts: 10}, func(tx *db.Tx) (int64, error) {
-				return svc.Channel.InsertMessageInTx(ctx, tx, store.NewMessage{
+			var num int64
+			err := svc.WriteTxRetry(ctx, protocol.SliceMaskCollab, []protocol.DomainStampKind{protocol.StampChannels}, func(tx *db.Tx) error {
+				n, err := svc.Channel.InsertMessageInTx(ctx, tx, store.NewMessage{
 					ID:         fmt.Sprintf("msg-%02d", idx),
 					ChannelID:  "ch-conc",
 					Sender:     "user:self",
@@ -150,6 +148,11 @@ func TestInsertMessageInTxConcurrentContiguousNumbers(t *testing.T) {
 					At:         int64(2000 + idx),
 					Revision:   int64(idx + 1),
 				})
+				if err != nil {
+					return err
+				}
+				num = n
+				return nil
 			})
 			mu.Lock()
 			if err != nil {

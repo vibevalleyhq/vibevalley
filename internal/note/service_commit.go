@@ -250,7 +250,7 @@ func (m *NoteManager) finalizeNoteCommit(ctx context.Context, row *NoteRow, comm
 	acceptance := AcceptanceProgressOfFiles(ty, commit.finalFiles)
 
 	frontiersCopy := frontiersB64
-	dirtyIssue, err := m.host.CommitNoteEdit(ctx, NoteCommitInput{
+	_, err = m.host.CommitNoteEdit(ctx, NoteCommitInput{
 		NoteID:             row.ID,
 		NoteType:           ty,
 		NewSeq:             newSeq,
@@ -279,12 +279,6 @@ func (m *NoteManager) finalizeNoteCommit(ctx context.Context, row *NoteRow, comm
 			m.collabCache.MarkFlushed(string(row.ID), *flushedVV, false, commit.at)
 		}
 	}
-
-	mask := protocol.SliceMaskCollab
-	if dirtyIssue {
-		mask = mask.Union(protocol.SliceMaskBoard)
-	}
-	m.host.MarkDirty(mask)
 
 	originCopy := origin
 	fCopy := frontiersB64

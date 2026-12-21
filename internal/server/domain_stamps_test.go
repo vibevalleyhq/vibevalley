@@ -254,4 +254,26 @@ func TestDomainStampsSingleIncrement(t *testing.T) {
 	_ = callServerTyped[protocol.RepoSummary](t, app, protocol.OpRepoCreate.ID(), protocol.NewRepo{Name: "single-bump-repo"})
 	r1 := app.Feed().Stamps()
 	assertDelta("repo.create", r0.Repos, r1.Repos, 1)
+
+	// Memory create/delete: MemoryRepo WriteTx emits StampMemory once per op (no manual double-bump).
+	m0 := app.Feed().Stamps()
+	mem := callServerTyped[protocol.Memory](t, app, protocol.OpMemoryCreate.ID(), protocol.MemoryCreateInput{Agent: "vivian", Text: "single bump mem"})
+	m1 := app.Feed().Stamps()
+	assertDelta("memory.create", m0.Memory, m1.Memory, 1)
+
+	_ = callServerTyped[struct{}](t, app, protocol.OpMemoryDelete.ID(), protocol.MemoryDeleteInput{Agent: "vivian", Memory: mem.Id})
+	m2 := app.Feed().Stamps()
+	assertDelta("memory.delete", m1.Memory, m2.Memory, 1)
+
+	// Connector SetChannel: ConnectorRepo WriteTx emits StampConnectors once (no manual double-bump).
+	k0 := app.Feed().Stamps()
+	_ = callServerTyped[protocol.ConnectorStatus](t, app, protocol.OpConnectorChannelSet.ID(), protocol.ConnectorChannelSetInput{Id: "weixin", Channel: "general"})
+	k1 := app.Feed().Stamps()
+	assertDelta("connector.channelSet", k0.Connectors, k1.Connectors, 1)
+
+	// Note create: Store.CreateNoteCommit WriteTx emits StampNotes once (no redundant MarkDirty double-bump).
+	n0 := app.Feed().Stamps()
+	_ = callServerTyped[protocol.Note](t, app, protocol.OpNoteCreate.ID(), protocol.NoteRequest{Title: "Single Bump Note", NoteType: protocol.NoteTypeDoc})
+	n1 := app.Feed().Stamps()
+	assertDelta("note.create", n0.Notes, n1.Notes, 1)
 }

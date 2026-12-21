@@ -83,34 +83,35 @@ func foldSessionTelemetry(events []protocol.SessionEvent) *protocol.SessionTelem
 // preparing a reply. The write transaction serializes senders across clients.
 // A nil session and nil error means this send was already accepted.
 func (s *SessionRepo) AppendTurn(ctx context.Context, id, sendKey string, prepare func(*protocol.Session, int64) ([]protocol.SessionEvent, error)) (*protocol.Session, error) {
-	session, _, err := db.RunTx(ctx, s.db.Pool(), func(tx *db.Tx) (*protocol.Session, error) {
+	var session *protocol.Session
+	err := s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
 		sess, err := s.GetInTx(ctx, tx, id)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		if sess == nil {
-			return nil, errNotFound("session not found")
+			return errNotFound("session not found")
 		}
 		q := sqliteQ(tx)
 		if sendKey != "" {
 			seen, err := q.SessionHasSendKey(ctx, sqlitegen.SessionHasSendKeyParams{SessionID: id, SendKey: sendKey})
 			if err != nil {
-				return nil, wrapErr("session.has_send_key", err)
+				return wrapErr("session.has_send_key", err)
 			}
 			if seen {
-				return nil, nil
+				return nil
 			}
 		}
 		seq, err := q.SessionMaxEventSeq(ctx, id)
 		if err != nil {
-			return nil, wrapErr("session.max_event_seq", err)
+			return wrapErr("session.max_event_seq", err)
 		}
 		events, err := prepare(sess, seq+1)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		if len(events) == 0 || (events[0].Type != protocol.SessionEventTypeUserMessage && events[0].Type != protocol.SessionEventTypeSubagentReport) {
-			return nil, errCustom("session turn requires a user message or subagent report")
+			return errCustom("session turn requires a user message or subagent report")
 		}
 		if sendKey != "" {
 			events[0].SendKey = &sendKey
@@ -119,16 +120,20 @@ func (s *SessionRepo) AppendTurn(ctx context.Context, id, sendKey string, prepar
 			ev.Seq = seq + 1 + int64(i)
 			payload, err := encodeJSONString(ev)
 			if err != nil {
-				return nil, wrapErr("session.append_turn.encode", err)
+				return wrapErr("session.append_turn.encode", err)
 			}
 			if err := q.SessionUpsertEvent(ctx, sqlitegen.SessionUpsertEventParams{
 				SessionID: id, Seq: ev.Seq, RunID: nullString(ev.Run),
 				EventType: sql.NullString{String: string(ev.Type), Valid: true}, Payload: payload,
 			}); err != nil {
-				return nil, wrapErr("session.append_turn", err)
+				return wrapErr("session.append_turn", err)
 			}
 		}
-		return sess, s.PutInTx(ctx, tx, sess, false)
+		if err := s.PutInTx(ctx, tx, sess, false); err != nil {
+			return err
+		}
+		session = sess
+		return nil
 	})
 	return session, err
 }
@@ -193,8 +198,11 @@ func (s *SessionRepo) UpsertEventsBatch(ctx context.Context, writes []SessionEve
 }
 
 func (s *SessionRepo) DeleteEvents(ctx context.Context, sessionID string) error {
-	if err := sqliteQ(s.db.writer()).SessionDeleteEvents(ctx, sessionID); err != nil {
-		return wrapErr("session.delete_events", err)
+	err := s.db.WriteTx(ctx, protocol.SliceMaskSessions, nil, func(tx *db.Tx) error {
+		return wrapErr("session.delete_events", sqliteQ(tx).SessionDeleteEvents(ctx, sessionID))
+	})
+	if err != nil {
+		return err
 	}
 	s.telemetryCache.invalidate(sessionID)
 	return nil
@@ -518,18 +526,18 @@ func (s *SessionRepo) PruneDepartedEventsBatch(ctx context.Context, beforeMs, li
 	if limit <= 0 {
 		return 0, nil
 	}
-	type pruneRes struct {
-		deleted  int64
-		sessions []string
-	}
-	res, _, err := db.RunTx(ctx, s.db.Pool(), func(tx *db.Tx) (pruneRes, error) {
+	var (
+		deleted        int64
+		prunedSessions []string
+	)
+	err := s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
 		q := sqliteQ(tx)
 		departed, err := q.SessionListDepartedHiredAt(ctx)
 		if err != nil {
-			return pruneRes{}, wrapErr("session.prune_departed.select", err)
+			return wrapErr("session.prune_departed.select", err)
 		}
 		if len(departed) == 0 {
-			return pruneRes{}, nil
+			return nil
 		}
 		depIDs := make([]string, len(departed))
 		for i, d := range departed {
@@ -537,7 +545,7 @@ func (s *SessionRepo) PruneDepartedEventsBatch(ctx context.Context, beforeMs, li
 		}
 		latestEnded, err := latestRunEndedBySession(ctx, tx, depIDs)
 		if err != nil {
-			return pruneRes{}, err
+			return err
 		}
 		var expiredIDs []string
 		for _, d := range departed {
@@ -550,7 +558,7 @@ func (s *SessionRepo) PruneDepartedEventsBatch(ctx context.Context, beforeMs, li
 			}
 		}
 		if len(expiredIDs) == 0 {
-			return pruneRes{}, nil
+			return nil
 		}
 
 		remaining := limit
@@ -562,7 +570,7 @@ func (s *SessionRepo) PruneDepartedEventsBatch(ctx context.Context, beforeMs, li
 				SessionIds: chunk, Limit: remaining,
 			})
 			if err != nil {
-				return pruneRes{}, wrapErr("session.prune_departed.events", err)
+				return wrapErr("session.prune_departed.events", err)
 			}
 			for _, r := range rows {
 				bySession[r.SessionID] = append(bySession[r.SessionID], r.Seq)
@@ -570,63 +578,67 @@ func (s *SessionRepo) PruneDepartedEventsBatch(ctx context.Context, beforeMs, li
 			}
 		}
 		if len(bySession) == 0 {
-			return pruneRes{}, nil
+			return nil
 		}
 		var total int64
-		var prunedSessions []string
+		var pruned []string
 		for sid, seqs := range bySession {
 			sidDel, err := deleteEventsBySeqsChunked(ctx, tx, sid, seqs, "session.prune_departed.delete")
 			if err != nil {
-				return pruneRes{}, err
+				return err
 			}
 			if sidDel > 0 {
 				total += sidDel
-				prunedSessions = append(prunedSessions, sid)
+				pruned = append(pruned, sid)
 			}
 		}
-		return pruneRes{deleted: total, sessions: prunedSessions}, nil
+		deleted = total
+		prunedSessions = pruned
+		return nil
 	})
 	if err != nil {
 		return 0, err
 	}
-	s.telemetryCache.invalidateMany(res.sessions)
-	return res.deleted, nil
+	s.telemetryCache.invalidateMany(prunedSessions)
+	return deleted, nil
 }
 
 func (s *SessionRepo) PruneExcessActiveEventsBatch(ctx context.Context, keepPerSession, limit int64) (int64, error) {
 	if keepPerSession < 0 || limit <= 0 {
 		return 0, nil
 	}
-	type pruneRes struct {
-		deleted  int64
-		sessions []string
-	}
-	res, _, err := db.RunTx(ctx, s.db.Pool(), func(tx *db.Tx) (pruneRes, error) {
+	var (
+		deleted        int64
+		prunedSessions []string
+	)
+	err := s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
 		bySession := make(map[string][]int64)
 		rows, err := sqliteQ(tx).SessionListExcessEventKeys(ctx, sqlitegen.SessionListExcessEventKeysParams{
 			KeepPerSession: keepPerSession, BatchLimit: limit,
 		})
 		if err != nil {
-			return pruneRes{}, wrapErr("session.prune_excess.select", err)
+			return wrapErr("session.prune_excess.select", err)
 		}
 		for _, r := range rows {
 			bySession[r.SessionID] = append(bySession[r.SessionID], r.Seq)
 		}
 		var total int64
-		var prunedSessions []string
+		var pruned []string
 		for sid, seqs := range bySession {
 			n, err := deleteEventsBySeqsChunked(ctx, tx, sid, seqs, "session.prune_excess.delete")
 			if err != nil {
-				return pruneRes{}, err
+				return err
 			}
 			total += n
-			prunedSessions = append(prunedSessions, sid)
+			pruned = append(pruned, sid)
 		}
-		return pruneRes{deleted: total, sessions: prunedSessions}, nil
+		deleted = total
+		prunedSessions = pruned
+		return nil
 	})
 	if err != nil {
 		return 0, err
 	}
-	s.telemetryCache.invalidateMany(res.sessions)
-	return res.deleted, nil
+	s.telemetryCache.invalidateMany(prunedSessions)
+	return deleted, nil
 }

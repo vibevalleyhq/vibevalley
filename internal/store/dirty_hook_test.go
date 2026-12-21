@@ -113,12 +113,12 @@ func TestStoreOnDomainDirtyFiresOnCommitAndSkipsRollback(t *testing.T) {
 		t.Fatalf("expected (SliceMaskOps, StampMemory), got mask=%v stamps=%v", m, s)
 	}
 
-	// Committed Connector.Connect fires SliceMaskOps + StampConnectors.
+	// Committed Connector.Connect fires SliceMaskOps|SliceMaskCollab + StampConnectors.
 	if err := st.Connector.Connect(ctx, protocol.ConnectorIDWeixin, "{}", "u1", nil, 1000, "retired"); err != nil {
 		t.Fatalf("Connector.Connect: %v", err)
 	}
-	if m, s := reset(); m&protocol.SliceMaskOps == 0 || !slices.Contains(s, protocol.StampConnectors) {
-		t.Fatalf("expected (SliceMaskOps, StampConnectors), got mask=%v stamps=%v", m, s)
+	if m, s := reset(); m&(protocol.SliceMaskOps|protocol.SliceMaskCollab) != (protocol.SliceMaskOps|protocol.SliceMaskCollab) || !slices.Contains(s, protocol.StampConnectors) {
+		t.Fatalf("expected (SliceMaskOps|SliceMaskCollab, StampConnectors), got mask=%v stamps=%v", m, s)
 	}
 
 	// Committed Media.SaveJob fires SliceMaskOps + StampMedia.
@@ -135,5 +135,20 @@ func TestStoreOnDomainDirtyFiresOnCommitAndSkipsRollback(t *testing.T) {
 	}
 	if m, s := reset(); m&protocol.SliceMaskCollab == 0 || !slices.Contains(s, protocol.StampChannels) {
 		t.Fatalf("expected (SliceMaskCollab, StampChannels), got mask=%v stamps=%v", m, s)
+	}
+
+	// Multi-mutation WriteTx deduplicates repeated stamps across *InTx helpers to a single increment.
+	if err := st.WriteTx(ctx, protocol.SliceMaskCollab, []protocol.DomainStampKind{protocol.StampChannels}, func(tx *db.Tx) error {
+		n := "renamed-ch"
+		if err := st.Channel.RenameChannelInTx(ctx, tx, "ch-dirty-1", &n); err != nil {
+			return err
+		}
+		cat := "ops"
+		return st.Channel.SetCategoryInTx(ctx, tx, "ch-dirty-1", &cat)
+	}); err != nil {
+		t.Fatalf("multi-mutation WriteTx: %v", err)
+	}
+	if m, s := reset(); m&protocol.SliceMaskCollab == 0 || len(s) != 1 || s[0] != protocol.StampChannels {
+		t.Fatalf("expected deduplicated single StampChannels, got mask=%v stamps=%v", m, s)
 	}
 }

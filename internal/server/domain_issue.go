@@ -21,7 +21,6 @@ type issueDeps struct {
 	IssueRepo         *store.IssueRepo
 	LinkRepo          *store.EntityLinkRepo
 	SessionRepo       *store.SessionRepo
-	Pool              *db.SqlPool
 	SessionsForIssues func(ctx context.Context, hintIDs, issueIDs []string) ([]protocol.Session, error)
 	Clock             kitcore.Clock
 	WorkRoot          string
@@ -39,7 +38,6 @@ type issueService struct {
 	issueRepo         *store.IssueRepo
 	linkRepo          *store.EntityLinkRepo
 	sessionRepo       *store.SessionRepo
-	pool              *db.SqlPool
 	sessionsForIssues func(ctx context.Context, hintIDs, issueIDs []string) ([]protocol.Session, error)
 	clock             kitcore.Clock
 	workRoot          string
@@ -63,7 +61,6 @@ func openIssueService(ctx context.Context, deps issueDeps) *issueService {
 		issueRepo:         deps.IssueRepo,
 		linkRepo:          deps.LinkRepo,
 		sessionRepo:       deps.SessionRepo,
-		pool:              deps.Pool,
 		sessionsForIssues: deps.SessionsForIssues,
 		clock:             clk,
 		workRoot:          deps.WorkRoot,
@@ -448,18 +445,17 @@ func (s *issueService) placeIssueInLane(ctx context.Context, target *protocol.Is
 		if len(dirtyIdx) == 0 {
 			return nil
 		}
-		_, _, txErr := db.RunTx(ctx, s.pool, func(tx *db.Tx) (struct{}, error) {
+		return s.issueRepo.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
 			for i := range siblings {
 				if !dirtyIdx[i] {
 					continue
 				}
 				if err := s.issueRepo.PutInTx(ctx, tx, &siblings[i]); err != nil {
-					return struct{}{}, err
+					return err
 				}
 			}
-			return struct{}{}, nil
+			return nil
 		})
-		return txErr
 	}
 
 	if beforeID == "" {
