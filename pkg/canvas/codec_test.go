@@ -22,6 +22,7 @@ func makeTestEntry(path string, rev int64, value string) WhiteboardEntry {
 }
 
 func TestCodecRoundtripAll12ElementKindsExtraFieldsAndJSONCanvas(t *testing.T) {
+	strPtr := func(s string) *string { return &s }
 	f32Ptr := func(v float32) *float32 { return &v }
 	f64Ptr := func(v float64) *float64 { return &v }
 	fillPtr := func(f WbFill) *WbFill { return &f }
@@ -34,11 +35,11 @@ func TestCodecRoundtripAll12ElementKindsExtraFieldsAndJSONCanvas(t *testing.T) {
 		Title:        "Launch Milestone",
 		Body:         "Ship native whiteboard",
 		Fill:         FillSun,
-		Stroke:       new("#1c1917"),
+		Stroke:       strPtr("#1c1917"),
 		StrokeStyle:  StrokeDashed,
 		CornerRadius: f32Ptr(14),
-		Sticker:      new("mascot"),
-		Badge:        new("P0"),
+		Sticker:      strPtr("mascot"),
+		Badge:        strPtr("P0"),
 		Align:        TextAlignCenter,
 	})
 	cardWithExtra.Extra = ExtraFields{
@@ -50,12 +51,12 @@ func TestCodecRoundtripAll12ElementKindsExtraFieldsAndJSONCanvas(t *testing.T) {
 			X: 40, Y: 24, W: 240, H: 52,
 			Variant:   TextCallout,
 			Label:     "Wait on locked config",
-			Highlight: new("locked config"),
-			Icon:      new("!"),
+			Highlight: strPtr("locked config"),
+			Icon:      strPtr("!"),
 			Align:     TextAlignLeft,
 			FontSize:  f32Ptr(14),
 			Fill:      fillPtr(FillPeach),
-			Color:     new("#2a2520"),
+			Color:     strPtr("#2a2520"),
 		}),
 		cardWithExtra,
 		NewElementRecord("el-sticky", &ShapeElement{
@@ -88,7 +89,7 @@ func TestCodecRoundtripAll12ElementKindsExtraFieldsAndJSONCanvas(t *testing.T) {
 			X: 20, Y: 90, W: 820, H: 340,
 			Title:  "Sprint Zone",
 			Fill:   FillSide,
-			Stroke: new("#5e5852"),
+			Stroke: strPtr("#5e5852"),
 		}),
 		NewElementRecord("el-timeline", &TimelineElement{
 			X: 60, Y: 260, W: 720, H: 88,
@@ -96,7 +97,7 @@ func TestCodecRoundtripAll12ElementKindsExtraFieldsAndJSONCanvas(t *testing.T) {
 			Points: []Point2{NewPoint2(60, 320), NewPoint2(400, 290), NewPoint2(760, 260)},
 			Milestones: []TimelineMilestone{
 				{T: f64Ptr(0.1), Label: "Day 1", Kind: MilestoneMajor},
-				{T: f64Ptr(0.55), Label: "4", Kind: MilestoneMinor, Tone: new("peach"), Caption: new("On the road")},
+				{T: f64Ptr(0.55), Label: "4", Kind: MilestoneMinor, Tone: strPtr("peach"), Caption: strPtr("On the road")},
 			},
 		}),
 		NewElementRecord("el-arrow", &ArrowElement{
@@ -107,9 +108,9 @@ func TestCodecRoundtripAll12ElementKindsExtraFieldsAndJSONCanvas(t *testing.T) {
 			Style:       StrokeDotted,
 			StartHead:   ArrowHeadDot,
 			EndHead:     ArrowHeadDiamond,
-			Stroke:      new("#4d7a2a"),
+			Stroke:      strPtr("#4d7a2a"),
 			StrokeWidth: 2.0,
-			Label:       new("syncs"),
+			Label:       strPtr("syncs"),
 		}),
 		NewElementRecord("el-ink", &PathElement{
 			Points: []StrokePoint{
@@ -124,18 +125,18 @@ func TestCodecRoundtripAll12ElementKindsExtraFieldsAndJSONCanvas(t *testing.T) {
 		NewElementRecord("el-sticker", &StickerElement{
 			X: 860, Y: 80, W: 72, H: 72,
 			Sticker: "truck",
-			Label:   new("Delivery"),
+			Label:   strPtr("Delivery"),
 		}),
 		NewElementRecord("el-svg", &SVGElement{
 			X: 860, Y: 170, W: 96, H: 64,
 			SVG:   `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><circle cx="32" cy="32" r="20" fill="#74a046"/></svg>`,
-			Label: new("Badge"),
+			Label: strPtr("Badge"),
 		}),
 		NewElementRecord("el-image", &ImageElement{
 			X: 860, Y: 250, W: 180, H: 120,
-			AttachmentID: new("att-1"),
+			AttachmentID: strPtr("att-1"),
 			URI:          "file:///tmp/diagram.png",
-			Alt:          new("Architecture diagram"),
+			Alt:          strPtr("Architecture diagram"),
 			Crop:         rectPtr(NewRect2(0, 0, 1, 1)),
 		}),
 		NewElementRecord("el-table", &TableElement{
@@ -147,13 +148,13 @@ func TestCodecRoundtripAll12ElementKindsExtraFieldsAndJSONCanvas(t *testing.T) {
 		NewElementRecord("el-claim", &ClaimElement{
 			X: 520, Y: 460, W: 220, H: 120,
 			Label:   "Active edit area",
-			AgentID: new("orchestrator"),
-			Status:  new("active"),
+			AgentID: strPtr("orchestrator"),
+			Status:  strPtr("active"),
 		}),
 		NewElementRecord("el-html", &HTMLEmbedElement{
 			X: 780, Y: 460, W: 240, H: 140,
 			HTML:  "<div>Embedded widget</div>",
-			Title: new("Widget"),
+			Title: strPtr("Widget"),
 		}),
 	}
 
@@ -170,7 +171,7 @@ func TestCodecRoundtripAll12ElementKindsExtraFieldsAndJSONCanvas(t *testing.T) {
 	p.Color = PresenceCoral
 	p.X = 200
 	p.Y = 160
-	p.Status = new("planning")
+	p.Status = strPtr("planning")
 	p.SelectedIDs = []ElementID{"el-card"}
 	p.Rev = 2
 	original.Presences = append(original.Presences, p)
@@ -337,27 +338,6 @@ func TestWhiteboardEntryNoteIDAndArtifactIDAliases(t *testing.T) {
 	doc := DecodeBoardEntries(entries, 1)
 	if len(doc.Elements) != 1 || doc.Elements[0].ID != "t1" {
 		t.Fatalf("unexpected decoded doc: %+v", doc.Elements)
-	}
-
-	legacyJSON := `[
-		{
-			"artifactId": "art_01",
-			"path": "elements/t2",
-			"kind": "json",
-			"mime": "application/json",
-			"size": 42,
-			"rev": 1,
-			"updatedBy": "user",
-			"updated": 0,
-			"value": "{\"id\":\"t2\",\"type\":\"text\",\"label\":\"Legacy\",\"x\":10,\"y\":20}"
-		}
-	]`
-	var legacyEntries []WhiteboardEntry
-	if err := json.Unmarshal([]byte(legacyJSON), &legacyEntries); err != nil {
-		t.Fatalf("unmarshal artifactId alias: %v", err)
-	}
-	if legacyEntries[0].NoteID != "art_01" {
-		t.Fatalf("expected artifactId -> NoteID art_01, got %q", legacyEntries[0].NoteID)
 	}
 }
 

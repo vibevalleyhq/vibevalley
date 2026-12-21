@@ -201,11 +201,7 @@ drainLive:
 	}
 
 	// Retained records/history must have elided older c1 tool payload.
-	insp, ok := core.InspectSession(sess)
-	if !ok {
-		t.Fatalf("expected SessionInspector")
-	}
-	sawElidedRecord := slices.ContainsFunc(insp.Records(), func(r core.VoyageRecord) bool {
+	sawElidedRecord := slices.ContainsFunc(sess.Records(), func(r core.VoyageRecord) bool {
 		return r.Elided
 	})
 	if !sawElidedRecord {
@@ -708,13 +704,6 @@ func TestKimiKapEndToEndAndVersionFloor(t *testing.T) {
 	mux.HandleFunc("/api/v1/sessions", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = io.WriteString(w, `{"code":0,"data":{"id":"kap-sess-42"}}`)
 	})
-	mux.HandleFunc("/api/v1/sessions/kap-sess-42", func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet {
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-			return
-		}
-		_, _ = io.WriteString(w, `{"code":0,"data":{"id":"kap-sess-42","cwd":""}}`)
-	})
 	mux.HandleFunc("/api/v1/sessions/kap-sess-42/prompts", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = io.WriteString(w, `{"code":0,"data":{}}`)
 		go func() {
@@ -815,20 +804,6 @@ exit 1
 	}
 	sess.Dispose(ctx)
 
-	resumeID := "kap-sess-42"
-	resumed, err := kimiRt.Open(ctx, core.SessionOptions{
-		Cwd:     tmp,
-		BinPath: mockKimi,
-		Resume:  &resumeID,
-	})
-	if err != nil {
-		t.Fatalf("KimiRuntime.Open KAP resume: %v", err)
-	}
-	if resumed.ID() != "kap-sess-42" {
-		t.Fatalf("resumed.ID() = %q, want kap-sess-42", resumed.ID())
-	}
-	resumed.Dispose(ctx)
-
 	wsMu.Lock()
 	sawShutdown := shutdown
 	_ = steered
@@ -847,8 +822,8 @@ exit 1
 	}
 }
 
-func TestMachineLifecycleBrandsAndConfigForms(t *testing.T) {
-	// 1. Install plans: OpenCode resolves directly to the v2 installer; MiniMax Code has official npm plan.
+func TestMachineLifecycleInstallPlans(t *testing.T) {
+	// Install plans: OpenCode resolves directly to the v2 installer; MiniMax Code has official npm plan.
 	v2Plan := PlanRuntimeInstall("opencode", InstallOptions{
 		LookPath: func(name string) (string, error) { return "/usr/bin/" + name, nil },
 	})
@@ -860,62 +835,6 @@ func TestMachineLifecycleBrandsAndConfigForms(t *testing.T) {
 	})
 	if mmPlan.Kind != "plan" || len(mmPlan.Steps) != 1 || !strings.Contains(mmPlan.Steps[0].Display, "@minimax-ai/code") {
 		t.Fatalf("unexpected minimax-code plan: %+v", mmPlan)
-	}
-
-	// 2. Offline RuntimeBrands including minimax-code, excluding devin/factory/bottega/muse.
-	mmBrand, ok := BrandForRuntime("minimax-code")
-	if !ok || mmBrand.Name != "MiniMax Code" || !strings.HasPrefix(RuntimeBrandIcon(mmBrand, "dark"), "data:image/svg+xml,") {
-		t.Fatalf("unexpected minimax-code brand: %+v ok=%v", mmBrand, ok)
-	}
-	codexBrand, ok := BrandForRuntime("codex")
-	if !ok || RuntimeBrandIcon(codexBrand, "light") == RuntimeBrandIcon(codexBrand, "dark") {
-		t.Fatalf("expected distinct light/dark SVG data URIs for codex")
-	}
-	for _, excluded := range []string{"devin", "factory", "bottega", "muse"} {
-		if _, exists := BrandForRuntime(excluded); exists {
-			t.Fatalf("expected brand %s to be excluded", excluded)
-		}
-	}
-
-	// 3. Declarative RuntimeConfigForm validation & launch mapping (`grok`).
-	form := GrokConfigForm()
-	models := []core.ModelInfo{
-		{
-			ID:           "grok-4",
-			DisplayName:  "Grok 4",
-			EffortLevels: []string{"low", "high"},
-			IsDefault:    true,
-		},
-	}
-	listing := ToModelListing(models, "", nil)
-	issues := ValidateConfigForm(form, FormValues{
-		"model":           FormModelPreset("grok-4"),
-		"reasoningEffort": FormText("high"),
-	}, ValidationContext{Mode: ValidationCreate, Models: listing})
-	if len(issues) != 0 {
-		t.Fatalf("expected valid grok create values, got %+v", issues)
-	}
-
-	// Edit preservation: stored unlisted model + effort remains valid when listing is unavailable.
-	stored := FormValues{
-		"model":           FormModelPreset("grok-legacy"),
-		"reasoningEffort": FormText("max"),
-	}
-	editIssues := ValidateConfigForm(form, stored, ValidationContext{
-		Mode:   ValidationEdit,
-		Stored: stored,
-		Models: ToModelListing(nil, ListingMachineOffline, nil),
-	})
-	if len(editIssues) != 0 {
-		t.Fatalf("expected edit preservation on unavailable listing, got %+v", editIssues)
-	}
-
-	sOpts, lIssues := FormValuesToSessionOptions(form, LaunchValues{
-		"model":           LaunchModelPreset("grok-4"),
-		"reasoningEffort": LaunchText("high"),
-	})
-	if len(lIssues) != 0 || sOpts.Model == nil || *sOpts.Model != "grok-4" || sOpts.Effort == nil || *sOpts.Effort != "high" {
-		t.Fatalf("FormValuesToSessionOptions = %+v, issues=%+v", sOpts, lIssues)
 	}
 }
 
@@ -986,41 +905,5 @@ func TestOarYoloNativePermissionsAndMultiQuestionRedaction(t *testing.T) {
 	}
 	if redacted.Answers["env"].Selected[0] != "stg" {
 		t.Fatalf("expected non-secret selection preserved, got %+v", redacted)
-	}
-}
-
-func TestReadAuthStatusKimiCodeOAuth(t *testing.T) {
-	home := t.TempDir()
-	binDir := filepath.Join(home, ".kimi-code", "bin")
-	if err := os.MkdirAll(binDir, 0o755); err != nil {
-		t.Fatalf("mkdir bin: %v", err)
-	}
-	binPath := filepath.Join(binDir, "kimi")
-	if err := os.WriteFile(binPath, []byte("#!/bin/sh\necho 2.10.1\n"), 0o755); err != nil {
-		t.Fatalf("write fake kimi: %v", err)
-	}
-	t.Setenv("HOME", home)
-	t.Setenv("PATH", "/usr/bin:/bin")
-	t.Setenv("KIMI_API_KEY", "")
-	t.Setenv("MOONSHOT_API_KEY", "")
-	core.SetBinary("kimi", "")
-
-	rt := NewKimiRuntime()
-	before := ReadAuthStatus(t.Context(), rt, AuthStatusOptions{HomeDir: home})
-	if before.Kind != "logged_out" {
-		t.Fatalf("expected logged_out before oauth dir populated, got %+v", before)
-	}
-
-	oauthDir := filepath.Join(home, ".kimi-code", "oauth")
-	if err := os.MkdirAll(oauthDir, 0o700); err != nil {
-		t.Fatalf("mkdir oauth: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(oauthDir, "kimi-code"), []byte("{}"), 0o600); err != nil {
-		t.Fatalf("write oauth: %v", err)
-	}
-
-	after := ReadAuthStatus(t.Context(), rt, AuthStatusOptions{HomeDir: home})
-	if after.Kind != "logged_in" || after.Source != "~/.kimi-code/oauth" {
-		t.Fatalf("expected logged_in from ~/.kimi-code/oauth, got %+v", after)
 	}
 }

@@ -9,7 +9,7 @@ import (
 	"time"
 
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
@@ -58,9 +58,9 @@ func TestInboxLayout(t *testing.T) {
 	sh.Bridge.ApplyBundle(protocol.SliceMaskInbox|protocol.SliceMaskCollab, protocol.SliceBundle{
 		Seq: 2, Inbox: protocol.InboxSlice{Seq: 2, Items: items}, Collab: protocol.CollabSlice{Seq: 2, Chat: chat},
 	})
-	sh.Navigate(string(shell.RouteInbox))
-	wb.Inbox.ToggleItemUnread(sh, "mention-2")
-	wb.Inbox.ToggleItemUnread(sh, "long")
+	sh.Navigate(string(state.RouteInbox))
+	wb.Inbox.ToggleItemUnread(sh.App, "mention-2")
+	wb.Inbox.ToggleItemUnread(sh.App, "long")
 	tt := myui.NewTesterWith(sh.View, 1280, 800, myui.TesterOptions{Now: start})
 	defer tt.Close()
 	shot := func(name string) {
@@ -111,7 +111,7 @@ func TestInboxLayout(t *testing.T) {
 	}
 	shot("reply")
 	sh.SetTheme("dark")
-	sh.MarkDirty()
+	sh.Bump()
 	tt.Resize(580, 660)
 	shot("compact")
 	if _, ok := tt.Find("inbox-shortcut-hints"); ok {
@@ -134,7 +134,7 @@ func TestInboxLayout(t *testing.T) {
 		t.Fatalf("long item pushes actions off screen: %v", r)
 	}
 
-	wb.Inbox.ArchiveAll(sh)
+	wb.Inbox.ArchiveAll(sh.App)
 	shot("empty")
 	if _, ok := tt.Find("Archive All"); ok {
 		t.Fatal("empty queue has batch actions")

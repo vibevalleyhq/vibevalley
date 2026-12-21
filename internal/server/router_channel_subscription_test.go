@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/internal/server/actor"
 	"vibevalley.dev/vibevalley/internal/server/gateway"
 )
 
@@ -44,7 +43,7 @@ func TestTeamChannelSubscriptionsUseCurrentAccess(t *testing.T) {
 				}
 				return msg
 			}
-			author := actor.With(ctx, actor.Context{UserID: "lin", DisplayName: "Lin", IsTeam: true})
+			author := WithActor(ctx, ActorContext{UserID: "lin", DisplayName: "Lin", IsTeam: true})
 			send(author, "general", "@self owner notification")
 			mine := send(author, "general", "@mei user notification")
 			send(ctx, private, "private preview")

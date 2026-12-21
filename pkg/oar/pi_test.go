@@ -157,11 +157,7 @@ func TestPiRuntimeEndToEndRPCAndExtensionUI(t *testing.T) {
 	}
 	defer sess.Dispose(context.Background())
 
-	insp, ok := core.InspectSession(sess)
-	if !ok {
-		t.Fatalf("expected SessionInspector")
-	}
-	if rid := insp.ResumeID(); rid == nil || *rid != "/tmp/pi-fake-session.jsonl" {
+	if rid := sess.ResumeID(); rid == nil || *rid != "/tmp/pi-fake-session.jsonl" {
 		t.Fatalf("unexpected ResumeID: %v", rid)
 	}
 	events := sess.EventsWithHistory()
@@ -199,7 +195,7 @@ func TestPiRuntimeEndToEndRPCAndExtensionUI(t *testing.T) {
 		t.Fatalf("missing turn events: thinking=%v text=%v toolStart=%v toolEnd=%v file=%v notice=%v",
 			gotThinking, gotText, gotToolStart, gotToolEnd, gotFileChanged, gotNotice)
 	}
-	if title := insp.SessionTitle(); title == nil || *title != "Updated Pi Title" {
+	if title := sess.SessionTitle(); title == nil || *title != "Updated Pi Title" {
 		t.Fatalf("expected updated session title, got %v", title)
 	}
 

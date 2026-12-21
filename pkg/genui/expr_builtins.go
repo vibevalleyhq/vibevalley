@@ -15,249 +15,222 @@ func (e *genuiEvalEnv) CallBuiltin(name string, args ...StateValue) (StateValue,
 	}
 	switch name {
 	case "min", "max", "sum", "avg":
-		return evalAggregateBuiltin(e, name, args)
-	case "clamp":
-		return evalClampBuiltin(e, args)
-	case "abs", "floor", "ceil", "sqrt", "ln", "log10":
-		return evalUnaryMathBuiltin(e, name, args[0])
-	case "round":
-		return evalRoundBuiltin(e, args)
-	case "pow":
-		return evalPowBuiltin(e, args)
-	case "len":
-		return evalLenBuiltin(e, args[0])
-	case "range":
-		return e.evalRange(args)
-	case "format":
-		return e.evalFormat(args)
-	case "contains":
-		return evalContainsBuiltin(e, args[0], args[1])
-	case "lower", "upper", "trim":
-		return evalStringCaseBuiltin(e, name, args[0])
-	case "concat":
-		return evalConcatBuiltin(e, args)
-	case "str":
-		return TextValue(args[0].ToDisplayString()), nil
-	case "num":
-		return evalNumBuiltin(e, args[0])
-	default:
-		return e.fail(&GenUiError{Code: ErrCodeUnknownFunction, Name: name})
-	}
-}
-
-func evalAggregateBuiltin(e *genuiEvalEnv, name string, args []StateValue) (StateValue, error) {
-	nums, gerr := collectNumbers(name, args)
-	if gerr != nil {
-		return e.fail(gerr)
-	}
-	if len(nums) == 0 {
-		if name == "sum" || name == "avg" {
-			return MustNumberValue(0), nil
+		nums, gerr := collectNumbers(name, args)
+		if gerr != nil {
+			return e.fail(gerr)
 		}
-		return NullValue(), nil
-	}
-	switch name {
-	case "min":
-		return e.checkedNumber(slices.Min(nums))
-	case "max":
-		return e.checkedNumber(slices.Max(nums))
-	case "sum":
-		return e.checkedNumber(sumFloat64(nums))
-	default:
-		return e.checkedNumber(sumFloat64(nums) / float64(len(nums)))
-	}
-}
-
-func sumFloat64(nums []float64) float64 {
-	total := 0.0
-	for _, n := range nums {
-		total += n
-	}
-	return total
-}
-
-func evalClampBuiltin(e *genuiEvalEnv, args []StateValue) (StateValue, error) {
-	x, gx := expectNumber(args[0], "clamp")
-	if gx != nil {
-		return e.fail(gx)
-	}
-	lo, glo := expectNumber(args[1], "clamp")
-	if glo != nil {
-		return e.fail(glo)
-	}
-	hi, ghi := expectNumber(args[2], "clamp")
-	if ghi != nil {
-		return e.fail(ghi)
-	}
-	if lo > hi {
-		return e.fail(&GenUiError{Code: ErrCodeInvalidRange, Message: "clamp min > max"})
-	}
-	return e.checkedNumber(min(max(x, lo), hi))
-}
-
-func evalUnaryMathBuiltin(e *genuiEvalEnv, name string, arg StateValue) (StateValue, error) {
-	n, g := expectNumber(arg, name)
-	if g != nil {
-		return e.fail(g)
-	}
-	switch name {
+		if len(nums) == 0 {
+			if name == "sum" || name == "avg" {
+				return MustNumberValue(0), nil
+			}
+			return NullValue(), nil
+		}
+		switch name {
+		case "min":
+			return e.checkedNumber(slices.Min(nums))
+		case "max":
+			return e.checkedNumber(slices.Max(nums))
+		case "sum":
+			total := 0.0
+			for _, n := range nums {
+				total += n
+			}
+			return e.checkedNumber(total)
+		default: // avg
+			total := 0.0
+			for _, n := range nums {
+				total += n
+			}
+			return e.checkedNumber(total / float64(len(nums)))
+		}
+	case "clamp":
+		x, gx := expectNumber(args[0], "clamp")
+		if gx != nil {
+			return e.fail(gx)
+		}
+		lo, glo := expectNumber(args[1], "clamp")
+		if glo != nil {
+			return e.fail(glo)
+		}
+		hi, ghi := expectNumber(args[2], "clamp")
+		if ghi != nil {
+			return e.fail(ghi)
+		}
+		if lo > hi {
+			return e.fail(&GenUiError{Code: ErrCodeInvalidRange, Message: "clamp min > max"})
+		}
+		return e.checkedNumber(min(max(x, lo), hi))
 	case "abs":
+		n, g := expectNumber(args[0], "abs")
+		if g != nil {
+			return e.fail(g)
+		}
 		return e.checkedNumber(math.Abs(n))
 	case "floor":
+		n, g := expectNumber(args[0], "floor")
+		if g != nil {
+			return e.fail(g)
+		}
 		return e.checkedNumber(math.Floor(n))
 	case "ceil":
+		n, g := expectNumber(args[0], "ceil")
+		if g != nil {
+			return e.fail(g)
+		}
 		return e.checkedNumber(math.Ceil(n))
+	case "round":
+		n, g := expectNumber(args[0], "round")
+		if g != nil {
+			return e.fail(g)
+		}
+		digits := 0
+		if len(args) == 2 {
+			d, gd := expectNumber(args[1], "round")
+			if gd != nil {
+				return e.fail(gd)
+			}
+			if math.Trunc(d) != d || d < 0 || d > 12 {
+				return e.fail(&GenUiError{Code: ErrCodeInvalidRange, Message: "round digits must be 0..12"})
+			}
+			digits = int(d)
+		}
+		scale := math.Pow10(digits)
+		return e.checkedNumber(math.Round(n*scale) / scale)
+	case "pow":
+		b, gb := expectNumber(args[0], "pow")
+		if gb != nil {
+			return e.fail(gb)
+		}
+		ex, ge := expectNumber(args[1], "pow")
+		if ge != nil {
+			return e.fail(ge)
+		}
+		return e.checkedNumber(math.Pow(b, ex))
 	case "sqrt":
+		n, g := expectNumber(args[0], "sqrt")
+		if g != nil {
+			return e.fail(g)
+		}
 		if n < 0 {
 			return e.fail(&GenUiError{Code: ErrCodeNonFiniteResult})
 		}
 		return e.checkedNumber(math.Sqrt(n))
 	case "ln":
+		n, g := expectNumber(args[0], "ln")
+		if g != nil {
+			return e.fail(g)
+		}
 		if n <= 0 {
 			return e.fail(&GenUiError{Code: ErrCodeNonFiniteResult})
 		}
 		return e.checkedNumber(math.Log(n))
-	default: // log10
+	case "log10":
+		n, g := expectNumber(args[0], "log10")
+		if g != nil {
+			return e.fail(g)
+		}
 		if n <= 0 {
 			return e.fail(&GenUiError{Code: ErrCodeNonFiniteResult})
 		}
 		return e.checkedNumber(math.Log10(n))
-	}
-}
-
-func evalRoundBuiltin(e *genuiEvalEnv, args []StateValue) (StateValue, error) {
-	n, g := expectNumber(args[0], "round")
-	if g != nil {
-		return e.fail(g)
-	}
-	digits := 0
-	if len(args) == 2 {
-		d, gd := expectNumber(args[1], "round")
-		if gd != nil {
-			return e.fail(gd)
+	case "len":
+		switch args[0].Kind {
+		case ValueList:
+			return MustNumberValue(float64(len(args[0].List))), nil
+		case ValueText:
+			return MustNumberValue(float64(utf8.RuneCountInString(args[0].Text))), nil
+		case ValueRecord:
+			return MustNumberValue(float64(len(args[0].Record))), nil
+		default:
+			return e.fail(&GenUiError{Code: ErrCodeTypeMismatch, Context: "len", Expected: "list, text, or record", Actual: args[0].TypeName()})
 		}
-		if math.Trunc(d) != d || d < 0 || d > 12 {
-			return e.fail(&GenUiError{Code: ErrCodeInvalidRange, Message: "round digits must be 0..12"})
+	case "range":
+		return e.evalRange(args)
+	case "format":
+		return e.evalFormat(args)
+	case "contains":
+		switch args[0].Kind {
+		case ValueText:
+			if args[1].Kind != ValueText {
+				return e.fail(&GenUiError{Code: ErrCodeTypeMismatch, Context: "contains", Expected: "text", Actual: args[1].TypeName()})
+			}
+			return BoolValue(strings.Contains(args[0].Text, args[1].Text)), nil
+		case ValueList:
+			for _, it := range args[0].List {
+				if it.StructuralEq(args[1]) {
+					return BoolValue(true), nil
+				}
+			}
+			return BoolValue(false), nil
+		case ValueRecord:
+			if args[1].Kind != ValueText {
+				return e.fail(&GenUiError{Code: ErrCodeTypeMismatch, Context: "contains", Expected: "text", Actual: args[1].TypeName()})
+			}
+			_, ok := args[0].GetField(args[1].Text)
+			return BoolValue(ok), nil
+		default:
+			return e.fail(&GenUiError{Code: ErrCodeTypeMismatch, Context: "contains", Expected: "text, list, or record", Actual: args[0].TypeName()})
 		}
-		digits = int(d)
-	}
-	scale := math.Pow10(digits)
-	return e.checkedNumber(math.Round(n*scale) / scale)
-}
-
-func evalPowBuiltin(e *genuiEvalEnv, args []StateValue) (StateValue, error) {
-	b, gb := expectNumber(args[0], "pow")
-	if gb != nil {
-		return e.fail(gb)
-	}
-	ex, ge := expectNumber(args[1], "pow")
-	if ge != nil {
-		return e.fail(ge)
-	}
-	return e.checkedNumber(math.Pow(b, ex))
-}
-
-func evalLenBuiltin(e *genuiEvalEnv, arg StateValue) (StateValue, error) {
-	switch arg.Kind {
-	case ValueList:
-		return MustNumberValue(float64(len(arg.List))), nil
-	case ValueText:
-		return MustNumberValue(float64(utf8.RuneCountInString(arg.Text))), nil
-	case ValueRecord:
-		return MustNumberValue(float64(len(arg.Record))), nil
-	default:
-		return e.fail(&GenUiError{Code: ErrCodeTypeMismatch, Context: "len", Expected: "list, text, or record", Actual: arg.TypeName()})
-	}
-}
-
-func evalContainsBuiltin(e *genuiEvalEnv, haystack, needle StateValue) (StateValue, error) {
-	switch haystack.Kind {
-	case ValueText:
-		if needle.Kind != ValueText {
-			return e.fail(&GenUiError{Code: ErrCodeTypeMismatch, Context: "contains", Expected: "text", Actual: needle.TypeName()})
+	case "lower", "upper", "trim":
+		if args[0].Kind != ValueText {
+			return e.fail(&GenUiError{Code: ErrCodeTypeMismatch, Context: name, Expected: "text", Actual: args[0].TypeName()})
 		}
-		return BoolValue(strings.Contains(haystack.Text, needle.Text)), nil
-	case ValueList:
-		for _, it := range haystack.List {
-			if it.StructuralEq(needle) {
-				return BoolValue(true), nil
+		switch name {
+		case "lower":
+			return TextValue(strings.ToLower(args[0].Text)), nil
+		case "upper":
+			return TextValue(strings.ToUpper(args[0].Text)), nil
+		default:
+			return TextValue(strings.TrimSpace(args[0].Text)), nil
+		}
+	case "concat":
+		if len(args) == 0 {
+			return TextValue(""), nil
+		}
+		if args[0].Kind == ValueList {
+			var out []StateValue
+			for _, a := range args {
+				if a.Kind == ValueList {
+					out = append(out, a.List...)
+				} else {
+					out = append(out, a.Clone())
+				}
+				if len(out) > e.limits.MaxCollectionLen {
+					return e.fail(&GenUiError{Code: ErrCodeCollectionLimitExceeded, Limit: e.limits.MaxCollectionLen})
+				}
+			}
+			return ListValue(out), nil
+		}
+		var sb strings.Builder
+		for _, a := range args {
+			sb.WriteString(a.ToDisplayString())
+			if sb.Len() > e.limits.MaxStringLen {
+				return e.fail(&GenUiError{Code: ErrCodeStringLimitExceeded, Limit: e.limits.MaxStringLen})
 			}
 		}
-		return BoolValue(false), nil
-	case ValueRecord:
-		if needle.Kind != ValueText {
-			return e.fail(&GenUiError{Code: ErrCodeTypeMismatch, Context: "contains", Expected: "text", Actual: needle.TypeName()})
+		return TextValue(sb.String()), nil
+	case "str":
+		return TextValue(args[0].ToDisplayString()), nil
+	case "num":
+		switch args[0].Kind {
+		case ValueNumber:
+			return args[0], nil
+		case ValueBool:
+			if args[0].Bool {
+				return MustNumberValue(1), nil
+			}
+			return MustNumberValue(0), nil
+		case ValueText:
+			n, err := strconv.ParseFloat(strings.TrimSpace(args[0].Text), 64)
+			if err != nil {
+				return e.fail(&GenUiError{Code: ErrCodeTypeMismatch, Context: "num", Expected: "numeric text", Actual: args[0].Text})
+			}
+			return e.checkedNumber(n)
+		default:
+			return e.fail(&GenUiError{Code: ErrCodeTypeMismatch, Context: "num", Expected: "number, bool, or numeric text", Actual: args[0].TypeName()})
 		}
-		_, ok := haystack.GetField(needle.Text)
-		return BoolValue(ok), nil
 	default:
-		return e.fail(&GenUiError{Code: ErrCodeTypeMismatch, Context: "contains", Expected: "text, list, or record", Actual: haystack.TypeName()})
-	}
-}
-
-func evalStringCaseBuiltin(e *genuiEvalEnv, name string, arg StateValue) (StateValue, error) {
-	if arg.Kind != ValueText {
-		return e.fail(&GenUiError{Code: ErrCodeTypeMismatch, Context: name, Expected: "text", Actual: arg.TypeName()})
-	}
-	switch name {
-	case "lower":
-		return TextValue(strings.ToLower(arg.Text)), nil
-	case "upper":
-		return TextValue(strings.ToUpper(arg.Text)), nil
-	default:
-		return TextValue(strings.TrimSpace(arg.Text)), nil
-	}
-}
-
-func evalConcatBuiltin(e *genuiEvalEnv, args []StateValue) (StateValue, error) {
-	if len(args) == 0 {
-		return TextValue(""), nil
-	}
-	if args[0].Kind == ValueList {
-		return evalConcatListBuiltin(e, args)
-	}
-	var sb strings.Builder
-	for _, a := range args {
-		sb.WriteString(a.ToDisplayString())
-		if sb.Len() > e.limits.MaxStringLen {
-			return e.fail(&GenUiError{Code: ErrCodeStringLimitExceeded, Limit: e.limits.MaxStringLen})
-		}
-	}
-	return TextValue(sb.String()), nil
-}
-
-func evalConcatListBuiltin(e *genuiEvalEnv, args []StateValue) (StateValue, error) {
-	var out []StateValue
-	for _, a := range args {
-		if a.Kind == ValueList {
-			out = append(out, a.List...)
-		} else {
-			out = append(out, a.Clone())
-		}
-		if len(out) > e.limits.MaxCollectionLen {
-			return e.fail(&GenUiError{Code: ErrCodeCollectionLimitExceeded, Limit: e.limits.MaxCollectionLen})
-		}
-	}
-	return ListValue(out), nil
-}
-
-func evalNumBuiltin(e *genuiEvalEnv, arg StateValue) (StateValue, error) {
-	switch arg.Kind {
-	case ValueNumber:
-		return arg, nil
-	case ValueBool:
-		if arg.Bool {
-			return MustNumberValue(1), nil
-		}
-		return MustNumberValue(0), nil
-	case ValueText:
-		n, err := strconv.ParseFloat(strings.TrimSpace(arg.Text), 64)
-		if err != nil {
-			return e.fail(&GenUiError{Code: ErrCodeTypeMismatch, Context: "num", Expected: "numeric text", Actual: arg.Text})
-		}
-		return e.checkedNumber(n)
-	default:
-		return e.fail(&GenUiError{Code: ErrCodeTypeMismatch, Context: "num", Expected: "number, bool, or numeric text", Actual: arg.TypeName()})
+		return e.fail(&GenUiError{Code: ErrCodeUnknownFunction, Name: name})
 	}
 }
 

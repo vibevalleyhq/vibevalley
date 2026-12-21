@@ -5,7 +5,7 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/engine"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/locales"
 )
 
@@ -95,7 +95,7 @@ func hudButton(p design.Palette, label, text, icon string, active bool, onClick 
 	})
 }
 
-func (pg *Page) wallet(s *shell.Shell, p design.Palette, coins, daily string, open bool, layout hudLayout) {
+func (pg *Page) wallet(s *state.App, p design.Palette, coins, daily string, open bool, layout hudLayout) {
 	hudBar(p, func() {
 		myui.Row().Style(style.Align(style.Center), style.Gap(5), style.PaddingX(6)).Children(func() {
 			design.Icon("spend", 21, p.WarnInk)
@@ -150,7 +150,7 @@ func cameraTitle(preset engine.CameraPreset) string {
 	}
 }
 
-func (pg *Page) cameraControls(s *shell.Shell, p design.Palette, preset engine.CameraPreset, layout hudLayout) {
+func (pg *Page) cameraControls(s *state.App, p design.Palette, preset engine.CameraPreset, layout hudLayout) {
 	hudBar(p, func() {
 		// After the overview, list districts in their left-to-right map order.
 		for _, opt := range []struct {
@@ -171,23 +171,19 @@ func (pg *Page) cameraControls(s *shell.Shell, p design.Palette, preset engine.C
 				icon = ""
 			}
 			hudButton(p, opt.label, title, icon, active, func() {
-				pg.mu.Lock()
 				pg.world.SetCameraPreset(opt.preset)
-				pg.mu.Unlock()
 				pg.bumpHUD(s)
 			}).Tooltip(locales.FarmScenicView(cameraTitle(opt.preset)))
 		}
 		hudDivider(p)
 		hudButton(p, "farm-reset-camera", "", "wbFit", false, func() {
-			pg.mu.Lock()
 			pg.world.ResetCamera()
-			pg.mu.Unlock()
 			pg.bumpHUD(s)
 		}).Tooltip(locales.FarmReset())
 	})
 }
 
-func (pg *Page) weather(s *shell.Shell, p design.Palette, tod engine.TimeOfDay, rain bool, layout hudLayout) {
+func (pg *Page) weather(s *state.App, p design.Palette, tod engine.TimeOfDay, rain bool, layout hudLayout) {
 	sky := p
 	sky.Accent, sky.OnAccent, sky.AccentHover = p.WarnSoft, p.WarnInk, p.Wheat.Alpha(.27)
 	if tod == engine.TimeNight {
@@ -209,36 +205,32 @@ func (pg *Page) weather(s *shell.Shell, p design.Palette, tod engine.TimeOfDay, 
 				title = opt.title
 			}
 			hudButton(sky, opt.label, title, opt.icon, active, func() {
-				pg.mu.Lock()
 				pg.world.SetTimeOfDay(opt.tod)
 				pg.lastMsg = locales.FarmSkySwitched(opt.title)
-				pg.mu.Unlock()
 				pg.bumpHUD(s)
 			}).Tooltip(opt.title)
 		}
 		hudDivider(p)
 		sky.Accent, sky.OnAccent, sky.AccentHover = p.Water.Alpha(.2), p.Water, p.Water.Alpha(.3)
 		hudButton(sky, "Rain", "", "rain", rain, func() {
-			pg.mu.Lock()
 			pg.world.ToggleRain()
-			pg.mu.Unlock()
 			pg.bumpHUD(s)
 		}).Tooltip(locales.FarmRain())
 	})
 }
 
-func hudTools(s *shell.Shell, p design.Palette, layout hudLayout) {
+func hudTools(s *state.App, p design.Palette, layout hudLayout) {
 	hudBar(p, func() {
 		repos, phone := locales.FarmRepos(), locales.FarmPhone()
 		if layout == hudCompact {
 			repos, phone = "", ""
 		}
 		hudButton(p, "farm-repos", repos, "repos", false, func() {
-			s.Navigate(string(shell.RouteProjects))
+			s.Navigate(string(state.RouteProjects))
 		}).Tooltip(locales.FarmRepos())
 		hudDivider(p)
 		hudButton(p, "farm-phone", phone, "call", false, func() {
-			s.Navigate(string(shell.RouteChannels))
+			s.Navigate(string(state.RouteChannels))
 		}).Tooltip(locales.FarmPhone())
 	})
 }

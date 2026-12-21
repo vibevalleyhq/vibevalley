@@ -11,14 +11,6 @@ import (
 	"vibevalley.dev/vibevalley/pkg/nativeabi"
 )
 
-func init() {
-	nativeabi.RegisterProbe("host.platform", func() nativeabi.ProbeReport {
-		initFoundationABI()
-		initProcRusage()
-		return nativeabi.Summarize("host.platform", foundationLib, procRusageLib)
-	})
-}
-
 // ProcessMemorySnapshot reports live OS resident memory and physical footprint
 // matching macOS Activity Monitor / apps/mac/src/platform/memory_ffi.rs.
 type ProcessMemorySnapshot struct {

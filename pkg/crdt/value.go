@@ -4,9 +4,8 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
-	"maps"
 	"math"
-	"slices"
+	"sort"
 	"strconv"
 )
 
@@ -45,13 +44,6 @@ func StringValue(s string) Value { return Value{Kind: KindString, Str: s} }
 func BytesValue(b []byte) Value {
 	cp := append([]byte(nil), b...)
 	return Value{Kind: KindBytes, Bytes: cp}
-}
-func ListValue(items ...Value) Value {
-	cp := make([]Value, len(items))
-	for i := range items {
-		cp[i] = items[i].Clone()
-	}
-	return Value{Kind: KindList, List: cp}
 }
 func MapValue(m map[string]Value) Value {
 	cp := make(map[string]Value, len(m))
@@ -201,8 +193,13 @@ func (v Value) writeJSON(buf *bytes.Buffer) error {
 		buf.WriteByte(']')
 		return nil
 	case KindMap:
+		keys := make([]string, 0, len(v.Map))
+		for k := range v.Map {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
 		buf.WriteByte('{')
-		for i, k := range slices.Sorted(maps.Keys(v.Map)) {
+		for i, k := range keys {
 			if i > 0 {
 				buf.WriteByte(',')
 			}

@@ -17,14 +17,14 @@ func TestWorkerRowShowsCompleteRuntimeName(t *testing.T) {
 	pg := New()
 	tt := myui.NewTester(func() {
 		myui.Column().Style(style.Width(style.Fill)).Children(func() {
-			renderSidebarAgentRow(nil, p, pg, ag, rt, true, false)
+			renderWorkerRow(nil, p, pg, ag, rt, true)
 			myui.Row().Children(func() {
-				design.Text(runtimeName, design.RoleCaption, p, style.SingleLine(true)).Label("full-name")
+				design.Text(runtimeName, design.RoleMuted, p, style.SingleLine(true)).Label("full-name")
 			})
 		})
-	}, 320, 200)
+	}, 920, 200)
 	defer tt.Close()
-	for _, width := range []float32{360, 308} {
+	for _, width := range []float32{920, 660} {
 		tt.Resize(width, 200)
 		tt.Frame()
 		label, found := tt.Find(runtimeName)

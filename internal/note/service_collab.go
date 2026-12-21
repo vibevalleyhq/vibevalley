@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
-	"maps"
 	"strings"
 	"unicode/utf8"
 
@@ -81,7 +80,7 @@ func (m *NoteManager) CollabExport(ctx context.Context, req protocol.NoteCollabE
 	}
 	if bootstrapped {
 		if snap, sErr := doc.ExportSnapshot(); sErr == nil {
-			_ = m.collab.UpsertCollabSnapshot(ctx, row.ID, snap, m.host.Now())
+			_ = m.host.UpsertCollabSnapshot(ctx, row.ID, snap, m.host.Now())
 		}
 	}
 
@@ -104,92 +103,6 @@ func (m *NoteManager) CollabExport(ctx context.Context, req protocol.NoteCollabE
 		Frontiers:     crdt.EncodeFrontiers(exp.Frontiers),
 		Snapshot:      exp.IsSnapshot,
 		Update:        base64.StdEncoding.EncodeToString(exp.Bytes),
-	}, nil
-}
-
-// CollabImport merges client CRDT update/snapshot bytes, reconciles disk files, and commits atomically.
-func (m *NoteManager) CollabImport(ctx context.Context, maker Maker, req protocol.NoteCollabImportRequest) (protocol.NoteCollabImportResult, error) {
-	m.FlushPendingWrites(ctx, req.ID)
-	rawUpdate, err := base64.StdEncoding.DecodeString(strings.TrimSpace(req.Update))
-	if err != nil {
-		return protocol.NoteCollabImportResult{}, noteRefusedErr(fmt.Sprintf("invalid base64 update: %v", err))
-	}
-
-	unlock, err := m.docLocks.Lock(ctx, req.ID)
-	if err != nil {
-		return protocol.NoteCollabImportResult{}, err
-	}
-	defer unlock()
-
-	row, err := m.row(ctx, req.ID)
-	if err != nil {
-		return protocol.NoteCollabImportResult{}, err
-	}
-	diskFiles, err := m.Storage.ReadAllRaw(string(row.ID), nil)
-	if err != nil {
-		return protocol.NoteCollabImportResult{}, err
-	}
-	doc, _, err := m.loadOrBootstrapDoc(ctx, row, diskFiles)
-	if err != nil {
-		return protocol.NoteCollabImportResult{}, err
-	}
-
-	if _, err := doc.ImportBytesWithStatus(rawUpdate); err != nil {
-		return protocol.NoteCollabImportResult{}, noteRefusedErr(fmt.Sprintf("collab import failed: %v", err))
-	}
-	snap := doc.ProjectSnapshot()
-	nextFiles := projectSnapshotToFiles(row.NoteType, snap, diskFiles)
-
-	written, deleted, err := m.Storage.MaterializeDirectory(string(row.ID), row.NoteType, row.Title, nextFiles)
-	if err != nil {
-		m.invalidateCollabRoom(row.ID)
-		return protocol.NoteCollabImportResult{}, err
-	}
-
-	origin := NoteUserOrigin
-	if req.Origin != nil && strings.TrimSpace(*req.Origin) != "" {
-		origin = strings.TrimSpace(*req.Origin)
-	}
-	at := m.host.Now()
-	frontiersB64 := crdt.EncodeFrontiers(doc.Frontiers())
-	edited, err := m.finalizeNoteCommit(ctx, row, noteTxCommit{
-		doc:                doc,
-		finalFiles:         nextFiles,
-		alreadyFrontiers:   frontiersB64,
-		alreadyActor:       maker.By,
-		alreadyOrigin:      origin,
-		recordHumanTouched: IsUserActor(maker.By),
-		writtenFiles:       written,
-		deletedPaths:       deleted,
-		at:                 at,
-	})
-	if err != nil {
-		m.invalidateCollabRoom(row.ID)
-		return protocol.NoteCollabImportResult{}, err
-	}
-
-	var serverUpdate *string
-	var serverSnapshot *bool
-	if req.ClientVersionVector != nil && strings.TrimSpace(*req.ClientVersionVector) != "" {
-		if cvv, err := crdt.DecodeVersionVectorBase64(strings.TrimSpace(*req.ClientVersionVector)); err == nil {
-			if exp, err := doc.ExportSyncSince(&cvv); err == nil && len(exp.Bytes) > 0 {
-				enc := base64.StdEncoding.EncodeToString(exp.Bytes)
-				serverUpdate = &enc
-				isSnap := exp.IsSnapshot
-				serverSnapshot = &isSnap
-			}
-		}
-	}
-
-	return protocol.NoteCollabImportResult{
-		NoteId:         row.ID,
-		Seq:            edited.seq,
-		VersionVector:  crdt.EncodeVersionVector(doc.VersionVector()),
-		Frontiers:      edited.frontiers,
-		Files:          edited.files,
-		Deleted:        edited.deleted,
-		ServerUpdate:   serverUpdate,
-		ServerSnapshot: serverSnapshot,
 	}, nil
 }
 
@@ -332,7 +245,6 @@ func (m *NoteManager) HistoryRestore(ctx context.Context, maker Maker, req proto
 		finalFiles:       nextFiles,
 		alreadyFrontiers: crdt.EncodeFrontiers(doc.Frontiers()),
 		alreadyActor:     meta.Author,
-		alreadyOrigin:    meta.Origin,
 		writtenFiles:     written,
 		deletedPaths:     deleted,
 		at:               at,
@@ -389,7 +301,6 @@ func (m *NoteManager) HistoryUndoOrigin(ctx context.Context, maker Maker, req pr
 		finalFiles:       nextFiles,
 		alreadyFrontiers: crdt.EncodeFrontiers(doc.Frontiers()),
 		alreadyActor:     meta.Author,
-		alreadyOrigin:    meta.Origin,
 		writtenFiles:     written,
 		deletedPaths:     deleted,
 		at:               at,
@@ -426,7 +337,7 @@ func (m *NoteManager) HistoryCompact(ctx context.Context, req protocol.NoteHisto
 		return internalErr("compact shallow snapshot", err)
 	}
 	now := m.host.Now()
-	if err := m.collab.UpsertCollabSnapshot(ctx, row.ID, compacted, now); err != nil {
+	if err := m.host.UpsertCollabSnapshot(ctx, row.ID, compacted, now); err != nil {
 		return err
 	}
 	_, _ = m.collabCache.MarkFlushedAndShrink(string(row.ID), doc.VersionVector(), compacted, now)
@@ -437,7 +348,7 @@ func (m *NoteManager) HistoryCompact(ctx context.Context, req protocol.NoteHisto
 
 // ListSuggestions returns stored suggestions for noteID.
 func (m *NoteManager) ListSuggestions(ctx context.Context, noteID protocol.NoteId) ([]protocol.Suggestion, error) {
-	stored, err := m.collab.StoredSuggestions(ctx, noteID, 1000)
+	stored, err := m.host.StoredSuggestions(ctx, noteID, 1000)
 	if err != nil {
 		return nil, err
 	}
@@ -475,11 +386,8 @@ func (m *NoteManager) CreateSuggestion(ctx context.Context, maker Maker, req pro
 		EndOffset:   req.EndOffset,
 	}
 	origin := CommitMetaForMaker(maker, req.Change.Summary, at).Origin
-	if err := m.collab.AddSuggestion(ctx, StoredSuggestion{Wire: sug, Origin: &origin}); err != nil {
+	if err := m.host.AddSuggestion(ctx, StoredSuggestion{Wire: sug, Origin: &origin}); err != nil {
 		return protocol.Suggestion{}, err
-	}
-	if all, err := m.ListSuggestions(ctx, row.ID); err == nil {
-		m.emitSuggestions(row.ID, all)
 	}
 	return sug, nil
 }
@@ -493,7 +401,7 @@ func (m *NoteManager) AcceptSuggestion(ctx context.Context, maker Maker, req pro
 	}
 	defer unlock()
 
-	stored, err := m.collab.StoredSuggestion(ctx, string(req.Suggestion))
+	stored, err := m.host.StoredSuggestion(ctx, string(req.Suggestion))
 	if err != nil {
 		return protocol.Suggestion{}, err
 	}
@@ -578,7 +486,7 @@ func (m *NoteManager) AcceptSuggestion(ctx context.Context, maker Maker, req pro
 		return protocol.Suggestion{}, err
 	}
 
-	if err := m.collab.ResolveSuggestion(ctx, string(req.Suggestion), protocol.SuggestionStatusAccepted, at, maker.By); err != nil {
+	if err := m.host.ResolveSuggestion(ctx, string(req.Suggestion), protocol.SuggestionStatusAccepted, at, maker.By); err != nil {
 		return protocol.Suggestion{}, err
 	}
 	wire := stored.Wire
@@ -586,15 +494,12 @@ func (m *NoteManager) AcceptSuggestion(ctx context.Context, maker Maker, req pro
 	wire.ResolvedAt = &at
 	resolvedBy := maker.By
 	wire.ResolvedBy = &resolvedBy
-	if all, err := m.ListSuggestions(ctx, row.ID); err == nil {
-		m.emitSuggestions(row.ID, all)
-	}
 	return wire, nil
 }
 
 // RejectSuggestion marks an open suggestion rejected without touching note files.
 func (m *NoteManager) RejectSuggestion(ctx context.Context, maker Maker, req protocol.NoteSuggestionAcceptInput) (protocol.Suggestion, error) {
-	stored, err := m.collab.StoredSuggestion(ctx, string(req.Suggestion))
+	stored, err := m.host.StoredSuggestion(ctx, string(req.Suggestion))
 	if err != nil {
 		return protocol.Suggestion{}, err
 	}
@@ -605,7 +510,7 @@ func (m *NoteManager) RejectSuggestion(ctx context.Context, maker Maker, req pro
 		return protocol.Suggestion{}, noteRefusedErr("suggestion is already resolved")
 	}
 	at := m.host.Now()
-	if err := m.collab.ResolveSuggestion(ctx, string(req.Suggestion), protocol.SuggestionStatusRejected, at, maker.By); err != nil {
+	if err := m.host.ResolveSuggestion(ctx, string(req.Suggestion), protocol.SuggestionStatusRejected, at, maker.By); err != nil {
 		return protocol.Suggestion{}, err
 	}
 	wire := stored.Wire
@@ -613,9 +518,6 @@ func (m *NoteManager) RejectSuggestion(ctx context.Context, maker Maker, req pro
 	wire.ResolvedAt = &at
 	resolvedBy := maker.By
 	wire.ResolvedBy = &resolvedBy
-	if all, err := m.ListSuggestions(ctx, req.ID); err == nil {
-		m.emitSuggestions(req.ID, all)
-	}
 	return wire, nil
 }
 
@@ -659,41 +561,6 @@ func (m *NoteManager) PresenceSnapshot(noteID protocol.NoteId) []protocol.NotePr
 	return m.presenceHubFor(noteID).Snapshot()
 }
 
-// EvictStalePresence evicts expired participants across all active presence rooms.
-func (m *NoteManager) EvictStalePresence() int {
-	now := m.host.Now()
-	m.presenceMu.Lock()
-	rooms := make(map[protocol.NoteId]*PresenceHub, len(m.presenceRooms))
-	maps.Copy(rooms, m.presenceRooms)
-	m.presenceMu.Unlock()
-
-	total := 0
-	for id, hub := range rooms {
-		evicted := hub.EvictStale(now)
-		for _, peerID := range evicted {
-			m.emitPresence(id, protocol.NotePresenceEvent{
-				Tag:    protocol.NotePresenceEventTagRemove,
-				PeerId: peerID,
-			})
-			total++
-		}
-	}
-	return total
-}
-
-// FlushDueCollabRooms persists dirty hot CRDT rooms that exceeded flush thresholds.
-func (m *NoteManager) FlushDueCollabRooms(ctx context.Context) int {
-	now := m.host.Now()
-	due := m.collabCache.DirtyRoomsDue(now)
-	flushed := 0
-	for _, id := range due {
-		if m.flushOneCollabRoom(ctx, protocol.NoteId(id), FlushModeFullOrCompact) {
-			flushed++
-		}
-	}
-	return flushed
-}
-
 // FlushAllCollabRooms flushes all dirty hot CRDT rooms (for graceful shutdown).
 func (m *NoteManager) FlushAllCollabRooms(ctx context.Context) int {
 	ids := m.collabCache.AllDirtyRooms()
@@ -716,7 +583,7 @@ func (m *NoteManager) flushOneCollabRoom(ctx context.Context, noteID protocol.No
 		return false
 	}
 	now := m.host.Now()
-	if err := m.collab.UpsertCollabSnapshot(ctx, noteID, snap, now); err != nil {
+	if err := m.host.UpsertCollabSnapshot(ctx, noteID, snap, now); err != nil {
 		return false
 	}
 	if payload.Compacted {

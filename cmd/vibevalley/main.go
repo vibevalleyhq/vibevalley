@@ -23,17 +23,17 @@ import (
 	"vibevalley.dev/vibevalley/gui/desktop"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/host/updater"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
+	"vibevalley.dev/vibevalley/internal/agent"
 	"vibevalley.dev/vibevalley/internal/cli"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/client/vdp"
 	"vibevalley.dev/vibevalley/internal/env"
-	mediavoice "vibevalley.dev/vibevalley/internal/media/voice"
+	"vibevalley.dev/vibevalley/internal/media"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	hostproto "vibevalley.dev/vibevalley/internal/protocol/host"
 	"vibevalley.dev/vibevalley/internal/server"
 	"vibevalley.dev/vibevalley/internal/server/gateway"
-	"vibevalley.dev/vibevalley/internal/server/runtimebridge"
 	"vibevalley.dev/vibevalley/locales"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
@@ -61,7 +61,7 @@ type DesktopOptions struct {
 type DesktopApp struct {
 	Host       *platform.Host
 	Bridge     *bridge.Bridge
-	Shell      *shell.Shell
+	Shell      *desktop.Shell
 	Workbench  *desktop.Workbench
 	ServerApp  *server.App
 	Listener   *gateway.Listener
@@ -149,7 +149,7 @@ func run(ctx context.Context, args []string, cliOpts cli.RunOptions) int {
 	// Disable CoreGraphics font-smoothing stroke dilation (10–22% heavier ink)
 	// before MyGo/CoreText initializes, preserving any explicit user preference.
 	platform.DisableDefaultFontSmoothing()
-	runtimebridge.EnsureUserToolPath()
+	agent.EnsureUserToolPath()
 
 	ch := opts.Channel
 	if ch == "" {
@@ -202,7 +202,7 @@ func run(ctx context.Context, args []string, cliOpts cli.RunOptions) int {
 				mygo.App.Focus()
 			},
 			func() {
-				app.Shell.Navigate(string(shell.RouteFarm))
+				app.Shell.Navigate(string(state.RouteFarm))
 				if w := app.MainWindow.Load(); w != nil && !w.IsDestroyed() {
 					w.Show()
 					w.Focus()
@@ -247,26 +247,9 @@ func shouldRouteToCLI(args []string) bool {
 	if len(args) == 0 {
 		return false
 	}
-	first := args[0]
-	desktopFlags := map[string]bool{
-		"--desktop":      true,
-		"--channel":      true,
-		"--remote-url":   true,
-		"--remote-token": true,
-		"--route":        true,
-		"--dark":         true,
-		"--fake":         true,
-		"--port":         true,
-		"--vdp-port":     true,
-		"--home":         true,
-	}
-	if desktopFlags[first] {
-		return false
-	}
-	for prefix := range desktopFlags {
-		if strings.HasPrefix(first, prefix+"=") {
-			return false
-		}
+	if rest, ok := strings.CutPrefix(args[0], "--"); ok {
+		name, _, _ := strings.Cut(rest, "=")
+		return !desktopFlags[name]
 	}
 	return true
 }
@@ -284,7 +267,7 @@ type desktopCLI struct {
 	VDPPort     string `name:"vdp-port" help:"Enable loopback VDP debug gate on this port (0 for ephemeral)."`
 }
 
-var desktopLegacyFlags = map[string]bool{
+var desktopFlags = map[string]bool{
 	"desktop":      true,
 	"channel":      true,
 	"home":         true,
@@ -312,7 +295,7 @@ func normalizeDesktopArgs(args []string) []string {
 		}
 		if strings.HasPrefix(arg, "-") && !strings.HasPrefix(arg, "--") && len(arg) > 2 {
 			name, rest, hasEq := strings.Cut(arg[1:], "=")
-			if desktopLegacyFlags[name] {
+			if desktopFlags[name] {
 				if hasEq {
 					norm = append(norm, "--"+name+"="+rest)
 				} else {
@@ -403,7 +386,7 @@ func needsIslandSync(mask protocol.SliceMask) bool {
 		mask.Contains(protocol.SliceKindInbox)
 }
 
-// bootDesktopApp wires all 4 desktop layers (platform <- bridge <- shell <- views),
+// bootDesktopApp wires desktop layers (platform <- bridge <- state <- desktop),
 // boots the embedded Go server in Mode::Embedded (with 0600 server.json announcement & zero-copy
 // InProcBridge) unless Mode::Remote or an explicit InProc bridge is supplied, and optionally
 // starts the loopback VDP gate.
@@ -411,12 +394,12 @@ func bootDesktopApp(ctx context.Context, opts DesktopOptions) (*DesktopApp, erro
 	if opts.HomeDir == "" {
 		opts.HomeDir = env.Home()
 	}
-	if _, hostErr := mediavoice.InstalledAudioHost(); hostErr != nil {
-		mediavoice.InstallAudioHost(mediavoice.NewEngineAudioHost(nil))
+	if _, hostErr := media.InstalledAudioHost(); hostErr != nil {
+		media.InstallAudioHost(media.NewEngineAudioHost(nil))
 	}
 
 	host := platform.NewHost()
-	var sh *shell.Shell
+	var sh *desktop.Shell
 	b := bridge.NewBridge(nil)
 	b.SetOnWakeSlice(func(mask protocol.SliceMask) {
 		if sh == nil {
@@ -430,7 +413,7 @@ func bootDesktopApp(ctx context.Context, opts DesktopOptions) (*DesktopApp, erro
 		}
 		sh.WakeSliceFromBackground(mask)
 	})
-	sh = shell.NewShellWithOptions(b, host, opts.Dark, shell.Options{NativeLocale: opts.NativeApp})
+	sh = desktop.NewShellWithOptions(b, host, opts.Dark, desktop.Options{NativeLocale: opts.NativeApp})
 	sh.SetUpdater(updater.NewUpdaterFromEnv(opts.HomeDir))
 	if opts.NativeApp {
 		mygo.App.OnLocaleChanged(func(lang string) {
@@ -440,16 +423,16 @@ func bootDesktopApp(ctx context.Context, opts DesktopOptions) (*DesktopApp, erro
 	wb := desktop.NewWorkbench()
 	wb.Bind(sh)
 	sh.SetTerminalHooks(
-		func(terminalID string) shell.TerminalGridSnapshot {
+		func(terminalID string) desktop.TerminalGridSnapshot {
 			cols, rows, text, ok := wb.ActiveTerminalGrid()
 			if !ok {
-				return shell.TerminalGridSnapshot{TerminalID: terminalID}
+				return desktop.TerminalGridSnapshot{TerminalID: terminalID}
 			}
 			var lines []string
 			if text != "" {
 				lines = strings.Split(text, "\n")
 			}
-			return shell.TerminalGridSnapshot{
+			return desktop.TerminalGridSnapshot{
 				TerminalID: terminalID,
 				Cols:       cols,
 				Rows:       rows,
@@ -509,15 +492,15 @@ func bootDesktopApp(ctx context.Context, opts DesktopOptions) (*DesktopApp, erro
 	sh.OnQuit = quitApp
 
 	app.Menu = platform.BuildAppMenu(platform.MenuActions{
-		NewLabel:         sh.NewLabel(),
-		OnNewItem:        sh.NewItem,
+		NewLabel:  sh.NewLabel(),
+		OnNewItem: sh.NewItem,
 		OnNewTerminal: func() {
 			if sh.OnOpenTerminal != nil {
 				sh.OnOpenTerminal("")
 			}
 		},
 		OnCommandPalette: func() { sh.ToggleCommandPalette() },
-		OnToggleSidebar:  func() { sh.SidebarOpen = !sh.SidebarOpen; sh.BumpChrome() },
+		OnToggleSidebar:  func() { sh.ToggleSidebar() },
 		OnToggleIsland: func() {
 			if sh.Island != nil {
 				next := !sh.Island.Settings().IslandEnabled
@@ -526,7 +509,7 @@ func bootDesktopApp(ctx context.Context, opts DesktopOptions) (*DesktopApp, erro
 			}
 			sh.BumpChrome()
 		},
-		OnSettings: func() { sh.Navigate(string(shell.RouteSettings)) },
+		OnSettings: func() { sh.Navigate(string(state.RouteSettings)) },
 		OnCheckUpdates: func() {
 			sh.Navigate("/settings/updates")
 			sh.CheckForUpdates()
@@ -612,7 +595,8 @@ func bootEmbeddedServer(ctx context.Context, app *DesktopApp, opts DesktopOption
 	app.Shell.SetOpeningStep(locales.ShellBootOpeningData)
 	srvApp, err := server.CreateApp(ctx, cfg)
 	if err != nil {
-		if startErr, ok := errors.AsType[*server.StartError](err); ok && startErr.Kind == server.StartErrorKindAlreadyRunning {
+		var startErr *server.StartError
+		if errors.As(err, &startErr) && startErr.Kind == server.StartErrorKindAlreadyRunning {
 			if info, ok := env.AnnouncedInfo(opts.HomeDir); ok && info != nil && info.Url != "" {
 				tok := ""
 				if info.Token != nil {
@@ -661,7 +645,7 @@ func bootEmbeddedServer(ctx context.Context, app *DesktopApp, opts DesktopOption
 		return fmt.Errorf("announce server.json: %w", err)
 	}
 	app.Shell.SetOpeningStep(locales.ShellConnectingService)
-	inproc := gateway.NewInProcBridge(srvApp.Server())
+	inproc := gateway.NewInProcBridge(srvApp.Router())
 	if err = app.Bridge.AttachEmbedded(NewGatewayAdapter(inproc)); err != nil {
 		return err
 	}

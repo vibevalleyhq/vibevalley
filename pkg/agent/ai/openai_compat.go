@@ -3,11 +3,16 @@ package ai
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 )
 
-const maxBuiltinWebSearchRounds = 2
+const (
+	maxBuiltinWebSearchRounds = 2
+	deepSeekDefaultBaseURL    = "https://api.deepseek.com"
+)
 
 // OpenAiDialect selects provider-specific wire adaptations for OpenAI-compatible endpoints.
 type OpenAiDialect int
@@ -70,6 +75,12 @@ func NewOpenAiCompatClient(baseURL string, dialect OpenAiDialect, key KeyFunc) *
 	}
 }
 
+// NewDeepSeekClient constructs an OpenAiCompatClient targeting https://api.deepseek.com
+// with the DeepSeek dialect.
+func NewDeepSeekClient(key KeyFunc) *OpenAiCompatClient {
+	return NewOpenAiCompatClient(deepSeekDefaultBaseURL, DialectDeepSeek, key)
+}
+
 // NewOpenAiCompatClientWithHTTP constructs a new OpenAI-compatible client with a custom *http.Client.
 func NewOpenAiCompatClientWithHTTP(baseURL string, dialect OpenAiDialect, key KeyFunc, client *http.Client) *OpenAiCompatClient {
 	return &OpenAiCompatClient{
@@ -84,12 +95,91 @@ func (c *OpenAiCompatClient) WithRetry(policy RetryPolicy) *OpenAiCompatClient {
 	return c
 }
 
-// WithHTTPClient overrides the HTTP client and returns c for chaining.
-func (c *OpenAiCompatClient) WithHTTPClient(client *http.Client) *OpenAiCompatClient {
-	if client != nil {
-		c.base.Client = client
+// BalanceEntry describes a single currency balance reported by DeepSeek's /user/balance endpoint.
+type BalanceEntry struct {
+	Currency        string  `json:"currency"`
+	TotalBalance    float64 `json:"total_balance"`
+	GrantedBalance  float64 `json:"granted_balance"`
+	ToppedUpBalance float64 `json:"topped_up_balance"`
+}
+
+// UnmarshalJSON accepts both numeric and string-encoded floating point balances.
+func (b *BalanceEntry) UnmarshalJSON(data []byte) error {
+	var raw struct {
+		Currency        string          `json:"currency"`
+		TotalBalance    json.RawMessage `json:"total_balance"`
+		GrantedBalance  json.RawMessage `json:"granted_balance"`
+		ToppedUpBalance json.RawMessage `json:"topped_up_balance"`
 	}
-	return c
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	total, err := unmarshalFlexFloat(raw.TotalBalance, true)
+	if err != nil {
+		return fmt.Errorf("total_balance: %w", err)
+	}
+	granted, err := unmarshalFlexFloat(raw.GrantedBalance, false)
+	if err != nil {
+		return fmt.Errorf("granted_balance: %w", err)
+	}
+	toppedUp, err := unmarshalFlexFloat(raw.ToppedUpBalance, false)
+	if err != nil {
+		return fmt.Errorf("topped_up_balance: %w", err)
+	}
+	b.Currency = raw.Currency
+	b.TotalBalance = total
+	b.GrantedBalance = granted
+	b.ToppedUpBalance = toppedUp
+	return nil
+}
+
+func unmarshalFlexFloat(raw json.RawMessage, required bool) (float64, error) {
+	trimmed := strings.TrimSpace(string(raw))
+	if trimmed == "" || trimmed == "null" {
+		if required {
+			return 0, fmt.Errorf("missing required float field")
+		}
+		return 0, nil
+	}
+	var n float64
+	if err := json.Unmarshal(raw, &n); err == nil {
+		return n, nil
+	}
+	var s string
+	if err := json.Unmarshal(raw, &s); err == nil {
+		parsed, err := strconv.ParseFloat(strings.TrimSpace(s), 64)
+		if err != nil {
+			return 0, err
+		}
+		return parsed, nil
+	}
+	return 0, fmt.Errorf("expected number or numeric string, got %s", trimmed)
+}
+
+// AccountBalance is returned by DeepSeek's /user/balance endpoint.
+type AccountBalance struct {
+	IsAvailable  bool           `json:"is_available"`
+	BalanceInfos []BalanceEntry `json:"balance_infos"`
+}
+
+// FetchBalance queries GET {baseURL}/user/balance with Bearer authentication.
+func (c *OpenAiCompatClient) FetchBalance(ctx context.Context) (*AccountBalance, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	key, err := c.base.ResolveKey(ctx)
+	if err != nil {
+		return nil, err
+	}
+	url := c.base.BaseURL + "/user/balance"
+	headers := []HeaderPair{
+		{Key: "Authorization", Value: "Bearer " + key},
+	}
+	var bal AccountBalance
+	if err := c.base.GetJSON(ctx, url, headers, &bal); err != nil {
+		return nil, err
+	}
+	return &bal, nil
 }
 
 // Complete executes a streaming chat completion request, handling Kimi's built-in $web_search

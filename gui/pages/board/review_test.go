@@ -32,11 +32,11 @@ func TestReviewRequiresConfirmedVerdict(t *testing.T) {
 			pg, s, tr := newTestBoardHarness(t)
 			iss := reviewTarget(s.Bridge.Board().Issues[0])
 			pg.SetSelectedIssue(iss.Id)
-			ex := pg.boardState()
+			ex := pg.ensureExtra()
 			pg.RequestChangesOnIssue(s, iss, "")
 			ex.reviews[iss.Id].draft.Set("please fix")
 			tr.callFn = func(op string, raw json.RawMessage) (bridge.CallReply, error) {
-				if op != protocol.EndpointIssueReview.Op() {
+				if op != protocol.OpIssueReview.Op() {
 					return bridge.CallReply{}, nil
 				}
 				var req protocol.IssueReviewInput
@@ -53,7 +53,7 @@ func TestReviewRequiresConfirmedVerdict(t *testing.T) {
 			}
 			pg.RequestChangesOnIssue(s, iss, "please fix")
 			ops := tr.CallOps()
-			if !slices.Contains(ops, protocol.EndpointIssueReview.Op()) || slices.Contains(ops, protocol.EndpointIssueStatusUpdate.Op()) || slices.Contains(ops, protocol.EndpointIssueCommentCreate.Op()) {
+			if !slices.Contains(ops, protocol.OpIssueReview.Op()) || slices.Contains(ops, protocol.OpIssueStatusUpdate.Op()) || slices.Contains(ops, protocol.OpIssueCommentCreate.Op()) {
 				t.Fatalf("unexpected calls %v", ops)
 			}
 			if tc.confirmed {

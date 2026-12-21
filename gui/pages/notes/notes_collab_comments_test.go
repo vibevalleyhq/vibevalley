@@ -32,7 +32,7 @@ func TestNotesInlineCommentsRightRailAndDeepPageTree(t *testing.T) {
 
 	tt := myui.NewTester(func() {
 		myui.Dynamic(func() {
-			_ = sh.Rev.Get()
+			_ = sh.Store.Rev.Get()
 			st.Render(sh)
 		})
 	}, 1440, 900)
@@ -56,9 +56,7 @@ func TestNotesInlineCommentsRightRailAndDeepPageTree(t *testing.T) {
 	}
 
 	// Type comment in draft signal and submit via right rail button.
-	st.mu.Lock()
 	st.uxLocked().CommentDraftText.Set("建议将熔断恢复窗口设为 15s")
-	st.mu.Unlock()
 	tt.Frame()
 
 	if err := tt.Click("comment-draft-submit"); err != nil {
@@ -70,9 +68,7 @@ func TestNotesInlineCommentsRightRailAndDeepPageTree(t *testing.T) {
 	if _, ok := tt.Find("block-comment-badge-b2"); !ok {
 		t.Fatalf("expected block-comment-badge-b2 on annotated block")
 	}
-	st.mu.Lock()
 	threads := st.commentsForNoteLocked("note-arch")
-	st.mu.Unlock()
 	if len(threads) != 1 || threads[0].Quote != "限流器与熔断降级" {
 		t.Fatalf("expected 1 persisted thread, got %+v", threads)
 	}
@@ -82,9 +78,7 @@ func TestNotesInlineCommentsRightRailAndDeepPageTree(t *testing.T) {
 	}
 
 	// Reply to the thread and resolve it.
-	st.mu.Lock()
 	st.uxLocked().CommentReplyText.Set("已按 15s 更新配置")
-	st.mu.Unlock()
 	tt.Frame()
 	if err := tt.Click("comment-reply-send-" + cid); err != nil {
 		t.Fatalf("click reply send: %v", err)

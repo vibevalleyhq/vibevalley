@@ -1,8 +1,6 @@
 package protocol
 
-import (
-	"encoding/json"
-)
+import "encoding/json"
 
 type GitHubAuthMode string
 
@@ -80,7 +78,10 @@ type RepoActivity struct {
 
 func (a RepoActivity) MarshalJSON() ([]byte, error) {
 	type alias RepoActivity
-	return MarshalNonNilSlices(alias(a))
+	cp := alias(a)
+	cp.Days = NonNilSlice(cp.Days)
+	cp.Authors = NonNilSlice(cp.Authors)
+	return json.Marshal(cp)
 }
 
 type LanguageCount struct {
@@ -99,7 +100,9 @@ type RepoLanguages struct {
 
 func (l RepoLanguages) MarshalJSON() ([]byte, error) {
 	type alias RepoLanguages
-	return MarshalNonNilSlices(alias(l))
+	cp := alias(l)
+	cp.Languages = NonNilSlice(cp.Languages)
+	return json.Marshal(cp)
 }
 
 type RepoStack struct {
@@ -132,7 +135,9 @@ type TemplateKind struct {
 
 func (k TemplateKind) MarshalJSON() ([]byte, error) {
 	type alias TemplateKind
-	return MarshalNonNilSlices(alias(k))
+	cp := alias(k)
+	cp.Templates = NonNilSlice(cp.Templates)
+	return json.Marshal(cp)
 }
 
 type RepoTemplates struct {
@@ -144,7 +149,10 @@ type RepoTemplates struct {
 
 func (t RepoTemplates) MarshalJSON() ([]byte, error) {
 	type alias RepoTemplates
-	return MarshalNonNilSlices(alias(t))
+	cp := alias(t)
+	cp.Recent = NonNilSlice(cp.Recent)
+	cp.Kinds = NonNilSlice(cp.Kinds)
+	return json.Marshal(cp)
 }
 
 type PullRequestCapability struct {
@@ -224,7 +232,9 @@ type RepoHealth struct {
 
 func (h RepoHealth) MarshalJSON() ([]byte, error) {
 	type alias RepoHealth
-	return MarshalNonNilSlices(alias(h))
+	cp := alias(h)
+	cp.Reasons = NonNilSlice(cp.Reasons)
+	return json.Marshal(cp)
 }
 
 type RepoSummary struct {
@@ -265,16 +275,6 @@ type UncommittedItem struct {
 	Status string `json:"status"`
 }
 
-type SubmitBranch struct {
-	Cwd    string `json:"cwd"`
-	Branch string `json:"branch"`
-	Sha    string `json:"sha"`
-	Base   string `json:"base"`
-	Title  string `json:"title"`
-	Body   string `json:"body"`
-	DryRun *bool  `json:"dryRun,omitempty"`
-}
-
 type PublishPlatform string
 
 const (
@@ -295,60 +295,6 @@ func (p *PublishPlatform) UnmarshalJSON(data []byte) error {
 	return unmarshalWireEnum(data, "PublishPlatform", ParsePublishPlatform, p)
 }
 
-type BranchCheck string
-
-const (
-	BranchCheckPreview BranchCheck = "preview"
-	BranchCheckPassed  BranchCheck = "passed"
-	BranchCheckNotRun  BranchCheck = "not-run"
-)
-
-var AllBranchChecks = []BranchCheck{
-	BranchCheckPreview,
-	BranchCheckPassed,
-	BranchCheckNotRun,
-}
-
-func ParseBranchCheck(s string) (BranchCheck, bool) {
-	return ParseWireEnum(s, AllBranchChecks)
-}
-
-func (c *BranchCheck) UnmarshalJSON(data []byte) error {
-	return unmarshalWireEnum(data, "BranchCheck", ParseBranchCheck, c)
-}
-
-type BranchPublicationState string
-
-const (
-	BranchPublicationStateOpen BranchPublicationState = "open"
-)
-
-var AllBranchPublicationStates = []BranchPublicationState{
-	BranchPublicationStateOpen,
-}
-
-func ParseBranchPublicationState(s string) (BranchPublicationState, bool) {
-	return ParseWireEnum(s, AllBranchPublicationStates)
-}
-
-func (s *BranchPublicationState) UnmarshalJSON(data []byte) error {
-	return unmarshalWireEnum(data, "BranchPublicationState", ParseBranchPublicationState, s)
-}
-
-type BranchPublication struct {
-	Platform   PublishPlatform         `json:"platform"`
-	Repository string                  `json:"repository"`
-	Branch     string                  `json:"branch"`
-	Sha        string                  `json:"sha"`
-	Base       string                  `json:"base"`
-	Check      BranchCheck             `json:"check"`
-	Pushed     bool                    `json:"pushed"`
-	Url        *string                 `json:"url,omitempty"`
-	Number     *int64                  `json:"number,omitempty"`
-	Reused     *bool                   `json:"reused,omitempty"`
-	State      *BranchPublicationState `json:"state,omitempty"`
-}
-
 // Repo is a repo the farm works in, and how many commits helpers made in it.
 type Repo struct {
 	Path    string `json:"path"`
@@ -362,7 +308,9 @@ type Conflict struct {
 
 func (c Conflict) MarshalJSON() ([]byte, error) {
 	type alias Conflict
-	return MarshalNonNilSlices(alias(c))
+	cp := alias(c)
+	cp.Files = NonNilSlice(cp.Files)
+	return json.Marshal(cp)
 }
 
 type ChangedFile struct {
@@ -393,131 +341,14 @@ type Changes struct {
 
 func (c Changes) MarshalJSON() ([]byte, error) {
 	type alias Changes
-	return MarshalNonNilSlices(alias(c))
-}
-
-type RepoLanguageListInput struct {
-	Id string `json:"id"`
+	cp := alias(c)
+	cp.Commits = NonNilSlice(cp.Commits)
+	cp.Files = NonNilSlice(cp.Files)
+	cp.Uncommitted = NonNilSlice(cp.Uncommitted)
+	cp.Conflicts = NonNilSlice(cp.Conflicts)
+	return json.Marshal(cp)
 }
 
 type RepoTemplateListInput struct {
 	Id string `json:"id"`
-}
-
-type RepoActivityGetInput struct {
-	Id string `json:"id"`
-}
-
-// ProjectId uniquely identifies a first-class logical Project.
-type ProjectId = string
-
-// Project is a lightweight logical workspace container decoupled from disk/Git repositories.
-// A Project may attach 0..N Repositories as optional code carriers and hosts independent Sessions.
-type Project struct {
-	Id                ProjectId `json:"id"`
-	Name              string    `json:"name"`
-	Description       string    `json:"description,omitempty"`
-	Repositories      []string  `json:"repositories"`
-	DefaultRepository *string   `json:"defaultRepository,omitempty"`
-	Archived          bool      `json:"archived,omitempty"`
-	CreatedAt         int64     `json:"createdAt"`
-	UpdatedAt         int64     `json:"updatedAt"`
-}
-
-func (p Project) MarshalJSON() ([]byte, error) {
-	type alias Project
-	return MarshalNonNilSlices(alias(p))
-}
-
-// ProjectCreateInput creates a new logical Project with optional Repository attachments.
-type ProjectCreateInput struct {
-	Id                *ProjectId `json:"id,omitempty"`
-	Name              string     `json:"name"`
-	Description       *string    `json:"description,omitempty"`
-	Repositories      []string   `json:"repositories,omitempty"`
-	DefaultRepository *string    `json:"defaultRepository,omitempty"`
-}
-
-// ProjectUpdateInput updates logical Project metadata and its attached Repositories.
-type ProjectUpdateInput struct {
-	Id                ProjectId `json:"id"`
-	Name              *string   `json:"name,omitempty"`
-	Description       *string   `json:"description,omitempty"`
-	Repositories      *[]string `json:"repositories,omitempty"`
-	DefaultRepository *string   `json:"defaultRepository,omitempty"`
-	Archived          *bool     `json:"archived,omitempty"`
-}
-
-// ProjectDeleteInput deletes a logical Project without touching any attached Repository on disk.
-type ProjectDeleteInput struct {
-	Id ProjectId `json:"id"`
-}
-
-type ContextRefKind string
-
-const (
-	ContextRefKindChannel    ContextRefKind = "channel"
-	ContextRefKindProject    ContextRefKind = "project"
-	ContextRefKindRepository ContextRefKind = "repository"
-)
-
-type ContextRef struct {
-	Kind ContextRefKind `json:"kind"`
-	Id   string         `json:"id"`
-}
-
-func ContextRefChannel(id string) ContextRef {
-	return ContextRef{Kind: ContextRefKindChannel, Id: id}
-}
-
-func ContextRefProject(projectId ProjectId) ContextRef {
-	return ContextRef{Kind: ContextRefKindProject, Id: projectId}
-}
-func ContextRefRepository(repository string) ContextRef {
-	return ContextRef{Kind: ContextRefKindRepository, Id: repository}
-}
-
-func SessionSubjectProject(projectId ProjectId) SessionSubject {
-	return SessionSubject{Kind: SessionSubjectKindProject, Id: projectId}
-}
-
-// ProjectId returns the logical Project this session belongs to, if any.
-func (s Session) ProjectId() (ProjectId, bool) {
-	if s.Subject != nil && s.Subject.Kind == SessionSubjectKindProject && s.Subject.Id != "" {
-		return s.Subject.Id, true
-	}
-	for _, b := range s.Bindings {
-		if b.Kind == ContextRefKindProject && b.Id != "" {
-			return b.Id, true
-		}
-	}
-	return "", false
-}
-
-// Repositories returns the deduplicated list of Repository carriers attached to this session.
-func (s Session) Repositories() []string {
-	var out []string
-	seen := make(map[string]struct{}, 2)
-	add := func(name string) {
-		if name == "" {
-			return
-		}
-		if _, ok := seen[name]; ok {
-			return
-		}
-		seen[name] = struct{}{}
-		out = append(out, name)
-	}
-	for _, b := range s.Bindings {
-		if b.Kind == ContextRefKindRepository {
-			add(b.Id)
-		}
-	}
-	if s.Subject != nil && s.Subject.Kind == SessionSubjectKindWorkspace {
-		add(s.Subject.Repo)
-	}
-	if s.Policy.Repo != nil {
-		add(*s.Policy.Repo)
-	}
-	return out
 }

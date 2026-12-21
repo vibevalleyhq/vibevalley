@@ -239,7 +239,8 @@ func (f FetchFunc) Fetch(ctx context.Context, req HTTPRequest) (*HTTPResponse, e
 // ErrFetchTimeout signals a transport timeout.
 var ErrFetchTimeout = errors.New("http fetch timeout")
 
-// MediaHost decouples Media from provider settings, input CAS storage, attachments, and HTTP plumbing.
+// MediaHost decouples Media from SQLite transactions, CAS storage, provider settings, and HTTP plumbing.
+// Every method on MediaHost has direct callers inside the Media job engine.
 type MediaHost interface {
 	Now() int64
 	HTTP() Fetcher
@@ -257,10 +258,7 @@ type MediaHost interface {
 	DeleteInput(ctx context.Context, id string) error
 
 	KeepAttachment(ctx context.Context, data []byte, name, contentType string) (protocol.Attachment, error)
-}
 
-// MediaJobStore decouples Media from transactional SQLite job row persistence.
-type MediaJobStore interface {
 	FindMediaJob(ctx context.Context, id string) (*protocol.MediaJobRow, error)
 	ListRecentMediaJobs(ctx context.Context, limit int) ([]protocol.MediaJobRow, error)
 	ListMediaJobsByPhases(ctx context.Context, phases []string, oldestFirst bool) ([]protocol.MediaJobRow, error)

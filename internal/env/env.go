@@ -306,11 +306,6 @@ func VarTrimmed(name string) (string, bool) {
 	return t, true
 }
 
-func IsSet(name string) bool {
-	_, ok := os.LookupEnv(name)
-	return ok
-}
-
 func VarPath(name string) (string, bool) {
 	v, ok := os.LookupEnv(name)
 	if !ok || v == "" {

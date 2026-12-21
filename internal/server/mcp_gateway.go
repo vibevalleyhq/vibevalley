@@ -8,10 +8,9 @@ import (
 
 	"vibevalley.dev/vibevalley/assets"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/internal/server/actor"
 	"vibevalley.dev/vibevalley/internal/server/gateway"
-	"vibevalley.dev/vibevalley/pkg/agent/core"
-	"vibevalley.dev/vibevalley/pkg/agent/extensions/vivianplugin"
+	"vibevalley.dev/vibevalley/pkg/agent/plugin"
+	"vibevalley.dev/vibevalley/pkg/agent/tools"
 	oarmcp "vibevalley.dev/vibevalley/pkg/oar/mcp"
 )
 
@@ -27,7 +26,7 @@ const (
 type mcpRequestMeta struct {
 	sessionKey string
 	caller     gateway.CallerContext
-	actor      actor.Context
+	actor      ActorContext
 }
 
 type mcpMetaKey struct{}
@@ -51,7 +50,7 @@ func mcpReqCtxFromContext(ctx context.Context) *oarmcp.RequestContext {
 
 func withMcpRequestMeta(ctx context.Context, headers map[string]string) context.Context {
 	meta := parseMcpRequestMeta(headers)
-	ctx = actor.With(ctx, meta.actor)
+	ctx = WithActor(ctx, meta.actor)
 	return context.WithValue(ctx, mcpMetaKey{}, meta)
 }
 
@@ -64,7 +63,7 @@ func mcpMetaFromContext(ctx context.Context) mcpRequestMeta {
 	return mcpRequestMeta{
 		sessionKey: "default",
 		caller:     gateway.LocalOwnerContext(),
-		actor:      actor.SoloOwner(),
+		actor:      SoloOwnerActor(),
 	}
 }
 
@@ -126,7 +125,7 @@ func parseMcpRequestMeta(headers map[string]string) mcpRequestMeta {
 	if sessionKey == "" {
 		sessionKey = "caller:" + string(caller.Caller)
 	}
-	act := actor.SoloOwner()
+	act := SoloOwnerActor()
 	act.SessionID = rawSessionID
 	act.AgentID = get(HeaderMCPAgentID)
 	return mcpRequestMeta{
@@ -161,6 +160,8 @@ func resolveMcpCaller(raw string) gateway.CallerContext {
 
 type mcpToolPolicy struct {
 	namespace string
+	epID      protocol.EndpointId
+	hasEp     bool
 	op        string
 	can       []protocol.Caller
 }
@@ -172,78 +173,52 @@ func buildMcpToolPolicies() map[string]mcpToolPolicy {
 		spec := id.Spec()
 		return mcpToolPolicy{
 			namespace: ns,
+			epID:      id,
+			hasEp:     true,
 			op:        spec.Op,
 			can:       spec.Can,
 		}
 	}
 	return map[string]mcpToolPolicy{
-		"issue_list":            fromEndpoint("issue", protocol.EndpointIssueList),
-		"issue_get":             fromEndpoint("issue", protocol.EndpointIssueGet),
-		"issue_create":          fromEndpoint("issue", protocol.EndpointIssueCreate),
-		"issue_update":          fromEndpoint("issue", protocol.EndpointIssueUpdate),
-		"issue_status":          fromEndpoint("issue", protocol.EndpointIssueStatusUpdate),
-		"issue_delete":          fromEndpoint("issue", protocol.EndpointIssueDelete),
-		"issue_comment":         fromEndpoint("issue", protocol.EndpointIssueCommentCreate),
-		"issue_comments_list":   fromEndpoint("issue", protocol.EndpointIssueCommentList),
-		"issue_review":          fromEndpoint("issue", protocol.EndpointIssueReview),
-		"issue_timeline":        fromEndpoint("issue", protocol.EndpointIssueTimelineGet),
-		"issue_diff":            fromEndpoint("issue", protocol.EndpointIssueDiffGet),
-		"issue_digest":          fromEndpoint("issue", protocol.EndpointIssueDigestGet),
-		"issue_triage_list":     fromEndpoint("issue", protocol.EndpointIssueTriageList),
-		"issue_triage_suggest":  fromEndpoint("issue", protocol.EndpointIssueTriageSuggest),
-		"issue_triage_confirm":  fromEndpoint("issue", protocol.EndpointIssueTriageConfirm),
-		"issue_triage_dismiss":  fromEndpoint("issue", protocol.EndpointIssueTriageDismiss),
-		"note_list":             fromEndpoint("note", protocol.EndpointNoteList),
-		"note_get":              fromEndpoint("note", protocol.EndpointNoteGet),
-		"note_create":           fromEndpoint("note", protocol.EndpointNoteCreate),
-		"note_update":           fromEndpoint("note", protocol.EndpointNoteUpdate),
-		"note_delete":           fromEndpoint("note", protocol.EndpointNoteDelete),
-		"note_read":             fromEndpoint("note", protocol.EndpointNoteContentGet),
-		"note_doc_view":         fromEndpoint("note", protocol.EndpointNoteDocView),
-		"note_doc_append_block": fromEndpoint("note", protocol.EndpointNoteDocAppendBlock),
-		"note_file_list":        fromEndpoint("note", protocol.EndpointNoteFileList),
-		"note_file_read":        fromEndpoint("note", protocol.EndpointNoteFileGet),
-		"note_file_write":       fromEndpoint("note", protocol.EndpointNoteFileWrite),
-		"channel_list":          fromEndpoint("channel", protocol.EndpointChannelList),
-		"channel_messages":      fromEndpoint("channel", protocol.EndpointChannelMessageList),
-		"channel_send":          fromEndpoint("channel", protocol.EndpointChannelMessageSend),
-		"agent_list":            fromEndpoint("agent", protocol.EndpointAgentList),
-		"session_list":          fromEndpoint("agent", protocol.EndpointSessionList),
-		"cron_list": {
-			namespace: "cron",
-			op:        protocol.EndpointCronList.Op(),
-			can:       []protocol.Caller{protocol.CallerUser, protocol.CallerRemote, protocol.CallerOrchestrator, protocol.CallerSession},
-		},
-		"cron_create": {
-			namespace: "cron",
-			op:        protocol.EndpointCronCreate.Op(),
-			can:       []protocol.Caller{protocol.CallerUser, protocol.CallerRemote, protocol.CallerOrchestrator, protocol.CallerSession},
-		},
-		"cron_update": {
-			namespace: "cron",
-			op:        protocol.EndpointCronUpdate.Op(),
-			can:       []protocol.Caller{protocol.CallerUser, protocol.CallerRemote, protocol.CallerOrchestrator, protocol.CallerSession},
-		},
-		"cron_delete": {
-			namespace: "cron",
-			op:        protocol.EndpointCronDelete.Op(),
-			can:       []protocol.Caller{protocol.CallerUser, protocol.CallerRemote, protocol.CallerOrchestrator, protocol.CallerSession},
-		},
-		"memory_list": {
-			namespace: "memory",
-			op:        protocol.EndpointMemoryList.Op(),
-			can:       []protocol.Caller{protocol.CallerUser, protocol.CallerRemote, protocol.CallerOrchestrator, protocol.CallerSession},
-		},
-		"memory_save": {
-			namespace: "memory",
-			op:        protocol.EndpointMemoryCreate.Op(),
-			can:       []protocol.Caller{protocol.CallerUser, protocol.CallerRemote, protocol.CallerOrchestrator, protocol.CallerSession},
-		},
-		"memory_delete": {
-			namespace: "memory",
-			op:        protocol.EndpointMemoryDelete.Op(),
-			can:       []protocol.Caller{protocol.CallerUser, protocol.CallerRemote, protocol.CallerOrchestrator, protocol.CallerSession},
-		},
+		"issue_list":            fromEndpoint("issue", protocol.OpIssueList.ID()),
+		"issue_get":             fromEndpoint("issue", protocol.OpIssueGet.ID()),
+		"issue_create":          fromEndpoint("issue", protocol.OpIssueCreate.ID()),
+		"issue_update":          fromEndpoint("issue", protocol.OpIssueUpdate.ID()),
+		"issue_status":          fromEndpoint("issue", protocol.OpIssueStatusUpdate.ID()),
+		"issue_delete":          fromEndpoint("issue", protocol.OpIssueDelete.ID()),
+		"issue_comment":         fromEndpoint("issue", protocol.OpIssueCommentCreate.ID()),
+		"issue_comments_list":   fromEndpoint("issue", protocol.OpIssueCommentList.ID()),
+		"issue_review":          fromEndpoint("issue", protocol.OpIssueReview.ID()),
+		"issue_timeline":        fromEndpoint("issue", protocol.OpIssueTimelineGet.ID()),
+		"issue_diff":            fromEndpoint("issue", protocol.OpIssueDiffGet.ID()),
+		"issue_digest":          fromEndpoint("issue", protocol.OpIssueDigestGet.ID()),
+		"issue_triage_list":     fromEndpoint("issue", protocol.OpIssueTriageList.ID()),
+		"issue_triage_suggest":  fromEndpoint("issue", protocol.OpIssueTriageSuggest.ID()),
+		"issue_triage_confirm":  fromEndpoint("issue", protocol.OpIssueTriageConfirm.ID()),
+		"issue_triage_dismiss":  fromEndpoint("issue", protocol.OpIssueTriageDismiss.ID()),
+		"note_list":             fromEndpoint("note", protocol.OpNoteList.ID()),
+		"note_get":              fromEndpoint("note", protocol.OpNoteGet.ID()),
+		"note_create":           fromEndpoint("note", protocol.OpNoteCreate.ID()),
+		"note_update":           fromEndpoint("note", protocol.OpNoteUpdate.ID()),
+		"note_delete":           fromEndpoint("note", protocol.OpNoteDelete.ID()),
+		"note_read":             fromEndpoint("note", protocol.OpNoteContentGet.ID()),
+		"note_doc_view":         fromEndpoint("note", protocol.OpNoteDocView.ID()),
+		"note_doc_append_block": fromEndpoint("note", protocol.OpNoteDocAppendBlock.ID()),
+		"note_file_list":        fromEndpoint("note", protocol.OpNoteFileList.ID()),
+		"note_file_read":        fromEndpoint("note", protocol.OpNoteFileGet.ID()),
+		"note_file_write":       fromEndpoint("note", protocol.OpNoteFileWrite.ID()),
+		"channel_list":          fromEndpoint("channel", protocol.OpChannelList.ID()),
+		"channel_messages":      fromEndpoint("channel", protocol.OpChannelMessageList.ID()),
+		"channel_send":          fromEndpoint("channel", protocol.OpChannelMessageSend.ID()),
+		"agent_list":            fromEndpoint("agent", protocol.OpAgentList.ID()),
+		"session_list":          fromEndpoint("agent", protocol.OpSessionList.ID()),
+		"cron_list":             fromEndpoint("cron", protocol.OpCronList.ID()),
+		"cron_create":           fromEndpoint("cron", protocol.OpCronCreate.ID()),
+		"cron_update":           fromEndpoint("cron", protocol.OpCronUpdate.ID()),
+		"cron_delete":           fromEndpoint("cron", protocol.OpCronDelete.ID()),
+		"memory_list":           fromEndpoint("memory", protocol.OpMemorySearch.ID()),
+		"memory_save":           fromEndpoint("memory", protocol.OpMemoryCreate.ID()),
+		"memory_delete":         fromEndpoint("memory", protocol.OpMemoryDelete.ID()),
 		"resource_read": {
 			namespace: "resource",
 			op:        "mcp.resource.read",
@@ -271,14 +246,14 @@ func authorizeMcpTool(caller gateway.CallerContext, toolName string) *protocol.A
 
 var mcpGatewayToolDefs = []oarmcp.ToolDef{
 	{
-		Name:        vivianplugin.GatewayToolListName,
+		Name:        plugin.GatewayToolListName,
 		Description: "Discover available VibeValley and Vivian plugin tools. Call with {} or {namespace} to browse names without schemas; call with {namespace, tool} to inspect one tool's full inputSchema before invoking vv_call_tool.",
-		InputSchema: vivianplugin.GatewayListToolsSchema,
+		InputSchema: plugin.GatewayListToolsSchema,
 	},
 	{
-		Name:        vivianplugin.GatewayToolCallName,
+		Name:        plugin.GatewayToolCallName,
 		Description: "Invoke a VibeValley or Vivian plugin tool discovered via vv_list_tools. Schema inspection via vv_list_tools({namespace, tool}) is required before calling.",
-		InputSchema: vivianplugin.GatewayCallToolSchema,
+		InputSchema: plugin.GatewayCallToolSchema,
 	},
 }
 
@@ -286,16 +261,16 @@ var mcpGatewayToolDefs = []oarmcp.ToolDef{
 // VibeValley tools (filtered by caller RBAC), pure-Go Browser/Computer engines,
 // and live Vivian JS/TS plugins.
 func (m *McpService) initGateway() {
-	m.gateway = vivianplugin.NewGateway(
-		vivianplugin.GatewaySourceFunc(m.builtinGatewayTools),
-		vivianplugin.GatewaySourceFunc(m.crewGatewayTools),
-		vivianplugin.GatewaySourceFunc(m.browserGatewayTools),
-		vivianplugin.GatewaySourceFunc(m.computerGatewayTools),
-		vivianplugin.GatewaySourceFunc(m.pluginGatewayTools),
+	m.gateway = plugin.NewGateway(
+		plugin.GatewaySourceFunc(m.builtinGatewayTools),
+		plugin.GatewaySourceFunc(m.crewGatewayTools),
+		plugin.GatewaySourceFunc(m.browserGatewayTools),
+		plugin.GatewaySourceFunc(m.computerGatewayTools),
+		plugin.GatewaySourceFunc(m.pluginGatewayTools),
 	)
 }
 
-func (m *McpService) browserGatewayTools(ctx context.Context) []vivianplugin.GatewayToolEntry {
+func (m *McpService) browserGatewayTools(ctx context.Context) []plugin.GatewayToolEntry {
 	if m.browser == nil {
 		return nil
 	}
@@ -303,10 +278,10 @@ func (m *McpService) browserGatewayTools(ctx context.Context) []vivianplugin.Gat
 	if meta.caller.Caller == protocol.CallerRemote {
 		return nil
 	}
-	return vivianplugin.NewBrowserGatewaySource(m.browser, m.artifactDir).GatewayTools(ctx)
+	return plugin.NewBrowserGatewaySource(m.browser, m.artifactDir).GatewayTools(ctx)
 }
 
-func (m *McpService) computerGatewayTools(ctx context.Context) []vivianplugin.GatewayToolEntry {
+func (m *McpService) computerGatewayTools(ctx context.Context) []plugin.GatewayToolEntry {
 	if m.computer == nil {
 		return nil
 	}
@@ -314,7 +289,7 @@ func (m *McpService) computerGatewayTools(ctx context.Context) []vivianplugin.Ga
 	if meta.caller.Caller == protocol.CallerRemote {
 		return nil
 	}
-	return vivianplugin.NewComputerGatewaySource(m.computer, m.artifactDir).GatewayTools(ctx)
+	return plugin.NewComputerGatewaySource(m.computer, m.artifactDir).GatewayTools(ctx)
 }
 
 func buildEmbeddedMcpSkillCatalog() *oarmcp.SkillCatalog {
@@ -353,14 +328,14 @@ func buildEmbeddedMcpSkillCatalog() *oarmcp.SkillCatalog {
 
 // SetPluginManager attaches or replaces the live Vivian plugin Manager exposed
 // through the MCP progressive 2-tool gateway.
-func (m *McpService) SetPluginManager(mgr *vivianplugin.Manager) {
+func (m *McpService) SetPluginManager(mgr *plugin.Manager) {
 	m.pluginsMu.Lock()
 	m.plugins = mgr
 	m.pluginsMu.Unlock()
 }
 
 // PluginManager returns the currently attached Vivian plugin Manager, if any.
-func (m *McpService) PluginManager() *vivianplugin.Manager {
+func (m *McpService) PluginManager() *plugin.Manager {
 	m.pluginsMu.RLock()
 	defer m.pluginsMu.RUnlock()
 	return m.plugins
@@ -415,15 +390,10 @@ func (m *McpService) ResolveInstructions(ctx context.Context, _ *oarmcp.RequestC
 	return strings.TrimSpace(b.String())
 }
 
-// Gateway returns the underlying progressive 2-tool Gateway (useful for inspection and compaction resets).
-func (m *McpService) Gateway() *vivianplugin.Gateway {
-	return m.gateway
-}
-
 // NativeGatewaySource returns a GatewaySource exposing all RBAC-filtered native
 // VibeValley MCP tools in-process (zero HTTP overhead for Vivian's GatewayExtension).
-func (m *McpService) NativeGatewaySource() vivianplugin.GatewaySource {
-	return vivianplugin.GatewaySourceFunc(m.builtinGatewayTools)
+func (m *McpService) NativeGatewaySource() plugin.GatewaySource {
+	return plugin.GatewaySourceFunc(m.builtinGatewayTools)
 }
 
 func (m *McpService) resolveSessionActorName(ctx context.Context, sessionID string) string {
@@ -443,18 +413,18 @@ func (m *McpService) resolveSessionActorName(ctx context.Context, sessionID stri
 	return strings.TrimSpace(sess.Runtime)
 }
 
-func (m *McpService) pluginGatewayTools(ctx context.Context) []vivianplugin.GatewayToolEntry {
+func (m *McpService) pluginGatewayTools(ctx context.Context) []plugin.GatewayToolEntry {
 	mgr := m.PluginManager()
 	if mgr == nil {
 		return nil
 	}
-	return vivianplugin.PluginGatewaySource{Manager: mgr}.GatewayTools(ctx)
+	return plugin.PluginGatewaySource{Manager: mgr}.GatewayTools(ctx)
 }
 
-func (m *McpService) builtinGatewayTools(ctx context.Context) []vivianplugin.GatewayToolEntry {
+func (m *McpService) builtinGatewayTools(ctx context.Context) []plugin.GatewayToolEntry {
 	meta := mcpMetaFromContext(ctx)
 	defs := allMcpToolDefs()
-	out := make([]vivianplugin.GatewayToolEntry, 0, len(defs))
+	out := make([]plugin.GatewayToolEntry, 0, len(defs))
 	for _, def := range defs {
 		if authorizeMcpTool(meta.caller, def.Name) != nil {
 			continue
@@ -467,7 +437,7 @@ func (m *McpService) builtinGatewayTools(ctx context.Context) []vivianplugin.Gat
 		toolName := def.Name
 		readOnly := isReadOnlyMcpTool(toolName)
 		destructive := isDestructiveMcpTool(toolName)
-		out = append(out, vivianplugin.GatewayToolEntry{
+		out = append(out, plugin.GatewayToolEntry{
 			Namespace:   ns,
 			Name:        toolName,
 			Description: def.Description,
@@ -475,8 +445,8 @@ func (m *McpService) builtinGatewayTools(ctx context.Context) []vivianplugin.Gat
 			ReplaySafe:  readOnly,
 			ReadOnly:    readOnly,
 			Destructive: destructive,
-			Execute: func(execCtx context.Context, args json.RawMessage, toolCtx *core.ToolContext) core.ToolOutput {
-				cur := actor.From(execCtx)
+			Execute: func(execCtx context.Context, args json.RawMessage, toolCtx *tools.ToolContext) tools.ToolOutput {
+				cur := ActorFrom(execCtx)
 				changed := false
 				if cur.SessionID == "" && toolCtx != nil && strings.TrimSpace(toolCtx.ConversationID) != "" {
 					cur.SessionID = strings.TrimSpace(toolCtx.ConversationID)
@@ -489,11 +459,11 @@ func (m *McpService) builtinGatewayTools(ctx context.Context) []vivianplugin.Gat
 					}
 				}
 				if changed {
-					execCtx = actor.With(execCtx, cur)
+					execCtx = WithActor(execCtx, cur)
 				}
 				res, rpcErr := m.dispatchTool(execCtx, mcpReqCtxFromContext(execCtx), toolName, args)
 				if rpcErr != nil {
-					return core.ToolOutputError(rpcErr.Message)
+					return tools.ToolOutputError(rpcErr.Message)
 				}
 				return toolCallResultToOutput(res)
 			},
@@ -533,8 +503,8 @@ func (m *McpService) callToolWithGateway(ctx context.Context, reqCtx *oarmcp.Req
 	meta := mcpMetaFromContext(ctx)
 
 	switch name {
-	case vivianplugin.GatewayToolListName:
-		var in vivianplugin.ListToolsInput
+	case plugin.GatewayToolListName:
+		var in plugin.ListToolsInput
 		if len(arguments) > 0 {
 			if err := json.Unmarshal(arguments, &in); err != nil {
 				return oarmcp.ErrorToolResult("invalid vv_list_tools arguments: " + err.Error()), nil
@@ -542,43 +512,47 @@ func (m *McpService) callToolWithGateway(ctx context.Context, reqCtx *oarmcp.Req
 		}
 		return outputToToolCallResult(m.gateway.ListTools(ctx, meta.sessionKey, in)), nil
 
-	case vivianplugin.GatewayToolCallName:
-		if ns, targetTool, _, ok := vivianplugin.ResolveCallIdentity(arguments); ok {
+	case plugin.GatewayToolCallName:
+		if ns, targetTool, _, ok := plugin.ResolveCallIdentity(arguments); ok {
 			if (ns == "browser" || ns == "computer" || ns == "crew") && meta.caller.Caller == protocol.CallerRemote {
 				return oarmcp.ErrorToolResult("forbidden: local browser, computer, and crew execution is not available to remote callers"), nil
 			}
 			if !strings.HasPrefix(ns, "plugin:") && ns != "browser" && ns != "computer" && ns != "crew" {
 				if apiErr := authorizeMcpTool(meta.caller, targetTool); apiErr != nil {
-					return oarmcp.ErrorToolResult("forbidden: " + apiErr.Message), nil
+					return oarmcp.ErrorToolResult(fmt.Sprintf("forbidden: %s", apiErr.Message)), nil
 				}
 			}
 		}
-		var in vivianplugin.CallToolInput
+		var in plugin.CallToolInput
 		if err := json.Unmarshal(arguments, &in); err != nil {
 			return oarmcp.ErrorToolResult("invalid vv_call_tool arguments: " + err.Error()), nil
 		}
-		tctx := &core.ToolContext{ConversationID: meta.sessionKey}
-		return outputToToolCallResult(m.gateway.CallTool(ctx, meta.sessionKey, in, tctx)), nil
+		tctx := &tools.ToolContext{ConversationID: meta.sessionKey}
+		out := m.gateway.CallTool(ctx, meta.sessionKey, in, tctx)
+		if !out.IsError && m.router != nil && m.router.Feed() != nil {
+			m.router.Feed().FlushPendingSync(ctx)
+		}
+		return outputToToolCallResult(out), nil
 	default:
 		return oarmcp.ToolCallResult{}, oarmcp.MethodNotFound("unknown tool: " + name + "; use vv_list_tools and vv_call_tool")
 	}
 }
 
-func outputToToolCallResult(out core.ToolOutput) oarmcp.ToolCallResult {
+func outputToToolCallResult(out tools.ToolOutput) oarmcp.ToolCallResult {
 	if out.IsError {
 		return oarmcp.ErrorToolResult(out.Text)
 	}
 	return oarmcp.TextToolResult(out.Text)
 }
 
-func toolCallResultToOutput(res oarmcp.ToolCallResult) core.ToolOutput {
+func toolCallResultToOutput(res oarmcp.ToolCallResult) tools.ToolOutput {
 	parts := make([]string, 0, len(res.Content))
 	for _, block := range res.Content {
 		if block.Text != "" {
 			parts = append(parts, block.Text)
 		}
 	}
-	return core.ToolOutput{
+	return tools.ToolOutput{
 		Text:    strings.Join(parts, "\n"),
 		IsError: res.IsError,
 	}

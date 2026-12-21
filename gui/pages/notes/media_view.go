@@ -1,27 +1,21 @@
 package notes
 
 import (
-	"fmt"
 	"math"
-	"path/filepath"
-	"slices"
 	"strconv"
 	"time"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/video"
 	"vibevalley.dev/vibevalley/gui/components/rich"
-	"vibevalley.dev/vibevalley/gui/components/syntax"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
-	"vibevalley.dev/vibevalley/gui/widgets"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/locales"
 	"vibevalley.dev/vibevalley/pkg/chart"
 	"vibevalley.dev/vibevalley/pkg/motion"
 )
 
-func renderNotesMarkdownPane(p design.Palette, s *shell.Shell, st *Page, source string) {
+func renderNotesMarkdownPane(p design.Palette, s *state.App, st *Page, source string) {
 	myui.Column().
 		Label("notes-markdown-pane").
 		Style(style.Grow(1), style.Align(style.Center), style.PaddingX(44), style.PaddingY(28), style.Background(p.Page)).
@@ -32,20 +26,16 @@ func renderNotesMarkdownPane(p design.Palette, s *shell.Shell, st *Page, source 
 				var props rich.VvMarkdownProps
 				props.Source = source
 				props.Size = rich.MarkdownSizeDoc
-				props.Highlight = syntax.ShikiHighlight
+				props.Highlight = design.ShikiHighlight
 				if s != nil {
 					props.Cache = s.Env.LayoutCache
-				}
-				if st != nil && st.OnOpenMarkdownLink != nil {
-					cb := st.OnOpenMarkdownLink
-					props.OnLinkPress = func(ev rich.VvLinkPressEvent) { cb(s, ev.URL) }
+					props.OnLinkPress = func(ev rich.VvLinkPressEvent) { s.OpenMarkdownLink(ev.URL) }
 				}
 				if st != nil {
 					props.OnNotePress = func(ev rich.VvNotePressEvent) {
 						if ev.ID == "" {
 							return
 						}
-						st.mu.Lock()
 						var target *noteEntry
 						for i := range st.Entries {
 							if st.Entries[i].ID == ev.ID {
@@ -54,9 +44,8 @@ func renderNotesMarkdownPane(p design.Palette, s *shell.Shell, st *Page, source 
 								break
 							}
 						}
-						st.mu.Unlock()
 						if target != nil {
-							st.selectAndLoadNote(s, *target)
+							st.selectAndLoadNoteRPC(s, *target)
 						}
 					}
 					props.OnIssuePress = func(ev rich.VvIssuePressEvent) { s.OpenIssueNumber(ev.Number) }
@@ -66,7 +55,7 @@ func renderNotesMarkdownPane(p design.Palette, s *shell.Shell, st *Page, source 
 		})
 }
 
-func renderNotesChartPane(p design.Palette, _ *shell.Shell, spec chart.ChartSpec) {
+func renderNotesChartPane(p design.Palette, _ *state.App, spec chart.ChartSpec) {
 	specCopy := spec
 	myui.Column().
 		Label("notes-chart-pane").
@@ -86,7 +75,7 @@ func renderNotesChartPane(p design.Palette, _ *shell.Shell, spec chart.ChartSpec
 					style.Overflow(style.Clip),
 				).
 				Children(func() {
-					widgets.ChartHost(p, func(painter *myui.Painter, viewport myui.Rect, _ widgets.CameraState) {
+					design.ChartHost(p, func(painter *myui.Painter, viewport myui.Rect, _ design.CameraState) {
 						_, _ = chart.PaintSpec(painter, &specCopy, &chart.PainterOptions{
 							Viewport:       viewport,
 							Fit:            true,
@@ -100,7 +89,7 @@ func renderNotesChartPane(p design.Palette, _ *shell.Shell, spec chart.ChartSpec
 
 func renderNotesMotionPane(
 	p design.Palette,
-	s *shell.Shell,
+	s *state.App,
 	st *Page,
 	proj *motion.Project,
 	tSecs float64,
@@ -120,9 +109,7 @@ func renderNotesMotionPane(
 		var tick func()
 		tick = func() {
 			current := advance()
-			st.mu.Lock()
 			st.MotionTimeSecs = current
-			st.mu.Unlock()
 			pos.Set(current)
 			host.Repaint()
 			cancel = clock.After(time.Second/30, tick)
@@ -154,22 +141,18 @@ func renderNotesMotionPane(
 					design.ActionButton(playLabel, design.ButtonSecondary, p).
 						Label("notes-motion-toggle").
 						OnClick(func() {
-							st.mu.Lock()
 							if playing {
 								st.MotionTimeSecs = advance()
 							}
 							st.MotionPlaying = !playing
-							st.mu.Unlock()
-							st.markViewDirty(s)
+							st.bump(s)
 						})
 					design.ActionButton(locales.NotesStep025s(), design.ButtonSecondary, p).
 						Label("notes-motion-step").
 						OnClick(func() {
-							st.mu.Lock()
 							st.MotionPlaying = false
 							st.MotionTimeSecs = math.Mod(st.MotionTimeSecs+0.25, duration)
-							st.mu.Unlock()
-							st.markViewDirty(s)
+							st.bump(s)
 						})
 				})
 			})
@@ -183,7 +166,7 @@ func renderNotesMotionPane(
 					style.Overflow(style.Clip),
 				).
 				Children(func() {
-					host = widgets.MotionHost(p, false, func(painter *myui.Painter, viewport myui.Rect, _ widgets.CameraState) {
+					host = design.MotionHost(p, false, func(painter *myui.Painter, viewport myui.Rect, _ design.CameraState) {
 						if proj != nil {
 							proj.Paint(painter, viewport, pos.Peek())
 						}
@@ -192,7 +175,7 @@ func renderNotesMotionPane(
 		})
 }
 
-func renderNotesMediaTopBar(p design.Palette, s *shell.Shell, st *Page, activeEntry noteEntry, activeVersion int64) {
+func renderNotesMediaTopBar(p design.Palette, s *state.App, st *Page, activeEntry noteEntry, activeVersion int64) {
 	myui.Row().
 		Label("notes-media-topbar").
 		DragWindow().
@@ -220,13 +203,11 @@ func renderNotesMediaTopBar(p design.Palette, s *shell.Shell, st *Page, activeEn
 					style.SingleLine(true),
 				)
 				design.IconButton("clock", locales.NotesHistory(), false, p).OnClick(func() {
-					st.loadHistory(s, activeEntry.ID)
+					st.loadHistoryRPC(s, activeEntry.ID)
 				})
 				design.IconButton("thread", locales.NotesComments(), false, p).OnClick(func() {
-					st.mu.Lock()
 					st.ActiveTab = notesTabMarkdown
-					st.mu.Unlock()
-					st.markViewDirty(s)
+					st.bump(s)
 				})
 				moreBtn := design.IconButton("more", locales.NotesMore(), false, p).OnClick(func() {
 					st.moreMenuSig.Set(!st.moreMenuSig.Peek())
@@ -239,8 +220,7 @@ func renderNotesMediaTopBar(p design.Palette, s *shell.Shell, st *Page, activeEn
 		})
 }
 
-func renderNotesMediaView(p design.Palette, s *shell.Shell, st *Page, entry noteEntry) {
-	st.mu.Lock()
+func renderNotesMediaView(p design.Palette, s *state.App, st *Page, entry noteEntry) {
 	subTab := st.MediaSubTab
 	if subTab == "" {
 		subTab = "records"
@@ -253,7 +233,6 @@ func renderNotesMediaView(p design.Palette, s *shell.Shell, st *Page, entry note
 	unresolvedOnly := st.MediaUnresolvedOnly
 	boxSelect := st.MediaBoxSelectMode
 	selPin := st.MediaSelectedPin
-	st.mu.Unlock()
 
 	type transcriptLine struct {
 		ts      string
@@ -279,15 +258,22 @@ func renderNotesMediaView(p design.Palette, s *shell.Shell, st *Page, entry note
 		Children(func() {
 			// The transcript is a sample, even when the user pairs it with a local recording.
 			myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
-				design.SegmentedControl([]design.SegmentedOption{
+				subTabIdx := 0
+				if subTab == "files" {
+					subTabIdx = 1
+				}
+				subTabSel := myui.NewSignal(subTabIdx)
+				design.Segmented(subTabSel, []design.SegmentedOption{
 					{ID: "records", TestLabel: "media-subtab-records", Label: locales.NotesMedia3()},
 					{ID: "files", TestLabel: "media-subtab-files", Label: locales.NotesFiles0()},
-				}, subTab, func(id string) {
-					st.mu.Lock()
-					st.MediaSubTab = id
-					st.mu.Unlock()
-					st.markViewDirty(s)
-				}, p)
+				}, false, p).OnChange(func() {
+					if subTabSel.Peek() == 1 {
+						st.MediaSubTab = "files"
+					} else {
+						st.MediaSubTab = "records"
+					}
+					st.bump(s)
+				})
 				design.Tag(locales.NotesDemo(), design.TagToneNeutral, p)
 			})
 
@@ -336,7 +322,7 @@ func renderNotesMediaView(p design.Palette, s *shell.Shell, st *Page, entry note
 									if rec.failed || rec.player != nil && rec.player.Err() != nil {
 										label = locales.NotesVideoInvalid()
 									}
-									design.Text(nfTruncateRunes(label, 30), design.RoleCaption, p, style.TextColor(p.Muted))
+									design.Text(design.TruncateRunes(label, 30), design.RoleCaption, p, style.TextColor(p.Muted))
 								})
 							})
 						})
@@ -436,36 +422,28 @@ func renderNotesMediaView(p design.Palette, s *shell.Shell, st *Page, entry note
 									hideLbl = locales.NotesShowPins()
 								}
 								design.ActionButton(hideLbl, design.ButtonGhost, p).Label("media-ann-hide").OnClick(func() {
-									st.mu.Lock()
 									st.MediaHideAnnotations = !st.MediaHideAnnotations
-									st.mu.Unlock()
-									st.markViewDirty(s)
+									st.bump(s)
 								})
 								design.ActionButton(locales.NotesUnresolved(), design.ButtonGhost, p).Label("media-ann-unresolved").OnClick(func() {
-									st.mu.Lock()
 									st.MediaUnresolvedOnly = !st.MediaUnresolvedOnly
-									st.mu.Unlock()
-									st.markViewDirty(s)
+									st.bump(s)
 								})
 								boxBtnKind := design.ButtonGhost
 								if boxSelect {
 									boxBtnKind = design.ButtonSecondary
 								}
 								design.ActionButton(locales.NotesBoxAnnotate(), boxBtnKind, p).Label("media-ann-box").OnClick(func() {
-									st.mu.Lock()
 									st.MediaBoxSelectMode = !st.MediaBoxSelectMode
-									st.mu.Unlock()
-									st.markViewDirty(s)
+									st.bump(s)
 								})
 							})
 						})
 					})
 
 					selectPin := func(id int) {
-						st.mu.Lock()
 						st.MediaSelectedPin = id
-						st.mu.Unlock()
-						st.markViewDirty(s)
+						st.bump(s)
 					}
 					myui.Column().Label("media-annotated-canvas").
 						Style(style.Width(style.Percent(100)), style.Height(248), style.Align(style.Center), style.Background(p.Page), style.BorderWidth(1, 0, 1, 0), style.BorderColor(p.Line)).
@@ -565,103 +543,4 @@ func renderMediaAnnotationFrame(p design.Palette, hideAnn, unresolvedOnly bool, 
 				pin(2, p.Accent, style.Right(actionRight-pinSize+2), actionTop+13-pinSize/2)
 			}
 		})
-}
-
-type meetingRecording struct {
-	noteID, name string
-	player       *myui.VideoPlayer
-	failed       bool
-}
-
-// The sample transcript has no bundled recording. Only open a file explicitly
-// chosen on this device, never a path taken from shared document text.
-func (st *Page) openMeetingVideo(s *shell.Shell, noteID, path string) {
-	player, err := video.Open(path)
-	if player != nil {
-		player.Pause()
-	}
-	st.mu.Lock()
-	old := st.recording.player
-	st.recording = meetingRecording{noteID: noteID, name: filepath.Base(path), player: player, failed: err != nil}
-	st.mu.Unlock()
-	if old != nil {
-		old.Close()
-	}
-	st.markViewDirty(s)
-}
-
-func meetingTime(d time.Duration) string {
-	return fmt.Sprintf("%02d:%02d", int(d/time.Minute), int(d/time.Second)%60)
-}
-
-func renderMeetingControls(p design.Palette, player *myui.VideoPlayer) {
-	if player != nil {
-		myui.OnCleanup(player.Pause)
-	}
-	myui.Dynamic(func() {
-		ready := player != nil && player.Ready() && player.Err() == nil
-		icon, label := "play", locales.CommonPlay()
-		if ready && player.IsPlaying() {
-			icon, label = "pause", locales.CommonPause()
-		}
-		btn := design.ActionButtonWithIcon(icon, label, design.ButtonSecondary, p).Label("media-video-play").Disabled(!ready)
-		if ready {
-			btn.OnClick(func() {
-				if player.Playing() {
-					player.Pause()
-				} else {
-					player.Play()
-				}
-			})
-		}
-	})
-}
-
-func renderMeetingTranscript(p design.Palette, player *myui.VideoPlayer) {
-	lines := []struct {
-		at            time.Duration
-		speaker, text string
-	}{
-		{0, "沈括 · 后端架构", "网关在 1,500 QPS 压测下 P99 稳定到 6.4ms，Refresh Token 并发防重放锁已进入评审。"},
-		{24 * time.Second, "苏晴 · 招聘与入职", "秋招 9 份正式 Offer 已全部签发，下周一报到的 6 位同学将统一安排研发 Buddy 带教。"},
-		{58 * time.Second, "顾言 · 行政与薪酬", "6 台 MacBook Pro 已贴码入库，11 月差旅报销单据请提醒部门同事在 25 日 18:00 前提交。"},
-	}
-	if player != nil {
-		myui.Show(func() bool { return player.Err() == nil }, func() {
-			myui.Video(player).Fit(myui.Contain).Label("media-video-frame").Style(style.Width(style.Percent(100)), style.Height(208), style.Background(p.Page))
-			myui.Dynamic(func() {
-				design.Text(meetingTime(player.Position())+" / "+meetingTime(player.Duration()), design.RoleCode, p, style.TextColor(p.Muted), style.PaddingX(14))
-			})
-		})
-	}
-	myui.Column().Style(style.Padding(12, 14), style.Gap(6), style.Background(p.Page)).Children(func() {
-		active := myui.NewMemo(func() int {
-			if player == nil || !player.Ready() || player.Err() != nil {
-				return -1
-			}
-			pos := player.Position()
-			for i, line := range slices.Backward(lines) {
-				if pos >= line.at {
-					return i
-				}
-			}
-			return -1
-		})
-		for i, ln := range lines {
-			row := myui.Row().Label("media-video-line-"+meetingTime(ln.at)).Style(style.Gap(12), style.Align(style.Start), style.PaddingY(3))
-			if player != nil {
-				row.Style(style.Background(func() style.Color {
-					if active.Get() == i {
-						return p.Selected
-					}
-					return style.Transparent
-				}))
-			}
-			row.Children(func() {
-				design.Text(meetingTime(ln.at), design.RoleCode, p, style.TextColor(p.Faint), style.Width(42), style.NoShrink(true))
-				design.Text(ln.speaker, design.RoleMuted, p, style.TextColor(p.Accent), style.NoShrink(true))
-				design.Text(ln.text, design.RoleMuted, p, style.TextColor(p.Ink), style.Grow(1), style.LineHeight(1.45))
-			})
-		}
-	})
 }

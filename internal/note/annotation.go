@@ -1,11 +1,10 @@
 package note
 
 import (
-	"cmp"
 	"encoding/json"
 	"fmt"
 	"math"
-	"slices"
+	"sort"
 	"strings"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
@@ -265,25 +264,13 @@ func UpsertAnnotationInList(
 	if !replaced {
 		*list = append(*list, normalized)
 	}
-	slices.SortFunc(*list, func(a, b protocol.MediaAnnotation) int {
-		return cmp.Or(
-			cmp.Compare(a.Number, b.Number),
-			cmp.Compare(a.ID, b.ID),
-		)
+	sort.Slice(*list, func(i, j int) bool {
+		if (*list)[i].Number != (*list)[j].Number {
+			return (*list)[i].Number < (*list)[j].Number
+		}
+		return (*list)[i].ID < (*list)[j].ID
 	})
 	return normalized, nil
-}
-
-// DeleteAnnotationInList removes an annotation by annotationID from list.
-func DeleteAnnotationInList(list *[]protocol.MediaAnnotation, annotationID string) (*protocol.MediaAnnotation, bool) {
-	for i := range *list {
-		if (*list)[i].ID == annotationID {
-			removed := (*list)[i]
-			*list = append((*list)[:i], (*list)[i+1:]...)
-			return &removed, true
-		}
-	}
-	return nil, false
 }
 
 func collectDocAnnotationsRec(blocks []protocol.DocBlock, out *[]DocAnnotationEntry) {
@@ -406,29 +393,6 @@ func UpsertDocBlockAnnotation(
 	return saved, cp, nil
 }
 
-// DeleteDocBlockAnnotation deletes a MediaAnnotation from a Media or Compare block.
-func DeleteDocBlockAnnotation(
-	blocks []protocol.DocBlock,
-	blockID string,
-	annotationID string,
-) (*protocol.MediaAnnotation, []protocol.MediaAnnotation, error) {
-	slot := findBlockAnnotationsSlot(blocks, blockID)
-	if slot == nil {
-		return nil, nil, noteNotFoundErr(fmt.Sprintf("media or compare block `%s` not found", blockID))
-	}
-	var removed *protocol.MediaAnnotation
-	if *slot != nil {
-		removed, _ = DeleteAnnotationInList(*slot, annotationID)
-	}
-	var remaining []protocol.MediaAnnotation
-	if *slot != nil && len(**slot) > 0 {
-		remaining = append([]protocol.MediaAnnotation(nil), (**slot)...)
-	} else {
-		*slot = nil
-	}
-	return removed, remaining, nil
-}
-
 // MutateDocAnnotationByID mutates a specific annotation inside blockID in place; returns true when found and modified.
 func MutateDocAnnotationByID(
 	blocks []protocol.DocBlock,
@@ -447,15 +411,6 @@ func MutateDocAnnotationByID(
 		}
 	}
 	return false
-}
-
-// ExtractMediaDocAnnotations extracts all valid MediaAnnotation entries from `structure/media.json`.
-func ExtractMediaDocAnnotations(raw string) []protocol.MediaAnnotation {
-	doc, err := ParseMediaDocument(raw)
-	if err != nil {
-		return nil
-	}
-	return CollectMediaAnnotations(&doc)
 }
 
 func mutateMediaDocAnnotations(
@@ -573,16 +528,4 @@ func UpsertMediaDocAnnotation(
 		return "", protocol.MediaAnnotation{}, nil, err
 	}
 	return enc, *saved, list, nil
-}
-
-// DeleteMediaDocAnnotation deletes a MediaAnnotation from `structure/media.json`.
-func DeleteMediaDocAnnotation(
-	raw string,
-	itemID *string,
-	annotationID string,
-) (string, *protocol.MediaAnnotation, []protocol.MediaAnnotation, error) {
-	return mutateMediaDocAnnotations(raw, itemID, func(l *[]protocol.MediaAnnotation) (*protocol.MediaAnnotation, error) {
-		removed, _ := DeleteAnnotationInList(l, annotationID)
-		return removed, nil
-	})
 }

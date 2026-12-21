@@ -78,7 +78,7 @@ func TestVV004VV033VV037VV038BackendContractsAndStreaming(t *testing.T) {
 		if createErr != nil {
 			t.Fatalf("Issue.Create %d: %v", i, createErr)
 		}
-		ids = append(ids, res.Id)
+		ids = append(ids, res.Issue.Id)
 	}
 	before := string(ids[0])
 	if _, moveErr := app.router.d.issue.UpdateStatus(ctx, protocol.IssueStatusUpdateInput{

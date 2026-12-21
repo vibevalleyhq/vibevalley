@@ -5,14 +5,17 @@
 package platform
 
 import (
+	"context"
 	"runtime"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/internal/env"
+	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
 
 var appRunning atomic.Bool
@@ -206,12 +209,14 @@ type Host struct {
 	flyoutRev     *myui.Signal[int]
 	tray          *mygo.Tray
 	shortcuts     []string
+	tasks         *kitcore.TaskGroup
 }
 
 // NewHost creates an empty platform Host controller.
 func NewHost() *Host {
 	return &Host{
 		flyoutRev: myui.NewSignal(0),
+		tasks:     kitcore.NewTaskGroup(context.Background()),
 	}
 }
 
@@ -327,20 +332,38 @@ func (h *Host) SetupTray(title, tooltip string, iconPNG []byte, menu *mygo.Menu)
 	return nil
 }
 
-// PickFiles presents a window-owned native file picker. Call it off the UI thread.
-func (h *Host) PickFiles(title string, multiple bool) ([]string, error) {
-	if !IsAppRunning() {
-		return nil, nil
+// PickFilesAsync opens the native OS file picker in a background goroutine when the live
+// desktop app is running, invoking onPicked with the selected paths. Returns false in
+// headless/test mode so callers can keep deterministic test fallbacks.
+func (h *Host) PickFilesAsync(title string, multiple bool, onPicked func(paths []string)) bool {
+	if !IsAppRunning() || onPicked == nil {
+		return false
 	}
 	var parent *mygo.Window
+	var tg *kitcore.TaskGroup
 	if h != nil {
-		parent = h.MainWindow()
+		h.mu.Lock()
+		parent = h.mainWin
+		if h.tasks == nil {
+			h.tasks = kitcore.NewTaskGroup(context.Background())
+		}
+		tg = h.tasks
+		h.mu.Unlock()
+	} else {
+		tg = kitcore.NewTaskGroup(context.Background())
 	}
-	return mygo.Dialog.Open(mygo.OpenDialogOptions{
-		Parent:   parent,
-		Title:    title,
-		Multiple: multiple,
+	tg.Go("file-picker-dialog", func(_ context.Context) {
+		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
+			Parent:   parent,
+			Title:    title,
+			Multiple: multiple,
+		})
+		if err != nil || len(paths) == 0 {
+			return
+		}
+		onPicked(paths)
 	})
+	return true
 }
 
 // RegisterShortcut binds a global OS hotkey and tracks it for cleanup.
@@ -363,6 +386,8 @@ func (h *Host) Cleanup() {
 	h.islandWin = nil
 	h.islandRender = nil
 	h.islandVisible = false
+	tg := h.tasks
+	h.tasks = nil
 	h.mu.Unlock()
 
 	for _, acc := range shortcuts {
@@ -370,6 +395,9 @@ func (h *Host) Cleanup() {
 	}
 	if island != nil {
 		island.Close()
+	}
+	if tg != nil {
+		_ = tg.Shutdown(time.Second)
 	}
 }
 

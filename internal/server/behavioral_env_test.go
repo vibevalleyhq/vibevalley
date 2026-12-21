@@ -13,15 +13,12 @@ import (
 	"testing"
 	"time"
 
+	"vibevalley.dev/vibevalley/internal/agent"
+	"vibevalley.dev/vibevalley/internal/connector"
+	"vibevalley.dev/vibevalley/internal/media"
+	noteengine "vibevalley.dev/vibevalley/internal/note/engine"
 	"vibevalley.dev/vibevalley/internal/server/servertest"
-	svcagent "vibevalley.dev/vibevalley/internal/server/svc/agent"
-	svcchannel "vibevalley.dev/vibevalley/internal/server/svc/channel"
-	svcconnector "vibevalley.dev/vibevalley/internal/server/svc/connector"
-	svcissue "vibevalley.dev/vibevalley/internal/server/svc/issue"
-	svcmedia "vibevalley.dev/vibevalley/internal/server/svc/media"
-	svcnote "vibevalley.dev/vibevalley/internal/server/svc/note"
-	svcrepo "vibevalley.dev/vibevalley/internal/server/svc/repo"
-	svcsetting "vibevalley.dev/vibevalley/internal/server/svc/setting"
+	"vibevalley.dev/vibevalley/internal/setting"
 	"vibevalley.dev/vibevalley/pkg/core"
 )
 
@@ -29,14 +26,14 @@ type testEnv struct {
 	ctx       context.Context
 	app       *App
 	store     *serverEnv
-	setting   *svcsetting.Service
-	repo      *svcrepo.Service
-	issue     *svcissue.Service
-	channel   *svcchannel.Service
-	connector *svcconnector.Service
-	agent     *svcagent.Service
-	media     *svcmedia.Service
-	note      *svcnote.Service
+	setting   *setting.Service
+	repo      *repoService
+	issue     *issueService
+	channel   *channelService
+	connector *connector.Service
+	agent     *agent.Service
+	media     *media.Service
+	note      *noteengine.Service
 }
 
 func TestMain(m *testing.M) {
@@ -84,7 +81,7 @@ func newTestEnv(t *testing.T) *testEnv {
 		Clock:        core.NewManualClock(1_735_000_000_000),
 		FakeRuntime:  servertest.NewFakeRuntime("deterministic assistant reply 1", "deterministic assistant reply 2"),
 		SkipHomeLock: true,
-		ConnectorOptions: &svcconnector.ConnectorOptions{
+		ConnectorOptions: &connector.ConnectorOptions{
 			WeixinBaseURL: wxMock.URL,
 			Moment:        50 * time.Millisecond,
 			Reconnect:     50 * time.Millisecond,

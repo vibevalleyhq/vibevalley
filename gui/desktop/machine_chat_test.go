@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	pagesprojects "vibevalley.dev/vibevalley/gui/pages/projects"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/gui/testkit"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
@@ -17,16 +17,16 @@ func TestMachineChatSelectorBashAndPromptRPC(t *testing.T) {
 	// Seed a local repo with a real local path so we verify remote routing omits local cwd.
 	repo := pagesprojects.BuildRepoEntry("demo-repo", t.TempDir(), nil, nil)
 	wb.Projects.Repos = []*pagesprojects.RepoEntry{repo}
-	wb.Projects.LocateRepo(sh, "demo-repo")
+	wb.Projects.LocateRepo(sh.App, "demo-repo")
 
 	stub.callFn = func(op string, _ json.RawMessage) (bridge.CallReply, error) {
 		switch op {
-		case protocol.EndpointSessionOpenWorkspace.Op():
+		case protocol.OpSessionOpenWorkspace.Op():
 			b, _ := json.Marshal(protocol.SessionWorkspace{
 				Id: "sess-remote-1",
 			})
 			return bridge.CallReply{Payload: b}, nil
-		case protocol.EndpointMachineExec.Op():
+		case protocol.OpMachineExec.Op():
 			b, _ := json.Marshal(protocol.MachineExecResult{
 				MachineId: "gpu-box",
 				Command:   "echo hello-remote",
@@ -34,7 +34,7 @@ func TestMachineChatSelectorBashAndPromptRPC(t *testing.T) {
 				ExitCode:  0,
 			})
 			return bridge.CallReply{Payload: b}, nil
-		case protocol.EndpointSessionEventList.Op():
+		case protocol.OpSessionEventList.Op():
 			b, _ := json.Marshal(protocol.SessionEventPage{Events: []protocol.SessionEvent{}})
 			return bridge.CallReply{Payload: b}, nil
 		}
@@ -57,7 +57,7 @@ func TestMachineChatSelectorBashAndPromptRPC(t *testing.T) {
 		},
 	}
 
-	sh.Navigate(string(shell.RouteProjects))
+	sh.Navigate(string(state.RouteProjects))
 	tt := testkit.NewTester(t, sh.View, 1440, 900)
 	tt.Frame()
 
@@ -82,10 +82,10 @@ func TestMachineChatSelectorBashAndPromptRPC(t *testing.T) {
 	var execPayload, openPayload json.RawMessage
 	stub.mu.Lock()
 	for _, call := range stub.log {
-		if call.Op == protocol.EndpointMachineExec.Op() && len(execPayload) == 0 {
+		if call.Op == protocol.OpMachineExec.Op() && len(execPayload) == 0 {
 			execPayload = call.Payload
 		}
-		if call.Op == protocol.EndpointSessionOpenWorkspace.Op() && len(openPayload) == 0 {
+		if call.Op == protocol.OpSessionOpenWorkspace.Op() && len(openPayload) == 0 {
 			openPayload = call.Payload
 		}
 	}

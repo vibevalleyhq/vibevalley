@@ -8,14 +8,15 @@ import (
 	"testing"
 
 	myui "github.com/egoist/mygo/ui"
-	bizworkspace "vibevalley.dev/vibevalley/gui/components/workspace"
+	"vibevalley.dev/vibevalley/gui/components/chat"
+	"vibevalley.dev/vibevalley/gui/components/ide"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
-func newUXTestShellAndPage(t *testing.T) (*shell.Shell, *Page) {
+func newUXTestShellAndPage(t *testing.T) (*state.App, *Page) {
 	t.Helper()
 	pg, s, _ := newSeededProjectsHarness(t)
 	s.Locale = protocol.LocaleZh
@@ -56,12 +57,12 @@ func TestProjectsUXPermissionAndThoughtCopy(t *testing.T) {
 
 func TestProjectsUXMentionGitFirstAndSmartPaste(t *testing.T) {
 	// #085: Git status files rank ahead of open tabs & plain tree files with M/A/D badges
-	tree := []MentionFileItem{
+	tree := []chat.MentionFileItem{
 		{Path: "README.md", Name: "README.md", Kind: "file"},
 		{Path: "internal/app.go", Name: "app.go", Kind: "file"},
 		{Path: "internal/new.go", Name: "new.go", Kind: "file"},
 	}
-	tabs := []MentionTabHint{{Title: "README.md", Active: true, Kind: "file"}}
+	tabs := []chat.MentionTabHint{{Title: "README.md", Active: true, Kind: "file"}}
 	changes := []GitChange{
 		{Path: "internal/app.go", Status: "M", Staged: false},
 		{Path: "internal/new.go", Status: "A", Staged: false},
@@ -122,18 +123,14 @@ func TestProjectsUXProgressiveShortcutHint(t *testing.T) {
 		t.Fatalf("expected full text hint (no icon button) before 5 sent messages")
 	}
 
-	pg.mu.Lock()
 	pg.ux.SentMessageCount = 5
-	pg.mu.Unlock()
-	pg.markViewDirty(s)
+	pg.bump(s)
 	tester.Frame()
 	if err := tester.Click("chat-composer-shortcut-hint"); err != nil {
 		t.Fatalf("expected compact shortcut hint icon button after 5 sent messages: %v", err)
 	}
 	tester.Frame()
-	pg.mu.Lock()
 	opened := pg.ux.ShortcutHintOpen
-	pg.mu.Unlock()
 	if !opened {
 		t.Fatalf("expected clicking shortcut hint icon to toggle expanded hint")
 	}
@@ -143,22 +140,18 @@ func TestProjectsUXHistoryRecallAndDoubleEscStop(t *testing.T) {
 	// #038: Local prompt history recall immediately after sending
 	s, pg := newUXTestShellAndPage(t)
 	repo := BuildRepoEntry("demo", t.TempDir(), nil, nil)
-	pg.mu.Lock()
 	pg.Repos = []*RepoEntry{repo}
 	pg.ActiveRepoID = repo.ID
 	pg.recordLocalPromptHistoryLocked(repo, "s-1", "first prompt")
 	pg.recordLocalPromptHistoryLocked(repo, "s-1", "second prompt")
 	hist := pg.collectSessionPromptHistoryLocked(repo, "s-1")
-	pg.mu.Unlock()
 	if len(hist) != 2 || hist[0] != "first prompt" || hist[1] != "second prompt" {
 		t.Fatalf("unexpected prompt history: %v", hist)
 	}
 
 	// #039: Double-Esc arming & stop while working
-	pg.mu.Lock()
 	repo.Layout.OpenChatSession("s-1", "antigravity", repo.Path, new("Work"))
 	_ = pg.stepTurnLocked(SessionKey("s-1"), TurnEvent{Kind: TurnEvSyncServerFacts, EventWork: true, LiveActive: true, HasEvents: true})
-	pg.mu.Unlock()
 	if !pg.handleComposerEscapeStop(s) {
 		t.Fatalf("first Esc while working should arm stop confirmation")
 	}
@@ -181,10 +174,8 @@ func TestProjectsUXSessionSwitchOptimisticAndArchiveUndo(t *testing.T) {
 	repo := BuildRepoEntry("demo", dir, nil, nil)
 	repo.Layout.OpenChatSession("sess-a", "antigravity", dir, new("Alpha"))
 	repo.Layout.OpenChatSession("sess-b", "antigravity", dir, new("Beta"))
-	pg.mu.Lock()
 	pg.Repos = []*RepoEntry{repo}
 	pg.ActiveRepoID = repo.ID
-	pg.mu.Unlock()
 
 	// Set draft on sess-b and cycle back to sess-a (#045), then verify draft restores on return.
 	pg.ChatDraft.Set("unfinished draft on beta")
@@ -214,9 +205,7 @@ func TestProjectsUXSessionSwitchOptimisticAndArchiveUndo(t *testing.T) {
 	}
 
 	// #066: Archive session with 5s Undo toast restores original session & events
-	pg.mu.Lock()
 	pg.SessionEvents["sess-b"] = []protocol.SessionEvent{{Seq: 1, Type: protocol.SessionEventTypeUserMessage, Text: "keep me"}}
-	pg.mu.Unlock()
 
 	pg.archiveSessionWithUndo(s, repo, "sess-b", "sess-b")
 	if _, ok := repo.Layout.FindChatBySessionID("sess-b"); ok {
@@ -232,9 +221,7 @@ func TestProjectsUXSessionSwitchOptimisticAndArchiveUndo(t *testing.T) {
 	if _, ok := repo.Layout.FindChatBySessionID("sess-b"); !ok {
 		t.Fatalf("expected sess-b to be restored after clicking Undo toast")
 	}
-	pg.mu.Lock()
 	restoredEvents := len(pg.SessionEvents["sess-b"])
-	pg.mu.Unlock()
 	if restoredEvents != 1 {
 		t.Fatalf("expected restored session to retain its events, got %d", restoredEvents)
 	}
@@ -244,10 +231,8 @@ func TestProjectsUXClearDraftUndo(t *testing.T) {
 	// #065: Clearing a draft via /clear or clear button provides one-step Undo toast
 	s, pg := newUXTestShellAndPage(t)
 	pg.ChatDraft.Set("a very long prompt that should not be lost forever")
-	pg.mu.Lock()
-	pg.PendingAttachments = []string{"att-1"}
-	pg.PendingAttachNames = []string{"spec.md"}
-	pg.mu.Unlock()
+	pg.activeUI().PendingAttachments = []string{"att-1"}
+	pg.activeUI().PendingAttachNames = []string{"spec.md"}
 
 	pg.clearDraftWithUndo(s, nil)
 	if got := pg.ChatDraft.Peek(); got != "" {
@@ -263,9 +248,7 @@ func TestProjectsUXClearDraftUndo(t *testing.T) {
 	if got := pg.ChatDraft.Peek(); got != "a very long prompt that should not be lost forever" {
 		t.Fatalf("expected draft restored by Undo, got %q", got)
 	}
-	pg.mu.Lock()
-	attLen := len(pg.PendingAttachments)
-	pg.mu.Unlock()
+	attLen := len(pg.activeUI().PendingAttachments)
 	if attLen != 1 {
 		t.Fatalf("expected pending attachments restored by Undo, got %d", attLen)
 	}
@@ -285,10 +268,8 @@ func TestProjectsUXChangesGroupsOptimisticStageDiscardUndo(t *testing.T) {
 		t.Fatalf("write notes.txt: %v", err)
 	}
 	repo := BuildRepoEntry("demo", dir, nil, nil)
-	pg.mu.Lock()
 	pg.Repos = []*RepoEntry{repo}
 	pg.ActiveRepoID = repo.ID
-	pg.mu.Unlock()
 
 	staged, unstaged, untracked := partitionGitChanges(repo.Changes)
 	if len(staged) != 0 || len(unstaged) != 1 || len(untracked) != 1 {
@@ -391,17 +372,15 @@ func TestProjectsUXFileLineHighlightAndTerminalErrorExtract(t *testing.T) {
 	if afterRev-beforeRev != 1 {
 		t.Fatalf("expected single DomainRightHub refresh on file open, got delta=%d", afterRev-beforeRev)
 	}
-	pg.mu.Lock()
 	focusPath, focusLine := pg.ux.FileFocusPath, pg.ux.FileFocusLine
 	var opened *RightOpenFile
-	for i := range pg.OpenFiles {
-		if pg.OpenFiles[i].Path == "big.go" {
-			cp := pg.OpenFiles[i]
+	for i := range pg.activeUI().OpenFiles {
+		if pg.activeUI().OpenFiles[i].Path == "big.go" {
+			cp := pg.activeUI().OpenFiles[i]
 			opened = &cp
 			break
 		}
 	}
-	pg.mu.Unlock()
 	if focusPath != "big.go" || focusLine != 25 || opened == nil {
 		t.Fatalf("expected file focus target on big.go:25, got path=%q line=%d opened=%v", focusPath, focusLine, opened)
 	}
@@ -432,7 +411,7 @@ func TestProjectsArchiveUnarchiveAndViewArchivedSession(t *testing.T) {
 
 	var archiveCalls []protocol.OnSet
 	stub.callFn = func(op string, payload json.RawMessage) (bridge.CallReply, error) {
-		if op == protocol.EndpointSessionArchiveSet.Op() {
+		if op == protocol.OpSessionArchiveSet.Op() {
 			var req protocol.OnSet
 			if err := json.Unmarshal(payload, &req); err != nil {
 				t.Errorf("unmarshal archive req: %v", err)
@@ -452,13 +431,12 @@ func TestProjectsArchiveUnarchiveAndViewArchivedSession(t *testing.T) {
 	if err := s.Bridge.AttachEmbedded(stub); err != nil {
 		t.Fatalf("AttachEmbedded: %v", err)
 	}
+	s.BumpSlice(protocol.SliceMaskSessions)
 
 	repo := BuildRepoEntry("demo", dir, nil, stub.bundle.Sessions.Sessions)
-	pg.mu.Lock()
 	pg.Repos = []*RepoEntry{repo}
 	pg.ActiveRepoID = repo.ID
 	pg.ExpandedRepos[repo.ID] = true
-	pg.mu.Unlock()
 
 	noopSync := func() *RepoEntry { return repo }
 	activeBefore := readProjectsSidebarSessions(s, pg, repo.ID, noopSync)
@@ -467,7 +445,7 @@ func TestProjectsArchiveUnarchiveAndViewArchivedSession(t *testing.T) {
 	}
 
 	// 1. Archive sess-b: removes from active sidebar, shows in Archived sidebar, sends RPC + Undo toast.
-	itemB := bizworkspace.SessionItem{
+	itemB := ide.SessionItem{
 		RowKey: "sess-b", RepoID: repo.ID, RepoName: repo.Name,
 		SessionID: "sess-b", CWD: dir, Runtime: "antigravity", Title: "Beta",
 	}
@@ -492,6 +470,7 @@ func TestProjectsArchiveUnarchiveAndViewArchivedSession(t *testing.T) {
 	if err := s.Bridge.AttachEmbedded(stub); err != nil {
 		t.Fatalf("AttachEmbedded after archive: %v", err)
 	}
+	s.BumpSlice(protocol.SliceMaskSessions)
 
 	// 2. Opening archived sess-b views it without adding it back to active repo list.
 	pg.openArchivedSession(s, archivedList[0])

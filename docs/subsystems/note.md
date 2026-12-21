@@ -15,11 +15,11 @@
 
 | 位置 | 职责 |
 |---|---|
-| `internal/note/`（`internal/note/exporthtml/`） | `Doc`/`Base`/验收表/标注/评论锚点 `comments.go`/`CollabDoc`/`PresenceHub` 与 HTML 导出（`pkg/shiki`、`pkg/chart`、公式） |
+| `internal/note/` | 无头 `Doc`/`Base`/验收表/标注/评论锚点 `comments.go`/`CollabDoc`/`PresenceHub` 与单文件 HTML 导出（`pkg/shiki`、`pkg/chart`、公式） |
 | `pkg/crdt/` | 纯 Go OpLog CRDT（`OpTextInsert`/`OpTextDelete`/`OpTreeMove`/`OpMap`、`AnchorTextRange`、Lamport 时钟、`Frontiers`、`fracindex`） |
 | `pkg/canvas/`（`pkg/canvas/paint/`） | JSON Canvas 编解码、空间索引、吸附排布、墨迹、贴纸/图表/模板、交互器及矢量/PNG/SVG 渲染 |
-| `internal/server/svc/note/`、`internal/store/{note,note_comments,link}.go` | 笔记/评论/在线协作/多维表/导出服务与持久化 |
-| `gui/components/blockeditor/`、`gui/pages/{notes,board,mobile}/` | 30 种块共享编辑器与右侧 `CommentRail` 审阅栏，桌面 `/notes`、`/board` 工单正文与移动端阅读器 |
+| `internal/note/engine/`、`internal/store/{note,note_comments,link}.go` | 笔记/评论/在线协作/多维表/导出服务端引擎与持久化 |
+| `gui/components/blockeditor/`、`gui/pages/{notes,board}/`、`gui/mobile/` | 30 种块共享编辑器与右侧 `CommentRail` 审阅栏，桌面 `/notes`、`/board` 工单正文与移动端阅读器 |
 
 ## 协同与投影主线
 
@@ -70,4 +70,4 @@ flowchart LR
 
 ## 怎么验证
 
-- `go test ./pkg/crdt/... ./pkg/canvas/... ./internal/note/... ./internal/store/... ./internal/server/svc/note/... ./gui/components/rich/... ./gui/components/blockeditor/... ./gui/pages/notes/... ./gui/pages/board/...`
+- `go test ./pkg/crdt/... ./pkg/canvas/... ./internal/note/... ./internal/store/... ./gui/components/rich/... ./gui/components/blockeditor/... ./gui/pages/notes/... ./gui/pages/board/...`

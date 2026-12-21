@@ -11,9 +11,9 @@ func TestKVServiceCRUDAndPersistence(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
 
-	svc, err := store.OpenService(ctx, dir)
+	svc, err := store.OpenStore(ctx, dir)
 	if err != nil {
-		t.Fatalf("OpenService: %v", err)
+		t.Fatalf("OpenStore: %v", err)
 	}
 
 	// Missing key returns ("", false, nil).
@@ -87,9 +87,9 @@ func TestKVServiceCRUDAndPersistence(t *testing.T) {
 	if err := svc.Close(); err != nil {
 		t.Fatalf("Close: %v", err)
 	}
-	reopened, err := store.OpenService(ctx, dir)
+	reopened, err := store.OpenStore(ctx, dir)
 	if err != nil {
-		t.Fatalf("reopen OpenService: %v", err)
+		t.Fatalf("reopen OpenStore: %v", err)
 	}
 	defer func() { _ = reopened.Close() }()
 

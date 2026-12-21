@@ -8,13 +8,16 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"vibevalley.dev/vibevalley/internal/agent"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	svcagent "vibevalley.dev/vibevalley/internal/server/svc/agent"
-	"vibevalley.dev/vibevalley/pkg/agent/core"
-	"vibevalley.dev/vibevalley/pkg/agent/extensions/vivianplugin"
+	debugproto "vibevalley.dev/vibevalley/internal/protocol/debug"
+	"vibevalley.dev/vibevalley/internal/server/gateway"
+	"vibevalley.dev/vibevalley/pkg/agent/plugin"
+	"vibevalley.dev/vibevalley/pkg/agent/tools"
 	"vibevalley.dev/vibevalley/pkg/oar"
 	oarcore "vibevalley.dev/vibevalley/pkg/oar/core"
 )
@@ -94,7 +97,7 @@ func TestMcpGatewayMode_NativeAndVivianPluginEndToEnd(t *testing.T) {
 		t.Fatalf("write index.ts: %v", err)
 	}
 
-	mgr := vivianplugin.NewManager(nil, []string{pluginRoot}, vivianplugin.HostConfig{})
+	mgr := plugin.NewManager(nil, []string{pluginRoot}, plugin.HostConfig{})
 	defer mgr.Close()
 	if rep := mgr.Reload(ctx); len(rep.Errors) != 0 || len(rep.Loaded) != 1 {
 		t.Fatalf("plugin reload failed: %+v", rep)
@@ -115,8 +118,8 @@ func TestMcpGatewayMode_NativeAndVivianPluginEndToEnd(t *testing.T) {
 		t.Fatalf("unmarshal tools/list: %v", err)
 	}
 	if len(listEnv.Result.Tools) != 2 ||
-		listEnv.Result.Tools[0].Name != vivianplugin.GatewayToolListName ||
-		listEnv.Result.Tools[1].Name != vivianplugin.GatewayToolCallName {
+		listEnv.Result.Tools[0].Name != plugin.GatewayToolListName ||
+		listEnv.Result.Tools[1].Name != plugin.GatewayToolCallName {
 		t.Fatalf("expected strictly [vv_list_tools, vv_call_tool], got %+v", listEnv.Result.Tools)
 	}
 
@@ -217,11 +220,25 @@ func TestMcpGateway_CallerRBACUnwrapped(t *testing.T) {
 		t.Fatalf("expected -32601 rejecting raw tool call, got %s", directReject.Body)
 	}
 
-	// 4. Wrapped vv_call_tool targeting issue/issue_delete is ALSO denied on unwrapped real identity.
-	wrappedDeny := mcp.HandleHTTP(ctx, sessionHeaders, "", `{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"vv_call_tool","arguments":{"namespace":"issue","tool":"issue_delete","args":{"id":"ISS-1"}}}}`)
-	wrappedText, isErr := decodeToolCallReply(t, wrappedDeny.Body)
-	if !isErr || !strings.Contains(wrappedText, "forbidden") {
-		t.Fatalf("expected wrapped vv_call_tool issue_delete forbidden for CallerSession, got isErr=%v text=%s", isErr, wrappedText)
+	// 4. Wrapped vv_call_tool targeting issue/issue_delete, cron/cron_delete, and memory/memory_delete
+	// are ALL denied for CallerSession strictly per protocol.Endpoints (zero split-brain overrides).
+	for _, tc := range []struct {
+		id   int
+		ns   string
+		tool string
+		args string
+	}{
+		{4, "issue", "issue_delete", `{"id":"ISS-1"}`},
+		{41, "cron", "cron_delete", `{"id":"cron-1"}`},
+		{42, "cron", "cron_update", `{"id":"cron-1"}`},
+		{43, "memory", "memory_delete", `{"memory":"mem-1"}`},
+	} {
+		body := `{"jsonrpc":"2.0","id":` + string(rune('0'+tc.id%10)) + `,"method":"tools/call","params":{"name":"vv_call_tool","arguments":{"namespace":"` + tc.ns + `","tool":"` + tc.tool + `","args":` + tc.args + `}}}`
+		wrappedDeny := mcp.HandleHTTP(ctx, sessionHeaders, "", body)
+		wrappedText, isErr := decodeToolCallReply(t, wrappedDeny.Body)
+		if !isErr || !strings.Contains(wrappedText, "forbidden") {
+			t.Fatalf("expected wrapped vv_call_tool %s/%s forbidden for CallerSession, got isErr=%v text=%s", tc.ns, tc.tool, isErr, wrappedText)
+		}
 	}
 
 	// 5. Allowed CallerSession tool (channel/channel_send) succeeds after 2-step inspection.
@@ -306,12 +323,12 @@ func TestInternalVivian_InProcessGatewayAndPlugins(t *testing.T) {
 	}
 
 	// 2. Internal Vivian calls BOTH plugin tool and native VibeValley tool in-process via 2-tool gateway.
-	tools := gwExt.Tools()
-	if len(tools) != 2 {
-		t.Fatalf("expected 2 gateway tools on Vivian, got %d", len(tools))
+	gwTools := gwExt.Tools()
+	if len(gwTools) != 2 {
+		t.Fatalf("expected 2 gateway tools on Vivian, got %d", len(gwTools))
 	}
-	listTool, callTool := tools[0], tools[1]
-	tctx := &core.ToolContext{ConversationID: "vivian-conv-1"}
+	listTool, callTool := gwTools[0], gwTools[1]
+	tctx := &tools.ToolContext{ConversationID: "vivian-conv-1"}
 
 	browse := listTool.Execute(ctx, json.RawMessage(`{}`), tctx)
 	if browse.IsError || !strings.Contains(browse.Text, "plugin:vivian-local") || !strings.Contains(browse.Text, "issue_create") {
@@ -387,7 +404,7 @@ func TestExternalOARSession_AutoInjectsTwoToolGatewayMCP(t *testing.T) {
 	capRT := &capturingExternalRuntime{Runtime: oar.NewScriptedRuntime("claude-cap", oar.EchoScript())}
 	app.RuntimeBridge().RegisterRuntime(capRT)
 
-	if err := app.RuntimeBridge().OpenSession(ctx, svcagent.LiveSessionOpen{
+	if err := app.RuntimeBridge().OpenSession(ctx, agent.LiveSessionOpen{
 		SessionID: "ext-sess-42",
 		RuntimeID: "claude-cap",
 		Cwd:       home,
@@ -431,7 +448,7 @@ func TestExternalOARSession_AutoInjectsTwoToolGatewayMCP(t *testing.T) {
 	if err := json.Unmarshal([]byte(post(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`)), &listEnv); err != nil {
 		t.Fatalf("decode tools/list: %v", err)
 	}
-	if len(listEnv.Result.Tools) != 2 || listEnv.Result.Tools[0].Name != vivianplugin.GatewayToolListName {
+	if len(listEnv.Result.Tools) != 2 || listEnv.Result.Tools[0].Name != plugin.GatewayToolListName {
 		t.Fatalf("expected strictly 2 gateway tools over real HTTP, got %+v", listEnv.Result.Tools)
 	}
 
@@ -551,7 +568,7 @@ func TestMcpGateway_IssueStatusProvenanceRecordsActorAndSession(t *testing.T) {
 	if apiErr != nil {
 		t.Fatalf("create issue: %v", apiErr)
 	}
-	issID := string(applied.Id)
+	issID := string(applied.Issue.Id)
 
 	hdrs := map[string]string{
 		HeaderMCPCaller:    "orchestrator",
@@ -589,5 +606,129 @@ func TestMcpGateway_IssueStatusProvenanceRecordsActorAndSession(t *testing.T) {
 	}
 	if found.Who == nil || *found.Who != "DSH Investigation" {
 		t.Fatalf("expected Who=%q, got %v", "DSH Investigation", found.Who)
+	}
+}
+
+type recordingMcpObserver struct {
+	mu    sync.Mutex
+	calls []string
+}
+
+func (o *recordingMcpObserver) OnCallStart(_ gateway.CallerContext, _ string, _ json.RawMessage) {}
+
+func (o *recordingMcpObserver) OnCallEnd(_ gateway.CallerContext, op string, bizCode uint32, _ uint64) {
+	o.mu.Lock()
+	o.calls = append(o.calls, op)
+	o.mu.Unlock()
+	_ = bizCode
+}
+
+func (o *recordingMcpObserver) seen(op string) bool {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	for _, c := range o.calls {
+		if c == op {
+			return true
+		}
+	}
+	return false
+}
+
+func TestMcpToolsRouteThroughRouterKernel_ObserverFaultGateAndAutoFlush(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	app := newTestDebugApp(t)
+	mcp := app.Ports().MCP.(*McpService)
+
+	// Attach a recording InvokeObserver onto Router's GatewayMeta to verify MCP hits the RPC kernel.
+	obs := &recordingMcpObserver{}
+	app.router.d.meta.Observer = obs
+
+	// Configure a deterministic FaultGate delay on issue.create to prove FaultGate applies to MCP calls.
+	filter := protocol.OpIssueCreate.Op()
+	if _, apiErr := app.router.d.debug.OverrideSet(debugproto.DebugOverrideConfig{
+		RpcDelayMs:   25,
+		TargetFilter: &filter,
+	}); apiErr != nil {
+		t.Fatalf("OverrideSet: %v", apiErr)
+	}
+
+	hdrs := map[string]string{HeaderMCPSessionID: "router-kernel-test"}
+	inspect := func(ns, tool string) {
+		t.Helper()
+		reply := mcp.HandleHTTP(ctx, hdrs, "", `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"vv_list_tools","arguments":{"namespace":"`+ns+`","tool":"`+tool+`"}}}`)
+		if txt, isErr := decodeToolCallReply(t, reply.Body); isErr {
+			t.Fatalf("inspect %s/%s failed: %s", ns, tool, txt)
+		}
+	}
+	call := func(ns, tool, argsJSON string) string {
+		t.Helper()
+		reply := mcp.HandleHTTP(ctx, hdrs, "", `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"vv_call_tool","arguments":{"namespace":"`+ns+`","tool":"`+tool+`","args":`+argsJSON+`}}}`)
+		txt, isErr := decodeToolCallReply(t, reply.Body)
+		if isErr {
+			t.Fatalf("call %s/%s failed: %s", ns, tool, txt)
+		}
+		return txt
+	}
+
+	// 1. issue_create hits FaultGate (>=25ms), InvokeObserver, and auto-flushes BoardSlice synchronously.
+	inspect("issue", "issue_create")
+	t0 := time.Now()
+	call("issue", "issue_create", `{"title":"MCP Router AutoFlush Issue"}`)
+	if elapsed := time.Since(t0); elapsed < 20*time.Millisecond {
+		t.Fatalf("expected FaultGate delay >=20ms on MCP issue_create, elapsed=%v", elapsed)
+	}
+	if !obs.seen(protocol.OpIssueCreate.Op()) {
+		t.Fatalf("expected InvokeObserver to observe %s from MCP", protocol.OpIssueCreate.Op())
+	}
+	boardSnap := app.Feed().Board().Load()
+	foundIssue := false
+	for _, iss := range boardSnap.Data.Issues {
+		if iss.Title == "MCP Router AutoFlush Issue" {
+			foundIssue = true
+			break
+		}
+	}
+	if !foundIssue {
+		t.Fatalf("expected BoardSlice immediately flushed after MCP issue_create (read-your-own-writes)")
+	}
+
+	// 2. cron_create hits InvokeObserver and auto-flushes OpsSlice synchronously.
+	inspect("cron", "cron_create")
+	call("cron", "cron_create", `{"name":"MCP AutoFlush Cron","text":"ping","when":{"kind":"every","minutes":60}}`)
+	if !obs.seen(protocol.OpCronCreate.Op()) {
+		t.Fatalf("expected InvokeObserver to observe %s from MCP", protocol.OpCronCreate.Op())
+	}
+	opsSnap := app.Feed().Ops().Load()
+	foundCron := false
+	for _, cr := range opsSnap.Data.Crons {
+		if cr.Name == "MCP AutoFlush Cron" {
+			foundCron = true
+			break
+		}
+	}
+	if !foundCron {
+		t.Fatalf("expected OpsSlice immediately flushed after MCP cron_create (read-your-own-writes)")
+	}
+
+	// 3. channel_send hits InvokeObserver and auto-flushes CollabSlice synchronously.
+	inspect("channel", "channel_send")
+	call("channel", "channel_send", `{"id":"general","text":"MCP AutoFlush Message"}`)
+	if !obs.seen(protocol.OpChannelMessageSend.Op()) {
+		t.Fatalf("expected InvokeObserver to observe %s from MCP", protocol.OpChannelMessageSend.Op())
+	}
+	collabSnap := app.Feed().Collab().Load()
+	if collabSnap == nil || collabSnap.Data.Chat == nil {
+		t.Fatalf("expected CollabSlice populated")
+	}
+	foundMsg := false
+	for _, ch := range collabSnap.Data.Chat.Channels {
+		if ch.Id == "general" && ch.Last != nil && ch.Last.Text == "MCP AutoFlush Message" {
+			foundMsg = true
+			break
+		}
+	}
+	if !foundMsg {
+		t.Fatalf("expected CollabSlice immediately flushed with latest message after MCP channel_send")
 	}
 }

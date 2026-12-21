@@ -1,17 +1,16 @@
 // Package inbox implements the desktop Inbox triage page (filters, keyboard navigation,
 // inline reply, voice call status bar, and local archive with undo).
+// All UI state lives on the MyGo main thread using Solid-2 Stores, Signals, and Memos
+// with zero mutexes.
 package inbox
 
 import (
 	"fmt"
-	"maps"
 	"strings"
-	"sync"
 	"time"
 
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
-	"vibevalley.dev/vibevalley/internal/client/bridge"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/pkg/core"
 )
@@ -29,12 +28,11 @@ type inboxUXState struct {
 	replies    map[string]*inlineReply
 }
 
-// Page owns local read, archive, and draft triage state scoped to `/inbox` without mutating Bridge snapshots.
+// Page owns local read, archive, and draft triage state scoped to `/inbox`
+// on the MyGo main thread with zero mutexes and without mutating Bridge snapshots.
 type Page struct {
-	mu       sync.RWMutex
 	localRev *myui.Signal[uint64]
 	Filter   *myui.Signal[string] // "all" | "unread" | "mentions"
-	Archived map[string]bool
 	readSet  map[string]bool
 	ux       *inboxUXState
 }
@@ -44,28 +42,26 @@ func New() *Page {
 		localRev: myui.NewSignal(uint64(0)),
 		Filter:   myui.NewSignal("all"),
 	}
-	pg.ensureMapsLocked()
+	pg.ensureMaps()
 	return pg
 }
 
 func (pg *Page) ensureSignals() {
-	pg.mu.Lock()
 	if pg.localRev == nil {
 		pg.localRev = myui.NewSignal(uint64(0))
 	}
 	if pg.Filter == nil {
 		pg.Filter = myui.NewSignal("all")
 	}
-	pg.ensureMapsLocked()
-	pg.mu.Unlock()
+	pg.ensureMaps()
 }
 
-func (pg *Page) bumpLocal(s *shell.Shell) {
+func (pg *Page) bumpLocal(s *state.App) {
 	pg.ensureSignals()
 	s.BumpLocal(pg.localRev)
 }
 
-func (pg *Page) bumpLocalAndBadge(s *shell.Shell) {
+func (pg *Page) bumpLocalAndBadge(s *state.App) {
 	pg.ensureSignals()
 	s.BumpLocal(pg.localRev)
 	if s != nil {
@@ -73,10 +69,7 @@ func (pg *Page) bumpLocalAndBadge(s *shell.Shell) {
 	}
 }
 
-func (pg *Page) ensureMapsLocked() {
-	if pg.Archived == nil {
-		pg.Archived = make(map[string]bool)
-	}
+func (pg *Page) ensureMaps() {
 	if pg.readSet == nil {
 		pg.readSet = make(map[string]bool)
 	}
@@ -85,16 +78,36 @@ func (pg *Page) ensureMapsLocked() {
 	}
 }
 
-// ArchivedSnapshot returns a thread-safe copy of archived inbox item IDs.
-func (pg *Page) ArchivedSnapshot() map[string]bool {
-	if pg == nil {
-		return nil
+func inboxSliceGet(s *state.App) *protocol.InboxSlice {
+	if s != nil && s.Store != nil && s.Store.Inbox != nil {
+		snap := s.Store.Inbox.Get()
+		return &snap
 	}
-	pg.mu.RLock()
-	defer pg.mu.RUnlock()
-	out := make(map[string]bool, len(pg.Archived))
-	maps.Copy(out, pg.Archived)
-	return out
+	return &protocol.InboxSlice{Call: protocol.CallStateIdle}
+}
+
+func inboxSlicePeek(s *state.App) *protocol.InboxSlice {
+	if s != nil && s.Store != nil && s.Store.Inbox != nil {
+		snap := s.Store.Inbox.Peek()
+		return &snap
+	}
+	return &protocol.InboxSlice{Call: protocol.CallStateIdle}
+}
+
+func collabSliceGet(s *state.App) *protocol.CollabSlice {
+	if s != nil && s.Store != nil && s.Store.Collab != nil {
+		snap := s.Store.Collab.Get()
+		return &snap
+	}
+	return nil
+}
+
+func boardSliceGet(s *state.App) *protocol.BoardSlice {
+	if s != nil && s.Store != nil && s.Store.Board != nil {
+		snap := s.Store.Board.Get()
+		return &snap
+	}
+	return nil
 }
 
 // IsItemRead reports whether an inbox item has been marked read locally.
@@ -103,62 +116,50 @@ func (pg *Page) IsItemRead(id string) bool {
 }
 
 func (pg *Page) isItemRead(id string) bool {
-	pg.mu.RLock()
-	defer pg.mu.RUnlock()
 	return pg.readSet[id]
 }
 
+func uxText(s *state.App, zh, en string) string { return s.Text(zh, en) }
+
 // Batch actions use the same filtered snapshot and count the toolbar displays.
-func (pg *Page) markRead(s *shell.Shell, items []protocol.InboxItem) {
-	pg.mu.Lock()
-	pg.ensureMapsLocked()
+func (pg *Page) markRead(s *state.App, items []protocol.InboxItem) {
+	pg.ensureMaps()
 	var changed []string
 	for _, item := range items {
-		if item.Id != "" && !pg.Archived[item.Id] && !pg.readSet[item.Id] {
+		if item.Id != "" && !s.IsInboxArchived(item.Id) && !pg.readSet[item.Id] {
 			pg.readSet[item.Id] = true
 			changed = append(changed, item.Id)
 		}
 	}
-	pg.mu.Unlock()
 	if len(changed) == 0 {
 		return
 	}
-	title := fmt.Sprintf(s.Text("已将 %d 条通知标为已读", "Marked %d notifications as read"), len(changed))
+	title := fmt.Sprintf(uxText(s, "已将 %d 条通知标为已读", "Marked %d notifications as read"), len(changed))
 	s.NotifyUndo(title, "", "", 6*time.Second, func() {
-		pg.mu.Lock()
 		for _, id := range changed {
-			if !pg.Archived[id] {
+			if !s.IsInboxArchived(id) {
 				delete(pg.readSet, id)
 			}
 		}
-		pg.mu.Unlock()
 		pg.bumpLocalAndBadge(s)
 	})
 	pg.bumpLocalAndBadge(s)
 }
 
-func (pg *Page) MarkAllRead(s *shell.Shell) {
-	if s != nil && s.Bridge != nil {
-		pg.markRead(s, pg.queue(s).items)
-	}
-}
-
-func (pg *Page) navigateTarget(s *shell.Shell, item protocol.InboxItem) {
-	pg.mu.Lock()
-	pg.ensureMapsLocked()
+func (pg *Page) navigateTarget(s *state.App, item protocol.InboxItem) {
+	pg.ensureMaps()
 	pg.readSet[item.Id] = true
-	pg.mu.Unlock()
 
 	switch item.Target.Kind {
 	case protocol.InboxTargetKindIssue:
 		if item.Target.Issue != nil {
-			s.OpenTarget(shell.RouteBoard, item.Target.Issue.Id)
+			s.OpenTarget(state.RouteBoard, item.Target.Issue.Id)
 			return
 		}
 		s.Navigate("/board")
 	case protocol.InboxTargetKindChat:
 		if item.Target.Chat != nil {
-			s.OpenTarget(shell.RouteChannels, item.Target.Chat.Channel)
+			s.OpenTarget(state.RouteChannels, item.Target.Chat.Channel)
 			return
 		}
 		s.Navigate("/channels")
@@ -179,7 +180,7 @@ func (pg *Page) navigateTarget(s *shell.Shell, item protocol.InboxItem) {
 	}
 }
 
-func (pg *Page) ArchiveItem(s *shell.Shell, item protocol.InboxItem) {
+func (pg *Page) ArchiveItem(s *state.App, item protocol.InboxItem) {
 	if s == nil || item.Id == "" {
 		return
 	}
@@ -187,7 +188,7 @@ func (pg *Page) ArchiveItem(s *shell.Shell, item protocol.InboxItem) {
 	pg.archive(s, []protocol.InboxItem{item}, nextInboxFocusAfter(visible, item.Id), false)
 }
 
-func (pg *Page) ArchiveAll(s *shell.Shell) {
+func (pg *Page) ArchiveAll(s *state.App) {
 	if s == nil || s.Bridge == nil {
 		return
 	}
@@ -196,13 +197,13 @@ func (pg *Page) ArchiveAll(s *shell.Shell) {
 
 // Undo restores only the local flags. A later server update must never be
 // overwritten by an older notification captured in the undo toast.
-func (pg *Page) archive(s *shell.Shell, items []protocol.InboxItem, nextFocus string, all bool) {
-	pg.mu.Lock()
-	pg.ensureMapsLocked()
+func (pg *Page) archive(s *state.App, items []protocol.InboxItem, nextFocus string, all bool) {
+	pg.ensureMaps()
 	prevRead := make(map[string]bool)
+	archivedIDs := make([]string, 0, len(items))
 	firstID, detail := "", ""
 	for _, item := range items {
-		if item.Id == "" || pg.Archived[item.Id] {
+		if item.Id == "" || s.IsInboxArchived(item.Id) {
 			continue
 		}
 		if firstID == "" {
@@ -213,30 +214,28 @@ func (pg *Page) archive(s *shell.Shell, items []protocol.InboxItem, nextFocus st
 			}
 		}
 		prevRead[item.Id] = pg.readSet[item.Id]
-		pg.Archived[item.Id] = true
+		archivedIDs = append(archivedIDs, item.Id)
 		pg.readSet[item.Id] = true
 		if pg.ux.replyingID == item.Id {
 			pg.ux.replyingID = ""
 		}
 	}
 	if len(prevRead) == 0 {
-		pg.mu.Unlock()
 		return
 	}
+	s.ArchiveInboxItems(archivedIDs...)
 	pg.ux.focusedID = nextFocus
-	pg.mu.Unlock()
 
 	timeout := 5 * time.Second
-	title := s.Text("已归档 1 条通知", "Archived 1 notification")
+	title := uxText(s, "已归档 1 条通知", "Archived 1 notification")
 	if all {
 		timeout = 6 * time.Second
-		title = s.Text(fmt.Sprintf("已归档 %d 条通知", len(prevRead)), fmt.Sprintf("Archived %d notifications", len(prevRead)))
-		detail = s.Text("撤销可恢复本次归档的通知", "Undo to restore these notifications")
+		title = uxText(s, fmt.Sprintf("已归档 %d 条通知", len(prevRead)), fmt.Sprintf("Archived %d notifications", len(prevRead)))
+		detail = uxText(s, "撤销可恢复本次归档的通知", "Undo to restore these notifications")
 	}
 	s.NotifyUndo(title, detail, "", timeout, func() {
-		pg.mu.Lock()
+		s.UnarchiveInboxItems(archivedIDs...)
 		for id, read := range prevRead {
-			delete(pg.Archived, id)
 			if read {
 				pg.readSet[id] = true
 			} else {
@@ -244,7 +243,6 @@ func (pg *Page) archive(s *shell.Shell, items []protocol.InboxItem, nextFocus st
 			}
 		}
 		pg.ux.focusedID = firstID
-		pg.mu.Unlock()
 		pg.bumpLocalAndBadge(s)
 	})
 	pg.bumpLocalAndBadge(s)
@@ -273,32 +271,29 @@ func mapInboxKeyEvent(ev myui.KeyEvent) string {
 	return ""
 }
 
-// HandleInboxKeyInput processes Inbox triage shortcuts (J/K move, E archive, Enter open, U unread, R reply, Esc close).
-func (pg *Page) HandleKeyInput(s *shell.Shell, key string) bool {
+// HandleKeyInput processes Inbox triage shortcuts (J/K move, E archive, Enter open, U unread, R reply, Esc close).
+func (pg *Page) HandleKeyInput(s *state.App, key string) bool {
 	if s == nil {
 		return false
 	}
+	pg.ensureMaps()
 	low := strings.ToLower(strings.TrimSpace(key))
 	ux := pg.ux
 	visible := pg.queue(s).items
 
 	if low == "escape" || low == "esc" {
-		pg.mu.Lock()
 		hadReply := ux.replyingID != ""
 		ux.replyingID = ""
 		if !hadReply {
 			ux.focusedID = ""
 		}
-		pg.mu.Unlock()
 		pg.bumpLocal(s)
 		return true
 	}
 	if len(visible) == 0 {
 		return false
 	}
-	pg.mu.Lock()
 	curID := ux.focusedID
-	pg.mu.Unlock()
 	curIdx := -1
 	for i, it := range visible {
 		if it.Id == curID {
@@ -355,9 +350,8 @@ func (pg *Page) HandleKeyInput(s *shell.Shell, key string) bool {
 	return false
 }
 
-func (pg *Page) ToggleInlineReply(s *shell.Shell, itemID string) {
-	pg.mu.Lock()
-	pg.ensureMapsLocked()
+func (pg *Page) ToggleInlineReply(s *state.App, itemID string) {
+	pg.ensureMaps()
 	ux := pg.ux
 	if ux.replyingID == itemID {
 		ux.replyingID = ""
@@ -367,13 +361,12 @@ func (pg *Page) ToggleInlineReply(s *shell.Shell, itemID string) {
 			ux.replies[itemID] = &inlineReply{draft: myui.NewSignal("")}
 		}
 	}
-	pg.mu.Unlock()
 	pg.bumpLocal(s)
 }
 
 // SendInlineReply submits only this notification's text. A retry after an
 // ambiguous timeout must use the same key until the text or target changes.
-func (pg *Page) SendInlineReply(s *shell.Shell, item protocol.InboxItem, text string) bool {
+func (pg *Page) SendInlineReply(s *state.App, item protocol.InboxItem, text string) bool {
 	trimmed := strings.TrimSpace(text)
 	if s == nil || s.Bridge == nil || item.Id == "" || trimmed == "" || !inboxCanInlineReply(item) {
 		return false
@@ -385,11 +378,10 @@ func (pg *Page) SendInlineReply(s *shell.Shell, item protocol.InboxItem, text st
 	} else {
 		destination = "issue:" + item.Target.Issue.Id
 	}
-	pg.mu.Lock()
+	pg.ensureMaps()
 	ux := pg.ux
 	reply := ux.replies[item.Id]
-	if ux.replyingID != item.Id || reply == nil || reply.sending || pg.Archived[item.Id] {
-		pg.mu.Unlock()
+	if ux.replyingID != item.Id || reply == nil || reply.sending || s.IsInboxArchived(item.Id) {
 		return false
 	}
 	if reply.text != trimmed || reply.destination != destination {
@@ -397,15 +389,13 @@ func (pg *Page) SendInlineReply(s *shell.Shell, item protocol.InboxItem, text st
 	}
 	key := reply.sendKey
 	reply.sending, reply.problem = true, ""
-	pg.mu.Unlock()
 	reply.draft.Set(text)
 	pg.bumpLocal(s)
-	done := func(_ bridge.CallReply, err error) {
-		pg.mu.Lock()
+	done := func(err error) {
 		reply.sending = false
 		active := ux.replyingID == item.Id
 		if err != nil {
-			reply.problem = s.Text("未确认发送成功，可重试。", "Delivery unconfirmed. Try again.") + " " + err.Error()
+			reply.problem = uxText(s, "未确认发送成功，可重试。", "Delivery unconfirmed. Try again.") + " " + err.Error()
 		} else {
 			pg.readSet[item.Id] = true
 			delete(ux.replies, item.Id)
@@ -413,21 +403,28 @@ func (pg *Page) SendInlineReply(s *shell.Shell, item protocol.InboxItem, text st
 				ux.replyingID = ""
 			}
 		}
-		pg.mu.Unlock()
 		if err == nil {
-			s.NotifyInfo(s.Text("回复已发送", "Reply sent"), "")
+			s.NotifyInfo(uxText(s, "回复已发送", "Reply sent"), "")
 		} else if !active {
-			s.NotifyError(s.Text("回复发送失败，已保留草稿", "Reply failed. Draft saved."), err)
+			s.NotifyError(uxText(s, "回复发送失败，已保留草稿", "Reply failed. Draft saved."), err)
 		}
 		pg.bumpLocalAndBadge(s)
 	}
 	if chat {
-		s.RunServerAction("inbox-reply", 10*time.Second, protocol.EndpointChannelMessageSend.Op(), protocol.SayRequest{Id: item.Target.Chat.Channel, Text: trimmed, SendKey: &key}, done)
+		s.CallOpVoid("inbox-reply", 10*time.Second, protocol.OpChannelMessageSend, protocol.SayRequest{
+			Id:      item.Target.Chat.Channel,
+			Text:    trimmed,
+			SendKey: &key,
+		}, done)
 	} else {
-		s.RunServerAction("inbox-comment", 10*time.Second, protocol.EndpointIssueCommentCreate.Op(), protocol.IssueCommentCreateInput{Id: item.Target.Issue.Id, Text: trimmed, SendKey: &key}, done)
+		s.CallOp("inbox-comment", 10*time.Second, protocol.OpIssueCommentCreate, protocol.IssueCommentCreateInput{
+			Id:      item.Target.Issue.Id,
+			Text:    trimmed,
+			SendKey: &key,
+		}, func(_ protocol.Applied, err error) {
+			done(err)
+		})
 	}
-	pg.mu.RLock()
-	defer pg.mu.RUnlock()
 	return reply.problem == ""
 }
 
@@ -438,24 +435,22 @@ type inboxQueue struct {
 	items                           []protocol.InboxItem
 }
 
-func (pg *Page) queue(s *shell.Shell) *inboxQueue {
-	var inbox *protocol.InboxSlice
-	if s != nil && s.Bridge != nil {
-		inbox = s.Bridge.Inbox()
-	}
+func (pg *Page) queue(s *state.App) *inboxQueue {
+	pg.ensureSignals()
+	return pg.queueFrom(inboxSlicePeek(s), pg.Filter.Peek(), s.ArchivedInboxSnapshot())
+}
+
+func (pg *Page) queueFrom(inbox *protocol.InboxSlice, filter string, archived map[string]bool) *inboxQueue {
 	if inbox == nil {
 		inbox = &protocol.InboxSlice{Call: protocol.CallStateIdle}
 	}
-	pg.ensureSignals()
-	filter := pg.Filter.Peek()
+	pg.ensureMaps()
 	if filter == "" {
 		filter = "all"
 	}
-	pg.mu.RLock()
-	defer pg.mu.RUnlock()
 	q := &inboxQueue{inbox: inbox, filter: filter, items: make([]protocol.InboxItem, 0, len(inbox.Items))}
 	for _, item := range inbox.Items {
-		if pg.Archived[item.Id] {
+		if archived[item.Id] {
 			continue
 		}
 		read := pg.readSet[item.Id]
@@ -502,32 +497,26 @@ func nextInboxFocusAfter(visible []protocol.InboxItem, removedID string) string 
 }
 
 func (pg *Page) FocusedID() string {
-	ux := pg.ux
-	pg.mu.Lock()
-	defer pg.mu.Unlock()
-	return ux.focusedID
+	pg.ensureMaps()
+	return pg.ux.focusedID
 }
 
 func (pg *Page) SetFocusedID(id string) {
-	ux := pg.ux
-	pg.mu.Lock()
-	ux.focusedID = id
-	pg.mu.Unlock()
+	pg.ensureMaps()
+	pg.ux.focusedID = id
 }
 
-// ToggleInboxItemUnread flips an inbox item's read/unread state (key 'U').
-func (pg *Page) ToggleItemUnread(s *shell.Shell, id string) {
+// ToggleItemUnread flips an inbox item's read/unread state (key 'U').
+func (pg *Page) ToggleItemUnread(s *state.App, id string) {
 	if id == "" {
 		return
 	}
-	pg.mu.Lock()
-	pg.ensureMapsLocked()
+	pg.ensureMaps()
 	if pg.readSet[id] {
 		delete(pg.readSet, id)
 	} else {
 		pg.readSet[id] = true
 	}
-	pg.mu.Unlock()
 	pg.bumpLocalAndBadge(s)
 }
 

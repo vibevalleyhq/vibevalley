@@ -53,11 +53,9 @@ func TestValueObjectKeysRoundTripAndPromptSignalCleanup(t *testing.T) {
 	otherKey := chat.PromptSignalKey{Kind: chat.PromptSigPlan, RequestID: "req-other"}
 	_ = pg.promptInputSignal(otherKey)
 
-	pg.mu.Lock()
 	pg.clearPromptStateLocked("req-multi")
 	remaining := len(pg.PromptInputs)
 	_, keptOther := pg.PromptInputs[otherKey]
-	pg.mu.Unlock()
 
 	if remaining != 1 || !keptOther {
 		t.Fatalf("expected all req-multi signals purged and req-other retained, remaining=%d keptOther=%v", remaining, keptOther)

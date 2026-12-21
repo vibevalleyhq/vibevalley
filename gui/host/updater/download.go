@@ -211,7 +211,7 @@ func (u *Updater) stageAppArchive(
 	onVerifying func(),
 ) (string, error) {
 	if build.Size <= 0 || strings.TrimSpace(build.SHA512) == "" {
-		return "", failUpdate(hostproto.UpdateFailureKindIntegrity, build.File+": incomplete build metadata")
+		return "", failUpdate(hostproto.UpdateFailureKindIntegrity, fmt.Sprintf("%s: incomplete build metadata", build.File))
 	}
 
 	var runningSig string
@@ -272,7 +272,7 @@ func (u *Updater) stageAppArchive(
 
 	nextPlistBytes, err := os.ReadFile(filepath.Join(appPath, "Contents", "Info.plist"))
 	if err != nil {
-		return "", failUpdate(hostproto.UpdateFailureKindIntegrity, build.File+": missing Info.plist")
+		return "", failUpdate(hostproto.UpdateFailureKindIntegrity, fmt.Sprintf("%s: missing Info.plist", build.File))
 	}
 	nextPlist := string(nextPlistBytes)
 	gotVersion, _ := env.PlistVersion(nextPlist)
@@ -284,7 +284,7 @@ func (u *Updater) stageAppArchive(
 		if runningBundleID != "" && IsChannelBundleID(nextBundleID) {
 			return "", failUpdate(hostproto.UpdateFailureKindSignature, fmt.Sprintf("%s: bundle identifier %s does not match running app %s", build.File, nextBundleID, runningBundleID))
 		}
-		return "", failUpdate(hostproto.UpdateFailureKindSignature, build.File+": not a VibeValley app bundle")
+		return "", failUpdate(hostproto.UpdateFailureKindSignature, fmt.Sprintf("%s: not a VibeValley app bundle", build.File))
 	}
 
 	if !u.SkipCodesign && runtime.GOOS == "darwin" {
@@ -294,7 +294,7 @@ func (u *Updater) stageAppArchive(
 		}
 		allowAdhoc := u.AllowAdhoc || strings.HasPrefix(archiveURL, "file://") || isLoopbackHTTPURL(archiveURL)
 		if !SameSigner(TeamIDFromCodesign(runningSig), TeamIDFromCodesign(nextSig), allowAdhoc) {
-			return "", failUpdate(hostproto.UpdateFailureKindSignature, build.File+": not signed by the team that signed this app")
+			return "", failUpdate(hostproto.UpdateFailureKindSignature, fmt.Sprintf("%s: not signed by the team that signed this app", build.File))
 		}
 	}
 

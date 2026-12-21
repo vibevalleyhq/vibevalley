@@ -9,7 +9,7 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	pagesprojects "vibevalley.dev/vibevalley/gui/pages/projects"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
@@ -18,7 +18,7 @@ import (
 func TestPaperStage3RuntimesModelMenu(t *testing.T) {
 	wb, sh, stub := newDashboardFixtureWorkbench(t, false)
 	seedSetupRuntimes(t, wb, stub)
-	sh.Navigate(string(shell.RouteRuntimes))
+	sh.Navigate(string(state.RouteRuntimes))
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
 	tester.Frame()
@@ -43,20 +43,20 @@ func TestPaperStage3RuntimesModelMenu(t *testing.T) {
 	if st.ModelPickerOpen() {
 		t.Fatalf("expected runtime model picker menu closed after selection")
 	}
-	if !slices.Contains(stub.CallOps(), protocol.EndpointRuntimeSettingUpdate.Op()) {
-		t.Fatalf("expected %s RPC, got %v", protocol.EndpointRuntimeSettingUpdate.Op(), stub.CallOps())
+	if !slices.Contains(stub.CallOps(), protocol.OpRuntimeSettingUpdate.Op()) {
+		t.Fatalf("expected %s RPC, got %v", protocol.OpRuntimeSettingUpdate.Op(), stub.CallOps())
 	}
 }
 
 func TestPaperStage3BoardShortcutsDialog(t *testing.T) {
 	wb, sh, _ := newSeededWorkbench(t)
-	sh.Navigate(string(shell.RouteBoard))
+	sh.Navigate(string(state.RouteBoard))
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
 	tester.Frame()
 
 	wb.Board.SetHelpOpen(true)
-	sh.MarkDirty()
+	sh.Bump()
 	tester.Frame()
 
 	if !wb.Board.HelpOpenSignal().Get() {
@@ -104,11 +104,11 @@ func TestPaperStage3ChannelsEllipsisAndQuickSwitcherDialog(t *testing.T) {
 	if err := b.AttachEmbedded(stub); err != nil {
 		t.Fatalf("AttachEmbedded: %v", err)
 	}
-	sh := shell.NewShell(b, platform.NewHost(), true)
+	sh := NewShell(b, platform.NewHost(), true)
 	wb := NewWorkbench()
 	wb.Bind(sh)
 
-	sh.Navigate(string(shell.RouteChannels))
+	sh.Navigate(string(state.RouteChannels))
 	tester := myui.NewTester(sh.View, 1280, 800)
 	defer tester.Close()
 	tester.Frame()
@@ -120,8 +120,8 @@ func TestPaperStage3ChannelsEllipsisAndQuickSwitcherDialog(t *testing.T) {
 		t.Fatalf("channel description overflowed viewport: rect=%+v", rect)
 	}
 
-	wb.Channels.SetChannelReplyingMessage(sh, &protocol.ChatMessage{Id: "m1", Name: "沈括", Text: longReply})
-	sh.MarkDirty()
+	wb.Channels.SetChannelReplyingMessage(sh.App, &protocol.ChatMessage{Id: "m1", Name: "沈括", Text: longReply})
+	sh.Bump()
 	tester.Frame()
 
 	foundReply := false
@@ -152,12 +152,10 @@ func TestPaperStage3ChannelsEllipsisAndQuickSwitcherDialog(t *testing.T) {
 func TestPaperStage3ChatComposerAnchoredPopover(t *testing.T) {
 	wb, sh, _ := newSeededWorkbench(t)
 	st := wb.Projects
-	st.WithLock(func() {
-		st.Repos = []*pagesprojects.RepoEntry{{ID: "r1", Name: "demo", Path: t.TempDir()}}
-		st.ActiveRepoID = "r1"
-	})
-	sh.Navigate(string(shell.RouteProjects))
-	st.MarkDirty(sh)
+	st.Repos = []*pagesprojects.RepoEntry{{ID: "r1", Name: "demo", Path: t.TempDir()}}
+	st.ActiveRepoID = "r1"
+	sh.Navigate(string(state.RouteProjects))
+	st.Bump(sh.App)
 
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()

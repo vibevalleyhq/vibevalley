@@ -119,23 +119,6 @@ func entryField(e Entry, col string) FilterValue {
 	}
 }
 
-func documentField(d Document, col string) FilterValue {
-	switch col {
-	case "scope_kind":
-		return TextFilter(d.ScopeKind)
-	case "scope_id":
-		return TextFilter(d.ScopeID)
-	case "doc_kind":
-		return TextFilter(d.DocKind)
-	case "rev":
-		return IntFilter(d.Rev)
-	case "updated_at_ms":
-		return IntFilter(d.UpdatedAtMS)
-	default:
-		return NullFilter()
-	}
-}
-
 func signalField(row sequencedSignal, col string) FilterValue {
 	switch col {
 	case "id":
@@ -161,12 +144,6 @@ func signalField(row sequencedSignal, col string) FilterValue {
 
 // Canonical QuerySpecs for standard list operations.
 
-func specDocumentsByKind(scope, kind string) QuerySpec {
-	return NewQuerySpec().WhereEq("scope_kind", TextFilter(scope)).WhereEq("doc_kind", TextFilter(kind)).Oldest("scope_id")
-}
-func specDocumentsByScope(scope, id string) QuerySpec {
-	return NewQuerySpec().WhereEq("scope_kind", TextFilter(scope)).WhereEq("scope_id", TextFilter(id)).Oldest("doc_kind")
-}
 func specConversations() QuerySpec {
 	return NewQuerySpec().Oldest("created_at_ms").WithIDTiebreaker("id", SortAsc)
 }

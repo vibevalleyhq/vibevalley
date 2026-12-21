@@ -8,7 +8,6 @@ import (
 	"net/url"
 	"strings"
 
-	"vibevalley.dev/vibevalley/internal/env"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
@@ -19,27 +18,30 @@ func ParsePairURL(raw string) (serverURL, code string, err error) {
 	if trimmed == "" {
 		return "", "", errors.New("bridge: empty pair URL")
 	}
-	if parsed, pairErr := env.ParsePairURL(trimmed); pairErr == nil {
-		return parsed.Server, strings.ToUpper(parsed.Code), nil
-	}
 	u, err := url.Parse(trimmed)
 	if err != nil {
 		return "", "", fmt.Errorf("bridge: invalid pair URL: %w", err)
 	}
 	switch strings.ToLower(u.Scheme) {
+	case "vibevalley":
+		if !strings.EqualFold(u.Host, "pair") && !strings.EqualFold(strings.Trim(u.Path, "/"), "pair") {
+			return "", "", fmt.Errorf("bridge: unsupported vibevalley:// route %q", u.Host)
+		}
+		q := u.Query()
+		srv := strings.TrimRight(strings.TrimSpace(q.Get("url")), "/")
+		c := strings.ToUpper(strings.TrimSpace(q.Get("code")))
+		if srv == "" {
+			return "", "", errors.New("bridge: pair link missing url parameter")
+		}
+		return srv, c, nil
 	case "http", "https":
 		q := u.Query()
 		c := strings.ToUpper(strings.TrimSpace(q.Get("code")))
 		u.RawQuery = ""
 		u.Fragment = ""
-		norm, normErr := env.NormalizeServerURL(u.String())
-		if normErr != nil {
-			return "", "", fmt.Errorf("bridge: %w", normErr)
-		}
-		return norm, c, nil
+		return strings.TrimRight(u.String(), "/"), c, nil
 	default:
-		_, pairErr := env.ParsePairURL(trimmed)
-		return "", "", fmt.Errorf("bridge: %w", pairErr)
+		return "", "", fmt.Errorf("bridge: unsupported URL scheme %q", u.Scheme)
 	}
 }
 
@@ -71,7 +73,7 @@ func ExchangePairCode(
 	if err != nil {
 		return protocol.RemotePairExchangeResult{}, err
 	}
-	rep, err := rt.Call(ctx, protocol.EndpointRemotePairExchange.Op(), body)
+	rep, err := rt.Call(ctx, protocol.OpRemotePairExchange.Op(), body)
 	if err != nil {
 		return protocol.RemotePairExchangeResult{}, err
 	}
@@ -91,7 +93,7 @@ func FetchWhoami(ctx context.Context, serverURL, bearerToken string) (protocol.R
 	if err != nil {
 		return protocol.RemoteWhoami{}, err
 	}
-	rep, err := rt.Call(ctx, protocol.EndpointRemoteWhoami.Op(), nil)
+	rep, err := rt.Call(ctx, protocol.OpRemoteWhoami.Op(), nil)
 	if err != nil {
 		return protocol.RemoteWhoami{}, err
 	}

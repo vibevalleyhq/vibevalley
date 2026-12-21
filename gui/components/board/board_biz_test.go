@@ -11,6 +11,10 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
+func strPtr(s string) *string                                       { return &s }
+func int64Ptr(v int64) *int64                                       { return &v }
+func ghStatePtr(s protocol.GitHubRefState) *protocol.GitHubRefState { return &s }
+
 func assertCleanTester(t *testing.T, tt *myui.Tester) {
 	t.Helper()
 	if u := tt.Untracked(); len(u) > 0 {
@@ -105,12 +109,12 @@ func TestGitHubCardStatesAndOpenURL(t *testing.T) {
 					Url:       "https://github.com/acme/vv/pull/123",
 					Repo:      "acme/vv",
 					Number:    123,
-					Title:     new("Port board business components"),
-					State:     new(protocol.GitHubRefStateOpen),
-					Head:      new("feat/board-biz"),
-					Base:      new("main"),
-					Additions: new(int64(420)),
-					Deletions: new(int64(35)),
+					Title:     strPtr("Port board business components"),
+					State:     ghStatePtr(protocol.GitHubRefStateOpen),
+					Head:      strPtr("feat/board-biz"),
+					Base:      strPtr("main"),
+					Additions: int64Ptr(420),
+					Deletions: int64Ptr(35),
 					Checks:    &protocol.GitHubChecks{Passed: 5, Failed: 1, Pending: 2},
 				},
 				OnOpenURL: func(u string) { openedURL = u },
@@ -403,7 +407,7 @@ func TestActivityFeedActLinesReopenAndImpactPreview(t *testing.T) {
 		}},
 		{Id: "a2", Actor: protocol.ActorRefUser("alice"), CreatedAt: nowMs, Payload: protocol.IssueActivityPayload{
 			Kind:         protocol.IssueActivityPayloadKindDueAtChanged,
-			DueAtChanged: &protocol.IssueActivityTimestampChanged{To: new(nowMs)},
+			DueAtChanged: &protocol.IssueActivityTimestampChanged{To: int64Ptr(nowMs)},
 		}},
 		{Id: "a3", Actor: protocol.ActorRefUser("alice"), CreatedAt: nowMs, Payload: protocol.IssueActivityPayload{
 			Kind:         protocol.IssueActivityPayloadKindOwnerChanged,

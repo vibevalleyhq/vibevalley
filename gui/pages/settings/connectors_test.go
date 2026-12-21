@@ -3,13 +3,11 @@ package settings
 import (
 	"context"
 	"encoding/json"
-	"slices"
 	"sync"
 	"testing"
 
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
@@ -34,7 +32,7 @@ func (r *connectorRecordingTransport) Call(_ context.Context, op string, payload
 	r.bundle.Seq++
 	seq := r.bundle.Seq
 	r.mu.Unlock()
-	if op == protocol.EndpointConnectorOutboxClear.Op() {
+	if op == protocol.OpConnectorOutboxClear.Op() {
 		var input protocol.ConnectorOutboxClearInput
 		_ = json.Unmarshal(payload, &input)
 		resp, _ := json.Marshal(protocol.ConnectorOutboxClearResult{Id: input.Id})
@@ -56,9 +54,9 @@ func (r *connectorRecordingTransport) SubscribeSlices(func(protocol.SliceMask, p
 func (r *connectorRecordingTransport) lastCallFor(op string) (connectorRPCCall, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	for _, v := range slices.Backward(r.calls) {
-		if v.Op == op {
-			return v, true
+	for i := len(r.calls) - 1; i >= 0; i-- {
+		if r.calls[i].Op == op {
+			return r.calls[i], true
 		}
 	}
 	return connectorRPCCall{}, false
@@ -85,11 +83,10 @@ func TestSettingsConnectorsWeixinQRAndCanonicalIDs(t *testing.T) {
 	defer b.Close()
 	b.SetStatus(bridge.ConnReady, "")
 
-	sh := shell.NewShell(b, platform.NewHost(), false)
+	sh := state.NewApp(b, false)
 	sh.Locale = protocol.LocaleZh
 	wb := New()
-	sh.ReactiveMainView = true
-	sh.RenderMainView = func(s *shell.Shell) { wb.Render(s) }
+	sh.RouteView = func(*myui.Route) { wb.Render(sh) }
 	sh.Navigate("/settings/connectors")
 
 	tester := myui.NewTester(sh.View, 1280, 800)
@@ -113,7 +110,7 @@ func TestSettingsConnectorsWeixinQRAndCanonicalIDs(t *testing.T) {
 		t.Fatalf("click connector-login-weixin: %v", err)
 	}
 	tester.Frame()
-	call, ok := tr.lastCallFor(protocol.EndpointConnectorLogin.Op())
+	call, ok := tr.lastCallFor(protocol.OpConnectorLogin.Op())
 	if !ok {
 		t.Fatalf("expected connector.login call")
 	}
@@ -134,7 +131,7 @@ func TestSettingsConnectorsWeixinQRAndCanonicalIDs(t *testing.T) {
 			},
 		},
 	})
-	sh.MarkDirty()
+	sh.BumpSlice(protocol.SliceMaskCollab)
 	tester.Frame()
 	if _, ok := tester.Find("connector-qr-weixin"); !ok {
 		t.Fatalf("expected rendered QR image labeled connector-qr-weixin")
@@ -153,13 +150,13 @@ func TestSettingsConnectorsWeixinQRAndCanonicalIDs(t *testing.T) {
 		},
 	})
 	wb.extra.connectorVerifyCode.Set("123456")
-	sh.MarkDirty()
+	sh.BumpSlice(protocol.SliceMaskCollab)
 	tester.Frame()
 	if err := tester.Click("connector-verify-weixin"); err != nil {
 		t.Fatalf("click connector-verify-weixin: %v", err)
 	}
 	tester.Frame()
-	vCall, ok := tr.lastCallFor(protocol.EndpointConnectorVerify.Op())
+	vCall, ok := tr.lastCallFor(protocol.OpConnectorVerify.Op())
 	if !ok {
 		t.Fatalf("expected connector.verify call")
 	}
@@ -182,13 +179,13 @@ func TestSettingsConnectorsWeixinQRAndCanonicalIDs(t *testing.T) {
 			},
 		},
 	})
-	sh.MarkDirty()
+	sh.BumpSlice(protocol.SliceMaskCollab)
 	tester.Frame()
 	if err := tester.Click("connector-channel-weixin"); err != nil {
 		t.Fatalf("click connector-channel-weixin: %v", err)
 	}
 	tester.Frame()
-	chCall, ok := tr.lastCallFor(protocol.EndpointConnectorChannelSet.Op())
+	chCall, ok := tr.lastCallFor(protocol.OpConnectorChannelSet.Op())
 	if !ok {
 		t.Fatalf("expected connector.channel.set call")
 	}
@@ -201,7 +198,7 @@ func TestSettingsConnectorsWeixinQRAndCanonicalIDs(t *testing.T) {
 		t.Fatalf("click connector-logout-weixin: %v", err)
 	}
 	tester.Frame()
-	outCall, ok := tr.lastCallFor(protocol.EndpointConnectorLogout.Op())
+	outCall, ok := tr.lastCallFor(protocol.OpConnectorLogout.Op())
 	if !ok {
 		t.Fatalf("expected connector.logout call")
 	}
@@ -235,12 +232,10 @@ func TestSettingsConnectorOutboxClearAndAutoDropToggle(t *testing.T) {
 		},
 	})
 
-	sh := shell.NewShell(b, platform.NewHost(), false)
+	sh := state.NewApp(b, false)
 	wb := New()
-	sh.ReactiveMainView = true
-	sh.RenderMainView = func(s *shell.Shell) { wb.Render(s) }
-	wb.Tab = "connectors"
-	sh.Navigate(string(shell.RouteSettings))
+	sh.RouteView = func(*myui.Route) { wb.Render(sh) }
+	sh.Navigate("/settings/connectors")
 
 	tester := myui.NewTester(sh.View, 1280, 960)
 	defer tester.Close()
@@ -250,12 +245,12 @@ func TestSettingsConnectorOutboxClearAndAutoDropToggle(t *testing.T) {
 		t.Fatalf("click connector-clear-outbox-weixin: %v", err)
 	}
 	tester.Frame()
-	if _, ok := tr.lastCallFor(protocol.EndpointConnectorOutboxClear.Op()); ok {
+	if _, ok := tr.lastCallFor(protocol.OpConnectorOutboxClear.Op()); ok {
 		t.Fatal("clear sent before confirmation")
 	}
 	tester.Key(0, myui.KeyEscape)
 	tester.Frame()
-	if _, ok := tr.lastCallFor(protocol.EndpointConnectorOutboxClear.Op()); ok {
+	if _, ok := tr.lastCallFor(protocol.OpConnectorOutboxClear.Op()); ok {
 		t.Fatal("clear sent after cancel")
 	}
 	if err := tester.Click("connector-clear-outbox-weixin"); err != nil {
@@ -266,7 +261,7 @@ func TestSettingsConnectorOutboxClearAndAutoDropToggle(t *testing.T) {
 		t.Fatalf("confirm clear: %v", err)
 	}
 	tester.Frame()
-	clearCall, ok := tr.lastCallFor(protocol.EndpointConnectorOutboxClear.Op())
+	clearCall, ok := tr.lastCallFor(protocol.OpConnectorOutboxClear.Op())
 	if !ok {
 		t.Fatalf("expected connector.outbox.clear RPC")
 	}
@@ -279,7 +274,7 @@ func TestSettingsConnectorOutboxClearAndAutoDropToggle(t *testing.T) {
 		t.Fatalf("click connector-outbox-auto-drop-toggle: %v", err)
 	}
 	tester.Frame()
-	updCall, ok := tr.lastCallFor(protocol.EndpointSettingUpdate.Op())
+	updCall, ok := tr.lastCallFor(protocol.OpSettingUpdate.Op())
 	if !ok {
 		t.Fatalf("expected setting.update RPC on auto-drop toggle")
 	}

@@ -73,7 +73,7 @@ func (v formulaVal) asNumber() (float64, error) {
 		}
 		n, err := strconv.ParseFloat(t, 64)
 		if err != nil {
-			return 0, invalidInputErr("non-numeric text: "+v.text, nil)
+			return 0, invalidInputErr(fmt.Sprintf("non-numeric text: %s", v.text), nil)
 		}
 		return n, nil
 	case formulaValList:

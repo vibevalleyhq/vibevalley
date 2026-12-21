@@ -21,7 +21,7 @@ VibeValley 是单人本机运行的 AI 版 [Linear](https://linear.app)（类似
 
 | 概念 | 代码 | 定义 |
 |---|---|---|
-| Host / Space | `Config.Home` / `WorkRoot`、`SpaceState` | 本机共享家目录 / 独立工作空间（含并发上限 6、`repos/`、`worktrees/`） |
+| Host / Space | `Config.Home` / `WorkRoot`、6 路切片 `SliceBundle` | 本机共享家目录 / 独立工作空间（含并发上限 6、`repos/`、`worktrees/`） |
 | 主助手 / 队友 | `Orchestrator` / `Agent` | 统筹拆单派活的 agent / 可派活角色（环境、模型、人设、技能、MCP） |
 | 环境 / 执行器 | `RuntimeInfo` / `pkg/oar` | 本机编码 agent 程序（oar 驱动）/ 将角色装配为 oar 参数并启会话 |
 | 逻辑项目 / 代码库 | `Project` / `Repository`（原简称 `Repo`） | `Project` 是纯逻辑工作区容器（零磁盘 IO，关联 `0..N` 个 `Repository`）；`Repository` 是可选的 Git/目录载体（按需懒加载 Git 与文件树） |

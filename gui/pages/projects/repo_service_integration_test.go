@@ -49,15 +49,15 @@ func TestWorkspaceRepoServiceHydratesOnFocusAndSharesAcrossSessions(t *testing.T
 	repo.Layout.OpenChatSession("sess-2", "vivian", dir, new("Second"))
 	pg.Repos = []*RepoEntry{repo}
 	pg.ActiveRepoID = repo.ID
-	pg.RightPaneOpen = false // Even with the right pane closed, focusing the workspace hydrates changes.
+	pg.SetRightPaneOpen(false) // Even with the right pane closed, focusing the workspace hydrates changes.
 
 	pg.focusWorkspaceRepo(nil, repo)
 
 	if got, want := pg.FocusedRepoDir(), workspace.CanonicalRepoDir(dir); got != want {
 		t.Fatalf("FocusedRepoDir = %q, want %q", got, want)
 	}
-	if !repo.GitLoaded || !repo.TreeLoaded {
-		t.Fatalf("expected focused workspace hydrated even when RightPaneOpen=false: git=%v tree=%v", repo.GitLoaded, repo.TreeLoaded)
+	if !repo.DiskReady() {
+		t.Fatalf("expected focused workspace hydrated even when RightPaneOpen=false: diskStatus=%+v", repo.DiskStatus)
 	}
 	if len(repo.Changes) != 1 || repo.Changes[0].Path != "README.md" {
 		t.Fatalf("expected README.md change detected on focus, got %+v", repo.Changes)

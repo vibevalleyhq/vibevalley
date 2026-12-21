@@ -10,13 +10,13 @@ import (
 	"vibevalley.dev/vibevalley/pkg/db"
 )
 
-// MemoryService provides dual-backend persistence for agent memory rows (`memory`).
-type MemoryService struct {
+// MemoryRepo provides dual-backend persistence for agent memory rows (`memory`).
+type MemoryRepo struct {
 	db *Database
 }
 
-func newMemoryService(d *Database) *MemoryService {
-	return &MemoryService{db: d}
+func newMemoryRepo(d *Database) *MemoryRepo {
+	return &MemoryRepo{db: d}
 }
 
 type memoryRow struct {
@@ -107,7 +107,7 @@ func sqliteMemoriesToProtocol(rows []sqlitegen.Memory) ([]protocol.Memory, error
 	return memoryRowsToProtocol(raw)
 }
 
-func memoryInsertOn(ctx context.Context, exec db.Executor, entry NewMemory, kind protocol.MemoryKind) error {
+func memoryInsertImpl(ctx context.Context, exec db.Executor, entry NewMemory, kind protocol.MemoryKind) error {
 	return sqliteQ(exec).MemoryInsert(ctx, sqlitegen.MemoryInsertParams{
 		ID:         entry.ID,
 		Agent:      entry.Agent,
@@ -124,7 +124,7 @@ func memoryInsertOn(ctx context.Context, exec db.Executor, entry NewMemory, kind
 	})
 }
 
-func listMemoryOn(ctx context.Context, exec db.Executor, agent string, activeOnly bool) ([]protocol.Memory, error) {
+func listMemoryImpl(ctx context.Context, exec db.Executor, agent string, activeOnly bool) ([]protocol.Memory, error) {
 	var (
 		rows []sqlitegen.Memory
 		err  error
@@ -140,7 +140,7 @@ func listMemoryOn(ctx context.Context, exec db.Executor, agent string, activeOnl
 	return sqliteMemoriesToProtocol(rows)
 }
 
-func listActiveScopeOn(ctx context.Context, exec db.Executor, agent string, kind protocol.MemoryKind, scope string, repo *string) ([]protocol.Memory, error) {
+func listActiveScopeImpl(ctx context.Context, exec db.Executor, agent string, kind protocol.MemoryKind, scope string, repo *string) ([]protocol.Memory, error) {
 	var hasRepo int64
 	if repo != nil {
 		hasRepo = 1
@@ -158,7 +158,7 @@ func listActiveScopeOn(ctx context.Context, exec db.Executor, agent string, kind
 	return sqliteMemoriesToProtocol(rows)
 }
 
-func markReplacedByOn(ctx context.Context, exec db.Executor, ids []string, replacedBy string, at int64) (int64, error) {
+func markReplacedByImpl(ctx context.Context, exec db.Executor, ids []string, replacedBy string, at int64) (int64, error) {
 	if len(ids) == 0 {
 		return 0, nil
 	}
@@ -180,7 +180,7 @@ func markReplacedByOn(ctx context.Context, exec db.Executor, ids []string, repla
 	return affected, nil
 }
 
-func (s *MemoryService) Get(ctx context.Context, id string) (*protocol.Memory, error) {
+func (s *MemoryRepo) Get(ctx context.Context, id string) (*protocol.Memory, error) {
 	exec := s.db.reader()
 	var (
 		row memoryRow
@@ -204,19 +204,11 @@ func (s *MemoryService) Get(ctx context.Context, id string) (*protocol.Memory, e
 	return &m, nil
 }
 
-func (s *MemoryService) List(ctx context.Context, agent string) ([]protocol.Memory, error) {
-	return listMemoryOn(ctx, s.db.reader(), agent, true)
+func (s *MemoryRepo) List(ctx context.Context, agent string) ([]protocol.Memory, error) {
+	return listMemoryImpl(ctx, s.db.reader(), agent, true)
 }
 
-func (s *MemoryService) ListAll(ctx context.Context, agent string) ([]protocol.Memory, error) {
-	return listMemoryOn(ctx, s.db.reader(), agent, false)
-}
-
-func (s *MemoryService) ListInTx(ctx context.Context, tx *db.Tx, agent string) ([]protocol.Memory, error) {
-	return listMemoryOn(ctx, tx, agent, true)
-}
-
-func (s *MemoryService) ListAllActive(ctx context.Context) ([]protocol.Memory, error) {
+func (s *MemoryRepo) ListAllActive(ctx context.Context) ([]protocol.Memory, error) {
 	exec := s.db.reader()
 	rows, err := sqliteQ(exec).MemoryListAllActive(ctx)
 	if err != nil {
@@ -225,84 +217,82 @@ func (s *MemoryService) ListAllActive(ctx context.Context) ([]protocol.Memory, e
 	return sqliteMemoriesToProtocol(rows)
 }
 
-func (s *MemoryService) ListFarmProfiles(ctx context.Context) ([]protocol.Memory, error) {
-	exec := s.db.reader()
-	rows, err := sqliteQ(exec).MemoryListFarmProfiles(ctx)
-	if err != nil {
-		return nil, wrapErr("memory.list_farm_profiles", err)
-	}
-	return sqliteMemoriesToProtocol(rows)
-}
+var memoryDirtyStamps = []protocol.DomainStampKind{protocol.StampMemory}
 
 // InsertSuperseding atomically inserts entry and marks any overlapping active memory in the same scope
 // with replaced_by = entry.ID inside a single write transaction.
-func (s *MemoryService) InsertSuperseding(ctx context.Context, entry NewMemory, overlaps func(protocol.Memory) bool) ([]string, error) {
-	res, _, err := db.RunTx(ctx, s.db.Pool(), func(tx *db.Tx) ([]string, error) {
-		candidates, err := listActiveScopeOn(ctx, tx, entry.Agent, entry.Kind, entry.Scope, entry.Repo)
+func (s *MemoryRepo) InsertSuperseding(ctx context.Context, entry NewMemory, overlaps func(protocol.Memory) bool) ([]string, error) {
+	var superseded []string
+	err := s.db.WriteTx(ctx, protocol.SliceMaskOps, memoryDirtyStamps, func(tx *db.Tx) error {
+		candidates, err := listActiveScopeImpl(ctx, tx, entry.Agent, entry.Kind, entry.Scope, entry.Repo)
 		if err != nil {
-			return nil, err
+			return err
 		}
-		var superseded []string
+		superseded = nil
 		for _, c := range candidates {
 			if overlaps != nil && overlaps(c) {
 				superseded = append(superseded, c.Id)
 			}
 		}
-		if err := memoryInsertOn(ctx, tx, entry, entry.Kind); err != nil {
-			return nil, wrapErr("memory.insert", err)
+		if err := memoryInsertImpl(ctx, tx, entry, entry.Kind); err != nil {
+			return wrapErr("memory.insert", err)
 		}
 		if len(superseded) > 0 {
-			if _, err := markReplacedByOn(ctx, tx, superseded, entry.ID, entry.CreatedAt); err != nil {
-				return nil, err
+			if _, err := markReplacedByImpl(ctx, tx, superseded, entry.ID, entry.CreatedAt); err != nil {
+				return err
 			}
 		}
-		return superseded, nil
+		return nil
 	})
-	return res, err
+	return superseded, err
 }
 
 // RewriteAgentNotes atomically replaces all non-user notes for agent with notes.
-func (s *MemoryService) RewriteAgentNotes(ctx context.Context, agent string, notes []NewMemory) (int, error) {
-	res, _, err := db.RunTx(ctx, s.db.Pool(), func(tx *db.Tx) (int, error) {
-		var err error = sqliteQ(tx).MemoryDeleteNonUserNotes(ctx, agent)
-		if err != nil {
-			return 0, wrapErr("memory.delete_agent_notes", err)
+func (s *MemoryRepo) RewriteAgentNotes(ctx context.Context, agent string, notes []NewMemory) (int, error) {
+	err := s.db.WriteTx(ctx, protocol.SliceMaskOps, memoryDirtyStamps, func(tx *db.Tx) error {
+		if err := sqliteQ(tx).MemoryDeleteNonUserNotes(ctx, agent); err != nil {
+			return wrapErr("memory.delete_agent_notes", err)
 		}
 		for _, e := range notes {
-			if err := memoryInsertOn(ctx, tx, e, e.Kind); err != nil {
-				return 0, wrapErr("memory.insert_many", err)
+			if err := memoryInsertImpl(ctx, tx, e, e.Kind); err != nil {
+				return wrapErr("memory.insert_many", err)
 			}
 		}
-		return len(notes), nil
+		return nil
 	})
-	return res, err
+	if err != nil {
+		return 0, err
+	}
+	return len(notes), nil
 }
 
-func (s *MemoryService) RecordRecalled(ctx context.Context, ids []string, at int64) (int64, error) {
+func (s *MemoryRepo) RecordRecalled(ctx context.Context, ids []string, at int64) (int64, error) {
 	if len(ids) == 0 {
 		return 0, nil
 	}
-	exec := s.db.writer()
 	var affected int64
 	chunkSize := MaxSQLBindParams - 4
 	recAt := sql.NullInt64{Int64: at, Valid: true}
-	for start := 0; start < len(ids); start += chunkSize {
-		end := min(start+chunkSize, len(ids))
-		n, err := sqliteQ(exec).MemoryRecordRecalled(ctx, sqlitegen.MemoryRecordRecalledParams{
-			RecalledAt: recAt,
-			Ids:        ids[start:end],
-		})
-		if err != nil {
-			return affected, wrapErr("memory.record_recalled", err)
+	err := s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
+		for start := 0; start < len(ids); start += chunkSize {
+			end := min(start+chunkSize, len(ids))
+			n, err := sqliteQ(tx).MemoryRecordRecalled(ctx, sqlitegen.MemoryRecordRecalledParams{
+				RecalledAt: recAt,
+				Ids:        ids[start:end],
+			})
+			if err != nil {
+				return wrapErr("memory.record_recalled", err)
+			}
+			affected += n
 		}
-		affected += n
-	}
-	return affected, nil
+		return nil
+	})
+	return affected, err
 }
 
 // Search searches active memories for agent using SQLite FTS5 (`memory_fts`) or PostgreSQL
 // trigram GIN (`memory_text_trgm_idx`) with exact case-insensitive substring fallback.
-func (s *MemoryService) Search(ctx context.Context, agent, text string, limit int64) ([]protocol.Memory, error) {
+func (s *MemoryRepo) Search(ctx context.Context, agent, text string, limit int64) ([]protocol.Memory, error) {
 	trimmed := strings.TrimSpace(text)
 	if trimmed == "" || limit <= 0 {
 		return nil, nil
@@ -331,51 +321,21 @@ func (s *MemoryService) Search(ctx context.Context, agent, text string, limit in
 	return sqliteMemoriesToProtocol(rows)
 }
 
-func (s *MemoryService) Delete(ctx context.Context, agent, id string) (int64, error) {
-	exec := s.db.writer()
-	var (
-		n   int64
-		err error
-	)
-	n, err = sqliteQ(exec).MemoryDelete(ctx, sqlitegen.MemoryDeleteParams{
-		Agent: agent,
-		ID:    id,
-	})
-	return n, wrapErr("memory.delete", err)
-}
-
-func (s *MemoryService) DeleteManyInTx(ctx context.Context, tx *db.Tx, agent string, ids []string) (int64, error) {
-	if len(ids) == 0 {
-		return 0, nil
-	}
-	var total int64
-	for start := 0; start < len(ids); start += defaultInChunkSize {
-		end := min(start+defaultInChunkSize, len(ids))
-		n, err := sqliteQ(tx).MemoryDeleteMany(ctx, sqlitegen.MemoryDeleteManyParams{
+func (s *MemoryRepo) Delete(ctx context.Context, agent, id string) (int64, error) {
+	var n int64
+	err := s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
+		deleted, err := sqliteQ(tx).MemoryDelete(ctx, sqlitegen.MemoryDeleteParams{
 			Agent: agent,
-			Ids:   ids[start:end],
+			ID:    id,
 		})
 		if err != nil {
-			return total, wrapErr("delete scoped chunked memory", err)
+			return wrapErr("memory.delete", err)
 		}
-		total += n
-	}
-	return total, nil
-}
-
-func (s *MemoryService) UpsertIssueMemoryInTx(ctx context.Context, tx *db.Tx, entry NewMemory) error {
-	var err error = sqliteQ(tx).MemoryUpsertIssue(ctx, sqlitegen.MemoryUpsertIssueParams{
-		ID:         entry.ID,
-		Agent:      entry.Agent,
-		Scope:      entry.Scope,
-		Title:      nullString(entry.Title),
-		Body:       entry.Body,
-		Repo:       nullString(entry.Repo),
-		Session:    nullString(entry.Session),
-		Author:     string(entry.Author),
-		Importance: entry.Importance,
-		CreatedAt:  entry.CreatedAt,
-		UpdatedAt:  entry.CreatedAt,
+		n = deleted
+		if deleted > 0 {
+			s.db.markTxDirty(tx, protocol.SliceMaskOps, protocol.StampMemory)
+		}
+		return nil
 	})
-	return wrapErr("memory.upsert_issue_memory", err)
+	return n, err
 }

@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"math"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -12,7 +11,7 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	bizboard "vibevalley.dev/vibevalley/gui/components/board"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
@@ -90,42 +89,38 @@ func LaneStats(issues []protocol.Issue, status protocol.IssueStatus) (total int,
 }
 
 // LaneRuleTooltip formats the flow rule tooltip with total and blocked counts for a Kanban lane (#007).
-func LaneRuleTooltip(s *shell.Shell, status protocol.IssueStatus, total, blocked int) string {
+func LaneRuleTooltip(s *state.App, status protocol.IssueStatus, total, blocked int) string {
 	var rule string
 	switch status {
 	case protocol.IssueStatusBacklog:
-		rule = s.Text("需求池：待细化或排期的想法与工单，拖拽到「待办」即可进入开发队列", "Backlog: unscheduled ideas. Drag to Todo when ready.")
+		rule = uxText(s, "需求池：待细化或排期的想法与工单，拖拽到「待办」即可进入开发队列", "Backlog: unscheduled ideas. Drag to Todo when ready.")
 	case protocol.IssueStatusTodo:
-		rule = s.Text("待办队列：已明确验收标准，随时可派发给 Agent 或在 Projects 开工", "Todo: refined issues ready to dispatch or start in Projects.")
+		rule = uxText(s, "待办队列：已明确验收标准，随时可派发给 Agent 或在 Projects 开工", "Todo: refined issues ready to dispatch or start in Projects.")
 	case protocol.IssueStatusInProgress:
-		rule = s.Text("进行中（建议 WIP <= 5）：正在开发或由 Agent 执行中，完成后流转至「待验收」", "In Progress (WIP <= 5): active work moving to In Review.")
+		rule = uxText(s, "进行中（建议 WIP <= 5）：正在开发或由 Agent 执行中，完成后流转至「待验收」", "In Progress (WIP <= 5): active work moving to In Review.")
 	case protocol.IssueStatusInReview:
-		rule = s.Text("待验收：等待人工检查 Diff、测试证据并点击「通过验收」或「要求修改」", "In Review: awaiting human review to Accept or Request Changes.")
+		rule = uxText(s, "待验收：等待人工检查 Diff、测试证据并点击「通过验收」或「要求修改」", "In Review: awaiting human review to Accept or Request Changes.")
 	case protocol.IssueStatusDone:
-		rule = s.Text("已完成：验收通过的交付成果，将纳入晨间简报与交付复盘统计", "Done: accepted deliveries included in Digest and Retro.")
+		rule = uxText(s, "已完成：验收通过的交付成果，将纳入晨间简报与交付复盘统计", "Done: accepted deliveries included in Digest and Retro.")
 	case protocol.IssueStatusCanceled:
-		rule = s.Text("已取消：不再推进的工单，支持 Cmd+Z 或撤销恢复原列", "Canceled: stopped work. Supports Cmd+Z or Undo toast.")
+		rule = uxText(s, "已取消：不再推进的工单，支持 Cmd+Z 或撤销恢复原列", "Canceled: stopped work. Supports Cmd+Z or Undo toast.")
 	default:
 		rule = string(status)
 	}
 	if blocked > 0 {
-		return fmt.Sprintf("%s (%s: %d, %s: %d)", rule, s.Text("总数", "Total"), total, s.Text("阻塞", "Blocked"), blocked)
+		return fmt.Sprintf("%s (%s: %d, %s: %d)", rule, uxText(s, "总数", "Total"), total, uxText(s, "阻塞", "Blocked"), blocked)
 	}
-	return fmt.Sprintf("%s (%s: %d)", rule, s.Text("总数", "Total"), total)
+	return fmt.Sprintf("%s (%s: %d)", rule, uxText(s, "总数", "Total"), total)
 }
 
 func (pg *Page) isBoardIssueFocused(id protocol.IssueId) bool {
 	if id == "" {
 		return false
 	}
-	ex := pg.boardState()
-	pg.extraMu.Lock()
-	focused := ex.kb.FocusedID
-	pg.extraMu.Unlock()
-	return focused == id
+	return pg.ensureExtra().kb.FocusedID == id
 }
 
-func renderBoardDropGhost(s *shell.Shell, p design.Palette, col boardStatusColumn, dragged protocol.Issue) {
+func renderBoardDropGhost(s *state.App, p design.Palette, col boardStatusColumn, dragged protocol.Issue) {
 	bizboard.DropGhost(p, bizboard.DropGhostProps{
 		StatusKey:   string(col.Status),
 		ColumnTitle: boardColumnTitle(s, col),
@@ -137,7 +132,7 @@ func renderBoardDropGhost(s *shell.Shell, p design.Palette, col boardStatusColum
 	})
 }
 
-func (pg *Page) renderBoardKanbanPersistent(s *shell.Shell, p design.Palette, ex *boardUIState, hideClosed bool) {
+func (pg *Page) renderBoardKanbanPersistent(s *state.App, p design.Palette, ex *boardExtraState, hideClosed bool) {
 	visibleCols := boardColumns
 	if hideClosed {
 		visibleCols = boardColumns[:4]
@@ -192,10 +187,10 @@ func (pg *Page) renderBoardKanbanPersistent(s *shell.Shell, p design.Palette, ex
 									style.Padding(10),
 									style.Gap(6),
 								).
-								OnDragOver(func(_ boardCardDrag, over bool) {
+								OnDragOver(func(_ bizboard.CardDrag, over bool) {
 									pg.setBoardPointerHoverLane(s, colStatus, over)
 								}).
-								OnDrop(func(d boardCardDrag, _ myui.Point) {
+								OnDrop(func(d bizboard.CardDrag, _ myui.Point) {
 									pg.clearBoardPointerDrag(s)
 									pg.MoveOrPlaceIssue(s, d.ID, protocol.IssueStatus(d.From), colStatus, "")
 								}).
@@ -213,7 +208,7 @@ func (pg *Page) renderBoardKanbanPersistent(s *shell.Shell, p design.Palette, ex
 		myui.Show(func() bool { return scroll.MaxX() > 0 }, func() {
 			myui.Row().Style(style.Width(style.Fill), style.NoShrink(true), style.PaddingX(boardPadX), style.PaddingBottom(6), style.Align(style.Center)).Children(func() {
 				myui.Show(func() bool { return scroll.X() > 0 }, func() {
-					design.ActionButtonWithIcon("back", s.Text("返回首列", "First column"), design.ButtonSecondary, p).Label("board-first-column").OnClick(func() { scroll.ScrollTo(0, 0) })
+					design.ActionButton(uxText(s, "← 返回首列", "← First column"), design.ButtonSecondary, p).Label("board-first-column").OnClick(func() { scroll.ScrollTo(0, 0) })
 				})
 				myui.Box().Style(style.Grow(1))
 				myui.DynamicOn(func() int { return int(math.Ceil(float64((scroll.MaxX() - scroll.X()) / (laneWidth + boardLaneGap)))) }, func(count int) {
@@ -236,17 +231,15 @@ func (pg *Page) renderBoardKanbanPersistent(s *shell.Shell, p design.Palette, ex
 	})
 }
 
-func (pg *Page) renderBoardKanbanLaneHeader(s *shell.Shell, p design.Palette, col boardStatusColumn, snap boardRenderSnap) {
+func (pg *Page) renderBoardKanbanLaneHeader(s *state.App, p design.Palette, col boardStatusColumn, snap boardRenderSnap) {
 	colStatus := col.Status
 	filtered, _ := pg.effectiveBoardSnap(s, snap.board)
-	ex := pg.boardState()
-	pg.extraMu.Lock()
-	ext := ensureBoardExtLocked(ex)
-	ps := ensureBoardParityLocked(ex)
-	cfg := ext.displayConfig
+	ex := pg.ensureExtra()
+	ext := ensureBoardExt(ex)
+	ps := ensureBoardParity(ex)
+	cfg := pg.DisplayConfig()
 	pulse := ext.pulseFilter
 	look := ps.look
-	pg.extraMu.Unlock()
 	filtered = applyDisplayFilters(filtered, cfg, pulse, time.Now().UnixMilli())
 	filtered = applyBoardLookFiltersAndOrder(filtered, look)
 	total, blocked := LaneStats(filtered, colStatus)
@@ -262,11 +255,11 @@ func (pg *Page) renderBoardKanbanLaneHeader(s *shell.Shell, p design.Palette, co
 				bizboard.StatusMark(string(colStatus), 14, p)
 				design.EllipsisText(boardColumnTitle(s, col),
 					design.FontSans(), style.FontSize(12), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Ink))
-				design.CountPill(strconv.Itoa(displayTotal), false, p)
+				design.CountPill(fmt.Sprintf("%d", displayTotal), false, p)
 				if blocked > 0 {
 					myui.Row().
 						Label("board-lane-blocked-"+string(colStatus)).
-						Tooltip(s.Text(fmt.Sprintf("%d 个工单处于阻塞或卡住状态", blocked), fmt.Sprintf("%d blocked or stuck issues", blocked))).
+						Tooltip(uxText(s, fmt.Sprintf("%d 个工单处于阻塞或卡住状态", blocked), fmt.Sprintf("%d blocked or stuck issues", blocked))).
 						Style(style.NoShrink(true), style.Align(style.Center), style.Gap(3), style.Height(18), style.PaddingX(5),
 							style.Radius(design.DefaultRadii.Full), style.Background(p.BadSoft), style.BorderWidth(1), style.BorderColor(p.Berry.Alpha(0.35))).
 						Children(func() {
@@ -287,7 +280,7 @@ func (pg *Page) renderBoardKanbanLaneHeader(s *shell.Shell, p design.Palette, co
 				return
 			}
 			if colStatus != protocol.IssueStatusCanceled && len(snap.board.Issues) > 0 && !pg.CreateOpen() {
-				design.IconButton("add", s.Text("在此列新建工单", "New issue in "+col.EnLabel), false, p).
+				design.IconButton("add", uxText(s, "在此列新建工单", "New issue in "+col.EnLabel), false, p).
 					Key("board-lane-add-" + string(colStatus)).
 					OnClick(func() { pg.TriggerNewIssueInLane(s, colStatus) })
 			}
@@ -295,22 +288,20 @@ func (pg *Page) renderBoardKanbanLaneHeader(s *shell.Shell, p design.Palette, co
 }
 
 func (pg *Page) buildBoardKanbanLaneRows(
-	s *shell.Shell,
-	ex *boardUIState,
+	s *state.App,
+	ex *boardExtraState,
 	col boardStatusColumn,
 	visibleCols []boardStatusColumn,
 ) []boardLaneRow {
 	snap := pg.snapshotBoardRender(s, ex)
 	colStatus := col.Status
 	effectiveFiltered, effectiveByID := pg.effectiveBoardSnap(s, snap.board)
-	pg.extraMu.Lock()
-	ext := ensureBoardExtLocked(ex)
-	ps := ensureBoardParityLocked(ex)
-	cfg := ext.displayConfig
+	ext := ensureBoardExt(ex)
+	ps := ensureBoardParity(ex)
+	cfg := pg.DisplayConfig()
 	pulse := ext.pulseFilter
 	look := ps.look
 	showOlder := ps.showOlderClosed[colStatus]
-	pg.extraMu.Unlock()
 
 	pointerDragActive := snap.drag.Pointer && snap.drag.Phase != DragIdle
 	pointerDragID := snap.drag.IssueID
@@ -454,9 +445,9 @@ func (pg *Page) buildBoardKanbanLaneRows(
 }
 
 func (pg *Page) renderBoardKanbanLaneList(
-	s *shell.Shell,
+	s *state.App,
 	p design.Palette,
-	ex *boardUIState,
+	ex *boardExtraState,
 	col boardStatusColumn,
 	visibleCols []boardStatusColumn,
 ) {
@@ -473,7 +464,7 @@ func (pg *Page) renderBoardKanbanLaneList(
 		myui.Box().Style(style.Width(style.Percent(100)), style.PaddingBottom(r.cardGap)).Children(func() {
 			switch r.kind {
 			case boardLaneRowFiltered:
-				design.Text(s.Text(fmt.Sprintf("本列无匹配，已隐藏 %d 张", r.hidden), fmt.Sprintf("No matches · %d hidden", r.hidden)), design.RoleMuted, p, style.PaddingY(16), style.PaddingX(8)).Label("board-filtered-" + string(colStatus))
+				design.Text(uxText(s, fmt.Sprintf("本列无匹配，已隐藏 %d 张", r.hidden), fmt.Sprintf("No matches · %d hidden", r.hidden)), design.RoleMuted, p, style.PaddingY(16), style.PaddingX(8)).Label("board-filtered-" + string(colStatus))
 			case boardLaneRowEmptyPrimary:
 				design.Text(locales.BoardLaneEmpty(boardColumnTitle(s, col)), design.RoleMuted, p, style.Padding(12))
 			case boardLaneRowEmptyMinimal:
@@ -492,10 +483,8 @@ func (pg *Page) renderBoardKanbanLaneList(
 				var onClick func()
 				if r.canToggle {
 					onClick = func() {
-						pg.extraMu.Lock()
-						pSt := ensureBoardParityLocked(ex)
+						pSt := ensureBoardParity(ex)
 						pSt.showOlderClosed[colStatus] = !pSt.showOlderClosed[colStatus]
-						pg.extraMu.Unlock()
 						ex.bumpChrome(s)
 					}
 				}
@@ -514,7 +503,7 @@ func (pg *Page) renderBoardKanbanLaneList(
 			style.MinHeight(0),
 			style.Width(style.Percent(100)),
 		)
-	laneList.TrackScroll(s.ScrollState("board:lane:" + string(colStatus)))
+	laneList.Element.TrackScroll(s.ScrollState("board:lane:" + string(colStatus)))
 }
 
 func projectActionLabel(iss protocol.Issue) string {
@@ -525,7 +514,7 @@ func projectActionLabel(iss protocol.Issue) string {
 }
 
 func (pg *Page) renderBoardIssueCard(
-	s *shell.Shell,
+	s *state.App,
 	p design.Palette,
 	board *protocol.BoardSlice,
 	iss protocol.Issue,
@@ -591,10 +580,7 @@ func (pg *Page) renderBoardIssueCard(
 		cardLane == protocol.IssueStatusTodo ||
 		cardLane == protocol.IssueStatusInProgress
 	issCopy := iss
-	ex := pg.boardState()
-	pg.extraMu.Lock()
-	look := ensureBoardParityLocked(ex).look
-	pg.extraMu.Unlock()
+	look := ensureBoardParity(pg.ensureExtra()).look
 
 	cardNum := iss.Number
 	if !look.Fields.Shown("number") {
@@ -665,29 +651,20 @@ func (pg *Page) renderBoardIssueCard(
 	})
 }
 
-func (pg *Page) renderBoardKanbanGrouped(s *shell.Shell, p design.Palette, ex *boardUIState, groupBy string) {
+func (pg *Page) renderBoardKanbanGrouped(s *state.App, p design.Palette, ex *boardExtraState, groupBy string) {
 	computeGroups := func() (boardRenderSnap, map[protocol.IssueId]protocol.Issue, []boardIssueGroup) {
 		snap := pg.snapshotBoardRender(s, ex)
 		effectiveFiltered, effectiveByID := pg.effectiveBoardSnap(s, snap.board)
-		pg.extraMu.Lock()
-		ext := ensureBoardExtLocked(ex)
-		ps := ensureBoardParityLocked(ex)
-		cfg := ext.displayConfig
-		pulse := ext.pulseFilter
-		look := ps.look
-		pg.extraMu.Unlock()
-		effectiveFiltered = applyDisplayFilters(effectiveFiltered, cfg, pulse, time.Now().UnixMilli())
-		effectiveFiltered = applyBoardLookFiltersAndOrder(effectiveFiltered, look)
+		ext := ensureBoardExt(ex)
+		ps := ensureBoardParity(ex)
+		effectiveFiltered = applyDisplayFilters(effectiveFiltered, pg.DisplayConfig(), ext.pulseFilter, time.Now().UnixMilli())
+		effectiveFiltered = applyBoardLookFiltersAndOrder(effectiveFiltered, ps.look)
 		return snap, effectiveByID, groupBoardIssues(s, effectiveFiltered, groupBy)
 	}
-	groupKeysMemo := myui.NewMemoFunc(func() []string {
+	groupsMemo := myui.NewMemoFunc(func() []boardIssueGroup {
 		_, _, groups := computeGroups()
-		keys := make([]string, len(groups))
-		for i, grp := range groups {
-			keys[i] = grp.Key
-		}
-		return keys
-	}, slices.Equal)
+		return groups
+	}, nil)
 
 	myui.Box().
 		Label("board-kanban-grouped").
@@ -704,7 +681,10 @@ func (pg *Page) renderBoardKanbanGrouped(s *shell.Shell, p design.Palette, ex *b
 			myui.Row().
 				Style(style.Height(style.Percent(100)), style.MinHeight(0), style.Gap(boardLaneGap), style.Align(style.Stretch)).
 				Children(func() {
-					myui.For(groupKeysMemo, func(k string) string { return k }, func(groupKey string) {
+					myui.ForStore(groupsMemo, func(g boardIssueGroup) string { return g.Key }, func(grpStore *myui.Store[boardIssueGroup]) {
+						groupKey := grpStore.Peek().Key
+						titleSig := grpStore.Select(func(g *boardIssueGroup) string { return g.Title })
+						countSig := grpStore.Select(func(g *boardIssueGroup) int { return len(g.Issues) })
 						myui.Column().
 							Label("board-group-col-"+groupKey).
 							Style(
@@ -720,31 +700,17 @@ func (pg *Page) renderBoardKanbanGrouped(s *shell.Shell, p design.Palette, ex *b
 							).
 							Children(func() {
 								myui.Dynamic(func() {
-									_, _, groups := computeGroups()
-									var title string
-									var count int
-									for _, grp := range groups {
-										if grp.Key == groupKey {
-											title = grp.Title
-											count = len(grp.Issues)
-											break
-										}
-									}
+									title := titleSig.Get()
+									count := countSig.Get()
 									myui.Row().Style(style.Height(24), style.PaddingX(4), style.Align(style.Center), style.Gap(6)).Children(func() {
 										design.EllipsisText(title, design.FontSans(), style.FontSize(12), style.FontWeight(design.FontWeightMedium), style.TextColor(p.Ink))
-										design.CountPill(strconv.Itoa(count), false, p)
+										design.CountPill(fmt.Sprintf("%d", count), false, p)
 									})
 								})
 								groupSV := design.ScrollContainer(p, func() {
 									myui.Dynamic(func() {
-										snap, effectiveByID, groups := computeGroups()
-										var issues []protocol.Issue
-										for _, grp := range groups {
-											if grp.Key == groupKey {
-												issues = grp.Issues
-												break
-											}
-										}
+										snap, effectiveByID, _ := computeGroups()
+										issues := grpStore.Get().Issues
 										myui.Column().Style(style.Gap(8), style.Width(style.Percent(100))).Children(func() {
 											for _, iss := range issues {
 												pg.renderBoardIssueCard(
@@ -761,152 +727,4 @@ func (pg *Page) renderBoardKanbanGrouped(s *shell.Shell, p design.Palette, ex *b
 					})
 				})
 		})
-}
-
-type boardLaneRowSig struct {
-	key           string
-	kind          boardLaneRowKind
-	cardGap       float32
-	selected      bool
-	isDragging    bool
-	hidden        int
-	totalHint     string
-	canToggle     bool
-	draggedID     protocol.IssueId
-	issueID       protocol.IssueId
-	issueNum      int64
-	issueStatus   protocol.IssueStatus
-	issueTitle    string
-	issuePriority protocol.Priority
-	issueStage    protocol.IssueStageKind
-	issueRepo     string
-	parentNum     int64
-	blockerLabel  string
-	blockerCount  int
-	ownerID       string
-	ownerKind     string
-	dateLabel     string
-	previewLabel  string
-	progressDone  int
-	progressTotal int
-	tagsCount     int
-	tagsFirst     string
-	density       string
-	fieldsMask    uint16
-}
-
-func boardLookFieldsMask(fields bizboard.IssueFieldVisibility) uint16 {
-	var m uint16
-	for i, k := range bizboard.IssueFieldKeys {
-		if fields.Shown(k) {
-			m |= 1 << uint(i)
-		}
-	}
-	return m
-}
-
-func buildIssueRowSig(
-	iss protocol.Issue,
-	board *protocol.BoardSlice,
-	issueByID map[protocol.IssueId]protocol.Issue,
-	look bizboard.BoardLook,
-) boardLaneRowSig {
-	sig := boardLaneRowSig{
-		issueID:       iss.Id,
-		issueNum:      iss.Number,
-		issueStatus:   normalizeBoardStatus(iss.Status),
-		issueTitle:    iss.Title,
-		issuePriority: iss.Priority,
-		issueStage:    iss.Stage.State,
-		blockerCount:  len(iss.BlockedBy),
-		dateLabel:     issueCompactDate(iss, board),
-		tagsCount:     len(iss.Tags),
-		density:       look.Density,
-		fieldsMask:    boardLookFieldsMask(look.Fields),
-	}
-	if iss.Repo != nil {
-		sig.issueRepo = *iss.Repo
-	}
-	if iss.Parent != nil && *iss.Parent != "" {
-		if pIss, ok := issueByID[*iss.Parent]; ok && pIss.Number > 0 {
-			sig.parentNum = pIss.Number
-		}
-	}
-	if len(iss.BlockedBy) > 0 {
-		bid := iss.BlockedBy[0]
-		if bIss, ok := issueByID[bid]; ok && bIss.Number > 0 {
-			sig.blockerLabel = fmt.Sprintf("#%d", bIss.Number)
-		} else {
-			sig.blockerLabel = string(bid)
-		}
-	}
-	if iss.Owner != nil {
-		sig.ownerID = iss.Owner.Id
-		sig.ownerKind = string(iss.Owner.Kind)
-	}
-	if iss.Acceptance != nil && iss.Acceptance.Total > 0 {
-		sig.progressDone = int(iss.Acceptance.Passed + iss.Acceptance.NotApplicable)
-		sig.progressTotal = int(iss.Acceptance.Total)
-	}
-	if len(iss.Tags) > 0 {
-		sig.tagsFirst = iss.Tags[0]
-	}
-	if board != nil {
-		if summary, ok := board.BoardSummary.ByIssue[iss.Id]; ok && summary.Preview != nil {
-			if summary.Preview.IsCompare {
-				sig.previewLabel = "compare"
-			} else if summary.Preview.Url != nil {
-				sig.previewLabel = *summary.Preview.Url
-			} else {
-				sig.previewLabel = "media"
-			}
-		}
-	}
-	return sig
-}
-
-func boardLaneRowEqual(a, b boardLaneRow) bool {
-	return a.sig == b.sig
-}
-
-func (pg *Page) isBoardUnfiltered(cfg bizboard.DisplayConfig, pulse bizboard.PulseFilter, look bizboard.BoardLook) bool {
-	pg.mu.RLock()
-	scope := pg.Scope
-	repoFilter := pg.RepoFilter
-	pg.mu.RUnlock()
-	if strings.TrimSpace(pg.Filter.Peek()) != "" {
-		return false
-	}
-	if scope != "" && scope != "all" {
-		return false
-	}
-	if repoFilter != "" {
-		return false
-	}
-	if pulse != "" && pulse != bizboard.PulseAll {
-		return false
-	}
-	if cfg.Hierarchy == "root" || look.Hierarchy == "top_level" || look.Hierarchy == "parents_only" {
-		return false
-	}
-	return true
-}
-
-func laneDisplayTotal(board *protocol.BoardSlice, colStatus protocol.IssueStatus, inWindow int, unfiltered bool) int {
-	if unfiltered && board != nil && board.TotalByStatus != nil {
-		if dbTotal := int(board.TotalByStatus[colStatus]); dbTotal > inWindow {
-			return dbTotal
-		}
-	}
-	return inWindow
-}
-
-func closedTotalHint(s *shell.Shell, inWindow, displayTotal int) string {
-	if displayTotal <= inWindow {
-		return ""
-	}
-	return s.Text(
-		fmt.Sprintf("已载入最近 %d / 共 %d 条", inWindow, displayTotal),
-		fmt.Sprintf("Showing %d recent of %d total", inWindow, displayTotal),
-	)
 }

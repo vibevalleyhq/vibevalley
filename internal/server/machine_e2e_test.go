@@ -40,7 +40,7 @@ func TestMachineE2ERemotePromptBashAndChannel(t *testing.T) {
 	})
 
 	// Enable remote listener so pairing + remote machine token auth work end-to-end.
-	rStatus := callServerTyped[protocol.RemoteStatus](t, app, protocol.EndpointRemoteEnable, protocol.RemoteEnableRequest{
+	rStatus := callServerTyped[protocol.RemoteStatus](t, app, protocol.OpRemoteEnable.ID(), protocol.RemoteEnableRequest{
 		BindAddr: new("127.0.0.1"),
 		Port:     new(uint16(0)),
 	})
@@ -48,10 +48,10 @@ func TestMachineE2ERemotePromptBashAndChannel(t *testing.T) {
 		t.Fatalf("remote.enable failed: %+v", rStatus)
 	}
 	t.Cleanup(func() {
-		_, _ = app.Server().Call(context.Background(), gateway.LocalOwnerContext(), protocol.EndpointRemoteDisable.Op(), json.RawMessage(`{}`)), error(nil)
+		_, _ = app.Server().Call(context.Background(), gateway.LocalOwnerContext(), protocol.OpRemoteDisable.Op(), json.RawMessage(`{}`)), error(nil)
 	})
 
-	pairCode := callServerTyped[protocol.RemotePairCode](t, app, protocol.EndpointRemotePairCreate, nil)
+	pairCode := callServerTyped[protocol.RemotePairCode](t, app, protocol.OpRemotePairCreate.ID(), nil)
 	exchBody, _ := json.Marshal(protocol.RemotePairExchangeRequest{
 		Code:       pairCode.Code,
 		DeviceName: "GPU Box",
@@ -118,7 +118,7 @@ func TestMachineE2ERemotePromptBashAndChannel(t *testing.T) {
 	deadline := time.Now().Add(5 * time.Second)
 	var found bool
 	for time.Now().Before(deadline) {
-		list := callServerTyped[[]protocol.Machine](t, app, protocol.EndpointMachineList, nil)
+		list := callServerTyped[[]protocol.Machine](t, app, protocol.OpMachineList.ID(), nil)
 		for _, m := range list {
 			if m.Id == "gpu-box" && m.Online {
 				found = true
@@ -135,7 +135,7 @@ func TestMachineE2ERemotePromptBashAndChannel(t *testing.T) {
 	}
 
 	// 2. Direct bash execution on remote machine: success + timeout enforcement.
-	execRes := callServerTyped[protocol.MachineExecResult](t, app, protocol.EndpointMachineExec, protocol.MachineExecInput{
+	execRes := callServerTyped[protocol.MachineExecResult](t, app, protocol.OpMachineExec.ID(), protocol.MachineExecInput{
 		MachineId: "gpu-box",
 		Command:   "echo hi-from-remote && pwd",
 	})
@@ -147,7 +147,7 @@ func TestMachineE2ERemotePromptBashAndChannel(t *testing.T) {
 	}
 
 	timeoutMs := int64(200)
-	toRes := callServerTyped[protocol.MachineExecResult](t, app, protocol.EndpointMachineExec, protocol.MachineExecInput{
+	toRes := callServerTyped[protocol.MachineExecResult](t, app, protocol.OpMachineExec.ID(), protocol.MachineExecInput{
 		MachineId: "gpu-box",
 		Command:   "sleep 3",
 		TimeoutMs: &timeoutMs,
@@ -157,14 +157,14 @@ func TestMachineE2ERemotePromptBashAndChannel(t *testing.T) {
 	}
 
 	// 3. OAR prompt session routed to remote machine.
-	ws := callServerTyped[protocol.SessionWorkspace](t, app, protocol.EndpointSessionOpenWorkspace, protocol.SessionOpenWorkspaceInput{
+	ws := callServerTyped[protocol.SessionWorkspace](t, app, protocol.OpSessionOpenWorkspace.ID(), protocol.SessionOpenWorkspaceInput{
 		Runtime:   "codex",
 		MachineId: new("gpu-box"),
 	})
 	if string(ws.Id) == "" {
 		t.Fatalf("expected non-empty session workspace id")
 	}
-	_ = callServerTyped[protocol.Session](t, app, protocol.EndpointSessionSend, protocol.SessionSendInput{
+	_ = callServerTyped[protocol.Session](t, app, protocol.OpSessionSend.ID(), protocol.SessionSendInput{
 		Id:   ws.Id,
 		Text: "check gpu status",
 	})
@@ -172,7 +172,7 @@ func TestMachineE2ERemotePromptBashAndChannel(t *testing.T) {
 	deadline = time.Now().Add(5 * time.Second)
 	var gotRemoteReply bool
 	for time.Now().Before(deadline) {
-		page := callServerTyped[protocol.SessionEventPage](t, app, protocol.EndpointSessionEventList, protocol.SessionEventListInput{
+		page := callServerTyped[protocol.SessionEventPage](t, app, protocol.OpSessionEventList.ID(), protocol.SessionEventListInput{
 			Id: ws.Id,
 		})
 		for _, ev := range page.Events {
@@ -198,9 +198,10 @@ func TestMachineE2ERemotePromptBashAndChannel(t *testing.T) {
 	mu.Unlock()
 
 	// 4. Channel multi-machine: /machine gpu-box, !echo chan-bash, and prompt turn.
-	opsBot := callServerTyped[protocol.Agent](t, app, protocol.EndpointAgentCreate, protocol.Agent{
-		Name:        "运维队友",
-		Code:        "opsbot",
+	gpuBot := callServerTyped[protocol.Agent](t, app, protocol.OpAgentCreate.ID(), protocol.Agent{
+		Id:          "gpu-bot",
+		Code:        "gpubot",
+		Name:        "GPU Bot",
 		Role:        protocol.AgentRoleWorker,
 		Mode:        protocol.AgentExecutionModeManaged,
 		PersonaMode: protocol.PersonaModeAppend,
@@ -208,11 +209,11 @@ func TestMachineE2ERemotePromptBashAndChannel(t *testing.T) {
 		Enabled:     true,
 		Runtime:     "codex",
 	})
-	chID := callServerTyped[string](t, app, protocol.EndpointChannelCreate, protocol.ChannelRequest{
+	chID := callServerTyped[string](t, app, protocol.OpChannelCreate.ID(), protocol.ChannelRequest{
 		Name:    "ops-gpu",
-		Members: []string{opsBot.Id},
+		Members: []string{gpuBot.Id},
 	})
-	_ = callServerTyped[protocol.ChatMessage](t, app, protocol.EndpointChannelMessageSend, protocol.SayRequest{
+	_ = callServerTyped[protocol.ChatMessage](t, app, protocol.OpChannelMessageSend.ID(), protocol.SayRequest{
 		Id:   chID,
 		Text: "/machine gpu-box",
 	})
@@ -221,7 +222,7 @@ func TestMachineE2ERemotePromptBashAndChannel(t *testing.T) {
 		t.Fatalf("expected /machine confirmation mentioning gpu-box, got %q", msgs[len(msgs)-1].Text)
 	}
 
-	_ = callServerTyped[protocol.ChatMessage](t, app, protocol.EndpointChannelMessageSend, protocol.SayRequest{
+	_ = callServerTyped[protocol.ChatMessage](t, app, protocol.OpChannelMessageSend.ID(), protocol.SayRequest{
 		Id:   chID,
 		Text: "!echo chan-bash-ok",
 	})
@@ -230,7 +231,7 @@ func TestMachineE2ERemotePromptBashAndChannel(t *testing.T) {
 		t.Fatalf("expected !echo output in channel, got %q", msgs[len(msgs)-1].Text)
 	}
 
-	_ = callServerTyped[protocol.ChatMessage](t, app, protocol.EndpointChannelMessageSend, protocol.SayRequest{
+	_ = callServerTyped[protocol.ChatMessage](t, app, protocol.OpChannelMessageSend.ID(), protocol.SayRequest{
 		Id:   chID,
 		Text: "run remote diagnosis",
 	})

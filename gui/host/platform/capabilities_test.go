@@ -12,16 +12,20 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 	"time"
 
 	"vibevalley.dev/vibevalley/assets"
 	"vibevalley.dev/vibevalley/gui/host/updater"
+	"vibevalley.dev/vibevalley/pkg/audio"
 )
 
 func TestExternalEditorDetectionAndCommandBuilding(t *testing.T) {
@@ -54,6 +58,48 @@ func TestExternalEditorDetectionAndCommandBuilding(t *testing.T) {
 	}
 	if err := OpenExternalURL("javascript:alert(1)"); err == nil {
 		t.Fatalf("expected unsupported URL scheme error")
+	}
+}
+
+func TestDesktopLoggerAndOSLog(t *testing.T) {
+	logDir := t.TempDir()
+	var console bytes.Buffer
+	dl, err := NewDesktopLogger(DesktopLogConfig{
+		LogDir:      logDir,
+		FileName:    "desktop.log",
+		Subsystem:   "dev.vibevalley.test",
+		Category:    "platform",
+		Level:       slog.LevelDebug,
+		ConsoleSink: &console,
+	})
+	if err != nil {
+		t.Fatalf("NewDesktopLogger failed: %v", err)
+	}
+	defer func() { _ = dl.Close() }()
+
+	dl.Log(context.Background(), slog.LevelInfo, "desktop.boot",
+		slog.String("channel", "dev"),
+		slog.String("api_key", "sk-secret-value-1234"),
+	)
+	if err := dl.Close(); err != nil {
+		t.Fatalf("Close desktop logger: %v", err)
+	}
+
+	raw, err := os.ReadFile(dl.LogPath)
+	if err != nil {
+		t.Fatalf("read desktop.log: %v", err)
+	}
+	if !strings.Contains(string(raw), "desktop.boot") {
+		t.Fatalf("expected log line in file, got %q", string(raw))
+	}
+	if strings.Contains(string(raw), "sk-secret-value-1234") {
+		t.Fatalf("expected secret redaction in desktop.log, got %q", string(raw))
+	}
+	if runtime.GOOS == "darwin" {
+		if !dl.OSLog.Valid() {
+			t.Fatalf("expected valid macOS os_log_t handle")
+		}
+		_ = dl.OSLog.Enabled(OsLogTypeInfo)
 	}
 }
 
@@ -103,7 +149,8 @@ func TestUpdaterFSMAndAtomicBundleReplace(t *testing.T) {
 	sum := sha512.Sum512(payload)
 	sumHex := hex.EncodeToString(sum[:])
 
-	var srv *httptest.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/release.json":
 			_ = json.NewEncoder(w).Encode(updater.ReleaseManifest{
@@ -251,7 +298,49 @@ func TestAppletInstallerICNSAndBridgeProtocol(t *testing.T) {
 	}
 }
 
-func TestRemoteLayersAndSystemObserver(t *testing.T) {
+func TestAudioDevicesPreviewAndSystemObserver(t *testing.T) {
+	devs := EnumerateAudioDevices(context.Background())
+	if len(devs) == 0 {
+		t.Fatalf("expected at least 1 audio device")
+	}
+
+	wav, err := audio.EncodeWavF32([]float32{0, 0.25, -0.25, 0.5, -0.5, 0}, []float32{0, 0.25, -0.25, 0.5, -0.5, 0}, 16000)
+	if err != nil {
+		t.Fatalf("EncodeWavF32 failed: %v", err)
+	}
+	player := NewAudioPreviewPlayer()
+	samples, rate, err := player.PlayBytes("clip-1", wav)
+	if err != nil || samples != 6 || rate != 16000 {
+		t.Fatalf("PlayBytes failed: samples=%d rate=%d err=%v", samples, rate, err)
+	}
+	if playing, id := player.Playing(); !playing || id != "clip-1" {
+		t.Fatalf("expected clip-1 playing, got playing=%v id=%q", playing, id)
+	}
+	player.Stop()
+	if playing, _ := player.Playing(); playing {
+		t.Fatalf("expected stopped player")
+	}
+
+	// AudioCaptureSession: ring ingestion, live RMS metering, and WAV export.
+	capSess := NewAudioCaptureSession("default-input")
+	if err := capSess.StartCapture(); err != nil {
+		t.Fatalf("StartCapture failed: %v", err)
+	}
+	pcm := make([]byte, 640)
+	for i := range 320 {
+		binary.LittleEndian.PutUint16(pcm[i*2:i*2+2], uint16(8000))
+	}
+	if err := capSess.CapturePCM16(pcm); err != nil {
+		t.Fatalf("CapturePCM16 failed: %v", err)
+	}
+	if active, rms := capSess.Active(); !active || rms <= 0 {
+		t.Fatalf("expected active capture with rms > 0, got active=%v rms=%f", active, rms)
+	}
+	recordedWAV := capSess.StopCapture()
+	if len(recordedWAV) < 44+640 || string(recordedWAV[0:4]) != "RIFF" {
+		t.Fatalf("expected valid WAV output from StopCapture, got %d bytes", len(recordedWAV))
+	}
+
 	// AppletRegistry RemoteLayer tracking.
 	reg := NewAppletRegistry()
 	reg.AttachRemoteLayer(RemoteLayer{ContextID: 7, NoteID: "n-1", Width: 640, Height: 480, Scale: 2, Kind: "CALayerHost", Attached: true})
@@ -298,35 +387,11 @@ func TestClipboardImageCopyAndPasteResolution(t *testing.T) {
 	if imgs := ClipboardReadPastedImages("hello world"); len(imgs) != 0 {
 		t.Fatalf("expected plain text paste not to be intercepted, got %+v", imgs)
 	}
-	// Browser / IM "Copy Image" with companion URL or filename still resolves the raw clipboard image.
-	if imgs := ClipboardReadPastedImages("https://cdn.example.com/shot.png"); len(imgs) != 1 || !bytes.Equal(imgs[0].Data, pngBytes) {
-		t.Fatalf("expected companion image URL to resolve raw clipboard image, got %+v", imgs)
-	}
-	if imgs := ClipboardReadPastedImages("screenshot.png"); len(imgs) != 1 || !bytes.Equal(imgs[0].Data, pngBytes) {
-		t.Fatalf("expected companion image filename to resolve raw clipboard image, got %+v", imgs)
-	}
-	// SaveClipboardTempImage writes pure-clipboard bytes to a local staging file.
-	savedPath, err := SaveClipboardTempImage("shot.png", pngBytes)
-	if err != nil {
-		t.Fatalf("SaveClipboardTempImage: %v", err)
-	}
-	t.Cleanup(func() { _ = os.Remove(savedPath) })
-	if got, err := os.ReadFile(savedPath); err != nil || !bytes.Equal(got, pngBytes) {
-		t.Fatalf("expected saved temp clipboard image to match bytes, err=%v len=%d", err, len(got))
-	}
 
-	// 2. Finder-copied image & video file paths resolve via ClipboardReadPastedFiles without reading video bytes.
+	// 2. Finder-copied image file path resolves even when macOS puts filename in text clipboard.
 	tmpImg := filepath.Join(t.TempDir(), "shot.png")
 	if err := os.WriteFile(tmpImg, pngBytes, 0o600); err != nil {
 		t.Fatalf("write temp image: %v", err)
-	}
-	tmpVid := filepath.Join(t.TempDir(), "demo.mp4")
-	if err := os.WriteFile(tmpVid, []byte("fake-mp4"), 0o600); err != nil {
-		t.Fatalf("write temp video: %v", err)
-	}
-	SetHeadlessClipboardFiles([]string{tmpVid})
-	if files := ClipboardReadPastedFiles("demo.mp4"); len(files) != 1 || files[0] != tmpVid {
-		t.Fatalf("expected Finder-copied video path, got %+v", files)
 	}
 	SetHeadlessClipboardFiles([]string{tmpImg})
 	filePasted := ClipboardReadPastedImages("shot.png")

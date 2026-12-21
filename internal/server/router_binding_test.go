@@ -22,7 +22,7 @@ type testBindResp struct {
 	Caller string `json:"caller"`
 }
 
-func TestRouterFiveInputBinderSignaturesAndVoidNullSemantics(t *testing.T) {
+func TestRouterBinderSignaturesAndDirectAllocation(t *testing.T) {
 	ctx := context.Background()
 	caller := gateway.LocalOwnerContext()
 	caller.TraceID = "trace-bind-test"
@@ -37,21 +37,11 @@ func TestRouterFiveInputBinderSignaturesAndVoidNullSemantics(t *testing.T) {
 
 	cases := []binderCase{
 		{
-			name:   "bindInOut",
+			name:   "Bind_ok",
 			hasOut: true,
 			install: func(r *Router, id protocol.EndpointId, calls *int, _ *string, seenReq *testBindReq) {
-				bindInOut(r, id, func(_ context.Context, req testBindReq) testBindResp {
-					*calls++
-					*seenReq = req
-					return testBindResp{Echo: req.Key}
-				})
-			},
-		},
-		{
-			name:   "bindInOutErr_ok",
-			hasOut: true,
-			install: func(r *Router, id protocol.EndpointId, calls *int, _ *string, seenReq *testBindReq) {
-				bindInOutErr(r, id, func(_ context.Context, req testBindReq) (testBindResp, *protocol.ApiError) {
+				desc := protocol.NewDescriptor[testBindReq, testBindResp](id, protocol.Endpoint{Op: "test.bindOk"})
+				Bind(r, desc, func(_ context.Context, req testBindReq) (testBindResp, *protocol.ApiError) {
 					*calls++
 					*seenReq = req
 					return testBindResp{Echo: req.Key}, nil
@@ -59,11 +49,12 @@ func TestRouterFiveInputBinderSignaturesAndVoidNullSemantics(t *testing.T) {
 			},
 		},
 		{
-			name:    "bindInOutErr_err",
+			name:    "Bind_err",
 			hasOut:  true,
 			wantErr: true,
 			install: func(r *Router, id protocol.EndpointId, calls *int, _ *string, seenReq *testBindReq) {
-				bindInOutErr(r, id, func(_ context.Context, req testBindReq) (testBindResp, *protocol.ApiError) {
+				desc := protocol.NewDescriptor[testBindReq, testBindResp](id, protocol.Endpoint{Op: "test.bindErr"})
+				Bind(r, desc, func(_ context.Context, req testBindReq) (testBindResp, *protocol.ApiError) {
 					*calls++
 					*seenReq = req
 					return testBindResp{}, protocol.NewApiError(protocol.BizCodeNotFound, "missing")
@@ -71,10 +62,11 @@ func TestRouterFiveInputBinderSignaturesAndVoidNullSemantics(t *testing.T) {
 			},
 		},
 		{
-			name:   "bindInVoidErr",
+			name:   "BindVoid",
 			hasOut: false,
 			install: func(r *Router, id protocol.EndpointId, calls *int, _ *string, seenReq *testBindReq) {
-				bindInVoidErr(r, id, func(_ context.Context, req testBindReq) *protocol.ApiError {
+				desc := protocol.NewDescriptor[testBindReq, protocol.NoOutput](id, protocol.Endpoint{Op: "test.bindVoid"})
+				BindVoid(r, desc, func(_ context.Context, req testBindReq) *protocol.ApiError {
 					*calls++
 					*seenReq = req
 					return nil
@@ -82,11 +74,12 @@ func TestRouterFiveInputBinderSignaturesAndVoidNullSemantics(t *testing.T) {
 			},
 		},
 		{
-			name:       "bindCallerInOutErr",
+			name:       "BindCaller",
 			hasOut:     true,
 			usesCaller: true,
 			install: func(r *Router, id protocol.EndpointId, calls *int, seenCaller *string, seenReq *testBindReq) {
-				bindCallerInOutErr(r, id, func(_ context.Context, c gateway.CallerContext, req testBindReq) (testBindResp, *protocol.ApiError) {
+				desc := protocol.NewDescriptor[testBindReq, testBindResp](id, protocol.Endpoint{Op: "test.bindCaller"})
+				BindCaller(r, desc, func(_ context.Context, c gateway.CallerContext, req testBindReq) (testBindResp, *protocol.ApiError) {
 					*calls++
 					*seenCaller = c.TraceID
 					*seenReq = req
@@ -95,24 +88,26 @@ func TestRouterFiveInputBinderSignaturesAndVoidNullSemantics(t *testing.T) {
 			},
 		},
 		{
-			name:       "bindCallerInVoidErr",
+			name:       "BindCaller_void",
 			hasOut:     false,
 			usesCaller: true,
 			install: func(r *Router, id protocol.EndpointId, calls *int, seenCaller *string, seenReq *testBindReq) {
-				bindCallerInVoidErr(r, id, func(_ context.Context, c gateway.CallerContext, req testBindReq) *protocol.ApiError {
+				desc := protocol.NewDescriptor[testBindReq, protocol.NoOutput](id, protocol.Endpoint{Op: "test.bindCallerVoid"})
+				BindCaller(r, desc, func(_ context.Context, c gateway.CallerContext, req testBindReq) (protocol.NoOutput, *protocol.ApiError) {
 					*calls++
 					*seenCaller = c.TraceID
 					*seenReq = req
-					return nil
+					return protocol.NoOutput{}, nil
 				})
 			},
 		},
 	}
 
+	directID := protocol.OpAgentList.ID()
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			r := &Router{handlers: make([]endpointBinding, 1)}
-			const id protocol.EndpointId = 0
+			r := &Router{handlers: make([]endpointBinding, len(protocol.AllEndpointIds))}
+			id := directID
 			var calls int
 			var seenCaller string
 			var seenReq testBindReq
@@ -188,6 +183,15 @@ func TestRouterFiveInputBinderSignaturesAndVoidNullSemantics(t *testing.T) {
 		})
 	}
 
+	// Verify non-whitelisted endpoints do not allocate a callDirect closure.
+	rNonDirect := &Router{handlers: make([]endpointBinding, len(protocol.AllEndpointIds))}
+	Bind(rNonDirect, protocol.OpIssueCreate, func(_ context.Context, _ protocol.IssueRequest) (protocol.AppliedIssue, *protocol.ApiError) {
+		return protocol.AppliedIssue{}, nil
+	})
+	if rNonDirect.handlers[protocol.OpIssueCreate.ID()].callDirect != nil {
+		t.Fatalf("expected non-direct endpoint %s to leave callDirect nil", protocol.OpIssueCreate.Op())
+	}
+
 	// Also verify explicit distinction between nil json.RawMessage (void) and gateway.EncodeResult((*string)(nil)) (`null`).
 	encodedNull, encErr := gateway.EncodeResult((*string)(nil))
 	if encErr != nil || string(encodedNull) != "null" {
@@ -215,14 +219,14 @@ func TestAll14DirectEndpointsMatchJSONCallAndRejectNonWhitelisted(t *testing.T) 
 	owner := gateway.LocalOwnerContext()
 
 	// Seed 1 issue, 1 note, and 1 workspace session so get/list endpoints return populated payloads.
-	appliedIss := callServerTyped[protocol.AppliedIssue](t, app, protocol.EndpointIssueCreate, protocol.IssueRequest{
+	appliedIss := callServerTyped[protocol.AppliedIssue](t, app, protocol.OpIssueCreate.ID(), protocol.IssueRequest{
 		Title: "Direct vs JSON Parity Issue",
 	})
-	createdNote := callServerTyped[protocol.Note](t, app, protocol.EndpointNoteCreate, protocol.NoteRequest{
+	createdNote := callServerTyped[protocol.Note](t, app, protocol.OpNoteCreate.ID(), protocol.NoteRequest{
 		Title:    "Direct vs JSON Parity Note",
 		NoteType: protocol.NoteTypeDoc,
 	})
-	ws := callServerTyped[protocol.SessionWorkspace](t, app, protocol.EndpointSessionOpenWorkspace, protocol.SessionOpenWorkspaceInput{
+	ws := callServerTyped[protocol.SessionWorkspace](t, app, protocol.OpSessionOpenWorkspace.ID(), protocol.SessionOpenWorkspaceInput{
 		Runtime: "vivian",
 	})
 
@@ -231,20 +235,20 @@ func TestAll14DirectEndpointsMatchJSONCallAndRejectNonWhitelisted(t *testing.T) 
 		req any
 	}
 	directCases := []directCase{
-		{protocol.EndpointSessionEventList, protocol.SessionEventListInput{Id: ws.Id}},
-		{protocol.EndpointSessionList, protocol.SessionListInput{}},
-		{protocol.EndpointSessionGet, protocol.SessionGetInput{Id: ws.Id}},
-		{protocol.EndpointIssueList, protocol.IssueFilter{}},
-		{protocol.EndpointIssueGet, protocol.IssueGetInput{Id: appliedIss.Id}},
-		{protocol.EndpointChannelList, nil},
-		{protocol.EndpointChannelUnreadList, nil},
-		{protocol.EndpointChannelMessageList, protocol.ChannelMessageListInput{Id: "general"}},
-		{protocol.EndpointNoteList, protocol.NoteListRequest{}},
-		{protocol.EndpointNoteGet, protocol.NoteGetInput{ID: createdNote.ID}},
-		{protocol.EndpointAgentList, nil},
-		{protocol.EndpointRuntimeList, nil},
-		{protocol.EndpointRepoList, nil},
-		{protocol.EndpointProjectList, nil},
+		{protocol.OpSessionEventList.ID(), protocol.SessionEventListInput{Id: ws.Id}},
+		{protocol.OpSessionList.ID(), protocol.SessionListInput{}},
+		{protocol.OpSessionGet.ID(), protocol.SessionGetInput{Id: ws.Id}},
+		{protocol.OpIssueList.ID(), protocol.IssueFilter{}},
+		{protocol.OpIssueGet.ID(), protocol.IssueGetInput{Id: appliedIss.Issue.Id}},
+		{protocol.OpChannelList.ID(), nil},
+		{protocol.OpChannelUnreadList.ID(), nil},
+		{protocol.OpChannelMessageList.ID(), protocol.ChannelMessageListInput{Id: "general"}},
+		{protocol.OpNoteList.ID(), protocol.NoteListRequest{}},
+		{protocol.OpNoteGet.ID(), protocol.NoteGetInput{ID: createdNote.ID}},
+		{protocol.OpAgentList.ID(), nil},
+		{protocol.OpRuntimeList.ID(), nil},
+		{protocol.OpRepoList.ID(), nil},
+		{protocol.OpProjectList.ID(), nil},
 	}
 	if len(directCases) != 14 {
 		t.Fatalf("expected 14 direct cases, got %d", len(directCases))
@@ -287,32 +291,41 @@ func TestAll14DirectEndpointsMatchJSONCallAndRejectNonWhitelisted(t *testing.T) 
 	}
 
 	// Verify non-whitelisted endpoints return handled=false without mutating state (no double/unintended execution).
-	issuesBefore := len(callServerTyped[[]protocol.Issue](t, app, protocol.EndpointIssueList, protocol.IssueFilter{}))
-	if res, apiErr, handled := app.Router().CallDirect(ctx, owner, protocol.EndpointIssueCreate.Op(), protocol.IssueRequest{Title: "Should Not Run"}); handled || res != nil || apiErr != nil {
+	issuesBefore := len(callServerTyped[[]protocol.Issue](t, app, protocol.OpIssueList.ID(), protocol.IssueFilter{}))
+	if res, apiErr, handled := app.Router().CallDirect(ctx, owner, protocol.OpIssueCreate.Op(), protocol.IssueRequest{Title: "Should Not Run"}); handled || res != nil || apiErr != nil {
 		t.Fatalf("expected non-whitelisted EndpointIssueCreate handled=false, got handled=%v res=%v err=%v", handled, res, apiErr)
 	}
-	issuesAfter := len(callServerTyped[[]protocol.Issue](t, app, protocol.EndpointIssueList, protocol.IssueFilter{}))
+	issuesAfter := len(callServerTyped[[]protocol.Issue](t, app, protocol.OpIssueList.ID(), protocol.IssueFilter{}))
 	if issuesAfter != issuesBefore {
 		t.Fatalf("non-whitelisted CallDirect executed mutation: issues %d -> %d", issuesBefore, issuesAfter)
 	}
 
 	// Verify wrong argument type on whitelisted endpoint returns handled=false cleanly.
-	if res, apiErr, handled := app.Router().CallDirect(ctx, owner, protocol.EndpointIssueGet.Op(), 12345); handled || res != nil || apiErr != nil {
+	if res, apiErr, handled := app.Router().CallDirect(ctx, owner, protocol.OpIssueGet.Op(), 12345); handled || res != nil || apiErr != nil {
 		t.Fatalf("expected wrong-type CallDirect handled=false, got handled=%v res=%v err=%v", handled, res, apiErr)
 	}
 
-	// Verify exact total whitelisted count across all 268 EndpointIds is 14.
+	// Verify exact total whitelisted count across all EndpointIds is 14, and ONLY those 14 allocate callDirect.
 	totalWhitelisted := 0
+	totalAllocatedDirect := 0
 	for _, id := range protocol.AllEndpointIds {
+		if app.Router().handlers[id].callDirect != nil {
+			totalAllocatedDirect++
+		}
 		if isDirectEndpoint(id) {
 			totalWhitelisted++
 			if !whitelisted[id] {
 				t.Fatalf("whitelisted endpoint %s missing from parity test table", id.Op())
 			}
+			if app.Router().handlers[id].callDirect == nil {
+				t.Fatalf("whitelisted endpoint %s missing callDirect closure", id.Op())
+			}
+		} else if app.Router().handlers[id].callDirect != nil {
+			t.Fatalf("non-whitelisted endpoint %s unexpectedly allocated callDirect closure", id.Op())
 		}
 	}
-	if totalWhitelisted != 14 {
-		t.Fatalf("expected exactly 14 whitelisted direct endpoints, got %d", totalWhitelisted)
+	if totalWhitelisted != 14 || totalAllocatedDirect != 14 {
+		t.Fatalf("expected exactly 14 whitelisted/allocated direct endpoints, got whitelisted=%d allocated=%d", totalWhitelisted, totalAllocatedDirect)
 	}
 }
 

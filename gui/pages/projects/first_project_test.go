@@ -7,7 +7,6 @@ import (
 
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
@@ -18,7 +17,7 @@ func TestBlankProjectFromEmptyStateAndDraftOnly(t *testing.T) {
 	const title = "Product research"
 	created := false
 	tr.callFn = func(op string, payload json.RawMessage) (bridge.CallReply, error) {
-		if op == protocol.EndpointProjectCreate.Op() {
+		if op == protocol.OpProjectCreate.Op() {
 			var req protocol.ProjectCreateInput
 			if err := json.Unmarshal(payload, &req); err != nil {
 				return bridge.CallReply{}, err
@@ -63,11 +62,13 @@ func TestBlankProjectFromEmptyStateAndDraftOnly(t *testing.T) {
 
 func TestWelcomeReadinessRequiresProviderOrAvailableCLI(t *testing.T) {
 	pg, sh, _ := newSeededProjectsHarness(t)
-	provider := myui.NewSignal(false)
 	rt := protocol.RuntimeInfo{Id: "codex", Installation: protocol.NewInstallationNotFound(), Settings: protocol.RuntimeSettings{Enabled: true}}
 	runtime := myui.NewSignal(new(rt))
-	pg.HasConfiguredProvider = func(*shell.Shell) bool { return provider.Get() }
-	pg.RenderNoProviderBanner = func(*shell.Shell, design.Palette) { myui.Text("setup-required") }
+	sh.Bridge.ApplyBundle(protocol.SliceMaskOps, protocol.SliceBundle{
+		Seq: 1,
+		Ops: protocol.OpsSlice{Seq: 1, ChatProviderReady: false},
+	})
+	sh.Store.SyncSignalsFromBridge(protocol.SliceMaskOps)
 	tt := myui.NewTester(func() {
 		myui.Dynamic(func() {
 			pg.Runtimes = []protocol.RuntimeInfo{*runtime.Get()}
@@ -78,8 +79,9 @@ func TestWelcomeReadinessRequiresProviderOrAvailableCLI(t *testing.T) {
 	check := func(want bool) {
 		t.Helper()
 		tt.Frame()
-		if tt.HasText("setup-required") != want {
-			t.Fatalf("expected onboarding=%v, saw %v", want, tt.Texts())
+		_, hasBanner := tt.Find("no-provider-onboarding-banner")
+		if hasBanner != want {
+			t.Fatalf("expected onboarding=%v, saw hasBanner=%v texts=%v", want, hasBanner, tt.Texts())
 		}
 	}
 	check(true)
@@ -94,7 +96,11 @@ func TestWelcomeReadinessRequiresProviderOrAvailableCLI(t *testing.T) {
 	rt.Installation = protocol.NewInstallationAvailable(protocol.InstallationAvailable{Via: protocol.ViaBundled})
 	runtime.Set(new(rt))
 	check(true)
-	provider.Set(true)
+	sh.Bridge.ApplyBundle(protocol.SliceMaskOps, protocol.SliceBundle{
+		Seq: 2,
+		Ops: protocol.OpsSlice{Seq: 2, ChatProviderReady: true},
+	})
+	sh.Store.SyncSignalsFromBridge(protocol.SliceMaskOps)
 	check(false)
 }
 
@@ -112,7 +118,7 @@ func TestTreeCountAndGitCommitTimestamp(t *testing.T) {
 	if len(commits) != 1 || commits[0].Author != "Tester" || commits[0].ShortHash == "" || commits[0].Hash == "" {
 		t.Fatalf("expected commit: %+v", commits)
 	}
-	if got := shell.RelativeAgo(commits[0].CommittedAtMs, time.Now().UnixMilli()); got != locales.DashboardJustNow() {
+	if got := design.RelativeAgo(commits[0].CommittedAtMs, time.Now().UnixMilli()); got != locales.DashboardJustNow() {
 		t.Fatalf("relative age=%q", got)
 	}
 }

@@ -36,13 +36,11 @@ func TestVV019ProjectsDiffLoadRunsLockFreeAndDropsStaleSelection(t *testing.T) {
 		},
 	}
 
-	st.mu.Lock()
 	st.Repos = []*RepoEntry{repo}
 	st.ActiveRepoID = repo.ID
-	st.ActiveRightTab = RightTabChanges
-	st.SelectedDiffPath = "a.go"
-	pending := st.syncActiveRepoSelectionLocked(repo)
-	st.mu.Unlock()
+	st.setActiveRightTab(RightTabChanges)
+	st.activeUI().SelectedDiffPath = "a.go"
+	pending := st.syncActiveRepoSelectionLocked(nil, repo)
 	if pending == nil {
 		t.Fatalf("expected pendingDiffLoad for a.go")
 	}
@@ -58,9 +56,7 @@ func TestVV019ProjectsDiffLoadRunsLockFreeAndDropsStaleSelection(t *testing.T) {
 	// Verify st.mu is NOT held while gitFileDiffLoader is running, and change selection mid-flight.
 	locked := make(chan struct{})
 	go func() {
-		st.mu.Lock()
-		st.SelectedDiffPath = "b.go"
-		st.mu.Unlock()
+		st.activeUI().SelectedDiffPath = "b.go"
 		close(locked)
 	}()
 	select {
@@ -73,9 +69,7 @@ func TestVV019ProjectsDiffLoadRunsLockFreeAndDropsStaleSelection(t *testing.T) {
 	<-done
 
 	// Because selection moved to b.go mid-flight, stale diff for a.go must NOT overwrite DiffNewText.
-	st.mu.Lock()
-	gotNew := st.DiffNewText
-	st.mu.Unlock()
+	gotNew := st.activeUI().DiffNewText
 	if gotNew != "" {
 		t.Fatalf("expected stale diff to be discarded after selection changed, got %q", gotNew)
 	}
@@ -115,21 +109,17 @@ func TestVV020CountFileLinesCapsSizeAndSkipsBinary(t *testing.T) {
 func TestVV069PerSessionDraftIsolationAndHistoryReset(t *testing.T) {
 	st, sh, _ := newSeededProjectsHarness(t)
 
-	st.mu.Lock()
 	r1 := &RepoEntry{ID: "repo-a", Name: "alpha", Path: t.TempDir()}
 	r2 := &RepoEntry{ID: "repo-b", Name: "beta", Path: t.TempDir()}
 	st.Repos = []*RepoEntry{r1, r2}
 	st.ActiveRepoID = r1.ID
-	st.mu.Unlock()
 
 	// Snapshot repo-a and write draft A.
 	_ = st.snapshotSessionPane(sh)
 	st.ChatDraft.Set("draft for alpha")
 
 	// Switch to repo-b -> draft clears (isolated per session/repo).
-	st.mu.Lock()
 	st.ActiveRepoID = r2.ID
-	st.mu.Unlock()
 	_ = st.snapshotSessionPane(sh)
 	if got := st.ChatDraft.Get(); got != "" {
 		t.Fatalf("expected empty draft after switching to repo-b, got %q", got)
@@ -137,9 +127,7 @@ func TestVV069PerSessionDraftIsolationAndHistoryReset(t *testing.T) {
 	st.ChatDraft.Set("draft for beta")
 
 	// Switch back to repo-a -> draft A is restored.
-	st.mu.Lock()
 	st.ActiveRepoID = r1.ID
-	st.mu.Unlock()
 	_ = st.snapshotSessionPane(sh)
 	if got := st.ChatDraft.Get(); got != "draft for alpha" {
 		t.Fatalf("expected repo-a draft restored, got %q", got)
@@ -150,30 +138,27 @@ func TestVV074SessionSetConfigAndRepoMountRollbackOnError(t *testing.T) {
 	st, sh, stub := newSeededProjectsHarness(t)
 	stub.callFn = func(op string, _ json.RawMessage) (bridge.CallReply, error) {
 		switch op {
-		case protocol.EndpointSessionSetConfig.Op(),
-			protocol.EndpointRepoMount.Op():
+		case protocol.OpSessionSetConfig.Op(),
+			protocol.OpRepoMount.Op():
 			return bridge.CallReply{}, errors.New("server denied")
 		}
 		return bridge.CallReply{}, nil
 	}
 
-	st.mu.Lock()
-	st.ActiveModel = "claude-sonnet-4-6"
-	st.ActiveEffort = "medium"
-	st.ActivePermissionMode = protocol.SessionPermissionModeAsk
+	ui := st.activeUI()
+	ui.ActiveModel = "claude-sonnet-4-6"
+	ui.ActiveEffort = "medium"
+	ui.ActivePermissionMode = protocol.SessionPermissionModeAsk
 	initialRepos := len(st.Repos)
-	st.mu.Unlock()
 
 	toastsBefore := len(sh.Toasts.Items())
-	st.selectChatModel(sh, "sess-1", "claude-opus-4-6")
-	st.selectChatEffort(sh, "sess-1", "high")
-	st.selectPermissionMode(sh, "sess-1", protocol.SessionPermissionModeBypass)
+	st.selectChatModelRPC(sh, "sess-1", "claude-opus-4-6")
+	st.selectChatEffortRPC(sh, "sess-1", "high")
+	st.selectPermissionModeRPC(sh, "sess-1", protocol.SessionPermissionModeBypass)
 
-	st.mu.Lock()
-	gotModel := st.ActiveModel
-	gotEffort := st.ActiveEffort
-	gotMode := st.ActivePermissionMode
-	st.mu.Unlock()
+	gotModel := ui.ActiveModel
+	gotEffort := ui.ActiveEffort
+	gotMode := ui.ActivePermissionMode
 	if gotModel != "claude-sonnet-4-6" || gotEffort != "medium" || gotMode != protocol.SessionPermissionModeAsk {
 		t.Fatalf("expected failed SessionSetConfig to roll back optimistic values, got model=%q effort=%q mode=%q", gotModel, gotEffort, gotMode)
 	}
@@ -183,10 +168,8 @@ func TestVV074SessionSetConfigAndRepoMountRollbackOnError(t *testing.T) {
 
 	// Failing RepoMount must not insert a phantom repo.
 	st.mountRepoPath(sh, t.TempDir())
-	st.mu.Lock()
 	afterRepos := len(st.Repos)
 	mountErr := st.MountError
-	st.mu.Unlock()
 	if afterRepos != initialRepos {
 		t.Fatalf("expected no phantom repo inserted on mount error (%d -> %d)", initialRepos, afterRepos)
 	}

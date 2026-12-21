@@ -3,7 +3,6 @@ package core
 import (
 	"bytes"
 	"context"
-	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -42,11 +41,6 @@ type GitStatus struct {
 	Ahead    int              `json:"ahead"`
 	Behind   int              `json:"behind"`
 	Entries  []GitStatusEntry `json:"entries"`
-}
-
-// IsClean reports whether there are no tracked or untracked entries.
-func (s GitStatus) IsClean() bool {
-	return len(s.Entries) == 0
 }
 
 func parseGitChange(code byte) GitChange {
@@ -140,7 +134,7 @@ func ParsePorcelainV2Z(output []byte) (GitStatus, error) {
 				return st, err
 			}
 			if i+1 >= len(records) {
-				return st, errors.New("rename record without origin path")
+				return st, fmt.Errorf("rename record without origin path")
 			}
 			i++
 			orig := string(records[i])
@@ -225,41 +219,4 @@ func (g GitRepo) TopLevel(ctx context.Context) (string, error) {
 		return "", err
 	}
 	return strings.TrimSpace(out), nil
-}
-
-// HeadOID returns the current HEAD commit SHA, or empty string on an unborn branch.
-func (g GitRepo) HeadOID(ctx context.Context) (string, error) {
-	out, err := g.cmd("rev-parse", "--verify", "HEAD").Output(ctx)
-	if err != nil {
-		return "", err
-	}
-	if !out.Success() {
-		return "", nil
-	}
-	return strings.TrimSpace(out.StdoutString()), nil
-}
-
-// CurrentBranch returns the active branch name, or empty string if detached.
-func (g GitRepo) CurrentBranch(ctx context.Context) (string, error) {
-	out, err := g.cmd("symbolic-ref", "--short", "-q", "HEAD").Output(ctx)
-	if err != nil {
-		return "", err
-	}
-	if !out.Success() {
-		return "", nil
-	}
-	return strings.TrimSpace(out.StdoutString()), nil
-}
-
-// Diff returns unified diff output (staged when cached is true).
-func (g GitRepo) Diff(ctx context.Context, cached bool, paths ...string) (string, error) {
-	args := []string{"diff"}
-	if cached {
-		args = append(args, "--cached")
-	}
-	if len(paths) > 0 {
-		args = append(args, "--")
-		args = append(args, paths...)
-	}
-	return g.cmd(args...).Stdout(ctx)
 }

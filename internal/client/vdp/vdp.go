@@ -44,7 +44,7 @@ type Gate struct {
 	mu           sync.RWMutex
 	listener     net.Listener
 	server       *http.Server
-	guard        *DebugEndpointGuard
+	guard        *env.DebugEndpointGuard
 	tasks        *kitcore.TaskGroup
 	endpointInfo vdpproto.VdpEndpointInfo
 }
@@ -106,7 +106,7 @@ func (g *Gate) Start(ctx context.Context, port int) (addr string, err error) {
 		Token:            g.token.Expose(),
 		StartedAt:        time.Now().UnixMilli(),
 	}
-	guard, err := WriteDebugEndpoint(g.homeDir, info)
+	guard, err := env.WriteDebugEndpoint(g.homeDir, info)
 	if err != nil {
 		_ = ln.Close()
 		return "", fmt.Errorf("vdp: write debug.json: %w", err)
@@ -468,7 +468,7 @@ func (g *Gate) Dispatch(ctx context.Context, req CommandRequest) CommandResponse
 		if g.sh == nil || g.sh.VDPBridge() == nil {
 			return errResp(req.ID, vdpproto.VdpInternalError("bridge unavailable"))
 		}
-		reply, err := g.sh.VDPBridge().Call(ctx, p.Method, body)
+		reply, err := g.sh.VDPBridge().CallRaw(ctx, p.Method, body)
 		if err != nil {
 			return errFromError(req.ID, err)
 		}

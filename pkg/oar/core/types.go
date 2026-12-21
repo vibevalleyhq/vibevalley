@@ -2,18 +2,12 @@ package core
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"log/slog"
-	"maps"
-	"slices"
 	"strings"
 	"time"
 
 	"vibevalley.dev/vibevalley/pkg/oar/mcp"
-	"vibevalley.dev/vibevalley/pkg/sessionmodel"
 )
 
 // ErrorKind categorizes an AgentError.
@@ -44,15 +38,15 @@ func (e *AgentError) Error() string {
 	case ErrUnknownRuntime:
 		return fmt.Sprintf("runtime `%s` is not registered", e.Message)
 	case ErrNotAvailable:
-		return "runtime is not installed or not usable: " + e.Message
+		return fmt.Sprintf("runtime is not installed or not usable: %s", e.Message)
 	case ErrUnsupported:
 		return fmt.Sprintf("unsupported option `%s`: %s", e.Option, e.Reason)
 	case ErrRejected:
-		return "control call rejected: " + e.Message
+		return fmt.Sprintf("control call rejected: %s", e.Message)
 	case ErrIo:
-		return "io: " + e.Message
+		return fmt.Sprintf("io: %s", e.Message)
 	case ErrProtocol:
-		return "protocol: " + e.Message
+		return fmt.Sprintf("protocol: %s", e.Message)
 	default:
 		return e.Message
 	}
@@ -372,10 +366,6 @@ func (o RefusableOption) SnakeName() string {
 	}
 }
 
-func (o RefusableOption) CamelName() string {
-	return string(o)
-}
-
 func (o RefusableOption) Supplied(opts *SessionOptions) bool {
 	if opts == nil {
 		return false
@@ -578,7 +568,7 @@ func (s *McpServer) UnmarshalJSON(data []byte) error {
 		}
 		return nil
 	}
-	return errors.New("McpServer JSON defines neither command nor url")
+	return fmt.Errorf("McpServer JSON defines neither command nor url")
 }
 
 // ConfigEntry returns the entry under "mcpServers" in Claude Code's config shape.
@@ -637,7 +627,7 @@ func McpServerFromConfig(cfg *mcp.McpServerConfig) McpServer {
 
 // ToMcpConfig converts an HTTP McpServer into a transport-agnostic mcp.McpServerConfig.
 func (s McpServer) ToMcpConfig() *mcp.McpServerConfig {
-	if s.Kind != McpServerHttp && (s.Kind != 0 || s.URL == "") {
+	if s.Kind != McpServerHttp && !(s.Kind == 0 && s.URL != "") {
 		return nil
 	}
 	hdrs := make(map[string]string, len(s.Headers))
@@ -769,494 +759,4 @@ func (c *ContentBlock) UnmarshalJSON(data []byte) error {
 		return fmt.Errorf("invalid ContentBlock JSON: %s", string(data))
 	}
 	return nil
-}
-
-// ClassifyToolAction mirrors Rust's `tool_action(name, input)` and recognizes
-// ACP title-prefixed file operations (`File <path>`, `Read <path>`, `Edit <path>`,
-// `Write <path>`, `Delete <path>`).
-func ClassifyToolAction(name string, input json.RawMessage) ToolAction {
-	if len(input) > 0 {
-		var probe struct {
-			Kind string `json:"kind"`
-			Tool string `json:"tool"`
-		}
-		if json.Unmarshal(input, &probe) == nil {
-			switch strings.ToLower(strings.TrimSpace(probe.Kind)) {
-			case "execute":
-				return ToolActionRunCommand
-			case "read":
-				return ToolActionReadFile
-			case "edit", "write", "create", "append", "delete", "remove", "move":
-				return ToolActionEditFile
-			case "search":
-				return ToolActionSearch
-			case "fetch":
-				return ToolActionWeb
-			}
-			if name == "collabAgentToolCall" && probe.Tool == "wait" {
-				return ToolActionWait
-			}
-		}
-	}
-	trimmed := strings.TrimSpace(name)
-	switch trimmed {
-	case "Bash", "BashOutput", "shell", "exec_command", "local_shell", "commandExecution",
-		"execute", "run_command", "command_status", "send_command_input":
-		return ToolActionRunCommand
-	case "Read", "NotebookRead", "read_file", "read", "view_file", "view_file_outline", "view_code_item":
-		return ToolActionReadFile
-	case "Edit", "Write", "MultiEdit", "NotebookEdit", "apply_patch", "fileChange", "edit",
-		"edit_file", "write", "write_file", "create_file", "delete", "delete_file", "remove_file",
-		"Delete", "Remove", "unlink", "move", "write_to_file",
-		"replace_file_content", "multi_replace_file_content":
-		return ToolActionEditFile
-	case "Grep", "Glob", "LS", "search", "grep_search", "find_by_name", "list_dir":
-		return ToolActionSearch
-	case "WebFetch", "WebSearch", "web_search", "webSearch", "fetch", "read_url_content", "search_web":
-		return ToolActionWeb
-	case "mcpToolCall":
-		return ToolActionMcp
-	}
-	if strings.HasPrefix(trimmed, "mcp__") || strings.HasPrefix(trimmed, "mcp:") {
-		return ToolActionMcp
-	}
-	if op, path := SplitPrefixedFileToolTitle(trimmed); path != "" {
-		if op == "read" {
-			return ToolActionReadFile
-		}
-		return ToolActionEditFile
-	}
-	return ToolActionOther
-}
-
-// SplitPrefixedFileToolTitle parses ACP-style titles like `File foo/bar.go`,
-// `Read foo.go`, `Write foo.go`, `Edit foo.go`, `Delete foo.go` into
-// canonical op (`"read"` | `"write"` | `"edit"` | `"delete"` | `"file"`) and clean path.
-func SplitPrefixedFileToolTitle(title string) (op string, path string) {
-	t := strings.TrimSpace(title)
-	idx := strings.IndexByte(t, ' ')
-	if idx <= 0 {
-		return "", ""
-	}
-	head := strings.ToLower(strings.TrimSuffix(t[:idx], ":"))
-	rest := strings.TrimSpace(t[idx+1:])
-	rest = strings.Trim(rest, "`\"'")
-	if rest == "" || strings.ContainsAny(rest, "\n\r\t") {
-		return "", ""
-	}
-	switch head {
-	case "read", "view", "读", "读取":
-		op = "read"
-	case "write", "create", "写", "写入", "新建":
-		op = "write"
-	case "edit", "update", "modify", "patch", "改", "修改":
-		op = "edit"
-	case "delete", "remove", "unlink", "rm", "删", "删除":
-		op = "delete"
-	case "file":
-		op = "file"
-	default:
-		return "", ""
-	}
-	// Require path-like shape (slash, dot extension, or known root filename) so natural sentences aren't misclassified.
-	if !looksLikeToolFilePath(rest) {
-		return "", ""
-	}
-	return op, rest
-}
-
-func looksLikeToolFilePath(s string) bool {
-	if strings.Contains(s, "/") || strings.Contains(s, "\\") {
-		return !strings.Contains(s, "://") || strings.HasPrefix(s, "file://")
-	}
-	if dot := strings.LastIndexByte(s, '.'); dot > 0 && dot < len(s)-1 && !strings.ContainsAny(s, " ") {
-		return true
-	}
-	switch strings.ToLower(s) {
-	case "makefile", "dockerfile", "justfile", "license", "readme":
-		return true
-	}
-	return false
-}
-
-// NativePermissionsPolicy leaves a runtime's own permission and sandbox configuration in charge
-// instead of injecting OAR's default YOLO bypass flags.
-type NativePermissionsPolicy string
-
-const (
-	NativePermissionsInherit NativePermissionsPolicy = "inherit"
-)
-
-// UserQuestionsPolicy opts a session into host-answered interactive questions (`userQuestions: "host"`).
-// When empty, questions are declined immediately so unattended sessions and Crew subagents never hang.
-type UserQuestionsPolicy string
-
-const (
-	UserQuestionsHost UserQuestionsPolicy = "host"
-)
-
-type (
-	UserQuestionOption = sessionmodel.QuestionOption
-	UserQuestionItem   = sessionmodel.QuestionItem
-	UserQuestionPrompt = sessionmodel.QuestionPrompt
-	QuestionItemAnswer = sessionmodel.QuestionItemAnswer
-	UserQuestionAnswer = sessionmodel.QuestionAnswer
-)
-
-// CloneQuestionPrompt returns a deep copy of prompt.
-func CloneQuestionPrompt(p UserQuestionPrompt) UserQuestionPrompt {
-	return sessionmodel.CloneQuestionPrompt(p)
-}
-
-// RedactQuestionAnswer returns a copy of ans with any Secret question's free-text value replaced by "[REDACTED]".
-func RedactQuestionAnswer(prompt *UserQuestionPrompt, ans UserQuestionAnswer) UserQuestionAnswer {
-	return sessionmodel.RedactQuestionAnswer(prompt, ans)
-}
-
-// AnswerQuestion forwards an answer for a pending UserQuestionPrompt on sess.
-func AnswerQuestion(ctx context.Context, sess Session, requestID string, answer UserQuestionAnswer) error {
-	if sess == nil {
-		return Rejected(RejectionDisposed, "session is nil")
-	}
-	ins, ok := InspectSession(sess)
-	if !ok {
-		return UnsupportedError("answer_question", "session does not support interactive questions")
-	}
-	return ins.AnswerQuestion(ctx, requestID, answer)
-}
-
-// NewQuestionRequestedEvent builds an EventInteractionRequested carrying both the full multi-question
-// UserQuestionPrompt and first-question convenience fields for single-question consumers.
-func NewQuestionRequestedEvent(prompt UserQuestionPrompt) EventKind {
-	cp := CloneQuestionPrompt(prompt)
-	ev := EventKind{
-		Type:           EventInteractionRequested,
-		RequestID:      cp.RequestID,
-		QuestionPrompt: &cp,
-	}
-	if len(cp.Questions) > 0 {
-		q0 := cp.Questions[0]
-		ev.QuestionText = q0.Question
-		ev.Header = q0.Header
-		ev.MultiSelect = q0.MultiSelect
-		ev.AllowCustom = q0.AllowOther || len(q0.Options) == 0
-		opts := make([]InteractionOption, 0, len(q0.Options))
-		for _, o := range q0.Options {
-			opts = append(opts, InteractionOption{
-				ID:          o.ID,
-				Label:       o.Label,
-				Description: o.Description,
-				Warning:     o.Warning,
-			})
-		}
-		ev.Options = opts
-	}
-	return ev
-}
-
-// FormatQuestionItemValues validates selected option IDs against q.Options and returns resolved option labels + custom text.
-func FormatQuestionItemValues(q UserQuestionItem, ans QuestionItemAnswer) ([]string, error) {
-	var vals []string
-	for _, sel := range ans.Selected {
-		if len(q.Options) == 0 {
-			vals = append(vals, sel)
-			continue
-		}
-		idx := slices.IndexFunc(q.Options, func(o UserQuestionOption) bool {
-			return o.ID == sel || o.Label == sel
-		})
-		if idx < 0 {
-			return nil, Rejected(RejectionUnsupported, fmt.Sprintf("question %q has no option %q", q.ID, sel))
-		}
-		vals = append(vals, q.Options[idx].Label)
-	}
-	if ans.Text != "" {
-		if len(q.Options) > 0 && !q.AllowOther {
-			return nil, Rejected(RejectionUnsupported, fmt.Sprintf("question %q does not accept custom free-text replies", q.ID))
-		}
-		vals = append(vals, ans.Text)
-	}
-	return vals, nil
-}
-
-// FormatQuestionItemText formats one QuestionItemAnswer into a single string (comma-joining multi-select choices).
-func FormatQuestionItemText(q UserQuestionItem, ans QuestionItemAnswer) (string, error) {
-	vals, err := FormatQuestionItemValues(q, ans)
-	if err != nil {
-		return "", err
-	}
-	return strings.Join(vals, ", "), nil
-}
-
-// InteractionDecisionToQuestionAnswer converts a single-question InteractionDecision into a UserQuestionAnswer.
-func InteractionDecisionToQuestionAnswer(dec InteractionDecision) UserQuestionAnswer {
-	switch dec.Kind {
-	case InteractionSelect:
-		return UserQuestionAnswer{
-			Answers: map[string]QuestionItemAnswer{"": {Selected: []string{dec.OptionID}}},
-		}
-	case InteractionSelectMany:
-		return UserQuestionAnswer{
-			Answers: map[string]QuestionItemAnswer{"": {Selected: slices.Clone(dec.OptionIDs)}},
-		}
-	case InteractionCustom:
-		return UserQuestionAnswer{
-			Answers: map[string]QuestionItemAnswer{"": {Text: dec.Text}},
-		}
-	default:
-		return UserQuestionAnswer{Declined: true}
-	}
-}
-
-// QuestionAnswerToInteractionDecision projects a UserQuestionAnswer into a single-question InteractionDecision.
-func QuestionAnswerToInteractionDecision(prompt *UserQuestionPrompt, ans UserQuestionAnswer) InteractionDecision {
-	if ans.Declined || len(ans.Answers) == 0 {
-		return InteractionDecision{Kind: InteractionCancel}
-	}
-	var item QuestionItemAnswer
-	found := false
-	if prompt != nil && len(prompt.Questions) > 0 {
-		if v, ok := ans.Answers[prompt.Questions[0].ID]; ok {
-			item, found = v, true
-		}
-	}
-	if !found {
-		for _, k := range slices.Sorted(maps.Keys(ans.Answers)) {
-			item = ans.Answers[k]
-			break
-		}
-	}
-	switch {
-	case len(item.Selected) > 1:
-		return InteractionDecision{Kind: InteractionSelectMany, OptionIDs: slices.Clone(item.Selected)}
-	case len(item.Selected) == 1 && item.Text == "":
-		return InteractionDecision{Kind: InteractionSelect, OptionID: item.Selected[0]}
-	case item.Text != "":
-		return InteractionDecision{Kind: InteractionCustom, Text: item.Text}
-	default:
-		return InteractionDecision{Kind: InteractionCancel}
-	}
-}
-
-// RemoteDispatchMeta carries structured metadata for remote machine dispatch.
-type RemoteDispatchMeta struct {
-	SessionID       *string
-	RepoRef         *string
-	Branch          *string
-	BaseRef         *string
-	McpSessionToken *string
-}
-
-func (m RemoteDispatchMeta) String() string {
-	tok := "<nil>"
-	if m.McpSessionToken != nil {
-		tok = "[REDACTED]"
-	}
-	return fmt.Sprintf("RemoteDispatchMeta{SessionID:%v RepoRef:%v Branch:%v BaseRef:%v McpSessionToken:%s}",
-		m.SessionID, m.RepoRef, m.Branch, m.BaseRef, tok)
-}
-
-func (m RemoteDispatchMeta) LogValue() slog.Value {
-	tok := ""
-	if m.McpSessionToken != nil {
-		tok = "[REDACTED]"
-	}
-	return slog.GroupValue(
-		slog.String("session_id", derefStr(m.SessionID)),
-		slog.String("repo_ref", derefStr(m.RepoRef)),
-		slog.String("branch", derefStr(m.Branch)),
-		slog.String("base_ref", derefStr(m.BaseRef)),
-		slog.String("mcp_session_token", tok),
-	)
-}
-
-type partialInputKey struct {
-	path  string
-	index uint64
-}
-
-type partialInputState struct {
-	id      string
-	content strings.Builder
-}
-
-// Frames extracts supplemental voyage events from raw wire frames.
-type Frames struct {
-	partialInputs map[partialInputKey]*partialInputState
-}
-
-func (f *Frames) Extras(kind string, path []string, raw json.RawMessage) []json.RawMessage {
-	obj := decodeJSONObj(raw)
-	if obj == nil {
-		return nil
-	}
-	var events []json.RawMessage
-	switch kind {
-	case "system/init":
-		if model, ok := getStringField(obj, "model"); ok {
-			events = append(events, mustJSON(struct {
-				Kind  string `json:"kind"`
-				Model string `json:"model"`
-			}{Kind: "model", Model: model}))
-		}
-	case "assistant":
-		if msg := decodeJSONObj(obj["message"]); msg != nil {
-			if model, ok := getStringField(msg, "model"); ok {
-				events = append(events, mustJSON(struct {
-					Kind  string `json:"kind"`
-					Model string `json:"model"`
-				}{Kind: "model", Model: model}))
-			}
-		}
-	case "system/task_started":
-		taskType := obj["task_type"]
-		if s, ok := getStringField(obj, "task_type"); ok && s == "local_agent" {
-			taskType = json.RawMessage(`"agent"`)
-		}
-		events = append(events, mustJSON(struct {
-			Kind     string          `json:"kind"`
-			TaskID   json.RawMessage `json:"taskId"`
-			TaskKind json.RawMessage `json:"taskKind"`
-			Label    json.RawMessage `json:"label"`
-		}{
-			Kind:     "task_started",
-			TaskID:   rawOrNull(obj["task_id"]),
-			TaskKind: rawOrNull(taskType),
-			Label:    rawOrNull(obj["description"]),
-		}))
-	case "system/task_progress":
-		events = append(events, mustJSON(struct {
-			Kind    string          `json:"kind"`
-			TaskID  json.RawMessage `json:"taskId"`
-			Status  string          `json:"status"`
-			Summary json.RawMessage `json:"summary"`
-		}{
-			Kind:    "task_updated",
-			TaskID:  rawOrNull(obj["task_id"]),
-			Status:  "running",
-			Summary: rawOrNull(obj["description"]),
-		}))
-	case "system/task_notification":
-		status := obj["status"]
-		if s, ok := getStringField(obj, "status"); ok && s == "killed" {
-			status = json.RawMessage(`"stopped"`)
-		}
-		events = append(events, mustJSON(struct {
-			Kind    string          `json:"kind"`
-			TaskID  json.RawMessage `json:"taskId"`
-			Status  json.RawMessage `json:"status"`
-			Summary json.RawMessage `json:"summary"`
-		}{
-			Kind:    "task_ended",
-			TaskID:  rawOrNull(obj["task_id"]),
-			Status:  rawOrNull(status),
-			Summary: rawOrNull(obj["summary"]),
-		}))
-	case "session/update/tool_call_update":
-		if u := decodeJSONObj(obj["update"]); u != nil {
-			if input, ok := u["rawInput"]; ok && !isJSONNull(input) {
-				events = append(events, mustJSON(struct {
-					Kind   string          `json:"kind"`
-					CallID json.RawMessage `json:"callId"`
-					Input  string          `json:"input"`
-				}{
-					Kind:   "tool_call_input",
-					CallID: rawOrNull(u["toolCallId"]),
-					Input:  compactJSON(input),
-				}))
-			}
-		}
-	case "stream_event":
-		ev := decodeJSONObj(obj["event"])
-		if ev == nil {
-			return nil
-		}
-		idx, _ := getUint64Field(ev, "index")
-		key := partialInputKey{path: strings.Join(path, "\x00"), index: idx}
-		evType, _ := getStringField(ev, "type")
-		switch evType {
-		case "content_block_start":
-			block := decodeJSONObj(ev["content_block"])
-			if bt, _ := getStringField(block, "type"); bt == "tool_use" {
-				if id, ok := getStringField(block, "id"); ok {
-					if f.partialInputs == nil {
-						f.partialInputs = make(map[partialInputKey]*partialInputState)
-					}
-					f.partialInputs[key] = &partialInputState{id: id}
-					events = append(events, mustJSON(struct {
-						Kind   string          `json:"kind"`
-						CallID string          `json:"callId"`
-						Tool   json.RawMessage `json:"tool"`
-					}{
-						Kind:   "tool_call_started",
-						CallID: id,
-						Tool:   rawOrNull(block["name"]),
-					}))
-				}
-			}
-		case "content_block_delta":
-			if st, ok := f.partialInputs[key]; ok {
-				if delta := decodeJSONObj(ev["delta"]); delta != nil {
-					if chunk, ok := getStringField(delta, "partial_json"); ok && chunk != "" {
-						st.content.WriteString(chunk)
-						events = append(events, mustJSON(struct {
-							Kind   string `json:"kind"`
-							CallID string `json:"callId"`
-							Delta  string `json:"delta"`
-						}{
-							Kind:   "tool_call_input_delta",
-							CallID: st.id,
-							Delta:  chunk,
-						}))
-					}
-				}
-			}
-		case "content_block_stop":
-			if st, ok := f.partialInputs[key]; ok {
-				delete(f.partialInputs, key)
-				if st.content.Len() > 0 {
-					events = append(events, mustJSON(struct {
-						Kind   string `json:"kind"`
-						CallID string `json:"callId"`
-						Input  string `json:"input"`
-					}{
-						Kind:   "tool_call_input",
-						CallID: st.id,
-						Input:  st.content.String(),
-					}))
-				}
-			}
-		}
-	}
-	return events
-}
-
-// ClassifyFailure maps an error/failure reason string into a coarse failure class.
-func ClassifyFailure(reason string) string {
-	return string(ParseFailure(reason).Class)
-}
-
-func mustJSON(v any) json.RawMessage {
-	b, _ := json.Marshal(v)
-	return b
-}
-
-func rawOrNull(r json.RawMessage) json.RawMessage {
-	if len(bytes.TrimSpace(r)) == 0 {
-		return json.RawMessage("null")
-	}
-	return r
-}
-
-func isJSONNull(r json.RawMessage) bool {
-	t := bytes.TrimSpace(r)
-	return len(t) == 0 || bytes.Equal(t, []byte("null"))
-}
-
-func compactJSON(r json.RawMessage) string {
-	var buf bytes.Buffer
-	if err := json.Compact(&buf, r); err != nil {
-		return string(r)
-	}
-	return buf.String()
 }

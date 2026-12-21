@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/internal/server/actor"
 )
 
 func BenchmarkProjectorFlushSessionsAndInbox(b *testing.B) {
@@ -53,7 +52,7 @@ func BenchmarkProjectorFlushSessionsAndInbox(b *testing.B) {
 	})
 
 	b.Run("ProjectInboxBuild", func(b *testing.B) {
-		owner := actor.SoloOwner()
+		owner := SoloOwnerActor()
 		var seq int64 = 100
 		b.ReportAllocs()
 		for b.Loop() {

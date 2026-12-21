@@ -70,9 +70,9 @@ func TestSetupUXRuntimesDiagnosticMaskingAndEnvUndo(t *testing.T) {
 	}
 	toasts := sh.Toasts.Items()
 	var undoID string
-	for _, toast := range slices.Backward(toasts) {
-		if toast.ActionLabel != "" {
-			undoID = toast.ID
+	for i := len(toasts) - 1; i >= 0; i-- {
+		if toasts[i].ActionLabel != "" {
+			undoID = toasts[i].ID
 			break
 		}
 	}
@@ -85,7 +85,7 @@ func TestSetupUXRuntimesDiagnosticMaskingAndEnvUndo(t *testing.T) {
 	if got := st.Runtimes()[0].Settings.Env["OPENAI_API_KEY"]; got != "sk-123456789f2a" {
 		t.Fatalf("expected restored OPENAI_API_KEY=sk-123456789f2a, got %q", got)
 	}
-	if !slices.Contains(stub.CallOps(), protocol.EndpointRuntimeSettingUpdate.Op()) {
+	if !slices.Contains(stub.CallOps(), protocol.OpRuntimeSettingUpdate.Op()) {
 		t.Fatalf("expected runtime.setting.update RPC on undo")
 	}
 }
@@ -95,10 +95,10 @@ func TestSetupUXAgentsCapabilitiesOptimisticAdoptAndDeleteUndo(t *testing.T) {
 	sh.Locale = protocol.LocaleZh
 	st := wb.Agents
 	stub.callFn = func(op string, raw json.RawMessage) (bridge.CallReply, error) {
-		if op == protocol.EndpointAgentTemplateInstall.Op() {
+		if op == protocol.OpAgentTemplateInstall.Op() {
 			return setupReply(t, protocol.Agent{Id: "qa-pro", PersonaMode: protocol.PersonaModeAppend, Look: protocol.Look{Build: protocol.BuildBiped, Head: protocol.HeadRounded}, Name: "测试专家", Role: protocol.AgentRoleWorker, Runtime: "claude", Enabled: true})
 		}
-		if op == protocol.EndpointAgentCreate.Op() {
+		if op == protocol.OpAgentCreate.Op() {
 			return bridge.CallReply{Payload: raw}, nil
 		}
 		return bridge.CallReply{}, nil
@@ -135,14 +135,14 @@ func TestSetupUXAgentsCapabilitiesOptimisticAdoptAndDeleteUndo(t *testing.T) {
 	tester.Frame()
 
 	// #058: Adopting template highlights newly added agent
-	st.AdoptTemplate(sh, protocol.AgentTemplate{
+	st.AdoptTemplate(sh.App, protocol.AgentTemplate{
 		Id:      "qa-pro",
 		Name:    "测试专家",
 		Role:    protocol.AgentRoleWorker,
 		Duty:    "编写回归测试",
 		Runtime: "claude",
 	}, "claude")
-	sh.MarkDirty()
+	sh.Bump()
 	tester.Frame()
 	highlightedID := st.HighlightedAgentID()
 	if highlightedID == "" {
@@ -154,8 +154,8 @@ func TestSetupUXAgentsCapabilitiesOptimisticAdoptAndDeleteUndo(t *testing.T) {
 
 	// #067: Deleting teammate caches JSON and 8s Undo rebuilds it via agent.create
 	targetID := highlightedID
-	st.DeleteByID(sh, targetID)
-	sh.MarkDirty()
+	st.DeleteByID(sh.App, targetID)
+	sh.Bump()
 	tester.Frame()
 	toasts := sh.Toasts.Items()
 	if len(toasts) == 0 || toasts[len(toasts)-1].ActionLabel == "" {
@@ -174,7 +174,7 @@ func TestSetupUXAgentsCapabilitiesOptimisticAdoptAndDeleteUndo(t *testing.T) {
 	if !found {
 		t.Fatalf("expected deleted agent %s to be rebuilt into st.agents on undo", targetID)
 	}
-	if !slices.Contains(stub.CallOps(), protocol.EndpointAgentCreate.Op()) {
+	if !slices.Contains(stub.CallOps(), protocol.OpAgentCreate.Op()) {
 		t.Fatalf("expected agent.create RPC on undo, got %v", stub.CallOps())
 	}
 	_ = json.Valid

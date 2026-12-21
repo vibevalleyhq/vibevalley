@@ -3,23 +3,21 @@ package agents
 import (
 	"fmt"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
 
-func renderAgentMemoryPanel(s *shell.Shell, p design.Palette, st *Page, ag protocol.Agent) {
+func renderAgentMemoryPanel(s *state.App, p design.Palette, st *Page, ag protocol.Agent) {
 	ensureAgentMemoryLoaded(s, st, ag.Id, false, true)
 
 	zh := s != nil && s.LocaleCode() == "zh"
 	m := st.memState()
-	m.mu.Lock()
 	memories := slices.Clone(m.memories)
 	sources := slices.Clone(m.sources)
 	listErr := m.listErr
@@ -40,7 +38,6 @@ func renderAgentMemoryPanel(s *shell.Shell, p design.Palette, st *Page, ag proto
 	confirmDelID := m.confirmDeleteID
 	confirmPreview := m.confirmDeletePreview
 	deleteErr := m.deleteErr
-	m.mu.Unlock()
 
 	sourceMap := make(map[string]protocol.MemorySourceInfo, len(sources))
 	for _, src := range sources {
@@ -55,12 +52,15 @@ func renderAgentMemoryPanel(s *shell.Shell, p design.Palette, st *Page, ag proto
 		Style(
 			style.Width(style.Percent(100)),
 			style.Gap(10),
+			style.PaddingTop(10),
+			style.BorderWidth(1, 0, 0, 0),
+			style.BorderColor(p.Line),
 		).
 		Children(func() {
 			myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
 				myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
 					design.Text(locales.SettingsMemory(), design.RoleHeading, p)
-					design.Tag(strconv.Itoa(len(memories)), design.TagToneNeutral, p)
+					design.Tag(fmt.Sprintf("%d", len(memories)), design.TagToneNeutral, p)
 				})
 				design.ActionButtonWithIcon("refresh", design.PickLocale(zh, "刷新", "Refresh"), design.ButtonGhost, p).
 					Label("memory-refresh").
@@ -94,7 +94,7 @@ func renderAgentMemoryPanel(s *shell.Shell, p design.Palette, st *Page, ag proto
 					})
 			}
 
-			renderMemoryScopePills(s, p, m, zh, scopeFilter, repos)
+			renderMemoryScopePills(s, p, st, m, zh, scopeFilter, repos)
 			renderMemoryQueryBar(s, p, st, m, ag.Id, zh, queryMode, searchRes, recallRes, queryErr)
 			renderMemoryComposer(s, p, st, m, ag.Id, zh, noteKind, createErr)
 
@@ -124,7 +124,7 @@ func renderAgentMemoryPanel(s *shell.Shell, p design.Palette, st *Page, ag proto
 		})
 }
 
-func renderMemoryScopePills(s *shell.Shell, p design.Palette, m *agentMemoryState, zh bool, active string, repos []string) {
+func renderMemoryScopePills(s *state.App, p design.Palette, st *Page, m *agentMemoryState, zh bool, active string, repos []string) {
 	renderPill := func(id, label, value string) {
 		on := active == value
 		bg := p.Hover
@@ -146,10 +146,8 @@ func renderMemoryScopePills(s *shell.Shell, p design.Palette, m *agentMemoryStat
 				style.Cursor(style.CursorPointer),
 			).
 			OnClick(func() {
-				m.mu.Lock()
 				m.scopeFilter = value
-				m.mu.Unlock()
-				s.MarkDirty()
+				st.bump(s)
 			}).
 			Children(func() {
 				design.Text(label, design.RoleCaption, p, style.TextColor(fg))
@@ -165,7 +163,7 @@ func renderMemoryScopePills(s *shell.Shell, p design.Palette, m *agentMemoryStat
 }
 
 func renderMemoryQueryBar(
-	s *shell.Shell,
+	s *state.App,
 	p design.Palette,
 	st *Page,
 	m *agentMemoryState,
@@ -188,18 +186,14 @@ func renderMemoryQueryBar(
 			design.ActionButton(design.PickLocale(zh, "关键词检索", "Search"), searchTone, p).
 				Label("memory-mode-search").
 				OnClick(func() {
-					m.mu.Lock()
 					m.queryMode = "search"
-					m.mu.Unlock()
-					s.MarkDirty()
+					st.bump(s)
 				})
 			design.ActionButton(design.PickLocale(zh, "语义召回", "Recall"), recallTone, p).
 				Label("memory-mode-recall").
 				OnClick(func() {
-					m.mu.Lock()
 					m.queryMode = "recall"
-					m.mu.Unlock()
-					s.MarkDirty()
+					st.bump(s)
 				})
 			ph := design.PickLocale(zh, "检索记忆内容…", "Search memories...")
 			if mode == "recall" {
@@ -220,12 +214,10 @@ func renderMemoryQueryBar(
 				design.ActionButton(design.PickLocale(zh, "清除", "Clear"), design.ButtonGhost, p).
 					Label("memory-query-clear").
 					OnClick(func() {
-						m.mu.Lock()
 						m.searchResult = nil
 						m.recallResult = nil
 						m.queryErr = ""
-						m.mu.Unlock()
-						s.MarkDirty()
+						st.bump(s)
 					})
 			}
 		})
@@ -264,7 +256,7 @@ func renderMemoryQueryBar(
 	})
 }
 
-func renderMemoryComposer(s *shell.Shell, p design.Palette, st *Page, m *agentMemoryState, agentID string, zh bool, activeKind protocol.MemoryKind, createErr string) {
+func renderMemoryComposer(s *state.App, p design.Palette, st *Page, m *agentMemoryState, agentID string, zh bool, activeKind protocol.MemoryKind, createErr string) {
 	myui.Column().
 		Label("memory-composer").
 		Style(style.Width(style.Percent(100)), style.Gap(6), style.Padding(8), style.Radius(8), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line)).
@@ -290,10 +282,8 @@ func renderMemoryComposer(s *shell.Shell, p design.Palette, st *Page, m *agentMe
 					design.ActionButton(string(kind), variant, p).
 						Label("memory-kind-" + string(kind)).
 						OnClick(func() {
-							m.mu.Lock()
 							m.noteKind = kind
-							m.mu.Unlock()
-							s.MarkDirty()
+							st.bump(s)
 						})
 				}
 			})
@@ -304,7 +294,7 @@ func renderMemoryComposer(s *shell.Shell, p design.Palette, st *Page, m *agentMe
 }
 
 func renderMemoryCard(
-	s *shell.Shell,
+	s *state.App,
 	p design.Palette,
 	st *Page,
 	agentID string,
@@ -379,12 +369,10 @@ func renderMemoryCard(
 								Label("memory-delete-cancel-" + mem.Id).
 								OnClick(func() {
 									m := st.memState()
-									m.mu.Lock()
 									m.confirmDeleteID = ""
 									m.confirmDeletePreview = nil
 									m.deleteErr = ""
-									m.mu.Unlock()
-									s.MarkDirty()
+									st.bump(s)
 								})
 						})
 					})

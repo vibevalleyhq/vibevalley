@@ -3,7 +3,6 @@ package chat
 import (
 	"fmt"
 	"math"
-	"strconv"
 	"strings"
 	"time"
 
@@ -199,7 +198,7 @@ func renderSessionGroup(p design.Palette, key, heading string, items []SessionHi
 		Children(func() {
 			myui.Row().BaseStyle(sessionGroupHeader).Children(func() {
 				agentCaption(heading, p.Faint)
-				agentMono(strconv.Itoa(len(items)), p.Faint)
+				agentMono(fmt.Sprintf("%d", len(items)), p.Faint)
 			})
 			for _, item := range items {
 				renderSessionRow(p, item, nowMs, props)
@@ -216,7 +215,11 @@ func renderSessionRow(p design.Palette, item SessionHistoryItem, nowMs int64, pr
 	}
 	relTime := strings.TrimSpace(cur.RelativeTime)
 	if relTime == "" && cur.UpdatedAtMs > 0 {
-		relTime = formatSessionRelativeTime(cur.UpdatedAtMs, nowMs, props.Zh)
+		relTime = design.FormatRelativeTime(cur.UpdatedAtMs, nowMs, design.RelativeTimeOptions{
+			Zh:      props.Zh,
+			Compact: true,
+			MaxDays: 7,
+		})
 	}
 	title := strings.TrimSpace(cur.Title)
 	if title == "" {
@@ -341,28 +344,4 @@ func partitionSessionHistory(items []SessionHistoryItem, query string, nowMs int
 		}
 	}
 	return today, earlier
-}
-
-func formatSessionRelativeTime(updatedMs, nowMs int64, zh bool) string {
-	diffMs := nowMs - updatedMs
-	if diffMs < 60_000 {
-		return design.PickLocale(zh, "刚刚", "now")
-	}
-	mins := diffMs / 60_000
-	if mins < 60 {
-		return design.PickLocale(zh, fmt.Sprintf("%d分钟前", mins), fmt.Sprintf("%dm", mins))
-	}
-	hours := mins / 60
-	if hours < 24 {
-		return design.PickLocale(zh, fmt.Sprintf("%d小时前", hours), fmt.Sprintf("%dh", hours))
-	}
-	days := hours / 24
-	if days < 7 {
-		return design.PickLocale(zh, fmt.Sprintf("%d天前", days), fmt.Sprintf("%dd", days))
-	}
-	t := time.UnixMilli(updatedMs)
-	if zh {
-		return fmt.Sprintf("%d/%d", int(t.Month()), t.Day())
-	}
-	return t.Format("Jan 2")
 }

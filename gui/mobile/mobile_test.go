@@ -12,7 +12,6 @@ import (
 
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/mobile"
-	"vibevalley.dev/vibevalley/gui/shell/mobile"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/client/vdp"
 	"vibevalley.dev/vibevalley/internal/protocol"
@@ -140,43 +139,43 @@ func TestMobileAppPairsOverHTTPAndRendersAllTabsCleanly(t *testing.T) {
 
 	cfgDir := t.TempDir()
 	uiQueue := make(chan func(), 128)
-	app := mobile.NewApp(shell.Options{
+	app := mobile.NewApp(mobile.Options{
 		PostUI:    func(fn func()) { uiQueue <- fn },
 		ConfigDir: cfgDir,
 	})
 	defer app.Close()
 
-	tt := myui.NewTester(app.Shell.View, 402, 874)
+	tt := myui.NewTester(app.View, 402, 874)
 	defer tt.Close()
 	tt.Frame()
 
 	// Trigger deep-link pairing (`vibevalley://pair?url=...&code=AB23CD`).
 	pairLink := fmt.Sprintf("vibevalley://pair?url=%s&code=AB23CD", srv.URL)
-	app.Shell.HandleOpenURL(pairLink)
+	app.HandleOpenURL(pairLink)
 
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
-		st, _ := app.Shell.Store.Bridge.Status()
+		st, _ := app.Store.Bridge.Status()
 		for len(uiQueue) > 0 {
 			(<-uiQueue)()
 		}
-		if st == bridge.ConnReady && !app.Shell.PairingBusy.Peek() {
+		if st == bridge.ConnReady && !app.PairingBusy.Peek() {
 			break
 		}
 		time.Sleep(15 * time.Millisecond)
 	}
-	if st, errMsg := app.Shell.Store.Bridge.Status(); st != bridge.ConnReady {
+	if st, errMsg := app.Store.Bridge.Status(); st != bridge.ConnReady {
 		t.Fatalf("expected mobile bridge ConnReady after pairing, got %s (%s)", st, errMsg)
 	}
 
 	// Render every mobile tab (Inbox, Chat, Board, Notes, Farm) through MyGo UI tester.
 	for _, route := range []string{"/inbox", "/chat", "/board", "/notes", "/farm"} {
-		app.Shell.Navigate(route)
+		app.Navigate(route)
 		tt.Frame()
 	}
 
-	// Verify VDP gate works identically against mobile Shell.
-	gate := vdp.NewGate(app.Shell, cfgDir)
+	// Verify VDP gate works identically against mobile App.
+	gate := vdp.NewGate(app, cfgDir)
 	rep := gate.Dispatch(context.Background(), vdp.CommandRequest{
 		ID:     "1",
 		Method: "Shell.getState",
@@ -194,4 +193,35 @@ func TestMobileAppPairsOverHTTPAndRendersAllTabsCleanly(t *testing.T) {
 	if staticEff := tt.StaticEffects(); len(staticEff) != 0 {
 		t.Fatalf("unexpected static effects in mobile views: %v", staticEff)
 	}
+}
+
+func TestMobileRouterSystemStackAndDetailHideTabs(t *testing.T) {
+	iss := protocol.NewIssue("iss_42", 42, "Native router detail", 1_700_000_000_000)
+	h := newHarness(t, protocol.SliceBundle{
+		Seq:   1,
+		Board: protocol.BoardSlice{Seq: 1, Issues: []protocol.Issue{iss}},
+	})
+	if !h.s.Store.Router.SystemStack {
+		t.Fatal("expected Router.SystemStack to be enabled")
+	}
+	if _, ok := h.Find("mobile-bottom-tabs"); !ok {
+		t.Fatal("expected bottom tabs on root /inbox route")
+	}
+	h.s.OpenIssue(iss.Id)
+	h.Advance(300 * time.Millisecond)
+	if h.s.RouteName() != "/board/iss_42" {
+		t.Fatalf("expected route /board/iss_42, got %q", h.s.RouteName())
+	}
+	if _, ok := h.Find("mobile-bottom-tabs"); ok {
+		t.Fatal("expected bottom tabs hidden on /board/{issueId} detail route")
+	}
+	h.s.CloseIssue()
+	h.Advance(300 * time.Millisecond)
+	if h.s.RouteName() != "/inbox" {
+		t.Fatalf("expected route /inbox after CloseIssue, got %q", h.s.RouteName())
+	}
+	if _, ok := h.Find("mobile-bottom-tabs"); !ok {
+		t.Fatal("expected bottom tabs restored after popping detail route")
+	}
+	h.clean(t)
 }

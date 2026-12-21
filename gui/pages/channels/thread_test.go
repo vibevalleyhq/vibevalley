@@ -12,7 +12,7 @@ import (
 func TestThreadReplyUsesServerTargetAndNeverConsumesComposer(t *testing.T) {
 	pg, s, stub := newSeededChannelsHarness(t)
 	root := &protocol.ChatMessage{Id: "message-a"}
-	ex := pg.channelState()
+	ex := pg.getExtra()
 	pg.ChannelDraft.Set("untouched")
 	ex.pendingAttachID = "unrelated"
 	d := ex.draftForThread("message-a")
@@ -23,13 +23,13 @@ func TestThreadReplyUsesServerTargetAndNeverConsumesComposer(t *testing.T) {
 	opened := 0
 	stub.callFn = func(op string, b json.RawMessage) (bridge.CallReply, error) {
 		switch op {
-		case protocol.EndpointChannelThreadCreate.Op():
+		case protocol.OpChannelThreadCreate.Op():
 			opened++
 			if failOpen {
 				return bridge.CallReply{}, nil
 			}
 			return bridge.CallReply{Payload: json.RawMessage(`"thread-a"`)}, nil
-		case protocol.EndpointChannelMessageSend.Op():
+		case protocol.OpChannelMessageSend.Op():
 			var req protocol.SayRequest
 			if json.Unmarshal(b, &req) != nil || req.Id != "thread-a" || req.Text != "reply" || req.SendKey == nil || req.Attachments != nil {
 				t.Fatalf("wrong thread payload %s", b)

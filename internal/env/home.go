@@ -5,13 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
-	"sync"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
+	vdpproto "vibevalley.dev/vibevalley/internal/protocol/vdp"
 )
 
 const (
@@ -311,12 +310,6 @@ func WorkRootFrom(envWorkRoot, userHome string) string {
 	return filepath.Join(userHome, "vibevalley-dev")
 }
 
-// WorkRoot resolves $VIBEVALLEY_WORK_ROOT, defaulting to ~/vibevalley-dev.
-func WorkRoot() string {
-	envRoot, _ := os.LookupEnv("VIBEVALLEY_WORK_ROOT")
-	return WorkRootFrom(envRoot, userHomeDir())
-}
-
 // DesktopStateDBPathForOS resolves the desktop shell state.db path for a given OS, home, and channel.
 // - Explicit override ($VIBEVALLEY_STORE): if it ends with state.db use as-is, else join state.db.
 // - Default channel path under home: <home>/<channel.HomeDirName()>/shell/state.db (matches crates/workspace).
@@ -434,6 +427,84 @@ func DebugJSONPath(home string) string {
 	return filepath.Join(home, DebugFile)
 }
 
+type DebugEndpointGuard struct {
+	path string
+	pid  uint32
+}
+
+func (g *DebugEndpointGuard) Close() error {
+	if g == nil || g.path == "" {
+		return nil
+	}
+	data, err := os.ReadFile(g.path)
+	if err != nil {
+		return nil
+	}
+	var info vdpproto.VdpEndpointInfo
+	if err := json.Unmarshal(data, &info); err == nil && info.Pid == g.pid {
+		_ = os.Remove(g.path)
+	}
+	return nil
+}
+
+func WriteDebugEndpoint(home string, info vdpproto.VdpEndpointInfo) (*DebugEndpointGuard, error) {
+	body, err := json.MarshalIndent(info, "", "  ")
+	if err != nil {
+		return nil, err
+	}
+	body = append(body, '\n')
+	if err := atomicWriteFile0600(home, DebugFile, body); err != nil {
+		return nil, err
+	}
+	return &DebugEndpointGuard{path: DebugJSONPath(home), pid: info.Pid}, nil
+}
+
+func ReadDebugEndpoint(home string) (*vdpproto.VdpEndpointInfo, bool) {
+	data, err := os.ReadFile(DebugJSONPath(home))
+	if err != nil {
+		return nil, false
+	}
+	var info vdpproto.VdpEndpointInfo
+	if err := json.Unmarshal(data, &info); err != nil {
+		return nil, false
+	}
+	if !IsPIDAlive(info.Pid) {
+		return nil, false
+	}
+	return &info, true
+}
+
+func DiscoverDebugEndpointsIn(homes []string) []vdpproto.VdpEndpointInfo {
+	seen := make(map[string]struct{}, len(homes))
+	var found []vdpproto.VdpEndpointInfo
+	for _, h := range homes {
+		key := h
+		if resolved, err := filepath.EvalSymlinks(h); err == nil {
+			key = resolved
+		}
+		if _, dup := seen[key]; dup {
+			continue
+		}
+		seen[key] = struct{}{}
+		if info, ok := ReadDebugEndpoint(h); ok {
+			found = append(found, *info)
+		}
+	}
+	return found
+}
+
+func DiscoverLocalDebugEndpoints(extraHomes []string) []vdpproto.VdpEndpointInfo {
+	candidates := make([]string, 0, len(extraHomes)+5)
+	candidates = append(candidates, extraHomes...)
+	if envHome, ok := VarPath("VIBEVALLEY_HOME"); ok {
+		candidates = append(candidates, envHome)
+	}
+	for _, ch := range []ReleaseChannel{ReleaseChannelDev, ReleaseChannelAlpha, ReleaseChannelBeta, ReleaseChannelRelease} {
+		candidates = append(candidates, HomeFor(ch))
+	}
+	return DiscoverDebugEndpointsIn(candidates)
+}
+
 type savedProvider struct {
 	Kind    *string `json:"kind"`
 	Enabled *bool   `json:"enabled"`
@@ -494,51 +565,6 @@ func SavedDeepSeekKey(home string) (string, bool) {
 	return "", false
 }
 
-var (
-	computerNameOnce sync.Once
-	computerNameVal  string
-)
-
-// ComputerName resolves this machine's display name (cached per process).
-func ComputerName() string {
-	computerNameOnce.Do(func() {
-		if name, ok := VarTrimmed("VIBEVALLEY_SERVER_NAME"); ok {
-			computerNameVal = name
-			return
-		}
-		readCmd := func(bin string, args ...string) (string, bool) {
-			out, err := exec.Command(bin, args...).Output()
-			if err != nil {
-				return "", false
-			}
-			s := strings.TrimSpace(string(out))
-			return s, s != ""
-		}
-		if runtime.GOOS == "darwin" {
-			if name, ok := readCmd("scutil", "--get", "ComputerName"); ok {
-				computerNameVal = name
-				return
-			}
-		}
-		if name, ok := readCmd("hostname", "-s"); ok {
-			computerNameVal = name
-			return
-		}
-		if name, err := os.Hostname(); err == nil && strings.TrimSpace(name) != "" {
-			computerNameVal = strings.TrimSpace(name)
-			return
-		}
-		for _, k := range []string{"HOSTNAME", "COMPUTERNAME"} {
-			if v := strings.TrimSpace(os.Getenv(k)); v != "" {
-				computerNameVal = v
-				return
-			}
-		}
-		computerNameVal = "VibeValley"
-	})
-	return computerNameVal
-}
-
 // HomeLockError is returned by AcquireLock when the lock is held or an I/O error occurs.
 type HomeLockError struct {
 	AlreadyLocked bool
@@ -552,7 +578,7 @@ func (e *HomeLockError) Error() string {
 		if e.Pid != nil {
 			return fmt.Sprintf("another VibeValley instance (pid %d) already holds %s", *e.Pid, e.Path)
 		}
-		return "another VibeValley instance already holds " + e.Path
+		return fmt.Sprintf("another VibeValley instance already holds %s", e.Path)
 	}
 	return fmt.Sprintf("could not lock home directory: %v", e.Cause)
 }
@@ -560,6 +586,6 @@ func (e *HomeLockError) Error() string {
 func (e *HomeLockError) Unwrap() error { return e.Cause }
 
 func IsAlreadyLocked(err error) bool {
-	le, ok := errors.AsType[*HomeLockError](err)
-	return ok && le.AlreadyLocked
+	var le *HomeLockError
+	return errors.As(err, &le) && le.AlreadyLocked
 }

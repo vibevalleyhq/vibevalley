@@ -10,36 +10,23 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/components/rich"
 	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/host/workspace"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
 
-// ShareCardRequest carries message, image, and workspace context from Projects Chat
-// to the host Workbench's Share Card Studio modal without coupling to views.ShareCardConfig.
-type ShareCardRequest struct {
-	Text           string
-	SourceLabel    string
-	AuthorLabel    string
-	ModelLabel     string
-	Timestamp      string
-	CodeLang       string
-	ImageRaw       []byte
-	ImageName      string
-	CustomCaption  string
-	UseCameraStyle bool
-}
-
 // extractSelectedText reads the currently highlighted text inside a Selectable container.
+func extractSelectedText(el myui.Element) string { return state.ExtractSelectedText(el) }
 
-func shareMenuLabel(s *shell.Shell) string {
+func shareMenuLabel(s *state.App) string {
 	if s != nil && s.Locale == protocol.LocaleEn {
 		return "Create VibeValley Share Card…"
 	}
 	return "生成 VibeValley 分享卡片…"
 }
 
-func shareImageMenuLabel(s *shell.Shell) string {
+func shareImageMenuLabel(s *state.App) string {
 	if s != nil && s.Locale == protocol.LocaleEn {
 		return "Create Watermark Share Card…"
 	}
@@ -69,7 +56,7 @@ func buildChatMessageShareRequest(
 	selectedText string,
 	imageRaw []byte,
 	imageName string,
-) ShareCardRequest {
+) state.ShareCardRequest {
 	text := strings.TrimSpace(selectedText)
 	if text == "" {
 		text = strings.TrimSpace(ev.Text)
@@ -85,7 +72,7 @@ func buildChatMessageShareRequest(
 	if ev.Time > 0 {
 		ts = time.UnixMilli(ev.Time).Format("2006.01.02 15:04")
 	}
-	return ShareCardRequest{
+	return state.ShareCardRequest{
 		Text:        text,
 		ImageRaw:    imageRaw,
 		ImageName:   imageName,
@@ -96,13 +83,13 @@ func buildChatMessageShareRequest(
 	}
 }
 
-func (pg *Page) openShareCard(s *shell.Shell, req ShareCardRequest) {
-	if pg != nil && pg.OnOpenShareCard != nil && s != nil {
-		pg.OnOpenShareCard(s, req)
+func (pg *Page) openShareCard(s *state.App, req state.ShareCardRequest) {
+	if s != nil {
+		s.OpenShareCard(req)
 	}
 }
 
-func (pg *Page) attachShareContextMenu(el myui.Element, s *shell.Shell, reqFn func(selectedText string) ShareCardRequest) {
+func (pg *Page) attachShareContextMenu(el myui.Element, s *state.App, reqFn func(selectedText string) state.ShareCardRequest) {
 	if s == nil || reqFn == nil {
 		return
 	}
@@ -110,13 +97,13 @@ func (pg *Page) attachShareContextMenu(el myui.Element, s *shell.Shell, reqFn fu
 		m.EditItems()
 		m.Separator()
 		m.Item(shareMenuLabel(s)).OnClick(func() {
-			pg.openShareCard(s, reqFn(shell.ExtractSelectedText(el)))
+			pg.openShareCard(s, reqFn(extractSelectedText(el)))
 		})
 	})
 }
 
-func (pg *Page) attachChatMessageShare(el myui.Element, s *shell.Shell, opts ChatFeedOptions, ev protocol.SessionEvent) {
-	pg.attachShareContextMenu(el, s, func(selected string) ShareCardRequest {
+func (pg *Page) attachChatMessageShare(el myui.Element, s *state.App, opts ChatFeedOptions, ev protocol.SessionEvent) {
+	pg.attachShareContextMenu(el, s, func(selected string) state.ShareCardRequest {
 		var imgRaw []byte
 		var imgName string
 		if ev.Attachments != nil {
@@ -132,13 +119,13 @@ func (pg *Page) attachChatMessageShare(el myui.Element, s *shell.Shell, opts Cha
 	})
 }
 
-func (pg *Page) attachImageWatermarkShareMenu(el myui.Element, s *shell.Shell, rawBytes []byte, name, source, model string) {
+func (pg *Page) attachImageWatermarkShareMenu(el myui.Element, s *state.App, rawBytes []byte, name, source, model string) {
 	if s == nil || len(rawBytes) == 0 {
 		return
 	}
 	el.ContextMenu(func(m *myui.Menu) {
 		m.Item(shareImageMenuLabel(s)).OnClick(func() {
-			pg.openShareCard(s, ShareCardRequest{
+			pg.openShareCard(s, state.ShareCardRequest{
 				ImageRaw:       rawBytes,
 				ImageName:      name,
 				SourceLabel:    source,
@@ -152,8 +139,8 @@ func (pg *Page) attachImageWatermarkShareMenu(el myui.Element, s *shell.Shell, r
 	})
 }
 
-func (pg *Page) openMarkdownImageShare(s *shell.Shell, raw []byte, alt, source, model string) {
-	pg.openShareCard(s, ShareCardRequest{
+func (pg *Page) openMarkdownImageShare(s *state.App, raw []byte, alt, source, model string) {
+	pg.openShareCard(s, state.ShareCardRequest{
 		ImageRaw:       raw,
 		ImageName:      alt,
 		CustomCaption:  alt,
@@ -165,16 +152,14 @@ func (pg *Page) openMarkdownImageShare(s *shell.Shell, raw []byte, alt, source, 
 
 // handleMarkdownLink routes Markdown link clicks inside Projects Chat and Plan Cards:
 // image and code/text files open in the right-hand companion viewer,
-// directories & other binary files reveal in Finder, and external URLs delegate to OnOpenMarkdownLink.
-func (pg *Page) handleMarkdownLink(s *shell.Shell, repo *RepoEntry, rawURL string) {
+// directories & other binary files reveal in Finder, and external URLs delegate to HostPort.OpenMarkdownLink.
+func (pg *Page) handleMarkdownLink(s *state.App, repo *RepoEntry, rawURL string) {
 	trimmed := strings.TrimSpace(rawURL)
 	if trimmed == "" {
 		return
 	}
 	if pg != nil && repo == nil {
-		pg.mu.Lock()
 		repo = pg.activeRepoLocked()
-		pg.mu.Unlock()
 	}
 	if parsed, ok := rich.ParseMarkdownLocalFileURL(trimmed); ok {
 		if parsed.Kind == rich.FilePreviewImage {
@@ -182,12 +167,12 @@ func (pg *Page) handleMarkdownLink(s *shell.Shell, repo *RepoEntry, rawURL strin
 				pg.openFileInPrimarySource(s, repo, parsed.Path)
 				return
 			}
-			if pg != nil && pg.OnOpenImageLightbox != nil {
-				pg.OnOpenImageLightbox(s, parsed.Path, parsed.FileName())
+			if s != nil && s.CanOpenImageLightbox() {
+				s.OpenImageLightbox(parsed.Path, parsed.FileName())
 				return
 			}
-			if pg != nil && pg.OnOpenMarkdownLink != nil {
-				pg.OnOpenMarkdownLink(s, trimmed)
+			if s != nil {
+				s.OpenMarkdownLink(trimmed)
 			}
 			return
 		}
@@ -218,8 +203,8 @@ func (pg *Page) handleMarkdownLink(s *shell.Shell, repo *RepoEntry, rawURL strin
 			pg.openFileInPrimarySource(s, repo, target)
 			return
 		}
-		if pg != nil && pg.OnOpenMarkdownLink != nil {
-			pg.OnOpenMarkdownLink(s, trimmed)
+		if s != nil && s.Port.OpenMarkdownLink != nil {
+			s.OpenMarkdownLink(trimmed)
 			return
 		}
 		if s != nil && s.OnOpenFile != nil {
@@ -236,7 +221,7 @@ func (pg *Page) handleMarkdownLink(s *shell.Shell, repo *RepoEntry, rawURL strin
 	isInternalRoute := strings.HasPrefix(trimmed, "#") ||
 		strings.HasPrefix(lower, "/notes/") || strings.HasPrefix(lower, "/issues/") || strings.HasPrefix(lower, "/board")
 	if pg != nil && repo != nil && !isExternal && !isInternalRoute {
-		if res, ok := shell.ResolveTerminalFileLink(trimmed, repo.ActiveWorktree, repo.Path); ok {
+		if res, ok := workspace.ResolveTerminalFileLink(trimmed, repo.ActiveWorktree, repo.Path); ok {
 			if res.IsDir {
 				_ = platform.RevealInFileManager(res.AbsPath)
 				return
@@ -246,8 +231,8 @@ func (pg *Page) handleMarkdownLink(s *shell.Shell, repo *RepoEntry, rawURL strin
 		}
 	}
 
-	if pg != nil && pg.OnOpenMarkdownLink != nil {
-		pg.OnOpenMarkdownLink(s, trimmed)
+	if s != nil && s.Port.OpenMarkdownLink != nil {
+		s.OpenMarkdownLink(trimmed)
 		return
 	}
 	if strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://") || strings.HasPrefix(lower, "mailto:") {

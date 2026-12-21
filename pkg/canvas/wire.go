@@ -40,48 +40,6 @@ type WhiteboardEntry struct {
 	AttachmentID *string             `json:"attachmentId,omitempty"`
 }
 
-// UnmarshalJSON supports canonical noteId as well as legacy artifactId and artifact_id aliases.
-func (e *WhiteboardEntry) UnmarshalJSON(data []byte) error {
-	type alias struct {
-		NoteID       string              `json:"noteId"`
-		ArtifactID   string              `json:"artifactId"`
-		ArtifactIDSn string              `json:"artifact_id"`
-		Path         string              `json:"path"`
-		Kind         WhiteboardEntryKind `json:"kind"`
-		Mime         string              `json:"mime"`
-		Size         int64               `json:"size"`
-		Rev          int64               `json:"rev"`
-		UpdatedBy    string              `json:"updatedBy"`
-		Updated      int64               `json:"updated"`
-		Value        *string             `json:"value,omitempty"`
-		AttachmentID *string             `json:"attachmentId,omitempty"`
-	}
-	var a alias
-	if err := json.Unmarshal(data, &a); err != nil {
-		return err
-	}
-	noteID := a.NoteID
-	if noteID == "" {
-		noteID = a.ArtifactID
-	}
-	if noteID == "" {
-		noteID = a.ArtifactIDSn
-	}
-	*e = WhiteboardEntry{
-		NoteID:       noteID,
-		Path:         a.Path,
-		Kind:         a.Kind,
-		Mime:         a.Mime,
-		Size:         a.Size,
-		Rev:          a.Rev,
-		UpdatedBy:    a.UpdatedBy,
-		Updated:      a.Updated,
-		Value:        a.Value,
-		AttachmentID: a.AttachmentID,
-	}
-	return nil
-}
-
 // WhiteboardWriteInput is a single batch write instruction emitted by whiteboard operations.
 type WhiteboardWriteInput struct {
 	Op    WhiteboardEntryOp    `json:"op"`
@@ -101,9 +59,9 @@ type CodecError struct {
 
 func (e *CodecError) Error() string {
 	if e.Kind == "missing_id" {
-		return "missing element id at path " + e.Msg
+		return fmt.Sprintf("missing element id at path %s", e.Msg)
 	}
-	return "json error: " + e.Msg
+	return fmt.Sprintf("json error: %s", e.Msg)
 }
 
 // WirePresence is the wire JSON schema for live collaborator presences.

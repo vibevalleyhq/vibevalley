@@ -11,27 +11,6 @@ import (
 	"strings"
 )
 
-const sessionClaimMailboxByKey = `-- name: SessionClaimMailboxByKey :execrows
-UPDATE session_inbox
-SET status = 'claimed', updated_at = ?1, locked_until = ?2
-WHERE idempotency_key = ?3
-  AND (status = 'pending' OR (status = 'claimed' AND (locked_until IS NULL OR locked_until <= ?1)))
-`
-
-type SessionClaimMailboxByKeyParams struct {
-	At             int64
-	LockedUntil    sql.NullInt64
-	IdempotencyKey string
-}
-
-func (q *Queries) SessionClaimMailboxByKey(ctx context.Context, arg SessionClaimMailboxByKeyParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, sessionClaimMailboxByKey, arg.At, arg.LockedUntil, arg.IdempotencyKey)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
 const sessionClaimNextMailbox = `-- name: SessionClaimNextMailbox :one
 UPDATE session_inbox
 SET status = 'claimed', updated_at = ?1, locked_until = ?2
@@ -78,89 +57,6 @@ func (q *Queries) SessionClaimNextMailbox(ctx context.Context, arg SessionClaimN
 		&i.LockedUntil,
 	)
 	return i, err
-}
-
-const sessionClaimPendingIssueComments = `-- name: SessionClaimPendingIssueComments :many
-UPDATE session_inbox
-SET status = 'claimed', updated_at = ?1, locked_until = ?2
-WHERE recipient_kind = 'session'
-  AND recipient_id = ?3
-  AND source = 'issue_comment'
-  AND (status = 'pending' OR (status = 'claimed' AND (locked_until IS NULL OR locked_until <= ?1)))
-RETURNING id, recipient_kind, recipient_id, idempotency_key, source, channel_id, source_message_id,
-          reason, wakes, held_by, payload, status, result, created_at, updated_at, locked_until
-`
-
-type SessionClaimPendingIssueCommentsParams struct {
-	At          int64
-	LockedUntil sql.NullInt64
-	RecipientID string
-}
-
-func (q *Queries) SessionClaimPendingIssueComments(ctx context.Context, arg SessionClaimPendingIssueCommentsParams) ([]SessionInbox, error) {
-	rows, err := q.db.QueryContext(ctx, sessionClaimPendingIssueComments, arg.At, arg.LockedUntil, arg.RecipientID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []SessionInbox{}
-	for rows.Next() {
-		var i SessionInbox
-		if err := rows.Scan(
-			&i.ID,
-			&i.RecipientKind,
-			&i.RecipientID,
-			&i.IdempotencyKey,
-			&i.Source,
-			&i.ChannelID,
-			&i.SourceMessageID,
-			&i.Reason,
-			&i.Wakes,
-			&i.HeldBy,
-			&i.Payload,
-			&i.Status,
-			&i.Result,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-			&i.LockedUntil,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const sessionClearRun = `-- name: SessionClearRun :exec
-UPDATE session
-SET run = NULL
-WHERE id = ? AND run = ?
-`
-
-type SessionClearRunParams struct {
-	ID  string
-	Run sql.NullString
-}
-
-func (q *Queries) SessionClearRun(ctx context.Context, arg SessionClearRunParams) error {
-	_, err := q.db.ExecContext(ctx, sessionClearRun, arg.ID, arg.Run)
-	return err
-}
-
-const sessionDeleteEvents = `-- name: SessionDeleteEvents :exec
-DELETE FROM session_event
-WHERE session_id = ?
-`
-
-func (q *Queries) SessionDeleteEvents(ctx context.Context, sessionID string) error {
-	_, err := q.db.ExecContext(ctx, sessionDeleteEvents, sessionID)
-	return err
 }
 
 const sessionDeleteEventsBySeqs = `-- name: SessionDeleteEventsBySeqs :execrows
@@ -214,62 +110,6 @@ func (q *Queries) SessionDeleteInboxByIDs(ctx context.Context, ids []int64) (int
 		return 0, err
 	}
 	return result.RowsAffected()
-}
-
-const sessionDrainPassiveContext = `-- name: SessionDrainPassiveContext :many
-UPDATE session_inbox
-SET status = 'done', updated_at = ?
-WHERE recipient_kind = 'session'
-  AND recipient_id = ?
-  AND source = 'passive_context'
-  AND status = 'pending'
-RETURNING id, recipient_kind, recipient_id, idempotency_key, source, channel_id, source_message_id,
-          reason, wakes, held_by, payload, status, result, created_at, updated_at, locked_until
-`
-
-type SessionDrainPassiveContextParams struct {
-	UpdatedAt   int64
-	RecipientID string
-}
-
-func (q *Queries) SessionDrainPassiveContext(ctx context.Context, arg SessionDrainPassiveContextParams) ([]SessionInbox, error) {
-	rows, err := q.db.QueryContext(ctx, sessionDrainPassiveContext, arg.UpdatedAt, arg.RecipientID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []SessionInbox{}
-	for rows.Next() {
-		var i SessionInbox
-		if err := rows.Scan(
-			&i.ID,
-			&i.RecipientKind,
-			&i.RecipientID,
-			&i.IdempotencyKey,
-			&i.Source,
-			&i.ChannelID,
-			&i.SourceMessageID,
-			&i.Reason,
-			&i.Wakes,
-			&i.HeldBy,
-			&i.Payload,
-			&i.Status,
-			&i.Result,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-			&i.LockedUntil,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
 }
 
 const sessionExists = `-- name: SessionExists :one
@@ -533,55 +373,6 @@ func (q *Queries) SessionGetOwner(ctx context.Context, id string) (SessionGetOwn
 	return i, err
 }
 
-const sessionGetRun = `-- name: SessionGetRun :one
-SELECT id, session, triggered_by, heard, started_at, ended_at,
-       outcome, summary, spent, subagent_summary, needs_reconciliation, fix, pgid
-FROM session_run
-WHERE id = ?
-LIMIT 1
-`
-
-func (q *Queries) SessionGetRun(ctx context.Context, id string) (SessionRun, error) {
-	row := q.db.QueryRowContext(ctx, sessionGetRun, id)
-	var i SessionRun
-	err := row.Scan(
-		&i.ID,
-		&i.Session,
-		&i.TriggeredBy,
-		&i.Heard,
-		&i.StartedAt,
-		&i.EndedAt,
-		&i.Outcome,
-		&i.Summary,
-		&i.Spent,
-		&i.SubagentSummary,
-		&i.NeedsReconciliation,
-		&i.Fix,
-		&i.Pgid,
-	)
-	return i, err
-}
-
-const sessionHasActiveRun = `-- name: SessionHasActiveRun :one
-SELECT 1
-FROM session
-WHERE id = ? AND run = ? AND agent_session = ?
-LIMIT 1
-`
-
-type SessionHasActiveRunParams struct {
-	ID           string
-	Run          sql.NullString
-	AgentSession sql.NullString
-}
-
-func (q *Queries) SessionHasActiveRun(ctx context.Context, arg SessionHasActiveRunParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, sessionHasActiveRun, arg.ID, arg.Run, arg.AgentSession)
-	var column_1 int64
-	err := row.Scan(&column_1)
-	return column_1, err
-}
-
 const sessionHasOlderEvent = `-- name: SessionHasOlderEvent :one
 SELECT 1
 FROM session_event
@@ -596,23 +387,6 @@ type SessionHasOlderEventParams struct {
 
 func (q *Queries) SessionHasOlderEvent(ctx context.Context, arg SessionHasOlderEventParams) (int64, error) {
 	row := q.db.QueryRowContext(ctx, sessionHasOlderEvent, arg.SessionID, arg.Seq)
-	var column_1 int64
-	err := row.Scan(&column_1)
-	return column_1, err
-}
-
-const sessionHasPendingIssueComments = `-- name: SessionHasPendingIssueComments :one
-SELECT 1
-FROM session_inbox
-WHERE recipient_kind = 'session'
-  AND recipient_id = ?
-  AND source = 'issue_comment'
-  AND status = 'pending'
-LIMIT 1
-`
-
-func (q *Queries) SessionHasPendingIssueComments(ctx context.Context, recipientID string) (int64, error) {
-	row := q.db.QueryRowContext(ctx, sessionHasPendingIssueComments, recipientID)
 	var column_1 int64
 	err := row.Scan(&column_1)
 	return column_1, err
@@ -842,103 +616,6 @@ func (q *Queries) SessionListActive(ctx context.Context) ([]Session, error) {
 			&i.CrewState,
 			&i.ArchivedAt,
 		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const sessionListActiveIDs = `-- name: SessionListActiveIDs :many
-SELECT id
-FROM session
-WHERE departed = FALSE
-`
-
-func (q *Queries) SessionListActiveIDs(ctx context.Context) ([]string, error) {
-	rows, err := q.db.QueryContext(ctx, sessionListActiveIDs)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []string{}
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		items = append(items, id)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const sessionListActiveRunPgids = `-- name: SessionListActiveRunPgids :many
-SELECT id, pgid
-FROM session_run
-WHERE pgid IS NOT NULL
-`
-
-type SessionListActiveRunPgidsRow struct {
-	ID   string
-	Pgid sql.NullInt64
-}
-
-func (q *Queries) SessionListActiveRunPgids(ctx context.Context) ([]SessionListActiveRunPgidsRow, error) {
-	rows, err := q.db.QueryContext(ctx, sessionListActiveRunPgids)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []SessionListActiveRunPgidsRow{}
-	for rows.Next() {
-		var i SessionListActiveRunPgidsRow
-		if err := rows.Scan(&i.ID, &i.Pgid); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const sessionListAllDepartedHiredAt = `-- name: SessionListAllDepartedHiredAt :many
-SELECT id, departed, hired_at
-FROM session
-`
-
-type SessionListAllDepartedHiredAtRow struct {
-	ID       string
-	Departed bool
-	HiredAt  int64
-}
-
-func (q *Queries) SessionListAllDepartedHiredAt(ctx context.Context) ([]SessionListAllDepartedHiredAtRow, error) {
-	rows, err := q.db.QueryContext(ctx, sessionListAllDepartedHiredAt)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []SessionListAllDepartedHiredAtRow{}
-	for rows.Next() {
-		var i SessionListAllDepartedHiredAtRow
-		if err := rows.Scan(&i.ID, &i.Departed, &i.HiredAt); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -1509,123 +1186,6 @@ func (q *Queries) SessionListExcessEventKeys(ctx context.Context, arg SessionLis
 	return items, nil
 }
 
-const sessionListExtras = `-- name: SessionListExtras :many
-SELECT id, agent_session, run
-FROM session
-WHERE agent_session IS NOT NULL OR run IS NOT NULL
-`
-
-type SessionListExtrasRow struct {
-	ID           string
-	AgentSession sql.NullString
-	Run          sql.NullString
-}
-
-func (q *Queries) SessionListExtras(ctx context.Context) ([]SessionListExtrasRow, error) {
-	rows, err := q.db.QueryContext(ctx, sessionListExtras)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []SessionListExtrasRow{}
-	for rows.Next() {
-		var i SessionListExtrasRow
-		if err := rows.Scan(&i.ID, &i.AgentSession, &i.Run); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const sessionListIssueOwnedIDs = `-- name: SessionListIssueOwnedIDs :many
-SELECT id, owner_id
-FROM session
-WHERE owner_type = 'issue' AND owner_id IS NOT NULL
-`
-
-type SessionListIssueOwnedIDsRow struct {
-	ID      string
-	OwnerID sql.NullString
-}
-
-func (q *Queries) SessionListIssueOwnedIDs(ctx context.Context) ([]SessionListIssueOwnedIDsRow, error) {
-	rows, err := q.db.QueryContext(ctx, sessionListIssueOwnedIDs)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []SessionListIssueOwnedIDsRow{}
-	for rows.Next() {
-		var i SessionListIssueOwnedIDsRow
-		if err := rows.Scan(&i.ID, &i.OwnerID); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const sessionListMailbox = `-- name: SessionListMailbox :many
-SELECT id, recipient_kind, recipient_id, idempotency_key, source, channel_id, source_message_id,
-       reason, wakes, held_by, payload, status, result, created_at, updated_at, locked_until
-FROM session_inbox
-WHERE recipient_kind = 'session' AND recipient_id = ? AND source <> 'channel'
-ORDER BY id ASC
-`
-
-func (q *Queries) SessionListMailbox(ctx context.Context, recipientID string) ([]SessionInbox, error) {
-	rows, err := q.db.QueryContext(ctx, sessionListMailbox, recipientID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []SessionInbox{}
-	for rows.Next() {
-		var i SessionInbox
-		if err := rows.Scan(
-			&i.ID,
-			&i.RecipientKind,
-			&i.RecipientID,
-			&i.IdempotencyKey,
-			&i.Source,
-			&i.ChannelID,
-			&i.SourceMessageID,
-			&i.Reason,
-			&i.Wakes,
-			&i.HeldBy,
-			&i.Payload,
-			&i.Status,
-			&i.Result,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-			&i.LockedUntil,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const sessionListPrunableSettledInboxIDs = `-- name: SessionListPrunableSettledInboxIDs :many
 SELECT id
 FROM session_inbox
@@ -1849,83 +1409,6 @@ func (q *Queries) SessionListRunsForSessions(ctx context.Context, sessionIds []s
 	return items, nil
 }
 
-const sessionListTelemetryEvents = `-- name: SessionListTelemetryEvents :many
-SELECT payload
-FROM session_event
-WHERE session_id = ?
-  AND event_type IN ('llm/usage', 'llm/retry', 'run/error')
-ORDER BY seq ASC
-`
-
-func (q *Queries) SessionListTelemetryEvents(ctx context.Context, sessionID string) ([]string, error) {
-	rows, err := q.db.QueryContext(ctx, sessionListTelemetryEvents, sessionID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []string{}
-	for rows.Next() {
-		var payload string
-		if err := rows.Scan(&payload); err != nil {
-			return nil, err
-		}
-		items = append(items, payload)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const sessionListTelemetryEventsForSessions = `-- name: SessionListTelemetryEventsForSessions :many
-SELECT session_id, payload
-FROM session_event
-WHERE session_id IN (/*SLICE:session_ids*/?)
-  AND event_type IN ('llm/usage', 'llm/retry', 'run/error')
-ORDER BY session_id ASC, seq ASC
-`
-
-type SessionListTelemetryEventsForSessionsRow struct {
-	SessionID string
-	Payload   string
-}
-
-func (q *Queries) SessionListTelemetryEventsForSessions(ctx context.Context, sessionIds []string) ([]SessionListTelemetryEventsForSessionsRow, error) {
-	query := sessionListTelemetryEventsForSessions
-	var queryParams []interface{}
-	if len(sessionIds) > 0 {
-		for _, v := range sessionIds {
-			queryParams = append(queryParams, v)
-		}
-		query = strings.Replace(query, "/*SLICE:session_ids*/?", strings.Repeat(",?", len(sessionIds))[1:], 1)
-	} else {
-		query = strings.Replace(query, "/*SLICE:session_ids*/?", "NULL", 1)
-	}
-	rows, err := q.db.QueryContext(ctx, query, queryParams...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []SessionListTelemetryEventsForSessionsRow{}
-	for rows.Next() {
-		var i SessionListTelemetryEventsForSessionsRow
-		if err := rows.Scan(&i.SessionID, &i.Payload); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const sessionMaxEventSeq = `-- name: SessionMaxEventSeq :one
 SELECT CAST(COALESCE(MAX(seq), -1) AS INTEGER) AS max_seq
 FROM session_event
@@ -1999,36 +1482,6 @@ func (q *Queries) SessionPutExtra(ctx context.Context, arg SessionPutExtraParams
 	return err
 }
 
-const sessionPutSubagents = `-- name: SessionPutSubagents :exec
-UPDATE session_run
-SET subagent_summary = ?
-WHERE id = ?
-`
-
-type SessionPutSubagentsParams struct {
-	SubagentSummary sql.NullString
-	ID              string
-}
-
-func (q *Queries) SessionPutSubagents(ctx context.Context, arg SessionPutSubagentsParams) error {
-	_, err := q.db.ExecContext(ctx, sessionPutSubagents, arg.SubagentSummary, arg.ID)
-	return err
-}
-
-const sessionRecoverClaimedMailboxes = `-- name: SessionRecoverClaimedMailboxes :execrows
-UPDATE session_inbox
-SET status = 'pending', updated_at = ?, locked_until = NULL
-WHERE status = 'claimed'
-`
-
-func (q *Queries) SessionRecoverClaimedMailboxes(ctx context.Context, updatedAt int64) (int64, error) {
-	result, err := q.db.ExecContext(ctx, sessionRecoverClaimedMailboxes, updatedAt)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
 const sessionRemoveExtra = `-- name: SessionRemoveExtra :exec
 UPDATE session
 SET agent_session = NULL, run = NULL
@@ -2037,34 +1490,6 @@ WHERE id = ?
 
 func (q *Queries) SessionRemoveExtra(ctx context.Context, id string) error {
 	_, err := q.db.ExecContext(ctx, sessionRemoveExtra, id)
-	return err
-}
-
-const sessionRequeueClaimedMailboxes = `-- name: SessionRequeueClaimedMailboxes :exec
-UPDATE session_inbox
-SET status = 'pending', updated_at = ?1, locked_until = NULL
-WHERE id IN (/*SLICE:ids*/?)
-  AND status = 'claimed'
-`
-
-type SessionRequeueClaimedMailboxesParams struct {
-	At  int64
-	Ids []int64
-}
-
-func (q *Queries) SessionRequeueClaimedMailboxes(ctx context.Context, arg SessionRequeueClaimedMailboxesParams) error {
-	query := sessionRequeueClaimedMailboxes
-	var queryParams []interface{}
-	queryParams = append(queryParams, arg.At)
-	if len(arg.Ids) > 0 {
-		for _, v := range arg.Ids {
-			queryParams = append(queryParams, v)
-		}
-		query = strings.Replace(query, "/*SLICE:ids*/?", strings.Repeat(",?", len(arg.Ids))[1:], 1)
-	} else {
-		query = strings.Replace(query, "/*SLICE:ids*/?", "NULL", 1)
-	}
-	_, err := q.db.ExecContext(ctx, query, queryParams...)
 	return err
 }
 
@@ -2098,22 +1523,6 @@ type SessionSetOwnerParams struct {
 
 func (q *Queries) SessionSetOwner(ctx context.Context, arg SessionSetOwnerParams) error {
 	_, err := q.db.ExecContext(ctx, sessionSetOwner, arg.OwnerType, arg.OwnerID, arg.ID)
-	return err
-}
-
-const sessionSetRunPgid = `-- name: SessionSetRunPgid :exec
-UPDATE session_run
-SET pgid = ?
-WHERE id = ?
-`
-
-type SessionSetRunPgidParams struct {
-	Pgid sql.NullInt64
-	ID   string
-}
-
-func (q *Queries) SessionSetRunPgid(ctx context.Context, arg SessionSetRunPgidParams) error {
-	_, err := q.db.ExecContext(ctx, sessionSetRunPgid, arg.Pgid, arg.ID)
 	return err
 }
 
@@ -2255,56 +1664,6 @@ func (q *Queries) SessionUpsertEvent(ctx context.Context, arg SessionUpsertEvent
 	return err
 }
 
-const sessionUpsertRun = `-- name: SessionUpsertRun :exec
-INSERT INTO session_run (
-    id, session, triggered_by, heard, started_at, ended_at,
-    outcome, summary, spent, needs_reconciliation, fix
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-ON CONFLICT (id) DO UPDATE
-SET session = EXCLUDED.session,
-    triggered_by = EXCLUDED.triggered_by,
-    heard = EXCLUDED.heard,
-    started_at = EXCLUDED.started_at,
-    ended_at = EXCLUDED.ended_at,
-    outcome = EXCLUDED.outcome,
-    summary = EXCLUDED.summary,
-    spent = EXCLUDED.spent,
-    needs_reconciliation = EXCLUDED.needs_reconciliation,
-    fix = EXCLUDED.fix,
-    pgid = CASE WHEN EXCLUDED.ended_at IS NOT NULL THEN NULL ELSE session_run.pgid END
-`
-
-type SessionUpsertRunParams struct {
-	ID                  string
-	Session             string
-	TriggeredBy         string
-	Heard               string
-	StartedAt           int64
-	EndedAt             sql.NullInt64
-	Outcome             sql.NullString
-	Summary             string
-	Spent               sql.NullString
-	NeedsReconciliation bool
-	Fix                 sql.NullString
-}
-
-func (q *Queries) SessionUpsertRun(ctx context.Context, arg SessionUpsertRunParams) error {
-	_, err := q.db.ExecContext(ctx, sessionUpsertRun,
-		arg.ID,
-		arg.Session,
-		arg.TriggeredBy,
-		arg.Heard,
-		arg.StartedAt,
-		arg.EndedAt,
-		arg.Outcome,
-		arg.Summary,
-		arg.Spent,
-		arg.NeedsReconciliation,
-		arg.Fix,
-	)
-	return err
-}
-
 const sessionUpsertWithOwner = `-- name: SessionUpsertWithOwner :exec
 INSERT INTO session (
     id, controller, role, name, profile, runtime, brief, cwd,
@@ -2392,42 +1751,4 @@ func (q *Queries) SessionUpsertWithOwner(ctx context.Context, arg SessionUpsertW
 		arg.ArchivedAt,
 	)
 	return err
-}
-
-const sessionWithdrawMailbox = `-- name: SessionWithdrawMailbox :execrows
-UPDATE session_inbox
-SET status = 'withdrawn', updated_at = ?, locked_until = NULL
-WHERE idempotency_key = ? AND status = 'pending'
-`
-
-type SessionWithdrawMailboxParams struct {
-	UpdatedAt      int64
-	IdempotencyKey string
-}
-
-func (q *Queries) SessionWithdrawMailbox(ctx context.Context, arg SessionWithdrawMailboxParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, sessionWithdrawMailbox, arg.UpdatedAt, arg.IdempotencyKey)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
-const sessionWithdrawMailboxByMessage = `-- name: SessionWithdrawMailboxByMessage :execrows
-UPDATE session_inbox
-SET status = 'withdrawn', updated_at = ?, locked_until = NULL
-WHERE source_message_id = ? AND source <> 'channel' AND status = 'pending'
-`
-
-type SessionWithdrawMailboxByMessageParams struct {
-	UpdatedAt       int64
-	SourceMessageID sql.NullString
-}
-
-func (q *Queries) SessionWithdrawMailboxByMessage(ctx context.Context, arg SessionWithdrawMailboxByMessageParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, sessionWithdrawMailboxByMessage, arg.UpdatedAt, arg.SourceMessageID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
 }

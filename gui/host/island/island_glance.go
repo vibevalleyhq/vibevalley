@@ -1,9 +1,8 @@
 package island
 
 import (
-	"cmp"
 	"fmt"
-	"slices"
+	"sort"
 	"strings"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
@@ -102,11 +101,6 @@ func BuildGlanceFromSlices(
 	return glance
 }
 
-type glanceEntry struct {
-	pinned bool
-	row    hostproto.HostIslandGlanceRow
-}
-
 // BuildGlanceAndTargetsFromSlices projects live slices into both a HostIslandGlance and a map
 // of row ID -> IslandClickTarget for accurate click routing across issues, workspace sessions,
 // channel sessions, orchestrator chats, and inbox overflow/voice items.
@@ -119,17 +113,205 @@ func BuildGlanceAndTargetsFromSlices(
 	isEnglish bool,
 	feedback ComputerFeedback,
 ) (hostproto.HostIslandGlance, map[string]IslandClickTarget) {
+	type entry struct {
+		pinned bool
+		row    hostproto.HostIslandGlanceRow
+	}
+	var entries []entry
+	seenIssues := make(map[string]bool)
 	targets := map[string]IslandClickTarget{
 		"inbox":        {Kind: IslandTargetInbox},
 		"voice:active": {Kind: IslandTargetInbox},
 	}
 
-	entries, seenIssues := collectIssueGlanceEntries(board, settings, isEnglish, targets)
-	entries = append(entries, collectSessionGlanceEntries(sessions, seenIssues, settings, isEnglish, targets)...)
-	if voiceEntry, ok := buildVoiceGlanceEntry(inbox, voiceActive, settings, isEnglish); ok {
-		entries = append(entries, voiceEntry)
+	if board != nil {
+		for _, iss := range board.Issues {
+			issID := string(iss.Id)
+			if issID != "" {
+				targets[issID] = IslandClickTarget{Kind: IslandTargetIssue, IssueID: issID}
+			}
+			tone, kind, needsHuman, ok := classifyIssueStage(iss.Stage.State)
+			if !ok {
+				continue
+			}
+			title := iss.Title
+			doing := defaultDoingForKind(kind, isEnglish)
+			if settings.IslandRedactDetails {
+				title = fmt.Sprintf("Issue #%d", iss.Number)
+			}
+			var agentID, agentName *string
+			if iss.Owner != nil && iss.Owner.Kind == protocol.ActorRefKindAgent && strings.TrimSpace(iss.Owner.Id) != "" {
+				v := strings.TrimSpace(iss.Owner.Id)
+				agentID = &v
+				agentName = &v
+			}
+			row := hostproto.HostIslandGlanceRow{
+				Issue:            issID,
+				Number:           iss.Number,
+				Title:            title,
+				Doing:            doing,
+				Tone:             tone,
+				AgentId:          agentID,
+				AgentName:        agentName,
+				ActivityKind:     kind,
+				ActivityDetail:   doing,
+				SinceMs:          iss.Stage.Since,
+				NeedsHuman:       needsHuman,
+				ShowRuntimeBadge: true,
+			}
+			if keep, pinned := keepIslandRow(row, settings); keep {
+				entries = append(entries, entry{pinned: pinned, row: row})
+				seenIssues[issID] = true
+			}
+		}
 	}
-	sortGlanceEntries(entries)
+
+	if sessions != nil {
+		for _, sess := range sessions.Sessions {
+			target := ClickTargetForSession(sess)
+			if sid := string(sess.Id); sid != "" {
+				targets[sid] = target
+			}
+			if sess.Issue != nil && seenIssues[string(*sess.Issue)] {
+				continue
+			}
+			tone, kind, needsHuman, ok := classifySessionPhase(sess.Phase.Tag)
+			if !ok {
+				continue
+			}
+			title := sess.Name
+			if title == "" {
+				title = string(sess.Id)
+			}
+			doing := sess.PhaseText
+			if doing == "" {
+				doing = defaultDoingForKind(kind, isEnglish)
+			}
+			if settings.IslandRedactDetails {
+				title = "Active Session"
+				doing = defaultDoingForKind(kind, isEnglish)
+			}
+			targetID := string(sess.Id)
+			if sess.Issue != nil && *sess.Issue != "" {
+				targetID = string(*sess.Issue)
+			}
+			if targetID != "" {
+				targets[targetID] = target
+			}
+			name := sess.Name
+			var agentID, agentName *string
+			if sess.Profile != nil && *sess.Profile != "" {
+				v := *sess.Profile
+				agentID = &v
+			}
+			if name != "" {
+				agentName = &name
+			}
+			row := hostproto.HostIslandGlanceRow{
+				Issue:            targetID,
+				Title:            title,
+				Doing:            doing,
+				Tone:             tone,
+				AgentId:          agentID,
+				AgentName:        agentName,
+				ActivityKind:     kind,
+				ActivityDetail:   doing,
+				NeedsHuman:       needsHuman,
+				ShowRuntimeBadge: true,
+			}
+			if keep, pinned := keepIslandRow(row, settings); keep {
+				entries = append(entries, entry{pinned: pinned, row: row})
+			}
+		}
+	}
+
+	if voiceActive || (inbox != nil && inbox.Call != "" && inbox.Call != protocol.CallStateIdle) {
+		ring := "water"
+		label := "Live Voice Call"
+		if !isEnglish {
+			label = "语音通话中"
+		}
+		doing := label
+		actKind := hostproto.HostIslandActivityKindAsking
+		if inbox != nil && inbox.VoiceCall != nil && !settings.IslandRedactDetails {
+			vc := inbox.VoiceCall
+			switch {
+			case vc.State == protocol.CallStateConnecting:
+				if isEnglish {
+					doing = "Connecting…"
+				} else {
+					doing = "正在接通…"
+				}
+			case vc.ActiveTask != "":
+				actKind = hostproto.HostIslandActivityKindWorking
+				if isEnglish {
+					doing = "Running: " + vc.ActiveTask
+				} else {
+					doing = "执行中：" + vc.ActiveTask
+				}
+			case vc.Muted:
+				if isEnglish {
+					doing = "Muted"
+				} else {
+					doing = "已静音"
+				}
+			case vc.TurnPhase == "user_speaking":
+				if isEnglish {
+					doing = "Listening to you…"
+				} else {
+					doing = "你在说话…"
+				}
+			case vc.TurnPhase == "speaking":
+				if isEnglish {
+					doing = "Speaking…"
+				} else {
+					doing = "回复中…"
+				}
+			case vc.TurnPhase == "thinking":
+				actKind = hostproto.HostIslandActivityKindThinking
+				if isEnglish {
+					doing = "Thinking…"
+				} else {
+					doing = "思考中…"
+				}
+			default:
+				if isEnglish {
+					doing = "Listening"
+				} else {
+					doing = "监听中"
+				}
+			}
+		}
+		row := hostproto.HostIslandGlanceRow{
+			Issue:            "voice:active",
+			Title:            label,
+			Doing:            doing,
+			Tone:             "waiting",
+			ActivityKind:     actKind,
+			ActivityDetail:   doing,
+			NeedsHuman:       true,
+			RingTone:         &ring,
+			ShowRuntimeBadge: false,
+		}
+		entries = append(entries, entry{pinned: true, row: row})
+	}
+
+	tonePriority := func(t string) int {
+		switch t {
+		case "waiting":
+			return 0
+		case "stuck":
+			return 1
+		default:
+			return 2
+		}
+	}
+	sort.SliceStable(entries, func(i, j int) bool {
+		if entries[i].pinned != entries[j].pinned {
+			return entries[i].pinned
+		}
+		return tonePriority(entries[i].row.Tone) < tonePriority(entries[j].row.Tone)
+	})
 
 	// Reserve the first visible row independently of pinned alerts and counters.
 	rows := make([]hostproto.HostIslandGlanceRow, 0, len(entries)+1)
@@ -147,246 +329,6 @@ func BuildGlanceAndTargetsFromSlices(
 		}
 	}
 
-	return hostproto.HostIslandGlance{
-		Working:      working,
-		Waiting:      waiting,
-		Strip:        buildGlanceStrip(working, waiting, isEnglish),
-		Rows:         rows,
-		CompactStyle: settings.IslandCompactStyle,
-		TriggerMode:  settings.IslandTriggerMode,
-	}, targets
-}
-
-func collectIssueGlanceEntries(
-	board *protocol.BoardSlice,
-	settings hostproto.HostIslandSettings,
-	isEnglish bool,
-	targets map[string]IslandClickTarget,
-) ([]glanceEntry, map[string]bool) {
-	seenIssues := make(map[string]bool)
-	if board == nil {
-		return nil, seenIssues
-	}
-	var entries []glanceEntry
-	for _, iss := range board.Issues {
-		issID := string(iss.Id)
-		if issID != "" {
-			targets[issID] = IslandClickTarget{Kind: IslandTargetIssue, IssueID: issID}
-		}
-		row, ok := buildIssueGlanceRow(iss, issID, settings, isEnglish)
-		if !ok {
-			continue
-		}
-		if keep, pinned := keepIslandRow(row, settings); keep {
-			entries = append(entries, glanceEntry{pinned: pinned, row: row})
-			seenIssues[issID] = true
-		}
-	}
-	return entries, seenIssues
-}
-
-func buildIssueGlanceRow(
-	iss protocol.Issue,
-	issID string,
-	settings hostproto.HostIslandSettings,
-	isEnglish bool,
-) (hostproto.HostIslandGlanceRow, bool) {
-	tone, kind, needsHuman, ok := classifyIssueStage(iss.Stage.State)
-	if !ok {
-		return hostproto.HostIslandGlanceRow{}, false
-	}
-	title := iss.Title
-	doing := defaultDoingForKind(kind, isEnglish)
-	if settings.IslandRedactDetails {
-		title = fmt.Sprintf("Issue #%d", iss.Number)
-	}
-	var agentID, agentName *string
-	if iss.Owner != nil && iss.Owner.Kind == protocol.ActorRefKindAgent {
-		if v := strings.TrimSpace(iss.Owner.Id); v != "" {
-			agentID = &v
-			agentName = &v
-		}
-	}
-	return hostproto.HostIslandGlanceRow{
-		Issue:            issID,
-		Number:           iss.Number,
-		Title:            title,
-		Doing:            doing,
-		Tone:             tone,
-		AgentId:          agentID,
-		AgentName:        agentName,
-		ActivityKind:     kind,
-		ActivityDetail:   doing,
-		SinceMs:          iss.Stage.Since,
-		NeedsHuman:       needsHuman,
-		ShowRuntimeBadge: true,
-	}, true
-}
-
-func collectSessionGlanceEntries(
-	sessions *protocol.SessionsSlice,
-	seenIssues map[string]bool,
-	settings hostproto.HostIslandSettings,
-	isEnglish bool,
-	targets map[string]IslandClickTarget,
-) []glanceEntry {
-	if sessions == nil {
-		return nil
-	}
-	var entries []glanceEntry
-	for _, sess := range sessions.Sessions {
-		target := ClickTargetForSession(sess)
-		if sid := string(sess.Id); sid != "" {
-			targets[sid] = target
-		}
-		if sess.Issue != nil && seenIssues[string(*sess.Issue)] {
-			continue
-		}
-		row, targetID, ok := buildSessionGlanceRow(sess, settings, isEnglish)
-		if !ok {
-			continue
-		}
-		if targetID != "" {
-			targets[targetID] = target
-		}
-		if keep, pinned := keepIslandRow(row, settings); keep {
-			entries = append(entries, glanceEntry{pinned: pinned, row: row})
-		}
-	}
-	return entries
-}
-
-func buildSessionGlanceRow(
-	sess protocol.SessionView,
-	settings hostproto.HostIslandSettings,
-	isEnglish bool,
-) (hostproto.HostIslandGlanceRow, string, bool) {
-	tone, kind, needsHuman, ok := classifySessionPhase(sess.Phase.Tag)
-	if !ok {
-		return hostproto.HostIslandGlanceRow{}, "", false
-	}
-	title := sess.Name
-	if title == "" {
-		title = string(sess.Id)
-	}
-	doing := sess.PhaseText
-	if doing == "" {
-		doing = defaultDoingForKind(kind, isEnglish)
-	}
-	if settings.IslandRedactDetails {
-		title = "Active Session"
-		doing = defaultDoingForKind(kind, isEnglish)
-	}
-	targetID := string(sess.Id)
-	if sess.Issue != nil && *sess.Issue != "" {
-		targetID = string(*sess.Issue)
-	}
-	var agentID, agentName *string
-	if sess.Profile != nil && *sess.Profile != "" {
-		v := *sess.Profile
-		agentID = &v
-	}
-	if sess.Name != "" {
-		name := sess.Name
-		agentName = &name
-	}
-	return hostproto.HostIslandGlanceRow{
-		Issue:            targetID,
-		Title:            title,
-		Doing:            doing,
-		Tone:             tone,
-		AgentId:          agentID,
-		AgentName:        agentName,
-		ActivityKind:     kind,
-		ActivityDetail:   doing,
-		NeedsHuman:       needsHuman,
-		ShowRuntimeBadge: true,
-	}, targetID, true
-}
-
-func buildVoiceGlanceEntry(
-	inbox *protocol.InboxSlice,
-	voiceActive bool,
-	settings hostproto.HostIslandSettings,
-	isEnglish bool,
-) (glanceEntry, bool) {
-	if !voiceActive && (inbox == nil || inbox.Call == "" || inbox.Call == protocol.CallStateIdle) {
-		return glanceEntry{}, false
-	}
-	ring := "water"
-	label := localizedIslandText(isEnglish, "Live Voice Call", "语音通话中")
-	doing := label
-	actKind := hostproto.HostIslandActivityKindAsking
-	if inbox != nil && inbox.VoiceCall != nil && !settings.IslandRedactDetails {
-		doing, actKind = describeVoiceCallActivity(inbox.VoiceCall, isEnglish)
-	}
-	return glanceEntry{
-		pinned: true,
-		row: hostproto.HostIslandGlanceRow{
-			Issue:            "voice:active",
-			Title:            label,
-			Doing:            doing,
-			Tone:             "waiting",
-			ActivityKind:     actKind,
-			ActivityDetail:   doing,
-			NeedsHuman:       true,
-			RingTone:         &ring,
-			ShowRuntimeBadge: false,
-		},
-	}, true
-}
-
-func describeVoiceCallActivity(vc *protocol.VoiceCallStatus, isEnglish bool) (string, hostproto.HostIslandActivityKind) {
-	switch {
-	case vc.State == protocol.CallStateConnecting:
-		return localizedIslandText(isEnglish, "Connecting…", "正在接通…"), hostproto.HostIslandActivityKindAsking
-	case vc.ActiveTask != "":
-		prefix := localizedIslandText(isEnglish, "Running: ", "执行中：")
-		return prefix + vc.ActiveTask, hostproto.HostIslandActivityKindWorking
-	case vc.Muted:
-		return localizedIslandText(isEnglish, "Muted", "已静音"), hostproto.HostIslandActivityKindAsking
-	case vc.TurnPhase == "user_speaking":
-		return localizedIslandText(isEnglish, "Listening to you…", "你在说话…"), hostproto.HostIslandActivityKindAsking
-	case vc.TurnPhase == "speaking":
-		return localizedIslandText(isEnglish, "Speaking…", "回复中…"), hostproto.HostIslandActivityKindAsking
-	case vc.TurnPhase == "thinking":
-		return localizedIslandText(isEnglish, "Thinking…", "思考中…"), hostproto.HostIslandActivityKindThinking
-	default:
-		return localizedIslandText(isEnglish, "Listening", "监听中"), hostproto.HostIslandActivityKindAsking
-	}
-}
-
-func localizedIslandText(isEnglish bool, en, zh string) string {
-	if isEnglish {
-		return en
-	}
-	return zh
-}
-
-func sortGlanceEntries(entries []glanceEntry) {
-	slices.SortStableFunc(entries, func(a, b glanceEntry) int {
-		if a.pinned != b.pinned {
-			if a.pinned {
-				return -1
-			}
-			return 1
-		}
-		return cmp.Compare(glanceTonePriority(a.row.Tone), glanceTonePriority(b.row.Tone))
-	})
-}
-
-func glanceTonePriority(tone string) int {
-	switch tone {
-	case "waiting":
-		return 0
-	case "stuck":
-		return 1
-	default:
-		return 2
-	}
-}
-
-func buildGlanceStrip(working, waiting int, isEnglish bool) hostproto.HostIslandGlanceStrip {
 	strip := hostproto.HostIslandGlanceStrip{
 		Working: fmt.Sprintf("%d working", working),
 		Waiting: fmt.Sprintf("%d waiting", waiting),
@@ -405,7 +347,15 @@ func buildGlanceStrip(working, waiting int, isEnglish bool) hostproto.HostIsland
 	if waiting == 0 {
 		strip.Waiting = ""
 	}
-	return strip
+
+	return hostproto.HostIslandGlance{
+		Working:      working,
+		Waiting:      waiting,
+		Strip:        strip,
+		Rows:         rows,
+		CompactStyle: settings.IslandCompactStyle,
+		TriggerMode:  settings.IslandTriggerMode,
+	}, targets
 }
 
 func classifyIssueStage(stage protocol.IssueStageKind) (tone string, kind hostproto.HostIslandActivityKind, needsHuman bool, include bool) {

@@ -11,8 +11,8 @@ func assertErrKind(t *testing.T, err error, want ErrorKind) {
 	if err == nil {
 		t.Fatalf("expected error kind %d, got nil", want)
 	}
-	ce, ok := errors.AsType[*ChartError](err)
-	if !ok {
+	var ce *ChartError
+	if !errors.As(err, &ce) {
 		t.Fatalf("expected *ChartError, got %T (%v)", err, err)
 	}
 	if ce.Kind != want {

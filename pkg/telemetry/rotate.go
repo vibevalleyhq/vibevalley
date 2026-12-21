@@ -99,22 +99,6 @@ func openRotatingLogSinkForDay(cfg RotatingLogConfig, day calendarDay) *Rotating
 	return s
 }
 
-// Path returns the active log file path.
-func (s *RotatingLogSink) Path() string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.config.Path
-}
-
-// RecentLines returns a copy of the bounded recent log line ring.
-func (s *RotatingLogSink) RecentLines() []string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	out := make([]string, len(s.lines))
-	copy(out, s.lines)
-	return out
-}
-
 // PushLine appends one line (without trailing newline) to the active log file and ring buffer.
 func (s *RotatingLogSink) PushLine(line string) {
 	s.mu.Lock()

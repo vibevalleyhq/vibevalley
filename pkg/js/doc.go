@@ -2,7 +2,7 @@
 // built on github.com/MoeForge/moejs.
 //
 // It powers isolated JS/TS execution across VibeValley for:
-//   - Agent deterministic codemode execution (pkg/agent/codemode)
+//   - Agent deterministic codemode execution (pkg/agent)
 //   - Direct TSX/TS motion video runtime (pkg/motion)
 //   - Sandboxed VvWidget evaluation (gui/components/rich)
 //

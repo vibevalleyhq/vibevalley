@@ -7,22 +7,22 @@ import (
 	"slices"
 	"testing"
 
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
 func TestComposerAttachmentAndQuoteStayWithOriginalChannel(t *testing.T) {
 	pg, s, tr := newSeededChannelsHarness(t)
-	s.Navigate(string(shell.RouteChannels))
+	s.Navigate(string(state.RouteChannels))
 	pg.SwitchSelectedChannel(s, "general")
 	pg.ChannelDraft.Set("A @Ada")
 	pg.SetPendingChannelNoteCard(s, "spec-A")
 	pg.SetChannelReplyingMessage(s, &protocol.ChatMessage{Id: "msg-A", Channel: "general", Number: 7})
-	ex := pg.channelState()
+	ex := pg.getExtra()
 	ex.pickedNames = []PickedChannelName{{Shown: "@Ada", Token: "@agent:ada"}}
 	tr.callFn = func(op string, payload json.RawMessage) (bridge.CallReply, error) {
-		if op != protocol.EndpointAttachmentCreate.Op() {
+		if op != protocol.OpAttachmentCreate.Op() {
 			return bridge.CallReply{}, nil
 		}
 		var req protocol.AttachmentUpload
@@ -30,7 +30,7 @@ func TestComposerAttachmentAndQuoteStayWithOriginalChannel(t *testing.T) {
 			t.Fatal(err)
 		}
 		if req.Name == "A.txt" {
-			// In headless mode RunServerAction completes inline, so switch before returning the reply.
+			// In headless mode RunRPCAsync completes inline, so switch before returning the reply.
 			pg.SwitchSelectedChannel(s, "release-ops")
 			if pg.ChannelDraft.Peek() != "" || pg.ReplyingMessage() != nil || pg.PendingNoteCardID() != "" || len(ex.pickedNames) > 0 {
 				t.Fatal("A draft leaked into B")
@@ -79,18 +79,18 @@ func TestComposerAttachmentAndQuoteStayWithOriginalChannel(t *testing.T) {
 
 func TestSendKeepsDraftAndRetriesExactlyOneIntent(t *testing.T) {
 	pg, s, tr := newSeededChannelsHarness(t)
-	s.Navigate(string(shell.RouteChannels))
+	s.Navigate(string(state.RouteChannels))
 	pg.SwitchSelectedChannel(s, "general")
 	pg.ChannelDraft.Set("@Ada ready")
 	pg.SetPendingChannelNoteCard(s, "note-A")
 	pg.SetChannelReplyingMessage(s, &protocol.ChatMessage{Id: "quoted", Number: 8, Channel: "general"})
-	ex := pg.channelState()
+	ex := pg.getExtra()
 	ex.pickedNames = []PickedChannelName{{Shown: "@Ada", Token: "@agent:ada"}}
 	ex.pendingAttachID, ex.pendingAttachment = "att-A", "A.txt"
 	var calls []protocol.SayRequest
 	send := func() { pg.SendChannelMessage(s, pg.SelectedChannel(), pg.ChannelDraft.Peek(), pg.PendingNoteCardID()) }
 	tr.callFn = func(op string, payload json.RawMessage) (bridge.CallReply, error) {
-		if op != protocol.EndpointChannelMessageSend.Op() {
+		if op != protocol.OpChannelMessageSend.Op() {
 			return bridge.CallReply{}, nil
 		}
 		var req protocol.SayRequest
@@ -165,12 +165,12 @@ func TestSendKeepsDraftAndRetriesExactlyOneIntent(t *testing.T) {
 
 func TestLateUploadAndSendDoNotOverwriteNewerEdits(t *testing.T) {
 	pg, s, tr := newSeededChannelsHarness(t)
-	s.Navigate(string(shell.RouteChannels))
+	s.Navigate(string(state.RouteChannels))
 	pg.SwitchSelectedChannel(s, "general")
-	ex := pg.channelState()
+	ex := pg.getExtra()
 	tr.callFn = func(op string, payload json.RawMessage) (bridge.CallReply, error) {
 		switch op {
-		case protocol.EndpointAttachmentCreate.Op():
+		case protocol.OpAttachmentCreate.Op():
 			var upload protocol.AttachmentUpload
 			if err := json.Unmarshal(payload, &upload); err != nil {
 				t.Fatal(err)
@@ -182,7 +182,7 @@ func TestLateUploadAndSendDoNotOverwriteNewerEdits(t *testing.T) {
 				return bridge.CallReply{Payload: json.RawMessage(`{"id":"old"}`)}, nil
 			}
 			return bridge.CallReply{Payload: json.RawMessage(`{"id":"new"}`)}, nil
-		case protocol.EndpointChannelMessageSend.Op():
+		case protocol.OpChannelMessageSend.Op():
 			pg.ChannelDraft.Set("next draft")
 			pg.SetPendingChannelNoteCard(s, "new-note")
 			pg.SetChannelReplyingMessage(s, &protocol.ChatMessage{Channel: "general", Number: 12})

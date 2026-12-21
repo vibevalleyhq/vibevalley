@@ -279,7 +279,7 @@ func groupEditSpans(ops []editSpan, radius int) [][]editSpan {
 			cur = append(cur, op)
 		}
 	}
-	if len(cur) > 0 && (len(cur) != 1 || cur[0].tag != editEqual) {
+	if len(cur) > 0 && !(len(cur) == 1 && cur[0].tag == editEqual) {
 		groups = append(groups, cur)
 	}
 	return groups

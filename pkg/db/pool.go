@@ -49,17 +49,8 @@ func (p *SqlPool) Backend() Backend { return p.backend }
 // Path returns the local SQLite file path, or empty string for in-memory pools.
 func (p *SqlPool) Path() string { return p.path }
 
-// WriteDB returns the underlying writer *sql.DB pool.
-func (p *SqlPool) WriteDB() *sql.DB { return p.writeDB }
-
-// ReadDB returns the underlying reader *sql.DB pool (same as WriteDB when not split).
-func (p *SqlPool) ReadDB() *sql.DB { return p.readDB }
-
 // IsSplit reports whether this pool uses physically separate write and read pools.
 func (p *SqlPool) IsSplit() bool { return p.isSplit }
-
-// Metrics returns the lock-free query latency metrics tracker.
-func (p *SqlPool) Metrics() *QueryMetrics { return p.metrics }
 
 // Writer returns an Executor targeting the write pool.
 func (p *SqlPool) Writer() Executor {
@@ -84,15 +75,6 @@ func OpenConfig(ctx context.Context, cfg DatabaseConfig) (*SqlPool, error) {
 	default:
 		return nil, &EngineError{Kind: EngineErrConfig, Msg: fmt.Sprintf("unsupported backend %v", cfg.Backend)}
 	}
-}
-
-// OpenURL parses a sqlite: URL and opens the corresponding SqlPool.
-func OpenURL(ctx context.Context, rawURL string) (*SqlPool, error) {
-	cfg, err := ParseDatabaseURL(rawURL)
-	if err != nil {
-		return nil, err
-	}
-	return OpenConfig(ctx, cfg)
 }
 
 // BeginWrite starts a write transaction. On SQLite, writeDB is configured with

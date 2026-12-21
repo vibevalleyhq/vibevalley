@@ -60,28 +60,6 @@ WHERE source_kind = ?
   AND target_kind = ?
   AND target_id = ?;
 
--- name: LinkFindPrimarySource :one
-SELECT source_id
-FROM entity_link
-WHERE target_kind = ? AND target_id = ? AND kind = ?
-LIMIT 1;
-
--- name: LinkListByKind :many
-SELECT source_kind, source_id, target_id
-FROM entity_link
-WHERE kind = ?
-ORDER BY created_at ASC, target_id ASC;
-
--- name: LinkListSourceIDsBySourceKindTarget :many
-SELECT source_id
-FROM entity_link
-WHERE source_kind = ? AND target_kind = ? AND target_id = ?;
-
--- name: LinkChannelIDsByMessageIDs :many
-SELECT channel_id
-FROM channel_message
-WHERE id IN (sqlc.slice('ids')) AND deleted_at IS NULL;
-
 -- name: LinkListOutgoing :many
 SELECT source_kind, source_id, kind, target_kind, target_id,
        origin, reason, created_by, created_at
@@ -139,12 +117,6 @@ WHERE target_kind = 'issue'
   AND target_id IN (sqlc.slice('issue_ids'))
   AND kind IN ('related', 'duplicate')
 ORDER BY created_at ASC;
-
--- name: ServiceFindIssueIDsBySessionPattern :many
-SELECT id
-FROM issue
-WHERE INSTR(assignments, sqlc.arg('pattern')) > 0
-   OR INSTR(COALESCE(auto_review, ''), sqlc.arg('pattern')) > 0;
 
 -- name: ServiceListIssueRefiningByIDs :many
 SELECT refining

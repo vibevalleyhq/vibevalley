@@ -6,25 +6,12 @@ import (
 	"sync"
 
 	"github.com/egoist/mygo/ui"
-
-	"vibevalley.dev/vibevalley/pkg/canvas"
 )
 
 const (
 	svgDrawingCacheCapacity = 64
 	svgDrawingCacheMaxBytes = 4 * 1024 * 1024
 )
-
-// StickerCacheStats reports telemetry for the parsed SVG drawing cache.
-type StickerCacheStats struct {
-	Hits       uint64
-	Misses     uint64
-	Evictions  uint64
-	Entries    int
-	Bytes      int
-	MaxEntries int
-	MaxBytes   int
-}
 
 type svgCacheKey struct {
 	length int
@@ -44,9 +31,6 @@ type svgCache struct {
 	curBytes   int
 	maxEntries int
 	maxBytes   int
-	hits       uint64
-	misses     uint64
-	evictions  uint64
 }
 
 var globalSVGCache = &svgCache{
@@ -65,12 +49,10 @@ func CachedSVGDrawing(svgMarkup string) *ui.SVG {
 	globalSVGCache.mu.Lock()
 	if elem, ok := globalSVGCache.items[key]; ok {
 		globalSVGCache.order.MoveToFront(elem)
-		globalSVGCache.hits++
 		val := elem.Value.(*svgCacheEntry).svg
 		globalSVGCache.mu.Unlock()
 		return val
 	}
-	globalSVGCache.misses++
 	globalSVGCache.mu.Unlock()
 
 	parsed, err := ui.ParseSVG([]byte(svgMarkup))
@@ -102,40 +84,6 @@ func CachedSVGDrawing(svgMarkup string) *ui.SVG {
 		globalSVGCache.order.Remove(back)
 		delete(globalSVGCache.items, ev.key)
 		globalSVGCache.curBytes -= ev.weight
-		globalSVGCache.evictions++
 	}
 	return parsed
-}
-
-// StickerDrawing looks up a built-in sticker by ID and returns its cached *ui.SVG.
-func StickerDrawing(id string) *ui.SVG {
-	src, ok := canvas.StickerSVG(id)
-	if !ok {
-		return nil
-	}
-	return CachedSVGDrawing(src)
-}
-
-// GetStickerCacheStats returns a snapshot of the SVG drawing cache statistics.
-func GetStickerCacheStats() StickerCacheStats {
-	globalSVGCache.mu.Lock()
-	defer globalSVGCache.mu.Unlock()
-	return StickerCacheStats{
-		Hits:       globalSVGCache.hits,
-		Misses:     globalSVGCache.misses,
-		Evictions:  globalSVGCache.evictions,
-		Entries:    globalSVGCache.order.Len(),
-		Bytes:      globalSVGCache.curBytes,
-		MaxEntries: globalSVGCache.maxEntries,
-		MaxBytes:   globalSVGCache.maxBytes,
-	}
-}
-
-// ClearStickerCache clears all cached parsed sticker SVGs.
-func ClearStickerCache() {
-	globalSVGCache.mu.Lock()
-	defer globalSVGCache.mu.Unlock()
-	globalSVGCache.order.Init()
-	clear(globalSVGCache.items)
-	globalSVGCache.curBytes = 0
 }

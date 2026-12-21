@@ -12,12 +12,12 @@ import (
 
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
-func newDashboardFixtureWorkbench(t *testing.T, dark bool) (*Workbench, *shell.Shell, *stubInProc) {
+func newDashboardFixtureWorkbench(t *testing.T, dark bool) (*Workbench, *Shell, *stubInProc) {
 	t.Helper()
 	nowMs := time.Now().UnixMilli()
 	recentMs := nowMs - 19*60*1000
@@ -104,7 +104,8 @@ func newDashboardFixtureWorkbench(t *testing.T, dark bool) (*Workbench, *shell.S
 	if err := b.AttachEmbedded(stub); err != nil {
 		t.Fatalf("AttachEmbedded: %v", err)
 	}
-	sh := shell.NewShell(b, platform.NewHost(), dark)
+	sh := NewShell(b, platform.NewHost(), dark)
+	b.SetOnWakeSlice(sh.Store.SyncSignalsFromBridge)
 	sh.OpeningVisible = false
 	wb := NewWorkbench()
 	wb.Bind(sh)
@@ -113,7 +114,7 @@ func newDashboardFixtureWorkbench(t *testing.T, dark bool) (*Workbench, *shell.S
 
 func TestDashboardViewTabsAndIssueJump(t *testing.T) {
 	wb, sh, stub := newDashboardFixtureWorkbench(t, false)
-	sh.Route = shell.RouteID("/dashboard")
+	sh.Navigate("/dashboard")
 
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
@@ -159,15 +160,15 @@ func TestDashboardViewTabsAndIssueJump(t *testing.T) {
 		t.Fatalf("click attention issue #5: %v", err)
 	}
 	tester.Frame()
-	if sh.Route != shell.RouteBoard || wb.Board.SelectedIssue() != "iss-5" {
-		t.Fatalf("expected jump to /board iss-5, got route=%s selected=%q", sh.Route, wb.Board.SelectedIssue())
+	if sh.CurrentRoute() != state.RouteBoard || wb.Board.SelectedIssue() != "iss-5" {
+		t.Fatalf("expected jump to /board iss-5, got route=%s selected=%q", sh.CurrentRoute(), wb.Board.SelectedIssue())
 	}
 }
 
 func TestRuntimesViewSelectionToggleAndEnvAdd(t *testing.T) {
 	wb, sh, stub := newDashboardFixtureWorkbench(t, false)
 	seedSetupRuntimes(t, wb, stub)
-	sh.Route = shell.RouteID("/runtimes")
+	sh.Navigate("/runtimes")
 
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
@@ -230,7 +231,7 @@ func TestRuntimesViewSelectionToggleAndEnvAdd(t *testing.T) {
 		t.Fatalf("click Save MCP Server: %v", err)
 	}
 	tester.Frame()
-	if !slices.Contains(stub.CallOps(), protocol.EndpointRuntimeMcpServerSave.Op()) {
+	if !slices.Contains(stub.CallOps(), protocol.OpRuntimeMcpServerSave.Op()) {
 		t.Fatalf("expected runtime.mcpServer.save RPC, got %v", stub.CallOps())
 	}
 }
@@ -239,10 +240,10 @@ func TestAgentsMediaDevToolsRPCWiring(t *testing.T) {
 	wb, sh, stub := newDashboardFixtureWorkbench(t, false)
 	stub.callFn = func(op string, _ json.RawMessage) (bridge.CallReply, error) {
 		switch op {
-		case protocol.EndpointProviderGet.Op():
+		case protocol.OpProviderGet.Op():
 			raw, _ := json.Marshal(protocol.ProviderStatus{Chat: protocol.ReadinessReady(), Revision: 1, Speech: &protocol.ProviderBinding{Provider: "local", Model: "test"}})
 			return bridge.CallReply{Payload: raw}, nil
-		case protocol.EndpointSessionOpenWorkspace.Op():
+		case protocol.OpSessionOpenWorkspace.Op():
 			raw, _ := json.Marshal(protocol.SessionWorkspace{
 				Id: "sess-worker-1",
 				Session: protocol.Session{
@@ -254,7 +255,7 @@ func TestAgentsMediaDevToolsRPCWiring(t *testing.T) {
 				PermissionMode: protocol.SessionPermissionModeAsk,
 			})
 			return bridge.CallReply{Payload: raw}, nil
-		case protocol.EndpointSessionApprovalList.Op():
+		case protocol.OpSessionApprovalList.Op():
 			raw, _ := json.Marshal([]protocol.SessionApproval{{
 				Id:         "sess-worker-1",
 				TaskId:     "task-real-42",
@@ -269,22 +270,14 @@ func TestAgentsMediaDevToolsRPCWiring(t *testing.T) {
 	defer tester.Close()
 
 	// 1. Agents detail panel RPCs: runtime.refresh, session.openWorkspace, session.stop, session.approval.resolve, session.eval.create
-	sh.Route = shell.RouteID("/agents")
-	sh.MarkDirty()
+	sh.Navigate("/agents")
+	sh.Bump()
 	tester.Frame()
 	if err := tester.Click("Select Agent worker-claude"); err != nil {
 		t.Fatalf("select worker-claude: %v", err)
 	}
 	tester.Frame()
-	if err := tester.Click("刷新环境"); err != nil {
-		t.Fatalf("agents click 刷新环境: %v", err)
-	}
-	tester.Frame()
-	if err := tester.Click("agent-detail-tab-ops"); err != nil {
-		t.Fatalf("agents click agent-detail-tab-ops: %v", err)
-	}
-	tester.Frame()
-	for _, btn := range []string{"开启工作区会话", "停止会话", "批准待审操作", "新建评测", "推进至待验收"} {
+	for _, btn := range []string{"刷新环境", "开启工作区会话", "停止会话", "批准待审操作", "新建评测", "推进至待验收"} {
 		if err := tester.Click(btn); err != nil {
 			t.Fatalf("agents click %q: %v", btn, err)
 		}
@@ -292,12 +285,12 @@ func TestAgentsMediaDevToolsRPCWiring(t *testing.T) {
 	}
 	ops := stub.CallOps()
 	for _, want := range []string{
-		protocol.EndpointRuntimeRefresh.Op(),
-		protocol.EndpointSessionOpenWorkspace.Op(),
-		protocol.EndpointSessionStop.Op(),
-		protocol.EndpointSessionApprovalResolve.Op(),
-		protocol.EndpointSessionEvalCreate.Op(),
-		protocol.EndpointIssueStatusUpdate.Op(),
+		protocol.OpRuntimeRefresh.Op(),
+		protocol.OpSessionOpenWorkspace.Op(),
+		protocol.OpSessionStop.Op(),
+		protocol.OpSessionApprovalResolve.Op(),
+		protocol.OpSessionEvalCreate.Op(),
+		protocol.OpIssueStatusUpdate.Op(),
 	} {
 		if !slices.Contains(ops, want) {
 			t.Fatalf("agents missing RPC %q in %v", want, ops)
@@ -305,8 +298,8 @@ func TestAgentsMediaDevToolsRPCWiring(t *testing.T) {
 	}
 
 	// 2. Media view RPCs: voice.moss.verify, media.image.create, media.speech.create, library.item.add
-	sh.Route = shell.RouteMedia
-	sh.MarkDirty()
+	sh.Navigate(string(state.RouteMedia))
+	sh.Bump()
 	tester.Frame()
 	clickMedia := func(btn string) {
 		t.Helper()
@@ -323,23 +316,23 @@ func TestAgentsMediaDevToolsRPCWiring(t *testing.T) {
 	clickMedia("media-prompt")
 	tester.Type("Evening in the valley")
 	clickMedia("media-submit")
-	clickMedia("任务类型")
+	clickMedia("media-task-type")
 	clickMedia("合成语音")
 	clickMedia("校验语音")
 	clickMedia("media-voice")
 	tester.Type("test-voice")
 	clickMedia("media-submit")
-	clickMedia("任务类型")
+	clickMedia("media-task-type")
 	clickMedia("导入已有素材")
 	clickMedia("media-input-path")
 	tester.Type("/tmp/test.png")
 	clickMedia("media-submit")
 	ops = stub.CallOps()
 	for _, want := range []string{
-		protocol.EndpointVoiceMossVerify.Op(),
-		protocol.EndpointMediaImageCreate.Op(),
-		protocol.EndpointMediaSpeechCreate.Op(),
-		protocol.EndpointLibraryItemAdd.Op(),
+		protocol.OpVoiceMossVerify.Op(),
+		protocol.OpMediaImageCreate.Op(),
+		protocol.OpMediaSpeechCreate.Op(),
+		protocol.OpLibraryItemAdd.Op(),
 	} {
 		if !slices.Contains(ops, want) {
 			t.Fatalf("media missing RPC %q in %v", want, ops)
@@ -347,8 +340,8 @@ func TestAgentsMediaDevToolsRPCWiring(t *testing.T) {
 	}
 
 	// 3. DevTools RPC Diagnostics tab: debug.snapshot, debug.bundle.export, agent.validate, attachment.create, attachment.file, media.input.create
-	sh.Route = shell.RouteDevTools
-	sh.MarkDirty()
+	sh.Navigate(string(state.RouteDev))
+	sh.Bump()
 	tester.Frame()
 	if err := tester.Click("RPC Diagnostics"); err != nil {
 		t.Fatalf("devtools click RPC Diagnostics: %v", err)
@@ -362,12 +355,12 @@ func TestAgentsMediaDevToolsRPCWiring(t *testing.T) {
 	}
 	ops = stub.CallOps()
 	for _, want := range []string{
-		protocol.EndpointDebugSnapshot.Op(),
-		protocol.EndpointDebugBundleExport.Op(),
-		protocol.EndpointAgentValidate.Op(),
-		protocol.EndpointAttachmentCreate.Op(),
+		protocol.OpDebugSnapshot.Op(),
+		protocol.OpDebugBundleExport.Op(),
+		protocol.OpAgentValidate.Op(),
+		protocol.OpAttachmentCreate.Op(),
 		"attachment.file",
-		protocol.EndpointMediaInputCreate.Op(),
+		protocol.OpMediaInputCreate.Op(),
 	} {
 		if !slices.Contains(ops, want) {
 			t.Fatalf("devtools missing RPC %q in %v", want, ops)
@@ -378,7 +371,13 @@ func TestAgentsMediaDevToolsRPCWiring(t *testing.T) {
 
 func TestAgentsViewFilterToggleAndTemplateExpand(t *testing.T) {
 	wb, sh, stub := newDashboardFixtureWorkbench(t, false)
-	sh.Route = shell.RouteID("/agents")
+	stub.callFn = func(op string, _ json.RawMessage) (bridge.CallReply, error) {
+		if op == protocol.OpRuntimeList.Op() {
+			return setupReply(t, testSetupRuntimes())
+		}
+		return bridge.CallReply{}, nil
+	}
+	sh.Navigate("/agents")
 
 	tester := myui.NewTester(sh.View, 1440, 1080)
 	defer tester.Close()
@@ -388,6 +387,19 @@ func TestAgentsViewFilterToggleAndTemplateExpand(t *testing.T) {
 	if len(st.Templates()) != 14 {
 		t.Fatalf("expected 14 embedded templates, got %d", len(st.Templates()))
 	}
+
+	// Filter to Orchestrators only, then back to All.
+	if err := tester.Click("Role Orchestrators"); err != nil {
+		t.Fatalf("click Role Orchestrators: %v", err)
+	}
+	tester.Frame()
+	if st.RoleFilter() != "orchestrator" {
+		t.Fatalf("expected roleFilter=orchestrator, got %q", st.RoleFilter())
+	}
+	if err := tester.Click("Role All"); err != nil {
+		t.Fatalf("click Role All: %v", err)
+	}
+	tester.Frame()
 
 	// Toggle worker-claude enabled -> fires agent.update RPC.
 	if err := tester.Click("Toggle Agent worker-claude"); err != nil {
@@ -409,7 +421,7 @@ func TestAgentsViewFilterToggleAndTemplateExpand(t *testing.T) {
 
 	// Narrow via search so the matching template card sits near the top of the viewport, then adopt it.
 	st.Search.Set("系统架构师")
-	sh.MarkDirty()
+	sh.Bump()
 	tester.Frame()
 	if err := tester.Click("Adopt Template architect"); err != nil {
 		t.Fatalf("click Adopt Template architect: %v", err)
@@ -421,7 +433,7 @@ func TestAgentsViewFilterToggleAndTemplateExpand(t *testing.T) {
 
 	// Clear search and expand Unavailable Runtimes.
 	st.Search.Set("")
-	sh.MarkDirty()
+	sh.Bump()
 	tester.Frame()
 	if err := tester.Click("Toggle Unavailable Runtimes"); err != nil {
 		t.Fatalf("click Toggle Unavailable Runtimes: %v", err)
@@ -439,17 +451,17 @@ func TestRenderDashboardRuntimesAgentsShots1440x900(t *testing.T) {
 	defer tester.Close()
 
 	pages := []struct {
-		route shell.RouteID
+		route state.RouteID
 		name  string
 	}{
-		{shell.RouteID("/dashboard"), "dashboard.png"},
-		{shell.RouteID("/runtimes"), "runtimes.png"},
-		{shell.RouteID("/agents"), "agents.png"},
+		{state.RouteID("/dashboard"), "dashboard.png"},
+		{state.RouteID("/runtimes"), "runtimes.png"},
+		{state.RouteID("/agents"), "agents.png"},
 	}
 
 	for _, pg := range pages {
-		sh.Route = pg.route
-		sh.MarkDirty()
+		sh.Navigate(string(pg.route))
+		sh.Bump()
 		tester.Frame()
 		img := tester.Image()
 		if img == nil || img.Bounds().Dx() != 1440 || img.Bounds().Dy() != 900 {
@@ -472,8 +484,8 @@ func TestRenderDashboardRuntimesAgentsShots1440x900(t *testing.T) {
 	// Also verify Dark mode renders cleanly for all 3 routes without panic.
 	sh.SetTheme("dark")
 	for _, pg := range pages {
-		sh.Route = pg.route
-		sh.MarkDirty()
+		sh.Navigate(string(pg.route))
+		sh.Bump()
 		tester.Frame()
 		if tester.Image() == nil {
 			t.Fatalf("dark route %s produced nil image", pg.route)

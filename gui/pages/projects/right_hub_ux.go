@@ -10,23 +10,20 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/components/ide"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/host/workspace"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
 
 // ── #045, #056, #066: Keyboard Session Switching, Optimistic New, Archive Undo
 
-func (pg *Page) cycleActiveRepoSession(s *shell.Shell, delta int) bool {
-	pg.mu.Lock()
+func (pg *Page) cycleActiveRepoSession(s *state.App, delta int) bool {
 	repo := pg.activeRepoLocked()
 	if repo == nil || len(repo.Layout.Sessions) <= 1 {
-		pg.mu.Unlock()
 		return false
 	}
 	n := len(repo.Layout.Sessions)
@@ -36,18 +33,15 @@ func (pg *Page) cycleActiveRepoSession(s *shell.Shell, delta int) bool {
 	sid := target.SessionID()
 	cwd := target.CWD()
 	rt := target.Runtime
-	pg.mu.Unlock()
 
 	pg.activateSession(s, repo, sessionKey, sid, cwd, rt, false)
 	return true
 }
 
 // OpenRuntimeChat starts a new conversation without changing the previous session's runtime.
-func (pg *Page) OpenRuntimeChat(s *shell.Shell, runtimeID string) {
-	s.Navigate(string(shell.RouteProjects))
-	pg.mu.Lock()
+func (pg *Page) OpenRuntimeChat(s *state.App, runtimeID string) {
+	s.Navigate(string(state.RouteProjects))
 	repo := pg.activeRepoLocked()
-	pg.mu.Unlock()
 	if repo == nil {
 		s.NotifyInfo(locales.SetupChooseProject(runtimeID), "")
 		return
@@ -55,15 +49,13 @@ func (pg *Page) OpenRuntimeChat(s *shell.Shell, runtimeID string) {
 	pg.openSessionWithRuntime(s, repo, runtimeID)
 }
 
-func (pg *Page) openNewSessionOptimistic(s *shell.Shell, repo *RepoEntry) string {
+func (pg *Page) openNewSessionOptimistic(s *state.App, repo *RepoEntry) string {
 	return pg.openSessionWithRuntime(s, repo, "")
 }
 
-func (pg *Page) openSessionWithRuntime(s *shell.Shell, repo *RepoEntry, runtimeID string) string {
+func (pg *Page) openSessionWithRuntime(s *state.App, repo *RepoEntry, runtimeID string) string {
 	if repo == nil {
-		pg.mu.Lock()
 		repo = pg.activeRepoLocked()
-		pg.mu.Unlock()
 	}
 	if repo == nil {
 		return ""
@@ -72,18 +64,13 @@ func (pg *Page) openSessionWithRuntime(s *shell.Shell, repo *RepoEntry, runtimeI
 	if s != nil && s.Locale == protocol.LocaleZh {
 		placeholderTitle = "新对话"
 	}
-	curDraft := ""
-	if pg.ChatDraft != nil {
-		curDraft = pg.ChatDraft.Peek()
-	}
-	pg.mu.Lock()
-	pg.saveActiveSessionUILocked(curDraft)
-	pg.ActiveRepoID = repo.ID
-	pg.ExpandedRepos[repo.ID] = true
+	pg.flushActiveSignalsLocked()
 	rt := runtimeID
 	if rt == "" {
-		rt = pg.ActiveRuntime
+		rt = pg.activeUI().ActiveRuntime
 	}
+	pg.ActiveRepoID = repo.ID
+	pg.ExpandedRepos[repo.ID] = true
 	if rt == "" {
 		rt, _ = PickPreferredRuntime(pg.Runtimes, "", false)
 	}
@@ -96,32 +83,31 @@ func (pg *Page) openSessionWithRuntime(s *shell.Shell, repo *RepoEntry, runtimeI
 	newKey := pg.sessionKeyForRepoSessionLocked(repo, "")
 	nextDraft, nextFile := pg.restoreSessionUILocked(newKey, rt)
 	if runtimeID != "" {
-		pg.UserPickedRuntime = true
-		if ui := pg.SessionUI[newKey]; ui != nil {
-			ui.UserPickedRuntime = true
-		}
+		pg.activeUI().UserPickedRuntime = true
 	}
-	tg := pg.ensureTasksLocked()
-	pg.mu.Unlock()
 
-	pg.notifySelectSession("")
 	pg.applyRestoredSessionSignals(nextDraft, nextFile)
 	pg.schedulePersistProjectsState(s)
 	pg.focusComposerInput()
-	pg.markViewDirty(s)
+	pg.bump(s)
 
-	if platform.IsAppRunning() {
-		tg.Go("projects-open-session-"+repo.ID, func(_ context.Context) {
-			pg.openWorkspaceSession(s, repo, newKey)
-			pg.wakeFromBackground(s)
+	if s != nil && s.IsLiveUI() {
+		plan, ok := pg.prepareOpenWorkspacePlan(repo, newKey)
+		if !ok {
+			return ""
+		}
+		s.Tasks().Go("projects-open-session-"+repo.ID, func(_ context.Context) {
+			openedSW := callOpenWorkspaceRPC(s, plan.req)
+			pg.onMain(s, func() {
+				pg.commitOpenedWorkspace(s, repo, newKey, plan, openedSW)
+			})
 		})
 		return ""
 	}
-	return pg.openWorkspaceSession(s, repo, newKey)
+	return pg.openWorkspaceSessionRPC(s, repo, newKey)
 }
 
-func (pg *Page) archiveActiveSessionWithUndo(s *shell.Shell) {
-	pg.mu.Lock()
+func (pg *Page) archiveActiveSessionWithUndo(s *state.App) {
 	repo := pg.activeRepoLocked()
 	var sessionKey, sid string
 	if repo != nil {
@@ -129,19 +115,18 @@ func (pg *Page) archiveActiveSessionWithUndo(s *shell.Shell) {
 			sessionKey, sid = sw.Key(), sw.SessionID()
 		}
 	}
-	pg.mu.Unlock()
 	if repo != nil && (sessionKey != "" || sid != "") {
 		pg.archiveSessionWithUndo(s, repo, sessionKey, sid)
 	}
 }
 
 // archiveSessionWithUndo removes a session immediately and offers a 5s Undo toast (#066).
-func (pg *Page) archiveSessionWithUndo(s *shell.Shell, repo *RepoEntry, sessionKey string, sessionID string) {
+func (pg *Page) archiveSessionWithUndo(s *state.App, repo *RepoEntry, sessionKey string, sessionID string) {
 	if repo == nil {
 		return
 	}
+	pg.flushActiveSignalsLocked()
 	targetKey := firstNonEmpty(sessionID, sessionKey)
-	pg.mu.Lock()
 	tabIdx := -1
 	var snap archivedSessionSnapshot
 	for i, sw := range repo.Layout.Sessions {
@@ -165,7 +150,6 @@ func (pg *Page) archiveSessionWithUndo(s *shell.Shell, repo *RepoEntry, sessionK
 		}
 	}
 	if tabIdx < 0 {
-		pg.mu.Unlock()
 		return
 	}
 	pg.ux.LastArchivedSession = &snap
@@ -178,14 +162,11 @@ func (pg *Page) archiveSessionWithUndo(s *shell.Shell, repo *RepoEntry, sessionK
 		nextSID, nextRT = sw.SessionID(), sw.Runtime
 	}
 	nextDraft, nextFile := pg.restoreSessionUILocked(pg.sessionKeyForRepoSessionLocked(repo, nextSID), nextRT)
-	tg := pg.ensureTasksLocked()
-	pg.mu.Unlock()
 
-	pg.notifySelectSession(nextSID)
 	pg.applyRestoredSessionSignals(nextDraft, nextFile)
 	pg.hydrateRestoredSessionFilesAsync(s, repo)
 	pg.schedulePersistProjectsState(s)
-	pg.markViewDirty(s)
+	pg.bump(s)
 
 	var undone atomic.Bool
 	title := "Session archived"
@@ -199,25 +180,24 @@ func (pg *Page) archiveSessionWithUndo(s *shell.Shell, repo *RepoEntry, sessionK
 			pg.restoreArchivedSession(s, captured)
 		})
 	}
-	if sessionID != "" && s != nil && s.Bridge != nil && platform.IsAppRunning() {
-		tg.Go("archive-session-commit-"+sessionID, func(ctx context.Context) {
+	if sessionID != "" && s != nil && s.Bridge != nil && s.IsLiveUI() {
+		s.Tasks().Go("archive-session-commit-"+sessionID, func(ctx context.Context) {
 			timer := time.NewTimer(5200 * time.Millisecond)
 			defer timer.Stop()
 			select {
 			case <-ctx.Done():
 			case <-timer.C:
 				if !undone.Load() {
-					rpcCtx, cancel := serverCallTimeout()
+					rpcCtx, cancel := rpcTimeoutCtx()
 					defer cancel()
-					_, _ = s.Bridge.Call(rpcCtx, protocol.EndpointSessionCloseWorkspace.Op(), protocol.SessionCloseWorkspaceInput{Id: sessionID})
+					_ = s.Bridge.CallVoid(rpcCtx, protocol.OpSessionCloseWorkspace, protocol.SessionCloseWorkspaceInput{Id: sessionID})
 				}
 			}
 		})
 	}
 }
 
-func (pg *Page) restoreArchivedSession(s *shell.Shell, snap archivedSessionSnapshot) {
-	pg.mu.Lock()
+func (pg *Page) restoreArchivedSession(s *state.App, snap archivedSessionSnapshot) {
 	var repo *RepoEntry
 	for _, r := range pg.Repos {
 		if r.ID == snap.RepoID {
@@ -226,7 +206,6 @@ func (pg *Page) restoreArchivedSession(s *shell.Shell, snap archivedSessionSnaps
 		}
 	}
 	if repo == nil {
-		pg.mu.Unlock()
 		return
 	}
 	var titlePtr *string
@@ -259,29 +238,23 @@ func (pg *Page) restoreArchivedSession(s *shell.Shell, snap archivedSessionSnaps
 		}
 	}
 	nextDraft, nextFile := pg.restoreSessionUILocked(pg.sessionKeyForRepoSessionLocked(repo, snap.SessionID), snap.Runtime)
-	pg.mu.Unlock()
-	pg.notifySelectSession(snap.SessionID)
 	pg.applyRestoredSessionSignals(nextDraft, nextFile)
 	pg.hydrateRestoredSessionFilesAsync(s, repo)
 	pg.schedulePersistProjectsState(s)
-	pg.markViewDirty(s)
+	pg.bump(s)
 }
 
 // ── #029: File Open 1.2s Highlight & Center Scroll ──────────────────────────
 
 func (pg *Page) setFileFocusTarget(cleanPath string, line int) {
-	pg.mu.Lock()
 	pg.ux.FileFocusPath = cleanPath
 	pg.ux.FileFocusLine = line
-	pg.mu.Unlock()
 }
 
-func (pg *Page) rightHubScrollState(s *shell.Shell, key string) *myui.ScrollState {
+func (pg *Page) rightHubScrollState(s *state.App, key string) *myui.ScrollState {
 	if s != nil {
 		return s.ScrollState(key)
 	}
-	pg.mu.Lock()
-	defer pg.mu.Unlock()
 	if pg.ux.RightHubScrolls == nil {
 		pg.ux.RightHubScrolls = make(map[string]*myui.ScrollState)
 	}
@@ -293,7 +266,7 @@ func (pg *Page) rightHubScrollState(s *shell.Shell, key string) *myui.ScrollStat
 	return st
 }
 
-func renderProjectSourcePaneFocused(p design.Palette, s *shell.Shell, pg *Page, open *RightOpenFile) {
+func renderProjectSourcePaneFocused(p design.Palette, s *state.App, pg *Page, open *RightOpenFile) {
 	if open == nil {
 		renderProjectSourcePane(p, s, "", "", "", "", 0)
 		return
@@ -304,11 +277,9 @@ func renderProjectSourcePaneFocused(p design.Palette, s *shell.Shell, pg *Page, 
 	}
 	focusLine := 0
 	if pg != nil {
-		pg.mu.Lock()
 		if pg.ux.FileFocusPath == open.Path {
 			focusLine = pg.ux.FileFocusLine
 		}
-		pg.mu.Unlock()
 	}
 	renderProjectSourcePane(p, s, open.Path, open.Content, open.Lang, open.ErrMsg, focusLine)
 }
@@ -330,18 +301,15 @@ func partitionGitChanges(changes []GitChange) (staged, unstaged, untracked []Git
 }
 
 func (pg *Page) isChangeGroupExpanded(groupKey string, hasTrackedChanges bool) bool {
-	pg.mu.Lock()
-	defer pg.mu.Unlock()
 	if pg.ux.ChangeGroupExpanded != nil {
 		if v, ok := pg.ux.ChangeGroupExpanded[groupKey]; ok {
 			return v
 		}
 	}
-	return groupKey != "untracked" || !hasTrackedChanges
+	return !(groupKey == "untracked" && hasTrackedChanges)
 }
 
-func (pg *Page) toggleStageFileOptimistic(s *shell.Shell, repo *RepoEntry, wt string, cur GitChange) {
-	pg.mu.Lock()
+func (pg *Page) toggleStageFileOptimistic(s *state.App, repo *RepoEntry, wt string, cur GitChange) {
 	prevChanges := slices.Clone(repo.Changes)
 	nextStaged := !cur.Staged
 	for i := range repo.Changes {
@@ -350,10 +318,10 @@ func (pg *Page) toggleStageFileOptimistic(s *shell.Shell, repo *RepoEntry, wt st
 			break
 		}
 	}
-	if pg.SelectedDiffPath == cur.Path && pg.SelectedDiffStaged == cur.Staged {
-		pg.SelectedDiffStaged = nextStaged
+	ui := pg.activeUI()
+	if ui.SelectedDiffPath == cur.Path && ui.SelectedDiffStaged == cur.Staged {
+		ui.SelectedDiffStaged = nextStaged
 	}
-	pg.mu.Unlock()
 	pg.bumpDomains(s, DomainRightHub)
 
 	runGit := func() {
@@ -364,16 +332,14 @@ func (pg *Page) toggleStageFileOptimistic(s *shell.Shell, repo *RepoEntry, wt st
 			err = gitStageFile(wt, cur.Path)
 		}
 		if err != nil {
-			pg.mu.Lock()
 			repo.Changes = prevChanges
 			pg.CommitNotice = err.Error()
-			pg.mu.Unlock()
 			return
 		}
 		pg.refreshRepoDiskState(repo)
 	}
-	if platform.IsAppRunning() {
-		pg.runBackgroundTask("git-stage-"+cur.Path, func(context.Context) {
+	if s != nil && s.IsLiveUI() {
+		s.Tasks().Go("git-stage-"+cur.Path, func(context.Context) {
 			runGit()
 			pg.wakeDomainsFromBackground(s, DomainRightHub)
 		})
@@ -383,7 +349,7 @@ func (pg *Page) toggleStageFileOptimistic(s *shell.Shell, repo *RepoEntry, wt st
 	pg.bumpDomains(s, DomainRightHub)
 }
 
-func (pg *Page) discardUnstagedFileWithUndo(s *shell.Shell, repo *RepoEntry, wt string, cur GitChange) {
+func (pg *Page) discardUnstagedFileWithUndo(s *state.App, repo *RepoEntry, wt string, cur GitChange) {
 	if repo == nil || cur.Staged || cur.Path == "" {
 		return
 	}
@@ -402,15 +368,11 @@ func (pg *Page) discardUnstagedFileWithUndo(s *shell.Shell, repo *RepoEntry, wt 
 		_, err = runGitCommand(wt, "checkout", "--", cur.Path)
 	}
 	if err != nil {
-		pg.mu.Lock()
 		pg.CommitNotice = err.Error()
-		pg.mu.Unlock()
 		pg.bumpDomains(s, DomainRightHub)
 		return
 	}
-	pg.mu.Lock()
 	pg.ux.DiscardUndoStack = append(pg.ux.DiscardUndoStack, snap)
-	pg.mu.Unlock()
 	pg.refreshRepoDiskState(repo)
 	pg.bumpDomains(s, DomainRightHub)
 	if s != nil {
@@ -433,50 +395,30 @@ func (pg *Page) discardUnstagedFileWithUndo(s *shell.Shell, repo *RepoEntry, wt 
 	}
 }
 
-func renderNonGitEmptyState(p design.Palette, s *shell.Shell, pg *Page, repo *RepoEntry, label, gitErr string) {
+func renderNonGitEmptyState(p design.Palette, s *state.App, pg *Page, repo *RepoEntry, label, gitErr string) {
 	zh := s != nil && s.Locale == protocol.LocaleZh
 	wt := repo.ActiveWorktree
 	if wt == "" {
 		wt = repo.Path
 	}
-	title := "Not a Git repository yet"
-	desc := "Initialize Git here to inspect diffs, manage branches, view commit history, and ask AI to review changes."
-	btnText := "Initialize Git Repository (git init)"
-	if zh {
-		title = "当前文件夹尚未初始化 Git 仓库"
-		desc = "初始化后即可在此查看变更 Diff、分支、提交历史，并一键让 AI 审查改动。"
-		btnText = "初始化 Git 仓库 (git init)"
-	}
-	if gitErr != "" {
-		desc = gitErr
-	}
-	myui.Column().Label(label).Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center), style.Padding(24), style.Gap(10)).Children(func() {
-		myui.Box().Style(style.Width(42), style.Height(42), style.Radius(10), style.Align(style.Center), style.Justify(style.Center), style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line)).Children(func() {
-			design.Icon("branch", 20, p.Accent)
-		})
-		design.Text(title, design.RoleHeading, p)
-		design.Text(desc, design.RoleMuted, p, style.MaxWidth(280))
-		design.ActionButtonWithIcon("add", btnText, design.ButtonPrimary, p).
-			Label("projects-git-init").
-			Style(style.Height(28)).
-			OnClick(func() {
-				if _, err := runGitCommand(wt, "init"); err != nil {
-					pg.mu.Lock()
-					pg.CommitNotice = err.Error()
-					pg.mu.Unlock()
-					pg.bumpDomains(s, DomainRightHub)
-					return
-				}
-				pg.refreshRepoDiskState(repo)
-				pg.mu.Lock()
-				if zh {
-					pg.CommitNotice = "已初始化 Git 仓库"
-				} else {
-					pg.CommitNotice = "Initialized Git repository"
-				}
-				pg.mu.Unlock()
+	ide.NonGitEmptyState(p, ide.NonGitEmptyStateProps{
+		Label:    label,
+		Zh:       zh,
+		GitError: gitErr,
+		OnInitGit: func() {
+			if _, err := runGitCommand(wt, "init"); err != nil {
+				pg.CommitNotice = err.Error()
 				pg.bumpDomains(s, DomainRightHub)
-			})
+				return
+			}
+			pg.refreshRepoDiskState(repo)
+			if zh {
+				pg.CommitNotice = "已初始化 Git 仓库"
+			} else {
+				pg.CommitNotice = "Initialized Git repository"
+			}
+			pg.bumpDomains(s, DomainRightHub)
+		},
 	})
 }
 

@@ -3,8 +3,8 @@ package crdt
 import (
 	"crypto/rand"
 	"encoding/binary"
-	"maps"
 	"slices"
+	"sort"
 	"sync"
 )
 
@@ -225,13 +225,6 @@ func DocFromSnapshotWithPeer(bytes []byte, peerID PeerID) (*Doc, error) {
 	return d, nil
 }
 
-// PeerID returns this replica's PeerID.
-func (d *Doc) PeerID() PeerID {
-	d.mu.RLock()
-	defer d.mu.RUnlock()
-	return d.peerID
-}
-
 // Frontiers returns the current committed causal frontiers (or including pending ops if committed).
 func (d *Doc) Frontiers() Frontiers {
 	d.mu.RLock()
@@ -251,16 +244,6 @@ func (d *Doc) IsShallow() bool {
 	d.mu.RLock()
 	defer d.mu.RUnlock()
 	return d.shallow != nil
-}
-
-// ShallowSinceVV returns the baseline VersionVector for shallow docs (empty if full).
-func (d *Doc) ShallowSinceVV() VersionVector {
-	d.mu.RLock()
-	defer d.mu.RUnlock()
-	if d.shallow == nil {
-		return NewVersionVector()
-	}
-	return d.shallow.vv.Clone()
 }
 
 func (d *Doc) allocOp(length uint32) (OpID, uint64) {
@@ -512,13 +495,6 @@ func (d *Doc) textUpdateDiffLocked(key, newText string) error {
 	return d.textSpliceLocked(key, start, delLen, insert)
 }
 
-// TextContainerDelete removes key from the "texts" container.
-func (d *Doc) TextContainerDelete(key string) error {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	return d.textContainerDeleteLocked(key)
-}
-
 func (d *Doc) textContainerDeleteLocked(key string) error {
 	if t := d.texts[key]; t != nil && t.LenUnicode() > 0 {
 		if err := d.textDeleteLocked(key, 0, t.LenUnicode()); err != nil {
@@ -643,7 +619,7 @@ func (d *Doc) ApplyAnchoredReplacement(anchor TextRangeAnchor, replacement strin
 
 // ---- Remote integration ----------------------------------------------------
 
-func applyShallowState(d *Doc, st *shallowState) {
+func (d *Doc) applyShallowStateLocked(st *shallowState) {
 	if d.shallow == nil {
 		d.shallow = st.clone()
 	} else {
@@ -663,7 +639,12 @@ func applyShallowState(d *Doc, st *shallowState) {
 		d.frontiers = NewFrontiers(combined...)
 	}
 	// Integrate shallow texts, tree nodes, and map ops idempotently.
-	for _, k := range slices.Sorted(maps.Keys(st.texts)) {
+	textKeys := make([]string, 0, len(st.texts))
+	for k := range st.texts {
+		textKeys = append(textKeys, k)
+	}
+	sort.Strings(textKeys)
+	for _, k := range textKeys {
 		t := d.ensureTextLocked(k)
 		t.importShallowSpans(st.texts[k])
 	}
@@ -673,7 +654,7 @@ func applyShallowState(d *Doc, st *shallowState) {
 	}
 }
 
-func canIntegrateChange(d *Doc, ch *Change) bool {
+func (d *Doc) canIntegrateChangeLocked(ch *Change) bool {
 	// Previous counter from same peer must already be integrated (unless shallow covers it).
 	if ch.ID.Counter > 0 && d.vv.Get(ch.ID.Peer) < ch.ID.Counter {
 		return false
@@ -686,7 +667,7 @@ func canIntegrateChange(d *Doc, ch *Change) bool {
 	return true
 }
 
-func integrateChange(d *Doc, ch *Change) bool {
+func (d *Doc) integrateChangeLocked(ch *Change) bool {
 	if ch.Len == 0 {
 		return false
 	}
@@ -733,7 +714,7 @@ func integrateChange(d *Doc, ch *Change) bool {
 	return true
 }
 
-func drainPendingRemote(d *Doc) bool {
+func (d *Doc) drainPendingRemoteLocked() bool {
 	changed := false
 	for {
 		progressed := false
@@ -742,8 +723,8 @@ func drainPendingRemote(d *Doc) bool {
 			if d.vv.Get(ch.ID.Peer) >= ch.endCounter() {
 				continue // already integrated
 			}
-			if canIntegrateChange(d, ch) {
-				if integrateChange(d, ch) {
+			if d.canIntegrateChangeLocked(ch) {
+				if d.integrateChangeLocked(ch) {
 					changed = true
 				}
 				progressed = true

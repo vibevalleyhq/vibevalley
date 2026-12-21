@@ -74,7 +74,7 @@ func (l *lruList[K, V]) moveToFront(node *lruNode[K, V]) {
 	l.pushFront(node)
 }
 
-// LRU is a bounded O(1) least-recently-used cache (not concurrency-safe; wrap in a mutex).
+// LRU is a bounded O(1) least-recently-used cache (not concurrency-safe; wrap in a mutex or use ShardedLRU).
 type LRU[K comparable, V any] struct {
 	lruList[K, V]
 	capacity  int

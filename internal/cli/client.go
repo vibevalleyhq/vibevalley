@@ -7,20 +7,20 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	stdnet "net"
 	"net/http"
-	"net/url"
 	"os"
 	"strings"
 	"time"
 
+	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/env"
+	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/pkg/core"
 	kitnet "vibevalley.dev/vibevalley/pkg/net"
 )
 
 const (
-	maxJSONResponseBytes int64 = 64 * 1024 * 1024
+	maxJSONResponseBytes int64 = bridge.DefaultMaxResponseBytes
 	maxDownloadBytes     int64 = 512 * 1024 * 1024
 )
 
@@ -127,36 +127,20 @@ func ResolveTarget(in TargetInputs) ResolvedTarget {
 
 // IsLoopbackURL reports whether rawURL targets localhost, 127.0.0.0/8, or ::1.
 func IsLoopbackURL(rawURL string) bool {
-	parsed, err := url.Parse(strings.TrimSpace(rawURL))
-	if err != nil {
-		return false
-	}
-	host := strings.ToLower(parsed.Hostname())
-	if host == "localhost" {
-		return true
-	}
-	if ip := stdnet.ParseIP(host); ip != nil {
-		return ip.IsLoopback()
-	}
-	return false
+	return bridge.IsLoopbackURL(rawURL)
 }
 
-func buildHTTPClient(server string) *http.Client {
-	tr := &http.Transport{
-		DialContext: (&stdnet.Dialer{
-			Timeout:   5 * time.Second,
-			KeepAlive: 30 * time.Second,
-		}).DialContext,
-		MaxIdleConns:        16,
-		IdleConnTimeout:     60 * time.Second,
-		TLSHandshakeTimeout: 5 * time.Second,
+func newCLITransport(server string, token core.Secret[string], hasToken bool) (*bridge.RemoteTransport, error) {
+	tok := ""
+	if hasToken {
+		tok = token.Expose()
 	}
-	if IsLoopbackURL(server) {
-		tr.Proxy = nil
-	} else {
-		tr.Proxy = http.ProxyFromEnvironment
-	}
-	return &http.Client{Transport: tr}
+	return bridge.NewRemoteTransport(
+		server,
+		tok,
+		bridge.WithTimeout(0),
+		bridge.WithHeaderHook(attachCLIHeaders),
+	)
 }
 
 // ClientParts holds explicit inputs for constructing a Client.
@@ -173,7 +157,8 @@ type ClientParts struct {
 	Stdin           io.Reader
 }
 
-// Client is the pooled HTTP + SSE CLI transport shared across one CLI invocation.
+// Client is the pooled HTTP + SSE CLI transport shared across one CLI invocation,
+// backed by internal/client/bridge.RemoteTransport.
 type Client struct {
 	Home           string
 	Server         string
@@ -190,7 +175,8 @@ type Client struct {
 	envToken       core.Secret[string]
 	hasEnvToken    bool
 	storedAuth     *AuthConfig
-	http           *http.Client
+	transport      *bridge.RemoteTransport
+	transportErr   error
 }
 
 // NewClient constructs a Client reading environment variables, auth.json, and server.json.
@@ -234,6 +220,7 @@ func NewClientFromParts(parts ClientParts) *Client {
 		AnnouncedServer: parts.AnnouncedServer,
 		Fallback:        FallbackServerURL(),
 	})
+	tr, trErr := newCLITransport(resolved.Server, resolved.Token, resolved.HasToken)
 	return &Client{
 		Home:           parts.Home,
 		Server:         resolved.Server,
@@ -250,7 +237,8 @@ func NewClientFromParts(parts ClientParts) *Client {
 		envToken:       envTok,
 		hasEnvToken:    hasEnvTok,
 		storedAuth:     parts.StoredAuth,
-		http:           buildHTTPClient(resolved.Server),
+		transport:      tr,
+		transportErr:   trErr,
 	}
 }
 
@@ -265,6 +253,7 @@ func (c *Client) ForTarget(server string, token *core.Secret[string]) *Client {
 			tok, hasTok, tokSrc = trimmed, true, TokenSourceFlag
 		}
 	}
+	tr, trErr := newCLITransport(norm, tok, hasTok)
 	return &Client{
 		Home:         c.Home,
 		Server:       norm,
@@ -275,18 +264,34 @@ func (c *Client) ForTarget(server string, token *core.Secret[string]) *Client {
 		Stdin:        c.Stdin,
 		token:        tok,
 		hasToken:     hasTok,
-		http:         buildHTTPClient(norm),
+		transport:    tr,
+		transportErr: trErr,
 	}
+}
+
+func (c *Client) withoutRedirects() *Client {
+	cp := *c
+	if cp.transport != nil {
+		cp.transport = cp.transport.WithoutRedirects()
+	}
+	return &cp
+}
+
+func (c *Client) requireTransport() (*bridge.RemoteTransport, *Failure) {
+	if c.transport == nil {
+		err := c.transportErr
+		if err == nil {
+			err = errors.New("missing remote transport")
+		}
+		return nil, unreachableFailure(c.Server, err)
+	}
+	return c.transport, nil
 }
 
 func (c *Client) HasToken() bool             { return c.hasToken }
 func (c *Client) Token() core.Secret[string] { return c.token }
 func (c *Client) ExplicitServer() string     { return c.explicitServer }
 func (c *Client) StoredAuth() *AuthConfig    { return c.storedAuth }
-
-func (c *Client) url(path string) string {
-	return strings.TrimRight(c.Server, "/") + path
-}
 
 func detectTerminalRuntime() string {
 	if strings.TrimSpace(os.Getenv("ANTIGRAVITY_CLI")) != "" || strings.TrimSpace(os.Getenv("AGY_SESSION_ID")) != "" {
@@ -301,11 +306,8 @@ func detectTerminalRuntime() string {
 	return ""
 }
 
-func (c *Client) attachHeaders(req *http.Request) {
+func attachCLIHeaders(req *http.Request) {
 	req.Header.Set("X-Vibevalley-Client", "cli")
-	if c.hasToken {
-		req.Header.Set("Authorization", "Bearer "+c.token.Expose())
-	}
 	if agent, ok := env.VarTrimmed("VIBEVALLEY_AGENT"); ok {
 		req.Header.Set("X-Vibevalley-Agent", agent)
 	} else if rt, ok := env.VarTrimmed("VIBEVALLEY_RUNTIME"); ok {
@@ -313,30 +315,6 @@ func (c *Client) attachHeaders(req *http.Request) {
 	} else if rt := detectTerminalRuntime(); rt != "" {
 		req.Header.Set("X-Vibevalley-Runtime", rt)
 	}
-}
-
-// Envelope matches the VibeValley /api/v1 HTTP JSON response envelope.
-type Envelope struct {
-	BizCode uint32          `json:"bizCode"`
-	Message string          `json:"message"`
-	Data    json.RawMessage `json:"data,omitempty"`
-	Error   *EnvelopeError  `json:"error,omitempty"`
-}
-
-// EnvelopeError carries optional structured next hints on error responses.
-type EnvelopeError struct {
-	Next []NextHint `json:"next,omitempty"`
-}
-
-// Health represents /api/v1/health response payload.
-type Health struct {
-	OK      bool   `json:"ok"`
-	Version string `json:"version,omitempty"`
-}
-
-// Preview represents dry-run preview response payload.
-type Preview struct {
-	Does []string `json:"does"`
 }
 
 func unreachableFailure(base string, why error) *Failure {
@@ -352,13 +330,19 @@ func unreachableFailure(base string, why error) *Failure {
 
 func failureFromHTTP(status int, body string) *Failure {
 	st := status
-	var env Envelope
+	var env protocol.Envelope
 	if err := json.Unmarshal([]byte(body), &env); err == nil && (env.BizCode != 0 || env.Message != "") {
 		bc := env.BizCode
 		code, tag := mapStatusToCLI(status, env.BizCode)
 		var next []NextHint
-		if env.Error != nil {
-			next = env.Error.Next
+		if env.Error != nil && env.Error.Next != nil {
+			for _, n := range *env.Error.Next {
+				hint := NextHint{Say: n.Say}
+				if n.Run != nil {
+					hint.Run = *n.Run
+				}
+				next = append(next, hint)
+			}
 		}
 		msg := env.Message
 		if msg == "" {
@@ -399,25 +383,25 @@ func mapStatusToCLI(status int, _ uint32) (int, string) {
 	}
 }
 
-func decodeEnvelope(status int, raw []byte) (json.RawMessage, *Failure) {
-	var env Envelope
-	if err := json.Unmarshal(raw, &env); err == nil && env.BizCode == 0 && status >= 200 && status < 300 {
-		if len(env.Data) == 0 {
-			return json.RawMessage("null"), nil
-		}
-		return env.Data, nil
+func unwrapEnvelope(res bridge.EnvelopeResponse) (json.RawMessage, *Failure) {
+	if res.OK() {
+		return res.Data(), nil
 	}
-	return nil, failureFromHTTP(status, string(raw))
+	return nil, failureFromHTTP(res.StatusCode, string(res.RawBody))
 }
 
-// RequestJSON invokes POST /api/v1/<op> with JSON payload and returns the unwrapped envelope data.
-func (c *Client) RequestJSON(ctx context.Context, op string, payload any) (json.RawMessage, *Failure) {
-	var encoded []byte
+// AskRaw invokes POST /api/v1/<op> with JSON payload and returns the unwrapped envelope data.
+func (c *Client) AskRaw(ctx context.Context, op string, payload any) (json.RawMessage, *Failure) {
+	tr, fail := c.requireTransport()
+	if fail != nil {
+		return nil, fail
+	}
+	var encoded json.RawMessage
 	if payload == nil {
-		encoded = []byte("{}")
+		encoded = json.RawMessage("{}")
 	} else if raw, ok := payload.(json.RawMessage); ok {
 		if len(bytes.TrimSpace(raw)) == 0 {
-			encoded = []byte("{}")
+			encoded = json.RawMessage("{}")
 		} else {
 			encoded = raw
 		}
@@ -432,31 +416,16 @@ func (c *Client) RequestJSON(ctx context.Context, op string, payload any) (json.
 		encoded = b
 	}
 
-	endpoint := c.url("/api/v1/" + strings.ReplaceAll(op, ".", "/"))
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(encoded))
+	res, err := tr.CallEnvelope(ctx, op, encoded)
 	if err != nil {
 		return nil, unreachableFailure(c.Server, err)
 	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Accept", "application/json")
-	c.attachHeaders(req)
-
-	resp, err := c.http.Do(req)
-	if err != nil {
-		return nil, unreachableFailure(c.Server, err)
-	}
-	defer resp.Body.Close()
-
-	data, readErr := kitnet.ReadBounded(resp.Body, maxJSONResponseBytes)
-	if readErr != nil {
-		return nil, unreachableFailure(c.Server, readErr)
-	}
-	return decodeEnvelope(resp.StatusCode, data)
+	return unwrapEnvelope(res)
 }
 
 // Ask invokes POST /api/v1/<op> and decodes the envelope data into out (if non-nil).
 func (c *Client) Ask(ctx context.Context, op string, input any, out any) *Failure {
-	raw, fail := c.RequestJSON(ctx, op, input)
+	raw, fail := c.AskRaw(ctx, op, input)
 	if fail != nil {
 		return fail
 	}
@@ -475,7 +444,7 @@ func (c *Client) Mutate(ctx context.Context, command, op, dryRunOp string, input
 		if dryRunOp == "" {
 			return NoDryRun(command)
 		}
-		var preview Preview
+		var preview protocol.Preview
 		if fail := c.Ask(ctx, dryRunOp, input, &preview); fail != nil {
 			return fail
 		}
@@ -489,7 +458,7 @@ func (c *Client) Mutate(ctx context.Context, command, op, dryRunOp string, input
 		c.Output.Show(out, format)
 		return nil
 	}
-	raw, fail := c.RequestJSON(ctx, op, input)
+	raw, fail := c.AskRaw(ctx, op, input)
 	if fail != nil {
 		return fail
 	}
@@ -497,128 +466,70 @@ func (c *Client) Mutate(ctx context.Context, command, op, dryRunOp string, input
 	return nil
 }
 
-// ProbeHealth probes GET /api/v1/health (supporting raw Health or Envelope), falling back to POST /api/v1/server/health/get.
-func (c *Client) ProbeHealth(ctx context.Context) (Health, *Failure) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.url("/api/v1/health"), nil)
+// ProbeHealth probes GET /api/v1/health and decodes the canonical protocol.Envelope wrapping protocol.Health.
+func (c *Client) ProbeHealth(ctx context.Context) (protocol.Health, *Failure) {
+	tr, fail := c.requireTransport()
+	if fail != nil {
+		return protocol.Health{}, fail
+	}
+	res, err := tr.GetEnvelope(ctx, "/api/v1/health")
 	if err != nil {
-		return Health{}, unreachableFailure(c.Server, err)
+		return protocol.Health{}, unreachableFailure(c.Server, err)
 	}
-	req.Header.Set("Accept", "application/json")
-	c.attachHeaders(req)
-
-	resp, err := c.http.Do(req)
-	if err != nil {
-		return Health{}, unreachableFailure(c.Server, err)
+	data, fail := unwrapEnvelope(res)
+	if fail != nil {
+		return protocol.Health{}, fail
 	}
-	defer resp.Body.Close()
-
-	raw, readErr := kitnet.ReadBounded(resp.Body, maxJSONResponseBytes)
-	if readErr != nil {
-		return Health{}, unreachableFailure(c.Server, readErr)
-	}
-	if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusMethodNotAllowed {
-		var h Health
-		if fail := c.Ask(ctx, "server.health.get", nil, &h); fail != nil {
-			return Health{}, fail
-		}
-		return h, nil
-	}
-	if resp.StatusCode >= 300 {
-		return Health{}, failureFromHTTP(resp.StatusCode, string(raw))
-	}
-
-	// Check Envelope first.
-	var env Envelope
-	if err := json.Unmarshal(raw, &env); err == nil && (len(env.Data) > 0 || env.BizCode != 0) {
-		if env.BizCode != 0 {
-			return Health{}, failureFromHTTP(resp.StatusCode, string(raw))
-		}
-		var h Health
-		if err := json.Unmarshal(env.Data, &h); err == nil {
-			return h, nil
-		}
-		return Health{OK: true}, nil
-	}
-
-	var h Health
-	if err := json.Unmarshal(raw, &h); err != nil {
-		return Health{}, NewFailure(ExitOther, "Server", "invalid health response")
+	var h protocol.Health
+	if err := json.Unmarshal(data, &h); err != nil {
+		return protocol.Health{}, NewFailure(ExitOther, "Server", "invalid health response")
 	}
 	return h, nil
 }
 
 // GetText fetches raw response text from a GET endpoint.
 func (c *Client) GetText(ctx context.Context, path string) (string, *Failure) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.url(path), nil)
+	tr, fail := c.requireTransport()
+	if fail != nil {
+		return "", fail
+	}
+	resp, err := tr.DoRaw(ctx, http.MethodGet, path, "", "application/json", nil, maxJSONResponseBytes)
 	if err != nil {
 		return "", unreachableFailure(c.Server, err)
-	}
-	req.Header.Set("Accept", "application/json")
-	c.attachHeaders(req)
-
-	resp, err := c.http.Do(req)
-	if err != nil {
-		return "", unreachableFailure(c.Server, err)
-	}
-	defer resp.Body.Close()
-
-	data, readErr := kitnet.ReadBounded(resp.Body, maxJSONResponseBytes)
-	if readErr != nil {
-		return "", unreachableFailure(c.Server, readErr)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return "", failureFromHTTP(resp.StatusCode, string(data))
+		return "", failureFromHTTP(resp.StatusCode, string(resp.Body))
 	}
-	return string(data), nil
+	return string(resp.Body), nil
 }
 
 // GetBytes downloads raw bytes and content-type from a GET endpoint (capped at 512 MiB).
 func (c *Client) GetBytes(ctx context.Context, path string) ([]byte, string, *Failure) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.url(path), nil)
+	tr, fail := c.requireTransport()
+	if fail != nil {
+		return nil, "", fail
+	}
+	resp, err := tr.DoRaw(ctx, http.MethodGet, path, "", "", nil, maxDownloadBytes)
 	if err != nil {
 		return nil, "", unreachableFailure(c.Server, err)
 	}
-	c.attachHeaders(req)
-
-	resp, err := c.http.Do(req)
-	if err != nil {
-		return nil, "", unreachableFailure(c.Server, err)
-	}
-	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		errBody, _ := kitnet.ReadBounded(resp.Body, 4096)
-		return nil, "", failureFromHTTP(resp.StatusCode, string(errBody))
+		return nil, "", failureFromHTTP(resp.StatusCode, string(resp.Body))
 	}
-	data, readErr := kitnet.ReadBounded(resp.Body, maxDownloadBytes)
-	if readErr != nil {
-		return nil, "", unreachableFailure(c.Server, readErr)
-	}
-	return data, resp.Header.Get("Content-Type"), nil
+	return resp.Body, resp.Header.Get("Content-Type"), nil
 }
 
 // PutBytes uploads raw bytes to a PUT endpoint and unwraps the JSON Envelope into out.
 func (c *Client) PutBytes(ctx context.Context, path, contentType string, body []byte, out any) *Failure {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPut, c.url(path), bytes.NewReader(body))
+	tr, fail := c.requireTransport()
+	if fail != nil {
+		return fail
+	}
+	res, err := tr.PutEnvelope(ctx, path, contentType, body)
 	if err != nil {
 		return unreachableFailure(c.Server, err)
 	}
-	if contentType == "" {
-		contentType = "application/octet-stream"
-	}
-	req.Header.Set("Content-Type", contentType)
-	c.attachHeaders(req)
-
-	resp, err := c.http.Do(req)
-	if err != nil {
-		return unreachableFailure(c.Server, err)
-	}
-	defer resp.Body.Close()
-
-	data, readErr := kitnet.ReadBounded(resp.Body, maxJSONResponseBytes)
-	if readErr != nil {
-		return unreachableFailure(c.Server, readErr)
-	}
-	unwrapped, fail := decodeEnvelope(resp.StatusCode, data)
+	unwrapped, fail := unwrapEnvelope(res)
 	if fail != nil {
 		return fail
 	}
@@ -633,6 +544,10 @@ func (c *Client) PutBytes(ctx context.Context, path, contentType string, body []
 // SSE streams server-sent events from path, invoking onData for each non-empty event payload
 // until onData returns (false, nil), returns an error, or timeout elapses.
 func (c *Client) SSE(ctx context.Context, path string, timeout time.Duration, onData func(data string) (keepGoing bool, fail *Failure)) *Failure {
+	tr, fail := c.requireTransport()
+	if fail != nil {
+		return fail
+	}
 	streamCtx := ctx
 	var cancel context.CancelFunc
 	if timeout > 0 {
@@ -640,30 +555,9 @@ func (c *Client) SSE(ctx context.Context, path string, timeout time.Duration, on
 		defer cancel()
 	}
 
-	req, err := http.NewRequestWithContext(streamCtx, http.MethodGet, c.url(path), nil)
-	if err != nil {
-		return unreachableFailure(c.Server, err)
-	}
-	req.Header.Set("Accept", "text/event-stream")
-	c.attachHeaders(req)
-
-	resp, err := c.http.Do(req)
-	if err != nil {
-		if timeout > 0 && errors.Is(streamCtx.Err(), context.DeadlineExceeded) && ctx.Err() == nil {
-			return NewFailure(ExitOther, "Timeout", "timed out waiting for server event")
-		}
-		return unreachableFailure(c.Server, err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		errBody, _ := kitnet.ReadBounded(resp.Body, 4096)
-		return failureFromHTTP(resp.StatusCode, string(errBody))
-	}
-
 	var cbFail *Failure
 	stoppedCleanly := false
-	err = kitnet.ReadSSEStream(streamCtx, resp.Body, func(ev kitnet.SSEEvent) (bool, error) {
+	err := tr.StreamSSE(streamCtx, path, "", func(ev kitnet.SSEEvent) (bool, error) {
 		if ev.Data == "" {
 			return false, nil
 		}
@@ -685,6 +579,9 @@ func (c *Client) SSE(ctx context.Context, path string, timeout time.Duration, on
 		return nil
 	}
 	if err != nil {
+		if httpErr, ok := errors.AsType[*bridge.HTTPStatusError](err); ok {
+			return failureFromHTTP(httpErr.StatusCode, httpErr.Body)
+		}
 		if timeout > 0 && errors.Is(streamCtx.Err(), context.DeadlineExceeded) && ctx.Err() == nil {
 			return NewFailure(ExitOther, "Timeout", "timed out waiting for server event")
 		}

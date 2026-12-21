@@ -6,12 +6,6 @@ import (
 	"sync/atomic"
 )
 
-type docKey struct {
-	scopeKind string
-	scopeID   string
-	docKind   string
-}
-
 type subscriber[T any] struct {
 	ch     chan T
 	closed bool

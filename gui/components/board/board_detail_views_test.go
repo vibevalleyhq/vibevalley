@@ -35,6 +35,8 @@ func bdClick(t *testing.T, tt *myui.Tester, id string) {
 
 func bdAct(a protocol.IssueAct) protocol.IssueAction { return protocol.IssueActionSay(a) }
 
+func bdActPtr(a protocol.IssueAct) *protocol.IssueAct { return &a }
+
 // ---- display_look.go ----
 
 func TestBoardLookModel(t *testing.T) {
@@ -401,7 +403,7 @@ func TestLiveHeroBannerHidesUnofferedActs(t *testing.T) {
 
 func TestIssueAskCardQuestionsActsAndReply(t *testing.T) {
 	stage := protocol.IssueStage{
-		State: protocol.IssueStageKindAsking, Lead: new(protocol.IssueActAnswer),
+		State: protocol.IssueStageKindAsking, Lead: bdActPtr(protocol.IssueActAnswer),
 		Acts: []protocol.IssueAction{bdAct(protocol.IssueActAnswer), bdAct(protocol.IssueActReject), bdAct(protocol.IssueActStop), bdAct(protocol.IssueActClose)},
 	}
 	text := myui.NewSignal("")
@@ -459,7 +461,7 @@ func TestIssueAskCardMultiQuestionComposesReply(t *testing.T) {
 }
 
 func TestOtherActsAndComposeAnswerLine(t *testing.T) {
-	stage := protocol.IssueStage{Lead: new(protocol.IssueActComplete), Acts: []protocol.IssueAction{
+	stage := protocol.IssueStage{Lead: bdActPtr(protocol.IssueActComplete), Acts: []protocol.IssueAction{
 		bdAct(protocol.IssueActComplete), bdAct(protocol.IssueActReject), bdAct(protocol.IssueActClose), bdAct(protocol.IssueActStop), bdAct(protocol.IssueActTell),
 	}}
 	got := bizboard.OtherActs(stage)

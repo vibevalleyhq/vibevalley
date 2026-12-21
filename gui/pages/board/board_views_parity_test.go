@@ -13,7 +13,6 @@ import (
 
 func TestBoardFullPageIssueViewExpandAndBack(t *testing.T) {
 	pg, s, _ := newTestBoardHarness(t)
-	defer pg.Close()
 
 	pg.SelectIssue(s, "iss-1")
 	tt := myui.NewTester(func() { pg.Render(s) }, 1440, 900)
@@ -56,7 +55,6 @@ func TestBoardFullPageIssueViewExpandAndBack(t *testing.T) {
 
 func TestBoardThreeDetailModesActiveTodoAndOrchestrator(t *testing.T) {
 	pg, s, tr := newTestBoardHarness(t)
-	defer pg.Close()
 
 	// 1. Active/Worked issue with LiveHero, IssueAskCard, DeliveryReceipt, AnswerView, UnifiedIssueActivity.
 	nowMs := int64(1_700_000_100_000)
@@ -124,7 +122,7 @@ func TestBoardThreeDetailModesActiveTodoAndOrchestrator(t *testing.T) {
 
 	tr.callFn = func(op string, _ json.RawMessage) (bridge.CallReply, error) {
 		switch op {
-		case protocol.EndpointChannelMessageList.Op():
+		case protocol.OpChannelMessageList.Op():
 			raw, _ := json.Marshal([]protocol.ChatMessage{{
 				Id: "m-1", Channel: "issue-iss-1", Name: "Orchestrator", Text: "Ready to help", At: nowMs - 10_000,
 			}})
@@ -209,7 +207,7 @@ func TestBoardThreeDetailModesActiveTodoAndOrchestrator(t *testing.T) {
 	tt.Key(0, myui.KeyEscape)
 	tt.Frame()
 	// Verify Orchestrator mode: Cron strip, DeliveryReceiptCard, reverse-chronological Runs.
-	pg.LoadIssueDetail(s, "iss-orch")
+	pg.LoadIssueExtra(s, "iss-orch")
 	pg.ExpandIssueToFullPage(s, "iss-orch")
 	tt.Frame()
 	for _, want := range []string{"orchestrator-issue-detail", "orchestrator-cron-strip", "delivery-receipt"} {
@@ -219,16 +217,15 @@ func TestBoardThreeDetailModesActiveTodoAndOrchestrator(t *testing.T) {
 	}
 
 	assertOpsContain(t, tr.CallOps(),
-		protocol.EndpointSessionRespondInteraction,
-		protocol.EndpointChannelMessageList,
-		protocol.EndpointChannelMessageSend,
+		protocol.OpSessionRespondInteraction.ID(),
+		protocol.OpChannelMessageList.ID(),
+		protocol.OpChannelMessageSend.ID(),
 	)
 	assertNoSignalLeaks(t, tt)
 }
 
 func TestBoardTimelineGanttAndBoardLookToggles(t *testing.T) {
 	pg, s, tr := newTestBoardHarness(t)
-	defer pg.Close()
 
 	today := int64(1_700_000_000_000)
 	start := protocol.JsNumber(today)
@@ -293,7 +290,7 @@ func TestBoardTimelineGanttAndBoardLookToggles(t *testing.T) {
 		t.Fatalf("click timeline-schedule-today-iss-2: %v", err)
 	}
 	tt.Frame()
-	assertOpsContain(t, tr.CallOps(), protocol.EndpointIssueUpdate)
+	assertOpsContain(t, tr.CallOps(), protocol.OpIssueUpdate.ID())
 	assertNoSignalLeaks(t, tt)
 }
 
@@ -309,7 +306,6 @@ func assertNoSignalLeaks(t *testing.T, tt *myui.Tester) {
 
 func TestBoardRealStatusTotalsHintAndStableLaneRows(t *testing.T) {
 	pg, s, tr := newTestBoardHarness(t)
-	defer pg.Close()
 
 	today := int64(1_700_000_000_000)
 	tr.mu.Lock()
@@ -338,7 +334,7 @@ func TestBoardRealStatusTotalsHintAndStableLaneRows(t *testing.T) {
 	}
 
 	// Identical rebuilds must compare equal so myui.List keeps measured row heights across ticks.
-	ex := pg.boardState()
+	ex := pg.ensureExtra()
 	doneCol := boardColumns[4]
 	rowsA := pg.buildBoardKanbanLaneRows(s, ex, doneCol, boardColumns)
 	rowsB := pg.buildBoardKanbanLaneRows(s, ex, doneCol, boardColumns)

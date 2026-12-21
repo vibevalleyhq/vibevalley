@@ -10,6 +10,10 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
+func sp(s string) *string { return &s }
+func bp(b bool) *bool     { return &b }
+func i64p(v int64) *int64 { return &v }
+
 var pal = design.LightPalette
 
 func assertClean(t *testing.T, tt *myui.Tester) {
@@ -45,7 +49,7 @@ func click(t *testing.T, tt *myui.Tester, id string) {
 
 func step(seq, ts int64, typ protocol.SessionEventType, run, text string) protocol.SessionEvent {
 	e := protocol.NewSessionEvent(seq, 1, ts, typ, text)
-	e.Run = new(run)
+	e.Run = sp(run)
 	return e
 }
 
@@ -53,11 +57,11 @@ func toolCall(seq, ts int64, run, tool, input string, ok *bool, output string) p
 	e := step(seq, ts, protocol.SessionEventTypeToolCall, run, tool)
 	act := protocol.ToolActionRunCommand
 	e.Action = &act
-	e.Tool = new(tool)
-	e.Input = new(input)
+	e.Tool = sp(tool)
+	e.Input = sp(input)
 	e.Ok = ok
 	if output != "" {
-		e.Output = new(output)
+		e.Output = sp(output)
 	}
 	return e
 }
@@ -65,15 +69,15 @@ func toolCall(seq, ts int64, run, tool, input string, ok *bool, output string) p
 // fixtureEvents: run r1 (user, thinking, failing bash tool, assistant) then run r2 (user, assistant).
 func fixtureEvents() []protocol.SessionEvent {
 	res := protocol.NewSessionEvent(4, 1, 4_000, protocol.SessionEventTypeToolResult, "")
-	res.Run = new("r1")
+	res.Run = sp("r1")
 	call := int64(3)
 	res.Call = &call
-	res.Ok = new(false)
-	res.Output = new("\x1b[31mFAIL\x1b[0m pkg/a\nline2")
+	res.Ok = bp(false)
+	res.Output = sp("\x1b[31mFAIL\x1b[0m pkg/a\nline2")
 	return []protocol.SessionEvent{
 		step(1, 1_000, protocol.SessionEventTypeUserMessage, "r1", "fix the flaky test"),
 		step(2, 1_500, protocol.SessionEventTypeAssistantThinking, "r1", "need to run go test first"),
-		toolCall(3, 2_000, "r1", "bash", `{"command":"go test ./..."}`, new(false), "\x1b[31mFAIL\x1b[0m pkg/a\nline2"),
+		toolCall(3, 2_000, "r1", "bash", `{"command":"go test ./..."}`, bp(false), "\x1b[31mFAIL\x1b[0m pkg/a\nline2"),
 		res,
 		step(5, 5_000, protocol.SessionEventTypeAssistantMessage, "r1", "the test fails because of a race"),
 		step(6, 9_000, protocol.SessionEventTypeUserMessage, "r2", "now fix it"),
@@ -259,11 +263,11 @@ func TestSubagentModelDepthStatusWaits(t *testing.T) {
 	sum := bizt.SubagentSummary{
 		Run: "r1", RootThreadId: "root",
 		Threads: []protocol.SubagentThread{
-			{ThreadId: "a", Task: new("explore"), Status: st(protocol.SubagentStatusRunning), Steps: &steps, UpdatedAt: 1000, ParentThreadId: new("root")},
-			{ThreadId: "b", AgentName: new("worker"), ParentThreadId: new("a"), Status: st(protocol.SubagentStatusErrored), UpdatedAt: 1000},
+			{ThreadId: "a", Task: sp("explore"), Status: st(protocol.SubagentStatusRunning), Steps: &steps, UpdatedAt: 1000, ParentThreadId: sp("root")},
+			{ThreadId: "b", AgentName: sp("worker"), ParentThreadId: sp("a"), Status: st(protocol.SubagentStatusErrored), UpdatedAt: 1000},
 			// parent cycle must not blow the depth cap
-			{ThreadId: "c", ParentThreadId: new("d"), UpdatedAt: 1},
-			{ThreadId: "d", ParentThreadId: new("c"), UpdatedAt: 1},
+			{ThreadId: "c", ParentThreadId: sp("d"), UpdatedAt: 1},
+			{ThreadId: "d", ParentThreadId: sp("c"), UpdatedAt: 1},
 		},
 		Waits: []protocol.SubagentWait{{ThreadId: "root", CallId: "k1", Targets: []string{"a", "b"}}, {ThreadId: "a", CallId: "k2"}},
 	}
@@ -286,7 +290,7 @@ func TestSubagentModelDepthStatusWaits(t *testing.T) {
 	if len(v.Waits) != 2 || !strings.Contains(v.Waits[0].Text, "Root is waiting for explore, worker") || !strings.Contains(v.Waits[1].Text, "message") {
 		t.Fatalf("waits wrong: %+v", v.Waits)
 	}
-	sum.DisconnectedAt = new(int64(5))
+	sum.DisconnectedAt = i64p(5)
 	if w := bizt.DescribeSubagents(sum).Waits[0].Text; !strings.Contains(w, "last waiting") {
 		t.Fatalf("disconnected waits are past tense: %q", w)
 	}
@@ -346,7 +350,8 @@ func TestTextHelpers(t *testing.T) {
 	if bizt.ResolveTargetPath("x.go", "") != "x.go" {
 		t.Fatalf("no cwd leaves path alone")
 	}
-	if bizt.AgoText(10_000, 9_000) != "just now" || bizt.AgoText(130_000, 10_000) != "2m ago" || bizt.AgoText(7_300_000, 100_000) != "2h ago" {
-		t.Fatalf("AgoText wrong")
+	opts := design.RelativeTimeOptions{IncludeSeconds: true}
+	if design.FormatRelativeTime(9_000, 10_000, opts) != "just now" || design.FormatRelativeTime(10_000, 130_000, opts) != "2m ago" || design.FormatRelativeTime(100_000, 7_300_000, opts) != "2h ago" {
+		t.Fatalf("FormatRelativeTime wrong")
 	}
 }

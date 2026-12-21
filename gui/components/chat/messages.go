@@ -3,7 +3,6 @@ package chat
 import (
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
@@ -143,12 +142,12 @@ func MessageBubble(p design.Palette, props MessageBubbleProps) myui.Element {
 		if len(lines) > 6 {
 			shownText = strings.Join(lines[:6], "\n") + " …"
 		} else {
-			shownText = TruncateRunes(props.Text, 420)
+			shownText = design.TruncateRunes(props.Text, 420)
 		}
 	}
 	shownText, _, _ = PrepareSafeDisplayText(shownText, 0, true)
 
-	actionsStyle := msgActionsChromeQuiet
+	actionsStyle := msgActionsChromeHidden
 	if props.Copied {
 		actionsStyle = msgActionsChromeVisible
 	}
@@ -220,33 +219,81 @@ func MessageBubble(p design.Palette, props MessageBubbleProps) myui.Element {
 // StreamingReplyProps configures a borderless streaming assistant Markdown reply.
 // Full content is rendered directly without 40-line cutoff or "Show all (xxx lines)" folding.
 type StreamingReplyProps struct {
-	Seq            int64
-	TimeMs         int64
-	Text           string
-	TurnDurationMs int64
-	Streaming      bool
-	Copied         bool
-	HasWorkspace   bool
-	CanRetry       bool
-	Zh             bool
-	ShareLabel     string
-	RenderMarkdown func(source string, streaming bool)
-	OnCopy         func()
-	OnForward      func()
-	OnShare        func()
-	OnRetry        func()
-	OnRunShellCode func(code string)
-	OnCompareDiff  func()
-	OnOpenFile     func(path string)
+	Seq              int64
+	TimeMs           int64
+	Text             string
+	TurnDurationMs   int64
+	Streaming        bool
+	TextFunc         func() string
+	StreamingFunc    func() bool
+	TurnDurationFunc func() int64
+	Copied           bool
+	HasWorkspace     bool
+	CanRetry         bool
+	Zh               bool
+	ShareLabel       string
+	RenderMarkdown   func(source string, streaming bool)
+	OnCopy           func()
+	OnForward        func()
+	OnShare          func()
+	OnRetry          func()
+	OnRunShellCode   func(code string)
+	OnCompareDiff    func()
+	OnOpenFile       func(path string)
 }
 
 // StreamingReply renders borderless Markdown directly on p.Page with code-block action pills
-// and calm hover-revealed metadata/actions.
+// and calm hover-revealed metadata/actions. When StreamingFunc is provided, RenderMarkdown stays
+// mounted across streaming updates and only the settled action footer toggles reactively.
 func StreamingReply(p design.Palette, props StreamingReplyProps) myui.Element {
 	ts := FormatEventClock(props.TimeMs)
-	actionsStyle := msgActionsChromeQuiet
+	actionsStyle := msgActionsChromeHidden
 	if props.Copied {
 		actionsStyle = msgActionsChromeVisible
+	}
+
+	renderFooter := func(cur StreamingReplyProps) {
+		renderCodeBlockActions(p, cur)
+		copyIcon, copyTone := "copy", design.CompactToneDefault
+		if cur.Copied {
+			copyIcon, copyTone = "check", design.CompactToneAccent
+		}
+		myui.Row().
+			Label(fmt.Sprintf("chat-msg-actions-%d", cur.Seq)).
+			BaseStyle(actionsStyle).
+			Style(style.Height(24), style.Padding(2, 0, 0, 0)).
+			Children(func() {
+				if cur.OnCopy != nil {
+					design.CompactIconButton(copyIcon, locales.ChatCopy(), copyTone, p).
+						Label(fmt.Sprintf("chat-copy-%d", cur.Seq)).
+						OnClick(cur.OnCopy)
+				}
+				if cur.OnForward != nil {
+					design.CompactIconButton("forward", locales.ChatForwardToGeneral(), design.CompactToneDefault, p).
+						Label(fmt.Sprintf("chat-forward-%d", cur.Seq)).
+						OnClick(cur.OnForward)
+				}
+				if cur.OnShare != nil {
+					shareLbl := cur.ShareLabel
+					if shareLbl == "" {
+						shareLbl = design.PickLocale(cur.Zh, "分享卡片", "Share")
+					}
+					design.CompactIconButton("share", shareLbl, design.CompactToneDefault, p).
+						Label(fmt.Sprintf("chat-share-%d", cur.Seq)).
+						OnClick(cur.OnShare)
+				}
+				if cur.CanRetry && cur.OnRetry != nil {
+					design.CompactIconButton("retry", locales.ChatRetry(), design.CompactToneDefault, p).
+						Label(fmt.Sprintf("chat-retry-%d", cur.Seq)).
+						OnClick(cur.OnRetry)
+				}
+				if dur := FormatDuration(cur.TurnDurationMs); dur != "" {
+					design.Text(dur, design.RoleCaption, p)
+				}
+				if ts != "" {
+					myui.Text(ts).Style(design.FontMono(), style.FontSize(10), style.TextColor(p.Faint))
+				}
+			})
 	}
 
 	return myui.Column().
@@ -260,48 +307,22 @@ func StreamingReply(p design.Palette, props StreamingReplyProps) myui.Element {
 				renderSource, _, _ := PrepareSafeDisplayText(props.Text, 0, true)
 				design.Text(renderSource, design.RoleBody, p, style.LineHeight(1.55)).Selectable()
 			}
-			if !props.Streaming {
-				renderCodeBlockActions(p, props)
-				copyIcon, copyTone := "copy", design.CompactToneDefault
-				if props.Copied {
-					copyIcon, copyTone = "check", design.CompactToneAccent
-				}
-				myui.Row().
-					Label(fmt.Sprintf("chat-msg-actions-%d", props.Seq)).
-					BaseStyle(actionsStyle).
-					Style(style.Height(24), style.Padding(2, 0, 0, 0)).
-					Children(func() {
-						if props.OnCopy != nil {
-							design.CompactIconButton(copyIcon, locales.ChatCopy(), copyTone, p).
-								Label(fmt.Sprintf("chat-copy-%d", props.Seq)).
-								OnClick(props.OnCopy)
-						}
-						if props.OnForward != nil {
-							design.CompactIconButton("forward", locales.ChatForwardToGeneral(), design.CompactToneDefault, p).
-								Label(fmt.Sprintf("chat-forward-%d", props.Seq)).
-								OnClick(props.OnForward)
-						}
-						if props.OnShare != nil {
-							shareLbl := props.ShareLabel
-							if shareLbl == "" {
-								shareLbl = design.PickLocale(props.Zh, "分享卡片", "Share")
-							}
-							design.CompactIconButton("share", shareLbl, design.CompactToneDefault, p).
-								Label(fmt.Sprintf("chat-share-%d", props.Seq)).
-								OnClick(props.OnShare)
-						}
-						if props.CanRetry && props.OnRetry != nil {
-							design.CompactIconButton("retry", locales.ChatRetry(), design.CompactToneDefault, p).
-								Label(fmt.Sprintf("chat-retry-%d", props.Seq)).
-								OnClick(props.OnRetry)
-						}
-						if dur := FormatDurationLocale(props.TurnDurationMs, props.Zh); dur != "" {
-							design.Text(dur, design.RoleCaption, p)
-						}
-						if ts != "" {
-							myui.Text(ts).Style(design.FontMono(), style.FontSize(10), style.TextColor(p.Faint))
-						}
-					})
+			if props.StreamingFunc != nil {
+				myui.Dynamic(func() {
+					if props.StreamingFunc() {
+						return
+					}
+					cur := props
+					if cur.TextFunc != nil {
+						cur.Text = cur.TextFunc()
+					}
+					if cur.TurnDurationFunc != nil {
+						cur.TurnDurationMs = cur.TurnDurationFunc()
+					}
+					renderFooter(cur)
+				})
+			} else if !props.Streaming {
+				renderFooter(props)
 			}
 		})
 }
@@ -328,9 +349,9 @@ func ThinkingBlock(p design.Palette, props ThinkingBlockProps) {
 	if props.Streaming {
 		heading = design.PickLocale(props.Zh, "正在深度思考...", "Thinking...")
 	} else {
-		dur := FormatThinkingDuration(props.DurationMs, props.Zh)
+		dur := FormatDuration(props.DurationMs)
 		if dur != "" {
-			heading = design.PickLocale(props.Zh, fmt.Sprintf("已深度思考（%s）", dur), "Thought for "+dur)
+			heading = design.PickLocale(props.Zh, fmt.Sprintf("已深度思考（%s）", dur), fmt.Sprintf("Thought for %s", dur))
 		} else {
 			heading = design.PickLocale(props.Zh, "已深度思考", "Thought")
 		}
@@ -360,7 +381,7 @@ func ThinkingBlock(p design.Palette, props ThinkingBlockProps) {
 							iconCol = p.Water
 						}
 						design.Icon("idea", 12, iconCol)
-						design.Text(heading, design.RoleMuted, p, style.SingleLine(true), style.Translate(0, -1))
+						design.Text(heading, design.RoleMuted, p, style.SingleLine(true))
 					})
 				myui.Box().Style(style.Grow(1))
 				if props.Open && body != "" && props.OnCopy != nil {
@@ -418,7 +439,7 @@ func OptimisticUserBubbles(p design.Palette, msgs []OptimisticMessage, zh bool, 
 										design.Icon("warn", 11, p.Berry)
 										errLabel := design.PickLocale(zh, "发送失败", "Send failed")
 										if m.ErrMsg != "" {
-											errLabel += " · " + TruncateRunes(m.ErrMsg, 40)
+											errLabel += " · " + design.TruncateRunes(m.ErrMsg, 40)
 										}
 										design.Text(errLabel, design.RoleCaption, p, style.TextColor(p.Berry))
 										if onRetry != nil {
@@ -447,7 +468,7 @@ func OptimisticUserBubbles(p design.Palette, msgs []OptimisticMessage, zh bool, 
 func NoticeRow(p design.Palette, detail string) {
 	label := locales.ChatMemoryRecalled()
 	if strings.TrimSpace(detail) != "" {
-		label = label + " · " + TruncateRunes(strings.TrimSpace(detail), 72)
+		label = label + " · " + design.TruncateRunes(strings.TrimSpace(detail), 72)
 	}
 	myui.Row().Style(style.Align(style.Center), style.Gap(6), style.Padding(2, 4, 2, 4)).Children(func() {
 		design.Icon("memory", 12, p.Faint)
@@ -477,7 +498,7 @@ func InteractionResolvedRow(p design.Palette, seq int64, accepted bool, choice s
 	if !accepted {
 		icon, col, label = "cross", p.Faint, design.PickLocale(zh, "已取消提问", "Dismissed question")
 	} else if choice != "" {
-		label = design.PickLocale(zh, "已回答：", "Answered: ") + TruncateRunes(choice, 72)
+		label = design.PickLocale(zh, "已回答：", "Answered: ") + design.TruncateRunes(choice, 72)
 	}
 	myui.Row().Label(fmt.Sprintf("chat-interaction-resolved-%d", seq)).Style(style.Align(style.Center), style.Gap(6), style.Padding(2, 4, 2, 4)).Children(func() {
 		design.Icon(icon, 11.5, col)
@@ -546,7 +567,7 @@ func FollowUpList(p design.Palette, props FollowUpListProps) {
 						}
 					})
 				if c.Prompt != "" && c.Prompt != c.Label {
-					btn.Tooltip(TruncateRunes(c.Prompt, 120))
+					btn.Tooltip(design.TruncateRunes(c.Prompt, 120))
 				}
 				btn.Children(func() {
 					design.Icon(icon, 12, p.Accent)
@@ -591,108 +612,4 @@ func InlinePartChip(p design.Palette, part DraftInlinePart, onRemove func()) {
 				Children(func() { design.Icon("close", 10, p.Muted) })
 		}
 	})
-}
-
-// thinkingPoems is a curated set of brief, contemplative Tang/Song poetic lines
-// shown quietly beside the live elapsed timer while the agent is thinking.
-var thinkingPoems = [...]string{
-	"问渠那得清如许，为有源头活水来",
-	"山重水复疑无路，柳暗花明又一村",
-	"不畏浮云遮望眼，自缘身在最高层",
-	"纸上得来终觉浅，绝知此事要躬行",
-	"行到水穷处，坐看云起时",
-	"博观而约取，厚积而薄发",
-	"操千曲而后晓声，观千剑而后识器",
-	"欲穷千里目，更上一层楼",
-	"千淘万漉虽辛苦，吹尽狂沙始到金",
-	"长风破浪会有时，直挂云帆济沧海",
-	"横看成岭侧成峰，远近高低各不同",
-	"竹杖芒鞋轻胜马，一蓑烟雨任平生",
-	"旧书不厌百回读，熟读深思子自知",
-	"看似寻常最奇崛，成如容易却艰辛",
-	"沉舟侧畔千帆过，病树前头万木春",
-	"莫听穿林打叶声，何妨吟啸且徐行",
-	"会当凌绝顶，一览众山小",
-	"大鹏一日同风起，扶摇直上九万里",
-	"删繁就简三秋树，领异标新二月花",
-	"半亩方塘一鉴开，天光云影共徘徊",
-	"云淡风轻近午天，傍花随柳过前川",
-	"众里寻他千百度，蓦然回首，那人却在灯火阑珊处",
-}
-
-const thinkingPoemRotateSecs = 12
-
-// ThinkingPoemFor picks a deterministic Tang/Song line for a thinking turn,
-// rotating gently every 12 seconds on longer runs.
-func ThinkingPoemFor(seedMs, elapsedSec int64) string {
-	n := int64(len(thinkingPoems))
-	if n == 0 {
-		return ""
-	}
-	base := seedMs / 1000
-	if base < 0 {
-		base = -base
-	}
-	step := max(int64(0), elapsedSec) / thinkingPoemRotateSecs
-	idx := (base + step) % n
-	return thinkingPoems[idx]
-}
-
-// WorkingIndicator renders the active thinking line at the bottom of the feed:
-// GPU sparkle sprite + rotating Tang/Song poetic line + live elapsed seconds (`Ns`).
-func WorkingIndicator(p design.Palette, startedAtMs int64) {
-	if startedAtMs <= 0 {
-		startedAtMs = time.Now().UnixMilli()
-	}
-
-	myui.Row().
-		Label("chat-working-indicator").
-		Style(
-			style.Width(style.Percent(100)),
-			style.Align(style.Center),
-			style.Gap(7),
-			style.Padding(5, 6, 5, 4),
-		).
-		Children(func() {
-			agentThinkingGlyph(ThinkingStars, true, p)
-			myui.Box().
-				Label("chat-working-live-meta").
-				Style(style.Grow(1), style.MinWidth(80), style.Height(18), style.Overflow(style.Clip)).
-				Draw(func(pt *myui.Painter, r myui.Rect) {
-					elapsedMs := max(int64(0), time.Now().UnixMilli()-startedAtMs)
-					elapsedSec := elapsedMs / 1000
-					clockStr := FormatDuration(elapsedMs)
-					poem := ThinkingPoemFor(startedAtMs, elapsedSec)
-
-					clockStyle := style.Of(append(design.TextAttrs(design.RoleCode, p), style.FontSize(11), style.FontFeatures("tnum"))...)
-					clockLayout := pt.ShapeText(clockStr, clockStyle, 0)
-					clockW := float32(0)
-					if clockStr != "" {
-						clockW = clockLayout.Width + 10
-					}
-
-					clockX := r.X
-					if poem != "" {
-						poemStyle := style.Of(append(design.TextAttrs(design.RoleCaption, p), style.FontSize(12))...)
-						poemLayout := pt.ShapeText(poem, poemStyle, 0)
-						py := r.Y + (r.H-poemLayout.Height)*0.5
-						maxPoemW := r.W - clockW
-						if maxPoemW > 20 {
-							drawW := min(poemLayout.Width, maxPoemW)
-							pt.Clip(myui.Rect{X: r.X, Y: r.Y, W: drawW, H: r.H}, 0, func() {
-								pt.Text(poemLayout, r.X, py, p.Muted)
-							})
-							clockX = r.X + drawW + 8
-						}
-					}
-					if clockStr != "" {
-						cy := r.Y + (r.H-clockLayout.Height)*0.5
-						pt.Text(clockLayout, clockX, cy, p.Faint)
-					}
-
-					if !design.MotionDisabled() {
-						pt.RepaintAfter(time.Second)
-					}
-				})
-		})
 }

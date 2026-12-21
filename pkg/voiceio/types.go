@@ -50,9 +50,7 @@ var (
 	ErrPartialSampleFrame   = errors.New("PCM chunk contains a partial sample frame")
 	ErrPlaybackQueueFull    = errors.New("PCM playback queue is full")
 	ErrPendingBufferLimit   = errors.New("PCM playback buffer exceeded 60s limit")
-	ErrCaptureOverflow      = errors.New("microphone audio overflowed or its format changed")
 	ErrDeviceUnavailable    = errors.New("audio device is unavailable")
-	ErrPermissionDenied     = errors.New("microphone permission was denied")
 	ErrInvalidPosition      = errors.New("audio position must be finite and non-negative")
 )
 

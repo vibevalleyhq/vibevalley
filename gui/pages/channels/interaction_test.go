@@ -9,16 +9,16 @@ import (
 	"testing"
 
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
 
-func testChannelUI(t *testing.T, sh *shell.Shell) (*myui.Tester, func(string)) {
+func testChannelUI(t *testing.T, sh *state.App) (*myui.Tester, func(string)) {
 	t.Helper()
 	sh.SetLocale(protocol.LocaleZh)
-	sh.Navigate(string(shell.RouteChannels))
+	sh.Navigate(string(state.RouteChannels))
 	tt := myui.NewTester(sh.View, 1440, 900)
 	t.Cleanup(tt.Close)
 	tt.Frame()
@@ -36,13 +36,23 @@ func TestChannelDirectOrGroupCreation(t *testing.T) {
 	for _, group := range []bool{false, true} {
 		t.Run(fmt.Sprintf("group=%v", group), func(t *testing.T) {
 			pg, s, tr := newSeededChannelsHarness(t)
-			s.Store.Catalog.SetAgents([]protocol.Agent{{Id: "he", Name: "小何", Enabled: true}, {Id: "han", Name: "小韩", Enabled: true}})
 			var created protocol.ChannelRequest
 			tr.callFn = func(op string, in json.RawMessage) (bridge.CallReply, error) {
 				switch op {
-				case protocol.EndpointChannelDirectCreate.Op():
+				case protocol.OpAgentList.Op():
+					mkAg := func(id, name string) protocol.Agent {
+						return protocol.Agent{
+							Id: id, Name: name, Enabled: true,
+							Role: protocol.AgentRoleWorker, Mode: protocol.AgentExecutionModeManaged,
+							PersonaMode: protocol.PersonaModeAppend,
+							Look:        protocol.Look{Build: protocol.BuildBiped, Head: protocol.HeadRounded},
+						}
+					}
+					raw, _ := json.Marshal([]protocol.Agent{mkAg("he", "小何"), mkAg("han", "小韩")})
+					return bridge.CallReply{Payload: raw}, nil
+				case protocol.OpChannelDirectCreate.Op():
 					return bridge.CallReply{Payload: json.RawMessage(`"dm-he"`)}, nil
-				case protocol.EndpointChannelCreate.Op():
+				case protocol.OpChannelCreate.Op():
 					if err := json.Unmarshal(in, &created); err != nil {
 						t.Fatal(err)
 					}
@@ -50,6 +60,9 @@ func TestChannelDirectOrGroupCreation(t *testing.T) {
 				return bridge.CallReply{}, nil
 			}
 			tt, click := testChannelUI(t, s)
+			waitForChannelsAsync(t, tt, func() bool {
+				return len(pg.availableChannelAgents(pg.getExtra())) >= 3
+			})
 			click("channel-new-toggle")
 			click("channel-create-member-he")
 			if !tt.HasText(fmt.Sprintf(locales.ChannelsChatPrivatelyWith(), "小何")) {
@@ -61,7 +74,7 @@ func TestChannelDirectOrGroupCreation(t *testing.T) {
 					t.Fatal("no group name hint")
 				}
 				click("channel-create-submit")
-				if slices.Contains(tr.CallOps(), protocol.EndpointChannelCreate.Op()) {
+				if slices.Contains(tr.CallOps(), protocol.OpChannelCreate.Op()) {
 					t.Fatal("created unnamed group")
 				}
 				click("channel-create-name")
@@ -90,15 +103,15 @@ func TestChannelCompletionPreservesUnicodeAndFocus(t *testing.T) {
 			pg, s, _ := newSeededChannelsHarness(t)
 			tt, click := testChannelUI(t, s)
 			click("channel-composer-mention")
-			tt.Type("沈")
-			if got := pg.ChannelDraft.Peek(); got != "@沈" || !tt.Focused("channel-composer-input") {
+			tt.Type("全")
+			if got := pg.ChannelDraft.Peek(); got != "@全" || !tt.Focused("channel-composer-input") {
 				t.Fatalf("mention draft %q", got)
 			}
 			click("composer-ac-0")
 			tt.Type(body + " #")
 			tt.Frame()
 			click("composer-ac-0")
-			if got := pg.ChannelDraft.Peek(); got != "@沈括 "+body+" #1 " {
+			if got := pg.ChannelDraft.Peek(); got != "@全能主助手 "+body+" #1 " {
 				t.Fatalf("wrong completion %q", got)
 			}
 		})
@@ -111,7 +124,7 @@ func TestChannelDeliveryRecovery(t *testing.T) {
 			pg, s, tr := newSeededChannelsHarness(t)
 			var keys []string
 			tr.callFn = func(op string, b json.RawMessage) (bridge.CallReply, error) {
-				if op == protocol.EndpointChannelMessageSend.Op() {
+				if op == protocol.OpChannelMessageSend.Op() {
 					var req protocol.SayRequest
 					if json.Unmarshal(b, &req) != nil || req.SendKey == nil {
 						t.Fatal("missing key")
@@ -121,7 +134,7 @@ func TestChannelDeliveryRecovery(t *testing.T) {
 						return bridge.CallReply{}, context.DeadlineExceeded
 					}
 				}
-				if op == protocol.EndpointChannelMessageList.Op() && len(keys) > 0 && refresh {
+				if op == protocol.OpChannelMessageList.Op() && len(keys) > 0 && refresh {
 					data, _ := json.Marshal([]protocol.ChatMessage{{Channel: "general", Id: "sent", Number: 2, Kind: protocol.MessageKindChat, Actor: protocol.Actor{Kind: protocol.ActorKindUser}, SendKey: &keys[0], Text: "ok"}})
 					return bridge.CallReply{Payload: data}, nil
 				}
@@ -152,7 +165,7 @@ func TestChannelDeliveryRecovery(t *testing.T) {
 				}
 			}
 			if _, ok := tt.Find("channel-delivery-error"); ok || pg.ChannelDraft.Peek() != "" {
-				t.Fatalf("acknowledgement did not settle: %s %v %v %v", pg.ChannelDraft.Peek(), tr.CallOps(), pg.channelState().channelMessages, pg.channelState().deliveryError)
+				t.Fatalf("acknowledgement did not settle: %s %v %v %v", pg.ChannelDraft.Peek(), tr.CallOps(), pg.getExtra().channelMessages, pg.getExtra().deliveryError)
 			}
 		})
 	}
@@ -169,7 +182,7 @@ func TestChannelThreadPreviewAndPanelNotices(t *testing.T) {
 	}
 	open()
 	click("channel-panel-close")
-	if slices.Contains(tr.CallOps(), protocol.EndpointChannelThreadCreate.Op()) {
+	if slices.Contains(tr.CallOps(), protocol.OpChannelThreadCreate.Op()) {
 		t.Fatal("preview created a thread")
 	}
 	open()
@@ -177,7 +190,7 @@ func TestChannelThreadPreviewAndPanelNotices(t *testing.T) {
 	tt.Type("reply")
 	click("channel-thread-reply-send")
 	ops := strings.Join(tr.CallOps(), ",")
-	if strings.Count(ops, protocol.EndpointChannelThreadCreate.Op()) != 1 || strings.Count(ops, protocol.EndpointChannelMessageSend.Op()) != 1 {
+	if strings.Count(ops, protocol.OpChannelThreadCreate.Op()) != 1 || strings.Count(ops, protocol.OpChannelMessageSend.Op()) != 1 {
 		t.Fatal(ops)
 	}
 	click("channel-panel-close")
@@ -211,14 +224,14 @@ func TestChannelTasksOnlyRenderActiveServerRecords(t *testing.T) {
 	if _, ok := tt.Find("channel-crons-empty"); !ok || tt.HasText(locales.ChannelsDailyEngineeringDigest()) {
 		t.Fatal("fake schedule")
 	}
-	for _, op := range []protocol.EndpointId{protocol.EndpointCronUpdate, protocol.EndpointCronDelete} {
+	for _, op := range []protocol.EndpointId{protocol.OpCronUpdate.ID(), protocol.OpCronDelete.ID()} {
 		if slices.Contains(tr.CallOps(), op.Op()) {
 			t.Fatal(op)
 		}
 	}
 	for status, label := range map[bridge.ConnectionStatus]string{bridge.ConnBooting: "channel-crons-loading", bridge.ConnFailed: "channel-crons-unavailable"} {
 		s.Bridge.SetStatus(status, "")
-		s.MarkDirty()
+		s.Bump()
 		tt.Frame()
 		if _, ok := tt.Find(label); !ok {
 			t.Fatal(label)
@@ -226,11 +239,11 @@ func TestChannelTasksOnlyRenderActiveServerRecords(t *testing.T) {
 	}
 	s.Bridge.SetStatus(bridge.ConnReady, "")
 	s.Bridge.ApplyBundle(protocol.SliceMaskOps, protocol.SliceBundle{Ops: protocol.OpsSlice{Seq: 8, Crons: []protocol.CronView{{Id: "server", Name: "server", Channel: "general"}, {Id: "other", Name: "other", Channel: "release-ops"}}}})
-	s.MarkDirty()
+	s.Bump()
 	tt.Frame()
 	if _, ok := tt.Find("cron-delete-other"); ok {
 		t.Fatal("another channel's task leaked")
 	}
 	click("cron-toggle-server")
-	assertOpsContain(t, tr.CallOps(), protocol.EndpointCronUpdate)
+	assertOpsContain(t, tr.CallOps(), protocol.OpCronUpdate.ID())
 }

@@ -1,0 +1,552 @@
+package desktop
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo/style"
+	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/design"
+	"vibevalley.dev/vibevalley/gui/state"
+	"vibevalley.dev/vibevalley/internal/client/bridge"
+	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/locales"
+)
+
+const (
+	shortcutsModalLayerID = "global-shortcuts-modal"
+	shellLayoutPrefsFile  = "shell_layout.json"
+	minSplitRatio         = float32(0.25)
+	maxSplitRatio         = float32(0.85)
+	defaultSplitRatio     = float32(0.65)
+	defaultSidebarWidth   = float32(256)
+	minSidebarWidth       = float32(180)
+	maxSidebarWidth       = float32(420)
+	defaultRightPaneWidth = float32(376)
+	minRightPaneWidth     = float32(260)
+	maxRightPaneWidth     = float32(960)
+)
+
+func clampWidth(w, def, lo, hi float32) float32 {
+	if w <= 0 {
+		return def
+	}
+	if w < lo {
+		return lo
+	}
+	if w > hi {
+		return hi
+	}
+	return w
+}
+
+func clampSidebarWidth(w float32) float32 {
+	return clampWidth(w, defaultSidebarWidth, minSidebarWidth, maxSidebarWidth)
+}
+
+func clampRightPaneWidth(w float32) float32 {
+	return clampWidth(w, defaultRightPaneWidth, minRightPaneWidth, maxRightPaneWidth)
+}
+
+// SidebarWidth returns the persisted workspace sidebar width in DIPs.
+func (s *Shell) SidebarWidth() float32 {
+	if s == nil || s.SidebarWidthSig == nil {
+		return defaultSidebarWidth
+	}
+	return clampSidebarWidth(s.SidebarWidthSig.Peek())
+}
+
+// RightPaneWidth returns the persisted right companion pane width in DIPs.
+func (s *Shell) RightPaneWidth() float32 {
+	if s == nil || s.RightPaneWidthSig == nil {
+		return defaultRightPaneWidth
+	}
+	return clampRightPaneWidth(s.RightPaneWidthSig.Peek())
+}
+
+// SetSidebarWidth updates the workspace sidebar width (clamped to [180, 420]) and persists it.
+func (s *Shell) SetSidebarWidth(width float32) {
+	if s == nil {
+		return
+	}
+	w := clampSidebarWidth(width)
+	if s.SidebarWidthSig != nil && s.SidebarWidthSig.Peek() != w {
+		s.SidebarWidthSig.Set(w)
+	}
+	s.saveLayoutPrefs()
+}
+
+// SetRightPaneWidth updates the right companion pane width (clamped to [260, 960]) and persists it.
+func (s *Shell) SetRightPaneWidth(width float32) {
+	if s == nil {
+		return
+	}
+	w := clampRightPaneWidth(width)
+	if s.RightPaneWidthSig != nil && s.RightPaneWidthSig.Peek() != w {
+		s.RightPaneWidthSig.Set(w)
+	}
+	s.saveLayoutPrefs()
+}
+
+func clampSplitRatio(r float32) float32 {
+	if r < minSplitRatio {
+		return minSplitRatio
+	}
+	if r > maxSplitRatio {
+		return maxSplitRatio
+	}
+	return r
+}
+
+func splitPaneWidthForWindow(windowW float32, ratio float32, sidebarOpen bool) float32 {
+	if windowW <= 0 {
+		windowW = 1200
+	}
+	avail := windowW
+	if sidebarOpen {
+		avail -= 76
+	}
+	if avail < 400 {
+		avail = 400
+	}
+	r := clampSplitRatio(ratio)
+	w := avail * (1 - r)
+	if w < 240 {
+		w = 240
+	}
+	if maxW := avail * 0.65; w > maxW {
+		w = maxW
+	}
+	return w
+}
+
+type shellLayoutPrefs struct {
+	SidebarOpen    bool    `json:"sidebarOpen"`
+	SplitPaneOpen  bool    `json:"splitPaneOpen"`
+	SplitRatio     float32 `json:"splitRatio"`
+	SidebarWidth   float32 `json:"sidebarWidth,omitempty"`
+	RightPaneWidth float32 `json:"rightPaneWidth,omitempty"`
+}
+
+func loadShellLayoutPrefs(dir string) (shellLayoutPrefs, bool) {
+	if strings.TrimSpace(dir) == "" {
+		return shellLayoutPrefs{}, false
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, shellLayoutPrefsFile))
+	if err != nil {
+		return shellLayoutPrefs{}, false
+	}
+	var prefs shellLayoutPrefs
+	if err := json.Unmarshal(raw, &prefs); err != nil {
+		return shellLayoutPrefs{}, false
+	}
+	if prefs.SplitRatio <= 0 {
+		prefs.SplitRatio = defaultSplitRatio
+	}
+	prefs.SplitRatio = clampSplitRatio(prefs.SplitRatio)
+	prefs.SidebarWidth = clampSidebarWidth(prefs.SidebarWidth)
+	prefs.RightPaneWidth = clampRightPaneWidth(prefs.RightPaneWidth)
+	return prefs, true
+}
+
+func (s *Shell) saveLayoutPrefs() {
+	if s == nil {
+		return
+	}
+	var dir string
+	s.WithRLock(func() {
+		dir = s.prefsDir
+	})
+	if strings.TrimSpace(dir) == "" {
+		return
+	}
+	prefs := shellLayoutPrefs{
+		SidebarOpen:    s.SidebarOpen(),
+		SplitPaneOpen:  s.SplitPaneOpen(),
+		SplitRatio:     clampSplitRatio(s.SplitRatio()),
+		SidebarWidth:   s.SidebarWidth(),
+		RightPaneWidth: s.RightPaneWidth(),
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return
+	}
+	data, err := json.MarshalIndent(prefs, "", "  ")
+	if err != nil {
+		return
+	}
+	dst := filepath.Join(dir, shellLayoutPrefsFile)
+	tmp := dst + ".tmp"
+	if err := os.WriteFile(tmp, append(data, '\n'), 0o600); err != nil {
+		return
+	}
+	_ = os.Rename(tmp, dst)
+}
+
+// SetSidebarOpen updates sidebar visibility signal and persisted layout prefs.
+func (s *Shell) SetSidebarOpen(open bool) {
+	if s == nil {
+		return
+	}
+	if s.SidebarSig != nil && s.SidebarSig.Peek() != open {
+		s.SidebarSig.Set(open)
+	}
+	s.saveLayoutPrefs()
+	s.BumpChrome()
+}
+
+// ToggleSidebar flips sidebar visibility and persists the preference.
+func (s *Shell) ToggleSidebar() {
+	if s == nil {
+		return
+	}
+	s.SetSidebarOpen(!s.SidebarOpen())
+}
+
+// SetSplitPaneOpen updates split-pane visibility signal and persisted layout prefs.
+func (s *Shell) SetSplitPaneOpen(open bool) {
+	if s == nil {
+		return
+	}
+	if s.SplitSig != nil && s.SplitSig.Peek() != open {
+		s.SplitSig.Set(open)
+	}
+	s.saveLayoutPrefs()
+	s.BumpChrome()
+}
+
+// ToggleSplitPane flips split-pane visibility and persists the preference.
+func (s *Shell) ToggleSplitPane() {
+	if s == nil {
+		return
+	}
+	s.SetSplitPaneOpen(!s.SplitPaneOpen())
+}
+
+// SetSplitRatio updates the main/split ratio (clamped to [0.25, 0.85]) and persists it.
+func (s *Shell) SetSplitRatio(ratio float32) {
+	if s == nil {
+		return
+	}
+	r := clampSplitRatio(ratio)
+	if s.SplitRatioSig != nil {
+		s.SplitRatioSig.Set(r * 100)
+	}
+	s.saveLayoutPrefs()
+}
+
+// TriggerQuickSwitcher opens a window-level dialog without changing the underlying page.
+func (s *Shell) TriggerQuickSwitcher() {
+	if s == nil {
+		return
+	}
+	var hook func()
+	s.WithRLock(func() {
+		hook = s.OnOpenQuickSwitcher
+	})
+	if hook != nil {
+		hook()
+	}
+}
+
+// OpenShortcutsModal opens the global keyboard shortcuts modal and registers it in LayerStack.
+func (s *Shell) OpenShortcutsModal() {
+	if s == nil || s.ShortcutsOpen == nil {
+		return
+	}
+	s.ShortcutsOpen.Set(true)
+	if s.Env != nil && s.Env.Layers != nil && !s.Env.Layers.Contains(shortcutsModalLayerID) {
+		s.Env.Layers.Push(design.LayerEntry{
+			ID:             shortcutsModalLayerID,
+			Kind:           design.LayerModal,
+			CloseOnEscape:  true,
+			CloseOnOutside: true,
+			OnDismiss: func() {
+				s.ShortcutsOpen.Set(false)
+				s.BumpChrome()
+			},
+		})
+	}
+	s.BumpChrome()
+}
+
+// CloseShortcutsModal closes the global keyboard shortcuts modal and removes it from LayerStack.
+func (s *Shell) CloseShortcutsModal() {
+	if s == nil || s.ShortcutsOpen == nil {
+		return
+	}
+	s.ShortcutsOpen.Set(false)
+	if s.Env != nil && s.Env.Layers != nil {
+		s.Env.Layers.Remove(shortcutsModalLayerID)
+	}
+	s.BumpChrome()
+}
+
+// ToggleShortcutsModal opens or closes the global keyboard shortcuts modal.
+func (s *Shell) ToggleShortcutsModal() {
+	if s == nil || s.ShortcutsOpen == nil {
+		return
+	}
+	if s.ShortcutsOpen.Get() {
+		s.CloseShortcutsModal()
+	} else {
+		s.OpenShortcutsModal()
+	}
+}
+
+// SetReconnectHook allows the desktop host to retry startup until a transport exists.
+func (s *Shell) SetReconnectHook(fn func()) {
+	s.WithLock(func() {
+		s.OnReconnect = fn
+	})
+}
+
+// Reconnect attempts to recover a failed Bridge connection, invoking OnReconnect if set.
+func (s *Shell) Reconnect() {
+	if s == nil {
+		return
+	}
+	var hook func()
+	var b *bridge.Bridge
+	s.WithRLock(func() {
+		hook = s.OnReconnect
+		b = s.Bridge
+	})
+	if hook != nil {
+		hook()
+		return
+	}
+	if b == nil {
+		return
+	}
+	b.SetStatus(bridge.ConnBooting, "")
+	s.SyncConnSignal()
+	s.BumpChrome()
+	tg := s.Tasks()
+	if tg == nil {
+		return
+	}
+	tg.Go("shell-reconnect", func(ctx context.Context) {
+		probeCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		if _, err := b.Call(probeCtx, protocol.OpSettingGet, protocol.NoInput{}); err != nil {
+			b.SetStatus(bridge.ConnFailed, err.Error())
+		} else {
+			b.SetStatus(bridge.ConnReady, "")
+		}
+		s.WakeFromBackground()
+	})
+}
+
+type shortcutDocRow struct {
+	Label    string
+	Shortcut string
+}
+
+func (s *Shell) shortcutCatalog() []shortcutDocRow {
+	isEn := s.LocaleCode() == "en"
+	quickSwitchLabel := "快切频道 / 会话"
+	paletteLabel := "命令面板"
+	shortcutsLabel := "快捷键一览"
+	sidebarLabel := "切换左侧栏"
+	inboxLabel := "收件箱"
+	voiceCallLabel := "实时语音通话"
+	voiceMuteLabel := "切换语音静音"
+	killSwitchLabel := "紧急停止桌面接管"
+	if isEn {
+		quickSwitchLabel = "Quick Switcher"
+		paletteLabel = "Command Palette"
+		shortcutsLabel = "Keyboard Shortcuts"
+		sidebarLabel = "Toggle Sidebar"
+		inboxLabel = "Inbox"
+		voiceCallLabel = "Toggle Live Voice Call"
+		voiceMuteLabel = "Toggle Voice Mute"
+		killSwitchLabel = "Emergency Stop Desktop Control"
+	}
+	return []shortcutDocRow{
+		{Label: paletteLabel, Shortcut: FormatShortcut("Cmd+K")},
+		{Label: s.NewLabel(), Shortcut: FormatShortcut("Cmd+N")},
+		{Label: quickSwitchLabel, Shortcut: FormatShortcut("Cmd+J")},
+		{Label: voiceCallLabel, Shortcut: FormatShortcut("Cmd+Shift+V")},
+		{Label: voiceMuteLabel, Shortcut: FormatShortcut("Cmd+Shift+M")},
+		{Label: killSwitchLabel, Shortcut: FormatShortcut("Cmd+Shift+.")},
+		{Label: shortcutsLabel, Shortcut: "?"},
+		{Label: locales.WebBasePlaceDashboardLabel(), Shortcut: FormatShortcut("Cmd+0")},
+		{Label: locales.WebBasePlaceChatLabel(), Shortcut: FormatShortcut("Cmd+1")},
+		{Label: locales.WebBasePlaceIssuesLabel(), Shortcut: FormatShortcut("Cmd+2")},
+		{Label: locales.WebBasePlaceWorkspaceName(), Shortcut: FormatShortcut("Cmd+3")},
+		{Label: locales.WebBasePlaceContentLabel(), Shortcut: FormatShortcut("Cmd+4")},
+		{Label: locales.WebBasePlaceMediaLabel(), Shortcut: FormatShortcut("Cmd+5")},
+		{Label: locales.WebBasePlaceFarmLabel(), Shortcut: FormatShortcut("Cmd+6")},
+		{Label: locales.WebBasePlaceRuntimesLabel(), Shortcut: FormatShortcut("Cmd+7")},
+		{Label: locales.WebBasePlaceTeamLabel(), Shortcut: FormatShortcut("Cmd+8")},
+		{Label: inboxLabel, Shortcut: FormatShortcut("Cmd+I")},
+		{Label: locales.WebBasePlaceSettingsLabel(), Shortcut: FormatShortcut("Cmd+,")},
+		{Label: sidebarLabel, Shortcut: FormatShortcut("Cmd+B")},
+		{Label: locales.ShellSplitPane(), Shortcut: FormatShortcut("Cmd+\\")},
+	}
+}
+
+func (s *Shell) routeShortcutSection(route state.RouteID) (string, []shortcutDocRow) {
+	isEn := s.LocaleCode() == "en"
+	pick := func(zh, en string) string {
+		if isEn {
+			return en
+		}
+		return zh
+	}
+	row := func(zh, en, chord string) shortcutDocRow { return shortcutDocRow{Label: pick(zh, en), Shortcut: chord} }
+	switch route {
+	case state.RouteProjects:
+		return pick("当前页面 · 项目对话", "Current Page · Projects"), []shortcutDocRow{
+			row("聚焦输入框", "Focus Composer", "/  /  "+FormatShortcut("Cmd+L")),
+			row("切换权限模式", "Cycle Permission Mode", FormatShortcut("Shift+Tab")),
+			row("提及文件 / 上下文", "Mention File / Context", "@"),
+			row("打开斜杠命令", "Slash Commands", "/"),
+			row("切换会话", "Switch Sessions", FormatShortcut("Cmd+[")+" / "+FormatShortcut("Cmd+]")),
+			row("停止当前生成", "Stop Generation", FormatShortcut("Cmd+.")),
+			row("权限审批（允许 / 总是 / 拒绝）", "Permission (Allow / Always / Deny)", "Y / A / N"),
+		}
+	case state.RouteChannels:
+		return pick("当前页面 · 频道", "Current Page · Channels"), []shortcutDocRow{
+			row("快切频道 / 会话", "Quick Switcher", FormatShortcut("Cmd+J")),
+			row("聚焦输入框", "Focus Composer", "/  /  "+FormatShortcut("Cmd+L")),
+			row("提及队友", "Mention Teammate", "@"),
+			row("发送 / 换行", "Send / Newline", "Enter / "+FormatShortcut("Shift+Enter")),
+		}
+	case state.RouteBoard:
+		return pick("当前页面 · 看板", "Current Page · Board"), []shortcutDocRow{
+			row("上下选择工单", "Select Previous / Next Issue", "K / J"),
+			row("左右切换泳道", "Switch Columns Left / Right", "H / L"),
+			row("打开工单详情", "Open Issue Detail", "Enter"),
+			row("新建工单", "Create Issue", "C"),
+			row("修改状态 / 优先级", "Change Status / Priority", "S / P"),
+			row("撤销移动 / 取消", "Undo Move / Cancel", FormatShortcut("Cmd+Z")),
+		}
+	case state.RouteInbox, state.RouteDashboard:
+		return pick("当前页面 · 收件箱与总览", "Current Page · Inbox & Overview"), []shortcutDocRow{
+			row("上下浏览通知", "Next / Previous Notification", "J / K"),
+			row("跳转到原上下文", "Open Source Context", "Enter"),
+			row("归档当前项", "Archive Notification", "E"),
+			row("标为未读", "Mark Unread", "U"),
+		}
+	case state.RouteNotes:
+		return pick("当前页面 · 笔记", "Current Page · Notes"), []shortcutDocRow{
+			row("插入块斜杠菜单", "Block Slash Menu", "/"),
+			row("插入链接", "Insert Link", FormatShortcut("Cmd+Shift+K")),
+			row("撤销 / 重做", "Undo / Redo", FormatShortcut("Cmd+Z")+" / "+FormatShortcut("Cmd+Shift+Z")),
+		}
+	case state.RouteFarm:
+		return pick("当前页面 · 农场", "Current Page · Farm"), []shortcutDocRow{
+			row("返回项目对话", "Return to Projects", FormatShortcut("Cmd+3")),
+			row("返回频道", "Return to Channels", FormatShortcut("Cmd+1")),
+		}
+	case state.RouteSettings:
+		return pick("当前页面 · 设置", "Current Page · Settings"), []shortcutDocRow{
+			row("搜索设置项", "Search Settings", "/"),
+		}
+	default:
+		return pick("当前页面", "Current Page"), nil
+	}
+}
+
+func renderShortcutRows(rows []shortcutDocRow, p design.Palette) {
+	for _, row := range rows {
+		myui.Row().Style(
+			style.Align(style.Center),
+			style.Justify(style.SpaceBetween),
+			style.Gap(12),
+			style.MinWidth(0),
+			style.Padding(6, 4),
+			style.BorderWidth(0, 0, 1, 0),
+			style.BorderColor(p.Line),
+		).Children(func() {
+			design.EllipsisText(
+				row.Label,
+				style.Grow(1),
+				style.MinWidth(0),
+				style.Font(design.DefaultTypography.Sans),
+				style.FontSize(design.DefaultTypography.SizeSM.Size),
+				style.TextColor(p.Ink),
+			)
+			design.KeyCap(row.Shortcut, p)
+		})
+	}
+}
+
+func (s *Shell) renderShortcutsModal(p design.Palette) {
+	if s.ShortcutsOpen == nil {
+		return
+	}
+	isEn := s.LocaleCode() == "en"
+	title := "快捷键"
+	globalHeading := "全局快捷键"
+	if isEn {
+		title = "Keyboard Shortcuts"
+		globalHeading = "Global Shortcuts"
+	}
+	var layers *design.LayerStack
+	if s.Env != nil {
+		layers = s.Env.Layers
+	}
+	design.Dialog(s.ShortcutsOpen, design.DialogOptions{
+		ID:         shortcutsModalLayerID,
+		Title:      title,
+		CloseLabel: locales.CommonClose(),
+		Width:      440,
+		Layers:     layers,
+		Body: func() {
+			myui.Column().
+				Label(shortcutsModalLayerID).
+				Style(style.MaxHeight(420), style.MinHeight(0), style.MinWidth(0)).
+				Children(func() {
+					design.ScrollContainer(p, func() {
+						myui.Dynamic(func() {
+							activeRoute := s.CurrentRouteReactive()
+							pageTitle, pageRows := s.routeShortcutSection(activeRoute)
+							rows := s.shortcutCatalog()
+							myui.Column().Style(style.Gap(6), style.MinWidth(0)).Children(func() {
+								if len(pageRows) > 0 {
+									myui.Column().Label("shortcuts-section-current-page").Style(style.Gap(4), style.MinWidth(0), style.PaddingBottom(6)).Children(func() {
+										myui.Text(pageTitle).Style(
+											style.Font(design.DefaultTypography.Sans),
+											style.FontSize(design.DefaultTypography.SizeXS.Size),
+											style.FontWeight(design.FontWeightRegular),
+											style.TextColor(p.Accent),
+											style.Padding(2, 4),
+										)
+										renderShortcutRows(pageRows, p)
+									})
+								}
+								myui.Column().Label("shortcuts-section-global").Style(style.Gap(4), style.MinWidth(0)).Children(func() {
+									myui.Text(globalHeading).Style(
+										style.Font(design.DefaultTypography.Sans),
+										style.FontSize(design.DefaultTypography.SizeXS.Size),
+										style.FontWeight(design.FontWeightRegular),
+										style.TextColor(p.Muted),
+										style.Padding(2, 4),
+									)
+									renderShortcutRows(rows, p)
+								})
+							})
+						})
+					}).TrackScroll(s.ScrollState("shell:shortcuts"))
+				})
+		},
+	}, p)
+}
+
+func formatConnLostMessage(loc protocol.Locale, connErr string) string {
+	msg := locales.ShellConnectionLost()
+	if strings.TrimSpace(connErr) == "" {
+		return msg
+	}
+	if loc == protocol.LocaleEn {
+		return fmt.Sprintf("%s: %s", msg, connErr)
+	}
+	return fmt.Sprintf("%s：%s", msg, connErr)
+}

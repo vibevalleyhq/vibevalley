@@ -5,7 +5,6 @@ package motion
 import (
 	"fmt"
 	"image"
-	"slices"
 	"unsafe"
 
 	"github.com/ebitengine/purego/objc"
@@ -196,8 +195,8 @@ func (g *motionGPUHost) readbackPipeLocked() (objc.ID, error) {
 }
 
 func (g *motionGPUHost) acquireStagingLocked(w, h int) objc.ID {
-	for i, st := range slices.Backward(g.freeStaging) {
-
+	for i := len(g.freeStaging) - 1; i >= 0; i-- {
+		st := g.freeStaging[i]
 		if st.w == w && st.h == h && st.tex != 0 {
 			g.freeStaging = append(g.freeStaging[:i], g.freeStaging[i+1:]...)
 			g.inFlightStaging = append(g.inFlightStaging, st)
@@ -273,10 +272,6 @@ func (g *motionGPUHost) UploadRGBA(targetID int, img *image.RGBA, decodeSRGB, un
 	}
 	tgt.dirty = true
 	return nil
-}
-
-func (g *motionGPUHost) ReadbackBitmap(targetID int) *ui.Bitmap {
-	return g.ReadbackBitmapScaled(targetID, 0, 0)
 }
 
 func (g *motionGPUHost) ReadbackBitmapScaled(targetID, maxW, maxH int) *ui.Bitmap {

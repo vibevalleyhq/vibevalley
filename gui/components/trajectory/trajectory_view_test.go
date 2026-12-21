@@ -47,11 +47,6 @@ func TestTrajectoryViewFiltersSearchFoldAndInspector(t *testing.T) {
 	// Select a step -> inspector opens; prev/next walk visible rows.
 	click(t, tt, "trajectory-step-3")
 	mustFind(t, tt, "trajectory-inspector")
-	listRect, _ := tt.Find("trajectory-list")
-	inspRect, _ := tt.Find("trajectory-inspector")
-	if inspRect.Y != listRect.Y {
-		t.Fatalf("inspector top Y = %.1f, want aligned with list top Y = %.1f", inspRect.Y, listRect.Y)
-	}
 	if state.Selected.Peek() != 3 {
 		t.Fatalf("selected = %d", state.Selected.Peek())
 	}

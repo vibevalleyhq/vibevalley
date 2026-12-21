@@ -11,8 +11,7 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/engine"
 	"vibevalley.dev/vibevalley/gui/engine/math3d"
-	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/game"
 	"vibevalley.dev/vibevalley/internal/protocol"
@@ -27,7 +26,7 @@ func TestFarmHUD(t *testing.T) {
 			Coins: 1200, Daily: &protocol.DailyTaskBoard{Tasks: []protocol.DailyTask{{Completed: true}, {}, {}}},
 		}},
 	})
-	s := shell.NewShell(b, platform.NewHost(), false)
+	s := state.NewApp(b, false)
 	defer s.Close()
 	defer s.SetLocale(s.Locale)
 	s.SetLocale(protocol.LocaleEn)
@@ -133,7 +132,7 @@ func TestFarmHUD(t *testing.T) {
 	pg.shopView.Items = []protocol.ShopItem{
 		{Id: "lantern", Title: "Lantern"}, {Id: "bench", Title: "Bench"}, {Id: "pavilion", Title: "Pavilion"},
 	}
-	s.MarkDirty()
+	pg.bumpHUD(s)
 	tt.Frame()
 	last, itemOK := tt.Find("farm-shop-buy-pavilion")
 	footer, footerOK := tt.Find("farm-share-channel")
@@ -146,7 +145,7 @@ func TestFarmHUD(t *testing.T) {
 	}
 	pg.shopView.Items = game.ShopItemsView([]string{"deco_stone_lantern"}, nil)
 	pg.lastMsg = ""
-	s.MarkDirty()
+	pg.bumpHUD(s)
 	tt.Frame()
 	snap("shop")
 	if pg.shopScroll.MaxY() <= 0 {
@@ -154,7 +153,7 @@ func TestFarmHUD(t *testing.T) {
 	}
 	pg.shopScroll.ScrollTo(0, pg.shopScroll.MaxY())
 	tt.Frame()
-	s.MarkDirty()
+	pg.bumpHUD(s)
 	tt.Frame()
 	if pg.shopScroll.Y() <= 0 {
 		t.Error("catalog jumped back to the top after a refresh")

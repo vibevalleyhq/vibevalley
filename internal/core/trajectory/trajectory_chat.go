@@ -102,222 +102,132 @@ func FormatToolDetails(step *protocol.SessionEvent) ToolDetails {
 	tool := eventTool(step)
 	target := ExtractToolTarget(act, tool, inp, step.Text)
 
-	outputLines := countToolOutputLines(eventOutput(step))
-	formattedInput := formatToolInputRaw(raw, obj, hasObj)
-
-	if headline, inputOverride, ok := formatSpecialToolDetails(step, act, tool, inp, target, obj, hasObj, formattedInput); ok {
-		return ToolDetails{Headline: headline, FormattedInput: inputOverride, OutputLines: outputLines}
+	var outputLines int64
+	if out := eventOutput(step); out != nil && *out != "" {
+		outputLines = int64(strings.Count(*out, "\n") + 1)
 	}
-	return ToolDetails{
-		Headline:       defaultToolHeadline(target, step.Text, tool),
-		FormattedInput: formattedInput,
-		OutputLines:    outputLines,
-	}
-}
 
-func countToolOutputLines(out *string) int64 {
-	if out == nil || *out == "" {
-		return 0
-	}
-	return int64(strings.Count(*out, "\n") + 1)
-}
-
-func formatToolInputRaw(raw string, obj jsonObject, hasObj bool) string {
+	formattedInput := raw
 	if hasObj {
 		if pretty, ok := obj.pretty(); ok {
-			return pretty
+			formattedInput = pretty
 		}
 	}
-	return raw
-}
 
-func defaultToolHeadline(target *protocol.ToolTarget, text string, tool *string) string {
+	var headline string
 	switch {
 	case target != nil:
-		return displayToolPath(target.Path)
-	case text != "":
-		return text
+		headline = displayToolPath(target.Path)
+	case step.Text != "":
+		headline = step.Text
 	case tool != nil:
-		return *tool
-	default:
-		return ""
+		headline = *tool
 	}
-}
 
-func formatSpecialToolDetails(
-	step *protocol.SessionEvent,
-	act *protocol.ToolAction,
-	tool *string,
-	inp *string,
-	target *protocol.ToolTarget,
-	obj jsonObject,
-	hasObj bool,
-	formattedInput string,
-) (string, string, bool) {
+	toolName := ""
+	if tool != nil {
+		toolName = *tool
+	}
 	if IsSubagentCall(step) && hasObj {
 		if desc, ok := obj.trimmedString("description"); ok {
-			return desc, formattedInput, true
+			return ToolDetails{Headline: desc, FormattedInput: formattedInput, OutputLines: outputLines}
 		}
 	}
-	if headline, ok := formatShellControlHeadline(tool, obj, hasObj); ok {
-		return headline, formattedInput, true
+	if (toolName == "BashOutput" || toolName == "KillShell" || toolName == "KillBash") && hasObj {
+		if shell, ok := obj.trimmedString("bash_id", "shell_id"); ok {
+			return ToolDetails{Headline: shell, FormattedInput: formattedInput, OutputLines: outputLines}
+		}
 	}
 	if todo := ParseTodoChecklist(step.Seq, step.Type, tool, inp); todo != nil {
-		return formatTodoChecklistHeadline(todo), formattedInput, true
-	}
-	if act == nil {
-		return "", "", false
-	}
-	return formatActionToolDetails(*act, target, obj, hasObj, formattedInput)
-}
-
-func formatShellControlHeadline(tool *string, obj jsonObject, hasObj bool) (string, bool) {
-	if tool == nil || !hasObj {
-		return "", false
-	}
-	switch *tool {
-	case "BashOutput", "KillShell", "KillBash":
-		return obj.trimmedString("bash_id", "shell_id")
-	default:
-		return "", false
-	}
-}
-
-func formatTodoChecklistHeadline(todo *TodoChecklist) string {
-	if todo.ActiveStep != nil {
-		return fmt.Sprintf("%d/%d · %s", todo.DoneCount, todo.TotalCount, todo.ActiveStep.Title)
-	}
-	return fmt.Sprintf("%d/%d", todo.DoneCount, todo.TotalCount)
-}
-
-func formatActionToolDetails(
-	act protocol.ToolAction,
-	target *protocol.ToolTarget,
-	obj jsonObject,
-	hasObj bool,
-	formattedInput string,
-) (string, string, bool) {
-	switch act {
-	case protocol.ToolActionRunCommand:
-		return formatRunCommandDetails(obj, hasObj)
-	case protocol.ToolActionSearch:
-		if h, ok := formatSearchHeadline(obj, hasObj); ok {
-			return h, formattedInput, true
+		if todo.ActiveStep != nil {
+			headline = fmt.Sprintf("%d/%d · %s", todo.DoneCount, todo.TotalCount, todo.ActiveStep.Title)
+		} else {
+			headline = fmt.Sprintf("%d/%d", todo.DoneCount, todo.TotalCount)
 		}
-	case protocol.ToolActionReadFile, protocol.ToolActionEditFile:
-		if target != nil {
-			h, fi := formatFileActionDetails(act, target, obj, hasObj, formattedInput)
-			return h, fi, true
+		return ToolDetails{Headline: headline, FormattedInput: formattedInput, OutputLines: outputLines}
+	}
+	if act != nil && *act == protocol.ToolActionRunCommand && hasObj {
+		if cmd, ok := obj.trimmedString("command", "CommandLine", "cmd"); ok {
+			headline = "$ " + cmd
+			if cwd, hasCwd := obj.trimmedString("cwd", "Cwd", "workdir", "WorkDir"); hasCwd {
+				formattedInput = fmt.Sprintf("$ %s\ncwd: %s", cmd, cwd)
+			} else {
+				formattedInput = headline
+			}
+			return ToolDetails{Headline: headline, FormattedInput: formattedInput, OutputLines: outputLines}
 		}
-	case protocol.ToolActionWeb:
-		if hasObj {
-			if webTarget, ok := obj.trimmedString("url", "Url", "query", "Query"); ok {
-				return webTarget, formattedInput, true
+	}
+	if act != nil && *act == protocol.ToolActionSearch && hasObj {
+		if query, ok := obj.trimmedString("query", "Query", "pattern", "Pattern"); ok {
+			if inPath, hasPath := obj.trimmedString("path", "Path", "SearchPath", "SearchDirectory", "directory", "dir", "Directory"); hasPath {
+				headline = fmt.Sprintf("%s in %s", query, displayToolPath(inPath))
+			} else {
+				headline = query
+			}
+			return ToolDetails{Headline: headline, FormattedInput: formattedInput, OutputLines: outputLines}
+		}
+	}
+	if act != nil && (*act == protocol.ToolActionReadFile || *act == protocol.ToolActionEditFile) && target != nil {
+		var startLine *int64
+		if target.Line != nil {
+			startLine = new(*target.Line)
+		} else if hasObj {
+			if l, ok := obj.posFloorInt(toolInputLineKeys...); ok {
+				startLine = &l
 			}
 		}
+		var endLine *int64
+		if hasObj {
+			if e, ok := obj.posFloorInt("EndLine", "end_line", "endLine"); ok {
+				endLine = &e
+			} else if limitVal, ok := obj.posFloorInt("limit"); ok {
+				start := int64(1)
+				if startLine != nil {
+					start = *startLine
+				}
+				limMinus := max(limitVal-1, 0)
+				if start > math.MaxInt64-limMinus {
+					endLine = new(int64(math.MaxInt64))
+				} else {
+					endLine = new(start + limMinus)
+				}
+			}
+		}
+		shown := displayToolPath(target.Path)
+		switch {
+		case startLine != nil && endLine != nil && *endLine > *startLine:
+			headline = fmt.Sprintf("%s:%d-%d", shown, *startLine, *endLine)
+		case startLine != nil:
+			headline = fmt.Sprintf("%s:%d", shown, *startLine)
+		case endLine != nil:
+			headline = fmt.Sprintf("%s:1-%d", shown, *endLine)
+		default:
+			headline = shown
+		}
+		if *act == protocol.ToolActionReadFile && hasObj {
+			extra := make(jsonObject)
+			for k, v := range obj {
+				if !slices.Contains(readSchemaRedundantKeys, k) {
+					extra[k] = v
+				}
+			}
+			if len(extra) == 0 {
+				formattedInput = ""
+			} else if pretty, ok := extra.pretty(); ok {
+				formattedInput = pretty
+			} else {
+				formattedInput = ""
+			}
+		}
+		return ToolDetails{Headline: headline, FormattedInput: formattedInput, OutputLines: outputLines}
 	}
-	return "", "", false
-}
-
-func formatRunCommandDetails(obj jsonObject, hasObj bool) (string, string, bool) {
-	if !hasObj {
-		return "", "", false
-	}
-	cmd, ok := obj.trimmedString("command", "CommandLine", "cmd")
-	if !ok {
-		return "", "", false
-	}
-	headline := "$ " + cmd
-	if cwd, hasCwd := obj.trimmedString("cwd", "Cwd", "workdir", "WorkDir"); hasCwd {
-		return headline, fmt.Sprintf("$ %s\ncwd: %s", cmd, cwd), true
-	}
-	return headline, headline, true
-}
-
-func formatSearchHeadline(obj jsonObject, hasObj bool) (string, bool) {
-	if !hasObj {
-		return "", false
-	}
-	query, ok := obj.trimmedString("query", "Query", "pattern", "Pattern")
-	if !ok {
-		return "", false
-	}
-	if inPath, hasPath := obj.trimmedString("path", "Path", "SearchPath", "SearchDirectory", "directory", "dir", "Directory"); hasPath {
-		return fmt.Sprintf("%s in %s", query, displayToolPath(inPath)), true
-	}
-	return query, true
-}
-
-func formatFileActionDetails(
-	act protocol.ToolAction,
-	target *protocol.ToolTarget,
-	obj jsonObject,
-	hasObj bool,
-	formattedInput string,
-) (string, string) {
-	startLine, endLine := resolveFileLineRange(target, obj, hasObj)
-	headline := formatFileRangeHeadline(displayToolPath(target.Path), startLine, endLine)
-	if act == protocol.ToolActionReadFile && hasObj {
-		formattedInput = formatReadExtraInput(obj)
-	}
-	return headline, formattedInput
-}
-
-func resolveFileLineRange(target *protocol.ToolTarget, obj jsonObject, hasObj bool) (startLine, endLine *int64) {
-	if target.Line != nil {
-		startLine = new(*target.Line)
-	} else if hasObj {
-		if l, ok := obj.posFloorInt(toolInputLineKeys...); ok {
-			startLine = &l
+	if act != nil && *act == protocol.ToolActionWeb && hasObj {
+		if webTarget, ok := obj.trimmedString("url", "Url", "query", "Query"); ok {
+			headline = webTarget
 		}
 	}
-	if !hasObj {
-		return startLine, nil
-	}
-	if e, ok := obj.posFloorInt("EndLine", "end_line", "endLine"); ok {
-		return startLine, &e
-	}
-	if limitVal, ok := obj.posFloorInt("limit"); ok {
-		start := int64(1)
-		if startLine != nil {
-			start = *startLine
-		}
-		limMinus := max(limitVal-1, 0)
-		if start > math.MaxInt64-limMinus {
-			return startLine, new(int64(math.MaxInt64))
-		}
-		return startLine, new(start + limMinus)
-	}
-	return startLine, nil
-}
 
-func formatFileRangeHeadline(shown string, startLine, endLine *int64) string {
-	switch {
-	case startLine != nil && endLine != nil && *endLine > *startLine:
-		return fmt.Sprintf("%s:%d-%d", shown, *startLine, *endLine)
-	case startLine != nil:
-		return fmt.Sprintf("%s:%d", shown, *startLine)
-	case endLine != nil:
-		return fmt.Sprintf("%s:1-%d", shown, *endLine)
-	default:
-		return shown
-	}
-}
-
-func formatReadExtraInput(obj jsonObject) string {
-	extra := make(jsonObject)
-	for k, v := range obj {
-		if !slices.Contains(readSchemaRedundantKeys, k) {
-			extra[k] = v
-		}
-	}
-	if len(extra) == 0 {
-		return ""
-	}
-	if pretty, ok := extra.pretty(); ok {
-		return pretty
-	}
-	return ""
+	return ToolDetails{Headline: headline, FormattedInput: formattedInput, OutputLines: outputLines}
 }
 
 func truncateSingleLine(raw string, maxChars int) string {
@@ -586,264 +496,170 @@ func summarizeToolResult(toolName string, step *protocol.SessionEvent) *string {
 	}
 
 	if preview := BuildToolPreview(eventTool(step), eventInput(step), eventOutput(step), okPtr); preview != nil {
-		if summary := summarizeToolPreview(preview); summary != nil {
-			return summary
+		switch preview.Kind {
+		case ToolPreviewKindEdit:
+			e := preview.Edit
+			if e.Created && e.Removed == 0 {
+				if e.Added == 1 {
+					return new("created · 1 line")
+				}
+				return new(fmt.Sprintf("created · %d lines", e.Added))
+			}
+			if e.Added > 0 || e.Removed > 0 {
+				return new(fmt.Sprintf("+%d -%d", e.Added, e.Removed))
+			}
+			return new("updated")
+		case ToolPreviewKindCommand:
+			c := preview.Command
+			totalLines := len(c.Output) + int(max(c.HiddenLines, 0))
+			flatLines := make([]string, 0, len(c.Output))
+			for _, l := range c.Output {
+				if flat := strings.TrimSpace(collapseWhitespace(termLinePlainText(l))); flat != "" {
+					flatLines = append(flatLines, flat)
+				}
+			}
+			for _, l := range slices.Backward(flatLines) {
+				if strings.Contains(l, "test result:") ||
+					strings.HasPrefix(l, "PASS ") ||
+					strings.Contains(l, " passed, ") ||
+					strings.Contains(l, " passed;") ||
+					strings.Contains(l, "0 failed") {
+					return new(truncateSingleLine(l, 88))
+				}
+			}
+			if totalLines == 1 && len(flatLines) > 0 {
+				return new(truncateSingleLine(flatLines[0], 88))
+			}
+			if c.ExitCode != nil {
+				code := *c.ExitCode
+				if code == 0 && totalLines > 0 {
+					return new(fmt.Sprintf("%d lines", totalLines))
+				}
+				if totalLines > 0 {
+					return new(fmt.Sprintf("exit %d · %d lines", code, totalLines))
+				}
+				return new(fmt.Sprintf("exit %d", code))
+			}
+			if totalLines > 0 {
+				return new(fmt.Sprintf("%d lines", totalLines))
+			}
+			return new("exit 0")
 		}
 	}
 
 	switch toolName {
 	case "read":
-		return summarizeReadToolOutput(output)
+		if output == "" {
+			return new("empty")
+		}
+		lines := splitLines(output)
+		if len(lines) > 0 {
+			if summary, ok := parseShowingLinesSummary(strings.TrimSpace(lines[0])); ok {
+				return &summary
+			}
+		}
+		if len(lines) == 1 {
+			return new("1 line")
+		}
+		return new(fmt.Sprintf("%d lines", len(lines)))
 	case "grep":
-		return summarizeGrepToolOutput(output)
+		rawLines := splitLines(stripAnsiSGR(output))
+		lines := make([]string, 0, len(rawLines))
+		for _, l := range rawLines {
+			if t := strings.TrimSpace(l); t != "" && t != "--" {
+				lines = append(lines, t)
+			}
+		}
+		if len(lines) == 0 {
+			return new("0 matches")
+		}
+		if len(lines) == 1 {
+			low := strings.ToLower(lines[0])
+			if strings.Contains(low, "no matches") || strings.Contains(low, "no files found") || strings.Contains(low, "0 matches") {
+				return new("0 matches")
+			}
+		}
+		files := make(map[string]struct{})
+		allBarePaths := true
+		for _, line := range lines {
+			path, rest, hasColon := strings.Cut(line, ":")
+			if hasColon && path != "" && (strings.ContainsRune(path, '/') || strings.ContainsRune(path, '.')) && len(rest) > 0 && rest[0] >= '0' && rest[0] <= '9' {
+				files[path] = struct{}{}
+				allBarePaths = false
+			} else if strings.ContainsRune(line, ' ') || !(strings.ContainsRune(line, '/') || strings.ContainsRune(line, '.')) {
+				allBarePaths = false
+			}
+		}
+		matchWord := "matches"
+		if len(lines) == 1 {
+			matchWord = "match"
+		}
+		if len(files) > 0 {
+			fileWord := "files"
+			if len(files) == 1 {
+				fileWord = "file"
+			}
+			return new(fmt.Sprintf("%d %s · %d %s", len(lines), matchWord, len(files), fileWord))
+		}
+		if allBarePaths {
+			if len(lines) == 1 {
+				return new(truncateSingleLine(displayToolPath(lines[0]), 80))
+			}
+			return new(fmt.Sprintf("%d files", len(lines)))
+		}
+		return new(fmt.Sprintf("%d %s", len(lines), matchWord))
 	case "glob", "ls":
-		return summarizeFileListToolOutput(output)
+		rawLines := splitLines(output)
+		lines := make([]string, 0, len(rawLines))
+		for _, l := range rawLines {
+			if t := strings.TrimSpace(l); t != "" {
+				lines = append(lines, t)
+			}
+		}
+		switch len(lines) {
+		case 0:
+			return new("0 files")
+		case 1:
+			return new(truncateSingleLine(displayToolPath(lines[0]), 80))
+		default:
+			return new(fmt.Sprintf("%d files", len(lines)))
+		}
 	case "edit", "write":
 		if first, found := firstMeaningfulLine(output); found {
 			return new(truncateSingleLine(first, 80))
 		}
 		return new("updated")
 	default:
-		return summarizeDefaultToolOutput(output)
-	}
-}
-
-func summarizeToolPreview(preview *ToolPreview) *string {
-	switch preview.Kind {
-	case ToolPreviewKindEdit:
-		return summarizeEditPreview(preview.Edit)
-	case ToolPreviewKindCommand:
-		return summarizeCommandPreview(preview.Command)
-	default:
-		return nil
-	}
-}
-
-func summarizeEditPreview(e *ToolPreviewEdit) *string {
-	if e.Created && e.Removed == 0 {
-		if e.Added == 1 {
-			return new("created · 1 line")
+		if output == "" {
+			return new("ok")
 		}
-		return new(fmt.Sprintf("created · %d lines", e.Added))
-	}
-	if e.Added > 0 || e.Removed > 0 {
-		return new(fmt.Sprintf("+%d -%d", e.Added, e.Removed))
-	}
-	return new("updated")
-}
-
-func summarizeCommandPreview(c *ToolPreviewCommand) *string {
-	totalLines := len(c.Output) + int(max(c.HiddenLines, 0))
-	flatLines := collectNonEmptyCommandLines(c.Output)
-	if testLine, ok := findTestSummaryLine(flatLines); ok {
-		return new(truncateSingleLine(testLine, 88))
-	}
-	if totalLines == 1 && len(flatLines) > 0 {
-		return new(truncateSingleLine(flatLines[0], 88))
-	}
-	if c.ExitCode != nil {
-		return formatCommandExitSummary(*c.ExitCode, totalLines)
-	}
-	if totalLines > 0 {
-		return new(fmt.Sprintf("%d lines", totalLines))
-	}
-	return new("exit 0")
-}
-
-func collectNonEmptyCommandLines(output []TerminalLine) []string {
-	flatLines := make([]string, 0, len(output))
-	for _, l := range output {
-		if flat := strings.TrimSpace(collapseWhitespace(termLinePlainText(l))); flat != "" {
-			flatLines = append(flatLines, flat)
+		if (strings.HasPrefix(output, "{") && strings.HasSuffix(output, "}")) ||
+			(strings.HasPrefix(output, "[") && strings.HasSuffix(output, "]")) {
+			rawBytes := []byte(output)
+			if json.Valid(rawBytes) {
+				if output[0] == '[' {
+					if arr, isArr := jsonArrayValue(rawBytes); isArr {
+						return new(fmt.Sprintf("%d items", len(arr)))
+					}
+				} else if obj, isObj := parseJSONObject(output); isObj {
+					if errMsg, has := obj.trimmedString("error", "message"); has {
+						return new(truncateSingleLine(errMsg, 88))
+					}
+					for _, key := range []string{"items", "issues", "results", "files", "hits", "sessions"} {
+						if arr, isArr := obj.array(key); isArr {
+							return new(fmt.Sprintf("%d %s", len(arr), key))
+						}
+					}
+					return new("ok · " + formatByteSize(len(output)))
+				}
+				return new("ok")
+			}
 		}
-	}
-	return flatLines
-}
-
-func findTestSummaryLine(flatLines []string) (string, bool) {
-	for _, l := range slices.Backward(flatLines) {
-		if isTestResultSummaryLine(l) {
-			return l, true
+		if first, found := firstMeaningfulLine(stripAnsiSGR(output)); found {
+			return new(truncateSingleLine(first, 88))
 		}
-	}
-	return "", false
-}
-
-func isTestResultSummaryLine(l string) bool {
-	return strings.Contains(l, "test result:") ||
-		strings.HasPrefix(l, "PASS ") ||
-		strings.Contains(l, " passed, ") ||
-		strings.Contains(l, " passed;") ||
-		strings.Contains(l, "0 failed")
-}
-
-func formatCommandExitSummary(code int64, totalLines int) *string {
-	if code == 0 && totalLines > 0 {
-		return new(fmt.Sprintf("%d lines", totalLines))
-	}
-	if totalLines > 0 {
-		return new(fmt.Sprintf("exit %d · %d lines", code, totalLines))
-	}
-	return new(fmt.Sprintf("exit %d", code))
-}
-
-func summarizeReadToolOutput(output string) *string {
-	if output == "" {
-		return new("empty")
-	}
-	lines := splitLines(output)
-	if len(lines) > 0 {
-		if summary, ok := parseShowingLinesSummary(strings.TrimSpace(lines[0])); ok {
-			return &summary
-		}
-	}
-	if len(lines) == 1 {
-		return new("1 line")
-	}
-	return new(fmt.Sprintf("%d lines", len(lines)))
-}
-
-func summarizeGrepToolOutput(output string) *string {
-	lines := collectGrepResultLines(output)
-	if len(lines) == 0 || isEmptyGrepMessage(lines) {
-		return new("0 matches")
-	}
-	fileCount, allBarePaths := classifyGrepLines(lines)
-	matchWord := pluralizeWord(len(lines), "match", "matches")
-	if fileCount > 0 {
-		fileWord := pluralizeWord(fileCount, "file", "files")
-		return new(fmt.Sprintf("%d %s · %d %s", len(lines), matchWord, fileCount, fileWord))
-	}
-	if allBarePaths {
-		if len(lines) == 1 {
-			return new(truncateSingleLine(displayToolPath(lines[0]), 80))
-		}
-		return new(fmt.Sprintf("%d files", len(lines)))
-	}
-	return new(fmt.Sprintf("%d %s", len(lines), matchWord))
-}
-
-func collectGrepResultLines(output string) []string {
-	rawLines := splitLines(stripAnsiSGR(output))
-	lines := make([]string, 0, len(rawLines))
-	for _, l := range rawLines {
-		if t := strings.TrimSpace(l); t != "" && t != "--" {
-			lines = append(lines, t)
-		}
-	}
-	return lines
-}
-
-func isEmptyGrepMessage(lines []string) bool {
-	if len(lines) != 1 {
-		return false
-	}
-	low := strings.ToLower(lines[0])
-	return strings.Contains(low, "no matches") ||
-		strings.Contains(low, "no files found") ||
-		strings.Contains(low, "0 matches")
-}
-
-func classifyGrepLines(lines []string) (fileCount int, allBarePaths bool) {
-	files := make(map[string]struct{})
-	allBarePaths = true
-	for _, line := range lines {
-		if path, ok := extractGrepFilePath(line); ok {
-			files[path] = struct{}{}
-			allBarePaths = false
-		} else if !looksLikeBarePath(line) {
-			allBarePaths = false
-		}
-	}
-	return len(files), allBarePaths
-}
-
-func extractGrepFilePath(line string) (string, bool) {
-	path, rest, hasColon := strings.Cut(line, ":")
-	if !hasColon || path == "" || len(rest) == 0 || rest[0] < '0' || rest[0] > '9' {
-		return "", false
-	}
-	if !strings.ContainsRune(path, '/') && !strings.ContainsRune(path, '.') {
-		return "", false
-	}
-	return path, true
-}
-
-func looksLikeBarePath(line string) bool {
-	return !strings.ContainsRune(line, ' ') && (strings.ContainsRune(line, '/') || strings.ContainsRune(line, '.'))
-}
-
-func pluralizeWord(n int, singular, plural string) string {
-	if n == 1 {
-		return singular
-	}
-	return plural
-}
-
-func summarizeFileListToolOutput(output string) *string {
-	rawLines := splitLines(output)
-	lines := make([]string, 0, len(rawLines))
-	for _, l := range rawLines {
-		if t := strings.TrimSpace(l); t != "" {
-			lines = append(lines, t)
-		}
-	}
-	switch len(lines) {
-	case 0:
-		return new("0 files")
-	case 1:
-		return new(truncateSingleLine(displayToolPath(lines[0]), 80))
-	default:
-		return new(fmt.Sprintf("%d files", len(lines)))
-	}
-}
-
-func summarizeDefaultToolOutput(output string) *string {
-	if output == "" {
 		return new("ok")
 	}
-	if summary, ok := summarizeJSONToolOutput(output); ok {
-		return summary
-	}
-	if first, found := firstMeaningfulLine(stripAnsiSGR(output)); found {
-		return new(truncateSingleLine(first, 88))
-	}
-	return new("ok")
-}
-
-func summarizeJSONToolOutput(output string) (*string, bool) {
-	isObj := strings.HasPrefix(output, "{") && strings.HasSuffix(output, "}")
-	isArr := strings.HasPrefix(output, "[") && strings.HasSuffix(output, "]")
-	if !isObj && !isArr {
-		return nil, false
-	}
-	rawBytes := []byte(output)
-	if !json.Valid(rawBytes) {
-		return nil, false
-	}
-	if isArr {
-		if arr, ok := jsonArrayValue(rawBytes); ok {
-			return new(fmt.Sprintf("%d items", len(arr))), true
-		}
-		return new("ok"), true
-	}
-	return summarizeJSONObjectOutput(output), true
-}
-
-func summarizeJSONObjectOutput(output string) *string {
-	obj, isObj := parseJSONObject(output)
-	if !isObj {
-		return new("ok")
-	}
-	if errMsg, has := obj.trimmedString("error", "message"); has {
-		return new(truncateSingleLine(errMsg, 88))
-	}
-	for _, key := range []string{"items", "issues", "results", "files", "hits", "sessions"} {
-		if arr, isArr := obj.array(key); isArr {
-			return new(fmt.Sprintf("%d %s", len(arr), key))
-		}
-	}
-	return new("ok · " + formatByteSize(len(output)))
 }
 
 // SummarizeToolStep projects high-signal (toolName, argSummary, resultSummary) for a tool/call step.

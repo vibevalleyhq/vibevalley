@@ -68,6 +68,7 @@ type Block struct {
 	Inlines []Inline `json:"inlines,omitempty"`
 
 	// BlockCodeBlock.
+	Unclosed bool   `json:"-"` // End of input interrupted a non-empty fence.
 	Fenced   bool   `json:"fenced,omitempty"`
 	Language string `json:"language,omitempty"`
 	Meta     string `json:"meta,omitempty"`
@@ -206,13 +207,6 @@ type Inline struct {
 	AutoLink bool       `json:"autoLink,omitempty"`
 	Ref      *InlineRef `json:"ref,omitempty"`
 	Children []Inline   `json:"children,omitempty"`
-}
-
-// PlainText extracts the visible plain text of this inline node and its descendants.
-func (in Inline) PlainText() string {
-	var b strings.Builder
-	in.writePlainText(&b)
-	return b.String()
 }
 
 func (in Inline) writePlainText(b *strings.Builder) {

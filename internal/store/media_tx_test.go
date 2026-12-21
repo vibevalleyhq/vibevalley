@@ -10,9 +10,9 @@ import (
 
 func TestMediaJobAtomicAdmitMutatePinsOutboxAndLibrary(t *testing.T) {
 	ctx := context.Background()
-	svc, err := OpenService(ctx, t.TempDir())
+	svc, err := OpenStore(ctx, t.TempDir())
 	if err != nil {
-		t.Fatalf("OpenService: %v", err)
+		t.Fatalf("OpenStore: %v", err)
 	}
 	t.Cleanup(func() { _ = svc.Close() })
 

@@ -74,7 +74,9 @@ func TestRunTxRetryConcurrentCAS(t *testing.T) {
 	var wg sync.WaitGroup
 	errCh := make(chan error, workers)
 	for range workers {
-		wg.Go(func() {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
 			_, _, err := db.RunTxRetry(ctx, pool, db.TxOptions{MaxAttempts: 20}, func(tx *db.Tx) (struct{}, error) {
 				var val, rev int64
 				if err := tx.QueryRowVal(ctx, `SELECT val, rev FROM counter WHERE id = ?`, db.TextVal("c1")).Scan(&val, &rev); err != nil {
@@ -94,7 +96,7 @@ func TestRunTxRetryConcurrentCAS(t *testing.T) {
 			if err != nil {
 				errCh <- err
 			}
-		})
+		}()
 	}
 	wg.Wait()
 	close(errCh)

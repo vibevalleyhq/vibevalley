@@ -5,23 +5,23 @@ import (
 	"strings"
 	"testing"
 
-	"vibevalley.dev/vibevalley/gui/widgets"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
-func buildBenchFileTree3000() []widgets.TreeItemNode {
-	roots := make([]widgets.TreeItemNode, 0, 30)
+func buildBenchFileTree3000() []design.TreeItemNode {
+	roots := make([]design.TreeItemNode, 0, 30)
 	for d := range 30 {
 		dirPath := fmt.Sprintf("internal/pkg%02d", d)
-		children := make([]widgets.TreeItemNode, 0, 100)
+		children := make([]design.TreeItemNode, 0, 100)
 		for f := range 100 {
 			filePath := fmt.Sprintf("%s/file_%03d.go", dirPath, f)
-			children = append(children, widgets.TreeItemNode{
+			children = append(children, design.TreeItemNode{
 				ID:    filePath,
 				Label: fmt.Sprintf("file_%03d.go", f),
 			})
 		}
-		roots = append(roots, widgets.TreeItemNode{
+		roots = append(roots, design.TreeItemNode{
 			ID:       dirPath,
 			Label:    fmt.Sprintf("pkg%02d", d),
 			Children: children,

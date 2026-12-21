@@ -60,11 +60,6 @@ func (s Secret[T]) Hint() string {
 	return "…" + string(runes[len(runes)-4:])
 }
 
-// Equal performs constant-time equality comparison against other.
-func (s Secret[T]) Equal(other Secret[T]) bool {
-	return ConstantTimeEqual([]byte(string(s.val)), []byte(string(other.val)))
-}
-
 // String implements fmt.Stringer, always returning "[REDACTED]".
 func (s Secret[T]) String() string {
 	return Redacted
@@ -184,20 +179,11 @@ func SetGlobalSecrets(secrets []string) {
 
 // NewRedactor builds a Redactor ignoring blank or short (< 6 rune) secrets so normal text is not corrupted.
 func NewRedactor(raw []string) *Redactor {
-	return buildRedactor(raw, 6)
-}
-
-// NewExplicitRedactor builds a Redactor keeping any non-empty trimmed secret needle (longest-first).
-func NewExplicitRedactor(raw []string) *Redactor {
-	return buildRedactor(raw, 1)
-}
-
-func buildRedactor(raw []string, minRunes int) *Redactor {
 	seen := make(map[string]struct{}, len(raw))
 	out := make([]string, 0, len(raw))
 	for _, item := range raw {
 		trimmed := strings.TrimSpace(item)
-		if len([]rune(trimmed)) < minRunes {
+		if len([]rune(trimmed)) < 6 {
 			continue
 		}
 		if _, dup := seen[trimmed]; dup {

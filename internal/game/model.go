@@ -448,8 +448,3 @@ func (e *LedgerEntry) UnmarshalJSON(data []byte) error {
 		return fmt.Errorf("LedgerEntry: unknown kind %q", tag.Kind)
 	}
 }
-
-type ChooseTitleRequest struct {
-	Achievement *string `json:"achievement,omitempty"`
-	Tier        *int64  `json:"tier,omitempty"`
-}

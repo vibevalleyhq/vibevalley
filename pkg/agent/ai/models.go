@@ -30,9 +30,6 @@ type ModelInfo struct {
 	IsDefault     bool     `json:"is_default"`
 }
 
-// ModelSpec is an alias for ModelInfo matching Rust naming.
-type ModelSpec = ModelInfo
-
 // DefaultModel is the default model identifier used when none is specified.
 const DefaultModel = "deepseek-flash"
 

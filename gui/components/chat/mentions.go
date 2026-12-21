@@ -6,7 +6,7 @@ import (
 	"slices"
 	"strings"
 
-	"vibevalley.dev/vibevalley/gui/widgets"
+	"vibevalley.dev/vibevalley/gui/design"
 )
 
 var (
@@ -132,11 +132,11 @@ func ApplyMention(draft, target string) string {
 	return draft[:loc[0]] + draft[loc[2]:loc[3]] + "@" + target + " "
 }
 
-// FlattenTreeFiles flattens a widgets.TreeItemNode hierarchy into leaf MentionFileItems.
-func FlattenTreeFiles(nodes []widgets.TreeItemNode) []MentionFileItem {
+// FlattenTreeFiles flattens a design.TreeItemNode hierarchy into leaf MentionFileItems.
+func FlattenTreeFiles(nodes []design.TreeItemNode) []MentionFileItem {
 	var out []MentionFileItem
-	var walk func(items []widgets.TreeItemNode)
-	walk = func(items []widgets.TreeItemNode) {
+	var walk func(items []design.TreeItemNode)
+	walk = func(items []design.TreeItemNode) {
 		for _, item := range items {
 			if len(item.Children) > 0 {
 				walk(item.Children)

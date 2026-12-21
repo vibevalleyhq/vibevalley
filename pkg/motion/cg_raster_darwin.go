@@ -23,30 +23,30 @@ type cgRasterAPI struct {
 	ok   bool
 	lib  *nativeabi.Library
 
-	saveGState     func(ctx uintptr)
-	restoreGState  func(ctx uintptr)
-	translateCTM   func(ctx uintptr, tx, ty float64)
-	scaleCTM       func(ctx uintptr, sx, sy float64)
-	rotateCTM      func(ctx uintptr, angle float64)
-	concatCTM      func(ctx uintptr, t cgAffineTransform)
-	setTextMatrix  func(ctx uintptr, t cgAffineTransform)
-	setAlpha       func(ctx uintptr, alpha float64)
-	setLineCap     func(ctx uintptr, cap int32)
-	setLineDash    func(ctx uintptr, phase float64, lengths *float64, count uintptr)
-	beginPath      func(ctx uintptr)
-	moveTo         func(ctx uintptr, x, y float64)
-	lineTo         func(ctx uintptr, x, y float64)
-	quadTo         func(ctx uintptr, cpx, cpy, x, y float64)
-	curveTo        func(ctx uintptr, cp1x, cp1y, cp2x, cp2y, x, y float64)
-	closePath      func(ctx uintptr)
-	fillPath       func(ctx uintptr)
-	eoFillPath     func(ctx uintptr)
-	strokePath     func(ctx uintptr)
-	clip           func(ctx uintptr)
-	gradCreate     func(space uintptr, comps *float64, locs *float64, count uintptr) uintptr
-	gradRelease    func(grad uintptr)
-	drawLinearGrad func(ctx, grad uintptr, start, end cgPoint, opts uint32)
-	drawRadialGrad func(ctx, grad uintptr, startCenter cgPoint, startRadius float64, endCenter cgPoint, endRadius float64, opts uint32)
+	saveGState         func(ctx uintptr)
+	restoreGState      func(ctx uintptr)
+	translateCTM       func(ctx uintptr, tx, ty float64)
+	scaleCTM           func(ctx uintptr, sx, sy float64)
+	rotateCTM          func(ctx uintptr, angle float64)
+	concatCTM          func(ctx uintptr, t cgAffineTransform)
+	setTextMatrix      func(ctx uintptr, t cgAffineTransform)
+	setAlpha           func(ctx uintptr, alpha float64)
+	setLineCap         func(ctx uintptr, cap int32)
+	setLineDash        func(ctx uintptr, phase float64, lengths *float64, count uintptr)
+	beginPath          func(ctx uintptr)
+	moveTo             func(ctx uintptr, x, y float64)
+	lineTo             func(ctx uintptr, x, y float64)
+	quadTo             func(ctx uintptr, cpx, cpy, x, y float64)
+	curveTo            func(ctx uintptr, cp1x, cp1y, cp2x, cp2y, x, y float64)
+	closePath          func(ctx uintptr)
+	fillPath           func(ctx uintptr)
+	eoFillPath         func(ctx uintptr)
+	strokePath         func(ctx uintptr)
+	clip               func(ctx uintptr)
+	gradCreate         func(space uintptr, comps *float64, locs *float64, count uintptr) uintptr
+	gradRelease        func(grad uintptr)
+	drawLinearGrad     func(ctx, grad uintptr, start, end cgPoint, opts uint32)
+	drawRadialGrad     func(ctx, grad uintptr, startCenter cgPoint, startRadius float64, endCenter cgPoint, endRadius float64, opts uint32)
 }
 
 var cgAPI cgRasterAPI
@@ -531,210 +531,165 @@ func cgBuildPath(ctx uintptr, sp *PathSpec) bool {
 	return false
 }
 
-type svgPathParser struct {
-	ctx            uintptr
-	d              string
-	i              int
-	verb           byte
-	cx, cy, sx, sy float64
-	hasAny         bool
-}
+func cgParseSVGPath(ctx uintptr, d string) bool {
+	n := len(d)
+	i := 0
+	var verb byte
+	var cx, cy, sx, sy float64
+	hasAny := false
 
-func (p *svgPathParser) skip() {
-	for p.i < len(p.d) {
-		switch p.d[p.i] {
-		case ' ', ',', '\t', '\n':
-			p.i++
-		default:
-			return
+	skip := func() {
+		for i < n && (d[i] == ' ' || d[i] == ',' || d[i] == '\t' || d[i] == '\n') {
+			i++
 		}
 	}
-}
-
-func (p *svgPathParser) readNum() (float64, bool) {
-	p.skip()
-	if p.i >= len(p.d) {
-		return 0, false
-	}
-	s := p.i
-	if p.d[p.i] == '-' || p.d[p.i] == '+' {
-		p.i++
-	}
-	dig := false
-	for p.i < len(p.d) && p.d[p.i] >= '0' && p.d[p.i] <= '9' {
-		p.i++
-		dig = true
-	}
-	if p.i < len(p.d) && p.d[p.i] == '.' {
-		p.i++
-		for p.i < len(p.d) && p.d[p.i] >= '0' && p.d[p.i] <= '9' {
-			p.i++
+	readNum := func() (float64, bool) {
+		skip()
+		if i >= n {
+			return 0, false
+		}
+		s := i
+		if d[i] == '-' || d[i] == '+' {
+			i++
+		}
+		dig := false
+		for i < n && d[i] >= '0' && d[i] <= '9' {
+			i++
 			dig = true
 		}
-	}
-	if !dig {
-		return 0, false
-	}
-	if p.i < len(p.d) && (p.d[p.i] == 'e' || p.d[p.i] == 'E') {
-		p.i++
-		if p.i < len(p.d) && (p.d[p.i] == '-' || p.d[p.i] == '+') {
-			p.i++
+		if i < n && d[i] == '.' {
+			i++
+			for i < n && d[i] >= '0' && d[i] <= '9' {
+				i++
+				dig = true
+			}
 		}
-		for p.i < len(p.d) && p.d[p.i] >= '0' && p.d[p.i] <= '9' {
-			p.i++
+		if !dig {
+			return 0, false
 		}
+		if i < n && (d[i] == 'e' || d[i] == 'E') {
+			i++
+			if i < n && (d[i] == '-' || d[i] == '+') {
+				i++
+			}
+			for i < n && d[i] >= '0' && d[i] <= '9' {
+				i++
+			}
+		}
+		v, err := strconv.ParseFloat(d[s:i], 64)
+		return v, err == nil
 	}
-	v, err := strconv.ParseFloat(p.d[s:p.i], 64)
-	return v, err == nil
-}
 
-func (p *svgPathParser) readPair() (x, y float64, ok bool) {
-	x, ok1 := p.readNum()
-	y, ok2 := p.readNum()
-	return x, y, ok1 && ok2
-}
-
-func (p *svgPathParser) rel() bool {
-	return p.verb >= 'a' && p.verb <= 'z'
-}
-
-func (p *svgPathParser) stepM() bool {
-	x, y, ok := p.readPair()
-	if !ok {
-		return false
-	}
-	if p.rel() {
-		x += p.cx
-		y += p.cy
-	}
-	cgAPI.moveTo(p.ctx, x, y)
-	p.cx, p.cy, p.sx, p.sy = x, y, x, y
-	p.hasAny = true
-	if p.verb == 'M' {
-		p.verb = 'L'
-	} else {
-		p.verb = 'l'
-	}
-	return true
-}
-
-func (p *svgPathParser) stepL() bool {
-	x, y, ok := p.readPair()
-	if !ok {
-		return false
-	}
-	if p.rel() {
-		x += p.cx
-		y += p.cy
-	}
-	cgAPI.lineTo(p.ctx, x, y)
-	p.cx, p.cy = x, y
-	p.hasAny = true
-	return true
-}
-
-func (p *svgPathParser) stepH() bool {
-	x, ok := p.readNum()
-	if !ok {
-		return false
-	}
-	if p.rel() {
-		x += p.cx
-	}
-	cgAPI.lineTo(p.ctx, x, p.cy)
-	p.cx = x
-	p.hasAny = true
-	return true
-}
-
-func (p *svgPathParser) stepV() bool {
-	y, ok := p.readNum()
-	if !ok {
-		return false
-	}
-	if p.rel() {
-		y += p.cy
-	}
-	cgAPI.lineTo(p.ctx, p.cx, y)
-	p.cy = y
-	p.hasAny = true
-	return true
-}
-
-func (p *svgPathParser) stepQ() bool {
-	x1, y1, ok1 := p.readPair()
-	x, y, ok2 := p.readPair()
-	if !ok1 || !ok2 {
-		return false
-	}
-	if p.rel() {
-		x1 += p.cx
-		y1 += p.cy
-		x += p.cx
-		y += p.cy
-	}
-	cgAPI.quadTo(p.ctx, x1, y1, x, y)
-	p.cx, p.cy = x, y
-	p.hasAny = true
-	return true
-}
-
-func (p *svgPathParser) stepC() bool {
-	x1, y1, ok1 := p.readPair()
-	x2, y2, ok2 := p.readPair()
-	x, y, ok3 := p.readPair()
-	if !ok1 || !ok2 || !ok3 {
-		return false
-	}
-	if p.rel() {
-		x1 += p.cx
-		y1 += p.cy
-		x2 += p.cx
-		y2 += p.cy
-		x += p.cx
-		y += p.cy
-	}
-	cgAPI.curveTo(p.ctx, x1, y1, x2, y2, x, y)
-	p.cx, p.cy = x, y
-	p.hasAny = true
-	return true
-}
-
-func (p *svgPathParser) step() bool {
-	p.skip()
-	if p.i >= len(p.d) {
-		return false
-	}
-	ch := p.d[p.i]
-	if (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') {
-		p.verb = ch
-		p.i++
-		if p.verb == 'Z' || p.verb == 'z' {
-			cgAPI.closePath(p.ctx)
-			p.cx, p.cy = p.sx, p.sy
-			return true
+	for {
+		skip()
+		if i >= n {
+			break
+		}
+		ch := d[i]
+		if (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') {
+			verb = ch
+			i++
+			if verb == 'Z' || verb == 'z' {
+				cgAPI.closePath(ctx)
+				cx, cy = sx, sy
+				continue
+			}
+		}
+		switch verb {
+		case 'M', 'm':
+			x, ok1 := readNum()
+			y, ok2 := readNum()
+			if !ok1 || !ok2 {
+				return hasAny
+			}
+			if verb == 'm' {
+				x += cx
+				y += cy
+			}
+			cgAPI.moveTo(ctx, x, y)
+			cx, cy, sx, sy = x, y, x, y
+			hasAny = true
+			if verb == 'M' {
+				verb = 'L'
+			} else {
+				verb = 'l'
+			}
+		case 'L', 'l':
+			x, ok1 := readNum()
+			y, ok2 := readNum()
+			if !ok1 || !ok2 {
+				return hasAny
+			}
+			if verb == 'l' {
+				x += cx
+				y += cy
+			}
+			cgAPI.lineTo(ctx, x, y)
+			cx, cy = x, y
+			hasAny = true
+		case 'H', 'h':
+			x, ok := readNum()
+			if !ok {
+				return hasAny
+			}
+			if verb == 'h' {
+				x += cx
+			}
+			cgAPI.lineTo(ctx, x, cy)
+			cx = x
+			hasAny = true
+		case 'V', 'v':
+			y, ok := readNum()
+			if !ok {
+				return hasAny
+			}
+			if verb == 'v' {
+				y += cy
+			}
+			cgAPI.lineTo(ctx, cx, y)
+			cy = y
+			hasAny = true
+		case 'Q', 'q':
+			x1, ok1 := readNum()
+			y1, ok2 := readNum()
+			x, ok3 := readNum()
+			y, ok4 := readNum()
+			if !ok1 || !ok2 || !ok3 || !ok4 {
+				return hasAny
+			}
+			if verb == 'q' {
+				x1 += cx
+				y1 += cy
+				x += cx
+				y += cy
+			}
+			cgAPI.quadTo(ctx, x1, y1, x, y)
+			cx, cy = x, y
+			hasAny = true
+		case 'C', 'c':
+			x1, ok1 := readNum()
+			y1, ok2 := readNum()
+			x2, ok3 := readNum()
+			y2, ok4 := readNum()
+			x, ok5 := readNum()
+			y, ok6 := readNum()
+			if !ok1 || !ok2 || !ok3 || !ok4 || !ok5 || !ok6 {
+				return hasAny
+			}
+			if verb == 'c' {
+				x1 += cx
+				y1 += cy
+				x2 += cx
+				y2 += cy
+				x += cx
+				y += cy
+			}
+			cgAPI.curveTo(ctx, x1, y1, x2, y2, x, y)
+			cx, cy = x, y
+			hasAny = true
+		default:
+			return hasAny
 		}
 	}
-	switch p.verb {
-	case 'M', 'm':
-		return p.stepM()
-	case 'L', 'l':
-		return p.stepL()
-	case 'H', 'h':
-		return p.stepH()
-	case 'V', 'v':
-		return p.stepV()
-	case 'Q', 'q':
-		return p.stepQ()
-	case 'C', 'c':
-		return p.stepC()
-	}
-	return false
-}
-
-func cgParseSVGPath(ctx uintptr, d string) bool {
-	p := &svgPathParser{ctx: ctx, d: d}
-	for p.step() {
-	}
-	return p.hasAny
+	return hasAny
 }

@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
@@ -29,10 +29,10 @@ func TestEmptyBoardOpensProjectMountForm(t *testing.T) {
 	}
 	tt.Frame()
 	tt.Frame()
-	if _, ok := tt.Find(locales.ProjectsMount()); !ok || sh.CurrentRoute() != shell.RouteProjects || !wb.Projects.MountOpenSig.Peek() {
+	if _, ok := tt.Find(locales.ProjectsMount()); !ok || sh.CurrentRoute() != state.RouteProjects || !wb.Projects.MountOpenSig.Peek() {
 		t.Fatalf("expected Projects confirmation, got %s %v", sh.CurrentRoute(), tt.Texts())
 	}
-	if slices.Contains(stub.CallOps(), protocol.EndpointRepoMount.Op()) {
+	if slices.Contains(stub.CallOps(), protocol.OpRepoMount.Op()) {
 		t.Fatal("opening the form must not mount anything")
 	}
 	if len(tt.Untracked()) != 0 || len(tt.StaticEffects()) != 0 {

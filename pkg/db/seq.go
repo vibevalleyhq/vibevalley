@@ -46,26 +46,12 @@ func NextSeqSQL(backend Backend, table string) (string, error) {
 type SeqAllocator struct {
 	pool  *SqlPool
 	table string
-	sql   string
 }
 
 // NewSeqAllocator creates an allocator targeting DefaultSeqTable ("seq_counter").
 func NewSeqAllocator(pool *SqlPool) *SeqAllocator {
-	sqlStr, _ := NextSeqSQL(pool.Backend(), DefaultSeqTable)
-	return &SeqAllocator{pool: pool, table: DefaultSeqTable, sql: sqlStr}
+	return &SeqAllocator{pool: pool, table: DefaultSeqTable}
 }
-
-// NewSeqAllocatorTable creates an allocator targeting a validated custom table name.
-func NewSeqAllocatorTable(pool *SqlPool, table string) (*SeqAllocator, error) {
-	sqlStr, err := NextSeqSQL(pool.Backend(), table)
-	if err != nil {
-		return nil, err
-	}
-	return &SeqAllocator{pool: pool, table: table, sql: sqlStr}, nil
-}
-
-func (s *SeqAllocator) Table() string { return s.table }
-func (s *SeqAllocator) SQL() string   { return s.sql }
 
 // EnsureSchema creates the sequence table if it does not exist.
 func (s *SeqAllocator) EnsureSchema(ctx context.Context) error {

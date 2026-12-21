@@ -1,15 +1,15 @@
 // Package charts provides pure R2 chart and KPI cards
-// built on kit/chart, gui/widgets.ChartHost, and gui/design.
+// built on kit/chart, gui/design.ChartHost, and gui/design.
 package charts
 
 import (
 	"fmt"
 	"math"
+	"slices"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/pkg/chart"
 )
 
@@ -150,7 +150,12 @@ func chartCardShell(label string, opts ChartCardOptions, p design.Palette, body 
 					if active == "" {
 						active = opts.Ranges[0]
 					}
-					design.SegmentedControl(segOpts, active, opts.OnRange, p)
+					rangeSel := myui.NewSignal(max(0, slices.IndexFunc(segOpts, func(o design.SegmentedOption) bool { return o.ID == active })))
+					design.Segmented(rangeSel, segOpts, false, p).OnChange(func() {
+						if opts.OnRange != nil {
+							opts.OnRange(segOpts[rangeSel.Peek()].ID)
+						}
+					})
 				}
 			})
 		}
@@ -168,7 +173,7 @@ func renderOptionsForPalette(p design.Palette) chart.RenderOptions {
 }
 
 // ChartCard renders a generic chart card hosting a compiled kit/chart.ChartSpec
-// on gui/widgets.ChartHost.
+// on gui/design.ChartHost.
 func ChartCard(opts ChartCardOptions, spec *chart.ChartSpec, p design.Palette) myui.Element {
 	h := opts.Height
 	if h <= 0 {
@@ -183,7 +188,7 @@ func ChartCard(opts ChartCardOptions, spec *chart.ChartSpec, p design.Palette) m
 	}
 	return chartCardShell("chart-card", opts, p, func() {
 		myui.Box().Style(style.Width(style.Percent(100)), style.Height(h)).Children(func() {
-			widgets.ChartHost(p, func(pt *myui.Painter, viewport myui.Rect, _ widgets.CameraState) {
+			design.ChartHost(p, func(pt *myui.Painter, viewport myui.Rect, _ design.CameraState) {
 				if compiled == nil {
 					return
 				}
@@ -195,6 +200,21 @@ func ChartCard(opts ChartCardOptions, spec *chart.ChartSpec, p design.Palette) m
 			}, nil)
 		})
 	})
+}
+
+// JSONChartCard parses a pkg/chart JSON specification and renders it via the canonical GPU ChartCard.
+func JSONChartCard(specJSON, title string, height float32, p design.Palette) myui.Element {
+	spec, err := chart.ParseSpec(specJSON)
+	if err != nil || spec == nil {
+		msg := "Chart render error"
+		if err != nil {
+			msg = err.Error()
+		}
+		return myui.Column().Style(style.Gap(4)).Children(func() {
+			design.Text(msg, design.RoleMuted, p, style.TextColor(p.Berry))
+		})
+	}
+	return ChartCard(ChartCardOptions{Title: title, Height: height}, spec, p)
 }
 
 // AreaChartCard renders an area chart wrapped in a ChartCard.

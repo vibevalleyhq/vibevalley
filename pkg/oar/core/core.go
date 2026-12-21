@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
-	"math"
 	"slices"
 	"strings"
 	"sync"
@@ -13,7 +12,6 @@ import (
 	"time"
 
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
-	"vibevalley.dev/vibevalley/pkg/sessionmodel"
 )
 
 type queuedInput struct {
@@ -425,7 +423,45 @@ func (c *SessionCore) emitLocked(frameToken uint64, agentPath []string, kind Eve
 		return "", nil
 	}
 	if len(agentPath) == 0 && c.external() {
-		applyExternalBillingLocked(c, &kind)
+		switch kind.Type {
+		case EventTurnStarted:
+			c.state.Billing.RootUsageSeen = false
+			c.state.Billing.Meter.TurnLocal = nil
+		case EventTurnFinished:
+			var total *TokenTotals
+			if c.state.Billing.RootUsageSeen && c.state.Billing.Meter.Totals != nil {
+				cp := *c.state.Billing.Meter.Totals
+				total = &cp
+			}
+			var delta *TokenTotals
+			if total != nil {
+				if c.state.Billing.Meter.TurnLocal != nil {
+					cp := *c.state.Billing.Meter.TurnLocal
+					delta = &cp
+				} else if c.state.Billing.PreviousTurn != nil {
+					base := *c.state.Billing.PreviousTurn
+					if base.isZero() {
+						cp := *total
+						delta = &cp
+					} else if total.InputTokens >= base.InputTokens && total.OutputTokens >= base.OutputTokens {
+						d := total.Subtract(base)
+						delta = &d
+					}
+				}
+			}
+			if delta != nil {
+				kind.Usage = delta.NativeWithContext(c.state.Billing.Meter.LastContextPair)
+			} else {
+				var u Usage
+				if pair := c.state.Billing.Meter.LastContextPair; pair != nil && pair[0] > 0 && pair[1] > 0 {
+					used, win := pair[0], pair[1]
+					u.ContextUsedTokens = &used
+					u.ContextWindowTokens = &win
+				}
+				kind.Usage = u
+			}
+			c.state.Billing.PreviousTurn = total
+		}
 	}
 	if c.state.Compaction.IsManual() && len(agentPath) == 0 && kind.Type == EventTurnFinished {
 		c.compactEventLocked(false, "completed")
@@ -436,10 +472,18 @@ func (c *SessionCore) emitLocked(frameToken uint64, agentPath []string, kind Eve
 	if agentPath == nil {
 		agentPath = []string{}
 	}
-	if len(agentPath) == 0 {
-		enrichRootFailureLocked(c, &kind)
+	if len(agentPath) == 0 && kind.Type == EventError && kind.Failure == nil && strings.TrimSpace(kind.Message) != "" {
+		fd := ParseFailure(kind.Message)
+		kind.Failure = &fd
 	}
-
+	if len(agentPath) == 0 && kind.Type == EventTurnFinished && kind.Reason == StopError && kind.Failure == nil {
+		reason := "runtime failed"
+		if c.state.Lifecycle.LastError != nil && strings.TrimSpace(*c.state.Lifecycle.LastError) != "" {
+			reason = *c.state.Lifecycle.LastError
+		}
+		fd := ParseFailure(reason)
+		kind.Failure = &fd
+	}
 	ev := Event{
 		Seq:       c.state.EventHub.total,
 		AgentPath: agentPath,
@@ -450,7 +494,6 @@ func (c *SessionCore) emitLocked(frameToken uint64, agentPath []string, kind Eve
 	if len(ev.AgentPath) == 0 && ev.Kind.Type == EventTurnStarted && c.state.Trace.SpanID == "" {
 		c.state.Trace.SpanID = fmt.Sprintf("turn-%d", ev.Seq)
 	}
-
 	sid := c.SessionID()
 	envelope := VoyageRecordFromEvent(sid, &ev)
 	var observed *Event
@@ -458,236 +501,112 @@ func (c *SessionCore) emitLocked(frameToken uint64, agentPath []string, kind Eve
 		cp := ev
 		observed = &cp
 	}
-
 	if len(ev.AgentPath) == 0 {
-		decorateRootEnvelopeLocked(c, &ev, &envelope)
+		if ev.Kind.Type == EventError {
+			msg := ev.Kind.Message
+			c.state.Lifecycle.LastError = &msg
+		}
+		if ev.Kind.Type == EventTurnStarted {
+			switch c.runtimeID {
+			case "claude", "qwen", "qoder":
+				envelope.FrameType = "user_prompt"
+			case "codex":
+				envelope.FrameType = "turn/start"
+			default:
+				envelope.FrameType = "session/prompt"
+			}
+			if c.state.Trace.InputID != "" && len(envelope.Events) > 0 {
+				if evObj := decodeJSONObj(envelope.Events[0]); evObj != nil {
+					evObj["requestId"] = mustJSON(c.state.Trace.InputID)
+					envelope.Events[0] = mustJSON(evObj)
+				}
+			}
+			c.state.Lifecycle.LastError = nil
+		}
+		if ev.Kind.Type == EventTurnFinished && ev.Kind.Reason == StopError {
+			for i, rawEv := range envelope.Events {
+				evObj := decodeJSONObj(rawEv)
+				if k, ok := getStringField(evObj, "kind"); ok && k == "turn_ended" {
+					outObj := decodeJSONObj(evObj["outcome"])
+					if outObj == nil {
+						outObj = jsonObj{}
+					}
+					reason := "runtime failed"
+					if c.state.Lifecycle.LastError != nil {
+						reason = *c.state.Lifecycle.LastError
+					}
+					fd := ParseFailure(reason)
+					if ev.Kind.Failure != nil {
+						fd = *ev.Kind.Failure
+					}
+					outObj["reason"] = mustJSON(reason)
+					outObj["failure"] = mustJSON(string(fd.Class))
+					outObj["failureDetail"] = mustJSON(fd)
+					evObj["outcome"] = mustJSON(outObj)
+					envelope.Events[i] = mustJSON(evObj)
+					break
+				}
+			}
+		}
 	}
-	applyProcessExitEnvelopeLocked(c, &ev, &envelope)
+	if ev.Kind.Type == EventSessionEnded && c.state.Lifecycle.ProcessExit != nil {
+		pe := c.state.Lifecycle.ProcessExit
+		envelope.FrameType = "exited"
+		envelope.Marker = mustJSON(struct {
+			Name string `json:"name"`
+		}{Name: "exited"})
+		envelope.Events = []json.RawMessage{mustJSON(struct {
+			Kind   string `json:"kind"`
+			Code   int    `json:"code"`
+			Signal string `json:"signal,omitempty"`
+		}{Kind: "exited", Code: pe.Code, Signal: pe.Signal})}
+	}
 	if c.external() {
-		envelope.Events = filterUsageEnvelopeEvents(envelope.Events)
+		filtered := envelope.Events[:0]
+		for _, e := range envelope.Events {
+			if !isUsageEvent(e) {
+				filtered = append(filtered, e)
+			}
+		}
+		envelope.Events = filtered
 	}
-	recordEnvelopeLocked(c, frameToken, &ev, envelope)
-
+	if frameToken != 0 {
+		if frame, ok := c.state.Recording.Frames[frameToken]; ok && slices.Equal(frame.AgentPath, ev.AgentPath) {
+			frame.Events = append(frame.Events, envelope.Events...)
+			frame.NativeEvents = append(frame.NativeEvents, envelope.NativeEvents...)
+			if ev.Kind.Type == EventTurnFinished || ev.Kind.Type == EventSessionEnded {
+				c.flushFrameLocked(frameToken)
+			}
+		} else {
+			if ok && len(frame.NativeEvents) > 0 {
+				c.flushFrameLocked(frameToken)
+			}
+			c.recordLocked(envelope)
+		}
+	} else {
+		c.recordLocked(envelope)
+	}
 	if len(ev.AgentPath) == 0 && ev.Kind.Type == EventTurnFinished {
 		c.state.Trace.ClearTurn()
 	}
 	fanoutEvents(&c.state.Subscribers, ev, sid)
 	if ev.Kind.Type == EventSessionEnded {
-		closeEndedSessionLocked(c)
+		c.state.Lifecycle.Ended = true
+		if c.state.Recording.Recorder != nil {
+			_ = c.state.Recording.Recorder.Close()
+			c.state.Recording.Recorder = nil
+		}
+		for _, ch := range c.state.Recording.RecordSubscribers {
+			close(ch)
+		}
+		c.state.Recording.RecordSubscribers = nil
+		for _, ch := range c.state.Subscribers {
+			close(ch)
+		}
+		c.state.Subscribers = nil
 	}
 	c.pushRetainedEventLocked(ev)
 	return sid, observed
-}
-
-func applyExternalBillingLocked(c *SessionCore, kind *EventKind) {
-	switch kind.Type {
-	case EventTurnStarted:
-		c.state.Billing.RootUsageSeen = false
-		c.state.Billing.Meter.TurnLocal = nil
-	case EventTurnFinished:
-		total := currentRootTokenTotalsLocked(c)
-		delta := computeTurnTokenDeltaLocked(c, total)
-		if delta != nil {
-			kind.Usage = delta.NativeWithContext(c.state.Billing.Meter.LastContextPair)
-		} else if kind.Usage.InputTokens != nil || kind.Usage.OutputTokens != nil {
-			if ctx := c.state.Billing.Meter.LastContextPair; ctx != nil {
-				if kind.Usage.ContextUsedTokens == nil && ctx[0] > 0 {
-					v := ctx[0]
-					kind.Usage.ContextUsedTokens = &v
-				}
-				if kind.Usage.ContextWindowTokens == nil && ctx[1] > 0 {
-					v := ctx[1]
-					kind.Usage.ContextWindowTokens = &v
-				}
-			}
-		} else {
-			kind.Usage = contextOnlyUsage(c.state.Billing.Meter.LastContextPair)
-		}
-		c.state.Billing.PreviousTurn = total
-	}
-}
-
-func currentRootTokenTotalsLocked(c *SessionCore) *TokenTotals {
-	if !c.state.Billing.RootUsageSeen || c.state.Billing.Meter.Totals == nil {
-		return nil
-	}
-	cp := *c.state.Billing.Meter.Totals
-	return &cp
-}
-
-func computeTurnTokenDeltaLocked(c *SessionCore, total *TokenTotals) *TokenTotals {
-	if total == nil {
-		return nil
-	}
-	if c.state.Billing.Meter.TurnLocal != nil {
-		cp := *c.state.Billing.Meter.TurnLocal
-		return &cp
-	}
-	if c.state.Billing.PreviousTurn == nil {
-		return nil
-	}
-	base := *c.state.Billing.PreviousTurn
-	if base.isZero() {
-		cp := *total
-		return &cp
-	}
-	if total.InputTokens >= base.InputTokens && total.OutputTokens >= base.OutputTokens {
-		d := total.Subtract(base)
-		return &d
-	}
-	return nil
-}
-
-func contextOnlyUsage(pair *[2]uint64) Usage {
-	var u Usage
-	if pair != nil && pair[0] > 0 && pair[1] > 0 {
-		used, win := pair[0], pair[1]
-		u.ContextUsedTokens = &used
-		u.ContextWindowTokens = &win
-	}
-	return u
-}
-
-func enrichRootFailureLocked(c *SessionCore, kind *EventKind) {
-	if kind.Type == EventError && kind.Failure == nil && strings.TrimSpace(kind.Message) != "" {
-		fd := ParseFailure(kind.Message)
-		kind.Failure = &fd
-	}
-	if kind.Type == EventTurnFinished && kind.Reason == StopError && kind.Failure == nil {
-		reason := "runtime failed"
-		if c.state.Lifecycle.LastError != nil && strings.TrimSpace(*c.state.Lifecycle.LastError) != "" {
-			reason = *c.state.Lifecycle.LastError
-		}
-		fd := ParseFailure(reason)
-		kind.Failure = &fd
-	}
-}
-
-func decorateRootEnvelopeLocked(c *SessionCore, ev *Event, envelope *VoyageRecord) {
-	switch ev.Kind.Type {
-	case EventError:
-		msg := ev.Kind.Message
-		c.state.Lifecycle.LastError = &msg
-	case EventTurnStarted:
-		envelope.FrameType = turnStartFrameType(c.runtimeID)
-		attachTraceInputID(c.state.Trace.InputID, envelope)
-		c.state.Lifecycle.LastError = nil
-	case EventTurnFinished:
-		if ev.Kind.Reason == StopError {
-			decorateTurnErrorOutcomeLocked(c, ev, envelope)
-		}
-	}
-}
-
-func turnStartFrameType(runtimeID string) string {
-	switch runtimeID {
-	case "claude", "qwen", "qoder":
-		return "user_prompt"
-	case "codex":
-		return "turn/start"
-	default:
-		return "session/prompt"
-	}
-}
-
-func attachTraceInputID(inputID string, envelope *VoyageRecord) {
-	if inputID == "" || len(envelope.Events) == 0 {
-		return
-	}
-	if evObj := decodeJSONObj(envelope.Events[0]); evObj != nil {
-		evObj["requestId"] = mustJSON(inputID)
-		envelope.Events[0] = mustJSON(evObj)
-	}
-}
-
-func decorateTurnErrorOutcomeLocked(c *SessionCore, ev *Event, envelope *VoyageRecord) {
-	for i, rawEv := range envelope.Events {
-		evObj := decodeJSONObj(rawEv)
-		k, ok := getStringField(evObj, "kind")
-		if !ok || k != "turn_ended" {
-			continue
-		}
-		outObj := decodeJSONObj(evObj["outcome"])
-		if outObj == nil {
-			outObj = jsonObj{}
-		}
-		reason := "runtime failed"
-		if c.state.Lifecycle.LastError != nil {
-			reason = *c.state.Lifecycle.LastError
-		}
-		fd := ParseFailure(reason)
-		if ev.Kind.Failure != nil {
-			fd = *ev.Kind.Failure
-		}
-		outObj["reason"] = mustJSON(reason)
-		outObj["failure"] = mustJSON(string(fd.Class))
-		outObj["failureDetail"] = mustJSON(fd)
-		evObj["outcome"] = mustJSON(outObj)
-		envelope.Events[i] = mustJSON(evObj)
-		return
-	}
-}
-
-func applyProcessExitEnvelopeLocked(c *SessionCore, ev *Event, envelope *VoyageRecord) {
-	if ev.Kind.Type != EventSessionEnded || c.state.Lifecycle.ProcessExit == nil {
-		return
-	}
-	pe := c.state.Lifecycle.ProcessExit
-	envelope.FrameType = "exited"
-	envelope.Marker = mustJSON(struct {
-		Name string `json:"name"`
-	}{Name: "exited"})
-	envelope.Events = []json.RawMessage{mustJSON(struct {
-		Kind   string `json:"kind"`
-		Code   int    `json:"code"`
-		Signal string `json:"signal,omitempty"`
-	}{Kind: "exited", Code: pe.Code, Signal: pe.Signal})}
-}
-
-func filterUsageEnvelopeEvents(events []json.RawMessage) []json.RawMessage {
-	filtered := events[:0]
-	for _, e := range events {
-		if !isUsageEvent(e) {
-			filtered = append(filtered, e)
-		}
-	}
-	return filtered
-}
-
-func recordEnvelopeLocked(c *SessionCore, frameToken uint64, ev *Event, envelope VoyageRecord) {
-	if frameToken == 0 {
-		c.recordLocked(envelope)
-		return
-	}
-	frame, ok := c.state.Recording.Frames[frameToken]
-	if ok && slices.Equal(frame.AgentPath, ev.AgentPath) {
-		frame.Events = append(frame.Events, envelope.Events...)
-		frame.NativeEvents = append(frame.NativeEvents, envelope.NativeEvents...)
-		if ev.Kind.Type == EventTurnFinished || ev.Kind.Type == EventSessionEnded {
-			c.flushFrameLocked(frameToken)
-		}
-		return
-	}
-	if ok && len(frame.NativeEvents) > 0 {
-		c.flushFrameLocked(frameToken)
-	}
-	c.recordLocked(envelope)
-}
-
-func closeEndedSessionLocked(c *SessionCore) {
-	c.state.Lifecycle.Ended = true
-	if c.state.Recording.Recorder != nil {
-		_ = c.state.Recording.Recorder.Close()
-		c.state.Recording.Recorder = nil
-	}
-	for _, ch := range c.state.Recording.RecordSubscribers {
-		close(ch)
-	}
-	c.state.Recording.RecordSubscribers = nil
-	for _, ch := range c.state.Subscribers {
-		close(ch)
-	}
-	c.state.Subscribers = nil
 }
 
 func (c *SessionCore) emitWithToken(token uint64, agentPath []string, kind EventKind) {
@@ -876,390 +795,3 @@ func (c *SessionCore) Finish(errMsg *string) {
 }
 
 // Driver is the narrow adapter interface wrapped by CoreSession.
-
-// Session is the narrow operational lifecycle handle for one coding-agent conversation.
-type Session interface {
-	ID() string
-	RuntimeID() string
-	Status() SessionStatus
-	Events() <-chan Event
-	EventsWithHistory() <-chan Event
-	Wait(ctx context.Context) error
-	Prompt(ctx context.Context, content []ContentBlock) error
-	PromptWith(ctx context.Context, content []ContentBlock, opts TurnOptions) error
-	Steer(ctx context.Context, content []ContentBlock) error
-	Abort(ctx context.Context) error
-	RespondPermission(ctx context.Context, requestID string, decision PermissionDecision) error
-	RespondInteraction(ctx context.Context, requestID string, decision InteractionDecision) error
-	SetConfig(ctx context.Context, model *string, effort *string, permissionMode *PermissionMode) error
-	Dispose(ctx context.Context)
-	SignalDispose()
-}
-
-// SessionInspector exposes optional inspection, control, and queuing capabilities
-// implemented by *CoreSession (and test/runtime wrappers) beyond the core Session contract.
-type SessionInspector interface {
-	Control(ctx context.Context, action ControlAction, arg, inputID, spanID string) (ControlOutcome, error)
-	ControlWith(ctx context.Context, action ControlAction, arg, inputID, spanID string, opts TurnOptions) (ControlOutcome, error)
-	Queue(ctx context.Context, content []ContentBlock) error
-	QueueWith(ctx context.Context, content []ContentBlock, opts TurnOptions) error
-	AnswerQuestion(ctx context.Context, requestID string, answer UserQuestionAnswer) error
-	Usage() *TokenTotals
-	Records() []VoyageRecord
-	SubscribeRecords(after *uint64) <-chan VoyageRecord
-	ResumeID() *string
-	ProcessGroupID() *uint32
-	ReadSubagent(ctx context.Context, threadID string, turnID *string) (SubagentSnapshot, error)
-	SwarmSnapshot() *SwarmSnapshot
-	ReadChildTranscript(conversationID string, limit int) []ChildTranscriptStep
-	SessionTitle() *string
-}
-
-// InspectSession extracts the SessionInspector view from a Session handle.
-func InspectSession(sess Session) (SessionInspector, bool) {
-	if sess == nil {
-		return nil, false
-	}
-	insp, ok := sess.(SessionInspector)
-	return insp, ok
-}
-
-// Runtime is one agent backend (Claude Code, Codex, ACP, SDK, scripted, ...).
-type Runtime interface {
-	ID() string
-	DisplayName() string
-	Capabilities() Capabilities
-	RefusedOptions() []RefusableOption
-	Installation(ctx context.Context) Installation
-	ProbesStartAgent() bool
-	ListModels(ctx context.Context) ([]ModelInfo, error)
-	Open(ctx context.Context, opts SessionOptions) (Session, error)
-	AccountUsage(ctx context.Context) (AccountUsage, error)
-}
-
-// FindRuntime finds a runtime by exact ID or with/without an "acp:" prefix.
-func FindRuntime(runtimes []Runtime, id string) Runtime {
-	for _, r := range runtimes {
-		if r.ID() == id {
-			return r
-		}
-	}
-	for _, r := range runtimes {
-		if strings.TrimPrefix(r.ID(), "acp:") == id && strings.HasPrefix(r.ID(), "acp:") {
-			return r
-		}
-		if strings.HasPrefix(id, "acp:") && strings.TrimPrefix(id, "acp:") == r.ID() {
-			return r
-		}
-	}
-	return nil
-}
-
-type (
-	FailureClass  = sessionmodel.FailureClass
-	FailureDetail = sessionmodel.FailureDetail
-	FailureAction = sessionmodel.FailureAction
-	FailureAdvice = sessionmodel.FailureAdvice
-)
-
-const (
-	FailureAuth             = sessionmodel.FailureAuth
-	FailureBilling          = sessionmodel.FailureBilling
-	FailureQuota            = sessionmodel.FailureQuota
-	FailureRateLimit        = sessionmodel.FailureRateLimit
-	FailureOverloaded       = sessionmodel.FailureOverloaded
-	FailureContextLength    = sessionmodel.FailureContextLength
-	FailureModelUnavailable = sessionmodel.FailureModelUnavailable
-	FailureTimeout          = sessionmodel.FailureTimeout
-	FailureCancelled        = sessionmodel.FailureCancelled
-	FailureNetwork          = sessionmodel.FailureNetwork
-	FailureRuntimeExited    = sessionmodel.FailureRuntimeExited
-	FailureUnknown          = sessionmodel.FailureUnknown
-
-	AdviceRetryBackoff     = sessionmodel.AdviceRetryBackoff
-	AdviceWaitUntilReset   = sessionmodel.AdviceWaitUntilReset
-	AdviceReauthenticate   = sessionmodel.AdviceReauthenticate
-	AdviceTopUpBilling     = sessionmodel.AdviceTopUpBilling
-	AdviceCompactOrRecycle = sessionmodel.AdviceCompactOrRecycle
-	AdviceSwitchModel      = sessionmodel.AdviceSwitchModel
-	AdviceSwitchRuntime    = sessionmodel.AdviceSwitchRuntime
-	AdviceAbort            = sessionmodel.AdviceAbort
-)
-
-// ParseFailure extracts a structured FailureDetail from raw error prose or JSON text.
-func ParseFailure(reason string) FailureDetail {
-	return sessionmodel.ParseFailure(reason)
-}
-
-// AdviceForFailure maps a structured FailureDetail to an orchestrator recovery policy.
-func AdviceForFailure(detail FailureDetail) FailureAdvice {
-	return sessionmodel.AdviceForFailure(detail)
-}
-
-// AbortGrace is the grace period before an unresponsive aborted subprocess is killed.
-const AbortGrace = 10 * time.Second
-
-// StrOf extracts a string property from a JSON object raw message.
-func StrOf(raw json.RawMessage, key string) (string, bool) {
-	return getStringField(decodeJSONObj(raw), key)
-}
-
-// FormatExitMessage formats a subprocess exit code and optional stderr tail.
-func FormatExitMessage(label string, code *int, stderr string) string {
-	var msg string
-	if code != nil {
-		msg = fmt.Sprintf("%s exited with status %d", label, *code)
-	} else {
-		msg = label + " exited"
-	}
-	AppendStderr(&msg, stderr)
-	return msg
-}
-
-// AppendStderr appends trimmed stderr to msg if non-empty.
-func AppendStderr(msg *string, stderr string) {
-	trimmed := strings.TrimSpace(stderr)
-	if trimmed != "" {
-		*msg += ": " + trimmed
-	}
-}
-
-// ParseStdoutJSON validates and returns one NDJSON line, logging malformed non-empty lines.
-func ParseStdoutJSON(runtime, line string) (json.RawMessage, bool) {
-	trimmed := strings.TrimSpace(line)
-	if trimmed == "" {
-		return nil, false
-	}
-	raw := json.RawMessage(trimmed)
-	if !json.Valid(raw) {
-		slog.Warn("dropped malformed JSON stdout line", "runtime", runtime, "line_len", len(line))
-		return nil, false
-	}
-	return raw, true
-}
-
-// RatioFromPercent converts [0.0, 100.0] to [0.0, 1.0] rounded to 6 decimal places.
-func RatioFromPercent(percent float64) float64 {
-	return math.Round(percent/100.0*1e6) / 1e6
-}
-
-// OpenSessionCore opens the optional voyage record file and initializes SessionCore.
-func OpenSessionCore(runtimeID, sessionID string, opts *SessionOptions, model *string) (*SessionCore, error) {
-	rf, err := OpenRecordFile(opts.RecordTo)
-	if err != nil {
-		return nil, err
-	}
-	recorder := StartRecorder(rf, runtimeID, sessionID, opts.Cwd, model)
-	sc := NewSessionCore(runtimeID, sessionID, recorder)
-	sc.SetSessionTraceID(opts.TraceID)
-	return sc, nil
-}
-
-// ChildProcess wraps a LineChild, AbortWatchdog, and exit message latch.
-type ChildProcess struct {
-	mu       sync.Mutex
-	child    *LineChild
-	watchdog *AbortWatchdog
-	exitMsg  *string
-}
-
-func NewChildProcess() *ChildProcess {
-	return &ChildProcess{
-		watchdog: NewAbortWatchdog(),
-	}
-}
-
-func (p *ChildProcess) Attach(child *LineChild) {
-	p.mu.Lock()
-	if p.child == nil {
-		p.child = child
-	}
-	p.mu.Unlock()
-}
-
-func (p *ChildProcess) PID() *uint32 {
-	p.mu.Lock()
-	ch := p.child
-	p.mu.Unlock()
-	if ch == nil {
-		return nil
-	}
-	pid := ch.PID()
-	if pid == 0 {
-		return nil
-	}
-	return &pid
-}
-
-func (p *ChildProcess) Require(label string) (*LineChild, error) {
-	p.mu.Lock()
-	ch := p.child
-	p.mu.Unlock()
-	if ch == nil {
-		return nil, IoError(label + " is not running")
-	}
-	return ch, nil
-}
-
-func (p *ChildProcess) Status() (int, string, bool) {
-	p.mu.Lock()
-	ch := p.child
-	p.mu.Unlock()
-	if ch == nil {
-		return 0, "", false
-	}
-	return ch.Status()
-}
-
-func (p *ChildProcess) StderrText() string {
-	p.mu.Lock()
-	ch := p.child
-	p.mu.Unlock()
-	if ch == nil {
-		return ""
-	}
-	return ch.StderrText()
-}
-
-func (p *ChildProcess) OnTurnFinished() {
-	p.watchdog.OnTurnFinished()
-}
-
-func (p *ChildProcess) ArmAbort(sc *SessionCore) {
-	p.mu.Lock()
-	ch := p.child
-	p.mu.Unlock()
-	if ch != nil {
-		p.watchdog.Arm(AbortGrace, sc, ch)
-	}
-}
-
-func (p *ChildProcess) RecordExit(message string) {
-	p.mu.Lock()
-	msg := message
-	p.exitMsg = &msg
-	p.mu.Unlock()
-}
-
-func (p *ChildProcess) ExitMessage() (string, bool) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if p.exitMsg == nil {
-		return "", false
-	}
-	return *p.exitMsg, true
-}
-
-func (p *ChildProcess) FinishExit(sc *SessionCore, message string) {
-	if sc != nil {
-		code, sig, ok := p.Status()
-		sc.ObserveExit(code, sig, ok)
-		p.watchdog.FinishOnExit(sc, message)
-	} else {
-		p.watchdog.Wake()
-	}
-}
-
-func (p *ChildProcess) KillChild(ctx context.Context) {
-	p.mu.Lock()
-	ch := p.child
-	p.mu.Unlock()
-	if ch != nil {
-		ch.Kill(ctx)
-	}
-}
-
-func (p *ChildProcess) Dispose(ctx context.Context, sc *SessionCore) {
-	p.mu.Lock()
-	ch := p.child
-	p.mu.Unlock()
-	if ch != nil {
-		ch.Kill(ctx)
-		if sc != nil {
-			code, sig, ok := ch.Status()
-			sc.ObserveExit(code, sig, ok)
-		}
-	}
-	p.watchdog.Wake()
-}
-
-func (p *ChildProcess) SignalDispose(sc *SessionCore) {
-	p.mu.Lock()
-	ch := p.child
-	p.mu.Unlock()
-	if ch != nil {
-		ch.SignalKill()
-		if sc != nil {
-			code, sig, ok := ch.Status()
-			sc.ObserveExit(code, sig, ok)
-		}
-	}
-	p.watchdog.Wake()
-}
-
-// PendingTable stores correlated pending permission or interaction requests.
-type PendingTable[V any] struct {
-	mu      sync.Mutex
-	entries map[string]V
-}
-
-func NewPendingTable[V any]() *PendingTable[V] {
-	return &PendingTable[V]{entries: make(map[string]V)}
-}
-
-func (t *PendingTable[V]) Insert(requestID string, entry V) {
-	t.mu.Lock()
-	t.entries[requestID] = entry
-	t.mu.Unlock()
-}
-
-func (t *PendingTable[V]) Remove(requestID string) (V, bool) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	v, ok := t.entries[requestID]
-	if ok {
-		delete(t.entries, requestID)
-	}
-	return v, ok
-}
-
-func (t *PendingTable[V]) Take(requestID, runtimeLabel string) (V, error) {
-	v, ok := t.Remove(requestID)
-	if !ok {
-		var zero V
-		return zero, Rejected(RejectionUnknownRequest, fmt.Sprintf("%s no longer waits on `%s`", runtimeLabel, requestID))
-	}
-	return v, nil
-}
-
-func (t *PendingTable[V]) WithLock(fn func(entries map[string]V) error) error {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	return fn(t.entries)
-}
-
-func (t *PendingTable[V]) Clear() {
-	t.mu.Lock()
-	clear(t.entries)
-	t.mu.Unlock()
-}
-
-func (t *PendingTable[V]) DrainAll() map[string]V {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	out := t.entries
-	t.entries = make(map[string]V)
-	return out
-}
-
-func (t *PendingTable[V]) WithdrawPermission(requestID string, sc *SessionCore, agentPath func(V) []string, reason string) {
-	if entry, ok := t.Remove(requestID); ok {
-		msg := reason
-		dec := Deny(&msg)
-		sc.Emit(agentPath(entry), EventKind{
-			Type:               EventPermissionResolved,
-			RequestID:          requestID,
-			PermissionDecision: &dec,
-		})
-	}
-}

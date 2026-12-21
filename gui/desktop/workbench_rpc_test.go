@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
@@ -22,34 +22,34 @@ func assertOpsContain(t *testing.T, got []string, want ...protocol.EndpointId) {
 
 func TestBoardAllRPCsWired(t *testing.T) {
 	wb, sh, stub := newSeededWorkbench(t)
-	sh.Navigate(string(shell.RouteBoard))
+	sh.Navigate(string(state.RouteBoard))
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
 	tester.Frame()
 
 	// Exercise all 6+1 board RPCs through Workbench actions and verify real Endpoint op strings.
-	wb.Board.MoveIssueStatus(sh, "iss-1", protocol.IssueStatusInProgress)
-	_ = wb.Board.CreateBoardIssue(sh, "New gateway retry policy", "Backoff details", "core-gateway", protocol.PriorityHigh)
-	_ = wb.Board.UpdateBoardIssue(sh, protocol.IssueUpdateInput{Id: "iss-1", Title: new("Updated title")})
-	_ = wb.Board.CommentOnBoardIssue(sh, "iss-1", "Looks good to ship")
-	_ = wb.Board.AppendIssueContext(sh, sh.Bridge.Board().Issues[0], "Clarify acceptance criteria")
-	_ = wb.Board.AttachIssueFile(sh, "iss-1", "evidence.md", "text/markdown", []byte("# Evidence"))
-	_ = wb.Board.DeleteBoardIssue(sh, "iss-2")
+	wb.Board.MoveIssueStatus(sh.App, "iss-1", protocol.IssueStatusInProgress)
+	_ = wb.Board.CreateBoardIssue(sh.App, "New gateway retry policy", "Backoff details", "core-gateway", protocol.PriorityHigh)
+	_ = wb.Board.UpdateBoardIssue(sh.App, protocol.IssueUpdateInput{Id: "iss-1", Title: new("Updated title")})
+	_ = wb.Board.CommentOnBoardIssue(sh.App, "iss-1", "Looks good to ship")
+	_ = wb.Board.AppendIssueContext(sh.App, sh.Bridge.Board().Issues[0], "Clarify acceptance criteria")
+	_ = wb.Board.AttachIssueFile(sh.App, "iss-1", "evidence.md", "text/markdown", []byte("# Evidence"))
+	_ = wb.Board.DeleteBoardIssue(sh.App, "iss-2")
 	tester.Frame()
 
 	assertOpsContain(t, stub.CallOps(),
-		protocol.EndpointIssueStatusUpdate,
-		protocol.EndpointIssueCreate,
-		protocol.EndpointIssueUpdate,
-		protocol.EndpointIssueCommentCreate,
-		protocol.EndpointAttachmentCreate,
-		protocol.EndpointIssueDelete,
+		protocol.OpIssueStatusUpdate.ID(),
+		protocol.OpIssueCreate.ID(),
+		protocol.OpIssueUpdate.ID(),
+		protocol.OpIssueCommentCreate.ID(),
+		protocol.OpAttachmentCreate.ID(),
+		protocol.OpIssueDelete.ID(),
 	)
 }
 
 func TestFarmAllRPCsWired(t *testing.T) {
 	wb, sh, stub := newSeededWorkbench(t)
-	sh.Navigate(string(shell.RouteFarm))
+	sh.Navigate(string(state.RouteFarm))
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
 	tester.Frame()
@@ -61,124 +61,124 @@ func TestFarmAllRPCsWired(t *testing.T) {
 	tester.Frame()
 
 	for _, op := range stub.CallOps() {
-		if op != protocol.EndpointGameShopList.Op() {
+		if op != protocol.OpGameShopList.Op() {
 			t.Fatalf("shop also triggered %s", op)
 		}
 	}
-	_ = wb.Farm.BuyShopItem(sh, "lantern-stone")
-	wb.Farm.ShareUpdateToChannel(sh, protocol.SayRequest{Id: "general", Text: "Harvest complete!", SendKey: new("farm-report")}, func(err error) {
+	_ = wb.Farm.BuyShopItem(sh.App, "lantern-stone")
+	wb.Farm.ShareUpdateToChannel(sh.App, protocol.SayRequest{Id: "general", Text: "Harvest complete!", SendKey: new("farm-report")}, func(err error) {
 		if err != nil {
 			t.Fatal(err)
 		}
 	})
-	_ = wb.Farm.LoadRepoTemplates(sh, "core-gateway")
+	_ = wb.Farm.LoadRepoTemplates(sh.App, "core-gateway")
 	tester.Frame()
 
 	assertOpsContain(t, stub.CallOps(),
-		protocol.EndpointGameShopList,
-		protocol.EndpointGameShopBuy,
-		protocol.EndpointChannelMessageSend,
-		protocol.EndpointRepoTemplateList,
+		protocol.OpGameShopList.ID(),
+		protocol.OpGameShopBuy.ID(),
+		protocol.OpChannelMessageSend.ID(),
+		protocol.OpRepoTemplateList.ID(),
 	)
 }
 
 func TestSettingsAllRPCsWired(t *testing.T) {
 	wb, sh, stub := newSeededWorkbench(t)
-	sh.Navigate(string(shell.RouteSettings))
+	sh.Navigate(string(state.RouteSettings))
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
 	tester.Frame()
 
-	wb.Settings.SaveProviders(sh)
-	wb.Settings.VerifyProvider(sh, "deepseek")
-	_ = wb.Settings.ConnectorLogin(sh, "feishu", "app-1", "sec-1")
-	_ = wb.Settings.ConnectorVerify(sh, "feishu", "123456")
-	_ = wb.Settings.ConnectorSetChannel(sh, "feishu", "general")
-	_ = wb.Settings.ConnectorLogout(sh, "feishu")
-	wb.Settings.RefreshGitHubStatus(sh)
-	wb.Settings.RefreshRemoteStatus(sh)
-	wb.Settings.EnableRemotePairing(sh, true)
-	wb.Settings.CreateRemotePairCode(sh)
-	wb.Settings.RevokeRemoteDevice(sh, "dev-mobile-1")
-	wb.Settings.DisableRemotePairing(sh)
-	_ = wb.Settings.UninstallMcpHost(sh, protocol.McpHostIdClaude)
+	wb.Settings.SaveProviders(sh.App)
+	wb.Settings.VerifyProvider(sh.App, "deepseek")
+	_ = wb.Settings.ConnectorLogin(sh.App, "feishu", "app-1", "sec-1")
+	_ = wb.Settings.ConnectorVerify(sh.App, "feishu", "123456")
+	_ = wb.Settings.ConnectorSetChannel(sh.App, "feishu", "general")
+	_ = wb.Settings.ConnectorLogout(sh.App, "feishu")
+	wb.Settings.RefreshGitHubStatus(sh.App)
+	wb.Settings.RefreshRemoteStatus(sh.App)
+	wb.Settings.EnableRemotePairing(sh.App, true)
+	wb.Settings.CreateRemotePairCode(sh.App)
+	wb.Settings.RevokeRemoteDevice(sh.App, "dev-mobile-1")
+	wb.Settings.DisableRemotePairing(sh.App)
+	_ = wb.Settings.UninstallMcpHost(sh.App, protocol.McpHostIdClaude)
 	tester.Frame()
 
 	assertOpsContain(t, stub.CallOps(),
-		protocol.EndpointProviderUpdate,
-		protocol.EndpointProviderVerify,
-		protocol.EndpointConnectorLogin,
-		protocol.EndpointConnectorVerify,
-		protocol.EndpointConnectorChannelSet,
-		protocol.EndpointConnectorLogout,
-		protocol.EndpointGithubRefresh,
-		protocol.EndpointRemoteStatus,
-		protocol.EndpointRemoteEnable,
-		protocol.EndpointRemoteDisable,
-		protocol.EndpointRemotePairCreate,
-		protocol.EndpointRemoteDeviceRevoke,
-		protocol.EndpointRuntimeMcpUninstall,
+		protocol.OpProviderUpdate.ID(),
+		protocol.OpProviderVerify.ID(),
+		protocol.OpConnectorLogin.ID(),
+		protocol.OpConnectorVerify.ID(),
+		protocol.OpConnectorChannelSet.ID(),
+		protocol.OpConnectorLogout.ID(),
+		protocol.OpGithubRefresh.ID(),
+		protocol.OpRemoteStatus.ID(),
+		protocol.OpRemoteEnable.ID(),
+		protocol.OpRemoteDisable.ID(),
+		protocol.OpRemotePairCreate.ID(),
+		protocol.OpRemoteDeviceRevoke.ID(),
+		protocol.OpRuntimeMcpUninstall.ID(),
 	)
 }
 
 func TestChannelsAllRPCsWired(t *testing.T) {
 	wb, sh, stub := newSeededWorkbench(t)
-	sh.Navigate(string(shell.RouteChannels))
+	sh.Navigate(string(state.RouteChannels))
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
 	tester.Frame()
 
-	_ = wb.Channels.CreateChannel(sh, "release-ops", "Release coordination", "core-gateway")
-	_ = wb.Channels.UpdateChannel(sh, "general", "general", "Updated topic")
-	_ = wb.Channels.PreviewDeleteChannel(sh, "general")
-	_ = wb.Channels.DeleteChannel(sh, "general")
-	_ = wb.Channels.SetChannelArchived(sh, "general", true)
-	wb.Channels.OpenDirectChannel(sh, "orchestrator")
-	_ = wb.Channels.MarkChannelRead(sh, "general", 5)
-	_ = wb.Channels.MarkChannelUnread(sh, "general", 1)
-	_ = wb.Channels.SetChannelNotify(sh, "general", protocol.NotifyMentions)
-	wb.Channels.SendChannelMessage(sh, "general", "Hello live server", "")
-	_ = wb.Channels.UpdateChannelMessage(sh, "msg-1", "Edited text")
-	_ = wb.Channels.DeleteChannelMessage(sh, "msg-1")
-	_ = wb.Channels.SearchChannelMessages(sh, "general", "gateway")
-	_ = wb.Channels.LoadChannelPins(sh, "general")
-	_ = wb.Channels.SetMessagePinned(sh, "msg-1", true)
-	_ = wb.Channels.ToggleMessageReaction(sh, "msg-1", "👍", true)
-	_ = wb.Channels.CreateMessageThread(sh, "msg-1")
-	_ = wb.Channels.UploadChannelAttachment(sh, "spec.md", "text/markdown", []byte("# Spec"))
-	_ = wb.Channels.CreateChannelIssue(sh, "Channel follow-up", "core-gateway")
-	_ = wb.Channels.UpdateChannelCron(sh, "cron-1", false)
-	_ = wb.Channels.DeleteChannelCron(sh, "cron-1")
-	_ = wb.Channels.SaveMessageMemory(sh, "orchestrator", "Remember gateway timeout=150ms", "core-gateway")
-	_ = wb.Channels.SpeakChannelMessage(sh, "msg-1", "Read this aloud")
-	_ = wb.Channels.StopChannelSession(sh, "sess-1")
+	_ = wb.Channels.CreateChannel(sh.App, "release-ops", "Release coordination", "core-gateway")
+	_ = wb.Channels.UpdateChannel(sh.App, "general", "general", "Updated topic")
+	_ = wb.Channels.PreviewDeleteChannel(sh.App, "general")
+	_ = wb.Channels.DeleteChannel(sh.App, "general")
+	_ = wb.Channels.SetChannelArchived(sh.App, "general", true)
+	wb.Channels.OpenDirectChannel(sh.App, "orchestrator")
+	_ = wb.Channels.MarkChannelRead(sh.App, "general", 5)
+	_ = wb.Channels.MarkChannelUnread(sh.App, "general", 1)
+	_ = wb.Channels.SetChannelNotify(sh.App, "general", protocol.NotifyMentions)
+	wb.Channels.SendChannelMessage(sh.App, "general", "Hello live server", "")
+	_ = wb.Channels.UpdateChannelMessage(sh.App, "msg-1", "Edited text")
+	_ = wb.Channels.DeleteChannelMessage(sh.App, "msg-1")
+	_ = wb.Channels.SearchChannelMessages(sh.App, "general", "gateway")
+	_ = wb.Channels.LoadChannelPins(sh.App, "general")
+	_ = wb.Channels.SetMessagePinned(sh.App, "msg-1", true)
+	_ = wb.Channels.ToggleMessageReaction(sh.App, "msg-1", "👍", true)
+	_ = wb.Channels.CreateMessageThread(sh.App, "msg-1")
+	_ = wb.Channels.UploadChannelAttachment(sh.App, "spec.md", "text/markdown", []byte("# Spec"))
+	_ = wb.Channels.CreateChannelIssue(sh.App, "Channel follow-up", "core-gateway")
+	_ = wb.Channels.UpdateChannelCron(sh.App, "cron-1", false)
+	_ = wb.Channels.DeleteChannelCron(sh.App, "cron-1")
+	_ = wb.Channels.SaveMessageMemory(sh.App, "orchestrator", "Remember gateway timeout=150ms", "core-gateway")
+	_ = wb.Channels.SpeakChannelMessage(sh.App, "msg-1", "Read this aloud")
+	_ = wb.Channels.StopChannelSession(sh.App, "sess-1")
 	tester.Frame()
 
 	assertOpsContain(t, stub.CallOps(),
-		protocol.EndpointChannelCreate,
-		protocol.EndpointChannelUpdate,
-		protocol.EndpointChannelDelete,
-		protocol.EndpointChannelPreviewDelete,
-		protocol.EndpointChannelArchiveSet,
-		protocol.EndpointChannelDirectCreate,
-		protocol.EndpointChannelMarkRead,
-		protocol.EndpointChannelMarkUnread,
-		protocol.EndpointChannelNotifySet,
-		protocol.EndpointChannelMessageSend,
-		protocol.EndpointChannelMessageUpdate,
-		protocol.EndpointChannelMessageDelete,
-		protocol.EndpointChannelMessageSearch,
-		protocol.EndpointChannelPinList,
-		protocol.EndpointChannelPinSet,
-		protocol.EndpointChannelReactionSet,
-		protocol.EndpointChannelThreadCreate,
-		protocol.EndpointAttachmentCreate,
-		protocol.EndpointIssueCreate,
-		protocol.EndpointCronUpdate,
-		protocol.EndpointCronDelete,
-		protocol.EndpointMemoryCreate,
-		protocol.EndpointMediaSpeechCreate,
-		protocol.EndpointSessionStop,
+		protocol.OpChannelCreate.ID(),
+		protocol.OpChannelUpdate.ID(),
+		protocol.OpChannelDelete.ID(),
+		protocol.OpChannelPreviewDelete.ID(),
+		protocol.OpChannelArchiveSet.ID(),
+		protocol.OpChannelDirectCreate.ID(),
+		protocol.OpChannelMarkRead.ID(),
+		protocol.OpChannelMarkUnread.ID(),
+		protocol.OpChannelNotifySet.ID(),
+		protocol.OpChannelMessageSend.ID(),
+		protocol.OpChannelMessageUpdate.ID(),
+		protocol.OpChannelMessageDelete.ID(),
+		protocol.OpChannelMessageSearch.ID(),
+		protocol.OpChannelPinList.ID(),
+		protocol.OpChannelPinSet.ID(),
+		protocol.OpChannelReactionSet.ID(),
+		protocol.OpChannelThreadCreate.ID(),
+		protocol.OpAttachmentCreate.ID(),
+		protocol.OpIssueCreate.ID(),
+		protocol.OpCronUpdate.ID(),
+		protocol.OpCronDelete.ID(),
+		protocol.OpMemoryCreate.ID(),
+		protocol.OpMediaSpeechCreate.ID(),
+		protocol.OpSessionStop.ID(),
 	)
 }
 
@@ -193,7 +193,7 @@ func TestFarmLinksRealIssueAndReturns(t *testing.T) {
 	if err := sh.Bridge.AttachEmbedded(stub); err != nil {
 		t.Fatal(err)
 	}
-	sh.Navigate(string(shell.RouteFarm))
+	sh.Navigate(string(state.RouteFarm))
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
 	tester.Frame()
@@ -201,10 +201,10 @@ func TestFarmLinksRealIssueAndReturns(t *testing.T) {
 		t.Fatal(err)
 	}
 	tester.Frame()
-	if sh.Route != shell.RouteBoard || wb.Board.SelectedIssue() != issue.Id {
-		t.Fatalf("wrong issue %s %s", sh.Route, wb.Board.SelectedIssue())
+	if sh.CurrentRoute() != state.RouteBoard || wb.Board.SelectedIssue() != issue.Id {
+		t.Fatalf("wrong issue %s %s", sh.CurrentRoute(), wb.Board.SelectedIssue())
 	}
-	if !sh.ReturnToSource() || sh.Route != shell.RouteFarm {
+	if !sh.ReturnToSource() || sh.CurrentRoute() != state.RouteFarm {
 		t.Fatal("farm return missing")
 	}
 }

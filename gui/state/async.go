@@ -45,17 +45,6 @@ func (a *AsyncStatus) BeginLoad() bool {
 	return true
 }
 
-// BeginSave transitions into AsyncSaving and clears any stale error or notice text.
-func (a *AsyncStatus) BeginSave() bool {
-	if a.Phase == AsyncSaving {
-		return false
-	}
-	a.Phase = AsyncSaving
-	a.Err = ""
-	a.Notice = ""
-	return true
-}
-
 // Succeed settles an async load or mutation into AsyncReady, recording an optional user notice.
 func (a *AsyncStatus) Succeed(notice string) {
 	a.Phase = AsyncReady

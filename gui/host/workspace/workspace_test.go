@@ -87,47 +87,49 @@ func TestLayoutFromJSONDropsDuplicateIDsAndCorruptLegacyEntries(t *testing.T) {
 	}
 }
 
-func TestSQLiteStorePersistenceRoundTrip(t *testing.T) {
+func TestSQLiteAndMemStorePersistenceRoundTrip(t *testing.T) {
 	ctx := context.Background()
-	store, err := OpenInMemoryStore(ctx)
+	sqlStore, err := OpenInMemoryStore(ctx)
 	if err != nil {
 		t.Fatalf("OpenInMemoryStore: %v", err)
 	}
-	defer store.Close()
+	defer sqlStore.Close()
 
-	p1, err := store.AddProject(ctx, "/tmp/alpha")
-	if err != nil {
-		t.Fatalf("AddProject alpha: %v", err)
-	}
-	p2, err := store.AddProject(ctx, "/tmp/beta")
-	if err != nil {
-		t.Fatalf("AddProject beta: %v", err)
-	}
-	l := NewLayout()
-	l.OpenChatSession("sess_alpha", "antigravity", "/tmp/alpha", new("Alpha"))
-	if err := store.SetLayout(ctx, p1.ID, l.ToJSON()); err != nil {
-		t.Fatalf("SetLayout: %v", err)
-	}
-	raw, ok, err := store.Layout(ctx, p1.ID)
-	if err != nil || !ok {
-		t.Fatalf("Layout read failed: ok=%v err=%v", ok, err)
-	}
-	loaded, ok := LayoutFromJSON(raw)
-	if !ok || loaded.ActiveSessionKey() != "sess_alpha" {
-		t.Fatalf("unexpected loaded layout: %+v", loaded)
-	}
-	if err := SaveSetting(ctx, store, "ui.test", map[string]string{"k": "v"}); err != nil {
-		t.Fatalf("SaveSetting: %v", err)
-	}
-	got := LoadSetting[map[string]string](ctx, store, "ui.test")
-	if got["k"] != "v" {
-		t.Fatalf("LoadSetting mismatch: %+v", got)
-	}
-	if err := store.ReorderProjects(ctx, []ProjectID{p2.ID, p1.ID}); err != nil {
-		t.Fatalf("ReorderProjects: %v", err)
-	}
-	list, err := store.Projects(ctx)
-	if err != nil || len(list) != 2 || list[0].ID != p2.ID {
-		t.Fatalf("unexpected ordered projects: %+v (err=%v)", list, err)
+	for _, store := range []Persistence{sqlStore, NewMemStore()} {
+		p1, err := store.AddProject(ctx, "/tmp/alpha")
+		if err != nil {
+			t.Fatalf("AddProject alpha: %v", err)
+		}
+		p2, err := store.AddProject(ctx, "/tmp/beta")
+		if err != nil {
+			t.Fatalf("AddProject beta: %v", err)
+		}
+		l := NewLayout()
+		l.OpenChatSession("sess_alpha", "antigravity", "/tmp/alpha", new("Alpha"))
+		if err := store.SetLayout(ctx, p1.ID, l.ToJSON()); err != nil {
+			t.Fatalf("SetLayout: %v", err)
+		}
+		raw, ok, err := store.Layout(ctx, p1.ID)
+		if err != nil || !ok {
+			t.Fatalf("Layout read failed: ok=%v err=%v", ok, err)
+		}
+		loaded, ok := LayoutFromJSON(raw)
+		if !ok || loaded.ActiveSessionKey() != "sess_alpha" {
+			t.Fatalf("unexpected loaded layout: %+v", loaded)
+		}
+		if err := SaveSetting(ctx, store, "ui.test", map[string]string{"k": "v"}); err != nil {
+			t.Fatalf("SaveSetting: %v", err)
+		}
+		got := LoadSetting[map[string]string](ctx, store, "ui.test")
+		if got["k"] != "v" {
+			t.Fatalf("LoadSetting mismatch: %+v", got)
+		}
+		if err := store.ReorderProjects(ctx, []ProjectID{p2.ID, p1.ID}); err != nil {
+			t.Fatalf("ReorderProjects: %v", err)
+		}
+		list, err := store.Projects(ctx)
+		if err != nil || len(list) != 2 || list[0].ID != p2.ID {
+			t.Fatalf("unexpected ordered projects: %+v (err=%v)", list, err)
+		}
 	}
 }

@@ -50,19 +50,6 @@ type Template struct {
 	Parts []TemplatePart
 }
 
-// IsStatic reports whether template has no dynamic `${...}` expression parts.
-func (t *Template) IsStatic() bool {
-	if t == nil {
-		return true
-	}
-	for i := range t.Parts {
-		if t.Parts[i].IsExpr {
-			return false
-		}
-	}
-	return true
-}
-
 // ReferencedKeys returns the sorted list of free state variable names referenced by expr.
 func ReferencedKeys(expr *Expr) []string {
 	if expr == nil || len(expr.freeKeys) == 0 {

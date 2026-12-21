@@ -1,11 +1,10 @@
 package db
 
 import (
-	"cmp"
 	"context"
 	"database/sql"
 	"fmt"
-	"slices"
+	"sort"
 )
 
 const (
@@ -91,15 +90,6 @@ func NewSqlOutbox(pool *SqlPool) *SqlOutbox {
 	return &SqlOutbox{pool: pool, table: DefaultOutboxTable}
 }
 
-// NewSqlOutboxTable creates a SqlOutbox targeting a validated custom table name.
-func NewSqlOutboxTable(pool *SqlPool, table string) (*SqlOutbox, error) {
-	if err := validateOutboxTable(table); err != nil {
-		return nil, err
-	}
-	return &SqlOutbox{pool: pool, table: table}, nil
-}
-
-func (o *SqlOutbox) Table() string    { return o.table }
 func (o *SqlOutbox) Backend() Backend { return o.pool.Backend() }
 
 // EnsureSchema creates the outbox table and indexes if they do not exist.
@@ -199,8 +189,11 @@ func (o *SqlOutbox) ClaimWithLease(ctx context.Context, nowMs int64, limit int, 
 	if err != nil {
 		return nil, err
 	}
-	slices.SortFunc(items, func(a, b OutboxItem) int {
-		return cmp.Or(cmp.Compare(a.AvailableAt, b.AvailableAt), cmp.Compare(a.ID, b.ID))
+	sort.Slice(items, func(i, j int) bool {
+		if items[i].AvailableAt != items[j].AvailableAt {
+			return items[i].AvailableAt < items[j].AvailableAt
+		}
+		return items[i].ID < items[j].ID
 	})
 	return items, nil
 }
@@ -242,24 +235,13 @@ func (o *SqlOutbox) ClaimWithLeaseByTopic(ctx context.Context, topic string, now
 	if err != nil {
 		return nil, err
 	}
-	slices.SortFunc(items, func(a, b OutboxItem) int {
-		return cmp.Or(cmp.Compare(a.AvailableAt, b.AvailableAt), cmp.Compare(a.ID, b.ID))
+	sort.Slice(items, func(i, j int) bool {
+		if items[i].AvailableAt != items[j].AvailableAt {
+			return items[i].AvailableAt < items[j].AvailableAt
+		}
+		return items[i].ID < items[j].ID
 	})
 	return items, nil
-}
-
-// RecoverProcessing resets all in-flight processing rows back to pending (boot crash recovery).
-func (o *SqlOutbox) RecoverProcessing(ctx context.Context, nowMs int64) (int64, error) {
-	p1 := o.Backend().IndexedPlaceholder(1)
-	sqlStr := fmt.Sprintf(
-		`UPDATE "%s" SET status = '%s', available_at = %s, locked_until = NULL WHERE status = '%s'`,
-		o.table, OutboxStatusPending, p1, OutboxStatusProcessing,
-	)
-	res, err := o.pool.Writer().ExecVal(ctx, sqlStr, IntVal(nowMs))
-	if err != nil {
-		return 0, &OutboxError{Msg: "recover processing outbox items", Cause: err}
-	}
-	return res.RowsAffected()
 }
 
 // RecoverProcessingByTopic resets in-flight processing rows for topic back to pending on startup.
@@ -290,23 +272,6 @@ func (o *SqlOutbox) ReclaimExpiredLeases(ctx context.Context, nowMs int64) (int6
 		return 0, &OutboxError{Msg: "reclaim expired outbox leases", Cause: err}
 	}
 	return res.RowsAffected()
-}
-
-// NextPendingAt returns the earliest available_at among pending items, or nil if none.
-func (o *SqlOutbox) NextPendingAt(ctx context.Context) (*int64, error) {
-	sqlStr := fmt.Sprintf(
-		`SELECT available_at FROM "%s" WHERE status = '%s' ORDER BY available_at ASC, id ASC LIMIT 1`,
-		o.table, OutboxStatusPending,
-	)
-	var v int64
-	err := o.pool.Reader().QueryRowVal(ctx, sqlStr).Scan(&v)
-	if err == sql.ErrNoRows {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, &OutboxError{Msg: "query next pending outbox item", Cause: err}
-	}
-	return &v, nil
 }
 
 // Complete marks item id as done.
@@ -348,24 +313,6 @@ func (o *SqlOutbox) Fail(ctx context.Context, id int64, errMsg string) error {
 	return nil
 }
 
-// ListFailed lists up to limit dead-lettered items newest first.
-func (o *SqlOutbox) ListFailed(ctx context.Context, limit int) ([]OutboxItem, error) {
-	if limit <= 0 {
-		return nil, nil
-	}
-	p1 := o.Backend().IndexedPlaceholder(1)
-	sqlStr := fmt.Sprintf(
-		`SELECT %s FROM "%s" WHERE status = '%s' ORDER BY id DESC LIMIT %s`,
-		outboxSelectCols, o.table, OutboxStatusFailed, p1,
-	)
-	rows, err := o.pool.Reader().QueryVal(ctx, sqlStr, IntVal(int64(limit)))
-	if err != nil {
-		return nil, &OutboxError{Msg: "list failed outbox items", Cause: err}
-	}
-	defer rows.Close()
-	return scanOutboxRows(rows)
-}
-
 // CountFailed returns the count of dead-lettered items.
 func (o *SqlOutbox) CountFailed(ctx context.Context) (int64, error) {
 	sqlStr := fmt.Sprintf(`SELECT COUNT(*) FROM "%s" WHERE status = '%s'`, o.table, OutboxStatusFailed)
@@ -390,21 +337,6 @@ func (o *SqlOutbox) ReplayFailed(ctx context.Context, id int64, nowMs int64) (bo
 	}
 	aff, err := res.RowsAffected()
 	return aff > 0, err
-}
-
-// ReplayAllFailed requeues all failed items to pending.
-func (o *SqlOutbox) ReplayAllFailed(ctx context.Context, nowMs int64) (int64, error) {
-	p1 := o.Backend().IndexedPlaceholder(1)
-	sqlStr := fmt.Sprintf(
-		`UPDATE "%s" SET status = '%s', attempts = 0, available_at = %s, last_error = NULL, locked_until = NULL `+
-			`WHERE status = '%s'`,
-		o.table, OutboxStatusPending, p1, OutboxStatusFailed,
-	)
-	res, err := o.pool.Writer().ExecVal(ctx, sqlStr, IntVal(nowMs))
-	if err != nil {
-		return 0, &OutboxError{Msg: "replay all failed outbox items", Cause: err}
-	}
-	return res.RowsAffected()
 }
 
 // PruneDoneBatch deletes up to limit completed items created before beforeMs.

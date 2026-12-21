@@ -13,7 +13,8 @@ import (
 
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	pagesboard "vibevalley.dev/vibevalley/gui/pages/board"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
@@ -47,10 +48,10 @@ func (st *stubInProc) Call(_ context.Context, op string, payload json.RawMessage
 		}
 		return reply, err
 	}
-	if op == protocol.EndpointChannelThreadCreate.Op() {
+	if op == protocol.OpChannelThreadCreate.Op() {
 		return bridge.CallReply{Seq: seq, Payload: json.RawMessage(`"thread-answered"`)}, nil
 	}
-	if op == protocol.EndpointConnectorOutboxClear.Op() {
+	if op == protocol.OpConnectorOutboxClear.Op() {
 		var input protocol.ConnectorOutboxClearInput
 		_ = json.Unmarshal(payload, &input)
 		resp, _ := json.Marshal(protocol.ConnectorOutboxClearResult{Id: input.Id})
@@ -77,7 +78,7 @@ func (st *stubInProc) CallOps() []string {
 	return out
 }
 
-func newSeededWorkbench(t *testing.T) (*Workbench, *shell.Shell, *stubInProc) {
+func newSeededWorkbench(t *testing.T) (*Workbench, *Shell, *stubInProc) {
 	t.Helper()
 	repo := "vibevalley"
 	agent := "laozhou"
@@ -101,7 +102,7 @@ func newSeededWorkbench(t *testing.T) (*Workbench, *shell.Shell, *stubInProc) {
 	iss2.Repo = &repo
 
 	unread := int64(2)
-	generalMembers := []string{"user:self", "agent:laozhou"}
+	chMembers := []string{"agent:vivian"}
 	chGeneral := protocol.Channel{
 		Id:          "general",
 		Type:        protocol.ChannelTypeChannel,
@@ -110,9 +111,9 @@ func newSeededWorkbench(t *testing.T) (*Workbench, *shell.Shell, *stubInProc) {
 		Title:       "general",
 		Description: "Main engineering room",
 		Repo:        &repo,
-		Members:     &generalMembers,
+		Members:     &chMembers,
 		Unread:      &unread,
-		Last:        &protocol.ChannelLast{Name: "老周", Text: "Ready for release check", At: 1_700_000_020_000},
+		Last:        &protocol.ChannelLast{Name: "Orchestrator", Text: "Ready for release check", At: 1_700_000_020_000},
 	}
 	archivedAt := int64(1_699_000_000_000)
 	chOld := protocol.Channel{
@@ -207,7 +208,8 @@ func newSeededWorkbench(t *testing.T) (*Workbench, *shell.Shell, *stubInProc) {
 	if err := b.AttachEmbedded(stub); err != nil {
 		t.Fatalf("AttachEmbedded: %v", err)
 	}
-	sh := shell.NewShell(b, platform.NewHost(), true)
+	sh := NewShell(b, platform.NewHost(), true)
+	b.SetOnWakeSlice(sh.Store.SyncSignalsFromBridge)
 	wb := NewWorkbench()
 	wb.Bind(sh)
 	return wb, sh, stub
@@ -215,7 +217,7 @@ func newSeededWorkbench(t *testing.T) (*Workbench, *shell.Shell, *stubInProc) {
 
 func TestBoardKanbanDragFSMScheduleAndDetail(t *testing.T) {
 	wb, sh, stub := newSeededWorkbench(t)
-	sh.Navigate(string(shell.RouteBoard))
+	sh.Navigate(string(state.RouteBoard))
 
 	tester := myui.NewTester(sh.View, 1280, 800)
 	defer tester.Close()
@@ -273,17 +275,17 @@ func TestBoardKanbanDragFSMScheduleAndDetail(t *testing.T) {
 	}
 
 	// Explicit Kanban Drag FSM: DragIdle -> DragDragging -> DragDropTarget -> Drop (optimistic RPC).
-	if wb.Board.Drag.Phase != DragIdle {
+	if wb.Board.Drag.Phase != pagesboard.DragIdle {
 		t.Fatalf("expected DragIdle initially, got %d", wb.Board.Drag.Phase)
 	}
-	wb.Board.BeginIssueDrag(sh, "iss-1", protocol.IssueStatusTodo)
+	wb.Board.BeginIssueDrag(sh.App, "iss-1", protocol.IssueStatusTodo)
 	tester.Frame()
-	if wb.Board.Drag.Phase != DragDragging || wb.Board.Drag.IssueID != "iss-1" {
+	if wb.Board.Drag.Phase != pagesboard.DragDragging || wb.Board.Drag.IssueID != "iss-1" {
 		t.Fatalf("expected DragDragging for iss-1, got %+v", wb.Board.Drag)
 	}
-	wb.Board.HoverIssueDrag(sh, protocol.IssueStatusInReview)
+	wb.Board.HoverIssueDrag(sh.App, protocol.IssueStatusInReview)
 	tester.Frame()
-	if wb.Board.Drag.Phase != DragDropTarget || wb.Board.Drag.HoverStatus != protocol.IssueStatusInReview {
+	if wb.Board.Drag.Phase != pagesboard.DragDropTarget || wb.Board.Drag.HoverStatus != protocol.IssueStatusInReview {
 		t.Fatalf("expected DragDropTarget on in_review, got %+v", wb.Board.Drag)
 	}
 	if _, ok := tester.Find("drop-placeholder-in_review"); !ok {
@@ -295,14 +297,14 @@ func TestBoardKanbanDragFSMScheduleAndDetail(t *testing.T) {
 	if cardDuringDrag, ok := tester.Find("#101 Implement native Kanban"); ok && cardDuringDrag.W != cardWBefore {
 		t.Fatalf("card width changed during drag: got %v, want fixed %v", cardDuringDrag.W, cardWBefore)
 	}
-	wb.Board.DropIssueDrag(sh, protocol.IssueStatusInReview)
+	wb.Board.DropIssueDrag(sh.App, protocol.IssueStatusInReview)
 	tester.Frame()
-	if wb.Board.Drag.Phase != DragIdle {
+	if wb.Board.Drag.Phase != pagesboard.DragIdle {
 		t.Fatalf("expected DragIdle after drop, got %+v", wb.Board.Drag)
 	}
 	ops := stub.CallOps()
-	if len(ops) == 0 || ops[0] != protocol.EndpointIssueStatusUpdate.Op() {
-		t.Fatalf("expected optimistic %s RPC call, got %v", protocol.EndpointIssueStatusUpdate.Op(), ops)
+	if len(ops) == 0 || ops[0] != protocol.OpIssueStatusUpdate.Op() {
+		t.Fatalf("expected optimistic %s RPC call, got %v", protocol.OpIssueStatusUpdate.Op(), ops)
 	}
 
 	// Switch to Schedule timeline mode via header button.
@@ -317,7 +319,7 @@ func TestBoardKanbanDragFSMScheduleAndDetail(t *testing.T) {
 
 func TestChannelsComposerOptimisticSendAndNoteCardNav(t *testing.T) {
 	wb, sh, stub := newSeededWorkbench(t)
-	sh.Navigate(string(shell.RouteChannels))
+	sh.Navigate(string(state.RouteChannels))
 
 	tester := myui.NewTester(sh.View, 1280, 800)
 	defer tester.Close()
@@ -325,7 +327,7 @@ func TestChannelsComposerOptimisticSendAndNoteCardNav(t *testing.T) {
 
 	// Set draft + attach a NoteCard, then click Send.
 	wb.Channels.ChannelDraft.Set("Shipping native Go composer")
-	wb.Channels.SetPendingChannelNoteCard(sh, "note-oauth")
+	wb.Channels.SetPendingChannelNoteCard(sh.App, "note-oauth")
 	tester.Frame()
 
 	if err := tester.Click("Send"); err != nil {
@@ -338,8 +340,8 @@ func TestChannelsComposerOptimisticSendAndNoteCardNav(t *testing.T) {
 		t.Fatalf("expected 1 optimistic local message with NoteCard, got %+v", msgs)
 	}
 	ops := stub.CallOps()
-	if !slices.Contains(ops, protocol.EndpointChannelMessageSend.Op()) {
-		t.Fatalf("expected %s optimistic RPC, got %v", protocol.EndpointChannelMessageSend.Op(), ops)
+	if !slices.Contains(ops, protocol.OpChannelMessageSend.Op()) {
+		t.Fatalf("expected %s optimistic RPC, got %v", protocol.OpChannelMessageSend.Op(), ops)
 	}
 
 	// Click embedded NoteCard -> navigates to /notes/note-oauth.
@@ -347,14 +349,14 @@ func TestChannelsComposerOptimisticSendAndNoteCardNav(t *testing.T) {
 		t.Fatalf("click NoteCard: %v", err)
 	}
 	tester.Frame()
-	if sh.Route != shell.RouteNotes || wb.Notes.SelectedNoteID.Peek() != "note-oauth" {
-		t.Fatalf("expected RouteNotes after clicking NoteCard, got %s", sh.Route)
+	if sh.CurrentRoute() != state.RouteNotes || wb.Notes.SelectedNoteID.Peek() != "note-oauth" {
+		t.Fatalf("expected RouteNotes after clicking NoteCard, got %s", sh.CurrentRoute())
 	}
 }
 
 func TestInboxFiltersBatchActionsVoiceBarAndNavigation(t *testing.T) {
 	wb, sh, stub := newSeededWorkbench(t)
-	sh.Navigate(string(shell.RouteInbox))
+	sh.Navigate(string(state.RouteInbox))
 
 	tester := myui.NewTester(sh.View, 1280, 800)
 	defer tester.Close()
@@ -401,12 +403,12 @@ func TestInboxFiltersBatchActionsVoiceBarAndNavigation(t *testing.T) {
 		t.Fatalf("click inbox item inb-2: %v", err)
 	}
 	tester.Frame()
-	if sh.Route != shell.RouteBoard || wb.Board.SelectedIssue() != "iss-1" {
-		t.Fatalf("expected RouteBoard + SelectedIssueID=iss-1, got route=%s issue=%q", sh.Route, wb.Board.SelectedIssue())
+	if sh.CurrentRoute() != state.RouteBoard || wb.Board.SelectedIssue() != "iss-1" {
+		t.Fatalf("expected RouteBoard + SelectedIssueID=iss-1, got route=%s issue=%q", sh.CurrentRoute(), wb.Board.SelectedIssue())
 	}
 
 	// Navigate back to Inbox and run batch Mark All Read + Archive All.
-	sh.Navigate(string(shell.RouteInbox))
+	sh.Navigate(string(state.RouteInbox))
 	tester.Frame()
 	if err := tester.Click("Mark All Read"); err != nil {
 		t.Fatalf("click Mark All Read: %v", err)
@@ -419,8 +421,8 @@ func TestInboxFiltersBatchActionsVoiceBarAndNavigation(t *testing.T) {
 		t.Fatalf("click Archive All: %v", err)
 	}
 	tester.Frame()
-	if !wb.Inbox.Archived["inb-1"] || !wb.Inbox.Archived["inb-2"] {
-		t.Fatalf("expected all inbox items archived, got %+v", wb.Inbox.Archived)
+	if !sh.IsInboxArchived("inb-1") || !sh.IsInboxArchived("inb-2") {
+		t.Fatalf("expected all inbox items archived, got %+v", sh.ArchivedInboxSnapshot())
 	}
 	if slices.Contains(stub.CallOps(), "inbox.markRead") {
 		t.Fatal("local inbox triage attempted an unsupported RPC")
@@ -431,7 +433,6 @@ func TestBoardAllModesAndChannelsRichTimelineVisualParity(t *testing.T) {
 	baseTs := int64(1765153560000)
 	pinAt := baseTs + 60000
 	unreadOne := int64(1)
-	archMembers := []string{"user:self", "agent:shenkuo"}
 	repo := "core-gateway"
 
 	iss4 := protocol.NewIssue("iss-4", 4, "网关 OAuth2 PKCE 令牌轮换与多租户限流改造", baseTs)
@@ -529,7 +530,7 @@ func TestBoardAllModesAndChannelsRichTimelineVisualParity(t *testing.T) {
 					{
 						Id: "backend-arch", Type: protocol.ChannelTypeChannel, Default: true,
 						Title: "backend-arch", Description: "网关 OAuth2 PKCE、PostgreSQL 连接池、Outbox 性能与上线评审",
-						Repo: &repo, Members: &archMembers,
+						Repo: &repo, Members: &[]string{"agent:vivian"},
 						Last: &protocol.ChannelLast{Name: "你", Text: "做了「本周版本封板与行政采购周会纪要」", At: baseTs + 90000},
 					},
 					{
@@ -552,7 +553,7 @@ func TestBoardAllModesAndChannelsRichTimelineVisualParity(t *testing.T) {
 		},
 	})
 
-	sh := shell.NewDefaultShell(b, platform.NewHost())
+	sh := NewDefaultShell(b, platform.NewHost())
 	sh.OpeningVisible = false
 	wb := NewWorkbench()
 	wb.Bind(sh)
@@ -561,7 +562,7 @@ func TestBoardAllModesAndChannelsRichTimelineVisualParity(t *testing.T) {
 	defer tester.Close()
 
 	// Exercise all 4 Board modes (kanban, list, schedule, calendar) + filter bar + dark mode.
-	sh.Navigate(string(shell.RouteBoard))
+	sh.Navigate(string(state.RouteBoard))
 	tester.Frame()
 	for _, btn := range []string{locales.CommonList(), locales.CommonCalendar(), locales.BoardSchedule(), locales.CommonBoard(), locales.BoardFilter(), locales.BoardDisplay()} {
 		if err := tester.Click(btn); err != nil {
@@ -571,19 +572,19 @@ func TestBoardAllModesAndChannelsRichTimelineVisualParity(t *testing.T) {
 	}
 
 	// Render Channels rich timeline in Warm Light and Board in Warm Dark for optional visual review.
-	sh.Navigate(string(shell.RouteChannels))
+	sh.Navigate(string(state.RouteChannels))
 	tester.Frame()
 	if err := tester.Click("NoteCard note-weekly-rec"); err != nil {
 		t.Fatalf("click rich NoteCard: %v", err)
 	}
 	tester.Frame()
-	if sh.Route != shell.RouteNotes || wb.Notes.SelectedNoteID.Peek() != "note-weekly-rec" {
-		t.Fatalf("expected RouteNotes, got %s", sh.Route)
+	if sh.CurrentRoute() != state.RouteNotes || wb.Notes.SelectedNoteID.Peek() != "note-weekly-rec" {
+		t.Fatalf("expected RouteNotes, got %s", sh.CurrentRoute())
 	}
 
 	if outDir := os.Getenv("VV_ACCEPT_SHOTS_DIR"); outDir != "" {
 		_ = os.MkdirAll(outDir, 0o755)
-		sh.Navigate(string(shell.RouteChannels))
+		sh.Navigate(string(state.RouteChannels))
 		tester.Frame()
 		var buf bytes.Buffer
 		if err := png.Encode(&buf, tester.Image()); err == nil {
@@ -591,9 +592,9 @@ func TestBoardAllModesAndChannelsRichTimelineVisualParity(t *testing.T) {
 		}
 
 		sh.SetTheme("dark")
-		sh.Navigate(string(shell.RouteBoard))
+		sh.Navigate(string(state.RouteBoard))
 		wb.Board.SetDisplayOptions(false, false)
-		sh.MarkDirty()
+		sh.Bump()
 		tester.Frame()
 		buf.Reset()
 		if err := png.Encode(&buf, tester.Image()); err == nil {

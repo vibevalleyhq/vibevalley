@@ -1,6 +1,9 @@
 package protocol
 
-import "fmt"
+import (
+	"encoding/json"
+	"fmt"
+)
 
 type PlayAction struct {
 	At     int64         `json:"at"`
@@ -27,7 +30,12 @@ type SessionPlay struct {
 
 func (p SessionPlay) MarshalJSON() ([]byte, error) {
 	type alias SessionPlay
-	return MarshalNonNilContainers(alias(p))
+	cp := alias(p)
+	cp.Counts = NonNilMap(cp.Counts)
+	cp.Files = NonNilSlice(cp.Files)
+	cp.Commands = NonNilSlice(cp.Commands)
+	cp.History = NonNilSlice(cp.History)
+	return json.Marshal(cp)
 }
 
 type SessionPlayView struct {
@@ -42,7 +50,12 @@ type SessionPlayView struct {
 
 func (p SessionPlayView) MarshalJSON() ([]byte, error) {
 	type alias SessionPlayView
-	return MarshalNonNilContainers(alias(p))
+	cp := alias(p)
+	cp.Counts = NonNilMap(cp.Counts)
+	cp.Files = NonNilSlice(cp.Files)
+	cp.Commands = NonNilSlice(cp.Commands)
+	cp.History = NonNilSlice(cp.History)
+	return json.Marshal(cp)
 }
 
 type CommitCount struct {
@@ -52,7 +65,9 @@ type CommitCount struct {
 
 func (c CommitCount) MarshalJSON() ([]byte, error) {
 	type alias CommitCount
-	return MarshalNonNilSlices(alias(c))
+	cp := alias(c)
+	cp.Repos = NonNilSlice(cp.Repos)
+	return json.Marshal(cp)
 }
 
 type Unlock struct {
@@ -154,7 +169,9 @@ type DailyTaskBoard struct {
 
 func (b DailyTaskBoard) MarshalJSON() ([]byte, error) {
 	type alias DailyTaskBoard
-	return MarshalNonNilSlices(alias(b))
+	cp := alias(b)
+	cp.Tasks = NonNilSlice(cp.Tasks)
+	return json.Marshal(cp)
 }
 
 type FarmShopView struct {
@@ -165,7 +182,9 @@ type FarmShopView struct {
 
 func (v FarmShopView) MarshalJSON() ([]byte, error) {
 	type alias FarmShopView
-	return MarshalNonNilSlices(alias(v))
+	cp := alias(v)
+	cp.Items = NonNilSlice(cp.Items)
+	return json.Marshal(cp)
 }
 
 type ShopPurchaseRequest struct {
@@ -187,7 +206,11 @@ type Progress struct {
 
 func (p Progress) MarshalJSON() ([]byte, error) {
 	type alias Progress
-	return MarshalNonNilContainers(alias(p))
+	cp := alias(p)
+	cp.Counts = NonNilMap(cp.Counts)
+	cp.Unlocked = NonNilSlice(cp.Unlocked)
+	cp.Agents = NonNilMap(cp.Agents)
+	return json.Marshal(cp)
 }
 
 type ProgressNews struct {
@@ -198,7 +221,9 @@ type ProgressNews struct {
 
 func (n ProgressNews) MarshalJSON() ([]byte, error) {
 	type alias ProgressNews
-	return MarshalNonNilSlices(alias(n))
+	cp := alias(n)
+	cp.Unlocked = NonNilSlice(cp.Unlocked)
+	return json.Marshal(cp)
 }
 
 type FarmLevel struct {
@@ -283,7 +308,10 @@ type FarmView struct {
 
 func (v FarmView) MarshalJSON() ([]byte, error) {
 	type alias FarmView
-	return MarshalNonNilContainers(alias(v))
+	cp := alias(v)
+	cp.Plots = NonNilMap(cp.Plots)
+	cp.Plays = NonNilMap(cp.Plays)
+	return json.Marshal(cp)
 }
 
 type FarmFrame struct {
@@ -295,7 +323,9 @@ type FarmFrame struct {
 
 func (f FarmFrame) MarshalJSON() ([]byte, error) {
 	type alias FarmFrame
-	return MarshalNonNilSlices(alias(f))
+	cp := alias(f)
+	cp.Effects = NonNilSlice(cp.Effects)
+	return json.Marshal(cp)
 }
 
 type GameEffectReward struct {

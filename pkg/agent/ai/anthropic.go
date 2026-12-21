@@ -40,14 +40,6 @@ func (c *AnthropicClient) WithRetry(policy RetryPolicy) *AnthropicClient {
 	return c
 }
 
-// WithHTTPClient overrides the HTTP client and returns c for chaining.
-func (c *AnthropicClient) WithHTTPClient(client *http.Client) *AnthropicClient {
-	if client != nil {
-		c.base.Client = client
-	}
-	return c
-}
-
 func (c *AnthropicClient) messagesURL() string {
 	if c.base.BaseURL == anthropicOfficialBase {
 		return c.base.BaseURL + "/v1/messages"
@@ -352,138 +344,120 @@ func (f *anthropicSseFold) pushEvent(ev SseEvent, on func(Delta)) (bool, error) 
 
 	switch eventType {
 	case "error":
-		return false, NewModelError(anthropicStreamErrorMessage(chunk))
+		msg := "anthropic stream error"
+		if chunk.Error != nil && chunk.Error.Message != "" {
+			msg = chunk.Error.Message
+		} else if len(chunk.Message) > 0 {
+			var strMsg string
+			if err := json.Unmarshal(chunk.Message, &strMsg); err == nil && strMsg != "" {
+				msg = strMsg
+			}
+		}
+		return false, NewModelError(msg)
+
 	case "message_start":
-		applyAnthropicMessageStart(f, chunk.Message)
+		if len(chunk.Message) > 0 {
+			var payload anthropicMessageStartPayload
+			if err := json.Unmarshal(chunk.Message, &payload); err == nil && payload.Usage != nil {
+				u := payload.Usage
+				f.usage.CacheRead = u.CacheReadInputTokens
+				f.usage.Input = u.InputTokens + u.CacheReadInputTokens + u.CacheCreationInputTokens
+				if u.OutputTokens != nil {
+					f.usage.Output = *u.OutputTokens
+				}
+			}
+		}
+
 	case "content_block_start":
-		applyAnthropicBlockStart(f, chunk.Index, chunk.ContentBlock, on)
+		if chunk.ContentBlock == nil {
+			return false, nil
+		}
+		block := chunk.ContentBlock
+		switch block.Type {
+		case "tool_use":
+			callIdx := len(f.calls)
+			if isNonEmptyJSONObject(block.Input) {
+				f.initialInputs[callIdx] = strings.TrimSpace(string(block.Input))
+			}
+			f.calls = append(f.calls, ToolCall{
+				ID:   block.ID,
+				Name: block.Name,
+			})
+			f.blockToCall[chunk.Index] = callIdx
+		case "thinking":
+			if block.Thinking != "" {
+				f.reasoning.WriteString(block.Thinking)
+				if on != nil {
+					on(ReasoningDelta(block.Thinking))
+				}
+			}
+		case "text":
+			if block.Text != "" {
+				f.text.WriteString(block.Text)
+				if on != nil {
+					on(TextDelta(block.Text))
+				}
+			}
+		}
+
 	case "content_block_delta":
-		applyAnthropicBlockDelta(f, chunk.Index, chunk.Delta, on)
+		if chunk.Delta == nil {
+			return false, nil
+		}
+		d := chunk.Delta
+		switch d.Type {
+		case "text_delta":
+			if d.Text != "" {
+				f.text.WriteString(d.Text)
+				if on != nil {
+					on(TextDelta(d.Text))
+				}
+			}
+		case "thinking_delta":
+			if d.Thinking != "" {
+				f.reasoning.WriteString(d.Thinking)
+				if on != nil {
+					on(ReasoningDelta(d.Thinking))
+				}
+			}
+		case "input_json_delta":
+			if d.PartialJSON != "" {
+				var target *ToolCall
+				if callIdx, ok := f.blockToCall[chunk.Index]; ok && callIdx >= 0 && callIdx < len(f.calls) {
+					target = &f.calls[callIdx]
+				} else if len(f.calls) > 0 {
+					target = &f.calls[len(f.calls)-1]
+				}
+				if target != nil {
+					target.Arguments += d.PartialJSON
+				}
+			}
+		}
+
 	case "message_delta":
-		applyAnthropicMessageDelta(f, chunk)
+		if chunk.Delta != nil && chunk.Delta.StopReason != nil && *chunk.Delta.StopReason != "" {
+			var reason FinishReason
+			switch *chunk.Delta.StopReason {
+			case "end_turn", "stop_sequence":
+				reason = StopReason()
+			case "tool_use":
+				reason = ToolCallsReason()
+			case "max_tokens":
+				reason = LengthReason()
+			default:
+				reason = OtherReason(*chunk.Delta.StopReason)
+			}
+			f.finishReason = &reason
+		}
+		if chunk.Usage != nil && chunk.Usage.OutputTokens != nil {
+			f.usage.Output = *chunk.Usage.OutputTokens
+		}
+
 	case "message_stop":
 		return true, nil
 	}
 
 	return false, nil
-}
-
-func anthropicStreamErrorMessage(chunk anthropicEventEnvelope) string {
-	if chunk.Error != nil && chunk.Error.Message != "" {
-		return chunk.Error.Message
-	}
-	if len(chunk.Message) > 0 {
-		var strMsg string
-		if err := json.Unmarshal(chunk.Message, &strMsg); err == nil && strMsg != "" {
-			return strMsg
-		}
-	}
-	return "anthropic stream error"
-}
-
-func applyAnthropicMessageStart(f *anthropicSseFold, raw json.RawMessage) {
-	if len(raw) == 0 {
-		return
-	}
-	var payload anthropicMessageStartPayload
-	if err := json.Unmarshal(raw, &payload); err != nil || payload.Usage == nil {
-		return
-	}
-	u := payload.Usage
-	f.usage.CacheRead = u.CacheReadInputTokens
-	f.usage.Input = u.InputTokens + u.CacheReadInputTokens + u.CacheCreationInputTokens
-	if u.OutputTokens != nil {
-		f.usage.Output = *u.OutputTokens
-	}
-}
-
-func applyAnthropicBlockStart(f *anthropicSseFold, index int, block *anthropicContentBlockWire, on func(Delta)) {
-	if block == nil {
-		return
-	}
-	switch block.Type {
-	case "tool_use":
-		callIdx := len(f.calls)
-		if isNonEmptyJSONObject(block.Input) {
-			f.initialInputs[callIdx] = strings.TrimSpace(string(block.Input))
-		}
-		f.calls = append(f.calls, ToolCall{ID: block.ID, Name: block.Name})
-		f.blockToCall[index] = callIdx
-	case "thinking":
-		emitAnthropicReasoning(f, block.Thinking, on)
-	case "text":
-		emitAnthropicText(f, block.Text, on)
-	}
-}
-
-func applyAnthropicBlockDelta(f *anthropicSseFold, index int, d *anthropicDeltaWire, on func(Delta)) {
-	if d == nil {
-		return
-	}
-	switch d.Type {
-	case "text_delta":
-		emitAnthropicText(f, d.Text, on)
-	case "thinking_delta":
-		emitAnthropicReasoning(f, d.Thinking, on)
-	case "input_json_delta":
-		appendAnthropicToolInput(f, index, d.PartialJSON)
-	}
-}
-
-func emitAnthropicText(f *anthropicSseFold, text string, on func(Delta)) {
-	if text == "" {
-		return
-	}
-	f.text.WriteString(text)
-	if on != nil {
-		on(TextDelta(text))
-	}
-}
-
-func emitAnthropicReasoning(f *anthropicSseFold, thinking string, on func(Delta)) {
-	if thinking == "" {
-		return
-	}
-	f.reasoning.WriteString(thinking)
-	if on != nil {
-		on(ReasoningDelta(thinking))
-	}
-}
-
-func appendAnthropicToolInput(f *anthropicSseFold, index int, partial string) {
-	if partial == "" {
-		return
-	}
-	if callIdx, ok := f.blockToCall[index]; ok && callIdx >= 0 && callIdx < len(f.calls) {
-		f.calls[callIdx].Arguments += partial
-		return
-	}
-	if len(f.calls) > 0 {
-		f.calls[len(f.calls)-1].Arguments += partial
-	}
-}
-
-func applyAnthropicMessageDelta(f *anthropicSseFold, chunk anthropicEventEnvelope) {
-	if chunk.Delta != nil && chunk.Delta.StopReason != nil && *chunk.Delta.StopReason != "" {
-		reason := mapAnthropicStopReason(*chunk.Delta.StopReason)
-		f.finishReason = &reason
-	}
-	if chunk.Usage != nil && chunk.Usage.OutputTokens != nil {
-		f.usage.Output = *chunk.Usage.OutputTokens
-	}
-}
-
-func mapAnthropicStopReason(raw string) FinishReason {
-	switch raw {
-	case "end_turn", "stop_sequence":
-		return StopReason()
-	case "tool_use":
-		return ToolCallsReason()
-	case "max_tokens":
-		return LengthReason()
-	default:
-		return OtherReason(raw)
-	}
 }
 
 func isNonEmptyJSONObject(raw json.RawMessage) bool {

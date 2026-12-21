@@ -74,6 +74,34 @@ LEFT JOIN note AS n ON n.id = i.body_note_id
 WHERE i.closed_at IS NULL
 ORDER BY i.number ASC;
 
+-- name: IssueListFiltered :many
+SELECT
+    i.id, i.number, i.title, i.repo, i.machine_id, i.priority, i.status, i.rank, i.deliver, i.parent,
+    i.created_at, i.queued_at, i.closed_at, i.reviewed_at, i.canceled, i.delivered,
+    i.mandate, i.constraints, i.conflict, i.last_run, i.answer, i.delivery_evidence,
+    i.blocked_by, i.findings, i.questions, i.assignments, i.attachments, i.tags_json,
+    i.start_at, i.due_at, i.owner, i.body_note_id, i.auto_review, i.refining,
+    i.acceptance_note_id, i.acceptance, i.revision,
+    n.preview_json AS note_preview
+FROM issue AS i
+LEFT JOIN note AS n ON n.id = i.body_note_id
+WHERE (sqlc.arg('include_closed') <> 0 OR (i.closed_at IS NULL AND i.status NOT IN ('done', 'canceled')))
+  AND (sqlc.arg('has_status') = 0 OR i.status = sqlc.arg('status'))
+  AND (sqlc.arg('has_repo') = 0 OR i.repo = sqlc.arg('repo'))
+  AND (sqlc.arg('has_tag') = 0 OR INSTR(i.tags_json, sqlc.arg('tag_token')) > 0)
+  AND (sqlc.arg('has_text') = 0 OR (
+      INSTR(LOWER(i.title), sqlc.arg('text_lower')) > 0
+      OR INSTR(LOWER(
+          CASE json_extract(n.preview_json, '$._tag')
+              WHEN 'doc' THEN COALESCE(NULLIF(json_extract(n.preview_json, '$.excerpt'), ''), json_extract(n.preview_json, '$.heading'), '')
+              WHEN 'media' THEN COALESCE(json_extract(n.preview_json, '$.caption'), '')
+              ELSE ''
+          END
+      ), sqlc.arg('text_lower')) > 0
+  ))
+ORDER BY i.created_at DESC, i.id DESC
+LIMIT sqlc.arg('limit_n');
+
 -- name: IssueListClosedTopLevel :many
 SELECT
     i.id, i.number, i.title, i.repo, i.machine_id, i.priority, i.status, i.rank, i.deliver, i.parent,
@@ -114,20 +142,6 @@ SELECT
 FROM issue AS i
 LEFT JOIN note AS n ON n.id = i.body_note_id
 WHERE i.id IN (sqlc.slice('ids'));
-
--- name: IssueListByParents :many
-SELECT
-    i.id, i.number, i.title, i.repo, i.machine_id, i.priority, i.status, i.rank, i.deliver, i.parent,
-    i.created_at, i.queued_at, i.closed_at, i.reviewed_at, i.canceled, i.delivered,
-    i.mandate, i.constraints, i.conflict, i.last_run, i.answer, i.delivery_evidence,
-    i.blocked_by, i.findings, i.questions, i.assignments, i.attachments, i.tags_json,
-    i.start_at, i.due_at, i.owner, i.body_note_id, i.auto_review, i.refining,
-    i.acceptance_note_id, i.acceptance, i.revision,
-    n.preview_json AS note_preview
-FROM issue AS i
-LEFT JOIN note AS n ON n.id = i.body_note_id
-WHERE i.parent IN (sqlc.slice('parents'))
-ORDER BY i.number ASC;
 
 -- name: IssueFindByBodyNoteID :one
 SELECT
@@ -268,24 +282,8 @@ UPDATE issue
 SET acceptance = ?
 WHERE acceptance_note_id = ?;
 
--- name: IssueCountReferencingBodyNote :one
-SELECT COUNT(*)
-FROM issue
-WHERE body_note_id = ?;
-
 -- name: IssueDelete :exec
 DELETE FROM issue
-WHERE id = ?;
-
--- name: IssueGetAutoReview :one
-SELECT auto_review
-FROM issue
-WHERE id = ?
-LIMIT 1;
-
--- name: IssueSetAutoReview :exec
-UPDATE issue
-SET auto_review = ?
 WHERE id = ?;
 
 -- Issue comments
@@ -332,11 +330,6 @@ WHERE id = ? AND issue_id = ?;
 DELETE FROM issue_comment
 WHERE issue_id = ?;
 
--- name: IssueCountComments :one
-SELECT COUNT(*)
-FROM issue_comment
-WHERE issue_id = ?;
-
 -- Issue activities
 
 -- name: IssueListActivities :many
@@ -351,10 +344,6 @@ INSERT INTO issue_activity (
 ) VALUES (
     ?, ?, ?, ?, ?, ?
 );
-
--- name: IssueDeleteActivitiesForIssue :execrows
-DELETE FROM issue_activity
-WHERE issue_id = ?;
 
 -- Fast counts & sequence helpers (issue_fast.go)
 

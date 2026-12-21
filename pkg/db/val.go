@@ -28,40 +28,11 @@ type Val struct {
 	Float float64
 }
 
-func TextVal(s string) Val   { return Val{Kind: ValText, Text: s} }
-func IntVal(n int64) Val     { return Val{Kind: ValInt, Int: n} }
-func BoolVal(b bool) Val     { return Val{Kind: ValBool, Bool: b} }
-func BytesVal(b []byte) Val  { return Val{Kind: ValBytes, Bytes: b} }
-func FloatVal(f float64) Val { return Val{Kind: ValFloat, Float: f} }
-func NullVal() Val           { return Val{Kind: ValNull} }
-
-func OptTextVal(s *string) Val {
-	if s == nil {
-		return NullVal()
-	}
-	return TextVal(*s)
-}
-
-func OptIntVal(n *int64) Val {
-	if n == nil {
-		return NullVal()
-	}
-	return IntVal(*n)
-}
-
-func OptBoolVal(b *bool) Val {
-	if b == nil {
-		return NullVal()
-	}
-	return BoolVal(*b)
-}
-
-func OptBytesVal(b []byte) Val {
-	if b == nil {
-		return NullVal()
-	}
-	return BytesVal(b)
-}
+func TextVal(s string) Val  { return Val{Kind: ValText, Text: s} }
+func IntVal(n int64) Val    { return Val{Kind: ValInt, Int: n} }
+func BoolVal(b bool) Val    { return Val{Kind: ValBool, Bool: b} }
+func BytesVal(b []byte) Val { return Val{Kind: ValBytes, Bytes: b} }
+func NullVal() Val          { return Val{Kind: ValNull} }
 
 // JSONVal marshals v as compact JSON into a ValText parameter.
 func JSONVal[T any](v T) (Val, error) {
@@ -70,14 +41,6 @@ func JSONVal[T any](v T) (Val, error) {
 		return Val{}, &CodecError{Msg: "marshal json column", Cause: err}
 	}
 	return TextVal(string(b)), nil
-}
-
-// OptJSONVal marshals v when non-nil or returns NullVal when nil.
-func OptJSONVal[T any](v *T) (Val, error) {
-	if v == nil {
-		return NullVal(), nil
-	}
-	return JSONVal(*v)
 }
 
 func (v Val) toDriverArg() any {

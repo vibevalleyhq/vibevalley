@@ -107,11 +107,6 @@ type QuestionItemAnswer struct {
 	Text     string   `json:"text,omitempty"`
 }
 
-// IsEmpty reports whether neither options nor non-whitespace custom text were supplied.
-func (a QuestionItemAnswer) IsEmpty() bool {
-	return len(a.Selected) == 0 && strings.TrimSpace(a.Text) == ""
-}
-
 // QuestionAnswer answers or declines a pending QuestionPrompt.
 type QuestionAnswer struct {
 	Declined bool                          `json:"declined,omitempty"`

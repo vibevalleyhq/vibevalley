@@ -6,11 +6,11 @@ import (
 	"slices"
 	"sync"
 	"testing"
+	"time"
 
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
@@ -106,8 +106,8 @@ func newSettingsMockTransport() *settingsMockTransport {
 			{Id: "custom-deploy", Name: "Deploy Checklist", Description: "Custom deploy flow", Body: "# Deploy\nRun tests."},
 		},
 		agents: []protocol.Agent{
-			{Id: "orch", Code: "O-01", Name: "Orchestrator", Role: protocol.AgentRoleOrchestrator, Skills: []string{"builtin-review", "custom-deploy"}},
-			{Id: "backend", Code: "W-01", Name: "Backend Dev", Role: protocol.AgentRoleWorker, Skills: []string{"custom-deploy"}},
+			{Id: "orch", Code: "O-01", Name: "Orchestrator", Role: protocol.AgentRoleOrchestrator, PersonaMode: protocol.PersonaModeAppend, Look: protocol.Look{Build: protocol.BuildBiped, Head: protocol.HeadRounded}, Skills: []string{"builtin-review", "custom-deploy"}},
+			{Id: "backend", Code: "W-01", Name: "Backend Dev", Role: protocol.AgentRoleWorker, PersonaMode: protocol.PersonaModeAppend, Look: protocol.Look{Build: protocol.BuildBiped, Head: protocol.HeadRounded}, Skills: []string{"custom-deploy"}},
 		},
 	}
 }
@@ -125,11 +125,11 @@ func (m *settingsMockTransport) Call(_ context.Context, op string, payload json.
 	}
 
 	switch op {
-	case protocol.EndpointSettingGet.Op():
+	case protocol.OpSettingGet.Op():
 		return encode(m.settings), nil
-	case protocol.EndpointSettingValidate.Op():
+	case protocol.OpSettingValidate.Op():
 		return encode(protocol.Validation{}), nil
-	case protocol.EndpointSettingUpdate.Op():
+	case protocol.OpSettingUpdate.Op():
 		var upd protocol.SettingsUpdate
 		if json.Unmarshal(payload, &upd) == nil {
 			if upd.Locale != nil {
@@ -159,9 +159,9 @@ func (m *settingsMockTransport) Call(_ context.Context, op string, payload json.
 			}
 		}
 		return encode(m.settings), nil
-	case protocol.EndpointProviderGet.Op():
+	case protocol.OpProviderGet.Op():
 		return encode(m.provider), nil
-	case protocol.EndpointProviderUpdate.Op():
+	case protocol.OpProviderUpdate.Op():
 		var upd protocol.ProviderUpdate
 		if json.Unmarshal(payload, &upd) == nil {
 			m.provider.Revision++
@@ -169,7 +169,7 @@ func (m *settingsMockTransport) Call(_ context.Context, op string, payload json.
 			m.provider.ScenePolicies = upd.ScenePolicies
 		}
 		return encode(m.provider), nil
-	case protocol.EndpointProviderVerify.Op():
+	case protocol.OpProviderVerify.Op():
 		var req protocol.ProviderVerifyRequest
 		if json.Unmarshal(payload, &req) == nil {
 			m.provider.Revision++
@@ -182,24 +182,24 @@ func (m *settingsMockTransport) Call(_ context.Context, op string, payload json.
 			}
 		}
 		return encode(m.provider), nil
-	case protocol.EndpointProviderVoiceList.Op():
+	case protocol.OpProviderVoiceList.Op():
 		return encode(protocol.ProviderVoiceListing{
 			Provider: "moss",
-			Revision:   m.provider.Revision,
+			Revision: m.provider.Revision,
 			Voices: []protocol.ProviderVoiceListingVoices{
 				{Id: "v1", Name: "MOSS Calm"},
 				{Id: "v2", Name: "MOSS Crisp"},
 			},
 		}), nil
-	case protocol.EndpointVoiceMossVerify.Op():
+	case protocol.OpVoiceMossVerify.Op():
 		return encode(protocol.Validation{}), nil
-	case protocol.EndpointGithubGet.Op(), protocol.EndpointGithubRefresh.Op():
+	case protocol.OpGithubGet.Op(), protocol.OpGithubRefresh.Op():
 		return encode(m.github), nil
-	case protocol.EndpointAgentList.Op():
+	case protocol.OpAgentList.Op():
 		return encode(m.agents), nil
-	case protocol.EndpointSkillList.Op():
+	case protocol.OpSkillList.Op():
 		return encode(m.skills), nil
-	case protocol.EndpointSkillCreate.Op():
+	case protocol.OpSkillCreate.Op():
 		var sk protocol.Skill
 		_ = json.Unmarshal(payload, &sk)
 		if sk.Id == "" {
@@ -207,7 +207,7 @@ func (m *settingsMockTransport) Call(_ context.Context, op string, payload json.
 		}
 		m.skills = append(m.skills, sk)
 		return encode(sk), nil
-	case protocol.EndpointSkillUpdate.Op():
+	case protocol.OpSkillUpdate.Op():
 		var sk protocol.Skill
 		_ = json.Unmarshal(payload, &sk)
 		for i := range m.skills {
@@ -216,7 +216,7 @@ func (m *settingsMockTransport) Call(_ context.Context, op string, payload json.
 			}
 		}
 		return encode(sk), nil
-	case protocol.EndpointSkillDelete.Op():
+	case protocol.OpSkillDelete.Op():
 		var req protocol.SkillDeleteInput
 		_ = json.Unmarshal(payload, &req)
 		next := make([]protocol.Skill, 0, len(m.skills))
@@ -227,7 +227,7 @@ func (m *settingsMockTransport) Call(_ context.Context, op string, payload json.
 		}
 		m.skills = next
 		return bridge.CallReply{Seq: seq}, nil
-	case protocol.EndpointAttachmentCreate.Op():
+	case protocol.OpAttachmentCreate.Op():
 		return encode(protocol.Attachment{Id: "att-avatar-1", Name: "avatar.png", Type: "image/png", Size: 4}), nil
 	default:
 		return bridge.CallReply{Seq: seq}, nil
@@ -257,15 +257,15 @@ func (m *settingsMockTransport) ops() []string {
 func (m *settingsMockTransport) lastPayload(op string) (json.RawMessage, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	for _, v := range slices.Backward(m.calls) {
-		if v.Op == op {
-			return v.Payload, true
+	for i := len(m.calls) - 1; i >= 0; i-- {
+		if m.calls[i].Op == op {
+			return m.calls[i].Payload, true
 		}
 	}
 	return nil, false
 }
 
-func newMigrationHarness(t *testing.T) (*Page, *shell.Shell, *settingsMockTransport) {
+func newMigrationHarness(t *testing.T) (*Page, *state.App, *settingsMockTransport) {
 	t.Helper()
 	tr := newSettingsMockTransport()
 	b := bridge.NewBridge(nil)
@@ -273,17 +273,48 @@ func newMigrationHarness(t *testing.T) (*Page, *shell.Shell, *settingsMockTransp
 		t.Fatalf("AttachEmbedded: %v", err)
 	}
 	b.SetStatus(bridge.ConnReady, "")
-	sh := shell.NewShell(b, platform.NewHost(), false)
+	sh := state.NewApp(b, false)
 	sh.Locale = protocol.LocaleZh
+	var islandCfg state.IslandSettings
+	sh.Port.HasIsland = func() bool { return true }
+	sh.Port.IslandSettings = func() state.IslandSettings { return islandCfg }
+	sh.Port.UpdateIslandSettings = func(patch state.IslandSettingsPatch) {
+		if patch.Enabled != nil {
+			islandCfg.Enabled = *patch.Enabled
+		}
+		if patch.TriggerMode != nil {
+			islandCfg.TriggerMode = *patch.TriggerMode
+		}
+		if patch.CompactStyle != nil {
+			islandCfg.CompactStyle = *patch.CompactStyle
+		}
+		if patch.RedactDetails != nil {
+			islandCfg.RedactDetails = *patch.RedactDetails
+		}
+		if patch.AgentPolicies != nil {
+			islandCfg.AgentPolicies = *patch.AgentPolicies
+		}
+	}
 	pg := New()
-	sh.ReactiveMainView = true
-	sh.RenderMainView = func(s *shell.Shell) { pg.Render(s) }
+	sh.RouteView = func(*myui.Route) { pg.Render(sh) }
 	t.Cleanup(func() {
-		pg.Close()
 		sh.Close()
 		b.Close()
 	})
 	return pg, sh, tr
+}
+
+func waitForSettingsAsync(t *testing.T, tt *myui.Tester, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		tt.Frame()
+		if cond() {
+			return
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	tt.Frame()
 }
 
 func assertNoReactiveIssues(t *testing.T, tt *myui.Tester) {
@@ -293,6 +324,9 @@ func assertNoReactiveIssues(t *testing.T, tt *myui.Tester) {
 	}
 	if s := tt.StaticEffects(); len(s) != 0 {
 		t.Fatalf("expected 0 StaticEffects, got %v", s)
+	}
+	if w := tt.OwnedWrites(); len(w) != 0 {
+		t.Fatalf("expected 0 OwnedWrites, got %v", w)
 	}
 }
 
@@ -329,10 +363,14 @@ func TestSettingsMigrationAll13TabsAndAliases(t *testing.T) {
 				t.Fatalf("click sidebar item %q (%s): %v", item.Label, item.ID, err)
 			}
 			tt.Frame()
-			if pg.Tab != item.ID {
-				t.Fatalf("expected pg.Tab=%q after click, got %q", item.ID, pg.Tab)
+			if pg.ActiveTab(sh) != item.ID {
+				t.Fatalf("expected pg.ActiveTab=%q after click, got %q", item.ID, pg.ActiveTab(sh))
 			}
 			wantRoot := tabExpect[item.ID]
+			waitForSettingsAsync(t, tt, func() bool {
+				_, ok := tt.Find(wantRoot)
+				return ok
+			})
 			if _, ok := tt.Find(wantRoot); !ok {
 				t.Fatalf("tab %q: expected panel root %q", item.ID, wantRoot)
 			}
@@ -388,14 +426,18 @@ func TestSettingsMigrationAutoSaveAndProviderAccordionLogos(t *testing.T) {
 		t.Fatalf("click Providers (13) while profile dirty: %v", err)
 	}
 	tt.Frame()
-	if pg.Tab != "providers" {
-		t.Fatalf("expected non-blocking switch to providers, got %q", pg.Tab)
+	if pg.ActiveTab(sh) != "providers" {
+		t.Fatalf("expected non-blocking switch to providers, got %q", pg.ActiveTab(sh))
 	}
-	if !slices.Contains(tr.ops(), protocol.EndpointSettingUpdate.Op()) {
+	if !slices.Contains(tr.ops(), protocol.OpSettingUpdate.Op()) {
 		t.Fatalf("expected silent auto-save setting.update on tab switch, got %v", tr.ops())
 	}
 
 	// Provider logos render on every summary row, while drawer fields stay collapsed until clicked.
+	waitForSettingsAsync(t, tt, func() bool {
+		_, ok := tt.Find("provider-logo-deepseek")
+		return ok
+	})
 	if _, ok := tt.Find("provider-logo-deepseek"); !ok {
 		t.Fatalf("expected embedded provider-logo-deepseek on provider summary row")
 	}
@@ -451,8 +493,8 @@ func TestSettingsMigrationSearchKeyboardAndAll13Sections(t *testing.T) {
 	tt.Frame()
 	tt.Key(0, myui.KeyEnter)
 	tt.Frame()
-	if pg.Tab != matches[1].Tab || pg.ux.searchIdx.Peek() != 1 {
-		t.Fatalf("expected Down+Enter to activate 2nd match tab %q, got %q index %d", matches[1].Tab, pg.Tab, pg.ux.searchIdx.Peek())
+	if pg.ActiveTab(sh) != matches[1].Tab || pg.ux.searchIdx.Peek() != 1 {
+		t.Fatalf("expected Down+Enter to activate 2nd match tab %q, got %q index %d", matches[1].Tab, pg.ActiveTab(sh), pg.ux.searchIdx.Peek())
 	}
 
 	assertNoReactiveIssues(t, tt)
@@ -465,7 +507,7 @@ func TestSettingsMigrationRPCRoundTrips(t *testing.T) {
 	defer tt.Close()
 	tt.Frame()
 
-	// 1. General: locale switch sends setting.update; island trigger mode updates shell.Island.
+	// 1. General: locale switch sends setting.update; island trigger mode updates state.Island.
 	if err := tt.Click("English"); err != nil {
 		t.Fatalf("click English locale: %v", err)
 	}
@@ -476,13 +518,16 @@ func TestSettingsMigrationRPCRoundTrips(t *testing.T) {
 	if err := tt.Click("settings-island-nav"); err != nil {
 		t.Fatalf("click settings-island-nav: %v", err)
 	}
-	tt.Frame()
+	waitForSettingsAsync(t, tt, func() bool {
+		_, ok := tt.Find("settings-island-trigger-alerts")
+		return ok
+	})
 	if err := tt.Click("settings-island-trigger-alerts"); err != nil {
 		t.Fatalf("click island trigger alerts: %v", err)
 	}
 	tt.Frame()
-	if sh.Island.Settings().IslandTriggerMode != "alertsOnly" {
-		t.Fatalf("expected IslandTriggerMode=alertsOnly, got %q", sh.Island.Settings().IslandTriggerMode)
+	if sh.IslandSettings().TriggerMode != "alertsOnly" {
+		t.Fatalf("expected IslandTriggerMode=alertsOnly, got %q", sh.IslandSettings().TriggerMode)
 	}
 
 	// 2. Appearance: motion off updates design.MotionDisabled.
@@ -506,8 +551,8 @@ func TestSettingsMigrationRPCRoundTrips(t *testing.T) {
 	tt.Frame()
 	pg.uploadProfileAvatarBytes(sh, "avatar.png", "image/png", []byte{0x89, 0x50, 0x4e, 0x47})
 	tt.Frame()
-	if pg.extra.profileAvatarAttachID != "att-avatar-1" {
-		t.Fatalf("expected uploaded avatar attachment id att-avatar-1, got %q", pg.extra.profileAvatarAttachID)
+	if got := pg.extra.profileDraft.Value().AvatarAttachmentID; got != "att-avatar-1" {
+		t.Fatalf("expected uploaded avatar attachment id att-avatar-1, got %q", got)
 	}
 	if err := tt.Click("profile-save"); err != nil {
 		t.Fatalf("click profile-save: %v", err)
@@ -518,7 +563,10 @@ func TestSettingsMigrationRPCRoundTrips(t *testing.T) {
 	if err := tt.Click("Providers (13)"); err != nil {
 		t.Fatalf("click Providers (13): %v", err)
 	}
-	tt.Frame()
+	waitForSettingsAsync(t, tt, func() bool {
+		_, ok := tt.Find("provider-summary-deepseek")
+		return ok
+	})
 	if err := tt.Click("provider-summary-deepseek"); err != nil {
 		t.Fatalf("click provider-summary-deepseek: %v", err)
 	}
@@ -533,7 +581,7 @@ func TestSettingsMigrationRPCRoundTrips(t *testing.T) {
 		t.Fatalf("click providers-save: %v", err)
 	}
 	tt.Frame()
-	if raw, ok := tr.lastPayload(protocol.EndpointProviderUpdate.Op()); !ok {
+	if raw, ok := tr.lastPayload(protocol.OpProviderUpdate.Op()); !ok {
 		t.Fatalf("expected provider.update call")
 	} else {
 		var upd protocol.ProviderUpdate
@@ -564,7 +612,10 @@ func TestSettingsMigrationRPCRoundTrips(t *testing.T) {
 	if err := tt.Click("settings-voice"); err != nil {
 		t.Fatalf("click settings-voice: %v", err)
 	}
-	tt.Frame()
+	waitForSettingsAsync(t, tt, func() bool {
+		_, ok := tt.Find("voice-moss-verify")
+		return ok
+	})
 	if err := tt.Click("voice-moss-verify"); err != nil {
 		t.Fatalf("click voice-moss-verify: %v", err)
 	}
@@ -590,7 +641,10 @@ func TestSettingsMigrationRPCRoundTrips(t *testing.T) {
 	if err := tt.Click("settings-github"); err != nil {
 		t.Fatalf("click settings-github: %v", err)
 	}
-	tt.Frame()
+	waitForSettingsAsync(t, tt, func() bool {
+		_, ok := tt.Find("settings-github-panel")
+		return ok
+	})
 	pg.extra.ghTokenDraft.Set("ghp_testtoken123")
 	tt.Frame()
 	if err := tt.Click("github-save"); err != nil {
@@ -602,7 +656,10 @@ func TestSettingsMigrationRPCRoundTrips(t *testing.T) {
 	if err := tt.Click("settings-skills"); err != nil {
 		t.Fatalf("click settings-skills: %v", err)
 	}
-	tt.Frame()
+	waitForSettingsAsync(t, tt, func() bool {
+		_, ok := tt.Find("skill-new")
+		return ok
+	})
 	if err := tt.Click("skill-new"); err != nil {
 		t.Fatalf("click skill-new: %v", err)
 	}
@@ -613,7 +670,10 @@ func TestSettingsMigrationRPCRoundTrips(t *testing.T) {
 	if err := tt.Click("skill-save"); err != nil {
 		t.Fatalf("click skill-save (create): %v", err)
 	}
-	tt.Frame()
+	waitForSettingsAsync(t, tt, func() bool {
+		_, ok := tt.Find("skill-delete")
+		return ok
+	})
 	pg.fieldSig("skill:desc").Set("Updated desc")
 	if err := tt.Click("skill-save"); err != nil {
 		t.Fatalf("click skill-save (update): %v", err)
@@ -626,21 +686,21 @@ func TestSettingsMigrationRPCRoundTrips(t *testing.T) {
 
 	ops := tr.ops()
 	for _, want := range []protocol.EndpointId{
-		protocol.EndpointAgentList,
-		protocol.EndpointSettingGet,
-		protocol.EndpointSettingValidate,
-		protocol.EndpointSettingUpdate,
-		protocol.EndpointAttachmentCreate,
-		protocol.EndpointProviderGet,
-		protocol.EndpointProviderVerify,
-		protocol.EndpointProviderUpdate,
-		protocol.EndpointProviderVoiceList,
-		protocol.EndpointVoiceMossVerify,
-		protocol.EndpointGithubGet,
-		protocol.EndpointSkillList,
-		protocol.EndpointSkillCreate,
-		protocol.EndpointSkillUpdate,
-		protocol.EndpointSkillDelete,
+		protocol.OpAgentList.ID(),
+		protocol.OpSettingGet.ID(),
+		protocol.OpSettingValidate.ID(),
+		protocol.OpSettingUpdate.ID(),
+		protocol.OpAttachmentCreate.ID(),
+		protocol.OpProviderGet.ID(),
+		protocol.OpProviderVerify.ID(),
+		protocol.OpProviderUpdate.ID(),
+		protocol.OpProviderVoiceList.ID(),
+		protocol.OpVoiceMossVerify.ID(),
+		protocol.OpGithubGet.ID(),
+		protocol.OpSkillList.ID(),
+		protocol.OpSkillCreate.ID(),
+		protocol.OpSkillUpdate.ID(),
+		protocol.OpSkillDelete.ID(),
 	} {
 		if !slices.Contains(ops, want.Op()) {
 			t.Fatalf("expected RPC op %q in %v", want.Op(), ops)

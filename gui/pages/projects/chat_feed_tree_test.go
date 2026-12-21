@@ -3,12 +3,12 @@ package projects
 import (
 	"testing"
 
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
 func TestBuildChatFeedRowsSynthesizesHeaderForHeadlessToolRun(t *testing.T) {
-	sh := &shell.Shell{Locale: protocol.LocaleEn}
+	sh := &state.App{Locale: protocol.LocaleEn}
 	entries := []ChatFeedEntry{
 		{Step: &protocol.SessionEvent{Seq: 1, Type: protocol.SessionEventTypeAssistantThinking, Text: "checking"}},
 		{Step: &protocol.SessionEvent{Seq: 2, Type: protocol.SessionEventTypeToolCall, Tool: new("Bash"), Input: new(`{"command":"echo ok"}`), Ok: new(true)}},
@@ -53,7 +53,7 @@ func TestBuildChatFeedRowsSynthesizesHeaderForHeadlessToolRun(t *testing.T) {
 }
 
 func TestSpineActiveHighlightsOnlyFinalRunningSegment(t *testing.T) {
-	sh := &shell.Shell{Locale: protocol.LocaleEn}
+	sh := &state.App{Locale: protocol.LocaleEn}
 	entries := []ChatFeedEntry{
 		{Step: &protocol.SessionEvent{Seq: 1, Type: protocol.SessionEventTypeAssistantThinking, Text: "step 1"}},
 		{Step: &protocol.SessionEvent{Seq: 2, Type: protocol.SessionEventTypeToolCall, Tool: new("Read"), Input: new(`{"file_path":"a.go"}`), Ok: new(true)}},

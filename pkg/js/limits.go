@@ -49,13 +49,6 @@ func CodeModeLimits() Limits {
 	return l
 }
 
-// MotionLimits returns limits aligned with pkg/motion runtime defaults.
-func MotionLimits() Limits {
-	l := DefaultLimits()
-	l.Timeout = 1500 * time.Millisecond
-	return l
-}
-
 // WidgetLimits returns limits aligned with VvWidget render/event defaults.
 func WidgetLimits(taskMode bool) Limits {
 	l := DefaultLimits()

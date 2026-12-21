@@ -1,6 +1,6 @@
 # 插件与两工具渐进网关（`plugin`）
 
-`pkg/agent/extensions/vivianplugin` 与 `internal/server/mcp_gateway.go` 提供两工具网关（`vv_list_tools` + `vv_call_tool`）与纯 Go `moejs`（`CGO_ENABLED=0`）插件沙箱。内置 Vivian 与 `/mcp` 外部环境（Claude Code、Codex、Pi、Antigravity）共用域能力、浏览器/桌面驱动与热重载插件，不击穿 Prompt Cache。
+`pkg/agent/plugin` 与 `internal/server/mcp_gateway.go` 提供两工具网关（`vv_list_tools` + `vv_call_tool`）与纯 Go `moejs`（`CGO_ENABLED=0`）插件沙箱。内置 Vivian 与 `/mcp` 外部环境（Claude Code、Codex、Pi、Antigravity）共用域能力、浏览器/桌面驱动与热重载插件，不击穿 Prompt Cache。
 
 ## 管什么，不管什么
 
@@ -14,8 +14,8 @@
 
 | 位置 | 职责 |
 |---|---|
-| `pkg/agent/extensions/vivianplugin/` | 清单（`Manifest`）、`vivian:sdk`、绑定（`vivian.fs`/`kv`/`ui`/`browser`/`computer`）、Actor、`Manager` 与 `Gateway` |
-| `pkg/agent/core/`、`pkg/agent/harness/`、`pkg/agent/runtime/` | `Extension` 命令、`PluginUI`、`Harness.RunCommand` 与身份解包 |
+| `pkg/agent/plugin/` | 清单（`Manifest`）、`vivian:sdk`、绑定（`vivian.fs`/`kv`/`ui`/`browser`/`computer`）、Actor、`Manager` 与 `Gateway` |
+| `pkg/agent/` | `Extension` 命令、`PluginUI`、`Harness.RunCommand` 与身份解包 |
 | `pkg/oar/mcp/`、`internal/server/{mcp_gateway,plugin_kv}.go` | `initialize.instructions` 名册、`/mcp`、`vivian.kv` SQLite、解包 RBAC 与 OAR 注入 |
 
 ## 发现与解包执行流
@@ -23,7 +23,7 @@
 ```mermaid
 flowchart LR
   Ext["外部 OAR 环境 (/mcp)"] -->|"initialize (instructions 名册)"| MCP["McpService"]
-  Vivian["内置 Vivian (GatewayExtension)"] -->|"vivian.roster + Hooks/Commands"| GW["vivianplugin.Gateway"]
+  Vivian["内置 Vivian (GatewayExtension)"] -->|"vivian.roster + Hooks/Commands"| GW["plugin.Gateway"]
   MCP -->|"解包 RBAC + 会话隔离"| GW
   GW -->|"1. vv_list_tools (按需/批量披露 Schema)"| Src["动态 GatewaySource"]
   GW -->|"2. vv_call_tool (Fail-Closed + 必填预检 + 32KB 截断)"| Src
@@ -47,5 +47,5 @@ flowchart LR
 
 ## 怎么验证
 
-- `go test -race ./pkg/agent/extensions/vivianplugin/... ./pkg/agent/runtime/... ./internal/server/...`
+- `go test -race ./pkg/agent/plugin/... ./pkg/agent/... ./internal/server/...`
 - `go run ./cmd/ward all --strict`

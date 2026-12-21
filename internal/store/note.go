@@ -1,28 +1,27 @@
 package store
 
 import (
-	"cmp"
 	"context"
 	"database/sql"
-	"slices"
+	"sort"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
 	sqlitegen "vibevalley.dev/vibevalley/internal/store/sqlite/generated"
 	"vibevalley.dev/vibevalley/pkg/db"
 )
 
-// NoteService provides dual-backend persistence for all 5 note tables
+// NoteRepo provides dual-backend persistence for all 5 note tables
 // (`note`, `note_version`, `note_change`, `note_suggestion`, `note_collab`).
-type NoteService struct {
+type NoteRepo struct {
 	db    *Database
 	locks *db.KeyLock[string]
 }
 
-func newNoteService(d *Database) *NoteService {
-	return &NoteService{db: d, locks: db.NewKeyLock[string]()}
+func newNoteRepo(d *Database) *NoteRepo {
+	return &NoteRepo{db: d, locks: db.NewKeyLock[string]()}
 }
 
-func getNoteOn(ctx context.Context, exec db.Executor, id string) (*NoteRow, error) {
+func getNoteImpl(ctx context.Context, exec db.Executor, id string) (*NoteRow, error) {
 	var (
 		row sqlitegen.Note
 		err error
@@ -74,7 +73,7 @@ func setNotePreviewExec(ctx context.Context, exec db.Executor, id string, previe
 	return wrapErr("note.update.preview_json", sqliteQ(exec).NoteSetPreview(ctx, arg))
 }
 
-func addNoteOn(ctx context.Context, exec db.Executor, params NewNote) error {
+func addNoteImpl(ctx context.Context, exec db.Executor, params NewNote) error {
 	var previewNS sql.NullString
 	if params.Preview != nil {
 		encoded, err := db.EncodeJSON(params.Preview)
@@ -93,7 +92,7 @@ func addNoteOn(ctx context.Context, exec db.Executor, params NewNote) error {
 	return wrapErr("note.add", sqliteQ(exec).NoteInsert(ctx, arg))
 }
 
-func addNoteVersionOn(ctx context.Context, exec db.Executor, params NewVersion) error {
+func addNoteVersionImpl(ctx context.Context, exec db.Executor, params NewVersion) error {
 	arg := sqlitegen.NoteInsertVersionParams{
 		NoteID: params.NoteID, Version: params.Version, StorageID: params.StorageID, Size: params.Size,
 		Note: sql.NullString{String: params.Note, Valid: true},
@@ -102,12 +101,12 @@ func addNoteVersionOn(ctx context.Context, exec db.Executor, params NewVersion) 
 	return wrapErr("note.add_version", sqliteQ(exec).NoteInsertVersion(ctx, arg))
 }
 
-func upsertCollabSnapshotOn(ctx context.Context, exec db.Executor, noteID string, snapshot []byte, updatedAt int64) error {
+func upsertCollabSnapshotImpl(ctx context.Context, exec db.Executor, noteID string, snapshot []byte, updatedAt int64) error {
 	arg := sqlitegen.NoteUpsertCollabSnapshotParams{NoteID: noteID, Snapshot: snapshot, UpdatedAt: updatedAt}
 	return wrapErr("note.upsert_collab_snapshot", sqliteQ(exec).NoteUpsertCollabSnapshot(ctx, arg))
 }
 
-func addFileChangeOn(ctx context.Context, exec db.Executor, noteID string, seq int64, actor string, frontiers *string, paths, deleted []string, createdAt int64) error {
+func addFileChangeImpl(ctx context.Context, exec db.Executor, noteID string, seq int64, actor string, frontiers *string, paths, deleted []string, createdAt int64) error {
 	if paths == nil {
 		paths = []string{}
 	}
@@ -129,7 +128,7 @@ func addFileChangeOn(ctx context.Context, exec db.Executor, noteID string, seq i
 	return wrapErr("note.add_file_change", sqliteQ(exec).NoteInsertFileChange(ctx, arg))
 }
 
-func resolveSuggestionOn(ctx context.Context, exec db.Executor, id string, status protocol.SuggestionStatus, at int64, by string) error {
+func resolveSuggestionImpl(ctx context.Context, exec db.Executor, id string, status protocol.SuggestionStatus, at int64, by string) error {
 	arg := sqlitegen.NoteResolveSuggestionParams{
 		Status:     string(status),
 		ResolvedAt: sql.NullInt64{Int64: at, Valid: true},
@@ -139,7 +138,7 @@ func resolveSuggestionOn(ctx context.Context, exec db.Executor, id string, statu
 	return wrapErr("note.resolve_suggestion", sqliteQ(exec).NoteResolveSuggestion(ctx, arg))
 }
 
-func listLinkedNotesOn(ctx context.Context, exec db.Executor, sourceKind protocol.EntityKind, sourceID string, noteType *protocol.NoteType) ([]NoteRow, error) {
+func listLinkedNotesImpl(ctx context.Context, exec db.Executor, sourceKind protocol.EntityKind, sourceID string, noteType *protocol.NoteType) ([]NoteRow, error) {
 	arg := sqlitegen.NoteListLinkedIDsParams{SourceKind: string(sourceKind), SourceID: sourceID}
 	var (
 		linkedIDs []string
@@ -165,29 +164,27 @@ func listLinkedNotesOn(ctx context.Context, exec db.Executor, sourceKind protoco
 	if err != nil {
 		return nil, err
 	}
-	slices.SortFunc(out, func(a, b NoteRow) int {
-		return cmp.Or(
-			cmp.Compare(a.SortOrder, b.SortOrder),
-			cmp.Compare(b.UpdatedAt, a.UpdatedAt),
-			cmp.Compare(a.ID, b.ID),
-		)
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].SortOrder != out[j].SortOrder {
+			return out[i].SortOrder < out[j].SortOrder
+		}
+		if out[i].UpdatedAt != out[j].UpdatedAt {
+			return out[i].UpdatedAt > out[j].UpdatedAt
+		}
+		return out[i].ID < out[j].ID
 	})
 	return out, nil
 }
 
-func (s *NoteService) Get(ctx context.Context, id string) (*NoteRow, error) {
-	return getNoteOn(ctx, s.db.reader(), id)
+func (s *NoteRepo) Get(ctx context.Context, id string) (*NoteRow, error) {
+	return getNoteImpl(ctx, s.db.reader(), id)
 }
 
-func (s *NoteService) AddInTx(ctx context.Context, tx *db.Tx, params NewNote) error {
-	return addNoteOn(ctx, tx, params)
+func (s *NoteRepo) AddInTx(ctx context.Context, tx *db.Tx, params NewNote) error {
+	return addNoteImpl(ctx, tx, params)
 }
 
-func (s *NoteService) AddVersionInTx(ctx context.Context, tx *db.Tx, params NewVersion) error {
-	return addNoteVersionOn(ctx, tx, params)
-}
-
-func (s *NoteService) Versions(ctx context.Context, noteID string) ([]VersionRow, error) {
+func (s *NoteRepo) Versions(ctx context.Context, noteID string) ([]VersionRow, error) {
 	exec := s.db.reader()
 	var (
 		rows []sqlitegen.NoteVersion
@@ -204,7 +201,7 @@ func (s *NoteService) Versions(ctx context.Context, noteID string) ([]VersionRow
 	return out, nil
 }
 
-func (s *NoteService) Version(ctx context.Context, noteID string, version int64) (*VersionRow, error) {
+func (s *NoteRepo) Version(ctx context.Context, noteID string, version int64) (*VersionRow, error) {
 	exec := s.db.reader()
 	arg := sqlitegen.NoteGetVersionParams{NoteID: noteID, Version: version}
 	var (
@@ -222,7 +219,7 @@ func (s *NoteService) Version(ctx context.Context, noteID string, version int64)
 	return &v, nil
 }
 
-func (s *NoteService) VersionsByNoteIDs(ctx context.Context, noteIDs []string) (map[string][]VersionRow, error) {
+func (s *NoteRepo) VersionsByNoteIDs(ctx context.Context, noteIDs []string) (map[string][]VersionRow, error) {
 	exec := s.db.reader()
 	out := make(map[string][]VersionRow)
 	_, err := queryChunked(noteIDs, func(chunk []string) ([]struct{}, error) {
@@ -245,7 +242,7 @@ func (s *NoteService) VersionsByNoteIDs(ctx context.Context, noteIDs []string) (
 	return out, nil
 }
 
-func (s *NoteService) AddSuggestion(ctx context.Context, sug StoredSuggestion) error {
+func (s *NoteRepo) AddSuggestion(ctx context.Context, sug StoredSuggestion) error {
 	changeStr, err := db.EncodeJSON(sug.Wire.Change)
 	if err != nil {
 		return wrapErr("note.add_suggestion.change", err)
@@ -263,15 +260,18 @@ func (s *NoteService) AddSuggestion(ctx context.Context, sug StoredSuggestion) e
 		Change: changeStr, CursorStart: nullString(sug.Wire.CursorStart), CursorEnd: nullString(sug.Wire.CursorEnd),
 		StartOffset: startOff, EndOffset: endOff, CreatedAt: sug.Wire.CreatedAt,
 	}
-	exec := s.db.writer()
-	return wrapErr("note.add_suggestion", sqliteQ(exec).NoteInsertSuggestion(ctx, arg))
+	return s.db.WriteTx(ctx, protocol.SliceMaskCollab, []protocol.DomainStampKind{protocol.StampNotes}, func(tx *db.Tx) error {
+		return wrapErr("note.add_suggestion", sqliteQ(tx).NoteInsertSuggestion(ctx, arg))
+	})
 }
 
-func (s *NoteService) ResolveSuggestion(ctx context.Context, id string, status protocol.SuggestionStatus, at int64, by string) error {
-	return resolveSuggestionOn(ctx, s.db.writer(), id, status, at, by)
+func (s *NoteRepo) ResolveSuggestion(ctx context.Context, id string, status protocol.SuggestionStatus, at int64, by string) error {
+	return s.db.WriteTx(ctx, protocol.SliceMaskCollab, []protocol.DomainStampKind{protocol.StampNotes}, func(tx *db.Tx) error {
+		return resolveSuggestionImpl(ctx, tx, id, status, at, by)
+	})
 }
 
-func (s *NoteService) StoredSuggestion(ctx context.Context, id string) (*StoredSuggestion, error) {
+func (s *NoteRepo) StoredSuggestion(ctx context.Context, id string) (*StoredSuggestion, error) {
 	exec := s.db.reader()
 	var (
 		row sqlitegen.NoteSuggestion
@@ -291,7 +291,7 @@ func (s *NoteService) StoredSuggestion(ctx context.Context, id string) (*StoredS
 	return &item, nil
 }
 
-func (s *NoteService) StoredSuggestions(ctx context.Context, noteID string, limit int) ([]StoredSuggestion, error) {
+func (s *NoteRepo) StoredSuggestions(ctx context.Context, noteID string, limit int) ([]StoredSuggestion, error) {
 	exec := s.db.reader()
 	var (
 		rows []sqlitegen.NoteSuggestion
@@ -314,7 +314,7 @@ func (s *NoteService) StoredSuggestions(ctx context.Context, noteID string, limi
 	return out, nil
 }
 
-func (s *NoteService) CollabSnapshot(ctx context.Context, noteID string) ([]byte, error) {
+func (s *NoteRepo) CollabSnapshot(ctx context.Context, noteID string) ([]byte, error) {
 	exec := s.db.reader()
 	var (
 		snap []byte
@@ -330,35 +330,17 @@ func (s *NoteService) CollabSnapshot(ctx context.Context, noteID string) ([]byte
 	return snap, nil
 }
 
-func (s *NoteService) ListCollabSnapshots(ctx context.Context, limit int) ([]CollabSnapshotRow, error) {
-	if limit < 1 {
-		limit = 1
-	}
-	exec := s.db.reader()
-	rows, err := sqliteQ(exec).NoteListCollabSnapshots(ctx, int64(limit))
-	if err != nil {
-		return nil, wrapErr("note.list_collab_snapshots", err)
-	}
-	var out []CollabSnapshotRow
-	for _, r := range rows {
-		out = append(out, CollabSnapshotRow{NoteID: r.NoteID, Snapshot: r.Snapshot, UpdatedAt: r.UpdatedAt})
-	}
-	return out, nil
+func (s *NoteRepo) UpsertCollabSnapshot(ctx context.Context, noteID string, snapshot []byte, updatedAt int64) error {
+	return s.db.WriteTx(ctx, protocol.SliceMaskCollab, []protocol.DomainStampKind{protocol.StampNotes}, func(tx *db.Tx) error {
+		return upsertCollabSnapshotImpl(ctx, tx, noteID, snapshot, updatedAt)
+	})
 }
 
-func (s *NoteService) UpsertCollabSnapshot(ctx context.Context, noteID string, snapshot []byte, updatedAt int64) error {
-	return upsertCollabSnapshotOn(ctx, s.db.writer(), noteID, snapshot, updatedAt)
+func (s *NoteRepo) AddFileChangeInTx(ctx context.Context, tx *db.Tx, noteID string, seq int64, actor string, frontiers *string, paths, deleted []string, createdAt int64) error {
+	return addFileChangeImpl(ctx, tx, noteID, seq, actor, frontiers, paths, deleted, createdAt)
 }
 
-func (s *NoteService) UpsertCollabSnapshotInTx(ctx context.Context, tx *db.Tx, noteID string, snapshot []byte, updatedAt int64) error {
-	return upsertCollabSnapshotOn(ctx, tx, noteID, snapshot, updatedAt)
-}
-
-func (s *NoteService) AddFileChangeInTx(ctx context.Context, tx *db.Tx, noteID string, seq int64, actor string, frontiers *string, paths, deleted []string, createdAt int64) error {
-	return addFileChangeOn(ctx, tx, noteID, seq, actor, frontiers, paths, deleted, createdAt)
-}
-
-func (s *NoteService) FileChangesAfter(ctx context.Context, noteID string, seq int64, limit int) ([]FileChangeRow, error) {
+func (s *NoteRepo) FileChangesAfter(ctx context.Context, noteID string, seq int64, limit int) ([]FileChangeRow, error) {
 	exec := s.db.reader()
 	var (
 		rows []sqlitegen.NoteListFileChangesAfterRow
@@ -387,15 +369,15 @@ func (s *NoteService) FileChangesAfter(ctx context.Context, noteID string, seq i
 	return out, nil
 }
 
-func (s *NoteService) ListInChannel(ctx context.Context, channelID string, noteType *protocol.NoteType) ([]NoteRow, error) {
-	return listLinkedNotesOn(ctx, s.db.reader(), protocol.EntityKindChannel, channelID, noteType)
+func (s *NoteRepo) ListInChannel(ctx context.Context, channelID string, noteType *protocol.NoteType) ([]NoteRow, error) {
+	return listLinkedNotesImpl(ctx, s.db.reader(), protocol.EntityKindChannel, channelID, noteType)
 }
 
-func (s *NoteService) ListForIssue(ctx context.Context, issueID string, noteType *protocol.NoteType) ([]NoteRow, error) {
-	return listLinkedNotesOn(ctx, s.db.reader(), protocol.EntityKindIssue, issueID, noteType)
+func (s *NoteRepo) ListForIssue(ctx context.Context, issueID string, noteType *protocol.NoteType) ([]NoteRow, error) {
+	return listLinkedNotesImpl(ctx, s.db.reader(), protocol.EntityKindIssue, issueID, noteType)
 }
 
-func (s *NoteService) ListChildren(ctx context.Context, parentID *string, noteType *protocol.NoteType) ([]NoteRow, error) {
+func (s *NoteRepo) ListChildren(ctx context.Context, parentID *string, noteType *protocol.NoteType) ([]NoteRow, error) {
 	exec := s.db.reader()
 	q := sqliteQ(exec)
 	var (
@@ -416,7 +398,7 @@ func (s *NoteService) ListChildren(ctx context.Context, parentID *string, noteTy
 	return noteRowsFromSQLite(rows)
 }
 
-func (s *NoteService) List(ctx context.Context, noteType *protocol.NoteType, limit int) ([]NoteRow, error) {
+func (s *NoteRepo) List(ctx context.Context, noteType *protocol.NoteType, limit int) ([]NoteRow, error) {
 	exec := s.db.reader()
 	q := sqliteQ(exec)
 	var (
@@ -436,97 +418,54 @@ func (s *NoteService) List(ctx context.Context, noteType *protocol.NoteType, lim
 	return noteRowsFromSQLite(rows)
 }
 
-func (s *NoteService) SetVersionInTx(ctx context.Context, tx *db.Tx, id string, version, at int64) error {
-	return setNoteVersionExec(ctx, tx, id, version, at)
-}
-
-func (s *NoteService) SetSeqInTx(ctx context.Context, tx *db.Tx, id string, seq, at int64) error {
-	return setNoteSeqExec(ctx, tx, id, seq, at)
-}
-
-func (s *NoteService) RenameInTx(ctx context.Context, tx *db.Tx, id, title string, at int64) error {
-	if err := setNoteTitleExec(ctx, tx, id, title, at); err != nil {
-		return err
-	}
-	s.db.markTxDirty(tx, protocol.SliceMaskCollab)
-	return nil
-}
-
-func (s *NoteService) SetPreviewInTx(ctx context.Context, tx *db.Tx, id string, preview *protocol.NotePreview, at int64) error {
+func (s *NoteRepo) SetPreviewInTx(ctx context.Context, tx *db.Tx, id string, preview *protocol.NotePreview, at int64) error {
 	if err := setNotePreviewExec(ctx, tx, id, preview, at); err != nil {
 		return err
 	}
-	s.db.markTxDirty(tx, protocol.SliceMaskCollab)
+	s.db.markTxDirty(tx, protocol.SliceMaskCollab, protocol.StampNotes)
 	return nil
 }
 
 // Delete re-parents direct children to root, removes all entity links touching id, and deletes the note.
-func (s *NoteService) Delete(ctx context.Context, id string) error {
-	_, _, err := db.RunTx(ctx, s.db.Pool(), func(tx *db.Tx) (struct{}, error) {
+func (s *NoteRepo) Delete(ctx context.Context, id string) error {
+	return s.db.WriteTx(ctx, protocol.SliceMaskCollab, []protocol.DomainStampKind{protocol.StampNotes}, func(tx *db.Tx) error {
 		parentNS := sql.NullString{String: id, Valid: true}
 		if err := sqliteQ(tx).NoteReparentChildrenToRoot(ctx, parentNS); err != nil {
-			return struct{}{}, wrapErr("note.delete.reparent", err)
+			return wrapErr("note.delete.reparent", err)
 		}
 		if err := deleteForEntityExec(ctx, tx, protocol.EntityKindNote, id); err != nil {
-			return struct{}{}, err
+			return err
 		}
 		if err := sqliteQ(tx).NoteDelete(ctx, id); err != nil {
-			return struct{}{}, wrapErr("note.delete", err)
+			return wrapErr("note.delete", err)
 		}
-		s.db.markTxDirty(tx, protocol.SliceMaskCollab)
-		return struct{}{}, nil
+		return nil
 	})
-	return err
 }
 
-func (s *NoteService) ListAllNoteIDs(ctx context.Context) (map[string]struct{}, error) {
-	exec := s.db.reader()
-	var (
-		ids []string
-		err error
-	)
-	ids, err = sqliteQ(exec).NoteListAllIDs(ctx)
-	if err != nil {
-		return nil, wrapErr("note.list_all_note_ids", err)
-	}
-	out := make(map[string]struct{}, len(ids))
-	for _, id := range ids {
-		out[id] = struct{}{}
-	}
-	return out, nil
-}
-
-func (s *NoteService) PruneExcessNoteChangesBatch(ctx context.Context, keepPerNote, limit int64) (int64, error) {
+func (s *NoteRepo) PruneExcessNoteChangesBatch(ctx context.Context, keepPerNote, limit int64) (int64, error) {
 	if keepPerNote < 0 || limit <= 0 {
 		return 0, nil
 	}
-	deleted, _, err := db.RunTx(ctx, s.db.Pool(), func(tx *db.Tx) (int64, error) {
-		var (
-			keys []sqlitegen.NoteListExcessChangeKeysRow
-			err  error
-		)
-		keys, err = sqliteQ(tx).NoteListExcessChangeKeys(ctx, sqlitegen.NoteListExcessChangeKeysParams{
+	var total int64
+	err := s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
+		keys, err := sqliteQ(tx).NoteListExcessChangeKeys(ctx, sqlitegen.NoteListExcessChangeKeysParams{
 			KeepPerNote: keepPerNote, BatchLimit: limit,
 		})
 		if err != nil {
-			return 0, wrapErr("note.prune_excess_changes.select", err)
+			return wrapErr("note.prune_excess_changes.select", err)
 		}
-		var total int64
 		for _, k := range keys {
-			arg := sqlitegen.NoteDeleteChangeByKeyParams(k)
-			var (
-				n   int64
-				err error
-			)
-			n, err = sqliteQ(tx).NoteDeleteChangeByKey(ctx, arg)
+			arg := sqlitegen.NoteDeleteChangeByKeyParams{NoteID: k.NoteID, Seq: k.Seq}
+			n, err := sqliteQ(tx).NoteDeleteChangeByKey(ctx, arg)
 			if err != nil {
-				return 0, wrapErr("note.prune_excess_changes.delete", err)
+				return wrapErr("note.prune_excess_changes.delete", err)
 			}
 			total += n
 		}
-		return total, nil
+		return nil
 	})
-	return deleted, err
+	return total, err
 }
 
 func setNoteParentOrderConn(ctx context.Context, exec db.Executor, id string, parentID *string, sortOrder, at int64) error {
@@ -535,7 +474,7 @@ func setNoteParentOrderConn(ctx context.Context, exec db.Executor, id string, pa
 		if pid == id {
 			return errRefused("note cannot be its own parent")
 		}
-		parentRow, err := getNoteOn(ctx, exec, pid)
+		parentRow, err := getNoteImpl(ctx, exec, pid)
 		if err != nil {
 			return err
 		}
@@ -553,7 +492,7 @@ func setNoteParentOrderConn(ctx context.Context, exec db.Executor, id string, pa
 				break
 			}
 			visited[anc] = struct{}{}
-			ancRow, err := getNoteOn(ctx, exec, anc)
+			ancRow, err := getNoteImpl(ctx, exec, anc)
 			if err != nil {
 				return err
 			}
@@ -606,427 +545,11 @@ func recordHumanTouchedPathsConn(ctx context.Context, exec db.Executor, noteID s
 		return nil
 	}
 	updated := mapKeys(set)
-	slices.Sort(updated)
+	sort.Strings(updated)
 	encoded, err := db.EncodeJSON(updated)
 	if err != nil {
 		return wrapErr("note.human_touched.encode", err)
 	}
 	arg := sqlitegen.NoteSetHumanTouchedPathsParams{HumanTouchedPaths: encoded, ID: noteID}
 	return wrapErr("note.human_touched.update", sqliteQ(exec).NoteSetHumanTouchedPaths(ctx, arg))
-}
-
-// NoteCommentRow is one persisted inline comment root or reply row in `note_comment`.
-type NoteCommentRow struct {
-	ID          string
-	NoteID      string
-	ParentID    *string
-	BlockID     string
-	Quote       string
-	CursorStart *string
-	CursorEnd   *string
-	StartOffset uint32
-	EndOffset   uint32
-	AuthorID    string
-	AuthorName  string
-	AuthorKind  protocol.ActorRefKind
-	Body        string
-	Mentions    []protocol.ActorRef
-	Status      protocol.NoteCommentStatus
-	CreatedAt   int64
-	UpdatedAt   int64
-	ResolvedAt  *int64
-	ResolvedBy  *string
-}
-
-func noteCommentRowFromSQLite(r sqlitegen.NoteComment) (NoteCommentRow, error) {
-	var mentions []protocol.ActorRef
-	if r.MentionsJson != "" && r.MentionsJson != "[]" {
-		decoded, err := db.DecodeJSON[[]protocol.ActorRef](r.MentionsJson)
-		if err != nil {
-			return NoteCommentRow{}, wrapErr("note_comment.mentions", err)
-		}
-		mentions = decoded
-	}
-	kind := protocol.ActorRefKind(r.AuthorKind)
-	if kind != protocol.ActorRefKindAgent {
-		kind = protocol.ActorRefKindUser
-	}
-	st := protocol.NoteCommentStatus(r.Status)
-	if st != protocol.NoteCommentStatusResolved {
-		st = protocol.NoteCommentStatusOpen
-	}
-	start := uint32(0)
-	if r.StartOffset > 0 {
-		start = uint32(r.StartOffset)
-	}
-	end := start
-	if r.EndOffset > int64(start) {
-		end = uint32(r.EndOffset)
-	}
-	return NoteCommentRow{
-		ID:          r.ID,
-		NoteID:      r.NoteID,
-		ParentID:    optStringPtr(r.ParentID),
-		BlockID:     r.BlockID,
-		Quote:       r.Quote,
-		CursorStart: optStringPtr(r.CursorStart),
-		CursorEnd:   optStringPtr(r.CursorEnd),
-		StartOffset: start,
-		EndOffset:   end,
-		AuthorID:    r.AuthorID,
-		AuthorName:  r.AuthorName,
-		AuthorKind:  kind,
-		Body:        r.Body,
-		Mentions:    mentions,
-		Status:      st,
-		CreatedAt:   r.CreatedAt,
-		UpdatedAt:   r.UpdatedAt,
-		ResolvedAt:  optInt64Ptr(r.ResolvedAt),
-		ResolvedBy:  optStringPtr(r.ResolvedBy),
-	}, nil
-}
-
-// AddComment inserts a root inline comment thread or a reply row into `note_comment`.
-func (s *NoteService) AddComment(ctx context.Context, row NoteCommentRow) error {
-	mentions := row.Mentions
-	if mentions == nil {
-		mentions = []protocol.ActorRef{}
-	}
-	mentionsStr, err := db.EncodeJSON(mentions)
-	if err != nil {
-		return wrapErr("note.comment.encode_mentions", err)
-	}
-	kind := string(row.AuthorKind)
-	if kind == "" {
-		kind = string(protocol.ActorRefKindUser)
-	}
-	st := string(row.Status)
-	if st == "" {
-		st = string(protocol.NoteCommentStatusOpen)
-	}
-	var resAt sql.NullInt64
-	if row.ResolvedAt != nil {
-		resAt = sql.NullInt64{Int64: *row.ResolvedAt, Valid: true}
-	}
-	arg := sqlitegen.NoteInsertCommentParams{
-		ID:           row.ID,
-		NoteID:       row.NoteID,
-		ParentID:     nullString(row.ParentID),
-		BlockID:      row.BlockID,
-		Quote:        row.Quote,
-		CursorStart:  nullString(row.CursorStart),
-		CursorEnd:    nullString(row.CursorEnd),
-		StartOffset:  int64(row.StartOffset),
-		EndOffset:    int64(row.EndOffset),
-		AuthorID:     row.AuthorID,
-		AuthorName:   row.AuthorName,
-		AuthorKind:   kind,
-		Body:         row.Body,
-		MentionsJson: mentionsStr,
-		Status:       st,
-		CreatedAt:    row.CreatedAt,
-		UpdatedAt:    row.UpdatedAt,
-		ResolvedAt:   resAt,
-		ResolvedBy:   nullString(row.ResolvedBy),
-	}
-	_, _, txErr := db.RunTx(ctx, s.db.Pool(), func(tx *db.Tx) (struct{}, error) {
-		if err := sqliteQ(tx).NoteInsertComment(ctx, arg); err != nil {
-			return struct{}{}, wrapErr("note.comment.insert", err)
-		}
-		if row.ParentID != nil && *row.ParentID != "" {
-			if err := sqliteQ(tx).NoteTouchCommentUpdated(ctx, sqlitegen.NoteTouchCommentUpdatedParams{
-				UpdatedAt: row.UpdatedAt,
-				ID:        *row.ParentID,
-				NoteID:    row.NoteID,
-			}); err != nil {
-				return struct{}{}, wrapErr("note.comment.touch_parent", err)
-			}
-		}
-		return struct{}{}, nil
-	})
-	return txErr
-}
-
-// GetComment fetches a single comment row by ID.
-func (s *NoteService) GetComment(ctx context.Context, id string) (*NoteCommentRow, error) {
-	raw, err := sqliteQ(s.db.reader()).NoteGetComment(ctx, id)
-	if db.IsNotFound(err) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, wrapErr("note.comment.get", err)
-	}
-	out, err := noteCommentRowFromSQLite(raw)
-	if err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// ListComments returns all root and reply comment rows for noteID ordered chronologically.
-func (s *NoteService) ListComments(ctx context.Context, noteID string, limit int64) ([]NoteCommentRow, error) {
-	if limit <= 0 {
-		limit = 2000
-	}
-	rows, err := sqliteQ(s.db.reader()).NoteListComments(ctx, sqlitegen.NoteListCommentsParams{
-		NoteID: noteID,
-		Limit:  limit,
-	})
-	if err != nil {
-		return nil, wrapErr("note.comment.list", err)
-	}
-	out := make([]NoteCommentRow, 0, len(rows))
-	for _, r := range rows {
-		parsed, err := noteCommentRowFromSQLite(r)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, parsed)
-	}
-	return out, nil
-}
-
-// SetCommentStatus resolves or reopens an inline comment thread.
-func (s *NoteService) SetCommentStatus(ctx context.Context, noteID, commentID string, status protocol.NoteCommentStatus, at int64, resolvedBy *string) error {
-	var resAt sql.NullInt64
-	var resBy sql.NullString
-	if status == protocol.NoteCommentStatusResolved {
-		resAt = sql.NullInt64{Int64: at, Valid: true}
-		if resolvedBy != nil && *resolvedBy != "" {
-			resBy = sql.NullString{String: *resolvedBy, Valid: true}
-		}
-	}
-	return wrapErr("note.comment.set_status", sqliteQ(s.db.writer()).NoteSetCommentStatus(ctx, sqlitegen.NoteSetCommentStatusParams{
-		Status:     string(status),
-		UpdatedAt:  at,
-		ResolvedAt: resAt,
-		ResolvedBy: resBy,
-		ID:         commentID,
-		NoteID:     noteID,
-	}))
-}
-
-// DeleteCommentThread deletes a root inline comment and all of its replies.
-func (s *NoteService) DeleteCommentThread(ctx context.Context, noteID, commentID string) error {
-	return wrapErr("note.comment.delete", sqliteQ(s.db.writer()).NoteDeleteCommentThread(ctx, sqlitegen.NoteDeleteCommentThreadParams{
-		NoteID:    noteID,
-		CommentID: commentID,
-	}))
-}
-
-// NoteRow is the persistence projection of a `note` row.
-type NoteRow struct {
-	ID                string
-	Title             string
-	NoteType          protocol.NoteType
-	ParentID          *string
-	SortOrder         int64
-	InTree            bool
-	Preview           *protocol.NotePreview
-	ByID              string
-	ByName            string
-	Version           int64
-	Seq               int64
-	HumanTouchedPaths []string
-	CreatedAt         int64
-	UpdatedAt         int64
-}
-
-// NewNote is the insert payload for a `note` row.
-type NewNote struct {
-	ID        string
-	Title     string
-	NoteType  protocol.NoteType
-	ParentID  *string
-	SortOrder int64
-	InTree    bool
-	Preview   *protocol.NotePreview
-	ByID      string
-	ByName    string
-	Version   int64
-	CreatedAt int64
-}
-
-// VersionRow is the persistence projection of a `note_version` row.
-type VersionRow struct {
-	Version   int64
-	StorageID string
-	Size      int64
-	Note      string
-	ByID      string
-	ByName    string
-	CreatedAt int64
-}
-
-// NewVersion is the insert payload for a `note_version` row.
-type NewVersion struct {
-	NoteID    string
-	Version   int64
-	StorageID string
-	Size      int64
-	Note      string
-	ByID      string
-	ByName    string
-	CreatedAt int64
-}
-
-// StoredSuggestion pairs the wire Suggestion with its optional internal origin tag.
-type StoredSuggestion struct {
-	Wire   protocol.Suggestion
-	Origin *string
-}
-
-// CollabSnapshotRow represents a row from `note_collab`.
-type CollabSnapshotRow struct {
-	NoteID    string
-	Snapshot  []byte
-	UpdatedAt int64
-}
-
-// FileChangeRow represents a `files` row from `note_change`.
-type FileChangeRow struct {
-	Seq       int64
-	Frontiers *string
-	Actor     string
-	Paths     []string
-	Deleted   []string
-}
-
-// NoteCreateCommit carries all inputs for atomically creating a note, its initial version,
-// collab snapshot, file change log, and entity links.
-type NoteCreateCommit struct {
-	Note        NewNote
-	Version     NewVersion
-	DocSnapshot []byte
-	IssueID     *string
-	ChannelID   *string
-	Actor       string
-	Frontiers   *string
-	Paths       []string
-	ParsedLinks []protocol.NoteLinkRef
-	SyncPreview *protocol.NotePreview
-	At          int64
-}
-
-// NoteCommitInput carries all inputs for atomically committing a note edit.
-type NoteCommitInput struct {
-	NoteID             string
-	NoteType           protocol.NoteType
-	DocSnapshot        []byte
-	NewTitle           *string
-	NewSeq             int64
-	Actor              string
-	Frontiers          *string
-	WrittenPaths       []string
-	DeletedPaths       []string
-	RecordHumanTouched bool
-	AcceptedSuggestion *AcceptedSuggestionRef
-	ParsedLinks        *[]protocol.NoteLinkRef
-	Preview            *protocol.NotePreview
-	Acceptance         *protocol.AcceptanceProgress
-	At                 int64
-}
-
-type AcceptedSuggestionRef struct {
-	SuggestionID string
-	Resolver     string
-}
-
-// NoteMetaUpdate carries optional metadata updates for a note, executed under per-note lock + CAS retry.
-type NoteMetaUpdate struct {
-	NoteID        string
-	NewTitle      *string
-	InTree        *bool
-	TreeOrder     *NoteTreeOrderUpdate
-	ExplicitIssue **string // non-nil outer pointer means update; inner nil clears issue link
-	At            int64
-}
-
-type NoteTreeOrderUpdate struct {
-	ParentID  *string
-	SortOrder int64
-}
-
-func optNoteTypeAny(nt *protocol.NoteType) any {
-	if nt == nil {
-		return nil
-	}
-	return string(*nt)
-}
-
-func noteRowFromSQLite(r sqlitegen.Note) (NoteRow, error) {
-	nt, err := parseEnum("note.note_type", r.NoteType, protocol.ParseNoteType)
-	if err != nil {
-		return NoteRow{}, err
-	}
-	var preview *protocol.NotePreview
-	if r.PreviewJson.Valid {
-		p, err := db.DecodeJSON[protocol.NotePreview](r.PreviewJson.String)
-		if err != nil {
-			return NoteRow{}, errCustom("corrupt note.preview_json: " + err.Error())
-		}
-		preview = &p
-	}
-	touched, err := db.DecodeJSON[[]string](r.HumanTouchedPaths)
-	if err != nil {
-		return NoteRow{}, errCustom("corrupt note.human_touched_paths JSON: " + err.Error())
-	}
-	return NoteRow{
-		ID: r.ID, Title: r.Title, NoteType: nt, ParentID: optStringPtr(r.ParentID),
-		SortOrder: r.SortOrder, InTree: r.InTree, Preview: preview,
-		ByID: r.ByID, ByName: r.ByName, Version: r.Version, Seq: r.Seq,
-		HumanTouchedPaths: touched, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
-	}, nil
-}
-
-func noteRowsFromSQLite(rows []sqlitegen.Note) ([]NoteRow, error) {
-	if len(rows) == 0 {
-		return nil, nil
-	}
-	out := make([]NoteRow, 0, len(rows))
-	for _, r := range rows {
-		nr, err := noteRowFromSQLite(r)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, nr)
-	}
-	return out, nil
-}
-
-func versionRowFromSQLite(r sqlitegen.NoteVersion) VersionRow {
-	return VersionRow{
-		Version: r.Version, StorageID: r.StorageID, Size: r.Size, Note: r.Note.String,
-		ByID: r.ByID, ByName: r.ByName, CreatedAt: r.CreatedAt,
-	}
-}
-
-func suggestionFromSQLite(r sqlitegen.NoteSuggestion) (StoredSuggestion, error) {
-	change, err := db.DecodeJSON[protocol.SuggestionChange](r.Change)
-	if err != nil {
-		return StoredSuggestion{}, errCustom("corrupt note_suggestion.change JSON: " + err.Error())
-	}
-	status, err := parseEnum("note_suggestion.status", r.Status, protocol.ParseSuggestionStatus)
-	if err != nil {
-		return StoredSuggestion{}, err
-	}
-	var sOff, eOff *uint32
-	if r.StartOffset.Valid && r.StartOffset.Int64 >= 0 {
-		u := uint32(r.StartOffset.Int64)
-		sOff = &u
-	}
-	if r.EndOffset.Valid && r.EndOffset.Int64 >= 0 {
-		u := uint32(r.EndOffset.Int64)
-		eOff = &u
-	}
-	return StoredSuggestion{
-		Wire: protocol.Suggestion{
-			ID: r.ID, NoteId: r.NoteID, Path: r.Path, Author: r.Author,
-			BaseRev: r.AtRev, BaseHash: optStringPtr(r.BaseHash), Change: change,
-			Status: status, CreatedAt: r.CreatedAt, ResolvedAt: optInt64Ptr(r.ResolvedAt),
-			ResolvedBy: optStringPtr(r.ResolvedBy), CursorStart: optStringPtr(r.CursorStart),
-			CursorEnd: optStringPtr(r.CursorEnd), StartOffset: sOff, EndOffset: eOff,
-		},
-		Origin: optStringPtr(r.Origin),
-	}, nil
 }

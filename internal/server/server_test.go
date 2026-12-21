@@ -39,17 +39,45 @@ func bootTestApp(t *testing.T, debugEnabled bool) (*App, string) {
 	return app, dir
 }
 
+func callInProc[Req, Resp any](ctx context.Context, b *gateway.InProcBridge, d protocol.Descriptor[Req, Resp], req Req) (Resp, *protocol.ApiError) {
+	var zero Resp
+	var raw json.RawMessage
+	if !d.Spec().NoInput {
+		var err error
+		raw, err = json.Marshal(req)
+		if err != nil {
+			return zero, protocol.NewApiError(protocol.BizCodeInvalidInput, err.Error())
+		}
+	}
+	env := b.Call(ctx, d.Op(), raw)
+	if env.BizCode != 0 {
+		return zero, env.ApiErr()
+	}
+	if d.Spec().NoOutput || protocol.IsNullJSON(env.Data) {
+		return zero, nil
+	}
+	var out Resp
+	if err := json.Unmarshal(env.Data, &out); err != nil {
+		return zero, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
+	}
+	return out, nil
+}
+
 func TestAllEndpointsNativeAndSubscriptionsHandled(t *testing.T) {
 	t.Parallel()
 	app, _ := bootTestApp(t, true)
 	ctx := context.Background()
 	owner := gateway.LocalOwnerContext()
 
-	if len(protocol.AllEndpointIds) != 236 {
-		t.Fatalf("expected 236 EndpointIds, got %d", len(protocol.AllEndpointIds))
+	if len(protocol.AllEndpointIds) != 239 {
+		t.Fatalf("expected 239 unified EndpointIds (236 HTTP + 3 LocalOnly), got %d", len(protocol.AllEndpointIds))
 	}
+	localOnlyCount := 0
 	for _, id := range protocol.AllEndpointIds {
 		op := id.Op()
+		if id.Spec().LocalOnly {
+			localOnlyCount++
+		}
 		env := app.Server().Call(ctx, owner, op, json.RawMessage(`{}`))
 		if env.BizCode == protocol.BizCodeRouteNotFound.Code() || strings.Contains(env.Message, "unhandled endpoint") {
 			t.Errorf("endpoint %s (%d) not routed: bizCode=%d msg=%q", op, id, env.BizCode, env.Message)
@@ -58,16 +86,8 @@ func TestAllEndpointsNativeAndSubscriptionsHandled(t *testing.T) {
 			t.Errorf("endpoint %s missing traceId", op)
 		}
 	}
-
-	if len(protocol.AllNativeEndpointIds) != 3 {
-		t.Fatalf("expected 3 NativeEndpointIds, got %d", len(protocol.AllNativeEndpointIds))
-	}
-	for _, id := range protocol.AllNativeEndpointIds {
-		op := id.Op()
-		env := app.Server().Call(ctx, owner, op, json.RawMessage(`{}`))
-		if env.BizCode == protocol.BizCodeRouteNotFound.Code() || strings.Contains(env.Message, "unknown native endpoint") {
-			t.Errorf("native endpoint %s (%d) not routed: bizCode=%d msg=%q", op, id, env.BizCode, env.Message)
-		}
+	if localOnlyCount != 3 {
+		t.Fatalf("expected 3 LocalOnly endpoints, got %d", localOnlyCount)
 	}
 
 	if len(protocol.AllSubscriptionIds) != 7 {
@@ -106,7 +126,8 @@ func TestHomeLockConflictReturnsAlreadyRunning(t *testing.T) {
 	if err2 == nil {
 		t.Fatalf("expected second CreateApp on same home to fail with AlreadyRunning")
 	}
-	if se, ok := errors.AsType[*StartError](err2); !ok || se.Kind != StartErrorKindAlreadyRunning {
+	var se *StartError
+	if !errors.As(err2, &se) || se.Kind != StartErrorKindAlreadyRunning {
 		t.Fatalf("expected StartErrorKindAlreadyRunning, got: %v", err2)
 	}
 
@@ -127,10 +148,8 @@ func TestSQLite37TableSchemaZeroDriftAndOrchestration(t *testing.T) {
 	ctx := context.Background()
 	bridge := app.InProc()
 
-	// Create an issue via zero-serialization InProcBridge.
-	created, apiErr := gateway.InvokeTyped[protocol.IssueRequest, protocol.AppliedIssue](
-		ctx, bridge, "issue.create", protocol.IssueRequest{Title: "Verify 37-table schema"},
-	)
+	// Create an issue via InProcBridge.
+	created, apiErr := callInProc(ctx, bridge, protocol.OpIssueCreate, protocol.IssueRequest{Title: "Verify 37-table schema"})
 	if apiErr != nil {
 		t.Fatalf("issue.create failed: %v", apiErr)
 	}
@@ -145,19 +164,17 @@ func TestSQLite37TableSchemaZeroDriftAndOrchestration(t *testing.T) {
 	}
 
 	// Initial shop coins = 100; moving issue to Done awards +25 coins via L4 Orchestration.
-	shopBefore, apiErr := gateway.InvokeTyped[struct{}, protocol.FarmShopView](ctx, bridge, "game.shop.list", struct{}{})
+	shopBefore, apiErr := callInProc(ctx, bridge, protocol.OpGameShopList, protocol.NoInput{})
 	if apiErr != nil || shopBefore.Coins != 100 {
 		t.Fatalf("expected 100 initial coins, got %+v err=%v", shopBefore, apiErr)
 	}
 
-	_, apiErr = gateway.InvokeTyped[protocol.IssueStatusUpdateInput, protocol.AppliedIssue](
-		ctx, bridge, "issue.status.update", protocol.IssueStatusUpdateInput{Id: created.Id, Status: protocol.IssueStatusDone},
-	)
+	_, apiErr = callInProc(ctx, bridge, protocol.OpIssueStatusUpdate, protocol.IssueStatusUpdateInput{Id: created.Id, Status: protocol.IssueStatusDone})
 	if apiErr != nil {
 		t.Fatalf("issue.status.update failed: %v", apiErr)
 	}
 
-	shopAfter, apiErr := gateway.InvokeTyped[struct{}, protocol.FarmShopView](ctx, bridge, "game.shop.list", struct{}{})
+	shopAfter, apiErr := callInProc(ctx, bridge, protocol.OpGameShopList, protocol.NoInput{})
 	if apiErr != nil || shopAfter.Coins != 125 {
 		t.Fatalf("expected 125 coins after Done orchestration, got %+v err=%v", shopAfter, apiErr)
 	}
@@ -359,14 +376,12 @@ func TestDebugGatingAndRedactedBundleExport(t *testing.T) {
 	// Debug ON exports a readable debug-bundle-*.zip archive.
 	appOn, _ := bootTestApp(t, true)
 	ctx := context.Background()
-	_, apiErr := gateway.InvokeTyped[protocol.IssueRequest, protocol.AppliedIssue](
-		ctx, appOn.InProc(), "issue.create", protocol.IssueRequest{Title: "Secret sk-test1234567890abcd"},
-	)
+	_, apiErr := callInProc(ctx, appOn.InProc(), protocol.OpIssueCreate, protocol.IssueRequest{Title: "Secret sk-test1234567890abcd"})
 	if apiErr != nil {
 		t.Fatalf("issue.create failed: %v", apiErr)
 	}
 
-	bundle, apiErr := gateway.InvokeTyped[struct{}, debugproto.DebugBundleResult](ctx, appOn.InProc(), "debug.bundle.export", struct{}{})
+	bundle, apiErr := callInProc(ctx, appOn.InProc(), debugproto.OpDebugBundleExport, protocol.NoInput{})
 	if apiErr != nil {
 		t.Fatalf("debug.bundle.export failed: %v", apiErr)
 	}

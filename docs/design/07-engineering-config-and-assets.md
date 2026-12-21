@@ -6,9 +6,9 @@
 
 | 模块 | 位置 | 机制 |
 | --- | --- | --- |
-| 桌面入口与窗口外壳 | `cmd/vibevalley/`、`gui/shell/desktop/` | 单一 `CGO_ENABLED=0` Go 二进制启动 MyGo GPU 窗口、挂载全局 Rail、快捷键、语音与 VDP 调试钩子 |
-| 进程内与远程桥 | `internal/client/bridge/`、`internal/server/gateway/{inproc,remote}.go` | 默认进程内直调 `App`/`Router` 零网络开销；远程模式走 Bearer + SSE；按 6 路切片推送不可变快照并由 `bridge/optimistic.go` 收敛乐观意图 |
-| 宿主能力分发 | `gui/shell/desktop/host_op.go`、`gui/host/platform/` | 封闭强类型 `HostOp` 统一承接剪贴板、打开外链/编辑器、系统通知、灵动岛同步、音频设备与自更新 |
+| 桌面入口与窗口外壳 | `cmd/vibevalley/`、`gui/desktop/` | 单一 `CGO_ENABLED=0` Go 二进制启动 MyGo GPU 窗口、挂载全局 Rail、快捷键、语音与 VDP 调试钩子 |
+| 进程内与远程桥 | `internal/client/bridge/`、`internal/server/gateway/{inproc,remote}.go` | 默认进程内直调 `App`/`Router` 零网络开销；远程模式走 Bearer + SSE；按 6 路切片推送不可变快照并经 `gui/state.Store`（`SyncSignalsFromBridge`）细粒度更新前端 |
+| 宿主能力分发 | `gui/desktop/shell_host.go`、`gui/host/platform/` | 封闭强类型 `HostOp` 统一承接剪贴板、打开外链/编辑器、系统通知、灵动岛同步、音频设备与自更新 |
 
 ## 7.2 资产同步管线
 

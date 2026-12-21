@@ -7,11 +7,8 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/components/syntax"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/locales"
-	"vibevalley.dev/vibevalley/pkg/sessionmodel"
 )
 
 var toolCodeSpanBase = style.Of(
@@ -51,37 +48,37 @@ type ToolUseBarProps struct {
 	RenderChildToolRows func()
 }
 
-// ToolIconByName resolves a semantic Kubai icon name from a raw tool name via the canonical
-// Ring-0 sessionmodel.ClassifyToolName table. Always returns a non-empty icon registered in gui/design.
+// ToolIconByName resolves a semantic Kubai icon name from a raw tool name.
+// Always returns a non-empty icon registered in gui/design.
 func ToolIconByName(toolName string) string {
-	switch sessionmodel.ClassifyToolName(toolName) {
-	case sessionmodel.ToolCategoryPlan:
-		return "listOrdered"
-	case sessionmodel.ToolCategoryAsk:
-		return "help"
-	case sessionmodel.ToolCategorySubagent:
-		return "agents"
-	case sessionmodel.ToolCategoryWebSearch, sessionmodel.ToolCategoryWebFetch:
-		return "web"
-	case sessionmodel.ToolCategoryListDir:
-		return "folder"
-	case sessionmodel.ToolCategorySearch:
-		return "search"
-	case sessionmodel.ToolCategoryDelete:
-		return "delete"
-	case sessionmodel.ToolCategoryWrite:
-		return "add"
-	case sessionmodel.ToolCategoryEdit:
-		return "edit"
-	case sessionmodel.ToolCategoryRead:
-		return "file"
-	case sessionmodel.ToolCategoryMCP:
-		return "plug"
-	case sessionmodel.ToolCategoryCommand:
-		return "terminal"
-	}
 	low := strings.ToLower(strings.TrimSpace(toolName))
 	switch {
+	case low == "":
+		return "bolt"
+	case strings.Contains(low, "plan") || strings.Contains(low, "todo") || strings.Contains(low, "update_steps"):
+		return "listOrdered"
+	case strings.Contains(low, "subagent") || strings.Contains(low, "swarm") || low == "task" || low == "agent":
+		return "agents"
+	case low == "ask" || strings.HasPrefix(low, "ask_") || strings.HasSuffix(low, "_ask") || strings.Contains(low, "question") || strings.Contains(low, "interact"):
+		return "help"
+	case low == "websearch" || low == "web_search" || low == "search_web" || strings.HasPrefix(low, "browser_") || strings.Contains(low, "web") || strings.Contains(low, "fetch") || strings.Contains(low, "url"):
+		return "web"
+	case strings.Contains(low, "list_dir") || low == "ls" || strings.Contains(low, "directory") || strings.Contains(low, "folder"):
+		return "folder"
+	case strings.Contains(low, "search") || strings.Contains(low, "grep") || strings.Contains(low, "glob") || strings.Contains(low, "find") || low == "rg":
+		return "search"
+	case strings.Contains(low, "delete") || strings.Contains(low, "remove") || strings.Contains(low, "unlink") || low == "rm":
+		return "delete"
+	case strings.Contains(low, "write_file") || strings.Contains(low, "write_to_file") || strings.Contains(low, "create_file") || low == "write":
+		return "add"
+	case strings.Contains(low, "edit") || strings.Contains(low, "replace") || strings.Contains(low, "patch"):
+		return "edit"
+	case strings.Contains(low, "read") || strings.Contains(low, "view_file") || strings.Contains(low, "view_code") || low == "cat":
+		return "file"
+	case strings.HasPrefix(low, "mcp_") || strings.Contains(low, "mcp"):
+		return "plug"
+	case low == "bash" || low == "shell" || low == "exec" || low == "execute" || strings.Contains(low, "command") || strings.Contains(low, "terminal") || strings.HasPrefix(low, "run_"):
+		return "terminal"
 	case strings.Contains(low, "diff"):
 		return "diff"
 	case strings.Contains(low, "git") || strings.Contains(low, "branch"):
@@ -329,7 +326,7 @@ func formatToolUseDisplayHeadline(props ToolUseBarProps, headline string) string
 		}
 		return MiddleTruncatePath(RelativizeWorkspacePath(rawPath, props.WorkspaceRoot), 64)
 	}
-	return TruncateRunes(headline, 64)
+	return design.TruncateRunes(headline, 64)
 }
 
 func renderToolUseTrailingStatus(p design.Palette, props ToolUseBarProps) {
@@ -337,7 +334,7 @@ func renderToolUseTrailingStatus(p design.Palette, props ToolUseBarProps) {
 	myui.Row().Style(style.Align(style.Center), style.Gap(5), style.NoShrink(true)).Children(func() {
 		RenderToolHeaderChips(p, pv, props.Zh)
 		if props.DurationMs >= 2000 {
-			if dur := FormatDurationLocale(props.DurationMs, props.Zh); dur != "" {
+			if dur := FormatDuration(props.DurationMs); dur != "" {
 				design.Text(dur, design.RoleCaption, p, style.SingleLine(true))
 			}
 		}
@@ -431,10 +428,10 @@ func ToolPreviewBody(p design.Palette, props ToolUseBarProps) {
 				if pv.Output != "" && !pv.Failed {
 					hasRich = true
 					code, startLn := CleanReadOutput(pv.Output, pv.StartLine)
-					widgets.CodeBlock(p, widgets.CodeBlockOptions{
+					design.CodeBlock(p, design.CodeBlockOptions{
 						Language:        pv.Language,
 						Code:            code,
-						Highlight:       syntax.ShikiHighlight,
+						Highlight:       design.ShikiHighlight,
 						ShowLineNumbers: true,
 						StartLine:       startLn,
 						OnCopy:          copyFn,
@@ -444,9 +441,9 @@ func ToolPreviewBody(p design.Palette, props ToolUseBarProps) {
 			case ToolPreviewEdit:
 				if len(pv.DiffLines) > 0 {
 					hasRich = true
-					widgets.DiffView(p, widgets.DiffViewOptions{
+					design.DiffView(p, design.DiffViewOptions{
 						Title:        pv.FilePath,
-						Mode:         widgets.DiffUnified,
+						Mode:         design.DiffUnified,
 						Lines:        pv.DiffLines,
 						ContextLines: 3,
 						HideHeader:   true,
@@ -454,10 +451,10 @@ func ToolPreviewBody(p design.Palette, props ToolUseBarProps) {
 					})
 				} else if pv.IsWrite && pv.WriteContent != "" {
 					hasRich = true
-					widgets.CodeBlock(p, widgets.CodeBlockOptions{
+					design.CodeBlock(p, design.CodeBlockOptions{
 						Language:        pv.Language,
 						Code:            strings.TrimSuffix(pv.WriteContent, "\n"),
-						Highlight:       syntax.ShikiHighlight,
+						Highlight:       design.ShikiHighlight,
 						ShowLineNumbers: true,
 						OnCopy:          copyFn,
 					})
@@ -472,9 +469,9 @@ func ToolPreviewBody(p design.Palette, props ToolUseBarProps) {
 			case ToolPreviewWeb:
 				hasRich = true
 				if len(pv.WebSources) > 0 {
-					sources := make([]SearchSourceItem, 0, len(pv.WebSources))
+					sources := make([]WebSearchSource, 0, len(pv.WebSources))
 					for _, src := range pv.WebSources {
-						sources = append(sources, SearchSourceItem{
+						sources = append(sources, WebSearchSource{
 							Title:   src.Title,
 							Domain:  src.Domain,
 							Snippet: src.Snippet,
@@ -487,7 +484,7 @@ func ToolPreviewBody(p design.Palette, props ToolUseBarProps) {
 						LabelPrefix: fmt.Sprintf("chat-tool-web-%d", props.Seq),
 					}, p)
 				} else if pv.Output != "" {
-					design.Text(TruncateRunes(pv.Output, 600), design.RoleMuted, p, style.FixedLineHeight(18)).Selectable()
+					design.Text(design.TruncateRunes(pv.Output, 600), design.RoleMuted, p, style.FixedLineHeight(18)).Selectable()
 				}
 
 			case ToolPreviewTodo:
@@ -510,7 +507,7 @@ func ToolPreviewBody(p design.Palette, props ToolUseBarProps) {
 					myui.Box().
 						Style(style.Width(style.Percent(100)), style.Padding(6, 10, 6, 10), style.Radius(6), style.Background(p.Side)).
 						Children(func() {
-							design.Text(TruncateRunes(pv.SubagentPrompt, 280), design.RoleMuted, p, style.FixedLineHeight(17))
+							design.Text(design.TruncateRunes(pv.SubagentPrompt, 280), design.RoleMuted, p, style.FixedLineHeight(17))
 						})
 				}
 				if props.ThreadID != "" && props.ActiveChildConvID == props.ThreadID && len(props.ChildSteps) > 0 {
@@ -574,7 +571,7 @@ func renderBashToolCard(p design.Palette, props ToolUseBarProps) {
 	}, p)
 }
 
-func renderHighlightedCodeLine(p design.Palette, l widgets.CodeLine) {
+func renderHighlightedCodeLine(p design.Palette, l design.CodeLine) {
 	spans := make([]myui.Span, 0, len(l.Tokens))
 	for _, tok := range l.Tokens {
 		fg := tok.Color
@@ -735,14 +732,14 @@ func renderStructuredToolParams(p design.Palette, props ToolUseBarProps, params 
 						}).
 						Children(func() {
 							myui.Text(item.Key+":").Style(design.FontMono(), style.FontSize(10.5), style.TextColor(p.Faint), style.SingleLine(true))
-							myui.Text(TruncateRunes(item.Value, 48)).Style(design.FontMono(), style.FontSize(10.5), style.TextColor(p.Ink), style.Underline(true), style.SingleLine(true))
+							myui.Text(design.TruncateRunes(item.Value, 48)).Style(design.FontMono(), style.FontSize(10.5), style.TextColor(p.Ink), style.Underline(true), style.SingleLine(true))
 						})
 				} else {
 					myui.Row().
 						Style(style.Align(style.Center), style.Gap(4), style.Padding(2, 7, 2, 7), style.Radius(5), style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line)).
 						Children(func() {
 							myui.Text(item.Key+":").Style(design.FontMono(), style.FontSize(10.5), style.TextColor(p.Faint), style.SingleLine(true))
-							myui.Text(TruncateRunes(item.Value, 48)).Style(design.FontMono(), style.FontSize(10.5), style.TextColor(p.Ink), style.SingleLine(true))
+							myui.Text(design.TruncateRunes(item.Value, 48)).Style(design.FontMono(), style.FontSize(10.5), style.TextColor(p.Ink), style.SingleLine(true))
 						})
 				}
 			}
@@ -752,7 +749,7 @@ func renderStructuredToolParams(p design.Palette, props ToolUseBarProps, params 
 		myui.Column().Style(style.Width(style.Percent(100)), style.Gap(3)).Children(func() {
 			myui.Text(kv.Key).Style(design.FontMono(), style.FontSize(10.5), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Faint))
 			myui.Box().Style(style.Width(style.Percent(100)), style.Padding(6, 8, 6, 8), style.Radius(6), style.Background(p.Side)).Children(func() {
-				design.Text(TruncateRunes(kv.Value, 420), design.RoleCode, p, style.FixedLineHeight(16.5)).Selectable()
+				design.Text(design.TruncateRunes(kv.Value, 420), design.RoleCode, p, style.FixedLineHeight(16.5)).Selectable()
 			})
 		})
 	}

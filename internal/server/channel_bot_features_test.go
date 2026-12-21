@@ -8,26 +8,20 @@ import (
 	"sync"
 	"testing"
 
+	"vibevalley.dev/vibevalley/internal/agent"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	svcagent "vibevalley.dev/vibevalley/internal/server/svc/agent"
 )
 
 type stubChannelTurnCapture struct {
 	stubChannelLiveRuntime
-	sendTurnFn func(ctx context.Context, req svcagent.LiveTurnRequest, sink svcagent.LiveTurnSink) error
+	sendTurnFn func(ctx context.Context, req agent.LiveTurnRequest, sink agent.LiveTurnSink) error
 }
 
-func (s *stubChannelTurnCapture) SendTurn(ctx context.Context, req svcagent.LiveTurnRequest, sink svcagent.LiveTurnSink) error {
+func (s *stubChannelTurnCapture) SendTurn(ctx context.Context, req agent.LiveTurnRequest, sink agent.LiveTurnSink) error {
 	if s.sendTurnFn != nil {
 		return s.sendTurnFn(ctx, req, sink)
 	}
 	return nil
-}
-
-func (s *stubChannelTurnCapture) liveRuntime() *svcagent.LiveRuntime {
-	rt := s.stubChannelLiveRuntime.liveRuntime()
-	rt.SendTurn = s.SendTurn
-	return rt
 }
 
 func TestChannelBotAttachmentForwarding(t *testing.T) {
@@ -35,11 +29,11 @@ func TestChannelBotAttachmentForwarding(t *testing.T) {
 	stubLive := &stubChannelTurnCapture{}
 
 	var mu sync.Mutex
-	var receivedAtts []svcagent.LiveAttachment
+	var receivedAtts []agent.LiveAttachment
 	var receivedPrompt string
-	stubLive.sendTurnFn = func(_ context.Context, req svcagent.LiveTurnRequest, sink svcagent.LiveTurnSink) error {
+	stubLive.sendTurnFn = func(_ context.Context, req agent.LiveTurnRequest, sink agent.LiveTurnSink) error {
 		mu.Lock()
-		receivedAtts = append([]svcagent.LiveAttachment(nil), req.Attachments...)
+		receivedAtts = append([]agent.LiveAttachment(nil), req.Attachments...)
 		receivedPrompt = req.Prompt
 		mu.Unlock()
 		if sink.OnTextDelta != nil {
@@ -53,14 +47,14 @@ func TestChannelBotAttachmentForwarding(t *testing.T) {
 
 	cfg := ConfigForTest(dir)
 	cfg.FakeMode = false
-	app, err := CreateAppWithOverrides(context.Background(), cfg, TestOverrides{LiveRuntime: stubLive.liveRuntime()})
+	app, err := CreateAppWithOverrides(context.Background(), cfg, TestOverrides{Runtime: stubLive})
 	if err != nil {
 		t.Fatalf("CreateAppWithOverrides: %v", err)
 	}
 	t.Cleanup(func() { _ = app.Close(context.Background()) })
 	app.router.d.orch.SetChannelDebounce(0)
 
-	bot := callServerTyped[protocol.Agent](t, app, protocol.EndpointAgentCreate, protocol.Agent{
+	bot := callServerTyped[protocol.Agent](t, app, protocol.OpAgentCreate.ID(), protocol.Agent{
 		Name:        "视觉排查助手",
 		Code:        "visionbot",
 		Role:        protocol.AgentRoleWorker,
@@ -70,13 +64,13 @@ func TestChannelBotAttachmentForwarding(t *testing.T) {
 		Enabled:     true,
 		Runtime:     "codex",
 	})
-	chID := callServerTyped[string](t, app, protocol.EndpointChannelCreate, protocol.ChannelRequest{
+	chID := callServerTyped[string](t, app, protocol.OpChannelCreate.ID(), protocol.ChannelRequest{
 		Name:    "attach-room",
 		Members: []string{bot.Id},
 	})
 
 	rawImg := []byte{0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x01, 0x02}
-	uploaded := callServerTyped[protocol.Attachment](t, app, protocol.EndpointAttachmentCreate, protocol.AttachmentUpload{
+	uploaded := callServerTyped[protocol.Attachment](t, app, protocol.OpAttachmentCreate.ID(), protocol.AttachmentUpload{
 		Name: "crash.png",
 		Type: "image/png",
 		Data: base64.StdEncoding.EncodeToString(rawImg),
@@ -87,7 +81,7 @@ func TestChannelBotAttachmentForwarding(t *testing.T) {
 
 	// Send an attachment-only message (empty text) and confirm it dispatches and forwards LiveAttachment.
 	attIDs := []string{uploaded.Id}
-	_ = callServerTyped[protocol.ChatMessage](t, app, protocol.EndpointChannelMessageSend, protocol.SayRequest{
+	_ = callServerTyped[protocol.ChatMessage](t, app, protocol.OpChannelMessageSend.ID(), protocol.SayRequest{
 		Id:          chID,
 		Text:        "",
 		Attachments: &attIDs,
@@ -120,7 +114,7 @@ func TestChannelBotIndependentThreadSessions(t *testing.T) {
 
 	var mu sync.Mutex
 	sysPromptBySess := make(map[string]string)
-	stubLive.sendTurnFn = func(_ context.Context, req svcagent.LiveTurnRequest, sink svcagent.LiveTurnSink) error {
+	stubLive.sendTurnFn = func(_ context.Context, req agent.LiveTurnRequest, sink agent.LiveTurnSink) error {
 		mu.Lock()
 		if req.Open.AppendSystemPrompt != nil {
 			sysPromptBySess[req.Open.SessionID] = *req.Open.AppendSystemPrompt
@@ -138,7 +132,7 @@ func TestChannelBotIndependentThreadSessions(t *testing.T) {
 	cfg := ConfigForTest(dir)
 	cfg.FakeMode = false
 	app, err := CreateAppWithOverrides(context.Background(), cfg, TestOverrides{
-		LiveRuntime: stubLive.liveRuntime(),
+		Runtime: stubLive,
 	})
 	if err != nil {
 		t.Fatalf("CreateAppWithOverrides: %v", err)
@@ -146,7 +140,7 @@ func TestChannelBotIndependentThreadSessions(t *testing.T) {
 	t.Cleanup(func() { _ = app.Close(context.Background()) })
 	app.router.d.orch.SetChannelDebounce(0)
 
-	bot := callServerTyped[protocol.Agent](t, app, protocol.EndpointAgentCreate, protocol.Agent{
+	bot := callServerTyped[protocol.Agent](t, app, protocol.OpAgentCreate.ID(), protocol.Agent{
 		Name:        "后端助手",
 		Code:        "be",
 		Role:        protocol.AgentRoleWorker,
@@ -156,13 +150,13 @@ func TestChannelBotIndependentThreadSessions(t *testing.T) {
 		Enabled:     true,
 		Runtime:     "codex",
 	})
-	parentID := callServerTyped[string](t, app, protocol.EndpointChannelCreate, protocol.ChannelRequest{
+	parentID := callServerTyped[string](t, app, protocol.OpChannelCreate.ID(), protocol.ChannelRequest{
 		Name:    "backend-threads",
 		Members: []string{bot.Id},
 	})
 
 	// 1. Post root message in parent channel.
-	_ = callServerTyped[protocol.ChatMessage](t, app, protocol.EndpointChannelMessageSend, protocol.SayRequest{
+	_ = callServerTyped[protocol.ChatMessage](t, app, protocol.OpChannelMessageSend.ID(), protocol.SayRequest{
 		Id:   parentID,
 		Text: "主频道讨论：缓存击穿根因排查",
 	})
@@ -174,11 +168,11 @@ func TestChannelBotIndependentThreadSessions(t *testing.T) {
 		t.Fatalf("expected parent channel session persisted for (%s, %s)", parentID, bot.Id)
 	}
 
-	// 2. Open a thread off rootMsg and chat inside it (auto-follows without needing @mention).
-	threadID := callServerTyped[string](t, app, protocol.EndpointChannelThreadCreate, protocol.ChannelThreadCreateInput{
+	// 2. Open a thread off rootMsg and chat inside it.
+	threadID := callServerTyped[string](t, app, protocol.OpChannelThreadCreate.ID(), protocol.ChannelThreadCreateInput{
 		Id: rootMsg.Id,
 	})
-	_ = callServerTyped[protocol.ChatMessage](t, app, protocol.EndpointChannelMessageSend, protocol.SayRequest{
+	_ = callServerTyped[protocol.ChatMessage](t, app, protocol.OpChannelMessageSend.ID(), protocol.SayRequest{
 		Id:   threadID,
 		Text: "在话题里展开 singleflight 方案",
 	})
@@ -193,8 +187,9 @@ func TestChannelBotIndependentThreadSessions(t *testing.T) {
 	}
 
 	// Verify parent session was untouched and thread system prompt includes root message context.
-	if gotParentAfter := app.router.d.agent.FindChannelSession(context.Background(), parentID, bot.Id, "", protocol.LocalMachineId); gotParentAfter != parentSessID {
-		t.Fatalf("parent session mutated: got %q, want %q", gotParentAfter, parentSessID)
+	parentSessAfter := app.router.d.agent.FindChannelSession(context.Background(), parentID, bot.Id, "", protocol.LocalMachineId)
+	if parentSessAfter != parentSessID {
+		t.Fatalf("parent session mutated: %q -> %q", parentSessID, parentSessAfter)
 	}
 	mu.Lock()
 	threadSys := sysPromptBySess[threadSessID]

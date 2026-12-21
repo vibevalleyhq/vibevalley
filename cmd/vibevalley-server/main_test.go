@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"vibevalley.dev/vibevalley/internal/server/storage"
+	"vibevalley.dev/vibevalley/internal/media/storage"
 )
 
 func TestParseStorageURL(t *testing.T) {

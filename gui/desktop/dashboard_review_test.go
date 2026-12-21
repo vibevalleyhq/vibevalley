@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
@@ -67,8 +67,8 @@ func TestDashboardReviewListAndStepper(t *testing.T) {
 		t.Fatal("stepped past the last review")
 	}
 	click(sh.ReturnLabel())
-	if sh.Route != shell.RouteDashboard {
-		t.Fatalf("back route=%s", sh.Route)
+	if sh.CurrentRoute() != state.RouteDashboard {
+		t.Fatalf("back route=%s", sh.CurrentRoute())
 	}
 }
 
@@ -87,12 +87,12 @@ func TestDashboardFirstProjectAndFirstIssue(t *testing.T) {
 	if !tt.HasText(locales.DashboardEmptyStart()) {
 		t.Fatalf("missing first-run headline: %v", tt.Texts())
 	}
-	if err := tt.Click("dashboard-open-project"); err != nil || sh.Route != shell.RouteProjects {
-		t.Fatalf("opening projects %v: %s", err, sh.Route)
+	if err := tt.Click("dashboard-open-project"); err != nil || sh.CurrentRoute() != state.RouteProjects {
+		t.Fatalf("opening projects %v: %s", err, sh.CurrentRoute())
 	}
 	sh.Navigate("/dashboard")
 	tt.Frame()
-	if err := tt.Click("dashboard-hero-cta"); err != nil || sh.Route != shell.RouteBoard || !wb.Board.CreateOpen() {
-		t.Fatalf("creating first issue %v: %s", err, sh.Route)
+	if err := tt.Click("dashboard-hero-cta"); err != nil || sh.CurrentRoute() != state.RouteBoard || !wb.Board.CreateOpen() {
+		t.Fatalf("creating first issue %v: %s", err, sh.CurrentRoute())
 	}
 }

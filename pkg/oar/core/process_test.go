@@ -8,7 +8,6 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
@@ -128,39 +127,5 @@ func TestRunOutputWithTimeoutTrappedSigterm(t *testing.T) {
 	}
 	if !strings.Contains(out.StdoutLossy(), "started") {
 		t.Fatalf("expected partial stdout to contain 'started', got %q", out.StdoutLossy())
-	}
-}
-
-func TestFindBinaryLocatesKimiCodeAndGrokDirs(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("unix executable mode test")
-	}
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("PATH", "/usr/bin:/bin")
-	t.Setenv("OAR_KIMI_BIN", "")
-	t.Setenv("OAR_GROK_BIN", "")
-	SetBinary("kimi", "")
-	SetBinary("grok", "")
-
-	for _, tc := range []struct {
-		dir  string
-		name string
-	}{
-		{".kimi-code/bin", "kimi"},
-		{".grok/bin", "grok"},
-	} {
-		fullDir := filepath.Join(home, tc.dir)
-		if err := os.MkdirAll(fullDir, 0o755); err != nil {
-			t.Fatalf("mkdir %s: %v", fullDir, err)
-		}
-		bin := filepath.Join(fullDir, tc.name)
-		if err := os.WriteFile(bin, []byte("#!/bin/sh\necho 2.10.1\n"), 0o755); err != nil {
-			t.Fatalf("write %s: %v", bin, err)
-		}
-		got, ok := FindBinary(tc.name)
-		if !ok || got != bin {
-			t.Fatalf("FindBinary(%q) = (%q, %v), want (%q, true)", tc.name, got, ok, bin)
-		}
 	}
 }

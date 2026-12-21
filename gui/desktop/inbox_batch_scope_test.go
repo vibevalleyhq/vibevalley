@@ -55,7 +55,7 @@ func TestInboxBatchHonorsFilterAndReplyDestination(t *testing.T) {
 	}
 	click("Archive All")
 	click("All")
-	if sh.InboxUnread() != 3 || len(wb.Inbox.ArchivedSnapshot()) != 2 {
+	if sh.InboxUnread() != 3 || len(sh.ArchivedInboxSnapshot()) != 2 {
 		t.Fatal("archive affected hidden notifications")
 	}
 	for _, id := range []string{"r", "q", "x"} {
@@ -64,7 +64,7 @@ func TestInboxBatchHonorsFilterAndReplyDestination(t *testing.T) {
 		}
 	}
 	click("撤销")
-	if sh.InboxUnread() != 5 || len(wb.Inbox.ArchivedSnapshot()) != 0 {
+	if sh.InboxUnread() != 5 || len(sh.ArchivedInboxSnapshot()) != 0 {
 		t.Fatal("undo archive did not restore the two mentions")
 	}
 	tt.Resize(540, 720)

@@ -2,7 +2,6 @@ package durable
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -111,7 +110,7 @@ func OpenSQLiteFileStoreWithClock(ctx context.Context, path string, clock func()
 func OpenSQLiteReadOnlyStore(ctx context.Context, path string) (*Store, error) {
 	info, err := os.Stat(path)
 	if err != nil || info.IsDir() {
-		return nil, NewError(ErrInvalid, "sqlite database does not exist: "+path)
+		return nil, NewError(ErrInvalid, fmt.Sprintf("sqlite database does not exist: %s", path))
 	}
 	rCfg := db.ReaderSQLiteConfig(path, 4)
 	rCfg.SlowQueryThreshold = 0
@@ -120,12 +119,6 @@ func OpenSQLiteReadOnlyStore(ctx context.Context, path string) (*Store, error) {
 		return nil, WrapError(ErrSQL, "open sqlite read-only pool", err)
 	}
 	return newStoreFromPool(pool, true, true, NowMS), nil
-}
-
-// OpenPoolStore wraps an externally managed *db.SqlPool and applies durable migrations.
-// Closing the returned Store will NOT close the caller's pool.
-func OpenPoolStore(ctx context.Context, pool *db.SqlPool) (*Store, error) {
-	return OpenPoolStoreWithClock(ctx, pool, NowMS)
 }
 
 // OpenPoolStoreWithClock wraps an externally managed *db.SqlPool with a custom clock.
@@ -175,14 +168,10 @@ func (s *Store) emitTelemetry(ev TelemetryEvent) {
 	}
 }
 
-func (s *Store) BackendKind() string { return db.BackendSQLite.String() }
-func (s *Store) IsReadOnly() bool    { return s.readOnly }
-func (s *Store) NowMS() int64        { return s.hub.NowMS() }
-func (s *Store) Stats() CommitStats  { return s.hub.Stats() }
-func (s *Store) SubscribeDocuments() (<-chan DocumentEvent, func(), error) {
-	return s.hub.SubscribeDocuments()
-}
-func (s *Store) SubscribeTasks() (<-chan struct{}, func(), error) { return s.hub.SubscribeTasks() }
+func (s *Store) BackendKind() string                                     { return db.BackendSQLite.String() }
+func (s *Store) NowMS() int64                                            { return s.hub.NowMS() }
+func (s *Store) SubscribeDocuments() (<-chan DocumentEvent, func(), error) { return s.hub.SubscribeDocuments() }
+func (s *Store) SubscribeTasks() (<-chan struct{}, func(), error)        { return s.hub.SubscribeTasks() }
 
 // Close closes the store, all live subscriptions, and the underlying pool if owned.
 func (s *Store) Close(_ context.Context) error {
@@ -311,13 +300,6 @@ func (tx *Tx) recordTelemetry(ev TelemetryEvent) {
 
 func (tx *Tx) DBTx() *db.Tx { return tx.dbTx }
 
-func (tx *Tx) SQLTx() *sql.Tx {
-	if tx.dbTx == nil {
-		return nil
-	}
-	return tx.dbTx.SQLTx()
-}
-
 // PutDocument upserts a versioned JSON document and stages a post-commit DocumentEvent.
 func (tx *Tx) PutDocument(scope, id, kind string, state json.RawMessage) (Document, error) {
 	if scope == "" || id == "" || kind == "" {
@@ -337,21 +319,6 @@ func (tx *Tx) PutDocument(scope, id, kind string, state json.RawMessage) (Docume
 	}
 	tx.events = append(tx.events, DocumentEvent{Document: doc.clone(), Durable: true})
 	return doc, nil
-}
-
-// DeleteDocument removes an existing document and stages a retired DocumentEvent.
-func (tx *Tx) DeleteDocument(scope, id, kind string) error {
-	doc, err := tx.Document(scope, id, kind)
-	if err != nil || doc == nil {
-		return err
-	}
-	if err := tx.deleteDocumentSQL(scope, id, kind); err != nil {
-		return err
-	}
-	retired := doc.clone()
-	retired.UpdatedAtMS = tx.NowMS
-	tx.events = append(tx.events, DocumentEvent{Document: retired, Retired: true, Durable: true})
-	return nil
 }
 
 // Alert appends value to the conversation's `pi.inbox` document (or `global/inbox` when conversation is empty).

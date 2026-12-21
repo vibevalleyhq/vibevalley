@@ -9,7 +9,7 @@ import (
 
 func TestMediaLibraryRestorePreservesOrigin(t *testing.T) {
 	ctx := t.Context()
-	svc, err := OpenService(ctx, t.TempDir())
+	svc, err := OpenStore(ctx, t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +64,7 @@ func TestMediaLibraryRestorePreservesOrigin(t *testing.T) {
 
 func TestMediaRemovedImportDoesNotMaskNewSource(t *testing.T) {
 	ctx := t.Context()
-	svc, err := OpenService(ctx, t.TempDir())
+	svc, err := OpenStore(ctx, t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}

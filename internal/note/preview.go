@@ -1,11 +1,9 @@
 package note
 
 import (
-	"cmp"
 	"fmt"
-	"maps"
 	"math"
-	"slices"
+	"sort"
 	"strings"
 	"unicode/utf8"
 
@@ -49,53 +47,6 @@ func PreviewFrameAsset(preview protocol.NotePreview) (string, bool) {
 func SetPreviewFramePath(preview *protocol.NotePreview, path *string) {
 	if preview != nil && preview.Tag == protocol.NotePreviewTagMedia && preview.Media != nil {
 		preview.Media.FramePath = path
-	}
-}
-
-// SummaryFromNotePreview derives a lightweight single-string summary from a cached NotePreview.
-func SummaryFromNotePreview(preview protocol.NotePreview) string {
-	switch preview.Tag {
-	case protocol.NotePreviewTagDoc:
-		if preview.Doc == nil {
-			return ""
-		}
-		h := ""
-		if preview.Doc.Heading != nil {
-			h = strings.TrimSpace(*preview.Doc.Heading)
-		}
-		e := strings.TrimSpace(preview.Doc.Excerpt)
-		if h != "" && e != "" {
-			return h + "\n" + e
-		}
-		if h != "" {
-			return h
-		}
-		return preview.Doc.Excerpt
-	case protocol.NotePreviewTagBase:
-		if preview.Base != nil && preview.Base.SheetName != nil {
-			return *preview.Base.SheetName
-		}
-		return ""
-	case protocol.NotePreviewTagCanvas:
-		if preview.Canvas == nil {
-			return ""
-		}
-		var labels []string
-		for _, s := range preview.Canvas.Shapes {
-			if s.Label != nil {
-				if l := strings.TrimSpace(*s.Label); l != "" {
-					labels = append(labels, l)
-				}
-			}
-		}
-		return strings.Join(labels, " · ")
-	case protocol.NotePreviewTagMedia:
-		if preview.Media != nil && preview.Media.Caption != nil {
-			return *preview.Media.Caption
-		}
-		return ""
-	default:
-		return ""
 	}
 }
 
@@ -155,7 +106,11 @@ func isRasterImageAsset(path string) bool {
 }
 
 func firstImageAsset(files map[string][]byte, preferredPrefixes ...string) *string {
-	keys := slices.Sorted(maps.Keys(files))
+	keys := make([]string, 0, len(files))
+	for k := range files {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
 	for _, pref := range preferredPrefixes {
 		for _, p := range keys {
 			if strings.HasPrefix(p, pref) && isRasterImageAsset(p) {
@@ -199,245 +154,289 @@ func withoutEmbedSections(blocks []protocol.DocBlock) []protocol.DocBlock {
 	return out
 }
 
-type docPreviewCollector struct {
-	heading      *string
-	excerptParts []string
-	outline      []protocol.NotePreviewOutlineItem
-	blockCount   uint32
-	slideCount   uint32
-}
-
-func (c *docPreviewCollector) addExcerpt(raw string) {
-	if len(c.excerptParts) >= 4 {
-		return
-	}
-	if clean := collapseWS(raw); clean != "" {
-		c.excerptParts = append(c.excerptParts, clean)
-	}
-}
-
-func (c *docPreviewCollector) addOutline(depth uint32, kind, raw string, checked *bool) {
-	if len(c.outline) >= outlineMaxItems {
-		return
-	}
-	if clean := collapseWS(raw); clean != "" {
-		c.outline = append(c.outline, protocol.NotePreviewOutlineItem{
-			Depth:   depth,
-			Text:    truncatePreviewChars(clean, 80),
-			Kind:    kind,
-			Checked: checked,
-		})
-	}
-}
-
-func (c *docPreviewCollector) collectBlocks(blocks []protocol.DocBlock) {
+func collectDocPreviewSummary(
+	blocks []protocol.DocBlock,
+	heading **string,
+	excerptParts *[]string,
+	outline *[]protocol.NotePreviewOutlineItem,
+	blockCount *uint32,
+	slideCount *uint32,
+) {
 	for _, block := range blocks {
-		c.blockCount++
-		c.collectBlock(block.Kind)
-		if block.Children != nil {
-			c.collectBlocks(*block.Children)
-		}
-	}
-}
-
-func (c *docPreviewCollector) collectBlock(k protocol.BlockKind) {
-	switch k.Type {
-	case protocol.BlockKindTypeHeading:
-		if k.Heading != nil {
-			if clean := collapseWS(k.Heading.Text); clean != "" {
-				if c.heading == nil {
+		*blockCount++
+		switch block.Kind.Type {
+		case protocol.BlockKindTypeHeading:
+			if block.Kind.Heading != nil {
+				clean := collapseWS(block.Kind.Heading.Text)
+				if *heading == nil && clean != "" {
 					t := truncatePreviewChars(clean, 80)
-					c.heading = &t
+					*heading = &t
 				}
-				c.addOutline(uint32(k.Heading.Level), "heading", clean, nil)
+				if len(*outline) < outlineMaxItems && clean != "" {
+					*outline = append(*outline, protocol.NotePreviewOutlineItem{
+						Depth: uint32(block.Kind.Heading.Level),
+						Text:  truncatePreviewChars(clean, 80),
+						Kind:  "heading",
+					})
+				}
+			}
+		case protocol.BlockKindTypeProse:
+			if block.Kind.Prose != nil {
+				if clean := collapseWS(block.Kind.Prose.Text); clean != "" && len(*excerptParts) < 4 {
+					*excerptParts = append(*excerptParts, clean)
+				}
+			}
+		case protocol.BlockKindTypeCallout:
+			if block.Kind.Callout != nil {
+				if clean := collapseWS(block.Kind.Callout.Text); clean != "" && len(*excerptParts) < 4 {
+					*excerptParts = append(*excerptParts, clean)
+				}
+			}
+		case protocol.BlockKindTypeQuote:
+			if block.Kind.Quote != nil {
+				if clean := collapseWS(block.Kind.Quote.Text); clean != "" && len(*excerptParts) < 4 {
+					*excerptParts = append(*excerptParts, clean)
+				}
+			}
+		case protocol.BlockKindTypeToggle:
+			if block.Kind.Toggle != nil {
+				if clean := collapseWS(block.Kind.Toggle.Title); clean != "" && len(*excerptParts) < 4 {
+					*excerptParts = append(*excerptParts, clean)
+				}
+			}
+		case protocol.BlockKindTypeBulleted:
+			if block.Kind.Bulleted != nil {
+				if clean := collapseWS(block.Kind.Bulleted.Text); clean != "" && len(*excerptParts) < 4 {
+					*excerptParts = append(*excerptParts, clean)
+				}
+			}
+		case protocol.BlockKindTypeNumbered:
+			if block.Kind.Numbered != nil {
+				if clean := collapseWS(block.Kind.Numbered.Text); clean != "" && len(*excerptParts) < 4 {
+					*excerptParts = append(*excerptParts, clean)
+				}
+			}
+		case protocol.BlockKindTypeTodo:
+			if block.Kind.Todo != nil {
+				clean := collapseWS(block.Kind.Todo.Text)
+				if len(*outline) < outlineMaxItems && clean != "" {
+					chk := block.Kind.Todo.Checked
+					*outline = append(*outline, protocol.NotePreviewOutlineItem{
+						Depth:   1,
+						Text:    truncatePreviewChars(clean, 80),
+						Kind:    "todo",
+						Checked: &chk,
+					})
+				}
+				if clean != "" && len(*excerptParts) < 4 {
+					*excerptParts = append(*excerptParts, clean)
+				}
+			}
+		case protocol.BlockKindTypePageBreak:
+			*slideCount++
+		case protocol.BlockKindTypeKpi:
+			if block.Kind.Kpi != nil {
+				var kpiParts []string
+				for i, item := range block.Kind.Kpi.Items {
+					if i >= 2 {
+						break
+					}
+					lbl := collapseWS(item.Label)
+					val := collapseWS(item.Value)
+					if lbl != "" && val != "" {
+						kpiParts = append(kpiParts, lbl+" "+val)
+					} else if val != "" {
+						kpiParts = append(kpiParts, val)
+					}
+				}
+				if summary := strings.Join(kpiParts, " · "); summary != "" {
+					if len(*outline) < outlineMaxItems {
+						*outline = append(*outline, protocol.NotePreviewOutlineItem{
+							Depth: 0,
+							Text:  truncatePreviewChars(summary, 80),
+							Kind:  "kpi",
+						})
+					}
+					if len(*excerptParts) < 4 {
+						*excerptParts = append(*excerptParts, summary)
+					}
+				}
+			}
+		case protocol.BlockKindTypeChart:
+			if block.Kind.Chart != nil {
+				chosen := ""
+				if block.Kind.Chart.Title != nil {
+					chosen = collapseWS(*block.Kind.Chart.Title)
+				}
+				if chosen == "" {
+					var parts []string
+					for i, l := range block.Kind.Chart.Labels {
+						if i >= 3 {
+							break
+						}
+						if c := collapseWS(l); c != "" {
+							parts = append(parts, c)
+						}
+					}
+					chosen = strings.Join(parts, " · ")
+				}
+				if chosen != "" && len(*outline) < outlineMaxItems {
+					*outline = append(*outline, protocol.NotePreviewOutlineItem{
+						Depth: 0,
+						Text:  truncatePreviewChars(chosen, 80),
+						Kind:  "chart",
+					})
+				}
+			}
+		case protocol.BlockKindTypeDiagram:
+			if block.Kind.Diagram != nil {
+				cleanTitle := ""
+				if block.Kind.Diagram.Title != nil {
+					cleanTitle = collapseWS(*block.Kind.Diagram.Title)
+				}
+				firstLine := ""
+				for line := range strings.SplitSeq(block.Kind.Diagram.Source, "\n") {
+					t := strings.TrimSpace(line)
+					if t != "" && !strings.HasPrefix(t, "flowchart") && !strings.HasPrefix(t, "graph") && !strings.HasPrefix(t, "sequenceDiagram") {
+						firstLine = collapseWS(t)
+						break
+					}
+				}
+				label := firstLine
+				if label == "" {
+					label = cleanTitle
+				}
+				if label != "" && len(*outline) < outlineMaxItems {
+					*outline = append(*outline, protocol.NotePreviewOutlineItem{
+						Depth: 0,
+						Text:  truncatePreviewChars(label, 80),
+						Kind:  "diagram",
+					})
+				}
+			}
+		case protocol.BlockKindTypeTable:
+			if block.Kind.Table != nil {
+				var hdrs []string
+				for i, h := range block.Kind.Table.Headers {
+					if i >= 3 {
+						break
+					}
+					if c := collapseWS(h); c != "" {
+						hdrs = append(hdrs, c)
+					}
+				}
+				if len(hdrs) > 0 && len(*outline) < outlineMaxItems {
+					summary := fmt.Sprintf("%s (%d×%d)", strings.Join(hdrs, " · "), len(block.Kind.Table.Rows), len(block.Kind.Table.Headers))
+					*outline = append(*outline, protocol.NotePreviewOutlineItem{
+						Depth: 0,
+						Text:  truncatePreviewChars(summary, 80),
+						Kind:  "table",
+					})
+				}
+			}
+		case protocol.BlockKindTypePreview:
+			if block.Kind.Preview != nil {
+				label := ""
+				if block.Kind.Preview.Title != nil {
+					label = collapseWS(*block.Kind.Preview.Title)
+				}
+				if label == "" {
+					label = collapseWS(block.Kind.Preview.Entry)
+				}
+				if label != "" && len(*outline) < outlineMaxItems {
+					*outline = append(*outline, protocol.NotePreviewOutlineItem{
+						Depth: 0,
+						Text:  truncatePreviewChars(label, 80),
+						Kind:  "preview",
+					})
+				}
+			}
+		case protocol.BlockKindTypeCode:
+			if block.Kind.Code != nil {
+				lang := "code"
+				if block.Kind.Code.Language != nil && collapseWS(*block.Kind.Code.Language) != "" {
+					lang = collapseWS(*block.Kind.Code.Language)
+				}
+				first := ""
+				for line := range strings.SplitSeq(block.Kind.Code.Code, "\n") {
+					if t := strings.TrimSpace(line); t != "" {
+						first = t
+						break
+					}
+				}
+				summary := lang
+				if first != "" {
+					summary = lang + ": " + first
+				}
+				if summary != "" && len(*outline) < outlineMaxItems {
+					*outline = append(*outline, protocol.NotePreviewOutlineItem{
+						Depth: 0,
+						Text:  truncatePreviewChars(summary, 80),
+						Kind:  "code",
+					})
+				}
+			}
+		case protocol.BlockKindTypeSvgArtifact:
+			if block.Kind.SvgArtifact != nil {
+				title := "Interactive SVG"
+				if block.Kind.SvgArtifact.Title != nil {
+					title = *block.Kind.SvgArtifact.Title
+				}
+				if summary := collapseWS(title); summary != "" && len(*outline) < outlineMaxItems {
+					*outline = append(*outline, protocol.NotePreviewOutlineItem{
+						Depth: 0,
+						Text:  truncatePreviewChars(summary, 80),
+						Kind:  "svgArtifact",
+					})
+				}
+			}
+		case protocol.BlockKindTypeEmbed:
+			if block.Kind.Embed != nil {
+				summary := block.Kind.Embed.Url
+				if block.Kind.Embed.Meta != nil && block.Kind.Embed.Meta.Title != nil {
+					summary = *block.Kind.Embed.Meta.Title
+				}
+				if clean := collapseWS(summary); clean != "" && len(*outline) < outlineMaxItems {
+					*outline = append(*outline, protocol.NotePreviewOutlineItem{
+						Depth: 0,
+						Text:  truncatePreviewChars(clean, 80),
+						Kind:  "embed",
+					})
+				}
+			}
+		case protocol.BlockKindTypeMotionScene:
+			if block.Kind.MotionScene != nil {
+				title := "Motion Scene"
+				if block.Kind.MotionScene.Title != nil {
+					title = *block.Kind.MotionScene.Title
+				}
+				if summary := collapseWS(title); summary != "" && len(*outline) < outlineMaxItems {
+					*outline = append(*outline, protocol.NotePreviewOutlineItem{
+						Depth: 0,
+						Text:  truncatePreviewChars(summary, 80),
+						Kind:  "motionScene",
+					})
+				}
+			}
+		case protocol.BlockKindTypeWidget:
+			if block.Kind.Widget != nil {
+				title := block.Kind.Widget.WidgetId
+				if block.Kind.Widget.Title != nil {
+					title = *block.Kind.Widget.Title
+				}
+				if summary := collapseWS(title); summary != "" && len(*outline) < outlineMaxItems {
+					*outline = append(*outline, protocol.NotePreviewOutlineItem{
+						Depth: 0,
+						Text:  truncatePreviewChars(summary, 80),
+						Kind:  "widget",
+					})
+				}
 			}
 		}
-	case protocol.BlockKindTypeTodo:
-		if k.Todo != nil {
-			chk := k.Todo.Checked
-			c.addOutline(1, "todo", k.Todo.Text, &chk)
-			c.addExcerpt(k.Todo.Text)
-		}
-	case protocol.BlockKindTypePageBreak:
-		c.slideCount++
-	case protocol.BlockKindTypeKpi:
-		if summary := summarizeKPIBlock(k.Kpi); summary != "" {
-			c.addOutline(0, "kpi", summary, nil)
-			c.addExcerpt(summary)
-		}
-	default:
-		if text, ok := docBlockExcerptText(k); ok {
-			c.addExcerpt(text)
-			return
-		}
-		if kind, label := docRichBlockOutline(k); label != "" {
-			c.addOutline(0, kind, label, nil)
+		if block.Children != nil {
+			collectDocPreviewSummary(*block.Children, heading, excerptParts, outline, blockCount, slideCount)
 		}
 	}
-}
-
-func docBlockExcerptText(k protocol.BlockKind) (string, bool) {
-	switch k.Type {
-	case protocol.BlockKindTypeProse:
-		if k.Prose != nil {
-			return k.Prose.Text, true
-		}
-	case protocol.BlockKindTypeCallout:
-		if k.Callout != nil {
-			return k.Callout.Text, true
-		}
-	case protocol.BlockKindTypeQuote:
-		if k.Quote != nil {
-			return k.Quote.Text, true
-		}
-	case protocol.BlockKindTypeToggle:
-		if k.Toggle != nil {
-			return k.Toggle.Title, true
-		}
-	case protocol.BlockKindTypeBulleted:
-		if k.Bulleted != nil {
-			return k.Bulleted.Text, true
-		}
-	case protocol.BlockKindTypeNumbered:
-		if k.Numbered != nil {
-			return k.Numbered.Text, true
-		}
-	}
-	return "", false
-}
-
-func summarizeKPIBlock(kpi *protocol.BlockKpi) string {
-	if kpi == nil {
-		return ""
-	}
-	var parts []string
-	for i, item := range kpi.Items {
-		if i >= 2 {
-			break
-		}
-		lbl, val := collapseWS(item.Label), collapseWS(item.Value)
-		if lbl != "" && val != "" {
-			parts = append(parts, lbl+" "+val)
-		} else if val != "" {
-			parts = append(parts, val)
-		}
-	}
-	return strings.Join(parts, " · ")
-}
-
-func docRichBlockOutline(k protocol.BlockKind) (kind, label string) {
-	switch k.Type {
-	case protocol.BlockKindTypeChart:
-		if k.Chart != nil {
-			return "chart", summarizeChartBlock(k.Chart)
-		}
-	case protocol.BlockKindTypeDiagram:
-		if k.Diagram != nil {
-			return "diagram", summarizeDiagramBlock(k.Diagram)
-		}
-	case protocol.BlockKindTypeTable:
-		if k.Table != nil {
-			return "table", summarizeTableBlock(k.Table)
-		}
-	case protocol.BlockKindTypePreview:
-		if k.Preview != nil {
-			if k.Preview.Title != nil && collapseWS(*k.Preview.Title) != "" {
-				return "preview", *k.Preview.Title
-			}
-			return "preview", k.Preview.Entry
-		}
-	case protocol.BlockKindTypeCode:
-		if k.Code != nil {
-			return "code", summarizeCodeBlock(k.Code)
-		}
-	case protocol.BlockKindTypeSvgArtifact:
-		if k.SvgArtifact != nil {
-			return "svgArtifact", optionalTitleOr(k.SvgArtifact.Title, "Interactive SVG")
-		}
-	case protocol.BlockKindTypeEmbed:
-		if k.Embed != nil {
-			if k.Embed.Meta != nil && k.Embed.Meta.Title != nil {
-				return "embed", *k.Embed.Meta.Title
-			}
-			return "embed", k.Embed.Url
-		}
-	case protocol.BlockKindTypeMotionScene:
-		if k.MotionScene != nil {
-			return "motionScene", optionalTitleOr(k.MotionScene.Title, "Motion Scene")
-		}
-	case protocol.BlockKindTypeWidget:
-		if k.Widget != nil {
-			return "widget", optionalTitleOr(k.Widget.Title, k.Widget.WidgetId)
-		}
-	}
-	return "", ""
-}
-
-func optionalTitleOr(title *string, fallback string) string {
-	if title != nil {
-		return *title
-	}
-	return fallback
-}
-
-func summarizeChartBlock(ch *protocol.BlockChart) string {
-	if ch.Title != nil {
-		if t := collapseWS(*ch.Title); t != "" {
-			return t
-		}
-	}
-	var parts []string
-	for i, l := range ch.Labels {
-		if i >= 3 {
-			break
-		}
-		if c := collapseWS(l); c != "" {
-			parts = append(parts, c)
-		}
-	}
-	return strings.Join(parts, " · ")
-}
-
-func summarizeDiagramBlock(d *protocol.BlockDiagram) string {
-	for line := range strings.SplitSeq(d.Source, "\n") {
-		t := strings.TrimSpace(line)
-		if t != "" && !strings.HasPrefix(t, "flowchart") && !strings.HasPrefix(t, "graph") && !strings.HasPrefix(t, "sequenceDiagram") {
-			return t
-		}
-	}
-	if d.Title != nil {
-		return *d.Title
-	}
-	return ""
-}
-
-func summarizeTableBlock(tb *protocol.BlockTable) string {
-	var hdrs []string
-	for i, h := range tb.Headers {
-		if i >= 3 {
-			break
-		}
-		if c := collapseWS(h); c != "" {
-			hdrs = append(hdrs, c)
-		}
-	}
-	if len(hdrs) == 0 {
-		return ""
-	}
-	return fmt.Sprintf("%s (%d×%d)", strings.Join(hdrs, " · "), len(tb.Rows), len(tb.Headers))
-}
-
-func summarizeCodeBlock(cb *protocol.BlockCode) string {
-	lang := "code"
-	if cb.Language != nil && collapseWS(*cb.Language) != "" {
-		lang = collapseWS(*cb.Language)
-	}
-	for line := range strings.SplitSeq(cb.Code, "\n") {
-		if t := strings.TrimSpace(line); t != "" {
-			return lang + ": " + t
-		}
-	}
-	return lang
 }
 
 func extractDocPreview(files map[string][]byte) protocol.NotePreview {
@@ -447,20 +446,21 @@ func extractDocPreview(files map[string][]byte) protocol.NotePreview {
 			blocks = withoutEmbedSections(doc.Blocks)
 		}
 	}
-	col := docPreviewCollector{
-		outline:    make([]protocol.NotePreviewOutlineItem, 0, outlineMaxItems),
-		slideCount: 1,
-	}
-	col.collectBlocks(blocks)
-	excerpt := truncatePreviewChars(strings.Join(col.excerptParts, " "), docExcerptMaxChars)
+	var heading *string
+	var excerptParts []string
+	outline := make([]protocol.NotePreviewOutlineItem, 0, outlineMaxItems)
+	var blockCount uint32
+	slideCount := uint32(1)
+	collectDocPreviewSummary(blocks, &heading, &excerptParts, &outline, &blockCount, &slideCount)
+	excerpt := truncatePreviewChars(strings.Join(excerptParts, " "), docExcerptMaxChars)
 	return protocol.NotePreview{
 		Tag: protocol.NotePreviewTagDoc,
 		Doc: &protocol.NotePreviewDoc{
-			Heading:    col.heading,
+			Heading:    heading,
 			Excerpt:    excerpt,
-			BlockCount: col.blockCount,
-			SlideCount: col.slideCount,
-			Outline:    col.outline,
+			BlockCount: blockCount,
+			SlideCount: slideCount,
+			Outline:    outline,
 		},
 	}
 }
@@ -562,7 +562,7 @@ func extractCanvasPreview(files map[string][]byte) protocol.NotePreview {
 	}
 	theme := cleanPreviewOpt(board.Theme, 32)
 	elems := append([]canvas.ElementRecord(nil), board.Elements...)
-	slices.SortFunc(elems, func(a, b canvas.ElementRecord) int { return cmp.Compare(a.ID, b.ID) })
+	sort.Slice(elems, func(i, j int) bool { return elems[i].ID < elems[j].ID })
 
 	shapes := make([]protocol.NotePreviewMinimapShape, 0, min(len(elems), canvasMaxShapes))
 	for i := range elems {

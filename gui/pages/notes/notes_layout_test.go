@@ -5,7 +5,7 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/locales"
 )
 
@@ -30,7 +30,7 @@ func TestNotesReadingViewportAndPanelSwitch(t *testing.T) {
 	if err := b.AttachEmbedded(&recordingNotesTransport{}); err != nil {
 		t.Fatal(err)
 	}
-	sh.Navigate(string(shell.RouteNotes))
+	sh.Navigate(string(state.RouteNotes))
 	tt := myui.NewTester(sh.View, 1440, 900)
 	defer tt.Close()
 	settle := func() { tt.Frame(); tt.Frame(); tt.Frame() }
@@ -112,7 +112,7 @@ func TestNotesNarrowDrawerControlsRemainClickable(t *testing.T) {
 	if err := b.AttachEmbedded(&recordingNotesTransport{}); err != nil {
 		t.Fatal(err)
 	}
-	sh.Navigate(string(shell.RouteNotes))
+	sh.Navigate(string(state.RouteNotes))
 	tt := myui.NewTester(sh.View, 860, 620)
 	defer tt.Close()
 	click := func(label string) {
@@ -181,7 +181,7 @@ func TestNotesMediaPinsFollowImage(t *testing.T) {
 	if err := b.AttachEmbedded(&recordingNotesTransport{}); err != nil {
 		t.Fatal(err)
 	}
-	sh.Navigate(string(shell.RouteNotes))
+	sh.Navigate(string(state.RouteNotes))
 	st.OpenMediaRecord(sh)
 	tt := myui.NewTester(sh.View, 1440, 900)
 	defer tt.Close()

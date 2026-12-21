@@ -1,10 +1,9 @@
 package crdt
 
 import (
-	"cmp"
 	"encoding/base64"
 	"encoding/binary"
-	"slices"
+	"sort"
 	"strings"
 )
 
@@ -157,12 +156,14 @@ func CoalesceSuggestions(items []SuggestionSpan) []SuggestionSpan {
 	var merged []indexedSpan
 	for _, k := range groupKeys {
 		group := groups[k]
-		slices.SortFunc(group, func(a, b indexedSpan) int {
-			return cmp.Or(
-				cmp.Compare(a.span.Start, b.span.Start),
-				cmp.Compare(a.span.End, b.span.End),
-				cmp.Compare(a.order, b.order),
-			)
+		sort.Slice(group, func(i, j int) bool {
+			if group[i].span.Start != group[j].span.Start {
+				return group[i].span.Start < group[j].span.Start
+			}
+			if group[i].span.End != group[j].span.End {
+				return group[i].span.End < group[j].span.End
+			}
+			return group[i].order < group[j].order
 		})
 		cur := group[0]
 		for _, next := range group[1:] {
@@ -187,8 +188,8 @@ func CoalesceSuggestions(items []SuggestionSpan) []SuggestionSpan {
 		}
 		merged = append(merged, cur)
 	}
-	slices.SortFunc(merged, func(a, b indexedSpan) int {
-		return cmp.Compare(a.order, b.order)
+	sort.Slice(merged, func(i, j int) bool {
+		return merged[i].order < merged[j].order
 	})
 	out := make([]SuggestionSpan, len(merged))
 	for i, m := range merged {
@@ -196,6 +197,7 @@ func CoalesceSuggestions(items []SuggestionSpan) []SuggestionSpan {
 	}
 	return out
 }
+
 
 // GetCursor anchors a persistent Cursor at visible rune offset pos with side.
 func (t *TextCRDT) GetCursor(key string, pos int, side Side) Cursor {

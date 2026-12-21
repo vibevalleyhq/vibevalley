@@ -10,20 +10,17 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/components/chat"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
-
-type pastedSnippetItem = chat.PastedSnippet
 
 type clearedDraftSnapshot struct {
 	SessionKey             SessionUIKey
 	Draft                  string
 	AttachIDs, AttachNames []string
 	Queued                 []chat.QueuedPrompt
-	Snippets               []pastedSnippetItem
+	Snippets               []chat.PastedSnippet
 }
 
 type archivedSessionSnapshot struct {
@@ -55,7 +52,7 @@ type projectsUXState struct {
 	LastClearedDraft    *clearedDraftSnapshot
 	LastArchivedSession *archivedSessionSnapshot
 	DiscardUndoStack    []discardFileSnapshot
-	PastedSnippets      map[SessionUIKey][]pastedSnippetItem
+	PastedSnippets      map[SessionUIKey][]chat.PastedSnippet
 	NextSnippetSeq      int
 }
 
@@ -72,25 +69,19 @@ func chatModelTriggerTooltip(modelLabel, effort string, zh bool) string {
 }
 
 func (pg *Page) composerSentCount(opts ChatComposerOptions) int {
-	pg.mu.Lock()
 	local := pg.ux.SentMessageCount
-	pg.mu.Unlock()
 	return max(local, opts.Telemetry.Turns)
 }
 
-func renderComposerShortcutHint(p design.Palette, s *shell.Shell, pg *Page, opts ChatComposerOptions, zh bool) {
-	pg.mu.Lock()
+func renderComposerShortcutHint(p design.Palette, s *state.App, pg *Page, opts ChatComposerOptions, zh bool) {
 	hintOpen := pg.ux.ShortcutHintOpen
-	pg.mu.Unlock()
 	chat.ShortcutHint(p, opts.Working, pg.composerSentCount(opts), hintOpen, nil, zh, func() {
-		pg.mu.Lock()
 		pg.ux.ShortcutHintOpen = !pg.ux.ShortcutHintOpen
-		pg.mu.Unlock()
-		pg.markViewDirty(s)
+		pg.bump(s)
 	})
 }
 
-func rankMentionFilesGitFirst(treeFiles []MentionFileItem, openTabs []MentionTabHint, changes []GitChange, agents []protocol.Agent) ([]MentionFileItem, map[string]string) {
+func rankMentionFilesGitFirst(treeFiles []chat.MentionFileItem, openTabs []chat.MentionTabHint, changes []GitChange, agents []protocol.Agent) ([]chat.MentionFileItem, map[string]string) {
 	gitChanges := make([]chat.GitChangeItem, 0, len(changes))
 	for _, ch := range changes {
 		gitChanges = append(gitChanges, chat.GitChangeItem{
@@ -122,9 +113,9 @@ func (pg *Page) activeSnippetKeyLocked() SessionUIKey {
 	return DefaultSessionKey()
 }
 
-func (pg *Page) appendSnippetLocked(item pastedSnippetItem) {
+func (pg *Page) appendSnippetLocked(item chat.PastedSnippet) {
 	if pg.ux.PastedSnippets == nil {
-		pg.ux.PastedSnippets = make(map[SessionUIKey][]pastedSnippetItem)
+		pg.ux.PastedSnippets = make(map[SessionUIKey][]chat.PastedSnippet)
 	}
 	pg.ux.NextSnippetSeq++
 	item.ID = fmt.Sprintf("snip-%d", pg.ux.NextSnippetSeq)
@@ -132,13 +123,11 @@ func (pg *Page) appendSnippetLocked(item pastedSnippetItem) {
 	pg.ux.PastedSnippets[key] = append(pg.ux.PastedSnippets[key], item)
 }
 
-func (pg *Page) handleSmartPaste(s *shell.Shell, pastedText string) bool {
+func (pg *Page) handleSmartPaste(s *state.App, pastedText string) bool {
 	zh := s != nil && s.Locale == protocol.LocaleZh
 	if kind, title, url, ok := chat.ParseGitHubPRIssueURL(pastedText); ok {
-		pg.mu.Lock()
-		pg.appendSnippetLocked(pastedSnippetItem{Kind: kind, Title: title, Preview: url, Content: url, URL: url, Lines: 1})
-		pg.mu.Unlock()
-		pg.markViewDirty(s)
+		pg.appendSnippetLocked(chat.PastedSnippet{Kind: kind, Title: title, Preview: url, Content: url, URL: url, Lines: 1})
+		pg.bump(s)
 		return true
 	}
 	if kind, lineCount, preview, ok := chat.ClassifyPastedCodeOrStack(pastedText); ok {
@@ -153,19 +142,15 @@ func (pg *Page) handleSmartPaste(s *shell.Shell, pastedText string) bool {
 				title = fmt.Sprintf("代码片段 · %d 行", lineCount)
 			}
 		}
-		pg.mu.Lock()
-		pg.appendSnippetLocked(pastedSnippetItem{Kind: kind, Title: title, Preview: preview, Content: pastedText, Lines: lineCount})
-		pg.mu.Unlock()
-		pg.markViewDirty(s)
+		pg.appendSnippetLocked(chat.PastedSnippet{Kind: kind, Title: title, Preview: preview, Content: pastedText, Lines: lineCount})
+		pg.bump(s)
 		return true
 	}
 	return false
 }
 
-func (pg *Page) activePastedSnippets() []pastedSnippetItem {
-	pg.mu.Lock()
-	defer pg.mu.Unlock()
-	return append([]pastedSnippetItem(nil), pg.ux.PastedSnippets[pg.activeSnippetKeyLocked()]...)
+func (pg *Page) activePastedSnippets() []chat.PastedSnippet {
+	return append([]chat.PastedSnippet(nil), pg.ux.PastedSnippets[pg.activeSnippetKeyLocked()]...)
 }
 
 func (pg *Page) recordLocalPromptHistoryLocked(repo *RepoEntry, sid, text string) {
@@ -211,54 +196,46 @@ func (pg *Page) handleComposerHistoryKey(inp *myui.TextAreaElement, ev myui.Text
 	onFirstLine := !strings.Contains(draft[:caret], "\n")
 	onLastLine := !strings.Contains(draft[caret:], "\n")
 
-	pg.mu.Lock()
-	histActive := pg.HistoryIdx > 0 && draft == pg.HistoryRecalled
-	if pg.HistoryIdx > 0 && draft != pg.HistoryRecalled {
-		pg.HistoryIdx, pg.HistoryRecalled = 0, ""
+	ui := pg.activeUI()
+	histActive := ui.HistoryIdx > 0 && draft == pg.HistoryRecalled
+	if ui.HistoryIdx > 0 && draft != pg.HistoryRecalled {
+		ui.HistoryIdx, pg.HistoryRecalled = 0, ""
 	}
 	userMsgs := pg.collectSessionPromptHistoryLocked(opts.Repo, opts.SessionID)
 	if len(userMsgs) == 0 || (strings.TrimSpace(draft) != "" && !histActive) {
-		pg.mu.Unlock()
 		return false
 	}
 	var val string
 	changed := false
 	if ev.Key == myui.KeyUp && (onFirstLine || histActive) {
-		if pg.HistoryIdx == 0 {
-			pg.HistorySavedDraft = draft
+		if ui.HistoryIdx == 0 {
+			ui.HistorySavedDraft = draft
 		}
-		if pg.HistoryIdx < len(userMsgs) {
-			pg.HistoryIdx++
-			val = userMsgs[len(userMsgs)-pg.HistoryIdx]
+		if ui.HistoryIdx < len(userMsgs) {
+			ui.HistoryIdx++
+			val = userMsgs[len(userMsgs)-ui.HistoryIdx]
 			pg.HistoryRecalled, changed = val, true
 		}
-	} else if ev.Key == myui.KeyDown && pg.HistoryIdx > 0 && (onLastLine || histActive) {
-		pg.HistoryIdx--
-		if pg.HistoryIdx == 0 {
-			val, pg.HistorySavedDraft, pg.HistoryRecalled = pg.HistorySavedDraft, "", ""
+	} else if ev.Key == myui.KeyDown && ui.HistoryIdx > 0 && (onLastLine || histActive) {
+		ui.HistoryIdx--
+		if ui.HistoryIdx == 0 {
+			val, ui.HistorySavedDraft, pg.HistoryRecalled = ui.HistorySavedDraft, "", ""
 		} else {
-			val = userMsgs[len(userMsgs)-pg.HistoryIdx]
+			val = userMsgs[len(userMsgs)-ui.HistoryIdx]
 			pg.HistoryRecalled = val
 		}
 		changed = true
 	}
 	if changed {
-		if pg.DraftBySessionID == nil {
-			pg.DraftBySessionID = make(map[RepoSessionKey]string)
-		}
-		pg.DraftBySessionID[sessionDraftKey(opts.Repo, opts.SessionID)] = val
-		pg.mu.Unlock()
+		ui.Draft = val
 		pg.ChatDraft.Set(val)
 		return true
 	}
-	pg.mu.Unlock()
 	return false
 }
 
 func (pg *Page) focusComposerInput() {
-	pg.mu.Lock()
 	el := pg.ux.ComposerInputRef
-	pg.mu.Unlock()
 	if el != nil && el.Valid() {
 		el.Focus()
 	}
@@ -272,51 +249,43 @@ func (pg *Page) isComposerFocused() bool {
 }
 
 func (pg *Page) isEscStopArmed() bool {
-	pg.mu.Lock()
-	defer pg.mu.Unlock()
 	return !pg.ux.EscStopArmedUntil.IsZero() && time.Now().Before(pg.ux.EscStopArmedUntil)
 }
 
-func (pg *Page) handleComposerEscapeStop(s *shell.Shell) bool {
+func (pg *Page) handleComposerEscapeStop(s *state.App) bool {
 	opts := pg.snapshotComposerOptions(s)
 	if !opts.Working || opts.SessionID == "" {
 		return false
 	}
 	now := time.Now()
-	pg.mu.Lock()
 	if !pg.ux.EscStopArmedUntil.IsZero() && now.Before(pg.ux.EscStopArmedUntil) {
 		pg.ux.EscStopArmedUntil = time.Time{}
-		pg.mu.Unlock()
-		pg.stopSession(s, opts.SessionID)
+		pg.stopSessionRPC(s, opts.SessionID)
 		return true
 	}
 	pg.ux.EscStopArmedUntil = now.Add(1500 * time.Millisecond)
-	tg := pg.ensureTasksLocked()
-	pg.mu.Unlock()
-	pg.markViewDirty(s)
-	if platform.IsAppRunning() {
-		tg.Go("esc-stop-disarm", func(ctx context.Context) {
+	pg.bump(s)
+	if s != nil && s.IsLiveUI() {
+		s.Tasks().Go("esc-stop-disarm", func(ctx context.Context) {
 			timer := time.NewTimer(1600 * time.Millisecond)
 			defer timer.Stop()
 			select {
 			case <-ctx.Done():
 			case <-timer.C:
-				pg.mu.Lock()
-				expired := !pg.ux.EscStopArmedUntil.IsZero() && !time.Now().Before(pg.ux.EscStopArmedUntil)
-				if expired {
-					pg.ux.EscStopArmedUntil = time.Time{}
-				}
-				pg.mu.Unlock()
-				if expired {
-					pg.wakeFromBackground(s)
-				}
+				pg.onMain(s, func() {
+					expired := !pg.ux.EscStopArmedUntil.IsZero() && !time.Now().Before(pg.ux.EscStopArmedUntil)
+					if expired {
+						pg.ux.EscStopArmedUntil = time.Time{}
+						pg.bump(s)
+					}
+				})
 			}
 		})
 	}
 	return true
 }
 
-func (pg *Page) cyclePermissionModeUX(s *shell.Shell) {
+func (pg *Page) cyclePermissionModeUX(s *state.App) {
 	modes := []protocol.SessionPermissionMode{
 		protocol.SessionPermissionModeBypass,
 		protocol.SessionPermissionModeAcceptEdits,
@@ -331,15 +300,13 @@ func (pg *Page) cyclePermissionModeUX(s *shell.Shell) {
 			break
 		}
 	}
-	pg.selectPermissionMode(s, opts.SessionID, modes[nextIdx])
+	pg.selectPermissionModeRPC(s, opts.SessionID, modes[nextIdx])
 }
 
-func (pg *Page) submitComposerWithUX(s *shell.Shell, repo *RepoEntry, sessionID string) {
+func (pg *Page) submitComposerWithUX(s *state.App, repo *RepoEntry, sessionID string) {
 	rawDraft := strings.TrimSpace(pg.ChatDraft.Peek())
 	if sq, ok := chat.SlashQuery(rawDraft); ok && sq != "" {
-		pg.mu.Lock()
 		cmds := append([]SessionSlashCommand(nil), pg.SlashCommands...)
-		pg.mu.Unlock()
 		matches := SlashItems(cmds, sq)
 		if len(matches) > 0 && strings.EqualFold(matches[0].Name, sq) && matches[0].Action != "" {
 			pg.executeSlashItemWithUX(s, repo, sessionID, matches[0])
@@ -349,13 +316,11 @@ func (pg *Page) submitComposerWithUX(s *shell.Shell, repo *RepoEntry, sessionID 
 	if pg.trySubmitCrewSteer(s, sessionID, rawDraft) {
 		return
 	}
-	pg.mu.Lock()
 	key := pg.activeSnippetKeyLocked()
-	snips := append([]pastedSnippetItem(nil), pg.ux.PastedSnippets[key]...)
+	snips := append([]chat.PastedSnippet(nil), pg.ux.PastedSnippets[key]...)
 	if len(snips) > 0 {
 		delete(pg.ux.PastedSnippets, key)
 	}
-	pg.mu.Unlock()
 
 	quoteText, quoteSource := consumeComposerQuote(pg, sessionID)
 	if quoteText != "" {
@@ -388,16 +353,14 @@ func (pg *Page) submitComposerWithUX(s *shell.Shell, repo *RepoEntry, sessionID 
 	}
 
 	if finalDraft := strings.TrimSpace(pg.ChatDraft.Peek()); finalDraft != "" {
-		pg.mu.Lock()
 		pg.recordLocalPromptHistoryLocked(repo, sessionID, finalDraft)
 		pg.ux.SentMessageCount++
 		pg.ux.LastNonSlashDraft = ""
-		pg.mu.Unlock()
 	}
 	pg.submitChatComposer(s, repo, sessionID)
 }
 
-func (pg *Page) executeSlashItemWithUX(s *shell.Shell, repo *RepoEntry, sessionID string, item SlashItem) {
+func (pg *Page) executeSlashItemWithUX(s *state.App, repo *RepoEntry, sessionID string, item chat.SlashItem) {
 	if item.Action == SlashActionClear {
 		pg.clearDraftWithUndo(s, repo)
 		return
@@ -405,45 +368,32 @@ func (pg *Page) executeSlashItemWithUX(s *shell.Shell, repo *RepoEntry, sessionI
 	pg.executeSlashItem(s, repo, sessionID, item)
 }
 
-func (pg *Page) clearDraftWithUndo(s *shell.Shell, _ *RepoEntry) {
+func (pg *Page) clearDraftWithUndo(s *state.App, _ *RepoEntry) {
 	curDraft := pg.ChatDraft.Peek()
-	pg.mu.Lock()
 	savedDraft := curDraft
 	if strings.HasPrefix(strings.TrimSpace(savedDraft), "/") && pg.ux.LastNonSlashDraft != "" {
 		savedDraft = pg.ux.LastNonSlashDraft
 	}
 	activeKey := pg.activeSnippetKeyLocked()
+	ui := pg.activeUI()
 	snap := clearedDraftSnapshot{
 		SessionKey:  activeKey,
 		Draft:       savedDraft,
-		AttachIDs:   append([]string(nil), pg.PendingAttachments...),
-		AttachNames: append([]string(nil), pg.PendingAttachNames...),
+		AttachIDs:   append([]string(nil), ui.PendingAttachments...),
+		AttachNames: append([]string(nil), ui.PendingAttachNames...),
 		Queued:      pg.queuedPromptsForKeyLocked(activeKey),
-		Snippets:    append([]pastedSnippetItem(nil), pg.ux.PastedSnippets[activeKey]...),
+		Snippets:    append([]chat.PastedSnippet(nil), pg.ux.PastedSnippets[activeKey]...),
 	}
 	hasContent := strings.TrimSpace(snap.Draft) != "" || len(snap.AttachIDs) > 0 || len(snap.Queued) > 0 || len(snap.Snippets) > 0
 	if hasContent {
 		pg.ux.LastClearedDraft = &snap
 	}
-	pg.PendingAttachments, pg.PendingAttachNames = nil, nil
 	_ = pg.stepTurnLocked(activeKey, TurnEvent{Kind: TurnEvClearQueue})
-	pg.EditingSeq, pg.EditingPreview, pg.ux.LastNonSlashDraft = 0, "", ""
+	pg.ux.LastNonSlashDraft = ""
 	delete(pg.ux.PastedSnippets, activeKey)
-	if pg.DraftBySessionID != nil {
-		if r := pg.activeRepoLocked(); r != nil {
-			var sid string
-			if sw := r.Layout.ActiveSessionPtr(); sw != nil {
-				sid = sw.SessionID()
-			}
-			delete(pg.DraftBySessionID, sessionDraftKey(r, sid))
-		}
-	}
-	if ui := pg.SessionUI[activeKey]; ui != nil {
-		ui.Draft, ui.PendingAttachments, ui.PendingAttachNames = "", nil, nil
-		ui.EditingSeq, ui.EditingPreview = 0, ""
-	}
+	ui.Draft, ui.PendingAttachments, ui.PendingAttachNames = "", nil, nil
+	ui.EditingSeq, ui.EditingPreview = 0, ""
 	pg.SessionStatusNotice = locales.ChatClearedDraft()
-	pg.mu.Unlock()
 	clearComposerQuote(pg)
 
 	pg.ChatDraft.Set("")
@@ -456,13 +406,19 @@ func (pg *Page) clearDraftWithUndo(s *shell.Shell, _ *RepoEntry) {
 		captured := snap
 		s.NotifyUndo(title, body, "", 5*time.Second, func() { pg.restoreClearedDraft(s, captured) })
 	}
-	pg.markViewDirty(s)
+	pg.bump(s)
 }
 
-func (pg *Page) restoreClearedDraft(s *shell.Shell, snap clearedDraftSnapshot) {
-	pg.mu.Lock()
-	pg.PendingAttachments = append([]string(nil), snap.AttachIDs...)
-	pg.PendingAttachNames = append([]string(nil), snap.AttachNames...)
+func (pg *Page) restoreClearedDraft(s *state.App, snap clearedDraftSnapshot) {
+	var ui *SessionUIState
+	if !snap.SessionKey.IsEmpty() && pg.SessionUI != nil && pg.SessionUI[snap.SessionKey] != nil {
+		ui = pg.SessionUI[snap.SessionKey]
+	} else {
+		ui = pg.activeUI()
+	}
+	ui.Draft = snap.Draft
+	ui.PendingAttachments = append([]string(nil), snap.AttachIDs...)
+	ui.PendingAttachNames = append([]string(nil), snap.AttachNames...)
 	if !snap.SessionKey.IsEmpty() {
 		pg.ensureTurnFactsMapLocked()
 		f := pg.TurnFacts[snap.SessionKey]
@@ -471,19 +427,13 @@ func (pg *Page) restoreClearedDraft(s *shell.Shell, snap clearedDraftSnapshot) {
 	}
 	if len(snap.Snippets) > 0 {
 		if pg.ux.PastedSnippets == nil {
-			pg.ux.PastedSnippets = make(map[SessionUIKey][]pastedSnippetItem)
+			pg.ux.PastedSnippets = make(map[SessionUIKey][]chat.PastedSnippet)
 		}
-		pg.ux.PastedSnippets[snap.SessionKey] = append([]pastedSnippetItem(nil), snap.Snippets...)
-	}
-	if ui := pg.SessionUI[snap.SessionKey]; ui != nil {
-		ui.Draft = snap.Draft
-		ui.PendingAttachments = append([]string(nil), snap.AttachIDs...)
-		ui.PendingAttachNames = append([]string(nil), snap.AttachNames...)
+		pg.ux.PastedSnippets[snap.SessionKey] = append([]chat.PastedSnippet(nil), snap.Snippets...)
 	}
 	pg.SessionStatusNotice = ""
-	pg.mu.Unlock()
 	if pg.ChatDraft != nil {
 		pg.ChatDraft.Set(snap.Draft)
 	}
-	pg.markViewDirty(s)
+	pg.bump(s)
 }

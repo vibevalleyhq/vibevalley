@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"vibevalley.dev/vibevalley/gui/testkit"
-	"vibevalley.dev/vibevalley/internal/client/vdp"
+	"vibevalley.dev/vibevalley/internal/env"
 	vdpproto "vibevalley.dev/vibevalley/internal/protocol/vdp"
 )
 
@@ -157,7 +157,7 @@ func TestAutomationAlphaSmoke(t *testing.T) {
 	}
 
 	// Discover VDP debug.json and verify route navigation via real UI clicks.
-	vdpInfo, ok := vdp.ReadDebugEndpoint(homeDir)
+	vdpInfo, ok := env.ReadDebugEndpoint(homeDir)
 	if !ok || vdpInfo.Port == 0 {
 		t.Fatalf("VDP debug.json not discovered in %s", homeDir)
 	}

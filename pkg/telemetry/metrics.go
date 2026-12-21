@@ -6,7 +6,6 @@
 package telemetry
 
 import (
-	"sync"
 	"sync/atomic"
 )
 
@@ -269,17 +268,4 @@ func (r *MetricsRegistry) Snapshot() MetricsSnapshot {
 		Counters:          counters,
 		Gauges:            gauges,
 	}
-}
-
-var (
-	globalMetricsOnce sync.Once
-	globalMetricsInst *MetricsRegistry
-)
-
-// GlobalMetrics returns the process-wide lock-free MetricsRegistry.
-func GlobalMetrics() *MetricsRegistry {
-	globalMetricsOnce.Do(func() {
-		globalMetricsInst = NewMetricsRegistry()
-	})
-	return globalMetricsInst
 }

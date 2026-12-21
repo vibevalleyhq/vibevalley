@@ -16,7 +16,7 @@ func TestChangingPriorityNeverResubmitsIssueBody(t *testing.T) {
 	pg.SetIssuePriorityOptimistic(s, "iss-1", protocol.PriorityUrgent)
 	var req protocol.IssueUpdateInput
 	for _, call := range tr.log {
-		if call.Op == protocol.EndpointIssueUpdate.Op() {
+		if call.Op == protocol.OpIssueUpdate.Op() {
 			if err := json.Unmarshal(call.Payload, &req); err != nil {
 				t.Fatal(err)
 			}
@@ -29,16 +29,15 @@ func TestChangingPriorityNeverResubmitsIssueBody(t *testing.T) {
 
 func TestIssueBodyWriteRevisionAndRecovery(t *testing.T) {
 	pg, s, tr := newTestBoardHarness(t)
-	defer pg.Close()
-	ex := pg.boardState()
-	ext := ensureBoardExtLocked(ex)
+	ex := pg.ensureExtra()
+	ext := ensureBoardExt(ex)
 	const id = "note-1"
 	ext.bodyDocHash[id] = "base"
 	b := newBodyBlock(protocol.BlockKindTypeProse, 0)
 	ext.bodyDocBlocks[id] = []protocol.DocBlock{b}
 	attempts := 0
 	tr.callFn = func(op string, payload json.RawMessage) (bridge.CallReply, error) {
-		if op != protocol.EndpointNoteFileWrite.Op() {
+		if op != protocol.OpNoteFileWrite.Op() {
 			t.Fatalf("unexpected op %s", op)
 		}
 		var r protocol.NoteFileWriteRequest
@@ -72,7 +71,7 @@ func TestIssueBodyWriteRevisionAndRecovery(t *testing.T) {
 	if attempts != 1 || ext.bodyDocHash[id] != "next" || b.Kind.Prose.Text != "" {
 		t.Fatal("wrong revision, redundant write, or source mutated")
 	}
-	for i := range 2 {
+	for i := 0; i < 2; i++ {
 		if err := pg.SaveIssueBodyBlocks(s, id, bodyWithText(ext.bodyDocBlocks[id], b.ID, "keep me")); err == nil || !ext.bodyFailed[id] || ext.bodyDocBlocks[id][0].Kind.Prose.Text != "keep me" {
 			t.Fatalf("failed edit #%d was not retained", i)
 		}
@@ -84,9 +83,8 @@ func TestIssueBodyWriteRevisionAndRecovery(t *testing.T) {
 
 func TestIssueBodyKeyboardEditingAndIsolation(t *testing.T) {
 	pg, s, tr := newTestBoardHarness(t)
-	defer pg.Close()
-	ex := pg.boardState()
-	ext := ensureBoardExtLocked(ex)
+	ex := pg.ensureExtra()
+	ext := ensureBoardExt(ex)
 	const id = "note-1"
 	b := newBodyBlock(protocol.BlockKindTypeTodo, 0)
 	b.Kind.Todo.Checked = true
@@ -124,7 +122,6 @@ func TestIssueBodyKeyboardEditingAndIsolation(t *testing.T) {
 
 func TestIssueCommentRetryIdentity(t *testing.T) {
 	pg, s, tr := newTestBoardHarness(t)
-	defer pg.Close()
 	var keys []string
 	tr.callFn = func(op string, payload json.RawMessage) (bridge.CallReply, error) {
 		var r protocol.IssueCommentCreateInput

@@ -55,7 +55,13 @@ type Issue struct {
 
 func (i Issue) MarshalJSON() ([]byte, error) {
 	type alias Issue
-	return MarshalNonNilSlices(alias(i))
+	cp := alias(i)
+	cp.Assignments = NonNilSlice(cp.Assignments)
+	cp.BlockedBy = NonNilSlice(cp.BlockedBy)
+	cp.Moves = NonNilSlice(cp.Moves)
+	cp.Findings = NonNilSlice(cp.Findings)
+	cp.Questions = NonNilSlice(cp.Questions)
+	return json.Marshal(cp)
 }
 
 type AppliedIssue struct {
@@ -75,11 +81,6 @@ func (a AppliedIssue) MarshalJSON() ([]byte, error) {
 		rawIssue
 		Seq int64 `json:"seq"`
 	}{cp, a.Seq})
-}
-
-func AppliedIssueFrom(issue Issue, seq int64) AppliedIssue {
-	issue.FillAssignmentFields()
-	return AppliedIssue{Issue: issue, Seq: seq}
 }
 
 type IssueUpdate struct {
@@ -112,12 +113,10 @@ type IssueHistory struct {
 
 func (h IssueHistory) MarshalJSON() ([]byte, error) {
 	type alias IssueHistory
-	return MarshalNonNilSlices(alias(h))
-}
-
-type IssueRefineRequest struct {
-	Text *string      `json:"text,omitempty"`
-	Edit *IssueUpdate `json:"edit,omitempty"`
+	cp := alias(h)
+	cp.Sessions = NonNilSlice(cp.Sessions)
+	cp.MissingSessions = NonNilSlice(cp.MissingSessions)
+	return json.Marshal(cp)
 }
 
 type IssueRequest struct {
@@ -142,18 +141,6 @@ type IssueRequest struct {
 	Relations        *[]IssueRelation  `json:"relations,omitempty"`
 	BodyNoteId       *NoteId           `json:"bodyNoteId,omitempty"`
 	RequestKey       *string           `json:"requestKey,omitempty"`
-}
-
-type CommentRequest struct {
-	Text    string  `json:"text"`
-	SendKey *string `json:"sendKey,omitempty"`
-}
-
-type IssueReviewRequest struct {
-	Revision *ReviewRevision `json:"revision,omitempty"`
-	Pass     bool            `json:"pass"`
-	Findings *[]string       `json:"findings,omitempty"`
-	Text     *string         `json:"text,omitempty"`
 }
 
 type IssueFilter struct {
@@ -184,7 +171,9 @@ type IssueSplitRequest struct {
 
 func (r IssueSplitRequest) MarshalJSON() ([]byte, error) {
 	type alias IssueSplitRequest
-	return MarshalNonNilSlices(alias(r))
+	cp := alias(r)
+	cp.Tasks = NonNilSlice(cp.Tasks)
+	return json.Marshal(cp)
 }
 
 type IssueStatusRequest struct {
@@ -212,7 +201,9 @@ type FactSessionReported struct {
 
 func (f FactSessionReported) MarshalJSON() ([]byte, error) {
 	type alias FactSessionReported
-	return MarshalNonNilSlices(alias(f))
+	cp := alias(f)
+	cp.Questions = NonNilSlice(cp.Questions)
+	return json.Marshal(cp)
 }
 
 type FactIssueChanged struct {
@@ -269,12 +260,15 @@ type IssueWatch struct {
 
 func (h IssueWatchHistory) MarshalJSON() ([]byte, error) {
 	type alias IssueWatchHistory
-	return MarshalNonNilSlices(alias(h))
+	h.Events = NonNilSlice(h.Events)
+	return json.Marshal(alias(h))
 }
 
 func (s IssueWatchState) MarshalJSON() ([]byte, error) {
 	type alias IssueWatchState
-	return MarshalNonNilSlices(alias(s))
+	s.Sessions = NonNilSlice(s.Sessions)
+	s.SessionIds = NonNilSlice(s.SessionIds)
+	return json.Marshal(alias(s))
 }
 
 func (w IssueWatch) MarshalJSON() ([]byte, error) {
@@ -316,14 +310,6 @@ func (w *IssueWatch) UnmarshalJSON(data []byte) error {
 	}
 }
 
-type IssueConversationGetInput struct {
-	Id string `json:"id"`
-}
-
-type IssueGithubListInput struct {
-	Id string `json:"id"`
-}
-
 type IssueComment struct {
 	Id          string       `json:"id"`
 	IssueId     IssueId      `json:"issueId"`
@@ -338,7 +324,10 @@ type IssueComment struct {
 
 func (c IssueComment) MarshalJSON() ([]byte, error) {
 	type alias IssueComment
-	return MarshalNonNilSlices(alias(c))
+	cp := alias(c)
+	cp.Mentions = NonNilSlice(cp.Mentions)
+	cp.Attachments = NonNilSlice(cp.Attachments)
+	return json.Marshal(cp)
 }
 
 type IssueCommentListInput struct {
@@ -380,14 +369,12 @@ type IssueSplitInput struct {
 
 func (i IssueSplitInput) MarshalJSON() ([]byte, error) {
 	type alias IssueSplitInput
-	return MarshalNonNilSlices(alias(i))
+	cp := alias(i)
+	cp.Tasks = NonNilSlice(cp.Tasks)
+	return json.Marshal(cp)
 }
 
 type IssueGetInput struct {
-	Id string `json:"id"`
-}
-
-type IssueRunListInput struct {
 	Id string `json:"id"`
 }
 
@@ -430,12 +417,6 @@ type IssueStatusUpdateInput struct {
 	Edit            *IssueUpdate     `json:"edit,omitempty"`
 	DeliveryReceipt *DeliveryReceipt `json:"deliveryReceipt,omitempty"`
 	RequestKey      *string          `json:"requestKey,omitempty"`
-}
-
-type IssueRefineInput struct {
-	Id   string       `json:"id"`
-	Text *string      `json:"text,omitempty"`
-	Edit *IssueUpdate `json:"edit,omitempty"`
 }
 
 type IssueLane string
@@ -538,7 +519,10 @@ type BoardSchedule struct {
 
 func (s BoardSchedule) MarshalJSON() ([]byte, error) {
 	type alias BoardSchedule
-	return MarshalNonNilSlices(alias(s))
+	cp := alias(s)
+	cp.Scheduled = NonNilSlice(cp.Scheduled)
+	cp.UnscheduledIds = NonNilSlice(cp.UnscheduledIds)
+	return json.Marshal(cp)
 }
 
 type BoardIssueSummary struct {
@@ -561,7 +545,10 @@ type BoardSummary struct {
 
 func (s BoardSummary) MarshalJSON() ([]byte, error) {
 	type alias BoardSummary
-	return MarshalNonNilContainers(alias(s))
+	cp := alias(s)
+	cp.ByIssue = NonNilMap(cp.ByIssue)
+	cp.Tags = NonNilSlice(cp.Tags)
+	return json.Marshal(cp)
 }
 
 type TriagePatch struct {
@@ -609,7 +596,13 @@ type DigestProgressSummary struct {
 
 func (d DigestProgressSummary) MarshalJSON() ([]byte, error) {
 	type alias DigestProgressSummary
-	return MarshalNonNilSlices(alias(d))
+	cp := alias(d)
+	cp.Asking = NonNilSlice(cp.Asking)
+	cp.Reviewing = NonNilSlice(cp.Reviewing)
+	cp.Stuck = NonNilSlice(cp.Stuck)
+	cp.Working = NonNilSlice(cp.Working)
+	cp.CompletedRecent = NonNilSlice(cp.CompletedRecent)
+	return json.Marshal(cp)
 }
 
 type MorningDigest struct {
@@ -623,7 +616,10 @@ type MorningDigest struct {
 
 func (d MorningDigest) MarshalJSON() ([]byte, error) {
 	type alias MorningDigest
-	return MarshalNonNilSlices(alias(d))
+	cp := alias(d)
+	cp.RepoHealth = NonNilSlice(cp.RepoHealth)
+	cp.Triage = NonNilSlice(cp.Triage)
+	return json.Marshal(cp)
 }
 
 type IssueDigestGetInput struct {

@@ -16,8 +16,8 @@ import (
 	"github.com/alecthomas/kong"
 
 	"vibevalley.dev/vibevalley/internal/env"
+	"vibevalley.dev/vibevalley/internal/media/storage"
 	"vibevalley.dev/vibevalley/internal/server"
-	"vibevalley.dev/vibevalley/internal/server/storage"
 	"vibevalley.dev/vibevalley/pkg/core"
 	kitnet "vibevalley.dev/vibevalley/pkg/net"
 	"vibevalley.dev/vibevalley/pkg/telemetry"

@@ -22,11 +22,11 @@ func (f *cleanupFixture) Call(ctx context.Context, op string, data json.RawMessa
 	var payload []byte
 	var err error
 	switch op {
-	case protocol.EndpointMediaAudioPreviewCleanup.Op(), protocol.EndpointMediaJobPreviewRelease.Op():
+	case protocol.OpMediaAudioPreviewCleanup.Op(), protocol.OpMediaJobPreviewRelease.Op():
 		payload, err = json.Marshal(f.preview)
-	case protocol.EndpointMediaAudioCleanup.Op():
+	case protocol.OpMediaAudioCleanup.Op():
 		payload, err = json.Marshal(f.audio)
-	case protocol.EndpointMediaUnderstandingCleanup.Op():
+	case protocol.OpMediaUnderstandingCleanup.Op():
 		payload, err = json.Marshal(f.understanding)
 	default:
 		return f.mediaFixture.Call(ctx, op, data)
@@ -51,7 +51,8 @@ func TestMediaPreviewAndCleanupOutcomes(t *testing.T) {
 	if err := s.Bridge.AttachEmbedded(f); err != nil {
 		t.Fatal(err)
 	}
-	s.MarkDirty()
+	s.BumpSlice(protocol.SliceMaskAll)
+	s.Bump()
 	tt.Frame()
 	tt.Frame()
 	f.preview.Does = []string{"Delete remote recording", "Keep local copy"}
@@ -65,7 +66,7 @@ func TestMediaPreviewAndCleanupOutcomes(t *testing.T) {
 	tt.Frame()
 	f.preview.Does = []string{}
 	jobClick(t, tt, locales.MediaPreviewRelease())
-	if !tt.HasText(locales.MediaPreviewNoChange()) || len(f.requests(protocol.EndpointMediaAudioCleanup)) != 0 || len(f.requests(protocol.EndpointMediaJobRelease)) != 0 {
+	if !tt.HasText(locales.MediaPreviewNoChange()) || len(f.requests(protocol.OpMediaAudioCleanup.ID())) != 0 || len(f.requests(protocol.OpMediaJobRelease.ID())) != 0 {
 		t.Fatal("preview did not describe the empty result or ran an action")
 	}
 	tt.Key(0, myui.KeyEscape)

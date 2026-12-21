@@ -11,45 +11,6 @@ import (
 	"strings"
 )
 
-const linkChannelIDsByMessageIDs = `-- name: LinkChannelIDsByMessageIDs :many
-SELECT channel_id
-FROM channel_message
-WHERE id IN (/*SLICE:ids*/?) AND deleted_at IS NULL
-`
-
-func (q *Queries) LinkChannelIDsByMessageIDs(ctx context.Context, ids []string) ([]string, error) {
-	query := linkChannelIDsByMessageIDs
-	var queryParams []interface{}
-	if len(ids) > 0 {
-		for _, v := range ids {
-			queryParams = append(queryParams, v)
-		}
-		query = strings.Replace(query, "/*SLICE:ids*/?", strings.Repeat(",?", len(ids))[1:], 1)
-	} else {
-		query = strings.Replace(query, "/*SLICE:ids*/?", "NULL", 1)
-	}
-	rows, err := q.db.QueryContext(ctx, query, queryParams...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []string{}
-	for rows.Next() {
-		var channel_id string
-		if err := rows.Scan(&channel_id); err != nil {
-			return nil, err
-		}
-		items = append(items, channel_id)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const linkClearPrimarySlot = `-- name: LinkClearPrimarySlot :exec
 DELETE FROM entity_link
 WHERE source_kind = ? AND source_id = ? AND kind = ?
@@ -158,26 +119,6 @@ func (q *Queries) LinkDeleteParsedBySource(ctx context.Context, arg LinkDeletePa
 	return err
 }
 
-const linkFindPrimarySource = `-- name: LinkFindPrimarySource :one
-SELECT source_id
-FROM entity_link
-WHERE target_kind = ? AND target_id = ? AND kind = ?
-LIMIT 1
-`
-
-type LinkFindPrimarySourceParams struct {
-	TargetKind string
-	TargetID   string
-	Kind       string
-}
-
-func (q *Queries) LinkFindPrimarySource(ctx context.Context, arg LinkFindPrimarySourceParams) (string, error) {
-	row := q.db.QueryRowContext(ctx, linkFindPrimarySource, arg.TargetKind, arg.TargetID, arg.Kind)
-	var source_id string
-	err := row.Scan(&source_id)
-	return source_id, err
-}
-
 const linkInsertIgnore = `-- name: LinkInsertIgnore :exec
 INSERT INTO entity_link (
     source_kind, source_id, kind, target_kind, target_id,
@@ -257,42 +198,6 @@ func (q *Queries) LinkListBacklinks(ctx context.Context, arg LinkListBacklinksPa
 			&i.CreatedBy,
 			&i.CreatedAt,
 		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const linkListByKind = `-- name: LinkListByKind :many
-SELECT source_kind, source_id, target_id
-FROM entity_link
-WHERE kind = ?
-ORDER BY created_at ASC, target_id ASC
-`
-
-type LinkListByKindRow struct {
-	SourceKind string
-	SourceID   string
-	TargetID   string
-}
-
-func (q *Queries) LinkListByKind(ctx context.Context, kind string) ([]LinkListByKindRow, error) {
-	rows, err := q.db.QueryContext(ctx, linkListByKind, kind)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []LinkListByKindRow{}
-	for rows.Next() {
-		var i LinkListByKindRow
-		if err := rows.Scan(&i.SourceKind, &i.SourceID, &i.TargetID); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -458,41 +363,6 @@ func (q *Queries) LinkListOutgoing(ctx context.Context, arg LinkListOutgoingPara
 			return nil, err
 		}
 		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const linkListSourceIDsBySourceKindTarget = `-- name: LinkListSourceIDsBySourceKindTarget :many
-SELECT source_id
-FROM entity_link
-WHERE source_kind = ? AND target_kind = ? AND target_id = ?
-`
-
-type LinkListSourceIDsBySourceKindTargetParams struct {
-	SourceKind string
-	TargetKind string
-	TargetID   string
-}
-
-func (q *Queries) LinkListSourceIDsBySourceKindTarget(ctx context.Context, arg LinkListSourceIDsBySourceKindTargetParams) ([]string, error) {
-	rows, err := q.db.QueryContext(ctx, linkListSourceIDsBySourceKindTarget, arg.SourceKind, arg.TargetKind, arg.TargetID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []string{}
-	for rows.Next() {
-		var source_id string
-		if err := rows.Scan(&source_id); err != nil {
-			return nil, err
-		}
-		items = append(items, source_id)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err
@@ -765,36 +635,6 @@ func (q *Queries) LinkUpsert(ctx context.Context, arg LinkUpsertParams) error {
 		arg.CreatedAt,
 	)
 	return err
-}
-
-const serviceFindIssueIDsBySessionPattern = `-- name: ServiceFindIssueIDsBySessionPattern :many
-SELECT id
-FROM issue
-WHERE INSTR(assignments, ?1) > 0
-   OR INSTR(COALESCE(auto_review, ''), ?1) > 0
-`
-
-func (q *Queries) ServiceFindIssueIDsBySessionPattern(ctx context.Context, pattern string) ([]string, error) {
-	rows, err := q.db.QueryContext(ctx, serviceFindIssueIDsBySessionPattern, pattern)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []string{}
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		items = append(items, id)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
 }
 
 const serviceListIssueRefiningByIDs = `-- name: ServiceListIssueRefiningByIDs :many

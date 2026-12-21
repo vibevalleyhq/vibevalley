@@ -189,7 +189,6 @@ func execSQLQuery[T any](
 const (
 	sqlGetDocument    = `SELECT scope_kind, scope_id, doc_kind, rev, state_json, updated_at_ms FROM durable_document WHERE scope_kind = ? AND scope_id = ? AND doc_kind = ? LIMIT 1`
 	sqlUpsertDocument = `INSERT INTO durable_document (scope_kind, scope_id, doc_kind, rev, state_json, updated_at_ms) VALUES (?, ?, ?, 1, ?, ?) ON CONFLICT (scope_kind, scope_id, doc_kind) DO UPDATE SET rev = durable_document.rev + 1, state_json = EXCLUDED.state_json, updated_at_ms = EXCLUDED.updated_at_ms RETURNING rev`
-	sqlDeleteDocument = `DELETE FROM durable_document WHERE scope_kind = ? AND scope_id = ? AND doc_kind = ?`
 
 	sqlGetConversation        = `SELECT id, owner_task_id, parent_id, fork_entry_seq, head_seq, next_seq, provider_affinity, metadata_json, created_at_ms, updated_at_ms FROM durable_conversation WHERE id = ? LIMIT 1`
 	sqlListAllConversations   = `SELECT id, owner_task_id, parent_id, fork_entry_seq, head_seq, next_seq, provider_affinity, metadata_json, created_at_ms, updated_at_ms FROM durable_conversation`
@@ -220,17 +219,6 @@ const (
 
 func (r *Read) Document(scope, id, kind string) (*Document, error) {
 	return queryOptRow(r.ctx, r.exec, sqlGetDocument, scanDocument, scope, id, kind)
-}
-func (r *Read) DocumentsByKind(scope, kind string) ([]Document, error) {
-	p, err := r.QueryDocuments(specDocumentsByKind(scope, kind))
-	return p.Items, err
-}
-func (r *Read) DocumentsByScope(scope, id string) ([]Document, error) {
-	p, err := r.QueryDocuments(specDocumentsByScope(scope, id))
-	return p.Items, err
-}
-func (r *Read) QueryDocuments(spec QuerySpec) (CursorPage[Document], error) {
-	return execSQLQuery(r.ctx, r.exec, &documentSchema, spec, scanDocument, documentField)
 }
 func (r *Read) QueryConversations(spec QuerySpec) (CursorPage[Conversation], error) {
 	return execSQLQuery(r.ctx, r.exec, &conversationSchema, spec, scanConversation, conversationField)
@@ -294,10 +282,6 @@ func (tx *Tx) putDocumentSQL(scope, id, kind string, state json.RawMessage, nowM
 		return wrapSQLErr(tx.exec.QueryRowContext(tx.ctx, sqlUpsertDocument, scope, id, kind, string(state), nowMS).Scan(&rev))
 	})
 	return rev, err
-}
-
-func (tx *Tx) deleteDocumentSQL(scope, id, kind string) error {
-	return tx.execSP(sqlDeleteDocument, scope, id, kind)
 }
 
 func (tx *Tx) insertConversationSQL(c Conversation) error {

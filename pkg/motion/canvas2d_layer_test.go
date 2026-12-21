@@ -86,7 +86,7 @@ func TestCachedLayerPixelBudgetAndClose(t *testing.T) {
 	if p.cachedLayerCanvas(key(0)) == nil || p.cachedLayerCanvas(key(1)) != nil || p.cachedLayerCanvas(key(8)) == nil {
 		t.Fatal("pixel pressure did not evict the least recently used canvas")
 	}
-	if got := p.layerCanvases.ByteStats().CurrentBytes; got != 8*3840*2160*4 {
+	if got := p.layerCanvases.CurrentBytes(); got != 8*3840*2160*4 {
 		t.Fatalf("cached surface bytes = %d", got)
 	}
 

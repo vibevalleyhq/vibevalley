@@ -79,32 +79,8 @@ func (e *ProcessError) Error() string {
 
 func (e *ProcessError) Unwrap() error { return e.Cause }
 
-func (e *ProcessError) ErrorClass() ErrorClass {
-	switch e.Kind {
-	case ProcessErrTimeout, ProcessErrCancelled:
-		return ErrorUnavailable
-	case ProcessErrSpawn:
-		if errors.Is(e.Cause, exec.ErrNotFound) || errors.Is(e.Cause, os.ErrNotExist) {
-			return ErrorNotFound
-		}
-		return ErrorInternal
-	default:
-		return ErrorInternal
-	}
-}
-
-func (e *ProcessError) ShouldReport() bool   { return e.ErrorClass().IsServerFault() }
-func (e *ProcessError) RetryAfterMS() uint64 { return 0 }
-func (e *ProcessError) ClientMessage() string {
-	return e.Error()
-}
-
 func (e *ProcessError) IsTimeout() bool   { return e != nil && e.Kind == ProcessErrTimeout }
 func (e *ProcessError) IsCancelled() bool { return e != nil && e.Kind == ProcessErrCancelled }
-func (e *ProcessError) IsFailed() bool    { return e != nil && e.Kind == ProcessErrFailed }
-func (e *ProcessError) IsNotFound() bool {
-	return e != nil && e.Kind == ProcessErrSpawn && (errors.Is(e.Cause, exec.ErrNotFound) || errors.Is(e.Cause, os.ErrNotExist))
-}
 
 // CommandBuilder is a fluent subprocess runner with bounded output capture,
 // timeouts, cancellation, and optional process-group teardown.
@@ -113,9 +89,6 @@ type CommandBuilder struct {
 	args           []string
 	dir            string
 	envSet         []string
-	envRemove      map[string]struct{}
-	stdinBytes     []byte
-	hasStdin       bool
 	timeout        time.Duration
 	maxOutputBytes int
 	processGroup   bool
@@ -132,16 +105,6 @@ func Command(program string, args ...string) *CommandBuilder {
 	}
 }
 
-func (b *CommandBuilder) Arg(arg string) *CommandBuilder {
-	b.args = append(b.args, arg)
-	return b
-}
-
-func (b *CommandBuilder) Args(args ...string) *CommandBuilder {
-	b.args = append(b.args, args...)
-	return b
-}
-
 func (b *CommandBuilder) Dir(dir string) *CommandBuilder {
 	b.dir = dir
 	return b
@@ -149,26 +112,6 @@ func (b *CommandBuilder) Dir(dir string) *CommandBuilder {
 
 func (b *CommandBuilder) Env(key, value string) *CommandBuilder {
 	b.envSet = append(b.envSet, key+"="+value)
-	return b
-}
-
-func (b *CommandBuilder) EnvRemove(key string) *CommandBuilder {
-	if b.envRemove == nil {
-		b.envRemove = make(map[string]struct{})
-	}
-	b.envRemove[key] = struct{}{}
-	return b
-}
-
-func (b *CommandBuilder) StdinBytes(data []byte) *CommandBuilder {
-	b.stdinBytes = data
-	b.hasStdin = true
-	return b
-}
-
-func (b *CommandBuilder) StdinNull() *CommandBuilder {
-	b.stdinBytes = nil
-	b.hasStdin = false
 	return b
 }
 
@@ -212,20 +155,12 @@ func (w *boundedBuffer) Write(p []byte) (int, error) {
 }
 
 func (b *CommandBuilder) buildEnv() []string {
-	if len(b.envSet) == 0 && len(b.envRemove) == 0 {
+	if len(b.envSet) == 0 {
 		return nil
 	}
 	base := os.Environ()
 	out := make([]string, 0, len(base)+len(b.envSet))
-	for _, entry := range base {
-		k, _, ok := strings.Cut(entry, "=")
-		if ok {
-			if _, rm := b.envRemove[k]; rm {
-				continue
-			}
-		}
-		out = append(out, entry)
-	}
+	out = append(out, base...)
 	out = append(out, b.envSet...)
 	return out
 }
@@ -252,9 +187,6 @@ func (b *CommandBuilder) Output(ctx context.Context) (ProcessOutput, error) {
 	}
 	if env := b.buildEnv(); env != nil {
 		cmd.Env = env
-	}
-	if b.hasStdin {
-		cmd.Stdin = bytes.NewReader(b.stdinBytes)
 	}
 	if b.processGroup {
 		configureProcessGroup(cmd)

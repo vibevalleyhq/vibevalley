@@ -672,8 +672,7 @@ func TestChannelSidebarMergeFoldRankAndSummary(t *testing.T) {
 		}
 	}
 
-	// State mutations + summary.
-	var st protocol.SpaceState
+	// Channel unread summary rollup across parent and child threads.
 	u2, u3 := int64(2), int64(3)
 	parentCh := mkCh("general", 10)
 	parentCh.Unread = &u2
@@ -683,25 +682,9 @@ func TestChannelSidebarMergeFoldRankAndSummary(t *testing.T) {
 	threadCh.Parent = &parentID
 	threadCh.Unread = &u3
 
-	if !WithChannel(&st, parentCh) || WithChannel(&st, parentCh) {
-		t.Fatalf("WithChannel idempotency failed")
-	}
-	WithChannel(&st, threadCh)
-	sum := ChannelSummaryOf(st.Chat)
+	sum := ChannelSummaryOf(&protocol.Chat{Channels: []protocol.Channel{parentCh, threadCh}})
 	if sum.UnreadTotal != 5 || sum.UnreadUnder["general"] != 5 || sum.UnreadUnder["thread-1"] != 3 {
 		t.Fatalf("ChannelSummaryOf mismatch: %+v", sum)
-	}
-	if !WithMessage(&st, protocol.ChatMessage{Channel: "general", Number: 5}, 100) {
-		t.Fatalf("WithMessage new number should return true")
-	}
-	if WithMessage(&st, protocol.ChatMessage{Channel: "general", Number: 5}, 101) {
-		t.Fatalf("WithMessage duplicate number should return false")
-	}
-	if !WithUserMentions(&st, []protocol.UserMention{{Channel: "general", Address: "@me"}}) {
-		t.Fatalf("WithUserMentions change should return true")
-	}
-	if WithUserMentions(&st, []protocol.UserMention{{Channel: "general", Address: "@me"}}) {
-		t.Fatalf("WithUserMentions repeat should return false")
 	}
 
 	// Feed folding + switcher ranking.

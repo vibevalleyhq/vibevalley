@@ -159,6 +159,9 @@ func NewCancelledError() *BrainError {
 
 // IsKind reports whether err (or any error in its chain) is a *BrainError with the given Kind.
 func IsKind(err error, kind BrainErrorKind) bool {
-	be, ok := errors.AsType[*BrainError](err)
-	return ok && be != nil && be.Kind == kind
+	var be *BrainError
+	if errors.As(err, &be) && be != nil {
+		return be.Kind == kind
+	}
+	return false
 }

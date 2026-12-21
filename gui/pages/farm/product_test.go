@@ -11,14 +11,13 @@ import (
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/engine"
 	"vibevalley.dev/vibevalley/gui/engine/math3d"
-	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
 
-func farmFixture(t *testing.T, call shopTransport) (*Page, *shell.Shell, *myui.Tester, func(string)) {
+func farmFixture(t *testing.T, call shopTransport) (*Page, *state.App, *myui.Tester, func(string)) {
 	t.Helper()
 	b := bridge.NewBridge(nil)
 	t.Cleanup(b.Close)
@@ -32,7 +31,7 @@ func farmFixture(t *testing.T, call shopTransport) (*Page, *shell.Shell, *myui.T
 		Farm:   protocol.FarmFrame{Seq: 1, Progress: &protocol.Progress{Coins: 100, Counts: map[string]int64{"issues_done": 3}}, View: protocol.FarmView{OpenIssues: 1, Plots: map[string]protocol.PlotView{"yard": {Number: 42, Title: issue.Title, Crop: protocol.CropLeafy, Stage: protocol.IssueStageKindReviewing}}}},
 		Collab: protocol.CollabSlice{Seq: 1, Chat: &protocol.Chat{Channels: []protocol.Channel{{Id: "first", Type: protocol.ChannelTypeChannel, Name: &a}, {Id: "second", Type: protocol.ChannelTypeChannel, Name: &beta}}}},
 	})
-	s := shell.NewShell(b, platform.NewHost(), false)
+	s := state.NewApp(b, false)
 	t.Cleanup(s.Close)
 	pg := New()
 	t.Cleanup(pg.Close)
@@ -61,7 +60,7 @@ func TestFarmReportConfirmsChosenChannelOnly(t *testing.T) {
 	var messages []protocol.SayRequest
 	pg, s, tt, click := farmFixture(t, func(ctx context.Context, op string, b json.RawMessage) (bridge.CallReply, error) {
 		var req protocol.SayRequest
-		if op != protocol.EndpointChannelMessageSend.Op() || json.Unmarshal(b, &req) != nil {
+		if op != protocol.OpChannelMessageSend.Op() || json.Unmarshal(b, &req) != nil {
 			t.Fatalf("unexpected %s %s", op, b)
 		}
 		messages = append(messages, req)
@@ -98,16 +97,16 @@ func TestFarmMountReturnsToTemplatesForServerRepository(t *testing.T) {
 	pg, _, tt, click := farmFixture(t, func(ctx context.Context, op string, b json.RawMessage) (bridge.CallReply, error) {
 		var payload string
 		switch op {
-		case protocol.EndpointRepoList.Op():
+		case protocol.OpRepoList.Op():
 			payload = "[]"
-		case protocol.EndpointRepoMount.Op():
+		case protocol.OpRepoMount.Op():
 			var req protocol.MountRepo
 			if json.Unmarshal(b, &req) != nil || req.Path != path {
 				t.Fatal(string(b))
 			}
 			mounted = true
 			payload = `{"name":"mounted"}`
-		case protocol.EndpointRepoTemplateList.Op():
+		case protocol.OpRepoTemplateList.Op():
 			var req protocol.RepoTemplateListInput
 			if !mounted || json.Unmarshal(b, &req) != nil || req.Id != "mounted" {
 				t.Fatal(string(b))
@@ -145,8 +144,8 @@ func TestFarmLocatePreviewAndOpenSameIssue(t *testing.T) {
 	}
 	click("Night")
 	var selected string
-	s.OnSelectTarget = func(route shell.RouteID, id string) bool {
-		if route == shell.RouteBoard {
+	s.OnSelectTarget = func(route state.RouteID, id string) bool {
+		if route == state.RouteBoard {
 			selected = id
 		}
 		return true

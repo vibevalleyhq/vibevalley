@@ -90,12 +90,6 @@ FROM note_collab
 WHERE note_id = ?
 LIMIT 1;
 
--- name: NoteListCollabSnapshots :many
-SELECT note_id, snapshot, updated_at
-FROM note_collab
-ORDER BY updated_at DESC, note_id ASC
-LIMIT ?;
-
 -- name: NoteInsertFileChange :exec
 INSERT INTO note_change (
     note_id, seq, kind, batch_id, actor, targets, payload, created_at
@@ -193,10 +187,6 @@ WHERE parent_id = ?;
 -- name: NoteDelete :exec
 DELETE FROM note
 WHERE id = ?;
-
--- name: NoteListAllIDs :many
-SELECT id
-FROM note;
 
 -- name: NoteListExcessChangeKeys :many
 SELECT nc.note_id, nc.seq

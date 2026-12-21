@@ -47,17 +47,18 @@ func TestProjectorSynchronizesAllSixCrossDomainSlices(t *testing.T) {
 		t.Fatalf("issue create: %v", apiErr)
 	}
 	if _, apiErr := app.router.d.issue.UpdateStatus(ctx, protocol.IssueStatusUpdateInput{
-		Id:     created.Id,
+		Id:     created.Issue.Id,
 		Status: protocol.IssueStatusDone,
 	}); apiErr != nil {
 		t.Fatalf("issue done: %v", apiErr)
 	}
+	app.Feed().FlushPendingSync(ctx)
 	boardSnap := app.Feed().Board().Load()
 	if boardSnap == nil || boardSnap.Data.BoardSummary.LaneCounts.Done < 1 {
 		t.Fatalf("expected BoardSlice Done >= 1, got %+v", boardSnap)
 	}
-	if _, ok := boardSnap.Data.BoardSummary.ByIssue[created.Id]; !ok {
-		t.Fatalf("expected BoardSummary.ByIssue[%s]", created.Id)
+	if _, ok := boardSnap.Data.BoardSummary.ByIssue[created.Issue.Id]; !ok {
+		t.Fatalf("expected BoardSummary.ByIssue[%s]", created.Issue.Id)
 	}
 
 	// 2. Project + Session mutations -> SessionsSlice includes Projects, SessionView, and Machines
@@ -126,6 +127,7 @@ func TestProjectorSynchronizesAllSixCrossDomainSlices(t *testing.T) {
 	}); apiErr != nil {
 		t.Fatalf("understanding authorize: %v", apiErr)
 	}
+	app.Feed().FlushPendingSync(ctx)
 	opsSnap := app.Feed().Ops().Load()
 	if opsSnap == nil || opsSnap.Data.MediaSummary.ActiveCount < 1 {
 		t.Fatalf("expected OpsSlice MediaSummary.ActiveCount >= 1, got %+v", opsSnap)
@@ -135,11 +137,13 @@ func TestProjectorSynchronizesAllSixCrossDomainSlices(t *testing.T) {
 	if apiErr := app.router.d.voice.Start(ctx, "vivian"); apiErr != nil {
 		t.Fatalf("voice start: %v", apiErr)
 	}
+	app.Feed().FlushPendingSync(ctx)
 	inboxSnap := app.Feed().Inbox().Load()
 	if inboxSnap == nil || inboxSnap.Data.Call != protocol.CallStateLive {
 		t.Fatalf("expected InboxSlice Call=Live, got %+v", inboxSnap)
 	}
 	_ = app.router.d.voice.Stop(ctx, "done")
+	app.Feed().FlushPendingSync(ctx)
 	inboxSnap = app.Feed().Inbox().Load()
 	if inboxSnap == nil || inboxSnap.Data.Call != protocol.CallStateIdle {
 		t.Fatalf("expected InboxSlice Call=Idle after stop, got %+v", inboxSnap)
@@ -452,5 +456,59 @@ func TestProjectorProductionProjectionContractsAndSSEOnce(t *testing.T) {
 		if sv.Id == "sess-s0-working" && (sv.ProjectId == nil || *sv.ProjectId != "proj-alpha") {
 			t.Fatalf("Feed published snapshot was mutated through input alias: %+v", sv)
 		}
+	}
+}
+
+func TestProjectorOpsSliceProjectsChatProviderReady(t *testing.T) {
+	t.Setenv("DEEPSEEK_API_KEY", "")
+	t.Setenv("OPENAI_API_KEY", "")
+	t.Setenv("ANTHROPIC_API_KEY", "")
+	t.Setenv("OPENROUTER_API_KEY", "")
+	t.Setenv("MINIMAX_API_KEY", "")
+	t.Setenv("KIMI_API_KEY", "")
+	t.Setenv("QWEN_API_KEY", "")
+	t.Setenv("ZHIPU_API_KEY", "")
+	t.Setenv("SILICONFLOW_API_KEY", "")
+	t.Setenv("DOUBAO_API_KEY", "")
+	t.Setenv("GEMINI_API_KEY", "")
+	t.Setenv("GROK_API_KEY", "")
+
+	ctx := context.Background()
+	home := t.TempDir()
+	app, err := CreateAppWithOverrides(ctx, Config{
+		Home:     home,
+		WorkRoot: filepath.Join(home, "work"),
+		Version:  "0.9.0-test",
+		FakeMode: true,
+	}, TestOverrides{SkipHomeLock: true})
+	if err != nil {
+		t.Fatalf("CreateAppWithOverrides: %v", err)
+	}
+	defer func() { _ = app.Close(ctx) }()
+
+	app.router.d.projector.Flush(ctx, protocol.SliceMaskOps)
+	if ops := app.Feed().Ops().Load(); ops == nil || ops.Data.ChatProviderReady {
+		t.Fatalf("expected OpsSlice.ChatProviderReady=false without configured chat key, got %+v", ops)
+	}
+
+	cur := app.router.d.provider.Get()
+	if _, apiErr := app.router.d.provider.Update(protocol.ProviderUpdate{
+		Revision: cur.Revision,
+		Providers: []protocol.ProviderItemUpdate{
+			{
+				Id:      "deepseek-main",
+				Name:    "DeepSeek",
+				Kind:    protocol.ProviderKindDeepSeek,
+				Enabled: true,
+				Key:     protocol.SetString("sk-test-projector-ready-key"),
+			},
+		},
+	}); apiErr != nil {
+		t.Fatalf("provider.Update: %v", apiErr)
+	}
+
+	app.router.d.projector.Flush(ctx, protocol.SliceMaskOps)
+	if ops := app.Feed().Ops().Load(); ops == nil || !ops.Data.ChatProviderReady {
+		t.Fatalf("expected OpsSlice.ChatProviderReady=true after provider key configured, got %+v", ops)
 	}
 }

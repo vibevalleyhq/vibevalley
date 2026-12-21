@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
@@ -19,14 +19,14 @@ func TestVV073AgentsDeleteTwoStepAndRPCErrorHandling(t *testing.T) {
 
 	stub.callFn = func(op string, _ json.RawMessage) (bridge.CallReply, error) {
 		switch op {
-		case protocol.EndpointAgentDelete.Op(),
-			protocol.EndpointSessionStop.Op(),
-			protocol.EndpointSessionCloseWorkspace.Op(),
-			protocol.EndpointSessionEvalCreate.Op(),
-			protocol.EndpointIssueCommentCreate.Op(),
-			protocol.EndpointIssueStatusUpdate.Op():
+		case protocol.OpAgentDelete.Op(),
+			protocol.OpSessionStop.Op(),
+			protocol.OpSessionCloseWorkspace.Op(),
+			protocol.OpSessionEvalCreate.Op(),
+			protocol.OpIssueCommentCreate.Op(),
+			protocol.OpIssueStatusUpdate.Op():
 			return bridge.CallReply{}, failErr
-		case protocol.EndpointSessionOpenWorkspace.Op():
+		case protocol.OpSessionOpenWorkspace.Op():
 			raw, _ := json.Marshal(protocol.SessionWorkspace{
 				Id: "sess-err-1",
 				Session: protocol.Session{
@@ -38,7 +38,7 @@ func TestVV073AgentsDeleteTwoStepAndRPCErrorHandling(t *testing.T) {
 				PermissionMode: protocol.SessionPermissionModeAsk,
 			})
 			return bridge.CallReply{Payload: raw}, nil
-		case protocol.EndpointSessionApprovalList.Op():
+		case protocol.OpSessionApprovalList.Op():
 			raw, _ := json.Marshal([]protocol.SessionApproval{})
 			return bridge.CallReply{Payload: raw}, nil
 		}
@@ -47,8 +47,8 @@ func TestVV073AgentsDeleteTwoStepAndRPCErrorHandling(t *testing.T) {
 
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
-	sh.Route = shell.RouteID("/agents")
-	sh.MarkDirty()
+	sh.Navigate("/agents")
+	sh.Bump()
 	tester.Frame()
 
 	if err := tester.Click("Select Agent worker-claude"); err != nil {
@@ -63,7 +63,7 @@ func TestVV073AgentsDeleteTwoStepAndRPCErrorHandling(t *testing.T) {
 		t.Fatalf("click agent-delete: %v", err)
 	}
 	tester.Frame()
-	if slices.Contains(stub.CallOps(), protocol.EndpointAgentDelete.Op()) {
+	if slices.Contains(stub.CallOps(), protocol.OpAgentDelete.Op()) {
 		t.Fatalf("expected first delete click not to call agent.delete, got %v", stub.CallOps())
 	}
 
@@ -99,11 +99,7 @@ func TestVV073AgentsDeleteTwoStepAndRPCErrorHandling(t *testing.T) {
 		t.Fatalf("expected agents-action-error banner to be rendered")
 	}
 
-	// 3. Switch to Workspace & Ops tab, then open workspace and verify failing eval/comment/close preserve input and session.
-	if err := tester.Click("agent-detail-tab-ops"); err != nil {
-		t.Fatalf("click agent-detail-tab-ops: %v", err)
-	}
-	tester.Frame()
+	// 3. Open workspace succeeds, then failing eval/comment/close preserve input and session.
 	if err := tester.Click("开启工作区会话"); err != nil {
 		t.Fatalf("click open workspace: %v", err)
 	}
@@ -141,7 +137,7 @@ func TestVV073AgentsDeleteTwoStepAndRPCErrorHandling(t *testing.T) {
 		t.Fatalf("click approve tool: %v", err)
 	}
 	tester.Frame()
-	if slices.Contains(stub.CallOps(), protocol.EndpointSessionApprovalResolve.Op()) {
+	if slices.Contains(stub.CallOps(), protocol.OpSessionApprovalResolve.Op()) {
 		t.Fatalf("expected no session.approval.resolve when approval list is empty, got %v", stub.CallOps())
 	}
 }
@@ -153,7 +149,7 @@ func TestVV073AgentsApproveToolResolvesRealPendingApproval(t *testing.T) {
 
 	stub.callFn = func(op string, payload json.RawMessage) (bridge.CallReply, error) {
 		switch op {
-		case protocol.EndpointSessionOpenWorkspace.Op():
+		case protocol.OpSessionOpenWorkspace.Op():
 			raw, _ := json.Marshal(protocol.SessionWorkspace{
 				Id: "sess-real-1",
 				Session: protocol.Session{
@@ -165,7 +161,7 @@ func TestVV073AgentsApproveToolResolvesRealPendingApproval(t *testing.T) {
 				PermissionMode: protocol.SessionPermissionModeAsk,
 			})
 			return bridge.CallReply{Payload: raw}, nil
-		case protocol.EndpointSessionApprovalList.Op():
+		case protocol.OpSessionApprovalList.Op():
 			raw, _ := json.Marshal([]protocol.SessionApproval{{
 				Id:         "sess-real-1",
 				TaskId:     "task-real-77",
@@ -173,7 +169,7 @@ func TestVV073AgentsApproveToolResolvesRealPendingApproval(t *testing.T) {
 				ToolName:   "bash",
 			}})
 			return bridge.CallReply{Payload: raw}, nil
-		case protocol.EndpointSessionApprovalResolve.Op():
+		case protocol.OpSessionApprovalResolve.Op():
 			resolvedCalled = true
 			if err := json.Unmarshal(payload, &resolvedReq); err != nil {
 				t.Errorf("unmarshal resolve input: %v", err)
@@ -185,15 +181,11 @@ func TestVV073AgentsApproveToolResolvesRealPendingApproval(t *testing.T) {
 
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
-	sh.Route = shell.RouteID("/agents")
-	sh.MarkDirty()
+	sh.Navigate("/agents")
+	sh.Bump()
 	tester.Frame()
 	if err := tester.Click("Select Agent worker-claude"); err != nil {
 		t.Fatalf("select worker-claude: %v", err)
-	}
-	tester.Frame()
-	if err := tester.Click("agent-detail-tab-ops"); err != nil {
-		t.Fatalf("click agent-detail-tab-ops: %v", err)
 	}
 	tester.Frame()
 	if err := tester.Click("开启工作区会话"); err != nil {
@@ -216,7 +208,7 @@ func TestVV073AgentsApproveToolResolvesRealPendingApproval(t *testing.T) {
 func TestVV073NotesFileDeleteTwoStepAndErrorPreservesDraft(t *testing.T) {
 	wb, sh, stub := newSeededWorkbench(t)
 	stub.callFn = func(op string, _ json.RawMessage) (bridge.CallReply, error) {
-		if op == protocol.EndpointNoteFileDelete.Op() || op == protocol.EndpointNoteFileWrite.Op() {
+		if op == protocol.OpNoteFileDelete.Op() || op == protocol.OpNoteFileWrite.Op() {
 			return bridge.CallReply{}, errors.New("disk read-only")
 		}
 		return bridge.CallReply{}, nil
@@ -228,7 +220,7 @@ func TestVV073NotesFileDeleteTwoStepAndErrorPreservesDraft(t *testing.T) {
 		"important unsaved note content",
 	)
 
-	sh.Navigate(string(shell.RouteNotes))
+	sh.Navigate(string(state.RouteNotes))
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
 	tester.Frame()
@@ -238,7 +230,7 @@ func TestVV073NotesFileDeleteTwoStepAndErrorPreservesDraft(t *testing.T) {
 		t.Fatalf("click notes-file-delete-0: %v", err)
 	}
 	tester.Frame()
-	if slices.Contains(stub.CallOps(), protocol.EndpointNoteFileDelete.Op()) {
+	if slices.Contains(stub.CallOps(), protocol.OpNoteFileDelete.Op()) {
 		t.Fatalf("expected first click not to dispatch note.file.delete")
 	}
 
@@ -269,7 +261,7 @@ func TestVV073NotesFileDeleteTwoStepAndErrorPreservesDraft(t *testing.T) {
 func TestVV073ChannelCronDeleteTwoStepAndErrorPreservesList(t *testing.T) {
 	wb, sh, stub := newSeededWorkbench(t)
 	stub.callFn = func(op string, _ json.RawMessage) (bridge.CallReply, error) {
-		if op == protocol.EndpointCronDelete.Op() {
+		if op == protocol.OpCronDelete.Op() {
 			return bridge.CallReply{}, errors.New("cron locked")
 		}
 		return bridge.CallReply{}, nil
@@ -277,13 +269,13 @@ func TestVV073ChannelCronDeleteTwoStepAndErrorPreservesList(t *testing.T) {
 
 	sh.Bridge.ApplyBundle(protocol.SliceMaskOps, protocol.SliceBundle{Ops: protocol.OpsSlice{Crons: []protocol.CronView{{Id: "cron-1", Name: "Nightly Audit", Channel: "general", Enabled: true}}}})
 
-	sh.Navigate(string(shell.RouteChannels))
+	sh.Navigate(string(state.RouteChannels))
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
 	tester.Frame()
 
 	wb.Channels.SetTab("crons")
-	sh.MarkDirty()
+	sh.Bump()
 	tester.Frame()
 
 	// 1. First click arms confirmation without calling cron.delete.
@@ -291,7 +283,7 @@ func TestVV073ChannelCronDeleteTwoStepAndErrorPreservesList(t *testing.T) {
 		t.Fatalf("click cron-delete-cron-1: %v", err)
 	}
 	tester.Frame()
-	if slices.Contains(stub.CallOps(), protocol.EndpointCronDelete.Op()) {
+	if slices.Contains(stub.CallOps(), protocol.OpCronDelete.Op()) {
 		t.Fatalf("expected first cron delete click not to dispatch cron.delete")
 	}
 

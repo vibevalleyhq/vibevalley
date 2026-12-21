@@ -13,9 +13,9 @@ func TestCompatStoreSQLFreshSchemaMatchesFrozen37TableManifest(t *testing.T) {
 	manifest := loadJSONFixture[SchemaManifest](t, "schema_manifest.json")
 
 	home := t.TempDir()
-	svc, err := store.OpenService(ctx, home)
+	svc, err := store.OpenStore(ctx, home)
 	if err != nil {
-		t.Fatalf("store.OpenService fresh: %v", err)
+		t.Fatalf("store.OpenStore fresh: %v", err)
 	}
 	dbPath := svc.Path()
 	if err := svc.Close(); err != nil {
@@ -29,9 +29,9 @@ func TestCompatStoreSQLFreshSchemaMatchesFrozen37TableManifest(t *testing.T) {
 func TestCompatStoreSQLMountsSeededRustReferenceServerDB(t *testing.T) {
 	ctx := context.Background()
 	dbPath := filepath.Join(t.TempDir(), "server.db")
-	initSvc, err := store.OpenServiceAt(ctx, dbPath)
+	initSvc, err := store.OpenStoreAt(ctx, dbPath)
 	if err != nil {
-		t.Fatalf("store.OpenServiceAt init: %v", err)
+		t.Fatalf("store.OpenStoreAt init: %v", err)
 	}
 	if err := initSvc.Close(); err != nil {
 		t.Fatalf("close init svc: %v", err)
@@ -45,9 +45,9 @@ func TestCompatStoreSQLMountsSeededRustReferenceServerDB(t *testing.T) {
 	}
 
 	// 1. Open seeded server.db through Go storesql (runs migrations + VerifySchema).
-	svc, err := store.OpenServiceAt(ctx, dbPath)
+	svc, err := store.OpenStoreAt(ctx, dbPath)
 	if err != nil {
-		t.Fatalf("store.OpenServiceAt on seeded server.db: %v", err)
+		t.Fatalf("store.OpenStoreAt on seeded server.db: %v", err)
 	}
 	defer func() { _ = svc.Close() }()
 
@@ -67,7 +67,7 @@ func TestCompatStoreSQLMountsSeededRustReferenceServerDB(t *testing.T) {
 
 	// 4. Verify VerifySchema rejects drifted DB (missing column).
 	driftPath := filepath.Join(t.TempDir(), "drifted.db")
-	svc2, err := store.OpenServiceAt(ctx, driftPath)
+	svc2, err := store.OpenStoreAt(ctx, driftPath)
 	if err != nil {
 		t.Fatalf("OpenServiceAt drift setup: %v", err)
 	}
@@ -83,7 +83,7 @@ func TestCompatStoreSQLMountsSeededRustReferenceServerDB(t *testing.T) {
 		t.Fatalf("close drifted raw db: %v", err)
 	}
 
-	if _, err := store.OpenServiceAt(ctx, driftPath); err == nil {
-		t.Fatalf("expected store.OpenServiceAt to reject drifted DB missing issue.machine_id")
+	if _, err := store.OpenStoreAt(ctx, driftPath); err == nil {
+		t.Fatalf("expected store.OpenStoreAt to reject drifted DB missing issue.machine_id")
 	}
 }

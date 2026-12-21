@@ -48,7 +48,9 @@ type MachineHello struct {
 
 func (h MachineHello) MarshalJSON() ([]byte, error) {
 	type alias MachineHello
-	return protocol.MarshalNonNilSlices(alias(h))
+	cp := alias(h)
+	cp.Runtimes = protocol.NonNilSlice(cp.Runtimes)
+	return json.Marshal(cp)
 }
 
 type MachineHelloAck struct {
@@ -64,7 +66,9 @@ type MachineInventory struct {
 
 func (i MachineInventory) MarshalJSON() ([]byte, error) {
 	type alias MachineInventory
-	return protocol.MarshalNonNilSlices(alias(i))
+	cp := alias(i)
+	cp.Runtimes = protocol.NonNilSlice(cp.Runtimes)
+	return json.Marshal(cp)
 }
 
 type MachinePing struct {
@@ -90,7 +94,9 @@ type MachineSessionOpen struct {
 
 func (o MachineSessionOpen) MarshalJSON() ([]byte, error) {
 	type alias MachineSessionOpen
-	return protocol.MarshalNonNilContainers(alias(o))
+	cp := alias(o)
+	cp.Env = protocol.NonNilMap(cp.Env)
+	return json.Marshal(cp)
 }
 
 type MachineSessionOpened struct {
@@ -155,18 +161,6 @@ func MachineRespondPermissionDeny(message *string) MachineRespondPayload {
 
 func MachineRespondInteractionSelect(optionId string) MachineRespondPayload {
 	return MachineRespondPayload{Kind: MachineRespondPayloadKindInteractionSelect, OptionId: optionId}
-}
-
-func MachineRespondInteractionSelectMany(optionIds []string) MachineRespondPayload {
-	return MachineRespondPayload{Kind: MachineRespondPayloadKindInteractionSelectMany, OptionIds: optionIds}
-}
-
-func MachineRespondInteractionCustom(text string) MachineRespondPayload {
-	return MachineRespondPayload{Kind: MachineRespondPayloadKindInteractionCustom, Text: text}
-}
-
-func MachineRespondInteractionCancel() MachineRespondPayload {
-	return MachineRespondPayload{Kind: MachineRespondPayloadKindInteractionCancel}
 }
 
 func (p MachineRespondPayload) MarshalJSON() ([]byte, error) {

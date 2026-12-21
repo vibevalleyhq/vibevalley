@@ -452,12 +452,3 @@ func (Matcher) MatchAny(texts []string, query string) bool {
 	}
 	return false
 }
-
-// Initials returns the primary pinyin initials for text.
-func (Matcher) Initials(text string) string { return Initials(text) }
-
-// FullPinyin returns the full tone-stripped primary pinyin for text.
-func (Matcher) FullPinyin(text string) string { return FullPinyin(text) }
-
-// NormalizeQuery returns the normalized search query.
-func (Matcher) NormalizeQuery(query string) string { return NormalizeQuery(query) }

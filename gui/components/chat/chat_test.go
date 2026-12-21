@@ -145,7 +145,7 @@ func TestComposerFocusSurvivalHudPromptDockAndSwarmPanel(t *testing.T) {
 		myui.Column().Children(func() {
 			myui.Dynamic(func() {
 				_ = rev.Get()
-				chat.SwarmPanel(design.LightPalette, chat.SwarmPanelProps{
+				chat.AgentTeamPanel(design.LightPalette, chat.AgentTeamPanelProps{
 					Swarm: &chat.SwarmView{
 						Title:         "Chat Refactor Swarm",
 						WorkingCount:  1,
@@ -199,7 +199,7 @@ func TestComposerFocusSurvivalHudPromptDockAndSwarmPanel(t *testing.T) {
 					PromptInputSignal: func(_ chat.PromptSignalKey) *myui.Signal[string] { return myui.NewSignal("") },
 				})
 			})
-			chat.Composer(design.LightPalette, chat.ComposerProps{
+			chat.PromptInput(design.LightPalette, chat.PromptInputProps{
 				DraftSig:       draft,
 				FocusedSig:     focused,
 				ModelMenuSig:   modelOpen,
@@ -278,7 +278,7 @@ func TestComposerDoesNotSwallowSlashWhileFocused(t *testing.T) {
 				return false
 			}).
 			Children(func() {
-				chat.Composer(design.LightPalette, chat.ComposerProps{
+				chat.PromptInput(design.LightPalette, chat.PromptInputProps{
 					DraftSig:       draft,
 					FocusedSig:     focused,
 					ModelMenuSig:   modelOpen,
@@ -464,7 +464,7 @@ func TestNarrowComposerToolbarAndFooterNoOverlap(t *testing.T) {
 		myui.Column().
 			Style(style.Width(style.Percent(100)), style.Height(style.Percent(100))).
 			Children(func() {
-				chat.Composer(design.LightPalette, chat.ComposerProps{
+				chat.PromptInput(design.LightPalette, chat.PromptInputProps{
 					DraftSig:       draft,
 					FocusedSig:     focused,
 					ModelMenuSig:   modelOpen,

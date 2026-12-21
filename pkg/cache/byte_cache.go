@@ -2,6 +2,8 @@ package cache
 
 import (
 	"crypto/sha256"
+	"encoding/binary"
+	"math/bits"
 	"sync"
 )
 
@@ -18,6 +20,17 @@ type ByteCacheStats struct {
 	RejectedOversized uint64 `json:"rejectedOversized"`
 }
 
+// AsCacheStats projects ByteCacheStats into a generic CacheStats summary.
+func (s ByteCacheStats) AsCacheStats() CacheStats {
+	return CacheStats{
+		Entries:   s.Entries,
+		Capacity:  s.MaxEntries,
+		Hits:      s.Hits,
+		Misses:    s.Misses,
+		Evictions: s.Evictions,
+	}
+}
+
 // DigestKey is a fixed-size (byte_len, sha256) fingerprint so large source texts
 // never need to be copied into cache keys.
 type DigestKey struct {
@@ -31,6 +44,12 @@ func MakeDigestKey(input string) DigestKey {
 		Len:    len(input),
 		Digest: sha256.Sum256([]byte(input)),
 	}
+}
+
+// DigestHash derives a 64-bit bucket hash from a (len, sha256) fingerprint matching v/cache::digest_hash.
+func DigestHash(length int, digest [32]byte) uint64 {
+	head := binary.LittleEndian.Uint64(digest[:8])
+	return head ^ bits.RotateLeft64(uint64(length), 19)
 }
 
 // ByteWeightedLRU is an O(1) LRU cache bounded simultaneously by maxEntries and maxBytes.
@@ -67,6 +86,12 @@ func NewByteWeightedLRU[K comparable, V any](maxEntries, maxBytes int) *ByteWeig
 // Len returns the number of cached entries.
 func (c *ByteWeightedLRU[K, V]) Len() int { return len(c.index) }
 
+// IsEmpty reports whether the cache holds zero entries.
+func (c *ByteWeightedLRU[K, V]) IsEmpty() bool { return len(c.index) == 0 }
+
+// CurrentBytes returns the current sum of cached entry byte weights.
+func (c *ByteWeightedLRU[K, V]) CurrentBytes() int { return c.currentBytes }
+
 // Clear removes all entries and resets all statistics.
 func (c *ByteWeightedLRU[K, V]) Clear() {
 	clear(c.index)
@@ -96,13 +121,7 @@ func (c *ByteWeightedLRU[K, V]) ByteStats() ByteCacheStats {
 
 // Stats returns the basic CacheStats projection.
 func (c *ByteWeightedLRU[K, V]) Stats() CacheStats {
-	return CacheStats{
-		Entries:   len(c.index),
-		Capacity:  c.maxEntries,
-		Hits:      c.hits,
-		Misses:    c.misses,
-		Evictions: c.evictions,
-	}
+	return c.ByteStats().AsCacheStats()
 }
 
 // Get looks up key, promoting it to MRU on hit.
@@ -158,18 +177,7 @@ func (c *ByteWeightedLRU[K, V]) Insert(key K, value V, weightBytes int) bool {
 	return true
 }
 
-// Remove deletes key if present, returning its value and true.
-func (c *ByteWeightedLRU[K, V]) Remove(key K) (V, bool) {
-	node, ok := c.index[key]
-	if !ok {
-		var zero V
-		return zero, false
-	}
-	c.removeNode(node, false)
-	return node.value, true
-}
-
-func (c *ByteWeightedLRU[K, V]) removeNode(node *lruNode[K, V], countEviction bool) {
+func (c *ByteWeightedLRU[K, V]) evictNode(node *lruNode[K, V]) {
 	c.unlink(node)
 	delete(c.index, node.key)
 	if node.weightBytes >= c.currentBytes {
@@ -177,14 +185,12 @@ func (c *ByteWeightedLRU[K, V]) removeNode(node *lruNode[K, V], countEviction bo
 	} else {
 		c.currentBytes -= node.weightBytes
 	}
-	if countEviction {
-		c.evictions++
-	}
+	c.evictions++
 }
 
 func (c *ByteWeightedLRU[K, V]) evictUntil(targetMaxBytes, targetMaxEntries int) {
 	for (c.currentBytes > targetMaxBytes || len(c.index) > targetMaxEntries) && c.tail != nil {
-		c.removeNode(c.tail, true)
+		c.evictNode(c.tail)
 	}
 }
 
@@ -211,12 +217,6 @@ func (s *SyncByteWeightedLRU[K, V]) Insert(key K, value V, weightBytes int) bool
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.inner.Insert(key, value, weightBytes)
-}
-
-func (s *SyncByteWeightedLRU[K, V]) Remove(key K) (V, bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.inner.Remove(key)
 }
 
 func (s *SyncByteWeightedLRU[K, V]) Clear() {

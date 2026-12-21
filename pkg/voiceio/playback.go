@@ -69,34 +69,6 @@ func (s *PlaybackScheduler) Reset(format PcmFormat, clearTombstones bool) error 
 	return nil
 }
 
-// BeginRun starts tracking a new assistant response runID (anchored at the
-// sink's current completed frame count so played_audio_ms is relative to this run).
-// Returns false if runID was already tombstoned (interrupted).
-func (s *PlaybackScheduler) BeginRun(runID string, completedFrames uint64) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if runID != "" {
-		if _, dead := s.tombstones[runID]; dead {
-			return false
-		}
-	}
-	if s.activeRunID != runID {
-		s.activeRunID = runID
-		s.enqueuedFrames = 0
-		s.baseCompleted = completedFrames
-		s.pending = nil
-		s.pendingBytes = 0
-	}
-	return true
-}
-
-// ActiveRunID returns the currently active playback run ID, if any.
-func (s *PlaybackScheduler) ActiveRunID() string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.activeRunID
-}
-
 // IsTombstoned reports whether runID was interrupted and must ignore late audio/done.
 func (s *PlaybackScheduler) IsTombstoned(runID string) bool {
 	if runID == "" {
@@ -186,38 +158,11 @@ func (s *PlaybackScheduler) Drain(sink PCMOutputSink) error {
 	return nil
 }
 
-// PlayedAudioMs returns how many milliseconds of the current run have been
-// played by hardware according to completedFrames (clamped to enqueuedFrames).
-func (s *PlaybackScheduler) PlayedAudioMs(completedFrames uint64) uint64 {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	played := min(s.completedSinceBaseLocked(completedFrames), s.enqueuedFrames)
-	return s.format.MillisFromFrames(played)
-}
-
 // PendingChunks returns the number of unsent <=100 ms slices queued.
 func (s *PlaybackScheduler) PendingChunks() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return len(s.pending)
-}
-
-// PendingBytes returns the total unsent bytes queued.
-func (s *PlaybackScheduler) PendingBytes() int {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.pendingBytes
-}
-
-// InFlightFrames returns the frames already handed to the OS sink but not yet completed.
-func (s *PlaybackScheduler) InFlightFrames(completedFrames uint64) uint64 {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	completed := s.completedSinceBaseLocked(completedFrames)
-	if s.enqueuedFrames <= completed {
-		return 0
-	}
-	return s.enqueuedFrames - completed
 }
 
 // Interrupt immediately records a tombstone for runID (preventing late audio or

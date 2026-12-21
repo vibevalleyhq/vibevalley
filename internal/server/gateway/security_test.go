@@ -18,7 +18,7 @@ func TestMCPAuthBypassBlocked(t *testing.T) {
 	ports := GatewayPorts{
 		MCP: &mockMCPDoor{},
 	}
-	ln, err := Serve(srv.Server(), ports, "127.0.0.1:0")
+	ln, err := Serve(srv, ports, "127.0.0.1:0")
 	if err != nil {
 		t.Fatalf("Serve: %v", err)
 	}
@@ -104,7 +104,7 @@ func TestLoopbackHostHeaderDNSRebindingBlocked(t *testing.T) {
 	}
 
 	// End-to-end check against real loopback listener: spoofed Host header must be rejected with 403.
-	ln, err := Serve((&mockServer{}).Server(), GatewayPorts{}, "127.0.0.1:0")
+	ln, err := Serve(&mockServer{}, GatewayPorts{}, "127.0.0.1:0")
 	if err != nil {
 		t.Fatalf("Serve: %v", err)
 	}
@@ -131,7 +131,7 @@ func TestRemotePairAuthBeforeBurnAndPerIPRateLimit(t *testing.T) {
 	clock := core.NewManualClock(1_700_000_000_000)
 	store := NewMemoryRemoteStore()
 	srv := &mockServer{}
-	rm := NewRemoteManager(clock, store, srv.Server(), GatewayPorts{}, "0.2.0-test")
+	rm := NewRemoteManager(clock, store, srv, GatewayPorts{}, "0.2.0-test")
 	defer func() { _, _ = rm.Disable(ctx, LocalOwnerContext()) }()
 
 	bind := "127.0.0.1"
@@ -199,7 +199,7 @@ func TestRemoteEnableDisableSerialized(t *testing.T) {
 	clock := core.NewManualClock(1_700_000_000_000)
 	store := NewMemoryRemoteStore()
 	srv := &mockServer{}
-	rm := NewRemoteManager(clock, store, srv.Server(), GatewayPorts{}, "0.2.0-test")
+	rm := NewRemoteManager(clock, store, srv, GatewayPorts{}, "0.2.0-test")
 	defer func() { _, _ = rm.Disable(ctx, LocalOwnerContext()) }()
 
 	bind := "127.0.0.1"
@@ -233,7 +233,7 @@ func TestRemoteEnableDisableSerialized(t *testing.T) {
 }
 
 func TestGatewaySchemaEndpoint(t *testing.T) {
-	ln, err := Serve((&mockServer{}).Server(), GatewayPorts{}, "127.0.0.1:0")
+	ln, err := Serve(&mockServer{}, GatewayPorts{}, "127.0.0.1:0")
 	if err != nil {
 		t.Fatalf("Serve: %v", err)
 	}
@@ -268,5 +268,56 @@ func TestGatewaySchemaEndpoint(t *testing.T) {
 	_ = resp.Body.Close()
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Fatalf("expected 400 for unsupported schema format, got %d", resp.StatusCode)
+	}
+}
+
+func TestMcpServerAdminOnlyRBACAndRemovedEventsAlias(t *testing.T) {
+	member := TeamUserContext(UserTokenIdentity{UserID: "u-mem", Handle: "mem", Role: protocol.UserRoleMember})
+	admin := TeamUserContext(UserTokenIdentity{UserID: "u-adm", Handle: "adm", Role: protocol.UserRoleAdmin})
+
+	for _, spec := range []protocol.Endpoint{
+		protocol.OpRuntimeMcpServerSave.Spec(),
+		protocol.OpRuntimeMcpServerToggle.Spec(),
+		protocol.OpRuntimeMcpServerRemove.Spec(),
+	} {
+		if err := AuthorizeAPI(member, GatewayAction{Kind: ActionInvokeEndpoint, Op: spec.Op, Can: spec.Can}); err == nil || err.BizCode != protocol.BizCodeForbidden {
+			t.Fatalf("expected BizCodeForbidden for team member on %s, got %v", spec.Op, err)
+		}
+		if err := AuthorizeAPI(admin, GatewayAction{Kind: ActionInvokeEndpoint, Op: spec.Op, Can: spec.Can}); err != nil {
+			t.Fatalf("expected team admin allowed on %s, got %v", spec.Op, err)
+		}
+	}
+
+	srv := newMockServer(nil)
+	ln, err := Serve(srv, GatewayPorts{}, "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("Serve: %v", err)
+	}
+	defer func() { _ = ln.Shutdown(context.Background()) }()
+
+	// Duplicate /api/v1/events alias removed -> rejected as non-GET route (405) under /api/v1/*.
+	req, _ := http.NewRequest(http.MethodGet, ln.URL()+"/api/v1/events", nil)
+	req.Header.Set("Authorization", "Bearer "+ln.LocalToken())
+	resp, err := (&http.Client{}).Do(req)
+	if err != nil {
+		t.Fatalf("GET /api/v1/events: %v", err)
+	}
+	_, _ = io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusMethodNotAllowed {
+		t.Fatalf("expected 405 for removed /api/v1/events alias, got %d", resp.StatusCode)
+	}
+
+	// LocalOnly native endpoint blocked over HTTP -> 404.
+	postReq, _ := http.NewRequest(http.MethodPost, ln.URL()+"/api/v1/attachment/file", strings.NewReader(`{"id":"a1"}`))
+	postReq.Header.Set("Authorization", "Bearer "+ln.LocalToken())
+	postResp, err := (&http.Client{}).Do(postReq)
+	if err != nil {
+		t.Fatalf("POST /api/v1/attachment/file: %v", err)
+	}
+	_, _ = io.ReadAll(postResp.Body)
+	_ = postResp.Body.Close()
+	if postResp.StatusCode != http.StatusNotFound {
+		t.Fatalf("expected 404 for LocalOnly op over HTTP, got %d", postResp.StatusCode)
 	}
 }

@@ -13,7 +13,7 @@ import (
 	"time"
 
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/cli"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/client/vdp"
@@ -24,20 +24,22 @@ import (
 	"vibevalley.dev/vibevalley/internal/server/gateway"
 )
 
-func newMockGatewayServer(f *feed.StateFeed) *gateway.Server {
-	return &gateway.Server{
-		Feed: func() *feed.StateFeed { return f },
-		Call: func(_ context.Context, _ gateway.CallerContext, op string, _ json.RawMessage) protocol.Envelope {
-			raw, _ := json.Marshal(struct {
-				Op string `json:"op"`
-			}{Op: op})
-			return protocol.EnvelopeRawOK(raw)
-		},
-		Subscribe: func(_ context.Context, _ gateway.CallerContext, _ string, _ json.RawMessage) (<-chan gateway.LiveEvent, func(), *protocol.ApiError) {
-			ch := make(chan gateway.LiveEvent)
-			return ch, func() { close(ch) }, nil
-		},
-	}
+type mockGatewayServer struct {
+	feed *feed.StateFeed
+}
+
+func (m *mockGatewayServer) Feed() *feed.StateFeed { return m.feed }
+
+func (m *mockGatewayServer) Call(_ context.Context, _ gateway.CallerContext, op string, _ json.RawMessage) protocol.Envelope {
+	raw, _ := json.Marshal(struct {
+		Op string `json:"op"`
+	}{Op: op})
+	return protocol.EnvelopeRawOK(raw)
+}
+
+func (m *mockGatewayServer) Subscribe(_ context.Context, _ gateway.CallerContext, _ string, _ json.RawMessage) (<-chan gateway.LiveEvent, func(), *protocol.ApiError) {
+	ch := make(chan gateway.LiveEvent)
+	return ch, func() { close(ch) }, nil
 }
 
 func TestCLIRoutingHelpAndVersion(t *testing.T) {
@@ -97,14 +99,14 @@ func TestBootDesktopAppWithGatewayInProcAndVDP(t *testing.T) {
 		},
 	})
 
-	inproc := gateway.NewInProcBridge(newMockGatewayServer(f))
+	inproc := gateway.NewInProcBridge(&mockGatewayServer{feed: f})
 	home := t.TempDir()
 	ctx := context.Background()
 
 	var tester *myui.Tester
 	app, err := bootDesktopApp(ctx, DesktopOptions{
 		HomeDir:      home,
-		InitialRoute: string(shell.RouteProjects),
+		InitialRoute: string(state.RouteProjects),
 		Dark:         true,
 		VDPPort:      0,
 		VDPSet:       true,
@@ -138,18 +140,18 @@ func TestBootDesktopAppWithGatewayInProcAndVDP(t *testing.T) {
 	}
 
 	// Verify VDP debug.json was written.
-	info, ok := vdp.ReadDebugEndpoint(home)
+	info, ok := env.ReadDebugEndpoint(home)
 	if !ok || info.Port == 0 || info.Token == "" {
 		t.Fatalf("expected valid VDP debug.json, got ok=%v info=%+v", ok, info)
 	}
 
 	// Headless UI frame render across multiple routes.
 	tester = myui.NewTester(app.Shell.View, 1024, 680)
-	for _, route := range []shell.RouteID{
-		shell.RouteProjects,
-		shell.RouteFarm,
-		shell.RouteSettings,
-		shell.RouteDevTools,
+	for _, route := range []state.RouteID{
+		state.RouteProjects,
+		state.RouteFarm,
+		state.RouteSettings,
+		state.RouteDev,
 	} {
 		app.Shell.Navigate(string(route))
 		tester.Frame()
@@ -165,7 +167,7 @@ func TestEmbeddedServerEndToEndRPCStateFeedWorkbenchAndVDPShot(t *testing.T) {
 	var tester *myui.Tester
 	app, err := bootDesktopApp(ctx, DesktopOptions{
 		HomeDir:        home,
-		InitialRoute:   string(shell.RouteBoard),
+		InitialRoute:   string(state.RouteBoard),
 		Dark:           true,
 		FakeMode:       true,
 		ServerPort:     0,
@@ -190,21 +192,21 @@ func TestEmbeddedServerEndToEndRPCStateFeedWorkbenchAndVDPShot(t *testing.T) {
 	if !ok || announced == nil || announced.Url == "" || announced.Token == nil {
 		t.Fatalf("expected valid server.json announcement, got ok=%v info=%+v", ok, announced)
 	}
-	vdpInfo, ok := vdp.ReadDebugEndpoint(home)
+	vdpInfo, ok := env.ReadDebugEndpoint(home)
 	if !ok || vdpInfo.Port == 0 || vdpInfo.Token == "" {
 		t.Fatalf("expected valid VDP debug.json, got ok=%v info=%+v", ok, vdpInfo)
 	}
 
 	// 2. Mutate issues, channels, and notes through real embedded server RPCs.
 	desc := "End-to-end embedded server + desktop workbench integration"
-	if _, err := app.Bridge.Call(ctx, protocol.EndpointIssueCreate.Op(), protocol.IssueRequest{
+	if _, err := app.Bridge.CallRaw(ctx, protocol.OpIssueCreate.Op(), protocol.IssueRequest{
 		Title:       "Ship Pure-Go Desktop Workbench",
 		Description: &desc,
 	}); err != nil {
 		t.Fatalf("RPC issue.create failed: %v", err)
 	}
 
-	chReply, err := app.Bridge.Call(ctx, protocol.EndpointChannelCreate.Op(), protocol.ChannelRequest{
+	chReply, err := app.Bridge.CallRaw(ctx, protocol.OpChannelCreate.Op(), protocol.ChannelRequest{
 		Name: "workbench-e2e",
 	})
 	if err != nil {
@@ -214,7 +216,7 @@ func TestEmbeddedServerEndToEndRPCStateFeedWorkbenchAndVDPShot(t *testing.T) {
 	if err := json.Unmarshal(chReply.Payload, &createdChannelID); err != nil || createdChannelID == "" {
 		t.Fatalf("decode created channel id failed: err=%v raw=%s", err, string(chReply.Payload))
 	}
-	if _, err := app.Bridge.Call(ctx, protocol.EndpointChannelMessageSend.Op(), protocol.SayRequest{
+	if _, err := app.Bridge.CallRaw(ctx, protocol.OpChannelMessageSend.Op(), protocol.SayRequest{
 		Id:   createdChannelID,
 		Text: "Embedded Mode::Embedded RPC live!",
 	}); err != nil {
@@ -222,7 +224,7 @@ func TestEmbeddedServerEndToEndRPCStateFeedWorkbenchAndVDPShot(t *testing.T) {
 	}
 
 	noteBody := "# Architecture Note\n\nBacked by real 37-table SQLite store."
-	noteReply, err := app.Bridge.Call(ctx, protocol.EndpointNoteCreate.Op(), protocol.NoteRequest{
+	noteReply, err := app.Bridge.CallRaw(ctx, protocol.OpNoteCreate.Op(), protocol.NoteRequest{
 		Title:    "Desktop Integration Spec",
 		NoteType: protocol.NoteType("doc"),
 		Markdown: &noteBody,
@@ -256,14 +258,14 @@ func TestEmbeddedServerEndToEndRPCStateFeedWorkbenchAndVDPShot(t *testing.T) {
 
 	// 4. Render Workbench across routes via headless myui.NewTester at exact 1440x900 baseline size.
 	tester = myui.NewTester(app.Shell.View, 1440, 900)
-	for _, route := range []shell.RouteID{
-		shell.RouteBoard,
-		shell.RouteChannels,
-		shell.RouteNotes,
-		shell.RouteProjects,
-		shell.RouteFarm,
-		shell.RouteSettings,
-		shell.RouteDevTools,
+	for _, route := range []state.RouteID{
+		state.RouteBoard,
+		state.RouteChannels,
+		state.RouteNotes,
+		state.RouteProjects,
+		state.RouteFarm,
+		state.RouteSettings,
+		state.RouteDev,
 	} {
 		app.Shell.Navigate(string(route))
 		tester.Frame()
@@ -292,8 +294,8 @@ func TestEmbeddedServerEndToEndRPCStateFeedWorkbenchAndVDPShot(t *testing.T) {
 	if err := json.NewDecoder(resp.Body).Decode(&cmdResp); err != nil || !cmdResp.OK {
 		t.Fatalf("VDP state response failed: %+v err=%v", cmdResp, err)
 	}
-	if !strings.Contains(string(cmdResp.Result), `"/devtools"`) {
-		t.Fatalf("expected VDP state route /devtools, got %s", string(cmdResp.Result))
+	if !strings.Contains(string(cmdResp.Result), `"/dev"`) {
+		t.Fatalf("expected VDP state route /dev, got %s", string(cmdResp.Result))
 	}
 
 	// 6. Ordered graceful shutdown must remove both server.json and debug.json cleanly.
@@ -301,7 +303,7 @@ func TestEmbeddedServerEndToEndRPCStateFeedWorkbenchAndVDPShot(t *testing.T) {
 	if _, stillThere := env.AnnouncedInfo(home); stillThere {
 		t.Fatalf("expected server.json to be cleaned up on app.Close")
 	}
-	if _, stillThere := vdp.ReadDebugEndpoint(home); stillThere {
+	if _, stillThere := env.ReadDebugEndpoint(home); stillThere {
 		t.Fatalf("expected debug.json to be cleaned up on app.Close")
 	}
 }
@@ -310,7 +312,7 @@ func TestFarmSliceUpdateSkipsIslandSyncAndWakesOnce(t *testing.T) {
 	f := feed.NewStateFeed()
 	defer f.Close()
 
-	inproc := gateway.NewInProcBridge(newMockGatewayServer(f))
+	inproc := gateway.NewInProcBridge(&mockGatewayServer{feed: f})
 	b := bridge.NewBridge(nil)
 	defer b.Close()
 
@@ -463,7 +465,7 @@ func TestAsyncBootRetryReopensWorkspaceAfterFailure(t *testing.T) {
 	if _, found := tt.Find("connection-lost-banner"); found || app.Shell.OpeningVisible {
 		t.Fatal("workspace did not recover after retry")
 	}
-	if _, err := app.Bridge.Call(ctx, protocol.EndpointProviderGet.Op(), nil); err != nil {
+	if _, err := app.Bridge.CallRaw(ctx, protocol.OpProviderGet.Op(), nil); err != nil {
 		t.Fatalf("restored workspace unavailable: %v", err)
 	}
 }

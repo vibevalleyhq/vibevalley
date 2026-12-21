@@ -127,7 +127,10 @@ func DecodeBoundary() map[string]any { //ward:allow map-any
 	if err != nil {
 		t.Fatal(err)
 	}
-	realCfg := LoadGuardConfig(repoRoot)
+	realCfg, err := LoadGuardConfigStrict(repoRoot)
+	if err != nil {
+		t.Fatalf("LoadGuardConfigStrict failed: %v", err)
+	}
 	realReport, err := RunGuard(repoRoot, []string{
 		"./pkg/audio",
 		"./pkg/cache",
@@ -228,7 +231,7 @@ func (b *Bridge) Call(_ string) {}
 type Host struct{}
 func (h *Host) Update(fn func()) { fn() }
 `)
-	writeTestFile(t, dir, "gui/shell/desktop/shell.go", `package shell
+	writeTestFile(t, dir, "gui/desktop/shell.go", `package desktop
 import (
 	"example.com/uitest/internal/client/bridge"
 	"example.com/uitest/gui/host/platform"
@@ -237,7 +240,7 @@ type Shell struct {
 	Bridge *bridge.Bridge
 	Host   *platform.Host
 }
-func (s *Shell) MarkDirty() {}
+func (s *Shell) Bump() {}
 func (s *Shell) L(zh, en string) string { return en }
 `)
 	// Bad tokens.go placing PingFang SC after system-ui.
@@ -252,18 +255,17 @@ var DefaultTypography = TypographyTokens{
 import (
 	"context"
 	"os"
-	"example.com/uitest/gui/shell/desktop"
 	"example.com/uitest/pkg/core"
 	"example.com/uitest/pkg/style"
 	"example.com/uitest/fake/ui"
 )
-func renderBad(s *shell.Shell, sig *ui.Signal[string], tg *core.TaskGroup) {
+func renderBad(s *Shell, sig *ui.Signal[string], tg *core.TaskGroup) {
 	_ = style.Font("Helvetica")
 	_ = style.FontWeight(700)
 	_, _ = os.Stat(".")
 	s.Bridge.Call("repo.list")
 	sig.Set("bad-in-render")
-	s.MarkDirty()
+	s.Bump()
 	_ = s.L("中文", "English")
 
 	// Clean: event handler callback is allowed to call Bridge/Set/Bump.
@@ -271,15 +273,15 @@ func renderBad(s *shell.Shell, sig *ui.Signal[string], tg *core.TaskGroup) {
 	el.OnClick(func() {
 		s.Bridge.Call("ok-in-click")
 		sig.Set("ok-in-click")
-		s.MarkDirty()
+		s.Bump()
 	})
 
 	// Bad: off-thread signal write in TaskGroup.Go; clean: inside Host.Update.
 	tg.Go("bg", func(_ context.Context) {
-		s.MarkDirty()
+		s.Bump()
 		s.Host.Update(func() {
 			sig.Set("ok-on-ui-thread")
-			s.MarkDirty()
+			s.Bump()
 		})
 	})
 }
@@ -515,8 +517,11 @@ func TestWardMobileClientAndHostIsolation(t *testing.T) {
 	dir := t.TempDir()
 	writeTestFile(t, dir, "go.mod", "module example.com/mobtest\n\ngo 1.25\n")
 	writeTestFile(t, dir, "internal/protocol/host/host.go", "package host\ntype Op struct{}\n")
-	writeTestFile(t, dir, "gui/shell/desktop/shell.go", "package shell\ntype Desktop struct{}\n")
+	writeTestFile(t, dir, "gui/desktop/desktop.go", "package desktop\ntype App struct{}\n")
+	writeTestFile(t, dir, "gui/host/platform/host.go", "package platform\ntype Host struct{}\n")
 	writeTestFile(t, dir, "internal/server/app.go", "package server\ntype App struct{}\n")
+	writeTestFile(t, dir, "internal/store/store.go", "package store\ntype DB struct{}\n")
+	writeTestFile(t, dir, "pkg/oar/oar.go", "package oar\ntype Runner struct{}\n")
 	writeTestFile(t, dir, "internal/core/core.go", "package core\ntype State struct{}\n")
 
 	// 1. internal/game importing internal/core -> forbidden
@@ -524,23 +529,29 @@ func TestWardMobileClientAndHostIsolation(t *testing.T) {
 import "example.com/mobtest/internal/core"
 var _ core.State
 `)
-	// 2. gui/mobile importing gui/shell/desktop, internal/protocol/host, and internal/server -> forbidden
+	// 2. gui/mobile importing desktop/server/store/oar/host -> forbidden
 	writeTestFile(t, dir, "gui/mobile/bad_mobile.go", `package mobile
 import (
-	"example.com/mobtest/gui/shell/desktop"
+	"example.com/mobtest/gui/desktop"
+	"example.com/mobtest/gui/host/platform"
 	"example.com/mobtest/internal/protocol/host"
 	"example.com/mobtest/internal/server"
+	"example.com/mobtest/internal/store"
+	"example.com/mobtest/pkg/oar"
 )
 var (
-	_ shell.Desktop
+	_ desktop.App
+	_ platform.Host
 	_ host.Op
 	_ server.App
+	_ store.DB
+	_ oar.Runner
 )
 `)
-	// 3. internal/client importing gui/shell/desktop -> forbidden (headless internal/* invariant)
+	// 3. internal/client importing gui/desktop -> forbidden (headless internal/* invariant)
 	writeTestFile(t, dir, "internal/client/bad_gui_leak.go", `package client
-import "example.com/mobtest/gui/shell/desktop"
-var _ shell.Desktop
+import "example.com/mobtest/gui/desktop"
+var _ desktop.App
 `)
 
 	cfg := DefaultGuardConfig()
@@ -549,8 +560,8 @@ var _ shell.Desktop
 	if err != nil {
 		t.Fatalf("RunGuard failed: %v", err)
 	}
-	if len(report.Violations) < 5 {
-		t.Fatalf("expected >=5 layer-dag violations for game->core, mobile->desktop/host/server, and internal->gui, got %d: %+v",
+	if len(report.Violations) < 8 {
+		t.Fatalf("expected >=8 layer-dag violations for game->core, mobile->desktop/host/server/store/oar, and internal->gui, got %d: %+v",
 			len(report.Violations), report.Violations)
 	}
 }
@@ -568,28 +579,29 @@ const (
 type Element struct{}
 func (e Element) OnShortcut(mods Modifiers, key Key, fn func()) Element { return e }
 `)
-	writeTestFile(t, dir, "gui/shell/desktop/shell.go", "package shell\ntype Shell struct{}\n")
+	writeTestFile(t, dir, "gui/desktop/shell.go", "package desktop\ntype Shell struct{}\n")
 	writeTestFile(t, dir, "internal/protocol/p.go", "package protocol\ntype ID string\n")
-	// 0. gui/design importing gui/widgets and gui/widgets importing gui/components/chat -> both forbidden
-	writeTestFile(t, dir, "gui/widgets/bad_widget.go", `package widgets
+	// 0. gui/design importing gui/components/chat and internal/protocol -> both forbidden
+	writeTestFile(t, dir, "gui/design/bad_design.go", `package design
 import "example.com/guitest/gui/components/chat"
 var _ = chat.Bad
 `)
-	writeTestFile(t, dir, "gui/design/bad_design.go", `package design
-import _ "example.com/guitest/gui/widgets"
-`)
-	// 1. gui/widgets importing internal/protocol -> forbidden
-	writeTestFile(t, dir, "gui/widgets/bad_proto.go", `package widgets
+	writeTestFile(t, dir, "gui/design/bad_proto.go", `package design
 import "example.com/guitest/internal/protocol"
 var _ protocol.ID
 `)
-	// 2. gui/components/chat importing gui/shell/desktop + OnShortcut(0, KeySlash) -> both forbidden
+	// 1. pure component gui/components/ide importing internal/protocol -> forbidden (gui-components-zero-wire)
+	writeTestFile(t, dir, "gui/components/ide/bad_ide.go", `package ide
+import "example.com/guitest/internal/protocol"
+var _ protocol.ID
+`)
+	// 2. gui/components/chat importing gui/desktop + OnShortcut(0, KeySlash) -> both forbidden
 	writeTestFile(t, dir, "gui/components/chat/bad_biz.go", `package chat
 import (
 	myui "example.com/guitest/fake/ui"
-	"example.com/guitest/gui/shell/desktop"
+	"example.com/guitest/gui/desktop"
 )
-var _ shell.Shell
+var _ desktop.Shell
 func Bad() {
 	var el myui.Element
 	el.OnShortcut(0, myui.KeySlash, func() {})
@@ -619,13 +631,15 @@ var _ = ui.X
 	if err != nil {
 		t.Fatalf("RunGuard failed: %v", err)
 	}
-	var dagHits, shortcutHits int
+	var dagHits, shortcutHits, zeroWireHits int
 	for _, v := range report.Violations {
 		switch v.Rule {
 		case "layer-dag":
 			dagHits++
 		case "no-swallowed-typing-shortcut":
 			shortcutHits++
+		case "gui-components-zero-wire":
+			zeroWireHits++
 		}
 	}
 	if dagHits < 6 {
@@ -633,5 +647,8 @@ var _ = ui.X
 	}
 	if shortcutHits != 1 {
 		t.Fatalf("expected 1 no-swallowed-typing-shortcut violation, got %d: %+v", shortcutHits, report.Violations)
+	}
+	if zeroWireHits != 1 {
+		t.Fatalf("expected 1 gui-components-zero-wire violation, got %d: %+v", zeroWireHits, report.Violations)
 	}
 }

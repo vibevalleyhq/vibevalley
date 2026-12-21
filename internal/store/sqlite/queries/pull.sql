@@ -23,14 +23,6 @@ SET state = sqlc.arg('state'),
 WHERE id = sqlc.arg('id')
 RETURNING id, platform, repo, number, url, branch, base, state, issue_id, check_fingerprint, check_revision, known_events, created_at, updated_at;
 
--- name: PullObserveChecks :one
-UPDATE pull
-SET check_fingerprint = ?,
-    check_revision = ?,
-    updated_at = ?
-WHERE id = ?
-RETURNING id, platform, repo, number, url, branch, base, state, issue_id, check_fingerprint, check_revision, known_events, created_at, updated_at;
-
 -- name: PullFind :one
 SELECT id, platform, repo, number, url, branch, base, state, issue_id, check_fingerprint, check_revision, known_events, created_at, updated_at
 FROM pull
@@ -42,16 +34,6 @@ SELECT id, platform, repo, number, url, branch, base, state, issue_id, check_fin
 FROM pull
 WHERE state = 'open'
 ORDER BY created_at ASC, id ASC;
-
--- name: PullListByIssue :many
-SELECT id, platform, repo, number, url, branch, base, state, issue_id, check_fingerprint, check_revision, known_events, created_at, updated_at
-FROM pull
-WHERE issue_id = ?;
-
--- name: PullListByIssueIDs :many
-SELECT id, platform, repo, number, url, branch, base, state, issue_id, check_fingerprint, check_revision, known_events, created_at, updated_at
-FROM pull
-WHERE issue_id IN (sqlc.slice('issue_ids'));
 
 -- name: PullList :many
 SELECT id, platform, repo, number, url, branch, base, state, issue_id, check_fingerprint, check_revision, known_events, created_at, updated_at

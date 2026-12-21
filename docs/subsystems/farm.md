@@ -1,6 +1,6 @@
 # 赛博江南农场与游戏规则
 
-农场与游戏子系统把研发交付单向映射为成长账本与 3D 庭院：`internal/game` 与 `internal/server/svc/game` 结算账本与小摊；`gui/engine` 在桌面与移动端渲染 16×16 机房院落。桌面农场还展示两岸茶山、河埠和沿江码头。
+农场与游戏子系统把研发交付单向映射为成长账本与 3D 庭院：`internal/game` 与 `internal/server/domain_game.go` 结算账本与小摊；`gui/engine` 在桌面与移动端渲染 16×16 机房院落。桌面农场还展示两岸茶山、河埠和沿江码头。
 
 ## 管什么，不管什么
 
@@ -15,17 +15,17 @@
 
 | 位置 | 职责 |
 |---|---|
-| `internal/game/`、`internal/server/svc/game/` | 纯函数账本/等级/连胜/每日任务/小摊/`FarmFrame` 计算，仅依赖 `store.KVService` 与 `StateFeed` 的游戏服务 |
+| `internal/game/`、`internal/server/domain_game.go` | 纯函数账本/等级/连胜/每日任务/小摊/`FarmFrame` 计算，仅依赖 `store.KVService` 与 `StateFeed` 的游戏处理 |
 | `gui/engine/`（`math3d`、`mesh`、`render`、`input`） | 零 `internal/` 依赖的纯 Go 3D Low-Poly 引擎内核（`cmd/ward` 拦截反向依赖） |
-| `gui/components/blocks/farm_canvas.go`、`gui/pages/farm/` | 只读切片到 `engine.World` 同步投影、MyGo GPU 矢量画布挂载、HUD 与交互路由 |
+| `gui/components/rich/farm_canvas.go`、`gui/pages/farm/` | 只读切片到 `engine.World` 同步投影、MyGo GPU 矢量画布挂载、HUD 与交互路由 |
 | `pkg/audio/` | 零外部音频文件依赖的实时程序化 WAV 合成器与 DSP 混音 |
 
 ## 结算与渲染主线
 
 ```mermaid
 flowchart LR
-  Facts["Issue Done / Shop"] --> Game["svc/game (domain_kv game/ledger)"]
-  Feed["Board + Sessions"] --> Projection["game.ProjectLiveFarm"]
+  Facts["Issue Done / Shop"] --> Game["domain_game (domain_kv game/ledger)"]
+  Feed["Board + Sessions"] --> Projection["game.ProjectFarm"]
   Projection --> Slices["Projector.publishFarm → FarmFrame"]
   Game --> Slices
   Slices --> Sync["SyncFarmFrame -> gui/engine.World (16x16 + Grid A*)"]
@@ -42,7 +42,7 @@ flowchart LR
 - **工单与地块**　`openIssues` 统计未关闭工单。超过 24 单时，待答、受阻、执行和有活跃会话的任务优先，同档按优先级和工单号选取。草稿、待办、执行、验收分别显示种子、幼苗、枝叶和花果。待答缺水，受阻或有未解决问题时显示枯萎、干旱或杂草。品种随工单号固定。完成和取消释放地块。桌面悬停显示编号、状态与标题，点击经看板 ID 校验后打开工单。底部显示计数、会话入口，并保留看板先加载时的工单入口。
 - **桌面控制栏**　左上显示金币、今日任务和小摊入口，中间切换视角或重置相机，右上切换时段与雨天，右下保留仓库与手机入口。农场面板变窄时，视角组移至左下，次要标签收为带提示的图标。
 - **小摊与进度**　小摊打开时隐藏工单入口，只查询商店。请求异步执行，10 秒超时，等待时仍可关闭，同时只允许一个请求。模板按看板仓库和分组读取。目录独立滚动，购买后保留浏览位置。同步失败时显示错误并保留上次成功查询的商品。金币和任务计数取自 `Progress`，真实零值显示 0。缺少进度时金币显示「—」，缺少每日任务时收起任务计数。
-- **单向只读订阅、业务零侵入**：`svc/game` 与 `gui/engine` 单向消费交付事实与只读切片；核心业务包不应导入 `game` 或泄漏种地隐喻。账本读写不阻塞工单、会话与频道主事务。
+- **单向只读订阅、业务零侵入**：`domain_game.go` 与 `gui/engine` 单向消费交付事实与只读切片；核心业务包不应导入 `game` 或泄漏种地隐喻。账本读写不阻塞工单、会话与频道主事务。
 - **结算**　工单从非完成状态转入完成状态时，服务端 `OnDone` 发放 25 金币和 30 XP。场景点击和作物变化不结算。
 - **地块和通道**。16×16 院落的两岸由一座石拱桥连接，初始 6 块机架地，最多 24 块。井和果车只在空地出现，地块和摆件优先占位。Grid A* 按机架、建筑与摆件的占地选择落脚点，等成本时优先少转弯。过桥分向，停靠点错开，窄道相遇时退至岔路再恢复原任务。相同 ID 的帮工在任务与布局不变时保留行程。
 - **帮工与动作**　仅展示工作中的工单执行会话、明确绑定未关闭工单的可写用户会话和频道会话。排除后台守护、只读助手和无关联的个人会话。`Working.Doing.Action` 取自工具分类，读文件、搜索和思考去书屋，执行命令去工坊，编辑时照料对应地块，等待、静默与重试时休息。没有对应地块的编辑动作在工坊展示。场景不复制工具参数、命令正文或私聊标题。会话结束后角色退场。
@@ -57,5 +57,5 @@ flowchart LR
 
 ## 怎么验证
 
-- `go test ./internal/game/... ./internal/server/... ./gui/components/blocks ./gui/engine/... ./gui/pages/farm/... ./pkg/audio/...`
+- `go test ./internal/game/... ./internal/server/... ./gui/components/rich ./gui/engine/... ./gui/pages/farm/... ./pkg/audio/...`
 - `go run ./cmd/ward all`

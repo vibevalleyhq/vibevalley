@@ -44,7 +44,6 @@ var (
 		style.Radius(design.DefaultRadii.MD),
 		style.BorderWidth(1),
 		style.MaxHeight(180),
-		style.Overflow(style.Scroll),
 	)
 	subagentCardStyle = style.Of(
 		style.Width(style.Percent(100)),
@@ -295,22 +294,17 @@ func RunStatusAlert(p design.Palette, props RunStatusAlertProps) myui.Element {
 			})
 
 			if rawDetail != "" {
-				if detailSig != nil {
-					myui.Show(detailSig, func() {
-						myui.Box().
-							Label(fmt.Sprintf("chat-error-detail-%d", props.Seq)).
-							BaseStyle(runAlertDetailBoxStyle, style.Background(p.CodeBg), style.BorderColor(p.Line)).
-							Children(func() {
-								design.Text(rawDetail, design.RoleCode, p, style.TextColor(p.CodeInk), style.FixedLineHeight(16)).Selectable()
-							})
-					})
-				} else if props.DetailOpen {
-					myui.Box().
+				renderDetailBox := func() {
+					design.ScrollContainer(p, func() {
+						design.Text(rawDetail, design.RoleCode, p, style.TextColor(p.CodeInk), style.FixedLineHeight(16)).Selectable()
+					}).
 						Label(fmt.Sprintf("chat-error-detail-%d", props.Seq)).
-						BaseStyle(runAlertDetailBoxStyle, style.Background(p.CodeBg), style.BorderColor(p.Line)).
-						Children(func() {
-							design.Text(rawDetail, design.RoleCode, p, style.TextColor(p.CodeInk), style.FixedLineHeight(16)).Selectable()
-						})
+						Style(runAlertDetailBoxStyle, style.Grow(0), style.Background(p.CodeBg), style.BorderColor(p.Line))
+				}
+				if detailSig != nil {
+					myui.Show(detailSig, renderDetailBox)
+				} else if props.DetailOpen {
+					renderDetailBox()
 				}
 			}
 		})

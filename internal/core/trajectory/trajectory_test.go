@@ -628,7 +628,7 @@ func TestToolPreviewCommandsAndTerminalLines(t *testing.T) {
 
 	var longBuf strings.Builder
 	for i := range 450 {
-		fmt.Fprintf(&longBuf, "line %d\n", i)
+		longBuf.WriteString(fmt.Sprintf("line %d\n", i))
 	}
 	lLines, hidden := TerminalLines(longBuf.String(), CommandOutputLines)
 	if len(lLines) != 400 || hidden != 50 || plainTermLines(lLines[:1])[0] != "line 50" {

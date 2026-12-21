@@ -1,30 +1,40 @@
 // Package state provides VibeValley's cross-platform reactive client state store
 // over internal/client/bridge, mapping all 6 immutable StateFeed slices and connection
-// status into fine-grained MyGo UI Signals shared across Desktop and Mobile clients.
+// status into fine-grained MyGo Solid-2 Stores and Signals shared across Desktop and Mobile clients.
 package state
 
 import (
+	"maps"
+	"slices"
 	"sync"
+	"sync/atomic"
 
 	myi18n "github.com/egoist/mygo/i18n"
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
+	"vibevalley.dev/vibevalley/internal/core"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
-// Store wraps a *bridge.Bridge and exposes fine-grained MyGo UI signals updated on the UI thread.
+// Store wraps a *bridge.Bridge and exposes fine-grained MyGo Solid-2 stores and signals
+// updated on the UI thread.
 type Store struct {
-	Bridge         *bridge.Bridge
-	Catalog        *CatalogStore
-	OnLocaleChange func(tag string)
+	Bridge *bridge.Bridge
+	Env    *design.Environment
+	Router *myui.Router
 
-	Rev        *myui.Signal[uint64]
-	BoardSeq   *myui.Signal[int64]
-	SessionSeq *myui.Signal[int64]
-	CollabSeq  *myui.Signal[int64]
-	InboxSeq   *myui.Signal[int64]
-	OpsSeq     *myui.Signal[int64]
-	FarmSeq    *myui.Signal[int64]
+	// Native Solid-2 fine-grained stores for all 6 StateFeed slices + DomainStamps.
+	Board    *myui.Store[protocol.BoardSlice]
+	Sessions *myui.Store[protocol.SessionsSlice]
+	Collab   *myui.Store[protocol.CollabSlice]
+	Inbox    *myui.Store[protocol.InboxSlice]
+	Ops      *myui.Store[protocol.OpsSlice]
+	Farm     *myui.Store[protocol.FarmFrame]
+	Stamps   *myui.Store[protocol.DomainStamps]
+
+	// Global coarse revision signal for theme/locale/manual bumps.
+	Rev *myui.Signal[uint64]
 
 	ConnStatus *myui.Signal[bridge.ConnectionStatus]
 	ConnError  *myui.Signal[string]
@@ -49,75 +59,177 @@ func NewStoreWithBridge(b *bridge.Bridge, dark bool, postUI func(func())) *Store
 		b = bridge.NewBridge(nil)
 	}
 	connStatus, connErr := b.Status()
+	boardInit := cloneBoardSlice(b.Board())
+	sessionsInit := cloneSessionsSlice(b.Sessions())
+	collabInit := cloneCollabSlice(b.Collab())
+	inboxInit := cloneInboxSlice(b.Inbox())
+	opsInit := cloneOpsSlice(b.Ops())
+	farmInit := cloneFarmFrame(b.Farm())
+
 	s := &Store{
 		Bridge:     b,
-		Catalog:    NewCatalogStore(b, postUI),
+		Env:        design.NewEnvironment(dark),
+		Router:     myui.NewRouter("/"),
+		Board:      myui.NewStore(boardInit),
+		Sessions:   myui.NewStore(sessionsInit),
+		Collab:     myui.NewStore(collabInit),
+		Inbox:      myui.NewStore(inboxInit),
+		Ops:        myui.NewStore(opsInit),
+		Farm:       myui.NewStore(farmInit),
+		Stamps:     myui.NewStore(opsInit.Stamps),
 		Rev:        myui.NewSignal[uint64](1),
-		BoardSeq:   myui.NewSignal[int64](b.Board().Seq),
-		SessionSeq: myui.NewSignal[int64](b.Sessions().Seq),
-		CollabSeq:  myui.NewSignal[int64](b.Collab().Seq),
-		InboxSeq:   myui.NewSignal[int64](b.Inbox().Seq),
-		OpsSeq:     myui.NewSignal[int64](b.Ops().Seq),
-		FarmSeq:    myui.NewSignal[int64](b.Farm().Seq),
 		ConnStatus: myui.NewSignal(connStatus),
 		ConnError:  myui.NewSignal(connErr),
 		Dark:       myui.NewSignal(dark),
 		Locale:     myui.NewSignal(protocol.LocaleZh),
 		postUI:     postUI,
 	}
+	s.ApplyLocale(protocol.LocaleZh)
 	if ownedBridge {
 		s.Bridge.SetOnWakeSlice(s.onBridgeWake)
 	}
 	return s
 }
 
-func advanceSeqSignal(sig *myui.Signal[int64], next int64) {
-	if sig == nil {
-		return
+func cloneBoardSlice(src *protocol.BoardSlice) protocol.BoardSlice {
+	if src == nil {
+		return protocol.BoardSlice{}
 	}
-	cur := sig.Peek()
-	if next > cur {
-		sig.Set(next)
-		return
-	}
-	sig.Set(cur + 1)
+	cp := *src
+	cp.Issues = slices.Clone(src.Issues)
+	cp.TotalByStatus = maps.Clone(src.TotalByStatus)
+	cp.RepoHealth = slices.Clone(src.RepoHealth)
+	return cp
 }
 
-func (s *Store) visitMatchingSlices(mask protocol.SliceMask, matchEmpty bool, visit func(sig *myui.Signal[int64], snapshotSeq int64)) {
+func cloneSessionsSlice(src *protocol.SessionsSlice) protocol.SessionsSlice {
+	if src == nil {
+		return protocol.SessionsSlice{}
+	}
+	cp := *src
+	cp.Sessions = slices.Clone(src.Sessions)
+	cp.Machines = slices.Clone(src.Machines)
+	cp.Projects = slices.Clone(src.Projects)
+	return cp
+}
+
+func cloneCollabSlice(src *protocol.CollabSlice) protocol.CollabSlice {
+	if src == nil {
+		return protocol.CollabSlice{}
+	}
+	cp := *src
+	cp.Connectors = slices.Clone(src.Connectors)
+	cp.Users = slices.Clone(src.Users)
+	return cp
+}
+
+func cloneInboxSlice(src *protocol.InboxSlice) protocol.InboxSlice {
+	if src == nil {
+		return protocol.InboxSlice{}
+	}
+	cp := *src
+	cp.Items = slices.Clone(src.Items)
+	return cp
+}
+
+func cloneOpsSlice(src *protocol.OpsSlice) protocol.OpsSlice {
+	if src == nil {
+		return protocol.OpsSlice{}
+	}
+	cp := *src
+	cp.Crons = slices.Clone(src.Crons)
+	return cp
+}
+
+func cloneFarmFrame(src *protocol.FarmFrame) protocol.FarmFrame {
+	if src == nil {
+		return protocol.FarmFrame{}
+	}
+	cp := *src
+	cp.Effects = slices.Clone(src.Effects)
+	return cp
+}
+
+func (s *Store) reconcileMatchingStores(mask protocol.SliceMask) {
 	if s == nil || s.Bridge == nil {
 		return
 	}
-	all := matchEmpty && mask == protocol.SliceMaskEmpty
+	all := mask == protocol.SliceMaskEmpty
 	if all || mask.Contains(protocol.SliceKindBoard) {
-		visit(s.BoardSeq, s.Bridge.Board().Seq)
+		if fresh := s.Bridge.Board(); fresh != nil && s.Board != nil {
+			s.Board.Update(func(cur *protocol.BoardSlice) {
+				cur.Seq = fresh.Seq
+				myui.Reconcile(&cur.Issues, fresh.Issues, func(i protocol.Issue) protocol.IssueId { return i.Id })
+				cur.BoardSummary = fresh.BoardSummary
+				cur.TotalIssues = fresh.TotalIssues
+				cur.TotalByStatus = maps.Clone(fresh.TotalByStatus)
+				cur.Commits = fresh.Commits
+				cur.RepoHealth = slices.Clone(fresh.RepoHealth)
+			})
+		}
 	}
 	if all || mask.Contains(protocol.SliceKindSessions) {
-		visit(s.SessionSeq, s.Bridge.Sessions().Seq)
+		if fresh := s.Bridge.Sessions(); fresh != nil && s.Sessions != nil {
+			s.Sessions.Update(func(cur *protocol.SessionsSlice) {
+				cur.Seq = fresh.Seq
+				myui.Reconcile(&cur.Sessions, fresh.Sessions, func(v protocol.SessionView) protocol.SessionId { return v.Id })
+				myui.Reconcile(&cur.Machines, fresh.Machines, func(m protocol.Machine) string { return m.Id })
+				myui.Reconcile(&cur.Projects, fresh.Projects, func(p protocol.Project) protocol.ProjectId { return p.Id })
+			})
+		}
 	}
 	if all || mask.Contains(protocol.SliceKindCollab) {
-		visit(s.CollabSeq, s.Bridge.Collab().Seq)
+		if fresh := s.Bridge.Collab(); fresh != nil && s.Collab != nil {
+			s.Collab.Update(func(cur *protocol.CollabSlice) {
+				cur.Seq = fresh.Seq
+				cur.Chat = fresh.Chat
+				cur.ChannelSummary = fresh.ChannelSummary
+				myui.Reconcile(&cur.Connectors, fresh.Connectors, func(c protocol.ConnectorStatus) protocol.ConnectorID { return c.Id })
+				myui.Reconcile(&cur.Users, fresh.Users, func(u protocol.UserSummary) string { return u.Id })
+			})
+		}
 	}
 	if all || mask.Contains(protocol.SliceKindInbox) {
-		visit(s.InboxSeq, s.Bridge.Inbox().Seq)
+		if fresh := s.Bridge.Inbox(); fresh != nil && s.Inbox != nil {
+			s.Inbox.Update(func(cur *protocol.InboxSlice) {
+				cur.Seq = fresh.Seq
+				myui.Reconcile(&cur.Items, fresh.Items, func(it protocol.InboxItem) string { return it.Id })
+				cur.Call = fresh.Call
+				cur.CallReason = fresh.CallReason
+				cur.VoiceCall = fresh.VoiceCall
+				cur.ComputerTakeover = fresh.ComputerTakeover
+			})
+		}
 	}
 	if all || mask.Contains(protocol.SliceKindOps) {
-		visit(s.OpsSeq, s.Bridge.Ops().Seq)
+		if fresh := s.Bridge.Ops(); fresh != nil {
+			if s.Ops != nil {
+				s.Ops.Update(func(cur *protocol.OpsSlice) {
+					*cur = cloneOpsSlice(fresh)
+				})
+			}
+			if s.Stamps != nil {
+				s.Stamps.Set(fresh.Stamps)
+			}
+		}
 	}
 	if all || mask.Contains(protocol.SliceKindFarm) {
-		visit(s.FarmSeq, s.Bridge.Farm().Seq)
+		if fresh := s.Bridge.Farm(); fresh != nil && s.Farm != nil {
+			s.Farm.Update(func(cur *protocol.FarmFrame) {
+				*cur = cloneFarmFrame(fresh)
+			})
+		}
 	}
 }
 
-// AdvanceSlice monotonically advances only the per-slice sequence signals named in mask
-// on the UI thread, guaranteeing downstream readers wake even when a local mutation did
-// not bump server sequence numbers.
-func (s *Store) AdvanceSlice(mask protocol.SliceMask) {
-	s.visitMatchingSlices(mask, false, advanceSeqSignal)
-	if mask.Contains(protocol.SliceKindSessions) && s.Catalog != nil {
-		if rts, ok := s.Catalog.Runtimes(); ok && !RuntimesHaveLiveModels(rts) {
-			s.Catalog.Invalidate(CatalogRuntimes)
+// RuntimesHaveLiveModels reports whether any runtime in the slice has probed model entries.
+func RuntimesHaveLiveModels(runtimes []protocol.RuntimeInfo) bool {
+	for _, rt := range runtimes {
+		if rt.Models != nil && len(*rt.Models) > 0 {
+			return true
 		}
 	}
+	return false
 }
 
 // SetPostUI installs or replaces the main-thread dispatcher (e.g. win.Update).
@@ -125,9 +237,6 @@ func (s *Store) SetPostUI(fn func(func())) {
 	s.mu.Lock()
 	s.postUI = fn
 	s.mu.Unlock()
-	if s.Catalog != nil {
-		s.Catalog.setPostUI(fn)
-	}
 }
 
 // DispatchUI runs fn on the UI loop if a dispatcher is registered, or synchronously in headless tests.
@@ -152,8 +261,8 @@ func (s *Store) onBridgeWake(mask protocol.SliceMask) {
 	})
 }
 
-// SyncSignalsFromBridge refreshes fine-grained slice signals from Bridge atomic snapshots.
-// Must be invoked on the MyGo UI thread.
+// SyncSignalsFromBridge refreshes fine-grained Solid-2 slice stores and connection signals
+// from Bridge atomic snapshots. Must be invoked on the MyGo UI thread.
 func (s *Store) SyncSignalsFromBridge(mask protocol.SliceMask) {
 	if s == nil || s.Bridge == nil {
 		return
@@ -162,39 +271,96 @@ func (s *Store) SyncSignalsFromBridge(mask protocol.SliceMask) {
 	s.ConnStatus.Set(st)
 	s.ConnError.Set(errMsg)
 
-	s.visitMatchingSlices(mask, true, func(sig *myui.Signal[int64], snapshotSeq int64) {
-		sig.Set(snapshotSeq)
-	})
+	s.reconcileMatchingStores(mask)
 }
 
 // Bump increments Rev on the UI thread to trigger dependent Dynamic scopes.
-func (s *Store) MarkDirty() {
+func (s *Store) Bump() {
 	s.Rev.Update(func(v uint64) uint64 { return v + 1 })
 }
 
-// SetDark updates the Paper palette mode on the UI thread.
-func (s *Store) SetDark(dark bool) {
-	s.Dark.Set(dark)
-	s.MarkDirty()
+var (
+	localeBridgeOnce sync.Once
+	localeBridgeTag  atomic.Pointer[string]
+)
+
+// LocaleToBCP47 maps VibeValley's protocol.Locale to a BCP 47 tag ("zh-Hans" or "en").
+func LocaleToBCP47(loc protocol.Locale) string {
+	if loc == protocol.LocaleEn {
+		return "en"
+	}
+	return "zh-Hans"
 }
 
-// SetLocale switches active locale ("zh" or "en") across registered locale hooks and MyGo i18n.
+// InstallLocaleBridge updates the active locale tag used by MyGo's i18n package
+// through a single process-wide sync.Once hook.
+func InstallLocaleBridge(tag string) {
+	t := tag
+	localeBridgeTag.Store(&t)
+	localeBridgeOnce.Do(func() {
+		myi18n.SetLocaleFunc(func() string {
+			if p := localeBridgeTag.Load(); p != nil {
+				return *p
+			}
+			return "zh-Hans"
+		})
+	})
+}
+
+// ApplyDark updates the Paper palette mode and Dark signal on the UI thread without bumping Rev.
+func (s *Store) ApplyDark(dark bool) {
+	if s == nil {
+		return
+	}
+	if s.Env != nil {
+		s.Env.SetDark(dark)
+	}
+	if s.Dark != nil {
+		s.Dark.Set(dark)
+	}
+}
+
+// SetDark updates the Paper palette mode on the UI thread and bumps Rev.
+func (s *Store) SetDark(dark bool) {
+	if s == nil {
+		return
+	}
+	s.ApplyDark(dark)
+	s.Bump()
+}
+
+// ApplyLocale switches active locale ("zh" or "en") across core projections, the single
+// MyGo i18n bridge, and Store.Locale without bumping Rev. Returns the normalized locale.
+func (s *Store) ApplyLocale(loc protocol.Locale) protocol.Locale {
+	if loc != protocol.LocaleEn {
+		loc = protocol.LocaleZh
+	}
+	tag := LocaleToBCP47(loc)
+	InstallLocaleBridge(tag)
+	core.SetLocale(tag)
+	if s != nil && s.Locale != nil {
+		s.Locale.Set(loc)
+	}
+	return loc
+}
+
+// SetLocale switches active locale ("zh" or "en") across core projections, MyGo i18n, and bumps Rev.
 func (s *Store) SetLocale(loc protocol.Locale) {
-	tag := "zh-Hans"
-	if loc == protocol.LocaleEn {
-		tag = "en"
+	if s == nil {
+		return
 	}
-	if s.OnLocaleChange != nil {
-		s.OnLocaleChange(tag)
-	}
-	myi18n.SetLocaleFunc(func() string { return tag })
-	s.Locale.Set(loc)
-	s.MarkDirty()
+	s.ApplyLocale(loc)
+	s.Bump()
 }
 
 // UnreadInboxCount returns the current number of actionable inbox items (reactive when read inside Dynamic/Memo).
 func (s *Store) UnreadInboxCount() int {
-	_ = s.InboxSeq.Get()
+	if s == nil {
+		return 0
+	}
+	if s.Inbox != nil {
+		return len(s.Inbox.Get().Items)
+	}
 	if s.Bridge == nil {
 		return 0
 	}
@@ -203,25 +369,6 @@ func (s *Store) UnreadInboxCount() int {
 		return 0
 	}
 	return len(in.Items)
-}
-
-// RunningSessionsCount returns the number of currently working agent sessions.
-func (s *Store) RunningSessionsCount() int {
-	_ = s.SessionSeq.Get()
-	if s.Bridge == nil {
-		return 0
-	}
-	ss := s.Bridge.Sessions()
-	if ss == nil {
-		return 0
-	}
-	n := 0
-	for _, sv := range ss.Sessions {
-		if sv.Phase.Tag == protocol.PhaseKindWorking {
-			n++
-		}
-	}
-	return n
 }
 
 // Close shuts down the underlying Bridge transport cleanly.

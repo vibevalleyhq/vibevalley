@@ -1,4 +1,5 @@
 // Package agents implements the desktop AI Teammates & Templates management page.
+// All UI state lives on the MyGo main thread with zero mutexes.
 package agents
 
 import (
@@ -6,61 +7,107 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/assets"
-	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
-	"vibevalley.dev/vibevalley/pkg/pinyin"
 )
 
-// Page owns UI state, editors, and template adoption state for `/agents`.
+// agentEditDraft holds the unified editable copy of a selected agent profile.
+type agentEditDraft struct {
+	AgentID     string
+	Name        string
+	Code        string
+	Duty        string
+	Model       string
+	Workdir     string
+	Persona     string
+	Runtime     string
+	Effort      string
+	PersonaMode protocol.PersonaMode
+	Enabled     bool
+	Toolsets    []protocol.Toolset
+}
+
+func agentEditDraftEqual(a, b agentEditDraft) bool {
+	return a.AgentID == b.AgentID &&
+		a.Name == b.Name &&
+		a.Code == b.Code &&
+		a.Duty == b.Duty &&
+		a.Model == b.Model &&
+		a.Workdir == b.Workdir &&
+		a.Persona == b.Persona &&
+		a.Runtime == b.Runtime &&
+		a.Effort == b.Effort &&
+		a.PersonaMode == b.PersonaMode &&
+		a.Enabled == b.Enabled &&
+		slices.Equal(a.Toolsets, b.Toolsets)
+}
+
+func agentEditDraftFrom(ag protocol.Agent) agentEditDraft {
+	pm := ag.PersonaMode
+	if pm == "" {
+		pm = protocol.PersonaModeAppend
+	}
+	srcToolsets := ag.Toolsets
+	if len(srcToolsets) == 0 {
+		srcToolsets = protocol.ToolsetDefaultsFor(ag.Role)
+	}
+	toolsets := make([]protocol.Toolset, 0, len(srcToolsets))
+	for _, ts := range protocol.AllToolsets {
+		if slices.Contains(srcToolsets, ts) {
+			toolsets = append(toolsets, ts)
+		}
+	}
+	return agentEditDraft{
+		AgentID:     ag.Id,
+		Name:        ag.Name,
+		Code:        ag.Code,
+		Duty:        ag.Duty,
+		Model:       ag.Model,
+		Workdir:     ag.Workdir,
+		Persona:     ag.Persona,
+		Runtime:     ag.Runtime,
+		Effort:      ag.Effort,
+		PersonaMode: pm,
+		Enabled:     ag.Enabled,
+		Toolsets:    toolsets,
+	}
+}
+
+// Page owns UI state, editors, and template adoption state for `/agents` on the main UI thread.
 type Page struct {
-	mu                   sync.Mutex
-	OnOpenChat           func(s *shell.Shell, agentID string)
-	OnSelectIssue        func(issueID protocol.IssueId)
+	rev                  *myui.Signal[uint64]
 	loadStatus           state.AsyncStatus
 	hasProbedModels      bool
 	lastSessionsSeq      int64
-	lastCatalogAgentsRev uint64
-	lastCatalogRtRev     uint64
 	agents               []protocol.Agent
 	templates            []protocol.AgentTemplate
 	runtimes             []protocol.RuntimeInfo
+	refreshingRuntimes   map[string]bool
+	roleFilter           string // "all" | "orchestrator" | "worker"
 	Search               *myui.Signal[string]
-	sidebarWidth         *myui.Signal[float32]
 	showUnavailable      bool
 	templatesOpen        bool
 	templateCategory     string // "all" | "engineering" | "product" | "research" | "orchestration"
 	selectedAgentID      string
-	userClosedDetail     bool
-	detailTab            string // "config" | "memory" | "ops"
-	editSyncedID         string
+	editDraft            *state.Draft[agentEditDraft]
 	editName             *myui.Signal[string]
 	editCode             *myui.Signal[string]
 	editDuty             *myui.Signal[string]
 	editModel            *myui.Signal[string]
-	editModelOpen        *myui.Signal[bool]
 	editWorkdir          *myui.Signal[string]
-	editWorkdirOpen      *myui.Signal[bool]
 	editPersona          *myui.Signal[string]
-	editRuntime          string
-	editEffort           string
-	editPersonaMode      protocol.PersonaMode
-	editEnabled          bool
-	editToolsets         map[protocol.Toolset]bool
 	EvalWantInput        *myui.Signal[string]
 	IssueCommentInput    *myui.Signal[string]
 	activeSessionByAgent map[string]string
 	confirmDeleteAgentID string
 	lastActionNotice     string
 	lastActionIsErr      bool
-	createOpen           bool
+	createRole           string // "" | "orchestrator" | "worker"
 	createName           *myui.Signal[string]
 	createDuty           *myui.Signal[string]
 	createRuntime        string
@@ -73,20 +120,20 @@ type Page struct {
 
 // New constructs an Agents page with initialized filter and editor signals.
 func New() *Page {
+	editDraft := state.NewDraftFunc(nil, agentEditDraftEqual)
 	return &Page{
+		rev:                  myui.NewSignal(uint64(0)),
+		roleFilter:           "all",
 		Search:               myui.NewSignal(""),
-		sidebarWidth:         myui.NewSignal[float32](308),
-		detailTab:            "config",
 		templateCategory:     "all",
-		editName:             myui.NewSignal(""),
-		editCode:             myui.NewSignal(""),
-		editDuty:             myui.NewSignal(""),
-		editModel:            myui.NewSignal(""),
-		editModelOpen:        myui.NewSignal(false),
-		editWorkdir:          myui.NewSignal(""),
-		editWorkdirOpen:      myui.NewSignal(false),
-		editPersona:          myui.NewSignal(""),
-		editToolsets:         make(map[protocol.Toolset]bool),
+		refreshingRuntimes:   make(map[string]bool),
+		editDraft:            editDraft,
+		editName:             editDraft.Field(func(d *agentEditDraft) *string { return &d.Name }),
+		editCode:             editDraft.Field(func(d *agentEditDraft) *string { return &d.Code }),
+		editDuty:             editDraft.Field(func(d *agentEditDraft) *string { return &d.Duty }),
+		editModel:            editDraft.Field(func(d *agentEditDraft) *string { return &d.Model }),
+		editWorkdir:          editDraft.Field(func(d *agentEditDraft) *string { return &d.Workdir }),
+		editPersona:          editDraft.Field(func(d *agentEditDraft) *string { return &d.Persona }),
 		EvalWantInput:        myui.NewSignal(""),
 		IssueCommentInput:    myui.NewSignal(""),
 		createName:           myui.NewSignal(""),
@@ -99,153 +146,135 @@ func New() *Page {
 	}
 }
 
+func (st *Page) ensureRev() *myui.Signal[uint64] {
+	if st.rev == nil {
+		st.rev = myui.NewSignal(uint64(0))
+	}
+	return st.rev
+}
+
+func (st *Page) bump(s *state.App) {
+	s.BumpLocal(st.ensureRev())
+}
+
+func (st *Page) isRuntimeRefreshing(id string) bool {
+	key := strings.ToLower(strings.TrimSpace(id))
+	if key == "" {
+		return false
+	}
+	return st.refreshingRuntimes[key]
+}
+
 func (st *Page) Agents() []protocol.Agent {
-	st.mu.Lock()
-	defer st.mu.Unlock()
 	return slices.Clone(st.agents)
 }
 
 func (st *Page) Templates() []protocol.AgentTemplate {
-	st.mu.Lock()
-	defer st.mu.Unlock()
 	return slices.Clone(st.templates)
 }
 
+func (st *Page) RoleFilter() string {
+	return st.roleFilter
+}
+
 func (st *Page) TemplatesOpen() bool {
-	st.mu.Lock()
-	defer st.mu.Unlock()
 	return st.templatesOpen
 }
 
 func (st *Page) ShowUnavailable() bool {
-	st.mu.Lock()
-	defer st.mu.Unlock()
 	return st.showUnavailable
 }
 
 func (st *Page) SelectedAgentID() string {
-	st.mu.Lock()
-	defer st.mu.Unlock()
 	return st.selectedAgentID
 }
 
 func (st *Page) LastActionIsErr() bool {
-	st.mu.Lock()
-	defer st.mu.Unlock()
 	return st.lastActionIsErr
 }
 
 func (st *Page) ActiveSessionFor(agentID string) string {
-	st.mu.Lock()
-	defer st.mu.Unlock()
 	return st.activeSessionByAgent[agentID]
 }
 
 func (st *Page) HighlightedAgentID() string {
-	st.mu.Lock()
-	defer st.mu.Unlock()
 	return st.highlightedAgentID
 }
 
-func (st *Page) AdoptTemplate(s *shell.Shell, tpl protocol.AgentTemplate, runtimeID string) {
+func (st *Page) AdoptTemplate(s *state.App, tpl protocol.AgentTemplate, runtimeID string) {
 	adoptAgentTemplate(s, st, tpl, runtimeID)
 }
 
-func (st *Page) DeleteByID(s *shell.Shell, id string) {
+func (st *Page) DeleteByID(s *state.App, id string) {
 	deleteAgentByID(s, st, id)
 }
 
-func syncAgentEditorLocked(st *Page, ag protocol.Agent) {
-	st.editSyncedID = ag.Id
-	st.editName.Set(ag.Name)
-	st.editCode.Set(ag.Code)
-	st.editDuty.Set(ag.Duty)
-	st.editModel.Set(ag.Model)
-	st.editWorkdir.Set(ag.Workdir)
-	st.editPersona.Set(ag.Persona)
-	st.editRuntime = ag.Runtime
-	st.editEffort = ag.Effort
-	if ag.PersonaMode != "" {
-		st.editPersonaMode = ag.PersonaMode
-	} else {
-		st.editPersonaMode = protocol.PersonaModeAppend
-	}
-	st.editEnabled = ag.Enabled
-	st.editToolsets = make(map[protocol.Toolset]bool, len(protocol.AllToolsets))
-	toolsets := ag.Toolsets
-	if len(toolsets) == 0 {
-		toolsets = protocol.ToolsetDefaultsFor(ag.Role)
-	}
-	for _, ts := range toolsets {
-		st.editToolsets[ts] = true
+func syncAgentEditor(st *Page, ag protocol.Agent) {
+	if st.editDraft != nil {
+		st.editDraft.Commit(agentEditDraftFrom(ag))
 	}
 }
 
 // LocateAgent selects agentID in the Agents page so deep-links from Channels open its config card directly.
-func (st *Page) LocateAgent(s *shell.Shell, agentID string) bool {
+func (st *Page) LocateAgent(s *state.App, agentID string) bool {
 	target := strings.TrimSpace(strings.TrimPrefix(agentID, "agent:"))
 	if target == "" {
 		return false
 	}
-	syncAgentsFromCatalog(s, st)
-	st.mu.Lock()
 	found := false
 	for _, ag := range st.agents {
 		if strings.EqualFold(ag.Id, target) || (ag.Code != "" && strings.EqualFold(ag.Code, target)) {
 			st.selectedAgentID = ag.Id
-			st.userClosedDetail = false
 			st.templatesOpen = false
 			st.confirmDeleteAgentID = ""
-			syncAgentEditorLocked(st, ag)
+			syncAgentEditor(st, ag)
 			found = true
 			break
 		}
 	}
 	if !found {
 		st.selectedAgentID = target
-		st.userClosedDetail = false
 		st.templatesOpen = false
-		st.editSyncedID = ""
+		if st.editDraft != nil {
+			st.editDraft.Commit(agentEditDraft{})
+		}
 	}
-	st.mu.Unlock()
-	if s != nil {
-		s.MarkDirty()
-	}
+	st.bump(s)
 	return true
 }
 
 func selectAgentItem(st *Page, ag protocol.Agent) {
-	st.mu.Lock()
 	if st.selectedAgentID != ag.Id {
 		st.confirmDeleteAgentID = ""
-		st.lastActionNotice = ""
-		st.lastActionIsErr = false
 	}
 	st.selectedAgentID = ag.Id
-	st.userClosedDetail = false
-	st.templatesOpen = false
-	if st.editSyncedID != ag.Id {
-		syncAgentEditorLocked(st, ag)
+	if st.editDraft == nil || st.editDraft.Base().AgentID != ag.Id {
+		syncAgentEditor(st, ag)
 	}
-	st.mu.Unlock()
 }
 
-func ensureAgentsLoaded(s *shell.Shell, st *Page, force bool) {
-	var sessSeq int64
-	if s != nil && s.Bridge != nil {
-		sessSeq = s.Bridge.Sessions().Seq
+func toggleSelectAgent(st *Page, ag protocol.Agent) {
+	if st.selectedAgentID == ag.Id {
+		st.selectedAgentID = ""
+	} else {
+		st.selectedAgentID = ag.Id
+		if st.editDraft == nil || st.editDraft.Base().AgentID != ag.Id {
+			syncAgentEditor(st, ag)
+		}
 	}
-	st.mu.Lock()
-	shouldRefreshForProbe := platform.IsAppRunning() && st.loadStatus.Loaded && !st.hasProbedModels && sessSeq != st.lastSessionsSeq
+}
+
+func ensureAgentsLoaded(s *state.App, st *Page, force bool) {
+	var sessSeq int64
+	if s != nil && s.Store != nil && s.Store.Sessions != nil {
+		sessSeq = s.Store.Sessions.Peek().Seq
+	}
+	shouldRefreshForProbe := s != nil && s.IsLiveUI() && st.loadStatus.Loaded && !st.hasProbedModels && sessSeq != st.lastSessionsSeq
 	if (st.loadStatus.Loaded && !force && !shouldRefreshForProbe) || !st.loadStatus.BeginLoad() {
-		st.mu.Unlock()
 		return
 	}
 	st.lastSessionsSeq = sessSeq
-	if platform.IsAppRunning() {
-		if len(st.runtimes) == 0 {
-			st.runtimes = state.DefaultLocalRuntimes()
-		}
+	if s != nil && s.IsLiveUI() {
 		if len(st.agents) == 0 {
 			st.agents = defaultSeededAgents()
 		}
@@ -253,133 +282,52 @@ func ensureAgentsLoaded(s *shell.Shell, st *Page, force bool) {
 			st.templates = loadEmbeddedAgentTemplates()
 		}
 	}
-	st.mu.Unlock()
 
-	work := func(ctx context.Context) {
-		fetchAgentsSync(ctx, s, st, force)
+	applyLoaded := func(loadedAgents []protocol.Agent, loadedRuntimes []protocol.RuntimeInfo, loadedTemplates []protocol.AgentTemplate) {
+		if len(loadedAgents) == 0 {
+			loadedAgents = defaultSeededAgents()
+		}
+		if len(loadedTemplates) == 0 {
+			loadedTemplates = loadEmbeddedAgentTemplates()
+		}
+		st.agents = loadedAgents
+		st.templates = loadedTemplates
+		st.runtimes = loadedRuntimes
+		st.loadStatus.Succeed("")
+		st.hasProbedModels = state.RuntimesHaveLiveModels(loadedRuntimes)
 	}
-	if s != nil {
-		s.RunBackground("agents-load", work)
-	} else {
-		work(context.Background())
-	}
-}
 
-func syncAgentsFromCatalog(s *shell.Shell, st *Page) {
-	if s == nil || s.Store == nil || s.Store.Catalog == nil {
+	if s == nil || s.Bridge == nil {
+		applyLoaded(nil, nil, nil)
 		return
 	}
-	var agRev, rtRev uint64
-	if r := s.Store.Catalog.AgentsRev(); r != nil {
-		agRev = r.Get()
-	}
-	if r := s.Store.Catalog.RuntimesRev(); r != nil {
-		rtRev = r.Get()
+
+	loadAll := func(parentCtx context.Context) ([]protocol.Agent, []protocol.RuntimeInfo, []protocol.AgentTemplate) {
+		ctx, cancel := context.WithTimeout(parentCtx, 30*time.Second)
+		defer cancel()
+		loadedAgents, _ := s.Bridge.Call(ctx, protocol.OpAgentList, protocol.NoInput{})            //ward:allow sync-ui-rpc executed on background TaskGroup goroutine in live mode
+		loadedRuntimes, _ := s.Bridge.Call(ctx, protocol.OpRuntimeList, protocol.NoInput{})        //ward:allow sync-ui-rpc executed on background TaskGroup goroutine in live mode
+		loadedTemplates, _ := s.Bridge.Call(ctx, protocol.OpAgentTemplateList, protocol.NoInput{}) //ward:allow sync-ui-rpc executed on background TaskGroup goroutine in live mode
+		return loadedAgents, loadedRuntimes, loadedTemplates
 	}
 
-	st.mu.Lock()
-	syncAg := agRev > 0 && st.lastCatalogAgentsRev != agRev
-	syncRt := rtRev > 0 && st.lastCatalogRtRev != rtRev
-	if syncAg {
-		st.lastCatalogAgentsRev = agRev
+	if s.IsLiveUI() {
+		s.Tasks().Go("agents-load", func(ctx context.Context) {
+			ag, rt, tpl := loadAll(ctx)
+			s.UpdateOnMain(func() {
+				applyLoaded(ag, rt, tpl)
+				st.bump(s)
+			})
+		})
+		return
 	}
-	if syncRt {
-		st.lastCatalogRtRev = rtRev
-	}
-	st.mu.Unlock()
 
-	if syncAg {
-		if cachedAgents, hasAgents := s.Store.Catalog.Agents(); hasAgents && len(cachedAgents) > 0 {
-			st.mu.Lock()
-			if len(st.installingAgentIDs) == 0 {
-				if len(st.agents) == 0 || len(cachedAgents) >= len(st.agents) {
-					st.agents = cachedAgents
-				} else {
-					for _, ag := range cachedAgents {
-						replaced := false
-						for i := range st.agents {
-							if st.agents[i].Id == ag.Id {
-								st.agents[i] = ag
-								replaced = true
-								break
-							}
-						}
-						if !replaced {
-							st.agents = append(st.agents, ag)
-						}
-					}
-				}
-			}
-			st.mu.Unlock()
-		}
-	}
-	if syncRt {
-		if cachedRuntimes, hasRuntimes := s.Store.Catalog.Runtimes(); hasRuntimes && len(cachedRuntimes) > 0 {
-			st.mu.Lock()
-			if len(st.runtimes) == 0 || len(cachedRuntimes) >= len(st.runtimes) {
-				st.runtimes = cachedRuntimes
-			} else {
-				for _, rt := range cachedRuntimes {
-					replaced := false
-					for i := range st.runtimes {
-						if strings.EqualFold(st.runtimes[i].Id, rt.Id) {
-							st.runtimes[i] = rt
-							replaced = true
-							break
-						}
-					}
-					if !replaced {
-						st.runtimes = append(st.runtimes, rt)
-					}
-				}
-			}
-			st.hasProbedModels = state.RuntimesHaveLiveModels(st.runtimes)
-			st.mu.Unlock()
-		}
-	}
+	ag, rt, tpl := loadAll(context.Background())
+	applyLoaded(ag, rt, tpl)
+	st.bump(s)
 }
 
-func fetchAgentsSync(parentCtx context.Context, s *shell.Shell, st *Page, force bool) {
-	ctx, cancel := context.WithTimeout(parentCtx, 30*time.Second)
-	defer cancel()
-
-	var loadedAgents []protocol.Agent
-	var loadedRuntimes []protocol.RuntimeInfo
-	if s != nil && s.Store != nil && s.Store.Catalog != nil {
-		if force {
-			loadedAgents, _ = s.Store.Catalog.RefreshAgents(ctx)
-			loadedRuntimes, _ = s.Store.Catalog.RefreshRuntimes(ctx)
-		} else {
-			loadedAgents, _ = s.Store.Catalog.LoadAgents(ctx)
-			loadedRuntimes, _ = s.Store.Catalog.LoadRuntimes(ctx)
-		}
-	} else {
-		loadedAgents, _ = shell.CallServer[[]protocol.Agent](ctx, s, protocol.EndpointAgentList, nil)
-		loadedRuntimes, _ = shell.CallServer[[]protocol.RuntimeInfo](ctx, s, protocol.EndpointRuntimeList, nil)
-	}
-	loadedTemplates, _ := shell.CallServer[[]protocol.AgentTemplate](ctx, s, protocol.EndpointAgentTemplateList, nil)
-
-	if len(loadedRuntimes) == 0 {
-		loadedRuntimes = state.DefaultLocalRuntimes()
-	}
-	if len(loadedAgents) == 0 {
-		loadedAgents = defaultSeededAgents()
-	}
-	if len(loadedTemplates) == 0 {
-		loadedTemplates = loadEmbeddedAgentTemplates()
-	}
-
-	st.mu.Lock()
-	st.agents = loadedAgents
-	st.templates = loadedTemplates
-	st.runtimes = loadedRuntimes
-	st.loadStatus.Succeed("")
-	st.hasProbedModels = state.RuntimesHaveLiveModels(loadedRuntimes)
-	st.mu.Unlock()
-}
-
-func toggleAgentEnabled(s *shell.Shell, st *Page, id string) {
-	st.mu.Lock()
+func toggleAgentEnabled(s *state.App, st *Page, id string) {
 	idx := -1
 	for i := range st.agents {
 		if st.agents[i].Id == id {
@@ -388,50 +336,44 @@ func toggleAgentEnabled(s *shell.Shell, st *Page, id string) {
 		}
 	}
 	if idx < 0 {
-		st.mu.Unlock()
 		return
 	}
 	updated := st.agents[idx]
 	updated.Enabled = !updated.Enabled
 	st.agents[idx] = updated
-	if st.editSyncedID == id {
-		st.editEnabled = updated.Enabled
-	}
-	st.mu.Unlock()
 
 	if s == nil || s.Bridge == nil {
 		return
 	}
-	shell.RequestServer(s, "agent-toggle-"+id, 10*time.Second, protocol.EndpointAgentUpdate, updated, func(got protocol.Agent, err error) {
+	s.CallOp("agents-toggle-"+id, 10*time.Second, protocol.OpAgentUpdate, updated, func(got protocol.Agent, err error) {
 		if err != nil || got.Id == "" {
 			return
 		}
-		st.mu.Lock()
 		for i := range st.agents {
 			if st.agents[i].Id == got.Id {
 				st.agents[i] = got
 				break
 			}
 		}
-		st.mu.Unlock()
-		if s.Store != nil && s.Store.Catalog != nil {
-			s.Store.Catalog.UpsertAgent(got)
-		}
-		s.MarkDirty()
+		st.bump(s)
 	})
 }
 
-func createNewAgent(s *shell.Shell, st *Page, name, duty, runtimeID string) {
-	st.mu.Lock()
+func createNewAgent(s *state.App, st *Page, roleStr, name, duty, runtimeID string) {
+	role := protocol.AgentRoleWorker
+	codePrefix := "W"
+	if roleStr == "orchestrator" {
+		role = protocol.AgentRoleOrchestrator
+		codePrefix = "O"
+	}
 	nextNum := len(st.agents) + 1
-	st.mu.Unlock()
 
 	draft := protocol.Agent{
-		Code:        fmt.Sprintf("W-%02d", nextNum),
+		Code:        fmt.Sprintf("%s-%02d", codePrefix, nextNum),
 		PersonaMode: protocol.PersonaModeAppend,
 		Look:        protocol.Look{Build: protocol.BuildBiped, Head: protocol.HeadRounded},
 		Name:        name,
-		Role:        protocol.AgentRoleWorker,
+		Role:        role,
 		Mode:        protocol.AgentExecutionModeManaged,
 		Duty:        duty,
 		Enabled:     true,
@@ -441,27 +383,70 @@ func createNewAgent(s *shell.Shell, st *Page, name, duty, runtimeID string) {
 	if s == nil || s.Bridge == nil {
 		return
 	}
-	shell.RequestServer(s, "agent-create-"+name, 10*time.Second, protocol.EndpointAgentCreate, draft, func(got protocol.Agent, err error) {
+	s.CallOp("agents-create-"+name, 10*time.Second, protocol.OpAgentCreate, draft, func(got protocol.Agent, err error) {
 		if err != nil || got.Id == "" {
 			s.NotifyError(locales.AgentsCreateFailed(), err)
 			return
 		}
-		st.mu.Lock()
 		st.agents = append(st.agents, got)
 		st.highlightedAgentID = got.Id
-		st.createOpen = false
-		st.mu.Unlock()
-		if s.Store != nil && s.Store.Catalog != nil {
-			s.Store.Catalog.UpsertAgent(got)
-		}
+		st.createRole = ""
 		st.createName.Set("")
 		st.createDuty.Set("")
-		s.MarkDirty()
+		st.bump(s)
 	})
 }
 
-func adoptAgentTemplate(s *shell.Shell, st *Page, tpl protocol.AgentTemplate, runtimeID string) {
+func adoptAgentTemplate(s *state.App, st *Page, tpl protocol.AgentTemplate, runtimeID string) {
 	st.adoptTemplateOptimistic(s, tpl, runtimeID)
+}
+
+func mergeSessionAgents(s *state.App, existing []protocol.Agent) []protocol.Agent {
+	if s == nil || s.Store == nil || s.Store.Sessions == nil {
+		return existing
+	}
+	sessionsSlice := s.Store.Sessions.Get()
+	if len(sessionsSlice.Sessions) == 0 {
+		return existing
+	}
+	seenID := make(map[string]bool, len(existing))
+	seenName := make(map[string]bool, len(existing))
+	for _, ag := range existing {
+		seenID[ag.Id] = true
+		seenName[strings.ToLower(ag.Name)] = true
+	}
+	out := existing
+	for _, sess := range sessionsSlice.Sessions {
+		if sess.FreeUser || strings.TrimSpace(sess.Name) == "" {
+			continue
+		}
+		id := sess.Id
+		if sess.Profile != nil && *sess.Profile != "" {
+			id = *sess.Profile
+		}
+		if seenID[id] || seenName[strings.ToLower(sess.Name)] {
+			continue
+		}
+		seenID[id] = true
+		seenName[strings.ToLower(sess.Name)] = true
+		role := protocol.AgentRoleWorker
+		code := fmt.Sprintf("W-%02d", len(out)+1)
+		if sess.Orchestrator {
+			role = protocol.AgentRoleOrchestrator
+			code = fmt.Sprintf("O-%02d", len(out)+1)
+		}
+		out = append(out, protocol.Agent{
+			Id:      id,
+			Code:    code,
+			Name:    sess.Name,
+			Role:    role,
+			Mode:    protocol.AgentExecutionModeManaged,
+			Duty:    sess.Brief,
+			Enabled: true,
+			Runtime: sess.Runtime,
+		})
+	}
+	return out
 }
 
 func filterAgentsByQuery(list []protocol.Agent, runtimes map[string]protocol.RuntimeInfo, needle string) []protocol.Agent {
@@ -471,28 +456,34 @@ func filterAgentsByQuery(list []protocol.Agent, runtimes map[string]protocol.Run
 	out := make([]protocol.Agent, 0, len(list))
 	for _, ag := range list {
 		rtLabel := runtimes[ag.Runtime].Preset.Label
-		hay := strings.Join([]string{
+		hay := strings.ToLower(strings.Join([]string{
 			ag.Code, ag.Name, ag.Duty, ag.Runtime, rtLabel, ag.Model, strings.Join(ag.Tags, " "),
-		}, " ")
-		if strings.Contains(strings.ToLower(hay), needle) || pinyin.Match(hay, needle) {
+		}, " "))
+		if strings.Contains(hay, needle) {
 			out = append(out, ag)
 		}
 	}
 	return out
 }
 
-func filterTemplatesByQuery(list []protocol.AgentTemplate, needle string) []protocol.AgentTemplate {
+func filterTemplatesByRoleAndQuery(list []protocol.AgentTemplate, roleFilter, needle string) []protocol.AgentTemplate {
 	out := make([]protocol.AgentTemplate, 0, len(list))
 	for _, tpl := range list {
+		if roleFilter == "orchestrator" && tpl.Role != protocol.AgentRoleOrchestrator {
+			continue
+		}
+		if roleFilter == "worker" && tpl.Role == protocol.AgentRoleOrchestrator {
+			continue
+		}
 		if needle != "" {
 			styleTxt := ""
 			if tpl.Style != nil {
 				styleTxt = *tpl.Style
 			}
-			hay := strings.Join([]string{
+			hay := strings.ToLower(strings.Join([]string{
 				tpl.Id, tpl.Name, tpl.Duty, styleTxt, tpl.Runtime, strings.Join(tpl.Tags, " "),
-			}, " ")
-			if !strings.Contains(strings.ToLower(hay), needle) && !pinyin.Match(hay, needle) {
+			}, " "))
+			if !strings.Contains(hay, needle) {
 				continue
 			}
 		}
@@ -504,6 +495,9 @@ func filterTemplatesByQuery(list []protocol.AgentTemplate, needle string) []prot
 func templateCategoryOf(tpl protocol.AgentTemplate) protocol.TemplateCategory {
 	if tpl.Category != nil && *tpl.Category != "" {
 		return *tpl.Category
+	}
+	if tpl.Role == protocol.AgentRoleOrchestrator {
+		return protocol.TemplateCategoryOrchestration
 	}
 	return protocol.TemplateCategoryEngineering
 }
@@ -542,19 +536,19 @@ func loadEmbeddedAgentTemplates() []protocol.AgentTemplate {
 func defaultSeededAgents() []protocol.Agent {
 	return []protocol.Agent{
 		{
-			Id:      "worker-vivian",
-			Code:    "W-01",
-			Name:    "Vivian",
-			Role:    protocol.AgentRoleWorker,
+			Id:      "orchestrator",
+			Code:    "O-01",
+			Name:    "全能主助手",
+			Role:    protocol.AgentRoleOrchestrator,
 			Mode:    protocol.AgentExecutionModeManaged,
-			Duty:    "VibeValley 内置自研编码队友，擅长理解目标、拆解任务并端到端实现",
+			Duty:    locales.AgentsUnderstandsGoalsPlansWork(),
 			Enabled: true,
-			Runtime: "vivian",
+			Runtime: "claude",
 			Look:    protocol.Look{Avatar: new("avatar-orchestrator")},
 		},
 		{
 			Id:      "worker-claude",
-			Code:    "W-02",
+			Code:    "W-01",
 			Name:    "Claude Code",
 			Role:    protocol.AgentRoleWorker,
 			Mode:    protocol.AgentExecutionModeManaged,
@@ -565,7 +559,7 @@ func defaultSeededAgents() []protocol.Agent {
 		},
 		{
 			Id:      "worker-codex",
-			Code:    "W-03",
+			Code:    "W-02",
 			Name:    "Codex",
 			Role:    protocol.AgentRoleWorker,
 			Mode:    protocol.AgentExecutionModeManaged,
@@ -576,7 +570,7 @@ func defaultSeededAgents() []protocol.Agent {
 		},
 		{
 			Id:      "worker-opencode",
-			Code:    "W-04",
+			Code:    "W-03",
 			Name:    "opencode",
 			Role:    protocol.AgentRoleWorker,
 			Mode:    protocol.AgentExecutionModeManaged,
@@ -586,8 +580,19 @@ func defaultSeededAgents() []protocol.Agent {
 			Look:    protocol.Look{Avatar: new("avatar-fullstack")},
 		},
 		{
+			Id:      "worker-vivian",
+			Code:    "W-07",
+			Name:    "Vivian",
+			Role:    protocol.AgentRoleWorker,
+			Mode:    protocol.AgentExecutionModeManaged,
+			Duty:    "Vivian 是 VibeValley 内置编码队友，默认使用「主力对话（Primary Chat）」配置的模型商与模型。",
+			Enabled: true,
+			Runtime: "vivian",
+			Look:    protocol.Look{Avatar: new("avatar-designer")},
+		},
+		{
 			Id:      "worker-grok",
-			Code:    "W-05",
+			Code:    "W-10",
 			Name:    "Grok",
 			Role:    protocol.AgentRoleWorker,
 			Mode:    protocol.AgentExecutionModeManaged,
@@ -598,18 +603,18 @@ func defaultSeededAgents() []protocol.Agent {
 		},
 		{
 			Id:      "worker-kimi",
-			Code:    "W-06",
+			Code:    "W-11",
 			Name:    "Kimi",
 			Role:    protocol.AgentRoleWorker,
 			Mode:    protocol.AgentExecutionModeManaged,
-			Duty:    "Moonshot 的 kimi CLI，走 KAP WebSocket。",
+			Duty:    "Moonshot 的 kimi CLI，走 ACP。",
 			Enabled: true,
 			Runtime: "kimi",
 			Look:    protocol.Look{Avatar: new("avatar-frontend")},
 		},
 		{
 			Id:      "worker-dsh",
-			Code:    "W-07",
+			Code:    "W-13",
 			Name:    "DeepSeek Harness",
 			Role:    protocol.AgentRoleWorker,
 			Mode:    protocol.AgentExecutionModeManaged,
@@ -620,7 +625,7 @@ func defaultSeededAgents() []protocol.Agent {
 		},
 		{
 			Id:      "worker-antigravity",
-			Code:    "W-08",
+			Code:    "W-12",
 			Name:    "Antigravity",
 			Role:    protocol.AgentRoleWorker,
 			Mode:    protocol.AgentExecutionModeManaged,

@@ -9,13 +9,13 @@ import (
 
 	myui "github.com/egoist/mygo/ui"
 	bizboard "vibevalley.dev/vibevalley/gui/components/board"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
 
-func boardWorkflowScreen(t *testing.T, sh *shell.Shell) (*myui.Tester, func(string)) {
+func boardWorkflowScreen(t *testing.T, sh *state.App) (*myui.Tester, func(string)) {
 	t.Helper()
 	original := sh.Locale
 	sh.SetLocale(protocol.LocaleZh)
@@ -35,13 +35,13 @@ func boardWorkflowScreen(t *testing.T, sh *shell.Shell) (*myui.Tester, func(stri
 }
 
 func TestBoardEmptyStartActions(t *testing.T) {
-	pg, sh, stub := newTestBoardHarness(t)
+	_, sh, stub := newTestBoardHarness(t)
 	opened := 0
-	pg.OnOpenProject = func(*shell.Shell) { opened++ }
+	sh.Port.OpenLocalProject = func() { opened++ }
 	sh.Bridge.ApplyBundle(protocol.SliceMaskBoard, protocol.SliceBundle{Seq: 2, Board: protocol.BoardSlice{Seq: 2}})
 	var draft protocol.IssueRequest
 	stub.callFn = func(op string, payload json.RawMessage) (bridge.CallReply, error) {
-		if op == protocol.EndpointIssueCreate.Op() {
+		if op == protocol.OpIssueCreate.Op() {
 			if err := json.Unmarshal(payload, &draft); err != nil {
 				t.Error(err)
 			}
@@ -51,8 +51,8 @@ func TestBoardEmptyStartActions(t *testing.T) {
 	}
 	tt, click := boardWorkflowScreen(t, sh)
 	click(locales.BoardOpenProject())
-	if opened != 1 || sh.Route != shell.RouteBoard {
-		t.Fatalf("expected open project request without leaving the board, got %d, %s", opened, sh.Route)
+	if opened != 1 || sh.CurrentRoute() != state.RouteBoard {
+		t.Fatalf("expected open project request without leaving the board, got %d, %s", opened, sh.CurrentRoute())
 	}
 	click(locales.BoardWriteFirstIssue())
 	if _, ok := tt.Find("board-start"); ok {
@@ -126,7 +126,7 @@ func TestCreateIssueRetryPreservesDraft(t *testing.T) {
 	_, sh, stub := newTestBoardHarness(t)
 	var requests []protocol.IssueRequest
 	stub.callFn = func(op string, payload json.RawMessage) (bridge.CallReply, error) {
-		if op != protocol.EndpointIssueCreate.Op() {
+		if op != protocol.OpIssueCreate.Op() {
 			return bridge.CallReply{}, nil
 		}
 		var req protocol.IssueRequest
@@ -209,7 +209,7 @@ func TestDetailStatusMenuNumberAndAttachmentDestination(t *testing.T) {
 			defer stub.mu.Unlock()
 			moves := 0
 			for _, call := range stub.log {
-				if call.Op != protocol.EndpointIssueStatusUpdate.Op() {
+				if call.Op != protocol.OpIssueStatusUpdate.Op() {
 					continue
 				}
 				moves++
@@ -226,7 +226,7 @@ func TestDetailStatusMenuNumberAndAttachmentDestination(t *testing.T) {
 }
 
 func TestReviewSummaryDistinguishesProgressAndEvidence(t *testing.T) {
-	pg, sh, _ := newTestBoardHarness(t)
+	_, sh, _ := newTestBoardHarness(t)
 	defer sh.SetLocale(sh.Locale)
 	sh.SetLocale(protocol.LocaleZh)
 	iss := protocol.NewIssue("iss-4", 104, "Review", 100)
@@ -248,7 +248,7 @@ func TestReviewSummaryDistinguishesProgressAndEvidence(t *testing.T) {
 	iss.Stage.Lead = protocol.Ptr(protocol.IssueActComplete)
 	iss.PullRequest.Url = "https://example.test/pr/12"
 	var opened string
-	pg.OnOpenMarkdownLink = func(_ *shell.Shell, url string) { opened = url }
+	sh.Port.OpenMarkdownLink = func(url string) { opened = url }
 	sh.Bridge.ApplyBundle(protocol.SliceMaskBoard, protocol.SliceBundle{Seq: 2, Board: protocol.BoardSlice{Seq: 2, Issues: []protocol.Issue{iss}}})
 	tt, click := boardWorkflowScreen(t, sh)
 	click("#104 Review")

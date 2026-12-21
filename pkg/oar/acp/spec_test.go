@@ -360,19 +360,17 @@ for raw in sys.stdin:
 	}
 
 	var gotText string
-	var gotTextSb363 strings.Builder
 	for {
 		ev := waitEvent(t, evCh, 5*time.Second, func(e core.Event) bool {
 			return e.Kind.Type == core.EventTextDelta || e.Kind.Type == core.EventTurnFinished
 		})
 		if ev.Kind.Type == core.EventTextDelta {
-			gotTextSb363.WriteString(ev.Kind.Text)
+			gotText += ev.Kind.Text
 		}
 		if ev.Kind.Type == core.EventTurnFinished {
 			break
 		}
 	}
-	gotText += gotTextSb363.String()
 	if gotText != "dsh:read-only:allow-once" {
 		t.Fatalf("expected DSH_PERMISSION_MODE=read-only and allow-once, got %q", gotText)
 	}

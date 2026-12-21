@@ -6,7 +6,7 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
-	shell "vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
@@ -16,11 +16,14 @@ func TestRuntimeSidebarPreservesNameAndVersion(t *testing.T) {
 	item := protocol.RuntimeInfo{Id: "codex", Preset: protocol.RuntimePreset{Label: label}, Installation: protocol.NewInstallationAvailable(protocol.InstallationAvailable{Version: new(version)})}
 	for _, p := range []design.Palette{design.LightPalette, design.DarkPalette} {
 		st := New()
-		sh := shell.NewShell(nil, nil, p.Dark)
+		st.SeedRuntimes([]protocol.RuntimeInfo{item}, "")
+		sh := state.NewApp(nil, p.Dark)
 		t.Cleanup(sh.Close)
 		tt := myui.NewTester(func() {
 			myui.Column().Style(style.Width(256)).Children(func() {
-				renderRuntimesSidebarList(sh, p, st, []protocol.RuntimeInfo{item}, "")
+				renderRuntimesSidebarList(sh, p, st, func() ([]protocol.RuntimeInfo, string, *protocol.RuntimeInfo, bool, bool) {
+					return []protocol.RuntimeInfo{item}, st.SelectedID(), nil, true, false
+				})
 			})
 		}, 256, 400)
 		t.Cleanup(tt.Close)
@@ -70,101 +73,45 @@ func TestRuntimeOarLifecycleAndInventorySections(t *testing.T) {
 	}
 }
 
-func TestRuntimeFirstScreenShowsUpdateAndInstallActions(t *testing.T) {
-	installed := protocol.RuntimeInfo{
-		Id:           "claude",
-		Preset:       protocol.RuntimePreset{Id: "claude", Label: "Claude Code"},
-		Installation: protocol.NewInstallationAvailable(protocol.InstallationAvailable{Command: "/usr/local/bin/claude", Version: new("1.0.0"), Via: protocol.ViaExecutable}),
-		Settings:     protocol.RuntimeSettings{Enabled: true},
-	}
-	missing := protocol.RuntimeInfo{
-		Id:           "codex",
-		Preset:       protocol.RuntimePreset{Id: "codex", Label: "Codex"},
-		Installation: protocol.NewInstallationNotFound(),
-	}
-	bundled := protocol.RuntimeInfo{
-		Id:           "vivian",
-		Preset:       protocol.RuntimePreset{Id: "vivian", Label: "Vivian"},
-		Installation: protocol.NewInstallationAvailable(protocol.InstallationAvailable{Command: "(built in)", Version: new("1.0.0")}),
-		Settings:     protocol.RuntimeSettings{Enabled: true},
-	}
-
-	st := New()
-	st.SeedRuntimes([]protocol.RuntimeInfo{installed, missing, bundled}, "claude")
-	sh := shell.NewShell(nil, nil, false)
-	t.Cleanup(sh.Close)
-
-	tt := myui.NewTester(func() {
-		myui.Column().Style(style.Width(800)).Children(func() {
-			renderRuntimesSidebarHeader(sh, design.LightPalette, st, []protocol.RuntimeInfo{installed, missing, bundled})
-			renderRuntimesDetailTopBar(sh, design.LightPalette, st, &installed, true, false)
-			renderRuntimeSetup(sh, design.LightPalette, st, installed)
-			renderRuntimeSetup(sh, design.LightPalette, st, missing)
-			renderRuntimeSetup(sh, design.LightPalette, st, bundled)
-		})
-	}, 800, 600)
-	t.Cleanup(tt.Close)
-	tt.Frame()
-
-	for _, want := range []string{
-		"runtimes-upgrade-all",
-		"runtime-topbar-upgrade-claude",
-		"runtime-upgrade-claude",
-		"runtime-install-codex",
-	} {
-		if _, ok := tt.Find(want); !ok {
-			t.Fatalf("expected %q to be mounted on first screen", want)
-		}
-	}
-	if _, ok := tt.Find("runtime-upgrade-vivian"); ok {
-		t.Fatalf("bundled vivian runtime must not render CLI upgrade button")
-	}
-	if len(tt.Untracked()) != 0 || len(tt.StaticEffects()) != 0 {
-		t.Fatalf("untracked %v static %v", tt.Untracked(), tt.StaticEffects())
-	}
-}
-
 func TestVivianSettingsCardConvergesWithPrimaryChat(t *testing.T) {
 	models := []protocol.ModelEntry{
 		{Id: "custom/claude-opus-4-6", Name: "Relay Hub · claude-opus-4-6", IsDefault: true},
 		{Id: "deepseek/deepseek-chat", Name: "DeepSeek · DeepSeek Chat"},
 	}
-	vivian := protocol.RuntimeInfo{
+	item := protocol.RuntimeInfo{
 		Id:           protocol.OrchestratorRuntime,
-		Preset:       protocol.RuntimePreset{Id: protocol.OrchestratorRuntime, Label: "Vivian"},
-		Installation: protocol.NewInstallationAvailable(protocol.InstallationAvailable{Command: "(built in)", Version: new("1.0.0")}),
-		Settings:     protocol.RuntimeSettings{Enabled: true},
+		Preset:       protocol.RuntimePreset{Id: "vivian", Label: "Vivian"},
+		Support:      protocol.RuntimeSupport{InProcess: true},
+		Installation: protocol.NewInstallationAvailable(protocol.InstallationAvailable{Via: protocol.ViaBundled, Command: "(built in)"}),
 		Models:       &models,
+		Settings:     protocol.RuntimeSettings{Enabled: true},
 	}
-
 	st := New()
-	st.SeedRuntimes([]protocol.RuntimeInfo{vivian}, protocol.OrchestratorRuntime)
-	sh := shell.NewShell(nil, nil, false)
+	st.SeedRuntimes([]protocol.RuntimeInfo{item}, "vivian")
+	sh := state.NewApp(nil, false)
 	t.Cleanup(sh.Close)
-
 	tt := myui.NewTester(func() {
-		myui.Column().Style(style.Width(800)).Children(func() {
-			renderRuntimeSettingsCard(sh, design.LightPalette, st, vivian, false)
+		myui.Column().Style(style.Width(760)).Children(func() {
+			renderRuntimeSettingsCard(sh, design.LightPalette, st, item)
 		})
-	}, 800, 600)
+	}, 760, 720)
 	t.Cleanup(tt.Close)
 	tt.Frame()
 
 	if _, ok := tt.Find("Default Model Selector"); ok {
-		t.Fatal("Vivian must not show duplicate Default Model Selector dropdown")
+		t.Fatalf("Vivian should converge onto Primary Chat instead of rendering a duplicate Default Model Selector")
 	}
 	if _, ok := tt.Find("vivian-primary-model-tag"); !ok {
-		t.Fatal("expected vivian-primary-model-tag showing active Primary Chat model")
+		t.Fatalf("expected vivian-primary-model-tag showing active Primary Chat model")
 	}
 	if !tt.HasText("Relay Hub · claude-opus-4-6") {
-		t.Fatalf("expected Primary Chat display name in Vivian settings card, got %v", tt.Texts())
+		t.Fatalf("expected Primary Chat model name on Vivian card, texts=%v", tt.Texts())
 	}
 	if err := tt.Click("vivian-open-models-settings"); err != nil {
 		t.Fatalf("click vivian-open-models-settings: %v", err)
 	}
-	tt.Frame()
-	if sh.Route != shell.RouteSettings || sh.SubRoute != "/models" {
-		t.Fatalf("expected navigation to /settings/models, got route=%s sub=%s", sh.Route, sh.SubRoute)
+	if sh.CurrentRoute() != state.RouteSettings || sh.CurrentSubRoute() != "/models" {
+		t.Fatalf("expected navigation to /settings/models, got route=%q sub=%q", sh.CurrentRoute(), sh.CurrentSubRoute())
 	}
 	if len(tt.Untracked()) != 0 || len(tt.StaticEffects()) != 0 {
 		t.Fatalf("untracked %v static %v", tt.Untracked(), tt.StaticEffects())

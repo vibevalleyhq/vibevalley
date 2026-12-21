@@ -3,7 +3,6 @@ package vdp
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -89,7 +88,6 @@ type VdpVersionInfo struct {
 // VDP JSON-RPC 2.0 error codes.
 const (
 	VdpErrParseError     int32 = -32700
-	VdpErrInvalidRequest int32 = -32600
 	VdpErrMethodNotFound int32 = -32601
 	VdpErrInvalidParams  int32 = -32602
 	VdpErrInternalError  int32 = -32603
@@ -98,7 +96,7 @@ const (
 	VdpErrUnauthorized   int32 = -32002
 )
 
-// VdpError is a structured JSON-RPC 2.0 error returned in a VdpResponse.
+// VdpError is a structured JSON-RPC 2.0 error returned by the VDP HTTP gate.
 type VdpError struct {
 	Code    int32            `json:"code"`
 	Message string           `json:"message"`
@@ -109,21 +107,12 @@ func NewVdpError(code int32, message string) *VdpError {
 	return &VdpError{Code: code, Message: message}
 }
 
-func (e *VdpError) WithData(data json.RawMessage) *VdpError {
-	cp := append(json.RawMessage(nil), data...)
-	e.Data = &cp
-	return e
-}
-
-func VdpParseError(message string) *VdpError     { return NewVdpError(VdpErrParseError, message) }
-func VdpInvalidRequest(message string) *VdpError { return NewVdpError(VdpErrInvalidRequest, message) }
+func VdpParseError(message string) *VdpError { return NewVdpError(VdpErrParseError, message) }
 func VdpMethodNotFound(method string) *VdpError {
-	return NewVdpError(VdpErrMethodNotFound, "unknown VDP method: "+method)
+	return NewVdpError(VdpErrMethodNotFound, fmt.Sprintf("unknown VDP method: %s", method))
 }
 func VdpInvalidParams(message string) *VdpError { return NewVdpError(VdpErrInvalidParams, message) }
 func VdpInternalError(message string) *VdpError { return NewVdpError(VdpErrInternalError, message) }
-func VdpUnavailable(message string) *VdpError   { return NewVdpError(VdpErrUnavailable, message) }
-func VdpTimeout(message string) *VdpError       { return NewVdpError(VdpErrTimeout, message) }
 func VdpUnauthorized(message string) *VdpError  { return NewVdpError(VdpErrUnauthorized, message) }
 
 func (e *VdpError) Error() string {
@@ -154,10 +143,6 @@ func (r VdpRequest) MarshalJSON() ([]byte, error) {
 	})
 }
 
-func NewVdpRequest(id uint64, method string, params json.RawMessage) VdpRequest {
-	return VdpRequest{ID: id, Method: method, Params: params}
-}
-
 func VdpRequestFromCommand(id uint64, cmd VdpCommand) (VdpRequest, error) {
 	params, err := cmd.ToParams()
 	if err != nil {
@@ -174,39 +159,9 @@ func (r VdpRequest) DecodeCommand() (VdpCommand, *VdpError) {
 	return VdpCommandFromWire(r.Method, r.Params)
 }
 
-// VdpResponse is a host-to-client JSON-RPC 2.0 response frame.
-type VdpResponse struct {
-	ID     uint64           `json:"id"`
-	Result *json.RawMessage `json:"result,omitempty"`
-	Error  *VdpError        `json:"error,omitempty"`
-}
-
-func VdpResponseOK(id uint64, result json.RawMessage) VdpResponse {
-	cp := append(json.RawMessage(nil), result...)
-	return VdpResponse{ID: id, Result: &cp}
-}
-
-func VdpResponseErr(id uint64, err VdpError) VdpResponse {
-	return VdpResponse{ID: id, Error: &err}
-}
-
-func (r VdpResponse) IntoResult() (json.RawMessage, *VdpError) {
-	if r.Error != nil {
-		return nil, r.Error
-	}
-	if r.Result == nil {
-		return json.RawMessage("null"), nil
-	}
-	return *r.Result, nil
-}
-
 // ---------------------------------------------------------------------------
 // Converged domain command parameters
 // ---------------------------------------------------------------------------
-
-type VdpAckResult struct {
-	Ok bool `json:"ok"`
-}
 
 type VdpShellNavigateParams struct {
 	Route string `json:"route"`
@@ -220,7 +175,7 @@ func (p *VdpShellNavigateParams) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	if raw.Route == nil {
-		return errors.New("VdpShellNavigateParams: missing required field route")
+		return fmt.Errorf("VdpShellNavigateParams: missing required field route")
 	}
 	p.Route = *raw.Route
 	return nil
@@ -270,7 +225,7 @@ func (p *VdpShellSendTerminalInputParams) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	if raw.Text == nil {
-		return errors.New("VdpShellSendTerminalInputParams: missing required field text")
+		return fmt.Errorf("VdpShellSendTerminalInputParams: missing required field text")
 	}
 	p.Text = *raw.Text
 	p.Enter = raw.Enter
@@ -304,7 +259,7 @@ func (p *VdpServerSliceParams) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	if raw.Name == nil {
-		return errors.New("VdpServerSliceParams: missing required field name")
+		return fmt.Errorf("VdpServerSliceParams: missing required field name")
 	}
 	p.Name = *raw.Name
 	return nil
@@ -324,7 +279,7 @@ func (p *VdpServerInvokeParams) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	if raw.Method == nil {
-		return errors.New("VdpServerInvokeParams: missing required field method")
+		return fmt.Errorf("VdpServerInvokeParams: missing required field method")
 	}
 	p.Method = *raw.Method
 	p.Params = raw.Params
@@ -501,7 +456,7 @@ func decodeVdpParams(method string, raw json.RawMessage, dst any) *VdpError {
 func unmarshalStrictObject(data []byte, dst any) error {
 	trimmed := bytes.TrimSpace(data)
 	if len(trimmed) == 0 || trimmed[0] != '{' {
-		return errors.New("expected JSON object")
+		return fmt.Errorf("expected JSON object")
 	}
 	dec := json.NewDecoder(bytes.NewReader(trimmed))
 	dec.DisallowUnknownFields()
@@ -509,7 +464,7 @@ func unmarshalStrictObject(data []byte, dst any) error {
 		return err
 	}
 	if err := dec.Decode(&struct{}{}); err != io.EOF {
-		return errors.New("unexpected trailing JSON data")
+		return fmt.Errorf("unexpected trailing JSON data")
 	}
 	return nil
 }

@@ -50,24 +50,12 @@ func (t HostMcpTransport) Equal(other HostMcpTransport) bool {
 	}
 	switch t.Type {
 	case HostTransportStdio:
-		return t.Command == other.Command && slices.Equal(t.Args, other.Args) && mapsEqual(t.Env, other.Env)
+		return t.Command == other.Command && slices.Equal(t.Args, other.Args) && maps.Equal(t.Env, other.Env)
 	case HostTransportStreamableHTTP:
-		return t.URL == other.URL && t.Stateless == other.Stateless && mapsEqual(t.Headers, other.Headers)
+		return t.URL == other.URL && t.Stateless == other.Stateless && maps.Equal(t.Headers, other.Headers)
 	default:
 		return true
 	}
-}
-
-func mapsEqual(a, b map[string]string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for k, v := range a {
-		if bv, ok := b[k]; !ok || bv != v {
-			return false
-		}
-	}
-	return true
 }
 
 // HostMcpConfig is a named host MCP entry (supports both stdio and HTTP).
@@ -94,7 +82,6 @@ func (h McpHostId) spec() *hostSpec {
 
 func (h McpHostId) String() string               { return h.spec().slug }
 func (h McpHostId) Label() string                { return h.spec().label }
-func (h McpHostId) RuntimeID() (string, bool)    { s := h.spec().runtimeID; return s, s != "" }
 func (h McpHostId) ProjectConfigRelPath() string { return h.spec().projConfigRel }
 func (h McpHostId) ProjectConfigPath(repoRoot string) string {
 	return filepath.Join(repoRoot, filepath.FromSlash(h.spec().projConfigRel))
@@ -310,7 +297,7 @@ func compareHostTransport(current HostMcpTransport, desired *HostMcpTransport) M
 				Reason:  fmt.Sprintf("args differ: configured `%v`, expected `%v`", current.Args, desired.Args),
 			}
 		}
-		if !mapsEqual(current.Env, desired.Env) {
+		if !maps.Equal(current.Env, desired.Env) {
 			return McpInstallState{
 				Kind:    McpStateOutdated,
 				Current: &cur,
@@ -424,15 +411,6 @@ func (s mcpConfigStore) probeReport(host McpHostId, desired *HostMcpConfig) McpH
 	return buildMcpHostReport(host, installed, &p, compareHostTransport(cur, &desired.Transport))
 }
 
-func (s mcpConfigStore) listReports(desired *mcp.McpServerConfig) []McpHostReport {
-	d := HostMcpConfigFromServerConfig(desired)
-	out := make([]McpHostReport, 0, len(AllMcpHostIds))
-	for _, h := range AllMcpHostIds {
-		out = append(out, s.probeReport(h, &d))
-	}
-	return out
-}
-
 func (s mcpConfigStore) install(host McpHostId, cfg *mcp.McpServerConfig, gitExclude bool) (McpHostReport, error) {
 	hostCfg := HostMcpConfigFromServerConfig(cfg)
 	cfgPath, ok := s.configPath(host)
@@ -543,59 +521,6 @@ func removeServerAt(configPath string, host McpHostId, serverName string) error 
 
 // ---- Public User-Scope API --------------------------------------------------
 
-func ListMcpHosts(desired *mcp.McpServerConfig) []McpHostReport {
-	out := make([]McpHostReport, 0, len(AllMcpHostIds))
-	for _, h := range AllMcpHostIds {
-		out = append(out, McpStatus(h, desired))
-	}
-	return out
-}
-
-func McpStatus(host McpHostId, desired *mcp.McpServerConfig) McpHostReport {
-	home, ok := currentHomeDir()
-	if !ok {
-		return buildMcpHostReport(host, false, nil, McpInstallState{
-			Kind:   McpStateUnsupported,
-			Reason: "HOME directory is not set",
-		})
-	}
-	d := HostMcpConfigFromServerConfig(desired)
-	return userMcpStore(home, true).probeReport(host, &d)
-}
-
-func ListMcpHostsIn(homeDir string, desired *mcp.McpServerConfig) []McpHostReport {
-	return userMcpStore(homeDir, false).listReports(desired)
-}
-
-func McpStatusIn(homeDir string, host McpHostId, desired *mcp.McpServerConfig) McpHostReport {
-	d := HostMcpConfigFromServerConfig(desired)
-	return userMcpStore(homeDir, false).probeReport(host, &d)
-}
-
-func InstallMcpHost(host McpHostId, cfg *mcp.McpServerConfig) (McpHostReport, error) {
-	home, err := requireHomeDir(host)
-	if err != nil {
-		return McpHostReport{}, err
-	}
-	return userMcpStore(home, true).install(host, cfg, false)
-}
-
-func InstallMcpHostIn(homeDir string, host McpHostId, cfg *mcp.McpServerConfig) (McpHostReport, error) {
-	return userMcpStore(homeDir, false).install(host, cfg, false)
-}
-
-func UninstallMcpHost(host McpHostId, serverName string) (McpHostReport, error) {
-	home, err := requireHomeDir(host)
-	if err != nil {
-		return McpHostReport{}, err
-	}
-	return userMcpStore(home, true).uninstall(host, serverName)
-}
-
-func UninstallMcpHostIn(homeDir string, host McpHostId, serverName string) (McpHostReport, error) {
-	return userMcpStore(homeDir, false).uninstall(host, serverName)
-}
-
 func ListHostMcpServers(host McpHostId) ([]HostMcpServer, error) {
 	home, err := requireHomeDir(host)
 	if err != nil {
@@ -614,16 +539,6 @@ func HostMcpConfigPath(host McpHostId) (string, bool) {
 
 func ListHostMcpServersIn(homeDir string, host McpHostId) ([]HostMcpServer, error) {
 	return userMcpStore(homeDir, false).listServers(host)
-}
-
-func UpsertHostMcpServer(host McpHostId, previousName *string, cfg *mcp.McpServerConfig, enabled bool) (HostMcpServer, error) {
-	hc := HostMcpConfigFromServerConfig(cfg)
-	return UpsertHostMcpEntry(host, previousName, &hc, enabled)
-}
-
-func UpsertHostMcpServerIn(homeDir string, host McpHostId, previousName *string, cfg *mcp.McpServerConfig, enabled bool) (HostMcpServer, error) {
-	hc := HostMcpConfigFromServerConfig(cfg)
-	return userMcpStore(homeDir, false).upsert(host, previousName, &hc, enabled)
 }
 
 func UpsertHostMcpEntry(host McpHostId, previousName *string, cfg *HostMcpConfig, enabled bool) (HostMcpServer, error) {
@@ -674,341 +589,4 @@ func RenderMcpSnippet(host McpHostId, cfg *mcp.McpServerConfig) string {
 	}
 	b, _ := json.MarshalIndent(root, "", "  ")
 	return string(b)
-}
-
-// McpHostId identifies a coding agent host OAR can probe and configure.
-type McpHostId string
-
-const (
-	McpHostAntigravity McpHostId = "antigravity"
-	McpHostClaude      McpHostId = "claude"
-	McpHostCodex       McpHostId = "codex"
-	McpHostCursor      McpHostId = "cursor"
-	McpHostPi          McpHostId = "pi"
-)
-
-// AllMcpHostIds lists all supported MCP host identifiers in canonical order.
-var AllMcpHostIds = []McpHostId{
-	McpHostAntigravity,
-	McpHostClaude,
-	McpHostCodex,
-	McpHostCursor,
-	McpHostPi,
-}
-
-type hostFormatKind uint8
-
-const (
-	hostFormatJSON hostFormatKind = iota + 1
-	hostFormatTOML
-)
-
-type hostSpec struct {
-	id              McpHostId
-	slug            string
-	aliases         []string
-	label           string
-	runtimeID       string
-	userConfigRel   string
-	projConfigRel   string
-	homeMarkers     []string
-	systemApp       string
-	systemBinary    string
-	format          hostFormatKind
-	urlKey          string
-	httpType        string
-	hasRootDisabled bool
-	useEnabledField bool
-}
-
-var mcpHostSpecs = []hostSpec{
-	{
-		id:            McpHostAntigravity,
-		slug:          "antigravity",
-		aliases:       []string{"agy", "acp:antigravity"},
-		label:         "Antigravity",
-		runtimeID:     "antigravity",
-		userConfigRel: ".gemini/config/mcp_config.json",
-		projConfigRel: ".gemini/settings.json",
-		homeMarkers:   []string{".gemini/antigravity-cli", ".gemini/config/mcp_config.json"},
-		format:        hostFormatJSON,
-		urlKey:        "httpUrl",
-	},
-	{
-		id:              McpHostClaude,
-		slug:            "claude",
-		aliases:         []string{"claude-code", "claudecode"},
-		label:           "Claude Code",
-		runtimeID:       "claude",
-		userConfigRel:   ".claude.json",
-		projConfigRel:   ".mcp.json",
-		homeMarkers:     []string{".claude", ".claude.json"},
-		format:          hostFormatJSON,
-		urlKey:          "url",
-		httpType:        "http",
-		hasRootDisabled: true,
-	},
-	{
-		id:            McpHostCodex,
-		slug:          "codex",
-		label:         "Codex",
-		runtimeID:     "codex",
-		userConfigRel: ".codex/config.toml",
-		projConfigRel: ".codex/config.toml",
-		homeMarkers:   []string{".codex"},
-		format:        hostFormatTOML,
-	},
-	{
-		id:            McpHostCursor,
-		slug:          "cursor",
-		label:         "Cursor",
-		userConfigRel: ".cursor/mcp.json",
-		projConfigRel: ".cursor/mcp.json",
-		homeMarkers:   []string{".cursor", "Applications/Cursor.app"},
-		systemApp:     "/Applications/Cursor.app",
-		systemBinary:  "cursor",
-		format:        hostFormatJSON,
-		urlKey:        "url",
-	},
-	{
-		id:              McpHostPi,
-		slug:            "pi",
-		aliases:         []string{"pi-agent", "pi-coding-agent"},
-		label:           "Pi",
-		runtimeID:       "pi",
-		userConfigRel:   ".pi/agent/mcp.json",
-		projConfigRel:   ".pi/mcp.json",
-		homeMarkers:     []string{".pi", ".pi/agent"},
-		systemBinary:    "pi",
-		format:          hostFormatJSON,
-		urlKey:          "url",
-		useEnabledField: true,
-	},
-}
-
-type mountedRepoEntry struct {
-	Name string `json:"name"`
-	Path string `json:"path"`
-}
-
-type namedRepo struct {
-	name string
-	path string
-}
-
-func canonicalDir(p string) string {
-	if resolved, err := filepath.EvalSymlinks(p); err == nil {
-		if abs, err := filepath.Abs(resolved); err == nil {
-			return abs
-		}
-		return resolved
-	}
-	if abs, err := filepath.Abs(p); err == nil {
-		return abs
-	}
-	return p
-}
-
-func registeredReposIn(reposDir string) []namedRepo {
-	var out []namedRepo
-	entries, err := os.ReadDir(reposDir)
-	if err == nil {
-		for _, e := range entries {
-			name := e.Name()
-			if strings.HasPrefix(name, ".") {
-				continue
-			}
-			full := filepath.Join(reposDir, name)
-			info, sErr := os.Stat(full)
-			if sErr == nil && info.IsDir() {
-				out = append(out, namedRepo{name: name, path: canonicalDir(full)})
-			}
-		}
-	}
-	if raw, err := os.ReadFile(filepath.Join(reposDir, ".mounts.json")); err == nil {
-		var mounts []mountedRepoEntry
-		if json.Unmarshal(raw, &mounts) == nil {
-			for _, m := range mounts {
-				canon := canonicalDir(m.Path)
-				info, sErr := os.Stat(canon)
-				if sErr != nil || !info.IsDir() {
-					continue
-				}
-				dup := false
-				for _, existing := range out {
-					if existing.name == m.Name || existing.path == canon {
-						dup = true
-						break
-					}
-				}
-				if !dup {
-					out = append(out, namedRepo{name: m.Name, path: canon})
-				}
-			}
-		}
-	}
-	slices.SortFunc(out, func(a, b namedRepo) int { return strings.Compare(a.name, b.name) })
-	return out
-}
-
-// ResolveProjectRepoRoot resolves an optional repo name or path against reposDir.
-func ResolveProjectRepoRoot(reposDir *string, requested *string) (*string, error) {
-	if requested != nil {
-		target := strings.TrimSpace(*requested)
-		if target != "" {
-			if reposDir != nil {
-				for _, r := range registeredReposIn(*reposDir) {
-					if r.name == target {
-						p := r.path
-						return &p, nil
-					}
-				}
-			}
-			if info, err := os.Stat(target); err == nil && info.IsDir() {
-				p := canonicalDir(target)
-				return &p, nil
-			}
-			return nil, &McpInstallError{
-				Kind:    McpErrIo,
-				Path:    target,
-				Message: "repository path does not exist: " + target,
-			}
-		}
-	}
-	if reposDir != nil {
-		repos := registeredReposIn(*reposDir)
-		if len(repos) > 0 {
-			p := repos[0].path
-			return &p, nil
-		}
-	}
-	return nil, nil
-}
-
-func optHomeDir() *string {
-	if h, ok := currentHomeDir(); ok {
-		return &h
-	}
-	return nil
-}
-
-func ListProjectMcpHosts(repoRoot *string, desired *mcp.McpServerConfig) []McpHostReport {
-	return ListProjectMcpHostsIn(optHomeDir(), repoRoot, desired, true)
-}
-
-func ProjectMcpStatus(repoRoot *string, host McpHostId, desired *mcp.McpServerConfig) McpHostReport {
-	hc := HostMcpConfigFromServerConfig(desired)
-	return projectMcpStore(optHomeDir(), repoRoot, true).probeReport(host, &hc)
-}
-
-func ListProjectMcpHostsIn(homeDir *string, repoRoot *string, desired *mcp.McpServerConfig, probeSystem bool) []McpHostReport {
-	return projectMcpStore(homeDir, repoRoot, probeSystem).listReports(desired)
-}
-
-func InstallProjectMcpHost(repoRoot string, host McpHostId, cfg *mcp.McpServerConfig, gitExclude bool) (McpHostReport, error) {
-	return InstallProjectMcpHostIn(optHomeDir(), repoRoot, host, cfg, gitExclude, true)
-}
-
-func InstallProjectMcpHostIn(homeDir *string, repoRoot string, host McpHostId, cfg *mcp.McpServerConfig, gitExclude, probeSystem bool) (McpHostReport, error) {
-	r := repoRoot
-	return projectMcpStore(homeDir, &r, probeSystem).install(host, cfg, gitExclude)
-}
-
-func UninstallProjectMcpHost(repoRoot string, host McpHostId, serverName string) (McpHostReport, error) {
-	return UninstallProjectMcpHostIn(optHomeDir(), repoRoot, host, serverName, true)
-}
-
-func UninstallProjectMcpHostIn(homeDir *string, repoRoot string, host McpHostId, serverName string, probeSystem bool) (McpHostReport, error) {
-	r := repoRoot
-	return projectMcpStore(homeDir, &r, probeSystem).uninstall(host, serverName)
-}
-
-func DetectLegacyGlobalMcpHosts(serverName string) []McpHostId {
-	h, ok := currentHomeDir()
-	if !ok {
-		return nil
-	}
-	return DetectLegacyGlobalMcpHostsIn(h, serverName)
-}
-
-func DetectLegacyGlobalMcpHostsIn(homeDir string, serverName string) []McpHostId {
-	name, err := validateMcpServerName(serverName)
-	if err != nil {
-		return nil
-	}
-	var out []McpHostId
-	for _, host := range AllMcpHostIds {
-		if _, found, err := hostDocGet(host, host.ConfigPath(homeDir), name); err == nil && found {
-			out = append(out, host)
-		}
-	}
-	return out
-}
-
-func CleanupLegacyGlobalMcpHost(host McpHostId, serverName string) error {
-	return RemoveHostMcpServer(host, serverName)
-}
-
-func CleanupLegacyGlobalMcpHostIn(homeDir string, host McpHostId, serverName string) error {
-	return RemoveHostMcpServerIn(homeDir, host, serverName)
-}
-
-func resolveGitDir(repoRoot string) (string, bool) {
-	dotGit := filepath.Join(repoRoot, ".git")
-	info, err := os.Stat(dotGit)
-	if err != nil {
-		return "", false
-	}
-	if info.IsDir() {
-		return dotGit, true
-	}
-	data, err := os.ReadFile(dotGit)
-	if err != nil {
-		return "", false
-	}
-	for line := range strings.SplitSeq(string(data), "\n") {
-		trimmed := strings.TrimSpace(line)
-		if after, ok := strings.CutPrefix(trimmed, "gitdir:"); ok {
-			target := strings.TrimSpace(after)
-			if !filepath.IsAbs(target) {
-				target = filepath.Join(repoRoot, target)
-			}
-			if st, sErr := os.Stat(target); sErr == nil && st.IsDir() {
-				return target, true
-			}
-		}
-	}
-	return "", false
-}
-
-// EnsureGitExclude idempotently appends relPath to <repo>/.git/info/exclude.
-func EnsureGitExclude(repoRoot, relPath string) (bool, error) {
-	gitDir, ok := resolveGitDir(repoRoot)
-	if !ok {
-		return false, nil
-	}
-	normalized := strings.TrimPrefix(strings.TrimSpace(relPath), "./")
-	if normalized == "" {
-		return false, nil
-	}
-	excludePath := filepath.Join(gitDir, "info", "exclude")
-	existing, _, err := readOptionalFile(excludePath)
-	if err != nil {
-		return false, err
-	}
-	for line := range strings.SplitSeq(existing, "\n") {
-		trimmed := strings.TrimPrefix(strings.TrimSpace(line), "./")
-		if trimmed == normalized || strings.TrimPrefix(trimmed, "/") == normalized {
-			return false, nil
-		}
-	}
-	updated := existing
-	if updated != "" && !strings.HasSuffix(updated, "\n") {
-		updated += "\n"
-	}
-	updated += normalized + "\n"
-	if err := writePrivateAtomic(excludePath, []byte(updated)); err != nil {
-		return false, err
-	}
-	return true, nil
 }

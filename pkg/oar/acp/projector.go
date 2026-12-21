@@ -502,7 +502,7 @@ func PromptBlocks(cwd string, imageInput bool, content []core.ContentBlock) ([]j
 				return nil, core.Rejected(core.RejectionUnsupported, "this agent does not take image input")
 			}
 			mime, data, err := core.ReadImageBytes(cwd, block.Path, func(full string) string {
-				return full + ": unknown image type"
+				return fmt.Sprintf("%s: unknown image type", full)
 			})
 			if err != nil {
 				return nil, err

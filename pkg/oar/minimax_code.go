@@ -253,8 +253,7 @@ func hasMiniMaxSensitiveKey(raw json.RawMessage) bool {
 	if trimmed == "" {
 		return false
 	}
-	switch trimmed[0] {
-	case '{':
+	if trimmed[0] == '{' {
 		var m map[string]json.RawMessage
 		if json.Unmarshal(raw, &m) == nil {
 			for k, v := range m {
@@ -263,7 +262,7 @@ func hasMiniMaxSensitiveKey(raw json.RawMessage) bool {
 				}
 			}
 		}
-	case '[':
+	} else if trimmed[0] == '[' {
 		var arr []json.RawMessage
 		if json.Unmarshal(raw, &arr) == nil && slices.ContainsFunc(arr, hasMiniMaxSensitiveKey) {
 			return true

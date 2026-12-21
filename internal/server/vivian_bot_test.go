@@ -31,7 +31,7 @@ func TestVivianBot_CronSelfScheduleExecuteAndMemoryGateway(t *testing.T) {
 	}
 	defer func() { _ = app.Close(ctx) }()
 
-	vivianBot := callServerTyped[protocol.Agent](t, app, protocol.EndpointAgentCreate, protocol.Agent{
+	vivianBot := callServerTyped[protocol.Agent](t, app, protocol.OpAgentCreate.ID(), protocol.Agent{
 		Id:          "vivian",
 		Code:        "vivian",
 		Name:        "Vivian",
@@ -45,7 +45,7 @@ func TestVivianBot_CronSelfScheduleExecuteAndMemoryGateway(t *testing.T) {
 
 	mcp := app.Ports().MCP.(*McpService)
 	hdrs := map[string]string{
-		HeaderMCPCaller:    "session",
+		HeaderMCPCaller:    "orchestrator",
 		HeaderMCPSessionID: "vivian-bot-sess-1",
 		HeaderMCPAgentID:   vivianBot.Id,
 	}

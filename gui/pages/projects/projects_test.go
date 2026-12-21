@@ -6,7 +6,7 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	bizchat "vibevalley.dev/vibevalley/gui/components/chat"
-	bizworkspace "vibevalley.dev/vibevalley/gui/components/workspace"
+	"vibevalley.dev/vibevalley/gui/components/ide"
 	"vibevalley.dev/vibevalley/gui/design"
 	pagesprojects "vibevalley.dev/vibevalley/gui/pages/projects"
 )
@@ -18,7 +18,7 @@ func TestProjectsPageDomainSignalsIsolation(t *testing.T) {
 		t.Fatalf("ApplyAtomic must not bump domain revisions")
 	}
 
-	dom.MarkDirty(pagesprojects.DomainFeed | pagesprojects.DomainComposer)
+	dom.Bump(pagesprojects.DomainFeed | pagesprojects.DomainComposer)
 	if dom.FeedRev.Peek() != 1 || dom.ComposerRev.Peek() != 1 {
 		t.Fatalf("expected feed/composer revs=1, got %d/%d", dom.FeedRev.Peek(), dom.ComposerRev.Peek())
 	}
@@ -64,34 +64,34 @@ func TestProjectsPageLayoutPreservesMainStageAcrossPaneToggles(t *testing.T) {
 			SidebarWidth:     sideW,
 			RightPaneWidth:   rightW,
 			RenderSidebar: func() {
-				bizworkspace.Sidebar(design.LightPalette, bizworkspace.SidebarProps{
+				ide.Sidebar(design.LightPalette, ide.SidebarProps{
 					ActiveSessionSig: dom.ActiveSession,
 					MenuOpenSig:      dom.SessionMenuOpen,
-					ReadHeader: func() bizworkspace.SidebarHeaderState {
+					ReadHeader: func() ide.SidebarHeaderState {
 						_ = dom.NavRev.Get()
-						return bizworkspace.SidebarHeaderState{RepoCount: 1, AnyExpanded: true}
+						return ide.SidebarHeaderState{RepoCount: 1, AnyExpanded: true}
 					},
-					ReadRepos: func() []bizworkspace.RepoItem {
+					ReadRepos: func() []ide.RepoItem {
 						_ = dom.NavRev.Get()
-						return []bizworkspace.RepoItem{{ID: "r1", Name: "demo", Path: "/tmp/demo", Expanded: true, IsActiveRepo: true}}
+						return []ide.RepoItem{{ID: "r1", Name: "demo", Path: "/tmp/demo", Expanded: true, IsActiveRepo: true}}
 					},
-					ReadSessions: func(repoID string) []bizworkspace.SessionItem {
+					ReadSessions: func(repoID string) []ide.SessionItem {
 						_ = dom.NavRev.Get()
 						readSessionsCalls++
-						return []bizworkspace.SessionItem{
+						return []ide.SessionItem{
 							{RowKey: "sess-1", RepoID: repoID, RepoName: "demo", SessionIdx: 0, SessionID: "sess-1", Title: "One"},
 							{RowKey: "sess-2", RepoID: repoID, RepoName: "demo", SessionIdx: 1, SessionID: "sess-2", Title: "Two"},
 						}
 					},
-					OnSelectSession: func(it bizworkspace.SessionItem) {
+					OnSelectSession: func(it ide.SessionItem) {
 						dom.ApplyAtomic(it.RowKey, "", dom.SidebarVisible.Peek(), dom.RightPaneOpen.Peek(), dom.ActiveRightTab.Peek())
-						dom.MarkDirty(pagesprojects.DomainFeed | pagesprojects.DomainComposer)
+						dom.Bump(pagesprojects.DomainFeed | pagesprojects.DomainComposer)
 					},
 				})
 			},
 			RenderMainStage: func() {
 				myui.Column().Label("projects-main-stage").Style(style.Grow(1), style.MinWidth(0), style.Height(style.Percent(100))).Children(func() {
-					bizchat.Composer(design.LightPalette, bizchat.ComposerProps{
+					bizchat.PromptInput(design.LightPalette, bizchat.PromptInputProps{
 						DraftSig:       draft,
 						FocusedSig:     focused,
 						ModelMenuSig:   modelOpen,

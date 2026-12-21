@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/note"
 	"vibevalley.dev/vibevalley/internal/protocol"
@@ -50,13 +50,13 @@ func (t *statefulEditorTransport) Call(_ context.Context, op string, body json.R
 		return bridge.CallReply{Seq: t.bundle.Seq, Payload: raw}, err
 	}
 	switch op {
-	case protocol.EndpointNoteList.Op():
+	case protocol.OpNoteList.Op():
 		var out []protocol.Note
 		for _, n := range t.notes {
 			out = append(out, n)
 		}
 		return encode(out)
-	case protocol.EndpointNoteCreate.Op():
+	case protocol.OpNoteCreate.Op():
 		var req protocol.NoteRequest
 		_ = json.Unmarshal(body, &req)
 		id := protocol.NoteId("note-created-doc")
@@ -71,17 +71,17 @@ func (t *statefulEditorTransport) Call(_ context.Context, op string, body json.R
 			{ID: "b2", Kind: protocol.BlockKind{Type: protocol.BlockKindTypeProse, Prose: &protocol.BlockText{Text: ""}}},
 		}
 		return encode(created)
-	case protocol.EndpointNoteGet.Op():
+	case protocol.OpNoteGet.Op():
 		var req protocol.NoteGetInput
 		_ = json.Unmarshal(body, &req)
 		return encode(t.notes[req.ID])
-	case protocol.EndpointNoteDocView.Op():
+	case protocol.OpNoteDocView.Op():
 		var req protocol.NoteDocViewRequest
 		_ = json.Unmarshal(body, &req)
 		n := t.notes[req.ID]
 		blks := append([]protocol.DocBlock(nil), t.blocks[req.ID]...)
 		return encode(protocol.DocView{NoteId: req.ID, Title: n.Title, Blocks: blks})
-	case protocol.EndpointNoteContentGet.Op():
+	case protocol.OpNoteContentGet.Op():
 		var req protocol.NoteReadRequest
 		_ = json.Unmarshal(body, &req)
 		blks := t.blocks[req.ID]
@@ -90,7 +90,7 @@ func (t *statefulEditorTransport) Call(_ context.Context, op string, body json.R
 			Blocks        []protocol.DocBlock `json:"blocks"`
 		}{SchemaVersion: 1, Blocks: blks})
 		return encode(protocol.NoteContent{Version: t.notes[req.ID].Version, Content: string(docPayload)})
-	case protocol.EndpointNoteDocApplyOps.Op():
+	case protocol.OpNoteDocApplyOps.Op():
 		var req protocol.NoteDocApplyOpsRequest
 		_ = json.Unmarshal(body, &req)
 		blks := note.ApplyDocMutationOps(t.blocks[req.ID], req.Ops)
@@ -99,7 +99,7 @@ func (t *statefulEditorTransport) Call(_ context.Context, op string, body json.R
 		n.Version++
 		t.notes[req.ID] = n
 		return encode(protocol.DocView{NoteId: req.ID, Title: n.Title, Blocks: blks})
-	case protocol.EndpointNoteUpdate.Op():
+	case protocol.OpNoteUpdate.Op():
 		var req protocol.NoteUpdateRequest
 		_ = json.Unmarshal(body, &req)
 		n := t.notes[req.ID]
@@ -128,8 +128,8 @@ func TestNotesEditorClickFocusTypingAndBumpPreservation(t *testing.T) {
 	if err := b.AttachEmbedded(tr); err != nil {
 		t.Fatalf("AttachEmbedded: %v", err)
 	}
-	sh.Navigate(string(shell.RouteNotes))
-	st.selectAndLoadNote(sh, noteEntry{ID: "note-oauth", Title: "OAuth Design", NoteType: protocol.NoteTypeDoc})
+	sh.Navigate(string(state.RouteNotes))
+	st.selectAndLoadNoteRPC(sh, noteEntry{ID: "note-oauth", Title: "OAuth Design", NoteType: protocol.NoteTypeDoc})
 
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
@@ -151,13 +151,13 @@ func TestNotesEditorClickFocusTypingAndBumpPreservation(t *testing.T) {
 		t.Fatalf("expected typing to update EditDraft, still %q", got)
 	}
 	draftBeforeBump := st.EditDraft.Peek()
-	sh.MarkDirty()
+	sh.Bump()
 	tester.Frame()
 	if !tester.Focused("block-textarea-b2") {
-		t.Fatalf("expected sh.MarkDirty() to preserve focus on block-textarea-b2")
+		t.Fatalf("expected sh.Bump() to preserve focus on block-textarea-b2")
 	}
 	if st.EditDraft.Peek() != draftBeforeBump {
-		t.Fatalf("expected sh.MarkDirty() to preserve EditDraft %q, got %q", draftBeforeBump, st.EditDraft.Peek())
+		t.Fatalf("expected sh.Bump() to preserve EditDraft %q, got %q", draftBeforeBump, st.EditDraft.Peek())
 	}
 
 	// Press Escape to commit inline edit seamlessly.
@@ -178,8 +178,8 @@ func TestNotesEditorEnterSplitBackspaceMergeAndMarkdownInputRule(t *testing.T) {
 	if err := b.AttachEmbedded(tr); err != nil {
 		t.Fatalf("AttachEmbedded: %v", err)
 	}
-	sh.Navigate(string(shell.RouteNotes))
-	st.selectAndLoadNote(sh, noteEntry{ID: "note-oauth", Title: "OAuth Design", NoteType: protocol.NoteTypeDoc})
+	sh.Navigate(string(state.RouteNotes))
+	st.selectAndLoadNoteRPC(sh, noteEntry{ID: "note-oauth", Title: "OAuth Design", NoteType: protocol.NoteTypeDoc})
 
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
@@ -190,40 +190,32 @@ func TestNotesEditorEnterSplitBackspaceMergeAndMarkdownInputRule(t *testing.T) {
 		t.Fatalf("click b2: %v", err)
 	}
 	tester.Frame()
-	st.mu.Lock()
 	st.pendingCaret = 5
-	st.mu.Unlock()
 	st.bumpDoc(sh)
 	tester.Frame()
 
 	tester.Key(0, myui.KeyEnter)
 	tester.Frame()
 
-	st.mu.Lock()
 	blockCount := len(st.DocBlocks)
 	secondID := st.EditingBlockID
 	secondText := docBlockPlainText(st.DocBlocks[blockCount-1])
 	firstText := docBlockPlainText(st.DocBlocks[1])
-	st.mu.Unlock()
 	if blockCount != 3 || firstText != "hello" || secondText != " world" || secondID == "" || secondID == "b2" {
 		t.Fatalf("expected split [hello |  world] across 3 blocks focused on new block, got count=%d first=%q second=%q editing=%q",
 			blockCount, firstText, secondText, secondID)
 	}
 
 	// Put caret at start (0) of the split second block and press Backspace -> merges back into "hello world".
-	st.mu.Lock()
 	st.pendingCaret = 0
-	st.mu.Unlock()
 	st.bumpDoc(sh)
 	tester.Frame()
 
 	tester.Key(0, myui.KeyBackspace)
 	tester.Frame()
 
-	st.mu.Lock()
 	mergedCount := len(st.DocBlocks)
 	mergedText := docBlockPlainText(st.DocBlocks[1])
-	st.mu.Unlock()
 	if mergedCount != 2 || mergedText != "hello world" {
 		t.Fatalf("expected backward Backspace merge -> 2 blocks with 'hello world', got count=%d text=%q", mergedCount, mergedText)
 	}
@@ -238,9 +230,7 @@ func TestNotesEditorEnterSplitBackspaceMergeAndMarkdownInputRule(t *testing.T) {
 	}
 	tester.Type("## ")
 	tester.Frame()
-	st.mu.Lock()
 	convertedType := st.DocBlocks[1].Kind.Type
-	st.mu.Unlock()
 	if convertedType != protocol.BlockKindTypeHeading {
 		t.Fatalf("expected '## ' input rule to convert b2 to heading, got %s", convertedType)
 	}
@@ -254,8 +244,8 @@ func TestNotesEditorEmptyDocAndTailClickToWrite(t *testing.T) {
 	if err := b.AttachEmbedded(tr); err != nil {
 		t.Fatalf("AttachEmbedded: %v", err)
 	}
-	sh.Navigate(string(shell.RouteNotes))
-	st.selectAndLoadNote(sh, noteEntry{ID: "note-empty", Title: "Empty Doc", NoteType: protocol.NoteTypeDoc})
+	sh.Navigate(string(state.RouteNotes))
+	st.selectAndLoadNoteRPC(sh, noteEntry{ID: "note-empty", Title: "Empty Doc", NoteType: protocol.NoteTypeDoc})
 
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
@@ -266,11 +256,9 @@ func TestNotesEditorEmptyDocAndTailClickToWrite(t *testing.T) {
 	}
 	tester.Frame()
 
-	st.mu.Lock()
 	count := len(st.DocBlocks)
 	editID := st.EditingBlockID
 	activeID := st.selectedEntryLocked().ID
-	st.mu.Unlock()
 	if count == 0 || editID == "" {
 		t.Fatalf("expected empty-doc click to append and edit a block, got count=%d editID=%q", count, editID)
 	}
@@ -278,16 +266,14 @@ func TestNotesEditorEmptyDocAndTailClickToWrite(t *testing.T) {
 		t.Fatalf("expected block-textarea-%s focused immediately", editID)
 	}
 	// Trailing append zone also works when blocks already exist.
-	st.commitInlineBlockEdit(sh, activeID, editID, "First line")
+	st.commitInlineBlockEditRPC(sh, activeID, editID, "First line")
 	tester.Frame()
 	if err := tester.Click("notes-doc-append-tail"); err != nil {
 		t.Fatalf("click notes-doc-append-tail: %v", err)
 	}
 	tester.Frame()
-	st.mu.Lock()
 	tailEditID := st.EditingBlockID
 	tailCount := len(st.DocBlocks)
-	st.mu.Unlock()
 	if tailCount < count+1 || tailEditID == "" || tailEditID == editID {
 		t.Fatalf("expected notes-doc-append-tail to append and focus a new block, got count=%d tailEditID=%q", tailCount, tailEditID)
 	}
@@ -317,8 +303,8 @@ func TestNotesEditorZeroBoxShiftAndFlushLeftAlignment(t *testing.T) {
 	if err := b.AttachEmbedded(tr); err != nil {
 		t.Fatalf("AttachEmbedded: %v", err)
 	}
-	sh.Navigate(string(shell.RouteNotes))
-	st.selectAndLoadNote(sh, noteEntry{ID: "note-oauth", Title: "日常使用体验小问题记录", NoteType: protocol.NoteTypeDoc})
+	sh.Navigate(string(state.RouteNotes))
+	st.selectAndLoadNoteRPC(sh, noteEntry{ID: "note-oauth", Title: "日常使用体验小问题记录", NoteType: protocol.NoteTypeDoc})
 
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
@@ -396,11 +382,11 @@ func TestImmediateSplitPersistsPrecedingDraft(t *testing.T) {
 	if err := b.AttachEmbedded(tr); err != nil {
 		t.Fatal(err)
 	}
-	sh.Navigate(string(shell.RouteNotes))
+	sh.Navigate(string(state.RouteNotes))
 	const id = "note-oauth"
-	st.selectAndLoadNote(sh, noteEntry{ID: id, Title: "OAuth Design", NoteType: protocol.NoteTypeDoc})
+	st.selectAndLoadNoteRPC(sh, noteEntry{ID: id, Title: "OAuth Design", NoteType: protocol.NoteTypeDoc})
 	st.updateLocalBlockDraftAndScheduleSave(sh, id, "b2", "第一段 Alpha")
-	st.splitDocBlock(sh, id, "b2", "第一段 Alpha", "")
+	st.splitDocBlockRPC(sh, id, "b2", "第一段 Alpha", "")
 	tr.mu.Lock()
 	defer tr.mu.Unlock()
 	got := note.FindBlock(tr.blocks[id], "b2")
@@ -423,7 +409,7 @@ func TestBlockLayoutSharesListGutterUntilInvalidated(t *testing.T) {
 		t.Fatal("inconsistent list gutters")
 	}
 	st.DocBlocks[98].Kind.Type = protocol.BlockKindTypeProse
-	st.syncBlockOrder()
+	st.bumpBlock(nil)
 	next := st.docBlockLayoutLocked()
 	if first == next || next.ordinals[99] != 1 || next.widths[100] != 24 || first.blocks[98].Kind.Type != protocol.BlockKindTypeNumbered {
 		t.Fatal("same IDs hid a changed list boundary")

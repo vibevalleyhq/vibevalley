@@ -2,20 +2,19 @@ package farm
 
 import (
 	"fmt"
-	"strconv"
 	"strings"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
 
 // The catalog can be taller than the scene. Keep its controls on screen and
 // preserve the browsing position when a purchase updates the farm snapshot.
-func (pg *Page) shop(s *shell.Shell, p design.Palette, items []protocol.ShopItem, templates []string, msg string, busy bool, preview func(string), chooseRepo func()) {
+func (pg *Page) shop(s *state.App, p design.Palette, items []protocol.ShopItem, templates []string, msg string, busy bool, preview func(string), chooseRepo func()) {
 	hudSurface(myui.Column(), p).Label("farm-shop-overlay").Style(
 		style.Width(364), style.MaxWidth(style.Percent(100)),
 		style.MinHeight(0), style.Overflow(style.Clip),
@@ -50,12 +49,10 @@ func (pg *Page) shop(s *shell.Shell, p design.Palette, items []protocol.ShopItem
 		).Children(func() {
 			myui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
 				hudButton(p, "farm-share-channel", locales.FarmShareToChannel(), "chat", false, func() {
-					if f := s.Bridge.Farm(); f != nil && f.Progress != nil {
-						preview(locales.FarmShareReport(strconv.FormatInt(f.Progress.Coins, 10), strconv.FormatInt(f.Progress.Counts["issues_done"], 10)))
+					if f := farmFramePeek(s); f != nil && f.Progress != nil {
+						preview(locales.FarmShareReport(fmt.Sprint(f.Progress.Coins), fmt.Sprint(f.Progress.Counts["issues_done"])))
 					} else {
-						pg.mu.Lock()
 						pg.lastMsg = locales.MobileTargetUnavailable()
-						pg.mu.Unlock()
 						s.BumpLocal(pg.hudRev)
 					}
 				}).Disabled(busy).Style(style.Disabled(style.Opacity(.5)))
@@ -68,7 +65,7 @@ func (pg *Page) shop(s *shell.Shell, p design.Palette, items []protocol.ShopItem
 	})
 }
 
-func (pg *Page) shopItem(s *shell.Shell, p design.Palette, item protocol.ShopItem, busy bool) {
+func (pg *Page) shopItem(s *state.App, p design.Palette, item protocol.ShopItem, busy bool) {
 	myui.Row().Style(
 		style.Padding(12, 14), style.Gap(12), style.Align(style.Center), style.Width(style.Percent(100)),
 		style.BorderWidth(0, 0, 1, 0), style.BorderColor(p.Line),

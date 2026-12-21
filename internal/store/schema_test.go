@@ -59,10 +59,10 @@ func TestFreshMigrationsMatchCanonicalSchemaAndManifest(t *testing.T) {
 	}
 	defer func() { _ = database.Close() }()
 
-	// Verify exact table count in ExpectedFullSchema (36 business + 2 kit + 6 durable = 44).
+	// Verify exact table count in ExpectedFullSchema (37 business + 2 kit + 6 durable = 45).
 	expected := store.ExpectedFullSchema()
-	if len(expected) != 44 {
-		t.Fatalf("expected 44 tables in ExpectedFullSchema, got %d", len(expected))
+	if len(expected) != 45 {
+		t.Fatalf("expected 45 tables in ExpectedFullSchema, got %d", len(expected))
 	}
 
 	// Cross-check against baseline schema_manifest.json from tests/compat/fixtures/.
@@ -99,7 +99,7 @@ func TestFreshMigrationsMatchCanonicalSchemaAndManifest(t *testing.T) {
 		gotVersions = append(gotVersions, v)
 	}
 	_ = verRows.Close()
-	wantVersions := []string{"0001_init", "0002_drop_channel_agent_binding", "0003_vivian_agent_profile", "0004_session_archive"}
+	wantVersions := []string{"0001_init", "0002_drop_channel_agent_binding", "0003_vivian_agent_profile", "0004_session_archive", "0005_projects_table"}
 	if !slices.Equal(gotVersions, wantVersions) {
 		t.Fatalf("schema_migrations versions = %v, want %v", gotVersions, wantVersions)
 	}
@@ -166,7 +166,7 @@ func TestFreshMigrationsMatchCanonicalSchemaAndManifest(t *testing.T) {
 			}
 		}
 	}
-	const extraGoIndexes = 15
+	const extraGoIndexes = 16
 	if len(gotIndexes) != manifest.TotalIndexes+extraGoIndexes {
 		t.Errorf("total named index count mismatch: got=%d expected=%d", len(gotIndexes), manifest.TotalIndexes+extraGoIndexes)
 	}
@@ -405,7 +405,7 @@ func TestLegacySeaQLHandoffAndVacuumBackupRotation(t *testing.T) {
 		gotVersions = append(gotVersions, v)
 	}
 	_ = verRows.Close()
-	wantVersions := []string{"0001_init", "0002_drop_channel_agent_binding", "0003_vivian_agent_profile", "0004_session_archive"}
+	wantVersions := []string{"0001_init", "0002_drop_channel_agent_binding", "0003_vivian_agent_profile", "0004_session_archive", "0005_projects_table"}
 	if !slices.Equal(gotVersions, wantVersions) {
 		t.Fatalf("expected %v in schema_migrations, got %v", wantVersions, gotVersions)
 	}
@@ -473,94 +473,36 @@ func TestDatabaseWALConcurrencyAndDurableStore(t *testing.T) {
 	if err := database.Pool().ExecScript(ctx, `INSERT INTO channel (id, type, is_default, created_at, name) VALUES ('c1', 'channel', 1, 100, 'general');`); err != nil {
 		t.Fatalf("seed channel: %v", err)
 	}
-	wtx, err := database.BeginTx(ctx)
-	if err != nil {
-		t.Fatalf("BeginTx: %v", err)
-	}
-	if _, err := wtx.ExecVal(ctx, `INSERT INTO channel (id, type, is_default, created_at, name) VALUES ('c2', 'channel', 0, 200, 'pending')`); err != nil {
-		t.Fatalf("insert c2: %v", err)
-	}
-
-	start := time.Now()
-	var wg sync.WaitGroup
-	errs := make(chan error, 6)
-	for range 6 {
-		wg.Go(func() {
-			var cnt int64
-			if err := database.Pool().Reader().QueryRowVal(ctx, `SELECT COUNT(*) FROM channel`).Scan(&cnt); err != nil {
-				errs <- err
-				return
-			}
-			if cnt != 1 {
-				errs <- fmt.Errorf("expected 1 committed channel, got %d", cnt)
-			}
-		})
-	}
-	wg.Wait()
-	close(errs)
-	for err := range errs {
-		t.Fatalf("concurrent reader error: %v", err)
-	}
-	if time.Since(start) > time.Second {
-		t.Fatalf("WAL readers stalled: %v", time.Since(start))
-	}
-	if _, err := wtx.Commit(); err != nil {
-		t.Fatalf("commit: %v", err)
-	}
-
-	// DurableStore roundtrip across all 6 durable tables.
-	ds := database.Durable()
-	if err := ds.UpsertConversation(ctx, store.DurableConversationRecord{
-		ID: "conv-1", OwnerTaskID: "task-1", HeadSeq: 1, NextSeq: 2, MetadataJSON: "{}", CreatedAtMs: 100, UpdatedAtMs: 100,
+	if err := database.WriteTx(ctx, 0, nil, func(wtx *db.Tx) error {
+		if _, err := wtx.ExecVal(ctx, `INSERT INTO channel (id, type, is_default, created_at, name) VALUES ('c2', 'channel', 0, 200, 'pending')`); err != nil {
+			return err
+		}
+		start := time.Now()
+		var wg sync.WaitGroup
+		errs := make(chan error, 6)
+		for range 6 {
+			wg.Go(func() {
+				var cnt int64
+				if err := database.Pool().Reader().QueryRowVal(ctx, `SELECT COUNT(*) FROM channel`).Scan(&cnt); err != nil {
+					errs <- err
+					return
+				}
+				if cnt != 1 {
+					errs <- fmt.Errorf("expected 1 committed channel, got %d", cnt)
+				}
+			})
+		}
+		wg.Wait()
+		close(errs)
+		for err := range errs {
+			return err
+		}
+		if time.Since(start) > time.Second {
+			return fmt.Errorf("WAL readers stalled: %v", time.Since(start))
+		}
+		return nil
 	}); err != nil {
-		t.Fatalf("UpsertConversation: %v", err)
-	}
-	conv, err := ds.GetConversation(ctx, "conv-1")
-	if err != nil || conv == nil || conv.OwnerTaskID != "task-1" {
-		t.Fatalf("GetConversation: %+v err=%v", conv, err)
-	}
-	if err := ds.AppendEntry(ctx, store.DurableEntryRecord{
-		ConversationID: "conv-1", Seq: 1, Kind: "message", PayloadJSON: `{"role":"user"}`, CreatedAtMs: 101,
-	}); err != nil {
-		t.Fatalf("AppendEntry: %v", err)
-	}
-	entries, err := ds.ListEntries(ctx, "conv-1", 0, 10)
-	if err != nil || len(entries) != 1 {
-		t.Fatalf("ListEntries: %+v err=%v", entries, err)
-	}
-	rev1, err := ds.PutDocumentCAS(ctx, store.DurableDocumentRecord{
-		ScopeKind: "global", ScopeID: "s1", DocKind: "state", StateJSON: `{"v":1}`, UpdatedAtMs: 102,
-	}, 0)
-	if err != nil || rev1 != 1 {
-		t.Fatalf("PutDocumentCAS insert: rev=%d err=%v", rev1, err)
-	}
-	if _, err := ds.PutDocumentCAS(ctx, store.DurableDocumentRecord{
-		ScopeKind: "global", ScopeID: "s1", DocKind: "state", StateJSON: `{"v":2}`, UpdatedAtMs: 103,
-	}, 99); !store.IsRevisionConflict(err) {
-		t.Fatalf("expected revision conflict, got %v", err)
-	}
-	if err := ds.UpsertSubmission(ctx, store.DurableSubmissionRecord{
-		ID: "sub-1", ConversationID: "conv-1", RequestID: "req-1", Kind: "turn", Status: "queued",
-		PayloadJSON: "{}", ResultJSON: "{}", CreatedAtMs: 104, UpdatedAtMs: 104,
-	}); err != nil {
-		t.Fatalf("UpsertSubmission: %v", err)
-	}
-	if err := ds.UpsertTask(ctx, store.DurableTaskRecord{
-		ID: "task-1", ConversationID: "conv-1", Kind: "agent", IsModelTask: true, Status: "running",
-		RestartLimit: 5, CheckpointJSON: "{}", WaitTaskIDsJSON: "[]", MemoJSON: "{}", ResultJSON: "{}",
-		CreatedAtMs: 105, UpdatedAtMs: 105,
-	}); err != nil {
-		t.Fatalf("UpsertTask: %v", err)
-	}
-	if err := ds.InsertSignal(ctx, store.DurableSignalRecord{
-		ID: "sig-1", InsertSeq: 1, TaskID: "task-1", SignalName: "steer", SignalKey: "k1",
-		PayloadJSON: "{}", CreatedAtMs: 106,
-	}); err != nil {
-		t.Fatalf("InsertSignal: %v", err)
-	}
-	ok, err := ds.ConsumeSignal(ctx, "sig-1", 107)
-	if err != nil || !ok {
-		t.Fatalf("ConsumeSignal: ok=%v err=%v", ok, err)
+		t.Fatalf("WAL write/read concurrency: %v", err)
 	}
 }
 

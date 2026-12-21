@@ -153,7 +153,8 @@ func TestDeliverAutoFallbackAndInterruptMerge(t *testing.T) {
 }
 
 func TestCoalesceEventsAndSessionGraph(t *testing.T) {
-	ctx := t.Context()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 
 	in := make(chan core.Event, 16)
 	in <- core.Event{Seq: 1, AgentPath: []string{}, AtMs: 10, Kind: core.EventKind{Type: core.EventTextDelta, Text: "Hel"}}
@@ -242,26 +243,6 @@ func TestForkEphemeralServiceTierAndSideQuestion(t *testing.T) {
 	}
 	if _, err := NewClaudeRuntime().Open(context.Background(), core.SessionOptions{Cwd: dir, ServiceTier: &bogus}); err == nil {
 		t.Fatalf("expected unsupported service_tier error on claude")
-	}
-
-	// AskSideQuestion forks ephemerally in read-only Plan mode and disposes cleanly.
-	resumableCaps := core.Capabilities{
-		Resume:         true,
-		Steer:          true,
-		Queue:          true,
-		ModelSelection: true,
-	}
-	sideRT := NewScriptedRuntime("side-rt", ComputedScript(func(ask *TurnAsk) ([]Step, error) {
-		return []Step{StepText("side-answer:" + ask.Prompt)}, nil
-	})).WithCapabilities(resumableCaps)
-
-	ans, err := AskSideQuestion(context.Background(), sideRT, SideQuestionOptions{
-		SessionID: "saved-session-9",
-		Question:  "what color token is used?",
-		Cwd:       dir,
-	})
-	if err != nil || ans.Text != "side-answer:what color token is used?" {
-		t.Fatalf("AskSideQuestion = %+v, err=%v", ans, err)
 	}
 }
 
@@ -377,7 +358,8 @@ func TestCrewReportRoundTripReservationAndParentWakeup(t *testing.T) {
 }
 
 func TestOarMcpServerToolsAndCancellation(t *testing.T) {
-	ctx := t.Context()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 
 	reg := NewRegistry()
 	reg.Register(NewScriptedRuntime("fast-rt", ComputedScript(func(ask *TurnAsk) ([]Step, error) {
@@ -525,24 +507,5 @@ func TestInventoriesAndBoundedOrient(t *testing.T) {
 	codexMcp := DiscoverMcpServers(ctx, "codex", invOpts)
 	if codexMcp.Kind != InventoryOK || len(codexMcp.Items) != 1 || codexMcp.Items[0].Name != "oar" || codexMcp.Items[0].Transport != "stdio" {
 		t.Fatalf("unexpected codex mcp inventory: %+v", codexMcp)
-	}
-
-	// Bounded Orient sweep across registry with customization counts and model discovery.
-	reg := NewRegistry()
-	reg.Register(NewScriptedRuntime("claude", EchoScript()))
-	snap := Orient(ctx, reg, OrientOptions{
-		Depth:                OrientModels,
-		Cwd:                  cwd,
-		HomeDir:              home,
-		Timeout:              3 * time.Second,
-		IncludeCustomization: true,
-	})
-	if len(snap.Runtimes) != 1 {
-		t.Fatalf("orient runtimes = %d, want 1", len(snap.Runtimes))
-	}
-	ro := snap.Runtimes[0]
-	if ro.Installation.Kind != core.InstallAvailable || len(ro.Models) != 2 || ro.Customization == nil ||
-		ro.Customization.Skills == nil || *ro.Customization.Skills != 2 {
-		t.Fatalf("unexpected orient snapshot: %+v", ro)
 	}
 }

@@ -9,14 +9,14 @@ import (
 	"vibevalley.dev/vibevalley/pkg/db"
 )
 
-// CronService provides dual-backend persistence for scheduled cron rows (`cron`).
-type CronService struct {
+// CronRepo provides dual-backend persistence for scheduled cron rows (`cron`).
+type CronRepo struct {
 	db    *Database
 	locks *db.KeyLock[string]
 }
 
-func newCronService(d *Database) *CronService {
-	return &CronService{
+func newCronRepo(d *Database) *CronRepo {
+	return &CronRepo{
 		db:    d,
 		locks: db.NewKeyLock[string](),
 	}
@@ -86,7 +86,7 @@ func (r cronRow) toProtocol() (protocol.Cron, error) {
 	}, nil
 }
 
-func cronGetOn(ctx context.Context, exec db.Executor, id string) (*cronRow, error) {
+func cronGetImpl(ctx context.Context, exec db.Executor, id string) (*cronRow, error) {
 	r, err := sqliteQ(exec).CronGet(ctx, id)
 	if db.IsNotFound(err) {
 		return nil, nil
@@ -98,7 +98,7 @@ func cronGetOn(ctx context.Context, exec db.Executor, id string) (*cronRow, erro
 	return &row, nil
 }
 
-func cronUpsertOn(ctx context.Context, exec db.Executor, c *protocol.Cron, issueID *string) error {
+func cronUpsertImpl(ctx context.Context, exec db.Executor, c *protocol.Cron, issueID *string) error {
 	spec, err := db.EncodeJSON(c.When)
 	if err != nil {
 		return wrapErr("cron.upsert", err)
@@ -122,7 +122,7 @@ func cronUpsertOn(ctx context.Context, exec db.Executor, c *protocol.Cron, issue
 	return wrapErr("cron.upsert", err)
 }
 
-func cronUpsertCheckedOn(ctx context.Context, exec db.Executor, c *protocol.Cron, issueID *string, expectedRevision *int64) (int64, error) {
+func cronUpsertCheckedImpl(ctx context.Context, exec db.Executor, c *protocol.Cron, issueID *string, expectedRevision *int64) (int64, error) {
 	spec, err := db.EncodeJSON(c.When)
 	if expectedRevision == nil {
 		if err != nil {
@@ -172,7 +172,7 @@ func cronUpsertCheckedOn(ctx context.Context, exec db.Executor, c *protocol.Cron
 	})
 	if db.IsNotFound(err) {
 		var actual *int64
-		if existing, getErr := cronGetOn(ctx, exec, c.Id); getErr == nil && existing != nil {
+		if existing, getErr := cronGetImpl(ctx, exec, c.Id); getErr == nil && existing != nil {
 			v := existing.revision
 			actual = &v
 		}
@@ -189,7 +189,7 @@ func cronUpsertCheckedOn(ctx context.Context, exec db.Executor, c *protocol.Cron
 	return nextRev, nil
 }
 
-func (s *CronService) List(ctx context.Context) ([]protocol.Cron, error) {
+func (s *CronRepo) List(ctx context.Context) ([]protocol.Cron, error) {
 	exec := s.db.reader()
 	var raw []cronRow
 	rows, err := sqliteQ(exec).CronList(ctx)
@@ -211,8 +211,8 @@ func (s *CronService) List(ctx context.Context) ([]protocol.Cron, error) {
 	return out, nil
 }
 
-func (s *CronService) GetWithRevision(ctx context.Context, id string) (*protocol.Cron, int64, error) {
-	r, err := cronGetOn(ctx, s.db.reader(), id)
+func (s *CronRepo) GetWithRevision(ctx context.Context, id string) (*protocol.Cron, int64, error) {
+	r, err := cronGetImpl(ctx, s.db.reader(), id)
 	if err != nil {
 		return nil, 0, wrapErr("cron.get_with_revision", err)
 	}
@@ -226,139 +226,56 @@ func (s *CronService) GetWithRevision(ctx context.Context, id string) (*protocol
 	return &c, r.revision, nil
 }
 
-func (s *CronService) IssueOfCron(ctx context.Context, cronID string) (*string, error) {
-	exec := s.db.reader()
-	var (
-		ns  sql.NullString
-		err error
-	)
-	ns, err = sqliteQ(exec).CronIssueOfCron(ctx, cronID)
-	if db.IsNotFound(err) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, wrapErr("cron.issue_of_cron", err)
-	}
-	return optStringPtr(ns), nil
+func (s *CronRepo) Upsert(ctx context.Context, c *protocol.Cron, issueID *string) error {
+	return s.db.WriteTx(ctx, protocol.SliceMaskOps, nil, func(tx *db.Tx) error {
+		return cronUpsertImpl(ctx, tx, c, issueID)
+	})
 }
 
-func (s *CronService) CronOfIssue(ctx context.Context, issueID string) (*string, error) {
-	exec := s.db.reader()
-	ns := sql.NullString{String: issueID, Valid: true}
-	var (
-		id  string
-		err error
-	)
-	id, err = sqliteQ(exec).CronOfIssue(ctx, ns)
-	if db.IsNotFound(err) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, wrapErr("cron.cron_of_issue", err)
-	}
-	return &id, nil
-}
-
-func (s *CronService) CronByIssueMap(ctx context.Context) (map[string]string, error) {
-	exec := s.db.reader()
-	out := make(map[string]string)
-	rows, err := sqliteQ(exec).CronByIssueMap(ctx)
-	if err != nil {
-		return nil, wrapErr("cron.by_issue_map", err)
-	}
-	for _, r := range rows {
-		if r.IssueID.Valid {
-			out[r.IssueID.String] = r.ID
+func (s *CronRepo) UpsertChecked(ctx context.Context, c *protocol.Cron, issueID *string, expectedRevision *int64) (int64, error) {
+	var rev int64
+	err := s.db.WriteTx(ctx, protocol.SliceMaskOps, nil, func(tx *db.Tx) error {
+		r, err := cronUpsertCheckedImpl(ctx, tx, c, issueID, expectedRevision)
+		if err != nil {
+			return err
 		}
-	}
-	return out, nil
-}
-
-func (s *CronService) Upsert(ctx context.Context, c *protocol.Cron, issueID *string) error {
-	if err := cronUpsertOn(ctx, s.db.writer(), c, issueID); err != nil {
-		return err
-	}
-	s.db.notifyDirty(protocol.SliceMaskOps)
-	return nil
-}
-
-func (s *CronService) UpsertInTx(ctx context.Context, tx *db.Tx, c *protocol.Cron, issueID *string) error {
-	if err := cronUpsertOn(ctx, tx, c, issueID); err != nil {
-		return err
-	}
-	s.db.markTxDirty(tx, protocol.SliceMaskOps)
-	return nil
-}
-
-func (s *CronService) UpsertChecked(ctx context.Context, c *protocol.Cron, issueID *string, expectedRevision *int64) (int64, error) {
-	rev, _, err := db.RunTx(ctx, s.db.Pool(), func(tx *db.Tx) (int64, error) {
-		r, err := cronUpsertCheckedOn(ctx, tx, c, issueID, expectedRevision)
-		if err == nil {
-			s.db.markTxDirty(tx, protocol.SliceMaskOps)
-		}
-		return r, err
+		rev = r
+		return nil
 	})
 	return rev, err
 }
 
 // MutateCAS mutates a stored cron under a sharded per-cron lock with automatic CAS retry.
-func (s *CronService) MutateCAS(ctx context.Context, id string, mutate func(*protocol.Cron)) (*protocol.Cron, error) {
+func (s *CronRepo) MutateCAS(ctx context.Context, id string, mutate func(*protocol.Cron)) (*protocol.Cron, error) {
 	unlock := s.locks.Lock(id)
 	defer unlock()
-	res, _, err := db.RunTxRetry(ctx, s.db.Pool(), db.TxOptions{
-		MaxAttempts: DefaultCASAttempts,
-		IsRetryable: IsRevisionConflict,
-	}, func(tx *db.Tx) (*protocol.Cron, error) {
-		r, err := cronGetOn(ctx, tx, id)
+	var res *protocol.Cron
+	err := s.db.WriteTxRetry(ctx, protocol.SliceMaskOps, nil, func(tx *db.Tx) error {
+		r, err := cronGetImpl(ctx, tx, id)
 		if err != nil {
-			return nil, wrapErr("cron.mutate_cas.select", err)
+			return wrapErr("cron.mutate_cas.select", err)
 		}
 		if r == nil {
-			return nil, nil
+			res = nil
+			return nil
 		}
 		c, err := r.toProtocol()
 		if err != nil {
-			return nil, err
+			return err
 		}
 		mutate(&c)
 		rev := r.revision
-		if _, err := cronUpsertCheckedOn(ctx, tx, &c, optStringPtr(r.issueID), &rev); err != nil {
-			return nil, err
+		if _, err := cronUpsertCheckedImpl(ctx, tx, &c, optStringPtr(r.issueID), &rev); err != nil {
+			return err
 		}
-		s.db.markTxDirty(tx, protocol.SliceMaskOps)
-		return &c, nil
+		res = &c
+		return nil
 	})
 	return res, err
 }
 
-func (s *CronService) SetIssue(ctx context.Context, id string, issueID *string) error {
-	_, _, err := db.RunTx(ctx, s.db.Pool(), func(tx *db.Tx) (struct{}, error) {
-		if issueID != nil {
-			var err error = sqliteQ(tx).CronClearIssueOther(ctx, sqlitegen.CronClearIssueOtherParams{
-				IssueID: nullString(issueID),
-				ID:      id,
-			})
-			if err != nil {
-				return struct{}{}, wrapErr("cron.set_issue.clear", err)
-			}
-		}
-		var err error = sqliteQ(tx).CronSetIssue(ctx, sqlitegen.CronSetIssueParams{
-			IssueID: nullString(issueID),
-			ID:      id,
-		})
-		if err == nil {
-			s.db.markTxDirty(tx, protocol.SliceMaskOps)
-		}
-		return struct{}{}, wrapErr("update cron.issue_id", err)
+func (s *CronRepo) Remove(ctx context.Context, id string) error {
+	return s.db.WriteTx(ctx, protocol.SliceMaskOps, nil, func(tx *db.Tx) error {
+		return wrapErr("delete cron", sqliteQ(tx).CronDelete(ctx, id))
 	})
-	return err
-}
-
-func (s *CronService) Remove(ctx context.Context, id string) error {
-	exec := s.db.writer()
-	if err := sqliteQ(exec).CronDelete(ctx, id); err != nil {
-		return wrapErr("delete cron", err)
-	}
-	s.db.notifyDirty(protocol.SliceMaskOps)
-	return nil
 }

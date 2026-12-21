@@ -1,12 +1,11 @@
 package motion
 
 import (
-	"cmp"
 	"context"
 	"image"
 	"os"
 	"path/filepath"
-	"slices"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -44,7 +43,7 @@ func TestProfileHeavyPlaybackBottlenecks(t *testing.T) {
 			names = append(names, e.Name())
 		}
 	}
-	slices.Sort(names)
+	sort.Strings(names)
 
 	type row struct {
 		name         string
@@ -193,7 +192,7 @@ func TestProfileHeavyPlaybackBottlenecks(t *testing.T) {
 		})
 	}
 
-	slices.SortFunc(rows, func(a, b row) int { return cmp.Compare(b.gpuTotalMS, a.gpuTotalMS) })
+	sort.Slice(rows, func(i, j int) bool { return rows[i].gpuTotalMS > rows[j].gpuTotalMS })
 	for _, r := range rows {
 		if r.gpuFPS < 250 || filter != "" {
 			t.Logf("%-28s | Est. frame=%6.2fms (%6.1f FPS) | CPU=%5.2fms | max=%6.2fms@%.1fs | JS=%5.2fms | Decode=%4.2fms | Rec=%5.2fms",

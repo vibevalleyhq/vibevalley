@@ -14,7 +14,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/components/chat"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
@@ -284,8 +284,8 @@ type uploadedDropAttachment struct {
 }
 
 // HandleChatDroppedPaths processes files and folders dropped onto the ChatUI feed or composer.
-// Disk stat, byte reads for <=10MiB images/documents, and attachment RPCs run via s.RunBackground off the UI thread.
-func (pg *Page) HandleChatDroppedPaths(s *shell.Shell, paths []string) {
+// Disk stat, byte reads for <=10MiB images/documents, and attachment RPCs run via s.RunAsync off the UI thread.
+func (pg *Page) HandleChatDroppedPaths(s *state.App, paths []string) {
 	if pg == nil || len(paths) == 0 {
 		return
 	}
@@ -303,9 +303,7 @@ func (pg *Page) HandleChatDroppedPaths(s *shell.Shell, paths []string) {
 		return
 	}
 
-	pg.mu.Lock()
 	workspaceRoot, targetKey := pg.activeDropWorkspaceTargetLocked()
-	pg.mu.Unlock()
 	zh := s != nil && s.Locale == protocol.LocaleZh
 
 	runWork := func(ctx context.Context) {
@@ -315,9 +313,6 @@ func (pg *Page) HandleChatDroppedPaths(s *shell.Shell, paths []string) {
 			largeNames []string
 			firstErr   string
 		)
-		type uploadResp struct {
-			ID string `json:"id"`
-		}
 
 		for _, rawPath := range deduped {
 			if ctx.Err() != nil {
@@ -357,8 +352,8 @@ func (pg *Page) HandleChatDroppedPaths(s *shell.Shell, paths []string) {
 					continue
 				}
 				mimeType := detectDroppedMimeType(plan.Name, raw)
-				rpcCtx, cancel := serverCallTimeout()
-				att, callErr := shell.CallServer[uploadResp](rpcCtx, s, protocol.EndpointAttachmentCreate, protocol.AttachmentUpload{
+				rpcCtx, cancel := rpcTimeoutCtx()
+				att, callErr := s.Bridge.Call(rpcCtx, protocol.OpAttachmentCreate, protocol.AttachmentUpload{
 					Name: plan.Name,
 					Type: mimeType,
 					Data: base64.StdEncoding.EncodeToString(raw),
@@ -370,9 +365,9 @@ func (pg *Page) HandleChatDroppedPaths(s *shell.Shell, paths []string) {
 					}
 					continue
 				}
-				if att.ID != "" {
+				if att.Id != "" {
 					uploaded = append(uploaded, uploadedDropAttachment{
-						id:       att.ID,
+						id:       att.Id,
 						name:     plan.Name,
 						mimeType: mimeType,
 						raw:      raw,
@@ -396,14 +391,14 @@ func (pg *Page) HandleChatDroppedPaths(s *shell.Shell, paths []string) {
 	}
 
 	if s != nil {
-		s.RunBackground("chat-drop-paths", runWork)
+		s.RunAsync("chat-drop-paths", runWork)
 	} else {
 		runWork(context.Background())
 	}
 }
 
 func (pg *Page) applyDroppedResultsOnMain(
-	s *shell.Shell,
+	s *state.App,
 	targetKey SessionUIKey,
 	tokens []string,
 	uploaded []uploadedDropAttachment,
@@ -415,7 +410,6 @@ func (pg *Page) applyDroppedResultsOnMain(
 		return
 	}
 
-	pg.mu.Lock()
 	activeKey := pg.ActiveSessionUIKey
 	if activeKey.IsEmpty() {
 		activeKey = pg.activeSessionKeyLocked()
@@ -423,20 +417,20 @@ func (pg *Page) applyDroppedResultsOnMain(
 	isCurrentTarget := targetKey.IsEmpty() || activeKey.IsEmpty() || activeKey == targetKey
 	pg.ensureSessionUIMapLocked()
 
+	var targetUI *SessionUIState
+	if !targetKey.IsEmpty() {
+		targetUI = pg.SessionUI[targetKey]
+		if targetUI == nil {
+			targetUI = pg.defaultSessionUILocked("")
+			pg.SessionUI[targetKey] = targetUI
+		}
+	} else {
+		targetUI = pg.activeUI()
+	}
+
 	for _, up := range uploaded {
-		if isCurrentTarget {
-			pg.PendingAttachments = append(pg.PendingAttachments, up.id)
-			pg.PendingAttachNames = append(pg.PendingAttachNames, up.name)
-		}
-		if !targetKey.IsEmpty() {
-			ui := pg.SessionUI[targetKey]
-			if ui == nil {
-				ui = pg.defaultSessionUILocked("")
-				pg.SessionUI[targetKey] = ui
-			}
-			ui.PendingAttachments = append(ui.PendingAttachments, up.id)
-			ui.PendingAttachNames = append(ui.PendingAttachNames, up.name)
-		}
+		targetUI.PendingAttachments = append(targetUI.PendingAttachments, up.id)
+		targetUI.PendingAttachNames = append(targetUI.PendingAttachNames, up.name)
 		pg.cacheAttachmentImageLocked(up.id, up.name, up.mimeType, up.raw)
 	}
 
@@ -471,7 +465,6 @@ func (pg *Page) applyDroppedResultsOnMain(
 	if len(tokens) > 0 {
 		pg.ux.CompactedSessionID = ""
 	}
-	pg.mu.Unlock()
 
 	if isCurrentTarget && len(tokens) > 0 {
 		nextDraft := chat.AppendPathMentions(pg.ChatDraft.Peek(), tokens)
@@ -491,13 +484,11 @@ func (pg *Page) applyDroppedResultsOnMain(
 
 // HandlePastedClipboardImages stages raw clipboard images (screenshots, browser Copy Image)
 // into server attachments (<=10MiB) or a local temporary staging file (>10MiB / offline) off the UI thread.
-func (pg *Page) HandlePastedClipboardImages(s *shell.Shell, imgs []platform.PastedImage) {
+func (pg *Page) HandlePastedClipboardImages(s *state.App, imgs []platform.PastedImage) {
 	if pg == nil || len(imgs) == 0 {
 		return
 	}
-	pg.mu.Lock()
 	_, targetKey := pg.activeDropWorkspaceTargetLocked()
-	pg.mu.Unlock()
 	zh := s != nil && s.Locale == protocol.LocaleZh
 
 	runWork := func(ctx context.Context) {
@@ -507,9 +498,6 @@ func (pg *Page) HandlePastedClipboardImages(s *shell.Shell, imgs []platform.Past
 			largeNames []string
 			firstErr   string
 		)
-		type uploadResp struct {
-			ID string `json:"id"`
-		}
 
 		for _, img := range imgs {
 			if ctx.Err() != nil {
@@ -542,8 +530,8 @@ func (pg *Page) HandlePastedClipboardImages(s *shell.Shell, imgs []platform.Past
 				}
 				continue
 			}
-			rpcCtx, cancel := serverCallTimeout()
-			att, callErr := shell.CallServer[uploadResp](rpcCtx, s, protocol.EndpointAttachmentCreate, protocol.AttachmentUpload{
+			rpcCtx, cancel := rpcTimeoutCtx()
+			att, callErr := s.Bridge.Call(rpcCtx, protocol.OpAttachmentCreate, protocol.AttachmentUpload{
 				Name: name,
 				Type: mimeType,
 				Data: base64.StdEncoding.EncodeToString(img.Data),
@@ -559,9 +547,9 @@ func (pg *Page) HandlePastedClipboardImages(s *shell.Shell, imgs []platform.Past
 				}
 				continue
 			}
-			if att.ID != "" {
+			if att.Id != "" {
 				uploaded = append(uploaded, uploadedDropAttachment{
-					id:       att.ID,
+					id:       att.Id,
 					name:     name,
 					mimeType: mimeType,
 					raw:      img.Data,
@@ -579,14 +567,17 @@ func (pg *Page) HandlePastedClipboardImages(s *shell.Shell, imgs []platform.Past
 		}
 	}
 
-	if s != nil {
-		s.RunBackground("chat-paste-images", runWork)
+	if s != nil && s.IsLiveUI() {
+		s.Tasks().Go("chat-paste-images", func(ctx context.Context) {
+			runWork(ctx)
+			s.WakeFromBackground()
+		})
 	} else {
 		runWork(context.Background())
 	}
 }
 
-func (pg *Page) handleEmptyStateDroppedPaths(s *shell.Shell, files []string) {
+func (pg *Page) handleEmptyStateDroppedPaths(s *state.App, files []string) {
 	if pg == nil || s == nil || s.Disconnected() || len(files) == 0 {
 		return
 	}

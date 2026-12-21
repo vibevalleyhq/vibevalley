@@ -20,7 +20,7 @@ type Error struct {
 
 func (e *Error) Error() string {
 	if e.Kind == ErrIO {
-		return "io: " + e.Msg
+		return fmt.Sprintf("io: %s", e.Msg)
 	}
 	return e.Msg
 }

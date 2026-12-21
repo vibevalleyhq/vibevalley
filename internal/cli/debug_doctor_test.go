@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"vibevalley.dev/vibevalley/internal/client/vdp"
+	"vibevalley.dev/vibevalley/internal/env"
 	vdpproto "vibevalley.dev/vibevalley/internal/protocol/vdp"
 	"vibevalley.dev/vibevalley/pkg/nativeabi"
 	kitnet "vibevalley.dev/vibevalley/pkg/net"
@@ -49,7 +49,7 @@ func TestDoctorUnavailableRuntimeAndMetricsFlag(t *testing.T) {
 		switch r.URL.Path {
 		case "/api/v1/health":
 			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"ok":true,"version":"1.0.0-test"}`))
+			_, _ = w.Write([]byte(`{"bizCode":0,"message":"ok","data":{"ok":true,"version":"1.0.0-test"}}`))
 		case "/api/v1/slice/board":
 			sw, err := kitnet.NewSSEWriter(w)
 			if err != nil {
@@ -219,18 +219,18 @@ func TestDebugCommandsLiveVDPGate(t *testing.T) {
 
 	home := t.TempDir()
 	info := vdpproto.VdpEndpointInfo{
-		ProtocolVersion: vdpproto.VdpProtocolVersion,
-		Pid:             uint32(os.Getpid()),
-		Channel:         "dev",
-		AppVersion:      "0.9.0",
-		Home:            home,
+		ProtocolVersion:  vdpproto.VdpProtocolVersion,
+		Pid:              uint32(os.Getpid()),
+		Channel:          "dev",
+		AppVersion:       "0.9.0",
+		Home:             home,
 		Port:             1,
 		HttpUrl:          vdpSrv.URL,
 		AutomationSocket: "/tmp/vv-auto.sock",
 		Token:            vdpToken,
 		StartedAt:        time.Now().UnixMilli(),
 	}
-	guard, err := vdp.WriteDebugEndpoint(home, info)
+	guard, err := env.WriteDebugEndpoint(home, info)
 	if err != nil {
 		t.Fatalf("WriteDebugEndpoint: %v", err)
 	}

@@ -27,8 +27,7 @@ type OrderSpec struct {
 	Dir    SortDir
 }
 
-func Asc(col string) OrderSpec  { return OrderSpec{Column: col, Dir: SortAsc} }
-func Desc(col string) OrderSpec { return OrderSpec{Column: col, Dir: SortDesc} }
+func Asc(col string) OrderSpec { return OrderSpec{Column: col, Dir: SortAsc} }
 
 // WithIDTiebreaker appends idCol to orderBy if not already present.
 func WithIDTiebreaker(orderBy []OrderSpec, idCol string, dir SortDir) []OrderSpec {
@@ -94,7 +93,6 @@ func NullFilter() FilterValue         { return FilterValue{Kind: FilterValNull} 
 func TextListFilter(xs []string) FilterValue {
 	return FilterValue{Kind: FilterValTextList, TextList: xs}
 }
-func IntListFilter(xs []int64) FilterValue { return FilterValue{Kind: FilterValIntList, IntList: xs} }
 
 func (v FilterValue) IsScalar() bool {
 	return v.Kind == FilterValText || v.Kind == FilterValInt || v.Kind == FilterValBool || v.Kind == FilterValNull
@@ -190,12 +188,7 @@ type Predicate struct {
 	Children []Predicate
 }
 
-func PredLeaf(expr FilterExpr) Predicate   { return Predicate{Kind: PredicateLeaf, Leaf: expr} }
-func PredAnd(preds ...Predicate) Predicate { return Predicate{Kind: PredicateAnd, Children: preds} }
-func PredOr(preds ...Predicate) Predicate  { return Predicate{Kind: PredicateOr, Children: preds} }
-func PredNot(inner Predicate) Predicate {
-	return Predicate{Kind: PredicateNot, Children: []Predicate{inner}}
-}
+func PredLeaf(expr FilterExpr) Predicate { return Predicate{Kind: PredicateLeaf, Leaf: expr} }
 
 func (p Predicate) visitLeaves(fn func(FilterExpr) error) error {
 	if p.Kind == PredicateLeaf {
@@ -251,14 +244,8 @@ func (q QuerySpec) WhereEq(col string, val FilterValue) QuerySpec {
 func (q QuerySpec) WhereNe(col string, val FilterValue) QuerySpec {
 	return q.Filter(FilterExpr{col, FilterNe, val})
 }
-func (q QuerySpec) WhereGt(col string, val FilterValue) QuerySpec {
-	return q.Filter(FilterExpr{col, FilterGt, val})
-}
 func (q QuerySpec) WhereGte(col string, val FilterValue) QuerySpec {
 	return q.Filter(FilterExpr{col, FilterGte, val})
-}
-func (q QuerySpec) WhereLt(col string, val FilterValue) QuerySpec {
-	return q.Filter(FilterExpr{col, FilterLt, val})
 }
 func (q QuerySpec) WhereLte(col string, val FilterValue) QuerySpec {
 	return q.Filter(FilterExpr{col, FilterLte, val})
@@ -268,18 +255,6 @@ func (q QuerySpec) WhereIn(col string, val FilterValue) QuerySpec {
 }
 func (q QuerySpec) WhereInStrings(col string, vals []string) QuerySpec {
 	return q.WhereIn(col, TextListFilter(vals))
-}
-func (q QuerySpec) WhereInInts(col string, vals []int64) QuerySpec {
-	return q.WhereIn(col, IntListFilter(vals))
-}
-func (q QuerySpec) WhereStartsWith(col, prefix string) QuerySpec {
-	return q.Filter(FilterExpr{col, FilterStartsWith, TextFilter(prefix)})
-}
-func (q QuerySpec) WhereIsNull(col string) QuerySpec {
-	return q.Filter(FilterExpr{col, FilterIsNull, NullFilter()})
-}
-func (q QuerySpec) WhereIsNotNull(col string) QuerySpec {
-	return q.Filter(FilterExpr{col, FilterIsNotNull, NullFilter()})
 }
 func (q QuerySpec) When(cond bool, fn func(QuerySpec) QuerySpec) QuerySpec {
 	if cond {
@@ -291,15 +266,12 @@ func (q QuerySpec) OrderByCol(col string, dir SortDir) QuerySpec {
 	q.OrderBy = append(append([]OrderSpec(nil), q.OrderBy...), OrderSpec{Column: col, Dir: dir})
 	return q
 }
-func (q QuerySpec) Order(spec OrderSpec) QuerySpec { return q.OrderByCol(spec.Column, spec.Dir) }
-func (q QuerySpec) Latest(col string) QuerySpec    { return q.OrderByCol(col, SortDesc) }
-func (q QuerySpec) Oldest(col string) QuerySpec    { return q.OrderByCol(col, SortAsc) }
+func (q QuerySpec) Oldest(col string) QuerySpec { return q.OrderByCol(col, SortAsc) }
 func (q QuerySpec) WithIDTiebreaker(idCol string, dir SortDir) QuerySpec {
 	q.OrderBy = WithIDTiebreaker(append([]OrderSpec(nil), q.OrderBy...), idCol, dir)
 	return q
 }
 func (q QuerySpec) WithLimit(n int) QuerySpec     { q.Limit = &n; return q }
-func (q QuerySpec) WithOffset(n int) QuerySpec    { q.Offset = &n; return q }
 func (q QuerySpec) WithCursor(c string) QuerySpec { q.Cursor = &c; return q }
 
 // CursorPage is a keyset/cursor-paginated query result page.
@@ -353,13 +325,6 @@ var (
 		queryableColumns: []string{"conversation_id", "seq", "kind", "created_at_ms"},
 		defaultOrder:     []OrderSpec{Asc("conversation_id"), Asc("seq")},
 		tiebreakers:      []string{"conversation_id", "seq"},
-	}
-	documentSchema = entityQuerySchema{
-		table:            DocumentTableDef.Name,
-		selectColumns:    DocumentTableDef.Columns,
-		queryableColumns: []string{"scope_kind", "scope_id", "doc_kind", "rev", "updated_at_ms"},
-		defaultOrder:     []OrderSpec{Asc("scope_kind"), Asc("scope_id"), Asc("doc_kind")},
-		tiebreakers:      []string{"scope_kind", "scope_id", "doc_kind"},
 	}
 	signalSchema = entityQuerySchema{
 		table:            SignalTableDef.Name,

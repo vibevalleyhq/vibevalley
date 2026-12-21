@@ -10,12 +10,10 @@ import (
 	"strings"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/pkg/core"
 )
 
 const (
-	AuthFile        = "auth.json"
-	MachineAuthFile = "machine-auth.json"
+	AuthFile = "auth.json"
 )
 
 // AuthConfig is the persisted remote authentication record stored at $VIBEVALLEY_HOME/auth.json (0600 on Unix).
@@ -64,7 +62,7 @@ func hasScheme(raw string) bool {
 func NormalizeServerURL(raw string) (string, error) {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
-		return "", errors.New("server URL must not be empty")
+		return "", fmt.Errorf("server URL must not be empty")
 	}
 	withScheme := trimmed
 	if !hasScheme(trimmed) {
@@ -82,7 +80,7 @@ func NormalizeServerURL(raw string) (string, error) {
 		return "", fmt.Errorf("server URL %q is missing a host", raw)
 	}
 	if u.User != nil {
-		return "", errors.New("server URL must not include embedded credentials; use --token instead")
+		return "", fmt.Errorf("server URL must not include embedded credentials; use --token instead")
 	}
 	if u.RawQuery != "" || u.Fragment != "" {
 		return "", fmt.Errorf("server URL %q must not include query parameters or fragments", raw)
@@ -111,16 +109,10 @@ func NormalizeServerURLLossy(raw string) string {
 	return strings.TrimRight(strings.TrimSpace(raw), "/")
 }
 
-func SameServer(a, b string) bool {
-	left, errA := NormalizeServerURL(a)
-	right, errB := NormalizeServerURL(b)
-	return errA == nil && errB == nil && left == right
-}
-
 func ParsePairURL(raw string) (ParsedPairURL, error) {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
-		return ParsedPairURL{}, errors.New("pair URL must not be empty")
+		return ParsedPairURL{}, fmt.Errorf("pair URL must not be empty")
 	}
 	u, err := url.Parse(trimmed)
 	if err != nil {
@@ -130,15 +122,15 @@ func ParsePairURL(raw string) (ParsedPairURL, error) {
 		return ParsedPairURL{}, fmt.Errorf("invalid pair URL scheme %q (expected vibevalley://pair?...)", u.Scheme)
 	}
 	if !strings.EqualFold(u.Host, "pair") {
-		return ParsedPairURL{}, errors.New("pair URL must use vibevalley://pair?...")
+		return ParsedPairURL{}, fmt.Errorf("pair URL must use vibevalley://pair?...")
 	}
 	if u.Path != "" && u.Path != "/" {
-		return ParsedPairURL{}, errors.New("pair URL must not contain an extra path")
+		return ParsedPairURL{}, fmt.Errorf("pair URL must not contain an extra path")
 	}
 	q := u.Query()
 	rawServer := strings.TrimSpace(q.Get("url"))
 	if rawServer == "" {
-		return ParsedPairURL{}, errors.New("pair URL is missing required `url` query parameter")
+		return ParsedPairURL{}, fmt.Errorf("pair URL is missing required `url` query parameter")
 	}
 	server, err := NormalizeServerURL(rawServer)
 	if err != nil {
@@ -146,7 +138,7 @@ func ParsePairURL(raw string) (ParsedPairURL, error) {
 	}
 	code := strings.TrimSpace(q.Get("code"))
 	if code == "" {
-		return ParsedPairURL{}, errors.New("pair URL is missing required `code` query parameter")
+		return ParsedPairURL{}, fmt.Errorf("pair URL is missing required `code` query parameter")
 	}
 	var scope *string
 	if sc := strings.TrimSpace(q.Get("scope")); sc != "" {
@@ -205,5 +197,39 @@ func RemoveAuth(home string) (bool, error) {
 }
 
 func atomicWriteFile0600(dir, name string, data []byte) error {
-	return core.WriteAtomicPrivate(filepath.Join(dir, name), data)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	dst := filepath.Join(dir, name)
+	tmp := filepath.Join(dir, fmt.Sprintf(".%s.%d.tmp", name, os.Getpid()))
+	_ = os.Remove(tmp)
+	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+	cleanup := func() {
+		_ = f.Close()
+		_ = os.Remove(tmp)
+	}
+	if _, err := f.Write(data); err != nil {
+		cleanup()
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		cleanup()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	if err := os.Chmod(tmp, 0o600); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	if err := os.Rename(tmp, dst); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	return nil
 }

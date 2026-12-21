@@ -159,7 +159,8 @@ func TestUnknownLanguageGracefulFallbackAndNamedThemes(t *testing.T) {
 	if !errors.Is(err, ErrMissingTheme) {
 		t.Fatalf("expected ErrMissingTheme, got %v", err)
 	}
-	if shikiErr, ok := errors.AsType[*Error](err); !ok || shikiErr.Kind != ErrKindMissingTheme {
+	var shikiErr *Error
+	if !errors.As(err, &shikiErr) || shikiErr.Kind != ErrKindMissingTheme {
 		t.Fatalf("expected *Error with ErrKindMissingTheme, got %T %+v", err, err)
 	}
 

@@ -2,7 +2,6 @@ package platform
 
 import (
 	"bufio"
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -10,7 +9,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
-	"slices"
+	"sort"
 	"sync"
 
 	"github.com/egoist/mygo"
@@ -259,7 +258,7 @@ func (r *AppletRegistry) List() []AppletSpec {
 		out = append(out, spec)
 	}
 	r.mu.Unlock()
-	slices.SortFunc(out, func(a, b AppletSpec) int { return cmp.Compare(a.ID, b.ID) })
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
 	return out
 }
 
@@ -281,7 +280,7 @@ func (r *AppletRegistry) RemoteLayers() []RemoteLayer {
 		out = append(out, l)
 	}
 	r.mu.Unlock()
-	slices.SortFunc(out, func(a, b RemoteLayer) int { return cmp.Compare(a.NoteID, b.NoteID) })
+	sort.Slice(out, func(i, j int) bool { return out[i].NoteID < out[j].NoteID })
 	return out
 }
 

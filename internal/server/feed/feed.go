@@ -109,7 +109,9 @@ func (w *WatchTopic[T]) Subscribe() (<-chan struct{}, func()) {
 	return ch, func() {
 		once.Do(func() {
 			w.mu.Lock()
-			delete(w.subs, ch)
+			if _, ok := w.subs[ch]; ok {
+				delete(w.subs, ch)
+			}
 			w.mu.Unlock()
 		})
 	}
@@ -135,6 +137,22 @@ type RawSliceSnapshot struct {
 	JSON string
 }
 
+type domainStampCounters struct {
+	settings   atomic.Int64
+	providers  atomic.Int64
+	agents     atomic.Int64
+	runtimes   atomic.Int64
+	notes      atomic.Int64
+	projects   atomic.Int64
+	repos      atomic.Int64
+	skills     atomic.Int64
+	memory     atomic.Int64
+	connectors atomic.Int64
+	channels   atomic.Int64
+	issues     atomic.Int64
+	media      atomic.Int64
+}
+
 // StateFeed owns all 6 orthogonal VibeValley projection slices:
 // board, sessions, collab, inbox, ops, and farm.
 type StateFeed struct {
@@ -145,8 +163,10 @@ type StateFeed struct {
 	inbox         *WatchTopic[protocol.InboxSlice]
 	ops           *WatchTopic[protocol.OpsSlice]
 	farm          *WatchTopic[protocol.FarmSlice]
+	stamps        domainStampCounters
 	dirty         atomic.Uint32
 	dirtyCh       chan struct{}
+	flushMu       sync.Mutex
 	flusher       atomic.Pointer[func(context.Context, protocol.SliceMask)]
 	sessionEvents sessionEventBus
 }
@@ -167,9 +187,6 @@ func NewStateFeed() *StateFeed {
 // Seq returns the highest published monotonic sequence number across all slices.
 func (f *StateFeed) Seq() int64 { return f.seq.Load() }
 
-// NextSeq atomically allocates the next monotonic feed sequence number.
-func (f *StateFeed) NextSeq() int64 { return f.seq.Add(1) }
-
 func (f *StateFeed) advanceSeq(seq int64) int64 {
 	if seq <= 0 {
 		return f.seq.Add(1)
@@ -182,13 +199,90 @@ func (f *StateFeed) advanceSeq(seq int64) int64 {
 	}
 }
 
-// SyncFunc is a nil-safe synchronous slice invalidation callback passed to L3 services.
-type SyncFunc func(ctx context.Context, mask protocol.SliceMask)
+// BumpFunc is a nil-safe domain stamp invalidation callback passed to L3 services.
+type BumpFunc func(kinds ...protocol.DomainStampKind)
 
-// Sync invokes fn when non-nil and mask is non-empty.
-func (fn SyncFunc) Sync(ctx context.Context, mask protocol.SliceMask) {
-	if fn != nil && !mask.IsEmpty() {
-		fn(ctx, mask)
+// Bump invokes fn when non-nil and at least one kind is provided.
+func (fn BumpFunc) Bump(kinds ...protocol.DomainStampKind) {
+	if fn != nil && len(kinds) > 0 {
+		fn(kinds...)
+	}
+}
+
+// BumpDomain increments the atomic monotonic counter for each domain kind and
+// marks SliceMaskOps dirty so OpsSlice.Stamps propagates to all subscribers.
+func (f *StateFeed) BumpDomain(kinds ...protocol.DomainStampKind) {
+	if f == nil || len(kinds) == 0 {
+		return
+	}
+	bumped := false
+	for _, k := range kinds {
+		switch k {
+		case protocol.StampSettings:
+			f.stamps.settings.Add(1)
+			bumped = true
+		case protocol.StampProviders:
+			f.stamps.providers.Add(1)
+			bumped = true
+		case protocol.StampAgents:
+			f.stamps.agents.Add(1)
+			bumped = true
+		case protocol.StampRuntimes:
+			f.stamps.runtimes.Add(1)
+			bumped = true
+		case protocol.StampNotes:
+			f.stamps.notes.Add(1)
+			bumped = true
+		case protocol.StampProjects:
+			f.stamps.projects.Add(1)
+			bumped = true
+		case protocol.StampRepos:
+			f.stamps.repos.Add(1)
+			bumped = true
+		case protocol.StampSkills:
+			f.stamps.skills.Add(1)
+			bumped = true
+		case protocol.StampMemory:
+			f.stamps.memory.Add(1)
+			bumped = true
+		case protocol.StampConnectors:
+			f.stamps.connectors.Add(1)
+			bumped = true
+		case protocol.StampChannels:
+			f.stamps.channels.Add(1)
+			bumped = true
+		case protocol.StampIssues:
+			f.stamps.issues.Add(1)
+			bumped = true
+		case protocol.StampMedia:
+			f.stamps.media.Add(1)
+			bumped = true
+		}
+	}
+	if bumped {
+		f.MarkDirty(protocol.SliceMaskOps)
+	}
+}
+
+// Stamps returns an atomic snapshot of all monotonic per-domain mutation counters.
+func (f *StateFeed) Stamps() protocol.DomainStamps {
+	if f == nil {
+		return protocol.DomainStamps{}
+	}
+	return protocol.DomainStamps{
+		Settings:   f.stamps.settings.Load(),
+		Providers:  f.stamps.providers.Load(),
+		Agents:     f.stamps.agents.Load(),
+		Runtimes:   f.stamps.runtimes.Load(),
+		Notes:      f.stamps.notes.Load(),
+		Projects:   f.stamps.projects.Load(),
+		Repos:      f.stamps.repos.Load(),
+		Skills:     f.stamps.skills.Load(),
+		Memory:     f.stamps.memory.Load(),
+		Connectors: f.stamps.connectors.Load(),
+		Channels:   f.stamps.channels.Load(),
+		Issues:     f.stamps.issues.Load(),
+		Media:      f.stamps.media.Load(),
 	}
 }
 
@@ -204,12 +298,34 @@ func (f *StateFeed) BindFlusher(fn func(ctx context.Context, mask protocol.Slice
 	f.flusher.Store(&fn)
 }
 
-// FlushSync synchronously projects and publishes the slices in mask through the bound L4 projector.
+// FlushSync synchronously projects and publishes the slices in mask through the bound L4 projector,
+// atomically clearing those pending dirty bits before projection so background flushers do not
+// double-project while preserving any bits dirtied concurrently during Flush.
 func (f *StateFeed) FlushSync(ctx context.Context, mask protocol.SliceMask) {
 	if f == nil || mask.IsEmpty() {
 		return
 	}
 	if fn := f.flusher.Load(); fn != nil && *fn != nil {
+		f.dirty.And(^uint32(mask))
+		(*fn)(ctx, mask)
+	}
+}
+
+// FlushPendingSync atomically drains any pending dirty slice bits and projects them
+// synchronously through the bound L4 projector at the RPC boundary (read-your-own-writes),
+// serializing with background debounced flushes so callers never observe pre-commit snapshots
+// while preserving any concurrent background dirty bits set while projection runs.
+func (f *StateFeed) FlushPendingSync(ctx context.Context) {
+	if f == nil {
+		return
+	}
+	fn := f.flusher.Load()
+	if fn == nil || *fn == nil {
+		return
+	}
+	f.flushMu.Lock()
+	defer f.flushMu.Unlock()
+	if mask := f.TakeDirty(); !mask.IsEmpty() {
 		(*fn)(ctx, mask)
 	}
 }
@@ -280,45 +396,6 @@ func (f *StateFeed) PublishOps(slice protocol.OpsSlice) *SliceSnapshot[protocol.
 func (f *StateFeed) PublishFarm(slice protocol.FarmSlice) *SliceSnapshot[protocol.FarmSlice] {
 	slice.Seq = f.advanceSeq(slice.Seq)
 	return f.farm.Publish(slice.Seq, slice)
-}
-
-// PublishBundle atomically publishes all slices marked in mask (or all 6 when mask == SliceMaskAll).
-func (f *StateFeed) PublishBundle(bundle protocol.SliceBundle, mask protocol.SliceMask) int64 {
-	seq := f.advanceSeq(bundle.Seq)
-	if mask == 0 {
-		mask = protocol.SliceMaskAll
-	}
-	if mask.Contains(protocol.SliceKindBoard) {
-		b := bundle.Board
-		b.Seq = seq
-		f.board.Publish(seq, b)
-	}
-	if mask.Contains(protocol.SliceKindSessions) {
-		s := bundle.Sessions
-		s.Seq = seq
-		f.sessions.Publish(seq, s)
-	}
-	if mask.Contains(protocol.SliceKindCollab) {
-		c := bundle.Collab
-		c.Seq = seq
-		f.collab.Publish(seq, c)
-	}
-	if mask.Contains(protocol.SliceKindInbox) {
-		i := bundle.Inbox
-		i.Seq = seq
-		f.inbox.Publish(seq, i)
-	}
-	if mask.Contains(protocol.SliceKindOps) {
-		o := bundle.Ops
-		o.Seq = seq
-		f.ops.Publish(seq, o)
-	}
-	if mask.Contains(protocol.SliceKindFarm) {
-		fm := bundle.Farm
-		fm.Seq = seq
-		f.farm.Publish(seq, fm)
-	}
-	return seq
 }
 
 // Bundle returns a consistent assembled SliceBundle snapshot of all 6 slices.

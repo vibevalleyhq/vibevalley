@@ -1,13 +1,9 @@
 package note
 
 import (
-	"cmp"
 	"fmt"
-	"maps"
 	"math"
-	"net/url"
-	"regexp"
-	"slices"
+	"sort"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -518,19 +514,189 @@ func ProjectBaseViewDoc(
 	if doc == nil || len(doc.Sheets) == 0 {
 		return protocol.BaseViewSnapshot{}, invalidInputErr("base has no sheets", nil)
 	}
-	sheetsMeta := buildBaseSheetsMeta(doc.Sheets)
-	sheet, err := selectBaseSheet(doc, req.SheetId)
-	if err != nil {
-		return protocol.BaseViewSnapshot{}, err
-	}
-	view, err := resolveBaseViewConfig(sheet, req.ViewId)
-	if err != nil {
-		return protocol.BaseViewSnapshot{}, err
+	sheetsMeta := make([]protocol.BaseSheetMeta, len(doc.Sheets))
+	for i, s := range doc.Sheets {
+		sheetsMeta[i] = protocol.BaseSheetMeta{
+			ID:       s.ID,
+			Name:     s.Name,
+			RowCount: uint32(len(s.Rows)),
+		}
 	}
 
-	columns := projectVisibleBaseColumns(sheet, view)
-	rows := projectFilteredSortedBaseRows(sheet, view, columns, req.Query)
-	groupColID := resolveBaseGroupColumnID(sheet, view)
+	var sheet *protocol.BaseSheet
+	if req.SheetId != nil {
+		sid := *req.SheetId
+		for i := range doc.Sheets {
+			if doc.Sheets[i].ID == sid {
+				sheet = &doc.Sheets[i]
+				break
+			}
+		}
+		if sheet == nil {
+			return protocol.BaseViewSnapshot{}, noteNotFoundErr(fmt.Sprintf("sheet %s not found", sid))
+		}
+	} else {
+		sheet = &doc.Sheets[0]
+	}
+
+	fallbackView := protocol.BaseViewConfig{
+		ID:   "default",
+		Name: "Table",
+		Kind: protocol.BaseViewKindTable,
+	}
+
+	var view protocol.BaseViewConfig
+	reqViewID := ""
+	if req.ViewId != nil {
+		reqViewID = strings.TrimSpace(*req.ViewId)
+	}
+	if reqViewID != "" {
+		foundExact := false
+		for i := range sheet.Views {
+			if sheet.Views[i].ID == reqViewID {
+				view = sheet.Views[i]
+				foundExact = true
+				break
+			}
+		}
+		if !foundExact {
+			requestedKind, isKind := protocol.ParseBaseViewKind(reqViewID)
+			if !isKind {
+				return protocol.BaseViewSnapshot{}, noteNotFoundErr(fmt.Sprintf("view %s not found", reqViewID))
+			}
+			foundByKind := false
+			for i := range sheet.Views {
+				if sheet.Views[i].Kind == requestedKind {
+					view = sheet.Views[i]
+					foundByKind = true
+					break
+				}
+			}
+			if !foundByKind {
+				baseCfg := fallbackView
+				if len(sheet.Views) > 0 {
+					baseCfg = sheet.Views[0]
+				}
+				defaultGroupBy := baseCfg.GroupBy
+				if requestedKind == protocol.BaseViewKindBoard {
+					var foundGB *string
+					for i := range sheet.Views {
+						if sheet.Views[i].GroupBy != nil {
+							foundGB = sheet.Views[i].GroupBy
+							break
+						}
+					}
+					if foundGB != nil {
+						defaultGroupBy = foundGB
+					} else {
+						defaultGroupBy = defaultBoardGroupColumn(sheet.Columns)
+					}
+				}
+				view = baseCfg
+				view.ID = reqViewID
+				view.Kind = requestedKind
+				view.GroupBy = defaultGroupBy
+			}
+		}
+	} else if len(sheet.Views) > 0 {
+		view = sheet.Views[0]
+	} else {
+		view = fallbackView
+	}
+
+	hiddenSet := make(map[string]struct{})
+	if view.HiddenColumns != nil {
+		for _, id := range *view.HiddenColumns {
+			hiddenSet[id] = struct{}{}
+		}
+	}
+	columns := make([]protocol.BaseColumn, 0, len(sheet.Columns))
+	for _, col := range sheet.Columns {
+		if _, hidden := hiddenSet[col.ID]; !hidden {
+			columns = append(columns, cloneBaseColumn(col))
+		}
+	}
+	if view.ColumnOrder != nil && len(*view.ColumnOrder) > 0 {
+		posMap := make(map[string]int, len(*view.ColumnOrder))
+		for i, id := range *view.ColumnOrder {
+			posMap[id] = i
+		}
+		posOf := func(id string) int {
+			if p, ok := posMap[id]; ok {
+				return p
+			}
+			return math.MaxInt
+		}
+		sort.SliceStable(columns, func(i, j int) bool {
+			return posOf(columns[i].ID) < posOf(columns[j].ID)
+		})
+	}
+
+	// Rating columns go out with their range resolved, so the page draws the stars the server accepts.
+	for i := range columns {
+		if columns[i].Kind != protocol.BaseColumnKindRating {
+			continue
+		}
+		rr := RatingRange(columns[i].Constraints)
+		if columns[i].Constraints == nil {
+			columns[i].Constraints = &protocol.BaseColumnConstraints{}
+		}
+		rMax := uint8(clampFloat(math.Round(float64(rr.Max)), 0.0, float64(math.MaxUint8)))
+		minNum := rr.Min
+		columns[i].Constraints.RatingMax = &rMax
+		columns[i].Constraints.Min = &minNum
+	}
+
+	lookup := newColumnLookup(sheet.Columns)
+	compiled := compileSheetFormulas(sheet.Columns)
+	var filters []protocol.BaseFilterRule
+	if view.Filters != nil {
+		filters = *view.Filters
+	}
+	filterGroup := view.FilterGroup
+
+	rows := make([]protocol.BaseRow, 0, len(sheet.Rows))
+	for _, rawRow := range sheet.Rows {
+		evaluated := evaluateRowFormulasCompiled(&compiled, &lookup, rawRow)
+		ok := true
+		for i := range filters {
+			if !matchesFilter(&evaluated, &filters[i]) {
+				ok = false
+				break
+			}
+		}
+		if !ok {
+			continue
+		}
+		if filterGroup != nil && !matchesFilterGroup(&evaluated, filterGroup) {
+			continue
+		}
+		if !matchesQuery(&evaluated, columns, req.Query) {
+			continue
+		}
+		rows = append(rows, evaluated)
+	}
+
+	if view.Sorts != nil && len(*view.Sorts) > 0 {
+		sorts := *view.Sorts
+		sort.SliceStable(rows, func(i, j int) bool {
+			return compareRows(&rows[i], &rows[j], sorts) < 0
+		})
+	}
+
+	var groupColID *string
+	if view.GroupBy != nil {
+		for i := range sheet.Columns {
+			if sheet.Columns[i].ID == *view.GroupBy {
+				groupColID = new(*view.GroupBy)
+				break
+			}
+		}
+	}
+	if groupColID == nil && view.Kind == protocol.BaseViewKindBoard {
+		groupColID = defaultBoardGroupColumn(sheet.Columns)
+	}
+
 	hideEmpty := view.HideEmptyGroups != nil && *view.HideEmptyGroups
 	groups := BuildBaseGroups(sheet.Columns, rows, groupColID, hideEmpty)
 
@@ -539,16 +705,26 @@ func ProjectBaseViewDoc(
 		summaryCfgs = *view.Summaries
 	}
 	summaries := ComputeBaseSummaries(rows, summaryCfgs)
-	timeline := projectBaseViewTimeline(view, rows, columns)
+
+	var timeline *protocol.BaseTimeline
+	if view.Kind == protocol.BaseViewKindTimeline {
+		tl := protocol.BaseTimeline{
+			Week:  ProjectBaseTimeline(rows, columns, BaseTimelineScaleWeek),
+			Month: ProjectBaseTimeline(rows, columns, BaseTimelineScaleMonth),
+		}
+		timeline = &tl
+	}
 
 	var primaryColID *string
 	if pcol := PrimaryColumn(sheet); pcol != nil {
 		primaryColID = new(pcol.ID)
 	}
+
 	decoration := view.Decoration
 	if decoration == nil {
 		decoration = sheet.Decoration
 	}
+
 	viewsCopy := make([]protocol.BaseViewConfig, len(sheet.Views))
 	copy(viewsCopy, sheet.Views)
 
@@ -570,815 +746,4 @@ func ProjectBaseViewDoc(
 		TotalRows:       uint32(len(rows)),
 		Timeline:        timeline,
 	}, nil
-}
-
-func buildBaseSheetsMeta(sheets []protocol.BaseSheet) []protocol.BaseSheetMeta {
-	meta := make([]protocol.BaseSheetMeta, len(sheets))
-	for i, s := range sheets {
-		meta[i] = protocol.BaseSheetMeta{
-			ID:       s.ID,
-			Name:     s.Name,
-			RowCount: uint32(len(s.Rows)),
-		}
-	}
-	return meta
-}
-
-func selectBaseSheet(doc *BaseDocument, sheetID *string) (*protocol.BaseSheet, error) {
-	if sheetID == nil {
-		return &doc.Sheets[0], nil
-	}
-	sid := *sheetID
-	for i := range doc.Sheets {
-		if doc.Sheets[i].ID == sid {
-			return &doc.Sheets[i], nil
-		}
-	}
-	return nil, noteNotFoundErr(fmt.Sprintf("sheet %s not found", sid))
-}
-
-func resolveBaseViewConfig(sheet *protocol.BaseSheet, reqViewIDPtr *string) (protocol.BaseViewConfig, error) {
-	fallbackView := protocol.BaseViewConfig{
-		ID:   "default",
-		Name: "Table",
-		Kind: protocol.BaseViewKindTable,
-	}
-	reqViewID := ""
-	if reqViewIDPtr != nil {
-		reqViewID = strings.TrimSpace(*reqViewIDPtr)
-	}
-	if reqViewID == "" {
-		if len(sheet.Views) > 0 {
-			return sheet.Views[0], nil
-		}
-		return fallbackView, nil
-	}
-	for i := range sheet.Views {
-		if sheet.Views[i].ID == reqViewID {
-			return sheet.Views[i], nil
-		}
-	}
-	requestedKind, isKind := protocol.ParseBaseViewKind(reqViewID)
-	if !isKind {
-		return protocol.BaseViewConfig{}, noteNotFoundErr(fmt.Sprintf("view %s not found", reqViewID))
-	}
-	for i := range sheet.Views {
-		if sheet.Views[i].Kind == requestedKind {
-			return sheet.Views[i], nil
-		}
-	}
-	return synthesizeBaseViewConfig(sheet, reqViewID, requestedKind, fallbackView), nil
-}
-
-func synthesizeBaseViewConfig(
-	sheet *protocol.BaseSheet,
-	reqViewID string,
-	requestedKind protocol.BaseViewKind,
-	fallback protocol.BaseViewConfig,
-) protocol.BaseViewConfig {
-	baseCfg := fallback
-	if len(sheet.Views) > 0 {
-		baseCfg = sheet.Views[0]
-	}
-	defaultGroupBy := baseCfg.GroupBy
-	if requestedKind == protocol.BaseViewKindBoard {
-		defaultGroupBy = firstConfiguredViewGroupBy(sheet.Views)
-		if defaultGroupBy == nil {
-			defaultGroupBy = defaultBoardGroupColumn(sheet.Columns)
-		}
-	}
-	view := baseCfg
-	view.ID = reqViewID
-	view.Kind = requestedKind
-	view.GroupBy = defaultGroupBy
-	return view
-}
-
-func firstConfiguredViewGroupBy(views []protocol.BaseViewConfig) *string {
-	for i := range views {
-		if views[i].GroupBy != nil {
-			return views[i].GroupBy
-		}
-	}
-	return nil
-}
-
-func projectVisibleBaseColumns(sheet *protocol.BaseSheet, view protocol.BaseViewConfig) []protocol.BaseColumn {
-	hiddenSet := make(map[string]struct{})
-	if view.HiddenColumns != nil {
-		for _, id := range *view.HiddenColumns {
-			hiddenSet[id] = struct{}{}
-		}
-	}
-	columns := make([]protocol.BaseColumn, 0, len(sheet.Columns))
-	for _, col := range sheet.Columns {
-		if _, hidden := hiddenSet[col.ID]; !hidden {
-			columns = append(columns, cloneBaseColumn(col))
-		}
-	}
-	if view.ColumnOrder != nil && len(*view.ColumnOrder) > 0 {
-		posMap := make(map[string]int, len(*view.ColumnOrder))
-		for i, id := range *view.ColumnOrder {
-			posMap[id] = i
-		}
-		slices.SortStableFunc(columns, func(a, b protocol.BaseColumn) int {
-			return cmp.Compare(columnOrderPos(posMap, a.ID), columnOrderPos(posMap, b.ID))
-		})
-	}
-	normalizeRatingColumns(columns)
-	return columns
-}
-
-func columnOrderPos(posMap map[string]int, id string) int {
-	if p, ok := posMap[id]; ok {
-		return p
-	}
-	return math.MaxInt
-}
-
-func normalizeRatingColumns(columns []protocol.BaseColumn) {
-	// Rating columns go out with their range resolved, so the page draws the stars the server accepts.
-	for i := range columns {
-		if columns[i].Kind != protocol.BaseColumnKindRating {
-			continue
-		}
-		rr := RatingRange(columns[i].Constraints)
-		if columns[i].Constraints == nil {
-			columns[i].Constraints = &protocol.BaseColumnConstraints{}
-		}
-		rMax := uint8(clampFloat(math.Round(float64(rr.Max)), 0.0, float64(math.MaxUint8)))
-		minNum := rr.Min
-		columns[i].Constraints.RatingMax = &rMax
-		columns[i].Constraints.Min = &minNum
-	}
-}
-
-func projectFilteredSortedBaseRows(
-	sheet *protocol.BaseSheet,
-	view protocol.BaseViewConfig,
-	columns []protocol.BaseColumn,
-	query *string,
-) []protocol.BaseRow {
-	lookup := newColumnLookup(sheet.Columns)
-	compiled := compileSheetFormulas(sheet.Columns)
-	var filters []protocol.BaseFilterRule
-	if view.Filters != nil {
-		filters = *view.Filters
-	}
-	rows := make([]protocol.BaseRow, 0, len(sheet.Rows))
-	for _, rawRow := range sheet.Rows {
-		evaluated := evaluateRowFormulasCompiled(&compiled, &lookup, rawRow)
-		if !matchesAllBaseFilters(&evaluated, filters) {
-			continue
-		}
-		if view.FilterGroup != nil && !matchesFilterGroup(&evaluated, view.FilterGroup) {
-			continue
-		}
-		if !matchesQuery(&evaluated, columns, query) {
-			continue
-		}
-		rows = append(rows, evaluated)
-	}
-	if view.Sorts != nil && len(*view.Sorts) > 0 {
-		sorts := *view.Sorts
-		slices.SortStableFunc(rows, func(a, b protocol.BaseRow) int {
-			return compareRows(&a, &b, sorts)
-		})
-	}
-	return rows
-}
-
-func matchesAllBaseFilters(row *protocol.BaseRow, filters []protocol.BaseFilterRule) bool {
-	for i := range filters {
-		if !matchesFilter(row, &filters[i]) {
-			return false
-		}
-	}
-	return true
-}
-
-func resolveBaseGroupColumnID(sheet *protocol.BaseSheet, view protocol.BaseViewConfig) *string {
-	if view.GroupBy != nil {
-		if findBaseColumnIndex(sheet.Columns, *view.GroupBy) >= 0 {
-			return new(*view.GroupBy)
-		}
-	}
-	if view.Kind == protocol.BaseViewKindBoard {
-		return defaultBoardGroupColumn(sheet.Columns)
-	}
-	return nil
-}
-
-func projectBaseViewTimeline(
-	view protocol.BaseViewConfig,
-	rows []protocol.BaseRow,
-	columns []protocol.BaseColumn,
-) *protocol.BaseTimeline {
-	if view.Kind != protocol.BaseViewKindTimeline {
-		return nil
-	}
-	return &protocol.BaseTimeline{
-		Week:  ProjectBaseTimeline(rows, columns, BaseTimelineScaleWeek),
-		Month: ProjectBaseTimeline(rows, columns, BaseTimelineScaleMonth),
-	}
-}
-
-// BaseValidationError is a structured field-level validation diagnostic returned when
-// row cells violate column schema or constraints.
-type BaseValidationError struct {
-	ColumnID      string   `json:"columnId"`
-	ColumnName    string   `json:"columnName"`
-	Message       string   `json:"message"`
-	AllowedValues []string `json:"allowedValues,omitempty"`
-}
-
-func (e BaseValidationError) Error() string {
-	base := fmt.Sprintf("[%s (%s)]: %s", e.ColumnID, e.ColumnName, e.Message)
-	if len(e.AllowedValues) > 0 {
-		return fmt.Sprintf("%s (allowed: %s)", base, strings.Join(e.AllowedValues, ", "))
-	}
-	return base
-}
-
-func (e BaseValidationError) Unwrap() error {
-	return invalidInputErr(e.Error(), nil)
-}
-
-// ToApiError converts a BaseValidationError into a protocol.ApiError with BizCodeInvalidInput.
-func (e BaseValidationError) ToApiError() *protocol.ApiError {
-	return protocol.NewApiError(protocol.BizCodeInvalidInput, e.Error())
-}
-
-// FormatValidationErrors formats a slice of BaseValidationError into a single semicolon-delimited string.
-func FormatValidationErrors(errs []BaseValidationError) string {
-	parts := make([]string, len(errs))
-	for i, e := range errs {
-		parts[i] = e.Error()
-	}
-	return strings.Join(parts, "; ")
-}
-
-func cellTagName(cell protocol.BaseCellValue) string {
-	return string(cell.Tag)
-}
-
-func isCompatibleCell(kind protocol.BaseColumnKind, cell protocol.BaseCellValue) bool {
-	switch kind {
-	case protocol.BaseColumnKindText, protocol.BaseColumnKindSelect, protocol.BaseColumnKindUrl:
-		return cell.Tag == protocol.BaseCellValueTagText
-	case protocol.BaseColumnKindNumber, protocol.BaseColumnKindRating:
-		return cell.Tag == protocol.BaseCellValueTagNumber
-	case protocol.BaseColumnKindMultiSelect:
-		return cell.Tag == protocol.BaseCellValueTagStrings
-	case protocol.BaseColumnKindDate:
-		return cell.Tag == protocol.BaseCellValueTagText || cell.Tag == protocol.BaseCellValueTagDateRange
-	case protocol.BaseColumnKindCheckbox:
-		return cell.Tag == protocol.BaseCellValueTagBool
-	case protocol.BaseColumnKindMedia:
-		return cell.Tag == protocol.BaseCellValueTagText || cell.Tag == protocol.BaseCellValueTagStrings
-	case protocol.BaseColumnKindIssueRef:
-		return cell.Tag == protocol.BaseCellValueTagIssueRef
-	case protocol.BaseColumnKindAgentRef:
-		return cell.Tag == protocol.BaseCellValueTagAgentRef
-	case protocol.BaseColumnKindAgentAction:
-		return cell.Tag == protocol.BaseCellValueTagAgentRun
-	case protocol.BaseColumnKindNoteRef:
-		return cell.Tag == protocol.BaseCellValueTagNoteRef
-	case protocol.BaseColumnKindProgress:
-		return cell.Tag == protocol.BaseCellValueTagProgress || cell.Tag == protocol.BaseCellValueTagNumber
-	case protocol.BaseColumnKindCompare:
-		return cell.Tag == protocol.BaseCellValueTagCompare
-	case protocol.BaseColumnKindFormula:
-		return true
-	default:
-		return false
-	}
-}
-
-func parseIsoYMD(raw string) (string, int64, int64, int64, bool) {
-	trimmed := strings.TrimSpace(raw)
-	if len(trimmed) < 10 {
-		return "", 0, 0, 0, false
-	}
-	day := trimmed[:10]
-	if !isASCIIDigit(day[0]) || !isASCIIDigit(day[1]) || !isASCIIDigit(day[2]) || !isASCIIDigit(day[3]) ||
-		day[4] != '-' || !isASCIIDigit(day[5]) || !isASCIIDigit(day[6]) ||
-		day[7] != '-' || !isASCIIDigit(day[8]) || !isASCIIDigit(day[9]) {
-		return "", 0, 0, 0, false
-	}
-	y, err1 := strconv.ParseInt(day[0:4], 10, 64)
-	m, err2 := strconv.ParseInt(day[5:7], 10, 64)
-	d, err3 := strconv.ParseInt(day[8:10], 10, 64)
-	if err1 != nil || err2 != nil || err3 != nil {
-		return "", 0, 0, 0, false
-	}
-	if m < 1 || m > 12 || d < 1 || d > 31 {
-		return "", 0, 0, 0, false
-	}
-	return day, y, m, d, true
-}
-
-func datePrefix(raw string) (string, bool) {
-	day, _, _, _, ok := parseIsoYMD(raw)
-	return day, ok
-}
-
-func splitDateRange(text string) (string, string, bool) {
-	for _, sep := range protocol.BaseDateRangeSeparators {
-		if a, b, ok := strings.Cut(text, sep); ok {
-			return a, b, true
-		}
-	}
-	return "", "", false
-}
-
-func validateDateRange(start string, end *string) (*string, *string, error) {
-	s := strings.TrimSpace(start)
-	if s != "" {
-		if _, ok := datePrefix(s); !ok {
-			return nil, nil, invalidInputErr(fmt.Sprintf("invalid ISO date '%s'", s), nil)
-		}
-	}
-	if end != nil {
-		e := strings.TrimSpace(*end)
-		if e != "" {
-			if _, ok := datePrefix(e); !ok {
-				return nil, nil, invalidInputErr(fmt.Sprintf("invalid ISO end date '%s'", e), nil)
-			}
-			if s != "" && e < s {
-				return nil, nil, invalidInputErr(fmt.Sprintf("date range end '%s' is before start '%s'", e, s), nil)
-			}
-			var sPtr *string
-			if s != "" {
-				sPtr = new(s)
-			}
-			return sPtr, new(e), nil
-		}
-	}
-	var sPtr *string
-	if s != "" {
-		sPtr = new(s)
-	}
-	return sPtr, nil, nil
-}
-
-func parseDateBounds(cell protocol.BaseCellValue) (*string, *string, error) {
-	switch cell.Tag {
-	case protocol.BaseCellValueTagDateRange:
-		if cell.DateRange == nil {
-			return nil, nil, nil
-		}
-		return validateDateRange(cell.DateRange.Start, cell.DateRange.End)
-	case protocol.BaseCellValueTagText:
-		t := strings.TrimSpace(cell.Text)
-		if t == "" {
-			return nil, nil, nil
-		}
-		if a, b, ok := splitDateRange(t); ok {
-			return validateDateRange(a, new(b))
-		}
-		if _, ok := datePrefix(t); !ok {
-			return nil, nil, invalidInputErr(fmt.Sprintf("invalid ISO date '%s' (expected YYYY-MM-DD)", t), nil)
-		}
-		return new(t), nil, nil
-	default:
-		return nil, nil, invalidInputErr("expected date text or dateRange", nil)
-	}
-}
-
-// RatingRange returns a rating column's range of stars: ratingMax, else max, else 5; from min, else 0.
-func RatingRange(constraints *protocol.BaseColumnConstraints) BaseRatingRange {
-	maxVal := 5.0
-	minVal := 0.0
-	if constraints != nil {
-		if constraints.RatingMax != nil {
-			maxVal = float64(*constraints.RatingMax)
-		} else if constraints.Max != nil {
-			maxVal = float64(*constraints.Max)
-		}
-		if constraints.Min != nil {
-			minVal = float64(*constraints.Min)
-		}
-	}
-	return BaseRatingRange{
-		Min: protocol.JsNumber(minVal),
-		Max: protocol.JsNumber(maxVal),
-	}
-}
-
-type colValidator struct {
-	col    *protocol.BaseColumn
-	errors *[]BaseValidationError
-}
-
-func (v *colValidator) err(msg string) {
-	v.errAllowed(msg, nil)
-}
-
-func (v *colValidator) errAllowed(msg string, allowed []string) {
-	*v.errors = append(*v.errors, BaseValidationError{
-		ColumnID:      v.col.ID,
-		ColumnName:    v.col.Name,
-		Message:       msg,
-		AllowedValues: allowed,
-	})
-}
-
-func (v *colValidator) strictOptions() ([]protocol.BaseSelectOption, bool) {
-	if v.col.Options == nil || len(*v.col.Options) == 0 {
-		return nil, false
-	}
-	allowCreate := v.col.Constraints != nil && v.col.Constraints.AllowCreateOption != nil && *v.col.Constraints.AllowCreateOption
-	strict := !allowCreate
-	if v.col.Constraints != nil && v.col.Constraints.StrictOptions != nil {
-		strict = *v.col.Constraints.StrictOptions
-	}
-	if !strict {
-		return nil, false
-	}
-	return *v.col.Options, true
-}
-
-func optionValues(opts []protocol.BaseSelectOption) []string {
-	allowed := make([]string, len(opts))
-	for i, o := range opts {
-		allowed[i] = o.Value
-	}
-	return allowed
-}
-
-func hasOptionValue(opts []protocol.BaseSelectOption, val string) bool {
-	for _, o := range opts {
-		if o.Value == val {
-			return true
-		}
-	}
-	return false
-}
-
-// ValidateRowCells validates a complete or merged row cells map against sheet.Columns constraints
-// and uniqueness across existingRows. Returns nil when valid.
-func ValidateRowCells(
-	sheet *protocol.BaseSheet,
-	rowID *string,
-	cells map[string]protocol.BaseCellValue,
-	existingRows []protocol.BaseRow,
-) []BaseValidationError {
-	if sheet == nil {
-		return nil
-	}
-	var errs []BaseValidationError
-	colsByID := make(map[string]*protocol.BaseColumn, len(sheet.Columns))
-	for i := range sheet.Columns {
-		colsByID[sheet.Columns[i].ID] = &sheet.Columns[i]
-	}
-	validateUnknownColumns(cells, colsByID, &errs)
-
-	for i := range sheet.Columns {
-		col := &sheet.Columns[i]
-		if col.Kind == protocol.BaseColumnKindFormula {
-			continue
-		}
-		v := colValidator{col: col, errors: &errs}
-		v.validateCell(cells, rowID, existingRows)
-	}
-	if len(errs) == 0 {
-		return nil
-	}
-	return errs
-}
-
-func validateUnknownColumns(cells map[string]protocol.BaseCellValue, colsByID map[string]*protocol.BaseColumn, errs *[]BaseValidationError) {
-	for _, colID := range slices.Sorted(maps.Keys(cells)) {
-		if _, ok := colsByID[colID]; !ok {
-			*errs = append(*errs, BaseValidationError{
-				ColumnID:   colID,
-				ColumnName: colID,
-				Message:    fmt.Sprintf("unknown column '%s'", colID),
-			})
-		}
-	}
-}
-
-func (v *colValidator) validateCell(cells map[string]protocol.BaseCellValue, rowID *string, existingRows []protocol.BaseRow) {
-	val, hasCell := cells[v.col.ID]
-	var cellPtr *protocol.BaseCellValue
-	if hasCell {
-		cellPtr = &val
-	}
-	constraints := v.col.Constraints
-	if constraints != nil && constraints.Required != nil && *constraints.Required && CellIsEmpty(cellPtr) {
-		v.err("field is required")
-		return
-	}
-	if !hasCell {
-		return
-	}
-	if !isCompatibleCell(v.col.Kind, val) {
-		v.err(fmt.Sprintf("cell tag '%s' is incompatible with column kind '%s'", cellTagName(val), v.col.Kind))
-		return
-	}
-	if constraints != nil && constraints.Unique != nil && *constraints.Unique && !CellIsEmpty(cellPtr) {
-		v.validateUnique(val, rowID, existingRows)
-	}
-	switch v.col.Kind {
-	case protocol.BaseColumnKindSelect:
-		v.validateSelect(val)
-	case protocol.BaseColumnKindMultiSelect:
-		v.validateMultiSelect(val)
-	case protocol.BaseColumnKindNumber:
-		v.validateNumber(val)
-	case protocol.BaseColumnKindRating:
-		v.validateRating(val)
-	case protocol.BaseColumnKindProgress:
-		v.validateProgress(val)
-	case protocol.BaseColumnKindText, protocol.BaseColumnKindUrl:
-		v.validateTextOrURL(val)
-	case protocol.BaseColumnKindDate:
-		v.validateDate(val)
-	}
-}
-
-func (v *colValidator) validateUnique(val protocol.BaseCellValue, rowID *string, existingRows []protocol.BaseRow) {
-	needle := asciiLower(strings.TrimSpace(CellAsText(val)))
-	for _, other := range existingRows {
-		if rowID != nil && other.ID == *rowID {
-			continue
-		}
-		if otherCell, ok := other.Cells[v.col.ID]; ok {
-			if asciiLower(strings.TrimSpace(CellAsText(otherCell))) == needle {
-				v.err(fmt.Sprintf("value '%s' must be unique", strings.TrimSpace(CellAsText(val))))
-				return
-			}
-		}
-	}
-}
-
-func (v *colValidator) validateSelect(val protocol.BaseCellValue) {
-	if val.Tag != protocol.BaseCellValueTagText {
-		return
-	}
-	trimmed := strings.TrimSpace(val.Text)
-	if trimmed == "" {
-		return
-	}
-	if opts, strict := v.strictOptions(); strict && !hasOptionValue(opts, trimmed) {
-		v.errAllowed(fmt.Sprintf("option '%s' is not in allowed options", trimmed), optionValues(opts))
-	}
-}
-
-func (v *colValidator) validateMultiSelect(val protocol.BaseCellValue) {
-	if val.Tag != protocol.BaseCellValueTagStrings {
-		return
-	}
-	if c := v.col.Constraints; c != nil && c.MaxSelected != nil && len(val.Strings) > int(*c.MaxSelected) {
-		v.err(fmt.Sprintf("selected %d options, max allowed is %d", len(val.Strings), *c.MaxSelected))
-	}
-	opts, strict := v.strictOptions()
-	if !strict {
-		return
-	}
-	var bad []string
-	for _, item := range val.Strings {
-		if trimmed := strings.TrimSpace(item); trimmed != "" && !hasOptionValue(opts, trimmed) {
-			bad = append(bad, item)
-		}
-	}
-	if len(bad) > 0 {
-		v.errAllowed("invalid multiSelect option(s): "+strings.Join(bad, ", "), optionValues(opts))
-	}
-}
-
-func (v *colValidator) validateNumber(val protocol.BaseCellValue) {
-	if val.Tag != protocol.BaseCellValueTagNumber {
-		return
-	}
-	n := float64(val.Number)
-	if !isFinite(n) {
-		v.err("number must be finite")
-		return
-	}
-	c := v.col.Constraints
-	if c == nil {
-		return
-	}
-	if c.Min != nil && n < float64(*c.Min) {
-		v.err(fmt.Sprintf("value %v is below minimum %v", n, float64(*c.Min)))
-	}
-	if c.Max != nil && n > float64(*c.Max) {
-		v.err(fmt.Sprintf("value %v exceeds maximum %v", n, float64(*c.Max)))
-	}
-	if c.Precision != nil {
-		prec := *c.Precision
-		scaled := n * math.Pow10(int(min(prec, 10)))
-		if math.Abs(scaled-math.Round(scaled)) > 1e-6 {
-			v.err(fmt.Sprintf("value %v exceeds %d decimal places", n, prec))
-		}
-	}
-}
-
-func (v *colValidator) validateRating(val protocol.BaseCellValue) {
-	if val.Tag != protocol.BaseCellValueTagNumber {
-		return
-	}
-	n := float64(val.Number)
-	rr := RatingRange(v.col.Constraints)
-	minStars, maxStars := float64(rr.Min), float64(rr.Max)
-	if !isFinite(n) || n < minStars || n > maxStars {
-		v.err(fmt.Sprintf("rating %v must be between %v and %v", n, minStars, maxStars))
-	}
-}
-
-func (v *colValidator) validateProgress(val protocol.BaseCellValue) {
-	switch val.Tag {
-	case protocol.BaseCellValueTagProgress:
-		if val.Progress == nil {
-			return
-		}
-		cur := float64(val.Progress.Current)
-		if !isFinite(cur) || cur < 0.0 {
-			v.err("progress current value must be >= 0")
-		} else if val.Progress.Total != nil {
-			tot := float64(*val.Progress.Total)
-			if !isFinite(tot) || tot <= 0.0 || cur > tot {
-				v.err(fmt.Sprintf("progress %v / %v is out of bounds", cur, tot))
-			}
-		} else if cur > 100.0 {
-			v.err(fmt.Sprintf("percentage progress %v cannot exceed 100", cur))
-		}
-	case protocol.BaseCellValueTagNumber:
-		n := float64(val.Number)
-		if !isFinite(n) || n < 0.0 || n > 100.0 {
-			v.err(fmt.Sprintf("progress %v must be between 0 and 100", n))
-		}
-	}
-}
-
-func (v *colValidator) validateTextOrURL(val protocol.BaseCellValue) {
-	if val.Tag != protocol.BaseCellValueTagText {
-		return
-	}
-	charLen := utf8.RuneCountInString(val.Text)
-	if c := v.col.Constraints; c != nil {
-		if c.MinLen != nil && val.Text != "" && charLen < int(*c.MinLen) {
-			v.err(fmt.Sprintf("length %d is shorter than minimum %d", charLen, *c.MinLen))
-		}
-		if c.MaxLen != nil && charLen > int(*c.MaxLen) {
-			v.err(fmt.Sprintf("length %d exceeds maximum %d", charLen, *c.MaxLen))
-		}
-		if c.Pattern != nil && strings.TrimSpace(*c.Pattern) != "" && val.Text != "" {
-			pat := *c.Pattern
-			re, err := regexp.Compile(pat)
-			if err != nil {
-				v.err(fmt.Sprintf("invalid column regex pattern '%s': %v", pat, err))
-			} else if !re.MatchString(val.Text) {
-				v.err(fmt.Sprintf("value does not match pattern '%s'", pat))
-			}
-		}
-	}
-	if v.col.Kind != protocol.BaseColumnKindUrl {
-		return
-	}
-	trimmed := strings.TrimSpace(val.Text)
-	if trimmed == "" {
-		return
-	}
-	parsed, err := url.Parse(trimmed)
-	if err != nil || parsed.Scheme == "" {
-		msg := "relative URL without a base"
-		if err != nil {
-			msg = err.Error()
-		}
-		v.err("invalid URL: " + msg)
-	} else if parsed.Scheme != "http" && parsed.Scheme != "https" {
-		v.err(fmt.Sprintf("URL scheme '%s' is not allowed (use http or https)", parsed.Scheme))
-	} else if parsed.Host == "" {
-		v.err("invalid URL: empty host")
-	}
-}
-
-func (v *colValidator) validateDate(val protocol.BaseCellValue) {
-	start, end, err := parseDateBounds(val)
-	if err != nil {
-		v.err(err.Error())
-		return
-	}
-	c := v.col.Constraints
-	if c == nil {
-		return
-	}
-	if c.MinDate != nil {
-		if minD, ok := datePrefix(*c.MinDate); ok && start != nil {
-			if s, ok := datePrefix(*start); ok && s < minD {
-				v.err(fmt.Sprintf("date %s is before minimum %s", s, minD))
-			}
-		}
-	}
-	if c.MaxDate != nil {
-		if maxD, ok := datePrefix(*c.MaxDate); ok {
-			bound := end
-			if bound == nil {
-				bound = start
-			}
-			if bound != nil {
-				if d, ok := datePrefix(*bound); ok && d > maxD {
-					v.err(fmt.Sprintf("date %s exceeds maximum %s", d, maxD))
-				}
-			}
-		}
-	}
-}
-
-func divEuclid(a, b int64) int64 {
-	q := a / b
-	r := a % b
-	if r < 0 {
-		if b > 0 {
-			q--
-		} else {
-			q++
-		}
-	}
-	return q
-}
-
-func remEuclid(a, b int64) int64 {
-	r := a % b
-	if r < 0 {
-		if b > 0 {
-			r += b
-		} else {
-			r -= b
-		}
-	}
-	return r
-}
-
-func daysFromCivil(year, month, day int64) int64 {
-	y := year
-	if month <= 2 {
-		y--
-	}
-	era := divEuclid(y, 400)
-	yoe := remEuclid(y, 400)
-	var mp int64
-	if month > 2 {
-		mp = month - 3
-	} else {
-		mp = month + 9
-	}
-	doy := (153*mp+2)/5 + day - 1
-	doe := yoe*365 + yoe/4 - yoe/100 + doy
-	return era*146_097 + doe - 719_468
-}
-
-func civilFromDays(days int64) (int64, uint32, uint32) {
-	z := days + 719_468
-	era := divEuclid(z, 146_097)
-	doe := remEuclid(z, 146_097)
-	yoe := (doe - doe/1460 + doe/36_524 - doe/146_096) / 365
-	y := yoe + era*400
-	doy := doe - (365*yoe + yoe/4 - yoe/100)
-	mp := (5*doy + 2) / 153
-	d := doy - (153*mp+2)/5 + 1
-	var m int64
-	if mp < 10 {
-		m = mp + 3
-	} else {
-		m = mp - 9
-	}
-	if m <= 2 {
-		y++
-	}
-	return y, uint32(m), uint32(d)
-}
-
-// ParseIsoDayMs parses a leading YYYY-MM-DD token into UTC midnight milliseconds (matching JS Date.UTC).
-func ParseIsoDayMs(raw string) (int64, bool) {
-	_, y, m, d, ok := parseIsoYMD(raw)
-	if !ok {
-		return 0, false
-	}
-	return daysFromCivil(y, m, d) * BaseTimelineDayMs, true
-}
-
-// IsoDay returns the UTC day of ms as YYYY-MM-DD, the form a date cell stores.
-func IsoDay(ms int64) string {
-	y, m, d := civilFromDays(divEuclid(ms, BaseTimelineDayMs))
-	return fmt.Sprintf("%04d-%02d-%02d", y, m, d)
-}
-
-func formatShortUTCDate(ms int64) string {
-	_, m, d := civilFromDays(divEuclid(ms, BaseTimelineDayMs))
-	return fmt.Sprintf("%d/%d", m, d)
-}
-
-func clampFloat(v, lo, hi float64) float64 {
-	if v < lo {
-		return lo
-	}
-	if v > hi {
-		return hi
-	}
-	return v
 }

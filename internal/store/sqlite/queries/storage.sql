@@ -97,12 +97,6 @@ ON CONFLICT (input_id, holder) DO NOTHING;
 DELETE FROM media_input_pin
 WHERE holder = ?;
 
--- name: StorageListAttachmentsOlderThan :many
-SELECT id, size, created_at
-FROM attachment
-WHERE created_at < ?
-ORDER BY created_at ASC, id ASC;
-
 -- name: StorageListAllAttachmentIDs :many
 SELECT id
 FROM attachment;

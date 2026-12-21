@@ -9,72 +9,90 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
-	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/host/workspace"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
 
-func (pg *Page) scheduleBootstrap(s *shell.Shell) {
+func (pg *Page) scheduleBootstrap(s *state.App) {
 	if s == nil || s.Bridge == nil {
 		return
 	}
-	pg.mu.Lock()
 	if pg.RPCBootstrapped {
-		refresh := len(pg.Repos) == 0 && platform.IsAppRunning()
-		pg.mu.Unlock()
-		if refresh {
+		if len(pg.Repos) == 0 && s.IsLiveUI() {
 			pg.refreshRepos(s)
 		}
 		return
 	}
 	pg.RPCBootstrapped = true
-	tg := pg.ensureTasksLocked()
-	pg.mu.Unlock()
 
-	if !platform.IsAppRunning() {
+	if !s.IsLiveUI() {
 		pg.loadPersistedProjectsState(context.Background(), s)
-		pg.fetchRepoList(s)
+		pg.fetchRepoListRPC(s)
 		pg.fetchCatalogMetadataRPCs(s)
 		return
 	}
 
-	tg.Go("projects-bootstrap", func(ctx context.Context) {
-		pg.loadPersistedProjectsState(ctx, s)
-		pg.fetchRepoList(s)
-		pg.wakeFromBackground(s)
-		pg.mu.Lock()
-		active := pg.activeRepoLocked()
-		pg.mu.Unlock()
-		pg.focusWorkspaceRepo(s, active)
-		pg.fetchCatalogMetadataRPCs(s)
-		pg.wakeFromBackground(s)
+	store, needPersist := pg.preparePersistLoad(s)
+	s.Tasks().Go("projects-bootstrap", func(ctx context.Context) {
+		var loaded persistedLoadResult
+		var openedStore workspace.Persistence
+		if needPersist {
+			if store == nil {
+				openedStore = openDefaultPersistenceStore()
+				store = openedStore
+			}
+			if store != nil {
+				loaded = readPersistedProjectsState(ctx, store)
+			}
+		}
+		summaries, repoErr := fetchRepoSummariesRPC(s)
+		pg.onMain(s, func() {
+			if openedStore != nil {
+				pg.installOwnedPersistenceStore(openedStore)
+			}
+			if needPersist && loaded.valid {
+				pg.applyLoadedPersistedState(s, loaded)
+			}
+			if repoErr == nil {
+				pg.applyRepoSummaries(s, summaries)
+			}
+			pg.focusWorkspaceRepo(s, pg.activeRepoLocked())
+			pg.bumpDomains(s, DomainAll)
+		})
+
+		meta := fetchCatalogMetadataOffThread(s)
+		pg.onMain(s, func() {
+			pg.applyCatalogMetadata(meta)
+			pg.bumpDomains(s, DomainAll)
+		})
 	})
 }
 
-// fetchRepoListRPC loads real local repositories from the server via repo.list.
-func (pg *Page) fetchRepoList(s *shell.Shell) {
+func fetchRepoSummariesRPC(s *state.App) ([]protocol.RepoSummary, error) {
 	if s == nil || s.Bridge == nil {
-		return
+		return nil, nil
 	}
-	ctx, cancel := serverCallTimeout()
+	ctx, cancel := rpcTimeoutCtx()
 	defer cancel()
-	var summaries []protocol.RepoSummary
-	var err error
-	if s.Store != nil && s.Store.Catalog != nil {
-		summaries, err = s.Store.Catalog.LoadRepos(ctx)
-	} else {
-		summaries, err = shell.CallServer[[]protocol.RepoSummary](ctx, s, protocol.EndpointRepoList, nil)
-	}
+	return s.Bridge.Call(ctx, protocol.OpRepoList, protocol.NoInput{})
+}
+
+// fetchRepoListRPC loads real local repositories from the server via repo.list.
+func (pg *Page) fetchRepoListRPC(s *state.App) {
+	summaries, err := fetchRepoSummariesRPC(s)
 	if err != nil {
 		return
 	}
-	sessions := s.Bridge.Sessions().Sessions
+	pg.applyRepoSummaries(s, summaries)
+}
 
-	pg.mu.Lock()
+func (pg *Page) applyRepoSummaries(s *state.App, summaries []protocol.RepoSummary) {
+	sessions := sessionsSliceOf(s).Sessions
 	existing := make(map[string]*RepoEntry, len(pg.Repos))
 	for _, r := range pg.Repos {
 		existing[r.Path] = r
@@ -90,7 +108,7 @@ func (pg *Page) fetchRepoList(s *shell.Shell) {
 			}
 			continue
 		}
-		entry := BuildRepoEntry(sum.Name, sum.Path, sum.Branch, sessions)
+		entry := buildRepoEntry(sum.Name, sum.Path, sum.Branch, sessions, s != nil && s.IsLiveUI())
 		pg.applySavedLayoutLocked(entry, sessions)
 		if pg.attachRepositoryLocked(entry) {
 			continue
@@ -123,20 +141,14 @@ func (pg *Page) fetchRepoList(s *shell.Shell) {
 					hasInitialRestore = true
 				} else {
 					pg.ActiveSessionUIKey = key
-					curDraft := ""
-					if pg.ChatDraft != nil {
-						curDraft = pg.ChatDraft.Peek()
-					}
-					pg.saveActiveSessionUILocked(curDraft)
+					pg.flushActiveSignalsLocked()
 				}
 			}
 		}
-		pendingDiff = pg.syncActiveRepoSelectionLocked(active)
+		pendingDiff = pg.syncActiveRepoSelectionLocked(s, active)
 	}
-	key := pg.ActiveSessionUIKey
-	pg.mu.Unlock()
 	if hasInitialRestore {
-		pg.restoreOnUI(s, key, func() { pg.applyRestoredSessionSignals(nextDraft, nextFile) })
+		pg.applyRestoredSessionSignals(nextDraft, nextFile)
 	}
 	pg.applyPendingDiffLoad(pendingDiff)
 }
@@ -158,304 +170,257 @@ func (pg *Page) attachRepositoryLocked(disk *RepoEntry) bool {
 	return false
 }
 
+type catalogMetadataBatch struct {
+	agents      []protocol.Agent
+	hasAgents   bool
+	runtimes    []protocol.RuntimeInfo
+	hasRuntimes bool
+	issues      []protocol.Issue
+	hasIssues   bool
+	notes       []protocol.Note
+	hasNotes    bool
+}
+
+func fetchCatalogMetadataOffThread(s *state.App) catalogMetadataBatch {
+	var out catalogMetadataBatch
+	if s == nil || s.Bridge == nil {
+		return out
+	}
+	{
+		ctx, cancel := rpcTimeoutCtx()
+		agents, err := s.Bridge.Call(ctx, protocol.OpAgentList, protocol.NoInput{})
+		cancel()
+		if err == nil {
+			out.agents = agents
+			out.hasAgents = true
+		}
+	}
+	{
+		ctx, cancel := rpcTimeoutCtx()
+		runtimes, err := s.Bridge.Call(ctx, protocol.OpRuntimeList, protocol.NoInput{})
+		cancel()
+		if err == nil && len(runtimes) > 0 {
+			out.runtimes = runtimes
+			out.hasRuntimes = true
+		}
+	}
+	{
+		ctx, cancel := rpcTimeoutCtx()
+		issues, err := s.Bridge.Call(ctx, protocol.OpIssueList, protocol.IssueFilter{})
+		cancel()
+		if err == nil {
+			out.issues = issues
+			out.hasIssues = true
+		}
+	}
+	{
+		ctx, cancel := rpcTimeoutCtx()
+		notes, err := s.Bridge.Call(ctx, protocol.OpNoteList, protocol.NoteListRequest{})
+		cancel()
+		if err == nil {
+			out.notes = notes
+			out.hasNotes = true
+		}
+	}
+	return out
+}
+
+func (pg *Page) applyCatalogMetadata(m catalogMetadataBatch) {
+	if m.hasAgents {
+		pg.Agents = m.agents
+	}
+	if m.hasRuntimes {
+		pg.applyRuntimesLocked(m.runtimes)
+	}
+	if m.hasIssues {
+		pg.RepoIssues = m.issues
+	}
+	if m.hasNotes {
+		pg.RepoNotes = m.notes
+	}
+}
+
 // fetchCatalogMetadataRPCs loads real agents, runtimes, issues, and notes for session controls & @context.
-func (pg *Page) fetchCatalogMetadataRPCs(s *shell.Shell) {
+func (pg *Page) fetchCatalogMetadataRPCs(s *state.App) {
+	pg.applyCatalogMetadata(fetchCatalogMetadataOffThread(s))
+}
+
+func (pg *Page) reloadRuntimesRPC(s *state.App) {
 	if s == nil || s.Bridge == nil {
 		return
 	}
-
-	{
-		ctx, cancel := serverCallTimeout()
-		var agents []protocol.Agent
-		var err error
-		if s.Store != nil && s.Store.Catalog != nil {
-			agents, err = s.Store.Catalog.LoadAgents(ctx)
-		} else {
-			agents, err = shell.CallServer[[]protocol.Agent](ctx, s, protocol.EndpointAgentList, nil)
-		}
-		cancel()
-		if err == nil {
-			pg.mu.Lock()
-			pg.Agents = agents
-			pg.mu.Unlock()
-		}
+	if !s.IsLiveUI() {
+		s.CallOp("projects-runtimes-reload", 2*time.Second, protocol.OpRuntimeList, protocol.NoInput{}, func(runtimes []protocol.RuntimeInfo, err error) {
+			if err == nil && len(runtimes) > 0 {
+				pg.applyRuntimesLocked(runtimes)
+				pg.bumpDomains(s, DomainComposer)
+			}
+		})
+		return
 	}
+	pg.scheduleRuntimesSync(s, true)
+}
 
-	{
-		ctx, cancel := serverCallTimeout()
-		var runtimes []protocol.RuntimeInfo
-		var err error
-		if s.Store != nil && s.Store.Catalog != nil {
-			runtimes, err = s.Store.Catalog.LoadRuntimes(ctx)
-		} else {
-			runtimes, err = shell.CallServer[[]protocol.RuntimeInfo](ctx, s, protocol.EndpointRuntimeList, nil)
-		}
-		cancel()
-		if err == nil && len(runtimes) > 0 {
-			pg.mu.Lock()
-			pg.applyRuntimesLocked(runtimes)
-			pg.mu.Unlock()
-		}
+func (pg *Page) reloadAgentsRPC(s *state.App) {
+	if s == nil || s.Bridge == nil {
+		return
 	}
-
-	{
-		ctx, cancel := serverCallTimeout()
-		issues, err := shell.CallServer[[]protocol.Issue](ctx, s, protocol.EndpointIssueList, protocol.IssueFilter{})
-		cancel()
-		if err == nil {
-			pg.mu.Lock()
-			pg.RepoIssues = issues
-			pg.mu.Unlock()
+	s.CallOp("projects-agents-sync", 2*time.Second, protocol.OpAgentList, protocol.NoInput{}, func(agents []protocol.Agent, err error) {
+		if err != nil {
+			return
 		}
-	}
-
-	{
-		ctx, cancel := serverCallTimeout()
-		var notes []protocol.Note
-		var err error
-		if s.Store != nil && s.Store.Catalog != nil {
-			notes, err = s.Store.Catalog.LoadNotes(ctx)
-		} else {
-			notes, err = shell.CallServer[[]protocol.Note](ctx, s, protocol.EndpointNoteList, protocol.NoteListRequest{})
-		}
-		cancel()
-		if err == nil {
-			pg.mu.Lock()
-			pg.RepoNotes = notes
-			pg.mu.Unlock()
-		}
-	}
+		pg.Agents = agents
+		pg.bumpDomains(s, DomainComposer)
+	})
 }
 
 func (pg *Page) applyRuntimesLocked(runtimes []protocol.RuntimeInfo) {
 	pg.Runtimes = mergeRuntimeCatalog(pg.Runtimes, runtimes)
 	runtimes = pg.Runtimes
-	prevRT := pg.ActiveRuntime
-	rtID, defModel := PickPreferredRuntime(runtimes, pg.ActiveRuntime, pg.UserPickedRuntime)
+	ui := pg.activeUI()
+	prevRT := ui.ActiveRuntime
+	rtID, defModel := PickPreferredRuntime(runtimes, ui.ActiveRuntime, ui.UserPickedRuntime)
 	if rtID != "" {
-		pg.ActiveRuntime = rtID
-		if !pg.UserPickedRuntime && (pg.ActivePermissionMode == "" || pg.ActivePermissionMode == defaultPermissionModeForRuntime(prevRT)) {
-			pg.ActivePermissionMode = defaultPermissionModeForRuntime(rtID)
+		ui.ActiveRuntime = rtID
+		if !ui.UserPickedRuntime && (ui.ActivePermissionMode == "" || ui.ActivePermissionMode == defaultPermissionModeForRuntime(prevRT)) {
+			ui.ActivePermissionMode = defaultPermissionModeForRuntime(rtID)
 		}
 	}
-	if defModel != "" && (pg.ActiveModel == "" || (!pg.UserPickedRuntime && !RuntimeHasModel(runtimes, pg.ActiveRuntime, pg.ActiveModel))) {
-		pg.ActiveModel = defModel
+	if defModel != "" && (ui.ActiveModel == "" || (!ui.UserPickedRuntime && !RuntimeHasModel(runtimes, ui.ActiveRuntime, ui.ActiveModel))) {
+		ui.ActiveModel = defModel
 	}
 }
 
 // scheduleRuntimesSync asynchronously refreshes runtime.list when server background probing
 // completes (signaled by SessionsSlice.Seq advancing) or when the model picker opens before models arrive.
-func (pg *Page) scheduleRuntimesSync(s *shell.Shell, force bool) {
-	if s == nil || s.Bridge == nil || !platform.IsAppRunning() {
+func (pg *Page) scheduleRuntimesSync(s *state.App, force bool) {
+	if s == nil || s.Bridge == nil || !s.IsLiveUI() {
 		return
 	}
-	sessSeq := s.Bridge.Sessions().Seq
-	pg.mu.Lock()
+	sessSeq := sessionsSliceOf(s).Seq
 	if pg.RuntimesRefreshing {
-		pg.mu.Unlock()
 		return
 	}
-	if !force && (RuntimeHasModel(pg.Runtimes, pg.ActiveRuntime, pg.ActiveModel) || sessSeq == pg.LastRuntimeSyncSeq) {
-		pg.mu.Unlock()
+	ui := pg.activeUI()
+	if !force && (RuntimeHasModel(pg.Runtimes, ui.ActiveRuntime, ui.ActiveModel) || sessSeq == pg.LastRuntimeSyncSeq) {
 		return
 	}
 	pg.RuntimesRefreshing = true
 	pg.LastRuntimeSyncSeq = sessSeq
-	tg := pg.ensureTasksLocked()
-	pg.mu.Unlock()
-
-	tg.Go("projects-runtimes-sync", func(_ context.Context) {
-		defer func() {
-			pg.mu.Lock()
-			pg.RuntimesRefreshing = false
-			pg.mu.Unlock()
-		}()
-		ctx, cancel := serverCallTimeout()
-		var runtimes []protocol.RuntimeInfo
-		var err error
-		if s.Store != nil && s.Store.Catalog != nil {
-			runtimes, err = s.Store.Catalog.RefreshRuntimes(ctx)
-		} else {
-			runtimes, err = shell.CallServer[[]protocol.RuntimeInfo](ctx, s, protocol.EndpointRuntimeList, nil)
-		}
-		cancel()
+	s.CallOp("projects-runtimes-sync", 2*time.Second, protocol.OpRuntimeList, protocol.NoInput{}, func(runtimes []protocol.RuntimeInfo, err error) {
+		pg.RuntimesRefreshing = false
 		if err != nil || len(runtimes) == 0 {
 			return
 		}
-		pg.mu.Lock()
 		pg.applyRuntimesLocked(runtimes)
-		pg.mu.Unlock()
-		pg.wakeFromBackground(s)
+		pg.bumpDomains(s, DomainAll)
 	})
 }
 
-func (pg *Page) syncReposFromBridgeLocked(s *shell.Shell) *pendingDiffLoad {
-	board := s.Bridge.Board()
-	sessionsSlice := s.Bridge.Sessions()
+func (pg *Page) syncReposFromBridgeLocked(s *state.App) *pendingDiffLoad {
+	board := boardSliceOf(s)
+	sessionsSlice := sessionsSliceOf(s)
 	sessions := sessionsSlice.Sessions
 	projects := sessionsSlice.Projects
 
-	key := buildBridgeReposSyncKey(projects, sessions, board.RepoHealth)
+	var keyBuilder strings.Builder
+	for _, proj := range projects {
+		keyBuilder.WriteString(proj.Id)
+		keyBuilder.WriteByte('\x1f')
+		keyBuilder.WriteString(proj.Name)
+		keyBuilder.WriteByte('\x1f')
+		for _, r := range proj.Repositories {
+			keyBuilder.WriteString(r)
+			keyBuilder.WriteByte(';')
+		}
+		keyBuilder.WriteByte('|')
+	}
+	for _, sess := range sessions {
+		keyBuilder.WriteString(string(sess.Id))
+		keyBuilder.WriteByte('\x1f')
+		keyBuilder.WriteString(sess.Name)
+		keyBuilder.WriteByte('\x1f')
+		keyBuilder.WriteString(sess.Runtime)
+		keyBuilder.WriteByte('\x1f')
+		keyBuilder.WriteString(string(sess.Phase.Tag))
+		keyBuilder.WriteByte('\x1f')
+		if sess.ProjectId != nil {
+			keyBuilder.WriteString(*sess.ProjectId)
+		}
+		keyBuilder.WriteByte('\x1f')
+		if sess.Cwd != nil {
+			keyBuilder.WriteString(*sess.Cwd)
+		}
+		keyBuilder.WriteByte('\x1f')
+		if sess.Archived != nil {
+			keyBuilder.WriteString(strconv.FormatInt(*sess.Archived, 10))
+		}
+		keyBuilder.WriteByte(',')
+	}
+	for _, rh := range board.RepoHealth {
+		keyBuilder.WriteString(rh.Repo)
+		keyBuilder.WriteByte('|')
+	}
+	key := keyBuilder.String()
 	if pg.SyncedRepoKeys == key {
 		return nil
 	}
 	pg.SyncedRepoKeys = key
 
-	reconcileArchivedBridgeSessionsLocked(pg, sessions)
-	idx := indexRepoEntries(pg.Repos)
-	projectBridgeProjectsLocked(pg, projects, sessions, &idx)
-	recordAndPruneClosedBridgeSessionsLocked(pg, sessions)
-	if mergeBridgeSessionsLocked(pg, sessions, &idx) {
-		pg.markProjectsPersistDirtyLocked()
-	}
-
-	if pg.ActiveRepoID == "" && len(pg.Repos) > 0 {
-		pg.ActiveRepoID = pg.Repos[0].ID
-	}
-	if active := pg.activeRepoLocked(); active != nil && !platform.IsAppRunning() {
-		return pg.syncActiveRepoSelectionLocked(active)
-	}
-	return nil
-}
-
-func buildBridgeReposSyncKey(projects []protocol.Project, sessions []protocol.SessionView, repoHealth []protocol.RepoHealth) string {
-	var b strings.Builder
-	for _, proj := range projects {
-		b.WriteString(proj.Id)
-		b.WriteByte('\x1f')
-		b.WriteString(proj.Name)
-		b.WriteByte('\x1f')
-		for _, r := range proj.Repositories {
-			b.WriteString(r)
-			b.WriteByte(';')
-		}
-		b.WriteByte('|')
-	}
-	for _, sess := range sessions {
-		b.WriteString(string(sess.Id))
-		b.WriteByte('\x1f')
-		b.WriteString(sess.Name)
-		b.WriteByte('\x1f')
-		b.WriteString(sess.Runtime)
-		b.WriteByte('\x1f')
-		b.WriteString(string(sess.Phase.Tag))
-		b.WriteByte('\x1f')
-		if sess.ProjectId != nil {
-			b.WriteString(*sess.ProjectId)
-		}
-		b.WriteByte('\x1f')
-		if sess.Cwd != nil {
-			b.WriteString(*sess.Cwd)
-		}
-		b.WriteByte('\x1f')
-		if sess.Archived != nil {
-			b.WriteString(strconv.FormatInt(*sess.Archived, 10))
-		}
-		b.WriteByte(',')
-	}
-	for _, rh := range repoHealth {
-		b.WriteString(rh.Repo)
-		b.WriteByte('|')
-	}
-	return b.String()
-}
-
-type repoEntryIndex struct {
-	byPath      map[string]*RepoEntry
-	byProjectID map[protocol.ProjectId]*RepoEntry
-	byName      map[string]*RepoEntry
-}
-
-func indexRepoEntries(repos []*RepoEntry) repoEntryIndex {
-	idx := repoEntryIndex{
-		byPath:      make(map[string]*RepoEntry, len(repos)),
-		byProjectID: make(map[protocol.ProjectId]*RepoEntry, len(repos)),
-		byName:      make(map[string]*RepoEntry, len(repos)),
-	}
-	for _, r := range repos {
+	pg.reconcileArchivedBridgeSessionsLocked(sessions)
+	existingByPath := make(map[string]*RepoEntry, len(pg.Repos))
+	existingByProjectID := make(map[protocol.ProjectId]*RepoEntry, len(pg.Repos))
+	existingByName := make(map[string]*RepoEntry, len(pg.Repos))
+	for _, r := range pg.Repos {
 		if r.Path != "" {
-			idx.byPath[filepath.Clean(r.Path)] = r
+			existingByPath[filepath.Clean(r.Path)] = r
 		}
 		if r.ProjectID != "" {
-			idx.byProjectID[r.ProjectID] = r
+			existingByProjectID[r.ProjectID] = r
 		}
 		if r.Name != "" {
-			idx.byName[r.Name] = r
+			existingByName[r.Name] = r
 		}
 	}
-	return idx
-}
 
-func projectBridgeProjectsLocked(pg *Page, projects []protocol.Project, sessions []protocol.SessionView, idx *repoEntryIndex) {
 	// Project logical Projects from SessionsSlice onto workspace entries (including 0-repository Projects).
 	for _, proj := range projects {
 		if proj.Archived {
 			continue
 		}
-		if cur, ok := idx.byProjectID[proj.Id]; ok {
+		if cur, ok := existingByProjectID[proj.Id]; ok {
 			cur.Name = proj.Name
 			cur.Repositories = append([]string(nil), proj.Repositories...)
 			continue
 		}
-		if matched := matchRepoEntryForProject(proj, idx.byName); matched != nil {
+		// Match an existing repository-backed entry by DefaultRepository or first attached Repository.
+		var matched *RepoEntry
+		if proj.DefaultRepository != nil && *proj.DefaultRepository != "" {
+			matched = existingByName[*proj.DefaultRepository]
+		}
+		if matched == nil {
+			for _, rName := range proj.Repositories {
+				if cand, ok := existingByName[rName]; ok {
+					matched = cand
+					break
+				}
+			}
+		}
+		if matched != nil {
 			matched.ProjectID = proj.Id
 			matched.Name = proj.Name
 			matched.Repositories = append([]string(nil), proj.Repositories...)
-			idx.byProjectID[proj.Id] = matched
+			existingByProjectID[proj.Id] = matched
 			continue
 		}
 		// Pure logical Project with 0 attached Repositories (zero disk/git I/O).
 		entry := BuildLogicalProjectEntry(proj, sessions)
 		pg.Repos = append(pg.Repos, entry)
-		idx.byProjectID[proj.Id] = entry
-		idx.byName[proj.Name] = entry
+		existingByProjectID[proj.Id] = entry
+		existingByName[proj.Name] = entry
 		pg.ExpandedRepos[entry.ID] = len(pg.Repos) == 1
 	}
-}
 
-func matchRepoEntryForProject(proj protocol.Project, byName map[string]*RepoEntry) *RepoEntry {
-	if proj.DefaultRepository != nil && *proj.DefaultRepository != "" {
-		if cand := byName[*proj.DefaultRepository]; cand != nil {
-			return cand
-		}
-	}
-	for _, rName := range proj.Repositories {
-		if cand, ok := byName[rName]; ok {
-			return cand
-		}
-	}
-	return nil
-}
-
-func (pg *Page) isSessionArchivedLocked(sess protocol.SessionView) bool {
-	if pg.optimisticArchived != nil {
-		if want, ok := pg.optimisticArchived[string(sess.Id)]; ok {
-			return want
-		}
-	}
-	return sess.Archived != nil
-}
-
-func reconcileArchivedBridgeSessionsLocked(pg *Page, sessions []protocol.SessionView) {
-	if len(pg.optimisticArchived) == 0 && pg.viewingArchivedSessionID == "" {
-		return
-	}
-	for _, sess := range sessions {
-		sid := string(sess.Id)
-		if sid == "" {
-			continue
-		}
-		isArchived := sess.Archived != nil
-		if want, ok := pg.optimisticArchived[sid]; ok && want == isArchived {
-			delete(pg.optimisticArchived, sid)
-		}
-		if pg.viewingArchivedSessionID == sid && !isArchived {
-			pg.viewingArchivedSessionID = ""
-		}
-	}
-}
-
-func recordAndPruneClosedBridgeSessionsLocked(pg *Page, sessions []protocol.SessionView) {
 	if pg.knownBridgeSessions == nil {
 		pg.knownBridgeSessions = make(map[string]bool)
 	}
@@ -470,91 +435,100 @@ func recordAndPruneClosedBridgeSessionsLocked(pg *Page, sessions []protocol.Sess
 			liveIDs[sid] = true
 		}
 	}
+
 	// Prune sessions closed or archived on the backend so they do not linger in active workspace tabs.
 	for _, r := range pg.Repos {
-		pruneClosedRepoSessionsLocked(pg, r, liveIDs)
-	}
-}
-
-func pruneClosedRepoSessionsLocked(pg *Page, r *RepoEntry, liveIDs map[string]bool) {
-	for i := len(r.Layout.Sessions) - 1; i >= 0; i-- {
-		sid := r.Layout.Sessions[i].SessionID()
-		if sid == "" || !pg.knownBridgeSessions[sid] || liveIDs[sid] {
-			continue
-		}
-		r.Layout.CloseSession(sid)
-		if pg.SessionUI == nil {
-			continue
-		}
-		sessKey := SessionKey(sid)
-		if ui := pg.SessionUI[sessKey]; ui != nil {
-			for _, rt := range ui.RightTerminals {
-				pg.closePTYLocked(rt.TermID)
+		for i := len(r.Layout.Sessions) - 1; i >= 0; i-- {
+			sw := r.Layout.Sessions[i]
+			sid := sw.SessionID()
+			if sid != "" && pg.knownBridgeSessions[sid] && !liveIDs[sid] {
+				r.Layout.CloseSession(sid)
+				if pg.SessionUI != nil {
+					sessKey := SessionKey(sid)
+					if ui := pg.SessionUI[sessKey]; ui != nil {
+						for _, rt := range ui.RightTerminals {
+							pg.closePTYLocked(rt.TermID)
+						}
+					}
+					delete(pg.SessionUI, sessKey)
+				}
 			}
 		}
-		delete(pg.SessionUI, sessKey)
 	}
-}
 
-func mergeBridgeSessionsLocked(pg *Page, sessions []protocol.SessionView, idx *repoEntryIndex) bool {
 	// Merge live Bridge sessions: first attach by logical ProjectId (supports zero-repository sessions),
 	// then fall back to matching real disk CWD for legacy workspace sessions.
 	layoutDirty := false
 	for _, sess := range sessions {
-		if mergeOneBridgeSessionLocked(pg, sess, sessions, idx) {
-			layoutDirty = true
+		if sess.Phase.Tag == protocol.PhaseKindClosed || (pg.isSessionArchivedLocked(sess) && string(sess.Id) != pg.viewingArchivedSessionID) {
+			continue
 		}
+		if sess.ProjectId != nil && *sess.ProjectId != "" {
+			if entry, ok := existingByProjectID[*sess.ProjectId]; ok {
+				if attachSessionToRepoLayout(entry, sess) {
+					layoutDirty = true
+				}
+				continue
+			}
+		}
+		if sess.Cwd == nil || strings.TrimSpace(*sess.Cwd) == "" {
+			continue
+		}
+		cwd := filepath.Clean(strings.TrimSpace(*sess.Cwd))
+		if s == nil || !s.IsLiveUI() {
+			if info, err := os.Stat(cwd); err != nil || !info.IsDir() {
+				continue
+			}
+		}
+		if entry, ok := existingByPath[cwd]; ok {
+			if attachSessionToRepoLayout(entry, sess) {
+				layoutDirty = true
+			}
+			continue
+		}
+		entry := buildRepoEntry(filepath.Base(cwd), cwd, nil, sessions, s != nil && s.IsLiveUI())
+		pg.applySavedLayoutLocked(entry, sessions)
+		if pg.attachRepositoryLocked(entry) {
+			continue
+		}
+		pg.Repos = append(pg.Repos, entry)
+		existingByPath[cwd] = entry
+		pg.ExpandedRepos[entry.ID] = len(pg.Repos) == 1
+		if pg.savedActiveRepoPath != "" && filepath.Clean(entry.Path) == pg.savedActiveRepoPath {
+			pg.ActiveRepoID = entry.ID
+			pg.ExpandedRepos[entry.ID] = true
+		}
+		layoutDirty = true
 	}
-	return layoutDirty
-}
+	if layoutDirty {
+		pg.markProjectsPersistDirtyLocked()
+	}
 
-func mergeOneBridgeSessionLocked(pg *Page, sess protocol.SessionView, allSessions []protocol.SessionView, idx *repoEntryIndex) bool {
-	if sess.Phase.Tag == protocol.PhaseKindClosed || (pg.isSessionArchivedLocked(sess) && string(sess.Id) != pg.viewingArchivedSessionID) {
-		return false
+	if pg.ActiveRepoID == "" && len(pg.Repos) > 0 {
+		pg.ActiveRepoID = pg.Repos[0].ID
 	}
-	if sess.ProjectId != nil && *sess.ProjectId != "" {
-		if entry, ok := idx.byProjectID[*sess.ProjectId]; ok {
-			return attachSessionToRepoLayout(entry, sess)
+	if active := pg.activeRepoLocked(); active != nil {
+		if s == nil || !s.IsLiveUI() {
+			return pg.syncActiveRepoSelectionLocked(s, active)
 		}
 	}
-	if sess.Cwd == nil || strings.TrimSpace(*sess.Cwd) == "" {
-		return false
-	}
-	cwd := filepath.Clean(strings.TrimSpace(*sess.Cwd))
-	if !platform.IsAppRunning() {
-		if info, err := os.Stat(cwd); err != nil || !info.IsDir() {
-			return false
-		}
-	}
-	if entry, ok := idx.byPath[cwd]; ok {
-		return attachSessionToRepoLayout(entry, sess)
-	}
-	entry := BuildRepoEntry(filepath.Base(cwd), cwd, nil, allSessions)
-	pg.applySavedLayoutLocked(entry, allSessions)
-	if pg.attachRepositoryLocked(entry) {
-		return false
-	}
-	pg.Repos = append(pg.Repos, entry)
-	idx.byPath[cwd] = entry
-	pg.ExpandedRepos[entry.ID] = len(pg.Repos) == 1
-	if pg.savedActiveRepoPath != "" && filepath.Clean(entry.Path) == pg.savedActiveRepoPath {
-		pg.ActiveRepoID = entry.ID
-		pg.ExpandedRepos[entry.ID] = true
-	}
-	return true
+	return nil
 }
 
 // BuildLogicalProjectEntry constructs a pure logical Project entry (0 attached Repositories,
 // zero disk/Git I/O) and attaches any live Sessions belonging to proj.Id.
 func BuildLogicalProjectEntry(proj protocol.Project, sessions []protocol.SessionView) *RepoEntry {
+	var diskStatus state.AsyncStatus
+	if len(proj.Repositories) == 0 {
+		diskStatus.Succeed("")
+	}
 	entry := &RepoEntry{
 		ID:           "project-" + sanitizeProjectSlug(proj.Id),
 		ProjectID:    proj.Id,
 		Name:         proj.Name,
 		Repositories: append([]string(nil), proj.Repositories...),
 		IsLogical:    len(proj.Repositories) == 0,
-		GitLoaded:    len(proj.Repositories) == 0,
-		TreeLoaded:   len(proj.Repositories) == 0,
+		DiskStatus:   diskStatus,
 		Layout:       workspace.NewLayout(),
 	}
 	for _, sess := range sessions {
@@ -569,25 +543,21 @@ func BuildLogicalProjectEntry(proj protocol.Project, sessions []protocol.Session
 }
 
 // createLogicalProject creates a new pure logical Project (0 Repositories required) via project.create.
-func (pg *Page) createLogicalProject(s *shell.Shell, rawName string) {
+func (pg *Page) createLogicalProject(s *state.App, rawName string) {
 	name := strings.TrimSpace(rawName)
 	if name == "" {
-		pg.mu.Lock()
 		pg.MountError = locales.ProjectsNameRequired()
-		pg.mu.Unlock()
 		pg.bumpDomains(s, DomainNav)
 		return
 	}
 	var created protocol.Project
 	if s != nil && s.Bridge != nil {
-		ctx, cancel := serverCallTimeout()
+		ctx, cancel := rpcTimeoutCtx()
 		defer cancel()
 		var err error
-		created, err = shell.CallServer[protocol.Project](ctx, s, protocol.EndpointProjectCreate, protocol.ProjectCreateInput{Name: name})
+		created, err = s.Bridge.Call(ctx, protocol.OpProjectCreate, protocol.ProjectCreateInput{Name: name})
 		if err != nil {
-			pg.mu.Lock()
 			pg.MountError = err.Error()
-			pg.mu.Unlock()
 			pg.bumpDomains(s, DomainNav)
 			return
 		}
@@ -599,7 +569,6 @@ func (pg *Page) createLogicalProject(s *shell.Shell, rawName string) {
 		}
 	}
 
-	pg.mu.Lock()
 	var target *RepoEntry
 	for _, r := range pg.Repos {
 		if r.ProjectID == created.Id {
@@ -614,7 +583,6 @@ func (pg *Page) createLogicalProject(s *shell.Shell, rawName string) {
 	pg.ActiveRepoID = target.ID
 	pg.ExpandedRepos[target.ID] = true
 	pg.MountError = ""
-	pg.mu.Unlock()
 
 	if pg.NewProjectNameInput != nil {
 		pg.NewProjectNameInput.Set("")
@@ -726,6 +694,10 @@ func attachSessionToRepoLayout(entry *RepoEntry, sess protocol.SessionView) bool
 
 // BuildRepoEntry constructs a RepoEntry for a local repository directory and merges live sessions.
 func BuildRepoEntry(name, repoPath string, branchHint *string, sessions []protocol.SessionView) *RepoEntry {
+	return buildRepoEntry(name, repoPath, branchHint, sessions, false)
+}
+
+func buildRepoEntry(name, repoPath string, branchHint *string, sessions []protocol.SessionView, deferDisk bool) *RepoEntry {
 	clean := filepath.Clean(strings.TrimSpace(repoPath))
 	if name == "" {
 		name = filepath.Base(clean)
@@ -766,7 +738,7 @@ func BuildRepoEntry(name, repoPath string, branchHint *string, sessions []protoc
 
 	// In live GUI mode, construct a lightweight entry immediately and hydrate
 	// git status / file tree asynchronously so clicking Projects never blocks the UI thread.
-	if platform.IsAppRunning() {
+	if deferDisk {
 		return &RepoEntry{
 			ID:             id,
 			Name:           name,
@@ -804,9 +776,8 @@ func BuildRepoEntry(name, repoPath string, branchHint *string, sessions []protoc
 		Changes:        gitSnap.Changes,
 		Branches:       gitSnap.Branches,
 		CommitsList:    gitSnap.CommitsList,
-		GitLoaded:      true,
 	}
 	entry.Tree, entry.TreeLoadedDirs = scanRealRepoFileTree(clean, nil)
-	entry.TreeLoaded = true
+	entry.DiskStatus.Succeed("")
 	return entry
 }

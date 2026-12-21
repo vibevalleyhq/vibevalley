@@ -10,14 +10,17 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
+func dmStrPtr(s string) *string { return &s }
+func dmIntPtr(n int64) *int64   { return &n }
+
 func dmRef(kind protocol.GitHubRefKind, origin protocol.GitHubRefOrigin, url string, n int64) protocol.GitHubRef {
-	return protocol.GitHubRef{Kind: kind, Origin: origin, Url: url, Repo: "o/r", Number: n, Title: new("T" + url)}
+	return protocol.GitHubRef{Kind: kind, Origin: origin, Url: url, Repo: "o/r", Number: n, Title: dmStrPtr("T" + url)}
 }
 
 func dmPRReceipt(url string, n *int64, summary string) *protocol.DeliveryReceipt {
 	return &protocol.DeliveryReceipt{
 		Kind:        protocol.DeliveryReceiptKindPullRequest,
-		PullRequest: &protocol.DeliveryReceiptPullRequest{Url: url, Number: n, Branch: new("feat/x"), Summary: new(summary)},
+		PullRequest: &protocol.DeliveryReceiptPullRequest{Url: url, Number: n, Branch: dmStrPtr("feat/x"), Summary: dmStrPtr(summary)},
 	}
 }
 
@@ -59,7 +62,7 @@ func TestDeliveryGroupGitHubRefs(t *testing.T) {
 	})
 
 	t.Run("made PR covers PR receipt by number", func(t *testing.T) {
-		r := dmPRReceipt("https://other/url", new(int64(7)), "n")
+		r := dmPRReceipt("https://other/url", dmIntPtr(7), "n")
 		g := bizboard.GroupGitHubRefs(bizboard.GitHubSectionsInput{Refs: refs, Loaded: true, Receipt: r})
 		if g.ReceiptCard != nil || g.PRSummary != "n" {
 			t.Fatalf("card=%v summary=%q", g.ReceiptCard, g.PRSummary)
@@ -67,7 +70,7 @@ func TestDeliveryGroupGitHubRefs(t *testing.T) {
 	})
 
 	t.Run("mentioned PR does not cover receipt", func(t *testing.T) {
-		r := dmPRReceipt(prMention.Url, new(int64(9)), "w")
+		r := dmPRReceipt(prMention.Url, dmIntPtr(9), "w")
 		g := bizboard.GroupGitHubRefs(bizboard.GitHubSectionsInput{Refs: refs, Loaded: true, Receipt: r})
 		if g.ReceiptCard != r || g.PRSummary != "" {
 			t.Fatalf("card=%v summary=%q", g.ReceiptCard, g.PRSummary)
@@ -190,7 +193,7 @@ func TestDeliveryReceiptCardCommit(t *testing.T) {
 				Receipt: protocol.DeliveryReceipt{
 					Kind: protocol.DeliveryReceiptKindCommit,
 					Commit: &protocol.DeliveryReceiptCommit{
-						Sha: sha, Branch: new("main"), Summary: new("Fixed it\n\n```compare\nx\n```"),
+						Sha: sha, Branch: dmStrPtr("main"), Summary: dmStrPtr("Fixed it\n\n```compare\nx\n```"),
 					},
 				},
 				Images:         imgs,
@@ -226,13 +229,13 @@ func TestDeliveryReceiptCardPRAndNote(t *testing.T) {
 	tt := myui.NewTester(func() {
 		myui.Column().Children(func() {
 			bizboard.DeliveryReceiptCard(design.LightPalette, bizboard.DeliveryReceiptCardProps{
-				Receipt:   *dmPRReceipt("https://gh/o/r/pull/12", new(int64(12)), "PR words"),
+				Receipt:   *dmPRReceipt("https://gh/o/r/pull/12", dmIntPtr(12), "PR words"),
 				OnOpenURL: func(u string) { url = u },
 			})
 			bizboard.DeliveryReceiptCard(design.LightPalette, bizboard.DeliveryReceiptCardProps{
 				Receipt: protocol.DeliveryReceipt{
 					Kind: protocol.DeliveryReceiptKindNote,
-					Note: &protocol.DeliveryReceiptNote{NoteId: "n-1", Title: new("Design")},
+					Note: &protocol.DeliveryReceiptNote{NoteId: "n-1", Title: dmStrPtr("Design")},
 				},
 				OnOpenNote: func(id string) { note = id },
 			})
@@ -288,7 +291,7 @@ func TestDeliveryIssueGitHubSections(t *testing.T) {
 			bizboard.IssueGitHubSections(design.LightPalette, bizboard.IssueGitHubSectionsProps{
 				Refs:      []protocol.GitHubRef{prMade, mention},
 				Loaded:    true,
-				Receipt:   dmPRReceipt(prMade.Url, new(int64(7)), "PR words"),
+				Receipt:   dmPRReceipt(prMade.Url, dmIntPtr(7), "PR words"),
 				Answer:    &protocol.IssueAnswer{Conclusion: "ok"},
 				OnOpenURL: func(u string) { opened = u },
 			})

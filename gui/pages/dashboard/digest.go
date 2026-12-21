@@ -1,37 +1,20 @@
 package dashboard
 
 import (
-	"context"
 	"fmt"
-	"maps"
-	"strconv"
+	"net/url"
 	"time"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 
 	"vibevalley.dev/vibevalley/locales"
 )
 
-func renderMorningDigestCard(s *shell.Shell, p design.Palette, st *Page, digest protocol.MorningDigest) {
-	st.mu.Lock()
-	confirmed := make(map[string]bool, len(st.triageConfirmed))
-	dismissed := make(map[string]bool, len(st.triageDismissed))
-	maps.Copy(confirmed, st.triageConfirmed)
-	maps.Copy(dismissed, st.triageDismissed)
-	st.mu.Unlock()
-
-	pendingTriage := make([]protocol.BacklogTriageSuggestion, 0, len(digest.Triage))
-	for _, t := range digest.Triage {
-		if confirmed[t.Id] || dismissed[t.Id] {
-			continue
-		}
-		pendingTriage = append(pendingTriage, t)
-	}
-
+func renderMorningDigestCard(s *state.App, p design.Palette, st *Page, digestAsync *myui.Async[protocol.MorningDigest]) {
 	myui.Column().
 		Label("dashboard-morning-digest").
 		Style(
@@ -43,7 +26,7 @@ func renderMorningDigestCard(s *shell.Shell, p design.Palette, st *Page, digest 
 			style.Overflow(style.Clip),
 		).
 		Children(func() {
-			// Card Header
+			// Card Header (kept mounted across async loading/error states so Refresh stays interactive)
 			myui.Row().Style(
 				style.Width(style.Percent(100)),
 				style.Padding(12, 16, 12, 16),
@@ -75,11 +58,8 @@ func renderMorningDigestCard(s *shell.Shell, p design.Palette, st *Page, digest 
 						style.Cursor(style.CursorPointer),
 					).
 					OnClick(func() {
-						st.mu.Lock()
-						st.digestLoaded = false
-						st.refreshCount++
-						st.mu.Unlock()
-						s.MarkDirty()
+						st.digest = nil
+						st.bumpDigestReload()
 					}).
 					Children(func() {
 						design.Icon("refresh", 12, p.Muted)
@@ -87,8 +67,26 @@ func renderMorningDigestCard(s *shell.Shell, p design.Palette, st *Page, digest 
 					})
 			})
 
-			// Card Body
-			myui.Column().Style(style.Width(style.Percent(100)), style.Padding(16), style.Gap(16)).Children(func() {
+			// Card Body (native myui.Errored + myui.Loading + myui.IsPending)
+			myui.Column().Style(style.Width(style.Percent(100)), style.Padding(16), style.Gap(12)).Children(func() {
+				renderDashboardAsyncSection(s, p, "digest", digestAsync, func(digest protocol.MorningDigest) {
+					renderMorningDigestBody(s, p, st, digest)
+				})
+			})
+		})
+}
+
+func renderMorningDigestBody(s *state.App, p design.Palette, st *Page, digest protocol.MorningDigest) {
+	state.TrackLocal(st.ensureRev())
+	pendingTriage := make([]protocol.BacklogTriageSuggestion, 0, len(digest.Triage))
+	for _, t := range digest.Triage {
+		if st.triageConfirmed[t.Id] || st.triageDismissed[t.Id] {
+			continue
+		}
+		pendingTriage = append(pendingTriage, t)
+	}
+
+	myui.Column().Label("dashboard-morning-digest-body").Style(style.Width(style.Percent(100)), style.Gap(16)).Children(func() {
 				// Part 1: Overnight Progress
 				myui.Column().Style(style.Width(style.Percent(100)), style.Gap(8)).Children(func() {
 					design.Text(locales.Dashboard1OvernightProgressPending(), design.RoleBody, p)
@@ -130,7 +128,7 @@ func renderMorningDigestCard(s *shell.Shell, p design.Palette, st *Page, digest 
 										style.Cursor(style.CursorPointer),
 									).
 									OnClick(func() {
-										s.OpenTarget(shell.RouteBoard, issueID)
+										s.OpenTarget(state.RouteBoard, issueID)
 									}).
 									Children(func() {
 										design.Icon("check", 11, p.Leaf)
@@ -176,10 +174,7 @@ func renderMorningDigestCard(s *shell.Shell, p design.Palette, st *Page, digest 
 										style.Cursor(style.CursorPointer),
 									).
 									OnClick(func() {
-										if st.OnFilterBoardRepo != nil {
-											st.OnFilterBoardRepo(repoItem.Repo)
-										}
-										s.Navigate("/board")
+										s.Navigate("/board?repo=" + url.QueryEscape(repoItem.Repo))
 									}).
 									Children(func() {
 										myui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
@@ -211,7 +206,7 @@ func renderMorningDigestCard(s *shell.Shell, p design.Palette, st *Page, digest 
 					).Children(func() {
 						myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
 							design.Text(locales.Dashboard3BacklogTriageSuggestions(), design.RoleBody, p)
-							design.CountPill(strconv.Itoa(len(pendingTriage)), false, p)
+							design.CountPill(fmt.Sprintf("%d", len(pendingTriage)), false, p)
 						})
 						for _, item := range pendingTriage {
 							sug := item
@@ -234,22 +229,14 @@ func renderMorningDigestCard(s *shell.Shell, p design.Palette, st *Page, digest 
 								})
 								myui.Row().Style(style.NoShrink(true), style.Gap(6)).Children(func() {
 									design.ActionButton(locales.DashboardApply(), design.ButtonSecondary, p).OnClick(func() {
-										if s.Bridge != nil {
-											_, _ = s.Bridge.Call(context.Background(), "issue.triage.confirm", protocol.BacklogTriageConfirmInput{Id: sug.Id})
-										}
-										st.mu.Lock()
 										st.triageConfirmed[sug.Id] = true
-										st.mu.Unlock()
-										s.MarkDirty()
+										st.bump(s)
+										s.CallOp("dashboard-triage-confirm-"+sug.Id, 10*time.Second, protocol.OpIssueTriageConfirm, protocol.BacklogTriageConfirmInput{Id: sug.Id}, nil)
 									})
 									design.ActionButton(locales.DashboardDismiss(), design.ButtonGhost, p).OnClick(func() {
-										if s.Bridge != nil {
-											_, _ = s.Bridge.Call(context.Background(), "issue.triage.dismiss", protocol.BacklogTriageDismissInput{Id: sug.Id})
-										}
-										st.mu.Lock()
 										st.triageDismissed[sug.Id] = true
-										st.mu.Unlock()
-										s.MarkDirty()
+										st.bump(s)
+										s.CallOpVoid("dashboard-triage-dismiss-"+sug.Id, 10*time.Second, protocol.OpIssueTriageDismiss, protocol.BacklogTriageDismissInput{Id: sug.Id}, nil)
 									})
 								})
 							})
@@ -257,5 +244,4 @@ func renderMorningDigestCard(s *shell.Shell, p design.Palette, st *Page, digest 
 					})
 				}
 			})
-		})
 }

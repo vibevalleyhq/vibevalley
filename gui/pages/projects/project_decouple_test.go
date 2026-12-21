@@ -11,25 +11,20 @@ func TestLogicalProjectZeroRepositoryAndLazyDiskRefreshGate(t *testing.T) {
 	defer pg.Close()
 
 	// 1. rightHubNeedsDiskLocked stays false while right pane is closed or on non-disk tabs.
-	pg.mu.Lock()
-	pg.RightPaneOpen = false
-	pg.ActiveRightTab = RightTabFiles
+	pg.setRightPaneOpen(false)
+	pg.setActiveRightTab(RightTabFiles)
 	if pg.rightHubNeedsDiskLocked() {
-		pg.mu.Unlock()
 		t.Fatal("expected rightHubNeedsDiskLocked=false when RightPaneOpen=false")
 	}
-	pg.RightPaneOpen = true
-	pg.ActiveRightTab = RightTabTrajectory
+	pg.setRightPaneOpen(true)
+	pg.setActiveRightTab(RightTabTrajectory)
 	if pg.rightHubNeedsDiskLocked() {
-		pg.mu.Unlock()
 		t.Fatal("expected rightHubNeedsDiskLocked=false on RightTabTrajectory")
 	}
-	pg.ActiveRightTab = RightTabChanges
+	pg.setActiveRightTab(RightTabChanges)
 	if !pg.rightHubNeedsDiskLocked() {
-		pg.mu.Unlock()
 		t.Fatal("expected rightHubNeedsDiskLocked=true on RightTabChanges with RightPaneOpen=true")
 	}
-	pg.mu.Unlock()
 
 	// 2. Pure logical Project (0 Repositories) materializes cleanly with zero disk/Git I/O
 	// and attaches zero-repository sessions via ProjectId even when Cwd is nil.
@@ -50,7 +45,7 @@ func TestLogicalProjectZeroRepositoryAndLazyDiskRefreshGate(t *testing.T) {
 	if !entry.IsLogical || entry.Path != "" {
 		t.Fatalf("expected pure logical project entry with empty path, got %+v", entry)
 	}
-	if !entry.GitLoaded || !entry.TreeLoaded {
+	if !entry.DiskReady() {
 		t.Fatalf("expected logical project to skip disk/git loading")
 	}
 	if len(entry.Layout.Sessions) != 1 || entry.Layout.Sessions[0].SessionID() != "sess-zero-repo" {

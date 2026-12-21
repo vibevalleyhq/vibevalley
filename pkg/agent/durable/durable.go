@@ -87,7 +87,7 @@ func (e *Error) Error() string {
 	switch e.Kind {
 	case ErrMissing:
 		if e.Message != "" {
-			return "missing durable record " + e.Message
+			return fmt.Sprintf("missing durable record %s", e.Message)
 		}
 		return e.Kind.Error()
 	case ErrCommit:
@@ -95,7 +95,7 @@ func (e *Error) Error() string {
 			return fmt.Sprintf("transaction commit failed: %s: %v", e.Message, e.Cause)
 		}
 		if e.Message != "" {
-			return "transaction commit failed: " + e.Message
+			return fmt.Sprintf("transaction commit failed: %s", e.Message)
 		}
 		if e.Cause != nil {
 			return fmt.Sprintf("transaction commit failed: %v", e.Cause)

@@ -12,10 +12,8 @@ import (
 )
 
 const (
-	MinimapDefaultWidth  float32 = 164.0
-	MinimapDefaultHeight float32 = 108.0
-	minimapPadding               = 8.0
-	minimapWorldMargin           = 60.0
+	minimapPadding     = 8.0
+	minimapWorldMargin = 60.0
 )
 
 // MinimapTransform maps bidirectionally between world coordinates and minimap pixel space.
@@ -178,36 +176,24 @@ func paintOverlayWorldContents(
 	fastShadows bool,
 ) {
 	zf := float32(math.Max(zoom, 0.1))
-	paintGuidanceRings(p, ctrl, pal, guidance, zoom, zf)
-	paintPresenceRegions(p, ctrl, pal, zf, fastShadows)
-	paintGesturePreviewOverlay(p, ctrl, pal, zf)
-	paintAnchorPortDots(p, ctrl, pal, zoom, zf)
-	paintSelectionChromeOverlay(p, ctrl, pal, zoom, zf)
-	paintActiveSnapGuides(p, ctrl, pal, zf)
-	for i := range ctrl.Doc.Presences {
-		pr := &ctrl.Doc.Presences[i]
-		paintPresenceCursorUI(p, pr, ctrl.DisplayedPose(pr), pal, zf, dismissedNotes, fastShadows)
-	}
-}
 
-func paintGuidanceRings(p *ui.Painter, ctrl *canvas.WhiteboardController, pal *WhiteboardPalette, guidance *canvas.CanvasGuidance, zoom float64, zf float32) {
-	if guidance == nil {
-		return
-	}
-	for _, hid := range guidance.HighlightIDs {
-		if r, ok := ctrl.Lookup[hid]; ok {
-			ring := r.Expand(4.0 / zoom)
-			p.Border(uiRect(ring), pal.Accent, 2.4/zf, 12.0)
+	// Guidance highlight rings if provided.
+	if guidance != nil {
+		for _, hid := range guidance.HighlightIDs {
+			if r, ok := ctrl.Lookup[hid]; ok {
+				ring := r.Expand(4.0 / zoom)
+				p.Border(uiRect(ring), pal.Accent, 2.4/zf, 12.0)
+			}
 		}
 	}
-}
 
-func paintPresenceRegions(p *ui.Painter, ctrl *canvas.WhiteboardController, pal *WhiteboardPalette, zf float32, fastShadows bool) {
+	// Remote collaborator viewports, regions, and selection outlines.
 	for i := range ctrl.Doc.Presences {
 		pr := &ctrl.Doc.Presences[i]
 		pColor := pal.ResolvePresenceColor(pr)
 		pose := ctrl.DisplayedPose(pr)
 		isFollowed := ctrl.FollowActor != nil && *ctrl.FollowActor == pr.ID
+
 		if pose.Viewport != nil {
 			if r, ok := pose.Viewport.Rect(); ok {
 				paintPresenceViewportUI(p, r, pr, pColor, zf, isFollowed, pal)
@@ -225,9 +211,8 @@ func paintPresenceRegions(p *ui.Painter, ctrl *canvas.WhiteboardController, pal 
 			}
 		}
 	}
-}
 
-func paintGesturePreviewOverlay(p *ui.Painter, ctrl *canvas.WhiteboardController, pal *WhiteboardPalette, zf float32) {
+	// Active gesture previews.
 	switch ctrl.Mode.Kind {
 	case canvas.ModeDrawingBox:
 		r := canvas.Rect2FromCorners(ctrl.Mode.StartWorld, ctrl.Mode.CurWorld)
@@ -277,16 +262,13 @@ func paintGesturePreviewOverlay(p *ui.Painter, ctrl *canvas.WhiteboardController
 			p.StrokePath(ep, 1.5/zf, pal.SnapGuide)
 		}
 	}
-}
 
-func paintAnchorPortDots(p *ui.Painter, ctrl *canvas.WhiteboardController, pal *WhiteboardPalette, zoom float64, zf float32) {
+	// Anchor connection ports on selected or hovered elements.
 	portCands := make([]canvas.ElementID, 0, len(ctrl.Selection)+1)
 	portCands = append(portCands, ctrl.Selection...)
 	if ctrl.Hovered != nil {
 		portCands = append(portCands, *ctrl.Hovered)
 	}
-	portOffset := 14.0 / zoom
-	portR := 4.2 / zf
 	for _, candID := range portCands {
 		el := ctrl.Doc.Element(candID)
 		if el == nil || !canvas.CanHostAnchorPort(el.Kind) {
@@ -296,6 +278,8 @@ func paintAnchorPortDots(p *ui.Painter, ctrl *canvas.WhiteboardController, pal *
 		if !ok {
 			continue
 		}
+		portOffset := 14.0 / zoom
+		portR := 4.2 / zf
 		for _, side := range canvas.AllAnchorSides {
 			pt := canvas.RotatePoint(canvas.AnchorPortPos(rect, side, portOffset), rect.Center(), el.RotationDeg)
 			cp := &ui.Path{}
@@ -304,107 +288,81 @@ func paintAnchorPortDots(p *ui.Painter, ctrl *canvas.WhiteboardController, pal *
 			p.StrokePath(cp, 1.4/zf, pal.Selection)
 		}
 	}
-}
 
-func paintSingleSelectionHandles(p *ui.Painter, rect canvas.Rect2, zoom float64, zf float32, pal *WhiteboardPalette) {
-	p.Border(uiRect(rect), pal.Selection, 1.5/zf, 0)
-	hs := 7.0 / zf
-	for _, h := range canvas.AllResizeHandles {
-		hp := h.PositionOn(rect)
-		hb := ui.Rect{X: float32(hp.X) - hs*0.5, Y: float32(hp.Y) - hs*0.5, W: hs, H: hs}
-		p.Fill(hb, pal.Page, 0)
-		p.Border(hb, pal.Selection, 1.4/zf, 0)
-	}
-	topMid := canvas.Point2{X: rect.X + rect.W*0.5, Y: rect.Y}
-	rotPt := canvas.RotateHandlePos(rect, 0, 26.0/zoom)
-	p.Line(float32(topMid.X), float32(topMid.Y), float32(rotPt.X), float32(rotPt.Y), 1.3/zf, pal.Selection)
-	rp := &ui.Path{}
-	rp.Circle(float32(rotPt.X), float32(rotPt.Y), 4.5/zf)
-	p.FillPath(rp, pal.Page)
-	p.StrokePath(rp, 1.3/zf, pal.Selection)
-}
-
-func paintSelectionChromeOverlay(p *ui.Painter, ctrl *canvas.WhiteboardController, pal *WhiteboardPalette, zoom float64, zf float32) {
-	switch {
-	case len(ctrl.Selection) == 1:
+	// Selection chrome + 8 resize handles + rotation handle.
+	if len(ctrl.Selection) == 1 {
 		id := ctrl.Selection[0]
-		el := ctrl.Doc.Element(id)
-		if el == nil {
-			return
-		}
-		if arr, ok := el.Kind.(*canvas.ArrowElement); ok {
-			if geom, ok := canvas.RouteArrow(arr.From, arr.To, arr.Bends, arr.Curve, ctrl.Lookup); ok {
-				hr := 5.0 / zf
-				pts := make([]canvas.Point2, 0, 2+len(arr.Bends))
-				pts = append(pts, geom.Start, geom.End)
-				pts = append(pts, arr.Bends...)
-				for _, pt := range pts {
-					cp := &ui.Path{}
-					cp.Circle(float32(pt.X), float32(pt.Y), hr)
-					p.FillPath(cp, pal.Page)
-					p.StrokePath(cp, 1.6/zf, pal.Selection)
+		if el := ctrl.Doc.Element(id); el != nil {
+			if arr, ok := el.Kind.(*canvas.ArrowElement); ok {
+				if geom, ok := canvas.RouteArrow(arr.From, arr.To, arr.Bends, arr.Curve, ctrl.Lookup); ok {
+					hr := 5.0 / zf
+					pts := make([]canvas.Point2, 0, 2+len(arr.Bends))
+					pts = append(pts, geom.Start, geom.End)
+					pts = append(pts, arr.Bends...)
+					for _, pt := range pts {
+						cp := &ui.Path{}
+						cp.Circle(float32(pt.X), float32(pt.Y), hr)
+						p.FillPath(cp, pal.Page)
+						p.StrokePath(cp, 1.6/zf, pal.Selection)
+					}
+				}
+			} else if rect, ok := ctrl.Lookup[id]; ok {
+				drawSelection := func() {
+					p.Border(uiRect(rect), pal.Selection, 1.5/zf, 0)
+					hs := 7.0 / zf
+					for _, h := range canvas.AllResizeHandles {
+						hp := h.PositionOn(rect)
+						hb := ui.Rect{X: float32(hp.X) - hs*0.5, Y: float32(hp.Y) - hs*0.5, W: hs, H: hs}
+						p.Fill(hb, pal.Page, 0)
+						p.Border(hb, pal.Selection, 1.4/zf, 0)
+					}
+					topMid := canvas.Point2{X: rect.X + rect.W*0.5, Y: rect.Y}
+					rotPt := canvas.RotateHandlePos(rect, 0, 26.0/zoom)
+					p.Line(float32(topMid.X), float32(topMid.Y), float32(rotPt.X), float32(rotPt.Y), 1.3/zf, pal.Selection)
+					rp := &ui.Path{}
+					rp.Circle(float32(rotPt.X), float32(rotPt.Y), 4.5/zf)
+					p.FillPath(rp, pal.Page)
+					p.StrokePath(rp, 1.3/zf, pal.Selection)
+				}
+				if math.Abs(el.RotationDeg) > 1e-4 {
+					c := rect.Center()
+					p.Transform(ui.Rotation(float32(el.RotationDeg)).Around(float32(c.X), float32(c.Y)), drawSelection)
+				} else {
+					drawSelection()
 				}
 			}
-			return
 		}
-		if rect, ok := ctrl.Lookup[id]; ok {
-			if math.Abs(el.RotationDeg) > 1e-4 {
-				c := rect.Center()
-				p.Transform(ui.Rotation(float32(el.RotationDeg)).Around(float32(c.X), float32(c.Y)), func() {
-					paintSingleSelectionHandles(p, rect, zoom, zf, pal)
-				})
-			} else {
-				paintSingleSelectionHandles(p, rect, zoom, zf, pal)
-			}
-		}
-	case len(ctrl.Selection) > 1:
+	} else if len(ctrl.Selection) > 1 {
 		if groupRect, ok := ctrl.SelectionBBox(ctrl.Selection); ok {
 			p.Border(uiRect(groupRect), pal.Selection, 1.5/zf, 0)
 		}
 	}
-}
 
-func paintSnapGuideLine(p *ui.Painter, g canvas.SnapGuide, pal *WhiteboardPalette, zf float32) {
-	if g.Kind == canvas.SnapGuideAlign {
-		if g.Axis == canvas.SnapAxisX {
-			p.Line(float32(g.Coord), float32(g.SpanMin), float32(g.Coord), float32(g.SpanMax), 1.2/zf, pal.SnapGuide)
-		} else {
-			p.Line(float32(g.SpanMin), float32(g.Coord), float32(g.SpanMax), float32(g.Coord), 1.2/zf, pal.SnapGuide)
-		}
-		return
-	}
-	var lx, ly float64
-	if g.Axis == canvas.SnapAxisX {
-		p.Line(float32(g.Start), float32(g.CrossCoord), float32(g.End), float32(g.CrossCoord), 1.3/zf, pal.SnapGuide)
-		lx, ly = (g.Start+g.End)*0.5, g.CrossCoord
-	} else {
-		p.Line(float32(g.CrossCoord), float32(g.Start), float32(g.CrossCoord), float32(g.End), 1.3/zf, pal.SnapGuide)
-		lx, ly = g.CrossCoord, (g.Start+g.End)*0.5
-	}
-	drawTextAligned(p, fmt.Sprintf("%.0f", g.Gap), float32(lx), float32(ly-3.0), 10.5, 600, pal.SnapGuide, canvas.TextAlignCenter, "bottom")
-}
-
-func paintActiveSnapGuides(p *ui.Painter, ctrl *canvas.WhiteboardController, pal *WhiteboardPalette, zf float32) {
+	// Active snap alignment & equal-spacing guides.
 	for _, g := range ctrl.ActiveGuides {
-		paintSnapGuideLine(p, g, pal, zf)
-	}
-}
-
-// PaintPresencesIntoPainter draws all static collaborator viewports, regions, and cursors in world space.
-func PaintPresencesIntoPainter(p *ui.Painter, doc *canvas.BoardDoc, pal *WhiteboardPalette, zoom float32, dismissedNotes map[string]struct{}) {
-	for i := range doc.Presences {
-		pr := &doc.Presences[i]
-		col := pal.ResolvePresenceColor(pr)
-		pose := canvas.AnimatedPresencePoseFromPresence(pr)
-		if pose.Viewport != nil {
-			if r, ok := pose.Viewport.Rect(); ok {
-				paintPresenceViewportUI(p, r, pr, col, zoom, false, pal)
+		if g.Kind == canvas.SnapGuideAlign {
+			if g.Axis == canvas.SnapAxisX {
+				p.Line(float32(g.Coord), float32(g.SpanMin), float32(g.Coord), float32(g.SpanMax), 1.2/zf, pal.SnapGuide)
+			} else {
+				p.Line(float32(g.SpanMin), float32(g.Coord), float32(g.SpanMax), float32(g.Coord), 1.2/zf, pal.SnapGuide)
 			}
+		} else {
+			var lx, ly float64
+			if g.Axis == canvas.SnapAxisX {
+				p.Line(float32(g.Start), float32(g.CrossCoord), float32(g.End), float32(g.CrossCoord), 1.3/zf, pal.SnapGuide)
+				lx, ly = (g.Start+g.End)*0.5, g.CrossCoord
+			} else {
+				p.Line(float32(g.CrossCoord), float32(g.Start), float32(g.CrossCoord), float32(g.End), 1.3/zf, pal.SnapGuide)
+				lx, ly = g.CrossCoord, (g.Start+g.End)*0.5
+			}
+			drawTextAligned(p, fmt.Sprintf("%.0f", g.Gap), float32(lx), float32(ly-3.0), 10.5, 600, pal.SnapGuide, canvas.TextAlignCenter, "bottom")
 		}
-		if r, ok := pose.RegionRect(pr.Kind); ok {
-			paintPresenceRegionUI(p, r, pr, col, zoom, pal, false)
-		}
-		paintPresenceCursorUI(p, pr, pose, pal, zoom, dismissedNotes, false)
+	}
+
+	// Collaborator cursors.
+	for i := range ctrl.Doc.Presences {
+		pr := &ctrl.Doc.Presences[i]
+		paintPresenceCursorUI(p, pr, ctrl.DisplayedPose(pr), pal, zf, dismissedNotes, fastShadows)
 	}
 }
 

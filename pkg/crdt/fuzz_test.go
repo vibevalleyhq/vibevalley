@@ -88,7 +88,7 @@ func FuzzCRDTTextAndDocOps(f *testing.F) {
 
 		blockIDs := [3]string{"blk-a", "blk-b", "blk-c"}
 		maxSteps := min(len(ops), 24)
-		for i := range maxSteps {
+		for i := 0; i < maxSteps; i++ {
 			b := ops[i]
 			target := docA
 			chunk := cleanA

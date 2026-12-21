@@ -10,7 +10,7 @@ import (
 
 func TestChannelAllWithReadCursorAndGetChannel(t *testing.T) {
 	ctx := context.Background()
-	st := openTestService(t)
+	st := openTestStore(t)
 
 	const total = 100
 	for i := range total {

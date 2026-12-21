@@ -3,7 +3,6 @@ package durable
 import "sync"
 
 const (
-	TelemetryEventSubmit     = "pi.durable.submit"
 	TelemetryEventPhase      = "pi.durable.phase"
 	TelemetryEventEntry      = "pi.durable.entry"
 	TelemetryEventSubmission = "pi.durable.submission"
@@ -28,15 +27,6 @@ type TelemetryEvent struct {
 	ErrorKind      *string `json:"errorKind,omitempty"`
 	DurationMS     int64   `json:"durationMs,omitempty"`
 	AtMS           int64   `json:"atMs"`
-}
-
-func (e TelemetryEvent) EventName() string { return e.Event }
-
-func NewSubmitTelemetry(convID, reqID, subID, status string, deduplicated bool, durationMS, atMS int64) TelemetryEvent {
-	return TelemetryEvent{
-		Event: TelemetryEventSubmit, ConversationID: convID, RequestID: reqID, SubmissionID: subID,
-		Status: status, Deduplicated: deduplicated, DurationMS: durationMS, AtMS: atMS,
-	}
 }
 
 func NewPhaseTelemetry(taskID, convID, kind, phase string, attempt uint32, resumed bool, outcome string, errorKind *string, durationMS, atMS int64) TelemetryEvent {
@@ -88,10 +78,4 @@ func (s *MemoryTelemetrySink) Events() []TelemetryEvent {
 	out := make([]TelemetryEvent, len(s.events))
 	copy(out, s.events)
 	return out
-}
-
-func (s *MemoryTelemetrySink) Clear() {
-	s.mu.Lock()
-	s.events = s.events[:0]
-	s.mu.Unlock()
 }

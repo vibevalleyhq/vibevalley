@@ -217,7 +217,7 @@
       ],
       "dry_run": null,
       "input": "McpInstallInput",
-      "result": "McpHostInfo"
+      "result": "McpListResult"
     },
     {
       "variant": "RuntimeMcpUninstall",
@@ -231,7 +231,7 @@
       ],
       "dry_run": null,
       "input": "McpUninstallInput",
-      "result": "McpHostInfo"
+      "result": "McpListResult"
     },
     {
       "variant": "RuntimeMcpServerList",
@@ -2753,7 +2753,7 @@
       "about": [],
       "dry_run": null,
       "input": null,
-      "result": "Vec<MachineInfo>"
+      "result": "Vec<Machine>"
     },
     {
       "variant": "GameShopList",

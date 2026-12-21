@@ -9,18 +9,15 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	bizboard "vibevalley.dev/vibevalley/gui/components/board"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
 
-func (pg *Page) buildIssueLookup(s *shell.Shell, currentIssID func() protocol.IssueId) issueLookupFn {
+func (pg *Page) buildIssueLookup(s *state.App, currentIssID func() protocol.IssueId) issueLookupFn {
 	return func() (*protocol.Issue, *protocol.BoardSlice, []protocol.Issue, int) {
 		issID := currentIssID()
-		board := s.Bridge.Board()
-		if board == nil {
-			board = &protocol.BoardSlice{}
-		}
+		board := boardSlicePeek(s)
 		effectiveAll := pg.effectiveBoardIssues(board)
 		filtered, _ := pg.effectiveBoardSnap(s, board)
 		filtered = applyDisplayFilters(filtered, pg.DisplayConfig(), pg.PulseFilter(), time.Now().UnixMilli())
@@ -37,13 +34,13 @@ func (pg *Page) buildIssueLookup(s *shell.Shell, currentIssID func() protocol.Is
 	}
 }
 
-func (pg *Page) renderFullPageIssueView(s *shell.Shell, p design.Palette, ex *boardUIState) {
+func (pg *Page) renderFullPageIssueView(s *state.App, p design.Palette, ex *boardExtraState) {
 	currentIssID := func() protocol.IssueId { return pg.FullPageIssue() }
 	lookupIssue := pg.buildIssueLookup(s, currentIssID)
 	backToBoard := func() {
 		pg.ExitFullPageIssue(s)
 		if !s.ReturnToSource() {
-			s.RecordSelection(shell.RouteBoard, "")
+			s.RecordSelection(state.RouteBoard, "")
 		}
 	}
 
@@ -72,18 +69,17 @@ func (pg *Page) renderFullPageIssueView(s *shell.Shell, p design.Palette, ex *bo
 }
 
 func (pg *Page) renderIssueTopBarParity(
-	s *shell.Shell,
+	s *state.App,
 	p design.Palette,
-	ex *boardUIState,
+	ex *boardExtraState,
 	lookupIssue issueLookupFn,
 	isFullPage bool,
 	closeOrBack func(),
 ) {
 	myui.Row().Style(style.Width(style.Percent(100)), style.Height(40), style.NoShrink(true), style.Align(style.Center)).Children(func() {
 		myui.Dynamic(func() {
-			shell.TrackSeqSig(s.BoardSeq)
-			s.TrackRev()
-			_ = ex.modalMetaRev.Get()
+			s.TrackSlices(protocol.SliceMaskBoard | protocol.SliceMaskSessions)
+			state.TrackLocal(ex.modalMetaRev)
 			iss, board, filtered, posIdx := lookupIssue()
 			if iss == nil {
 				label := s.ReturnLabel()
@@ -91,17 +87,15 @@ func (pg *Page) renderIssueTopBarParity(
 					label = locales.BoardCloseIssueDetail()
 				}
 				design.ActionButtonWithIcon("back", label, design.ButtonGhost, p).OnClick(closeOrBack)
-				design.Text(s.Text("工单已移除或尚未同步", "Issue removed or not yet synced"), design.RoleMuted, p)
+				design.Text(uxText(s, "工单已移除或尚未同步", "Issue removed or not yet synced"), design.RoleMuted, p)
 				return
 			}
-			pg.extraMu.Lock()
-			ps := ensureBoardParityLocked(ex)
+			ps := ensureBoardParity(ex)
 			inspectorVis := ps.inspectorOpen
 			if !ps.sheetWide {
 				inspectorVis = ps.inspectorDrawerOpen
 			}
-			chatOpen := ps.chatDrawerOpen
-			pg.extraMu.Unlock()
+			chatOpen := ps.chatOpenSig != nil && ps.chatOpenSig.Get()
 
 			var parentCrumb *bizboard.IssueParentCrumb
 			if iss.Parent != nil && *iss.Parent != "" {
@@ -114,7 +108,7 @@ func (pg *Page) renderIssueTopBarParity(
 				}
 				parentCrumb = crumb
 			}
-			posText := s.Text("筛选外的工单", "Outside filters")
+			posText := uxText(s, "筛选外的工单", "Outside filters")
 			hasPrev, hasNext := false, false
 			if posIdx >= 0 && len(filtered) > 0 {
 				posText = fmt.Sprintf("%d / %d", posIdx+1, len(filtered))
@@ -203,7 +197,7 @@ func (pg *Page) renderIssueTopBarParity(
 					Danger: &bizboard.IssueDangerAction{
 						Label:        locales.BoardDeleteIssue(),
 						TestID:       "delete-issue",
-						Question:     s.Text("确定删除此工单？", "Delete this issue?"),
+						Question:     uxText(s, "确定删除此工单？", "Delete this issue?"),
 						Consequences: []string{fmt.Sprintf("#%d %s", iss.Number, iss.Title)},
 						Run:          func() { _ = pg.PreviewDeleteIssue(s, issCopy) },
 					},
@@ -213,7 +207,7 @@ func (pg *Page) renderIssueTopBarParity(
 						bizboard.QueuedBanner(p, bizboard.QueuedBannerProps{NeedsRepo: iss.Repo == nil || *iss.Repo == "", AgoText: bizboard.UnifiedShortMoment(*iss.QueuedAt, time.Now().UnixMilli(), nil),
 							OnUnqueue: func() { pg.MoveIssueStatus(s, issCopy.Id, protocol.IssueStatusBacklog) }})
 					}
-					design.IconToggleButton("chat", 14, s.Text("与编排器对话 (⌘.)", "Chat with Orchestrator (⌘.)"), chatOpen, p).
+					design.IconToggleButton("chat", 14, uxText(s, "与编排器对话 (⌘.)", "Chat with Orchestrator (⌘.)"), chatOpen, p).
 						Label("issue-chat-drawer-toggle").
 						OnClick(func() { pg.ToggleChatDrawer(s) })
 					if !isFullPage && back == nil {
@@ -227,33 +221,26 @@ func (pg *Page) renderIssueTopBarParity(
 }
 
 func (pg *Page) renderIssueSheetAndDrawer(
-	s *shell.Shell,
+	s *state.App,
 	p design.Palette,
-	ex *boardUIState,
+	ex *boardExtraState,
 	currentIssID func() protocol.IssueId,
 	lookupIssue issueLookupFn,
 	isFullPage bool,
 	closeOrBack func(),
 ) {
 	previewMemo := myui.NewMemo(func() bool {
-		shell.TrackSeqSig(s.BoardSeq)
-		s.TrackRev()
-		_ = ex.modalMetaRev.Get()
-		pg.extraMu.Lock()
-		v := ex.bodyPreviewMode
-		pg.extraMu.Unlock()
-		return v
+		_ = boardSliceGet(s)
+		state.TrackLocal(ex.modalMetaRev)
+		return ex.bodyPreviewMode
 	})
 	splitMemo := myui.NewMemo(func() bool {
 		return ex.splitOpenSig.Get()
 	})
 	inspectorLayoutMemo := myui.NewMemo(func() string {
 		_ = ex.modalMetaRev.Get()
-		pg.extraMu.Lock()
-		ps := ensureBoardParityLocked(ex)
-		key := fmt.Sprintf("%v|%v", ps.inspectorOpen, ps.inspectorDrawerOpen)
-		pg.extraMu.Unlock()
-		return key
+		ps := ensureBoardParity(ex)
+		return fmt.Sprintf("%v|%v", ps.inspectorOpen, ps.inspectorDrawerOpen)
 	})
 
 	saveTitle := func() {
@@ -291,28 +278,22 @@ func (pg *Page) renderIssueSheetAndDrawer(
 				myui.DynamicOn(func() string {
 					return inspectorLayoutMemo.Get()
 				}, func(_ string) {
-					pg.extraMu.Lock()
-					ps := ensureBoardParityLocked(ex)
+					ps := ensureBoardParity(ex)
 					desktopOpen := ps.inspectorOpen
 					drawerOpen := ps.inspectorDrawerOpen
-					pg.extraMu.Unlock()
 
 					issIDKey := string(currentIssID())
 					bizboard.IssueSheet(p, bizboard.IssueSheetProps{
 						DesktopOpen: desktopOpen,
 						DrawerOpen:  drawerOpen,
-						DrawerTitle: s.Text("属性", "Properties"),
+						DrawerTitle: uxText(s, "属性", "Properties"),
 						MainScroll:  s.ScrollState("board:issue:main:" + issIDKey),
 						SideScroll:  s.ScrollState("board:issue:side:" + issIDKey),
 						OnWideChange: func(wide bool) {
-							pg.extraMu.Lock()
-							ensureBoardParityLocked(ex).sheetWide = wide
-							pg.extraMu.Unlock()
+							ensureBoardParity(ex).sheetWide = wide
 						},
 						OnCloseDrawer: func() {
-							pg.extraMu.Lock()
-							ensureBoardParityLocked(ex).inspectorDrawerOpen = false
-							pg.extraMu.Unlock()
+							ensureBoardParity(ex).inspectorDrawerOpen = false
 							ex.bumpModalMeta(s)
 						},
 						Heading: func() {
@@ -329,9 +310,8 @@ func (pg *Page) renderIssueSheetAndDrawer(
 			})
 
 			myui.Dynamic(func() {
-				shell.TrackSeqSig(s.BoardSeq)
-				s.TrackRev()
-				_ = ex.modalMetaRev.Get()
+				s.TrackSlices(protocol.SliceMaskBoard | protocol.SliceMaskCollab)
+				state.TrackLocal(ex.modalMetaRev)
 				iss, _, _, _ := lookupIssue()
 				if iss == nil {
 					return
@@ -343,9 +323,9 @@ func (pg *Page) renderIssueSheetAndDrawer(
 }
 
 func (pg *Page) renderIssueSheetHeading(
-	s *shell.Shell,
+	s *state.App,
 	p design.Palette,
-	ex *boardUIState,
+	ex *boardExtraState,
 	autoSaveIssue func(),
 ) {
 	editing := myui.NewSignal(false)
@@ -435,9 +415,9 @@ func (pg *Page) renderIssueSheetHeading(
 }
 
 func (pg *Page) renderIssueSheetMain(
-	s *shell.Shell,
+	s *state.App,
 	p design.Palette,
-	ex *boardUIState,
+	ex *boardExtraState,
 	currentIssID func() protocol.IssueId,
 	lookupIssue issueLookupFn,
 	previewMemo *myui.Memo[bool],
@@ -445,7 +425,7 @@ func (pg *Page) renderIssueSheetMain(
 	autoSaveIssue func(),
 ) {
 	myui.Column().Style(style.Gap(10), style.Width(style.Percent(100))).Children(func() {
-		// Persistent Body Editor (focus-preserved across s.MarkDirty()!) + Checklist + Toolbar.
+		// Persistent Body Editor (focus-preserved across reactive refreshes) + Checklist + Toolbar.
 		pg.renderIssueBodySection(s, p, ex, lookupIssue, previewMemo, autoSaveIssue)
 		pg.renderIssueChecklistBlock(s, p, ex, lookupIssue)
 
@@ -462,13 +442,11 @@ func (pg *Page) renderIssueSheetMain(
 					modeIcon = "edit"
 				}
 				design.ActionButtonWithIcon(modeIcon, modeLbl, design.ButtonGhost, p).Label("issue-body-mode-toggle").OnClick(func() {
-					pg.extraMu.Lock()
 					ex.bodyPreviewMode = !ex.bodyPreviewMode
-					pg.extraMu.Unlock()
 					ex.bumpModalMeta(s)
 				})
 			})
-			design.IconButton("notes", s.Text("在笔记中打开正文", "Open description in Notes"), false, p).Label("issue-open-document").OnClick(func() {
+			design.IconButton("notes", uxText(s, "在笔记中打开正文", "Open description in Notes"), false, p).Label("issue-open-document").OnClick(func() {
 				if iss, _, _, _ := lookupIssue(); iss != nil {
 					pg.flushBody(s, ex, true)
 					_ = pg.OpenOrCreateIssueBodyNote(s, *iss)
@@ -478,14 +456,13 @@ func (pg *Page) renderIssueSheetMain(
 				ex.splitOpenSig.Set(!ex.splitOpenSig.Peek())
 			})
 			myui.Dynamic(func() {
-				shell.TrackSeqSig(s.BoardSeq)
-				s.TrackRev()
-				_ = ex.modalMetaRev.Get()
+				s.TrackSlices(protocol.SliceMaskBoard | protocol.SliceMaskInbox)
+				state.TrackLocal(ex.modalMetaRev)
 				if s.Voice == nil {
 					return
 				}
 				voiceActive := s.Voice.Snapshot().Active
-				design.IconButton("mic", locales.BoardVoiceDictate(), voiceActive, p).Label("issue-voice-dictate").OnClick(func() {
+				design.IconButton("record", locales.BoardVoiceDictate(), voiceActive, p).Label("issue-voice-dictate").OnClick(func() {
 					if s.Voice != nil {
 						if s.Voice.Snapshot().Active {
 							s.Voice.StopCall()
@@ -500,9 +477,8 @@ func (pg *Page) renderIssueSheetMain(
 
 		// Mode-specific stage/todo banner (Reactive).
 		myui.Dynamic(func() {
-			shell.TrackSeqSig(s.BoardSeq)
-			s.TrackRev()
-			_ = ex.modalMetaRev.Get()
+			s.TrackSlices(protocol.SliceMaskBoard | protocol.SliceMaskSessions)
+			state.TrackLocal(ex.modalMetaRev)
 			iss, _, _, _ := lookupIssue()
 			if iss == nil {
 				return
@@ -518,9 +494,8 @@ func (pg *Page) renderIssueSheetMain(
 
 		// Both entry points show the same pending and server-confirmed files.
 		myui.Dynamic(func() {
-			shell.TrackSeqSig(s.BoardSeq)
-			s.TrackRev()
-			_ = ex.modalMetaRev.Get()
+			_ = boardSliceGet(s)
+			state.TrackLocal(ex.modalMetaRev)
 			if iss, _, _, _ := lookupIssue(); iss != nil {
 				attachments := pg.issueAttachmentProps(s, ex, *iss)
 				if len(attachments.Files) > 0 {
@@ -541,9 +516,8 @@ func (pg *Page) renderIssueSheetMain(
 
 		// 5. Mode-specific lower sections: Orchestrator Runs OR Active Made + ActLines + UnifiedIssueActivity.
 		myui.Dynamic(func() {
-			shell.TrackSeqSig(s.BoardSeq)
-			s.TrackRev()
-			_ = ex.modalMetaRev.Get()
+			s.TrackSlices(protocol.SliceMaskBoard | protocol.SliceMaskSessions)
+			state.TrackLocal(ex.modalMetaRev)
 			iss, board, _, _ := lookupIssue()
 			if iss == nil {
 				return
@@ -558,7 +532,7 @@ func (pg *Page) renderIssueSheetMain(
 	})
 }
 
-func (pg *Page) renderIssueSplitForm(s *shell.Shell, p design.Palette, ex *boardUIState, currentIssID func() protocol.IssueId) {
+func (pg *Page) renderIssueSplitForm(s *state.App, p design.Palette, ex *boardExtraState, currentIssID func() protocol.IssueId) {
 	myui.Column().Label("issue-split-form").Style(
 		style.Gap(8), style.Padding(10), style.Radius(design.DefaultRadii.LG),
 		style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line), style.Width(style.Percent(100)),
@@ -586,13 +560,11 @@ func (pg *Page) renderIssueSplitForm(s *shell.Shell, p design.Palette, ex *board
 	})
 }
 
-func (pg *Page) renderIssueActLinesOnly(s *shell.Shell, p design.Palette, ex *boardUIState, iss protocol.Issue) {
-	pg.extraMu.Lock()
-	ext := ensureBoardExtLocked(ex)
-	runs := append([]protocol.Run(nil), ext.runsByIssue[iss.Id]...)
+func (pg *Page) renderIssueActLinesOnly(s *state.App, p design.Palette, ex *boardExtraState, iss protocol.Issue) {
+	ext := ensureBoardExt(ex)
+	runs := ext.runsByIssue[iss.Id]
 	hist := ext.historyByIssue[iss.Id]
 	convID := ext.conversationByIssue[iss.Id]
-	pg.extraMu.Unlock()
 
 	actRuns := pg.buildActRunRows(s, iss, runs, hist, convID)
 	if len(actRuns) > 0 || convID != "" {
@@ -603,7 +575,7 @@ func (pg *Page) renderIssueActLinesOnly(s *shell.Shell, p design.Palette, ex *bo
 					pg.openSession(s, sessionID)
 				},
 				OnOpenChannel: func(channelID string) {
-					s.OpenTarget(shell.RouteChannels, channelID)
+					s.OpenTarget(state.RouteChannels, channelID)
 				},
 			})
 		})

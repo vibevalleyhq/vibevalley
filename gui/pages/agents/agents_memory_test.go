@@ -10,8 +10,7 @@ import (
 	"time"
 
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
@@ -74,7 +73,7 @@ func mustJSON(t *testing.T, v any) json.RawMessage {
 	return raw
 }
 
-func newAgentMemoryHarness(t *testing.T, callFn func(op string, payload json.RawMessage) (bridge.CallReply, error)) (*Page, *shell.Shell, *stubAgentsTransport) {
+func newAgentMemoryHarness(t *testing.T, callFn func(op string, payload json.RawMessage) (bridge.CallReply, error)) (*Page, *state.App, *stubAgentsTransport) {
 	t.Helper()
 	prof := "worker-claude"
 	bundle := protocol.SliceBundle{
@@ -96,11 +95,10 @@ func newAgentMemoryHarness(t *testing.T, callFn func(op string, payload json.Raw
 	if err := b.AttachEmbedded(stub); err != nil {
 		t.Fatalf("AttachEmbedded: %v", err)
 	}
-	sh := shell.NewShell(b, platform.NewHost(), true)
+	sh := state.NewApp(b, true)
 	pg := New()
-	sh.ReactiveMainView = true
-	sh.RenderMainView = func(s *shell.Shell) { pg.Render(s) }
-	sh.Navigate(string(shell.RouteAgents))
+	sh.RouteView = func(*myui.Route) { pg.Render(sh) }
+	sh.Navigate(string(state.RouteAgents))
 	selectAgentItem(pg, protocol.Agent{
 		Id:      "worker-claude",
 		Code:    "W-01",
@@ -184,12 +182,12 @@ func TestAgentMemoryListScopeFilterSearchRecallCreateDelete(t *testing.T) {
 
 	pg, sh, stub := newAgentMemoryHarness(t, func(op string, payload json.RawMessage) (bridge.CallReply, error) {
 		switch op {
-		case protocol.EndpointMemoryList.Op():
+		case protocol.OpMemoryList.Op():
 			mu.Lock()
 			list := protocol.MemoryList{Memories: slices.Clone(stored)}
 			mu.Unlock()
 			return bridge.CallReply{Payload: mustJSON(t, list)}, nil
-		case protocol.EndpointMemorySearch.Op():
+		case protocol.OpMemorySearch.Op():
 			_ = json.Unmarshal(payload, &gotSearch)
 			res := protocol.MemorySearch{
 				Found: []protocol.MemoryFound{
@@ -205,7 +203,7 @@ func TestAgentMemoryListScopeFilterSearchRecallCreateDelete(t *testing.T) {
 				},
 			}
 			return bridge.CallReply{Payload: mustJSON(t, res)}, nil
-		case protocol.EndpointMemoryRecall.Op():
+		case protocol.OpMemoryRecall.Op():
 			_ = json.Unmarshal(payload, &gotRecall)
 			res := protocol.RecallPreview{
 				Lines: []string{"- Always run CGO_ENABLED=0 go test"},
@@ -213,7 +211,7 @@ func TestAgentMemoryListScopeFilterSearchRecallCreateDelete(t *testing.T) {
 				Limit: 1200,
 			}
 			return bridge.CallReply{Payload: mustJSON(t, res)}, nil
-		case protocol.EndpointMemoryCreate.Op():
+		case protocol.OpMemoryCreate.Op():
 			_ = json.Unmarshal(payload, &gotCreate)
 			created := protocol.Memory{
 				Id:     "mem-new",
@@ -231,11 +229,11 @@ func TestAgentMemoryListScopeFilterSearchRecallCreateDelete(t *testing.T) {
 			stored = append([]protocol.Memory{created}, stored...)
 			mu.Unlock()
 			return bridge.CallReply{Payload: mustJSON(t, created)}, nil
-		case protocol.EndpointMemoryPreviewDelete.Op():
+		case protocol.OpMemoryPreviewDelete.Op():
 			_ = json.Unmarshal(payload, &gotPreviewDel)
 			prev := protocol.Preview{Does: []string{"Will permanently forget memory mem-global"}}
 			return bridge.CallReply{Payload: mustJSON(t, prev)}, nil
-		case protocol.EndpointMemoryDelete.Op():
+		case protocol.OpMemoryDelete.Op():
 			_ = json.Unmarshal(payload, &gotDel)
 			mu.Lock()
 			next := make([]protocol.Memory, 0, len(stored))
@@ -255,9 +253,6 @@ func TestAgentMemoryListScopeFilterSearchRecallCreateDelete(t *testing.T) {
 	tt := myui.NewTester(sh.View, 1440, 1200)
 	defer tt.Close()
 	tt.Frame()
-
-	// Switch to Memory tab in the detail stage.
-	mustClick(t, tt, "agent-detail-tab-memory")
 
 	// 1. Initial memory.list loaded all 3 memories
 	for _, id := range []string{"memory-panel", "memory-mem-global", "memory-mem-repo-a", "memory-mem-repo-b"} {
@@ -337,18 +332,18 @@ func TestAgentMemoryListScopeFilterSearchRecallCreateDelete(t *testing.T) {
 
 	// 7. Open Trajectory button routes to session host context (/projects/sess-42).
 	mustClick(t, tt, "agent-open-trajectory")
-	if sh.Route != shell.RouteProjects || sh.SubRoute != "/sess-42" {
-		t.Fatalf("expected navigation to /projects/sess-42, got route=%q sub=%q", sh.Route, sh.SubRoute)
+	if sh.CurrentRoute() != state.RouteProjects || sh.CurrentSubRoute() != "/sess-42" {
+		t.Fatalf("expected navigation to /projects/sess-42, got route=%q sub=%q", sh.CurrentRoute(), sh.CurrentSubRoute())
 	}
 
 	ops := stub.CallOps()
 	for _, ep := range []protocol.EndpointId{
-		protocol.EndpointMemoryList,
-		protocol.EndpointMemorySearch,
-		protocol.EndpointMemoryRecall,
-		protocol.EndpointMemoryCreate,
-		protocol.EndpointMemoryPreviewDelete,
-		protocol.EndpointMemoryDelete,
+		protocol.OpMemoryList.ID(),
+		protocol.OpMemorySearch.ID(),
+		protocol.OpMemoryRecall.ID(),
+		protocol.OpMemoryCreate.ID(),
+		protocol.OpMemoryPreviewDelete.ID(),
+		protocol.OpMemoryDelete.ID(),
 	} {
 		if !slices.Contains(ops, ep.Op()) {
 			t.Fatalf("expected RPC op %q in %v", ep.Op(), ops)
@@ -363,7 +358,7 @@ func TestAgentMemoryErrorAndRetry(t *testing.T) {
 	attempts := 0
 
 	_, sh, _ := newAgentMemoryHarness(t, func(op string, _ json.RawMessage) (bridge.CallReply, error) {
-		if op == protocol.EndpointMemoryList.Op() {
+		if op == protocol.OpMemoryList.Op() {
 			mu.Lock()
 			attempts++
 			cur := attempts
@@ -391,7 +386,6 @@ func TestAgentMemoryErrorAndRetry(t *testing.T) {
 	tt := myui.NewTester(sh.View, 1440, 1200)
 	defer tt.Close()
 	tt.Frame()
-	mustClick(t, tt, "agent-detail-tab-memory")
 
 	if _, ok := tt.Find("memory-error"); !ok {
 		t.Fatalf("expected memory-error banner on initial load failure")

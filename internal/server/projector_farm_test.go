@@ -30,6 +30,7 @@ func TestProjectorFarmFollowsIssuesSessionsAndShop(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	app.Feed().FlushPendingSync(ctx)
 	select {
 	case <-updates:
 	default:
@@ -72,6 +73,7 @@ func TestProjectorFarmFollowsIssuesSessionsAndShop(t *testing.T) {
 	if _, err := d.game.ShopBuy(ctx, protocol.ShopPurchaseRequest{Id: "lantern-jiangnan"}); err != nil {
 		t.Fatal(err)
 	}
+	app.Feed().FlushPendingSync(ctx)
 	shop := bridge.Farm()
 	if shop.Seq <= commands.Seq || shop.Data.Progress.Coins != 60 || len(shop.Data.View.Decorations) != 1 ||
 		len(shop.Data.View.Workers) != 1 || shop.Data.View.Plots[issue.Id].Title != issue.Title {
@@ -80,12 +82,14 @@ func TestProjectorFarmFollowsIssuesSessionsAndShop(t *testing.T) {
 	if err := d.agent.SessionCloseWorkspace(ctx, worker.Id); err != nil {
 		t.Fatal(err)
 	}
+	app.Feed().FlushPendingSync(ctx)
 	if closed := bridge.Farm(); closed.Seq <= shop.Seq || len(closed.Data.View.Workers) != 0 || len(closed.Data.View.Plots) != 1 {
 		t.Fatalf("session departure: %+v", closed.Data.View)
 	}
 	if _, err := d.issue.UpdateStatus(ctx, protocol.IssueStatusUpdateInput{Id: issue.Id, Status: protocol.IssueStatusDone}); err != nil {
 		t.Fatal(err)
 	}
+	app.Feed().FlushPendingSync(ctx)
 	done := bridge.Farm()
 	if done.Data.View.OpenIssues != 0 || len(done.Data.View.Plots) != 0 || done.Data.Progress.Coins != 85 || len(done.Data.View.Decorations) != 1 {
 		t.Fatalf("issue completion lost ledger or left stale plot: %+v", done.Data)
@@ -145,12 +149,14 @@ func TestProjectorFarmStreamAndReconnect(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		id = issue.Id
+		app.Feed().FlushPendingSync(ctx)
+		id = issue.Issue.Id
 	})
 	seq := app.InProc().Farm().Seq
 	if err := app.router.d.issue.Delete(ctx, id); err != nil {
 		t.Fatal(err)
 	}
+	app.Feed().FlushPendingSync(ctx)
 	read(seq, nil)
 }
 
@@ -161,7 +167,7 @@ func TestProjectorFarmConcurrentPublication(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	id := created.Id
+	id := created.Issue.Id
 	var wg sync.WaitGroup
 	wg.Go(func() {
 		for i := range 8 {
@@ -184,6 +190,7 @@ func TestProjectorFarmConcurrentPublication(t *testing.T) {
 		}
 	})
 	wg.Wait()
+	app.Feed().FlushPendingSync(ctx)
 	got := app.InProc().Farm()
 	if got.Data.View.Plots[id].Title != "Pass 7" || got.Data.Progress.Coins != 108 {
 		t.Fatalf("stale scene or ledger: %+v", got.Data)
@@ -215,13 +222,15 @@ func TestProjectorFarmQueueTransitionsAfterRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	id := created.Id
+	app.Feed().FlushPendingSync(ctx)
+	id := created.Issue.Id
 	move := func(status protocol.IssueStatus, stage protocol.IssueStageKind) {
 		t.Helper()
 		prev := app.InProc().Farm().Seq
 		if _, err := app.router.d.issue.UpdateStatus(ctx, protocol.IssueStatusUpdateInput{Id: id, Status: status}); err != nil {
 			t.Fatal(err)
 		}
+		app.Feed().FlushPendingSync(ctx)
 		issue := app.InProc().Board().Data.Issues[0]
 		farm := app.InProc().Farm()
 		if issue.Status != status || issue.Stage.State != stage || farm.Data.View.Plots[id].Stage != stage || farm.Seq <= prev {
@@ -241,6 +250,7 @@ func TestProjectorFarmQueueTransitionsAfterRestart(t *testing.T) {
 	if _, err := app.router.d.issue.Review(ctx, protocol.IssueReviewInput{Id: id, Pass: false, Findings: new([]string{"Fix navigation"})}); err != nil {
 		t.Fatal(err)
 	}
+	app.Feed().FlushPendingSync(ctx)
 	rejected := app.InProc().Farm().Data.View.Plots[id]
 	if rejected.Stage != protocol.IssueStageKindWorking || rejected.Crop != protocol.CropWeeds || app.InProc().Board().Data.Issues[0].QueuedAt == nil {
 		t.Fatalf("rejected review lost queue history or findings: %+v", rejected)

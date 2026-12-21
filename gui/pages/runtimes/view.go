@@ -3,31 +3,36 @@ package runtimes
 import (
 	"fmt"
 	"math"
+	"net/url"
 	"slices"
-	"strconv"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 
 	"vibevalley.dev/vibevalley/locales"
 )
 
+func (st *Page) track(s *state.App) {
+	s.TrackSlices(protocol.SliceMaskSessions | protocol.SliceMaskOps)
+	state.TrackLocal(st.ensureRev())
+}
+
 // Render mounts the Runtimes management route inside the desktop Shell.
-func (st *Page) Render(s *shell.Shell) {
+func (st *Page) Render(s *state.App) {
 	p := s.Env.Palette
-	myui.Watch(func() uint64 {
-		s.TrackSlices(protocol.SliceMaskSessions | protocol.SliceMaskOps)
-		return s.Rev.Get()
-	}, func(_, _ uint64) {
+	myui.Watch(func() int64 {
+		if s == nil || s.Store == nil || s.Store.Sessions == nil {
+			return 0
+		}
+		return s.Store.Sessions.Get().Seq
+	}, func(_, _ int64) {
 		ensureRuntimesLoaded(s, st, false)
 	})
-	snapSelected := func() ([]protocol.RuntimeInfo, string, *protocol.RuntimeInfo, bool, bool, bool) {
-		syncRuntimesFromCatalog(s, st)
-		st.mu.Lock()
-		defer st.mu.Unlock()
+	st.mountStampWatchers(s)
+	snapSelected := func() ([]protocol.RuntimeInfo, string, *protocol.RuntimeInfo, bool, bool) {
 		list := slices.Clone(st.runtimes)
 		selID := st.selectedID
 		if selID == "" && len(list) > 0 {
@@ -47,7 +52,7 @@ func (st *Page) Render(s *shell.Shell) {
 			selected = &cp
 			st.selectedID = cp.Id
 		}
-		return list, selID, selected, st.sidebarOpen, st.inspectorOpen, st.modelPickerOpen
+		return list, selID, selected, st.sidebarOpen, st.inspectorOpen
 	}
 
 	myui.Row().
@@ -55,8 +60,8 @@ func (st *Page) Render(s *shell.Shell) {
 		Style(style.Grow(1), style.MinHeight(0), style.Height(style.Percent(100)), style.Background(p.Page)).
 		Children(func() {
 			myui.DynamicOn(func() bool {
-				s.TrackSlices(protocol.SliceMaskSessions | protocol.SliceMaskOps)
-				_, _, _, open, _, _ := snapSelected()
+				st.track(s)
+				_, _, _, open, _ := snapSelected()
 				return open
 			}, func(open bool) {
 				if !open {
@@ -75,15 +80,13 @@ func (st *Page) Render(s *shell.Shell) {
 					).
 					Children(func() {
 						myui.Dynamic(func() {
-							s.TrackSlices(protocol.SliceMaskSessions | protocol.SliceMaskOps)
-							list, _, _, _, _, _ := snapSelected()
-							renderRuntimesSidebarHeader(s, p, st, list)
+							st.track(s)
+							list, _, _, _, _ := snapSelected()
+							renderRuntimesSidebarHeader(s, p, st, len(list))
 						})
 						myui.Box().Style(style.Grow(1), style.Width(style.Percent(100)), style.MinHeight(0)).Children(func() {
 							s.PersistentScroll(p, "runtimes:sidebar", func() {
-								s.TrackSlices(protocol.SliceMaskSessions | protocol.SliceMaskOps)
-								list, selID, _, _, _, _ := snapSelected()
-								renderRuntimesSidebarList(s, p, st, list, selID)
+								renderRuntimesSidebarList(s, p, st, snapSelected)
 							})
 						})
 					})
@@ -93,21 +96,19 @@ func (st *Page) Render(s *shell.Shell) {
 				Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0), style.Height(style.Percent(100)), style.Background(p.Page)).
 				Children(func() {
 					myui.Dynamic(func() {
-						s.TrackSlices(protocol.SliceMaskSessions | protocol.SliceMaskOps)
-						_, _, selected, sidebarOpen, inspectorOpen, _ := snapSelected()
+						st.track(s)
+						_, _, selected, sidebarOpen, inspectorOpen := snapSelected()
 						renderRuntimesDetailTopBar(s, p, st, selected, sidebarOpen, inspectorOpen)
 					})
 					myui.Box().Style(style.Grow(1), style.Width(style.Percent(100)), style.MinHeight(0)).Children(func() {
 						s.PersistentScroll(p, "runtimes:main", func() {
-							s.TrackSlices(protocol.SliceMaskSessions | protocol.SliceMaskOps)
-							_, _, selected, _, _, modelPickerOpen := snapSelected()
-							renderRuntimesMainBody(s, p, st, selected, modelPickerOpen)
+							renderRuntimesMainBody(s, p, st, snapSelected)
 						})
 					})
 				})
 			myui.Dynamic(func() {
-				s.TrackSlices(protocol.SliceMaskSessions | protocol.SliceMaskOps)
-				_, _, selected, _, inspectorOpen, _ := snapSelected()
+				st.track(s)
+				_, _, selected, _, inspectorOpen := snapSelected()
 				if inspectorOpen && selected != nil {
 					renderRuntimeInspector(s, p, st, *selected)
 				}
@@ -115,8 +116,57 @@ func (st *Page) Render(s *shell.Shell) {
 		})
 }
 
-func renderRuntimesMainBody(s *shell.Shell, p design.Palette, st *Page, selected *protocol.RuntimeInfo, modelPickerOpen bool) {
-	if selected == nil {
+type runtimeSidebarEntry struct {
+	rt     protocol.RuntimeInfo
+	active bool
+}
+
+type runtimesSnapFn func() ([]protocol.RuntimeInfo, string, *protocol.RuntimeInfo, bool, bool)
+
+func renderRuntimesMainBody(s *state.App, p design.Palette, st *Page, snapSelected runtimesSnapFn) {
+	selectedMemo := myui.NewMemoFunc(func() *protocol.RuntimeInfo {
+		st.track(s)
+		_, _, selected, _, _ := snapSelected()
+		return selected
+	}, nil)
+
+	myui.Show(func() bool { return selectedMemo.Get() != nil }, func() {
+		myui.Column().
+			Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Padding(24, 32, 40, 32)).
+			Children(func() {
+				myui.Column().
+					Label("runtime-detail").
+					Style(style.Width(style.Percent(100)), style.MaxWidth(780), style.Gap(24)).
+					Children(func() {
+						myui.Dynamic(func() {
+							sel := selectedMemo.Get()
+							if sel == nil {
+								return
+							}
+							renderRuntimeHero(s, p, st, *sel)
+							renderRuntimeSetup(s, p, st, *sel)
+							renderRuntimeUnavailableDiagnostic(s, p, *sel)
+							renderRuntimeAccountCard(s, p, *sel)
+						})
+						myui.Dynamic(func() {
+							sel := selectedMemo.Get()
+							if sel == nil {
+								return
+							}
+							renderRuntimeRunStatsCard(s, p, st, *sel)
+						})
+						myui.Dynamic(func() {
+							sel := selectedMemo.Get()
+							if sel == nil {
+								return
+							}
+							renderRuntimeSettingsCard(s, p, st, *sel)
+							renderRuntimeModelsCard(s, p, *sel)
+							renderRuntimeOarSections(s, p, st, *sel)
+						})
+					})
+			})
+	}, func() {
 		myui.Box().Style(style.Grow(1), style.Padding(32)).Children(func() {
 			design.EmptyCard(
 				locales.RuntimesNoRuntimesDetected(),
@@ -125,36 +175,15 @@ func renderRuntimesMainBody(s *shell.Shell, p design.Palette, st *Page, selected
 				"",
 				func() {
 					ensureRuntimesLoaded(s, st, true)
-					s.MarkDirty()
+					st.bump(s)
 				},
 				p,
 			)
 		})
-		return
-	}
-	myui.Column().
-		Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Padding(24, 32, 40, 32)).
-		Children(func() {
-			myui.Column().
-				Label("runtime-detail").
-				Style(style.Width(style.Percent(100)), style.MaxWidth(780), style.Gap(24)).
-				Children(func() {
-					renderRuntimeHero(s, p, st, *selected)
-					renderRuntimeSetup(s, p, st, *selected)
-					renderRuntimeUnavailableDiagnostic(s, p, *selected)
-					renderRuntimeAccountCard(s, p, *selected)
-					renderRuntimeRunStatsCard(s, p, st, *selected)
-					renderRuntimeSettingsCard(s, p, st, *selected, modelPickerOpen)
-					renderRuntimeModelsCard(s, p, *selected)
-					renderRuntimeOarSections(s, p, st, *selected)
-				})
-		})
+	})
 }
 
-func renderRuntimesSidebarHeader(s *shell.Shell, p design.Palette, st *Page, list []protocol.RuntimeInfo) {
-	zh := (s == nil || s.Locale != protocol.LocaleEn)
-	upgrading := anyRuntimeUpgrading(st, list)
-	canUpgradeAny := hasUpgradableRuntime(list)
+func renderRuntimesSidebarHeader(s *state.App, p design.Palette, st *Page, count int) {
 	myui.Row().
 		DragWindow().
 		Style(
@@ -169,34 +198,32 @@ func renderRuntimesSidebarHeader(s *shell.Shell, p design.Palette, st *Page, lis
 		).
 		Children(func() {
 			design.IconButton("sidebar", locales.RuntimesToggleSidebar(), true, p).OnClick(func() {
-				st.mu.Lock()
 				st.sidebarOpen = false
-				st.mu.Unlock()
-				s.MarkDirty()
+				st.bump(s)
 			})
 			design.Text(locales.RuntimesRuntimes(), design.RoleHeading, p, style.Grow(1), style.MinWidth(0), style.SingleLine(true))
-			design.CountPill(strconv.Itoa(len(list)), false, p)
-			if canUpgradeAny {
-				tip := design.PickLocale(zh, "更新全部已安装运行时", "Update all installed runtimes")
-				if upgrading {
-					tip = design.PickLocale(zh, "正在升级运行时…", "Upgrading runtimes…")
-				}
-				updBtn := design.IconButton("update", tip, upgrading, p).Label("runtimes-upgrade-all")
-				if upgrading {
-					updBtn.Disabled(true)
-				}
-				updBtn.OnClick(func() {
-					runUpgradeAllInstalledAsync(s, st, list, zh)
-				})
-			}
+			design.CountPill(fmt.Sprintf("%d", count), false, p)
 			design.IconButton("refresh", locales.RuntimesRefreshAllRuntimes(), false, p).OnClick(func() {
 				ensureRuntimesLoaded(s, st, true)
-				s.MarkDirty()
+				st.bump(s)
 			})
 		})
 }
 
-func renderRuntimesSidebarList(s *shell.Shell, p design.Palette, st *Page, list []protocol.RuntimeInfo, selID string) {
+func renderRuntimesSidebarList(s *state.App, p design.Palette, st *Page, snapSelected runtimesSnapFn) {
+	rowsMemo := myui.NewMemoFunc(func() []runtimeSidebarEntry {
+		st.track(s)
+		list, selID, _, _, _ := snapSelected()
+		out := make([]runtimeSidebarEntry, 0, len(list))
+		for _, rt := range list {
+			out = append(out, runtimeSidebarEntry{
+				rt:     rt,
+				active: rt.Id == selID,
+			})
+		}
+		return out
+	}, nil)
+
 	myui.Column().Style(style.Width(style.Percent(100)), style.Padding(8, 8, 24, 8), style.Gap(2)).Children(func() {
 		// Machine header ("● Local ... 本机")
 		myui.Row().Style(
@@ -217,126 +244,116 @@ func renderRuntimesSidebarList(s *shell.Shell, p design.Palette, st *Page, list 
 			})
 		})
 
-		for _, rt := range list {
-			cur := rt
-			active := cur.Id == selID
-			rowAttrs := []style.Attr{
-				style.Direction(style.Horizontal),
-				style.Width(style.Percent(100)),
-				style.MinHeight(40),
-				style.PaddingY(7),
-				style.PaddingX(10),
-				style.Gap(10),
-				style.Align(style.Center),
-				style.Radius(design.DefaultRadii.MD),
-				style.Cursor(style.CursorPointer),
-			}
-			fg := p.Muted
-			if active {
-				rowAttrs = append(rowAttrs, style.Background(p.Selected))
-				fg = p.Ink
-			} else {
-				rowAttrs = append(rowAttrs, style.Hover(style.Background(p.Hover)))
-			}
-
-			zh := (s == nil || s.Locale != protocol.LocaleEn)
-			life := snapshotOarLifecycle(st, cur.Id)
-			sum := computeRuntimeLifecycleSummary(cur)
-			subtitle := runtimeVersionString(cur)
-			subColor := p.Muted
-			switch cur.Installation.Status {
-			case protocol.InstallationStatusNotFound:
-				subtitle, subColor = locales.RuntimesNotFound(), p.WarnInk
-			case protocol.InstallationStatusUnsupported:
-				subtitle, subColor = locales.RuntimesSignInRequired(), p.WarnInk
-			case protocol.InstallationStatusChecking:
-				subtitle = locales.RuntimesChecking()
-			}
-			switch life.busyAction {
-			case "upgrade":
-				subtitle, subColor = design.PickLocale(zh, "升级中…", "Upgrading…"), p.Accent
-			case "install":
-				subtitle, subColor = design.PickLocale(zh, "安装中…", "Installing…"), p.Accent
-			}
-			tooltip := cur.Preset.Label
-			if subtitle != "" {
-				tooltip += "\n" + subtitle
-			}
-			if sum.verReport.UpgradeSuggested && sum.verReport.SuggestedVersion != "" {
-				tooltip += "\n" + fmt.Sprintf(design.PickLocale(zh, "建议升级 >= %s", "Suggested >= %s"), sum.verReport.SuggestedVersion)
-			}
-			dotColor := runtimeStatusDotColor(cur, p)
-			if sum.verReport.UpgradeSuggested && cur.Installation.Status == protocol.InstallationStatusAvailable {
-				dotColor = p.Wheat
-			}
-
-			myui.ButtonBase().
-				Label("Runtime " + cur.Preset.Label).
-				Tooltip(tooltip).
-				AccessSelected(active).
-				Style(rowAttrs...).
-				OnClick(func() {
-					selectRuntimeItem(st, cur)
-					s.MarkDirty()
-				}).
-				Children(func() {
-					if active {
-						myui.Box().Style(
-							style.Position(style.Absolute),
-							style.Left(1),
-							style.Top(style.Percent(25)),
-							style.Width(2),
-							style.Height(style.Percent(50)),
-							style.Radius(2),
-							style.Background(p.Accent),
-						)
-					}
-					design.EngineLogo(cur.Id, 18, p)
-					myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
-						design.Ellipsis(cur.Preset.Label, design.RoleBody, p, style.TextColor(fg), style.Width(style.Percent(100)))
-						if subtitle != "" {
-							design.Ellipsis(subtitle, design.RoleCaption, p, style.TextColor(subColor), style.Width(style.Percent(100)))
-						}
-					})
-					design.StatusDot(7, dotColor)
-
-					if cur.Quota != nil && cur.Quota.Left != nil {
-						pct := float32(cur.Quota.Left.Get())
-						if pct < 0 {
-							pct = 0
-						}
-						if pct > 100 {
-							pct = 100
-						}
-						barCol := p.Leaf
-						if pct < 15 {
-							barCol = p.Berry
-						} else if pct < 35 {
-							barCol = p.Wheat
-						}
-						myui.Box().Style(
-							style.Position(style.Absolute),
-							style.Left(10),
-							style.Right(10),
-							style.Bottom(2),
-							style.Height(2),
-							style.Radius(1),
-							style.Background(p.Hover),
-							style.Overflow(style.Clip),
-						).Children(func() {
-							myui.Box().Style(
-								style.Width(style.Percent(pct)),
-								style.Height(style.Percent(100)),
-								style.Background(barCol),
-							)
-						})
-					}
-				})
-		}
+		myui.ForStore(rowsMemo, func(r runtimeSidebarEntry) string { return r.rt.Id }, func(row *myui.Store[runtimeSidebarEntry]) {
+			myui.Dynamic(func() {
+				entry := row.Get()
+				renderRuntimeSidebarRow(s, p, st, entry.rt, entry.active)
+			})
+		})
 	})
 }
 
-func renderRuntimesDetailTopBar(s *shell.Shell, p design.Palette, st *Page, selected *protocol.RuntimeInfo, sidebarOpen, inspectorOpen bool) {
+func renderRuntimeSidebarRow(s *state.App, p design.Palette, st *Page, cur protocol.RuntimeInfo, active bool) {
+	rowAttrs := []style.Attr{
+		style.Direction(style.Horizontal),
+		style.Width(style.Percent(100)),
+		style.MinHeight(40),
+		style.PaddingY(7),
+		style.PaddingX(10),
+		style.Gap(10),
+		style.Align(style.Center),
+		style.Radius(design.DefaultRadii.MD),
+		style.Cursor(style.CursorPointer),
+	}
+	fg := p.Muted
+	if active {
+		rowAttrs = append(rowAttrs, style.Background(p.Selected))
+		fg = p.Ink
+	} else {
+		rowAttrs = append(rowAttrs, style.Hover(style.Background(p.Hover)))
+	}
+
+	subtitle := runtimeVersionString(cur)
+	subColor := p.Muted
+	switch cur.Installation.Status {
+	case protocol.InstallationStatusNotFound:
+		subtitle, subColor = locales.RuntimesNotFound(), p.WarnInk
+	case protocol.InstallationStatusUnsupported:
+		subtitle, subColor = locales.RuntimesSignInRequired(), p.WarnInk
+	case protocol.InstallationStatusChecking:
+		subtitle = locales.RuntimesChecking()
+	}
+	tooltip := cur.Preset.Label
+	if subtitle != "" {
+		tooltip += "\n" + subtitle
+	}
+	dotColor := runtimeStatusDotColor(cur, p)
+
+	myui.ButtonBase().
+		Label("Runtime " + cur.Preset.Label).
+		Tooltip(tooltip).
+		AccessSelected(active).
+		Style(rowAttrs...).
+		OnClick(func() {
+			selectRuntimeItem(st, cur)
+			st.bump(s)
+		}).
+		Children(func() {
+			if active {
+				myui.Box().Style(
+					style.Position(style.Absolute),
+					style.Left(1),
+					style.Top(style.Percent(25)),
+					style.Width(2),
+					style.Height(style.Percent(50)),
+					style.Radius(2),
+					style.Background(p.Accent),
+				)
+			}
+			runtimeEmblem(cur.Id, 18, p)
+			myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
+				design.Ellipsis(cur.Preset.Label, design.RoleBody, p, style.TextColor(fg), style.Width(style.Percent(100)))
+				if subtitle != "" {
+					design.Ellipsis(subtitle, design.RoleCaption, p, style.TextColor(subColor), style.Width(style.Percent(100)))
+				}
+			})
+			design.StatusDot(7, dotColor)
+
+			if cur.Quota != nil && cur.Quota.Left != nil {
+				pct := float32(cur.Quota.Left.Get())
+				if pct < 0 {
+					pct = 0
+				}
+				if pct > 100 {
+					pct = 100
+				}
+				barCol := p.Leaf
+				if pct < 15 {
+					barCol = p.Berry
+				} else if pct < 35 {
+					barCol = p.Wheat
+				}
+				myui.Box().Style(
+					style.Position(style.Absolute),
+					style.Left(10),
+					style.Right(10),
+					style.Bottom(2),
+					style.Height(2),
+					style.Radius(1),
+					style.Background(p.Hover),
+					style.Overflow(style.Clip),
+				).Children(func() {
+					myui.Box().Style(
+						style.Width(style.Percent(pct)),
+						style.Height(style.Percent(100)),
+						style.Background(barCol),
+					)
+				})
+			}
+		})
+}
+
+func renderRuntimesDetailTopBar(s *state.App, p design.Palette, st *Page, selected *protocol.RuntimeInfo, sidebarOpen, inspectorOpen bool) {
 	myui.Row().
 		Label("runtimes-detail-header").
 		DragWindow().
@@ -356,14 +373,12 @@ func renderRuntimesDetailTopBar(s *shell.Shell, p design.Palette, st *Page, sele
 			myui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(8), style.Align(style.Center)).Children(func() {
 				if !sidebarOpen {
 					design.IconButton("sidebar", locales.RuntimesShowSidebar(), false, p).OnClick(func() {
-						st.mu.Lock()
 						st.sidebarOpen = true
-						st.mu.Unlock()
-						s.MarkDirty()
+						st.bump(s)
 					})
 				}
 				if selected != nil {
-					design.EngineLogo(selected.Id, 18, p)
+					runtimeEmblem(selected.Id, 18, p)
 					design.Ellipsis(selected.Preset.Label, design.RoleHeading, p, style.MinWidth(0))
 					myui.Row().Style(
 						style.Height(20),
@@ -385,29 +400,7 @@ func renderRuntimesDetailTopBar(s *shell.Shell, p design.Palette, st *Page, sele
 			})
 
 			myui.Row().Style(style.NoShrink(true), style.Gap(4), style.Align(style.Center)).Children(func() {
-				zh := (s == nil || s.Locale != protocol.LocaleEn)
-				if selected != nil {
-					sum := computeRuntimeLifecycleSummary(*selected)
-					life := snapshotOarLifecycle(st, selected.Id)
-					if sum.installed && sum.upgradeCmd != "" {
-						busy := life.busyAction != ""
-						tip := design.PickLocale(zh, "更新运行时 CLI", "Update runtime CLI")
-						if life.busyAction == "upgrade" {
-							tip = design.PickLocale(zh, "正在升级 CLI…", "Upgrading runtime CLI…")
-						} else if sum.verReport.UpgradeSuggested && sum.verReport.SuggestedVersion != "" {
-							tip = fmt.Sprintf(design.PickLocale(zh, "建议升级至 >= %s", "Suggested upgrade >= %s"), sum.verReport.SuggestedVersion)
-						}
-						rtID := selected.Id
-						updBtn := design.IconButton("update", tip, sum.verReport.UpgradeSuggested || life.busyAction == "upgrade", p).Label("runtime-topbar-upgrade-" + rtID)
-						if busy {
-							updBtn.Disabled(true)
-						}
-						updBtn.OnClick(func() {
-							runOarUpgradeAsync(s, st, rtID, zh)
-						})
-					}
-				}
-				refreshing := selected != nil && s != nil && s.Store != nil && s.Store.Catalog != nil && s.Store.Catalog.IsRuntimeRefreshing(selected.Id)
+				refreshing := selected != nil && st.isRuntimeRefreshing(selected.Id)
 				refreshBtn := design.IconButton("refresh", locales.RuntimesRecheckRuntime(), refreshing, p)
 				if refreshing {
 					refreshBtn.Disabled(true)
@@ -418,19 +411,17 @@ func renderRuntimesDetailTopBar(s *shell.Shell, p design.Palette, st *Page, sele
 					} else {
 						ensureRuntimesLoaded(s, st, true)
 					}
-					s.MarkDirty()
+					st.bump(s)
 				})
 				design.IconButton("sidebarRight", locales.RuntimesToggleInspector(), inspectorOpen, p).OnClick(func() {
-					st.mu.Lock()
 					st.inspectorOpen = !st.inspectorOpen
-					st.mu.Unlock()
-					s.MarkDirty()
+					st.bump(s)
 				})
 			})
 		})
 }
 
-func renderRuntimeHero(s *shell.Shell, p design.Palette, st *Page, rt protocol.RuntimeInfo) {
+func renderRuntimeHero(s *state.App, p design.Palette, st *Page, rt protocol.RuntimeInfo) {
 	badgeBg, badgeFg, dotCol, badgeText := runtimeHeroBadge(s, rt, p)
 
 	myui.Row().
@@ -448,7 +439,7 @@ func renderRuntimeHero(s *shell.Shell, p design.Palette, st *Page, rt protocol.R
 					style.BorderWidth(1),
 					style.BorderColor(p.Line),
 				).Children(func() {
-					design.EngineLogo(rt.Id, 28, p)
+					runtimeEmblem(rt.Id, 28, p)
 				})
 				myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(4)).Children(func() {
 					myui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
@@ -466,16 +457,8 @@ func renderRuntimeHero(s *shell.Shell, p design.Palette, st *Page, rt protocol.R
 							design.Text(badgeText, design.RoleCaption, p, style.TextColor(badgeFg), style.SingleLine(true))
 						})
 					})
-					zh := (s == nil || s.Locale != protocol.LocaleEn)
-					sum := computeRuntimeLifecycleSummary(rt)
 					if version := runtimeVersionString(rt); version != "" {
-						myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Gap(8)).Children(func() {
-							design.Ellipsis(version, design.RoleCode, p, style.MinWidth(0), style.TextColor(p.Muted))
-							if sum.verReport.UpgradeSuggested && sum.verReport.SuggestedVersion != "" {
-								verText := fmt.Sprintf(design.PickLocale(zh, "建议升级 >= %s", "Update >= %s"), sum.verReport.SuggestedVersion)
-								design.TagWithIcon("update", verText, design.TagToneWarn, p)
-							}
-						})
+						design.Ellipsis(version, design.RoleCode, p, style.Width(style.Percent(100)), style.TextColor(p.Muted))
 					}
 					if rt.Preset.Blurb != "" {
 						design.Text(rt.Preset.Blurb, design.RoleBody, p, style.TextColor(p.Muted))
@@ -485,21 +468,20 @@ func renderRuntimeHero(s *shell.Shell, p design.Palette, st *Page, rt protocol.R
 
 			myui.Row().Style(style.NoShrink(true), style.PaddingTop(4), style.Gap(8), style.Align(style.Center)).Children(func() {
 				design.Text(locales.RuntimesEnableRuntime(), design.RoleMuted, p, style.SingleLine(true))
-				design.ToggleSwitch(rt.Settings.Enabled, "Toggle Runtime "+rt.Id, func() {
+				rtSig := myui.NewSignal(rt.Settings.Enabled)
+				design.Switch(rtSig, "Toggle Runtime "+rt.Id, p).OnChange(func() {
 					next := rt.Settings
-					next.Enabled = !next.Enabled
+					next.Enabled = rtSig.Peek()
 					saveRuntimeSettings(s, st, rt.Id, next)
-					s.MarkDirty()
-				}, p)
+					st.bump(s)
+				})
 			})
 		})
 }
 
-func renderRuntimeSetup(s *shell.Shell, p design.Palette, st *Page, rt protocol.RuntimeInfo) {
-	st.mu.Lock()
+func renderRuntimeSetup(s *state.App, p design.Palette, st *Page, rt protocol.RuntimeInfo) {
 	next, failed := st.failedSettings[rt.Id]
 	busy := st.pendingSettings[rt.Id]
-	st.mu.Unlock()
 	if busy {
 		design.Text(locales.SetupRuntimeSaving(), design.RoleMuted, p)
 		return
@@ -513,84 +495,30 @@ func renderRuntimeSetup(s *shell.Shell, p design.Palette, st *Page, rt protocol.
 			design.Text(msg, design.RoleBody, p, style.TextColor(p.Berry)).Label("runtime-save-error-" + rt.Id)
 			design.ActionButton(locales.ChatRetry(), design.ButtonSecondary, p).Label("runtime-save-retry-" + rt.Id).OnClick(func() {
 				saveRuntimeSettings(s, st, rt.Id, next)
-				s.MarkDirty()
+				st.bump(s)
 			})
 		})
 	}
-	zh := (s == nil || s.Locale != protocol.LocaleEn)
-	sum := computeRuntimeLifecycleSummary(rt)
-	life := snapshotOarLifecycle(st, rt.Id)
-	isBusy := life.busyAction != ""
-
-	renderLifecycleStatus := func() {
-		if life.message == "" {
-			return
-		}
-		col := p.OkInk
-		if life.isError {
-			col = p.Berry
-		} else if isBusy {
-			col = p.Muted
-		}
-		design.Text(life.message, design.RoleCaption, p, style.TextColor(col), style.Wrap(true), style.MinWidth(0)).Label("runtime-lifecycle-msg-" + rt.Id)
-	}
-
 	if rt.Installation.Status != protocol.InstallationStatusAvailable {
-		if sum.plan.Kind == "plan" || life.message != "" {
-			myui.Row().Style(style.Align(style.Center), style.Wrap(true), style.Gap(10)).Children(func() {
-				if sum.plan.Kind == "plan" {
-					lbl := design.PickLocale(zh, "一键安装", "Install")
-					if life.busyAction == "install" {
-						lbl = design.PickLocale(zh, "安装中…", "Installing…")
-					}
-					btn := design.ActionButtonWithIcon("download", lbl, design.ButtonPrimary, p).Label("runtime-install-" + rt.Id)
-					if isBusy {
-						btn.Disabled(true)
-					}
-					btn.OnClick(func() { runOarInstallAsync(s, st, rt.Id, zh) })
-				}
-				renderLifecycleStatus()
-			})
-		}
 		return
 	}
-
-	canChat := rt.Settings.Enabled && st.OnStartChat != nil
-	needsKey := rt.Settings.Enabled && (rt.Installation.Available == nil || rt.Installation.Available.Via != protocol.ViaExecutable) && (st.HasConfiguredProvider == nil || !st.HasConfiguredProvider(s))
 	if !rt.Settings.Enabled {
 		design.Text(locales.SetupEnableRuntime(), design.RoleMuted, p).Label("runtime-enable-hint-" + rt.Id)
-	}
-	if !canChat && !needsKey && sum.upgradeCmd == "" && life.message == "" {
 		return
 	}
-	myui.Row().Style(style.Align(style.Center), style.Wrap(true), style.Gap(8)).Children(func() {
-		if needsKey {
-			design.ActionButton(locales.SetupRuntimeNeedsKey(), design.ButtonSecondary, p).Label("runtime-needs-key-" + rt.Id).OnClick(func() { s.Navigate("/settings/providers") })
-		} else if canChat {
-			design.ActionButtonWithIcon("chat", locales.SetupStartChat(), design.ButtonPrimary, p).Label("runtime-start-chat-" + rt.Id).OnClick(func() { st.OnStartChat(s, rt.Id) })
-		}
-		if sum.upgradeCmd != "" {
-			lbl := design.PickLocale(zh, "更新", "Update")
-			if life.busyAction == "upgrade" {
-				lbl = design.PickLocale(zh, "升级中…", "Upgrading…")
-			}
-			variant := design.ButtonSecondary
-			if sum.verReport.UpgradeSuggested && !canChat {
-				variant = design.ButtonPrimary
-			}
-			btn := design.ActionButtonWithIcon("update", lbl, variant, p).
-				Label("runtime-upgrade-" + rt.Id).
-				Tooltip(sum.upgradeCmd)
-			if isBusy {
-				btn.Disabled(true)
-			}
-			btn.OnClick(func() { runOarUpgradeAsync(s, st, rt.Id, zh) })
-		}
-		renderLifecycleStatus()
+	chatReady := s != nil && s.Store != nil && s.Store.Ops != nil && s.Store.Ops.Get().ChatProviderReady
+	if (rt.Installation.Available == nil || rt.Installation.Available.Via != protocol.ViaExecutable) && !chatReady {
+		design.ActionButton(locales.SetupRuntimeNeedsKey(), design.ButtonSecondary, p).Label("runtime-needs-key-" + rt.Id).OnClick(func() { s.Navigate("/settings/providers") })
+		return
+	}
+	myui.Row().Children(func() {
+		design.ActionButtonWithIcon("chat", locales.SetupStartChat(), design.ButtonPrimary, p).Label("runtime-start-chat-" + rt.Id).OnClick(func() {
+			s.Navigate("/projects?runtime=" + url.QueryEscape(rt.Id))
+		})
 	})
 }
 
-func renderRuntimeAccountCard(s *shell.Shell, p design.Palette, rt protocol.RuntimeInfo) {
+func renderRuntimeAccountCard(s *state.App, p design.Palette, rt protocol.RuntimeInfo) {
 	renderRuntimeGroup(locales.RuntimesAccount(), "", nil, p, func() {
 		if rt.Usage == nil {
 			myui.Box().Style(style.Padding(14, 16, 14, 16)).Children(func() {
@@ -655,12 +583,11 @@ func renderRuntimeAccountCard(s *shell.Shell, p design.Palette, rt protocol.Runt
 	})
 }
 
-func renderRuntimeRunStatsCard(s *shell.Shell, p design.Palette, st *Page, rt protocol.RuntimeInfo) {
-	sessionsSlice := s.Bridge.Sessions()
+func renderRuntimeRunStatsCard(s *state.App, p design.Palette, st *Page, rt protocol.RuntimeInfo) {
 	var matching []protocol.SessionView
 	var totalRuns int64
-	if sessionsSlice != nil {
-		for _, sess := range sessionsSlice.Sessions {
+	if s != nil && s.Store != nil && s.Store.Sessions != nil {
+		for _, sess := range s.Store.Sessions.Get().Sessions {
 			if sess.Runtime == rt.Id {
 				matching = append(matching, sess)
 				totalRuns += sess.Runs
@@ -712,5 +639,30 @@ func renderRuntimeGroup(title, note string, action func(), p design.Palette, bod
 func renderSettingLineRow(title, hint string, last bool, p design.Palette, control func()) {
 	design.SettingRow(title, hint, last, p, func() {
 		myui.Box().Style(style.NoShrink(true)).Children(control)
+	})
+}
+
+// runtimeEmblem draws the Papertrails cardstock engine logo PNG when available,
+// falling back cleanly to a crisp geometric brand mark.
+func runtimeEmblem(runtimeID string, size float32, p design.Palette) myui.Element {
+	return design.EngineLogo(runtimeID, size, p)
+}
+
+func (st *Page) mountStampWatchers(s *state.App) {
+	if s == nil || s.Store == nil || s.Store.Stamps == nil {
+		return
+	}
+	runtimesStamp := s.Store.Stamps.Select(func(d *protocol.DomainStamps) int64 { return d.Runtimes })
+	myui.Watch(runtimesStamp.Get, func(cur, prev int64) {
+		if cur > 0 && cur != prev {
+			ensureRuntimesLoaded(s, st, true)
+		}
+	})
+	skillsStamp := s.Store.Stamps.Select(func(d *protocol.DomainStamps) int64 { return d.Skills })
+	myui.Watch(skillsStamp.Get, func(cur, prev int64) {
+		if cur > 0 && cur != prev {
+			clear(st.oarInventory)
+			st.bump(s)
+		}
 	})
 }

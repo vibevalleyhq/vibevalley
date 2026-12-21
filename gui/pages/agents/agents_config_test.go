@@ -17,7 +17,7 @@ func TestAgentConfigFormUpdatesFullProfile(t *testing.T) {
 	models := []protocol.ModelEntry{{Id: "gpt-5.4", Name: "GPT-5.4"}}
 	pg, sh, _ := newAgentMemoryHarness(t, func(op string, payload json.RawMessage) (bridge.CallReply, error) {
 		switch op {
-		case protocol.EndpointAgentList.Op():
+		case protocol.OpAgentList.Op():
 			return bridge.CallReply{Payload: mustJSON(t, []protocol.Agent{{
 				Id:          "worker-claude",
 				Code:        "W-01",
@@ -31,12 +31,12 @@ func TestAgentConfigFormUpdatesFullProfile(t *testing.T) {
 				Toolsets:    []protocol.Toolset{protocol.ToolsetChannel, protocol.ToolsetIssue},
 				Look:        protocol.Look{Build: protocol.BuildBiped, Head: protocol.HeadRounded},
 			}})}, nil
-		case protocol.EndpointRuntimeList.Op():
+		case protocol.OpRuntimeList.Op():
 			return bridge.CallReply{Payload: mustJSON(t, []protocol.RuntimeInfo{
 				{Id: "claude", Preset: protocol.RuntimePreset{Label: "Claude Code"}, Installation: protocol.NewInstallationAvailable(protocol.InstallationAvailable{})},
 				{Id: "codex", Preset: protocol.RuntimePreset{Label: "Codex"}, Installation: protocol.NewInstallationAvailable(protocol.InstallationAvailable{}), Models: &models},
 			})}, nil
-		case protocol.EndpointAgentUpdate.Op():
+		case protocol.OpAgentUpdate.Op():
 			if err := json.Unmarshal(payload, &saved); err != nil {
 				t.Fatalf("unmarshal AgentUpdate: %v", err)
 			}
@@ -47,40 +47,23 @@ func TestAgentConfigFormUpdatesFullProfile(t *testing.T) {
 		}
 	})
 
-	tester := myui.NewTester(sh.View, 1440, 1200)
+	tester := myui.NewTester(sh.View, 1440, 960)
 	defer tester.Close()
 	tester.Frame()
 
 	// LocateAgent should select worker-claude and sync editor fields.
-	pg.mu.Lock()
 	pg.runtimes = []protocol.RuntimeInfo{
 		{Id: "claude", Preset: protocol.RuntimePreset{Label: "Claude Code"}, Installation: protocol.NewInstallationAvailable(protocol.InstallationAvailable{})},
 		{Id: "codex", Preset: protocol.RuntimePreset{Label: "Codex"}, Installation: protocol.NewInstallationAvailable(protocol.InstallationAvailable{}), Models: &models},
 	}
-	pg.mu.Unlock()
 	if !pg.LocateAgent(sh, "worker-claude") {
 		t.Fatalf("LocateAgent returned false")
 	}
 	tester.Frame()
 
-	// Even when the live RuntimeInfo for claude has Models == nil, fallback models must be selectable.
-	if _, ok := tester.Find("agent-edit-model"); !ok {
-		t.Fatalf("expected agent-edit-model dropdown trigger")
-	}
-	if _, ok := tester.Find("agent-edit-model-chip-claude-sonnet-4-6"); !ok {
-		t.Fatalf("expected fallback claude model chip when runtime.Models is nil")
-	}
-	if _, ok := tester.Find("agent-edit-workdir"); !ok {
-		t.Fatalf("expected agent-edit-workdir dropdown trigger")
-	}
-	if _, ok := tester.Find("agent-edit-workdir-pick"); !ok {
-		t.Fatalf("expected agent-edit-workdir-pick folder picker button")
-	}
-
 	pg.editCode.Set("@backend")
 	pg.editWorkdir.Set("/tmp/core-repo")
 	pg.editPersona.Set("Always verify with go test before replying.")
-	tester.Frame()
 
 	if err := tester.Click("agent-edit-runtime-codex"); err != nil {
 		t.Fatalf("click agent-edit-runtime-codex: %v", err)
@@ -98,14 +81,14 @@ func TestAgentConfigFormUpdatesFullProfile(t *testing.T) {
 		t.Fatalf("click agent-edit-toolset-repo: %v", err)
 	}
 	tester.Frame()
-	if saveCount == 0 {
-		t.Fatalf("expected click-and-toggle controls to auto-save immediately")
-	}
 	if err := tester.Click("agent-edit-save"); err != nil {
 		t.Fatalf("click agent-edit-save: %v", err)
 	}
 	tester.Frame()
 
+	if saveCount != 1 {
+		t.Fatalf("expected 1 agent.update call, got %d", saveCount)
+	}
 	if saved.Code != "backend" {
 		t.Fatalf("expected trimmed @code 'backend', got %q", saved.Code)
 	}
@@ -121,61 +104,54 @@ func TestAgentConfigFormUpdatesFullProfile(t *testing.T) {
 	if !slices.Contains(saved.Toolsets, protocol.ToolsetRepo) || !slices.Contains(saved.Toolsets, protocol.ToolsetChannel) {
 		t.Fatalf("expected repo + channel toolsets enabled, got %+v", saved.Toolsets)
 	}
-
-	// Verify one-click capability preset and style chip auto-save cleanly.
-	if err := tester.Click("agent-preset-readonly"); err != nil {
-		t.Fatalf("click agent-preset-readonly: %v", err)
-	}
-	tester.Frame()
-	if slices.Contains(saved.Toolsets, protocol.ToolsetRepo) || !slices.Contains(saved.Toolsets, protocol.ToolsetNote) {
-		t.Fatalf("expected lightweight preset to disable repo and keep note, got %+v", saved.Toolsets)
-	}
-	if err := tester.Click("agent-style-chip-concise"); err != nil {
-		t.Fatalf("click agent-style-chip-concise: %v", err)
-	}
-	tester.Frame()
-	if saved.Persona == "Always verify with go test before replying." {
-		t.Fatalf("expected quick style chip to append style rule to persona")
-	}
 }
 
 func TestTemplateCardPreventsDuplicateInstallAndLocatesExisting(t *testing.T) {
 	installCalls := 0
 	pg, sh, _ := newAgentMemoryHarness(t, func(op string, payload json.RawMessage) (bridge.CallReply, error) {
 		switch op {
-		case protocol.EndpointAgentList.Op():
+		case protocol.OpAgentList.Op():
 			return bridge.CallReply{Payload: mustJSON(t, []protocol.Agent{{
-				Id:      "architect",
-				Code:    "architect",
-				Name:    "系统架构师",
-				Role:    protocol.AgentRoleWorker,
-				Mode:    protocol.AgentExecutionModeManaged,
-				Enabled: true,
-				Runtime: "antigravity",
-				From:    &protocol.AgentFrom{Template: "architect", Version: 1},
+				Id:          "architect",
+				Code:        "architect",
+				Name:        "系统架构师",
+				Role:        protocol.AgentRoleWorker,
+				Mode:        protocol.AgentExecutionModeManaged,
+				Enabled:     true,
+				Runtime:     "antigravity",
+				PersonaMode: protocol.PersonaModeAppend,
+				Look:        protocol.Look{Build: protocol.BuildBiped, Head: protocol.HeadRounded},
+				From:        &protocol.AgentFrom{Template: "architect", Version: 1},
 			}})}, nil
-		case protocol.EndpointAgentTemplateList.Op():
+		case protocol.OpAgentTemplateList.Op():
 			return bridge.CallReply{Payload: mustJSON(t, []protocol.AgentTemplate{{
 				Id:      "architect",
 				Name:    "系统架构师",
 				Role:    protocol.AgentRoleWorker,
 				Runtime: "antigravity",
 				Duty:    "Architecture review",
+				Look:    protocol.Look{Build: protocol.BuildBiped, Head: protocol.HeadRounded},
 			}})}, nil
-		case protocol.EndpointAgentTemplateInstall.Op():
+		case protocol.OpAgentTemplateInstall.Op():
 			installCalls++
-			return bridge.CallReply{Payload: mustJSON(t, protocol.Agent{Id: "architect_dup"})}, nil
+			return bridge.CallReply{Payload: mustJSON(t, protocol.Agent{
+				Id:          "architect_dup",
+				Role:        protocol.AgentRoleWorker,
+				Mode:        protocol.AgentExecutionModeManaged,
+				PersonaMode: protocol.PersonaModeAppend,
+				Look:        protocol.Look{Build: protocol.BuildBiped, Head: protocol.HeadRounded},
+			})}, nil
 		default:
 			return bridge.CallReply{}, nil
 		}
 	})
 
-	pg.mu.Lock()
+	pg.selectedAgentID = ""
 	pg.templatesOpen = true
-	pg.mu.Unlock()
 
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
+	tester.Frame()
 	tester.Frame()
 
 	if _, ok := tester.Find("Adopt Template architect"); ok {

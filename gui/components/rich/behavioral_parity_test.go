@@ -481,11 +481,11 @@ func TestParseCalloutBlockVariantsAndEffectiveText(t *testing.T) {
 	}
 }
 
-func TestCustomNodeKindRoundTripAndAllowGenUIGate(t *testing.T) {
+func TestCustomNodeKindRoundTripAndAllowInteractiveUIGate(t *testing.T) {
 	allKinds := []CustomNodeKind{
 		CustomIssue, CustomMention, CustomNote, CustomFileLink,
-		CustomMermaid, CustomCanvas, CustomChart, CustomGenUi,
-		CustomWidget, CustomKpi, CustomCallout, CustomLiveFence,
+		CustomMermaid, CustomCanvas, CustomChart, CustomInteractiveUI,
+		CustomKpi, CustomCallout, CustomLiveFence,
 	}
 	for _, k := range allKinds {
 		name := k.AsName()
@@ -497,17 +497,20 @@ func TestCustomNodeKindRoundTripAndAllowGenUIGate(t *testing.T) {
 	if _, ok := ParseCustomNodeKind("vv_unknown"); ok {
 		t.Fatalf("unknown custom kind should fail")
 	}
-	if CustomKindForFenceLanguage("genui", false) != CustomNone {
-		t.Fatalf("genui must be disabled when allowGenUI=false")
+	if CustomKindForFenceLanguage("ui", false) != CustomNone {
+		t.Fatalf("ui must be disabled when allowInteractiveUI=false")
 	}
-	if CustomKindForFenceLanguage("widget", false) != CustomNone {
-		t.Fatalf("widget must be disabled when allowGenUI=false")
+	if CustomKindForFenceLanguage("UI", true) != CustomInteractiveUI {
+		t.Fatalf("ui should be case-insensitive when allowInteractiveUI=true")
 	}
-	if CustomKindForFenceLanguage("GENUI", true) != CustomGenUi {
-		t.Fatalf("genui should be case-insensitive when allowGenUI=true")
+	if CustomKindForFenceLanguage("genui", true) != CustomNone {
+		t.Fatalf("legacy genui fence should stay plain code")
+	}
+	if CustomKindForFenceLanguage("widget", true) != CustomNone {
+		t.Fatalf("legacy widget fence should stay plain code")
 	}
 	if CustomKindForFenceLanguage("mermaid", false) != CustomMermaid {
-		t.Fatalf("mermaid should remain active even when allowGenUI=false")
+		t.Fatalf("mermaid should remain active even when allowInteractiveUI=false")
 	}
 }
 

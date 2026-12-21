@@ -11,9 +11,9 @@ import (
 
 func TestNoteServicePruneExcessNoteChangesBatch(t *testing.T) {
 	ctx := context.Background()
-	svc := openTestService(t)
+	svc := openTestStore(t)
 
-	_, _, err := db.RunTx(ctx, svc.Pool(), func(tx *db.Tx) (struct{}, error) {
+	err := svc.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
 		for _, id := range []string{"note-a", "note-b"} {
 			if err := svc.Note.AddInTx(ctx, tx, NewNote{
 				ID:        id,
@@ -25,20 +25,20 @@ func TestNoteServicePruneExcessNoteChangesBatch(t *testing.T) {
 				Version:   1,
 				CreatedAt: 1000,
 			}); err != nil {
-				return struct{}{}, err
+				return err
 			}
 		}
 		for seq := int64(1); seq <= 5; seq++ {
 			if err := svc.Note.AddFileChangeInTx(ctx, tx, "note-a", seq, "user", nil, []string{"doc.md"}, nil, 1000+seq); err != nil {
-				return struct{}{}, err
+				return err
 			}
 		}
 		for seq := int64(1); seq <= 4; seq++ {
 			if err := svc.Note.AddFileChangeInTx(ctx, tx, "note-b", seq, "user", nil, []string{"doc.md"}, nil, 2000+seq); err != nil {
-				return struct{}{}, err
+				return err
 			}
 		}
-		return struct{}{}, nil
+		return nil
 	})
 	if err != nil {
 		t.Fatalf("seed notes and changes: %v", err)

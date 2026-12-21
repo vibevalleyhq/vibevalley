@@ -197,7 +197,7 @@ func TestEndToEndCLICommandsAndSSE(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
 		case "/api/v1/health":
-			_, _ = w.Write([]byte(`{"ok":true,"version":"1.0.0-go"}`))
+			_, _ = w.Write([]byte(`{"bizCode":0,"message":"ok","data":{"ok":true,"version":"1.0.0-go"}}`))
 		case "/api/v1/remote/pair/exchange":
 			_, _ = w.Write([]byte(`{"bizCode":0,"message":"ok","data":{"token":"vv_dev_paired_tok_001122","serverName":"Mac Studio","device":{"id":"dev_1","name":"laptop","platform":"cli","scope":"remote:default"}}}`))
 		case "/api/v1/remote/whoami":

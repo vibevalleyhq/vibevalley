@@ -11,7 +11,6 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	bizboard "vibevalley.dev/vibevalley/gui/components/board"
 	"vibevalley.dev/vibevalley/gui/mobile"
-	"vibevalley.dev/vibevalley/gui/shell/mobile"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
@@ -50,7 +49,7 @@ func (tr *transport) Call(_ context.Context, op string, body json.RawMessage) (b
 
 type harness struct {
 	*myui.Tester
-	s     *shell.Shell
+	s     *mobile.App
 	calls chan request
 	ui    chan func()
 }
@@ -58,10 +57,9 @@ type harness struct {
 func newHarness(t *testing.T, b protocol.SliceBundle) *harness {
 	t.Helper()
 	tr := &transport{b, make(chan request, 30), make(chan struct{})}
-	app := mobile.NewApp(shell.Options{ConfigDir: t.TempDir()})
-	t.Cleanup(app.Close)
+	s := mobile.NewApp(mobile.Options{ConfigDir: t.TempDir()})
+	t.Cleanup(s.Close)
 	t.Cleanup(func() { close(tr.done) })
-	s := app.Shell
 	if err := s.Store.Bridge.AttachEmbedded(tr); err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +76,7 @@ func (h *harness) click(t *testing.T, label string) {
 	if err := h.Click(label); err != nil {
 		t.Fatalf("click %q: %v, texts %v", label, err, h.Texts())
 	}
-	h.Frame()
+	h.Advance(300 * time.Millisecond)
 }
 func (h *harness) next(t *testing.T, ep protocol.EndpointId) request {
 	t.Helper()
@@ -143,7 +141,7 @@ func TestInboxGestureOpensOnlyAndReviewRetainsFindings(t *testing.T) {
 	h.FingerDown(tap)
 	h.FingerUp(tap)
 	h.Advance(time.Second)
-	if !h.s.IssueDetailOpen.Peek() {
+	if !h.s.IssueDetailOpen() {
 		t.Fatalf("swipe action did not open detail %v", h.Texts())
 	}
 	h.clean(t)
@@ -153,7 +151,7 @@ func TestInboxGestureOpensOnlyAndReviewRetainsFindings(t *testing.T) {
 	h.Type("missing results")
 	h.Frame()
 	h.click(t, label)
-	r := h.next(t, protocol.EndpointIssueReview)
+	r := h.next(t, protocol.OpIssueReview.ID())
 	var req protocol.IssueReviewInput
 	if err := json.Unmarshal(r.body, &req); err != nil || req.Id != iss.Id || req.Pass || req.Findings == nil || len(*req.Findings) != 1 || (*req.Findings)[0] != "missing results" {
 		t.Fatalf("bad review %s", r.body)
@@ -161,14 +159,14 @@ func TestInboxGestureOpensOnlyAndReviewRetainsFindings(t *testing.T) {
 	r.reply <- outcome{err: errors.New("denied")}
 	h.wait(t, locales.BoardReviewFailed())
 	h.click(t, label)
-	retry := h.next(t, protocol.EndpointIssueReview)
+	retry := h.next(t, protocol.OpIssueReview.ID())
 	if string(r.body) != string(retry.body) {
 		t.Fatal("feedback did not survive failure")
 	}
 	retry.reply <- outcome{err: context.DeadlineExceeded}
 	h.wait(t, locales.BoardResultUnknown())
 	h.click(t, locales.MobileReturnTo(locales.MobileTabInbox()))
-	if h.s.ActiveTab.Peek() != shell.TabInbox || h.s.IssueDetailOpen.Peek() {
+	if h.s.ActiveTabIndex() != mobile.TabInbox || h.s.IssueDetailOpen() {
 		t.Fatal("back did not restore inbox")
 	}
 	h.clean(t)
@@ -180,7 +178,7 @@ func TestOrdinaryInboxItemCannotWriteOrRedirect(t *testing.T) {
 			item := protocol.InboxItem{Id: "missing", Kind: kind, Text: "Gone", Target: protocol.NewInboxTargetIssue("gone")}
 			h := newHarness(t, protocol.SliceBundle{Seq: 1, Inbox: protocol.InboxSlice{Seq: 1, Items: []protocol.InboxItem{item}}})
 			h.click(t, locales.MobileView())
-			if h.s.ActiveTab.Peek() != shell.TabInbox || !h.HasText(locales.MobileTargetUnavailable()) {
+			if h.s.ActiveTabIndex() != mobile.TabInbox || !h.HasText(locales.MobileTargetUnavailable()) {
 				t.Fatalf("target failure lost %v", h.Texts())
 			}
 			h.clean(t)
@@ -192,15 +190,15 @@ func TestLateChannelReadAndSendStayWithTheirComposer(t *testing.T) {
 	h := newHarness(t, protocol.SliceBundle{Seq: 1, Collab: protocol.CollabSlice{Seq: 1, Chat: &protocol.Chat{Channels: []protocol.Channel{{Id: "A"}, {Id: "B"}}}}})
 	h.s.OpenChannel("A")
 	h.Frame()
-	a := h.next(t, protocol.EndpointChannelMessageList)
+	a := h.next(t, protocol.OpChannelMessageList.ID())
 	h.click(t, locales.MobilePostTo("#A"))
 	h.Type("draft A")
 	h.Frame()
 	h.click(t, locales.MobileSendAction())
-	sendA := h.next(t, protocol.EndpointChannelMessageSend)
+	sendA := h.next(t, protocol.OpChannelMessageSend.ID())
 	h.s.OpenChannel("B")
 	h.Frame()
-	b := h.next(t, protocol.EndpointChannelMessageList)
+	b := h.next(t, protocol.OpChannelMessageList.ID())
 	b.reply <- outcome{value: bridge.CallReply{Payload: json.RawMessage(`[{"id":"b1","channel":"B","name":"Bob","text":"from B","attachments":[{"name":"B.txt"}]}]`)}}
 	h.wait(t, "B.txt")
 	h.click(t, locales.MobilePostTo("#B"))
@@ -219,15 +217,15 @@ func TestLateChannelReadAndSendStayWithTheirComposer(t *testing.T) {
 		t.Fatalf("stale A result in B %v", h.Texts())
 	}
 	h.click(t, locales.MobileSendAction())
-	sendB := h.next(t, protocol.EndpointChannelMessageSend)
+	sendB := h.next(t, protocol.OpChannelMessageSend.ID())
 	sendB.reply <- outcome{}
 	h.s.OpenChannel("A")
 	h.Frame()
-	reloadA := h.next(t, protocol.EndpointChannelMessageList)
+	reloadA := h.next(t, protocol.OpChannelMessageList.ID())
 	reloadA.reply <- outcome{value: bridge.CallReply{Payload: json.RawMessage("[]")}}
 	h.wait(t, locales.MobileMessageFailed())
 	h.click(t, locales.MobileSendAction())
-	retryA := h.next(t, protocol.EndpointChannelMessageSend)
+	retryA := h.next(t, protocol.OpChannelMessageSend.ID())
 	var sa, sb, ra protocol.SayRequest
 	for r, target := range map[*request]*protocol.SayRequest{&sendA: &sa, &sendB: &sb, &retryA: &ra} {
 		if err := json.Unmarshal(r.body, target); err != nil {
@@ -240,10 +238,10 @@ func TestLateChannelReadAndSendStayWithTheirComposer(t *testing.T) {
 	retryA.reply <- outcome{err: context.DeadlineExceeded}
 	h.wait(t, locales.MobileCheckStatus())
 	h.click(t, locales.MobileCheckStatus())
-	check := h.next(t, protocol.EndpointChannelMessageList)
+	check := h.next(t, protocol.OpChannelMessageList.ID())
 	check.reply <- outcome{value: bridge.CallReply{Payload: json.RawMessage(fmt.Sprintf(`[{"id":"a1","channel":"A","sendKey":%q}]`, *sa.SendKey))}}
 	h.wait(t, locales.MobileMessageSent())
-	confirmed := h.next(t, protocol.EndpointChannelMessageList)
+	confirmed := h.next(t, protocol.OpChannelMessageList.ID())
 	confirmed.reply <- outcome{value: bridge.CallReply{Payload: json.RawMessage("[]")}}
 	h.clean(t)
 }

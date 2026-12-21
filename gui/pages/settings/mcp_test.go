@@ -6,11 +6,9 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
-	"time"
 
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
@@ -67,7 +65,7 @@ func (tr *mcpSettingsTestTransport) Call(_ context.Context, op string, payload j
 	}
 
 	switch op {
-	case protocol.EndpointRuntimeMcpList.Op():
+	case protocol.OpRuntimeMcpList.Op():
 		var in protocol.McpListInput
 		_ = json.Unmarshal(payload, &in)
 		repo := tr.repoDir
@@ -84,7 +82,7 @@ func (tr *mcpSettingsTestTransport) Call(_ context.Context, op string, payload j
 			RepoPath:   &repo,
 			Hosts:      hosts,
 		})
-	case protocol.EndpointRuntimeMcpInstall.Op():
+	case protocol.OpRuntimeMcpInstall.Op():
 		var in protocol.McpInstallInput
 		_ = json.Unmarshal(payload, &in)
 		repo := tr.repoDir
@@ -93,7 +91,7 @@ func (tr *mcpSettingsTestTransport) Call(_ context.Context, op string, payload j
 		}
 		tr.installed[in.Host] = true
 		return encode(hostInfo(in.Host, repo))
-	case protocol.EndpointRuntimeMcpUninstall.Op():
+	case protocol.OpRuntimeMcpUninstall.Op():
 		var in protocol.McpUninstallInput
 		_ = json.Unmarshal(payload, &in)
 		repo := tr.repoDir
@@ -102,7 +100,7 @@ func (tr *mcpSettingsTestTransport) Call(_ context.Context, op string, payload j
 		}
 		tr.installed[in.Host] = false
 		return encode(hostInfo(in.Host, repo))
-	case protocol.EndpointRuntimeMcpServerList.Op():
+	case protocol.OpRuntimeMcpServerList.Op():
 		var in protocol.McpServerListInput
 		_ = json.Unmarshal(payload, &in)
 		cfg := filepath.Join(tr.repoDir, "."+string(in.Host), "mcp.json")
@@ -111,7 +109,7 @@ func (tr *mcpSettingsTestTransport) Call(_ context.Context, op string, payload j
 			ConfigPath: &cfg,
 			Servers:    append([]protocol.McpServerEntry(nil), tr.servers[in.Host]...),
 		})
-	case protocol.EndpointRuntimeMcpServerSave.Op():
+	case protocol.OpRuntimeMcpServerSave.Op():
 		var in protocol.McpServerSaveInput
 		_ = json.Unmarshal(payload, &in)
 		cfg := filepath.Join(tr.repoDir, "."+string(in.Host), "mcp.json")
@@ -136,7 +134,7 @@ func (tr *mcpSettingsTestTransport) Call(_ context.Context, op string, payload j
 		updated = append(updated, entry)
 		tr.servers[in.Host] = updated
 		return encode(protocol.McpServerListResult{Host: in.Host, ConfigPath: &cfg, Servers: updated})
-	case protocol.EndpointRuntimeMcpServerToggle.Op():
+	case protocol.OpRuntimeMcpServerToggle.Op():
 		var in protocol.McpServerToggleInput
 		_ = json.Unmarshal(payload, &in)
 		cfg := filepath.Join(tr.repoDir, "."+string(in.Host), "mcp.json")
@@ -146,7 +144,7 @@ func (tr *mcpSettingsTestTransport) Call(_ context.Context, op string, payload j
 			}
 		}
 		return encode(protocol.McpServerListResult{Host: in.Host, ConfigPath: &cfg, Servers: tr.servers[in.Host]})
-	case protocol.EndpointRuntimeMcpServerRemove.Op():
+	case protocol.OpRuntimeMcpServerRemove.Op():
 		var in protocol.McpServerRemoveInput
 		_ = json.Unmarshal(payload, &in)
 		cfg := filepath.Join(tr.repoDir, "."+string(in.Host), "mcp.json")
@@ -181,16 +179,18 @@ func TestSettingsMcpPanelHostInstallAndCustomServers(t *testing.T) {
 	defer b.Close()
 	b.SetStatus(bridge.ConnReady, "")
 
-	sh := shell.NewShell(b, platform.NewHost(), false)
+	sh := state.NewApp(b, false)
 	sh.Locale = protocol.LocaleEn
 	wb := New()
-	sh.ReactiveMainView = true
-	sh.RenderMainView = func(s *shell.Shell) { wb.Render(s) }
+	sh.RouteView = func(*myui.Route) { wb.Render(sh) }
 	sh.Navigate("/settings/mcp")
 
 	tester := myui.NewTester(sh.View, 1280, 1400)
 	defer tester.Close()
-	tester.Frame()
+	waitForSettingsAsync(t, tester, func() bool {
+		_, ok := tester.Find("settings-mcp-panel")
+		return ok
+	})
 
 	for _, lbl := range []string{
 		"settings-mcp-panel",
@@ -208,7 +208,9 @@ func TestSettingsMcpPanelHostInstallAndCustomServers(t *testing.T) {
 	if err := wb.RefreshMcpSettings(sh, tr.repoDir); err != nil {
 		t.Fatalf("RefreshMcpSettings: %v", err)
 	}
-	tester.Frame()
+	waitForSettingsAsync(t, tester, func() bool {
+		return tester.HasText("http://127.0.0.1:49999/mcp")
+	})
 	if !tester.HasText("http://127.0.0.1:49999/mcp") {
 		t.Fatalf("expected bound MCP HTTP URL displayed in panel")
 	}
@@ -234,7 +236,10 @@ func TestSettingsMcpPanelHostInstallAndCustomServers(t *testing.T) {
 	if err := tester.Click("settings-mcp-server-save"); err != nil {
 		t.Fatalf("click settings-mcp-server-save: %v", err)
 	}
-	tester.Frame()
+	waitForSettingsAsync(t, tester, func() bool {
+		_, ok := tester.Find("settings-mcp-server-toggle-filesystem")
+		return ok
+	})
 	if len(tr.servers[protocol.McpHostIdClaude]) != 1 || tr.servers[protocol.McpHostIdClaude][0].Name != "filesystem" {
 		t.Fatalf("expected saved custom server 'filesystem', got %+v", tr.servers[protocol.McpHostIdClaude])
 	}
@@ -242,7 +247,9 @@ func TestSettingsMcpPanelHostInstallAndCustomServers(t *testing.T) {
 	if err := tester.Click("settings-mcp-server-toggle-filesystem"); err != nil {
 		t.Fatalf("click toggle server: %v", err)
 	}
-	tester.Frame()
+	waitForSettingsAsync(t, tester, func() bool {
+		return !tr.servers[protocol.McpHostIdClaude][0].Enabled
+	})
 	if tr.servers[protocol.McpHostIdClaude][0].Enabled {
 		t.Fatalf("expected server disabled after toggle")
 	}
@@ -250,7 +257,10 @@ func TestSettingsMcpPanelHostInstallAndCustomServers(t *testing.T) {
 	if err := tester.Click("settings-mcp-server-remove-filesystem"); err != nil {
 		t.Fatalf("click remove server: %v", err)
 	}
-	tester.Frame()
+	waitForSettingsAsync(t, tester, func() bool {
+		_, ok := tester.Find("settings-mcp-server-remove-filesystem")
+		return !ok
+	})
 	if len(tr.servers[protocol.McpHostIdClaude]) != 0 {
 		t.Fatalf("expected server removed, got %+v", tr.servers[protocol.McpHostIdClaude])
 	}
@@ -283,51 +293,29 @@ func TestSettingsMcpAsyncLoadNoDeadlock(t *testing.T) {
 	defer b.Close()
 	b.SetStatus(bridge.ConnReady, "")
 
-	sh := shell.NewShell(b, platform.NewHost(), false)
+	sh := state.NewApp(b, false)
+	defer sh.Close()
 	sh.Locale = protocol.LocaleZh
 	wb := New()
-	sh.ReactiveMainView = true
-	sh.RenderMainView = func(s *shell.Shell) { wb.Render(s) }
-	defer wb.Close()
+	sh.RouteView = func(*myui.Route) { wb.Render(sh) }
 
 	sh.Navigate("/settings/general")
 	tester := myui.NewTester(sh.View, 1280, 1000)
 	defer tester.Close()
 	tester.Frame()
 
-	// Navigate to MCP tab via the Settings sidebar item, just like clicking "MCP" in the app.
+	// Navigate to MCP tab via the Settings sidebar item; native myui.NewAsync loads automatically.
 	if err := tester.Click("settings-mcp"); err != nil {
 		t.Fatalf("click settings-mcp: %v", err)
 	}
-	tester.Frame()
-
-	wakeCh, unsub := wb.ensureTasks().SubscribeWake()
-	defer unsub()
-
-	// Exercise the live-app async TaskGroup loader that previously self-deadlocked on wb.extraMu.
-	done := make(chan struct{})
-	go func() { //ward:allow bare-go
-		wb.startMcpSettingsLoad(sh)
-		close(done)
-	}()
-	select {
-	case <-done:
-	case <-time.After(2 * time.Second):
-		t.Fatal("startMcpSettingsLoad deadlocked on UI thread")
-	}
-
-	select {
-	case <-wakeCh:
-	case <-time.After(3 * time.Second):
-		t.Fatal("timed out waiting for settings-mcp-load background task")
-	}
-
-	sh.MarkDirty()
-	tester.Frame()
+	waitForSettingsAsync(t, tester, func() bool {
+		return tester.HasText("http://127.0.0.1:49999/mcp") && tester.HasText("context7")
+	})
 	if !tester.HasText("http://127.0.0.1:49999/mcp") {
 		t.Fatalf("expected MCP HTTP URL populated by async loader")
 	}
 	if !tester.HasText("context7") {
 		t.Fatalf("expected configured MCP server populated by async loader")
 	}
+	assertNoReactiveIssues(t, tester)
 }

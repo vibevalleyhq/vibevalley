@@ -10,7 +10,6 @@ import (
 
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/pages/projects"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
@@ -31,7 +30,7 @@ type setupTester struct {
 	t *testing.T
 }
 
-func startSetup(t *testing.T, sh *shell.Shell, route string) setupTester {
+func startSetup(t *testing.T, sh *Shell, route string) setupTester {
 	sh.SetLocale(protocol.LocaleZh)
 	sh.Navigate(route)
 	tc := setupTester{myui.NewTester(sh.View, 1440, 900), t}
@@ -42,6 +41,18 @@ func startSetup(t *testing.T, sh *shell.Shell, route string) setupTester {
 func (tc setupTester) settle() {
 	tc.Frame()
 	tc.Advance(180 * time.Millisecond)
+	tc.Frame()
+}
+func (tc setupTester) waitFor(label string) {
+	tc.t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		tc.Frame()
+		if _, ok := tc.Find(label); ok {
+			return
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
 	tc.Frame()
 }
 func (tc setupTester) click(label string) {
@@ -69,9 +80,9 @@ func TestSettingsFirstProviderFlow(t *testing.T) {
 	attempts, updates := 0, 0
 	stub.callFn = func(op string, raw json.RawMessage) (bridge.CallReply, error) {
 		switch op {
-		case protocol.EndpointProviderGet.Op():
+		case protocol.OpProviderGet.Op():
 			return setupReply(t, ps)
-		case protocol.EndpointProviderUpdate.Op():
+		case protocol.OpProviderUpdate.Op():
 			var u protocol.ProviderUpdate
 			if err := json.Unmarshal(raw, &u); err != nil {
 				t.Fatal(err)
@@ -93,7 +104,7 @@ func TestSettingsFirstProviderFlow(t *testing.T) {
 			ps.Orchestrator = u.Orchestrator
 			ps.ScenePolicies = u.ScenePolicies
 			return setupReply(t, ps)
-		case protocol.EndpointProviderVerify.Op():
+		case protocol.OpProviderVerify.Op():
 			var req protocol.ProviderVerifyRequest
 			if err := json.Unmarshal(raw, &req); err != nil || req.Provider != "deepseek" || req.Revision != ps.Revision {
 				t.Fatal("wrong verification target or revision")
@@ -118,6 +129,7 @@ func TestSettingsFirstProviderFlow(t *testing.T) {
 	}
 	tc := startSetup(t, sh, "/settings/providers")
 	defer tc.Close()
+	tc.waitFor("provider-summary-deepseek")
 	tc.click("onboarding-go-providers")
 	tc.expect("onboarding-provider-openai", true)
 	tc.click("onboarding-provider-deepseek")
@@ -129,7 +141,7 @@ func TestSettingsFirstProviderFlow(t *testing.T) {
 	tc.click("provider-verify-deepseek")
 	tc.expect("provider-retry-deepseek", true)
 	tc.expect("settings-autosave-pill", false)
-	if !tc.HasText("401 Unauthorized") || wb.Settings.HasConfiguredAIProvider(sh) || attempts != 1 || updates != 1 {
+	if !tc.HasText("401 Unauthorized") || wb.Settings.HasConfiguredAIProvider(sh.App) || attempts != 1 || updates != 1 {
 		t.Fatalf("failed verification accepted or duplicated: %d saves, %d checks", updates, attempts)
 	}
 	tc.click("settings-models")
@@ -138,7 +150,7 @@ func TestSettingsFirstProviderFlow(t *testing.T) {
 	tc.click("models-verify-deepseek")
 	tc.click("provider-retry-deepseek")
 	tc.expect("models-picker-orchestrator:bind", true)
-	if !wb.Settings.HasConfiguredAIProvider(sh) || updates != 1 || attempts != 2 {
+	if !wb.Settings.HasConfiguredAIProvider(sh.App) || updates != 1 || attempts != 2 {
 		t.Fatalf("retry did not refresh models: %d saves, %d checks", updates, attempts)
 	}
 	tc.click("models-filter-orchestrator:bind")
@@ -167,13 +179,14 @@ func TestSettingsSingleProviderSkipsChoice(t *testing.T) {
 	defer wb.Close()
 	defer sh.Close()
 	stub.callFn = func(op string, _ json.RawMessage) (bridge.CallReply, error) {
-		if op == protocol.EndpointProviderGet.Op() {
+		if op == protocol.OpProviderGet.Op() {
 			return setupReply(t, protocol.ProviderStatus{Revision: 1, Providers: []protocol.Provider{{Id: "deepseek", Name: "DeepSeek", Kind: protocol.ProviderKindDeepSeek}}})
 		}
 		return bridge.CallReply{}, nil
 	}
 	tc := startSetup(t, sh, "/settings/providers")
 	defer tc.Close()
+	tc.waitFor("provider-summary-deepseek")
 	tc.click("onboarding-go-providers")
 	if !tc.Focused("provider-key-deepseek") {
 		t.Fatal("single connection should focus immediately")
@@ -196,14 +209,56 @@ func setupRuntimeReply(t *testing.T, rts []protocol.RuntimeInfo, raw json.RawMes
 	return bridge.CallReply{}, errors.New("unknown test runtime")
 }
 
+func testSetupRuntimes() []protocol.RuntimeInfo {
+	claudeModels := []protocol.ModelEntry{
+		{Id: "default", Name: "default"},
+		{Id: "opus", Name: "claude-opus-4-6"},
+		{Id: "sonnet", Name: "claude-sonnet-4-6"},
+		{Id: "haiku", Name: "claude-haiku-4-5"},
+		{Id: "claude-opus-4-6", Name: "Claude Opus 4.6"},
+		{Id: "claude-sonnet-4-6", Name: "Claude Sonnet 4.6"},
+		{Id: "claude-sonnet-4-5", Name: "Claude Sonnet 4.5"},
+		{Id: "claude-haiku-4-5", Name: "Claude Haiku 4.5"},
+		{Id: "claude-3-7-sonnet", Name: "Claude 3.7 Sonnet"},
+		{Id: "claude-3-5-sonnet", Name: "Claude 3.5 Sonnet"},
+		{Id: "claude-3-5-haiku", Name: "Claude 3.5 Haiku"},
+		{Id: "claude-opus-4-1", Name: "Claude Opus 4.1"},
+		{Id: "claude-sonnet-4-0", Name: "Claude Sonnet 4.0"},
+		{Id: "claude-opus-4-0", Name: "Claude Opus 4.0"},
+	}
+	codexModels := []protocol.ModelEntry{
+		{Id: "gpt-6.3-astra", Name: "GPT-6.3 Astra", EffortLevels: []string{"low", "medium", "high", "xhigh"}, IsDefault: true},
+	}
+	avail := func(id, label, cmd string, models *[]protocol.ModelEntry) protocol.RuntimeInfo {
+		return protocol.RuntimeInfo{
+			Id:           id,
+			Preset:       protocol.RuntimePreset{Id: id, Label: label, Look: protocol.Look{Build: protocol.BuildBiped, Head: protocol.HeadRounded}},
+			Installation: protocol.NewInstallationAvailable(protocol.InstallationAvailable{Via: protocol.ViaExecutable, Command: cmd}),
+			Models:       models,
+			Settings:     protocol.RuntimeSettings{Enabled: true, Env: map[string]string{}},
+		}
+	}
+	return []protocol.RuntimeInfo{
+		avail("claude", "Claude Code", "claude", &claudeModels),
+		avail("codex", "Codex", "codex", &codexModels),
+		avail("dsh", "DeepSeek Harness", "dsh", nil),
+		avail("opencode", "opencode", "opencode", nil),
+		avail("vivian", "Vivian", "in-process", nil),
+		avail("grok", "Grok", "grok", nil),
+		avail("kimi", "Kimi", "kimi", nil),
+		avail("antigravity", "Antigravity", "agy", nil),
+		avail("pi", "Pi", "pi", nil),
+	}
+}
+
 func seedSetupRuntimes(t *testing.T, wb *Workbench, stub *stubInProc) {
 	rts := wb.Runtimes.Runtimes()
 	if len(rts) == 0 {
-		rts = state.DefaultLocalRuntimes()
+		rts = testSetupRuntimes()
 		wb.Runtimes.SeedRuntimes(rts, rts[0].Id)
 	}
 	stub.callFn = func(op string, raw json.RawMessage) (bridge.CallReply, error) {
-		if op == protocol.EndpointRuntimeSettingUpdate.Op() {
+		if op == protocol.OpRuntimeSettingUpdate.Op() {
 			return setupRuntimeReply(t, rts, raw)
 		}
 		return bridge.CallReply{}, nil
@@ -214,18 +269,18 @@ func TestRuntimeSetupActions(t *testing.T) {
 	wb, sh, stub := newDashboardFixtureWorkbench(t, false)
 	defer wb.Close()
 	defer sh.Close()
-	rts := append(state.DefaultLocalRuntimes(), protocol.RuntimeInfo{Id: "aider", Preset: protocol.RuntimePreset{Id: "aider", Label: "Aider"}, Installation: protocol.NewInstallationNotFound()})
+	rts := append(testSetupRuntimes(), protocol.RuntimeInfo{Id: "aider", Preset: protocol.RuntimePreset{Id: "aider", Label: "Aider"}, Installation: protocol.NewInstallationNotFound()})
 	wb.Runtimes.SeedRuntimes(rts, "codex")
 	var opened protocol.SessionOpenWorkspaceInput
 	reject := false
 	stub.callFn = func(op string, raw json.RawMessage) (bridge.CallReply, error) {
 		switch op {
-		case protocol.EndpointRuntimeSettingUpdate.Op():
+		case protocol.OpRuntimeSettingUpdate.Op():
 			if reject {
 				return bridge.CallReply{}, errors.New("write failed")
 			}
 			return setupRuntimeReply(t, rts, raw)
-		case protocol.EndpointSessionOpenWorkspace.Op():
+		case protocol.OpSessionOpenWorkspace.Op():
 			if err := json.Unmarshal(raw, &opened); err != nil {
 				t.Fatal(err)
 			}
@@ -276,8 +331,8 @@ func TestRuntimeSetupActions(t *testing.T) {
 	wb.Projects.Repos = []*projects.RepoEntry{{ID: "sandbox", Name: "fixture", Path: t.TempDir()}}
 	wb.Projects.ActiveRepoID = "sandbox"
 	tc.click("runtime-start-chat-codex")
-	if sh.Route != shell.RouteProjects || opened.Runtime != "codex" || opened.Cwd == nil || *opened.Cwd == "" {
-		t.Fatalf("did not open Codex in workspace: %q %q", sh.Route, opened.Runtime)
+	if sh.CurrentRoute() != state.RouteProjects || opened.Runtime != "codex" || opened.Cwd == nil || *opened.Cwd == "" {
+		t.Fatalf("did not open Codex in workspace: %q %q", sh.CurrentRoute(), opened.Runtime)
 	}
 }
 
@@ -288,13 +343,15 @@ func TestTeammateSetupActions(t *testing.T) {
 	var created protocol.Agent
 	stub.callFn = func(op string, raw json.RawMessage) (bridge.CallReply, error) {
 		switch op {
-		case protocol.EndpointAgentCreate.Op():
+		case protocol.OpRuntimeList.Op():
+			return setupReply(t, testSetupRuntimes())
+		case protocol.OpAgentCreate.Op():
 			if err := json.Unmarshal(raw, &created); err != nil {
 				t.Fatal(err)
 			}
 			created.Id = "created-agent"
 			return setupReply(t, created)
-		case protocol.EndpointAgentTemplateInstall.Op():
+		case protocol.OpAgentTemplateInstall.Op():
 			return setupReply(t, protocol.Agent{Id: "installed-architect", PersonaMode: protocol.PersonaModeAppend, Look: protocol.Look{Build: protocol.BuildBiped, Head: protocol.HeadRounded}, Name: "系统架构师", Role: protocol.AgentRoleWorker, Runtime: "claude", Enabled: true})
 		}
 		return bridge.CallReply{}, nil
@@ -311,9 +368,9 @@ func TestTeammateSetupActions(t *testing.T) {
 			}
 		}
 	}
-	// Four unavailable runtimes and one disabled teammate.
-	if shown != 5 || len(all) != 13 {
-		t.Fatalf("unavailable filter showed %d of %d", shown, len(all))
+	// Four unavailable runtimes and one disabled worker.
+	if shown != 5 || len(all) != 14 {
+		t.Fatalf("worker filter showed %d of %d", shown, len(all)-1)
 	}
 	tc.click("Show Ready Runtimes")
 	tc.click("Select Agent worker-claude")
@@ -323,7 +380,7 @@ func TestTeammateSetupActions(t *testing.T) {
 		t.Fatal("missing target or deletion scope")
 	}
 	tc.click("agent-delete-cancel")
-	if wb.Agents.SelectedAgentID() != "worker-claude" || !reflect.DeepEqual(all, wb.Agents.Agents()) || slices.Contains(stub.CallOps(), protocol.EndpointAgentDelete.Op()) {
+	if wb.Agents.SelectedAgentID() != "worker-claude" || !reflect.DeepEqual(all, wb.Agents.Agents()) || slices.Contains(stub.CallOps(), protocol.OpAgentDelete.Op()) {
 		t.Fatal("cancel changed roster")
 	}
 	tc.click(locales.AgentsCloseDetail())
@@ -335,7 +392,7 @@ func TestTeammateSetupActions(t *testing.T) {
 	tc.expect("agent-create-required", true)
 	_ = tc.Click(locales.AgentsCreateTeammate())
 	tc.settle()
-	if slices.Contains(stub.CallOps(), protocol.EndpointAgentCreate.Op()) {
+	if slices.Contains(stub.CallOps(), protocol.OpAgentCreate.Op()) {
 		t.Fatal("submitted whitespace name")
 	}
 	tc.click("agent-create-name")
@@ -343,7 +400,7 @@ func TestTeammateSetupActions(t *testing.T) {
 	tc.settle()
 	tc.expect("agent-create-required", false)
 	wb.Agents.Search.Set("系统架构师")
-	sh.MarkDirty()
+	sh.Bump()
 	tc.settle()
 	tc.click("Adopt Template architect")
 	if len(wb.Agents.Agents()) != len(all)+1 || wb.Agents.HighlightedAgentID() != "installed-architect" {
@@ -361,7 +418,7 @@ func TestProfileBlurFailureRetry(t *testing.T) {
 	defer sh.Close()
 	calls := 0
 	stub.callFn = func(op string, raw json.RawMessage) (bridge.CallReply, error) {
-		if op == protocol.EndpointSettingUpdate.Op() {
+		if op == protocol.OpSettingUpdate.Op() {
 			var u protocol.SettingsUpdate
 			if err := json.Unmarshal(raw, &u); err != nil {
 				t.Fatal(err)

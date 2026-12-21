@@ -465,34 +465,6 @@ func (q *Queries) NoteList(ctx context.Context, noteType interface{}) ([]Note, e
 	return items, nil
 }
 
-const noteListAllIDs = `-- name: NoteListAllIDs :many
-SELECT id
-FROM note
-`
-
-func (q *Queries) NoteListAllIDs(ctx context.Context) ([]string, error) {
-	rows, err := q.db.QueryContext(ctx, noteListAllIDs)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []string{}
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		items = append(items, id)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const noteListByIDs = `-- name: NoteListByIDs :many
 SELECT id, title, note_type, parent_id, sort_order, in_tree, preview_json,
        by_id, by_name, version, seq, human_touched_paths, created_at, updated_at
@@ -594,36 +566,6 @@ func (q *Queries) NoteListChildrenByParent(ctx context.Context, arg NoteListChil
 			&i.CreatedAt,
 			&i.UpdatedAt,
 		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const noteListCollabSnapshots = `-- name: NoteListCollabSnapshots :many
-SELECT note_id, snapshot, updated_at
-FROM note_collab
-ORDER BY updated_at DESC, note_id ASC
-LIMIT ?
-`
-
-func (q *Queries) NoteListCollabSnapshots(ctx context.Context, limit int64) ([]NoteCollab, error) {
-	rows, err := q.db.QueryContext(ctx, noteListCollabSnapshots, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []NoteCollab{}
-	for rows.Next() {
-		var i NoteCollab
-		if err := rows.Scan(&i.NoteID, &i.Snapshot, &i.UpdatedAt); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

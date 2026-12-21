@@ -10,36 +10,106 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	bizblock "vibevalley.dev/vibevalley/gui/components/blockeditor"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/note"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
 
-func (st *Page) fetchNoteCollabData(s *shell.Shell, noteID string) {
+type noteCollabBundle struct {
+	comments  []protocol.NoteCommentThread
+	cErr      error
+	presences []protocol.NotePresence
+	pErr      error
+	sugs      []protocol.Suggestion
+	sErr      error
+	fetched   bool
+}
+
+func fetchNoteCollabBundle(s *state.App, noteID string) noteCollabBundle {
 	if s == nil || s.Bridge == nil || strings.TrimSpace(noteID) == "" {
-		return
+		return noteCollabBundle{}
 	}
 	nid := protocol.NoteId(noteID)
-	comments, cErr := shell.CallServer[[]protocol.NoteCommentThread](context.Background(), s, protocol.EndpointNoteCommentList, protocol.NoteCommentListInput{ID: nid})
-	presences, pErr := shell.CallServer[[]protocol.NotePresence](context.Background(), s, protocol.EndpointNotePresenceList, protocol.NotePresenceFollowRequest{ID: nid})
-	sugs, sErr := shell.CallServer[[]protocol.Suggestion](context.Background(), s, protocol.EndpointNoteSuggestionList, protocol.NoteSuggestionListInput{ID: nid})
-
-	st.mu.Lock()
-	ux := st.uxLocked()
-	if cErr == nil {
-		ux.CommentsByNote[noteID] = comments
+	comments, cErr := s.Bridge.Call(context.Background(), protocol.OpNoteCommentList, protocol.NoteCommentListInput{ID: nid})
+	presences, pErr := s.Bridge.Call(context.Background(), protocol.OpNotePresenceList, protocol.NotePresenceFollowRequest{ID: nid})
+	sugs, sErr := s.Bridge.Call(context.Background(), protocol.OpNoteSuggestionList, protocol.NoteSuggestionListInput{ID: nid})
+	return noteCollabBundle{
+		comments:  comments,
+		cErr:      cErr,
+		presences: presences,
+		pErr:      pErr,
+		sugs:      sugs,
+		sErr:      sErr,
+		fetched:   true,
 	}
-	if pErr == nil {
-		ux.RemotePresences[noteID] = presences
+}
+
+func (st *Page) applyNoteCollabBundle(noteID string, b noteCollabBundle) {
+	if !b.fetched {
+		return
+	}
+	ux := st.uxLocked()
+	if b.cErr == nil {
+		ux.CommentsByNote[noteID] = b.comments
+	}
+	if b.pErr == nil {
+		ux.RemotePresences[noteID] = b.presences
 	} else {
 		delete(ux.RemotePresences, noteID)
 	}
-	if sErr == nil {
-		ux.ServerSuggestions[noteID] = sugs
+	if b.sErr == nil {
+		st.mergeServerSuggestionsLocked(noteID, b.sugs)
 	}
-	st.mu.Unlock()
+}
+
+func suggestionItemFromProtocol(noteID string, sg protocol.Suggestion) noteSuggestionItem {
+	cp := sg
+	status := "pending"
+	switch sg.Status {
+	case protocol.SuggestionStatusAccepted:
+		status = "accepted"
+	case protocol.SuggestionStatusRejected:
+		status = "rejected"
+	}
+	var blockKey, afterText, summary string
+	if sg.Change.Target != nil {
+		blockKey = *sg.Change.Target
+	}
+	if sg.Change.Content != nil {
+		afterText = *sg.Change.Content
+	}
+	if sg.Change.Summary != nil {
+		summary = *sg.Change.Summary
+	}
+	return noteSuggestionItem{
+		NoteID:    noteID,
+		ID:        string(sg.ID),
+		Author:    sg.Author,
+		Path:      sg.Path,
+		BlockKey:  blockKey,
+		Summary:   summary,
+		AfterText: afterText,
+		Status:    status,
+		Server:    true,
+		Raw:       &cp,
+	}
+}
+
+func (st *Page) mergeServerSuggestionsLocked(noteID string, sugs []protocol.Suggestion) {
+	serverIDs := make(map[string]bool, len(sugs))
+	merged := make([]noteSuggestionItem, 0, len(st.Suggestions)+len(sugs))
+	for _, sg := range sugs {
+		serverIDs[string(sg.ID)] = true
+		merged = append(merged, suggestionItemFromProtocol(noteID, sg))
+	}
+	for _, existing := range st.Suggestions {
+		if existing.NoteID == noteID && (existing.Server || serverIDs[existing.ID]) {
+			continue
+		}
+		merged = append(merged, existing)
+	}
+	st.Suggestions = merged
 }
 
 func (st *Page) commentsForNoteLocked(noteID string) []protocol.NoteCommentThread {
@@ -60,30 +130,28 @@ func (st *Page) openCommentCountLocked(noteID string) int {
 }
 
 func (st *Page) activeProtocolSuggestionsLocked(noteID string) []protocol.Suggestion {
-	ux := st.uxLocked()
 	var out []protocol.Suggestion
-	seen := make(map[string]bool)
-	for _, sg := range ux.ServerSuggestions[noteID] {
-		if sg.Status == protocol.SuggestionStatusOpen {
-			seen[string(sg.ID)] = true
-			out = append(out, sg)
-		}
-	}
-	for _, local := range st.Suggestions {
-		if local.NoteID != noteID || st.ServerSynced && local.ID == "sug-1" {
+	for _, item := range st.Suggestions {
+		if item.NoteID != noteID || (st.ServerSynced && !item.Server && item.ID == "sug-1") {
 			continue
 		}
-		if local.Status != "pending" || seen[local.ID] {
+		if item.Status != "pending" {
 			continue
 		}
-		target := local.BlockKey
-		after := local.AfterText
-		summary := local.Summary
+		if item.Raw != nil {
+			cp := *item.Raw
+			cp.Status = protocol.SuggestionStatusOpen
+			out = append(out, cp)
+			continue
+		}
+		target := item.BlockKey
+		after := item.AfterText
+		summary := item.Summary
 		out = append(out, protocol.Suggestion{
-			ID:     protocol.SuggestionId(local.ID),
+			ID:     protocol.SuggestionId(item.ID),
 			NoteId: protocol.NoteId(noteID),
-			Path:   local.Path,
-			Author: local.Author,
+			Path:   item.Path,
+			Author: item.Author,
 			Status: protocol.SuggestionStatusOpen,
 			Change: protocol.SuggestionChange{
 				Target:  &target,
@@ -134,9 +202,8 @@ func (st *Page) documentPresencesLocked(noteID string, blocks []protocol.DocBloc
 	return out
 }
 
-func (st *Page) beginInlineCommentDraft(s *shell.Shell, noteID, blockID string, startOffset, endOffset uint32, quote string) {
+func (st *Page) beginInlineCommentDraft(s *state.App, noteID, blockID string, startOffset, endOffset uint32, quote string) {
 	_ = noteID
-	st.mu.Lock()
 	ux := st.uxLocked()
 	st.dismissNoteDrawersLocked()
 	ux.CommentDraft = &bizblock.PendingCommentDraft{
@@ -148,12 +215,10 @@ func (st *Page) beginInlineCommentDraft(s *shell.Shell, noteID, blockID string, 
 	ux.OutlineHidden = false
 	ux.RailTab = bizblock.CommentRailTabComments
 	ux.CommentDraftText.Set("")
-	st.mu.Unlock()
-	bumpSignal(st.outlineRev)
-	st.bumpChrome(s)
+	s.BumpLocal(st.overlayRev, st.chromeRev)
 }
 
-func (st *Page) submitInlineCommentDraft(s *shell.Shell, noteID string, draft bizblock.PendingCommentDraft, body string) {
+func (st *Page) submitInlineCommentDraftRPC(s *state.App, noteID string, draft bizblock.PendingCommentDraft, body string) {
 	body = strings.TrimSpace(body)
 	if body == "" {
 		return
@@ -161,7 +226,7 @@ func (st *Page) submitInlineCommentDraft(s *shell.Shell, noteID string, draft bi
 	var created protocol.NoteCommentThread
 	var rpcOK bool
 	if s != nil && s.Bridge != nil && noteID != "" {
-		if th, err := shell.CallServer[protocol.NoteCommentThread](context.Background(), s, protocol.EndpointNoteCommentCreate, protocol.NoteCommentCreateInput{
+		if th, err := s.Bridge.Call(context.Background(), protocol.OpNoteCommentCreate, protocol.NoteCommentCreateInput{
 			ID:          protocol.NoteId(noteID),
 			BlockId:     draft.BlockID,
 			StartOffset: draft.StartOffset,
@@ -174,7 +239,6 @@ func (st *Page) submitInlineCommentDraft(s *shell.Shell, noteID string, draft bi
 		}
 	}
 
-	st.mu.Lock()
 	ux := st.uxLocked()
 	if !rpcOK {
 		ux.NextCommentSeq++
@@ -200,108 +264,109 @@ func (st *Page) submitInlineCommentDraft(s *shell.Shell, noteID string, draft bi
 	ux.ActiveCommentID = string(created.ID)
 	ux.RailTab = bizblock.CommentRailTabComments
 	ux.OutlineHidden = false
-	st.mu.Unlock()
 
 	st.bumpBlock(s, draft.BlockID)
-	bumpSignal(st.outlineRev)
-	st.bumpChrome(s)
+	s.BumpLocal(st.overlayRev, st.chromeRev)
 }
 
-func (st *Page) updateCommentThread(noteID, commentID string, serverThread *protocol.NoteCommentThread, localFallback func(ux *notesUXState, th *protocol.NoteCommentThread)) string {
-	var targetBlockID string
-	st.mu.Lock()
-	ux := st.uxLocked()
-	list := ux.CommentsByNote[noteID]
-	for i := range list {
-		if string(list[i].ID) != commentID {
-			continue
-		}
-		targetBlockID = list[i].BlockId
-		if serverThread != nil {
-			list[i] = *serverThread
-		} else if localFallback != nil {
-			localFallback(ux, &list[i])
-		}
-		break
-	}
-	ux.CommentsByNote[noteID] = list
-	st.mu.Unlock()
-	return targetBlockID
-}
-
-func (st *Page) replyInlineComment(s *shell.Shell, noteID, commentID, body string) {
+func (st *Page) replyInlineCommentRPC(s *state.App, noteID, commentID, body string) {
 	body = strings.TrimSpace(body)
 	if body == "" || commentID == "" {
 		return
 	}
-	var updated *protocol.NoteCommentThread
+	var updated protocol.NoteCommentThread
+	var rpcOK bool
 	if s != nil && s.Bridge != nil && noteID != "" {
-		if th, err := shell.CallServer[protocol.NoteCommentThread](context.Background(), s, protocol.EndpointNoteCommentReply, protocol.NoteCommentReplyInput{
+		if th, err := s.Bridge.Call(context.Background(), protocol.OpNoteCommentReply, protocol.NoteCommentReplyInput{
 			ID:        protocol.NoteId(noteID),
 			CommentId: protocol.NoteCommentId(commentID),
 			Body:      body,
 		}); err == nil && th.ID != "" {
-			updated = &th
+			updated = th
+			rpcOK = true
 		}
 	}
-	st.updateCommentThread(noteID, commentID, updated, func(ux *notesUXState, th *protocol.NoteCommentThread) {
-		ux.NextCommentSeq++
-		now := time.Now().UnixMilli()
-		th.Replies = append(th.Replies, protocol.NoteCommentReply{
-			ID:         protocol.NoteCommentId(fmt.Sprintf("rep-local-%d", ux.NextCommentSeq)),
-			AuthorId:   "user",
-			AuthorName: "你",
-			AuthorKind: protocol.ActorRefKindUser,
-			Body:       body,
-			CreatedAt:  now,
-		})
-		th.UpdatedAt = now
-	})
-	bumpSignal(st.outlineRev)
+
+	ux := st.uxLocked()
+	list := ux.CommentsByNote[noteID]
+	for i := range list {
+		if string(list[i].ID) == commentID {
+			if rpcOK {
+				list[i] = updated
+			} else {
+				ux.NextCommentSeq++
+				now := time.Now().UnixMilli()
+				list[i].Replies = append(list[i].Replies, protocol.NoteCommentReply{
+					ID:         protocol.NoteCommentId(fmt.Sprintf("rep-local-%d", ux.NextCommentSeq)),
+					AuthorId:   "user",
+					AuthorName: "你",
+					AuthorKind: protocol.ActorRefKindUser,
+					Body:       body,
+					CreatedAt:  now,
+				})
+				list[i].UpdatedAt = now
+			}
+			break
+		}
+	}
+	ux.CommentsByNote[noteID] = list
+	st.bumpOverlay(s)
 }
 
-func (st *Page) resolveInlineComment(s *shell.Shell, noteID, commentID string, resolved bool) {
+func (st *Page) resolveInlineCommentRPC(s *state.App, noteID, commentID string, resolved bool) {
 	if commentID == "" {
 		return
 	}
-	var updated *protocol.NoteCommentThread
+	var updated protocol.NoteCommentThread
+	var rpcOK bool
 	if s != nil && s.Bridge != nil && noteID != "" {
-		if th, err := shell.CallServer[protocol.NoteCommentThread](context.Background(), s, protocol.EndpointNoteCommentResolve, protocol.NoteCommentResolveInput{
+		if th, err := s.Bridge.Call(context.Background(), protocol.OpNoteCommentResolve, protocol.NoteCommentResolveInput{
 			ID:        protocol.NoteId(noteID),
 			CommentId: protocol.NoteCommentId(commentID),
 			Resolved:  resolved,
 		}); err == nil && th.ID != "" {
-			updated = &th
+			updated = th
+			rpcOK = true
 		}
 	}
-	targetBlockID := st.updateCommentThread(noteID, commentID, updated, func(_ *notesUXState, th *protocol.NoteCommentThread) {
-		if resolved {
-			th.Status = protocol.NoteCommentStatusResolved
-		} else {
-			th.Status = protocol.NoteCommentStatusOpen
+
+	var targetBlockID string
+	ux := st.uxLocked()
+	list := ux.CommentsByNote[noteID]
+	for i := range list {
+		if string(list[i].ID) == commentID {
+			targetBlockID = list[i].BlockId
+			if rpcOK {
+				list[i] = updated
+			} else if resolved {
+				list[i].Status = protocol.NoteCommentStatusResolved
+			} else {
+				list[i].Status = protocol.NoteCommentStatusOpen
+			}
+			break
 		}
-	})
+	}
+	ux.CommentsByNote[noteID] = list
+
 	if targetBlockID != "" {
 		st.bumpBlock(s, targetBlockID)
 	} else {
-		st.bumpAllMountedBlocks()
+		st.bumpAllMountedBlocks(s)
 	}
-	bumpSignal(st.outlineRev)
-	st.bumpChrome(s)
+	s.BumpLocal(st.overlayRev, st.chromeRev)
 }
 
-func (st *Page) deleteInlineComment(s *shell.Shell, noteID, commentID string) {
+func (st *Page) deleteInlineCommentRPC(s *state.App, noteID, commentID string) {
 	if commentID == "" {
 		return
 	}
 	if s != nil && s.Bridge != nil && noteID != "" {
-		_, _ = st.callNote(s, protocol.EndpointNoteCommentDelete.Op(), protocol.NoteCommentDeleteInput{
+		_ = s.Bridge.CallVoid(context.Background(), protocol.OpNoteCommentDelete, protocol.NoteCommentDeleteInput{
 			ID:        protocol.NoteId(noteID),
 			CommentId: protocol.NoteCommentId(commentID),
 		})
 	}
 	var targetBlockID string
-	st.mu.Lock()
 	ux := st.uxLocked()
 	list := ux.CommentsByNote[noteID]
 	kept := make([]protocol.NoteCommentThread, 0, len(list))
@@ -316,17 +381,14 @@ func (st *Page) deleteInlineComment(s *shell.Shell, noteID, commentID string) {
 	if ux.ActiveCommentID == commentID {
 		ux.ActiveCommentID = ""
 	}
-	st.mu.Unlock()
 
 	if targetBlockID != "" {
 		st.bumpBlock(s, targetBlockID)
 	}
-	bumpSignal(st.outlineRev)
-	st.bumpChrome(s)
+	s.BumpLocal(st.overlayRev, st.chromeRev)
 }
 
-func (st *Page) selectInlineComment(s *shell.Shell, noteID, commentID string) {
-	st.mu.Lock()
+func (st *Page) selectInlineComment(s *state.App, noteID, commentID string) {
 	ux := st.uxLocked()
 	hadDrawer := st.HistoryOpen || st.FilesDrawerOpen
 	st.dismissNoteDrawersLocked()
@@ -347,27 +409,25 @@ func (st *Page) selectInlineComment(s *shell.Shell, noteID, commentID string) {
 			}
 		}
 	}
-	st.mu.Unlock()
 
 	if nextBlock != "" {
 		st.scrollToDocBlock(nextBlock)
 	}
 	st.bumpBlock(s, prevBlock, nextBlock)
-	bumpSignal(st.outlineRev)
 	if hadDrawer {
-		st.bumpChrome(s)
+		s.BumpLocal(st.overlayRev, st.chromeRev)
+	} else {
+		st.bumpOverlay(s)
 	}
 }
 
-func (st *Page) handleEditorSelectionChange(s *shell.Shell, noteID, blockID string, startOffset, endOffset uint32) {
+func (st *Page) handleEditorSelectionChange(s *state.App, noteID, blockID string, startOffset, endOffset uint32) {
 	now := time.Now().UnixMilli()
-	st.mu.Lock()
 	ux := st.uxLocked()
 	ux.CaretOffsetByBlock[blockID] = int(endOffset)
 	sameRange := ux.LastSelBlockID == blockID && ux.LastSelStart == startOffset && ux.LastSelEnd == endOffset
 	throttled := ux.LastSelStart == ux.LastSelEnd && now-ux.LastSelPresenceMs < 350 && endOffset == startOffset && ux.LastSelBlockID == blockID
 	if sameRange || throttled {
-		st.mu.Unlock()
 		return
 	}
 	hadRange := ux.LastSelStart != ux.LastSelEnd
@@ -376,45 +436,34 @@ func (st *Page) handleEditorSelectionChange(s *shell.Shell, noteID, blockID stri
 	ux.LastSelStart = startOffset
 	ux.LastSelEnd = endOffset
 	st.LastPresenceBlock = blockID
-	st.mu.Unlock()
 	if hadRange || startOffset != endOffset {
-		bumpSignal(st.outlineRev)
+		st.bumpOverlay(s)
 	}
 
 	if s == nil || s.Bridge == nil || noteID == "" {
 		return
 	}
-	send := func() {
-		color := "#4D7A2A"
-		status := "editing"
-		sOff, eOff := startOffset, endOffset
-		kind := protocol.NotePresenceKindCursor
-		if eOff > sOff {
-			kind = protocol.NotePresenceKindSelection
-		}
-		_, _ = st.callNote(s, protocol.EndpointNotePresenceUpdate.Op(), protocol.NotePresenceUpdateRequest{
-			ID: protocol.NoteId(noteID),
-			Presence: &protocol.NotePresence{
-				ID:        "human-1",
-				Name:      "你",
-				Color:     &color,
-				Kind:      kind,
-				NodeId:    &blockID,
-				Offset:    &sOff,
-				EndOffset: &eOff,
-				Status:    &status,
-				UpdatedAt: now,
-			},
-		})
+	color := "#4D7A2A"
+	status := "editing"
+	sOff, eOff := startOffset, endOffset
+	kind := protocol.NotePresenceKindCursor
+	if eOff > sOff {
+		kind = protocol.NotePresenceKindSelection
 	}
-	if platform.IsAppRunning() {
-		st.mu.Lock()
-		tg := st.ensureTasksLocked()
-		st.mu.Unlock()
-		tg.Go("notes-sel-presence-"+noteID, func(_ context.Context) { send() })
-		return
-	}
-	send()
+	s.CallOpVoid("notes-sel-presence-"+noteID, 10*time.Second, protocol.OpNotePresenceUpdate, protocol.NotePresenceUpdateRequest{
+		ID: protocol.NoteId(noteID),
+		Presence: &protocol.NotePresence{
+			ID:        "human-1",
+			Name:      "你",
+			Color:     &color,
+			Kind:      kind,
+			NodeId:    &blockID,
+			Offset:    &sOff,
+			EndOffset: &eOff,
+			Status:    &status,
+			UpdatedAt: now,
+		},
+	}, nil)
 }
 
 func collectDocOutline(blocks []protocol.DocBlock) []noteOutlineItem {
@@ -443,9 +492,7 @@ func (st *Page) scrollToDocBlock(blockID string) {
 	if st == nil || st.docScroll == nil || blockID == "" {
 		return
 	}
-	st.mu.Lock()
 	boundsReg := st.uxLocked().BlockBounds
-	st.mu.Unlock()
 	if boundsReg == nil {
 		return
 	}
@@ -457,16 +504,14 @@ func (st *Page) scrollToDocBlock(blockID string) {
 
 func (st *Page) renderNotesCollabRail(
 	p design.Palette,
-	s *shell.Shell,
+	s *state.App,
 	activeEntry noteEntry,
 	docBlocks []protocol.DocBlock,
 	outline []noteOutlineItem,
 	activeOutline string,
 ) {
-	st.mu.Lock()
 	ux := st.uxLocked()
 	if ux.OutlineHidden {
-		st.mu.Unlock()
 		return
 	}
 	tab := ux.RailTab
@@ -492,7 +537,6 @@ func (st *Page) renderNotesCollabRail(
 		}
 	}
 	hasAgentOrig := st.LastAgentOrig != ""
-	st.mu.Unlock()
 
 	if tab == "" {
 		tab = bizblock.CommentRailTabOutline
@@ -526,7 +570,7 @@ func (st *Page) renderNotesCollabRail(
 			if hasAgentOrig {
 				myui.ButtonBase().Label("notes-undo-origin").
 					Style(style.Direction(style.Horizontal), style.Gap(5), style.PaddingY(3), style.Align(style.Center), style.Radius(design.DefaultRadii.SM), style.Hover(style.Background(p.Hover)), style.Cursor(style.CursorPointer)).
-					OnClick(func() { st.undoOrigin(s, activeEntry.ID) }).
+					OnClick(func() { st.undoOriginRPC(s, activeEntry.ID) }).
 					Children(func() {
 						design.Icon("undo", 11, p.Faint)
 						design.Text(locales.NotesUndoAiOrigin(), design.RoleCaption, p, style.TextColor(p.Muted), style.SingleLine(true))
@@ -535,10 +579,8 @@ func (st *Page) renderNotesCollabRail(
 			myui.ButtonBase().Label("notes-tab-markdown").
 				Style(style.Direction(style.Horizontal), style.Gap(5), style.PaddingY(3), style.Align(style.Center), style.Radius(design.DefaultRadii.SM), style.Hover(style.Background(p.Hover)), style.Cursor(style.CursorPointer)).
 				OnClick(func() {
-					st.mu.Lock()
 					st.ActiveTab = notesTabMarkdown
-					st.mu.Unlock()
-					st.markViewDirty(s)
+					st.bump(s)
 				}).
 				Children(func() {
 					design.Icon("thread", 11, p.Faint)
@@ -546,35 +588,29 @@ func (st *Page) renderNotesCollabRail(
 				})
 		},
 		OnTabChange: func(next bizblock.CommentRailTab) {
-			st.mu.Lock()
 			st.uxLocked().RailTab = next
-			st.mu.Unlock()
-			bumpSignal(st.outlineRev)
-			bumpSignal(st.overlayRev)
+			st.bumpOverlay(s)
 		},
 		OnSubmitDraft: func(draft bizblock.PendingCommentDraft, body string) {
-			st.submitInlineCommentDraft(s, activeEntry.ID, draft, body)
+			st.submitInlineCommentDraftRPC(s, activeEntry.ID, draft, body)
 		},
 		OnCancelDraft: func() {
-			st.mu.Lock()
 			st.uxLocked().CommentDraft = nil
-			st.mu.Unlock()
-			bumpSignal(st.outlineRev)
+			st.bumpOverlay(s)
 		},
 		OnSelectComment: func(commentID string) {
 			st.selectInlineComment(s, activeEntry.ID, commentID)
 		},
 		OnReplyComment: func(commentID, body string) {
-			st.replyInlineComment(s, activeEntry.ID, commentID, body)
+			st.replyInlineCommentRPC(s, activeEntry.ID, commentID, body)
 		},
 		OnResolveComment: func(commentID string, resolved bool) {
-			st.resolveInlineComment(s, activeEntry.ID, commentID, resolved)
+			st.resolveInlineCommentRPC(s, activeEntry.ID, commentID, resolved)
 		},
 		OnDeleteComment: func(commentID string) {
-			st.deleteInlineComment(s, activeEntry.ID, commentID)
+			st.deleteInlineCommentRPC(s, activeEntry.ID, commentID)
 		},
 		OnSelectSuggestion: func(sugID string) {
-			st.mu.Lock()
 			st.uxLocked().ActiveSuggestionID = sugID
 			var targetBlock string
 			for _, sg := range st.activeProtocolSuggestionsLocked(activeEntry.ID) {
@@ -583,25 +619,22 @@ func (st *Page) renderNotesCollabRail(
 					break
 				}
 			}
-			st.mu.Unlock()
 			if targetBlock != "" {
 				st.scrollToDocBlock(targetBlock)
 			}
-			bumpSignal(st.outlineRev)
+			st.bumpOverlay(s)
 		},
 		OnAcceptSuggestion: func(sugID string) {
-			st.resolveSuggestion(s, activeEntry.ID, sugID, true)
+			st.resolveSuggestionRPC(s, activeEntry.ID, sugID, true)
 		},
 		OnRejectSuggestion: func(sugID string) {
-			st.resolveSuggestion(s, activeEntry.ID, sugID, false)
+			st.resolveSuggestionRPC(s, activeEntry.ID, sugID, false)
 		},
 		OnSelectOutline: func(outlineID string) {
-			st.mu.Lock()
 			st.ActiveOutline = outlineID
-			st.mu.Unlock()
 			st.scrollToDocBlock(outlineID)
 			st.emitPresenceAsync(s, activeEntry.ID, outlineID, "reading")
-			bumpSignal(st.outlineRev)
+			st.bumpOverlay(s)
 		},
 		OnPeerClick: func(peer bizblock.BlockPresence) {
 			if peer.BlockID != "" {
@@ -611,7 +644,7 @@ func (st *Page) renderNotesCollabRail(
 	})
 }
 
-func (st *Page) renderNotesDocBacklinksFooter(p design.Palette, s *shell.Shell, activeEntry noteEntry) {
+func (st *Page) renderNotesDocBacklinksFooter(p design.Palette, s *state.App, activeEntry noteEntry) {
 	backlinks := st.resolveNoteBacklinks(s, activeEntry.ID, activeEntry.Title)
 	if len(backlinks) == 0 {
 		return

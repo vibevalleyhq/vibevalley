@@ -1,19 +1,19 @@
 package desktop
 
 import (
+	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 
 	myterm "github.com/egoist/mygo/plugins/terminal"
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/components/syntax"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
-	"vibevalley.dev/vibevalley/gui/widgets"
+	"vibevalley.dev/vibevalley/gui/host/workspace"
 	"vibevalley.dev/vibevalley/locales"
 )
 
@@ -21,38 +21,52 @@ import (
 type splitPane struct {
 	mu sync.RWMutex
 
-	mode          string // "terminal" | "viewer"
-	termCWD       string
-	term          *shell.PTYHandle
-	viewerState   *widgets.ViewerSurfaceState
-	filePath      string
-	content       string
-	oldContent    string
-	diffPath      string
-	diffOld       string
-	diffNew       string
-	diffLines     []widgets.DiffLine
-	diffComputed  bool
+	modeSig      *myui.Signal[string] // "terminal" | "viewer"
+	revSig       *myui.Signal[uint64]
+	termCWD      string
+	term         *workspace.PTYHandle
+	termSpawning bool
+	viewerState  *design.ViewerSurfaceState
+	filePath     string
+	content      string
+	oldContent   string
+	diffPath     string
+	diffOld      string
+	diffNew      string
+	diffLines    []design.DiffLine
+	diffComputed bool
 }
 
 func newSplitPane() *splitPane {
 	return &splitPane{
-		mode:        "terminal",
-		viewerState: widgets.NewViewerSurfaceState(widgets.ViewerDiff),
+		modeSig:     myui.NewSignal("terminal"),
+		revSig:      myui.NewSignal[uint64](0),
+		viewerState: design.NewViewerSurfaceState(design.ViewerDiff),
 	}
 }
 
-func (sp *splitPane) OpenTerminal(s *shell.Shell, cwd string) {
+func (sp *splitPane) bump(s *Shell) {
+	if sp == nil {
+		return
+	}
+	if sp.revSig != nil {
+		sp.revSig.Update(func(v uint64) uint64 { return v + 1 })
+	}
+	if s != nil {
+		s.Invalidate()
+	}
+}
+
+func (sp *splitPane) OpenTerminal(s *Shell, cwd string) {
 	if sp == nil {
 		return
 	}
 	sp.mu.Lock()
-	sp.mode = "terminal"
 	needReset := cwd != "" && cwd != sp.termCWD
 	if cwd != "" {
 		sp.termCWD = cwd
 	}
-	var old *shell.PTYHandle
+	var old *workspace.PTYHandle
 	if needReset && sp.term != nil {
 		old = sp.term
 		sp.term = nil
@@ -61,13 +75,16 @@ func (sp *splitPane) OpenTerminal(s *shell.Shell, cwd string) {
 	if old != nil {
 		old.Close()
 	}
+	if sp.modeSig != nil && sp.modeSig.Peek() != "terminal" {
+		sp.modeSig.Set("terminal")
+	}
 	if s != nil {
 		s.SetSplitPaneOpen(true)
-		s.MarkDirty()
 	}
+	sp.bump(s)
 }
 
-func (sp *splitPane) OpenFile(s *shell.Shell, path string) {
+func (sp *splitPane) OpenFile(s *Shell, path string) {
 	if sp == nil {
 		return
 	}
@@ -86,9 +103,8 @@ func (sp *splitPane) OpenFile(s *shell.Shell, path string) {
 	sp.openFileInViewer(s, path, loaded, loadedOK)
 }
 
-func (sp *splitPane) openFileInViewer(s *shell.Shell, path, content string, loadedOK bool) {
+func (sp *splitPane) openFileInViewer(s *Shell, path, content string, loadedOK bool) {
 	sp.mu.Lock()
-	sp.mode = "viewer"
 	if path != "" {
 		sp.filePath = path
 		if loadedOK {
@@ -100,18 +116,21 @@ func (sp *splitPane) openFileInViewer(s *shell.Shell, path, content string, load
 	viewerState := sp.viewerState
 	sp.mu.Unlock()
 
+	if sp.modeSig != nil && sp.modeSig.Peek() != "viewer" {
+		sp.modeSig.Set("viewer")
+	}
 	if loadedOK && viewerState != nil && viewerState.Mode != nil {
 		ext := strings.ToLower(filepath.Ext(path))
 		if ext == ".md" || ext == ".markdown" || ext == ".mdx" {
-			viewerState.Mode.Set(widgets.ViewerMarkdown)
+			viewerState.Mode.Set(design.ViewerMarkdown)
 		} else {
-			viewerState.Mode.Set(widgets.ViewerSource)
+			viewerState.Mode.Set(design.ViewerSource)
 		}
 	}
 	if s != nil {
 		s.SetSplitPaneOpen(true)
-		s.MarkDirty()
 	}
+	sp.bump(s)
 }
 
 func (sp *splitPane) Close() {
@@ -121,13 +140,42 @@ func (sp *splitPane) Close() {
 	sp.mu.Lock()
 	h := sp.term
 	sp.term = nil
+	sp.termSpawning = false
 	sp.mu.Unlock()
 	if h != nil {
 		h.Close()
 	}
 }
 
-func (sp *splitPane) ensureTerminal(s *shell.Shell, pal design.TerminalPalette) *shell.PTYHandle {
+func (sp *splitPane) bindTerminalOpenLink(s *Shell, h *workspace.PTYHandle, baseCWD string) {
+	if h == nil {
+		return
+	}
+	activeHandle := h
+	activeHandle.SetOpenLink(func(link string) bool {
+		res, ok := workspace.ResolveTerminalFileLink(link, activeHandle.CWD(), baseCWD)
+		if !ok {
+			return false
+		}
+		if res.IsDir {
+			_ = platform.RevealInFileManager(res.AbsPath)
+			return true
+		}
+		raw, err := os.ReadFile(res.AbsPath)
+		if err != nil {
+			_ = platform.RevealInFileManager(res.AbsPath)
+			return true
+		}
+		content := string(raw)
+		if len(raw) > 64*1024 {
+			content = string(raw[:64*1024]) + "\n// ... truncated at 64 KiB ..."
+		}
+		sp.openFileInViewer(s, res.RelPath, content, true)
+		return true
+	})
+}
+
+func (sp *splitPane) ensureTerminal(s *Shell, pal design.TerminalPalette) *workspace.PTYHandle {
 	sp.mu.Lock()
 	h := sp.term
 	cwd := sp.termCWD
@@ -136,53 +184,63 @@ func (sp *splitPane) ensureTerminal(s *shell.Shell, pal design.TerminalPalette) 
 		h.SetTheme(pal)
 		return h
 	}
+	if s != nil && s.IsLiveUI() {
+		if sp.termSpawning {
+			sp.mu.Unlock()
+			return nil
+		}
+		sp.termSpawning = true
+		sp.mu.Unlock()
+		s.Tasks().Go("split-pane-pty", func(_ context.Context) {
+			spawned, _ := workspace.SpawnTerminal(cwd, pal, func() {
+				s.WakeFromBackground()
+			})
+			s.UpdateOnMain(func() {
+				sp.mu.Lock()
+				sp.termSpawning = false
+				var drop *workspace.PTYHandle
+				if sp.term == nil {
+					sp.term = spawned
+					h = spawned
+				} else {
+					drop = spawned
+					h = sp.term
+				}
+				sp.mu.Unlock()
+				if drop != nil {
+					drop.Close()
+				}
+				sp.bindTerminalOpenLink(s, h, cwd)
+				sp.bump(s)
+			})
+		})
+		return nil
+	}
 	sp.mu.Unlock()
 
-	spawned, _ := shell.SpawnTerminal(cwd, pal, func() {
+	spawned, _ := workspace.SpawnTerminal(cwd, pal, func() {
 		if s != nil {
 			s.WakeFromBackground()
 		}
 	})
 	sp.mu.Lock()
+	var drop *workspace.PTYHandle
 	if sp.term == nil {
 		sp.term = spawned
 		h = spawned
 	} else {
+		drop = spawned
 		h = sp.term
-		if spawned != nil {
-			spawned.Close()
-		}
 	}
 	sp.mu.Unlock()
-	if h != nil {
-		activeHandle := h
-		baseCWD := cwd
-		activeHandle.SetOpenLink(func(link string) bool {
-			res, ok := shell.ResolveTerminalFileLink(link, activeHandle.CWD(), baseCWD)
-			if !ok {
-				return false
-			}
-			if res.IsDir {
-				_ = platform.RevealInFileManager(res.AbsPath)
-				return true
-			}
-			raw, err := os.ReadFile(res.AbsPath)
-			if err != nil {
-				_ = platform.RevealInFileManager(res.AbsPath)
-				return true
-			}
-			content := string(raw)
-			if len(raw) > 64*1024 {
-				content = string(raw[:64*1024]) + "\n// ... truncated at 64 KiB ..."
-			}
-			sp.openFileInViewer(s, res.RelPath, content, true)
-			return true
-		})
+	if drop != nil {
+		drop.Close()
 	}
+	sp.bindTerminalOpenLink(s, h, cwd)
 	return h
 }
 
-func (sp *splitPane) Render(s *shell.Shell) {
+func (sp *splitPane) Render(s *Shell) {
 	p := s.Env.Palette
 
 	myui.Column().
@@ -190,52 +248,45 @@ func (sp *splitPane) Render(s *shell.Shell) {
 		Style(style.Grow(1), style.Height(style.Percent(100)), style.Background(p.Page)).
 		Children(func() {
 			myui.Dynamic(func() {
-				_ = s.Rev.Get()
-				sp.mu.RLock()
-				mode := sp.mode
-				sp.mu.RUnlock()
+				mode := sp.modeSig.Get()
+				modeOpts := []design.SegmentedOption{
+					{ID: "terminal", Label: locales.CommonTerminal(), TestLabel: "Terminal", Icon: "terminal"},
+					{ID: "viewer", Label: locales.RegistryViewer(), TestLabel: "Viewer", Icon: "diff"},
+				}
+				modeSel := myui.NewSignal(max(0, slices.IndexFunc(modeOpts, func(o design.SegmentedOption) bool { return o.ID == mode })))
 				design.Toolbar(p, func() {
-					design.SegmentedControl([]design.SegmentedOption{
-						{ID: "terminal", Label: locales.CommonTerminal(), TestLabel: "Terminal", Icon: "terminal"},
-						{ID: "viewer", Label: locales.RegistryViewer(), TestLabel: "Viewer", Icon: "diff"},
-					}, mode, func(next string) {
-						sp.mu.Lock()
-						sp.mode = next
-						sp.mu.Unlock()
-						s.MarkDirty()
-					}, p)
+					design.Segmented(modeSel, modeOpts, false, p).OnChange(func() {
+						next := modeOpts[modeSel.Peek()].ID
+						sp.modeSig.Set(next)
+						sp.bump(s)
+					})
 				}, func() {
 					design.IconButton("close", locales.RegistryCloseSplitPane(), false, p).OnClick(func() {
 						s.SetSplitPaneOpen(false)
-						s.MarkDirty()
 					})
 				})
 			})
 
 			myui.Column().Style(style.Grow(1), style.MinHeight(0), style.Padding(10)).Children(func() {
 				myui.DynamicOn(func() bool {
-					_ = s.Rev.Get()
-					sp.mu.RLock()
-					isTerm := sp.mode == "terminal"
-					sp.mu.RUnlock()
-					return isTerm
+					return sp.modeSig.Get() == "terminal"
 				}, func(isTerm bool) {
 					if isTerm {
 						sp.renderTerminal(s, p)
 						return
 					}
 					myui.Dynamic(func() {
-						_ = s.Rev.Get()
+						_ = sp.revSig.Get()
 						sp.mu.Lock()
 						filePath := sp.filePath
 						content := sp.content
 						oldContent := sp.oldContent
-						var diffLines []widgets.DiffLine
+						var diffLines []design.DiffLine
 						if sp.diffComputed && sp.diffPath == filePath && sp.diffOld == oldContent && sp.diffNew == content {
 							diffLines = sp.diffLines
 						} else {
 							sp.mu.Unlock()
-							computed := widgets.ComputeLineDiff(oldContent, content)
+							computed := design.ComputeLineDiff(oldContent, content)
 							sp.mu.Lock()
 							sp.diffPath = filePath
 							sp.diffOld = oldContent
@@ -246,14 +297,14 @@ func (sp *splitPane) Render(s *shell.Shell) {
 						}
 						viewerState := sp.viewerState
 						sp.mu.Unlock()
-						widgets.ViewerSurface(p, viewerState, widgets.ViewerSurfaceOptions{
+						design.ViewerSurface(p, viewerState, design.ViewerSurfaceOptions{
 							FilePath:    filePath,
-							Language:    syntax.DetectCodeLanguage(filePath),
+							Language:    design.DetectCodeLanguage(filePath),
 							Content:     content,
 							OldContent:  oldContent,
 							DiffLines:   diffLines,
 							LayoutCache: s.Env.LayoutCache,
-							Highlight:   syntax.ShikiHighlight,
+							Highlight:   design.ShikiHighlight,
 							Width:       396,
 						})
 					})
@@ -262,15 +313,15 @@ func (sp *splitPane) Render(s *shell.Shell) {
 		})
 }
 
-func (sp *splitPane) renderTerminal(s *shell.Shell, p design.Palette) {
-	myui.DynamicOn(func() *shell.PTYHandle {
-		_ = s.Rev.Get()
+func (sp *splitPane) renderTerminal(s *Shell, p design.Palette) {
+	myui.DynamicOn(func() *workspace.PTYHandle {
+		_ = sp.revSig.Get()
 		h := sp.ensureTerminal(s, p.Terminal)
 		if h == nil || h.Terminal() == nil {
 			return nil
 		}
 		return h
-	}, func(h *shell.PTYHandle) {
+	}, func(h *workspace.PTYHandle) {
 		if h != nil && h.Terminal() != nil {
 			myui.Box().
 				Style(
@@ -291,12 +342,12 @@ func (sp *splitPane) renderTerminal(s *shell.Shell, p design.Palette) {
 						style.Width(style.Percent(100)),
 						style.Height(style.Percent(100)),
 					)).Focus()
-					shell.RenderTerminalHoverPill(p, h)
+					workspace.RenderTerminalHoverPill(p, h)
 				})
 			return
 		}
 		myui.Dynamic(func() {
-			_ = s.Rev.Get()
+			_ = sp.revSig.Get()
 			cur := sp.ensureTerminal(s, p.Terminal)
 			msg := locales.ProjectsStartingTerminal()
 			if cur != nil && cur.ErrMsg() != "" {

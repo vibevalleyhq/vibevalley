@@ -23,7 +23,7 @@ func TestChatUIHeterogeneousCrewCardSteerStopInspectAndReportReceipt(t *testing.
 	)
 	stub.callFn = func(op string, payload json.RawMessage) (bridge.CallReply, error) {
 		switch op {
-		case protocol.EndpointSessionCrewSend.Op():
+		case protocol.OpSessionCrewSend.Op():
 			var in protocol.SessionCrewSendInput
 			if err := json.Unmarshal(payload, &in); err != nil {
 				t.Fatalf("unmarshal SessionCrewSendInput: %v", err)
@@ -32,7 +32,7 @@ func TestChatUIHeterogeneousCrewCardSteerStopInspectAndReportReceipt(t *testing.
 			landed := sessionmodel.CrewDeliverySteer
 			raw, _ := json.Marshal(protocol.SessionCrewSendResult{Accepted: true, Landed: &landed})
 			return bridge.CallReply{Payload: raw}, nil
-		case protocol.EndpointSessionCrewStop.Op():
+		case protocol.OpSessionCrewStop.Op():
 			var in protocol.SessionCrewStopInput
 			if err := json.Unmarshal(payload, &in); err != nil {
 				t.Fatalf("unmarshal SessionCrewStopInput: %v", err)
@@ -40,7 +40,7 @@ func TestChatUIHeterogeneousCrewCardSteerStopInspectAndReportReceipt(t *testing.
 			stopCrewReq = &in
 			raw, _ := json.Marshal(protocol.SessionCrewStopResult{Stopped: true})
 			return bridge.CallReply{Payload: raw}, nil
-		case protocol.EndpointSessionChildTranscript.Op():
+		case protocol.OpSessionChildTranscript.Op():
 			var in protocol.SessionChildTranscriptInput
 			if err := json.Unmarshal(payload, &in); err != nil {
 				t.Fatalf("unmarshal SessionChildTranscriptInput: %v", err)
@@ -54,7 +54,7 @@ func TestChatUIHeterogeneousCrewCardSteerStopInspectAndReportReceipt(t *testing.
 				},
 			})
 			return bridge.CallReply{Payload: raw}, nil
-		case protocol.EndpointSessionCrew.Op():
+		case protocol.OpSessionCrew.Op():
 			raw, _ := json.Marshal(protocol.SessionCrewSnapshot{
 				MaxConcurrent: 4,
 				Members: []sessionmodel.CrewMemberItem{
@@ -94,10 +94,9 @@ func TestChatUIHeterogeneousCrewCardSteerStopInspectAndReportReceipt(t *testing.
 		repo.Layout.Activate(tab)
 	}
 
-	pg.mu.Lock()
 	pg.Repos = []*RepoEntry{repo}
 	pg.ActiveRepoID = repo.ID
-	pg.SessionEventsLoaded["sess-crew"] = true
+	pg.markSessionEventsLoadedLocked("sess-crew")
 	pg.SessionEvents["sess-crew"] = []protocol.SessionEvent{
 		{
 			Seq:  1,
@@ -156,7 +155,6 @@ func TestChatUIHeterogeneousCrewCardSteerStopInspectAndReportReceipt(t *testing.
 		},
 	}
 	pg.restoreSessionUILocked(SessionKey("sess-crew"), "antigravity")
-	pg.mu.Unlock()
 
 	tt := myui.NewTester(func() {
 		myui.Box().

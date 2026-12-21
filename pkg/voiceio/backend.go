@@ -44,11 +44,6 @@ func NewEngine(backend Backend) *Engine {
 	return e
 }
 
-// Backend returns the underlying platform or test backend.
-func (e *Engine) Backend() Backend {
-	return e.backend
-}
-
 // AECMode reports the echo-cancellation mode supported by the backend.
 func (e *Engine) AECMode() AECMode {
 	return e.backend.AECMode()
@@ -100,11 +95,6 @@ func (e *Engine) AppendBytes(pcm []byte) error {
 	return e.backend.AppendBytes(pcm)
 }
 
-// PlaybackState returns the current playback state snapshot.
-func (e *Engine) PlaybackState() PlaybackState {
-	return e.backend.PlaybackState()
-}
-
 // QueuedSeconds returns seconds of audio currently queued in the output driver.
 func (e *Engine) QueuedSeconds() float64 {
 	return e.backend.PlaybackState().QueuedSeconds
@@ -133,11 +123,6 @@ func (e *Engine) CaptureRead() ([]byte, error) {
 		return nil, err
 	}
 	return buf[:n], nil
-}
-
-// CaptureReadInto reads available complete 20 ms frames into dst.
-func (e *Engine) CaptureReadInto(dst []byte) (int, error) {
-	return e.backend.CaptureRead(dst)
 }
 
 // CaptureStop halts microphone capture and clears buffered capture audio.
@@ -294,7 +279,6 @@ type LoopbackBackend struct {
 	captureActive bool
 	duplexActive  bool
 	playedHistory [][]byte
-	captureErr    error
 	closed        atomic.Bool
 }
 
@@ -304,12 +288,6 @@ func NewLoopbackBackend() *LoopbackBackend {
 		aecMode:     AECModeHardware,
 		captureRing: NewCaptureRing(CaptureRingCapacity, CaptureFrameBytes),
 	}
-}
-
-func (b *LoopbackBackend) SetAECMode(mode AECMode) {
-	b.mu.Lock()
-	b.aecMode = mode
-	b.mu.Unlock()
 }
 
 func (b *LoopbackBackend) AECMode() AECMode {
@@ -376,13 +354,6 @@ func (b *LoopbackBackend) InjectCapture(pcm []byte) {
 	b.captureRing.Write(pcm)
 }
 
-// SetCaptureError injects a one-shot error returned by the next CaptureRead.
-func (b *LoopbackBackend) SetCaptureError(err error) {
-	b.mu.Lock()
-	b.captureErr = err
-	b.mu.Unlock()
-}
-
 // PlayedChunks returns a copy of all PCM slices passed to AppendBytes.
 func (b *LoopbackBackend) PlayedChunks() [][]byte {
 	b.mu.Lock()
@@ -424,13 +395,6 @@ func (b *LoopbackBackend) CaptureStart() error {
 }
 
 func (b *LoopbackBackend) CaptureRead(dst []byte) (int, error) {
-	b.mu.Lock()
-	if err := b.captureErr; err != nil {
-		b.captureErr = nil
-		b.mu.Unlock()
-		return 0, err
-	}
-	b.mu.Unlock()
 	return b.captureRing.ReadAligned(dst), nil
 }
 

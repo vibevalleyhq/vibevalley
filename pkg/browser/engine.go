@@ -89,11 +89,6 @@ func NewEngine(opts Options) *Engine {
 	}
 }
 
-// Policy returns a copy of the engine's navigation Policy.
-func (e *Engine) Policy() Policy {
-	return e.opts.Policy
-}
-
 // IsOpen reports whether an active CDP browser session is already attached (without launching Chromium).
 func (e *Engine) IsOpen() bool {
 	if e == nil {
@@ -532,10 +527,9 @@ func (e *Engine) Press(ctx context.Context, key string) error {
 		return err
 	}
 	text := ""
-	switch key {
-	case "Enter":
+	if key == "Enter" {
 		text = "\r"
-	case "Tab":
+	} else if key == "Tab" {
 		text = "\t"
 	}
 	for _, typ := range []string{"keyDown", "keyUp"} {

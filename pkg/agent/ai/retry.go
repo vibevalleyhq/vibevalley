@@ -54,12 +54,6 @@ func NewRetryPolicy(maxRetries int, baseDelay, maxDelay time.Duration) RetryPoli
 	}
 }
 
-// WithJitter returns a copy of p with jitter enabled or disabled.
-func (p RetryPolicy) WithJitter(jitter bool) RetryPolicy {
-	p.Jitter = jitter
-	return p
-}
-
 // MaxRetries returns the number of retries permitted after the initial attempt.
 func (p RetryPolicy) MaxRetries() int {
 	if p.MaxAttempts <= 1 {
@@ -115,21 +109,6 @@ func (p RetryPolicy) DelayFor(attempt int, retryAfter *time.Duration) time.Durat
 	return delay
 }
 
-// ResolveDelay returns a capped retryAfter if non-nil, otherwise backoffDelay.
-func ResolveDelay(backoffDelay time.Duration, retryAfter *time.Duration) time.Duration {
-	if retryAfter == nil {
-		return backoffDelay
-	}
-	d := *retryAfter
-	if d < 0 {
-		return 0
-	}
-	if d > MaxRetryAfter {
-		return MaxRetryAfter
-	}
-	return d
-}
-
 // ParseRetryAfter parses an HTTP Retry-After header as either integer seconds or an HTTP-date.
 func ParseRetryAfter(header string, now time.Time) (time.Duration, bool) {
 	trimmed := strings.TrimSpace(header)
@@ -178,8 +157,8 @@ func IsRetryableError(err error) bool {
 	if _, ok := errors.AsType[net.Error](err); ok {
 		return true
 	}
-	_, ok := errors.AsType[*net.OpError](err)
-	return ok
+	var opErr *net.OpError
+	return errors.As(err, &opErr)
 }
 
 // SleepContext sleeps for d or returns NewCancelledError() immediately if ctx is cancelled.

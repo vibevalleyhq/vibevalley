@@ -322,11 +322,6 @@ func NewScheduler(store *Store, maxWorkers int) *Scheduler {
 	return s
 }
 
-// Store returns the underlying durable Store.
-func (s *Scheduler) Store() *Store {
-	return s.store
-}
-
 // Register binds a Handler to a (kind, phase) pair.
 func (s *Scheduler) Register(kind, phase string, handler Handler) {
 	s.rtMu.Lock()
@@ -671,11 +666,6 @@ func (s *Scheduler) WaitTask(ctx context.Context, taskID string, timeout time.Du
 // Wait is an alias for WaitTask matching Rust's Scheduler::wait.
 func (s *Scheduler) Wait(ctx context.Context, taskID string, timeout time.Duration) (Task, error) {
 	return s.WaitTask(ctx, taskID, timeout)
-}
-
-// Stop cancels the scheduler coordinator and all active workers and waits for them to drain.
-func (s *Scheduler) Stop(ctx context.Context) {
-	s.Close(ctx)
 }
 
 // Close cancels the scheduler coordinator and all active workers and waits for them to drain.

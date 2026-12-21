@@ -1,13 +1,12 @@
 package projects
 
 import (
-	"encoding/json"
 	"maps"
 	"strings"
 
 	"vibevalley.dev/vibevalley/gui/components/chat"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 	"vibevalley.dev/vibevalley/pkg/sessionmodel"
@@ -86,7 +85,7 @@ func toChatSwarmView(swarm *SessionSwarmState) *chat.SwarmView {
 // SwarmPanel renders the multi-agent swarm inspection panel by assembling `gui/components/chat.SwarmPanel`.
 func SwarmPanel(
 	p design.Palette,
-	s *shell.Shell,
+	s *state.App,
 	pg *Page,
 	sessionID string,
 	swarm *SessionSwarmState,
@@ -94,12 +93,12 @@ func SwarmPanel(
 	if swarm == nil {
 		return
 	}
-	pg.mu.Lock()
-	activeTab := pg.SwarmTab
+	ui := pg.activeUI()
+	activeTab := ui.SwarmTab
 	if activeTab == "" {
 		activeTab = "overview"
 	}
-	selectedMember := pg.SwarmSelectedMember
+	selectedMember := ui.SwarmSelectedMember
 	agentFilter := pg.SwarmAgentFilter
 	if agentFilter == "" {
 		agentFilter = "all"
@@ -113,7 +112,6 @@ func SwarmPanel(
 	if sel, ok := memberMap[selectedMember]; ok && sel.ConversationId != "" {
 		transcriptSteps = append([]protocol.SessionChildStep(nil), pg.SessionChildSteps[sel.ConversationId]...)
 	}
-	pg.mu.Unlock()
 
 	chat.AgentTeamPanel(p, chat.AgentTeamPanelProps{
 		Swarm:             toChatSwarmView(swarm),
@@ -129,16 +127,12 @@ func SwarmPanel(
 		RosterStepsScroll: pg.rightHubScrollState(s, "projects:swarm:steps:"+sessionID+":"+selectedMember),
 		BoardScroll:       pg.rightHubScrollState(s, "projects:swarm:board:"+sessionID),
 		OnSelectTab: func(next string) {
-			pg.mu.Lock()
-			pg.SwarmTab = next
-			pg.mu.Unlock()
-			pg.markViewDirty(s)
+			pg.activeUI().SwarmTab = next
+			pg.bump(s)
 		},
 		OnClose: func() {
-			pg.mu.Lock()
-			pg.SwarmOpen = false
-			pg.mu.Unlock()
-			pg.markViewDirty(s)
+			pg.activeUI().SwarmOpen = false
+			pg.bump(s)
 		},
 		OnInspectMember: func(mv chat.SwarmMemberView) {
 			if raw, ok := memberMap[mv.Name]; ok {
@@ -151,43 +145,33 @@ func SwarmPanel(
 			})
 		},
 		OnToggleReverse: func() {
-			pg.mu.Lock()
 			pg.SwarmBoardReversed = !pg.SwarmBoardReversed
-			pg.mu.Unlock()
-			pg.markViewDirty(s)
+			pg.bump(s)
 		},
 		OnSelectAgentFilt: func(agent string) {
-			pg.mu.Lock()
 			pg.SwarmAgentFilter = agent
-			pg.mu.Unlock()
-			pg.markViewDirty(s)
+			pg.bump(s)
 		},
 	})
 }
 
-func (pg *Page) inspectSwarmMember(s *shell.Shell, sessionID string, member SessionSwarmMember) {
-	pg.mu.Lock()
-	pg.SwarmTab = "roster"
-	pg.SwarmSelectedMember = member.Name
-	pg.mu.Unlock()
+func (pg *Page) inspectSwarmMember(s *state.App, sessionID string, member SessionSwarmMember) {
+	ui := pg.activeUI()
+	ui.SwarmTab = "roster"
+	ui.SwarmSelectedMember = member.Name
 	if sessionID != "" && member.ConversationId != "" {
-		pg.loadChildTranscript(s, sessionID, member.ConversationId)
+		pg.loadChildTranscriptRPC(s, sessionID, member.ConversationId)
 	}
-	pg.markViewDirty(s)
+	pg.bump(s)
 }
 
-func (pg *Page) toggleChatExpandedKey(s *shell.Shell, key string) {
-	pg.mu.Lock()
-	if pg.ChatExpandedKeys == nil {
-		pg.ChatExpandedKeys = make(map[string]bool)
-	}
-	pg.ChatExpandedKeys[key] = !pg.ChatExpandedKeys[key]
-	pg.mu.Unlock()
+func (pg *Page) toggleChatExpandedKey(s *state.App, key string) {
+	ui := pg.activeUI()
+	ui.ChatExpandedKeys[key] = !ui.ChatExpandedKeys[key]
 	pg.bumpDomains(s, DomainFeed)
 }
 
-func (pg *Page) toggleInteractionOption(s *shell.Shell, requestID, optID string, multi, allowCustom bool) {
-	pg.mu.Lock()
+func (pg *Page) toggleInteractionOption(s *state.App, requestID, optID string, multi, allowCustom bool) {
 	if pg.InteractionChoices == nil {
 		pg.InteractionChoices = make(map[string]map[string]bool)
 	}
@@ -208,12 +192,11 @@ func (pg *Page) toggleInteractionOption(s *shell.Shell, requestID, optID string,
 	if sig, ok := pg.PromptInputs[chat.PromptSignalKey{Kind: chat.PromptSigInteraction, RequestID: requestID}]; ok && strings.TrimSpace(sig.Peek()) != "" {
 		sig.Set("")
 	}
-	pg.mu.Unlock()
-	pg.markViewDirty(s)
+	pg.bump(s)
 }
 
 func (pg *Page) submitInteractionResponse(
-	s *shell.Shell,
+	s *state.App,
 	sessionID string,
 	req protocol.SessionInteractionRequest,
 	picked map[string]bool,
@@ -221,7 +204,7 @@ func (pg *Page) submitInteractionResponse(
 	replySig := pg.promptInputSignal(chat.PromptSignalKey{Kind: chat.PromptSigInteraction, RequestID: req.RequestId})
 	custom := strings.TrimSpace(replySig.Get())
 	if custom != "" {
-		return pg.respondInteraction(s, sessionID, req.RequestId, custom, false)
+		return pg.respondInteractionRPC(s, sessionID, req.RequestId, custom, false)
 	}
 	var chosenIDs []string
 	var opts []protocol.SessionInteractionOption
@@ -246,7 +229,7 @@ func (pg *Page) submitInteractionResponse(
 }
 
 func (pg *Page) submitMultiQuestionResponse(
-	s *shell.Shell,
+	s *state.App,
 	sessionID string,
 	req protocol.SessionInteractionRequest,
 	answers map[string]chat.PromptItemAnswer,
@@ -256,7 +239,7 @@ func (pg *Page) submitMultiQuestionResponse(
 		return false
 	}
 	if s != nil && s.Bridge != nil && sessionID != "" && req.RequestId != "" {
-		ctx, cancel := serverCallTimeout()
+		ctx, cancel := rpcTimeoutCtx()
 		defer cancel()
 		payload := protocol.SessionRespondInteractionInput{
 			Id:        sessionID,
@@ -264,240 +247,92 @@ func (pg *Page) submitMultiQuestionResponse(
 			Cancelled: new(false),
 			Answers:   wireAnswers,
 		}
-		if _, err := s.Bridge.Call(ctx, protocol.EndpointSessionRespondInteraction.Op(), payload); err != nil {
-			pg.mu.Lock()
+		if err := s.Bridge.CallVoid(ctx, protocol.OpSessionRespondInteraction, payload); err != nil {
 			if pg.PromptErrors == nil {
 				pg.PromptErrors = make(map[string]string)
 			}
 			pg.PromptErrors[req.RequestId] = err.Error()
-			pg.mu.Unlock()
-			pg.markViewDirty(s)
+			pg.bump(s)
 			return false
 		}
 	}
-	pg.mu.Lock()
 	pg.ResolvedRequests[req.RequestId] = true
 	pg.clearPromptStateLocked(req.RequestId)
-	pg.mu.Unlock()
 	pg.InteractionReplyInput.Set("")
-	pg.loadSessionEvents(s, sessionID)
-	pg.markViewDirty(s)
+	pg.loadSessionEventsRPC(s, sessionID)
+	pg.bump(s)
 	return true
 }
 
-func (pg *Page) removePendingAttachment(s *shell.Shell, idx int) {
-	pg.mu.Lock()
-	if idx >= 0 && idx < len(pg.PendingAttachments) {
-		pg.PendingAttachments = append(pg.PendingAttachments[:idx], pg.PendingAttachments[idx+1:]...)
+func (pg *Page) removePendingAttachment(s *state.App, idx int) {
+	ui := pg.activeUI()
+	if idx >= 0 && idx < len(ui.PendingAttachments) {
+		ui.PendingAttachments = append(ui.PendingAttachments[:idx], ui.PendingAttachments[idx+1:]...)
 	}
-	if idx >= 0 && idx < len(pg.PendingAttachNames) {
-		pg.PendingAttachNames = append(pg.PendingAttachNames[:idx], pg.PendingAttachNames[idx+1:]...)
+	if idx >= 0 && idx < len(ui.PendingAttachNames) {
+		ui.PendingAttachNames = append(ui.PendingAttachNames[:idx], ui.PendingAttachNames[idx+1:]...)
 	}
-	activeKey := pg.ActiveSessionUIKey
-	if activeKey.IsEmpty() {
-		activeKey = pg.activeSessionKeyLocked()
-	}
-	if ui := pg.SessionUI[activeKey]; ui != nil {
-		ui.PendingAttachments = append([]string(nil), pg.PendingAttachments...)
-		ui.PendingAttachNames = append([]string(nil), pg.PendingAttachNames...)
-	}
-	pg.mu.Unlock()
-	pg.markViewDirty(s)
+	pg.bump(s)
 }
 
-func (pg *Page) executeSlashItem(s *shell.Shell, repo *RepoEntry, sessionID string, item SlashItem) {
+func (pg *Page) executeSlashItem(s *state.App, repo *RepoEntry, sessionID string, item chat.SlashItem) {
 	switch item.Action {
 	case chat.SlashActionCrew:
 		pg.executeSlashCrew(s, sessionID)
 		return
 	case SlashActionCompact:
 		pg.ChatDraft.Set("")
-		pg.compactSession(s, sessionID)
+		pg.compactSessionRPC(s, sessionID)
 	case SlashActionClear:
 		pg.ChatDraft.Set("")
-		pg.mu.Lock()
-		pg.PendingAttachments = nil
-		pg.PendingAttachNames = nil
-		pg.EditingSeq = 0
-		pg.EditingPreview = ""
+		ui := pg.activeUI()
+		ui.Draft = ""
+		ui.PendingAttachments = nil
+		ui.PendingAttachNames = nil
+		ui.EditingSeq = 0
+		ui.EditingPreview = ""
 		activeKey := pg.ActiveSessionUIKey
 		if activeKey.IsEmpty() {
 			activeKey = pg.activeSessionKeyLocked()
 		}
 		_ = pg.stepTurnLocked(activeKey, TurnEvent{Kind: TurnEvClearQueue})
-		if ui := pg.SessionUI[activeKey]; ui != nil {
-			ui.Draft = ""
-			ui.PendingAttachments = nil
-			ui.PendingAttachNames = nil
-			ui.EditingSeq = 0
-			ui.EditingPreview = ""
-		}
 		pg.SessionStatusNotice = locales.ChatClearedDraft()
-		pg.mu.Unlock()
 		if repo != nil {
 			pg.openNewSessionOptimistic(s, repo)
 		}
-		pg.markViewDirty(s)
+		pg.bump(s)
 	case SlashActionStop:
 		pg.ChatDraft.Set("")
-		pg.stopSession(s, sessionID)
+		pg.stopSessionRPC(s, sessionID)
 	case SlashActionModel:
 		pg.ChatDraft.Set("")
-		pg.cycleChatModel(s, sessionID)
+		pg.cycleChatModelRPC(s, sessionID)
 	case SlashActionEffort:
 		pg.ChatDraft.Set("")
-		pg.cycleChatEffort(s, sessionID)
+		pg.cycleChatEffortRPC(s, sessionID)
 	case SlashActionPlan:
 		pg.ChatDraft.Set("")
-		pg.mu.Lock()
-		if pg.ActivePermissionMode == protocol.SessionPermissionModePlan {
-			pg.ActivePermissionMode = protocol.SessionPermissionModeAsk
+		ui := pg.activeUI()
+		if ui.ActivePermissionMode == protocol.SessionPermissionModePlan {
+			ui.ActivePermissionMode = protocol.SessionPermissionModeAsk
 		} else {
-			pg.ActivePermissionMode = protocol.SessionPermissionModePlan
+			ui.ActivePermissionMode = protocol.SessionPermissionModePlan
 		}
-		mode := pg.ActivePermissionMode
-		activeKey := pg.ActiveSessionUIKey
-		if activeKey.IsEmpty() {
-			activeKey = pg.activeSessionKeyLocked()
-		}
-		if ui := pg.SessionUI[activeKey]; ui != nil {
-			ui.ActivePermissionMode = mode
-		}
-		pg.mu.Unlock()
+		mode := ui.ActivePermissionMode
 		if s != nil && s.Bridge != nil && sessionID != "" {
-			ctx, cancel := serverCallTimeout()
+			ctx, cancel := rpcTimeoutCtx()
 			defer cancel()
-			_, _ = s.Bridge.Call(ctx, protocol.EndpointSessionSetConfig.Op(), protocol.SessionSetConfigInput{
+			_, _ = s.Bridge.Call(ctx, protocol.OpSessionSetConfig, protocol.SessionSetConfigInput{
 				Id:             sessionID,
 				PermissionMode: new(mode),
 			})
 		}
-		pg.markViewDirty(s)
+		pg.bump(s)
 	case SlashActionReview:
 		pg.ChatDraft.Set("")
-		pg.sendSessionPrompt(s, repo, "Review the current uncommitted Git diff and summarize any bugs or risks.")
+		pg.sendSessionPromptRPC(s, repo, "Review the current uncommitted Git diff and summarize any bugs or risks.")
 	default:
 		pg.ChatDraft.Set("/" + item.Name + " ")
-		pg.markViewDirty(s)
+		pg.bump(s)
 	}
-}
-
-// SessionSlashCommand describes one slash command candidate offered in the session composer.
-type SessionSlashCommand struct {
-	Name         string  `json:"name"`
-	Description  *string `json:"description,omitempty"`
-	ArgumentHint *string `json:"argumentHint,omitempty"`
-}
-
-type SessionSwarmRole string
-
-const (
-	SessionSwarmRoleCoordinator SessionSwarmRole = "coordinator"
-	SessionSwarmRoleWorker      SessionSwarmRole = "worker"
-)
-
-func ParseSessionSwarmRole(s string) (SessionSwarmRole, bool) {
-	switch SessionSwarmRole(s) {
-	case SessionSwarmRoleCoordinator, SessionSwarmRoleWorker:
-		return SessionSwarmRole(s), true
-	default:
-		return "", false
-	}
-}
-
-func (r *SessionSwarmRole) UnmarshalJSON(data []byte) error {
-	return protocol.UnmarshalWireEnum(data, "SessionSwarmRole", ParseSessionSwarmRole, r)
-}
-
-type SessionSwarmMemberState string
-
-const (
-	SessionSwarmMemberStateWorking SessionSwarmMemberState = "working"
-	SessionSwarmMemberStateWaiting SessionSwarmMemberState = "waiting"
-	SessionSwarmMemberStateStopped SessionSwarmMemberState = "stopped"
-	SessionSwarmMemberStateKilled  SessionSwarmMemberState = "killed"
-)
-
-func ParseSessionSwarmMemberState(s string) (SessionSwarmMemberState, bool) {
-	switch SessionSwarmMemberState(s) {
-	case SessionSwarmMemberStateWorking, SessionSwarmMemberStateWaiting, SessionSwarmMemberStateStopped, SessionSwarmMemberStateKilled:
-		return SessionSwarmMemberState(s), true
-	default:
-		return "", false
-	}
-}
-
-func (s *SessionSwarmMemberState) UnmarshalJSON(data []byte) error {
-	return protocol.UnmarshalWireEnum(data, "SessionSwarmMemberState", ParseSessionSwarmMemberState, s)
-}
-
-type SessionSwarmMember struct {
-	Name           string                  `json:"name"`
-	ConversationId string                  `json:"conversationId"`
-	Role           SessionSwarmRole        `json:"role"`
-	State          SessionSwarmMemberState `json:"state"`
-	WakeMode       *string                 `json:"wakeMode,omitempty"`
-	WaitSince      *int64                  `json:"waitSince,omitempty"`
-	Model          *string                 `json:"model,omitempty"`
-	WorkspaceMode  *string                 `json:"workspaceMode,omitempty"`
-	Workspace      *string                 `json:"workspace,omitempty"`
-	DiffAdded      *int64                  `json:"diffAdded,omitempty"`
-	DiffRemoved    *int64                  `json:"diffRemoved,omitempty"`
-	Task           *string                 `json:"task,omitempty"`
-}
-
-type SessionSwarmThread struct {
-	Id      string   `json:"id"`
-	Title   string   `json:"title"`
-	Goal    *string  `json:"goal,omitempty"`
-	Members []string `json:"members"`
-}
-
-func (t SessionSwarmThread) MarshalJSON() ([]byte, error) {
-	type alias SessionSwarmThread
-	cp := alias(t)
-	cp.Members = protocol.NonNilSlice(cp.Members)
-	return json.Marshal(cp)
-}
-
-type SessionSwarmOverview struct {
-	GoalTitle *string              `json:"goalTitle,omitempty"`
-	GoalLine  *string              `json:"goalLine,omitempty"`
-	Threads   []SessionSwarmThread `json:"threads"`
-	Tasks     map[string]string    `json:"tasks"`
-}
-
-func (o SessionSwarmOverview) MarshalJSON() ([]byte, error) {
-	type alias SessionSwarmOverview
-	cp := alias(o)
-	cp.Threads = protocol.NonNilSlice(cp.Threads)
-	cp.Tasks = protocol.NonNilMap(cp.Tasks)
-	return json.Marshal(cp)
-}
-
-type SessionSwarmMessage struct {
-	Seq   int64   `json:"seq"`
-	Agent string  `json:"agent"`
-	Text  string  `json:"text"`
-	Time  string  `json:"time"`
-	Kind  *string `json:"kind,omitempty"`
-}
-
-type SessionSwarmState struct {
-	SwarmId       string                `json:"swarmId"`
-	Title         *string               `json:"title,omitempty"`
-	WorkingCount  int64                 `json:"workingCount"`
-	ActiveCount   int64                 `json:"activeCount"`
-	Members       []SessionSwarmMember  `json:"members"`
-	Overview      *SessionSwarmOverview `json:"overview,omitempty"`
-	Messages      []SessionSwarmMessage `json:"messages"`
-	TotalMessages int64                 `json:"totalMessages"`
-}
-
-func (s SessionSwarmState) MarshalJSON() ([]byte, error) {
-	type alias SessionSwarmState
-	cp := alias(s)
-	cp.Members = protocol.NonNilSlice(cp.Members)
-	cp.Messages = protocol.NonNilSlice(cp.Messages)
-	return json.Marshal(cp)
 }

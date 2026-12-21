@@ -62,7 +62,7 @@ func TestAgentLoadingContextUsageSearchAndWorkspace(t *testing.T) {
 				tt := myui.NewTester(func() {
 					design.ApplyTheme(p)
 					myui.Column().Style(style.Padding(12), style.Gap(10), style.Width(640), style.Height(1600)).Children(func() {
-						for _, m := range []chat.AgentLoadingMode{chat.AgentLoadingWave, chat.AgentLoadingSpin, chat.AgentLoadingStars, chat.AgentLoadingInfinity, chat.AgentLoadingTimer} {
+						for _, m := range []chat.ThinkingMode{chat.ThinkingWave, chat.ThinkingSpin, chat.ThinkingStars, chat.ThinkingInfinity, chat.ThinkingTimer} {
 							chat.AgentLoading(chat.AgentLoadingProps{Mode: m, Label: "Planning the migration", Stage: "Step 1", Detail: "3 files", ElapsedSec: 14, Active: true}, p)
 							chat.AgentLoading(chat.AgentLoadingProps{Mode: m, Active: false}, p)
 						}
@@ -85,7 +85,7 @@ func TestAgentLoadingContextUsageSearchAndWorkspace(t *testing.T) {
 						})
 						chat.SearchSourceList(chat.SearchSourceListProps{
 							Query: "mygo run-once signals",
-							Sources: []chat.SearchSourceItem{
+							Sources: []chat.WebSearchSource{
 								{Title: "MyGo UI Guide", Domain: "mygo.dev", Snippet: "Run-once reactive primitives.", URL: "https://mygo.dev/ui"},
 							},
 							OnOpenURL: func(u string) { openedURL = u },

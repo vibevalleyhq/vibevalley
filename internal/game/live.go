@@ -7,9 +7,9 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
-// ProjectLiveFarm replaces only the scene on a fresh ledger snapshot. Both
+// ProjectFarm replaces only the scene on a fresh ledger snapshot. Both
 // inputs are immutable StateFeed slices. A missing slice contributes no rows.
-func ProjectLiveFarm(view *protocol.FarmView, board *protocol.BoardSlice, sessions *protocol.SessionsSlice) {
+func ProjectFarm(view *protocol.FarmView, board *protocol.BoardSlice, sessions *protocol.SessionsSlice) {
 	var issues []protocol.Issue
 	var roster []protocol.SessionView
 	if board != nil {

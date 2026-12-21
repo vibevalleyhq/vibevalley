@@ -10,9 +10,9 @@ import (
 	"time"
 
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/workspace"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
-	"vibevalley.dev/vibevalley/gui/widgets"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
@@ -36,20 +36,16 @@ func TestPerSessionLayoutComposerDraftIsolationAndPersistence(t *testing.T) {
 	repo.Layout.OpenChatSession("sess-a", "antigravity", dir, new("Alpha"))
 	repo.Layout.OpenChatSession("sess-b", "antigravity", dir, new("Beta"))
 
-	pg.mu.Lock()
 	pg.Repos = []*RepoEntry{repo}
 	pg.ActiveRepoID = repo.ID
 	tabA, _ := repo.Layout.FindChatBySessionID("sess-a")
 	repo.Layout.Activate(tabA)
 	pg.restoreSessionUILocked(SessionKey("sess-a"), "antigravity")
-	pg.mu.Unlock()
 
 	// Configure Session A layout + composer draft.
 	pg.openFileInPrimarySource(s, repo, "alpha.go")
 	pg.switchRightHubTab(s, RightTabChanges, false)
-	pg.mu.Lock()
-	pg.DiffMode = widgets.DiffSplit
-	pg.mu.Unlock()
+	pg.activeUI().DiffMode = design.DiffSplit
 	pg.RightPaneWidth.Set(460)
 	pg.ChatDraft.Set("draft only for session A")
 	pg.recordActiveDraftChanged(s, "draft only for session A")
@@ -64,11 +60,9 @@ func TestPerSessionLayoutComposerDraftIsolationAndPersistence(t *testing.T) {
 	if got := pg.ChatDraft.Peek(); got != "" {
 		t.Fatalf("expected empty draft in sess-b, got %q", got)
 	}
-	pg.mu.Lock()
-	bTab := pg.ActiveRightTab
-	bOpenFiles := len(pg.OpenFiles)
-	pg.RightPaneOpen = false
-	pg.mu.Unlock()
+	bTab := pg.activeRightTab()
+	bOpenFiles := len(pg.activeUI().OpenFiles)
+	pg.setRightPaneOpen(false)
 	if bTab != RightTabFiles || bOpenFiles != 0 {
 		t.Fatalf("expected fresh default layout on sess-b, got tab=%q openFiles=%d", bTab, bOpenFiles)
 	}
@@ -85,10 +79,9 @@ func TestPerSessionLayoutComposerDraftIsolationAndPersistence(t *testing.T) {
 	if got := pg.ChatDraft.Peek(); got != "draft only for session A" {
 		t.Fatalf("expected sess-a draft intact after round-trip, got %q", got)
 	}
-	pg.mu.Lock()
-	aOpen, aTab, aMode, aFiles := pg.RightPaneOpen, pg.ActiveRightTab, pg.DiffMode, len(pg.OpenFiles)
-	pg.mu.Unlock()
-	if !aOpen || aTab != RightTabChanges || aMode != widgets.DiffSplit || aFiles != 1 || pg.RightPaneWidth.Peek() != 460 {
+	aUI := pg.activeUI()
+	aOpen, aTab, aMode, aFiles := pg.RightPaneOpen(), pg.ActiveRightTab(), aUI.DiffMode, len(aUI.OpenFiles)
+	if !aOpen || aTab != RightTabChanges || aMode != design.DiffSplit || aFiles != 1 || pg.RightPaneWidth.Peek() != 460 {
 		t.Fatalf("expected sess-a layout restored, got open=%v tab=%q mode=%v files=%d width=%v", aOpen, aTab, aMode, aFiles, pg.RightPaneWidth.Peek())
 	}
 
@@ -98,24 +91,21 @@ func TestPerSessionLayoutComposerDraftIsolationAndPersistence(t *testing.T) {
 	}
 	_, pg2 := newUXTestShellAndPage(t)
 	repo2 := BuildRepoEntry("demo", dir, nil, nil)
-	pg2.mu.Lock()
 	pg2.Repos = []*RepoEntry{repo2}
 	pg2.ActiveRepoID = repo2.ID
-	pg2.mu.Unlock()
 	pg2.AttachPersistence(ctx, memStore)
 
 	if got := pg2.ChatDraft.Peek(); got != "draft only for session A" {
 		t.Fatalf("expected sess-a draft restored from state.db after restart, got %q", got)
 	}
-	pg2.mu.Lock()
-	rOpen, rTab, rMode, rFiles := pg2.RightPaneOpen, pg2.ActiveRightTab, pg2.DiffMode, len(pg2.OpenFiles)
-	pg2.mu.Unlock()
-	if !rOpen || rTab != RightTabChanges || rMode != widgets.DiffSplit || rFiles != 1 || pg2.RightPaneWidth.Peek() != 460 {
+	rUI := pg2.activeUI()
+	rOpen, rTab, rMode, rFiles := pg2.RightPaneOpen(), pg2.ActiveRightTab(), rUI.DiffMode, len(rUI.OpenFiles)
+	if !rOpen || rTab != RightTabChanges || rMode != design.DiffSplit || rFiles != 1 || pg2.RightPaneWidth.Peek() != 460 {
 		t.Fatalf("expected sess-a layout restored from state.db after restart, got open=%v tab=%q mode=%v files=%d width=%v", rOpen, rTab, rMode, rFiles, pg2.RightPaneWidth.Peek())
 	}
 
-	// Sending a prompt in Session A clears both SessionUI.Draft and DraftBySessionID so no ghost draft resurrects.
-	pg2.sendSessionPrompt(s, repo2, pg2.ChatDraft.Peek())
+	// Sending a prompt in Session A clears SessionUI.Draft so no ghost draft resurrects.
+	pg2.sendSessionPromptRPC(s, repo2, pg2.ChatDraft.Peek())
 	if got := pg2.ChatDraft.Peek(); got != "" {
 		t.Fatalf("expected empty draft after sending prompt, got %q", got)
 	}
@@ -143,14 +133,13 @@ func TestFileToolVerbsAndCollapsedSingleColumnDiffUI(t *testing.T) {
 	baseSrc.WriteString("package rich\n\n")
 	modSrc.WriteString("package rich\n\n")
 	for i := 1; i <= 780; i++ {
-		switch i {
-		case 45:
+		if i == 45 {
 			baseSrc.WriteString("func renderOldPreview() int { return 45 }\n")
 			modSrc.WriteString("func renderImageHoverCard() int { return 450 }\n")
-		case 720:
+		} else if i == 720 {
 			baseSrc.WriteString("func openOldTarget() int { return 720 }\n")
 			modSrc.WriteString("func openPaperLightbox() int { return 7200 }\n")
-		default:
+		} else {
 			row := "var lineItem_" + filepath.Base(dir) + "_" + string(rune('a'+(i%26))) + "_" + time.Unix(int64(i), 0).UTC().Format("150405") + " = 1\n"
 			baseSrc.WriteString(row)
 			modSrc.WriteString(row)
@@ -177,14 +166,13 @@ func TestFileToolVerbsAndCollapsedSingleColumnDiffUI(t *testing.T) {
 	repo.Layout.Sessions = nil
 	repo.Layout.OpenChatSession("sess-ui-1", "antigravity", dir, new("Antigravity"))
 
-	pg.mu.Lock()
 	pg.Repos = []*RepoEntry{repo}
 	pg.ActiveRepoID = repo.ID
-	pg.RightPaneOpen = true
-	pg.ActiveRightTab = RightTabChanges
-	pg.SelectedDiffPath = filepath.ToSlash(relFile)
+	pg.setRightPaneOpen(true)
+	pg.setActiveRightTab(RightTabChanges)
+	pg.activeUI().SelectedDiffPath = filepath.ToSlash(relFile)
 	pg.VerboseProcess = true
-	pending := pg.syncActiveRepoSelectionLocked(repo)
+	pending := pg.syncActiveRepoSelectionLocked(sh, repo)
 	pg.SessionEvents["sess-ui-1"] = []protocol.SessionEvent{
 		{Seq: 1, Time: 1000, Type: protocol.SessionEventTypeUserMessage, Text: "收敛工具卡片与 Diff 预览"},
 		{Seq: 2, Time: 1200, Type: protocol.SessionEventTypeToolCall, Tool: new("Read gui/components/biz/rich/file_link.go"), Input: new(`{"filePath":"gui/components/biz/rich/file_link.go","StartLine":1,"EndLine":80}`), Ok: new(true)},
@@ -192,11 +180,10 @@ func TestFileToolVerbsAndCollapsedSingleColumnDiffUI(t *testing.T) {
 		{Seq: 4, Time: 1600, Type: protocol.SessionEventTypeToolCall, Tool: new("File gui/pages/projects/chat_feed.go"), Input: new(`{"filePath":"gui/pages/projects/chat_feed.go","kind":"edit","oldText":"old","newText":"new\nline2"}`), Ok: new(true)},
 		{Seq: 5, Time: 1800, Type: protocol.SessionEventTypeToolCall, Tool: new("Delete gui/desktop/views/legacy_stub.go"), Ok: new(true)},
 	}
-	pg.SessionEventsLoaded["sess-ui-1"] = true
-	pg.mu.Unlock()
+	pg.markSessionEventsLoadedLocked("sess-ui-1")
 	pg.applyPendingDiffLoad(pending)
 
-	sh.Navigate(string(shell.RouteProjects))
+	sh.Navigate(string(state.RouteProjects))
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
 	tester.Frame()
@@ -250,10 +237,8 @@ func TestProjectsTitleSyncAndCloseFlushAcrossRestart(t *testing.T) {
 		},
 	})
 
-	pg1.mu.Lock()
 	pg1.syncReposFromBridgeLocked(sh1)
 	repo1 := pg1.activeRepoLocked()
-	pg1.mu.Unlock()
 	if repo1 == nil {
 		t.Fatal("expected repo1 created from bridge sessions")
 	}
@@ -274,7 +259,6 @@ func TestProjectsTitleSyncAndCloseFlushAcrossRestart(t *testing.T) {
 		},
 	})
 
-	pg1.mu.Lock()
 	pg1.syncReposFromBridgeLocked(sh1)
 	var gotTitle1, gotTitle2 string
 	if t1 := repo1.Layout.SessionPtr("sess-1"); t1 != nil && t1.Title != nil {
@@ -283,7 +267,6 @@ func TestProjectsTitleSyncAndCloseFlushAcrossRestart(t *testing.T) {
 	if t2 := repo1.Layout.SessionPtr("sess-2"); t2 != nil && t2.Title != nil {
 		gotTitle2 = *t2.Title
 	}
-	pg1.mu.Unlock()
 	if gotTitle1 != "修复架构重排问题" || gotTitle2 != "继续上次聊天并更新标题" {
 		t.Fatalf("expected updated session titles, got (%q, %q)", gotTitle1, gotTitle2)
 	}
@@ -305,14 +288,11 @@ func TestProjectsTitleSyncAndCloseFlushAcrossRestart(t *testing.T) {
 		},
 	})
 
-	pg2.mu.Lock()
 	pg2.syncReposFromBridgeLocked(sh2)
-	pg2.mu.Unlock()
 
 	// Persisted layout arrives after initial bridge sync -> must restore active session sess-1 cleanly.
 	pg2.AttachPersistence(ctx, memStore)
 
-	pg2.mu.Lock()
 	pg2.syncReposFromBridgeLocked(sh2)
 	repo2 := pg2.activeRepoLocked()
 	var activeSID, activeTitle string
@@ -324,7 +304,6 @@ func TestProjectsTitleSyncAndCloseFlushAcrossRestart(t *testing.T) {
 			}
 		}
 	}
-	pg2.mu.Unlock()
 	if activeSID != "sess-1" {
 		t.Fatalf("expected restart to restore active session sess-1, got %q", activeSID)
 	}
@@ -341,7 +320,6 @@ func TestCompactToolCallVerticalCadenceAndNoTopStatusNotice(t *testing.T) {
 	repo.Layout.Sessions = nil
 	repo.Layout.OpenChatSession("sess-compact-1", "antigravity", dir, new("Compact Tools"))
 
-	pg.mu.Lock()
 	pg.Repos = []*RepoEntry{repo}
 	pg.ActiveRepoID = repo.ID
 	pg.SessionStatusNotice = "Attached: pasted-image-175338.png"
@@ -351,10 +329,9 @@ func TestCompactToolCallVerticalCadenceAndNoTopStatusNotice(t *testing.T) {
 		{Seq: 3, Time: 1200, Type: protocol.SessionEventTypeToolCall, Tool: new("run_command"), Input: new(`{"command":"go test ./..."}`), Ok: new(true)},
 		{Seq: 4, Time: 1300, Type: protocol.SessionEventTypeToolCall, Tool: new("Read go.mod"), Input: new(`{"filePath":"go.mod"}`), Ok: new(true)},
 	}
-	pg.SessionEventsLoaded["sess-compact-1"] = true
-	pg.mu.Unlock()
+	pg.markSessionEventsLoadedLocked("sess-compact-1")
 
-	sh.Navigate(string(shell.RouteProjects))
+	sh.Navigate(string(state.RouteProjects))
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
 	tester.Frame()
@@ -408,15 +385,13 @@ func TestSidebarClickBottomSessionSelectsExactSessionAfterFileOpensAndReload(t *
 	}
 	repo.Layout.Activate("sess_8c68eb8a5ea7590d")
 
-	pg.mu.Lock()
 	pg.Repos = []*RepoEntry{repo}
 	pg.ActiveRepoID = repo.ID
 	pg.ExpandedRepos[repo.ID] = true
-	pg.SidebarVisible = true
+	pg.SetSidebarVisible(true)
 	for _, r := range rows {
-		pg.SessionEventsLoaded[r.id] = true
+		pg.markSessionEventsLoadedLocked(r.id)
 	}
-	pg.mu.Unlock()
 
 	// Open files in the right hub on row #5 ("Terminal Font Appears Thicker"), flush & reload persistence.
 	pg.openFileInPrimarySource(sh, repo, "README.md")
@@ -424,7 +399,7 @@ func TestSidebarClickBottomSessionSelectsExactSessionAfterFileOpensAndReload(t *
 		t.Fatalf("FlushPersistedState: %v", err)
 	}
 
-	sh.Navigate(string(shell.RouteProjects))
+	sh.Navigate(string(state.RouteProjects))
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
 	tester.Frame()
@@ -435,18 +410,62 @@ func TestSidebarClickBottomSessionSelectsExactSessionAfterFileOpensAndReload(t *
 	}
 	tester.Frame()
 
-	pg.mu.Lock()
 	activeSW := repo.Layout.ActiveSessionPtr()
 	var gotSID string
 	if activeSW != nil {
 		gotSID = activeSW.SessionID()
 	}
-	pg.mu.Unlock()
 
 	if gotSID != "sess_5c4aee24517e1363" {
 		t.Fatalf("expected active session sess_5c4aee24517e1363 after clicking row 7, got %q", gotSID)
 	}
 	if sel := pg.domains.ActiveSession.Peek(); sel != "sess_5c4aee24517e1363" {
 		t.Fatalf("expected highlighted ActiveSession signal sess_5c4aee24517e1363, got %q", sel)
+	}
+}
+
+func TestActiveUISinglePointerIdentityAcrossSessionSwitch(t *testing.T) {
+	s, pg := newUXTestShellAndPage(t)
+	dir := initTempGitRepoUX(t)
+	repo := BuildRepoEntry("demo", dir, nil, nil)
+	repo.Layout.Sessions = nil
+	repo.Layout.OpenChatSession("sess-a", "antigravity", dir, new("Alpha"))
+	repo.Layout.OpenChatSession("sess-b", "codex", dir, new("Beta"))
+
+	pg.Repos = []*RepoEntry{repo}
+	pg.ActiveRepoID = repo.ID
+	repo.Layout.Activate("sess-a")
+	pg.restoreSessionUILocked(SessionKey("sess-a"), "antigravity")
+
+	ptrA := pg.activeUI()
+	if ptrA != pg.SessionUI[SessionKey("sess-a")] {
+		t.Fatalf("expected activeUI() to return canonical SessionUI[sess-a] pointer")
+	}
+	ptrA.DiffMode = design.DiffSplit
+	ptrA.ExpandedTreeDirs["internal"] = true
+	ptrA.ChatExpandedKeys["tool:1"] = true
+	ptrA.TaskHudOpen = true
+	ptrA.SwarmOpen = true
+	ptrA.ActiveModel = "gemini-2.5-pro"
+
+	if !pg.cycleActiveRepoSession(s, 1) {
+		t.Fatalf("expected switch to sess-b")
+	}
+	ptrB := pg.activeUI()
+	if ptrB != pg.SessionUI[SessionKey("sess-b")] || ptrB == ptrA {
+		t.Fatalf("expected distinct canonical SessionUI[sess-b] pointer")
+	}
+	if ptrB.DiffMode != design.DiffUnified || ptrB.ExpandedTreeDirs["internal"] || ptrB.ChatExpandedKeys["tool:1"] || ptrB.TaskHudOpen || ptrB.SwarmOpen || ptrB.ActiveModel == "gemini-2.5-pro" {
+		t.Fatalf("unexpected cross-session state bleed into sess-b: %+v", ptrB)
+	}
+
+	if !pg.cycleActiveRepoSession(s, -1) {
+		t.Fatalf("expected switch back to sess-a")
+	}
+	if got := pg.activeUI(); got != ptrA {
+		t.Fatalf("expected zero-copy pointer identity on return to sess-a (want %p, got %p)", ptrA, got)
+	}
+	if !ptrA.ExpandedTreeDirs["internal"] || !ptrA.ChatExpandedKeys["tool:1"] || !ptrA.TaskHudOpen || !ptrA.SwarmOpen || ptrA.ActiveModel != "gemini-2.5-pro" {
+		t.Fatalf("expected sess-a state preserved intact on same pointer: %+v", ptrA)
 	}
 }

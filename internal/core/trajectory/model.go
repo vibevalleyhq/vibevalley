@@ -2,7 +2,6 @@ package trajectory
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
@@ -140,7 +139,7 @@ func (i ChatFeedItem) MarshalJSON() ([]byte, error) {
 		}{i.Kind, i.Step})
 	case ChatFeedItemKindActivity:
 		if i.Activity == nil {
-			return nil, errors.New("ChatFeedItem(activity): nil")
+			return nil, fmt.Errorf("ChatFeedItem(activity): nil")
 		}
 		return json.Marshal(struct {
 			Kind     ChatFeedItemKind `json:"kind"`
@@ -151,7 +150,7 @@ func (i ChatFeedItem) MarshalJSON() ([]byte, error) {
 		}{i.Kind, i.Activity.Key, protocol.NonNilSlice(i.Activity.Steps), i.Activity.Summary, i.Activity.Trailing})
 	case ChatFeedItemKindSubagent:
 		if i.Subagent == nil {
-			return nil, errors.New("ChatFeedItem(subagent): nil")
+			return nil, fmt.Errorf("ChatFeedItem(subagent): nil")
 		}
 		return json.Marshal(struct {
 			Kind       ChatFeedItemKind      `json:"kind"`
@@ -361,7 +360,7 @@ func (p ToolPreview) MarshalJSON() ([]byte, error) {
 		}{p.Kind, p.Edit})
 	case ToolPreviewKindCommand:
 		if p.Command == nil {
-			return nil, errors.New("ToolPreview(command): nil")
+			return nil, fmt.Errorf("ToolPreview(command): nil")
 		}
 		cp := *p.Command
 		cp.Output = protocol.NonNilSlice(cp.Output)
@@ -381,7 +380,7 @@ func (p ToolPreview) MarshalJSON() ([]byte, error) {
 		}{p.Kind, p.Read})
 	case ToolPreviewKindFields:
 		if p.Fields == nil {
-			return nil, errors.New("ToolPreview(fields): nil")
+			return nil, fmt.Errorf("ToolPreview(fields): nil")
 		}
 		return json.Marshal(struct {
 			Kind   ToolPreviewKind `json:"kind"`
@@ -399,7 +398,7 @@ func (p ToolPreview) MarshalJSON() ([]byte, error) {
 		}{p.Kind, p.Web})
 	case ToolPreviewKindMcp:
 		if p.Mcp == nil {
-			return nil, errors.New("ToolPreview(mcp): nil")
+			return nil, fmt.Errorf("ToolPreview(mcp): nil")
 		}
 		cp := *p.Mcp
 		cp.Fields = protocol.NonNilSlice(cp.Fields)

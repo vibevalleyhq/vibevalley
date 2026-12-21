@@ -29,16 +29,16 @@ func (f *fakeInProc) SubscribeSlices(onUpdate func(protocol.SliceMask, protocol.
 	return func() { f.cb = nil }
 }
 
-func TestEmbeddedBridgeZeroCopyAndOptimisticSettlement(t *testing.T) {
+func TestEmbeddedBridgeZeroCopySliceUpdates(t *testing.T) {
 	var wakes atomic.Int32
-	b := bridge.NewBridge(func() { wakes.Add(1) })
+	b := bridge.NewBridge(func(protocol.SliceMask) { wakes.Add(1) })
 	defer b.Close()
 
 	inproc := &fakeInProc{
 		bundle: protocol.SliceBundle{
 			Board: protocol.BoardSlice{Seq: 10},
 		},
-		reply: bridge.CallReply{Seq: 12, Payload: json.RawMessage(`{"ok":true}`)},
+		reply: bridge.CallReply{Seq: 12, Payload: json.RawMessage(`{"ok":true,"version":"1.0"}`)},
 	}
 	if err := b.AttachEmbedded(inproc); err != nil {
 		t.Fatalf("AttachEmbedded: %v", err)
@@ -47,24 +47,14 @@ func TestEmbeddedBridgeZeroCopyAndOptimisticSettlement(t *testing.T) {
 		t.Fatalf("unexpected mode/seq: %v / %d", b.Mode(), b.Board().Seq)
 	}
 
-	// Optimistic write gets reply.Seq=12 while board slice is still at 10 -> stays pending!
-	if _, err := b.CallOptimistic(context.Background(), protocol.SliceKindBoard, "req-1", "Move issue", "issue/update", nil); err != nil {
-		t.Fatalf("CallOptimistic: %v", err)
-	}
-	if !b.Optimistic().HasPending("req-1") {
-		t.Fatalf("expected optimistic intent req-1 to stay pending until slice.Seq >= 12")
+	health, err := b.Call(context.Background(), protocol.OpServerHealthGet, protocol.NoInput{})
+	if err != nil || !health.Ok || health.Version != "1.0" {
+		t.Fatalf("Bridge.Call failed: health=%+v err=%v", health, err)
 	}
 
-	// Slice advances to 11 -> still pending.
-	inproc.cb(protocol.SliceMaskBoard, protocol.SliceBundle{Board: protocol.BoardSlice{Seq: 11}})
-	if !b.Optimistic().HasPending("req-1") {
-		t.Fatalf("expected req-1 still pending at seq 11")
-	}
-
-	// Slice reaches 12 -> settled!
 	inproc.cb(protocol.SliceMaskBoard, protocol.SliceBundle{Board: protocol.BoardSlice{Seq: 12}})
-	if b.Optimistic().HasPending("req-1") {
-		t.Fatalf("expected req-1 settled once board slice reached seq 12")
+	if b.Board().Seq != 12 {
+		t.Fatalf("expected board slice seq 12, got %d", b.Board().Seq)
 	}
 	if wakes.Load() == 0 {
 		t.Fatalf("expected UI wake notifications")
@@ -81,7 +71,7 @@ func TestRemoteBridgeHTTPAndSSELastEventID(t *testing.T) {
 			_, _ = w.Write([]byte(`{"seq":5}`))
 			return
 		}
-		if r.URL.Path == "/api/v1/events" {
+		if r.URL.Path == "/api/v1/live" {
 			w.Header().Set("Content-Type", "text/event-stream")
 			_, _ = w.Write([]byte("id: 7\nevent: slice:board\ndata: {\"seq\":7}\n\n"))
 			if fl, ok := w.(http.Flusher); ok {
@@ -108,7 +98,7 @@ func TestRemoteBridgeHTTPAndSSELastEventID(t *testing.T) {
 	if b.Mode() != bridge.ModeRemote {
 		t.Fatalf("expected ModeRemote")
 	}
-	reply, err := b.Call(ctx, "health", nil)
+	reply, err := b.CallRaw(ctx, "health", nil)
 	if err != nil || reply.Seq != 8 {
 		t.Fatalf("remote Call failed: reply=%+v err=%v", reply, err)
 	}

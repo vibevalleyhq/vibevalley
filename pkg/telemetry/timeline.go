@@ -184,13 +184,6 @@ func (t *Timeline) EventCount() int {
 	return len(t.events)
 }
 
-// Clear drops all buffered events.
-func (t *Timeline) Clear() {
-	t.mu.Lock()
-	t.events = t.events[:0]
-	t.mu.Unlock()
-}
-
 type perfettoEnvelope struct {
 	TraceEvents []traceEvent `json:"traceEvents"`
 }
@@ -217,11 +210,6 @@ func (t *Timeline) ToPerfettoJSON() []byte {
 		return []byte(`{"traceEvents":[]}`)
 	}
 	return raw
-}
-
-// WritePerfettoFile atomically writes Perfetto JSON to path.
-func (t *Timeline) WritePerfettoFile(path string) error {
-	return core.WriteAtomic(path, t.ToPerfettoJSON())
 }
 
 func encodeRedactedAttrs(attrs []slog.Attr) json.RawMessage {

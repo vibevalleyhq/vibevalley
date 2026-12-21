@@ -392,7 +392,7 @@ func (h *OarMcpHandler) CallTool(ctx context.Context, _ *mcp.RequestContext, nam
 		return mcp.StructuredToolResult(ag.Info(), false), nil
 
 	default:
-		return mcp.ErrorToolResult("unknown tool: " + name), nil
+		return mcp.ErrorToolResult(fmt.Sprintf("unknown tool: %s", name)), nil
 	}
 }
 
@@ -458,7 +458,7 @@ func ServeOarMcpStdio(ctx context.Context, in io.Reader, out io.Writer, handler 
 
 	scanner := bufio.NewScanner(in)
 	scanner.Buffer(make([]byte, 0, 64*1024), 16*1024*1024)
-	reqCtx := &mcp.RequestContext{ProtocolVersion: mcp.ProtocolLegacy}
+	reqCtx := &mcp.RequestContext{ProtocolVersion: mcp.ProtocolStateless}
 
 	for scanner.Scan() {
 		if ctx.Err() != nil {

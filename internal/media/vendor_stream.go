@@ -8,8 +8,6 @@ import (
 	"io"
 	"strings"
 	"time"
-
-	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
 
 // sseEvent represents a decoded Server-Sent Event.
@@ -371,4 +369,14 @@ func (m Moss) TranscriptionStream(ctx context.Context, key string, body MossBody
 	})
 }
 
-func utf16Len(s string) int { return kitcore.UTF16Len(s) }
+func utf16Len(s string) int {
+	n := 0
+	for _, r := range s {
+		if r >= 0x10000 {
+			n += 2
+		} else {
+			n++
+		}
+	}
+	return n
+}

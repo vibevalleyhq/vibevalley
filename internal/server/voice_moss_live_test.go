@@ -11,31 +11,60 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	mediavoice "vibevalley.dev/vibevalley/internal/media/voice"
+	"vibevalley.dev/vibevalley/internal/media"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/server/servertest"
 	"vibevalley.dev/vibevalley/pkg/computer"
 	"vibevalley.dev/vibevalley/pkg/voiceio"
 )
 
-type pacedLoopbackBackend struct {
-	*voiceio.LoopbackBackend
+type noopVoiceAudioLease struct{}
+
+func (noopVoiceAudioLease) Release() {}
+
+type stubVoiceAudioHost struct {
+	mu        sync.Mutex
+	completed uint64
 }
 
-func (b *pacedLoopbackBackend) CaptureRead(dst []byte) (int, error) {
-	time.Sleep(20 * time.Millisecond)
-	n := min(len(dst), 640)
-	clear(dst[:n])
-	return n, nil
+func (s *stubVoiceAudioHost) ReserveOutput() (media.AudioLease, error) {
+	return noopVoiceAudioLease{}, nil
 }
+func (s *stubVoiceAudioHost) ReserveCapture() (media.AudioLease, error) {
+	return noopVoiceAudioLease{}, nil
+}
+func (s *stubVoiceAudioHost) ReserveForCall() (media.AudioLease, error) {
+	return noopVoiceAudioLease{}, nil
+}
+func (s *stubVoiceAudioHost) OutputReserved() bool                    { return false }
+func (s *stubVoiceAudioHost) CaptureReserved() bool                   { return false }
+func (s *stubVoiceAudioHost) StartPCM(voiceio.PcmFormat) error        { return nil }
+func (s *stubVoiceAudioHost) StartCallDuplex(voiceio.PcmFormat) error { return nil }
+func (s *stubVoiceAudioHost) AppendBytes(pcm []byte) error {
+	s.mu.Lock()
+	s.completed += uint64(len(pcm) / 2)
+	s.mu.Unlock()
+	return nil
+}
+func (s *stubVoiceAudioHost) QueuedSeconds() float64 { return 0 }
+func (s *stubVoiceAudioHost) CompletedFrames() uint64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.completed
+}
+func (s *stubVoiceAudioHost) StopOutput()         {}
+func (s *stubVoiceAudioHost) CaptureStart() error { return nil }
+func (s *stubVoiceAudioHost) CaptureRead() ([]byte, error) {
+	time.Sleep(20 * time.Millisecond)
+	return make([]byte, 640), nil
+}
+func (s *stubVoiceAudioHost) CaptureStop() {}
 
 func TestMossLiveDualBrainFastToolsImageCaptureDelegationAndEmergencyStop(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 
-	mediavoice.InstallAudioHost(mediavoice.NewEngineAudioHost(voiceio.NewEngine(&pacedLoopbackBackend{
-		LoopbackBackend: voiceio.NewLoopbackBackend(),
-	})))
+	media.InstallAudioHost(&stubVoiceAudioHost{})
 
 	var (
 		receivedMu         sync.Mutex
@@ -110,8 +139,7 @@ func TestMossLiveDualBrainFastToolsImageCaptureDelegationAndEmergencyStop(t *tes
 			case "conversation.item.create":
 				item, _ := m["item"].(map[string]any)
 				itemType, _ := item["type"].(string)
-				switch itemType {
-				case "message":
+				if itemType == "message" {
 					rawBytes, _ := json.Marshal(item)
 					if strings.Contains(string(rawBytes), `"input_image"`) {
 						receivedMu.Lock()
@@ -119,14 +147,13 @@ func TestMossLiveDualBrainFastToolsImageCaptureDelegationAndEmergencyStop(t *tes
 						receivedMu.Unlock()
 					}
 					_ = conn.Write(r.Context(), websocket.MessageText, []byte(`{"action":"conversation.item.created","data":{"item":{"id":"vv_cap_1","type":"message"}}}`))
-				case "function_call_output":
+				} else if itemType == "function_call_output" {
 					cid, _ := item["call_id"].(string)
 					outStr, _ := item["output"].(string)
 					receivedMu.Lock()
-					switch cid {
-					case "c-ctx":
+					if cid == "c-ctx" {
 						gotScreenCtxOutput = outStr
-					case "c-stop":
+					} else if cid == "c-stop" {
 						gotStopToolOutput = outStr
 					}
 					receivedMu.Unlock()
@@ -204,8 +231,8 @@ func TestMossLiveDualBrainFastToolsImageCaptureDelegationAndEmergencyStop(t *tes
 
 	// Configure loopback MOSS provider connection via provider.update.
 	fakeKey := "sk-loopback-test"
-	prevProv := callServerTyped[protocol.ProviderStatus](t, app, protocol.EndpointProviderGet, nil)
-	_ = callServerTyped[protocol.ProviderStatus](t, app, protocol.EndpointProviderUpdate, protocol.ProviderUpdate{
+	prevProv := callServerTyped[protocol.ProviderStatus](t, app, protocol.OpProviderGet.ID(), nil)
+	_ = callServerTyped[protocol.ProviderStatus](t, app, protocol.OpProviderUpdate.ID(), protocol.ProviderUpdate{
 		Revision: prevProv.Revision,
 		Providers: []protocol.ProviderItemUpdate{{
 			Id:      "moss",
@@ -222,7 +249,7 @@ func TestMossLiveDualBrainFastToolsImageCaptureDelegationAndEmergencyStop(t *tes
 	})
 
 	// Start full-duplex call with whiteboard context!
-	startSt := callServerTyped[protocol.VoiceCallStatus](t, app, protocol.EndpointVoiceCallStart, protocol.VoiceCallStartInput{
+	startSt := callServerTyped[protocol.VoiceCallStatus](t, app, protocol.OpVoiceCallStart.ID(), protocol.VoiceCallStartInput{
 		AgentId: "orchestrator",
 		Context: "白板：MOSS Live 架构评审",
 	})
@@ -267,11 +294,11 @@ func TestMossLiveDualBrainFastToolsImageCaptureDelegationAndEmergencyStop(t *tes
 	}
 
 	// Mute and then cleanly stop call -> verify session.close sent!
-	muteSt := callServerTyped[protocol.VoiceCallStatus](t, app, protocol.EndpointVoiceCallMute, protocol.VoiceCallMuteInput{Muted: true})
+	muteSt := callServerTyped[protocol.VoiceCallStatus](t, app, protocol.OpVoiceCallMute.ID(), protocol.VoiceCallMuteInput{Muted: true})
 	if !muteSt.Muted {
 		t.Fatalf("expected muted=true, got %+v", muteSt)
 	}
-	stopSt := callServerTyped[protocol.VoiceCallStatus](t, app, protocol.EndpointVoiceCallStop, protocol.VoiceCallStopInput{Reason: "user hangup"})
+	stopSt := callServerTyped[protocol.VoiceCallStatus](t, app, protocol.OpVoiceCallStop.ID(), protocol.VoiceCallStopInput{Reason: "user hangup"})
 	if stopSt.State != protocol.CallStateIdle {
 		t.Fatalf("expected idle state after stop, got %+v", stopSt)
 	}

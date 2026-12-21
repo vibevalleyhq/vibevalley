@@ -148,7 +148,8 @@ func TestUpdaterResumableRangeSHA512AndStage(t *testing.T) {
 	}
 
 	var rangeSeen bool
-	var srv *httptest.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/release.json":
 			_ = json.NewEncoder(w).Encode(updater.ReleaseManifest{

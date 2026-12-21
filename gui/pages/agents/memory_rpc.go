@@ -2,22 +2,19 @@ package agents
 
 import (
 	"fmt"
-	"slices"
+	"sort"
 	"strings"
-	"sync"
 	"time"
 
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
-	"vibevalley.dev/vibevalley/internal/client/bridge"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
 const memoryScopeEverywhere = "*"
 
 type agentMemoryState struct {
-	mu                   sync.Mutex
 	agentID              string
 	loaded               bool
 	loading              bool
@@ -68,12 +65,11 @@ func (st *Page) MemoryNoteInput() *myui.Signal[string] { return st.memState().no
 // MemoryNoteRepoInput returns the add-memory scope/repo signal for tests and callers.
 func (st *Page) MemoryNoteRepoInput() *myui.Signal[string] { return st.memState().noteRepo }
 
-func ensureAgentMemoryLoaded(s *shell.Shell, st *Page, agentID string, force, fromRender bool) {
+func ensureAgentMemoryLoaded(s *state.App, st *Page, agentID string, force, fromRender bool) {
 	if s == nil || s.Bridge == nil || agentID == "" {
 		return
 	}
 	m := st.memState()
-	m.mu.Lock()
 	if m.agentID != agentID {
 		m.agentID = agentID
 		m.loaded = false
@@ -91,18 +87,14 @@ func ensureAgentMemoryLoaded(s *shell.Shell, st *Page, agentID string, force, fr
 		m.createErr = ""
 	}
 	if (m.loaded && !force) || m.loading {
-		m.mu.Unlock()
 		return
 	}
 	m.loading = true
 	m.listErr = ""
-	m.mu.Unlock()
 
 	inSyncCall := true
-	shell.RequestServer(s, "memory-list-"+agentID, 10*time.Second, protocol.EndpointMemoryList, protocol.MemoryListInput{Agent: agentID}, func(res protocol.MemoryList, err error) {
-		m.mu.Lock()
+	s.CallOp("agents-memory-list-"+agentID, 10*time.Second, protocol.OpMemoryList, protocol.MemoryListInput{Agent: agentID}, func(res protocol.MemoryList, err error) {
 		if m.agentID != agentID {
-			m.mu.Unlock()
 			return
 		}
 		m.loading = false
@@ -114,21 +106,19 @@ func ensureAgentMemoryLoaded(s *shell.Shell, st *Page, agentID string, force, fr
 			m.sources = res.Sources
 			m.listErr = ""
 		}
-		m.mu.Unlock()
 		if !fromRender || !inSyncCall {
-			s.MarkDirty()
+			st.bump(s)
 		}
 	})
 	inSyncCall = false
 }
 
-func runAgentMemoryQuery(s *shell.Shell, st *Page, agentID string) {
+func runAgentMemoryQuery(s *state.App, st *Page, agentID string) {
 	if s == nil || s.Bridge == nil || agentID == "" {
 		return
 	}
 	m := st.memState()
 	q := strings.TrimSpace(m.queryInput.Peek())
-	m.mu.Lock()
 	mode := m.queryMode
 	if mode == "" {
 		mode = "search"
@@ -136,7 +126,6 @@ func runAgentMemoryQuery(s *shell.Shell, st *Page, agentID string) {
 	scope := m.scopeFilter
 	m.queryBusy = true
 	m.queryErr = ""
-	m.mu.Unlock()
 
 	var repoPtr *string
 	if scope != "" && scope != memoryScopeEverywhere {
@@ -151,8 +140,7 @@ func runAgentMemoryQuery(s *shell.Shell, st *Page, agentID string) {
 
 	if mode == "recall" {
 		req := protocol.MemoryRecallInput{Agent: agentID, Repo: repoPtr, Text: textPtr}
-		shell.RequestServer(s, "memory-recall-"+agentID, 10*time.Second, protocol.EndpointMemoryRecall, req, func(res protocol.RecallPreview, err error) {
-			m.mu.Lock()
+		s.CallOp("agents-memory-recall-"+agentID, 10*time.Second, protocol.OpMemoryRecall, req, func(res protocol.RecallPreview, err error) {
 			m.queryBusy = false
 			if err != nil {
 				m.queryErr = err.Error()
@@ -162,16 +150,14 @@ func runAgentMemoryQuery(s *shell.Shell, st *Page, agentID string) {
 				m.recallResult = &r
 				m.searchResult = nil
 			}
-			m.mu.Unlock()
-			s.MarkDirty()
+			st.bump(s)
 		})
 		return
 	}
 
 	ag := agentID
 	req := protocol.MemorySearchInput{Agent: &ag, Repo: repoPtr, Text: textPtr}
-	shell.RequestServer(s, "memory-search-"+agentID, 10*time.Second, protocol.EndpointMemorySearch, req, func(res protocol.MemorySearch, err error) {
-		m.mu.Lock()
+	s.CallOp("agents-memory-search-"+agentID, 10*time.Second, protocol.OpMemorySearch, req, func(res protocol.MemorySearch, err error) {
 		m.queryBusy = false
 		if err != nil {
 			m.queryErr = err.Error()
@@ -181,12 +167,11 @@ func runAgentMemoryQuery(s *shell.Shell, st *Page, agentID string) {
 			m.searchResult = &r
 			m.recallResult = nil
 		}
-		m.mu.Unlock()
-		s.MarkDirty()
+		st.bump(s)
 	})
 }
 
-func createAgentMemory(s *shell.Shell, st *Page, agentID string) {
+func createAgentMemory(s *state.App, st *Page, agentID string) {
 	if s == nil || s.Bridge == nil || agentID == "" {
 		return
 	}
@@ -196,9 +181,7 @@ func createAgentMemory(s *shell.Shell, st *Page, agentID string) {
 		return
 	}
 	repo := strings.TrimSpace(m.noteRepo.Peek())
-	m.mu.Lock()
 	if m.createBusy {
-		m.mu.Unlock()
 		return
 	}
 	kind := m.noteKind
@@ -207,7 +190,6 @@ func createAgentMemory(s *shell.Shell, st *Page, agentID string) {
 	}
 	m.createBusy = true
 	m.createErr = ""
-	m.mu.Unlock()
 
 	req := protocol.MemoryCreateInput{
 		Agent: agentID,
@@ -218,41 +200,35 @@ func createAgentMemory(s *shell.Shell, st *Page, agentID string) {
 		req.Repo = &repo
 	}
 
-	shell.RequestServer(s, "memory-create-"+agentID, 10*time.Second, protocol.EndpointMemoryCreate, req, func(created protocol.Memory, err error) {
-		m.mu.Lock()
+	s.CallOp("agents-memory-create-"+agentID, 10*time.Second, protocol.OpMemoryCreate, req, func(created protocol.Memory, err error) {
 		m.createBusy = false
 		if err != nil {
 			m.createErr = err.Error()
-			m.mu.Unlock()
-			s.MarkDirty()
+			st.bump(s)
 			return
 		}
 		if created.Id != "" {
 			m.memories = append([]protocol.Memory{created}, m.memories...)
 		}
 		m.createErr = ""
-		m.mu.Unlock()
 		m.noteText.Set("")
 		ensureAgentMemoryLoaded(s, st, agentID, true, false)
-		s.MarkDirty()
+		st.bump(s)
 	})
 }
 
-func previewDeleteAgentMemory(s *shell.Shell, st *Page, agentID, memID string) {
+func previewDeleteAgentMemory(s *state.App, st *Page, agentID, memID string) {
 	if s == nil || s.Bridge == nil || agentID == "" || memID == "" {
 		return
 	}
 	m := st.memState()
-	m.mu.Lock()
 	m.confirmDeleteID = memID
 	m.confirmDeletePreview = nil
 	m.deleteErr = ""
 	m.deleteBusy = true
-	m.mu.Unlock()
 
 	req := protocol.MemoryDeleteInput{Agent: agentID, Memory: memID}
-	shell.RequestServer(s, "memory-preview-delete-"+memID, 10*time.Second, protocol.EndpointMemoryPreviewDelete, req, func(prev protocol.Preview, err error) {
-		m.mu.Lock()
+	s.CallOp("agents-memory-preview-delete-"+memID, 10*time.Second, protocol.OpMemoryPreviewDelete, req, func(prev protocol.Preview, err error) {
 		m.deleteBusy = false
 		if err != nil {
 			m.deleteErr = err.Error()
@@ -260,29 +236,24 @@ func previewDeleteAgentMemory(s *shell.Shell, st *Page, agentID, memID string) {
 			p := prev
 			m.confirmDeletePreview = &p
 		}
-		m.mu.Unlock()
-		s.MarkDirty()
+		st.bump(s)
 	})
 }
 
-func confirmDeleteAgentMemory(s *shell.Shell, st *Page, agentID, memID string) {
+func confirmDeleteAgentMemory(s *state.App, st *Page, agentID, memID string) {
 	if s == nil || s.Bridge == nil || agentID == "" || memID == "" {
 		return
 	}
 	m := st.memState()
-	m.mu.Lock()
 	m.deleteBusy = true
 	m.deleteErr = ""
-	m.mu.Unlock()
 
 	req := protocol.MemoryDeleteInput{Agent: agentID, Memory: memID}
-	s.RunServerAction("memory-delete-"+memID, 10*time.Second, protocol.EndpointMemoryDelete.Op(), req, func(_ bridge.CallReply, err error) {
-		m.mu.Lock()
+	s.CallOpVoid("agents-memory-delete-"+memID, 10*time.Second, protocol.OpMemoryDelete, req, func(err error) {
 		m.deleteBusy = false
 		if err != nil {
 			m.deleteErr = err.Error()
-			m.mu.Unlock()
-			s.MarkDirty()
+			st.bump(s)
 			return
 		}
 		filtered := make([]protocol.Memory, 0, len(m.memories))
@@ -295,8 +266,7 @@ func confirmDeleteAgentMemory(s *shell.Shell, st *Page, agentID, memID string) {
 		m.confirmDeleteID = ""
 		m.confirmDeletePreview = nil
 		m.deleteErr = ""
-		m.mu.Unlock()
-		s.MarkDirty()
+		st.bump(s)
 	})
 }
 
@@ -311,7 +281,7 @@ func collectMemoryRepos(memories []protocol.Memory) []string {
 			}
 		}
 	}
-	slices.Sort(repos)
+	sort.Strings(repos)
 	return repos
 }
 
@@ -360,22 +330,8 @@ func formatMemoryRecallCounter(recalled int64, recalledAt *int64, zh bool) strin
 		return design.PickLocale(zh, "从未召回", "never recalled")
 	}
 	if recalledAt != nil && *recalledAt > 0 {
-		ago := formatRelativeMillis(*recalledAt, time.Now().UnixMilli(), zh)
+		ago := design.FormatRelativeTime(*recalledAt, time.Now().UnixMilli(), design.RelativeTimeOptions{Zh: zh})
 		return fmt.Sprintf(design.PickLocale(zh, "已召回 %d 次 · 最近 %s", "recalled %d times · last %s"), recalled, ago)
 	}
 	return fmt.Sprintf(design.PickLocale(zh, "已召回 %d 次", "recalled %d times"), recalled)
-}
-
-func formatRelativeMillis(atMs, nowMs int64, zh bool) string {
-	secs := max(nowMs-atMs, 0) / 1000
-	switch {
-	case secs < 60:
-		return design.PickLocale(zh, "刚刚", "just now")
-	case secs < 3600:
-		return fmt.Sprintf(design.PickLocale(zh, "%d 分钟前", "%dm ago"), secs/60)
-	case secs < 86400:
-		return fmt.Sprintf(design.PickLocale(zh, "%d 小时前", "%dh ago"), secs/3600)
-	default:
-		return fmt.Sprintf(design.PickLocale(zh, "%d 天前", "%dd ago"), secs/86400)
-	}
 }

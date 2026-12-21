@@ -2,82 +2,82 @@ package dashboard
 
 import (
 	"fmt"
-	"strconv"
+	"slices"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 
 	"vibevalley.dev/vibevalley/locales"
 )
 
-func renderDashboardRetro(s *shell.Shell, p design.Palette, st *Page) {
-	board := s.Bridge.Board()
-	if board == nil {
-		board = &protocol.BoardSlice{}
-	}
-
-	st.mu.Lock()
-	win := st.retroWindow
-	if win == "" {
-		win = protocol.RetroWindowDays7
-	}
-	st.mu.Unlock()
-
-	report := st.ResolveRetroReport(s, board, win)
-
+func renderDashboardRetro(s *state.App, p design.Palette, st *Page, retroAsync *myui.Async[protocol.IssueRetroReport]) {
 	myui.Column().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Padding(20, 24, 32, 24)).Children(func() {
 		myui.Column().Label("dashboard-retro-view").Style(style.Width(style.Percent(100)), style.MaxWidth(1024), style.Gap(16)).Children(func() {
-			// Window Selector Bar
+			// Window Selector Bar (kept mounted across async loading/error states)
 			myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
 				design.Text(locales.DashboardDeliveryRetrospectiveCycleMetrics(), design.RoleHeading, p)
-				design.SegmentedControl([]design.SegmentedOption{
-					{ID: string(protocol.RetroWindowDays7), Label: locales.Dashboard7d(), TestLabel: "Retro 7d"},
-					{ID: string(protocol.RetroWindowDays14), Label: locales.Dashboard14d(), TestLabel: "Retro 14d"},
-					{ID: string(protocol.RetroWindowDays30), Label: locales.Dashboard30d(), TestLabel: "Retro 30d"},
-					{ID: string(protocol.RetroWindowAll), Label: locales.CommonAll(), TestLabel: "Retro All"},
-				}, string(win), func(next string) {
-					st.mu.Lock()
-					st.retroWindow = protocol.RetroWindow(next)
-					st.retro = nil
-					st.mu.Unlock()
-					s.MarkDirty()
-				}, p)
+				myui.Dynamic(func() {
+					win := st.ensureRetroWindowSig().Get()
+					if win == "" {
+						win = protocol.RetroWindowDays7
+					}
+					winOpts := []design.SegmentedOption{
+						{ID: string(protocol.RetroWindowDays7), Label: locales.Dashboard7d(), TestLabel: "Retro 7d"},
+						{ID: string(protocol.RetroWindowDays14), Label: locales.Dashboard14d(), TestLabel: "Retro 14d"},
+						{ID: string(protocol.RetroWindowDays30), Label: locales.Dashboard30d(), TestLabel: "Retro 30d"},
+						{ID: string(protocol.RetroWindowAll), Label: locales.CommonAll(), TestLabel: "Retro All"},
+					}
+					winSel := myui.NewSignal(max(0, slices.IndexFunc(winOpts, func(o design.SegmentedOption) bool { return o.ID == string(win) })))
+					design.Segmented(winSel, winOpts, false, p).OnChange(func() {
+						st.ensureRetroWindowSig().Set(protocol.RetroWindow(winOpts[winSel.Peek()].ID))
+						st.retro = nil
+						s.Invalidate()
+					})
+				})
 			})
 
-			// 4 Retro KPIs
-			compRate := "—"
-			if report.CompletionRatePct != nil {
-				compRate = fmt.Sprintf("%.1f%%", report.CompletionRatePct.Get())
-			}
-			cycleText := "—"
-			if report.CycleTime.MedianMs != nil {
-				cycleText = formatDurationCompact(*report.CycleTime.MedianMs, s)
-			}
-			reworkRate := "—"
-			if report.ReworkRatePct != nil {
-				reworkRate = fmt.Sprintf("%.1f%%", report.ReworkRatePct.Get())
-			}
-
-			myui.Row().Style(style.Width(style.Percent(100)), style.Gap(12)).Children(func() {
-				renderDashboardKpiCard("retro-kpi-completed", "check", locales.DashboardCompleted(), strconv.FormatInt(report.CompletedCount, 10), "ok", false, nil, p)
-				renderDashboardKpiCard("retro-kpi-rate", "issues", locales.DashboardCompletionRate(), compRate, "", false, nil, p)
-				renderDashboardKpiCard("retro-kpi-cycle", "clock", locales.DashboardMedianCycleTime(), cycleText, "", false, nil, p)
-				renderDashboardKpiCard("retro-kpi-rework", "retry", locales.DashboardReworkRate(), reworkRate, "", report.ReworkIssueCount > 0, nil, p)
-			})
-
-			// Breakdown by Repo & Agent
-			myui.Row().Style(style.Width(style.Percent(100)), style.Gap(16), style.Align(style.Start)).Children(func() {
-				renderRetroBreakdownCard(s, p, locales.DashboardByRepository(), report.ByRepo, locales.DashboardNoRepo())
-				renderRetroBreakdownCard(s, p, locales.DashboardByTeammate(), report.ByAgent, locales.DashboardUnassigned())
+			renderDashboardAsyncSection(s, p, "retro", retroAsync, func(report protocol.IssueRetroReport) {
+				renderDashboardRetroBody(s, p, report)
 			})
 		})
 	})
 }
 
-func renderRetroBreakdownCard(s *shell.Shell, p design.Palette, title string, buckets []protocol.RetroBreakdownBucket, emptyKeyLabel string) {
+func renderDashboardRetroBody(s *state.App, p design.Palette, report protocol.IssueRetroReport) {
+	// 4 Retro KPIs
+	compRate := "—"
+	if report.CompletionRatePct != nil {
+		compRate = fmt.Sprintf("%.1f%%", report.CompletionRatePct.Get())
+	}
+	cycleText := "—"
+	if report.CycleTime.MedianMs != nil {
+		cycleText = formatDurationCompact(*report.CycleTime.MedianMs, s)
+	}
+	reworkRate := "—"
+	if report.ReworkRatePct != nil {
+		reworkRate = fmt.Sprintf("%.1f%%", report.ReworkRatePct.Get())
+	}
+
+	myui.Column().Label("dashboard-retro-body").Style(style.Width(style.Percent(100)), style.Gap(16)).Children(func() {
+		myui.Row().Style(style.Width(style.Percent(100)), style.Gap(12)).Children(func() {
+			renderDashboardKpiCard("retro-kpi-completed", "check", locales.DashboardCompleted(), fmt.Sprintf("%d", report.CompletedCount), "ok", false, nil, p)
+			renderDashboardKpiCard("retro-kpi-rate", "issues", locales.DashboardCompletionRate(), compRate, "", false, nil, p)
+			renderDashboardKpiCard("retro-kpi-cycle", "clock", locales.DashboardMedianCycleTime(), cycleText, "", false, nil, p)
+			renderDashboardKpiCard("retro-kpi-rework", "retry", locales.DashboardReworkRate(), reworkRate, "", report.ReworkIssueCount > 0, nil, p)
+		})
+
+		// Breakdown by Repo & Agent
+		myui.Row().Style(style.Width(style.Percent(100)), style.Gap(16), style.Align(style.Start)).Children(func() {
+			renderRetroBreakdownCard(s, p, locales.DashboardByRepository(), report.ByRepo, locales.DashboardNoRepo())
+			renderRetroBreakdownCard(s, p, locales.DashboardByTeammate(), report.ByAgent, locales.DashboardUnassigned())
+		})
+	})
+}
+
+func renderRetroBreakdownCard(s *state.App, p design.Palette, title string, buckets []protocol.RetroBreakdownBucket, emptyKeyLabel string) {
 	myui.Column().Style(
 		style.Grow(1),
 		style.MinWidth(0),
@@ -96,7 +96,7 @@ func renderRetroBreakdownCard(s *shell.Shell, p design.Palette, title string, bu
 			style.BorderColor(p.Line),
 		).Children(func() {
 			design.Text(title, design.RoleMuted, p)
-			design.CountPill(strconv.Itoa(len(buckets)), false, p)
+			design.CountPill(fmt.Sprintf("%d", len(buckets)), false, p)
 		})
 		if len(buckets) == 0 {
 			myui.Box().Style(style.Padding(16)).Children(func() {

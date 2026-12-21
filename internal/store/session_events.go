@@ -16,101 +16,39 @@ type SessionEventBatch struct {
 	Events    []protocol.SessionEvent
 }
 
-func applySessionTelemetry(dst *protocol.SessionTelemetry, event *protocol.SessionEvent) bool {
-	touched := false
-	switch event.Type {
-	case protocol.SessionEventTypeLlmRetry:
-		dst.LlmRetries++
-		touched = true
-	case protocol.SessionEventTypeRunError:
-		dst.RunErrors++
-		touched = true
-	}
-	if tok := event.Tokens; tok != nil {
-		in := max(tok.Input, 0)
-		cr := max(tok.CacheRead, 0)
-		out := max(tok.Output, 0)
-		dst.InputTokens += in
-		dst.CacheReadTokens += cr
-		dst.OutputTokens += out
-		if tok.CacheWrite != nil && *tok.CacheWrite > 0 {
-			prev := int64(0)
-			if dst.CacheWriteTokens != nil {
-				prev = *dst.CacheWriteTokens
-			}
-			v := prev + *tok.CacheWrite
-			dst.CacheWriteTokens = &v
-		}
-		if tok.Reasoning != nil && *tok.Reasoning > 0 {
-			prev := int64(0)
-			if dst.ReasoningTokens != nil {
-				prev = *dst.ReasoningTokens
-			}
-			v := prev + *tok.Reasoning
-			dst.ReasoningTokens = &v
-		}
-		if tok.ContextUsed != nil && *tok.ContextUsed > 0 {
-			v := *tok.ContextUsed
-			dst.ContextUsed = &v
-		} else if fb := max(in, cr); fb > 0 {
-			v := fb
-			dst.ContextUsed = &v
-		}
-		if tok.ContextWindow != nil && *tok.ContextWindow > 0 {
-			v := *tok.ContextWindow
-			dst.ContextWindow = &v
-		}
-		touched = true
-	}
-	return touched
-}
-
-func foldSessionTelemetry(events []protocol.SessionEvent) *protocol.SessionTelemetry {
-	var dst protocol.SessionTelemetry
-	any := false
-	for i := range events {
-		if applySessionTelemetry(&dst, &events[i]) {
-			any = true
-		}
-	}
-	if !any {
-		return nil
-	}
-	return &dst
-}
-
 // AppendTurn checks the durable user event before allocating a sequence or
 // preparing a reply. The write transaction serializes senders across clients.
 // A nil session and nil error means this send was already accepted.
-func (s *SessionService) AppendTurn(ctx context.Context, id, sendKey string, prepare func(*protocol.Session, int64) ([]protocol.SessionEvent, error)) (*protocol.Session, error) {
-	session, _, err := db.RunTx(ctx, s.db.Pool(), func(tx *db.Tx) (*protocol.Session, error) {
+func (s *SessionRepo) AppendTurn(ctx context.Context, id, sendKey string, prepare func(*protocol.Session, int64) ([]protocol.SessionEvent, error)) (*protocol.Session, error) {
+	var session *protocol.Session
+	err := s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
 		sess, err := s.GetInTx(ctx, tx, id)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		if sess == nil {
-			return nil, errNotFound("session not found")
+			return errNotFound("session not found")
 		}
 		q := sqliteQ(tx)
 		if sendKey != "" {
 			seen, err := q.SessionHasSendKey(ctx, sqlitegen.SessionHasSendKeyParams{SessionID: id, SendKey: sendKey})
 			if err != nil {
-				return nil, wrapErr("session.has_send_key", err)
+				return wrapErr("session.has_send_key", err)
 			}
 			if seen {
-				return nil, nil
+				return nil
 			}
 		}
 		seq, err := q.SessionMaxEventSeq(ctx, id)
 		if err != nil {
-			return nil, wrapErr("session.max_event_seq", err)
+			return wrapErr("session.max_event_seq", err)
 		}
 		events, err := prepare(sess, seq+1)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		if len(events) == 0 || (events[0].Type != protocol.SessionEventTypeUserMessage && events[0].Type != protocol.SessionEventTypeSubagentReport) {
-			return nil, errCustom("session turn requires a user message or subagent report")
+			return errCustom("session turn requires a user message or subagent report")
 		}
 		if sendKey != "" {
 			events[0].SendKey = &sendKey
@@ -119,21 +57,25 @@ func (s *SessionService) AppendTurn(ctx context.Context, id, sendKey string, pre
 			ev.Seq = seq + 1 + int64(i)
 			payload, err := encodeJSONString(ev)
 			if err != nil {
-				return nil, wrapErr("session.append_turn.encode", err)
+				return wrapErr("session.append_turn.encode", err)
 			}
 			if err := q.SessionUpsertEvent(ctx, sqlitegen.SessionUpsertEventParams{
 				SessionID: id, Seq: ev.Seq, RunID: nullString(ev.Run),
 				EventType: sql.NullString{String: string(ev.Type), Valid: true}, Payload: payload,
 			}); err != nil {
-				return nil, wrapErr("session.append_turn", err)
+				return wrapErr("session.append_turn", err)
 			}
 		}
-		return sess, s.PutInTx(ctx, tx, sess, false)
+		if err := s.PutInTx(ctx, tx, sess, false); err != nil {
+			return err
+		}
+		session = sess
+		return nil
 	})
 	return session, err
 }
 
-func (s *SessionService) UpsertEventsBatch(ctx context.Context, writes []SessionEventBatch) error {
+func (s *SessionRepo) UpsertEventsBatch(ctx context.Context, writes []SessionEventBatch) error {
 	total := 0
 	for _, w := range writes {
 		total += len(w.Events)
@@ -174,34 +116,18 @@ func (s *SessionService) UpsertEventsBatch(ctx context.Context, writes []Session
 		}
 	}
 
-	_, _, err := db.RunTx(ctx, s.db.Pool(), func(tx *db.Tx) (struct{}, error) {
+	return s.db.WriteTx(ctx, protocol.SliceMaskSessions, nil, func(tx *db.Tx) error {
 		q := sqliteQ(tx)
 		for _, r := range rows {
 			if err := q.SessionUpsertEvent(ctx, r); err != nil {
-				return struct{}{}, wrapErr("session.upsert_events", err)
+				return wrapErr("session.upsert_events", err)
 			}
 		}
-		return struct{}{}, nil
+		return nil
 	})
-	if err != nil {
-		return err
-	}
-	s.db.notifyDirty(protocol.SliceMaskSessions)
-	if telDirty := telemetryDirtySessionIDs(writes); len(telDirty) > 0 {
-		s.telemetryCache.invalidateMany(telDirty)
-	}
-	return nil
 }
 
-func (s *SessionService) DeleteEvents(ctx context.Context, sessionID string) error {
-	if err := sqliteQ(s.db.writer()).SessionDeleteEvents(ctx, sessionID); err != nil {
-		return wrapErr("session.delete_events", err)
-	}
-	s.telemetryCache.invalidate(sessionID)
-	return nil
-}
-
-func (s *SessionService) MaxEventSeq(ctx context.Context, sessionID string) (int64, error) {
+func (s *SessionRepo) MaxEventSeq(ctx context.Context, sessionID string) (int64, error) {
 	maxSeq, err := sqliteQ(s.db.reader()).SessionMaxEventSeq(ctx, sessionID)
 	if err != nil {
 		return 0, wrapErr("session.max_event_seq", err)
@@ -224,7 +150,7 @@ func decodeSessionEventPayloads(payloads []string) ([]protocol.SessionEvent, err
 	return out, nil
 }
 
-func (s *SessionService) listEventsDesc(ctx context.Context, sessionID, runID string, beforeSeq *int64, limit int) ([]protocol.SessionEvent, error) {
+func (s *SessionRepo) listEventsDesc(ctx context.Context, sessionID, runID string, beforeSeq *int64, limit int) ([]protocol.SessionEvent, error) {
 	if limit <= 0 {
 		return nil, nil
 	}
@@ -263,15 +189,15 @@ func (s *SessionService) listEventsDesc(ctx context.Context, sessionID, runID st
 	return events, nil
 }
 
-func (s *SessionService) ListEventsTail(ctx context.Context, sessionID, runID string, limit int) ([]protocol.SessionEvent, error) {
+func (s *SessionRepo) ListEventsTail(ctx context.Context, sessionID, runID string, limit int) ([]protocol.SessionEvent, error) {
 	return s.listEventsDesc(ctx, sessionID, runID, nil, limit)
 }
 
-func (s *SessionService) ListEventsBefore(ctx context.Context, sessionID, runID string, beforeSeq int64, limit int) ([]protocol.SessionEvent, error) {
+func (s *SessionRepo) ListEventsBefore(ctx context.Context, sessionID, runID string, beforeSeq int64, limit int) ([]protocol.SessionEvent, error) {
 	return s.listEventsDesc(ctx, sessionID, runID, &beforeSeq, limit)
 }
 
-func (s *SessionService) ListEventsAfter(ctx context.Context, sessionID, runID string, afterSeq int64, limit int) ([]protocol.SessionEvent, error) {
+func (s *SessionRepo) ListEventsAfter(ctx context.Context, sessionID, runID string, afterSeq int64, limit int) ([]protocol.SessionEvent, error) {
 	if limit <= 0 {
 		return nil, nil
 	}
@@ -298,7 +224,7 @@ func (s *SessionService) ListEventsAfter(ctx context.Context, sessionID, runID s
 
 // ListEventsRecentRuns returns all events covering the most recent recentRuns distinct non-empty turns
 // (optionally strictly before beforeSeq), bounded by maxEvents, together with whether earlier events exist.
-func (s *SessionService) ListEventsRecentRuns(ctx context.Context, sessionID string, beforeSeq *int64, recentRuns, maxEvents int) ([]protocol.SessionEvent, bool, error) {
+func (s *SessionRepo) ListEventsRecentRuns(ctx context.Context, sessionID string, beforeSeq *int64, recentRuns, maxEvents int) ([]protocol.SessionEvent, bool, error) {
 	q := sqliteQ(s.db.reader())
 	runCap := min(max(recentRuns, 1), 50)
 	eventCap := min(max(maxEvents, 1), 2000)
@@ -389,116 +315,6 @@ func (s *SessionService) ListEventsRecentRuns(ctx context.Context, sessionID str
 	return events, hasMore, nil
 }
 
-func (s *SessionService) TelemetryForSession(ctx context.Context, sessionID string) (*protocol.SessionTelemetry, error) {
-	s.telemetryCache.mu.Lock()
-	if hit, ok := s.telemetryCache.entries.Get(sessionID); ok {
-		s.telemetryCache.mu.Unlock()
-		if hit == nil {
-			return nil, nil
-		}
-		cp := *hit
-		return &cp, nil
-	}
-	readGen := s.telemetryCache.generation
-	s.telemetryCache.mu.Unlock()
-
-	payloads, err := sqliteQ(s.db.reader()).SessionListTelemetryEvents(ctx, sessionID)
-	if err != nil {
-		return nil, wrapErr("session.telemetry_for_session", err)
-	}
-	events, err := decodeSessionEventPayloads(payloads)
-	if err != nil {
-		return nil, err
-	}
-	folded := foldSessionTelemetry(events)
-
-	s.telemetryCache.mu.Lock()
-	if s.telemetryCache.generation == readGen {
-		var stored *protocol.SessionTelemetry
-		if folded != nil {
-			cp := *folded
-			stored = &cp
-		}
-		s.telemetryCache.entries.Insert(sessionID, stored)
-	}
-	s.telemetryCache.mu.Unlock()
-	return folded, nil
-}
-
-func (s *SessionService) TelemetryBySessionFor(ctx context.Context, sessionIDs []string) (map[string]protocol.SessionTelemetry, error) {
-	out := make(map[string]protocol.SessionTelemetry)
-	if len(sessionIDs) == 0 {
-		return out, nil
-	}
-	var missing []string
-	s.telemetryCache.mu.Lock()
-	for _, id := range sessionIDs {
-		if hit, ok := s.telemetryCache.entries.Get(id); ok {
-			if hit != nil {
-				out[id] = *hit
-			}
-		} else {
-			missing = append(missing, id)
-		}
-	}
-	readGen := s.telemetryCache.generation
-	s.telemetryCache.mu.Unlock()
-
-	if len(missing) == 0 {
-		return out, nil
-	}
-
-	q := sqliteQ(s.db.reader())
-	fetched := make(map[string]*protocol.SessionTelemetry)
-	for start := 0; start < len(missing); start += MaxSQLBindParams {
-		chunk := missing[start:min(start+MaxSQLBindParams, len(missing))]
-		rows, err := q.SessionListTelemetryEventsForSessions(ctx, chunk)
-		if err != nil {
-			return nil, wrapErr("session.telemetry_by_session", err)
-		}
-		for _, r := range rows {
-			ev, err := db.DecodeJSON[protocol.SessionEvent](r.Payload)
-			if err != nil {
-				return nil, errCustom("corrupt session_event.payload JSON: " + err.Error())
-			}
-			if acc, ok := fetched[r.SessionID]; ok {
-				applySessionTelemetry(acc, &ev)
-			} else {
-				var cand protocol.SessionTelemetry
-				if applySessionTelemetry(&cand, &ev) {
-					fetched[r.SessionID] = &cand
-				}
-			}
-		}
-	}
-
-	s.telemetryCache.mu.Lock()
-	if s.telemetryCache.generation == readGen {
-		for _, id := range missing {
-			if tel, ok := fetched[id]; ok {
-				cp := *tel
-				s.telemetryCache.entries.Insert(id, &cp)
-			} else {
-				s.telemetryCache.entries.Insert(id, nil)
-			}
-		}
-	}
-	s.telemetryCache.mu.Unlock()
-
-	for sid, tel := range fetched {
-		out[sid] = *tel
-	}
-	return out, nil
-}
-
-func (s *SessionService) TelemetryBySession(ctx context.Context) (map[string]protocol.SessionTelemetry, error) {
-	activeIDs, err := sqliteQ(s.db.reader()).SessionListActiveIDs(ctx)
-	if err != nil {
-		return nil, wrapErr("session.telemetry_by_session.ids", err)
-	}
-	return s.TelemetryBySessionFor(ctx, activeIDs)
-}
-
 func deleteEventsBySeqsChunked(ctx context.Context, tx *db.Tx, sid string, seqs []int64, errOp string) (int64, error) {
 	q := sqliteQ(tx)
 	var total int64
@@ -515,22 +331,19 @@ func deleteEventsBySeqsChunked(ctx context.Context, tx *db.Tx, sid string, seqs 
 	return total, nil
 }
 
-func (s *SessionService) PruneDepartedEventsBatch(ctx context.Context, beforeMs, limit int64) (int64, error) {
+func (s *SessionRepo) PruneDepartedEventsBatch(ctx context.Context, beforeMs, limit int64) (int64, error) {
 	if limit <= 0 {
 		return 0, nil
 	}
-	type pruneRes struct {
-		deleted  int64
-		sessions []string
-	}
-	res, _, err := db.RunTx(ctx, s.db.Pool(), func(tx *db.Tx) (pruneRes, error) {
+	var deleted int64
+	err := s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
 		q := sqliteQ(tx)
 		departed, err := q.SessionListDepartedHiredAt(ctx)
 		if err != nil {
-			return pruneRes{}, wrapErr("session.prune_departed.select", err)
+			return wrapErr("session.prune_departed.select", err)
 		}
 		if len(departed) == 0 {
-			return pruneRes{}, nil
+			return nil
 		}
 		depIDs := make([]string, len(departed))
 		for i, d := range departed {
@@ -538,7 +351,7 @@ func (s *SessionService) PruneDepartedEventsBatch(ctx context.Context, beforeMs,
 		}
 		latestEnded, err := latestRunEndedBySession(ctx, tx, depIDs)
 		if err != nil {
-			return pruneRes{}, err
+			return err
 		}
 		var expiredIDs []string
 		for _, d := range departed {
@@ -551,7 +364,7 @@ func (s *SessionService) PruneDepartedEventsBatch(ctx context.Context, beforeMs,
 			}
 		}
 		if len(expiredIDs) == 0 {
-			return pruneRes{}, nil
+			return nil
 		}
 
 		remaining := limit
@@ -563,7 +376,7 @@ func (s *SessionService) PruneDepartedEventsBatch(ctx context.Context, beforeMs,
 				SessionIds: chunk, Limit: remaining,
 			})
 			if err != nil {
-				return pruneRes{}, wrapErr("session.prune_departed.events", err)
+				return wrapErr("session.prune_departed.events", err)
 			}
 			for _, r := range rows {
 				bySession[r.SessionID] = append(bySession[r.SessionID], r.Seq)
@@ -571,63 +384,54 @@ func (s *SessionService) PruneDepartedEventsBatch(ctx context.Context, beforeMs,
 			}
 		}
 		if len(bySession) == 0 {
-			return pruneRes{}, nil
+			return nil
 		}
 		var total int64
-		var prunedSessions []string
 		for sid, seqs := range bySession {
 			sidDel, err := deleteEventsBySeqsChunked(ctx, tx, sid, seqs, "session.prune_departed.delete")
 			if err != nil {
-				return pruneRes{}, err
+				return err
 			}
-			if sidDel > 0 {
-				total += sidDel
-				prunedSessions = append(prunedSessions, sid)
-			}
+			total += sidDel
 		}
-		return pruneRes{deleted: total, sessions: prunedSessions}, nil
+		deleted = total
+		return nil
 	})
 	if err != nil {
 		return 0, err
 	}
-	s.telemetryCache.invalidateMany(res.sessions)
-	return res.deleted, nil
+	return deleted, nil
 }
 
-func (s *SessionService) PruneExcessActiveEventsBatch(ctx context.Context, keepPerSession, limit int64) (int64, error) {
+func (s *SessionRepo) PruneExcessActiveEventsBatch(ctx context.Context, keepPerSession, limit int64) (int64, error) {
 	if keepPerSession < 0 || limit <= 0 {
 		return 0, nil
 	}
-	type pruneRes struct {
-		deleted  int64
-		sessions []string
-	}
-	res, _, err := db.RunTx(ctx, s.db.Pool(), func(tx *db.Tx) (pruneRes, error) {
+	var deleted int64
+	err := s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
 		bySession := make(map[string][]int64)
 		rows, err := sqliteQ(tx).SessionListExcessEventKeys(ctx, sqlitegen.SessionListExcessEventKeysParams{
 			KeepPerSession: keepPerSession, BatchLimit: limit,
 		})
 		if err != nil {
-			return pruneRes{}, wrapErr("session.prune_excess.select", err)
+			return wrapErr("session.prune_excess.select", err)
 		}
 		for _, r := range rows {
 			bySession[r.SessionID] = append(bySession[r.SessionID], r.Seq)
 		}
 		var total int64
-		var prunedSessions []string
 		for sid, seqs := range bySession {
 			n, err := deleteEventsBySeqsChunked(ctx, tx, sid, seqs, "session.prune_excess.delete")
 			if err != nil {
-				return pruneRes{}, err
+				return err
 			}
 			total += n
-			prunedSessions = append(prunedSessions, sid)
 		}
-		return pruneRes{deleted: total, sessions: prunedSessions}, nil
+		deleted = total
+		return nil
 	})
 	if err != nil {
 		return 0, err
 	}
-	s.telemetryCache.invalidateMany(res.sessions)
-	return res.deleted, nil
+	return deleted, nil
 }

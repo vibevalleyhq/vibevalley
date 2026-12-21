@@ -42,20 +42,6 @@ UPDATE connector_account
 SET paused_until = ?
 WHERE connector = ?;
 
--- name: ConnectorMarkPairedAccount :exec
-UPDATE connector_account
-SET user_id = ?,
-    pair_code = NULL,
-    reply_context = ?,
-    last_inbound = ?
-WHERE connector = ?;
-
--- name: ConnectorMarkPairedInbound :exec
-UPDATE connector_inbound
-SET delivered = TRUE,
-    body = ''
-WHERE connector = ? AND ext_id = ?;
-
 -- name: ConnectorMarkReplied :exec
 UPDATE connector_account
 SET reply_context = ?,
@@ -66,11 +52,6 @@ WHERE connector = ?;
 UPDATE connector_account
 SET channel_id = ?
 WHERE connector = ?;
-
--- name: ConnectorCountAccountsInChannel :one
-SELECT COUNT(*)
-FROM connector_account
-WHERE channel_id = ?;
 
 -- name: ConnectorAccountExists :one
 SELECT COUNT(*)
@@ -160,22 +141,6 @@ UPDATE connector_outbox
 SET state = 'pending',
     locked_until = NULL
 WHERE state = 'processing';
-
--- name: ConnectorWithdrawOutgoing :exec
-UPDATE connector_outbox
-SET state = 'dropped',
-    error = 'withdrawn',
-    locked_until = NULL
-WHERE message_id = ? AND state = 'pending';
-
--- name: ConnectorWithdrawOutgoingByPrefix :execrows
-UPDATE connector_outbox
-SET state = 'dropped',
-    error = 'withdrawn',
-    locked_until = NULL
-WHERE connector = ?
-  AND state = 'pending'
-  AND SUBSTR(message_id, 1, LENGTH(?)) = ?;
 
 -- name: ConnectorMarkOutboxSent :exec
 UPDATE connector_outbox

@@ -2,7 +2,6 @@ package media
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -11,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sort"
 	"sync"
 	"sync/atomic"
 
@@ -361,11 +361,11 @@ func (h *FakeMediaHost) ListRecentMediaJobs(_ context.Context, limit int) ([]pro
 	for _, r := range h.jobs {
 		out = append(out, r)
 	}
-	slices.SortFunc(out, func(a, b protocol.MediaJobRow) int {
-		return cmp.Or(
-			cmp.Compare(b.CreatedAt, a.CreatedAt),
-			cmp.Compare(a.Id, b.Id),
-		)
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].CreatedAt == out[j].CreatedAt {
+			return out[i].Id < out[j].Id
+		}
+		return out[i].CreatedAt > out[j].CreatedAt
 	})
 	if limit > 0 && len(out) > limit {
 		out = out[:limit]
@@ -382,14 +382,14 @@ func (h *FakeMediaHost) ListMediaJobsByPhases(_ context.Context, phases []string
 			out = append(out, r)
 		}
 	}
-	slices.SortFunc(out, func(a, b protocol.MediaJobRow) int {
+	sort.Slice(out, func(i, j int) bool {
 		if oldestFirst {
-			return cmp.Or(
-				cmp.Compare(a.CreatedAt, b.CreatedAt),
-				cmp.Compare(a.Id, b.Id),
-			)
+			if out[i].CreatedAt == out[j].CreatedAt {
+				return out[i].Id < out[j].Id
+			}
+			return out[i].CreatedAt < out[j].CreatedAt
 		}
-		return cmp.Compare(b.CreatedAt, a.CreatedAt)
+		return out[i].CreatedAt > out[j].CreatedAt
 	})
 	return out, nil
 }

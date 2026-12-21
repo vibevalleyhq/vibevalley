@@ -323,11 +323,6 @@ type TextRun struct {
 	Covers   []canvas.ScreenRect
 }
 
-// ScreenFontSize returns the scaled font size on screen.
-func (r *TextRun) ScreenFontSize() float32 {
-	return r.FontSize * r.Scale
-}
-
 // LineBox returns the screen-space line box for r given unscaled font metrics.
 func (r *TextRun) LineBox(m TextRunMetrics) canvas.ScreenRect {
 	width := m.Width * r.Scale

@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"slices"
 )
 
@@ -84,7 +85,7 @@ func (BaseMcpHandler) ListTools(context.Context, *RequestContext) ([]ToolDef, *R
 
 // CallTool returns an unknown-tool error result by default.
 func (BaseMcpHandler) CallTool(_ context.Context, _ *RequestContext, name string, _ json.RawMessage) (ToolCallResult, *RpcError) {
-	return ErrorToolResult("unknown tool: " + name), nil
+	return ErrorToolResult(fmt.Sprintf("unknown tool: %s", name)), nil
 }
 
 // ListResources returns an empty resource list by default.
@@ -99,5 +100,5 @@ func (BaseMcpHandler) ListResourceTemplates(context.Context, *RequestContext) ([
 
 // ReadResource returns a -32002 resource not found error by default.
 func (BaseMcpHandler) ReadResource(_ context.Context, _ *RequestContext, uri string) (ResourceContent, *RpcError) {
-	return ResourceContent{}, ResourceNotFound("resource not found: " + uri)
+	return ResourceContent{}, ResourceNotFound(fmt.Sprintf("resource not found: %s", uri))
 }

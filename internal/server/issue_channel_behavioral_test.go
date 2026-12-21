@@ -25,8 +25,8 @@ func TestIssueCreateValidationAndSequentialNumbers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if a.Number != 1 || b.Number != 2 {
-		t.Fatalf("expected sequential numbers 1,2 got %d,%d", a.Number, b.Number)
+	if a.Issue.Number != 1 || b.Issue.Number != 2 {
+		t.Fatalf("expected sequential numbers 1,2 got %d,%d", a.Issue.Number, b.Issue.Number)
 	}
 }
 
@@ -38,11 +38,11 @@ func TestIssueFilterByStatusAssigneeAndRepo(t *testing.T) {
 	agent1 := "worker-1"
 	i1, _ := env.issue.Create(env.ctx, protocol.IssueRequest{Title: "Alpha task", Repo: &repoA, Agent: &agent1})
 	_, _ = env.issue.Create(env.ctx, protocol.IssueRequest{Title: "Beta task", Repo: &repoB})
-	_, _ = env.issue.UpdateStatus(env.ctx, protocol.IssueStatusUpdateInput{Id: i1.Id, Status: protocol.IssueStatusInProgress})
+	_, _ = env.issue.UpdateStatus(env.ctx, protocol.IssueStatusUpdateInput{Id: i1.Issue.Id, Status: protocol.IssueStatusInProgress})
 
 	inProg := protocol.IssueStatusInProgress
 	gotStatus := env.issue.List(env.ctx, protocol.IssueFilter{Status: &inProg})
-	if len(gotStatus) != 1 || gotStatus[0].Id != i1.Id {
+	if len(gotStatus) != 1 || gotStatus[0].Id != i1.Issue.Id {
 		t.Fatalf("status filter mismatch: %+v", gotStatus)
 	}
 	gotRepo := env.issue.List(env.ctx, protocol.IssueFilter{Repo: &repoB})
@@ -56,17 +56,17 @@ func TestIssueUpdateFieldsAndRejectBlankTitle(t *testing.T) {
 	env := newTestEnv(t)
 	created, _ := env.issue.Create(env.ctx, protocol.IssueRequest{Title: "Original"})
 	blank := "   "
-	if _, err := env.issue.Update(env.ctx, protocol.IssueUpdateInput{Id: created.Id, Title: &blank}); err == nil {
+	if _, err := env.issue.Update(env.ctx, protocol.IssueUpdateInput{Id: created.Issue.Id, Title: &blank}); err == nil {
 		t.Fatalf("expected error updating title to blank")
 	}
 	newTitle := "Renamed"
 	newDesc := "Detailed acceptance spec"
 	updated, err := env.issue.Update(env.ctx, protocol.IssueUpdateInput{
-		Id:          created.Id,
+		Id:          created.Issue.Id,
 		Title:       &newTitle,
 		Description: &newDesc,
 	})
-	if err != nil || updated.Title != "Renamed" || updated.Description != "Detailed acceptance spec" {
+	if err != nil || updated.Issue.Title != "Renamed" || updated.Issue.Description != "Detailed acceptance spec" {
 		t.Fatalf("update mismatch: %+v err=%v", updated.Issue, err)
 	}
 }
@@ -76,26 +76,26 @@ func TestIssueStatusTransitionsPreviewAndHistory(t *testing.T) {
 	env := newTestEnv(t)
 	created, _ := env.issue.Create(env.ctx, protocol.IssueRequest{Title: "Lifecycle"})
 	prev, err := env.issue.PreviewStatusUpdate(env.ctx, protocol.IssueStatusUpdateInput{
-		Id:     created.Id,
+		Id:     created.Issue.Id,
 		Status: protocol.IssueStatusInProgress,
 	})
 	if err != nil || len(prev.Does) == 0 {
 		t.Fatalf("PreviewStatusUpdate failed: %+v err=%v", prev, err)
 	}
 	// Preview must NOT mutate status.
-	got, _ := env.issue.Get(env.ctx, created.Id)
+	got, _ := env.issue.Get(env.ctx, created.Issue.Id)
 	if got.Status == protocol.IssueStatusInProgress {
 		t.Fatalf("PreviewStatusUpdate mutated issue status")
 	}
 	_, err = env.issue.UpdateStatus(env.ctx, protocol.IssueStatusUpdateInput{
-		Id:     created.Id,
+		Id:     created.Issue.Id,
 		Status: protocol.IssueStatusInProgress,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	_, err = env.issue.UpdateStatus(env.ctx, protocol.IssueStatusUpdateInput{
-		Id:     created.Id,
+		Id:     created.Issue.Id,
 		Status: protocol.IssueStatusDone,
 	})
 	if err != nil {
@@ -113,7 +113,7 @@ func TestIssueReviewRecordsFindingsAndTimestamp(t *testing.T) {
 	created, _ := env.issue.Create(env.ctx, protocol.IssueRequest{Title: "Review me"})
 	findings := []string{"Missing edge case check", "Add race test"}
 	reviewed, err := env.issue.Review(env.ctx, protocol.IssueReviewInput{
-		Id:       created.Id,
+		Id:       created.Issue.Id,
 		Findings: &findings,
 	})
 	if err != nil {
@@ -129,19 +129,19 @@ func TestIssueCommentsCreateListAndDelete(t *testing.T) {
 	env := newTestEnv(t)
 	created, _ := env.issue.Create(env.ctx, protocol.IssueRequest{Title: "Comment thread"})
 	if _, err := env.issue.CommentCreate(env.ctx, protocol.IssueCommentCreateInput{
-		Id:   created.Id,
+		Id:   created.Issue.Id,
 		Text: "First comment",
 	}); err != nil {
 		t.Fatal(err)
 	}
-	list, err := env.issue.CommentList(env.ctx, created.Id)
+	list, err := env.issue.CommentList(env.ctx, created.Issue.Id)
 	if err != nil || len(list) != 1 || list[0].Body != "First comment" {
 		t.Fatalf("CommentList mismatch: %+v err=%v", list, err)
 	}
-	if err := env.issue.CommentDelete(env.ctx, created.Id, list[0].Id); err != nil {
+	if err := env.issue.CommentDelete(env.ctx, created.Issue.Id, list[0].Id); err != nil {
 		t.Fatalf("CommentDelete failed: %v", err)
 	}
-	after, _ := env.issue.CommentList(env.ctx, created.Id)
+	after, _ := env.issue.CommentList(env.ctx, created.Issue.Id)
 	if len(after) != 0 {
 		t.Fatalf("expected 0 comments after delete, got %d", len(after))
 	}
@@ -151,14 +151,14 @@ func TestIssueDeletePreviewAndActualRemoval(t *testing.T) {
 	t.Parallel()
 	env := newTestEnv(t)
 	created, _ := env.issue.Create(env.ctx, protocol.IssueRequest{Title: "Temp issue"})
-	prev, err := env.issue.PreviewDelete(env.ctx, created.Id)
+	prev, err := env.issue.PreviewDelete(env.ctx, created.Issue.Id)
 	if err != nil || len(prev.Does) == 0 {
 		t.Fatalf("PreviewDelete failed: %+v err=%v", prev, err)
 	}
-	if err := env.issue.Delete(env.ctx, created.Id); err != nil {
+	if err := env.issue.Delete(env.ctx, created.Issue.Id); err != nil {
 		t.Fatalf("Delete failed: %v", err)
 	}
-	if _, err := env.issue.Get(env.ctx, created.Id); err == nil {
+	if _, err := env.issue.Get(env.ctx, created.Issue.Id); err == nil {
 		t.Fatalf("deleted issue should not be retrievable")
 	}
 }
@@ -167,12 +167,12 @@ func TestIssueTimelineAndDiffQueries(t *testing.T) {
 	t.Parallel()
 	env := newTestEnv(t)
 	created, _ := env.issue.Create(env.ctx, protocol.IssueRequest{Title: "Inspect timeline"})
-	tl, err := env.issue.Timeline(env.ctx, created.Id)
+	tl, err := env.issue.Timeline(env.ctx, created.Issue.Id)
 	if err != nil {
 		t.Fatalf("Timeline failed: %v", err)
 	}
 	_ = tl
-	if _, err := env.issue.Diff(env.ctx, created.Id); err != nil {
+	if _, err := env.issue.Diff(env.ctx, created.Issue.Id); err != nil {
 		t.Fatalf("Diff failed: %v", err)
 	}
 	if _, err := env.issue.Timeline(env.ctx, "iss_missing"); err == nil {
@@ -224,18 +224,18 @@ func TestIssueReviewPassDoneGitDiffAndBodyNoteLink(t *testing.T) {
 	docNote, nErr := env.note.Create(env.ctx, protocol.NoteRequest{
 		Title:    "Spec Doc",
 		NoteType: protocol.NoteTypeDoc,
-		Issue:    &created.Id,
+		Issue:    &created.Issue.Id,
 	})
 	if nErr != nil {
 		t.Fatalf("note create: %v", nErr)
 	}
-	reloaded, err := env.issue.Get(env.ctx, created.Id)
+	reloaded, err := env.issue.Get(env.ctx, created.Issue.Id)
 	if err != nil || reloaded.BodyNoteId != docNote.ID {
 		t.Fatalf("expected BodyNoteId=%q linked on issue, got %q err=%v", docNote.ID, reloaded.BodyNoteId, err)
 	}
 
 	// Diff returns real branch, commit, changed file, and uncommitted entries.
-	ch, err := env.issue.Diff(env.ctx, created.Id)
+	ch, err := env.issue.Diff(env.ctx, created.Issue.Id)
 	if err != nil {
 		t.Fatalf("Diff failed: %v", err)
 	}
@@ -246,7 +246,7 @@ func TestIssueReviewPassDoneGitDiffAndBodyNoteLink(t *testing.T) {
 	// Review pass=true transitions to Done, sets ClosedAt, invokes onDone (awarding farm coins), and records Timeline activity.
 	coinsBefore := env.app.router.d.game.ShopList().Coins
 	reviewed, err := env.issue.Review(env.ctx, protocol.IssueReviewInput{
-		Id:   created.Id,
+		Id:   created.Issue.Id,
 		Pass: true,
 	})
 	if err != nil {
@@ -256,7 +256,7 @@ func TestIssueReviewPassDoneGitDiffAndBodyNoteLink(t *testing.T) {
 	if reviewed.Status != protocol.IssueStatusDone || reviewed.ClosedAt == nil || coinsAfter <= coinsBefore {
 		t.Fatalf("expected Status=done, ClosedAt!=nil, and farm coins awarded (%d -> %d); got %+v", coinsBefore, coinsAfter, reviewed)
 	}
-	tl, err := env.issue.Timeline(env.ctx, created.Id)
+	tl, err := env.issue.Timeline(env.ctx, created.Issue.Id)
 	if err != nil || len(tl.Milestones) < 2 {
 		t.Fatalf("expected >= 2 milestones after Review transition, got %+v err=%v", tl, err)
 	}
@@ -266,7 +266,7 @@ func TestIssueDigestAndRetroReports(t *testing.T) {
 	t.Parallel()
 	env := newTestEnv(t)
 	i1, _ := env.issue.Create(env.ctx, protocol.IssueRequest{Title: "Shipped item"})
-	_, _ = env.issue.UpdateStatus(env.ctx, protocol.IssueStatusUpdateInput{Id: i1.Id, Status: protocol.IssueStatusDone})
+	_, _ = env.issue.UpdateStatus(env.ctx, protocol.IssueStatusUpdateInput{Id: i1.Issue.Id, Status: protocol.IssueStatusDone})
 	_, _ = env.issue.Create(env.ctx, protocol.IssueRequest{Title: "Open backlog item"})
 
 	digest := env.issue.Digest(env.ctx)
@@ -288,7 +288,7 @@ func TestIssueBacklogTriageSuggestConfirmAndDismiss(t *testing.T) {
 	todoStatus := protocol.IssueStatusTodo
 	doneStatus := protocol.IssueStatusDone
 	sug1, err := env.issue.TriageSuggest(env.ctx, protocol.BacklogTriageSuggestInput{
-		IssueId: i1.Id,
+		IssueId: i1.Issue.Id,
 		Reason:  "High impact",
 		Patch:   protocol.TriagePatch{Status: &todoStatus},
 	})
@@ -296,7 +296,7 @@ func TestIssueBacklogTriageSuggestConfirmAndDismiss(t *testing.T) {
 		t.Fatalf("TriageSuggest 1 failed: %v", err)
 	}
 	sug2, err := env.issue.TriageSuggest(env.ctx, protocol.BacklogTriageSuggestInput{
-		IssueId: i2.Id,
+		IssueId: i2.Issue.Id,
 		Reason:  "Duplicate",
 		Patch:   protocol.TriagePatch{Status: &doneStatus},
 	})
@@ -563,7 +563,7 @@ func TestIssueBodyNoteOwnerRelationsDoneListAndChannelResidentPreserved(t *testi
 	if err != nil {
 		t.Fatalf("create target: %v", err)
 	}
-	rels := []protocol.IssueRelation{{Kind: protocol.IssueRelationKindRelated, Issue: target.Id}}
+	rels := []protocol.IssueRelation{{Kind: protocol.IssueRelationKindRelated, Issue: target.Issue.Id}}
 	created, err := env.issue.Create(env.ctx, protocol.IssueRequest{
 		Title:       "BodyNote & Relations SSOT",
 		Description: &longBody,
@@ -574,57 +574,54 @@ func TestIssueBodyNoteOwnerRelationsDoneListAndChannelResidentPreserved(t *testi
 	if err != nil {
 		t.Fatalf("create issue: %v", err)
 	}
-	if created.BodyNoteId == "" || strings.HasPrefix(string(created.BodyNoteId), "issue-") {
-		t.Fatalf("expected real non-synthetic BodyNoteId on create, got %q", created.BodyNoteId)
+	if created.Issue.BodyNoteId == "" || strings.HasPrefix(string(created.Issue.BodyNoteId), "issue-") {
+		t.Fatalf("expected real non-synthetic BodyNoteId on create, got %q", created.Issue.BodyNoteId)
 	}
-	if created.AssignedAgent != nil {
-		t.Fatalf("expected AssignedAgent nil (Owner-only model), got %+v", created.AssignedAgent)
+	if created.Issue.AssignedAgent != nil {
+		t.Fatalf("expected AssignedAgent nil (Owner-only model), got %+v", created.Issue.AssignedAgent)
 	}
-	if created.Owner == nil || created.Owner.Id != "lucas" {
-		t.Fatalf("expected Owner=lucas, got %+v", created.Owner)
+	if created.Issue.Owner == nil || created.Issue.Owner.Id != "lucas" {
+		t.Fatalf("expected Owner=lucas, got %+v", created.Issue.Owner)
 	}
 
 	// Verify full >140-char markdown is in the backing Note doc, and survives reload + issue.update.
-	content, nErr := env.note.ContentGet(env.ctx, protocol.NoteReadRequest{ID: created.BodyNoteId})
+	content, nErr := env.note.ContentGet(env.ctx, protocol.NoteReadRequest{ID: created.Issue.BodyNoteId})
 	if nErr != nil || !strings.Contains(content.Content, "Architecture detail line") || len(content.Content) < 350 {
 		t.Fatalf("expected full body persisted in Note doc, got len=%d err=%v", len(content.Content), nErr)
 	}
 	updatedBody := "Updated full specification after note already materialized: " + strings.Repeat("Z", 220)
 	if _, uErr := env.issue.Update(env.ctx, protocol.IssueUpdateInput{
-		Id:          created.Id,
+		Id:          created.Issue.Id,
 		Description: &updatedBody,
 	}); uErr != nil {
 		t.Fatalf("issue.Update description: %v", uErr)
 	}
-	contentAfter, nErr := env.note.ContentGet(env.ctx, protocol.NoteReadRequest{ID: created.BodyNoteId})
+	contentAfter, nErr := env.note.ContentGet(env.ctx, protocol.NoteReadRequest{ID: created.Issue.BodyNoteId})
 	if nErr != nil || !strings.Contains(contentAfter.Content, strings.Repeat("Z", 220)) {
 		t.Fatalf("expected issue.Update description synced into real Note doc, got content=%q err=%v", contentAfter.Content, nErr)
 	}
 
 	// Verify Relations survived SQLite reload.
-	reloaded, gErr := env.issue.Get(env.ctx, created.Id)
-	if gErr != nil || len(reloaded.Relations) != 1 || reloaded.Relations[0].Issue != target.Id {
+	reloaded, gErr := env.issue.Get(env.ctx, created.Issue.Id)
+	if gErr != nil || len(reloaded.Relations) != 1 || reloaded.Relations[0].Issue != target.Issue.Id {
 		t.Fatalf("expected Relations persisted in entity_link, got %+v err=%v", reloaded.Relations, gErr)
 	}
 
 	// 2. issue.list({status: done}) returns done issues even when Closed is omitted.
 	if _, sErr := env.issue.UpdateStatus(env.ctx, protocol.IssueStatusUpdateInput{
-		Id:     created.Id,
+		Id:     created.Issue.Id,
 		Status: protocol.IssueStatusDone,
 	}); sErr != nil {
 		t.Fatalf("UpdateStatus done: %v", sErr)
 	}
 	doneStatus := protocol.IssueStatusDone
 	doneList := env.issue.List(env.ctx, protocol.IssueFilter{Status: &doneStatus})
-	if len(doneList) != 1 || doneList[0].Id != created.Id {
+	if len(doneList) != 1 || doneList[0].Id != created.Issue.Id {
 		t.Fatalf("expected issue.list(status=done) to return closed done issue, got %+v", doneList)
 	}
 
 	// 3. channel.update editing description only must NOT wipe active channel members.
-	chID, cErr := env.channel.Create(env.ctx, protocol.ChannelRequest{
-		Name:    "ops-room",
-		Members: []string{"agent:fullstack"},
-	})
+	chID, cErr := env.channel.Create(env.ctx, protocol.ChannelRequest{Name: "ops-room", Members: []string{"coder-1"}})
 	if cErr != nil {
 		t.Fatalf("channel create: %v", cErr)
 	}
@@ -633,7 +630,7 @@ func TestIssueBodyNoteOwnerRelationsDoneListAndChannelResidentPreserved(t *testi
 		t.Fatalf("channel.Update description: %v", uErr)
 	}
 	members := env.channel.ActiveAgentMemberIDs(env.ctx, chID)
-	if len(members) != 1 || members[0] != "fullstack" {
-		t.Fatalf("expected active agent member 'fullstack' preserved on description edit, got %v", members)
+	if len(members) != 1 || members[0] != "coder-1" {
+		t.Fatalf("expected agent member coder-1 preserved on description edit, got %v", members)
 	}
 }

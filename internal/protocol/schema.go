@@ -182,6 +182,9 @@ func BuildOpenAPISchema() OpenAPIDocument {
 	}
 
 	for _, ep := range Endpoints {
+		if ep.LocalOnly {
+			continue
+		}
 		p := endpointHTTPPath(ep.Op)
 		doc := strings.TrimSpace(ep.Doc)
 		summary := doc
@@ -265,6 +268,9 @@ func BuildOpenAPISchema() OpenAPIDocument {
 func BuildJSONSchema() JSONSchemaCatalog {
 	eps := make([]JSONSchemaEndpointEntry, 0, len(Endpoints))
 	for _, ep := range Endpoints {
+		if ep.LocalOnly {
+			continue
+		}
 		eps = append(eps, JSONSchemaEndpointEntry{
 			Op:         ep.Op,
 			Path:       endpointHTTPPath(ep.Op),
@@ -304,6 +310,9 @@ func BuildJSONSchema() JSONSchemaCatalog {
 func BuildMCPToolCatalog() MCPToolCatalog {
 	tools := make([]MCPToolDescriptor, 0, len(Endpoints))
 	for _, ep := range Endpoints {
+		if ep.LocalOnly {
+			continue
+		}
 		desc := strings.TrimSpace(ep.Doc)
 		if desc == "" {
 			desc = fmt.Sprintf("Invoke %s (%s)", ep.Op, ep.Module)
@@ -402,6 +411,9 @@ func RenderCapabilitiesMarkdown(zhLocale map[string]string) string {
 	var moduleOrder []string
 	byModule := make(map[string][]Endpoint)
 	for _, ep := range Endpoints {
+		if ep.LocalOnly {
+			continue
+		}
 		if _, seen := byModule[ep.Module]; !seen {
 			moduleOrder = append(moduleOrder, ep.Module)
 		}
@@ -462,37 +474,37 @@ func describeOpFallback(op string) string {
 	case "get":
 		return fmt.Sprintf("获取单个 %s 详情", target)
 	case "create":
-		return "创建 " + target
+		return fmt.Sprintf("创建 %s", target)
 	case "update":
-		return "更新 " + target
+		return fmt.Sprintf("更新 %s", target)
 	case "delete", "remove":
-		return "删除 " + target
+		return fmt.Sprintf("删除 %s", target)
 	case "save":
 		return fmt.Sprintf("保存 %s 配置", target)
 	case "toggle":
 		return fmt.Sprintf("切换 %s 启用状态", target)
 	case "install":
-		return "安装 " + target
+		return fmt.Sprintf("安装 %s", target)
 	case "uninstall":
-		return "卸载 " + target
+		return fmt.Sprintf("卸载 %s", target)
 	case "status":
 		return fmt.Sprintf("查询 %s 状态", target)
 	case "enable":
-		return "启用 " + target
+		return fmt.Sprintf("启用 %s", target)
 	case "disable":
-		return "停用 " + target
+		return fmt.Sprintf("停用 %s", target)
 	case "clear":
-		return "清空 " + target
+		return fmt.Sprintf("清空 %s", target)
 	case "export":
-		return "导出 " + target
+		return fmt.Sprintf("导出 %s", target)
 	case "set":
-		return "设置 " + target
+		return fmt.Sprintf("设置 %s", target)
 	case "revoke":
-		return "吊销 " + target
+		return fmt.Sprintf("吊销 %s", target)
 	case "rotate":
-		return "轮换 " + target
+		return fmt.Sprintf("轮换 %s", target)
 	case "sign":
-		return "签发 " + target
+		return fmt.Sprintf("签发 %s", target)
 	case "follow", "watch":
 		return fmt.Sprintf("实时订阅 %s 变更流", target)
 	case "patch":

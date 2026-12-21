@@ -1,5 +1,5 @@
 // Package chat provides reusable, domain-agnostic ChatUI visual components,
-// formatters, and view-models built on gui/design and gui/widgets.
+// formatters, and view-models built on gui/design and gui/design.
 // Macroscopic views in gui/pages and gui/mobile assemble these components and
 // supply protocol/RPC callbacks.
 package chat
@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/widgets"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/pkg/sessionmodel"
 )
 
@@ -275,7 +275,7 @@ type ToolPreviewData struct {
 	IsWrite          bool
 	IsDelete         bool
 	WriteContent     string
-	DiffLines        []widgets.DiffLine
+	DiffLines        []design.DiffLine
 	Added            int
 	Removed          int
 	SearchDir        string
@@ -509,7 +509,7 @@ type SwarmMessageView struct {
 	Time  string
 }
 
-// SwarmView is the presentation model for SwarmPanel and Swarm composer/HUD widgets.
+// SwarmView is the presentation model for SwarmPanel and Swarm composer/HUD design.
 type SwarmView struct {
 	Title         string
 	WorkingCount  int64

@@ -16,7 +16,7 @@
 |---|---|
 | `pkg/browser/` | URL 策略（`Policy`）、CDP 客户端与进程托管、AXTree 蒸馏器（`Snapshot` + `Ref`）及核心 `Engine` |
 | `pkg/net/` | WebSocket 拨号（`DialWS`）与公网/私网 IP SSRF 判定（`IsForbiddenIP`，见 [地基](foundation.md)） |
-| `pkg/agent/extensions/vivianplugin/`、`internal/server/` | `browser` 网关工具源、`browser:read`/`browser:act` 插件能力绑定与服务端生命周期托管 |
+| `pkg/agent/plugin/`、`internal/server/` | `browser` 网关工具源、`browser:read`/`browser:act` 插件能力绑定与服务端生命周期托管 |
 
 ## 快照代数与动作流
 
@@ -44,5 +44,5 @@ flowchart LR
 
 ## 怎么验证
 
-- `go test -race ./pkg/browser/... ./pkg/agent/extensions/vivianplugin/...`
+- `go test -race ./pkg/browser/... ./pkg/agent/plugin/...`
 - `go run ./cmd/ward all --strict`

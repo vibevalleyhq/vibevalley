@@ -46,36 +46,13 @@ type UpsertPullInput struct {
 	At       int64
 }
 
-// PrefersPullForIssue implements the ranking rule choosing the primary pull request for an issue
-// (Open > newest updated_at > highest number).
-func PrefersPullForIssue(candidate, current PullRecord) bool {
-	candOpen := candidate.State == protocol.PullRequestStateOpen
-	currOpen := current.State == protocol.PullRequestStateOpen
-	if candOpen != currOpen {
-		return candOpen
-	}
-	if candidate.UpdatedAt != current.UpdatedAt {
-		return candidate.UpdatedAt > current.UpdatedAt
-	}
-	return candidate.Number >= current.Number
-}
-
-// PullRecordToSummary projects a PullRecord onto its protocol PullRequest summary.
-func PullRecordToSummary(row PullRecord) protocol.PullRequest {
-	return protocol.PullRequest{
-		Url:    row.URL,
-		Number: row.Number,
-		State:  row.State,
-	}
-}
-
-// PullService provides dual-backend persistence for tracked pull requests (`pull`).
-type PullService struct {
+// PullRepo provides dual-backend persistence for tracked pull requests (`pull`).
+type PullRepo struct {
 	db *Database
 }
 
-func newPullService(d *Database) *PullService {
-	return &PullService{db: d}
+func newPullRepo(d *Database) *PullRepo {
+	return &PullRepo{db: d}
 }
 
 type pullRow struct {
@@ -152,91 +129,62 @@ func pullRowsToRecords(rows []pullRow) ([]PullRecord, error) {
 	return out, nil
 }
 
-func (s *PullService) Upsert(ctx context.Context, input UpsertPullInput) (PullRecord, error) {
-	exec := s.db.writer()
+func (s *PullRepo) Upsert(ctx context.Context, input UpsertPullInput) (PullRecord, error) {
 	id := newUUIDv7()
-	var (
-		row pullRow
-		err error
-	)
-	r, e := sqliteQ(exec).PullUpsert(ctx, sqlitegen.PullUpsertParams{
-		ID:        id,
-		Platform:  string(input.Platform),
-		Repo:      input.Repo,
-		Number:    input.Number,
-		Url:       input.URL,
-		Branch:    input.Branch,
-		Base:      input.Base,
-		State:     string(input.State),
-		IssueID:   nullString(input.IssueID),
-		CreatedAt: input.At,
-		UpdatedAt: input.At,
-	})
-	err = e
-	if err == nil {
+	var row pullRow
+	err := s.db.WriteTx(ctx, protocol.SliceMaskBoard, []protocol.DomainStampKind{protocol.StampIssues}, func(tx *db.Tx) error {
+		r, err := sqliteQ(tx).PullUpsert(ctx, sqlitegen.PullUpsertParams{
+			ID:        id,
+			Platform:  string(input.Platform),
+			Repo:      input.Repo,
+			Number:    input.Number,
+			Url:       input.URL,
+			Branch:    input.Branch,
+			Base:      input.Base,
+			State:     string(input.State),
+			IssueID:   nullString(input.IssueID),
+			CreatedAt: input.At,
+			UpdatedAt: input.At,
+		})
+		if db.IsNotFound(err) {
+			return errCustom("pull.upsert returned no row")
+		}
+		if err != nil {
+			return wrapErr("pull.upsert", err)
+		}
 		row = pullRowFromSQLite(r)
-	}
-	if db.IsNotFound(err) {
-		return PullRecord{}, errCustom("pull.upsert returned no row")
-	}
-	if err != nil {
-		return PullRecord{}, wrapErr("pull.upsert", err)
-	}
-	s.db.notifyDirty(protocol.SliceMaskBoard)
-	return row.toRecord()
-}
-
-func (s *PullService) SetState(ctx context.Context, id string, state protocol.PullRequestState, at int64) (PullRecord, error) {
-	exec := s.db.writer()
-	var (
-		row pullRow
-		err error
-	)
-	r, e := sqliteQ(exec).PullSetState(ctx, sqlitegen.PullSetStateParams{
-		State:     string(state),
-		UpdatedAt: at,
-		ID:        id,
+		return nil
 	})
-	err = e
-	if err == nil {
-		row = pullRowFromSQLite(r)
-	}
-	if db.IsNotFound(err) {
-		return PullRecord{}, errNotFound("pull " + id + " not found")
-	}
 	if err != nil {
-		return PullRecord{}, wrapErr("pull.set_state", err)
-	}
-	s.db.notifyDirty(protocol.SliceMaskBoard)
-	return row.toRecord()
-}
-
-func (s *PullService) ObserveChecks(ctx context.Context, id, fingerprint string, revision, at int64) (PullRecord, error) {
-	exec := s.db.writer()
-	var (
-		row pullRow
-		err error
-	)
-	r, e := sqliteQ(exec).PullObserveChecks(ctx, sqlitegen.PullObserveChecksParams{
-		CheckFingerprint: fingerprint,
-		CheckRevision:    revision,
-		UpdatedAt:        at,
-		ID:               id,
-	})
-	err = e
-	if err == nil {
-		row = pullRowFromSQLite(r)
-	}
-	if db.IsNotFound(err) {
-		return PullRecord{}, errNotFound("pull " + id + " not found")
-	}
-	if err != nil {
-		return PullRecord{}, wrapErr("pull.observe_checks", err)
+		return PullRecord{}, err
 	}
 	return row.toRecord()
 }
 
-func (s *PullService) Find(ctx context.Context, repo string, number int64) (*PullRecord, error) {
+func (s *PullRepo) SetState(ctx context.Context, id string, state protocol.PullRequestState, at int64) (PullRecord, error) {
+	var row pullRow
+	err := s.db.WriteTx(ctx, protocol.SliceMaskBoard, []protocol.DomainStampKind{protocol.StampIssues}, func(tx *db.Tx) error {
+		r, err := sqliteQ(tx).PullSetState(ctx, sqlitegen.PullSetStateParams{
+			State:     string(state),
+			UpdatedAt: at,
+			ID:        id,
+		})
+		if db.IsNotFound(err) {
+			return errNotFound("pull " + id + " not found")
+		}
+		if err != nil {
+			return wrapErr("pull.set_state", err)
+		}
+		row = pullRowFromSQLite(r)
+		return nil
+	})
+	if err != nil {
+		return PullRecord{}, err
+	}
+	return row.toRecord()
+}
+
+func (s *PullRepo) Find(ctx context.Context, repo string, number int64) (*PullRecord, error) {
 	exec := s.db.reader()
 	var (
 		row pullRow
@@ -263,7 +211,7 @@ func (s *PullService) Find(ctx context.Context, repo string, number int64) (*Pul
 	return &rec, nil
 }
 
-func (s *PullService) Open(ctx context.Context) ([]PullRecord, error) {
+func (s *PullRepo) Open(ctx context.Context) ([]PullRecord, error) {
 	exec := s.db.reader()
 	var raw []pullRow
 	rows, err := sqliteQ(exec).PullListOpen(ctx)
@@ -277,77 +225,7 @@ func (s *PullService) Open(ctx context.Context) ([]PullRecord, error) {
 	return pullRowsToRecords(raw)
 }
 
-func (s *PullService) ForIssue(ctx context.Context, issueID string) (*protocol.PullRequest, error) {
-	exec := s.db.reader()
-	ns := sql.NullString{String: issueID, Valid: true}
-	var raw []pullRow
-	rows, err := sqliteQ(exec).PullListByIssue(ctx, ns)
-	if err != nil {
-		return nil, wrapErr("pull.for_issue", err)
-	}
-	raw = make([]pullRow, len(rows))
-	for i, r := range rows {
-		raw[i] = pullRowFromSQLite(r)
-	}
-	recs, err := pullRowsToRecords(raw)
-	if err != nil || len(recs) == 0 {
-		return nil, err
-	}
-	best := recs[0]
-	for _, cand := range recs[1:] {
-		if PrefersPullForIssue(cand, best) {
-			best = cand
-		}
-	}
-	summary := PullRecordToSummary(best)
-	return &summary, nil
-}
-
-func (s *PullService) ByIssueMap(ctx context.Context, issueIDs []string) (map[string]protocol.PullRequest, error) {
-	best := make(map[string]PullRecord)
-	if len(issueIDs) == 0 {
-		return make(map[string]protocol.PullRequest), nil
-	}
-	exec := s.db.reader()
-	var (
-		recs []PullRecord
-		err  error
-	)
-	recs, err = queryChunked(issueIDs, func(chunk []string) ([]PullRecord, error) {
-		ns := make([]sql.NullString, len(chunk))
-		for i, id := range chunk {
-			ns[i] = sql.NullString{String: id, Valid: true}
-		}
-		rows, e := sqliteQ(exec).PullListByIssueIDs(ctx, ns)
-		if e != nil {
-			return nil, wrapErr("pull.by_issue_map", e)
-		}
-		raw := make([]pullRow, len(rows))
-		for i, r := range rows {
-			raw[i] = pullRowFromSQLite(r)
-		}
-		return pullRowsToRecords(raw)
-	})
-	if err != nil {
-		return nil, err
-	}
-	for _, r := range recs {
-		if r.IssueID == nil {
-			continue
-		}
-		iid := *r.IssueID
-		if curr, ok := best[iid]; !ok || PrefersPullForIssue(r, curr) {
-			best[iid] = r
-		}
-	}
-	out := make(map[string]protocol.PullRequest, len(best))
-	for iid, r := range best {
-		out[iid] = PullRecordToSummary(r)
-	}
-	return out, nil
-}
-
-func (s *PullService) List(ctx context.Context) ([]PullRecord, error) {
+func (s *PullRepo) List(ctx context.Context) ([]PullRecord, error) {
 	exec := s.db.reader()
 	var raw []pullRow
 	rows, err := sqliteQ(exec).PullList(ctx)
@@ -361,7 +239,7 @@ func (s *PullService) List(ctx context.Context) ([]PullRecord, error) {
 	return pullRowsToRecords(raw)
 }
 
-func (s *PullService) KnownEvents(ctx context.Context, pullID string) ([]KnownPullEvent, error) {
+func (s *PullRepo) KnownEvents(ctx context.Context, pullID string) ([]KnownPullEvent, error) {
 	exec := s.db.reader()
 	var (
 		raw string
@@ -381,26 +259,22 @@ func (s *PullService) KnownEvents(ctx context.Context, pullID string) ([]KnownPu
 	return events, nil
 }
 
-func (s *PullService) KeepEvent(ctx context.Context, pullID, key string, botRoundKey *string, botRound *int64) error {
-	_, _, err := db.RunTx(ctx, s.db.Pool(), func(tx *db.Tx) (struct{}, error) {
-		var (
-			raw string
-			err error
-		)
-		raw, err = sqliteQ(tx).PullGetKnownEvents(ctx, pullID)
+func (s *PullRepo) KeepEvent(ctx context.Context, pullID, key string, botRoundKey *string, botRound *int64) error {
+	return s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
+		raw, err := sqliteQ(tx).PullGetKnownEvents(ctx, pullID)
 		if db.IsNotFound(err) {
-			return struct{}{}, nil
+			return nil
 		}
 		if err != nil {
-			return struct{}{}, wrapErr("pull.keep_event.select", err)
+			return wrapErr("pull.keep_event.select", err)
 		}
 		events, err := db.DecodeJSON[[]KnownPullEvent](raw)
 		if err != nil {
-			return struct{}{}, errCustom("corrupt pull.known_events JSON: " + err.Error())
+			return errCustom("corrupt pull.known_events JSON: " + err.Error())
 		}
 		for _, e := range events {
 			if e.Key == key {
-				return struct{}{}, nil
+				return nil
 			}
 		}
 		events = append(events, KnownPullEvent{
@@ -410,13 +284,12 @@ func (s *PullService) KeepEvent(ctx context.Context, pullID, key string, botRoun
 		})
 		encoded, err := db.EncodeJSON(events)
 		if err != nil {
-			return struct{}{}, wrapErr("pull.keep_event.encode", err)
+			return wrapErr("pull.keep_event.encode", err)
 		}
 		err = sqliteQ(tx).PullSetKnownEvents(ctx, sqlitegen.PullSetKnownEventsParams{
 			KnownEvents: encoded,
 			ID:          pullID,
 		})
-		return struct{}{}, wrapErr("pull.keep_event.update", err)
+		return wrapErr("pull.keep_event.update", err)
 	})
-	return err
 }

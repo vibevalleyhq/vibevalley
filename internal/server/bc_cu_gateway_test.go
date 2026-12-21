@@ -345,12 +345,12 @@ func TestBrowserAndComputerGateway_EndToEndAndPluginHost(t *testing.T) {
 
 	sessCaller := gateway.LocalOwnerContext()
 	sessCaller.Caller = protocol.CallerSession
-	deniedEnv := app.Router().Call(ctx, sessCaller, protocol.EndpointComputerKillSwitch.Op(), json.RawMessage(`{"action":"reset"}`))
+	deniedEnv := app.Router().Call(ctx, sessCaller, protocol.OpComputerKillSwitch.Op(), json.RawMessage(`{"action":"reset"}`))
 	if deniedEnv.BizCode == uint32(protocol.BizCodeOk) {
 		t.Fatalf("CallerSession must be forbidden from resetting computer.killSwitch")
 	}
 
-	resetEnv := app.InProc().Call(ctx, protocol.EndpointComputerKillSwitch.Op(), json.RawMessage(`{"action":"reset"}`))
+	resetEnv := app.InProc().Call(ctx, protocol.OpComputerKillSwitch.Op(), json.RawMessage(`{"action":"reset"}`))
 	if resetEnv.BizCode != uint32(protocol.BizCodeOk) {
 		t.Fatalf("human InProc computer.killSwitch reset failed: %+v", resetEnv)
 	}

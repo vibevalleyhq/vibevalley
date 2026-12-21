@@ -31,10 +31,9 @@ const (
 	cgMouseButtonRight  uint32 = 1
 	cgMouseButtonCenter uint32 = 2
 
-	cgHIDEventTap             uint32 = 0
-	cgMouseEventClickState    uint32 = 1
-	cgScrollEventUnitPixel    uint32 = 0
-	cgWindowListOptionOnScr   uint32 = 1
+	cgHIDEventTap          uint32 = 0
+	cgMouseEventClickState uint32 = 1
+	cgScrollEventUnitPixel uint32 = 0
 
 	cgEventFlagShift   uint64 = 0x00020000
 	cgEventFlagControl uint64 = 0x00040000

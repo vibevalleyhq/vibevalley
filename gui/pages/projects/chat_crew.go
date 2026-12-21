@@ -10,7 +10,7 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/components/chat"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/pkg/sessionmodel"
 )
@@ -47,12 +47,12 @@ func crewHasRunningMembers(crew *protocol.SessionCrewSnapshot) bool {
 	return false
 }
 
-func mergeCrewIntoHudSubagents(base []HudSubagentItem, crew *protocol.SessionCrewSnapshot) []HudSubagentItem {
+func mergeCrewIntoHudSubagents(base []chat.HudSubagentItem, crew *protocol.SessionCrewSnapshot) []chat.HudSubagentItem {
 	if crew == nil || len(crew.Members) == 0 {
 		return base
 	}
 	seen := make(map[string]bool, len(base))
-	out := append([]HudSubagentItem(nil), base...)
+	out := append([]chat.HudSubagentItem(nil), base...)
 	for _, b := range base {
 		if b.ConversationID != "" {
 			seen[b.ConversationID] = true
@@ -77,7 +77,7 @@ func mergeCrewIntoHudSubagents(base []HudSubagentItem, crew *protocol.SessionCre
 		if role := strings.TrimSpace(m.Role); role != "" && role != title {
 			title += " · " + design.TruncateRunes(role, 36)
 		}
-		out = append(out, HudSubagentItem{
+		out = append(out, chat.HudSubagentItem{
 			Title:          title,
 			Agent:          m.Runtime,
 			ConversationID: m.ID,
@@ -143,43 +143,36 @@ func (pg *Page) crewSteerSnapshotLocked(sessionID string) (memberID, label, runt
 	return "", "", "", false
 }
 
-func (pg *Page) clearCrewSteerTarget(s *shell.Shell, sessionID string) {
-	pg.mu.Lock()
+func (pg *Page) clearCrewSteerTarget(s *state.App, sessionID string) {
 	if pg.CrewSteerMember != nil && sessionID != "" {
 		delete(pg.CrewSteerMember, sessionID)
 	}
-	pg.mu.Unlock()
 	pg.bumpDomains(s, DomainComposer)
 }
 
-func (pg *Page) beginCrewSteerTarget(s *shell.Shell, sessionID, memberID string) {
+func (pg *Page) beginCrewSteerTarget(s *state.App, sessionID, memberID string) {
 	if pg == nil || sessionID == "" || strings.TrimSpace(memberID) == "" {
 		return
 	}
-	pg.mu.Lock()
 	if pg.CrewSteerMember == nil {
 		pg.CrewSteerMember = make(map[string]string)
 	}
 	pg.CrewSteerMember[sessionID] = strings.TrimSpace(memberID)
-	pg.mu.Unlock()
 	pg.focusComposerInput()
 	pg.bumpDomains(s, DomainComposer)
 }
 
-func (pg *Page) trySubmitCrewSteer(s *shell.Shell, sessionID, draft string) bool {
+func (pg *Page) trySubmitCrewSteer(s *state.App, sessionID, draft string) bool {
 	text := strings.TrimSpace(draft)
 	if pg == nil || sessionID == "" || text == "" {
 		return false
 	}
-	pg.mu.Lock()
 	memberID, label, _, running := pg.crewSteerSnapshotLocked(sessionID)
 	if memberID == "" {
-		pg.mu.Unlock()
 		return false
 	}
 	delete(pg.CrewSteerMember, sessionID)
 	inputEl := pg.ux.ComposerInputRef
-	pg.mu.Unlock()
 
 	if inputEl != nil && inputEl.Valid() {
 		chat.SetComposerText(inputEl, "")
@@ -196,17 +189,16 @@ func (pg *Page) trySubmitCrewSteer(s *shell.Shell, sessionID, draft string) bool
 	if s == nil || s.Bridge == nil {
 		return true
 	}
-	s.RunBackground("session-crew-send", func(ctx context.Context) {
-		rpcCtx, cancel := serverCallTimeout()
+	s.RunAsync("session-crew-send", func(ctx context.Context) {
+		rpcCtx, cancel := rpcTimeoutCtx()
 		defer cancel()
-		res, err := shell.CallServer[protocol.SessionCrewSendResult](rpcCtx, s, protocol.EndpointSessionCrewSend, protocol.SessionCrewSendInput{
+		res, err := s.Bridge.Call(rpcCtx, protocol.OpSessionCrewSend, protocol.SessionCrewSendInput{
 			Id:       sessionID,
 			MemberId: memberID,
 			Message:  text,
 			Mode:     &mode,
 		})
 		s.UpdateOnMain(func() {
-			pg.mu.Lock()
 			switch {
 			case err != nil:
 				pg.SessionStatusNotice = err.Error()
@@ -217,28 +209,26 @@ func (pg *Page) trySubmitCrewSteer(s *shell.Shell, sessionID, draft string) bool
 			default:
 				pg.SessionStatusNotice = "Sent message to crew member: " + label
 			}
-			pg.mu.Unlock()
-			pg.refreshCrewSnapshot(s, sessionID)
+			pg.refreshCrewSnapshotRPC(s, sessionID)
 			pg.bumpDomains(s, DomainFeed|DomainComposer)
 		})
 	})
 	return true
 }
 
-func (pg *Page) stopCrewMember(s *shell.Shell, sessionID, memberID string) {
+func (pg *Page) stopCrewMemberRPC(s *state.App, sessionID, memberID string) {
 	if pg == nil || s == nil || s.Bridge == nil || sessionID == "" || strings.TrimSpace(memberID) == "" {
 		return
 	}
 	zh := s.Locale == protocol.LocaleZh
-	s.RunBackground("session-crew-stop", func(_ context.Context) {
-		rpcCtx, cancel := serverCallTimeout()
+	s.RunAsync("session-crew-stop", func(_ context.Context) {
+		rpcCtx, cancel := rpcTimeoutCtx()
 		defer cancel()
-		_, err := shell.CallServer[protocol.SessionCrewStopResult](rpcCtx, s, protocol.EndpointSessionCrewStop, protocol.SessionCrewStopInput{
+		_, err := s.Bridge.Call(rpcCtx, protocol.OpSessionCrewStop, protocol.SessionCrewStopInput{
 			Id:       sessionID,
 			MemberId: memberID,
 		})
 		s.UpdateOnMain(func() {
-			pg.mu.Lock()
 			if err != nil {
 				pg.SessionStatusNotice = err.Error()
 			} else if zh {
@@ -246,68 +236,61 @@ func (pg *Page) stopCrewMember(s *shell.Shell, sessionID, memberID string) {
 			} else {
 				pg.SessionStatusNotice = "Interrupted crew member: " + memberID
 			}
-			pg.mu.Unlock()
-			pg.refreshCrewSnapshot(s, sessionID)
+			pg.refreshCrewSnapshotRPC(s, sessionID)
 			pg.bumpDomains(s, DomainFeed|DomainComposer)
 		})
 	})
 }
 
-func (pg *Page) refreshCrewSnapshot(s *shell.Shell, sessionID string) {
+func (pg *Page) refreshCrewSnapshotRPC(s *state.App, sessionID string) {
 	if pg == nil || s == nil || s.Bridge == nil || sessionID == "" {
 		return
 	}
-	s.RunBackground("session-crew-refresh", func(_ context.Context) {
-		rpcCtx, cancel := serverCallTimeout()
+	s.RunAsync("session-crew-refresh", func(_ context.Context) {
+		rpcCtx, cancel := rpcTimeoutCtx()
 		defer cancel()
-		snap, err := shell.CallServer[protocol.SessionCrewSnapshot](rpcCtx, s, protocol.EndpointSessionCrew, protocol.SessionCrewInput{
+		snap, err := s.Bridge.Call(rpcCtx, protocol.OpSessionCrew, protocol.SessionCrewInput{
 			Id: sessionID,
 		})
 		if err != nil {
 			return
 		}
 		s.UpdateOnMain(func() {
-			pg.mu.Lock()
 			var ptr *protocol.SessionCrewSnapshot
 			if len(snap.Members) > 0 {
 				cp := snap
 				ptr = &cp
 			}
-			changed := pg.updateSessionCrewLocked(sessionID, ptr)
-			pg.mu.Unlock()
-			if changed {
+			if pg.updateSessionCrewLocked(sessionID, ptr) {
 				pg.bumpDomains(s, DomainFeed|DomainComposer)
 			}
 		})
 	})
 }
 
-func (pg *Page) inspectCrewMember(s *shell.Shell, sessionID, memberID string) {
+func (pg *Page) inspectCrewMemberRPC(s *state.App, sessionID, memberID string) {
 	if pg == nil || sessionID == "" || strings.TrimSpace(memberID) == "" {
 		return
 	}
-	pg.mu.Lock()
 	if pg.CrewInspectMember == nil {
 		pg.CrewInspectMember = make(map[string]string)
 	}
 	if pg.CrewInspectMember[sessionID] == memberID {
 		delete(pg.CrewInspectMember, sessionID)
-		pg.mu.Unlock()
 		pg.bumpDomains(s, DomainFeed)
 		return
 	}
 	pg.CrewInspectMember[sessionID] = memberID
-	pg.mu.Unlock()
 	pg.bumpDomains(s, DomainFeed)
 
 	if s == nil || s.Bridge == nil {
 		return
 	}
-	s.RunBackground("session-crew-transcript", func(_ context.Context) {
-		rpcCtx, cancel := serverCallTimeout()
+	s.RunAsync("session-crew-transcript", func(_ context.Context) {
+		rpcCtx, cancel := rpcTimeoutCtx()
 		defer cancel()
 		limit := int64(80)
-		tr, err := shell.CallServer[protocol.SessionChildTranscript](rpcCtx, s, protocol.EndpointSessionChildTranscript, protocol.SessionChildTranscriptInput{
+		tr, err := s.Bridge.Call(rpcCtx, protocol.OpSessionChildTranscript, protocol.SessionChildTranscriptInput{
 			Id:             sessionID,
 			ConversationId: memberID,
 			Limit:          &limit,
@@ -316,17 +299,14 @@ func (pg *Page) inspectCrewMember(s *shell.Shell, sessionID, memberID string) {
 			return
 		}
 		s.UpdateOnMain(func() {
-			pg.mu.Lock()
 			pg.SessionChildSteps[memberID] = tr.Steps
-			pg.mu.Unlock()
 			pg.bumpDomains(s, DomainFeed)
 		})
 	})
 }
 
-func (pg *Page) executeSlashCrew(s *shell.Shell, sessionID string) {
+func (pg *Page) executeSlashCrew(s *state.App, sessionID string) {
 	zh := s != nil && s.Locale == protocol.LocaleZh
-	pg.mu.Lock()
 	hasCrew := sessionID != "" && pg.SessionCrews[sessionID] != nil && len(pg.SessionCrews[sessionID].Members) > 0
 	if hasCrew {
 		if pg.CrewCollapsed == nil {
@@ -335,7 +315,6 @@ func (pg *Page) executeSlashCrew(s *shell.Shell, sessionID string) {
 		pg.CrewCollapsed[sessionID] = !pg.CrewCollapsed[sessionID]
 	}
 	inputEl := pg.ux.ComposerInputRef
-	pg.mu.Unlock()
 
 	if hasCrew {
 		if inputEl != nil && inputEl.Valid() {
@@ -361,8 +340,6 @@ func (pg *Page) executeSlashCrew(s *shell.Shell, sessionID string) {
 }
 
 func (pg *Page) crewExpandedSig(sessionID string, members []sessionmodel.CrewMemberItem) *myui.Signal[string] {
-	pg.mu.Lock()
-	defer pg.mu.Unlock()
 	if pg.CrewExpandedSigs == nil {
 		pg.CrewExpandedSigs = make(map[string]*myui.Signal[string])
 	}
@@ -381,13 +358,11 @@ func (pg *Page) crewExpandedSig(sessionID string, members []sessionmodel.CrewMem
 	return sig
 }
 
-func renderSessionCrewDock(p design.Palette, s *shell.Shell, pg *Page) {
+func renderSessionCrewDock(p design.Palette, s *state.App, pg *Page) {
 	myui.Dynamic(func() {
-		if s != nil && s.Rev != nil {
-			_ = s.Rev.Get()
-		}
-		if pg.domains != nil && pg.domains.FeedRev != nil {
-			_ = pg.domains.FeedRev.Get()
+		s.TrackSlices(protocol.SliceMaskSessions)
+		if pg.domains != nil {
+			state.TrackLocal(pg.domains.FeedRev)
 		}
 		snap := pg.snapshotSessionPane(s)
 		sid := snap.ActiveSessionID
@@ -396,20 +371,18 @@ func renderSessionCrewDock(p design.Palette, s *shell.Shell, pg *Page) {
 			return
 		}
 		zh := s != nil && s.Locale == protocol.LocaleZh
-		pg.mu.Lock()
 		collapsed := pg.CrewCollapsed[sid]
 		inspectID := pg.CrewInspectMember[sid]
 		var inspectSteps []protocol.SessionChildStep
 		if inspectID != "" {
 			inspectSteps = append([]protocol.SessionChildStep(nil), pg.SessionChildSteps[inspectID]...)
 		}
-		pg.mu.Unlock()
 
 		expSig := pg.crewExpandedSig(sid, crew.Members)
 
 		myui.Column().
 			Label("projects-crew-dock").
-			Style(style.NoShrink(true), style.Width(style.Percent(100)), style.Align(style.Center), style.Padding(6, 12, 2, 12), style.Background(p.Page)).
+			Style(style.NoShrink(true), style.Width(style.Percent(100)), style.Align(style.Center), style.Padding(6, 12, 2, 12)).
 			Children(func() {
 				myui.Column().
 					Style(style.Width(style.Percent(100)), style.MaxWidth(800), style.Gap(6)).
@@ -440,9 +413,7 @@ func renderSessionCrewDock(p design.Palette, s *shell.Shell, pg *Page) {
 									style.Hover(style.Background(p.Hover)),
 								).
 								OnClick(func() {
-									pg.mu.Lock()
 									delete(pg.CrewCollapsed, sid)
-									pg.mu.Unlock()
 									pg.bumpDomains(s, DomainFeed)
 								}).
 								Children(func() {
@@ -460,7 +431,7 @@ func renderSessionCrewDock(p design.Palette, s *shell.Shell, pg *Page) {
 										design.Tag(fmt.Sprintf(design.PickLocale(zh, "%d 运行中", "%d running"), runningCount), design.TagToneInfo, p)
 									}
 									design.CountPill(fmt.Sprintf("%d/%d", doneCount, len(crew.Members)), runningCount > 0, p)
-									design.Icon("chevronDown", 10, p.Muted)
+									design.Icon("expand", 10, p.Muted)
 								})
 							return
 						}
@@ -472,21 +443,19 @@ func renderSessionCrewDock(p design.Palette, s *shell.Shell, pg *Page) {
 							ExpandedSig:   expSig,
 							Zh:            zh,
 							OnInspect: func(memberID string) {
-								pg.inspectCrewMember(s, sid, memberID)
+								pg.inspectCrewMemberRPC(s, sid, memberID)
 							},
 							OnSteer: func(memberID string) {
 								pg.beginCrewSteerTarget(s, sid, memberID)
 							},
 							OnStop: func(memberID string) {
-								pg.stopCrewMember(s, sid, memberID)
+								pg.stopCrewMemberRPC(s, sid, memberID)
 							},
 							OnCollapse: func() {
-								pg.mu.Lock()
 								if pg.CrewCollapsed == nil {
 									pg.CrewCollapsed = make(map[string]bool)
 								}
 								pg.CrewCollapsed[sid] = true
-								pg.mu.Unlock()
 								pg.bumpDomains(s, DomainFeed)
 							},
 						})
@@ -497,9 +466,7 @@ func renderSessionCrewDock(p design.Palette, s *shell.Shell, pg *Page) {
 								Steps:          toChatChildSteps(inspectSteps),
 								Zh:             zh,
 								OnClose: func() {
-									pg.mu.Lock()
 									delete(pg.CrewInspectMember, sid)
-									pg.mu.Unlock()
 									pg.bumpDomains(s, DomainFeed)
 								},
 							})

@@ -30,10 +30,9 @@ func TestNarrowChatFeedNoMessageOverlapAndNoDraftBadges(t *testing.T) {
 
 	userPrompt := "右边点开文件树，会出现一种情况，先是点开打开文本，然后跳转成高亮的组件。我的理解，咱们其实完全可以直接按照打开文本并且高亮来。只要大小合适并且后缀适配就完全可以。Chat 弹这边好像每次 hover 出来的卡片上面还是会有元素超出。\n\n另外这个元素超出好像有好多地方（就是这种卡片式的）都有这种情况，我觉得大可不必，检查一下统一处理掉吧"
 
-	pg.mu.Lock()
 	pg.Repos = []*RepoEntry{repo}
 	pg.ActiveRepoID = repo.ID
-	pg.SessionEventsLoaded["sess-a"] = true
+	pg.markSessionEventsLoadedLocked("sess-a")
 	pg.SessionEvents["sess-a"] = []protocol.SessionEvent{
 		{
 			Seq:  1,
@@ -48,8 +47,7 @@ func TestNarrowChatFeedNoMessageOverlapAndNoDraftBadges(t *testing.T) {
 			Time: 1730000060000,
 		},
 	}
-	pg.DraftBySessionID[sessionDraftKey(repo, "sess-b")] = "saved background draft"
-	pg.mu.Unlock()
+	pg.SessionUI[SessionKey("sess-b")] = &SessionUIState{Draft: "saved background draft"}
 
 	tester := myui.NewTester(func() {
 		myui.Column().

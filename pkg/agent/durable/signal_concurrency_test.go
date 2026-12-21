@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"slices"
+	"sort"
 	"sync"
 	"testing"
 )
@@ -65,7 +65,7 @@ func TestInsertSignalConcurrentContiguousSeq(t *testing.T) {
 	if len(seqs) != workers {
 		t.Fatalf("got %d signals, want %d", len(seqs), workers)
 	}
-	slices.Sort(seqs)
+	sort.Slice(seqs, func(i, j int) bool { return seqs[i] < seqs[j] })
 	for i, seq := range seqs {
 		if want := int64(i + 1); seq != want {
 			t.Fatalf("seqs[%d] = %d, want %d (all=%v)", i, seq, want, seqs)

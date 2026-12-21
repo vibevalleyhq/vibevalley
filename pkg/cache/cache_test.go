@@ -1,8 +1,6 @@
 package cache
 
-import (
-	"testing"
-)
+import "testing"
 
 func TestLRUEvictionAndStats(t *testing.T) {
 	c := NewLRU[string, int](2)
@@ -47,8 +45,8 @@ func TestByteWeightedLRU(t *testing.T) {
 	if !c.Insert("a", 1, 450) || !c.Insert("b", 2, 450) {
 		t.Fatalf("insert failed")
 	}
-	if c.ByteStats().CurrentBytes != 900 {
-		t.Fatalf("expected 900 bytes, got %d", c.ByteStats().CurrentBytes)
+	if c.CurrentBytes() != 900 {
+		t.Fatalf("expected 900 bytes, got %d", c.CurrentBytes())
 	}
 	if v, ok := c.Get("a"); !ok || v != 1 {
 		t.Fatalf("expected a=1")
@@ -59,8 +57,8 @@ func TestByteWeightedLRU(t *testing.T) {
 	if _, ok := c.Get("b"); ok {
 		t.Fatalf("b should have been evicted")
 	}
-	if c.ByteStats().CurrentBytes != 850 {
-		t.Fatalf("expected 850 bytes, got %d", c.ByteStats().CurrentBytes)
+	if c.CurrentBytes() != 850 {
+		t.Fatalf("expected 850 bytes, got %d", c.CurrentBytes())
 	}
 	st := c.ByteStats()
 	if st.Entries != 2 || st.Evictions != 1 || st.PeakBytes != 900 {
@@ -71,7 +69,7 @@ func TestByteWeightedLRU(t *testing.T) {
 	if c.Insert("giant", 99, 2048) {
 		t.Fatalf("oversized entry must be rejected")
 	}
-	if c.ByteStats().RejectedOversized != 1 || c.ByteStats().CurrentBytes != 850 {
+	if c.ByteStats().RejectedOversized != 1 || c.CurrentBytes() != 850 {
 		t.Fatalf("oversized rejection corrupted cache: %+v", c.ByteStats())
 	}
 
@@ -82,14 +80,14 @@ func TestByteWeightedLRU(t *testing.T) {
 	if _, ok := c.Get("a"); ok {
 		t.Fatalf("a should have been evicted after c grew to 800B")
 	}
-	if c.ByteStats().CurrentBytes != 800 {
-		t.Fatalf("expected 800 bytes, got %d", c.ByteStats().CurrentBytes)
+	if c.CurrentBytes() != 800 {
+		t.Fatalf("expected 800 bytes, got %d", c.CurrentBytes())
 	}
 
 	// DigestKey uniqueness.
 	k1 := MakeDigestKey("alpha")
 	k2 := MakeDigestKey("beta")
-	if k1 == k2 {
+	if k1 == k2 || DigestHash(k1.Len, k1.Digest) == DigestHash(k2.Len, k2.Digest) {
 		t.Fatalf("digest keys should differ")
 	}
 
@@ -99,7 +97,7 @@ func TestByteWeightedLRU(t *testing.T) {
 	}
 
 	c.Clear()
-	if c.Len() != 0 || c.ByteStats().CurrentBytes != 0 || c.ByteStats().PeakBytes != 0 {
+	if !c.IsEmpty() || c.CurrentBytes() != 0 || c.ByteStats().PeakBytes != 0 {
 		t.Fatalf("clear did not reset state: %+v", c.ByteStats())
 	}
 }

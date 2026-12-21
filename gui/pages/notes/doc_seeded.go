@@ -8,15 +8,14 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	bizblock "vibevalley.dev/vibevalley/gui/components/blockeditor"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
 
 func renderNotesSeededDocBody(
 	p design.Palette,
-	s *shell.Shell,
+	s *state.App,
 	st *Page,
 	activeEntry noteEntry,
 	b0Text, b1Text, b2Text string,
@@ -97,10 +96,8 @@ func renderNotesSeededDocBody(
 					style.Cursor(style.CursorPointer),
 				).
 				OnClick(func() {
-					st.mu.Lock()
 					st.TocExpanded = !st.TocExpanded
-					st.mu.Unlock()
-					st.markViewDirty(s)
+					st.bump(s)
 				}).
 				Children(func() {
 					design.Icon(tocIcon, 11, p.Faint)
@@ -269,14 +266,12 @@ func renderNotesSeededDocBody(
 				).
 				OnClick(func() {
 					nextChecked := !cur.Checked
-					st.mu.Lock()
 					for idx := range st.Tasks {
 						if st.Tasks[idx].ID == cur.ID {
 							st.Tasks[idx].Checked = nextChecked
 							break
 						}
 					}
-					st.mu.Unlock()
 					op := protocol.DocMutationOp{
 						Op: protocol.DocMutationOpUpdateBlock,
 						UpdateBlock: &protocol.DocMutationUpdateBlock{
@@ -286,17 +281,19 @@ func renderNotesSeededDocBody(
 							},
 						},
 					}
-					if platform.IsAppRunning() {
-						st.mu.Lock()
-						tg := st.ensureTasksLocked()
-						st.mu.Unlock()
-						tg.Go("notes-seed-todo-"+cur.ID, func(_ context.Context) {
-							_ = st.applyDocOps(s, activeEntry.ID, []protocol.DocMutationOp{op}, "toggle todo "+cur.ID)
-							st.emitPresence(s, activeEntry.ID, cur.ID, "toggled todo")
+					if s != nil && s.IsLiveUI() {
+						noteID, blockID := activeEntry.ID, cur.ID
+						s.Tasks().Go("notes-seed-todo-"+blockID, func(_ context.Context) {
+							dv, err := sendDocOpsRPC(s, noteID, []protocol.DocMutationOp{op}, "toggle todo "+blockID)
+							sendPresenceRPC(s, noteID, blockID, "toggled todo")
+							st.runOnMain(s, func() {
+								st.applyDocOpsResult(noteID, dv, err, 0, false)
+								st.recordPresence(blockID)
+							})
 						})
 					} else {
-						_ = st.applyDocOps(s, activeEntry.ID, []protocol.DocMutationOp{op}, "toggle todo "+cur.ID)
-						st.emitPresence(s, activeEntry.ID, cur.ID, "toggled todo")
+						_ = st.applyDocOpsRPC(s, activeEntry.ID, []protocol.DocMutationOp{op}, "toggle todo "+cur.ID)
+						st.emitPresenceRPC(s, activeEntry.ID, cur.ID, "toggled todo")
 					}
 					st.bumpDoc(s)
 				}).
@@ -358,10 +355,8 @@ func renderNotesSeededDocBody(
 				style.Cursor(style.CursorPointer),
 			).
 			OnClick(func() {
-				st.mu.Lock()
 				st.ToggleExpanded = !st.ToggleExpanded
-				st.mu.Unlock()
-				st.markViewDirty(s)
+				st.bump(s)
 			}).
 			Children(func() {
 				design.Icon(chevIcon, 11, p.Muted)

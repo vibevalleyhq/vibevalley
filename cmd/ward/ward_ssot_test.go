@@ -17,14 +17,14 @@ type Issue struct { AssignedAgent *string }
 import "os"
 func Good() string { return os.Getenv("VIBEVALLEY_HOME") }
 `)
-	writeTestFile(t, dir, "internal/server/svc/setting/service.go", `package setting
+	writeTestFile(t, dir, "internal/setting/service.go", `package setting
 import "example.com/ssot/internal/protocol"
 func Good(s protocol.Settings, p protocol.Provider) *string {
 	if p.ApiKey != nil { return p.ApiKey }
 	return s.DeepseekApiKey
 }
 `)
-	writeTestFile(t, dir, "internal/server/svc/demo/bad.go", `package demo
+	writeTestFile(t, dir, "internal/connector/bad.go", `package connector
 import (
 	"os"
 	"example.com/ssot/internal/protocol"
@@ -81,22 +81,22 @@ import "context"
 type Bridge struct{}
 func (*Bridge) Call(context.Context, string, any) (any, error) { return nil, nil }
 `)
-	writeTestFile(t, dir, "gui/shell/desktop/rpc.go", `package shell
+	writeTestFile(t, dir, "gui/state/rpc.go", `package state
 import "context"
-func CallServer[T any](context.Context, any, string, any) (T, error) { var z T; return z, nil }
+func CallRPC[T any](context.Context, any, string, any) (T, error) { var z T; return z, nil }
 `)
 	writeTestFile(t, dir, "gui/pages/agents/bad.go", `package agents
 import (
 	"context"
 	"example.com/ssot/internal/client/bridge"
-	shell "example.com/ssot/gui/shell/desktop"
+	"example.com/ssot/gui/state"
 )
 func Bad(b *bridge.Bridge) {
 	_, _ = b.Call(context.Background(), "runtime.refresh", nil)
-	_, _ = shell.CallServer[string](context.Background(), nil, "runtime.refresh", nil)
+	_, _ = state.CallRPC[string](context.Background(), nil, "runtime.refresh", nil)
 }
 func Good(ctx context.Context) {
-	_, _ = shell.CallServer[string](ctx, nil, "runtime.refresh", nil)
+	_, _ = state.CallRPC[string](ctx, nil, "runtime.refresh", nil)
 }
 `)
 

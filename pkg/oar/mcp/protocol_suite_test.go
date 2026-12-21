@@ -61,7 +61,7 @@ type echoMetaPayload struct {
 
 func (h *demoHandler) CallTool(_ context.Context, reqCtx *mcp.RequestContext, name string, arguments json.RawMessage) (mcp.ToolCallResult, *mcp.RpcError) {
 	if name != "echo_meta" {
-		return mcp.ErrorToolResult("unknown tool: " + name), nil
+		return mcp.ErrorToolResult(fmt.Sprintf("unknown tool: %s", name)), nil
 	}
 	return mcp.JSONToolResult(echoMetaPayload{
 		Tool:                name,
@@ -97,7 +97,7 @@ func (h *demoHandler) ReadResource(_ context.Context, _ *mcp.RequestContext, uri
 	if uri == "vv://issues" {
 		return mcp.TextResourceContent(uri, "application/json", "[]"), nil
 	}
-	return mcp.ResourceContent{}, mcp.ResourceNotFound("missing resource: " + uri)
+	return mcp.ResourceContent{}, mcp.ResourceNotFound(fmt.Sprintf("missing resource: %s", uri))
 }
 
 func sampleEmbeddedSkills() *mcp.SkillCatalog {
@@ -275,7 +275,7 @@ func TestSEP2243RoutableHTTPHeadersValidateMatchAndRejectMismatchWith32020(t *te
 
 	// Mismatched MCP-Protocol-Version against _meta -> -32020.
 	badVer := mcp.ParseHttpHeaders(http.Header{
-		mcp.HeaderProtocolVersion: {mcp.ProtocolLegacy},
+		mcp.HeaderProtocolVersion: {"2025-03-26"},
 	})
 	verReply := mcp.DispatchHTTP(ctx, handler, badVer, "", req)
 	if verReply.Status != http.StatusBadRequest {
@@ -352,31 +352,36 @@ func TestSEP2243RoutableHTTPHeadersValidateMatchAndRejectMismatchWith32020(t *te
 	}
 }
 
-func TestLegacyInitializeNotificationsAndPingRemainCompatible(t *testing.T) {
+func TestInitializeNotificationsAndPingStandardizeOnStateless(t *testing.T) {
 	ctx := context.Background()
 	handler := newDemoHandler(mcp.NewSkillCatalog())
 
-	initReq := `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}`
-	initReply := mcp.DispatchHTTP(ctx, handler, mcp.HttpHeaders{}, "", initReq)
-	if initReply.Status != http.StatusOK {
-		t.Fatalf("expected 200, got %d", initReply.Status)
-	}
-	if initReply.Headers.ProtocolVersion != "2025-03-26" {
-		t.Fatalf("expected header protocolVersion 2025-03-26, got %q", initReply.Headers.ProtocolVersion)
-	}
-	var initResp mcp.RpcResponse
-	if err := json.Unmarshal([]byte(initReply.Body), &initResp); err != nil {
-		t.Fatalf("unmarshal init response: %v", err)
-	}
-	var initRes mcp.InitializeResult
-	if err := json.Unmarshal(initResp.Result, &initRes); err != nil {
-		t.Fatalf("unmarshal init result: %v", err)
-	}
-	if initRes.ProtocolVersion != "2025-03-26" {
-		t.Fatalf("expected result protocolVersion 2025-03-26, got %q", initRes.ProtocolVersion)
-	}
-	if initRes.ServerInfo.Name != "vibevalley-test" {
-		t.Fatalf("expected serverInfo.name vibevalley-test, got %q", initRes.ServerInfo.Name)
+	for _, initReq := range []string{
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`,
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2026-07-28"}}`,
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}`,
+	} {
+		initReply := mcp.DispatchHTTP(ctx, handler, mcp.HttpHeaders{}, "", initReq)
+		if initReply.Status != http.StatusOK {
+			t.Fatalf("expected 200, got %d", initReply.Status)
+		}
+		if initReply.Headers.ProtocolVersion != mcp.ProtocolStateless {
+			t.Fatalf("expected header protocolVersion %q, got %q", mcp.ProtocolStateless, initReply.Headers.ProtocolVersion)
+		}
+		var initResp mcp.RpcResponse
+		if err := json.Unmarshal([]byte(initReply.Body), &initResp); err != nil {
+			t.Fatalf("unmarshal init response: %v", err)
+		}
+		var initRes mcp.InitializeResult
+		if err := json.Unmarshal(initResp.Result, &initRes); err != nil {
+			t.Fatalf("unmarshal init result: %v", err)
+		}
+		if initRes.ProtocolVersion != mcp.ProtocolStateless {
+			t.Fatalf("expected result protocolVersion %q, got %q", mcp.ProtocolStateless, initRes.ProtocolVersion)
+		}
+		if initRes.ServerInfo.Name != "vibevalley-test" {
+			t.Fatalf("expected serverInfo.name vibevalley-test, got %q", initRes.ServerInfo.Name)
+		}
 	}
 
 	// Notification returns 202 Accepted with no body.

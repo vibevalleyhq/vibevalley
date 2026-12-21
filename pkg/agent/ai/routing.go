@@ -7,7 +7,6 @@ import (
 
 var (
 	_ ModelClient = (*OpenAiCompatClient)(nil)
-	_ ModelClient = (*OpenAiClient)(nil)
 	_ ModelClient = (*AnthropicClient)(nil)
 	_ ModelClient = (*GeminiClient)(nil)
 	_ ModelClient = (*RoutedModelClient)(nil)
@@ -89,14 +88,6 @@ func NewRoutedModelClient(resolver func(model string) RoutedPlan) *RoutedModelCl
 // WithRetry configures the per-target retry policy and returns c for chaining.
 func (c *RoutedModelClient) WithRetry(policy RetryPolicy) *RoutedModelClient {
 	c.retry = policy
-	return c
-}
-
-// WithHTTPClient overrides the shared HTTP client across targets and returns c for chaining.
-func (c *RoutedModelClient) WithHTTPClient(client *http.Client) *RoutedModelClient {
-	if client != nil {
-		c.client = client
-	}
 	return c
 }
 

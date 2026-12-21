@@ -6,13 +6,13 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/desktop"
 	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
 
-func newTestWorkbench(t *testing.T) (*shell.Shell, *desktop.Workbench, *myui.Tester) {
+func newTestWorkbench(t *testing.T) (*desktop.Shell, *desktop.Workbench, *myui.Tester) {
 	t.Helper()
 	b := bridge.NewBridge(nil)
 	b.SetStatus(bridge.ConnReady, "")
@@ -54,7 +54,7 @@ func newTestWorkbench(t *testing.T) (*shell.Shell, *desktop.Workbench, *myui.Tes
 			},
 		},
 	})
-	sh := shell.NewShell(b, platform.NewHost(), true)
+	sh := desktop.NewShell(b, platform.NewHost(), true)
 	sh.DebugEnabled = true
 	wb := desktop.NewWorkbench()
 	wb.Bind(sh)
@@ -66,23 +66,21 @@ func TestSessionsFarmSettingsDevToolsAndSplitPane(t *testing.T) {
 	sh, _, tester := newTestWorkbench(t)
 
 	// 1. Projects + Split Pane (Viewer toggle)
-	sh.Navigate(string(shell.RouteProjects))
+	sh.Navigate(string(state.RouteProjects))
 	tester.Frame()
-	sh.SplitPaneOpen = true
-	sh.MarkDirty()
+	sh.SetSplitPaneOpen(true)
 	tester.Frame()
 	if err := tester.Click("Viewer"); err != nil {
 		t.Fatalf("click split pane Viewer toggle: %v", err)
 	}
 	tester.Frame()
-	sh.SplitPaneOpen = false
-	sh.MarkDirty()
+	sh.SetSplitPaneOpen(false)
 
 	// 2. Pixelcore Jiangnan Farm with deterministic VDP diorama clock
-	sh.Navigate(string(shell.RouteFarm))
+	sh.Navigate(string(state.RouteFarm))
 	clock := int64(12000)
 	sh.DioramaClockMS = &clock
-	sh.MarkDirty()
+	sh.Bump()
 	tester.Frame()
 	if err := tester.Click("Dusk"); err != nil {
 		t.Fatalf("click Dusk sky toggle: %v", err)
@@ -93,7 +91,7 @@ func TestSessionsFarmSettingsDevToolsAndSplitPane(t *testing.T) {
 	tester.Frame()
 
 	// 3. Settings: General, Providers, Remote Pairing, Updates
-	sh.Navigate(string(shell.RouteSettings))
+	sh.Navigate(string(state.RouteSettings))
 	tester.Frame()
 	for _, tabBtn := range []string{"Providers (13)", "Remote Pairing", "Updates", "General"} {
 		if err := tester.Click(tabBtn); err != nil {
@@ -111,10 +109,10 @@ func TestSessionsFarmSettingsDevToolsAndSplitPane(t *testing.T) {
 		t.Fatal("a disconnected desktop must not report remote access as enabled")
 	}
 
-	// 4. DevTools: all 5 inspector tabs
-	sh.Navigate(string(shell.RouteDevTools))
+	// 4. DevTools: all 4 inspector tabs
+	sh.Navigate(string(state.RouteDev))
 	tester.Frame()
-	for _, tabBtn := range []string{"LayerStack", "LayoutCache", "VDP Gates", "Optimistic Queue", "6 Slices"} {
+	for _, tabBtn := range []string{"LayerStack", "LayoutCache", "VDP Gates", "6 Slices"} {
 		if err := tester.Click(tabBtn); err != nil {
 			t.Fatalf("click devtools tab %q: %v", tabBtn, err)
 		}

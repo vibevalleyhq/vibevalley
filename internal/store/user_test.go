@@ -40,9 +40,9 @@ func TestUserCryptoPBKDF2AndTokens(t *testing.T) {
 func TestUserServiceBootstrapInvitesTokensAndChannelPolicy(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	svc, err := store.OpenService(ctx, t.TempDir())
+	svc, err := store.OpenStore(ctx, t.TempDir())
 	if err != nil {
-		t.Fatalf("OpenService: %v", err)
+		t.Fatalf("OpenStore: %v", err)
 	}
 	defer func() { _ = svc.Close() }()
 

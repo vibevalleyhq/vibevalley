@@ -2,13 +2,11 @@ package story
 
 import (
 	"fmt"
-	"strconv"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/host/platform"
-	shell "vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 )
 
 // Page owns reactive state for VibeValley's 3-pane /story component catalog workbench.
@@ -21,8 +19,6 @@ type Page struct {
 	Dataset         *myui.Signal[Dataset]
 	Surface         *myui.Signal[SurfaceKind]
 	InspectorOpen   *myui.Signal[bool]
-	ActiveFlowState *myui.Signal[string]
-	StageMode       *myui.Signal[string] // "flow" | "playground"
 	CollapsedGroups map[Group]*myui.Signal[bool]
 	CopiedNotice    *myui.Signal[bool]
 	ProbeRev        *myui.Signal[uint64]
@@ -54,8 +50,6 @@ func New() *Page {
 		Dataset:         myui.NewSignal(DataDemo),
 		Surface:         myui.NewSignal(SurfacePage),
 		InspectorOpen:   myui.NewSignal(true),
-		ActiveFlowState: myui.NewSignal(""),
-		StageMode:       myui.NewSignal("flow"),
 		CollapsedGroups: collapsed,
 		CopiedNotice:    myui.NewSignal(false),
 		ProbeRev:        myui.NewSignal[uint64](0),
@@ -99,9 +93,9 @@ func (pg *Page) activeSpec(id string) StorySpec {
 }
 
 // Render builds the 3-pane Story workbench inside Shell's main content pane.
-func (pg *Page) Render(s *shell.Shell) {
+func (pg *Page) Render(s *state.App) {
 	p := design.LightPalette
-	var layers = pg.layers
+	var layers *design.LayerStack = pg.layers
 	var layoutCache *design.LayoutCache
 	if s != nil && s.Env != nil {
 		p = s.Env.Palette
@@ -169,7 +163,7 @@ func (pg *Page) renderSidebar(p design.Palette) {
 							style.TextColor(p.Ink),
 						)
 					})
-					design.CountPill(strconv.Itoa(len(All())), false, p)
+					design.CountPill(fmt.Sprintf("%d", len(All())), false, p)
 				})
 
 				design.SearchField(pg.SearchQuery, "Search / 拼音…", p).Label("story-search")
@@ -265,8 +259,7 @@ func (pg *Page) renderSidebarGroup(p design.Palette, gm GroupMeta, items []Story
 	collapsedSig := pg.CollapsedGroups[gm.ID]
 	isCollapsed := !forceOpen && collapsedSig != nil && collapsedSig.Get()
 	myui.Column().Style(style.Width(style.Percent(100)), style.Gap(2)).Children(func() {
-		groupHG := design.NewHoverGroup()
-		groupHG.Attach(myui.ButtonBase().
+		myui.ButtonBase().
 			Label("story-group-"+string(gm.ID)).
 			Style(
 				style.Width(style.Percent(100)),
@@ -282,14 +275,14 @@ func (pg *Page) renderSidebarGroup(p design.Palette, gm GroupMeta, items []Story
 				if collapsedSig != nil {
 					collapsedSig.Set(!collapsedSig.Get())
 				}
-			})).
+			}).
 			Children(func() {
 				myui.Row().Style(style.Gap(5), style.Align(style.Center), style.MinWidth(0), style.Grow(1)).Children(func() {
-					iconName := "chevronDown"
+					iconName := "moveDown"
 					if isCollapsed {
-						iconName = "chevronRight"
+						iconName = "next"
 					}
-					groupHG.Icon(iconName, 12, p.Faint)
+					design.Icon(iconName, 11, p.Faint)
 					design.EllipsisText(
 						gm.Code+" "+gm.Title,
 						design.FontSans(),
@@ -298,7 +291,7 @@ func (pg *Page) renderSidebarGroup(p design.Palette, gm GroupMeta, items []Story
 						style.TextColor(p.Muted),
 					)
 				})
-				design.CountPill(strconv.Itoa(len(items)), false, p)
+				design.CountPill(fmt.Sprintf("%d", len(items)), false, p)
 			})
 
 		if isCollapsed {
@@ -333,7 +326,6 @@ func (pg *Page) renderSidebarItem(p design.Palette, spec StorySpec) {
 		).
 		OnClick(func() {
 			pg.SelectedID.Set(id)
-			pg.ActiveFlowState.Set("")
 			pg.CopiedNotice.Set(false)
 		}).
 		Children(func() {
@@ -508,45 +500,6 @@ func (pg *Page) renderStageContent(
 		)
 	}
 
-	if len(spec.Flow) > 0 {
-		if spec.Render == nil {
-			pg.renderFlowBoard(hostP, spec, theme, vw, ds, surf)
-			return
-		}
-		myui.Dynamic(func() {
-			mode := pg.StageMode.Get()
-			if mode == "" {
-				mode = "flow"
-			}
-			myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
-				design.SegmentedControl([]design.SegmentedOption{
-					{ID: "flow", Label: fmt.Sprintf("全状态叙事板 (%d)", len(spec.Flow)), TestLabel: "story-mode-flow"},
-					{ID: "playground", Label: "交互调参", TestLabel: "story-mode-playground"},
-				}, mode, func(next string) {
-					pg.StageMode.Set(next)
-				}, hostP)
-			})
-			if mode == "flow" {
-				pg.renderFlowBoard(hostP, spec, theme, vw, ds, surf)
-				return
-			}
-			pg.renderPlaygroundStage(hostP, spec, knobs, theme, vw, ds, surf)
-		})
-		return
-	}
-	pg.renderPlaygroundStage(hostP, spec, knobs, theme, vw, ds, surf)
-}
-
-func (pg *Page) renderPlaygroundStage(
-	hostP design.Palette,
-	spec StorySpec,
-	knobs *Knobs,
-	theme ThemeMode,
-	vw int,
-	ds Dataset,
-	surf SurfaceKind,
-) {
-
 	renderOneCanvas := func(label string, stageP design.Palette, maxW float32) {
 		bg := backdropColor(stageP, surf)
 		myui.Column().
@@ -630,597 +583,4 @@ func (pg *Page) renderPlaygroundStage(
 			})
 		})
 	}
-}
-
-func (pg *Page) renderInspector(p design.Palette, layers *design.LayerStack, layoutCache *design.LayoutCache) {
-	myui.Column().
-		Label("story-inspector").
-		Style(
-			style.Width(260),
-			style.NoShrink(true),
-			style.Height(style.Percent(100)),
-			style.Background(p.Side),
-			style.BorderWidth(0, 0, 0, 1),
-			style.BorderColor(p.Line),
-		).
-		Children(func() {
-			myui.Row().Style(
-				style.Height(44),
-				style.NoShrink(true),
-				style.Width(style.Percent(100)),
-				style.PaddingX(12),
-				style.Align(style.Center),
-				style.Justify(style.SpaceBetween),
-				style.BorderWidth(0, 0, 1, 0),
-				style.BorderColor(p.Line),
-			).Children(func() {
-				myui.Text("Inspector").Style(
-					design.FontSans(),
-					style.FontSize(design.DefaultTypography.SizeSM.Size),
-					style.FontWeight(design.FontWeightMedium),
-					style.TextColor(p.Ink),
-				)
-				design.IconButton("close", "Hide Inspector", false, p).
-					Label("story-inspector-close").
-					OnClick(func() { pg.InspectorOpen.Set(false) })
-			})
-
-			design.ScrollContainer(p, func() {
-				myui.Column().Style(style.Padding(12), style.Gap(14), style.Width(style.Percent(100))).Children(func() {
-					// 1. Live Signal Knobs (DynamicOn keyed on story ID so TextField knobs keep focus)
-					design.SectionTitle(p, "Props / Knobs", "Live signals")
-					myui.DynamicOn(func() string {
-						return pg.SelectedID.Get()
-					}, func(id string) {
-						spec := pg.activeSpec(id)
-						knobs := pg.knobsFor(spec, layers)
-						RenderInspectorKnobs(p, knobs)
-					})
-
-					design.Divider(p)
-
-					// 2. MyGo 1.0 Budget Probe
-					design.SectionTitle(p, "MyGo 1.0 Budget Probe", "Run-Once")
-					myui.Column().Style(
-						style.Background(p.Card),
-						style.BorderWidth(1),
-						style.BorderColor(p.Line),
-						style.Radius(design.DefaultRadii.MD),
-						style.Padding(10),
-						style.Gap(6),
-						style.Width(style.Percent(100)),
-					).Children(func() {
-						probeRow(p, "Run-Once Rebuilds", "0 (zero-rebuild)")
-						myui.Dynamic(func() {
-							_ = pg.ProbeRev.Get()
-							_ = pg.SelectedID.Get()
-							depth := 0
-							if layers != nil {
-								depth = layers.Len()
-							}
-							probeRow(p, "LayerStack Depth", strconv.Itoa(depth))
-							if layoutCache != nil {
-								st := layoutCache.Stats()
-								probeRow(p, "LayoutCache Entries", fmt.Sprintf("%d / %d", st.Entries, st.MaxEntries))
-								probeRow(p, "LayoutCache Hits", fmt.Sprintf("%d (miss %d)", st.Hits, st.Misses))
-							} else {
-								probeRow(p, "LayoutCache", "0 / 0")
-							}
-						})
-						design.ActionButton("Dismiss Top Layer (Esc)", design.ButtonSecondary, p).
-							Label("story-probe-esc").
-							OnClick(func() {
-								if layers != nil {
-									layers.HandleEscape()
-								}
-								pg.ProbeRev.Update(func(v uint64) uint64 { return v + 1 })
-							})
-					})
-
-					design.Divider(p)
-
-					// 3. Go Snippet + Copy
-					design.SectionTitle(p, "Go Snippet", "Clipboard")
-					myui.Dynamic(func() {
-						spec := pg.activeSpec(pg.SelectedID.Get())
-						copied := pg.CopiedNotice.Get()
-						myui.Column().Style(style.Gap(8), style.Width(style.Percent(100))).Children(func() {
-							myui.Box().Style(
-								style.Background(p.Card),
-								style.BorderWidth(1),
-								style.BorderColor(p.Line),
-								style.Radius(design.DefaultRadii.MD),
-								style.Padding(8),
-								style.Width(style.Percent(100)),
-							).Children(func() {
-								myui.Text(spec.Snippet).Style(
-									design.FontMono(),
-									style.FontSize(10),
-									style.TextColor(p.Ink),
-									style.Wrap(true),
-								)
-							})
-							btnLabel := "Copy Go Snippet"
-							if copied {
-								btnLabel = "Copied!"
-							}
-							design.ActionButtonWithIcon("copy", btnLabel, design.ButtonPrimary, p).
-								Label("story-copy-snippet").
-								OnClick(func() {
-									platform.ClipboardWrite(spec.Snippet)
-									pg.CopiedNotice.Set(true)
-								})
-						})
-					})
-				})
-			}).TrackScroll(pg.inspectorScroll).Style(style.Grow(1), style.MinHeight(0), style.Width(style.Percent(100)))
-		})
-}
-
-type pillOption struct {
-	id      string
-	text    string
-	active  func() bool
-	onClick func()
-}
-
-func renderPillGroup(p design.Palette, opts []pillOption) {
-	myui.Row().Style(
-		style.Background(p.Card),
-		style.BorderWidth(1),
-		style.BorderColor(p.Line),
-		style.Radius(design.DefaultRadii.MD),
-		style.Padding(2),
-		style.Gap(2),
-	).Children(func() {
-		for _, opt := range opts {
-			o := opt
-			myui.ButtonBase().
-				Label(o.id).
-				Style(
-					style.Height(24),
-					style.PaddingX(8),
-					style.Radius(design.DefaultRadii.SM),
-					style.Align(style.Center),
-					style.Justify(style.Center),
-					style.Cursor(style.CursorPointer),
-					style.Dynamic(func() style.Attr {
-						if o.active() {
-							return style.Background(p.Selected)
-						}
-						return style.Background(style.Transparent)
-					}),
-				).
-				OnClick(o.onClick).
-				Children(func() {
-					myui.Text(o.text).Style(
-						design.FontSans(),
-						style.FontSize(design.DefaultTypography.Size2XS.Size),
-						style.FontWeight(design.FontWeightMedium),
-						style.Dynamic(func() style.Attr {
-							if o.active() {
-								return style.TextColor(p.Accent)
-							}
-							return style.TextColor(p.Muted)
-						}),
-					)
-				})
-		}
-	})
-}
-
-func probeRow(p design.Palette, key, val string) {
-	myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
-		myui.Text(key).Style(
-			design.FontSans(),
-			style.FontSize(design.DefaultTypography.Size2XS.Size),
-			style.TextColor(p.Muted),
-		)
-		myui.Text(val).Style(design.TabularTextStyle(design.DefaultTypography.Size2XS, design.FontWeightMedium, p.Ink)...)
-	})
-}
-
-func statusDotColor(st Status, p design.Palette) style.Color {
-	switch st {
-	case StatusReady:
-		return p.Leaf
-	case StatusConverge:
-		return p.Wheat
-	default:
-		return p.Faint
-	}
-}
-
-func ringTagTone(ring int) design.TagTone {
-	switch ring {
-	case 0:
-		return design.TagToneInfo
-	case 1:
-		return design.TagToneOk
-	case 2:
-		return design.TagToneWait
-	default:
-		return design.TagToneNeutral
-	}
-}
-
-func backdropColor(p design.Palette, surf SurfaceKind) style.Color {
-	switch surf {
-	case SurfaceRail:
-		return p.Rail
-	case SurfaceSide:
-		return p.Side
-	case SurfaceElevated:
-		return p.Elevated
-	default:
-		return p.Page
-	}
-}
-
-func surfaceName(surf SurfaceKind) string {
-	switch surf {
-	case SurfaceRail:
-		return "rail"
-	case SurfaceSide:
-		return "side"
-	case SurfaceElevated:
-		return "elevated"
-	default:
-		return "page"
-	}
-}
-
-func (pg *Page) renderFlowBoard(
-	hostP design.Palette,
-	spec StorySpec,
-	theme ThemeMode,
-	vw int,
-	ds Dataset,
-	surf SurfaceKind,
-) {
-	states := spec.Flow
-	if len(states) == 0 {
-		return
-	}
-
-	titleByID := make(map[string]string, len(states))
-	indexByID := make(map[string]int, len(states))
-	for i, st := range states {
-		titleByID[st.ID] = st.Title
-		indexByID[st.ID] = i + 1
-	}
-
-	myui.Column().
-		Label("story-flow-board-"+spec.ID).
-		Style(style.Width(style.Percent(100)), style.Gap(16)).
-		Children(func() {
-			renderFlowOverviewMap(pg, hostP, states)
-			switch theme {
-			case ThemeDual:
-				myui.Column().Style(style.Width(style.Percent(100)), style.Gap(20)).Children(func() {
-					design.SectionTitle(hostP, "Light Mode", fmt.Sprintf("%d states", len(states)))
-					renderFlowArtboardsForPalette(pg, design.LightPalette, "light", states, titleByID, indexByID, vw, ds, surf)
-					design.SectionTitle(hostP, "Dark Mode", fmt.Sprintf("%d states", len(states)))
-					renderFlowArtboardsForPalette(pg, design.DarkPalette, "dark", states, titleByID, indexByID, vw, ds, surf)
-				})
-			case ThemeDark:
-				renderFlowArtboardsForPalette(pg, design.DarkPalette, "dark", states, titleByID, indexByID, vw, ds, surf)
-			default:
-				renderFlowArtboardsForPalette(pg, design.LightPalette, "light", states, titleByID, indexByID, vw, ds, surf)
-			}
-		})
-}
-
-func toggleActiveFlowState(pg *Page, stateID string) {
-	if pg.ActiveFlowState.Peek() == stateID {
-		pg.ActiveFlowState.Set("")
-	} else {
-		pg.ActiveFlowState.Set(stateID)
-	}
-}
-
-func renderFlowOverviewMap(pg *Page, hostP design.Palette, states []FlowState) {
-	myui.Column().
-		Label("story-flow-map").
-		Style(
-			style.Width(style.Percent(100)),
-			style.Padding(12, 14, 12, 14),
-			style.Gap(8),
-			style.Radius(design.DefaultRadii.LG),
-			style.Background(hostP.Side),
-			style.BorderWidth(1),
-			style.BorderColor(hostP.Line),
-		).
-		Children(func() {
-			myui.Dynamic(func() {
-				activeID := pg.ActiveFlowState.Get()
-				renderFlowOverviewHeader(pg, hostP, len(states), activeID)
-				myui.Row().Style(style.Width(style.Percent(100)), style.Wrap(true), style.Align(style.Center), style.Gap(6)).Children(func() {
-					for i, st := range states {
-						renderFlowOverviewNode(pg, hostP, st, i+1, activeID == st.ID)
-						if i < len(states)-1 {
-							design.Icon("next", 11, hostP.Faint)
-						}
-					}
-				})
-			})
-		})
-}
-
-func renderFlowOverviewHeader(pg *Page, hostP design.Palette, count int, activeID string) {
-	myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(8)).Children(func() {
-		myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
-			design.Icon("branch", 13, hostP.Accent)
-			design.Text("状态流转总览", design.RoleCaption, hostP, style.TextColor(hostP.Ink), style.FontWeight(design.FontWeightMedium))
-			design.CountPill(fmt.Sprintf("%d 个状态", count), false, hostP)
-		})
-		if activeID != "" {
-			design.ActionButton("显示全部状态", design.ButtonGhost, hostP).
-				Label("story-flow-clear-focus").
-				OnClick(func() { pg.ActiveFlowState.Set("") })
-		} else {
-			design.Text("点选任意状态节点可高亮上下游流转关系", design.RoleCaption, hostP, style.TextColor(hostP.Faint))
-		}
-	})
-}
-
-func renderFlowOverviewNode(pg *Page, hostP design.Palette, cur FlowState, idx int, isSel bool) {
-	bg, border, fg := hostP.Elevated, hostP.Line, hostP.Muted
-	if isSel {
-		bg, border, fg = hostP.Selected, hostP.Accent, hostP.Ink
-	}
-	myui.ButtonBase().
-		Label("story-flow-node-"+cur.ID).
-		Style(
-			style.Direction(style.Horizontal),
-			style.Height(28),
-			style.Padding(0, 10, 0, 8),
-			style.Gap(6),
-			style.Align(style.Center),
-			style.Radius(design.DefaultRadii.MD),
-			style.Background(bg),
-			style.BorderWidth(1),
-			style.BorderColor(border),
-			style.Hover(style.Background(hostP.Hover)),
-			style.Cursor(style.CursorPointer),
-		).
-		OnClick(func() { toggleActiveFlowState(pg, cur.ID) }).
-		Children(func() {
-			myui.Textf("%02d", idx).Style(
-				design.FontMono(),
-				style.FontSize(10.5),
-				style.FontWeight(design.FontWeightMedium),
-				style.TextColor(hostP.Accent),
-			)
-			design.Text(cur.Title, design.RoleCaption, hostP, style.TextColor(fg), style.SingleLine(true))
-		})
-}
-
-func renderFlowArtboardsForPalette(
-	pg *Page,
-	stageP design.Palette,
-	modeLabel string,
-	states []FlowState,
-	titleByID map[string]string,
-	indexByID map[string]int,
-	vw int,
-	ds Dataset,
-	surf SurfaceKind,
-) {
-	myui.Dynamic(func() {
-		activeID := pg.ActiveFlowState.Get()
-		connected := collectConnectedFlowStates(states, activeID)
-		myui.Row().
-			Label("story-flow-grid-"+modeLabel).
-			Style(
-				style.Width(style.Percent(100)),
-				style.Wrap(true),
-				style.Gap(16),
-				style.Align(style.Start),
-			).
-			Children(func() {
-				for i, st := range states {
-					renderFlowArtboardCard(pg, stageP, st, i+1, activeID, connected, titleByID, indexByID, vw, ds, surf)
-				}
-			})
-	})
-}
-
-func collectConnectedFlowStates(states []FlowState, activeID string) map[string]bool {
-	connected := make(map[string]bool, 4)
-	if activeID == "" {
-		return connected
-	}
-	connected[activeID] = true
-	for _, st := range states {
-		for _, tr := range st.Transitions {
-			if st.ID == activeID {
-				connected[tr.Target] = true
-			}
-			if tr.Target == activeID {
-				connected[st.ID] = true
-			}
-		}
-	}
-	return connected
-}
-
-func flowArtboardWidth(cur FlowState, vw int) float32 {
-	cardW := cur.Width
-	if cardW <= 0 {
-		cardW = max(float32(min(vw, 640)), 340)
-	}
-	if vw > 0 && float32(vw) < cardW {
-		cardW = float32(vw)
-	}
-	return cardW
-}
-
-func renderFlowArtboardCard(
-	pg *Page,
-	stageP design.Palette,
-	cur FlowState,
-	idx int,
-	activeID string,
-	connected map[string]bool,
-	titleByID map[string]string,
-	indexByID map[string]int,
-	vw int,
-	ds Dataset,
-	surf SurfaceKind,
-) {
-	isSel := activeID == cur.ID
-	isRelated := activeID != "" && !isSel && connected[cur.ID]
-	isDimmed := activeID != "" && !connected[cur.ID]
-
-	borderCol := stageP.Line
-	if isSel {
-		borderCol = stageP.Accent
-	} else if isRelated {
-		borderCol = stageP.Water.Alpha(0.6)
-	}
-
-	cardAttrs := []style.Attr{
-		style.Width(style.Percent(100)),
-		style.MaxWidth(flowArtboardWidth(cur, vw)),
-		style.Radius(design.DefaultRadii.LG),
-		style.Background(stageP.Elevated),
-		style.BorderWidth(1),
-		style.BorderColor(borderCol),
-		style.Overflow(style.Clip),
-	}
-	if isDimmed {
-		cardAttrs = append(cardAttrs, style.Opacity(0.55))
-	}
-
-	myui.Column().Label("story-flow-state-" + cur.ID).Style(cardAttrs...).Children(func() {
-		renderFlowArtboardHeader(pg, stageP, cur, idx)
-		myui.Column().
-			Style(
-				style.Width(style.Percent(100)),
-				style.Padding(14),
-				style.Gap(10),
-				style.Background(backdropColor(stageP, surf)),
-			).
-			Children(func() {
-				if cur.Render != nil {
-					cur.Render(stageP, ds)
-				}
-			})
-		if len(cur.Transitions) > 0 {
-			renderFlowTransitionsFooter(pg, stageP, cur, titleByID, indexByID)
-		}
-	})
-}
-
-func renderFlowArtboardHeader(pg *Page, stageP design.Palette, cur FlowState, idx int) {
-	myui.ButtonBase().
-		Label("story-flow-header-"+cur.ID).
-		Style(
-			style.Direction(style.Horizontal),
-			style.Width(style.Percent(100)),
-			style.Padding(10, 14, 10, 14),
-			style.Gap(8),
-			style.Align(style.Start),
-			style.Justify(style.SpaceBetween),
-			style.Background(stageP.Side),
-			style.BorderWidth(0, 0, 1, 0),
-			style.BorderColor(stageP.Line),
-			style.Cursor(style.CursorPointer),
-		).
-		OnClick(func() { toggleActiveFlowState(pg, cur.ID) }).
-		Children(func() {
-			myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
-				myui.Row().Style(style.Align(style.Center), style.Gap(6), style.Wrap(true)).Children(func() {
-					myui.Textf("%02d", idx).Style(
-						design.FontMono(),
-						style.FontSize(11),
-						style.FontWeight(design.FontWeightSemibold),
-						style.TextColor(stageP.Accent),
-					)
-					design.Text(cur.Title, design.RoleBody, stageP, style.FontSize(13), style.FontWeight(design.FontWeightMedium), style.SingleLine(true))
-				})
-				if cur.Subtitle != "" {
-					design.Text(cur.Subtitle, design.RoleCaption, stageP, style.TextColor(stageP.Muted))
-				}
-			})
-			myui.Row().Style(style.NoShrink(true), style.Align(style.Center), style.Gap(6)).Children(func() {
-				if cur.Badge != "" {
-					design.Tag(cur.Badge, cur.Tone, stageP)
-				}
-			})
-		})
-}
-
-func renderFlowTransitionsFooter(
-	pg *Page,
-	stageP design.Palette,
-	cur FlowState,
-	titleByID map[string]string,
-	indexByID map[string]int,
-) {
-	myui.Row().
-		Style(
-			style.Width(style.Percent(100)),
-			style.Wrap(true),
-			style.Padding(8, 12, 8, 12),
-			style.Gap(6),
-			style.Align(style.Center),
-			style.Background(stageP.Side.Alpha(0.65)),
-			style.BorderWidth(1, 0, 0, 0),
-			style.BorderColor(stageP.Line),
-		).
-		Children(func() {
-			design.Text("流转", design.RoleCaption, stageP, style.TextColor(stageP.Faint))
-			for _, tr := range cur.Transitions {
-				targetLbl := titleByID[tr.Target]
-				if targetLbl == "" {
-					targetLbl = tr.Target
-				}
-				renderFlowTransitionEdge(pg, stageP, cur.ID, tr, indexByID[tr.Target], targetLbl)
-			}
-		})
-}
-
-func renderFlowTransitionEdge(
-	pg *Page,
-	stageP design.Palette,
-	fromID string,
-	tr FlowTransition,
-	targetIdx int,
-	targetLbl string,
-) {
-	pillBorder, pillFg, iconCol := stageP.Line, stageP.Ink, stageP.Accent
-	switch tr.Kind {
-	case "error":
-		pillBorder, pillFg, iconCol = stageP.Berry.Alpha(0.4), stageP.Berry, stageP.Berry
-	case "system":
-		pillBorder, iconCol = stageP.Water.Alpha(0.45), stageP.Water
-	}
-	myui.ButtonBase().
-		Label(fmt.Sprintf("story-flow-edge-%s-to-%s", fromID, tr.Target)).
-		Style(
-			style.Direction(style.Horizontal),
-			style.Height(24),
-			style.Padding(0, 8, 0, 8),
-			style.Gap(5),
-			style.Align(style.Center),
-			style.Radius(999),
-			style.Background(stageP.Elevated),
-			style.BorderWidth(1),
-			style.BorderColor(pillBorder),
-			style.Hover(style.Background(stageP.Hover)),
-			style.Cursor(style.CursorPointer),
-		).
-		OnClick(func() { pg.ActiveFlowState.Set(tr.Target) }).
-		Children(func() {
-			design.Text(tr.Trigger, design.RoleCaption, stageP, style.TextColor(pillFg), style.SingleLine(true))
-			design.Icon("next", 10, iconCol)
-			myui.Textf("%02d %s", targetIdx, targetLbl).Style(
-				design.FontSans(),
-				style.FontSize(10.5),
-				style.TextColor(stageP.Muted),
-				style.SingleLine(true),
-			)
-		})
 }

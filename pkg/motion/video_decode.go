@@ -4,7 +4,6 @@ import (
 	"context"
 	"image"
 	"math"
-	"slices"
 	"sync"
 	"time"
 
@@ -147,8 +146,8 @@ func (vc *videoDecoderCache) resolveFrameKey(fullPath string, tSecs float64, req
 
 func (vc *videoDecoderCache) acquireScratchRGBA(w, h int) *image.RGBA {
 	vc.mu.Lock()
-	for i, im := range slices.Backward(vc.freeImg) {
-
+	for i := len(vc.freeImg) - 1; i >= 0; i-- {
+		im := vc.freeImg[i]
 		if im.Rect.Dx() == w && im.Rect.Dy() == h {
 			vc.freeImg = append(vc.freeImg[:i], vc.freeImg[i+1:]...)
 			vc.mu.Unlock()

@@ -1,28 +1,19 @@
 package genui
 
-import (
-	"encoding/json"
-	"math"
-	"strconv"
-	"strings"
-)
-
 // ResolveDiagnostic records an evaluation or type error encountered while resolving a node field.
 type ResolveDiagnostic struct {
-	NodeID string     `json:"node_id"`
-	Field  string     `json:"field"`
-	Error  GenUiError `json:"error"`
+	NodeID string
+	Field  string
+	Error  GenUiError
 }
 
-// ResolvedDoc is the fully evaluated snapshot of a GenUI document for a given state revision.
+// ResolvedDoc is the evaluated snapshot of an interactive UI document for a given state revision.
 type ResolvedDoc struct {
-	Title         *string             `json:"title,omitempty"`
-	Subtitle      *string             `json:"subtitle,omitempty"`
-	IsComplete    bool                `json:"is_complete"`
-	DocGeneration uint64              `json:"doc_generation"`
-	StateRevision uint64              `json:"state_revision"`
-	Root          *ResolvedNode       `json:"root,omitempty"`
-	Diagnostics   []ResolveDiagnostic `json:"diagnostics,omitempty"`
+	IsComplete    bool
+	DocGeneration uint64
+	StateRevision uint64
+	Root          *ResolvedNode
+	Diagnostics   []ResolveDiagnostic
 }
 
 // FindNode searches the resolved tree for a node with matching id.
@@ -35,9 +26,9 @@ func (d *ResolvedDoc) FindNode(id string) *ResolvedNode {
 
 // ResolvedNode is a single evaluated node in the resolved UI tree.
 type ResolvedNode struct {
-	ID         string           `json:"id"`
-	Generation uint64           `json:"generation"`
-	Kind       ResolvedNodeKind `json:"kind"`
+	ID         string
+	Generation uint64
+	Kind       ResolvedNodeKind
 }
 
 // FindByID searches n and its descendants for a node with matching id.
@@ -49,7 +40,7 @@ func (n *ResolvedNode) FindByID(id string) *ResolvedNode {
 		return n
 	}
 	switch n.Kind.Kind {
-	case KindStack, KindGrid, KindCard:
+	case KindStack, KindGrid:
 		for i := range n.Kind.Children {
 			if found := n.Kind.Children[i].FindByID(id); found != nil {
 				return found
@@ -69,257 +60,70 @@ func (n *ResolvedNode) FindByID(id string) *ResolvedNode {
 
 // ResolvedTab is an evaluated tab page inside a resolved Tabs node.
 type ResolvedTab struct {
-	ID       string         `json:"id"`
-	Label    string         `json:"label"`
-	Active   bool           `json:"active"`
-	Children []ResolvedNode `json:"children"`
-}
-
-// ResolvedTableColumn is an evaluated Table column definition.
-type ResolvedTableColumn struct {
-	Key    string      `json:"key"`
-	Label  string      `json:"label"`
-	Align  TextAlign   `json:"align"`
-	Format *FormatKind `json:"format,omitempty"`
+	ID       string
+	Label    string
+	Active   bool
+	Children []ResolvedNode
 }
 
 // ResolvedTableRow is an evaluated row of formatted cell strings.
 type ResolvedTableRow struct {
-	Cells []string `json:"cells"`
+	Cells []string
 }
 
-// ResolvedSelectOption is an evaluated option inside a Select node.
-type ResolvedSelectOption struct {
-	Value string `json:"value"`
-	Label string `json:"label"`
+// ResolvedChartChoice holds the evaluated categories, numeric values, and active selection.
+type ResolvedChartChoice struct {
+	Label      string
+	Bind       string
+	Selected   string
+	Categories []string
+	Values     []float64
 }
 
-// ResolvedChartSeries is an evaluated series inside a reactive chart.
-type ResolvedChartSeries struct {
-	Name   string     `json:"name"`
-	Values []*float64 `json:"values"`
-	Color  *string    `json:"color,omitempty"`
+// ResolvedDiff holds the evaluated review choice state and inert before/after excerpts.
+type ResolvedDiff struct {
+	Label   string
+	Bind    string
+	Checked bool
+	Before  string
+	After   string
 }
 
-// ResolvedReactiveChart is a fully evaluated reactive chart dataset.
-type ResolvedReactiveChart struct {
-	ChartKind  ChartKind             `json:"chart_kind"`
-	XLabel     *string               `json:"x_label,omitempty"`
-	YLabel     *string               `json:"y_label,omitempty"`
-	YFormat    *FormatKind           `json:"y_format,omitempty"`
-	Categories []string              `json:"categories"`
-	Series     []ResolvedChartSeries `json:"series"`
-}
-
-// ResolvedChartContent holds either a Reactive dataset or a raw SpecJson string.
-type ResolvedChartContent struct {
-	Mode     string                 `json:"mode"`
-	Reactive *ResolvedReactiveChart `json:"reactive,omitempty"`
-	SpecJSON string                 `json:"spec_json,omitempty"`
-}
-
-// ResolvedChart is an evaluated Chart node payload.
-type ResolvedChart struct {
-	Title    *string              `json:"title,omitempty"`
-	Subtitle *string              `json:"subtitle,omitempty"`
-	Width    *uint32              `json:"width,omitempty"`
-	Height   *uint32              `json:"height,omitempty"`
-	Content  ResolvedChartContent `json:"content"`
-}
-
-// ToChartSpecJSON converts a ResolvedChart into a kit/chart-compatible JSON spec string.
-func (rc *ResolvedChart) ToChartSpecJSON() (string, *GenUiError) {
-	if rc.Content.Mode == "spec_json" {
-		return rc.Content.SpecJSON, nil
-	}
-	chart := rc.Content.Reactive
-	if chart == nil {
-		return "{}", nil
-	}
-	type wireXAxis struct {
-		Label string `json:"label"`
-	}
-	type wireYAxis struct {
-		Label  *string `json:"label,omitempty"`
-		Format *string `json:"format,omitempty"`
-	}
-	type wireSeries struct {
-		Name  string     `json:"name"`
-		Data  []*float64 `json:"data"`
-		Color *string    `json:"color,omitempty"`
-	}
-	type wireSlice struct {
-		Label string  `json:"label"`
-		Value float64 `json:"value"`
-		Color *string `json:"color,omitempty"`
-	}
-	type wirePoint struct {
-		X float64 `json:"x"`
-		Y float64 `json:"y"`
-	}
-	type wireScatterSeries struct {
-		Name   string      `json:"name"`
-		Points []wirePoint `json:"points"`
-		Color  *string     `json:"color,omitempty"`
-	}
-	w := struct {
-		Type       string       `json:"type"`
-		Mode       *string      `json:"mode,omitempty"`
-		Title      *string      `json:"title,omitempty"`
-		Subtitle   *string      `json:"subtitle,omitempty"`
-		Width      *uint32      `json:"width,omitempty"`
-		Height     *uint32      `json:"height,omitempty"`
-		Categories *[]string    `json:"categories,omitempty"`
-		XAxis      *wireXAxis   `json:"xAxis,omitempty"`
-		YAxis      *wireYAxis   `json:"yAxis,omitempty"`
-		Series     any          `json:"series,omitempty"`
-		Slices     *[]wireSlice `json:"slices,omitempty"`
-		Data       *[]*float64  `json:"data,omitempty"`
-		Color      *string      `json:"color,omitempty"`
-	}{
-		Type: chart.ChartKind.AsSpecStr(), Title: rc.Title, Subtitle: rc.Subtitle,
-		Width: rc.Width, Height: rc.Height,
-	}
-	setAxes := func() {
-		if chart.XLabel != nil {
-			w.XAxis = &wireXAxis{Label: *chart.XLabel}
-		}
-		if chart.YLabel != nil || chart.YFormat != nil {
-			w.YAxis = &wireYAxis{Label: chart.YLabel}
-			if chart.YFormat != nil {
-				f := chart.YFormat.AsChartFormat()
-				w.YAxis.Format = &f
-			}
-		}
-	}
-	isFinite := func(v *float64) bool { return v != nil && !math.IsNaN(*v) && !math.IsInf(*v, 0) }
-
-	switch chart.ChartKind {
-	case ChartLine, ChartArea, ChartBar, ChartStackedBar:
-		setAxes()
-		if chart.ChartKind == ChartStackedBar {
-			m := "stacked"
-			w.Mode = &m
-		}
-		series := make([]wireSeries, len(chart.Series))
-		for i, s := range chart.Series {
-			series[i] = wireSeries{Name: s.Name, Data: *nonNilSlice(s.Values), Color: s.Color}
-		}
-		w.Categories, w.Series = nonNilSlice(chart.Categories), series
-	case ChartPie, ChartDonut:
-		var sl []wireSlice
-		if len(chart.Categories) > 0 && len(chart.Series) > 0 {
-			first := chart.Series[0]
-			for i := range min(len(chart.Categories), len(first.Values)) {
-				if isFinite(first.Values[i]) {
-					sl = append(sl, wireSlice{Label: chart.Categories[i], Value: *first.Values[i]})
-				}
-			}
-		} else {
-			for _, s := range chart.Series {
-				for _, v := range s.Values {
-					if isFinite(v) {
-						sl = append(sl, wireSlice{Label: s.Name, Value: *v, Color: s.Color})
-						break
-					}
-				}
-			}
-		}
-		w.Slices = nonNilSlice(sl)
-	case ChartSparkline:
-		data := []*float64{}
-		if len(chart.Series) > 0 {
-			data, w.Color = *nonNilSlice(chart.Series[0].Values), chart.Series[0].Color
-		}
-		w.Data = &data
-	case ChartScatter:
-		setAxes()
-		series := make([]wireScatterSeries, len(chart.Series))
-		for si, s := range chart.Series {
-			pts := make([]wirePoint, 0, len(s.Values))
-			for i, maybeY := range s.Values {
-				if !isFinite(maybeY) {
-					continue
-				}
-				x := float64(i)
-				if i < len(chart.Categories) {
-					if parsed, err := strconv.ParseFloat(strings.TrimSpace(chart.Categories[i]), 64); err == nil && !math.IsNaN(parsed) && !math.IsInf(parsed, 0) {
-						x = parsed
-					}
-				}
-				pts = append(pts, wirePoint{X: x, Y: *maybeY})
-			}
-			series[si] = wireScatterSeries{Name: s.Name, Points: pts, Color: s.Color}
-		}
-		w.Series = series
-	default:
-		return "{}", nil
-	}
-	b, err := json.Marshal(w)
-	if err != nil {
-		return "", &GenUiError{Code: ErrCodeSerialization, Message: err.Error()}
-	}
-	return string(b), nil
-}
-
-// ResolvedNodeKind holds the resolved concrete props for any of the 19 node kinds.
+// ResolvedNodeKind holds the evaluated props for any first-class interactive UI node.
 type ResolvedNodeKind struct {
-	Kind NodeKindTag `json:"kind"`
+	Kind NodeKindTag
 
 	// Layout containers
-	Direction StackDirection `json:"direction,omitempty"`
-	Gap       float32        `json:"gap,omitempty"`
-	Align     Align          `json:"align,omitempty"`
-	Columns   uint16         `json:"columns,omitempty"`
-	Children  []ResolvedNode `json:"children,omitempty"`
-
-	// Card / Callout
-	Title    *string `json:"title,omitempty"`
-	Subtitle *string `json:"subtitle,omitempty"`
+	Columns  uint16
+	Children []ResolvedNode
 
 	// Tabs / Controls
-	Bind      string                 `json:"bind,omitempty"`
-	ActiveTab string                 `json:"active_tab,omitempty"`
-	Tabs      []ResolvedTab          `json:"tabs,omitempty"`
-	Checked   bool                   `json:"checked,omitempty"`
-	Selected  string                 `json:"selected,omitempty"`
-	Options   []ResolvedSelectOption `json:"options,omitempty"`
-
-	// Common label/text
-	Label     string   `json:"label,omitempty"`
-	LabelOpt  *string  `json:"label_opt,omitempty"`
-	ValueText string   `json:"value_text,omitempty"`
-	Tone      Tone     `json:"tone,omitempty"`
-	Size      TextSize `json:"size,omitempty"`
-	Text      string   `json:"text,omitempty"`
+	Bind      string
+	Label     string
+	ActiveTab string
+	Tabs      []ResolvedTab
+	Checked   bool
+	Selected  string
+	Options   []SelectOption
 
 	// Metric
-	RawValue StateValue  `json:"raw_value"`
-	Delta    *string     `json:"delta,omitempty"`
-	Format   *FormatKind `json:"format,omitempty"`
+	RawValue  StateValue
+	ValueText string
+	Format    *FormatKind
 
 	// Progress / Slider
-	NumValue float64 `json:"num_value,omitempty"`
-	Min      float64 `json:"min,omitempty"`
-	Max      float64 `json:"max,omitempty"`
-	Ratio    float64 `json:"ratio,omitempty"`
-	Step     float64 `json:"step,omitempty"`
-	Unit     *string `json:"unit,omitempty"`
-
-	// Callout
-	CalloutKind CalloutKind `json:"callout_kind,omitempty"`
-	Body        string      `json:"body,omitempty"`
+	NumValue float64
+	Min      float64
+	Max      float64
+	Ratio    float64
+	Step     float64
+	Unit     string
 
 	// Table
-	TableColumns []ResolvedTableColumn `json:"table_columns,omitempty"`
-	TableRows    []ResolvedTableRow    `json:"table_rows,omitempty"`
+	TableColumns []TableColumn
+	TableRows    []ResolvedTableRow
 
-	// Chart
-	Chart *ResolvedChart `json:"chart,omitempty"`
-
-	// Diagram / Canvas / CodeBlock
-	Source   string  `json:"source,omitempty"`
-	Data     string  `json:"data,omitempty"`
-	Code     string  `json:"code,omitempty"`
-	Language *string `json:"language,omitempty"`
+	// First-class ChartChoice & Diff
+	Chart *ResolvedChartChoice
+	Diff  *ResolvedDiff
 }

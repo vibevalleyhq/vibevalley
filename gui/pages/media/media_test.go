@@ -5,15 +5,14 @@ import (
 
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
 func TestMediaLibraryViewsFiltersAnd11StatusBadges(t *testing.T) {
 	b := bridge.NewBridge(nil)
-	sh := shell.NewShell(b, platform.NewHost(), false)
+	sh := state.NewApp(b, false)
 	t.Cleanup(func() {
 		sh.Close()
 		b.Close()
@@ -76,10 +75,11 @@ func TestMediaLibraryViewsFiltersAnd11StatusBadges(t *testing.T) {
 			},
 		},
 	})
+	sh.Store.SyncSignalsFromBridge(protocol.SliceMaskOps)
 
 	tester := myui.NewTester(func() {
 		myui.Dynamic(func() {
-			_ = sh.Rev.Get()
+			_ = sh.Store.Rev.Get()
 			pg.Render(sh)
 		})
 	}, 1280, 800)
@@ -90,23 +90,17 @@ func TestMediaLibraryViewsFiltersAnd11StatusBadges(t *testing.T) {
 		t.Fatalf("click media card job-spc-1: %v", err)
 	}
 	tester.Frame()
-	pg.mu.Lock()
 	if pg.SelectedJobID != "job-spc-1" {
-		pg.mu.Unlock()
 		t.Fatalf("expected SelectedJobID=job-spc-1, got %q", pg.SelectedJobID)
 	}
-	pg.mu.Unlock()
 
 	if err := tester.Click("media-mode-list"); err != nil {
 		t.Fatalf("click media-mode-list: %v", err)
 	}
 	tester.Frame()
-	pg.mu.Lock()
 	if pg.Mode != ViewList {
-		pg.mu.Unlock()
 		t.Fatalf("expected ViewList, got %q", pg.Mode)
 	}
-	pg.mu.Unlock()
 
 	if err := tester.Click("media-mode-grid"); err != nil {
 		t.Fatalf("click media-mode-grid: %v", err)
@@ -127,10 +121,7 @@ func TestMediaLibraryViewsFiltersAnd11StatusBadges(t *testing.T) {
 			t.Fatalf("click %s: %v", f.btn, err)
 		}
 		tester.Frame()
-		pg.mu.Lock()
-		got := pg.Filter
-		pg.mu.Unlock()
-		if got != f.want {
+		if got := pg.Filter; got != f.want {
 			t.Fatalf("expected filter %q, got %q", f.want, got)
 		}
 	}
@@ -157,38 +148,5 @@ func TestMediaLibraryViewsFiltersAnd11StatusBadges(t *testing.T) {
 		if gotLabel != tc.label || gotTone != tc.tone {
 			t.Fatalf("statusBadge(%q) = (%q, %q), want (%q, %q)", tc.phase, gotLabel, gotTone, tc.label, tc.tone)
 		}
-	}
-}
-
-func TestMediaAttachmentClassificationAndImageLightboxPreview(t *testing.T) {
-	if !isImageAttachment(&protocol.Attachment{Name: "hero.webp", Type: "application/octet-stream"}) {
-		t.Fatal("expected .webp extension fallback to classify as image")
-	}
-	if !isAudioAttachment(&protocol.Attachment{Name: "voice.m4a", Type: ""}) {
-		t.Fatal("expected .m4a extension fallback to classify as audio")
-	}
-	if !isVideoAttachment(&protocol.Attachment{Name: "demo.mov", Type: ""}) {
-		t.Fatal("expected .mov extension fallback to classify as video")
-	}
-
-	pg := New()
-	defer pg.Close()
-	pg.previewPaths = map[string]*myui.Signal[string]{
-		"att-img-1": myui.NewSignal("/tmp/preview-hero.png"),
-	}
-	var gotPath, gotTitle string
-	pg.OnOpenImageLightbox = func(_ *shell.Shell, filePath, title string) {
-		gotPath, gotTitle = filePath, title
-	}
-
-	b := bridge.NewBridge(nil)
-	b.SetStatus(bridge.ConnReady, "")
-	s := shell.NewShell(b, platform.NewHost(), true)
-	defer s.Close()
-	defer b.Close()
-
-	pg.openImageAttachmentPreview(s, &protocol.Attachment{Id: "att-img-1", Name: "hero.png", Type: "image/png"}, "hero.png")
-	if gotPath != "/tmp/preview-hero.png" || gotTitle != "hero.png" {
-		t.Fatalf("expected lightbox callback (/tmp/preview-hero.png, hero.png), got (%q, %q)", gotPath, gotTitle)
 	}
 }

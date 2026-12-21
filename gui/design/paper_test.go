@@ -32,8 +32,6 @@ func TestPaperSegmentedTabsSwitchAndCheckbox(t *testing.T) {
 	tabIdx := myui.NewSignal(0)
 	swOn := myui.NewSignal(false)
 	cbChecked := myui.NewSignal(false)
-	legacyTab := "board"
-	legacySw := false
 
 	tester := myui.NewTester(func() {
 		design.ApplyTheme(p)
@@ -44,18 +42,12 @@ func TestPaperSegmentedTabsSwitchAndCheckbox(t *testing.T) {
 				{ID: "c", Label: "Gamma"},
 			}, false, p)
 
-			design.SegmentedControl([]design.SegmentedOption{
-				{ID: "board", Label: "Board"},
-				{ID: "list", Label: "List"},
-			}, legacyTab, func(id string) { legacyTab = id }, p)
-
 			design.Tabs(tabIdx, []design.TabItem{
 				{ID: "overview", Label: "Overview"},
 				{ID: "diff", Label: "Diff", Count: 5},
 			}, design.TabVariantUnderline, p)
 
 			design.Switch(swOn, "Paper Switch", p)
-			design.ToggleSwitch(legacySw, "Legacy Toggle", func() { legacySw = !legacySw }, p)
 			design.Checkbox(cbChecked, "Accept terms", p)
 
 			design.EllipsisText("Very long single line text that truncates cleanly with ellipsis when constrained", style.Width(160), style.TextColor(p.Ink))
@@ -78,17 +70,6 @@ func TestPaperSegmentedTabsSwitchAndCheckbox(t *testing.T) {
 		t.Fatalf("segIdx after KeyRight = %d, want 2", segIdx.Get())
 	}
 
-	// Legacy SegmentedControl callback (must not fire on mount, must fire on click).
-	if legacyTab != "board" {
-		t.Fatalf("legacyTab mutated on mount: %q", legacyTab)
-	}
-	if err := tester.Click("List"); err != nil {
-		t.Fatalf("click List: %v", err)
-	}
-	if legacyTab != "list" {
-		t.Fatalf("legacyTab after click List = %q, want list", legacyTab)
-	}
-
 	// Tabs click + Left arrow navigation.
 	if err := tester.Click("Diff"); err != nil {
 		t.Fatalf("click Diff tab: %v", err)
@@ -101,18 +82,12 @@ func TestPaperSegmentedTabsSwitchAndCheckbox(t *testing.T) {
 		t.Fatalf("tabIdx after KeyLeft = %d, want 0", tabIdx.Get())
 	}
 
-	// Switch, ToggleSwitch, and Checkbox toggles.
+	// Switch and Checkbox toggles.
 	if err := tester.Click("Paper Switch"); err != nil {
 		t.Fatalf("click Paper Switch: %v", err)
 	}
 	if !swOn.Get() {
 		t.Fatalf("expected Paper Switch on=true")
-	}
-	if err := tester.Click("Legacy Toggle"); err != nil {
-		t.Fatalf("click Legacy Toggle: %v", err)
-	}
-	if !legacySw {
-		t.Fatalf("expected Legacy Toggle=true")
 	}
 	if err := tester.Click("Accept terms"); err != nil {
 		t.Fatalf("click Checkbox: %v", err)

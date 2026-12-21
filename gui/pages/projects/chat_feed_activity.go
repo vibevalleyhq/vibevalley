@@ -1,0 +1,323 @@
+package projects
+
+import (
+	"fmt"
+
+	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/components/chat"
+	"vibevalley.dev/vibevalley/gui/components/rich"
+	"vibevalley.dev/vibevalley/gui/design"
+	"vibevalley.dev/vibevalley/gui/host/platform"
+	"vibevalley.dev/vibevalley/gui/state"
+	"vibevalley.dev/vibevalley/internal/protocol"
+)
+
+func toChatChildSteps(steps []protocol.SessionChildStep) []chat.ChildStep {
+	if len(steps) == 0 {
+		return nil
+	}
+	out := make([]chat.ChildStep, 0, len(steps))
+	for _, cs := range steps {
+		item := chat.ChildStep{
+			StepIndex: cs.StepIndex,
+			Kind:      string(cs.Kind),
+			HasTokens: cs.InputTokens != nil || cs.OutputTokens != nil,
+		}
+		if cs.Content != nil {
+			item.Content = *cs.Content
+		}
+		if cs.Error != nil {
+			item.Error = *cs.Error
+		}
+		if cs.InputTokens != nil {
+			item.InputTokens = *cs.InputTokens
+		}
+		if cs.OutputTokens != nil {
+			item.OutputTokens = *cs.OutputTokens
+		}
+		out = append(out, item)
+	}
+	return out
+}
+
+// ActivityWidgets renders a calm single-line parameter-aware ToolCallRow via gui/components/chat.
+func ActivityWidgets(
+	p design.Palette,
+	s *state.App,
+	pg *Page,
+	opts ChatFeedOptions,
+	ev protocol.SessionEvent,
+	durationMs int64,
+	embedded bool,
+	spine chat.TreeSpineProps,
+) {
+	pv := BuildToolPreview(ev)
+	key := fmt.Sprintf("tool:%d", ev.Seq)
+	open, hasManual := opts.ExpandedKeys[key]
+	if !hasManual {
+		open = opts.VerboseProcess
+	}
+	outExpandKey := fmt.Sprintf("tool-out:%d", ev.Seq)
+	outCopyKey := fmt.Sprintf("tool-out-copy:%d", ev.Seq)
+	actText, threadID := "", ""
+	if ev.ActionText != nil {
+		actText = *ev.ActionText
+	}
+	if ev.ThreadId != nil {
+		threadID = *ev.ThreadId
+	}
+	var childCalls []protocol.SessionEvent
+	if opts.ToolChildren != nil {
+		childCalls = opts.ToolChildren[ev.Seq]
+	} else {
+		childCalls = BuildToolCallChildren(opts.Events)[ev.Seq]
+	}
+	var renderChildren func()
+	if len(childCalls) > 0 {
+		renderChildren = func() {
+			for i, childEv := range childCalls {
+				childSpine := chat.TreeSpineProps{ConnectBelow: i < len(childCalls)-1}
+				ActivityWidgets(p, s, pg, opts, childEv, opts.StepDurations[childEv.Seq], true, childSpine)
+			}
+		}
+	}
+
+	wsRoot := ""
+	if opts.Repo != nil {
+		wsRoot = opts.Repo.Path
+	}
+
+	chat.ToolUseBar(p, chat.ToolUseBarProps{
+		Seq:               ev.Seq,
+		ActionText:        actText,
+		Preview:           pv,
+		DurationMs:        durationMs,
+		Running:           ev.Ok == nil && opts.Working,
+		Denied:            opts.DeniedToolSeqs[ev.Seq],
+		Embedded:          embedded,
+		HasWorkspace:      opts.Repo != nil,
+		WorkspaceRoot:     wsRoot,
+		Spine:             spine,
+		ThreadID:          threadID,
+		ActiveChildConvID: opts.ActiveChildConvID,
+		ChildSteps:        toChatChildSteps(opts.ChildSteps),
+		Open:              open,
+		OutputExpanded:    opts.ExpandedKeys[outExpandKey],
+		OutputCopied:      opts.CopiedKeys[outCopyKey],
+		Zh:                s != nil && s.Locale == protocol.LocaleZh,
+		OnToggle:          func() { pg.toggleChatExpandedKey(s, key) },
+		OnToggleOutput:    func() { pg.toggleChatExpandedKey(s, outExpandKey) },
+		OnCopyText:        func(txt string) { platform.ClipboardWrite(txt) },
+		OnCopyOutput: func(txt string) {
+			platform.ClipboardWrite(txt)
+			pg.flashCopied(s, outCopyKey)
+		},
+		OnOpenFile: func(fp string) {
+			openRepoFileTarget(s, pg, opts.Repo, fp)
+		},
+		OnOpenDiff: func(fp string) {
+			if opts.Repo != nil {
+				pg.openDiffInRightHub(s, opts.Repo, fp)
+			}
+		},
+		OnOpenURL: func(rawURL string) {
+			if c := myui.Current(); c != nil && rawURL != "" {
+				c.OpenURL(rawURL)
+			}
+		},
+		OnOpenSubagent: func(convID string) {
+			pg.loadChildTranscriptRPC(s, opts.SessionID, convID)
+		},
+		RenderChildToolRows: renderChildren,
+	})
+}
+
+func renderSubagentTranscriptCard(
+	p design.Palette,
+	s *state.App,
+	pg *Page,
+	convID string,
+	steps []protocol.SessionChildStep,
+) {
+	chat.SubagentTraceCard(p, chat.SubagentTraceCardProps{
+		ConversationID: convID,
+		Steps:          toChatChildSteps(steps),
+		Zh:             s != nil && s.Locale == protocol.LocaleZh,
+		OnClose: func() {
+			pg.activeUI().ActiveChildConvID = ""
+			pg.bumpDomains(s, DomainFeed)
+		},
+	})
+}
+
+func toChatPermissionPrompt(req protocol.SessionPermissionRequest, fallbackText string) chat.PermissionPrompt {
+	out := chat.PermissionPrompt{
+		RequestID:    req.RequestId,
+		Tool:         req.Tool,
+		Summary:      req.Summary,
+		FallbackText: fallbackText,
+	}
+	if req.Input != nil {
+		out.Input = *req.Input
+	}
+	if req.Plan != nil {
+		out.Plan = *req.Plan
+	}
+	return out
+}
+
+func toChatInteractionPrompt(req protocol.SessionInteractionRequest) chat.InteractionPrompt {
+	out := chat.InteractionPrompt{
+		RequestID: req.RequestId,
+		Questions: chat.PromptQuestionsFromModel(req.Questions),
+	}
+	if len(out.Questions) > 0 {
+		q0 := out.Questions[0]
+		out.Question = q0.Question
+		out.Header = q0.Header
+		out.MultiSelect = q0.MultiSelect
+		out.AllowCustom = q0.AllowOther
+		out.Secret = q0.Secret
+		out.Options = q0.Options
+	}
+	return out
+}
+
+// ChatPromptDock renders pending Plan, Permission, and Ask-User cards via gui/components/chat.
+func ChatPromptDock(p design.Palette, s *state.App, pg *Page) {
+	myui.Dynamic(func() {
+		s.TrackSlices(protocol.SliceMaskSessions)
+		if pg.domains != nil {
+			state.TrackLocal(pg.domains.FeedRev)
+		}
+		opts := pg.snapshotChatFeedOptions(s)
+		rawPrompts, nonPlanPerms := CollectPendingPrompts(opts.Events, opts.ResolvedRequests)
+		safePerms, _ := PartitionBatchPermissions(nonPlanPerms)
+		optNotices := collectOptimisticPermNotices(pg, opts)
+
+		permByID := make(map[string]protocol.SessionPermissionRequest, len(rawPrompts))
+		interByID := make(map[string]protocol.SessionInteractionRequest, len(rawPrompts))
+		prompts := make([]chat.PendingPrompt, 0, len(rawPrompts))
+		for _, rp := range rawPrompts {
+			item := chat.PendingPrompt{RequestID: rp.RequestID}
+			if rp.Permission != nil {
+				permByID[rp.RequestID] = *rp.Permission
+				cp := toChatPermissionPrompt(*rp.Permission, rp.FallbackText)
+				item.Permission = &cp
+			}
+			if rp.Interaction != nil {
+				interByID[rp.RequestID] = *rp.Interaction
+				ci := toChatInteractionPrompt(*rp.Interaction)
+				item.Interaction = &ci
+			}
+			prompts = append(prompts, item)
+		}
+
+		idx := max(0, pg.ActivePromptIndex)
+		if len(prompts) > 0 && idx >= len(prompts) {
+			idx = len(prompts) - 1
+			pg.ActivePromptIndex = idx
+		}
+
+		chat.PromptDock(p, chat.PromptDockProps{
+			Runtime:               opts.ActiveRuntime,
+			Prompts:               prompts,
+			NonPlanPermCount:      len(nonPlanPerms),
+			SafePermCount:         len(safePerms),
+			ActiveIndex:           idx,
+			OptimisticNotices:     optNotices,
+			Zh:                    s != nil && s.Locale == protocol.LocaleZh,
+			RegisterPermShortcuts: true,
+			OnSetActiveIndex: func(next int) {
+				pg.ActivePromptIndex = next
+				pg.bumpDomains(s, DomainFeed)
+			},
+			OnAllowSafeBatch: func() {
+				pg.respondPermissionBatchAsync(s, opts.SessionID, safePerms, protocol.SessionPermissionDecisionAllowOnce)
+			},
+			OnDenyAllBatch: func() {
+				pg.respondPermissionBatchAsync(s, opts.SessionID, nonPlanPerms, protocol.SessionPermissionDecisionDeny)
+			},
+			PromptInputSignal: func(key chat.PromptSignalKey) *myui.Signal[string] {
+				return pg.promptInputSignal(key)
+			},
+			PromptError: func(requestID string) string {
+				return pg.PromptErrors[requestID]
+			},
+			IsDetailExpanded: func(requestID string) bool {
+				return pg.activeUI().ChatExpandedKeys["perm-detail:"+requestID]
+			},
+			IsDetailCopied: func(requestID string) bool {
+				return pg.activeUI().CopiedKeys["perm-copy:"+requestID]
+			},
+			OnToggleDetailExpand: func(requestID string) {
+				pg.toggleChatExpandedKey(s, "perm-detail:"+requestID)
+			},
+			OnCopyDetail: func(requestID, detail string) {
+				platform.ClipboardWrite(detail)
+				pg.flashCopied(s, "perm-copy:"+requestID)
+			},
+			OnRespondPermission: func(req chat.PermissionPrompt, decision chat.PermissionDecision, reason string) bool {
+				rawReq, ok := permByID[req.RequestID]
+				if !ok {
+					rawReq = protocol.SessionPermissionRequest{RequestId: req.RequestID, Tool: req.Tool, Summary: req.Summary}
+				}
+				return pg.respondPermissionOptimistic(s, opts.SessionID, rawReq, toProtocolPermissionDecision(decision), reason)
+			},
+			OnRespondPlan: func(req chat.PermissionPrompt, approve bool, revision string) bool {
+				dec := protocol.SessionPermissionDecisionDeny
+				if approve {
+					dec = protocol.SessionPermissionDecisionAllowOnce
+				}
+				return pg.respondPermissionRPC(s, opts.SessionID, req.RequestID, dec, revision)
+			},
+			InteractionChoices: func(requestID string) map[string]bool {
+				if pg.InteractionChoices[requestID] == nil {
+					return nil
+				}
+				out := make(map[string]bool, len(pg.InteractionChoices[requestID]))
+				for k, v := range pg.InteractionChoices[requestID] {
+					if v {
+						out[k] = true
+					}
+				}
+				return out
+			},
+			OnToggleOption: func(req chat.InteractionPrompt, optionID string) {
+				pg.toggleInteractionOption(s, req.RequestID, optionID, req.MultiSelect, req.AllowCustom)
+			},
+			OnSubmitInteraction: func(req chat.InteractionPrompt, picked map[string]bool) bool {
+				if rawReq, ok := interByID[req.RequestID]; ok {
+					return pg.submitInteractionResponse(s, opts.SessionID, rawReq, picked)
+				}
+				return false
+			},
+			OnSubmitQuestionAnswers: func(req chat.InteractionPrompt, answers map[string]chat.PromptItemAnswer) bool {
+				if rawReq, ok := interByID[req.RequestID]; ok {
+					return pg.submitMultiQuestionResponse(s, opts.SessionID, rawReq, answers)
+				}
+				return false
+			},
+			OnCancelInteraction: func(req chat.InteractionPrompt) bool {
+				return pg.respondInteractionRPC(s, opts.SessionID, req.RequestID, "", true)
+			},
+			RenderPlanMarkdown: func(requestID, planMarkdown string) {
+				rich.VvMarkdown(p, rich.VvMarkdownProps{
+					Source:             planMarkdown,
+					Size:               rich.MarkdownSizeSm,
+					Mentions:           true,
+					AllowInteractiveUI: true,
+					Selectable:         true,
+					DisableCodeFold:    true,
+					Width:              min(float32(720), chatFeedMarkdownWidth(pg)),
+					StreamEngine:       rich.CachedStreamEngine("chat-plan:"+requestID, true, true),
+					Highlight:          design.ShikiHighlight,
+					OnCodeCopy:         func(code string) { platform.ClipboardWrite(code) },
+					OnLinkPress: func(linkEv rich.VvLinkPressEvent) {
+						pg.handleMarkdownLink(s, nil, linkEv.URL)
+					},
+				})
+			},
+		})
+	})
+}

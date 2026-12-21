@@ -47,11 +47,6 @@ func (t CancelToken) IsCancelled() bool {
 	return t.ctx.Err() != nil
 }
 
-// Done returns the underlying context's Done channel.
-func (t CancelToken) Done() <-chan struct{} {
-	return t.Context().Done()
-}
-
 // CancelHandle owns a cancellable context that can be cancelled and reset cleanly.
 type CancelHandle struct {
 	mu     sync.Mutex
@@ -124,53 +119,6 @@ func fromNetSSE(ev kitnet.SSEEvent) SseEvent {
 		out.Retry = &r
 	}
 	return out
-}
-
-// SseDecoder wraps pkg/net.SSEDecoder for stateful, UTF-8 chunk-split-safe SSE decoding.
-type SseDecoder struct {
-	dec *kitnet.SSEDecoder
-}
-
-func NewSseDecoder() *SseDecoder { return &SseDecoder{dec: kitnet.NewSSEDecoder()} }
-
-func NewSseDecoderWithMaxLineBytes(maxLineBytes int) *SseDecoder {
-	return &SseDecoder{dec: kitnet.NewSSEDecoderWithLimit(maxLineBytes)}
-}
-
-func (d *SseDecoder) PushLinesFromChunk(chunk []byte) ([]string, error) {
-	return d.dec.PushLinesFromChunk(chunk)
-}
-func (d *SseDecoder) FinishLines() (string, bool, error) { return d.dec.FinishLines() }
-func (d *SseDecoder) PushLine(rawLine string) (SseEvent, bool) {
-	ev, ok := d.dec.PushLine(rawLine)
-	if !ok {
-		return SseEvent{}, false
-	}
-	return fromNetSSE(ev), true
-}
-
-func (d *SseDecoder) PushChunk(chunk []byte) ([]SseEvent, error) {
-	raw, err := d.dec.PushChunk(chunk)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]SseEvent, len(raw))
-	for i, ev := range raw {
-		out[i] = fromNetSSE(ev)
-	}
-	return out, nil
-}
-
-func (d *SseDecoder) Finish() ([]SseEvent, error) {
-	raw, err := d.dec.Finish()
-	if err != nil {
-		return nil, err
-	}
-	out := make([]SseEvent, len(raw))
-	for i, ev := range raw {
-		out[i] = fromNetSSE(ev)
-	}
-	return out, nil
 }
 
 // DriveSSEEvents reads raw bytes from r, decodes SSE frames via pkg/net, and invokes onEvent.

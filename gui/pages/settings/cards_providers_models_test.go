@@ -12,6 +12,9 @@ import (
 
 // --- fixtures ---------------------------------------------------------------
 
+func pmStr(s string) *string { return &s }
+func pmI64(n int64) *int64   { return &n }
+
 func pmKey(src protocol.KeySource, hint string) protocol.KeyStatus {
 	return protocol.KeyStatus{Source: &src, Hint: &hint}
 }
@@ -19,7 +22,7 @@ func pmKey(src protocol.KeySource, hint string) protocol.KeyStatus {
 func pmModel(id string, ctx int64, caps ...protocol.ModelCapability) protocol.ProviderModel {
 	m := protocol.ProviderModel{Id: id, Owner: "test", Capabilities: caps}
 	if ctx > 0 {
-		m.ContextWindow = new(ctx)
+		m.ContextWindow = pmI64(ctx)
 	}
 	return m
 }
@@ -40,12 +43,12 @@ func pmProviders() []protocol.Provider {
 		{
 			Id: "openai", Name: "OpenAI", Kind: protocol.ProviderKindOpenAi, Enabled: true,
 			Key:          pmKey(protocol.KeySourceSettings, "…zz99"),
-			Verification: &protocol.ProviderVerification{Status: protocol.ProviderVerificationStatusFailed, Error: new(pmVerifyErr)},
+			Verification: &protocol.ProviderVerification{Status: protocol.ProviderVerificationStatusFailed, Error: pmStr(pmVerifyErr)},
 		},
 		{
 			Id: "openai-2", Name: "OpenAI #2", Kind: protocol.ProviderKindOpenAi, Enabled: true,
 			Verification: &protocol.ProviderVerification{Status: protocol.ProviderVerificationStatusVerified},
-			Key:          pmKey(protocol.KeySourceSettings, "…q7q7"), BaseUrl: new("https://proxy.example/v1"),
+			Key:          pmKey(protocol.KeySourceSettings, "…q7q7"), BaseUrl: pmStr("https://proxy.example/v1"),
 			Models: []protocol.ProviderModel{
 				pmModel("gpt-5", 400_000, protocol.ModelCapabilityChat, protocol.ModelCapabilityVision),
 				pmModel("gpt-image-1", 0, protocol.ModelCapabilityImage),

@@ -1,21 +1,22 @@
 // Package media implements the desktop Media Library page (grid/list gallery,
 // generation studio, inspector, and media lifecycle actions).
+// All UI state lives on the MyGo main thread using Solid-2 Stores and Signals with zero mutexes.
 package media
 
 import (
 	"fmt"
-	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
+
+var opAttachmentFile = protocol.OpNativeAttachmentFile
 
 // FilterKind filters media library jobs by modality.
 type FilterKind string
@@ -36,9 +37,8 @@ const (
 	ViewList ViewMode = "list"
 )
 
-// Page owns UI state for the Media Library route.
+// Page owns UI state for the Media Library route on the MyGo main thread.
 type Page struct {
-	mu             sync.Mutex
 	rev            *myui.Signal[uint64]
 	Mode           ViewMode
 	Filter         FilterKind
@@ -59,30 +59,6 @@ type Page struct {
 	PathInput      *myui.Signal[string]
 	LastStatus     string
 	LastJobSeq     int64
-
-	// activePlayer holds the currently opened native audio/video preview player in Inspector.
-	activePlayerPath string
-	activePlayer     *myui.VideoPlayer
-	activePlayerErr  bool
-
-	// Cross-page callback wired by Workbench to open images in the in-app Paper Lightbox.
-	OnOpenImageLightbox func(s *shell.Shell, filePath, title string)
-}
-
-// Close releases any active native media preview player owned by the page.
-func (pg *Page) Close() {
-	if pg == nil {
-		return
-	}
-	pg.mu.Lock()
-	old := pg.activePlayer
-	pg.activePlayer = nil
-	pg.activePlayerPath = ""
-	pg.activePlayerErr = false
-	pg.mu.Unlock()
-	if old != nil {
-		old.Close()
-	}
 }
 
 // New constructs a Media Library page with default grid view and empty filters.
@@ -101,21 +77,55 @@ func New() *Page {
 	}
 }
 
-func (pg *Page) markViewDirty(s *shell.Shell) {
-	if pg.rev != nil {
-		pg.rev.Set(pg.rev.Peek() + 1)
+func (pg *Page) currentOps(s *state.App) protocol.OpsSlice {
+	if s != nil && s.Store != nil && s.Store.Ops != nil {
+		return s.Store.Ops.Get()
 	}
-	if s != nil {
-		s.MarkDirty()
+	return protocol.OpsSlice{}
+}
+
+func (pg *Page) currentChannels(s *state.App) []protocol.Channel {
+	if s != nil && s.Store != nil && s.Store.Collab != nil {
+		if collab := s.Store.Collab.Peek(); collab.Chat != nil {
+			return collab.Chat.Channels
+		}
 	}
+	return nil
+}
+
+func (pg *Page) bump(s *state.App) {
+	if pg.rev == nil {
+		pg.rev = myui.NewSignal(uint64(0))
+	}
+	s.BumpLocal(pg.rev)
 }
 
 func (pg *Page) nextID(prefix string) string {
-	pg.mu.Lock()
 	pg.LastJobSeq++
-	seq := pg.LastJobSeq
-	pg.mu.Unlock()
-	return fmt.Sprintf("%s-%d-%d", prefix, time.Now().UnixMilli(), seq)
+	return fmt.Sprintf("%s-%d-%d", prefix, time.Now().UnixMilli(), pg.LastJobSeq)
+}
+
+func (pg *Page) nextIDForKind(kind string) string {
+	switch kind {
+	case "image":
+		return pg.nextID("img")
+	case "speech":
+		return pg.nextID("tts")
+	case "dialogue":
+		return pg.nextID("dlg")
+	case "design":
+		return pg.nextID("vd")
+	case "clone":
+		return pg.nextID("clone")
+	case "transcribe":
+		return pg.nextID("asr")
+	case "understand":
+		return pg.nextID("und")
+	case "authorize":
+		return pg.nextID("auth")
+	default:
+		return ""
+	}
 }
 
 // jobViewRow normalizes all 4 MediaJob union variants into a flat UI view model.
@@ -206,7 +216,7 @@ func flattenJob(job protocol.MediaJob) (jobViewRow, bool) {
 			ID:               j.Id,
 			Category:         FilterSpeech,
 			KindLabel:        locales.MediaSpeech(),
-			KindIcon:         "audio",
+			KindIcon:         "call",
 			Prompt:           j.Prompt,
 			Model:            j.Model,
 			Connection:       j.Connection,
@@ -225,7 +235,7 @@ func flattenJob(job protocol.MediaJob) (jobViewRow, bool) {
 		}, true
 	case job.Understanding != nil:
 		j := job.Understanding
-		detail := locales.MediaInputCleanup(strconv.Itoa(len(j.Inputs)), string(j.Cleanup))
+		detail := locales.MediaInputCleanup(fmt.Sprint(len(j.Inputs)), string(j.Cleanup))
 		if j.Result != nil && j.Result.Text != "" {
 			detail = j.Result.Text
 		}
@@ -253,8 +263,8 @@ func flattenJob(job protocol.MediaJob) (jobViewRow, bool) {
 	}
 }
 
-func (pg *Page) snapshotRows(s *shell.Shell) (ViewMode, []jobViewRow, *jobViewRow) {
-	ops := s.Bridge.Ops()
+func (pg *Page) snapshotRows(s *state.App) (ViewMode, []jobViewRow, *jobViewRow) {
+	ops := pg.currentOps(s)
 	var rawJobs []protocol.MediaJob
 	if ops.Media != nil {
 		rawJobs = *ops.Media
@@ -265,16 +275,14 @@ func (pg *Page) snapshotRows(s *shell.Shell) (ViewMode, []jobViewRow, *jobViewRo
 			allRows = append(allRows, row)
 		}
 	}
-	pg.mu.Lock()
 	allRows = includeLibrary(allRows, pg.library)
 	mode := pg.Mode
 	filter := pg.Filter
 	query := strings.ToLower(strings.TrimSpace(pg.Search.Get()))
 	selectedID := pg.SelectedJobID
-	pg.mu.Unlock()
 	filtered := make([]jobViewRow, 0, len(allRows))
 	for _, r := range allRows {
-		if filter != FilterAll && r.Category != filter && (filter != FilterAudio || r.Attachment == nil || !strings.HasPrefix(r.Attachment.Type, "audio/")) {
+		if filter != FilterAll && r.Category != filter && !(filter == FilterAudio && r.Attachment != nil && strings.HasPrefix(r.Attachment.Type, "audio/")) {
 			continue
 		}
 		if query != "" {
@@ -294,9 +302,7 @@ func (pg *Page) snapshotRows(s *shell.Shell) (ViewMode, []jobViewRow, *jobViewRo
 	}
 	if selectedRow == nil && len(filtered) > 0 {
 		selectedRow = &filtered[0]
-		pg.mu.Lock()
 		pg.SelectedJobID = selectedRow.ID
-		pg.mu.Unlock()
 	}
 	return mode, filtered, selectedRow
 }

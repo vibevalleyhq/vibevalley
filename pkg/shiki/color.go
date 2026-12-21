@@ -80,11 +80,6 @@ func (c RGBA) Hex() string {
 	return fmt.Sprintf("#%02X%02X%02X%02X", c.R, c.G, c.B, c.A)
 }
 
-// Float32 converts c into normalized [0, 1] RGBA float components for GPU shaders / UI painters.
-func (c RGBA) Float32() (r, g, b, a float32) {
-	return float32(c.R) / 255.0, float32(c.G) / 255.0, float32(c.B) / 255.0, float32(c.A) / 255.0
-}
-
 // IsZero reports whether all channels (including alpha) are zero.
 func (c RGBA) IsZero() bool {
 	return c.R == 0 && c.G == 0 && c.B == 0 && c.A == 0

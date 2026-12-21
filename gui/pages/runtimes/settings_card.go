@@ -14,14 +14,14 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 	"vibevalley.dev/vibevalley/pkg/oar"
 	"vibevalley.dev/vibevalley/pkg/oar/core"
 )
 
-func renderRuntimeSettingsCard(s *shell.Shell, p design.Palette, st *Page, rt protocol.RuntimeInfo, modelPickerOpen bool) {
+func renderRuntimeSettingsCard(s *state.App, p design.Palette, st *Page, rt protocol.RuntimeInfo) {
 	resolvedCmd := ""
 	if rt.Installation.Status == protocol.InstallationStatusAvailable && rt.Installation.Available != nil {
 		resolvedCmd = rt.Installation.Available.Command
@@ -55,7 +55,7 @@ func renderRuntimeSettingsCard(s *shell.Shell, p design.Palette, st *Page, rt pr
 	zh := s == nil || s.Locale != protocol.LocaleEn
 
 	renderRuntimeGroup(locales.RuntimesSettings(), "", nil, p, func() {
-		// Row 1: 命令路径 (external CLI runtimes only; Vivian runs in-process)
+		// Row 1: 命令路径 (only for external CLI runtimes; Vivian runs in-process)
 		if !isVivian {
 			renderSettingLineRow(
 				locales.RuntimesCommandPath(),
@@ -68,9 +68,9 @@ func renderRuntimeSettingsCard(s *shell.Shell, p design.Palette, st *Page, rt pr
 						inp.Style(style.Width(216), style.Height(30), design.FontMono(), style.FontSize(12))
 						inp.OnSubmit(func() {
 							next := rt.Settings
-							next.BinPath = strings.TrimSpace(st.binPathInput.Get())
+							next.BinPath = strings.TrimSpace(st.binPathInput.Peek())
 							saveRuntimeSettings(s, st, rt.Id, next)
-							s.MarkDirty()
+							st.bump(s)
 						})
 						if resolvedCmd != "" {
 							design.IconButton("terminal", locales.RuntimesOpenTerminalInFolder(), false, p).OnClick(func() {
@@ -84,7 +84,7 @@ func renderRuntimeSettingsCard(s *shell.Shell, p design.Palette, st *Page, rt pr
 			)
 		}
 
-		// Row 2: 默认模型 — Vivian converges directly onto Settings → Models (Primary Chat).
+		// Row 2: 默认模型 — Vivian converges directly onto Settings → Models (Primary Chat) as its SSOT.
 		if isVivian {
 			primaryLabel := design.PickLocale(zh, "未配置（请先在模型路由选择）", "Not configured")
 			primaryTone := design.TagToneNeutral
@@ -143,13 +143,13 @@ func renderRuntimeSettingsCard(s *shell.Shell, p design.Palette, st *Page, rt pr
 							design.Icon("choose", 12, p.Faint)
 						})
 					if len(models) > 0 {
-						menu.Popup(design.MenuWidthStandard, func() {
+						menu.Popup(216, func() {
 							menu.Item("", locales.RuntimesRuntimeDefault(), "", false, func() {
 								next := rt.Settings
 								next.DefaultModel = ""
 								next.DefaultEffort = ""
 								saveRuntimeSettings(s, st, rt.Id, next)
-								s.MarkDirty()
+								st.bump(s)
 							})
 							design.ScrollContainer(p, func() {
 								for _, m := range models {
@@ -162,7 +162,7 @@ func renderRuntimeSettingsCard(s *shell.Shell, p design.Palette, st *Page, rt pr
 										next.DefaultModel = m.Id
 										next.DefaultEffort = ""
 										saveRuntimeSettings(s, st, rt.Id, next)
-										s.MarkDirty()
+										st.bump(s)
 									})
 								}
 							}).Label("runtime-model-list").Style(style.Width(style.Percent(100)), style.Height(min(264, len(models)*32)))
@@ -192,12 +192,13 @@ func renderRuntimeSettingsCard(s *shell.Shell, p design.Palette, st *Page, rt pr
 				for _, lv := range selectedModel.EffortLevels {
 					opts = append(opts, design.SegmentedOption{ID: lv, Label: lv, TestLabel: "Effort " + lv})
 				}
-				design.SegmentedControl(opts, rt.Settings.DefaultEffort, func(nextEff string) {
+				effSel := myui.NewSignal(max(0, slices.IndexFunc(opts, func(o design.SegmentedOption) bool { return o.ID == rt.Settings.DefaultEffort })))
+				design.Segmented(effSel, opts, false, p).OnChange(func() {
 					next := rt.Settings
-					next.DefaultEffort = nextEff
+					next.DefaultEffort = opts[effSel.Peek()].ID
 					saveRuntimeSettings(s, st, rt.Id, next)
-					s.MarkDirty()
-				}, p)
+					st.bump(s)
+				})
 			},
 		)
 
@@ -212,14 +213,14 @@ func renderRuntimeSettingsCard(s *shell.Shell, p design.Palette, st *Page, rt pr
 				inp.Style(style.Width(148), style.Height(30), design.FontMono(), style.FontSize(12))
 				inp.OnSubmit(func() {
 					next := rt.Settings
-					trimmed := strings.TrimSpace(st.maxWorkingInput.Get())
+					trimmed := strings.TrimSpace(st.maxWorkingInput.Peek())
 					if n, err := strconv.ParseInt(trimmed, 10, 64); err == nil && n > 0 {
 						next.MaxWorking = &n
 					} else {
 						next.MaxWorking = nil
 					}
 					saveRuntimeSettings(s, st, rt.Id, next)
-					s.MarkDirty()
+					st.bump(s)
 				})
 			},
 		)
@@ -229,7 +230,7 @@ func renderRuntimeSettingsCard(s *shell.Shell, p design.Palette, st *Page, rt pr
 	})
 }
 
-func renderRuntimeModelsCard(s *shell.Shell, p design.Palette, rt protocol.RuntimeInfo) {
+func renderRuntimeModelsCard(s *state.App, p design.Palette, rt protocol.RuntimeInfo) {
 	var models []protocol.ModelEntry
 	if rt.Models != nil {
 		models = *rt.Models
@@ -282,7 +283,7 @@ func renderRuntimeModelsCard(s *shell.Shell, p design.Palette, rt protocol.Runti
 				myui.Row().Style(style.Grow(1), style.MinWidth(0), style.Align(style.Center), style.Gap(8)).Children(func() {
 					if m.Name != "" && m.Name != m.Id {
 						design.Ellipsis(m.Name, design.RoleBody, p, style.MinWidth(0))
-						design.Ellipsis(m.Id, design.RoleCode, p, style.TextColor(p.Muted), style.MinWidth(0))
+						design.Ellipsis(m.Id, design.RoleCode, p, style.TextColor(p.Faint), style.MinWidth(0))
 					} else {
 						design.Ellipsis(m.Id, design.RoleCode, p, style.MinWidth(0))
 					}
@@ -355,13 +356,13 @@ func runtimeInstallDiagnostic(rt protocol.RuntimeInfo) (binName, installCmd, pat
 	return binName, installCmd, pathSummary
 }
 
-func renderRuntimeUnavailableDiagnostic(s *shell.Shell, p design.Palette, rt protocol.RuntimeInfo) {
+func renderRuntimeUnavailableDiagnostic(s *state.App, p design.Palette, rt protocol.RuntimeInfo) {
 	if rt.Installation.Status != protocol.InstallationStatusNotFound && rt.Installation.Status != protocol.InstallationStatusUnsupported {
 		return
 	}
 	zh := (s == nil || s.Locale != protocol.LocaleEn)
 	binName, installCmd, pathSummary := runtimeInstallDiagnostic(rt)
-	title := "Missing executable: " + binName
+	title := fmt.Sprintf("Missing executable: %s", binName)
 	copyLbl, copiedMsg := "Copy Install Command", "Copied install command"
 	if rt.Installation.Status == protocol.InstallationStatusUnsupported && rt.Installation.Unsupported != nil {
 		if title = rt.Installation.Unsupported.Reason; title == "" {
@@ -373,7 +374,7 @@ func renderRuntimeUnavailableDiagnostic(s *shell.Shell, p design.Palette, rt pro
 			copyLbl = "Copy Fix Command"
 		}
 	} else if zh {
-		title = "未在 PATH 中找到可执行文件：" + binName
+		title = fmt.Sprintf("未在 PATH 中找到可执行文件：%s", binName)
 		copyLbl, copiedMsg = "复制安装命令", "已复制安装命令到剪贴板"
 	}
 	myui.Column().
@@ -408,10 +409,8 @@ func renderRuntimeUnavailableDiagnostic(s *shell.Shell, p design.Palette, rt pro
 
 // --- #021 Runtime Env Var Masking / Collapsible Editor & #068 Undo Toast ---
 
-func renderRuntimeEnvSection(s *shell.Shell, p design.Palette, st *Page, rt protocol.RuntimeInfo) {
-	st.mu.Lock()
+func renderRuntimeEnvSection(s *state.App, p design.Palette, st *Page, rt protocol.RuntimeInfo) {
 	expanded, reveal := st.envExpanded[rt.Id], st.envReveal[rt.Id]
-	st.mu.Unlock()
 	zh, hasEnv := (s == nil || s.Locale != protocol.LocaleEn), len(rt.Settings.Env) > 0
 	showEditor := expanded || !hasEnv
 
@@ -435,23 +434,17 @@ func renderRuntimeEnvSection(s *shell.Shell, p design.Palette, st *Page, rt prot
 							revIcon, revLbl = "hide", design.PickLocale(zh, "隐藏明文", "Mask Values")
 						}
 						design.ActionButtonWithIcon(revIcon, revLbl, design.ButtonGhost, p).Label("runtime-env-reveal-"+rt.Id).Style(style.Height(26), style.PaddingX(8)).OnClick(func() {
-							st.mu.Lock()
 							st.envReveal[rt.Id] = !st.envReveal[rt.Id]
-							st.mu.Unlock()
-							s.MarkDirty()
+							st.bump(s)
 						})
-						design.ActionButtonWithIcon("chevronUp", design.PickLocale(zh, "收起", "Collapse"), design.ButtonSecondary, p).Label("runtime-env-collapse-"+rt.Id).Style(style.Height(26), style.PaddingX(8)).OnClick(func() {
-							st.mu.Lock()
+						design.ActionButtonWithIcon("collapse", design.PickLocale(zh, "收起", "Collapse"), design.ButtonSecondary, p).Label("runtime-env-collapse-"+rt.Id).Style(style.Height(26), style.PaddingX(8)).OnClick(func() {
 							st.envExpanded[rt.Id], st.envReveal[rt.Id] = false, false
-							st.mu.Unlock()
-							s.MarkDirty()
+							st.bump(s)
 						})
 					} else {
-						design.ActionButtonWithIcon("chevronDown", design.PickLocale(zh, "展开并管理环境变量", "Expand & Manage Env Vars"), design.ButtonSecondary, p).Label("runtime-env-expand-"+rt.Id).Style(style.Height(26), style.PaddingX(10)).OnClick(func() {
-							st.mu.Lock()
+						design.ActionButtonWithIcon("expand", design.PickLocale(zh, "展开并管理环境变量", "Expand & Manage Env Vars"), design.ButtonSecondary, p).Label("runtime-env-expand-"+rt.Id).Style(style.Height(26), style.PaddingX(10)).OnClick(func() {
 							st.envExpanded[rt.Id] = true
-							st.mu.Unlock()
-							s.MarkDirty()
+							st.bump(s)
 						})
 					}
 				})
@@ -485,7 +478,7 @@ func renderRuntimeEnvSection(s *shell.Shell, p design.Palette, st *Page, rt prot
 											design.PickLocale(zh, "撤销", "Undo"), 6*time.Second,
 											func() { restoreRuntimeEnvVar(s, st, rt.Id, envKey, envVal) },
 										)
-										s.MarkDirty()
+										st.bump(s)
 									}
 								}).Children(func() { design.Icon("close", 10, p.Faint) })
 							}
@@ -505,22 +498,20 @@ func renderRuntimeEnvSection(s *shell.Shell, p design.Palette, st *Page, rt prot
 						style.Radius(design.DefaultRadii.MD), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line),
 						style.Hover(style.Background(p.Hover)), style.Cursor(style.CursorPointer)).
 					OnClick(func() {
-						k := strings.TrimSpace(st.EnvKeyInput.Get())
+						k := strings.TrimSpace(st.EnvKeyInput.Peek())
 						if k == "" {
 							return
 						}
 						next := rt.Settings
 						nextEnv := map[string]string{}
 						maps.Copy(nextEnv, rt.Settings.Env)
-						nextEnv[k] = strings.TrimSpace(st.EnvValInput.Get())
+						nextEnv[k] = strings.TrimSpace(st.EnvValInput.Peek())
 						next.Env = nextEnv
 						saveRuntimeSettings(s, st, rt.Id, next)
-						st.mu.Lock()
 						st.envExpanded[rt.Id] = true
-						st.mu.Unlock()
 						st.EnvKeyInput.Set("")
 						st.EnvValInput.Set("")
-						s.MarkDirty()
+						st.bump(s)
 					}).Children(func() {
 					design.Text(locales.RuntimesAdd(), design.RoleBody, p, style.SingleLine(true))
 				})

@@ -7,20 +7,14 @@ import (
 	"strings"
 	"time"
 
-	bizboard "vibevalley.dev/vibevalley/gui/components/board"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
-	"vibevalley.dev/vibevalley/internal/client/bridge"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
 
-// boardCardDrag aliases the pure business drag payload carried by mygo/ui Element.Drag / OnDrop.
-type boardCardDrag = bizboard.CardDrag
-
 // BeginIssueDrag enters DragDragging for issueID from its current status column.
 // Dismisses any open issue detail modal so the full Kanban lanes are unobstructed for dropping.
-func (pg *Page) BeginIssueDrag(s *shell.Shell, issueID protocol.IssueId, from protocol.IssueStatus) {
-	pg.mu.Lock()
+func (pg *Page) BeginIssueDrag(s *state.App, issueID protocol.IssueId, from protocol.IssueStatus) {
 	pg.SelectedIssueID = ""
 	pg.Drag = BoardDragState{
 		Phase:       DragDragging,
@@ -28,57 +22,48 @@ func (pg *Page) BeginIssueDrag(s *shell.Shell, issueID protocol.IssueId, from pr
 		FromStatus:  from,
 		HoverStatus: from,
 	}
-	pg.mu.Unlock()
-	pg.boardState().bumpAll(s)
+	pg.ensureExtra().bumpAll(s)
 }
 
 // HoverIssueDrag transitions an active drag into DragDropTarget over targetStatus.
-func (pg *Page) HoverIssueDrag(s *shell.Shell, targetStatus protocol.IssueStatus) {
-	pg.mu.Lock()
+func (pg *Page) HoverIssueDrag(s *state.App, targetStatus protocol.IssueStatus) {
 	if pg.Drag.Phase == DragIdle {
-		pg.mu.Unlock()
 		return
 	}
 	pg.Drag.Phase = DragDropTarget
 	pg.Drag.HoverStatus = targetStatus
-	pg.mu.Unlock()
-	pg.boardState().bumpChrome(s)
+	pg.ensureExtra().bumpChrome(s)
 }
 
 // CancelIssueDrag resets the Kanban drag FSM back to DragIdle without emitting an RPC.
-func (pg *Page) CancelIssueDrag(s *shell.Shell) {
-	pg.mu.Lock()
+func (pg *Page) CancelIssueDrag(s *state.App) {
 	pg.Drag = BoardDragState{Phase: DragIdle}
-	pg.mu.Unlock()
-	pg.boardState().bumpChrome(s)
+	pg.ensureExtra().bumpChrome(s)
 }
 
 // DropIssueDrag completes an active drag onto targetStatus, resets the FSM to DragIdle,
-// and dispatches an optimistic status move through s.Bridge.CallOptimistic.
-func (pg *Page) DropIssueDrag(s *shell.Shell, targetStatus protocol.IssueStatus) {
-	pg.mu.Lock()
+// and dispatches an optimistic status move through MoveIssueStatus.
+func (pg *Page) DropIssueDrag(s *state.App, targetStatus protocol.IssueStatus) {
 	drag := pg.Drag
 	pg.Drag = BoardDragState{Phase: DragIdle}
-	pg.mu.Unlock()
 	if drag.Phase == DragIdle || drag.IssueID == "" {
-		pg.boardState().bumpChrome(s)
+		pg.ensureExtra().bumpChrome(s)
 		return
 	}
 	if drag.FromStatus != targetStatus {
 		pg.MoveIssueStatus(s, drag.IssueID, targetStatus)
 		return
 	}
-	pg.boardState().bumpChrome(s)
+	pg.ensureExtra().bumpChrome(s)
 }
 
 // MoveOrPlaceIssue dispatches an optimistic cross-lane status move (with optional slot
 // placement before `before`) or an intra-lane reorder via `issue.update{Before}`.
-func (pg *Page) MoveOrPlaceIssue(s *shell.Shell, id protocol.IssueId, from, to protocol.IssueStatus, before protocol.IssueId) {
+func (pg *Page) MoveOrPlaceIssue(s *state.App, id protocol.IssueId, from, to protocol.IssueStatus, before protocol.IssueId) {
 	pg.moveIssueOptimistic(s, id, from, to, before, true)
 }
 
-func (pg *Page) setBoardPointerDragging(s *shell.Shell, id protocol.IssueId, active bool) {
-	pg.mu.Lock()
+func (pg *Page) setBoardPointerDragging(s *state.App, id protocol.IssueId, active bool) {
 	if active {
 		pg.SelectedIssueID = ""
 		pg.Drag = BoardDragState{
@@ -89,12 +74,10 @@ func (pg *Page) setBoardPointerDragging(s *shell.Shell, id protocol.IssueId, act
 	} else if pg.Drag.Pointer && pg.Drag.IssueID == id {
 		pg.Drag = BoardDragState{Phase: DragIdle}
 	}
-	pg.mu.Unlock()
-	pg.boardState().bumpAll(s)
+	pg.ensureExtra().bumpAll(s)
 }
 
-func (pg *Page) setBoardPointerHoverLane(s *shell.Shell, lane protocol.IssueStatus, over bool) {
-	pg.mu.Lock()
+func (pg *Page) setBoardPointerHoverLane(s *state.App, lane protocol.IssueStatus, over bool) {
 	changed := false
 	if pg.Drag.Pointer && pg.Drag.Phase != DragIdle {
 		if over {
@@ -110,14 +93,12 @@ func (pg *Page) setBoardPointerHoverLane(s *shell.Shell, lane protocol.IssueStat
 			changed = true
 		}
 	}
-	pg.mu.Unlock()
 	if changed {
-		pg.boardState().bumpChrome(s)
+		pg.ensureExtra().bumpChrome(s)
 	}
 }
 
-func (pg *Page) setBoardPointerHoverCard(s *shell.Shell, lane protocol.IssueStatus, cardID protocol.IssueId, over bool) {
-	pg.mu.Lock()
+func (pg *Page) setBoardPointerHoverCard(s *state.App, lane protocol.IssueStatus, cardID protocol.IssueId, over bool) {
 	changed := false
 	if pg.Drag.Pointer && pg.Drag.Phase != DragIdle {
 		if over {
@@ -132,19 +113,16 @@ func (pg *Page) setBoardPointerHoverCard(s *shell.Shell, lane protocol.IssueStat
 			changed = true
 		}
 	}
-	pg.mu.Unlock()
 	if changed {
-		pg.boardState().bumpChrome(s)
+		pg.ensureExtra().bumpChrome(s)
 	}
 }
 
-func (pg *Page) clearBoardPointerDrag(s *shell.Shell) {
-	pg.mu.Lock()
+func (pg *Page) clearBoardPointerDrag(s *state.App) {
 	if pg.Drag.Pointer {
 		pg.Drag = BoardDragState{Phase: DragIdle}
 	}
-	pg.mu.Unlock()
-	pg.boardState().bumpChrome(s)
+	pg.ensureExtra().bumpChrome(s)
 }
 
 // #052 / #053 / #064: Project pending optimistic moves, edits, and soft-deletes onto the
@@ -153,11 +131,8 @@ func (pg *Page) effectiveBoardIssues(board *protocol.BoardSlice) []protocol.Issu
 	if board == nil || len(board.Issues) == 0 {
 		return nil
 	}
-	ex := pg.boardState()
-	pg.extraMu.Lock()
-	ux := ensureBoardUXLocked(ex)
+	ux := ensureBoardUX(pg.ensureExtra())
 	if len(ux.optimisticMoves) == 0 && len(ux.optimisticEdits) == 0 && len(ux.optimisticDeleted) == 0 {
-		pg.extraMu.Unlock()
 		return board.Issues
 	}
 	out := make([]protocol.Issue, 0, len(board.Issues))
@@ -202,7 +177,6 @@ func (pg *Page) effectiveBoardIssues(board *protocol.BoardSlice) []protocol.Issu
 		}
 		out = append(out, iss)
 	}
-	pg.extraMu.Unlock()
 
 	for _, mv := range moved {
 		if mv.beforeID != "" {
@@ -239,14 +213,12 @@ func applyChecklistProgressOverlay(iss *protocol.Issue, desc string) {
 	iss.Acceptance = &protocol.AcceptanceProgress{Passed: passed, Pending: total - passed, Total: total}
 }
 
-func (pg *Page) effectiveBoardSnap(_ *shell.Shell, board *protocol.BoardSlice) ([]protocol.Issue, map[protocol.IssueId]protocol.Issue) {
+func (pg *Page) effectiveBoardSnap(_ *state.App, board *protocol.BoardSlice) ([]protocol.Issue, map[protocol.IssueId]protocol.Issue) {
 	if board == nil {
 		return nil, map[protocol.IssueId]protocol.Issue{}
 	}
 	effectiveAll := pg.effectiveBoardIssues(board)
-	pg.mu.RLock()
 	scope, repoFilter := pg.Scope, pg.RepoFilter
-	pg.mu.RUnlock()
 	if scope == "" {
 		scope = "all"
 	}
@@ -260,11 +232,11 @@ func (pg *Page) effectiveBoardSnap(_ *shell.Shell, board *protocol.BoardSlice) (
 }
 
 // #052 & #064: Optimistic move with instant local lane/count update, conflict rollback, and Undo toast/Cmd+Z.
-func (pg *Page) moveIssueOptimistic(s *shell.Shell, id protocol.IssueId, from, to protocol.IssueStatus, before protocol.IssueId, recordUndo bool) {
+func (pg *Page) moveIssueOptimistic(s *state.App, id protocol.IssueId, from, to protocol.IssueStatus, before protocol.IssueId, recordUndo bool) {
 	if s == nil || s.Bridge == nil || id == "" {
 		return
 	}
-	board := s.Bridge.Board()
+	board := boardSlicePeek(s)
 	var baseSeq, issNum int64
 	var issTitle string
 	var prevBefore protocol.IssueId
@@ -294,13 +266,12 @@ func (pg *Page) moveIssueOptimistic(s *shell.Shell, id protocol.IssueId, from, t
 	seq := pg.nextSeq()
 	reqKey := fmt.Sprintf("board:move:%s:%s:%d", id, toNorm, seq)
 
-	ex := pg.boardState()
-	var undoID int64
-	pg.extraMu.Lock()
-	ux := ensureBoardUXLocked(ex)
+	ex := pg.ensureExtra()
+	ux := ensureBoardUX(ex)
 	ux.optimisticMoves[id] = boardOptimisticMove{
 		FromStatus: fromNorm, ToStatus: toNorm, BeforeID: before, BaseSeq: baseSeq, ReqKey: reqKey,
 	}
+	var undoID int64
 	if recordUndo && fromNorm != toNorm {
 		ux.nextUndoID++
 		undoID = ux.nextUndoID
@@ -312,69 +283,61 @@ func (pg *Page) moveIssueOptimistic(s *shell.Shell, id protocol.IssueId, from, t
 			ux.undoStack = ux.undoStack[len(ux.undoStack)-20:]
 		}
 	}
-	pg.extraMu.Unlock()
 	ex.bumpChrome(s)
 
-	var op string
-	var req any
+	onDone := func(err error) {
+		if err != nil {
+			if cur, ok := ensureBoardUX(ex).optimisticMoves[id]; ok && cur.ReqKey == reqKey {
+				delete(ex.ux.optimisticMoves, id)
+			}
+			s.NotifyError(uxText(s, "移动工单冲突，已恢复原列", "Move conflict — restored card"), err)
+			ex.bumpChrome(s)
+		}
+	}
 	if fromNorm == toNorm {
-		op = protocol.EndpointIssueUpdate.Op()
 		beforeStr := string(before)
-		req = protocol.IssueUpdateInput{Id: string(id), Before: &beforeStr}
+		req := protocol.IssueUpdateInput{Id: string(id), Before: &beforeStr}
+		s.CallOp("board-move-"+string(id), 8*time.Second, protocol.OpIssueUpdate, req, func(_ protocol.AppliedIssue, err error) {
+			onDone(err)
+		})
 	} else {
-		op = protocol.EndpointIssueStatusUpdate.Op()
 		inp := protocol.IssueStatusUpdateInput{Id: string(id), Status: toNorm, RequestKey: &reqKey}
 		if before != "" && before != id {
 			beforeStr := string(before)
 			inp.Edit = &protocol.IssueUpdate{Before: &beforeStr}
 		}
-		req = inp
-	}
-	onDone := func(_ bridge.CallReply, err error) {
-		if err != nil {
-			pg.extraMu.Lock()
-			if cur, ok := ensureBoardUXLocked(ex).optimisticMoves[id]; ok && cur.ReqKey == reqKey {
-				delete(ex.ux.optimisticMoves, id)
-			}
-			pg.extraMu.Unlock()
-			s.NotifyError(s.Text("移动工单冲突，已恢复原列", "Move conflict — restored card"), err)
-			ex.bumpChrome(s)
-		}
-	}
-	if s.Host == nil || s.Host.MainWindow() == nil {
-		reply, err := s.Bridge.CallOptimistic(context.Background(), protocol.SliceKindBoard, reqKey, fmt.Sprintf("Move %s -> %s", id, toNorm), op, req)
-		onDone(reply, err)
-	} else {
-		s.RunServerAction("board-move-"+string(id), 8*time.Second, op, req, onDone)
+		s.CallOp("board-move-"+string(id), 8*time.Second, protocol.OpIssueStatusUpdate, inp, func(_ protocol.AppliedIssue, err error) {
+			onDone(err)
+		})
 	}
 	if recordUndo && undoID > 0 {
-		title := s.Text(fmt.Sprintf("已移动 #%d 到「%s」", issNum, issueStatusLabel(s, toNorm)),
+		title := uxText(s,
+			fmt.Sprintf("已移动 #%d 到「%s」", issNum, issueStatusLabel(s, toNorm)),
 			fmt.Sprintf("Moved #%d to %s", issNum, issueStatusLabel(s, toNorm)))
 		if toNorm == protocol.IssueStatusCanceled {
-			title = s.Text(fmt.Sprintf("已取消工单 #%d", issNum), fmt.Sprintf("Canceled issue #%d", issNum))
+			title = uxText(s, fmt.Sprintf("已取消工单 #%d", issNum), fmt.Sprintf("Canceled issue #%d", issNum))
 		}
 		s.NotifyUndo(title, issTitle, "", 6*time.Second, func() { pg.undoBoardEntryByID(s, undoID) })
 	}
 }
 
 // #064: Delete with Undo toast & Cmd+Z recovery (soft-hides immediately, dispatches issue.delete, recreates on Undo).
-func (pg *Page) deleteBoardIssueWithUndo(s *shell.Shell, id protocol.IssueId) error {
+func (pg *Page) deleteBoardIssueWithUndo(s *state.App, id protocol.IssueId) error {
 	if s == nil || s.Bridge == nil || id == "" {
 		return nil
 	}
 	var snapCopy *protocol.Issue
-	if board := s.Bridge.Board(); board != nil {
+	if board := boardSlicePeek(s); board != nil {
 		if found := FindIssueByID(pg.effectiveBoardIssues(board), id); found != nil {
 			cp := *found
 			snapCopy = &cp
 		}
 	}
-	ex := pg.boardState()
-	var undoID int64
-	pg.extraMu.Lock()
-	ux := ensureBoardUXLocked(ex)
+	ex := pg.ensureExtra()
+	ux := ensureBoardUX(ex)
 	ux.optimisticDeleted[id] = true
 	ex.confirmDeleteID = ""
+	var undoID int64
 	if snapCopy != nil {
 		ux.nextUndoID++
 		undoID = ux.nextUndoID
@@ -386,36 +349,28 @@ func (pg *Page) deleteBoardIssueWithUndo(s *shell.Shell, id protocol.IssueId) er
 			ux.undoStack = ux.undoStack[len(ux.undoStack)-20:]
 		}
 	}
-	pg.extraMu.Unlock()
 
-	pg.mu.Lock()
 	if pg.SelectedIssueID == id {
 		pg.SelectedIssueID = ""
 	}
-	pg.mu.Unlock()
 	if s.Env != nil && s.Env.Layers != nil {
 		s.Env.Layers.Remove("board-issue-detail")
 	}
 	ex.bumpModal(s)
 	ex.bumpChrome(s)
 
-	_, err := s.Bridge.Call(context.Background(), protocol.EndpointIssueDelete.Op(), protocol.IssueDeleteInput{Id: string(id)})
-	pg.extraMu.Lock()
+	err := s.Bridge.CallVoid(context.Background(), protocol.OpIssueDelete, protocol.IssueDeleteInput{Id: string(id)})
 	if err != nil {
-		delete(ensureBoardUXLocked(ex).optimisticDeleted, id)
+		delete(ensureBoardUX(ex).optimisticDeleted, id)
 		ex.statusNotice = locales.BoardDeleteFailed() + err.Error()
-	} else {
-		ex.statusNotice = locales.BoardIssueDeleted()
-	}
-	pg.extraMu.Unlock()
-	if err != nil {
-		s.NotifyError(s.Text("删除工单失败", "Failed to delete issue"), err)
+		s.NotifyError(uxText(s, "删除工单失败", "Failed to delete issue"), err)
 		ex.bumpAll(s)
 		return err
 	}
+	ex.statusNotice = locales.BoardIssueDeleted()
 	if undoID > 0 && snapCopy != nil {
 		s.NotifyUndo(
-			s.Text(fmt.Sprintf("已删除工单 #%d", snapCopy.Number), fmt.Sprintf("Deleted issue #%d", snapCopy.Number)),
+			uxText(s, fmt.Sprintf("已删除工单 #%d", snapCopy.Number), fmt.Sprintf("Deleted issue #%d", snapCopy.Number)),
 			snapCopy.Title, "", 6*time.Second,
 			func() { pg.undoBoardEntryByID(s, undoID) },
 		)
@@ -425,13 +380,11 @@ func (pg *Page) deleteBoardIssueWithUndo(s *shell.Shell, id protocol.IssueId) er
 }
 
 // UndoLastBoardAction pops the most recent board move/cancel/delete entry (triggered by Cmd+Z).
-func (pg *Page) UndoLastBoardAction(s *shell.Shell) bool {
+func (pg *Page) UndoLastBoardAction(s *state.App) bool {
 	if s == nil {
 		return false
 	}
-	ex := pg.boardState()
-	pg.extraMu.Lock()
-	ux := ensureBoardUXLocked(ex)
+	ux := ensureBoardUX(pg.ensureExtra())
 	var targetID int64
 	for _, entry := range slices.Backward(ux.undoStack) {
 		if !entry.Undone {
@@ -439,17 +392,15 @@ func (pg *Page) UndoLastBoardAction(s *shell.Shell) bool {
 			break
 		}
 	}
-	pg.extraMu.Unlock()
 	if targetID == 0 {
 		return false
 	}
 	return pg.undoBoardEntryByID(s, targetID)
 }
 
-func (pg *Page) undoBoardEntryByID(s *shell.Shell, entryID int64) bool {
-	ex := pg.boardState()
-	pg.extraMu.Lock()
-	ux := ensureBoardUXLocked(ex)
+func (pg *Page) undoBoardEntryByID(s *state.App, entryID int64) bool {
+	ex := pg.ensureExtra()
+	ux := ensureBoardUX(ex)
 	var entry *boardUndoEntry
 	for i := range ux.undoStack {
 		if ux.undoStack[i].ID == entryID && !ux.undoStack[i].Undone {
@@ -459,7 +410,6 @@ func (pg *Page) undoBoardEntryByID(s *shell.Shell, entryID int64) bool {
 			break
 		}
 	}
-	pg.extraMu.Unlock()
 	if entry == nil {
 		return false
 	}
@@ -467,15 +417,13 @@ func (pg *Page) undoBoardEntryByID(s *shell.Shell, entryID int64) bool {
 	case boardUndoMove:
 		pg.moveIssueOptimistic(s, entry.IssueID, entry.ToStatus, entry.FromStatus, entry.PrevBeforeID, false)
 		s.NotifyInfo(
-			s.Text(fmt.Sprintf("已撤销：#%d 返回「%s」", entry.IssueNumber, issueStatusLabel(s, entry.FromStatus)),
+			uxText(s, fmt.Sprintf("已撤销：#%d 返回「%s」", entry.IssueNumber, issueStatusLabel(s, entry.FromStatus)),
 				fmt.Sprintf("Undone: #%d restored to %s", entry.IssueNumber, issueStatusLabel(s, entry.FromStatus))),
 			entry.IssueTitle,
 		)
 		return true
 	case boardUndoDelete:
-		pg.extraMu.Lock()
-		delete(ensureBoardUXLocked(ex).optimisticDeleted, entry.IssueID)
-		pg.extraMu.Unlock()
+		delete(ensureBoardUX(ex).optimisticDeleted, entry.IssueID)
 		if entry.Snapshot != nil {
 			repo := ""
 			if entry.Snapshot.Repo != nil {
@@ -492,18 +440,17 @@ func (pg *Page) undoBoardEntryByID(s *shell.Shell, entryID int64) bool {
 // #053: Optimistic patch for priority, title, description, and checklist progress.
 // UpdateBoardIssue submits only the fields explicitly edited by the user.
 // Sending even an unchanged description replaces the linked block document.
-func (pg *Page) UpdateBoardIssue(s *shell.Shell, req protocol.IssueUpdateInput) error {
+func (pg *Page) UpdateBoardIssue(s *state.App, req protocol.IssueUpdateInput) error {
 	id := req.Id
 	if s == nil || s.Bridge == nil || id == "" {
 		return nil
 	}
 	var baseSeq int64
-	if board := s.Bridge.Board(); board != nil {
+	if board := boardSlicePeek(s); board != nil {
 		baseSeq = board.Seq
 	}
-	ex := pg.boardState()
-	pg.extraMu.Lock()
-	ux := ensureBoardUXLocked(ex)
+	ex := pg.ensureExtra()
+	ux := ensureBoardUX(ex)
 	prevPatch, hadPrev := ux.optimisticEdits[id]
 	patch := prevPatch
 	patch.BaseSeq = baseSeq
@@ -517,12 +464,10 @@ func (pg *Page) UpdateBoardIssue(s *shell.Shell, req protocol.IssueUpdateInput) 
 		patch.Priority = req.Priority
 	}
 	ux.optimisticEdits[id] = patch
-	pg.extraMu.Unlock()
 	ex.bumpModalMeta(s)
 	ex.bumpChrome(s)
 
-	_, err := s.Bridge.Call(context.Background(), protocol.EndpointIssueUpdate.Op(), req)
-	pg.extraMu.Lock()
+	_, err := s.Bridge.Call(context.Background(), protocol.OpIssueUpdate, req)
 	if err != nil {
 		if hadPrev {
 			ux.optimisticEdits[id] = prevPatch
@@ -530,12 +475,9 @@ func (pg *Page) UpdateBoardIssue(s *shell.Shell, req protocol.IssueUpdateInput) 
 			delete(ux.optimisticEdits, id)
 		}
 		ex.statusNotice = locales.BoardUpdateFailed() + err.Error()
+		s.NotifyError(uxText(s, "保存工单修改失败", "Failed to save issue update"), err)
 	} else {
 		ex.statusNotice = ""
-	}
-	pg.extraMu.Unlock()
-	if err != nil {
-		s.NotifyError(s.Text("保存工单修改失败", "Failed to save issue update"), err)
 	}
 	ex.bumpModalMeta(s)
 	ex.bumpChrome(s)
@@ -543,7 +485,7 @@ func (pg *Page) UpdateBoardIssue(s *shell.Shell, req protocol.IssueUpdateInput) 
 }
 
 // SetIssuePriorityOptimistic applies a quick priority update via keyboard (P + 1..4) or modal button (#041).
-func (pg *Page) SetIssuePriorityOptimistic(s *shell.Shell, id protocol.IssueId, prio protocol.Priority) {
+func (pg *Page) SetIssuePriorityOptimistic(s *state.App, id protocol.IssueId, prio protocol.Priority) {
 	if s == nil || s.Bridge == nil || id == "" {
 		return
 	}

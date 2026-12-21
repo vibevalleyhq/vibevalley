@@ -8,8 +8,7 @@ import (
 	"testing"
 
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/note"
 	"vibevalley.dev/vibevalley/internal/protocol"
@@ -41,11 +40,11 @@ func (r *recordingNotesTransport) Call(_ context.Context, op string, body json.R
 	}
 
 	switch op {
-	case protocol.EndpointNoteList.Op():
+	case protocol.OpNoteList.Op():
 		return encode([]protocol.Note{
 			{ID: "note-arch", Title: "研发与人事协同总纲：网关高可用与 Q4 入职", NoteType: protocol.NoteTypeDoc, Version: 1},
 		})
-	case protocol.EndpointNoteCreate.Op():
+	case protocol.OpNoteCreate.Op():
 		var req protocol.NoteRequest
 		_ = json.Unmarshal(body, &req)
 		return encode(protocol.Note{
@@ -55,7 +54,7 @@ func (r *recordingNotesTransport) Call(_ context.Context, op string, body json.R
 			ParentId: req.ParentId,
 			Version:  1,
 		})
-	case protocol.EndpointNoteGet.Op():
+	case protocol.OpNoteGet.Op():
 		var req protocol.NoteGetInput
 		_ = json.Unmarshal(body, &req)
 		preset := "preset:day"
@@ -66,7 +65,7 @@ func (r *recordingNotesTransport) Call(_ context.Context, op string, body json.R
 			Version:  3,
 			Cover:    &protocol.NoteCover{Path: preset, AssetPath: &preset},
 		})
-	case protocol.EndpointNoteContentGet.Op():
+	case protocol.OpNoteContentGet.Op():
 		docPayload, _ := json.Marshal(struct {
 			SchemaVersion int                 `json:"schemaVersion"`
 			Blocks        []protocol.DocBlock `json:"blocks"`
@@ -78,7 +77,7 @@ func (r *recordingNotesTransport) Call(_ context.Context, op string, body json.R
 			},
 		})
 		return encode(protocol.NoteContent{Version: 3, Content: string(docPayload)})
-	case protocol.EndpointNoteDocApplyOps.Op():
+	case protocol.OpNoteDocApplyOps.Op():
 		var req protocol.NoteDocApplyOpsRequest
 		_ = json.Unmarshal(body, &req)
 		return encode(protocol.DocView{
@@ -86,20 +85,20 @@ func (r *recordingNotesTransport) Call(_ context.Context, op string, body json.R
 			Title:  "Updated Doc",
 			Blocks: []protocol.DocBlock{},
 		})
-	case protocol.EndpointNoteCoverSet.Op():
+	case protocol.OpNoteCoverSet.Op():
 		var req protocol.NoteCoverSetRequest
 		_ = json.Unmarshal(body, &req)
 		if req.Clear != nil && *req.Clear {
 			return encode(nil)
 		}
 		return encode(protocol.NoteCover{Path: "cover", AssetPath: req.AssetPath, Seq: seq})
-	case protocol.EndpointNoteHistoryList.Op():
+	case protocol.OpNoteHistoryList.Op():
 		sum := "SQLite 持久化修订记录"
 		return encode([]protocol.NoteHistoryEntry{
 			{Frontiers: "fr:002", Author: "human", Origin: "human:edit", Summary: &sum, At: 1700000010000},
 			{Frontiers: "fr:001", Author: "agent", Origin: "agent:turn-42", Summary: &sum, At: 1700000005000},
 		})
-	case protocol.EndpointNoteHistoryPreview.Op():
+	case protocol.OpNoteHistoryPreview.Op():
 		var req protocol.NoteHistoryPreviewRequest
 		_ = json.Unmarshal(body, &req)
 		return encode(protocol.NoteHistoryPreviewResult{
@@ -110,7 +109,7 @@ func (r *recordingNotesTransport) Call(_ context.Context, op string, body json.R
 				{NoteId: req.ID, Path: "structure/doc.json", Mime: "application/json", Encoding: protocol.NoteFileEncodingUtf8, Content: `{"schemaVersion":1,"blocks":[]}`},
 			},
 		})
-	case protocol.EndpointNoteExportHtml.Op():
+	case protocol.OpNoteExportHtml.Op():
 		var req protocol.NoteExportHtmlRequest
 		_ = json.Unmarshal(body, &req)
 		return encode(protocol.NoteExportHtmlResult{
@@ -119,9 +118,9 @@ func (r *recordingNotesTransport) Call(_ context.Context, op string, body json.R
 			Filename: string(req.ID) + ".html",
 			Bytes:    2048,
 		})
-	case protocol.EndpointNotePresenceUpdate.Op():
+	case protocol.OpNotePresenceUpdate.Op():
 		return bridge.CallReply{Seq: seq}, nil
-	case protocol.EndpointNoteCanvasApplyTemplate.Op():
+	case protocol.OpNoteCanvasApplyTemplate.Op():
 		var req protocol.NoteCanvasApplyTemplateRequest
 		_ = json.Unmarshal(body, &req)
 		return encode(protocol.NoteCanvasApplyTemplateResult{
@@ -133,7 +132,7 @@ func (r *recordingNotesTransport) Call(_ context.Context, op string, body json.R
 			CreatedIds: []string{"f1", "f2"},
 			MovedIds:   []string{},
 		})
-	case protocol.EndpointNoteEmbedUnfurl.Op():
+	case protocol.OpNoteEmbedUnfurl.Op():
 		var req protocol.NoteEmbedUnfurlRequest
 		_ = json.Unmarshal(body, &req)
 		title := "VibeValley Docs"
@@ -144,7 +143,7 @@ func (r *recordingNotesTransport) Call(_ context.Context, op string, body json.R
 			Title:        &title,
 			Description:  &desc,
 		})
-	case protocol.EndpointAttachmentCreate.Op():
+	case protocol.OpAttachmentCreate.Op():
 		var req protocol.AttachmentUpload
 		_ = json.Unmarshal(body, &req)
 		return encode(protocol.Attachment{
@@ -161,7 +160,7 @@ func (r *recordingNotesTransport) Call(_ context.Context, op string, body json.R
 			Type: "image/png",
 			Name: req.Id,
 		})
-	case protocol.EndpointNoteAssetImport.Op():
+	case protocol.OpNoteAssetImport.Op():
 		var req protocol.NoteAssetImportRequest
 		_ = json.Unmarshal(body, &req)
 		return encode(protocol.NoteAssetImportResult{
@@ -169,7 +168,7 @@ func (r *recordingNotesTransport) Call(_ context.Context, op string, body json.R
 			AssetPath: "asset/imported-img.png",
 			File:      protocol.NoteFileMeta{Path: "asset/imported-img.png", Mime: "image/png", Size: 68},
 		})
-	case protocol.EndpointNoteFileList.Op():
+	case protocol.OpNoteFileList.Op():
 		var req protocol.NoteFileListRequest
 		_ = json.Unmarshal(body, &req)
 		return encode(protocol.NoteFileListResult{
@@ -180,7 +179,7 @@ func (r *recordingNotesTransport) Call(_ context.Context, op string, body json.R
 				{Path: "structure/notes.md", Mime: "text/markdown", Size: 120},
 			},
 		})
-	case protocol.EndpointNoteFileGet.Op():
+	case protocol.OpNoteFileGet.Op():
 		var req protocol.NoteFileGetRequest
 		_ = json.Unmarshal(body, &req)
 		return encode(protocol.NoteFileContent{
@@ -191,7 +190,7 @@ func (r *recordingNotesTransport) Call(_ context.Context, op string, body json.R
 			Content:  `{"schemaVersion":1,"blocks":[]}`,
 			Size:     31,
 		})
-	case protocol.EndpointNoteFileWrite.Op():
+	case protocol.OpNoteFileWrite.Op():
 		var req protocol.NoteFileWriteRequest
 		_ = json.Unmarshal(body, &req)
 		files := make([]protocol.NoteFileMeta, 0, len(req.Files))
@@ -199,7 +198,7 @@ func (r *recordingNotesTransport) Call(_ context.Context, op string, body json.R
 			files = append(files, protocol.NoteFileMeta{Path: f.Path, Mime: "text/plain", Size: int64(len(f.Content))})
 		}
 		return encode(protocol.NoteFileWriteResult{NoteId: req.ID, Seq: seq, Files: files})
-	case protocol.EndpointNoteFileDelete.Op():
+	case protocol.OpNoteFileDelete.Op():
 		var req protocol.NoteFileDeleteRequest
 		_ = json.Unmarshal(body, &req)
 		return encode(protocol.NoteFileDeleteResult{NoteId: req.ID, Seq: seq, Path: req.Path})
@@ -239,42 +238,38 @@ func (r *recordingNotesTransport) opCount(op string) int {
 	return n
 }
 
-func newTestNotesShell(t *testing.T) (*Page, *shell.Shell, *bridge.Bridge) {
+func newTestNotesShell(t *testing.T) (*Page, *state.App, *bridge.Bridge) {
 	t.Helper()
 	b := bridge.NewBridge(nil)
 	b.SetStatus(bridge.ConnReady, "")
-	sh := shell.NewShell(b, platform.NewHost(), false)
+	sh := state.NewApp(b, false)
 	pg := New()
 	t.Cleanup(func() { pg.Close() })
-	sh.ReactiveMainView = true
-	sh.RenderMainView = func(s *shell.Shell) { pg.Render(s) }
+	sh.RouteView = func(*myui.Route) { pg.Render(sh) }
 	return pg, sh, b
 }
 
 func TestNotesWorkbenchCRDTAndSuggestionsAndUndo(t *testing.T) {
 	st, sh, b := newTestNotesShell(t)
-	if err := b.AttachEmbedded(&failingNotesOpTransport{failOps: map[string]error{protocol.EndpointNoteContentGet.Op(): context.Canceled}}); err != nil {
+	if err := b.AttachEmbedded(&failingNotesOpTransport{failOps: map[string]error{protocol.OpNoteContentGet.Op(): context.Canceled}}); err != nil {
 		t.Fatal(err)
 	}
 
 	tester := myui.NewTester(func() {
 		myui.Dynamic(func() {
-			_ = sh.Rev.Get()
+			_ = sh.Store.Rev.Get()
 			st.Render(sh)
 		})
 	}, 1280, 800)
 	defer tester.Close()
 	tester.Frame()
 
-	st.mu.Lock()
 	if peers := st.documentPresencesLocked("note-arch", st.DocBlocks); len(peers) != 0 {
 		t.Fatalf("unexpected peers: %v", peers)
 	}
 	if len(st.Suggestions) != 1 || st.Suggestions[0].Status != "pending" {
-		st.mu.Unlock()
 		t.Fatalf("expected 1 pending note_suggestion, got %+v", st.Suggestions)
 	}
-	st.mu.Unlock()
 
 	// Accept note_suggestion via UI button click and verify CRDT doc text updates.
 	if err := tester.Click("suggestion-accept-sug-1"); err != nil {
@@ -282,10 +277,8 @@ func TestNotesWorkbenchCRDTAndSuggestionsAndUndo(t *testing.T) {
 	}
 	tester.Frame()
 
-	st.mu.Lock()
 	b1AfterAccept, _ := st.CRDT.TextGet("b1")
 	sugStatus := st.Suggestions[0].Status
-	st.mu.Unlock()
 
 	if sugStatus != "accepted" {
 		t.Fatalf("expected suggestion status accepted, got %q", sugStatus)
@@ -300,11 +293,9 @@ func TestNotesWorkbenchCRDTAndSuggestionsAndUndo(t *testing.T) {
 	}
 	tester.Frame()
 
-	st.mu.Lock()
 	b0AfterUndo, _ := st.CRDT.TextGet("b0")
 	b1AfterUndo, _ := st.CRDT.TextGet("b1")
 	undoCount := st.LastUndoCount
-	st.mu.Unlock()
 
 	if undoCount == 0 {
 		t.Fatalf("expected undoOrigin to revert at least 1 op")
@@ -321,13 +312,10 @@ func TestNotesWorkbenchCRDTAndSuggestionsAndUndo(t *testing.T) {
 		t.Fatalf("click favorites filter: %v", err)
 	}
 	tester.Frame()
-	st.mu.Lock()
 	if !st.FavoritesOnly {
-		st.mu.Unlock()
 		t.Fatalf("expected FavoritesOnly=true after click")
 	}
 	prevCount := len(st.Entries)
-	st.mu.Unlock()
 
 	if err := tester.Click("notes-new-note"); err != nil {
 		t.Fatalf("click + New Note: %v", err)
@@ -337,12 +325,9 @@ func TestNotesWorkbenchCRDTAndSuggestionsAndUndo(t *testing.T) {
 		t.Fatalf("click + New Doc: %v", err)
 	}
 	tester.Frame()
-	st.mu.Lock()
 	if len(st.Entries) != prevCount+1 {
-		st.mu.Unlock()
 		t.Fatalf("expected entry count %d, got %d", prevCount+1, len(st.Entries))
 	}
-	st.mu.Unlock()
 
 	// A server document can preview its own Markdown without entering unrelated sample views.
 	if err := tester.Click("notes-more-menu"); err != nil {
@@ -372,10 +357,8 @@ func TestNotesBaseAllFourViewsAndAcceptanceLock(t *testing.T) {
 	st, sh, _ := newTestNotesShell(t)
 
 	st.SelectedNoteID.Set("note-tracker")
-	st.mu.Lock()
 	st.ActiveTab = notesTabBase
 	trackerDoc := st.BaseDocs["note-tracker"]
-	st.mu.Unlock()
 
 	// Verify real formula evaluation on Base rows (Done rows double points: 8 * 2 = 16).
 	sheet := trackerDoc.Sheets[0]
@@ -390,7 +373,7 @@ func TestNotesBaseAllFourViewsAndAcceptanceLock(t *testing.T) {
 
 	tester := myui.NewTester(func() {
 		myui.Dynamic(func() {
-			_ = sh.Rev.Get()
+			_ = sh.Store.Rev.Get()
 			st.Render(sh)
 		})
 	}, 1280, 800)
@@ -411,9 +394,7 @@ func TestNotesBaseAllFourViewsAndAcceptanceLock(t *testing.T) {
 			t.Fatalf("click %s: %v", tc.btn, err)
 		}
 		tester.Frame()
-		st.mu.Lock()
 		got := st.BaseViewKind
-		st.mu.Unlock()
 		if got != tc.kind {
 			t.Fatalf("expected BaseViewKind=%q, got %q", tc.kind, got)
 		}
@@ -421,9 +402,7 @@ func TestNotesBaseAllFourViewsAndAcceptanceLock(t *testing.T) {
 
 	// Switch to Acceptance Base and verify IsAcceptanceTable lock badge & progress.
 	st.SelectedNoteID.Set("note-accept")
-	st.mu.Lock()
 	accDoc := st.BaseDocs["note-accept"]
-	st.mu.Unlock()
 
 	if !note.IsAcceptanceTable(accDoc) {
 		t.Fatalf("expected note-accept to be recognized as an acceptance table")
@@ -440,13 +419,11 @@ func TestNotesWhiteboardAndCanvasGuidance(t *testing.T) {
 	st, sh, _ := newTestNotesShell(t)
 
 	st.SelectedNoteID.Set("note-canvas")
-	st.mu.Lock()
 	st.ActiveTab = notesTabWhiteboard
-	st.mu.Unlock()
 
 	tester := myui.NewTester(func() {
 		myui.Dynamic(func() {
-			_ = sh.Rev.Get()
+			_ = sh.Store.Rev.Get()
 			st.Render(sh)
 		})
 	}, 1280, 800)
@@ -458,40 +435,30 @@ func TestNotesWhiteboardAndCanvasGuidance(t *testing.T) {
 		t.Fatalf("click wb-tool-sticky: %v", err)
 	}
 	tester.Frame()
-	st.mu.Lock()
 	if st.WBCtrl.Tool.Kind != wb.ToolSticky {
-		st.mu.Unlock()
 		t.Fatalf("expected ToolSticky, got %v", st.WBCtrl.Tool)
 	}
-	st.mu.Unlock()
 
 	// Trigger CanvasGuidance FocusElement + Highlight.
 	if err := tester.Click("wb-guidance-focus"); err != nil {
 		t.Fatalf("click wb-guidance-focus: %v", err)
 	}
 	tester.Frame()
-	st.mu.Lock()
 	if st.WBGuidance.FocusElementID == nil || *st.WBGuidance.FocusElementID != "wb-node-crdt" {
-		st.mu.Unlock()
 		t.Fatalf("expected CanvasGuidance focus on wb-node-crdt, got %+v", st.WBGuidance)
 	}
 	if len(st.WBGuidance.HighlightIDs) != 2 {
-		st.mu.Unlock()
 		t.Fatalf("expected 2 highlighted elements, got %d", len(st.WBGuidance.HighlightIDs))
 	}
-	st.mu.Unlock()
 
 	// Trigger CanvasGuidance Follow Agent.
 	if err := tester.Click("wb-guidance-follow"); err != nil {
 		t.Fatalf("click wb-guidance-follow: %v", err)
 	}
 	tester.Frame()
-	st.mu.Lock()
 	if !st.WBFollowActive || st.WBGuidance.FollowActorID == nil || *st.WBGuidance.FollowActorID != "agent-codex" {
-		st.mu.Unlock()
 		t.Fatalf("expected FollowActorID=agent-codex, got active=%v guidance=%+v", st.WBFollowActive, st.WBGuidance)
 	}
-	st.mu.Unlock()
 
 	// Zoom in and reset via HUD buttons.
 	if err := tester.Click("wb-zoom-in"); err != nil {
@@ -502,12 +469,9 @@ func TestNotesWhiteboardAndCanvasGuidance(t *testing.T) {
 		t.Fatalf("click wb-zoom-reset: %v", err)
 	}
 	tester.Frame()
-	st.mu.Lock()
 	if st.WBCamera.Zoom != 1.0 || st.WBCamera.PanX != 0 || st.WBCamera.PanY != 0 {
-		st.mu.Unlock()
 		t.Fatalf("expected reset camera (0,0,1.0), got %+v", st.WBCamera)
 	}
-	st.mu.Unlock()
 }
 
 func TestNotesBlockDocUndoRedoAndCancelRevert(t *testing.T) {
@@ -517,33 +481,26 @@ func TestNotesBlockDocUndoRedoAndCancelRevert(t *testing.T) {
 		{ID: "b1", Kind: protocol.BlockKind{Type: protocol.BlockKindTypeProse, Prose: &protocol.BlockText{Text: "Original text"}}},
 		{ID: "b2", Kind: protocol.BlockKind{Type: protocol.BlockKindTypeProse, Prose: &protocol.BlockText{Text: "Second block"}}},
 	}
-	st.mu.Lock()
 	st.DocBlocks = cloneDocBlocksSlice(orig)
 	st.lastPersistedBlocks = cloneDocBlocksSlice(orig)
 	st.EditingBlockID = "b1"
-	st.mu.Unlock()
 
 	// 1. Draft edit followed by cancelInlineBlockEdit must bump LocalRev and genuinely revert DocBlocks.
 	seqBefore := st.docSave.LocalRev
 	st.updateLocalBlockDraftAndScheduleSave(s, "note-1", "b1", "Unsaved draft mutation")
-	st.mu.Lock()
 	if got := docBlockPlainText(st.DocBlocks[0]); got != "Unsaved draft mutation" {
-		st.mu.Unlock()
 		t.Fatalf("expected working draft text, got %q", got)
 	}
 	seqAfterDraft := st.docSave.LocalRev
-	st.mu.Unlock()
 	if seqAfterDraft <= seqBefore {
 		t.Fatalf("expected LocalRev to increment on draft edit")
 	}
 
 	st.cancelInlineBlockEdit(s, "note-1")
-	st.mu.Lock()
 	reverted := docBlockPlainText(st.DocBlocks[0])
 	seqAfterCancel := st.docSave.LocalRev
 	editing := st.EditingBlockID
 	dirty := st.docSave.Dirty()
-	st.mu.Unlock()
 	if reverted != "Original text" {
 		t.Fatalf("expected cancelInlineBlockEdit to revert to %q, got %q", "Original text", reverted)
 	}
@@ -557,14 +514,12 @@ func TestNotesBlockDocUndoRedoAndCancelRevert(t *testing.T) {
 	// 2. Committed block mutation pushes undo stack; Undo restores original; Redo restores mutated.
 	mutated := cloneDocBlocksSlice(orig)
 	mutated[0].Kind.Prose.Text = "Committed edit"
-	st.commitDocBlocksMutation(s, "note-1", orig, mutated, "edit b1", false)
+	st.commitDocBlocksMutationRPC(s, "note-1", orig, mutated, "edit b1", false)
 
 	if !st.undoDocBlocks(s, "note-1") {
 		t.Fatal("expected undoDocBlocks to return true")
 	}
-	st.mu.Lock()
 	afterUndo := docBlockPlainText(st.DocBlocks[0])
-	st.mu.Unlock()
 	if afterUndo != "Original text" {
 		t.Fatalf("expected %q after undo, got %q", "Original text", afterUndo)
 	}
@@ -572,9 +527,7 @@ func TestNotesBlockDocUndoRedoAndCancelRevert(t *testing.T) {
 	if !st.redoDocBlocks(s, "note-1") {
 		t.Fatal("expected redoDocBlocks to return true")
 	}
-	st.mu.Lock()
 	afterRedo := docBlockPlainText(st.DocBlocks[0])
-	st.mu.Unlock()
 	if afterRedo != "Committed edit" {
 		t.Fatalf("expected %q after redo, got %q", "Committed edit", afterRedo)
 	}
@@ -583,10 +536,10 @@ func TestNotesBlockDocUndoRedoAndCancelRevert(t *testing.T) {
 func TestNotesPageCloseAndExportedHelpers(t *testing.T) {
 	pg, sh, _ := newTestNotesShell(t)
 
-	revBefore := sh.Rev.Get()
+	revBefore := sh.Store.Rev.Get()
 	chromeBefore := sh.ChromeRev.Get()
 	pg.BumpDoc(sh)
-	if sh.Rev.Get() != revBefore || sh.ChromeRev.Get() != chromeBefore {
+	if sh.Store.Rev.Get() != revBefore || sh.ChromeRev.Get() != chromeBefore {
 		t.Fatalf("expected BumpDoc not to bump Shell.Rev/ChromeRev")
 	}
 

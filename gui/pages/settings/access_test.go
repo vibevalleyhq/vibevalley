@@ -9,8 +9,7 @@ import (
 	"time"
 
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
@@ -25,20 +24,20 @@ type remoteFixture struct {
 func (r *remoteFixture) Call(ctx context.Context, op string, data json.RawMessage) (bridge.CallReply, error) {
 	var value any
 	switch op {
-	case protocol.EndpointRemoteStatus.Op():
+	case protocol.OpRemoteStatus.Op():
 		value = r.status
-	case protocol.EndpointRemoteEnable.Op(), protocol.EndpointRemoteDisable.Op():
+	case protocol.OpRemoteEnable.Op(), protocol.OpRemoteDisable.Op():
 		if r.refuse {
 			return bridge.CallReply{}, errors.New("denied")
 		}
-		r.status.Enabled = op == protocol.EndpointRemoteEnable.Op()
+		r.status.Enabled = op == protocol.OpRemoteEnable.Op()
 		value = r.status
-	case protocol.EndpointRemoteDeviceRevoke.Op():
+	case protocol.OpRemoteDeviceRevoke.Op():
 		if r.refuse {
 			return bridge.CallReply{}, errors.New("denied")
 		}
 		r.status.Devices = nil
-	case protocol.EndpointRemotePairCreate.Op():
+	case protocol.OpRemotePairCreate.Op():
 		value = r.pair
 	default:
 		return r.settingsMockTransport.Call(ctx, op, data)
@@ -47,7 +46,7 @@ func (r *remoteFixture) Call(ctx context.Context, op string, data json.RawMessag
 	return bridge.CallReply{Payload: payload}, err
 }
 
-func accessPage(t *testing.T, tab string) (*Page, *shell.Shell, *remoteFixture, *myui.Tester) {
+func accessPage(t *testing.T, tab string) (*Page, *state.App, *remoteFixture, *myui.Tester) {
 	t.Helper()
 	tr := &remoteFixture{settingsMockTransport: newSettingsMockTransport()}
 	tr.github = protocol.GitHubStatus{Installed: true}
@@ -56,16 +55,22 @@ func accessPage(t *testing.T, tab string) (*Page, *shell.Shell, *remoteFixture, 
 		t.Fatal(err)
 	}
 	b.SetStatus(bridge.ConnReady, "")
-	s := shell.NewShell(b, platform.NewHost(), false)
+	s := state.NewApp(b, false)
 	s.Locale = protocol.LocaleZh
 	pg := New()
-	s.ReactiveMainView = true
-	s.RenderMainView = func(sh *shell.Shell) { pg.Render(sh) }
+	s.RouteView = func(*myui.Route) { pg.Render(s) }
 	s.Navigate("/settings/" + tab)
 	tt := myui.NewTester(s.View, 1440, 900)
-	t.Cleanup(func() { tt.Close(); pg.Close(); s.Close(); b.Close() })
-	tt.Frame()
-	tt.Frame()
+	t.Cleanup(func() { tt.Close(); s.Close(); b.Close() })
+	if tab == "github" {
+		waitForSettingsAsync(t, tt, func() bool {
+			_, ok := tt.Find("settings-github-panel")
+			return ok
+		})
+	} else {
+		tt.Frame()
+		tt.Frame()
+	}
 	return pg, s, tr, tt
 }
 
@@ -97,11 +102,11 @@ func TestSettingsConnectorDraftIsolation(t *testing.T) {
 				t.Fatal("draft crossed channels")
 			}
 			_ = tt.Click("connector-login-" + to)
-			if _, ok := tr.lastPayload(protocol.EndpointConnectorLogin.Op()); ok {
+			if _, ok := tr.lastPayload(protocol.OpConnectorLogin.Op()); ok {
 				t.Fatal("empty form sent a request")
 			}
 			accessClick(t, tt, "connector-login-"+from)
-			data, ok := tr.lastPayload(protocol.EndpointConnectorLogin.Op())
+			data, ok := tr.lastPayload(protocol.OpConnectorLogin.Op())
 			var req protocol.ConnectorLoginInput
 			if !ok || json.Unmarshal(data, &req) != nil || req.Id != from || req.Secret == nil || *req.Secret != "sample" {
 				t.Fatal("valid connector was not submitted")
@@ -176,7 +181,11 @@ func TestSettingsGitHubRefreshScoped(t *testing.T) {
 	}
 	tr.github = protocol.GitHubStatus{Installed: true, LoggedIn: true, AuthMode: protocol.GitHubAuthModeGh}
 	accessClick(t, tt, "github-refresh")
-	if pg.extra.ghStatus == nil || !pg.extra.ghStatus.LoggedIn {
+	waitForSettingsAsync(t, tt, func() bool {
+		_, ok := tt.Find("github-mode-gh")
+		return ok
+	})
+	if _, ok := tt.Find("github-mode-gh"); !ok {
 		t.Fatal("refresh did not reflect login")
 	}
 	s.Navigate("/settings/connectors")

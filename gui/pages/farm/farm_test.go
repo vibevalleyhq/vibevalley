@@ -4,7 +4,7 @@ import (
 	"testing"
 
 	"vibevalley.dev/vibevalley/gui/engine"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
@@ -42,7 +42,8 @@ func TestProgressDistinguishesUnknownFromZero(t *testing.T) {
 func TestLivePageReplacesSnapshotAfterReconnect(t *testing.T) {
 	b := bridge.NewBridge(nil)
 	defer b.Close()
-	s := &shell.Shell{Bridge: b}
+	s := state.NewApp(b, false)
+	defer s.Close()
 	pg := New()
 	defer pg.Close()
 	if len(pg.world.Helpers) != 0 || pg.world.Plots[0].IssueID != "" {
@@ -59,7 +60,8 @@ func TestLivePageReplacesSnapshotAfterReconnect(t *testing.T) {
 				Workers: []protocol.FarmWorker{{SessionId: "session-" + id, IssueId: id, Name: "Plant", Action: protocol.SessionActionEditFile}},
 			}},
 		})
-		pg.syncLiveSlicesLocked(s, false)
+		s.Store.SyncSignalsFromBridge(protocol.SliceMaskBoard | protocol.SliceMaskFarm)
+		pg.syncLiveSlices(s, false)
 		if pg.focusIssueID != id || len(pg.world.Helpers) != 1 || pg.world.Helpers[0].ID != "session-"+id || pg.world.Plots[0].IssueID != id {
 			t.Fatalf("stale frame after loading %s", id)
 		}
@@ -67,7 +69,8 @@ func TestLivePageReplacesSnapshotAfterReconnect(t *testing.T) {
 	bind("first")
 	bind("second")
 	b.ApplyBundle(protocol.SliceMaskFarm, protocol.SliceBundle{Farm: protocol.FarmFrame{Seq: 4}})
-	pg.syncLiveSlicesLocked(s, false)
+	s.Store.SyncSignalsFromBridge(protocol.SliceMaskFarm)
+	pg.syncLiveSlices(s, false)
 	if pg.focusIssueID != "" || len(pg.world.Helpers) != 0 || pg.world.Plots[0].IssueID != "" {
 		t.Fatal("live scene not cleared")
 	}

@@ -14,7 +14,7 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/widgets"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
@@ -76,7 +76,7 @@ func TestChatUIDropFilesFoldersDocumentsImagesAndLargeFiles(t *testing.T) {
 
 	var uploaded []protocol.AttachmentUpload
 	stub.callFn = func(op string, payload json.RawMessage) (bridge.CallReply, error) {
-		if op == protocol.EndpointAttachmentCreate.Op() {
+		if op == protocol.OpAttachmentCreate.Op() {
 			var req protocol.AttachmentUpload
 			if err := json.Unmarshal(payload, &req); err != nil {
 				t.Fatalf("unmarshal AttachmentUpload: %v", err)
@@ -94,32 +94,28 @@ func TestChatUIDropFilesFoldersDocumentsImagesAndLargeFiles(t *testing.T) {
 	}
 
 	repo := BuildRepoEntry("demo", repoDir, nil, nil)
-	repo.Tree = []widgets.TreeItemNode{
+	repo.Tree = []design.TreeItemNode{
 		{
 			ID:    "pkg",
 			Label: "pkg",
 			Icon:  "folder",
-			Children: []widgets.TreeItemNode{
+			Children: []design.TreeItemNode{
 				{ID: "pkg/engine", Label: "engine", Icon: "folder"},
 			},
 		},
 		{ID: "main.go", Label: "main.go", Icon: "file"},
 	}
-	repo.TreeLoaded = true
+	repo.DiskStatus.Succeed("")
 	repo.Layout.OpenChatSession("sess-drop", "antigravity", repoDir, new("Drop Test"))
 	if tab, ok := repo.Layout.FindChatBySessionID("sess-drop"); ok {
 		repo.Layout.Activate(tab)
 	}
 
-	pg.mu.Lock()
 	pg.Repos = []*RepoEntry{repo}
 	pg.ActiveRepoID = repo.ID
-	pg.RightPaneOpen = true
-	pg.ActiveRightTab = RightTabFiles
-	pg.ExpandedTreeDirs["pkg"] = true
-	pg.SessionEventsLoaded["sess-drop"] = true
+	pg.markSessionEventsLoadedLocked("sess-drop")
 	pg.restoreSessionUILocked(SessionKey("sess-drop"), "antigravity")
-	pg.mu.Unlock()
+	pg.activeUI().ExpandedTreeDirs["pkg"] = true
 
 	tt := myui.NewTester(func() {
 		myui.Box().

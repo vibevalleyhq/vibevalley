@@ -22,12 +22,6 @@ FROM memory
 WHERE replaced_by IS NULL
 ORDER BY created_at DESC, id DESC;
 
--- name: MemoryListFarmProfiles :many
-SELECT id, agent, kind, scope, title, body, repo, session, author, importance, replaced_by, created_at, updated_at, recalled, recalled_at
-FROM memory
-WHERE kind = 'profile' AND scope = 'farm' AND replaced_by IS NULL
-ORDER BY importance DESC, updated_at DESC, id DESC;
-
 -- name: MemoryListActiveScope :many
 SELECT id, agent, kind, scope, title, body, repo, session, author, importance, replaced_by, created_at, updated_at, recalled, recalled_at
 FROM memory
@@ -86,24 +80,3 @@ LIMIT ?;
 -- name: MemoryDelete :execrows
 DELETE FROM memory
 WHERE agent = ? AND id = ?;
-
--- name: MemoryDeleteMany :execrows
-DELETE FROM memory
-WHERE agent = sqlc.arg('agent')
-  AND id IN (sqlc.slice('ids'));
-
--- name: MemoryUpsertIssue :exec
-INSERT INTO memory (
-    id, agent, kind, scope, title, body, repo, session,
-    author, importance, replaced_by, created_at, updated_at, recalled, recalled_at
-)
-VALUES (?, ?, 'issue', ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, 0, NULL)
-ON CONFLICT (agent, session) WHERE kind = 'issue' DO UPDATE SET
-    scope = EXCLUDED.scope,
-    title = EXCLUDED.title,
-    body = EXCLUDED.body,
-    repo = EXCLUDED.repo,
-    importance = EXCLUDED.importance,
-    replaced_by = EXCLUDED.replaced_by,
-    created_at = EXCLUDED.created_at,
-    updated_at = EXCLUDED.updated_at;

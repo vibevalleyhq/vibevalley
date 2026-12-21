@@ -2,16 +2,16 @@ package inbox
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/components/blocks"
 	"vibevalley.dev/vibevalley/gui/components/board"
+	"vibevalley.dev/vibevalley/gui/components/rich"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
-	"vibevalley.dev/vibevalley/internal/core"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
@@ -24,8 +24,21 @@ const (
 	wide
 )
 
+type inboxRowEntry struct {
+	item         protocol.InboxItem
+	showDay      bool
+	showDivider  bool
+	read         bool
+	focused      bool
+	replyOpen    bool
+	replySending bool
+	replyProblem string
+	author       inboxAuthor
+	channel      string
+}
+
 // Render keeps the toolbar and keyboard guide outside the scrolling queue.
-func (pg *Page) Render(s *shell.Shell) {
+func (pg *Page) Render(s *state.App) {
 	pg.ensureSignals()
 	p := s.Env.Palette
 	page := myui.Column().
@@ -53,7 +66,7 @@ func (pg *Page) Render(s *shell.Shell) {
 		if width == 0 {
 			width = window.Get().Width
 			if s.SidebarSig.Get() {
-				width -= shell.ResponsiveLayoutForWidth(width).RailWidth
+				width -= state.ResponsiveLayoutForWidth(width).RailWidth
 			}
 		}
 		switch {
@@ -66,11 +79,65 @@ func (pg *Page) Render(s *shell.Shell) {
 		}
 	})
 	queue := myui.NewMemo(func() *inboxQueue {
-		s.TrackSlices(protocol.SliceMaskInbox)
-		shell.TrackLocal(pg.localRev)
-		_ = pg.Filter.Get()
-		return pg.queue(s)
+		inbox := inboxSliceGet(s)
+		state.TrackLocal(pg.localRev)
+		var archived map[string]bool
+		if s != nil && s.ArchivedInbox != nil {
+			archived = s.ArchivedInbox.Get()
+		}
+		return pg.queueFrom(inbox, pg.Filter.Get(), archived)
 	})
+	sourcesMemo := myui.NewMemoFunc(func() inboxSources {
+		return sourcesForCollab(collabSliceGet(s))
+	}, nil)
+	rowsMemo := myui.NewMemoFunc(func() []inboxRowEntry {
+		q := queue.Get()
+		sources := sourcesMemo.Get()
+		rows := make([]inboxRowEntry, 0, len(q.items))
+		var day string
+		for i, item := range q.items {
+			next := ""
+			if item.At > 0 {
+				next = board.UnifiedDayKey(item.At, time.Local)
+			}
+			showDay := next != "" && next != day
+			showDivider := !showDay && i > 0
+			day = next
+
+			author := inboxAuthor{name: item.Who, role: "worker"}
+			if item.Kind == protocol.InboxKindMention {
+				if sender, ok := sources.authors[item.Id]; ok {
+					author.role = sender.role
+					if sender.name != "" {
+						author.name = sender.name
+					}
+				}
+			}
+			var sending bool
+			var problem string
+			if reply := pg.ux.replies[item.Id]; reply != nil {
+				sending = reply.sending
+				problem = reply.problem
+			}
+			rows = append(rows, inboxRowEntry{
+				item:         item,
+				showDay:      showDay,
+				showDivider:  showDivider,
+				read:         pg.isItemRead(item.Id),
+				focused:      pg.ux.focusedID == item.Id,
+				replyOpen:    pg.ux.replyingID == item.Id,
+				replySending: sending,
+				replyProblem: problem,
+				author:       author,
+				channel:      sources.channel(item),
+			})
+		}
+		return rows
+	}, nil)
+	hasItems := myui.NewMemo(func() bool {
+		return len(queue.Get().items) > 0
+	})
+
 	page.Children(func() {
 		myui.Dynamic(func() { pg.renderToolbar(s, p, queue.Get(), layout.Get()) })
 
@@ -78,51 +145,41 @@ func (pg *Page) Render(s *shell.Shell) {
 		viewport := pane.Size()
 		pane.Children(func() {
 			s.PersistentScroll(p, "inbox:main", func() {
-				shell.TrackSeqSig(s.CollabSeq)
-				q := queue.Get()
-				if len(q.items) == 0 {
-					emptyQueue(s, p, q.filter, viewport)
-					return
-				}
-				sources := sourcesFor(s)
-				now := queueClock()
-				myui.Column().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Padding(12, 14, 26, 14)).Children(func() {
-					myui.Column().Label("inbox-items-list").Style(style.Width(style.Percent(100)), style.MaxWidth(920)).Children(func() {
-						var day string
-						for i, item := range q.items {
-							next := ""
-							if item.At > 0 {
-								next = board.UnifiedDayKey(item.At, time.Local)
-							}
-							if next != "" && next != day {
-								renderDay(p, item.At, now)
-							} else if i > 0 {
-								myui.Box().Style(style.PaddingX(12)).Children(func() { design.Divider(p) })
-							}
-							day = next
-							pg.renderItemRow(s, p, item, sources, now)
-						}
+				myui.Show(hasItems.Get, func() {
+					now := queueClock()
+					myui.Column().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Padding(12, 14, 26, 14)).Children(func() {
+						myui.Column().Label("inbox-items-list").Style(style.Width(style.Percent(100)), style.MaxWidth(920)).Children(func() {
+							myui.ForStore(rowsMemo, func(r inboxRowEntry) string { return r.item.Id }, func(row *myui.Store[inboxRowEntry]) {
+								pg.renderItemRowStore(s, p, row, now)
+							})
+						})
+					})
+				}, func() {
+					myui.Dynamic(func() {
+						emptyQueue(s, p, queue.Get().filter, viewport)
 					})
 				})
 			})
 		})
 		myui.Show(func() bool {
-			return len(queue.Get().items) > 0 && layout.Get() != stacked
+			return hasItems.Get() && layout.Get() != stacked
 		}, func() { pg.renderShortcutHints(s, p) })
 	})
 }
 
-func (pg *Page) renderToolbar(s *shell.Shell, p design.Palette, q *inboxQueue, layout inboxLayout) {
+func (pg *Page) renderToolbar(s *state.App, p design.Palette, q *inboxQueue, layout inboxLayout) {
 	idle := !s.Voice.Snapshot().Active && (q.inbox.Call == protocol.CallStateIdle || q.inbox.Call == "")
 	tabs := func() {
-		design.SegmentedControl([]design.SegmentedOption{
+		opts := []design.SegmentedOption{
 			{ID: "all", Label: locales.CommonAll(), TestLabel: "All"},
 			{ID: "unread", Label: locales.InboxUnread(), TestLabel: "Unread", Count: q.unread},
 			{ID: "mentions", Label: locales.InboxMentions(), TestLabel: "Mentions", Count: q.mentions},
-		}, q.filter, func(next string) {
-			pg.Filter.Set(next)
+		}
+		sel := myui.NewSignal(max(0, slices.IndexFunc(opts, func(o design.SegmentedOption) bool { return o.ID == q.filter })))
+		design.Segmented(sel, opts, false, p).OnChange(func() {
+			pg.Filter.Set(opts[sel.Peek()].ID)
 			s.ScrollState("inbox:main").ScrollTo(0, 0)
-		}, p)
+		})
 	}
 
 	design.Toolbar(p, func() {
@@ -133,12 +190,12 @@ func (pg *Page) renderToolbar(s *shell.Shell, p design.Palette, q *inboxQueue, l
 		}
 	}, func() {
 		if len(q.items) > 0 {
-			scope := s.Text("本页", "shown")
+			scope := uxText(s, "本页", "shown")
 			if q.filter == "all" {
-				scope = s.Text("全部", "all")
+				scope = uxText(s, "全部", "all")
 			}
-			markLabel := s.Text(fmt.Sprintf("标记%s %d 条已读", scope, q.visibleUnread), fmt.Sprintf("Mark %s read (%d)", scope, q.visibleUnread))
-			archiveLabel := s.Text(fmt.Sprintf("归档%s %d 条", scope, len(q.items)), fmt.Sprintf("Archive %s (%d)", scope, len(q.items)))
+			markLabel := uxText(s, fmt.Sprintf("标记%s %d 条已读", scope, q.visibleUnread), fmt.Sprintf("Mark %s read (%d)", scope, q.visibleUnread))
+			archiveLabel := uxText(s, fmt.Sprintf("归档%s %d 条", scope, len(q.items)), fmt.Sprintf("Archive %s (%d)", scope, len(q.items)))
 			batch := func(icon, text string) myui.Element {
 				if layout != wide {
 					return design.IconButton(icon, text, false, p)
@@ -169,13 +226,13 @@ func (pg *Page) renderToolbar(s *shell.Shell, p design.Palette, q *inboxQueue, l
 	}
 }
 
-func emptyQueue(s *shell.Shell, p design.Palette, filter string, viewport myui.Reader[myui.Size]) {
+func emptyQueue(s *state.App, p design.Palette, filter string, viewport myui.Reader[myui.Size]) {
 	title, detail := locales.InboxInboxZero(), locales.InboxAllMentionsReviewsAnd()
 	switch filter {
 	case "mentions":
-		title, detail = s.Text("没有提及", "No mentions"), s.Text("有人在频道里提到你时，消息会出现在这里。", "Messages that mention you will appear here.")
+		title, detail = uxText(s, "没有提及", "No mentions"), uxText(s, "有人在频道里提到你时，消息会出现在这里。", "Messages that mention you will appear here.")
 	case "unread":
-		title, detail = s.Text("没有未读消息", "No unread messages"), s.Text("切换到「全部」查看已读消息。", "Switch to All to see messages you’ve read.")
+		title, detail = uxText(s, "没有未读消息", "No unread messages"), uxText(s, "切换到「全部」查看已读消息。", "Switch to All to see messages you’ve read.")
 	}
 	myui.Column().Label("inbox-items-list").Style(
 		style.Width(style.Percent(100)), style.MinHeight(func() float32 { return viewport.Get().Height * .84 }),
@@ -223,11 +280,7 @@ type inboxSources struct {
 }
 
 // Resolve against the same collaboration slice as the channel timeline.
-func sourcesFor(s *shell.Shell) inboxSources {
-	if s.Bridge == nil {
-		return inboxSources{}
-	}
-	collab := s.Bridge.Collab()
+func sourcesForCollab(collab *protocol.CollabSlice) inboxSources {
 	if collab == nil || collab.Chat == nil {
 		return inboxSources{}
 	}
@@ -248,7 +301,7 @@ func sourcesFor(s *shell.Shell) inboxSources {
 	}
 	for _, mention := range chat.UserMentions {
 		msg := mention.Message
-		src.authors[msg.Id] = inboxAuthor{name: msg.Name, role: core.ChatAuthorRole(msg)}
+		src.authors[msg.Id] = inboxAuthor{name: msg.Name, role: rich.ChatAuthorRole(msg)}
 	}
 	return src
 }
@@ -267,7 +320,7 @@ func (src inboxSources) channel(item protocol.InboxItem) string {
 	return "#" + id
 }
 
-func (pg *Page) renderVoiceCallStatusBar(s *shell.Shell, p design.Palette, inbox *protocol.InboxSlice) {
+func (pg *Page) renderVoiceCallStatusBar(s *state.App, p design.Palette, inbox *protocol.InboxSlice) {
 	voiceSnap := s.Voice.Snapshot()
 	isEn := s.LocaleCode() == "en"
 	live := voiceSnap.Active || inbox.Call == protocol.CallStateLive
@@ -298,7 +351,7 @@ func (pg *Page) renderVoiceCallStatusBar(s *shell.Shell, p design.Palette, inbox
 
 	phaseSummary := ""
 	if live || inbox.Call == protocol.CallStateConnecting {
-		phaseSummary = shell.VoiceTurnPhaseSummary(voiceSnap, isEn)
+		phaseSummary = state.VoiceTurnPhaseSummary(voiceSnap, isEn)
 	}
 	subtitle := strings.TrimSpace(voiceSnap.Said)
 	if voiceSnap.TurnPhase == "user_speaking" && strings.TrimSpace(voiceSnap.Heard) != "" {
@@ -307,130 +360,139 @@ func (pg *Page) renderVoiceCallStatusBar(s *shell.Shell, p design.Palette, inbox
 		subtitle = strings.TrimSpace(voiceSnap.Heard)
 	}
 
-	myui.Row().
-		Label("inbox-voice-call-bar").
-		Style(
-			style.Width(style.Percent(100)),
-			style.Padding(10, 14, 10, 14),
-			style.Gap(10),
-			style.Align(style.Center),
-			style.Justify(style.SpaceBetween),
-			style.NoShrink(true),
-			style.Background(bg),
-			style.BorderWidth(0, 0, 1, 0),
-			style.BorderColor(border),
-		).
-		Children(func() {
-			myui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(8), style.Align(style.Center)).Children(func() {
-				design.StatusDot(8, dotColor)
-				design.Icon("call", 14, p.Ink)
-				design.Ellipsis(statusLabel, design.RoleBody, p, style.MinWidth(0))
-				if phaseSummary != "" {
-					design.Tag(phaseSummary, design.TagToneInfo, p)
-				}
+	warnTag := ""
+	if voiceSnap.Muted {
+		warnTag = locales.InboxMuted()
+	}
+	barSubtitle := inbox.CallReason
+	if barSubtitle == "" {
+		barSubtitle = subtitle
+	}
+
+	design.LiveVoiceBar(p, design.LiveVoiceBarProps{
+		Label:       "inbox-voice-call-bar",
+		DotColor:    dotColor,
+		Background:  bg,
+		BorderColor: border,
+		Title:       statusLabel,
+		PhaseTag:    phaseSummary,
+		WarningTag:  warnTag,
+		Subtitle:    barSubtitle,
+		Actions: func() {
+			if live {
+				muteDisplay := locales.CommonMute()
+				muteTestLabel := "Mute"
 				if voiceSnap.Muted {
-					design.Tag(locales.InboxMuted(), design.TagToneWait, p)
+					muteDisplay = locales.InboxUnmute()
+					muteTestLabel = "Unmute"
 				}
-				if inbox.CallReason != "" {
-					design.Ellipsis(inbox.CallReason, design.RoleMuted, p, style.MinWidth(0))
-				} else if subtitle != "" {
-					design.Ellipsis(subtitle, design.RoleMuted, p, style.MinWidth(0))
-				}
-			})
-			myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-				if live {
-					muteDisplay := locales.CommonMute()
-					muteTestLabel := "Mute"
-					if voiceSnap.Muted {
-						muteDisplay = locales.InboxUnmute()
-						muteTestLabel = "Unmute"
-					}
-					design.ActionButton(muteDisplay, design.ButtonSecondary, p).Label(muteTestLabel).OnClick(func() {
-						s.SetVoiceMuted(!voiceSnap.Muted)
-						pg.bumpLocalAndBadge(s)
-					})
-					design.ActionButton(locales.InboxEndCall(), design.ButtonDanger, p).Label("End Call").OnClick(func() {
-						s.StopVoiceCall("inbox hangup")
-						pg.bumpLocalAndBadge(s)
-					})
-				} else {
-					design.ActionButtonWithIcon("call", locales.InboxStartCall(), design.ButtonPrimary, p).
-						Label("Start Call").OnClick(func() { s.StartVoiceCall("inbox"); pg.bumpLocalAndBadge(s) })
-				}
-			})
-		})
+				design.ActionButton(muteDisplay, design.ButtonSecondary, p).Label(muteTestLabel).OnClick(func() {
+					s.SetVoiceMuted(!voiceSnap.Muted)
+					pg.bumpLocalAndBadge(s)
+				})
+				design.ActionButton(locales.InboxEndCall(), design.ButtonDanger, p).Label("End Call").OnClick(func() {
+					s.StopVoiceCall("inbox hangup")
+					pg.bumpLocalAndBadge(s)
+				})
+			} else {
+				design.ActionButtonWithIcon("call", locales.InboxStartCall(), design.ButtonPrimary, p).
+					Label("Start Call").OnClick(func() { s.StartVoiceCall("inbox"); pg.bumpLocalAndBadge(s) })
+			}
+		},
+	}).Style(style.Padding(10, 14))
 }
 
-func (pg *Page) renderItemRow(s *shell.Shell, p design.Palette, item protocol.InboxItem, sources inboxSources, now myui.Reader[int64]) {
-	author := inboxAuthor{name: item.Who, role: "worker"}
-	if item.Kind == protocol.InboxKindMention {
-		if sender, ok := sources.authors[item.Id]; ok {
-			author.role = sender.role
-			if sender.name != "" {
-				author.name = sender.name
-			}
+func (pg *Page) renderItemRowStore(s *state.App, p design.Palette, row *myui.Store[inboxRowEntry], now myui.Reader[int64]) {
+	sepSig := row.Select(func(r *inboxRowEntry) int64 {
+		if r.showDay {
+			return r.item.At
 		}
-	}
-	channel := sources.channel(item)
-	read := pg.isItemRead(item.Id)
-	pg.mu.RLock()
-	focused, replyOpen := pg.ux.focusedID == item.Id, pg.ux.replyingID == item.Id
-	pg.mu.RUnlock()
-	background := style.Transparent
-	if focused || replyOpen {
-		background = p.Accent.Alpha(.10)
-	}
-	myui.Column().Style(style.Width(style.Percent(100)), style.Background(background), style.Radius(9)).Children(func() {
-		myui.Row().Group().Label("inbox-item-"+item.Id).Style(
-			style.Width(style.Percent(100)), style.Align(style.Center), style.Radius(9),
-			style.Padding(13, 12), style.Gap(10), style.Hover(style.Background(p.Hover)),
-		).Children(func() {
-			dot := style.Transparent
-			if !read {
-				dot = p.Accent
+		if r.showDivider {
+			return -1
+		}
+		return 0
+	})
+	highlighted := row.Select(func(r *inboxRowEntry) bool { return r.focused || r.replyOpen })
+	replyOpen := row.Select(func(r *inboxRowEntry) bool { return r.replyOpen })
+	itemID := row.Peek().item.Id
+
+	myui.DynamicOn(sepSig.Get, func(sep int64) {
+		switch {
+		case sep > 0:
+			renderDay(p, sep, now)
+		case sep == -1:
+			myui.Box().Style(style.PaddingX(12)).Children(func() { design.Divider(p) })
+		}
+	})
+
+	myui.Column().Style(
+		style.Width(style.Percent(100)),
+		style.Radius(9),
+		style.Dynamic(func() style.Attr {
+			if highlighted.Get() {
+				return style.Background(p.Accent.Alpha(.10))
 			}
-			design.StatusDot(7, dot)
-			myui.ButtonBase().Label("Open Inbox "+item.Id).Style(
-				style.Grow(1), style.MinWidth(0), style.Direction(style.Horizontal),
-				style.Align(style.Center), style.Gap(12), style.Cursor(style.CursorPointer),
-			).OnClick(func() {
-				pg.SetFocusedID(item.Id)
-				pg.navigateTarget(s, item)
-			}).Children(func() {
-				design.AgentAvatar(author.name, author.role, 38, p)
-				renderPreview(p, item, author.name, channel, read)
-			})
-			myui.Box().Style(style.Width(92), style.Height(38), style.NoShrink(true), style.Align(style.End), style.Justify(style.Center)).Children(func() {
-				if !focused && !replyOpen && item.At > 0 {
-					myui.Text(func() string {
-						ms := now.Get()
-						if ms-item.At < time.Hour.Milliseconds() {
-							return board.UnifiedShortMoment(item.At, ms, time.Local)
-						}
-						return time.UnixMilli(item.At).Format("15:04")
-					}).Style(design.TextAttrs(design.RoleMuted, p)...).Style(
-						style.TextColor(p.Faint), style.FontFeatures("tnum"),
-						style.Position(style.Absolute), style.Right(0), style.Top(0),
-						style.GroupHover(style.Opacity(0)), style.GroupFocusWithin(style.Opacity(0)),
-					)
+			return style.Background(style.Transparent)
+		}),
+	).Children(func() {
+		myui.Dynamic(func() {
+			cur := row.Get()
+			item := cur.item
+			myui.Row().Group().Label("inbox-item-"+itemID).Style(
+				style.Width(style.Percent(100)), style.Align(style.Center), style.Radius(9),
+				style.Padding(13, 12), style.Gap(10), style.Hover(style.Background(p.Hover)),
+			).Children(func() {
+				dot := style.Transparent
+				if !cur.read {
+					dot = p.Accent
 				}
-				actions := myui.Row().Style(style.Align(style.Center), style.Gap(2))
-				if !focused && !replyOpen {
-					actions.Style(style.Opacity(0), style.GroupHover(style.Opacity(1)), style.GroupFocusWithin(style.Opacity(1)))
-				}
-				actions.Children(func() {
-					if inboxCanInlineReply(item) {
-						design.IconButton("reply", s.Text("快速回复 (R)", "Quick Reply (R)"), replyOpen, p).
-							Label("inbox-reply-toggle-" + item.Id).OnClick(func() { pg.ToggleInlineReply(s, item.Id) })
+				design.StatusDot(7, dot)
+				myui.ButtonBase().Label("Open Inbox "+itemID).Style(
+					style.Grow(1), style.MinWidth(0), style.Direction(style.Horizontal),
+					style.Align(style.Center), style.Gap(12), style.Cursor(style.CursorPointer),
+				).OnClick(func() {
+					pg.SetFocusedID(itemID)
+					pg.navigateTarget(s, row.Peek().item)
+				}).Children(func() {
+					design.AgentAvatar(cur.author.name, cur.author.role, 38, p)
+					renderPreview(p, item, cur.author.name, cur.channel, cur.read)
+				})
+				myui.Box().Style(style.Width(92), style.Height(38), style.NoShrink(true), style.Align(style.End), style.Justify(style.Center)).Children(func() {
+					if !cur.focused && !cur.replyOpen && item.At > 0 {
+						itemAt := item.At
+						myui.Text(func() string {
+							ms := now.Get()
+							if ms-itemAt < time.Hour.Milliseconds() {
+								return board.UnifiedShortMoment(itemAt, ms, time.Local)
+							}
+							return time.UnixMilli(itemAt).Format("15:04")
+						}).Style(design.TextAttrs(design.RoleMuted, p)...).Style(
+							style.TextColor(p.Faint), style.FontFeatures("tnum"),
+							style.Position(style.Absolute), style.Right(0), style.Top(0),
+							style.GroupHover(style.Opacity(0)), style.GroupFocusWithin(style.Opacity(0)),
+						)
 					}
-					design.IconButton("open", locales.InboxOpenTarget(), false, p).OnClick(func() { pg.navigateTarget(s, item) })
-					design.IconButton("archive", s.Text("归档 (E)", "Archive (E)"), false, p).Label("Archive " + item.Id).OnClick(func() { pg.ArchiveItem(s, item) })
+					actions := myui.Row().Style(style.Align(style.Center), style.Gap(2))
+					if !cur.focused && !cur.replyOpen {
+						actions.Style(style.Opacity(0), style.GroupHover(style.Opacity(1)), style.GroupFocusWithin(style.Opacity(1)))
+					}
+					actions.Children(func() {
+						if inboxCanInlineReply(item) {
+							design.IconButton("reply", uxText(s, "快速回复 (R)", "Quick Reply (R)"), cur.replyOpen, p).
+								Label("inbox-reply-toggle-" + itemID).OnClick(func() { pg.ToggleInlineReply(s, itemID) })
+						}
+						design.IconButton("open", locales.InboxOpenTarget(), false, p).OnClick(func() { pg.navigateTarget(s, row.Peek().item) })
+						design.IconButton("archive", uxText(s, "归档 (E)", "Archive (E)"), false, p).Label("Archive " + itemID).OnClick(func() { pg.ArchiveItem(s, row.Peek().item) })
+					})
 				})
 			})
 		})
-		if replyOpen {
-			pg.renderInlineReplyBar(s, p, item, channel)
-		}
+		myui.Show(replyOpen.Get, func() {
+			myui.Dynamic(func() {
+				cur := row.Get()
+				pg.renderInlineReplyBar(s, p, cur.item, cur.channel)
+			})
+		})
 	})
 }
 
@@ -458,7 +520,7 @@ func renderPreview(p design.Palette, item protocol.InboxItem, author, source str
 				design.Ellipsis(source, design.RoleMuted, p, style.MinWidth(0), style.MaxWidth(style.Percent(40)), style.TextColor(p.Faint))
 			}
 			if item.Kind != protocol.InboxKindMention {
-				design.Tag(core.InboxKindLabel(item.Kind, item.Words.Label), blocks.InboxKindTone(item.Kind), p)
+				design.Tag(rich.InboxKindLabel(item.Kind, item.Words.Label), rich.InboxKindTone(item.Kind), p)
 			}
 		})
 		if body != "" && body != title {
@@ -467,18 +529,18 @@ func renderPreview(p design.Palette, item protocol.InboxItem, author, source str
 	})
 }
 
-func (pg *Page) renderShortcutHints(s *shell.Shell, p design.Palette) {
+func (pg *Page) renderShortcutHints(s *state.App, p design.Palette) {
 	myui.Row().Label("inbox-shortcut-hints").Style(
 		style.Height(42), style.Width(style.Percent(100)), style.NoShrink(true),
 		style.BorderWidth(1, 0, 0, 0), style.BorderColor(p.Line),
 		style.Gap(18), style.Justify(style.Center), style.Align(style.Center),
 	).Children(func() {
 		for _, h := range [][2]string{
-			{"J/K", s.Text("移动", "Move")},
-			{"E", s.Text("归档", "Archive")},
-			{"Enter", s.Text("打开", "Open")},
-			{"U", s.Text("切换已读", "Toggle read")},
-			{"R", s.Text("回复", "Reply")},
+			{"J/K", uxText(s, "移动", "Move")},
+			{"E", uxText(s, "归档", "Archive")},
+			{"Enter", uxText(s, "打开", "Open")},
+			{"U", uxText(s, "切换已读", "Toggle read")},
+			{"R", uxText(s, "回复", "Reply")},
 		} {
 			myui.Row().Style(style.Gap(3), style.Align(style.Center)).Children(func() {
 				design.KeyCap(h[0], p)
@@ -488,22 +550,18 @@ func (pg *Page) renderShortcutHints(s *shell.Shell, p design.Palette) {
 	})
 }
 
-func (pg *Page) renderInlineReplyBar(s *shell.Shell, p design.Palette, item protocol.InboxItem, channel string) {
-	pg.mu.RLock()
+func (pg *Page) renderInlineReplyBar(s *state.App, p design.Palette, item protocol.InboxItem, channel string) {
 	reply := pg.ux.replies[item.Id]
 	if reply == nil {
-		pg.mu.RUnlock()
 		return
 	}
 	draft, busy, problem := reply.draft, reply.sending, reply.problem
-	pg.mu.RUnlock()
-	label := s.Text("发送", "Send")
+	label := uxText(s, "发送", "Send")
 	if item.Target.Kind == protocol.InboxTargetKindIssue && item.Target.Issue != nil {
-		label = s.Text("发评论", "Comment")
+		label = uxText(s, "发评论", "Comment")
 		myui.Dynamic(func() {
-			shell.TrackSeqSig(s.BoardSeq)
-			target := s.Text("回复至工单", "Reply to issue")
-			if board := s.Bridge.Board(); board != nil {
+			target := uxText(s, "回复至工单", "Reply to issue")
+			if board := boardSliceGet(s); board != nil {
 				for _, iss := range board.Issues {
 					if iss.Id == item.Target.Issue.Id {
 						target = fmt.Sprintf("%s #%d", target, iss.Number)
@@ -515,13 +573,13 @@ func (pg *Page) renderInlineReplyBar(s *shell.Shell, p design.Palette, item prot
 		})
 	}
 	if busy {
-		label = s.Text("发送中…", "Sending…")
+		label = uxText(s, "发送中…", "Sending…")
 	} else if problem != "" {
-		label = s.Text("重试", "Retry")
+		label = uxText(s, "重试", "Retry")
 	}
-	placeholder := s.Text("输入回复内容，回车发送…", "Write a quick reply, Enter to send...")
+	placeholder := uxText(s, "输入回复内容，回车发送…", "Write a quick reply, Enter to send...")
 	if channel != "" {
-		placeholder = s.Text("回复 "+channel+"，回车发送…", "Reply in "+channel+" (Enter to send)...")
+		placeholder = uxText(s, "回复 "+channel+"，回车发送…", "Reply in "+channel+" (Enter to send)...")
 	}
 	submit := func() { pg.SendInlineReply(s, item, draft.Peek()) }
 	myui.Row().

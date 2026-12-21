@@ -16,7 +16,6 @@ import (
 
 func TestI1BodyEditorSuggestionsAcceptanceAndUnmaterialized(t *testing.T) {
 	pg, s, tr := newTestBoardHarness(t)
-	defer pg.Close()
 
 	// Prepare materialized body note + acceptance base note on iss-1
 	accNoteID := protocol.NoteId("note-acc-1")
@@ -44,7 +43,7 @@ func TestI1BodyEditorSuggestionsAcceptanceAndUnmaterialized(t *testing.T) {
 
 	tr.callFn = func(op string, payload json.RawMessage) (bridge.CallReply, error) {
 		switch op {
-		case protocol.EndpointNoteFileGet.Op():
+		case protocol.OpNoteFileGet.Op():
 			var req protocol.NoteFileGetRequest
 			_ = json.Unmarshal(payload, &req)
 			content := string(docJSON)
@@ -59,7 +58,7 @@ func TestI1BodyEditorSuggestionsAcceptanceAndUnmaterialized(t *testing.T) {
 				Hash:     "h1",
 			})
 			return bridge.CallReply{Payload: raw}, nil
-		case protocol.EndpointNoteSuggestionList.Op():
+		case protocol.OpNoteSuggestionList.Op():
 			raw, _ := json.Marshal([]protocol.Suggestion{{
 				ID:     "sug-1",
 				NoteId: "note-body-1",
@@ -68,7 +67,7 @@ func TestI1BodyEditorSuggestionsAcceptanceAndUnmaterialized(t *testing.T) {
 				Status: protocol.SuggestionStatusOpen,
 			}})
 			return bridge.CallReply{Payload: raw}, nil
-		case protocol.EndpointNoteCreate.Op():
+		case protocol.OpNoteCreate.Op():
 			raw, _ := json.Marshal(protocol.Note{ID: "note-mat-2", Title: "Materialized", NoteType: protocol.NoteTypeDoc})
 			return bridge.CallReply{Payload: raw}, nil
 		}
@@ -124,10 +123,8 @@ func TestI1BodyEditorSuggestionsAcceptanceAndUnmaterialized(t *testing.T) {
 
 	iss2 := s.Bridge.Board().Issues[1]
 	pg.SelectIssue(s, iss2.Id)
-	ex := pg.boardState()
-	pg.extraMu.Lock()
+	ex := pg.ensureExtra()
 	ex.bodyPreviewMode = true
-	pg.extraMu.Unlock()
 	ex.bumpModalMeta(s)
 	tt.Frame()
 
@@ -146,13 +143,13 @@ func TestI1BodyEditorSuggestionsAcceptanceAndUnmaterialized(t *testing.T) {
 	}
 
 	assertOpsContain(t, tr.CallOps(),
-		protocol.EndpointNoteFileGet,
-		protocol.EndpointNoteSuggestionList,
-		protocol.EndpointNoteSuggestionAccept,
-		protocol.EndpointNoteSuggestionReject,
-		protocol.EndpointNoteFileWrite,
-		protocol.EndpointNoteDocApplyOps,
-		protocol.EndpointNoteCreate,
+		protocol.OpNoteFileGet.ID(),
+		protocol.OpNoteSuggestionList.ID(),
+		protocol.OpNoteSuggestionAccept.ID(),
+		protocol.OpNoteSuggestionReject.ID(),
+		protocol.OpNoteFileWrite.ID(),
+		protocol.OpNoteDocApplyOps.ID(),
+		protocol.OpNoteCreate.ID(),
 	)
 	if len(tt.Untracked()) != 0 {
 		t.Fatalf("expected zero untracked reads, got %v", tt.Untracked())
@@ -164,7 +161,6 @@ func TestI1BodyEditorSuggestionsAcceptanceAndUnmaterialized(t *testing.T) {
 
 func TestI2MetaControlsAndRichNewIssue(t *testing.T) {
 	pg, s, tr := newTestBoardHarness(t)
-	defer pg.Close()
 
 	iss1 := s.Bridge.Board().Issues[0]
 	pg.SelectIssue(s, iss1.Id)
@@ -185,10 +181,8 @@ func TestI2MetaControlsAndRichNewIssue(t *testing.T) {
 
 	// Render expanded rich NewIssue composer and create rich issue
 	pg.SetSelectedIssue("")
-	ex := pg.boardState()
-	pg.extraMu.Lock()
-	ensureBoardExtLocked(ex).richCreate.Expanded = true
-	pg.extraMu.Unlock()
+	ex := pg.ensureExtra()
+	ensureBoardExt(ex).richCreate.Expanded = true
 	ex.createOpenSig.Set(true)
 	ex.bumpChrome(s)
 
@@ -203,7 +197,7 @@ func TestI2MetaControlsAndRichNewIssue(t *testing.T) {
 	}
 
 	tr.callFn = func(op string, _ json.RawMessage) (bridge.CallReply, error) {
-		if op == protocol.EndpointIssueCreate.Op() {
+		if op == protocol.OpIssueCreate.Op() {
 			return bridge.CallReply{Payload: json.RawMessage(`{"id":"created","status":"in_progress"}`)}, nil
 		}
 		return bridge.CallReply{}, nil
@@ -225,7 +219,7 @@ func TestI2MetaControlsAndRichNewIssue(t *testing.T) {
 		t.Fatalf("CreateRichBoardIssue: %v", err)
 	}
 
-	assertOpsContain(t, tr.CallOps(), protocol.EndpointIssueUpdate, protocol.EndpointIssueCreate)
+	assertOpsContain(t, tr.CallOps(), protocol.OpIssueUpdate.ID(), protocol.OpIssueCreate.ID())
 	if len(tt.Untracked()) != 0 {
 		t.Fatalf("expected zero untracked reads, got %v", tt.Untracked())
 	}
@@ -236,11 +230,10 @@ func TestI2MetaControlsAndRichNewIssue(t *testing.T) {
 
 func TestI3IssueHistoryAndCommentEndpoints(t *testing.T) {
 	pg, s, tr := newTestBoardHarness(t)
-	defer pg.Close()
 
 	tr.callFn = func(op string, _ json.RawMessage) (bridge.CallReply, error) {
 		switch op {
-		case protocol.EndpointIssueHistoryList.Op():
+		case protocol.OpIssueHistoryList.Op():
 			raw, _ := json.Marshal([]protocol.IssueHistory{{
 				Issue: s.Bridge.Board().Issues[0],
 				Sessions: []protocol.Session{{
@@ -250,7 +243,7 @@ func TestI3IssueHistoryAndCommentEndpoints(t *testing.T) {
 				}},
 			}})
 			return bridge.CallReply{Payload: raw}, nil
-		case protocol.EndpointIssueCommentList.Op():
+		case protocol.OpIssueCommentList.Op():
 			raw, _ := json.Marshal([]protocol.IssueComment{{
 				Id:        "cmt-1",
 				IssueId:   "iss-1",
@@ -264,7 +257,7 @@ func TestI3IssueHistoryAndCommentEndpoints(t *testing.T) {
 	}
 
 	pg.SelectIssue(s, "iss-1")
-	pg.LoadIssueDetail(s, "iss-1")
+	pg.LoadIssueExtra(s, "iss-1")
 	pg.getUX().activityOpen.Set(true)
 
 	tt := myui.NewTester(func() { pg.Render(s) }, 1400, 900)
@@ -276,9 +269,9 @@ func TestI3IssueHistoryAndCommentEndpoints(t *testing.T) {
 	}
 
 	assertOpsContain(t, tr.CallOps(),
-		protocol.EndpointIssueHistoryList,
-		protocol.EndpointIssueCommentList,
-		protocol.EndpointIssueCommentDelete,
+		protocol.OpIssueHistoryList.ID(),
+		protocol.OpIssueCommentList.ID(),
+		protocol.OpIssueCommentDelete.ID(),
 	)
 	if len(tt.Untracked()) != 0 {
 		t.Fatalf("expected zero untracked reads, got %v", tt.Untracked())
@@ -290,7 +283,6 @@ func TestI3IssueHistoryAndCommentEndpoints(t *testing.T) {
 
 func TestI4PulseDisplayCalendarReopenAndPreviewGuards(t *testing.T) {
 	pg, s, tr := newTestBoardHarness(t)
-	defer pg.Close()
 
 	// Add a backlog issue (for triage suggest) and a done issue (for ReopenDialog)
 	issBacklog := protocol.NewIssue("iss-3", 103, "Backlog candidate", 1_700_000_020_000)
@@ -304,19 +296,20 @@ func TestI4PulseDisplayCalendarReopenAndPreviewGuards(t *testing.T) {
 
 	tr.callFn = func(op string, _ json.RawMessage) (bridge.CallReply, error) {
 		switch op {
-		case protocol.EndpointIssueTriageSuggest.Op():
+		case protocol.OpIssueTriageSuggest.Op():
 			raw, _ := json.Marshal(protocol.BacklogTriageSuggestion{
 				Id:          "tri-1",
 				IssueId:     "iss-3",
 				IssueNumber: 103,
 				IssueTitle:  "Backlog candidate",
 				Summary:     "Move to Todo",
+				Source:      protocol.ActorKindUser,
 			})
 			return bridge.CallReply{Payload: raw}, nil
-		case protocol.EndpointIssuePreviewDelete.Op():
+		case protocol.OpIssuePreviewDelete.Op():
 			raw, _ := json.Marshal(protocol.Preview{Does: []string{"Deletes issue #101 and unlinks 1 sub-issue"}})
 			return bridge.CallReply{Payload: raw}, nil
-		case protocol.EndpointIssueStatusPreviewUpdate.Op():
+		case protocol.OpIssueStatusPreviewUpdate.Op():
 			raw, _ := json.Marshal(protocol.Preview{Does: []string{"Cancels active agent run"}})
 			return bridge.CallReply{Payload: raw}, nil
 		}
@@ -352,7 +345,7 @@ func TestI4PulseDisplayCalendarReopenAndPreviewGuards(t *testing.T) {
 	}
 
 	// 2. Display Popover & GroupBy priority in Kanban & List, Hierarchy=root, ShowClosed=false
-	ex := pg.boardState()
+	ex := pg.ensureExtra()
 	if err := tt.Click(locales.BoardDisplay()); err != nil {
 		t.Fatalf("click Display: %v", err)
 	}
@@ -398,9 +391,7 @@ func TestI4PulseDisplayCalendarReopenAndPreviewGuards(t *testing.T) {
 		t.Fatal("expected impact preview dialog on PreviewDeleteIssue")
 	}
 	// Dismiss and trigger status preview update
-	pg.extraMu.Lock()
-	ensureBoardExtLocked(ex).impactPreview = boardImpactPreviewState{}
-	pg.extraMu.Unlock()
+	ensureBoardExt(ex).impactPreview = boardImpactPreviewState{}
 	pg.RequestMoveIssueStatus(s, s.Bridge.Board().Issues[0], protocol.IssueStatusCanceled)
 	tt.Frame()
 	if _, ok := tt.Find("board-impact-preview-dialog"); !ok {
@@ -409,12 +400,12 @@ func TestI4PulseDisplayCalendarReopenAndPreviewGuards(t *testing.T) {
 
 	ops := tr.CallOps()
 	assertOpsContain(t, ops,
-		protocol.EndpointIssueTriageSuggest,
-		protocol.EndpointIssueStatusUpdate,
-		protocol.EndpointIssuePreviewDelete,
-		protocol.EndpointIssueStatusPreviewUpdate,
+		protocol.OpIssueTriageSuggest.ID(),
+		protocol.OpIssueStatusUpdate.ID(),
+		protocol.OpIssuePreviewDelete.ID(),
+		protocol.OpIssueStatusPreviewUpdate.ID(),
 	)
-	if !strings.Contains(strings.Join(ops, ","), protocol.EndpointIssueTriageSuggest.Op()) {
+	if !strings.Contains(strings.Join(ops, ","), protocol.OpIssueTriageSuggest.Op()) {
 		t.Fatalf("expected triage suggest op in %v", ops)
 	}
 	if len(tt.Untracked()) != 0 {

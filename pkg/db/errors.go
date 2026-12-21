@@ -4,10 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"strconv"
 	"strings"
-
-	sqlite "modernc.org/sqlite"
 )
 
 // Sentinel errors for pkg/db operations.
@@ -35,7 +32,7 @@ func (e *EngineError) Error() string {
 	if e.Cause != nil {
 		return fmt.Sprintf("db engine error: %s: %v", e.Msg, e.Cause)
 	}
-	return "db engine error: " + e.Msg
+	return fmt.Sprintf("db engine error: %s", e.Msg)
 }
 
 func (e *EngineError) Unwrap() error { return e.Cause }
@@ -52,7 +49,7 @@ type RevisionConflictError struct {
 func (e *RevisionConflictError) Error() string {
 	actual := "none"
 	if e.Actual != nil {
-		actual = strconv.FormatInt(*e.Actual, 10)
+		actual = fmt.Sprintf("%d", *e.Actual)
 	}
 	if e.ID != "" {
 		return fmt.Sprintf("%s %s revision conflict: expected %d, actual %s", e.Table, e.ID, e.Expected, actual)
@@ -121,52 +118,27 @@ func IsNotFound(err error) bool {
 
 // IsRevisionConflict reports whether err is a RevisionConflictError.
 func IsRevisionConflict(err error) bool {
-	_, ok := errors.AsType[*RevisionConflictError](err)
-	return ok
+	var rc *RevisionConflictError
+	return errors.As(err, &rc)
+}
+
+// sqliteCodeProvider matches modernc.org/sqlite.Error without hard-coupling error checks.
+type sqliteCodeProvider interface {
+	error
+	Code() int
 }
 
 const (
-	sqliteConstraintUnique     = 2067 // SQLITE_CONSTRAINT_UNIQUE
-	sqliteConstraintPrimaryKey = 1555 // SQLITE_CONSTRAINT_PRIMARYKEY
-	sqliteConstraintForeignKey = 787  // SQLITE_CONSTRAINT_FOREIGNKEY
-	sqliteBusy                 = 5    // SQLITE_BUSY
-	sqliteLocked               = 6    // SQLITE_LOCKED
+	sqliteBusy   = 5 // SQLITE_BUSY
+	sqliteLocked = 6 // SQLITE_LOCKED
 )
-
-// IsUniqueViolation reports whether err represents a SQLite unique/PK constraint violation.
-func IsUniqueViolation(err error) bool {
-	if err == nil {
-		return false
-	}
-	if sq, ok := errors.AsType[*sqlite.Error](err); ok {
-		code := sq.Code()
-		if code == sqliteConstraintUnique || code == sqliteConstraintPrimaryKey {
-			return true
-		}
-	}
-	msg := strings.ToLower(err.Error())
-	return strings.Contains(msg, "unique constraint failed") ||
-		strings.Contains(msg, "primary key constraint failed")
-}
-
-// IsForeignKeyViolation reports whether err represents a SQLite foreign key violation.
-func IsForeignKeyViolation(err error) bool {
-	if err == nil {
-		return false
-	}
-	if sq, ok := errors.AsType[*sqlite.Error](err); ok && sq.Code() == sqliteConstraintForeignKey {
-		return true
-	}
-	msg := strings.ToLower(err.Error())
-	return strings.Contains(msg, "foreign key constraint failed")
-}
 
 // IsBusyOrLocked reports whether err represents a transient SQLite BUSY/LOCKED error.
 func IsBusyOrLocked(err error) bool {
 	if err == nil {
 		return false
 	}
-	if sq, ok := errors.AsType[*sqlite.Error](err); ok {
+	if sq, ok := errors.AsType[sqliteCodeProvider](err); ok {
 		base := sq.Code() & 0xff
 		if base == sqliteBusy || base == sqliteLocked {
 			return true

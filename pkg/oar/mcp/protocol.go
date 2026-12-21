@@ -3,7 +3,6 @@ package mcp
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -17,9 +16,6 @@ const (
 
 	// ProtocolStateless is the SEP-2575 stateless Streamable HTTP MCP protocol version.
 	ProtocolStateless = "2026-07-28"
-
-	// ProtocolLegacy is the legacy stateful MCP protocol version for existing clients.
-	ProtocolLegacy = "2025-06-18"
 
 	// MetaProtocolVersion is the SEP-2575 `_meta` key declaring the caller's protocol version.
 	MetaProtocolVersion = "io.modelcontextprotocol/protocolVersion"
@@ -40,13 +36,9 @@ const (
 	HeaderName = "Mcp-Name"
 )
 
-// SupportedProtocols lists all MCP protocol versions accepted by this package, newest first.
+// SupportedProtocols lists the MCP protocol versions accepted by this package.
 var SupportedProtocols = []string{
-	"2026-07-28",
-	"2025-11-25",
-	"2025-06-18",
-	"2025-03-26",
-	"2024-11-05",
+	ProtocolStateless,
 }
 
 // Standard JSON-RPC 2.0 and MCP protocol error codes.
@@ -93,30 +85,6 @@ func StringID(v string) RpcId { return RpcId{kind: rpcIDString, str: v} }
 
 // IsNull reports whether id is null.
 func (id RpcId) IsNull() bool { return id.kind == rpcIDNull }
-
-// IntValue returns the int64 value and true if id holds a signed integer.
-func (id RpcId) IntValue() (int64, bool) {
-	if id.kind == rpcIDInt {
-		return id.i64, true
-	}
-	return 0, false
-}
-
-// UintValue returns the uint64 value and true if id holds an unsigned integer.
-func (id RpcId) UintValue() (uint64, bool) {
-	if id.kind == rpcIDUint {
-		return id.u64, true
-	}
-	return 0, false
-}
-
-// StringValue returns the string value and true if id holds a string.
-func (id RpcId) StringValue() (string, bool) {
-	if id.kind == rpcIDString {
-		return id.str, true
-	}
-	return "", false
-}
 
 // MarshalJSON encodes RpcId as a JSON integer, string, or null.
 func (id RpcId) MarshalJSON() ([]byte, error) {
@@ -199,7 +167,7 @@ func (m *RequestMeta) UnmarshalJSON(data []byte) error {
 		return nil
 	}
 	if trimmed[0] != '{' {
-		return errors.New("expected JSON object for _meta")
+		return fmt.Errorf("expected JSON object for _meta")
 	}
 	var rawMap map[string]json.RawMessage
 	if err := json.Unmarshal(trimmed, &rawMap); err != nil {
@@ -377,7 +345,7 @@ func InvalidRequest(message string) *RpcError {
 
 // MethodNotFound constructs a JSON-RPC -32601 method not found error.
 func MethodNotFound(method string) *RpcError {
-	return NewRpcError(ErrMethodNotFound, "method not found: "+method)
+	return NewRpcError(ErrMethodNotFound, fmt.Sprintf("method not found: %s", method))
 }
 
 // InvalidParams constructs a JSON-RPC -32602 invalid params error.
@@ -388,11 +356,6 @@ func InvalidParams(message string) *RpcError {
 // InternalError constructs a JSON-RPC -32603 internal error.
 func InternalError(message string) *RpcError {
 	return NewRpcError(ErrInternal, message)
-}
-
-// Unauthorized constructs an MCP -32001 unauthorized error.
-func Unauthorized(message string) *RpcError {
-	return NewRpcError(ErrUnauthorized, message)
 }
 
 // ResourceNotFound constructs an MCP -32002 resource not found error.
@@ -513,14 +476,7 @@ func (c ServerCapabilities) WithSkillsExtension(directoryRead bool) ServerCapabi
 	return c
 }
 
-// InitializeParams carries legacy `initialize` request parameters.
-type InitializeParams struct {
-	ProtocolVersion string          `json:"protocolVersion,omitempty"`
-	Capabilities    json.RawMessage `json:"capabilities,omitempty"`
-	ClientInfo      json.RawMessage `json:"clientInfo,omitempty"`
-}
-
-// InitializeResult is the legacy `initialize` response payload.
+// InitializeResult is the `initialize` response payload.
 type InitializeResult struct {
 	ProtocolVersion string             `json:"protocolVersion"`
 	Capabilities    ServerCapabilities `json:"capabilities"`
@@ -650,7 +606,7 @@ func (b ContentBlock) MarshalJSON() ([]byte, error) {
 		return json.Marshal(imageBlockWire{Type: ContentTypeImage, Data: b.Data, MimeType: b.MimeType})
 	case ContentTypeResource:
 		if b.Resource == nil {
-			return nil, errors.New("resource content block missing resource payload")
+			return nil, fmt.Errorf("resource content block missing resource payload")
 		}
 		return json.Marshal(resourceBlockWire{Type: ContentTypeResource, Resource: *b.Resource})
 	default:

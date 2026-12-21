@@ -15,7 +15,7 @@ VibeValley 在同一套核心状态与协议上提供两张视觉皮肤，分布
 
 | 载体 | 技术栈 | 代码位置 | 样式与令牌来源 |
 | --- | --- | --- | --- |
-| **MyGo 桌面工作台与外壳** | 纯 Go 1.27 + MyGo（`github.com/egoist/mygo`，`CGO_ENABLED=0`） | `gui/shell/desktop/、gui/desktop/`、`gui/mobile/`、`gui/design/`、`gui/components/rich/` | `design/tokens.json`、`gui/design/tokens.go` |
+| **MyGo 桌面工作台与外壳** | 纯 Go 1.27 + MyGo（`github.com/egoist/mygo`，`CGO_ENABLED=0`） | `gui/desktop/`、`gui/mobile/`、`gui/design/`、`gui/components/rich/` | `design/tokens.json`、`gui/design/tokens.go` |
 | **纯 Go 3D Low-Poly 农场** | 纯 Go 等距 3D Low-Poly 画家排序 + Flat Shading + MyGo GPU 绘制 | `gui/engine/`、`gui/pages/farm/farm.go` | `gui/engine/render/lighting.go`、`gui/engine/mesh/library.go` |
 | **macOS 刘海灵动岛** | Swift `NSPanel` + AppKit / SwiftUI | `apps/island/Sources/VibeValleyIsland/`、`apps/island/Sources/IslandCore/` | 内部同步暖棕色与状态四色 |
 

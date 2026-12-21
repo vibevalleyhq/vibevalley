@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"vibevalley.dev/vibevalley/internal/media/storage"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	debugproto "vibevalley.dev/vibevalley/internal/protocol/debug"
 	"vibevalley.dev/vibevalley/internal/server/feed"
@@ -48,14 +49,6 @@ func newMockServer(meta *GatewayMeta) *mockServer {
 
 func (m *mockServer) Feed() *feed.StateFeed { return m.feed }
 
-func (m *mockServer) Server() *Server {
-	return &Server{
-		Call:      m.Call,
-		Feed:      m.Feed,
-		Subscribe: m.Subscribe,
-	}
-}
-
 func (m *mockServer) Call(ctx context.Context, caller CallerContext, op string, payload json.RawMessage) protocol.Envelope {
 	m.mu.Lock()
 	m.lastCall.caller = caller
@@ -72,11 +65,11 @@ func (m *mockServer) Call(ctx context.Context, caller CallerContext, op string, 
 		payload,
 		func(ctx context.Context, caller CallerContext, id protocol.EndpointId, norm json.RawMessage) (json.RawMessage, *protocol.ApiError) {
 			switch id {
-			case protocol.EndpointServerHealthGet:
+			case protocol.OpServerHealthGet.ID():
 				return EncodeResult(protocol.Health{Ok: true, Version: "0.9.0-test"})
-			case protocol.EndpointIssueList:
+			case protocol.OpIssueList.ID():
 				return EncodeResult([]protocol.Issue{})
-			case protocol.EndpointIssueDelete:
+			case protocol.OpIssueDelete.ID():
 				var req struct {
 					ID string `json:"id"`
 				}
@@ -87,9 +80,9 @@ func (m *mockServer) Call(ctx context.Context, caller CallerContext, op string, 
 				}
 				_ = req
 				return nil, nil
-			case protocol.EndpointDebugSnapshot:
+			case protocol.OpDebugSnapshot.ID():
 				return EncodeResult(debugproto.DebugSnapshot{})
-			case protocol.EndpointRemotePairExchange:
+			case protocol.OpRemotePairExchange.ID():
 				if rm == nil {
 					return nil, protocol.NewApiError(protocol.BizCodeServiceUnavailable, "no remote manager")
 				}
@@ -102,7 +95,7 @@ func (m *mockServer) Call(ctx context.Context, caller CallerContext, op string, 
 					return nil, apiErr
 				}
 				return EncodeResult(res)
-			case protocol.EndpointRemoteWhoami:
+			case protocol.OpRemoteWhoami.ID():
 				if rm == nil {
 					return nil, protocol.NewApiError(protocol.BizCodeServiceUnavailable, "no remote manager")
 				}
@@ -111,16 +104,15 @@ func (m *mockServer) Call(ctx context.Context, caller CallerContext, op string, 
 					return nil, apiErr
 				}
 				return EncodeResult(res)
-			case protocol.EndpointSettingGet:
+			case protocol.OpSettingGet.ID():
 				return nil, protocol.NewApiError(protocol.BizCodeInternalError, "sqlite secret path /Users/leak/db")
+			case protocol.OpNativeAttachmentFile.ID(), protocol.OpNativeMediaInputFile.ID(), protocol.OpNativeMediaInputUploadFile.ID():
+				return EncodeResult(struct {
+					Op string `json:"op"`
+				}{Op: id.Op()})
 			default:
 				return EncodeResult(struct{ OK bool }{OK: true})
 			}
-		},
-		func(_ context.Context, _ CallerContext, id protocol.NativeEndpointId, _ json.RawMessage) (json.RawMessage, *protocol.ApiError) {
-			return EncodeResult(struct {
-				Op string `json:"op"`
-			}{Op: id.Op()})
 		},
 	)
 }
@@ -170,7 +162,7 @@ func newMockMediaPort() *mockMediaPort {
 	}
 }
 
-func (p *mockMediaPort) OpenAttachment(_ context.Context, id string) (*MediaFile, *protocol.ApiError) {
+func (p *mockMediaPort) OpenAttachment(_ context.Context, id string) (*storage.MediaFile, *protocol.ApiError) {
 	p.mu.Lock()
 	data, ok := p.attachments[id]
 	p.mu.Unlock()
@@ -178,7 +170,7 @@ func (p *mockMediaPort) OpenAttachment(_ context.Context, id string) (*MediaFile
 		return nil, protocol.NewApiError(protocol.BizCodeNotFound, "attachment not found")
 	}
 	cp := slices.Clone(data)
-	return &MediaFile{
+	return &storage.MediaFile{
 		ContentType: "application/octet-stream",
 		Size:        int64(len(cp)),
 		ModTime:     time.Unix(1_700_000_000, 0).UTC(),
@@ -186,7 +178,7 @@ func (p *mockMediaPort) OpenAttachment(_ context.Context, id string) (*MediaFile
 	}, nil
 }
 
-func (p *mockMediaPort) OpenNoteCover(_ context.Context, id string) (*MediaFile, *protocol.ApiError) {
+func (p *mockMediaPort) OpenNoteCover(_ context.Context, id string) (*storage.MediaFile, *protocol.ApiError) {
 	p.mu.Lock()
 	data, ok := p.covers[id]
 	p.mu.Unlock()
@@ -194,7 +186,7 @@ func (p *mockMediaPort) OpenNoteCover(_ context.Context, id string) (*MediaFile,
 		return nil, protocol.NewApiError(protocol.BizCodeNotFound, "cover not found")
 	}
 	cp := slices.Clone(data)
-	return &MediaFile{
+	return &storage.MediaFile{
 		ContentType: "image/png",
 		Size:        int64(len(cp)),
 		ModTime:     time.Unix(1_700_000_000, 0).UTC(),
@@ -212,7 +204,7 @@ func (p *mockMediaPort) ExportNoteHTML(_ context.Context, id string) (string, *p
 	return s, nil
 }
 
-func (p *mockMediaPort) OpenMediaInput(_ context.Context, id string) (*MediaFile, *protocol.ApiError) {
+func (p *mockMediaPort) OpenMediaInput(_ context.Context, id string) (*storage.MediaFile, *protocol.ApiError) {
 	p.mu.Lock()
 	data, ok := p.inputs[id]
 	p.mu.Unlock()
@@ -220,7 +212,7 @@ func (p *mockMediaPort) OpenMediaInput(_ context.Context, id string) (*MediaFile
 		return nil, protocol.NewApiError(protocol.BizCodeMediaNotFound, "media input not found")
 	}
 	cp := slices.Clone(data)
-	return &MediaFile{
+	return &storage.MediaFile{
 		ContentType: "audio/wav",
 		Size:        int64(len(cp)),
 		ModTime:     time.Unix(1_700_000_000, 0).UTC(),
@@ -241,16 +233,6 @@ func (p *mockMediaPort) UploadMediaInput(_ context.Context, id string, contentTy
 		Size        int    `json:"size"`
 		ContentType string `json:"contentType"`
 	}{ID: id, Size: len(data), ContentType: contentType})
-}
-
-func (p *mockMediaPort) asMediaPort() *MediaPort {
-	return &MediaPort{
-		OpenAttachment:   p.OpenAttachment,
-		OpenNoteCover:    p.OpenNoteCover,
-		ExportNoteHTML:   p.ExportNoteHTML,
-		OpenMediaInput:   p.OpenMediaInput,
-		UploadMediaInput: p.UploadMediaInput,
-	}
 }
 
 type mockMCPDoor struct {
@@ -383,11 +365,11 @@ func TestRBACPolicyMatrix(t *testing.T) {
 	}
 
 	// Endpoint & subscription matrix
-	issueList := protocol.EndpointIssueList.Spec()
-	settingUpdate := protocol.EndpointSettingUpdate.Spec()
-	whoami := protocol.EndpointRemoteWhoami.Spec()
-	health := protocol.EndpointServerHealthGet.Spec()
-	pairExchange := protocol.EndpointRemotePairExchange.Spec()
+	issueList := protocol.OpIssueList.Spec()
+	settingUpdate := protocol.OpSettingUpdate.Spec()
+	whoami := protocol.OpRemoteWhoami.Spec()
+	health := protocol.OpServerHealthGet.Spec()
+	pairExchange := protocol.OpRemotePairExchange.Spec()
 	subReports := protocol.SubscriptionChannelReports.Spec()
 
 	epCases := []struct {
@@ -518,7 +500,6 @@ func TestRunRPCKernel(t *testing.T) {
 			}
 			return EncodeResult(protocol.Health{Ok: true, Version: "1.0"})
 		},
-		nil,
 	)
 	if customEnv.TraceId == nil || *customEnv.TraceId != customTID || ctxTraceID != customTID {
 		t.Fatalf("trace ID mismatch: env=%v ctx=%s want=%s", customEnv.TraceId, ctxTraceID, customTID)
@@ -538,24 +519,24 @@ func TestRunRPCKernel(t *testing.T) {
 	}
 
 	// NormalizePayload & FinishOutcome unit checks
-	inputSpec := protocol.EndpointIssueList.Spec()
+	inputSpec := protocol.OpIssueList.Spec()
 	if string(NormalizePayload(inputSpec, nil)) != "{}" {
 		t.Fatalf("expected empty input normalized to {}, got %s", NormalizePayload(inputSpec, nil))
 	}
 	if string(NormalizePayload(inputSpec, json.RawMessage("null"))) != "{}" {
 		t.Fatalf("expected null input normalized to {}, got %s", NormalizePayload(inputSpec, json.RawMessage("null")))
 	}
-	voidSpec := protocol.EndpointIssueDelete.Spec()
+	voidSpec := protocol.OpIssueDelete.Spec()
 	if fin := FinishOutcome(voidSpec, json.RawMessage(`{"ignored":1}`), nil); fin.BizCode != 0 || len(fin.Data) != 0 {
 		t.Fatalf("expected void FinishOutcome with empty Data, got %+v", fin)
 	}
 }
 
-// ── 3. InProcBridge Zero-Copy & InvokeTyped Tests ────────────────────────────
+// ── 3. InProcBridge Zero-Copy & Call Tests ───────────────────────────────────
 
-func TestInProcBridgeZeroCopyAndInvokeTyped(t *testing.T) {
+func TestInProcBridgeZeroCopyAndCall(t *testing.T) {
 	srv := newMockServer(nil)
-	bridge := NewInProcBridge(srv.Server())
+	bridge := NewInProcBridge(srv)
 
 	ch, unsub, ok := bridge.SubscribeSlice(protocol.SliceKindBoard)
 	if !ok {
@@ -584,19 +565,23 @@ func TestInProcBridgeZeroCopyAndInvokeTyped(t *testing.T) {
 		t.Fatalf("expected all 6 slice accessors to return non-nil snapshots")
 	}
 
-	// InvokeTyped success
-	health, apiErr := InvokeTyped[struct{}, protocol.Health](context.Background(), bridge, "server.health.get", struct{}{})
-	if apiErr != nil {
-		t.Fatalf("InvokeTyped health failed: %v", apiErr)
+	// Call success
+	env := bridge.Call(context.Background(), protocol.OpServerHealthGet.Op(), nil)
+	if env.BizCode != 0 {
+		t.Fatalf("Call health failed: %+v", env)
+	}
+	var health protocol.Health
+	if err := json.Unmarshal(env.Data, &health); err != nil {
+		t.Fatalf("unmarshal health failed: %v", err)
 	}
 	if !health.Ok || health.Version != "0.9.0-test" {
 		t.Fatalf("unexpected health response: %+v", health)
 	}
 
-	// InvokeTyped error propagation
-	_, apiErr = InvokeTyped[struct{}, protocol.Health](context.Background(), bridge, "no.such.op", struct{}{})
-	if apiErr == nil || apiErr.BizCode != protocol.BizCodeRouteNotFound {
-		t.Fatalf("expected RouteNotFound from InvokeTyped, got %v", apiErr)
+	// Call error propagation
+	errEnv := bridge.Call(context.Background(), "no.such.op", nil)
+	if errEnv.BizCode != protocol.BizCodeRouteNotFound.Code() {
+		t.Fatalf("expected RouteNotFound from Call, got %+v", errEnv)
 	}
 
 	// Subscribe through InProcBridge
@@ -624,14 +609,14 @@ func TestLoopbackHTTPAndSSEAndRangeAndMCP(t *testing.T) {
 	srv := newMockServer(nil)
 	media := newMockMediaPort()
 	mcp := &mockMCPDoor{}
-	ports := GatewayPorts{MCP: mcp, Media: media.asMediaPort()}
+	ports := GatewayPorts{MCP: mcp, Media: media}
 
 	// Non-loopback address rejected by Serve
-	if _, err := Serve(srv.Server(), ports, "0.0.0.0:0"); err == nil {
+	if _, err := Serve(srv, ports, "0.0.0.0:0"); err == nil {
 		t.Fatalf("expected Serve to reject 0.0.0.0")
 	}
 
-	ln, err := Serve(srv.Server(), ports, "127.0.0.1:0")
+	ln, err := Serve(srv, ports, "127.0.0.1:0")
 	if err != nil {
 		t.Fatalf("Serve failed: %v", err)
 	}
@@ -893,7 +878,7 @@ func TestRemoteManagerLifecyclePairingAuthRotateRevokeAndSignedMedia(t *testing.
 	srv := newMockServer(nil)
 	media := newMockMediaPort()
 	mcp := &mockMCPDoor{}
-	rm := NewRemoteManager(clock, store, srv.Server(), GatewayPorts{MCP: mcp, Media: media.asMediaPort()}, "0.9.0-test")
+	rm := NewRemoteManager(clock, store, srv, GatewayPorts{MCP: mcp, Media: media}, "0.9.0-test")
 	srv.remoteMgr = rm
 	defer func() { _ = rm.Close(context.Background()) }()
 
@@ -1132,7 +1117,7 @@ func TestRemoteManagerLifecyclePairingAuthRotateRevokeAndSignedMedia(t *testing.
 
 func TestLiveSSEEndpointWithLastEventID(t *testing.T) {
 	srv := newMockServer(nil)
-	h := Handler(srv.Server(), GatewayPorts{}, false, "vv_loc_testtoken")
+	h := Handler(srv, GatewayPorts{}, false, "vv_loc_testtoken")
 	ts := httptest.NewServer(h)
 	defer ts.Close()
 

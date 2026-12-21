@@ -11,7 +11,6 @@ import (
 
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/mobile"
-	"vibevalley.dev/vibevalley/gui/shell/mobile"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
@@ -50,7 +49,7 @@ func TestMobileCompactScreens(t *testing.T) {
 			h.Frame()
 			capture(t, h.Tester, fmt.Sprintf("inbox-%.0f", width))
 			h.click(t, locales.ChannelsReply())
-			r := h.next(t, protocol.EndpointChannelMessageList)
+			r := h.next(t, protocol.OpChannelMessageList.ID())
 			r.reply <- outcome{value: bridge.CallReply{Payload: json.RawMessage(`[{"id":"m1","name":"阿禾","channel":"general","text":"**工单 #42** 已交付，详情页和列表都可以查看验收结果。","attachments":[{"name":"验收清单.md"}]},{"id":"m2","name":"小溪","channel":"general","text":"图标和标签一起保留吗？希望在窄屏下也能快速识别入口。"}]`)}}
 			h.wait(t, "验收清单.md")
 			h.click(t, locales.MobilePostTo("#"+channelName))
@@ -78,9 +77,8 @@ func TestMobileCompactScreens(t *testing.T) {
 }
 
 func TestUnpairedFormIsTheOnlyScreen(t *testing.T) {
-	app := mobile.NewApp(shell.Options{ConfigDir: t.TempDir()})
-	defer app.Close()
-	s := app.Shell
+	s := mobile.NewApp(mobile.Options{ConfigDir: t.TempDir()})
+	defer s.Close()
 	s.Store.SetLocale(protocol.LocaleZh)
 	s.PairDeviceName.Set("演示手机")
 	s.Store.Bridge.SetStatus(bridge.ConnFailed, locales.MobilePairTitle())

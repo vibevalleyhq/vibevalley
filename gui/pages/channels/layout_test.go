@@ -6,7 +6,7 @@ import (
 	"time"
 
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
@@ -25,7 +25,7 @@ func TestChannelLayoutFitsRichRepliesAndPanel(t *testing.T) {
 	if err := sh.Bridge.AttachEmbedded(stub); err != nil {
 		t.Fatal(err)
 	}
-	sh.Navigate(string(shell.RouteChannels))
+	sh.Navigate(string(state.RouteChannels))
 	tt := myui.NewTester(sh.View, 1280, 850)
 	defer tt.Close()
 	tt.Frame()
@@ -56,7 +56,7 @@ func TestChannelLayoutFitsRichRepliesAndPanel(t *testing.T) {
 		t.Fatal("header overflowed")
 	}
 	click("channel-pins-toggle")
-	assertOpsContain(t, stub.CallOps(), protocol.EndpointChannelPinList)
+	assertOpsContain(t, stub.CallOps(), protocol.OpChannelPinList.ID())
 	tt.Resize(860, 680)
 	tt.Frame()
 	tt.Frame()
@@ -111,7 +111,7 @@ func TestChannelFirstMessageToolbarFitsViewport(t *testing.T) {
 	if err := sh.Bridge.AttachEmbedded(stub); err != nil {
 		t.Fatal(err)
 	}
-	sh.Navigate(string(shell.RouteChannels))
+	sh.Navigate(string(state.RouteChannels))
 	tt := myui.NewTester(sh.View, 1440, 900)
 	defer tt.Close()
 	tt.Frame()

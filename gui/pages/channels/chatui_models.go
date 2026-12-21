@@ -113,87 +113,64 @@ func SpellOutChannelMentions(text string, picked []PickedChannelName) string {
 	return out
 }
 
-// BuildChannelMentionCandidates collects enabled teammate @mention candidates (plus @everyone when >1).
-func BuildChannelMentionCandidates(agents []protocol.Agent) []ChannelNameable {
-	return BuildChannelAgentMentionCandidates(agents, nil)
+// BuildChannelMentionCandidates collects live @orchestrator, @everyone, and active sessions.
+func BuildChannelMentionCandidates(sessions []protocol.SessionView) []ChannelNameable {
+	return BuildChannelAgentMentionCandidates(nil, sessions)
 }
 
-// BuildChannelAgentMentionCandidates collects enabled real workspace teammates (excluding raw workspace sessions
-// and phantom orchestrator), ordering active channel members first so every @ candidate wakes a real agent on the server.
-func BuildChannelAgentMentionCandidates(agents []protocol.Agent, memberIDs []string) []ChannelNameable {
-	inChannel := make(map[string]bool, len(memberIDs))
-	for _, raw := range memberIDs {
-		id := strings.ToLower(strings.TrimSpace(strings.TrimPrefix(raw, "agent:")))
-		if id != "" {
-			inChannel[id] = true
-		}
+// BuildChannelAgentMentionCandidates merges enabled workspace agents (including idle teammates)
+// with live sessions so multi-bot @mentions are always discoverable.
+func BuildChannelAgentMentionCandidates(agents []protocol.Agent, sessions []protocol.SessionView) []ChannelNameable {
+	out := []ChannelNameable{
+		{Token: "@orchestrator", Name: "全能主助手", Note: "频道主助手", Shown: "@全能主助手", IsAgent: true},
 	}
-
-	var roomOut []ChannelNameable
-	var otherOut []ChannelNameable
-	seen := make(map[string]bool)
+	seen := map[string]bool{"orchestrator": true}
 	for _, ag := range agents {
-		if !ag.Enabled || strings.EqualFold(strings.TrimSpace(ag.Id), "orchestrator") {
+		if !ag.Enabled {
 			continue
 		}
 		handle := strings.TrimSpace(ag.Code)
 		if handle == "" {
-			handle = strings.TrimSpace(ag.Id)
-		}
-		if handle == "" {
-			continue
+			handle = ag.Id
 		}
 		key := strings.ToLower(handle)
-		idLow := strings.ToLower(strings.TrimSpace(ag.Id))
-		if seen[key] || seen[idLow] {
+		if seen[key] || seen[strings.ToLower(ag.Id)] {
 			continue
 		}
 		seen[key] = true
-		seen[idLow] = true
+		seen[strings.ToLower(ag.Id)] = true
 		name := strings.TrimSpace(ag.Name)
 		if name == "" {
 			name = handle
 		}
-		shown := "@" + handle
-		if !strings.ContainsAny(name, " \t\r\n") {
-			shown = "@" + name
-		}
-		note := strings.TrimSpace(ag.Runtime)
-		cand := ChannelNameable{
+		seen[strings.ToLower(name)] = true
+		out = append(out, ChannelNameable{
 			Token:   "@" + handle,
 			Name:    name,
-			Note:    note,
-			Shown:   shown,
-			IsAgent: true,
-		}
-		if inChannel[idLow] || inChannel[key] {
-			roomOut = append(roomOut, cand)
-		} else {
-			otherOut = append(otherOut, cand)
-		}
-	}
-	for _, raw := range memberIDs {
-		trimmed := strings.TrimSpace(raw)
-		if !strings.HasPrefix(trimmed, "agent:") {
-			continue
-		}
-		agID := strings.TrimSpace(strings.TrimPrefix(trimmed, "agent:"))
-		low := strings.ToLower(agID)
-		if agID == "" || low == "orchestrator" || seen[low] {
-			continue
-		}
-		seen[low] = true
-		roomOut = append(roomOut, ChannelNameable{
-			Token:   "@" + agID,
-			Name:    agID,
-			Shown:   "@" + agID,
+			Note:    ag.Runtime,
+			Shown:   "@" + handle,
 			IsAgent: true,
 		})
 	}
-	out := make([]ChannelNameable, 0, len(roomOut)+len(otherOut)+1)
-	out = append(out, roomOut...)
-	out = append(out, otherOut...)
-	if len(out) > 1 {
+	for _, sess := range sessions {
+		name := strings.TrimSpace(sess.Name)
+		if name == "" {
+			name = string(sess.Id)
+		}
+		key := strings.ToLower(name)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		out = append(out, ChannelNameable{
+			Token:   "@" + string(sess.Id),
+			Name:    name,
+			Note:    sess.Runtime,
+			Shown:   "@" + name,
+			IsAgent: true,
+		})
+	}
+	if len(sessions) > 1 || len(agents) > 1 {
 		out = append(out, ChannelNameable{Token: "@everyone", Name: "所有人", Note: "通知频道内全部成员", Shown: "@everyone"})
 	}
 	return out
@@ -364,10 +341,9 @@ func FilterQuickSwitchTargetsRanked(channels []protocol.Channel, sessions []prot
 		}
 		name := channelDisplayName(ch)
 		kind := "channel"
-		switch ch.Type {
-		case protocol.ChannelTypeDirect:
+		if ch.Type == protocol.ChannelTypeDirect {
 			kind = "direct"
-		case protocol.ChannelTypeThread:
+		} else if ch.Type == protocol.ChannelTypeThread {
 			kind = "thread"
 		}
 		peer := ""

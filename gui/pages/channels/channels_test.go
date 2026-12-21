@@ -10,10 +10,10 @@ import (
 	"vibevalley.dev/vibevalley/gui/design"
 
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/locales"
 )
 
 type stubTransport struct {
@@ -37,24 +37,10 @@ func (st *stubTransport) Call(_ context.Context, op string, payload json.RawMess
 		}
 		return reply, err
 	}
-	if op == protocol.EndpointChannelThreadCreate.Op() {
+	if op == protocol.OpChannelThreadCreate.Op() {
 		return bridge.CallReply{Seq: seq, Payload: json.RawMessage(`"thread-answered"`)}, nil
 	}
-	if op == protocol.EndpointAgentList.Op() {
-		raw, _ := json.Marshal([]protocol.Agent{{
-			Id:          "shenkuo",
-			Code:        "shenkuo",
-			Name:        "沈括",
-			Role:        protocol.AgentRoleWorker,
-			Mode:        protocol.AgentExecutionModeManaged,
-			PersonaMode: protocol.PersonaModeAppend,
-			Look:        protocol.Look{Build: protocol.BuildBiped, Head: protocol.HeadRounded},
-			Enabled:     true,
-			Runtime:     "codex",
-		}})
-		return bridge.CallReply{Seq: seq, Payload: raw}, nil
-	}
-	if op == protocol.EndpointConnectorOutboxClear.Op() {
+	if op == protocol.OpConnectorOutboxClear.Op() {
 		var input protocol.ConnectorOutboxClearInput
 		_ = json.Unmarshal(payload, &input)
 		resp, _ := json.Marshal(protocol.ConnectorOutboxClearResult{Id: input.Id})
@@ -89,10 +75,10 @@ func assertOpsContain(t *testing.T, got []string, want ...protocol.EndpointId) {
 	}
 }
 
-func newSeededChannelsHarness(t *testing.T) (*Page, *shell.Shell, *stubTransport) {
+func newSeededChannelsHarness(t *testing.T) (*Page, *state.App, *stubTransport) {
 	t.Helper()
 	repo := "core-gateway"
-	generalMembers := []string{"user:self", "agent:shenkuo"}
+	generalMembers := []string{"agent:vivian"}
 	baseTs := int64(1765153560000)
 	stub := &stubTransport{
 		bundle: protocol.SliceBundle{
@@ -116,10 +102,10 @@ func newSeededChannelsHarness(t *testing.T) (*Page, *shell.Shell, *stubTransport
 				Chat: &protocol.Chat{
 					Channels: []protocol.Channel{
 						{
-							Id:          "general",
-							Title:       "general",
-							Description: "Core gateway coordination",
-							Type:        protocol.ChannelTypeChannel,
+							Id:           "general",
+							Title:        "general",
+							Description:  "Core gateway coordination",
+							Type:         protocol.ChannelTypeChannel,
 							Default:     true,
 							Repo:        &repo,
 							Members:     &generalMembers,
@@ -159,18 +145,20 @@ func newSeededChannelsHarness(t *testing.T) (*Page, *shell.Shell, *stubTransport
 	if err := b.AttachEmbedded(stub); err != nil {
 		t.Fatalf("AttachEmbedded: %v", err)
 	}
-	sh := shell.NewShell(b, platform.NewHost(), false)
+	sh := state.NewApp(b, false)
+	b.SetOnWakeSlice(func(mask protocol.SliceMask) {
+		sh.Store.SyncSignalsFromBridge(mask)
+	})
 	pg := New()
-	sh.ReactiveMainView = true
-	sh.RenderMainView = func(s *shell.Shell) { pg.Render(s) }
+	sh.RouteView = func(*myui.Route) { pg.Render(sh) }
 	sh.ExtraOverlay = func(p design.Palette) { pg.RenderQuickSwitcher(sh, p, nil, nil) }
-	sh.OnSelectTarget = func(route shell.RouteID, id string) bool {
-		if route == shell.RouteChannels {
+	sh.OnSelectTarget = func(route state.RouteID, id string) bool {
+		if route == state.RouteChannels {
 			pg.LocateChannel(sh, id)
 		}
 		return true
 	}
-	sh.OnOpenQuickSwitcher = func() { pg.OpenQuickSwitcher(sh, true) }
+	sh.Port.TriggerQuickSwitcher = func() { pg.OpenQuickSwitcher(sh, true) }
 	t.Cleanup(func() {
 		pg.Close()
 		sh.Close()
@@ -256,10 +244,7 @@ func TestEmojiPickerPresenceAndReactionPartition(t *testing.T) {
 	if len(presences) != 2 || !presences[0].Active || presences[1].Active {
 		t.Fatalf("unexpected presences: %+v", presences)
 	}
-	cands := BuildChannelMentionCandidates([]protocol.Agent{
-		{Id: "s1", Code: "shenkuo", Name: "沈括", Enabled: true},
-		{Id: "s2", Code: "zuchongzhi", Name: "祖冲之", Enabled: true},
-	})
+	cands := BuildChannelMentionCandidates(sessions[:2])
 	foundEveryone := false
 	for _, c := range cands {
 		if c.Token == "@everyone" {
@@ -274,7 +259,7 @@ func TestEmojiPickerPresenceAndReactionPartition(t *testing.T) {
 
 func TestEmojiPickerPopoverUIAndRPC(t *testing.T) {
 	pg, sh, stub := newSeededChannelsHarness(t)
-	sh.Navigate(string(shell.RouteChannels))
+	sh.Navigate(string(state.RouteChannels))
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
 	tester.Frame()
@@ -285,7 +270,7 @@ func TestEmojiPickerPopoverUIAndRPC(t *testing.T) {
 		t.Fatalf("click emoji-pick-0: %v", err)
 	}
 	tester.Frame()
-	assertOpsContain(t, stub.CallOps(), protocol.EndpointChannelReactionSet)
+	assertOpsContain(t, stub.CallOps(), protocol.OpChannelReactionSet.ID())
 
 	pg.ChannelDraft.Set("Shipped ")
 	pg.OpenEmojiPicker(sh, "")
@@ -318,7 +303,7 @@ func TestQuickSwitcherFuzzyJumpRankingAndLayerStack(t *testing.T) {
 	}
 
 	pg, sh, stub := newSeededChannelsHarness(t)
-	sh.Navigate(string(shell.RouteChannels))
+	sh.Navigate(string(state.RouteChannels))
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
 	tester.Frame()
@@ -352,14 +337,14 @@ func TestQuickSwitcherFuzzyJumpRankingAndLayerStack(t *testing.T) {
 		t.Fatalf("click switcher-item-session-sess-1: %v", err)
 	}
 	tester.Frame()
-	if sh.Route != shell.RouteProjects || sh.SubRoute != "/sess-1" || slices.Contains(stub.CallOps(), protocol.EndpointChannelDirectCreate.Op()) {
-		t.Fatalf("expected session routed to /projects/sess-1 without DM creation, got %s %s %v", sh.Route, sh.SubRoute, stub.CallOps())
+	if sh.CurrentRoute() != state.RouteProjects || sh.CurrentSubRoute() != "/sess-1" || slices.Contains(stub.CallOps(), protocol.OpChannelDirectCreate.Op()) {
+		t.Fatalf("expected session routed to /projects/sess-1 without DM creation, got %s %s %v", sh.CurrentRoute(), sh.CurrentSubRoute(), stub.CallOps())
 	}
 }
 
 func TestRightPanelsComposerAutocompleteAndShikiCard(t *testing.T) {
 	pg, sh, stub := newSeededChannelsHarness(t)
-	sh.Navigate(string(shell.RouteChannels))
+	sh.Navigate(string(state.RouteChannels))
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
 	tester.Frame()
@@ -369,13 +354,13 @@ func TestRightPanelsComposerAutocompleteAndShikiCard(t *testing.T) {
 	pg.OpenChannelPanel(sh, ChannelPanelThread, &root)
 	tester.Frame()
 	pg.ThreadReplyDraft().Set("已确认 150ms 阈值")
-	sh.MarkDirty()
+	sh.Bump()
 	tester.Frame()
 	if err := tester.Click("channel-thread-reply-send"); err != nil {
 		t.Fatalf("click channel-thread-reply-send: %v", err)
 	}
 	tester.Frame()
-	assertOpsContain(t, stub.CallOps(), protocol.EndpointChannelThreadCreate, protocol.EndpointChannelMessageSend)
+	assertOpsContain(t, stub.CallOps(), protocol.OpChannelThreadCreate.ID(), protocol.OpChannelMessageSend.ID())
 
 	pg.OpenChannelPanel(sh, ChannelPanelPins, nil)
 	tester.Frame()
@@ -383,18 +368,18 @@ func TestRightPanelsComposerAutocompleteAndShikiCard(t *testing.T) {
 		t.Fatalf("click channel-pins-refresh: %v", err)
 	}
 	tester.Frame()
-	assertOpsContain(t, stub.CallOps(), protocol.EndpointChannelPinList)
+	assertOpsContain(t, stub.CallOps(), protocol.OpChannelPinList.ID())
 
 	pg.OpenChannelPanel(sh, ChannelPanelSearch, nil)
 	tester.Frame()
 	pg.SearchQuery().Set("gateway")
-	sh.MarkDirty()
+	sh.Bump()
 	tester.Frame()
 	if err := tester.Click("channel-search-panel-submit"); err != nil {
 		t.Fatalf("click channel-search-panel-submit: %v", err)
 	}
 	tester.Frame()
-	assertOpsContain(t, stub.CallOps(), protocol.EndpointChannelMessageSearch)
+	assertOpsContain(t, stub.CallOps(), protocol.OpChannelMessageSearch.ID())
 
 	pg.OpenChannelPanel(sh, ChannelPanelInfo, nil)
 	tester.Frame()
@@ -410,7 +395,7 @@ func TestRightPanelsComposerAutocompleteAndShikiCard(t *testing.T) {
 
 	// 2. Composer @ and # autocomplete + Enter inserts instead of sending.
 	pg.ChannelDraft.Set("@")
-	sh.MarkDirty()
+	sh.Bump()
 	tester.Frame()
 	if err := tester.Focus("channel-composer-input"); err != nil {
 		t.Fatalf("focus channel-composer-input: %v", err)
@@ -421,8 +406,8 @@ func TestRightPanelsComposerAutocompleteAndShikiCard(t *testing.T) {
 	if len(stub.CallOps()) != opsBefore {
 		t.Fatalf("expected Enter during autocomplete not to dispatch send")
 	}
-	if !strings.Contains(pg.ChannelDraft.Get(), "@沈括") {
-		t.Fatalf("expected @沈括 inserted, got %q", pg.ChannelDraft.Get())
+	if !strings.Contains(pg.ChannelDraft.Get(), "@全能主助手") {
+		t.Fatalf("expected @全能主助手 inserted, got %q", pg.ChannelDraft.Get())
 	}
 
 	// 3. Optimistic send with NoteCard + click NoteCard navigates to /notes.
@@ -441,8 +426,8 @@ func TestRightPanelsComposerAutocompleteAndShikiCard(t *testing.T) {
 		t.Fatalf("click NoteCard: %v", err)
 	}
 	tester.Frame()
-	if sh.Route != shell.RouteNotes {
-		t.Fatalf("expected RouteNotes after clicking NoteCard, got %s", sh.Route)
+	if sh.CurrentRoute() != state.RouteNotes {
+		t.Fatalf("expected RouteNotes after clicking NoteCard, got %s", sh.CurrentRoute())
 	}
 
 	// 4. Shiki code card wrap + copy.
@@ -469,9 +454,9 @@ func TestRightPanelsComposerAutocompleteAndShikiCard(t *testing.T) {
 func TestInlineIssueChipCallbackAndAll24RPCsWired(t *testing.T) {
 	pg, sh, stub := newSeededChannelsHarness(t)
 	var selectedIssue protocol.IssueId
-	sh.OnSelectTarget = func(route shell.RouteID, id string) bool { selectedIssue = id; return route == shell.RouteBoard }
+	sh.OnSelectTarget = func(route state.RouteID, id string) bool { selectedIssue = id; return route == state.RouteBoard }
 
-	sh.Navigate(string(shell.RouteChannels))
+	sh.Navigate(string(state.RouteChannels))
 	chipTester := myui.NewTester(func() {
 		myui.Dynamic(func() {
 			sh.TrackRev()
@@ -483,8 +468,8 @@ func TestInlineIssueChipCallbackAndAll24RPCsWired(t *testing.T) {
 	if err := chipTester.Click("channel-issue-chip-#1"); err != nil {
 		t.Fatalf("click channel-issue-chip-#1: %v", err)
 	}
-	if sh.Route != shell.RouteBoard || selectedIssue != "iss-1" {
-		t.Fatalf("expected RouteBoard + selectedIssue=iss-1, got route=%s issue=%q", sh.Route, selectedIssue)
+	if sh.CurrentRoute() != state.RouteBoard || selectedIssue != "iss-1" {
+		t.Fatalf("expected RouteBoard + selectedIssue=iss-1, got route=%s issue=%q", sh.CurrentRoute(), selectedIssue)
 	}
 
 	// All 24 channel RPC endpoints.
@@ -493,7 +478,7 @@ func TestInlineIssueChipCallbackAndAll24RPCsWired(t *testing.T) {
 	_ = pg.PreviewDeleteChannel(sh, "general")
 	_ = pg.DeleteChannel(sh, "general")
 	_ = pg.SetChannelArchived(sh, "general", true)
-	pg.OpenDirectChannel(sh, "shenkuo")
+	pg.OpenDirectChannel(sh, "orchestrator")
 	_ = pg.MarkChannelRead(sh, "general", 5)
 	_ = pg.MarkChannelUnread(sh, "general", 1)
 	_ = pg.SetChannelNotify(sh, "general", protocol.NotifyMentions)
@@ -509,35 +494,35 @@ func TestInlineIssueChipCallbackAndAll24RPCsWired(t *testing.T) {
 	_ = pg.CreateChannelIssue(sh, "Channel follow-up", "core-gateway")
 	_ = pg.UpdateChannelCron(sh, "cron-1", false)
 	_ = pg.DeleteChannelCron(sh, "cron-1")
-	_ = pg.SaveMessageMemory(sh, "shenkuo", "Remember gateway timeout=150ms", "core-gateway")
+	_ = pg.SaveMessageMemory(sh, "orchestrator", "Remember gateway timeout=150ms", "core-gateway")
 	_ = pg.SpeakChannelMessage(sh, "msg-1", "Read this aloud")
 	_ = pg.StopChannelSession(sh, "sess-1")
 
 	assertOpsContain(t, stub.CallOps(),
-		protocol.EndpointChannelCreate,
-		protocol.EndpointChannelUpdate,
-		protocol.EndpointChannelDelete,
-		protocol.EndpointChannelPreviewDelete,
-		protocol.EndpointChannelArchiveSet,
-		protocol.EndpointChannelDirectCreate,
-		protocol.EndpointChannelMarkRead,
-		protocol.EndpointChannelMarkUnread,
-		protocol.EndpointChannelNotifySet,
-		protocol.EndpointChannelMessageSend,
-		protocol.EndpointChannelMessageUpdate,
-		protocol.EndpointChannelMessageDelete,
-		protocol.EndpointChannelMessageSearch,
-		protocol.EndpointChannelPinList,
-		protocol.EndpointChannelPinSet,
-		protocol.EndpointChannelReactionSet,
-		protocol.EndpointChannelThreadCreate,
-		protocol.EndpointAttachmentCreate,
-		protocol.EndpointIssueCreate,
-		protocol.EndpointCronUpdate,
-		protocol.EndpointCronDelete,
-		protocol.EndpointMemoryCreate,
-		protocol.EndpointMediaSpeechCreate,
-		protocol.EndpointSessionStop,
+		protocol.OpChannelCreate.ID(),
+		protocol.OpChannelUpdate.ID(),
+		protocol.OpChannelDelete.ID(),
+		protocol.OpChannelPreviewDelete.ID(),
+		protocol.OpChannelArchiveSet.ID(),
+		protocol.OpChannelDirectCreate.ID(),
+		protocol.OpChannelMarkRead.ID(),
+		protocol.OpChannelMarkUnread.ID(),
+		protocol.OpChannelNotifySet.ID(),
+		protocol.OpChannelMessageSend.ID(),
+		protocol.OpChannelMessageUpdate.ID(),
+		protocol.OpChannelMessageDelete.ID(),
+		protocol.OpChannelMessageSearch.ID(),
+		protocol.OpChannelPinList.ID(),
+		protocol.OpChannelPinSet.ID(),
+		protocol.OpChannelReactionSet.ID(),
+		protocol.OpChannelThreadCreate.ID(),
+		protocol.OpAttachmentCreate.ID(),
+		protocol.OpIssueCreate.ID(),
+		protocol.OpCronUpdate.ID(),
+		protocol.OpCronDelete.ID(),
+		protocol.OpMemoryCreate.ID(),
+		protocol.OpMediaSpeechCreate.ID(),
+		protocol.OpSessionStop.ID(),
 	)
 }
 
@@ -587,12 +572,22 @@ func TestChannelsSidebarRecencyOrphanFilterAndMembers(t *testing.T) {
 		t.Fatalf("RemoveChannelMember: %v", err)
 	}
 	assertOpsContain(t, stub.CallOps(),
-		protocol.EndpointChannelCreate,
-		protocol.EndpointChannelMemberAdd,
-		protocol.EndpointChannelMemberRemove,
+		protocol.OpChannelCreate.ID(),
+		protocol.OpChannelMemberAdd.ID(),
+		protocol.OpChannelMemberRemove.ID(),
 	)
 
-	if got := channelDisplayNameWithAgents(dmResolved, []protocol.Agent{{Id: "coder", Name: "全栈工程师", Enabled: true}}); got != "全栈工程师" {
-		t.Fatalf("coder DM display name = %q, want %q", got, "全栈工程师")
+	orchDM := protocol.Channel{
+		Id:   "dm_orchestrator",
+		Type: protocol.ChannelTypeDirect,
+	}
+	if !isOrchestratorDirectChannel(orchDM) {
+		t.Fatalf("expected dm_orchestrator recognized as orchestrator direct channel")
+	}
+	if isOrchestratorDirectChannel(dmResolved) {
+		t.Fatalf("coder DM must not be treated as orchestrator direct channel")
+	}
+	if got := channelDisplayNameWithAgents(orchDM, nil); got != locales.ChannelsOrchestrator() {
+		t.Fatalf("dm_orchestrator display name = %q, want %q", got, locales.ChannelsOrchestrator())
 	}
 }

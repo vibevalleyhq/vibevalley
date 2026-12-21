@@ -67,6 +67,8 @@ func normalizeEngineStem(id string) string {
 		return "pi"
 	case id == "dsh" || strings.Contains(id, "deepseek"):
 		return "dsh"
+	case strings.Contains(id, "vibevalley"):
+		return "vibevalley"
 	case strings.Contains(id, "feishu"):
 		return "connector-feishu"
 	case strings.Contains(id, "weixin") || strings.Contains(id, "wechat"):

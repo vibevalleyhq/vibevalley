@@ -101,42 +101,6 @@ func ParseSQLiteURL(rawURL string) (string, error) {
 	return filepath.Clean(pathPart), nil
 }
 
-// SQLiteFileURL encodes a local filesystem path as a sqlite://...?mode=rwc URL,
-// escaping RFC 3986 special characters identically to v/db.
-func SQLiteFileURL(path string) string {
-	var b strings.Builder
-	b.Grow(len(path) + 20)
-	b.WriteString("sqlite://")
-	for i := 0; i < len(path); i++ {
-		switch path[i] {
-		case '%':
-			b.WriteString("%25")
-		case ' ':
-			b.WriteString("%20")
-		case '"':
-			b.WriteString("%22")
-		case '#':
-			b.WriteString("%23")
-		case '<':
-			b.WriteString("%3C")
-		case '>':
-			b.WriteString("%3E")
-		case '?':
-			b.WriteString("%3F")
-		case '`':
-			b.WriteString("%60")
-		case '{':
-			b.WriteString("%7B")
-		case '}':
-			b.WriteString("%7D")
-		default:
-			b.WriteByte(path[i])
-		}
-	}
-	b.WriteString("?mode=rwc")
-	return b.String()
-}
-
 // SQLiteConfig holds tuning parameters for opening a SQLite connection pool.
 type SQLiteConfig struct {
 	// Path is the database file path, or empty string for an in-memory database.
@@ -251,7 +215,7 @@ func ParseDatabaseURL(rawURL string) (DatabaseConfig, error) {
 	}
 	return DatabaseConfig{}, &EngineError{
 		Kind: EngineErrConfig,
-		Msg:  "unsupported database URL scheme (only sqlite: is supported): " + RedactDBURL(trimmed),
+		Msg:  fmt.Sprintf("unsupported database URL scheme (only sqlite: is supported): %s", RedactDBURL(trimmed)),
 	}
 }
 

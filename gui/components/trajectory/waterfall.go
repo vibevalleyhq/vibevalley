@@ -1,9 +1,9 @@
 package trajectory
 
 import (
-	"cmp"
 	"fmt"
 	"slices"
+	"sort"
 	"strings"
 
 	"github.com/egoist/mygo/style"
@@ -127,7 +127,7 @@ func LayoutWaterfall(w protocol.TrajectoryWaterfall, scale SwimlaneScale) Waterf
 		lay.Segments[i].Share = max(r.Share, 0)
 	}
 	spans := slices.Clone(w.Spans)
-	slices.SortStableFunc(spans, func(a, b protocol.TrajectoryLaneSpan) int { return cmp.Compare(a.Start, b.Start) })
+	sort.SliceStable(spans, func(i, j int) bool { return spans[i].Start < spans[j].Start })
 	r := 0
 	for _, s := range spans {
 		for r+1 < len(runs) && s.Start >= runs[r+1].Start {

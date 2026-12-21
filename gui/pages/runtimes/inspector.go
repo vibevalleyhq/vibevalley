@@ -1,18 +1,18 @@
 package runtimes
 
 import (
-	"strconv"
+	"fmt"
 	"strings"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
 
-func renderRuntimeInspector(s *shell.Shell, p design.Palette, st *Page, rt protocol.RuntimeInfo) {
+func renderRuntimeInspector(s *state.App, p design.Palette, st *Page, rt protocol.RuntimeInfo) {
 	myui.Column().
 		Label("runtimes-inspector").
 		Style(
@@ -34,10 +34,8 @@ func renderRuntimeInspector(s *shell.Shell, p design.Palette, st *Page, rt proto
 			).Children(func() {
 				design.Text(locales.RuntimesRuntimeInspector(), design.RoleMuted, p, style.TextColor(p.Ink))
 				design.IconButton("close", locales.RuntimesCloseInspector(), false, p).OnClick(func() {
-					st.mu.Lock()
 					st.inspectorOpen = false
-					st.mu.Unlock()
-					s.MarkDirty()
+					st.bump(s)
 				})
 			})
 			myui.Column().Style(style.Padding(14), style.Gap(12)).Children(func() {
@@ -68,7 +66,7 @@ func renderRuntimeInspector(s *shell.Shell, p design.Palette, st *Page, rt proto
 					if rt.McpServers != nil {
 						servers = *rt.McpServers
 					}
-					renderRuntimeGroup("MCP", strconv.Itoa(len(servers)), nil, p, func() {
+					renderRuntimeGroup("MCP", fmt.Sprintf("%d", len(servers)), nil, p, func() {
 						if len(servers) == 0 {
 							myui.Box().Style(style.Padding(12)).Children(func() {
 								design.Text(locales.RuntimesNoMcpServersConfigured(), design.RoleMuted, p)
@@ -86,13 +84,14 @@ func renderRuntimeInspector(s *shell.Shell, p design.Palette, st *Page, rt proto
 										design.Ellipsis(curSrv.Description, design.RoleCaption, p, style.TextColor(p.Muted))
 									}
 								})
-								design.ToggleSwitch(curSrv.Enabled, "Toggle MCP "+curSrv.Name, func() {
-									toggleRuntimeMcpServer(s, st, rt.Id, host, curSrv.Name, !curSrv.Enabled)
-									s.MarkDirty()
-								}, p)
+								srvSig := myui.NewSignal(curSrv.Enabled)
+								design.Switch(srvSig, "Toggle MCP "+curSrv.Name, p).OnChange(func() {
+									toggleRuntimeMcpServer(s, st, rt.Id, host, curSrv.Name, srvSig.Peek())
+									st.bump(s)
+								})
 								design.IconButton("delete", "Remove MCP "+curSrv.Name, false, p).OnClick(func() {
 									removeRuntimeMcpServer(s, st, rt.Id, host, curSrv.Name)
-									s.MarkDirty()
+									st.bump(s)
 								})
 							})
 						}
@@ -104,15 +103,15 @@ func renderRuntimeInspector(s *shell.Shell, p design.Palette, st *Page, rt proto
 							cInp := design.TextField(st.MCPCmdInput, locales.RuntimesCommandOrUrl(), p)
 							cInp.Style(style.Width(style.Percent(100)), style.Height(28), design.FontMono(), style.FontSize(11.5))
 							design.ActionButton(locales.RuntimesSaveMcpServer(), design.ButtonSecondary, p).OnClick(func() {
-								name := strings.TrimSpace(st.MCPNameInput.Get())
-								cmdOrURL := strings.TrimSpace(st.MCPCmdInput.Get())
+								name := strings.TrimSpace(st.MCPNameInput.Peek())
+								cmdOrURL := strings.TrimSpace(st.MCPCmdInput.Peek())
 								if name == "" || cmdOrURL == "" {
 									return
 								}
 								saveRuntimeMcpServer(s, st, rt.Id, host, name, cmdOrURL)
 								st.MCPNameInput.Set("")
 								st.MCPCmdInput.Set("")
-								s.MarkDirty()
+								st.bump(s)
 							})
 						})
 					})

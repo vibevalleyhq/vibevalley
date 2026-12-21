@@ -1,9 +1,8 @@
 package durable
 
 import (
-	"cmp"
 	"context"
-	"slices"
+	"sort"
 )
 
 // TaskGraphNode is a flattened execution-graph projection node for a durable task.
@@ -165,8 +164,11 @@ func buildTaskGraph(r *Read, rootConversationID string) (TaskGraph, error) {
 		})
 	}
 
-	slices.SortFunc(nodes, func(a, b TaskGraphNode) int {
-		return cmp.Or(cmp.Compare(a.CreatedAtMS, b.CreatedAtMS), cmp.Compare(a.ID, b.ID))
+	sort.Slice(nodes, func(i, j int) bool {
+		if nodes[i].CreatedAtMS != nodes[j].CreatedAtMS {
+			return nodes[i].CreatedAtMS < nodes[j].CreatedAtMS
+		}
+		return nodes[i].ID < nodes[j].ID
 	})
 
 	var rootPtr *string

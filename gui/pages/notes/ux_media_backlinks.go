@@ -1,0 +1,494 @@
+package notes
+
+import (
+	"context"
+	"fmt"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo/style"
+	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/design"
+	"vibevalley.dev/vibevalley/gui/host/platform"
+	"vibevalley.dev/vibevalley/gui/state"
+	"vibevalley.dev/vibevalley/internal/note"
+	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/locales"
+)
+
+// --- #083: Broken / Missing Local Image Placeholder Card ---
+
+func inspectLocalImageFile(src, localPath string) localImageHealth {
+	cand := strings.TrimSpace(localPath)
+	if cand == "" {
+		cand = strings.TrimSpace(src)
+	}
+	if cand == "" {
+		return localImageHealth{Missing: true, Reason: "未指定图片路径", Checked: true}
+	}
+	if strings.HasPrefix(cand, "http://") || strings.HasPrefix(cand, "https://") || strings.HasPrefix(cand, "preset:") || (strings.HasPrefix(cand, "asset/") && localPath == "") {
+		return localImageHealth{ResolvedPath: cand, Missing: false, Checked: true}
+	}
+	cand = strings.TrimPrefix(cand, "file://")
+	info, err := os.Stat(cand)
+	if err != nil || info.IsDir() || info.Size() == 0 {
+		return localImageHealth{ResolvedPath: cand, Missing: true, Reason: "本地文件不存在或为空", Checked: true}
+	}
+	f, err := os.Open(cand)
+	if err != nil {
+		return localImageHealth{ResolvedPath: cand, Missing: true, Reason: "无法读取图片文件", Checked: true}
+	}
+	var hdr [16]byte
+	n, _ := f.Read(hdr[:])
+	_ = f.Close()
+	if !isSupportedImageHeader(hdr[:n]) {
+		return localImageHealth{ResolvedPath: cand, Missing: true, Reason: "图片文件已损坏或格式不受支持", Checked: true}
+	}
+	return localImageHealth{ResolvedPath: cand, Missing: false, Checked: true}
+}
+
+func isSupportedImageHeader(b []byte) bool {
+	if len(b) < 4 {
+		return false
+	}
+	if (b[0] == 0x89 && b[1] == 'P' && b[2] == 'N' && b[3] == 'G') || (b[0] == 0xFF && b[1] == 0xD8 && b[2] == 0xFF) {
+		return true
+	}
+	if string(b[:3]) == "GIF" || string(b[:4]) == "RIFF" || string(b[:2]) == "BM" {
+		return true
+	}
+	low := strings.ToLower(strings.TrimSpace(string(b)))
+	return strings.HasPrefix(low, "<svg") || strings.HasPrefix(low, "<?xml")
+}
+
+func (st *Page) lookupImageHealth(s *state.App, src, localPath string) localImageHealth {
+	key := src + "|" + localPath
+	if cached, ok := st.uxLocked().ImageHealthCache[key]; ok && cached.Checked {
+		return cached
+	}
+	if s == nil || !s.IsLiveUI() {
+		res := inspectLocalImageFile(src, localPath)
+		st.uxLocked().ImageHealthCache[key] = res
+		return res
+	}
+	s.Tasks().Go("notes-img-probe-"+key, func(_ context.Context) {
+		res := inspectLocalImageFile(src, localPath)
+		st.runOnMain(s, func() {
+			st.uxLocked().ImageHealthCache[key] = res
+			st.bump(s)
+		})
+	})
+	return localImageHealth{ResolvedPath: src, Missing: strings.TrimSpace(src) == "", Checked: false}
+}
+
+func (st *Page) relinkMediaBlockPathRPC(s *state.App, noteID, blockID, newPath string) bool {
+	clean := strings.TrimSpace(newPath)
+	if clean == "" {
+		return false
+	}
+	st.uxLocked().ImageHealthCache = make(map[string]localImageHealth)
+	var updated protocol.DocBlock
+	found := false
+	st.DocBlocks = note.ReplaceBlockByID(st.DocBlocks, blockID, func(b *protocol.DocBlock) protocol.DocBlock {
+		cp := *b
+		mk := protocol.MediaKindImage
+		var capPtr *string
+		var anns *[]protocol.MediaAnnotation
+		if cp.Kind.Media != nil {
+			mk, capPtr, anns = cp.Kind.Media.MediaKind, cp.Kind.Media.Caption, cp.Kind.Media.Annotations
+		}
+		cp.Kind = protocol.BlockKind{Type: protocol.BlockKindTypeMedia, Media: &protocol.BlockMedia{MediaKind: mk, Src: clean, Caption: capPtr, Annotations: anns}}
+		updated, found = cp, true
+		return cp
+	})
+	st.LastStatusMsg = "已更新图片路径: " + filepath.Base(clean)
+	if found {
+		_ = st.applyDocOpsRPC(s, noteID, []protocol.DocMutationOp{{Op: protocol.DocMutationOpUpdateBlock, UpdateBlock: &protocol.DocMutationUpdateBlock{Block: updated}}}, "relink media "+blockID)
+	}
+	st.bump(s)
+	return found
+}
+
+func nearestExistingPath(path string) string {
+	cur := strings.TrimPrefix(strings.TrimSpace(path), "file://")
+	for cur != "" && cur != "/" && cur != "." {
+		if _, err := os.Stat(cur); err == nil {
+			return cur
+		}
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			break
+		}
+		cur = parent
+	}
+	return path
+}
+
+func (st *Page) revealBrokenImageInFinder(s *state.App, rawPath string) string {
+	target := nearestExistingPath(rawPath)
+	st.uxLocked().LastRevealedPath = target
+	st.LastStatusMsg = "已在 Finder 中定位: " + target
+	if s != nil && s.IsLiveUI() && target != "" {
+		_ = platform.RevealInFileManager(target)
+	}
+	st.bumpChrome(s)
+	return target
+}
+
+func renderNotesMediaDocBlock(p design.Palette, s *state.App, st *Page, noteID string, cur protocol.DocBlock, beginEdit func(blockID, initialText string)) {
+	src, capTxt, localPath := "", "", ""
+	if cur.Kind.Media != nil {
+		src = cur.Kind.Media.Src
+		if cur.Kind.Media.Caption != nil {
+			capTxt = *cur.Kind.Media.Caption
+		}
+	}
+	for _, att := range st.Attachments {
+		if att.AssetPath == src && att.LocalPath != "" {
+			localPath = att.LocalPath
+			break
+		}
+	}
+	if health := st.lookupImageHealth(s, src, localPath); health.Missing {
+		renderBrokenImagePlaceholderCard(p, s, st, noteID, cur.ID, src, capTxt, health.Reason)
+		return
+	}
+	myui.Row().Label("notes-block-"+cur.ID).Style(style.Width(style.Percent(100)), style.Padding(10), style.Gap(8), style.Align(style.Center), style.Radius(design.DefaultRadii.LG), style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line), style.Cursor(style.CursorPointer)).
+		OnClick(func() { beginEdit(cur.ID, capTxt) }).
+		Children(func() {
+			design.Icon("media", 14, p.Accent)
+			design.Text(src+" "+capTxt, design.RoleMuted, p, style.TextColor(p.Ink))
+		})
+}
+
+func renderNotesMediaFilesTabUX(p design.Palette, s *state.App, st *Page, noteID string) {
+	atts := append([]noteAttachmentItem(nil), st.Attachments...)
+	if len(atts) == 0 {
+		design.EmptyCard(locales.NotesNoAttachedFiles(), "", "", "", nil, p)
+		return
+	}
+	myui.Column().Label("notes-media-files-list").Style(style.Width(style.Percent(100)), style.Gap(10)).Children(func() {
+		for i, att := range atts {
+			cur := att
+			if health := st.lookupImageHealth(s, cur.AssetPath, cur.LocalPath); health.Missing {
+				renderBrokenImagePlaceholderCard(p, s, st, noteID, fmt.Sprintf("att-%d", i), cur.LocalPath, cur.Name, health.Reason)
+				continue
+			}
+			myui.Row().Style(style.Width(style.Percent(100)), style.Padding(10), style.Gap(8), style.Align(style.Center), style.Radius(design.DefaultRadii.LG), style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line)).Children(func() {
+				design.Icon("image", 14, p.Accent)
+				design.Text(cur.Name+" · "+cur.AssetPath, design.RoleCode, p)
+			})
+		}
+	})
+}
+
+func renderBrokenImagePlaceholderCard(p design.Palette, s *state.App, st *Page, noteID, blockID, src, caption, reason string) {
+	title, reselectLbl, finderLbl := "图片文件缺失或已损坏", "重新选择路径", "在 Finder 中定位"
+	if notesIsEn(s) {
+		title, reselectLbl, finderLbl = "Image missing or unreadable", "Reselect path", "Reveal in Finder"
+	}
+	pathDisp := strings.TrimSpace(src)
+	if pathDisp == "" {
+		pathDisp = "(empty path)"
+	}
+	myui.Column().Label("notes-broken-image-"+blockID).Style(style.Width(style.Percent(100)), style.Padding(14, 16), style.Gap(10), style.Radius(design.DefaultRadii.LG), style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.LineStrong)).Children(func() {
+		myui.Row().Style(style.Gap(12), style.Align(style.Center)).Children(func() {
+			myui.Box().Style(style.Width(36), style.Height(36), style.Radius(design.DefaultRadii.MD), style.Background(p.WarnSoft), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true)).Children(func() {
+				design.Icon("image", 18, p.WarnInk)
+			})
+			myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
+				design.Text(title, design.RoleBody, p)
+				sub := reason
+				if caption != "" {
+					sub = caption + " · " + reason
+				}
+				design.Text(sub, design.RoleCaption, p, style.TextColor(p.Muted))
+				design.Text(design.TruncateRunes(pathDisp, 56), design.RoleCode, p, style.TextColor(p.Faint), style.SingleLine(true))
+			})
+		})
+		myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+			design.ActionButtonWithIcon("folder", reselectLbl, design.ButtonSecondary, p).Label("notes-broken-img-reselect-" + blockID).OnClick(func() {
+				if s == nil {
+					return
+				}
+				if picked, ok := s.PickFile(reselectLbl); ok {
+					st.relinkMediaBlockPathRPC(s, noteID, blockID, picked)
+				}
+			})
+			design.ActionButtonWithIcon("open", finderLbl, design.ButtonGhost, p).Label("notes-broken-img-reveal-" + blockID).OnClick(func() {
+				st.revealBrokenImageInFinder(s, src)
+			})
+		})
+	})
+}
+
+// --- #095: Linked Issues & Sessions Pill + Direct Jump ---
+
+func (st *Page) scheduleNoteBacklinksLoad(s *state.App, noteID string) {
+	if s == nil || s.Bridge == nil || noteID == "" {
+		return
+	}
+	ux := st.uxLocked()
+	if ux.BacklinksRequested[noteID] {
+		return
+	}
+	ux.BacklinksRequested[noteID] = true
+	s.CallOp("notes-backlinks-"+noteID, 10*time.Second, protocol.OpNoteLinkList, protocol.EntityLinkListRequest{EntityKind: protocol.EntityKindNote, EntityId: noteID}, func(res protocol.EntityLinkListResult, err error) {
+		if err != nil {
+			return
+		}
+		var items []noteBacklinkItem
+		seen := make(map[string]bool)
+		addLink := func(kind protocol.EntityKind, id string, title *string) {
+			k := string(kind) + ":" + id
+			if id == "" || seen[k] {
+				return
+			}
+			seen[k] = true
+			t := id
+			if title != nil && strings.TrimSpace(*title) != "" {
+				t = *title
+			}
+			if kind == protocol.EntityKindIssue {
+				items = append(items, noteBacklinkItem{Kind: noteBacklinkIssue, ID: id, Title: t})
+			} else if kind == protocol.EntityKindSession {
+				items = append(items, noteBacklinkItem{Kind: noteBacklinkSession, ID: id, Title: t})
+			} else if kind == protocol.EntityKindNote && id != noteID {
+				items = append(items, noteBacklinkItem{Kind: noteBacklinkNote, ID: id, Title: t})
+			}
+		}
+		for _, ln := range res.Backlinks {
+			addLink(ln.SourceKind, ln.SourceId, ln.Title)
+		}
+		for _, ln := range res.Outgoing {
+			addLink(ln.TargetKind, ln.TargetId, ln.Title)
+		}
+		st.uxLocked().BacklinksByNoteID[noteID] = items
+		if s.IsLiveUI() {
+			st.bump(s)
+		}
+	})
+}
+
+func (st *Page) resolveNoteBacklinks(s *state.App, noteID, noteTitle string) []noteBacklinkItem {
+	var out []noteBacklinkItem
+	seen := make(map[string]bool)
+	add := func(it noteBacklinkItem) {
+		k := string(it.Kind) + ":" + it.ID
+		if it.ID == "" || seen[k] {
+			return
+		}
+		seen[k] = true
+		out = append(out, it)
+	}
+	if st.ux != nil {
+		for _, it := range st.ux.BacklinksByNoteID[noteID] {
+			add(it)
+		}
+	}
+	if board := currentBoardSlice(s); board != nil {
+		for _, iss := range board.Issues {
+			matched := string(iss.BodyNoteId) == noteID || (iss.AcceptanceNoteId != nil && string(*iss.AcceptanceNoteId) == noteID) ||
+				(noteID != "" && strings.Contains(iss.Description, noteID)) || (noteTitle != "" && len([]rune(noteTitle)) >= 4 && strings.Contains(iss.Description, noteTitle))
+			if matched {
+				add(noteBacklinkItem{Kind: noteBacklinkIssue, ID: string(iss.Id), Number: iss.Number, Title: iss.Title, Status: iss.Status})
+			}
+		}
+	}
+	if sess := currentSessionsSlice(s); sess != nil {
+		for _, se := range sess.Sessions {
+			if (noteID != "" && strings.Contains(se.Brief, noteID)) || (noteTitle != "" && len([]rune(noteTitle)) >= 4 && strings.Contains(se.Brief, noteTitle)) {
+				add(noteBacklinkItem{Kind: noteBacklinkSession, ID: string(se.Id), Title: se.Name})
+			}
+		}
+	}
+	return out
+}
+
+func (st *Page) navigateToNoteBacklink(s *state.App, item noteBacklinkItem) {
+	if st.backlinksSig != nil {
+		st.backlinksSig.Set(false)
+	}
+	if item.Kind == noteBacklinkNote {
+		var target *noteEntry
+		for i := range st.Entries {
+			if st.Entries[i].ID == item.ID {
+				cp := st.Entries[i]
+				target = &cp
+				break
+			}
+		}
+		if target != nil {
+			st.selectAndLoadNoteRPC(s, *target)
+		}
+		return
+	}
+	if s == nil {
+		return
+	}
+	if item.Kind == noteBacklinkIssue {
+		s.OpenTarget(state.RouteBoard, item.ID)
+		return
+	}
+	s.OpenSession(item.ID)
+}
+
+func renderNotesBacklinksPill(p design.Palette, s *state.App, st *Page, links []noteBacklinkItem) {
+	issCount, sessCount := 0, 0
+	for _, ln := range links {
+		if ln.Kind == noteBacklinkIssue {
+			issCount++
+		} else {
+			sessCount++
+		}
+	}
+	var label string
+	if notesIsEn(s) {
+		switch {
+		case issCount > 0 && sessCount > 0:
+			label = fmt.Sprintf("Cited by %d issues, %d chats", issCount, sessCount)
+		case issCount > 0:
+			label = fmt.Sprintf("Cited by %d issues", issCount)
+		default:
+			label = fmt.Sprintf("Cited by %d chats", sessCount)
+		}
+	} else {
+		switch {
+		case issCount > 0 && sessCount > 0:
+			label = fmt.Sprintf("被 %d 个工单 · %d 个对话引用", issCount, sessCount)
+		case issCount > 0:
+			label = fmt.Sprintf("被 %d 个工单引用", issCount)
+		default:
+			label = fmt.Sprintf("被 %d 个对话引用", sessCount)
+		}
+	}
+	pillBtn := myui.ButtonBase().Label("notes-backlinks-pill").
+		Style(style.Direction(style.Horizontal), style.Height(24), style.PaddingX(8), style.Gap(5), style.Align(style.Center), style.Radius(design.DefaultRadii.MD), style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line), style.Hover(style.Background(p.Hover)), style.Cursor(style.CursorPointer), style.NoShrink(true)).
+		OnClick(func() {
+			if len(links) == 1 {
+				st.navigateToNoteBacklink(s, links[0])
+				return
+			}
+			next := !st.backlinksSig.Peek()
+			st.moreMenuSig.Set(false)
+			st.backlinksSig.Set(next)
+		}).
+		Children(func() {
+			design.Icon("link", 11.5, p.Accent)
+			design.Text(label, design.RoleCaption, p, style.TextColor(p.Ink), style.SingleLine(true))
+		})
+	endPlace := myui.Placement{Side: myui.SideBottom, Align: style.End}
+	design.Popover(pillBtn, st.backlinksSig, design.PopoverOptions{Width: 280, Placement: &endPlace}, func() {
+		renderNotesBacklinksPopoverItems(p, s, st, links)
+	}, p)
+}
+
+func renderNotesBacklinksPopoverItems(p design.Palette, s *state.App, st *Page, links []noteBacklinkItem) {
+	if len(links) == 0 {
+		return
+	}
+	myui.Column().Label("notes-backlinks-popover").Style(style.Width(style.Percent(100)), style.Padding(4), style.Gap(4)).Children(func() {
+		for i, ln := range links {
+			cur := ln
+			ic, pfx := "issues", "#"
+			if cur.Kind == noteBacklinkSession {
+				ic, pfx = "chat", ""
+			} else if cur.Number > 0 {
+				pfx = fmt.Sprintf("#%d ", cur.Number)
+			}
+			design.ActionButtonWithIcon(ic, pfx+design.TruncateRunes(cur.Title, 28), design.ButtonGhost, p).
+				Label(fmt.Sprintf("notes-backlink-item-%d", i)).
+				Style(style.Width(style.Percent(100)), style.Justify(style.Start)).
+				OnClick(func() {
+					st.backlinksSig.Set(false)
+					st.navigateToNoteBacklink(s, cur)
+				})
+		}
+	})
+}
+
+// --- #107: Dispatch Note Paragraph to Project Assistant + Share Card Studio ---
+
+func (st *Page) activeNoteExcerpt() string {
+	// Other note types can retain blocks from the previously opened document.
+	entry := st.selectedEntryLocked()
+	if entry.NoteType != protocol.NoteTypeDoc {
+		return ""
+	}
+	if len(st.DocBlocks) > 0 {
+		var parts []string
+		for _, b := range st.DocBlocks {
+			if t := strings.TrimSpace(docBlockPlainText(b)); t != "" {
+				parts = append(parts, t)
+			}
+		}
+		if len(parts) > 0 {
+			return strings.Join(parts, "\n\n")
+		}
+	}
+	if !st.ServerSynced && !st.LoadedCustomDoc && entry.ID == "note-arch" {
+		return strings.TrimSpace(st.currentMarkdownLocked())
+	}
+	return ""
+}
+
+func (st *Page) openNotesShareCardStudio(s *state.App, noteTitle, text string) {
+	if s == nil {
+		return
+	}
+	body := strings.TrimSpace(text)
+	if body == "" {
+		body = strings.TrimSpace(noteTitle)
+	}
+	s.OpenShareCard(state.ShareCardRequest{
+		Text:        body,
+		SourceLabel: strings.TrimSpace(noteTitle),
+		AuthorLabel: "Notes",
+		Timestamp:   time.Now().Format("2006.01.02 15:04"),
+	})
+}
+
+func (st *Page) dispatchNoteParagraphToProjectAgent(s *state.App, noteTitle, paragraph string) string {
+	clean := strings.TrimSpace(paragraph)
+	if clean == "" {
+		return ""
+	}
+	prompt := fmt.Sprintf("请根据笔记「%s」中的以下需求段落执行：\n\n%s", noteTitle, clean)
+	if notesIsEn(s) {
+		prompt = fmt.Sprintf("Execute based on note \"%s\":\n\n%s", noteTitle, clean)
+	}
+	if s != nil {
+		s.NavigateFrom("/projects?draft=" + url.QueryEscape(prompt))
+	}
+	return prompt
+}
+
+func attachNotesBlockContextMenu(el myui.Element, s *state.App, st *Page, fallbackText string) {
+	if s == nil || st == nil {
+		return
+	}
+	el.ContextMenu(func(m *myui.Menu) {
+		m.EditItems()
+		m.Separator()
+		agentLbl := locales.ProjectBring()
+		m.Item(agentLbl).OnClick(func() {
+			txt := extractSelectedText(el)
+			if txt == "" {
+				txt = fallbackText
+			}
+			title := st.selectedEntryLocked().Title
+			st.dispatchNoteParagraphToProjectAgent(s, title, txt)
+		})
+		m.Item(shareMenuLabel(s)).OnClick(func() {
+			txt := extractSelectedText(el)
+			if txt == "" {
+				txt = fallbackText
+			}
+			title := st.selectedEntryLocked().Title
+			st.openNotesShareCardStudio(s, title, txt)
+		})
+	})
+}

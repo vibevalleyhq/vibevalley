@@ -11,7 +11,7 @@
 | 概念 | 农场里 | 桌面页面（`gui/pages/`） | 协议（`internal/protocol/`） | HTTP |
 |---|---|---|---|---|
 | Host | — | — | `internal/env`（`$VIBEVALLEY_HOME`，不进协议） | — |
-| 空间 | 3D Low-Poly 农场（`pages/farm/` + `gui/engine`） | `/projects` | `SpaceState`、6 路切片（`SliceKind`） | `/api/v1/slice/{name}`、`/api/v1/live` |
+| 空间 | 3D Low-Poly 农场（`pages/farm/` + `gui/engine`） | `/projects` | 6 路切片（`SliceKind` / `SliceBundle`） | `/api/v1/slice/{name}`、`/api/v1/live` |
 | 仓库 | 仓库院落 | `pages/projects/` | `RepoSummary`、`RepoActivity`、`RepoLanguages` | `/api/v1/repo/…` |
 | 主助手 | 田头的助手 | `pages/channels/` / `pages/agents/` | `SessionsSlice`（`role: "orchestrator"`） | `/api/v1/channel/message/send` |
 | 队友、技能 | 小动物、技能书 | `pages/agents/` / `pages/settings/` | `Agent`、`AgentTemplate`、`Skill` | `/api/v1/agent/…`、`/api/v1/skill/…` |
@@ -25,22 +25,22 @@
 
 ## 服务端以下
 
-服务、存储和 `pkg/oar` 的对照；服务端模块在 `internal/server/`，持久化统一经 `internal/store/`，完整存盘见 [架构](../architecture.md#存了什么)。
+服务、存储和 `pkg/oar` 的对照；服务端组合根与扁平 CRUD 位于 `internal/server/`，深域引擎位于 `internal/{agent,note/engine,media,connector,setting}/`，持久化统一经 `internal/store/`，完整存盘见 [架构](../architecture.md#存了什么)。
 
-| 概念 | 服务端（`internal/server/`） | 存储（`internal/store/`） | `pkg/oar` |
+| 概念 | 服务端 / 深域引擎 | 存储（`internal/store/`） | `pkg/oar` |
 |---|---|---|---|
-| Host、空间 | `app.go` + `services.go` | `$VIBEVALLEY_HOME`、`$VIBEVALLEY_WORK_ROOT` | — |
-| 仓库 | `svc/repo/` + `svc/project/` | Space 的 `repos/` 与工单 `worktrees/` | 会话的 `cwd` |
-| 主助手 | `svc/agent/` + `mcp_gateway.go` | `server.db` + `agent/<id>/` | 运行在 `pkg/agent` Vivian 循环（[Vivian](../subsystems/vivian.md)） |
-| 档案、技能 | `svc/agent/` + `internal/agent/profile/` | `server.db`、`assets/server/agent/templates/` | — |
-| 环境 | `svc/agent/` + `runtimebridge/` | `settings.json` / `config.json` | `Runtime`、`Registry` |
-| 工单、父子工单 | `svc/issue/` + `orchestration.go` | `server.db`（`issue*`） | — |
-| 执行会话、一轮 | `runtimebridge/live_sessions.go` + `orchestration.go` | `server.db`（`session*`、`session_inbox`、`session_event`） | 一个执行会话对应一个 oar `Session`，一轮对应一个 turn |
-| 频道、附件 | `svc/channel/` + `storage/` | `server.db`（`channel*`、`attachment`） | 异步投递为会话输入 |
-| Note（笔记） | `svc/note/` + `internal/note/` | `server.db`（`note*`）与 `<storage>/note/` | — |
-| 记忆 | `svc/agent/` + `internal/agent/memory/` | `server.db`（`memory`） | — |
-| 定时任务 | `svc/cron/` + `internal/core/` | `server.db`（`cron`） | — |
-| PR 与分支发布 | `svc/issue/` + `svc/repo/` | `server.db`（`pull`） | — |
+| Host、空间 | `internal/server/{app,services}.go` | `$VIBEVALLEY_HOME`、`$VIBEVALLEY_WORK_ROOT` | — |
+| 仓库 | `internal/server/domain_{repo,project}.go` | Space 的 `repos/` 与工单 `worktrees/` | 会话的 `cwd` |
+| 主助手 | `internal/agent/` + `internal/server/mcp_gateway.go` | `server.db` + `agent/<id>/` | 运行在 `pkg/agent` Vivian 循环（[Vivian](../subsystems/vivian.md)） |
+| 档案、技能 | `internal/agent/` | `server.db`、`assets/server/agent/templates/` | — |
+| 环境 | `internal/agent/`（`RuntimePort`） | `settings.json` / `config.json` | `Runtime`、`Registry` |
+| 工单、父子工单 | `internal/server/domain_issue*.go` + `orchestration.go` | `server.db`（`issue*`） | — |
+| 执行会话、一轮 | `internal/agent/` + `internal/server/orchestration.go` | `server.db`（`session*`、`session_inbox`、`session_event`） | 一个执行会话对应一个 oar `Session`，一轮对应一个 turn |
+| 频道、附件 | `internal/server/domain_channel*.go` + `internal/media/storage/` | `server.db`（`channel*`、`attachment`） | 异步投递为会话输入 |
+| Note（笔记） | `internal/note/engine/` + `internal/note/` | `server.db`（`note*`）与 `<storage>/note/` | — |
+| 记忆 | `internal/agent/` | `server.db`（`memory`） | — |
+| 定时任务 | `internal/server/domain_cron.go` + `internal/core/` | `server.db`（`cron`） | — |
+| PR 与分支发布 | `internal/server/domain_{issue,repo}.go` | `server.db`（`pull`） | — |
 
 ## oar 那一层
 

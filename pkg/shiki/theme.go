@@ -154,11 +154,6 @@ type Theme struct {
 	style       *chroma.Style
 }
 
-// Style returns the underlying chroma.Style.
-func (t *Theme) Style() *chroma.Style {
-	return t.style
-}
-
 // ResolveTokenStyle resolves the color, optional background, and FontStyle for a chroma.TokenType.
 func (t *Theme) ResolveTokenStyle(ct chroma.TokenType) (fg RGBA, hasFg bool, bg RGBA, hasBg bool, fs FontStyle) {
 	if t == nil || t.style == nil {

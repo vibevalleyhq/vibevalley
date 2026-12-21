@@ -15,9 +15,9 @@ import (
 	"strings"
 	"time"
 
+	"vibevalley.dev/vibevalley/internal/media/storage"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/server/feed"
-	"vibevalley.dev/vibevalley/internal/server/storage"
 	"vibevalley.dev/vibevalley/pkg/core"
 )
 
@@ -249,19 +249,19 @@ func evaluatePolicy(ctx CallerContext, action GatewayAction) string {
 
 func checkEndpointPolicy(ctx CallerContext, op string, can []protocol.Caller) string {
 	if ctx.Principal.Kind == PrincipalPublicAuth {
-		if isPublicAuthOp(op) {
+		if isPublicAuthOp(op) || op == protocol.OpServerHealthGet.Op() {
 			return ""
 		}
-		return op + " requires authentication"
+		return fmt.Sprintf("%s requires authentication", op)
 	}
 	if ctx.Principal.Kind == PrincipalLocalAnonymous {
-		if op == "server.health.get" {
+		if op == protocol.OpServerHealthGet.Op() {
 			return ""
 		}
-		return op + " requires a local authentication token"
+		return fmt.Sprintf("%s requires a local authentication token", op)
 	}
 	if ctx.Principal.Kind == PrincipalTeamUser && isAdminOnlyOp(op) && !ctx.EffectiveRole().IsAdmin() {
-		return op + " requires team admin or owner role"
+		return fmt.Sprintf("%s requires team admin or owner role", op)
 	}
 	if ctx.Caller != protocol.CallerUser && !slices.Contains(can, ctx.Caller) {
 		return fmt.Sprintf("%s is not for the %s", op, ctx.Caller)
@@ -271,10 +271,10 @@ func checkEndpointPolicy(ctx CallerContext, op string, can []protocol.Caller) st
 	}
 	switch ctx.Principal.Kind {
 	case PrincipalRemotePairing:
-		if op == "remote.pair.exchange" {
+		if op == protocol.OpRemotePairExchange.Op() {
 			return ""
 		}
-		return op + " requires an authenticated remote device"
+		return fmt.Sprintf("%s requires an authenticated remote device", op)
 	case PrincipalRemoteDevice:
 		scope, ok := ParseRemoteScope(ctx.Principal.Scope)
 		if !ok {
@@ -285,7 +285,7 @@ func checkEndpointPolicy(ctx CallerContext, op string, can []protocol.Caller) st
 			return ""
 		case RemoteScopeMachine:
 			switch op {
-			case "remote.whoami", "remote.device.rotate", "server.health.get":
+			case protocol.OpRemoteWhoami.Op(), protocol.OpRemoteDeviceRotate.Op(), protocol.OpServerHealthGet.Op():
 				return ""
 			default:
 				return fmt.Sprintf("remote scope `%s` does not permit %s", ctx.Principal.Scope, op)
@@ -294,7 +294,7 @@ func checkEndpointPolicy(ctx CallerContext, op string, can []protocol.Caller) st
 			return fmt.Sprintf("unknown remote scope `%s` for %s", ctx.Principal.Scope, op)
 		}
 	default:
-		return "invalid remote principal for " + op
+		return fmt.Sprintf("invalid remote principal for %s", op)
 	}
 }
 
@@ -317,7 +317,7 @@ func checkSubscribePolicy(ctx CallerContext, name string, can []protocol.Caller)
 		return fmt.Sprintf("%s is not for the %s", name, ctx.Caller)
 	}
 	if !hasClientScope(ctx) {
-		return "remote scope does not permit subscription " + name
+		return fmt.Sprintf("remote scope does not permit subscription %s", name)
 	}
 	return ""
 }
@@ -340,13 +340,18 @@ type LiveEvent struct {
 	Data  json.RawMessage `json:"data,omitempty"`
 }
 
-// Server holds the narrow in-process dispatch callbacks served by gateway transports and InProcBridge.
-type Server struct {
-	Call              func(ctx context.Context, caller CallerContext, op string, payload json.RawMessage) protocol.Envelope
-	Feed              func() *feed.StateFeed
-	Subscribe         func(ctx context.Context, caller CallerContext, name string, payload json.RawMessage) (<-chan LiveEvent, func(), *protocol.ApiError)
-	CallDirect        func(ctx context.Context, caller CallerContext, op string, req any) (resp any, apiErr *protocol.ApiError, handled bool)
-	UserSliceSnapshot func(ctx context.Context, caller CallerContext, kind protocol.SliceKind) (feed.RawSliceSnapshot, bool)
+// Server is the narrow in-process contract served by gateway transports and InProcBridge.
+type Server interface {
+	Call(ctx context.Context, caller CallerContext, op string, payload json.RawMessage) protocol.Envelope
+	Feed() *feed.StateFeed
+	Subscribe(ctx context.Context, caller CallerContext, name string, payload json.RawMessage) (<-chan LiveEvent, func(), *protocol.ApiError)
+}
+
+// DirectCallServer is an optional fast-path interface implemented by in-process routers
+// to execute typed RPC calls without JSON marshal/unmarshal round-trips.
+// When handled is false, callers fall back to the standard JSON Server.Call path.
+type DirectCallServer interface {
+	CallDirect(ctx context.Context, caller CallerContext, op string, req any) (resp any, apiErr *protocol.ApiError, handled bool)
 }
 
 // McpReply is the HTTP response returned by an MCP door handler.
@@ -375,21 +380,13 @@ type RemoteAuth interface {
 	VerifyMediaSignature(path string, expMS int64, sig string) bool
 }
 
-// MediaFile represents an openable binary resource streamed with HTTP Range support.
-type MediaFile struct {
-	ContentType string
-	Size        int64
-	ModTime     time.Time
-	Open        func() (io.ReadSeekCloser, error)
-}
-
 // MediaPort serves attachment, note cover/export, and media input binary HTTP routes.
-type MediaPort struct {
-	OpenAttachment   func(ctx context.Context, id string) (*MediaFile, *protocol.ApiError)
-	OpenNoteCover    func(ctx context.Context, id string) (*MediaFile, *protocol.ApiError)
-	ExportNoteHTML   func(ctx context.Context, id string) (string, *protocol.ApiError)
-	OpenMediaInput   func(ctx context.Context, id string) (*MediaFile, *protocol.ApiError)
-	UploadMediaInput func(ctx context.Context, id string, contentType string, r io.Reader) (json.RawMessage, *protocol.ApiError)
+type MediaPort interface {
+	OpenAttachment(ctx context.Context, id string) (*storage.MediaFile, *protocol.ApiError)
+	OpenNoteCover(ctx context.Context, id string) (*storage.MediaFile, *protocol.ApiError)
+	ExportNoteHTML(ctx context.Context, id string) (string, *protocol.ApiError)
+	OpenMediaInput(ctx context.Context, id string) (*storage.MediaFile, *protocol.ApiError)
+	UploadMediaInput(ctx context.Context, id string, contentType string, r io.Reader) (json.RawMessage, *protocol.ApiError)
 }
 
 // GatewayPorts aggregates non-RPC HTTP ports attached to the gateway listener.
@@ -397,7 +394,7 @@ type GatewayPorts struct {
 	MCP        McpDoor
 	RemoteAuth RemoteAuth
 	UserAuth   UserAuth
-	Media      *MediaPort
+	Media      MediaPort
 	Storage    storage.Backend
 	MachineWS  http.Handler
 }
@@ -408,10 +405,10 @@ type GatewayMeta struct {
 	Observer  InvokeObserver
 }
 
-// NormalizePayload normalizes an RPC input payload according to spec.Input:
+// NormalizePayload normalizes an RPC input payload according to spec.NoInput:
 // void inputs become JSON null; non-void empty/null inputs become {}.
 func NormalizePayload(spec protocol.Endpoint, payload json.RawMessage) json.RawMessage {
-	if spec.Input == "" {
+	if spec.NoInput {
 		return json.RawMessage("null")
 	}
 	trimmed := bytes.TrimSpace(payload)
@@ -426,7 +423,7 @@ func FinishOutcome(spec protocol.Endpoint, raw json.RawMessage, apiErr *protocol
 	if apiErr != nil {
 		return protocol.EnvelopeFailure(apiErr)
 	}
-	if spec.Result == "" {
+	if spec.NoOutput {
 		return protocol.EnvelopeVoid()
 	}
 	return protocol.EnvelopeRawOK(raw)
@@ -454,7 +451,7 @@ func EncodeResult(v any) (json.RawMessage, *protocol.ApiError) {
 //  1. Trace ID normalization & context binding.
 //  2. InvokeObserver callbacks for non-debug.* ops.
 //  3. FaultGate latency injection for non-debug.* ops.
-//  4. Standard/native endpoint resolution, RBAC CheckCan, payload normalization, and dispatch.
+//  4. Unified endpoint resolution, RBAC CheckCan, payload normalization, and dispatch.
 func RunRPC(
 	ctx context.Context,
 	meta *GatewayMeta,
@@ -462,7 +459,6 @@ func RunRPC(
 	op string,
 	payload json.RawMessage,
 	dispatchEp func(context.Context, CallerContext, protocol.EndpointId, json.RawMessage) (json.RawMessage, *protocol.ApiError),
-	dispatchNative func(context.Context, CallerContext, protocol.NativeEndpointId, json.RawMessage) (json.RawMessage, *protocol.ApiError),
 ) protocol.Envelope {
 	if ctx == nil {
 		ctx = context.Background()
@@ -483,7 +479,7 @@ func RunRPC(
 		obs.OnCallStart(caller, op, payload)
 	}
 
-	env := executeRPCInner(ctx, meta, isDebug, caller, op, payload, dispatchEp, dispatchNative)
+	env := executeRPCInner(ctx, meta, isDebug, caller, op, payload, dispatchEp)
 	env = env.WithTraceID(trimmedTrace)
 
 	elapsedUS := uint64(max(int64(0), time.Since(started).Microseconds()))
@@ -515,7 +511,6 @@ func executeRPCInner(
 	op string,
 	payload json.RawMessage,
 	dispatchEp func(context.Context, CallerContext, protocol.EndpointId, json.RawMessage) (json.RawMessage, *protocol.ApiError),
-	dispatchNative func(context.Context, CallerContext, protocol.NativeEndpointId, json.RawMessage) (json.RawMessage, *protocol.ApiError),
 ) protocol.Envelope {
 	if !isDebug && meta != nil && meta.FaultGate != nil {
 		if delayMS := meta.FaultGate.DelayMS(op); delayMS > 0 {
@@ -536,24 +531,11 @@ func executeRPCInner(
 		}
 		norm := NormalizePayload(spec, payload)
 		if dispatchEp == nil {
-			return protocol.EnvelopeFailure(protocol.NewApiError(protocol.BizCodeServiceUnavailable, "no handler for "+op))
+			return protocol.EnvelopeFailure(protocol.NewApiError(protocol.BizCodeServiceUnavailable, fmt.Sprintf("no handler for %s", op)))
 		}
 		raw, apiErr := dispatchEp(ctx, caller, epID, norm)
 		return FinishOutcome(spec, raw, apiErr)
 	}
 
-	if nativeID, ok := protocol.NativeEndpointIdFromOp(op); ok {
-		spec := nativeID.Spec()
-		if denied := CheckCan(caller, op, spec.Can); denied != nil {
-			return *denied
-		}
-		norm := NormalizePayload(spec, payload)
-		if dispatchNative == nil {
-			return protocol.EnvelopeFailure(protocol.NewApiError(protocol.BizCodeServiceUnavailable, "no native handler for "+op))
-		}
-		raw, apiErr := dispatchNative(ctx, caller, nativeID, norm)
-		return FinishOutcome(spec, raw, apiErr)
-	}
-
-	return protocol.EnvelopeFailure(protocol.NewApiError(protocol.BizCodeRouteNotFound, "no endpoint "+op))
+	return protocol.EnvelopeFailure(protocol.NewApiError(protocol.BizCodeRouteNotFound, fmt.Sprintf("no endpoint %s", op)))
 }

@@ -8,15 +8,14 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/components/chat"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
-	"vibevalley.dev/vibevalley/gui/widgets"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 
 	"vibevalley.dev/vibevalley/locales"
 )
 
 // Render mounts the persistent 3-pane Projects + Chat workspace route inside s.
-func (pg *Page) Render(s *shell.Shell) {
+func (pg *Page) Render(s *state.App) {
 	if pg == nil || s == nil {
 		return
 	}
@@ -41,22 +40,25 @@ func (pg *Page) Render(s *shell.Shell) {
 	})
 	myui.OnCleanup(func() { s.Env.Layers.Remove("project-drawer") })
 
-	myui.Watch(s.SessionsSeq.Get, func(_, _ int64) {
-		pg.scheduleBootstrap(s)
-		pg.scheduleRuntimesSync(s, false)
-	})
+	pg.mountStampWatchers(s, winCtx)
+
+	if s.Store != nil && s.Store.Sessions != nil {
+		sessSeq := s.Store.Sessions.Select(func(sl *protocol.SessionsSlice) int64 { return sl.Seq })
+		myui.Watch(sessSeq.Get, func(_, _ int64) {
+			postProjectEffect(winCtx, func() {
+				pg.scheduleBootstrap(s)
+				pg.scheduleRuntimesSync(s, false)
+			})
+		})
+	}
 
 	syncAndHydrate := func() *RepoEntry {
-		shell.TrackSeqSig(s.SessionsSeq)
-		shell.TrackSeqSig(s.BoardSeq)
-		s.TrackRev()
-		if pg.domains != nil && pg.domains.NavRev != nil {
-			_ = pg.domains.NavRev.Get()
+		s.TrackSlices(protocol.SliceMaskSessions | protocol.SliceMaskBoard | protocol.SliceMaskOps)
+		if pg.domains != nil {
+			state.TrackLocal(pg.domains.NavRev)
 		}
-		pg.mu.Lock()
 		pendingDiff := pg.syncReposFromBridgeLocked(s)
 		activeRepo := pg.activeRepoLocked()
-		pg.mu.Unlock()
 		pg.applyPendingDiffLoad(pendingDiff)
 		pg.focusWorkspaceRepo(s, activeRepo)
 		return activeRepo
@@ -79,9 +81,7 @@ func (pg *Page) Render(s *shell.Shell) {
 							_ = pg.domains.RightPaneOpen.Get()
 						}
 					}
-					pg.mu.Lock()
-					rightPaneOpen := pg.RightPaneOpen
-					pg.mu.Unlock()
+					rightPaneOpen := pg.rightPaneOpen()
 					if narrow() {
 						rightPaneOpen = drawer.Get()
 					}
@@ -124,7 +124,7 @@ func (pg *Page) Render(s *shell.Shell) {
 			renderRightHubPane(p, s, pg, false)
 		},
 	})
-	widgets.Drawer(p, s.Env.Layers, drawer, widgets.DrawerOptions{
+	design.Drawer(p, s.Env.Layers, drawer, design.DrawerOptions{
 		ID: "project-drawer", Title: locales.ProjectTools(), CloseLabel: locales.CommonClose(),
 		Body: func() { renderRightHubPane(p, s, pg, true) },
 	}).Style(style.Position(style.Absolute), style.Left(0), style.Right(0), style.Top(0), style.Bottom(0), style.ZIndex(1050), style.Dynamic(func() style.Attr {
@@ -133,7 +133,6 @@ func (pg *Page) Render(s *shell.Shell) {
 		}
 		return style.Width(0)
 	}))
-	renderProjectsSessionSwitcher(p, s, pg)
 
 }
 
@@ -169,7 +168,7 @@ func resolveSessionDiffBranch(sessCwd, primaryBranch string, worktrees []Worktre
 
 func renderProjectsTopBar(
 	p design.Palette,
-	s *shell.Shell,
+	s *state.App,
 	pg *Page,
 	activeRepo *RepoEntry,
 	sidebarVisible bool,
@@ -177,14 +176,12 @@ func renderProjectsTopBar(
 ) {
 	sessionTitle := locales.ProjectsProjects()
 	if activeRepo != nil {
-		pg.mu.Lock()
 		sessionTitle = activeRepo.Name
 		if sess := activeRepo.Layout.ActiveSessionPtr(); sess != nil && sess.Title != nil && *sess.Title != "" {
 			if activeRepo.Name != *sess.Title {
 				sessionTitle = activeRepo.Name + " / " + *sess.Title
 			}
 		}
-		pg.mu.Unlock()
 	}
 
 	// Clean 44px Center Session Header: title on left, right-panel toggle on right.
@@ -209,9 +206,7 @@ func renderProjectsTopBar(
 					design.IconToggleButton("sidebar", 14, locales.ProjectsShowSidebar(), false, p).
 						Label("expand-left-sidebar").
 						OnClick(func() {
-							pg.mu.Lock()
-							pg.SidebarVisible = true
-							pg.mu.Unlock()
+							pg.setSidebarVisible(true)
 							pg.bumpDomains(s, DomainNav)
 						})
 				}
@@ -225,14 +220,10 @@ func renderProjectsTopBar(
 						compact := design.WindowWidthOf(myui.Current()) < 1100
 						if compact {
 							drawer.Set(true)
-						}
-						pg.mu.Lock()
-						if compact {
-							pg.RightPaneOpen = true
+							pg.setRightPaneOpen(true)
 						} else {
-							pg.RightPaneOpen = !pg.RightPaneOpen
+							pg.setRightPaneOpen(!pg.rightPaneOpen())
 						}
-						pg.mu.Unlock()
 						pg.focusWorkspaceRepo(s, activeRepo)
 						pg.bumpDomains(s, DomainRightHub)
 					})
@@ -240,7 +231,7 @@ func renderProjectsTopBar(
 		})
 }
 
-func renderProjectSessionPane(p design.Palette, s *shell.Shell, pg *Page) {
+func renderProjectSessionPane(p design.Palette, s *state.App, pg *Page) {
 	sessionDropOver := myui.NewSignal(false)
 	zh := s != nil && s.Locale == protocol.LocaleZh
 	paneCol := myui.Column().
@@ -252,15 +243,13 @@ func renderProjectSessionPane(p design.Palette, s *shell.Shell, pg *Page) {
 		Children(func() {
 			// Real ChatPane.tsx has NO sub-toolbar above ChatFeed — feed sits directly under the primary tab strip.
 			myui.Dynamic(func() {
-				if s != nil && s.Rev != nil {
-					_ = s.Rev.Get()
-				}
-				if pg.domains != nil && pg.domains.FeedRev != nil {
-					_ = pg.domains.FeedRev.Get()
+				s.TrackSlices(protocol.SliceMaskSessions)
+				if pg.domains != nil {
+					state.TrackLocal(pg.domains.FeedRev)
 				}
 				snap := pg.snapshotSessionPane(s)
 				if snap.Notice == locales.ProjectSessionNotOpened() {
-					design.NoticeStrip("warn", snap.Notice, locales.CommonDismiss(), design.TagToneWait, func() { pg.mu.Lock(); pg.SessionStatusNotice = ""; pg.mu.Unlock(); pg.markViewDirty(s) }, p)
+					design.NoticeStrip("warn", snap.Notice, locales.CommonDismiss(), design.TagToneWait, func() { pg.SessionStatusNotice = ""; pg.bump(s) }, p)
 				}
 				// Optional collapsible multi-agent SwarmPanel
 				if snap.SwarmOpen && snap.Swarm != nil {
@@ -268,7 +257,9 @@ func renderProjectSessionPane(p design.Palette, s *shell.Shell, pg *Page) {
 				}
 			})
 
-			// Feed Viewport (persistent ScrollView) + Absolute Top-Right FloatingTaskHud
+			// Full-bleed Feed Viewport with Floating Bottom Composer Dock overlay
+			// (transparent surround so messages glide cleanly behind the elevated composer card).
+			ux := chatUXFor(pg)
 			myui.Box().
 				Label("chat-feed-viewport").
 				Style(
@@ -282,49 +273,59 @@ func renderProjectSessionPane(p design.Palette, s *shell.Shell, pg *Page) {
 					ChatFeed(p, s, pg)
 
 					myui.Dynamic(func() {
-						if s != nil && s.Rev != nil {
-							_ = s.Rev.Get()
-						}
+						s.TrackSlices(protocol.SliceMaskSessions | protocol.SliceMaskBoard)
 						if pg.domains != nil {
-							if pg.domains.FeedRev != nil {
-								_ = pg.domains.FeedRev.Get()
-							}
-							if pg.domains.ComposerRev != nil {
-								_ = pg.domains.ComposerRev.Get()
-							}
+							state.TrackLocal(pg.domains.FeedRev, pg.domains.ComposerRev)
 						}
 						snap := pg.snapshotSessionPane(s)
 						FloatingTaskHud(p, s, pg, snap.ComposerOpts)
 					})
 
 					chat.SessionDropOverlay(p, sessionDropOver.Get, zh)
-				})
 
-			renderChatContextTelemetryDock(p, s, pg)
-			renderSessionCrewDock(p, s, pg)
-			ChatPromptDock(p, s, pg)
-			ChatComposer(p, s, pg)
+					dockCol := myui.Column().
+						Label("projects-floating-composer-dock").
+						PassThrough(true).
+						Style(
+							style.Position(style.Absolute),
+							style.Left(0),
+							style.Right(0),
+							style.Bottom(0),
+							style.ZIndex(45),
+							style.Width(style.Percent(100)),
+						)
+					dockSize := dockCol.Size()
+					myui.Watch(dockSize.Get, func(sz, _ myui.Size) {
+						if sz.Height > 0 {
+							want := sz.Height + 12
+							if cur := ux.composerReserveSig.Peek(); cur < want-1 || cur > want+1 {
+								ux.composerReserveSig.Set(want)
+							}
+						}
+					})
+					dockCol.Children(func() {
+						renderChatContextTelemetryDock(p, s, pg)
+						renderSessionCrewDock(p, s, pg)
+						ChatPromptDock(p, s, pg)
+						ChatComposer(p, s, pg)
+					})
+				})
 		})
 }
 
-func renderProjectsEmptyState(p design.Palette, s *shell.Shell, pg *Page) {
-	hg := design.NewHoverGroup()
-	emptyCol := hg.Attach(myui.Column().
+func renderProjectsEmptyState(p design.Palette, s *state.App, pg *Page) {
+	emptyCol := myui.Column().
 		Label("projects-empty-state").
 		Style(style.Grow(1), style.Width(style.Fill), style.Gap(12), style.Align(style.Center), style.Justify(style.Center), style.Padding(24)).
 		OnFileDrop(func(files []string) {
 			pg.handleEmptyStateDroppedPaths(s, files)
-		}))
+		})
 	emptyCol.Children(func() {
 		if s.Disconnected() {
 			design.Text(locales.ProjectOffline(), design.RoleMuted, p)
 			return
 		}
-		hg.LayeredIcon("folder", 44, design.LayeredIconOptions{
-			Color:    p.Muted,
-			Variant:  design.LayeredSoft,
-			NoShadow: true,
-		})
+		design.Icon("folder", 24, p.Muted)
 		design.Text(locales.ProjectsNoProjectOpenYet(), design.RoleBody, p, style.TextColor(p.Muted))
 		design.ActionButton(locales.ProjectOpenFolder(), design.ButtonPrimary, p).
 			Key("open-local-project").OnClick(func() { pg.OpenLocalProject(s) })
@@ -340,13 +341,54 @@ func renderProjectsEmptyState(p design.Palette, s *shell.Shell, pg *Page) {
 			design.ActionButton(locales.ProjectsConfirmCreation(), design.ButtonPrimary, p).Label("projects-create-confirm").Disabled(func() bool { return strings.TrimSpace(pg.NewProjectNameInput.Get()) == "" }).OnClick(create)
 			myui.Dynamic(func() {
 				_ = pg.domains.ActiveSession.Get()
-				pg.mu.Lock()
-				err := pg.MountError
-				pg.mu.Unlock()
-				if err != "" {
+				if err := pg.MountError; err != "" {
 					design.Text(err, design.RoleMuted, p, style.TextColor(p.Berry))
 				}
 			})
 		}, p)
+	})
+}
+
+func postProjectEffect(winCtx *myui.Context, fn func()) {
+	if fn == nil {
+		return
+	}
+	if winCtx != nil {
+		winCtx.Post(fn)
+		return
+	}
+	fn()
+}
+
+func (pg *Page) mountStampWatchers(s *state.App, winCtx *myui.Context) {
+	if s == nil || s.Store == nil || s.Store.Stamps == nil {
+		return
+	}
+	projectsStamp := s.Store.Stamps.Select(func(d *protocol.DomainStamps) int64 { return d.Projects })
+	myui.Watch(projectsStamp.Get, func(cur, prev int64) {
+		if cur > 0 && cur != prev {
+			postProjectEffect(winCtx, func() {
+				pg.SyncedRepoKeys = ""
+				pg.bumpDomains(s, DomainNav)
+			})
+		}
+	})
+	reposStamp := s.Store.Stamps.Select(func(d *protocol.DomainStamps) int64 { return d.Repos })
+	myui.Watch(reposStamp.Get, func(cur, prev int64) {
+		if cur > 0 && cur != prev {
+			postProjectEffect(winCtx, func() { pg.refreshRepos(s) })
+		}
+	})
+	runtimesStamp := s.Store.Stamps.Select(func(d *protocol.DomainStamps) int64 { return d.Runtimes })
+	myui.Watch(runtimesStamp.Get, func(cur, prev int64) {
+		if cur > 0 && cur != prev {
+			postProjectEffect(winCtx, func() { pg.reloadRuntimesRPC(s) })
+		}
+	})
+	agentsStamp := s.Store.Stamps.Select(func(d *protocol.DomainStamps) int64 { return d.Agents })
+	myui.Watch(agentsStamp.Get, func(cur, prev int64) {
+		if cur > 0 && cur != prev {
+			postProjectEffect(winCtx, func() { pg.reloadAgentsRPC(s) })
+		}
 	})
 }

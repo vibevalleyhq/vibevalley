@@ -10,8 +10,8 @@ import (
 	"testing"
 
 	"vibevalley.dev/vibevalley/gui/components/chat"
-	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/host/workspace"
+	"vibevalley.dev/vibevalley/gui/state"
 )
 
 func makeSamplePNG(t *testing.T, w, h int) []byte {
@@ -38,39 +38,36 @@ func TestOpenImageInRightCompanionPaneFromTerminalAndMemoryAttachment(t *testing
 		t.Fatal(err)
 	}
 
-	s := shell.NewShell(nil, platform.NewHost(), true)
+	s := state.NewApp(nil, true)
 	pg := New()
 	repo := &RepoEntry{
 		ID:   "repo-img",
 		Name: "demo",
 		Path: repoDir,
 	}
-	pg.mu.Lock()
 	pg.Repos = []*RepoEntry{repo}
 	pg.ActiveRepoID = repo.ID
-	pg.RightPaneOpen = true
-	pg.ActiveRightTab = RightTabTerminal
-	pg.mu.Unlock()
+	pg.setRightPaneOpen(true)
+	pg.setActiveRightTab(RightTabTerminal)
 
 	// 1. Terminal link click (outside repo root) switches from Terminal tab to Files image viewer.
-	res, ok := shell.ResolveTerminalFileLink(termImg, repoDir, repoDir)
+	res, ok := workspace.ResolveTerminalFileLink(termImg, repoDir, repoDir)
 	if !ok || res.AbsPath != termImg {
 		t.Fatalf("ResolveTerminalFileLink(%q) = (%+v, %v)", termImg, res, ok)
 	}
 	pg.openFileInPrimarySource(s, repo, res.TargetWithLine())
 
-	pg.mu.Lock()
-	gotTab := pg.ActiveRightTab
-	gotActive := pg.ActiveOpenFile
-	gotOpen := pg.RightPaneOpen
+	ui := pg.activeUI()
+	gotTab := pg.ActiveRightTab()
+	gotActive := ui.ActiveOpenFile
+	gotOpen := pg.RightPaneOpen()
 	var curFile *RightOpenFile
-	for i := range pg.OpenFiles {
-		if pg.OpenFiles[i].Path == gotActive {
-			cp := pg.OpenFiles[i]
+	for i := range ui.OpenFiles {
+		if ui.OpenFiles[i].Path == gotActive {
+			cp := ui.OpenFiles[i]
 			curFile = &cp
 		}
 	}
-	pg.mu.Unlock()
 
 	if !gotOpen || gotTab != RightTabFiles {
 		t.Fatalf("expected right pane open on RightTabFiles, got open=%v tab=%v", gotOpen, gotTab)
@@ -81,9 +78,7 @@ func TestOpenImageInRightCompanionPaneFromTerminalAndMemoryAttachment(t *testing
 
 	// 2. Memory image attachment (user bubble thumbnail click) opens in the right companion pane.
 	pg.openMemoryImageInPrimarySource(s, repo, "att-42", "pasted.png", raw)
-	pg.mu.Lock()
-	memActive := pg.ActiveOpenFile
-	pg.mu.Unlock()
+	memActive := pg.activeUI().ActiveOpenFile
 	imgKey := AttachmentImageKey("att-42")
 	if memActive != imgKey.TabID() {
 		t.Fatalf("expected ActiveOpenFile=%s, got %q", imgKey.TabID(), memActive)

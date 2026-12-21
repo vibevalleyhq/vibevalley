@@ -33,14 +33,6 @@ func (c *GeminiClient) WithRetry(policy RetryPolicy) *GeminiClient {
 	return c
 }
 
-// WithHTTPClient overrides the HTTP client and returns c for chaining.
-func (c *GeminiClient) WithHTTPClient(client *http.Client) *GeminiClient {
-	if client != nil {
-		c.base.Client = client
-	}
-	return c
-}
-
 // Complete streams one completion from Gemini's streamGenerateContent?alt=sse endpoint.
 func (c *GeminiClient) Complete(ctx context.Context, req *ChatRequest, on func(Delta)) (*Completion, error) {
 	if ctx == nil {

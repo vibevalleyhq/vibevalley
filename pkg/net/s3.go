@@ -369,14 +369,6 @@ func (c *S3Client) WithClock(clk core.Clock) *S3Client {
 	return c
 }
 
-// WithHTTPClient overrides the underlying *http.Client.
-func (c *S3Client) WithHTTPClient(hc *http.Client) *S3Client {
-	if hc != nil {
-		c.httpClient = hc
-	}
-	return c
-}
-
 func normalizeS3Key(key string) (string, error) {
 	trimmed := strings.Trim(strings.TrimSpace(key), "/")
 	if trimmed == "" || strings.Contains(trimmed, "..") {
@@ -401,7 +393,8 @@ func (c *S3Client) sendSigned(ctx context.Context, method, canonicalURI string, 
 	fullURL := c.endpoint.fullURL(canonicalURI, params)
 
 	return core.RunWithRetry(ctx, c.retryPolicy, func(err error) core.RetryDecision {
-		if he, ok := errors.AsType[*HTTPError](err); ok && he.Retryable {
+		var he *HTTPError
+		if errors.As(err, &he) && he.Retryable {
 			return core.RetryAfter(he.RetryAfter)
 		}
 		return core.StopRetry()
@@ -437,7 +430,7 @@ func (c *S3Client) sendSigned(ctx context.Context, method, canonicalURI string, 
 		if err != nil {
 			return nil, &HTTPError{Kind: HTTPErrTransport, Retryable: true, Cause: err}
 		}
-		if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusInternalServerError || resp.StatusCode == http.StatusBadGateway || resp.StatusCode == http.StatusServiceUnavailable || resp.StatusCode == http.StatusGatewayTimeout {
+		if resp.StatusCode == 429 || resp.StatusCode == 500 || resp.StatusCode == 502 || resp.StatusCode == 503 || resp.StatusCode == 504 {
 			_, _ = io.Copy(io.Discard, resp.Body)
 			_ = resp.Body.Close()
 			return nil, &HTTPError{Kind: HTTPErrStatus, Status: resp.StatusCode, Retryable: true}

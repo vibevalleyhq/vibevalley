@@ -46,7 +46,7 @@ func TestStreamingSpeechAdmissionFailureAndConcurrentSameIDSlotOwnership(t *test
 	host := NewFakeMediaHost(dir, clock, httpFetcher, nil)
 	host.BindScene(protocol.ProviderSceneSpeech, "moss", 1, "moss-tts-2.0-flash-preview", "sk-stream")
 
-	engine, err := OpenWithHost(ctx, host, host)
+	engine, err := OpenWithHost(ctx, host)
 	if err != nil {
 		t.Fatalf("OpenWithHost: %v", err)
 	}
@@ -224,7 +224,7 @@ func TestTransientDownloadSingleRetryAndLateCancelResultDiscarded(t *testing.T) 
 	host := NewFakeMediaHost(dir, clock, httpFetcher, dlFetcher)
 	host.BindScene(protocol.ProviderSceneImage, "moss", 1, "moss-image-base-1.0", "sk-retry")
 
-	engine, err := OpenWithHost(ctx, host, host)
+	engine, err := OpenWithHost(ctx, host)
 	if err != nil {
 		t.Fatalf("OpenWithHost: %v", err)
 	}
@@ -264,7 +264,7 @@ func TestTransientDownloadSingleRetryAndLateCancelResultDiscarded(t *testing.T) 
 			Body:    io.NopCloser(strings.NewReader(body)),
 		}, nil
 	})
-	engine2, err := OpenWithHost(ctx, host, host)
+	engine2, err := OpenWithHost(ctx, host)
 	if err != nil {
 		t.Fatalf("OpenWithHost 2: %v", err)
 	}

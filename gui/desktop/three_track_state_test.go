@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
@@ -13,9 +13,9 @@ func TestThreeTrackAllSevenWorkTrunksNeverPolluteShellRev(t *testing.T) {
 	wb, sh, stub := newSeededWorkbench(t)
 
 	var siblingSplitRenders atomic.Int32
-	sh.RenderSplitPane = func(s *shell.Shell) {
+	sh.RenderSplitPane = func(s *Shell) {
 		myui.Dynamic(func() {
-			_ = s.Rev.Get()
+			_ = s.Store.Rev.Get()
 			siblingSplitRenders.Add(1)
 		})
 	}
@@ -27,11 +27,11 @@ func TestThreeTrackAllSevenWorkTrunksNeverPolluteShellRev(t *testing.T) {
 
 	assertNoShellRevPollution := func(stage string, fn func()) {
 		t.Helper()
-		revBefore := sh.Rev.Peek()
+		revBefore := sh.Store.Rev.Peek()
 		splitBefore := siblingSplitRenders.Load()
 		fn()
 		tester.Frame()
-		if got := sh.Rev.Peek(); got != revBefore {
+		if got := sh.Store.Rev.Peek(); got != revBefore {
 			t.Fatalf("%s: page-local state mutation polluted Shell.Rev (%d -> %d)", stage, revBefore, got)
 		}
 		if got := siblingSplitRenders.Load(); got != splitBefore {
@@ -40,16 +40,16 @@ func TestThreeTrackAllSevenWorkTrunksNeverPolluteShellRev(t *testing.T) {
 	}
 
 	// 1. /inbox: Track 1 Filter signal & Track 2 keyboard J/K triage.
-	sh.Navigate(string(shell.RouteInbox))
+	sh.Navigate(string(state.RouteInbox))
 	tester.Frame()
 	assertNoShellRevPollution("inbox", func() {
 		wb.Inbox.Filter.Set("mentions")
-		_ = wb.Inbox.HandleKeyInput(sh, "j")
-		_ = wb.Inbox.HandleKeyInput(sh, "r")
+		_ = wb.Inbox.HandleKeyInput(sh.App, "j")
+		_ = wb.Inbox.HandleKeyInput(sh.App, "r")
 	})
 
 	// 2. /channels: Track 1 createOpenSig + channel tab/filter switches.
-	sh.Navigate(string(shell.RouteChannels))
+	sh.Navigate(string(state.RouteChannels))
 	tester.Frame()
 	assertNoShellRevPollution("channels", func() {
 		if err := tester.Click("channel-new-toggle"); err != nil {
@@ -61,21 +61,21 @@ func TestThreeTrackAllSevenWorkTrunksNeverPolluteShellRev(t *testing.T) {
 	})
 
 	// 3. /board: Track 1 create bar + Track 2 Kanban drag FSM transitions.
-	sh.Navigate(string(shell.RouteBoard))
+	sh.Navigate(string(state.RouteBoard))
 	tester.Frame()
 	assertNoShellRevPollution("board", func() {
-		_ = wb.Board.HandleBoardKeyInput(sh, "c")
+		_ = wb.Board.HandleBoardKeyInput(sh.App, "c")
 		if !wb.Board.CreateOpen() {
 			t.Fatal("expected Board CreateOpen()=true after 'c'")
 		}
-		_ = wb.Board.HandleBoardKeyInput(sh, "Escape")
-		wb.Board.BeginIssueDrag(sh, "iss-1", protocol.IssueStatusTodo)
-		wb.Board.HoverIssueDrag(sh, protocol.IssueStatusInProgress)
-		wb.Board.CancelIssueDrag(sh)
+		_ = wb.Board.HandleBoardKeyInput(sh.App, "Escape")
+		wb.Board.BeginIssueDrag(sh.App, "iss-1", protocol.IssueStatusTodo)
+		wb.Board.HoverIssueDrag(sh.App, protocol.IssueStatusInProgress)
+		wb.Board.CancelIssueDrag(sh.App)
 	})
 
 	// 4. /projects: Track 1 MountOpenSig, ModelMenuSig, TelemetryOpenSig.
-	sh.Navigate(string(shell.RouteProjects))
+	sh.Navigate(string(state.RouteProjects))
 	tester.Frame()
 	assertNoShellRevPollution("projects", func() {
 		wb.Projects.MountOpenSig.Set(true)
@@ -84,7 +84,7 @@ func TestThreeTrackAllSevenWorkTrunksNeverPolluteShellRev(t *testing.T) {
 	})
 
 	// 5. /notes: Single-source Track 1 popovers + Track 2 block/doc bumps.
-	sh.Navigate(string(shell.RouteNotes))
+	sh.Navigate(string(state.RouteNotes))
 	tester.Frame()
 	tester.Frame() // Apply the sidebar layout selected from the measured split width.
 	assertNoShellRevPollution("notes", func() {
@@ -96,11 +96,11 @@ func TestThreeTrackAllSevenWorkTrunksNeverPolluteShellRev(t *testing.T) {
 		if err := tester.Click("notes-new-note"); err != nil {
 			t.Fatalf("click notes-new-note: %v", err)
 		}
-		wb.Notes.BumpDoc(sh)
+		wb.Notes.BumpDoc(sh.App)
 	})
 
 	// 6. /farm: Track 3 retained 3D stage + Track 1 ShopOpen + Track 2 HUD presets.
-	sh.Navigate(string(shell.RouteFarm))
+	sh.Navigate(string(state.RouteFarm))
 	tester.Frame()
 	if _, ok := tester.Find("farm-view"); !ok {
 		t.Fatal("expected retained farm-view stage mounted")

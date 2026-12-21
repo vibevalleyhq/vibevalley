@@ -9,8 +9,8 @@ import (
 	"sync"
 	"testing"
 
-	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
@@ -49,7 +49,7 @@ func (st *stubProjectsTransport) SubscribeSlices(func(protocol.SliceMask, protoc
 	return func() {}
 }
 
-func newSeededProjectsHarness(t *testing.T) (*Page, *shell.Shell, *stubProjectsTransport) {
+func newSeededProjectsHarness(t *testing.T) (*Page, *state.App, *stubProjectsTransport) {
 	t.Helper()
 	stub := &stubProjectsTransport{
 		bundle: protocol.SliceBundle{
@@ -64,12 +64,14 @@ func newSeededProjectsHarness(t *testing.T) (*Page, *shell.Shell, *stubProjectsT
 	}
 	b.SetStatus(bridge.ConnReady, "")
 
-	s := shell.NewShell(b, platform.NewHost(), true)
+	s := state.NewApp(b, true)
+	b.SetOnWakeSlice(func(mask protocol.SliceMask) {
+		s.Store.SyncSignalsFromBridge(mask)
+	})
 	pg := New()
 	pg.BindShellWidths(s.SidebarWidthSig, s.RightPaneWidthSig)
-	s.ReactiveMainView = true
-	s.RenderMainView = func(sh *shell.Shell) {
-		pg.Render(sh)
+	s.RouteView = func(*myui.Route) {
+		pg.Render(s)
 	}
 	t.Cleanup(func() {
 		pg.Close()

@@ -137,35 +137,3 @@ func ReapProcessGroup(ctx context.Context, cmd *exec.Cmd, waitDone <-chan *os.Pr
 	signalProcessGroupKill(pid)
 	return <-waitDone
 }
-
-// ReapOrphanProcessGroup terminates a surviving orphan process group left by a crashed server.
-// Returns true if the process group was alive when checked.
-func ReapOrphanProcessGroup(ctx context.Context, pgid uint32, grace time.Duration) bool {
-	if pgid == 0 || int(pgid) == os.Getpid() {
-		return false
-	}
-	pid := int(pgid)
-	if !processGroupAlive(pid) {
-		return false
-	}
-	signalProcessGroupTerm(pid)
-	deadline := time.Now().Add(grace)
-	for {
-		if !processGroupAlive(pid) {
-			return true
-		}
-		rem := time.Until(deadline)
-		if rem <= 0 {
-			break
-		}
-		step := min(rem, 50*time.Millisecond)
-		select {
-		case <-ctx.Done():
-			signalProcessGroupKill(pid)
-			return true
-		case <-time.After(step):
-		}
-	}
-	signalProcessGroupKill(pid)
-	return true
-}

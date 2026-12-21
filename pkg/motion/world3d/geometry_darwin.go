@@ -256,10 +256,9 @@ func s3dSphere(radius float64, ws, hs int) s3dGeoData {
 		row := make([]int, ws+1)
 		v := float64(iy) / float64(hs)
 		uOff := 0.0
-		switch iy {
-		case 0:
+		if iy == 0 {
 			uOff = 0.5 / float64(ws)
-		case hs:
+		} else if iy == hs {
 			uOff = -0.5 / float64(ws)
 		}
 		for ix := 0; ix <= ws; ix++ {
@@ -542,3 +541,4 @@ func s3dTube(rawPts []float64, closed bool, tSegs int, radius float64, rSegs int
 	}
 	return s3dFromF64(p, n, uv, idx)
 }
+

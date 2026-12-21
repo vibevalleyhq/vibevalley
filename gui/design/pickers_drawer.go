@@ -1,0 +1,519 @@
+package design
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo/style"
+	myui "github.com/egoist/mygo/ui"
+)
+
+// DrawerSide selects which viewport edge a Drawer slides in from.
+type DrawerSide uint8
+
+const (
+	DrawerRight DrawerSide = iota
+	DrawerLeft
+	DrawerBottom
+)
+
+// DrawerOptions configures a slide-over Drawer coordinated with LayerStack.
+type DrawerOptions struct {
+	ID                  string
+	Title               string
+	CloseLabel          string
+	Side                DrawerSide
+	Size                float32
+	DisableEscape       bool
+	DisableOutsideClose bool
+	OnClose             func()
+	Body                func()
+	Footer              func()
+}
+
+var (
+	drawerHeaderBase = style.Of(
+		style.Direction(style.Horizontal),
+		style.PaddingX(16),
+		style.PaddingY(12),
+		style.Gap(8),
+		style.MinWidth(0),
+		style.Align(style.Center),
+		style.Justify(style.SpaceBetween),
+	)
+	calCellBase = style.Of(
+		style.Width(30),
+		style.Height(28),
+		style.NoShrink(true),
+		style.Align(style.Center),
+		style.Justify(style.Center),
+		style.Radius(DefaultRadii.SM),
+		style.Cursor(style.CursorPointer),
+	)
+	swatchBtnBase = style.Of(
+		style.Width(22),
+		style.Height(22),
+		style.NoShrink(true),
+		style.Radius(DefaultRadii.SM),
+		style.BorderWidth(1),
+		style.Cursor(style.CursorPointer),
+		style.Pressed(style.Opacity(0.86)),
+	)
+)
+
+// Drawer renders an edge-anchored slide-over panel registered in LayerStack
+// so Escape closes the topmost layer.
+func Drawer(p Palette, stack *LayerStack, open *myui.Signal[bool], opts DrawerOptions) myui.Element {
+	if opts.ID == "" {
+		opts.ID = "drawer"
+	}
+	if opts.Size <= 0 {
+		if opts.Side == DrawerBottom {
+			opts.Size = 320
+		} else {
+			opts.Size = 380
+		}
+	}
+	closeLabel := opts.CloseLabel
+	if closeLabel == "" {
+		closeLabel = "Close"
+	}
+	if open == nil {
+		return myui.Box()
+	}
+
+	syncLayerStack(stack, open, LayerEntry{
+		ID:             opts.ID,
+		Kind:           LayerDrawer,
+		CloseOnEscape:  !opts.DisableEscape,
+		CloseOnOutside: !opts.DisableOutsideClose,
+		TrapFocus:      true,
+		OnDismiss:      func() { open.Set(false) },
+	})
+	watchClose(open, opts.OnClose)
+
+	return myui.Box().Children(func() {
+		myui.DialogBase(open, func(backdrop, panel myui.Element) {
+			backdropAttrs := []style.Attr{
+				style.Background(p.Scrim),
+				DefaultMotion.Transition(MotionFast, DefaultMotion.Out, func(tr *myui.Transition) {
+					tr.Opacity = true
+				}),
+			}
+			panelAttrs := []style.Attr{
+				style.Background(p.Elevated),
+				style.BorderColor(p.Line),
+				style.Shadow(style.BoxShadow{X: 0, Y: 12, Blur: 32, Color: p.Float}),
+				style.Overflow(style.Clip),
+				DefaultMotion.Transition(MotionNormal, DefaultMotion.Out, func(tr *myui.Transition) {
+					tr.Opacity = true
+					tr.Pose = true
+				}),
+			}
+			switch opts.Side {
+			case DrawerLeft:
+				backdropAttrs = append(backdropAttrs, style.Direction(style.Horizontal), style.Justify(style.Start), style.Align(style.Stretch))
+				panelAttrs = append(panelAttrs, style.Width(opts.Size), style.Height(style.Percent(100)), style.BorderWidth(0, 1, 0, 0))
+			case DrawerBottom:
+				backdropAttrs = append(backdropAttrs, style.Direction(style.Vertical), style.Justify(style.End), style.Align(style.Stretch))
+				panelAttrs = append(panelAttrs, style.Width(style.Percent(100)), style.Height(opts.Size), style.BorderWidth(1, 0, 0, 0))
+			default:
+				backdropAttrs = append(backdropAttrs, style.Direction(style.Horizontal), style.Justify(style.End), style.Align(style.Stretch))
+				panelAttrs = append(panelAttrs, style.Width(opts.Size), style.Height(style.Percent(100)), style.BorderWidth(0, 0, 0, 1))
+			}
+
+			backdrop.Label(opts.ID + "-scrim").Style(backdropAttrs...)
+			panel.Label(opts.ID).Style(panelAttrs...)
+
+			myui.Row().BaseStyle(drawerHeaderBase).Children(func() {
+				myui.Text(opts.Title).Style(
+					style.Grow(1),
+					style.MinWidth(0),
+					style.Font(DefaultTypography.Sans),
+					style.FontSize(DefaultTypography.SizeLG.Size),
+					style.LineHeight(DefaultTypography.SizeLG.LineHeight),
+					style.FontWeight(FontWeightMedium),
+					style.TextColor(p.Ink),
+					style.SingleLine(true),
+				)
+				CloseButton(closeLabel, p).OnClick(func() {
+					open.Set(false)
+				})
+			})
+			Divider(p)
+			myui.Column().Style(style.Grow(1), style.MinHeight(0), style.MinWidth(0), style.Padding(16), style.Gap(10)).Children(func() {
+				if opts.Body != nil {
+					opts.Body()
+				}
+			})
+			if opts.Footer != nil {
+				Divider(p)
+				myui.Row().Style(
+					style.PaddingX(16),
+					style.PaddingY(10),
+					style.Gap(8),
+					style.Justify(style.End),
+				).Children(func() {
+					opts.Footer()
+				})
+			}
+		})
+	})
+}
+
+var weekdayLabels = [7]string{"Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"}
+
+func parseISODate(raw string) (time.Time, bool) {
+	t, err := time.Parse("2006-01-02", strings.TrimSpace(raw))
+	if err != nil {
+		return time.Time{}, false
+	}
+	return t, true
+}
+
+func calendarCellDate(monthStart time.Time, cellIdx int) time.Time {
+	offset := cellIdx - int(monthStart.Weekday())
+	return monthStart.AddDate(0, 0, offset)
+}
+
+// DateCalendar renders a month calendar grid with previous/next month controls
+// backed by a reactive YYYY-MM-DD string signal (zero myui.Dynamic).
+func DateCalendar(selected *myui.Signal[string], p Palette) myui.Element {
+	if selected == nil {
+		selected = myui.NewSignal("2026-01-15")
+	}
+	initMonth := time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)
+	if parsed, ok := parseISODate(selected.Peek()); ok {
+		initMonth = time.Date(parsed.Year(), parsed.Month(), 1, 0, 0, 0, 0, time.UTC)
+	}
+	viewMonth := myui.NewSignal(initMonth)
+
+	return myui.Column().Label("date-calendar").Style(
+		style.Width(238),
+		style.Padding(10),
+		style.Gap(8),
+		style.Radius(DefaultRadii.LG),
+		style.Background(p.Elevated),
+		style.BorderWidth(1),
+		style.BorderColor(p.Line),
+	).Children(func() {
+		myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
+			Button("", ButtonOptions{
+				Tone:        ButtonGhost,
+				Size:        ControlSizeSM,
+				LeadingIcon: "previous",
+				IconOnly:    true,
+				Tooltip:     "Previous month",
+			}, p).Label("calendar-prev").OnClick(func() {
+				m := viewMonth.Peek()
+				viewMonth.Set(m.AddDate(0, -1, 0))
+			})
+
+			myui.Text(func() string {
+				return viewMonth.Get().Format("Jan 2006")
+			}).Style(
+				style.Font(DefaultTypography.Sans),
+				style.FontSize(DefaultTypography.SizeSM.Size),
+				style.FontWeight(FontWeightRegular),
+				style.TextColor(p.Ink),
+				style.SingleLine(true),
+			)
+
+			Button("", ButtonOptions{
+				Tone:        ButtonGhost,
+				Size:        ControlSizeSM,
+				LeadingIcon: "next",
+				IconOnly:    true,
+				Tooltip:     "Next month",
+			}, p).Label("calendar-next").OnClick(func() {
+				m := viewMonth.Peek()
+				viewMonth.Set(m.AddDate(0, 1, 0))
+			})
+		})
+
+		myui.Row().Style(style.Gap(2), style.Align(style.Center)).Children(func() {
+			for _, wd := range weekdayLabels {
+				myui.Box().Style(style.Width(30), style.Height(20), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+					myui.Text(wd).Style(
+						style.Font(DefaultTypography.Sans),
+						style.FontSize(DefaultTypography.Size2XS.Size),
+						style.FontWeight(FontWeightRegular),
+						style.TextColor(p.Faint),
+						style.SingleLine(true),
+					)
+				})
+			}
+		})
+
+		for row := range 6 {
+			myui.Row().Style(style.Gap(2), style.Align(style.Center)).Children(func() {
+				for col := range 7 {
+					cellIdx := row*7 + col
+					myui.ButtonBase().
+						Label(fmt.Sprintf("calendar-cell-%d", cellIdx)).
+						BaseStyle(
+							calCellBase,
+							style.Hover(style.Background(p.Hover)),
+							style.FocusVisible(style.BorderWidth(1), style.BorderColor(p.Focus)),
+						).
+						Style(
+							style.Background(func() style.Color {
+								d := calendarCellDate(viewMonth.Get(), cellIdx)
+								if d.Format("2006-01-02") == selected.Get() {
+									return p.Accent
+								}
+								return style.Transparent
+							}),
+						).
+						OnClick(func() {
+							d := calendarCellDate(viewMonth.Peek(), cellIdx)
+							selected.Set(d.Format("2006-01-02"))
+							if d.Month() != viewMonth.Peek().Month() {
+								viewMonth.Set(time.Date(d.Year(), d.Month(), 1, 0, 0, 0, 0, time.UTC))
+							}
+						}).
+						Children(func() {
+							myui.Text(func() string {
+								d := calendarCellDate(viewMonth.Get(), cellIdx)
+								return strconv.Itoa(d.Day())
+							}).Style(
+								style.Font(DefaultTypography.Sans),
+								style.FontSize(DefaultTypography.SizeXS.Size),
+								style.FontFeatures("tnum"),
+								style.TextColor(func() style.Color {
+									m := viewMonth.Get()
+									d := calendarCellDate(m, cellIdx)
+									if d.Format("2006-01-02") == selected.Get() {
+										return p.OnAccent
+									}
+									if d.Month() != m.Month() {
+										return p.Faint
+									}
+									return p.Ink
+								}),
+								style.SingleLine(true),
+							)
+						})
+				}
+			})
+		}
+	})
+}
+
+// DatePicker renders a date trigger button with an anchored DateCalendar popover.
+func DatePicker(selected *myui.Signal[string], open *myui.Signal[bool], placeholder string, p Palette) myui.Element {
+	if selected == nil {
+		selected = myui.NewSignal("")
+	}
+	if open == nil {
+		open = myui.NewSignal(false)
+	}
+	if placeholder == "" {
+		placeholder = "Pick a date"
+	}
+
+	trigger := myui.ButtonBase().Label("date-picker-trigger").Style(
+		style.Direction(style.Horizontal),
+		style.Height(DefaultControlHeights.Input),
+		style.MinWidth(160),
+		style.PaddingX(10),
+		style.Gap(8),
+		style.Align(style.Center),
+		style.Justify(style.SpaceBetween),
+		style.Radius(DefaultRadii.MD),
+		style.Background(p.Page),
+		style.BorderWidth(1),
+		style.BorderColor(p.Line),
+		style.Cursor(style.CursorPointer),
+		style.Hover(style.BorderColor(p.Faint)),
+		style.FocusVisible(style.BorderColor(p.Focus)),
+	).OnClick(func() {
+		open.Set(!open.Peek())
+	}).Children(func() {
+		myui.Row().Style(style.Gap(6), style.Align(style.Center), style.MinWidth(0)).Children(func() {
+			Icon("calendar", IconSizeSM, p.Muted)
+			myui.Text(func() string {
+				v := selected.Get()
+				if v == "" {
+					return placeholder
+				}
+				return v
+			}).Style(
+				style.Font(DefaultTypography.Sans),
+				style.FontSize(DefaultTypography.SizeSM.Size),
+				style.FontFeatures("tnum"),
+				style.TextColor(func() style.Color {
+					if selected.Get() == "" {
+						return p.Faint
+					}
+					return p.Ink
+				}),
+				style.SingleLine(true),
+			)
+		})
+		Icon("choose", IconSizeXS, p.Muted)
+	})
+
+	Popover(trigger, open, PopoverOptions{
+		Placement: &myui.Placement{Side: myui.SideBottom, Offset: 4},
+	}, func() {
+		DateCalendar(selected, p)
+	}, p)
+
+	return trigger
+}
+
+var defaultColorSwatches = []string{
+	"#4D7A2A", "#74A046", "#2C6AA3", "#6E3CA6",
+	"#A83A2C", "#E5A93C", "#5E5852", "#1C1917",
+}
+
+func parseHexRGB(raw string) (uint8, uint8, uint8, bool) {
+	s := strings.TrimPrefix(strings.TrimSpace(raw), "#")
+	if len(s) != 6 {
+		return 0, 0, 0, false
+	}
+	v, err := strconv.ParseUint(s, 16, 32)
+	if err != nil {
+		return 0, 0, 0, false
+	}
+	return uint8((v >> 16) & 0xff), uint8((v >> 8) & 0xff), uint8(v & 0xff), true
+}
+
+func formatHexRGB(r, g, b uint8) string {
+	return fmt.Sprintf("#%02X%02X%02X", r, g, b)
+}
+
+// ColorPicker renders a swatch grid, hex TextField, and synchronized RGB sliders.
+func ColorPicker(hex *myui.Signal[string], swatches []string, p Palette) myui.Element {
+	if hex == nil {
+		hex = myui.NewSignal("#4D7A2A")
+	}
+	if len(swatches) == 0 {
+		swatches = defaultColorSwatches
+	}
+
+	initR, initG, initB, ok := parseHexRGB(hex.Peek())
+	if !ok {
+		initR, initG, initB = 0x4D, 0x7A, 0x2A
+	}
+	rSig := myui.NewSignal(float32(initR))
+	gSig := myui.NewSignal(float32(initG))
+	bSig := myui.NewSignal(float32(initB))
+
+	syncHexFromRGB := func() {
+		next := formatHexRGB(uint8(rSig.Peek()), uint8(gSig.Peek()), uint8(bSig.Peek()))
+		if !strings.EqualFold(hex.Peek(), next) {
+			hex.Set(next)
+		}
+	}
+	myui.Watch(func() float32 { return rSig.Get() }, func(_, _ float32) { syncHexFromRGB() })
+	myui.Watch(func() float32 { return gSig.Get() }, func(_, _ float32) { syncHexFromRGB() })
+	myui.Watch(func() float32 { return bSig.Get() }, func(_, _ float32) { syncHexFromRGB() })
+	myui.Watch(func() string { return hex.Get() }, func(v, _ string) {
+		rr, gg, bb, valid := parseHexRGB(v)
+		if !valid {
+			return
+		}
+		if uint8(rSig.Peek()) != rr {
+			rSig.Set(float32(rr))
+		}
+		if uint8(gSig.Peek()) != gg {
+			gSig.Set(float32(gg))
+		}
+		if uint8(bSig.Peek()) != bb {
+			bSig.Set(float32(bb))
+		}
+	})
+
+	return myui.Column().Label("color-picker").Style(
+		style.Width(256),
+		style.Padding(12),
+		style.Gap(10),
+		style.Radius(DefaultRadii.LG),
+		style.Background(p.Elevated),
+		style.BorderWidth(1),
+		style.BorderColor(p.Line),
+	).Children(func() {
+		myui.Row().Style(style.Gap(6), style.Wrap(true)).Children(func() {
+			for idx, sw := range swatches {
+				swHex := sw
+				sr, sg, sb, valid := parseHexRGB(swHex)
+				if !valid {
+					continue
+				}
+				swCol := style.RGB(sr, sg, sb)
+				myui.ButtonBase().
+					Label(fmt.Sprintf("color-swatch-%d", idx)).
+					Tooltip(swHex).
+					BaseStyle(
+						swatchBtnBase,
+						style.Background(swCol),
+					).
+					Style(
+						style.BorderColor(func() style.Color {
+							if strings.EqualFold(hex.Get(), swHex) {
+								return p.Ink
+							}
+							return p.LineStrong
+						}),
+					).
+					OnClick(func() {
+						hex.Set(swHex)
+					})
+			}
+		})
+
+		myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+			myui.Box().Style(
+				style.Width(28),
+				style.Height(28),
+				style.NoShrink(true),
+				style.Radius(DefaultRadii.MD),
+				style.BorderWidth(1),
+				style.BorderColor(p.LineStrong),
+				style.Background(func() style.Color {
+					rr, gg, bb, valid := parseHexRGB(hex.Get())
+					if !valid {
+						return p.Accent
+					}
+					return style.RGB(rr, gg, bb)
+				}),
+			)
+			tf := TextField(hex, "#4D7A2A", p)
+			tf.Label("color-picker-hex")
+			tf.Style(style.Grow(1), style.MinWidth(0))
+		})
+
+		colorChannelRow("R", rSig, p)
+		colorChannelRow("G", gSig, p)
+		colorChannelRow("B", bSig, p)
+	})
+}
+
+func colorChannelRow(channel string, sig *myui.Signal[float32], p Palette) {
+	myui.Row().Style(style.Gap(8), style.Align(style.Center), style.Width(style.Percent(100))).Children(func() {
+		myui.Text(channel).Style(
+			style.Width(14),
+			style.NoShrink(true),
+			style.Font(DefaultTypography.Mono),
+			style.FontSize(DefaultTypography.SizeXS.Size),
+			style.FontWeight(FontWeightRegular),
+			style.TextColor(p.Muted),
+		)
+		Slider(sig, 0, 255, 1, p).Label("color-slider-" + channel).Style(style.Grow(1))
+		myui.Text(func() string {
+			return strconv.Itoa(int(sig.Get()))
+		}).Style(
+			style.Width(28),
+			style.NoShrink(true),
+			style.Font(DefaultTypography.Mono),
+			style.FontSize(DefaultTypography.SizeXS.Size),
+			style.FontFeatures("tnum"),
+			style.TextColor(p.Muted),
+			style.TextAlign(style.End),
+		)
+	})
+}

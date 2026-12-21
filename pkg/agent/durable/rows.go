@@ -145,11 +145,6 @@ type Conversation struct {
 	UpdatedAtMS      int64           `json:"updatedAtMs"`
 }
 
-func (c Conversation) clone() Conversation {
-	c.Metadata = cloneJSON(c.Metadata)
-	return c
-}
-
 // Entry is a single immutable sequenced entry inside a Conversation.
 type Entry struct {
 	ConversationID string          `json:"conversationId"`
@@ -291,19 +286,4 @@ type PruneReport struct {
 	Entries       uint64 `json:"entries"`
 	Documents     uint64 `json:"documents"`
 	Conversations uint64 `json:"conversations"`
-}
-
-// Total returns the total number of rows removed across all tables.
-func (r PruneReport) Total() uint64 {
-	return r.Tasks + r.Submissions + r.Signals + r.Entries + r.Documents + r.Conversations
-}
-
-// Add accumulates counts from other into r.
-func (r *PruneReport) Add(other PruneReport) {
-	r.Tasks += other.Tasks
-	r.Submissions += other.Submissions
-	r.Signals += other.Signals
-	r.Entries += other.Entries
-	r.Documents += other.Documents
-	r.Conversations += other.Conversations
 }

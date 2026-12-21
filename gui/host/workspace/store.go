@@ -41,6 +41,35 @@ type SavedTerminal struct {
 	Scrollback string    `json:"scrollback"`
 }
 
+// Persistence abstracts the desktop workspace state.db store for testing without SQLite.
+type Persistence interface {
+	Projects(ctx context.Context) ([]Project, error)
+	AddProject(ctx context.Context, path string) (Project, error)
+	RemoveProject(ctx context.Context, id ProjectID) error
+	RenameProject(ctx context.Context, id ProjectID, name string) error
+	RelocateProject(ctx context.Context, id ProjectID, path string) error
+	ReorderProjects(ctx context.Context, idsInOrder []ProjectID) error
+	TouchProject(ctx context.Context, id ProjectID) error
+	Layout(ctx context.Context, id ProjectID) (json.RawMessage, bool, error)
+	SetLayout(ctx context.Context, id ProjectID, layout json.RawMessage) error
+	Terminals(ctx context.Context, id ProjectID) ([]SavedTerminal, error)
+	SetTerminals(ctx context.Context, id ProjectID, terms []SavedTerminal) error
+	Setting(ctx context.Context, key string) (json.RawMessage, bool, error)
+	SetSetting(ctx context.Context, key string, value json.RawMessage) error
+}
+
+func boundScrollback(raw string) string {
+	return clientstore.BoundScrollback(raw)
+}
+
+func normalizeProjectPath(path string) string {
+	return clientstore.NormalizeProjectPath(path)
+}
+
+func displayProjectName(path string) string {
+	return clientstore.DisplayProjectName(path)
+}
+
 func projectFromRow(r clientstore.ProjectRow) Project {
 	return Project{
 		ID:           ProjectID(r.ID),
@@ -208,7 +237,7 @@ func (s *Store) SetSetting(ctx context.Context, key string, value json.RawMessag
 }
 
 // LoadSetting decodes a typed JSON setting, returning zero T when missing or invalid.
-func LoadSetting[T any](ctx context.Context, store *Store, key string) T {
+func LoadSetting[T any](ctx context.Context, store Persistence, key string) T {
 	var zero T
 	raw, ok, err := store.Setting(ctx, key)
 	if err != nil || !ok {
@@ -222,7 +251,7 @@ func LoadSetting[T any](ctx context.Context, store *Store, key string) T {
 }
 
 // SaveSetting encodes value as JSON and writes it under key.
-func SaveSetting[T any](ctx context.Context, store *Store, key string, value T) error {
+func SaveSetting[T any](ctx context.Context, store Persistence, key string, value T) error {
 	raw, err := json.Marshal(value)
 	if err != nil {
 		return err

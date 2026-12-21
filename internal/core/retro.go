@@ -1,9 +1,9 @@
 package core
 
 import (
-	"cmp"
 	"math"
 	"slices"
+	"sort"
 	"strings"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
@@ -209,21 +209,19 @@ func retroFinalizeBuckets(m map[string]*retroBreakdownAccum) []protocol.RetroBre
 	for k, acc := range m {
 		buckets = append(buckets, acc.intoBucket(k))
 	}
-	slices.SortFunc(buckets, func(a, b protocol.RetroBreakdownBucket) int {
-		if c := cmp.Or(
-			cmp.Compare(b.TotalCount, a.TotalCount),
-			cmp.Compare(b.CompletedCount, a.CompletedCount),
-		); c != 0 {
-			return c
+	sort.Slice(buckets, func(i, j int) bool {
+		a, b := buckets[i], buckets[j]
+		if a.TotalCount != b.TotalCount {
+			return a.TotalCount > b.TotalCount
+		}
+		if a.CompletedCount != b.CompletedCount {
+			return a.CompletedCount > b.CompletedCount
 		}
 		aEmpty, bEmpty := a.Key == "", b.Key == ""
 		if aEmpty != bEmpty {
-			if !aEmpty {
-				return -1
-			}
-			return 1
+			return !aEmpty
 		}
-		return cmp.Compare(a.Key, b.Key)
+		return a.Key < b.Key
 	})
 	return buckets
 }
@@ -408,21 +406,31 @@ func IssueRetro(issues []protocol.Issue, window protocol.RetroWindow, nowMs int6
 		}
 	}
 
-	slices.SortFunc(overdueItems, func(a, b protocol.RetroOverdueItem) int {
-		return cmp.Or(
-			cmp.Compare(b.OverdueMs, a.OverdueMs),
-			cmp.Compare(a.DueAt, b.DueAt),
-			cmp.Compare(a.Number, b.Number),
-			cmp.Compare(a.Id, b.Id),
-		)
+	sort.Slice(overdueItems, func(i, j int) bool {
+		a, b := overdueItems[i], overdueItems[j]
+		if a.OverdueMs != b.OverdueMs {
+			return a.OverdueMs > b.OverdueMs
+		}
+		if a.DueAt != b.DueAt {
+			return a.DueAt < b.DueAt
+		}
+		if a.Number != b.Number {
+			return a.Number < b.Number
+		}
+		return a.Id < b.Id
 	})
-	slices.SortFunc(reworkItems, func(a, b protocol.RetroReworkItem) int {
-		return cmp.Or(
-			cmp.Compare(b.FindingsCount, a.FindingsCount),
-			cmp.Compare(b.UnresolvedCount, a.UnresolvedCount),
-			cmp.Compare(b.Number, a.Number),
-			cmp.Compare(a.Id, b.Id),
-		)
+	sort.Slice(reworkItems, func(i, j int) bool {
+		a, b := reworkItems[i], reworkItems[j]
+		if a.FindingsCount != b.FindingsCount {
+			return a.FindingsCount > b.FindingsCount
+		}
+		if a.UnresolvedCount != b.UnresolvedCount {
+			return a.UnresolvedCount > b.UnresolvedCount
+		}
+		if a.Number != b.Number {
+			return a.Number > b.Number
+		}
+		return a.Id < b.Id
 	})
 
 	return protocol.IssueRetroReport{

@@ -146,6 +146,13 @@ func TestPlanToolRowKeepsLeadingIconAlignedWithReadAndRun(t *testing.T) {
 
 	tt := myui.NewTester(func() {
 		myui.Column().Style(style.Width(style.Px(560))).Children(func() {
+			chat.ProcessStepHeader(p, chat.ProcessStepHeaderProps{
+				Seq:     0,
+				Icon:    "bolt",
+				Heading: "Working",
+				Working: true,
+				Spine:   chat.TreeSpineProps{Enabled: true, ConnectBelow: true},
+			})
 			chat.ToolUseBar(p, chat.ToolUseBarProps{
 				Seq:     1,
 				Preview: planPV,
@@ -168,47 +175,5 @@ func TestPlanToolRowKeepsLeadingIconAlignedWithReadAndRun(t *testing.T) {
 	}
 	if math.Abs(float64(planRect.X-readRect.X)) > 1.0 {
 		t.Fatalf("expected Plan verb X (%.1f) to align with Read verb X (%.1f) via leading icon slot", planRect.X, readRect.X)
-	}
-}
-
-func TestComposerQueueBarStatusAndEditCallback(t *testing.T) {
-	p := design.LightPalette
-	draft := myui.NewSignal("")
-	editedIdx := -1
-	snap := chat.ComposerSnapshot{
-		Zh:                 true,
-		RuntimeDisplayName: "Claude Code",
-		Working:            true,
-		QueuedPrompts: []chat.QueuedPrompt{
-			{ID: "q1", Text: "补齐待发队列单测"},
-			{ID: "q2", Text: "打包 alpha 验证", Paused: false},
-		},
-	}
-
-	tt := myui.NewTester(func() {
-		myui.Column().Style(style.Width(style.Px(640))).Children(func() {
-			chat.PromptInput(p, chat.PromptInputProps{
-				DraftSig:     draft,
-				ReadSnapshot: func() chat.ComposerSnapshot { return snap },
-				PeekSnapshot: func() chat.ComposerSnapshot { return snap },
-				OnEditQueued: func(idx int) { editedIdx = idx },
-			})
-		})
-	}, 680, 320)
-	defer tt.Close()
-	tt.Frame()
-
-	if _, ok := tt.Find("待发队列 (2)"); !ok {
-		t.Fatalf("expected queue header '待发队列 (2)' to render")
-	}
-	if _, ok := tt.Find("本轮结束后自动发送"); !ok {
-		t.Fatalf("expected armed queue status label '本轮结束后自动发送' to render")
-	}
-	if err := tt.Click("chat-queue-edit-0"); err != nil {
-		t.Fatalf("expected chat-queue-edit-0 button to be clickable: %v", err)
-	}
-	tt.Frame()
-	if editedIdx != 0 {
-		t.Fatalf("expected OnEditQueued(0) to fire, got %d", editedIdx)
 	}
 }

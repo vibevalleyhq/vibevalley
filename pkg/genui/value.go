@@ -3,9 +3,7 @@ package genui
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"maps"
 	"math"
 	"slices"
 	"strconv"
@@ -138,44 +136,12 @@ func (v StateValue) IsTruthy() bool {
 	}
 }
 
-// AsBool extracts a bool value.
-func (v StateValue) AsBool() (bool, bool) {
-	if v.Kind == ValueBool {
-		return v.Bool, true
-	}
-	return false, false
-}
-
 // AsFloat64 extracts a number value.
 func (v StateValue) AsFloat64() (float64, bool) {
 	if v.Kind == ValueNumber {
 		return v.Number, true
 	}
 	return 0, false
-}
-
-// AsString extracts a text value.
-func (v StateValue) AsString() (string, bool) {
-	if v.Kind == ValueText {
-		return v.Text, true
-	}
-	return "", false
-}
-
-// AsList extracts a list slice.
-func (v StateValue) AsList() ([]StateValue, bool) {
-	if v.Kind == ValueList {
-		return v.List, true
-	}
-	return nil, false
-}
-
-// AsRecord extracts a record entry slice.
-func (v StateValue) AsRecord() ([]RecordEntry, bool) {
-	if v.Kind == ValueRecord {
-		return v.Record, true
-	}
-	return nil, false
 }
 
 // GetField looks up key in a record (last matching entry wins, matching v-genui).
@@ -282,7 +248,7 @@ func (v StateValue) MarshalJSON() ([]byte, error) {
 		return []byte("false"), nil
 	case ValueNumber:
 		if math.IsNaN(v.Number) || math.IsInf(v.Number, 0) {
-			return nil, errors.New("cannot serialize non-finite number in StateValue")
+			return nil, fmt.Errorf("cannot serialize non-finite number in StateValue")
 		}
 		n := normalizeZero(v.Number)
 		if math.Trunc(n) == n && n >= -9007199254740992.0 && n <= 9007199254740992.0 {
@@ -382,7 +348,7 @@ func decodeStateValueFromToken(dec *json.Decoder, tok json.Token) (StateValue, e
 				return StateValue{}, err
 			}
 			if end != json.Delim(']') {
-				return StateValue{}, errors.New("expected closing ']'")
+				return StateValue{}, fmt.Errorf("expected closing ']'")
 			}
 			return ListValue(items), nil
 		case '{':
@@ -394,7 +360,7 @@ func decodeStateValueFromToken(dec *json.Decoder, tok json.Token) (StateValue, e
 				}
 				key, ok := kTok.(string)
 				if !ok {
-					return StateValue{}, errors.New("expected string key in object")
+					return StateValue{}, fmt.Errorf("expected string key in object")
 				}
 				val, err := decodeStateValue(dec)
 				if err != nil {
@@ -407,7 +373,7 @@ func decodeStateValueFromToken(dec *json.Decoder, tok json.Token) (StateValue, e
 				return StateValue{}, err
 			}
 			if end != json.Delim('}') {
-				return StateValue{}, errors.New("expected closing '}'")
+				return StateValue{}, fmt.Errorf("expected closing '}'")
 			}
 			return RecordValue(entries), nil
 		default:
@@ -467,28 +433,6 @@ func (s *StateStore) Set(key string, value StateValue) bool {
 	return true
 }
 
-// Remove deletes key and returns its previous value if present.
-func (s *StateStore) Remove(key string) (StateValue, bool) {
-	if s == nil || s.values == nil {
-		return StateValue{}, false
-	}
-	prev, ok := s.values[key]
-	if ok {
-		delete(s.values, key)
-	}
-	return prev, ok
-}
-
-// Entries returns a shallow copy of the state map.
-func (s *StateStore) Entries() map[string]StateValue {
-	if s == nil || len(s.values) == 0 {
-		return map[string]StateValue{}
-	}
-	out := make(map[string]StateValue, len(s.values))
-	maps.Copy(out, s.values)
-	return out
-}
-
 // Keys returns all state keys in sorted order.
 func (s *StateStore) Keys() []string {
 	if s == nil || len(s.values) == 0 {
@@ -508,11 +452,6 @@ func (s *StateStore) Len() int {
 		return 0
 	}
 	return len(s.values)
-}
-
-// IsEmpty reports whether the store has zero entries.
-func (s *StateStore) IsEmpty() bool {
-	return s.Len() == 0
 }
 
 // Clone returns a deep copy of the StateStore.
@@ -558,24 +497,6 @@ func ParseFormatKind(name string) (FormatKind, *GenUiError) {
 		return FormatKindDuration, nil
 	default:
 		return "", &GenUiError{Code: ErrCodeUnknownFormat, Kind: name}
-	}
-}
-
-// AsChartFormat maps FormatKind to a kit/chart axis format name.
-func (f FormatKind) AsChartFormat() string {
-	switch f {
-	case FormatKindNumber, FormatKindInteger, FormatKindDecimal:
-		return "number"
-	case FormatKindCurrency:
-		return "currency"
-	case FormatKindPercent, FormatKindPercentPoints:
-		return "percent"
-	case FormatKindCompact:
-		return "compact"
-	case FormatKindDuration:
-		return "duration"
-	default:
-		return "number"
 	}
 }
 

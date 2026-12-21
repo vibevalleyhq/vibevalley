@@ -36,7 +36,6 @@ type QueryMetrics struct {
 	ms5To20             atomic.Uint64
 	ms20To50            atomic.Uint64
 	ge50ms              atomic.Uint64
-	logger              *slog.Logger
 }
 
 // NewQueryMetrics creates a QueryMetrics tracker with the specified slow-query threshold.
@@ -44,16 +43,6 @@ func NewQueryMetrics(slowThreshold time.Duration) *QueryMetrics {
 	m := &QueryMetrics{}
 	m.SetSlowThreshold(slowThreshold)
 	return m
-}
-
-// SetLogger overrides the slog.Logger used for slow-query warnings.
-func (m *QueryMetrics) SetLogger(l *slog.Logger) {
-	m.logger = l
-}
-
-// SlowThreshold returns the current slow-query threshold.
-func (m *QueryMetrics) SlowThreshold() time.Duration {
-	return time.Duration(m.slowThresholdMicros.Load()) * time.Microsecond
 }
 
 // SetSlowThreshold updates the slow-query threshold atomically.
@@ -101,11 +90,7 @@ func (m *QueryMetrics) Record(op string, sqlHint string, elapsed time.Duration) 
 	thresh := m.slowThresholdMicros.Load()
 	if thresh > 0 && micros >= thresh {
 		m.slowQueries.Add(1)
-		logger := m.logger
-		if logger == nil {
-			logger = slog.Default()
-		}
-		logger.Warn("slow database query",
+		slog.Default().Warn("slow database query",
 			slog.String("op", op),
 			slog.Float64("elapsed_ms", float64(elapsed.Nanoseconds())/1e6),
 			slog.Float64("threshold_ms", float64(thresh)/1000.0),

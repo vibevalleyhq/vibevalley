@@ -751,7 +751,7 @@ func imageAnnouncement(r *Record) (*MediaAnnouncement, bool) {
 	return &MediaAnnouncement{
 		From:        r.Source.Agent,
 		Channel:     r.Source.Channel,
-		Text:        "Generated image: " + string(runes),
+		Text:        fmt.Sprintf("Generated image: %s", string(runes)),
 		Attachments: []string{r.Attachment.Id},
 		SendKey:     "media:" + r.id(),
 	}, true

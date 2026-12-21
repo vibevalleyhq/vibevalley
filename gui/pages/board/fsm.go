@@ -324,7 +324,6 @@ type BoardKeyboardState struct {
 	StatusMenuOpen   bool
 	PriorityMenuOpen bool
 	EditMode         bool
-	HelpOpen         bool
 }
 
 // OfferedStatusMoves returns canonical lane options available for an issue (preserving BoardLaneOrder).
@@ -359,10 +358,6 @@ func HandleBoardKey(kb *BoardKeyboardState, issues []protocol.Issue, key string)
 
 	// Escape always unwinds highest-priority transient UI cleanly (so subsequent 's'/'p' reopens without a click).
 	if low == "escape" || low == "esc" {
-		if kb.HelpOpen {
-			kb.HelpOpen = false
-			return BoardKeyResult{Handled: true}
-		}
 		if kb.PriorityMenuOpen {
 			kb.PriorityMenuOpen = false
 			return BoardKeyResult{Handled: true}
@@ -384,8 +379,7 @@ func HandleBoardKey(kb *BoardKeyboardState, issues []protocol.Issue, key string)
 	}
 
 	if k == "?" {
-		kb.HelpOpen = !kb.HelpOpen
-		return BoardKeyResult{Handled: true, ShowHelp: kb.HelpOpen}
+		return BoardKeyResult{Handled: true, ShowHelp: true}
 	}
 
 	// Find focused issue for status/move/priority operations.

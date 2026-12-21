@@ -10,6 +10,10 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
+func strPtr(s string) *string               { return &s }
+func u8Ptr(v uint8) *uint8                  { return &v }
+func u32Ptr(v uint32) *uint32               { return &v }
+func boolPtr(v bool) *bool                  { return &v }
 func jsNumPtr(v float64) *protocol.JsNumber { n := protocol.JsNumber(v); return &n }
 
 func assertCleanTester(t *testing.T, tt *myui.Tester) {
@@ -47,9 +51,9 @@ func buildAll30BlocksFixture() ([]protocol.DocBlock, []string) {
 		{ID: "k-bulleted", Kind: protocol.BlockKind{Type: protocol.BlockKindTypeBulleted, Bulleted: &protocol.BlockText{Text: "Bullet item"}}},
 		{ID: "k-numbered", Kind: protocol.BlockKind{Type: protocol.BlockKindTypeNumbered, Numbered: &protocol.BlockText{Text: "Numbered item"}}},
 		{ID: "k-todo", Kind: protocol.BlockKind{Type: protocol.BlockKindTypeTodo, Todo: &protocol.BlockTodo{Checked: true, Text: "Completed task"}}},
-		{ID: "k-callout", Kind: protocol.BlockKind{Type: protocol.BlockKindTypeCallout, Callout: &protocol.BlockCallout{Tone: protocol.CalloutToneInfo, Title: new("Note"), Text: "Callout body"}}},
-		{ID: "k-quote", Kind: protocol.BlockKind{Type: protocol.BlockKindTypeQuote, Quote: &protocol.BlockQuote{Text: "Simplicity is prerequisite for reliability.", Attribution: new("Dijkstra")}}},
-		{ID: "k-code", Kind: protocol.BlockKind{Type: protocol.BlockKindTypeCode, Code: &protocol.BlockCode{Language: new("go"), Code: "package main\nfunc main() {}"}}},
+		{ID: "k-callout", Kind: protocol.BlockKind{Type: protocol.BlockKindTypeCallout, Callout: &protocol.BlockCallout{Tone: protocol.CalloutToneInfo, Title: strPtr("Note"), Text: "Callout body"}}},
+		{ID: "k-quote", Kind: protocol.BlockKind{Type: protocol.BlockKindTypeQuote, Quote: &protocol.BlockQuote{Text: "Simplicity is prerequisite for reliability.", Attribution: strPtr("Dijkstra")}}},
+		{ID: "k-code", Kind: protocol.BlockKind{Type: protocol.BlockKindTypeCode, Code: &protocol.BlockCode{Language: strPtr("go"), Code: "package main\nfunc main() {}"}}},
 		{ID: "k-divider", Kind: protocol.BlockKind{Type: protocol.BlockKindTypeDivider}},
 		{ID: "k-toggle", Kind: protocol.BlockKind{Type: protocol.BlockKindTypeToggle, Toggle: &protocol.BlockToggle{Title: "Expandable section"}}, Children: &toggleChildren},
 		{ID: "k-columns", Kind: protocol.BlockKind{Type: protocol.BlockKindTypeColumns}, Children: &colsChildren},
@@ -57,41 +61,41 @@ func buildAll30BlocksFixture() ([]protocol.DocBlock, []string) {
 			Headers: []string{"Name", "Score"},
 			Rows:    [][]string{{"Alpha", "90"}, {"Beta", "75"}},
 		}}},
-		{ID: "k-bookmark", Kind: protocol.BlockKind{Type: protocol.BlockKindTypeBookmark, Bookmark: &protocol.BlockBookmark{Url: "https://vibevalley.dev", Title: new("VibeValley"), Description: new("Native agent workbench")}}},
-		{ID: "k-toc", Kind: protocol.BlockKind{Type: protocol.BlockKindTypeToc, Toc: &protocol.BlockToc{MaxLevel: new(uint8(3))}}},
-		{ID: "k-pageBreak", Kind: protocol.BlockKind{Type: protocol.BlockKindTypePageBreak, PageBreak: &protocol.BlockPageBreak{Title: new("Slide 2"), SpeakerNotes: new("Discuss roadmap")}}},
+		{ID: "k-bookmark", Kind: protocol.BlockKind{Type: protocol.BlockKindTypeBookmark, Bookmark: &protocol.BlockBookmark{Url: "https://vibevalley.dev", Title: strPtr("VibeValley"), Description: strPtr("Native agent workbench")}}},
+		{ID: "k-toc", Kind: protocol.BlockKind{Type: protocol.BlockKindTypeToc, Toc: &protocol.BlockToc{MaxLevel: u8Ptr(3)}}},
+		{ID: "k-pageBreak", Kind: protocol.BlockKind{Type: protocol.BlockKindTypePageBreak, PageBreak: &protocol.BlockPageBreak{Title: strPtr("Slide 2"), SpeakerNotes: strPtr("Discuss roadmap")}}},
 		{ID: "k-chart", Kind: protocol.BlockKind{Type: protocol.BlockKindTypeChart, Chart: &protocol.BlockChart{
-			Title:  new("Quarterly"),
+			Title:  strPtr("Quarterly"),
 			Kind:   protocol.ChartKindBar,
 			Labels: []string{"Q1", "Q2"},
 			Series: []protocol.DocChartSeries{{Name: "Rev", Data: []protocol.JsNumber{10, 20}}},
 		}}},
-		{ID: "k-diagram", Kind: protocol.BlockKind{Type: protocol.BlockKindTypeDiagram, Diagram: &protocol.BlockDiagram{Title: new("Flow"), Source: "flowchart LR\n  A --> B"}}},
-		{ID: "k-math", Kind: protocol.BlockKind{Type: protocol.BlockKindTypeMath, Math: &protocol.BlockMath{Expression: `E = mc^2 \to \infty`, Display: new(true)}}},
+		{ID: "k-diagram", Kind: protocol.BlockKind{Type: protocol.BlockKindTypeDiagram, Diagram: &protocol.BlockDiagram{Title: strPtr("Flow"), Source: "flowchart LR\n  A --> B"}}},
+		{ID: "k-math", Kind: protocol.BlockKind{Type: protocol.BlockKindTypeMath, Math: &protocol.BlockMath{Expression: `E = mc^2 \to \infty`, Display: boolPtr(true)}}},
 		{ID: "k-kpi", Kind: protocol.BlockKind{Type: protocol.BlockKindTypeKpi, Kpi: &protocol.BlockKpi{
-			Items: []protocol.DocKpiItem{{Label: "Velocity", Value: "42", Delta: new("+15%"), Tone: &okTone}},
+			Items: []protocol.DocKpiItem{{Label: "Velocity", Value: "42", Delta: strPtr("+15%"), Tone: &okTone}},
 		}}},
 		{ID: "k-compare", Kind: protocol.BlockKind{Type: protocol.BlockKindTypeCompare, Compare: &protocol.BlockCompare{
-			Title: new("UI Diff"), BeforeLabel: "Before", AfterLabel: "After", BeforeAsset: "a.png", AfterAsset: "b.png",
+			Title: strPtr("UI Diff"), BeforeLabel: "Before", AfterLabel: "After", BeforeAsset: "a.png", AfterAsset: "b.png",
 		}}},
 		{ID: "k-svgArtifact", Kind: protocol.BlockKind{Type: protocol.BlockKindTypeSvgArtifact, SvgArtifact: &protocol.BlockSvgArtifact{
-			Title:     new("Badge"),
+			Title:     strPtr("Badge"),
 			SvgMarkup: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 40"><rect width="80" height="40" fill="#4f46e5"/></svg>`,
 		}}},
 		{ID: "k-motionScene", Kind: protocol.BlockKind{Type: protocol.BlockKindTypeMotionScene, MotionScene: &protocol.BlockMotionScene{
-			Title: new("Intro"), Source: `{"fps":30,"duration":2,"width":320,"height":180}`, DurationSecs: jsNumPtr(2.0),
+			Title: strPtr("Intro"), Source: `{"fps":30,"duration":2,"width":320,"height":180}`, DurationSecs: jsNumPtr(2.0),
 		}}},
 		{ID: "k-widget", Kind: protocol.BlockKind{Type: protocol.BlockKindTypeWidget, Widget: &protocol.BlockWidget{
-			WidgetId: "w1", Title: new("Counter"),
+			WidgetId: "w1", Title: strPtr("Counter"),
 		}}},
 		{ID: "k-preview", Kind: protocol.BlockKind{Type: protocol.BlockKindTypePreview, Preview: &protocol.BlockPreview{
-			Entry: "dist/index.html", Title: new("App Preview"), Height: new(uint32(240)),
+			Entry: "dist/index.html", Title: strPtr("App Preview"), Height: u32Ptr(240),
 		}}},
 		{ID: "k-embed", Kind: protocol.BlockKind{Type: protocol.BlockKindTypeEmbed, Embed: &protocol.BlockEmbed{
-			Url: "https://github.com/vibevalley", Mode: &embedMode, Meta: &protocol.EmbedMeta{Provider: protocol.EmbedKindGithub, CanonicalUrl: "https://github.com/vibevalley", Title: new("GitHub Repo")},
+			Url: "https://github.com/vibevalley", Mode: &embedMode, Meta: &protocol.EmbedMeta{Provider: protocol.EmbedKindGithub, CanonicalUrl: "https://github.com/vibevalley", Title: strPtr("GitHub Repo")},
 		}}},
 		{ID: "k-media", Kind: protocol.BlockKind{Type: protocol.BlockKindTypeMedia, Media: &protocol.BlockMedia{
-			MediaKind: protocol.MediaKindImage, Src: "assets/demo.png", Caption: new("Screenshot"),
+			MediaKind: protocol.MediaKindImage, Src: "assets/demo.png", Caption: strPtr("Screenshot"),
 		}}},
 		{ID: "k-baseEmbed", Kind: protocol.BlockKind{Type: protocol.BlockKindTypeBaseEmbed, BaseEmbed: &protocol.BlockBaseEmbed{
 			NoteId: "base-1",
@@ -100,7 +104,7 @@ func buildAll30BlocksFixture() ([]protocol.DocBlock, []string) {
 			IssueId: "iss-42",
 		}}},
 		{ID: "k-issueList", Kind: protocol.BlockKind{Type: protocol.BlockKindTypeIssueList, IssueList: &protocol.BlockIssueList{
-			Status: &statusTodo, Limit: new(uint32(5)),
+			Status: &statusTodo, Limit: u32Ptr(5),
 		}}},
 	}
 
@@ -231,7 +235,7 @@ func TestToggleCollapseAndRecursiveListIndent(t *testing.T) {
 	if !ok || len(outdented) != 3 {
 		t.Fatalf("expected l2 outdented back to root, ok=%v len=%d", ok, len(outdented))
 	}
-	splitRes, ok := blockeditor.SplitListItem(outdented, "l2", "Ch", "ild", new("l3"))
+	splitRes, ok := blockeditor.SplitListItem(outdented, "l2", "Ch", "ild", strPtr("l3"))
 	if !ok || splitRes == nil || splitRes.Focus.BlockID != "l3" {
 		t.Fatalf("expected SplitListItem to create l3, ok=%v res=%+v", ok, splitRes)
 	}

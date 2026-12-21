@@ -20,7 +20,7 @@ ARGS ?=
 
 .PHONY: help lint check setup doctor i18n-gen i18n-check mygo-vet lint-ui \
         test race race-changed race-all smoke-alpha ward sqlc fmt fmt-check clean-tools \
-        build dev dev-story dev-server \
+        build dev dev-server \
         mobile-build-sim mobile-dev \
         island-build island-test \
         package-mac install-mac alpha
@@ -131,9 +131,6 @@ build: ## Build all pure-Go binaries (CGO_ENABLED=0)
 
 dev: ## Launch MyGo desktop app (embedded server)
 	go run ./cmd/vibevalley
-
-dev-story: ## Launch Storyboard workbench directly on /story (zero backend, pure mock)
-	go run ./cmd/vibevalley --fake --route /story
 
 dev-server: ## Launch standalone server
 	go run ./cmd/vibevalley-server

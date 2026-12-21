@@ -202,22 +202,18 @@ func TestScriptedQueueAndWithdraw(t *testing.T) {
 	if err := sess.Prompt(ctx, textContent("first")); err != nil {
 		t.Fatalf("prompt: %v", err)
 	}
-	insp, ok := core.InspectSession(sess)
-	if !ok {
-		t.Fatalf("expected SessionInspector")
-	}
-	out, err := insp.Control(ctx, core.ActionQueue, "drop-me", "drop-id", "")
+	out, err := sess.Control(ctx, core.ActionQueue, "drop-me", "drop-id", "")
 	if err != nil || out.Status != core.ControlAccepted {
 		t.Fatalf("queue drop: %+v, err=%v", out, err)
 	}
-	if err := insp.Queue(ctx, textContent("second")); err != nil {
+	if err := sess.Queue(ctx, textContent("second")); err != nil {
 		t.Fatalf("queue second: %v", err)
 	}
-	out, err = insp.Control(ctx, core.ActionWithdraw, "drop-id", "", "")
+	out, err = sess.Control(ctx, core.ActionWithdraw, "drop-id", "", "")
 	if err != nil || out.Status != core.ControlAccepted {
 		t.Fatalf("withdraw drop-id: %+v, err=%v", out, err)
 	}
-	out, err = insp.Control(ctx, core.ActionWithdraw, "drop-id", "", "")
+	out, err = sess.Control(ctx, core.ActionWithdraw, "drop-id", "", "")
 	if err != nil || out.Code != "not_found" {
 		t.Fatalf("second withdraw drop-id: %+v, err=%v, want not_found", out, err)
 	}
@@ -415,9 +411,7 @@ func (o *testRecordingObserver) OnEvent(sessionID string, event core.Event) {
 	}
 	// Re-entering session accessors proves observer runs outside SessionCore lock.
 	_ = o.session.Status()
-	if insp, ok := core.InspectSession(o.session); ok {
-		_ = insp.Records()
-	}
+	_ = o.session.Records()
 	o.mu.Lock()
 	o.events = append(o.events, event)
 	o.mu.Unlock()
@@ -526,9 +520,7 @@ func TestTraceIDPropagatesToVoyageAndOmitsNoneOrZero(t *testing.T) {
 	if err := sess.PromptWith(ctx, textContent("turn-traced"), core.TurnOptions{TraceID: &traceA}); err != nil {
 		t.Fatalf("turn-traced: %v", err)
 	}
-	if insp, ok := core.InspectSession(sess); !ok {
-		t.Fatalf("expected SessionInspector")
-	} else if err := insp.QueueWith(ctx, textContent("turn-queued"), core.TurnOptions{TraceID: &traceB}); err != nil {
+	if err := sess.QueueWith(ctx, textContent("turn-queued"), core.TurnOptions{TraceID: &traceB}); err != nil {
 		t.Fatalf("turn-queued: %v", err)
 	}
 	untilEvent(t, rx, isTurnFinished)
@@ -697,11 +689,7 @@ func TestCoreSessionRecordsDiskBackedAndInMemoryCap(t *testing.T) {
 	rx := sess.Events()
 	_ = sess.Prompt(ctx, textContent("disk-backed"))
 	untilEvent(t, rx, isTurnFinished)
-	insp, ok := core.InspectSession(sess)
-	if !ok {
-		t.Fatalf("expected SessionInspector")
-	}
-	fromDisk := insp.Records()
+	fromDisk := sess.Records()
 	foundDisk := false
 	for _, rec := range fromDisk {
 		for _, evRaw := range rec.Events {
@@ -729,11 +717,7 @@ func TestCoreSessionRecordsDiskBackedAndInMemoryCap(t *testing.T) {
 	memRx := memSess.Events()
 	_ = memSess.Prompt(ctx, textContent("go"))
 	untilEvent(t, memRx, isTurnFinished)
-	memInsp, ok := core.InspectSession(memSess)
-	if !ok {
-		t.Fatalf("expected SessionInspector")
-	}
-	capped := memInsp.Records()
+	capped := memSess.Records()
 	if len(capped) != core.RecordHistoryLimit {
 		t.Fatalf("in-memory record len = %d, want %d", len(capped), core.RecordHistoryLimit)
 	}

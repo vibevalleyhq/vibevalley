@@ -13,9 +13,9 @@
 
 ## 3.2 上下文内嵌轨迹与瀑布引擎
 
-- **顶栏运行胶囊（`gui/shell/desktop/shell.go`）**：三态指示：`working`（活跃 `> 0`）用浅绿底绿环点加粗计数；`idle`（在线且为 `0`）用 `side` 底配实心绿点；`offline` 配 `idle` 灰点。
-- **按宿主上下文直达（`Shell.OpenSession`）**：不设独立 Runs 一级页；点击工单/频道/项目中的运行或轨迹入口时直接路由回真实宿主（工单→Board、频道→Channels、工作区对话→Projects 右侧轨迹与伴随终端）。
-- **瀑布时间线与工作日志（`internal/core/{chat_watch,trajectory_fold,tool_preview}.go`）**：按轮次横排，纵分 `asked` (`wheat`) / `model` (`leaf`) / `tool` 泳道（空泳道折叠）；长耗时差采用平方根阻尼分配宽度并设最小点击宽；服务端保留最近 `240` 步，重连按序号缝合历史与增量，连续 3 个及以上同类工具自动折叠，右侧下钻参数/输出/Diff。
+- **顶栏运行胶囊（`gui/desktop/shell.go`）**：三态指示：`working`（活跃 `> 0`）用浅绿底绿环点加粗计数；`idle`（在线且为 `0`）用 `side` 底配实心绿点；`offline` 配 `idle` 灰点。
+- **按宿主上下文直达（`App.OpenSession`）**：不设独立 Runs 一级页；点击工单/频道/项目中的运行或轨迹入口时直接路由回真实宿主（工单→Board、频道→Channels、工作区对话→Projects 右侧轨迹与伴随终端）。
+- **瀑布时间线与工作日志（`internal/core/trajectory/{chat_watch,trajectory_fold,tool_preview}.go`）**：按轮次横排，纵分 `asked` (`wheat`) / `model` (`leaf`) / `tool` 泳道（空泳道折叠）；长耗时差采用平方根阻尼分配宽度并设最小点击宽；服务端保留最近 `240` 步，重连按序号缝合历史与增量，连续 3 个及以上同类工具自动折叠，右侧下钻参数/输出/Diff。
 
 ## 3.3 工单看板、详情与档案额度
 

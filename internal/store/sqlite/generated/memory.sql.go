@@ -29,36 +29,6 @@ func (q *Queries) MemoryDelete(ctx context.Context, arg MemoryDeleteParams) (int
 	return result.RowsAffected()
 }
 
-const memoryDeleteMany = `-- name: MemoryDeleteMany :execrows
-DELETE FROM memory
-WHERE agent = ?1
-  AND id IN (/*SLICE:ids*/?)
-`
-
-type MemoryDeleteManyParams struct {
-	Agent string
-	Ids   []string
-}
-
-func (q *Queries) MemoryDeleteMany(ctx context.Context, arg MemoryDeleteManyParams) (int64, error) {
-	query := memoryDeleteMany
-	var queryParams []interface{}
-	queryParams = append(queryParams, arg.Agent)
-	if len(arg.Ids) > 0 {
-		for _, v := range arg.Ids {
-			queryParams = append(queryParams, v)
-		}
-		query = strings.Replace(query, "/*SLICE:ids*/?", strings.Repeat(",?", len(arg.Ids))[1:], 1)
-	} else {
-		query = strings.Replace(query, "/*SLICE:ids*/?", "NULL", 1)
-	}
-	result, err := q.db.ExecContext(ctx, query, queryParams...)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
 const memoryDeleteNonUserNotes = `-- name: MemoryDeleteNonUserNotes :exec
 DELETE FROM memory
 WHERE agent = ? AND kind = 'note' AND author <> 'user'
@@ -345,52 +315,6 @@ func (q *Queries) MemoryListAllByAgent(ctx context.Context, agent string) ([]Mem
 	return items, nil
 }
 
-const memoryListFarmProfiles = `-- name: MemoryListFarmProfiles :many
-SELECT id, agent, kind, scope, title, body, repo, session, author, importance, replaced_by, created_at, updated_at, recalled, recalled_at
-FROM memory
-WHERE kind = 'profile' AND scope = 'farm' AND replaced_by IS NULL
-ORDER BY importance DESC, updated_at DESC, id DESC
-`
-
-func (q *Queries) MemoryListFarmProfiles(ctx context.Context) ([]Memory, error) {
-	rows, err := q.db.QueryContext(ctx, memoryListFarmProfiles)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []Memory{}
-	for rows.Next() {
-		var i Memory
-		if err := rows.Scan(
-			&i.ID,
-			&i.Agent,
-			&i.Kind,
-			&i.Scope,
-			&i.Title,
-			&i.Body,
-			&i.Repo,
-			&i.Session,
-			&i.Author,
-			&i.Importance,
-			&i.ReplacedBy,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-			&i.Recalled,
-			&i.RecalledAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const memoryMarkReplacedBy = `-- name: MemoryMarkReplacedBy :execrows
 UPDATE memory
 SET replaced_by = ?1,
@@ -564,52 +488,4 @@ func (q *Queries) MemorySearchLike(ctx context.Context, arg MemorySearchLikePara
 		return nil, err
 	}
 	return items, nil
-}
-
-const memoryUpsertIssue = `-- name: MemoryUpsertIssue :exec
-INSERT INTO memory (
-    id, agent, kind, scope, title, body, repo, session,
-    author, importance, replaced_by, created_at, updated_at, recalled, recalled_at
-)
-VALUES (?, ?, 'issue', ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, 0, NULL)
-ON CONFLICT (agent, session) WHERE kind = 'issue' DO UPDATE SET
-    scope = EXCLUDED.scope,
-    title = EXCLUDED.title,
-    body = EXCLUDED.body,
-    repo = EXCLUDED.repo,
-    importance = EXCLUDED.importance,
-    replaced_by = EXCLUDED.replaced_by,
-    created_at = EXCLUDED.created_at,
-    updated_at = EXCLUDED.updated_at
-`
-
-type MemoryUpsertIssueParams struct {
-	ID         string
-	Agent      string
-	Scope      string
-	Title      sql.NullString
-	Body       string
-	Repo       sql.NullString
-	Session    sql.NullString
-	Author     string
-	Importance int64
-	CreatedAt  int64
-	UpdatedAt  int64
-}
-
-func (q *Queries) MemoryUpsertIssue(ctx context.Context, arg MemoryUpsertIssueParams) error {
-	_, err := q.db.ExecContext(ctx, memoryUpsertIssue,
-		arg.ID,
-		arg.Agent,
-		arg.Scope,
-		arg.Title,
-		arg.Body,
-		arg.Repo,
-		arg.Session,
-		arg.Author,
-		arg.Importance,
-		arg.CreatedAt,
-		arg.UpdatedAt,
-	)
-	return err
 }

@@ -16,6 +16,8 @@ var uaNow = time.Date(2026, 12, 9, 13, 0, 0, 0, time.UTC).UnixMilli()
 
 const uaMin = int64(60_000)
 
+func uaStr(s string) *string { return &s }
+
 func uaClean(t *testing.T, tt *myui.Tester) {
 	t.Helper()
 	if u := tt.Untracked(); len(u) > 0 {
@@ -36,13 +38,13 @@ func uaFixture() ([]protocol.Milestone, []protocol.IssueComment, []protocol.Run)
 	}}
 	ms := []protocol.Milestone{
 		{At: uaNow - 50*uaMin, Kind: protocol.MilestoneKindTagsChanged, Text: "tags +ui"},
-		{At: yesterday, Kind: protocol.MilestoneKindOpened, Text: "opened the issue", Who: new("lucas")},
+		{At: yesterday, Kind: protocol.MilestoneKindOpened, Text: "opened the issue", Who: uaStr("lucas")},
 		{At: uaNow - 49*uaMin, Kind: protocol.MilestoneKindTagsChanged, Text: "tags +perf"},
 		{At: uaNow - 48*uaMin, Kind: protocol.MilestoneKindTagsChanged, Text: "tags +web"},
-		{At: uaNow - 30*uaMin, Kind: protocol.MilestoneKindStarted, Text: "started", Run: new("r1")},
+		{At: uaNow - 30*uaMin, Kind: protocol.MilestoneKindStarted, Text: "started", Run: uaStr("r1")},
 		{
-			At: uaNow - 28*uaMin, Kind: protocol.MilestoneKindFailed, Text: "run failed", Run: new("r1"),
-			Said: new("no deepseek key"), Fix: func() *protocol.Missing { m := protocol.MissingDeepseekKey; return &m }(),
+			At: uaNow - 28*uaMin, Kind: protocol.MilestoneKindFailed, Text: "run failed", Run: uaStr("r1"),
+			Said: uaStr("no deepseek key"), Fix: func() *protocol.Missing { m := protocol.MissingDeepseekKey; return &m }(),
 		},
 	}
 	comments := []protocol.IssueComment{

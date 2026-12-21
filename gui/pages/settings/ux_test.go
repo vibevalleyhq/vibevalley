@@ -5,26 +5,22 @@ import (
 	"testing"
 
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/host/updater"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
-func newTestSettingsHarness(t *testing.T) (*Page, *shell.Shell, *connectorRecordingTransport) {
+func newTestSettingsHarness(t *testing.T) (*Page, *state.App, *connectorRecordingTransport) {
 	t.Helper()
 	tr := &connectorRecordingTransport{}
 	b := bridge.NewBridge(nil)
 	if err := b.AttachEmbedded(tr); err != nil {
 		t.Fatalf("AttachEmbedded: %v", err)
 	}
-	sh := shell.NewShell(b, platform.NewHost(), false)
+	sh := state.NewApp(b, false)
 	pg := New()
-	sh.ReactiveMainView = true
-	sh.RenderMainView = func(s *shell.Shell) { pg.Render(s) }
+	sh.RouteView = func(*myui.Route) { pg.Render(sh) }
 	t.Cleanup(func() {
-		pg.Close()
 		sh.Close()
 		b.Close()
 	})
@@ -62,8 +58,8 @@ func TestSetupUXProviderSourceAndOnboarding(t *testing.T) {
 		t.Fatalf("click onboarding-go-runtimes: %v", err)
 	}
 	tester.Frame()
-	if sh.Route != shell.RouteRuntimes {
-		t.Fatalf("expected route /runtimes after clicking onboarding-go-runtimes, got %s", sh.Route)
+	if sh.CurrentRoute() != state.RouteRuntimes {
+		t.Fatalf("expected route /runtimes after clicking onboarding-go-runtimes, got %s", sh.CurrentRoute())
 	}
 	if untracked := tester.Untracked(); len(untracked) != 0 {
 		t.Fatalf("unexpected untracked signals: %+v", untracked)
@@ -86,6 +82,7 @@ func TestSetupUXConnectorPendingReasonProgressiveAndOptimisticClear(t *testing.T
 			},
 		},
 	})
+	sh.BumpSlice(protocol.SliceMaskCollab)
 	sh.Navigate("/settings/connectors")
 
 	tester := myui.NewTester(sh.View, 1280, 960)
@@ -127,11 +124,14 @@ func TestSetupUXConnectorPendingReasonProgressiveAndOptimisticClear(t *testing.T
 func TestSetupUXSettingsSearchAndMcpUndoAndUpdatesEnv(t *testing.T) {
 	pg, sh, tr := newTestSettingsHarness(t)
 	sh.Locale = protocol.LocaleZh
-	sh.SetUpdater(updater.NewUpdater(updater.UpdaterConfig{
-		CurrentVersion: "0.0.1-alpha.33",
-		BundlePath:     "/Applications/VibeValley-Alpha.app",
-		FeedURL:        "file:///tmp/release.json",
-	}))
+	sh.Port.UpdateSnapshot = func() state.UpdateInfo {
+		return state.UpdateInfo{
+			Phase:          state.UpdateIdle,
+			CurrentVersion: "0.0.1-alpha.33",
+			BundlePath:     "/Applications/VibeValley-Alpha.app",
+			FeedURL:        "file:///tmp/release.json",
+		}
+	}
 	sh.Navigate("/settings")
 
 	tester := myui.NewTester(sh.View, 1280, 900)
@@ -139,21 +139,21 @@ func TestSetupUXSettingsSearchAndMcpUndoAndUpdatesEnv(t *testing.T) {
 	tester.Frame()
 
 	pg.ux.settingsSearch.Set("未投递清理")
-	sh.MarkDirty()
+	sh.Bump()
 	tester.Frame()
 	if err := tester.Click("settings-search-result-outbox"); err != nil {
 		t.Fatalf("click settings-search-result-outbox: %v", err)
 	}
 	tester.Frame()
-	if pg.Tab != "connectors" {
-		t.Fatalf("expected Tab=connectors after selecting outbox result, got %q", pg.Tab)
+	if pg.ActiveTab(sh) != "connectors" {
+		t.Fatalf("expected ActiveTab=connectors after selecting outbox result, got %q", pg.ActiveTab(sh))
 	}
 	if _, ok := tester.Find("settings-search-highlight-outbox"); !ok {
 		t.Fatalf("expected settings-search-highlight-outbox banner")
 	}
 
 	sh.Navigate("/settings/updates")
-	sh.MarkDirty()
+	sh.Bump()
 	tester.Frame()
 	if _, ok := tester.Find("settings-update-env-badges"); !ok {
 		t.Fatalf("expected settings-update-env-badges on updates page")
@@ -166,9 +166,9 @@ func TestSetupUXSettingsSearchAndMcpUndoAndUpdatesEnv(t *testing.T) {
 		t.Fatalf("expected settings-update-notes-highlighted after clicking View Changes")
 	}
 
+	mcpTr := newMcpSettingsTestTransport(t)
 	cmd := "npx"
-	pg.extraMu.Lock()
-	pg.extra.mcpServers[protocol.McpHostIdClaude] = []protocol.McpServerEntry{{
+	mcpTr.servers[protocol.McpHostIdClaude] = []protocol.McpServerEntry{{
 		Host:      protocol.McpHostIdClaude,
 		Name:      "context7",
 		Transport: protocol.McpServerTransportKindStdio,
@@ -176,7 +176,14 @@ func TestSetupUXSettingsSearchAndMcpUndoAndUpdatesEnv(t *testing.T) {
 		Args:      []string{"-y", "@upstash/context7-mcp"},
 		Enabled:   true,
 	}}
-	pg.extraMu.Unlock()
+	if err := sh.Bridge.AttachEmbedded(mcpTr); err != nil {
+		t.Fatalf("AttachEmbedded mcpTr: %v", err)
+	}
+	sh.Navigate("/settings/mcp")
+	waitForSettingsAsync(t, tester, func() bool {
+		_, ok := tester.Find("settings-mcp-server-remove-context7")
+		return ok
+	})
 
 	if err := pg.RemoveHostMcpServer(sh, protocol.McpHostIdClaude, "context7"); err != nil {
 		t.Fatalf("RemoveHostMcpServer: %v", err)
@@ -188,13 +195,14 @@ func TestSetupUXSettingsSearchAndMcpUndoAndUpdatesEnv(t *testing.T) {
 	if ok := sh.Toasts.TriggerAction(toasts[len(toasts)-1].ID); !ok {
 		t.Fatalf("expected TriggerAction to invoke MCP undo callback")
 	}
-	tr.mu.Lock()
+	mcpTr.mu.Lock()
 	var ops []string
-	for _, c := range tr.calls {
+	for _, c := range mcpTr.calls {
 		ops = append(ops, c.Op)
 	}
-	tr.mu.Unlock()
-	if !slices.Contains(ops, protocol.EndpointRuntimeMcpServerSave.Op()) {
+	mcpTr.mu.Unlock()
+	if !slices.Contains(ops, protocol.OpRuntimeMcpServerSave.Op()) {
 		t.Fatalf("expected runtime.mcpServer.save on MCP undo, got %v", ops)
 	}
+	_ = tr
 }

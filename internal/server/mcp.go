@@ -1,27 +1,23 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"strings"
 	"sync"
 
+	"vibevalley.dev/vibevalley/internal/agent"
+	noteengine "vibevalley.dev/vibevalley/internal/note/engine"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/internal/server/actor"
 	"vibevalley.dev/vibevalley/internal/server/gateway"
-	svcagent "vibevalley.dev/vibevalley/internal/server/svc/agent"
-	svcchannel "vibevalley.dev/vibevalley/internal/server/svc/channel"
-	svccron "vibevalley.dev/vibevalley/internal/server/svc/cron"
-	svcissue "vibevalley.dev/vibevalley/internal/server/svc/issue"
-	svcnote "vibevalley.dev/vibevalley/internal/server/svc/note"
-	svcsetting "vibevalley.dev/vibevalley/internal/server/svc/setting"
-	"vibevalley.dev/vibevalley/pkg/agent/core"
-	"vibevalley.dev/vibevalley/pkg/agent/extensions/vivianplugin"
+	"vibevalley.dev/vibevalley/internal/setting"
+	"vibevalley.dev/vibevalley/pkg/agent/plugin"
 	"vibevalley.dev/vibevalley/pkg/browser"
 	"vibevalley.dev/vibevalley/pkg/computer"
+	kitcore "vibevalley.dev/vibevalley/pkg/core"
 	oarmcp "vibevalley.dev/vibevalley/pkg/oar/mcp"
 )
 
@@ -33,13 +29,14 @@ var (
 // McpDeps declares the explicit, immutable L4 adapter dependencies for McpService.
 type McpDeps struct {
 	Version     string
-	Issues      *svcissue.Service
-	Channels    *svcchannel.Service
-	Crons       *svccron.Service
-	Notes       *svcnote.Service
-	Agents      *svcagent.Service
-	Setting     *svcsetting.Service
-	Plugins     *vivianplugin.Manager
+	Router      *Router
+	Issues      *issueService
+	Channels    *channelService
+	Crons       *cronService
+	Notes       *noteengine.Service
+	Agents      *agent.Service
+	Setting     *setting.Service
+	Plugins     *plugin.Manager
 	Browser     *browser.Engine
 	Computer    *computer.Engine
 	ArtifactDir string
@@ -50,18 +47,19 @@ type McpDeps struct {
 // 2-tool progressive gateway, live vv:// + vibevalley:// resources, and secret scrubbing).
 type McpService struct {
 	oarmcp.BaseMcpHandler
-	issues      *svcissue.Service
-	channels    *svcchannel.Service
-	crons       *svccron.Service
-	notes       *svcnote.Service
-	agents      *svcagent.Service
-	setting     *svcsetting.Service
+	router      *Router
+	issues      *issueService
+	channels    *channelService
+	crons       *cronService
+	notes       *noteengine.Service
+	agents      *agent.Service
+	setting     *setting.Service
 	browser     *browser.Engine
 	computer    *computer.Engine
 	artifactDir string
 	pluginsMu   sync.RWMutex
-	plugins     *vivianplugin.Manager
-	gateway     *vivianplugin.Gateway
+	plugins     *plugin.Manager
+	gateway     *plugin.Gateway
 }
 
 // NewMcpService creates an McpService wired to live services and embedded skill catalog.
@@ -71,6 +69,7 @@ func NewMcpService(deps McpDeps) *McpService {
 		ver = "1.0.0"
 	}
 	svc := &McpService{
+		router:      deps.Router,
 		issues:      deps.Issues,
 		channels:    deps.Channels,
 		crons:       deps.Crons,
@@ -123,7 +122,7 @@ func (m *McpService) HandleHTTP(ctx context.Context, headers map[string]string, 
 	if meta := mcpMetaFromContext(ctx); meta.actor.SessionID != "" && meta.actor.AgentID == "" {
 		if label := m.resolveSessionActorName(ctx, meta.actor.SessionID); label != "" {
 			meta.actor.AgentID = label
-			ctx = actor.With(ctx, meta.actor)
+			ctx = WithActor(ctx, meta.actor)
 		}
 	}
 	reply := oarmcp.DispatchHTTP(ctx, m, oarmcp.ParseHttpHeaderPairs(pairs), bearerToken, body)
@@ -165,162 +164,16 @@ func (m *McpService) CallTool(ctx context.Context, reqCtx *oarmcp.RequestContext
 	return res, nil
 }
 
+func (m *McpService) executeEndpoint(ctx context.Context, epID protocol.EndpointId, payload json.RawMessage) (json.RawMessage, *protocol.ApiError) {
+	if m.router == nil {
+		return nil, protocol.NewApiError(protocol.BizCodeServiceUnavailable, "router unavailable")
+	}
+	meta := mcpMetaFromContext(ctx)
+	return m.router.ExecuteForCaller(ctx, meta.caller, epID, payload)
+}
+
 func (m *McpService) dispatchTool(ctx context.Context, reqCtx *oarmcp.RequestContext, name string, arguments json.RawMessage) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
-	switch name {
-	case "issue_list":
-		return callTypedTool[protocol.IssueFilter](arguments, func(in protocol.IssueFilter) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
-			if m.issues == nil {
-				return oarmcp.ErrorToolResult("issue service unavailable"), nil
-			}
-			return oarmcp.JSONToolResult(m.issues.List(ctx, in)), nil
-		})
-	case "issue_get":
-		return callTypedTool[protocol.IssueGetInput](arguments, func(in protocol.IssueGetInput) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
-			return issueResult(m.issues.Get(ctx, in.Id))
-		})
-	case "issue_create":
-		return callTypedTool[protocol.IssueRequest](arguments, func(in protocol.IssueRequest) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
-			return issueResult(m.issues.Create(ctx, in))
-		})
-	case "issue_update":
-		return callTypedTool[protocol.IssueUpdateInput](arguments, func(in protocol.IssueUpdateInput) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
-			return issueResult(m.issues.Update(ctx, in))
-		})
-	case "issue_status":
-		return callTypedTool[protocol.IssueStatusUpdateInput](arguments, func(in protocol.IssueStatusUpdateInput) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
-			return issueResult(m.issues.UpdateStatus(ctx, in))
-		})
-	case "issue_delete":
-		return callTypedTool[protocol.IssueDeleteInput](arguments, func(in protocol.IssueDeleteInput) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
-			if apiErr := m.issues.Delete(ctx, in.Id); apiErr != nil {
-				return oarmcp.ErrorToolResult(apiErr.Message), nil
-			}
-			return oarmcp.TextToolResult("deleted " + in.Id), nil
-		})
-	case "issue_comment":
-		return callTypedTool[protocol.IssueCommentCreateInput](arguments, func(in protocol.IssueCommentCreateInput) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
-			return issueResult(m.issues.CommentCreate(ctx, in))
-		})
-	case "issue_comments_list":
-		return callTypedTool[protocol.IssueCommentListInput](arguments, func(in protocol.IssueCommentListInput) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
-			return issueResult(m.issues.CommentList(ctx, in.Id))
-		})
-	case "issue_review":
-		return callTypedTool[protocol.IssueReviewInput](arguments, func(in protocol.IssueReviewInput) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
-			return issueResult(m.issues.Review(ctx, in))
-		})
-	case "issue_timeline":
-		return callTypedTool[protocol.IssueTimelineGetInput](arguments, func(in protocol.IssueTimelineGetInput) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
-			return issueResult(m.issues.Timeline(ctx, in.Id))
-		})
-	case "issue_diff":
-		return callTypedTool[protocol.IssueDiffGetInput](arguments, func(in protocol.IssueDiffGetInput) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
-			return issueResult(m.issues.Diff(ctx, in.Id))
-		})
-	case "issue_digest":
-		return oarmcp.JSONToolResult(m.issues.Digest(ctx)), nil
-	case "issue_triage_list":
-		return oarmcp.JSONToolResult(m.issues.TriageList(ctx)), nil
-	case "issue_triage_suggest":
-		return callTypedTool[protocol.BacklogTriageSuggestInput](arguments, func(in protocol.BacklogTriageSuggestInput) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
-			return issueResult(m.issues.TriageSuggest(ctx, in))
-		})
-	case "issue_triage_confirm":
-		return callTypedTool[protocol.BacklogTriageConfirmInput](arguments, func(in protocol.BacklogTriageConfirmInput) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
-			return issueResult(m.issues.TriageConfirm(ctx, in.Id))
-		})
-	case "issue_triage_dismiss":
-		return callTypedTool[protocol.BacklogTriageDismissInput](arguments, func(in protocol.BacklogTriageDismissInput) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
-			if apiErr := m.issues.TriageDismiss(ctx, in.Id); apiErr != nil {
-				return oarmcp.ErrorToolResult(apiErr.Message), nil
-			}
-			return oarmcp.TextToolResult("dismissed " + in.Id), nil
-		})
-	case "note_list":
-		return callTypedTool[protocol.NoteListRequest](arguments, func(in protocol.NoteListRequest) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
-			return issueResult(m.notes.List(ctx, in))
-		})
-	case "note_get":
-		return callTypedTool[protocol.NoteGetInput](arguments, func(in protocol.NoteGetInput) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
-			return issueResult(m.notes.Get(ctx, in.ID))
-		})
-	case "note_create":
-		return callTypedTool[protocol.NoteRequest](arguments, func(in protocol.NoteRequest) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
-			if in.NoteType == "" {
-				in.NoteType = protocol.NoteTypeDoc
-			}
-			return issueResult(m.notes.Create(ctx, in))
-		})
-	case "note_update":
-		return callTypedTool[protocol.NoteUpdateRequest](arguments, func(in protocol.NoteUpdateRequest) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
-			return issueResult(m.notes.Update(ctx, in))
-		})
-	case "note_delete":
-		return callTypedTool[protocol.NoteDeleteInput](arguments, func(in protocol.NoteDeleteInput) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
-			if apiErr := m.notes.Delete(ctx, in.ID); apiErr != nil {
-				return oarmcp.ErrorToolResult(apiErr.Message), nil
-			}
-			return oarmcp.TextToolResult("deleted " + string(in.ID)), nil
-		})
-	case "note_read":
-		return callTypedTool[protocol.NoteReadRequest](arguments, func(in protocol.NoteReadRequest) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
-			return issueResult(m.notes.ContentGet(ctx, in))
-		})
-	case "note_doc_view":
-		return callTypedTool[protocol.NoteDocViewRequest](arguments, func(in protocol.NoteDocViewRequest) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
-			return issueResult(m.notes.DocView(ctx, in))
-		})
-	case "note_doc_append_block":
-		return callTypedTool[mcpNoteAppendBlockArgs](arguments, func(in mcpNoteAppendBlockArgs) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
-			blk, err := buildMcpDocBlock(in)
-			if err != nil {
-				return oarmcp.ErrorToolResult(err.Error()), nil
-			}
-			return issueResult(m.notes.DocAppendBlock(ctx, protocol.NoteDocAppendBlockRequest{
-				ID:           in.ID,
-				Block:        blk,
-				AfterBlockId: in.AfterBlockId,
-			}))
-		})
-	case "note_file_list":
-		return callTypedTool[protocol.NoteFileListRequest](arguments, func(in protocol.NoteFileListRequest) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
-			return issueResult(m.notes.FileList(ctx, in))
-		})
-	case "note_file_read":
-		return callTypedTool[protocol.NoteFileGetRequest](arguments, func(in protocol.NoteFileGetRequest) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
-			return issueResult(m.notes.FileGet(ctx, in))
-		})
-	case "note_file_write":
-		return callTypedTool[mcpNoteFileWriteArgs](arguments, func(in mcpNoteFileWriteArgs) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
-			if strings.TrimSpace(string(in.ID)) == "" || strings.TrimSpace(in.Path) == "" {
-				return oarmcp.ErrorToolResult("id and path are required"), nil
-			}
-			return issueResult(m.notes.FileWrite(ctx, protocol.NoteFileWriteRequest{
-				ID: in.ID,
-				Files: []protocol.NoteFileWriteItem{{
-					Path:    in.Path,
-					Content: in.Content,
-				}},
-			}))
-		})
-	case "channel_list":
-		return oarmcp.JSONToolResult(m.channels.List(ctx)), nil
-	case "channel_messages":
-		return callTypedTool[protocol.ChannelMessageListInput](arguments, func(in protocol.ChannelMessageListInput) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
-			return issueResult(m.channels.MessageList(ctx, in))
-		})
-	case "channel_send":
-		return callTypedTool[protocol.SayRequest](arguments, func(in protocol.SayRequest) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
-			in = m.stampMcpChannelSender(ctx, in)
-			return issueResult(m.channels.Send(ctx, in))
-		})
-	case "agent_list":
-		return oarmcp.JSONToolResult(m.agents.List(ctx)), nil
-	case "session_list":
-		return callTypedTool[protocol.SessionListInput](arguments, func(in protocol.SessionListInput) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
-			return oarmcp.JSONToolResult(m.agents.SessionList(ctx, in)), nil
-		})
-	case "resource_read":
+	if name == "resource_read" {
 		return callTypedTool[mcpResourceReadArgs](arguments, func(in mcpResourceReadArgs) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
 			uri := strings.TrimSpace(in.URI)
 			if uri == "" {
@@ -332,12 +185,149 @@ func (m *McpService) dispatchTool(ctx context.Context, reqCtx *oarmcp.RequestCon
 			}
 			return oarmcp.JSONToolResult(content), nil
 		})
-	default:
-		if res, rpcErr, handled := m.dispatchBotTool(ctx, name, arguments); handled {
-			return res, rpcErr
-		}
+	}
+
+	pol, ok := mcpToolPolicies[name]
+	if !ok || !pol.hasEp {
 		return oarmcp.ToolCallResult{}, oarmcp.MethodNotFound("unknown tool: " + name)
 	}
+
+	payload, okResult, earlyErr, rpcErr := m.prepareMcpEndpointCall(ctx, name, arguments)
+	if rpcErr != nil {
+		return oarmcp.ToolCallResult{}, rpcErr
+	}
+	if earlyErr != nil {
+		return *earlyErr, nil
+	}
+
+	raw, apiErr := m.executeEndpoint(ctx, pol.epID, payload)
+	if apiErr != nil {
+		return oarmcp.ErrorToolResult(apiErr.Message), nil
+	}
+	if okResult != nil {
+		return *okResult, nil
+	}
+	return rawJSONToolResult(raw), nil
+}
+
+type mcpChannelSendResult struct {
+	Ok      bool   `json:"ok"`
+	Channel string `json:"channel"`
+	Text    string `json:"text"`
+}
+
+func (m *McpService) prepareMcpEndpointCall(
+	ctx context.Context,
+	name string,
+	arguments json.RawMessage,
+) (payload json.RawMessage, okResult *oarmcp.ToolCallResult, earlyErr *oarmcp.ToolCallResult, rpcErr *oarmcp.RpcError) {
+	switch name {
+	case "issue_delete":
+		in, err := decodeMcpArgs[protocol.IssueDeleteInput](arguments)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		res := oarmcp.TextToolResult("deleted " + in.Id)
+		return arguments, &res, nil, nil
+	case "issue_triage_dismiss":
+		in, err := decodeMcpArgs[protocol.BacklogTriageDismissInput](arguments)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		res := oarmcp.TextToolResult("dismissed " + in.Id)
+		return arguments, &res, nil, nil
+	case "note_create":
+		in, err := decodeMcpArgs[protocol.NoteRequest](arguments)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		if in.NoteType == "" {
+			in.NoteType = protocol.NoteTypeDoc
+		}
+		return marshalMcpPayload(in), nil, nil, nil
+	case "note_delete":
+		in, err := decodeMcpArgs[protocol.NoteDeleteInput](arguments)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		res := oarmcp.TextToolResult("deleted " + string(in.ID))
+		return arguments, &res, nil, nil
+	case "note_doc_append_block":
+		in, err := decodeMcpArgs[mcpNoteAppendBlockArgs](arguments)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		blk, bErr := buildMcpDocBlock(in)
+		if bErr != nil {
+			res := oarmcp.ErrorToolResult(bErr.Error())
+			return nil, nil, &res, nil
+		}
+		return marshalMcpPayload(protocol.NoteDocAppendBlockRequest{
+			ID:           in.ID,
+			Block:        blk,
+			AfterBlockId: in.AfterBlockId,
+		}), nil, nil, nil
+	case "note_file_write":
+		in, err := decodeMcpArgs[mcpNoteFileWriteArgs](arguments)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		if strings.TrimSpace(string(in.ID)) == "" || strings.TrimSpace(in.Path) == "" {
+			res := oarmcp.ErrorToolResult("id and path are required")
+			return nil, nil, &res, nil
+		}
+		return marshalMcpPayload(protocol.NoteFileWriteRequest{
+			ID: in.ID,
+			Files: []protocol.NoteFileWriteItem{{
+				Path:    in.Path,
+				Content: in.Content,
+			}},
+		}), nil, nil, nil
+	case "channel_send":
+		in, err := decodeMcpArgs[protocol.SayRequest](arguments)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		in = m.stampMcpChannelSender(ctx, in)
+		res := oarmcp.JSONToolResult(mcpChannelSendResult{
+			Ok:      true,
+			Channel: in.Id,
+			Text:    in.Text,
+		})
+		return marshalMcpPayload(in), &res, nil, nil
+	default:
+		if p, okRes, handled, err := m.prepareMcpBotToolCall(ctx, name, arguments); handled {
+			return p, okRes, nil, err
+		}
+		return arguments, nil, nil, nil
+	}
+}
+
+func decodeMcpArgs[T any](arguments json.RawMessage) (T, *oarmcp.RpcError) {
+	var in T
+	if err := json.Unmarshal(arguments, &in); err != nil {
+		return in, oarmcp.InvalidParams("invalid arguments: " + err.Error())
+	}
+	return in, nil
+}
+
+func marshalMcpPayload(v any) json.RawMessage {
+	raw, err := json.Marshal(v)
+	if err != nil {
+		return json.RawMessage(`{}`)
+	}
+	return json.RawMessage(raw)
+}
+
+func rawJSONToolResult(raw json.RawMessage) oarmcp.ToolCallResult {
+	if len(raw) == 0 {
+		return oarmcp.TextToolResult("{}")
+	}
+	var buf bytes.Buffer
+	if err := json.Indent(&buf, raw, "", "  "); err != nil {
+		return oarmcp.TextToolResult(string(raw))
+	}
+	return oarmcp.TextToolResult(buf.String())
 }
 
 type mcpNoteAppendBlockArgs struct {
@@ -362,9 +352,9 @@ type mcpResourceReadArgs struct {
 
 func buildMcpDocBlock(in mcpNoteAppendBlockArgs) (protocol.DocBlock, error) {
 	if strings.TrimSpace(string(in.ID)) == "" {
-		return protocol.DocBlock{}, errors.New("note id is required")
+		return protocol.DocBlock{}, fmt.Errorf("note id is required")
 	}
-	blk := protocol.DocBlock{ID: newServerID("blk")}
+	blk := protocol.DocBlock{ID: kitcore.PrefixedID("blk")}
 	switch strings.TrimSpace(in.Kind) {
 	case "", "prose", "paragraph":
 		blk.Kind = protocol.BlockKind{
@@ -421,13 +411,6 @@ func callTypedTool[T any](arguments json.RawMessage, fn func(T) (oarmcp.ToolCall
 		return oarmcp.ToolCallResult{}, oarmcp.InvalidParams("invalid arguments: " + err.Error())
 	}
 	return fn(in)
-}
-
-func issueResult[T any](val T, apiErr *protocol.ApiError) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
-	if apiErr != nil {
-		return oarmcp.ErrorToolResult(apiErr.Message), nil
-	}
-	return oarmcp.JSONToolResult(val), nil
 }
 
 // ListResources returns static collections, live issues/notes, and SEP-2640 skill resources.
@@ -589,13 +572,6 @@ func jsonResource(uri string, val any) (oarmcp.ResourceContent, *oarmcp.RpcError
 	}
 	return oarmcp.TextResourceContent(uri, "application/json", string(b)), nil
 }
-
-type mcpNoteDocSnapshot struct {
-	Note protocol.Note    `json:"note"`
-	View protocol.DocView `json:"view"`
-}
-
-var _ = mcpNoteDocSnapshot{}
 
 var mcpToolDefs = []oarmcp.ToolDef{
 	{
@@ -763,221 +739,4 @@ var mcpToolDefs = []oarmcp.ToolDef{
 		Description: "Read any vv://, vibevalley://, or skill:// MCP resource URI.",
 		InputSchema: json.RawMessage(`{"type":"object","required":["uri"],"properties":{"uri":{"type":"string"}}}`),
 	},
-}
-
-func allMcpToolDefs() []oarmcp.ToolDef {
-	out := make([]oarmcp.ToolDef, 0, len(mcpToolDefs)+len(mcpBotToolDefs))
-	out = append(out, mcpToolDefs...)
-	out = append(out, mcpBotToolDefs...)
-	return out
-}
-
-func (m *McpService) defaultBotAgentID(ctx context.Context) string {
-	if aid := strings.TrimSpace(actor.From(ctx).AgentID); aid != "" {
-		return aid
-	}
-	return "orchestrator"
-}
-
-func (m *McpService) dispatchBotTool(ctx context.Context, name string, arguments json.RawMessage) (oarmcp.ToolCallResult, *oarmcp.RpcError, bool) {
-	switch name {
-	case "cron_list":
-		if m.crons == nil {
-			return oarmcp.ErrorToolResult("cron service unavailable"), nil, true
-		}
-		return oarmcp.JSONToolResult(m.crons.List(ctx)), nil, true
-	case "cron_create":
-		res, err := callTypedTool[protocol.CronRequest](arguments, func(in protocol.CronRequest) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
-			if m.crons == nil {
-				return oarmcp.ErrorToolResult("cron service unavailable"), nil
-			}
-			if in.Agent == nil || strings.TrimSpace(*in.Agent) == "" {
-				aid := m.defaultBotAgentID(ctx)
-				in.Agent = &aid
-			}
-			return issueResult(m.crons.Create(ctx, in))
-		})
-		return res, err, true
-	case "cron_update":
-		res, err := callTypedTool[protocol.CronUpdateInput](arguments, func(in protocol.CronUpdateInput) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
-			if m.crons == nil {
-				return oarmcp.ErrorToolResult("cron service unavailable"), nil
-			}
-			if apiErr := m.crons.Update(ctx, in); apiErr != nil {
-				return oarmcp.ErrorToolResult(apiErr.Message), nil
-			}
-			return oarmcp.TextToolResult("updated cron " + in.Id), nil
-		})
-		return res, err, true
-	case "cron_delete":
-		res, err := callTypedTool[protocol.CronDeleteInput](arguments, func(in protocol.CronDeleteInput) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
-			if m.crons == nil {
-				return oarmcp.ErrorToolResult("cron service unavailable"), nil
-			}
-			if apiErr := m.crons.Delete(ctx, in.Id); apiErr != nil {
-				return oarmcp.ErrorToolResult(apiErr.Message), nil
-			}
-			return oarmcp.TextToolResult("deleted cron " + in.Id), nil
-		})
-		return res, err, true
-	case "memory_list":
-		res, err := callTypedTool[protocol.MemoryListInput](arguments, func(in protocol.MemoryListInput) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
-			if m.agents == nil {
-				return oarmcp.ErrorToolResult("agent service unavailable"), nil
-			}
-			if strings.TrimSpace(in.Agent) == "" {
-				in.Agent = m.defaultBotAgentID(ctx)
-			}
-			return issueResult(m.agents.MemoryList(ctx, in))
-		})
-		return res, err, true
-	case "memory_save":
-		res, err := callTypedTool[protocol.MemoryCreateInput](arguments, func(in protocol.MemoryCreateInput) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
-			if m.agents == nil {
-				return oarmcp.ErrorToolResult("agent service unavailable"), nil
-			}
-			if strings.TrimSpace(in.Agent) == "" {
-				in.Agent = m.defaultBotAgentID(ctx)
-			}
-			return issueResult(m.agents.MemoryCreate(ctx, in))
-		})
-		return res, err, true
-	case "memory_delete":
-		res, err := callTypedTool[protocol.MemoryDeleteInput](arguments, func(in protocol.MemoryDeleteInput) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
-			if m.agents == nil {
-				return oarmcp.ErrorToolResult("agent service unavailable"), nil
-			}
-			if strings.TrimSpace(in.Agent) == "" {
-				in.Agent = m.defaultBotAgentID(ctx)
-			}
-			if apiErr := m.agents.MemoryDelete(ctx, in); apiErr != nil {
-				return oarmcp.ErrorToolResult(apiErr.Message), nil
-			}
-			return oarmcp.TextToolResult("deleted memory " + in.Memory), nil
-		})
-		return res, err, true
-	default:
-		return oarmcp.ToolCallResult{}, nil, false
-	}
-}
-
-var mcpBotToolDefs = []oarmcp.ToolDef{
-	{
-		Name:        "cron_list",
-		Description: "List all scheduled cron tasks configured in VibeValley.",
-		InputSchema: json.RawMessage(`{"type":"object","properties":{}}`),
-	},
-	{
-		Name:        "cron_create",
-		Description: "Create a scheduled task (reminder, daily briefing, periodic check) that proactively wakes the bot and posts results to a channel. `when` supports {kind:'once', at:<unix_ms>}, {kind:'every', minutes:<n>}, {kind:'daily', time:'HH:MM'}, {kind:'weekly', days:[1..7], time:'HH:MM'}, or {kind:'cron', expr:'0 9 * * *'}.",
-		InputSchema: json.RawMessage(`{
-			"type":"object",
-			"required":["name","text","when"],
-			"properties":{
-				"name":{"type":"string","description":"Short human-readable task name"},
-				"text":{"type":"string","description":"Prompt or instruction the bot will execute when the schedule fires"},
-				"channel":{"type":"string","description":"Target channel ID to post results to (defaults to general)"},
-				"agent":{"type":"string","description":"Agent ID to execute the task (defaults to current bot)"},
-				"repo":{"type":"string","description":"Optional repository name for workspace context"},
-				"tz":{"type":"string","description":"IANA timezone name such as Asia/Shanghai or UTC"},
-				"when":{"type":"object","description":"Schedule specification: {kind:'once'|'every'|'daily'|'weekly'|'cron', ...}"}
-			}
-		}`),
-	},
-	{
-		Name:        "cron_update",
-		Description: "Enable or disable an existing scheduled cron task by id.",
-		InputSchema: json.RawMessage(`{"type":"object","required":["id"],"properties":{"id":{"type":"string"},"enabled":{"type":"boolean"}}}`),
-	},
-	{
-		Name:        "cron_delete",
-		Description: "Permanently delete a scheduled cron task by id.",
-		InputSchema: json.RawMessage(`{"type":"object","required":["id"],"properties":{"id":{"type":"string"}}}`),
-	},
-	{
-		Name:        "memory_list",
-		Description: "List saved long-term memories for an agent (defaults to current bot).",
-		InputSchema: json.RawMessage(`{"type":"object","properties":{"agent":{"type":"string"}}}`),
-	},
-	{
-		Name:        "memory_save",
-		Description: "Save a durable long-term memory (user preference, decision, recurring habit, or project fact) so the bot remembers it across future conversations.",
-		InputSchema: json.RawMessage(`{
-			"type":"object",
-			"required":["text"],
-			"properties":{
-				"agent":{"type":"string","description":"Agent ID (defaults to current bot)"},
-				"text":{"type":"string","description":"Concise memory statement to remember"},
-				"scope":{"type":"string","enum":["agent","repo","farm"],"description":"Visibility scope"},
-				"repo":{"type":"string","description":"Optional repo name when scope is repo"}
-			}
-		}`),
-	},
-	{
-		Name:        "memory_delete",
-		Description: "Delete an outdated or incorrect long-term memory by memory id.",
-		InputSchema: json.RawMessage(`{"type":"object","required":["memory"],"properties":{"agent":{"type":"string","description":"Agent ID (defaults to current bot)"},"memory":{"type":"string","description":"Memory ID to delete"}}}`),
-	},
-}
-
-// CrewGatewaySource returns a GatewaySource exposing the official 8-tool OAR Crew
-// namespace (`runtimes`, `run`, `spawn`, `send`, `wait`, `list`, `interrupt`, `close`)
-// bound to the calling parent session.
-func (m *McpService) CrewGatewaySource() vivianplugin.GatewaySource {
-	return vivianplugin.GatewaySourceFunc(m.crewGatewayTools)
-}
-
-func resolveCrewParentSessionID(ctx context.Context, toolCtx *core.ToolContext) string {
-	if sid := strings.TrimSpace(actor.From(ctx).SessionID); sid != "" {
-		return sid
-	}
-	if toolCtx != nil {
-		cand := strings.TrimSpace(toolCtx.ConversationID)
-		if cand != "" && cand != "default" && !strings.HasPrefix(cand, "caller:") {
-			return cand
-		}
-	}
-	meta := mcpMetaFromContext(ctx)
-	if meta.sessionKey != "" && meta.sessionKey != "default" && !strings.HasPrefix(meta.sessionKey, "caller:") {
-		return meta.sessionKey
-	}
-	return ""
-}
-
-func (m *McpService) crewGatewayTools(ctx context.Context) []vivianplugin.GatewayToolEntry {
-	if m == nil || m.agents == nil {
-		return nil
-	}
-	meta := mcpMetaFromContext(ctx)
-	if meta.caller.Caller == protocol.CallerRemote {
-		return nil
-	}
-	defs := m.agents.CrewMcpToolDefs()
-	if len(defs) == 0 {
-		return nil
-	}
-	out := make([]vivianplugin.GatewayToolEntry, 0, len(defs))
-	for _, def := range defs {
-		toolName := def.Name
-		readOnly := toolName == "runtimes" || toolName == "list"
-		destructive := toolName == "close"
-		out = append(out, vivianplugin.GatewayToolEntry{
-			Namespace:   "crew",
-			Name:        toolName,
-			Description: def.Description,
-			InputSchema: def.InputSchema,
-			ReplaySafe:  readOnly,
-			ReadOnly:    readOnly,
-			Destructive: destructive,
-			Execute: func(execCtx context.Context, args json.RawMessage, toolCtx *core.ToolContext) core.ToolOutput {
-				parentSID := resolveCrewParentSessionID(execCtx, toolCtx)
-				res, rpcErr := m.agents.CallCrewMcpTool(execCtx, parentSID, toolName, args)
-				if rpcErr != nil {
-					return core.ToolOutputError(rpcErr.Message)
-				}
-				return toolCallResultToOutput(res)
-			},
-		})
-	}
-	return out
 }

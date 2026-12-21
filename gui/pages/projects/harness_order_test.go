@@ -1,8 +1,11 @@
 package projects
 
 import (
+	"encoding/json"
+	"errors"
 	"testing"
 
+	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
@@ -46,10 +49,10 @@ func TestChatHarnessPriorityAntigravityFirstPiSecond(t *testing.T) {
 
 	// Case 5: All runtimes default to OAR YOLO (bypass) permission mode with host userQuestions enabled.
 	pg := New()
-	if pg.ActivePermissionMode != protocol.SessionPermissionModeBypass {
-		t.Fatalf("default Page.ActivePermissionMode = %q, want %q", pg.ActivePermissionMode, protocol.SessionPermissionModeBypass)
+	if pg.activeUI().ActivePermissionMode != protocol.SessionPermissionModeBypass {
+		t.Fatalf("default Page.ActivePermissionMode = %q, want %q", pg.activeUI().ActivePermissionMode, protocol.SessionPermissionModeBypass)
 	}
-	if pg.DisableUserQuestions {
+	if pg.activeUI().DisableUserQuestions {
 		t.Fatalf("expected userQuestions: host enabled by default on Page")
 	}
 	for _, rtID := range []string{"antigravity", "agy", "claude", "codex", "kimi", "minimax-code", "opencode"} {
@@ -58,92 +61,93 @@ func TestChatHarnessPriorityAntigravityFirstPiSecond(t *testing.T) {
 		}
 	}
 	pg.selectChatAgent(nil, "claude", "claude")
-	if pg.ActivePermissionMode != protocol.SessionPermissionModeBypass {
-		t.Fatalf("after switching to claude, ActivePermissionMode = %q, want %q", pg.ActivePermissionMode, protocol.SessionPermissionModeBypass)
+	if pg.activeUI().ActivePermissionMode != protocol.SessionPermissionModeBypass {
+		t.Fatalf("after switching to claude, ActivePermissionMode = %q, want %q", pg.activeUI().ActivePermissionMode, protocol.SessionPermissionModeBypass)
 	}
 	pg.selectChatAgent(nil, "antigravity", "antigravity")
-	if pg.ActivePermissionMode != protocol.SessionPermissionModeBypass {
-		t.Fatalf("after switching back to antigravity, ActivePermissionMode = %q, want %q", pg.ActivePermissionMode, protocol.SessionPermissionModeBypass)
+	if pg.activeUI().ActivePermissionMode != protocol.SessionPermissionModeBypass {
+		t.Fatalf("after switching back to antigravity, ActivePermissionMode = %q, want %q", pg.activeUI().ActivePermissionMode, protocol.SessionPermissionModeBypass)
 	}
 }
 
-func TestSelectChatAgentClearsCrossRuntimeModelAndRebindsSession(t *testing.T) {
+func TestSelectChatAgentClearsCrossRuntimeModelAndSwitchesSessionInPlace(t *testing.T) {
 	avail := protocol.NewInstallationAvailable(protocol.InstallationAvailable{Via: protocol.ViaExecutable, Command: "bin"})
 	agyModels := []protocol.ModelEntry{{Id: "gemini-2.5-pro", Name: "Gemini 2.5 Pro", IsDefault: true}}
 
-	pg := New()
-	pg.Runtimes = []protocol.RuntimeInfo{
+	st, sh, stub := newSeededProjectsHarness(t)
+	st.Runtimes = []protocol.RuntimeInfo{
 		{Id: "antigravity", Preset: protocol.RuntimePreset{Label: "Antigravity"}, Installation: avail, Settings: protocol.RuntimeSettings{Enabled: true}, Models: &agyModels},
 		{Id: "codex", Preset: protocol.RuntimePreset{Label: "Codex"}, Installation: avail, Settings: protocol.RuntimeSettings{Enabled: true}, Models: nil},
 	}
 	dir := t.TempDir()
-	repo := &RepoEntry{ID: "repo-1", Name: "demo", Path: dir}
-	repo.Layout.OpenChatSession("sess-empty-agy", "antigravity", dir, new("Antigravity"))
-	pg.Repos = []*RepoEntry{repo}
-	pg.ActiveRepoID = repo.ID
-	pg.ActiveRuntime = "antigravity"
-	pg.ActiveModel = "gemini-2.5-pro"
-	pg.ChatDraft.Set("draft for codex")
-
-	// 1. Switching from an empty pre-created Antigravity session to unprobed Codex must:
-	//    - clear ActiveModel instead of leaking "gemini-2.5-pro" into Codex
-	//    - avoid spawning extra tabs while merely browsing the model popover
-	//    - replace the empty Antigravity tab in-place with a pending Codex tab at Send time
-	pg.selectChatAgent(nil, "codex", "codex")
-	if pg.ActiveRuntime != "codex" {
-		t.Fatalf("ActiveRuntime = %q, want codex", pg.ActiveRuntime)
-	}
-	if pg.ActiveModel != "" {
-		t.Fatalf("ActiveModel leaked previous runtime model: got %q, want empty", pg.ActiveModel)
-	}
-	opts, _ := runtimeModelsFor(pg.Runtimes, "codex", "")
-	if len(opts) != 0 {
-		t.Fatalf("unprobed runtime advertised models %+v", opts)
-	}
-	if len(repo.Layout.Sessions) != 1 || repo.Layout.Sessions[0].SessionID() != "sess-empty-agy" {
-		t.Fatalf("expected popover runtime browse not to spawn tabs yet, got %+v", repo.Layout.Sessions)
-	}
-	reboundSID, reboundKey := pg.rebindSessionForRuntimeMismatch(nil, repo, "sess-empty-agy", SessionKey("sess-empty-agy"))
-	if reboundSID != "" || reboundKey.IsEmpty() {
-		t.Fatalf("expected empty Antigravity session unbound at Send time, got sid=%q key=%q", reboundSID, reboundKey)
-	}
-	sw := repo.Layout.ActiveSessionPtr()
-	if sw == nil || sw.SessionID() != "" || sw.Runtime != "codex" || len(repo.Layout.Sessions) != 1 {
-		t.Fatalf("expected in-place pending Codex tab replacement (1 tab), got %+v (len=%d)", sw, len(repo.Layout.Sessions))
-	}
-
-	// 2. When the active session already has history on Antigravity, sending after switching
-	//    to Codex must preserve the Antigravity session and open a second tab for Codex.
-	repo.Layout.CloseSession(sw.Key())
+	repo := &RepoEntry{ID: "repo-rt-switch", Name: "demo", Path: dir}
 	repo.Layout.OpenChatSession("sess-agy-history", "antigravity", dir, new("Existing Chat"))
-	pg.SessionEvents["sess-agy-history"] = []protocol.SessionEvent{
+	st.Repos = []*RepoEntry{repo}
+	st.ActiveRepoID = repo.ID
+	st.ActiveSessionUIKey = SessionKey("sess-agy-history")
+	st.activeUI().ActiveRuntime = "antigravity"
+	st.activeUI().ActiveModel = "gemini-2.5-pro"
+	st.SessionEvents["sess-agy-history"] = []protocol.SessionEvent{
 		protocol.NewSessionEvent(1, 1, 1000, protocol.SessionEventTypeUserMessage, "hello"),
 	}
-	codexModels := []protocol.ModelEntry{{Id: "gpt-6.3-astra", Name: "GPT-6.3 Astra", IsDefault: true}}
-	pg.Runtimes[1].Models = &codexModels
-	pg.ActiveRuntime = "antigravity"
-	pg.ActiveModel = "gemini-2.5-pro"
 
-	pg.selectChatAgent(nil, "codex", "codex")
-	if pg.ActiveModel != "gpt-6.3-astra" {
-		t.Fatalf("ActiveModel = %q, want gpt-6.3-astra", pg.ActiveModel)
+	var recordedConfigs []protocol.SessionSetConfigInput
+	stub.callFn = func(op string, raw json.RawMessage) (bridge.CallReply, error) {
+		if op == protocol.OpSessionSetConfig.Op() {
+			var in protocol.SessionSetConfigInput
+			if err := json.Unmarshal(raw, &in); err != nil {
+				t.Fatalf("unmarshal SessionSetConfigInput: %v", err)
+			}
+			recordedConfigs = append(recordedConfigs, in)
+		}
+		return bridge.CallReply{}, nil
 	}
-	forkSID, forkKey := pg.rebindSessionForRuntimeMismatch(nil, repo, "sess-agy-history", SessionKey("sess-agy-history"))
-	if forkSID != "" || forkKey.IsEmpty() {
-		t.Fatalf("expected history session forked to pending Codex tab at Send time, got sid=%q key=%q", forkSID, forkKey)
+
+	// 1. Switching from Antigravity to unprobed Codex on a history-bearing session must:
+	//    - clear ActiveModel instead of leaking "gemini-2.5-pro" into Codex
+	//    - keep the SAME single tab ("sess-agy-history") and update its runtime in-place
+	//    - persist the switch immediately via session.setConfig
+	st.selectChatAgent(sh, "codex", "codex")
+	if st.activeUI().ActiveRuntime != "codex" {
+		t.Fatalf("ActiveRuntime = %q, want codex", st.activeUI().ActiveRuntime)
 	}
-	if len(repo.Layout.Sessions) != 2 {
-		t.Fatalf("expected 2 tabs (existing Antigravity + new Codex), got %d", len(repo.Layout.Sessions))
+	if st.activeUI().ActiveModel != "" {
+		t.Fatalf("ActiveModel leaked previous runtime model: got %q, want empty", st.activeUI().ActiveModel)
 	}
-	if repo.Layout.Sessions[0].SessionID() != "sess-agy-history" || repo.Layout.Sessions[0].Runtime != "antigravity" {
-		t.Fatalf("expected first tab to remain sess-agy-history on antigravity, got %+v", repo.Layout.Sessions[0])
+	if len(repo.Layout.Sessions) != 1 || repo.Layout.Sessions[0].SessionID() != "sess-agy-history" || repo.Layout.Sessions[0].Runtime != "codex" {
+		t.Fatalf("expected in-place runtime switch on sess-agy-history without opening a second tab, got %+v", repo.Layout.Sessions)
 	}
-	active := repo.Layout.ActiveSessionPtr()
-	if active == nil || active.Runtime != "codex" {
-		t.Fatalf("expected active tab to be new codex session, got %+v", active)
+	if len(recordedConfigs) != 1 || recordedConfigs[0].Id != "sess-agy-history" || recordedConfigs[0].Runtime == nil || *recordedConfigs[0].Runtime != "codex" {
+		t.Fatalf("expected session.setConfig called with runtime=codex, got %+v", recordedConfigs)
 	}
-	if ui := pg.SessionUI[forkKey]; ui == nil || ui.ActiveModel != "gpt-6.3-astra" || ui.ActiveRuntime != "codex" {
-		t.Fatalf("expected new Codex tab UI to preserve ActiveModel=gpt-6.3-astra, got %+v", ui)
+
+	// 2. While a turn is actively running, runtime switch attempts must be ignored cleanly.
+	codexModels := []protocol.ModelEntry{{Id: "gpt-6.3-astra", Name: "GPT-6.3 Astra", IsDefault: true}}
+	st.Runtimes[1].Models = &codexModels
+	st.activeUI().ActiveModel = "gpt-6.3-astra"
+	st.ensureTurnFactsMapLocked()
+	st.TurnFacts[SessionKey("sess-agy-history")] = SessionTurnFacts{EventWorking: true}
+
+	st.selectChatAgent(sh, "antigravity", "antigravity")
+	if st.activeUI().ActiveRuntime != "codex" || repo.Layout.Sessions[0].Runtime != "codex" {
+		t.Fatalf("expected runtime switch blocked while turn is running, got ActiveRuntime=%q tab=%q", st.activeUI().ActiveRuntime, repo.Layout.Sessions[0].Runtime)
+	}
+	if len(recordedConfigs) != 1 {
+		t.Fatalf("expected no session.setConfig RPC while busy, got %d calls", len(recordedConfigs))
+	}
+
+	// 3. If session.setConfig fails on the server, optimistic runtime/model/tab mutations must roll back.
+	st.TurnFacts[SessionKey("sess-agy-history")] = SessionTurnFacts{}
+	stub.callFn = func(op string, _ json.RawMessage) (bridge.CallReply, error) {
+		if op == protocol.OpSessionSetConfig.Op() {
+			return bridge.CallReply{}, errors.New("runtime refused")
+		}
+		return bridge.CallReply{}, nil
+	}
+
+	st.selectChatAgent(sh, "antigravity", "antigravity")
+	if st.activeUI().ActiveRuntime != "codex" || st.activeUI().ActiveModel != "gpt-6.3-astra" || repo.Layout.Sessions[0].Runtime != "codex" {
+		t.Fatalf("expected rollback on failed runtime switch, got rt=%q model=%q tab=%q", st.activeUI().ActiveRuntime, st.activeUI().ActiveModel, repo.Layout.Sessions[0].Runtime)
 	}
 }
 

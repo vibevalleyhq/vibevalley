@@ -11,8 +11,7 @@ import (
 	"time"
 
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
@@ -73,7 +72,7 @@ func assertOpsContain(t *testing.T, ops []string, wants ...protocol.EndpointId) 
 	}
 }
 
-func newTestBoardHarness(t *testing.T) (*Page, *shell.Shell, *stubBoardTransport) {
+func newTestBoardHarness(t *testing.T) (*Page, *state.App, *stubBoardTransport) {
 	t.Helper()
 	repo := "vibevalley"
 	agent := "laozhou"
@@ -126,13 +125,14 @@ func newTestBoardHarness(t *testing.T) (*Page, *shell.Shell, *stubBoardTransport
 	if err := b.AttachEmbedded(stub); err != nil {
 		t.Fatalf("AttachEmbedded: %v", err)
 	}
-	sh := shell.NewShell(b, platform.NewHost(), true)
+	sh := state.NewApp(b, true)
+	b.SetOnWakeSlice(func(mask protocol.SliceMask) {
+		sh.Store.SyncSignalsFromBridge(mask)
+	})
 	pg := New()
-	sh.ReactiveMainView = true
-	sh.RenderMainView = func(s *shell.Shell) { pg.Render(s) }
-	sh.Navigate(string(shell.RouteBoard))
+	sh.RouteView = func(*myui.Route) { pg.Render(sh) }
+	sh.Navigate(string(state.RouteBoard))
 	t.Cleanup(func() {
-		pg.Close()
 		sh.Close()
 		b.Close()
 	})
@@ -208,7 +208,7 @@ func TestKanbanModesDragAndFilteredEmpty(t *testing.T) {
 	if pg.Drag.Phase != DragIdle {
 		t.Fatalf("expected DragIdle after drop")
 	}
-	assertOpsContain(t, stub.CallOps(), protocol.EndpointIssueStatusUpdate)
+	assertOpsContain(t, stub.CallOps(), protocol.OpIssueStatusUpdate.ID())
 
 	// Switch all 4 modes preserving focus
 	pg.HandleBoardKeyInput(sh, "j")
@@ -241,6 +241,7 @@ func TestKeyboardOptimisticUndoAndDetailModal(t *testing.T) {
 	board := sh.Bridge.Board()
 	board.Issues[0].PullRequest = &protocol.PullRequest{Number: 42, State: protocol.PullRequestStateOpen}
 	board.Issues[1].Parent = new(protocol.IssueId("iss-1"))
+	sh.Store.SyncSignalsFromBridge(protocol.SliceMaskBoard)
 
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
@@ -302,22 +303,22 @@ func TestKeyboardOptimisticUndoAndDetailModal(t *testing.T) {
 	pg.DismissBoardTriage(sh, "trg-2")
 
 	assertOpsContain(t, stub.CallOps(),
-		protocol.EndpointIssueUpdate,
-		protocol.EndpointIssueCreate,
-		protocol.EndpointAttachmentCreate,
-		protocol.EndpointIssueTimelineGet,
-		protocol.EndpointIssueDiffGet,
-		protocol.EndpointIssueReview,
-		protocol.EndpointNoteCreate,
-		protocol.EndpointIssueTriageList,
-		protocol.EndpointIssueTriageConfirm,
-		protocol.EndpointIssueTriageDismiss,
+		protocol.OpIssueUpdate.ID(),
+		protocol.OpIssueCreate.ID(),
+		protocol.OpAttachmentCreate.ID(),
+		protocol.OpIssueTimelineGet.ID(),
+		protocol.OpIssueDiffGet.ID(),
+		protocol.OpIssueReview.ID(),
+		protocol.OpNoteCreate.ID(),
+		protocol.OpIssueTriageList.ID(),
+		protocol.OpIssueTriageConfirm.ID(),
+		protocol.OpIssueTriageDismiss.ID(),
 	)
 
 	// Shortcuts dialog Escape dismissal
-	sh.Navigate(string(shell.RouteBoard))
+	sh.Navigate(string(state.RouteBoard))
 	pg.SetHelpOpen(true)
-	sh.MarkDirty()
+	sh.Bump()
 	tester.Frame()
 	if !pg.HelpOpen() {
 		t.Fatalf("expected HelpOpen=true")
@@ -336,7 +337,7 @@ func TestConflictRollbackUndoAndStartInProjectsCallback(t *testing.T) {
 
 	// Move conflict rolls back optimistic state
 	stub.callFn = func(op string, _ json.RawMessage) (bridge.CallReply, error) {
-		if op == protocol.EndpointIssueStatusUpdate.Op() {
+		if op == protocol.OpIssueStatusUpdate.Op() {
 			return bridge.CallReply{}, errors.New("version conflict")
 		}
 		return bridge.CallReply{}, nil
@@ -359,22 +360,16 @@ func TestConflictRollbackUndoAndStartInProjectsCallback(t *testing.T) {
 		t.Fatalf("expected undo to todo, got %s", got)
 	}
 
-	// Start in Projects invokes callback when wired and falls back to /projects when nil
-	var startedID protocol.IssueId
-	pg.OnStartIssueInProjects = func(_ *shell.Shell, iss protocol.Issue) {
-		startedID = iss.Id
-	}
+	// Start in Projects routes via URL query parameters (/projects?draft=...&repo=...)
 	iss := sh.Bridge.Board().Issues[0]
 	if !strings.Contains(BuildStartInProjectsPrompt(sh, iss), "#101") {
 		t.Fatalf("expected BuildStartInProjectsPrompt to include issue number")
 	}
 	pg.StartIssueInProjects(sh, iss)
-	if startedID != "iss-1" {
-		t.Fatalf("expected callback with iss-1, got %q", startedID)
+	if sh.CurrentRoute() != state.RouteProjects {
+		t.Fatalf("expected navigation to /projects, got %s", sh.CurrentRoute())
 	}
-	pg.OnStartIssueInProjects = nil
-	pg.StartIssueInProjects(sh, iss)
-	if sh.Route != shell.RouteProjects {
-		t.Fatalf("expected fallback navigation to /projects, got %s", sh.Route)
+	if !strings.Contains(sh.Store.Router.Query("draft"), "#101") {
+		t.Fatalf("expected /projects?draft=... to include #101, got %q", sh.Store.Router.Query("draft"))
 	}
 }

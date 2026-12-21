@@ -133,23 +133,6 @@ func WriteWavHeader(w io.Writer, channels uint16, sampleRate uint32, bitsPerSamp
 	return nil
 }
 
-// EncodeWavI16 encodes stereo float32 channels as an in-memory 16-bit PCM RIFF WAV buffer.
-func EncodeWavI16(left, right []float32, sampleRate uint32) ([]byte, error) {
-	frames := min(len(left), len(right))
-	var out bytes.Buffer
-	out.Grow(44 + frames*4)
-	if err := WriteWavHeader(&out, 2, sampleRate, 16, false, frames); err != nil {
-		return nil, err
-	}
-	var frame [4]byte
-	for i := range frames {
-		binary.LittleEndian.PutUint16(frame[0:2], uint16(F32ToI16(left[i])))
-		binary.LittleEndian.PutUint16(frame[2:4], uint16(F32ToI16(right[i])))
-		_, _ = out.Write(frame[:])
-	}
-	return out.Bytes(), nil
-}
-
 // EncodeWavF32 encodes stereo float32 channels as an in-memory 32-bit IEEE float RIFF WAV buffer.
 func EncodeWavF32(left, right []float32, sampleRate uint32) ([]byte, error) {
 	frames := min(len(left), len(right))
@@ -163,31 +146,6 @@ func EncodeWavF32(left, right []float32, sampleRate uint32) ([]byte, error) {
 		binary.LittleEndian.PutUint32(frame[0:4], math.Float32bits(left[i]))
 		binary.LittleEndian.PutUint32(frame[4:8], math.Float32bits(right[i]))
 		_, _ = out.Write(frame[:])
-	}
-	return out.Bytes(), nil
-}
-
-// EncodeWavPCM16Float encodes interleaved float32 samples into a 16-bit PCM RIFF WAV buffer.
-func EncodeWavPCM16Float(sampleRate uint32, channels uint16, interleaved []float32) ([]byte, error) {
-	if channels == 0 {
-		return nil, newWavInvalidError("WAV channels must be >= 1")
-	}
-	if sampleRate == 0 {
-		return nil, newWavInvalidError("WAV sample rate must be >= 1")
-	}
-	if len(interleaved)%int(channels) != 0 {
-		return nil, newWavInvalidError("WAV interleaved sample count is not a multiple of channel count")
-	}
-	frames := len(interleaved) / int(channels)
-	var out bytes.Buffer
-	out.Grow(44 + len(interleaved)*2)
-	if err := WriteWavHeader(&out, channels, sampleRate, 16, false, frames); err != nil {
-		return nil, err
-	}
-	var sample [2]byte
-	for _, s := range interleaved {
-		binary.LittleEndian.PutUint16(sample[:], uint16(F32ToI16(s)))
-		_, _ = out.Write(sample[:])
 	}
 	return out.Bytes(), nil
 }
@@ -215,41 +173,6 @@ func WriteWavI16(path string, left, right []float32, sampleRate uint32) error {
 			binary.LittleEndian.PutUint16(scratch[off:off+2], uint16(F32ToI16(left[i])))
 			binary.LittleEndian.PutUint16(scratch[off+2:off+4], uint16(F32ToI16(right[i])))
 			off += 4
-		}
-		if _, err := w.Write(scratch[:off]); err != nil {
-			return newWriteFileError(path, err)
-		}
-		at += n
-	}
-	if err := w.Flush(); err != nil {
-		return newFlushFileError(path, err)
-	}
-	return nil
-}
-
-// WriteWavF32 writes stereo float32 channels to path as a 32-bit IEEE float RIFF WAV file.
-func WriteWavF32(path string, left, right []float32, sampleRate uint32) error {
-	frames := min(len(left), len(right))
-	_ = os.Remove(path)
-	f, err := os.Create(path)
-	if err != nil {
-		return newWriteFileError(path, err)
-	}
-	defer func() { _ = f.Close() }()
-
-	w := bufio.NewWriterSize(f, 256*1024)
-	if err := WriteWavHeader(w, 2, sampleRate, 32, true, frames); err != nil {
-		return newWriteFileHeaderError(path, err)
-	}
-
-	scratch := make([]byte, wavWriteChunkFrames*8)
-	for at := 0; at < frames; {
-		n := min(wavWriteChunkFrames, frames-at)
-		off := 0
-		for i := at; i < at+n; i++ {
-			binary.LittleEndian.PutUint32(scratch[off:off+4], math.Float32bits(left[i]))
-			binary.LittleEndian.PutUint32(scratch[off+4:off+8], math.Float32bits(right[i]))
-			off += 8
 		}
 		if _, err := w.Write(scratch[:off]); err != nil {
 			return newWriteFileError(path, err)

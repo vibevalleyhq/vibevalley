@@ -6,13 +6,13 @@ import (
 	"testing"
 
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
 func TestNotesCheckboxAndEditZeroCollateralRebuildsAndZeroScrollDrift(t *testing.T) {
 	st, sh, _ := newTestNotesShell(t)
-	sh.Navigate(string(shell.RouteNotes))
+	sh.Navigate(string(state.RouteNotes))
 
 	blocks := []protocol.DocBlock{
 		{ID: "h1", Kind: protocol.BlockKind{Type: protocol.BlockKindTypeHeading, Heading: &protocol.BlockHeading{Level: 1, Text: "Stability Acceptance Doc"}}},
@@ -31,25 +31,20 @@ func TestNotesCheckboxAndEditZeroCollateralRebuildsAndZeroScrollDrift(t *testing
 		}
 	}
 
-	st.mu.Lock()
 	st.LoadedCustomDoc = true
 	st.ServerSynced = true
 	st.DocBlocks = blocks
 	st.lastPersistedBlocks = cloneDocBlocksSlice(blocks)
-	st.mu.Unlock()
-	st.syncBlockOrder()
+	st.blockLayout = nil
 
 	tester := myui.NewTester(sh.View, 1280, 800)
 	defer tester.Close()
 	tester.Frame()
 
 	// Snapshot every revision signal before clicking checkbox t3.
-	coverBefore := st.coverRev.Peek()
-	outlineBefore := st.outlineRev.Peek()
 	chromeBefore := st.chromeRev.Peek()
 	overlayBefore := st.overlayRev.Peek()
 	docBefore := st.docRev.Peek()
-	orderBefore := st.blockOrderRev.Peek()
 	blockBefore := make(map[string]uint64, len(blocks))
 	for _, b := range blocks {
 		blockBefore[b.ID] = st.blockRevSignal(b.ID).Peek()
@@ -61,24 +56,16 @@ func TestNotesCheckboxAndEditZeroCollateralRebuildsAndZeroScrollDrift(t *testing
 	}
 	tester.Frame()
 
-	st.mu.Lock()
 	var t3Checked bool
 	for _, b := range st.DocBlocks {
 		if b.ID == "t3" && b.Kind.Todo != nil {
 			t3Checked = b.Kind.Todo.Checked
 		}
 	}
-	st.mu.Unlock()
 	if !t3Checked {
 		t.Fatalf("expected t3 to become checked after clicking checkbox")
 	}
 
-	if got := st.coverRev.Peek() - coverBefore; got != 0 {
-		t.Fatalf("checkbox toggle rebuilt coverRev %d times, want 0", got)
-	}
-	if got := st.outlineRev.Peek() - outlineBefore; got != 0 {
-		t.Fatalf("checkbox toggle rebuilt outlineRev %d times, want 0", got)
-	}
 	if got := st.chromeRev.Peek() - chromeBefore; got != 0 {
 		t.Fatalf("checkbox toggle rebuilt chromeRev %d times, want 0", got)
 	}
@@ -87,9 +74,6 @@ func TestNotesCheckboxAndEditZeroCollateralRebuildsAndZeroScrollDrift(t *testing
 	}
 	if got := st.docRev.Peek() - docBefore; got != 0 {
 		t.Fatalf("checkbox toggle rebuilt docRev %d times, want 0", got)
-	}
-	if got := st.blockOrderRev.Peek() - orderBefore; got != 0 {
-		t.Fatalf("checkbox toggle rebuilt blockOrderRev %d times, want 0", got)
 	}
 	for _, b := range blocks {
 		delta := st.blockRevSignal(b.ID).Peek() - blockBefore[b.ID]
@@ -116,9 +100,9 @@ func TestNotesCheckboxAndEditZeroCollateralRebuildsAndZeroScrollDrift(t *testing
 	}
 
 	// 3. Click into prose block p4 to start editing: ONLY p4's block signal may increment.
-	coverBefore = st.coverRev.Peek()
 	chromeBefore = st.chromeRev.Peek()
 	docBefore = st.docRev.Peek()
+	overlayBefore = st.overlayRev.Peek()
 	p4Before := st.blockRevSignal("p4").Peek()
 	p5Before := st.blockRevSignal("p5").Peek()
 
@@ -127,9 +111,9 @@ func TestNotesCheckboxAndEditZeroCollateralRebuildsAndZeroScrollDrift(t *testing
 	}
 	tester.Frame()
 
-	if st.coverRev.Peek() != coverBefore || st.chromeRev.Peek() != chromeBefore || st.docRev.Peek() != docBefore {
-		t.Fatalf("entering block edit triggered collateral rebuilds (cover=%d chrome=%d doc=%d)",
-			st.coverRev.Peek()-coverBefore, st.chromeRev.Peek()-chromeBefore, st.docRev.Peek()-docBefore)
+	if st.chromeRev.Peek() != chromeBefore || st.docRev.Peek() != docBefore || st.overlayRev.Peek() != overlayBefore {
+		t.Fatalf("entering block edit triggered collateral rebuilds (chrome=%d doc=%d overlay=%d)",
+			st.chromeRev.Peek()-chromeBefore, st.docRev.Peek()-docBefore, st.overlayRev.Peek()-overlayBefore)
 	}
 	if st.blockRevSignal("p4").Peek()-p4Before != 1 {
 		t.Fatalf("expected p4 rev delta=1 on edit start, got %d", st.blockRevSignal("p4").Peek()-p4Before)
