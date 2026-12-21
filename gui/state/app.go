@@ -4,7 +4,6 @@ import (
 	"context"
 	"sync"
 	"sync/atomic"
-	"time"
 
 	myi18n "github.com/egoist/mygo/i18n"
 	myui "github.com/egoist/mygo/ui"
@@ -482,41 +481,5 @@ func (a *App) RunAsync(name string, work func(context.Context)) {
 	a.ensureTasks().Go(name, func(ctx context.Context) {
 		work(ctx)
 		a.WakeFromBackground()
-	})
-}
-
-// RunRPCAsync executes Bridge.CallRaw asynchronously in live app mode (delivering onDone on UI thread)
-// and synchronously in headless test mode for deterministic tests.
-func (a *App) RunRPCAsync(
-	name string,
-	timeout time.Duration,
-	op string,
-	req any,
-	onDone func(bridge.CallReply, error),
-) {
-	if a == nil || a.Bridge == nil {
-		return
-	}
-	if timeout <= 0 {
-		timeout = 10 * time.Second
-	}
-	if !a.IsAppRunning() || !a.HasLiveWindow() {
-		ctx, cancel := context.WithTimeout(context.Background(), timeout)
-		reply, err := a.Bridge.CallRaw(ctx, op, req)
-		cancel()
-		if onDone != nil {
-			onDone(reply, err)
-		}
-		return
-	}
-	a.ensureTasks().Go("rpc-"+name, func(parentCtx context.Context) {
-		ctx, cancel := context.WithTimeout(parentCtx, timeout)
-		reply, err := a.Bridge.CallRaw(ctx, op, req)
-		cancel()
-		if onDone != nil {
-			a.UpdateOnMain(func() {
-				onDone(reply, err)
-			})
-		}
 	})
 }

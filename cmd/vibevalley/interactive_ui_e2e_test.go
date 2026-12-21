@@ -13,7 +13,6 @@ import (
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/desktop"
 	"vibevalley.dev/vibevalley/gui/pages/projects"
-	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/server"
@@ -180,7 +179,7 @@ func TestIntelligentUIFullChainEndToEnd(t *testing.T) {
 	sh.Navigate(string(desktop.RouteProjects))
 
 	// Open a real workspace session via server RPC.
-	ws, err := state.CallRPC[protocol.SessionWorkspace](ctx, sh.App, protocol.EndpointSessionOpenWorkspace, protocol.SessionOpenWorkspaceInput{
+	ws, err := sh.Bridge.Call(ctx, protocol.OpSessionOpenWorkspace, protocol.SessionOpenWorkspaceInput{
 		Runtime: "rt-e2e-ui",
 		Cwd:     &repoDir,
 		Title:   new("Intelligent UI E2E"),

@@ -19,10 +19,9 @@ import (
 // Store wraps a *bridge.Bridge and exposes fine-grained MyGo Solid-2 stores and signals
 // updated on the UI thread.
 type Store struct {
-	Bridge  *bridge.Bridge
-	Env     *design.Environment
-	Catalog *CatalogStore
-	Router  *myui.Router
+	Bridge *bridge.Bridge
+	Env    *design.Environment
+	Router *myui.Router
 
 	// Native Solid-2 fine-grained stores for all 6 StateFeed slices + DomainStamps.
 	Board    *myui.Store[protocol.BoardSlice]
@@ -75,7 +74,6 @@ func NewStoreWithBridge(b *bridge.Bridge, dark bool, postUI func(func())) *Store
 	s := &Store{
 		Bridge:     b,
 		Env:        design.NewEnvironment(dark),
-		Catalog:    NewCatalogStore(b, postUI),
 		Router:     myui.NewRouter("/"),
 		Board:      myui.NewStore(boardInit),
 		Sessions:   myui.NewStore(sessionsInit),
@@ -273,11 +271,16 @@ func (s *Store) visitMatchingSlices(mask protocol.SliceMask, matchEmpty bool, vi
 func (s *Store) AdvanceSlice(mask protocol.SliceMask) {
 	s.reconcileMatchingStores(mask, false)
 	s.visitMatchingSlices(mask, false, advanceSeqSignal)
-	if mask.Contains(protocol.SliceKindSessions) && s.Catalog != nil {
-		if rts, ok := s.Catalog.Runtimes(); ok && !RuntimesHaveLiveModels(rts) {
-			s.Catalog.Invalidate(CatalogRuntimes)
+}
+
+// RuntimesHaveLiveModels reports whether any runtime in the slice has probed model entries.
+func RuntimesHaveLiveModels(runtimes []protocol.RuntimeInfo) bool {
+	for _, rt := range runtimes {
+		if rt.Models != nil && len(*rt.Models) > 0 {
+			return true
 		}
 	}
+	return false
 }
 
 // SetPostUI installs or replaces the main-thread dispatcher (e.g. win.Update).
@@ -285,9 +288,6 @@ func (s *Store) SetPostUI(fn func(func())) {
 	s.mu.Lock()
 	s.postUI = fn
 	s.mu.Unlock()
-	if s.Catalog != nil {
-		s.Catalog.setPostUI(fn)
-	}
 }
 
 // DispatchUI runs fn on the UI loop if a dispatcher is registered, or synchronously in headless tests.

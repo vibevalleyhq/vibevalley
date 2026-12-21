@@ -1,10 +1,10 @@
 package desktop
 
 import (
+	"context"
 	"testing"
 	"time"
 
-	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
@@ -45,7 +45,7 @@ func TestVV021DashboardDigestAndRetroCacheOnBoardSeq(t *testing.T) {
 	}
 }
 
-func TestVV023AndVV029RunRPCAsyncAndWorkbenchCloseIsolation(t *testing.T) {
+func TestVV023AndVV029RunAsyncAndWorkbenchCloseIsolation(t *testing.T) {
 	wb1, sh1, stub1 := newSeededWorkbench(t)
 	wb2, _, _ := newSeededWorkbench(t)
 
@@ -58,14 +58,19 @@ func TestVV023AndVV029RunRPCAsyncAndWorkbenchCloseIsolation(t *testing.T) {
 	}
 
 	called := false
-	sh1.RunRPCAsync("test-op", 2*time.Second, protocol.EndpointChannelMarkRead.Op(), nil, func(_ bridge.CallReply, err error) {
-		if err != nil {
-			t.Errorf("unexpected RunRPCAsync error: %v", err)
-		}
-		called = true
+	sh1.RunAsync("test-op", func(parentCtx context.Context) {
+		ctx, cancel := context.WithTimeout(parentCtx, 2*time.Second)
+		err := sh1.Bridge.CallVoid(ctx, protocol.OpChannelMarkRead, protocol.ChannelMarkReadInput{})
+		cancel()
+		sh1.UpdateOnMain(func() {
+			if err != nil {
+				t.Errorf("unexpected typed Bridge.CallVoid error: %v", err)
+			}
+			called = true
+		})
 	})
 	if !called || len(stub1.CallOps()) == 0 {
-		t.Fatalf("expected RunRPCAsync to invoke Bridge.Call and callback")
+		t.Fatalf("expected RunAsync to invoke typed Bridge.CallVoid and callback")
 	}
 
 	// Close shuts down cleanly without panicking.

@@ -35,9 +35,6 @@ func (pg *Page) ensureSettingsStatusLoaded(s *state.App) {
 func (pg *Page) refreshAfterProviderMutation(s *state.App) {
 	pg.extra.settingsLoaded = false
 	pg.extra.voiceCatalogLoaded = false
-	if s != nil && s.Store != nil && s.Store.Catalog != nil {
-		s.Store.Catalog.Invalidate(state.CatalogRuntimes)
-	}
 	pg.ensureSettingsStatusLoaded(s)
 }
 

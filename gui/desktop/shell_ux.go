@@ -372,7 +372,7 @@ func (s *Shell) Reconnect() {
 	tg.Go("shell-reconnect", func(ctx context.Context) {
 		probeCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
-		if _, err := b.CallRaw(probeCtx, "setting.get", struct{}{}); err != nil {
+		if _, err := b.Call(probeCtx, protocol.OpSettingGet, protocol.NoInput{}); err != nil {
 			b.SetStatus(bridge.ConnFailed, err.Error())
 		} else {
 			b.SetStatus(bridge.ConnReady, "")

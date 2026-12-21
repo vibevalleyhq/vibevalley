@@ -1,7 +1,7 @@
 package desktop
 
 import (
-	"encoding/json"
+	"context"
 	"time"
 
 	"github.com/egoist/mygo/style"
@@ -18,6 +18,7 @@ import (
 type computerPanel struct {
 	feedback      island.ComputerFeedback
 	minSeq        int64
+	minUpdatedAt  int64
 	awaitingSlice bool
 	details       bool
 	confirm       bool
@@ -45,9 +46,11 @@ func (s *Shell) computerSnapshot() (*protocol.InboxSlice, computerPanel, bool) {
 	inbox := s.Bridge.Inbox()
 	panel := &s.computer
 	stopped := inbox.ComputerTakeover != nil && inbox.ComputerTakeover.Tripped
-	if !panel.busy() && connected && inbox.Seq >= panel.minSeq && (panel.awaitingSlice || stopped) {
+	staleReset := panel.awaitingSlice && stopped && panel.minUpdatedAt > 0 && inbox.ComputerTakeover.UpdatedAt <= panel.minUpdatedAt
+	if !panel.busy() && connected && inbox.Seq >= panel.minSeq && !staleReset && (panel.awaitingSlice || stopped) {
 		panel.feedback = island.ComputerIdle
 		panel.awaitingSlice = false
+		panel.minUpdatedAt = 0
 	}
 	if !connected || !stopped || panel.confirmSeq != inbox.Seq {
 		panel.confirm = false
@@ -105,34 +108,40 @@ func (s *Shell) requestComputerAction(action string) {
 	s.mu.Unlock()
 	s.BumpChrome()
 	s.SyncIsland()
-	s.RunRPCAsync("desktop-input-"+action, 3*time.Second, protocol.EndpointComputerKillSwitch.Op(), protocol.ComputerKillSwitchInput{Action: action}, func(reply bridge.CallReply, err error) {
-		var result protocol.ComputerTakeoverStatus
-		valid := err == nil && json.Unmarshal(reply.Payload, &result) == nil && result.UpdatedAt > 0
-		if action == "trip" {
-			valid = valid && result.Tripped
-		}
-		if action == "reset" {
-			valid = valid && !result.Tripped
-		}
-		s.mu.Lock()
-		s.computer.feedback = island.ComputerStateUnknown
-		if action == "trip" {
-			s.computer.feedback = island.ComputerStopUnknown
-		}
-		// A new inbox update can still predate the request on the server.
-		s.computer.minSeq = max(s.computer.minSeq, reply.Seq)
-		s.computer.awaitingSlice = valid && !result.Tripped
-		s.mu.Unlock()
-		now, current, online := s.computerSnapshot()
-		s.BumpChrome()
-		s.SyncIsland()
-		if valid && online && current.feedback == island.ComputerIdle && now.ComputerTakeover == nil {
-			if action == "reset" {
-				s.NotifyInfo(locales.ComputerControlCleared(), "")
-			} else if action == "status" {
-				s.NotifyInfo(locales.ComputerControlInactive(), "")
+	s.RunAsync("desktop-input-"+action, func(parentCtx context.Context) {
+		ctx, cancel := context.WithTimeout(parentCtx, 3*time.Second)
+		result, err := s.Bridge.Call(ctx, protocol.OpComputerKillSwitch, protocol.ComputerKillSwitchInput{Action: action})
+		cancel()
+		s.UpdateOnMain(func() {
+			valid := err == nil && result.UpdatedAt > 0
+			if action == "trip" {
+				valid = valid && result.Tripped
 			}
-		}
+			if action == "reset" {
+				valid = valid && !result.Tripped
+			}
+			s.mu.Lock()
+			s.computer.feedback = island.ComputerStateUnknown
+			if action == "trip" {
+				s.computer.feedback = island.ComputerStopUnknown
+			}
+			// A new inbox update can still predate the request on the server.
+			if valid {
+				s.computer.minUpdatedAt = max(s.computer.minUpdatedAt, result.UpdatedAt)
+			}
+			s.computer.awaitingSlice = valid && !result.Tripped
+			s.mu.Unlock()
+			now, current, online := s.computerSnapshot()
+			s.BumpChrome()
+			s.SyncIsland()
+			if valid && online && current.feedback == island.ComputerIdle && now.ComputerTakeover == nil {
+				if action == "reset" {
+					s.NotifyInfo(locales.ComputerControlCleared(), "")
+				} else if action == "status" {
+					s.NotifyInfo(locales.ComputerControlInactive(), "")
+				}
+			}
+		})
 	})
 }
 

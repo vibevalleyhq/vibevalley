@@ -1,6 +1,7 @@
 package state
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"time"
@@ -265,16 +266,21 @@ func (a *App) OpenTarget(route RouteID, id string) {
 		return
 	}
 	if route == RouteNotes && id != "" && a.Bridge != nil && a.OnLinkedNote != nil {
-		CallRPCAsync(a, "resolve-linked-note", 5*time.Second, protocol.EndpointNoteGet, protocol.NoteGetInput{ID: protocol.NoteId(id)}, func(n protocol.Note, err error) {
-			if !current() {
-				return
-			}
-			if err != nil || string(n.ID) != id {
-				a.unavailable(route)
-				return
-			}
-			a.OnLinkedNote(n)
-			a.NavigateFrom(string(route) + "/" + id)
+		a.RunAsync("resolve-linked-note", func(parentCtx context.Context) {
+			ctx, cancel := context.WithTimeout(parentCtx, 5*time.Second)
+			n, err := a.Bridge.Call(ctx, protocol.OpNoteGet, protocol.NoteGetInput{ID: protocol.NoteId(id)})
+			cancel()
+			a.UpdateOnMain(func() {
+				if !current() {
+					return
+				}
+				if err != nil || string(n.ID) != id {
+					a.unavailable(route)
+					return
+				}
+				a.OnLinkedNote(n)
+				a.NavigateFrom(string(route) + "/" + id)
+			})
 		})
 		return
 	}

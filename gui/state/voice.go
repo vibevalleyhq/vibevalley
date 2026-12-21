@@ -1,7 +1,7 @@
 package state
 
 import (
-	"encoding/json"
+	"context"
 	"strings"
 	"sync"
 	"time"
@@ -301,22 +301,28 @@ func (a *App) StartVoiceCall(contextLabel string) {
 		return
 	}
 	req := protocol.VoiceCallStartInput{Context: strings.TrimSpace(contextLabel)}
-	a.RunRPCAsync("voice-call-start", 20*time.Second, protocol.EndpointVoiceCallStart.Op(), req, func(reply bridge.CallReply, err error) {
-		if err != nil {
-			a.Voice.StopCall()
-			a.NotifyError("", err)
-			a.BumpChrome()
-			a.SyncIsland()
-			return
-		}
-		if len(reply.Payload) > 0 {
-			var st protocol.VoiceCallStatus
-			if json.Unmarshal(reply.Payload, &st) == nil && st.State != "" {
-				a.Voice.ApplyRemoteStatus(st, reply.Seq)
+	a.RunAsync("voice-call-start", func(parentCtx context.Context) {
+		ctx, cancel := context.WithTimeout(parentCtx, 20*time.Second)
+		st, err := a.Bridge.Call(ctx, protocol.OpVoiceCallStart, req)
+		cancel()
+		a.UpdateOnMain(func() {
+			if err != nil {
+				a.Voice.StopCall()
+				a.NotifyError("", err)
+				a.BumpChrome()
+				a.SyncIsland()
+				return
+			}
+			if st.State != "" {
+				var seq int64
+				if inbox := a.Bridge.Inbox(); inbox != nil {
+					seq = inbox.Seq
+				}
+				a.Voice.ApplyRemoteStatus(st, seq)
 				a.BumpChrome()
 				a.SyncIsland()
 			}
-		}
+		})
 	})
 }
 
@@ -336,15 +342,21 @@ func (a *App) StopVoiceCall(reason string) {
 		return
 	}
 	req := protocol.VoiceCallStopInput{Reason: strings.TrimSpace(reason)}
-	a.RunRPCAsync("voice-call-stop", 5*time.Second, protocol.EndpointVoiceCallStop.Op(), req, func(reply bridge.CallReply, err error) {
-		if err == nil && len(reply.Payload) > 0 {
-			var st protocol.VoiceCallStatus
-			if json.Unmarshal(reply.Payload, &st) == nil && st.State != "" {
-				a.Voice.ApplyRemoteStatus(st, reply.Seq)
+	a.RunAsync("voice-call-stop", func(parentCtx context.Context) {
+		ctx, cancel := context.WithTimeout(parentCtx, 5*time.Second)
+		st, err := a.Bridge.Call(ctx, protocol.OpVoiceCallStop, req)
+		cancel()
+		a.UpdateOnMain(func() {
+			if err == nil && st.State != "" {
+				var seq int64
+				if inbox := a.Bridge.Inbox(); inbox != nil {
+					seq = inbox.Seq
+				}
+				a.Voice.ApplyRemoteStatus(st, seq)
 				a.BumpChrome()
 				a.SyncIsland()
 			}
-		}
+		})
 	})
 }
 
@@ -376,15 +388,21 @@ func (a *App) SetVoiceMuted(muted bool) {
 		return
 	}
 	req := protocol.VoiceCallMuteInput{Muted: muted}
-	a.RunRPCAsync("voice-call-mute", 5*time.Second, protocol.EndpointVoiceCallMute.Op(), req, func(reply bridge.CallReply, err error) {
-		if err == nil && len(reply.Payload) > 0 {
-			var st protocol.VoiceCallStatus
-			if json.Unmarshal(reply.Payload, &st) == nil && st.State != "" {
-				a.Voice.ApplyRemoteStatus(st, reply.Seq)
+	a.RunAsync("voice-call-mute", func(parentCtx context.Context) {
+		ctx, cancel := context.WithTimeout(parentCtx, 5*time.Second)
+		st, err := a.Bridge.Call(ctx, protocol.OpVoiceCallMute, req)
+		cancel()
+		a.UpdateOnMain(func() {
+			if err == nil && st.State != "" {
+				var seq int64
+				if inbox := a.Bridge.Inbox(); inbox != nil {
+					seq = inbox.Seq
+				}
+				a.Voice.ApplyRemoteStatus(st, seq)
 				a.BumpChrome()
 				a.SyncIsland()
 			}
-		}
+		})
 	})
 }
 

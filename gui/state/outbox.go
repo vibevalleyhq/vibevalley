@@ -1,6 +1,7 @@
 package state
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -141,27 +142,32 @@ func (s *App) RenderClearOutbox(p design.Palette) {
 						return
 					}
 					c.busy = true
-					CallRPCAsync(s, "connector-clear-outbox", 5*time.Second, protocol.EndpointConnectorOutboxClear, protocol.ConnectorOutboxClearInput{Id: preview.id}, func(result protocol.ConnectorOutboxClearResult, err error) {
-						c.busy = false
-						if err == nil && result.Id != preview.id {
-							msg := "未收到清理回执，请刷新队列。"
-							if en {
-								msg = "No confirmation received. Refresh the queue."
+					s.RunAsync("connector-clear-outbox", func(parentCtx context.Context) {
+						ctx, cancel := context.WithTimeout(parentCtx, 5*time.Second)
+						result, err := s.Bridge.Call(ctx, protocol.OpConnectorOutboxClear, protocol.ConnectorOutboxClearInput{Id: preview.id})
+						cancel()
+						s.UpdateOnMain(func() {
+							c.busy = false
+							if err == nil && result.Id != preview.id {
+								msg := "未收到清理回执，请刷新队列。"
+								if en {
+									msg = "No confirmation received. Refresh the queue."
+								}
+								err = errors.New(msg)
 							}
-							err = errors.New(msg)
-						}
-						if err != nil {
-							s.NotifyError(title, err)
-							return
-						}
-						if done != nil {
-							done(result)
-						}
-						msg := fmt.Sprintf("已清理 %d 条未投递消息", result.Dropped)
-						if en {
-							msg = fmt.Sprintf("Cleared %d undelivered messages", result.Dropped)
-						}
-						s.NotifyInfo(msg, "")
+							if err != nil {
+								s.NotifyError(title, err)
+								return
+							}
+							if done != nil {
+								done(result)
+							}
+							msg := fmt.Sprintf("已清理 %d 条未投递消息", result.Dropped)
+							if en {
+								msg = fmt.Sprintf("Cleared %d undelivered messages", result.Dropped)
+							}
+							s.NotifyInfo(msg, "")
+						})
 					})
 				})
 			})
