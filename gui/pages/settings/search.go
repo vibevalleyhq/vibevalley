@@ -162,7 +162,7 @@ func (pg *Page) renderSettingsSearchBox(s *state.App, p design.Palette) {
 						ux.settingsSearch.Set("")
 						ux.searchIdx.Set(0)
 						ux.highlightSection, ux.highlightTitle = "", ""
-						s.Bump()
+						pg.bump(s)
 					}).Children(func() { design.Icon("close", 11, p.Faint) })
 			})
 		})
@@ -225,7 +225,7 @@ func (pg *Page) renderSettingsHighlightBanner(s *state.App, p design.Palette, ac
 			})
 			design.IconButton("close", locales.CommonCancel(), false, p).OnClick(func() {
 				ux.highlightSection, ux.highlightTitle = "", ""
-				s.Bump()
+				pg.bump(s)
 			})
 		})
 }

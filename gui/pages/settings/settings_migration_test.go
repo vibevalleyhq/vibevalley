@@ -364,8 +364,8 @@ func TestSettingsMigrationAll13TabsAndAliases(t *testing.T) {
 				t.Fatalf("click sidebar item %q (%s): %v", item.Label, item.ID, err)
 			}
 			tt.Frame()
-			if pg.Tab != item.ID {
-				t.Fatalf("expected pg.Tab=%q after click, got %q", item.ID, pg.Tab)
+			if pg.ActiveTab(sh) != item.ID {
+				t.Fatalf("expected pg.ActiveTab=%q after click, got %q", item.ID, pg.ActiveTab(sh))
 			}
 			wantRoot := tabExpect[item.ID]
 			waitForSettingsAsync(t, tt, func() bool {
@@ -427,8 +427,8 @@ func TestSettingsMigrationAutoSaveAndProviderAccordionLogos(t *testing.T) {
 		t.Fatalf("click Providers (13) while profile dirty: %v", err)
 	}
 	tt.Frame()
-	if pg.Tab != "providers" {
-		t.Fatalf("expected non-blocking switch to providers, got %q", pg.Tab)
+	if pg.ActiveTab(sh) != "providers" {
+		t.Fatalf("expected non-blocking switch to providers, got %q", pg.ActiveTab(sh))
 	}
 	if !slices.Contains(tr.ops(), protocol.OpSettingUpdate.Op()) {
 		t.Fatalf("expected silent auto-save setting.update on tab switch, got %v", tr.ops())
@@ -494,8 +494,8 @@ func TestSettingsMigrationSearchKeyboardAndAll13Sections(t *testing.T) {
 	tt.Frame()
 	tt.Key(0, myui.KeyEnter)
 	tt.Frame()
-	if pg.Tab != matches[1].Tab || pg.ux.searchIdx.Peek() != 1 {
-		t.Fatalf("expected Down+Enter to activate 2nd match tab %q, got %q index %d", matches[1].Tab, pg.Tab, pg.ux.searchIdx.Peek())
+	if pg.ActiveTab(sh) != matches[1].Tab || pg.ux.searchIdx.Peek() != 1 {
+		t.Fatalf("expected Down+Enter to activate 2nd match tab %q, got %q index %d", matches[1].Tab, pg.ActiveTab(sh), pg.ux.searchIdx.Peek())
 	}
 
 	assertNoReactiveIssues(t, tt)
@@ -552,8 +552,8 @@ func TestSettingsMigrationRPCRoundTrips(t *testing.T) {
 	tt.Frame()
 	pg.uploadProfileAvatarBytes(sh, "avatar.png", "image/png", []byte{0x89, 0x50, 0x4e, 0x47})
 	tt.Frame()
-	if pg.extra.profileAvatarAttachID != "att-avatar-1" {
-		t.Fatalf("expected uploaded avatar attachment id att-avatar-1, got %q", pg.extra.profileAvatarAttachID)
+	if got := pg.extra.profileDraft.Value().AvatarAttachmentID; got != "att-avatar-1" {
+		t.Fatalf("expected uploaded avatar attachment id att-avatar-1, got %q", got)
 	}
 	if err := tt.Click("profile-save"); err != nil {
 		t.Fatalf("click profile-save: %v", err)
@@ -671,7 +671,10 @@ func TestSettingsMigrationRPCRoundTrips(t *testing.T) {
 	if err := tt.Click("skill-save"); err != nil {
 		t.Fatalf("click skill-save (create): %v", err)
 	}
-	tt.Frame()
+	waitForSettingsAsync(t, tt, func() bool {
+		_, ok := tt.Find("skill-delete")
+		return ok
+	})
 	pg.fieldSig("skill:desc").Set("Updated desc")
 	if err := tt.Click("skill-save"); err != nil {
 		t.Fatalf("click skill-save (update): %v", err)

@@ -16,7 +16,7 @@ import (
 func (pg *Page) RequestClearOutbox(s *state.App, connectorID string) {
 	s.RequestClearOutbox(connectorID, func(result protocol.ConnectorOutboxClearResult) {
 		pg.recordClearedOutboxPending(s, connectorID, result.Pending)
-		s.Bump()
+		pg.bump(s)
 	})
 }
 
@@ -36,12 +36,12 @@ func (pg *Page) UpdateConnectorOutboxSettings(s *state.App, cfg protocol.Connect
 	st := pg.outbox
 	st.saving = true
 	st.cfg = cfg
-	s.Bump()
+	pg.bump(s)
 
 	zh := s.Locale != protocol.LocaleEn
 	var retErr error
 	cp := cfg
-	pg.callRPC(s, "connector-outbox-settings-save", 5*time.Second, protocol.OpSettingUpdate, protocol.SettingsUpdate{
+	s.CallOp(pg.ensureTasks(), "settings-connector-outbox-settings-save", 5*time.Second, protocol.OpSettingUpdate, protocol.SettingsUpdate{
 		ConnectorOutbox: &cp,
 	}, func(status protocol.SettingsStatus, err error) {
 		st.saving = false

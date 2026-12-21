@@ -235,8 +235,7 @@ func TestSettingsConnectorOutboxClearAndAutoDropToggle(t *testing.T) {
 	sh := state.NewApp(b, false)
 	wb := New()
 	sh.RouteView = func(*myui.Route) { wb.Render(sh) }
-	wb.Tab = "connectors"
-	sh.Navigate(string(state.RouteSettings))
+	sh.Navigate("/settings/connectors")
 
 	tester := myui.NewTester(sh.View, 1280, 960)
 	defer tester.Close()

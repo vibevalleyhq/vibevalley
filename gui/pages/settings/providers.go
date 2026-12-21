@@ -15,6 +15,48 @@ import (
 	"vibevalley.dev/vibevalley/locales"
 )
 
+func hasProviderStatus(ps protocol.ProviderStatus) bool {
+	return ps.Revision != 0 || len(ps.Providers) > 0
+}
+
+func (pg *Page) effectiveProviders(reactive bool) []protocol.Provider {
+	ex := pg.extra
+	var ps protocol.ProviderStatus
+	if reactive {
+		ps = ex.providerStore.Get()
+	} else {
+		ps = ex.providerStore.Peek()
+	}
+	out := make([]protocol.Provider, 0, len(ps.Providers)+len(ex.providerAdded))
+	for _, item := range ps.Providers {
+		if ex.providerRemovedIDs[item.Id] {
+			continue
+		}
+		if edited, ok := ex.providerModelsEdited[item.Id]; ok {
+			item.Models = append([]protocol.ProviderModel(nil), edited...)
+		}
+		out = append(out, item)
+	}
+	for _, item := range ex.providerAdded {
+		if ex.providerRemovedIDs[item.Id] {
+			continue
+		}
+		if edited, ok := ex.providerModelsEdited[item.Id]; ok {
+			item.Models = append([]protocol.ProviderModel(nil), edited...)
+		}
+		out = append(out, item)
+	}
+	return out
+}
+
+func (pg *Page) clearProviderLocalEdits() {
+	ex := pg.extra
+	ex.providerAdded = nil
+	ex.providerRemovedIDs = make(map[string]bool)
+	ex.providerRemovingKeys = make(map[string]bool)
+	ex.providerModelsEdited = make(map[string][]protocol.ProviderModel)
+}
+
 // SaveProviders dispatches provider.update with the current provider draft state.
 func (pg *Page) SaveProviders(s *state.App) { pg.saveProviders(s, nil) }
 
@@ -23,12 +65,10 @@ func (pg *Page) VerifyProvider(s *state.App, id string) { pg.verifyProvider(s, i
 
 func (pg *Page) isProvidersDirty(reactive bool) bool {
 	ex := pg.extra
-	dirty := false
 	if reactive {
-		dirty = ex.providerDirtySig.Get()
-	} else {
-		dirty = ex.providerDirtySig.Peek()
+		state.TrackLocal(pg.rev)
 	}
+	dirty := len(ex.providerAdded) > 0 || len(ex.providerRemovedIDs) > 0 || len(ex.providerModelsEdited) > 0
 	for _, rem := range ex.providerRemovingKeys {
 		if rem {
 			dirty = true
@@ -52,7 +92,7 @@ func (pg *Page) isProvidersDirty(reactive bool) bool {
 		}
 		return sig.Peek()
 	}
-	for _, item := range ex.providers {
+	for _, item := range pg.effectiveProviders(reactive) {
 		key := strings.TrimSpace(readStr(ex.strFields["prov:key:"+item.Id]))
 		url := strings.TrimSpace(readStr(ex.strFields["prov:url:"+item.Id]))
 		name := strings.TrimSpace(readStr(ex.strFields["prov:name:"+item.Id]))
@@ -70,19 +110,14 @@ func (pg *Page) isProvidersDirty(reactive bool) bool {
 
 func (pg *Page) undoProviders(s *state.App) {
 	ex := pg.extra
-	ex.providerRemovingKeys = make(map[string]bool)
+	pg.clearProviderLocalEdits()
 	ex.providerErr = ""
 	ex.providerNotice = ""
-	ex.providerDirtySig.Set(false)
-	if ex.providerHasData {
-		ps := ex.providerStore.Peek()
+	ps := ex.providerStore.Peek()
+	if hasProviderStatus(ps) {
 		pg.applyProviderStatus(&ps, true)
-	} else {
-		ex.providers = nil
 	}
-	if s != nil {
-		s.Bump()
-	}
+	pg.bump(s)
 }
 
 func (pg *Page) saveProviders(s *state.App, onSaved func()) {
@@ -100,28 +135,25 @@ func (pg *Page) saveProviderDraft(s *state.App, enableID string, onSaved func())
 	ex.providerBusy = true
 	ex.providerErr = ""
 	ex.providerNotice = ""
-	if s != nil {
-		s.Bump()
-	}
+	pg.bump(s)
 	if s == nil || s.Bridge == nil {
 		ex.providerBusy = false
-		ex.providerDirtySig.Set(false)
+		pg.clearProviderLocalEdits()
 		if onSaved != nil {
 			onSaved()
 		}
 		return
 	}
-	pg.callRPC(s, "provider-save", 10*time.Second, protocol.OpProviderUpdate, upd, func(ps protocol.ProviderStatus, err error) {
+	s.CallOp(pg.ensureTasks(), "settings-provider-save", 10*time.Second, protocol.OpProviderUpdate, upd, func(ps protocol.ProviderStatus, err error) {
 		ex.providerBusy = false
 		if err != nil {
 			ex.providerErr = err.Error()
 		} else {
-			if ps.Revision != 0 || len(ps.Providers) > 0 {
+			if hasProviderStatus(ps) {
 				pg.applyProviderStatus(&ps, true)
 			} else {
-				ex.providerRemovingKeys = make(map[string]bool)
-				ex.providerDirtySig.Set(false)
-				for _, item := range ex.providers {
+				pg.clearProviderLocalEdits()
+				for _, item := range pg.effectiveProviders(false) {
 					if sig := ex.strFields["prov:key:"+item.Id]; sig != nil {
 						sig.Set("")
 					}
@@ -132,7 +164,7 @@ func (pg *Page) saveProviderDraft(s *state.App, enableID string, onSaved func())
 		if err == nil {
 			pg.refreshAfterProviderMutation(s)
 		}
-		s.Bump()
+		pg.bump(s)
 		if err == nil && onSaved != nil {
 			onSaved()
 		}
@@ -144,7 +176,7 @@ func (pg *Page) verifyProvider(s *state.App, id string) {
 		return
 	}
 	ex := pg.extra
-	rev := ex.providerRevision
+	rev := ex.providerStore.Peek().Revision
 	if rev <= 0 {
 		rev = 1
 	}
@@ -153,15 +185,15 @@ func (pg *Page) verifyProvider(s *state.App, id string) {
 	ex.providerNotice = ""
 	ex.autosaveMsg.Set("")
 	ex.providerErr = ""
-	s.Bump()
+	pg.bump(s)
 
-	pg.callRPC(s, "provider-verify-"+id, 15*time.Second, protocol.OpProviderVerify, protocol.ProviderVerifyRequest{
+	s.CallOp(pg.ensureTasks(), "settings-provider-verify-"+id, 15*time.Second, protocol.OpProviderVerify, protocol.ProviderVerifyRequest{
 		Provider: id,
 		Revision: rev,
 	}, func(ps protocol.ProviderStatus, err error) {
 		ex.providerVerifyingID = ""
 		verified := false
-		if err == nil && (ps.Revision != 0 || len(ps.Providers) > 0) {
+		if err == nil && hasProviderStatus(ps) {
 			pg.applyProviderStatus(&ps, true)
 			verified = slices.ContainsFunc(ps.Providers, func(item protocol.Provider) bool { return item.Id == id && pmProviderActive(item) })
 		}
@@ -184,15 +216,16 @@ func (pg *Page) verifyProvider(s *state.App, id string) {
 			pg.extra.pendingModelsPicker = picker
 			pg.requestSelectTab(s, "models")
 		}
-		s.Bump()
+		pg.bump(s)
 	})
 }
 
 func (pg *Page) addProvider(s *state.App, kind protocol.ProviderKind) {
 	ex := pg.extra
+	existing := pg.effectiveProviders(false)
 	baseID := string(kind)
 	id := baseID
-	for n := 2; slices.ContainsFunc(ex.providers, func(item protocol.Provider) bool { return item.Id == id }); n++ {
+	for n := 2; slices.ContainsFunc(existing, func(item protocol.Provider) bool { return item.Id == id }); n++ {
 		id = fmt.Sprintf("%s-%d", baseID, n)
 	}
 	name := ProviderKindName(kind)
@@ -205,17 +238,15 @@ func (pg *Page) addProvider(s *state.App, kind protocol.ProviderKind) {
 		Kind:    kind,
 		Enabled: true,
 	}
-	ex.providers = append(ex.providers, item)
+	ex.providerAdded = append(ex.providerAdded, item)
+	delete(ex.providerRemovedIDs, id)
 	ex.providerFocusID = id
-	pg.ensureProviderDraftSignals(item)
+	pg.ensureProviderDraftSignals(item, true)
 	ex.providerNotice = ""
 	if ex.expandedProviderID != nil {
 		ex.expandedProviderID.Set(id)
 	}
-	ex.providerDirtySig.Set(true)
-	if s != nil {
-		s.Bump()
-	}
+	pg.bump(s)
 }
 
 func (pg *Page) mutateProviderModels(s *state.App, providerID string, fn func([]protocol.ProviderModel) ([]protocol.ProviderModel, bool)) {
@@ -224,16 +255,15 @@ func (pg *Page) mutateProviderModels(s *state.App, providerID string, fn func([]
 	}
 	changed := false
 	ex := pg.extra
-	for i := range ex.providers {
-		if ex.providers[i].Id != providerID {
+	for _, item := range pg.effectiveProviders(false) {
+		if item.Id != providerID {
 			continue
 		}
-		if next, ok := fn(ex.providers[i].Models); ok {
-			ex.providers[i].Models = next
+		if next, ok := fn(item.Models); ok {
 			if ex.providerModelsEdited == nil {
-				ex.providerModelsEdited = make(map[string]bool)
+				ex.providerModelsEdited = make(map[string][]protocol.ProviderModel)
 			}
-			ex.providerModelsEdited[providerID] = true
+			ex.providerModelsEdited[providerID] = next
 			changed = true
 		}
 		break
@@ -252,7 +282,7 @@ func (pg *Page) addProviderModel(s *state.App, providerID, modelID string) {
 		if slices.ContainsFunc(models, func(m protocol.ProviderModel) bool { return strings.EqualFold(strings.TrimSpace(m.Id), mid) }) {
 			return models, false
 		}
-		return append(models, protocol.ProviderModel{
+		return append(slices.Clone(models), protocol.ProviderModel{
 			Id:           mid,
 			Owner:        "custom",
 			Capabilities: []protocol.ModelCapability{protocol.ModelCapabilityChat},
@@ -273,19 +303,29 @@ func (pg *Page) removeProviderModel(s *state.App, providerID, modelID string) {
 
 func (pg *Page) removeProvider(s *state.App, id string) {
 	ex := pg.extra
-	ex.providers = slices.DeleteFunc(ex.providers, func(item protocol.Provider) bool { return item.Id == id })
+	ex.providerAdded = slices.DeleteFunc(ex.providerAdded, func(item protocol.Provider) bool { return item.Id == id })
+	if ex.providerRemovedIDs == nil {
+		ex.providerRemovedIDs = make(map[string]bool)
+	}
+	ex.providerRemovedIDs[id] = true
 	delete(ex.providerRemovingKeys, id)
 	delete(ex.providerModelsEdited, id)
-	for sc, b := range ex.providerBindings {
-		if b.Provider == id {
-			delete(ex.providerBindings, sc)
+	ex.modelsDraft.Update(func(d *modelsDraftData) {
+		bindings := maps.Clone(d.Bindings)
+		for sc, b := range bindings {
+			if b.Provider == id {
+				delete(bindings, sc)
+			}
 		}
-	}
-	for i := range ex.providerPolicies {
-		ex.providerPolicies[i].Fallbacks = slices.DeleteFunc(ex.providerPolicies[i].Fallbacks, func(fb protocol.ProviderBinding) bool {
-			return fb.Provider == id
-		})
-	}
+		d.Bindings = bindings
+		policies := cloneScenePolicies(d.Policies)
+		for i := range policies {
+			policies[i].Fallbacks = slices.DeleteFunc(policies[i].Fallbacks, func(fb protocol.ProviderBinding) bool {
+				return fb.Provider == id
+			})
+		}
+		d.Policies = policies
+	})
 	ex.providerNotice = ""
 	if ex.expandedProviderID != nil && ex.expandedProviderID.Peek() == id {
 		ex.expandedProviderID.Set("")
@@ -296,7 +336,7 @@ func (pg *Page) removeProvider(s *state.App, id string) {
 func (pg *Page) renderProvidersPanel(s *state.App, p design.Palette) {
 	zh := isZhLocale(s)
 	ex := pg.extra
-	providers := append([]protocol.Provider(nil), ex.providers...)
+	providers := pg.effectiveProviders(true)
 	var readiness map[protocol.Feature]protocol.Readiness
 	if st := ex.settingsStore.Get(); ex.settingsHasData {
 		readiness = st.Readiness
@@ -330,8 +370,7 @@ func (pg *Page) renderProvidersPanel(s *state.App, p design.Palette) {
 		},
 		OnRemoveKey: func(id string, rem bool) {
 			ex.providerRemovingKeys[id] = rem
-			ex.providerDirtySig.Set(true)
-			s.Bump()
+			pg.bump(s)
 		},
 		OnToggleEnabled: func(_ string, _ bool) {
 			pg.saveProviders(s, func() { pg.flashAutosave(s, "") })
@@ -361,24 +400,27 @@ func (pg *Page) renderProvidersPanel(s *state.App, p design.Palette) {
 	})
 }
 
+func isProviderChatReady(ps protocol.ProviderStatus) bool {
+	return hasProviderStatus(ps) && len(pmModelsFor(ps.Providers, protocol.ProviderSceneOrchestrator)) > 0
+}
+
 // HasConfiguredAIProvider reports whether at least one verified chat AI provider is ready (#082).
 func (pg *Page) HasConfiguredAIProvider(_ *state.App) bool {
-	if pg == nil || pg.ux == nil || pg.extra == nil {
+	if pg == nil || pg.extra == nil || pg.extra.providerStore == nil {
 		return false
 	}
-	return pg.extra.providerHasData && pg.ux.providerChatReady
+	return isProviderChatReady(pg.extra.providerStore.Peek())
 }
 
 func (pg *Page) openProviderKey(s *state.App, id, picker string) {
 	ex := pg.extra
-	ex.providerChoosing = false
+	ex.providerChoosing.Set(false)
 	ex.providerFocusID = id
 	ex.providerReturnPicker = picker
 	ex.providerReturnID = id
 	ex.expandedProviderID.Set(id)
-	pg.Tab = "providers"
 	s.Navigate("/settings/providers")
-	s.Bump()
+	pg.bump(s)
 }
 
 // RenderNoProviderOnboardingBanner renders a 1-step setup card when no AI provider is configured (#082).
@@ -386,45 +428,46 @@ func (pg *Page) RenderNoProviderOnboardingBanner(s *state.App, p design.Palette)
 	if pg == nil || s == nil {
 		return
 	}
-	if pg.HasConfiguredAIProvider(s) {
-		return
-	}
-	choices := slices.Clone(pg.extra.providers)
-	choosing := pg.extra.providerChoosing
-	zh := isZhLocale(s)
-	myui.Column().Label("no-provider-onboarding-banner").
-		Style(style.Width(style.Percent(100)), style.Padding(14, 16, 14, 16), style.Gap(10),
-			style.Radius(design.DefaultRadii.LG), style.Background(p.WarnSoft), style.BorderWidth(1), style.BorderColor(p.Wheat)).
-		Children(func() {
-			myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-				design.Icon("key", 14, p.WarnInk)
-				design.Text(design.PickLocale(zh, "尚无可用于对话的模型服务", "No chat provider is ready"), design.RoleHeading, p)
-			})
-			design.Text(design.PickLocale(zh, "选择服务商，填写 API Key 并检查配置。也可以使用本机已安装的 Claude Code 或 Codex。", "Choose a provider and check its API key, or use a locally installed CLI such as Claude Code or Codex."), design.RoleMuted, p)
-			myui.Row().Style(style.Gap(8), style.Wrap(true), style.Align(style.Center)).Children(func() {
-				design.ActionButtonWithIcon("key", design.PickLocale(zh, "配置 API Key", "Configure API Key"), design.ButtonPrimary, p).Label("onboarding-go-providers").OnClick(func() {
-					if len(choices) == 0 {
-						pg.extra.providerAddOpen.Set(true)
-						s.Navigate("/settings/providers")
-						s.Bump()
-						return
-					}
-					if len(choices) == 1 {
-						pg.openProviderKey(s, choices[0].Id, "")
-						return
-					}
-					pg.extra.providerChoosing = !choosing
-					s.Bump()
+	myui.Dynamic(func() {
+		if isProviderChatReady(pg.extra.providerStore.Get()) {
+			return
+		}
+		choices := pg.effectiveProviders(true)
+		choosing := pg.extra.providerChoosing.Get()
+		zh := isZhLocale(s)
+		myui.Column().Label("no-provider-onboarding-banner").
+			Style(style.Width(style.Percent(100)), style.Padding(14, 16, 14, 16), style.Gap(10),
+				style.Radius(design.DefaultRadii.LG), style.Background(p.WarnSoft), style.BorderWidth(1), style.BorderColor(p.Wheat)).
+			Children(func() {
+				myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+					design.Icon("key", 14, p.WarnInk)
+					design.Text(design.PickLocale(zh, "尚无可用于对话的模型服务", "No chat provider is ready"), design.RoleHeading, p)
 				})
-				design.ActionButtonWithIcon("terminal", locales.SetupChooseRuntime(), design.ButtonSecondary, p).Label("onboarding-go-runtimes").OnClick(func() { s.Navigate("/runtimes") })
-			})
-			if choosing {
-				myui.Row().Style(style.Width(style.Percent(100)), style.Gap(6), style.Align(style.Center), style.Wrap(true)).Children(func() {
-					design.Text(locales.SetupChooseProvider(), design.RoleBody, p)
-					for _, item := range choices {
-						design.ActionButton(pmProviderTitle(item), design.ButtonSecondary, p).Label("onboarding-provider-" + item.Id).OnClick(func() { pg.openProviderKey(s, item.Id, "") })
-					}
+				design.Text(design.PickLocale(zh, "选择服务商，填写 API Key 并检查配置。也可以使用本机已安装的 Claude Code 或 Codex。", "Choose a provider and check its API key, or use a locally installed CLI such as Claude Code or Codex."), design.RoleMuted, p)
+				myui.Row().Style(style.Gap(8), style.Wrap(true), style.Align(style.Center)).Children(func() {
+					design.ActionButtonWithIcon("key", design.PickLocale(zh, "配置 API Key", "Configure API Key"), design.ButtonPrimary, p).Label("onboarding-go-providers").OnClick(func() {
+						if len(choices) == 0 {
+							pg.extra.providerAddOpen.Set(true)
+							s.Navigate("/settings/providers")
+							pg.bump(s)
+							return
+						}
+						if len(choices) == 1 {
+							pg.openProviderKey(s, choices[0].Id, "")
+							return
+						}
+						pg.extra.providerChoosing.Set(!choosing)
+					})
+					design.ActionButtonWithIcon("terminal", locales.SetupChooseRuntime(), design.ButtonSecondary, p).Label("onboarding-go-runtimes").OnClick(func() { s.Navigate("/runtimes") })
 				})
-			}
-		})
+				if choosing {
+					myui.Row().Style(style.Width(style.Percent(100)), style.Gap(6), style.Align(style.Center), style.Wrap(true)).Children(func() {
+						design.Text(locales.SetupChooseProvider(), design.RoleBody, p)
+						for _, item := range choices {
+							design.ActionButton(pmProviderTitle(item), design.ButtonSecondary, p).Label("onboarding-provider-" + item.Id).OnClick(func() { pg.openProviderKey(s, item.Id, "") })
+						}
+					})
+				}
+			})
+	})
 }

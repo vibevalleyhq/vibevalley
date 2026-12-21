@@ -23,6 +23,27 @@ func settingsGutter() style.Attr {
 	})
 }
 
+// ActiveTab derives the active Settings section ID from Store.Router (non-reactive).
+func (pg *Page) ActiveTab(s *state.App) string {
+	if s != nil {
+		if routed := resolveSettingsSubRoute(s.CurrentSubRoute()); routed != "" {
+			return routed
+		}
+	}
+	return "general"
+}
+
+// activeTabReactive derives the active Settings section ID reactively from Store.Router.Path().
+func (pg *Page) activeTabReactive(s *state.App) string {
+	if s != nil {
+		_, sub := s.CurrentRoutePath()
+		if routed := resolveSettingsSubRoute(sub); routed != "" {
+			return routed
+		}
+	}
+	return "general"
+}
+
 // Render mounts the Settings page via a nested myui.Router layout delegating
 // directly to RenderShell and RenderSection.
 func (pg *Page) Render(s *state.App) {
@@ -31,8 +52,7 @@ func (pg *Page) Render(s *state.App) {
 		router = s.Store.Router
 	}
 	if router == nil {
-		tab, _, _ := pg.snapshotSettingsTab(s)
-		router = myui.NewRouter("/settings/" + tab)
+		router = myui.NewRouter("/settings/" + pg.ActiveTab(s))
 		router.Transition = myui.PageNone
 	}
 	router.View(func(r *myui.Route) {
@@ -51,8 +71,7 @@ func (pg *Page) Render(s *state.App) {
 			})
 		default:
 			pg.RenderShell(s, func() {
-				tab, _, _ := pg.snapshotSettingsTab(s)
-				pg.RenderSection(s, tab)
+				pg.RenderSection(s, pg.ActiveTab(s))
 			})
 		}
 	}).Style(
@@ -74,9 +93,7 @@ func (pg *Page) RenderShell(s *state.App, renderSection func()) {
 		}
 	})
 	myui.Watch(func() string {
-		trackSignals(s)
-		tab, _, _ := pg.snapshotSettingsTab(s)
-		return tab
+		return pg.activeTabReactive(s)
 	}, func(tab, _ string) {
 		pg.ensureSectionSideLoads(s, tab)
 	})
@@ -97,8 +114,8 @@ func (pg *Page) RenderShell(s *state.App, renderSection func()) {
 				Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0), style.Height(style.Percent(100)), style.Background(p.Page)).
 				Children(func() {
 					myui.Dynamic(func() {
-						trackSignals(s)
-						tab, leafTitle, _ := pg.snapshotSettingsTab(s)
+						pg.trackSignals(s)
+						tab, leafTitle, _ := pg.snapshotSettingsTab(s, true)
 						zh := isZhLocale(s)
 						domainTitle := settingsDomainTitleForTab(tab, zh)
 						flash := pg.extra.autosaveMsg.Get()
@@ -148,7 +165,6 @@ func (pg *Page) RenderShell(s *state.App, renderSection func()) {
 // aliases ("profile", "about", "chat") and leading-slash forms ("/providers").
 func (pg *Page) RenderSection(s *state.App, section string) {
 	tab := pg.resolveSection(s, section)
-	pg.Tab = tab
 	pg.mountTabWatchers(s, tab)
 
 	p := s.Env.Palette
@@ -158,6 +174,7 @@ func (pg *Page) RenderSection(s *state.App, section string) {
 		skillsAsync       *myui.Async[skillsAsyncData]
 		agentsAsync       *myui.Async[[]protocol.Agent]
 		voiceCatalogAsync *myui.Async[[]string]
+		mcpAsync          *myui.Async[mcpAsyncData]
 	)
 	switch tab {
 	case "appearance":
@@ -170,6 +187,14 @@ func (pg *Page) RenderSection(s *state.App, section string) {
 		agentsAsync = pg.newIslandAgentsAsync(s)
 	case "voice":
 		voiceCatalogAsync = pg.newVoiceCatalogAsync(s)
+	case "mcp":
+		mcpAsync = pg.newMcpAsync(s)
+		pg.extra.mcpActiveAsync = mcpAsync
+		myui.OnCleanup(func() {
+			if pg.extra.mcpActiveAsync == mcpAsync {
+				pg.extra.mcpActiveAsync = nil
+			}
+		})
 	}
 
 	sv := design.ScrollContainer(p, func() {
@@ -180,7 +205,7 @@ func (pg *Page) RenderSection(s *state.App, section string) {
 					Style(style.Width(style.Percent(100)), style.MaxWidth(float32(design.PageWidthProse)), style.Gap(20)).
 					Children(func() {
 						myui.Dynamic(func() {
-							trackSignals(s)
+							pg.trackSignals(s)
 							design.Text(settingsTabDesc(tab, isZhLocale(s)), design.RoleBody, p, style.TextColor(p.Muted))
 							pg.renderSettingsHighlightBanner(s, p, tab)
 						})
@@ -197,6 +222,8 @@ func (pg *Page) RenderSection(s *state.App, section string) {
 							pg.renderIslandAgentsSettingsPanelAsync(s, p, agentsAsync)
 						case "voice":
 							pg.renderVoicePanelAsync(s, p, voiceCatalogAsync)
+						case "mcp":
+							pg.renderMcpSettingsPanelAsync(s, p, mcpAsync)
 						case "models":
 							localPickers := make(map[string]*myui.Signal[bool])
 							pickerOpen := func(key string) *myui.Signal[bool] {
@@ -212,47 +239,45 @@ func (pg *Page) RenderSection(s *state.App, section string) {
 								pickerOpen(pending).Set(true)
 							}
 							myui.Dynamic(func() {
-								trackSignals(s)
+								pg.trackSignals(s)
 								pg.renderModelsPanel(s, p, pickerOpen)
 							})
 						case "providers":
 							myui.Dynamic(func() {
-								trackSignals(s)
+								pg.trackSignals(s)
 								pg.renderProvidersPanel(s, p)
 							})
 						case "memory":
 							myui.Dynamic(func() {
-								trackSignals(s)
+								pg.trackSignals(s)
 								pg.renderMemoryPanel(s, p)
-							})
-						case "mcp":
-							myui.Dynamic(func() {
-								trackSignals(s)
-								pg.renderMcpSettingsPanel(s, p)
 							})
 						case "connectors":
 							myui.Dynamic(func() {
-								trackSignals(s)
+								pg.trackSignals(s)
 								pg.renderConnectorsSettingsPanel(s, p)
 							})
 						case "remote":
 							myui.Dynamic(func() {
-								trackSignals(s)
+								pg.trackSignals(s)
 								pg.renderRemotePairingPanel(s, p)
 							})
 						case "updates":
 							myui.Dynamic(func() {
-								trackSignals(s)
+								pg.trackSignals(s)
+								if s != nil && s.ChromeRev != nil {
+									_ = s.ChromeRev.Get()
+								}
 								pg.renderUpdatesPanel(s, p)
 							})
 						case "storage":
 							myui.Dynamic(func() {
-								trackSignals(s)
+								pg.trackSignals(s)
 								pg.renderStoragePanel(s, p)
 							})
 						default:
 							myui.Dynamic(func() {
-								trackSignals(s)
+								pg.trackSignals(s)
 								pg.renderGeneralSettingsPanel(s, p)
 							})
 						}
@@ -281,14 +306,11 @@ func (pg *Page) resolveSection(s *state.App, section string) string {
 			return resolved
 		}
 	}
-	tab, _, _ := pg.snapshotSettingsTab(s)
-	return tab
+	return pg.ActiveTab(s)
 }
 
 func (pg *Page) ensureSectionSideLoads(s *state.App, tab string) {
 	switch tab {
-	case "mcp":
-		pg.scheduleMcpSettingsLoad(s)
 	case "remote":
 		pg.RefreshRemoteStatus(s)
 	case "island", "island-agents":
@@ -301,9 +323,7 @@ func (pg *Page) flashAutosave(s *state.App, msg string) {
 		msg = tr(isZhLocale(s), "Applied", "已生效")
 	}
 	pg.extra.autosaveMsg.Set(msg)
-	if s != nil {
-		s.Bump()
-	}
+	pg.bump(s)
 }
 
 func (pg *Page) mountTabWatchers(s *state.App, tab string) {
@@ -316,8 +336,8 @@ func (pg *Page) mountTabWatchers(s *state.App, tab string) {
 				first = false
 				return
 			}
-			if dirty != prev && s != nil {
-				s.Bump()
+			if dirty != prev {
+				pg.bump(s)
 			}
 		})
 	}
@@ -326,9 +346,12 @@ func (pg *Page) mountTabWatchers(s *state.App, tab string) {
 		first := true
 		myui.Watch(func() bool {
 			return ex.providerWebSearchOn.Get()
-		}, func(_, _ bool) {
+		}, func(cur, _ bool) {
 			if first {
 				first = false
+				return
+			}
+			if cur == ex.modelsDraft.Base().WebSearchOn {
 				return
 			}
 			pg.saveModels(s, func() { pg.flashAutosave(s, "") })
@@ -402,7 +425,7 @@ func (pg *Page) requestSelectTab(s *state.App, targetID string) {
 	if targetID == "profile" {
 		targetID = "general"
 	}
-	activeTab, _, _ := pg.snapshotSettingsTab(s)
+	activeTab := pg.ActiveTab(s)
 	if targetID == activeTab {
 		return
 	}
@@ -418,12 +441,11 @@ func (pg *Page) requestSelectTab(s *state.App, targetID string) {
 }
 
 func (pg *Page) commitTabSwitch(s *state.App, targetID string) {
-	pg.Tab = targetID
 	pg.extra.autosaveMsg.Set("")
 	if s != nil {
 		s.NavigateFrom("/settings/" + targetID)
-		s.Bump()
 	}
+	pg.bump(s)
 }
 
 func resolveSettingsSubRoute(subRoute string) string {
@@ -524,17 +546,11 @@ func settingsTabDesc(tab string, zh bool) string {
 	}
 }
 
-func (pg *Page) snapshotSettingsTab(s *state.App) (string, string, string) {
-	tab := pg.Tab
-	if s != nil {
-		if routed := resolveSettingsSubRoute(s.CurrentSubRoute()); routed != "" {
-			tab = routed
-		}
+func (pg *Page) snapshotSettingsTab(s *state.App, reactive bool) (string, string, string) {
+	tab := pg.ActiveTab(s)
+	if reactive {
+		tab = pg.activeTabReactive(s)
 	}
-	if tab == "" || tab == "profile" {
-		tab = "general"
-	}
-
 	zh := isZhLocale(s)
 	pageTitle := settingsTabTitleLocale(tab, zh)
 	pageDesc := settingsTabDesc(tab, zh)
@@ -543,7 +559,7 @@ func (pg *Page) snapshotSettingsTab(s *state.App) (string, string, string) {
 
 func (pg *Page) readyProviderCountBadge() string {
 	n := 0
-	for _, item := range pg.extra.providers {
+	for _, item := range pg.extra.providerStore.Get().Providers {
 		if pmProviderActive(item) {
 			n++
 		}
@@ -558,12 +574,11 @@ func (pg *Page) renderSettingsSidebar(s *state.App, p design.Palette) {
 	ux := pg.ux
 	Sidebar(p, SidebarProps{
 		ActiveTabFn: func() string {
-			trackSignals(s)
-			tab, _, _ := pg.snapshotSettingsTab(s)
-			return tab
+			pg.trackSignals(s)
+			return pg.activeTabReactive(s)
 		},
 		GroupsFn: func() []NavGroup {
-			trackSignals(s)
+			pg.trackSignals(s)
 			groups := NavGroupsForLocale(isZhLocale(s))
 			if badge := pg.readyProviderCountBadge(); badge != "" {
 				for gi := range groups {
@@ -577,7 +592,7 @@ func (pg *Page) renderSettingsSidebar(s *state.App, p design.Palette) {
 			return groups
 		},
 		CollapsedDomainsFn: func() map[string]bool {
-			trackSignals(s)
+			pg.trackSignals(s)
 			collapsed := make(map[string]bool, len(pg.extra.collapsedDomains))
 			maps.Copy(collapsed, pg.extra.collapsedDomains)
 			return collapsed
@@ -585,15 +600,13 @@ func (pg *Page) renderSettingsSidebar(s *state.App, p design.Palette) {
 		ScrollState: s.ScrollState("settings:sidebar"),
 		OnToggleDomain: func(domainID string) {
 			pg.extra.collapsedDomains[domainID] = !pg.extra.collapsedDomains[domainID]
-			if s != nil {
-				s.Bump()
-			}
+			pg.bump(s)
 		},
 		RenderSearchBox: func() {
 			pg.renderSettingsSearchBox(s, p)
 		},
 		RenderSearchResults: func() bool {
-			trackSignals(s)
+			pg.trackSignals(s)
 			return pg.renderSettingsSearchResults(s, p, ux.settingsSearch.Get())
 		},
 		OnSelectTab: func(id string) {

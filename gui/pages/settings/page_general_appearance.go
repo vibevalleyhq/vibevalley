@@ -12,21 +12,20 @@ import (
 )
 
 func (pg *Page) renderAppearanceSettingsPanelAsync(s *state.App, p design.Palette, fontsAsync *myui.Async[[]string]) {
-	myui.WatchFunc(fontsAsync.Get, func(fonts, _ []string) {
-		pg.extra.installedFonts = append([]string(nil), fonts...)
-		if s != nil {
-			s.Bump()
-		}
+	fontsReady := myui.NewSignal[uint64](0)
+	myui.WatchFunc(fontsAsync.Get, func(_, _ []string) {
+		bumpRev(fontsReady)
 	}, nil)
 	myui.Dynamic(func() {
-		trackSignals(s)
-		pg.renderAppearanceSettingsPanel(s, p)
+		pg.trackSignals(s)
+		_ = fontsReady.Get()
+		pg.renderAppearanceSettingsPanel(s, p, fontsAsync.Peek())
 	})
 }
 
-func (pg *Page) renderAppearanceSettingsPanel(s *state.App, p design.Palette) {
+func (pg *Page) renderAppearanceSettingsPanel(s *state.App, p design.Palette, installedFonts []string) {
 	ex := pg.extra
-	fonts := append([]string(nil), ex.installedFonts...)
+	fonts := append([]string(nil), installedFonts...)
 	uiScale := int(myui.Untrack(myui.Current().Zoom)*100 + 0.5)
 
 	AppearancePanel(p, AppearancePanelProps{
@@ -43,12 +42,12 @@ func (pg *Page) renderAppearanceSettingsPanel(s *state.App, p design.Palette) {
 			} else {
 				design.SetMotionDisabled(id == "off")
 			}
-			s.Bump()
+			pg.bump(s)
 		},
 		UIScale: uiScale,
 		OnSelectUIScale: func(percent int) {
 			myui.Current().SetZoom(float32(percent) / 100)
-			s.Bump()
+			pg.bump(s)
 		},
 		MonoFont:       ex.monoFont,
 		InstalledFonts: fonts,
@@ -58,35 +57,34 @@ func (pg *Page) renderAppearanceSettingsPanel(s *state.App, p design.Palette) {
 		FontListScroll: s.ScrollState("settings:fontpicker"),
 		OnSelectMonoFont: func(family string) {
 			ex.monoFont = family
-			s.Bump()
+			pg.bump(s)
 		},
 		TerminalFontSize: ex.terminalFontSize,
 		OnSelectTerminalFontSize: func(pt int) {
 			ex.terminalFontSize = pt
-			s.Bump()
+			pg.bump(s)
 		},
 	})
 }
 
-func (pg *Page) applyAgentsList(agents []protocol.Agent) {
-	pg.extra.skillsAgents = agents
-	pg.attachSkillUsers()
-	if len(agents) > 0 {
-		next := make([]IslandAgent, 0, len(agents))
-		for _, a := range agents {
-			code := a.Code
-			if code == "" {
-				code = a.Id
-			}
-			next = append(next, IslandAgent{
-				ID:   a.Id,
-				Name: a.Name,
-				Code: code,
-				Role: string(a.Role),
-			})
-		}
-		pg.extra.islandAgents = next
+func islandAgentsFromProtocol(agents []protocol.Agent) []IslandAgent {
+	if len(agents) == 0 {
+		return defaultIslandAgents()
 	}
+	next := make([]IslandAgent, 0, len(agents))
+	for _, a := range agents {
+		code := a.Code
+		if code == "" {
+			code = a.Id
+		}
+		next = append(next, IslandAgent{
+			ID:   a.Id,
+			Name: a.Name,
+			Code: code,
+			Role: string(a.Role),
+		})
+	}
+	return next
 }
 
 func (pg *Page) syncFromIsland(s *state.App) {
@@ -178,7 +176,7 @@ func (pg *Page) renderGeneralSettingsPanel(s *state.App, p design.Palette) {
 						loc = protocol.LocaleEn
 					}
 					s.SetLocale(loc)
-					pg.callRPC(s, "setting-locale", 5*time.Second, protocol.OpSettingUpdate, protocol.SettingsUpdate{
+					s.CallOp(pg.ensureTasks(), "settings-locale", 5*time.Second, protocol.OpSettingUpdate, protocol.SettingsUpdate{
 						Locale: &loc,
 					}, nil)
 					pg.flashAutosave(s, "")
@@ -191,9 +189,9 @@ func (pg *Page) renderGeneralSettingsPanel(s *state.App, p design.Palette) {
 		})
 }
 
-func (pg *Page) buildIslandPanelProps(s *state.App, omitAgents bool) IslandPanelProps {
+func (pg *Page) buildIslandPanelProps(s *state.App, rawAgents []protocol.Agent, omitAgents bool) IslandPanelProps {
 	ex := pg.extra
-	agents := append([]IslandAgent(nil), ex.islandAgents...)
+	agents := islandAgentsFromProtocol(rawAgents)
 	policies := make(map[string]IslandAgentPolicy, len(ex.islandAgentPolicies))
 	maps.Copy(policies, ex.islandAgentPolicies)
 
@@ -255,19 +253,17 @@ func (pg *Page) buildIslandPanelProps(s *state.App, omitAgents bool) IslandPanel
 }
 
 func (pg *Page) renderIslandSettingsPanelAsync(s *state.App, p design.Palette, agentsAsync *myui.Async[[]protocol.Agent]) {
-	renderAsyncSection(s, p, "island", agentsAsync, func(agents []protocol.Agent) {
+	renderAsyncPanel(pg, s, p, "island", agentsAsync, func(_ []protocol.Agent) {
 		pg.syncFromIsland(s)
-		pg.applyAgentsList(agents)
-	}, func(_ []protocol.Agent) {
-		IslandPanel(p, pg.buildIslandPanelProps(s, true))
+	}, func(agents []protocol.Agent) {
+		IslandPanel(p, pg.buildIslandPanelProps(s, agents, true))
 	})
 }
 
 func (pg *Page) renderIslandAgentsSettingsPanelAsync(s *state.App, p design.Palette, agentsAsync *myui.Async[[]protocol.Agent]) {
-	renderAsyncSection(s, p, "island-agents", agentsAsync, func(agents []protocol.Agent) {
+	renderAsyncPanel(pg, s, p, "island-agents", agentsAsync, func(_ []protocol.Agent) {
 		pg.syncFromIsland(s)
-		pg.applyAgentsList(agents)
-	}, func(_ []protocol.Agent) {
-		IslandAgentsPanel(p, pg.buildIslandPanelProps(s, false))
+	}, func(agents []protocol.Agent) {
+		IslandAgentsPanel(p, pg.buildIslandPanelProps(s, agents, false))
 	})
 }

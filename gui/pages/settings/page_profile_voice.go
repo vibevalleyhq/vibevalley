@@ -47,7 +47,6 @@ func (pg *Page) applySettingsStatus(st *protocol.SettingsStatus, force bool) {
 	} else {
 		ex.profileDraft.Sync(profData)
 	}
-	ex.profileAvatarAttachID = ex.profileDraft.Value().AvatarAttachmentID
 
 	voiceData := voiceDraftData{
 		Persona:     st.Voice.Persona,
@@ -60,8 +59,11 @@ func (pg *Page) applySettingsStatus(st *protocol.SettingsStatus, force bool) {
 		ex.voiceDraft.Sync(voiceData)
 	}
 
-	if force || !pg.isMemoryDirty(false) {
-		pg.seedMemoryDrafts(st.MemorySources)
+	memData := memoryDraftFromSources(st.MemorySources)
+	if force {
+		ex.memoryDraft.Commit(memData)
+	} else {
+		ex.memoryDraft.Sync(memData)
 	}
 }
 
@@ -78,7 +80,7 @@ func (pg *Page) validateAndUpdateSettings(
 		}
 		return
 	}
-	pg.callRPC(s, opName+"-validate", 5*time.Second, protocol.OpSettingValidate, upd, func(v protocol.Validation, vErr error) {
+	s.CallOp(pg.ensureTasks(), "settings-"+opName+"-validate", 5*time.Second, protocol.OpSettingValidate, upd, func(v protocol.Validation, vErr error) {
 		if vErr != nil {
 			if onErr != nil {
 				onErr(vErr.Error())
@@ -91,7 +93,7 @@ func (pg *Page) validateAndUpdateSettings(
 			}
 			return
 		}
-		pg.callRPC(s, opName+"-update", 10*time.Second, protocol.OpSettingUpdate, upd, func(parsed protocol.SettingsStatus, uErr error) {
+		s.CallOp(pg.ensureTasks(), "settings-"+opName+"-update", 10*time.Second, protocol.OpSettingUpdate, upd, func(parsed protocol.SettingsStatus, uErr error) {
 			if uErr != nil {
 				if onErr != nil {
 					onErr(uErr.Error())
@@ -115,12 +117,8 @@ func (pg *Page) isProfileDirty(reactive bool) bool {
 }
 
 func (pg *Page) undoProfile(s *state.App) {
-	ex := pg.extra
-	ex.profileDraft.Reset()
-	ex.profileAvatarAttachID = ex.profileDraft.Value().AvatarAttachmentID
-	if s != nil {
-		s.Bump()
-	}
+	pg.extra.profileDraft.Reset()
+	pg.bump(s)
 }
 
 func (pg *Page) saveProfile(s *state.App, onSaved func()) {
@@ -142,9 +140,7 @@ func (pg *Page) saveProfile(s *state.App, onSaved func()) {
 	ex.profileDraft.Saving.Set(true)
 	ex.profileDraft.Err.Set("")
 	ex.profileDraft.Notice.Set("")
-	if s != nil {
-		s.Bump()
-	}
+	pg.bump(s)
 
 	prof := &protocol.UserProfile{
 		DisplayName:        &name,
@@ -159,20 +155,15 @@ func (pg *Page) saveProfile(s *state.App, onSaved func()) {
 			ex.settingsHasData = true
 		}
 		ex.profileDraft.Acknowledge(submitted, submitted)
-		ex.profileAvatarAttachID = ex.profileDraft.Value().AvatarAttachmentID
 		ex.profileDraft.Notice.Set(tr(isZhLocale(s), "Profile saved", "个人资料已保存"))
-		if s != nil {
-			s.Bump()
-		}
+		pg.bump(s)
 		if onSaved != nil {
 			onSaved()
 		}
 	}, func(msg string) {
 		ex.profileDraft.Saving.Set(false)
 		ex.profileDraft.Err.Set(msg)
-		if s != nil {
-			s.Bump()
-		}
+		pg.bump(s)
 	})
 }
 
@@ -189,7 +180,7 @@ func (pg *Page) uploadProfileAvatar(s *state.App) {
 		if err != nil {
 			s.UpdateOnMain(func() {
 				pg.extra.profileDraft.Err.Set(err.Error())
-				s.Bump()
+				pg.bump(s)
 			})
 			return
 		}
@@ -210,14 +201,14 @@ func (pg *Page) uploadProfileAvatarBytes(s *state.App, name, mimeType string, ra
 	ex := pg.extra
 	ex.profileUploading = true
 	ex.profileDraft.Err.Set("")
-	s.Bump()
+	pg.bump(s)
 
 	req := protocol.AttachmentUpload{
 		Name: name,
 		Type: mimeType,
 		Data: base64.StdEncoding.EncodeToString(raw),
 	}
-	pg.callRPC(s, "profile-avatar-upload", 15*time.Second, protocol.OpAttachmentCreate, req, func(att protocol.Attachment, err error) {
+	s.CallOp(pg.ensureTasks(), "settings-profile-avatar-upload", 15*time.Second, protocol.OpAttachmentCreate, req, func(att protocol.Attachment, err error) {
 		ex.profileUploading = false
 		if err != nil {
 			ex.profileDraft.Err.Set(err.Error())
@@ -225,10 +216,9 @@ func (pg *Page) uploadProfileAvatarBytes(s *state.App, name, mimeType string, ra
 			ex.profileDraft.Update(func(d *profileDraftData) {
 				d.AvatarAttachmentID = att.Id
 			})
-			ex.profileAvatarAttachID = att.Id
 			ex.profileAvatarPNG = append([]byte(nil), raw...)
 		}
-		s.Bump()
+		pg.bump(s)
 	})
 }
 
@@ -254,7 +244,6 @@ func (pg *Page) buildProfilePanelProps(s *state.App) ProfilePanelProps {
 				d.AvatarPreset = preset
 				d.AvatarAttachmentID = ""
 			})
-			ex.profileAvatarAttachID = ""
 			ex.profileDraft.Notice.Set("")
 			if ex.profileAvatarOpen != nil {
 				ex.profileAvatarOpen.Set(false)
@@ -268,7 +257,6 @@ func (pg *Page) buildProfilePanelProps(s *state.App) ProfilePanelProps {
 			ex.profileDraft.Update(func(d *profileDraftData) {
 				d.AvatarAttachmentID = ""
 			})
-			ex.profileAvatarAttachID = ""
 			ex.profileAvatarPNG = nil
 			pg.saveProfile(s, func() { pg.flashAutosave(s, "") })
 		},
@@ -297,9 +285,7 @@ func (pg *Page) isVoiceDirty(reactive bool) bool {
 
 func (pg *Page) undoVoice(s *state.App) {
 	pg.extra.voiceDraft.Reset()
-	if s != nil {
-		s.Bump()
-	}
+	pg.bump(s)
 }
 
 func (pg *Page) saveVoice(s *state.App, onSaved func()) {
@@ -311,9 +297,7 @@ func (pg *Page) saveVoice(s *state.App, onSaved func()) {
 	ex.voiceDraft.Saving.Set(true)
 	ex.voiceDraft.Err.Set("")
 	ex.voiceDraft.Notice.Set("")
-	if s != nil {
-		s.Bump()
-	}
+	pg.bump(s)
 
 	upd := protocol.SettingsUpdate{
 		Voice: &protocol.SettingsUpdateVoice{
@@ -333,18 +317,14 @@ func (pg *Page) saveVoice(s *state.App, onSaved func()) {
 			})
 		}
 		ex.voiceDraft.Notice.Set(tr(isZhLocale(s), "Voice settings saved", "语音设置已保存"))
-		if s != nil {
-			s.Bump()
-		}
+		pg.bump(s)
 		if onSaved != nil {
 			onSaved()
 		}
 	}, func(msg string) {
 		ex.voiceDraft.Saving.Set(false)
 		ex.voiceDraft.Err.Set(msg)
-		if s != nil {
-			s.Bump()
-		}
+		pg.bump(s)
 	})
 }
 
@@ -353,9 +333,9 @@ func (pg *Page) verifyVoiceMoss(s *state.App) {
 		return
 	}
 	pg.extra.voiceMoss = MossVerifyState{Busy: true}
-	s.Bump()
+	pg.bump(s)
 
-	pg.callRPC(s, "voice-moss-verify", 15*time.Second, protocol.OpVoiceMossVerify, protocol.NoInput{}, func(v protocol.Validation, err error) {
+	s.CallOp(pg.ensureTasks(), "settings-voice-moss-verify", 15*time.Second, protocol.OpVoiceMossVerify, protocol.NoInput{}, func(v protocol.Validation, err error) {
 		if err != nil {
 			pg.extra.voiceMoss = MossVerifyState{Checked: true, OK: false, Error: err.Error()}
 		} else if strings.TrimSpace(v.Problem) != "" {
@@ -363,7 +343,7 @@ func (pg *Page) verifyVoiceMoss(s *state.App) {
 		} else {
 			pg.extra.voiceMoss = MossVerifyState{Checked: true, OK: true}
 		}
-		s.Bump()
+		pg.bump(s)
 	})
 }
 
@@ -372,14 +352,12 @@ func (pg *Page) verifyVoiceCall(s *state.App) {
 		return
 	}
 	s.ToggleVoiceCall("settings-voice-verify")
-	s.Bump()
+	pg.bump(s)
 }
 
 func (pg *Page) renderVoicePanelAsync(s *state.App, p design.Palette, voiceCatalogAsync *myui.Async[[]string]) {
 	ex := pg.extra
-	renderAsyncSection(s, p, "voice", voiceCatalogAsync, func(names []string) {
-		ex.voiceCatalog = append([]string(nil), names...)
-	}, func(names []string) {
+	renderAsyncPanel(pg, s, p, "voice", voiceCatalogAsync, nil, func(names []string) {
 		zh := isZhLocale(s)
 
 		callState := protocol.CallStateIdle
@@ -396,13 +374,14 @@ func (pg *Page) renderVoicePanelAsync(s *state.App, p design.Palette, voiceCatal
 			readiness = st.Readiness
 			defaults = st.VoiceDefaults
 		}
+		ps := ex.providerStore.Get()
 		speechModel := ""
-		if b, ok := ex.providerBindings[protocol.ProviderSceneSpeech]; ok {
-			speechModel = b.Model
+		if ps.Speech != nil {
+			speechModel = ps.Speech.Model
 		}
 		transModel := ""
-		if b, ok := ex.providerBindings[protocol.ProviderSceneTranscription]; ok {
-			transModel = b.Model
+		if ps.Transcription != nil {
+			transModel = ps.Transcription.Model
 		}
 		voices := append([]string(nil), names...)
 		props := VoicePanelProps{
@@ -431,7 +410,7 @@ func (pg *Page) renderVoicePanelAsync(s *state.App, p design.Palette, voiceCatal
 			OnUndo:             func() { pg.undoVoice(s) },
 			OnReset: func() {
 				myui.Refresh(voiceCatalogAsync)
-				s.Bump()
+				pg.bump(s)
 			},
 		}
 		VoicePanel(p, props)

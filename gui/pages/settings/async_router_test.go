@@ -137,6 +137,16 @@ func TestSettingsNativeAsyncLoadingErroredRetryAndPending(t *testing.T) {
 			panelLbl:   "settings-voice-panel",
 			bumpStamps: func() protocol.DomainStamps { return protocol.DomainStamps{Providers: 1} },
 		},
+		{
+			tab:        "mcp",
+			op:         protocol.OpRuntimeMcpList.Op(),
+			loadingLbl: "settings-async-loading-mcp",
+			errorLbl:   "settings-async-error-mcp",
+			retryLbl:   "settings-async-retry-mcp",
+			pendingLbl: "settings-async-pending-mcp",
+			panelLbl:   "settings-mcp-panel",
+			bumpStamps: func() protocol.DomainStamps { return protocol.DomainStamps{Runtimes: 1} },
+		},
 	}
 
 	for _, tc := range cases {
@@ -301,9 +311,9 @@ func TestSettingsNativeAsyncLoadingErroredRetryAndPending(t *testing.T) {
 			t.Fatalf("click settings-async-retry-providers: %v", err)
 		}
 		waitForSettingsAsync(t, tt, func() bool {
-			return len(pg.extra.providers) > 0
+			return len(pg.extra.providerStore.Peek().Providers) > 0
 		})
-		if len(pg.extra.providers) == 0 {
+		if len(pg.extra.providerStore.Peek().Providers) == 0 {
 			t.Fatal("expected providers hydrated after retry")
 		}
 
@@ -391,8 +401,8 @@ func TestSettingsNestedRouterShellMountsSidebarOnce(t *testing.T) {
 			_, ok := tt.Find(step.wantPanel)
 			return ok
 		})
-		if pg.Tab != step.wantTab {
-			t.Fatalf("route %s: pg.Tab = %q, want %q", step.path, pg.Tab, step.wantTab)
+		if pg.ActiveTab(sh) != step.wantTab {
+			t.Fatalf("route %s: pg.ActiveTab = %q, want %q", step.path, pg.ActiveTab(sh), step.wantTab)
 		}
 		if _, ok := tt.Find(step.wantPanel); !ok {
 			t.Fatalf("route %s: expected panel %q", step.path, step.wantPanel)
@@ -411,8 +421,8 @@ func TestSettingsNestedRouterShellMountsSidebarOnce(t *testing.T) {
 		_, ok := tt.Find("settings-memory-panel")
 		return ok
 	})
-	if pg.Tab != "memory" || router.Location() != "/settings/memory" {
-		t.Fatalf("sidebar click: pg.Tab=%q router.Location()=%q, want memory / /settings/memory", pg.Tab, router.Location())
+	if pg.ActiveTab(sh) != "memory" || router.Location() != "/settings/memory" {
+		t.Fatalf("sidebar click: pg.ActiveTab=%q router.Location()=%q, want memory / /settings/memory", pg.ActiveTab(sh), router.Location())
 	}
 	if shellMounts != 1 {
 		t.Fatalf("expected RenderShell to mount exactly once across all route swaps, got %d", shellMounts)
@@ -455,8 +465,8 @@ func TestSettingsPageRenderUsesNestedRouterOutlet(t *testing.T) {
 			_, ok := tt.Find(step.wantPanel)
 			return ok
 		})
-		if pg.Tab != step.wantTab {
-			t.Fatalf("route %s: pg.Tab = %q, want %q", step.path, pg.Tab, step.wantTab)
+		if pg.ActiveTab(sh) != step.wantTab {
+			t.Fatalf("route %s: pg.ActiveTab = %q, want %q", step.path, pg.ActiveTab(sh), step.wantTab)
 		}
 		if _, ok := tt.Find(step.wantPanel); !ok {
 			t.Fatalf("route %s: expected panel %q", step.path, step.wantPanel)

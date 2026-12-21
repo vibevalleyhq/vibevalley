@@ -16,7 +16,7 @@ func TestSettingsStampsDriveSelectiveReloadWithoutMutexes(t *testing.T) {
 		return countOp(tr.ops(), protocol.OpSettingGet.Op()) > 0 &&
 			pg.extra.profileDisplayName.Peek() == "Alice" &&
 			countOp(tr.ops(), protocol.OpProviderGet.Op()) > 0 &&
-			len(pg.extra.providers) > 0
+			len(pg.extra.providerStore.Peek().Providers) > 0
 	})
 
 	initialSettingGets := countOp(tr.ops(), protocol.OpSettingGet.Op())
@@ -110,4 +110,61 @@ func countOp(ops []string, target string) int {
 		}
 	}
 	return n
+}
+
+func TestSettingsLocalRevIsolationAndDrafts(t *testing.T) {
+	pg, sh, _ := newMigrationHarness(t)
+	sh.Navigate("/settings/memory")
+	tt := myui.NewTester(sh.View, 1280, 900)
+	defer tt.Close()
+	waitForSettingsAsync(t, tt, func() bool {
+		return pg.extra.settingsHasData && len(pg.extra.providerStore.Peek().Providers) > 0
+	})
+
+	revBefore := sh.Store.Rev.Peek()
+	chromeBefore := sh.ChromeRev.Peek()
+
+	// Memory state.Draft edit, dirty check, save, and undo stay local to pg.rev.
+	pg.flagSig(MemorySourceKey(protocol.MemorySourceKindNowledge, "enabled")).Set(true)
+	pg.fieldSig(MemorySourceKey(protocol.MemorySourceKindNowledge, "url")).Set("http://127.0.0.1:14242/mcp/")
+	tt.Frame()
+	if !pg.isTabDirty("memory") {
+		t.Fatal("expected memory draft dirty after edit")
+	}
+	pg.undoMemory(sh)
+	tt.Frame()
+	if pg.isTabDirty("memory") {
+		t.Fatal("expected memory draft clean after undo")
+	}
+
+	// Provider add + undo and Models draft edit + undo stay local to pg.rev.
+	pg.addProvider(sh, protocol.ProviderKindOpenAi)
+	tt.Frame()
+	if !pg.isTabDirty("providers") {
+		t.Fatal("expected providers dirty after adding unsaved provider")
+	}
+	pg.undoProviders(sh)
+	tt.Frame()
+	if pg.isTabDirty("providers") {
+		t.Fatal("expected providers clean after undo")
+	}
+
+	pg.extra.providerSearchKeyDraft.Set("sk-search")
+	tt.Frame()
+	if !pg.isTabDirty("models") {
+		t.Fatal("expected models draft dirty after search key edit")
+	}
+	pg.undoModels(sh)
+	tt.Frame()
+	if pg.isTabDirty("models") {
+		t.Fatal("expected models draft clean after undo")
+	}
+
+	if got := sh.Store.Rev.Peek(); got != revBefore {
+		t.Fatalf("settings local mutations polluted Store.Rev (%d -> %d)", revBefore, got)
+	}
+	if got := sh.ChromeRev.Peek(); got != chromeBefore {
+		t.Fatalf("settings local mutations polluted ChromeRev (%d -> %d)", chromeBefore, got)
+	}
+	assertNoReactiveIssues(t, tt)
 }

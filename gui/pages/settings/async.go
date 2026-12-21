@@ -44,12 +44,30 @@ type agentsAsyncKey struct {
 	rev   uint64
 }
 
+type voiceProviderMeta struct {
+	id  string
+	rev int64
+}
+
 type voiceCatalogAsyncKey struct {
 	providersStamp int64
 	settingsStamp  int64
 	providerID     string
 	revision       int64
 	reloadRev      uint64
+}
+
+type mcpAsyncKey struct {
+	runtimesStamp int64
+	host          protocol.McpHostId
+	rev           uint64
+}
+
+type mcpAsyncData struct {
+	list    *protocol.McpListResult
+	host    protocol.McpHostId
+	servers []protocol.McpServerEntry
+	cfgPath string
 }
 
 func isBridgeUnattachedErr(err error) bool {
@@ -146,11 +164,9 @@ func (pg *Page) newInstalledFontsAsync() *myui.Async[[]string] {
 }
 
 func (pg *Page) applyLoadedProviderStatus(s *state.App, ps protocol.ProviderStatus) {
-	if ps.Revision != 0 || len(ps.Providers) > 0 {
+	if hasProviderStatus(ps) {
 		pg.applyProviderStatus(&ps, false)
-		if s != nil {
-			s.Bump()
-		}
+		pg.bump(s)
 	}
 }
 
@@ -263,20 +279,36 @@ func (pg *Page) newIslandAgentsAsync(s *state.App) *myui.Async[[]protocol.Agent]
 func (pg *Page) newVoiceCatalogAsync(s *state.App) *myui.Async[[]string] {
 	providersStamp := stampGetter(s, func(d *protocol.DomainStamps) int64 { return d.Providers })
 	settingsStamp := stampGetter(s, func(d *protocol.DomainStamps) int64 { return d.Settings })
-	providerID := pg.extra.voiceProviderSig
-	providerRev := pg.extra.providerRevSig
-	reloadRev := pg.extra.voiceCatalogReloadRev
-	b := appBridge(s)
-	return myui.NewAsync(func() voiceCatalogAsyncKey {
-		pid := providerID.Get()
+	providerMeta := pg.extra.providerStore.Select(func(ps *protocol.ProviderStatus) voiceProviderMeta {
+		pid := ""
+		if ps.Speech != nil && ps.Speech.Provider != "" {
+			pid = ps.Speech.Provider
+		} else {
+			for _, item := range ps.Providers {
+				if item.Kind == protocol.ProviderKindMoss {
+					pid = item.Id
+					break
+				}
+			}
+		}
 		if pid == "" {
 			pid = "moss"
 		}
+		rev := ps.Revision
+		if rev <= 0 {
+			rev = 1
+		}
+		return voiceProviderMeta{id: pid, rev: rev}
+	})
+	reloadRev := pg.extra.voiceCatalogReloadRev
+	b := appBridge(s)
+	return myui.NewAsync(func() voiceCatalogAsyncKey {
+		meta := providerMeta.Get()
 		return voiceCatalogAsyncKey{
 			providersStamp: providersStamp(),
 			settingsStamp:  settingsStamp(),
-			providerID:     pid,
-			revision:       providerRev.Get(),
+			providerID:     meta.id,
+			revision:       meta.rev,
 			reloadRev:      reloadRev.Get(),
 		}
 	}, func(parentCtx context.Context, key voiceCatalogAsyncKey) ([]string, error) {
@@ -304,6 +336,54 @@ func (pg *Page) newVoiceCatalogAsync(s *state.App) *myui.Async[[]string] {
 			}
 		}
 		return names, nil
+	})
+}
+
+func (pg *Page) newMcpAsync(s *state.App) *myui.Async[mcpAsyncData] {
+	runtimesStamp := stampGetter(s, func(d *protocol.DomainStamps) int64 { return d.Runtimes })
+	hostSig := pg.extra.mcpSelectedHost
+	reloadRev := pg.extra.mcpReloadRev
+	repoSig := pg.extra.mcpRepoPath
+	b := appBridge(s)
+	return myui.NewAsync(func() mcpAsyncKey {
+		host := hostSig.Get()
+		if host == "" {
+			host = protocol.McpHostIdClaude
+		}
+		return mcpAsyncKey{
+			runtimesStamp: runtimesStamp(),
+			host:          host,
+			rev:           reloadRev.Get(),
+		}
+	}, func(parentCtx context.Context, key mcpAsyncKey) (mcpAsyncData, error) {
+		if b == nil {
+			return mcpAsyncData{host: key.host}, nil
+		}
+		ctx, cancel := context.WithTimeout(parentCtx, 10*time.Second)
+		defer cancel()
+		in := protocol.McpListInput{}
+		if repo := strings.TrimSpace(repoSig.Peek()); repo != "" {
+			in.RepoPath = &repo
+		}
+		listRes, err := b.Call(ctx, protocol.OpRuntimeMcpList, in)
+		if err != nil {
+			if isBridgeUnattachedErr(err) {
+				return mcpAsyncData{host: key.host}, nil
+			}
+			return mcpAsyncData{}, err
+		}
+		out := mcpAsyncData{
+			list: &listRes,
+			host: key.host,
+		}
+		srvRes, sErr := b.Call(ctx, protocol.OpRuntimeMcpServerList, protocol.McpServerListInput{Host: key.host})
+		if sErr == nil {
+			out.servers = srvRes.Servers
+			if srvRes.ConfigPath != nil {
+				out.cfgPath = *srvRes.ConfigPath
+			}
+		}
+		return out, nil
 	})
 }
 
@@ -365,13 +445,13 @@ func renderAsyncPendingPill(p design.Palette, zh bool, section string) {
 		})
 }
 
-func renderAsyncSection[T any](
+func (pg *Page) renderAsyncSection(
 	s *state.App,
 	p design.Palette,
 	section string,
-	data *myui.Async[T],
-	onResolve func(T),
-	render func(T),
+	isPending func() bool,
+	onWatch func(),
+	render func(),
 ) {
 	zh := isZhLocale(s)
 	myui.Errored(func(err error, reset func()) {
@@ -380,23 +460,46 @@ func renderAsyncSection[T any](
 		myui.Loading(func() {
 			renderAsyncLoadingCard(p, zh, section)
 		}, func() {
-			if onResolve != nil {
-				myui.WatchFunc(data.Get, func(v, _ T) {
-					onResolve(v)
-				}, nil)
+			if onWatch != nil {
+				onWatch()
 			}
-			myui.Show(func() bool {
-				return myui.IsPending(func() { _ = data.Get() })
-			}, func() {
+			myui.Show(isPending, func() {
 				renderAsyncPendingPill(p, zh, section)
 			})
 			myui.Dynamic(func() {
-				v := data.Get()
-				trackSignals(s)
-				render(v)
+				pg.trackSignals(s)
+				render()
 			})
 		})
 	})
+}
+
+func renderAsyncPanel[T any](
+	pg *Page,
+	s *state.App,
+	p design.Palette,
+	section string,
+	data *myui.Async[T],
+	onResolve func(T),
+	render func(T),
+) {
+	var watch func()
+	if onResolve != nil {
+		watch = func() {
+			myui.WatchFunc(data.Get, func(v, _ T) {
+				onResolve(v)
+			}, nil)
+		}
+	}
+	pg.renderAsyncSection(
+		s, p, section,
+		func() bool { return myui.IsPending(func() { _ = data.Get() }) },
+		watch,
+		func() {
+			v := data.Get()
+			render(v)
+		},
+	)
 }
 
 func (pg *Page) mountSettingsStatusAsync(s *state.App, p design.Palette, data *myui.Async[protocol.SettingsStatus]) {
@@ -419,9 +522,7 @@ func (pg *Page) mountSettingsStatusAsync(s *state.App, p design.Palette, data *m
 		}, func() {
 			myui.WatchFunc(data.Get, func(st, _ protocol.SettingsStatus) {
 				pg.applySettingsStatus(&st, false)
-				if s != nil {
-					s.Bump()
-				}
+				pg.bump(s)
 			}, nil)
 			myui.Show(func() bool {
 				return myui.IsPending(func() { _ = data.Get() })

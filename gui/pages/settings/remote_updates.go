@@ -48,7 +48,7 @@ func (pg *Page) finishRemote(s *state.App, err error, update func(*remoteAccess)
 		update(r)
 		r.notice = msg
 	}
-	s.Bump()
+	pg.bump(s)
 }
 
 func (pg *Page) applyRemoteStatusReply(s *state.App, wantToggle bool, wantEnabled bool, status protocol.RemoteStatus, err error) {
@@ -70,7 +70,7 @@ func (pg *Page) RefreshRemoteStatus(s *state.App) {
 	if !pg.beginRemote(s) {
 		return
 	}
-	pg.callRPC(s, "remote-status", 10*time.Second, protocol.OpRemoteStatus, protocol.NoInput{}, func(status protocol.RemoteStatus, err error) {
+	s.CallOp(pg.ensureTasks(), "settings-remote-status", 10*time.Second, protocol.OpRemoteStatus, protocol.NoInput{}, func(status protocol.RemoteStatus, err error) {
 		pg.applyRemoteStatusReply(s, false, false, status, err)
 	})
 }
@@ -79,7 +79,7 @@ func (pg *Page) EnableRemotePairing(s *state.App, allowLAN bool) {
 	if !pg.beginRemote(s) {
 		return
 	}
-	pg.callRPC(s, "remote-enable", 10*time.Second, protocol.OpRemoteEnable, protocol.RemoteEnableRequest{AllowLan: &allowLAN}, func(status protocol.RemoteStatus, err error) {
+	s.CallOp(pg.ensureTasks(), "settings-remote-enable", 10*time.Second, protocol.OpRemoteEnable, protocol.RemoteEnableRequest{AllowLan: &allowLAN}, func(status protocol.RemoteStatus, err error) {
 		pg.applyRemoteStatusReply(s, true, true, status, err)
 	})
 }
@@ -88,7 +88,7 @@ func (pg *Page) DisableRemotePairing(s *state.App) {
 	if !pg.beginRemote(s) {
 		return
 	}
-	pg.callRPC(s, "remote-disable", 10*time.Second, protocol.OpRemoteDisable, protocol.NoInput{}, func(status protocol.RemoteStatus, err error) {
+	s.CallOp(pg.ensureTasks(), "settings-remote-disable", 10*time.Second, protocol.OpRemoteDisable, protocol.NoInput{}, func(status protocol.RemoteStatus, err error) {
 		pg.applyRemoteStatusReply(s, true, false, status, err)
 	})
 }
@@ -97,7 +97,7 @@ func (pg *Page) CreateRemotePairCode(s *state.App) {
 	if !pg.beginRemote(s) {
 		return
 	}
-	pg.callRPC(s, "remote-pair", 10*time.Second, protocol.OpRemotePairCreate, protocol.NoInput{}, func(code protocol.RemotePairCode, err error) {
+	s.CallOp(pg.ensureTasks(), "settings-remote-pair", 10*time.Second, protocol.OpRemotePairCreate, protocol.NoInput{}, func(code protocol.RemotePairCode, err error) {
 		if strings.TrimSpace(code.Code) == "" || code.ExpiresAt <= time.Now().UnixMilli() {
 			err = errors.New("invalid pairing code")
 		}
@@ -109,7 +109,7 @@ func (pg *Page) RevokeRemoteDevice(s *state.App, deviceID string) {
 	if strings.TrimSpace(deviceID) == "" || !pg.beginRemote(s) {
 		return
 	}
-	pg.callRPCVoid(s, "remote-revoke", 10*time.Second, protocol.OpRemoteDeviceRevoke, protocol.RemoteDeviceRevokeRequest{Id: deviceID}, func(err error) {
+	s.CallOpVoid(pg.ensureTasks(), "settings-remote-revoke", 10*time.Second, protocol.OpRemoteDeviceRevoke, protocol.RemoteDeviceRevokeRequest{Id: deviceID}, func(err error) {
 		pg.finishRemote(s, err, func(r *remoteAccess) {
 			r.status.Devices = slices.DeleteFunc(r.status.Devices, func(device protocol.RemoteDeviceSummary) bool { return device.Id == deviceID })
 		}, tr(isZhLocale(s), "Device revoked.", "已吊销设备。"))
@@ -174,7 +174,7 @@ func (pg *Page) renderRemoteAccess(s *state.App, p design.Palette) {
 				if pg.remote.pair.Code == r.pair.Code && pg.remote.pair.ExpiresAt == r.pair.ExpiresAt {
 					pg.remote.pair = protocol.RemotePairCode{}
 				}
-				s.Bump()
+				pg.bump(s)
 			}))
 		}
 		design.Text(locales.SettingsPairingCode()+code, design.RoleCode, p, style.Grow(1), style.MinWidth(0))
@@ -237,13 +237,13 @@ func (pg *Page) renderRemotePairingPanel(s *state.App, p design.Palette) {
 								if err := s.Bridge.AttachRemote(context.Background(), url, tok); err != nil {
 									s.NotifyError(locales.SettingsConnectRemote(), err)
 								}
-								s.Bump()
+								pg.bump(s)
 							}
 						})
 						design.ActionButton(locales.SettingsSwitchToEmbedded(), design.ButtonSecondary, p).OnClick(func() {
 							s.Bridge.Close()
 							s.Bridge.SetStatus(bridge.ConnReady, "")
-							s.Bump()
+							pg.bump(s)
 						})
 					})
 				})
@@ -382,7 +382,7 @@ func (pg *Page) renderUpdatesPanel(s *state.App, p design.Palette) {
 								if err := s.InstallUpdateAndRestart(); err != nil {
 									s.NotifyError(locales.SettingsUpdateRestartInstall(), err)
 								}
-								s.Bump()
+								pg.bump(s)
 							})
 						} else if st.Phase != state.UpdateDisabled &&
 							st.Phase != state.UpdateChecking &&
@@ -391,7 +391,7 @@ func (pg *Page) renderUpdatesPanel(s *state.App, p design.Palette) {
 							st.Phase != state.UpdateInstalling {
 							design.ActionButtonWithIcon("refresh", locales.SettingsCheckForUpdates(), design.ButtonPrimary, p).Label("Check for Updates").OnClick(func() {
 								s.CheckForUpdates()
-								s.Bump()
+								pg.bump(s)
 							})
 						}
 						pg.renderUpdateChangelogButton(s, p, st)
@@ -442,7 +442,7 @@ func (pg *Page) renderUpdateChangelogButton(s *state.App, p design.Palette, _ st
 	}
 	design.ActionButtonWithIcon("info", lbl, design.ButtonSecondary, p).Label("settings-update-view-notes").OnClick(func() {
 		ux.updateNotesHighlighted = !ux.updateNotesHighlighted
-		s.Bump()
+		pg.bump(s)
 	})
 }
 

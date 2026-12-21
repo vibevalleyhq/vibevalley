@@ -181,7 +181,11 @@ func TestSettingsGitHubRefreshScoped(t *testing.T) {
 	}
 	tr.github = protocol.GitHubStatus{Installed: true, LoggedIn: true, AuthMode: protocol.GitHubAuthModeGh}
 	accessClick(t, tt, "github-refresh")
-	if pg.extra.ghStatus == nil || !pg.extra.ghStatus.LoggedIn {
+	waitForSettingsAsync(t, tt, func() bool {
+		_, ok := tt.Find("github-mode-gh")
+		return ok
+	})
+	if _, ok := tt.Find("github-mode-gh"); !ok {
 		t.Fatal("refresh did not reflect login")
 	}
 	s.Navigate("/settings/connectors")

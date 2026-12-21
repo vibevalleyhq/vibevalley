@@ -18,58 +18,40 @@ import (
 
 // --- Skills Catalog ---
 
-func (pg *Page) applySkillsAndAgents(data skillsAsyncData) {
-	pg.applyAgentsList(data.agents)
+func (pg *Page) buildSkillItems(data skillsAsyncData) []SkillItem {
 	items := make([]SkillItem, 0, len(data.skills))
 	for _, sk := range data.skills {
 		it := SkillItemFromProtocol(sk)
 		if pg.extra.skillsDisabled[it.ID] {
 			it.Enabled = false
 		}
+		if len(data.agents) > 0 {
+			var users []string
+			for _, ag := range data.agents {
+				if slices.Contains(ag.Skills, it.ID) || slices.Contains(ag.Skills, it.Name) {
+					label := ag.Name
+					if label == "" {
+						label = ag.Id
+					}
+					users = append(users, label)
+				}
+			}
+			it.Users = users
+		}
 		items = append(items, it)
 	}
-	pg.extra.skills = items
-	pg.attachSkillUsers()
-	if pg.extra.skillsSelectedID == "" && len(items) > 0 && !pg.extra.skillsCreating {
-		pg.selectSkill(items[0].ID)
-	}
+	return items
 }
 
-func (pg *Page) attachSkillUsers() {
+func (pg *Page) selectSkillItem(sk SkillItem) {
 	ex := pg.extra
-	if len(ex.skills) == 0 || len(ex.skillsAgents) == 0 {
-		return
-	}
-	for i := range ex.skills {
-		sk := &ex.skills[i]
-		var users []string
-		for _, ag := range ex.skillsAgents {
-			if slices.Contains(ag.Skills, sk.ID) || slices.Contains(ag.Skills, sk.Name) {
-				label := ag.Name
-				if label == "" {
-					label = ag.Id
-				}
-				users = append(users, label)
-			}
-		}
-		sk.Users = users
-	}
-}
-
-func (pg *Page) selectSkill(id string) {
-	ex := pg.extra
-	ex.skillsSelectedID = id
+	ex.skillsSelectedID = sk.ID
 	ex.skillsCreating = false
 	ex.skillsErr = ""
 	ex.skillsNotice = ""
-	for _, sk := range ex.skills {
-		if sk.ID == id {
-			ex.strFields["skill:name"].Set(sk.Name)
-			ex.strFields["skill:desc"].Set(sk.Description)
-			ex.strFields["skill:body"].Set(sk.Body)
-			return
-		}
-	}
+	ex.strFields["skill:name"].Set(sk.Name)
+	ex.strFields["skill:desc"].Set(sk.Description)
+	ex.strFields["skill:body"].Set(sk.Body)
 }
 
 func (pg *Page) saveSkill(s *state.App) {
@@ -81,13 +63,13 @@ func (pg *Page) saveSkill(s *state.App) {
 	body := ex.strFields["skill:body"].Peek()
 	if name == "" {
 		ex.skillsErr = tr(isZhLocale(s), "Skill name is required", "技能名称不能为空")
-		s.Bump()
+		pg.bump(s)
 		return
 	}
 	ex.skillsBusy = true
 	ex.skillsErr = ""
 	ex.skillsNotice = ""
-	s.Bump()
+	pg.bump(s)
 
 	if s == nil || s.Bridge == nil {
 		ex.skillsBusy = false
@@ -100,49 +82,21 @@ func (pg *Page) saveSkill(s *state.App) {
 		op = protocol.OpSkillCreate
 		req.Id = ""
 	}
-	pg.callRPC(s, "skill-save", 10*time.Second, op, req, func(saved protocol.Skill, err error) {
+	s.CallOp(pg.ensureTasks(), "settings-skill-save", 10*time.Second, op, req, func(saved protocol.Skill, err error) {
 		ex.skillsBusy = false
 		if err != nil {
 			ex.skillsErr = err.Error()
 		} else {
 			if saved.Id != "" {
-				item := SkillItemFromProtocol(saved)
-				if creating {
-					ex.skills = append(ex.skills, item)
-				} else {
-					replaced := false
-					for i := range ex.skills {
-						if ex.skills[i].ID == item.ID {
-							ex.skills[i] = item
-							replaced = true
-							break
-						}
-					}
-					if !replaced {
-						ex.skills = append(ex.skills, item)
-					}
-				}
-				pg.attachSkillUsers()
-				pg.selectSkill(item.ID)
+				pg.selectSkillItem(SkillItemFromProtocol(saved))
 			} else if creating {
-				newID := strings.ToLower(strings.ReplaceAll(name, " ", "-"))
-				item := SkillItem{ID: newID, Name: name, Description: desc, Body: body, Source: SkillSourceCustom, Enabled: true}
-				ex.skills = append(ex.skills, item)
-				pg.selectSkill(item.ID)
-			} else {
-				for i := range ex.skills {
-					if ex.skills[i].ID == selID {
-						ex.skills[i].Name = name
-						ex.skills[i].Description = desc
-						ex.skills[i].Body = body
-						break
-					}
-				}
+				ex.skillsSelectedID = strings.ToLower(strings.ReplaceAll(name, " ", "-"))
 			}
 			ex.skillsCreating = false
 			ex.skillsNotice = tr(isZhLocale(s), "Skill saved", "技能已保存")
+			bumpRev(ex.skillsReloadRev)
 		}
-		s.Bump()
+		pg.bump(s)
 	})
 }
 
@@ -154,39 +108,32 @@ func (pg *Page) deleteSkill(s *state.App, id string) {
 	ex.skillsBusy = true
 	ex.skillsErr = ""
 	ex.skillsNotice = ""
-	s.Bump()
+	pg.bump(s)
 
-	pg.callRPCVoid(s, "skill-delete-"+id, 10*time.Second, protocol.OpSkillDelete, protocol.SkillDeleteInput{Id: id}, func(err error) {
+	s.CallOpVoid(pg.ensureTasks(), "settings-skill-delete-"+id, 10*time.Second, protocol.OpSkillDelete, protocol.SkillDeleteInput{Id: id}, func(err error) {
 		ex.skillsBusy = false
 		if err != nil {
 			ex.skillsErr = err.Error()
 		} else {
-			next := make([]SkillItem, 0, len(ex.skills))
-			for _, sk := range ex.skills {
-				if sk.ID != id {
-					next = append(next, sk)
-				}
-			}
-			ex.skills = next
 			if ex.skillsSelectedID == id {
 				ex.skillsSelectedID = ""
-				if len(next) > 0 {
-					pg.selectSkill(next[0].ID)
-				}
 			}
 			ex.skillsNotice = tr(isZhLocale(s), "Skill deleted", "技能已删除")
+			bumpRev(ex.skillsReloadRev)
 		}
-		s.Bump()
+		pg.bump(s)
 	})
 }
 
 func (pg *Page) renderSkillsPanelAsync(s *state.App, p design.Palette, skillsAsync *myui.Async[skillsAsyncData]) {
 	ex := pg.extra
-	renderAsyncSection(s, p, "skills", skillsAsync, func(data skillsAsyncData) {
-		pg.applySkillsAndAgents(data)
-	}, func(_ skillsAsyncData) {
+	renderAsyncPanel(pg, s, p, "skills", skillsAsync, func(data skillsAsyncData) {
+		if ex.skillsSelectedID == "" && len(data.skills) > 0 && !ex.skillsCreating {
+			pg.selectSkillItem(SkillItemFromProtocol(data.skills[0]))
+		}
+	}, func(data skillsAsyncData) {
 		zh := isZhLocale(s)
-		items := append([]SkillItem(nil), ex.skills...)
+		items := pg.buildSkillItems(data)
 		props := SkillsCatalogPanelProps{
 			Zh:         zh,
 			Skills:     items,
@@ -200,11 +147,16 @@ func (pg *Page) renderSkillsPanelAsync(s *state.App, p design.Palette, skillsAsy
 			Notice:     ex.skillsNotice,
 			OnFilter: func(f string) {
 				ex.skillsFilter = f
-				s.Bump()
+				pg.bump(s)
 			},
 			OnSelect: func(id string) {
-				pg.selectSkill(id)
-				s.Bump()
+				for _, sk := range items {
+					if sk.ID == id {
+						pg.selectSkillItem(sk)
+						break
+					}
+				}
+				pg.bump(s)
 			},
 			OnNew: func() {
 				ex.skillsCreating = true
@@ -214,25 +166,22 @@ func (pg *Page) renderSkillsPanelAsync(s *state.App, p design.Palette, skillsAsy
 				ex.strFields["skill:name"].Set("")
 				ex.strFields["skill:desc"].Set("")
 				ex.strFields["skill:body"].Set("")
-				s.Bump()
+				pg.bump(s)
 			},
 			OnToggle: func(id string, enabled bool) {
 				ex.skillsDisabled[id] = !enabled
-				for i := range ex.skills {
-					if ex.skills[i].ID == id {
-						ex.skills[i].Enabled = enabled
-						break
-					}
-				}
-				s.Bump()
+				pg.bump(s)
 			},
 			OnSave: func() { pg.saveSkill(s) },
 			OnCancel: func() {
 				ex.skillsCreating = false
-				if ex.skillsSelectedID != "" {
-					pg.selectSkill(ex.skillsSelectedID)
+				for _, sk := range items {
+					if sk.ID == ex.skillsSelectedID {
+						pg.selectSkillItem(sk)
+						break
+					}
 				}
-				s.Bump()
+				pg.bump(s)
 			},
 			OnDelete: func(id string) { pg.deleteSkill(s, id) },
 		}
@@ -308,9 +257,7 @@ func (pg *Page) installCLIShim(s *state.App, replace bool) {
 	}
 	pg.extra.cliState = st
 	pg.extra.cliChecked = true
-	if s != nil {
-		s.Bump()
-	}
+	pg.bump(s)
 }
 
 func (pg *Page) removeCLIShim(s *state.App) {
@@ -325,9 +272,7 @@ func (pg *Page) removeCLIShim(s *state.App) {
 	}
 	pg.extra.cliState = st
 	pg.extra.cliChecked = true
-	if s != nil {
-		s.Bump()
-	}
+	pg.bump(s)
 }
 
 func (pg *Page) buildDataAboutProps(s *state.App) DataAboutExtrasProps {

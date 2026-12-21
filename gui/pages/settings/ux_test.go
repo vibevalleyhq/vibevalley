@@ -146,8 +146,8 @@ func TestSetupUXSettingsSearchAndMcpUndoAndUpdatesEnv(t *testing.T) {
 		t.Fatalf("click settings-search-result-outbox: %v", err)
 	}
 	tester.Frame()
-	if pg.Tab != "connectors" {
-		t.Fatalf("expected Tab=connectors after selecting outbox result, got %q", pg.Tab)
+	if pg.ActiveTab(sh) != "connectors" {
+		t.Fatalf("expected ActiveTab=connectors after selecting outbox result, got %q", pg.ActiveTab(sh))
 	}
 	if _, ok := tester.Find("settings-search-highlight-outbox"); !ok {
 		t.Fatalf("expected settings-search-highlight-outbox banner")
@@ -167,8 +167,9 @@ func TestSetupUXSettingsSearchAndMcpUndoAndUpdatesEnv(t *testing.T) {
 		t.Fatalf("expected settings-update-notes-highlighted after clicking View Changes")
 	}
 
+	mcpTr := newMcpSettingsTestTransport(t)
 	cmd := "npx"
-	pg.extra.mcpServers[protocol.McpHostIdClaude] = []protocol.McpServerEntry{{
+	mcpTr.servers[protocol.McpHostIdClaude] = []protocol.McpServerEntry{{
 		Host:      protocol.McpHostIdClaude,
 		Name:      "context7",
 		Transport: protocol.McpServerTransportKindStdio,
@@ -176,6 +177,14 @@ func TestSetupUXSettingsSearchAndMcpUndoAndUpdatesEnv(t *testing.T) {
 		Args:      []string{"-y", "@upstash/context7-mcp"},
 		Enabled:   true,
 	}}
+	if err := sh.Bridge.AttachEmbedded(mcpTr); err != nil {
+		t.Fatalf("AttachEmbedded mcpTr: %v", err)
+	}
+	sh.Navigate("/settings/mcp")
+	waitForSettingsAsync(t, tester, func() bool {
+		_, ok := tester.Find("settings-mcp-server-remove-context7")
+		return ok
+	})
 
 	if err := pg.RemoveHostMcpServer(sh, protocol.McpHostIdClaude, "context7"); err != nil {
 		t.Fatalf("RemoveHostMcpServer: %v", err)
@@ -187,13 +196,14 @@ func TestSetupUXSettingsSearchAndMcpUndoAndUpdatesEnv(t *testing.T) {
 	if ok := sh.Toasts.TriggerAction(toasts[len(toasts)-1].ID); !ok {
 		t.Fatalf("expected TriggerAction to invoke MCP undo callback")
 	}
-	tr.mu.Lock()
+	mcpTr.mu.Lock()
 	var ops []string
-	for _, c := range tr.calls {
+	for _, c := range mcpTr.calls {
 		ops = append(ops, c.Op)
 	}
-	tr.mu.Unlock()
+	mcpTr.mu.Unlock()
 	if !slices.Contains(ops, protocol.OpRuntimeMcpServerSave.Op()) {
 		t.Fatalf("expected runtime.mcpServer.save on MCP undo, got %v", ops)
 	}
+	_ = tr
 }

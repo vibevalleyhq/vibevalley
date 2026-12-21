@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
-	"time"
 
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/state"
@@ -188,7 +187,10 @@ func TestSettingsMcpPanelHostInstallAndCustomServers(t *testing.T) {
 
 	tester := myui.NewTester(sh.View, 1280, 1400)
 	defer tester.Close()
-	tester.Frame()
+	waitForSettingsAsync(t, tester, func() bool {
+		_, ok := tester.Find("settings-mcp-panel")
+		return ok
+	})
 
 	for _, lbl := range []string{
 		"settings-mcp-panel",
@@ -206,7 +208,9 @@ func TestSettingsMcpPanelHostInstallAndCustomServers(t *testing.T) {
 	if err := wb.RefreshMcpSettings(sh, tr.repoDir); err != nil {
 		t.Fatalf("RefreshMcpSettings: %v", err)
 	}
-	tester.Frame()
+	waitForSettingsAsync(t, tester, func() bool {
+		return tester.HasText("http://127.0.0.1:49999/mcp")
+	})
 	if !tester.HasText("http://127.0.0.1:49999/mcp") {
 		t.Fatalf("expected bound MCP HTTP URL displayed in panel")
 	}
@@ -232,7 +236,10 @@ func TestSettingsMcpPanelHostInstallAndCustomServers(t *testing.T) {
 	if err := tester.Click("settings-mcp-server-save"); err != nil {
 		t.Fatalf("click settings-mcp-server-save: %v", err)
 	}
-	tester.Frame()
+	waitForSettingsAsync(t, tester, func() bool {
+		_, ok := tester.Find("settings-mcp-server-toggle-filesystem")
+		return ok
+	})
 	if len(tr.servers[protocol.McpHostIdClaude]) != 1 || tr.servers[protocol.McpHostIdClaude][0].Name != "filesystem" {
 		t.Fatalf("expected saved custom server 'filesystem', got %+v", tr.servers[protocol.McpHostIdClaude])
 	}
@@ -240,7 +247,9 @@ func TestSettingsMcpPanelHostInstallAndCustomServers(t *testing.T) {
 	if err := tester.Click("settings-mcp-server-toggle-filesystem"); err != nil {
 		t.Fatalf("click toggle server: %v", err)
 	}
-	tester.Frame()
+	waitForSettingsAsync(t, tester, func() bool {
+		return !tr.servers[protocol.McpHostIdClaude][0].Enabled
+	})
 	if tr.servers[protocol.McpHostIdClaude][0].Enabled {
 		t.Fatalf("expected server disabled after toggle")
 	}
@@ -248,7 +257,10 @@ func TestSettingsMcpPanelHostInstallAndCustomServers(t *testing.T) {
 	if err := tester.Click("settings-mcp-server-remove-filesystem"); err != nil {
 		t.Fatalf("click remove server: %v", err)
 	}
-	tester.Frame()
+	waitForSettingsAsync(t, tester, func() bool {
+		_, ok := tester.Find("settings-mcp-server-remove-filesystem")
+		return !ok
+	})
 	if len(tr.servers[protocol.McpHostIdClaude]) != 0 {
 		t.Fatalf("expected server removed, got %+v", tr.servers[protocol.McpHostIdClaude])
 	}
@@ -292,39 +304,18 @@ func TestSettingsMcpAsyncLoadNoDeadlock(t *testing.T) {
 	defer tester.Close()
 	tester.Frame()
 
-	// Navigate to MCP tab via the Settings sidebar item, just like clicking "MCP" in the app.
+	// Navigate to MCP tab via the Settings sidebar item; native myui.NewAsync loads automatically.
 	if err := tester.Click("settings-mcp"); err != nil {
 		t.Fatalf("click settings-mcp: %v", err)
 	}
-	tester.Frame()
-
-	wakeCh, unsub := wb.ensureTasks().SubscribeWake()
-	defer unsub()
-
-	// Exercise the live-app async TaskGroup loader that previously self-deadlocked on wb.extraMu.
-	done := make(chan struct{})
-	go func() { //ward:allow bare-go
-		wb.startMcpSettingsLoad(sh)
-		close(done)
-	}()
-	select {
-	case <-done:
-	case <-time.After(2 * time.Second):
-		t.Fatal("startMcpSettingsLoad deadlocked on UI thread")
-	}
-
-	select {
-	case <-wakeCh:
-	case <-time.After(3 * time.Second):
-		t.Fatal("timed out waiting for settings-mcp-load background task")
-	}
-
-	sh.Bump()
-	tester.Frame()
+	waitForSettingsAsync(t, tester, func() bool {
+		return tester.HasText("http://127.0.0.1:49999/mcp") && tester.HasText("context7")
+	})
 	if !tester.HasText("http://127.0.0.1:49999/mcp") {
 		t.Fatalf("expected MCP HTTP URL populated by async loader")
 	}
 	if !tester.HasText("context7") {
 		t.Fatalf("expected configured MCP server populated by async loader")
 	}
+	assertNoReactiveIssues(t, tester)
 }
