@@ -54,22 +54,6 @@ func statusGlyph(s ThreadStatus) string {
 	return ""
 }
 
-// AgoText renders a coarse relative time (`5s ago`, `3m ago`).
-func AgoText(nowMs, atMs int64) string {
-	d := max(0, nowMs-atMs) / 1000
-	switch {
-	case d < 5:
-		return "just now"
-	case d < 60:
-		return fmt.Sprintf("%ds ago", d)
-	case d < 3600:
-		return fmt.Sprintf("%dm ago", d/60)
-	case d < 86400:
-		return fmt.Sprintf("%dh ago", d/3600)
-	}
-	return fmt.Sprintf("%dd ago", d/86400)
-}
-
 func stepStatusLabel(s protocol.SubagentStepStatus) string {
 	switch s {
 	case protocol.SubagentStepStatusCompleted:
@@ -90,7 +74,7 @@ func SubagentProgress(p design.Palette, props SubagentProgressProps) {
 			design.CountPill(fmt.Sprintf("%d", len(view.Threads)), false, p)
 		})
 		if at := props.Progress.DisconnectedAt; at != nil {
-			subagentBanner(p, "subagent-disconnected", "warn", fmt.Sprintf("Disconnected %s", AgoText(props.NowMs, *at)), p.WarnSoft, p.WarnInk)
+			subagentBanner(p, "subagent-disconnected", "warn", fmt.Sprintf("Disconnected %s", design.FormatRelativeTime(*at, props.NowMs, design.RelativeTimeOptions{IncludeSeconds: true})), p.WarnSoft, p.WarnInk)
 		}
 		for _, w := range view.Waits {
 			subagentBanner(p, "subagent-wait", "wait", w.Text, p.InfoSoft, p.Water)
@@ -147,7 +131,7 @@ func subagentThread(p design.Palette, props SubagentProgressProps, view Subagent
 					label(fmt.Sprintf("%d/%d", th.StepsDone, th.StepsTotal), 10, 400, p.Muted).Label("subagent-progress-" + id)
 				}
 				pill(th.Status.Label(), toneBg(p, tone), toneFg(p, tone)).Label("subagent-status-" + id)
-				label(AgoText(props.NowMs, th.Thread.UpdatedAt), 10, 400, p.Faint)
+				label(design.FormatRelativeTime(th.Thread.UpdatedAt, props.NowMs, design.RelativeTimeOptions{IncludeSeconds: true}), 10, 400, p.Faint)
 			})
 			if th.Activity != "" || th.Parent != "" {
 				myui.Column().Style(style.Width(style.Percent(100)), style.PaddingLeft(22), style.Gap(2)).Children(func() {
@@ -302,17 +286,16 @@ func WorkLog(p design.Palette, props WorkLogProps) {
 	proj := workLogProjection(props)
 	meta := metaIndex(proj)
 	durs := durationIndex(proj)
-	wlSV := myui.ScrollView().Label("worklog")
-	if props.ScrollState != nil {
-		wlSV = wlSV.TrackScroll(props.ScrollState)
-	}
-	wlSV.Style(style.Width(style.Percent(100)), style.Grow(1), style.MinHeight(0), style.MinWidth(0)).Children(func() {
+	wlSV := design.ScrollContainer(p, func() {
 		myui.Column().Style(style.Width(style.Percent(100)), style.Gap(10)).Children(func() {
 			for i, run := range proj.Runs {
 				runFold(p, props, run, i, i == len(proj.Runs)-1, meta, durs)
 			}
 		})
-	})
+	}).Label("worklog").Style(style.Width(style.Percent(100)))
+	if props.ScrollState != nil {
+		wlSV.TrackScroll(props.ScrollState)
+	}
 }
 
 func runRows(run protocol.TrajectoryRunView, meta map[int64]protocol.TrajectoryStepMeta, durs map[int64]int64, steps []protocol.SessionEvent) []RowSpec {
@@ -375,7 +358,7 @@ func runFold(p design.Palette, props WorkLogProps, run protocol.TrajectoryRunVie
 			}
 			labelGrow(tail, 10, 400, col).Label("run-summary-" + id)
 			if run.Asked != nil {
-				label(AgoText(props.NowMs, run.Asked.Time), 10, 400, p.Faint)
+				label(design.FormatRelativeTime(run.Asked.Time, props.NowMs, design.RelativeTimeOptions{IncludeSeconds: true}), 10, 400, p.Faint)
 			}
 		})
 		if run.Asked != nil {

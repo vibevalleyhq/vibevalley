@@ -62,9 +62,9 @@ func renderMessageAttachments(p design.Palette, props MessageBubbleProps) {
 			}
 			displayName := cur.Name
 			if displayName == "" {
-				displayName = TruncateRunes(cur.ID, 18)
+				displayName = design.TruncateRunes(cur.ID, 18)
 			} else {
-				displayName = TruncateRunes(displayName, 30)
+				displayName = design.TruncateRunes(displayName, 30)
 			}
 			isDoc := cur.IsDocument || IsDocumentFilename(cur.Name)
 			rowEl := myui.Row().

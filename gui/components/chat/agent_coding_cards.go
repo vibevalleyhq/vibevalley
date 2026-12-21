@@ -233,32 +233,33 @@ func renderFloatingOutputPane(p design.Palette, cfg floatingOutputPaneProps) {
 	isLong := len([]rune(cfg.cleaned)) > cfg.previewLimit
 	shown := cfg.cleaned
 	if isLong && !cfg.outputExpanded {
-		shown = TruncateRunes(cfg.cleaned, cfg.previewLimit)
+		shown = design.TruncateRunes(cfg.cleaned, cfg.previewLimit)
 	}
-	contentAttrs := []style.Attr{commandRunOutPane}
-	if cfg.outputExpanded {
-		contentAttrs = append(contentAttrs, style.MaxHeight(320), style.Overflow(style.Scroll))
+	renderContent := func() {
+		if cfg.hasWorkspace && cfg.onOpenFile != nil {
+			renderOutputLocationChips(p, cfg.locsSeq, cfg.cleaned, cfg.onOpenFile)
+		}
+		design.Text(shown, design.RoleCode, p, style.TextColor(cfg.fg), style.Width(style.Percent(100)), style.MinWidth(0), style.FixedLineHeight(17)).Selectable()
+		if isLong && cfg.onToggle != nil {
+			lbl := design.PickLocale(cfg.zh, "展开全部输出", "Show full output")
+			if cfg.outputExpanded {
+				lbl = design.PickLocale(cfg.zh, "收起", "Show less")
+			}
+			myui.ButtonBase().
+				Label(cfg.expandLabel).
+				Style(style.Padding(2, 4, 0, 0), style.Cursor(style.CursorPointer), style.Align(style.Start)).
+				OnClick(cfg.onToggle).
+				Children(func() {
+					design.Text(lbl, design.RoleCaption, p, style.TextColor(p.Accent))
+				})
+		}
 	}
 	myui.Box().Style(cfg.wrapAttrs...).Children(func() {
-		myui.Column().Style(contentAttrs...).Children(func() {
-			if cfg.hasWorkspace && cfg.onOpenFile != nil {
-				renderOutputLocationChips(p, cfg.locsSeq, cfg.cleaned, cfg.onOpenFile)
-			}
-			design.Text(shown, design.RoleCode, p, style.TextColor(cfg.fg), style.Width(style.Percent(100)), style.MinWidth(0), style.FixedLineHeight(17)).Selectable()
-			if isLong && cfg.onToggle != nil {
-				lbl := design.PickLocale(cfg.zh, "展开全部输出", "Show full output")
-				if cfg.outputExpanded {
-					lbl = design.PickLocale(cfg.zh, "收起", "Show less")
-				}
-				myui.ButtonBase().
-					Label(cfg.expandLabel).
-					Style(style.Padding(2, 4, 0, 0), style.Cursor(style.CursorPointer), style.Align(style.Start)).
-					OnClick(cfg.onToggle).
-					Children(func() {
-						design.Text(lbl, design.RoleCaption, p, style.TextColor(p.Accent))
-					})
-			}
-		})
+		if cfg.outputExpanded {
+			design.ScrollContainer(p, renderContent).Style(commandRunOutPane, style.Grow(0), style.MaxHeight(320))
+		} else {
+			myui.Column().Style(commandRunOutPane).Children(renderContent)
+		}
 		copyIcon, copyTone := "copy", design.CompactToneDefault
 		if cfg.outputCopied {
 			copyIcon, copyTone = "check", design.CompactToneAccent

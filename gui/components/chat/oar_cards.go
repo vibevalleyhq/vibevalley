@@ -126,7 +126,7 @@ func FailureRecoveryBanner(p design.Palette, props FailureRecoveryBannerProps) {
 					retryTxt := fmt.Sprintf(design.PickLocale(props.Zh, "%ds 后可重试", "Retry in %ds"), props.RetryAfterSec)
 					design.TagWithIcon("clock", retryTxt, design.TagToneWait, p)
 				} else if rst := strings.TrimSpace(props.ResetsAt); rst != "" {
-					design.TagWithIcon("clock", TruncateRunes(rst, 26), design.TagToneWait, p)
+					design.TagWithIcon("clock", design.TruncateRunes(rst, 26), design.TagToneWait, p)
 				}
 				myui.Box().Style(style.Grow(1))
 				if props.OnDismiss != nil {
@@ -137,7 +137,7 @@ func FailureRecoveryBanner(p design.Palette, props FailureRecoveryBannerProps) {
 			})
 
 			if reason := strings.TrimSpace(props.Reason); reason != "" {
-				design.Text(TruncateRunes(reason, 280), design.RoleBody, p, style.TextColor(p.Ink), style.Wrap(true))
+				design.Text(design.TruncateRunes(reason, 280), design.RoleBody, p, style.TextColor(p.Ink), style.Wrap(true))
 			}
 
 			myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Wrap(true), style.Gap(8)).Children(func() {
@@ -230,7 +230,7 @@ func ContextBreakdownCard(p design.Palette, props ContextBreakdownCardProps) {
 				}
 				design.Text(design.PickLocale(props.Zh, "上下文构成与归因", "Context & Attribution"), design.RoleHeading, p)
 				if m := strings.TrimSpace(props.Model); m != "" {
-					design.Tag(TruncateRunes(m, 26), design.TagToneNeutral, p)
+					design.Tag(design.TruncateRunes(m, 26), design.TagToneNeutral, p)
 				}
 				myui.Box().Style(style.Grow(1))
 				myui.Textf("%d%% · %s / %s", pct, design.FormatCompactTokens(used), design.FormatCompactTokens(window)).
@@ -284,7 +284,7 @@ func ContextBreakdownCard(p design.Palette, props ContextBreakdownCardProps) {
 						catPct := (cat.Tokens * 100) / window
 						myui.Row().Style(style.Align(style.Center), style.Gap(5)).Children(func() {
 							design.StatusDot(7, col)
-							design.Text(TruncateRunes(cat.Label, 22), design.RoleCaption, p, style.TextColor(p.Muted), style.SingleLine(true))
+							design.Text(design.TruncateRunes(cat.Label, 22), design.RoleCaption, p, style.TextColor(p.Muted), style.SingleLine(true))
 							myui.Textf("%s (%d%%)", design.FormatCompactTokens(cat.Tokens), catPct).
 								Style(design.FontMono(), style.FontSize(10.5), style.TextColor(p.Ink), style.SingleLine(true))
 						})
@@ -593,7 +593,7 @@ func SubagentCrewCard(p design.Palette, props SubagentCrewCardProps) {
 												style.BorderColor(p.Line),
 											).
 											Children(func() {
-												design.Text(TruncateRunes(sum, 320), design.RoleBody, p, style.TextColor(p.Ink), style.Wrap(true))
+												design.Text(design.TruncateRunes(sum, 320), design.RoleBody, p, style.TextColor(p.Ink), style.Wrap(true))
 											})
 									}
 								})

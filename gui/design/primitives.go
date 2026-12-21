@@ -398,74 +398,6 @@ func Divider(p Palette) myui.Element {
 	return myui.Box().Style(style.Height(1), style.Width(style.Percent(100)), style.Background(p.Line))
 }
 
-// PopoverSurface renders an elevated popover/menu container styled with theme tokens and shadow.
-func PopoverSurface(width float32, p Palette, fn func()) myui.Element {
-	attrs := []style.Attr{
-		style.Padding(4),
-		style.Gap(1),
-		style.Radius(DefaultRadii.LG),
-		style.Background(p.Elevated),
-		style.BorderWidth(1),
-		style.BorderColor(p.LineStrong),
-		style.Shadow(style.BoxShadow{X: 0, Y: 8, Blur: 24, Color: p.Float}),
-	}
-	if width > 0 {
-		attrs = append(attrs, style.Width(width))
-	}
-	return myui.Column().Style(attrs...).Children(fn)
-}
-
-// MenuRow renders a single interactive row inside a popover or context menu.
-func MenuRow(iconName, label, shortcut string, danger bool, p Palette) myui.Element {
-	hoverBg := p.Hover
-	fg := p.Ink
-	if danger {
-		hoverBg = p.RemovedBg
-		fg = p.Berry
-	}
-	return myui.ButtonBase().Role(myui.RoleMenuItem).Label(label).Style(
-		style.Direction(style.Horizontal),
-		style.Height(DefaultControlHeights.Control),
-		style.MinWidth(0),
-		style.PaddingX(8),
-		style.Gap(8),
-		style.Radius(DefaultRadii.MD),
-		style.BorderWidth(1),
-		style.BorderColor(style.Transparent),
-		style.Align(style.Center),
-		style.Cursor(style.CursorPointer),
-		style.Hover(style.Background(hoverBg)),
-		style.FocusVisible(style.BorderColor(p.Focus)),
-		style.Pressed(style.Opacity(0.86)),
-	).Children(func() {
-		if iconName != "" {
-			Icon(iconName, 14, fg)
-		}
-		myui.Text(label).Style(
-			style.Grow(1),
-			style.MinWidth(0),
-			style.Font(DefaultTypography.Sans),
-			style.FontSize(DefaultTypography.SizeSM.Size),
-			style.FontWeight(FontWeightRegular),
-			style.TextColor(fg),
-			style.SingleLine(true),
-		)
-		if shortcut != "" {
-			myui.Text(shortcut).Style(
-				style.Font(DefaultTypography.Mono),
-				style.FontSize(11),
-				style.TextColor(p.Faint),
-				style.SingleLine(true),
-			)
-		}
-	})
-}
-
-// MenuDivider renders a hairline separator inside a popover or context menu.
-func MenuDivider(p Palette) myui.Element {
-	return myui.Box().Style(style.Height(1), style.MarginY(2), style.MarginX(4), style.Background(p.Line))
-}
-
 // FloatingPill renders a horizontal floating HUD toolbar pill.
 func FloatingPill(p Palette, fn func()) myui.Element {
 	return myui.Row().Style(
@@ -495,26 +427,6 @@ func FloatingCard(p Palette, fn func()) myui.Element {
 // PillDivider renders a vertical hairline separator inside a FloatingPill.
 func PillDivider(p Palette) myui.Element {
 	return myui.Box().Style(style.Width(1), style.Height(16), style.MarginX(2), style.Background(p.Line))
-}
-
-// TooltipBox renders a themed tooltip surface.
-func TooltipBox(text string, p Palette) myui.Element {
-	return myui.Box().Style(
-		style.PaddingX(8),
-		style.PaddingY(4),
-		style.Radius(DefaultRadii.MD),
-		style.Background(p.Elevated),
-		style.BorderWidth(1),
-		style.BorderColor(p.LineStrong),
-		style.Shadow(style.BoxShadow{X: 0, Y: 4, Blur: 12, Color: p.Float}),
-	).Children(func() {
-		myui.Text(text).Style(
-			style.Font(DefaultTypography.Sans),
-			style.FontSize(DefaultTypography.SizeXS.Size),
-			style.TextColor(p.Ink),
-			style.SingleLine(true),
-		)
-	})
 }
 
 // ScrollContainer returns a vertically scrollable container styled with VibeValley scrollbar tokens.

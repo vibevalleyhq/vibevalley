@@ -34,14 +34,6 @@ type DrawerOptions struct {
 }
 
 var (
-	drawerScrimBase = style.Of(
-		style.Position(style.Absolute),
-		style.Left(0),
-		style.Top(0),
-		style.Right(0),
-		style.Bottom(0),
-		style.ZIndex(1050),
-	)
 	drawerHeaderBase = style.Of(
 		style.Direction(style.Horizontal),
 		style.PaddingX(16),
@@ -92,118 +84,81 @@ func Drawer(p Palette, stack *LayerStack, open *myui.Signal[bool], opts DrawerOp
 		return myui.Box()
 	}
 
-	if stack != nil {
-		myui.Watch(func() bool { return open.Get() }, func(isOpen, prev bool) {
-			if isOpen {
-				if !stack.Contains(opts.ID) {
-					stack.Push(LayerEntry{
-						ID:             opts.ID,
-						Kind:           LayerDrawer,
-						CloseOnEscape:  !opts.DisableEscape,
-						CloseOnOutside: !opts.DisableOutsideClose,
-						TrapFocus:      true,
-						OnDismiss: func() {
-							open.Set(false)
-						},
-					})
-				}
-			} else {
-				stack.Remove(opts.ID)
-				if prev && opts.OnClose != nil {
-					opts.OnClose()
-				}
-			}
-		})
-	} else if opts.OnClose != nil {
-		first := true
-		myui.Watch(func() bool { return open.Get() }, func(isOpen, prev bool) {
-			if first {
-				first = false
-				return
-			}
-			if prev && !isOpen {
-				opts.OnClose()
-			}
-		})
-	}
+	syncLayerStack(stack, open, LayerEntry{
+		ID:             opts.ID,
+		Kind:           LayerDrawer,
+		CloseOnEscape:  !opts.DisableEscape,
+		CloseOnOutside: !opts.DisableOutsideClose,
+		TrapFocus:      true,
+		OnDismiss:      func() { open.Set(false) },
+	})
+	watchClose(open, opts.OnClose)
 
 	return myui.Box().Children(func() {
-		myui.Show(open, func() {
-			scrim := myui.Box().
-				Label(opts.ID+"-scrim").
-				BaseStyle(
-					drawerScrimBase,
-					style.Background(p.Scrim),
-				)
-			if !opts.DisableOutsideClose {
-				scrim.OnClick(func() {
-					open.Set(false)
-				})
+		myui.DialogBase(open, func(backdrop, panel myui.Element) {
+			backdropAttrs := []style.Attr{
+				style.Background(p.Scrim),
+				DefaultMotion.Transition(MotionFast, DefaultMotion.Out, func(tr *myui.Transition) {
+					tr.Opacity = true
+				}),
 			}
-
 			panelAttrs := []style.Attr{
-				style.Position(style.Absolute),
-				style.ZIndex(1051),
 				style.Background(p.Elevated),
 				style.BorderColor(p.Line),
 				style.Shadow(style.BoxShadow{X: 0, Y: 12, Blur: 32, Color: p.Float}),
 				style.Overflow(style.Clip),
+				DefaultMotion.Transition(MotionNormal, DefaultMotion.Out, func(tr *myui.Transition) {
+					tr.Opacity = true
+					tr.Pose = true
+				}),
 			}
 			switch opts.Side {
 			case DrawerLeft:
-				panelAttrs = append(panelAttrs,
-					style.Left(0), style.Top(0), style.Bottom(0),
-					style.Width(opts.Size),
-					style.BorderWidth(0, 1, 0, 0),
-				)
+				backdropAttrs = append(backdropAttrs, style.Direction(style.Horizontal), style.Justify(style.Start), style.Align(style.Stretch))
+				panelAttrs = append(panelAttrs, style.Width(opts.Size), style.Height(style.Percent(100)), style.BorderWidth(0, 1, 0, 0))
 			case DrawerBottom:
-				panelAttrs = append(panelAttrs,
-					style.Left(0), style.Right(0), style.Bottom(0),
-					style.Height(opts.Size),
-					style.BorderWidth(1, 0, 0, 0),
-				)
+				backdropAttrs = append(backdropAttrs, style.Direction(style.Vertical), style.Justify(style.End), style.Align(style.Stretch))
+				panelAttrs = append(panelAttrs, style.Width(style.Percent(100)), style.Height(opts.Size), style.BorderWidth(1, 0, 0, 0))
 			default:
-				panelAttrs = append(panelAttrs,
-					style.Right(0), style.Top(0), style.Bottom(0),
-					style.Width(opts.Size),
-					style.BorderWidth(0, 0, 0, 1),
-				)
+				backdropAttrs = append(backdropAttrs, style.Direction(style.Horizontal), style.Justify(style.End), style.Align(style.Stretch))
+				panelAttrs = append(panelAttrs, style.Width(opts.Size), style.Height(style.Percent(100)), style.BorderWidth(0, 0, 0, 1))
 			}
 
-			myui.Column().Label(opts.ID).Style(panelAttrs...).Children(func() {
-				myui.Row().BaseStyle(drawerHeaderBase).Children(func() {
-					myui.Text(opts.Title).Style(
-						style.Grow(1),
-						style.MinWidth(0),
-						style.Font(DefaultTypography.Sans),
-						style.FontSize(DefaultTypography.SizeLG.Size),
-						style.LineHeight(DefaultTypography.SizeLG.LineHeight),
-						style.FontWeight(FontWeightMedium),
-						style.TextColor(p.Ink),
-						style.SingleLine(true),
-					)
-					CloseButton(closeLabel, p).OnClick(func() {
-						open.Set(false)
-					})
+			backdrop.Label(opts.ID + "-scrim").Style(backdropAttrs...)
+			panel.Label(opts.ID).Style(panelAttrs...)
+
+			myui.Row().BaseStyle(drawerHeaderBase).Children(func() {
+				myui.Text(opts.Title).Style(
+					style.Grow(1),
+					style.MinWidth(0),
+					style.Font(DefaultTypography.Sans),
+					style.FontSize(DefaultTypography.SizeLG.Size),
+					style.LineHeight(DefaultTypography.SizeLG.LineHeight),
+					style.FontWeight(FontWeightMedium),
+					style.TextColor(p.Ink),
+					style.SingleLine(true),
+				)
+				CloseButton(closeLabel, p).OnClick(func() {
+					open.Set(false)
 				})
-				Divider(p)
-				myui.Column().Style(style.Grow(1), style.MinHeight(0), style.MinWidth(0), style.Padding(16), style.Gap(10)).Children(func() {
-					if opts.Body != nil {
-						opts.Body()
-					}
-				})
-				if opts.Footer != nil {
-					Divider(p)
-					myui.Row().Style(
-						style.PaddingX(16),
-						style.PaddingY(10),
-						style.Gap(8),
-						style.Justify(style.End),
-					).Children(func() {
-						opts.Footer()
-					})
+			})
+			Divider(p)
+			myui.Column().Style(style.Grow(1), style.MinHeight(0), style.MinWidth(0), style.Padding(16), style.Gap(10)).Children(func() {
+				if opts.Body != nil {
+					opts.Body()
 				}
 			})
+			if opts.Footer != nil {
+				Divider(p)
+				myui.Row().Style(
+					style.PaddingX(16),
+					style.PaddingY(10),
+					style.Gap(8),
+					style.Justify(style.End),
+				).Children(func() {
+					opts.Footer()
+				})
+			}
 		})
 	})
 }

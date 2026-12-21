@@ -38,23 +38,6 @@ type ImageViewerProps struct {
 	OnRevealInFinder func()
 }
 
-// ImageSourceDims returns the intrinsic pixel/logical dimensions of a decoded image source.
-func ImageSourceDims(src myui.ImageSource) (float32, float32, bool) {
-	switch v := src.(type) {
-	case *myui.Bitmap:
-		w, h := v.Size()
-		if w > 0 && h > 0 {
-			return float32(w), float32(h), true
-		}
-	case *myui.SVG:
-		w, h := v.Size()
-		if w > 0 && h > 0 {
-			return w, h, true
-		}
-	}
-	return 0, 0, false
-}
-
 // ImageFormatLabel returns a short uppercase format tag (PNG, JPG, SVG, IMG) for a file path.
 func ImageFormatLabel(path string) string {
 	ext := strings.TrimPrefix(strings.ToUpper(filepath.Ext(path)), ".")

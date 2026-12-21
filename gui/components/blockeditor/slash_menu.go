@@ -208,7 +208,7 @@ func SlashMenu(p design.Palette, props SlashMenuProps) {
 						})
 				})
 
-			myui.Column().TrackScroll(scroll).Style(style.Width(style.Percent(100)), style.MaxHeight(224), style.Overflow(style.Scroll)).Children(func() {
+			design.ScrollContainer(p, func() {
 				myui.Dynamic(func() {
 					q := strings.TrimSpace(querySig.Get())
 					filtered := FilterSlashCommands(baseItems, q)
@@ -230,6 +230,6 @@ func SlashMenu(p design.Palette, props SlashMenuProps) {
 						}
 					}
 				})
-			})
+			}).TrackScroll(scroll).Style(style.Grow(0), style.Width(style.Percent(100)), style.MaxHeight(224))
 		})
 }

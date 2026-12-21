@@ -161,7 +161,7 @@ func ToolUseBar(p design.Palette, props ToolUseBarProps) {
 								}
 								myui.Box().Style(style.Grow(1), style.MinWidth(0), style.Overflow(style.Clip)).Children(func() {
 									if headline != "" {
-										displayHeadline := TruncateRunes(headline, 64)
+										displayHeadline := design.TruncateRunes(headline, 64)
 										if pv.Kind == ToolPreviewRead || pv.Kind == ToolPreviewEdit {
 											rawPath := headline
 											if pv.FilePath != "" {
@@ -360,7 +360,7 @@ func ToolPreviewBody(p design.Palette, props ToolUseBarProps) {
 						LabelPrefix:  fmt.Sprintf("chat-tool-search-%d", props.Seq),
 					}, p)
 				} else if pv.Output != "" {
-					design.Text(TruncateRunes(pv.Output, 600), design.RoleCode, p, style.TextColor(p.Muted))
+					design.Text(design.TruncateRunes(pv.Output, 600), design.RoleCode, p, style.TextColor(p.Muted))
 				}
 
 			case ToolPreviewWeb:
@@ -381,7 +381,7 @@ func ToolPreviewBody(p design.Palette, props ToolUseBarProps) {
 						LabelPrefix: fmt.Sprintf("chat-tool-web-%d", props.Seq),
 					}, p)
 				} else if pv.Output != "" {
-					design.Text(TruncateRunes(pv.Output, 600), design.RoleMuted, p, style.FixedLineHeight(18)).Selectable()
+					design.Text(design.TruncateRunes(pv.Output, 600), design.RoleMuted, p, style.FixedLineHeight(18)).Selectable()
 				}
 
 			case ToolPreviewTodo:
@@ -404,7 +404,7 @@ func ToolPreviewBody(p design.Palette, props ToolUseBarProps) {
 					myui.Box().
 						Style(style.Width(style.Percent(100)), style.Padding(6, 10, 6, 10), style.Radius(6), style.Background(p.Side)).
 						Children(func() {
-							design.Text(TruncateRunes(pv.SubagentPrompt, 280), design.RoleMuted, p, style.FixedLineHeight(17))
+							design.Text(design.TruncateRunes(pv.SubagentPrompt, 280), design.RoleMuted, p, style.FixedLineHeight(17))
 						})
 				}
 				if props.ThreadID != "" && props.ActiveChildConvID == props.ThreadID && len(props.ChildSteps) > 0 {
@@ -666,14 +666,14 @@ func renderStructuredToolParams(p design.Palette, props ToolUseBarProps, params 
 						}).
 						Children(func() {
 							myui.Text(item.Key+":").Style(design.FontMono(), style.FontSize(10.5), style.TextColor(p.Faint), style.SingleLine(true))
-							myui.Text(TruncateRunes(item.Value, 48)).Style(design.FontMono(), style.FontSize(10.5), style.TextColor(p.Ink), style.Underline(true), style.SingleLine(true))
+							myui.Text(design.TruncateRunes(item.Value, 48)).Style(design.FontMono(), style.FontSize(10.5), style.TextColor(p.Ink), style.Underline(true), style.SingleLine(true))
 						})
 				} else {
 					myui.Row().
 						Style(style.Align(style.Center), style.Gap(4), style.Padding(2, 7, 2, 7), style.Radius(5), style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line)).
 						Children(func() {
 							myui.Text(item.Key+":").Style(design.FontMono(), style.FontSize(10.5), style.TextColor(p.Faint), style.SingleLine(true))
-							myui.Text(TruncateRunes(item.Value, 48)).Style(design.FontMono(), style.FontSize(10.5), style.TextColor(p.Ink), style.SingleLine(true))
+							myui.Text(design.TruncateRunes(item.Value, 48)).Style(design.FontMono(), style.FontSize(10.5), style.TextColor(p.Ink), style.SingleLine(true))
 						})
 				}
 			}
@@ -683,7 +683,7 @@ func renderStructuredToolParams(p design.Palette, props ToolUseBarProps, params 
 		myui.Column().Style(style.Width(style.Percent(100)), style.Gap(3)).Children(func() {
 			myui.Text(kv.Key).Style(design.FontMono(), style.FontSize(10.5), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Faint))
 			myui.Box().Style(style.Width(style.Percent(100)), style.Padding(6, 8, 6, 8), style.Radius(6), style.Background(p.Side)).Children(func() {
-				design.Text(TruncateRunes(kv.Value, 420), design.RoleCode, p, style.FixedLineHeight(16.5)).Selectable()
+				design.Text(design.TruncateRunes(kv.Value, 420), design.RoleCode, p, style.FixedLineHeight(16.5)).Selectable()
 			})
 		})
 	}

@@ -5,15 +5,52 @@ import (
 	myui "github.com/egoist/mygo/ui"
 )
 
+// syncLayerStack keeps a single LayerStack entry synchronized with an open signal
+// without double-pushing when DialogBase mounts or closes.
+func syncLayerStack(stack *LayerStack, open *myui.Signal[bool], entry LayerEntry) {
+	if stack == nil || open == nil {
+		return
+	}
+	myui.Watch(func() bool { return open.Get() }, func(isOpen, _ bool) {
+		if isOpen {
+			if !stack.Contains(entry.ID) {
+				stack.Push(entry)
+			}
+		} else {
+			stack.Remove(entry.ID)
+		}
+	})
+}
+
+// watchClose invokes onClose once on each true->false transition of open.
+func watchClose(open *myui.Signal[bool], onClose func()) {
+	if open == nil || onClose == nil {
+		return
+	}
+	first := true
+	myui.Watch(func() bool { return open.Get() }, func(v, prev bool) {
+		if first {
+			first = false
+			return
+		}
+		if prev && !v {
+			onClose()
+		}
+	})
+}
+
 // DialogOptions configures a `paper` modal Dialog backed by MyGo's headless myui.DialogBase.
 type DialogOptions struct {
-	ID         string
-	Title      string
-	CloseLabel string
-	Width      float32
-	OnClose    func()
-	Body       func()
-	Footer     func()
+	ID                  string
+	Title               string
+	CloseLabel          string
+	Width               float32
+	Layers              *LayerStack
+	DisableEscape       bool
+	DisableOutsideClose bool
+	OnClose             func()
+	Body                func()
+	Footer              func()
 }
 
 // Dialog renders a `paper` modal dialog backed by MyGo's headless myui.DialogBase
@@ -29,18 +66,21 @@ func Dialog(open *myui.Signal[bool], opts DialogOptions, p Palette) {
 	if closeLabel == "" {
 		closeLabel = "Close"
 	}
-	if opts.OnClose != nil {
-		first := true
-		myui.Watch(func() bool { return open.Get() }, func(v, prev bool) {
-			if first {
-				first = false
-				return
-			}
-			if prev && !v {
-				opts.OnClose()
-			}
+	if opts.Layers != nil {
+		id := opts.ID
+		if id == "" {
+			id = "modal-dialog"
+		}
+		syncLayerStack(opts.Layers, open, LayerEntry{
+			ID:             id,
+			Kind:           LayerModal,
+			CloseOnEscape:  !opts.DisableEscape,
+			CloseOnOutside: !opts.DisableOutsideClose,
+			TrapFocus:      true,
+			OnDismiss:      func() { open.Set(false) },
 		})
 	}
+	watchClose(open, opts.OnClose)
 	myui.DialogBase(open, func(backdrop, panel myui.Element) {
 		if opts.ID != "" {
 			backdrop.Label(opts.ID + "-scrim")
@@ -197,15 +237,14 @@ func (m *PaperMenu) Popup(width float32, fn func(), place ...myui.Placement) {
 	}, place...)
 }
 
-// Item adds an interactive `paper` menu item row.
-func (m *PaperMenu) Item(iconName, label, shortcut string, danger bool, onClick func()) myui.Element {
-	hoverBg := m.p.Hover
-	fg := m.p.Ink
+func styleMenuRow(el myui.Element, iconName, label, shortcut string, danger bool, p Palette) myui.Element {
+	hoverBg := p.Hover
+	fg := p.Ink
 	if danger {
-		hoverBg = m.p.RemovedBg
-		fg = m.p.Berry
+		hoverBg = p.RemovedBg
+		fg = p.Berry
 	}
-	el := m.Parts.Item().Label(label).Style(
+	return el.Label(label).Style(
 		style.Direction(style.Horizontal),
 		style.Height(DefaultControlHeights.Control),
 		style.MinWidth(0),
@@ -218,7 +257,7 @@ func (m *PaperMenu) Item(iconName, label, shortcut string, danger bool, onClick 
 		style.Cursor(style.CursorPointer),
 		style.Hover(style.Background(hoverBg)),
 		style.Focused(style.Background(hoverBg)),
-		style.FocusVisible(style.BorderColor(m.p.Focus)),
+		style.FocusVisible(style.BorderColor(p.Focus)),
 		style.Pressed(style.Opacity(0.86)),
 	).Children(func() {
 		if iconName != "" {
@@ -238,11 +277,26 @@ func (m *PaperMenu) Item(iconName, label, shortcut string, danger bool, onClick 
 			myui.Text(shortcut).Style(
 				style.Font(DefaultTypography.Mono),
 				style.FontSize(11),
-				style.TextColor(m.p.Faint),
+				style.TextColor(p.Faint),
 				style.SingleLine(true),
 			)
 		}
 	})
+}
+
+// MenuRow renders a standalone interactive menu row for popovers, command palettes, and slash menus.
+func MenuRow(iconName, label, shortcut string, danger bool, p Palette) myui.Element {
+	return styleMenuRow(myui.ButtonBase().Role(myui.RoleMenuItem), iconName, label, shortcut, danger, p)
+}
+
+// MenuDivider renders a hairline separator inside a popover or menu list.
+func MenuDivider(p Palette) myui.Element {
+	return myui.Box().Style(style.Height(1), style.MarginY(2), style.MarginX(4), style.Background(p.Line))
+}
+
+// Item adds an interactive `paper` menu item row.
+func (m *PaperMenu) Item(iconName, label, shortcut string, danger bool, onClick func()) myui.Element {
+	el := styleMenuRow(m.Parts.Item(), iconName, label, shortcut, danger, m.p)
 	if onClick != nil {
 		el.OnClick(onClick)
 	}

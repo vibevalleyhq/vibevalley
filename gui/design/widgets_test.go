@@ -175,15 +175,14 @@ func TestToastModalAndCommandPalette(t *testing.T) {
 	tester := myui.NewTester(func() {
 		design.ApplyTheme(p)
 		myui.Box().Style(style.Width(640), style.Height(480)).Children(func() {
-			design.ModalDialog(p, stack, modalOpen, design.ModalOptions{
-				ID:             "confirm-modal",
-				Title:          "Confirm",
-				CloseOnEscape:  true,
-				CloseOnOutside: true,
+			design.Dialog(modalOpen, design.DialogOptions{
+				ID:     "confirm-modal",
+				Title:  "Confirm",
+				Layers: stack,
 				Body: func() {
 					myui.Text("Proceed?")
 				},
-			})
+			}, p)
 			design.CommandPalette(p, stack, palState, items)
 			toasts.Render(p)
 		})

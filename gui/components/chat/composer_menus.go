@@ -46,7 +46,7 @@ func SlashMenu(p design.Palette, items []SlashItem, activeIdx int, onSelect func
 						if item.Action == SlashActionCompact {
 							design.Text(locales.ChatCompactNow(), design.RoleMuted, p, style.TextColor(p.Accent)).Label("chat-slash-execute-compact")
 						} else {
-							design.Text(TruncateRunes(item.Description, 44), design.RoleMuted, p)
+							design.Text(design.TruncateRunes(item.Description, 44), design.RoleMuted, p)
 						}
 					})
 			}
@@ -142,7 +142,7 @@ func HashRefMenu(p design.Palette, items []HashRefItem, activeIdx int, onSelect 
 						myui.Row().Style(style.Align(style.Center), style.Gap(6), style.Grow(1), style.MinWidth(0)).Children(func() {
 							design.Icon(icon, 12, p.Accent)
 							design.Text(cur.Token, design.RoleCode, p, style.SingleLine(true))
-							design.Text(TruncateRunes(cur.Title, 36), design.RoleMuted, p, style.SingleLine(true))
+							design.Text(design.TruncateRunes(cur.Title, 36), design.RoleMuted, p, style.SingleLine(true))
 						})
 						if cur.Subtitle != "" {
 							design.Tag(cur.Subtitle, design.TagToneNeutral, p)
@@ -202,7 +202,7 @@ func AttachmentStrip(p design.Palette, attachments []AttachmentView, draft strin
 						Style(style.Height(28), style.Padding(0, 6, 0, 8), style.Gap(6), style.Align(style.Center), style.Radius(7), style.Background(p.Selected), style.BorderWidth(1), style.BorderColor(p.LineStrong)).
 						Children(func() {
 							design.FileIcon(cur.Name, false, false, 13, p)
-							myui.Text(TruncateRunes(cur.Name, 28)).Style(design.FontMono(), style.FontSize(10.5), style.TextColor(p.Ink), style.SingleLine(true))
+							myui.Text(design.TruncateRunes(cur.Name, 28)).Style(design.FontMono(), style.FontSize(10.5), style.TextColor(p.Ink), style.SingleLine(true))
 							myui.Text(badge).Style(design.FontSans(), style.FontSize(9.5), style.FontWeight(design.FontWeightMedium), style.TextColor(p.Accent), style.SingleLine(true))
 							myui.ButtonBase().
 								Label(fmt.Sprintf("chat-remove-att-%d", i)).
@@ -260,7 +260,7 @@ func PastedSnippetStrip(p design.Palette, snips []PastedSnippet, onToggle, onRem
 						Children(func() {
 							myui.ButtonBase().
 								Label(fmt.Sprintf("chat-pasted-snippet-%d", i)).
-								Tooltip(TruncateRunes(cur.Preview, 140)).
+								Tooltip(design.TruncateRunes(cur.Preview, 140)).
 								Style(style.Direction(style.Horizontal), style.Align(style.Center), style.Gap(5), style.Cursor(style.CursorPointer)).
 								OnClick(func() {
 									if onToggle != nil {
@@ -287,11 +287,10 @@ func PastedSnippetStrip(p design.Palette, snips []PastedSnippet, onToggle, onRem
 				if !item.Expanded {
 					continue
 				}
-				myui.Box().
-					Style(style.Width(style.Percent(100)), style.MaxHeight(120), style.Padding(6, 8, 6, 8), style.Radius(6), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line), style.Overflow(style.Scroll)).
-					Children(func() {
-						design.Text(TruncateRunes(item.Content, 800), design.RoleCode, p, style.TextColor(p.Muted), style.FixedLineHeight(16)).Selectable()
-					})
+				curItem := item
+				design.ScrollContainer(p, func() {
+					design.Text(design.TruncateRunes(curItem.Content, 800), design.RoleCode, p, style.TextColor(p.Muted), style.FixedLineHeight(16)).Selectable()
+				}).Style(style.Grow(0), style.Width(style.Percent(100)), style.MaxHeight(120), style.Padding(6, 8, 6, 8), style.Radius(6), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line))
 			}
 		})
 }
@@ -375,58 +374,56 @@ func ModelPopover(p design.Palette, props ModelPopoverProps) {
 	maxH := max(160, min(418, size.Height-52))
 	myui.Row().
 		Label("chat-model-popover").
-		Style(style.Width(width+agentWidth), style.MaxHeight(maxH), style.NoShrink(true), style.Align(style.Start), style.Overflow(style.Scroll)).
+		Style(style.Width(width+agentWidth), style.MaxHeight(maxH), style.NoShrink(true), style.Align(style.Start), style.Overflow(style.Clip)).
 		Children(func() {
 			if len(props.Agents) > 0 {
-				myui.Column().
-					Style(style.Width(agentWidth), style.MaxHeight(maxH), style.Overflow(style.Scroll), style.NoShrink(true), style.Padding(6), style.Gap(2), style.BorderWidth(0, 1, 0, 0), style.BorderColor(p.Line)).
-					Children(func() {
-						myui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween), style.Padding(2, 6, 4, 6)).Children(func() {
-							design.Text(locales.ChatAgent(), design.RoleCaption, p)
-							if props.OnRefreshAgents != nil {
-								design.CompactIconButton("refresh", locales.ChatRefreshRuntimes(), design.CompactToneDefault, p).
-									Label("projects-refresh-runtimes").Disabled(func() bool { return props.ModelsLoading }).
-									OnClick(props.OnRefreshAgents)
-							}
-						})
-						for _, ag := range props.Agents {
-							cur := ag
-							active := strings.EqualFold(props.ActiveRuntime, cur.Runtime) && (props.ActiveAgentID == "" || cur.ID == cur.Runtime || props.ActiveAgentID == cur.ID)
-							locked := props.Working && !strings.EqualFold(props.ActiveRuntime, cur.Runtime)
-							bg := style.Transparent
-							if active {
-								bg = p.Selected
-							}
-							tip := cur.Name
-							cursor := style.CursorPointer
-							textCol := p.Ink
-							if locked {
-								tip = design.PickLocale(props.Zh, "当前轮次运行中，停止后可切换引擎", "Stop the active turn before switching runtimes")
-								cursor = style.CursorDefault
-								textCol = p.Faint
-							}
-							btn := myui.ButtonBase().
-								Label("chat-agent-option-"+cur.ID).Tooltip(tip).
-								Style(style.Direction(style.Horizontal), style.Width(style.Percent(100)), style.Height(28), style.NoShrink(true), style.PaddingX(6), style.Gap(6), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Radius(6), style.Background(bg), style.Cursor(cursor))
-							if !locked {
-								btn = btn.Style(style.Hover(style.Background(p.Hover))).OnClick(func() {
-									if props.OnSelectAgent != nil {
-										if props.ListScroll != nil {
-											props.ListScroll.ScrollTo(0, 0)
-										}
-										props.OnSelectAgent(cur.ID, cur.Runtime)
+				design.ScrollContainer(p, func() {
+					myui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween), style.Padding(2, 6, 4, 6)).Children(func() {
+						design.Text(locales.ChatAgent(), design.RoleCaption, p)
+						if props.OnRefreshAgents != nil {
+							design.CompactIconButton("refresh", locales.ChatRefreshRuntimes(), design.CompactToneDefault, p).
+								Label("projects-refresh-runtimes").Disabled(func() bool { return props.ModelsLoading }).
+								OnClick(props.OnRefreshAgents)
+						}
+					})
+					for _, ag := range props.Agents {
+						cur := ag
+						active := strings.EqualFold(props.ActiveRuntime, cur.Runtime) && (props.ActiveAgentID == "" || cur.ID == cur.Runtime || props.ActiveAgentID == cur.ID)
+						locked := props.Working && !strings.EqualFold(props.ActiveRuntime, cur.Runtime)
+						bg := style.Transparent
+						if active {
+							bg = p.Selected
+						}
+						tip := cur.Name
+						cursor := style.CursorPointer
+						textCol := p.Ink
+						if locked {
+							tip = design.PickLocale(props.Zh, "当前轮次运行中，停止后可切换引擎", "Stop the active turn before switching runtimes")
+							cursor = style.CursorDefault
+							textCol = p.Faint
+						}
+						btn := myui.ButtonBase().
+							Label("chat-agent-option-"+cur.ID).Tooltip(tip).
+							Style(style.Direction(style.Horizontal), style.Width(style.Percent(100)), style.Height(28), style.NoShrink(true), style.PaddingX(6), style.Gap(6), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Radius(6), style.Background(bg), style.Cursor(cursor))
+						if !locked {
+							btn = btn.Style(style.Hover(style.Background(p.Hover))).OnClick(func() {
+								if props.OnSelectAgent != nil {
+									if props.ListScroll != nil {
+										props.ListScroll.ScrollTo(0, 0)
 									}
-								})
-							}
-							btn.Children(func() {
-								design.EngineLogo(cur.Runtime, 15, p)
-								design.Text(cur.Name, design.RoleMuted, p, style.TextColor(textCol), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
-								if active {
-									design.Icon("ticked", 12, p.Accent)
+									props.OnSelectAgent(cur.ID, cur.Runtime)
 								}
 							})
 						}
-					})
+						btn.Children(func() {
+							design.EngineLogo(cur.Runtime, 15, p)
+							design.Text(cur.Name, design.RoleMuted, p, style.TextColor(textCol), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
+							if active {
+								design.Icon("ticked", 12, p.Accent)
+							}
+						})
+					}
+				}).Style(style.Grow(0), style.Width(agentWidth), style.MaxHeight(maxH), style.NoShrink(true), style.Padding(6), style.Gap(2), style.BorderWidth(0, 1, 0, 0), style.BorderColor(p.Line))
 			}
 
 			myui.Column().Style(style.Width(width), style.NoShrink(true), style.Padding(6), style.Gap(4)).Children(func() {
@@ -457,11 +454,7 @@ func ModelPopover(p design.Palette, props ModelPopoverProps) {
 						design.Text(hint, design.RoleCaption, p, style.Width(style.Percent(100)))
 					})
 				}
-				modelCol := myui.Column()
-				if props.ListScroll != nil {
-					modelCol = modelCol.TrackScroll(props.ListScroll)
-				}
-				modelCol.Style(style.Width(style.Percent(100)), style.MaxHeight(min(270, maxH-94)), style.MinHeight(0), style.Overflow(style.Scroll), style.Padding(0, 5, 8, 0), style.Gap(2)).Children(func() {
+				modelCol := design.ScrollContainer(p, func() {
 					myui.Dynamic(func() {
 						q := strings.ToLower(strings.TrimSpace(searchSig.Get()))
 						var directModels, orchModels []ModelOption
@@ -522,7 +515,10 @@ func ModelPopover(p design.Palette, props ModelPopoverProps) {
 							renderModelGroup(locales.ChatOrchestrator(), orchModels)
 						}
 					})
-				})
+				}).Style(style.Grow(0), style.Width(style.Percent(100)), style.MaxHeight(min(270, maxH-94)), style.Padding(0, 5, 8, 0), style.Gap(2))
+				if props.ListScroll != nil {
+					modelCol.TrackScroll(props.ListScroll)
+				}
 
 				if props.ModelsFailed && len(props.Models) > 0 {
 					design.Text(design.PickLocale(props.Zh, "未能更新，显示上次结果", "Refresh failed · previous list"), design.RoleCaption, p)

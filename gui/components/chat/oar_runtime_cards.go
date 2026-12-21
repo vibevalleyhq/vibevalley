@@ -157,7 +157,7 @@ func RuntimeLifecycleCard(p design.Palette, props RuntimeLifecycleCardProps) {
 						if props.UpgradeSuggested {
 							toneCol = p.WarnInk
 						}
-						design.Text(TruncateRunes(reason, 220), design.RoleCaption, p, style.TextColor(toneCol), style.Wrap(true))
+						design.Text(design.TruncateRunes(reason, 220), design.RoleCaption, p, style.TextColor(toneCol), style.Wrap(true))
 					}
 				})
 			}
@@ -224,7 +224,7 @@ func RuntimeLifecycleCard(p design.Palette, props RuntimeLifecycleCardProps) {
 					Style(style.Width(style.Percent(100)), style.Padding(7, 10, 7, 10), style.Gap(6), style.Align(style.Center), style.Radius(design.DefaultRadii.MD), style.Background(p.Side)).
 					Children(func() {
 						design.Icon("info", 12.5, p.Muted)
-						design.Text(TruncateRunes(props.UnsupportedDetail, 220), design.RoleCaption, p, style.TextColor(p.Muted), style.Grow(1), style.MinWidth(0), style.Wrap(true))
+						design.Text(design.TruncateRunes(props.UnsupportedDetail, 220), design.RoleCaption, p, style.TextColor(p.Muted), style.Grow(1), style.MinWidth(0), style.Wrap(true))
 					})
 			}
 
@@ -267,7 +267,7 @@ func RuntimeLifecycleCard(p design.Palette, props RuntimeLifecycleCardProps) {
 						if props.ActionIsError {
 							col = p.Berry
 						}
-						design.Text(TruncateRunes(msg, 160), design.RoleCaption, p, style.TextColor(col), style.Grow(1), style.MinWidth(0), style.Wrap(true))
+						design.Text(design.TruncateRunes(msg, 160), design.RoleCaption, p, style.TextColor(col), style.Grow(1), style.MinWidth(0), style.Wrap(true))
 					}
 				})
 			} else if msg := strings.TrimSpace(props.ActionMessage); msg != "" {
@@ -275,7 +275,7 @@ func RuntimeLifecycleCard(p design.Palette, props RuntimeLifecycleCardProps) {
 				if props.ActionIsError {
 					col = p.Berry
 				}
-				design.Text(TruncateRunes(msg, 180), design.RoleCaption, p, style.TextColor(col), style.Width(style.Percent(100)), style.Wrap(true))
+				design.Text(design.TruncateRunes(msg, 180), design.RoleCaption, p, style.TextColor(col), style.Width(style.Percent(100)), style.Wrap(true))
 			}
 
 			// Headless OAuth / Device-Code Login Challenge section
@@ -522,7 +522,7 @@ func RuntimeInventoryCard(p design.Palette, props RuntimeInventoryCardProps) {
 					}
 					myui.Row().Style(style.Width(style.Percent(100)), style.Padding(14, 16, 14, 16), style.Gap(8), style.Align(style.Center)).Children(func() {
 						design.Icon("info", 13, p.Faint)
-						design.Text(TruncateRunes(msg, 220), design.RoleMuted, p, style.Grow(1), style.MinWidth(0), style.Wrap(true))
+						design.Text(design.TruncateRunes(msg, 220), design.RoleMuted, p, style.Grow(1), style.MinWidth(0), style.Wrap(true))
 					})
 					return
 				}
@@ -569,7 +569,7 @@ func RuntimeInventoryCard(p design.Palette, props RuntimeInventoryCardProps) {
 								}
 								design.Ellipsis(name, design.RoleCode, p, style.FontWeight(design.FontWeightSemibold), style.MinWidth(0))
 								if b := strings.TrimSpace(it.Badge); b != "" {
-									design.Tag(TruncateRunes(b, 20), design.TagToneNeutral, p)
+									design.Tag(design.TruncateRunes(b, 20), design.TagToneNeutral, p)
 								}
 								if sc := strings.TrimSpace(it.Scope); sc != "" {
 									scTone := design.TagToneNeutral

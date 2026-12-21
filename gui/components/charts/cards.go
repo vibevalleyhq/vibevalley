@@ -196,6 +196,21 @@ func ChartCard(opts ChartCardOptions, spec *chart.ChartSpec, p design.Palette) m
 	})
 }
 
+// JSONChartCard parses a pkg/chart JSON specification and renders it via the canonical GPU ChartCard.
+func JSONChartCard(specJSON, title string, height float32, p design.Palette) myui.Element {
+	spec, err := chart.ParseSpec(specJSON)
+	if err != nil || spec == nil {
+		msg := "Chart render error"
+		if err != nil {
+			msg = err.Error()
+		}
+		return myui.Column().Style(style.Gap(4)).Children(func() {
+			design.Text(msg, design.RoleMuted, p, style.TextColor(p.Berry))
+		})
+	}
+	return ChartCard(ChartCardOptions{Title: title, Height: height}, spec, p)
+}
+
 // AreaChartCard renders an area chart wrapped in a ChartCard.
 func AreaChartCard(opts ChartCardOptions, spec chart.AreaSpec, p design.Palette) myui.Element {
 	cs := chart.NewChartSpec(chart.ChartKind{Type: chart.ChartTypeArea, Area: &spec})

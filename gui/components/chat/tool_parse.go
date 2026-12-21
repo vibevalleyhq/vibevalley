@@ -407,7 +407,7 @@ func BuildToolPreview(in ToolStepInput) ToolPreviewData {
 		if pv.Description != "" {
 			pv.Title = pv.Description
 		} else {
-			pv.Title = TruncateRunes(pv.Command, 64)
+			pv.Title = design.TruncateRunes(pv.Command, 64)
 		}
 
 	case fileOp == "write" || fileOp == "edit" || fileOp == "delete" || (in.Action == "edit_file" && fileOp != "read"):
@@ -554,13 +554,13 @@ func BuildToolPreview(in ToolStepInput) ToolPreviewData {
 		}
 		pv.Params = parseStructuredToolParams(rawInput)
 		if pv.Title == toolName && len(pv.Params) > 0 && !pv.Params[0].Long {
-			pv.Title = fmt.Sprintf("%s=%s", pv.Params[0].Key, TruncateRunes(pv.Params[0].Value, 40))
+			pv.Title = fmt.Sprintf("%s=%s", pv.Params[0].Key, design.TruncateRunes(pv.Params[0].Value, 40))
 		}
 
 	default:
 		pv.Params = parseStructuredToolParams(rawInput)
 		if pv.Title == toolName && len(pv.Params) > 0 && !pv.Params[0].Long {
-			pv.Title = fmt.Sprintf("%s: %s", pv.Params[0].Key, TruncateRunes(pv.Params[0].Value, 48))
+			pv.Title = fmt.Sprintf("%s: %s", pv.Params[0].Key, design.TruncateRunes(pv.Params[0].Value, 48))
 		}
 	}
 
@@ -627,35 +627,35 @@ func FormatToolNaturalSummary(actionText string, pv ToolPreviewData, zh bool) (s
 		}
 		return verb, DeduplicateToolHeadline(verb, base)
 	case ToolPreviewSearch:
-		head := TruncateRunes(pv.Title, 44)
+		head := design.TruncateRunes(pv.Title, 44)
 		if pv.SearchDir != "" {
 			head = fmt.Sprintf("%s (%s)", head, filepath.Base(pv.SearchDir))
 		}
 		return design.PickLocale(zh, "搜索", "Search"), head
 	case ToolPreviewBash:
 		if pv.Description != "" {
-			return verb, DeduplicateToolHeadline(verb, TruncateRunes(pv.Description, 60))
+			return verb, DeduplicateToolHeadline(verb, design.TruncateRunes(pv.Description, 60))
 		}
 		cmd := strings.TrimSpace(pv.Command)
 		low := strings.ToLower(cmd)
 		if strings.HasPrefix(low, "go test") || strings.HasPrefix(low, "pytest") || strings.HasPrefix(low, "npm test") || strings.HasPrefix(low, "just check") {
-			return design.PickLocale(zh, "运行测试", "Test"), TruncateRunes(cmd, 56)
+			return design.PickLocale(zh, "运行测试", "Test"), design.TruncateRunes(cmd, 56)
 		}
 		if strings.HasPrefix(low, "git ") {
-			return design.PickLocale(zh, "执行 Git", "Git"), TruncateRunes(cmd, 56)
+			return design.PickLocale(zh, "执行 Git", "Git"), design.TruncateRunes(cmd, 56)
 		}
-		return "", "$ " + TruncateRunes(cmd, 64)
+		return "", "$ " + design.TruncateRunes(cmd, 64)
 	case ToolPreviewMCP, ToolPreviewOther:
 		head := pv.Title
 		if strings.HasPrefix(strings.TrimSpace(head), "{") {
 			if len(pv.Params) > 0 {
-				head = fmt.Sprintf("%s=%s", pv.Params[0].Key, TruncateRunes(pv.Params[0].Value, 36))
+				head = fmt.Sprintf("%s=%s", pv.Params[0].Key, design.TruncateRunes(pv.Params[0].Value, 36))
 			} else {
 				head = pv.ToolName
 			}
 		}
-		return verb, DeduplicateToolHeadline(verb, TruncateRunes(head, 56))
+		return verb, DeduplicateToolHeadline(verb, design.TruncateRunes(head, 56))
 	default:
-		return verb, DeduplicateToolHeadline(verb, TruncateRunes(pv.Title, 64))
+		return verb, DeduplicateToolHeadline(verb, design.TruncateRunes(pv.Title, 64))
 	}
 }

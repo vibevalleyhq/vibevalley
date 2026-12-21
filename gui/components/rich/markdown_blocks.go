@@ -6,6 +6,7 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/components/charts"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/pkg/markdown"
 )
@@ -294,7 +295,7 @@ func renderFencedCustomOrCode(
 		}
 		renderCalloutBlock(p, raw)
 	case "chart":
-		design.ChartCard(p, code, "", width)
+		charts.JSONChartCard(code, "", 220, p)
 	case "mermaid":
 		design.DiagramCard(p, code, width, props.OnDiagramPress)
 	case "canvas":
@@ -658,7 +659,7 @@ func renderTableBlock(
 		style.Overflow(style.Clip),
 	).Children(func() {
 		if wideTable {
-			myui.ScrollView().Style(style.Width(style.Percent(100)), style.Overflow(style.Scroll)).Children(renderTableInner)
+			design.ScrollContainer(p, renderTableInner).Style(style.Grow(0), style.Width(style.Percent(100)), style.Overflow(style.Scroll))
 		} else {
 			renderTableInner()
 		}

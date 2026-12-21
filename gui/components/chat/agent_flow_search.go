@@ -211,7 +211,7 @@ func renderSearchCodeGroup(prefix string, idx int, g SearchMatchGroup, hasWorksp
 								if m.Line > 0 {
 									myui.Textf("L%d", m.Line).Style(searchCodeLineNoStyle, style.TextColor(p.Faint))
 								}
-								design.Text(TruncateRunes(m.Text, 120), design.RoleCode, p, style.TextColor(p.Muted), style.Grow(1), style.MinWidth(0))
+								design.Text(design.TruncateRunes(m.Text, 120), design.RoleCode, p, style.TextColor(p.Muted), style.Grow(1), style.MinWidth(0))
 							})
 						}
 					})

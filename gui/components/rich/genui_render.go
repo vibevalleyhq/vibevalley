@@ -332,8 +332,13 @@ func renderNode(
 	case kit.KindSwitch:
 		bindKey := k.Bind
 		sig := sess.boolSignal(bindKey, k.Checked)
-		design.SwitchControl(sig, k.Label).OnChange(func() {
-			updater(bindKey, kit.BoolValue(sig.Peek()))
+		myui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
+			design.Switch(sig, k.Label, p).OnChange(func() {
+				updater(bindKey, kit.BoolValue(sig.Peek()))
+			})
+			if k.Label != "" {
+				design.Text(k.Label, design.RoleBody, p)
+			}
 		})
 
 	case kit.KindSelect:

@@ -476,14 +476,6 @@ func BareTextArea(value *myui.Signal[string], p Palette) *myui.TextAreaElement {
 	return ta
 }
 
-// SwitchControl wraps myui.Switch so callers do not depend directly on raw myui switch constructors.
-func SwitchControl(checked *myui.Signal[bool], label string) myui.Element {
-	if checked == nil {
-		checked = myui.NewSignal(false)
-	}
-	return myui.Switch(checked, label)
-}
-
 // HeadlessInput wraps myui.TextInputBase for custom-chromed inline search or edit containers.
 func HeadlessInput(value *myui.Signal[string]) *myui.TextInputElement {
 	if value == nil {

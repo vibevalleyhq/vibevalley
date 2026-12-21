@@ -259,13 +259,16 @@ func (s *Shell) OpenShortcutsModal() {
 		return
 	}
 	s.ShortcutsOpen.Set(true)
-	if s.Env != nil && s.Env.Layers != nil {
+	if s.Env != nil && s.Env.Layers != nil && !s.Env.Layers.Contains(shortcutsModalLayerID) {
 		s.Env.Layers.Push(design.LayerEntry{
 			ID:             shortcutsModalLayerID,
 			Kind:           design.LayerModal,
 			CloseOnEscape:  true,
 			CloseOnOutside: true,
-			OnDismiss:      func() { s.CloseShortcutsModal() },
+			OnDismiss: func() {
+				s.ShortcutsOpen.Set(false)
+				s.BumpChrome()
+			},
 		})
 	}
 	s.BumpChrome()
@@ -278,7 +281,7 @@ func (s *Shell) CloseShortcutsModal() {
 	}
 	s.ShortcutsOpen.Set(false)
 	if s.Env != nil && s.Env.Layers != nil {
-		s.Env.Layers.DismissByID(shortcutsModalLayerID)
+		s.Env.Layers.Remove(shortcutsModalLayerID)
 	}
 	s.BumpChrome()
 }
@@ -487,22 +490,22 @@ func (s *Shell) renderShortcutsModal(p design.Palette) {
 		title = "Keyboard Shortcuts"
 		globalHeading = "Global Shortcuts"
 	}
+	var layers *design.LayerStack
+	if s.Env != nil {
+		layers = s.Env.Layers
+	}
 	design.Dialog(s.ShortcutsOpen, design.DialogOptions{
 		ID:         shortcutsModalLayerID,
 		Title:      title,
 		CloseLabel: locales.CommonClose(),
 		Width:      440,
-		OnClose: func() {
-			if s.Env != nil && s.Env.Layers != nil {
-				s.Env.Layers.DismissByID(shortcutsModalLayerID)
-			}
-		},
+		Layers:     layers,
 		Body: func() {
 			myui.Column().
 				Label(shortcutsModalLayerID).
 				Style(style.MaxHeight(420), style.MinHeight(0), style.MinWidth(0)).
 				Children(func() {
-					myui.ScrollView().TrackScroll(s.ScrollState("shell:shortcuts")).Style(style.Grow(1), style.MinHeight(0), style.MinWidth(0)).Children(func() {
+					design.ScrollContainer(p, func() {
 						myui.Dynamic(func() {
 							activeRoute := s.CurrentRouteReactive()
 							pageTitle, pageRows := s.routeShortcutSection(activeRoute)
@@ -532,7 +535,7 @@ func (s *Shell) renderShortcutsModal(p design.Palette) {
 								})
 							})
 						})
-					})
+					}).TrackScroll(s.ScrollState("shell:shortcuts"))
 				})
 		},
 	}, p)

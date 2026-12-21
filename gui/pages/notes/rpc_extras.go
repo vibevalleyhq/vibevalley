@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/engine"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/state"
@@ -102,7 +103,7 @@ func (st *Page) previewHistoryRPC(s *state.App, noteID, frontiers string) {
 		}); err == nil && preview.Frontiers != "" {
 			st.HistorySelected = frontiers
 			st.HistoryPreview = &preview
-			st.LastStatusMsg = "正在预览修订 " + nfTruncateRunes(frontiers, 16)
+			st.LastStatusMsg = "正在预览修订 " + design.TruncateRunes(frontiers, 16)
 			st.bump(s)
 			return
 		}

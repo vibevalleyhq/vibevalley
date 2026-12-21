@@ -216,16 +216,24 @@ func stories04Navigation() []StorySpec {
 		},
 		{
 			ID: "menu", Title: "Dropdown Menu", Group: GroupNavigation, Ring: 0,
-			GoPath: "gui/design.PopoverSurface / MenuRow / MenuDivider",
-			Status: StatusConverge, Summary: "Floating menu surface with icon rows, shortcuts, dividers, and danger actions.",
+			GoPath: "gui/design.Menu / MenuRow / MenuDivider",
+			Status: StatusReady, Summary: "Floating menu surface with icon rows, shortcuts, dividers, and danger actions.",
 			Keywords: []string{"菜单", "下拉菜单", "右键菜单", "menu", "dropdown", "context"},
-			Snippet:  "design.PopoverSurface(220, p, func() { design.MenuRow(\"copy\", \"Copy\", \"⌘C\", false, p) })",
-			Render: func(p design.Palette, _ *Knobs, _ Dataset) {
-				design.PopoverSurface(220, p, func() {
-					design.MenuRow("copy", "Copy Link", "⌘C", false, p)
-					design.MenuRow("terminal", "Open Terminal", "⌘T", false, p)
-					design.MenuDivider(p)
-					design.MenuRow("trash", "Delete Item", "⌫", true, p)
+			Snippet:  "m := design.Menu(openSig, p); m.Popup(220, func() { m.Item(\"copy\", \"Copy\", \"⌘C\", false, fn) })",
+			Knobs: func(k *Knobs) {
+				k.Bool("open", "Menu Open", false)
+			},
+			Render: func(p design.Palette, k *Knobs, _ Dataset) {
+				openSig := k.Bool("open", "Menu Open", false)
+				m := design.Menu(openSig, p)
+				m.Trigger.Label("story-demo-menu-trigger").Children(func() {
+					design.ActionButton("Open Menu", design.ButtonSecondary, p)
+				})
+				m.Popup(220, func() {
+					m.Item("copy", "Copy Link", "⌘C", false, nil)
+					m.Item("terminal", "Open Terminal", "⌘T", false, nil)
+					m.Separator()
+					m.Item("trash", "Delete Item", "⌫", true, nil)
 				})
 			},
 		},
@@ -250,10 +258,10 @@ func stories04Navigation() []StorySpec {
 		},
 		{
 			ID: "modal", Title: "Modal Dialog", Group: GroupNavigation, Ring: 1,
-			GoPath: "gui/design.Dialog / gui/design.ModalDialog",
-			Status: StatusConverge, Summary: "Backdrop modal dialog registered in LayerStack for single-Esc dismissal.",
+			GoPath: "gui/design.Dialog",
+			Status: StatusReady, Summary: "Backdrop modal dialog backed by myui.DialogBase with optional LayerStack Esc coordination.",
 			Keywords: []string{"弹窗", "对话框", "modal", "dialog"},
-			Snippet:  "design.ModalDialog(p, layers, openSig, design.ModalOptions{Title: \"Confirm\"}, bodyFn, footerFn)",
+			Snippet:  "design.Dialog(openSig, design.DialogOptions{Title: \"Confirm\", Layers: layers, Body: bodyFn}, p)",
 			Knobs: func(k *Knobs) {
 				k.Bool("open", "Modal Open", false)
 			},
@@ -285,15 +293,14 @@ func stories04Navigation() []StorySpec {
 		},
 		{
 			ID: "tooltip", Title: "Tooltip", Group: GroupNavigation, Ring: 0,
-			GoPath: "gui/design.Tooltip / TooltipBox",
-			Status: StatusConverge, Summary: "Compact hover tooltip with optional keyboard shortcut cap.",
+			GoPath: "gui/design.Tooltip",
+			Status: StatusReady, Summary: "Compact hover tooltip with optional keyboard shortcut cap.",
 			Keywords: []string{"提示", "悬浮提示", "tooltip", "hint"},
-			Snippet:  "design.TooltipBox(\"Toggle Sidebar (⌘B)\", p)",
+			Snippet:  "design.Tooltip(anchor, \"Toggle Sidebar\", \"⌘B\", p)",
 			Render: func(p design.Palette, _ *Knobs, _ Dataset) {
 				myui.Row().Style(style.Gap(12), style.Align(style.Center)).Children(func() {
 					anchor := design.ActionButton("Hover Target", design.ButtonSecondary, p)
 					design.Tooltip(anchor, "Quick action", "⌘K", p)
-					design.TooltipBox("Static TooltipBox preview", p)
 				})
 			},
 		},

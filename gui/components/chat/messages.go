@@ -142,7 +142,7 @@ func MessageBubble(p design.Palette, props MessageBubbleProps) myui.Element {
 		if len(lines) > 6 {
 			shownText = strings.Join(lines[:6], "\n") + " …"
 		} else {
-			shownText = TruncateRunes(props.Text, 420)
+			shownText = design.TruncateRunes(props.Text, 420)
 		}
 	}
 	shownText, _, _ = PrepareSafeDisplayText(shownText, 0, true)
@@ -439,7 +439,7 @@ func OptimisticUserBubbles(p design.Palette, msgs []OptimisticMessage, zh bool, 
 										design.Icon("warn", 11, p.Berry)
 										errLabel := design.PickLocale(zh, "发送失败", "Send failed")
 										if m.ErrMsg != "" {
-											errLabel += " · " + TruncateRunes(m.ErrMsg, 40)
+											errLabel += " · " + design.TruncateRunes(m.ErrMsg, 40)
 										}
 										design.Text(errLabel, design.RoleCaption, p, style.TextColor(p.Berry))
 										if onRetry != nil {
@@ -468,7 +468,7 @@ func OptimisticUserBubbles(p design.Palette, msgs []OptimisticMessage, zh bool, 
 func NoticeRow(p design.Palette, detail string) {
 	label := locales.ChatMemoryRecalled()
 	if strings.TrimSpace(detail) != "" {
-		label = label + " · " + TruncateRunes(strings.TrimSpace(detail), 72)
+		label = label + " · " + design.TruncateRunes(strings.TrimSpace(detail), 72)
 	}
 	myui.Row().Style(style.Align(style.Center), style.Gap(6), style.Padding(2, 4, 2, 4)).Children(func() {
 		design.Icon("memory", 12, p.Faint)
@@ -498,7 +498,7 @@ func InteractionResolvedRow(p design.Palette, seq int64, accepted bool, choice s
 	if !accepted {
 		icon, col, label = "cross", p.Faint, design.PickLocale(zh, "已取消提问", "Dismissed question")
 	} else if choice != "" {
-		label = design.PickLocale(zh, "已回答：", "Answered: ") + TruncateRunes(choice, 72)
+		label = design.PickLocale(zh, "已回答：", "Answered: ") + design.TruncateRunes(choice, 72)
 	}
 	myui.Row().Label(fmt.Sprintf("chat-interaction-resolved-%d", seq)).Style(style.Align(style.Center), style.Gap(6), style.Padding(2, 4, 2, 4)).Children(func() {
 		design.Icon(icon, 11.5, col)
@@ -567,7 +567,7 @@ func FollowUpList(p design.Palette, props FollowUpListProps) {
 						}
 					})
 				if c.Prompt != "" && c.Prompt != c.Label {
-					btn.Tooltip(TruncateRunes(c.Prompt, 120))
+					btn.Tooltip(design.TruncateRunes(c.Prompt, 120))
 				}
 				btn.Children(func() {
 					design.Icon(icon, 12, p.Accent)

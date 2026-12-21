@@ -562,7 +562,7 @@ func renderNotesTopBar(p design.Palette, s *state.App, st *Page, activeEntry not
 					}
 				}
 				if parent.ID != "" {
-					design.ActionButton(nfTruncateRunes(parent.Title, 16)+" /", design.ButtonGhost, p).Label("notes-parent").OnClick(func() { st.selectAndLoadNoteRPC(s, parent) })
+					design.ActionButton(design.TruncateRunes(parent.Title, 16)+" /", design.ButtonGhost, p).Label("notes-parent").OnClick(func() { st.selectAndLoadNoteRPC(s, parent) })
 				}
 			}
 			design.Icon(topIcon, 14, p.Muted)
@@ -576,7 +576,7 @@ func renderNotesTopBar(p design.Palette, s *state.App, st *Page, activeEntry not
 				saveErr, isDirty, saving = "", false, false
 			}
 			if saveErr != "" {
-				statusTxt, statusColor = nfTruncateRunes(saveErr, 28), p.Berry
+				statusTxt, statusColor = design.TruncateRunes(saveErr, 28), p.Berry
 			} else if saving {
 				statusTxt = "保存中..."
 				if notesIsEn(s) {

@@ -125,7 +125,7 @@ func AgentTeamPanel(p design.Palette, props AgentTeamPanelProps) {
 						} else {
 							design.Icon("agents", 13, p.Accent)
 						}
-						design.Text(TruncateRunes(title, 24), design.RoleMuted, p, style.TextColor(p.Ink), style.SingleLine(true), style.MinWidth(0))
+						design.Text(design.TruncateRunes(title, 24), design.RoleMuted, p, style.TextColor(p.Ink), style.SingleLine(true), style.MinWidth(0))
 						renderSwarmTabs(p, activeTab, len(sw.Members), max(sw.TotalMessages, int64(len(sw.Messages))), props.OnSelectTab)
 					})
 					if props.OnClose != nil {
@@ -224,7 +224,7 @@ func renderSwarmOverview(p design.Palette, props AgentTeamPanelProps, sw *SwarmV
 									}
 									design.Text(name, design.RoleCode, p, style.SingleLine(true))
 									if taskText != "" {
-										design.Text(TruncateRunes(taskText, 48), design.RoleCaption, p, style.TextColor(p.Muted), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
+										design.Text(design.TruncateRunes(taskText, 48), design.RoleCaption, p, style.TextColor(p.Muted), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
 									}
 									if m.HasDiff {
 										myui.Row().Style(style.Align(style.Center), style.Gap(4), style.NoShrink(true)).Children(func() {
@@ -260,7 +260,7 @@ func renderSwarmOverview(p design.Palette, props AgentTeamPanelProps, sw *SwarmV
 							design.Text(m.Name, design.RoleCode, p)
 							design.Tag(m.State, swarmTone(m.State), p)
 							if m.Task != "" {
-								design.Text(TruncateRunes(m.Task, 52), design.RoleCaption, p, style.TextColor(p.Muted), style.Grow(1), style.MinWidth(0))
+								design.Text(design.TruncateRunes(m.Task, 52), design.RoleCaption, p, style.TextColor(p.Muted), style.Grow(1), style.MinWidth(0))
 							}
 							if m.HasDiff {
 								myui.Row().Style(style.Align(style.Center), style.Gap(4), style.NoShrink(true)).Children(func() {

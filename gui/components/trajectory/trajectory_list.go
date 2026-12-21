@@ -36,7 +36,7 @@ func (c *viewCtl) renderList() {
 			c.props.OnLoadOlder()
 		})
 	}
-	myui.ScrollView().Label("trajectory-list").TrackScroll(c.listScroll).Style(style.Grow(1), style.MinHeight(0), style.MinWidth(0)).Children(func() {
+	design.ScrollContainer(p, func() {
 		myui.Column().Style(style.Width(style.Percent(100)), style.MinWidth(0), style.Gap(8)).Children(func() {
 			myui.Dynamic(func() {
 				gs := c.groups.Get()
@@ -55,7 +55,7 @@ func (c *viewCtl) renderList() {
 				}
 			})
 		})
-	})
+	}).Label("trajectory-list").TrackScroll(c.listScroll)
 }
 
 func (c *viewCtl) renderGroup(g RunGroup, folded bool) {

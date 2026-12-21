@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	mymd "github.com/egoist/mygo/ui/markdown"
+	"vibevalley.dev/vibevalley/gui/components/charts"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/locales"
 )
@@ -361,14 +362,19 @@ func renderNode(
 
 	case "switch":
 		sig := myui.NewSignal(node.Checked)
-		sw := design.SwitchControl(sig, node.Label)
-		if node.OnChange != "" {
-			hid := node.OnChange
-			sw.OnChange(func() {
-				raw, _ := json.Marshal(sig.Get())
-				dispatch(hid, raw)
-			})
-		}
+		myui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
+			sw := design.Switch(sig, node.Label, p)
+			if node.OnChange != "" {
+				hid := node.OnChange
+				sw.OnChange(func() {
+					raw, _ := json.Marshal(sig.Get())
+					dispatch(hid, raw)
+				})
+			}
+			if node.Label != "" {
+				design.Text(node.Label, design.RoleBody, p)
+			}
+		})
 
 	case "select":
 		choices := make([]design.PillChoice, len(node.Options))
@@ -448,7 +454,7 @@ func renderNode(
 		}
 
 	case "chart":
-		design.ChartCard(p, string(node.Spec), node.Title, width)
+		charts.JSONChartCard(string(node.Spec), node.Title, 220, p)
 
 	case "diagram":
 		maxW := width

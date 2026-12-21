@@ -11,7 +11,6 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/pkg/canvas"
-	"vibevalley.dev/vibevalley/pkg/chart"
 	"vibevalley.dev/vibevalley/pkg/pele"
 )
 
@@ -30,7 +29,8 @@ var (
 	diagramCache = make(map[diagramCacheKey]*pele.RenderResult, 64)
 )
 
-func cachedPeleRender(source string, dark bool, width float32) (*pele.RenderResult, *pele.PeleError) {
+// RenderMermaid parses and renders Mermaid diagram source via pkg/pele with LRU caching.
+func RenderMermaid(source string, dark bool, width float32) (*pele.RenderResult, *pele.PeleError) {
 	maxW := int(max(width, 160))
 	key := diagramCacheKey{
 		h1:    maphash.String(diagramSeedA, source),
@@ -67,6 +67,20 @@ func cachedPeleRender(source string, dark bool, width float32) (*pele.RenderResu
 	return res, nil
 }
 
+// MermaidCanvas paints a compiled pkg/pele diagram directly onto the GPU Painter.
+func MermaidCanvas(res *pele.RenderResult, width, height float32) myui.Element {
+	if res == nil {
+		return myui.Box()
+	}
+	// Pre-warm cached Scene once and paint directly onto GPU Painter without SVG XML round-tripping.
+	_ = res.Scene()
+	return myui.Box().
+		Style(style.Width(style.Px(width)), style.Height(style.Px(height))).
+		Draw(func(painter *myui.Painter, bounds myui.Rect) {
+			res.Paint(painter, bounds, pele.PaintOptions{})
+		})
+}
+
 // SVGCard renders an inline SVG markup string inside a bordered card, falling back to fallbackLabel on parse error.
 func SVGCard(p Palette, svgMarkup string, width, height float32, fallbackLabel string) myui.Element {
 	w := max(width, 60)
@@ -94,46 +108,9 @@ func SVGCard(p Palette, svgMarkup string, width, height float32, fallbackLabel s
 	})
 }
 
-// ChartCard renders a pkg/chart JSON specification into a bordered SVG card with optional title.
-func ChartCard(p Palette, specJSON, title string, width float32) myui.Element {
-	opts := chart.LightRenderOptions()
-	if p.Dark {
-		opts = chart.DarkRenderOptions()
-	}
-	rendered, err := chart.RenderJSON(specJSON, &opts)
-	if err != nil || rendered == nil || rendered.SVG == "" {
-		msg := "Chart render error"
-		if err != nil {
-			msg = err.Error()
-		}
-		return myui.Column().Style(style.Gap(4)).Children(func() {
-			Text(msg, RoleMuted, p, style.TextColor(p.Berry))
-		})
-	}
-	w := float32(rendered.Width)
-	h := float32(rendered.Height)
-	if w <= 0 {
-		w = width
-	}
-	if h <= 0 {
-		h = 220
-	}
-	if w > width && width > 60 {
-		scale := width / w
-		w = width
-		h *= scale
-	}
-	return myui.Column().Style(style.Gap(4)).Children(func() {
-		if title != "" {
-			Text(title, RoleHeading, p)
-		}
-		SVGCard(p, rendered.SVG, w, h, "Chart")
-	})
-}
-
 // DiagramCard renders a Mermaid diagram via pkg/pele with LRU caching and direct GPU painting.
 func DiagramCard(p Palette, source string, width float32, onPress func(source string)) myui.Element {
-	res, perr := cachedPeleRender(source, p.Dark, width)
+	res, perr := RenderMermaid(source, p.Dark, width)
 	if perr != nil || res == nil || res.SVG == "" {
 		msg := "Diagram render error"
 		if perr != nil {
@@ -172,13 +149,7 @@ func DiagramCard(p Palette, source string, width float32, onPress func(source st
 		})
 	}
 	return box.Children(func() {
-		// Pre-warm cached Scene once and paint directly onto GPU Painter without SVG XML round-tripping.
-		_ = res.Scene()
-		myui.Box().
-			Style(style.Width(style.Px(w)), style.Height(style.Px(h))).
-			Draw(func(painter *myui.Painter, bounds myui.Rect) {
-				res.Paint(painter, bounds, pele.PaintOptions{})
-			})
+		MermaidCanvas(res, w, h)
 	})
 }
 

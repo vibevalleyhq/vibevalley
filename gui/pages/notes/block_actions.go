@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	bizblock "vibevalley.dev/vibevalley/gui/components/blockeditor"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/note"
@@ -376,7 +377,7 @@ func (st *Page) applyInlineFormat(s *state.App, blockID, format string) {
 			Author:     "user",
 			Path:       "structure/doc.json",
 			BlockKey:   blockID,
-			Summary:    "建议修订: " + nfTruncateRunes(cur, 24),
+			Summary:    "建议修订: " + design.TruncateRunes(cur, 24),
 			BeforeText: cur,
 			AfterText:  cur,
 			Status:     "pending",

@@ -4,6 +4,7 @@ import (
 	"math"
 	"strings"
 
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/pkg/pele"
 )
 
@@ -17,6 +18,7 @@ type ViewState struct {
 	Width       float64
 	Height      float64
 	ErrMsg      string
+	res         *pele.RenderResult
 }
 
 // NewViewState initializes a diagram preview state at 100% zoom.
@@ -47,11 +49,12 @@ func (v *ViewState) ToggleSource() bool {
 	return v.ShowSource
 }
 
-// Evaluate parses and renders Source via kit/pele, updating DiagramType, SVG, dimensions, and ErrMsg.
+// Evaluate parses and renders Source via the shared cached design.RenderMermaid renderer,
+// updating DiagramType, SVG, dimensions, and ErrMsg.
 func (v *ViewState) Evaluate(dark bool, maxWidth float64) bool {
 	src := strings.TrimSpace(v.Source)
 	if src == "" {
-		v.DiagramType, v.SVG, v.ErrMsg = "", "", "Empty diagram source"
+		v.DiagramType, v.SVG, v.ErrMsg, v.res = "", "", "Empty diagram source", nil
 		return false
 	}
 	if dt, ok := pele.Detect(src); ok {
@@ -59,17 +62,10 @@ func (v *ViewState) Evaluate(dark bool, maxWidth float64) bool {
 	} else {
 		v.DiagramType = "mermaid"
 	}
-	mode := pele.ThemeModeLight()
-	if dark {
-		mode = pele.ThemeModeDark()
-	}
-	w := math.Max(maxWidth, 160)
-	res, perr := pele.Render(src, pele.RenderOptions{
-		ThemeMode: mode,
-		MaxWidth:  &w,
-	})
+	res, perr := design.RenderMermaid(src, dark, float32(maxWidth))
 	if perr != nil || res == nil || res.SVG == "" {
 		v.SVG = ""
+		v.res = nil
 		if perr != nil {
 			v.ErrMsg = perr.Message
 		} else {
@@ -77,6 +73,7 @@ func (v *ViewState) Evaluate(dark bool, maxWidth float64) bool {
 		}
 		return false
 	}
+	v.res = res
 	v.SVG = res.SVG
 	v.Width = res.Width
 	v.Height = res.Height

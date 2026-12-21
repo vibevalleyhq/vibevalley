@@ -198,11 +198,7 @@ func (c *tgCtx) header() {
 
 func (c *tgCtx) grid() {
 	m := c.m
-	vsv := myui.ScrollView().Label("timeline-scroll")
-	if c.props.VerticalScroll != nil {
-		vsv = vsv.TrackScroll(c.props.VerticalScroll)
-	}
-	vsv.Style(style.Grow(1), style.MinHeight(0)).Children(func() {
+	vsv := design.ScrollContainer(c.p, func() {
 		myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Start)).Children(func() {
 			c.treeColumn()
 			c.hasGrid = true
@@ -216,7 +212,10 @@ func (c *tgCtx) grid() {
 					})
 				})
 		})
-	})
+	}).Label("timeline-scroll")
+	if c.props.VerticalScroll != nil {
+		vsv.TrackScroll(c.props.VerticalScroll)
+	}
 }
 
 func (c *tgCtx) treeColumn() {
@@ -613,16 +612,15 @@ func (c *tgCtx) drawer(canClose bool) {
 						})
 					}
 				})
-			dsv := myui.ScrollView()
-			if c.props.DrawerScroll != nil {
-				dsv = dsv.TrackScroll(c.props.DrawerScroll)
-			}
-			dsv.Style(style.MinHeight(0), style.MaxHeight(176), style.PaddingX(8), style.PaddingY(4)).Children(func() {
+			dsv := design.ScrollContainer(c.p, func() {
 				startMs, dueMs := TimelineScheduleTodaySpan(c.today)
 				for _, it := range items {
 					c.drawerItem(it, startMs, dueMs)
 				}
-			})
+			}).Style(style.Grow(0), style.MaxHeight(176), style.PaddingX(8), style.PaddingY(4))
+			if c.props.DrawerScroll != nil {
+				dsv.TrackScroll(c.props.DrawerScroll)
+			}
 		})
 }
 

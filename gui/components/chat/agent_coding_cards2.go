@@ -553,7 +553,14 @@ func CommitCard(props CommitCardProps, p design.Palette) myui.Element {
 				design.EllipsisText(props.Author, agentLabelAttrs, style.MaxWidth(160), style.TextColor(p.Ink))
 			}
 			if !props.Time.IsZero() {
-				agentCaption("· "+agentCodingRelTime(props.Time, props.Now), p.Faint)
+				now := props.Now
+				if now.IsZero() {
+					now = time.Now()
+				}
+				agentCaption("· "+design.FormatRelativeTime(props.Time.UnixMilli(), now.UnixMilli(), design.RelativeTimeOptions{
+					MaxDays:            30,
+					FallbackDateLayout: "Jan 2, 2006",
+				}), p.Faint)
 			}
 			agentSpacer()
 			if props.Files > 0 {
@@ -562,24 +569,4 @@ func CommitCard(props CommitCardProps, p design.Palette) myui.Element {
 			agentDiffStats(props.Added, props.Removed, p)
 		})
 	})
-}
-
-// agentCodingRelTime formats t relative to now: "just now", "5m ago", "3h ago", "2d ago".
-func agentCodingRelTime(t, now time.Time) string {
-	if now.IsZero() {
-		now = time.Now()
-	}
-	d := now.Sub(t)
-	switch {
-	case d < time.Minute:
-		return "just now"
-	case d < time.Hour:
-		return fmt.Sprintf("%dm ago", int(d.Minutes()))
-	case d < 24*time.Hour:
-		return fmt.Sprintf("%dh ago", int(d.Hours()))
-	case d < 30*24*time.Hour:
-		return fmt.Sprintf("%dd ago", int(d.Hours()/24))
-	default:
-		return t.Format("Jan 2, 2006")
-	}
 }

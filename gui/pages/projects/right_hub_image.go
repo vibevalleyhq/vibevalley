@@ -139,7 +139,7 @@ func (pg *Page) loadOrGetRightImage(s *state.App, cacheKey ImageSourceKey, absPa
 			}
 			return rightImageCacheEntry{rawBytes: raw, byteSize: int64(len(raw)), modUnixNano: modNano, errMsg: msg}
 		}
-		w, h, hasDims := ide.ImageSourceDims(src)
+		w, h, hasDims := design.ImageSourceDims(src)
 		return rightImageCacheEntry{
 			src:         src,
 			rawBytes:    raw,
@@ -213,7 +213,7 @@ func (pg *Page) openMemoryImageInPrimarySource(s *state.App, repo *RepoEntry, id
 		}
 	} else {
 		entryCache.src = src
-		entryCache.width, entryCache.height, entryCache.hasDims = ide.ImageSourceDims(src)
+		entryCache.width, entryCache.height, entryCache.hasDims = design.ImageSourceDims(src)
 	}
 
 	openEntry := RightOpenFile{

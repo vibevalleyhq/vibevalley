@@ -79,7 +79,7 @@ func (m *shellLayoutMachine) Check(t *rapid.T) {
 	if m.winW >= 1200 {
 		railW := float32(0)
 		if m.sh.SidebarOpen() {
-			railW = fullRailWidth
+			railW = ResponsiveLayoutForWidth(m.winW).RailWidth
 		}
 		maxW := (m.winW-railW)*0.65 + 0.5
 		if w > maxW {

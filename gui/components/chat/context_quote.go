@@ -203,7 +203,7 @@ func ContextQuote(p design.Palette, props ContextQuoteProps) myui.Element {
 							).
 							Children(func() {
 								design.Icon(iconName, 10.5, p.Accent)
-								myui.Text(TruncateRunes(source, 56)).Style(agentMonoAttrs, style.TextColor(p.Muted))
+								myui.Text(design.TruncateRunes(source, 56)).Style(agentMonoAttrs, style.TextColor(p.Muted))
 							})
 					})
 				}

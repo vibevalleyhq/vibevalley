@@ -140,9 +140,9 @@ func CodeModeDialogBody(p design.Palette, props CodeModeDialogBodyProps) {
 						}, false, func() { cp.copy("out", r.OutputJson) })
 					})
 				})
-				myui.ScrollView().Style(style.MaxHeight(224), style.Width(style.Percent(100))).Children(func() {
+				design.ScrollContainer(p, func() {
 					monoBody(r.OutputJson, 11, p.Ink).Label("run-codemode-json")
-				})
+				}).Style(style.Grow(0), style.MaxHeight(224), style.Width(style.Percent(100)))
 			})
 		}
 		dialogActions(p, "run-codemode-cancel", lblClose(), props.OnClose, func() {

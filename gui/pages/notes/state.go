@@ -705,17 +705,6 @@ func (st *Page) nextClockLocked() int64 {
 
 func notesIsEn(s *state.App) bool { return s != nil && s.Locale == protocol.LocaleEn }
 
-func nfTruncateRunes(s string, maxRunes int) string {
-	rs := []rune(s)
-	if len(rs) <= maxRunes {
-		return s
-	}
-	if maxRunes <= 1 {
-		return "…"
-	}
-	return string(rs[:maxRunes-1]) + "…"
-}
-
 func formatCount(n int) string { return fmt.Sprintf("%d", n) }
 
 // extractSelectedText reads the currently highlighted text inside a Selectable container.

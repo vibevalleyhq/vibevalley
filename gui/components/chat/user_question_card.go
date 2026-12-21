@@ -355,7 +355,7 @@ func UserQuestionCard(p design.Palette, props UserQuestionCardProps) {
 										} else {
 											myui.Textf("%d.", idxCopy+1).Style(design.FontMono(), style.FontSize(10.5), style.TextColor(fg), style.SingleLine(true))
 										}
-										design.Text(TruncateRunes(stepTitle, 18), design.RoleCaption, p, style.TextColor(fg), style.SingleLine(true))
+										design.Text(design.TruncateRunes(stepTitle, 18), design.RoleCaption, p, style.TextColor(fg), style.SingleLine(true))
 									})
 							}
 						})

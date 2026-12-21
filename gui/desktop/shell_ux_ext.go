@@ -20,22 +20,7 @@ const (
 	ResponsiveCollapseRightPaneWidth = state.ResponsiveCollapseRightPaneWidth
 	ResponsiveCompactRailWidth       = state.ResponsiveCompactRailWidth
 	ResponsiveMinMainReadingWidth    = state.ResponsiveMinMainReadingWidth
-	fullRailWidth                    = float32(76)
-	compactRailWidth                 = float32(52)
 )
-
-func shouldAutoCollapseRightPane(windowW float32) bool {
-	return windowW > 0 && windowW < ResponsiveCollapseRightPaneWidth
-}
-func isCompactRailWidth(windowW float32) bool {
-	return windowW > 0 && windowW < ResponsiveCompactRailWidth
-}
-func readWindowWidth(sz myui.Reader[myui.Size]) float32 {
-	if sz == nil {
-		return 0
-	}
-	return sz.Get().Width
-}
 
 func (s *Shell) initUXState(loaded shellLayoutPrefs, ok bool) {
 	sw, rw := defaultSidebarWidth, defaultRightPaneWidth
@@ -217,16 +202,8 @@ type navBadgeInfo struct {
 	TooltipLines []string
 }
 
-func truncateRunes(s string, maxLen int) string {
-	s = strings.TrimSpace(strings.ReplaceAll(s, "\n", " "))
-	runes := []rune(s)
-	if len(runes) <= maxLen {
-		return s
-	}
-	if maxLen <= 1 {
-		return string(runes[:maxLen])
-	}
-	return string(runes[:maxLen-1]) + "..."
+func truncateSingleLine(s string, maxLen int) string {
+	return design.TruncateRunes(strings.TrimSpace(strings.ReplaceAll(s, "\n", " ")), maxLen)
 }
 
 func isUrgentInboxKind(k protocol.InboxKind) bool {
@@ -261,12 +238,12 @@ func formatInboxPreviewLine(it protocol.InboxItem, isEn bool) string {
 		text = strings.TrimSpace(it.Text)
 	}
 	if who != "" && text != "" {
-		return truncateRunes(fmt.Sprintf("%s%s: %s", tag, who, text), 48)
+		return truncateSingleLine(fmt.Sprintf("%s%s: %s", tag, who, text), 48)
 	}
 	if text != "" {
-		return truncateRunes(tag+text, 48)
+		return truncateSingleLine(tag+text, 48)
 	}
-	return truncateRunes(tag+who, 48)
+	return truncateSingleLine(tag+who, 48)
 }
 
 func formatChannelUnreadLines(collab *protocol.CollabSlice, limit int) []string {
@@ -310,7 +287,7 @@ func formatChannelUnreadLines(collab *protocol.CollabSlice, limit int) []string 
 		if name == "" {
 			name = u.id
 		}
-		lines = append(lines, fmt.Sprintf("#%s (%d)", truncateRunes(name, 28), u.count))
+		lines = append(lines, fmt.Sprintf("#%s (%d)", truncateSingleLine(name, 28), u.count))
 	}
 	return lines
 }
@@ -418,7 +395,7 @@ func (s *Shell) projectsRailBadge(sessions *protocol.SessionsSlice, inbox *proto
 					if isEn {
 						prefix = "[Approve] "
 					}
-					approvalLines = append(approvalLines, prefix+truncateRunes(name, 34))
+					approvalLines = append(approvalLines, prefix+truncateSingleLine(name, 34))
 				}
 				continue
 			}
@@ -430,11 +407,11 @@ func (s *Shell) projectsRailBadge(sessions *protocol.SessionsSlice, inbox *proto
 						detail = strings.TrimSpace(sess.Phase.Working.Doing.Label)
 					}
 					if detail != "" {
-						workingLines = append(workingLines, truncateRunes(fmt.Sprintf("%s: %s", name, detail), 48))
+						workingLines = append(workingLines, truncateSingleLine(fmt.Sprintf("%s: %s", name, detail), 48))
 					} else if isEn {
-						workingLines = append(workingLines, fmt.Sprintf("%s (working)", truncateRunes(name, 34)))
+						workingLines = append(workingLines, fmt.Sprintf("%s (working)", truncateSingleLine(name, 34)))
 					} else {
-						workingLines = append(workingLines, fmt.Sprintf("%s（运行中）", truncateRunes(name, 34)))
+						workingLines = append(workingLines, fmt.Sprintf("%s（运行中）", truncateSingleLine(name, 34)))
 					}
 				}
 			}

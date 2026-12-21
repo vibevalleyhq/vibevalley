@@ -131,7 +131,7 @@ func renderNoteTreeRow(p design.Palette, s *state.App, st *Page, entry noteEntry
 					if c.ID == entry.ID || c.ID == entry.ParentID || c.ParentID != "" {
 						continue
 					}
-					design.MenuRow("folder", nfTruncateRunes(c.Title, 20), "", false, p).Style(style.NoShrink(true)).Tooltip(c.Title).Label("note-tree-move-target-" + c.ID).OnClick(func() { st.optimisticMoveNoteRPC(s, entry.ID, c.ID) })
+					design.MenuRow("folder", design.TruncateRunes(c.Title, 20), "", false, p).Style(style.NoShrink(true)).Tooltip(c.Title).Label("note-tree-move-target-" + c.ID).OnClick(func() { st.optimisticMoveNoteRPC(s, entry.ID, c.ID) })
 				}
 			})
 		}, p)

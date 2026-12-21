@@ -388,68 +388,6 @@ func (ts *ToastStack) Render(p Palette) myui.Element {
 	return viewportEl
 }
 
-// ModalOptions configures a ModalDialog registered in a LayerStack.
-type ModalOptions struct {
-	ID             string
-	Title          string
-	CloseLabel     string
-	Width          float32
-	CloseOnEscape  bool
-	CloseOnOutside bool
-	OnClose        func()
-	Body           func()
-	Footer         func()
-}
-
-// ModalDialog renders an accessible `paper` modal dialog backed by MyGo's headless myui.DialogBase
-// and coordinated with LayerStack.
-func ModalDialog(p Palette, stack *LayerStack, open *myui.Signal[bool], opts ModalOptions) myui.Element {
-	if opts.ID == "" {
-		opts.ID = "modal-dialog"
-	}
-	if opts.Width <= 0 {
-		opts.Width = 480
-	}
-	closeLabel := opts.CloseLabel
-	if closeLabel == "" {
-		closeLabel = "Close"
-	}
-	return myui.Box().Children(func() {
-		if open == nil {
-			return
-		}
-		if stack != nil {
-			myui.Watch(func() bool { return open.Get() }, func(isOpen, _ bool) {
-				if isOpen {
-					if !stack.Contains(opts.ID) {
-						stack.Push(LayerEntry{
-							ID:             opts.ID,
-							Kind:           LayerModal,
-							CloseOnEscape:  opts.CloseOnEscape,
-							CloseOnOutside: opts.CloseOnOutside,
-							TrapFocus:      true,
-							OnDismiss: func() {
-								open.Set(false)
-							},
-						})
-					}
-				} else {
-					stack.Remove(opts.ID)
-				}
-			})
-		}
-		Dialog(open, DialogOptions{
-			ID:         opts.ID,
-			Title:      opts.Title,
-			CloseLabel: closeLabel,
-			Width:      opts.Width,
-			OnClose:    opts.OnClose,
-			Body:       opts.Body,
-			Footer:     opts.Footer,
-		}, p)
-	})
-}
-
 // CommandItem defines one actionable entry in CommandPalette.
 type CommandItem struct {
 	ID       string
@@ -582,44 +520,21 @@ func CommandPaletteWithLabels(p Palette, stack *LayerStack, state *CommandPalett
 		if state == nil || state.Open == nil {
 			return
 		}
-		if stack != nil {
-			myui.Watch(func() bool { return state.Open.Get() }, func(open, _ bool) {
-				if !open {
-					stack.Remove(layerID)
-					return
-				}
-				if !stack.Contains(layerID) {
-					stack.Push(LayerEntry{
-						ID:             layerID,
-						Kind:           LayerCommandPalette,
-						CloseOnEscape:  true,
-						CloseOnOutside: true,
-						TrapFocus:      true,
-						OnDismiss:      func() { state.Open.Set(false) },
-					})
-				}
-			})
-		}
+		syncLayerStack(stack, state.Open, LayerEntry{
+			ID:             layerID,
+			Kind:           LayerCommandPalette,
+			CloseOnEscape:  true,
+			CloseOnOutside: true,
+			TrapFocus:      true,
+			OnDismiss:      func() { state.Open.Set(false) },
+		})
 
 		myui.DialogBase(state.Open, func(backdrop, panel myui.Element) {
 			dismiss := func() {
 				state.Open.Set(false)
 			}
-			if stack != nil && !stack.Contains(layerID) {
-				stack.Push(LayerEntry{
-					ID:             layerID,
-					Kind:           LayerCommandPalette,
-					CloseOnEscape:  true,
-					CloseOnOutside: true,
-					TrapFocus:      true,
-					OnDismiss:      dismiss,
-				})
-			}
 
 			trigger := func(item CommandItem) {
-				if stack != nil {
-					stack.Remove(layerID)
-				}
 				state.Open.Set(false)
 				if item.Action != nil {
 					item.Action()

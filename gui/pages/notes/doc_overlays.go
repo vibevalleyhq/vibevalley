@@ -97,7 +97,7 @@ func (st *Page) generateAIImageRPC(s *state.App, noteID, blockID, prompt string)
 			}
 			return cp
 		})
-		st.LastStatusMsg = "已生成图片: " + nfTruncateRunes(prompt, 24)
+		st.LastStatusMsg = "已生成图片: " + design.TruncateRunes(prompt, 24)
 		st.commitDocBlocksMutationRPC(s, noteID, prev, next, "generate ai image", false)
 		st.bumpDoc(s)
 	}

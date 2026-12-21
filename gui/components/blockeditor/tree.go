@@ -494,7 +494,7 @@ func renderBlockActionMenu(p design.Palette, ctx *DocContext, blk protocol.DocBl
 	closeMenu := func() { menuOpen.Set(false) }
 
 	converting := myui.NewSignal(false)
-	myui.Column().Label("block-menu-"+bid).Style(style.Width(style.Percent(100)), style.MaxHeight(412), style.Overflow(style.Scroll), style.Gap(2)).Children(func() {
+	design.ScrollContainer(p, func() {
 		row := func(id, icon, name string, run func()) {
 			design.MenuRow(icon, name, "", icon == "delete", p).Label(id).Style(style.Width(style.Percent(100)), style.Height(28), style.NoShrink(true)).OnClick(func() { closeMenu(); run() })
 		}
@@ -555,7 +555,7 @@ func renderBlockActionMenu(p design.Palette, ctx *DocContext, blk protocol.DocBl
 				row("block-del-"+bid, "delete", locales.CommonDelete(), func() { ctx.OnDeleteBlock(bid) })
 			}
 		})
-	})
+	}).Label("block-menu-"+bid).Style(style.Grow(0), style.Width(style.Percent(100)), style.MaxHeight(412), style.Gap(2))
 }
 
 func renderDropBarHorizontal(p design.Palette, blockID, edge string) {

@@ -97,7 +97,7 @@ func (lb *Lightbox) CloseModal() {
 	h := lb.getHooks()
 	if h.Layers != nil {
 		if layers := h.Layers(); layers != nil {
-			layers.DismissByID(imageLightboxModalID)
+			layers.Remove(imageLightboxModalID)
 		}
 	}
 	if h.Bump != nil {
@@ -184,7 +184,7 @@ func (lb *Lightbox) Open(filePath, title string) {
 			}
 			return raw, nil, 0, 0, false, errText
 		}
-		w, hPx, hasDims := lightboxImageDims(src)
+		w, hPx, hasDims := design.ImageSourceDims(src)
 		return raw, src, w, hPx, hasDims, ""
 	}
 
@@ -206,22 +206,6 @@ func (lb *Lightbox) Open(filePath, title string) {
 		}
 		applyLoaded(raw, src, w, hPx, hasDims, errStr)
 	})
-}
-
-func lightboxImageDims(src myui.ImageSource) (float32, float32, bool) {
-	switch v := src.(type) {
-	case *myui.Bitmap:
-		w, h := v.Size()
-		if w > 0 && h > 0 {
-			return float32(w), float32(h), true
-		}
-	case *myui.SVG:
-		w, h := v.Size()
-		if w > 0 && h > 0 {
-			return w, h, true
-		}
-	}
-	return 0, 0, false
 }
 
 func fitLightboxDimensions(nw, nh float32, hasDims bool, maxW, maxH float32) (float32, float32) {

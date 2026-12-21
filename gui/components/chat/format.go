@@ -30,21 +30,6 @@ var (
 	reANSIEscape     = regexp.MustCompile(`\x1b\[[0-9;?]*[ -/]*[@-~]`)
 )
 
-// TruncateRunes truncates s to at most limit runes with a single ellipsis rune.
-func TruncateRunes(s string, limit int) string {
-	if limit <= 0 {
-		return ""
-	}
-	r := []rune(s)
-	if len(r) <= limit {
-		return s
-	}
-	if limit == 1 {
-		return "…"
-	}
-	return string(r[:limit-1]) + "…"
-}
-
 // ClassifyError categorizes a runtime failure message for retry UX.
 func ClassifyError(text string) ErrorKind {
 	low := strings.ToLower(text)
@@ -161,7 +146,7 @@ func FormatPermissionScope(tool, summary, input string) string {
 			return fmt.Sprintf("%s (%s)", tool, payload.Path)
 		}
 		if payload.Command != "" {
-			return fmt.Sprintf("%s (%s)", tool, TruncateRunes(payload.Command, 48))
+			return fmt.Sprintf("%s (%s)", tool, design.TruncateRunes(payload.Command, 48))
 		}
 	}
 	return tool
@@ -245,7 +230,7 @@ func MiddleTruncatePath(path string, maxRunes int) string {
 		return path
 	}
 	if !strings.Contains(path, "/") && !strings.Contains(path, "\\") {
-		return TruncateRunes(path, maxRunes)
+		return design.TruncateRunes(path, maxRunes)
 	}
 	r := []rune(path)
 	base := filepath.Base(path)

@@ -33,7 +33,7 @@ func encodeTestPNG(t *testing.T, w, h int) myui.ImageSource {
 
 func TestImageViewerToolbarZoomAndStates(t *testing.T) {
 	src := encodeTestPNG(t, 120, 80)
-	w, h, ok := ide.ImageSourceDims(src)
+	w, h, ok := design.ImageSourceDims(src)
 	if !ok || w != 120 || h != 80 {
 		t.Fatalf("ImageSourceDims = (%v, %v, %v), want (120, 80, true)", w, h, ok)
 	}

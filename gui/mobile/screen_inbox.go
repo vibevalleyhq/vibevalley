@@ -34,10 +34,21 @@ func (sc *inboxScreen) render(a *App, p design.Palette) {
 	})
 
 	myui.Show(hasItems, func() {
-		myui.ScrollView().
+		design.ScrollContainer(p, func() {
+			myui.Column().
+				Label("mobile-inbox-list").
+				Style(style.Width(style.Fill), style.Padding(12), style.Gap(10)).
+				Children(func() {
+					myui.For(itemsMemo, func(item protocol.InboxItem) string {
+						return item.Id
+					}, func(item protocol.InboxItem) {
+						sc.renderInboxRow(a, item, p)
+					})
+				})
+		}).
 			Label("mobile-inbox-scroll").
 			TrackScroll(a.ScrollState("mobile:inbox")).
-			Style(style.Grow(1), style.Width(style.Fill)).
+			Style(style.Width(style.Fill)).
 			PullToRefresh(sc.refreshing, func() {
 				_ = a.Tasks.Go("mobile-inbox-refresh", func(ctx context.Context) {
 					_, err := a.Store.Bridge.Call(ctx, protocol.OpRemoteWhoami, protocol.NoInput{})
@@ -52,18 +63,6 @@ func (sc *inboxScreen) render(a *App, p design.Palette) {
 						a.Store.Bump()
 					})
 				})
-			}).
-			Children(func() {
-				myui.Column().
-					Label("mobile-inbox-list").
-					Style(style.Width(style.Fill), style.Padding(12), style.Gap(10)).
-					Children(func() {
-						myui.For(itemsMemo, func(item protocol.InboxItem) string {
-							return item.Id
-						}, func(item protocol.InboxItem) {
-							sc.renderInboxRow(a, item, p)
-						})
-					})
 			})
 	}, func() {
 		EmptyState("inbox", locales.MobileInboxEmpty(), p)

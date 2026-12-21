@@ -253,11 +253,14 @@ func AgentPolicyRow(p design.Palette, props AgentPolicyRowProps) {
 					})
 			}
 		})
-		design.ToggleSwitch(props.Policy.ShowRuntimeBadge, locales.SettingsBadge(), func() {
-			if props.OnBadge != nil {
-				props.OnBadge(a.ID, !props.Policy.ShowRuntimeBadge)
-			}
-		}, p).Label("settings-island-agent-badge-" + a.ID)
+		badgeSig := myui.NewSignal(props.Policy.ShowRuntimeBadge)
+		design.Switch(badgeSig, locales.SettingsBadge(), p).
+			Label("settings-island-agent-badge-" + a.ID).
+			OnChange(func() {
+				if props.OnBadge != nil {
+					props.OnBadge(a.ID, badgeSig.Peek())
+				}
+			})
 	})
 }
 

@@ -82,7 +82,7 @@ func stories03Selection() []StorySpec {
 		},
 		{
 			ID: "switch", Title: "Switch", Group: GroupSelection, Ring: 0,
-			GoPath: "gui/design.Switch / ToggleSwitch",
+			GoPath: "gui/design.Switch",
 			Status: StatusReady, Summary: "Binary toggle switch bound directly to *myui.Signal[bool].",
 			Keywords: []string{"开关", "切换", "switch", "toggle"},
 			Snippet:  "design.Switch(onSig, \"Auto-update\", p)",
@@ -98,8 +98,8 @@ func stories03Selection() []StorySpec {
 				design.Switch(onSig, label, p).Label("story-demo-switch")
 			},
 			Variants: []Variant{
-				{Name: "On", Render: func(p design.Palette, _ *Knobs, _ Dataset) { design.ToggleSwitch(true, "Enabled", func() {}, p) }},
-				{Name: "Off", Render: func(p design.Palette, _ *Knobs, _ Dataset) { design.ToggleSwitch(false, "Disabled", func() {}, p) }},
+				{Name: "On", Render: func(p design.Palette, _ *Knobs, _ Dataset) { design.Switch(myui.NewSignal(true), "Enabled", p) }},
+				{Name: "Off", Render: func(p design.Palette, _ *Knobs, _ Dataset) { design.Switch(myui.NewSignal(false), "Disabled", p) }},
 			},
 		},
 		{

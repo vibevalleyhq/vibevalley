@@ -3,7 +3,6 @@ package desktop
 import (
 	"strings"
 
-	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/state"
@@ -59,43 +58,30 @@ func (s *Shell) renderLiveVoiceStrip(p design.Palette) {
 			muteLabel = locales.InboxUnmute()
 		}
 
-		myui.Row().
-			Label("shell-live-voice-strip").
-			Style(
-				style.NoShrink(true),
-				style.Width(style.Percent(100)),
-				style.Padding(6, 14),
-				style.Gap(10),
-				style.Align(style.Center),
-				style.Justify(style.SpaceBetween),
-				style.Background(p.OkSoft),
-				style.BorderWidth(0, 0, 1, 0),
-				style.BorderColor(p.Accent.Alpha(0.28)),
-			).
-			Children(func() {
-				myui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(8), style.Align(style.Center)).Children(func() {
-					design.StatusDot(7, dotColor)
-					design.Icon("call", 13, p.Ink)
-					design.Tag(phaseText, design.TagToneInfo, p)
-					if snap.MicSilentWarning && !snap.Muted {
-						warnTxt := "未检测到麦克风声音"
-						if isEn {
-							warnTxt = "Microphone silent"
-						}
-						design.Tag(warnTxt, design.TagToneWait, p)
-					}
-					if subtitle != "" {
-						design.Ellipsis(subtitle, design.RoleMuted, p, style.MinWidth(0))
-					}
-				})
-				myui.Row().Style(style.Gap(6), style.Align(style.Center), style.NoShrink(true)).Children(func() {
-					design.ActionButton(muteLabel, design.ButtonSecondary, p).
-						Label("shell-voice-mute").
-						OnClick(func() { s.SetVoiceMuted(!snap.Muted) })
-					design.ActionButton(locales.InboxEndCall(), design.ButtonDanger, p).
-						Label("shell-voice-end").
-						OnClick(func() { s.StopVoiceCall("shell strip hangup") })
-				})
-			})
+		warnTxt := ""
+		if snap.MicSilentWarning && !snap.Muted {
+			warnTxt = "未检测到麦克风声音"
+			if isEn {
+				warnTxt = "Microphone silent"
+			}
+		}
+
+		design.LiveVoiceBar(p, design.LiveVoiceBarProps{
+			Label:       "shell-live-voice-strip",
+			DotColor:    dotColor,
+			Background:  p.OkSoft,
+			BorderColor: p.Accent.Alpha(0.28),
+			PhaseTag:    phaseText,
+			WarningTag:  warnTxt,
+			Subtitle:    subtitle,
+			Actions: func() {
+				design.ActionButton(muteLabel, design.ButtonSecondary, p).
+					Label("shell-voice-mute").
+					OnClick(func() { s.SetVoiceMuted(!snap.Muted) })
+				design.ActionButton(locales.InboxEndCall(), design.ButtonDanger, p).
+					Label("shell-voice-end").
+					OnClick(func() { s.StopVoiceCall("shell strip hangup") })
+			},
+		})
 	})
 }

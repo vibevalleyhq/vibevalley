@@ -86,7 +86,7 @@ func SubagentReportReceipt(p design.Palette, props SubagentReportReceiptProps) m
 						if body != "" {
 							if !props.Expanded {
 								firstLine, _, _ := strings.Cut(body, "\n")
-								design.Ellipsis(TruncateRunes(strings.TrimSpace(firstLine), 42), design.RoleCaption, p, style.TextColor(p.Muted), style.MaxWidth(240))
+								design.Ellipsis(design.TruncateRunes(strings.TrimSpace(firstLine), 42), design.RoleCaption, p, style.TextColor(p.Muted), style.MaxWidth(240))
 							}
 							chev := "expand"
 							if props.Expanded {

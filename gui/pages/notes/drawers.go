@@ -218,7 +218,7 @@ func renderNotesUnfurlBar(p design.Palette, s *state.App, st *Page, activeEntry 
 			return true
 		}).
 		Children(func() {
-			design.Text(locales.NotesAppendLink()+" · "+nfTruncateRunes(activeEntry.Title, 14), design.RoleMuted, p, style.TextColor(p.Ink))
+			design.Text(locales.NotesAppendLink()+" · "+design.TruncateRunes(activeEntry.Title, 14), design.RoleMuted, p, style.TextColor(p.Ink))
 			inp := design.BareInput(st.UnfurlURL, p)
 			inp.Placeholder("https://…")
 			inp.AutoFocus()

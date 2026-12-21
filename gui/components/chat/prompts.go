@@ -340,22 +340,19 @@ func PlanReviewCard(p design.Palette, props PlanReviewCardProps) {
 				}
 			})
 			if props.Plan != "" || props.RenderPlanMarkdown != nil || len(props.Steps) > 0 {
-				myui.Box().
-					Label("chat-plan-body-"+reqID).
-					Style(style.Width(style.Percent(100)), style.MaxHeight(260), style.Overflow(style.Scroll), style.Padding(4, 4, 4, 4)).
-					Children(func() {
-						if props.RenderPlanMarkdown != nil && props.Plan != "" {
-							props.RenderPlanMarkdown(reqID, props.Plan)
-						} else if len(props.Steps) > 0 {
-							myui.Column().Style(style.Width(style.Percent(100)), style.MinWidth(0)).Children(func() {
-								for i, st := range props.Steps {
-									agentFlowPlanRow(i, st, i == len(props.Steps)-1, p)
-								}
-							})
-						} else {
-							design.Text(props.Plan, design.RoleBody, p, style.LineHeight(1.5)).Selectable()
-						}
-					})
+				design.ScrollContainer(p, func() {
+					if props.RenderPlanMarkdown != nil && props.Plan != "" {
+						props.RenderPlanMarkdown(reqID, props.Plan)
+					} else if len(props.Steps) > 0 {
+						myui.Column().Style(style.Width(style.Percent(100)), style.MinWidth(0)).Children(func() {
+							for i, st := range props.Steps {
+								agentFlowPlanRow(i, st, i == len(props.Steps)-1, p)
+							}
+						})
+					} else {
+						design.Text(props.Plan, design.RoleBody, p, style.LineHeight(1.5)).Selectable()
+					}
+				}).Label("chat-plan-body-"+reqID).Style(style.Grow(0), style.Width(style.Percent(100)), style.MaxHeight(260), style.Padding(4, 4, 4, 4))
 			}
 			if props.Error != "" {
 				renderPromptError(p, props.Error)
@@ -471,7 +468,7 @@ func ToolApprovalCard(p design.Palette, props ToolApprovalCardProps) {
 	isLongDetail := len([]rune(detail)) > 320 || strings.Count(detail, "\n") >= 6
 	shownDetail := detail
 	if isLongDetail && !props.DetailExpanded {
-		shownDetail = TruncateRunes(detail, 320)
+		shownDetail = design.TruncateRunes(detail, 320)
 	}
 	scopeText := FormatPermissionScope(props.Tool, props.Summary, props.Input)
 	denyWithReason := func() {
@@ -512,11 +509,7 @@ func ToolApprovalCard(p design.Palette, props ToolApprovalCardProps) {
 				design.Text(props.Reason, design.RoleCaption, p, style.TextColor(reasonCol))
 			}
 			if detail != "" {
-				boxStyle := []style.Attr{promptDetailBoxBaseStyle, style.Background(p.Side), style.BorderColor(p.Line)}
-				if props.DetailExpanded {
-					boxStyle = append(boxStyle, style.MaxHeight(220), style.Overflow(style.Scroll))
-				}
-				myui.Column().Style(boxStyle...).Children(func() {
+				renderDetail := func() {
 					design.Text(shownDetail, design.RoleCode, p, style.FixedLineHeight(16.5)).Selectable()
 					if isLongDetail && props.OnToggleExpand != nil {
 						toggleLbl := design.PickLocale(props.Zh, "展开完整命令", "Show full command")
@@ -531,7 +524,12 @@ func ToolApprovalCard(p design.Palette, props ToolApprovalCardProps) {
 								design.Text(toggleLbl, design.RoleCaption, p, style.TextColor(p.Accent))
 							})
 					}
-				})
+				}
+				if props.DetailExpanded {
+					design.ScrollContainer(p, renderDetail).Style(promptDetailBoxBaseStyle, style.Grow(0), style.MaxHeight(220), style.Background(p.Side), style.BorderColor(p.Line))
+				} else {
+					myui.Column().Style(promptDetailBoxBaseStyle, style.Background(p.Side), style.BorderColor(p.Line)).Children(renderDetail)
+				}
 			}
 			if props.Error != "" {
 				renderPromptError(p, props.Error)
@@ -686,7 +684,7 @@ func renderPromptError(p design.Palette, msg string) {
 		Style(style.Width(style.Percent(100)), style.Padding(6, 8, 6, 8), style.Gap(6), style.Align(style.Center), style.Radius(6), style.Background(p.BadSoft), style.BorderWidth(1), style.BorderColor(p.Berry)).
 		Children(func() {
 			design.Icon("warn", 12, p.Berry)
-			design.Text(TruncateRunes(msg, 180), design.RoleMuted, p, style.TextColor(p.Berry), style.Grow(1), style.MinWidth(0))
+			design.Text(design.TruncateRunes(msg, 180), design.RoleMuted, p, style.TextColor(p.Berry), style.Grow(1), style.MinWidth(0))
 		})
 }
 

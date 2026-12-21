@@ -60,7 +60,7 @@ func (s *Shell) View() {
 	}, func(ok shellOuterKey) {
 		s.Env.BeginFrame()
 		p := s.Env.Palette
-		winSize := myui.Current().Size()
+		winCtx := myui.Current()
 
 		myui.Shortcut(myui.Cmd, myui.KeyN, s.NewItem)
 		myui.Shortcut(myui.Cmd, myui.KeyK, s.ToggleCommandPalette)
@@ -111,9 +111,9 @@ func (s *Shell) View() {
 						_ = s.Store.Sessions.Get()
 					}
 					connStatus := s.Store.ConnStatus.Get()
-					compactRail := isCompactRailWidth(readWindowWidth(winSize))
+					respLayout := state.ResponsiveLayoutForWidth(design.WindowWidthOf(winCtx))
 					if s.SidebarSig.Get() {
-						s.renderRail(p, connStatus, compactRail)
+						s.renderRail(p, connStatus, respLayout)
 					} else {
 						s.renderCollapsedRailStrip(p)
 					}
@@ -187,7 +187,7 @@ func (s *Shell) View() {
 							})
 						}
 						myui.DynamicOn(func() bool {
-							return s.SplitSig.Get() && !shouldAutoCollapseRightPane(readWindowWidth(winSize))
+							return s.SplitSig.Get() && !state.ResponsiveLayoutForWidth(design.WindowWidthOf(winCtx)).AutoCollapseRightPane
 						}, func(open bool) {
 							if !open {
 								renderMainPane()
@@ -353,11 +353,9 @@ func (s *Shell) renderCollapsedRailStrip(p design.Palette) {
 		})
 }
 
-func (s *Shell) renderRail(p design.Palette, connStatus bridge.ConnectionStatus, compact bool) {
-	railW := fullRailWidth
-	if compact {
-		railW = compactRailWidth
-	}
+func (s *Shell) renderRail(p design.Palette, connStatus bridge.ConnectionStatus, layout state.ResponsiveLayout) {
+	railW := layout.RailWidth
+	compact := layout.CompactRail
 
 	myui.Column().
 		Label("nav-rail").
@@ -399,14 +397,7 @@ func (s *Shell) renderRail(p design.Palette, connStatus bridge.ConnectionStatus,
 			s.renderRailDivider(p, 0, 0, compact)
 
 			// Primary work & setup navigation groups (py-2, gap-1 = 4px).
-			myui.Column().TrackScroll(s.ScrollState("shell:rail")).Style(
-				style.Grow(1), style.Overflow(style.Scroll),
-				style.MinHeight(0),
-				style.Width(style.Percent(100)),
-				style.PaddingY(8),
-				style.Gap(4),
-				style.Align(style.Center),
-			).Children(func() {
+			design.ScrollContainer(p, func() {
 				for _, item := range DefaultNavItems {
 					if item.Group != "work" || !s.railVisible(item) {
 						continue
@@ -428,7 +419,12 @@ func (s *Shell) renderRail(p design.Palette, connStatus bridge.ConnectionStatus,
 						Route: state.RouteDev, Path: string(state.RouteDev), Icon: "bug", Label: "DevTools",
 					}, navBadgeInfo{}, compact, p)
 				}
-			})
+			}).TrackScroll(s.ScrollState("shell:rail")).Style(
+				style.Width(style.Percent(100)),
+				style.PaddingY(8),
+				style.Gap(4),
+				style.Align(style.Center),
+			)
 
 			// Bottom pinned section: divider + optional update slot + Settings slot.
 			myui.Column().Style(

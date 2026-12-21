@@ -44,13 +44,100 @@ func WindowWidthOf(ctx *myui.Context) float32 {
 	return 0
 }
 
-// TruncateRunes truncates s to at most maxLen runes, appending an ellipsis when trimmed.
+// ImageSourceDims returns the intrinsic pixel/logical dimensions of a decoded image source.
+func ImageSourceDims(src myui.ImageSource) (float32, float32, bool) {
+	switch v := src.(type) {
+	case *myui.Bitmap:
+		w, h := v.Size()
+		if w > 0 && h > 0 {
+			return float32(w), float32(h), true
+		}
+	case *myui.SVG:
+		w, h := v.Size()
+		if w > 0 && h > 0 {
+			return w, h, true
+		}
+	}
+	return 0, 0, false
+}
+
+// TruncateRunes truncates s to at most maxLen runes, ending with "…" when trimmed.
 func TruncateRunes(s string, maxLen int) string {
+	if maxLen <= 0 {
+		return ""
+	}
 	r := []rune(s)
 	if len(r) <= maxLen {
 		return s
 	}
-	return string(r[:maxLen]) + "…"
+	if maxLen == 1 {
+		return "…"
+	}
+	return string(r[:maxLen-1]) + "…"
+}
+
+// LiveVoiceBarProps configures the canonical LiveVoiceBar strip shared by desktop shell and inbox views.
+type LiveVoiceBarProps struct {
+	Label       string
+	DotColor    style.Color
+	Background  style.Color
+	BorderColor style.Color
+	Title       string
+	PhaseTag    string
+	WarningTag  string
+	Subtitle    string
+	Actions     func()
+}
+
+// LiveVoiceBar renders the horizontal live voice call status strip with dot, icon, status tags, transcript tail, and actions.
+func LiveVoiceBar(p Palette, props LiveVoiceBarProps) myui.Element {
+	bg := props.Background
+	if bg.A == 0 {
+		bg = p.OkSoft
+	}
+	border := props.BorderColor
+	if border.A == 0 {
+		border = p.Accent.Alpha(0.28)
+	}
+	dotColor := props.DotColor
+	if dotColor.A == 0 {
+		dotColor = p.Leaf
+	}
+	row := myui.Row().Style(
+		style.NoShrink(true),
+		style.Width(style.Percent(100)),
+		style.Padding(6, 14),
+		style.Gap(10),
+		style.Align(style.Center),
+		style.Justify(style.SpaceBetween),
+		style.Background(bg),
+		style.BorderWidth(0, 0, 1, 0),
+		style.BorderColor(border),
+	)
+	if props.Label != "" {
+		row = row.Label(props.Label)
+	}
+	return row.Children(func() {
+		myui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(8), style.Align(style.Center)).Children(func() {
+			StatusDot(7, dotColor)
+			Icon("call", 13, p.Ink)
+			if props.Title != "" {
+				Ellipsis(props.Title, RoleBody, p, style.MinWidth(0))
+			}
+			if props.PhaseTag != "" {
+				Tag(props.PhaseTag, TagToneInfo, p)
+			}
+			if props.WarningTag != "" {
+				Tag(props.WarningTag, TagToneWait, p)
+			}
+			if props.Subtitle != "" {
+				Ellipsis(props.Subtitle, RoleMuted, p, style.MinWidth(0))
+			}
+		})
+		if props.Actions != nil {
+			myui.Row().Style(style.Gap(6), style.Align(style.Center), style.NoShrink(true)).Children(props.Actions)
+		}
+	})
 }
 
 // PickLocale returns zhVal when zh is true, otherwise enVal.

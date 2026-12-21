@@ -7,6 +7,7 @@ import (
 	"time"
 	"unicode"
 
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/internal/core"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
@@ -262,12 +263,8 @@ func UnifiedShortMoment(at, now int64, loc *time.Location) string {
 		return ""
 	}
 	l := uaLoc(loc)
-	diff := now - at
-	switch {
-	case diff < 60_000:
-		return locales.DashboardJustNow()
-	case diff < 3_600_000:
-		return locales.DashboardDmAgo(int(diff / 60_000))
+	if now-at < 3_600_000 {
+		return design.RelativeAgo(at, now)
 	}
 	d, n := time.UnixMilli(at).In(l), time.UnixMilli(now).In(l)
 	if d.Year() == n.Year() && d.YearDay() == n.YearDay() {

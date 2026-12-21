@@ -118,9 +118,7 @@ func Preview(p design.Palette, props PreviewProps) {
 					Label("pele-svg-view").
 					Style(style.Width(style.Percent(100)), style.Padding(8)).
 					Children(func() {
-						if parsed, err := myui.ParseSVG([]byte(st.SVG)); err == nil && parsed != nil {
-							myui.Image(parsed).Style(style.Width(w), style.Height(h))
-						}
+						design.MermaidCanvas(st.res, w, h)
 					})
 			})
 		})

@@ -5,6 +5,57 @@ import (
 	myui "github.com/egoist/mygo/ui"
 )
 
+// TableColumn describes a column header and alignment for static DataTable.
+type TableColumn struct {
+	Label string
+	Align style.Alignment
+}
+
+func tableFrameAttrs(p Palette, extra ...style.Attr) []style.Attr {
+	attrs := make([]style.Attr, 0, 5+len(extra))
+	attrs = append(attrs,
+		style.Background(p.Page),
+		style.BorderWidth(1),
+		style.BorderColor(p.Line),
+		style.Radius(DefaultRadii.MD),
+	)
+	return append(attrs, extra...)
+}
+
+// DataTable renders a compact bordered static table with header row, dividers, and zebra-striped rows.
+func DataTable(columns []TableColumn, rows [][]string, p Palette) myui.Element {
+	return myui.Column().Style(tableFrameAttrs(p, style.Overflow(style.Clip))...).Children(func() {
+		if len(columns) > 0 {
+			myui.Row().Style(style.Background(p.Side), style.PaddingX(8), style.PaddingY(6), style.Gap(8)).Children(func() {
+				for _, col := range columns {
+					Text(col.Label, RoleMuted, p,
+						style.Grow(1),
+						style.TextAlign(col.Align),
+						style.FontWeight(FontWeightMedium),
+						style.TextColor(p.Ink),
+					)
+				}
+			})
+		}
+		for rIdx, row := range rows {
+			Divider(p)
+			rowAttrs := []style.Attr{style.PaddingX(8), style.PaddingY(5), style.Gap(8)}
+			if rIdx%2 == 1 {
+				rowAttrs = append(rowAttrs, style.Background(p.Hover))
+			}
+			myui.Row().Style(rowAttrs...).Children(func() {
+				for cIdx, cell := range row {
+					align := style.Start
+					if cIdx < len(columns) {
+						align = columns[cIdx].Align
+					}
+					Text(cell, RoleBody, p, style.Grow(1), style.TextAlign(align))
+				}
+			})
+		}
+	})
+}
+
 // DataTableOptions configures a VibeValley-styled virtualized data table.
 type DataTableOptions[T any, K comparable] struct {
 	Items       []T
@@ -23,16 +74,12 @@ func VirtualDataTable[T any, K comparable](p Palette, opts DataTableOptions[T, K
 		if msg == "" {
 			msg = "No rows"
 		}
-		return myui.Column().Style(
+		return myui.Column().Style(tableFrameAttrs(p,
 			style.Grow(1),
-			style.Background(p.Page),
-			style.BorderWidth(1),
-			style.BorderColor(p.Line),
-			style.Radius(DefaultRadii.MD),
 			style.Padding(24),
 			style.Align(style.Center),
 			style.Justify(style.Center),
-		).Children(func() {
+		)...).Children(func() {
 			Text(msg, RoleMuted, p, style.TextColor(p.Faint))
 		})
 	}
@@ -47,15 +94,11 @@ func VirtualDataTable[T any, K comparable](p Palette, opts DataTableOptions[T, K
 	if opts.ScrollState != nil {
 		el.Element.TrackScroll(opts.ScrollState)
 	}
-	return el.Style(
+	return el.Style(tableFrameAttrs(p,
 		style.Grow(1),
 		style.MinHeight(0),
 		style.MinWidth(0),
-		style.Background(p.Page),
-		style.BorderWidth(1),
-		style.BorderColor(p.Line),
-		style.Radius(DefaultRadii.MD),
-	).Element
+	)...).Element
 }
 
 // TreeItemNode represents one node in a virtualized/collapsible tree view.

@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"vibevalley.dev/vibevalley/gui/design"
 )
 
 // CleanReadOutput strips common line-number prefixes and header notices from read_file outputs.
@@ -174,10 +176,10 @@ func parseWebSourcesFromOutput(output, fallbackURL string) []WebSourceItem {
 			title = dom
 		}
 		out = append(out, WebSourceItem{
-			Title:   TruncateRunes(title, 72),
+			Title:   design.TruncateRunes(title, 72),
 			URL:     rawURL,
 			Domain:  dom,
-			Snippet: TruncateRunes(strings.TrimSpace(snippet), 140),
+			Snippet: design.TruncateRunes(strings.TrimSpace(snippet), 140),
 		})
 	}
 	trimmed := strings.TrimSpace(output)

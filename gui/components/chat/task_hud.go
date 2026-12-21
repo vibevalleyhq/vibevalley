@@ -388,7 +388,7 @@ func renderTaskHudBody(p design.Palette, props AgentTaskListProps) {
 							Children(func() {
 								design.StatusDot(5.5, hudIssueColor(cur.Status, p))
 								myui.Textf("#%d", cur.Number).Style(design.FontMono(), style.FontSize(10.5), style.FontWeight(design.FontWeightMedium), style.TextColor(p.Ink), style.SingleLine(true))
-								design.Text(TruncateRunes(cur.Title, 24), design.RoleCaption, p, style.TextColor(p.Muted), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
+								design.Text(design.TruncateRunes(cur.Title, 24), design.RoleCaption, p, style.TextColor(p.Muted), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
 								if cur.HasPR {
 									design.Tag("PR", design.TagToneNeutral, p)
 								}
@@ -486,7 +486,7 @@ func renderTaskHudBody(p design.Palette, props AgentTaskListProps) {
 								}
 								design.StatusDot(5.5, dot)
 							}
-							design.Text(TruncateRunes(cur.Title, 26), design.RoleCaption, p, style.TextColor(p.Ink), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
+							design.Text(design.TruncateRunes(cur.Title, 26), design.RoleCaption, p, style.TextColor(p.Ink), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
 							if cur.StepCount > 0 {
 								myui.Textf("%d", cur.StepCount).Style(design.FontMono(), style.FontSize(10), style.TextColor(p.Faint), style.SingleLine(true))
 							}
@@ -547,7 +547,7 @@ func renderTaskHudBody(p design.Palette, props AgentTaskListProps) {
 							}).
 							Children(func() {
 								design.Icon(iconName, 11, p.Muted)
-								myui.Text(TruncateRunes(filepath.Base(cur.Path), 22)).Style(style.Grow(1), style.MinWidth(0), design.FontMono(), style.FontSize(10.5), style.TextColor(p.Ink), style.SingleLine(true))
+								myui.Text(design.TruncateRunes(filepath.Base(cur.Path), 22)).Style(style.Grow(1), style.MinWidth(0), design.FontMono(), style.FontSize(10.5), style.TextColor(p.Ink), style.SingleLine(true))
 								if cur.Added > 0 || cur.Removed > 0 {
 									myui.Row().Style(style.Gap(4), style.NoShrink(true)).Children(func() {
 										if cur.Added > 0 {

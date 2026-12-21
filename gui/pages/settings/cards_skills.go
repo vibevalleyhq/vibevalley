@@ -221,11 +221,14 @@ func vmsSkillHeader(p design.Palette, props SkillsCatalogPanelProps, s SkillItem
 				}
 			})
 			design.Tag(skillSourceLabel(zh, s.Source), design.TagToneNeutral, p).Label("skill-source")
-			design.ToggleSwitch(s.Enabled, tr(zh, "Enable skill", "启用技能"), func() {
-				if props.OnToggle != nil {
-					props.OnToggle(s.ID, !s.Enabled)
-				}
-			}, p).Label("skill-enable")
+			enabledSig := myui.NewSignal(s.Enabled)
+			design.Switch(enabledSig, tr(zh, "Enable skill", "启用技能"), p).
+				Label("skill-enable").
+				OnChange(func() {
+					if props.OnToggle != nil {
+						props.OnToggle(s.ID, enabledSig.Peek())
+					}
+				})
 		})
 }
 

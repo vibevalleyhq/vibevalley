@@ -350,7 +350,8 @@ func TestTextHelpers(t *testing.T) {
 	if bizt.ResolveTargetPath("x.go", "") != "x.go" {
 		t.Fatalf("no cwd leaves path alone")
 	}
-	if bizt.AgoText(10_000, 9_000) != "just now" || bizt.AgoText(130_000, 10_000) != "2m ago" || bizt.AgoText(7_300_000, 100_000) != "2h ago" {
-		t.Fatalf("AgoText wrong")
+	opts := design.RelativeTimeOptions{IncludeSeconds: true}
+	if design.FormatRelativeTime(9_000, 10_000, opts) != "just now" || design.FormatRelativeTime(10_000, 130_000, opts) != "2m ago" || design.FormatRelativeTime(100_000, 7_300_000, opts) != "2h ago" {
+		t.Fatalf("FormatRelativeTime wrong")
 	}
 }

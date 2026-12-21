@@ -342,45 +342,45 @@ func Select(selected *myui.Signal[string], open *myui.Signal[bool], options []Se
 
 	parts.Popup(func(panel myui.Element) {
 		panel.Style(
-			style.Padding(4),
-			style.Gap(2),
-			style.MaxHeight(260), style.Overflow(style.Scroll),
 			style.Radius(DefaultRadii.LG),
 			style.Background(p.Elevated),
 			style.BorderWidth(1),
 			style.BorderColor(p.LineStrong),
 			style.Shadow(style.BoxShadow{X: 0, Y: 8, Blur: 24, Color: p.Float}),
+			style.Overflow(style.Clip),
 		)
-		for _, opt := range options {
-			o := opt
-			lbl := o.Label
-			if lbl == "" {
-				lbl = o.Value
-			}
-			parts.Item(o.Value).Label(lbl).BaseStyle(
-				buiSelectItemBase,
-				style.Hover(style.Background(p.Hover)),
-				style.Focused(style.Background(p.Selected)),
-				style.Checked(style.Background(p.Selected)),
-			).Children(func() {
-				if o.Icon != "" {
-					Icon(o.Icon, IconSizeSM, p.Muted)
+		ScrollContainer(p, func() {
+			for _, opt := range options {
+				o := opt
+				lbl := o.Label
+				if lbl == "" {
+					lbl = o.Value
 				}
-				myui.Text(lbl).Style(
-					style.Grow(1),
-					style.MinWidth(0),
-					style.Font(DefaultTypography.Sans),
-					style.FontSize(DefaultTypography.SizeSM.Size),
-					style.TextColor(p.Ink),
-					style.SingleLine(true),
-				)
-				myui.Box().Style(style.Width(14), style.Height(14), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
-					myui.Show(func() bool { return isSel.Is(o.Value) }, func() {
-						Icon("check", IconSizeXS, p.Accent)
+				parts.Item(o.Value).Label(lbl).BaseStyle(
+					buiSelectItemBase,
+					style.Hover(style.Background(p.Hover)),
+					style.Focused(style.Background(p.Selected)),
+					style.Checked(style.Background(p.Selected)),
+				).Children(func() {
+					if o.Icon != "" {
+						Icon(o.Icon, IconSizeSM, p.Muted)
+					}
+					myui.Text(lbl).Style(
+						style.Grow(1),
+						style.MinWidth(0),
+						style.Font(DefaultTypography.Sans),
+						style.FontSize(DefaultTypography.SizeSM.Size),
+						style.TextColor(p.Ink),
+						style.SingleLine(true),
+					)
+					myui.Box().Style(style.Width(14), style.Height(14), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+						myui.Show(func() bool { return isSel.Is(o.Value) }, func() {
+							Icon("check", IconSizeXS, p.Accent)
+						})
 					})
 				})
-			})
-		}
+			}
+		}).Style(style.Grow(0), style.MaxHeight(260), style.Padding(4), style.Gap(2))
 	}, myui.Placement{Side: myui.SideBottom, Offset: 4, MatchWidth: true})
 
 	return trigger

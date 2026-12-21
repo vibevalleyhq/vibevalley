@@ -104,11 +104,11 @@ func OwnerPicker(p design.Palette, props OwnerPickerProps) {
 							AutoFocus().Label("owner-search-input").
 							Style(style.Width(style.Percent(100)))
 					}
-					myui.Dynamic(func() {
-						q := strings.ToLower(strings.TrimSpace(query.Get()))
-						matches := 0
-						unassignedActive := props.Current == nil || props.Current.Id == ""
-						myui.Column().Style(style.Width(style.Percent(100)), style.MaxHeight(292), style.Overflow(style.Scroll), style.Gap(2)).Children(func() {
+					design.ScrollContainer(p, func() {
+						myui.Dynamic(func() {
+							q := strings.ToLower(strings.TrimSpace(query.Get()))
+							matches := 0
+							unassignedActive := props.Current == nil || props.Current.Id == ""
 							if q == "" || strings.Contains(strings.ToLower(locales.DashboardUnassigned()), q) {
 								matches++
 								ownerPopoverRow(p, "owner-option-none", locales.DashboardUnassigned(), "", "", false, false, unassignedActive, func() {
@@ -142,7 +142,7 @@ func OwnerPicker(p design.Palette, props OwnerPickerProps) {
 								design.Text(locales.BoardNoOwners(), design.RoleMuted, p, style.Padding(8)).Label("owner-empty")
 							}
 						})
-					})
+					}).Style(style.Grow(0), style.Width(style.Percent(100)), style.MaxHeight(292), style.Gap(2))
 				})
 			}, p)
 		},

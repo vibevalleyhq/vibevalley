@@ -316,7 +316,7 @@ func renderNotesMediaView(p design.Palette, s *state.App, st *Page, entry noteEn
 									if rec.failed || rec.player != nil && rec.player.Err() != nil {
 										label = locales.NotesVideoInvalid()
 									}
-									design.Text(nfTruncateRunes(label, 30), design.RoleCaption, p, style.TextColor(p.Muted))
+									design.Text(design.TruncateRunes(label, 30), design.RoleCaption, p, style.TextColor(p.Muted))
 								})
 							})
 						})

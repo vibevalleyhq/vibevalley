@@ -163,11 +163,11 @@ func SourcePane(p design.Palette, props SourcePaneProps) {
 			preview := myui.NewSignal(false)
 			SourceFileToolbar(p, markdown, preview)
 			myui.Show(preview.Get, func() {
-				myui.ScrollView().Label("projects-markdown-reader").Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0), style.Padding(14)).Children(func() {
+				design.ScrollContainer(p, func() {
 					if props.RenderMarkdown != nil {
 						props.RenderMarkdown(props.Content)
 					}
-				})
+				}).Label("projects-markdown-reader").Style(style.Width(style.Fill), style.Padding(14))
 			}, func() {
 				design.CodeBlock(p, design.CodeBlockOptions{
 					Title:           props.FilePath,

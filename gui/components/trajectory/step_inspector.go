@@ -221,11 +221,7 @@ func StepInspector(p design.Palette, props StepInspectorProps) {
 			}
 		})
 
-		bodySV := myui.ScrollView().Label("trajectory-inspector-body")
-		if props.ScrollState != nil {
-			bodySV = bodySV.TrackScroll(props.ScrollState)
-		}
-		bodySV.Style(style.Grow(1), style.MinHeight(0), style.Padding(12), style.Gap(10)).Children(func() {
+		bodySV := design.ScrollContainer(p, func() {
 			myui.Show(func() bool { return effective() == InspectorSummary }, func() {
 				inspectorSummaryBody(p, cp, props, status, primary, payload, result, badge.Label)
 			})
@@ -247,7 +243,10 @@ func StepInspector(p design.Palette, props StepInspectorProps) {
 					label("Nothing to show", 11, 400, p.Muted)
 				}
 			})
-		})
+		}).Label("trajectory-inspector-body").Style(style.Padding(12), style.Gap(10))
+		if props.ScrollState != nil {
+			bodySV.TrackScroll(props.ScrollState)
+		}
 	})
 }
 

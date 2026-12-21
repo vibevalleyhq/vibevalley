@@ -205,7 +205,7 @@ func renderBrokenImagePlaceholderCard(p design.Palette, s *state.App, st *Page, 
 					sub = caption + " · " + reason
 				}
 				design.Text(sub, design.RoleCaption, p, style.TextColor(p.Muted))
-				design.Text(nfTruncateRunes(pathDisp, 56), design.RoleCode, p, style.TextColor(p.Faint), style.SingleLine(true))
+				design.Text(design.TruncateRunes(pathDisp, 56), design.RoleCode, p, style.TextColor(p.Faint), style.SingleLine(true))
 			})
 		})
 		myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
@@ -407,7 +407,7 @@ func renderNotesBacklinksPopoverItems(p design.Palette, s *state.App, st *Page, 
 			} else if cur.Number > 0 {
 				pfx = fmt.Sprintf("#%d ", cur.Number)
 			}
-			design.ActionButtonWithIcon(ic, pfx+nfTruncateRunes(cur.Title, 28), design.ButtonGhost, p).
+			design.ActionButtonWithIcon(ic, pfx+design.TruncateRunes(cur.Title, 28), design.ButtonGhost, p).
 				Label(fmt.Sprintf("notes-backlink-item-%d", i)).
 				Style(style.Width(style.Percent(100)), style.Justify(style.Start)).
 				OnClick(func() {
