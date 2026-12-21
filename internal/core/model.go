@@ -433,6 +433,7 @@ func cloneSession(s protocol.Session) protocol.Session {
 		cp.Telemetry = &tel
 	}
 	cp.Machine = clonePtr(s.Machine)
+	cp.Archived = clonePtr(s.Archived)
 	return cp
 }
 

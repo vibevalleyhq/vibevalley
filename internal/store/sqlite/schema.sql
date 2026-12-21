@@ -280,7 +280,8 @@ CREATE TABLE IF NOT EXISTS session (
     owner_id TEXT,
     user_questions BOOLEAN,
     permission_mode TEXT CHECK (permission_mode IS NULL OR permission_mode IN ('ask', 'acceptEdits', 'bypass', 'plan')),
-    crew_state TEXT
+    crew_state TEXT,
+    archived_at INTEGER
 );
 CREATE INDEX IF NOT EXISTS session_departed_hired_id ON session (departed, hired_at, id);
 CREATE INDEX IF NOT EXISTS session_owner ON session (owner_type, owner_id, departed, hired_at DESC);

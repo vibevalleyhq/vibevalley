@@ -99,7 +99,7 @@ func TestFreshMigrationsMatchCanonicalSchemaAndManifest(t *testing.T) {
 		gotVersions = append(gotVersions, v)
 	}
 	_ = verRows.Close()
-	wantVersions := []string{"0001_init", "0002_drop_channel_agent_binding", "0003_vivian_agent_profile"}
+	wantVersions := []string{"0001_init", "0002_drop_channel_agent_binding", "0003_vivian_agent_profile", "0004_session_archive"}
 	if !slices.Equal(gotVersions, wantVersions) {
 		t.Fatalf("schema_migrations versions = %v, want %v", gotVersions, wantVersions)
 	}
@@ -125,6 +125,7 @@ func TestFreshMigrationsMatchCanonicalSchemaAndManifest(t *testing.T) {
 				manifestColumn{Name: "user_questions"},
 				manifestColumn{Name: "permission_mode"},
 				manifestColumn{Name: "crew_state"},
+				manifestColumn{Name: "archived_at"},
 			)
 		}
 		if len(gotCols) != len(mt.Columns) {
@@ -141,8 +142,8 @@ func TestFreshMigrationsMatchCanonicalSchemaAndManifest(t *testing.T) {
 			}
 		}
 	}
-	if totalCols != manifest.TotalColumns+2 {
-		t.Errorf("total column count mismatch: got=%d expected=%d", totalCols, manifest.TotalColumns+2)
+	if totalCols != manifest.TotalColumns+3 {
+		t.Errorf("total column count mismatch: got=%d expected=%d", totalCols, manifest.TotalColumns+3)
 	}
 
 	// Verify every named index exists in migrated DB.
@@ -363,6 +364,7 @@ func TestLegacySeaQLHandoffAndVacuumBackupRotation(t *testing.T) {
 			resident_session_id TEXT,
 			updated_at INTEGER NOT NULL
 		);
+		ALTER TABLE session DROP COLUMN archived_at;
 		INSERT INTO channel (id, type, is_default, created_at, name) VALUES ('general', 'channel', 1, 100, 'general');
 		DROP TABLE schema_migrations;
 		CREATE TABLE seaql_server_migrations (version TEXT NOT NULL PRIMARY KEY, applied_at BIGINT NOT NULL);
@@ -403,7 +405,7 @@ func TestLegacySeaQLHandoffAndVacuumBackupRotation(t *testing.T) {
 		gotVersions = append(gotVersions, v)
 	}
 	_ = verRows.Close()
-	wantVersions := []string{"0001_init", "0002_drop_channel_agent_binding", "0003_vivian_agent_profile"}
+	wantVersions := []string{"0001_init", "0002_drop_channel_agent_binding", "0003_vivian_agent_profile", "0004_session_archive"}
 	if !slices.Equal(gotVersions, wantVersions) {
 		t.Fatalf("expected %v in schema_migrations, got %v", wantVersions, gotVersions)
 	}

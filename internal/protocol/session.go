@@ -495,6 +495,7 @@ type Session struct {
 	Telemetry       *SessionTelemetry `json:"telemetry,omitempty"`
 	Machine         *string           `json:"machine,omitempty"`
 	Phase           Phase             `json:"phase"`
+	Archived        *int64            `json:"archived,omitempty"`
 }
 
 func (s Session) MarshalJSON() ([]byte, error) {
@@ -532,6 +533,7 @@ type SessionView struct {
 	Repositories    []string          `json:"repositories,omitempty"`
 	Orchestrator    bool              `json:"orchestrator,omitempty"`
 	FreeUser        bool              `json:"freeUser,omitempty"`
+	Archived        *int64            `json:"archived,omitempty"`
 }
 
 func (s SessionView) MarshalJSON() ([]byte, error) {

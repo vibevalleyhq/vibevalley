@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	"vibevalley.dev/vibevalley/gui/host/platform"
@@ -300,6 +301,7 @@ func (pg *Page) syncReposFromBridgeLocked(s *shell.Shell) *pendingDiffLoad {
 	}
 	pg.SyncedRepoKeys = key
 
+	reconcileArchivedBridgeSessionsLocked(pg, sessions)
 	idx := indexRepoEntries(pg.Repos)
 	projectBridgeProjectsLocked(pg, projects, sessions, &idx)
 	recordAndPruneClosedBridgeSessionsLocked(pg, sessions)
@@ -344,6 +346,10 @@ func buildBridgeReposSyncKey(projects []protocol.Project, sessions []protocol.Se
 		b.WriteByte('\x1f')
 		if sess.Cwd != nil {
 			b.WriteString(*sess.Cwd)
+		}
+		b.WriteByte('\x1f')
+		if sess.Archived != nil {
+			b.WriteString(strconv.FormatInt(*sess.Archived, 10))
 		}
 		b.WriteByte(',')
 	}
@@ -421,6 +427,34 @@ func matchRepoEntryForProject(proj protocol.Project, byName map[string]*RepoEntr
 	return nil
 }
 
+func (pg *Page) isSessionArchivedLocked(sess protocol.SessionView) bool {
+	if pg.optimisticArchived != nil {
+		if want, ok := pg.optimisticArchived[string(sess.Id)]; ok {
+			return want
+		}
+	}
+	return sess.Archived != nil
+}
+
+func reconcileArchivedBridgeSessionsLocked(pg *Page, sessions []protocol.SessionView) {
+	if len(pg.optimisticArchived) == 0 && pg.viewingArchivedSessionID == "" {
+		return
+	}
+	for _, sess := range sessions {
+		sid := string(sess.Id)
+		if sid == "" {
+			continue
+		}
+		isArchived := sess.Archived != nil
+		if want, ok := pg.optimisticArchived[sid]; ok && want == isArchived {
+			delete(pg.optimisticArchived, sid)
+		}
+		if pg.viewingArchivedSessionID == sid && !isArchived {
+			pg.viewingArchivedSessionID = ""
+		}
+	}
+}
+
 func recordAndPruneClosedBridgeSessionsLocked(pg *Page, sessions []protocol.SessionView) {
 	if pg.knownBridgeSessions == nil {
 		pg.knownBridgeSessions = make(map[string]bool)
@@ -432,11 +466,11 @@ func recordAndPruneClosedBridgeSessionsLocked(pg *Page, sessions []protocol.Sess
 			continue
 		}
 		pg.knownBridgeSessions[sid] = true
-		if sess.Phase.Tag != protocol.PhaseKindClosed {
+		if sess.Phase.Tag != protocol.PhaseKindClosed && (!pg.isSessionArchivedLocked(sess) || sid == pg.viewingArchivedSessionID) {
 			liveIDs[sid] = true
 		}
 	}
-	// Prune sessions closed on the backend so they do not linger in workspace tabs or SessionUI.
+	// Prune sessions closed or archived on the backend so they do not linger in active workspace tabs.
 	for _, r := range pg.Repos {
 		pruneClosedRepoSessionsLocked(pg, r, liveIDs)
 	}
@@ -475,7 +509,7 @@ func mergeBridgeSessionsLocked(pg *Page, sessions []protocol.SessionView, idx *r
 }
 
 func mergeOneBridgeSessionLocked(pg *Page, sess protocol.SessionView, allSessions []protocol.SessionView, idx *repoEntryIndex) bool {
-	if sess.Phase.Tag == protocol.PhaseKindClosed {
+	if sess.Phase.Tag == protocol.PhaseKindClosed || (pg.isSessionArchivedLocked(sess) && string(sess.Id) != pg.viewingArchivedSessionID) {
 		return false
 	}
 	if sess.ProjectId != nil && *sess.ProjectId != "" {
@@ -524,7 +558,7 @@ func BuildLogicalProjectEntry(proj protocol.Project, sessions []protocol.Session
 		Layout:       workspace.NewLayout(),
 	}
 	for _, sess := range sessions {
-		if sess.Phase.Tag == protocol.PhaseKindClosed {
+		if sess.Phase.Tag == protocol.PhaseKindClosed || sess.Archived != nil {
 			continue
 		}
 		if sess.ProjectId != nil && *sess.ProjectId == proj.Id {
@@ -630,6 +664,9 @@ func (pg *Page) applySavedLayoutLocked(entry *RepoEntry, sessions []protocol.Ses
 	}
 	entry.Layout = savedL.Clone()
 	for _, sess := range sessions {
+		if sess.Archived != nil {
+			continue
+		}
 		if sess.Cwd != nil && filepath.Clean(strings.TrimSpace(*sess.Cwd)) == entry.Path {
 			attachSessionToRepoLayout(entry, sess)
 		}
@@ -702,7 +739,7 @@ func BuildRepoEntry(name, repoPath string, branchHint *string, sessions []protoc
 
 	layout := workspace.NewLayout()
 	for _, sess := range sessions {
-		if sess.Phase.Tag == protocol.PhaseKindClosed {
+		if sess.Phase.Tag == protocol.PhaseKindClosed || sess.Archived != nil {
 			continue
 		}
 		if sess.Cwd != nil && filepath.Clean(strings.TrimSpace(*sess.Cwd)) == clean {

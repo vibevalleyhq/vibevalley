@@ -45,6 +45,7 @@ func openTestAgentService(t *testing.T) (*Service, *store.Service, kitcore.Clock
 		Version:     "0.9.0-test",
 		Tasks:       tasks,
 		Feed:        stateFeed,
+		SyncSlices:  func(_ context.Context, mask protocol.SliceMask) { stateFeed.MarkDirty(mask) },
 		FakeRuntime: servertest.NewFakeRuntime("deterministic assistant reply 1", "deterministic assistant reply 2"),
 	})
 	return svc, sqlSvc, clk, stateFeed, home

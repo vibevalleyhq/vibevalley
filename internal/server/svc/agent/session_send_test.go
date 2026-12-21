@@ -7,6 +7,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"vibevalley.dev/vibevalley/internal/core"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
@@ -115,5 +116,73 @@ func TestSessionOpenWorkspaceAlwaysMintsInternalSessionID(t *testing.T) {
 	})
 	if apiErr != nil || resumed.Id != ws.Id {
 		t.Fatalf("expected existing internal session %q to reopen cleanly, got id=%q err=%v", ws.Id, resumed.Id, apiErr)
+	}
+}
+
+func TestSessionArchiveSetAndAutoUnarchiveOnSend(t *testing.T) {
+	ctx := context.Background()
+	svc, db, _, stateFeed, _ := openTestAgentService(t)
+
+	cwd := t.TempDir()
+	ws, apiErr := svc.SessionOpenWorkspace(ctx, protocol.SessionOpenWorkspaceInput{Cwd: &cwd})
+	if apiErr != nil {
+		t.Fatalf("SessionOpenWorkspace: %v", apiErr)
+	}
+	if apiErr := svc.SessionSend(ctx, protocol.SessionSendInput{Id: ws.Id, Text: "initial hello"}); apiErr != nil {
+		t.Fatalf("initial SessionSend: %v", apiErr)
+	}
+
+	// Archive: sets Archived timestamp, preserves history, keeps session non-departed, dirties Sessions slice.
+	stateFeed.TakeDirty()
+	if apiErr := svc.SessionArchiveSet(ctx, protocol.OnSet{Id: ws.Id, On: true}); apiErr != nil {
+		t.Fatalf("SessionArchiveSet(true): %v", apiErr)
+	}
+	if !stateFeed.TakeDirty().Contains(protocol.SliceKindSessions) {
+		t.Fatalf("expected SessionArchiveSet(true) to invalidate Sessions slice")
+	}
+	archived, apiErr := svc.SessionGet(ctx, ws.Id)
+	if apiErr != nil {
+		t.Fatalf("SessionGet after archive: %v", apiErr)
+	}
+	if archived.Archived == nil || *archived.Archived <= 0 {
+		t.Fatalf("expected non-zero Archived timestamp, got %+v", archived.Archived)
+	}
+	view := core.ProjectLiveSessionView(archived)
+	if view.Archived == nil || *view.Archived != *archived.Archived {
+		t.Fatalf("expected SessionView.Archived projected, got %+v", view.Archived)
+	}
+	events, err := db.Session.ListEventsTail(ctx, ws.Id, "", 50)
+	if err != nil || len(events) == 0 {
+		t.Fatalf("expected archived session history preserved, got len=%d err=%v", len(events), err)
+	}
+
+	// Unarchive explicitly: clears Archived timestamp.
+	stateFeed.TakeDirty()
+	if apiErr := svc.SessionArchiveSet(ctx, protocol.OnSet{Id: ws.Id, On: false}); apiErr != nil {
+		t.Fatalf("SessionArchiveSet(false): %v", apiErr)
+	}
+	if !stateFeed.TakeDirty().Contains(protocol.SliceKindSessions) {
+		t.Fatalf("expected SessionArchiveSet(false) to invalidate Sessions slice")
+	}
+	unarchived, apiErr := svc.SessionGet(ctx, ws.Id)
+	if apiErr != nil || unarchived.Archived != nil {
+		t.Fatalf("expected Archived cleared after unarchive, got %+v err=%v", unarchived.Archived, apiErr)
+	}
+
+	// Re-archive, then send a message: SessionSend must auto-unarchive.
+	if apiErr := svc.SessionArchiveSet(ctx, protocol.OnSet{Id: ws.Id, On: true}); apiErr != nil {
+		t.Fatalf("re-archive: %v", apiErr)
+	}
+	if apiErr := svc.SessionSend(ctx, protocol.SessionSendInput{Id: ws.Id, Text: "wake up"}); apiErr != nil {
+		t.Fatalf("SessionSend on archived session: %v", apiErr)
+	}
+	reopened, apiErr := svc.SessionGet(ctx, ws.Id)
+	if apiErr != nil || reopened.Archived != nil {
+		t.Fatalf("expected SessionSend to auto-unarchive session, got archived=%+v err=%v", reopened.Archived, apiErr)
+	}
+
+	// Unknown session returns BizCodeSessionNotFound.
+	if apiErr := svc.SessionArchiveSet(ctx, protocol.OnSet{Id: "sess_missing", On: true}); apiErr == nil || apiErr.BizCode != protocol.BizCodeSessionNotFound {
+		t.Fatalf("expected BizCodeSessionNotFound for missing session, got %+v", apiErr)
 	}
 }
