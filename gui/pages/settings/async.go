@@ -148,9 +148,9 @@ func (pg *Page) newInstalledFontsAsync() *myui.Async[[]string] {
 func (pg *Page) applyLoadedProviderStatus(s *state.App, ps protocol.ProviderStatus) {
 	if ps.Revision != 0 || len(ps.Providers) > 0 {
 		pg.applyProviderStatus(&ps, false)
-	}
-	if s != nil {
-		s.Bump()
+		if s != nil {
+			s.Bump()
+		}
 	}
 }
 

@@ -171,7 +171,10 @@ func TestIntegrationSSELastEventIDReplayAndLiveDelta(t *testing.T) {
 	defer resp.Body.Close()
 
 	// Trigger a live issue mutation so a second SSE frame is pushed.
+	mutDone := make(chan struct{})
+	defer func() { <-mutDone }()
 	go func() {
+		defer close(mutDone)
 		time.Sleep(40 * time.Millisecond)
 		_, _ = gateway.InvokeTyped[protocol.IssueRequest, protocol.AppliedIssue](
 			context.Background(), app.InProc(), "issue.create", protocol.IssueRequest{Title: "Live SSE Issue"},
