@@ -8,14 +8,6 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
-func inboxOfState(state *protocol.SpaceState) []protocol.InboxItem {
-	var userMentions []protocol.UserMention
-	if state.Chat != nil {
-		userMentions = state.Chat.UserMentions
-	}
-	return InboxItems(state.Issues, state.Sessions, state.Crons, userMentions, state.RuntimeInboxItems)
-}
-
 // InboxItems computes the sorted inbox items (newest first, stable order for ties).
 func InboxItems(
 	issues []protocol.Issue,

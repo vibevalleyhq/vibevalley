@@ -130,7 +130,7 @@ func TestSessionStreamWriterProjectsToolActivity(t *testing.T) {
 		if apiErr != nil {
 			t.Fatal(apiErr)
 		}
-		phase := core.ProjectLiveSessionView(s).Phase
+		phase := core.ProjectSessionView(s).Phase
 		if phase.Working == nil || phase.Working.Doing.Action != tc.action.SessionAction() || phase.Working.Doing.Label != tc.name {
 			t.Fatalf("%s: got phase %s %+v, want %s", tc.name, phase.Tag, phase.Working, tc.action)
 		}

@@ -91,37 +91,6 @@ func (l *NoticeLevel) UnmarshalJSON(data []byte) error {
 	return unmarshalWireEnum(data, "NoticeLevel", ParseNoticeLevel, l)
 }
 
-type SpaceState struct {
-	Call              CallState               `json:"call"`
-	CallReason        string                  `json:"callReason"`
-	Media             *[]MediaJob             `json:"media,omitempty"`
-	Chat              *Chat                   `json:"chat,omitempty"`
-	Commits           *CommitCount            `json:"commits,omitempty"`
-	Progress          *Progress               `json:"progress,omitempty"`
-	Issues            []Issue                 `json:"issues"`
-	Connectors        []ConnectorStatus       `json:"connectors"`
-	Machines          []Machine               `json:"machines"`
-	Sessions          []Session               `json:"sessions"`
-	Crons             []Cron                  `json:"crons"`
-	Plays             *map[string]SessionPlay `json:"plays,omitempty"`
-	RuntimeInboxItems []InboxItem             `json:"runtimeInboxItems,omitempty"`
-}
-
-func (s SpaceState) MarshalJSON() ([]byte, error) {
-	type alias SpaceState
-	cp := alias(s)
-	cp.Issues = NonNilSlice(cp.Issues)
-	cp.Connectors = NonNilSlice(cp.Connectors)
-	cp.Machines = NonNilSlice(cp.Machines)
-	cp.Sessions = NonNilSlice(cp.Sessions)
-	cp.Crons = NonNilSlice(cp.Crons)
-	if cp.Plays != nil && *cp.Plays == nil {
-		empty := map[string]SessionPlay{}
-		cp.Plays = &empty
-	}
-	return json.Marshal(cp)
-}
-
 type BoardSlice struct {
 	Seq           int64                 `json:"seq"`
 	Issues        []Issue               `json:"issues"`

@@ -83,18 +83,18 @@ func (p *Projector) publishBoardAndSessions(ctx context.Context, board, sessions
 			return
 		}
 		dbCounts, _, countErr := p.env.SQL.Issue.CountByEffectiveStatus(ctx)
-		shared := core.PrepareSharedContextOwned(work.Issues, work.Sessions, nil)
+		shared := core.PrepareSharedContext(work.Issues, work.Sessions)
 		var channels []protocol.Channel
 		if p.svcs.channel != nil {
 			channels = p.svcs.channel.List(ctx)
 		}
 		now := p.env.NowMS()
-		slice := core.ProjectBoardSharedOwned(&shared, channels, nil, p.repoHealthInputs(ctx), &now, boardSeq)
+		slice := core.ProjectBoard(&shared, channels, nil, p.repoHealthInputs(ctx), &now, boardSeq)
 		if countErr == nil {
 			slice.TotalByStatus, slice.TotalIssues = mergeBoardStatusTotals(slice.Issues, dbCounts)
 		}
 		p.env.Feed.PublishBoard(slice)
-		rows = shared.OverlaidSessions
+		rows = shared.Sessions
 	} else {
 		var err error
 		rows, err = p.env.SQL.Session.All(ctx)
@@ -109,7 +109,7 @@ func (p *Projector) publishBoardAndSessions(ctx context.Context, board, sessions
 		}
 		p.env.Feed.PublishSessions(protocol.SessionsSlice{
 			Seq:      sessionsSeq,
-			Sessions: core.ProjectLiveSessionViews(rows),
+			Sessions: core.ProjectSessionViews(rows),
 			Machines: p.svcs.agent.MachineList(ctx),
 			Projects: projects,
 		})
@@ -124,7 +124,7 @@ func (p *Projector) publishFarm(ledgerChanged bool) {
 
 	f := p.env.Feed
 	var scene protocol.FarmView
-	game.ProjectLiveFarm(&scene, &f.Board().Load().Data, &f.Sessions().Load().Data)
+	game.ProjectFarm(&scene, &f.Board().Load().Data, &f.Sessions().Load().Data)
 	if !ledgerChanged {
 		prev := &f.Farm().Load().Data.View
 		if prev.OpenIssues == scene.OpenIssues && slices.Equal(prev.Workers, scene.Workers) &&
@@ -205,7 +205,7 @@ func (p *Projector) publishOps(ctx context.Context) {
 		views = make([]protocol.CronView, 0, len(items))
 		now := p.env.NowMS()
 		for _, it := range items {
-			views = append(views, cronView(it, now))
+			views = append(views, core.CronViewOf(it, now))
 		}
 	} else {
 		views = []protocol.CronView{}

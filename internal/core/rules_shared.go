@@ -9,7 +9,6 @@ import (
 	"unicode/utf16"
 	"unicode/utf8"
 
-	"vibevalley.dev/vibevalley/internal/game"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
@@ -307,15 +306,19 @@ func phaseWords(h protocol.Session, conflict *protocol.Conflict) string {
 	}
 }
 
-func FarmOf(h protocol.Session) string {
-	if r, ok := h.RepoName(); ok {
-		return r
-	}
-	return ""
-}
-
 func sessionIssuesMap(issues []protocol.Issue) map[string]*protocol.Issue {
-	return game.SessionIssuesMap(issues)
+	m := make(map[string]*protocol.Issue, len(issues))
+	for i := range issues {
+		iss := &issues[i]
+		for _, a := range iss.Assignments {
+			for _, exec := range a.Executions {
+				if _, exists := m[exec.Session]; !exists {
+					m[exec.Session] = iss
+				}
+			}
+		}
+	}
+	return m
 }
 
 func ExtractIssueNumberFromText(text string) (int64, bool) {
@@ -405,24 +408,6 @@ func leadingPositiveNumber(s string) (int64, bool) {
 		return 0, false
 	}
 	return n, true
-}
-
-func inferredUserSessionIssue(h protocol.Session, issuesByNumber map[int64]*protocol.Issue) *protocol.Issue {
-	if h.Controller != protocol.SessionControllerUser || len(issuesByNumber) == 0 {
-		return nil
-	}
-	if n, ok := ExtractIssueNumberFromText(h.Brief); ok {
-		return issuesByNumber[n]
-	}
-	if n, ok := ExtractIssueNumberFromText(h.Name); ok {
-		return issuesByNumber[n]
-	}
-	if h.Cwd != nil {
-		if n, ok := ExtractIssueNumberFromBranch(*h.Cwd); ok {
-			return issuesByNumber[n]
-		}
-	}
-	return nil
 }
 
 func ActorRoleOf(actor protocol.Actor) *protocol.AgentRole {

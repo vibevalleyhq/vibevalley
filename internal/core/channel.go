@@ -2,25 +2,17 @@ package core
 
 import (
 	"cmp"
-	"reflect"
 	"slices"
 	"strings"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
-// KeepChannels is the maximum number of channels retained in live SpaceState; the DB keeps all.
+// KeepChannels is the maximum number of channels retained in live CollabSlice; the DB keeps all.
 const KeepChannels = 100
 
 // feedRunMs is the maximum gap between messages by the same sender that share one header.
 const feedRunMs int64 = 5 * 60_000
-
-func emptyChat() protocol.Chat {
-	return protocol.Chat{
-		Channels:     []protocol.Channel{},
-		UserMentions: []protocol.UserMention{},
-	}
-}
 
 func trimChannelSlice(channels []protocol.Channel) []protocol.Channel {
 	if len(channels) <= KeepChannels {
@@ -71,90 +63,6 @@ func TrimChannels(chat protocol.Chat) protocol.Chat {
 		chat.UserMentions = []protocol.UserMention{}
 	}
 	return chat
-}
-
-func trimAndSortChannels(channels []protocol.Channel) []protocol.Channel {
-	channels = trimChannelSlice(channels)
-	slices.SortFunc(channels, func(a, b protocol.Channel) int {
-		return strings.Compare(a.Id, b.Id)
-	})
-	return channels
-}
-
-// WithUserMentions replaces state.Chat.UserMentions and reports whether it changed.
-func WithUserMentions(state *protocol.SpaceState, mentions []protocol.UserMention) bool {
-	if state == nil {
-		return false
-	}
-	if state.Chat != nil {
-		if len(state.Chat.UserMentions) == 0 && len(mentions) == 0 {
-			return false
-		}
-		if reflect.DeepEqual(state.Chat.UserMentions, mentions) {
-			return false
-		}
-	}
-	if state.Chat == nil {
-		empty := emptyChat()
-		state.Chat = &empty
-	}
-	cp := make([]protocol.UserMention, len(mentions))
-	copy(cp, mentions)
-	state.Chat.UserMentions = cp
-	return true
-}
-
-// WithMessage advances the channel's lastNumber in state when msg.Number is newer.
-// Returns true when the message is news (newer than lastNumber, or channel not in state).
-func WithMessage(state *protocol.SpaceState, msg protocol.ChatMessage, at int64) bool {
-	_ = at
-	if state == nil || state.Chat == nil {
-		return true
-	}
-	for i := range state.Chat.Channels {
-		c := &state.Chat.Channels[i]
-		if c.Id != msg.Channel {
-			continue
-		}
-		var prev int64
-		if c.LastNumber != nil {
-			prev = *c.LastNumber
-		}
-		if msg.Number <= prev {
-			return false
-		}
-		n := msg.Number
-		c.LastNumber = &n
-		return true
-	}
-	return true
-}
-
-// WithChannel upserts ch into state.Chat, trimming to KeepChannels and sorting by Id.
-// Returns false if an identical channel is already present.
-func WithChannel(state *protocol.SpaceState, ch protocol.Channel) bool {
-	if state == nil {
-		return false
-	}
-	if state.Chat != nil {
-		for _, existing := range state.Chat.Channels {
-			if existing.Id == ch.Id && reflect.DeepEqual(existing, ch) {
-				return false
-			}
-		}
-	} else {
-		empty := emptyChat()
-		state.Chat = &empty
-	}
-	kept := make([]protocol.Channel, 0, len(state.Chat.Channels)+1)
-	for _, existing := range state.Chat.Channels {
-		if existing.Id != ch.Id {
-			kept = append(kept, existing)
-		}
-	}
-	kept = append(kept, ch)
-	state.Chat.Channels = trimAndSortChannels(kept)
-	return true
 }
 
 // ChannelSummaryOf computes total unread count across all channels plus per-channel

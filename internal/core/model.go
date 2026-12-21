@@ -3,9 +3,7 @@ package core
 import (
 	"encoding/json"
 	"fmt"
-	"maps"
 
-	"vibevalley.dev/vibevalley/internal/game"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
@@ -285,7 +283,7 @@ func (s *CompareMarkdownSegment) UnmarshalJSON(data []byte) error {
 	}
 }
 
-// Deep clone helpers so Core.Apply transitions and overlays never alias mutable slices/maps.
+// Deep clone helpers so derived projections never alias mutable slices/maps.
 
 func clonePtr[T any](p *T) *T {
 	if p == nil {
@@ -302,42 +300,6 @@ func ptrEqual[T comparable](a, b *T) bool {
 	return *a == *b
 }
 
-func cloneExecutionPolicy(p protocol.ExecutionPolicy) protocol.ExecutionPolicy {
-	cp := p
-	cp.Repo = clonePtr(p.Repo)
-	return cp
-}
-
-func clonePhase(p protocol.Phase) protocol.Phase {
-	cp := protocol.Phase{Tag: p.Tag}
-	if p.Working != nil {
-		w := *p.Working
-		w.QuietSince = clonePtr(p.Working.QuietSince)
-		if p.Working.Retry != nil {
-			r := *p.Working.Retry
-			w.Retry = &r
-		}
-		cp.Working = &w
-	}
-	if p.Done != nil {
-		d := *p.Done
-		cp.Done = &d
-	}
-	if p.Failed != nil {
-		f := *p.Failed
-		cp.Failed = &f
-	}
-	if p.Resting != nil {
-		r := *p.Resting
-		cp.Resting = &r
-	}
-	if p.Closed != nil {
-		cl := *p.Closed
-		cp.Closed = &cl
-	}
-	return cp
-}
-
 func cloneIssueAnswer(a protocol.IssueAnswer) protocol.IssueAnswer {
 	cp := a
 	if a.Evidence != nil {
@@ -349,86 +311,6 @@ func cloneIssueAnswer(a protocol.IssueAnswer) protocol.IssueAnswer {
 	if a.Next != nil {
 		cp.Next = append([]string{}, a.Next...)
 	}
-	return cp
-}
-
-func cloneLastRun(lr protocol.LastRun) protocol.LastRun {
-	cp := lr
-	if lr.Spent != nil {
-		s := *lr.Spent
-		cp.Spent = &s
-	}
-	if lr.Answer != nil {
-		a := cloneIssueAnswer(*lr.Answer)
-		cp.Answer = &a
-	}
-	if lr.Fix != nil {
-		f := *lr.Fix
-		cp.Fix = &f
-	}
-	return cp
-}
-
-func cloneSessionSubagents(s *protocol.SessionSubagents) *protocol.SessionSubagents {
-	if s == nil {
-		return nil
-	}
-	cp := *s
-	cp.DisconnectedAt = clonePtr(s.DisconnectedAt)
-	if s.Threads != nil {
-		cp.Threads = make([]protocol.SubagentThread, len(s.Threads))
-		for i, th := range s.Threads {
-			t := th
-			if th.Steps != nil {
-				st := append([]protocol.SubagentStep{}, *th.Steps...)
-				t.Steps = &st
-			}
-			cp.Threads[i] = t
-		}
-	}
-	if s.Waits != nil {
-		cp.Waits = make([]protocol.SubagentWait, len(s.Waits))
-		for i, w := range s.Waits {
-			wc := w
-			if w.Targets != nil {
-				wc.Targets = append([]string{}, w.Targets...)
-			}
-			cp.Waits[i] = wc
-		}
-	}
-	return &cp
-}
-
-func cloneSession(s protocol.Session) protocol.Session {
-	cp := s
-	cp.Role = clonePtr(s.Role)
-	cp.Subject = clonePtr(s.Subject)
-	cp.Mode = clonePtr(s.Mode)
-	cp.Profile = clonePtr(s.Profile)
-	cp.Cwd = clonePtr(s.Cwd)
-	cp.Policy = cloneExecutionPolicy(s.Policy)
-	if s.Bindings != nil {
-		cp.Bindings = append([]protocol.ContextRef{}, s.Bindings...)
-	}
-	cp.Phase = clonePhase(s.Phase)
-	if s.LastRun != nil {
-		lr := cloneLastRun(*s.LastRun)
-		cp.LastRun = &lr
-	}
-	if s.Spent != nil {
-		sp := *s.Spent
-		cp.Spent = &sp
-	}
-	cp.Subagents = cloneSessionSubagents(s.Subagents)
-	if s.ToolConnections != nil {
-		tc := append([]protocol.ToolConnection{}, *s.ToolConnections...)
-		cp.ToolConnections = &tc
-	}
-	if s.Telemetry != nil {
-		tel := *s.Telemetry
-		cp.Telemetry = &tel
-	}
-	cp.Machine = clonePtr(s.Machine)
 	return cp
 }
 
@@ -530,93 +412,4 @@ func cloneCronWhen(w protocol.CronWhen) protocol.CronWhen {
 		cp.Weekly = &wk
 	}
 	return cp
-}
-
-func cloneCron(c protocol.Cron) protocol.Cron {
-	cp := c
-	cp.Agent = clonePtr(c.Agent)
-	cp.Repo = clonePtr(c.Repo)
-	cp.LastRun = clonePtr(c.LastRun)
-	cp.When = cloneCronWhen(c.When)
-	return cp
-}
-
-func cloneMachine(m protocol.Machine) protocol.Machine {
-	cp := m
-	if m.Runtimes != nil {
-		cp.Runtimes = append([]string{}, m.Runtimes...)
-	}
-	return cp
-}
-
-func cloneChat(c protocol.Chat) protocol.Chat {
-	cp := protocol.Chat{
-		Channels:     make([]protocol.Channel, len(c.Channels)),
-		UserMentions: make([]protocol.UserMention, len(c.UserMentions)),
-	}
-	copy(cp.Channels, c.Channels)
-	copy(cp.UserMentions, c.UserMentions)
-	return cp
-}
-
-func cloneSpaceState(s *protocol.SpaceState) protocol.SpaceState {
-	cp := protocol.SpaceState{
-		Call:       s.Call,
-		CallReason: s.CallReason,
-	}
-	if s.Media != nil {
-		m := make([]protocol.MediaJob, len(*s.Media))
-		copy(m, *s.Media)
-		cp.Media = &m
-	}
-	if s.Chat != nil {
-		ch := cloneChat(*s.Chat)
-		cp.Chat = &ch
-	}
-	if s.Commits != nil {
-		cm := cloneCommitCount(*s.Commits)
-		cp.Commits = &cm
-	}
-	if s.Progress != nil {
-		pr := game.CloneProgress(*s.Progress)
-		cp.Progress = &pr
-	}
-	cp.Issues = make([]protocol.Issue, len(s.Issues))
-	for i := range s.Issues {
-		cp.Issues[i] = cloneIssue(s.Issues[i])
-	}
-	cp.Connectors = make([]protocol.ConnectorStatus, len(s.Connectors))
-	copy(cp.Connectors, s.Connectors)
-	cp.Machines = make([]protocol.Machine, len(s.Machines))
-	for i := range s.Machines {
-		cp.Machines[i] = cloneMachine(s.Machines[i])
-	}
-	cp.Sessions = make([]protocol.Session, len(s.Sessions))
-	for i := range s.Sessions {
-		cp.Sessions[i] = cloneSession(s.Sessions[i])
-	}
-	cp.Crons = make([]protocol.Cron, len(s.Crons))
-	for i := range s.Crons {
-		cp.Crons[i] = cloneCron(s.Crons[i])
-	}
-	if s.Plays != nil {
-		m := make(map[string]protocol.SessionPlay, len(*s.Plays))
-		for k, v := range *s.Plays {
-			m[k] = game.CloneSessionPlay(v)
-		}
-		cp.Plays = &m
-	}
-	cp.RuntimeInboxItems = make([]protocol.InboxItem, len(s.RuntimeInboxItems))
-	copy(cp.RuntimeInboxItems, s.RuntimeInboxItems)
-	return cp
-}
-
-// CopyStringMap clones a string-to-T map without aliasing.
-func copyStringMap[V any](m map[string]V) map[string]V {
-	if m == nil {
-		return nil
-	}
-	out := make(map[string]V, len(m))
-	maps.Copy(out, m)
-	return out
 }

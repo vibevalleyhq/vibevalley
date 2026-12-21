@@ -6,9 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"reflect"
 	"slices"
-	"strings"
 	"testing"
 
 	"vibevalley.dev/vibevalley/internal/game"
@@ -39,306 +37,28 @@ func mustMarshalJSON(t *testing.T, v any) []byte {
 	return b
 }
 
-func jsonDiff(path string, wantRaw, gotRaw []byte, out *[]string) {
-	if len(wantRaw) == 0 {
-		wantRaw = []byte("null")
-	}
-	if len(gotRaw) == 0 {
-		gotRaw = []byte("null")
-	}
-	var wantObj, gotObj map[string]json.RawMessage
-	if json.Unmarshal(wantRaw, &wantObj) == nil && json.Unmarshal(gotRaw, &gotObj) == nil && wantObj != nil && gotObj != nil {
-		keys := make([]string, 0, len(wantObj)+len(gotObj))
-		seen := make(map[string]bool, len(wantObj)+len(gotObj))
-		for k := range wantObj {
-			seen[k] = true
-			keys = append(keys, k)
-		}
-		for k := range gotObj {
-			if !seen[k] {
-				keys = append(keys, k)
-			}
-		}
-		slices.Sort(keys)
-		for _, k := range keys {
-			jsonDiff(path+"."+k, wantObj[k], gotObj[k], out)
-		}
-		return
-	}
-	var wantArr, gotArr []json.RawMessage
-	if json.Unmarshal(wantRaw, &wantArr) == nil && json.Unmarshal(gotRaw, &gotArr) == nil && wantArr != nil && gotArr != nil && len(wantArr) == len(gotArr) {
-		for i := range wantArr {
-			jsonDiff(fmt.Sprintf("%s[%d]", path, i), wantArr[i], gotArr[i], out)
-		}
-		return
-	}
-	var wv, gv any
-	wdec := json.NewDecoder(bytes.NewReader(wantRaw))
-	wdec.UseNumber()
-	_ = wdec.Decode(&wv)
-	gdec := json.NewDecoder(bytes.NewReader(gotRaw))
-	gdec.UseNumber()
-	_ = gdec.Decode(&gv)
-	wb, _ := json.Marshal(wv)
-	gb, _ := json.Marshal(gv)
-	if !bytes.Equal(wb, gb) {
-		*out = append(*out, fmt.Sprintf("%s: want %s, got %s", path, string(wb), string(gb)))
-	}
-}
-
-func jsonPointer(raw []byte, ptr string) ([]byte, bool) {
-	if ptr == "" || ptr == "/" {
-		return raw, true
-	}
-	parts := strings.Split(strings.TrimPrefix(ptr, "/"), "/")
-	cur := raw
-	for _, p := range parts {
-		var obj map[string]json.RawMessage
-		if err := json.Unmarshal(cur, &obj); err != nil || obj == nil {
-			return nil, false
-		}
-		next, ok := obj[p]
-		if !ok {
-			return nil, false
-		}
-		cur = next
-	}
-	return cur, true
-}
-
-type goldenFold struct {
-	Fact    json.RawMessage `json:"fact"`
-	Changed bool            `json:"changed"`
-	Effects json.RawMessage `json:"effects"`
-	State   json.RawMessage `json:"state"`
-}
-
-type goldenScenario struct {
-	Folds []goldenFold    `json:"folds"`
-	Frame json.RawMessage `json:"frame"`
-}
-
-type framePart struct {
-	want     string
-	got      string
-	optional bool
-}
-
-var goldenFrameParts = []framePart{
-	{"/seq", "/seq", false},
-	{"/state/issues", "/board/issues", false},
-	{"/state/commits", "/board/commits", true},
-	{"/state/sessions", "/sessions/sessions", false},
-	{"/state/machines", "/sessions/machines", false},
-	{"/state/chat", "/collab/chat", true},
-	{"/state/connectors", "/collab/connectors", false},
-	{"/inbox", "/inbox/items", false},
-	{"/state/call", "/inbox/call", false},
-	{"/state/callReason", "/inbox/callReason", false},
-	{"/state/crons", "/ops/crons", false},
-	{"/state/media", "/ops/media", true},
-	{"/state/progress", "/farm/progress", true},
-	{"/effects", "/farm/effects", false},
-}
-
-func assertStateParity(t *testing.T, state *protocol.SpaceState, effects []protocol.GameEffect, seq int64) {
-	t.Helper()
-	plays := map[protocol.SessionId]protocol.SessionPlay{}
-	if state.Plays != nil {
-		for k, v := range *state.Plays {
-			plays[k] = game.CloneSessionPlay(v)
-		}
-	}
-	live := &LiveSnapshot{
-		Sessions: map[protocol.SessionId]LiveSessionOverlay{},
-		Plays:    plays,
-		Effects:  append([]protocol.GameEffect{}, effects...),
-	}
-	var channels []protocol.Channel
-	var mentions []protocol.UserMention
-	if state.Chat != nil {
-		channels = state.Chat.Channels
-		mentions = state.Chat.UserMentions
-	}
-	boardIn := &BoardInput{
-		Issues:   state.Issues,
-		Sessions: state.Sessions,
-		Channels: channels,
-		Commits:  state.Commits,
-	}
-	sessionIn := &SessionInput{
-		Sessions: state.Sessions,
-		Issues:   state.Issues,
-		Machines: state.Machines,
-	}
-	collabIn := &CollabInput{
-		Chat:       state.Chat,
-		Connectors: state.Connectors,
-	}
-	inboxIn := &InboxInput{
-		Issues:            state.Issues,
-		Sessions:          state.Sessions,
-		Crons:             state.Crons,
-		UserMentions:      mentions,
-		RuntimeInboxItems: state.RuntimeInboxItems,
-		Call:              state.Call,
-		CallReason:        state.CallReason,
-	}
-	opsIn := &OpsInput{
-		Crons: state.Crons,
-		Media: state.Media,
-	}
-	farmIn := &FarmInput{
-		Issues:   state.Issues,
-		Sessions: state.Sessions,
-		Progress: state.Progress,
-		Commits:  state.Commits,
-	}
-
-	checks := []struct {
-		name string
-		got  any
-		want any
-	}{
-		{"board", ProjectBoard(boardIn, live, seq), BoardSliceOf(state, seq)},
-		{"sessions", ProjectSessions(sessionIn, live, seq), SessionsSliceOf(state, seq)},
-		{"collab", ProjectCollab(collabIn, seq), CollabSliceOf(state, seq)},
-		{"inbox", ProjectInbox(inboxIn, live, seq), InboxSliceOf(state, seq)},
-		{"ops", ProjectOps(opsIn, seq), OpsSliceOf(state, seq)},
-		{"farm", ProjectFarm(farmIn, live, seq), FarmFrameOf(state, effects, seq)},
-	}
-	for _, c := range checks {
-		wantJSON := projCanonicalJSON(t, mustMarshalJSON(t, c.want))
-		gotJSON := projCanonicalJSON(t, mustMarshalJSON(t, c.got))
-		if wantJSON != gotJSON {
-			var diffs []string
-			jsonDiff(c.name, []byte(wantJSON), []byte(gotJSON), &diffs)
-			t.Fatalf("parity mismatch in %s (seq=%d):\n%s", c.name, seq, strings.Join(diffs, "\n"))
-		}
-	}
-}
-
-func runProjectionGolden(t *testing.T, name string) {
-	t.Helper()
+func TestEmptyProjectionsAndSliceMask(t *testing.T) {
 	SetLocale("zh")
-	path := filepath.Join("..", "..", "tests", "compat", "fixtures", "protocol", "projection", name+".json")
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("read projection golden %s: %v", path, err)
+
+	shared := PrepareSharedContext(nil, nil)
+	board := ProjectBoard(&shared, nil, nil, nil, nil, 0)
+	if board.BoardSummary.LaneCounts != (protocol.BoardLaneCounts{}) {
+		t.Fatalf("expected zeroed lane counts, got %+v", board.BoardSummary.LaneCounts)
 	}
-	var golden goldenScenario
-	if err := json.Unmarshal(raw, &golden); err != nil {
-		t.Fatalf("unmarshal golden %s: %v", name, err)
+	if board.BoardSummary.RunningSlots != 0 || board.BoardSummary.MaxRunning != int64(protocol.MaxRunning) {
+		t.Fatalf("unexpected running slots: %+v", board.BoardSummary)
 	}
-
-	state := EmptySpaceState()
-	var seq int64
-	var allEffects []protocol.GameEffect
-	var problems []string
-
-	assertStateParity(t, &state, nil, seq)
-
-	for i, fold := range golden.Folds {
-		var fact protocol.Fact
-		if err := json.Unmarshal(fold.Fact, &fact); err != nil {
-			t.Fatalf("%s fold %d: unmarshal fact: %v", name, i, err)
-		}
-		before := cloneSpaceState(&state)
-		dirty := Reduce(&state, &fact)
-		changed := !dirty.IsEmpty()
-		var effects []protocol.GameEffect
-		if changed {
-			effects = game.GameEffectsOf(&before, &fact)
-		}
-		if effects == nil {
-			effects = []protocol.GameEffect{}
-		}
-		if changed != fold.Changed {
-			problems = append(problems, fmt.Sprintf("fact %d (%s) changed: want %v, got %v", i, fact.Type, fold.Changed, changed))
-		}
-		jsonDiff(fmt.Sprintf("fact %d (%s) effects", i, fact.Type), fold.Effects, mustMarshalJSON(t, effects), &problems)
-		jsonDiff(fmt.Sprintf("fact %d (%s) state", i, fact.Type), fold.State, mustMarshalJSON(t, state), &problems)
-		if changed {
-			seq++
-			allEffects = append(allEffects, effects...)
-			assertStateParity(t, &state, allEffects, seq)
-		}
-	}
-
-	bundle := SliceBundleOf(&state, allEffects, seq)
-	bundleRaw := mustMarshalJSON(t, bundle)
-
-	for _, part := range goldenFrameParts {
-		wantVal, _ := jsonPointer(golden.Frame, part.want)
-		gotVal, gotOK := jsonPointer(bundleRaw, part.got)
-		if part.optional && (!gotOK || string(bytes.TrimSpace(gotVal)) == "null") {
-			gotVal = nil
-		}
-		jsonDiff(part.want, wantVal, gotVal, &problems)
-	}
-
-	// Compare frame.view (farm.view + achievements standings).
-	wantView, _ := jsonPointer(golden.Frame, "/view")
-	gotFarmView, _ := jsonPointer(bundleRaw, "/farm/view")
-	var viewMap map[string]json.RawMessage
-	if err := json.Unmarshal(gotFarmView, &viewMap); err != nil {
-		t.Fatalf("%s: unmarshal farm view: %v", name, err)
-	}
-	viewMap["achievements"] = mustMarshalJSON(t, game.StandingsOf(state.Progress))
-	gotView := mustMarshalJSON(t, viewMap)
-	jsonDiff("view", wantView, gotView, &problems)
-
-	if len(problems) > 0 {
-		maxShow := min(len(problems), 30)
-		t.Fatalf("%s: %d differences:\n%s", name, len(problems), strings.Join(problems[:maxShow], "\n"))
-	}
-}
-
-func TestProjectionGoldenBoard(t *testing.T) {
-	runProjectionGolden(t, "board")
-}
-
-func TestProjectionGoldenSessionsAndFarm(t *testing.T) {
-	runProjectionGolden(t, "sessions_and_farm")
-}
-
-func TestProjectionGoldenChatCronsAndRest(t *testing.T) {
-	runProjectionGolden(t, "chat_crons_and_rest")
-}
-
-func TestProjectionGoldenFamilies(t *testing.T) {
-	runProjectionGolden(t, "families")
-}
-
-func TestProjectionGoldenReviewedAndAnswers(t *testing.T) {
-	runProjectionGolden(t, "reviewed_and_answers")
-}
-
-func TestCoreEmptyStateAndSliceMask(t *testing.T) {
-	SetLocale("zh")
-	bundle := DefaultCore().SliceBundle(nil)
-	if bundle.Board.BoardSummary.LaneCounts != (protocol.BoardLaneCounts{}) {
-		t.Fatalf("expected zeroed lane counts, got %+v", bundle.Board.BoardSummary.LaneCounts)
-	}
-	if bundle.Board.BoardSummary.RunningSlots != 0 || bundle.Board.BoardSummary.MaxRunning != int64(protocol.MaxRunning) {
-		t.Fatalf("unexpected running slots: %+v", bundle.Board.BoardSummary)
-	}
-	if len(bundle.Board.BoardSummary.ByIssue) != 0 {
+	if len(board.BoardSummary.ByIssue) != 0 {
 		t.Fatalf("expected empty byIssue")
 	}
-	if bundle.Ops.MediaSummary.ActiveCount != 0 || len(bundle.Ops.MediaSummary.ActiveIds) != 0 {
-		t.Fatalf("expected empty mediaSummary")
+	if summary := ProjectOpsMediaSummary(nil); summary.ActiveCount != 0 || summary.ActiveIds == nil || len(summary.ActiveIds) != 0 {
+		t.Fatalf("expected empty non-nil mediaSummary, got %#v", summary)
 	}
-	if bundle.Collab.ChannelSummary.UnreadTotal != 0 || len(bundle.Collab.ChannelSummary.UnreadUnder) != 0 {
-		t.Fatalf("expected empty channelSummary")
+	if chSum := ChannelSummaryOf(nil); chSum.UnreadTotal != 0 || len(chSum.UnreadUnder) != 0 {
+		t.Fatalf("expected empty channelSummary, got %+v", chSum)
 	}
-
-	// Empty inputs match EmptySpaceState.
-	empty := EmptySpaceState()
-	assertStateParity(t, &empty, nil, 0)
-	eb := EmptySliceBundle(0)
-	if projCanonicalJSON(t, mustMarshalJSON(t, eb)) != projCanonicalJSON(t, mustMarshalJSON(t, bundle)) {
-		t.Fatalf("EmptySliceBundle mismatch with DefaultCore().SliceBundle")
+	if views := ProjectSessionViews(nil); views == nil || len(views) != 0 {
+		t.Fatalf("expected empty non-nil session views, got %#v", views)
 	}
 
 	// SliceMask round-trip.
@@ -356,108 +76,137 @@ func TestCoreEmptyStateAndSliceMask(t *testing.T) {
 	if mask != protocol.SliceMaskAll {
 		t.Fatalf("mask union %d != all %d", mask, protocol.SliceMaskAll)
 	}
-	if !reflect.DeepEqual(SliceMaskKinds(mask), protocol.AllSliceKinds) {
-		t.Fatalf("SliceMaskKinds mismatch: %v", SliceMaskKinds(mask))
+}
+
+func TestProjectSessionViewContracts(t *testing.T) {
+	ctxUsed := int64(42000)
+	quietAt := int64(1765501002000)
+	maxRetries := int64(3)
+	workingPhase := protocol.NewPhaseWorking(1765501001000, protocol.SessionActionRunCommand, "go test ./...")
+	workingPhase.Working.QuietSince = &quietAt
+	workingPhase.Working.Retry = &protocol.Retry{Attempt: 2, Of: &maxRetries}
+
+	subj := protocol.SessionSubjectWorkspace("repo-sub")
+	sess := protocol.Session{
+		Id:         "sess-live-1",
+		Controller: protocol.SessionControllerUser,
+		Subject:    &subj,
+		Name:       "Live Worker",
+		Runtime:    "codex",
+		Policy:     protocol.ExecutionPolicyDirectCwd(nil, protocol.SessionPermissionModePlan),
+		Bindings: []protocol.ContextRef{
+			protocol.ContextRefProject("proj-1"),
+			protocol.ContextRefRepository("repo-a"),
+			protocol.ContextRefRepository("repo-b"),
+		},
+		Telemetry: &protocol.SessionTelemetry{
+			InputTokens:  500,
+			OutputTokens: 200,
+			ContextUsed:  &ctxUsed,
+		},
+		Phase: workingPhase,
+	}
+
+	view := ProjectSessionView(sess)
+	if view.ProjectId == nil || *view.ProjectId != "proj-1" {
+		t.Fatalf("ProjectId = %v, want proj-1", view.ProjectId)
+	}
+	if !slices.Equal(view.Repositories, []string{"repo-a", "repo-b", "repo-sub"}) {
+		t.Fatalf("Repositories = %v, want [repo-a repo-b repo-sub]", view.Repositories)
+	}
+	if view.Repo == nil || *view.Repo != "repo-a" {
+		t.Fatalf("Repo = %v, want repo-a", view.Repo)
+	}
+	if view.PhaseText != "working" || view.Phase.Working == nil || view.Phase.Working.Doing.ActionText != "run_command" {
+		t.Fatalf("Phase mismatch: %+v text=%q", view.Phase, view.PhaseText)
+	}
+	if view.Telemetry == nil || view.Telemetry.ContextUsed == nil || *view.Telemetry.ContextUsed != 42000 {
+		t.Fatalf("expected verbatim Telemetry.ContextUsed=42000, got %+v", view.Telemetry)
+	}
+	if !view.FreeUser || view.Orchestrator {
+		t.Fatalf("FreeUser=%v Orchestrator=%v, want true/false", view.FreeUser, view.Orchestrator)
+	}
+
+	// Default resting fallback & non-nil bindings + subject routing.
+	orchSubj := protocol.SessionSubjectOrchestrator("vivian")
+	orch := protocol.Session{
+		Id:         "sess-orch",
+		Controller: protocol.SessionControllerDaemon,
+		Subject:    &orchSubj,
+		Runtime:    "vivian",
+	}
+	views := ProjectSessionViews([]protocol.Session{sess, orch})
+	if len(views) != 2 {
+		t.Fatalf("expected 2 views, got %d", len(views))
+	}
+	ov := views[1]
+	if !ov.Orchestrator || ov.FreeUser || ov.Phase.Tag != protocol.PhaseKindResting || ov.Phase.Resting == nil || ov.PhaseText != "resting" {
+		t.Fatalf("unexpected orchestrator default view: %+v", ov)
+	}
+	if ov.Bindings == nil || len(ov.Bindings) != 0 {
+		t.Fatalf("expected non-nil empty Bindings, got %#v", ov.Bindings)
 	}
 }
 
-func TestCoreReduceDirtyMasksAndFacts(t *testing.T) {
+func TestProjectOpsMediaSummaryOrderEmptyAndUnderstandingPhases(t *testing.T) {
+	empty := ProjectOpsMediaSummary(nil)
+	if empty.ActiveCount != 0 || empty.ActiveIds == nil || len(empty.ActiveIds) != 0 {
+		t.Fatalf("expected non-nil empty ActiveIds on nil input, got %#v", empty)
+	}
+
+	jobs := []protocol.MediaJob{
+		protocol.NewMediaJobUnderstanding(protocol.MediaUnderstandingJob{
+			Kind:  protocol.MediaUnderstandingJobKindUnderstanding,
+			Id:    "u-uploading",
+			Phase: protocol.MediaUnderstandingPhaseUploading,
+		}),
+		protocol.NewMediaJobUnderstanding(protocol.MediaUnderstandingJob{
+			Kind:  protocol.MediaUnderstandingJobKindUnderstanding,
+			Id:    "u-authorized",
+			Phase: protocol.MediaUnderstandingPhaseAuthorized,
+		}),
+		protocol.NewMediaJobImage(protocol.MediaImageJob{
+			Kind:  protocol.MediaImageJobKindImage,
+			Id:    "img-generating",
+			Phase: protocol.MediaPhaseGenerating,
+		}),
+		protocol.NewMediaJobSpeech(protocol.MediaSpeechJob{
+			Kind:  protocol.MediaSpeechJobKindSpeech,
+			Id:    "sp-done",
+			Phase: protocol.MediaPhaseReady,
+		}),
+	}
+
+	ops := ProjectOpsMediaSummary(jobs)
+	want := []string{"u-uploading", "u-authorized", "img-generating"}
+	if ops.ActiveCount != 3 || !slices.Equal(ops.ActiveIds, want) {
+		t.Fatalf("ProjectOpsMediaSummary = %+v, want %v", ops, want)
+	}
+}
+
+func TestCronViewOfSemanticsAndNowFallback(t *testing.T) {
 	SetLocale("zh")
-	c := DefaultCore()
-
-	// CallChanged -> INBOX
-	a := c.Apply([]protocol.Fact{{
-		Type:        protocol.FactTypeCallChanged,
-		CallChanged: &protocol.FactCallChanged{At: 1, State: protocol.CallStateLive, Reason: "on"},
-	}})
-	if a.Dirty != protocol.SliceMaskInbox {
-		t.Fatalf("CallChanged dirty: got %d, want %d", a.Dirty, protocol.SliceMaskInbox)
+	nowMS := int64(1_735_000_000_000)
+	c := protocol.Cron{
+		Id:      "cron-1",
+		Name:    "Hourly Check",
+		Text:    "Summarize status",
+		Channel: "general",
+		When:    protocol.CronWhen{Kind: protocol.CronWhenKindEvery, Every: &protocol.CronWhenEvery{Minutes: 60}},
+		Tz:      "UTC",
+		Enabled: true,
+		Created: 0, // forces nowMS fallback in CronNextText
 	}
-	// No-op CallChanged -> Empty
-	if d := c.Apply([]protocol.Fact{{
-		Type:        protocol.FactTypeCallChanged,
-		CallChanged: &protocol.FactCallChanged{At: 2, State: protocol.CallStateLive, Reason: "on"},
-	}}).Dirty; d != protocol.SliceMaskEmpty {
-		t.Fatalf("no-op CallChanged dirty: got %d", d)
+	v := CronViewOf(c, nowMS)
+	if v.Id != c.Id || v.WhenText != WhenText(c.When, c.Tz) || v.NextText != CronNextText(c, nowMS) {
+		t.Fatalf("CronViewOf mismatch: %+v", v)
 	}
-
-	// IssueChanged -> BOARD | INBOX | FARM
-	iss := protocol.NewIssue("i1", 1, "Task", 4)
-	if d := c.Apply([]protocol.Fact{{
-		Type:         protocol.FactTypeIssueChanged,
-		IssueChanged: &protocol.FactIssueChanged{At: 4, Issue: iss},
-	}}).Dirty; d != protocol.SliceMaskBoard|protocol.SliceMaskInbox|protocol.SliceMaskFarm {
-		t.Fatalf("IssueChanged dirty: got %d", d)
-	}
-
-	// SessionChanged -> BOARD | SESSIONS | INBOX | FARM
-	repo := "demo"
-	s := protocol.NewSession("w1", protocol.SessionControllerIssueBoard, "Helper", "claude",
-		protocol.ExecutionPolicyDirectCwd(&repo, protocol.SessionPermissionModeBypass), 5)
-	s.Phase = protocol.NewPhaseWorking(5, protocol.SessionActionThinking, "")
-	if d := c.Apply([]protocol.Fact{{
-		Type:           protocol.FactTypeSessionChanged,
-		SessionChanged: &protocol.FactSessionChanged{At: 5, Session: s},
-	}}).Dirty; d != protocol.SliceMaskBoard|protocol.SliceMaskSessions|protocol.SliceMaskInbox|protocol.SliceMaskFarm {
-		t.Fatalf("SessionChanged dirty: got %d", d)
-	}
-
-	// SessionPhaseChanged (doing only) -> SESSIONS | INBOX | FARM (no BOARD)
-	if d := c.Apply([]protocol.Fact{{
-		Type: protocol.FactTypeSessionPhaseChanged,
-		SessionPhaseChanged: &protocol.FactSessionPhaseChanged{
-			At: 6, Id: "w1", Phase: protocol.NewPhaseWorking(5, protocol.SessionActionReadFile, "lib.rs"),
-		},
-	}}).Dirty; d != protocol.SliceMaskSessions|protocol.SliceMaskInbox|protocol.SliceMaskFarm {
-		t.Fatalf("doing-only SessionPhaseChanged dirty: got %d", d)
-	}
-
-	// SessionPhaseChanged (phase kind changed) -> BOARD | SESSIONS | INBOX | FARM
-	if d := c.Apply([]protocol.Fact{{
-		Type: protocol.FactTypeSessionPhaseChanged,
-		SessionPhaseChanged: &protocol.FactSessionPhaseChanged{
-			At: 7, Id: "w1", Phase: protocol.NewPhaseDone(),
-		},
-	}}).Dirty; d != protocol.SliceMaskBoard|protocol.SliceMaskSessions|protocol.SliceMaskInbox|protocol.SliceMaskFarm {
-		t.Fatalf("kind-change SessionPhaseChanged dirty: got %d", d)
-	}
-
-	// RuntimeInboxChanged deduplicates no-ops and folds into inbox.
-	seqBefore := c.Seq()
-	if d := c.Apply([]protocol.Fact{{
-		Type:                protocol.FactTypeRuntimeInboxChanged,
-		RuntimeInboxChanged: &protocol.FactRuntimeInboxChanged{At: 8, Items: []protocol.InboxItem{}},
-	}}).Dirty; d != protocol.SliceMaskEmpty || c.Seq() != seqBefore {
-		t.Fatalf("empty RuntimeInboxChanged should be no-op")
-	}
-	w1 := "w1"
-	rtItem := protocol.InboxItem{
-		Id:   "durable:budget_reached:t1:300:0",
-		Kind: protocol.InboxKindBudgetReached,
-		From: protocol.InboxFrom{Kind: protocol.InboxFromKindRuntime},
-		Who:  "Runtime",
-		Text: "Budget limit reached",
-		At:   300,
-		Target: protocol.InboxTarget{
-			Kind:    protocol.InboxTargetKindRuntime,
-			Runtime: &protocol.InboxTargetRuntime{TaskId: "t1", SessionId: &w1},
-		},
-		Words: protocol.InboxWords{
-			Label: "Budget", Title: "Budget reached", Body: "Budget limit reached", Tray: "Budget limit reached",
-		},
-	}
-	if d := c.Apply([]protocol.Fact{{
-		Type:                protocol.FactTypeRuntimeInboxChanged,
-		RuntimeInboxChanged: &protocol.FactRuntimeInboxChanged{At: 9, Items: []protocol.InboxItem{rtItem}},
-	}}).Dirty; d != protocol.SliceMaskInbox {
-		t.Fatalf("RuntimeInboxChanged dirty: got %d", d)
-	}
-	if len(c.InboxSlice().Items) == 0 || c.InboxSlice().Items[0].Id != rtItem.Id {
-		t.Fatalf("expected runtime item first in inbox: %+v", c.InboxSlice().Items)
+	if v.NextText == CronNextText(c, 0) {
+		t.Fatalf("expected CronViewOf to honor nowMS fallback when Created==0 and LastRun==nil")
 	}
 }
 
-func TestProjectionLiveOverlayAndSharedContext(t *testing.T) {
+func TestProjectBoardAndIssueDerivation(t *testing.T) {
 	SetLocale("zh")
 	parent := protocol.NewIssue("iss-parent", 1, "Parent", 100)
 	child := protocol.NewIssue("iss-child", 2, "Child", 101)
@@ -491,7 +240,7 @@ func TestProjectionLiveOverlayAndSharedContext(t *testing.T) {
 		t.Fatalf("DeriveSingleIssue child mismatch")
 	}
 
-	// Live overlay drives Working/Stuck without mutating DB session.
+	// Working quiet session drives InProgress + Stuck(Quiet) on BoardSlice.
 	dbIssue := protocol.NewIssue("i1", 1, "Fix login", 100)
 	q100 := int64(100)
 	dbIssue.QueuedAt = &q100
@@ -504,50 +253,30 @@ func TestProjectionLiveOverlayAndSharedContext(t *testing.T) {
 		protocol.ExecutionPolicyDirectCwd(&repo, protocol.SessionPermissionModeBypass), 110)
 	prof := "laozhou"
 	dbSess.Profile = &prof
-
 	quiet := int64(300)
-	livePhase := protocol.Phase{
+	dbSess.Phase = protocol.Phase{
 		Tag: protocol.PhaseKindWorking,
 		Working: &protocol.PhaseWorking{
 			Since: 200, QuietSince: &quiet,
 			Doing: protocol.Doing{Action: protocol.SessionActionEditFile, Label: "auth.rs"},
 		},
 	}
-	chName := "general"
-	chPtr := &chName
-	brief := "updated brief"
-	live := &LiveSnapshot{
-		Sessions: map[protocol.SessionId]LiveSessionOverlay{
-			"w1": {
-				Phase:   &livePhase,
-				Channel: &chPtr,
-				Brief:   &brief,
-			},
-		},
-		Plays: map[protocol.SessionId]protocol.SessionPlay{},
-	}
-	board := ProjectBoard(&BoardInput{Issues: []protocol.Issue{dbIssue}, Sessions: []protocol.Session{dbSess}}, live, 42)
-	if board.Issues[0].Status != protocol.IssueStatusInProgress {
-		t.Fatalf("expected InProgress, got %s", board.Issues[0].Status)
+
+	shared := PrepareSharedContext([]protocol.Issue{cloneIssue(dbIssue)}, []protocol.Session{dbSess})
+	board := ProjectBoard(&shared, nil, nil, nil, nil, 42)
+	if board.Seq != 42 || len(board.Issues) != 1 || board.Issues[0].Status != protocol.IssueStatusInProgress {
+		t.Fatalf("expected InProgress at seq 42, got %+v", board)
 	}
 	if board.Issues[0].Stage.State != protocol.IssueStageKindStuck || board.Issues[0].Stage.Stuck == nil || *board.Issues[0].Stage.Stuck != protocol.StuckReasonQuiet {
 		t.Fatalf("expected Stuck/Quiet, got %+v", board.Issues[0].Stage)
 	}
-	if dbSess.Phase.IsWorking() {
-		t.Fatalf("live overlay must not mutate DB session")
-	}
-
-	// SharedProjectionContextOwned + ProjectBoardSharedOwned parity with ProjectBoard.
-	shared := PrepareSharedContextOwned([]protocol.Issue{cloneIssue(dbIssue)}, []protocol.Session{cloneSession(dbSess)}, live)
-	sharedBoard := ProjectBoardSharedOwned(&shared, nil, nil, nil, nil, 42)
-	if projCanonicalJSON(t, mustMarshalJSON(t, sharedBoard)) != projCanonicalJSON(t, mustMarshalJSON(t, board)) {
-		t.Fatalf("ProjectBoardSharedOwned mismatch with ProjectBoard")
+	if board.BoardSummary.RunningSlots != 1 {
+		t.Fatalf("expected 1 running slot for working hired worker, got %d", board.BoardSummary.RunningSlots)
 	}
 }
 
-func TestFreeUserSessionExcludedFromSlotsInboxFarmAndProgress(t *testing.T) {
+func TestFreeUserSessionExcludedFromSlotsInboxAndFarm(t *testing.T) {
 	SetLocale("zh")
-	c := DefaultCore()
 	repo := "demo"
 	cwd := "/tmp/demo"
 	freeUser := protocol.NewSession("u-free", protocol.SessionControllerUser, "Workspace", "antigravity",
@@ -555,37 +284,26 @@ func TestFreeUserSessionExcludedFromSlotsInboxFarmAndProgress(t *testing.T) {
 	freeUser.Cwd = &cwd
 	freeUser.Phase = protocol.NewPhaseWorking(1, protocol.SessionActionThinking, "")
 
-	addFact := protocol.Fact{
-		Type:           protocol.FactTypeSessionChanged,
-		SessionChanged: &protocol.FactSessionChanged{At: 1, Session: freeUser},
-	}
-	failFact := protocol.Fact{
-		Type: protocol.FactTypeSessionReported,
-		SessionReported: &protocol.FactSessionReported{
-			At: 2, Id: "u-free", Outcome: protocol.OutcomeFailed, Summary: "failed free chat", Runs: 1,
-		},
-	}
-
-	before := cloneSpaceState(c.State())
-	c.Apply([]protocol.Fact{addFact})
-	working := c.SliceBundle(nil)
-	if working.Board.BoardSummary.RunningSlots != 0 {
+	shared := PrepareSharedContext(nil, []protocol.Session{freeUser})
+	board := ProjectBoard(&shared, nil, nil, nil, nil, 1)
+	if board.BoardSummary.RunningSlots != 0 {
 		t.Fatalf("free user session must not count as running slot")
 	}
-	if len(working.Inbox.Items) != 0 || len(working.Farm.View.Plots) != 0 || len(working.Farm.View.Plays) != 0 {
-		t.Fatalf("free user session must not enter inbox or farm")
+	if items := InboxItems(board.Issues, shared.Sessions, nil, nil, nil); len(items) != 0 {
+		t.Fatalf("free user session must not enter inbox: %+v", items)
 	}
-	if entries := game.EntriesFor(&before, &addFact, c.State()); len(entries) != 0 {
-		t.Fatalf("free user session must not emit progress entries")
+	sessionsSlice := protocol.SessionsSlice{Seq: 1, Sessions: ProjectSessionViews(shared.Sessions)}
+	var farmView protocol.FarmView
+	game.ProjectFarm(&farmView, &board, &sessionsSlice)
+	if len(farmView.Plots) != 0 || len(farmView.Workers) != 0 {
+		t.Fatalf("free user session must not enter farm: %+v", farmView)
 	}
 
-	beforeFail := cloneSpaceState(c.State())
-	applied := c.Apply([]protocol.Fact{failFact})
-	if len(applied.Effects) != 0 || len(c.InboxSlice().Items) != 0 {
-		t.Fatalf("failed free user session must not emit effects or inbox items")
-	}
-	if entries := game.EntriesFor(&beforeFail, &failFact, c.State()); len(entries) != 0 {
-		t.Fatalf("failed free user session must not emit progress entries")
+	// Failed free user session must also stay excluded from inbox.
+	freeUser.Phase = protocol.NewPhaseFailed()
+	freeUser.LastRun = &protocol.LastRun{Outcome: protocol.OutcomeFailed, Summary: "failed free chat", At: 2}
+	if items := InboxItems(nil, []protocol.Session{freeUser}, nil, nil, nil); len(items) != 0 {
+		t.Fatalf("failed free user session must not enter inbox: %+v", items)
 	}
 }
 

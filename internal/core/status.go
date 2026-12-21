@@ -22,15 +22,6 @@ func IsFarmWorker(session protocol.Session) bool {
 	return session.IsBoardWorker() || session.IsDirectTalker()
 }
 
-func sessionOf(state *protocol.SpaceState, id string) *protocol.Session {
-	for i := range state.Sessions {
-		if state.Sessions[i].Id == id {
-			return &state.Sessions[i]
-		}
-	}
-	return nil
-}
-
 func awaitsFeedback(issue *protocol.Issue, session *protocol.Session) bool {
 	if session == nil {
 		return false
@@ -391,10 +382,6 @@ func applyIssueStatuses(issues []protocol.Issue, sessions []protocol.Session) bo
 	return len(changes) > 0
 }
 
-func withIssueStatuses(state *protocol.SpaceState) bool {
-	return applyIssueStatuses(state.Issues, state.Sessions)
-}
-
 // IssueOrder orders closed issues newest-closed first, open never-sent issues by
 // rank/createdAt/id, and open sent issues newest first.
 func IssueOrder(a, b protocol.Issue) int {
@@ -483,18 +470,6 @@ func retainRecentClosedAndSort(all *[]protocol.Issue) {
 		*all = filtered
 	}
 	slices.SortStableFunc(*all, IssueOrder)
-}
-
-func withIssue(all *[]protocol.Issue, t protocol.Issue) {
-	filtered := make([]protocol.Issue, 0, len(*all)+1)
-	for _, x := range *all {
-		if x.Id != t.Id {
-			filtered = append(filtered, x)
-		}
-	}
-	filtered = append(filtered, t)
-	*all = filtered
-	retainRecentClosedAndSort(all)
 }
 
 func PickIssues(all []protocol.Issue, f protocol.IssueFilter, now int64) []protocol.Issue {

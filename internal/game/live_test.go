@@ -29,7 +29,7 @@ func TestLiveFarmUsesBoardStagesWithoutInventingSessions(t *testing.T) {
 		issue := protocol.NewIssue("i", 8, "Update navigation", 100)
 		issue.Stage.State = stage
 		board.Issues = []protocol.Issue{issue}
-		ProjectLiveFarm(&view, board, nil)
+		ProjectFarm(&view, board, nil)
 		got := view.Plots["i"]
 		if view.OpenIssues != 1 || len(view.Plots) != 1 || len(view.Workers) != 0 || got.Number != 8 || got.Title != issue.Title || got.Stage != stage || got.Crop != crop {
 			t.Fatalf("stage %s: %+v", stage, view)
@@ -38,12 +38,12 @@ func TestLiveFarmUsesBoardStagesWithoutInventingSessions(t *testing.T) {
 	issue := &board.Issues[0]
 	issue.Stage.State = protocol.IssueStageKindWorking
 	issue.Findings = []protocol.Finding{{Resolved: false}}
-	ProjectLiveFarm(&view, board, nil)
+	ProjectFarm(&view, board, nil)
 	if plot := view.Plots["i"]; plot.Crop != protocol.CropWeeds || plot.Badge == nil || plot.Badge.Tone != protocol.BadgeToneBug {
 		t.Fatalf("missing findings alert: %+v", plot)
 	}
 	issue.Status = protocol.IssueStatusDone
-	ProjectLiveFarm(&view, board, nil)
+	ProjectFarm(&view, board, nil)
 	if view.OpenIssues != 0 || len(view.Plots) != 0 || view.Level.Level != 3 || view.Plays["played"].Station != 2 || view.Decorations[0].Id != "lamp" {
 		t.Fatalf("closing the issue should only clear the scene: %+v", view)
 	}
@@ -63,7 +63,7 @@ func TestLiveFarmPrioritizesVisibleWork(t *testing.T) {
 	board.Issues[49].Status = protocol.IssueStatusCanceled
 	board.Issues = append(board.Issues, board.Issues[4])
 	var view protocol.FarmView
-	ProjectLiveFarm(&view, board, nil)
+	ProjectFarm(&view, board, nil)
 	if view.OpenIssues != 49 || len(view.Plots) != MaxFarmStations {
 		t.Fatalf("expected a full window onto 49 open issues, got %d / %d", len(view.Plots), view.OpenIssues)
 	}
@@ -75,7 +75,7 @@ func TestLiveFarmPrioritizesVisibleWork(t *testing.T) {
 	}
 	slices.Reverse(board.Issues)
 	var other protocol.FarmView
-	ProjectLiveFarm(&other, board, nil)
+	ProjectFarm(&other, board, nil)
 	if !reflect.DeepEqual(view, other) {
 		t.Fatal("row order changed the visible plots")
 	}
@@ -112,7 +112,7 @@ func TestLiveFarmWorkerIdentityAndPrivacy(t *testing.T) {
 		{Id: "rest", Controller: protocol.SessionControllerIssueBoard, Phase: protocol.PhaseView{Tag: protocol.PhaseKindResting}},
 	}}
 	var view protocol.FarmView
-	ProjectLiveFarm(&view, board, sessions)
+	ProjectFarm(&view, board, sessions)
 	want := []protocol.FarmWorker{
 		{SessionId: "assigned", IssueId: "second", Name: "runtime", Action: protocol.SessionActionReadFile},
 		{SessionId: "user", IssueId: "open", Name: "runtime", Action: protocol.SessionActionReadFile},
@@ -128,11 +128,11 @@ func TestLiveFarmWorkerIdentityAndPrivacy(t *testing.T) {
 		t.Fatalf("scene exposed private session or closed issue details: %s %v", data, err)
 	}
 	slices.Reverse(sessions.Sessions)
-	ProjectLiveFarm(&view, board, sessions)
+	ProjectFarm(&view, board, sessions)
 	if !slices.Equal(view.Workers, want) {
 		t.Fatal("row order changed visible workers")
 	}
-	ProjectLiveFarm(&view, nil, nil)
+	ProjectFarm(&view, nil, nil)
 	if view.OpenIssues != 0 || len(view.Plots) != 0 || len(view.Workers) != 0 {
 		t.Fatal("empty feed left stale workers or plots")
 	}
@@ -159,7 +159,7 @@ func TestLiveFarmKeepsOffscreenWorkersUnambiguous(t *testing.T) {
 		})
 	}
 	var view protocol.FarmView
-	ProjectLiveFarm(&view, board, sessions)
+	ProjectFarm(&view, board, sessions)
 	if len(view.Workers) != 2 || view.Workers[0].IssueId != "issue-1" || view.Workers[1].IssueId != "issue-0" {
 		t.Fatalf("expected visible worker followed by offscreen worker, got %+v", view.Workers)
 	}
@@ -182,11 +182,11 @@ func TestLiveFarmPromotesOlderActiveDraft(t *testing.T) {
 		Phase: protocol.PhaseView{Tag: protocol.PhaseKindWorking, Working: &protocol.PhaseWorkingView{}},
 	}}}
 	var view protocol.FarmView
-	ProjectLiveFarm(&view, board, nil)
+	ProjectFarm(&view, board, nil)
 	if _, ok := view.Plots["0"]; ok {
 		t.Fatal("old draft unexpectedly visible")
 	}
-	ProjectLiveFarm(&view, board, sessions)
+	ProjectFarm(&view, board, sessions)
 	if view.Plots["0"].Stage != protocol.IssueStageKindDraft || len(view.Workers) != 1 {
 		t.Fatal("active draft was hidden or promoted to a different stage")
 	}

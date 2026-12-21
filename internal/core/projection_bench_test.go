@@ -43,22 +43,14 @@ func makeBenchProjectionData(numIssues, numSessions int) ([]protocol.Issue, []pr
 	return issues, sessions
 }
 
-func BenchmarkPrepareSharedContext(b *testing.B) {
-	issues, sessions := makeBenchProjectionData(200, 40)
-	b.ReportAllocs()
-	for b.Loop() {
-		_ = PrepareSharedContext(issues, sessions, nil)
-	}
-}
-
-func BenchmarkProjectBoardSharedOwned(b *testing.B) {
+func BenchmarkProjectBoard(b *testing.B) {
 	baseIssues, baseSessions := makeBenchProjectionData(200, 40)
 	b.ReportAllocs()
 	for b.Loop() {
 		issues := slices.Clone(baseIssues)
 		sessions := slices.Clone(baseSessions)
-		shared := PrepareSharedContextOwned(issues, sessions, nil)
-		_ = ProjectBoardSharedOwned(&shared, nil, nil, nil, nil, 100)
+		shared := PrepareSharedContext(issues, sessions)
+		_ = ProjectBoard(&shared, nil, nil, nil, nil, 100)
 	}
 }
 
@@ -95,8 +87,8 @@ func BenchmarkProjectBoardRealistic600Issues(b *testing.B) {
 	for b.Loop() {
 		issues := slices.Clone(baseIssues)
 		sessions := slices.Clone(baseSessions)
-		shared := PrepareSharedContextOwned(issues, sessions, nil)
-		_ = ProjectBoardSharedOwned(&shared, nil, nil, repos, &evalMs, 100)
+		shared := PrepareSharedContext(issues, sessions)
+		_ = ProjectBoard(&shared, nil, nil, repos, &evalMs, 100)
 		_ = SuggestBacklogTriage(shared.DerivedIssues, repos, evalMs, nil)
 	}
 }
