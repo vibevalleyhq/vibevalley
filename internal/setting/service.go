@@ -42,7 +42,6 @@ type persistedMemorySource struct {
 
 type persistedSettings struct {
 	Locale          protocol.Locale                  `json:"locale,omitempty"`
-	DeepSeekAPIKey  string                           `json:"deepseekApiKey,omitempty"`
 	GitHubToken     string                           `json:"githubToken,omitempty"`
 	Voice           protocol.VoiceSettings           `json:"voice"`
 	MemorySources   []persistedMemorySource          `json:"memorySources,omitempty"`
@@ -89,7 +88,8 @@ func Open(_ context.Context, deps Deps) *Service {
 		data: persistedSettings{
 			Locale:          protocol.LocaleZh,
 			Voice:           defaultVoiceSettings(),
-			ConnectorOutbox: defaultConnectorOutboxSettings(),
+			Providers:       defaultPersistedProviders(),
+			ConnectorOutbox: DefaultConnectorOutboxSettings(),
 		},
 	}
 	svc.loadFromDisk()
@@ -107,7 +107,8 @@ func defaultVoiceSettings() protocol.VoiceSettings {
 	}
 }
 
-func defaultConnectorOutboxSettings() protocol.ConnectorOutboxSettings {
+// DefaultConnectorOutboxSettings returns the canonical default connector outbox cleanup settings.
+func DefaultConnectorOutboxSettings() protocol.ConnectorOutboxSettings {
 	return protocol.ConnectorOutboxSettings{
 		AutoDropExcess: false,
 		MaxPending:     50,
@@ -115,7 +116,8 @@ func defaultConnectorOutboxSettings() protocol.ConnectorOutboxSettings {
 	}
 }
 
-func normalizeConnectorOutboxSettings(in protocol.ConnectorOutboxSettings) protocol.ConnectorOutboxSettings {
+// NormalizeConnectorOutboxSettings clamps connector outbox cleanup limits to canonical bounds.
+func NormalizeConnectorOutboxSettings(in protocol.ConnectorOutboxSettings) protocol.ConnectorOutboxSettings {
 	if in.MaxPending <= 0 {
 		in.MaxPending = 50
 	} else if in.MaxPending > 5000 {
@@ -144,7 +146,12 @@ func (s *Service) loadFromDisk() {
 	if loaded.Voice.Persona == "" && loaded.Voice.Greeting == "" {
 		loaded.Voice = defaultVoiceSettings()
 	}
-	loaded.ConnectorOutbox = normalizeConnectorOutboxSettings(loaded.ConnectorOutbox)
+	if loaded.Providers == nil {
+		loaded.Providers = defaultPersistedProviders()
+	} else if loaded.Providers.Revision == 0 {
+		loaded.Providers.Revision = 1
+	}
+	loaded.ConnectorOutbox = NormalizeConnectorOutboxSettings(loaded.ConnectorOutbox)
 	s.data = loaded
 }
 
@@ -198,19 +205,7 @@ func (s *Service) Update(upd protocol.SettingsUpdate) (protocol.SettingsStatus, 
 		s.data.Locale = *upd.Locale
 	}
 	if upd.DeepseekApiKey != nil {
-		key := strings.TrimSpace(*upd.DeepseekApiKey)
-		s.data.DeepSeekAPIKey = key
-		if s.data.Providers != nil {
-			for i := range s.data.Providers.Items {
-				if s.data.Providers.Items[i].Kind == protocol.ProviderKindDeepSeek {
-					if s.data.Providers.Items[i].Key != key {
-						s.data.Providers.Items[i].Key = key
-						s.data.Providers.Items[i].Verification = nil
-					}
-					break
-				}
-			}
-		}
+		s.setCanonicalDeepSeekKeyLocked(strings.TrimSpace(*upd.DeepseekApiKey))
 	}
 	if upd.GithubToken != nil {
 		s.data.GitHubToken = strings.TrimSpace(*upd.GithubToken)
@@ -265,7 +260,7 @@ func (s *Service) Update(upd protocol.SettingsUpdate) (protocol.SettingsStatus, 
 		s.data.Profile = &cp
 	}
 	if upd.ConnectorOutbox != nil {
-		s.data.ConnectorOutbox = normalizeConnectorOutboxSettings(*upd.ConnectorOutbox)
+		s.data.ConnectorOutbox = NormalizeConnectorOutboxSettings(*upd.ConnectorOutbox)
 	}
 	if err := s.saveLocked(); err != nil {
 		return protocol.SettingsStatus{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
@@ -290,55 +285,116 @@ func (s *Service) EffectiveGitHubToken() string {
 	return s.envGitHubToken
 }
 
-func (s *Service) effectiveDeepSeekSettingsKeyLocked() string {
-	if s.data.Providers != nil {
-		if b := s.data.Providers.Orchestrator; b != nil && strings.TrimSpace(b.Provider) != "" {
-			for _, item := range s.data.Providers.Items {
-				if item.ID == b.Provider && item.Enabled && item.Kind == protocol.ProviderKindDeepSeek {
-					if k := strings.TrimSpace(item.Key); k != "" {
-						return k
-					}
+func (s *Service) envKeyForKind(kind protocol.ProviderKind) string {
+	switch kind {
+	case protocol.ProviderKindDeepSeek:
+		return s.envDeepSeekKey
+	case protocol.ProviderKindMoss:
+		return s.envMossKey
+	default:
+		return ""
+	}
+}
+
+// providerKeyLocked resolves the effective API key for item using the single canonical
+// precedence: configured provider item key -> process environment fallback.
+func (s *Service) providerKeyLocked(item persistedProvider) string {
+	if k := strings.TrimSpace(item.Key); k != "" {
+		return k
+	}
+	return s.envKeyForKind(item.Kind)
+}
+
+func (s *Service) setCanonicalDeepSeekKeyLocked(key string) {
+	prov := s.data.Providers
+	if prov.Orchestrator != nil && strings.TrimSpace(prov.Orchestrator.Provider) != "" {
+		for i := range prov.Items {
+			if prov.Items[i].ID == prov.Orchestrator.Provider && prov.Items[i].Kind == protocol.ProviderKindDeepSeek {
+				if prov.Items[i].Key != key {
+					prov.Items[i].Key = key
+					prov.Items[i].Verification = nil
 				}
+				return
 			}
 		}
-		for _, item := range s.data.Providers.Items {
-			if item.Enabled && item.Kind == protocol.ProviderKindDeepSeek {
-				if k := strings.TrimSpace(item.Key); k != "" {
-					return k
+	}
+	for i := range prov.Items {
+		if prov.Items[i].Kind == protocol.ProviderKindDeepSeek {
+			if prov.Items[i].Key != key {
+				prov.Items[i].Key = key
+				prov.Items[i].Verification = nil
+			}
+			return
+		}
+	}
+	if key != "" {
+		prov.Items = append(prov.Items, persistedProvider{
+			ID:      "deepseek",
+			Name:    "DeepSeek",
+			Kind:    protocol.ProviderKindDeepSeek,
+			Enabled: true,
+			Key:     key,
+			Models:  defaultModelsForKind(protocol.ProviderKindDeepSeek),
+		})
+	}
+}
+
+func (s *Service) canonicalProviderOfKindLocked(kind protocol.ProviderKind) (persistedProvider, bool) {
+	prov := s.data.Providers
+	if kind == protocol.ProviderKindDeepSeek {
+		if b := prov.Orchestrator; b != nil && strings.TrimSpace(b.Provider) != "" {
+			for _, item := range prov.Items {
+				if item.ID == b.Provider && item.Enabled && item.Kind == kind {
+					return item, true
 				}
 			}
 		}
 	}
-	return strings.TrimSpace(s.data.DeepSeekAPIKey)
+	var firstEnabled *persistedProvider
+	for i := range prov.Items {
+		item := prov.Items[i]
+		if !item.Enabled || item.Kind != kind {
+			continue
+		}
+		if strings.TrimSpace(item.Key) != "" {
+			return item, true
+		}
+		if firstEnabled == nil {
+			cp := item
+			firstEnabled = &cp
+		}
+	}
+	if firstEnabled != nil {
+		return *firstEnabled, true
+	}
+	return persistedProvider{}, false
 }
 
-// EffectiveDeepSeekKey returns the active DeepSeek key (provider > legacy settings > env).
+func (s *Service) configuredDeepSeekKeyLocked() string {
+	if item, ok := s.canonicalProviderOfKindLocked(protocol.ProviderKindDeepSeek); ok {
+		return strings.TrimSpace(item.Key)
+	}
+	return ""
+}
+
+func (s *Service) effectiveKeyForKindLocked(kind protocol.ProviderKind) string {
+	if item, ok := s.canonicalProviderOfKindLocked(kind); ok {
+		return s.providerKeyLocked(item)
+	}
+	return s.envKeyForKind(kind)
+}
+
+// EffectiveDeepSeekKey returns the active DeepSeek key (configured provider item -> env).
 func (s *Service) EffectiveDeepSeekKey() string {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	if k := s.effectiveDeepSeekSettingsKeyLocked(); k != "" {
-		return k
-	}
-	return s.envDeepSeekKey
+	return s.effectiveKeyForKindLocked(protocol.ProviderKindDeepSeek)
 }
 
 func (s *Service) effectiveDeepSeekBaseURLLocked() string {
-	if s.data.Providers != nil {
-		if b := s.data.Providers.Orchestrator; b != nil && strings.TrimSpace(b.Provider) != "" {
-			for _, item := range s.data.Providers.Items {
-				if item.ID == b.Provider && item.Enabled && item.Kind == protocol.ProviderKindDeepSeek && item.BaseURL != nil {
-					if u := strings.TrimRight(strings.TrimSpace(*item.BaseURL), "/"); u != "" {
-						return u
-					}
-				}
-			}
-		}
-		for _, item := range s.data.Providers.Items {
-			if item.Enabled && item.Kind == protocol.ProviderKindDeepSeek && item.BaseURL != nil {
-				if u := strings.TrimRight(strings.TrimSpace(*item.BaseURL), "/"); u != "" {
-					return u
-				}
-			}
+	if item, ok := s.canonicalProviderOfKindLocked(protocol.ProviderKindDeepSeek); ok && item.BaseURL != nil {
+		if u := strings.TrimRight(strings.TrimSpace(*item.BaseURL), "/"); u != "" {
+			return u
 		}
 	}
 	if s.envDeepSeekBaseURL != "" {
@@ -378,18 +434,15 @@ func (s *Service) ActiveSecrets() []string {
 		seen[k] = struct{}{}
 		out = append(out, k)
 	}
-	add(s.data.DeepSeekAPIKey)
 	add(s.envDeepSeekKey)
 	add(s.envMossKey)
 	add(s.data.GitHubToken)
 	add(s.envGitHubToken)
-	if s.data.Providers != nil {
-		for _, item := range s.data.Providers.Items {
-			add(item.Key)
-		}
-		if s.data.Providers.WebSearch != nil {
-			add(s.data.Providers.WebSearch.Key)
-		}
+	for _, item := range s.data.Providers.Items {
+		add(item.Key)
+	}
+	if s.data.Providers.WebSearch != nil {
+		add(s.data.Providers.WebSearch.Key)
 	}
 	for _, m := range s.data.MemorySources {
 		add(m.Key)
@@ -401,38 +454,23 @@ func (s *Service) ActiveSecrets() []string {
 func (s *Service) ConnectorOutboxSettings() protocol.ConnectorOutboxSettings {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return normalizeConnectorOutboxSettings(s.data.ConnectorOutbox)
+	return NormalizeConnectorOutboxSettings(s.data.ConnectorOutbox)
 }
 
 func (s *Service) hasChatKeyLocked() bool {
-	if strings.TrimSpace(s.data.DeepSeekAPIKey) != "" || s.envDeepSeekKey != "" {
-		return true
-	}
-	if s.data.Providers != nil {
-		for _, item := range s.data.Providers.Items {
-			if item.Kind == protocol.ProviderKindMoss {
-				continue
-			}
-			if item.Enabled && strings.TrimSpace(item.Key) != "" {
-				return true
-			}
+	for _, item := range s.data.Providers.Items {
+		if item.Kind == protocol.ProviderKindMoss || !item.Enabled {
+			continue
+		}
+		if s.providerKeyLocked(item) != "" {
+			return true
 		}
 	}
-	return false
+	return s.envKeyForKind(protocol.ProviderKindDeepSeek) != ""
 }
 
 func (s *Service) hasMossKeyLocked() bool {
-	if s.envMossKey != "" {
-		return true
-	}
-	if s.data.Providers != nil {
-		for _, item := range s.data.Providers.Items {
-			if item.Kind == protocol.ProviderKindMoss && item.Enabled && strings.TrimSpace(item.Key) != "" {
-				return true
-			}
-		}
-	}
-	return false
+	return s.effectiveKeyForKindLocked(protocol.ProviderKindMoss) != ""
 }
 
 func (s *Service) readinessLocked() map[protocol.Feature]protocol.Readiness {
@@ -483,7 +521,7 @@ func (s *Service) statusLocked() protocol.SettingsStatus {
 		Paths:           protocol.SpacePaths{Repos: filepath.Join(s.workRoot, "repos")},
 		Version:         s.version,
 		Locale:          s.data.Locale,
-		DeepseekApiKey:  KeyStatusFor(s.effectiveDeepSeekSettingsKeyLocked(), s.envDeepSeekKey),
+		DeepseekApiKey:  KeyStatusFor(s.configuredDeepSeekKeyLocked(), s.envDeepSeekKey),
 		GithubToken:     KeyStatusFor(s.data.GitHubToken, s.envGitHubToken),
 		Voice:           s.data.Voice,
 		VoiceDefaults:   defaultVoiceSettings(),
@@ -491,7 +529,7 @@ func (s *Service) statusLocked() protocol.SettingsStatus {
 		MemorySources:   sources,
 		Profile:         s.data.Profile,
 		StorageBackend:  backend,
-		ConnectorOutbox: normalizeConnectorOutboxSettings(s.data.ConnectorOutbox),
+		ConnectorOutbox: NormalizeConnectorOutboxSettings(s.data.ConnectorOutbox),
 	}
 }
 

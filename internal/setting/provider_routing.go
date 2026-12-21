@@ -107,23 +107,6 @@ func (p *ProviderService) effectiveBaseURLLocked(item persistedProvider) string 
 	return item.Kind.DefaultBaseURL()
 }
 
-func (p *ProviderService) effectiveProviderKeyLocked(item persistedProvider) string {
-	if k := strings.TrimSpace(item.Key); k != "" {
-		return k
-	}
-	switch item.Kind {
-	case protocol.ProviderKindDeepSeek:
-		if k := strings.TrimSpace(p.setting.data.DeepSeekAPIKey); k != "" {
-			return k
-		}
-		return p.setting.envDeepSeekKey
-	case protocol.ProviderKindMoss:
-		return p.setting.envMossKey
-	default:
-		return ""
-	}
-}
-
 var openAiCompatDialects = map[protocol.ProviderKind]ai.OpenAiDialect{
 	protocol.ProviderKindDeepSeek:    ai.DialectDeepSeek,
 	protocol.ProviderKindMiniMax:     ai.DialectMiniMax,
@@ -141,7 +124,7 @@ func (p *ProviderService) endpointForProviderLocked(item persistedProvider) (ai.
 	if !item.Enabled || item.Kind == protocol.ProviderKindMoss {
 		return ai.ProviderEndpoint{}, false
 	}
-	key := p.effectiveProviderKeyLocked(item)
+	key := p.setting.providerKeyLocked(item)
 	baseURL := p.effectiveBaseURLLocked(item)
 	if key == "" || baseURL == "" {
 		return ai.ProviderEndpoint{}, false
@@ -207,9 +190,9 @@ func (p *ProviderService) EffectiveChatRouting() *agent.ChatRouting {
 
 // ResolveChatPlan builds the ordered failover plan for a requested Vivian chat model.
 func (p *ProviderService) ResolveChatPlan(requestedModel string) ai.RoutedPlan {
-	p.setting.mu.Lock()
-	defer p.setting.mu.Unlock()
-	prov := p.ensureProvidersLocked()
+	p.setting.mu.RLock()
+	defer p.setting.mu.RUnlock()
+	prov := p.setting.data.Providers
 
 	reqModel := strings.TrimSpace(requestedModel)
 	var explicitProviderID string
@@ -302,19 +285,13 @@ func (p *ProviderService) ResolveChatPlan(requestedModel string) ai.RoutedPlan {
 		}
 	}
 
-	// 6. Legacy env/settings DeepSeek fallback when no DeepSeek provider exists in prov.Items.
+	// 6. Env DeepSeek fallback when no configured provider item produced a target.
 	if len(plan.Targets) == 0 {
-		key := p.setting.effectiveDeepSeekSettingsKeyLocked()
-		base := p.setting.effectiveDeepSeekBaseURLLocked()
-		if key == "" {
-			key = p.setting.envDeepSeekKey
-			if p.setting.envDeepSeekBaseURL != "" {
-				base = p.setting.envDeepSeekBaseURL
-			} else {
+		if key := p.setting.envKeyForKind(protocol.ProviderKindDeepSeek); key != "" {
+			base := p.setting.envDeepSeekBaseURL
+			if base == "" {
 				base = protocol.ProviderKindDeepSeek.DefaultBaseURL()
 			}
-		}
-		if key != "" {
 			m := reqModel
 			if m == "" {
 				m = "deepseek-chat"
@@ -332,9 +309,9 @@ func (p *ProviderService) ResolveChatPlan(requestedModel string) ai.RoutedPlan {
 // DefaultChatModel returns the active default chat model for Vivian as "<providerID>/<model>"
 // (Primary Chat / Orchestrator binding > first configured chat provider with a model).
 func (p *ProviderService) DefaultChatModel() string {
-	p.setting.mu.Lock()
-	defer p.setting.mu.Unlock()
-	prov := p.ensureProvidersLocked()
+	p.setting.mu.RLock()
+	defer p.setting.mu.RUnlock()
+	prov := p.setting.data.Providers
 
 	if prov.Orchestrator != nil && strings.TrimSpace(prov.Orchestrator.Provider) != "" {
 		for _, item := range prov.Items {
@@ -365,9 +342,9 @@ func (p *ProviderService) DefaultChatModel() string {
 // providers. Each entry carries "<providerID>/<modelID>" as its wire ID and
 // "<ProviderName> · <ModelName>" as its display name so Vivian can route across any provider.
 func (p *ProviderService) ListChatModels() []oarcore.ModelInfo {
-	p.setting.mu.Lock()
-	defer p.setting.mu.Unlock()
-	prov := p.ensureProvidersLocked()
+	p.setting.mu.RLock()
+	defer p.setting.mu.RUnlock()
+	prov := p.setting.data.Providers
 
 	defaultProvider := ""
 	defaultModel := ""
@@ -442,9 +419,9 @@ func (p *ProviderService) ListChatModels() []oarcore.ModelInfo {
 // EffectiveWebSearch returns the active WebSearch settings (settings.json > environment variables).
 func (p *ProviderService) EffectiveWebSearch() tools.SearchSettings {
 	envCfg := tools.SearchSettingsFromEnv()
-	p.setting.mu.Lock()
-	defer p.setting.mu.Unlock()
-	prov := p.ensureProvidersLocked()
+	p.setting.mu.RLock()
+	defer p.setting.mu.RUnlock()
+	prov := p.setting.data.Providers
 	if prov.WebSearch == nil {
 		return envCfg
 	}

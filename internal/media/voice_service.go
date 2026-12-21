@@ -13,11 +13,12 @@ import (
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
 
-// Deps declares the explicit, immutable dependencies of the Voice workflow service.
+// VoiceDeps declares the explicit, immutable dependencies of the Voice workflow service.
 type VoiceDeps struct {
 	Readiness   func() map[protocol.Feature]protocol.Readiness
 	MossAccount func() (apiKey, wsURL, model string, ok bool)
 	Clock       kitcore.Clock
+	Runtime     *VoiceRuntime
 	Port        VoiceCallPort
 	NextSeq     func(ctx context.Context) int64
 	SyncSlices  func(context.Context, protocol.SliceMask)
@@ -61,47 +62,77 @@ type VoiceDelegationRunner interface {
 	ExecuteTool(ctx context.Context, toolName string, args json.RawMessage) (string, error)
 }
 
-// Service coordinates live voice call state transitions and fast-tool delegation.
+// VoiceService coordinates live voice call state transitions and fast-tool delegation
+// directly over its owned VoiceRuntime without maintaining a shadow LiveVoiceState mirror.
 type VoiceService struct {
 	mu          sync.Mutex
 	readiness   func() map[protocol.Feature]protocol.Readiness
 	mossAccount func() (apiKey, wsURL, model string, ok bool)
 	clock       kitcore.Clock
+	rt          *VoiceRuntime
 	port        VoiceCallPort
 	nextSeq     func(ctx context.Context) int64
 	syncSlices  func(context.Context, protocol.SliceMask)
 	runner      VoiceDelegationRunner
 
-	state     protocol.CallState
-	turnPhase string
-	sessionID string
-	agentID   string
-	muted     bool
-	micSilent bool
-	heard     string
-	said      string
-	reason    string
-	updatedAt int64
+	agentID    string
+	stopReason string
+	updatedAt  int64
 }
 
-// New creates a Voice Service in Idle state.
+// NewVoiceService creates a VoiceService in Idle state owning an isolated VoiceRuntime.
 func NewVoiceService(deps VoiceDeps) *VoiceService {
 	clk := deps.Clock
 	if clk == nil {
 		clk = kitcore.SystemClock{}
 	}
-	return &VoiceService{
+	rt := deps.Runtime
+	if rt == nil {
+		rt = NewVoiceRuntime()
+	}
+	v := &VoiceService{
 		readiness:   deps.Readiness,
 		mossAccount: deps.MossAccount,
 		clock:       clk,
+		rt:          rt,
 		port:        deps.Port,
 		nextSeq:     deps.NextSeq,
 		syncSlices:  deps.SyncSlices,
-		state:       protocol.CallStateIdle,
 	}
+	rt.SetLiveStateObserver(func(ms LiveVoiceState) {
+		v.mu.Lock()
+		if ms.Phase == LiveVoicePhaseLive {
+			v.stopReason = ""
+		}
+		v.updatedAt = v.nowMS()
+		stopReason := v.stopReason
+		v.mu.Unlock()
+		st, rs := callStateFromLive(ms, stopReason)
+		v.emit(context.Background(), st, rs)
+	})
+	return v
 }
 
+// Runtime returns the isolated VoiceRuntime owned by this VoiceService.
+func (v *VoiceService) Runtime() *VoiceRuntime { return v.rt }
+
 func (v *VoiceService) nowMS() int64 { return v.clock.Now().UnixMilli() }
+
+func callStateFromLive(ms LiveVoiceState, stopReason string) (protocol.CallState, string) {
+	switch ms.Phase {
+	case LiveVoicePhaseConnecting, LiveVoicePhaseReconnecting:
+		return protocol.CallStateConnecting, ""
+	case LiveVoicePhaseLive:
+		return protocol.CallStateLive, ""
+	case LiveVoicePhaseStopping:
+		return protocol.CallStateEnding, stopReason
+	default:
+		if ms.Problem != nil && strings.TrimSpace(*ms.Problem) != "" {
+			return protocol.CallStateError, strings.TrimSpace(*ms.Problem)
+		}
+		return protocol.CallStateIdle, stopReason
+	}
+}
 
 // SetPort attaches or replaces the active VoiceCallPort after service construction.
 func (v *VoiceService) SetPort(port VoiceCallPort) {
@@ -117,32 +148,40 @@ func (v *VoiceService) SetRunner(r VoiceDelegationRunner) {
 	v.mu.Unlock()
 }
 
-// State returns the current CallState and reason.
+// State returns the current CallState and reason derived directly from the owned VoiceRuntime.
 func (v *VoiceService) State() (protocol.CallState, string) {
+	ms := v.rt.LiveState("")
 	v.mu.Lock()
-	defer v.mu.Unlock()
-	return v.state, v.reason
+	stopReason := v.stopReason
+	v.mu.Unlock()
+	return callStateFromLive(ms, stopReason)
 }
 
-// CallStatus returns a value snapshot of the live voice call state.
+// CallStatus returns a value snapshot of the live voice call state from the owned VoiceRuntime.
 func (v *VoiceService) CallStatus() protocol.VoiceCallStatus {
+	ms := v.rt.LiveState("")
 	v.mu.Lock()
-	st := protocol.VoiceCallStatus{
-		State:            v.state,
-		TurnPhase:        v.turnPhase,
-		SessionId:        v.sessionID,
-		AgentId:          v.agentID,
-		Muted:            v.muted,
-		MicSilentWarning: v.micSilent,
-		Heard:            v.heard,
-		Said:             v.said,
-		Reason:           v.reason,
-		UpdatedAt:        v.updatedAt,
-	}
+	agentID := v.agentID
+	stopReason := v.stopReason
+	updatedAt := v.updatedAt
 	port := v.port
 	v.mu.Unlock()
-	if st.UpdatedAt == 0 {
-		st.UpdatedAt = v.nowMS()
+
+	callState, reason := callStateFromLive(ms, stopReason)
+	if updatedAt == 0 {
+		updatedAt = v.nowMS()
+	}
+	st := protocol.VoiceCallStatus{
+		State:            callState,
+		TurnPhase:        string(ms.TurnPhase),
+		SessionId:        ms.SessionID,
+		AgentId:          agentID,
+		Muted:            ms.Muted,
+		MicSilentWarning: ms.MicSilentWarning,
+		Heard:            ms.Heard,
+		Said:             ms.Said,
+		Reason:           reason,
+		UpdatedAt:        updatedAt,
 	}
 	if ctrl, ok := port.(VoiceCallControls); ok {
 		st.ActiveTask = ctrl.ActiveTask()
@@ -159,42 +198,41 @@ func (v *VoiceService) InboxVoiceCall() *protocol.VoiceCallStatus {
 	return &st
 }
 
-// SyncFromMediaState updates Service state from the underlying mediavoice full-duplex runtime
+// SyncFromMediaState applies an external LiveVoiceState directly onto the canonical VoiceRuntime state
 // and triggers an InboxSlice projection update.
 func (v *VoiceService) SyncFromMediaState(ms LiveVoiceState) {
-	v.mu.Lock()
-	switch ms.Phase {
-	case LiveVoicePhaseConnecting, LiveVoicePhaseReconnecting:
-		v.state = protocol.CallStateConnecting
-	case LiveVoicePhaseLive:
-		v.state = protocol.CallStateLive
-		v.reason = ""
-	case LiveVoicePhaseStopping:
-		v.state = protocol.CallStateEnding
-	case LiveVoicePhaseIdle:
-		if ms.Problem != nil && strings.TrimSpace(*ms.Problem) != "" {
-			v.state = protocol.CallStateError
-			v.reason = strings.TrimSpace(*ms.Problem)
-		} else {
-			v.state = protocol.CallStateIdle
+	v.rt.live.WithState(func(s *LiveVoiceState) {
+		s.Phase = ms.Phase
+		s.TurnPhase = ms.TurnPhase
+		if ms.SessionID != "" || ms.Phase == LiveVoicePhaseIdle {
+			s.SessionID = ms.SessionID
 		}
-	}
-	v.turnPhase = string(ms.TurnPhase)
-	if ms.SessionID != "" || ms.Phase == LiveVoicePhaseIdle {
-		v.sessionID = ms.SessionID
-	}
-	v.muted = ms.Muted
-	v.micSilent = ms.MicSilentWarning
-	if ms.Heard != "" || ms.Phase == LiveVoicePhaseIdle {
-		v.heard = ms.Heard
-	}
-	if ms.Said != "" || ms.Phase == LiveVoicePhaseIdle {
-		v.said = ms.Said
+		s.Muted = ms.Muted
+		s.MicSilentWarning = ms.MicSilentWarning
+		if ms.Heard != "" || ms.Phase == LiveVoicePhaseIdle {
+			s.Heard = ms.Heard
+		}
+		if ms.Said != "" || ms.Phase == LiveVoicePhaseIdle {
+			s.Said = ms.Said
+		}
+		if ms.Problem != nil && strings.TrimSpace(*ms.Problem) != "" {
+			p := strings.TrimSpace(*ms.Problem)
+			s.Problem = &p
+		} else if ms.Phase == LiveVoicePhaseLive || ms.Phase == LiveVoicePhaseConnecting || ms.Phase == LiveVoicePhaseReconnecting || ms.Phase == LiveVoicePhaseIdle {
+			s.Problem = nil
+		}
+		if len(ms.Trajectory) > 0 || ms.Phase == LiveVoicePhaseIdle {
+			s.Trajectory = append([]VoiceTrajectoryEvent(nil), ms.Trajectory...)
+		}
+	})
+	v.mu.Lock()
+	if ms.Phase == LiveVoicePhaseLive {
+		v.stopReason = ""
 	}
 	v.updatedAt = v.nowMS()
-	curState := v.state
-	curReason := v.reason
+	stopReason := v.stopReason
 	v.mu.Unlock()
+	curState, curReason := callStateFromLive(ms, stopReason)
 	v.emit(context.Background(), curState, curReason)
 }
 
@@ -202,9 +240,9 @@ func (v *VoiceService) SyncFromMediaState(ms LiveVoiceState) {
 func (v *VoiceService) NotifyTaskUpdate(ctx context.Context) {
 	v.mu.Lock()
 	v.updatedAt = v.nowMS()
-	st := v.state
-	rs := v.reason
+	stopReason := v.stopReason
 	v.mu.Unlock()
+	st, rs := callStateFromLive(v.rt.LiveState(""), stopReason)
 	v.emit(ctx, st, rs)
 }
 
@@ -228,21 +266,25 @@ func (v *VoiceService) StartCall(ctx context.Context, req protocol.VoiceCallStar
 		agentID = protocol.DefaultOrchestrator
 	}
 
-	v.mu.Lock()
-	if v.state == protocol.CallStateLive || v.state == protocol.CallStateConnecting {
-		v.mu.Unlock()
+	alreadyActive := false
+	v.rt.live.WithState(func(s *LiveVoiceState) {
+		if s.Phase == LiveVoicePhaseLive || s.Phase == LiveVoicePhaseConnecting || s.Phase == LiveVoicePhaseReconnecting {
+			alreadyActive = true
+			return
+		}
+		*s = LiveVoiceState{
+			Phase:     LiveVoicePhaseConnecting,
+			TurnPhase: LiveVoiceTurnIdle,
+		}
+	})
+	if alreadyActive {
 		return v.CallStatus(), protocol.NewApiError(protocol.BizCodeVoiceCallFailed, "call already active")
 	}
+
+	v.mu.Lock()
 	port := v.port
-	v.state = protocol.CallStateConnecting
-	v.turnPhase = string(LiveVoiceTurnIdle)
 	v.agentID = agentID
-	v.sessionID = ""
-	v.muted = false
-	v.micSilent = false
-	v.heard = ""
-	v.said = ""
-	v.reason = ""
+	v.stopReason = ""
 	v.updatedAt = v.nowMS()
 	v.mu.Unlock()
 
@@ -253,29 +295,38 @@ func (v *VoiceService) StartCall(ctx context.Context, req protocol.VoiceCallStar
 	v.emit(ctx, protocol.CallStateConnecting, "")
 	if port != nil {
 		if err := port.StartCall(ctx, agentID); err != nil {
+			msg := err.Error()
+			v.rt.live.WithState(func(s *LiveVoiceState) {
+				s.Phase = LiveVoicePhaseIdle
+				s.TurnPhase = LiveVoiceTurnIdle
+				s.Problem = &msg
+			})
 			v.mu.Lock()
-			v.state = protocol.CallStateError
-			v.reason = err.Error()
 			v.updatedAt = v.nowMS()
 			v.mu.Unlock()
-			v.emit(ctx, protocol.CallStateError, err.Error())
-			return v.CallStatus(), protocol.NewApiError(protocol.BizCodeVoiceCallFailed, err.Error())
+			v.emit(ctx, protocol.CallStateError, msg)
+			return v.CallStatus(), protocol.NewApiError(protocol.BizCodeVoiceCallFailed, msg)
 		}
 		// Synchronous test ports transition straight to Live; async media ports report Connecting first
 		// and transition to Live once MOSS session_attached + media.configured complete.
-		portState := port.State()
-		if portState == protocol.CallStateLive {
+		if port.State() == protocol.CallStateLive {
+			v.rt.live.WithState(func(s *LiveVoiceState) {
+				s.Phase = LiveVoicePhaseLive
+				s.TurnPhase = LiveVoiceTurnListening
+				s.Problem = nil
+			})
 			v.mu.Lock()
-			v.state = protocol.CallStateLive
-			v.turnPhase = string(LiveVoiceTurnListening)
 			v.updatedAt = v.nowMS()
 			v.mu.Unlock()
 			v.emit(ctx, protocol.CallStateLive, "")
 		}
 	} else {
+		v.rt.live.WithState(func(s *LiveVoiceState) {
+			s.Phase = LiveVoicePhaseLive
+			s.TurnPhase = LiveVoiceTurnListening
+			s.Problem = nil
+		})
 		v.mu.Lock()
-		v.state = protocol.CallStateLive
-		v.turnPhase = string(LiveVoiceTurnListening)
 		v.updatedAt = v.nowMS()
 		v.mu.Unlock()
 		v.emit(ctx, protocol.CallStateLive, "")
@@ -294,20 +345,28 @@ func (v *VoiceService) StopCall(ctx context.Context, req protocol.VoiceCallStopI
 	reason := strings.TrimSpace(req.Reason)
 	v.mu.Lock()
 	port := v.port
-	v.state = protocol.CallStateEnding
-	v.reason = reason
+	v.stopReason = reason
 	v.updatedAt = v.nowMS()
 	v.mu.Unlock()
+
+	v.rt.live.WithState(func(s *LiveVoiceState) {
+		s.Phase = LiveVoicePhaseStopping
+		s.TurnPhase = LiveVoiceTurnIdle
+	})
 	if port != nil {
 		_ = port.StopCall(ctx, reason)
 	}
+	v.rt.live.WithState(func(s *LiveVoiceState) {
+		s.Phase = LiveVoicePhaseIdle
+		s.TurnPhase = LiveVoiceTurnIdle
+		s.SessionID = ""
+		s.Muted = false
+		s.MicLevel = 0
+		s.MicSilentWarning = false
+		s.Problem = nil
+	})
 	v.mu.Lock()
-	v.state = protocol.CallStateIdle
-	v.turnPhase = string(LiveVoiceTurnIdle)
-	v.sessionID = ""
-	v.muted = false
-	v.micSilent = false
-	v.reason = reason
+	v.stopReason = reason
 	v.updatedAt = v.nowMS()
 	v.mu.Unlock()
 	v.emit(ctx, protocol.CallStateIdle, reason)
@@ -316,18 +375,24 @@ func (v *VoiceService) StopCall(ctx context.Context, req protocol.VoiceCallStopI
 
 // MuteCall toggles microphone mute on the active voice call (`voice.call.mute`).
 func (v *VoiceService) MuteCall(ctx context.Context, req protocol.VoiceCallMuteInput) (protocol.VoiceCallStatus, *protocol.ApiError) {
+	v.rt.live.WithState(func(s *LiveVoiceState) {
+		s.Muted = req.Muted
+		if req.Muted {
+			s.MicLevel = 0
+			s.MicSilentWarning = false
+		}
+	})
 	v.mu.Lock()
 	port := v.port
-	v.muted = req.Muted
 	v.updatedAt = v.nowMS()
-	curState := v.state
-	curReason := v.reason
+	stopReason := v.stopReason
 	v.mu.Unlock()
 	if ctrl, ok := port.(VoiceCallControls); ok {
 		if err := ctrl.MuteCall(req.Muted); err != nil {
 			return v.CallStatus(), protocol.NewApiError(protocol.BizCodeVoiceCallFailed, err.Error())
 		}
 	}
+	curState, curReason := callStateFromLive(v.rt.LiveState(""), stopReason)
 	v.emit(ctx, curState, curReason)
 	return v.CallStatus(), nil
 }
@@ -338,20 +403,22 @@ func (v *VoiceService) SayCall(ctx context.Context, req protocol.VoiceCallSayInp
 	if text == "" {
 		return v.CallStatus(), nil
 	}
-	v.mu.Lock()
-	port := v.port
-	curState := v.state
-	v.mu.Unlock()
+	curState, _ := v.State()
 	if curState != protocol.CallStateLive && curState != protocol.CallStateConnecting {
 		return v.CallStatus(), protocol.NewApiError(protocol.BizCodeVoiceCallFailed, "no active voice call")
 	}
+	v.mu.Lock()
+	port := v.port
+	v.mu.Unlock()
 	if ctrl, ok := port.(VoiceCallControls); ok {
 		if err := ctrl.SayCall(text); err != nil {
 			return v.CallStatus(), protocol.NewApiError(protocol.BizCodeVoiceCallFailed, err.Error())
 		}
 	}
+	v.rt.live.WithState(func(s *LiveVoiceState) {
+		s.Heard = text
+	})
 	v.mu.Lock()
-	v.heard = text
 	v.updatedAt = v.nowMS()
 	v.mu.Unlock()
 	v.emit(ctx, curState, "")
@@ -371,12 +438,12 @@ func (v *VoiceService) DelegateTool(ctx context.Context, toolName string, args j
 
 // LiveSnapshot returns the current MOSS Live voice call state snapshot for owner.
 func (v *VoiceService) LiveSnapshot(owner string) LiveVoiceState {
-	return LiveState(owner)
+	return v.rt.LiveState(owner)
 }
 
 // TranscribeSnapshot returns the current voice ASR transcription state snapshot for owner.
 func (v *VoiceService) TranscribeSnapshot(owner string) ASRState {
-	return ASRStateOf(owner)
+	return v.rt.ASRStateOf(owner)
 }
 
 // VerifyMoss checks MOSS voice credentials and performs a real attach_session -> session.close probe

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/binary"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"image"
@@ -29,17 +28,6 @@ type storedCoverMeta struct {
 	Width     *uint32  `json:"width,omitempty"`
 	Height    *uint32  `json:"height,omitempty"`
 	AssetPath *string  `json:"assetPath,omitempty"`
-	FocalY    *float64 `json:"focalY,omitempty"`
-	Source    *string  `json:"source,omitempty"`
-	Prompt    *string  `json:"prompt,omitempty"`
-	UpdatedAt int64    `json:"updatedAt"`
-}
-
-type manifestCoverMeta struct {
-	AssetPath string   `json:"assetPath"`
-	Mime      string   `json:"mime"`
-	Width     *uint32  `json:"width,omitempty"`
-	Height    *uint32  `json:"height,omitempty"`
 	FocalY    *float64 `json:"focalY,omitempty"`
 	Source    *string  `json:"source,omitempty"`
 	Prompt    *string  `json:"prompt,omitempty"`
@@ -188,7 +176,7 @@ func (s *NoteStorage) setCoverCache(noteID string, cover *protocol.NoteCover) {
 	s.mu.Unlock()
 }
 
-// Cover reads the cover metadata for noteID from `.cover.json` or manifest fallback.
+// Cover reads the canonical cover metadata for noteID from `.cover.json`.
 func (s *NoteStorage) Cover(noteID string) *protocol.NoteCover {
 	s.mu.Lock()
 	if entry, ok := s.coverCache.Get(noteID); ok {
@@ -209,38 +197,16 @@ func (s *NoteStorage) readCoverFromDisk(noteID string) *protocol.NoteCover {
 	}
 	defer root.Close()
 
-	if meta, err := readRootJSON[storedCoverMeta](root, coverMetaFile); err == nil && isSafeCoverFile(meta.File) {
-		cleanRel := filepath.FromSlash(meta.File)
-		if info, statErr := root.Stat(cleanRel); statErr == nil && !info.IsDir() {
-			wire := coverWire(noteID, filepath.Join(rootDir, cleanRel), meta)
-			return &wire
-		}
-	}
-	rawManifest, err := root.ReadFile(ManifestFile)
-	if err != nil {
+	meta, err := readRootJSON[storedCoverMeta](root, coverMetaFile)
+	if err != nil || !isSafeCoverFile(meta.File) {
 		return nil
 	}
-	manifest, err := ParseManifest(string(rawManifest))
-	if err != nil {
+	cleanRel := filepath.FromSlash(meta.File)
+	info, statErr := root.Stat(cleanRel)
+	if statErr != nil || info.IsDir() {
 		return nil
 	}
-	rawCover, ok := manifest.Meta["cover"]
-	if !ok {
-		return nil
-	}
-	var mc manifestCoverMeta
-	if err := json.Unmarshal(rawCover, &mc); err != nil || !isSafeCoverFile(mc.AssetPath) {
-		return nil
-	}
-	cleanRel := filepath.FromSlash(mc.AssetPath)
-	if info, statErr := root.Stat(cleanRel); statErr != nil || info.IsDir() {
-		return nil
-	}
-	ap := mc.AssetPath
-	wire := coverWire(noteID, filepath.Join(rootDir, cleanRel), storedCoverMeta{
-		File: mc.AssetPath, Mime: mc.Mime, Width: mc.Width, Height: mc.Height,
-		AssetPath: &ap, FocalY: mc.FocalY, Source: mc.Source, Prompt: mc.Prompt, UpdatedAt: mc.UpdatedAt,
-	})
+	wire := coverWire(noteID, filepath.Join(rootDir, cleanRel), meta)
 	return &wire
 }
 
@@ -276,38 +242,6 @@ func cleanupAssetCoverFiles(root *os.Root, keepRel string) []string {
 	return deleted
 }
 
-func updateManifestCover(root *os.Root, noteID string, noteType protocol.NoteType, title string, cm *manifestCoverMeta) (bool, error) {
-	_, statErr := root.Stat(ManifestFile)
-	exists := statErr == nil
-	if !exists && cm == nil {
-		return false, nil
-	}
-	manifest := loadManifestOrDefault(root, noteID, noteType, title)
-	manifest.ID = noteID
-	manifest.NoteType = noteType
-	manifest.Title = title
-	if strings.TrimSpace(manifest.Entry) == "" {
-		manifest.Entry = protocol.TypeSpec(noteType).EntryPath
-	}
-	_, hadCover := manifest.Meta["cover"]
-	if cm != nil {
-		if manifest.Meta == nil {
-			manifest.Meta = make(map[string]json.RawMessage)
-		}
-		enc, err := json.Marshal(cm)
-		if err != nil {
-			return false, internalErr("marshal manifest cover", err)
-		}
-		manifest.Meta["cover"] = enc
-	} else if manifest.Meta != nil {
-		delete(manifest.Meta, "cover")
-	}
-	if err := writeManifestWithFiles(root, &manifest); err != nil {
-		return false, err
-	}
-	return cm != nil || hadCover, nil
-}
-
 func overrideDims(inferredW, inferredH uint32, reqW, reqH *uint32) (*uint32, *uint32) {
 	w, h := &inferredW, &inferredH
 	if reqW != nil {
@@ -341,7 +275,7 @@ func (s *NoteStorage) MutateCover(
 		return CoverMutation{}, err
 	}
 	if req.AssetPath == nil && req.Data == nil && req.Mime == nil {
-		return s.repositionCover(noteID, noteType, title, focalY)
+		return s.repositionCover(noteID, focalY)
 	}
 	if req.AssetPath != nil && strings.TrimSpace(*req.AssetPath) != "" {
 		return s.setCoverFromAsset(noteID, noteType, title, currentSeq, req, focalY, source, prompt)
@@ -473,12 +407,11 @@ func (s *NoteStorage) clearCover(noteID string, noteType protocol.NoteType, titl
 	_ = root.Remove(coverMetaFile)
 	cleanupDotCoverFiles(root, "")
 	deleted := cleanupAssetCoverFiles(root, "")
-	manifestChanged, err := updateManifestCover(root, noteID, noteType, title, nil)
-	if err != nil {
-		return CoverMutation{}, err
-	}
 	var written []protocol.NoteFileMeta
-	if manifestChanged {
+	if len(deleted) > 0 {
+		if err := refreshManifestFiles(root, noteID, noteType, title); err != nil {
+			return CoverMutation{}, err
+		}
 		if _, statErr := root.Stat(ManifestFile); statErr == nil {
 			if fm, err := s.fileMetaFor(root, ManifestFile); err == nil {
 				written = append(written, fm)
@@ -489,16 +422,15 @@ func (s *NoteStorage) clearCover(noteID string, noteType protocol.NoteType, titl
 	return CoverMutation{
 		WrittenFiles:     written,
 		DeletedFiles:     deleted,
-		TouchedDirectory: len(deleted) > 0 || manifestChanged,
+		TouchedDirectory: len(deleted) > 0,
 	}, nil
 }
 
-func (s *NoteStorage) repositionCover(noteID string, noteType protocol.NoteType, title string, focalY *float64) (CoverMutation, error) {
+func (s *NoteStorage) repositionCover(noteID string, focalY *float64) (CoverMutation, error) {
 	if focalY == nil {
 		return CoverMutation{}, noteRefusedErr("note.cover.set requires clear, focalY, assetPath, or data/mime")
 	}
-	existing := s.Cover(noteID)
-	if existing == nil {
+	if s.Cover(noteID) == nil {
 		return CoverMutation{}, noteRefusedErr("no existing cover to reposition")
 	}
 	root, rootDir, err := s.ensureNoteRoot(noteID)
@@ -507,45 +439,18 @@ func (s *NoteStorage) repositionCover(noteID string, noteType protocol.NoteType,
 	}
 	defer root.Close()
 
-	nowAt := s.clock.NowMS()
 	stored, err := readRootJSON[storedCoverMeta](root, coverMetaFile)
-	if err != nil {
-		fileRel := filepath.Base(existing.Path)
-		if existing.AssetPath != nil {
-			fileRel = *existing.AssetPath
-		}
-		stored = storedCoverMeta{
-			File: fileRel, Mime: existing.Mime, Seq: existing.Seq, Width: existing.Width,
-			Height: existing.Height, AssetPath: existing.AssetPath, Source: existing.Source,
-			Prompt: existing.Prompt, UpdatedAt: existing.UpdatedAt,
-		}
+	if err != nil || !isSafeCoverFile(stored.File) {
+		return CoverMutation{}, noteRefusedErr("no existing cover to reposition")
 	}
 	stored.FocalY = focalY
-	stored.UpdatedAt = nowAt
+	stored.UpdatedAt = s.clock.NowMS()
 	if err := writeRootJSONAtomic(root, coverMetaFile, stored); err != nil {
 		return CoverMutation{}, internalErr("write cover meta", err)
 	}
-	var written []protocol.NoteFileMeta
-	touched := false
-	if stored.AssetPath != nil {
-		mc := manifestCoverMeta{
-			AssetPath: *stored.AssetPath, Mime: stored.Mime, Width: stored.Width, Height: stored.Height,
-			FocalY: stored.FocalY, Source: stored.Source, Prompt: stored.Prompt, UpdatedAt: nowAt,
-		}
-		changed, err := updateManifestCover(root, noteID, noteType, title, &mc)
-		if err != nil {
-			return CoverMutation{}, err
-		}
-		if changed {
-			touched = true
-			if fm, err := s.fileMetaFor(root, ManifestFile); err == nil {
-				written = append(written, fm)
-			}
-		}
-	}
 	wire := coverWire(noteID, filepath.Join(rootDir, filepath.FromSlash(stored.File)), stored)
 	s.setCoverCache(noteID, &wire)
-	return CoverMutation{Cover: &wire, WrittenFiles: written, TouchedDirectory: touched}, nil
+	return CoverMutation{Cover: &wire}, nil
 }
 
 func (s *NoteStorage) persistDirectoryCover(
@@ -577,11 +482,7 @@ func (s *NoteStorage) persistDirectoryCover(
 	deleted := cleanupAssetCoverFiles(root, rel)
 	cleanupDotCoverFiles(root, "")
 
-	mc := manifestCoverMeta{
-		AssetPath: rel, Mime: canonicalMIME, Width: width, Height: height,
-		FocalY: focalY, Source: source, Prompt: prompt, UpdatedAt: nowAt,
-	}
-	if _, err := updateManifestCover(root, noteID, noteType, title, &mc); err != nil {
+	if err := refreshManifestFiles(root, noteID, noteType, title); err != nil {
 		return CoverMutation{}, err
 	}
 	ap := rel

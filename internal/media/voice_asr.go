@@ -7,7 +7,6 @@ import (
 	"math"
 	"sort"
 	"strings"
-	"sync"
 	"time"
 	"unicode"
 
@@ -66,37 +65,24 @@ func cloneASRState(s ASRState) ASRState {
 	return s
 }
 
-var (
-	asrSlotOnce sync.Once
-	asrSlotInst *OwnerSlot[ASRState]
-)
-
-func asrSlot() *OwnerSlot[ASRState] {
-	asrSlotOnce.Do(func() {
-		asrSlotInst = NewOwnerSlot(defaultASRState, cloneASRState)
-	})
-	return asrSlotInst
-}
-
 // ASRStateOf returns the current dictation state for owner.
-func ASRStateOf(owner string) ASRState {
-	return asrSlot().State(owner)
+func (rt *VoiceRuntime) ASRStateOf(owner string) ASRState {
+	return rt.asr.State(owner)
 }
 
 // StartASR begins composer dictation, preferring dedicated transcription (chunked)
 // and falling back to MOSS Live streaming when no transcription model is bound.
-func StartASR(port LiveVoicePort, owner string) (ASRState, error) {
+func (rt *VoiceRuntime) StartASR(port LiveVoicePort, owner string) (ASRState, error) {
 	if owner == "" || len(owner) > 128 {
 		return ASRState{}, &VoiceSessionError{Kind: ErrKindInvalidOwner, Message: "dictation requires an owner ID"}
 	}
-	return asrSlot().TryStart(
+	return rt.asr.TryStart(
 		"voice.asr.run",
 		owner,
 		"speech dictation is already active",
-		func(s *ASRState) bool { return s.Phase == ASRPhaseIdle },
 		func() ASRState { return ASRState{Phase: ASRPhaseConnecting} },
 		func(pair CancelPair) error {
-			return runASR(port, pair.StopCtx, pair.AbortCtx)
+			return rt.runASR(port, pair.StopCtx, pair.AbortCtx)
 		},
 		func(s *ASRState, err error) {
 			if s.Partial != "" {
@@ -116,15 +102,15 @@ func StartASR(port LiveVoicePort, owner string) (ASRState, error) {
 }
 
 // StopASR requests graceful finish on first call for owner, or immediate abort on second/forced stop.
-func StopASR(owner *string) ASRState {
+func (rt *VoiceRuntime) StopASR(owner *string) ASRState {
 	if owner == nil {
-		return asrSlot().StopStaged("", false,
+		return rt.asr.StopStaged("", false,
 			func(s *ASRState) bool { return s.Phase == ASRPhaseIdle },
 			func(s *ASRState) { s.Phase = ASRPhaseFinishing; s.MicLevel = 0 },
 			func(s *ASRState) { s.Phase = ASRPhaseFinishing },
 		)
 	}
-	return asrSlot().StopStaged(*owner, true,
+	return rt.asr.StopStaged(*owner, true,
 		func(s *ASRState) bool { return s.Phase == ASRPhaseIdle },
 		func(s *ASRState) { s.Phase = ASRPhaseFinishing; s.MicLevel = 0 },
 		func(s *ASRState) { s.Phase = ASRPhaseFinishing },
@@ -132,12 +118,12 @@ func StopASR(owner *string) ASRState {
 }
 
 // PreemptASRForCall aborts any active dictation session and waits for capture lease release.
-func PreemptASRForCall(ctx context.Context) {
-	if asrSlot().IsIdle(func(s *ASRState) bool { return s.Phase == ASRPhaseIdle }) {
+func (rt *VoiceRuntime) PreemptASRForCall(ctx context.Context) {
+	if rt.asr.IsIdle(func(s *ASRState) bool { return s.Phase == ASRPhaseIdle }) {
 		return
 	}
-	StopASR(nil)
-	asrSlot().WaitIdle(ctx, time.Second,
+	rt.StopASR(nil)
+	rt.asr.WaitIdle(ctx, time.Second,
 		func(s *ASRState) bool { return s.Phase == ASRPhaseIdle },
 		func() bool { return !captureReserved() },
 	)
@@ -202,8 +188,8 @@ func SmoothMicLevel(prev, rawLevel float64) float64 {
 	return next
 }
 
-func updateASRMicLevel(rawLevel float64) {
-	asrSlot().WithState(func(s *ASRState) {
+func (rt *VoiceRuntime) updateASRMicLevel(rawLevel float64) {
+	rt.asr.WithState(func(s *ASRState) {
 		if s.Phase != ASRPhaseListening && s.Phase != ASRPhaseConnecting {
 			s.MicLevel = 0
 			return
@@ -391,10 +377,12 @@ type chunkHooks interface {
 	OnPolished(raw, polished string)
 }
 
-type sharedASRHooks struct{}
+type sharedASRHooks struct {
+	rt *VoiceRuntime
+}
 
-func (sharedASRHooks) OnPhase(phase ASRPhase) {
-	asrSlot().WithState(func(s *ASRState) {
+func (h sharedASRHooks) OnPhase(phase ASRPhase) {
+	h.rt.asr.WithState(func(s *ASRState) {
 		if phase == ASRPhaseListening && s.Phase != ASRPhaseConnecting {
 			return
 		}
@@ -405,17 +393,17 @@ func (sharedASRHooks) OnPhase(phase ASRPhase) {
 	})
 }
 
-func (sharedASRHooks) OnMicLevel(level float64) { updateASRMicLevel(level) }
+func (h sharedASRHooks) OnMicLevel(level float64) { h.rt.updateASRMicLevel(level) }
 
-func (sharedASRHooks) OnTranscript(committed, partial string) {
-	asrSlot().WithState(func(s *ASRState) {
+func (h sharedASRHooks) OnTranscript(committed, partial string) {
+	h.rt.asr.WithState(func(s *ASRState) {
 		s.Text = committed
 		s.Partial = partial
 	})
 }
 
-func (sharedASRHooks) OnPolished(raw, polished string) {
-	asrSlot().WithState(func(s *ASRState) {
+func (h sharedASRHooks) OnPolished(raw, polished string) {
+	h.rt.asr.WithState(func(s *ASRState) {
 		r := raw
 		s.RawText = &r
 		s.Text = polished
@@ -678,7 +666,7 @@ func (h *asrStreamHandler) OnOutbound(_ *Session, _ LiveVoiceOutbound) []LiveFra
 	return nil
 }
 
-func runASR(port LiveVoicePort, stopCtx, abortCtx context.Context) error {
+func (rt *VoiceRuntime) runASR(port LiveVoicePort, stopCtx, abortCtx context.Context) error {
 	if stopCtx.Err() != nil || abortCtx.Err() != nil {
 		return nil
 	}
@@ -701,7 +689,7 @@ func runASR(port LiveVoicePort, stopCtx, abortCtx context.Context) error {
 		return runChunkedASR(stopCtx, abortCtx, capAudio, port, chunkRunOptions{
 			tickInterval: 20 * time.Millisecond,
 			retryBaseMs:  asrChunkRetryBaseMs,
-		}, sharedASRHooks{})
+		}, sharedASRHooks{rt: rt})
 	}
 
 	line, err := port.ASRLine()
@@ -723,18 +711,18 @@ func runASR(port LiveVoicePort, stopCtx, abortCtx context.Context) error {
 	handler := &asrStreamHandler{
 		audio: capAudio,
 		onReady: func() {
-			asrSlot().WithState(func(s *ASRState) {
+			rt.asr.WithState(func(s *ASRState) {
 				if s.Phase == ASRPhaseConnecting {
 					s.Phase = ASRPhaseListening
 				}
 			})
 		},
-		onMicLevel: updateASRMicLevel,
+		onMicLevel: rt.updateASRMicLevel,
 		onPartial: func(snap string) {
-			asrSlot().WithState(func(s *ASRState) { s.Partial = snap })
+			rt.asr.WithState(func(s *ASRState) { s.Partial = snap })
 		},
 		onFinal: func(done string) {
-			asrSlot().WithState(func(s *ASRState) {
+			rt.asr.WithState(func(s *ASRState) {
 				s.Text = AppendSegment(s.Text, done)
 				s.Partial = ""
 			})
@@ -747,7 +735,7 @@ func runASR(port LiveVoicePort, stopCtx, abortCtx context.Context) error {
 	}
 
 	var raw string
-	asrSlot().WithState(func(s *ASRState) {
+	rt.asr.WithState(func(s *ASRState) {
 		if s.Partial != "" {
 			s.Text = AppendSegment(s.Text, s.Partial)
 			s.Partial = ""
@@ -755,9 +743,9 @@ func runASR(port LiveVoicePort, stopCtx, abortCtx context.Context) error {
 		raw = s.Text
 	})
 	if strings.TrimSpace(raw) != "" && abortCtx.Err() == nil {
-		asrSlot().WithState(func(s *ASRState) { s.Phase = ASRPhasePolishing })
+		rt.asr.WithState(func(s *ASRState) { s.Phase = ASRPhasePolishing })
 		if rawText, polished, ok := polishWithFallback(abortCtx, port, raw); ok {
-			asrSlot().WithState(func(s *ASRState) {
+			rt.asr.WithState(func(s *ASRState) {
 				r := rawText
 				s.RawText = &r
 				s.Text = polished

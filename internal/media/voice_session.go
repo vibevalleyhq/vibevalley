@@ -106,6 +106,7 @@ type OwnerSlot[S any] struct {
 	defaultFn   func() S
 	cloneFn     func(S) S
 	owner       string
+	running     bool
 	cancelStop  context.CancelFunc
 	cancelAbort context.CancelFunc
 	tasks       *core.TaskGroup
@@ -166,13 +167,12 @@ func (s *OwnerSlot[S]) TryStart(
 	taskName string,
 	owner string,
 	conflictMsg string,
-	isIdle func(*S) bool,
 	initState func() S,
 	run func(pair CancelPair) error,
 	finish func(*S, error),
 ) (S, error) {
 	s.mu.Lock()
-	if !isIdle(&s.state) {
+	if s.running {
 		if s.owner == owner {
 			cur := s.cloneFn(s.state)
 			s.mu.Unlock()
@@ -184,6 +184,7 @@ func (s *OwnerSlot[S]) TryStart(
 	pair := newCancelPair(s.tasks.Context())
 	s.state = initState()
 	s.owner = owner
+	s.running = true
 	s.cancelStop = pair.CancelStop
 	s.cancelAbort = pair.CancelAbort
 	initial := s.cloneFn(s.state)
@@ -194,6 +195,7 @@ func (s *OwnerSlot[S]) TryStart(
 		pair.CancelAbort()
 		s.mu.Lock()
 		finish(&s.state, err)
+		s.running = false
 		s.cancelStop = nil
 		s.cancelAbort = nil
 		s.idleCond.Broadcast()
@@ -251,11 +253,11 @@ func (s *OwnerSlot[S]) StopStaged(owner string, hasOwner bool, isIdle func(*S) b
 	return s.cloneFn(s.state)
 }
 
-// WaitIdle waits up to timeout until pred(&state) and extraCheck() are both true.
+// WaitIdle waits up to timeout until the slot is not running, pred(&state) is true, and extraCheck() is true.
 func (s *OwnerSlot[S]) WaitIdle(ctx context.Context, timeout time.Duration, pred func(*S) bool, extraCheck func() bool) {
 	check := func() bool {
 		s.mu.Lock()
-		done := pred(&s.state) && (extraCheck == nil || extraCheck())
+		done := !s.running && pred(&s.state) && (extraCheck == nil || extraCheck())
 		s.mu.Unlock()
 		return done
 	}

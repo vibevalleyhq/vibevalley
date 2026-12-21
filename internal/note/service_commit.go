@@ -156,9 +156,8 @@ func SnapshotFromMarkdownSeed(noteType protocol.NoteType, title, rawPayload stri
 	return doc.ExportSnapshot()
 }
 
-// loadOrBootstrapDoc loads the hot CollabDoc from LRU cache or SQLite snapshot.
-// If SQLite has no snapshot or holds a legacy Rust Loro binary blob that kit/crdt cannot decode,
-// it seamlessly cold-boot seeds a fresh kit/crdt CollabDoc from the on-disk directory files!
+// loadOrBootstrapDoc loads the hot CollabDoc from LRU cache or SQLite snapshot,
+// seeding from on-disk files only when no snapshot exists yet.
 func (m *NoteManager) loadOrBootstrapDoc(
 	ctx context.Context,
 	row *NoteRow,
@@ -171,10 +170,11 @@ func (m *NoteManager) loadOrBootstrapDoc(
 			return nil, false, err
 		}
 		if ok && len(snapBytes) > 0 {
-			if cd, decErr := CollabDocFromSnapshot(snapBytes); decErr == nil {
-				return cd, false, nil
+			cd, decErr := CollabDocFromSnapshot(snapBytes)
+			if decErr != nil {
+				return nil, false, internalErr("decode collab snapshot", decErr)
 			}
-			// Legacy Rust Loro snapshot or corrupt bytes -> fall through to seamless cold-boot seed from disk!
+			return cd, false, nil
 		}
 		seeded, err := SeedCollabDocFromFiles(row.NoteType, diskFiles, row.ByID, now)
 		if err != nil {

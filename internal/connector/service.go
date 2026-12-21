@@ -118,7 +118,6 @@ type Service struct {
 	outboxSettings func() protocol.ConnectorOutboxSettings
 
 	wxGen         *core.TaskGroup
-	wxAcct        *store.ConnectorAccountRow
 	wxSigning     *connectorSigningIn
 	wxPendingChan *string
 	wxErr         string
@@ -227,7 +226,6 @@ func (c *Service) Start(ctx context.Context) {
 	var parsed weixinKeys
 	if err := json.Unmarshal([]byte(acct.Secrets), &parsed); err != nil || parsed.Token == "" {
 		c.mu.Lock()
-		c.wxAcct = acct
 		c.wxErr = "saved WeChat credentials cannot be decoded; please scan QR again"
 		c.mu.Unlock()
 		c.notifyChange(ctx)
@@ -236,7 +234,6 @@ func (c *Service) Start(ctx context.Context) {
 	_, _ = c.repo.RecoverProcessingOutbox(ctx)
 
 	c.mu.Lock()
-	c.wxAcct = acct
 	if c.wxGen == nil && !c.closing.Load() {
 		c.wxGen = c.startWeixinConnectedLocked()
 	}
@@ -311,14 +308,17 @@ func (c *Service) weixinStatusOf(ctx context.Context) protocol.ConnectorStatus {
 		Id:    protocol.ConnectorIDWeixin,
 		State: protocol.ConnectorStateOff,
 	}
+	var acct *store.ConnectorAccountRow
 	if c.repo != nil {
 		if pending, err := c.repo.CountPending(ctx, protocol.ConnectorIDWeixin); err == nil {
 			st.Pending = pending
 		}
+		if row, err := c.repo.Account(ctx, protocol.ConnectorIDWeixin); err == nil {
+			acct = row
+		}
 	}
 
 	c.mu.Lock()
-	acct := c.wxAcct
 	var signingCopy *connectorSigningIn
 	if c.wxSigning != nil {
 		cp := *c.wxSigning
@@ -327,17 +327,6 @@ func (c *Service) weixinStatusOf(ctx context.Context) protocol.ConnectorStatus {
 	host := c.host
 	errMsg := c.wxErr
 	c.mu.Unlock()
-
-	if acct == nil && c.repo != nil {
-		if row, err := c.repo.Account(ctx, protocol.ConnectorIDWeixin); err == nil && row != nil {
-			acct = row
-			c.mu.Lock()
-			if c.wxAcct == nil {
-				c.wxAcct = row
-			}
-			c.mu.Unlock()
-		}
-	}
 
 	st.Error = errMsg
 	if acct != nil {

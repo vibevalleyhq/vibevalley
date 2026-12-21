@@ -4,6 +4,7 @@ import (
 	"context"
 	"sync"
 	"testing"
+	"time"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
@@ -68,5 +69,47 @@ func TestVoiceWorkflowIsolated(t *testing.T) {
 	}
 	if v, apiErr := svc.VerifyMoss(ctx); apiErr != nil || v.Problem != "" {
 		t.Fatalf("VerifyMoss unexpected: %+v err=%v", v, apiErr)
+	}
+}
+
+func TestVoiceServiceRuntimeIsolationAndSingleCanonicalState(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+
+	svcA := NewVoiceService(VoiceDeps{Port: &stubVoiceCallPort{state: protocol.CallStateIdle}})
+	svcB := NewVoiceService(VoiceDeps{Port: &stubVoiceCallPort{state: protocol.CallStateIdle}})
+
+	// Starting, muting, and arming speech hold on svcA must never bleed into svcB.
+	if apiErr := svcA.Start(ctx, "vivian"); apiErr != nil {
+		t.Fatalf("svcA start: %v", apiErr)
+	}
+	if _, apiErr := svcA.MuteCall(ctx, protocol.VoiceCallMuteInput{Muted: true}); apiErr != nil {
+		t.Fatalf("svcA mute: %v", apiErr)
+	}
+	svcA.Runtime().ArmSpeechHold(time.Second)
+
+	if stB, _ := svcB.State(); stB != protocol.CallStateIdle {
+		t.Fatalf("svcB state = %q, want idle (must be isolated from svcA)", stB)
+	}
+	if svcB.CallStatus().Muted {
+		t.Fatalf("svcB muted = true, want false")
+	}
+	if svcB.Runtime().IsSpeechHoldActive() {
+		t.Fatalf("svcB speech hold active, want isolated false")
+	}
+
+	// Canonical state on svcA.Runtime() is directly reflected by svcA.CallStatus() without SyncFromMediaState.
+	if got := svcA.LiveSnapshot(""); got.Phase != LiveVoicePhaseLive || !got.Muted {
+		t.Fatalf("unexpected svcA canonical LiveVoiceState: %+v", got)
+	}
+	if got := svcA.CallStatus(); got.State != protocol.CallStateLive || !got.Muted {
+		t.Fatalf("unexpected svcA CallStatus: %+v", got)
+	}
+
+	if err := svcA.Stop(ctx, "done"); err != nil {
+		t.Fatalf("svcA stop: %v", err)
+	}
+	if got := svcA.LiveSnapshot(""); got.Phase != LiveVoicePhaseIdle {
+		t.Fatalf("expected svcA runtime idle after stop, got %+v", got)
 	}
 }

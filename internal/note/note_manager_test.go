@@ -634,7 +634,7 @@ func TestOriginWriteBatcherCoalescesRapidWrites(t *testing.T) {
 	}
 }
 
-func TestColdBootSeedFromLegacyRustNoteDirectory(t *testing.T) {
+func TestColdBootSeedFromDirectoryAndRejectCorruptSnapshot(t *testing.T) {
 	ctx := context.Background()
 	host := newFakeNoteHost()
 	defer func() { _ = host.tasks.Shutdown(time.Second) }()
@@ -643,15 +643,14 @@ func TestColdBootSeedFromLegacyRustNoteDirectory(t *testing.T) {
 	mgr := OpenNoteManager(host, storage)
 	mgr.SetStreamBatchWindow(0)
 
-	// Simulate an existing Rust note directory on disk + legacy Rust Loro binary blob in SQLite!
-	noteID := protocol.NoteId("note_rust_legacy")
+	noteID := protocol.NoteId("note_cold_boot")
 	noteDir := filepath.Join(homeDir, "note", string(noteID))
 	if err := os.MkdirAll(filepath.Join(noteDir, "structure"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	manifest := DefaultManifest(string(noteID), protocol.NoteTypeDoc, "Legacy Rust Note")
+	manifest := DefaultManifest(string(noteID), protocol.NoteTypeDoc, "Directory Note")
 	mJSON, _ := SerializeManifest(&manifest)
-	docJSON := `{"version":1,"blocks":[{"id":"b1","type":"heading","level":1,"text":"Migrated from Rust"},{"id":"b2","type":"prose","text":"See [[note:note_other]] and #123"}]}`
+	docJSON := `{"version":1,"blocks":[{"id":"b1","type":"heading","level":1,"text":"Seeded From Disk"},{"id":"b2","type":"prose","text":"See [[note:note_other]] and #123"}]}`
 	if err := os.WriteFile(filepath.Join(noteDir, ManifestFile), []byte(mJSON), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -662,7 +661,7 @@ func TestColdBootSeedFromLegacyRustNoteDirectory(t *testing.T) {
 	host.mu.Lock()
 	host.notes[noteID] = NoteRow{
 		ID:        noteID,
-		Title:     "Legacy Rust Note",
+		Title:     "Directory Note",
 		NoteType:  protocol.NoteTypeDoc,
 		InTree:    true,
 		ByID:      NoteUserOrigin,
@@ -672,11 +671,19 @@ func TestColdBootSeedFromLegacyRustNoteDirectory(t *testing.T) {
 		CreatedAt: 1000,
 		UpdatedAt: 2000,
 	}
-	// Put non-VVCR legacy Loro magic bytes into SQLite snapshot slot!
+	// Corrupt / non-VVCR snapshot bytes must surface an error honestly rather than silently re-seeding.
 	host.snapshots[noteID] = []byte("LORO_LEGACY_BINARY_SNAPSHOT_BYTES")
 	host.mu.Unlock()
 
-	// CollabExport must seamlessly cold-boot seed kit/crdt from the Rust directory!
+	if _, err := mgr.CollabExport(ctx, protocol.NoteCollabExportRequest{ID: noteID}); err == nil {
+		t.Fatalf("expected corrupt snapshot decode error, got nil")
+	}
+
+	// Removing the corrupt snapshot slot allows clean cold-boot seeding when no snapshot exists yet.
+	host.mu.Lock()
+	delete(host.snapshots, noteID)
+	host.mu.Unlock()
+
 	exported, err := mgr.CollabExport(ctx, protocol.NoteCollabExportRequest{ID: noteID})
 	if err != nil {
 		t.Fatalf("cold-boot CollabExport failed: %v", err)
@@ -693,7 +700,7 @@ func TestColdBootSeedFromLegacyRustNoteDirectory(t *testing.T) {
 		t.Fatalf("re-hydrate cold-booted VVCR snapshot: %v", err)
 	}
 	blocks := hydrated.ExportDocBlocks()
-	if len(blocks) != 2 || blocks[0].Kind.Heading.Text != "Migrated from Rust" {
+	if len(blocks) != 2 || blocks[0].Kind.Heading.Text != "Seeded From Disk" {
 		t.Fatalf("unexpected cold-boot blocks: %+v", blocks)
 	}
 

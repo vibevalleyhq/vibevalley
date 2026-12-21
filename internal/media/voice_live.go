@@ -5,8 +5,6 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
-	"sync"
-	"sync/atomic"
 	"time"
 )
 
@@ -66,7 +64,7 @@ type VoiceTrajectoryEvent struct {
 	OK       *bool  `json:"ok,omitempty"`
 }
 
-// LiveVoiceState is the observable state of the global MOSS Live voice call singleton.
+// LiveVoiceState is the observable state of a MOSS Live voice call runtime.
 type LiveVoiceState struct {
 	Phase            LiveVoicePhase         `json:"phase"`
 	TurnPhase        LiveVoiceTurnPhase     `json:"turnPhase"`
@@ -101,110 +99,23 @@ func cloneLiveState(s LiveVoiceState) LiveVoiceState {
 	return s
 }
 
-var (
-	liveSlotOnce sync.Once
-	liveSlotInst *OwnerSlot[LiveVoiceState]
-
-	userSayMu sync.Mutex
-	userSayTx chan string
-
-	stateObsMu sync.RWMutex
-	stateObsFn func(LiveVoiceState)
-
-	speechHoldUntilNs atomic.Int64
-)
-
-func liveSlot() *OwnerSlot[LiveVoiceState] {
-	liveSlotOnce.Do(func() {
-		liveSlotInst = NewOwnerSlot(defaultLiveState, cloneLiveState)
-	})
-	return liveSlotInst
-}
-
-// SetLiveStateObserver registers a callback notified on semantic LiveVoiceState changes
-// (phase, turn phase, mute, session id, transcripts, and errors; never spammed on 20ms mic RMS ticks).
-func SetLiveStateObserver(fn func(LiveVoiceState)) {
-	stateObsMu.Lock()
-	stateObsFn = fn
-	stateObsMu.Unlock()
-}
-
-func notifyLiveStateObserver() {
-	notifyLiveStateObserverSnap(LiveState(""))
-}
-
-func notifyLiveStateObserverSnap(snap LiveVoiceState) {
-	stateObsMu.RLock()
-	fn := stateObsFn
-	stateObsMu.RUnlock()
-	if fn != nil {
-		fn(snap)
-	}
-}
-
-// ArmSpeechHold activates the barge-in input hold gate for d (defaults to DefaultSpeechHoldDuration).
-// Mutating desktop input actions check WaitForSpeechHoldClear before posting OS mouse/keyboard events.
-func ArmSpeechHold(d time.Duration) {
-	if d <= 0 {
-		d = DefaultSpeechHoldDuration
-	}
-	speechHoldUntilNs.Store(time.Now().Add(d).UnixNano())
-}
-
-// ClearSpeechHold immediately releases any active barge-in input hold gate.
-func ClearSpeechHold() {
-	speechHoldUntilNs.Store(0)
-}
-
-// IsSpeechHoldActive reports whether user barge-in speech is currently holding mutating OS inputs.
-func IsSpeechHoldActive() bool {
-	until := speechHoldUntilNs.Load()
-	return until > 0 && time.Now().UnixNano() < until
-}
-
-// WaitForSpeechHoldClear blocks while user barge-in speech is in progress (up to the hold deadline)
-// and aborts immediately if ctx is cancelled (e.g. when the user said "停！" and cancelled the delegation).
-func WaitForSpeechHoldClear(ctx context.Context) error {
-	for IsSpeechHoldActive() {
-		if ctx != nil && ctx.Err() != nil {
-			return ctx.Err()
-		}
-		timer := time.NewTimer(25 * time.Millisecond)
-		if ctx != nil {
-			select {
-			case <-ctx.Done():
-				timer.Stop()
-				return ctx.Err()
-			case <-timer.C:
-			}
-		} else {
-			<-timer.C
-		}
-	}
-	if ctx != nil {
-		return ctx.Err()
-	}
-	return nil
-}
-
-// LiveState returns the current live voice call state (or global state when owner is empty).
-func LiveState(owner string) LiveVoiceState {
+// LiveState returns the current live voice call state (or runtime-wide state when owner is empty).
+func (rt *VoiceRuntime) LiveState(owner string) LiveVoiceState {
 	if owner == "" {
-		return liveSlot().ReadState(func(s *LiveVoiceState) LiveVoiceState { return cloneLiveState(*s) })
+		return rt.live.ReadState(func(s *LiveVoiceState) LiveVoiceState { return cloneLiveState(*s) })
 	}
-	return liveSlot().State(owner)
+	return rt.live.State(owner)
 }
 
 // StartLive starts a full-duplex MOSS Live call, preempting any active TTS speech or ASR dictation.
-func StartLive(port LiveVoicePort, owner string) (LiveVoiceState, error) {
+func (rt *VoiceRuntime) StartLive(port LiveVoicePort, owner string) (LiveVoiceState, error) {
 	if owner == "" || len(owner) > 128 {
 		return LiveVoiceState{}, &VoiceSessionError{Kind: ErrKindInvalidOwner, Message: "voice call requires an owner ID"}
 	}
-	st, err := liveSlot().TryStart(
+	st, err := rt.live.TryStart(
 		"voice.live.run",
 		owner,
 		"a voice call is already open",
-		func(s *LiveVoiceState) bool { return s.Phase == LiveVoicePhaseIdle },
 		func() LiveVoiceState {
 			return LiveVoiceState{
 				Phase:     LiveVoicePhaseConnecting,
@@ -212,10 +123,10 @@ func StartLive(port LiveVoicePort, owner string) (LiveVoiceState, error) {
 			}
 		},
 		func(pair CancelPair) error {
-			return runLiveCall(pair.AbortCtx, port)
+			return rt.runLiveCall(pair.AbortCtx, port)
 		},
 		func(s *LiveVoiceState, err error) {
-			ClearSpeechHold()
+			rt.ClearSpeechHold()
 			s.Phase = LiveVoicePhaseIdle
 			s.TurnPhase = LiveVoiceTurnIdle
 			s.SessionID = ""
@@ -230,38 +141,38 @@ func StartLive(port LiveVoicePort, owner string) (LiveVoiceState, error) {
 				s.Problem = nil
 			}
 			snap := cloneLiveState(*s)
-			liveSlot().tasks.Go("voice.live.observer", func(_ context.Context) {
-				notifyLiveStateObserverSnap(snap)
+			rt.live.tasks.Go("voice.live.observer", func(_ context.Context) {
+				rt.notifyLiveStateObserverSnap(snap)
 			})
 		},
 	)
 	if err == nil {
-		notifyLiveStateObserver()
+		rt.notifyLiveStateObserver()
 	}
 	return st, err
 }
 
 // StopLive terminates the active MOSS Live call.
-func StopLive(owner *string) LiveVoiceState {
-	ClearSpeechHold()
+func (rt *VoiceRuntime) StopLive(owner *string) LiveVoiceState {
+	rt.ClearSpeechHold()
 	var st LiveVoiceState
 	if owner == nil || *owner == "" {
-		st = liveSlot().Stop("", false, func(s *LiveVoiceState) {
+		st = rt.live.Stop("", false, func(s *LiveVoiceState) {
 			s.Phase = LiveVoicePhaseStopping
 			s.TurnPhase = LiveVoiceTurnIdle
 		})
 	} else {
-		st = liveSlot().Stop(*owner, true, func(s *LiveVoiceState) {
+		st = rt.live.Stop(*owner, true, func(s *LiveVoiceState) {
 			s.Phase = LiveVoicePhaseStopping
 			s.TurnPhase = LiveVoiceTurnIdle
 		})
 	}
-	notifyLiveStateObserver()
+	rt.notifyLiveStateObserver()
 	return st
 }
 
 // MuteLive toggles microphone mute on the active MOSS Live call.
-func MuteLive(owner string, muted bool) LiveVoiceState {
+func (rt *VoiceRuntime) MuteLive(owner string, muted bool) LiveVoiceState {
 	apply := func(s *LiveVoiceState) {
 		s.Muted = muted
 		if muted {
@@ -271,32 +182,32 @@ func MuteLive(owner string, muted bool) LiveVoiceState {
 	}
 	var st LiveVoiceState
 	if owner == "" {
-		st = liveSlot().ReadState(func(s *LiveVoiceState) LiveVoiceState {
+		st = rt.live.ReadState(func(s *LiveVoiceState) LiveVoiceState {
 			apply(s)
 			return cloneLiveState(*s)
 		})
 	} else {
-		st = liveSlot().UpdateOwned(owner, apply)
+		st = rt.live.UpdateOwned(owner, apply)
 	}
-	notifyLiveStateObserver()
+	rt.notifyLiveStateObserver()
 	return st
 }
 
 // SayLive injects typed user text into the currently active MOSS Live call.
-func SayLive(owner, text string) (LiveVoiceState, error) {
+func (rt *VoiceRuntime) SayLive(owner, text string) (LiveVoiceState, error) {
 	trimmed := strings.TrimSpace(text)
 	if trimmed == "" {
-		return LiveState(owner), nil
+		return rt.LiveState(owner), nil
 	}
-	userSayMu.Lock()
-	tx := userSayTx
-	userSayMu.Unlock()
+	rt.userSayMu.Lock()
+	tx := rt.userSayTx
+	rt.userSayMu.Unlock()
 	if tx == nil {
 		return LiveVoiceState{}, &VoiceSessionError{Kind: ErrKindWire, Message: "no active MOSS Live call"}
 	}
 	select {
 	case tx <- trimmed:
-		return LiveState(owner), nil
+		return rt.LiveState(owner), nil
 	default:
 		return LiveVoiceState{}, &VoiceSessionError{Kind: ErrKindWire, Message: "MOSS Live message queue is full"}
 	}
@@ -558,4 +469,137 @@ func (n *nativeCallAudio) Stop() {
 
 func logWarn(msg string, args ...any) {
 	slog.Warn(msg, args...)
+}
+
+func (rt *VoiceRuntime) runLiveCall(ctx context.Context, port LiveVoicePort) error {
+	if ctx.Err() != nil {
+		return nil
+	}
+	rt.PreemptSpeechForCall(ctx)
+	rt.PreemptASRForCall(ctx)
+	if ctx.Err() != nil {
+		return nil
+	}
+
+	host, err := InstalledAudioHost()
+	if err != nil {
+		return &VoiceSessionError{Kind: ErrKindAudio, Cause: err}
+	}
+	lease, err := host.ReserveForCall()
+	if err != nil {
+		return &VoiceSessionError{Kind: ErrKindAudio, Cause: err}
+	}
+	audio := &nativeCallAudio{host: host, lease: lease}
+	defer audio.Stop()
+
+	grant, err := port.Grant()
+	if err != nil {
+		return &VoiceSessionError{Kind: ErrKindHost, Cause: err}
+	}
+	line, err := port.MossLine()
+	if err != nil {
+		return &VoiceSessionError{Kind: ErrKindHost, Cause: err}
+	}
+	voiceCall, err := port.Start(grant.Channel, grant.UID)
+	if err != nil {
+		return &VoiceSessionError{Kind: ErrKindHost, Cause: err}
+	}
+	defer port.Stop(voiceCall.AgentID)
+
+	sayCh := make(chan string, 32)
+	rt.userSayMu.Lock()
+	rt.userSayTx = sayCh
+	rt.userSayMu.Unlock()
+	defer func() {
+		rt.userSayMu.Lock()
+		if rt.userSayTx == sayCh {
+			rt.userSayTx = nil
+		}
+		rt.userSayMu.Unlock()
+	}()
+
+	setup := line.Setup()
+	outgoing := line.TakeOutgoing()
+	handler := NewCallMossHandler(audio, &liveCallHooks{
+		rt:      rt,
+		port:    port,
+		agentID: voiceCall.AgentID,
+		line:    line,
+	}, sayCh, true)
+
+	var attempt uint32
+	for {
+		if ctx.Err() != nil {
+			return nil
+		}
+		sink, source, connErr := connectMoss(ctx, setup.URL(), line.BearerToken(), "MOSS Live")
+		if connErr != nil {
+			if isWireCancelled(connErr) {
+				return nil
+			}
+			if attempt == 0 || attempt >= MaxReconnectAttempts {
+				return &VoiceSessionError{Kind: ErrKindWire, Message: connErr.Error(), Cause: connErr}
+			}
+			idx := min(int(attempt-1), len(reconnectBackoffMs)-1)
+			wait := reconnectBackoffMs[idx]
+			attempt++
+			rt.live.WithState(func(s *LiveVoiceState) {
+				s.Phase = LiveVoicePhaseReconnecting
+				s.TurnPhase = LiveVoiceTurnIdle
+				s.ReconnectAttempt = attempt
+			})
+			rt.notifyLiveStateObserver()
+			timer := time.NewTimer(wait)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return nil
+			case <-timer.C:
+			}
+			continue
+		}
+
+		end, runErr := RunMossSession(ctx, sink, source, setup, outgoing, handler)
+		if runErr != nil {
+			if isWireCancelled(runErr) {
+				return nil
+			}
+			return &VoiceSessionError{Kind: ErrKindWire, Message: runErr.Error(), Cause: runErr}
+		}
+		if end.Kind == SessionEndClean {
+			return nil
+		}
+		if ctx.Err() != nil {
+			return nil
+		}
+		if end.ResumeSetup != nil {
+			setup = *end.ResumeSetup
+		}
+		if end.Proactive {
+			attempt = 0
+			continue
+		}
+		attempt++
+		if attempt > MaxReconnectAttempts {
+			return &VoiceSessionError{
+				Kind:    ErrKindWire,
+				Message: fmt.Sprintf("MOSS Live disconnected after %d reconnect attempts: %s", MaxReconnectAttempts, end.Reason),
+			}
+		}
+		idx := min(int(attempt-1), len(reconnectBackoffMs)-1)
+		wait := reconnectBackoffMs[idx]
+		rt.live.WithState(func(s *LiveVoiceState) {
+			s.Phase = LiveVoicePhaseReconnecting
+			s.TurnPhase = LiveVoiceTurnIdle
+			s.ReconnectAttempt = attempt
+		})
+		rt.notifyLiveStateObserver()
+		timer := time.NewTimer(wait)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return nil
+		case <-timer.C:
+		}
+	}
 }

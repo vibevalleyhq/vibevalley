@@ -1,7 +1,6 @@
 package media
 
 import (
-	"context"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -26,6 +25,7 @@ type CallHooks interface {
 }
 
 type liveCallHooks struct {
+	rt        *VoiceRuntime
 	port      LiveVoicePort
 	agentID   string
 	line      LiveVoiceLine
@@ -40,14 +40,14 @@ func (h *liveCallHooks) OnInputTranscript(text string, turn *string, isFinal boo
 		}
 	}
 	proj, ok := h.log.UpsertUser(text, isFinal)
-	liveSlot().WithState(func(s *LiveVoiceState) {
+	h.rt.live.WithState(func(s *LiveVoiceState) {
 		s.Heard = text
 		if ok {
 			s.Trajectory = proj
 		}
 	})
 	if isFinal {
-		notifyLiveStateObserver()
+		h.rt.notifyLiveStateObserver()
 	}
 	return nil
 }
@@ -59,32 +59,32 @@ func (h *liveCallHooks) OnOutputTranscript(text string, isFinal bool) error {
 		}
 	}
 	proj, ok := h.log.UpsertAssistant(text, isFinal)
-	liveSlot().WithState(func(s *LiveVoiceState) {
+	h.rt.live.WithState(func(s *LiveVoiceState) {
 		s.Said = text
 		if ok {
 			s.Trajectory = proj
 		}
 	})
 	if isFinal {
-		notifyLiveStateObserver()
+		h.rt.notifyLiveStateObserver()
 	}
 	return nil
 }
 
 func (h *liveCallHooks) OnUserTyped(text string) {
 	proj, ok := h.log.UpsertUser(text, true)
-	liveSlot().WithState(func(s *LiveVoiceState) {
+	h.rt.live.WithState(func(s *LiveVoiceState) {
 		s.Heard = text
 		if ok {
 			s.Trajectory = proj
 		}
 	})
-	notifyLiveStateObserver()
+	h.rt.notifyLiveStateObserver()
 }
 
 func (h *liveCallHooks) OnToolCall(call ToolCall) {
 	proj := h.log.RecordToolCall(call)
-	liveSlot().WithState(func(s *LiveVoiceState) { s.Trajectory = proj })
+	h.rt.live.WithState(func(s *LiveVoiceState) { s.Trajectory = proj })
 	h.line.OnToolCall(call)
 }
 
@@ -94,7 +94,7 @@ func (h *liveCallHooks) OnToolCancelled(callID string) {
 
 func (h *liveCallHooks) OnToolResult(callID, output string, isError bool) {
 	proj := h.log.RecordToolResult(callID, output, isError)
-	liveSlot().WithState(func(s *LiveVoiceState) { s.Trajectory = proj })
+	h.rt.live.WithState(func(s *LiveVoiceState) { s.Trajectory = proj })
 }
 
 func (h *liveCallHooks) OnDelegationEvent(event InboundEvent) {
@@ -106,7 +106,7 @@ func (h *liveCallHooks) OnDelegationEvent(event InboundEvent) {
 				Name:      "delegation",
 				Arguments: event.Created.Objective,
 			})
-			liveSlot().WithState(func(s *LiveVoiceState) { s.Trajectory = proj })
+			h.rt.live.WithState(func(s *LiveVoiceState) { s.Trajectory = proj })
 		}
 	case InboundDelegationCancelled:
 		reason := "cancelled"
@@ -114,7 +114,7 @@ func (h *liveCallHooks) OnDelegationEvent(event InboundEvent) {
 			reason = *event.Reason
 		}
 		proj := h.log.RecordToolResult(event.DelegationID, reason, true)
-		liveSlot().WithState(func(s *LiveVoiceState) { s.Trajectory = proj })
+		h.rt.live.WithState(func(s *LiveVoiceState) { s.Trajectory = proj })
 	}
 	h.line.OnDelegationEvent(event)
 }
@@ -124,44 +124,44 @@ func (h *liveCallHooks) OnDelegationOutbound(frame OutboundFrame) {
 		if frame.Status == nil || *frame.Status != AppendStatusInProgress {
 			isErr := frame.Status != nil && *frame.Status == AppendStatusFailed
 			proj := h.log.RecordToolResult(*frame.DelegationID, frame.Content, isErr)
-			liveSlot().WithState(func(s *LiveVoiceState) { s.Trajectory = proj })
+			h.rt.live.WithState(func(s *LiveVoiceState) { s.Trajectory = proj })
 		}
 	}
 }
 
 func (h *liveCallHooks) OnTurnPhase(phase LiveVoiceTurnPhase) {
 	changed := false
-	liveSlot().WithState(func(s *LiveVoiceState) {
+	h.rt.live.WithState(func(s *LiveVoiceState) {
 		if s.Phase == LiveVoicePhaseLive && s.TurnPhase != phase {
 			s.TurnPhase = phase
 			changed = true
 		}
 	})
 	if changed {
-		notifyLiveStateObserver()
+		h.rt.notifyLiveStateObserver()
 	}
 }
 
 func (h *liveCallHooks) OnMicSilentWarning(silent bool) {
 	changed := false
-	liveSlot().WithState(func(s *LiveVoiceState) {
+	h.rt.live.WithState(func(s *LiveVoiceState) {
 		if s.MicSilentWarning != silent {
 			s.MicSilentWarning = silent
 			changed = true
 		}
 	})
 	if changed {
-		notifyLiveStateObserver()
+		h.rt.notifyLiveStateObserver()
 	}
 }
 
 func (h *liveCallHooks) Muted() bool {
-	return liveSlot().ReadState(func(s *LiveVoiceState) LiveVoiceState { return *s }).Muted
+	return h.rt.live.ReadState(func(s *LiveVoiceState) LiveVoiceState { return *s }).Muted
 }
 
 func (h *liveCallHooks) OnReady() {
 	h.line.OnReady()
-	liveSlot().WithState(func(s *LiveVoiceState) {
+	h.rt.live.WithState(func(s *LiveVoiceState) {
 		if h.sessionID != "" {
 			s.SessionID = h.sessionID
 		}
@@ -172,11 +172,11 @@ func (h *liveCallHooks) OnReady() {
 			s.Problem = nil
 		}
 	})
-	notifyLiveStateObserver()
+	h.rt.notifyLiveStateObserver()
 }
 
 func (h *liveCallHooks) OnMicLevel(raw float64) {
-	liveSlot().WithState(func(s *LiveVoiceState) {
+	h.rt.live.WithState(func(s *LiveVoiceState) {
 		if s.Muted {
 			s.MicLevel = 0
 			return
@@ -239,8 +239,20 @@ func NewCallMossHandler(audio CallAudio, hooks CallHooks, userSayRx <-chan strin
 
 func (h *CallMossHandler) Label() string { return "MOSS Live" }
 
+func (h *CallMossHandler) armSpeechHold(d time.Duration) {
+	if h.liveHooks != nil && h.liveHooks.rt != nil {
+		h.liveHooks.rt.ArmSpeechHold(d)
+	}
+}
+
+func (h *CallMossHandler) clearSpeechHold() {
+	if h.liveHooks != nil && h.liveHooks.rt != nil {
+		h.liveHooks.rt.ClearSpeechHold()
+	}
+}
+
 func (h *CallMossHandler) StopAudio() {
-	ClearSpeechHold()
+	h.clearSpeechHold()
 	h.audio.Stop()
 	h.audioStarted = false
 }
@@ -390,11 +402,11 @@ func (h *CallMossHandler) OnEffect(effect Effect) error {
 	case EffectFlush:
 		return h.flushAudio(h.curPlayed)
 	case EffectSpeechStarted:
-		ArmSpeechHold(DefaultSpeechHoldDuration)
+		h.armSpeechHold(DefaultSpeechHoldDuration)
 		h.markActivity()
 		h.setTurnPhase(LiveVoiceTurnUserSpeaking)
 	case EffectInputCompleted:
-		ClearSpeechHold()
+		h.clearSpeechHold()
 		if effect.Outcome == "no_response" && h.turnPhase == LiveVoiceTurnUserSpeaking {
 			if len(h.activeDelegations) == 0 {
 				h.setTurnPhase(LiveVoiceTurnListening)
@@ -454,7 +466,7 @@ func (h *CallMossHandler) OnEffect(effect Effect) error {
 	case EffectInputTranscript:
 		h.markActivity()
 		if effect.IsFinal {
-			ClearSpeechHold()
+			h.clearSpeechHold()
 		}
 		if effect.IsFinal && strings.TrimSpace(effect.Text) != "" {
 			if h.turnPhase != LiveVoiceTurnSpeaking {
@@ -661,136 +673,4 @@ func (h *CallMossHandler) OnTick(session *Session) (MossTick, error) {
 	}
 
 	return out, nil
-}
-
-func runLiveCall(ctx context.Context, port LiveVoicePort) error {
-	if ctx.Err() != nil {
-		return nil
-	}
-	PreemptSpeechForCall(ctx)
-	PreemptASRForCall(ctx)
-	if ctx.Err() != nil {
-		return nil
-	}
-
-	host, err := InstalledAudioHost()
-	if err != nil {
-		return &VoiceSessionError{Kind: ErrKindAudio, Cause: err}
-	}
-	lease, err := host.ReserveForCall()
-	if err != nil {
-		return &VoiceSessionError{Kind: ErrKindAudio, Cause: err}
-	}
-	audio := &nativeCallAudio{host: host, lease: lease}
-	defer audio.Stop()
-
-	grant, err := port.Grant()
-	if err != nil {
-		return &VoiceSessionError{Kind: ErrKindHost, Cause: err}
-	}
-	line, err := port.MossLine()
-	if err != nil {
-		return &VoiceSessionError{Kind: ErrKindHost, Cause: err}
-	}
-	voiceCall, err := port.Start(grant.Channel, grant.UID)
-	if err != nil {
-		return &VoiceSessionError{Kind: ErrKindHost, Cause: err}
-	}
-	defer port.Stop(voiceCall.AgentID)
-
-	sayCh := make(chan string, 32)
-	userSayMu.Lock()
-	userSayTx = sayCh
-	userSayMu.Unlock()
-	defer func() {
-		userSayMu.Lock()
-		if userSayTx == sayCh {
-			userSayTx = nil
-		}
-		userSayMu.Unlock()
-	}()
-
-	setup := line.Setup()
-	outgoing := line.TakeOutgoing()
-	handler := NewCallMossHandler(audio, &liveCallHooks{
-		port:    port,
-		agentID: voiceCall.AgentID,
-		line:    line,
-	}, sayCh, true)
-
-	var attempt uint32
-	for {
-		if ctx.Err() != nil {
-			return nil
-		}
-		sink, source, connErr := connectMoss(ctx, setup.URL(), line.BearerToken(), "MOSS Live")
-		if connErr != nil {
-			if isWireCancelled(connErr) {
-				return nil
-			}
-			if attempt == 0 || attempt >= MaxReconnectAttempts {
-				return &VoiceSessionError{Kind: ErrKindWire, Message: connErr.Error(), Cause: connErr}
-			}
-			idx := min(int(attempt-1), len(reconnectBackoffMs)-1)
-			wait := reconnectBackoffMs[idx]
-			attempt++
-			liveSlot().WithState(func(s *LiveVoiceState) {
-				s.Phase = LiveVoicePhaseReconnecting
-				s.TurnPhase = LiveVoiceTurnIdle
-				s.ReconnectAttempt = attempt
-			})
-			notifyLiveStateObserver()
-			timer := time.NewTimer(wait)
-			select {
-			case <-ctx.Done():
-				timer.Stop()
-				return nil
-			case <-timer.C:
-			}
-			continue
-		}
-
-		end, runErr := RunMossSession(ctx, sink, source, setup, outgoing, handler)
-		if runErr != nil {
-			if isWireCancelled(runErr) {
-				return nil
-			}
-			return &VoiceSessionError{Kind: ErrKindWire, Message: runErr.Error(), Cause: runErr}
-		}
-		if end.Kind == SessionEndClean {
-			return nil
-		}
-		if ctx.Err() != nil {
-			return nil
-		}
-		if end.ResumeSetup != nil {
-			setup = *end.ResumeSetup
-		}
-		if end.Proactive {
-			attempt = 0
-			continue
-		}
-		attempt++
-		if attempt > MaxReconnectAttempts {
-			return &VoiceSessionError{
-				Kind:    ErrKindWire,
-				Message: fmt.Sprintf("MOSS Live disconnected after %d reconnect attempts: %s", MaxReconnectAttempts, end.Reason),
-			}
-		}
-		idx := min(int(attempt-1), len(reconnectBackoffMs)-1)
-		wait := reconnectBackoffMs[idx]
-		liveSlot().WithState(func(s *LiveVoiceState) {
-			s.Phase = LiveVoicePhaseReconnecting
-			s.TurnPhase = LiveVoiceTurnIdle
-			s.ReconnectAttempt = attempt
-		})
-		notifyLiveStateObserver()
-		timer := time.NewTimer(wait)
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-			return nil
-		case <-timer.C:
-		}
-	}
 }

@@ -3,7 +3,6 @@ package media
 import (
 	"context"
 	"encoding/base64"
-	"sync"
 	"time"
 )
 
@@ -35,31 +34,18 @@ func cloneSpeechState(s SpeechAudioState) SpeechAudioState {
 	return s
 }
 
-var (
-	speechSlotOnce sync.Once
-	speechSlotInst *OwnerSlot[SpeechAudioState]
-)
-
-func speechSlot() *OwnerSlot[SpeechAudioState] {
-	speechSlotOnce.Do(func() {
-		speechSlotInst = NewOwnerSlot(defaultSpeechState, cloneSpeechState)
-	})
-	return speechSlotInst
-}
-
 // SpeechState returns the current speech playback state for owner.
-func SpeechState(owner string) SpeechAudioState {
-	return speechSlot().State(owner)
+func (rt *VoiceRuntime) SpeechState(owner string) SpeechAudioState {
+	return rt.speech.State(owner)
 }
 
 // StartSpeech claims a streamed speech job and plays it with 5-second backpressure and 100ms slicing.
-func StartSpeech(streams SpeechStreams, id string) (SpeechAudioState, error) {
+func (rt *VoiceRuntime) StartSpeech(streams SpeechStreams, id string) (SpeechAudioState, error) {
 	var claimed *SpeechClaim
-	return speechSlot().TryStart(
+	return rt.speech.TryStart(
 		"voice.speech.play",
 		id,
 		"speech playback is already active",
-		func(s *SpeechAudioState) bool { return s.Phase == SpeechAudioPhaseIdle },
 		func() SpeechAudioState {
 			c, err := streams.Claim(id)
 			if err == nil {
@@ -91,7 +77,7 @@ func StartSpeech(streams SpeechStreams, id string) (SpeechAudioState, error) {
 			defer lease.Release()
 			out := &nativeSpeechOutput{host: host}
 			return playSpeechStream(pair.AbortCtx, claimed, out, func() {
-				speechSlot().WithState(func(s *SpeechAudioState) { s.Phase = SpeechAudioPhaseDraining })
+				rt.speech.WithState(func(s *SpeechAudioState) { s.Phase = SpeechAudioPhaseDraining })
 			})
 		},
 		func(s *SpeechAudioState, err error) {
@@ -107,20 +93,20 @@ func StartSpeech(streams SpeechStreams, id string) (SpeechAudioState, error) {
 }
 
 // StopSpeech stops active streamed TTS playback.
-func StopSpeech(owner *string) SpeechAudioState {
+func (rt *VoiceRuntime) StopSpeech(owner *string) SpeechAudioState {
 	if owner == nil {
-		return speechSlot().Stop("", false, func(s *SpeechAudioState) { s.Phase = SpeechAudioPhaseStopping })
+		return rt.speech.Stop("", false, func(s *SpeechAudioState) { s.Phase = SpeechAudioPhaseStopping })
 	}
-	return speechSlot().Stop(*owner, true, func(s *SpeechAudioState) { s.Phase = SpeechAudioPhaseStopping })
+	return rt.speech.Stop(*owner, true, func(s *SpeechAudioState) { s.Phase = SpeechAudioPhaseStopping })
 }
 
 // PreemptSpeechForCall cancels any background TTS playback and waits for output lease release.
-func PreemptSpeechForCall(ctx context.Context) {
-	if speechSlot().IsIdle(func(s *SpeechAudioState) bool { return s.Phase == SpeechAudioPhaseIdle }) {
+func (rt *VoiceRuntime) PreemptSpeechForCall(ctx context.Context) {
+	if rt.speech.IsIdle(func(s *SpeechAudioState) bool { return s.Phase == SpeechAudioPhaseIdle }) {
 		return
 	}
-	StopSpeech(nil)
-	speechSlot().WaitIdle(ctx, time.Second,
+	rt.StopSpeech(nil)
+	rt.speech.WaitIdle(ctx, time.Second,
 		func(s *SpeechAudioState) bool { return s.Phase == SpeechAudioPhaseIdle },
 		func() bool { return !outputReserved() },
 	)

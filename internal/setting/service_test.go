@@ -4,8 +4,11 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
@@ -478,5 +481,78 @@ func TestProviderLiveDiscoveryCustomModelsAndVivianUnifiedList(t *testing.T) {
 	}
 	if ps.Providers[0].Verification == nil || ps.Providers[0].Verification.Status != protocol.ProviderVerificationStatusFailed || ps.Providers[0].Verification.Error == nil || *ps.Providers[0].Verification.Error != "missing endpoint URL" {
 		t.Fatalf("expected missing endpoint URL verification error, got %+v", ps.Providers[0].Verification)
+	}
+}
+
+func TestSingleCanonicalDeepSeekKeyStampSymmetryAndReadOnlyGet(t *testing.T) {
+	t.Setenv("DEEPSEEK_API_KEY", "")
+	t.Setenv("MOSS_API_KEY", "")
+	home := t.TempDir()
+	var (
+		mu     sync.Mutex
+		bumped []protocol.DomainStampKind
+	)
+	svc := Open(context.Background(), Deps{
+		Home:     home,
+		WorkRoot: filepath.Join(home, "work"),
+		Version:  "test",
+		Clock:    kitcore.NewManualClock(1_735_000_000_000),
+		BumpDomain: func(kinds ...protocol.DomainStampKind) {
+			mu.Lock()
+			bumped = append(bumped, kinds...)
+			mu.Unlock()
+		},
+	})
+	prov := NewProvider(svc)
+
+	// Concurrent ProviderService.Get() calls use RLock without lazy mutation.
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Go(func() {
+			st := prov.Get()
+			if len(st.Providers) != 2 {
+				t.Errorf("expected 2 eagerly initialized providers, got %d", len(st.Providers))
+			}
+		})
+	}
+	wg.Wait()
+
+	// Updating DeepseekApiKey writes straight to Providers.Items with no shadow deepseekApiKey on disk.
+	dsKey := "sk-single-source-123456"
+	if _, apiErr := svc.Update(protocol.SettingsUpdate{DeepseekApiKey: &dsKey}); apiErr != nil {
+		t.Fatalf("setting update: %v", apiErr)
+	}
+	raw, err := os.ReadFile(filepath.Join(home, "settings.json"))
+	if err != nil {
+		t.Fatalf("read settings.json: %v", err)
+	}
+	if strings.Contains(string(raw), `"deepseekApiKey"`) {
+		t.Fatalf("shadow deepseekApiKey field must not be persisted: %s", string(raw))
+	}
+
+	// ProviderService.Update must bump both StampProviders and StampSettings.
+	mu.Lock()
+	bumped = nil
+	mu.Unlock()
+	dsKey2 := "sk-single-source-789012"
+	if _, apiErr := prov.Update(protocol.ProviderUpdate{
+		Providers: []protocol.ProviderItemUpdate{
+			{Id: "deepseek", Name: "DeepSeek", Kind: protocol.ProviderKindDeepSeek, Enabled: true, Key: protocol.SetString(dsKey2)},
+			{Id: "moss", Name: "MOSS", Kind: protocol.ProviderKindMoss, Enabled: true},
+		},
+	}); apiErr != nil {
+		t.Fatalf("provider update: %v", apiErr)
+	}
+	mu.Lock()
+	gotStamps := append([]protocol.DomainStampKind(nil), bumped...)
+	mu.Unlock()
+	if !slices.Contains(gotStamps, protocol.StampProviders) || !slices.Contains(gotStamps, protocol.StampSettings) {
+		t.Fatalf("expected ProviderService.Update to bump both StampProviders and StampSettings, got %v", gotStamps)
+	}
+
+	// NormalizeConnectorOutboxSettings clamps bounds canonically.
+	norm := NormalizeConnectorOutboxSettings(protocol.ConnectorOutboxSettings{AutoDropExcess: true, MaxPending: 99999, MaxAgeHours: -5})
+	if norm.MaxPending != 5000 || norm.MaxAgeHours != 0 || !norm.AutoDropExcess {
+		t.Fatalf("unexpected normalized outbox settings: %+v", norm)
 	}
 }

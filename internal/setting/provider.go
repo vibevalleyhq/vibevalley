@@ -68,35 +68,32 @@ func (p *ProviderService) WithModelDiscoverer(fn ModelDiscoverer) *ProviderServi
 	return p
 }
 
-func (p *ProviderService) ensureProvidersLocked() *persistedProviders {
-	if p.setting.data.Providers == nil {
-		p.setting.data.Providers = &persistedProviders{
-			Revision: 1,
-			Items: []persistedProvider{
-				{
-					ID:      "deepseek",
-					Name:    "DeepSeek",
-					Kind:    protocol.ProviderKindDeepSeek,
-					Enabled: true,
-					Models:  defaultModelsForKind(protocol.ProviderKindDeepSeek),
-				},
-				{
-					ID:      "moss",
-					Name:    "MOSS",
-					Kind:    protocol.ProviderKindMoss,
-					Enabled: true,
-					Models:  defaultModelsForKind(protocol.ProviderKindMoss),
-				},
+func defaultPersistedProviders() *persistedProviders {
+	return &persistedProviders{
+		Revision: 1,
+		Items: []persistedProvider{
+			{
+				ID:      "deepseek",
+				Name:    "DeepSeek",
+				Kind:    protocol.ProviderKindDeepSeek,
+				Enabled: true,
+				Models:  defaultModelsForKind(protocol.ProviderKindDeepSeek),
 			},
-		}
+			{
+				ID:      "moss",
+				Name:    "MOSS",
+				Kind:    protocol.ProviderKindMoss,
+				Enabled: true,
+				Models:  defaultModelsForKind(protocol.ProviderKindMoss),
+			},
+		},
 	}
-	return p.setting.data.Providers
 }
 
 // Get returns the current redacted ProviderStatus.
 func (p *ProviderService) Get() protocol.ProviderStatus {
-	p.setting.mu.Lock()
-	defer p.setting.mu.Unlock()
+	p.setting.mu.RLock()
+	defer p.setting.mu.RUnlock()
 	return p.statusLocked()
 }
 
@@ -138,9 +135,9 @@ func findProviderIndex(items []persistedProvider, id string) int {
 
 // SceneAccount resolves the active provider, revision, model, and secret key bound to scene.
 func (p *ProviderService) SceneAccount(scene protocol.ProviderScene) (*protocol.SceneAccount, bool) {
-	p.setting.mu.Lock()
-	defer p.setting.mu.Unlock()
-	prov := p.ensureProvidersLocked()
+	p.setting.mu.RLock()
+	defer p.setting.mu.RUnlock()
+	prov := p.setting.data.Providers
 	if slot := prov.sceneBindingSlot(scene); slot != nil && *slot != nil && strings.TrimSpace((*slot).Provider) != "" && strings.TrimSpace((*slot).Model) != "" {
 		return p.providerAccountLocked(prov, (*slot).Provider, (*slot).Model)
 	}
@@ -152,13 +149,13 @@ func (p *ProviderService) SceneAccount(scene protocol.ProviderScene) (*protocol.
 				}
 			}
 		}
-		if p.setting.envMossKey != "" {
+		if key := p.setting.envKeyForKind(protocol.ProviderKindMoss); key != "" {
 			return &protocol.SceneAccount{
 				Provider: "moss",
 				Revision: prov.Revision,
 				Model:    defModel,
 				BaseURL:  protocol.MossBaseURL,
-				Key:      protocol.NewSecret(p.setting.envMossKey),
+				Key:      protocol.NewSecret(key),
 			}, true
 		}
 	}
@@ -167,10 +164,9 @@ func (p *ProviderService) SceneAccount(scene protocol.ProviderScene) (*protocol.
 
 // ProviderAccount resolves an enabled provider's credentials and revision by provider ID.
 func (p *ProviderService) ProviderAccount(providerID, model string) (*protocol.SceneAccount, bool) {
-	p.setting.mu.Lock()
-	defer p.setting.mu.Unlock()
-	prov := p.ensureProvidersLocked()
-	return p.providerAccountLocked(prov, providerID, model)
+	p.setting.mu.RLock()
+	defer p.setting.mu.RUnlock()
+	return p.providerAccountLocked(p.setting.data.Providers, providerID, model)
 }
 
 func (p *ProviderService) providerAccountLocked(prov *persistedProviders, providerID, model string) (*protocol.SceneAccount, bool) {
@@ -178,13 +174,7 @@ func (p *ProviderService) providerAccountLocked(prov *persistedProviders, provid
 		if item.ID != providerID || !item.Enabled {
 			continue
 		}
-		key := strings.TrimSpace(item.Key)
-		if key == "" && item.Kind == protocol.ProviderKindDeepSeek {
-			key = p.setting.envDeepSeekKey
-		}
-		if key == "" && item.Kind == protocol.ProviderKindMoss {
-			key = p.setting.envMossKey
-		}
+		key := p.setting.providerKeyLocked(item)
 		if key == "" {
 			return nil, false
 		}
@@ -203,7 +193,7 @@ func (p *ProviderService) providerAccountLocked(prov *persistedProviders, provid
 func (p *ProviderService) Update(upd protocol.ProviderUpdate) (protocol.ProviderStatus, *protocol.ApiError) {
 	p.setting.mu.Lock()
 	defer p.setting.mu.Unlock()
-	prov := p.ensureProvidersLocked()
+	prov := p.setting.data.Providers
 	if upd.Revision != 0 && upd.Revision != prov.Revision {
 		return protocol.ProviderStatus{}, protocol.NewApiError(protocol.BizCodeProviderRefused, "provider revision conflict")
 	}
@@ -269,18 +259,6 @@ func (p *ProviderService) Update(upd protocol.ProviderUpdate) (protocol.Provider
 	}
 	if len(upd.Providers) > 0 {
 		prov.Items = nextItems
-		// Keep legacy DeepSeekAPIKey strictly aligned with enabled DeepSeek providers
-		// so disabling or deleting the DeepSeek provider cannot resurrect a stale key.
-		syncedDSKey := ""
-		for _, item := range prov.Items {
-			if item.Kind == protocol.ProviderKindDeepSeek && item.Enabled {
-				if k := strings.TrimSpace(item.Key); k != "" {
-					syncedDSKey = k
-					break
-				}
-			}
-		}
-		p.setting.data.DeepSeekAPIKey = syncedDSKey
 	}
 	prov.Orchestrator = upd.Orchestrator
 	prov.Polish = upd.Polish
@@ -323,7 +301,7 @@ func (p *ProviderService) Update(upd protocol.ProviderUpdate) (protocol.Provider
 		return protocol.ProviderStatus{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
 	if p.setting.bumpDomain != nil {
-		p.setting.bumpDomain(protocol.StampProviders)
+		p.setting.bumpDomain(protocol.StampProviders, protocol.StampSettings)
 	}
 	return p.statusLocked(), nil
 }
@@ -331,24 +309,24 @@ func (p *ProviderService) Update(upd protocol.ProviderUpdate) (protocol.Provider
 // Verify checks that a configured provider connection has valid credentials, discovers upstream
 // models when live discovery is enabled, and updates its verification status.
 func (p *ProviderService) Verify(ctx context.Context, req protocol.ProviderVerifyRequest) (protocol.ProviderStatus, *protocol.ApiError) {
-	p.setting.mu.Lock()
-	prov := p.ensureProvidersLocked()
+	p.setting.mu.RLock()
+	prov := p.setting.data.Providers
 	if req.Revision != 0 && req.Revision != prov.Revision {
-		p.setting.mu.Unlock()
+		p.setting.mu.RUnlock()
 		return protocol.ProviderStatus{}, protocol.NewApiError(protocol.BizCodeProviderRefused, "provider revision conflict")
 	}
 
 	idx := findProviderIndex(prov.Items, req.Provider)
 	if idx < 0 {
-		p.setting.mu.Unlock()
+		p.setting.mu.RUnlock()
 		return protocol.ProviderStatus{}, protocol.NewApiError(protocol.BizCodeNotFound, "provider not found")
 	}
 
 	item := prov.Items[idx]
-	key := p.effectiveProviderKeyLocked(item)
+	key := p.setting.providerKeyLocked(item)
 	baseURL := p.effectiveBaseURLLocked(item)
 	discover := p.discover
-	p.setting.mu.Unlock()
+	p.setting.mu.RUnlock()
 
 	var discovered []protocol.ProviderModel
 	var probeErr error
@@ -359,7 +337,7 @@ func (p *ProviderService) Verify(ctx context.Context, req protocol.ProviderVerif
 
 	p.setting.mu.Lock()
 	defer p.setting.mu.Unlock()
-	prov = p.ensureProvidersLocked()
+	prov = p.setting.data.Providers
 	if req.Revision != 0 && req.Revision != prov.Revision {
 		return protocol.ProviderStatus{}, protocol.NewApiError(protocol.BizCodeProviderRefused, "provider revision conflict")
 	}
@@ -427,21 +405,15 @@ func (p *ProviderService) ListVoices(_ context.Context, req protocol.ProviderVoi
 }
 
 func (p *ProviderService) statusLocked() protocol.ProviderStatus {
-	prov := p.ensureProvidersLocked()
+	prov := p.setting.data.Providers
 	items := make([]protocol.Provider, 0, len(prov.Items))
 	for _, item := range prov.Items {
-		fallback := ""
-		if item.Kind == protocol.ProviderKindDeepSeek {
-			fallback = p.setting.envDeepSeekKey
-		} else if item.Kind == protocol.ProviderKindMoss {
-			fallback = p.setting.envMossKey
-		}
 		items = append(items, protocol.Provider{
 			Id:           item.ID,
 			Name:         item.Name,
 			Kind:         item.Kind,
 			Enabled:      item.Enabled,
-			Key:          KeyStatusFor(item.Key, fallback),
+			Key:          KeyStatusFor(item.Key, p.setting.envKeyForKind(item.Kind)),
 			BaseUrl:      item.BaseURL,
 			Models:       item.Models,
 			Verification: item.Verification,
@@ -481,9 +453,9 @@ func (p *ProviderService) statusLocked() protocol.ProviderStatus {
 // EffectiveMossLiveAccount resolves the active MOSS-Live-1.1 API key, realtime WebSocket base URL,
 // and model ID from the `live` scene binding, any enabled MOSS provider connection, or MOSS_API_KEY.
 func (p *ProviderService) EffectiveMossLiveAccount() (apiKey, wsURL, model string, ok bool) {
-	p.setting.mu.Lock()
-	defer p.setting.mu.Unlock()
-	prov := p.ensureProvidersLocked()
+	p.setting.mu.RLock()
+	defer p.setting.mu.RUnlock()
+	prov := p.setting.data.Providers
 
 	normalizeWS := func(rawBase *string) string {
 		if rawBase == nil || strings.TrimSpace(*rawBase) == "" {
@@ -517,10 +489,7 @@ func (p *ProviderService) EffectiveMossLiveAccount() (apiKey, wsURL, model strin
 			if item.ID != prov.Live.Provider || !item.Enabled {
 				continue
 			}
-			key := strings.TrimSpace(item.Key)
-			if key == "" && item.Kind == protocol.ProviderKindMoss {
-				key = p.setting.envMossKey
-			}
+			key := p.setting.providerKeyLocked(item)
 			if key == "" {
 				break
 			}
@@ -536,18 +505,15 @@ func (p *ProviderService) EffectiveMossLiveAccount() (apiKey, wsURL, model strin
 		if item.Kind != protocol.ProviderKindMoss || !item.Enabled {
 			continue
 		}
-		key := strings.TrimSpace(item.Key)
-		if key == "" {
-			key = p.setting.envMossKey
-		}
+		key := p.setting.providerKeyLocked(item)
 		if key == "" {
 			continue
 		}
 		return key, normalizeWS(item.BaseURL), "moss-live-1.1", true
 	}
 
-	if p.setting.envMossKey != "" {
-		return p.setting.envMossKey, "wss://api.mosi.cn/v1/realtime", "moss-live-1.1", true
+	if key := p.setting.envKeyForKind(protocol.ProviderKindMoss); key != "" {
+		return key, "wss://api.mosi.cn/v1/realtime", "moss-live-1.1", true
 	}
 	return "", "", "", false
 }

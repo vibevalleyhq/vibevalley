@@ -12,24 +12,9 @@ func (c *Service) currentOutboxSettings() protocol.ConnectorOutboxSettings {
 	fn := c.outboxSettings
 	c.mu.Unlock()
 	if fn == nil {
-		return protocol.ConnectorOutboxSettings{
-			AutoDropExcess: false,
-			MaxPending:     50,
-			MaxAgeHours:    24,
-		}
+		return protocol.ConnectorOutboxSettings{}
 	}
-	in := fn()
-	if in.MaxPending <= 0 {
-		in.MaxPending = 50
-	} else if in.MaxPending > 5000 {
-		in.MaxPending = 5000
-	}
-	if in.MaxAgeHours < 0 {
-		in.MaxAgeHours = 0
-	} else if in.MaxAgeHours > 720 {
-		in.MaxAgeHours = 720
-	}
-	return in
+	return fn()
 }
 
 // ClearOutbox drops pending/processing undelivered outbound messages for one connector or all connectors.
