@@ -10,56 +10,6 @@ import (
 	"database/sql"
 )
 
-const cronByIssueMap = `-- name: CronByIssueMap :many
-SELECT id, issue_id
-FROM cron
-WHERE issue_id IS NOT NULL
-`
-
-type CronByIssueMapRow struct {
-	ID      string
-	IssueID sql.NullString
-}
-
-func (q *Queries) CronByIssueMap(ctx context.Context) ([]CronByIssueMapRow, error) {
-	rows, err := q.db.QueryContext(ctx, cronByIssueMap)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []CronByIssueMapRow{}
-	for rows.Next() {
-		var i CronByIssueMapRow
-		if err := rows.Scan(&i.ID, &i.IssueID); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const cronClearIssueOther = `-- name: CronClearIssueOther :exec
-UPDATE cron
-SET issue_id = NULL
-WHERE issue_id = ? AND id <> ?
-`
-
-type CronClearIssueOtherParams struct {
-	IssueID sql.NullString
-	ID      string
-}
-
-func (q *Queries) CronClearIssueOther(ctx context.Context, arg CronClearIssueOtherParams) error {
-	_, err := q.db.ExecContext(ctx, cronClearIssueOther, arg.IssueID, arg.ID)
-	return err
-}
-
 const cronDelete = `-- name: CronDelete :exec
 DELETE FROM cron
 WHERE id = ?
@@ -145,20 +95,6 @@ func (q *Queries) CronInsert(ctx context.Context, arg CronInsertParams) error {
 	return err
 }
 
-const cronIssueOfCron = `-- name: CronIssueOfCron :one
-SELECT issue_id
-FROM cron
-WHERE id = ?
-LIMIT 1
-`
-
-func (q *Queries) CronIssueOfCron(ctx context.Context, id string) (sql.NullString, error) {
-	row := q.db.QueryRowContext(ctx, cronIssueOfCron, id)
-	var issue_id sql.NullString
-	err := row.Scan(&issue_id)
-	return issue_id, err
-}
-
 const cronList = `-- name: CronList :many
 SELECT id, name, body, channel_id, agent, repo, issue_id, spec, tz, enabled, created_at, last_run, set_by, pending, revision
 FROM cron
@@ -202,36 +138,6 @@ func (q *Queries) CronList(ctx context.Context) ([]Cron, error) {
 		return nil, err
 	}
 	return items, nil
-}
-
-const cronOfIssue = `-- name: CronOfIssue :one
-SELECT id
-FROM cron
-WHERE issue_id = ?
-LIMIT 1
-`
-
-func (q *Queries) CronOfIssue(ctx context.Context, issueID sql.NullString) (string, error) {
-	row := q.db.QueryRowContext(ctx, cronOfIssue, issueID)
-	var id string
-	err := row.Scan(&id)
-	return id, err
-}
-
-const cronSetIssue = `-- name: CronSetIssue :exec
-UPDATE cron
-SET issue_id = ?
-WHERE id = ?
-`
-
-type CronSetIssueParams struct {
-	IssueID sql.NullString
-	ID      string
-}
-
-func (q *Queries) CronSetIssue(ctx context.Context, arg CronSetIssueParams) error {
-	_, err := q.db.ExecContext(ctx, cronSetIssue, arg.IssueID, arg.ID)
-	return err
 }
 
 const cronUpdateCAS = `-- name: CronUpdateCAS :one

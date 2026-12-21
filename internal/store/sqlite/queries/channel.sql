@@ -27,16 +27,6 @@ INSERT INTO channel (
 )
 ON CONFLICT (id) DO NOTHING;
 
--- name: ChannelClearDefault :exec
-UPDATE channel
-SET is_default = FALSE
-WHERE is_default = TRUE;
-
--- name: ChannelMakeDefault :exec
-UPDATE channel
-SET is_default = TRUE
-WHERE id = ? AND "type" = 'channel';
-
 -- name: ChannelUpdateMeta :exec
 UPDATE channel
 SET description = ?, repo = ?
@@ -106,16 +96,6 @@ LEFT JOIN channel_message lm ON lm.id = (
 )
 ORDER BY c.id ASC;
 
--- name: ChannelListRecent :many
-SELECT
-    c.id, c."type", c.is_default, c.root_id, c.root_number, c.last_number, c.reply_count, c.created_at,
-    c.name, c.description, c.repo, c.parent_id, c.revision, c.category, c.position, c.archived_at, c.notify,
-    cab.agent_id AS orchestrator, cab.resident_session_id
-FROM channel c
-LEFT JOIN channel_agent_binding cab ON cab.channel_id = c.id
-ORDER BY COALESCE(c.last_number, 0) DESC, c.id DESC
-LIMIT ?;
-
 -- name: ChannelTouch :exec
 UPDATE channel
 SET
@@ -183,62 +163,6 @@ WHERE channel_id = ?;
 DELETE FROM channel
 WHERE id = ? AND is_default = FALSE;
 
--- name: ChannelCountTopicThreads :one
-SELECT COUNT(*)
-FROM channel
-WHERE "type" = 'thread' AND parent_id = ?;
-
--- name: ChannelListUnreadOf :many
-WITH cand AS (
-    SELECT
-        c.id AS id,
-        c."type" AS channel_type,
-        c.root_number AS root_number,
-        CAST(COALESCE(ch.name, c.name, '') AS TEXT) AS channel_name,
-        CASE
-            WHEN COALESCE(cp.read_number, 0) >= COALESCE(cp.from_number, 0)
-            THEN COALESCE(cp.read_number, 0)
-            ELSE COALESCE(cp.from_number, 0)
-        END AS floor_number
-    FROM channel c
-    LEFT JOIN channel ch ON ch.id = c.parent_id
-    LEFT JOIN channel_participant cp
-        ON cp.channel_id = c.id AND cp.participant_id = sqlc.arg('participant')
-    WHERE c.id = sqlc.arg('channel_id')
-       OR (cp.from_number IS NOT NULL AND cp.left_at IS NULL)
-)
-SELECT
-    u.channel_type,
-    u.root_number,
-    u.channel_name,
-    u.unread,
-    u.mentions_you,
-    lm.sender_name AS latest_sender_name
-FROM (
-    SELECT
-        cand.id AS id,
-        cand.channel_type AS channel_type,
-        cand.root_number AS root_number,
-        cand.channel_name AS channel_name,
-        COUNT(m.id) AS unread,
-        CAST(COALESCE(MAX(CASE WHEN EXISTS (
-            SELECT 1 FROM channel_mention x
-            WHERE x.message_id = m.id AND x.target_id = sqlc.arg('participant')
-        ) THEN 1 ELSE 0 END), 0) AS INTEGER) AS mentions_you,
-        COALESCE(MAX(m.number), 0) AS latest
-    FROM cand
-    INNER JOIN channel_message m
-        ON m.channel_id = cand.id AND m.number > cand.floor_number
-    WHERE m.deleted_at IS NULL
-      AND m.sender_id <> sqlc.arg('participant')
-      AND m.kind <> 'notice'
-    GROUP BY cand.id, cand.channel_type, cand.root_number, cand.channel_name
-) u
-LEFT JOIN channel_message lm
-    ON lm.channel_id = u.id AND lm.number = u.latest
-ORDER BY u.latest DESC
-LIMIT 20;
-
 -- Participants, mentions, and read cursors
 
 -- name: ChannelGetDirectoryParticipant :one
@@ -284,19 +208,6 @@ ON CONFLICT (channel_id, participant_id) DO UPDATE SET
     read_at = COALESCE(EXCLUDED.read_at, channel_participant.read_at),
     left_at = EXCLUDED.left_at;
 
--- name: ChannelAddMember :exec
-INSERT INTO channel_participant (
-    channel_id, participant_id, kind, name, agent_id, is_home,
-    from_number, read_number, read_at, joined_at, left_at
-) VALUES (
-    ?, ?, ?, ?, ?, ?,
-    ?, 0, NULL, ?, NULL
-)
-ON CONFLICT (channel_id, participant_id) DO UPDATE SET
-    from_number = COALESCE(channel_participant.from_number, EXCLUDED.from_number),
-    is_home = channel_participant.is_home OR EXCLUDED.is_home,
-    left_at = NULL;
-
 -- name: ChannelSetReadCursor :exec
 INSERT INTO channel_participant (
     channel_id, participant_id, kind, name, agent_id, is_home,
@@ -341,27 +252,6 @@ SELECT
 FROM channel_participant
 ORDER BY joined_at ASC, channel_id ASC, participant_id ASC;
 
--- name: ChannelMarkParticipantLeft :exec
-UPDATE channel_participant
-SET left_at = ?
-WHERE participant_id = ? AND left_at IS NULL;
-
--- name: ChannelRemoveMember :exec
-UPDATE channel_participant
-SET left_at = ?
-WHERE participant_id = ?
-  AND from_number IS NOT NULL
-  AND left_at IS NULL
-  AND channel_id = ?;
-
--- name: ChannelRemoveMemberFromAll :exec
-UPDATE channel_participant
-SET left_at = ?
-WHERE participant_id = ?
-  AND from_number IS NOT NULL
-  AND left_at IS NULL
-  AND channel_id <> '';
-
 -- name: ChannelInsertMention :exec
 INSERT INTO channel_mention (message_id, target_id)
 VALUES (?, ?)
@@ -370,12 +260,6 @@ ON CONFLICT (message_id, target_id) DO NOTHING;
 -- name: ChannelDeleteMentionsForMessage :exec
 DELETE FROM channel_mention
 WHERE message_id = ?;
-
--- name: ChannelGetReadCursor :one
-SELECT read_number
-FROM channel_participant
-WHERE channel_id = ? AND participant_id = ?
-LIMIT 1;
 
 -- Messages, search, receipts
 
@@ -455,11 +339,6 @@ UPDATE channel_message
 SET pinned_at = ?, revision = ?
 WHERE id = ?;
 
--- name: ChannelSetMessageMeta :exec
-UPDATE channel_message
-SET meta = ?, has_file = ?, has_image = ?, revision = ?
-WHERE id = ?;
-
 -- name: ChannelGetMessageByID :one
 SELECT
     id, channel_id, number, sender_id, sender_kind, sender_name, sender_agent,
@@ -467,15 +346,6 @@ SELECT
     edited_at, deleted_at, pinned_at, reactions, has_file, has_image, has_link
 FROM channel_message
 WHERE id = ?
-LIMIT 1;
-
--- name: ChannelGetMessageByNumber :one
-SELECT
-    id, channel_id, number, sender_id, sender_kind, sender_name, sender_agent,
-    kind, body, meta, system_code, send_key, created_at, revision, reply_number,
-    edited_at, deleted_at, pinned_at, reactions, has_file, has_image, has_link
-FROM channel_message
-WHERE channel_id = ? AND number = ?
 LIMIT 1;
 
 -- name: ChannelListUserMentions :many
@@ -525,110 +395,6 @@ FROM channel_message
 WHERE channel_id = ? AND number > ?
 ORDER BY number ASC
 LIMIT ?;
-
--- name: ChannelListMessagesChangedAfter :many
-SELECT
-    id, channel_id, number, sender_id, sender_kind, sender_name, sender_agent,
-    kind, body, meta, system_code, send_key, created_at, revision, reply_number,
-    edited_at, deleted_at, pinned_at, reactions, has_file, has_image, has_link
-FROM channel_message
-WHERE channel_id = ? AND revision > ?
-ORDER BY revision ASC
-LIMIT ?;
-
--- name: ChannelListRecentReports :many
-SELECT
-    id, channel_id, number, sender_id, sender_kind, sender_name, sender_agent,
-    kind, body, meta, system_code, send_key, created_at, revision, reply_number,
-    edited_at, deleted_at, pinned_at, reactions, has_file, has_image, has_link
-FROM channel_message
-WHERE kind = 'report'
-ORDER BY id DESC
-LIMIT ?;
-
--- name: ChannelListReportsAfter :many
-SELECT
-    id, channel_id, number, sender_id, sender_kind, sender_name, sender_agent,
-    kind, body, meta, system_code, send_key, created_at, revision, reply_number,
-    edited_at, deleted_at, pinned_at, reactions, has_file, has_image, has_link
-FROM channel_message
-WHERE kind = 'report' AND id > ?
-ORDER BY id ASC
-LIMIT ?;
-
--- name: ChannelFindRecentDuplicate :one
-SELECT id
-FROM channel_message
-WHERE channel_id = ? AND sender_id = ? AND body = ? AND created_at > ?
-ORDER BY id DESC
-LIMIT 1;
-
--- name: ChannelCountUserUnread :one
-SELECT COUNT(*)
-FROM channel_message
-WHERE channel_id = ?
-  AND number > ?
-  AND sender_id <> ?
-  AND kind <> 'notice'
-  AND deleted_at IS NULL;
-
--- name: ChannelListUserUnreadBatch :many
-SELECT m.channel_id, COUNT(m.id) AS unread_count
-FROM channel_message m
-LEFT JOIN channel_participant cp
-    ON cp.channel_id = m.channel_id AND cp.participant_id = sqlc.arg('viewer')
-WHERE m.channel_id IN (sqlc.slice('channel_ids'))
-  AND m.number > COALESCE(cp.read_number, 0)
-  AND m.sender_id <> sqlc.arg('viewer')
-  AND m.kind <> 'notice'
-  AND m.deleted_at IS NULL
-GROUP BY m.channel_id;
-
--- name: ChannelListMessageBodiesByIDs :many
-SELECT id, body
-FROM channel_message
-WHERE id IN (sqlc.slice('ids'));
-
--- name: ChannelListCallersOf :many
-SELECT m.sender_id
-FROM channel_message m
-INNER JOIN channel_mention cm
-    ON cm.message_id = m.id AND cm.target_id = sqlc.arg('speaker')
-WHERE m.channel_id = sqlc.arg('channel_id')
-  AND m.sender_id <> sqlc.arg('speaker')
-  AND m.id < sqlc.arg('before_id')
-  AND m.id > COALESCE((
-      SELECT MAX(s.id) FROM channel_message s
-      WHERE s.channel_id = sqlc.arg('channel_id')
-        AND s.sender_id = sqlc.arg('speaker')
-        AND s.id < sqlc.arg('before_id')
-  ), '')
-ORDER BY m.id DESC
-LIMIT sqlc.arg('limit_n');
-
--- name: ChannelListUnseenIn :many
-SELECT m.id
-FROM channel_message m
-WHERE m.channel_id = sqlc.arg('channel_id')
-  AND m.sender_id <> sqlc.arg('participant')
-  AND m.number > COALESCE((
-      SELECT read_number FROM channel_participant
-      WHERE channel_id = sqlc.arg('channel_id')
-        AND participant_id = sqlc.arg('participant')
-  ), 0)
-ORDER BY m.number ASC;
-
--- name: ChannelCountNoticeSinceUser :one
-SELECT COUNT(m.id)
-FROM channel_message m
-WHERE m.channel_id = sqlc.arg('channel_id')
-  AND m.sender_id = 'system'
-  AND m.system_code = sqlc.arg('code')
-  AND m.id > COALESCE((
-      SELECT MAX(u.id) FROM channel_message u
-      WHERE u.channel_id = sqlc.arg('channel_id')
-        AND u.sender_kind = 'user'
-  ), '');
 
 -- name: ChannelListPinnedIn :many
 SELECT
@@ -689,31 +455,3 @@ WHERE m.deleted_at IS NULL
   AND (sqlc.arg('filter_has_link') = 0 OR m.has_link = TRUE)
 ORDER BY m.id DESC
 LIMIT sqlc.arg('limit_n');
-
--- name: ChannelGetNotificationReceipt :one
-SELECT
-    cp.read_at AS updated_at,
-    CAST(CASE WHEN EXISTS (
-        SELECT 1 FROM channel_message n
-        WHERE n.channel_id = m.channel_id
-          AND n.number > m.number
-          AND n.deleted_at IS NULL
-          AND (
-              n.sender_id = sqlc.arg('viewer')
-              OR (m.kind = 'report' AND n.kind = 'report' AND n.sender_id = m.sender_id)
-          )
-    ) THEN 1 ELSE 0 END AS INTEGER) AS superseded
-FROM channel_message m
-LEFT JOIN channel_participant cp
-    ON cp.channel_id = m.channel_id
-   AND cp.participant_id = sqlc.arg('viewer')
-   AND cp.read_number >= m.number
-WHERE m.id = sqlc.arg('message_id');
-
--- name: ChannelListMessageLocations :many
-SELECT id, channel_id, number
-FROM channel_message
-WHERE id IN (sqlc.slice('ids'));
-
--- Channel deliveries (unified in session_inbox)
-

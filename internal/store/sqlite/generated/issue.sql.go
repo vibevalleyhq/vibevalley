@@ -51,32 +51,6 @@ func (q *Queries) IssueCountByEffectiveStatus(ctx context.Context) ([]IssueCount
 	return items, nil
 }
 
-const issueCountComments = `-- name: IssueCountComments :one
-SELECT COUNT(*)
-FROM issue_comment
-WHERE issue_id = ?
-`
-
-func (q *Queries) IssueCountComments(ctx context.Context, issueID string) (int64, error) {
-	row := q.db.QueryRowContext(ctx, issueCountComments, issueID)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
-}
-
-const issueCountReferencingBodyNote = `-- name: IssueCountReferencingBodyNote :one
-SELECT COUNT(*)
-FROM issue
-WHERE body_note_id = ?
-`
-
-func (q *Queries) IssueCountReferencingBodyNote(ctx context.Context, bodyNoteID string) (int64, error) {
-	row := q.db.QueryRowContext(ctx, issueCountReferencingBodyNote, bodyNoteID)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
-}
-
 const issueCountTableChannel = `-- name: IssueCountTableChannel :one
 SELECT COUNT(*) FROM channel
 `
@@ -140,19 +114,6 @@ WHERE id = ?
 func (q *Queries) IssueDelete(ctx context.Context, id string) error {
 	_, err := q.db.ExecContext(ctx, issueDelete, id)
 	return err
-}
-
-const issueDeleteActivitiesForIssue = `-- name: IssueDeleteActivitiesForIssue :execrows
-DELETE FROM issue_activity
-WHERE issue_id = ?
-`
-
-func (q *Queries) IssueDeleteActivitiesForIssue(ctx context.Context, issueID string) (int64, error) {
-	result, err := q.db.ExecContext(ctx, issueDeleteActivitiesForIssue, issueID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
 }
 
 const issueDeleteComment = `-- name: IssueDeleteComment :execrows
@@ -388,20 +349,6 @@ func (q *Queries) IssueFindByBodyNoteID(ctx context.Context, bodyNoteID string) 
 		&i.NotePreview,
 	)
 	return i, err
-}
-
-const issueGetAutoReview = `-- name: IssueGetAutoReview :one
-SELECT auto_review
-FROM issue
-WHERE id = ?
-LIMIT 1
-`
-
-func (q *Queries) IssueGetAutoReview(ctx context.Context, id string) (sql.NullString, error) {
-	row := q.db.QueryRowContext(ctx, issueGetAutoReview, id)
-	var auto_review sql.NullString
-	err := row.Scan(&auto_review)
-	return auto_review, err
 }
 
 const issueGetByID = `-- name: IssueGetByID :one
@@ -998,134 +945,6 @@ func (q *Queries) IssueListByIDs(ctx context.Context, ids []string) ([]IssueList
 	items := []IssueListByIDsRow{}
 	for rows.Next() {
 		var i IssueListByIDsRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.Number,
-			&i.Title,
-			&i.Repo,
-			&i.MachineID,
-			&i.Priority,
-			&i.Status,
-			&i.Rank,
-			&i.Deliver,
-			&i.Parent,
-			&i.CreatedAt,
-			&i.QueuedAt,
-			&i.ClosedAt,
-			&i.ReviewedAt,
-			&i.Canceled,
-			&i.Delivered,
-			&i.Mandate,
-			&i.Constraints,
-			&i.Conflict,
-			&i.LastRun,
-			&i.Answer,
-			&i.DeliveryEvidence,
-			&i.BlockedBy,
-			&i.Findings,
-			&i.Questions,
-			&i.Assignments,
-			&i.Attachments,
-			&i.TagsJson,
-			&i.StartAt,
-			&i.DueAt,
-			&i.Owner,
-			&i.BodyNoteID,
-			&i.AutoReview,
-			&i.Refining,
-			&i.AcceptanceNoteID,
-			&i.Acceptance,
-			&i.Revision,
-			&i.NotePreview,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const issueListByParents = `-- name: IssueListByParents :many
-SELECT
-    i.id, i.number, i.title, i.repo, i.machine_id, i.priority, i.status, i.rank, i.deliver, i.parent,
-    i.created_at, i.queued_at, i.closed_at, i.reviewed_at, i.canceled, i.delivered,
-    i.mandate, i.constraints, i.conflict, i.last_run, i.answer, i.delivery_evidence,
-    i.blocked_by, i.findings, i.questions, i.assignments, i.attachments, i.tags_json,
-    i.start_at, i.due_at, i.owner, i.body_note_id, i.auto_review, i.refining,
-    i.acceptance_note_id, i.acceptance, i.revision,
-    n.preview_json AS note_preview
-FROM issue AS i
-LEFT JOIN note AS n ON n.id = i.body_note_id
-WHERE i.parent IN (/*SLICE:parents*/?)
-ORDER BY i.number ASC
-`
-
-type IssueListByParentsRow struct {
-	ID               string
-	Number           int64
-	Title            string
-	Repo             sql.NullString
-	MachineID        sql.NullString
-	Priority         string
-	Status           string
-	Rank             sql.NullInt64
-	Deliver          string
-	Parent           sql.NullString
-	CreatedAt        int64
-	QueuedAt         sql.NullInt64
-	ClosedAt         sql.NullInt64
-	ReviewedAt       sql.NullInt64
-	Canceled         sql.NullString
-	Delivered        sql.NullString
-	Mandate          string
-	Constraints      sql.NullString
-	Conflict         sql.NullString
-	LastRun          sql.NullString
-	Answer           sql.NullString
-	DeliveryEvidence sql.NullString
-	BlockedBy        string
-	Findings         string
-	Questions        string
-	Assignments      string
-	Attachments      string
-	TagsJson         string
-	StartAt          sql.NullInt64
-	DueAt            sql.NullInt64
-	Owner            sql.NullString
-	BodyNoteID       string
-	AutoReview       sql.NullString
-	Refining         sql.NullString
-	AcceptanceNoteID sql.NullString
-	Acceptance       sql.NullString
-	Revision         int64
-	NotePreview      sql.NullString
-}
-
-func (q *Queries) IssueListByParents(ctx context.Context, parents []sql.NullString) ([]IssueListByParentsRow, error) {
-	query := issueListByParents
-	var queryParams []interface{}
-	if len(parents) > 0 {
-		for _, v := range parents {
-			queryParams = append(queryParams, v)
-		}
-		query = strings.Replace(query, "/*SLICE:parents*/?", strings.Repeat(",?", len(parents))[1:], 1)
-	} else {
-		query = strings.Replace(query, "/*SLICE:parents*/?", "NULL", 1)
-	}
-	rows, err := q.db.QueryContext(ctx, query, queryParams...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []IssueListByParentsRow{}
-	for rows.Next() {
-		var i IssueListByParentsRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.Number,
@@ -1942,22 +1761,6 @@ func (q *Queries) IssueSetAcceptanceProgress(ctx context.Context, arg IssueSetAc
 		return 0, err
 	}
 	return result.RowsAffected()
-}
-
-const issueSetAutoReview = `-- name: IssueSetAutoReview :exec
-UPDATE issue
-SET auto_review = ?
-WHERE id = ?
-`
-
-type IssueSetAutoReviewParams struct {
-	AutoReview sql.NullString
-	ID         string
-}
-
-func (q *Queries) IssueSetAutoReview(ctx context.Context, arg IssueSetAutoReviewParams) error {
-	_, err := q.db.ExecContext(ctx, issueSetAutoReview, arg.AutoReview, arg.ID)
-	return err
 }
 
 const issueUpdateChecked = `-- name: IssueUpdateChecked :one

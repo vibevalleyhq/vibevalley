@@ -51,14 +51,6 @@ WHERE id = ?;
 
 -- External identity bindings
 
--- name: UserUpsertIdentity :exec
-INSERT INTO user_identity (provider, subject, user_id, email, profile_json, created_at)
-VALUES (?, ?, ?, ?, ?, ?)
-ON CONFLICT (provider, subject) DO UPDATE SET
-    user_id = EXCLUDED.user_id,
-    email = EXCLUDED.email,
-    profile_json = EXCLUDED.profile_json;
-
 -- name: UserInsertToken :exec
 INSERT INTO user_token (id, user_id, kind, name, platform, token_hash, token_prefix, scope, created_at, last_used_at, expires_at, revoked_at)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
@@ -101,11 +93,6 @@ WHERE id = ?;
 UPDATE user_token
 SET revoked_at = ?
 WHERE id = ? AND user_id = ? AND revoked_at IS NULL;
-
--- name: UserRevokeTokenByHash :execrows
-UPDATE user_token
-SET revoked_at = ?
-WHERE token_hash = ? AND revoked_at IS NULL;
 
 -- name: UserRevokeAllUserTokens :execrows
 UPDATE user_token
@@ -169,12 +156,6 @@ SELECT 1
 FROM channel_participant
 WHERE channel_id = ? AND participant_id = ? AND left_at IS NULL
 LIMIT 1;
-
--- name: ChannelParticipantListActiveByChannel :many
-SELECT participant_id
-FROM channel_participant
-WHERE channel_id = ? AND left_at IS NULL
-ORDER BY joined_at ASC, participant_id ASC;
 
 -- name: ChannelParticipantListActiveByParticipant :many
 SELECT channel_id

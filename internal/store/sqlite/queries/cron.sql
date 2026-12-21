@@ -9,23 +9,6 @@ FROM cron
 WHERE id = ?
 LIMIT 1;
 
--- name: CronIssueOfCron :one
-SELECT issue_id
-FROM cron
-WHERE id = ?
-LIMIT 1;
-
--- name: CronOfIssue :one
-SELECT id
-FROM cron
-WHERE issue_id = ?
-LIMIT 1;
-
--- name: CronByIssueMap :many
-SELECT id, issue_id
-FROM cron
-WHERE issue_id IS NOT NULL;
-
 -- name: CronUpsert :exec
 INSERT INTO cron (
     id, name, body, channel_id, agent, repo, issue_id,
@@ -72,16 +55,6 @@ SET name = ?,
     revision = revision + 1
 WHERE id = ? AND revision = ?
 RETURNING revision;
-
--- name: CronClearIssueOther :exec
-UPDATE cron
-SET issue_id = NULL
-WHERE issue_id = ? AND id <> ?;
-
--- name: CronSetIssue :exec
-UPDATE cron
-SET issue_id = ?
-WHERE id = ?;
 
 -- name: CronDelete :exec
 DELETE FROM cron

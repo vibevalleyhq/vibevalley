@@ -8,7 +8,6 @@ package sqlitegen
 import (
 	"context"
 	"database/sql"
-	"strings"
 )
 
 const pullFind = `-- name: PullFind :one
@@ -103,104 +102,6 @@ func (q *Queries) PullList(ctx context.Context) ([]Pull, error) {
 	return items, nil
 }
 
-const pullListByIssue = `-- name: PullListByIssue :many
-SELECT id, platform, repo, number, url, branch, base, state, issue_id, check_fingerprint, check_revision, known_events, created_at, updated_at
-FROM pull
-WHERE issue_id = ?
-`
-
-func (q *Queries) PullListByIssue(ctx context.Context, issueID sql.NullString) ([]Pull, error) {
-	rows, err := q.db.QueryContext(ctx, pullListByIssue, issueID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []Pull{}
-	for rows.Next() {
-		var i Pull
-		if err := rows.Scan(
-			&i.ID,
-			&i.Platform,
-			&i.Repo,
-			&i.Number,
-			&i.Url,
-			&i.Branch,
-			&i.Base,
-			&i.State,
-			&i.IssueID,
-			&i.CheckFingerprint,
-			&i.CheckRevision,
-			&i.KnownEvents,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const pullListByIssueIDs = `-- name: PullListByIssueIDs :many
-SELECT id, platform, repo, number, url, branch, base, state, issue_id, check_fingerprint, check_revision, known_events, created_at, updated_at
-FROM pull
-WHERE issue_id IN (/*SLICE:issue_ids*/?)
-`
-
-func (q *Queries) PullListByIssueIDs(ctx context.Context, issueIds []sql.NullString) ([]Pull, error) {
-	query := pullListByIssueIDs
-	var queryParams []interface{}
-	if len(issueIds) > 0 {
-		for _, v := range issueIds {
-			queryParams = append(queryParams, v)
-		}
-		query = strings.Replace(query, "/*SLICE:issue_ids*/?", strings.Repeat(",?", len(issueIds))[1:], 1)
-	} else {
-		query = strings.Replace(query, "/*SLICE:issue_ids*/?", "NULL", 1)
-	}
-	rows, err := q.db.QueryContext(ctx, query, queryParams...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []Pull{}
-	for rows.Next() {
-		var i Pull
-		if err := rows.Scan(
-			&i.ID,
-			&i.Platform,
-			&i.Repo,
-			&i.Number,
-			&i.Url,
-			&i.Branch,
-			&i.Base,
-			&i.State,
-			&i.IssueID,
-			&i.CheckFingerprint,
-			&i.CheckRevision,
-			&i.KnownEvents,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const pullListOpen = `-- name: PullListOpen :many
 SELECT id, platform, repo, number, url, branch, base, state, issue_id, check_fingerprint, check_revision, known_events, created_at, updated_at
 FROM pull
@@ -244,49 +145,6 @@ func (q *Queries) PullListOpen(ctx context.Context) ([]Pull, error) {
 		return nil, err
 	}
 	return items, nil
-}
-
-const pullObserveChecks = `-- name: PullObserveChecks :one
-UPDATE pull
-SET check_fingerprint = ?,
-    check_revision = ?,
-    updated_at = ?
-WHERE id = ?
-RETURNING id, platform, repo, number, url, branch, base, state, issue_id, check_fingerprint, check_revision, known_events, created_at, updated_at
-`
-
-type PullObserveChecksParams struct {
-	CheckFingerprint string
-	CheckRevision    int64
-	UpdatedAt        int64
-	ID               string
-}
-
-func (q *Queries) PullObserveChecks(ctx context.Context, arg PullObserveChecksParams) (Pull, error) {
-	row := q.db.QueryRowContext(ctx, pullObserveChecks,
-		arg.CheckFingerprint,
-		arg.CheckRevision,
-		arg.UpdatedAt,
-		arg.ID,
-	)
-	var i Pull
-	err := row.Scan(
-		&i.ID,
-		&i.Platform,
-		&i.Repo,
-		&i.Number,
-		&i.Url,
-		&i.Branch,
-		&i.Base,
-		&i.State,
-		&i.IssueID,
-		&i.CheckFingerprint,
-		&i.CheckRevision,
-		&i.KnownEvents,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-	)
-	return i, err
 }
 
 const pullSetKnownEvents = `-- name: PullSetKnownEvents :exec

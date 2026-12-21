@@ -286,42 +286,6 @@ func (q *Queries) StorageListAllAttachmentIDs(ctx context.Context) ([]string, er
 	return items, nil
 }
 
-const storageListAttachmentsOlderThan = `-- name: StorageListAttachmentsOlderThan :many
-SELECT id, size, created_at
-FROM attachment
-WHERE created_at < ?
-ORDER BY created_at ASC, id ASC
-`
-
-type StorageListAttachmentsOlderThanRow struct {
-	ID        string
-	Size      int64
-	CreatedAt int64
-}
-
-func (q *Queries) StorageListAttachmentsOlderThan(ctx context.Context, createdAt int64) ([]StorageListAttachmentsOlderThanRow, error) {
-	rows, err := q.db.QueryContext(ctx, storageListAttachmentsOlderThan, createdAt)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []StorageListAttachmentsOlderThanRow{}
-	for rows.Next() {
-		var i StorageListAttachmentsOlderThanRow
-		if err := rows.Scan(&i.ID, &i.Size, &i.CreatedAt); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const storageListChannelMessageAttachmentRefs = `-- name: StorageListChannelMessageAttachmentRefs :many
 SELECT meta, body
 FROM channel_message

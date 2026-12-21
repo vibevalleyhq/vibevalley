@@ -61,19 +61,6 @@ func (q *Queries) ConnectorClaimOutgoing(ctx context.Context, arg ConnectorClaim
 	return result.RowsAffected()
 }
 
-const connectorCountAccountsInChannel = `-- name: ConnectorCountAccountsInChannel :one
-SELECT COUNT(*)
-FROM connector_account
-WHERE channel_id = ?
-`
-
-func (q *Queries) ConnectorCountAccountsInChannel(ctx context.Context, channelID sql.NullString) (int64, error) {
-	row := q.db.QueryRowContext(ctx, connectorCountAccountsInChannel, channelID)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
-}
-
 const connectorCountActiveOutgoingByMessage = `-- name: ConnectorCountActiveOutgoingByMessage :one
 SELECT COUNT(*)
 FROM connector_outbox
@@ -570,49 +557,6 @@ func (q *Queries) ConnectorMarkOutboxSent(ctx context.Context, arg ConnectorMark
 	return err
 }
 
-const connectorMarkPairedAccount = `-- name: ConnectorMarkPairedAccount :exec
-UPDATE connector_account
-SET user_id = ?,
-    pair_code = NULL,
-    reply_context = ?,
-    last_inbound = ?
-WHERE connector = ?
-`
-
-type ConnectorMarkPairedAccountParams struct {
-	UserID       sql.NullString
-	ReplyContext sql.NullString
-	LastInbound  sql.NullInt64
-	Connector    string
-}
-
-func (q *Queries) ConnectorMarkPairedAccount(ctx context.Context, arg ConnectorMarkPairedAccountParams) error {
-	_, err := q.db.ExecContext(ctx, connectorMarkPairedAccount,
-		arg.UserID,
-		arg.ReplyContext,
-		arg.LastInbound,
-		arg.Connector,
-	)
-	return err
-}
-
-const connectorMarkPairedInbound = `-- name: ConnectorMarkPairedInbound :exec
-UPDATE connector_inbound
-SET delivered = TRUE,
-    body = ''
-WHERE connector = ? AND ext_id = ?
-`
-
-type ConnectorMarkPairedInboundParams struct {
-	Connector string
-	ExtID     string
-}
-
-func (q *Queries) ConnectorMarkPairedInbound(ctx context.Context, arg ConnectorMarkPairedInboundParams) error {
-	_, err := q.db.ExecContext(ctx, connectorMarkPairedInbound, arg.Connector, arg.ExtID)
-	return err
-}
-
 const connectorMarkReplied = `-- name: ConnectorMarkReplied :exec
 UPDATE connector_account
 SET reply_context = ?,
@@ -779,41 +723,4 @@ func (q *Queries) ConnectorUpsertAccount(ctx context.Context, arg ConnectorUpser
 		arg.ConnectedAt,
 	)
 	return err
-}
-
-const connectorWithdrawOutgoing = `-- name: ConnectorWithdrawOutgoing :exec
-UPDATE connector_outbox
-SET state = 'dropped',
-    error = 'withdrawn',
-    locked_until = NULL
-WHERE message_id = ? AND state = 'pending'
-`
-
-func (q *Queries) ConnectorWithdrawOutgoing(ctx context.Context, messageID string) error {
-	_, err := q.db.ExecContext(ctx, connectorWithdrawOutgoing, messageID)
-	return err
-}
-
-const connectorWithdrawOutgoingByPrefix = `-- name: ConnectorWithdrawOutgoingByPrefix :execrows
-UPDATE connector_outbox
-SET state = 'dropped',
-    error = 'withdrawn',
-    locked_until = NULL
-WHERE connector = ?
-  AND state = 'pending'
-  AND SUBSTR(message_id, 1, LENGTH(?)) = ?
-`
-
-type ConnectorWithdrawOutgoingByPrefixParams struct {
-	Connector string
-	LENGTH    interface{}
-	MessageID string
-}
-
-func (q *Queries) ConnectorWithdrawOutgoingByPrefix(ctx context.Context, arg ConnectorWithdrawOutgoingByPrefixParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, connectorWithdrawOutgoingByPrefix, arg.Connector, arg.LENGTH, arg.MessageID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
 }

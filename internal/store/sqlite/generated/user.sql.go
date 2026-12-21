@@ -49,36 +49,6 @@ func (q *Queries) ChannelParticipantLeave(ctx context.Context, arg ChannelPartic
 	return result.RowsAffected()
 }
 
-const channelParticipantListActiveByChannel = `-- name: ChannelParticipantListActiveByChannel :many
-SELECT participant_id
-FROM channel_participant
-WHERE channel_id = ? AND left_at IS NULL
-ORDER BY joined_at ASC, participant_id ASC
-`
-
-func (q *Queries) ChannelParticipantListActiveByChannel(ctx context.Context, channelID string) ([]string, error) {
-	rows, err := q.db.QueryContext(ctx, channelParticipantListActiveByChannel, channelID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []string{}
-	for rows.Next() {
-		var participant_id string
-		if err := rows.Scan(&participant_id); err != nil {
-			return nil, err
-		}
-		items = append(items, participant_id)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const channelParticipantListActiveByParticipant = `-- name: ChannelParticipantListActiveByParticipant :many
 SELECT channel_id
 FROM channel_participant
@@ -469,6 +439,7 @@ func (q *Queries) UserInsertInvite(ctx context.Context, arg UserInsertInvitePara
 }
 
 const userInsertToken = `-- name: UserInsertToken :exec
+
 INSERT INTO user_token (id, user_id, kind, name, platform, token_hash, token_prefix, scope, created_at, last_used_at, expires_at, revoked_at)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
@@ -488,6 +459,7 @@ type UserInsertTokenParams struct {
 	RevokedAt   sql.NullInt64
 }
 
+// External identity bindings
 func (q *Queries) UserInsertToken(ctx context.Context, arg UserInsertTokenParams) error {
 	_, err := q.db.ExecContext(ctx, userInsertToken,
 		arg.ID,
@@ -685,25 +657,6 @@ func (q *Queries) UserRevokeOtherSessions(ctx context.Context, arg UserRevokeOth
 	return result.RowsAffected()
 }
 
-const userRevokeTokenByHash = `-- name: UserRevokeTokenByHash :execrows
-UPDATE user_token
-SET revoked_at = ?
-WHERE token_hash = ? AND revoked_at IS NULL
-`
-
-type UserRevokeTokenByHashParams struct {
-	RevokedAt sql.NullInt64
-	TokenHash string
-}
-
-func (q *Queries) UserRevokeTokenByHash(ctx context.Context, arg UserRevokeTokenByHashParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, userRevokeTokenByHash, arg.RevokedAt, arg.TokenHash)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
 const userRevokeTokenByID = `-- name: UserRevokeTokenByID :execrows
 UPDATE user_token
 SET revoked_at = ?
@@ -816,36 +769,4 @@ func (q *Queries) UserUpdateRoleStatus(ctx context.Context, arg UserUpdateRoleSt
 		return 0, err
 	}
 	return result.RowsAffected()
-}
-
-const userUpsertIdentity = `-- name: UserUpsertIdentity :exec
-
-INSERT INTO user_identity (provider, subject, user_id, email, profile_json, created_at)
-VALUES (?, ?, ?, ?, ?, ?)
-ON CONFLICT (provider, subject) DO UPDATE SET
-    user_id = EXCLUDED.user_id,
-    email = EXCLUDED.email,
-    profile_json = EXCLUDED.profile_json
-`
-
-type UserUpsertIdentityParams struct {
-	Provider    string
-	Subject     string
-	UserID      string
-	Email       sql.NullString
-	ProfileJson string
-	CreatedAt   int64
-}
-
-// External identity bindings
-func (q *Queries) UserUpsertIdentity(ctx context.Context, arg UserUpsertIdentityParams) error {
-	_, err := q.db.ExecContext(ctx, userUpsertIdentity,
-		arg.Provider,
-		arg.Subject,
-		arg.UserID,
-		arg.Email,
-		arg.ProfileJson,
-		arg.CreatedAt,
-	)
-	return err
 }
