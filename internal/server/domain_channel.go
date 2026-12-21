@@ -29,7 +29,7 @@ type channelDeps struct {
 	Storage       storage.Backend
 	Clock         kitcore.Clock
 	ResolveHandle func(ctx context.Context, raw string) (*store.UserRow, error)
-	SyncSlices    feed.SyncFunc
+	MarkDirty     feed.DirtyFunc
 	BumpDomain    feed.BumpFunc
 }
 
@@ -45,7 +45,7 @@ type channelService struct {
 	storage         storage.Backend
 	clock           kitcore.Clock
 	resolveHandle   func(ctx context.Context, raw string) (*store.UserRow, error)
-	syncSlices      feed.SyncFunc
+	markDirty       feed.DirtyFunc
 	bumpDomain      feed.BumpFunc
 	onNewMessage    func(ctx context.Context, msg protocol.ChatMessage)
 }
@@ -64,7 +64,7 @@ func openChannelService(ctx context.Context, deps channelDeps) *channelService {
 		storage:       deps.Storage,
 		clock:         clk,
 		resolveHandle: deps.ResolveHandle,
-		syncSlices:    deps.SyncSlices,
+		markDirty:     deps.MarkDirty,
 		bumpDomain:    deps.BumpDomain,
 	}
 	now := svc.nowMS()
@@ -83,10 +83,6 @@ func openChannelService(ctx context.Context, deps channelDeps) *channelService {
 
 func (c *channelService) nowMS() int64 {
 	return c.clock.Now().UnixMilli()
-}
-
-func (c *channelService) notifySlices(ctx context.Context, mask protocol.SliceMask) {
-	c.syncSlices.Sync(ctx, mask)
 }
 
 // SetOnNewMessage registers an orchestration hook fired after a message is persisted.
@@ -293,7 +289,6 @@ func (c *channelService) Create(ctx context.Context, req protocol.ChannelRequest
 	}); err != nil {
 		return "", protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
-	c.notifySlices(ctx, protocol.SliceMaskCollab)
 	return id, nil
 }
 
@@ -372,7 +367,6 @@ func (c *channelService) Update(ctx context.Context, req protocol.ChannelUpdateI
 		}
 		return nil
 	}
-	c.notifySlices(ctx, protocol.SliceMaskCollab)
 	return nil
 }
 
@@ -519,7 +513,7 @@ func (c *channelService) Send(ctx context.Context, req protocol.SayRequest) (pro
 	if row != nil {
 		msg = msgRowToChatMessage(*row)
 	}
-	c.notifySlices(ctx, protocol.SliceMaskCollab|protocol.SliceMaskInbox)
+	c.markDirty.Mark(protocol.SliceMaskInbox)
 	c.mu.Lock()
 	cb := c.onNewMessage
 	c.mu.Unlock()
@@ -594,7 +588,6 @@ func (c *channelService) MessageUpdate(ctx context.Context, req protocol.Message
 	}); err != nil {
 		return protocol.ChatMessage{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
-	c.notifySlices(ctx, protocol.SliceMaskCollab|protocol.SliceMaskInbox)
 	updated, _ := c.chRepo.MessageByID(ctx, req.Id)
 	if updated == nil {
 		return protocol.ChatMessage{}, protocol.NewApiError(protocol.BizCodeNotFound, "message not found")
@@ -614,7 +607,6 @@ func (c *channelService) MessageDelete(ctx context.Context, id string) *protocol
 	}); err != nil {
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
-	c.notifySlices(ctx, protocol.SliceMaskCollab|protocol.SliceMaskInbox)
 	return nil
 }
 
@@ -666,7 +658,6 @@ func (c *channelService) Delete(ctx context.Context, id string) *protocol.ApiErr
 	}); err != nil {
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
-	c.notifySlices(ctx, protocol.SliceMaskCollab|protocol.SliceMaskInbox)
 	return nil
 }
 

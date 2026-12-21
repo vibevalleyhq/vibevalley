@@ -22,9 +22,10 @@ func TestSidebarPreviewsRespectVisibilityAndOrder(t *testing.T) {
 	t.Cleanup(func() { _ = st.Close() })
 	clock := kitcore.NewManualClock(1_735_000_000_000)
 	var synced protocol.SliceMask
+	st.SetOnDomainDirty(func(mask protocol.SliceMask, _ []protocol.DomainStampKind) { synced |= mask })
 	svc := openChannelService(ctx, channelDeps{
 		ChannelRepo: st.Channel, UserRepo: st.User, Clock: clock,
-		SyncSlices: func(_ context.Context, mask protocol.SliceMask) { synced |= mask },
+		MarkDirty: func(mask protocol.SliceMask) { synced |= mask },
 	})
 
 	for _, id := range []string{"manual", "alpha", "beta", "archive"} {

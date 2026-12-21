@@ -18,15 +18,15 @@ func TestProjectServiceIsolatedCRUDAndPersistence(t *testing.T) {
 	t.Cleanup(func() { _ = sqlSvc.Close() })
 
 	var synced protocol.SliceMask
+	sqlSvc.SetOnDomainDirty(func(mask protocol.SliceMask, _ []protocol.DomainStampKind) {
+		synced |= mask
+	})
 	clk := kitcore.NewManualClock(1_735_000_000_000)
 	svc := openProjectService(ctx, projectDeps{
 		Repo:  sqlSvc.Project,
 		Clock: clk,
 		ListRepos: func(_ context.Context) []protocol.RepoSummary {
 			return []protocol.RepoSummary{{Name: "seeded-repo"}}
-		},
-		SyncSlices: func(_ context.Context, mask protocol.SliceMask) {
-			synced |= mask
 		},
 	})
 

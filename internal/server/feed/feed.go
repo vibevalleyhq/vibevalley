@@ -201,13 +201,14 @@ func (f *StateFeed) advanceSeq(seq int64) int64 {
 	}
 }
 
-// SyncFunc is a nil-safe synchronous slice invalidation callback passed to L3 services.
-type SyncFunc func(ctx context.Context, mask protocol.SliceMask)
+// DirtyFunc is a nil-safe asynchronous slice invalidation callback passed to L3 services
+// for non-DB / KV / in-memory mutations that do not emit WriteTx dirty masks.
+type DirtyFunc func(mask protocol.SliceMask)
 
-// Sync invokes fn when non-nil and mask is non-empty.
-func (fn SyncFunc) Sync(ctx context.Context, mask protocol.SliceMask) {
+// Mark invokes fn when non-nil and mask is non-empty.
+func (fn DirtyFunc) Mark(mask protocol.SliceMask) {
 	if fn != nil && !mask.IsEmpty() {
-		fn(ctx, mask)
+		fn(mask)
 	}
 }
 
@@ -319,6 +320,22 @@ func (f *StateFeed) FlushSync(ctx context.Context, mask protocol.SliceMask) {
 	}
 	if fn := f.flusher.Load(); fn != nil && *fn != nil {
 		f.dirty.And(^uint32(mask))
+		(*fn)(ctx, mask)
+	}
+}
+
+// FlushPendingSync atomically drains any pending dirty slice bits and projects them
+// synchronously through the bound L4 projector at the RPC boundary (read-your-own-writes),
+// preserving any concurrent background dirty bits set while projection runs.
+func (f *StateFeed) FlushPendingSync(ctx context.Context) {
+	if f == nil || f.dirty.Load() == 0 {
+		return
+	}
+	fn := f.flusher.Load()
+	if fn == nil || *fn == nil {
+		return
+	}
+	if mask := f.TakeDirty(); !mask.IsEmpty() {
 		(*fn)(ctx, mask)
 	}
 }

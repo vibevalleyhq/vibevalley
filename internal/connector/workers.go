@@ -55,7 +55,7 @@ func (c *Service) runWeixinLogin(genCtx context.Context, attempt uint64) {
 			}
 			c.broadcastProgLocked()
 			c.mu.Unlock()
-			c.notifyChange(genCtx)
+			c.markDirtyCollab()
 		},
 		func() string {
 			c.mu.Lock()
@@ -119,7 +119,7 @@ func (c *Service) finishWeixinLogin(genCtx context.Context, attempt uint64, link
 	}
 	c.mu.Unlock()
 
-	c.notifyChange(genCtx)
+	c.markDirtyCollab()
 }
 
 func (c *Service) startWeixinConnectedLocked() *core.TaskGroup {
@@ -162,7 +162,6 @@ func (c *Service) runWeixinReceive(ctx context.Context) {
 				return
 			}
 			_ = c.repo.Pause(ctx, protocol.ConnectorIDWeixin, nil)
-			c.notifyChange(ctx)
 			continue
 		}
 
@@ -315,7 +314,6 @@ func (c *Service) drainWeixinInbox(ctx context.Context) error {
 		if err := c.repo.Replied(ctx, protocol.ConnectorIDWeixin, m.Reply, nowMS); err != nil {
 			return err
 		}
-		c.notifyChange(ctx)
 
 		var deliveredPtr *string
 		c.mu.Lock()
@@ -348,7 +346,7 @@ func (c *Service) drainWeixinInbox(ctx context.Context) error {
 				pieces := splitConnectorText(replyText, weixinMaxChars)
 				receiptID := "push:receipt:" + m.ID
 				if added, err := c.repo.AddOutgoingOnce(ctx, protocol.ConnectorIDWeixin, receiptID, pieces, c.nowMS()); err == nil && added {
-					c.notifyChange(ctx)
+					c.markDirtyCollab()
 				}
 			}
 		}
@@ -461,18 +459,17 @@ func (c *Service) drainWeixinOutbox(ctx context.Context) bool {
 			return false
 		}
 		c.clearTransientWeixinErr(ctx)
-		c.notifyChange(ctx)
 	}
 	return true
 }
 
-func (c *Service) setWeixinErr(ctx context.Context, msg string) {
+func (c *Service) setWeixinErr(_ context.Context, msg string) {
 	c.mu.Lock()
 	changed := c.wxErr != msg
 	c.wxErr = msg
 	c.mu.Unlock()
 	if changed {
-		c.notifyChange(ctx)
+		c.markDirtyCollab()
 	}
 }
 
@@ -491,7 +488,7 @@ func (c *Service) clearTransientWeixinErr(ctx context.Context) {
 	}
 	c.mu.Unlock()
 	if changed {
-		c.notifyChange(ctx)
+		c.markDirtyCollab()
 	}
 }
 
@@ -504,7 +501,7 @@ func (c *Service) pauseWeixin(ctx context.Context) {
 	c.mu.Lock()
 	c.wxErr = "WeChat login expired, please scan QR again"
 	c.mu.Unlock()
-	c.notifyChange(ctx)
+	c.markDirtyCollab()
 }
 
 // Verify completes a pairing or login verification code for a connector.
@@ -527,7 +524,7 @@ func (c *Service) Verify(ctx context.Context, req protocol.ConnectorVerifyInput)
 			c.broadcastProgLocked()
 		}
 		c.mu.Unlock()
-		c.notifyChange(ctx)
+		c.markDirtyCollab()
 		return c.statusOf(ctx, id), nil
 	}
 
@@ -538,7 +535,6 @@ func (c *Service) Verify(ctx context.Context, req protocol.ConnectorVerifyInput)
 	c.mu.Lock()
 	delete(c.pairCodes, id)
 	c.mu.Unlock()
-	c.notifyChange(ctx)
 	return c.statusOf(ctx, id), nil
 }
 
@@ -567,7 +563,6 @@ func (c *Service) Logout(ctx context.Context, req protocol.ConnectorLogoutInput)
 		_ = c.repo.Disconnect(ctx, id, "logout")
 		c.opMu.Unlock()
 
-		c.notifyChange(ctx)
 		return c.statusOf(ctx, id), nil
 	}
 
@@ -575,7 +570,6 @@ func (c *Service) Logout(ctx context.Context, req protocol.ConnectorLogoutInput)
 	c.mu.Lock()
 	delete(c.pairCodes, id)
 	c.mu.Unlock()
-	c.notifyChange(ctx)
 	return c.statusOf(ctx, id), nil
 }
 
@@ -602,7 +596,6 @@ func (c *Service) SetChannel(ctx context.Context, req protocol.ConnectorChannelS
 		}
 		c.mu.Unlock()
 	}
-	c.notifyChange(ctx)
 	return c.statusOf(ctx, id), nil
 }
 
@@ -643,6 +636,6 @@ func (c *Service) OfferChannelMessage(ctx context.Context, msg protocol.ChatMess
 	if added, err := c.repo.AddOutgoingOnce(ctx, protocol.ConnectorIDWeixin, msg.Id, pieces, c.nowMS()); err == nil && added {
 		c.EnforceOutboxPolicy(ctx, protocol.ConnectorIDWeixin)
 		c.wakeWeixinWorker()
-		c.notifyChange(ctx)
+		c.markDirtyCollab()
 	}
 }

@@ -23,77 +23,67 @@ func (m *McpService) defaultBotAgentID(ctx context.Context) string {
 	return "orchestrator"
 }
 
-func (m *McpService) dispatchBotTool(ctx context.Context, name string, arguments json.RawMessage) (oarmcp.ToolCallResult, *oarmcp.RpcError, bool) {
+func (m *McpService) prepareMcpBotToolCall(
+	ctx context.Context,
+	name string,
+	arguments json.RawMessage,
+) (json.RawMessage, *oarmcp.ToolCallResult, bool, *oarmcp.RpcError) {
 	switch name {
-	case "cron_list":
-		if m.crons == nil {
-			return oarmcp.ErrorToolResult("cron service unavailable"), nil, true
-		}
-		return oarmcp.JSONToolResult(m.crons.List(ctx)), nil, true
 	case "cron_create":
-		res, err := callTypedTool[protocol.CronRequest](arguments, func(in protocol.CronRequest) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
-			if m.crons == nil {
-				return oarmcp.ErrorToolResult("cron service unavailable"), nil
-			}
-			if in.Agent == nil || strings.TrimSpace(*in.Agent) == "" {
-				aid := m.defaultBotAgentID(ctx)
-				in.Agent = &aid
-			}
-			return apiToolResult(m.crons.Create(ctx, in))
-		})
-		return res, err, true
+		in, err := decodeMcpArgs[protocol.CronRequest](arguments)
+		if err != nil {
+			return nil, nil, true, err
+		}
+		if in.Agent == nil || strings.TrimSpace(*in.Agent) == "" {
+			aid := m.defaultBotAgentID(ctx)
+			in.Agent = &aid
+		}
+		return marshalMcpPayload(in), nil, true, nil
 	case "cron_update":
-		res, err := callTypedTool[protocol.CronUpdateInput](arguments, func(in protocol.CronUpdateInput) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
-			if m.crons == nil {
-				return oarmcp.ErrorToolResult("cron service unavailable"), nil
-			}
-			return voidToolResult(m.crons.Update(ctx, in), "updated cron "+in.Id)
-		})
-		return res, err, true
+		in, err := decodeMcpArgs[protocol.CronUpdateInput](arguments)
+		if err != nil {
+			return nil, nil, true, err
+		}
+		res := oarmcp.TextToolResult("updated cron " + in.Id)
+		return arguments, &res, true, nil
 	case "cron_delete":
-		res, err := callTypedTool[protocol.CronDeleteInput](arguments, func(in protocol.CronDeleteInput) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
-			if m.crons == nil {
-				return oarmcp.ErrorToolResult("cron service unavailable"), nil
-			}
-			return voidToolResult(m.crons.Delete(ctx, in.Id), "deleted cron "+in.Id)
-		})
-		return res, err, true
+		in, err := decodeMcpArgs[protocol.CronDeleteInput](arguments)
+		if err != nil {
+			return nil, nil, true, err
+		}
+		res := oarmcp.TextToolResult("deleted cron " + in.Id)
+		return arguments, &res, true, nil
 	case "memory_list":
-		res, err := callTypedTool[protocol.MemorySearchInput](arguments, func(in protocol.MemorySearchInput) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
-			if m.agents == nil {
-				return oarmcp.ErrorToolResult("agent service unavailable"), nil
-			}
-			if in.Agent == nil || strings.TrimSpace(*in.Agent) == "" {
-				aid := m.defaultBotAgentID(ctx)
-				in.Agent = &aid
-			}
-			return apiToolResult(m.agents.MemorySearch(ctx, in))
-		})
-		return res, err, true
+		in, err := decodeMcpArgs[protocol.MemorySearchInput](arguments)
+		if err != nil {
+			return nil, nil, true, err
+		}
+		if in.Agent == nil || strings.TrimSpace(*in.Agent) == "" {
+			aid := m.defaultBotAgentID(ctx)
+			in.Agent = &aid
+		}
+		return marshalMcpPayload(in), nil, true, nil
 	case "memory_save":
-		res, err := callTypedTool[protocol.MemoryCreateInput](arguments, func(in protocol.MemoryCreateInput) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
-			if m.agents == nil {
-				return oarmcp.ErrorToolResult("agent service unavailable"), nil
-			}
-			if strings.TrimSpace(in.Agent) == "" {
-				in.Agent = m.defaultBotAgentID(ctx)
-			}
-			return apiToolResult(m.agents.MemoryCreate(ctx, in))
-		})
-		return res, err, true
+		in, err := decodeMcpArgs[protocol.MemoryCreateInput](arguments)
+		if err != nil {
+			return nil, nil, true, err
+		}
+		if strings.TrimSpace(in.Agent) == "" {
+			in.Agent = m.defaultBotAgentID(ctx)
+		}
+		return marshalMcpPayload(in), nil, true, nil
 	case "memory_delete":
-		res, err := callTypedTool[protocol.MemoryDeleteInput](arguments, func(in protocol.MemoryDeleteInput) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
-			if m.agents == nil {
-				return oarmcp.ErrorToolResult("agent service unavailable"), nil
-			}
-			if strings.TrimSpace(in.Agent) == "" {
-				in.Agent = m.defaultBotAgentID(ctx)
-			}
-			return voidToolResult(m.agents.MemoryDelete(ctx, in), "deleted memory "+in.Memory)
-		})
-		return res, err, true
+		in, err := decodeMcpArgs[protocol.MemoryDeleteInput](arguments)
+		if err != nil {
+			return nil, nil, true, err
+		}
+		if strings.TrimSpace(in.Agent) == "" {
+			in.Agent = m.defaultBotAgentID(ctx)
+		}
+		res := oarmcp.TextToolResult("deleted memory " + in.Memory)
+		return marshalMcpPayload(in), &res, true, nil
 	default:
-		return oarmcp.ToolCallResult{}, nil, false
+		return nil, nil, false, nil
 	}
 }
 

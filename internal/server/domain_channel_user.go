@@ -220,7 +220,6 @@ func (c *channelService) DirectCreate(ctx context.Context, req protocol.ChannelD
 		}); err != nil {
 			return "", protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 		}
-		c.notifySlices(ctx, protocol.SliceMaskCollab)
 		return id, nil
 	}
 
@@ -263,7 +262,6 @@ func (c *channelService) DirectCreate(ctx context.Context, req protocol.ChannelD
 	}); err != nil {
 		return "", protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
-	c.notifySlices(ctx, protocol.SliceMaskCollab)
 	return dmID, nil
 }
 
@@ -298,7 +296,6 @@ func (c *channelService) MemberAdd(ctx context.Context, req protocol.ChannelMemb
 	}); err != nil {
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
-	c.notifySlices(ctx, protocol.SliceMaskCollab|protocol.SliceMaskInbox)
 	return nil
 }
 
@@ -323,6 +320,5 @@ func (c *channelService) MemberRemove(ctx context.Context, req protocol.ChannelM
 	if _, err := c.userRepo.RemoveChannelMember(ctx, ch.ID, pid, c.nowMS()); err != nil {
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
-	c.notifySlices(ctx, protocol.SliceMaskCollab|protocol.SliceMaskInbox)
 	return nil
 }

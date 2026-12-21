@@ -160,6 +160,8 @@ func resolveMcpCaller(raw string) gateway.CallerContext {
 
 type mcpToolPolicy struct {
 	namespace string
+	epID      protocol.EndpointId
+	hasEp     bool
 	op        string
 	can       []protocol.Caller
 }
@@ -171,6 +173,8 @@ func buildMcpToolPolicies() map[string]mcpToolPolicy {
 		spec := id.Spec()
 		return mcpToolPolicy{
 			namespace: ns,
+			epID:      id,
+			hasEp:     true,
 			op:        spec.Op,
 			can:       spec.Can,
 		}
@@ -529,7 +533,11 @@ func (m *McpService) callToolWithGateway(ctx context.Context, reqCtx *oarmcp.Req
 			return oarmcp.ErrorToolResult("invalid vv_call_tool arguments: " + err.Error()), nil
 		}
 		tctx := &tools.ToolContext{ConversationID: meta.sessionKey}
-		return outputToToolCallResult(m.gateway.CallTool(ctx, meta.sessionKey, in, tctx)), nil
+		out := m.gateway.CallTool(ctx, meta.sessionKey, in, tctx)
+		if !out.IsError && m.router != nil && m.router.Feed() != nil {
+			m.router.Feed().FlushPendingSync(ctx)
+		}
+		return outputToToolCallResult(out), nil
 	default:
 		return oarmcp.ToolCallResult{}, oarmcp.MethodNotFound("unknown tool: " + name + "; use vv_list_tools and vv_call_tool")
 	}

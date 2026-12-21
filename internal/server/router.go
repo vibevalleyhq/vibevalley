@@ -40,6 +40,29 @@ func (r *Router) Call(ctx context.Context, caller gateway.CallerContext, op stri
 	return gateway.RunRPC(ctx, r.d.meta, caller, op, payload, r.dispatchEndpoint)
 }
 
+// ExecuteForCaller runs epID through the full 4-stage gateway.RunRPC kernel
+// (trace ID, InvokeObserver, FaultGate, RBAC CheckCan, payload normalization, handler dispatch,
+// and automatic post-RPC StateFeed.FlushPendingSync), preserving any SessionID/AgentID provenance
+// already bound on ctx for internal callers such as MCP.
+func (r *Router) ExecuteForCaller(
+	ctx context.Context,
+	caller gateway.CallerContext,
+	epID protocol.EndpointId,
+	payload json.RawMessage,
+) (json.RawMessage, *protocol.ApiError) {
+	actor := r.actorFromCaller(caller)
+	if existing := ActorFrom(ctx); existing.SessionID != "" || existing.AgentID != "" {
+		actor.SessionID = existing.SessionID
+		actor.AgentID = existing.AgentID
+	}
+	ctx = WithActor(ctx, actor)
+	env := gateway.RunRPC(ctx, r.d.meta, caller, epID.Op(), payload, r.dispatchEndpoint)
+	if env.BizCode != 0 {
+		return nil, env.ApiErr()
+	}
+	return env.Data, nil
+}
+
 // CloseSubscriptions cancels all active streaming subscriptions.
 func (r *Router) CloseSubscriptions() {
 	r.subMu.Lock()
@@ -298,7 +321,11 @@ func (r *Router) Subscribe(ctx context.Context, caller gateway.CallerContext, na
 
 func (r *Router) dispatchEndpoint(ctx context.Context, caller gateway.CallerContext, id protocol.EndpointId, payload json.RawMessage) (json.RawMessage, *protocol.ApiError) {
 	if id >= 0 && int(id) < len(r.handlers) && r.handlers[id].callJSON != nil {
-		return r.handlers[id].callJSON(ctx, caller, payload)
+		raw, apiErr := r.handlers[id].callJSON(ctx, caller, payload)
+		if apiErr == nil && r.d.store != nil && r.d.store.Feed != nil {
+			r.d.store.Feed.FlushPendingSync(ctx)
+		}
+		return raw, apiErr
 	}
 	return nil, protocol.NewApiError(protocol.BizCodeRouteNotFound, "unhandled endpoint")
 }

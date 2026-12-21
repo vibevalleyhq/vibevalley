@@ -236,6 +236,18 @@ func TestWeixinConnectorEndToEndMockILink(t *testing.T) {
 	defer srv.Close()
 
 	changeCh := make(chan struct{}, 32)
+	notifyCollab := func(mask protocol.SliceMask) {
+		if mask&protocol.SliceMaskCollab == 0 {
+			return
+		}
+		select {
+		case changeCh <- struct{}{}:
+		default:
+		}
+	}
+	sqlSvc.SetOnDomainDirty(func(mask protocol.SliceMask, _ []protocol.DomainStampKind) {
+		notifyCollab(mask)
+	})
 	host := &fakeConnectorHost{channels: map[string]string{"general": "general", "ch-eng": "engineering"}}
 	svc := New(Deps{
 		Repo:  sqlSvc.Connector,
@@ -249,16 +261,8 @@ func TestWeixinConnectorEndToEndMockILink(t *testing.T) {
 			RetryMost:     160 * time.Millisecond,
 			OutboxPoll:    120 * time.Millisecond,
 		},
-		Host: host,
-		SyncSlices: func(_ context.Context, mask protocol.SliceMask) {
-			if mask&protocol.SliceMaskCollab == 0 {
-				return
-			}
-			select {
-			case changeCh <- struct{}{}:
-			default:
-			}
-		},
+		Host:      host,
+		MarkDirty: notifyCollab,
 	})
 	defer svc.Close()
 

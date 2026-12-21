@@ -132,7 +132,6 @@ func (a *Service) recordMachineExecSessionEvents(ctx context.Context, sessionID 
 	})
 	if err == nil {
 		a.notifySessionEvent(sessionID)
-		a.notifySlices(ctx, protocol.SliceMaskSessions)
 	}
 }
 

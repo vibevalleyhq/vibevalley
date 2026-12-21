@@ -53,7 +53,6 @@ type Deps struct {
 	NotifySessionEvent func(sessionID string)
 	Runtime            RuntimePort
 	MCPURL             func() string
-	SyncSlices         func(context.Context, protocol.SliceMask)
 }
 
 // Service owns agent profiles, templates, skills, runtimes, host MCP config,
@@ -72,7 +71,6 @@ type Service struct {
 	bumpDomainFn      func(...protocol.DomainStampKind)
 	markDirtyFn       func(protocol.SliceMask)
 	notifySessionEvFn func(sessionID string)
-	syncSlices        func(context.Context, protocol.SliceMask)
 	runtime           RuntimePort
 	mcpURL            func() string
 	startedAt         int64
@@ -120,7 +118,7 @@ func (a *Service) triggerRuntimeProbe() {
 		a.probingAll = false
 		a.mu.Unlock()
 		a.bumpDomain(protocol.StampRuntimes)
-		a.notifySlices(bgCtx, protocol.SliceMaskSessions)
+		a.markDirty(protocol.SliceMaskSessions)
 	})
 }
 
@@ -160,7 +158,7 @@ func (a *Service) RefreshVivianStatus(hasKey bool) {
 
 	if rt == nil || rt.IsFake() || a.tasks == nil {
 		a.bumpDomain(protocol.StampRuntimes)
-		a.notifySlices(context.Background(), protocol.SliceMaskSessions)
+		a.markDirty(protocol.SliceMaskSessions)
 		return
 	}
 	a.bumpDomain(protocol.StampRuntimes)
@@ -169,7 +167,7 @@ func (a *Service) RefreshVivianStatus(hasKey bool) {
 		defer cancel()
 		_, _ = rt.ProbeRuntime(probeCtx, "vivian", settings, true)
 		a.bumpDomain(protocol.StampRuntimes)
-		a.notifySlices(bgCtx, protocol.SliceMaskSessions)
+		a.markDirty(protocol.SliceMaskSessions)
 	})
 }
 
@@ -192,7 +190,6 @@ func Open(ctx context.Context, deps Deps) *Service {
 		bumpDomainFn:      deps.BumpDomain,
 		markDirtyFn:       deps.MarkDirty,
 		notifySessionEvFn: deps.NotifySessionEvent,
-		syncSlices:        deps.SyncSlices,
 		runtime:           deps.Runtime,
 		mcpURL:            deps.MCPURL,
 		startedAt:         clk.Now().UnixMilli(),
@@ -211,12 +208,6 @@ func Open(ctx context.Context, deps Deps) *Service {
 
 func (a *Service) nowMS() int64 {
 	return a.clock.Now().UnixMilli()
-}
-
-func (a *Service) notifySlices(ctx context.Context, mask protocol.SliceMask) {
-	if a.syncSlices != nil && !mask.IsEmpty() {
-		a.syncSlices(ctx, mask)
-	}
 }
 
 func (a *Service) bumpDomain(kinds ...protocol.DomainStampKind) {

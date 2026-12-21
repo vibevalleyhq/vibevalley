@@ -82,7 +82,6 @@ func (a *Service) deliverIdleSubagentReports(ctx context.Context, sessionID stri
 		return
 	}
 	a.notifySessionEvent(sid)
-	a.notifySlices(ctx, protocol.SliceMaskSessions)
 	if rt != nil {
 		a.startTurn(ctx, rt, s, cfg, runID, lastSeq, protocol.SessionSendInput{Text: wakeupPrompt})
 	}

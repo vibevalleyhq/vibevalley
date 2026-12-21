@@ -64,7 +64,6 @@ func (a *Service) SessionStop(ctx context.Context, id string) *protocol.ApiError
 	if err := a.sessionRepo.Put(ctx, s, false); err != nil {
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
-	a.notifySlices(ctx, protocol.SliceMaskSessions)
 	return nil
 }
 
@@ -185,7 +184,6 @@ func (a *Service) SessionOpenWorkspace(ctx context.Context, req protocol.Session
 	}); err != nil {
 		return protocol.SessionWorkspace{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
-	a.notifySlices(ctx, protocol.SliceMaskSessions)
 	return protocol.SessionWorkspace{
 		Id:             id,
 		Session:        sess,
@@ -213,7 +211,6 @@ func (a *Service) SessionCloseWorkspace(ctx context.Context, id string) *protoco
 	if err := a.sessionRepo.Put(ctx, s, true); err != nil {
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
-	a.notifySlices(ctx, protocol.SliceMaskSessions)
 	return nil
 }
 
@@ -264,7 +261,6 @@ func (a *Service) SessionSend(ctx context.Context, req protocol.SessionSendInput
 	if s == nil {
 		return nil
 	}
-	a.notifySlices(ctx, protocol.SliceMaskSessions)
 
 	if rt != nil {
 		a.startTurn(ctx, rt, s, cfg, runID, nextSeq, req)
@@ -421,7 +417,6 @@ func (a *Service) SessionRespondPermission(ctx context.Context, req protocol.Ses
 	}}); err != nil {
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
-	a.notifySlices(ctx, protocol.SliceMaskSessions)
 	return nil
 }
 
@@ -494,7 +489,6 @@ func (a *Service) SessionRespondInteraction(ctx context.Context, req protocol.Se
 	}}); err != nil {
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
-	a.notifySlices(ctx, protocol.SliceMaskSessions)
 	return nil
 }
 
@@ -541,7 +535,6 @@ func (a *Service) SessionCompact(ctx context.Context, id string) (protocol.Sessi
 	}}); err != nil {
 		return protocol.SessionCompactResult{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
-	a.notifySlices(ctx, protocol.SliceMaskSessions)
 	return protocol.SessionCompactResult{
 		Id:        id,
 		Compacted: true,

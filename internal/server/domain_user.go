@@ -9,19 +9,17 @@ import (
 	"sync"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/internal/server/feed"
 	"vibevalley.dev/vibevalley/internal/store"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
 
 // userDeps declares the explicit, immutable dependencies of the User service.
 type userDeps struct {
-	Repo       *store.UserRepo
-	Clock      kitcore.Clock
-	Version    string
-	Channel    string
-	TeamMode   bool
-	SyncSlices feed.SyncFunc
+	Repo     *store.UserRepo
+	Clock    kitcore.Clock
+	Version  string
+	Channel  string
+	TeamMode bool
 }
 
 const (
@@ -58,12 +56,11 @@ type verifiedUserToken struct {
 // userService owns solo/team user accounts, self-hosted password + invite auth,
 // session/PAT bearer tokens, and active user directory lookups.
 type userService struct {
-	repo       *store.UserRepo
-	clock      kitcore.Clock
-	version    string
-	channel    string
-	teamMode   bool
-	syncSlices feed.SyncFunc
+	repo     *store.UserRepo
+	clock    kitcore.Clock
+	version  string
+	channel  string
+	teamMode bool
 
 	mu        sync.Mutex
 	lastTouch map[string]int64
@@ -80,13 +77,12 @@ func openUserService(ctx context.Context, deps userDeps) (*userService, error) {
 		return nil, err
 	}
 	return &userService{
-		repo:       deps.Repo,
-		clock:      clk,
-		version:    deps.Version,
-		channel:    deps.Channel,
-		teamMode:   deps.TeamMode,
-		syncSlices: deps.SyncSlices,
-		lastTouch:  make(map[string]int64),
+		repo:      deps.Repo,
+		clock:     clk,
+		version:   deps.Version,
+		channel:   deps.Channel,
+		teamMode:  deps.TeamMode,
+		lastTouch: make(map[string]int64),
 	}, nil
 }
 
@@ -97,10 +93,6 @@ func (u *userService) nowMS() int64 {
 // IsTeamMode reports whether multi-user team mode is active.
 func (u *userService) IsTeamMode() bool {
 	return u != nil && u.teamMode
-}
-
-func (u *userService) notifyChange(ctx context.Context) {
-	u.syncSlices.Sync(ctx, protocol.SliceMaskCollab)
 }
 
 func serverHostName() string {
@@ -239,7 +231,6 @@ func (u *userService) Bootstrap(ctx context.Context, req protocol.AuthBootstrapR
 		}
 		return protocol.AuthLoginResult{}, protocol.NewApiError(protocol.BizCodeRefused, err.Error())
 	}
-	u.notifyChange(ctx)
 	return protocol.AuthLoginResult{
 		User:       user.Summary(),
 		Token:      rawTok,
@@ -350,7 +341,6 @@ func (u *userService) Register(ctx context.Context, req protocol.AuthRegisterReq
 		}
 		return protocol.AuthLoginResult{}, protocol.NewApiError(protocol.BizCodeRefused, err.Error())
 	}
-	u.notifyChange(ctx)
 	return protocol.AuthLoginResult{
 		User:       created.Summary(),
 		Token:      rawTok,
@@ -579,7 +569,6 @@ func (u *userService) Create(ctx context.Context, req protocol.UserCreateRequest
 	if err := u.repo.CreateUser(ctx, row); err != nil {
 		return protocol.UserSummary{}, protocol.NewApiError(protocol.BizCodeRefused, err.Error())
 	}
-	u.notifyChange(ctx)
 	return row.Summary(), nil
 }
 
@@ -623,7 +612,6 @@ func (u *userService) Update(ctx context.Context, req protocol.UserUpdateRequest
 		return protocol.UserSummary{}, protocol.NewApiError(protocol.BizCodeNotFound, "user not found")
 	}
 	updated, _ := u.repo.GetUser(ctx, target.ID)
-	u.notifyChange(ctx)
 	if updated == nil {
 		return target.Summary(), nil
 	}
@@ -661,7 +649,6 @@ func (u *userService) UpdateProfile(ctx context.Context, req protocol.UserProfil
 		return protocol.UserSummary{}, protocol.NewApiError(protocol.BizCodeRefused, err.Error())
 	}
 	updated, _ := u.repo.GetUser(ctx, cur.ID)
-	u.notifyChange(ctx)
 	if updated == nil {
 		return cur.Summary(), nil
 	}

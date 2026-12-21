@@ -152,3 +152,61 @@ func TestStateFeedFlushSyncClearsDirtyBitsAndPreservesConcurrentWrites(t *testin
 		t.Fatalf("expected concurrent dirty bit during FlushSync to be preserved, got=%d", rem)
 	}
 }
+
+func TestStateFeedFlushPendingSyncAtomicityAndConcurrentDirty(t *testing.T) {
+	f := NewStateFeed()
+	defer f.Close()
+
+	// Without a bound flusher, FlushPendingSync must leave dirty bits intact.
+	f.MarkDirty(protocol.SliceMaskBoard | protocol.SliceMaskOps)
+	f.FlushPendingSync(context.Background())
+	if got := f.TakeDirty(); got != (protocol.SliceMaskBoard | protocol.SliceMaskOps) {
+		t.Fatalf("FlushPendingSync without flusher cleared dirty bits: got=%d", got)
+	}
+
+	// Clean feed is a no-op and never invokes the flusher.
+	var flushed []protocol.SliceMask
+	var mu sync.Mutex
+	f.BindFlusher(func(_ context.Context, mask protocol.SliceMask) {
+		mu.Lock()
+		flushed = append(flushed, mask)
+		mu.Unlock()
+	})
+	f.FlushPendingSync(context.Background())
+	if len(flushed) != 0 {
+		t.Fatalf("expected 0 flushes on clean feed, got %v", flushed)
+	}
+
+	// Dirty bits are drained once and cleared atomically.
+	f.MarkDirty(protocol.SliceMaskBoard | protocol.SliceMaskCollab)
+	f.FlushPendingSync(context.Background())
+	if len(flushed) != 1 || flushed[0] != (protocol.SliceMaskBoard|protocol.SliceMaskCollab) {
+		t.Fatalf("unexpected flushed masks: %v", flushed)
+	}
+	if rem := f.TakeDirty(); !rem.IsEmpty() {
+		t.Fatalf("expected clean dirty mask after FlushPendingSync, got=%d", rem)
+	}
+
+	// Concurrent MarkDirty during projection must NOT be lost.
+	f.BindFlusher(func(_ context.Context, _ protocol.SliceMask) {
+		f.MarkDirty(protocol.SliceMaskSessions)
+	})
+	f.MarkDirty(protocol.SliceMaskBoard)
+	f.FlushPendingSync(context.Background())
+	if rem := f.TakeDirty(); rem != protocol.SliceMaskSessions {
+		t.Fatalf("expected concurrent SliceMaskSessions preserved, got=%d", rem)
+	}
+
+	// Race stress: concurrent MarkDirty + FlushPendingSync.
+	f.BindFlusher(func(_ context.Context, _ protocol.SliceMask) {})
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Go(func() {
+			for range 100 {
+				f.MarkDirty(protocol.SliceMaskBoard)
+				f.FlushPendingSync(context.Background())
+			}
+		})
+	}
+	wg.Wait()
+}

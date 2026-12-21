@@ -44,7 +44,7 @@ func TestVoiceWorkflowIsolated(t *testing.T) {
 			}
 		},
 		Port: &stubVoiceCallPort{state: protocol.CallStateIdle},
-		SyncSlices: func(_ context.Context, mask protocol.SliceMask) {
+		MarkDirty: func(mask protocol.SliceMask) {
 			synced |= mask
 		},
 	})

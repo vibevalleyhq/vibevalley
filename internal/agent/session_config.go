@@ -236,7 +236,6 @@ func (a *Service) SessionSetConfig(ctx context.Context, req protocol.SessionSetC
 	if epochChanged {
 		a.appendEpochSwitchEvents(ctx, s.Id, curRT, nextRT, curMachine, nextMachine, s.Runs > 0)
 	}
-	a.notifySlices(ctx, protocol.SliceMaskSessions)
 	return nil
 }
 

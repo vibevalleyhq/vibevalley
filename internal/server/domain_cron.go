@@ -6,23 +6,20 @@ import (
 
 	"vibevalley.dev/vibevalley/internal/core"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/internal/server/feed"
 	"vibevalley.dev/vibevalley/internal/store"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
 
 // cronDeps declares the explicit, immutable dependencies of the Cron service.
 type cronDeps struct {
-	Repo       *store.CronRepo
-	Clock      kitcore.Clock
-	SyncSlices feed.SyncFunc
+	Repo  *store.CronRepo
+	Clock kitcore.Clock
 }
 
 // cronService manages scheduled jobs persisted via store.CronRepo.
 type cronService struct {
-	repo       *store.CronRepo
-	clock      kitcore.Clock
-	syncSlices feed.SyncFunc
+	repo  *store.CronRepo
+	clock kitcore.Clock
 }
 
 // newCronService creates a cronService with explicit narrow dependencies.
@@ -32,18 +29,13 @@ func newCronService(deps cronDeps) *cronService {
 		clk = kitcore.SystemClock{}
 	}
 	return &cronService{
-		repo:       deps.Repo,
-		clock:      clk,
-		syncSlices: deps.SyncSlices,
+		repo:  deps.Repo,
+		clock: clk,
 	}
 }
 
 func (s *cronService) nowMS() int64 {
 	return s.clock.Now().UnixMilli()
-}
-
-func (s *cronService) notifyOps(ctx context.Context) {
-	s.syncSlices.Sync(ctx, protocol.SliceMaskOps)
 }
 
 // Create validates and persists a new cron schedule via store.CronRepo.
@@ -81,7 +73,6 @@ func (s *cronService) Create(ctx context.Context, req protocol.CronRequest) (pro
 	if err := s.repo.Upsert(ctx, &cron, nil); err != nil {
 		return protocol.Cron{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
-	s.notifyOps(ctx)
 	return cron, nil
 }
 
@@ -110,7 +101,6 @@ func (s *cronService) Update(ctx context.Context, req protocol.CronUpdateInput) 
 	if updated == nil {
 		return protocol.NewApiError(protocol.BizCodeCronNotFound, "cron not found")
 	}
-	s.notifyOps(ctx)
 	return nil
 }
 
@@ -130,7 +120,6 @@ func (s *cronService) MarkRan(ctx context.Context, id string, now int64) (protoc
 	if err != nil || updated == nil || !ran {
 		return protocol.Cron{}, false, err
 	}
-	s.notifyOps(ctx)
 	return *updated, true, nil
 }
 
@@ -146,6 +135,5 @@ func (s *cronService) Delete(ctx context.Context, id string) *protocol.ApiError 
 	if err := s.repo.Remove(ctx, id); err != nil {
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
-	s.notifyOps(ctx)
 	return nil
 }

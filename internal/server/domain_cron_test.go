@@ -19,12 +19,12 @@ func TestCronServiceLifecycleIsolated(t *testing.T) {
 	t.Cleanup(func() { _ = sqlSvc.Close() })
 
 	var synced protocol.SliceMask
+	sqlSvc.SetOnDomainDirty(func(mask protocol.SliceMask, _ []protocol.DomainStampKind) {
+		synced |= mask
+	})
 	svc := newCronService(cronDeps{
 		Repo:  sqlSvc.Cron,
 		Clock: kitcore.NewManualClock(1_735_000_000_000),
-		SyncSlices: func(_ context.Context, mask protocol.SliceMask) {
-			synced |= mask
-		},
 	})
 
 	// Reject invalid input before touching persistence.

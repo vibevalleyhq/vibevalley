@@ -74,7 +74,7 @@ func (c *channelService) setChannelMachine(ctx context.Context, channelID, machi
 	if bumpStamp {
 		c.bumpDomain.Bump(protocol.StampChannels)
 	}
-	c.notifySlices(ctx, protocol.SliceMaskCollab)
+	c.markDirty.Mark(protocol.SliceMaskCollab)
 	return nil
 }
 

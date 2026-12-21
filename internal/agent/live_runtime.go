@@ -309,11 +309,6 @@ func (w *sessionStreamWriter) setWorkingAction(action protocol.SessionAction, su
 	}
 	s.Phase = protocol.NewPhaseWorking(since, action, summary)
 	_ = w.agent.sessionRepo.Put(ctx, s, false)
-	if w.agent.markDirtyFn != nil {
-		w.agent.markDirty(protocol.SliceMaskSessions)
-	} else {
-		w.agent.notifySlices(ctx, protocol.SliceMaskSessions)
-	}
 }
 
 func (w *sessionStreamWriter) onThinkingDelta(delta string) {
@@ -475,7 +470,6 @@ func (w *sessionStreamWriter) onToolCallEnd(callID, name string, ok bool, output
 
 	w.upsert(ev)
 	w.agent.notifySessionEvent(w.sessionID)
-	w.agent.notifySlices(context.Background(), protocol.SliceMaskSessions)
 }
 
 func (w *sessionStreamWriter) onSubagentActivity(act sessionmodel.SubagentActivity) {
@@ -495,7 +489,6 @@ func (w *sessionStreamWriter) onSubagentActivity(act sessionmodel.SubagentActivi
 	w.mu.Unlock()
 	w.upsert(ev)
 	w.agent.notifySessionEvent(w.sessionID)
-	w.agent.notifySlices(context.Background(), protocol.SliceMaskSessions)
 }
 
 func (w *sessionStreamWriter) onPermissionRequest(req protocol.SessionPermissionRequest) {
@@ -561,7 +554,6 @@ func (w *sessionStreamWriter) onContextCompacted(summary string) {
 
 	w.upsert(ev)
 	w.agent.notifySessionEvent(w.sessionID)
-	w.agent.notifySlices(context.Background(), protocol.SliceMaskSessions)
 }
 
 func (w *sessionStreamWriter) onUsage(tokens protocol.EventTokens) {
@@ -594,7 +586,6 @@ func (w *sessionStreamWriter) onError(message string) {
 
 	w.upsert(ev)
 	w.agent.notifySessionEvent(w.sessionID)
-	w.agent.notifySlices(context.Background(), protocol.SliceMaskSessions)
 }
 
 func (w *sessionStreamWriter) onTurnFinished(outcome protocol.Outcome, reason string) {
@@ -644,7 +635,6 @@ func (w *sessionStreamWriter) onTurnFinished(outcome protocol.Outcome, reason st
 		}
 		_ = w.agent.sessionRepo.Put(ctx, s, false)
 	}
-	w.agent.notifySlices(ctx, protocol.SliceMaskSessions)
 }
 
 func (a *Service) reconcileSessionsOnBoot(ctx context.Context) {
@@ -746,7 +736,6 @@ func (a *Service) updateSessionTitleFromRuntime(ctx context.Context, sessionID, 
 		s.Name = clean
 		_ = a.sessionRepo.Put(ctx, s, false)
 	}
-	a.notifySlices(ctx, protocol.SliceMaskSessions)
 }
 
 func (a *Service) resolveLiveAttachments(ctx context.Context, ids []string) []LiveAttachment {

@@ -94,11 +94,14 @@ func TestChannelServiceIsolatedLifecycle(t *testing.T) {
 	t.Cleanup(func() { _ = sqlSvc.Close() })
 
 	var synced protocol.SliceMask
+	sqlSvc.SetOnDomainDirty(func(mask protocol.SliceMask, _ []protocol.DomainStampKind) {
+		synced |= mask
+	})
 	svc := openChannelService(ctx, channelDeps{
 		ChannelRepo: sqlSvc.Channel,
 		UserRepo:    sqlSvc.User,
 		Clock:       kitcore.NewManualClock(1_735_000_000_000),
-		SyncSlices: func(_ context.Context, mask protocol.SliceMask) {
+		MarkDirty: func(mask protocol.SliceMask) {
 			synced |= mask
 		},
 	})

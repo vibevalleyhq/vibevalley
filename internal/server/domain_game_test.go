@@ -27,7 +27,7 @@ func openTestGameService(t *testing.T) (*gameService, *feed.StateFeed) {
 	svc = openGameService(ctx, gameDeps{
 		KV:    sqlSvc.KV,
 		Clock: kitcore.SystemClock{},
-		SyncSlices: func(_ context.Context, mask protocol.SliceMask) {
+		MarkDirty: func(mask protocol.SliceMask) {
 			if mask&protocol.SliceMaskFarm != 0 && svc != nil {
 				stateFeed.PublishFarm(svc.SnapshotFrame())
 			}

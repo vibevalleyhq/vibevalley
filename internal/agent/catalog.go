@@ -406,7 +406,7 @@ func (a *Service) RuntimeSettingUpdate(ctx context.Context, req protocol.Runtime
 	}
 
 	a.bumpDomain(protocol.StampRuntimes)
-	a.notifySlices(ctx, protocol.SliceMaskSessions)
+	a.markDirty(protocol.SliceMaskSessions)
 	return a.runtimeInfoFor(normID, nextSettings, rt), nil
 }
 

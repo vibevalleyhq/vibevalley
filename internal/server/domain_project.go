@@ -7,28 +7,25 @@ import (
 	"sync"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/internal/server/feed"
 	"vibevalley.dev/vibevalley/internal/store"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
 
 // projectDeps declares the explicit, immutable dependencies of the Project service.
 type projectDeps struct {
-	Repo       *store.ProjectRepo
-	Clock      kitcore.Clock
-	ListRepos  func(ctx context.Context) []protocol.RepoSummary
-	SyncSlices feed.SyncFunc
+	Repo      *store.ProjectRepo
+	Clock     kitcore.Clock
+	ListRepos func(ctx context.Context) []protocol.RepoSummary
 }
 
 // projectService manages first-class logical Projects decoupled from local Git repositories.
 // All reads and writes go directly to SQLite through store.ProjectRepo.
 type projectService struct {
-	seedMu     sync.Mutex
-	repo       *store.ProjectRepo
-	clock      kitcore.Clock
-	listRepos  func(ctx context.Context) []protocol.RepoSummary
-	syncSlices feed.SyncFunc
-	seeded     bool
+	seedMu    sync.Mutex
+	repo      *store.ProjectRepo
+	clock     kitcore.Clock
+	listRepos func(ctx context.Context) []protocol.RepoSummary
+	seeded    bool
 }
 
 // openProjectService constructs a projectService backed directly by store.ProjectRepo.
@@ -38,19 +35,14 @@ func openProjectService(_ context.Context, deps projectDeps) *projectService {
 		clk = kitcore.SystemClock{}
 	}
 	return &projectService{
-		repo:       deps.Repo,
-		clock:      clk,
-		listRepos:  deps.ListRepos,
-		syncSlices: deps.SyncSlices,
+		repo:      deps.Repo,
+		clock:     clk,
+		listRepos: deps.ListRepos,
 	}
 }
 
 func (p *projectService) nowMS() int64 {
 	return p.clock.Now().UnixMilli()
-}
-
-func (p *projectService) notifySessions(ctx context.Context) {
-	p.syncSlices.Sync(ctx, protocol.SliceMaskSessions)
 }
 
 func normalizeRepositoryNames(raw []string) []string {
@@ -211,7 +203,6 @@ func (p *projectService) Create(ctx context.Context, req protocol.ProjectCreateI
 	if err := p.repo.Upsert(ctx, proj); err != nil {
 		return protocol.Project{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
-	p.notifySessions(ctx)
 	return proj, nil
 }
 
@@ -272,7 +263,6 @@ func (p *projectService) Update(ctx context.Context, req protocol.ProjectUpdateI
 	if err := p.repo.Upsert(ctx, proj); err != nil {
 		return protocol.Project{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
-	p.notifySessions(ctx)
 	return proj, nil
 }
 
@@ -292,6 +282,5 @@ func (p *projectService) Delete(ctx context.Context, id protocol.ProjectId) *pro
 	if !deleted {
 		return protocol.NewApiError(protocol.BizCodeNotFound, "project not found: "+id)
 	}
-	p.notifySessions(ctx)
 	return nil
 }

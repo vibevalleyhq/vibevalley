@@ -18,15 +18,15 @@ func TestUserServiceIsolatedTeamBootstrapAndAuth(t *testing.T) {
 	t.Cleanup(func() { _ = sqlSvc.Close() })
 
 	var synced protocol.SliceMask
+	sqlSvc.SetOnDomainDirty(func(mask protocol.SliceMask, _ []protocol.DomainStampKind) {
+		synced |= mask
+	})
 	svc, err := openUserService(ctx, userDeps{
 		Repo:     sqlSvc.User,
 		Clock:    kitcore.NewManualClock(1_735_000_000_000),
 		Version:  "0.9.0-test",
 		Channel:  "dev",
 		TeamMode: true,
-		SyncSlices: func(_ context.Context, mask protocol.SliceMask) {
-			synced |= mask
-		},
 	})
 	if err != nil {
 		t.Fatalf("Open user service: %v", err)

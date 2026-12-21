@@ -33,7 +33,7 @@ func TestMediaServiceIsolatedCASInputsJobsAndLibrary(t *testing.T) {
 		Storage:     storage.NewMemoryBackend(clk),
 		Clock:       clk,
 		Home:        home,
-		SyncSlices: func(_ context.Context, mask protocol.SliceMask) {
+		MarkDirty: func(mask protocol.SliceMask) {
 			if mask&protocol.SliceMaskOps != 0 {
 				opsSynced.Store(true)
 			}

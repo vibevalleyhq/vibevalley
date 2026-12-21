@@ -241,7 +241,6 @@ func (a *Service) EnsureChannelResidentSession(ctx context.Context, spec Channel
 		Effort:         effortPtr,
 		PermissionMode: &permMode,
 	})
-	a.notifySlices(ctx, protocol.SliceMaskSessions)
 	return id, nil
 }
 
@@ -295,12 +294,10 @@ func (a *Service) RunChannelTurnSync(
 	s.Runs++
 	s.Phase = protocol.NewPhaseWorking(now, protocol.SessionActionThinking, "working")
 	_ = a.sessionRepo.Put(ctx, s, false)
-	a.notifySlices(ctx, protocol.SliceMaskSessions)
 
 	if rt == nil {
 		s.Phase = protocol.NewPhaseResting()
 		_ = a.sessionRepo.Put(ctx, s, false)
-		a.notifySlices(ctx, protocol.SliceMaskSessions)
 		return "", nil
 	}
 
@@ -508,7 +505,6 @@ func (a *Service) SetChannelSessionPermissionMode(ctx context.Context, sessionID
 	if rt := a.runtimePort(); rt != nil {
 		_ = rt.SetConfig(ctx, sessionID, nil, nil, &mCopy, nil)
 	}
-	a.notifySlices(ctx, protocol.SliceMaskSessions)
 	return nil
 }
 

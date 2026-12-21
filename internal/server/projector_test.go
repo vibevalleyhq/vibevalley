@@ -52,6 +52,7 @@ func TestProjectorSynchronizesAllSixCrossDomainSlices(t *testing.T) {
 	}); apiErr != nil {
 		t.Fatalf("issue done: %v", apiErr)
 	}
+	app.Feed().FlushPendingSync(ctx)
 	boardSnap := app.Feed().Board().Load()
 	if boardSnap == nil || boardSnap.Data.BoardSummary.LaneCounts.Done < 1 {
 		t.Fatalf("expected BoardSlice Done >= 1, got %+v", boardSnap)
@@ -126,6 +127,7 @@ func TestProjectorSynchronizesAllSixCrossDomainSlices(t *testing.T) {
 	}); apiErr != nil {
 		t.Fatalf("understanding authorize: %v", apiErr)
 	}
+	app.Feed().FlushPendingSync(ctx)
 	opsSnap := app.Feed().Ops().Load()
 	if opsSnap == nil || opsSnap.Data.MediaSummary.ActiveCount < 1 {
 		t.Fatalf("expected OpsSlice MediaSummary.ActiveCount >= 1, got %+v", opsSnap)
@@ -135,11 +137,13 @@ func TestProjectorSynchronizesAllSixCrossDomainSlices(t *testing.T) {
 	if apiErr := app.router.d.voice.Start(ctx, "vivian"); apiErr != nil {
 		t.Fatalf("voice start: %v", apiErr)
 	}
+	app.Feed().FlushPendingSync(ctx)
 	inboxSnap := app.Feed().Inbox().Load()
 	if inboxSnap == nil || inboxSnap.Data.Call != protocol.CallStateLive {
 		t.Fatalf("expected InboxSlice Call=Live, got %+v", inboxSnap)
 	}
 	_ = app.router.d.voice.Stop(ctx, "done")
+	app.Feed().FlushPendingSync(ctx)
 	inboxSnap = app.Feed().Inbox().Load()
 	if inboxSnap == nil || inboxSnap.Data.Call != protocol.CallStateIdle {
 		t.Fatalf("expected InboxSlice Call=Idle after stop, got %+v", inboxSnap)

@@ -29,11 +29,11 @@ func (m *Service) Download() Fetcher {
 	return m.downloadFetcher
 }
 
-// MarkDirty synchronously flushes dirty slices (OpsSlice) into StateFeed.
+// MarkDirty records dirty slice bits (OpsSlice) for StateFeed projection.
 // Domain stamps (StampMedia) are emitted atomically on commit by MediaRepo WriteTx.
 func (m *Service) MarkDirty(mask protocol.SliceMask) {
-	if m.syncSlices != nil && !mask.IsEmpty() {
-		m.syncSlices(context.Background(), mask)
+	if m.markDirty != nil && !mask.IsEmpty() {
+		m.markDirty(mask)
 	}
 }
 

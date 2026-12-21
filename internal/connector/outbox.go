@@ -39,9 +39,6 @@ func (c *Service) ClearOutbox(ctx context.Context, req protocol.ConnectorOutboxC
 				totalPending += rem
 			}
 		}
-		if totalDropped > 0 {
-			c.notifyChange(ctx)
-		}
 		return protocol.ConnectorOutboxClearResult{
 			Id:      "all",
 			Dropped: totalDropped,
@@ -57,9 +54,6 @@ func (c *Service) ClearOutbox(ctx context.Context, req protocol.ConnectorOutboxC
 		return protocol.ConnectorOutboxClearResult{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
 	pending, _ := c.repo.CountPending(ctx, id)
-	if dropped > 0 {
-		c.notifyChange(ctx)
-	}
 	return protocol.ConnectorOutboxClearResult{
 		Id:      string(id),
 		Dropped: dropped,
@@ -87,9 +81,6 @@ func (c *Service) EnforceOutboxPolicy(ctx context.Context, id protocol.Connector
 		if n, err := c.repo.DropPendingOutgoing(ctx, id, policy.MaxPending, "auto-dropped: excess"); err == nil {
 			total += n
 		}
-	}
-	if total > 0 {
-		c.notifyChange(ctx)
 	}
 	return total
 }

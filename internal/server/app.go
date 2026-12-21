@@ -285,18 +285,16 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 		BumpDomain:  stateFeed.BumpDomain,
 	})
 	projectSvc := openProjectService(ctx, projectDeps{
-		Repo:       sqlSvc.Project,
-		Clock:      clock,
-		ListRepos:  repoSvc.List,
-		SyncSlices: store.SyncSlices,
+		Repo:      sqlSvc.Project,
+		Clock:     clock,
+		ListRepos: repoSvc.List,
 	})
 	userSvc, err := openUserService(ctx, userDeps{
-		Repo:       sqlSvc.User,
-		Clock:      clock,
-		Version:    cfg.Version,
-		Channel:    cfg.Channel,
-		TeamMode:   cfg.TeamMode,
-		SyncSlices: store.SyncSlices,
+		Repo:     sqlSvc.User,
+		Clock:    clock,
+		Version:  cfg.Version,
+		Channel:  cfg.Channel,
+		TeamMode: cfg.TeamMode,
 	})
 	if err != nil {
 		_ = tasks.Shutdown(2 * time.Second)
@@ -308,9 +306,9 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 		return nil, &StartError{Kind: StartErrorKindDatabase, Message: err.Error(), Cause: err}
 	}
 	gameSvc := openGameService(ctx, gameDeps{
-		KV:         sqlSvc.KV,
-		Clock:      clock,
-		SyncSlices: store.SyncSlices,
+		KV:        sqlSvc.KV,
+		Clock:     clock,
+		MarkDirty: stateFeed.MarkDirty,
 	})
 	svcs := &serverServices{}
 	orch := newOrchestration(store, svcs)
@@ -325,7 +323,6 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 		OnDone:            orch.OnIssueDone,
 		SyncBodyNote:      orch.SyncIssueBodyNote,
 		NextSeq:           store.NextSeq,
-		SyncSlices:        store.SyncSlices,
 	})
 	svcs.issue = issueSvc
 	channelSvc := openChannelService(ctx, channelDeps{
@@ -336,7 +333,7 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 		Storage:       backend,
 		Clock:         clock,
 		ResolveHandle: userSvc.ResolveHandle,
-		SyncSlices:    store.SyncSlices,
+		MarkDirty:     stateFeed.MarkDirty,
 		BumpDomain:    stateFeed.BumpDomain,
 	})
 	connOpts := connector.DefaultConnectorOptions()
@@ -355,13 +352,12 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 		Tasks:          tasks,
 		Options:        connOpts,
 		OutboxSettings: settingSvc.ConnectorOutboxSettings,
-		SyncSlices:     store.SyncSlices,
+		MarkDirty:      stateFeed.MarkDirty,
 		BumpDomain:     stateFeed.BumpDomain,
 	})
 	cronSvc := newCronService(cronDeps{
-		Repo:       sqlSvc.Cron,
-		Clock:      clock,
-		SyncSlices: store.SyncSlices,
+		Repo:  sqlSvc.Cron,
+		Clock: clock,
 	})
 
 	voicePort := overrides.VoicePort
@@ -378,7 +374,7 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 		Clock:       clock,
 		Port:        voicePort,
 		NextSeq:     store.NextSeq,
-		SyncSlices:  store.SyncSlices,
+		MarkDirty:   stateFeed.MarkDirty,
 	})
 
 	noteSvc := noteengine.Open(ctx, noteengine.Deps{
@@ -418,7 +414,7 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 		Storage:             backend,
 		Clock:               clock,
 		Home:                cfg.Home,
-		SyncSlices:          store.SyncSlices,
+		MarkDirty:           stateFeed.MarkDirty,
 		BumpDomain:          stateFeed.BumpDomain,
 		SceneAccount:        providerSvc.SceneAccount,
 		ProviderAccount:     providerSvc.ProviderAccount,
@@ -566,7 +562,6 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 			}
 			return ""
 		},
-		SyncSlices: store.SyncSlices,
 	})
 
 	svcs.setting = settingSvc
@@ -580,22 +575,6 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 	svcs.media = mediaSvc
 	svcs.agent = agentSvc
 	svcs.computer = computerTracker
-
-	mcpSvc := NewMcpService(McpDeps{
-		Version:     cfg.Version,
-		Issues:      svcs.issue,
-		Channels:    svcs.channel,
-		Crons:       svcs.cron,
-		Notes:       svcs.note,
-		Agents:      svcs.agent,
-		Setting:     svcs.setting,
-		Plugins:     pluginMgr,
-		Browser:     browserEng,
-		Computer:    computerEng,
-		ArtifactDir: artifactDir,
-	})
-	gatewayExt.Gateway().AddSource(mcpSvc.NativeGatewaySource())
-	gatewayExt.Gateway().AddSource(mcpSvc.CrewGatewaySource())
 
 	projector := newProjector(store, svcs)
 	stateFeed.BindFlusher(projector.Flush)
@@ -637,6 +616,38 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 	remoteStore := NewSQLRemoteStore(sqlSvc.Remote, sqlSvc.KV)
 	remoteMgr := gateway.NewRemoteManager(clock, remoteStore, nil, gateway.GatewayPorts{}, cfg.Version)
 
+	meta := &gateway.GatewayMeta{
+		FaultGate: debugSvc,
+		Observer:  debugSvc,
+	}
+
+	router := newRouter(routerDeps{
+		serverServices: svcs,
+		store:          store,
+		meta:           meta,
+		debug:          debugSvc,
+		remote:         remoteMgr,
+		projector:      projector,
+		orch:           orch,
+	})
+
+	mcpSvc := NewMcpService(McpDeps{
+		Version:     cfg.Version,
+		Router:      router,
+		Issues:      svcs.issue,
+		Channels:    svcs.channel,
+		Crons:       svcs.cron,
+		Notes:       svcs.note,
+		Agents:      svcs.agent,
+		Setting:     svcs.setting,
+		Plugins:     pluginMgr,
+		Browser:     browserEng,
+		Computer:    computerEng,
+		ArtifactDir: artifactDir,
+	})
+	gatewayExt.Gateway().AddSource(mcpSvc.NativeGatewaySource())
+	gatewayExt.Gateway().AddSource(mcpSvc.CrewGatewaySource())
+
 	ports := gateway.GatewayPorts{
 		MCP:        mcpSvc,
 		RemoteAuth: remoteMgr,
@@ -652,20 +663,6 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 			return true, valid && scope == gateway.RemoteScopeMachine
 		}),
 	}
-	meta := &gateway.GatewayMeta{
-		FaultGate: debugSvc,
-		Observer:  debugSvc,
-	}
-
-	router := newRouter(routerDeps{
-		serverServices: svcs,
-		store:          store,
-		meta:           meta,
-		debug:          debugSvc,
-		remote:         remoteMgr,
-		projector:      projector,
-		orch:           orch,
-	})
 	remoteMgr.SetServer(router, ports)
 
 	return &App{

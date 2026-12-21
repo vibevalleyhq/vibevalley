@@ -21,7 +21,7 @@ type VoiceDeps struct {
 	Runtime     *VoiceRuntime
 	Port        VoiceCallPort
 	NextSeq     func(ctx context.Context) int64
-	SyncSlices  func(context.Context, protocol.SliceMask)
+	MarkDirty   func(protocol.SliceMask)
 }
 
 // VoiceFastTool describes one of the low-latency fast tools available during a live voice call.
@@ -72,7 +72,7 @@ type VoiceService struct {
 	rt          *VoiceRuntime
 	port        VoiceCallPort
 	nextSeq     func(ctx context.Context) int64
-	syncSlices  func(context.Context, protocol.SliceMask)
+	markDirty   func(protocol.SliceMask)
 	runner      VoiceDelegationRunner
 
 	agentID    string
@@ -97,7 +97,7 @@ func NewVoiceService(deps VoiceDeps) *VoiceService {
 		rt:          rt,
 		port:        deps.Port,
 		nextSeq:     deps.NextSeq,
-		syncSlices:  deps.SyncSlices,
+		markDirty:   deps.MarkDirty,
 	}
 	rt.SetLiveStateObserver(func(ms LiveVoiceState) {
 		v.mu.Lock()
@@ -480,7 +480,7 @@ func (v *VoiceService) emit(ctx context.Context, _ protocol.CallState, _ string)
 	if v.nextSeq != nil {
 		_ = v.nextSeq(ctx)
 	}
-	if v.syncSlices != nil {
-		v.syncSlices(ctx, protocol.SliceMaskInbox)
+	if v.markDirty != nil {
+		v.markDirty(protocol.SliceMaskInbox)
 	}
 }

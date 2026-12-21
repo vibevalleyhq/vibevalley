@@ -37,7 +37,7 @@ type Deps struct {
 	Storage             storage.Backend
 	Clock               kitcore.Clock
 	Home                string
-	SyncSlices          func(context.Context, protocol.SliceMask)
+	MarkDirty           func(protocol.SliceMask)
 	BumpDomain          func(...protocol.DomainStampKind)
 	SceneAccount        func(protocol.ProviderScene) (*protocol.SceneAccount, bool)
 	ProviderAccount     func(providerID, model string) (*protocol.SceneAccount, bool)
@@ -53,7 +53,7 @@ type Service struct {
 	storage             storage.Backend
 	clock               kitcore.Clock
 	home                string
-	syncSlices          func(context.Context, protocol.SliceMask)
+	markDirty           func(protocol.SliceMask)
 	bumpDomain          func(...protocol.DomainStampKind)
 	sceneAccount        func(protocol.ProviderScene) (*protocol.SceneAccount, bool)
 	providerAccount     func(providerID, model string) (*protocol.SceneAccount, bool)
@@ -87,7 +87,7 @@ func Open(ctx context.Context, deps Deps) (*Service, error) {
 		storage:             deps.Storage,
 		clock:               clk,
 		home:                deps.Home,
-		syncSlices:          deps.SyncSlices,
+		markDirty:           deps.MarkDirty,
 		bumpDomain:          deps.BumpDomain,
 		sceneAccount:        deps.SceneAccount,
 		providerAccount:     deps.ProviderAccount,

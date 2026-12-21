@@ -65,7 +65,6 @@ func (c *channelService) ReactionSet(ctx context.Context, req protocol.ReactionS
 	}); err != nil {
 		return protocol.ChatMessage{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
-	c.notifySlices(ctx, protocol.SliceMaskCollab)
 	return msg, nil
 }
 
@@ -96,7 +95,6 @@ func (c *channelService) PinSet(ctx context.Context, req protocol.ChannelPinSetI
 	if updated == nil {
 		return protocol.ChatMessage{}, protocol.NewApiError(protocol.BizCodeNotFound, "message not found")
 	}
-	c.notifySlices(ctx, protocol.SliceMaskCollab)
 	return msgRowToChatMessage(*updated), nil
 }
 
@@ -136,7 +134,6 @@ func (c *channelService) ThreadCreate(ctx context.Context, req protocol.ChannelT
 	}); err != nil {
 		return "", protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
-	c.notifySlices(ctx, protocol.SliceMaskCollab)
 	return id, nil
 }
 
@@ -159,7 +156,6 @@ func (c *channelService) ArchiveSet(ctx context.Context, req protocol.OnSet) *pr
 	}); err != nil {
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
-	c.notifySlices(ctx, protocol.SliceMaskCollab|protocol.SliceMaskInbox)
 	return nil
 }
 
@@ -173,7 +169,6 @@ func (c *channelService) NotifySet(ctx context.Context, req protocol.NotifyReque
 	}); err != nil {
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
-	c.notifySlices(ctx, protocol.SliceMaskCollab)
 	return nil
 }
 
@@ -189,7 +184,6 @@ func (c *channelService) MarkRead(ctx context.Context, req protocol.ChannelMarkR
 	if err := c.chRepo.SetReadCursor(ctx, who, req.Id, req.Number, c.nowMS()); err != nil {
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
-	c.notifySlices(ctx, protocol.SliceMaskCollab|protocol.SliceMaskInbox)
 	return nil
 }
 
@@ -208,7 +202,6 @@ func (c *channelService) MarkUnread(ctx context.Context, req protocol.ChannelMar
 	}); err != nil {
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
-	c.notifySlices(ctx, protocol.SliceMaskCollab|protocol.SliceMaskInbox)
 	return nil
 }
 

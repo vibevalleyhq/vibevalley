@@ -26,6 +26,9 @@ func openTestIssueService(t *testing.T, onDone func(context.Context, string)) (*
 	t.Cleanup(func() { _ = sqlSvc.Close() })
 
 	var synced protocol.SliceMask
+	sqlSvc.SetOnDomainDirty(func(mask protocol.SliceMask, _ []protocol.DomainStampKind) {
+		synced |= mask
+	})
 	var seq int64
 	svc := openIssueService(ctx, issueDeps{
 		IssueRepo:         sqlSvc.Issue,
@@ -37,9 +40,6 @@ func openTestIssueService(t *testing.T, onDone func(context.Context, string)) (*
 		NextSeq: func(_ context.Context) int64 {
 			seq++
 			return seq
-		},
-		SyncSlices: func(_ context.Context, mask protocol.SliceMask) {
-			synced |= mask
 		},
 	})
 	return svc, workRoot, &synced

@@ -22,7 +22,7 @@ func (a *Service) refreshProbeAfterLifecycle(ctx context.Context, normID string,
 		_, _ = rt.ProbeRuntime(ctx, normID, settings, true)
 	}
 	a.bumpDomain(protocol.StampRuntimes)
-	a.notifySlices(ctx, protocol.SliceMaskSessions)
+	a.markDirty(protocol.SliceMaskSessions)
 	info := a.runtimeInfoFor(normID, settings, rt)
 	return &info
 }

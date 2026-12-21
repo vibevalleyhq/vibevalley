@@ -98,7 +98,7 @@ type Deps struct {
 	Options        ConnectorOptions
 	Host           ConnectorHost
 	OutboxSettings func() protocol.ConnectorOutboxSettings
-	SyncSlices     func(context.Context, protocol.SliceMask)
+	MarkDirty      func(protocol.SliceMask)
 	BumpDomain     func(...protocol.DomainStampKind)
 }
 
@@ -109,7 +109,7 @@ type Service struct {
 	repo           *store.ConnectorRepo
 	clock          core.Clock
 	tasks          *core.TaskGroup
-	syncSlices     func(context.Context, protocol.SliceMask)
+	markDirty      func(protocol.SliceMask)
 	bumpDomain     func(...protocol.DomainStampKind)
 	opts           ConnectorOptions
 	wx             *weixinClient
@@ -138,7 +138,7 @@ func New(deps Deps) *Service {
 		repo:           deps.Repo,
 		clock:          clk,
 		tasks:          deps.Tasks,
-		syncSlices:     deps.SyncSlices,
+		markDirty:      deps.MarkDirty,
 		bumpDomain:     deps.BumpDomain,
 		opts:           norm,
 		wx:             newWeixinClient(norm.WeixinBaseURL, norm.HTTPClient),
@@ -168,23 +168,23 @@ func (c *Service) SetHost(host ConnectorHost) {
 	c.mu.Unlock()
 }
 
-func (c *Service) notifyChange(ctx context.Context) {
+func (c *Service) markDirtyCollab() {
 	if c.closing.Load() {
 		return
 	}
-	if c.syncSlices != nil {
-		c.syncSlices(ctx, protocol.SliceMaskCollab)
+	if c.markDirty != nil {
+		c.markDirty(protocol.SliceMaskCollab)
 	}
 }
 
-func (c *Service) notifyInMemoryChange(ctx context.Context) {
+func (c *Service) notifyInMemoryChange() {
 	if c.closing.Load() {
 		return
 	}
 	if c.bumpDomain != nil {
 		c.bumpDomain(protocol.StampConnectors)
 	}
-	c.notifyChange(ctx)
+	c.markDirtyCollab()
 }
 
 func (c *Service) broadcastProgLocked() {
@@ -217,7 +217,7 @@ func (c *Service) Start(ctx context.Context) {
 		c.mu.Lock()
 		c.wxErr = err.Error()
 		c.mu.Unlock()
-		c.notifyChange(ctx)
+		c.markDirtyCollab()
 		return
 	}
 	if acct == nil {
@@ -228,7 +228,7 @@ func (c *Service) Start(ctx context.Context) {
 		c.mu.Lock()
 		c.wxErr = "saved WeChat credentials cannot be decoded; please scan QR again"
 		c.mu.Unlock()
-		c.notifyChange(ctx)
+		c.markDirtyCollab()
 		return
 	}
 	_, _ = c.repo.RecoverProcessingOutbox(ctx)
@@ -238,7 +238,7 @@ func (c *Service) Start(ctx context.Context) {
 		c.wxGen = c.startWeixinConnectedLocked()
 	}
 	c.mu.Unlock()
-	c.notifyChange(ctx)
+	c.markDirtyCollab()
 }
 
 // Close stops all background connector workers and waits cooperatively for shutdown.
@@ -398,14 +398,13 @@ func (c *Service) Login(ctx context.Context, req protocol.ConnectorLoginInput) (
 		c.mu.Lock()
 		delete(c.pairCodes, id)
 		c.mu.Unlock()
-		c.notifyChange(ctx)
 		return c.statusOf(ctx, id), nil
 	}
 	code := strings.ToUpper(core.PrefixedID("")[:6])
 	c.mu.Lock()
 	c.pairCodes[id] = code
 	c.mu.Unlock()
-	c.notifyInMemoryChange(ctx)
+	c.notifyInMemoryChange()
 	return c.statusOf(ctx, id), nil
 }
 
@@ -458,7 +457,7 @@ func (c *Service) loginWeixin(ctx context.Context, req protocol.ConnectorLoginIn
 	c.mu.Unlock()
 	c.opMu.Unlock()
 
-	c.notifyInMemoryChange(ctx)
+	c.notifyInMemoryChange()
 	c.waitWeixinMoment(ctx, attempt, progCh)
 	return c.statusOf(ctx, protocol.ConnectorIDWeixin), nil
 }

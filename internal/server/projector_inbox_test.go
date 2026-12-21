@@ -23,6 +23,7 @@ func TestProjectorMentionsFollowReadCursorAndMessageChanges(t *testing.T) {
 	}
 	check := func(want int) {
 		t.Helper()
+		app.Feed().FlushPendingSync(ctx)
 		inbox := app.Feed().Inbox().Load().Data.Items
 		mentions := app.Feed().Collab().Load().Data.Chat.UserMentions
 		if len(inbox) != want || len(mentions) != want {

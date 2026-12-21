@@ -10,7 +10,6 @@ import (
 
 	"vibevalley.dev/vibevalley/internal/core"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/internal/server/feed"
 	"vibevalley.dev/vibevalley/internal/store"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
 	"vibevalley.dev/vibevalley/pkg/db"
@@ -28,7 +27,6 @@ type issueDeps struct {
 	OnDone            func(ctx context.Context, issueID string)
 	SyncBodyNote      func(ctx context.Context, issueID, title, existingBodyNoteID, markdown string) (string, error)
 	NextSeq           func(ctx context.Context) int64
-	SyncSlices        feed.SyncFunc
 }
 
 // issueService manages board issues, comments, reviews, splits, and triage
@@ -45,7 +43,6 @@ type issueService struct {
 	onDone            func(ctx context.Context, issueID string)
 	syncBodyNote      func(ctx context.Context, issueID, title, existingBodyNoteID, markdown string) (string, error)
 	nextSeqFn         func(ctx context.Context) int64
-	syncSlices        feed.SyncFunc
 	nextNum           atomic.Int64
 	triage            map[string]protocol.BacklogTriageSuggestion
 	dismissedTriage   map[string]bool
@@ -68,7 +65,6 @@ func openIssueService(ctx context.Context, deps issueDeps) *issueService {
 		onDone:            deps.OnDone,
 		syncBodyNote:      deps.SyncBodyNote,
 		nextSeqFn:         deps.NextSeq,
-		syncSlices:        deps.SyncSlices,
 		triage:            make(map[string]protocol.BacklogTriageSuggestion),
 		dismissedTriage:   make(map[string]bool),
 	}
@@ -86,10 +82,6 @@ func (s *issueService) nextSeq(ctx context.Context) int64 {
 		return s.nextSeqFn(ctx)
 	}
 	return 0
-}
-
-func (s *issueService) notifySlices(ctx context.Context, mask protocol.SliceMask) {
-	s.syncSlices.Sync(ctx, mask)
 }
 
 // List returns issues filtered by IssueFilter in SQL, newest first.
@@ -185,7 +177,6 @@ func (s *issueService) Create(ctx context.Context, req protocol.IssueRequest) (p
 		}
 	}
 	seq := s.nextSeq(ctx)
-	s.notifySlices(ctx, protocol.SliceMaskBoard)
 	return protocol.AppliedIssue{Issue: iss, Seq: seq}, nil
 }
 
@@ -266,7 +257,6 @@ func (s *issueService) Update(ctx context.Context, req protocol.IssueUpdateInput
 	}
 	s.recordActivities(ctx, was, iss)
 	seq := s.nextSeq(ctx)
-	s.notifySlices(ctx, protocol.SliceMaskBoard)
 	return protocol.AppliedIssue{Issue: iss, Seq: seq}, nil
 }
 
@@ -398,7 +388,6 @@ func (s *issueService) UpdateStatus(ctx context.Context, req protocol.IssueStatu
 			cb(ctx, iss.Id)
 		}
 	}
-	s.notifySlices(ctx, protocol.SliceMaskBoard)
 	return protocol.AppliedIssue{Issue: iss, Seq: seq}, nil
 }
 
@@ -525,7 +514,6 @@ func (s *issueService) Delete(ctx context.Context, id string) *protocol.ApiError
 	if err := s.issueRepo.Remove(ctx, iss.Id); err != nil {
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
-	s.notifySlices(ctx, protocol.SliceMaskBoard)
 	return nil
 }
 
@@ -599,7 +587,6 @@ func (s *issueService) Review(ctx context.Context, req protocol.IssueReviewInput
 			cb(ctx, iss.Id)
 		}
 	}
-	s.notifySlices(ctx, protocol.SliceMaskBoard)
 	return iss, nil
 }
 
@@ -613,7 +600,6 @@ func (s *issueService) SetBodyNote(ctx context.Context, id, noteID string) (prot
 	if err := s.issueRepo.Put(ctx, &iss); err != nil {
 		return protocol.Issue{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
-	s.notifySlices(ctx, protocol.SliceMaskBoard)
 	return iss, nil
 }
 

@@ -80,6 +80,9 @@ func openTestAgentService(t *testing.T) (*Service, *store.Store, kitcore.Clock, 
 	tasks := kitcore.NewTaskGroup(ctx)
 	t.Cleanup(func() { tasks.Shutdown(time.Second) })
 	stateFeed := &testDirtyFeed{}
+	sqlSvc.SetOnDomainDirty(func(mask protocol.SliceMask, _ []protocol.DomainStampKind) {
+		stateFeed.MarkDirty(mask)
+	})
 
 	fakeRT := newTestFakeRuntime("deterministic assistant reply 1", "deterministic assistant reply 2")
 	svc := Open(ctx, Deps{
@@ -347,6 +350,9 @@ func TestSessionStreamWriterPreservesSinceAndRichToolLabel(t *testing.T) {
 	t.Cleanup(func() { _ = sqlSvc.Close() })
 
 	stateFeed := &testDirtyFeed{}
+	sqlSvc.SetOnDomainDirty(func(mask protocol.SliceMask, _ []protocol.DomainStampKind) {
+		stateFeed.MarkDirty(mask)
+	})
 	svc := Open(ctx, Deps{
 		SessionRepo: sqlSvc.Session,
 		MemoryRepo:  sqlSvc.Memory,
