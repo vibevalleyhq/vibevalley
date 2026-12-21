@@ -13,6 +13,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/desktop"
 	"vibevalley.dev/vibevalley/gui/pages/projects"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/server"
@@ -179,7 +180,7 @@ func TestIntelligentUIFullChainEndToEnd(t *testing.T) {
 		t.Fatalf("AttachEmbedded: %v", err)
 	}
 	sh := desktop.NewShell(br, nil, false)
-	sh.Navigate(string(desktop.RouteProjects))
+	sh.Navigate(string(state.RouteProjects))
 
 	// Open a real workspace session via server RPC.
 	ws, err := sh.Bridge.Call(ctx, protocol.OpSessionOpenWorkspace, protocol.SessionOpenWorkspaceInput{

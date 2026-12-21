@@ -53,17 +53,17 @@ func (s *Shell) openIslandTargetOnMain(id string) {
 	}
 	switch target.Kind {
 	case island.IslandTargetInbox:
-		s.Navigate(string(RouteInbox))
+		s.Navigate(string(state.RouteInbox))
 	case island.IslandTargetWorkspaceSession:
-		s.Navigate(string(RouteProjects) + "/" + target.SessionID)
+		s.Navigate(string(state.RouteProjects) + "/" + target.SessionID)
 	case island.IslandTargetChannel:
-		s.Navigate(string(RouteChannels) + "/" + target.ChannelID)
+		s.Navigate(string(state.RouteChannels) + "/" + target.ChannelID)
 	case island.IslandTargetOrchestrator:
-		s.Navigate(string(RouteChannels))
+		s.Navigate(string(state.RouteChannels))
 	case island.IslandTargetSessionRun:
-		s.Navigate(string(RouteSessions) + "/" + target.SessionID)
+		s.Navigate(string(state.RouteSessions) + "/" + target.SessionID)
 	default:
-		s.Navigate(string(RouteBoard) + "/" + target.IssueID)
+		s.Navigate(string(state.RouteBoard) + "/" + target.IssueID)
 	}
 	s.Bump()
 }

@@ -135,8 +135,8 @@ func renderDashboardHeader(s *state.App, p design.Palette, st *Page, tab string,
 							style.Cursor(style.CursorPointer),
 						).
 						OnClick(func() {
-							if st.OnOpenChat != nil {
-								st.OnOpenChat(s, "orchestrator")
+							if s != nil && s.Store != nil && s.Store.Router != nil {
+								s.Store.Router.Push("/channels?dm=" + url.QueryEscape("orchestrator"))
 							}
 						}).
 						Children(func() {

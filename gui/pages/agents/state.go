@@ -20,8 +20,6 @@ import (
 
 // Page owns UI state, editors, and template adoption state for `/agents` on the main UI thread.
 type Page struct {
-	OnOpenChat           func(s *state.App, agentID string)
-	OnSelectIssue        func(issueID protocol.IssueId)
 	loadStatus           state.AsyncStatus
 	hasProbedModels      bool
 	lastSessionsSeq      int64

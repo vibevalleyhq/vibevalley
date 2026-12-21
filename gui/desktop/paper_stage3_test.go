@@ -9,6 +9,7 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	pagesprojects "vibevalley.dev/vibevalley/gui/pages/projects"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
@@ -17,7 +18,7 @@ import (
 func TestPaperStage3RuntimesModelMenu(t *testing.T) {
 	wb, sh, stub := newDashboardFixtureWorkbench(t, false)
 	seedSetupRuntimes(t, wb, stub)
-	sh.Navigate(string(RouteRuntimes))
+	sh.Navigate(string(state.RouteRuntimes))
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
 	tester.Frame()
@@ -49,7 +50,7 @@ func TestPaperStage3RuntimesModelMenu(t *testing.T) {
 
 func TestPaperStage3BoardShortcutsDialog(t *testing.T) {
 	wb, sh, _ := newSeededWorkbench(t)
-	sh.Navigate(string(RouteBoard))
+	sh.Navigate(string(state.RouteBoard))
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
 	tester.Frame()
@@ -107,7 +108,7 @@ func TestPaperStage3ChannelsEllipsisAndQuickSwitcherDialog(t *testing.T) {
 	wb := NewWorkbench()
 	wb.Bind(sh)
 
-	sh.Navigate(string(RouteChannels))
+	sh.Navigate(string(state.RouteChannels))
 	tester := myui.NewTester(sh.View, 1280, 800)
 	defer tester.Close()
 	tester.Frame()
@@ -151,11 +152,9 @@ func TestPaperStage3ChannelsEllipsisAndQuickSwitcherDialog(t *testing.T) {
 func TestPaperStage3ChatComposerAnchoredPopover(t *testing.T) {
 	wb, sh, _ := newSeededWorkbench(t)
 	st := wb.Projects
-	st.WithLock(func() {
-		st.Repos = []*pagesprojects.RepoEntry{{ID: "r1", Name: "demo", Path: t.TempDir()}}
-		st.ActiveRepoID = "r1"
-	})
-	sh.Navigate(string(RouteProjects))
+	st.Repos = []*pagesprojects.RepoEntry{{ID: "r1", Name: "demo", Path: t.TempDir()}}
+	st.ActiveRepoID = "r1"
+	sh.Navigate(string(state.RouteProjects))
 	st.Bump(sh.App)
 
 	tester := myui.NewTester(sh.View, 1440, 900)

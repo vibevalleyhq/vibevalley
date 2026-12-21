@@ -50,8 +50,8 @@ type ChatFeedOptions struct {
 // ChatFeed renders the virtualized Agent conversation feed by assembling `gui/components/chat` rows.
 func ChatFeed(p design.Palette, s *state.App, pg *Page) {
 	readOpts := func() ChatFeedOptions {
-		if s != nil {
-			state.TrackSeqSig(s.Store.SessionSeq)
+		if s != nil && s.Store != nil && s.Store.Sessions != nil {
+			_ = s.Store.Sessions.Get()
 		}
 		if pg.domains != nil && pg.domains.FeedRev != nil {
 			_ = pg.domains.FeedRev.Get()

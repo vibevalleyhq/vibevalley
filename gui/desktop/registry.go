@@ -15,7 +15,6 @@ import (
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/island"
 	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/host/workspace"
 	pagesagents "vibevalley.dev/vibevalley/gui/pages/agents"
 	pagesboard "vibevalley.dev/vibevalley/gui/pages/board"
 	pageschannels "vibevalley.dev/vibevalley/gui/pages/channels"
@@ -37,23 +36,6 @@ import (
 
 // RouteRenderer renders a full workbench route inside the Shell's main content pane.
 type RouteRenderer func(w *Workbench, s *Shell)
-
-// Type aliases preserving public symbols moved into gui/pages/*.
-type DragPhase = pagesboard.DragPhase
-
-const (
-	DragIdle       = pagesboard.DragIdle
-	DragDragging   = pagesboard.DragDragging
-	DragDropTarget = pagesboard.DragDropTarget
-)
-
-type BoardDragState = pagesboard.BoardDragState
-type LocalChatMessage = pageschannels.LocalChatMessage
-
-// SpawnProjectTerminal spawns a real interactive OS shell PTY via workspace.SpawnTerminal.
-func SpawnProjectTerminal(cwd string, pal design.TerminalPalette, onWake func()) (*workspace.PTYHandle, error) {
-	return workspace.SpawnTerminal(cwd, pal, onWake)
-}
 
 // Workbench assembles standalone page instances and URL-driven cross-page navigation
 // without mutating server truth.
@@ -125,12 +107,6 @@ func NewWorkbench() *Workbench {
 	w.Sessions.OnOpenMarkdownLink = openMarkdownLink
 	w.Runtimes.HasConfiguredProvider = hasProvider
 
-	w.Agents.OnOpenChat = w.Channels.OpenDirectChannel
-	w.Agents.OnSelectIssue = func(issueID protocol.IssueId) {
-		w.Board.SetSelectedIssue(issueID)
-	}
-
-	w.Dashboard.OnOpenChat = w.Channels.OpenDirectChannel
 	w.Dashboard.ArchivedInbox = func() map[string]bool {
 		return w.Inbox.ArchivedSnapshot()
 	}
@@ -152,9 +128,6 @@ func NewWorkbench() *Workbench {
 	}
 
 	w.Channels.OnOpenMarkdownLink = openMarkdownLink
-	w.Channels.OnContinueSession = func(s *state.App, id string) bool {
-		return w.Projects.FocusWorkspaceSession(s, id, "", "", "")
-	}
 	w.Channels.OnOpenShareCard = func(_ *state.App, text, sourceLabel, authorLabel, timestamp string) {
 		w.ShareStudio.Open(sharecard.ShareCardConfig{
 			Text:        text,
@@ -172,9 +145,6 @@ func NewWorkbench() *Workbench {
 		_ = w.Settings.UpdateConnectorOutboxSettings(s, cfg)
 	}
 
-	w.Projects.OnSelectSession = func(sessionID string) {
-		w.Sessions.SetSelectedSession(sessionID)
-	}
 	w.Projects.OnOpenMarkdownLink = openMarkdownLink
 	w.Projects.OnOpenImageLightbox = func(_ *state.App, filePath, title string) {
 		w.Lightbox.Open(filePath, title)
@@ -295,8 +265,8 @@ func (w *Workbench) Bind(s *Shell) {
 	}
 	w.bindTargets(s)
 	s.OnOpenQuickSwitcher = func() { w.Channels.OpenQuickSwitcher(s.App, true) }
-	s.OnRouteFocusRestore = func(route RouteID, _ string) {
-		if route == RouteProjects {
+	s.OnRouteFocusRestore = func(route state.RouteID, _ string) {
+		if route == state.RouteProjects {
 			w.Projects.FocusComposer()
 		}
 	}
@@ -305,7 +275,11 @@ func (w *Workbench) Bind(s *Shell) {
 		w.Projects.OpenNewSession(s.App)
 	}
 	s.OnCreateShareCard = func() {
-		text, source, model := w.Projects.ActiveShareContext(w.Sessions.SelectedSession())
+		selSession := ""
+		if s.Route == state.RouteSessions {
+			selSession = w.Sessions.SelectedSession()
+		}
+		text, source, model := w.Projects.ActiveShareContext(selSession)
 		if source == "" {
 			source = "VibeValley"
 		}
@@ -361,11 +335,11 @@ func (w *Workbench) applyRouterLocation(s *Shell, loc string) {
 	subID := strings.TrimPrefix(strings.TrimSpace(sub), "/")
 
 	switch route {
-	case RouteDashboard:
+	case state.RouteDashboard:
 		if subID == "runs" || subID == "retro" || subID == "overview" {
 			w.Dashboard.SetTab(subID)
 		}
-	case RouteBoard:
+	case state.RouteBoard:
 		if repo := strings.TrimSpace(q.Get("repo")); repo != "" {
 			w.Board.SetRepoFilter(repo)
 		}
@@ -378,26 +352,30 @@ func (w *Workbench) applyRouterLocation(s *Shell, loc string) {
 		if subID != "" && string(w.Board.SelectedIssue()) != subID {
 			_ = w.Board.LocateIssue(s.App, protocol.IssueId(subID))
 		}
-	case RouteChannels:
+	case state.RouteChannels:
+		if dm := strings.TrimSpace(q.Get("dm")); dm != "" {
+			w.Channels.OpenDirectChannel(s.App, dm)
+			return
+		}
 		if subID != "" && w.Channels.SelectedChannel() != subID {
 			w.Channels.LocateChannel(s.App, subID)
 		}
-	case RouteSessions:
+	case state.RouteSessions:
 		if subID != "" && w.Sessions.SelectedSession() != subID {
 			w.Sessions.SetSelectedSession(subID)
 		}
-	case RouteNotes:
+	case state.RouteNotes:
 		if subID != "" && w.Notes.SelectedNoteID.Peek() != subID {
 			_ = w.Notes.LocateNote(s.App, subID)
 		}
-	case RouteProjects:
+	case state.RouteProjects:
 		if runtimeID := strings.TrimSpace(q.Get("runtime")); runtimeID != "" {
 			w.Projects.OpenRuntimeChat(s.App, runtimeID)
 			return
 		}
 		if sid := strings.TrimSpace(q.Get("session")); sid != "" {
-			if !w.Projects.FocusExistingSession(s.App, sid) {
-				s.OpenTarget(RouteSessions, sid)
+			if !w.Projects.FocusWorkspaceSession(s.App, sid, "", "", "") {
+				s.OpenTarget(state.RouteSessions, sid)
 			}
 			return
 		}
@@ -501,20 +479,20 @@ func (w *Workbench) openIslandTarget(s *Shell, target island.IslandClickTarget) 
 	}
 	switch target.Kind {
 	case island.IslandTargetInbox:
-		s.Navigate(string(RouteInbox))
+		s.Navigate(string(state.RouteInbox))
 	case island.IslandTargetWorkspaceSession:
 		if !w.Projects.FocusWorkspaceSession(s.App, target.SessionID, target.Repo, target.Cwd, target.Runtime) {
 			if target.SessionID != "" {
-				s.OpenTarget(RouteSessions, target.SessionID)
+				s.OpenTarget(state.RouteSessions, target.SessionID)
 			} else {
-				s.Navigate(string(RouteProjects))
+				s.Navigate(string(state.RouteProjects))
 			}
 		}
 	case island.IslandTargetChannel:
 		if target.ChannelID != "" {
-			s.OpenTarget(RouteChannels, target.ChannelID)
+			s.OpenTarget(state.RouteChannels, target.ChannelID)
 		} else {
-			s.Navigate(string(RouteChannels))
+			s.Navigate(string(state.RouteChannels))
 		}
 	case island.IslandTargetOrchestrator:
 		agentID := strings.TrimSpace(target.AgentID)
@@ -536,19 +514,19 @@ func (w *Workbench) openIslandTarget(s *Shell, target island.IslandClickTarget) 
 			}
 		}
 		if directCh != "" {
-			s.OpenTarget(RouteChannels, directCh)
+			s.OpenTarget(state.RouteChannels, directCh)
 		} else {
 			w.Channels.OpenDirectChannel(s.App, agentID)
 		}
 	case island.IslandTargetSessionRun:
 		if !w.Projects.FocusExistingSession(s.App, target.SessionID) {
-			s.OpenTarget(RouteSessions, target.SessionID)
+			s.OpenTarget(state.RouteSessions, target.SessionID)
 		}
 	default:
 		if target.IssueID != "" {
-			s.OpenTarget(RouteBoard, target.IssueID)
+			s.OpenTarget(state.RouteBoard, target.IssueID)
 		} else {
-			s.Navigate(string(RouteBoard))
+			s.Navigate(string(state.RouteBoard))
 		}
 	}
 	s.Bump()
@@ -625,41 +603,41 @@ func (w *Workbench) SendActiveTerminalInput(data []byte) error {
 // RenderRoute dispatches the active RouteID directly (used by legacy/direct route render helpers).
 func (w *Workbench) RenderRoute(s *Shell) {
 	switch s.Route {
-	case RouteProjects:
+	case state.RouteProjects:
 		w.Projects.Render(s.App)
-	case RouteChannels:
+	case state.RouteChannels:
 		w.Channels.Render(s.App)
-	case RouteNotes:
+	case state.RouteNotes:
 		if w.NotesOverride != nil {
 			w.NotesOverride(w, s)
 			return
 		}
 		w.Notes.Render(s.App)
-	case RouteBoard:
+	case state.RouteBoard:
 		w.Board.Render(s.App)
-	case RouteDashboard:
+	case state.RouteDashboard:
 		w.Dashboard.Render(s.App)
-	case RouteSessions:
+	case state.RouteSessions:
 		w.Sessions.Render(s.App)
-	case RouteInbox:
+	case state.RouteInbox:
 		w.Inbox.Render(s.App)
-	case RouteMedia:
+	case state.RouteMedia:
 		if w.MediaOverride != nil {
 			w.MediaOverride(w, s)
 			return
 		}
 		w.Media.Render(s.App)
-	case RouteFarm:
+	case state.RouteFarm:
 		w.Farm.Render(s.App)
-	case RouteRuntimes:
+	case state.RouteRuntimes:
 		w.Runtimes.Render(s.App)
-	case RouteAgents:
+	case state.RouteAgents:
 		w.Agents.Render(s.App)
-	case RouteStory:
+	case state.RouteStory:
 		w.Story.Render(s.App)
-	case RouteSettings:
+	case state.RouteSettings:
 		w.Settings.Render(s.App)
-	case RouteDev:
+	case state.RouteDev:
 		w.Dev.Render(s.App)
 	default:
 		w.Board.Render(s.App)

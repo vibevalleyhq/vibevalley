@@ -1,6 +1,7 @@
 package agents
 
 import (
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -422,8 +423,8 @@ func renderOrchestratorRow(s *state.App, p design.Palette, st *Page, ag protocol
 			// Right actions: chat + lock + chevron
 			myui.Row().Style(style.NoShrink(true), style.Align(style.Center), style.Gap(6)).Children(func() {
 				design.IconButton("chat", locales.AgentsChatWithOrchestrator(), false, p).OnClick(func() {
-					if st.OnOpenChat != nil {
-						st.OnOpenChat(s, ag.Id)
+					if s != nil && s.Store != nil && s.Store.Router != nil {
+						s.Store.Router.Push("/channels?dm=" + url.QueryEscape(ag.Id))
 					}
 				})
 				myui.Box().Style(style.Width(24), style.Height(24), style.Align(style.Center), style.Justify(style.Center)).Children(func() {

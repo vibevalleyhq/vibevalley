@@ -158,12 +158,10 @@ func (a *App) renderRoute(rt *myui.Route, p design.Palette) {
 		issueID := rt.Param("issueId")
 		rt.HideTabs(true)
 		rt.Title(func() string {
-			_ = a.Store.BoardSeq.Get()
-			if b := a.Store.Bridge.Board(); b != nil {
-				for _, iss := range b.Issues {
-					if iss.Id == issueID {
-						return fmt.Sprintf("#%d · %s", iss.Number, iss.Title)
-					}
+			b := a.Store.Board.Get()
+			for _, iss := range b.Issues {
+				if iss.Id == issueID {
+					return fmt.Sprintf("#%d · %s", iss.Number, iss.Title)
 				}
 			}
 			return locales.MobileTabBoard()
@@ -176,7 +174,7 @@ func (a *App) renderRoute(rt *myui.Route, p design.Palette) {
 		channelID := rt.Param("channelId")
 		rt.HideTabs(true)
 		rt.Title(func() string {
-			_ = a.Store.CollabSeq.Get()
+			_ = a.Store.Collab.Get()
 			_, channels := resolveActiveChannel(a, channelID)
 			for _, ch := range channels {
 				if ch.Id == channelID {

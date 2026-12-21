@@ -14,6 +14,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/host/workspace"
 	pageschannels "vibevalley.dev/vibevalley/gui/pages/channels"
 	pagesprojects "vibevalley.dev/vibevalley/gui/pages/projects"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
@@ -85,7 +86,7 @@ func TestChannelChatUIEmojiPickerReactionNextOnAndSearch(t *testing.T) {
 
 func TestChannelChatUIEmojiPickerPopoverUIAndRPC(t *testing.T) {
 	wb, sh, stub := newSeededWorkbench(t)
-	sh.Navigate(string(RouteChannels))
+	sh.Navigate(string(state.RouteChannels))
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
 	tester.Frame()
@@ -114,7 +115,7 @@ func TestChannelChatUIEmojiPickerPopoverUIAndRPC(t *testing.T) {
 
 func TestChannelChatUIQuickSwitcherFuzzyJumpAndDirectCreate(t *testing.T) {
 	wb, sh, stub := newSeededWorkbench(t)
-	sh.Navigate(string(RouteChannels))
+	sh.Navigate(string(state.RouteChannels))
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
 	tester.Frame()
@@ -149,7 +150,7 @@ func TestChannelChatUIQuickSwitcherFuzzyJumpAndDirectCreate(t *testing.T) {
 
 func TestChannelChatUIRightPanelsThreadPinsSearchAndInfo(t *testing.T) {
 	wb, sh, stub := newSeededWorkbench(t)
-	sh.Navigate(string(RouteChannels))
+	sh.Navigate(string(state.RouteChannels))
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
 	tester.Frame()
@@ -223,7 +224,7 @@ func TestChannelChatUIRightPanelsThreadPinsSearchAndInfo(t *testing.T) {
 
 func TestChannelChatUIComposerAutocompleteMentionAndHashRef(t *testing.T) {
 	wb, sh, _ := newSeededWorkbench(t)
-	sh.Navigate(string(RouteChannels))
+	sh.Navigate(string(state.RouteChannels))
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
 
@@ -293,7 +294,7 @@ func TestChannelChatUIPresenceStripTracksWorkingAndWaitingSessions(t *testing.T)
 
 func TestChannelChatUIInlineIssueChipNavigation(t *testing.T) {
 	wb, sh, _ := newSeededWorkbench(t)
-	sh.Navigate(string(RouteChannels))
+	sh.Navigate(string(state.RouteChannels))
 	tester := myui.NewTester(func() {
 		myui.Dynamic(func() {
 			_ = sh.Store.Rev.Get()
@@ -307,7 +308,7 @@ func TestChannelChatUIInlineIssueChipNavigation(t *testing.T) {
 		t.Fatalf("click channel-issue-chip-#101: %v", err)
 	}
 	tester.Frame()
-	if sh.Route != RouteBoard || wb.Board.SelectedIssue() != "iss-1" {
+	if sh.Route != state.RouteBoard || wb.Board.SelectedIssue() != "iss-1" {
 		t.Fatalf("expected clicking #101 issue chip to navigate to /board, got %s", sh.Route)
 	}
 }
@@ -344,7 +345,7 @@ func TestChannelChatUIPartitionReactionsHandedReceipts(t *testing.T) {
 
 func TestChannelChatUIFloatingHoverToolbarActionsAndInlineEdit(t *testing.T) {
 	wb, sh, stub := newSeededWorkbench(t)
-	sh.Navigate(string(RouteChannels))
+	sh.Navigate(string(state.RouteChannels))
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
 	tester.Frame()
@@ -512,7 +513,7 @@ func TestChannelChatUIFloatingHoverToolbarActionsAndInlineEdit(t *testing.T) {
 
 func TestChannelChatUIComposerUnifiedToolbarButtons(t *testing.T) {
 	wb, sh, _ := newSeededWorkbench(t)
-	sh.Navigate(string(RouteChannels))
+	sh.Navigate(string(state.RouteChannels))
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
 	tester.Frame()
@@ -596,7 +597,7 @@ func TestChannelsLoadEarlierWithoutWhiteSpacerAndPersistHistory(t *testing.T) {
 		t.Fatalf("AttachEmbedded: %v", err)
 	}
 
-	sh.Navigate(string(RouteChannels))
+	sh.Navigate(string(state.RouteChannels))
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
 	tester.Frame()
@@ -801,7 +802,7 @@ func TestChannelUXLoadEarlierPreservesScrollAnchor(t *testing.T) {
 	if err := sh.Bridge.AttachEmbedded(stub); err != nil {
 		t.Fatalf("AttachEmbedded: %v", err)
 	}
-	sh.Navigate(string(RouteChannels))
+	sh.Navigate(string(state.RouteChannels))
 	tester := myui.NewTester(sh.View, 1440, 720)
 	defer tester.Close()
 	tester.Frame()
@@ -827,7 +828,7 @@ func TestChannelUXCronSoftDeleteUndoAndAutoCommit(t *testing.T) {
 	wb, sh, stub := newSeededWorkbench(t)
 	sh.Bridge.ApplyBundle(protocol.SliceMaskOps, protocol.SliceBundle{Ops: protocol.OpsSlice{Crons: []protocol.CronView{{Id: "cron-undo-1", Name: "Morning Digest", Channel: "general", Enabled: true}}}})
 
-	sh.Navigate(string(RouteChannels))
+	sh.Navigate(string(state.RouteChannels))
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
 	tester.Frame()
@@ -883,7 +884,7 @@ func TestChannelUXInitialLoadingSkeletonAndEmptyStates(t *testing.T) {
 	// #075: Simulate in-flight initial fetch -> must show channel-loading skeleton, not empty state.
 	wb.Channels.SetChannelMessagesLoading("general", true, false)
 
-	sh.Navigate(string(RouteChannels))
+	sh.Navigate(string(state.RouteChannels))
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
 	tester.Frame()
@@ -944,7 +945,7 @@ func TestChannelUXContextPlaceholderPromoteAndBacklogBanner(t *testing.T) {
 	}
 
 	// #099: Thread replies are carried into Promote-to-Issue context and Projects ChatDraft.
-	wb.Channels.SetThreadReplies("m-ctx", []LocalChatMessage{{Author: "林徽", Body: "需要加 429 退避单测"}})
+	wb.Channels.SetThreadReplies("m-ctx", []pageschannels.LocalChatMessage{{Author: "林徽", Body: "需要加 429 退避单测"}})
 	md := wb.Channels.BuildMessageContextMarkdown(pageschannels.MessageView{
 		ID: "m-ctx", ChannelID: "general", Author: "沈括", Repo: repo, Text: "请修复重试策略",
 	})
@@ -954,7 +955,7 @@ func TestChannelUXContextPlaceholderPromoteAndBacklogBanner(t *testing.T) {
 	wb.Channels.ContinueMessageInProjects(sh.App, pageschannels.MessageView{
 		ID: "m-ctx", ChannelID: "general", Author: "沈括", Repo: repo, Text: "请修复重试策略",
 	})
-	if sh.Route != RouteProjects {
+	if sh.Route != state.RouteProjects {
 		t.Fatalf("expected RouteProjects after continueChannelMessageInProjects (#099)")
 	}
 	if got := wb.Projects.ChatDraft.Peek(); got != "" {
@@ -971,7 +972,7 @@ func TestChannelUXContextPlaceholderPromoteAndBacklogBanner(t *testing.T) {
 	if err := sh.Bridge.AttachEmbedded(stub); err != nil {
 		t.Fatalf("AttachEmbedded backlog: %v", err)
 	}
-	sh.Navigate(string(RouteChannels))
+	sh.Navigate(string(state.RouteChannels))
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
 	tester.Frame()

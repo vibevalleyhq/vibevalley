@@ -64,7 +64,7 @@ func (sc *chatScreen) render(a *App, routeChannelID string, p design.Palette) {
 
 	myui.Column().Label("mobile-chat-screen").Style(style.Grow(1), style.Width(style.Fill), style.MinHeight(0)).Children(func() {
 		myui.Dynamic(func() {
-			_ = a.Store.CollabSeq.Get()
+			_ = a.Store.Collab.Get()
 			id, channels := resolveActiveChannel(a, requestedID())
 			if len(channels) == 0 {
 				return
@@ -91,7 +91,7 @@ func (sc *chatScreen) render(a *App, routeChannelID string, p design.Palette) {
 				myui.Column().Label("mobile-channel-list").Style(style.Width(style.Fill), style.Padding(12), style.Gap(6)).Children(func() {
 					design.Text(locales.MobileChannelsHeader(), design.RoleHeading, p)
 					myui.Dynamic(func() {
-						_ = a.Store.CollabSeq.Get()
+						_ = a.Store.Collab.Get()
 						id, channels := resolveActiveChannel(a, requestedID())
 						for _, ch := range channels {
 							Choice(channelTitle(ch), id == ch.Id, p).Key("mobile-channel-pill-" + ch.Id).OnClick(func() {
@@ -115,7 +115,7 @@ func (sc *chatScreen) render(a *App, routeChannelID string, p design.Palette) {
 			recipient string
 		}
 		myui.DynamicOn(func() channelView {
-			_ = a.Store.CollabSeq.Get()
+			_ = a.Store.Collab.Get()
 			id, channels := resolveActiveChannel(a, requestedID())
 			view := channelView{dest: destination{a.Store.Bridge.RemoteURL(), id}}
 			for _, ch := range channels {
@@ -160,7 +160,7 @@ func messages(ctx context.Context, b *bridge.Bridge, dest destination) ([]protoc
 }
 
 func (d *composer) render(a *App, dest destination, p design.Palette, recipient string) {
-	data := myui.NewAsync(func() listKey { return listKey{a.Store.CollabSeq.Get(), d.reload.Get()} }, func(ctx context.Context, _ listKey) ([]protocol.ChatMessage, error) {
+	data := myui.NewAsync(func() listKey { return listKey{a.Store.Collab.Get().Seq, d.reload.Get()} }, func(ctx context.Context, _ listKey) ([]protocol.ChatMessage, error) {
 		return messages(ctx, a.Store.Bridge, dest)
 	})
 	design.ScrollContainer(p, func() {

@@ -17,6 +17,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/desktop"
 	"vibevalley.dev/vibevalley/gui/host/platform"
+	"vibevalley.dev/vibevalley/gui/host/workspace"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
@@ -288,14 +289,14 @@ func saveTestPNG(t *testing.T, tester *myui.Tester, filename string) {
 func TestProjectsRealOSPTYEcho(t *testing.T) {
 	dir := t.TempDir()
 	wakeCh := make(chan struct{}, 64)
-	ptyHandle, err := desktop.SpawnProjectTerminal(dir, design.LightPalette.Terminal, func() {
+	ptyHandle, err := workspace.SpawnTerminal(dir, design.LightPalette.Terminal, func() {
 		select {
 		case wakeCh <- struct{}{}:
 		default:
 		}
 	})
 	if err != nil {
-		t.Fatalf("SpawnProjectTerminal failed: %v", err)
+		t.Fatalf("SpawnTerminal failed: %v", err)
 	}
 	defer ptyHandle.Close()
 

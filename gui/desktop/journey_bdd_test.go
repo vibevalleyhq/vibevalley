@@ -7,6 +7,7 @@ import (
 
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/host/platform"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/gui/testkit"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
@@ -20,7 +21,7 @@ type DesktopDriver interface {
 	ExpectHidden(t testing.TB, label string)
 	Press(t testing.TB, label string)
 	Shortcut(t testing.TB, mods myui.Modifiers, key myui.Key)
-	ExpectRoute(t testing.TB, route RouteID)
+	ExpectRoute(t testing.TB, route state.RouteID)
 	SetRailOpen(t testing.TB, open bool)
 	Restart(t testing.TB)
 	CheckClean(t testing.TB)
@@ -97,7 +98,7 @@ func (d *testerDesktopDriver) Shortcut(t testing.TB, mods myui.Modifiers, key my
 	d.settle()
 }
 
-func (d *testerDesktopDriver) ExpectRoute(t testing.TB, route RouteID) {
+func (d *testerDesktopDriver) ExpectRoute(t testing.TB, route state.RouteID) {
 	t.Helper()
 	if d.sh.Route != route {
 		t.Fatalf("route = %q, want %q", d.sh.Route, route)
@@ -126,7 +127,7 @@ func (d *testerDesktopDriver) CheckClean(t testing.TB) {
 	testkit.AssertHygiene(t, d.tt, d.hygiene)
 }
 
-func railLabelForRoute(t testing.TB, route RouteID) string {
+func railLabelForRoute(t testing.TB, route state.RouteID) string {
 	t.Helper()
 	for _, it := range DefaultNavItems {
 		if it.Route == route {
@@ -189,18 +190,7 @@ func TestJourneyLeftRailCollapseRestoreAndRestart(t *testing.T) {
 func TestJourneyRailNavigationAcrossCoreRoutes(t *testing.T) {
 	d := newTesterDesktopDriver(t, 1440, 900)
 
-	routes := []RouteID{
-		RouteBoard,
-		RouteChannels,
-		RouteProjects,
-		RouteSessions,
-		RouteNotes,
-		RouteMedia,
-		RouteFarm,
-		RouteRuntimes,
-		RouteAgents,
-		RouteSettings,
-	}
+	routes := []state.RouteID{state.RouteBoard, state.RouteChannels, state.RouteProjects, state.RouteSessions, state.RouteNotes, state.RouteMedia, state.RouteFarm, state.RouteRuntimes, state.RouteAgents, state.RouteSettings}
 	for _, route := range routes {
 		d.Press(t, railLabelForRoute(t, route))
 		d.ExpectRoute(t, route)
@@ -213,8 +203,8 @@ func TestJourneyCommandPaletteQuickSwitchAndDismiss(t *testing.T) {
 	d := newTesterDesktopDriver(t, 1440, 900)
 
 	// Given the app is on /board, Cmd+K opens the command palette and Esc dismisses it.
-	d.Press(t, railLabelForRoute(t, RouteBoard))
-	d.ExpectRoute(t, RouteBoard)
+	d.Press(t, railLabelForRoute(t, state.RouteBoard))
+	d.ExpectRoute(t, state.RouteBoard)
 
 	d.Shortcut(t, myui.Cmd, myui.KeyK)
 	if !d.sh.PaletteState.Open.Peek() {
@@ -231,8 +221,8 @@ func TestJourneyCommandPaletteQuickSwitchAndDismiss(t *testing.T) {
 func TestJourneyBoardIssueModalOpenAndDismiss(t *testing.T) {
 	d := newTesterDesktopDriver(t, 1440, 900)
 
-	d.Press(t, railLabelForRoute(t, RouteBoard))
-	d.ExpectRoute(t, RouteBoard)
+	d.Press(t, railLabelForRoute(t, state.RouteBoard))
+	d.ExpectRoute(t, state.RouteBoard)
 
 	d.wb.Board.SelectIssue(d.sh.App, "iss-1")
 	d.settle()

@@ -6,24 +6,25 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/locales"
 )
 
-func (s *Shell) destinationName(route RouteID) string {
+func (s *Shell) destinationName(route state.RouteID) string {
 	switch route {
-	case RouteInbox:
+	case state.RouteInbox:
 		return locales.InboxInbox()
-	case RouteDashboard:
+	case state.RouteDashboard:
 		return locales.WebBasePlaceDashboardLabel()
-	case RouteSessions:
+	case state.RouteSessions:
 		return locales.DashboardRuns()
-	case RouteBoard:
+	case state.RouteBoard:
 		return locales.WebBasePlaceIssuesLabel()
-	case RouteProjects:
+	case state.RouteProjects:
 		return locales.WebBasePlaceWorkspaceName()
-	case RouteChannels:
+	case state.RouteChannels:
 		return locales.WebBasePlaceChatLabel()
-	case RouteNotes:
+	case state.RouteNotes:
 		return locales.WebBasePlaceContentLabel()
 	}
 	for _, it := range DefaultNavItems {
@@ -37,7 +38,7 @@ func (s *Shell) destinationName(route RouteID) string {
 func (s *Shell) renderReturn(p design.Palette) {
 	myui.Dynamic(func() {
 		_ = s.ChromeRev.Get()
-		if s.RouteSig.Get() == RouteBoard && s.CurrentObject != nil && s.CurrentObject(RouteBoard) != "" {
+		if s.RouteSig.Get() == state.RouteBoard && s.CurrentObject != nil && s.CurrentObject(state.RouteBoard) != "" {
 			return
 		}
 		if label := s.ReturnLabel(); label != "" {
@@ -49,7 +50,7 @@ func (s *Shell) renderReturn(p design.Palette) {
 }
 
 func (s *Shell) NewLabel() string {
-	if s.Route == RouteNotes {
+	if s.Route == state.RouteNotes {
 		if s.LocaleCode() == "en" {
 			return "New Note"
 		}
@@ -65,11 +66,11 @@ func (s *Shell) NewItem() {
 	if s.Env.Layers.Len() != 0 || s.PaletteState.Open.Peek() {
 		return
 	}
-	if s.Route == RouteNotes {
+	if s.Route == state.RouteNotes {
 		if s.OnNewNote != nil {
 			s.OnNewNote()
 		}
 		return
 	}
-	s.invokeHook(func() func() { return s.OnNewChat }, func() { s.Navigate(string(RouteProjects)) })
+	s.invokeHook(func() func() { return s.OnNewChat }, func() { s.Navigate(string(state.RouteProjects)) })
 }

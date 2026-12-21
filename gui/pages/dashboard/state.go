@@ -46,7 +46,6 @@ type Page struct {
 	ux                *dashboardUXState
 	tasks             *kitcore.TaskGroup
 
-	OnOpenChat    func(s *state.App, agentID string)
 	ArchivedInbox func() map[string]bool
 }
 

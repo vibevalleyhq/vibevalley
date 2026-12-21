@@ -6,12 +6,13 @@ import (
 	"time"
 
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
 func TestVV010FineGrainedSliceAndViewBumpIsolation(t *testing.T) {
 	wb, sh, stub := newSeededWorkbench(t)
-	sh.Navigate(string(RouteProjects))
+	sh.Navigate(string(state.RouteProjects))
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
 	tester.Frame()
@@ -39,7 +40,7 @@ func TestVV010FineGrainedSliceAndViewBumpIsolation(t *testing.T) {
 	}
 
 	// Switch to /notes and bump doc locally -> Shell.Rev and Shell.ChromeRev must stay unchanged.
-	sh.Navigate(string(RouteNotes))
+	sh.Navigate(string(state.RouteNotes))
 	tester.Frame()
 	revBefore = sh.Store.Rev.Get()
 	chromeBefore = sh.ChromeRev.Get()
@@ -70,7 +71,7 @@ func TestVV015ViewportWindowAnd500ItemBoundedMount(t *testing.T) {
 	}
 	sh.BumpSlice(protocol.SliceMaskBoard)
 
-	sh.Navigate(string(RouteBoard))
+	sh.Navigate(string(state.RouteBoard))
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
 	tester.Frame()
@@ -111,7 +112,7 @@ func TestVV015ViewportWindowAnd500ItemBoundedMount(t *testing.T) {
 	}
 	wb.Channels.SetSelectedChannel(chID)
 	sh.BumpSlice(protocol.SliceMaskCollab)
-	sh.Navigate(string(RouteChannels))
+	sh.Navigate(string(state.RouteChannels))
 	sh.Bump()
 	tester.Frame()
 

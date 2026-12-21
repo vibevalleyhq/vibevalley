@@ -50,13 +50,6 @@ func (pg *Page) Render(s *state.App) {
 				pg.scheduleRuntimesSync(s, false)
 			})
 		})
-	} else {
-		myui.Watch(s.Store.SessionSeq.Get, func(_, _ int64) {
-			postProjectEffect(winCtx, func() {
-				pg.scheduleBootstrap(s)
-				pg.scheduleRuntimesSync(s, false)
-			})
-		})
 	}
 
 	syncAndHydrate := func() *RepoEntry {
@@ -68,8 +61,6 @@ func (pg *Page) Render(s *state.App) {
 				_ = s.Store.Board.Get()
 			}
 		}
-		state.TrackSeqSig(s.Store.SessionSeq)
-		state.TrackSeqSig(s.Store.BoardSeq)
 		s.TrackRev()
 		if pg.domains != nil && pg.domains.NavRev != nil {
 			_ = pg.domains.NavRev.Get()

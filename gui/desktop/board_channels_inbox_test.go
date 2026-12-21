@@ -13,6 +13,8 @@ import (
 
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/host/platform"
+	pagesboard "vibevalley.dev/vibevalley/gui/pages/board"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
@@ -214,7 +216,7 @@ func newSeededWorkbench(t *testing.T) (*Workbench, *Shell, *stubInProc) {
 
 func TestBoardKanbanDragFSMScheduleAndDetail(t *testing.T) {
 	wb, sh, stub := newSeededWorkbench(t)
-	sh.Navigate(string(RouteBoard))
+	sh.Navigate(string(state.RouteBoard))
 
 	tester := myui.NewTester(sh.View, 1280, 800)
 	defer tester.Close()
@@ -272,17 +274,17 @@ func TestBoardKanbanDragFSMScheduleAndDetail(t *testing.T) {
 	}
 
 	// Explicit Kanban Drag FSM: DragIdle -> DragDragging -> DragDropTarget -> Drop (optimistic RPC).
-	if wb.Board.Drag.Phase != DragIdle {
+	if wb.Board.Drag.Phase != pagesboard.DragIdle {
 		t.Fatalf("expected DragIdle initially, got %d", wb.Board.Drag.Phase)
 	}
 	wb.Board.BeginIssueDrag(sh.App, "iss-1", protocol.IssueStatusTodo)
 	tester.Frame()
-	if wb.Board.Drag.Phase != DragDragging || wb.Board.Drag.IssueID != "iss-1" {
+	if wb.Board.Drag.Phase != pagesboard.DragDragging || wb.Board.Drag.IssueID != "iss-1" {
 		t.Fatalf("expected DragDragging for iss-1, got %+v", wb.Board.Drag)
 	}
 	wb.Board.HoverIssueDrag(sh.App, protocol.IssueStatusInReview)
 	tester.Frame()
-	if wb.Board.Drag.Phase != DragDropTarget || wb.Board.Drag.HoverStatus != protocol.IssueStatusInReview {
+	if wb.Board.Drag.Phase != pagesboard.DragDropTarget || wb.Board.Drag.HoverStatus != protocol.IssueStatusInReview {
 		t.Fatalf("expected DragDropTarget on in_review, got %+v", wb.Board.Drag)
 	}
 	if _, ok := tester.Find("drop-placeholder-in_review"); !ok {
@@ -296,7 +298,7 @@ func TestBoardKanbanDragFSMScheduleAndDetail(t *testing.T) {
 	}
 	wb.Board.DropIssueDrag(sh.App, protocol.IssueStatusInReview)
 	tester.Frame()
-	if wb.Board.Drag.Phase != DragIdle {
+	if wb.Board.Drag.Phase != pagesboard.DragIdle {
 		t.Fatalf("expected DragIdle after drop, got %+v", wb.Board.Drag)
 	}
 	ops := stub.CallOps()
@@ -316,7 +318,7 @@ func TestBoardKanbanDragFSMScheduleAndDetail(t *testing.T) {
 
 func TestChannelsComposerOptimisticSendAndNoteCardNav(t *testing.T) {
 	wb, sh, stub := newSeededWorkbench(t)
-	sh.Navigate(string(RouteChannels))
+	sh.Navigate(string(state.RouteChannels))
 
 	tester := myui.NewTester(sh.View, 1280, 800)
 	defer tester.Close()
@@ -346,14 +348,14 @@ func TestChannelsComposerOptimisticSendAndNoteCardNav(t *testing.T) {
 		t.Fatalf("click NoteCard: %v", err)
 	}
 	tester.Frame()
-	if sh.Route != RouteNotes || wb.Notes.SelectedNoteID.Peek() != "note-oauth" {
+	if sh.Route != state.RouteNotes || wb.Notes.SelectedNoteID.Peek() != "note-oauth" {
 		t.Fatalf("expected RouteNotes after clicking NoteCard, got %s", sh.Route)
 	}
 }
 
 func TestInboxFiltersBatchActionsVoiceBarAndNavigation(t *testing.T) {
 	wb, sh, stub := newSeededWorkbench(t)
-	sh.Navigate(string(RouteInbox))
+	sh.Navigate(string(state.RouteInbox))
 
 	tester := myui.NewTester(sh.View, 1280, 800)
 	defer tester.Close()
@@ -400,12 +402,12 @@ func TestInboxFiltersBatchActionsVoiceBarAndNavigation(t *testing.T) {
 		t.Fatalf("click inbox item inb-2: %v", err)
 	}
 	tester.Frame()
-	if sh.Route != RouteBoard || wb.Board.SelectedIssue() != "iss-1" {
+	if sh.Route != state.RouteBoard || wb.Board.SelectedIssue() != "iss-1" {
 		t.Fatalf("expected RouteBoard + SelectedIssueID=iss-1, got route=%s issue=%q", sh.Route, wb.Board.SelectedIssue())
 	}
 
 	// Navigate back to Inbox and run batch Mark All Read + Archive All.
-	sh.Navigate(string(RouteInbox))
+	sh.Navigate(string(state.RouteInbox))
 	tester.Frame()
 	if err := tester.Click("Mark All Read"); err != nil {
 		t.Fatalf("click Mark All Read: %v", err)
@@ -560,7 +562,7 @@ func TestBoardAllModesAndChannelsRichTimelineVisualParity(t *testing.T) {
 	defer tester.Close()
 
 	// Exercise all 4 Board modes (kanban, list, schedule, calendar) + filter bar + dark mode.
-	sh.Navigate(string(RouteBoard))
+	sh.Navigate(string(state.RouteBoard))
 	tester.Frame()
 	for _, btn := range []string{locales.CommonList(), locales.CommonCalendar(), locales.BoardSchedule(), locales.CommonBoard(), locales.BoardFilter(), locales.BoardDisplay()} {
 		if err := tester.Click(btn); err != nil {
@@ -570,19 +572,19 @@ func TestBoardAllModesAndChannelsRichTimelineVisualParity(t *testing.T) {
 	}
 
 	// Render Channels rich timeline in Warm Light and Board in Warm Dark for optional visual review.
-	sh.Navigate(string(RouteChannels))
+	sh.Navigate(string(state.RouteChannels))
 	tester.Frame()
 	if err := tester.Click("NoteCard note-weekly-rec"); err != nil {
 		t.Fatalf("click rich NoteCard: %v", err)
 	}
 	tester.Frame()
-	if sh.Route != RouteNotes || wb.Notes.SelectedNoteID.Peek() != "note-weekly-rec" {
+	if sh.Route != state.RouteNotes || wb.Notes.SelectedNoteID.Peek() != "note-weekly-rec" {
 		t.Fatalf("expected RouteNotes, got %s", sh.Route)
 	}
 
 	if outDir := os.Getenv("VV_ACCEPT_SHOTS_DIR"); outDir != "" {
 		_ = os.MkdirAll(outDir, 0o755)
-		sh.Navigate(string(RouteChannels))
+		sh.Navigate(string(state.RouteChannels))
 		tester.Frame()
 		var buf bytes.Buffer
 		if err := png.Encode(&buf, tester.Image()); err == nil {
@@ -590,7 +592,7 @@ func TestBoardAllModesAndChannelsRichTimelineVisualParity(t *testing.T) {
 		}
 
 		sh.SetTheme("dark")
-		sh.Navigate(string(RouteBoard))
+		sh.Navigate(string(state.RouteBoard))
 		wb.Board.SetDisplayOptions(false, false)
 		sh.Bump()
 		tester.Frame()

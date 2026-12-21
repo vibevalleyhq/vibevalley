@@ -13,7 +13,7 @@ import (
 	"time"
 
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/cli"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/client/vdp"
@@ -106,7 +106,7 @@ func TestBootDesktopAppWithGatewayInProcAndVDP(t *testing.T) {
 	var tester *myui.Tester
 	app, err := bootDesktopApp(ctx, DesktopOptions{
 		HomeDir:      home,
-		InitialRoute: string(desktop.RouteSessions),
+		InitialRoute: string(state.RouteSessions),
 		Dark:         true,
 		VDPPort:      0,
 		VDPSet:       true,
@@ -147,11 +147,11 @@ func TestBootDesktopAppWithGatewayInProcAndVDP(t *testing.T) {
 
 	// Headless UI frame render across multiple routes.
 	tester = myui.NewTester(app.Shell.View, 1024, 680)
-	for _, route := range []desktop.RouteID{
-		desktop.RouteSessions,
-		desktop.RouteFarm,
-		desktop.RouteSettings,
-		desktop.RouteDev,
+	for _, route := range []state.RouteID{
+		state.RouteSessions,
+		state.RouteFarm,
+		state.RouteSettings,
+		state.RouteDev,
 	} {
 		app.Shell.Navigate(string(route))
 		tester.Frame()
@@ -167,7 +167,7 @@ func TestEmbeddedServerEndToEndRPCStateFeedWorkbenchAndVDPShot(t *testing.T) {
 	var tester *myui.Tester
 	app, err := bootDesktopApp(ctx, DesktopOptions{
 		HomeDir:        home,
-		InitialRoute:   string(desktop.RouteBoard),
+		InitialRoute:   string(state.RouteBoard),
 		Dark:           true,
 		FakeMode:       true,
 		ServerPort:     0,
@@ -258,14 +258,14 @@ func TestEmbeddedServerEndToEndRPCStateFeedWorkbenchAndVDPShot(t *testing.T) {
 
 	// 4. Render Workbench across routes via headless myui.NewTester at exact 1440x900 baseline size.
 	tester = myui.NewTester(app.Shell.View, 1440, 900)
-	for _, route := range []desktop.RouteID{
-		desktop.RouteBoard,
-		desktop.RouteChannels,
-		desktop.RouteNotes,
-		desktop.RouteSessions,
-		desktop.RouteFarm,
-		desktop.RouteSettings,
-		desktop.RouteDev,
+	for _, route := range []state.RouteID{
+		state.RouteBoard,
+		state.RouteChannels,
+		state.RouteNotes,
+		state.RouteSessions,
+		state.RouteFarm,
+		state.RouteSettings,
+		state.RouteDev,
 	} {
 		app.Shell.Navigate(string(route))
 		tester.Frame()

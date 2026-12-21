@@ -11,6 +11,7 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	pagesboard "vibevalley.dev/vibevalley/gui/pages/board"
 	pagesdashboard "vibevalley.dev/vibevalley/gui/pages/dashboard"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
@@ -21,7 +22,7 @@ func TestBoardUX007LaneBlockedBadgeAndTooltip(t *testing.T) {
 	wb, sh, _ := newSeededWorkbench(t)
 	board := sh.Bridge.Board()
 	board.Issues[0].BlockedBy = []protocol.IssueId{"iss-2"}
-	sh.Navigate(string(RouteBoard))
+	sh.Navigate(string(state.RouteBoard))
 
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
@@ -49,7 +50,7 @@ func TestBoardUX016ModalCollapsibleAccordions(t *testing.T) {
 	board.Issues[0].BlockedBy = nil
 	board.Issues[1].Parent = new(protocol.IssueId("iss-1"))
 
-	sh.Navigate(string(RouteBoard))
+	sh.Navigate(string(state.RouteBoard))
 	wb.Board.SelectIssue(sh.App, "iss-1")
 
 	tester := myui.NewTester(sh.View, 1440, 900)
@@ -74,7 +75,7 @@ func TestBoardUX016ModalCollapsibleAccordions(t *testing.T) {
 // #028 View mode switch preserves selected/focused issue and scrolls target view
 func TestBoardUX028ModeSwitchPreservesSelectionAndScroll(t *testing.T) {
 	wb, sh, _ := newSeededWorkbench(t)
-	sh.Navigate(string(RouteBoard))
+	sh.Navigate(string(state.RouteBoard))
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
 	tester.Frame()
@@ -97,7 +98,7 @@ func TestBoardUX028ModeSwitchPreservesSelectionAndScroll(t *testing.T) {
 // #035 Issue detail modal Prev/Next keeps modal mounted, resets scroll to 0, shows "N / M"
 func TestBoardUX035ModalPrevNextScrollResetAndPosition(t *testing.T) {
 	wb, sh, _ := newSeededWorkbench(t)
-	sh.Navigate(string(RouteBoard))
+	sh.Navigate(string(state.RouteBoard))
 	wb.Board.SelectIssue(sh.App, "iss-1")
 
 	tester := myui.NewTester(sh.View, 1440, 900)
@@ -123,7 +124,7 @@ func TestBoardUX035ModalPrevNextScrollResetAndPosition(t *testing.T) {
 // #041 Board keyboard navigation (J/K, H/L column switch, Enter detail, P priority, C create, S status)
 func TestBoardUX041KeyboardNavigationColumnsEnterAndPriority(t *testing.T) {
 	wb, sh, stub := newSeededWorkbench(t)
-	sh.Navigate(string(RouteBoard))
+	sh.Navigate(string(state.RouteBoard))
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
 	tester.Frame()
@@ -170,7 +171,7 @@ func TestBoardUX041KeyboardNavigationColumnsEnterAndPriority(t *testing.T) {
 // #052 Optimistic Kanban drag move + conflict rollback with toast
 func TestBoardUX052OptimisticDragAndConflictRollback(t *testing.T) {
 	wb, sh, stub := newSeededWorkbench(t)
-	sh.Navigate(string(RouteBoard))
+	sh.Navigate(string(state.RouteBoard))
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
 	tester.Frame()
@@ -222,7 +223,7 @@ func TestBoardUX053OptimisticChecklistProgressAndPriority(t *testing.T) {
 // #064 Undo move / cancel / delete via Toast action and Cmd+Z
 func TestBoardUX064BoardUndoToastAndCmdZ(t *testing.T) {
 	wb, sh, stub := newSeededWorkbench(t)
-	sh.Navigate(string(RouteBoard))
+	sh.Navigate(string(state.RouteBoard))
 
 	// Move iss-1 todo -> done, then undo via Cmd+Z restores todo.
 	wb.Board.MoveIssueStatus(sh.App, "iss-1", protocol.IssueStatusDone)
@@ -256,7 +257,7 @@ func TestBoardUX064BoardUndoToastAndCmdZ(t *testing.T) {
 // #079 Filtered 0-result centered empty state with active tags + one-click Clear Filters
 func TestBoardUX079FilteredZeroResultsAndClearButton(t *testing.T) {
 	wb, sh, _ := newSeededWorkbench(t)
-	sh.Navigate(string(RouteBoard))
+	sh.Navigate(string(state.RouteBoard))
 	wb.Board.Filter.Set("nonexistent-xyz-token")
 
 	tester := myui.NewTester(sh.View, 1440, 900)
@@ -325,7 +326,7 @@ func TestBoardUX091CreateInheritsRepoAndLaneStatus(t *testing.T) {
 // #102 Previewing an issue preserves the draft and leaves the issue untouched.
 func TestBoardUX102StartIssueInProjects(t *testing.T) {
 	wb, sh, stub := newSeededWorkbench(t)
-	sh.Navigate(string(RouteBoard))
+	sh.Navigate(string(state.RouteBoard))
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
 	tester.Frame()
@@ -339,7 +340,7 @@ func TestBoardUX102StartIssueInProjects(t *testing.T) {
 		t.Fatal(err)
 	}
 	tester.Frame()
-	if sh.Route != RouteProjects {
+	if sh.Route != state.RouteProjects {
 		t.Fatalf("expected project preview, got %s", sh.Route)
 	}
 	if got := wb.Projects.ChatDraft.Peek(); got != "Keep me" {
@@ -354,7 +355,7 @@ func TestBoardUX102StartIssueInProjects(t *testing.T) {
 		t.Fatal(err)
 	}
 	tester.Frame()
-	if sh.Route != RouteBoard {
+	if sh.Route != state.RouteBoard {
 		t.Fatal("cancel did not restore board")
 	}
 }
@@ -362,7 +363,7 @@ func TestBoardUX102StartIssueInProjects(t *testing.T) {
 // #034, #042, #054, #063, #106: Inbox focus continuity, keyboard triage, optimistic archive, archive-all undo, inline quick reply
 func TestInboxUX034_042_054_063_106(t *testing.T) {
 	wb, sh, stub := newSeededWorkbench(t)
-	sh.Navigate(string(RouteInbox))
+	sh.Navigate(string(state.RouteInbox))
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
 	tester.Frame()
@@ -448,7 +449,7 @@ func TestDashboardUX022_094ProgressiveDisclosureAndWorkStatePriority(t *testing.
 		Words:  protocol.InboxWords{Title: "Approve shell.exec", Body: "Needs approval"},
 	})
 	sh.Bridge.ApplyBundle(protocol.SliceMaskInbox, protocol.SliceBundle{Seq: 2, Inbox: inbox})
-	sh.Route = RouteID("/dashboard")
+	sh.Route = state.RouteID("/dashboard")
 
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()

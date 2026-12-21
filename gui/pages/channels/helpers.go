@@ -14,8 +14,8 @@ import (
 )
 
 func trackChannelTimeline(s *state.App, local *myui.Signal[int]) {
-	if s != nil {
-		state.TrackSeqSig(s.Store.CollabSeq)
+	if s != nil && s.Store != nil && s.Store.Collab != nil {
+		_ = s.Store.Collab.Get()
 	}
 	if local != nil {
 		_ = local.Get()

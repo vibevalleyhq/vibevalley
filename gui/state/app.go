@@ -252,13 +252,6 @@ func (a *App) TrackRev() {
 	}
 }
 
-// TrackSeqSig reads a slice sequence signal when non-nil so a Dynamic block subscribes to updates.
-func TrackSeqSig(sig *myui.Signal[int64]) {
-	if sig != nil {
-		_ = sig.Get()
-	}
-}
-
 // TrackLocal reads one or more page-local revision signals so a Dynamic or Memo scope subscribes.
 func TrackLocal(sigs ...*myui.Signal[uint64]) {
 	for _, sig := range sigs {
@@ -268,7 +261,7 @@ func TrackLocal(sigs ...*myui.Signal[uint64]) {
 	}
 }
 
-// TrackSlices reads Rev, ChromeRev, and the slice sequence signals selected by mask.
+// TrackSlices reads Rev, ChromeRev, and the native Solid-2 slice stores selected by mask.
 func (a *App) TrackSlices(mask protocol.SliceMask) {
 	if a == nil {
 		return
@@ -277,23 +270,23 @@ func (a *App) TrackSlices(mask protocol.SliceMask) {
 	if a.Store == nil {
 		return
 	}
-	if mask&protocol.SliceMaskBoard != 0 {
-		TrackSeqSig(a.Store.BoardSeq)
+	if mask&protocol.SliceMaskBoard != 0 && a.Store.Board != nil {
+		_ = a.Store.Board.Get()
 	}
-	if mask&protocol.SliceMaskSessions != 0 {
-		TrackSeqSig(a.Store.SessionSeq)
+	if mask&protocol.SliceMaskSessions != 0 && a.Store.Sessions != nil {
+		_ = a.Store.Sessions.Get()
 	}
-	if mask&protocol.SliceMaskCollab != 0 {
-		TrackSeqSig(a.Store.CollabSeq)
+	if mask&protocol.SliceMaskCollab != 0 && a.Store.Collab != nil {
+		_ = a.Store.Collab.Get()
 	}
-	if mask&protocol.SliceMaskInbox != 0 {
-		TrackSeqSig(a.Store.InboxSeq)
+	if mask&protocol.SliceMaskInbox != 0 && a.Store.Inbox != nil {
+		_ = a.Store.Inbox.Get()
 	}
-	if mask&protocol.SliceMaskOps != 0 {
-		TrackSeqSig(a.Store.OpsSeq)
+	if mask&protocol.SliceMaskOps != 0 && a.Store.Ops != nil {
+		_ = a.Store.Ops.Get()
 	}
-	if mask&protocol.SliceMaskFarm != 0 {
-		TrackSeqSig(a.Store.FarmSeq)
+	if mask&protocol.SliceMaskFarm != 0 && a.Store.Farm != nil {
+		_ = a.Store.Farm.Get()
 	}
 }
 

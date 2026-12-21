@@ -17,8 +17,8 @@ import (
 
 func renderChatContextTelemetryDock(p design.Palette, s *state.App, pg *Page) {
 	myui.Dynamic(func() {
-		if s != nil {
-			state.TrackSeqSig(s.Store.SessionSeq)
+		if s != nil && s.Store != nil && s.Store.Sessions != nil {
+			_ = s.Store.Sessions.Get()
 		}
 		if pg.domains != nil && pg.domains.FeedRev != nil {
 			_ = pg.domains.FeedRev.Get()

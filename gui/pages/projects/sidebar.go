@@ -142,7 +142,9 @@ func renderProjectsSidebar(
 				_ = pg.domains.NavRev.Get()
 			}
 			if s != nil {
-				state.TrackSeqSig(s.Store.SessionSeq)
+				if s.Store != nil && s.Store.Sessions != nil {
+					_ = s.Store.Sessions.Get()
+				}
 				s.TrackRev()
 			}
 			repo := pg.repoByID(repoID)

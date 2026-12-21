@@ -30,11 +30,23 @@ var forbiddenShellMirrorFields = map[string]bool{
 	"ConnSig":     true,
 }
 
+var forbiddenLegacySliceSeqNames = map[string]bool{
+	"BoardSeq":    true,
+	"SessionSeq":  true,
+	"SessionsSeq": true,
+	"CollabSeq":   true,
+	"InboxSeq":    true,
+	"OpsSeq":      true,
+	"FarmSeq":     true,
+	"TrackSeqSig": true,
+}
+
 // checkArchV2Guards enforces Design-It-Twice V3 static governance invariants:
 //  1. [no-page-mutex]: forbids sync.Mutex / sync.RWMutex fields or vars in non-test gui/pages/... and gui/mobile/...
 //  2. [no-untyped-bridge-call]: forbids CallRaw / CallRPC / CallRPCAsync / RunRPCAsync calls in non-test gui/...
 //  3. [no-shell-signal-mirror]: forbids gui/desktop.Shell from re-declaring mirrored Store slice/connection signals.
 //  4. [no-svc-memory-shadow]: forbids internal/server/svc/... packages and package/struct map[protocol.ProjectId]protocol.Project caches in internal/server/...
+//  5. [no-legacy-slice-seq]: forbids re-introducing legacy per-slice *Seq signals or TrackSeqSig anywhere under non-test gui/...
 func checkArchV2Guards(pkg *packages.Package, root, modPrefix string, report *GuardReport) {
 	rp := relPkg(pkg.PkgPath, modPrefix)
 
@@ -69,6 +81,7 @@ func checkArchV2Guards(pkg *packages.Package, root, modPrefix string, report *Gu
 		}
 		if checkBridge {
 			checkNoUntypedBridgeCall(pkg, file, rel, report)
+			checkNoLegacySliceSeq(pkg, file, rel, report)
 		}
 		if checkShell {
 			checkNoShellSignalMirror(pkg, file, rel, report)
@@ -244,6 +257,24 @@ func checkNoUntypedBridgeCall(pkg *packages.Package, file *ast.File, rel string,
 			Line:    pkg.Fset.Position(call.Pos()).Line,
 			Message: fmt.Sprintf("untyped bridge/RPC helper call %s(...) is forbidden under gui/...", name),
 			Fix:     "Call typed s.Bridge.Call(ctx, protocol.OpXxx, req) / CallVoid directly (inside s.RunAsync for async UI handlers).",
+		})
+		return true
+	})
+}
+
+func checkNoLegacySliceSeq(pkg *packages.Package, file *ast.File, rel string, report *GuardReport) {
+	ast.Inspect(file, func(n ast.Node) bool {
+		id, ok := n.(*ast.Ident)
+		if !ok || !forbiddenLegacySliceSeqNames[id.Name] {
+			return true
+		}
+		report.Violations = append(report.Violations, Violation{
+			Rule:    "no-legacy-slice-seq",
+			Package: pkg.PkgPath,
+			File:    rel,
+			Line:    pkg.Fset.Position(id.Pos()).Line,
+			Message: fmt.Sprintf("legacy slice sequence signal/helper %q is forbidden under gui/...", id.Name),
+			Fix:     "Read reactive slice state directly from the 6 native Solid-2 stores on s.Store (Board, Sessions, Collab, Inbox, Ops, Farm) via .Get(), .Select(...), .Field(...), or myui.ForStore.",
 		})
 		return true
 	})

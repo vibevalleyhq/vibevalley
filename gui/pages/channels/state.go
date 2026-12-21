@@ -252,8 +252,6 @@ type Page struct {
 	extra *channelComposerExtra
 
 	// Cross-page callbacks wired by Workbench (channels never imports sibling gui/pages/*).
-
-	OnContinueSession      func(s *state.App, id string) bool
 	OnOpenShareCard        func(s *state.App, text, sourceLabel, authorLabel, timestamp string)
 	OnOpenImageShare       func(s *state.App, raw []byte, alt, source, model string)
 	OnOpenMarkdownLink     func(s *state.App, url string)

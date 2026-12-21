@@ -413,10 +413,6 @@ func (pg *Page) RenderNoProviderOnboardingBanner(s *state.App, p design.Palette)
 			}
 			pg.ensureProviderStatusLoaded(s)
 		})
-	} else {
-		myui.Watch(s.Store.OpsSeq.Get, func(_, _ int64) {
-			pg.ensureProviderStatusLoaded(s)
-		})
 	}
 	if pg.HasConfiguredAIProvider(s) {
 		return

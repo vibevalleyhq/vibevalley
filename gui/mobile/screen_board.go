@@ -82,13 +82,8 @@ func (sc *boardScreen) renderList(a *App, p design.Palette) {
 
 			Notice(sc.notice, p)
 			myui.Dynamic(func() {
-				_ = a.Store.BoardSeq.Get()
 				activeLaneIdx := sc.lanePage.Get()
-				boardSlice := a.Store.Bridge.Board()
-				var allIssues []protocol.Issue
-				if boardSlice != nil {
-					allIssues = boardSlice.Issues
-				}
+				allIssues := a.Store.Board.Get().Issues
 
 				myui.Row().
 					Label("mobile-board-lane-tabs").
@@ -118,15 +113,12 @@ func (sc *boardScreen) renderList(a *App, p design.Palette) {
 			mymobile.PageView(sc.lanePage, len(boardLanes), func(pageIdx int) {
 				laneStatus := boardLanes[pageIdx]
 				laneIssuesMemo := myui.NewMemoFunc(func() []protocol.Issue {
-					_ = a.Store.BoardSeq.Get()
 					_ = a.Store.Rev.Get()
-					boardSlice := a.Store.Bridge.Board()
+					boardSlice := a.Store.Board.Get()
 					var laneIssues []protocol.Issue
-					if boardSlice != nil {
-						for _, iss := range boardSlice.Issues {
-							if iss.Status == laneStatus || (laneStatus == protocol.IssueStatusTodo && iss.Status == protocol.IssueStatusBacklog) {
-								laneIssues = append(laneIssues, iss)
-							}
+					for _, iss := range boardSlice.Issues {
+						if iss.Status == laneStatus || (laneStatus == protocol.IssueStatusTodo && iss.Status == protocol.IssueStatusBacklog) {
+							laneIssues = append(laneIssues, iss)
 						}
 					}
 					return laneIssues
@@ -152,14 +144,12 @@ func (sc *boardScreen) renderList(a *App, p design.Palette) {
 						EmptyState("issues", locales.BoardLaneEmpty(rich.IssueStatusLabel(laneStatus)), p).Style(style.Grow(0), style.Padding(12))
 						if laneStatus == protocol.IssueStatusTodo {
 							myui.Dynamic(func() {
-								_ = a.Store.BoardSeq.Get()
-								if b := a.Store.Bridge.Board(); b != nil {
-									if n := countByStatus(b.Issues, protocol.IssueStatusInReview); n > 0 {
-										ActionButton(locales.MobileViewReview(fmt.Sprint(n)), design.ButtonSecondary, p).OnClick(func() {
-											sc.lanePage.Set(slices.Index(boardLanes, protocol.IssueStatusInReview))
-											device.HapticSelection()
-										})
-									}
+								b := a.Store.Board.Get()
+								if n := countByStatus(b.Issues, protocol.IssueStatusInReview); n > 0 {
+									ActionButton(locales.MobileViewReview(fmt.Sprint(n)), design.ButtonSecondary, p).OnClick(func() {
+										sc.lanePage.Set(slices.Index(boardLanes, protocol.IssueStatusInReview))
+										device.HapticSelection()
+									})
 								}
 							})
 						}
@@ -212,14 +202,12 @@ func (sc *boardScreen) renderDetail(a *App, issueID string, p design.Palette) {
 			}
 			design.ScrollContainer(p, func() {
 				myui.Dynamic(func() {
-					_ = a.Store.BoardSeq.Get()
+					b := a.Store.Board.Get()
 					var found *protocol.Issue
-					if b := a.Store.Bridge.Board(); b != nil {
-						for i := range b.Issues {
-							if b.Issues[i].Id == issueID {
-								found = &b.Issues[i]
-								break
-							}
+					for i := range b.Issues {
+						if b.Issues[i].Id == issueID {
+							found = &b.Issues[i]
+							break
 						}
 					}
 					if found == nil {

@@ -6,13 +6,14 @@ import (
 
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/host/island"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
 func TestVoiceSyncFromInboxCrossPageStripAndIslandGlance(t *testing.T) {
 	sh := NewShell(nil, nil, false)
 	sh.OpeningVisible = false
-	sh.Navigate(string(RouteNotes))
+	sh.Navigate(string(state.RouteNotes))
 
 	tt := myui.NewTester(sh.View, 1200, 780)
 	defer tt.Close()

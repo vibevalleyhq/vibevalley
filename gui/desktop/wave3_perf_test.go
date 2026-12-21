@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
@@ -81,12 +82,10 @@ func TestVV023AndVV029RunAsyncAndWorkbenchCloseIsolation(t *testing.T) {
 func TestVV012StreamPollerPausesOffProjectsRoute(t *testing.T) {
 	wb, sh, stub := newSeededWorkbench(t)
 	st := wb.Projects
-	st.WithLock(func() {
-		st.StreamPollInterval = 15 * time.Millisecond
-	})
+	st.StreamPollInterval = 15 * time.Millisecond
 
 	// Navigate away to /settings before starting poller.
-	sh.Navigate(string(RouteSettings))
+	sh.Navigate(string(state.RouteSettings))
 	revBefore := sh.Store.Rev.Get()
 	callsBefore := len(stub.CallOps())
 

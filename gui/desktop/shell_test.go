@@ -21,6 +21,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/desktop"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/host/updater"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	hostproto "vibevalley.dev/vibevalley/internal/protocol/host"
@@ -48,7 +49,7 @@ func TestShellOpeningToWorkbenchNavigationAndShortcuts(t *testing.T) {
 	if err := tester.Click(locales.WebBasePlaceContentLabel()); err != nil {
 		t.Fatalf("click Notes rail button: %v", err)
 	}
-	if sh.Route != desktop.RouteNotes {
+	if sh.Route != state.RouteNotes {
 		t.Fatalf("expected RouteNotes, got %s", sh.Route)
 	}
 
@@ -86,11 +87,11 @@ func TestShellOpeningExitsWhenBridgeReadyBeforeMainWindow(t *testing.T) {
 	if _, ok := tester.Find("opening-view"); ok {
 		t.Fatalf("expected opening-view not rendered once Bridge is ready")
 	}
-	if got := sh.Store.BoardSeq.Peek(); got < 7 {
-		t.Fatalf("expected BoardSeq synced to >= 7, got %d", got)
+	if got := sh.Store.Board.Peek().Seq; got < 7 {
+		t.Fatalf("expected Board.Seq synced to >= 7, got %d", got)
 	}
-	if got := sh.Store.SessionSeq.Peek(); got < 9 {
-		t.Fatalf("expected SessionsSeq synced to >= 9, got %d", got)
+	if got := sh.Store.Sessions.Peek().Seq; got < 9 {
+		t.Fatalf("expected Sessions.Seq synced to >= 9, got %d", got)
 	}
 }
 
@@ -99,12 +100,12 @@ func TestShellFineGrainedSliceSignalsDoNotRebuildUnrelatedViews(t *testing.T) {
 	b.SetStatus(bridge.ConnReady, "")
 	sh := desktop.NewDefaultShell(b, platform.NewHost())
 	sh.ReactiveMainView = true
-	sh.Navigate(string(desktop.RouteProjects))
+	sh.Navigate(string(state.RouteProjects))
 
 	var projectsRenders atomic.Int32
 	sh.RenderMainView = func(s *desktop.Shell) {
 		myui.Dynamic(func() {
-			_ = s.Store.SessionSeq.Get()
+			_ = s.Store.Sessions.Get()
 			projectsRenders.Add(1)
 		})
 	}
@@ -118,18 +119,18 @@ func TestShellFineGrainedSliceSignalsDoNotRebuildUnrelatedViews(t *testing.T) {
 
 	chromeBefore := sh.ChromeRev.Get()
 	revBefore := sh.Store.Rev.Get()
-	sessBefore := sh.Store.SessionSeq.Get()
-	farmBefore := sh.Store.FarmSeq.Get()
+	sessBefore := sh.Store.Sessions.Peek().Seq
+	farmBefore := sh.Store.Farm.Peek().Seq
 
-	// Advance only Farm slice: FarmSeq increments; ChromeRev, Rev, SessionsSeq, and /projects view stay untouched.
+	// Advance only Farm slice: Farm.Seq increments; ChromeRev, Rev, Sessions.Seq, and /projects view stay untouched.
 	b.ApplyBundle(protocol.SliceMaskFor(protocol.SliceKindFarm), protocol.SliceBundle{
 		Farm: protocol.FarmFrame{Seq: 42},
 	})
 	sh.BumpSlice(protocol.SliceMaskFor(protocol.SliceKindFarm))
 	tester.Frame()
 
-	if sh.Store.FarmSeq.Get() != 42 || sh.Store.FarmSeq.Get() == farmBefore {
-		t.Fatalf("expected FarmSeq=42, got %d", sh.Store.FarmSeq.Get())
+	if sh.Store.Farm.Peek().Seq != 42 || sh.Store.Farm.Peek().Seq == farmBefore {
+		t.Fatalf("expected Farm.Seq=42, got %d", sh.Store.Farm.Peek().Seq)
 	}
 	if sh.ChromeRev.Get() != chromeBefore {
 		t.Fatalf("expected ChromeRev unchanged on Farm slice update: got %d want %d", sh.ChromeRev.Get(), chromeBefore)
@@ -137,8 +138,8 @@ func TestShellFineGrainedSliceSignalsDoNotRebuildUnrelatedViews(t *testing.T) {
 	if sh.Store.Rev.Get() != revBefore {
 		t.Fatalf("expected Rev unchanged on Farm slice update: got %d want %d", sh.Store.Rev.Get(), revBefore)
 	}
-	if sh.Store.SessionSeq.Get() != sessBefore {
-		t.Fatalf("expected SessionsSeq unchanged on Farm slice update: got %d want %d", sh.Store.SessionSeq.Get(), sessBefore)
+	if sh.Store.Sessions.Peek().Seq != sessBefore {
+		t.Fatalf("expected Sessions.Seq unchanged on Farm slice update: got %d want %d", sh.Store.Sessions.Peek().Seq, sessBefore)
 	}
 	if got := projectsRenders.Load(); got != 1 {
 		t.Fatalf("expected 0 /projects rebuilds on Farm slice update, got %d total renders", got)
@@ -209,21 +210,21 @@ func TestPapertrailsDefaultLightShellAndRailNavigation(t *testing.T) {
 
 	for _, tc := range []struct {
 		click     string
-		wantRoute desktop.RouteID
+		wantRoute state.RouteID
 		wantSub   string
 	}{
-		{click: locales.WebBasePlaceChatLabel(), wantRoute: desktop.RouteChannels},
-		{click: locales.WebBasePlaceIssuesLabel(), wantRoute: desktop.RouteBoard},
-		{click: locales.WebBasePlaceWorkspaceName(), wantRoute: desktop.RouteProjects},
-		{click: locales.WebBasePlaceRunsLabel(), wantRoute: desktop.RouteSessions},
-		{click: locales.WebBasePlaceContentLabel(), wantRoute: desktop.RouteNotes},
-		{click: locales.WebBasePlaceMediaLabel(), wantRoute: desktop.RouteMedia},
-		{click: locales.WebBasePlaceFarmLabel(), wantRoute: desktop.RouteFarm},
-		{click: locales.RuntimesRuntimes(), wantRoute: desktop.RouteRuntimes},
-		{click: locales.WebBasePlaceTeamLabel(), wantRoute: desktop.RouteAgents},
-		{click: locales.InboxInbox(), wantRoute: desktop.RouteInbox},
-		{click: locales.WebBasePlaceSettingsLabel(), wantRoute: desktop.RouteSettings},
-		{click: locales.WebBasePlaceDashboardLabel(), wantRoute: desktop.RouteDashboard},
+		{click: locales.WebBasePlaceChatLabel(), wantRoute: state.RouteChannels},
+		{click: locales.WebBasePlaceIssuesLabel(), wantRoute: state.RouteBoard},
+		{click: locales.WebBasePlaceWorkspaceName(), wantRoute: state.RouteProjects},
+		{click: locales.WebBasePlaceRunsLabel(), wantRoute: state.RouteSessions},
+		{click: locales.WebBasePlaceContentLabel(), wantRoute: state.RouteNotes},
+		{click: locales.WebBasePlaceMediaLabel(), wantRoute: state.RouteMedia},
+		{click: locales.WebBasePlaceFarmLabel(), wantRoute: state.RouteFarm},
+		{click: locales.RuntimesRuntimes(), wantRoute: state.RouteRuntimes},
+		{click: locales.WebBasePlaceTeamLabel(), wantRoute: state.RouteAgents},
+		{click: locales.InboxInbox(), wantRoute: state.RouteInbox},
+		{click: locales.WebBasePlaceSettingsLabel(), wantRoute: state.RouteSettings},
+		{click: locales.WebBasePlaceDashboardLabel(), wantRoute: state.RouteDashboard},
 	} {
 		if err := tester.Click(tc.click); err != nil {
 			t.Fatalf("click %q rail button: %v", tc.click, err)
@@ -237,12 +238,12 @@ func TestPapertrailsDefaultLightShellAndRailNavigation(t *testing.T) {
 	// Verify legacy route aliases (/inbox, /sessions, /media, /devtools) stay valid.
 	for _, alias := range []struct {
 		path      string
-		wantRoute desktop.RouteID
+		wantRoute state.RouteID
 	}{
-		{"/inbox", desktop.RouteInbox},
-		{"/sessions", desktop.RouteSessions},
-		{"/media", desktop.RouteMedia},
-		{"/dev", desktop.RouteDev},
+		{"/inbox", state.RouteInbox},
+		{"/sessions", state.RouteSessions},
+		{"/media", state.RouteMedia},
+		{"/dev", state.RouteDev},
 	} {
 		sh.Navigate(alias.path)
 		if sh.Route != alias.wantRoute {
@@ -279,7 +280,7 @@ func TestPapertrailsDefaultLightShellAndRailNavigation(t *testing.T) {
 
 	if dir := os.Getenv("VV_SHELL_PREVIEW_DIR"); dir != "" {
 		sh.SetLocale(protocol.LocaleZh)
-		sh.Navigate(string(desktop.RouteBoard))
+		sh.Navigate(string(state.RouteBoard))
 		query := myui.NewSignal("")
 		sh.RenderMainView = func(s *desktop.Shell) {
 			p := s.Env.Palette

@@ -9,6 +9,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/host/updater"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/locales"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
@@ -190,19 +191,19 @@ func (s *Shell) Commands() []design.CommandItem {
 	}
 
 	items := []design.CommandItem{
-		{ID: "nav-dashboard", Title: locales.WebBasePlaceDashboardLabel(), Category: catNav, Icon: "log", Shortcut: FormatShortcut("Cmd+0"), Action: func() { s.Navigate(string(RouteDashboard)) }},
-		{ID: "nav-channels", Title: locales.WebBasePlaceChatLabel(), Category: catNav, Icon: "chat", Shortcut: FormatShortcut("Cmd+1"), Action: func() { s.Navigate(string(RouteChannels)) }},
-		{ID: "nav-board", Title: locales.WebBasePlaceIssuesLabel(), Category: catNav, Icon: "issues", Shortcut: FormatShortcut("Cmd+2"), Action: func() { s.Navigate(string(RouteBoard)) }},
-		{ID: "nav-projects", Title: locales.WebBasePlaceWorkspaceName(), Category: catNav, Icon: "terminal", Shortcut: FormatShortcut("Cmd+3"), Action: func() { s.Navigate(string(RouteProjects)) }},
-		{ID: "nav-sessions", Title: locales.DashboardRuns(), Category: catNav, Icon: "clock", Shortcut: FormatShortcut("Cmd+4"), Action: func() { s.Navigate(string(RouteSessions)) }},
-		{ID: "nav-notes", Title: locales.WebBasePlaceContentLabel(), Category: catNav, Icon: "notes", Shortcut: FormatShortcut("Cmd+5"), Action: func() { s.Navigate(string(RouteNotes)) }},
-		{ID: "nav-media", Title: locales.MediaMediaLibrary(), Category: catNav, Icon: "media", Shortcut: FormatShortcut("Cmd+6"), Action: func() { s.Navigate(string(RouteMedia)) }},
-		{ID: "nav-farm", Title: locales.WebBasePlaceFarmLabel(), Category: catNav, Icon: "farm", Shortcut: FormatShortcut("Cmd+7"), Action: func() { s.Navigate(string(RouteFarm)) }},
-		{ID: "nav-runtimes", Title: locales.WebBasePlaceRuntimesLabel(), Category: catNav, Icon: "runtimes", Shortcut: FormatShortcut("Cmd+8"), Action: func() { s.Navigate(string(RouteRuntimes)) }},
-		{ID: "nav-agents", Title: locales.WebBasePlaceTeamLabel(), Category: catNav, Icon: "agents", Shortcut: FormatShortcut("Cmd+9"), Action: func() { s.Navigate(string(RouteAgents)) }},
-		{ID: "nav-story", Title: titleStory, Category: catNav, Icon: "catalog", Keywords: []string{"story", "storybook", "components", "组件", "设计系统"}, Action: func() { s.Navigate(string(RouteStory)) }},
-		{ID: "nav-inbox", Title: titleInbox, Category: catNav, Icon: "inbox", Shortcut: FormatShortcut("Cmd+I"), Action: func() { s.Navigate(string(RouteInbox)) }},
-		{ID: "nav-settings", Title: locales.WebBasePlaceSettingsLabel(), Category: catApp, Icon: "settings", Shortcut: FormatShortcut("Cmd+,"), Action: func() { s.Navigate(string(RouteSettings)) }},
+		{ID: "nav-dashboard", Title: locales.WebBasePlaceDashboardLabel(), Category: catNav, Icon: "log", Shortcut: FormatShortcut("Cmd+0"), Action: func() { s.Navigate(string(state.RouteDashboard)) }},
+		{ID: "nav-channels", Title: locales.WebBasePlaceChatLabel(), Category: catNav, Icon: "chat", Shortcut: FormatShortcut("Cmd+1"), Action: func() { s.Navigate(string(state.RouteChannels)) }},
+		{ID: "nav-board", Title: locales.WebBasePlaceIssuesLabel(), Category: catNav, Icon: "issues", Shortcut: FormatShortcut("Cmd+2"), Action: func() { s.Navigate(string(state.RouteBoard)) }},
+		{ID: "nav-projects", Title: locales.WebBasePlaceWorkspaceName(), Category: catNav, Icon: "terminal", Shortcut: FormatShortcut("Cmd+3"), Action: func() { s.Navigate(string(state.RouteProjects)) }},
+		{ID: "nav-sessions", Title: locales.DashboardRuns(), Category: catNav, Icon: "clock", Shortcut: FormatShortcut("Cmd+4"), Action: func() { s.Navigate(string(state.RouteSessions)) }},
+		{ID: "nav-notes", Title: locales.WebBasePlaceContentLabel(), Category: catNav, Icon: "notes", Shortcut: FormatShortcut("Cmd+5"), Action: func() { s.Navigate(string(state.RouteNotes)) }},
+		{ID: "nav-media", Title: locales.MediaMediaLibrary(), Category: catNav, Icon: "media", Shortcut: FormatShortcut("Cmd+6"), Action: func() { s.Navigate(string(state.RouteMedia)) }},
+		{ID: "nav-farm", Title: locales.WebBasePlaceFarmLabel(), Category: catNav, Icon: "farm", Shortcut: FormatShortcut("Cmd+7"), Action: func() { s.Navigate(string(state.RouteFarm)) }},
+		{ID: "nav-runtimes", Title: locales.WebBasePlaceRuntimesLabel(), Category: catNav, Icon: "runtimes", Shortcut: FormatShortcut("Cmd+8"), Action: func() { s.Navigate(string(state.RouteRuntimes)) }},
+		{ID: "nav-agents", Title: locales.WebBasePlaceTeamLabel(), Category: catNav, Icon: "agents", Shortcut: FormatShortcut("Cmd+9"), Action: func() { s.Navigate(string(state.RouteAgents)) }},
+		{ID: "nav-story", Title: titleStory, Category: catNav, Icon: "catalog", Keywords: []string{"story", "storybook", "components", "组件", "设计系统"}, Action: func() { s.Navigate(string(state.RouteStory)) }},
+		{ID: "nav-inbox", Title: titleInbox, Category: catNav, Icon: "inbox", Shortcut: FormatShortcut("Cmd+I"), Action: func() { s.Navigate(string(state.RouteInbox)) }},
+		{ID: "nav-settings", Title: locales.WebBasePlaceSettingsLabel(), Category: catApp, Icon: "settings", Shortcut: FormatShortcut("Cmd+,"), Action: func() { s.Navigate(string(state.RouteSettings)) }},
 		{ID: "open-quick-switcher", Title: titleQuickSwitch, Category: catNav, Icon: "search", Shortcut: FormatShortcut("Cmd+J"), Action: func() { s.TriggerQuickSwitcher() }},
 		{ID: "open-shortcuts", Title: titleShortcuts, Category: catApp, Icon: "help", Shortcut: "?", Action: func() { s.OpenShortcutsModal() }},
 		{ID: "toggle-theme", Title: titleTheme, Category: catAppearance, Icon: "appearance", Keywords: []string{"theme", "dark", "light", "深色", "浅色", "深浅色", "主题"}, Action: func() { s.ToggleTheme() }},
@@ -216,7 +217,7 @@ func (s *Shell) Commands() []design.CommandItem {
 	if s.DebugEnabled {
 		items = append(items, design.CommandItem{
 			ID: "nav-dev", Title: titleDevTools, Category: catDebug, Icon: "bug",
-			Action: func() { s.Navigate(string(RouteDev)) },
+			Action: func() { s.Navigate(string(state.RouteDev)) },
 		})
 	}
 
@@ -227,7 +228,7 @@ func (s *Shell) Commands() []design.CommandItem {
 				title := fmt.Sprintf("#%d %s", iss.Number, iss.Title)
 				items = append(items, design.CommandItem{
 					ID: "issue-" + id, Title: title, Category: catIssue, Icon: "issues", Keywords: []string{fmt.Sprintf("#%d", iss.Number)},
-					Action: func() { s.OpenTarget(RouteBoard, id) },
+					Action: func() { s.OpenTarget(state.RouteBoard, id) },
 				})
 			}
 			for _, rh := range board.RepoHealth {
@@ -237,7 +238,7 @@ func (s *Shell) Commands() []design.CommandItem {
 				repoName := rh.Repo
 				items = append(items, design.CommandItem{
 					ID: "repo-" + repoName, Title: repoName, Category: catRepo, Icon: "terminal",
-					Action: func() { s.OpenTarget(RouteProjects, repoName) },
+					Action: func() { s.OpenTarget(state.RouteProjects, repoName) },
 				})
 			}
 		}
@@ -256,7 +257,7 @@ func (s *Shell) Commands() []design.CommandItem {
 				}
 				items = append(items, design.CommandItem{
 					ID: "channel-" + chID, Title: "#" + label, Category: catChannel, Icon: "chat", Shortcut: chID,
-					Action: func() { s.OpenTarget(RouteChannels, chID) },
+					Action: func() { s.OpenTarget(state.RouteChannels, chID) },
 				})
 			}
 		}
@@ -277,7 +278,7 @@ func (s *Shell) workbenchActionCommands() []design.CommandItem {
 	catAction, catApp := pick("动作", "Actions"), pick("应用", "App")
 	newID := "action-new-chat"
 	newKeywords := []string{"new", "chat", "session", "conversation", "新建", "对话", "会话"}
-	if s.Route == RouteNotes {
+	if s.Route == state.RouteNotes {
 		newID = "action-new-note"
 		newKeywords = []string{"new", "note", "新建", "笔记"}
 	}
@@ -297,7 +298,7 @@ func (s *Shell) workbenchActionCommands() []design.CommandItem {
 			ID: "action-clear-outbox", Title: pick("清理渠道未投递消息", "Clear Connector Outbox"), Category: catAction, Icon: "delete",
 			Keywords: []string{"clear", "outbox", "connector", "queue", "wechat", "feishu", "清理", "待发", "未投递", "渠道"},
 			Action: func() {
-				s.invokeHook(func() func() { return s.OnClearOutbox }, func() { s.Navigate(string(RouteSettings) + "/connectors") })
+				s.invokeHook(func() func() { return s.OnClearOutbox }, func() { s.Navigate(string(state.RouteSettings) + "/connectors") })
 			},
 		},
 		{

@@ -10,6 +10,7 @@ import (
 
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/pages/projects"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
@@ -316,7 +317,7 @@ func TestRuntimeSetupActions(t *testing.T) {
 	wb.Projects.Repos = []*projects.RepoEntry{{ID: "sandbox", Name: "fixture", Path: t.TempDir()}}
 	wb.Projects.ActiveRepoID = "sandbox"
 	tc.click("runtime-start-chat-codex")
-	if sh.Route != RouteProjects || opened.Runtime != "codex" || opened.Cwd == nil || *opened.Cwd == "" {
+	if sh.Route != state.RouteProjects || opened.Runtime != "codex" || opened.Cwd == nil || *opened.Cwd == "" {
 		t.Fatalf("did not open Codex in workspace: %q %q", sh.Route, opened.Runtime)
 	}
 }

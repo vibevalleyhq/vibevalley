@@ -12,6 +12,7 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
@@ -431,7 +432,7 @@ func (s *Shell) shortcutCatalog() []shortcutDocRow {
 	}
 }
 
-func (s *Shell) routeShortcutSection(route RouteID) (string, []shortcutDocRow) {
+func (s *Shell) routeShortcutSection(route state.RouteID) (string, []shortcutDocRow) {
 	isEn := s.LocaleCode() == "en"
 	pick := func(zh, en string) string {
 		if isEn {
@@ -441,7 +442,7 @@ func (s *Shell) routeShortcutSection(route RouteID) (string, []shortcutDocRow) {
 	}
 	row := func(zh, en, chord string) shortcutDocRow { return shortcutDocRow{Label: pick(zh, en), Shortcut: chord} }
 	switch route {
-	case RouteProjects, RouteSessions:
+	case state.RouteProjects, state.RouteSessions:
 		return pick("当前页面 · 项目对话", "Current Page · Projects"), []shortcutDocRow{
 			row("聚焦输入框", "Focus Composer", "/  /  "+FormatShortcut("Cmd+L")),
 			row("切换权限模式", "Cycle Permission Mode", FormatShortcut("Shift+Tab")),
@@ -451,14 +452,14 @@ func (s *Shell) routeShortcutSection(route RouteID) (string, []shortcutDocRow) {
 			row("停止当前生成", "Stop Generation", FormatShortcut("Cmd+.")),
 			row("权限审批（允许 / 总是 / 拒绝）", "Permission (Allow / Always / Deny)", "Y / A / N"),
 		}
-	case RouteChannels:
+	case state.RouteChannels:
 		return pick("当前页面 · 频道", "Current Page · Channels"), []shortcutDocRow{
 			row("快切频道 / 会话", "Quick Switcher", FormatShortcut("Cmd+J")),
 			row("聚焦输入框", "Focus Composer", "/  /  "+FormatShortcut("Cmd+L")),
 			row("提及队友", "Mention Teammate", "@"),
 			row("发送 / 换行", "Send / Newline", "Enter / "+FormatShortcut("Shift+Enter")),
 		}
-	case RouteBoard:
+	case state.RouteBoard:
 		return pick("当前页面 · 看板", "Current Page · Board"), []shortcutDocRow{
 			row("上下选择工单", "Select Previous / Next Issue", "K / J"),
 			row("左右切换泳道", "Switch Columns Left / Right", "H / L"),
@@ -467,25 +468,25 @@ func (s *Shell) routeShortcutSection(route RouteID) (string, []shortcutDocRow) {
 			row("修改状态 / 优先级", "Change Status / Priority", "S / P"),
 			row("撤销移动 / 取消", "Undo Move / Cancel", FormatShortcut("Cmd+Z")),
 		}
-	case RouteInbox, RouteDashboard:
+	case state.RouteInbox, state.RouteDashboard:
 		return pick("当前页面 · 收件箱与总览", "Current Page · Inbox & Overview"), []shortcutDocRow{
 			row("上下浏览通知", "Next / Previous Notification", "J / K"),
 			row("跳转到原上下文", "Open Source Context", "Enter"),
 			row("归档当前项", "Archive Notification", "E"),
 			row("标为未读", "Mark Unread", "U"),
 		}
-	case RouteNotes:
+	case state.RouteNotes:
 		return pick("当前页面 · 笔记", "Current Page · Notes"), []shortcutDocRow{
 			row("插入块斜杠菜单", "Block Slash Menu", "/"),
 			row("插入链接", "Insert Link", FormatShortcut("Cmd+Shift+K")),
 			row("撤销 / 重做", "Undo / Redo", FormatShortcut("Cmd+Z")+" / "+FormatShortcut("Cmd+Shift+Z")),
 		}
-	case RouteFarm:
+	case state.RouteFarm:
 		return pick("当前页面 · 农场", "Current Page · Farm"), []shortcutDocRow{
 			row("返回项目对话", "Return to Projects", FormatShortcut("Cmd+3")),
 			row("返回频道", "Return to Channels", FormatShortcut("Cmd+1")),
 		}
-	case RouteSettings:
+	case state.RouteSettings:
 		return pick("当前页面 · 设置", "Current Page · Settings"), []shortcutDocRow{
 			row("搜索设置项", "Search Settings", "/"),
 		}

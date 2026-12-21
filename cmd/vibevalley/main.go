@@ -23,6 +23,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/desktop"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/host/updater"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/agent"
 	"vibevalley.dev/vibevalley/internal/cli"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
@@ -201,7 +202,7 @@ func run(ctx context.Context, args []string, cliOpts cli.RunOptions) int {
 				mygo.App.Focus()
 			},
 			func() {
-				app.Shell.Navigate(string(desktop.RouteFarm))
+				app.Shell.Navigate(string(state.RouteFarm))
 				if w := app.MainWindow.Load(); w != nil && !w.IsDestroyed() {
 					w.Show()
 					w.Focus()
@@ -510,7 +511,7 @@ func bootDesktopApp(ctx context.Context, opts DesktopOptions) (*DesktopApp, erro
 	app.Menu = platform.BuildAppMenu(platform.MenuActions{
 		NewLabel:         sh.NewLabel(),
 		OnNewItem:        sh.NewItem,
-		OnNewTerminal:    func() { sh.Navigate(string(desktop.RouteSessions)) },
+		OnNewTerminal:    func() { sh.Navigate(string(state.RouteSessions)) },
 		OnCommandPalette: func() { sh.ToggleCommandPalette() },
 		OnToggleSidebar:  func() { sh.SidebarOpen = !sh.SidebarOpen; sh.BumpChrome() },
 		OnToggleIsland: func() {
@@ -521,7 +522,7 @@ func bootDesktopApp(ctx context.Context, opts DesktopOptions) (*DesktopApp, erro
 			}
 			sh.BumpChrome()
 		},
-		OnSettings: func() { sh.Navigate(string(desktop.RouteSettings)) },
+		OnSettings: func() { sh.Navigate(string(state.RouteSettings)) },
 		OnCheckUpdates: func() {
 			sh.Navigate("/settings/updates")
 			sh.CheckForUpdates()

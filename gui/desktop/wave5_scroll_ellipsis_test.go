@@ -10,6 +10,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/components/chat"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	pagesprojects "vibevalley.dev/vibevalley/gui/pages/projects"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
@@ -36,7 +37,7 @@ func TestWave5ScrollRetentionOnBoardKanbanSliceTick(t *testing.T) {
 	sh := NewShell(b, platform.NewHost(), true)
 	wb := NewWorkbench()
 	wb.Bind(sh)
-	sh.Navigate(string(RouteBoard))
+	sh.Navigate(string(state.RouteBoard))
 
 	tester := myui.NewTester(sh.View, 1280, 600)
 	defer tester.Close()
@@ -59,7 +60,7 @@ func TestWave5ScrollRetentionOnBoardKanbanSliceTick(t *testing.T) {
 	}
 
 	// Simulate reactive slice tick + shell bump; scroll position MUST NOT snap back to 0.
-	sh.Store.BoardSeq.Set(sh.Store.BoardSeq.Peek() + 1)
+	sh.BumpSlice(protocol.SliceMaskBoard)
 	sh.Bump()
 	tester.Frame()
 
@@ -100,7 +101,7 @@ func TestWave5ScrollRetentionOnInboxRouteSliceTick(t *testing.T) {
 	sh := NewShell(b, platform.NewHost(), true)
 	wb := NewWorkbench()
 	wb.Bind(sh)
-	sh.Navigate(string(RouteInbox))
+	sh.Navigate(string(state.RouteInbox))
 
 	tester := myui.NewTester(sh.View, 1280, 500)
 	defer tester.Close()
@@ -123,7 +124,7 @@ func TestWave5ScrollRetentionOnInboxRouteSliceTick(t *testing.T) {
 	}
 
 	// Simulate reactive slice tick + shell bump; ScrollView outside Dynamic must keep scrollY > 0.
-	sh.Store.InboxSeq.Set(sh.Store.InboxSeq.Peek() + 1)
+	sh.BumpSlice(protocol.SliceMaskInbox)
 	sh.Bump()
 	tester.Frame()
 
@@ -137,13 +138,11 @@ func TestWave5QueuedComposerCopyRemovedAndTruncated(t *testing.T) {
 	wb, sh, _ := newSeededWorkbench(t)
 	st := wb.Projects
 	longPrompt := strings.Repeat("QueuedFollowUpPromptSegment_", 5) // 140 chars
-	st.WithLock(func() {
-		st.Repos = []*pagesprojects.RepoEntry{{ID: "repo-1", Name: "vibevalley", Path: "/tmp/vibevalley", Branch: "main"}}
-		st.ActiveRepoID = "repo-1"
-		st.SetActiveQueuedPromptsLocked([]chat.QueuedPrompt{
-			{ID: "q-1", Text: longPrompt},
-			{ID: "q-2", Text: "Second compact follow-up"},
-		})
+	st.Repos = []*pagesprojects.RepoEntry{{ID: "repo-1", Name: "vibevalley", Path: "/tmp/vibevalley", Branch: "main"}}
+	st.ActiveRepoID = "repo-1"
+	st.SetActiveQueuedPromptsLocked([]chat.QueuedPrompt{
+		{ID: "q-1", Text: longPrompt},
+		{ID: "q-2", Text: "Second compact follow-up"},
 	})
 
 	const boxW float32 = 360
@@ -218,7 +217,7 @@ func TestWave5Long120CharTitlesZeroOverflow(t *testing.T) {
 	sh := NewShell(b, platform.NewHost(), true)
 	wb := NewWorkbench()
 	wb.Bind(sh)
-	sh.Navigate(string(RouteBoard))
+	sh.Navigate(string(state.RouteBoard))
 
 	boardTester := myui.NewTester(sh.View, 1280, 800)
 	defer boardTester.Close()
@@ -239,17 +238,15 @@ func TestWave5Long120CharTitlesZeroOverflow(t *testing.T) {
 
 	// 2. Projects sidebar with 120+ char repo name stays within the 256px sidebar bounds.
 	pSt := wb.Projects
-	pSt.WithLock(func() {
-		pSt.Repos = []*pagesprojects.RepoEntry{
-			{
-				ID:     "repo-long",
-				Name:   longRepo,
-				Path:   "/workspace/" + longRepo,
-				Branch: "main",
-			},
-		}
-		pSt.ActiveRepoID = "repo-long"
-	})
+	pSt.Repos = []*pagesprojects.RepoEntry{
+		{
+			ID:     "repo-long",
+			Name:   longRepo,
+			Path:   "/workspace/" + longRepo,
+			Branch: "main",
+		},
+	}
+	pSt.ActiveRepoID = "repo-long"
 	projTester := myui.NewTester(func() {
 		p := sh.Env.Palette
 		pSt.RenderSidebar(p, sh.App, func() *pagesprojects.RepoEntry { return pSt.Repos[0] })
@@ -274,21 +271,19 @@ func TestWave5Long120CharTitlesZeroOverflow(t *testing.T) {
 func TestWave5ProjectsRightHubDividerDragResizesTerminalPane(t *testing.T) {
 	wb, sh, _ := newSeededWorkbench(t)
 	st := wb.Projects
-	st.WithLock(func() {
-		st.Repos = []*pagesprojects.RepoEntry{
-			{
-				ID:     "repo-split-test",
-				Name:   "vibevalley",
-				Path:   "/tmp/vibevalley",
-				Branch: "main",
-			},
-		}
-		st.ActiveRepoID = "repo-split-test"
-		st.SidebarVisible = true
-		st.RightPaneOpen = true
-		st.ActiveRightTab = pagesprojects.RightTabFiles
-	})
-	sh.Navigate(string(RouteProjects))
+	st.Repos = []*pagesprojects.RepoEntry{
+		{
+			ID:     "repo-split-test",
+			Name:   "vibevalley",
+			Path:   "/tmp/vibevalley",
+			Branch: "main",
+		},
+	}
+	st.ActiveRepoID = "repo-split-test"
+	st.SidebarVisible = true
+	st.RightPaneOpen = true
+	st.ActiveRightTab = pagesprojects.RightTabFiles
+	sh.Navigate(string(state.RouteProjects))
 
 	tester := myui.NewTester(sh.View, 1440, 800)
 	defer tester.Close()
@@ -344,22 +339,20 @@ func TestPaperDesignSystemAdoptionInViews(t *testing.T) {
 	wb, sh, _ := newSeededWorkbench(t)
 	st := wb.Projects
 	longPath := "/Users/developer/workspace/organization/monorepo/services/payments/internal/ledger/v2/reconciler"
-	st.WithLock(func() {
-		st.Repos = []*pagesprojects.RepoEntry{
-			{
-				ID:             "repo-paper",
-				Name:           "payments-reconciler-service",
-				Path:           longPath,
-				ActiveWorktree: longPath,
-				Branch:         "main",
-			},
-		}
-		st.ActiveRepoID = "repo-paper"
-		st.SidebarVisible = true
-		st.RightPaneOpen = true
-		st.ActiveRightTab = pagesprojects.RightTabFiles
-	})
-	sh.Navigate(string(RouteProjects))
+	st.Repos = []*pagesprojects.RepoEntry{
+		{
+			ID:             "repo-paper",
+			Name:           "payments-reconciler-service",
+			Path:           longPath,
+			ActiveWorktree: longPath,
+			Branch:         "main",
+		},
+	}
+	st.ActiveRepoID = "repo-paper"
+	st.SidebarVisible = true
+	st.RightPaneOpen = true
+	st.ActiveRightTab = pagesprojects.RightTabFiles
+	sh.Navigate(string(state.RouteProjects))
 
 	tester := myui.NewTester(sh.View, 1440, 800)
 	defer tester.Close()
@@ -379,10 +372,7 @@ func TestPaperDesignSystemAdoptionInViews(t *testing.T) {
 		t.Fatalf("click right-tab-commits: %v", err)
 	}
 	tester.Frame()
-	var gotTab pagesprojects.RightHubTab
-	st.WithLock(func() {
-		gotTab = st.ActiveRightTab
-	})
+	gotTab := st.ActiveRightTab
 	if gotTab != pagesprojects.RightTabCommits {
 		t.Fatalf("expected ActiveRightTab=%q after clicking Git sub-bar commits, got %q", pagesprojects.RightTabCommits, gotTab)
 	}
@@ -392,7 +382,7 @@ func TestPaperDesignSystemAdoptionInViews(t *testing.T) {
 	if col := sh.Bridge.Collab(); col != nil && col.Chat != nil && len(col.Chat.Channels) > 0 {
 		col.Chat.Channels[0].Title = longChTitle
 	}
-	sh.Navigate(string(RouteChannels))
+	sh.Navigate(string(state.RouteChannels))
 	tester.Frame()
 
 	sbRect, ok := tester.Find("channel-sidebar")

@@ -193,9 +193,12 @@ type Helper struct {
 
 	var mirrorViolations []Violation
 	for _, v := range report.Violations {
-		if v.Rule == "no-shell-signal-mirror" {
+		switch v.Rule {
+		case "no-shell-signal-mirror":
 			mirrorViolations = append(mirrorViolations, v)
-		} else {
+		case "no-legacy-slice-seq":
+			// Also caught by no-legacy-slice-seq on the legacy *Seq field names.
+		default:
 			t.Errorf("unexpected violation: %+v", v)
 		}
 	}
@@ -276,5 +279,69 @@ var testCache map[protocol.ProjectId]protocol.Project
 	// (projectService.names, ephemeralLookup, and server_test.go are clean)
 	if len(shadowViolations) != 6 {
 		t.Fatalf("expected 6 no-svc-memory-shadow violations, got %d: %+v", len(shadowViolations), shadowViolations)
+	}
+}
+
+func TestGuardArchV2NoLegacySliceSeq(t *testing.T) {
+	dir := t.TempDir()
+	writeTestFile(t, dir, "go.mod", "module example.com/archv2\n\ngo 1.24\n")
+	writeTestFile(t, dir, "gui/state/bad_seq.go", `package state
+
+type Store struct {
+	BoardSeq    int64
+	SessionSeq  int64
+	SessionsSeq int64
+	CollabSeq   int64
+	InboxSeq    int64
+	OpsSeq      int64
+	FarmSeq     int64
+}
+
+func TrackSeqSig(int64) {}
+`)
+	writeTestFile(t, dir, "gui/pages/board/use_seq.go", `package board
+import "example.com/archv2/gui/state"
+
+func Read(st *state.Store) {
+	state.TrackSeqSig(st.BoardSeq)
+}
+`)
+	writeTestFile(t, dir, "gui/pages/dashboard/clean.go", `package dashboard
+
+type Page struct {
+	digestBoardSeq  int64
+	lastSessionsSeq int64
+}
+`)
+	writeTestFile(t, dir, "gui/state/seq_test.go", `package state
+var _ = TrackSeqSig
+`)
+
+	cfg := DefaultGuardConfig()
+	cfg.ModulePrefix = "example.com/archv2"
+	report, err := RunGuard(dir, []string{"./gui/..."}, cfg)
+	if err != nil {
+		t.Fatalf("RunGuard failed: %v", err)
+	}
+
+	var seqViolations []Violation
+	for _, v := range report.Violations {
+		if v.Rule == "no-legacy-slice-seq" {
+			seqViolations = append(seqViolations, v)
+		} else {
+			t.Errorf("unexpected violation: %+v", v)
+		}
+	}
+	// Expected 10 violations:
+	// gui/state/bad_seq.go: 7 struct fields + TrackSeqSig func = 8
+	// gui/pages/board/use_seq.go: TrackSeqSig + BoardSeq = 2
+	// (clean.go and seq_test.go must have 0 violations)
+	if len(seqViolations) != 10 {
+		t.Fatalf("expected 10 no-legacy-slice-seq violations, got %d: %+v", len(seqViolations), seqViolations)
+	}
+	for _, v := range seqViolations {
+		if strings.HasSuffix(v.File, "clean.go") || strings.HasSuffix(v.File, "_test.go") {
+			t.Errorf("unexpected no-legacy-slice-seq violation in clean file %s: %+v", v.File, v)
+		}
 	}
 }

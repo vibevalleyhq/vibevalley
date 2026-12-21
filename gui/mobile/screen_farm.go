@@ -42,12 +42,11 @@ func newFarmScreen() *farmScreen {
 
 func (sc *farmScreen) render(a *App, p design.Palette) {
 	myui.Dynamic(func() {
-		_ = a.Store.FarmSeq.Get()
+		frame := a.Store.Farm.Get()
 		_ = a.Store.Rev.Get()
-		frame := a.Store.Bridge.Farm()
 
 		a.FarmStage.Render(
-			frame,
+			&frame,
 			p,
 			func() {
 				a.FarmStage.CycleTimeOfDay()
@@ -67,9 +66,8 @@ func (sc *farmScreen) render(a *App, p design.Palette) {
 			myui.Column().Style(style.Width(style.Fill), style.Padding(16), style.Gap(10)).Children(func() {
 				design.Text(locales.MobileFarmPlotTitle(), design.RoleTitle, p)
 				myui.Dynamic(func() {
-					_ = a.Store.FarmSeq.Get()
-					frame := a.Store.Bridge.Farm()
-					if frame == nil || len(frame.View.Plots) == 0 {
+					frame := a.Store.Farm.Get()
+					if len(frame.View.Plots) == 0 {
 						design.Text(locales.MobileTargetUnavailable(), design.RoleMuted, p)
 						return
 					}

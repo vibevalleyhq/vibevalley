@@ -27,13 +27,8 @@ func newInboxScreen() *inboxScreen {
 func (sc *inboxScreen) render(a *App, p design.Palette) {
 	Notice(sc.notice, p)
 	itemsMemo := myui.NewMemoFunc(func() []protocol.InboxItem {
-		_ = a.Store.InboxSeq.Get()
 		_ = a.Store.Rev.Get()
-		slice := a.Store.Bridge.Inbox()
-		if slice == nil {
-			return nil
-		}
-		return slice.Items
+		return a.Store.Inbox.Get().Items
 	}, nil)
 	hasItems := myui.NewMemo(func() bool {
 		return len(itemsMemo.Get()) > 0

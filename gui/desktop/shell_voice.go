@@ -6,6 +6,7 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
@@ -21,9 +22,11 @@ func (s *Shell) EmergencyStopComputerAndVoiceTask() {
 func (s *Shell) renderLiveVoiceStrip(p design.Palette) {
 	myui.Dynamic(func() {
 		_ = s.ChromeRev.Get()
-		_ = s.Store.InboxSeq.Get()
+		if s.Store.Inbox != nil {
+			_ = s.Store.Inbox.Get()
+		}
 		route := s.RouteSig.Get()
-		if route == RouteInbox {
+		if route == state.RouteInbox {
 			return
 		}
 		snap := s.Voice.Snapshot()

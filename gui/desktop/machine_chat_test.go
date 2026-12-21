@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	pagesprojects "vibevalley.dev/vibevalley/gui/pages/projects"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/gui/testkit"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
@@ -56,7 +57,7 @@ func TestMachineChatSelectorBashAndPromptRPC(t *testing.T) {
 		},
 	}
 
-	sh.Navigate(string(RouteProjects))
+	sh.Navigate(string(state.RouteProjects))
 	tt := testkit.NewTester(t, sh.View, 1440, 900)
 	tt.Frame()
 

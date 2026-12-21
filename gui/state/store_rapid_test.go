@@ -14,12 +14,12 @@ type sliceKindEntry struct {
 }
 
 var allSixSlices = []sliceKindEntry{
-	{protocol.SliceKindBoard, protocol.SliceMaskBoard, func(s *Store) int64 { return s.BoardSeq.Peek() }},
-	{protocol.SliceKindSessions, protocol.SliceMaskSessions, func(s *Store) int64 { return s.SessionSeq.Peek() }},
-	{protocol.SliceKindCollab, protocol.SliceMaskCollab, func(s *Store) int64 { return s.CollabSeq.Peek() }},
-	{protocol.SliceKindInbox, protocol.SliceMaskInbox, func(s *Store) int64 { return s.InboxSeq.Peek() }},
-	{protocol.SliceKindOps, protocol.SliceMaskOps, func(s *Store) int64 { return s.OpsSeq.Peek() }},
-	{protocol.SliceKindFarm, protocol.SliceMaskFarm, func(s *Store) int64 { return s.FarmSeq.Peek() }},
+	{protocol.SliceKindBoard, protocol.SliceMaskBoard, func(s *Store) int64 { return s.Board.Peek().Seq }},
+	{protocol.SliceKindSessions, protocol.SliceMaskSessions, func(s *Store) int64 { return s.Sessions.Peek().Seq }},
+	{protocol.SliceKindCollab, protocol.SliceMaskCollab, func(s *Store) int64 { return s.Collab.Peek().Seq }},
+	{protocol.SliceKindInbox, protocol.SliceMaskInbox, func(s *Store) int64 { return s.Inbox.Peek().Seq }},
+	{protocol.SliceKindOps, protocol.SliceMaskOps, func(s *Store) int64 { return s.Ops.Peek().Seq }},
+	{protocol.SliceKindFarm, protocol.SliceMaskFarm, func(s *Store) int64 { return s.Farm.Peek().Seq }},
 }
 
 func TestStateFeedSliceMonotonicityAndIsolationRapid(t *testing.T) {

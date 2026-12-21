@@ -257,8 +257,6 @@ func (pg *Page) Render(s *state.App) {
 			if s.Store.Board != nil {
 				_ = s.Store.Board.Get()
 			}
-			state.TrackSeqSig(s.Store.FarmSeq)
-			state.TrackSeqSig(s.Store.BoardSeq)
 		}
 		_ = pg.ShopOpen.Get()
 		pg.repaintStage()

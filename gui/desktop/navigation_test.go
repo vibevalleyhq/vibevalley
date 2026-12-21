@@ -9,6 +9,7 @@ import (
 	"time"
 
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
@@ -38,19 +39,19 @@ func TestOpenLinkedNoteBeforeTreeLoadAndDiscardLateResponse(t *testing.T) {
 		raw, err := json.Marshal(protocol.Note{ID: req.ID, Title: "Issue body", NoteType: protocol.NoteTypeDoc})
 		return bridge.CallReply{Payload: raw}, err
 	}
-	sh.OpenTarget(RouteNotes, "linked")
-	if sh.Route != RouteNotes || wb.Notes.SelectedNoteID.Peek() != "linked" || lookups != 1 {
+	sh.OpenTarget(state.RouteNotes, "linked")
+	if sh.Route != state.RouteNotes || wb.Notes.SelectedNoteID.Peek() != "linked" || lookups != 1 {
 		t.Fatalf("linked note not resolved: %s %s, %d lookups", sh.Route, wb.Notes.SelectedNoteID.Peek(), lookups)
 	}
-	if !sh.ReturnToSource() || sh.Route != RouteChannels {
+	if !sh.ReturnToSource() || sh.Route != state.RouteChannels {
 		t.Fatal("missing return to source")
 	}
-	sh.OpenTarget(RouteNotes, "missing")
-	if sh.Route != RouteChannels || len(sh.Toasts.Items()) == 0 {
+	sh.OpenTarget(state.RouteNotes, "missing")
+	if sh.Route != state.RouteChannels || len(sh.Toasts.Items()) == 0 {
 		t.Fatal("missing target silently opened another document")
 	}
-	sh.OpenTarget(RouteNotes, "late")
-	if sh.Route != RouteSettings || wb.Notes.SelectedNoteID.Peek() != "linked" {
+	sh.OpenTarget(state.RouteNotes, "late")
+	if sh.Route != state.RouteSettings || wb.Notes.SelectedNoteID.Peek() != "linked" {
 		t.Fatal("late note stole navigation")
 	}
 }
@@ -82,7 +83,7 @@ func TestPaletteLocatesCurrentIssueAndReturns(t *testing.T) {
 		tt.Frame()
 		tt.Key(0, myui.KeyEnter)
 		tt.Frame()
-		if sh.Route != RouteBoard || sh.SubRoute != "/"+id || wb.Board.SelectedIssue() != id || wb.Board.KeyboardState().FocusedID != id {
+		if sh.Route != state.RouteBoard || sh.SubRoute != "/"+id || wb.Board.SelectedIssue() != id || wb.Board.KeyboardState().FocusedID != id {
 			t.Fatalf("wrong issue route=%s%s selected=%s focused=%s", sh.Route, sh.SubRoute, wb.Board.SelectedIssue(), wb.Board.KeyboardState().FocusedID)
 		}
 		if _, ok := tt.Find("issue-detail-modal"); !ok || !strings.Contains(strings.Join(tt.Texts(), " "), title) {
@@ -104,7 +105,7 @@ func TestPaletteLocatesCurrentIssueAndReturns(t *testing.T) {
 	}
 	tt.Key(0, myui.KeyEscape)
 	tt.Frame()
-	if sh.Route != RouteNotes || wb.Notes.SelectedNoteID.Peek() != note || sh.Env.Layers.Len() != 0 || wb.Board.Filter.Peek() != "not-matched" {
+	if sh.Route != state.RouteNotes || wb.Notes.SelectedNoteID.Peek() != note || sh.Env.Layers.Len() != 0 || wb.Board.Filter.Peek() != "not-matched" {
 		t.Fatalf("return failed %s %q layers=%d", sh.Route, wb.Notes.SelectedNoteID.Peek(), sh.Env.Layers.Len())
 	}
 	if u := tt.Untracked(); len(u) != 0 {
@@ -159,7 +160,7 @@ func TestPaletteMatchesLateIssueAndRejectsStaleTarget(t *testing.T) {
 	apply(3, issues[:20])
 	stale()
 	tt.Frame()
-	if sh.Route != RouteNotes || wb.Board.SelectedIssue() != "" || len(sh.Toasts.Items()) == 0 {
+	if sh.Route != state.RouteNotes || wb.Board.SelectedIssue() != "" || len(sh.Toasts.Items()) == 0 {
 		t.Fatalf("stale target navigated or lacked feedback: %s, %q", sh.Route, wb.Board.SelectedIssue())
 	}
 }
@@ -307,10 +308,10 @@ func TestQuickSwitcherLiveResultsSeparateTrajectoryFromDirectMessage(t *testing.
 	}
 	tt.Key(0, myui.KeyEnter)
 	tt.Frame()
-	if sh.Route != RouteSessions || wb.Sessions.SelectedSession() != "late-run" || wb.Sessions.SessionTab != "trajectory" || slices.Contains(stub.CallOps(), protocol.EndpointChannelDirectCreate.Op()) {
+	if sh.Route != state.RouteSessions || wb.Sessions.SelectedSession() != "late-run" || wb.Sessions.SessionTab != "trajectory" || slices.Contains(stub.CallOps(), protocol.EndpointChannelDirectCreate.Op()) {
 		t.Fatalf("trajectory: %s, %s, %v", sh.Route, wb.Sessions.SelectedSession(), stub.CallOps())
 	}
-	if !sh.ReturnToSource() || sh.Route != RouteNotes {
+	if !sh.ReturnToSource() || sh.Route != state.RouteNotes {
 		t.Fatal("missing return to notes")
 	}
 	tt.Frame()
@@ -324,7 +325,7 @@ func TestQuickSwitcherLiveResultsSeparateTrajectoryFromDirectMessage(t *testing.
 		tt.Frame()
 	}
 	openDM()
-	if sh.Route != RouteNotes || len(sh.Toasts.Items()) == 0 {
+	if sh.Route != state.RouteNotes || len(sh.Toasts.Items()) == 0 {
 		t.Fatal("empty direct channel receipt navigated away")
 	}
 	stub.callFn = func(op string, _ json.RawMessage) (bridge.CallReply, error) {
@@ -334,7 +335,7 @@ func TestQuickSwitcherLiveResultsSeparateTrajectoryFromDirectMessage(t *testing.
 		return bridge.CallReply{}, nil
 	}
 	openDM()
-	if sh.Route != RouteChannels || sh.SubRoute != "/dm_late-worker" || wb.Channels.SelectedChannel() != "dm_late-worker" {
+	if sh.Route != state.RouteChannels || sh.SubRoute != "/dm_late-worker" || wb.Channels.SelectedChannel() != "dm_late-worker" {
 		t.Fatalf("direct channel: %s%s, selected=%s", sh.Route, sh.SubRoute, wb.Channels.SelectedChannel())
 	}
 }
@@ -356,14 +357,14 @@ func TestBoardDetailEscapeFirstRailClick(t *testing.T) {
 	}
 	tt.Key(0, myui.KeyEscape)
 	tt.Frame()
-	if _, ok := tt.Find("issue-detail-modal-backdrop"); ok || wb.Board.SelectedIssue() != "" || sh.Env.Layers.Len() != 0 || sh.Route != RouteBoard {
+	if _, ok := tt.Find("issue-detail-modal-backdrop"); ok || wb.Board.SelectedIssue() != "" || sh.Env.Layers.Len() != 0 || sh.Route != state.RouteBoard {
 		t.Fatalf("modal lingered: backdrop %v selected %q layers %d", ok, wb.Board.SelectedIssue(), sh.Env.Layers.Len())
 	}
 	if err := tt.Click(locales.InboxInbox()); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if sh.Route != RouteInbox {
+	if sh.Route != state.RouteInbox {
 		t.Fatalf("first rail click after Escape missed: %q", sh.Route)
 	}
 }
@@ -471,5 +472,40 @@ func TestBoardCreateEscapeKeepsDraftAndDismissesTopLayerFirst(t *testing.T) {
 	}
 	if len(creates) != 1 || creates[0].Title != "keep draft" || creates[0].Description == nil || *creates[0].Description != "keep description" {
 		t.Fatalf("draft discarded or submitted early: %+v", creates)
+	}
+}
+
+func TestRouterPushCrossPageURLNavigation(t *testing.T) {
+	wb, sh, stub := newSeededWorkbench(t)
+	defer wb.Close()
+	defer sh.Close()
+
+	stub.callFn = func(op string, _ json.RawMessage) (bridge.CallReply, error) {
+		if op == protocol.EndpointChannelDirectCreate.Op() {
+			return bridge.CallReply{Payload: json.RawMessage(`"dm_orchestrator"`)}, nil
+		}
+		return bridge.CallReply{}, nil
+	}
+
+	sh.Navigate(string(state.RouteDashboard))
+	tt := myui.NewTester(sh.View, 1440, 900)
+	defer tt.Close()
+	tt.Frame()
+
+	// 1. /channels?dm=<agent> opens direct channel via URL router.
+	sh.Store.Router.Push("/channels?dm=orchestrator")
+	tt.Frame()
+	if !slices.Contains(stub.CallOps(), protocol.EndpointChannelDirectCreate.Op()) {
+		t.Fatalf("expected channel.direct.create on /channels?dm=orchestrator, ops=%v", stub.CallOps())
+	}
+	if sh.Route != state.RouteChannels || wb.Channels.SelectedChannel() != "dm_orchestrator" {
+		t.Fatalf("expected RouteChannels with dm_orchestrator selected, got route=%s ch=%q", sh.Route, wb.Channels.SelectedChannel())
+	}
+
+	// 2. /board/<issueId> selects the issue via URL router.
+	sh.Store.Router.Push("/board/iss-1")
+	tt.Frame()
+	if sh.Route != state.RouteBoard || wb.Board.SelectedIssue() != "iss-1" {
+		t.Fatalf("expected RouteBoard with iss-1 selected, got route=%s issue=%q", sh.Route, wb.Board.SelectedIssue())
 	}
 }

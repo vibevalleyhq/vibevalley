@@ -9,6 +9,7 @@ import (
 	"time"
 
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
@@ -57,7 +58,7 @@ func TestInboxLayout(t *testing.T) {
 	sh.Bridge.ApplyBundle(protocol.SliceMaskInbox|protocol.SliceMaskCollab, protocol.SliceBundle{
 		Seq: 2, Inbox: protocol.InboxSlice{Seq: 2, Items: items}, Collab: protocol.CollabSlice{Seq: 2, Chat: chat},
 	})
-	sh.Navigate(string(RouteInbox))
+	sh.Navigate(string(state.RouteInbox))
 	wb.Inbox.ToggleItemUnread(sh.App, "mention-2")
 	wb.Inbox.ToggleItemUnread(sh.App, "long")
 	tt := myui.NewTesterWith(sh.View, 1280, 800, myui.TesterOptions{Now: start})

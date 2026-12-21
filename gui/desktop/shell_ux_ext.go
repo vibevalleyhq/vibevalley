@@ -49,9 +49,9 @@ func (s *Shell) initUXState(loaded shellLayoutPrefs, ok bool) {
 	s.RightPaneWidthSig = myui.NewSignal[float32](rw)
 	s.FocusTargetSig = myui.NewSignal[string]("")
 	s.ReconnectCountdownSig = myui.NewSignal[int](0)
-	s.lastFocusByRoute = map[RouteID]string{
-		RouteProjects: "chat-composer-input",
-		RouteChannels: "channel-composer-input",
+	s.lastFocusByRoute = map[state.RouteID]string{
+		state.RouteProjects: "chat-composer-input",
+		state.RouteChannels: "channel-composer-input",
 	}
 }
 
@@ -101,11 +101,11 @@ func (s *Shell) flushLayoutPrefs() {
 
 // --- #036: Route focus tracking & restoration ---
 
-func defaultFocusControlForRoute(route RouteID) string {
+func defaultFocusControlForRoute(route state.RouteID) string {
 	switch route {
-	case RouteProjects:
+	case state.RouteProjects:
 		return "chat-composer-input"
-	case RouteChannels:
+	case state.RouteChannels:
 		return "channel-composer-input"
 	default:
 		return ""
@@ -113,21 +113,21 @@ func defaultFocusControlForRoute(route RouteID) string {
 }
 
 // RecordRouteFocus records the last focused control label for a top-level route.
-func (s *Shell) RecordRouteFocus(route RouteID, controlID string) {
+func (s *Shell) RecordRouteFocus(route state.RouteID, controlID string) {
 	controlID = strings.TrimSpace(controlID)
 	if s == nil || controlID == "" {
 		return
 	}
 	s.mu.Lock()
 	if s.lastFocusByRoute == nil {
-		s.lastFocusByRoute = make(map[RouteID]string)
+		s.lastFocusByRoute = make(map[state.RouteID]string)
 	}
 	s.lastFocusByRoute[route] = controlID
 	s.mu.Unlock()
 }
 
 // LastRouteFocus returns the remembered control label for route (falling back to the route's default composer).
-func (s *Shell) LastRouteFocus(route RouteID) string {
+func (s *Shell) LastRouteFocus(route state.RouteID) string {
 	if s == nil {
 		return defaultFocusControlForRoute(route)
 	}
@@ -142,7 +142,7 @@ func (s *Shell) LastRouteFocus(route RouteID) string {
 
 // BindRouteFocus binds an input/control element to the shell's route-focus restoration signal
 // and records its controlID whenever it gains focus.
-func (s *Shell) BindRouteFocus(route RouteID, controlID string, el myui.Element) myui.Element {
+func (s *Shell) BindRouteFocus(route state.RouteID, controlID string, el myui.Element) myui.Element {
 	if s == nil || s.FocusTargetSig == nil || controlID == "" {
 		return el
 	}
@@ -154,7 +154,7 @@ func (s *Shell) BindRouteFocus(route RouteID, controlID string, el myui.Element)
 }
 
 // PendingFocusRestore reports whether a focus restore target is waiting for route.
-func (s *Shell) PendingFocusRestore(route RouteID) (string, bool) {
+func (s *Shell) PendingFocusRestore(route state.RouteID) (string, bool) {
 	if s == nil {
 		return "", false
 	}
@@ -166,7 +166,7 @@ func (s *Shell) PendingFocusRestore(route RouteID) (string, bool) {
 }
 
 // ConsumeFocusRestore reads and clears the pending focus restore target for route.
-func (s *Shell) ConsumeFocusRestore(route RouteID) string {
+func (s *Shell) ConsumeFocusRestore(route state.RouteID) string {
 	if s == nil {
 		return ""
 	}
@@ -180,19 +180,19 @@ func (s *Shell) ConsumeFocusRestore(route RouteID) string {
 	return target
 }
 
-func (s *Shell) onRouteNavigated(prevRoute, nextRoute RouteID) {
+func (s *Shell) onRouteNavigated(prevRoute, nextRoute state.RouteID) {
 	if s == nil || prevRoute == nextRoute {
 		return
 	}
 	s.mu.Lock()
 	if s.lastFocusByRoute == nil {
-		s.lastFocusByRoute = make(map[RouteID]string)
+		s.lastFocusByRoute = make(map[state.RouteID]string)
 	}
 	if prevDef := defaultFocusControlForRoute(prevRoute); prevDef != "" && s.lastFocusByRoute[prevRoute] == "" {
 		s.lastFocusByRoute[prevRoute] = prevDef
 	}
 	target := ""
-	if nextRoute == RouteProjects || nextRoute == RouteChannels {
+	if nextRoute == state.RouteProjects || nextRoute == state.RouteChannels {
 		target = s.lastFocusByRoute[nextRoute]
 		if target == "" {
 			target = defaultFocusControlForRoute(nextRoute)
@@ -322,7 +322,7 @@ func formatChannelUnreadLines(collab *protocol.CollabSlice, limit int) []string 
 	return lines
 }
 
-func (s *Shell) navBadgeForRoute(route RouteID) navBadgeInfo {
+func (s *Shell) navBadgeForRoute(route state.RouteID) navBadgeInfo {
 	if s == nil || s.Bridge == nil {
 		return navBadgeInfo{}
 	}
@@ -330,12 +330,12 @@ func (s *Shell) navBadgeForRoute(route RouteID) navBadgeInfo {
 	inbox, collab, sessions := s.Bridge.Inbox(), s.Bridge.Collab(), s.Bridge.Sessions()
 
 	switch route {
-	case RouteInbox:
+	case state.RouteInbox:
 		if s.InboxUnread != nil {
 			return navBadgeInfo{Count: s.InboxUnread(), BadgeLabel: "nav-badge-inbox"}
 		}
 		return navBadgeInfo{}
-	case RouteChannels:
+	case state.RouteChannels:
 		unreadChat := 0
 		if collab != nil && collab.ChannelSummary.UnreadTotal > 0 {
 			unreadChat = int(collab.ChannelSummary.UnreadTotal)
@@ -360,7 +360,7 @@ func (s *Shell) navBadgeForRoute(route RouteID) navBadgeInfo {
 		}
 		return navBadgeInfo{Count: count, Urgent: urgent, BadgeLabel: "nav-badge-channels", TooltipLines: lines}
 
-	case RouteBoard:
+	case state.RouteBoard:
 		if inbox == nil || len(inbox.Items) == 0 {
 			return navBadgeInfo{}
 		}
@@ -383,7 +383,7 @@ func (s *Shell) navBadgeForRoute(route RouteID) navBadgeInfo {
 		}
 		return navBadgeInfo{Count: len(inbox.Items), Urgent: urgent, BadgeLabel: "nav-badge-inbox", TooltipLines: lines}
 
-	case RouteProjects:
+	case state.RouteProjects:
 		return s.projectsRailBadge(sessions, inbox, isEn)
 	default:
 		return navBadgeInfo{}
@@ -464,7 +464,7 @@ func buildNavTooltip(baseTitle string, info navBadgeInfo) string {
 }
 
 func (s *Shell) heroTooltip(baseTitle string) string {
-	return buildNavTooltip(baseTitle, s.navBadgeForRoute(RouteBoard))
+	return buildNavTooltip(baseTitle, s.navBadgeForRoute(state.RouteBoard))
 }
 
 func renderRailBadge(info navBadgeInfo, compact bool, p design.Palette) {
@@ -676,7 +676,7 @@ func (s *Shell) renderReconnectBanner(p design.Palette, details *myui.Signal[boo
 		design.ActionButton(detailLabel, design.ButtonGhost, p).
 			Label("reconnect-diagnostics").OnClick(func() { details.Set(!details.Peek()) })
 		design.ActionButton(locales.WebBasePlaceSettingsLabel(), design.ButtonGhost, p).
-			OnClick(func() { s.Navigate(string(RouteSettings) + "/remote") })
+			OnClick(func() { s.Navigate(string(state.RouteSettings) + "/remote") })
 	})
 }
 

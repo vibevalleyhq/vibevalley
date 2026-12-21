@@ -148,7 +148,9 @@ func (s *Shell) requestComputerAction(action string) {
 func (s *Shell) renderComputerControl(p design.Palette) {
 	myui.Dynamic(func() {
 		_ = s.ChromeRev.Get()
-		_ = s.Store.InboxSeq.Get()
+		if s.Store.Inbox != nil {
+			_ = s.Store.Inbox.Get()
+		}
 		_ = s.Store.ConnStatus.Get()
 		inbox, panel, connected := s.computerSnapshot()
 		feedback := panel.presentation(inbox, connected)

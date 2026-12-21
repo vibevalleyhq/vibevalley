@@ -6,6 +6,7 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/desktop"
 	"vibevalley.dev/vibevalley/gui/host/platform"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
@@ -65,7 +66,7 @@ func TestSessionsFarmSettingsDevToolsAndSplitPane(t *testing.T) {
 	sh, _, tester := newTestWorkbench(t)
 
 	// 1. Sessions: Trajectory -> Terminal -> Files -> Diff Review + Split Pane
-	sh.Navigate(string(desktop.RouteSessions))
+	sh.Navigate(string(state.RouteSessions))
 	tester.Frame()
 	for _, tabBtn := range []string{"Terminal", "Files", "Diff Review", "Trajectory"} {
 		if err := tester.Click(tabBtn); err != nil {
@@ -84,7 +85,7 @@ func TestSessionsFarmSettingsDevToolsAndSplitPane(t *testing.T) {
 	sh.Bump()
 
 	// 2. Pixelcore Jiangnan Farm with deterministic VDP diorama clock
-	sh.Navigate(string(desktop.RouteFarm))
+	sh.Navigate(string(state.RouteFarm))
 	clock := int64(12000)
 	sh.DioramaClockMS = &clock
 	sh.Bump()
@@ -98,7 +99,7 @@ func TestSessionsFarmSettingsDevToolsAndSplitPane(t *testing.T) {
 	tester.Frame()
 
 	// 3. Settings: General, Providers, Remote Pairing, Updates
-	sh.Navigate(string(desktop.RouteSettings))
+	sh.Navigate(string(state.RouteSettings))
 	tester.Frame()
 	for _, tabBtn := range []string{"Providers (13)", "Remote Pairing", "Updates", "General"} {
 		if err := tester.Click(tabBtn); err != nil {
@@ -117,7 +118,7 @@ func TestSessionsFarmSettingsDevToolsAndSplitPane(t *testing.T) {
 	}
 
 	// 4. DevTools: all 5 inspector tabs
-	sh.Navigate(string(desktop.RouteDev))
+	sh.Navigate(string(state.RouteDev))
 	tester.Frame()
 	for _, tabBtn := range []string{"LayerStack", "LayoutCache", "VDP Gates", "Optimistic Queue", "6 Slices"} {
 		if err := tester.Click(tabBtn); err != nil {

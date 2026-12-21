@@ -2,6 +2,7 @@ package channels
 
 import (
 	"fmt"
+	"net/url"
 	"slices"
 	"strings"
 
@@ -123,7 +124,9 @@ func (pg *Page) RenderQuickSwitcher(s *state.App, p design.Palette, channels []p
 		case "profile":
 			pg.OpenDirectChannel(s, cur.AgentID)
 		case "workspace":
-			if pg.OnContinueSession == nil || !pg.OnContinueSession(s, cur.ID) {
+			if s.Store != nil && s.Store.Router != nil {
+				s.Store.Router.Push("/projects?session=" + url.QueryEscape(cur.ID))
+			} else {
 				s.NotifyInfo(locales.ChannelsQuickSwitcherJ(), uxSwitchLabel(s, "请先打开对应项目", "Open the associated project first"))
 			}
 		case "session":
@@ -184,8 +187,14 @@ func (pg *Page) RenderQuickSwitcher(s *state.App, p design.Palette, channels []p
 
 					myui.Column().Style(style.Width(style.Percent(100)), style.MinWidth(0), style.Gap(4), style.MaxHeight(260), style.Overflow(style.Scroll)).Children(func() {
 						myui.Dynamic(func() {
-							state.TrackSeqSig(s.Store.CollabSeq)
-							state.TrackSeqSig(s.Store.SessionSeq)
+							if s.Store != nil {
+								if s.Store.Collab != nil {
+									_ = s.Store.Collab.Get()
+								}
+								if s.Store.Sessions != nil {
+									_ = s.Store.Sessions.Get()
+								}
+							}
 							chs, sess := resolveTargets()
 							recents := recentIDs()
 							targets := FilterQuickSwitchTargetsRanked(chs, sess, ex.quickSwitchQuery.Get(), recents)

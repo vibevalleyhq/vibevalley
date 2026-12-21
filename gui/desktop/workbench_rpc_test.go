@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
@@ -21,7 +22,7 @@ func assertOpsContain(t *testing.T, got []string, want ...protocol.EndpointId) {
 
 func TestBoardAllRPCsWired(t *testing.T) {
 	wb, sh, stub := newSeededWorkbench(t)
-	sh.Navigate(string(RouteBoard))
+	sh.Navigate(string(state.RouteBoard))
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
 	tester.Frame()
@@ -48,7 +49,7 @@ func TestBoardAllRPCsWired(t *testing.T) {
 
 func TestFarmAllRPCsWired(t *testing.T) {
 	wb, sh, stub := newSeededWorkbench(t)
-	sh.Navigate(string(RouteFarm))
+	sh.Navigate(string(state.RouteFarm))
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
 	tester.Frame()
@@ -83,7 +84,7 @@ func TestFarmAllRPCsWired(t *testing.T) {
 
 func TestSettingsAllRPCsWired(t *testing.T) {
 	wb, sh, stub := newSeededWorkbench(t)
-	sh.Navigate(string(RouteSettings))
+	sh.Navigate(string(state.RouteSettings))
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
 	tester.Frame()
@@ -122,7 +123,7 @@ func TestSettingsAllRPCsWired(t *testing.T) {
 
 func TestChannelsAllRPCsWired(t *testing.T) {
 	wb, sh, stub := newSeededWorkbench(t)
-	sh.Navigate(string(RouteChannels))
+	sh.Navigate(string(state.RouteChannels))
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
 	tester.Frame()
@@ -192,7 +193,7 @@ func TestFarmLinksRealIssueAndReturns(t *testing.T) {
 	if err := sh.Bridge.AttachEmbedded(stub); err != nil {
 		t.Fatal(err)
 	}
-	sh.Navigate(string(RouteFarm))
+	sh.Navigate(string(state.RouteFarm))
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
 	tester.Frame()
@@ -200,10 +201,10 @@ func TestFarmLinksRealIssueAndReturns(t *testing.T) {
 		t.Fatal(err)
 	}
 	tester.Frame()
-	if sh.Route != RouteBoard || wb.Board.SelectedIssue() != issue.Id {
+	if sh.Route != state.RouteBoard || wb.Board.SelectedIssue() != issue.Id {
 		t.Fatalf("wrong issue %s %s", sh.Route, wb.Board.SelectedIssue())
 	}
-	if !sh.ReturnToSource() || sh.Route != RouteFarm {
+	if !sh.ReturnToSource() || sh.Route != state.RouteFarm {
 		t.Fatal("farm return missing")
 	}
 }

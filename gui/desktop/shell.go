@@ -28,26 +28,6 @@ import (
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
 
-// RouteID aliases state.RouteID for desktop callers.
-type RouteID = state.RouteID
-
-const (
-	RouteDashboard = state.RouteDashboard
-	RouteBoard     = state.RouteBoard
-	RouteProjects  = state.RouteProjects
-	RouteSessions  = state.RouteSessions
-	RouteChannels  = state.RouteChannels
-	RouteInbox     = state.RouteInbox
-	RouteNotes     = state.RouteNotes
-	RouteMedia     = state.RouteMedia
-	RouteFarm      = state.RouteFarm
-	RouteRuntimes  = state.RouteRuntimes
-	RouteAgents    = state.RouteAgents
-	RouteStory     = state.RouteStory
-	RouteSettings  = state.RouteSettings
-	RouteDev       = state.RouteDev
-)
-
 // Type aliases for pure-Go state types used across desktop tests and callers.
 type (
 	VoiceSnapshot    = state.VoiceSnapshot
@@ -62,13 +42,12 @@ var (
 	FormatShortcut           = state.FormatShortcut
 	FormatShortcutForOS      = state.FormatShortcutForOS
 	ResponsiveLayoutForWidth = state.ResponsiveLayoutForWidth
-	TrackSeqSig              = state.TrackSeqSig
 	TrackLocal               = state.TrackLocal
 )
 
 // NavItem describes one entry in the Papertrails left navigation rail.
 type NavItem struct {
-	Route   RouteID
+	Route   state.RouteID
 	Path    string // optional sub-path target (e.g. "/settings/runtimes")
 	Icon    string
 	Label   string        // stable accessibility label (e.g. "Notes")
@@ -78,18 +57,18 @@ type NavItem struct {
 
 // DefaultNavItems lists VibeValley's primary workbench destinations in top-to-bottom rail order.
 var DefaultNavItems = []NavItem{
-	{Route: RouteInbox, Path: "/inbox", Icon: "inbox", Label: "Inbox", LabelFn: locales.InboxInbox, Group: "work"},
-	{Route: RouteChannels, Path: "/channels", Icon: "chat", Label: "Channels", LabelFn: locales.WebBasePlaceChatLabel, Group: "work"},
-	{Route: RouteBoard, Path: "/board", Icon: "issues", Label: "Board", LabelFn: locales.WebBasePlaceIssuesLabel, Group: "work"},
-	{Route: RouteProjects, Path: "/projects", Icon: "terminal", Label: "Projects", LabelFn: locales.WebBasePlaceWorkspaceName, Group: "work"},
-	{Route: RouteSessions, Path: "/sessions", Icon: "clock", Label: "Sessions", LabelFn: locales.WebBasePlaceRunsLabel, Group: "work"},
-	{Route: RouteNotes, Path: "/notes", Icon: "notes", Label: "Notes", LabelFn: locales.WebBasePlaceContentLabel, Group: "work"},
-	{Route: RouteMedia, Path: "/media", Icon: "media", Label: "Media", LabelFn: locales.WebBasePlaceMediaLabel, Group: "work"},
-	{Route: RouteFarm, Path: "/farm", Icon: "farm", Label: "Farm", LabelFn: locales.WebBasePlaceFarmLabel, Group: "work"},
-	{Route: RouteRuntimes, Path: "/runtimes", Icon: "runtimes", Label: "Runtimes", LabelFn: locales.RuntimesRuntimes, Group: "setup"},
-	{Route: RouteAgents, Path: "/agents", Icon: "agents", Label: "Teammates", LabelFn: locales.WebBasePlaceTeamLabel, Group: "setup"},
-	{Route: RouteStory, Path: "/story", Icon: "catalog", Label: "Story", LabelFn: func() string { return "Story" }, Group: "debug"},
-	{Route: RouteSettings, Path: "/settings", Icon: "settings", Label: "Settings", LabelFn: locales.WebBasePlaceSettingsLabel, Group: "bottom"},
+	{Route: state.RouteInbox, Path: "/inbox", Icon: "inbox", Label: "Inbox", LabelFn: locales.InboxInbox, Group: "work"},
+	{Route: state.RouteChannels, Path: "/channels", Icon: "chat", Label: "Channels", LabelFn: locales.WebBasePlaceChatLabel, Group: "work"},
+	{Route: state.RouteBoard, Path: "/board", Icon: "issues", Label: "Board", LabelFn: locales.WebBasePlaceIssuesLabel, Group: "work"},
+	{Route: state.RouteProjects, Path: "/projects", Icon: "terminal", Label: "Projects", LabelFn: locales.WebBasePlaceWorkspaceName, Group: "work"},
+	{Route: state.RouteSessions, Path: "/sessions", Icon: "clock", Label: "Sessions", LabelFn: locales.WebBasePlaceRunsLabel, Group: "work"},
+	{Route: state.RouteNotes, Path: "/notes", Icon: "notes", Label: "Notes", LabelFn: locales.WebBasePlaceContentLabel, Group: "work"},
+	{Route: state.RouteMedia, Path: "/media", Icon: "media", Label: "Media", LabelFn: locales.WebBasePlaceMediaLabel, Group: "work"},
+	{Route: state.RouteFarm, Path: "/farm", Icon: "farm", Label: "Farm", LabelFn: locales.WebBasePlaceFarmLabel, Group: "work"},
+	{Route: state.RouteRuntimes, Path: "/runtimes", Icon: "runtimes", Label: "Runtimes", LabelFn: locales.RuntimesRuntimes, Group: "setup"},
+	{Route: state.RouteAgents, Path: "/agents", Icon: "agents", Label: "Teammates", LabelFn: locales.WebBasePlaceTeamLabel, Group: "setup"},
+	{Route: state.RouteStory, Path: "/story", Icon: "catalog", Label: "Story", LabelFn: func() string { return "Story" }, Group: "debug"},
+	{Route: state.RouteSettings, Path: "/settings", Icon: "settings", Label: "Settings", LabelFn: locales.WebBasePlaceSettingsLabel, Group: "bottom"},
 }
 
 // Shell owns desktop window chrome, native host integrations, and embeds *state.App
@@ -118,8 +97,8 @@ type Shell struct {
 	prefsSaveTimer      *time.Timer
 	sidebarWidth        float32
 	rightPaneWidth      float32
-	lastFocusByRoute    map[RouteID]string
-	pendingFocusRoute   RouteID
+	lastFocusByRoute    map[state.RouteID]string
+	pendingFocusRoute   state.RouteID
 	pendingFocusTarget  string
 	reconnectAttempt    int
 	reconnectNextAt     time.Time
@@ -141,7 +120,7 @@ type Shell struct {
 	OnOpenQuickSwitcher func()
 	OnReconnect         func()
 	OnOpenIslandTarget  func(target island.IslandClickTarget)
-	OnRouteFocusRestore func(route RouteID, target string)
+	OnRouteFocusRestore func(route state.RouteID, target string)
 	OnNewNote           func()
 	OnNewLabel          func(string)
 	OnNewChat           func()
@@ -285,7 +264,7 @@ func (s *Shell) bindHostPort() {
 		IslandSettings:          func() state.IslandSettings { return s.islandSettingsSnapshot() },
 		UpdateIslandSettings:    s.applyIslandSettingsPatch,
 		SyncIsland:              func() { _ = s.SyncIsland() },
-		OnRouteNavigated: func(prev, next RouteID) {
+		OnRouteNavigated: func(prev, next state.RouteID) {
 			s.onRouteNavigated(prev, next)
 			if s.OnNewLabel != nil && prev != next {
 				s.OnNewLabel(s.NewLabel())

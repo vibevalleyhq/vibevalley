@@ -8,6 +8,7 @@ import (
 
 	myui "github.com/egoist/mygo/ui"
 	pagesboard "vibevalley.dev/vibevalley/gui/pages/board"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
@@ -142,7 +143,7 @@ func TestBoardLaneWidthResponsiveBreakpoints(t *testing.T) {
 
 func TestBoardKeyboardShortcutsStatusMenuEscapeReopenAndLaneMove(t *testing.T) {
 	wb, sh, stub := newSeededWorkbench(t)
-	sh.Navigate(string(RouteBoard))
+	sh.Navigate(string(state.RouteBoard))
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
 	tester.Frame()
@@ -238,7 +239,7 @@ func TestBoardMarkdownChecklistToggleAndReviewDispatchActions(t *testing.T) {
 
 func TestBoardIssueDetailDrawerSubIssuesDependenciesTrajectoryAndAttachments(t *testing.T) {
 	wb, sh, _ := newSeededWorkbench(t)
-	sh.Navigate(string(RouteBoard))
+	sh.Navigate(string(state.RouteBoard))
 	wb.Board.SetSelectedIssue("iss-1")
 
 	tester := myui.NewTester(sh.View, 1440, 900)
@@ -371,7 +372,7 @@ func TestBoardDragFSMIgnoresUnplaceableCardsAndHandlesStartWhileDragging(t *test
 
 func TestBoardDependencyNavigationUpdatesSelectedIssue(t *testing.T) {
 	wb, sh, _ := newSeededWorkbench(t)
-	sh.Navigate(string(RouteBoard))
+	sh.Navigate(string(state.RouteBoard))
 	board := sh.Bridge.Board()
 	if len(board.Issues) >= 2 {
 		board.Issues[0].BlockedBy = []protocol.IssueId{board.Issues[1].Id}
@@ -391,7 +392,7 @@ func TestBoardDependencyNavigationUpdatesSelectedIssue(t *testing.T) {
 
 func TestBoardReviewSplitBodyNoteTimelineDiffAndFocusPreservation(t *testing.T) {
 	wb, sh, stub := newSeededWorkbench(t)
-	sh.Navigate(string(RouteBoard))
+	sh.Navigate(string(state.RouteBoard))
 	wb.Board.SelectIssue(sh.App, "iss-1")
 	wb.Board.LoadIssueDetails(sh.App, "iss-1")
 

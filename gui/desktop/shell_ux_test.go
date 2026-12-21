@@ -8,6 +8,7 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
@@ -117,9 +118,9 @@ func TestShellNotifyErrorQuickSwitcherAndShortcutsModal(t *testing.T) {
 	// TriggerQuickSwitcher preserves the current page and invokes OnOpenQuickSwitcher.
 	called := false
 	sh.OnOpenQuickSwitcher = func() { called = true }
-	sh.Navigate(string(RouteNotes))
+	sh.Navigate(string(state.RouteNotes))
 	sh.TriggerQuickSwitcher()
-	if sh.Route != RouteNotes || !called {
+	if sh.Route != state.RouteNotes || !called {
 		t.Fatalf("TriggerQuickSwitcher: route=%q called=%v, want /notes & true", sh.Route, called)
 	}
 
@@ -298,28 +299,28 @@ func TestShellRouteFocusRestorationAndExpandedCommands(t *testing.T) {
 	defer sh.Close()
 
 	// #036: Navigate Projects -> Farm -> Projects restores composer focus target.
-	var restoredRoute RouteID
+	var restoredRoute state.RouteID
 	var restoredTarget string
-	sh.OnRouteFocusRestore = func(route RouteID, target string) {
+	sh.OnRouteFocusRestore = func(route state.RouteID, target string) {
 		restoredRoute, restoredTarget = route, target
 	}
-	sh.Navigate(string(RouteProjects))
-	sh.RecordRouteFocus(RouteProjects, "chat-composer-input")
-	sh.Navigate(string(RouteFarm))
+	sh.Navigate(string(state.RouteProjects))
+	sh.RecordRouteFocus(state.RouteProjects, "chat-composer-input")
+	sh.Navigate(string(state.RouteFarm))
 	if sh.FocusTargetSig.Peek() != "" {
 		t.Fatalf("expected FocusTargetSig cleared on Farm route, got %q", sh.FocusTargetSig.Peek())
 	}
-	sh.Navigate(string(RouteProjects))
-	if restoredRoute != RouteProjects || restoredTarget != "chat-composer-input" {
+	sh.Navigate(string(state.RouteProjects))
+	if restoredRoute != state.RouteProjects || restoredTarget != "chat-composer-input" {
 		t.Fatalf("expected focus restored to Projects chat-composer-input, got route=%q target=%q", restoredRoute, restoredTarget)
 	}
 	if sh.FocusTargetSig.Peek() != "chat-composer-input" {
 		t.Fatalf("expected FocusTargetSig=chat-composer-input, got %q", sh.FocusTargetSig.Peek())
 	}
-	if pending, ok := sh.PendingFocusRestore(RouteProjects); !ok || pending != "chat-composer-input" {
+	if pending, ok := sh.PendingFocusRestore(state.RouteProjects); !ok || pending != "chat-composer-input" {
 		t.Fatalf("expected pending focus restore for Projects, got %q ok=%v", pending, ok)
 	}
-	if got := sh.ConsumeFocusRestore(RouteProjects); got != "chat-composer-input" {
+	if got := sh.ConsumeFocusRestore(state.RouteProjects); got != "chat-composer-input" {
 		t.Fatalf("ConsumeFocusRestore = %q, want chat-composer-input", got)
 	}
 
@@ -394,20 +395,20 @@ func TestShellNavBadgesProjectsIndicatorAndRouteShortcuts(t *testing.T) {
 	sh := NewShell(b, nil, false)
 	defer sh.Close()
 	sh.OpeningVisible = false
-	sh.Navigate(string(RouteBoard))
+	sh.Navigate(string(state.RouteBoard))
 
 	// #009: Channels badge is Urgent with mention preview lines; Board/Inbox badge is Urgent with top-3 items.
-	chBadge := sh.navBadgeForRoute(RouteChannels)
+	chBadge := sh.navBadgeForRoute(state.RouteChannels)
 	if !chBadge.Urgent || chBadge.Count != 3 || len(chBadge.TooltipLines) == 0 {
 		t.Fatalf("unexpected Channels badge: %+v", chBadge)
 	}
-	boardBadge := sh.navBadgeForRoute(RouteBoard)
+	boardBadge := sh.navBadgeForRoute(state.RouteBoard)
 	if !boardBadge.Urgent || boardBadge.Count != 2 || len(boardBadge.TooltipLines) != 2 {
 		t.Fatalf("unexpected Board/Inbox badge: %+v", boardBadge)
 	}
 
 	// #092: Pending approval takes priority as amber badge on Projects; without approvals, working session shows subtle dot.
-	projBadge := sh.navBadgeForRoute(RouteProjects)
+	projBadge := sh.navBadgeForRoute(state.RouteProjects)
 	if !projBadge.AmberBadge || projBadge.Count != 1 {
 		t.Fatalf("expected amber approval badge on Projects, got %+v", projBadge)
 	}
@@ -428,7 +429,7 @@ func TestShellNavBadgesProjectsIndicatorAndRouteShortcuts(t *testing.T) {
 	}
 
 	// #047: Shortcuts modal puts Current Page Shortcuts at top and updates per route.
-	sh.Navigate(string(RouteProjects))
+	sh.Navigate(string(state.RouteProjects))
 	sh.OpenShortcutsModal()
 	tt.Frame()
 	curSec, ok1 := tt.Find("shortcuts-section-current-page")
@@ -499,7 +500,7 @@ func TestShellReconnectBannerCountdownAndResponsiveBreakpoints(t *testing.T) {
 	if err := ttNarrow.Click(locales.WebBasePlaceWorkspaceName()); err != nil {
 		t.Fatalf("expected icon-only rail buttons to remain clickable at 800px: %v", err)
 	}
-	if sh.Route != RouteProjects {
+	if sh.Route != state.RouteProjects {
 		t.Fatalf("expected navigation to RouteProjects from compact rail, got %s", sh.Route)
 	}
 	ttNarrow.Close()
@@ -519,7 +520,7 @@ func TestShellDoesNotSwallowQuestionMarkWhileEditingText(t *testing.T) {
 			})
 		})
 	}
-	sh.Navigate(string(RouteProjects))
+	sh.Navigate(string(state.RouteProjects))
 
 	qBubbled := false
 	tester := myui.NewTester(func() {
@@ -569,13 +570,13 @@ func TestRailDirectRunsAndMediaWithoutMoreMenu(t *testing.T) {
 	defer sh.Close()
 	sh.OpeningVisible = false
 	sh.SetLocale(protocol.LocaleZh)
-	sh.Navigate(string(RouteMedia))
+	sh.Navigate(string(state.RouteMedia))
 
 	for _, it := range DefaultNavItems {
-		if sh.navItemActive(it) != (it.Route == RouteMedia) {
+		if sh.navItemActive(it) != (it.Route == state.RouteMedia) {
 			t.Fatalf("media wrongly activates %s", it.Route)
 		}
-		wantVisible := it.Route != RouteStory
+		wantVisible := it.Route != state.RouteStory
 		if sh.railVisible(it) != wantVisible {
 			t.Fatalf("railVisible(%s) = %v, want %v", it.Route, sh.railVisible(it), wantVisible)
 		}
@@ -597,7 +598,7 @@ func TestRailDirectRunsAndMediaWithoutMoreMenu(t *testing.T) {
 		t.Fatalf("click Runs rail button: %v", err)
 	}
 	tt.Frame()
-	if sh.Route != RouteSessions {
+	if sh.Route != state.RouteSessions {
 		t.Fatalf("expected RouteSessions after clicking Runs, got %s", sh.Route)
 	}
 	if len(tt.Untracked()) != 0 || len(tt.StaticEffects()) != 0 {

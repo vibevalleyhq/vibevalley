@@ -46,7 +46,7 @@ func TestMobileBoardInspectorSheetMetadataAndAcceptance(t *testing.T) {
 			Issues: []protocol.Issue{iss},
 		},
 	})
-	a.Store.BoardSeq.Set(1)
+	a.Store.SyncSignalsFromBridge(protocol.SliceMaskBoard)
 
 	tt := myui.NewTester(a.View, 390, 844)
 	defer tt.Close()

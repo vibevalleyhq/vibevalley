@@ -58,7 +58,9 @@ func (pg *Page) renderTransfer(p design.Palette, s *state.App) {
 					_ = pg.domains.NavRev.Get()
 					_ = pg.domains.ActiveSession.Get()
 				}
-				state.TrackSeqSig(s.Store.BoardSeq)
+				if s != nil && s.Store != nil && s.Store.Board != nil {
+					_ = s.Store.Board.Get()
+				}
 				var options []design.SelectOption
 				match := ""
 				matchCount := 0

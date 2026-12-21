@@ -38,8 +38,8 @@ func TestClientStoreTracksSixSliceSignalsAndPairURL(t *testing.T) {
 	if posted == 0 {
 		t.Fatal("expected postUI callback on slice wake")
 	}
-	if got := st.BoardSeq.Peek(); got != 11 {
-		t.Fatalf("BoardSeq = %d, want 11", got)
+	if got := st.Board.Peek().Seq; got != 11 {
+		t.Fatalf("Board.Seq = %d, want 11", got)
 	}
 	if got := st.UnreadInboxCount(); got != 2 {
 		t.Fatalf("UnreadInboxCount = %d, want 2", got)
@@ -99,12 +99,12 @@ func TestStoreSliceSignalMatrixAdvanceVsSyncSemantics(t *testing.T) {
 	st := state.NewStoreWithBridge(extBridge, false, nil)
 	snap := func() [6]int64 {
 		return [6]int64{
-			st.BoardSeq.Peek(),
-			st.SessionSeq.Peek(),
-			st.CollabSeq.Peek(),
-			st.InboxSeq.Peek(),
-			st.OpsSeq.Peek(),
-			st.FarmSeq.Peek(),
+			st.Board.Peek().Seq,
+			st.Sessions.Peek().Seq,
+			st.Collab.Peek().Seq,
+			st.Inbox.Peek().Seq,
+			st.Ops.Peek().Seq,
+			st.Farm.Peek().Seq,
 		}
 	}
 	if got := snap(); got != [6]int64{10, 20, 30, 40, 50, 60} {

@@ -6,12 +6,13 @@ import (
 
 	myui "github.com/egoist/mygo/ui"
 	pagesprojects "vibevalley.dev/vibevalley/gui/pages/projects"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
 func TestVV065AndVV066QuickSwitcherAndComposerLayerStack(t *testing.T) {
 	wb, sh, _ := newSeededWorkbench(t)
-	sh.Navigate(string(RouteBoard))
+	sh.Navigate(string(state.RouteBoard))
 	tester := myui.NewTester(sh.View, 1280, 800)
 	defer tester.Close()
 	tester.Frame()
@@ -19,7 +20,7 @@ func TestVV065AndVV066QuickSwitcherAndComposerLayerStack(t *testing.T) {
 	// 1. Cmd+J / TriggerQuickSwitcher preserves the current page and opens QuickSwitcher in LayerStack.
 	sh.TriggerQuickSwitcher()
 	tester.Frame()
-	if sh.Route != RouteBoard {
+	if sh.Route != state.RouteBoard {
 		t.Fatalf("expected TriggerQuickSwitcher to stay on /board, got %q", sh.Route)
 	}
 	if _, ok := tester.Find("channel-quick-switcher"); !ok {
@@ -39,12 +40,10 @@ func TestVV065AndVV066QuickSwitcherAndComposerLayerStack(t *testing.T) {
 
 	// 2. ChatComposer popovers register in LayerStack and dismiss on HandleEscape.
 	st := wb.Projects
-	st.WithLock(func() {
-		st.Repos = []*pagesprojects.RepoEntry{{ID: "r1", Name: "demo", Path: t.TempDir()}}
-		st.ActiveRepoID = "r1"
-	})
+	st.Repos = []*pagesprojects.RepoEntry{{ID: "r1", Name: "demo", Path: t.TempDir()}}
+	st.ActiveRepoID = "r1"
 	st.ModelMenuSig.Set(true)
-	sh.Navigate(string(RouteProjects))
+	sh.Navigate(string(state.RouteProjects))
 	st.Bump(sh.App)
 	tester.Frame()
 	if !sh.Env.Layers.Contains("chat-model-popover") {
@@ -62,7 +61,7 @@ func TestVV065AndVV066QuickSwitcherAndComposerLayerStack(t *testing.T) {
 
 func TestVV070ChannelAutocompleteEnterInsertsInsteadOfSending(t *testing.T) {
 	wb, sh, stub := newSeededWorkbench(t)
-	sh.Navigate(string(RouteChannels))
+	sh.Navigate(string(state.RouteChannels))
 	tester := myui.NewTester(sh.View, 1280, 800)
 	defer tester.Close()
 	tester.Frame()
@@ -92,13 +91,11 @@ func TestVV070ChannelAutocompleteEnterInsertsInsteadOfSending(t *testing.T) {
 func TestVV075CompactWindowAutoCollapsesRightPane(t *testing.T) {
 	wb, sh, _ := newSeededWorkbench(t)
 	st := wb.Projects
-	st.WithLock(func() {
-		st.Repos = []*pagesprojects.RepoEntry{{ID: "r1", Name: "demo", Path: t.TempDir()}}
-		st.ActiveRepoID = "r1"
-		st.RightPaneOpen = true
-	})
+	st.Repos = []*pagesprojects.RepoEntry{{ID: "r1", Name: "demo", Path: t.TempDir()}}
+	st.ActiveRepoID = "r1"
+	st.RightPaneOpen = true
 
-	sh.Navigate(string(RouteProjects))
+	sh.Navigate(string(state.RouteProjects))
 	// At 1024x768 (< 1100px), secondary right hub pane auto-collapses.
 	tester := myui.NewTester(sh.View, 1024, 768)
 	defer tester.Close()
@@ -147,7 +144,7 @@ func TestDynamicIslandClickRoutingAcrossAllTargets(t *testing.T) {
 	}
 	sh.SyncIsland()
 
-	sh.Navigate(string(RouteBoard))
+	sh.Navigate(string(state.RouteBoard))
 	tester := myui.NewTester(sh.View, 1280, 800)
 	defer tester.Close()
 	tester.Frame()
@@ -155,7 +152,7 @@ func TestDynamicIslandClickRoutingAcrossAllTargets(t *testing.T) {
 	// 1. Clicking an issue on the Dynamic Island while already on /board must open its detail modal.
 	sh.OpenIslandTarget("iss-1")
 	tester.Frame()
-	if sh.Route != RouteBoard || wb.Board.SelectedIssue() != "iss-1" {
+	if sh.Route != state.RouteBoard || wb.Board.SelectedIssue() != "iss-1" {
 		t.Fatalf("expected RouteBoard + SelectedIssue=iss-1, got route=%s selected=%q", sh.Route, wb.Board.SelectedIssue())
 	}
 	if _, ok := tester.Find("issue-detail-modal-backdrop"); !ok {
@@ -165,31 +162,29 @@ func TestDynamicIslandClickRoutingAcrossAllTargets(t *testing.T) {
 	// 2. Overflow footer ("inbox") and live voice row ("voice:active") must route to /inbox, never /board/inbox.
 	sh.OpenIslandTarget("inbox")
 	tester.Frame()
-	if sh.Route != RouteInbox {
+	if sh.Route != state.RouteInbox {
 		t.Fatalf("expected overflow 'inbox' click to navigate to /inbox, got %s (sub=%s)", sh.Route, sh.SubRoute)
 	}
 	sh.OpenIslandTarget("voice:active")
 	tester.Frame()
-	if sh.Route != RouteInbox {
+	if sh.Route != state.RouteInbox {
 		t.Fatalf("expected 'voice:active' click to navigate to /inbox, got %s", sh.Route)
 	}
 
 	// 3. Clicking workspace coding session "w15" (no "sess" prefix) must route to /projects and focus session "w15".
 	sh.OpenIslandTarget("w15")
 	tester.Frame()
-	if sh.Route != RouteProjects {
+	if sh.Route != state.RouteProjects {
 		t.Fatalf("expected workspace session 'w15' click to route to /projects, got %s (sub=%s)", sh.Route, sh.SubRoute)
 	}
 	var activeSID string
-	wb.Projects.WithLock(func() {
-		for _, r := range wb.Projects.Repos {
-			if r != nil && r.ID == wb.Projects.ActiveRepoID {
-				if sw := r.Layout.ActiveSessionPtr(); sw != nil {
-					activeSID = sw.SessionID()
-				}
+	for _, r := range wb.Projects.Repos {
+		if r != nil && r.ID == wb.Projects.ActiveRepoID {
+			if sw := r.Layout.ActiveSessionPtr(); sw != nil {
+				activeSID = sw.SessionID()
 			}
 		}
-	})
+	}
 	if activeSID != "w15" {
 		t.Fatalf("expected Projects active session tab to be 'w15', got %q", activeSID)
 	}
@@ -197,7 +192,7 @@ func TestDynamicIslandClickRoutingAcrossAllTargets(t *testing.T) {
 	// 4. Clicking channel session "w16" must route to /channels and select channel "general".
 	sh.OpenIslandTarget("w16")
 	tester.Frame()
-	if sh.Route != RouteChannels || wb.Channels.SelectedChannel() != "general" {
+	if sh.Route != state.RouteChannels || wb.Channels.SelectedChannel() != "general" {
 		t.Fatalf("expected channel session 'w16' click to route to /channels (general), got route=%s ch=%q", sh.Route, wb.Channels.SelectedChannel())
 	}
 
@@ -205,12 +200,12 @@ func TestDynamicIslandClickRoutingAcrossAllTargets(t *testing.T) {
 	wb.Sessions.SessionTab = "terminal"
 	sh.OpenIslandTarget("w17")
 	tester.Frame()
-	if sh.Route != RouteSessions || wb.Sessions.SelectedSession() != "w17" || wb.Sessions.SessionTab != "trajectory" {
+	if sh.Route != state.RouteSessions || wb.Sessions.SelectedSession() != "w17" || wb.Sessions.SessionTab != "trajectory" {
 		t.Fatalf("island did not activate the exact run: %s %s %s", sh.Route, wb.Sessions.SelectedSession(), wb.Sessions.SessionTab)
 	}
 	sh.OpenIslandTarget("w18")
 	tester.Frame()
-	if sh.Route != RouteChannels || wb.Channels.SelectedChannel() != "dm_orchestrator" || slices.Contains(stub.CallOps(), protocol.EndpointChannelDirectCreate.Op()) {
+	if sh.Route != state.RouteChannels || wb.Channels.SelectedChannel() != "dm_orchestrator" || slices.Contains(stub.CallOps(), protocol.EndpointChannelDirectCreate.Op()) {
 		t.Fatalf("existing DM should have been selected without creating one: %s %s %v", sh.Route, wb.Channels.SelectedChannel(), stub.CallOps())
 	}
 
@@ -225,7 +220,7 @@ func TestDynamicIslandClickRoutingAcrossAllTargets(t *testing.T) {
 
 	sh.OpenIslandTarget("w15")
 	tester.Frame()
-	if sh.Route != RouteProjects {
+	if sh.Route != state.RouteProjects {
 		t.Fatalf("expected completed session 'w15' click to still route to /projects via target cache, got %s", sh.Route)
 	}
 

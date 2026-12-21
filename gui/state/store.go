@@ -32,14 +32,8 @@ type Store struct {
 	Farm     *myui.Store[protocol.FarmFrame]
 	Stamps   *myui.Store[protocol.DomainStamps]
 
-	// Legacy per-slice sequence signals kept synced while desktop pages finish migrating.
-	Rev        *myui.Signal[uint64]
-	BoardSeq   *myui.Signal[int64]
-	SessionSeq *myui.Signal[int64]
-	CollabSeq  *myui.Signal[int64]
-	InboxSeq   *myui.Signal[int64]
-	OpsSeq     *myui.Signal[int64]
-	FarmSeq    *myui.Signal[int64]
+	// Global coarse revision signal for theme/locale/manual bumps.
+	Rev *myui.Signal[uint64]
 
 	ConnStatus *myui.Signal[bridge.ConnectionStatus]
 	ConnError  *myui.Signal[string]
@@ -83,12 +77,6 @@ func NewStoreWithBridge(b *bridge.Bridge, dark bool, postUI func(func())) *Store
 		Farm:       myui.NewStore(farmInit),
 		Stamps:     myui.NewStore(opsInit.Stamps),
 		Rev:        myui.NewSignal[uint64](1),
-		BoardSeq:   myui.NewSignal[int64](boardInit.Seq),
-		SessionSeq: myui.NewSignal[int64](sessionsInit.Seq),
-		CollabSeq:  myui.NewSignal[int64](collabInit.Seq),
-		InboxSeq:   myui.NewSignal[int64](inboxInit.Seq),
-		OpsSeq:     myui.NewSignal[int64](opsInit.Seq),
-		FarmSeq:    myui.NewSignal[int64](farmInit.Seq),
 		ConnStatus: myui.NewSignal(connStatus),
 		ConnError:  myui.NewSignal(connErr),
 		Dark:       myui.NewSignal(dark),
@@ -160,19 +148,14 @@ func cloneFarmFrame(src *protocol.FarmFrame) protocol.FarmFrame {
 	return cp
 }
 
-func advanceSeqSignal(sig *myui.Signal[int64], next int64) {
-	if sig == nil {
-		return
+func nextSliceSeq(cur, fresh int64, monotonic bool) int64 {
+	if !monotonic || fresh > cur {
+		return fresh
 	}
-	cur := sig.Peek()
-	if next > cur {
-		sig.Set(next)
-		return
-	}
-	sig.Set(cur + 1)
+	return cur + 1
 }
 
-func (s *Store) reconcileMatchingStores(mask protocol.SliceMask, matchEmpty bool) {
+func (s *Store) reconcileMatchingStores(mask protocol.SliceMask, matchEmpty, monotonicSeq bool) {
 	if s == nil || s.Bridge == nil {
 		return
 	}
@@ -180,7 +163,7 @@ func (s *Store) reconcileMatchingStores(mask protocol.SliceMask, matchEmpty bool
 	if all || mask.Contains(protocol.SliceKindBoard) {
 		if fresh := s.Bridge.Board(); fresh != nil && s.Board != nil {
 			s.Board.Update(func(cur *protocol.BoardSlice) {
-				cur.Seq = fresh.Seq
+				cur.Seq = nextSliceSeq(cur.Seq, fresh.Seq, monotonicSeq)
 				myui.Reconcile(&cur.Issues, fresh.Issues, func(i protocol.Issue) protocol.IssueId { return i.Id })
 				cur.BoardSummary = fresh.BoardSummary
 				cur.TotalIssues = fresh.TotalIssues
@@ -193,7 +176,7 @@ func (s *Store) reconcileMatchingStores(mask protocol.SliceMask, matchEmpty bool
 	if all || mask.Contains(protocol.SliceKindSessions) {
 		if fresh := s.Bridge.Sessions(); fresh != nil && s.Sessions != nil {
 			s.Sessions.Update(func(cur *protocol.SessionsSlice) {
-				cur.Seq = fresh.Seq
+				cur.Seq = nextSliceSeq(cur.Seq, fresh.Seq, monotonicSeq)
 				myui.Reconcile(&cur.Sessions, fresh.Sessions, func(v protocol.SessionView) protocol.SessionId { return v.Id })
 				myui.Reconcile(&cur.Machines, fresh.Machines, func(m protocol.Machine) string { return m.Id })
 				myui.Reconcile(&cur.Projects, fresh.Projects, func(p protocol.Project) protocol.ProjectId { return p.Id })
@@ -203,7 +186,7 @@ func (s *Store) reconcileMatchingStores(mask protocol.SliceMask, matchEmpty bool
 	if all || mask.Contains(protocol.SliceKindCollab) {
 		if fresh := s.Bridge.Collab(); fresh != nil && s.Collab != nil {
 			s.Collab.Update(func(cur *protocol.CollabSlice) {
-				cur.Seq = fresh.Seq
+				cur.Seq = nextSliceSeq(cur.Seq, fresh.Seq, monotonicSeq)
 				cur.Chat = fresh.Chat
 				cur.ChannelSummary = fresh.ChannelSummary
 				myui.Reconcile(&cur.Connectors, fresh.Connectors, func(c protocol.ConnectorStatus) protocol.ConnectorID { return c.Id })
@@ -214,7 +197,7 @@ func (s *Store) reconcileMatchingStores(mask protocol.SliceMask, matchEmpty bool
 	if all || mask.Contains(protocol.SliceKindInbox) {
 		if fresh := s.Bridge.Inbox(); fresh != nil && s.Inbox != nil {
 			s.Inbox.Update(func(cur *protocol.InboxSlice) {
-				cur.Seq = fresh.Seq
+				cur.Seq = nextSliceSeq(cur.Seq, fresh.Seq, monotonicSeq)
 				myui.Reconcile(&cur.Items, fresh.Items, func(it protocol.InboxItem) string { return it.Id })
 				cur.Call = fresh.Call
 				cur.CallReason = fresh.CallReason
@@ -226,7 +209,11 @@ func (s *Store) reconcileMatchingStores(mask protocol.SliceMask, matchEmpty bool
 	if all || mask.Contains(protocol.SliceKindOps) {
 		if fresh := s.Bridge.Ops(); fresh != nil {
 			if s.Ops != nil {
-				s.Ops.Set(cloneOpsSlice(fresh))
+				s.Ops.Update(func(cur *protocol.OpsSlice) {
+					next := cloneOpsSlice(fresh)
+					next.Seq = nextSliceSeq(cur.Seq, fresh.Seq, monotonicSeq)
+					*cur = next
+				})
 			}
 			if s.Stamps != nil {
 				s.Stamps.Set(fresh.Stamps)
@@ -235,42 +222,20 @@ func (s *Store) reconcileMatchingStores(mask protocol.SliceMask, matchEmpty bool
 	}
 	if all || mask.Contains(protocol.SliceKindFarm) {
 		if fresh := s.Bridge.Farm(); fresh != nil && s.Farm != nil {
-			s.Farm.Set(cloneFarmFrame(fresh))
+			s.Farm.Update(func(cur *protocol.FarmFrame) {
+				next := cloneFarmFrame(fresh)
+				next.Seq = nextSliceSeq(cur.Seq, fresh.Seq, monotonicSeq)
+				*cur = next
+			})
 		}
 	}
 }
 
-func (s *Store) visitMatchingSlices(mask protocol.SliceMask, matchEmpty bool, visit func(sig *myui.Signal[int64], snapshotSeq int64)) {
-	if s == nil || s.Bridge == nil {
-		return
-	}
-	all := matchEmpty && mask == protocol.SliceMaskEmpty
-	if all || mask.Contains(protocol.SliceKindBoard) {
-		visit(s.BoardSeq, s.Bridge.Board().Seq)
-	}
-	if all || mask.Contains(protocol.SliceKindSessions) {
-		visit(s.SessionSeq, s.Bridge.Sessions().Seq)
-	}
-	if all || mask.Contains(protocol.SliceKindCollab) {
-		visit(s.CollabSeq, s.Bridge.Collab().Seq)
-	}
-	if all || mask.Contains(protocol.SliceKindInbox) {
-		visit(s.InboxSeq, s.Bridge.Inbox().Seq)
-	}
-	if all || mask.Contains(protocol.SliceKindOps) {
-		visit(s.OpsSeq, s.Bridge.Ops().Seq)
-	}
-	if all || mask.Contains(protocol.SliceKindFarm) {
-		visit(s.FarmSeq, s.Bridge.Farm().Seq)
-	}
-}
-
 // AdvanceSlice reconciles matching native Solid-2 stores from Bridge and monotonically advances
-// only the per-slice sequence signals named in mask on the UI thread, guaranteeing downstream
-// readers wake even when a local mutation did not bump server sequence numbers.
+// their Seq fields on the UI thread, guaranteeing downstream readers wake even when a local
+// mutation did not bump server sequence numbers.
 func (s *Store) AdvanceSlice(mask protocol.SliceMask) {
-	s.reconcileMatchingStores(mask, false)
-	s.visitMatchingSlices(mask, false, advanceSeqSignal)
+	s.reconcileMatchingStores(mask, false, true)
 }
 
 // RuntimesHaveLiveModels reports whether any runtime in the slice has probed model entries.
@@ -312,7 +277,7 @@ func (s *Store) onBridgeWake(mask protocol.SliceMask) {
 	})
 }
 
-// SyncSignalsFromBridge refreshes fine-grained Solid-2 slice stores and sequence signals
+// SyncSignalsFromBridge refreshes fine-grained Solid-2 slice stores and connection signals
 // from Bridge atomic snapshots. Must be invoked on the MyGo UI thread.
 func (s *Store) SyncSignalsFromBridge(mask protocol.SliceMask) {
 	if s == nil || s.Bridge == nil {
@@ -322,10 +287,7 @@ func (s *Store) SyncSignalsFromBridge(mask protocol.SliceMask) {
 	s.ConnStatus.Set(st)
 	s.ConnError.Set(errMsg)
 
-	s.reconcileMatchingStores(mask, true)
-	s.visitMatchingSlices(mask, true, func(sig *myui.Signal[int64], snapshotSeq int64) {
-		sig.Set(snapshotSeq)
-	})
+	s.reconcileMatchingStores(mask, true, false)
 }
 
 // Bump increments Rev on the UI thread to trigger dependent Dynamic scopes.
@@ -354,7 +316,12 @@ func (s *Store) SetLocale(loc protocol.Locale) {
 
 // UnreadInboxCount returns the current number of actionable inbox items (reactive when read inside Dynamic/Memo).
 func (s *Store) UnreadInboxCount() int {
-	_ = s.InboxSeq.Get()
+	if s == nil {
+		return 0
+	}
+	if s.Inbox != nil {
+		return len(s.Inbox.Get().Items)
+	}
 	if s.Bridge == nil {
 		return 0
 	}
@@ -367,16 +334,19 @@ func (s *Store) UnreadInboxCount() int {
 
 // RunningSessionsCount returns the number of currently working agent sessions.
 func (s *Store) RunningSessionsCount() int {
-	_ = s.SessionSeq.Get()
-	if s.Bridge == nil {
+	if s == nil {
 		return 0
 	}
-	ss := s.Bridge.Sessions()
-	if ss == nil {
-		return 0
+	var sessions []protocol.SessionView
+	if s.Sessions != nil {
+		sessions = s.Sessions.Get().Sessions
+	} else if s.Bridge != nil {
+		if ss := s.Bridge.Sessions(); ss != nil {
+			sessions = ss.Sessions
+		}
 	}
 	n := 0
-	for _, sv := range ss.Sessions {
+	for _, sv := range sessions {
 		if sv.Phase.Tag == protocol.PhaseKindWorking {
 			n++
 		}

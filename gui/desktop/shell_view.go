@@ -8,6 +8,7 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/updater"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
@@ -60,7 +61,7 @@ func (s *Shell) View() {
 		myui.Shortcut(myui.Cmd, myui.KeyN, s.NewItem)
 		myui.Shortcut(myui.Cmd, myui.KeyK, s.ToggleCommandPalette)
 		myui.Shortcut(myui.Cmd, myui.KeyJ, s.TriggerQuickSwitcher)
-		myui.Shortcut(myui.Cmd, myui.KeyI, func() { s.Navigate(string(RouteInbox)) })
+		myui.Shortcut(myui.Cmd, myui.KeyI, func() { s.Navigate(string(state.RouteInbox)) })
 		shellRow := myui.Row().
 			Label("vibevalley-shell").
 			Style(
@@ -71,17 +72,17 @@ func (s *Shell) View() {
 			).
 			OnShortcut(myui.Cmd, myui.KeyB, func() { s.ToggleSidebar() }).
 			OnShortcut(myui.Cmd, myui.KeyBackslash, func() { s.ToggleSplitPane() }).
-			OnShortcut(myui.Cmd, myui.KeyComma, func() { s.Navigate(string(RouteSettings)) }).
-			OnShortcut(myui.Cmd, myui.Key0, func() { s.Navigate(string(RouteDashboard)) }).
-			OnShortcut(myui.Cmd, myui.Key1, func() { s.Navigate(string(RouteChannels)) }).
-			OnShortcut(myui.Cmd, myui.Key2, func() { s.Navigate(string(RouteBoard)) }).
-			OnShortcut(myui.Cmd, myui.Key3, func() { s.Navigate(string(RouteProjects)) }).
-			OnShortcut(myui.Cmd, myui.Key4, func() { s.Navigate(string(RouteSessions)) }).
-			OnShortcut(myui.Cmd, myui.Key5, func() { s.Navigate(string(RouteNotes)) }).
-			OnShortcut(myui.Cmd, myui.Key6, func() { s.Navigate(string(RouteMedia)) }).
-			OnShortcut(myui.Cmd, myui.Key7, func() { s.Navigate(string(RouteFarm)) }).
-			OnShortcut(myui.Cmd, myui.Key8, func() { s.Navigate(string(RouteRuntimes)) }).
-			OnShortcut(myui.Cmd, myui.Key9, func() { s.Navigate(string(RouteAgents)) }).
+			OnShortcut(myui.Cmd, myui.KeyComma, func() { s.Navigate(string(state.RouteSettings)) }).
+			OnShortcut(myui.Cmd, myui.Key0, func() { s.Navigate(string(state.RouteDashboard)) }).
+			OnShortcut(myui.Cmd, myui.Key1, func() { s.Navigate(string(state.RouteChannels)) }).
+			OnShortcut(myui.Cmd, myui.Key2, func() { s.Navigate(string(state.RouteBoard)) }).
+			OnShortcut(myui.Cmd, myui.Key3, func() { s.Navigate(string(state.RouteProjects)) }).
+			OnShortcut(myui.Cmd, myui.Key4, func() { s.Navigate(string(state.RouteSessions)) }).
+			OnShortcut(myui.Cmd, myui.Key5, func() { s.Navigate(string(state.RouteNotes)) }).
+			OnShortcut(myui.Cmd, myui.Key6, func() { s.Navigate(string(state.RouteMedia)) }).
+			OnShortcut(myui.Cmd, myui.Key7, func() { s.Navigate(string(state.RouteFarm)) }).
+			OnShortcut(myui.Cmd, myui.Key8, func() { s.Navigate(string(state.RouteRuntimes)) }).
+			OnShortcut(myui.Cmd, myui.Key9, func() { s.Navigate(string(state.RouteAgents)) }).
 			OnShortcut(myui.Cmd|myui.Shift, myui.KeyV, func() { s.ToggleVoiceCall(string(s.Route)) }).
 			OnShortcut(myui.Cmd|myui.Shift, myui.KeyM, func() { s.ToggleVoiceMute() }).
 			OnShortcut(myui.Cmd|myui.Shift, myui.KeyPeriod, func() { s.EmergencyStopComputerAndVoiceTask() }).
@@ -96,9 +97,15 @@ func (s *Shell) View() {
 				myui.Dynamic(func() {
 					_ = s.ChromeRev.Get()
 					_ = s.RouteSig.Get()
-					_ = s.Store.InboxSeq.Get()
-					_ = s.Store.CollabSeq.Get()
-					_ = s.Store.SessionSeq.Get()
+					if s.Store.Inbox != nil {
+						_ = s.Store.Inbox.Get()
+					}
+					if s.Store.Collab != nil {
+						_ = s.Store.Collab.Get()
+					}
+					if s.Store.Sessions != nil {
+						_ = s.Store.Sessions.Get()
+					}
 					connStatus := s.Store.ConnStatus.Get()
 					compactRail := isCompactRailWidth(readWindowWidth(winSize))
 					if s.SidebarSig.Get() {
@@ -222,8 +229,12 @@ func (s *Shell) View() {
 					}
 				}
 				design.CommandPaletteWithLabels(p, s.Env.Layers, s.PaletteState, func() []design.CommandItem {
-					TrackSeqSig(s.Store.BoardSeq)
-					TrackSeqSig(s.Store.CollabSeq)
+					if s.Store.Board != nil {
+						_ = s.Store.Board.Get()
+					}
+					if s.Store.Collab != nil {
+						_ = s.Store.Collab.Get()
+					}
 					_ = s.RouteSig.Get()
 					return s.Commands()
 				}, paletteLabels)
@@ -293,16 +304,16 @@ func (s *Shell) navItemActive(it NavItem) bool {
 	s.mu.RUnlock()
 
 	switch it.Route {
-	case RouteProjects:
-		return route == RouteProjects
-	case RouteRuntimes:
-		return route == RouteRuntimes || (route == RouteSettings && strings.HasPrefix(sub, "/runtimes"))
-	case RouteAgents:
-		return route == RouteAgents || (route == RouteSettings && strings.HasPrefix(sub, "/agents"))
-	case RouteStory:
-		return route == RouteStory
-	case RouteSettings:
-		return route == RouteSettings && !strings.HasPrefix(sub, "/runtimes") && !strings.HasPrefix(sub, "/agents")
+	case state.RouteProjects:
+		return route == state.RouteProjects
+	case state.RouteRuntimes:
+		return route == state.RouteRuntimes || (route == state.RouteSettings && strings.HasPrefix(sub, "/runtimes"))
+	case state.RouteAgents:
+		return route == state.RouteAgents || (route == state.RouteSettings && strings.HasPrefix(sub, "/agents"))
+	case state.RouteStory:
+		return route == state.RouteStory
+	case state.RouteSettings:
+		return route == state.RouteSettings && !strings.HasPrefix(sub, "/runtimes") && !strings.HasPrefix(sub, "/agents")
 	default:
 		return route == it.Route
 	}
@@ -425,7 +436,7 @@ func (s *Shell) renderRail(p design.Palette, connStatus bridge.ConnectionStatus,
 
 				if s.DebugEnabled {
 					s.renderRailNavSlot(NavItem{
-						Route: RouteDev, Path: string(RouteDev), Icon: "bug", Label: "DevTools",
+						Route: state.RouteDev, Path: string(state.RouteDev), Icon: "bug", Label: "DevTools",
 					}, navBadgeInfo{}, compact, p)
 				}
 			})
@@ -471,7 +482,7 @@ func (s *Shell) renderRailDivider(p design.Palette, marginTop, marginBottom floa
 }
 
 func (s *Shell) renderRailHeroSlot(p design.Palette, connStatus bridge.ConnectionStatus, compact bool) {
-	active := s.Route == RouteDashboard
+	active := s.Route == state.RouteDashboard
 	title := locales.WebBasePlaceDashboardLabel()
 	if title == "" {
 		title = locales.ShellOverview()
@@ -506,7 +517,7 @@ func (s *Shell) renderRailHeroSlot(p design.Palette, connStatus bridge.Connectio
 		Label(title).Key("rail-dashboard").
 		Tooltip(s.heroTooltip(title)).
 		Style(attrs...).
-		OnClick(func() { s.Navigate(string(RouteDashboard)) }).
+		OnClick(func() { s.Navigate(string(state.RouteDashboard)) }).
 		Children(func() {
 			if active {
 				myui.Box().Style(
@@ -699,7 +710,7 @@ func (s *Shell) renderRailUpdateSlot(p design.Palette, compact bool) {
 				style.Pressed(style.Opacity(0.86)),
 			).
 			OnClick(func() {
-				s.Navigate(string(RouteSettings) + "/updates")
+				s.Navigate(string(state.RouteSettings) + "/updates")
 			}).
 			Children(func() {
 				design.Icon("update", iconSz, p.WarnInk)
@@ -728,31 +739,31 @@ func (s *Shell) renderDefaultPlaceholder(p design.Palette) {
 	})
 }
 
-func routeDisplayName(r RouteID) string {
+func routeDisplayName(r state.RouteID) string {
 	switch r {
-	case RouteDashboard, RouteInbox:
+	case state.RouteDashboard, state.RouteInbox:
 		return "总览"
-	case RouteBoard:
+	case state.RouteBoard:
 		return "工单"
-	case RouteProjects, RouteSessions:
+	case state.RouteProjects, state.RouteSessions:
 		return "项目"
-	case RouteChannels:
+	case state.RouteChannels:
 		return "频道"
-	case RouteNotes:
+	case state.RouteNotes:
 		return "笔记"
-	case RouteMedia:
+	case state.RouteMedia:
 		return "媒体"
-	case RouteFarm:
+	case state.RouteFarm:
 		return "农场"
-	case RouteRuntimes:
+	case state.RouteRuntimes:
 		return "环境"
-	case RouteAgents:
+	case state.RouteAgents:
 		return "队友"
-	case RouteStory:
+	case state.RouteStory:
 		return "组件"
-	case RouteSettings:
+	case state.RouteSettings:
 		return "设置"
-	case RouteDev:
+	case state.RouteDev:
 		return "调试"
 	default:
 		return "VibeValley"

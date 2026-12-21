@@ -22,8 +22,14 @@ func renderProjectTerminalPane(
 ) {
 	resolveActiveTerm := func() (*RepoEntry, string, *workspace.PTYHandle) {
 		if s != nil {
-			state.TrackSeqSig(s.Store.SessionSeq)
-			state.TrackSeqSig(s.Store.BoardSeq)
+			if s.Store != nil {
+				if s.Store.Sessions != nil {
+					_ = s.Store.Sessions.Get()
+				}
+				if s.Store.Board != nil {
+					_ = s.Store.Board.Get()
+				}
+			}
 			s.TrackRev()
 		}
 		if pg.domains != nil && pg.domains.RightHubRev != nil {
