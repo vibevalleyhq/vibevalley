@@ -8,11 +8,11 @@ import (
 
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/components/chat"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
-func buildRuntimeQuotaSummary(s *shell.Shell, opts ChatComposerOptions, zh bool) chat.RuntimeQuotaSummary {
+func buildRuntimeQuotaSummary(s *state.App, opts ChatComposerOptions, zh bool) chat.RuntimeQuotaSummary {
 	rtID := strings.TrimSpace(opts.ActiveRuntime)
 	summary := chat.RuntimeQuotaSummary{
 		RuntimeID:    rtID,
@@ -161,7 +161,7 @@ func formatQuotaResetTime(unixSec int64, zh bool) string {
 	return fmt.Sprintf("resets in %dd", days)
 }
 
-func syncAllComposerPopoverLayers(s *shell.Shell, pg *Page) {
+func syncAllComposerPopoverLayers(s *state.App, pg *Page) {
 	bind := func(id string, sig *myui.Signal[bool]) {
 		open := sig != nil && sig.Peek()
 		syncComposerPopoverLayer(s, id, open, func() {

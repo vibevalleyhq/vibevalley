@@ -1,0 +1,351 @@
+package state
+
+import (
+	"fmt"
+	"strings"
+	"time"
+
+	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/locales"
+)
+
+type returnPoint struct {
+	route  RouteID
+	sub    string
+	object string
+}
+
+// ParseRoutePath normalizes a raw route/URL path (preserving optional query string) into
+// its canonical RouteID, sub-route path (without query), and canonical router location.
+func ParseRoutePath(raw string) (route RouteID, sub string, canonical string) {
+	p := strings.TrimSpace(raw)
+	if p == "" {
+		return RouteBoard, "", string(RouteBoard)
+	}
+	if !strings.HasPrefix(p, "/") {
+		p = "/" + p
+	}
+	pathPart, rawQuery, hasQuery := strings.Cut(p, "?")
+	switch {
+	case strings.HasPrefix(pathPart, "/dashboard"):
+		route = RouteDashboard
+		sub = strings.TrimPrefix(pathPart, "/dashboard")
+	case strings.HasPrefix(pathPart, "/board"), strings.HasPrefix(pathPart, "/issues"):
+		route = RouteBoard
+		sub = strings.TrimPrefix(strings.TrimPrefix(pathPart, "/board"), "/issues")
+	case strings.HasPrefix(pathPart, "/projects"), strings.HasPrefix(pathPart, "/repos"), strings.HasPrefix(pathPart, "/workspace"):
+		route = RouteProjects
+		sub = strings.TrimPrefix(strings.TrimPrefix(strings.TrimPrefix(pathPart, "/projects"), "/repos"), "/workspace")
+	case strings.HasPrefix(pathPart, "/sessions"), strings.HasPrefix(pathPart, "/terminal"):
+		route = RouteSessions
+		sub = strings.TrimPrefix(strings.TrimPrefix(pathPart, "/sessions"), "/terminal")
+	case strings.HasPrefix(pathPart, "/channels"), strings.HasPrefix(pathPart, "/chat"):
+		route = RouteChannels
+		sub = strings.TrimPrefix(strings.TrimPrefix(pathPart, "/channels"), "/chat")
+	case strings.HasPrefix(pathPart, "/inbox"):
+		route = RouteInbox
+		sub = strings.TrimPrefix(pathPart, "/inbox")
+	case strings.HasPrefix(pathPart, "/notes"):
+		route = RouteNotes
+		sub = strings.TrimPrefix(pathPart, "/notes")
+	case strings.HasPrefix(pathPart, "/media"), strings.HasPrefix(pathPart, "/library"):
+		route = RouteMedia
+		sub = strings.TrimPrefix(strings.TrimPrefix(pathPart, "/media"), "/library")
+	case strings.HasPrefix(pathPart, "/farm"):
+		route = RouteFarm
+		sub = strings.TrimPrefix(pathPart, "/farm")
+	case strings.HasPrefix(pathPart, "/runtimes"):
+		route = RouteRuntimes
+		sub = strings.TrimPrefix(pathPart, "/runtimes")
+	case strings.HasPrefix(pathPart, "/agents"), strings.HasPrefix(pathPart, "/team"):
+		route = RouteAgents
+		sub = strings.TrimPrefix(strings.TrimPrefix(pathPart, "/agents"), "/team")
+	case strings.HasPrefix(pathPart, "/story"):
+		route = RouteStory
+		sub = strings.TrimPrefix(pathPart, "/story")
+	case strings.HasPrefix(pathPart, "/settings"):
+		route = RouteSettings
+		sub = strings.TrimPrefix(pathPart, "/settings")
+	case strings.HasPrefix(pathPart, "/dev"):
+		route = RouteDev
+		sub = strings.TrimPrefix(pathPart, "/dev")
+	default:
+		route = RouteBoard
+		sub = pathPart
+	}
+	canonical = string(route) + sub
+	if hasQuery && rawQuery != "" {
+		canonical += "?" + rawQuery
+	}
+	return route, sub, canonical
+}
+
+// CurrentRoute reads the route safely from background tasks without touching UI signals.
+func (a *App) CurrentRoute() RouteID {
+	if a == nil {
+		return RouteBoard
+	}
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	return a.Route
+}
+
+// Navigate switches the active route and optional sub-route / query string, clearing any return trail.
+func (a *App) Navigate(path string) {
+	a.navigate(path, false, true)
+}
+
+// NavigateFrom navigates while recording the previous route on the return stack.
+func (a *App) NavigateFrom(path string) {
+	if a == nil || path == "" {
+		return
+	}
+	a.mu.RLock()
+	prev := returnPoint{route: a.Route, sub: a.SubRoute}
+	a.mu.RUnlock()
+	pathNoQuery, _, _ := strings.Cut(strings.TrimSpace(path), "?")
+	if pathNoQuery != string(prev.route) && !strings.HasPrefix(pathNoQuery, string(prev.route)+"/") {
+		if a.CurrentObject != nil {
+			prev.object = a.CurrentObject(prev.route)
+		}
+		a.mu.Lock()
+		a.sources = append(a.sources, prev)
+		a.mu.Unlock()
+	}
+	a.navigate(path, true, true)
+}
+
+func (a *App) navigate(path string, retainSource bool, pushRouter bool) {
+	if a == nil {
+		return
+	}
+	p := strings.TrimSpace(path)
+	if p == "" {
+		return
+	}
+	nextRoute, nextSub, canonical := ParseRoutePath(p)
+	a.navigationEpoch.Add(1)
+	a.mu.Lock()
+	if !retainSource {
+		a.sources = nil
+	}
+	prevRoute := a.Route
+	a.Route = nextRoute
+	a.SubRoute = nextSub
+	a.mu.Unlock()
+
+	if pushRouter && a.Store != nil && a.Store.Router != nil {
+		a.Store.Router.Push(canonical)
+	}
+	if a.Port.OnRouteNavigated != nil {
+		a.Port.OnRouteNavigated(prevRoute, nextRoute)
+	}
+	if a.Port.OnLocationChanged != nil {
+		a.Port.OnLocationChanged(canonical)
+	}
+	a.BumpChrome()
+}
+
+// SyncLocationFromRouter reconciles App.Route and App.SubRoute when ui.Router changes via Back/Forward/Push.
+func (a *App) SyncLocationFromRouter(loc string) {
+	if a == nil || strings.TrimSpace(loc) == "" {
+		return
+	}
+	nextRoute, nextSub, _ := ParseRoutePath(loc)
+	a.mu.Lock()
+	prevRoute := a.Route
+	changed := a.Route != nextRoute || a.SubRoute != nextSub
+	a.Route = nextRoute
+	a.SubRoute = nextSub
+	a.mu.Unlock()
+	if !changed {
+		return
+	}
+	if a.Port.OnRouteNavigated != nil {
+		a.Port.OnRouteNavigated(prevRoute, nextRoute)
+	}
+	a.BumpChrome()
+}
+
+// RecordSelection follows in-page selection changes without creating a new return point.
+func (a *App) RecordSelection(route RouteID, id string) {
+	if a == nil {
+		return
+	}
+	a.mu.Lock()
+	if a.Route != route {
+		a.mu.Unlock()
+		return
+	}
+	a.navigationEpoch.Add(1)
+	a.SubRoute = ""
+	if id != "" {
+		a.SubRoute = "/" + id
+	}
+	canonical := string(a.Route) + a.SubRoute
+	a.mu.Unlock()
+
+	if a.Store != nil && a.Store.Router != nil {
+		a.Store.Router.Replace(canonical)
+	}
+}
+
+func (a *App) destinationName(route RouteID) string {
+	if a != nil && a.Port.DestinationName != nil {
+		if name := a.Port.DestinationName(route); name != "" {
+			return name
+		}
+	}
+	switch route {
+	case RouteInbox:
+		return locales.InboxInbox()
+	case RouteDashboard:
+		return locales.WebBasePlaceDashboardLabel()
+	case RouteSessions:
+		return locales.DashboardRuns()
+	case RouteBoard:
+		return locales.WebBasePlaceIssuesLabel()
+	case RouteProjects:
+		return locales.WebBasePlaceWorkspaceName()
+	case RouteChannels:
+		return locales.WebBasePlaceChatLabel()
+	case RouteNotes:
+		return locales.WebBasePlaceContentLabel()
+	case RouteMedia:
+		return locales.WebBasePlaceMediaLabel()
+	case RouteFarm:
+		return locales.WebBasePlaceFarmLabel()
+	case RouteRuntimes:
+		return locales.RuntimesRuntimes()
+	case RouteAgents:
+		return locales.WebBasePlaceTeamLabel()
+	case RouteSettings:
+		return locales.WebBasePlaceSettingsLabel()
+	case RouteDev:
+		return "Dev"
+	default:
+		return strings.TrimPrefix(string(route), "/")
+	}
+}
+
+func (a *App) unavailable(route RouteID) {
+	title, body := "无法打开", "目标已移除或尚未同步。请刷新后重试。"
+	if a.LocaleCode() == "en" {
+		title, body = "Unable to open", "This item was removed or has not synced yet. Refresh and try again."
+	}
+	a.NotifyInfo(title+" · "+a.destinationName(route), body)
+}
+
+// BeginTarget guards asynchronous link resolution against later navigation.
+func (a *App) BeginTarget() func() bool {
+	if a == nil {
+		return func() bool { return false }
+	}
+	epoch := a.navigationEpoch.Add(1)
+	route := a.CurrentRoute()
+	origin := ""
+	if a.CurrentObject != nil {
+		origin = a.CurrentObject(route)
+	}
+	return func() bool {
+		return a.navigationEpoch.Load() == epoch && route == a.CurrentRoute() &&
+			(a.CurrentObject == nil || a.CurrentObject(route) == origin)
+	}
+}
+
+// OpenTarget selects a real page object before changing the visible route.
+func (a *App) OpenTarget(route RouteID, id string) {
+	if a == nil {
+		return
+	}
+	current := a.BeginTarget()
+	id = strings.TrimSpace(id)
+	if id != "" && a.OnSelectTarget != nil && a.OnSelectTarget(route, id) {
+		a.NavigateFrom(string(route) + "/" + id)
+		return
+	}
+	if route == RouteNotes && id != "" && a.Bridge != nil && a.OnLinkedNote != nil {
+		CallRPCAsync(a, "resolve-linked-note", 5*time.Second, protocol.EndpointNoteGet, protocol.NoteGetInput{ID: protocol.NoteId(id)}, func(n protocol.Note, err error) {
+			if !current() {
+				return
+			}
+			if err != nil || string(n.ID) != id {
+				a.unavailable(route)
+				return
+			}
+			a.OnLinkedNote(n)
+			a.NavigateFrom(string(route) + "/" + id)
+		})
+		return
+	}
+	a.unavailable(route)
+}
+
+// OpenIssueNumber resolves an issue by its human number and opens it on the Board route.
+func (a *App) OpenIssueNumber(number uint32) {
+	if a == nil {
+		return
+	}
+	if a.Bridge != nil {
+		if board := a.Bridge.Board(); board != nil {
+			for _, issue := range board.Issues {
+				if issue.Number == int64(number) {
+					a.OpenTarget(RouteBoard, string(issue.Id))
+					return
+				}
+			}
+		}
+	}
+	a.unavailable(RouteBoard)
+}
+
+// ReturnToSource pops the return stack and restores the originating route and object.
+func (a *App) ReturnToSource() bool {
+	if a == nil {
+		return false
+	}
+	a.mu.Lock()
+	n := len(a.sources)
+	if n == 0 {
+		a.mu.Unlock()
+		return false
+	}
+	prev := a.sources[n-1]
+	a.sources = a.sources[:n-1]
+	a.mu.Unlock()
+	if prev.object != "" && a.OnSelectTarget != nil && !a.OnSelectTarget(prev.route, prev.object) {
+		a.unavailable(prev.route)
+		prev.sub = ""
+	}
+	a.navigate(string(prev.route)+prev.sub, true, true)
+	return true
+}
+
+// ReturnLabel returns the localized back button label for the top of the return stack.
+func (a *App) ReturnLabel() string {
+	if a == nil {
+		return ""
+	}
+	a.mu.RLock()
+	if len(a.sources) == 0 {
+		a.mu.RUnlock()
+		return ""
+	}
+	prev := a.sources[len(a.sources)-1]
+	a.mu.RUnlock()
+	name := a.destinationName(prev.route)
+	if prev.route == RouteBoard && a.Bridge != nil && prev.object != "" {
+		if b := a.Bridge.Board(); b != nil {
+			for _, issue := range b.Issues {
+				if string(issue.Id) == prev.object {
+					name = fmt.Sprintf("%s #%d", name, issue.Number)
+					break
+				}
+			}
+		}
+	}
+	if a.LocaleCode() == "en" {
+		return "Back to " + name
+	}
+	return "返回" + name
+}

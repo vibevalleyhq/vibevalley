@@ -4,11 +4,11 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/locales"
 )
 
-func renderNoteTreeRow(p design.Palette, s *shell.Shell, st *Page, entry noteEntry, depth int, hasKids, expanded, active bool) {
+func renderNoteTreeRow(p design.Palette, s *state.App, st *Page, entry noteEntry, depth int, hasKids, expanded, active bool) {
 	st.mu.Lock()
 	ux := st.uxLocked()
 	isRenaming, isMoving, renameDraft := ux.RenamingNoteID == entry.ID, ux.MovingNoteID == entry.ID, ux.RenameDraft

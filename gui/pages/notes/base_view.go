@@ -9,7 +9,7 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/note"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
@@ -36,7 +36,7 @@ type baseViewSnapshot struct {
 	accProg      protocol.AcceptanceProgress
 }
 
-func (st *Page) computeBaseViewSnapshot(s *shell.Shell, noteID string, track bool) baseViewSnapshot {
+func (st *Page) computeBaseViewSnapshot(s *state.App, noteID string, track bool) baseViewSnapshot {
 	if track && st.docRev != nil {
 		_ = st.docRev.Get()
 	}
@@ -142,7 +142,7 @@ func (st *Page) computeBaseViewSnapshot(s *shell.Shell, noteID string, track boo
 
 // renderNotesBaseView renders the 4 Base views (Table, Board, Gallery, Calendar)
 // in crisp Papertrails Warm Light / Dark styling backed by internal/note schema & formula evaluation.
-func renderNotesBaseView(p design.Palette, s *shell.Shell, st *Page, noteID string) {
+func renderNotesBaseView(p design.Palette, s *state.App, st *Page, noteID string) {
 	st.mu.Lock()
 	doc, viewKind, selectedSig := st.activeBaseDocLocked(noteID), st.BaseViewKind, st.BaseSelectedID
 	st.mu.Unlock()
@@ -290,7 +290,7 @@ func renderNotesBaseView(p design.Palette, s *shell.Shell, st *Page, noteID stri
 
 func renderBaseTableView(
 	p design.Palette,
-	s *shell.Shell,
+	s *state.App,
 	st *Page,
 	noteID string,
 	selected *myui.Signal[string],
@@ -306,7 +306,7 @@ func renderBaseTableView(
 }
 
 // The header and virtualized rows must use identical column widths and gaps.
-func renderBaseTableGrid(p design.Palette, s *shell.Shell, st *Page, noteID string, selected *myui.Signal[string], size myui.Reader[myui.Size]) {
+func renderBaseTableGrid(p design.Palette, s *state.App, st *Page, noteID string, selected *myui.Signal[string], size myui.Reader[myui.Size]) {
 	myui.DynamicOn(func() string {
 		var docRev uint64
 		if st.docRev != nil {
@@ -550,7 +550,7 @@ func renderBaseTableGrid(p design.Palette, s *shell.Shell, st *Page, noteID stri
 	})
 }
 
-func renderBaseAddColPopoverBody(p design.Palette, s *shell.Shell, st *Page, noteID string) {
+func renderBaseAddColPopoverBody(p design.Palette, s *state.App, st *Page, noteID string) {
 	myui.Column().
 		Label("base-add-col-bar").
 		Style(style.Width(style.Percent(100)), style.Padding(4), style.Gap(8)).

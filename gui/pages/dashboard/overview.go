@@ -2,20 +2,21 @@ package dashboard
 
 import (
 	"fmt"
+	"net/url"
 	"strings"
 	"time"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 
 	"vibevalley.dev/vibevalley/locales"
 )
 
 // Render mounts the Dashboard Overview/Retro/Runs route inside the desktop Shell.
-func (st *Page) Render(s *shell.Shell) {
+func (st *Page) Render(s *state.App) {
 	p := s.Env.Palette
 	readTab := func() string {
 		st.mu.Lock()
@@ -68,7 +69,7 @@ func (st *Page) Render(s *shell.Shell) {
 		})
 }
 
-func renderDashboardHeader(s *shell.Shell, p design.Palette, st *Page, tab string, activeCount int) {
+func renderDashboardHeader(s *state.App, p design.Palette, st *Page, tab string, activeCount int) {
 	maxW := float32(1024)
 	myui.Row().
 		Label("dashboard-header").
@@ -143,7 +144,7 @@ func renderDashboardHeader(s *shell.Shell, p design.Palette, st *Page, tab strin
 		})
 }
 
-func renderDashboardOverview(s *shell.Shell, p design.Palette, st *Page) {
+func renderDashboardOverview(s *state.App, p design.Palette, st *Page) {
 	renderDashboardOverviewUX(s, p, st)
 }
 
@@ -204,7 +205,7 @@ func renderDashboardKpiCard(
 
 func renderDashboardPulseCard(
 	st *Page,
-	s *shell.Shell,
+	s *state.App,
 	p design.Palette,
 	working []protocol.SessionView,
 	board *protocol.BoardSlice,
@@ -291,7 +292,7 @@ func renderDashboardPulseCard(
 						style.Cursor(style.CursorPointer),
 					).
 					OnClick(func() {
-						s.OpenTarget(shell.RouteSessions, sessID)
+						s.OpenTarget(state.RouteSessions, sessID)
 					}).
 					Children(func() {
 						design.AgentAvatar(sess.Name, role, 26, p)
@@ -305,7 +306,7 @@ func renderDashboardPulseCard(
 		})
 }
 
-func renderDashboardOverviewUX(s *shell.Shell, p design.Palette, st *Page) {
+func renderDashboardOverviewUX(s *state.App, p design.Palette, st *Page) {
 	board := s.Bridge.Board()
 	if board == nil {
 		board = &protocol.BoardSlice{}
@@ -331,10 +332,7 @@ func renderDashboardOverviewUX(s *shell.Shell, p design.Palette, st *Page) {
 	ctaLabel, ctaIcon := uxText(s, "新建工单", "New Issue"), "add"
 	ctaHeadline := uxText(s, "当前没有阻塞项，可以按计划推进待办。", "All clear — no blockers waiting on you.")
 	ctaAction := func() {
-		s.Navigate("/board")
-		if st.OnNewIssue != nil {
-			st.OnNewIssue(s, protocol.IssueStatusTodo)
-		}
+		s.Navigate("/board?new=" + string(protocol.IssueStatusTodo))
 	}
 	firstRun := len(decisions) == 0 && len(board.Issues) == 0 && board.TotalIssues == 0 && len(board.RepoHealth) == 0 &&
 		len(sessionsSlice.Projects) == 0 && len(sessionsSlice.Sessions) == 0
@@ -382,7 +380,7 @@ func renderDashboardOverviewUX(s *shell.Shell, p design.Palette, st *Page) {
 			latest = issue.CreatedAt
 			ctaHeadline = fmt.Sprintf("#%d · %s", issue.Number, issue.Title)
 			ctaLabel, ctaIcon = uxText(s, "打开最近工单", "Open recent issue"), "issues"
-			ctaAction = func() { s.OpenTarget(shell.RouteBoard, string(issue.Id)) }
+			ctaAction = func() { s.OpenTarget(state.RouteBoard, string(issue.Id)) }
 		}
 		for _, session := range sessionsSlice.Sessions {
 			if session.Id == "" || session.LastRun == nil || session.LastRun.At < latest {
@@ -391,7 +389,7 @@ func renderDashboardOverviewUX(s *shell.Shell, p design.Palette, st *Page) {
 			latest = session.LastRun.At
 			ctaHeadline = session.Name
 			ctaLabel, ctaIcon = uxText(s, "查看最近运行", "View recent run"), "clock"
-			ctaAction = func() { s.OpenTarget(shell.RouteSessions, session.Id) }
+			ctaAction = func() { s.OpenTarget(state.RouteSessions, session.Id) }
 		}
 	}
 
@@ -435,21 +433,23 @@ func renderDashboardOverviewUX(s *shell.Shell, p design.Palette, st *Page) {
 	})
 }
 
-func (st *Page) openOverviewDecision(s *shell.Shell, decision DecisionItem) {
-	if decision.Category == "review" && decision.Item.TargetKind == "issue" && st.OnSetBoardScope != nil {
-		st.OnSetBoardScope("review")
+func (st *Page) openOverviewDecision(s *state.App, decision DecisionItem) {
+	if decision.Category == "review" && decision.Item.TargetKind == "issue" {
+		if id := strings.TrimSpace(decision.Item.IssueID); id != "" {
+			s.NavigateFrom("/board/" + url.PathEscape(id) + "?scope=review")
+			return
+		}
+		s.Navigate("/board?scope=review")
+		return
 	}
 	st.openDecisionTarget(s, decision.Item)
 }
 
-func (st *Page) openReviews(s *shell.Shell) {
-	if st.OnSetBoardScope != nil {
-		st.OnSetBoardScope("review")
-	}
-	s.Navigate("/board")
+func (st *Page) openReviews(s *state.App) {
+	s.Navigate("/board?scope=review")
 }
 
-func renderDashboardDecisionCard(s *shell.Shell, p design.Palette, st *Page, items []DecisionItem, reviewIssues int) {
+func renderDashboardDecisionCard(s *state.App, p design.Palette, st *Page, items []DecisionItem, reviewIssues int) {
 	borderCol := p.Line
 	if len(items) > 0 && items[0].Category == "failed" {
 		borderCol = p.Berry.Alpha(0.42)
@@ -513,7 +513,7 @@ func renderDashboardDecisionCard(s *shell.Shell, p design.Palette, st *Page, ite
 
 // #022: Secondary metrics (KPI cards + Active Pulse) cleanly foldable so overview stays focused.
 func renderDashboardSecondaryCollapsible(
-	s *shell.Shell, p design.Palette, st *Page, ux *dashboardUXState,
+	s *state.App, p design.Palette, st *Page, ux *dashboardUXState,
 	working []protocol.SessionView, board *protocol.BoardSlice, waitingCount, openIssues, reviewIssues int,
 ) {
 	open := ux.secondaryOpen.Peek()
@@ -567,10 +567,7 @@ func renderDashboardSecondaryCollapsible(
 				}
 			}, p)
 			renderDashboardKpiCard("dashboard-kpi-open", "issues", locales.DashboardTodoInProgress(), fmt.Sprintf("%d", openIssues), "", false, func() {
-				if st.OnSetBoardScope != nil {
-					st.OnSetBoardScope("active")
-				}
-				s.Navigate("/board")
+				s.Navigate("/board?scope=active")
 			}, p)
 			reviewTone := ""
 			if reviewIssues > 0 {

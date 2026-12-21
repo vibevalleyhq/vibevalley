@@ -11,13 +11,13 @@ import (
 
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/host/workspace"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
 
-func (pg *Page) scheduleBootstrap(s *shell.Shell) {
+func (pg *Page) scheduleBootstrap(s *state.App) {
 	if s == nil || s.Bridge == nil {
 		return
 	}
@@ -55,7 +55,7 @@ func (pg *Page) scheduleBootstrap(s *shell.Shell) {
 }
 
 // fetchRepoListRPC loads real local repositories from the server via repo.list.
-func (pg *Page) fetchRepoListRPC(s *shell.Shell) {
+func (pg *Page) fetchRepoListRPC(s *state.App) {
 	if s == nil || s.Bridge == nil {
 		return
 	}
@@ -66,7 +66,7 @@ func (pg *Page) fetchRepoListRPC(s *shell.Shell) {
 	if s.Store != nil && s.Store.Catalog != nil {
 		summaries, err = s.Store.Catalog.LoadRepos(ctx)
 	} else {
-		summaries, err = shell.CallRPC[[]protocol.RepoSummary](ctx, s, protocol.EndpointRepoList, nil)
+		summaries, err = state.CallRPC[[]protocol.RepoSummary](ctx, s, protocol.EndpointRepoList, nil)
 	}
 	if err != nil {
 		return
@@ -158,7 +158,7 @@ func (pg *Page) attachRepositoryLocked(disk *RepoEntry) bool {
 }
 
 // fetchCatalogMetadataRPCs loads real agents, runtimes, issues, and notes for session controls & @context.
-func (pg *Page) fetchCatalogMetadataRPCs(s *shell.Shell) {
+func (pg *Page) fetchCatalogMetadataRPCs(s *state.App) {
 	if s == nil || s.Bridge == nil {
 		return
 	}
@@ -170,7 +170,7 @@ func (pg *Page) fetchCatalogMetadataRPCs(s *shell.Shell) {
 		if s.Store != nil && s.Store.Catalog != nil {
 			agents, err = s.Store.Catalog.LoadAgents(ctx)
 		} else {
-			agents, err = shell.CallRPC[[]protocol.Agent](ctx, s, protocol.EndpointAgentList, nil)
+			agents, err = state.CallRPC[[]protocol.Agent](ctx, s, protocol.EndpointAgentList, nil)
 		}
 		cancel()
 		if err == nil {
@@ -187,7 +187,7 @@ func (pg *Page) fetchCatalogMetadataRPCs(s *shell.Shell) {
 		if s.Store != nil && s.Store.Catalog != nil {
 			runtimes, err = s.Store.Catalog.LoadRuntimes(ctx)
 		} else {
-			runtimes, err = shell.CallRPC[[]protocol.RuntimeInfo](ctx, s, protocol.EndpointRuntimeList, nil)
+			runtimes, err = state.CallRPC[[]protocol.RuntimeInfo](ctx, s, protocol.EndpointRuntimeList, nil)
 		}
 		cancel()
 		if err == nil && len(runtimes) > 0 {
@@ -199,7 +199,7 @@ func (pg *Page) fetchCatalogMetadataRPCs(s *shell.Shell) {
 
 	{
 		ctx, cancel := rpcTimeoutCtx()
-		issues, err := shell.CallRPC[[]protocol.Issue](ctx, s, protocol.EndpointIssueList, protocol.IssueFilter{})
+		issues, err := state.CallRPC[[]protocol.Issue](ctx, s, protocol.EndpointIssueList, protocol.IssueFilter{})
 		cancel()
 		if err == nil {
 			pg.mu.Lock()
@@ -215,7 +215,7 @@ func (pg *Page) fetchCatalogMetadataRPCs(s *shell.Shell) {
 		if s.Store != nil && s.Store.Catalog != nil {
 			notes, err = s.Store.Catalog.LoadNotes(ctx)
 		} else {
-			notes, err = shell.CallRPC[[]protocol.Note](ctx, s, protocol.EndpointNoteList, protocol.NoteListRequest{})
+			notes, err = state.CallRPC[[]protocol.Note](ctx, s, protocol.EndpointNoteList, protocol.NoteListRequest{})
 		}
 		cancel()
 		if err == nil {
@@ -244,7 +244,7 @@ func (pg *Page) applyRuntimesLocked(runtimes []protocol.RuntimeInfo) {
 
 // scheduleRuntimesSync asynchronously refreshes runtime.list when server background probing
 // completes (signaled by SessionsSlice.Seq advancing) or when the model picker opens before models arrive.
-func (pg *Page) scheduleRuntimesSync(s *shell.Shell, force bool) {
+func (pg *Page) scheduleRuntimesSync(s *state.App, force bool) {
 	if s == nil || s.Bridge == nil || !platform.IsAppRunning() {
 		return
 	}
@@ -275,7 +275,7 @@ func (pg *Page) scheduleRuntimesSync(s *shell.Shell, force bool) {
 		if s.Store != nil && s.Store.Catalog != nil {
 			runtimes, err = s.Store.Catalog.RefreshRuntimes(ctx)
 		} else {
-			runtimes, err = shell.CallRPC[[]protocol.RuntimeInfo](ctx, s, protocol.EndpointRuntimeList, nil)
+			runtimes, err = state.CallRPC[[]protocol.RuntimeInfo](ctx, s, protocol.EndpointRuntimeList, nil)
 		}
 		cancel()
 		if err != nil || len(runtimes) == 0 {
@@ -288,7 +288,7 @@ func (pg *Page) scheduleRuntimesSync(s *shell.Shell, force bool) {
 	})
 }
 
-func (pg *Page) syncReposFromBridgeLocked(s *shell.Shell) *pendingDiffLoad {
+func (pg *Page) syncReposFromBridgeLocked(s *state.App) *pendingDiffLoad {
 	board := s.Bridge.Board()
 	sessionsSlice := s.Bridge.Sessions()
 	sessions := sessionsSlice.Sessions
@@ -506,7 +506,7 @@ func BuildLogicalProjectEntry(proj protocol.Project, sessions []protocol.Session
 }
 
 // createLogicalProject creates a new pure logical Project (0 Repositories required) via project.create.
-func (pg *Page) createLogicalProject(s *shell.Shell, rawName string) {
+func (pg *Page) createLogicalProject(s *state.App, rawName string) {
 	name := strings.TrimSpace(rawName)
 	if name == "" {
 		pg.mu.Lock()
@@ -520,7 +520,7 @@ func (pg *Page) createLogicalProject(s *shell.Shell, rawName string) {
 		ctx, cancel := rpcTimeoutCtx()
 		defer cancel()
 		var err error
-		created, err = shell.CallRPC[protocol.Project](ctx, s, protocol.EndpointProjectCreate, protocol.ProjectCreateInput{Name: name})
+		created, err = state.CallRPC[protocol.Project](ctx, s, protocol.EndpointProjectCreate, protocol.ProjectCreateInput{Name: name})
 		if err != nil {
 			pg.mu.Lock()
 			pg.MountError = err.Error()

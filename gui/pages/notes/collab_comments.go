@@ -11,20 +11,20 @@ import (
 	bizblock "vibevalley.dev/vibevalley/gui/components/blockeditor"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/note"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
 
-func (st *Page) fetchNoteCollabData(s *shell.Shell, noteID string) {
+func (st *Page) fetchNoteCollabData(s *state.App, noteID string) {
 	if s == nil || s.Bridge == nil || strings.TrimSpace(noteID) == "" {
 		return
 	}
 	nid := protocol.NoteId(noteID)
-	comments, cErr := shell.CallRPC[[]protocol.NoteCommentThread](context.Background(), s, protocol.EndpointNoteCommentList, protocol.NoteCommentListInput{ID: nid})
-	presences, pErr := shell.CallRPC[[]protocol.NotePresence](context.Background(), s, protocol.EndpointNotePresenceList, protocol.NotePresenceFollowRequest{ID: nid})
-	sugs, sErr := shell.CallRPC[[]protocol.Suggestion](context.Background(), s, protocol.EndpointNoteSuggestionList, protocol.NoteSuggestionListInput{ID: nid})
+	comments, cErr := state.CallRPC[[]protocol.NoteCommentThread](context.Background(), s, protocol.EndpointNoteCommentList, protocol.NoteCommentListInput{ID: nid})
+	presences, pErr := state.CallRPC[[]protocol.NotePresence](context.Background(), s, protocol.EndpointNotePresenceList, protocol.NotePresenceFollowRequest{ID: nid})
+	sugs, sErr := state.CallRPC[[]protocol.Suggestion](context.Background(), s, protocol.EndpointNoteSuggestionList, protocol.NoteSuggestionListInput{ID: nid})
 
 	st.mu.Lock()
 	ux := st.uxLocked()
@@ -134,7 +134,7 @@ func (st *Page) documentPresencesLocked(noteID string, blocks []protocol.DocBloc
 	return out
 }
 
-func (st *Page) beginInlineCommentDraft(s *shell.Shell, noteID, blockID string, startOffset, endOffset uint32, quote string) {
+func (st *Page) beginInlineCommentDraft(s *state.App, noteID, blockID string, startOffset, endOffset uint32, quote string) {
 	_ = noteID
 	st.mu.Lock()
 	ux := st.uxLocked()
@@ -153,7 +153,7 @@ func (st *Page) beginInlineCommentDraft(s *shell.Shell, noteID, blockID string, 
 	st.bumpChrome(s)
 }
 
-func (st *Page) submitInlineCommentDraftRPC(s *shell.Shell, noteID string, draft bizblock.PendingCommentDraft, body string) {
+func (st *Page) submitInlineCommentDraftRPC(s *state.App, noteID string, draft bizblock.PendingCommentDraft, body string) {
 	body = strings.TrimSpace(body)
 	if body == "" {
 		return
@@ -161,7 +161,7 @@ func (st *Page) submitInlineCommentDraftRPC(s *shell.Shell, noteID string, draft
 	var created protocol.NoteCommentThread
 	var rpcOK bool
 	if s != nil && s.Bridge != nil && noteID != "" {
-		if th, err := shell.CallRPC[protocol.NoteCommentThread](context.Background(), s, protocol.EndpointNoteCommentCreate, protocol.NoteCommentCreateInput{
+		if th, err := state.CallRPC[protocol.NoteCommentThread](context.Background(), s, protocol.EndpointNoteCommentCreate, protocol.NoteCommentCreateInput{
 			ID:          protocol.NoteId(noteID),
 			BlockId:     draft.BlockID,
 			StartOffset: draft.StartOffset,
@@ -207,7 +207,7 @@ func (st *Page) submitInlineCommentDraftRPC(s *shell.Shell, noteID string, draft
 	st.bumpChrome(s)
 }
 
-func (st *Page) replyInlineCommentRPC(s *shell.Shell, noteID, commentID, body string) {
+func (st *Page) replyInlineCommentRPC(s *state.App, noteID, commentID, body string) {
 	body = strings.TrimSpace(body)
 	if body == "" || commentID == "" {
 		return
@@ -215,7 +215,7 @@ func (st *Page) replyInlineCommentRPC(s *shell.Shell, noteID, commentID, body st
 	var updated protocol.NoteCommentThread
 	var rpcOK bool
 	if s != nil && s.Bridge != nil && noteID != "" {
-		if th, err := shell.CallRPC[protocol.NoteCommentThread](context.Background(), s, protocol.EndpointNoteCommentReply, protocol.NoteCommentReplyInput{
+		if th, err := state.CallRPC[protocol.NoteCommentThread](context.Background(), s, protocol.EndpointNoteCommentReply, protocol.NoteCommentReplyInput{
 			ID:        protocol.NoteId(noteID),
 			CommentId: protocol.NoteCommentId(commentID),
 			Body:      body,
@@ -253,14 +253,14 @@ func (st *Page) replyInlineCommentRPC(s *shell.Shell, noteID, commentID, body st
 	bumpSignal(st.outlineRev)
 }
 
-func (st *Page) resolveInlineCommentRPC(s *shell.Shell, noteID, commentID string, resolved bool) {
+func (st *Page) resolveInlineCommentRPC(s *state.App, noteID, commentID string, resolved bool) {
 	if commentID == "" {
 		return
 	}
 	var updated protocol.NoteCommentThread
 	var rpcOK bool
 	if s != nil && s.Bridge != nil && noteID != "" {
-		if th, err := shell.CallRPC[protocol.NoteCommentThread](context.Background(), s, protocol.EndpointNoteCommentResolve, protocol.NoteCommentResolveInput{
+		if th, err := state.CallRPC[protocol.NoteCommentThread](context.Background(), s, protocol.EndpointNoteCommentResolve, protocol.NoteCommentResolveInput{
 			ID:        protocol.NoteId(noteID),
 			CommentId: protocol.NoteCommentId(commentID),
 			Resolved:  resolved,
@@ -299,7 +299,7 @@ func (st *Page) resolveInlineCommentRPC(s *shell.Shell, noteID, commentID string
 	st.bumpChrome(s)
 }
 
-func (st *Page) deleteInlineCommentRPC(s *shell.Shell, noteID, commentID string) {
+func (st *Page) deleteInlineCommentRPC(s *state.App, noteID, commentID string) {
 	if commentID == "" {
 		return
 	}
@@ -334,7 +334,7 @@ func (st *Page) deleteInlineCommentRPC(s *shell.Shell, noteID, commentID string)
 	st.bumpChrome(s)
 }
 
-func (st *Page) selectInlineComment(s *shell.Shell, noteID, commentID string) {
+func (st *Page) selectInlineComment(s *state.App, noteID, commentID string) {
 	st.mu.Lock()
 	ux := st.uxLocked()
 	hadDrawer := st.HistoryOpen || st.FilesDrawerOpen
@@ -368,7 +368,7 @@ func (st *Page) selectInlineComment(s *shell.Shell, noteID, commentID string) {
 	}
 }
 
-func (st *Page) handleEditorSelectionChange(s *shell.Shell, noteID, blockID string, startOffset, endOffset uint32) {
+func (st *Page) handleEditorSelectionChange(s *state.App, noteID, blockID string, startOffset, endOffset uint32) {
 	now := time.Now().UnixMilli()
 	st.mu.Lock()
 	ux := st.uxLocked()
@@ -466,7 +466,7 @@ func (st *Page) scrollToDocBlock(blockID string) {
 
 func (st *Page) renderNotesCollabRail(
 	p design.Palette,
-	s *shell.Shell,
+	s *state.App,
 	activeEntry noteEntry,
 	docBlocks []protocol.DocBlock,
 	outline []noteOutlineItem,
@@ -620,7 +620,7 @@ func (st *Page) renderNotesCollabRail(
 	})
 }
 
-func (st *Page) renderNotesDocBacklinksFooter(p design.Palette, s *shell.Shell, activeEntry noteEntry) {
+func (st *Page) renderNotesDocBacklinksFooter(p design.Palette, s *state.App, activeEntry noteEntry) {
 	backlinks := st.resolveNoteBacklinks(s, activeEntry.ID, activeEntry.Title)
 	if len(backlinks) == 0 {
 		return

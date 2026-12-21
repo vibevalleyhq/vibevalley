@@ -6,13 +6,13 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 
 	"vibevalley.dev/vibevalley/locales"
 )
 
-func renderDashboardRetro(s *shell.Shell, p design.Palette, st *Page) {
+func renderDashboardRetro(s *state.App, p design.Palette, st *Page) {
 	board := s.Bridge.Board()
 	if board == nil {
 		board = &protocol.BoardSlice{}
@@ -76,7 +76,7 @@ func renderDashboardRetro(s *shell.Shell, p design.Palette, st *Page) {
 	})
 }
 
-func renderRetroBreakdownCard(s *shell.Shell, p design.Palette, title string, buckets []protocol.RetroBreakdownBucket, emptyKeyLabel string) {
+func renderRetroBreakdownCard(s *state.App, p design.Palette, title string, buckets []protocol.RetroBreakdownBucket, emptyKeyLabel string) {
 	myui.Column().Style(
 		style.Grow(1),
 		style.MinWidth(0),
@@ -137,7 +137,7 @@ func renderRetroBreakdownCard(s *shell.Shell, p design.Palette, title string, bu
 	})
 }
 
-func renderDashboardRuns(s *shell.Shell, p design.Palette, st *Page, sessionsSlice *protocol.SessionsSlice) {
+func renderDashboardRuns(s *state.App, p design.Palette, st *Page, sessionsSlice *protocol.SessionsSlice) {
 	st.mu.Lock()
 	filter := st.runsFilter
 	if filter == "" {
@@ -224,7 +224,7 @@ func renderDashboardRuns(s *shell.Shell, p design.Palette, st *Page, sessionsSli
 							style.Cursor(style.CursorPointer),
 						).
 						OnClick(func() {
-							s.OpenTarget(shell.RouteSessions, cur.Id)
+							s.OpenTarget(state.RouteSessions, cur.Id)
 						}).
 						Children(func() {
 							design.StatusDot(7, dotCol)

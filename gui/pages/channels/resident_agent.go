@@ -8,7 +8,7 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
@@ -51,7 +51,7 @@ func (pg *Page) applyPendingTimelineAnchor(
 }
 
 // BindChannelAgentAndRepo updates a channel's bound resident agent and/or linked repository.
-func (pg *Page) BindChannelAgentAndRepo(s *shell.Shell, channelID string, agentID, repo *string) error {
+func (pg *Page) BindChannelAgentAndRepo(s *state.App, channelID string, agentID, repo *string) error {
 	if s == nil || s.Bridge == nil || channelID == "" {
 		return nil
 	}
@@ -66,7 +66,7 @@ func (pg *Page) BindChannelAgentAndRepo(s *shell.Shell, channelID string, agentI
 }
 
 // BindChannelMachine updates a channel's target execution machine.
-func (pg *Page) BindChannelMachine(s *shell.Shell, channelID, machineID string) error {
+func (pg *Page) BindChannelMachine(s *state.App, channelID, machineID string) error {
 	if s == nil || s.Bridge == nil || channelID == "" {
 		return nil
 	}
@@ -80,7 +80,7 @@ func (pg *Page) BindChannelMachine(s *shell.Shell, channelID, machineID string) 
 	return err
 }
 
-func (pg *Page) ensureChannelBindingMetaLoaded(s *shell.Shell, ex *channelComposerExtra) {
+func (pg *Page) ensureChannelBindingMetaLoaded(s *state.App, ex *channelComposerExtra) {
 	if s == nil || s.Bridge == nil {
 		return
 	}
@@ -101,16 +101,16 @@ func (pg *Page) ensureChannelBindingMetaLoaded(s *shell.Shell, ex *channelCompos
 			agents, _ = s.Store.Catalog.LoadAgents(ctx)
 			repos, _ = s.Store.Catalog.LoadRepos(ctx)
 		} else {
-			agents, _ = shell.CallRPC[[]protocol.Agent](ctx, s, protocol.EndpointAgentList, nil)
-			repos, _ = shell.CallRPC[[]protocol.RepoSummary](ctx, s, protocol.EndpointRepoList, nil)
+			agents, _ = state.CallRPC[[]protocol.Agent](ctx, s, protocol.EndpointAgentList, nil)
+			repos, _ = state.CallRPC[[]protocol.RepoSummary](ctx, s, protocol.EndpointRepoList, nil)
 		}
 		pg.extraMu.Lock()
 		u := getChannelUXLocked(ex)
 		u.cachedAgents = agents
 		u.cachedRepos = repos
 		pg.extraMu.Unlock()
-		if platform.IsAppRunning() && s.Host != nil && s.Host.MainWindow() != nil {
-			s.Host.Update(func() { pg.bump(s) })
+		if s.IsAppRunning() && s.HasLiveWindow() {
+			s.UpdateOnMain(func() { pg.bump(s) })
 		}
 	}
 	if platform.IsAppRunning() && tg != nil {
@@ -160,7 +160,7 @@ func (pg *Page) resolveBoundAgentDisplay(ex *channelComposerExtra, agentID strin
 }
 
 func (pg *Page) renderChannelResidentAgentChip(
-	s *shell.Shell,
+	s *state.App,
 	p design.Palette,
 	ex *channelComposerExtra,
 	activeCh *protocol.Channel,
@@ -238,7 +238,7 @@ func (pg *Page) renderChannelResidentAgentChip(
 }
 
 func (pg *Page) renderChannelResidentBindingMenu(
-	s *shell.Shell,
+	s *state.App,
 	p design.Palette,
 	ex *channelComposerExtra,
 	activeCh *protocol.Channel,
@@ -409,7 +409,7 @@ func (pg *Page) renderChannelResidentBindingMenu(
 									popSig.Set(false)
 								}
 								if s != nil {
-									s.OpenTarget(shell.RouteAgents, curAgent)
+									s.OpenTarget(state.RouteAgents, curAgent)
 								}
 							})
 					})
@@ -469,7 +469,7 @@ func (pg *Page) renderChannelResidentBindingMenu(
 }
 
 func (pg *Page) renderChannelMachineSection(
-	s *shell.Shell,
+	s *state.App,
 	p design.Palette,
 	activeCh *protocol.Channel,
 	activeID string,

@@ -9,12 +9,11 @@ import (
 	"time"
 
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
-func (pg *Page) ensureSettingsStatusLoaded(s *shell.Shell) {
+func (pg *Page) ensureSettingsStatusLoaded(s *state.App) {
 	if s == nil || s.Bridge == nil {
 		return
 	}
@@ -33,7 +32,7 @@ func (pg *Page) ensureSettingsStatusLoaded(s *shell.Shell) {
 	})
 }
 
-func (pg *Page) refreshAfterProviderMutation(s *shell.Shell) {
+func (pg *Page) refreshAfterProviderMutation(s *state.App) {
 	pg.extra.settingsLoaded = false
 	pg.extra.voiceCatalogLoaded = false
 	if s != nil && s.Store != nil && s.Store.Catalog != nil {
@@ -89,7 +88,7 @@ func (pg *Page) applySettingsStatus(st *protocol.SettingsStatus, force bool) {
 }
 
 func (pg *Page) validateAndUpdateSettings(
-	s *shell.Shell,
+	s *state.App,
 	opName string,
 	upd protocol.SettingsUpdate,
 	onOK func(st *protocol.SettingsStatus),
@@ -137,7 +136,7 @@ func (pg *Page) isProfileDirty(reactive bool) bool {
 	return pg.extra.profileDraft.Dirty().Peek()
 }
 
-func (pg *Page) undoProfile(s *shell.Shell) {
+func (pg *Page) undoProfile(s *state.App) {
 	ex := pg.extra
 	ex.profileDraft.Reset()
 	ex.profileAvatarAttachID = ex.profileDraft.Value().AvatarAttachmentID
@@ -146,7 +145,7 @@ func (pg *Page) undoProfile(s *shell.Shell) {
 	}
 }
 
-func (pg *Page) saveProfile(s *shell.Shell, onSaved func()) {
+func (pg *Page) saveProfile(s *state.App, onSaved func()) {
 	ex := pg.extra
 	if ex.profileDraft.Saving.Peek() || !pg.isProfileDirty(false) {
 		return
@@ -202,12 +201,12 @@ func (pg *Page) saveProfile(s *shell.Shell, onSaved func()) {
 	})
 }
 
-func (pg *Page) uploadProfileAvatar(s *shell.Shell) {
-	if s == nil || s.Host == nil {
+func (pg *Page) uploadProfileAvatar(s *state.App) {
+	if s == nil || !s.CanPickFiles() {
 		return
 	}
 	zh := isZhLocale(s)
-	s.Host.PickFilesAsync(tr(zh, "Choose avatar image", "选择头像图片"), false, func(paths []string) {
+	s.PickFilesAsync(tr(zh, "Choose avatar image", "选择头像图片"), false, func(paths []string) {
 		if len(paths) == 0 {
 			return
 		}
@@ -229,7 +228,7 @@ func (pg *Page) uploadProfileAvatar(s *shell.Shell) {
 	})
 }
 
-func (pg *Page) uploadProfileAvatarBytes(s *shell.Shell, name, mimeType string, raw []byte) {
+func (pg *Page) uploadProfileAvatarBytes(s *state.App, name, mimeType string, raw []byte) {
 	if s == nil || s.Bridge == nil || len(raw) == 0 {
 		return
 	}
@@ -258,7 +257,7 @@ func (pg *Page) uploadProfileAvatarBytes(s *shell.Shell, name, mimeType string, 
 	})
 }
 
-func (pg *Page) buildProfilePanelProps(s *shell.Shell) ProfilePanelProps {
+func (pg *Page) buildProfilePanelProps(s *state.App) ProfilePanelProps {
 	zh := isZhLocale(s)
 	ex := pg.extra
 	cur := ex.profileDraft.Value()
@@ -269,7 +268,7 @@ func (pg *Page) buildProfilePanelProps(s *shell.Shell) ProfilePanelProps {
 		AvatarPreset:       cur.AvatarPreset,
 		AvatarAttachmentID: cur.AvatarAttachmentID,
 		AvatarPNG:          ex.profileAvatarPNG,
-		CanUpload:          s != nil && s.Host != nil,
+		CanUpload:          s != nil && s.CanPickFiles(),
 		Uploading:          ex.profileUploading,
 		Dirty:              pg.isProfileDirty(false),
 		Busy:               ex.profileDraft.Saving.Peek(),
@@ -303,12 +302,12 @@ func (pg *Page) buildProfilePanelProps(s *shell.Shell) ProfilePanelProps {
 	}
 }
 
-func (pg *Page) renderCompactProfileGroup(s *shell.Shell, p design.Palette) {
+func (pg *Page) renderCompactProfileGroup(s *state.App, p design.Palette) {
 	props := pg.buildProfilePanelProps(s)
 	CompactProfileCard(p, props, pg.extra.profileAvatarOpen)
 }
 
-func (pg *Page) renderProfilePanel(s *shell.Shell, p design.Palette) {
+func (pg *Page) renderProfilePanel(s *state.App, p design.Palette) {
 	ProfilePanel(p, pg.buildProfilePanelProps(s))
 }
 
@@ -321,14 +320,14 @@ func (pg *Page) isVoiceDirty(reactive bool) bool {
 	return pg.extra.voiceDraft.Dirty().Peek()
 }
 
-func (pg *Page) undoVoice(s *shell.Shell) {
+func (pg *Page) undoVoice(s *state.App) {
 	pg.extra.voiceDraft.Reset()
 	if s != nil {
 		s.Bump()
 	}
 }
 
-func (pg *Page) saveVoice(s *shell.Shell, onSaved func()) {
+func (pg *Page) saveVoice(s *state.App, onSaved func()) {
 	ex := pg.extra
 	cur := ex.voiceDraft.Value()
 	persona := cur.Persona
@@ -374,7 +373,7 @@ func (pg *Page) saveVoice(s *shell.Shell, onSaved func()) {
 	})
 }
 
-func (pg *Page) ensureVoiceCatalogLoaded(s *shell.Shell) {
+func (pg *Page) ensureVoiceCatalogLoaded(s *state.App) {
 	if s == nil || s.Bridge == nil {
 		return
 	}
@@ -419,7 +418,7 @@ func (pg *Page) ensureVoiceCatalogLoaded(s *shell.Shell) {
 	})
 }
 
-func (pg *Page) verifyVoiceMoss(s *shell.Shell) {
+func (pg *Page) verifyVoiceMoss(s *state.App) {
 	if s == nil || s.Bridge == nil {
 		return
 	}
@@ -438,7 +437,7 @@ func (pg *Page) verifyVoiceMoss(s *shell.Shell) {
 	})
 }
 
-func (pg *Page) verifyVoiceCall(s *shell.Shell) {
+func (pg *Page) verifyVoiceCall(s *state.App) {
 	if s == nil {
 		return
 	}
@@ -446,7 +445,7 @@ func (pg *Page) verifyVoiceCall(s *shell.Shell) {
 	s.Bump()
 }
 
-func (pg *Page) renderVoicePanel(s *shell.Shell, p design.Palette) {
+func (pg *Page) renderVoicePanel(s *state.App, p design.Palette) {
 	zh := isZhLocale(s)
 
 	callState := protocol.CallStateIdle

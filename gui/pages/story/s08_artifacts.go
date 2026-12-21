@@ -68,7 +68,7 @@ func stories08Artifacts() []StorySpec {
 						mode = design.DiffSplit
 					}
 					design.DiffView(p, design.DiffViewOptions{
-						Title: "gui/shell/desktop/shell.go",
+						Title: "gui/desktop/shell.go",
 						Mode:  mode,
 						Lines: lines,
 					})
@@ -191,7 +191,7 @@ func stories08Artifacts() []StorySpec {
 						Changes:          FixtureGitChanges(d),
 						CommitsCount:     4,
 						DiffMode:         design.DiffUnified,
-						SelectedDiffPath: "gui/shell/desktop/shell.go",
+						SelectedDiffPath: "gui/desktop/shell.go",
 						DiffOldText:      oldText,
 						DiffNewText:      newText,
 					})

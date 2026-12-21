@@ -7,20 +7,20 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	bizboard "vibevalley.dev/vibevalley/gui/components/board"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
 
 func (pg *Page) renderIssueInspectorSide(
-	s *shell.Shell,
+	s *state.App,
 	p design.Palette,
 	ex *boardExtraState,
 	lookupIssue issueLookupFn,
 	closeModal func(),
 ) {
 	myui.Dynamic(func() {
-		shell.TrackSeqSig(s.BoardSeq)
+		state.TrackSeqSig(s.Store.BoardSeq)
 		s.TrackRev()
 		_ = ex.modalMetaRev.Get()
 		iss, board, _, _ := lookupIssue()
@@ -62,7 +62,7 @@ func (pg *Page) renderIssueInspectorSide(
 }
 
 func (pg *Page) renderInspectorPrimaryAction(
-	s *shell.Shell,
+	s *state.App,
 	p design.Palette,
 	ex *boardExtraState,
 	iss protocol.Issue,
@@ -157,7 +157,7 @@ func (pg *Page) renderInspectorPrimaryAction(
 }
 
 func (pg *Page) renderInspectorStatusProperty(
-	s *shell.Shell,
+	s *state.App,
 	p design.Palette,
 	ex *boardExtraState,
 	iss protocol.Issue,
@@ -257,7 +257,7 @@ func (pg *Page) renderInspectorStatusProperty(
 }
 
 func (pg *Page) renderInspectorPriorityProperty(
-	s *shell.Shell,
+	s *state.App,
 	p design.Palette,
 	curID protocol.IssueId,
 	editPrio protocol.Priority,
@@ -335,7 +335,7 @@ func (pg *Page) renderInspectorPriorityProperty(
 }
 
 // #016: Collapsible disclosure sections in Issue Detail Modal for Evidence, Dependencies, and Activity.
-func (pg *Page) renderIssueEvidenceCollapsible(s *shell.Shell, p design.Palette, iss *protocol.Issue) {
+func (pg *Page) renderIssueEvidenceCollapsible(s *state.App, p design.Palette, iss *protocol.Issue) {
 	if iss == nil || (iss.PullRequest == nil && !hasDeliveryRecord(iss.DeliveryEvidence)) {
 		return
 	}
@@ -396,7 +396,7 @@ func (pg *Page) issueDepsSignal(id protocol.IssueId, defaultOpen bool) *myui.Sig
 }
 
 func (pg *Page) renderIssueActivityCollapsible(
-	s *shell.Shell, p design.Palette, issID protocol.IssueId,
+	s *state.App, p design.Palette, issID protocol.IssueId,
 	tl *protocol.IssueTimeline, ch *protocol.Changes, localComments []boardCommentItem,
 ) {
 	ux := pg.getUX()

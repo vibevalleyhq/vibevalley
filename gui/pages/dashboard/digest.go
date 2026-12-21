@@ -4,18 +4,19 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"net/url"
 	"time"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 
 	"vibevalley.dev/vibevalley/locales"
 )
 
-func renderMorningDigestCard(s *shell.Shell, p design.Palette, st *Page, digest protocol.MorningDigest) {
+func renderMorningDigestCard(s *state.App, p design.Palette, st *Page, digest protocol.MorningDigest) {
 	st.mu.Lock()
 	confirmed := make(map[string]bool, len(st.triageConfirmed))
 	dismissed := make(map[string]bool, len(st.triageDismissed))
@@ -129,7 +130,7 @@ func renderMorningDigestCard(s *shell.Shell, p design.Palette, st *Page, digest 
 										style.Cursor(style.CursorPointer),
 									).
 									OnClick(func() {
-										s.OpenTarget(shell.RouteBoard, issueID)
+										s.OpenTarget(state.RouteBoard, issueID)
 									}).
 									Children(func() {
 										design.Icon("check", 11, p.Leaf)
@@ -175,10 +176,7 @@ func renderMorningDigestCard(s *shell.Shell, p design.Palette, st *Page, digest 
 										style.Cursor(style.CursorPointer),
 									).
 									OnClick(func() {
-										if st.OnFilterBoardRepo != nil {
-											st.OnFilterBoardRepo(repoItem.Repo)
-										}
-										s.Navigate("/board")
+										s.Navigate("/board?repo=" + url.QueryEscape(repoItem.Repo))
 									}).
 									Children(func() {
 										myui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {

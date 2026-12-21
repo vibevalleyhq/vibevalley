@@ -9,12 +9,12 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	bizboard "vibevalley.dev/vibevalley/gui/components/board"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
 
-func (pg *Page) buildIssueLookup(s *shell.Shell, currentIssID func() protocol.IssueId) issueLookupFn {
+func (pg *Page) buildIssueLookup(s *state.App, currentIssID func() protocol.IssueId) issueLookupFn {
 	return func() (*protocol.Issue, *protocol.BoardSlice, []protocol.Issue, int) {
 		issID := currentIssID()
 		board := s.Bridge.Board()
@@ -37,13 +37,13 @@ func (pg *Page) buildIssueLookup(s *shell.Shell, currentIssID func() protocol.Is
 	}
 }
 
-func (pg *Page) renderFullPageIssueView(s *shell.Shell, p design.Palette, ex *boardExtraState) {
+func (pg *Page) renderFullPageIssueView(s *state.App, p design.Palette, ex *boardExtraState) {
 	currentIssID := func() protocol.IssueId { return pg.FullPageIssue() }
 	lookupIssue := pg.buildIssueLookup(s, currentIssID)
 	backToBoard := func() {
 		pg.ExitFullPageIssue(s)
 		if !s.ReturnToSource() {
-			s.RecordSelection(shell.RouteBoard, "")
+			s.RecordSelection(state.RouteBoard, "")
 		}
 	}
 
@@ -72,7 +72,7 @@ func (pg *Page) renderFullPageIssueView(s *shell.Shell, p design.Palette, ex *bo
 }
 
 func (pg *Page) renderIssueTopBarParity(
-	s *shell.Shell,
+	s *state.App,
 	p design.Palette,
 	ex *boardExtraState,
 	lookupIssue issueLookupFn,
@@ -81,7 +81,7 @@ func (pg *Page) renderIssueTopBarParity(
 ) {
 	myui.Row().Style(style.Width(style.Percent(100)), style.Height(40), style.NoShrink(true), style.Align(style.Center)).Children(func() {
 		myui.Dynamic(func() {
-			shell.TrackSeqSig(s.BoardSeq)
+			state.TrackSeqSig(s.Store.BoardSeq)
 			s.TrackRev()
 			_ = ex.modalMetaRev.Get()
 			iss, board, filtered, posIdx := lookupIssue()
@@ -227,7 +227,7 @@ func (pg *Page) renderIssueTopBarParity(
 }
 
 func (pg *Page) renderIssueSheetAndDrawer(
-	s *shell.Shell,
+	s *state.App,
 	p design.Palette,
 	ex *boardExtraState,
 	currentIssID func() protocol.IssueId,
@@ -236,7 +236,7 @@ func (pg *Page) renderIssueSheetAndDrawer(
 	closeOrBack func(),
 ) {
 	previewMemo := myui.NewMemo(func() bool {
-		shell.TrackSeqSig(s.BoardSeq)
+		state.TrackSeqSig(s.Store.BoardSeq)
 		s.TrackRev()
 		_ = ex.modalMetaRev.Get()
 		pg.extraMu.Lock()
@@ -329,7 +329,7 @@ func (pg *Page) renderIssueSheetAndDrawer(
 			})
 
 			myui.Dynamic(func() {
-				shell.TrackSeqSig(s.BoardSeq)
+				state.TrackSeqSig(s.Store.BoardSeq)
 				s.TrackRev()
 				_ = ex.modalMetaRev.Get()
 				iss, _, _, _ := lookupIssue()
@@ -343,7 +343,7 @@ func (pg *Page) renderIssueSheetAndDrawer(
 }
 
 func (pg *Page) renderIssueSheetHeading(
-	s *shell.Shell,
+	s *state.App,
 	p design.Palette,
 	ex *boardExtraState,
 	autoSaveIssue func(),
@@ -435,7 +435,7 @@ func (pg *Page) renderIssueSheetHeading(
 }
 
 func (pg *Page) renderIssueSheetMain(
-	s *shell.Shell,
+	s *state.App,
 	p design.Palette,
 	ex *boardExtraState,
 	currentIssID func() protocol.IssueId,
@@ -478,7 +478,7 @@ func (pg *Page) renderIssueSheetMain(
 				ex.splitOpenSig.Set(!ex.splitOpenSig.Peek())
 			})
 			myui.Dynamic(func() {
-				shell.TrackSeqSig(s.BoardSeq)
+				state.TrackSeqSig(s.Store.BoardSeq)
 				s.TrackRev()
 				_ = ex.modalMetaRev.Get()
 				if s.Voice == nil {
@@ -500,7 +500,7 @@ func (pg *Page) renderIssueSheetMain(
 
 		// Mode-specific stage/todo banner (Reactive).
 		myui.Dynamic(func() {
-			shell.TrackSeqSig(s.BoardSeq)
+			state.TrackSeqSig(s.Store.BoardSeq)
 			s.TrackRev()
 			_ = ex.modalMetaRev.Get()
 			iss, _, _, _ := lookupIssue()
@@ -518,7 +518,7 @@ func (pg *Page) renderIssueSheetMain(
 
 		// Both entry points show the same pending and server-confirmed files.
 		myui.Dynamic(func() {
-			shell.TrackSeqSig(s.BoardSeq)
+			state.TrackSeqSig(s.Store.BoardSeq)
 			s.TrackRev()
 			_ = ex.modalMetaRev.Get()
 			if iss, _, _, _ := lookupIssue(); iss != nil {
@@ -541,7 +541,7 @@ func (pg *Page) renderIssueSheetMain(
 
 		// 5. Mode-specific lower sections: Orchestrator Runs OR Active Made + ActLines + UnifiedIssueActivity.
 		myui.Dynamic(func() {
-			shell.TrackSeqSig(s.BoardSeq)
+			state.TrackSeqSig(s.Store.BoardSeq)
 			s.TrackRev()
 			_ = ex.modalMetaRev.Get()
 			iss, board, _, _ := lookupIssue()
@@ -558,7 +558,7 @@ func (pg *Page) renderIssueSheetMain(
 	})
 }
 
-func (pg *Page) renderIssueSplitForm(s *shell.Shell, p design.Palette, ex *boardExtraState, currentIssID func() protocol.IssueId) {
+func (pg *Page) renderIssueSplitForm(s *state.App, p design.Palette, ex *boardExtraState, currentIssID func() protocol.IssueId) {
 	myui.Column().Label("issue-split-form").Style(
 		style.Gap(8), style.Padding(10), style.Radius(design.DefaultRadii.LG),
 		style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line), style.Width(style.Percent(100)),
@@ -586,7 +586,7 @@ func (pg *Page) renderIssueSplitForm(s *shell.Shell, p design.Palette, ex *board
 	})
 }
 
-func (pg *Page) renderIssueActLinesOnly(s *shell.Shell, p design.Palette, ex *boardExtraState, iss protocol.Issue) {
+func (pg *Page) renderIssueActLinesOnly(s *state.App, p design.Palette, ex *boardExtraState, iss protocol.Issue) {
 	pg.extraMu.Lock()
 	ext := ensureBoardExtLocked(ex)
 	runs := append([]protocol.Run(nil), ext.runsByIssue[iss.Id]...)
@@ -603,7 +603,7 @@ func (pg *Page) renderIssueActLinesOnly(s *shell.Shell, p design.Palette, ex *bo
 					pg.openSession(s, sessionID)
 				},
 				OnOpenChannel: func(channelID string) {
-					s.OpenTarget(shell.RouteChannels, channelID)
+					s.OpenTarget(state.RouteChannels, channelID)
 				},
 			})
 		})

@@ -10,7 +10,7 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/components/chat"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/pkg/sessionmodel"
 )
@@ -143,7 +143,7 @@ func (pg *Page) crewSteerSnapshotLocked(sessionID string) (memberID, label, runt
 	return "", "", "", false
 }
 
-func (pg *Page) clearCrewSteerTarget(s *shell.Shell, sessionID string) {
+func (pg *Page) clearCrewSteerTarget(s *state.App, sessionID string) {
 	pg.mu.Lock()
 	if pg.CrewSteerMember != nil && sessionID != "" {
 		delete(pg.CrewSteerMember, sessionID)
@@ -152,7 +152,7 @@ func (pg *Page) clearCrewSteerTarget(s *shell.Shell, sessionID string) {
 	pg.bumpDomains(s, DomainComposer)
 }
 
-func (pg *Page) beginCrewSteerTarget(s *shell.Shell, sessionID, memberID string) {
+func (pg *Page) beginCrewSteerTarget(s *state.App, sessionID, memberID string) {
 	if pg == nil || sessionID == "" || strings.TrimSpace(memberID) == "" {
 		return
 	}
@@ -166,7 +166,7 @@ func (pg *Page) beginCrewSteerTarget(s *shell.Shell, sessionID, memberID string)
 	pg.bumpDomains(s, DomainComposer)
 }
 
-func (pg *Page) trySubmitCrewSteer(s *shell.Shell, sessionID, draft string) bool {
+func (pg *Page) trySubmitCrewSteer(s *state.App, sessionID, draft string) bool {
 	text := strings.TrimSpace(draft)
 	if pg == nil || sessionID == "" || text == "" {
 		return false
@@ -199,7 +199,7 @@ func (pg *Page) trySubmitCrewSteer(s *shell.Shell, sessionID, draft string) bool
 	s.RunAsync("session-crew-send", func(ctx context.Context) {
 		rpcCtx, cancel := rpcTimeoutCtx()
 		defer cancel()
-		res, err := shell.CallRPC[protocol.SessionCrewSendResult](rpcCtx, s, protocol.EndpointSessionCrewSend, protocol.SessionCrewSendInput{
+		res, err := state.CallRPC[protocol.SessionCrewSendResult](rpcCtx, s, protocol.EndpointSessionCrewSend, protocol.SessionCrewSendInput{
 			Id:       sessionID,
 			MemberId: memberID,
 			Message:  text,
@@ -225,7 +225,7 @@ func (pg *Page) trySubmitCrewSteer(s *shell.Shell, sessionID, draft string) bool
 	return true
 }
 
-func (pg *Page) stopCrewMemberRPC(s *shell.Shell, sessionID, memberID string) {
+func (pg *Page) stopCrewMemberRPC(s *state.App, sessionID, memberID string) {
 	if pg == nil || s == nil || s.Bridge == nil || sessionID == "" || strings.TrimSpace(memberID) == "" {
 		return
 	}
@@ -233,7 +233,7 @@ func (pg *Page) stopCrewMemberRPC(s *shell.Shell, sessionID, memberID string) {
 	s.RunAsync("session-crew-stop", func(_ context.Context) {
 		rpcCtx, cancel := rpcTimeoutCtx()
 		defer cancel()
-		_, err := shell.CallRPC[protocol.SessionCrewStopResult](rpcCtx, s, protocol.EndpointSessionCrewStop, protocol.SessionCrewStopInput{
+		_, err := state.CallRPC[protocol.SessionCrewStopResult](rpcCtx, s, protocol.EndpointSessionCrewStop, protocol.SessionCrewStopInput{
 			Id:       sessionID,
 			MemberId: memberID,
 		})
@@ -253,14 +253,14 @@ func (pg *Page) stopCrewMemberRPC(s *shell.Shell, sessionID, memberID string) {
 	})
 }
 
-func (pg *Page) refreshCrewSnapshotRPC(s *shell.Shell, sessionID string) {
+func (pg *Page) refreshCrewSnapshotRPC(s *state.App, sessionID string) {
 	if pg == nil || s == nil || s.Bridge == nil || sessionID == "" {
 		return
 	}
 	s.RunAsync("session-crew-refresh", func(_ context.Context) {
 		rpcCtx, cancel := rpcTimeoutCtx()
 		defer cancel()
-		snap, err := shell.CallRPC[protocol.SessionCrewSnapshot](rpcCtx, s, protocol.EndpointSessionCrew, protocol.SessionCrewInput{
+		snap, err := state.CallRPC[protocol.SessionCrewSnapshot](rpcCtx, s, protocol.EndpointSessionCrew, protocol.SessionCrewInput{
 			Id: sessionID,
 		})
 		if err != nil {
@@ -282,7 +282,7 @@ func (pg *Page) refreshCrewSnapshotRPC(s *shell.Shell, sessionID string) {
 	})
 }
 
-func (pg *Page) inspectCrewMemberRPC(s *shell.Shell, sessionID, memberID string) {
+func (pg *Page) inspectCrewMemberRPC(s *state.App, sessionID, memberID string) {
 	if pg == nil || sessionID == "" || strings.TrimSpace(memberID) == "" {
 		return
 	}
@@ -307,7 +307,7 @@ func (pg *Page) inspectCrewMemberRPC(s *shell.Shell, sessionID, memberID string)
 		rpcCtx, cancel := rpcTimeoutCtx()
 		defer cancel()
 		limit := int64(80)
-		tr, err := shell.CallRPC[protocol.SessionChildTranscript](rpcCtx, s, protocol.EndpointSessionChildTranscript, protocol.SessionChildTranscriptInput{
+		tr, err := state.CallRPC[protocol.SessionChildTranscript](rpcCtx, s, protocol.EndpointSessionChildTranscript, protocol.SessionChildTranscriptInput{
 			Id:             sessionID,
 			ConversationId: memberID,
 			Limit:          &limit,
@@ -324,7 +324,7 @@ func (pg *Page) inspectCrewMemberRPC(s *shell.Shell, sessionID, memberID string)
 	})
 }
 
-func (pg *Page) executeSlashCrew(s *shell.Shell, sessionID string) {
+func (pg *Page) executeSlashCrew(s *state.App, sessionID string) {
 	zh := s != nil && s.Locale == protocol.LocaleZh
 	pg.mu.Lock()
 	hasCrew := sessionID != "" && pg.SessionCrews[sessionID] != nil && len(pg.SessionCrews[sessionID].Members) > 0
@@ -381,10 +381,10 @@ func (pg *Page) crewExpandedSig(sessionID string, members []sessionmodel.CrewMem
 	return sig
 }
 
-func renderSessionCrewDock(p design.Palette, s *shell.Shell, pg *Page) {
+func renderSessionCrewDock(p design.Palette, s *state.App, pg *Page) {
 	myui.Dynamic(func() {
-		if s != nil && s.Rev != nil {
-			_ = s.Rev.Get()
+		if s != nil && s.Store.Rev != nil {
+			_ = s.Store.Rev.Get()
 		}
 		if pg.domains != nil && pg.domains.FeedRev != nil {
 			_ = pg.domains.FeedRev.Get()
@@ -425,7 +425,7 @@ func renderSessionCrewDock(p design.Palette, s *shell.Shell, pg *Page) {
 								}
 							}
 							myui.ButtonBase().
-								Label("oar-crew-expand-" + sid).
+								Label("oar-crew-expand-"+sid).
 								Style(
 									style.Direction(style.Horizontal),
 									style.Width(style.Percent(100)),

@@ -8,7 +8,8 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/host/workspace"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 
 	"vibevalley.dev/vibevalley/locales"
@@ -32,7 +33,7 @@ type sessionsSnapshot struct {
 	OldContent     string
 }
 
-func (pg *Page) snapshotSessions(s *shell.Shell) sessionsSnapshot {
+func (pg *Page) snapshotSessions(s *state.App) sessionsSnapshot {
 	slice := s.Bridge.Sessions()
 	allSessions := slice.Sessions
 	pg.mu.RLock()
@@ -128,7 +129,7 @@ func (pg *Page) snapshotSessions(s *shell.Shell) sessionsSnapshot {
 }
 
 // Render mounts the Sessions route inside the Shell main content pane.
-func (pg *Page) Render(s *shell.Shell) {
+func (pg *Page) Render(s *state.App) {
 	p := s.Env.Palette
 	snapFn := func() sessionsSnapshot { return pg.snapshotSessions(s) }
 
@@ -251,7 +252,7 @@ func (pg *Page) Render(s *shell.Shell) {
 // RenderSplitPane renders the right-hand split pane (GPU Terminal or File/Diff Viewer).
 // Uses DynamicOn for the terminal mode so the interactive Ghostty terminal view stays
 // mounted across unrelated s.Bump() ticks.
-func (pg *Page) RenderSplitPane(s *shell.Shell) {
+func (pg *Page) RenderSplitPane(s *state.App) {
 	p := s.Env.Palette
 
 	myui.Column().
@@ -259,7 +260,7 @@ func (pg *Page) RenderSplitPane(s *shell.Shell) {
 		Style(style.Grow(1), style.Height(style.Percent(100)), style.Background(p.Page)).
 		Children(func() {
 			myui.Dynamic(func() {
-				_ = s.Rev.Get()
+				_ = s.Store.Rev.Get()
 				pg.mu.RLock()
 				mode := pg.SplitMode
 				pg.mu.RUnlock()
@@ -283,7 +284,7 @@ func (pg *Page) RenderSplitPane(s *shell.Shell) {
 
 			myui.Column().Style(style.Grow(1), style.MinHeight(0), style.Padding(10)).Children(func() {
 				myui.DynamicOn(func() bool {
-					_ = s.Rev.Get()
+					_ = s.Store.Rev.Get()
 					pg.mu.RLock()
 					isTerm := pg.SplitMode == "terminal"
 					pg.mu.RUnlock()
@@ -294,7 +295,7 @@ func (pg *Page) RenderSplitPane(s *shell.Shell) {
 						return
 					}
 					myui.Dynamic(func() {
-						_ = s.Rev.Get()
+						_ = s.Store.Rev.Get()
 						pg.mu.Lock()
 						filePath := pg.ViewerFilePath
 						content := pg.ViewerContent
@@ -366,15 +367,15 @@ func sessionPhaseTone(tag protocol.PhaseKind) design.TagTone {
 	}
 }
 
-func (pg *Page) renderSplitTerminalView(s *shell.Shell, p design.Palette) {
-	myui.DynamicOn(func() *shell.PTYHandle {
-		_ = s.Rev.Get()
+func (pg *Page) renderSplitTerminalView(s *state.App, p design.Palette) {
+	myui.DynamicOn(func() *workspace.PTYHandle {
+		_ = s.Store.Rev.Get()
 		h := pg.ensureSplitTerminal(s, p.Terminal)
 		if h == nil || h.Terminal() == nil {
 			return nil
 		}
 		return h
-	}, func(h *shell.PTYHandle) {
+	}, func(h *workspace.PTYHandle) {
 		if h != nil && h.Terminal() != nil {
 			myui.Box().
 				Style(
@@ -395,12 +396,12 @@ func (pg *Page) renderSplitTerminalView(s *shell.Shell, p design.Palette) {
 						style.Width(style.Percent(100)),
 						style.Height(style.Percent(100)),
 					)).Focus()
-					shell.RenderTerminalHoverPill(p, h)
+					workspace.RenderTerminalHoverPill(p, h)
 				})
 			return
 		}
 		myui.Dynamic(func() {
-			_ = s.Rev.Get()
+			_ = s.Store.Rev.Get()
 			cur := pg.ensureSplitTerminal(s, p.Terminal)
 			msg := locales.ProjectsStartingTerminal()
 			if cur != nil && cur.ErrMsg() != "" {

@@ -6,7 +6,7 @@ import (
 
 	bizblock "vibevalley.dev/vibevalley/gui/components/blockeditor"
 	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/note"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
@@ -23,7 +23,7 @@ var notesMentionItems = []notesMentionItem{
 	{"agent-linhui", "@agent 林徽"},
 }
 
-func (st *Page) insertSlashBlockRPC(s *shell.Shell, noteID string, kind protocol.BlockKindType) protocol.DocBlock {
+func (st *Page) insertSlashBlockRPC(s *state.App, noteID string, kind protocol.BlockKindType) protocol.DocBlock {
 	st.mu.Lock()
 	st.NextBlockSeq++
 	blockID := fmt.Sprintf("blk_%d", st.NextBlockSeq)
@@ -206,7 +206,7 @@ func (st *Page) insertSlashBlockRPC(s *shell.Shell, noteID string, kind protocol
 	return blk
 }
 
-func (st *Page) deleteDocBlockRPC(s *shell.Shell, noteID, blockID string) {
+func (st *Page) deleteDocBlockRPC(s *state.App, noteID, blockID string) {
 	st.mu.Lock()
 	st.DocBlocks = note.DeleteBlockByID(st.DocBlocks, blockID)
 	if st.EditingBlockID == blockID {
@@ -229,7 +229,7 @@ func (st *Page) deleteDocBlockRPC(s *shell.Shell, noteID, blockID string) {
 	st.bumpDoc(s)
 }
 
-func (st *Page) moveDocBlockRPC(s *shell.Shell, noteID, blockID string, delta int) bool {
+func (st *Page) moveDocBlockRPC(s *state.App, noteID, blockID string, delta int) bool {
 	st.mu.Lock()
 	idx := -1
 	for i := range st.DocBlocks {
@@ -263,7 +263,7 @@ func (st *Page) moveDocBlockRPC(s *shell.Shell, noteID, blockID string, delta in
 	return true
 }
 
-func (st *Page) duplicateDocBlockRPC(s *shell.Shell, noteID, blockID string) protocol.DocBlock {
+func (st *Page) duplicateDocBlockRPC(s *state.App, noteID, blockID string) protocol.DocBlock {
 	st.mu.Lock()
 	idx := -1
 	for i := range st.DocBlocks {
@@ -299,7 +299,7 @@ func (st *Page) duplicateDocBlockRPC(s *shell.Shell, noteID, blockID string) pro
 	return clone
 }
 
-func (st *Page) convertDocBlockTypeRPC(s *shell.Shell, noteID, blockID string, target protocol.BlockKindType) bool {
+func (st *Page) convertDocBlockTypeRPC(s *state.App, noteID, blockID string, target protocol.BlockKindType) bool {
 	st.mu.Lock()
 	idx := -1
 	for i := range st.DocBlocks {
@@ -365,7 +365,7 @@ func (st *Page) convertDocBlockTypeRPC(s *shell.Shell, noteID, blockID string, t
 	return true
 }
 
-func (st *Page) applyInlineFormat(s *shell.Shell, blockID, format string) {
+func (st *Page) applyInlineFormat(s *state.App, blockID, format string) {
 	cur := st.EditDraft.Get()
 	if cur == "" {
 		cur = "选中文本"
@@ -407,7 +407,7 @@ func (st *Page) applyInlineFormat(s *shell.Shell, blockID, format string) {
 	}
 }
 
-func (st *Page) insertInlineMention(s *shell.Shell, token string) {
+func (st *Page) insertInlineMention(s *state.App, token string) {
 	cur := st.EditDraft.Get()
 	if stripped, ok := strings.CutSuffix(cur, "@"); ok {
 		cur = stripped

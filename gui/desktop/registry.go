@@ -1,26 +1,26 @@
-// Package views is Layer 4 of VibeValley's native desktop client (platform <- bridge <- shell <- views).
-// It assembles extracted page packages under gui/pages/* into a unified Workbench wired to shell.Shell.
 package desktop
 
 import (
-	"context"
 	"errors"
+	"net/url"
 	"os"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/components/rich"
 	"vibevalley.dev/vibevalley/gui/components/sharecard"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/island"
 	"vibevalley.dev/vibevalley/gui/host/platform"
+	"vibevalley.dev/vibevalley/gui/host/workspace"
 	pagesagents "vibevalley.dev/vibevalley/gui/pages/agents"
 	pagesboard "vibevalley.dev/vibevalley/gui/pages/board"
 	pageschannels "vibevalley.dev/vibevalley/gui/pages/channels"
 	pagesdashboard "vibevalley.dev/vibevalley/gui/pages/dashboard"
-	pagesdevtools "vibevalley.dev/vibevalley/gui/pages/devtools"
+	pagesdev "vibevalley.dev/vibevalley/gui/pages/dev"
 	pagesfarm "vibevalley.dev/vibevalley/gui/pages/farm"
 	pagesinbox "vibevalley.dev/vibevalley/gui/pages/inbox"
 	pagesmedia "vibevalley.dev/vibevalley/gui/pages/media"
@@ -30,14 +30,13 @@ import (
 	pagessessions "vibevalley.dev/vibevalley/gui/pages/sessions"
 	pagessettings "vibevalley.dev/vibevalley/gui/pages/settings"
 	pagesstory "vibevalley.dev/vibevalley/gui/pages/story"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
-	"vibevalley.dev/vibevalley/internal/client/bridge"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	kitcore "vibevalley.dev/vibevalley/pkg/core"
+	"vibevalley.dev/vibevalley/locales"
 )
 
 // RouteRenderer renders a full workbench route inside the Shell's main content pane.
-type RouteRenderer func(w *Workbench, s *shell.Shell)
+type RouteRenderer func(w *Workbench, s *Shell)
 
 // Type aliases preserving public symbols moved into gui/pages/*.
 type DragPhase = pagesboard.DragPhase
@@ -51,18 +50,19 @@ const (
 type BoardDragState = pagesboard.BoardDragState
 type LocalChatMessage = pageschannels.LocalChatMessage
 
-// SpawnProjectTerminal spawns a real interactive OS shell PTY via shell.SpawnTerminal.
-func SpawnProjectTerminal(cwd string, pal design.TerminalPalette, onWake func()) (*shell.PTYHandle, error) {
-	return shell.SpawnTerminal(cwd, pal, onWake)
+// SpawnProjectTerminal spawns a real interactive OS shell PTY via workspace.SpawnTerminal.
+func SpawnProjectTerminal(cwd string, pal design.TerminalPalette, onWake func()) (*workspace.PTYHandle, error) {
+	return workspace.SpawnTerminal(cwd, pal, onWake)
 }
 
-// Workbench assembles standalone page instances and cross-page callbacks without mutating server truth.
+// Workbench assembles standalone page instances and URL-driven cross-page navigation
+// without mutating server truth.
 type Workbench struct {
 	mu sync.RWMutex
 
-	// Extracted standalone pages
+	// Standalone pages (zero gui/desktop imports!)
 	Farm      *pagesfarm.Page
-	DevTools  *pagesdevtools.Page
+	Dev       *pagesdev.Page
 	Media     *pagesmedia.Page
 	Runtimes  *pagesruntimes.Page
 	Agents    *pagesagents.Page
@@ -84,58 +84,14 @@ type Workbench struct {
 	NotesOverride RouteRenderer
 	MediaOverride RouteRenderer
 
-	rpcTasks *kitcore.TaskGroup
-}
-
-// RunRPCAsync executes a Bridge.Call on the Workbench's TaskGroup with an explicit timeout
-// when running as a native app, and delivers the result back on the UI thread via s.Host.Update.
-func (w *Workbench) RunRPCAsync(
-	s *shell.Shell,
-	name string,
-	timeout time.Duration,
-	op string,
-	req any,
-	onDone func(bridge.CallReply, error),
-) {
-	if s == nil || s.Bridge == nil {
-		return
-	}
-	if timeout <= 0 {
-		timeout = 10 * time.Second
-	}
-	if !platform.IsAppRunning() || s.Host == nil || s.Host.MainWindow() == nil {
-		ctx, cancel := context.WithTimeout(context.Background(), timeout)
-		reply, err := s.Bridge.CallRaw(ctx, op, req)
-		cancel()
-		if onDone != nil {
-			onDone(reply, err)
-		}
-		return
-	}
-	w.mu.Lock()
-	if w.rpcTasks == nil {
-		w.rpcTasks = kitcore.NewTaskGroup(context.Background())
-	}
-	tg := w.rpcTasks
-	w.mu.Unlock()
-
-	tg.Go("rpc-"+name, func(parentCtx context.Context) {
-		ctx, cancel := context.WithTimeout(parentCtx, timeout)
-		reply, err := s.Bridge.CallRaw(ctx, op, req)
-		cancel()
-		if onDone != nil {
-			s.Host.Update(func() {
-				onDone(reply, err)
-			})
-		}
-	})
+	lastAppliedLoc string
 }
 
 // NewWorkbench initializes a Workbench with defaults matching VibeValley's native desktop shell.
 func NewWorkbench() *Workbench {
 	w := &Workbench{
 		Farm:        pagesfarm.New(),
-		DevTools:    pagesdevtools.New(),
+		Dev:         pagesdev.New(),
 		Media:       pagesmedia.New(),
 		Runtimes:    pagesruntimes.New(),
 		Agents:      pagesagents.New(),
@@ -156,75 +112,37 @@ func NewWorkbench() *Workbench {
 		w.ShareStudio.OpenImage(raw, alt, source, model)
 	}
 
-	openMarkdownLink := func(s *shell.Shell, url string) {
-		w.handleDesktopMarkdownLink(s, url)
+	openMarkdownLink := func(s *state.App, rawURL string) {
+		w.handleDesktopMarkdownLink(s, rawURL)
 	}
-	selectIssue := func(issueID protocol.IssueId) {
-		w.Board.SetSelectedIssue(issueID)
-	}
-	selectSession := func(sessionID string) {
-		w.Sessions.SetSelectedSession(sessionID)
-	}
-	hasProvider := func(s *shell.Shell) bool {
+	hasProvider := func(s *state.App) bool {
 		return w.Settings.HasConfiguredAIProvider(s)
 	}
-	renderNoProvider := func(s *shell.Shell, p design.Palette) {
+	renderNoProvider := func(s *state.App, p design.Palette) {
 		w.Settings.RenderNoProviderOnboardingBanner(s, p)
 	}
 
 	w.Sessions.OnOpenMarkdownLink = openMarkdownLink
-	w.Runtimes.OnStartChat = w.Projects.OpenRuntimeChat
 	w.Runtimes.HasConfiguredProvider = hasProvider
-	w.Runtimes.OnOpenDashboardTab = func(tab string) {
-		w.Dashboard.SetTab(tab)
-	}
+
 	w.Agents.OnOpenChat = w.Channels.OpenDirectChannel
-	w.Agents.OnSelectIssue = selectIssue
+	w.Agents.OnSelectIssue = func(issueID protocol.IssueId) {
+		w.Board.SetSelectedIssue(issueID)
+	}
 
 	w.Dashboard.OnOpenChat = w.Channels.OpenDirectChannel
-	w.Dashboard.OnFilterBoardRepo = func(repo string) {
-		w.Board.SetRepoFilter(repo)
-	}
-	w.Dashboard.OnSetBoardScope = func(scope string) {
-		w.Board.SetScope(scope)
-	}
-	w.Dashboard.OnNewIssue = func(s *shell.Shell, status protocol.IssueStatus) {
-		w.Board.TriggerNewIssueInLane(s, status)
-	}
 	w.Dashboard.ArchivedInbox = func() map[string]bool {
 		return w.Inbox.ArchivedSnapshot()
 	}
 
 	w.Board.OnOpenMarkdownLink = openMarkdownLink
 	w.Board.OnOpenProject = w.Projects.OpenLocalProject
-	w.Board.OnOpenSession = func(s *shell.Shell, sessionID string) {
-		sid := strings.TrimSpace(sessionID)
-		if sid == "" {
-			return
-		}
-		if w.Projects.FocusExistingSession(s, sid) {
-			return
-		}
-		s.OpenTarget(shell.RouteSessions, sid)
-	}
-	w.Board.OnStartIssueInProjects = func(s *shell.Shell, iss protocol.Issue) {
-		if sid := w.Board.ActiveSessionIDForIssue(s, iss.Id); sid != "" {
-			if w.Projects.FocusExistingSession(s, sid) {
-				return
-			}
-		}
-		var repo string
-		if iss.Repo != nil {
-			repo = *iss.Repo
-		}
-		w.Projects.PreviewDraft(s, pagesboard.BuildStartInProjectsPrompt(s, iss), repo)
-	}
 
 	w.Notes.OnOpenMarkdownLink = openMarkdownLink
-	w.Notes.OnOpenImageLightbox = func(_ *shell.Shell, filePath, title string) {
+	w.Notes.OnOpenImageLightbox = func(_ *state.App, filePath, title string) {
 		w.Lightbox.Open(filePath, title)
 	}
-	w.Notes.OnOpenShareCard = func(_ *shell.Shell, title, text string) {
+	w.Notes.OnOpenShareCard = func(_ *state.App, title, text string) {
 		w.ShareStudio.Open(sharecard.ShareCardConfig{
 			Text:        text,
 			SourceLabel: strings.TrimSpace(title),
@@ -232,15 +150,12 @@ func NewWorkbench() *Workbench {
 			Timestamp:   time.Now().Format("2006.01.02 15:04"),
 		})
 	}
-	w.Notes.OnDispatchToProjectAgent = func(s *shell.Shell, prompt string) {
-		w.Projects.PreviewDraft(s, prompt, "")
-	}
 
 	w.Channels.OnOpenMarkdownLink = openMarkdownLink
-	w.Channels.OnContinueSession = func(s *shell.Shell, id string) bool {
+	w.Channels.OnContinueSession = func(s *state.App, id string) bool {
 		return w.Projects.FocusWorkspaceSession(s, id, "", "", "")
 	}
-	w.Channels.OnOpenShareCard = func(_ *shell.Shell, text, sourceLabel, authorLabel, timestamp string) {
+	w.Channels.OnOpenShareCard = func(_ *state.App, text, sourceLabel, authorLabel, timestamp string) {
 		w.ShareStudio.Open(sharecard.ShareCardConfig{
 			Text:        text,
 			SourceLabel: sourceLabel,
@@ -248,22 +163,23 @@ func NewWorkbench() *Workbench {
 			Timestamp:   timestamp,
 		})
 	}
-	w.Channels.OnOpenImageShare = func(_ *shell.Shell, raw []byte, alt, source, model string) {
+	w.Channels.OnOpenImageShare = func(_ *state.App, raw []byte, alt, source, model string) {
 		w.ShareStudio.OpenImage(raw, alt, source, model)
 	}
-	w.Channels.OnOpenProjectPrompt = w.Projects.PreviewDraft
 	w.Channels.HasConfiguredProvider = hasProvider
 	w.Channels.RenderNoProviderBanner = renderNoProvider
-	w.Channels.OnUpdateConnectorOutbox = func(s *shell.Shell, cfg protocol.ConnectorOutboxSettings) {
+	w.Channels.OnUpdateConnectorOutbox = func(s *state.App, cfg protocol.ConnectorOutboxSettings) {
 		_ = w.Settings.UpdateConnectorOutboxSettings(s, cfg)
 	}
 
-	w.Projects.OnSelectSession = selectSession
+	w.Projects.OnSelectSession = func(sessionID string) {
+		w.Sessions.SetSelectedSession(sessionID)
+	}
 	w.Projects.OnOpenMarkdownLink = openMarkdownLink
-	w.Projects.OnOpenImageLightbox = func(_ *shell.Shell, filePath, title string) {
+	w.Projects.OnOpenImageLightbox = func(_ *state.App, filePath, title string) {
 		w.Lightbox.Open(filePath, title)
 	}
-	w.Projects.OnOpenShareCard = func(_ *shell.Shell, req pagesprojects.ShareCardRequest) {
+	w.Projects.OnOpenShareCard = func(_ *state.App, req pagesprojects.ShareCardRequest) {
 		cfg := sharecard.ShareCardConfig{
 			Text:          req.Text,
 			SourceLabel:   req.SourceLabel,
@@ -285,8 +201,8 @@ func NewWorkbench() *Workbench {
 	return w
 }
 
-// Bind wires this Workbench into a Shell's main view and split-pane hooks.
-func (w *Workbench) Bind(s *shell.Shell) {
+// Bind wires this Workbench into a Shell's native ui.Router, split pane, and desktop hooks.
+func (w *Workbench) Bind(s *Shell) {
 	if s == nil {
 		return
 	}
@@ -369,23 +285,24 @@ func (w *Workbench) Bind(s *shell.Shell) {
 
 	w.Projects.BindShellWidths(s.SidebarWidthSig, s.RightPaneWidthSig)
 	s.ReactiveMainView = true
-	s.RenderMainView = func(sh *shell.Shell) { w.RenderRoute(sh) }
-	s.RenderSplitPane = func(sh *shell.Shell) { w.RenderSplitPane(sh) }
+	s.RenderRouter = func(r *myui.Route) { w.RenderRouterPage(s, r) }
+	s.OnRouterLocation = func(loc string) { w.applyRouterLocation(s, loc) }
+	s.RenderSplitPane = func(sh *Shell) { w.RenderSplitPane(sh) }
 	s.ExtraOverlay = func(p design.Palette) {
-		w.Channels.RenderQuickSwitcher(s, p, nil, nil)
+		w.Channels.RenderQuickSwitcher(s.App, p, nil, nil)
 		w.ShareStudio.RenderModal(p)
 		w.Lightbox.RenderModal(p)
 	}
 	w.bindTargets(s)
-	s.OnOpenQuickSwitcher = func() { w.Channels.OpenQuickSwitcher(s, true) }
-	s.OnRouteFocusRestore = func(route shell.RouteID, _ string) {
-		if route == shell.RouteProjects {
+	s.OnOpenQuickSwitcher = func() { w.Channels.OpenQuickSwitcher(s.App, true) }
+	s.OnRouteFocusRestore = func(route RouteID, _ string) {
+		if route == RouteProjects {
 			w.Projects.FocusComposer()
 		}
 	}
-	s.OnNewNote = func() { w.Notes.NewDocument(s) }
+	s.OnNewNote = func() { w.Notes.NewDocument(s.App) }
 	s.OnNewChat = func() {
-		w.Projects.OpenNewSession(s)
+		w.Projects.OpenNewSession(s.App)
 	}
 	s.OnCreateShareCard = func() {
 		text, source, model := w.Projects.ActiveShareContext(w.Sessions.SelectedSession())
@@ -399,9 +316,9 @@ func (w *Workbench) Bind(s *shell.Shell) {
 			Style:       sharecard.ShareCardStylePaper,
 		})
 	}
-	s.OnClearOutbox = func() { w.Settings.RequestClearOutbox(s, "all") }
+	s.OnClearOutbox = func() { w.Settings.RequestClearOutbox(s.App, "all") }
 	s.OnCompactContext = func() {
-		if w.Projects.CompactActiveSession(s) {
+		if w.Projects.CompactActiveSession(s.App) {
 			return
 		}
 		if s.LocaleCode() == "en" {
@@ -411,7 +328,7 @@ func (w *Workbench) Bind(s *shell.Shell) {
 		}
 	}
 	s.OnOpenTerminal = func(cwd string) {
-		w.Sessions.OpenTerminal(s, cwd)
+		w.Sessions.OpenTerminal(s.App, cwd)
 	}
 	s.OnOpenFile = func(path string, _ int) {
 		openPathInSplitViewer(w, s, path)
@@ -421,26 +338,183 @@ func (w *Workbench) Bind(s *shell.Shell) {
 	}
 }
 
-func (w *Workbench) openIslandTarget(s *shell.Shell, target island.IslandClickTarget) {
+// applyRouterLocation applies URL path parameters and query parameters to target pages
+// whenever navigation occurs via Navigate, NavigateFrom, Router.Push, or Back/Forward.
+func (w *Workbench) applyRouterLocation(s *Shell, loc string) {
+	if w == nil || s == nil || strings.TrimSpace(loc) == "" {
+		return
+	}
+	w.mu.Lock()
+	if w.lastAppliedLoc == loc {
+		w.mu.Unlock()
+		return
+	}
+	w.lastAppliedLoc = loc
+	w.mu.Unlock()
+
+	u, err := url.Parse(loc)
+	if err != nil {
+		return
+	}
+	route, sub, _ := state.ParseRoutePath(u.Path)
+	q := u.Query()
+	subID := strings.TrimPrefix(strings.TrimSpace(sub), "/")
+
+	switch route {
+	case RouteDashboard:
+		if subID == "runs" || subID == "retro" || subID == "overview" {
+			w.Dashboard.SetTab(subID)
+		}
+	case RouteBoard:
+		if repo := strings.TrimSpace(q.Get("repo")); repo != "" {
+			w.Board.SetRepoFilter(repo)
+		}
+		if scope := strings.TrimSpace(q.Get("scope")); scope != "" {
+			w.Board.SetScope(scope)
+		}
+		if newStatus := strings.TrimSpace(q.Get("new")); newStatus != "" {
+			w.Board.TriggerNewIssueInLane(s.App, protocol.IssueStatus(newStatus))
+		}
+		if subID != "" && string(w.Board.SelectedIssue()) != subID {
+			_ = w.Board.LocateIssue(s.App, protocol.IssueId(subID))
+		}
+	case RouteChannels:
+		if subID != "" && w.Channels.SelectedChannel() != subID {
+			w.Channels.LocateChannel(s.App, subID)
+		}
+	case RouteSessions:
+		if subID != "" && w.Sessions.SelectedSession() != subID {
+			w.Sessions.SetSelectedSession(subID)
+		}
+	case RouteNotes:
+		if subID != "" && w.Notes.SelectedNoteID.Peek() != subID {
+			_ = w.Notes.LocateNote(s.App, subID)
+		}
+	case RouteProjects:
+		if runtimeID := strings.TrimSpace(q.Get("runtime")); runtimeID != "" {
+			w.Projects.OpenRuntimeChat(s.App, runtimeID)
+			return
+		}
+		if sid := strings.TrimSpace(q.Get("session")); sid != "" {
+			if !w.Projects.FocusExistingSession(s.App, sid) {
+				s.OpenTarget(RouteSessions, sid)
+			}
+			return
+		}
+		if draft := q.Get("draft"); draft != "" {
+			w.Projects.PreviewDraft(s.App, draft, strings.TrimSpace(q.Get("repo")))
+			return
+		}
+		if repo := strings.TrimSpace(q.Get("repo")); repo != "" {
+			_ = w.Projects.LocateRepo(s.App, repo)
+		}
+	}
+}
+
+var zeroHeightRouteOutlet = style.Of(
+	style.Grow(0),
+	style.Width(0),
+	style.Height(0),
+	style.Overflow(style.Clip),
+)
+
+// RenderRouterPage mounts the active route inside myui.Router with 10-page LRU keep-alive
+// and shared nested layouts so sub-route transitions never remount outer page chrome.
+func (w *Workbench) RenderRouterPage(s *Shell, r *myui.Route) {
+	mountOutlet := func() {
+		r.View(func(*myui.Route) {}).Style(zeroHeightRouteOutlet)
+	}
+	switch {
+	case r.Match("/projects/{rest...}"):
+		r.Title(locales.WebBasePlaceWorkspaceName)
+		w.Projects.Render(s.App)
+		mountOutlet()
+	case r.Match("/channels/{channelId...}"):
+		r.Title(locales.WebBasePlaceChatLabel)
+		w.Channels.Render(s.App)
+		mountOutlet()
+	case r.Match("/notes/{noteId...}"):
+		r.Title(locales.WebBasePlaceContentLabel)
+		if w.NotesOverride != nil {
+			w.NotesOverride(w, s)
+		} else {
+			w.Notes.Render(s.App)
+		}
+		mountOutlet()
+	case r.Match("/board/{issueId...}"):
+		r.Title(locales.WebBasePlaceIssuesLabel)
+		w.Board.Render(s.App)
+		mountOutlet()
+	case r.Match("/dashboard/{rest...}"):
+		r.Title(locales.WebBasePlaceDashboardLabel)
+		w.Dashboard.Render(s.App)
+		mountOutlet()
+	case r.Match("/sessions/{sessionId...}"):
+		r.Title(locales.WebBasePlaceRunsLabel)
+		w.Sessions.Render(s.App)
+		mountOutlet()
+	case r.Match("/inbox/{rest...}"):
+		r.Title(locales.InboxInbox)
+		w.Inbox.Render(s.App)
+		mountOutlet()
+	case r.Match("/media/{rest...}"):
+		r.Title(locales.WebBasePlaceMediaLabel)
+		if w.MediaOverride != nil {
+			w.MediaOverride(w, s)
+		} else {
+			w.Media.Render(s.App)
+		}
+		mountOutlet()
+	case r.Match("/farm/{rest...}"):
+		r.Title(locales.WebBasePlaceFarmLabel)
+		w.Farm.Render(s.App)
+		mountOutlet()
+	case r.Match("/runtimes/{rest...}"):
+		r.Title(locales.RuntimesRuntimes)
+		w.Runtimes.Render(s.App)
+		mountOutlet()
+	case r.Match("/agents/{rest...}"):
+		r.Title(locales.WebBasePlaceTeamLabel)
+		w.Agents.Render(s.App)
+		mountOutlet()
+	case r.Match("/story/{rest...}"):
+		r.Title("Story")
+		w.Story.Render(s.App)
+		mountOutlet()
+	case r.Match("/settings/{section...}"):
+		r.Title(locales.WebBasePlaceSettingsLabel)
+		w.Settings.Render(s.App)
+		mountOutlet()
+	case r.Match("/dev/{rest...}"):
+		r.Title(locales.DevtoolsDevtoolsInspector)
+		w.Dev.Render(s.App)
+		mountOutlet()
+	default:
+		r.Title(locales.WebBasePlaceIssuesLabel)
+		w.Board.Render(s.App)
+	}
+}
+
+func (w *Workbench) openIslandTarget(s *Shell, target island.IslandClickTarget) {
 	if w == nil || s == nil {
 		return
 	}
 	switch target.Kind {
 	case island.IslandTargetInbox:
-		s.Navigate(string(shell.RouteInbox))
+		s.Navigate(string(RouteInbox))
 	case island.IslandTargetWorkspaceSession:
-		if !w.Projects.FocusWorkspaceSession(s, target.SessionID, target.Repo, target.Cwd, target.Runtime) {
+		if !w.Projects.FocusWorkspaceSession(s.App, target.SessionID, target.Repo, target.Cwd, target.Runtime) {
 			if target.SessionID != "" {
-				s.OpenTarget(shell.RouteSessions, target.SessionID)
+				s.OpenTarget(RouteSessions, target.SessionID)
 			} else {
-				s.Navigate(string(shell.RouteProjects))
+				s.Navigate(string(RouteProjects))
 			}
 		}
 	case island.IslandTargetChannel:
 		if target.ChannelID != "" {
-			s.OpenTarget(shell.RouteChannels, target.ChannelID)
+			s.OpenTarget(RouteChannels, target.ChannelID)
 		} else {
-			s.Navigate(string(shell.RouteChannels))
+			s.Navigate(string(RouteChannels))
 		}
 	case island.IslandTargetOrchestrator:
 		agentID := strings.TrimSpace(target.AgentID)
@@ -462,33 +536,31 @@ func (w *Workbench) openIslandTarget(s *shell.Shell, target island.IslandClickTa
 			}
 		}
 		if directCh != "" {
-			s.OpenTarget(shell.RouteChannels, directCh)
+			s.OpenTarget(RouteChannels, directCh)
 		} else {
-			w.Channels.OpenDirectChannel(s, agentID)
+			w.Channels.OpenDirectChannel(s.App, agentID)
 		}
 	case island.IslandTargetSessionRun:
-		if !w.Projects.FocusExistingSession(s, target.SessionID) {
-			s.OpenTarget(shell.RouteSessions, target.SessionID)
+		if !w.Projects.FocusExistingSession(s.App, target.SessionID) {
+			s.OpenTarget(RouteSessions, target.SessionID)
 		}
 	default:
 		if target.IssueID != "" {
-			s.OpenTarget(shell.RouteBoard, target.IssueID)
+			s.OpenTarget(RouteBoard, target.IssueID)
 		} else {
-			s.Navigate(string(shell.RouteBoard))
+			s.Navigate(string(RouteBoard))
 		}
 	}
 	s.Bump()
 }
 
 // Close closes all live PTY sessions, releases transient pixel buffers, and cancels all
-// background TaskGroups owned by the Workbench (VV-029).
+// background TaskGroups owned by the Workbench.
 func (w *Workbench) Close() {
 	if w == nil {
 		return
 	}
 	w.mu.Lock()
-	rpcTG := w.rpcTasks
-	w.rpcTasks = nil
 	sessionsPg := w.Sessions
 	projectsPg := w.Projects
 	notesPg := w.Notes
@@ -506,12 +578,8 @@ func (w *Workbench) Close() {
 	if lightbox != nil {
 		lightbox.Close()
 	}
-
 	if sessionsPg != nil {
 		sessionsPg.Close()
-	}
-	if rpcTG != nil {
-		_ = rpcTG.Shutdown(time.Second)
 	}
 	if projectsPg != nil {
 		projectsPg.Close()
@@ -554,80 +622,76 @@ func (w *Workbench) SendActiveTerminalInput(data []byte) error {
 	return w.Projects.SendActiveTerminalInput(data)
 }
 
-// RenderRoute dispatches the active shell.RouteID to its pure-Go mygo/ui view.
-func (w *Workbench) RenderRoute(s *shell.Shell) {
+// RenderRoute dispatches the active RouteID directly (used by legacy/direct route render helpers).
+func (w *Workbench) RenderRoute(s *Shell) {
 	switch s.Route {
-	case shell.RouteProjects:
-		w.Projects.Render(s)
-	case shell.RouteChannels:
-		w.Channels.Render(s)
-	case shell.RouteNotes:
+	case RouteProjects:
+		w.Projects.Render(s.App)
+	case RouteChannels:
+		w.Channels.Render(s.App)
+	case RouteNotes:
 		if w.NotesOverride != nil {
 			w.NotesOverride(w, s)
 			return
 		}
-		w.Notes.Render(s)
-	case shell.RouteBoard:
-		w.Board.Render(s)
-	case shell.RouteDashboard:
-		w.Dashboard.Render(s)
-	case shell.RouteSessions:
-		w.Sessions.Render(s)
-	case shell.RouteInbox:
-		w.Inbox.Render(s)
-	case shell.RouteMedia:
+		w.Notes.Render(s.App)
+	case RouteBoard:
+		w.Board.Render(s.App)
+	case RouteDashboard:
+		w.Dashboard.Render(s.App)
+	case RouteSessions:
+		w.Sessions.Render(s.App)
+	case RouteInbox:
+		w.Inbox.Render(s.App)
+	case RouteMedia:
 		if w.MediaOverride != nil {
 			w.MediaOverride(w, s)
 			return
 		}
-		w.Media.Render(s)
-	case shell.RouteFarm:
-		w.Farm.Render(s)
-	case shell.RouteRuntimes:
-		w.Runtimes.Render(s)
-	case shell.RouteAgents:
-		w.Agents.Render(s)
-	case shell.RouteStory:
-		w.Story.Render(s)
-	case shell.RouteSettings:
-		w.Settings.Render(s)
-	case shell.RouteDevTools:
-		w.DevTools.Render(s)
+		w.Media.Render(s.App)
+	case RouteFarm:
+		w.Farm.Render(s.App)
+	case RouteRuntimes:
+		w.Runtimes.Render(s.App)
+	case RouteAgents:
+		w.Agents.Render(s.App)
+	case RouteStory:
+		w.Story.Render(s.App)
+	case RouteSettings:
+		w.Settings.Render(s.App)
+	case RouteDev:
+		w.Dev.Render(s.App)
 	default:
-		w.Board.Render(s)
+		w.Board.Render(s.App)
 	}
 }
 
 // RenderSplitPane renders the right-hand split pane (GPU Terminal or File/Diff Viewer).
-func (w *Workbench) RenderSplitPane(s *shell.Shell) {
-	w.Sessions.RenderSplitPane(s)
+func (w *Workbench) RenderSplitPane(s *Shell) {
+	w.Sessions.RenderSplitPane(s.App)
 }
 
 // OpenNotesLibrary opens the Notes library view.
-func (w *Workbench) OpenNotesLibrary(s *shell.Shell) {
-	w.Notes.OpenLibrary(s)
+func (w *Workbench) OpenNotesLibrary(s *Shell) {
+	w.Notes.OpenLibrary(s.App)
 }
 
 // OpenNotesMediaRecord opens the Notes media record view.
-func (w *Workbench) OpenNotesMediaRecord(s *shell.Shell) {
-	w.Notes.OpenMediaRecord(s)
+func (w *Workbench) OpenNotesMediaRecord(s *Shell) {
+	w.Notes.OpenMediaRecord(s.App)
 }
 
 // SendChannelMessage forwards a channel message send to the Channels page.
-func (w *Workbench) SendChannelMessage(s *shell.Shell, channelID, text, noteCardID string) {
-	w.Channels.SendChannelMessage(s, channelID, text, noteCardID)
+func (w *Workbench) SendChannelMessage(s *Shell, channelID, text, noteCardID string) {
+	w.Channels.SendChannelMessage(s.App, channelID, text, noteCardID)
 }
 
 // OpenQuickSwitcher opens the Channels quick switcher.
-func (w *Workbench) OpenQuickSwitcher(s *shell.Shell, open bool) {
-	w.Channels.OpenQuickSwitcher(s, open)
+func (w *Workbench) OpenQuickSwitcher(s *Shell, open bool) {
+	w.Channels.OpenQuickSwitcher(s.App, open)
 }
 
-// handleDesktopMarkdownLink routes Markdown link clicks consistently across Chat, Channels,
-// Plan Cards, and Sessions: image file links open in the in-app Paper Image Lightbox; code/text
-// file links open in the project/split source viewer; directories & binary files reveal in Finder;
-// and external http(s)/mailto links open in the system browser.
-func (w *Workbench) handleDesktopMarkdownLink(s *shell.Shell, rawURL string) {
+func (w *Workbench) handleDesktopMarkdownLink(s *state.App, rawURL string) {
 	trimmed := strings.TrimSpace(rawURL)
 	if trimmed == "" {
 		return
@@ -646,7 +710,6 @@ func (w *Workbench) handleDesktopMarkdownLink(s *shell.Shell, rawURL string) {
 			_ = platform.RevealInFileManager(parsed.Path)
 			return
 		}
-
 		line := 0
 		if parsed.LineStart != nil && *parsed.LineStart > 0 {
 			line = int(*parsed.LineStart)
@@ -669,7 +732,7 @@ func (w *Workbench) handleDesktopMarkdownLink(s *shell.Shell, rawURL string) {
 	}
 }
 
-func openPathInSplitViewer(w *Workbench, s *shell.Shell, path string) {
+func openPathInSplitViewer(w *Workbench, s *Shell, path string) {
 	var loaded string
 	var loadedOK bool
 	if path != "" {
@@ -682,5 +745,5 @@ func openPathInSplitViewer(w *Workbench, s *shell.Shell, path string) {
 			loadedOK = true
 		}
 	}
-	w.Sessions.OpenFileInViewer(s, path, loaded, loadedOK)
+	w.Sessions.OpenFileInViewer(s.App, path, loaded, loadedOK)
 }

@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/note"
 	"vibevalley.dev/vibevalley/internal/protocol"
@@ -128,7 +128,7 @@ func TestNotesEditorClickFocusTypingAndBumpPreservation(t *testing.T) {
 	if err := b.AttachEmbedded(tr); err != nil {
 		t.Fatalf("AttachEmbedded: %v", err)
 	}
-	sh.Navigate(string(shell.RouteNotes))
+	sh.Navigate(string(state.RouteNotes))
 	st.selectAndLoadNoteRPC(sh, noteEntry{ID: "note-oauth", Title: "OAuth Design", NoteType: protocol.NoteTypeDoc})
 
 	tester := myui.NewTester(sh.View, 1440, 900)
@@ -178,7 +178,7 @@ func TestNotesEditorEnterSplitBackspaceMergeAndMarkdownInputRule(t *testing.T) {
 	if err := b.AttachEmbedded(tr); err != nil {
 		t.Fatalf("AttachEmbedded: %v", err)
 	}
-	sh.Navigate(string(shell.RouteNotes))
+	sh.Navigate(string(state.RouteNotes))
 	st.selectAndLoadNoteRPC(sh, noteEntry{ID: "note-oauth", Title: "OAuth Design", NoteType: protocol.NoteTypeDoc})
 
 	tester := myui.NewTester(sh.View, 1440, 900)
@@ -254,7 +254,7 @@ func TestNotesEditorEmptyDocAndTailClickToWrite(t *testing.T) {
 	if err := b.AttachEmbedded(tr); err != nil {
 		t.Fatalf("AttachEmbedded: %v", err)
 	}
-	sh.Navigate(string(shell.RouteNotes))
+	sh.Navigate(string(state.RouteNotes))
 	st.selectAndLoadNoteRPC(sh, noteEntry{ID: "note-empty", Title: "Empty Doc", NoteType: protocol.NoteTypeDoc})
 
 	tester := myui.NewTester(sh.View, 1440, 900)
@@ -317,7 +317,7 @@ func TestNotesEditorZeroBoxShiftAndFlushLeftAlignment(t *testing.T) {
 	if err := b.AttachEmbedded(tr); err != nil {
 		t.Fatalf("AttachEmbedded: %v", err)
 	}
-	sh.Navigate(string(shell.RouteNotes))
+	sh.Navigate(string(state.RouteNotes))
 	st.selectAndLoadNoteRPC(sh, noteEntry{ID: "note-oauth", Title: "日常使用体验小问题记录", NoteType: protocol.NoteTypeDoc})
 
 	tester := myui.NewTester(sh.View, 1440, 900)
@@ -396,7 +396,7 @@ func TestImmediateSplitPersistsPrecedingDraft(t *testing.T) {
 	if err := b.AttachEmbedded(tr); err != nil {
 		t.Fatal(err)
 	}
-	sh.Navigate(string(shell.RouteNotes))
+	sh.Navigate(string(state.RouteNotes))
 	const id = "note-oauth"
 	st.selectAndLoadNoteRPC(sh, noteEntry{ID: id, Title: "OAuth Design", NoteType: protocol.NoteTypeDoc})
 	st.updateLocalBlockDraftAndScheduleSave(sh, id, "b2", "第一段 Alpha")

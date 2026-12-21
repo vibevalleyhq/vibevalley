@@ -4,7 +4,7 @@ import (
 	"testing"
 
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
@@ -12,7 +12,7 @@ import (
 
 func TestBoardStartFitsAndFocuses(t *testing.T) {
 	pg, sh, _ := newTestBoardHarness(t)
-	pg.OnOpenProject = func(*shell.Shell) {}
+	pg.OnOpenProject = func(*state.App) {}
 	sh.Bridge.ApplyBundle(protocol.SliceMaskBoard, protocol.SliceBundle{Seq: 2, Board: protocol.BoardSlice{Seq: 2}})
 	tt, click := boardWorkflowScreen(t, sh)
 	for _, lang := range []protocol.Locale{protocol.LocaleZh, protocol.LocaleEn} {
@@ -88,10 +88,10 @@ func TestBoardStartRequiresConfirmedEmptyBoard(t *testing.T) {
 	pg.Filter.Set("")
 	check("empty board", true)
 	for _, status := range []bridge.ConnectionStatus{bridge.ConnBooting, bridge.ConnReconnecting, bridge.ConnFailed} {
-		sh.ConnSig.Set(status)
+		sh.Store.ConnStatus.Set(status)
 		check("not connected", false)
 	}
-	sh.ConnSig.Set(bridge.ConnReady)
+	sh.Store.ConnStatus.Set(bridge.ConnReady)
 	check("reconnected", true)
 	apply(protocol.BoardSlice{TotalIssues: 51})
 	check("nonzero total outside this page", false)

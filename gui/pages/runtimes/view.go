@@ -3,23 +3,24 @@ package runtimes
 import (
 	"fmt"
 	"math"
+	"net/url"
 	"slices"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 
 	"vibevalley.dev/vibevalley/locales"
 )
 
 // Render mounts the Runtimes management route inside the desktop Shell.
-func (st *Page) Render(s *shell.Shell) {
+func (st *Page) Render(s *state.App) {
 	p := s.Env.Palette
 	myui.Watch(func() uint64 {
 		s.TrackSlices(protocol.SliceMaskSessions | protocol.SliceMaskOps)
-		return s.Rev.Get()
+		return s.Store.Rev.Get()
 	}, func(_, _ uint64) {
 		ensureRuntimesLoaded(s, st, false)
 	})
@@ -114,7 +115,7 @@ func (st *Page) Render(s *shell.Shell) {
 		})
 }
 
-func renderRuntimesMainBody(s *shell.Shell, p design.Palette, st *Page, selected *protocol.RuntimeInfo, modelPickerOpen bool) {
+func renderRuntimesMainBody(s *state.App, p design.Palette, st *Page, selected *protocol.RuntimeInfo, modelPickerOpen bool) {
 	if selected == nil {
 		myui.Box().Style(style.Grow(1), style.Padding(32)).Children(func() {
 			design.EmptyCard(
@@ -150,7 +151,7 @@ func renderRuntimesMainBody(s *shell.Shell, p design.Palette, st *Page, selected
 		})
 }
 
-func renderRuntimesSidebarHeader(s *shell.Shell, p design.Palette, st *Page, count int) {
+func renderRuntimesSidebarHeader(s *state.App, p design.Palette, st *Page, count int) {
 	myui.Row().
 		DragWindow().
 		Style(
@@ -179,7 +180,7 @@ func renderRuntimesSidebarHeader(s *shell.Shell, p design.Palette, st *Page, cou
 		})
 }
 
-func renderRuntimesSidebarList(s *shell.Shell, p design.Palette, st *Page, list []protocol.RuntimeInfo, selID string) {
+func renderRuntimesSidebarList(s *state.App, p design.Palette, st *Page, list []protocol.RuntimeInfo, selID string) {
 	myui.Column().Style(style.Width(style.Percent(100)), style.Padding(8, 8, 24, 8), style.Gap(2)).Children(func() {
 		// Machine header ("● Local ... 本机")
 		myui.Row().Style(
@@ -304,7 +305,7 @@ func renderRuntimesSidebarList(s *shell.Shell, p design.Palette, st *Page, list 
 	})
 }
 
-func renderRuntimesDetailTopBar(s *shell.Shell, p design.Palette, st *Page, selected *protocol.RuntimeInfo, sidebarOpen, inspectorOpen bool) {
+func renderRuntimesDetailTopBar(s *state.App, p design.Palette, st *Page, selected *protocol.RuntimeInfo, sidebarOpen, inspectorOpen bool) {
 	myui.Row().
 		Label("runtimes-detail-header").
 		DragWindow().
@@ -376,7 +377,7 @@ func renderRuntimesDetailTopBar(s *shell.Shell, p design.Palette, st *Page, sele
 		})
 }
 
-func renderRuntimeHero(s *shell.Shell, p design.Palette, st *Page, rt protocol.RuntimeInfo) {
+func renderRuntimeHero(s *state.App, p design.Palette, st *Page, rt protocol.RuntimeInfo) {
 	badgeBg, badgeFg, dotCol, badgeText := runtimeHeroBadge(s, rt, p)
 
 	myui.Row().
@@ -433,7 +434,7 @@ func renderRuntimeHero(s *shell.Shell, p design.Palette, st *Page, rt protocol.R
 		})
 }
 
-func renderRuntimeSetup(s *shell.Shell, p design.Palette, st *Page, rt protocol.RuntimeInfo) {
+func renderRuntimeSetup(s *state.App, p design.Palette, st *Page, rt protocol.RuntimeInfo) {
 	st.mu.Lock()
 	next, failed := st.failedSettings[rt.Id]
 	busy := st.pendingSettings[rt.Id]
@@ -466,14 +467,14 @@ func renderRuntimeSetup(s *shell.Shell, p design.Palette, st *Page, rt protocol.
 		design.ActionButton(locales.SetupRuntimeNeedsKey(), design.ButtonSecondary, p).Label("runtime-needs-key-" + rt.Id).OnClick(func() { s.Navigate("/settings/providers") })
 		return
 	}
-	if st.OnStartChat != nil {
-		myui.Row().Children(func() {
-			design.ActionButtonWithIcon("chat", locales.SetupStartChat(), design.ButtonPrimary, p).Label("runtime-start-chat-" + rt.Id).OnClick(func() { st.OnStartChat(s, rt.Id) })
+	myui.Row().Children(func() {
+		design.ActionButtonWithIcon("chat", locales.SetupStartChat(), design.ButtonPrimary, p).Label("runtime-start-chat-" + rt.Id).OnClick(func() {
+			s.Navigate("/projects?runtime=" + url.QueryEscape(rt.Id))
 		})
-	}
+	})
 }
 
-func renderRuntimeAccountCard(s *shell.Shell, p design.Palette, rt protocol.RuntimeInfo) {
+func renderRuntimeAccountCard(s *state.App, p design.Palette, rt protocol.RuntimeInfo) {
 	renderRuntimeGroup(locales.RuntimesAccount(), "", nil, p, func() {
 		if rt.Usage == nil {
 			myui.Box().Style(style.Padding(14, 16, 14, 16)).Children(func() {
@@ -538,7 +539,7 @@ func renderRuntimeAccountCard(s *shell.Shell, p design.Palette, rt protocol.Runt
 	})
 }
 
-func renderRuntimeRunStatsCard(s *shell.Shell, p design.Palette, st *Page, rt protocol.RuntimeInfo) {
+func renderRuntimeRunStatsCard(s *state.App, p design.Palette, st *Page, rt protocol.RuntimeInfo) {
 	sessionsSlice := s.Bridge.Sessions()
 	var matching []protocol.SessionView
 	var totalRuns int64
@@ -556,10 +557,7 @@ func renderRuntimeRunStatsCard(s *shell.Shell, p design.Palette, st *Page, rt pr
 			Label("View All Runtime Runs").
 			Style(style.Direction(style.Horizontal), style.Align(style.Center), style.Gap(3), style.Cursor(style.CursorPointer)).
 			OnClick(func() {
-				if st.OnOpenDashboardTab != nil {
-					st.OnOpenDashboardTab("runs")
-				}
-				s.Navigate("/dashboard")
+				s.Navigate("/dashboard/runs")
 			}).
 			Children(func() {
 				design.Text(locales.RuntimesViewAllRuns(), design.RoleMuted, p, style.SingleLine(true))

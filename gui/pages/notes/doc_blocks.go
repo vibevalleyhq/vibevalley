@@ -9,7 +9,7 @@ import (
 	mymd "github.com/egoist/mygo/ui/markdown"
 	bizblock "vibevalley.dev/vibevalley/gui/components/blockeditor"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/note"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
@@ -19,7 +19,7 @@ import (
 // isomorphic gui/components/blockeditor.RenderBlockTree component for both read and edit states.
 func renderNotesDocBlockTree(
 	p design.Palette,
-	s *shell.Shell,
+	s *state.App,
 	st *Page,
 	activeEntry noteEntry,
 	blocks []protocol.DocBlock,
@@ -36,7 +36,7 @@ func renderNotesDocBlockTree(
 	bizblock.RenderBlockTree(p, ctx)
 }
 
-func renderNotesBaseEmbedDocBlock(p design.Palette, s *shell.Shell, st *Page, cur protocol.DocBlock) {
+func renderNotesBaseEmbedDocBlock(p design.Palette, s *state.App, st *Page, cur protocol.DocBlock) {
 	var target noteEntry
 	st.mu.Lock()
 	var tables []noteEntry
@@ -53,7 +53,7 @@ func renderNotesBaseEmbedDocBlock(p design.Palette, s *shell.Shell, st *Page, cu
 	st.mu.Unlock()
 	source := st.SelectedNoteID.Peek()
 	if target.ID != "" && baseDoc == nil {
-		shell.CallRPCAsync(s, "notes-embed-"+cur.ID, 10*time.Second, protocol.EndpointNoteContentGet, protocol.NoteReadRequest{ID: protocol.NoteId(target.ID)}, func(content protocol.NoteContent, err error) {
+		state.CallRPCAsync(s, "notes-embed-"+cur.ID, 10*time.Second, protocol.EndpointNoteContentGet, protocol.NoteReadRequest{ID: protocol.NoteId(target.ID)}, func(content protocol.NoteContent, err error) {
 			if err != nil || source != st.SelectedNoteID.Peek() {
 				return
 			}
@@ -163,7 +163,7 @@ func renderNotesBaseEmbedDocBlock(p design.Palette, s *shell.Shell, st *Page, cu
 	})
 }
 
-func renderNotesRichInlineTextPlaceholder(p design.Palette, s *shell.Shell, st *Page, txt, placeholder string) {
+func renderNotesRichInlineTextPlaceholder(p design.Palette, s *state.App, st *Page, txt, placeholder string) {
 	if strings.TrimSpace(txt) == "" && placeholder != "" {
 		design.Text(placeholder, design.RoleBody, p, style.TextColor(p.Faint), style.LineHeight(1.6))
 		return

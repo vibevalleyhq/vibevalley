@@ -8,7 +8,6 @@ import (
 
 	myui "github.com/egoist/mygo/ui"
 	pagesboard "vibevalley.dev/vibevalley/gui/pages/board"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
@@ -143,56 +142,56 @@ func TestBoardLaneWidthResponsiveBreakpoints(t *testing.T) {
 
 func TestBoardKeyboardShortcutsStatusMenuEscapeReopenAndLaneMove(t *testing.T) {
 	wb, sh, stub := newSeededWorkbench(t)
-	sh.Navigate(string(shell.RouteBoard))
+	sh.Navigate(string(RouteBoard))
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
 	tester.Frame()
 
 	// j navigates to first issue, Space opens Quick-Peek modal, Esc closes it.
-	res := wb.Board.HandleBoardKeyInput(sh, "j")
+	res := wb.Board.HandleBoardKeyInput(sh.App, "j")
 	if !res.Handled {
 		t.Fatalf("expected j to focus first issue")
 	}
-	wb.Board.HandleBoardKeyInput(sh, "Space")
+	wb.Board.HandleBoardKeyInput(sh.App, "Space")
 	tester.Frame()
 	if kb := wb.Board.KeyboardState(); kb.Overlay.Kind != pagesboard.OverlayPeeking {
 		t.Fatalf("expected Space to open OverlayPeeking, got %+v", kb.Overlay)
 	}
-	wb.Board.HandleBoardKeyInput(sh, "Escape")
+	wb.Board.HandleBoardKeyInput(sh.App, "Escape")
 	if kb := wb.Board.KeyboardState(); kb.Overlay.Kind != pagesboard.OverlayNone {
 		t.Fatalf("expected Escape to close peek, got %+v", kb.Overlay)
 	}
 
 	// Regression from keyboard.test.tsx: S opens status menu, Escape closes it, next S reopens WITHOUT a click!
-	wb.Board.HandleBoardKeyInput(sh, "s")
+	wb.Board.HandleBoardKeyInput(sh.App, "s")
 	if !wb.Board.KeyboardState().StatusMenuOpen {
 		t.Fatalf("expected S to open status menu")
 	}
-	wb.Board.HandleBoardKeyInput(sh, "Escape")
+	wb.Board.HandleBoardKeyInput(sh.App, "Escape")
 	if wb.Board.KeyboardState().StatusMenuOpen {
 		t.Fatalf("expected Escape to close status menu")
 	}
-	wb.Board.HandleBoardKeyInput(sh, "s")
+	wb.Board.HandleBoardKeyInput(sh.App, "s")
 	if !wb.Board.KeyboardState().StatusMenuOpen {
 		t.Fatalf("expected second S to reopen status menu immediately without click")
 	}
 	// Number key '2' picks offered lane #2 and dispatches issue.status.update.
-	moveRes := wb.Board.HandleBoardKeyInput(sh, "2")
+	moveRes := wb.Board.HandleBoardKeyInput(sh.App, "2")
 	if moveRes.MovedIssueID == "" || moveRes.MoveToStatus == "" || wb.Board.KeyboardState().StatusMenuOpen {
 		t.Fatalf("expected number pick to move issue and close menu, got %+v", moveRes)
 	}
 	assertOpsContain(t, stub.CallOps(), protocol.EndpointIssueStatusUpdate)
 
 	// h / l move focused issue left / right across lanes; ? toggles shortcuts help; c opens composer.
-	wb.Board.HandleBoardKeyInput(sh, "l")
-	wb.Board.HandleBoardKeyInput(sh, "h")
-	helpRes := wb.Board.HandleBoardKeyInput(sh, "?")
+	wb.Board.HandleBoardKeyInput(sh.App, "l")
+	wb.Board.HandleBoardKeyInput(sh.App, "h")
+	helpRes := wb.Board.HandleBoardKeyInput(sh.App, "?")
 	if !helpRes.ShowHelp || !wb.Board.HelpOpen() {
 		t.Fatalf("expected ? to open shortcuts help")
 	}
 	tester.Frame()
-	wb.Board.HandleBoardKeyInput(sh, "Escape")
-	wb.Board.HandleBoardKeyInput(sh, "c")
+	wb.Board.HandleBoardKeyInput(sh.App, "Escape")
+	wb.Board.HandleBoardKeyInput(sh.App, "c")
 	if !wb.Board.CreateOpen() || wb.Board.KeyboardState().Overlay.Kind != pagesboard.OverlayNew {
 		t.Fatalf("expected c to open new issue composer")
 	}
@@ -218,7 +217,7 @@ func TestBoardMarkdownChecklistToggleAndReviewDispatchActions(t *testing.T) {
 	iss.Status = protocol.IssueStatusInReview
 	iss.Description = body
 
-	if !wb.Board.ToggleIssueChecklistItem(sh, iss, 0) {
+	if !wb.Board.ToggleIssueChecklistItem(sh.App, iss, 0) {
 		t.Fatalf("expected ToggleIssueChecklistItem to succeed")
 	}
 	iss.Stage = protocol.IssueStage{State: protocol.IssueStageKindReviewing, Acts: []protocol.IssueAction{
@@ -226,9 +225,9 @@ func TestBoardMarkdownChecklistToggleAndReviewDispatchActions(t *testing.T) {
 		protocol.IssueActionMove(protocol.IssueActReject, protocol.IssueStatusTodo, protocol.ActWordsRequired),
 	}}
 	respondToReview(t, stub, iss)
-	wb.Board.AcceptReviewIssue(sh, iss)
-	wb.Board.RequestChangesOnIssue(sh, iss, "Add benchmark numbers")
-	wb.Board.DispatchIssueToAgent(sh, iss)
+	wb.Board.AcceptReviewIssue(sh.App, iss)
+	wb.Board.RequestChangesOnIssue(sh.App, iss, "Add benchmark numbers")
+	wb.Board.DispatchIssueToAgent(sh.App, iss)
 
 	assertOpsContain(t, stub.CallOps(),
 		protocol.EndpointIssueUpdate,
@@ -239,7 +238,7 @@ func TestBoardMarkdownChecklistToggleAndReviewDispatchActions(t *testing.T) {
 
 func TestBoardIssueDetailDrawerSubIssuesDependenciesTrajectoryAndAttachments(t *testing.T) {
 	wb, sh, _ := newSeededWorkbench(t)
-	sh.Navigate(string(shell.RouteBoard))
+	sh.Navigate(string(RouteBoard))
 	wb.Board.SetSelectedIssue("iss-1")
 
 	tester := myui.NewTester(sh.View, 1440, 900)
@@ -265,7 +264,7 @@ func TestBoardIssueDetailDrawerSubIssuesDependenciesTrajectoryAndAttachments(t *
 	sh.Voice.StopCall()
 
 	// Upload attachment & verify local attachment strip state records it.
-	if err := wb.Board.AttachIssueFile(sh, "iss-1", "trace.log", "text/plain", []byte("ok")); err != nil {
+	if err := wb.Board.AttachIssueFile(sh.App, "iss-1", "trace.log", "text/plain", []byte("ok")); err != nil {
 		t.Fatalf("AttachIssueFile: %v", err)
 	}
 	tester.Frame()
@@ -372,7 +371,7 @@ func TestBoardDragFSMIgnoresUnplaceableCardsAndHandlesStartWhileDragging(t *test
 
 func TestBoardDependencyNavigationUpdatesSelectedIssue(t *testing.T) {
 	wb, sh, _ := newSeededWorkbench(t)
-	sh.Navigate(string(shell.RouteBoard))
+	sh.Navigate(string(RouteBoard))
 	board := sh.Bridge.Board()
 	if len(board.Issues) >= 2 {
 		board.Issues[0].BlockedBy = []protocol.IssueId{board.Issues[1].Id}
@@ -392,9 +391,9 @@ func TestBoardDependencyNavigationUpdatesSelectedIssue(t *testing.T) {
 
 func TestBoardReviewSplitBodyNoteTimelineDiffAndFocusPreservation(t *testing.T) {
 	wb, sh, stub := newSeededWorkbench(t)
-	sh.Navigate(string(shell.RouteBoard))
-	wb.Board.SelectIssue(sh, "iss-1")
-	wb.Board.LoadIssueDetails(sh, "iss-1")
+	sh.Navigate(string(RouteBoard))
+	wb.Board.SelectIssue(sh.App, "iss-1")
+	wb.Board.LoadIssueDetails(sh.App, "iss-1")
 
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
@@ -442,12 +441,12 @@ func TestBoardReviewSplitBodyNoteTimelineDiffAndFocusPreservation(t *testing.T) 
 		protocol.IssueActionMove(protocol.IssueActReject, protocol.IssueStatusTodo, protocol.ActWordsRequired),
 	}}
 	respondToReview(t, stub, inReview)
-	wb.Board.AcceptReviewIssue(sh, inReview)
-	wb.Board.RequestChangesOnIssue(sh, inReview, "Add edge case tests")
-	_ = wb.Board.OpenOrCreateIssueBodyNote(sh, inReview)
-	wb.Board.LoadBoardTriage(sh)
-	wb.Board.ConfirmBoardTriage(sh, "trg-1")
-	wb.Board.DismissBoardTriage(sh, "trg-2")
+	wb.Board.AcceptReviewIssue(sh.App, inReview)
+	wb.Board.RequestChangesOnIssue(sh.App, inReview, "Add edge case tests")
+	_ = wb.Board.OpenOrCreateIssueBodyNote(sh.App, inReview)
+	wb.Board.LoadBoardTriage(sh.App)
+	wb.Board.ConfirmBoardTriage(sh.App, "trg-1")
+	wb.Board.DismissBoardTriage(sh.App, "trg-2")
 
 	assertOpsContain(t, stub.CallOps(),
 		protocol.EndpointIssueTimelineGet,

@@ -12,13 +12,13 @@ import (
 	bizblock "vibevalley.dev/vibevalley/gui/components/blockeditor"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/note"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
 
-func (st *Page) addMediaPinRPC(s *shell.Shell, noteID, blockID string, x, y float64, comment string) {
+func (st *Page) addMediaPinRPC(s *state.App, noteID, blockID string, x, y float64, comment string) {
 	st.mu.Lock()
 	ux := st.uxLocked()
 	if ux.MediaPinsByBlock == nil {
@@ -78,7 +78,7 @@ func (st *Page) addMediaPinRPC(s *shell.Shell, noteID, blockID string, x, y floa
 	st.bumpDoc(s)
 }
 
-func (st *Page) generateAIImageRPC(s *shell.Shell, noteID, blockID, prompt string) {
+func (st *Page) generateAIImageRPC(s *state.App, noteID, blockID, prompt string) {
 	prompt = strings.TrimSpace(prompt)
 	if prompt == "" {
 		return
@@ -109,7 +109,7 @@ func (st *Page) generateAIImageRPC(s *shell.Shell, noteID, blockID, prompt strin
 	run := func() {
 		src := fmt.Sprintf("asset/generated/%s.png", reqID)
 		if s != nil && s.Bridge != nil {
-			if job, err := shell.CallRPC[protocol.MediaImageJob](context.Background(), s, protocol.EndpointMediaImageCreate, protocol.MediaImageRequest{
+			if job, err := state.CallRPC[protocol.MediaImageJob](context.Background(), s, protocol.EndpointMediaImageCreate, protocol.MediaImageRequest{
 				Id:     reqID,
 				Prompt: prompt,
 				Format: protocol.MediaImageFormatText,
@@ -123,8 +123,8 @@ func (st *Page) generateAIImageRPC(s *shell.Shell, noteID, blockID, prompt strin
 				}
 			}
 		}
-		if platform.IsAppRunning() && s != nil && s.Host != nil && s.Host.MainWindow() != nil {
-			s.Host.Update(func() { applyGenerated(src) })
+		if s.IsAppRunning() && s.HasLiveWindow() {
+			s.UpdateOnMain(func() { applyGenerated(src) })
 			return
 		}
 		applyGenerated(src)
@@ -140,7 +140,7 @@ func (st *Page) generateAIImageRPC(s *shell.Shell, noteID, blockID, prompt strin
 	run()
 }
 
-func (st *Page) insertWikilinkSelection(s *shell.Shell, noteID, wikilinkText string) {
+func (st *Page) insertWikilinkSelection(s *state.App, noteID, wikilinkText string) {
 	cur := st.EditDraft.Peek()
 	st.mu.Lock()
 	ux := st.uxLocked()
@@ -193,7 +193,7 @@ func splitDocBlocksIntoSlides(blocks []protocol.DocBlock) [][]protocol.DocBlock 
 	return slides
 }
 
-func renderNotesDocOverlays(p design.Palette, s *shell.Shell, st *Page, activeEntry noteEntry, ctx *bizblock.DocContext) {
+func renderNotesDocOverlays(p design.Palette, s *state.App, st *Page, activeEntry noteEntry, ctx *bizblock.DocContext) {
 	myui.Dynamic(func() {
 		if st.overlayRev != nil {
 			_ = st.overlayRev.Get()
@@ -369,7 +369,7 @@ func renderNotesDocOverlays(p design.Palette, s *shell.Shell, st *Page, activeEn
 	})
 }
 
-func renderNotesPresentView(p design.Palette, s *shell.Shell, st *Page, activeEntry noteEntry, blocks []protocol.DocBlock) bool {
+func renderNotesPresentView(p design.Palette, s *state.App, st *Page, activeEntry noteEntry, blocks []protocol.DocBlock) bool {
 	st.mu.Lock()
 	ux := st.uxLocked()
 	present := ux.PresentMode

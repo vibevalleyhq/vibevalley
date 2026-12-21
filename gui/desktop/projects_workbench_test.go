@@ -17,7 +17,6 @@ import (
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/desktop"
 	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
@@ -214,7 +213,7 @@ func (rt *recordingProjectsTransport) SubscribeSlices(_ func(protocol.SliceMask,
 	return func() {}
 }
 
-func newProjectsVideoWorkbench(t *testing.T, dark bool) (*shell.Shell, *desktop.Workbench, *myui.Tester, *recordingProjectsTransport) {
+func newProjectsVideoWorkbench(t *testing.T, dark bool) (*desktop.Shell, *desktop.Workbench, *myui.Tester, *recordingProjectsTransport) {
 	t.Helper()
 	repoDir := initRealTestGitRepo(t, "core-gateway")
 	tr := &recordingProjectsTransport{repoDir: repoDir}
@@ -257,7 +256,7 @@ func newProjectsVideoWorkbench(t *testing.T, dark bool) (*shell.Shell, *desktop.
 			},
 		},
 	})
-	sh := shell.NewShell(b, platform.NewHost(), dark)
+	sh := desktop.NewShell(b, platform.NewHost(), dark)
 	sh.Locale = protocol.LocaleZh
 	wb := desktop.NewWorkbench()
 	wb.Bind(sh)

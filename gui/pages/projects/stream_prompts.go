@@ -12,10 +12,10 @@ import (
 
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/components/chat"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	kitcore "vibevalley.dev/vibevalley/pkg/core"
 	"vibevalley.dev/vibevalley/locales"
+	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
 
 func (pg *Page) cachedAttachmentImage(id string) *cachedAttachmentImage {
@@ -73,7 +73,7 @@ func (pg *Page) cacheAttachmentImageLocked(id, name, mimeType string, raw []byte
 	}
 }
 
-func (pg *Page) attachBytesRPC(s *shell.Shell, name, mimeType string, raw []byte) {
+func (pg *Page) attachBytesRPC(s *state.App, name, mimeType string, raw []byte) {
 	if s == nil || s.Bridge == nil || len(raw) == 0 {
 		return
 	}
@@ -96,7 +96,7 @@ func (pg *Page) attachBytesRPC(s *shell.Shell, name, mimeType string, raw []byte
 		ID string `json:"id"`
 	}
 	ctx, cancel := rpcTimeoutCtx()
-	att, callErr := shell.CallRPC[uploadResp](ctx, s, protocol.EndpointAttachmentCreate, protocol.AttachmentUpload{
+	att, callErr := state.CallRPC[uploadResp](ctx, s, protocol.EndpointAttachmentCreate, protocol.AttachmentUpload{
 		Name: name,
 		Type: mimeType,
 		Data: base64.StdEncoding.EncodeToString(raw),
@@ -129,7 +129,7 @@ func (pg *Page) attachBytesRPC(s *shell.Shell, name, mimeType string, raw []byte
 	pg.bump(s)
 }
 
-func (pg *Page) attachPickedFilesRPC(s *shell.Shell, paths []string) {
+func (pg *Page) attachPickedFilesRPC(s *state.App, paths []string) {
 	if s == nil || s.Bridge == nil || len(paths) == 0 {
 		return
 	}
@@ -151,7 +151,7 @@ func (pg *Page) attachPickedFilesRPC(s *shell.Shell, paths []string) {
 	}
 }
 
-func (pg *Page) attachCurrentFileRPC(s *shell.Shell, repo *RepoEntry) {
+func (pg *Page) attachCurrentFileRPC(s *state.App, repo *RepoEntry) {
 	if s == nil || s.Bridge == nil {
 		return
 	}
@@ -181,7 +181,7 @@ func (pg *Page) attachCurrentFileRPC(s *shell.Shell, repo *RepoEntry) {
 	}
 	ctx, cancel := rpcTimeoutCtx()
 	defer cancel()
-	att, err := shell.CallRPC[uploadResp](ctx, s, protocol.EndpointAttachmentCreate, protocol.AttachmentUpload{
+	att, err := state.CallRPC[uploadResp](ctx, s, protocol.EndpointAttachmentCreate, protocol.AttachmentUpload{
 		Name: name,
 		Type: "text/plain",
 		Data: base64.StdEncoding.EncodeToString([]byte(content)),
@@ -212,14 +212,14 @@ func (pg *Page) attachCurrentFileRPC(s *shell.Shell, repo *RepoEntry) {
 	pg.bump(s)
 }
 
-func (pg *Page) loadChildTranscriptRPC(s *shell.Shell, sessionID, convID string) {
+func (pg *Page) loadChildTranscriptRPC(s *state.App, sessionID, convID string) {
 	if s == nil || s.Bridge == nil || sessionID == "" || convID == "" {
 		return
 	}
 	ctx, cancel := rpcTimeoutCtx()
 	defer cancel()
 	limit := int64(50)
-	if tr, err := shell.CallRPC[protocol.SessionChildTranscript](ctx, s, protocol.EndpointSessionChildTranscript, protocol.SessionChildTranscriptInput{
+	if tr, err := state.CallRPC[protocol.SessionChildTranscript](ctx, s, protocol.EndpointSessionChildTranscript, protocol.SessionChildTranscriptInput{
 		Id:             sessionID,
 		ConversationId: convID,
 		Limit:          &limit,
@@ -277,7 +277,7 @@ func (pg *Page) runBackgroundTask(name string, fn func(context.Context)) {
 	tg.Go(name, fn)
 }
 
-func (pg *Page) flashCopied(s *shell.Shell, key string) {
+func (pg *Page) flashCopied(s *state.App, key string) {
 	if key == "" {
 		return
 	}
@@ -301,7 +301,7 @@ func (pg *Page) flashCopied(s *shell.Shell, key string) {
 	})
 }
 
-func (pg *Page) respondPermissionRPC(s *shell.Shell, sessionID, requestID string, decision protocol.SessionPermissionDecision, message string) bool {
+func (pg *Page) respondPermissionRPC(s *state.App, sessionID, requestID string, decision protocol.SessionPermissionDecision, message string) bool {
 	if s == nil || s.Bridge == nil || sessionID == "" || requestID == "" {
 		return false
 	}
@@ -334,7 +334,7 @@ func (pg *Page) respondPermissionRPC(s *shell.Shell, sessionID, requestID string
 	return true
 }
 
-func (pg *Page) respondPermissionBatchAsync(s *shell.Shell, sessionID string, perms []protocol.SessionPermissionRequest, decision protocol.SessionPermissionDecision) {
+func (pg *Page) respondPermissionBatchAsync(s *state.App, sessionID string, perms []protocol.SessionPermissionRequest, decision protocol.SessionPermissionDecision) {
 	if s == nil || s.Bridge == nil || sessionID == "" || len(perms) == 0 {
 		return
 	}
@@ -368,7 +368,7 @@ func (pg *Page) respondPermissionBatchAsync(s *shell.Shell, sessionID string, pe
 	})
 }
 
-func (pg *Page) respondInteractionRPC(s *shell.Shell, sessionID, requestID, text string, cancelled bool) bool {
+func (pg *Page) respondInteractionRPC(s *state.App, sessionID, requestID, text string, cancelled bool) bool {
 	if s == nil || s.Bridge == nil || sessionID == "" || requestID == "" {
 		return false
 	}

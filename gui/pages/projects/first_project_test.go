@@ -7,7 +7,7 @@ import (
 
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
@@ -66,8 +66,8 @@ func TestWelcomeReadinessRequiresProviderOrAvailableCLI(t *testing.T) {
 	provider := myui.NewSignal(false)
 	rt := protocol.RuntimeInfo{Id: "codex", Installation: protocol.NewInstallationNotFound(), Settings: protocol.RuntimeSettings{Enabled: true}}
 	runtime := myui.NewSignal(new(rt))
-	pg.HasConfiguredProvider = func(*shell.Shell) bool { return provider.Get() }
-	pg.RenderNoProviderBanner = func(*shell.Shell, design.Palette) { myui.Text("setup-required") }
+	pg.HasConfiguredProvider = func(*state.App) bool { return provider.Get() }
+	pg.RenderNoProviderBanner = func(*state.App, design.Palette) { myui.Text("setup-required") }
 	tt := myui.NewTester(func() {
 		myui.Dynamic(func() {
 			pg.Runtimes = []protocol.RuntimeInfo{*runtime.Get()}

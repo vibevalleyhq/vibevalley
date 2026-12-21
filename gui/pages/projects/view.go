@@ -8,14 +8,14 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/components/chat"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 
 	"vibevalley.dev/vibevalley/locales"
 )
 
 // Render mounts the persistent 3-pane Projects + Chat workspace route inside s.
-func (pg *Page) Render(s *shell.Shell) {
+func (pg *Page) Render(s *state.App) {
 	if pg == nil || s == nil {
 		return
 	}
@@ -40,14 +40,14 @@ func (pg *Page) Render(s *shell.Shell) {
 	})
 	myui.OnCleanup(func() { s.Env.Layers.Remove("project-drawer") })
 
-	myui.Watch(s.SessionsSeq.Get, func(_, _ int64) {
+	myui.Watch(s.Store.SessionSeq.Get, func(_, _ int64) {
 		pg.scheduleBootstrap(s)
 		pg.scheduleRuntimesSync(s, false)
 	})
 
 	syncAndHydrate := func() *RepoEntry {
-		shell.TrackSeqSig(s.SessionsSeq)
-		shell.TrackSeqSig(s.BoardSeq)
+		state.TrackSeqSig(s.Store.SessionSeq)
+		state.TrackSeqSig(s.Store.BoardSeq)
 		s.TrackRev()
 		if pg.domains != nil && pg.domains.NavRev != nil {
 			_ = pg.domains.NavRev.Get()
@@ -167,7 +167,7 @@ func resolveSessionDiffBranch(sessCwd, primaryBranch string, worktrees []Worktre
 
 func renderProjectsTopBar(
 	p design.Palette,
-	s *shell.Shell,
+	s *state.App,
 	pg *Page,
 	activeRepo *RepoEntry,
 	sidebarVisible bool,
@@ -238,7 +238,7 @@ func renderProjectsTopBar(
 		})
 }
 
-func renderProjectSessionPane(p design.Palette, s *shell.Shell, pg *Page) {
+func renderProjectSessionPane(p design.Palette, s *state.App, pg *Page) {
 	sessionDropOver := myui.NewSignal(false)
 	zh := s != nil && s.Locale == protocol.LocaleZh
 	paneCol := myui.Column().
@@ -250,8 +250,8 @@ func renderProjectSessionPane(p design.Palette, s *shell.Shell, pg *Page) {
 		Children(func() {
 			// Real ChatPane.tsx has NO sub-toolbar above ChatFeed — feed sits directly under the primary tab strip.
 			myui.Dynamic(func() {
-				if s != nil && s.Rev != nil {
-					_ = s.Rev.Get()
+				if s != nil && s.Store.Rev != nil {
+					_ = s.Store.Rev.Get()
 				}
 				if pg.domains != nil && pg.domains.FeedRev != nil {
 					_ = pg.domains.FeedRev.Get()
@@ -282,8 +282,8 @@ func renderProjectSessionPane(p design.Palette, s *shell.Shell, pg *Page) {
 					ChatFeed(p, s, pg)
 
 					myui.Dynamic(func() {
-						if s != nil && s.Rev != nil {
-							_ = s.Rev.Get()
+						if s != nil && s.Store.Rev != nil {
+							_ = s.Store.Rev.Get()
 						}
 						if pg.domains != nil {
 							if pg.domains.FeedRev != nil {
@@ -329,7 +329,7 @@ func renderProjectSessionPane(p design.Palette, s *shell.Shell, pg *Page) {
 		})
 }
 
-func renderProjectsEmptyState(p design.Palette, s *shell.Shell, pg *Page) {
+func renderProjectsEmptyState(p design.Palette, s *state.App, pg *Page) {
 	emptyCol := myui.Column().
 		Label("projects-empty-state").
 		Style(style.Grow(1), style.Width(style.Fill), style.Gap(12), style.Align(style.Center), style.Justify(style.Center), style.Padding(24)).

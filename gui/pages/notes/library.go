@@ -9,12 +9,12 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
 
-func renderNotesLibraryTopBar(p design.Palette, s *shell.Shell, st *Page) {
+func renderNotesLibraryTopBar(p design.Palette, s *state.App, st *Page) {
 	st.mu.Lock()
 	favorites := st.FavoritesOnly
 	st.mu.Unlock()
@@ -77,7 +77,7 @@ func recentNotes(entries []noteEntry, category string, favorites, synced bool) (
 	return cards, counts
 }
 
-func renderNotesLibraryGallery(p design.Palette, s *shell.Shell, st *Page, entries []noteEntry) {
+func renderNotesLibraryGallery(p design.Palette, s *state.App, st *Page, entries []noteEntry) {
 	st.mu.Lock()
 	cat, favorites, synced := st.LibraryCategory, st.FavoritesOnly, st.ServerSynced
 	st.mu.Unlock()

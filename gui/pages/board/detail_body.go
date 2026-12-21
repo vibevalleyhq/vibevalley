@@ -12,7 +12,7 @@ import (
 	bizboard "vibevalley.dev/vibevalley/gui/components/board"
 	"vibevalley.dev/vibevalley/gui/components/rich"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/note"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
@@ -22,7 +22,7 @@ import (
 // - When iss.BodyNoteId is materialized (not synthetic): open suggestions banner + blockeditor.RenderBlockTree + RenderBaseEmbed mounting AcceptanceTable & AcceptanceProgressMark.
 // - When unmaterialized: rich.RenderMarkdown + clickable NoteLinkPills + inline edit toggle + one-click materialize button.
 func (pg *Page) renderIssueBodySection(
-	s *shell.Shell,
+	s *state.App,
 	p design.Palette,
 	ex *boardExtraState,
 	lookupIssue issueLookupFn,
@@ -30,7 +30,7 @@ func (pg *Page) renderIssueBodySection(
 	autoSaveIssue func(),
 ) {
 	myui.DynamicOn(func() string {
-		shell.TrackSeqSig(s.BoardSeq)
+		state.TrackSeqSig(s.Store.BoardSeq)
 		s.TrackRev()
 		_ = ex.modalMetaRev.Get()
 		iss, _, _, _ := lookupIssue()
@@ -61,7 +61,7 @@ func (pg *Page) renderIssueBodySection(
 }
 
 func (pg *Page) renderMaterializedBodyEditor(
-	s *shell.Shell,
+	s *state.App,
 	p design.Palette,
 	ex *boardExtraState,
 	iss protocol.Issue,
@@ -211,7 +211,7 @@ func (pg *Page) renderMaterializedBodyEditor(
 			},
 			OnNavigateNote: func(targetNoteID string) {
 				if targetNoteID != "" {
-					s.OpenTarget(shell.RouteNotes, targetNoteID)
+					s.OpenTarget(state.RouteNotes, targetNoteID)
 				}
 			},
 			OnNavigateIssue: func(num uint32) {
@@ -317,7 +317,7 @@ func (pg *Page) renderMaterializedBodyEditor(
 }
 
 func (pg *Page) renderBodySuggestionsBanner(
-	s *shell.Shell,
+	s *state.App,
 	p design.Palette,
 	iss protocol.Issue,
 	sugs []protocol.Suggestion,
@@ -371,7 +371,7 @@ func (pg *Page) renderBodySuggestionsBanner(
 }
 
 func (pg *Page) renderUnmaterializedBodyEditor(
-	s *shell.Shell,
+	s *state.App,
 	p design.Palette,
 	ex *boardExtraState,
 	lookupIssue issueLookupFn,
@@ -404,7 +404,7 @@ func (pg *Page) renderUnmaterializedBodyEditor(
 						},
 						OnNotePress: func(ev rich.VvNotePressEvent) {
 							if ev.ID != "" {
-								s.OpenTarget(shell.RouteNotes, ev.ID)
+								s.OpenTarget(state.RouteNotes, ev.ID)
 							}
 						},
 						OnIssuePress: func(ev rich.VvIssuePressEvent) {
@@ -457,7 +457,7 @@ func (pg *Page) renderUnmaterializedBodyEditor(
 	})
 }
 
-func (pg *Page) renderNoteLinkPills(s *shell.Shell, p design.Palette, markdown string) {
+func (pg *Page) renderNoteLinkPills(s *state.App, p design.Palette, markdown string) {
 	tokens := rich.ScanInlineEntities(markdown, false)
 	var pills []rich.InlineEntityToken
 	for _, tk := range tokens {
@@ -496,7 +496,7 @@ func (pg *Page) renderNoteLinkPills(s *shell.Shell, p design.Palette, markdown s
 				).
 				OnClick(func() {
 					if cur.Kind == rich.InlineEntityNote && cur.NoteID != "" {
-						s.OpenTarget(shell.RouteNotes, cur.NoteID)
+						s.OpenTarget(state.RouteNotes, cur.NoteID)
 					} else if cur.Kind == rich.InlineEntityIssue && cur.IssueNumber > 0 && s.Bridge != nil {
 						if b := s.Bridge.Board(); b != nil {
 							for _, cand := range b.Issues {
@@ -516,7 +516,7 @@ func (pg *Page) renderNoteLinkPills(s *shell.Shell, p design.Palette, markdown s
 }
 
 func (pg *Page) renderIssueAcceptanceCard(
-	s *shell.Shell,
+	s *state.App,
 	p design.Palette,
 	ex *boardExtraState,
 	iss protocol.Issue,
@@ -571,13 +571,13 @@ func (pg *Page) renderIssueAcceptanceCard(
 }
 
 func (pg *Page) renderIssueChecklistBlock(
-	s *shell.Shell,
+	s *state.App,
 	p design.Palette,
 	ex *boardExtraState,
 	lookupIssue issueLookupFn,
 ) {
 	myui.Dynamic(func() {
-		shell.TrackSeqSig(s.BoardSeq)
+		state.TrackSeqSig(s.Store.BoardSeq)
 		s.TrackRev()
 		checklist := ParseMarkdownChecklist(ex.editDesc.Get())
 		iss, _, _, _ := lookupIssue()

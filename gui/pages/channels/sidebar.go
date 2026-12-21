@@ -10,7 +10,7 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/pkg/pinyin"
 
@@ -24,7 +24,7 @@ var channelListRowStyle = style.Of(
 	style.Width(style.Percent(100)),
 )
 
-func (pg *Page) renderChannelSidebar(s *shell.Shell, p design.Palette) {
+func (pg *Page) renderChannelSidebar(s *state.App, p design.Palette) {
 	ex := pg.getExtra()
 	window := myui.Current().Size()
 
@@ -68,7 +68,7 @@ func (pg *Page) renderChannelSidebar(s *shell.Shell, p design.Palette) {
 					})
 					myui.Box().Style(style.Grow(1))
 					design.IconButton("clock", locales.ChannelsRunsSessions(), false, p).OnClick(func() {
-						s.Navigate(string(shell.RouteSessions))
+						s.Navigate(string(state.RouteSessions))
 					})
 					design.IconButton("add", locales.ChannelsNewChannel(), false, p).Label("channel-new-toggle").OnClick(func() {
 						next := !ex.createOpenSig.Peek()
@@ -195,7 +195,7 @@ func (pg *Page) renderChannelSidebar(s *shell.Shell, p design.Palette) {
 					myui.ButtonBase().Label("Search messages").Tooltip(locales.ChannelsQuickSwitcherJ()).
 						Style(style.Height(30), style.PaddingX(6), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center), style.Radius(6), style.Cursor(style.CursorPointer), style.Hover(style.Background(p.Hover))).
 						OnClick(func() { pg.OpenQuickSwitcher(s, true) }).Children(func() {
-						design.KeyCap(shell.FormatShortcut("Cmd+J"), p)
+						design.KeyCap(state.FormatShortcut("Cmd+J"), p)
 					})
 				})
 				myui.Dynamic(func() {
@@ -325,7 +325,7 @@ func (pg *Page) renderChannelSidebar(s *shell.Shell, p design.Palette) {
 }
 
 func (pg *Page) renderChannelListItem(
-	s *shell.Shell,
+	s *state.App,
 	p design.Palette,
 	ch protocol.Channel,
 	agents []protocol.Agent,
@@ -418,7 +418,7 @@ func (pg *Page) renderChannelListItem(
 		})
 }
 
-func (pg *Page) renderOrchestratorSidebarRow(s *shell.Shell, p design.Palette, selected bool) {
+func (pg *Page) renderOrchestratorSidebarRow(s *state.App, p design.Palette, selected bool) {
 	bg := style.Transparent
 	if selected {
 		bg = p.Selected

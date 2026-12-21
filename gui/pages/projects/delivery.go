@@ -2,12 +2,12 @@ package projects
 
 import (
 	"vibevalley.dev/vibevalley/gui/components/chat"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/locales"
 )
 
 // A failed workspace open never creates a local session ID or a message.
-func (pg *Page) restoreUnsent(s *shell.Shell, key SessionUIKey, prompt chat.QueuedPrompt) {
+func (pg *Page) restoreUnsent(s *state.App, key SessionUIKey, prompt chat.QueuedPrompt) {
 	pg.mu.Lock()
 	pg.stepTurnLocked(key, TurnEvent{Kind: TurnEvSendFailed, ErrText: locales.ProjectSessionNotOpened()})
 	active := pg.activeSessionKeyLocked() == key
@@ -31,7 +31,7 @@ func (pg *Page) restoreUnsent(s *shell.Shell, key SessionUIKey, prompt chat.Queu
 }
 
 // A failed read or truncated history cannot establish that delivery failed.
-func (pg *Page) checkDelivery(s *shell.Shell, sid, localID string) {
+func (pg *Page) checkDelivery(s *state.App, sid, localID string) {
 	complete := pg.loadSessionEventsRPC(s, sid)
 	if complete {
 		for _, m := range optimisticMessagesSnapshot(pg, sid) {
@@ -43,7 +43,7 @@ func (pg *Page) checkDelivery(s *shell.Shell, sid, localID string) {
 	pg.bumpDomains(s, DomainFeed)
 }
 
-func (pg *Page) retryDelivery(s *shell.Shell, repo *RepoEntry, m optimisticUserMsg) {
+func (pg *Page) retryDelivery(s *state.App, repo *RepoEntry, m optimisticUserMsg) {
 	if repo == nil || m.sessionID == "" || m.sendKey == "" {
 		return
 	}

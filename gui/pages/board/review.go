@@ -8,7 +8,7 @@ import (
 
 	myui "github.com/egoist/mygo/ui"
 	bizboard "vibevalley.dev/vibevalley/gui/components/board"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
@@ -21,15 +21,15 @@ type reviewSubmission struct {
 	err   string
 }
 
-func (pg *Page) AcceptReviewIssue(s *shell.Shell, iss protocol.Issue) {
+func (pg *Page) AcceptReviewIssue(s *state.App, iss protocol.Issue) {
 	pg.submitReview(s, iss, true, "")
 }
 
-func (pg *Page) RequestChangesOnIssue(s *shell.Shell, iss protocol.Issue, reason string) {
+func (pg *Page) RequestChangesOnIssue(s *state.App, iss protocol.Issue, reason string) {
 	pg.submitReview(s, iss, false, reason)
 }
 
-func (pg *Page) submitReview(s *shell.Shell, iss protocol.Issue, pass bool, reason string) {
+func (pg *Page) submitReview(s *state.App, iss protocol.Issue, pass bool, reason string) {
 	if s == nil || s.Bridge == nil || iss.Id == "" {
 		return
 	}
@@ -65,7 +65,7 @@ func (pg *Page) submitReview(s *shell.Shell, iss protocol.Issue, pass bool, reas
 	ex.reviews[iss.Id] = submission
 	pg.extraMu.Unlock()
 	ex.bumpModalMeta(s)
-	shell.CallRPCAsync[protocol.Issue](s, "issue-review", 10*time.Second, protocol.EndpointIssueReview, req, func(result protocol.Issue, err error) {
+	state.CallRPCAsync[protocol.Issue](s, "issue-review", 10*time.Second, protocol.EndpointIssueReview, req, func(result protocol.Issue, err error) {
 		selected := pg.SelectedIssue() == iss.Id || pg.FullPageIssue() == iss.Id
 		pg.extraMu.Lock()
 		if err != nil || !bizboard.ReviewConfirmed(req, result) {

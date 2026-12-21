@@ -6,12 +6,12 @@ import (
 	"strings"
 
 	"vibevalley.dev/vibevalley/gui/components/chat"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
 
-func (pg *Page) submitChatComposer(s *shell.Shell, repo *RepoEntry, sessionID string) {
+func (pg *Page) submitChatComposer(s *state.App, repo *RepoEntry, sessionID string) {
 	draft := strings.TrimSpace(pg.ChatDraft.Get())
 	if cmd, ok := extractDirectBashCommand(draft); ok {
 		pg.runMachineBashRPC(s, repo, sessionID, cmd)
@@ -53,7 +53,7 @@ func (pg *Page) submitChatComposer(s *shell.Shell, repo *RepoEntry, sessionID st
 	pg.runTurnEffects(s, repo, sessionID, targetKey, effs, false)
 }
 
-func (pg *Page) selectChatAgent(s *shell.Shell, agentID, runtimeID string) {
+func (pg *Page) selectChatAgent(s *state.App, agentID, runtimeID string) {
 	pg.mu.Lock()
 	var activeSID string
 	var prevTabRuntime string
@@ -191,7 +191,7 @@ func (pg *Page) selectChatAgent(s *shell.Shell, agentID, runtimeID string) {
 	pg.bump(s)
 }
 
-func (pg *Page) selectChatModelRPC(s *shell.Shell, sessionID, modelID string) {
+func (pg *Page) selectChatModelRPC(s *state.App, sessionID, modelID string) {
 	if pg.ModelMenuSig != nil {
 		pg.ModelMenuSig.Set(false)
 	}
@@ -249,7 +249,7 @@ func (pg *Page) selectChatModelRPC(s *shell.Shell, sessionID, modelID string) {
 	pg.bump(s)
 }
 
-func (pg *Page) selectChatEffortRPC(s *shell.Shell, sessionID, effort string) {
+func (pg *Page) selectChatEffortRPC(s *state.App, sessionID, effort string) {
 	if pg.ModelMenuSig != nil {
 		pg.ModelMenuSig.Set(false)
 	}
@@ -296,7 +296,7 @@ func (pg *Page) selectChatEffortRPC(s *shell.Shell, sessionID, effort string) {
 	pg.bump(s)
 }
 
-func (pg *Page) selectPermissionModeRPC(s *shell.Shell, sessionID string, mode protocol.SessionPermissionMode) {
+func (pg *Page) selectPermissionModeRPC(s *state.App, sessionID string, mode protocol.SessionPermissionMode) {
 	if pg.ModeMenuSig != nil {
 		pg.ModeMenuSig.Set(false)
 	}
@@ -343,7 +343,7 @@ func (pg *Page) selectPermissionModeRPC(s *shell.Shell, sessionID string, mode p
 	pg.bump(s)
 }
 
-func (pg *Page) toggleUserQuestionsRPC(s *shell.Shell, sessionID string) {
+func (pg *Page) toggleUserQuestionsRPC(s *state.App, sessionID string) {
 	pg.mu.Lock()
 	prevOff := pg.DisableUserQuestions
 	nextOff := !prevOff
@@ -389,7 +389,7 @@ func (pg *Page) toggleUserQuestionsRPC(s *shell.Shell, sessionID string) {
 	pg.bump(s)
 }
 
-func (pg *Page) forwardAssistantMessageRPC(s *shell.Shell, text string) {
+func (pg *Page) forwardAssistantMessageRPC(s *state.App, text string) {
 	clean := strings.TrimSpace(text)
 	if clean == "" || s == nil || s.Bridge == nil {
 		return
@@ -410,7 +410,7 @@ func (pg *Page) forwardAssistantMessageRPC(s *shell.Shell, text string) {
 	pg.bump(s)
 }
 
-func (pg *Page) cycleChatModelRPC(s *shell.Shell, sessionID string) {
+func (pg *Page) cycleChatModelRPC(s *state.App, sessionID string) {
 	pg.mu.Lock()
 	modelOpts, _ := runtimeModelsFor(pg.Runtimes, pg.ActiveRuntime, pg.ActiveModel)
 	models := make([]string, 0, len(modelOpts))
@@ -434,7 +434,7 @@ func (pg *Page) cycleChatModelRPC(s *shell.Shell, sessionID string) {
 	pg.selectChatModelRPC(s, sessionID, next)
 }
 
-func (pg *Page) cycleChatEffortRPC(s *shell.Shell, sessionID string) {
+func (pg *Page) cycleChatEffortRPC(s *state.App, sessionID string) {
 	pg.mu.Lock()
 	_, levels := runtimeModelsFor(pg.Runtimes, pg.ActiveRuntime, pg.ActiveModel)
 	if len(levels) == 0 {
@@ -472,7 +472,7 @@ func (pg *Page) cycleChatEffortRPC(s *shell.Shell, sessionID string) {
 	pg.bump(s)
 }
 
-func (pg *Page) toggleVoiceDictate(s *shell.Shell) {
+func (pg *Page) toggleVoiceDictate(s *state.App) {
 	pg.mu.Lock()
 	pg.VoiceRecording = !pg.VoiceRecording
 	rec := pg.VoiceRecording

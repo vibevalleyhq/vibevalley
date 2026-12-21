@@ -10,8 +10,7 @@ import (
 
 	myi18n "github.com/egoist/mygo/i18n"
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
@@ -58,7 +57,7 @@ func (m *mediaFixture) Call(_ context.Context, op string, data json.RawMessage) 
 }
 func (m *mediaFixture) requests(ep protocol.EndpointId) []json.RawMessage { return m.calls[ep.Op()] }
 
-func workflowPage(t *testing.T, withJobs bool) (*Page, *shell.Shell, *mediaFixture, *myui.Tester) {
+func workflowPage(t *testing.T, withJobs bool) (*Page, *state.App, *mediaFixture, *myui.Tester) {
 	t.Helper()
 	prev := myi18n.Locale()
 	myi18n.SetLocaleFunc(func() string { return "zh-Hans" })
@@ -81,11 +80,10 @@ func workflowPage(t *testing.T, withJobs bool) (*Page, *shell.Shell, *mediaFixtu
 		t.Fatal(err)
 	}
 	b.SetStatus(bridge.ConnReady, "")
-	s := shell.NewShell(b, platform.NewHost(), false)
+	s := state.NewApp(b, false)
 	s.Locale = protocol.LocaleZh
 	pg := New()
-	s.ReactiveMainView = true
-	s.RenderMainView = pg.Render
+	s.RenderView = pg.Render
 	s.Navigate("/media")
 	tt := myui.NewTester(s.View, 1440, 900)
 	t.Cleanup(func() { tt.Close(); s.Close(); b.Close() })
@@ -143,7 +141,7 @@ func TestMediaEmptyStudioAndImageConfirmation(t *testing.T) {
 func TestMediaTranscriptionRequiresSelectedAudioAndConsent(t *testing.T) {
 	pg, _, tr, tt := workflowPage(t, false)
 	jobClick(t, tt, "media-empty-image")
-	jobClick(t, tt, locales.MediaTaskType())
+	jobClick(t, tt, "media-task-type")
 	jobClick(t, tt, locales.MediaTranscribe())
 	_ = tt.Click("media-submit")
 	pg.PathInput.Set("/example/other.wav")

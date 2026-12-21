@@ -9,7 +9,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/components/blockeditor"
 	bizboard "vibevalley.dev/vibevalley/gui/components/board"
 	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/note"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
@@ -163,7 +163,7 @@ func (pg *Page) DisplayConfig() bizboard.DisplayConfig {
 }
 
 // SetDisplayConfig updates Board/List display preferences (GroupBy, Hierarchy, ShowClosed).
-func (pg *Page) SetDisplayConfig(s *shell.Shell, cfg bizboard.DisplayConfig) {
+func (pg *Page) SetDisplayConfig(s *state.App, cfg bizboard.DisplayConfig) {
 	if cfg.GroupBy == "" {
 		cfg.GroupBy = "status"
 	}
@@ -190,7 +190,7 @@ func (pg *Page) PulseFilter() bizboard.PulseFilter {
 }
 
 // SetPulseFilter switches the active PulseBar filter preset.
-func (pg *Page) SetPulseFilter(s *shell.Shell, next bizboard.PulseFilter) {
+func (pg *Page) SetPulseFilter(s *state.App, next bizboard.PulseFilter) {
 	if next == "" {
 		next = bizboard.PulseAll
 	}
@@ -202,7 +202,7 @@ func (pg *Page) SetPulseFilter(s *shell.Shell, next bizboard.PulseFilter) {
 }
 
 // LoadIssueBodyDoc synchronously fetches structure/doc.json, open suggestions, and acceptance rows for iss.
-func (pg *Page) LoadIssueBodyDoc(s *shell.Shell, iss protocol.Issue) {
+func (pg *Page) LoadIssueBodyDoc(s *state.App, iss protocol.Issue) {
 	if s == nil || s.Bridge == nil || iss.Id == "" {
 		return
 	}
@@ -210,11 +210,11 @@ func (pg *Page) LoadIssueBodyDoc(s *shell.Shell, iss protocol.Issue) {
 	pg.ensureExtra().bumpModalMeta(s)
 }
 
-func (pg *Page) fetchIssueBodyDoc(s *shell.Shell, iss protocol.Issue) {
+func (pg *Page) fetchIssueBodyDoc(s *state.App, iss protocol.Issue) {
 	ex := pg.ensureExtra()
 	bodyID := iss.BodyNoteId
 	if !isSyntheticBodyNoteID(iss.Id, bodyID) {
-		fc, err := shell.CallRPC[protocol.NoteFileContent](context.Background(), s, protocol.EndpointNoteFileGet, protocol.NoteFileGetRequest{ID: bodyID, Path: note.DocFilePath})
+		fc, err := state.CallRPC[protocol.NoteFileContent](context.Background(), s, protocol.EndpointNoteFileGet, protocol.NoteFileGetRequest{ID: bodyID, Path: note.DocFilePath})
 		doc, parseErr := note.ParseDocDocument(fc.Content)
 		if err != nil || parseErr != nil {
 			pg.extraMu.Lock()
@@ -223,7 +223,7 @@ func (pg *Page) fetchIssueBodyDoc(s *shell.Shell, iss protocol.Issue) {
 			return
 		}
 		var sugs []protocol.Suggestion
-		if all, err := shell.CallRPC[[]protocol.Suggestion](context.Background(), s, protocol.EndpointNoteSuggestionList, protocol.NoteSuggestionListInput{
+		if all, err := state.CallRPC[[]protocol.Suggestion](context.Background(), s, protocol.EndpointNoteSuggestionList, protocol.NoteSuggestionListInput{
 			ID: bodyID,
 		}); err == nil {
 			for _, sg := range all {
@@ -233,13 +233,13 @@ func (pg *Page) fetchIssueBodyDoc(s *shell.Shell, iss protocol.Issue) {
 			}
 		}
 		var comments []protocol.NoteCommentThread
-		if list, err := shell.CallRPC[[]protocol.NoteCommentThread](context.Background(), s, protocol.EndpointNoteCommentList, protocol.NoteCommentListInput{
+		if list, err := state.CallRPC[[]protocol.NoteCommentThread](context.Background(), s, protocol.EndpointNoteCommentList, protocol.NoteCommentListInput{
 			ID: bodyID,
 		}); err == nil {
 			comments = list
 		}
 		var presences []protocol.NotePresence
-		if peers, err := shell.CallRPC[[]protocol.NotePresence](context.Background(), s, protocol.EndpointNotePresenceList, protocol.NotePresenceFollowRequest{
+		if peers, err := state.CallRPC[[]protocol.NotePresence](context.Background(), s, protocol.EndpointNotePresenceList, protocol.NotePresenceFollowRequest{
 			ID: bodyID,
 		}); err == nil {
 			presences = peers
@@ -260,7 +260,7 @@ func (pg *Page) fetchIssueBodyDoc(s *shell.Shell, iss protocol.Issue) {
 
 	if iss.AcceptanceNoteId != nil && *iss.AcceptanceNoteId != "" {
 		accID := *iss.AcceptanceNoteId
-		if fc, err := shell.CallRPC[protocol.NoteFileContent](context.Background(), s, protocol.EndpointNoteFileGet, protocol.NoteFileGetRequest{
+		if fc, err := state.CallRPC[protocol.NoteFileContent](context.Background(), s, protocol.EndpointNoteFileGet, protocol.NoteFileGetRequest{
 			ID:   accID,
 			Path: note.BaseFilePath,
 		}); err == nil {
@@ -276,7 +276,7 @@ func (pg *Page) fetchIssueBodyDoc(s *shell.Shell, iss protocol.Issue) {
 	}
 }
 
-func (pg *Page) ensureIssueBodyDocLoaded(s *shell.Shell, iss protocol.Issue) {
+func (pg *Page) ensureIssueBodyDocLoaded(s *state.App, iss protocol.Issue) {
 	if s == nil || s.Bridge == nil || iss.Id == "" || !platform.IsAppRunning() {
 		return
 	}
@@ -314,8 +314,8 @@ func (pg *Page) ensureIssueBodyDocLoaded(s *shell.Shell, iss protocol.Issue) {
 			delete(ensureBoardExtLocked(ex).bodyDocLoading, bodyID)
 		}
 		pg.extraMu.Unlock()
-		if s.Host != nil && s.Host.MainWindow() != nil {
-			s.Host.Update(func() { ex.bumpModalMeta(s) })
+		if s.HasLiveWindow() {
+			s.UpdateOnMain(func() { ex.bumpModalMeta(s) })
 		} else {
 			s.WakeFromBackground()
 		}
@@ -323,7 +323,7 @@ func (pg *Page) ensureIssueBodyDocLoaded(s *shell.Shell, iss protocol.Issue) {
 }
 
 // LoadIssueExtra synchronously loads GitHub refs, history, runs, linked conversation, and raw comments for issueID.
-func (pg *Page) LoadIssueExtra(s *shell.Shell, issueID protocol.IssueId) {
+func (pg *Page) LoadIssueExtra(s *state.App, issueID protocol.IssueId) {
 	if s == nil || s.Bridge == nil || issueID == "" {
 		return
 	}
@@ -331,11 +331,11 @@ func (pg *Page) LoadIssueExtra(s *shell.Shell, issueID protocol.IssueId) {
 	pg.ensureExtra().bumpModalMeta(s)
 }
 
-func (pg *Page) fetchIssueExtra(s *shell.Shell, issueID protocol.IssueId) {
+func (pg *Page) fetchIssueExtra(s *state.App, issueID protocol.IssueId) {
 	ex := pg.ensureExtra()
 
 	var matchedHistory *protocol.IssueHistory
-	if list, err := shell.CallRPC[[]protocol.IssueHistory](context.Background(), s, protocol.EndpointIssueHistoryList, struct{}{}); err == nil {
+	if list, err := state.CallRPC[[]protocol.IssueHistory](context.Background(), s, protocol.EndpointIssueHistoryList, struct{}{}); err == nil {
 		for i := range list {
 			if list[i].Issue.Id == issueID {
 				h := list[i]
@@ -345,7 +345,7 @@ func (pg *Page) fetchIssueExtra(s *shell.Shell, issueID protocol.IssueId) {
 		}
 	}
 
-	rawComments, _ := shell.CallRPC[[]protocol.IssueComment](context.Background(), s, protocol.EndpointIssueCommentList, protocol.IssueCommentListInput{Id: string(issueID)})
+	rawComments, _ := state.CallRPC[[]protocol.IssueComment](context.Background(), s, protocol.EndpointIssueCommentList, protocol.IssueCommentListInput{Id: string(issueID)})
 
 	pg.extraMu.Lock()
 	ext := ensureBoardExtLocked(ex)
@@ -359,7 +359,7 @@ func (pg *Page) fetchIssueExtra(s *shell.Shell, issueID protocol.IssueId) {
 	pg.extraMu.Unlock()
 }
 
-func (pg *Page) ensureIssueExtraLoaded(s *shell.Shell, issueID protocol.IssueId) {
+func (pg *Page) ensureIssueExtraLoaded(s *state.App, issueID protocol.IssueId) {
 	if s == nil || s.Bridge == nil || issueID == "" || !platform.IsAppRunning() {
 		return
 	}
@@ -382,8 +382,8 @@ func (pg *Page) ensureIssueExtraLoaded(s *shell.Shell, issueID protocol.IssueId)
 		pg.extraMu.Lock()
 		delete(ensureBoardExtLocked(ex).extraLoading, issueID)
 		pg.extraMu.Unlock()
-		if s.Host != nil && s.Host.MainWindow() != nil {
-			s.Host.Update(func() { ex.bumpModalMeta(s) })
+		if s.HasLiveWindow() {
+			s.UpdateOnMain(func() { ex.bumpModalMeta(s) })
 		} else {
 			s.WakeFromBackground()
 		}

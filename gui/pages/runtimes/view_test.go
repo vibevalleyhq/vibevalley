@@ -6,7 +6,7 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
-	shell "vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
@@ -16,7 +16,7 @@ func TestRuntimeSidebarPreservesNameAndVersion(t *testing.T) {
 	item := protocol.RuntimeInfo{Id: "codex", Preset: protocol.RuntimePreset{Label: label}, Installation: protocol.NewInstallationAvailable(protocol.InstallationAvailable{Version: new(version)})}
 	for _, p := range []design.Palette{design.LightPalette, design.DarkPalette} {
 		st := New()
-		sh := shell.NewShell(nil, nil, p.Dark)
+		sh := state.NewApp(nil, p.Dark)
 		t.Cleanup(sh.Close)
 		tt := myui.NewTester(func() {
 			myui.Column().Style(style.Width(256)).Children(func() {
@@ -85,7 +85,7 @@ func TestVivianSettingsCardConvergesWithPrimaryChat(t *testing.T) {
 	}
 	st := New()
 	st.SeedRuntimes([]protocol.RuntimeInfo{item}, "vivian")
-	sh := shell.NewShell(nil, nil, false)
+	sh := state.NewApp(nil, false)
 	t.Cleanup(sh.Close)
 	tt := myui.NewTester(func() {
 		myui.Column().Style(style.Width(760)).Children(func() {
@@ -107,7 +107,7 @@ func TestVivianSettingsCardConvergesWithPrimaryChat(t *testing.T) {
 	if err := tt.Click("vivian-open-models-settings"); err != nil {
 		t.Fatalf("click vivian-open-models-settings: %v", err)
 	}
-	if sh.Route != shell.RouteSettings || sh.SubRoute != "/models" {
+	if sh.Route != state.RouteSettings || sh.SubRoute != "/models" {
 		t.Fatalf("expected navigation to /settings/models, got route=%q sub=%q", sh.Route, sh.SubRoute)
 	}
 	if len(tt.Untracked()) != 0 || len(tt.StaticEffects()) != 0 {

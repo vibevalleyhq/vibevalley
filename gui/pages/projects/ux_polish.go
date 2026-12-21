@@ -11,7 +11,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/components/chat"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
@@ -78,7 +78,7 @@ func (pg *Page) composerSentCount(opts ChatComposerOptions) int {
 	return max(local, opts.Telemetry.Turns)
 }
 
-func renderComposerShortcutHint(p design.Palette, s *shell.Shell, pg *Page, opts ChatComposerOptions, zh bool) {
+func renderComposerShortcutHint(p design.Palette, s *state.App, pg *Page, opts ChatComposerOptions, zh bool) {
 	pg.mu.Lock()
 	hintOpen := pg.ux.ShortcutHintOpen
 	pg.mu.Unlock()
@@ -132,7 +132,7 @@ func (pg *Page) appendSnippetLocked(item pastedSnippetItem) {
 	pg.ux.PastedSnippets[key] = append(pg.ux.PastedSnippets[key], item)
 }
 
-func (pg *Page) handleSmartPaste(s *shell.Shell, pastedText string) bool {
+func (pg *Page) handleSmartPaste(s *state.App, pastedText string) bool {
 	zh := s != nil && s.Locale == protocol.LocaleZh
 	if kind, title, url, ok := chat.ParseGitHubPRIssueURL(pastedText); ok {
 		pg.mu.Lock()
@@ -277,7 +277,7 @@ func (pg *Page) isEscStopArmed() bool {
 	return !pg.ux.EscStopArmedUntil.IsZero() && time.Now().Before(pg.ux.EscStopArmedUntil)
 }
 
-func (pg *Page) handleComposerEscapeStop(s *shell.Shell) bool {
+func (pg *Page) handleComposerEscapeStop(s *state.App) bool {
 	opts := pg.snapshotComposerOptions(s)
 	if !opts.Working || opts.SessionID == "" {
 		return false
@@ -316,7 +316,7 @@ func (pg *Page) handleComposerEscapeStop(s *shell.Shell) bool {
 	return true
 }
 
-func (pg *Page) cyclePermissionModeUX(s *shell.Shell) {
+func (pg *Page) cyclePermissionModeUX(s *state.App) {
 	modes := []protocol.SessionPermissionMode{
 		protocol.SessionPermissionModeBypass,
 		protocol.SessionPermissionModeAcceptEdits,
@@ -334,7 +334,7 @@ func (pg *Page) cyclePermissionModeUX(s *shell.Shell) {
 	pg.selectPermissionModeRPC(s, opts.SessionID, modes[nextIdx])
 }
 
-func (pg *Page) submitComposerWithUX(s *shell.Shell, repo *RepoEntry, sessionID string) {
+func (pg *Page) submitComposerWithUX(s *state.App, repo *RepoEntry, sessionID string) {
 	rawDraft := strings.TrimSpace(pg.ChatDraft.Peek())
 	if sq, ok := chat.SlashQuery(rawDraft); ok && sq != "" {
 		pg.mu.Lock()
@@ -397,7 +397,7 @@ func (pg *Page) submitComposerWithUX(s *shell.Shell, repo *RepoEntry, sessionID 
 	pg.submitChatComposer(s, repo, sessionID)
 }
 
-func (pg *Page) executeSlashItemWithUX(s *shell.Shell, repo *RepoEntry, sessionID string, item SlashItem) {
+func (pg *Page) executeSlashItemWithUX(s *state.App, repo *RepoEntry, sessionID string, item SlashItem) {
 	if item.Action == SlashActionClear {
 		pg.clearDraftWithUndo(s, repo)
 		return
@@ -405,7 +405,7 @@ func (pg *Page) executeSlashItemWithUX(s *shell.Shell, repo *RepoEntry, sessionI
 	pg.executeSlashItem(s, repo, sessionID, item)
 }
 
-func (pg *Page) clearDraftWithUndo(s *shell.Shell, _ *RepoEntry) {
+func (pg *Page) clearDraftWithUndo(s *state.App, _ *RepoEntry) {
 	curDraft := pg.ChatDraft.Peek()
 	pg.mu.Lock()
 	savedDraft := curDraft
@@ -459,7 +459,7 @@ func (pg *Page) clearDraftWithUndo(s *shell.Shell, _ *RepoEntry) {
 	pg.bump(s)
 }
 
-func (pg *Page) restoreClearedDraft(s *shell.Shell, snap clearedDraftSnapshot) {
+func (pg *Page) restoreClearedDraft(s *state.App, snap clearedDraftSnapshot) {
 	pg.mu.Lock()
 	pg.PendingAttachments = append([]string(nil), snap.AttachIDs...)
 	pg.PendingAttachNames = append([]string(nil), snap.AttachNames...)

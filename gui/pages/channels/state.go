@@ -10,7 +10,7 @@ import (
 
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
@@ -255,15 +255,14 @@ type Page struct {
 
 	// Cross-page callbacks wired by Workbench (channels never imports sibling gui/pages/*).
 
-	OnContinueSession      func(s *shell.Shell, id string) bool
-	OnOpenShareCard        func(s *shell.Shell, text, sourceLabel, authorLabel, timestamp string)
-	OnOpenImageShare       func(s *shell.Shell, raw []byte, alt, source, model string)
-	OnOpenMarkdownLink     func(s *shell.Shell, url string)
-	OnOpenProjectPrompt    func(s *shell.Shell, prompt, repo string)
-	HasConfiguredProvider  func(s *shell.Shell) bool
-	RenderNoProviderBanner func(s *shell.Shell, p design.Palette)
+	OnContinueSession      func(s *state.App, id string) bool
+	OnOpenShareCard        func(s *state.App, text, sourceLabel, authorLabel, timestamp string)
+	OnOpenImageShare       func(s *state.App, raw []byte, alt, source, model string)
+	OnOpenMarkdownLink     func(s *state.App, url string)
+	HasConfiguredProvider  func(s *state.App) bool
+	RenderNoProviderBanner func(s *state.App, p design.Palette)
 
-	OnUpdateConnectorOutbox func(s *shell.Shell, cfg protocol.ConnectorOutboxSettings)
+	OnUpdateConnectorOutbox func(s *state.App, cfg protocol.ConnectorOutboxSettings)
 }
 
 // New constructs a Channels page initialized with default filters, signals, and isolated state.
@@ -508,7 +507,7 @@ func (pg *Page) ReplyingMessage() *protocol.ChatMessage {
 }
 
 // SetActiveMessage highlights msgID and reveals its floating message toolbar.
-func (pg *Page) SetActiveMessage(s *shell.Shell, msgID protocol.MessageId) {
+func (pg *Page) SetActiveMessage(s *state.App, msgID protocol.MessageId) {
 	ex := pg.getExtra()
 	pg.extraMu.Lock()
 	ex.activeMsgID = msgID
@@ -566,14 +565,14 @@ func (pg *Page) codeWrapSignal(blockKey string) *myui.Signal[bool] {
 	return sig
 }
 
-func (pg *Page) track(s *shell.Shell) {
+func (pg *Page) track(s *state.App) {
 	if s != nil {
 		s.TrackRev()
 	}
-	shell.TrackLocal(pg.getExtra().pageRev)
+	state.TrackLocal(pg.getExtra().pageRev)
 }
 
-func (pg *Page) bump(s *shell.Shell) {
+func (pg *Page) bump(s *state.App) {
 	s.BumpLocal(pg.getExtra().pageRev)
 }
 
@@ -627,11 +626,11 @@ func (pg *Page) ResetTimelineCache() {
 }
 
 // SnapshotTimeline returns the memoized channel timeline render snapshot.
-func (pg *Page) SnapshotTimeline(s *shell.Shell) TimelineSnapshot {
+func (pg *Page) SnapshotTimeline(s *state.App) TimelineSnapshot {
 	return pg.snapshotChannelTimeline(s)
 }
 
-func (pg *Page) hasConfiguredAIProvider(s *shell.Shell) bool {
+func (pg *Page) hasConfiguredAIProvider(s *state.App) bool {
 	if pg != nil && pg.HasConfiguredProvider != nil {
 		return pg.HasConfiguredProvider(s)
 	}

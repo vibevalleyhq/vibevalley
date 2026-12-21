@@ -9,14 +9,14 @@ import (
 	bizblock "vibevalley.dev/vibevalley/gui/components/blockeditor"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
 
 func renderNotesSeededDocBody(
 	p design.Palette,
-	s *shell.Shell,
+	s *state.App,
 	st *Page,
 	activeEntry noteEntry,
 	b0Text, b1Text, b2Text string,

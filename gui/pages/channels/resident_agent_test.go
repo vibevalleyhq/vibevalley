@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
@@ -49,7 +49,7 @@ func TestChannelResidentAgentAndRepoBindingPopover(t *testing.T) {
 	}
 
 	pg.SetSelectedChannel("release-ops")
-	sh.Navigate(string(shell.RouteChannels))
+	sh.Navigate(string(state.RouteChannels))
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
 	tester.Frame()
@@ -168,8 +168,8 @@ func TestChannelInlinePermApprovalAndHeaderBotControls(t *testing.T) {
 
 	var sent []protocol.SayRequest
 	var routedAgent string
-	sh.OnSelectTarget = func(route shell.RouteID, id string) bool {
-		if route == shell.RouteAgents {
+	sh.OnSelectTarget = func(route state.RouteID, id string) bool {
+		if route == state.RouteAgents {
 			routedAgent = id
 			return true
 		}
@@ -221,7 +221,7 @@ func TestChannelInlinePermApprovalAndHeaderBotControls(t *testing.T) {
 	ex.channelMessagesFetched["general"] = true
 	ex.timelineCacheValid = false
 	pg.extraMu.Unlock()
-	sh.Navigate(string(shell.RouteChannels))
+	sh.Navigate(string(state.RouteChannels))
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
 	tester.Frame()

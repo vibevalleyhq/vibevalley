@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
@@ -47,7 +46,7 @@ func TestVV073AgentsDeleteTwoStepAndRPCErrorHandling(t *testing.T) {
 
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
-	sh.Route = shell.RouteID("/agents")
+	sh.Route = RouteID("/agents")
 	sh.Bump()
 	tester.Frame()
 
@@ -181,7 +180,7 @@ func TestVV073AgentsApproveToolResolvesRealPendingApproval(t *testing.T) {
 
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
-	sh.Route = shell.RouteID("/agents")
+	sh.Route = RouteID("/agents")
 	sh.Bump()
 	tester.Frame()
 	if err := tester.Click("Select Agent worker-claude"); err != nil {
@@ -220,7 +219,7 @@ func TestVV073NotesFileDeleteTwoStepAndErrorPreservesDraft(t *testing.T) {
 		"important unsaved note content",
 	)
 
-	sh.Navigate(string(shell.RouteNotes))
+	sh.Navigate(string(RouteNotes))
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
 	tester.Frame()
@@ -269,7 +268,7 @@ func TestVV073ChannelCronDeleteTwoStepAndErrorPreservesList(t *testing.T) {
 
 	sh.Bridge.ApplyBundle(protocol.SliceMaskOps, protocol.SliceBundle{Ops: protocol.OpsSlice{Crons: []protocol.CronView{{Id: "cron-1", Name: "Nightly Audit", Channel: "general", Enabled: true}}}})
 
-	sh.Navigate(string(shell.RouteChannels))
+	sh.Navigate(string(RouteChannels))
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
 	tester.Frame()

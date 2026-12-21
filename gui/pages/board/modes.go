@@ -10,7 +10,7 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	bizboard "vibevalley.dev/vibevalley/gui/components/board"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 
 	"vibevalley.dev/vibevalley/locales"
@@ -65,7 +65,7 @@ func boardListRowEqual(a, b boardListRow) bool {
 	return a.sig == b.sig
 }
 
-func (pg *Page) buildBoardListRows(s *shell.Shell, ex *boardExtraState) []boardListRow {
+func (pg *Page) buildBoardListRows(s *state.App, ex *boardExtraState) []boardListRow {
 	snap := pg.snapshotBoardRender(s, ex)
 	issues, issueByID := pg.effectiveBoardSnap(s, snap.board)
 	pg.extraMu.Lock()
@@ -205,7 +205,7 @@ func (pg *Page) buildBoardListRows(s *shell.Shell, ex *boardExtraState) []boardL
 	return rows
 }
 
-func (pg *Page) renderBoardListPersistent(s *shell.Shell, p design.Palette, ex *boardExtraState) {
+func (pg *Page) renderBoardListPersistent(s *state.App, p design.Palette, ex *boardExtraState) {
 	rowsMemo := myui.NewMemoFunc(func() []boardListRow {
 		return pg.buildBoardListRows(s, ex)
 	}, func(a, b []boardListRow) bool {
@@ -352,7 +352,7 @@ func (pg *Page) renderBoardListPersistent(s *shell.Shell, p design.Palette, ex *
 }
 
 func (pg *Page) renderBoardSchedule(
-	s *shell.Shell,
+	s *state.App,
 	p design.Palette,
 	board *protocol.BoardSlice,
 	_ []protocol.Issue,
@@ -362,7 +362,7 @@ func (pg *Page) renderBoardSchedule(
 }
 
 func (pg *Page) renderBoardCalendar(
-	s *shell.Shell,
+	s *state.App,
 	p design.Palette,
 	board *protocol.BoardSlice,
 	issues []protocol.Issue,

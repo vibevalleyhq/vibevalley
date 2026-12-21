@@ -9,7 +9,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/host/workspace"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
@@ -27,15 +27,15 @@ func (pg *Page) repoByID(repoID string) *RepoEntry {
 
 // OpenLocalProject keeps the originating page visible until a folder is chosen.
 // Headless hosts can still enter the path manually in the same confirmation form.
-func (pg *Page) OpenLocalProject(s *shell.Shell) {
-	if s.Host == nil || s.Host.MainWindow() == nil {
+func (pg *Page) OpenLocalProject(s *state.App) {
+	if !s.HasLiveWindow() {
 		pg.showMountForm(s)
 		return
 	}
-	pg.pickLocalProject(s, s.Host.PickFolder)
+	pg.pickLocalProject(s, s.PickFolder)
 }
 
-func (pg *Page) pickLocalProject(s *shell.Shell, pick func(string) (string, error)) {
+func (pg *Page) pickLocalProject(s *state.App, pick func(string) (string, error)) {
 	if pg.pickingFolder {
 		return
 	}
@@ -62,13 +62,13 @@ func (pg *Page) pickLocalProject(s *shell.Shell, pick func(string) (string, erro
 	})
 }
 
-func (pg *Page) showMountForm(s *shell.Shell) {
+func (pg *Page) showMountForm(s *state.App) {
 	pg.mu.Lock()
 	pg.SidebarVisible = true
 	pg.MountError = ""
 	pg.mu.Unlock()
-	if s.CurrentRoute() != shell.RouteProjects {
-		s.Navigate(string(shell.RouteProjects))
+	if s.CurrentRoute() != state.RouteProjects {
+		s.Navigate(string(state.RouteProjects))
 	}
 	pg.MountOpenSig.Set(true)
 	pg.bumpDomains(s, DomainNav)
@@ -76,7 +76,7 @@ func (pg *Page) showMountForm(s *shell.Shell) {
 
 func renderProjectsSidebar(
 	p design.Palette,
-	s *shell.Shell,
+	s *state.App,
 	pg *Page,
 	syncAndHydrate func() *RepoEntry,
 ) {
@@ -152,7 +152,7 @@ func renderProjectsSidebar(
 				_ = pg.domains.NavRev.Get()
 			}
 			if s != nil {
-				shell.TrackSeqSig(s.SessionsSeq)
+				state.TrackSeqSig(s.Store.SessionSeq)
 				s.TrackRev()
 			}
 			repo := pg.repoByID(repoID)
@@ -379,7 +379,7 @@ func renderProjectsSidebar(
 	})
 }
 
-func (pg *Page) refreshRepos(s *shell.Shell) {
+func (pg *Page) refreshRepos(s *state.App) {
 	pg.runBackgroundTask("refresh-repos", func(context.Context) {
 		pg.fetchRepoListRPC(s)
 		pg.mu.Lock()

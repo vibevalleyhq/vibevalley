@@ -12,7 +12,6 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/assets"
 	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
@@ -21,7 +20,7 @@ import (
 // Page owns UI state, editors, and template adoption state for `/agents`.
 type Page struct {
 	mu                   sync.Mutex
-	OnOpenChat           func(s *shell.Shell, agentID string)
+	OnOpenChat           func(s *state.App, agentID string)
 	OnSelectIssue        func(issueID protocol.IssueId)
 	loadStatus           state.AsyncStatus
 	hasProbedModels      bool
@@ -145,11 +144,11 @@ func (st *Page) HighlightedAgentID() string {
 	return st.highlightedAgentID
 }
 
-func (st *Page) AdoptTemplate(s *shell.Shell, tpl protocol.AgentTemplate, runtimeID string) {
+func (st *Page) AdoptTemplate(s *state.App, tpl protocol.AgentTemplate, runtimeID string) {
 	adoptAgentTemplate(s, st, tpl, runtimeID)
 }
 
-func (st *Page) DeleteByID(s *shell.Shell, id string) {
+func (st *Page) DeleteByID(s *state.App, id string) {
 	deleteAgentByID(s, st, id)
 }
 
@@ -180,7 +179,7 @@ func syncAgentEditorLocked(st *Page, ag protocol.Agent) {
 }
 
 // LocateAgent selects agentID in the Agents page so deep-links from Channels open its config card directly.
-func (st *Page) LocateAgent(s *shell.Shell, agentID string) bool {
+func (st *Page) LocateAgent(s *state.App, agentID string) bool {
 	target := strings.TrimSpace(strings.TrimPrefix(agentID, "agent:"))
 	if target == "" {
 		return false
@@ -233,7 +232,7 @@ func toggleSelectAgent(st *Page, ag protocol.Agent) {
 	st.mu.Unlock()
 }
 
-func ensureAgentsLoaded(s *shell.Shell, st *Page, force bool) {
+func ensureAgentsLoaded(s *state.App, st *Page, force bool) {
 	var sessSeq int64
 	if s != nil && s.Bridge != nil {
 		sessSeq = s.Bridge.Sessions().Seq
@@ -265,7 +264,7 @@ func ensureAgentsLoaded(s *shell.Shell, st *Page, force bool) {
 	}
 }
 
-func syncAgentsFromCatalog(s *shell.Shell, st *Page) {
+func syncAgentsFromCatalog(s *state.App, st *Page) {
 	if s == nil || s.Store == nil || s.Store.Catalog == nil {
 		return
 	}
@@ -339,7 +338,7 @@ func syncAgentsFromCatalog(s *shell.Shell, st *Page) {
 	}
 }
 
-func fetchAgentsSync(parentCtx context.Context, s *shell.Shell, st *Page, force bool) {
+func fetchAgentsSync(parentCtx context.Context, s *state.App, st *Page, force bool) {
 	ctx, cancel := context.WithTimeout(parentCtx, 30*time.Second)
 	defer cancel()
 
@@ -354,10 +353,10 @@ func fetchAgentsSync(parentCtx context.Context, s *shell.Shell, st *Page, force 
 			loadedRuntimes, _ = s.Store.Catalog.LoadRuntimes(ctx)
 		}
 	} else {
-		loadedAgents, _ = shell.CallRPC[[]protocol.Agent](ctx, s, protocol.EndpointAgentList, nil)
-		loadedRuntimes, _ = shell.CallRPC[[]protocol.RuntimeInfo](ctx, s, protocol.EndpointRuntimeList, nil)
+		loadedAgents, _ = state.CallRPC[[]protocol.Agent](ctx, s, protocol.EndpointAgentList, nil)
+		loadedRuntimes, _ = state.CallRPC[[]protocol.RuntimeInfo](ctx, s, protocol.EndpointRuntimeList, nil)
 	}
-	loadedTemplates, _ := shell.CallRPC[[]protocol.AgentTemplate](ctx, s, protocol.EndpointAgentTemplateList, nil)
+	loadedTemplates, _ := state.CallRPC[[]protocol.AgentTemplate](ctx, s, protocol.EndpointAgentTemplateList, nil)
 
 	if len(loadedAgents) == 0 {
 		loadedAgents = defaultSeededAgents()
@@ -375,7 +374,7 @@ func fetchAgentsSync(parentCtx context.Context, s *shell.Shell, st *Page, force 
 	st.mu.Unlock()
 }
 
-func toggleAgentEnabled(s *shell.Shell, st *Page, id string) {
+func toggleAgentEnabled(s *state.App, st *Page, id string) {
 	st.mu.Lock()
 	idx := -1
 	for i := range st.agents {
@@ -396,7 +395,7 @@ func toggleAgentEnabled(s *shell.Shell, st *Page, id string) {
 	if s == nil || s.Bridge == nil {
 		return
 	}
-	shell.CallRPCAsync(s, "agent-toggle-"+id, 10*time.Second, protocol.EndpointAgentUpdate, updated, func(got protocol.Agent, err error) {
+	state.CallRPCAsync(s, "agent-toggle-"+id, 10*time.Second, protocol.EndpointAgentUpdate, updated, func(got protocol.Agent, err error) {
 		if err != nil || got.Id == "" {
 			return
 		}
@@ -415,7 +414,7 @@ func toggleAgentEnabled(s *shell.Shell, st *Page, id string) {
 	})
 }
 
-func createNewAgent(s *shell.Shell, st *Page, roleStr, name, duty, runtimeID string) {
+func createNewAgent(s *state.App, st *Page, roleStr, name, duty, runtimeID string) {
 	role := protocol.AgentRoleWorker
 	codePrefix := "W"
 	if roleStr == "orchestrator" {
@@ -441,7 +440,7 @@ func createNewAgent(s *shell.Shell, st *Page, roleStr, name, duty, runtimeID str
 	if s == nil || s.Bridge == nil {
 		return
 	}
-	shell.CallRPCAsync(s, "agent-create-"+name, 10*time.Second, protocol.EndpointAgentCreate, draft, func(got protocol.Agent, err error) {
+	state.CallRPCAsync(s, "agent-create-"+name, 10*time.Second, protocol.EndpointAgentCreate, draft, func(got protocol.Agent, err error) {
 		if err != nil || got.Id == "" {
 			s.NotifyError(locales.AgentsCreateFailed(), err)
 			return
@@ -460,11 +459,11 @@ func createNewAgent(s *shell.Shell, st *Page, roleStr, name, duty, runtimeID str
 	})
 }
 
-func adoptAgentTemplate(s *shell.Shell, st *Page, tpl protocol.AgentTemplate, runtimeID string) {
+func adoptAgentTemplate(s *state.App, st *Page, tpl protocol.AgentTemplate, runtimeID string) {
 	st.adoptTemplateOptimistic(s, tpl, runtimeID)
 }
 
-func mergeSessionAgents(s *shell.Shell, existing []protocol.Agent) []protocol.Agent {
+func mergeSessionAgents(s *state.App, existing []protocol.Agent) []protocol.Agent {
 	if s == nil || s.Bridge == nil {
 		return existing
 	}

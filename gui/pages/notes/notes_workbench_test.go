@@ -8,8 +8,7 @@ import (
 	"testing"
 
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/note"
 	"vibevalley.dev/vibevalley/internal/protocol"
@@ -239,15 +238,14 @@ func (r *recordingNotesTransport) opCount(op string) int {
 	return n
 }
 
-func newTestNotesShell(t *testing.T) (*Page, *shell.Shell, *bridge.Bridge) {
+func newTestNotesShell(t *testing.T) (*Page, *state.App, *bridge.Bridge) {
 	t.Helper()
 	b := bridge.NewBridge(nil)
 	b.SetStatus(bridge.ConnReady, "")
-	sh := shell.NewShell(b, platform.NewHost(), false)
+	sh := state.NewApp(b, false)
 	pg := New()
 	t.Cleanup(func() { pg.Close() })
-	sh.ReactiveMainView = true
-	sh.RenderMainView = func(s *shell.Shell) { pg.Render(s) }
+	sh.RenderView = func(s *state.App) { pg.Render(s) }
 	return pg, sh, b
 }
 
@@ -259,7 +257,7 @@ func TestNotesWorkbenchCRDTAndSuggestionsAndUndo(t *testing.T) {
 
 	tester := myui.NewTester(func() {
 		myui.Dynamic(func() {
-			_ = sh.Rev.Get()
+			_ = sh.Store.Rev.Get()
 			st.Render(sh)
 		})
 	}, 1280, 800)
@@ -390,7 +388,7 @@ func TestNotesBaseAllFourViewsAndAcceptanceLock(t *testing.T) {
 
 	tester := myui.NewTester(func() {
 		myui.Dynamic(func() {
-			_ = sh.Rev.Get()
+			_ = sh.Store.Rev.Get()
 			st.Render(sh)
 		})
 	}, 1280, 800)
@@ -446,7 +444,7 @@ func TestNotesWhiteboardAndCanvasGuidance(t *testing.T) {
 
 	tester := myui.NewTester(func() {
 		myui.Dynamic(func() {
-			_ = sh.Rev.Get()
+			_ = sh.Store.Rev.Get()
 			st.Render(sh)
 		})
 	}, 1280, 800)
@@ -583,10 +581,10 @@ func TestNotesBlockDocUndoRedoAndCancelRevert(t *testing.T) {
 func TestNotesPageCloseAndExportedHelpers(t *testing.T) {
 	pg, sh, _ := newTestNotesShell(t)
 
-	revBefore := sh.Rev.Get()
+	revBefore := sh.Store.Rev.Get()
 	chromeBefore := sh.ChromeRev.Get()
 	pg.BumpDoc(sh)
-	if sh.Rev.Get() != revBefore || sh.ChromeRev.Get() != chromeBefore {
+	if sh.Store.Rev.Get() != revBefore || sh.ChromeRev.Get() != chromeBefore {
 		t.Fatalf("expected BumpDoc not to bump Shell.Rev/ChromeRev")
 	}
 

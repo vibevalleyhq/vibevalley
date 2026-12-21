@@ -228,7 +228,7 @@ func (b *Bridge) Call(_ string) {}
 type Host struct{}
 func (h *Host) Update(fn func()) { fn() }
 `)
-	writeTestFile(t, dir, "gui/shell/desktop/shell.go", `package shell
+	writeTestFile(t, dir, "gui/desktop/shell.go", `package desktop
 import (
 	"example.com/uitest/internal/client/bridge"
 	"example.com/uitest/gui/host/platform"
@@ -252,12 +252,11 @@ var DefaultTypography = TypographyTokens{
 import (
 	"context"
 	"os"
-	"example.com/uitest/gui/shell/desktop"
 	"example.com/uitest/pkg/core"
 	"example.com/uitest/pkg/style"
 	"example.com/uitest/fake/ui"
 )
-func renderBad(s *shell.Shell, sig *ui.Signal[string], tg *core.TaskGroup) {
+func renderBad(s *Shell, sig *ui.Signal[string], tg *core.TaskGroup) {
 	_ = style.Font("Helvetica")
 	_ = style.FontWeight(700)
 	_, _ = os.Stat(".")
@@ -515,7 +514,6 @@ func TestWardMobileClientAndHostIsolation(t *testing.T) {
 	dir := t.TempDir()
 	writeTestFile(t, dir, "go.mod", "module example.com/mobtest\n\ngo 1.25\n")
 	writeTestFile(t, dir, "internal/protocol/host/host.go", "package host\ntype Op struct{}\n")
-	writeTestFile(t, dir, "gui/shell/desktop/shell.go", "package shell\ntype Desktop struct{}\n")
 	writeTestFile(t, dir, "gui/desktop/desktop.go", "package desktop\ntype App struct{}\n")
 	writeTestFile(t, dir, "gui/host/platform/host.go", "package platform\ntype Host struct{}\n")
 	writeTestFile(t, dir, "internal/server/app.go", "package server\ntype App struct{}\n")
@@ -533,7 +531,6 @@ var _ core.State
 import (
 	"example.com/mobtest/gui/desktop"
 	"example.com/mobtest/gui/host/platform"
-	"example.com/mobtest/gui/shell/desktop"
 	"example.com/mobtest/internal/protocol/host"
 	"example.com/mobtest/internal/server"
 	"example.com/mobtest/internal/store"
@@ -542,17 +539,16 @@ import (
 var (
 	_ desktop.App
 	_ platform.Host
-	_ shell.Desktop
 	_ host.Op
 	_ server.App
 	_ store.DB
 	_ oar.Runner
 )
 `)
-	// 3. internal/client importing gui/shell/desktop -> forbidden (headless internal/* invariant)
+	// 3. internal/client importing gui/desktop -> forbidden (headless internal/* invariant)
 	writeTestFile(t, dir, "internal/client/bad_gui_leak.go", `package client
-import "example.com/mobtest/gui/shell/desktop"
-var _ shell.Desktop
+import "example.com/mobtest/gui/desktop"
+var _ desktop.App
 `)
 
 	cfg := DefaultGuardConfig()
@@ -561,8 +557,8 @@ var _ shell.Desktop
 	if err != nil {
 		t.Fatalf("RunGuard failed: %v", err)
 	}
-	if len(report.Violations) < 9 {
-		t.Fatalf("expected >=9 layer-dag violations for game->core, mobile->desktop/host/server/store/oar, and internal->gui, got %d: %+v",
+	if len(report.Violations) < 8 {
+		t.Fatalf("expected >=8 layer-dag violations for game->core, mobile->desktop/host/server/store/oar, and internal->gui, got %d: %+v",
 			len(report.Violations), report.Violations)
 	}
 }
@@ -580,7 +576,7 @@ const (
 type Element struct{}
 func (e Element) OnShortcut(mods Modifiers, key Key, fn func()) Element { return e }
 `)
-	writeTestFile(t, dir, "gui/shell/desktop/shell.go", "package shell\ntype Shell struct{}\n")
+	writeTestFile(t, dir, "gui/desktop/shell.go", "package desktop\ntype Shell struct{}\n")
 	writeTestFile(t, dir, "internal/protocol/p.go", "package protocol\ntype ID string\n")
 	// 0. gui/design importing gui/components/chat and internal/protocol -> both forbidden
 	writeTestFile(t, dir, "gui/design/bad_design.go", `package design
@@ -596,13 +592,13 @@ var _ protocol.ID
 import "example.com/guitest/internal/protocol"
 var _ protocol.ID
 `)
-	// 2. gui/components/chat importing gui/shell/desktop + OnShortcut(0, KeySlash) -> both forbidden
+	// 2. gui/components/chat importing gui/desktop + OnShortcut(0, KeySlash) -> both forbidden
 	writeTestFile(t, dir, "gui/components/chat/bad_biz.go", `package chat
 import (
 	myui "example.com/guitest/fake/ui"
-	"example.com/guitest/gui/shell/desktop"
+	"example.com/guitest/gui/desktop"
 )
-var _ shell.Shell
+var _ desktop.Shell
 func Bad() {
 	var el myui.Element
 	el.OnShortcut(0, myui.KeySlash, func() {})

@@ -9,8 +9,7 @@ import (
 
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
@@ -185,7 +184,7 @@ func (m *settingsMockTransport) Call(_ context.Context, op string, payload json.
 	case protocol.EndpointProviderVoiceList.Op():
 		return encode(protocol.ProviderVoiceListing{
 			Provider: "moss",
-			Revision:   m.provider.Revision,
+			Revision: m.provider.Revision,
 			Voices: []protocol.ProviderVoiceListingVoices{
 				{Id: "v1", Name: "MOSS Calm"},
 				{Id: "v2", Name: "MOSS Crisp"},
@@ -265,7 +264,7 @@ func (m *settingsMockTransport) lastPayload(op string) (json.RawMessage, bool) {
 	return nil, false
 }
 
-func newMigrationHarness(t *testing.T) (*Page, *shell.Shell, *settingsMockTransport) {
+func newMigrationHarness(t *testing.T) (*Page, *state.App, *settingsMockTransport) {
 	t.Helper()
 	tr := newSettingsMockTransport()
 	b := bridge.NewBridge(nil)
@@ -273,11 +272,30 @@ func newMigrationHarness(t *testing.T) (*Page, *shell.Shell, *settingsMockTransp
 		t.Fatalf("AttachEmbedded: %v", err)
 	}
 	b.SetStatus(bridge.ConnReady, "")
-	sh := shell.NewShell(b, platform.NewHost(), false)
+	sh := state.NewApp(b, false)
 	sh.Locale = protocol.LocaleZh
+	var islandCfg state.IslandSettings
+	sh.Port.HasIsland = func() bool { return true }
+	sh.Port.IslandSettings = func() state.IslandSettings { return islandCfg }
+	sh.Port.UpdateIslandSettings = func(patch state.IslandSettingsPatch) {
+		if patch.Enabled != nil {
+			islandCfg.Enabled = *patch.Enabled
+		}
+		if patch.TriggerMode != nil {
+			islandCfg.TriggerMode = *patch.TriggerMode
+		}
+		if patch.CompactStyle != nil {
+			islandCfg.CompactStyle = *patch.CompactStyle
+		}
+		if patch.RedactDetails != nil {
+			islandCfg.RedactDetails = *patch.RedactDetails
+		}
+		if patch.AgentPolicies != nil {
+			islandCfg.AgentPolicies = *patch.AgentPolicies
+		}
+	}
 	pg := New()
-	sh.ReactiveMainView = true
-	sh.RenderMainView = func(s *shell.Shell) { pg.Render(s) }
+	sh.RenderView = func(s *state.App) { pg.Render(s) }
 	t.Cleanup(func() {
 		pg.Close()
 		sh.Close()
@@ -465,7 +483,7 @@ func TestSettingsMigrationRPCRoundTrips(t *testing.T) {
 	defer tt.Close()
 	tt.Frame()
 
-	// 1. General: locale switch sends setting.update; island trigger mode updates shell.Island.
+	// 1. General: locale switch sends setting.update; island trigger mode updates state.Island.
 	if err := tt.Click("English"); err != nil {
 		t.Fatalf("click English locale: %v", err)
 	}
@@ -481,8 +499,8 @@ func TestSettingsMigrationRPCRoundTrips(t *testing.T) {
 		t.Fatalf("click island trigger alerts: %v", err)
 	}
 	tt.Frame()
-	if sh.Island.Settings().IslandTriggerMode != "alertsOnly" {
-		t.Fatalf("expected IslandTriggerMode=alertsOnly, got %q", sh.Island.Settings().IslandTriggerMode)
+	if sh.IslandSettings().TriggerMode != "alertsOnly" {
+		t.Fatalf("expected IslandTriggerMode=alertsOnly, got %q", sh.IslandSettings().TriggerMode)
 	}
 
 	// 2. Appearance: motion off updates design.MotionDisabled.

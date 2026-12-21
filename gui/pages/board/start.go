@@ -4,14 +4,14 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
 
 // An empty page of results, a pending deletion and a new workspace are distinct.
-func (pg *Page) showBoardStart(s *shell.Shell, ex *boardExtraState) bool {
+func (pg *Page) showBoardStart(s *state.App, ex *boardExtraState) bool {
 	b := s.Bridge.Board()
 	if b == nil || b.Seq == 0 || len(b.Issues) != 0 || b.TotalIssues != 0 || b.BoardSummary.LaneCounts != (protocol.BoardLaneCounts{}) {
 		return false
@@ -21,14 +21,14 @@ func (pg *Page) showBoardStart(s *shell.Shell, ex *boardExtraState) bool {
 			return false
 		}
 	}
-	if s.ConnSig.Get() != bridge.ConnReady || ex.createOpenSig.Get() {
+	if s.Store.ConnStatus.Get() != bridge.ConnReady || ex.createOpenSig.Get() {
 		return false
 	}
 	_ = pg.Filter.Get()
 	return pg.isBoardUnfiltered(pg.DisplayConfig(), pg.PulseFilter(), pg.BoardLook())
 }
 
-func (pg *Page) renderBoardStart(s *shell.Shell, p design.Palette) {
+func (pg *Page) renderBoardStart(s *state.App, p design.Palette) {
 	win := myui.Current().Size()
 	myui.Column().Label("board-start").Style(
 		style.Grow(1), style.MinWidth(0), style.MinHeight(0), style.Align(style.Center),

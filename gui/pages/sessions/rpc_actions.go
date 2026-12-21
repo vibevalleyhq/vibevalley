@@ -7,7 +7,7 @@ import (
 	"time"
 
 	biztrajectory "vibevalley.dev/vibevalley/gui/components/trajectory"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	coretraj "vibevalley.dev/vibevalley/internal/core/trajectory"
 	"vibevalley.dev/vibevalley/internal/protocol"
@@ -18,7 +18,7 @@ const (
 	defaultRPCTimeout       = 15 * time.Second
 )
 
-func (pg *Page) ensureSessionLoaded(s *shell.Shell, sid string) {
+func (pg *Page) ensureSessionLoaded(s *state.App, sid string) {
 	if pg == nil || s == nil || s.Bridge == nil || sid == "" {
 		return
 	}
@@ -36,7 +36,7 @@ func (pg *Page) ensureSessionLoaded(s *shell.Shell, sid string) {
 	}
 }
 
-func (pg *Page) loadSessionEventsRPC(s *shell.Shell, sid string, older bool) {
+func (pg *Page) loadSessionEventsRPC(s *state.App, sid string, older bool) {
 	if pg == nil || s == nil || s.Bridge == nil || sid == "" {
 		return
 	}
@@ -70,7 +70,7 @@ func (pg *Page) loadSessionEventsRPC(s *shell.Shell, sid string, older bool) {
 		BeforeSeq:  beforeSeq,
 		RecentRuns: &recent,
 	}
-	shell.CallRPCAsync(s, "session-events-"+sid, defaultRPCTimeout, protocol.EndpointSessionEventList, req, func(page protocol.SessionEventPage, err error) {
+	state.CallRPCAsync(s, "session-events-"+sid, defaultRPCTimeout, protocol.EndpointSessionEventList, req, func(page protocol.SessionEventPage, err error) {
 		pg.mu.Lock()
 		cur := pg.EventPages[sid]
 		if cur == nil {
@@ -131,7 +131,7 @@ func mergeSessionEvents(older, newer []protocol.SessionEvent) []protocol.Session
 	return out
 }
 
-func (pg *Page) loadSessionApprovalsRPC(s *shell.Shell, sid string) {
+func (pg *Page) loadSessionApprovalsRPC(s *state.App, sid string) {
 	if pg == nil || s == nil || s.Bridge == nil || sid == "" {
 		return
 	}
@@ -145,7 +145,7 @@ func (pg *Page) loadSessionApprovalsRPC(s *shell.Shell, sid string) {
 
 	idCopy := sid
 	req := protocol.SessionApprovalListInput{Id: &idCopy}
-	shell.CallRPCAsync(s, "session-approvals-"+sid, defaultRPCTimeout, protocol.EndpointSessionApprovalList, req, func(list []protocol.SessionApproval, err error) {
+	state.CallRPCAsync(s, "session-approvals-"+sid, defaultRPCTimeout, protocol.EndpointSessionApprovalList, req, func(list []protocol.SessionApproval, err error) {
 		pg.mu.Lock()
 		pg.ApprovalsLoading[sid] = false
 		pg.ApprovalsLoaded[sid] = true
@@ -157,7 +157,7 @@ func (pg *Page) loadSessionApprovalsRPC(s *shell.Shell, sid string) {
 	})
 }
 
-func (pg *Page) resolveSessionApprovalRPC(s *shell.Shell, sid string, appr protocol.SessionApproval, approved bool) {
+func (pg *Page) resolveSessionApprovalRPC(s *state.App, sid string, appr protocol.SessionApproval, approved bool) {
 	if pg == nil || s == nil || s.Bridge == nil || sid == "" {
 		return
 	}
@@ -198,7 +198,7 @@ func (pg *Page) resolveSessionApprovalRPC(s *shell.Shell, sid string, appr proto
 	})
 }
 
-func (pg *Page) stopSessionRPC(s *shell.Shell, sid string) {
+func (pg *Page) stopSessionRPC(s *state.App, sid string) {
 	if pg == nil || s == nil || s.Bridge == nil || sid == "" {
 		return
 	}
@@ -222,7 +222,7 @@ func (pg *Page) stopSessionRPC(s *shell.Shell, sid string) {
 	})
 }
 
-func (pg *Page) compactSessionRPC(s *shell.Shell, sid string) {
+func (pg *Page) compactSessionRPC(s *state.App, sid string) {
 	if pg == nil || s == nil || s.Bridge == nil || sid == "" {
 		return
 	}
@@ -235,7 +235,7 @@ func (pg *Page) compactSessionRPC(s *shell.Shell, sid string) {
 	pg.mu.Unlock()
 	s.Bump()
 
-	shell.CallRPCAsync(s, "session-compact-"+sid, 30*time.Second, protocol.EndpointSessionCompact, protocol.SessionCompactInput{Id: sid}, func(res protocol.SessionCompactResult, err error) {
+	state.CallRPCAsync(s, "session-compact-"+sid, 30*time.Second, protocol.EndpointSessionCompact, protocol.SessionCompactInput{Id: sid}, func(res protocol.SessionCompactResult, err error) {
 		pg.mu.Lock()
 		delete(pg.CompactBusy, sid)
 		if err == nil {
@@ -250,7 +250,7 @@ func (pg *Page) compactSessionRPC(s *shell.Shell, sid string) {
 	})
 }
 
-func (pg *Page) rerunSessionRPC(s *shell.Shell, sid string, target biztrajectory.RerunTarget, label, note string) {
+func (pg *Page) rerunSessionRPC(s *state.App, sid string, target biztrajectory.RerunTarget, label, note string) {
 	if pg == nil || s == nil || s.Bridge == nil || sid == "" {
 		return
 	}
@@ -291,7 +291,7 @@ func (pg *Page) rerunSessionRPC(s *shell.Shell, sid string, target biztrajectory
 	})
 }
 
-func (pg *Page) markWrongSessionRPC(s *shell.Shell, sid string, req protocol.SessionEvalRequest) {
+func (pg *Page) markWrongSessionRPC(s *state.App, sid string, req protocol.SessionEvalRequest) {
 	if pg == nil || s == nil || s.Bridge == nil || sid == "" {
 		return
 	}
@@ -319,7 +319,7 @@ func (pg *Page) markWrongSessionRPC(s *shell.Shell, sid string, req protocol.Ses
 	})
 }
 
-func (pg *Page) loadChildTranscriptRPC(s *shell.Shell, sid, threadID string) {
+func (pg *Page) loadChildTranscriptRPC(s *state.App, sid, threadID string) {
 	if pg == nil || s == nil || s.Bridge == nil || sid == "" || threadID == "" {
 		return
 	}
@@ -339,7 +339,7 @@ func (pg *Page) loadChildTranscriptRPC(s *shell.Shell, sid, threadID string) {
 		Id:             sid,
 		ConversationId: threadID,
 	}
-	shell.CallRPCAsync(s, "session-child-"+threadID, defaultRPCTimeout, protocol.EndpointSessionChildTranscript, req, func(tr protocol.SessionChildTranscript, err error) {
+	state.CallRPCAsync(s, "session-child-"+threadID, defaultRPCTimeout, protocol.EndpointSessionChildTranscript, req, func(tr protocol.SessionChildTranscript, err error) {
 		pg.mu.Lock()
 		cur := pg.ChildTranscripts[key]
 		if cur == nil {

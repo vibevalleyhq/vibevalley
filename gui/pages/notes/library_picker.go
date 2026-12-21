@@ -9,18 +9,18 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
 
-func (st *Page) renderLibraryPicker(p design.Palette, s *shell.Shell, id string, cover bool) {
+func (st *Page) renderLibraryPicker(p design.Palette, s *state.App, id string, cover bool) {
 	open := myui.NewSignal(false)
 	trigger := design.ActionButton(locales.NotesChooseAsset(), design.ButtonSecondary, p).Label("notes-library-picker").OnClick(func() { open.Set(!open.Peek()) })
 	design.Popover(trigger, open, design.PopoverOptions{Width: 312}, func() {
 		items := myui.NewSignal[*[]protocol.LibraryItem](nil)
 		failed := myui.NewSignal(false)
-		shell.CallRPCAsync(s, "notes-library-assets", 10*time.Second, protocol.EndpointLibraryItemList, protocol.LibraryListRequest{}, func(files []protocol.LibraryItem, err error) {
+		state.CallRPCAsync(s, "notes-library-assets", 10*time.Second, protocol.EndpointLibraryItemList, protocol.LibraryListRequest{}, func(files []protocol.LibraryItem, err error) {
 			if err != nil {
 				failed.Set(true)
 				return
@@ -85,7 +85,7 @@ func renderRevisionChanges(p design.Palette, current, target string) {
 }
 
 // Note assets and native attachments share a SHA-256 digest. Only resolve referenced images.
-func (st *Page) resolveNoteImages(s *shell.Shell, id string) {
+func (st *Page) resolveNoteImages(s *state.App, id string) {
 	st.mu.Lock()
 	wanted := make(map[string]bool)
 	if strings.HasPrefix(st.CoverCustom, "asset/") {
@@ -101,7 +101,7 @@ func (st *Page) resolveNoteImages(s *shell.Shell, id string) {
 		return
 	}
 	ctx := context.Background()
-	list, err := shell.CallRPC[protocol.NoteFileListResult](ctx, s, protocol.EndpointNoteFileList, protocol.NoteFileListRequest{ID: id, Prefix: new("asset/")})
+	list, err := state.CallRPC[protocol.NoteFileListResult](ctx, s, protocol.EndpointNoteFileList, protocol.NoteFileListRequest{ID: id, Prefix: new("asset/")})
 	if err != nil {
 		return
 	}
@@ -109,7 +109,7 @@ func (st *Page) resolveNoteImages(s *shell.Shell, id string) {
 		if !wanted[f.Path] || f.Hash == "" {
 			continue
 		}
-		af, err := shell.CallRPC[protocol.AttachmentFile](ctx, s, protocol.NativeEndpointAttachmentFile, protocol.AttachmentFileInput{Id: f.Hash})
+		af, err := state.CallRPC[protocol.AttachmentFile](ctx, s, protocol.NativeEndpointAttachmentFile, protocol.AttachmentFileInput{Id: f.Hash})
 		if err != nil || af.Path == "" {
 			continue
 		}

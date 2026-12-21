@@ -9,7 +9,7 @@ import (
 
 	"vibevalley.dev/vibevalley/gui/components/chat"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 	"vibevalley.dev/vibevalley/pkg/sessionmodel"
@@ -161,14 +161,14 @@ func (pg *Page) markSessionEventsLoadedLocked(sessionID string) bool {
 	return firstLoad
 }
 
-func (pg *Page) loadSessionEventsRPC(s *shell.Shell, sessionID string) bool {
+func (pg *Page) loadSessionEventsRPC(s *state.App, sessionID string) bool {
 	if s == nil || s.Bridge == nil || sessionID == "" {
 		return false
 	}
 	ctx, cancel := rpcTimeoutCtx()
 	defer cancel()
 	limit := int64(500)
-	page, err := shell.CallRPC[protocol.SessionEventPage](ctx, s, protocol.EndpointSessionEventList, protocol.SessionEventListInput{
+	page, err := state.CallRPC[protocol.SessionEventPage](ctx, s, protocol.EndpointSessionEventList, protocol.SessionEventListInput{
 		Id:    sessionID,
 		Limit: &limit,
 	})
@@ -201,7 +201,7 @@ func (pg *Page) isSessionLoadingEarlier(sessionID string) bool {
 	return v
 }
 
-func (pg *Page) loadEarlierSessionEventsAsync(s *shell.Shell, sessionID string) {
+func (pg *Page) loadEarlierSessionEventsAsync(s *state.App, sessionID string) {
 	if pg == nil || s == nil || s.Bridge == nil || sessionID == "" {
 		return
 	}
@@ -228,13 +228,13 @@ func (pg *Page) loadEarlierSessionEventsAsync(s *shell.Shell, sessionID string) 
 	})
 }
 
-func (pg *Page) loadEarlierSessionEventsRPC(s *shell.Shell, sessionID string) {
+func (pg *Page) loadEarlierSessionEventsRPC(s *state.App, sessionID string) {
 	if pg.fetchEarlierSessionEventsLocked(s, sessionID) {
 		pg.bump(s)
 	}
 }
 
-func (pg *Page) fetchEarlierSessionEventsLocked(s *shell.Shell, sessionID string) bool {
+func (pg *Page) fetchEarlierSessionEventsLocked(s *state.App, sessionID string) bool {
 	if s == nil || s.Bridge == nil || sessionID == "" {
 		return false
 	}
@@ -255,7 +255,7 @@ func (pg *Page) fetchEarlierSessionEventsLocked(s *shell.Shell, sessionID string
 	ctx, cancel := rpcTimeoutCtx()
 	defer cancel()
 	limit := int64(500)
-	page, err := shell.CallRPC[protocol.SessionEventPage](ctx, s, protocol.EndpointSessionEventList, protocol.SessionEventListInput{
+	page, err := state.CallRPC[protocol.SessionEventPage](ctx, s, protocol.EndpointSessionEventList, protocol.SessionEventListInput{
 		Id:        sessionID,
 		BeforeSeq: &oldest,
 		Limit:     &limit,

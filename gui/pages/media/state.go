@@ -11,7 +11,7 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
@@ -76,7 +76,7 @@ func New() *Page {
 	}
 }
 
-func (pg *Page) bump(s *shell.Shell) {
+func (pg *Page) bump(s *state.App) {
 	if pg.rev != nil {
 		pg.rev.Set(pg.rev.Peek() + 1)
 	}
@@ -228,7 +228,7 @@ func flattenJob(job protocol.MediaJob) (jobViewRow, bool) {
 	}
 }
 
-func (pg *Page) snapshotRows(s *shell.Shell) (ViewMode, []jobViewRow, *jobViewRow) {
+func (pg *Page) snapshotRows(s *state.App) (ViewMode, []jobViewRow, *jobViewRow) {
 	ops := s.Bridge.Ops()
 	var rawJobs []protocol.MediaJob
 	if ops.Media != nil {

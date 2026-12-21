@@ -113,13 +113,13 @@ type VoicePanelProps struct {
 	GreetingDraft    *myui.Signal[string]
 	ActionModelDraft *myui.Signal[string]
 	Defaults         protocol.VoiceSettings
-	Dirty         bool
-	Busy          bool
-	Error         string
-	Notice        string
-	OnSave        func()
-	OnUndo        func()
-	OnReset       func() // optional: called after the drafts were reset to Defaults
+	Dirty            bool
+	Busy             bool
+	Error            string
+	Notice           string
+	OnSave           func()
+	OnUndo           func()
+	OnReset          func() // optional: called after the drafts were reset to Defaults
 }
 
 // DefaultVoiceFeatures lists the readiness features shown on the Voice page.

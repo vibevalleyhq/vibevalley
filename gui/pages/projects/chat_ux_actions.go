@@ -10,15 +10,15 @@ import (
 	"vibevalley.dev/vibevalley/gui/components/chat"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
 
-func renderChatContextTelemetryDock(p design.Palette, s *shell.Shell, pg *Page) {
+func renderChatContextTelemetryDock(p design.Palette, s *state.App, pg *Page) {
 	myui.Dynamic(func() {
 		if s != nil {
-			shell.TrackSeqSig(s.SessionsSeq)
+			state.TrackSeqSig(s.Store.SessionSeq)
 		}
 		if pg.domains != nil && pg.domains.FeedRev != nil {
 			_ = pg.domains.FeedRev.Get()
@@ -38,7 +38,7 @@ func renderChatContextTelemetryDock(p design.Palette, s *shell.Shell, pg *Page) 
 	})
 }
 
-func (pg *Page) respondPermissionOptimistic(s *shell.Shell, sessionID string, req protocol.SessionPermissionRequest, decision protocol.SessionPermissionDecision, reason string) bool {
+func (pg *Page) respondPermissionOptimistic(s *state.App, sessionID string, req protocol.SessionPermissionRequest, decision protocol.SessionPermissionDecision, reason string) bool {
 	recordOptimisticPermission(pg, sessionID, req, decision)
 	ok := pg.respondPermissionRPC(s, sessionID, req.RequestId, decision, reason)
 	if !ok {
@@ -48,7 +48,7 @@ func (pg *Page) respondPermissionOptimistic(s *shell.Shell, sessionID string, re
 	return ok
 }
 
-func attachChatSelectionCapture(el myui.Element, s *shell.Shell, pg *Page, opts ChatFeedOptions, ev protocol.SessionEvent) {
+func attachChatSelectionCapture(el myui.Element, s *state.App, pg *Page, opts ChatFeedOptions, ev protocol.SessionEvent) {
 	el.OnPointer(func(pev myui.PointerEvent) {
 		if pev.Kind != myui.PointerRelease {
 			return
@@ -76,7 +76,7 @@ func attachChatSelectionCapture(el myui.Element, s *shell.Shell, pg *Page, opts 
 	})
 }
 
-func renderChatSelectionToolbar(p design.Palette, s *shell.Shell, pg *Page) {
+func renderChatSelectionToolbar(p design.Palette, s *state.App, pg *Page) {
 	ux := chatUXFor(pg)
 	ux.mu.Lock()
 	sel := ux.selectionText
@@ -147,7 +147,7 @@ func rateLimitCountdown(pg *Page, key retryKey, secs int) *myui.Signal[int] {
 	return sig
 }
 
-func renderEnhancedChatErrorBanner(p design.Palette, s *shell.Shell, pg *Page, repo *RepoEntry, sessionID string, ev protocol.SessionEvent, lastUserEv *protocol.SessionEvent) {
+func renderEnhancedChatErrorBanner(p design.Palette, s *state.App, pg *Page, repo *RepoEntry, sessionID string, ev protocol.SessionEvent, lastUserEv *protocol.SessionEvent) {
 	zh := s != nil && s.Locale == protocol.LocaleZh
 	kind := chat.ClassifyError(ev.Text)
 	var cooldown *myui.Signal[int]
@@ -202,7 +202,7 @@ func renderEnhancedChatErrorBanner(p design.Palette, s *shell.Shell, pg *Page, r
 		Zh:            zh,
 		OnOpenSettings: func() {
 			if s != nil {
-				s.Navigate(string(shell.RouteSettings))
+				s.Navigate(string(state.RouteSettings))
 			}
 		},
 		OnRetry: onRetry,

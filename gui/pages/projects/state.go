@@ -17,7 +17,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/host/workspace"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
@@ -172,11 +172,11 @@ type Page struct {
 
 	// Cross-page callbacks wired by Workbench (never import sibling gui/pages/*).
 	OnSelectSession        func(sessionID string)
-	OnOpenShareCard        func(s *shell.Shell, req ShareCardRequest)
-	OnOpenImageLightbox    func(s *shell.Shell, filePath, title string)
-	OnOpenMarkdownLink     func(s *shell.Shell, url string)
-	HasConfiguredProvider  func(s *shell.Shell) bool
-	RenderNoProviderBanner func(s *shell.Shell, p design.Palette)
+	OnOpenShareCard        func(s *state.App, req ShareCardRequest)
+	OnOpenImageLightbox    func(s *state.App, filePath, title string)
+	OnOpenMarkdownLink     func(s *state.App, url string)
+	HasConfiguredProvider  func(s *state.App) bool
+	RenderNoProviderBanner func(s *state.App, p design.Palette)
 
 	rev                   *myui.Signal[uint64]
 	domains               *DomainSignals
@@ -222,7 +222,7 @@ type Page struct {
 	SelectedFileContent                                                                         string
 	SelectedFileLang                                                                            string
 	SelectedFileError                                                                           string
-	PTYs                                                                                        map[string]*shell.PTYHandle
+	PTYs                                                                                        map[string]*workspace.PTYHandle
 	PTYSpawning                                                                                 map[string]bool
 	CommitNotice                                                                                string
 	PRNotice                                                                                    string
@@ -311,7 +311,7 @@ type Page struct {
 	ux                                                                                          projectsUXState
 	chatUX                                                                                      *chatUXState
 	repoSvc                                                                                     *workspace.RepoWatchService[repoDiskSnapshot]
-	repoSvcShell                                                                                *shell.Shell
+	repoSvcShell                                                                                *state.App
 }
 
 // rightHubNeedsDiskLocked reports whether the right-hand workspace hub is currently
@@ -367,7 +367,7 @@ func New() *Page {
 		NextTabSeq:            1,
 
 		DiffMode:              design.DiffUnified,
-		PTYs:                  make(map[string]*shell.PTYHandle),
+		PTYs:                  make(map[string]*workspace.PTYHandle),
 		PTYSpawning:           make(map[string]bool),
 		ActiveRuntime:         "antigravity",
 		ActiveModel:           "",
@@ -413,7 +413,7 @@ func New() *Page {
 
 // ── Internal Core Helpers ────────────────────────────────────────────────────
 
-func (pg *Page) bump(s *shell.Shell) {
+func (pg *Page) bump(s *state.App) {
 	pg.bumpDomains(s, DomainAll)
 }
 
@@ -515,7 +515,7 @@ func (pg *Page) ensureTasksLocked() *kitcore.TaskGroup {
 
 // wakeFromBackground safely triggers a projects UI rebuild from any non-UI goroutine
 // without mutating MyGo reactive signals off the UI thread.
-func (pg *Page) wakeFromBackground(s *shell.Shell) {
+func (pg *Page) wakeFromBackground(s *state.App) {
 	pg.wakeDomainsFromBackground(s, DomainAll)
 }
 
@@ -523,13 +523,13 @@ func rpcTimeoutCtx() (context.Context, context.CancelFunc) {
 	return context.WithTimeout(context.Background(), 2*time.Second)
 }
 
-func (pg *Page) ensurePTYLocked(s *shell.Shell, termID, cwd string, pal design.TerminalPalette) *shell.PTYHandle {
+func (pg *Page) ensurePTYLocked(s *state.App, termID, cwd string, pal design.TerminalPalette) *workspace.PTYHandle {
 	if h, ok := pg.PTYs[termID]; ok && h != nil {
 		h.SetTheme(pal)
 		return h
 	}
 	if !platform.IsAppRunning() {
-		h, _ := shell.SpawnTerminal(cwd, pal, func() {
+		h, _ := workspace.SpawnTerminal(cwd, pal, func() {
 			if s != nil {
 				s.WakeFromBackground()
 			}
@@ -546,7 +546,7 @@ func (pg *Page) ensurePTYLocked(s *shell.Shell, termID, cwd string, pal design.T
 	pg.PTYSpawning[termID] = true
 	tg := pg.ensureTasksLocked()
 	tg.Go("projects-pty-"+termID, func(_ context.Context) {
-		h, _ := shell.SpawnTerminal(cwd, pal, func() {
+		h, _ := workspace.SpawnTerminal(cwd, pal, func() {
 			if s != nil {
 				s.WakeFromBackground()
 			}

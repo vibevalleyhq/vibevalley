@@ -13,12 +13,12 @@ import (
 	"vibevalley.dev/vibevalley/gui/components/rich"
 	biztrajectory "vibevalley.dev/vibevalley/gui/components/trajectory"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
 
-func (pg *Page) activeSessionForIssue(s *shell.Shell, issueID protocol.IssueId) *protocol.SessionView {
+func (pg *Page) activeSessionForIssue(s *state.App, issueID protocol.IssueId) *protocol.SessionView {
 	if s == nil || s.Bridge == nil {
 		return nil
 	}
@@ -51,7 +51,7 @@ func hasDeliveryRecord(d *protocol.DeliveryEvidence) bool {
 	return d != nil && (d.Check != nil || len(d.Reviews) > 0 || d.MergedCommit != nil && *d.MergedCommit != "")
 }
 
-func stageToneAndCopy(s *shell.Shell, iss protocol.Issue) (tone, head, line string) {
+func stageToneAndCopy(s *state.App, iss protocol.Issue) (tone, head, line string) {
 	switch iss.Stage.State {
 	case protocol.IssueStageKindAsking:
 		return "wheat", locales.MobileAwaitingReply(), uxText(s, "回复后助手将继续处理工单。", "Reply below so the agent can keep going.")
@@ -90,7 +90,7 @@ func stageToneAndCopy(s *shell.Shell, iss protocol.Issue) (tone, head, line stri
 }
 
 func (pg *Page) renderActiveLiveAndStage(
-	s *shell.Shell,
+	s *state.App,
 	p design.Palette,
 	ex *boardExtraState,
 	iss protocol.Issue,
@@ -262,7 +262,7 @@ func (pg *Page) renderActiveLiveAndStage(
 }
 
 func (pg *Page) renderActiveMadeAndActivity(
-	s *shell.Shell,
+	s *state.App,
 	p design.Palette,
 	ex *boardExtraState,
 	board *protocol.BoardSlice,
@@ -302,7 +302,7 @@ func (pg *Page) renderActiveMadeAndActivity(
 					pg.copyBoardText(s, text)
 				},
 				OnOpenNote: func(noteID string) {
-					s.OpenTarget(shell.RouteNotes, noteID)
+					s.OpenTarget(state.RouteNotes, noteID)
 				},
 				OnOpenLightbox: func(images []bizboard.DeliveryImage, idx int) {
 					if idx >= 0 && idx < len(images) {
@@ -407,7 +407,7 @@ func (pg *Page) renderActiveMadeAndActivity(
 		},
 		OnNotePress: func(ev rich.VvNotePressEvent) {
 			if ev.ID != "" {
-				s.OpenTarget(shell.RouteNotes, ev.ID)
+				s.OpenTarget(state.RouteNotes, ev.ID)
 			}
 		},
 		OnIssuePress: func(ev rich.VvIssuePressEvent) {
@@ -455,7 +455,7 @@ func (pg *Page) renderActiveMadeAndActivity(
 	})
 }
 
-func (pg *Page) renderSubIssuesInlineSection(s *shell.Shell, p design.Palette, board *protocol.BoardSlice, iss protocol.Issue) {
+func (pg *Page) renderSubIssuesInlineSection(s *state.App, p design.Palette, board *protocol.BoardSlice, iss protocol.Issue) {
 	if board == nil {
 		return
 	}
@@ -494,7 +494,7 @@ func (pg *Page) renderSubIssuesInlineSection(s *shell.Shell, p design.Palette, b
 }
 
 func (pg *Page) renderInlineRunSteps(
-	s *shell.Shell,
+	s *state.App,
 	p design.Palette,
 	ex *boardExtraState,
 	sessionID, runID string,
@@ -519,7 +519,7 @@ func (pg *Page) renderInlineRunSteps(
 }
 
 // LoadRunEvents fetches session events for a specific run via EndpointSessionEventList.
-func (pg *Page) LoadRunEvents(s *shell.Shell, sessionID, runID string) {
+func (pg *Page) LoadRunEvents(s *state.App, sessionID, runID string) {
 	if s == nil || s.Bridge == nil || sessionID == "" {
 		return
 	}
@@ -528,7 +528,7 @@ func (pg *Page) LoadRunEvents(s *shell.Shell, sessionID, runID string) {
 		r := runID
 		runPtr = &r
 	}
-	page, err := shell.CallRPC[protocol.SessionEventPage](context.Background(), s, protocol.EndpointSessionEventList, protocol.SessionEventListInput{
+	page, err := state.CallRPC[protocol.SessionEventPage](context.Background(), s, protocol.EndpointSessionEventList, protocol.SessionEventListInput{
 		Id:  sessionID,
 		Run: runPtr,
 	})
@@ -542,7 +542,7 @@ func (pg *Page) LoadRunEvents(s *shell.Shell, sessionID, runID string) {
 	ex.bumpModalMeta(s)
 }
 
-func (pg *Page) collectMentionActors(s *shell.Shell, board *protocol.BoardSlice) (map[string]string, []bizboard.UnifiedMentionAgent) {
+func (pg *Page) collectMentionActors(s *state.App, board *protocol.BoardSlice) (map[string]string, []bizboard.UnifiedMentionAgent) {
 	names := make(map[string]string)
 	var agents []bizboard.UnifiedMentionAgent
 	seen := make(map[string]bool)
@@ -576,7 +576,7 @@ func (pg *Page) collectMentionActors(s *shell.Shell, board *protocol.BoardSlice)
 }
 
 // HandleIssueStageAct executes a stage action button from LiveHeroBanner or IssueAskCard.
-func (pg *Page) HandleIssueStageAct(s *shell.Shell, iss protocol.Issue, act protocol.IssueAct) {
+func (pg *Page) HandleIssueStageAct(s *state.App, iss protocol.Issue, act protocol.IssueAct) {
 	ex := pg.ensureExtra()
 	switch act {
 	case protocol.IssueActTell:
@@ -617,7 +617,7 @@ func (pg *Page) HandleIssueStageAct(s *shell.Shell, iss protocol.Issue, act prot
 }
 
 // SubmitIssueStageSay dispatches answer/tell/reject/reopen text to the appropriate backend RPC.
-func (pg *Page) SubmitIssueStageSay(s *shell.Shell, iss protocol.Issue, act protocol.IssueAct, words string) {
+func (pg *Page) SubmitIssueStageSay(s *state.App, iss protocol.Issue, act protocol.IssueAct, words string) {
 	if s == nil || s.Bridge == nil {
 		return
 	}
@@ -683,7 +683,7 @@ func (pg *Page) SubmitIssueStageSay(s *shell.Shell, iss protocol.Issue, act prot
 	ex.bumpModalMeta(s)
 }
 
-func (pg *Page) stopIssueSession(s *shell.Shell, iss protocol.Issue) {
+func (pg *Page) stopIssueSession(s *state.App, iss protocol.Issue) {
 	if s == nil || s.Bridge == nil {
 		return
 	}
@@ -700,7 +700,7 @@ func (pg *Page) stopIssueSession(s *shell.Shell, iss protocol.Issue) {
 	pg.ensureExtra().bumpAll(s)
 }
 
-func (pg *Page) retryPendingWord(s *shell.Shell, iss protocol.Issue, key string) {
+func (pg *Page) retryPendingWord(s *state.App, iss protocol.Issue, key string) {
 	ex := pg.ensureExtra()
 	var text string
 	pg.extraMu.Lock()
@@ -718,7 +718,7 @@ func (pg *Page) retryPendingWord(s *shell.Shell, iss protocol.Issue, key string)
 	}
 }
 
-func (pg *Page) removePendingWord(s *shell.Shell, key string) {
+func (pg *Page) removePendingWord(s *state.App, key string) {
 	ex := pg.ensureExtra()
 	pg.extraMu.Lock()
 	ps := ensureBoardParityLocked(ex)
@@ -737,7 +737,7 @@ func filterPendingWords(words []bizboard.PendingWord, removeKey string) []bizboa
 	return out
 }
 
-func (pg *Page) copyBoardText(s *shell.Shell, text string) {
+func (pg *Page) copyBoardText(s *state.App, text string) {
 	if text == "" {
 		return
 	}

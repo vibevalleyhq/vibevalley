@@ -8,7 +8,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/components/rich"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/engine"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/game"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
@@ -40,7 +40,7 @@ func shortLabel(text string) string {
 	return text
 }
 
-func (pg *Page) sceneReadout(s *shell.Shell, p design.Palette, frame *protocol.FarmFrame, board *protocol.BoardSlice, focus, selected string, preset engine.CameraPreset, hint *myui.Signal[string]) {
+func (pg *Page) sceneReadout(s *state.App, p design.Palette, frame *protocol.FarmFrame, board *protocol.BoardSlice, focus, selected string, preset engine.CameraPreset, hint *myui.Signal[string]) {
 	view := &frame.View
 	myui.Column().Style(style.Gap(6), style.Align(style.Start)).Children(func() {
 		myui.Dynamic(func() {
@@ -79,7 +79,7 @@ func (pg *Page) sceneReadout(s *shell.Shell, p design.Palette, frame *protocol.F
 			if bed, ok := view.Plots[w.IssueId]; ok {
 				label += fmt.Sprintf(" · #%d", bed.Number)
 			}
-			farmIssueCalloutChip(p, p.Water, label, func() { s.OpenTarget(shell.RouteSessions, w.SessionId) })
+			farmIssueCalloutChip(p, p.Water, label, func() { s.OpenTarget(state.RouteSessions, w.SessionId) })
 		}
 		if board != nil {
 			count := 0
@@ -92,7 +92,7 @@ func (pg *Page) sceneReadout(s *shell.Shell, p design.Palette, frame *protocol.F
 					continue
 				}
 				label := fmt.Sprintf("#%d %s", issue.Number, shortLabel(issue.Title))
-				farmIssueCalloutChip(p, farmColor(issue.Stage.State, p), label, func() { s.OpenTarget(shell.RouteBoard, issue.Id) })
+				farmIssueCalloutChip(p, farmColor(issue.Stage.State, p), label, func() { s.OpenTarget(state.RouteBoard, issue.Id) })
 				count++
 				if count == 2 {
 					break
@@ -109,7 +109,7 @@ func (pg *Page) sceneReadout(s *shell.Shell, p design.Palette, frame *protocol.F
 		}
 		counts := locales.FarmSceneCounts(issues, fmt.Sprint(len(view.Workers)))
 		myui.Row().Style(style.Align(style.Center), style.Gap(6), style.Wrap(true)).Children(func() {
-			farmIssueCalloutChip(p, p.Leaf, counts, func() { s.NavigateFrom(string(shell.RouteBoard)) })
+			farmIssueCalloutChip(p, p.Leaf, counts, func() { s.NavigateFrom(string(state.RouteBoard)) })
 			if board == nil {
 				return
 			}

@@ -7,9 +7,8 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	hostproto "vibevalley.dev/vibevalley/internal/protocol/host"
 )
 
 func (pg *Page) ensureInstalledFontsLoaded() []string {
@@ -28,7 +27,7 @@ func (pg *Page) ensureInstalledFontsLoaded() []string {
 	return mono
 }
 
-func (pg *Page) renderAppearanceSettingsPanel(s *shell.Shell, p design.Palette) {
+func (pg *Page) renderAppearanceSettingsPanel(s *state.App, p design.Palette) {
 	fonts := pg.ensureInstalledFontsLoaded()
 	ex := pg.extra
 	uiScale := int(myui.Untrack(myui.Current().Zoom)*100 + 0.5)
@@ -73,7 +72,7 @@ func (pg *Page) renderAppearanceSettingsPanel(s *shell.Shell, p design.Palette) 
 	})
 }
 
-func (pg *Page) ensureAgentsLoaded(s *shell.Shell) {
+func (pg *Page) ensureAgentsLoaded(s *state.App) {
 	if s == nil || s.Bridge == nil {
 		return
 	}
@@ -109,76 +108,75 @@ func (pg *Page) ensureAgentsLoaded(s *shell.Shell) {
 	})
 }
 
-func (pg *Page) syncFromIsland(s *shell.Shell) {
+func (pg *Page) syncFromIsland(s *state.App) {
 	ex := pg.extra
-	if ex.islandSynced || s == nil || s.Island == nil {
+	if ex.islandSynced || s == nil || !s.HasIsland() {
 		return
 	}
 	ex.islandSynced = true
-	cur := s.Island.Settings()
-	switch cur.IslandTriggerMode {
-	case hostproto.HostIslandTriggerModeAlways:
+	cur := s.IslandSettings()
+	switch cur.TriggerMode {
+	case "always":
 		ex.islandTriggerMode = "always"
-	case hostproto.HostIslandTriggerModeAlertsOnly:
+	case "alertsOnly":
 		ex.islandTriggerMode = "alerts"
 	default:
 		ex.islandTriggerMode = "active"
 	}
-	switch cur.IslandCompactStyle {
-	case hostproto.HostIslandCompactStyleCountDots:
+	switch cur.CompactStyle {
+	case "countDots":
 		ex.islandCompactStyle = "compact"
-	case hostproto.HostIslandCompactStyleMinimalBar:
+	case "minimalBar":
 		ex.islandCompactStyle = "minimal"
 	default:
 		ex.islandCompactStyle = "full"
 	}
-	for id, pol := range cur.IslandAgentPolicies {
-		p := IslandAgentPolicy{Visibility: "normal", RingTone: "auto", ShowRuntimeBadge: true}
-		if pol.Visibility != nil {
-			p.Visibility = string(*pol.Visibility)
+	for id, pol := range cur.AgentPolicies {
+		p := IslandAgentPolicy{
+			Visibility:       pol.Visibility,
+			RingTone:         pol.RingTone,
+			ShowRuntimeBadge: pol.ShowRuntimeBadge,
 		}
-		if pol.RingTone != nil {
-			p.RingTone = *pol.RingTone
+		if p.Visibility == "" {
+			p.Visibility = "normal"
 		}
-		if pol.ShowRuntimeBadge != nil {
-			p.ShowRuntimeBadge = *pol.ShowRuntimeBadge
+		if p.RingTone == "" {
+			p.RingTone = "auto"
 		}
 		ex.islandAgentPolicies[id] = p
 	}
-	ex.islandEnabled.Set(cur.IslandEnabled)
-	ex.islandHidePaths.Set(cur.IslandRedactDetails)
+	ex.islandEnabled.Set(cur.Enabled)
+	ex.islandHidePaths.Set(cur.RedactDetails)
 }
 
-func (pg *Page) pushIslandPatch(s *shell.Shell, patch hostproto.HostIslandPayload) {
-	if s == nil || s.Island == nil {
+func (pg *Page) pushIslandPatch(s *state.App, patch state.IslandSettingsPatch) {
+	if s == nil || !s.HasIsland() {
 		return
 	}
-	s.Island.UpdateSettings(&patch)
+	s.UpdateIslandSettings(patch)
 	s.SyncIsland()
 }
 
-func (pg *Page) pushIslandAgentPolicies(s *shell.Shell) {
-	if s == nil || s.Island == nil {
+func (pg *Page) pushIslandAgentPolicies(s *state.App) {
+	if s == nil || !s.HasIsland() {
 		return
 	}
-	out := make(map[string]hostproto.HostIslandAgentPolicy, len(pg.extra.islandAgentPolicies))
+	out := make(map[string]state.IslandAgentPolicy, len(pg.extra.islandAgentPolicies))
 	for id, pol := range pg.extra.islandAgentPolicies {
-		vis := hostproto.HostIslandAgentVisibility(pol.Visibility)
+		vis := pol.Visibility
 		if vis == "" {
-			vis = hostproto.HostIslandAgentVisibilityNormal
+			vis = "normal"
 		}
-		tone := pol.RingTone
-		badge := pol.ShowRuntimeBadge
-		out[id] = hostproto.HostIslandAgentPolicy{
-			Visibility:       &vis,
-			RingTone:         &tone,
-			ShowRuntimeBadge: &badge,
+		out[id] = state.IslandAgentPolicy{
+			Visibility:       vis,
+			RingTone:         pol.RingTone,
+			ShowRuntimeBadge: pol.ShowRuntimeBadge,
 		}
 	}
-	pg.pushIslandPatch(s, hostproto.HostIslandPayload{AgentPolicies: &out})
+	pg.pushIslandPatch(s, state.IslandSettingsPatch{AgentPolicies: &out})
 }
 
-func (pg *Page) renderGeneralSettingsPanel(s *shell.Shell, p design.Palette) {
+func (pg *Page) renderGeneralSettingsPanel(s *state.App, p design.Palette) {
 	ex := pg.extra
 	activeLang := "zh"
 	if s.Locale == protocol.LocaleEn {
@@ -212,7 +210,7 @@ func (pg *Page) renderGeneralSettingsPanel(s *shell.Shell, p design.Palette) {
 		})
 }
 
-func (pg *Page) buildIslandPanelProps(s *shell.Shell, omitAgents bool) IslandPanelProps {
+func (pg *Page) buildIslandPanelProps(s *state.App, omitAgents bool) IslandPanelProps {
 	ex := pg.extra
 	pg.syncFromIsland(s)
 	agents := append([]IslandAgent(nil), ex.islandAgents...)
@@ -230,26 +228,26 @@ func (pg *Page) buildIslandPanelProps(s *shell.Shell, omitAgents bool) IslandPan
 		AgentPolicies:      policies,
 		OnSelectTriggerMode: func(id string) {
 			ex.islandTriggerMode = id
-			mode := hostproto.HostIslandTriggerModeActiveOrWaiting
+			mode := "activeOrWaiting"
 			switch id {
 			case "always":
-				mode = hostproto.HostIslandTriggerModeAlways
+				mode = "always"
 			case "alerts":
-				mode = hostproto.HostIslandTriggerModeAlertsOnly
+				mode = "alertsOnly"
 			}
-			pg.pushIslandPatch(s, hostproto.HostIslandPayload{TriggerMode: &mode})
+			pg.pushIslandPatch(s, state.IslandSettingsPatch{TriggerMode: &mode})
 			pg.flashAutosave(s, "")
 		},
 		OnSelectCompactStyle: func(id string) {
 			ex.islandCompactStyle = id
-			st := hostproto.HostIslandCompactStyleAvatarsAndAction
+			st := "avatarsAndAction"
 			switch id {
 			case "compact":
-				st = hostproto.HostIslandCompactStyleCountDots
+				st = "countDots"
 			case "minimal":
-				st = hostproto.HostIslandCompactStyleMinimalBar
+				st = "minimalBar"
 			}
-			pg.pushIslandPatch(s, hostproto.HostIslandPayload{CompactStyle: &st})
+			pg.pushIslandPatch(s, state.IslandSettingsPatch{CompactStyle: &st})
 			pg.flashAutosave(s, "")
 		},
 		OnAgentVis: func(agentID, vis string) {
@@ -276,10 +274,10 @@ func (pg *Page) buildIslandPanelProps(s *shell.Shell, omitAgents bool) IslandPan
 	}
 }
 
-func (pg *Page) renderIslandSettingsPanel(s *shell.Shell, p design.Palette) {
+func (pg *Page) renderIslandSettingsPanel(s *state.App, p design.Palette) {
 	IslandPanel(p, pg.buildIslandPanelProps(s, true))
 }
 
-func (pg *Page) renderIslandAgentsSettingsPanel(s *shell.Shell, p design.Palette) {
+func (pg *Page) renderIslandAgentsSettingsPanel(s *state.App, p design.Palette) {
 	IslandAgentsPanel(p, pg.buildIslandPanelProps(s, false))
 }

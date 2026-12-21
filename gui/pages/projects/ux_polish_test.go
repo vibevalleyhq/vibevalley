@@ -8,11 +8,11 @@ import (
 
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
-func newUXTestShellAndPage(t *testing.T) (*shell.Shell, *Page) {
+func newUXTestShellAndPage(t *testing.T) (*state.App, *Page) {
 	t.Helper()
 	pg, s, _ := newSeededProjectsHarness(t)
 	s.Locale = protocol.LocaleZh

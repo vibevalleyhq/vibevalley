@@ -13,8 +13,6 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/assets"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
@@ -377,7 +375,7 @@ func (pg *Page) ensureTasks() *kitcore.TaskGroup {
 // the MyGo UI main thread via s.UpdateOnMain so signals and UI state are never written off-thread.
 // In headless test mode it executes synchronously for deterministic tester frames.
 func (pg *Page) callRPC[Req, Resp any](
-	s *shell.Shell,
+	s *state.App,
 	name string,
 	timeout time.Duration,
 	op protocol.Descriptor[Req, Resp],
@@ -390,7 +388,7 @@ func (pg *Page) callRPC[Req, Resp any](
 	if timeout <= 0 {
 		timeout = 10 * time.Second
 	}
-	if !platform.IsAppRunning() || s.Host == nil || s.Host.MainWindow() == nil {
+	if !s.IsAppRunning() || !s.HasLiveWindow() {
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		resp, err := s.Bridge.Call(ctx, op, req)
 		cancel()
@@ -413,7 +411,7 @@ func (pg *Page) callRPC[Req, Resp any](
 
 // callRPCVoid executes a compile-time typed void protocol.Descriptor[Req, protocol.NoOutput].
 func (pg *Page) callRPCVoid[Req any](
-	s *shell.Shell,
+	s *state.App,
 	name string,
 	timeout time.Duration,
 	op protocol.Descriptor[Req, protocol.NoOutput],
@@ -431,14 +429,14 @@ func (pg *Page) isConnectorBusy(id string) bool {
 	return pg.extra.busyConnector[id]
 }
 
-func trackSignals(s *shell.Shell) {
+func trackSignals(s *state.App) {
 	s.TrackSlices(protocol.SliceMaskOps)
-	if s != nil && s.ConnSig != nil {
-		_ = s.ConnSig.Get()
+	if s != nil && s.Store.ConnStatus != nil {
+		_ = s.Store.ConnStatus.Get()
 	}
 }
 
-func isZhLocale(s *shell.Shell) bool { return s == nil || s.Locale != protocol.LocaleEn }
+func isZhLocale(s *state.App) bool { return s == nil || s.Locale != protocol.LocaleEn }
 
 func (pg *Page) cachedQRBitmap(text string) *myui.Bitmap {
 	if text == "" {
@@ -456,7 +454,7 @@ func (pg *Page) cachedQRBitmap(text string) *myui.Bitmap {
 	return bmp
 }
 
-func (pg *Page) setMcpNotice(s *shell.Shell, err error, okMsg string) {
+func (pg *Page) setMcpNotice(s *state.App, err error, okMsg string) {
 	if err != nil {
 		pg.extra.mcpNotice = "操作失败: " + err.Error()
 	} else {

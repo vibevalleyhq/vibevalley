@@ -12,7 +12,7 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/workspace"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
@@ -195,7 +195,7 @@ func TestFileToolVerbsAndCollapsedSingleColumnDiffUI(t *testing.T) {
 	pg.mu.Unlock()
 	pg.applyPendingDiffLoad(pending)
 
-	sh.Navigate(string(shell.RouteProjects))
+	sh.Navigate(string(state.RouteProjects))
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
 	tester.Frame()
@@ -353,7 +353,7 @@ func TestCompactToolCallVerticalCadenceAndNoTopStatusNotice(t *testing.T) {
 	pg.SessionEventsLoaded["sess-compact-1"] = true
 	pg.mu.Unlock()
 
-	sh.Navigate(string(shell.RouteProjects))
+	sh.Navigate(string(state.RouteProjects))
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
 	tester.Frame()
@@ -423,7 +423,7 @@ func TestSidebarClickBottomSessionSelectsExactSessionAfterFileOpensAndReload(t *
 		t.Fatalf("FlushPersistedState: %v", err)
 	}
 
-	sh.Navigate(string(shell.RouteProjects))
+	sh.Navigate(string(state.RouteProjects))
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
 	tester.Frame()

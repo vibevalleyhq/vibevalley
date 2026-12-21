@@ -7,8 +7,7 @@ import (
 	"testing"
 
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
@@ -84,11 +83,10 @@ func TestSettingsConnectorsWeixinQRAndCanonicalIDs(t *testing.T) {
 	defer b.Close()
 	b.SetStatus(bridge.ConnReady, "")
 
-	sh := shell.NewShell(b, platform.NewHost(), false)
+	sh := state.NewApp(b, false)
 	sh.Locale = protocol.LocaleZh
 	wb := New()
-	sh.ReactiveMainView = true
-	sh.RenderMainView = func(s *shell.Shell) { wb.Render(s) }
+	sh.RenderView = func(s *state.App) { wb.Render(s) }
 	sh.Navigate("/settings/connectors")
 
 	tester := myui.NewTester(sh.View, 1280, 800)
@@ -234,12 +232,11 @@ func TestSettingsConnectorOutboxClearAndAutoDropToggle(t *testing.T) {
 		},
 	})
 
-	sh := shell.NewShell(b, platform.NewHost(), false)
+	sh := state.NewApp(b, false)
 	wb := New()
-	sh.ReactiveMainView = true
-	sh.RenderMainView = func(s *shell.Shell) { wb.Render(s) }
+	sh.RenderView = func(s *state.App) { wb.Render(s) }
 	wb.Tab = "connectors"
-	sh.Navigate(string(shell.RouteSettings))
+	sh.Navigate(string(state.RouteSettings))
 
 	tester := myui.NewTester(sh.View, 1280, 960)
 	defer tester.Close()

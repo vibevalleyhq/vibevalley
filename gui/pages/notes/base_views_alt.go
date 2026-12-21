@@ -9,14 +9,14 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/note"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
 func renderBaseBoardView(
 	p design.Palette,
-	s *shell.Shell,
+	s *state.App,
 	st *Page,
 	noteID string,
 	columns []protocol.BaseColumn,
@@ -144,7 +144,7 @@ func renderBaseBoardCard(p design.Palette, columns []protocol.BaseColumn, row pr
 		})
 }
 
-func renderBaseGalleryView(p design.Palette, s *shell.Shell, st *Page, noteID string, columns []protocol.BaseColumn, rows []protocol.BaseRow) {
+func renderBaseGalleryView(p design.Palette, s *state.App, st *Page, noteID string, columns []protocol.BaseColumn, rows []protocol.BaseRow) {
 	titleCol := firstTitleColumn(columns)
 	design.ScrollContainer(p, func() {
 		myui.Row().Label("base-gallery-view").Style(style.Gap(12), style.Wrap(true), style.Align(style.Stretch)).Children(func() {
@@ -216,7 +216,7 @@ func renderBaseGalleryField(p design.Palette, col protocol.BaseColumn, value str
 	})
 }
 
-func renderBaseCalendarView(p design.Palette, s *shell.Shell, st *Page, noteID string, columns []protocol.BaseColumn, rows []protocol.BaseRow, isAcceptance bool) {
+func renderBaseCalendarView(p design.Palette, s *state.App, st *Page, noteID string, columns []protocol.BaseColumn, rows []protocol.BaseRow, isAcceptance bool) {
 	dateCol := firstColumnOfKind(columns, protocol.BaseColumnKindDate)
 	titleCol := firstTitleColumn(columns)
 
@@ -318,7 +318,7 @@ func renderBaseCalendarView(p design.Palette, s *shell.Shell, st *Page, noteID s
 	}).TrackScroll(s.ScrollState("notes:base:calendar:"+noteID)).Style(style.Grow(1), style.MinHeight(0))
 }
 
-func (st *Page) openBaseCard(s *shell.Shell, row protocol.BaseRow) {
+func (st *Page) openBaseCard(s *state.App, row protocol.BaseRow) {
 	st.mu.Lock()
 	st.BaseViewKind = protocol.BaseViewKindTable
 	st.baseRevealRow = row.ID

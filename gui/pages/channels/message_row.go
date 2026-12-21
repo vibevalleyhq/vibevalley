@@ -10,12 +10,12 @@ import (
 	"vibevalley.dev/vibevalley/gui/components/rich"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
 
-func (pg *Page) renderChannelMessageRow(s *shell.Shell, p design.Palette, msg MessageView) {
+func (pg *Page) renderChannelMessageRow(s *state.App, p design.Palette, msg MessageView) {
 	author := msg.Author
 	if author == "" {
 		author = locales.ChannelsMember()
@@ -219,7 +219,7 @@ func (pg *Page) renderChannelMessageRow(s *shell.Shell, p design.Palette, msg Me
 	pg.attachChannelMessageShare(rowEl, s, msg)
 }
 
-func (pg *Page) renderChannelNoteCard(s *shell.Shell, p design.Palette, note *protocol.NoteCard) {
+func (pg *Page) renderChannelNoteCard(s *state.App, p design.Palette, note *protocol.NoteCard) {
 	nid := note.ID
 	title := note.Title
 	if title == "" {
@@ -257,7 +257,7 @@ func (pg *Page) renderChannelNoteCard(s *shell.Shell, p design.Palette, note *pr
 			style.Cursor(style.CursorPointer),
 		).
 		OnClick(func() {
-			s.OpenTarget(shell.RouteNotes, nid)
+			s.OpenTarget(state.RouteNotes, nid)
 		}).
 		Children(func() {
 			myui.Box().Style(
@@ -296,7 +296,7 @@ func (pg *Page) renderChannelNoteCard(s *shell.Shell, p design.Palette, note *pr
 		})
 }
 
-func (pg *Page) renderChannelRichBody(s *shell.Shell, p design.Palette, cacheKey, text string) {
+func (pg *Page) renderChannelRichBody(s *state.App, p design.Palette, cacheKey, text string) {
 	rich.VvMarkdown(p, rich.VvMarkdownProps{
 		Source:             text,
 		Size:               rich.MarkdownSizeBase,
@@ -328,13 +328,13 @@ func (pg *Page) renderChannelRichBody(s *shell.Shell, p design.Palette, cacheKey
 		},
 		OnNotePress: func(ev rich.VvNotePressEvent) {
 			if s != nil {
-				s.OpenTarget(shell.RouteNotes, ev.ID)
+				s.OpenTarget(state.RouteNotes, ev.ID)
 			}
 		},
 	})
 }
 
-func (pg *Page) attachChannelMessageShare(el myui.Element, s *shell.Shell, msg MessageView) {
+func (pg *Page) attachChannelMessageShare(el myui.Element, s *state.App, msg MessageView) {
 	if s == nil {
 		return
 	}

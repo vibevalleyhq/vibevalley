@@ -12,7 +12,7 @@ import (
 	bizblock "vibevalley.dev/vibevalley/gui/components/blockeditor"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/engine"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/note"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/pkg/chart"
@@ -194,10 +194,9 @@ type Page struct {
 
 	// Cross-page callbacks wired by Workbench (never import sibling gui/pages/*).
 
-	OnOpenShareCard          func(s *shell.Shell, title, text string)
-	OnOpenMarkdownLink       func(s *shell.Shell, url string)
-	OnOpenImageLightbox      func(s *shell.Shell, filePath, title string)
-	OnDispatchToProjectAgent func(s *shell.Shell, prompt string)
+	OnOpenShareCard     func(s *state.App, title, text string)
+	OnOpenMarkdownLink  func(s *state.App, url string)
+	OnOpenImageLightbox func(s *state.App, filePath, title string)
 
 	// PageTree hierarchy & filtering
 	Entries        []noteEntry
@@ -488,7 +487,7 @@ func (st *Page) Close() {
 }
 
 // OpenLibrary switches /notes into the 4-column "全部最近" Notes Library Gallery view.
-func (st *Page) OpenLibrary(s *shell.Shell) {
+func (st *Page) OpenLibrary(s *state.App) {
 	if st == nil {
 		return
 	}
@@ -501,7 +500,7 @@ func (st *Page) OpenLibrary(s *shell.Shell) {
 }
 
 // OpenMediaRecord selects the seeded Media-Note ("跨部门周会实录：网关压测与入职排期") and opens the Media-Note view.
-func (st *Page) OpenMediaRecord(s *shell.Shell) {
+func (st *Page) OpenMediaRecord(s *state.App) {
 	if st == nil {
 		return
 	}
@@ -516,7 +515,7 @@ func (st *Page) OpenMediaRecord(s *shell.Shell) {
 }
 
 // BumpDoc triggers a document-scoped reactive refresh without bumping Shell.Rev or Shell.ChromeRev.
-func (st *Page) BumpDoc(s *shell.Shell) {
+func (st *Page) BumpDoc(s *state.App) {
 	if st == nil {
 		return
 	}
@@ -651,7 +650,7 @@ func (st *Page) nextClockLocked() int64 {
 	return st.LogicalClock
 }
 
-func notesIsEn(s *shell.Shell) bool { return s != nil && s.Locale == protocol.LocaleEn }
+func notesIsEn(s *state.App) bool { return s != nil && s.Locale == protocol.LocaleEn }
 
 func nfTruncateRunes(s string, maxRunes int) string {
 	rs := []rune(s)
@@ -667,9 +666,9 @@ func nfTruncateRunes(s string, maxRunes int) string {
 func formatCount(n int) string { return fmt.Sprintf("%d", n) }
 
 // extractSelectedText reads the currently highlighted text inside a Selectable container.
-func extractSelectedText(el myui.Element) string { return shell.ExtractSelectedText(el) }
+func extractSelectedText(el myui.Element) string { return state.ExtractSelectedText(el) }
 
-func shareMenuLabel(s *shell.Shell) string {
+func shareMenuLabel(s *state.App) string {
 	if notesIsEn(s) {
 		return "Create VibeValley Share Card…"
 	}

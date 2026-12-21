@@ -9,7 +9,7 @@ import (
 
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
@@ -29,7 +29,7 @@ func (shopTransport) SubscribeSlices(func(protocol.SliceMask, protocol.SliceBund
 func TestShopPurchaseIsSingleFlightAndRetriesAfterFailure(t *testing.T) {
 	b := bridge.NewBridge(nil)
 	defer b.Close()
-	s := &shell.Shell{Bridge: b}
+	s := &state.App{Bridge: b}
 	pg := New()
 	defer pg.Close()
 	pg.shopView.Coins = 100
@@ -66,7 +66,7 @@ func TestShopPurchaseIsSingleFlightAndRetriesAfterFailure(t *testing.T) {
 func TestShopTemplatesRequireExplicitRepositoryAndGroupedResponse(t *testing.T) {
 	b := bridge.NewBridge(nil)
 	defer b.Close()
-	s := &shell.Shell{Bridge: b}
+	s := &state.App{Bridge: b}
 	pg := New()
 	defer pg.Close()
 	err := b.AttachEmbedded(shopTransport(func(ctx context.Context, op string, body json.RawMessage) (bridge.CallReply, error) {
@@ -96,7 +96,7 @@ func TestPendingShopActionKeepsCloseAvailable(t *testing.T) {
 	defer pg.Close()
 	pg.ShopOpen.Set(true)
 	tt := myui.NewTester(func() {
-		pg.shop(&shell.Shell{}, design.LightPalette, []protocol.ShopItem{{Id: "well", Title: "Well"}}, nil, "", true, func(string) {}, func() {})
+		pg.shop(&state.App{}, design.LightPalette, []protocol.ShopItem{{Id: "well", Title: "Well"}}, nil, "", true, func(string) {}, func() {})
 	}, 400, 500)
 	defer tt.Close()
 	for _, label := range []string{"farm-shop-buy-well", "farm-shop-refresh", "farm-share-channel", "farm-repo-templates"} {

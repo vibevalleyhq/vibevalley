@@ -1,7 +1,7 @@
 package notes
 
 import (
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	wb "vibevalley.dev/vibevalley/pkg/canvas"
 )
@@ -223,7 +223,7 @@ func newDefaultWhiteboardController() *wb.WhiteboardController {
 	return wb.NewWhiteboardController(doc)
 }
 
-func (st *Page) persistWhiteboardRPC(s *shell.Shell, summary string) {
+func (st *Page) persistWhiteboardRPC(s *state.App, summary string) {
 	noteID := st.SelectedNoteID.Get()
 	st.mu.Lock()
 	ctrl := st.WBCtrl
@@ -240,7 +240,7 @@ func (st *Page) persistWhiteboardRPC(s *shell.Shell, summary string) {
 	st.emitPresenceRPC(s, noteID, "canvas:"+noteID, summary)
 }
 
-func (st *Page) undoRedoWhiteboardRPC(s *shell.Shell, redo bool) {
+func (st *Page) undoRedoWhiteboardRPC(s *state.App, redo bool) {
 	st.mu.Lock()
 	if st.WBCtrl == nil {
 		st.mu.Unlock()
@@ -264,7 +264,7 @@ func (st *Page) undoRedoWhiteboardRPC(s *shell.Shell, redo bool) {
 	st.bump(s)
 }
 
-func (st *Page) applyCanvasTemplateRPC(s *shell.Shell, tpl protocol.WhiteboardMeetingTemplateId) {
+func (st *Page) applyCanvasTemplateRPC(s *state.App, tpl protocol.WhiteboardMeetingTemplateId) {
 	noteID := st.SelectedNoteID.Get()
 	mode := protocol.WhiteboardTemplateModeApply
 	origin := "human:desktop"

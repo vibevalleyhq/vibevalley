@@ -10,7 +10,8 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/components/rich"
 	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/host/workspace"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
@@ -31,16 +32,16 @@ type ShareCardRequest struct {
 }
 
 // extractSelectedText reads the currently highlighted text inside a Selectable container.
-func extractSelectedText(el myui.Element) string { return shell.ExtractSelectedText(el) }
+func extractSelectedText(el myui.Element) string { return state.ExtractSelectedText(el) }
 
-func shareMenuLabel(s *shell.Shell) string {
+func shareMenuLabel(s *state.App) string {
 	if s != nil && s.Locale == protocol.LocaleEn {
 		return "Create VibeValley Share Card…"
 	}
 	return "生成 VibeValley 分享卡片…"
 }
 
-func shareImageMenuLabel(s *shell.Shell) string {
+func shareImageMenuLabel(s *state.App) string {
 	if s != nil && s.Locale == protocol.LocaleEn {
 		return "Create Watermark Share Card…"
 	}
@@ -97,13 +98,13 @@ func buildChatMessageShareRequest(
 	}
 }
 
-func (pg *Page) openShareCard(s *shell.Shell, req ShareCardRequest) {
+func (pg *Page) openShareCard(s *state.App, req ShareCardRequest) {
 	if pg != nil && pg.OnOpenShareCard != nil && s != nil {
 		pg.OnOpenShareCard(s, req)
 	}
 }
 
-func (pg *Page) attachShareContextMenu(el myui.Element, s *shell.Shell, reqFn func(selectedText string) ShareCardRequest) {
+func (pg *Page) attachShareContextMenu(el myui.Element, s *state.App, reqFn func(selectedText string) ShareCardRequest) {
 	if s == nil || reqFn == nil {
 		return
 	}
@@ -116,7 +117,7 @@ func (pg *Page) attachShareContextMenu(el myui.Element, s *shell.Shell, reqFn fu
 	})
 }
 
-func (pg *Page) attachChatMessageShare(el myui.Element, s *shell.Shell, opts ChatFeedOptions, ev protocol.SessionEvent) {
+func (pg *Page) attachChatMessageShare(el myui.Element, s *state.App, opts ChatFeedOptions, ev protocol.SessionEvent) {
 	pg.attachShareContextMenu(el, s, func(selected string) ShareCardRequest {
 		var imgRaw []byte
 		var imgName string
@@ -133,7 +134,7 @@ func (pg *Page) attachChatMessageShare(el myui.Element, s *shell.Shell, opts Cha
 	})
 }
 
-func (pg *Page) attachImageWatermarkShareMenu(el myui.Element, s *shell.Shell, rawBytes []byte, name, source, model string) {
+func (pg *Page) attachImageWatermarkShareMenu(el myui.Element, s *state.App, rawBytes []byte, name, source, model string) {
 	if s == nil || len(rawBytes) == 0 {
 		return
 	}
@@ -153,7 +154,7 @@ func (pg *Page) attachImageWatermarkShareMenu(el myui.Element, s *shell.Shell, r
 	})
 }
 
-func (pg *Page) openMarkdownImageShare(s *shell.Shell, raw []byte, alt, source, model string) {
+func (pg *Page) openMarkdownImageShare(s *state.App, raw []byte, alt, source, model string) {
 	pg.openShareCard(s, ShareCardRequest{
 		ImageRaw:       raw,
 		ImageName:      alt,
@@ -167,7 +168,7 @@ func (pg *Page) openMarkdownImageShare(s *shell.Shell, raw []byte, alt, source, 
 // handleMarkdownLink routes Markdown link clicks inside Projects Chat and Plan Cards:
 // image and code/text files open in the right-hand companion viewer,
 // directories & other binary files reveal in Finder, and external URLs delegate to OnOpenMarkdownLink.
-func (pg *Page) handleMarkdownLink(s *shell.Shell, repo *RepoEntry, rawURL string) {
+func (pg *Page) handleMarkdownLink(s *state.App, repo *RepoEntry, rawURL string) {
 	trimmed := strings.TrimSpace(rawURL)
 	if trimmed == "" {
 		return
@@ -237,7 +238,7 @@ func (pg *Page) handleMarkdownLink(s *shell.Shell, repo *RepoEntry, rawURL strin
 	isInternalRoute := strings.HasPrefix(trimmed, "#") ||
 		strings.HasPrefix(lower, "/notes/") || strings.HasPrefix(lower, "/issues/") || strings.HasPrefix(lower, "/board")
 	if pg != nil && repo != nil && !isExternal && !isInternalRoute {
-		if res, ok := shell.ResolveTerminalFileLink(trimmed, repo.ActiveWorktree, repo.Path); ok {
+		if res, ok := workspace.ResolveTerminalFileLink(trimmed, repo.ActiveWorktree, repo.Path); ok {
 			if res.IsDir {
 				_ = platform.RevealInFileManager(res.AbsPath)
 				return

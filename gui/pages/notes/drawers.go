@@ -10,12 +10,12 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	bizblock "vibevalley.dev/vibevalley/gui/components/blockeditor"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
 
-func renderNotesMorePopover(p design.Palette, s *shell.Shell, st *Page, activeEntry noteEntry) {
+func renderNotesMorePopover(p design.Palette, s *state.App, st *Page, activeEntry noteEntry) {
 	blkGroup, histGroup, expGroup := "块操作", "历史与协同", "导出与视图"
 	if notesIsEn(s) {
 		blkGroup, histGroup, expGroup = "Blocks", "History & collaboration", "Export & Views"
@@ -122,7 +122,7 @@ func renderNotesMorePopover(p design.Palette, s *shell.Shell, st *Page, activeEn
 	})
 }
 
-func renderNotesCoverPicker(p design.Palette, s *shell.Shell, st *Page, activeEntry noteEntry) {
+func renderNotesCoverPicker(p design.Palette, s *state.App, st *Page, activeEntry noteEntry) {
 	st.mu.Lock()
 	curPreset := st.CoverPreset
 	st.mu.Unlock()
@@ -204,7 +204,7 @@ func renderNotesCoverPicker(p design.Palette, s *shell.Shell, st *Page, activeEn
 		})
 }
 
-func renderNotesSlashMenu(p design.Palette, s *shell.Shell, st *Page, activeEntry noteEntry) {
+func renderNotesSlashMenu(p design.Palette, s *state.App, st *Page, activeEntry noteEntry) {
 	items := allNotesSlashCommands(s)
 	st.mu.Lock()
 	q := st.uxLocked().SlashQuery
@@ -228,7 +228,7 @@ func renderNotesSlashMenu(p design.Palette, s *shell.Shell, st *Page, activeEntr
 	})
 }
 
-func renderNotesUnfurlBar(p design.Palette, s *shell.Shell, st *Page, activeEntry noteEntry) {
+func renderNotesUnfurlBar(p design.Palette, s *state.App, st *Page, activeEntry noteEntry) {
 	myui.Row().
 		Label("notes-unfurl-bar").
 		Style(style.Position(style.Absolute), style.Top(46), style.Left(12), style.Right(12), style.ZIndex(30),
@@ -265,7 +265,7 @@ func renderNotesUnfurlBar(p design.Palette, s *shell.Shell, st *Page, activeEntr
 		})
 }
 
-func renderNotesAssetDrawer(p design.Palette, s *shell.Shell, st *Page, activeEntry noteEntry) {
+func renderNotesAssetDrawer(p design.Palette, s *state.App, st *Page, activeEntry noteEntry) {
 	st.mu.Lock()
 	atts := append([]noteAttachmentItem(nil), st.Attachments...)
 	setAsCover := st.AssetSetAsCover
@@ -346,7 +346,7 @@ func renderNotesAssetDrawer(p design.Palette, s *shell.Shell, st *Page, activeEn
 		})
 }
 
-func renderNotesHistoryDrawer(p design.Palette, s *shell.Shell, st *Page, activeEntry noteEntry) {
+func renderNotesHistoryDrawer(p design.Palette, s *state.App, st *Page, activeEntry noteEntry) {
 	st.mu.Lock()
 	entries := append([]protocol.NoteHistoryEntry(nil), st.HistoryEntries...)
 	selected := st.HistorySelected
@@ -487,7 +487,7 @@ func revisionText(preview *protocol.NoteHistoryPreviewResult, id, frontiers stri
 	return ""
 }
 
-func renderNotesFilesDrawer(p design.Palette, s *shell.Shell, st *Page, activeEntry noteEntry) {
+func renderNotesFilesDrawer(p design.Palette, s *state.App, st *Page, activeEntry noteEntry) {
 	st.mu.Lock()
 	files := append([]protocol.NoteFileMeta(nil), st.NoteFiles...)
 	selectedPath := st.SelectedFilePath

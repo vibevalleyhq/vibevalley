@@ -10,14 +10,13 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	bizboard "vibevalley.dev/vibevalley/gui/components/board"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
 
 func (pg *Page) renderIssueInspectorExtendedFacts(
-	s *shell.Shell,
+	s *state.App,
 	p design.Palette,
 	ex *boardExtraState,
 	iss protocol.Issue,
@@ -112,9 +111,9 @@ func (pg *Page) renderIssueInspectorExtendedFacts(
 									Label("issue-backlink-" + cur.ID).
 									OnClick(func() {
 										if cur.SourceKind == protocol.EntityKindNote {
-											s.OpenTarget(shell.RouteNotes, cur.SourceId)
+											s.OpenTarget(state.RouteNotes, cur.SourceId)
 										} else {
-											s.OpenTarget(shell.RouteChannels, cur.SourceId)
+											s.OpenTarget(state.RouteChannels, cur.SourceId)
 										}
 									})
 							}
@@ -222,7 +221,7 @@ func (pg *Page) renderIssueInspectorExtendedFacts(
 }
 
 func (pg *Page) renderIssueRepoPickerProperty(
-	s *shell.Shell,
+	s *state.App,
 	p design.Palette,
 	iss protocol.Issue,
 	repos []protocol.RepoSummary,
@@ -385,7 +384,7 @@ func formatIssueTook(runs []protocol.Run, sess *protocol.SessionView, nowMs int6
 }
 
 // UpdateIssueDeliverable persists iss.Deliver via EndpointIssueUpdate.
-func (pg *Page) UpdateIssueDeliverable(s *shell.Shell, id protocol.IssueId, next protocol.Deliverable) error {
+func (pg *Page) UpdateIssueDeliverable(s *state.App, id protocol.IssueId, next protocol.Deliverable) error {
 	if s == nil || s.Bridge == nil || id == "" {
 		return nil
 	}
@@ -399,7 +398,7 @@ func (pg *Page) UpdateIssueDeliverable(s *shell.Shell, id protocol.IssueId, next
 }
 
 // UpdateIssueRepo persists iss.Repo via EndpointIssueUpdate.
-func (pg *Page) UpdateIssueRepo(s *shell.Shell, id protocol.IssueId, repo string) error {
+func (pg *Page) UpdateIssueRepo(s *state.App, id protocol.IssueId, repo string) error {
 	if s == nil || s.Bridge == nil || id == "" {
 		return nil
 	}
@@ -413,7 +412,7 @@ func (pg *Page) UpdateIssueRepo(s *shell.Shell, id protocol.IssueId, repo string
 }
 
 // LoadBoardRepos fetches available repos via EndpointRepoList.
-func (pg *Page) LoadBoardRepos(s *shell.Shell) {
+func (pg *Page) LoadBoardRepos(s *state.App) {
 	if s == nil || s.Bridge == nil {
 		return
 	}
@@ -422,7 +421,7 @@ func (pg *Page) LoadBoardRepos(s *shell.Shell) {
 	if s.Store != nil && s.Store.Catalog != nil {
 		repos, err = s.Store.Catalog.LoadRepos(context.Background())
 	} else {
-		repos, err = shell.CallRPC[[]protocol.RepoSummary](context.Background(), s, protocol.EndpointRepoList, struct{}{})
+		repos, err = state.CallRPC[[]protocol.RepoSummary](context.Background(), s, protocol.EndpointRepoList, struct{}{})
 	}
 	if err != nil {
 		return
@@ -437,7 +436,7 @@ func (pg *Page) LoadBoardRepos(s *shell.Shell) {
 }
 
 // CreateBoardRepo creates a new repo via EndpointRepoCreate and reloads the repo list.
-func (pg *Page) CreateBoardRepo(s *shell.Shell, name string) error {
+func (pg *Page) CreateBoardRepo(s *state.App, name string) error {
 	if s == nil || s.Bridge == nil || strings.TrimSpace(name) == "" {
 		return nil
 	}
@@ -452,7 +451,7 @@ func (pg *Page) CreateBoardRepo(s *shell.Shell, name string) error {
 }
 
 // MountBoardRepo mounts an existing local repo path via EndpointRepoMount and reloads the repo list.
-func (pg *Page) MountBoardRepo(s *shell.Shell, path string) error {
+func (pg *Page) MountBoardRepo(s *state.App, path string) error {
 	if s == nil || s.Bridge == nil || strings.TrimSpace(path) == "" {
 		return nil
 	}
@@ -464,11 +463,11 @@ func (pg *Page) MountBoardRepo(s *shell.Shell, path string) error {
 }
 
 // LoadIssueBacklinks fetches channel/note backlinks for issueID via EndpointNoteLinkList.
-func (pg *Page) LoadIssueBacklinks(s *shell.Shell, issueID protocol.IssueId) {
+func (pg *Page) LoadIssueBacklinks(s *state.App, issueID protocol.IssueId) {
 	if s == nil || s.Bridge == nil || issueID == "" {
 		return
 	}
-	res, err := shell.CallRPC[protocol.EntityLinkListResult](context.Background(), s, protocol.EndpointNoteLinkList, protocol.EntityLinkListRequest{
+	res, err := state.CallRPC[protocol.EntityLinkListResult](context.Background(), s, protocol.EndpointNoteLinkList, protocol.EntityLinkListRequest{
 		EntityKind: protocol.EntityKindIssue,
 		EntityId:   string(issueID),
 	})

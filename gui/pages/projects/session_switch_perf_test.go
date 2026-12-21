@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
@@ -79,7 +79,7 @@ func TestProjectsChatFeedVirtualListBoundsOn200Events(t *testing.T) {
 	pg.SessionEventsLoaded["sess-200"] = true
 	pg.mu.Unlock()
 
-	sh.Navigate(string(shell.RouteProjects))
+	sh.Navigate(string(state.RouteProjects))
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
 	tester.Frame()
@@ -142,7 +142,7 @@ func TestProjectsSessionSwitchNoRedundantRebuildOrGitStorm(t *testing.T) {
 	pg.ActiveSessionUIKey = SessionKey("sess-1")
 	pg.mu.Unlock()
 
-	sh.Navigate(string(shell.RouteProjects))
+	sh.Navigate(string(state.RouteProjects))
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
 	tester.Frame()
@@ -208,7 +208,7 @@ func TestProjectsChatFeedScrollContinuityAndTurnJump(t *testing.T) {
 	pg.SessionEventsLoaded["sess-scroll"] = true
 	pg.mu.Unlock()
 
-	sh.Navigate(string(shell.RouteProjects))
+	sh.Navigate(string(state.RouteProjects))
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
 	tester.Frame()
@@ -260,7 +260,7 @@ func TestProjectsPhase2DomainIsolationAndSidebarForReuse(t *testing.T) {
 	pg.SessionEventsLoaded["sess-2"] = true
 	pg.mu.Unlock()
 
-	sh.Navigate(string(shell.RouteProjects))
+	sh.Navigate(string(state.RouteProjects))
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
 	tester.Frame()

@@ -8,12 +8,12 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
 
-func (pg *Page) RequestClearOutbox(s *shell.Shell, connectorID string) {
+func (pg *Page) RequestClearOutbox(s *state.App, connectorID string) {
 	s.RequestClearOutbox(connectorID, func(result protocol.ConnectorOutboxClearResult) {
 		pg.recordClearedOutboxPending(s, connectorID, result.Pending)
 		s.Bump()
@@ -21,7 +21,7 @@ func (pg *Page) RequestClearOutbox(s *shell.Shell, connectorID string) {
 }
 
 // LoadConnectorOutboxSettings hydrates ConnectorOutboxSettings from setting.get once.
-func (pg *Page) LoadConnectorOutboxSettings(s *shell.Shell) {
+func (pg *Page) LoadConnectorOutboxSettings(s *state.App) {
 	if s == nil || s.Bridge == nil {
 		return
 	}
@@ -42,7 +42,7 @@ func (pg *Page) LoadConnectorOutboxSettings(s *shell.Shell) {
 }
 
 // UpdateConnectorOutboxSettings persists ConnectorOutboxSettings via setting.update.
-func (pg *Page) UpdateConnectorOutboxSettings(s *shell.Shell, cfg protocol.ConnectorOutboxSettings) error {
+func (pg *Page) UpdateConnectorOutboxSettings(s *state.App, cfg protocol.ConnectorOutboxSettings) error {
 	if s == nil || s.Bridge == nil {
 		return nil
 	}
@@ -76,7 +76,7 @@ func (pg *Page) UpdateConnectorOutboxSettings(s *shell.Shell, cfg protocol.Conne
 	return retErr
 }
 
-func (pg *Page) recordClearedOutboxPending(s *shell.Shell, connectorID string, remaining int64) {
+func (pg *Page) recordClearedOutboxPending(s *state.App, connectorID string, remaining int64) {
 	var curSeq int64
 	if s != nil && s.Bridge != nil {
 		if collab := s.Bridge.Collab(); collab != nil {
@@ -97,7 +97,7 @@ func (pg *Page) recordClearedOutboxPending(s *shell.Shell, connectorID string, r
 	}
 }
 
-func (pg *Page) effectiveConnectorPending(s *shell.Shell, connectorID string, slicePending int64) int64 {
+func (pg *Page) effectiveConnectorPending(s *state.App, connectorID string, slicePending int64) int64 {
 	var curSeq int64
 	if s != nil && s.Bridge != nil {
 		if collab := s.Bridge.Collab(); collab != nil {
@@ -116,7 +116,7 @@ func (pg *Page) effectiveConnectorPending(s *shell.Shell, connectorID string, sl
 	return slicePending
 }
 
-func (pg *Page) hasLocalClearOverride(s *shell.Shell, connectorID string) bool {
+func (pg *Page) hasLocalClearOverride(s *state.App, connectorID string) bool {
 	var curSeq int64
 	if s != nil && s.Bridge != nil {
 		if collab := s.Bridge.Collab(); collab != nil {
@@ -150,7 +150,7 @@ func connectorPendingReasonText(zh bool, cs protocol.ConnectorStatus) string {
 	}
 }
 
-func (pg *Page) renderConnectorPendingReason(s *shell.Shell, p design.Palette, cs protocol.ConnectorStatus) {
+func (pg *Page) renderConnectorPendingReason(s *state.App, p design.Palette, cs protocol.ConnectorStatus) {
 	effPending := pg.effectiveConnectorPending(s, string(cs.Id), cs.Pending)
 	if effPending <= 0 {
 		return
@@ -178,7 +178,7 @@ func (pg *Page) renderConnectorPendingReason(s *shell.Shell, p design.Palette, c
 		})
 }
 
-func (pg *Page) renderConnectorPendingRow(s *shell.Shell, p design.Palette, connectorID string, pending int64, busy bool) {
+func (pg *Page) renderConnectorPendingRow(s *state.App, p design.Palette, connectorID string, pending int64, busy bool) {
 	zh := s == nil || s.Locale != protocol.LocaleEn
 	effPending := pg.effectiveConnectorPending(s, connectorID, pending)
 	wasCleared := pg.hasLocalClearOverride(s, connectorID)
@@ -206,7 +206,7 @@ func (pg *Page) renderConnectorPendingRow(s *shell.Shell, p design.Palette, conn
 	})
 }
 
-func (pg *Page) renderConnectorPendingBadge(s *shell.Shell, p design.Palette, connectorID string, pending int64, busy bool) {
+func (pg *Page) renderConnectorPendingBadge(s *state.App, p design.Palette, connectorID string, pending int64, busy bool) {
 	effPending := pg.effectiveConnectorPending(s, connectorID, pending)
 	if effPending <= 0 {
 		return
@@ -225,7 +225,7 @@ func (pg *Page) renderConnectorPendingBadge(s *shell.Shell, p design.Palette, co
 		})
 }
 
-func (pg *Page) renderConnectorOutboxPolicyCard(s *shell.Shell, p design.Palette, statusByID map[protocol.ConnectorID]protocol.ConnectorStatus) {
+func (pg *Page) renderConnectorOutboxPolicyCard(s *state.App, p design.Palette, statusByID map[protocol.ConnectorID]protocol.ConnectorStatus) {
 	pg.LoadConnectorOutboxSettings(s)
 	cfg := pg.outbox.cfg
 	saving := pg.outbox.saving
@@ -369,7 +369,7 @@ func (pg *Page) renderConnectorOutboxPolicyCard(s *shell.Shell, p design.Palette
 
 // renderExternalConnectorsCard renders Feishu & QQ bot controls with progressive disclosure (#015).
 func (pg *Page) renderExternalConnectorsCard(
-	s *shell.Shell,
+	s *state.App,
 	p design.Palette,
 	ex *settingsExtraState,
 	statusByID map[protocol.ConnectorID]protocol.ConnectorStatus,

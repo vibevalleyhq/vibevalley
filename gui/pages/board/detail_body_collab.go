@@ -9,14 +9,14 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/components/blockeditor"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/note"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
 
 func (pg *Page) beginBodyCommentDraft(
-	s *shell.Shell,
+	s *state.App,
 	ex *boardExtraState,
 	blockID string,
 	startOffset, endOffset uint32,
@@ -38,7 +38,7 @@ func (pg *Page) beginBodyCommentDraft(
 }
 
 func (pg *Page) submitBodyCommentDraft(
-	s *shell.Shell,
+	s *state.App,
 	ex *boardExtraState,
 	bodyID protocol.NoteId,
 	draft blockeditor.PendingCommentDraft,
@@ -51,7 +51,7 @@ func (pg *Page) submitBodyCommentDraft(
 	if s == nil || s.Bridge == nil || bodyID == "" {
 		return
 	}
-	created, err := shell.CallRPC[protocol.NoteCommentThread](context.Background(), s, protocol.EndpointNoteCommentCreate, protocol.NoteCommentCreateInput{
+	created, err := state.CallRPC[protocol.NoteCommentThread](context.Background(), s, protocol.EndpointNoteCommentCreate, protocol.NoteCommentCreateInput{
 		ID:          bodyID,
 		BlockId:     draft.BlockID,
 		StartOffset: draft.StartOffset,
@@ -77,7 +77,7 @@ func (pg *Page) submitBodyCommentDraft(
 }
 
 func (pg *Page) replyBodyComment(
-	s *shell.Shell,
+	s *state.App,
 	ex *boardExtraState,
 	bodyID protocol.NoteId,
 	commentID, body string,
@@ -89,7 +89,7 @@ func (pg *Page) replyBodyComment(
 	if s == nil || s.Bridge == nil || bodyID == "" {
 		return
 	}
-	updated, err := shell.CallRPC[protocol.NoteCommentThread](context.Background(), s, protocol.EndpointNoteCommentReply, protocol.NoteCommentReplyInput{
+	updated, err := state.CallRPC[protocol.NoteCommentThread](context.Background(), s, protocol.EndpointNoteCommentReply, protocol.NoteCommentReplyInput{
 		ID:        bodyID,
 		CommentId: protocol.NoteCommentId(commentID),
 		Body:      body,
@@ -115,7 +115,7 @@ func (pg *Page) replyBodyComment(
 }
 
 func (pg *Page) resolveBodyComment(
-	s *shell.Shell,
+	s *state.App,
 	ex *boardExtraState,
 	bodyID protocol.NoteId,
 	commentID string,
@@ -127,7 +127,7 @@ func (pg *Page) resolveBodyComment(
 	if s == nil || s.Bridge == nil || bodyID == "" {
 		return
 	}
-	updated, err := shell.CallRPC[protocol.NoteCommentThread](context.Background(), s, protocol.EndpointNoteCommentResolve, protocol.NoteCommentResolveInput{
+	updated, err := state.CallRPC[protocol.NoteCommentThread](context.Background(), s, protocol.EndpointNoteCommentResolve, protocol.NoteCommentResolveInput{
 		ID:        bodyID,
 		CommentId: protocol.NoteCommentId(commentID),
 		Resolved:  resolved,
@@ -153,7 +153,7 @@ func (pg *Page) resolveBodyComment(
 }
 
 func (pg *Page) deleteBodyComment(
-	s *shell.Shell,
+	s *state.App,
 	ex *boardExtraState,
 	bodyID protocol.NoteId,
 	commentID string,
@@ -242,7 +242,7 @@ func mutateTableInTree(blocks []protocol.DocBlock, blockID, op string, a, b int3
 }
 
 func (pg *Page) renderBodyCollabToolbar(
-	s *shell.Shell,
+	s *state.App,
 	p design.Palette,
 	ex *boardExtraState,
 	openComments, openSugs int,

@@ -12,7 +12,7 @@ import (
 
 	"vibevalley.dev/vibevalley/gui/engine"
 	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/note"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
@@ -42,7 +42,7 @@ func (st *Page) applyCoverPresetLocked(assetOrPreset string) {
 	st.CoverCustom = assetOrPreset
 }
 
-func (st *Page) setCoverRPC(s *shell.Shell, noteID, assetOrPreset string, clear bool) {
+func (st *Page) setCoverRPC(s *state.App, noteID, assetOrPreset string, clear bool) {
 	req := protocol.NoteCoverSetRequest{
 		ID: protocol.NoteId(noteID),
 	}
@@ -75,8 +75,8 @@ func (st *Page) setCoverRPC(s *shell.Shell, noteID, assetOrPreset string, clear 
 	st.bump(s)
 }
 
-func (st *Page) loadHistoryRPC(s *shell.Shell, noteID string) {
-	entries, _ := shell.CallRPC[[]protocol.NoteHistoryEntry](context.Background(), s, protocol.EndpointNoteHistoryList, protocol.NoteHistoryListRequest{
+func (st *Page) loadHistoryRPC(s *state.App, noteID string) {
+	entries, _ := state.CallRPC[[]protocol.NoteHistoryEntry](context.Background(), s, protocol.EndpointNoteHistoryList, protocol.NoteHistoryListRequest{
 		ID:    protocol.NoteId(noteID),
 		Limit: new(int64(30)),
 	})
@@ -93,8 +93,8 @@ func (st *Page) loadHistoryRPC(s *shell.Shell, noteID string) {
 	st.bump(s)
 }
 
-func (st *Page) previewHistoryRPC(s *shell.Shell, noteID, frontiers string) {
-	if preview, err := shell.CallRPC[protocol.NoteHistoryPreviewResult](context.Background(), s, protocol.EndpointNoteHistoryPreview, protocol.NoteHistoryPreviewRequest{
+func (st *Page) previewHistoryRPC(s *state.App, noteID, frontiers string) {
+	if preview, err := state.CallRPC[protocol.NoteHistoryPreviewResult](context.Background(), s, protocol.EndpointNoteHistoryPreview, protocol.NoteHistoryPreviewRequest{
 		ID:        protocol.NoteId(noteID),
 		Frontiers: frontiers,
 	}); err == nil && preview.Frontiers != "" {
@@ -113,7 +113,7 @@ func (st *Page) previewHistoryRPC(s *shell.Shell, noteID, frontiers string) {
 	st.bump(s)
 }
 
-func (st *Page) restoreHistoryRPC(s *shell.Shell, noteID, frontiers string) {
+func (st *Page) restoreHistoryRPC(s *state.App, noteID, frontiers string) {
 	st.mu.Lock()
 	active := st.selectedEntryLocked()
 	valid := active.ID == noteID && st.HistorySelected == frontiers && revisionText(st.HistoryPreview, noteID, frontiers) != ""
@@ -129,7 +129,7 @@ func (st *Page) restoreHistoryRPC(s *shell.Shell, noteID, frontiers string) {
 	st.selectAndLoadNoteRPC(s, active)
 }
 
-func (st *Page) exportHTMLRPC(s *shell.Shell, noteID string) {
+func (st *Page) exportHTMLRPC(s *state.App, noteID string) {
 	if st.moreMenuSig != nil {
 		st.moreMenuSig.Set(false)
 	}
@@ -137,7 +137,7 @@ func (st *Page) exportHTMLRPC(s *shell.Shell, noteID string) {
 	st.ExportResult = nil
 	st.mu.Unlock()
 	preset := protocol.NoteExportPresetDoc
-	res, err := shell.CallRPC[protocol.NoteExportHtmlResult](context.Background(), s, protocol.EndpointNoteExportHtml, protocol.NoteExportHtmlRequest{ID: protocol.NoteId(noteID), Preset: &preset})
+	res, err := state.CallRPC[protocol.NoteExportHtmlResult](context.Background(), s, protocol.EndpointNoteExportHtml, protocol.NoteExportHtmlRequest{ID: protocol.NoteId(noteID), Preset: &preset})
 	if err != nil || res.Path == "" || res.Bytes == 0 {
 		st.showNotice(s, noteID, locales.NotesExportFailure(), func() { st.exportHTMLRPC(s, noteID) })
 		return
@@ -148,7 +148,7 @@ func (st *Page) exportHTMLRPC(s *shell.Shell, noteID string) {
 
 // The native dialog returns a destination only. Copy the server export
 // atomically before reporting a successful save to the user.
-func (st *Page) finishExport(s *shell.Shell, noteID string, res protocol.NoteExportHtmlResult, dest string, err error) {
+func (st *Page) finishExport(s *state.App, noteID string, res protocol.NoteExportHtmlResult, dest string, err error) {
 	if err == nil && dest == "" {
 		st.showNotice(s, noteID, locales.NotesExportCancelled(), nil)
 		return
@@ -169,7 +169,7 @@ func (st *Page) finishExport(s *shell.Shell, noteID string, res protocol.NoteExp
 	st.showNotice(s, noteID, locales.NotesExportFailure(), func() { st.exportHTMLRPC(s, noteID) })
 }
 
-func (st *Page) emitPresenceAsync(s *shell.Shell, noteID, blockID, status string) {
+func (st *Page) emitPresenceAsync(s *state.App, noteID, blockID, status string) {
 	if !platform.IsAppRunning() {
 		st.emitPresenceRPC(s, noteID, blockID, status)
 		return
@@ -182,7 +182,7 @@ func (st *Page) emitPresenceAsync(s *shell.Shell, noteID, blockID, status string
 	})
 }
 
-func (st *Page) emitPresenceRPC(s *shell.Shell, noteID, blockID, status string) {
+func (st *Page) emitPresenceRPC(s *state.App, noteID, blockID, status string) {
 	now := time.Now().UnixMilli()
 	color := "#4D7A2A"
 	req := protocol.NotePresenceUpdateRequest{
@@ -204,12 +204,12 @@ func (st *Page) emitPresenceRPC(s *shell.Shell, noteID, blockID, status string) 
 	st.mu.Unlock()
 }
 
-func (st *Page) unfurlURLRPC(s *shell.Shell, noteID, rawURL string) {
+func (st *Page) unfurlURLRPC(s *state.App, noteID, rawURL string) {
 	u := strings.TrimSpace(rawURL)
 	if u == "" {
 		return
 	}
-	meta, err := shell.CallRPC[protocol.EmbedMeta](context.Background(), s, protocol.EndpointNoteEmbedUnfurl, protocol.NoteEmbedUnfurlRequest{Url: u})
+	meta, err := state.CallRPC[protocol.EmbedMeta](context.Background(), s, protocol.EndpointNoteEmbedUnfurl, protocol.NoteEmbedUnfurlRequest{Url: u})
 	if err != nil || meta.CanonicalUrl == "" {
 		title := u
 		site := "Web Link"
@@ -247,7 +247,7 @@ func (st *Page) unfurlURLRPC(s *shell.Shell, noteID, rawURL string) {
 	st.bump(s)
 }
 
-func (st *Page) uploadAndImportAttachmentRPC(s *shell.Shell, noteID, sourcePath string, setAsCover bool) {
+func (st *Page) uploadAndImportAttachmentRPC(s *state.App, noteID, sourcePath string, setAsCover bool) {
 	p := strings.TrimSpace(sourcePath)
 	info, err := os.Stat(p)
 	if err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
@@ -260,7 +260,7 @@ func (st *Page) uploadAndImportAttachmentRPC(s *shell.Shell, noteID, sourcePath 
 		return
 	}
 	retry := func() { st.uploadAndImportAttachmentRPC(s, noteID, p, setAsCover) }
-	att, err := shell.CallRPC[protocol.Attachment](context.Background(), s, protocol.EndpointAttachmentCreate, protocol.AttachmentUpload{
+	att, err := state.CallRPC[protocol.Attachment](context.Background(), s, protocol.EndpointAttachmentCreate, protocol.AttachmentUpload{
 		Name: filepath.Base(p), Type: http.DetectContentType(data), Data: base64.StdEncoding.EncodeToString(data),
 	})
 	if err != nil || att.Id == "" {
@@ -270,10 +270,10 @@ func (st *Page) uploadAndImportAttachmentRPC(s *shell.Shell, noteID, sourcePath 
 
 	st.importAttachmentRPC(s, noteID, att, setAsCover, retry)
 }
-func (st *Page) importAttachmentRPC(s *shell.Shell, noteID string, att protocol.Attachment, setAsCover bool, retry func()) {
+func (st *Page) importAttachmentRPC(s *state.App, noteID string, att protocol.Attachment, setAsCover bool, retry func()) {
 	// Resolve the attachment locally for the editor preview.
 	localPath := ""
-	if af, fileErr := shell.CallRPC[protocol.AttachmentFile](context.Background(), s, protocol.NativeEndpointAttachmentFile, protocol.AttachmentFileInput{Id: att.Id}); fileErr == nil {
+	if af, fileErr := state.CallRPC[protocol.AttachmentFile](context.Background(), s, protocol.NativeEndpointAttachmentFile, protocol.AttachmentFileInput{Id: att.Id}); fileErr == nil {
 		localPath = af.Path
 	}
 
@@ -286,7 +286,7 @@ func (st *Page) importAttachmentRPC(s *shell.Shell, noteID string, att protocol.
 		SetAsCover: &setAsCover,
 		Origin:     &origin,
 	}
-	impRes, err := shell.CallRPC[protocol.NoteAssetImportResult](context.Background(), s, protocol.EndpointNoteAssetImport, impReq)
+	impRes, err := state.CallRPC[protocol.NoteAssetImportResult](context.Background(), s, protocol.EndpointNoteAssetImport, impReq)
 	if err != nil || impRes.AssetPath == "" {
 		st.showNotice(s, noteID, locales.NotesAssetFailed(), retry)
 		return
@@ -335,9 +335,9 @@ func (st *Page) importAttachmentRPC(s *shell.Shell, noteID string, att protocol.
 	st.bump(s)
 }
 
-func (st *Page) listNoteFilesRPC(s *shell.Shell, noteID string) {
+func (st *Page) listNoteFilesRPC(s *state.App, noteID string) {
 	var files []protocol.NoteFileMeta
-	if res, err := shell.CallRPC[protocol.NoteFileListResult](context.Background(), s, protocol.EndpointNoteFileList, protocol.NoteFileListRequest{
+	if res, err := state.CallRPC[protocol.NoteFileListResult](context.Background(), s, protocol.EndpointNoteFileList, protocol.NoteFileListRequest{
 		ID: protocol.NoteId(noteID),
 	}); err == nil {
 		files = res.Files
@@ -359,9 +359,9 @@ func (st *Page) listNoteFilesRPC(s *shell.Shell, noteID string) {
 	st.bump(s)
 }
 
-func (st *Page) getNoteFileRPC(s *shell.Shell, noteID, path string) {
+func (st *Page) getNoteFileRPC(s *state.App, noteID, path string) {
 	content := ""
-	if fc, err := shell.CallRPC[protocol.NoteFileContent](context.Background(), s, protocol.EndpointNoteFileGet, protocol.NoteFileGetRequest{
+	if fc, err := state.CallRPC[protocol.NoteFileContent](context.Background(), s, protocol.EndpointNoteFileGet, protocol.NoteFileGetRequest{
 		ID:   protocol.NoteId(noteID),
 		Path: path,
 	}); err == nil {
@@ -378,7 +378,7 @@ func (st *Page) getNoteFileRPC(s *shell.Shell, noteID, path string) {
 	st.bump(s)
 }
 
-func (st *Page) writeNoteFileRPC(s *shell.Shell, noteID, path, content, summary string) bool {
+func (st *Page) writeNoteFileRPC(s *state.App, noteID, path, content, summary string) bool {
 	p := strings.TrimSpace(path)
 	if p == "" {
 		return false
@@ -395,7 +395,7 @@ func (st *Page) writeNoteFileRPC(s *shell.Shell, noteID, path, content, summary 
 		Origin:  &origin,
 		Summary: &summary,
 	}
-	wr, err := shell.CallRPC[protocol.NoteFileWriteResult](context.Background(), s, protocol.EndpointNoteFileWrite, req)
+	wr, err := state.CallRPC[protocol.NoteFileWriteResult](context.Background(), s, protocol.EndpointNoteFileWrite, req)
 	st.mu.Lock()
 	if err != nil {
 		st.FileOpError = locales.NotesSaveSyncFailed() + ": " + err.Error()
@@ -427,7 +427,7 @@ func (st *Page) writeNoteFileRPC(s *shell.Shell, noteID, path, content, summary 
 	return true
 }
 
-func (st *Page) deleteNoteFileRPC(s *shell.Shell, noteID, path string) {
+func (st *Page) deleteNoteFileRPC(s *state.App, noteID, path string) {
 	origin := "human:desktop"
 	summary := "delete " + path
 	_, err := st.callNoteRPC(s, protocol.EndpointNoteFileDelete.Op(), protocol.NoteFileDeleteRequest{
@@ -462,7 +462,7 @@ func (st *Page) deleteNoteFileRPC(s *shell.Shell, noteID, path string) {
 	st.bump(s)
 }
 
-func (st *Page) resolveSuggestionRPC(s *shell.Shell, noteID, sugID string, accept bool) {
+func (st *Page) resolveSuggestionRPC(s *state.App, noteID, sugID string, accept bool) {
 	op := protocol.EndpointNoteSuggestionReject.Op()
 	if accept {
 		op = protocol.EndpointNoteSuggestionAccept.Op()
@@ -499,7 +499,7 @@ func (st *Page) resolveSuggestionRPC(s *shell.Shell, noteID, sugID string, accep
 	st.bump(s)
 }
 
-func (st *Page) undoOriginRPC(s *shell.Shell, noteID string) {
+func (st *Page) undoOriginRPC(s *state.App, noteID string) {
 	st.mu.Lock()
 	origin := st.LastAgentOrig
 	st.undoLastAgentOriginLocked()

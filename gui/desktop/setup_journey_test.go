@@ -10,7 +10,6 @@ import (
 
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/pages/projects"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
@@ -30,7 +29,7 @@ type setupTester struct {
 	t *testing.T
 }
 
-func startSetup(t *testing.T, sh *shell.Shell, route string) setupTester {
+func startSetup(t *testing.T, sh *Shell, route string) setupTester {
 	sh.SetLocale(protocol.LocaleZh)
 	sh.Navigate(route)
 	tc := setupTester{myui.NewTester(sh.View, 1440, 900), t}
@@ -128,7 +127,7 @@ func TestSettingsFirstProviderFlow(t *testing.T) {
 	tc.click("provider-verify-deepseek")
 	tc.expect("provider-retry-deepseek", true)
 	tc.expect("settings-autosave-pill", false)
-	if !tc.HasText("401 Unauthorized") || wb.Settings.HasConfiguredAIProvider(sh) || attempts != 1 || updates != 1 {
+	if !tc.HasText("401 Unauthorized") || wb.Settings.HasConfiguredAIProvider(sh.App) || attempts != 1 || updates != 1 {
 		t.Fatalf("failed verification accepted or duplicated: %d saves, %d checks", updates, attempts)
 	}
 	tc.click("settings-models")
@@ -137,7 +136,7 @@ func TestSettingsFirstProviderFlow(t *testing.T) {
 	tc.click("models-verify-deepseek")
 	tc.click("provider-retry-deepseek")
 	tc.expect("models-picker-orchestrator:bind", true)
-	if !wb.Settings.HasConfiguredAIProvider(sh) || updates != 1 || attempts != 2 {
+	if !wb.Settings.HasConfiguredAIProvider(sh.App) || updates != 1 || attempts != 2 {
 		t.Fatalf("retry did not refresh models: %d saves, %d checks", updates, attempts)
 	}
 	tc.click("models-filter-orchestrator:bind")
@@ -317,7 +316,7 @@ func TestRuntimeSetupActions(t *testing.T) {
 	wb.Projects.Repos = []*projects.RepoEntry{{ID: "sandbox", Name: "fixture", Path: t.TempDir()}}
 	wb.Projects.ActiveRepoID = "sandbox"
 	tc.click("runtime-start-chat-codex")
-	if sh.Route != shell.RouteProjects || opened.Runtime != "codex" || opened.Cwd == nil || *opened.Cwd == "" {
+	if sh.Route != RouteProjects || opened.Runtime != "codex" || opened.Cwd == nil || *opened.Cwd == "" {
 		t.Fatalf("did not open Codex in workspace: %q %q", sh.Route, opened.Runtime)
 	}
 }

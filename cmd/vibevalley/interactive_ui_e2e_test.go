@@ -11,8 +11,9 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
+	"vibevalley.dev/vibevalley/gui/desktop"
 	"vibevalley.dev/vibevalley/gui/pages/projects"
-	shell "vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/server"
@@ -175,11 +176,11 @@ func TestIntelligentUIFullChainEndToEnd(t *testing.T) {
 	if err := br.AttachEmbedded(NewGatewayAdapter(app.InProc())); err != nil {
 		t.Fatalf("AttachEmbedded: %v", err)
 	}
-	sh := shell.NewShell(br, nil, false)
-	sh.Navigate(string(shell.RouteProjects))
+	sh := desktop.NewShell(br, nil, false)
+	sh.Navigate(string(desktop.RouteProjects))
 
 	// Open a real workspace session via server RPC.
-	ws, err := shell.CallRPC[protocol.SessionWorkspace](ctx, sh, protocol.EndpointSessionOpenWorkspace, protocol.SessionOpenWorkspaceInput{
+	ws, err := state.CallRPC[protocol.SessionWorkspace](ctx, sh.App, protocol.EndpointSessionOpenWorkspace, protocol.SessionOpenWorkspaceInput{
 		Runtime: "rt-e2e-ui",
 		Cwd:     &repoDir,
 		Title:   new("Intelligent UI E2E"),
@@ -200,8 +201,8 @@ func TestIntelligentUIFullChainEndToEnd(t *testing.T) {
 
 	tt := myui.NewTester(func() {
 		myui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
-			projects.ChatFeed(design.LightPalette, sh, pg)
-			projects.ChatComposer(design.LightPalette, sh, pg)
+			projects.ChatFeed(design.LightPalette, sh.App, pg)
+			projects.ChatComposer(design.LightPalette, sh.App, pg)
 		})
 	}, 960, 1080)
 	defer tt.Close()

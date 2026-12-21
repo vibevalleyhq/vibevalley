@@ -10,7 +10,7 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
@@ -23,7 +23,7 @@ func newBotInputs() botInputs {
 	return botInputs{appID: myui.NewSignal(""), secret: myui.NewSignal(""), code: myui.NewSignal(""), channel: myui.NewSignal("general")}
 }
 
-func (pg *Page) setConnectorNotice(s *shell.Shell, err error, okMsg string) {
+func (pg *Page) setConnectorNotice(s *state.App, err error, okMsg string) {
 	pg.extra.connectorNotice = okMsg
 	if err != nil {
 		pg.extra.connectorNotice = tr(isZhLocale(s), "Connector request failed. Try again.", "渠道操作失败，请重试。")
@@ -34,7 +34,7 @@ func (pg *Page) setConnectorNotice(s *shell.Shell, err error, okMsg string) {
 }
 
 func (pg *Page) callConnectorRPC[Req any](
-	s *shell.Shell,
+	s *state.App,
 	connectorID string,
 	op protocol.Descriptor[Req, protocol.ConnectorStatus],
 	req Req,
@@ -44,7 +44,7 @@ func (pg *Page) callConnectorRPC[Req any](
 		return nil
 	}
 	ex := pg.extra
-	if !platform.IsAppRunning() || s.Host == nil || s.Host.MainWindow() == nil {
+	if !s.IsAppRunning() || !s.HasLiveWindow() {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
 		_, err := s.Bridge.Call(ctx, op, req)
@@ -71,12 +71,12 @@ func (pg *Page) callConnectorRPC[Req any](
 }
 
 // ConnectorLogin dispatches connector.login for a chat connector (e.g. weixin/feishu/qq).
-func (pg *Page) ConnectorLogin(s *shell.Shell, connectorID, appID, secret string) error {
+func (pg *Page) ConnectorLogin(s *state.App, connectorID, appID, secret string) error {
 	return pg.ConnectorLoginWithForce(s, connectorID, appID, secret, false)
 }
 
 // ConnectorLoginWithForce dispatches connector.login with an optional force-refresh flag.
-func (pg *Page) ConnectorLoginWithForce(s *shell.Shell, connectorID, appID, secret string, force bool) error {
+func (pg *Page) ConnectorLoginWithForce(s *state.App, connectorID, appID, secret string, force bool) error {
 	if s == nil || s.Bridge == nil || connectorID == "" {
 		return nil
 	}
@@ -98,7 +98,7 @@ func (pg *Page) ConnectorLoginWithForce(s *shell.Shell, connectorID, appID, secr
 }
 
 // ConnectorVerify dispatches connector.verify with a verification code.
-func (pg *Page) ConnectorVerify(s *shell.Shell, connectorID, code string) error {
+func (pg *Page) ConnectorVerify(s *state.App, connectorID, code string) error {
 	if s == nil || s.Bridge == nil || connectorID == "" {
 		return nil
 	}
@@ -109,7 +109,7 @@ func (pg *Page) ConnectorVerify(s *shell.Shell, connectorID, code string) error 
 }
 
 // ConnectorLogout dispatches connector.logout for a chat connector.
-func (pg *Page) ConnectorLogout(s *shell.Shell, connectorID string) error {
+func (pg *Page) ConnectorLogout(s *state.App, connectorID string) error {
 	if s == nil || s.Bridge == nil || connectorID == "" {
 		return nil
 	}
@@ -119,7 +119,7 @@ func (pg *Page) ConnectorLogout(s *shell.Shell, connectorID string) error {
 }
 
 // ConnectorSetChannel dispatches connector.channel.set to bind a connector to a VibeValley channel.
-func (pg *Page) ConnectorSetChannel(s *shell.Shell, connectorID, channelID string) error {
+func (pg *Page) ConnectorSetChannel(s *state.App, connectorID, channelID string) error {
 	if s == nil || s.Bridge == nil || connectorID == "" {
 		return nil
 	}
@@ -149,7 +149,7 @@ func connectorStateTag(st protocol.ConnectorState) (string, design.TagTone) {
 	}
 }
 
-func (pg *Page) renderConnectorsSettingsPanel(s *shell.Shell, p design.Palette) {
+func (pg *Page) renderConnectorsSettingsPanel(s *state.App, p design.Palette) {
 	ex := pg.extra
 	notice := ex.connectorNotice
 

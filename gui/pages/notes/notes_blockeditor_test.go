@@ -10,7 +10,7 @@ import (
 
 	myui "github.com/egoist/mygo/ui"
 	bizblock "vibevalley.dev/vibevalley/gui/components/blockeditor"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/note"
 	"vibevalley.dev/vibevalley/internal/protocol"
@@ -122,11 +122,11 @@ func TestNotesBlockEditorAll30KindsAndPresenceAndBaseEmbed(t *testing.T) {
 	st.LoadedCustomDoc = true
 	st.DocBlocks = blocks
 	st.mu.Unlock()
-	sh.Navigate(string(shell.RouteNotes))
+	sh.Navigate(string(state.RouteNotes))
 
 	tt := myui.NewTester(func() {
 		myui.Dynamic(func() {
-			_ = sh.Rev.Get()
+			_ = sh.Store.Rev.Get()
 			st.Render(sh)
 		})
 	}, 1440, 1200)
@@ -216,7 +216,7 @@ func TestNotesBlockEditorRecursiveToggleIndentTableAndColumns(t *testing.T) {
 	// 4. Toggle collapse renders cleanly with zero untracked/static-effect leaks.
 	tt := myui.NewTester(func() {
 		myui.Dynamic(func() {
-			_ = sh.Rev.Get()
+			_ = sh.Store.Rev.Get()
 			st.Render(sh)
 		})
 	}, 1440, 1000)
@@ -262,7 +262,7 @@ func TestNotesBlockEditorOverlaysWikilinkLightboxAIImageCoverFocalAndPresent(t *
 
 	tt := myui.NewTester(func() {
 		myui.Dynamic(func() {
-			_ = sh.Rev.Get()
+			_ = sh.Store.Rev.Get()
 			st.Render(sh)
 		})
 	}, 1440, 1200)

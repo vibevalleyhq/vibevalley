@@ -32,7 +32,7 @@ func TestNotesAll18ServerRPCsWired(t *testing.T) {
 
 	tester := myui.NewTester(func() {
 		myui.Dynamic(func() {
-			_ = sh.Rev.Get()
+			_ = sh.Store.Rev.Get()
 			st.Render(sh)
 		})
 	}, 1440, 900)
@@ -249,7 +249,7 @@ func TestNotesBaseInteractiveCellEditAddRowAddCol(t *testing.T) {
 
 	tester := myui.NewTester(func() {
 		myui.Dynamic(func() {
-			_ = sh.Rev.Get()
+			_ = sh.Store.Rev.Get()
 			st.Render(sh)
 		})
 	}, 1440, 900)
@@ -365,7 +365,7 @@ func TestNotesWhiteboardInteractiveShapesConnectMoveTemplatesUndoRedo(t *testing
 
 	tester := myui.NewTester(func() {
 		myui.Dynamic(func() {
-			_ = sh.Rev.Get()
+			_ = sh.Store.Rev.Get()
 			st.Render(sh)
 		})
 	}, 1440, 900)

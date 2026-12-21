@@ -10,7 +10,7 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	bizboard "vibevalley.dev/vibevalley/gui/components/board"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 
 	"vibevalley.dev/vibevalley/locales"
@@ -26,8 +26,8 @@ type boardRenderSnap struct {
 	issueByID  map[protocol.IssueId]protocol.Issue
 }
 
-func (pg *Page) snapshotBoardRender(s *shell.Shell, ex *boardExtraState) boardRenderSnap {
-	shell.TrackSeqSig(s.BoardSeq)
+func (pg *Page) snapshotBoardRender(s *state.App, ex *boardExtraState) boardRenderSnap {
+	state.TrackSeqSig(s.Store.BoardSeq)
 	s.TrackRev()
 	_ = ex.chromeRev.Get()
 	board := s.Bridge.Board()
@@ -66,7 +66,7 @@ func (pg *Page) snapshotBoardRender(s *shell.Shell, ex *boardExtraState) boardRe
 }
 
 // Render mounts the Board & Issues page with persistent scroll containers, toolbar, modes, and modals.
-func (pg *Page) Render(s *shell.Shell) {
+func (pg *Page) Render(s *state.App) {
 	p := s.Env.Palette
 	ex := pg.ensureExtra()
 	pg.scheduleBoardTriageLoad(s)
@@ -78,7 +78,7 @@ func (pg *Page) Render(s *shell.Shell) {
 	})
 
 	fullPageMemo := myui.NewMemo(func() protocol.IssueId {
-		shell.TrackSeqSig(s.BoardSeq)
+		state.TrackSeqSig(s.Store.BoardSeq)
 		s.TrackRev()
 		_ = ex.chromeRev.Get()
 		_ = ex.modalRev.Get()
@@ -88,7 +88,7 @@ func (pg *Page) Render(s *shell.Shell) {
 		return ex.createOpenSig.Get()
 	})
 	modalOpenMemo := myui.NewMemo(func() bool {
-		shell.TrackSeqSig(s.BoardSeq)
+		state.TrackSeqSig(s.Store.BoardSeq)
 		s.TrackRev()
 		_ = ex.modalRev.Get()
 		pg.mu.RLock()
@@ -104,7 +104,7 @@ func (pg *Page) Render(s *shell.Shell) {
 		return false
 	})
 	overlayMemo := myui.NewMemo(func() string {
-		shell.TrackSeqSig(s.BoardSeq)
+		state.TrackSeqSig(s.Store.BoardSeq)
 		s.TrackRev()
 		_ = ex.chromeRev.Get()
 		pg.mu.RLock()
@@ -147,7 +147,7 @@ func boardToolbar(p design.Palette, search, actions func()) {
 }
 
 func (pg *Page) renderBoardMainContent(
-	s *shell.Shell,
+	s *state.App,
 	p design.Palette,
 	ex *boardExtraState,
 	createBarMemo *myui.Memo[bool],
@@ -191,7 +191,7 @@ func (pg *Page) renderBoardMainContent(
 		}).
 		Children(func() {
 			hasTriageMemo := myui.NewMemo(func() bool {
-				shell.TrackSeqSig(s.BoardSeq)
+				state.TrackSeqSig(s.Store.BoardSeq)
 				s.TrackRev()
 				_ = ex.chromeRev.Get()
 				pg.extraMu.Lock()
@@ -216,7 +216,7 @@ func (pg *Page) renderBoardMainContent(
 
 				// Filter button + anchored Popover (Scope + Pulse + Repository unified).
 				filterActiveCount := func() int {
-					shell.TrackSeqSig(s.BoardSeq)
+					state.TrackSeqSig(s.Store.BoardSeq)
 					s.TrackRev()
 					_ = ex.chromeRev.Get()
 					pg.mu.RLock()
@@ -285,7 +285,7 @@ func (pg *Page) renderBoardMainContent(
 					})
 				design.Popover(filterTrigger, ex.filterOpenSig, design.PopoverOptions{Width: 360}, func() {
 					myui.Dynamic(func() {
-						shell.TrackSeqSig(s.BoardSeq)
+						state.TrackSeqSig(s.Store.BoardSeq)
 						s.TrackRev()
 						_ = ex.chromeRev.Get()
 						pg.mu.RLock()
@@ -368,7 +368,7 @@ func (pg *Page) renderBoardMainContent(
 						}).
 						Children(func() {
 							myui.Dynamic(func() {
-								shell.TrackSeqSig(s.BoardSeq)
+								state.TrackSeqSig(s.Store.BoardSeq)
 								s.TrackRev()
 								_ = ex.chromeRev.Get()
 								pg.extraMu.Lock()
@@ -393,7 +393,7 @@ func (pg *Page) renderBoardMainContent(
 						})
 					design.Popover(triageTrigger, ex.triageOpenSig, design.PopoverOptions{Width: 420}, func() {
 						myui.Dynamic(func() {
-							shell.TrackSeqSig(s.BoardSeq)
+							state.TrackSeqSig(s.Store.BoardSeq)
 							s.TrackRev()
 							_ = ex.chromeRev.Get()
 							pg.extraMu.Lock()
@@ -426,7 +426,7 @@ func (pg *Page) renderBoardMainContent(
 				})
 			}, func() {
 				myui.Dynamic(func() {
-					shell.TrackSeqSig(s.BoardSeq)
+					state.TrackSeqSig(s.Store.BoardSeq)
 					s.TrackRev()
 					_ = ex.chromeRev.Get()
 					pg.mu.RLock()
@@ -447,7 +447,7 @@ func (pg *Page) renderBoardMainContent(
 
 				// Display button + anchored Popover stays mounted permanently so clicks inside do not close it.
 				currentBoardLook := func() bizboard.BoardLook {
-					shell.TrackSeqSig(s.BoardSeq)
+					state.TrackSeqSig(s.Store.BoardSeq)
 					s.TrackRev()
 					_ = ex.chromeRev.Get()
 					pg.mu.RLock()
@@ -537,7 +537,7 @@ func (pg *Page) renderBoardMainContent(
 			})
 
 			filters := myui.NewMemo(func() boardFilterSummary {
-				shell.TrackSeqSig(s.BoardSeq)
+				state.TrackSeqSig(s.Store.BoardSeq)
 				s.TrackRev()
 				_ = ex.chromeRev.Get()
 				_ = pg.Filter.Get()
@@ -608,7 +608,7 @@ func (pg *Page) renderBoardMainContent(
 		})
 }
 
-func (pg *Page) renderBoardDragBanner(s *shell.Shell, p design.Palette, drag BoardDragState) {
+func (pg *Page) renderBoardDragBanner(s *state.App, p design.Palette, drag BoardDragState) {
 	phaseText := locales.BoardDragging()
 	if drag.Phase == DragDropTarget {
 		phaseText = fmt.Sprintf("%s: %s", locales.BoardDropTarget(), issueStatusLabel(s, drag.HoverStatus))
@@ -622,9 +622,9 @@ func (pg *Page) renderBoardDragBanner(s *shell.Shell, p design.Palette, drag Boa
 }
 
 // #041: Floating priority quick-picker overlay toggled by 'P' key (does not shift layout).
-func (pg *Page) renderBoardPriorityMenuBanner(s *shell.Shell, p design.Palette, ex *boardExtraState) {
+func (pg *Page) renderBoardPriorityMenuBanner(s *state.App, p design.Palette, ex *boardExtraState) {
 	myui.Dynamic(func() {
-		shell.TrackSeqSig(s.BoardSeq)
+		state.TrackSeqSig(s.Store.BoardSeq)
 		s.TrackRev()
 		_ = ex.chromeRev.Get()
 		pg.extraMu.Lock()
@@ -684,7 +684,7 @@ type boardFilterSummary struct {
 
 func (f boardFilterSummary) empty() bool { return f.total > 0 && f.matches == 0 }
 
-func (pg *Page) renderBoardFilteredEmptyState(s *shell.Shell, p design.Palette, totalIssues int, tags []string) {
+func (pg *Page) renderBoardFilteredEmptyState(s *state.App, p design.Palette, totalIssues int, tags []string) {
 	myui.Column().
 		Label("board-filtered-empty").
 		Style(style.Grow(1), style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.Center), style.Padding(32)).
@@ -719,8 +719,8 @@ type boardMode struct {
 	hideClosed    bool
 }
 
-func (pg *Page) currentBoardMode(s *shell.Shell, ex *boardExtraState) boardMode {
-	shell.TrackSeqSig(s.BoardSeq)
+func (pg *Page) currentBoardMode(s *state.App, ex *boardExtraState) boardMode {
+	state.TrackSeqSig(s.Store.BoardSeq)
 	s.TrackRev()
 	_ = ex.chromeRev.Get()
 	pg.mu.RLock()
@@ -739,7 +739,7 @@ func (pg *Page) currentBoardMode(s *shell.Shell, ex *boardExtraState) boardMode 
 	return view
 }
 
-func (pg *Page) renderBoardModesPersistent(s *shell.Shell, p design.Palette, ex *boardExtraState, mode *myui.Memo[boardMode]) {
+func (pg *Page) renderBoardModesPersistent(s *state.App, p design.Palette, ex *boardExtraState, mode *myui.Memo[boardMode]) {
 	myui.Dynamic(func() {
 		snap := pg.snapshotBoardRender(s, ex)
 		if snap.drag.Phase != DragIdle {

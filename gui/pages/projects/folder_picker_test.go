@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
@@ -34,7 +34,7 @@ func TestProjectFolderChoiceRequiresConfirmation(t *testing.T) {
 		return bridge.CallReply{}, nil
 	}
 	pg.pickLocalProject(sh, func(title string) (string, error) {
-		if sh.CurrentRoute() != shell.RouteBoard || title != locales.ProjectsSelectLocalGitRepository() {
+		if sh.CurrentRoute() != state.RouteBoard || title != locales.ProjectsSelectLocalGitRepository() {
 			t.Fatalf("picker opened from %q with title %q", sh.CurrentRoute(), title)
 		}
 		pg.pickLocalProject(sh, func(string) (string, error) {
@@ -43,7 +43,7 @@ func TestProjectFolderChoiceRequiresConfirmation(t *testing.T) {
 		})
 		return dir, nil
 	})
-	if sh.CurrentRoute() != shell.RouteProjects || pg.MountPathInput.Peek() != dir || !pg.MountOpenSig.Peek() || !pg.SidebarVisible || pg.MountError != "" {
+	if sh.CurrentRoute() != state.RouteProjects || pg.MountPathInput.Peek() != dir || !pg.MountOpenSig.Peek() || !pg.SidebarVisible || pg.MountError != "" {
 		t.Fatalf("missing prefilled mount form: %s %q %q", sh.CurrentRoute(), pg.MountPathInput.Peek(), pg.MountError)
 	}
 	// Simulate a collapsed sidebar preference arriving after the folder choice.
@@ -78,22 +78,22 @@ func TestProjectFolderCancelErrorAndLateResultStayPut(t *testing.T) {
 	pg, sh, _ := newSeededProjectsHarness(t)
 	sh.Navigate("/board")
 	pg.MountPathInput.Set("prior draft")
-	check := func(want shell.RouteID) {
+	check := func(want state.RouteID) {
 		t.Helper()
 		if sh.CurrentRoute() != want || pg.MountOpenSig.Peek() || pg.MountPathInput.Peek() != "prior draft" || pg.pickingFolder {
 			t.Fatalf("unexpected state on picker return: %s %q", sh.CurrentRoute(), pg.MountPathInput.Peek())
 		}
 	}
 	pg.pickLocalProject(sh, func(string) (string, error) { return "", nil })
-	check(shell.RouteBoard)
+	check(state.RouteBoard)
 	if len(sh.Toasts.Items()) != 0 {
 		t.Fatal("cancel should be silent")
 	}
 	pg.pickLocalProject(sh, func(string) (string, error) { return "", errors.New("cannot show picker") })
-	check(shell.RouteBoard)
+	check(state.RouteBoard)
 	if notices := sh.Toasts.Items(); len(notices) != 1 || notices[0].Body != "cannot show picker" || notices[0].Title != locales.ProjectOpenFolder() {
 		t.Fatalf("missing failure toast: %v", notices)
 	}
 	pg.pickLocalProject(sh, func(string) (string, error) { sh.Navigate("/notes"); return "late selection", nil })
-	check(shell.RouteNotes)
+	check(state.RouteNotes)
 }

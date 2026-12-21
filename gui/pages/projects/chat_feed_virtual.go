@@ -10,7 +10,7 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/components/chat"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
@@ -60,7 +60,7 @@ func chatEventContentSig(ev protocol.SessionEvent) uint64 {
 }
 
 func buildChatFeedRows(
-	s *shell.Shell,
+	s *state.App,
 	opts ChatFeedOptions,
 	entries []ChatFeedEntry,
 	optMsgs []optimisticUserMsg,
@@ -312,7 +312,7 @@ func buildChatFeedRows(
 	return rows, payload
 }
 
-func renderChatFeedRow(p design.Palette, s *shell.Shell, pg *Page, item chatFeedRowItem, feedSnap *myui.Memo[*chatFeedPayloadCache]) {
+func renderChatFeedRow(p design.Palette, s *state.App, pg *Page, item chatFeedRowItem, feedSnap *myui.Memo[*chatFeedPayloadCache]) {
 	payload := getChatFeedPayload(pg)
 	padTop, padBottom := float32(5), float32(5)
 	if item.SpineEnabled {

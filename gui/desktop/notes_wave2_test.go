@@ -2,13 +2,11 @@ package desktop
 
 import (
 	"testing"
-
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
 )
 
 func TestSettingsShortcutsRowAndBoardModalLayerStack(t *testing.T) {
 	wb, s, _ := newSeededWorkbench(t)
-	s.Navigate(string(shell.RouteBoard))
+	s.Navigate(string(RouteBoard))
 	wb.Board.SetHelpOpen(false)
 
 	// Clicking Settings ? row opens the global shortcuts modal in LayerStack.

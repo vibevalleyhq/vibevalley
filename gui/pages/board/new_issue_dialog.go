@@ -18,7 +18,7 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	bizboard "vibevalley.dev/vibevalley/gui/components/board"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 
 	"vibevalley.dev/vibevalley/locales"
@@ -42,7 +42,7 @@ type RichIssueDraft struct {
 }
 
 // CreateRichBoardIssue creates a new issue with full metadata (priority, status, repo, owner, parent, tags, dates, template, attachments).
-func (pg *Page) CreateRichBoardIssue(s *shell.Shell, draft RichIssueDraft) error {
+func (pg *Page) CreateRichBoardIssue(s *state.App, draft RichIssueDraft) error {
 	if s == nil || s.Bridge == nil {
 		return nil
 	}
@@ -118,7 +118,7 @@ func (pg *Page) CreateRichBoardIssue(s *shell.Shell, draft RichIssueDraft) error
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	created, err := shell.CallRPC[createdIssueResp](ctx, s, protocol.EndpointIssueCreate, req)
+	created, err := state.CallRPC[createdIssueResp](ctx, s, protocol.EndpointIssueCreate, req)
 	if err == nil && created.Id == "" {
 		err = errors.New(locales.BoardResultUnknown())
 	}
@@ -150,14 +150,14 @@ func (pg *Page) CreateRichBoardIssue(s *shell.Shell, draft RichIssueDraft) error
 	return err
 }
 
-func (pg *Page) uploadDraftAttachment(s *shell.Shell, name, mimeType string, data []byte) {
+func (pg *Page) uploadDraftAttachment(s *state.App, name, mimeType string, data []byte) {
 	if s == nil || s.Bridge == nil {
 		return
 	}
 	type uploadResp struct {
 		Id string `json:"id"`
 	}
-	uploaded, err := shell.CallRPC[uploadResp](context.Background(), s, protocol.EndpointAttachmentCreate, protocol.AttachmentUpload{
+	uploaded, err := state.CallRPC[uploadResp](context.Background(), s, protocol.EndpointAttachmentCreate, protocol.AttachmentUpload{
 		Name: name,
 		Type: mimeType,
 		Data: base64.StdEncoding.EncodeToString(data),
@@ -187,7 +187,7 @@ func prioLabel(pr protocol.Priority) string {
 	}
 }
 
-func (pg *Page) renderRichNewIssueComposer(s *shell.Shell, p design.Palette, repoFilter string) {
+func (pg *Page) renderRichNewIssueComposer(s *state.App, p design.Palette, repoFilter string) {
 	ex := pg.ensureExtra()
 	cancelCreate := func() {
 		ex.createOpenSig.Set(false)
@@ -451,7 +451,7 @@ func (pg *Page) renderRichNewIssueComposer(s *shell.Shell, p design.Palette, rep
 }
 
 func (pg *Page) renderRichNewIssueExpanded(
-	s *shell.Shell,
+	s *state.App,
 	p design.Palette,
 	ex *boardExtraState,
 	board *protocol.BoardSlice,

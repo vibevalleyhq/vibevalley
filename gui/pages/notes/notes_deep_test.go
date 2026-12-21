@@ -109,7 +109,7 @@ func TestNotesDeepEmbeddedBaseTableFilterAndMotionMotionPlayToggle(t *testing.T)
 
 	tester := myui.NewTester(func() {
 		myui.Dynamic(func() {
-			_ = sh.Rev.Get()
+			_ = sh.Store.Rev.Get()
 			st.Render(sh)
 		})
 	}, 1440, 1200)
@@ -149,7 +149,7 @@ func TestNotesDeepBaseSortFilterGroupRowPickerAndTimelineShift(t *testing.T) {
 
 	tester := myui.NewTester(func() {
 		myui.Dynamic(func() {
-			_ = sh.Rev.Get()
+			_ = sh.Store.Rev.Get()
 			st.Render(sh)
 		})
 	}, 1440, 900)
@@ -289,7 +289,7 @@ func TestNotesDeepBaseAllFourViewsRenderCleanly(t *testing.T) {
 
 	tester := myui.NewTester(func() {
 		myui.Dynamic(func() {
-			_ = sh.Rev.Get()
+			_ = sh.Store.Rev.Get()
 			st.Render(sh)
 		})
 	}, 1440, 900)
@@ -325,7 +325,7 @@ func TestNotesLibraryGalleryCategoriesFavoritesAndCardNavigation(t *testing.T) {
 
 	tester := myui.NewTester(func() {
 		myui.Dynamic(func() {
-			_ = sh.Rev.Get()
+			_ = sh.Store.Rev.Get()
 			st.Render(sh)
 		})
 	}, 1440, 900)
@@ -375,7 +375,7 @@ func TestNotesMediaRecordViewPlaybackSubTabsAndAnnotations(t *testing.T) {
 
 	tester := myui.NewTester(func() {
 		myui.Dynamic(func() {
-			_ = sh.Rev.Get()
+			_ = sh.Store.Rev.Get()
 			st.Render(sh)
 		})
 	}, 1440, 900)

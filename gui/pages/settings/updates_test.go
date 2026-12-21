@@ -2,6 +2,7 @@ package settings
 
 import (
 	"archive/zip"
+	"context"
 	"crypto/sha512"
 	"encoding/hex"
 	"encoding/json"
@@ -14,9 +15,8 @@ import (
 	"time"
 
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/host/updater"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 )
 
@@ -68,16 +68,43 @@ func TestSettingsUpdatesPanelCheckAndRestart(t *testing.T) {
 
 	b := bridge.NewBridge(nil)
 	b.SetStatus(bridge.ConnReady, "")
-	sh := shell.NewDefaultShell(b, platform.NewHost())
+	sh := state.NewApp(b, false)
 	defer sh.Close()
-	sh.SetUpdater(upd)
 
 	var quitCalled atomic.Bool
-	sh.OnQuit = func() { quitCalled.Store(true) }
+	toInfo := func(snap updater.UpdateSnapshot) state.UpdateInfo {
+		return state.UpdateInfo{
+			Phase:           state.UpdatePhase(snap.Phase),
+			CurrentVersion:  snap.CurrentVersion,
+			NextVersion:     snap.NextVersion,
+			FeedURL:         snap.FeedURL,
+			BundlePath:      snap.BundlePath,
+			Percent:         int(snap.Percent),
+			DownloadedBytes: snap.DownloadedBytes,
+			TotalBytes:      snap.TotalBytes,
+			Notes:           snap.Notes,
+			ManualReason:    string(snap.ManualReason),
+			ErrorMessage:    snap.ErrorMessage,
+			CheckedAt:       snap.CheckedAt,
+		}
+	}
+	sh.Port.UpdateSnapshot = func() state.UpdateInfo { return toInfo(upd.Snapshot()) }
+	sh.Port.CheckForUpdates = func() state.UpdateInfo {
+		if upd.BeginCheck() {
+			go func() { _, _ = upd.RunCheck(context.Background()) }()
+		}
+		return toInfo(upd.Snapshot())
+	}
+	sh.Port.InstallUpdateAndRestart = func() error {
+		if err := upd.InstallUpdate(true); err != nil {
+			return err
+		}
+		quitCalled.Store(true)
+		return nil
+	}
 
 	wb := New()
-	sh.ReactiveMainView = true
-	sh.RenderMainView = func(s *shell.Shell) { wb.Render(s) }
+	sh.RenderView = func(s *state.App) { wb.Render(s) }
 	sh.Navigate("/settings/updates")
 
 	tt := myui.NewTester(sh.View, 1280, 800)
@@ -89,12 +116,12 @@ func TestSettingsUpdatesPanelCheckAndRestart(t *testing.T) {
 
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
-		if sh.UpdateSnapshot().Phase == updater.UpdateReady {
+		if sh.UpdateSnapshot().Phase == state.UpdateReady {
 			break
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	if sh.UpdateSnapshot().Phase != updater.UpdateReady {
+	if sh.UpdateSnapshot().Phase != state.UpdateReady {
 		t.Fatalf("expected UpdateReady after clicking Check for Updates, got %+v", sh.UpdateSnapshot())
 	}
 

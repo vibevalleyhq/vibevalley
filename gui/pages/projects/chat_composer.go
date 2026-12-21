@@ -9,7 +9,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/components/chat"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
@@ -198,11 +198,11 @@ func buildAgentOptions(opts ChatComposerOptions) []chat.AgentOption {
 	return nil
 }
 
-func (pg *Page) syncComposerMenuSignals(s *shell.Shell) {
+func (pg *Page) syncComposerMenuSignals(s *state.App) {
 	syncAllComposerPopoverLayers(s, pg)
 }
 
-func syncComposerPopoverLayer(s *shell.Shell, id string, open bool, onClose func()) {
+func syncComposerPopoverLayer(s *state.App, id string, open bool, onClose func()) {
 	if s == nil || s.Env == nil || s.Env.Layers == nil {
 		return
 	}
@@ -220,7 +220,7 @@ func syncComposerPopoverLayer(s *shell.Shell, id string, open bool, onClose func
 }
 
 // FloatingTaskHud renders the top-right floating task radar pill or expanded card via `gui/components/chat`.
-func FloatingTaskHud(p design.Palette, s *shell.Shell, pg *Page, opts ChatComposerOptions) {
+func FloatingTaskHud(p design.Palette, s *state.App, pg *Page, opts ChatComposerOptions) {
 	if !opts.HudSummary.HasContent {
 		return
 	}
@@ -271,7 +271,7 @@ func FloatingTaskHud(p design.Palette, s *shell.Shell, pg *Page, opts ChatCompos
 		},
 		OnOpenIssue: func(item HudIssueItem) {
 			if s != nil {
-				s.OpenTarget(shell.RouteBoard, item.ID)
+				s.OpenTarget(state.RouteBoard, item.ID)
 			}
 		},
 		OnOpenSubagent: func(convID string) {
@@ -296,7 +296,7 @@ func FloatingTaskHud(p design.Palette, s *shell.Shell, pg *Page, opts ChatCompos
 	})
 }
 
-func buildComposerSnapshot(s *shell.Shell, pg *Page, opts ChatComposerOptions) chat.ComposerSnapshot {
+func buildComposerSnapshot(s *state.App, pg *Page, opts ChatComposerOptions) chat.ComposerSnapshot {
 	zh := s != nil && s.Locale == protocol.LocaleZh
 	rtName := RuntimeDisplayName(opts.Runtimes, opts.ActiveRuntime)
 	models, efforts := runtimeModelsFor(opts.Runtimes, opts.ActiveRuntime, opts.ActiveModel)
@@ -400,10 +400,10 @@ func buildComposerSnapshot(s *shell.Shell, pg *Page, opts ChatComposerOptions) c
 }
 
 // ChatComposer renders the persistent multi-line composer card + footer by assembling `gui/components/chat.Composer`.
-func ChatComposer(p design.Palette, s *shell.Shell, pg *Page) {
+func ChatComposer(p design.Palette, s *state.App, pg *Page) {
 	readOpts := func() ChatComposerOptions {
-		if s != nil && s.Rev != nil {
-			_ = s.Rev.Get()
+		if s != nil && s.Store.Rev != nil {
+			_ = s.Store.Rev.Get()
 		}
 		if s != nil && s.Store != nil && s.Store.Catalog != nil {
 			if rev := s.Store.Catalog.RuntimesRev(); rev != nil {

@@ -10,7 +10,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/components/board"
 	"vibevalley.dev/vibevalley/gui/components/rich"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
@@ -24,7 +24,7 @@ const (
 )
 
 // Render keeps the toolbar and keyboard guide outside the scrolling queue.
-func (pg *Page) Render(s *shell.Shell) {
+func (pg *Page) Render(s *state.App) {
 	pg.ensureSignals()
 	p := s.Env.Palette
 	page := myui.Column().
@@ -52,7 +52,7 @@ func (pg *Page) Render(s *shell.Shell) {
 		if width == 0 {
 			width = window.Get().Width
 			if s.SidebarSig.Get() {
-				width -= shell.ResponsiveLayoutForWidth(width).RailWidth
+				width -= state.ResponsiveLayoutForWidth(width).RailWidth
 			}
 		}
 		switch {
@@ -66,7 +66,7 @@ func (pg *Page) Render(s *shell.Shell) {
 	})
 	queue := myui.NewMemo(func() *inboxQueue {
 		s.TrackSlices(protocol.SliceMaskInbox)
-		shell.TrackLocal(pg.localRev)
+		state.TrackLocal(pg.localRev)
 		_ = pg.Filter.Get()
 		return pg.queue(s)
 	})
@@ -77,7 +77,7 @@ func (pg *Page) Render(s *shell.Shell) {
 		viewport := pane.Size()
 		pane.Children(func() {
 			s.PersistentScroll(p, "inbox:main", func() {
-				shell.TrackSeqSig(s.CollabSeq)
+				state.TrackSeqSig(s.Store.CollabSeq)
 				q := queue.Get()
 				if len(q.items) == 0 {
 					emptyQueue(s, p, q.filter, viewport)
@@ -111,7 +111,7 @@ func (pg *Page) Render(s *shell.Shell) {
 	})
 }
 
-func (pg *Page) renderToolbar(s *shell.Shell, p design.Palette, q *inboxQueue, layout inboxLayout) {
+func (pg *Page) renderToolbar(s *state.App, p design.Palette, q *inboxQueue, layout inboxLayout) {
 	idle := !s.Voice.Snapshot().Active && (q.inbox.Call == protocol.CallStateIdle || q.inbox.Call == "")
 	tabs := func() {
 		design.SegmentedControl([]design.SegmentedOption{
@@ -168,7 +168,7 @@ func (pg *Page) renderToolbar(s *shell.Shell, p design.Palette, q *inboxQueue, l
 	}
 }
 
-func emptyQueue(s *shell.Shell, p design.Palette, filter string, viewport myui.Reader[myui.Size]) {
+func emptyQueue(s *state.App, p design.Palette, filter string, viewport myui.Reader[myui.Size]) {
 	title, detail := locales.InboxInboxZero(), locales.InboxAllMentionsReviewsAnd()
 	switch filter {
 	case "mentions":
@@ -222,7 +222,7 @@ type inboxSources struct {
 }
 
 // Resolve against the same collaboration slice as the channel timeline.
-func sourcesFor(s *shell.Shell) inboxSources {
+func sourcesFor(s *state.App) inboxSources {
 	if s.Bridge == nil {
 		return inboxSources{}
 	}
@@ -266,7 +266,7 @@ func (src inboxSources) channel(item protocol.InboxItem) string {
 	return "#" + id
 }
 
-func (pg *Page) renderVoiceCallStatusBar(s *shell.Shell, p design.Palette, inbox *protocol.InboxSlice) {
+func (pg *Page) renderVoiceCallStatusBar(s *state.App, p design.Palette, inbox *protocol.InboxSlice) {
 	voiceSnap := s.Voice.Snapshot()
 	isEn := s.LocaleCode() == "en"
 	live := voiceSnap.Active || inbox.Call == protocol.CallStateLive
@@ -297,7 +297,7 @@ func (pg *Page) renderVoiceCallStatusBar(s *shell.Shell, p design.Palette, inbox
 
 	phaseSummary := ""
 	if live || inbox.Call == protocol.CallStateConnecting {
-		phaseSummary = shell.VoiceTurnPhaseSummary(voiceSnap, isEn)
+		phaseSummary = state.VoiceTurnPhaseSummary(voiceSnap, isEn)
 	}
 	subtitle := strings.TrimSpace(voiceSnap.Said)
 	if voiceSnap.TurnPhase == "user_speaking" && strings.TrimSpace(voiceSnap.Heard) != "" {
@@ -360,7 +360,7 @@ func (pg *Page) renderVoiceCallStatusBar(s *shell.Shell, p design.Palette, inbox
 		})
 }
 
-func (pg *Page) renderItemRow(s *shell.Shell, p design.Palette, item protocol.InboxItem, sources inboxSources, now myui.Reader[int64]) {
+func (pg *Page) renderItemRow(s *state.App, p design.Palette, item protocol.InboxItem, sources inboxSources, now myui.Reader[int64]) {
 	author := inboxAuthor{name: item.Who, role: "worker"}
 	if item.Kind == protocol.InboxKindMention {
 		if sender, ok := sources.authors[item.Id]; ok {
@@ -466,7 +466,7 @@ func renderPreview(p design.Palette, item protocol.InboxItem, author, source str
 	})
 }
 
-func (pg *Page) renderShortcutHints(s *shell.Shell, p design.Palette) {
+func (pg *Page) renderShortcutHints(s *state.App, p design.Palette) {
 	myui.Row().Label("inbox-shortcut-hints").Style(
 		style.Height(42), style.Width(style.Percent(100)), style.NoShrink(true),
 		style.BorderWidth(1, 0, 0, 0), style.BorderColor(p.Line),
@@ -487,7 +487,7 @@ func (pg *Page) renderShortcutHints(s *shell.Shell, p design.Palette) {
 	})
 }
 
-func (pg *Page) renderInlineReplyBar(s *shell.Shell, p design.Palette, item protocol.InboxItem, channel string) {
+func (pg *Page) renderInlineReplyBar(s *state.App, p design.Palette, item protocol.InboxItem, channel string) {
 	pg.mu.RLock()
 	reply := pg.ux.replies[item.Id]
 	if reply == nil {
@@ -500,7 +500,7 @@ func (pg *Page) renderInlineReplyBar(s *shell.Shell, p design.Palette, item prot
 	if item.Target.Kind == protocol.InboxTargetKindIssue && item.Target.Issue != nil {
 		label = uxText(s, "发评论", "Comment")
 		myui.Dynamic(func() {
-			shell.TrackSeqSig(s.BoardSeq)
+			state.TrackSeqSig(s.Store.BoardSeq)
 			target := uxText(s, "回复至工单", "Reply to issue")
 			if board := s.Bridge.Board(); board != nil {
 				for _, iss := range board.Issues {

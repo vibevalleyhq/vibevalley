@@ -11,12 +11,12 @@ import (
 	"vibevalley.dev/vibevalley/gui/components/blockeditor"
 	bizboard "vibevalley.dev/vibevalley/gui/components/board"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
 
-func (pg *Page) collectOwnerOptions(s *shell.Shell, board *protocol.BoardSlice) []bizboard.OwnerOption {
+func (pg *Page) collectOwnerOptions(s *state.App, board *protocol.BoardSlice) []bizboard.OwnerOption {
 	seen := make(map[string]struct{})
 	opts := []bizboard.OwnerOption{
 		{
@@ -64,7 +64,7 @@ func (pg *Page) collectOwnerOptions(s *shell.Shell, board *protocol.BoardSlice) 
 }
 
 func (pg *Page) renderIssueRightRailCoreProperties(
-	s *shell.Shell,
+	s *state.App,
 	p design.Palette,
 	board *protocol.BoardSlice,
 	iss protocol.Issue,
@@ -82,7 +82,7 @@ func (pg *Page) renderIssueRightRailCoreProperties(
 }
 
 func (pg *Page) renderIssueRightRailDateAndTagProperties(
-	s *shell.Shell,
+	s *state.App,
 	p design.Palette,
 	iss protocol.Issue,
 ) {
@@ -135,7 +135,7 @@ func (pg *Page) renderIssueRightRailDateAndTagProperties(
 }
 
 func (pg *Page) renderIssueRelationPicker(
-	s *shell.Shell,
+	s *state.App,
 	p design.Palette,
 	board *protocol.BoardSlice,
 	iss protocol.Issue,
@@ -206,7 +206,7 @@ func (pg *Page) renderIssueRelationPicker(
 	})
 }
 
-func (pg *Page) pickIssueFiles(s *shell.Shell, id protocol.IssueId) {
+func (pg *Page) pickIssueFiles(s *state.App, id protocol.IssueId) {
 	if id == "" {
 		return
 	}
@@ -215,7 +215,7 @@ func (pg *Page) pickIssueFiles(s *shell.Shell, id protocol.IssueId) {
 	}
 }
 
-func (pg *Page) issueAttachmentProps(s *shell.Shell, ex *boardExtraState, iss protocol.Issue) bizboard.AttachmentStripProps {
+func (pg *Page) issueAttachmentProps(s *state.App, ex *boardExtraState, iss protocol.Issue) bizboard.AttachmentStripProps {
 	pg.extraMu.Lock()
 	locals := append([]boardAttachmentItem(nil), ex.localAttachments[iss.Id]...)
 	pg.extraMu.Unlock()
@@ -261,7 +261,7 @@ func (pg *Page) issueAttachmentProps(s *shell.Shell, ex *boardExtraState, iss pr
 }
 
 func (pg *Page) renderIssueGitHubAndRunsSection(
-	s *shell.Shell,
+	s *state.App,
 	p design.Palette,
 	ex *boardExtraState,
 	iss protocol.Issue,
@@ -302,7 +302,7 @@ func (pg *Page) renderIssueGitHubAndRunsSection(
 					pg.openSession(s, sessionID)
 				},
 				OnOpenChannel: func(channelID string) {
-					s.OpenTarget(shell.RouteChannels, channelID)
+					s.OpenTarget(state.RouteChannels, channelID)
 				},
 			})
 		})
@@ -310,7 +310,7 @@ func (pg *Page) renderIssueGitHubAndRunsSection(
 }
 
 func (pg *Page) buildActRunRows(
-	s *shell.Shell,
+	s *state.App,
 	iss protocol.Issue,
 	runs []protocol.Run,
 	hist *protocol.IssueHistory,
@@ -387,7 +387,7 @@ func (pg *Page) buildActRunRows(
 }
 
 func (pg *Page) renderIssueActivityFeedPanel(
-	s *shell.Shell,
+	s *state.App,
 	p design.Palette,
 	ex *boardExtraState,
 	issID protocol.IssueId,
@@ -423,7 +423,7 @@ func (pg *Page) renderIssueActivityFeedPanel(
 	})
 }
 
-func (pg *Page) renderIssueLightboxOverlay(s *shell.Shell, p design.Palette, ex *boardExtraState) {
+func (pg *Page) renderIssueLightboxOverlay(s *state.App, p design.Palette, ex *boardExtraState) {
 	pg.extraMu.Lock()
 	lb := ensureBoardExtLocked(ex).lightbox
 	pg.extraMu.Unlock()

@@ -11,14 +11,14 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/env"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
 // --- Skills Catalog ---
 
-func (pg *Page) ensureSkillsLoaded(s *shell.Shell) {
+func (pg *Page) ensureSkillsLoaded(s *state.App) {
 	if s == nil || s.Bridge == nil {
 		return
 	}
@@ -88,7 +88,7 @@ func (pg *Page) selectSkill(id string) {
 	}
 }
 
-func (pg *Page) saveSkill(s *shell.Shell) {
+func (pg *Page) saveSkill(s *state.App) {
 	ex := pg.extra
 	creating := ex.skillsCreating
 	selID := ex.skillsSelectedID
@@ -162,7 +162,7 @@ func (pg *Page) saveSkill(s *shell.Shell) {
 	})
 }
 
-func (pg *Page) deleteSkill(s *shell.Shell, id string) {
+func (pg *Page) deleteSkill(s *state.App, id string) {
 	if id == "" || s == nil || s.Bridge == nil {
 		return
 	}
@@ -196,7 +196,7 @@ func (pg *Page) deleteSkill(s *shell.Shell, id string) {
 	})
 }
 
-func (pg *Page) renderSkillsPanel(s *shell.Shell, p design.Palette) {
+func (pg *Page) renderSkillsPanel(s *state.App, p design.Palette) {
 	zh := isZhLocale(s)
 	ex := pg.extra
 	items := append([]SkillItem(nil), ex.skills...)
@@ -300,7 +300,7 @@ func inspectCLIState() CommandLineState {
 	return st
 }
 
-func (pg *Page) installCLIShim(s *shell.Shell, replace bool) {
+func (pg *Page) installCLIShim(s *state.App, replace bool) {
 	linkPath := cliShimPath()
 	target := resolveCLITargetBinary()
 	var opErr error
@@ -325,7 +325,7 @@ func (pg *Page) installCLIShim(s *shell.Shell, replace bool) {
 	}
 }
 
-func (pg *Page) removeCLIShim(s *shell.Shell) {
+func (pg *Page) removeCLIShim(s *state.App) {
 	linkPath := cliShimPath()
 	opErr := os.Remove(linkPath)
 	if os.IsNotExist(opErr) {
@@ -342,7 +342,7 @@ func (pg *Page) removeCLIShim(s *shell.Shell) {
 	}
 }
 
-func (pg *Page) buildDataAboutProps(s *shell.Shell) DataAboutExtrasProps {
+func (pg *Page) buildDataAboutProps(s *state.App) DataAboutExtrasProps {
 	zh := isZhLocale(s)
 
 	if !pg.extra.cliChecked {
@@ -416,14 +416,14 @@ func (pg *Page) buildDataAboutProps(s *shell.Shell) DataAboutExtrasProps {
 	}
 }
 
-func (pg *Page) renderVersionCLIExtras(s *shell.Shell, p design.Palette) {
+func (pg *Page) renderVersionCLIExtras(s *state.App, p design.Palette) {
 	VersionCLIPanel(p, pg.buildDataAboutProps(s))
 }
 
-func (pg *Page) renderStoragePanel(s *shell.Shell, p design.Palette) {
+func (pg *Page) renderStoragePanel(s *state.App, p design.Palette) {
 	StoragePanel(p, pg.buildDataAboutProps(s))
 }
 
-func (pg *Page) renderDataAboutExtras(s *shell.Shell, p design.Palette) {
+func (pg *Page) renderDataAboutExtras(s *state.App, p design.Palette) {
 	DataAboutExtras(p, pg.buildDataAboutProps(s))
 }

@@ -1,45 +1,44 @@
 package desktop
 
 import (
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
 // Keep all page-to-page resolution here. The shell only owns the return path.
-func (w *Workbench) bindTargets(s *shell.Shell) {
-	s.OnLinkedNote = func(n protocol.Note) { w.Notes.OpenLinkedNote(s, n) }
-	s.CurrentObject = func(route shell.RouteID) string {
+func (w *Workbench) bindTargets(s *Shell) {
+	s.OnLinkedNote = func(n protocol.Note) { w.Notes.OpenLinkedNote(s.App, n) }
+	s.CurrentObject = func(route RouteID) string {
 		switch route {
-		case shell.RouteBoard:
+		case RouteBoard:
 			return string(w.Board.SelectedIssue())
-		case shell.RouteNotes:
+		case RouteNotes:
 			return w.Notes.SelectedNoteID.Peek()
-		case shell.RouteChannels:
+		case RouteChannels:
 			return w.Channels.SelectedChannel()
-		case shell.RouteSessions:
+		case RouteSessions:
 			return w.Sessions.SelectedSession()
 		}
 		return ""
 	}
-	s.OnSelectTarget = func(route shell.RouteID, id string) bool {
+	s.OnSelectTarget = func(route RouteID, id string) bool {
 		if s.Bridge == nil {
 			return false
 		}
 		switch route {
-		case shell.RouteBoard:
-			return w.Board.LocateIssue(s, protocol.IssueId(id))
-		case shell.RouteChannels:
+		case RouteBoard:
+			return w.Board.LocateIssue(s.App, protocol.IssueId(id))
+		case RouteChannels:
 			if c := s.Bridge.Collab(); c != nil && c.Chat != nil {
 				for _, channel := range c.Chat.Channels {
 					if channel.Id == id && channel.Archived == nil {
-						if w.Channels.SelectedChannel() != id || s.Route == shell.RouteChannels {
-							w.Channels.LocateChannel(s, id)
+						if w.Channels.SelectedChannel() != id || s.Route == RouteChannels {
+							w.Channels.LocateChannel(s.App, id)
 						}
 						return true
 					}
 				}
 			}
-		case shell.RouteSessions:
+		case RouteSessions:
 			if ss := s.Bridge.Sessions(); ss != nil {
 				for _, session := range ss.Sessions {
 					if string(session.Id) == id {
@@ -48,12 +47,12 @@ func (w *Workbench) bindTargets(s *shell.Shell) {
 					}
 				}
 			}
-		case shell.RouteProjects:
-			return w.Projects.LocateRepo(s, id)
-		case shell.RouteNotes:
-			return w.Notes.LocateNote(s, id)
-		case shell.RouteAgents:
-			return w.Agents.LocateAgent(s, id)
+		case RouteProjects:
+			return w.Projects.LocateRepo(s.App, id)
+		case RouteNotes:
+			return w.Notes.LocateNote(s.App, id)
+		case RouteAgents:
+			return w.Agents.LocateAgent(s.App, id)
 		}
 		return false
 	}

@@ -9,7 +9,7 @@ import (
 
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
@@ -68,7 +68,7 @@ func (st *Page) MemoryNoteInput() *myui.Signal[string] { return st.memState().no
 // MemoryNoteRepoInput returns the add-memory scope/repo signal for tests and callers.
 func (st *Page) MemoryNoteRepoInput() *myui.Signal[string] { return st.memState().noteRepo }
 
-func ensureAgentMemoryLoaded(s *shell.Shell, st *Page, agentID string, force, fromRender bool) {
+func ensureAgentMemoryLoaded(s *state.App, st *Page, agentID string, force, fromRender bool) {
 	if s == nil || s.Bridge == nil || agentID == "" {
 		return
 	}
@@ -99,7 +99,7 @@ func ensureAgentMemoryLoaded(s *shell.Shell, st *Page, agentID string, force, fr
 	m.mu.Unlock()
 
 	inSyncCall := true
-	shell.CallRPCAsync(s, "memory-list-"+agentID, 10*time.Second, protocol.EndpointMemoryList, protocol.MemoryListInput{Agent: agentID}, func(res protocol.MemoryList, err error) {
+	state.CallRPCAsync(s, "memory-list-"+agentID, 10*time.Second, protocol.EndpointMemoryList, protocol.MemoryListInput{Agent: agentID}, func(res protocol.MemoryList, err error) {
 		m.mu.Lock()
 		if m.agentID != agentID {
 			m.mu.Unlock()
@@ -122,7 +122,7 @@ func ensureAgentMemoryLoaded(s *shell.Shell, st *Page, agentID string, force, fr
 	inSyncCall = false
 }
 
-func runAgentMemoryQuery(s *shell.Shell, st *Page, agentID string) {
+func runAgentMemoryQuery(s *state.App, st *Page, agentID string) {
 	if s == nil || s.Bridge == nil || agentID == "" {
 		return
 	}
@@ -151,7 +151,7 @@ func runAgentMemoryQuery(s *shell.Shell, st *Page, agentID string) {
 
 	if mode == "recall" {
 		req := protocol.MemoryRecallInput{Agent: agentID, Repo: repoPtr, Text: textPtr}
-		shell.CallRPCAsync(s, "memory-recall-"+agentID, 10*time.Second, protocol.EndpointMemoryRecall, req, func(res protocol.RecallPreview, err error) {
+		state.CallRPCAsync(s, "memory-recall-"+agentID, 10*time.Second, protocol.EndpointMemoryRecall, req, func(res protocol.RecallPreview, err error) {
 			m.mu.Lock()
 			m.queryBusy = false
 			if err != nil {
@@ -170,7 +170,7 @@ func runAgentMemoryQuery(s *shell.Shell, st *Page, agentID string) {
 
 	ag := agentID
 	req := protocol.MemorySearchInput{Agent: &ag, Repo: repoPtr, Text: textPtr}
-	shell.CallRPCAsync(s, "memory-search-"+agentID, 10*time.Second, protocol.EndpointMemorySearch, req, func(res protocol.MemorySearch, err error) {
+	state.CallRPCAsync(s, "memory-search-"+agentID, 10*time.Second, protocol.EndpointMemorySearch, req, func(res protocol.MemorySearch, err error) {
 		m.mu.Lock()
 		m.queryBusy = false
 		if err != nil {
@@ -186,7 +186,7 @@ func runAgentMemoryQuery(s *shell.Shell, st *Page, agentID string) {
 	})
 }
 
-func createAgentMemory(s *shell.Shell, st *Page, agentID string) {
+func createAgentMemory(s *state.App, st *Page, agentID string) {
 	if s == nil || s.Bridge == nil || agentID == "" {
 		return
 	}
@@ -218,7 +218,7 @@ func createAgentMemory(s *shell.Shell, st *Page, agentID string) {
 		req.Repo = &repo
 	}
 
-	shell.CallRPCAsync(s, "memory-create-"+agentID, 10*time.Second, protocol.EndpointMemoryCreate, req, func(created protocol.Memory, err error) {
+	state.CallRPCAsync(s, "memory-create-"+agentID, 10*time.Second, protocol.EndpointMemoryCreate, req, func(created protocol.Memory, err error) {
 		m.mu.Lock()
 		m.createBusy = false
 		if err != nil {
@@ -238,7 +238,7 @@ func createAgentMemory(s *shell.Shell, st *Page, agentID string) {
 	})
 }
 
-func previewDeleteAgentMemory(s *shell.Shell, st *Page, agentID, memID string) {
+func previewDeleteAgentMemory(s *state.App, st *Page, agentID, memID string) {
 	if s == nil || s.Bridge == nil || agentID == "" || memID == "" {
 		return
 	}
@@ -251,7 +251,7 @@ func previewDeleteAgentMemory(s *shell.Shell, st *Page, agentID, memID string) {
 	m.mu.Unlock()
 
 	req := protocol.MemoryDeleteInput{Agent: agentID, Memory: memID}
-	shell.CallRPCAsync(s, "memory-preview-delete-"+memID, 10*time.Second, protocol.EndpointMemoryPreviewDelete, req, func(prev protocol.Preview, err error) {
+	state.CallRPCAsync(s, "memory-preview-delete-"+memID, 10*time.Second, protocol.EndpointMemoryPreviewDelete, req, func(prev protocol.Preview, err error) {
 		m.mu.Lock()
 		m.deleteBusy = false
 		if err != nil {
@@ -265,7 +265,7 @@ func previewDeleteAgentMemory(s *shell.Shell, st *Page, agentID, memID string) {
 	})
 }
 
-func confirmDeleteAgentMemory(s *shell.Shell, st *Page, agentID, memID string) {
+func confirmDeleteAgentMemory(s *state.App, st *Page, agentID, memID string) {
 	if s == nil || s.Bridge == nil || agentID == "" || memID == "" {
 		return
 	}

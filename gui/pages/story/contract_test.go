@@ -6,9 +6,8 @@ import (
 
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/pages/story"
-	shell "vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 )
 
@@ -94,8 +93,8 @@ func TestAllStoriesContract(t *testing.T) {
 func TestStoryPageSidebarSearchThemeAndDataset(t *testing.T) {
 	b := bridge.NewBridge(nil)
 	b.SetStatus(bridge.ConnReady, "")
-	sh := shell.NewDefaultShell(b, platform.NewHost())
-	sh.Navigate(string(shell.RouteStory))
+	sh := state.NewApp(b, false)
+	sh.Navigate(string(state.RouteStory))
 
 	pg := story.New()
 	tt := myui.NewTester(func() {

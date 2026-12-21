@@ -13,7 +13,8 @@ import (
 	biztrajectory "vibevalley.dev/vibevalley/gui/components/trajectory"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/host/workspace"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
@@ -47,7 +48,7 @@ type Page struct {
 	ShowOlder          bool
 	SplitTermCWD       string
 	SplitTermSessionID string
-	SplitTerm          *shell.PTYHandle
+	SplitTerm          *workspace.PTYHandle
 	ViewerState        *design.ViewerSurfaceState
 	ViewerFilePath     string
 	ViewerContent      string
@@ -82,7 +83,7 @@ type Page struct {
 	RerunNote   *myui.Signal[string]
 
 	// Cross-page callback wired by Workbench.
-	OnOpenMarkdownLink func(s *shell.Shell, url string)
+	OnOpenMarkdownLink func(s *state.App, url string)
 }
 
 // New constructs a Sessions page initialized with default workspace viewer state.
@@ -154,7 +155,7 @@ func (pg *Page) SetSelectedSession(sessionID string) {
 }
 
 // OpenTerminal switches the split pane to terminal mode in cwd (resetting PTY if cwd/session changed).
-func (pg *Page) OpenTerminal(s *shell.Shell, cwd string) {
+func (pg *Page) OpenTerminal(s *state.App, cwd string) {
 	if pg == nil {
 		return
 	}
@@ -164,7 +165,7 @@ func (pg *Page) OpenTerminal(s *shell.Shell, cwd string) {
 	if cwd != "" {
 		pg.SplitTermCWD = cwd
 	}
-	var old *shell.PTYHandle
+	var old *workspace.PTYHandle
 	if needReset && pg.SplitTerm != nil {
 		old = pg.SplitTerm
 		pg.SplitTerm, pg.SplitTermSessionID = nil, ""
@@ -180,7 +181,7 @@ func (pg *Page) OpenTerminal(s *shell.Shell, cwd string) {
 }
 
 // OpenFileInViewer opens path (with optional preloaded content) in the split-pane file viewer.
-func (pg *Page) OpenFileInViewer(s *shell.Shell, path, content string, loadedOK bool) {
+func (pg *Page) OpenFileInViewer(s *state.App, path, content string, loadedOK bool) {
 	if pg == nil {
 		return
 	}
@@ -212,7 +213,7 @@ func (pg *Page) OpenFileInViewer(s *shell.Shell, path, content string, loadedOK 
 }
 
 // openFileFromTrajectory loads a clicked file target into the Files/Diff tab (or split viewer).
-func (pg *Page) openFileFromTrajectory(s *shell.Shell, path string, asDiff bool) {
+func (pg *Page) openFileFromTrajectory(s *state.App, path string, asDiff bool) {
 	if pg == nil || strings.TrimSpace(path) == "" {
 		return
 	}
@@ -261,7 +262,7 @@ func (pg *Page) Close() {
 	}
 }
 
-func (pg *Page) ensureSplitTerminal(s *shell.Shell, pal design.TerminalPalette) *shell.PTYHandle {
+func (pg *Page) ensureSplitTerminal(s *state.App, pal design.TerminalPalette) *workspace.PTYHandle {
 	pg.mu.Lock()
 	h := pg.SplitTerm
 	cwd := pg.SplitTermCWD
@@ -276,7 +277,7 @@ func (pg *Page) ensureSplitTerminal(s *shell.Shell, pal design.TerminalPalette) 
 		h.SetTheme(pal)
 		return h
 	}
-	var old *shell.PTYHandle
+	var old *workspace.PTYHandle
 	if h != nil {
 		old = h
 		pg.SplitTerm = nil
@@ -287,7 +288,7 @@ func (pg *Page) ensureSplitTerminal(s *shell.Shell, pal design.TerminalPalette) 
 		old.Close()
 	}
 
-	spawned, _ := shell.SpawnTerminal(cwd, pal, func() {
+	spawned, _ := workspace.SpawnTerminal(cwd, pal, func() {
 		if s != nil {
 			s.WakeFromBackground()
 		}
@@ -308,7 +309,7 @@ func (pg *Page) ensureSplitTerminal(s *shell.Shell, pal design.TerminalPalette) 
 		activeHandle := h
 		baseCWD := cwd
 		activeHandle.SetOpenLink(func(link string) bool {
-			res, ok := shell.ResolveTerminalFileLink(link, activeHandle.CWD(), baseCWD)
+			res, ok := workspace.ResolveTerminalFileLink(link, activeHandle.CWD(), baseCWD)
 			if !ok {
 				return false
 			}

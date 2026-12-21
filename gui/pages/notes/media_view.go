@@ -9,13 +9,13 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/components/rich"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/locales"
 	"vibevalley.dev/vibevalley/pkg/chart"
 	"vibevalley.dev/vibevalley/pkg/motion"
 )
 
-func renderNotesMarkdownPane(p design.Palette, s *shell.Shell, st *Page, source string) {
+func renderNotesMarkdownPane(p design.Palette, s *state.App, st *Page, source string) {
 	myui.Column().
 		Label("notes-markdown-pane").
 		Style(style.Grow(1), style.Align(style.Center), style.PaddingX(44), style.PaddingY(28), style.Background(p.Page)).
@@ -60,7 +60,7 @@ func renderNotesMarkdownPane(p design.Palette, s *shell.Shell, st *Page, source 
 		})
 }
 
-func renderNotesChartPane(p design.Palette, _ *shell.Shell, spec chart.ChartSpec) {
+func renderNotesChartPane(p design.Palette, _ *state.App, spec chart.ChartSpec) {
 	specCopy := spec
 	myui.Column().
 		Label("notes-chart-pane").
@@ -94,7 +94,7 @@ func renderNotesChartPane(p design.Palette, _ *shell.Shell, spec chart.ChartSpec
 
 func renderNotesMotionPane(
 	p design.Palette,
-	s *shell.Shell,
+	s *state.App,
 	st *Page,
 	proj *motion.Project,
 	tSecs float64,
@@ -186,7 +186,7 @@ func renderNotesMotionPane(
 		})
 }
 
-func renderNotesMediaTopBar(p design.Palette, s *shell.Shell, st *Page, activeEntry noteEntry, activeVersion int64) {
+func renderNotesMediaTopBar(p design.Palette, s *state.App, st *Page, activeEntry noteEntry, activeVersion int64) {
 	myui.Row().
 		Label("notes-media-topbar").
 		DragWindow().
@@ -233,7 +233,7 @@ func renderNotesMediaTopBar(p design.Palette, s *shell.Shell, st *Page, activeEn
 		})
 }
 
-func renderNotesMediaView(p design.Palette, s *shell.Shell, st *Page, entry noteEntry) {
+func renderNotesMediaView(p design.Palette, s *state.App, st *Page, entry noteEntry) {
 	st.mu.Lock()
 	subTab := st.MediaSubTab
 	if subTab == "" {

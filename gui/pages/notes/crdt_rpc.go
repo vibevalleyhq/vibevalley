@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/note"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
@@ -115,7 +115,7 @@ func (st *Page) createNoteLocked(title string, ty protocol.NoteType) noteEntry {
 
 // --- Server RPC Wiring (18/18 Notes & Attachment Endpoints) ---
 
-func (st *Page) callNoteRPC(s *shell.Shell, op string, req any) ([]byte, error) {
+func (st *Page) callNoteRPC(s *state.App, op string, req any) ([]byte, error) {
 	if s == nil || s.Bridge == nil {
 		return nil, fmt.Errorf("bridge unavailable")
 	}
@@ -133,15 +133,15 @@ func (st *Page) ensureTasksLocked() *kitcore.TaskGroup {
 	return st.tasks
 }
 
-func (st *Page) wakeFromBackground(s *shell.Shell) {
-	if s != nil && s.Host != nil && s.Host.MainWindow() != nil {
-		s.Host.Update(func() {
+func (st *Page) wakeFromBackground(s *state.App) {
+	if s.HasLiveWindow() {
+		s.UpdateOnMain(func() {
 			st.bump(s)
 		})
 	}
 }
 
-func (st *Page) scheduleNotesBootstrap(s *shell.Shell) {
+func (st *Page) scheduleNotesBootstrap(s *state.App) {
 	if s == nil || s.Bridge == nil || !platform.IsAppRunning() {
 		return
 	}
@@ -171,9 +171,9 @@ func (st *Page) scheduleNotesBootstrap(s *shell.Shell) {
 		selected, ok := st.refreshNoteTreeFromServer(s, sub)
 		if ok {
 			st.fetchNoteDetailAndContent(s, selected, nil)
-			if s.Host != nil && s.Host.MainWindow() != nil {
+			if s.HasLiveWindow() {
 				selID := selected.ID
-				s.Host.Update(func() {
+				s.UpdateOnMain(func() {
 					st.mu.Lock()
 					current := st.noteLoadID == selID
 					st.mu.Unlock()
@@ -190,13 +190,13 @@ func (st *Page) scheduleNotesBootstrap(s *shell.Shell) {
 	})
 }
 
-func (st *Page) refreshNoteTreeFromServer(s *shell.Shell, subRouteID string) (noteEntry, bool) {
+func (st *Page) refreshNoteTreeFromServer(s *state.App, subRouteID string) (noteEntry, bool) {
 	var notes []protocol.Note
 	var err error
 	if s != nil && s.Store != nil && s.Store.Catalog != nil {
 		notes, err = s.Store.Catalog.RefreshNotes(context.Background())
 	} else {
-		notes, err = shell.CallRPC[[]protocol.Note](context.Background(), s, protocol.EndpointNoteList, protocol.NoteListRequest{})
+		notes, err = state.CallRPC[[]protocol.Note](context.Background(), s, protocol.EndpointNoteList, protocol.NoteListRequest{})
 	}
 	if err != nil {
 		return noteEntry{}, false
@@ -270,8 +270,8 @@ func (st *Page) refreshNoteTreeFromServer(s *shell.Shell, subRouteID string) (no
 	return chosen, found
 }
 
-func (st *Page) refreshNoteTreeRPC(s *shell.Shell) {
-	notes, err := shell.CallRPC[[]protocol.Note](context.Background(), s, protocol.EndpointNoteList, protocol.NoteListRequest{})
+func (st *Page) refreshNoteTreeRPC(s *state.App) {
+	notes, err := state.CallRPC[[]protocol.Note](context.Background(), s, protocol.EndpointNoteList, protocol.NoteListRequest{})
 	if err != nil || len(notes) == 0 {
 		return
 	}
@@ -293,7 +293,7 @@ func (st *Page) refreshNoteTreeRPC(s *shell.Shell) {
 	st.mu.Unlock()
 }
 
-func (st *Page) createNoteRPC(s *shell.Shell, title string, ty protocol.NoteType, parentID string) noteEntry {
+func (st *Page) createNoteRPC(s *state.App, title string, ty protocol.NoteType, parentID string) noteEntry {
 	prevNoteID := st.SelectedNoteID.Peek()
 	if !st.finishBaseEdit(s, prevNoteID) {
 		return noteEntry{}
@@ -329,13 +329,13 @@ func (st *Page) createNoteRPC(s *shell.Shell, title string, ty protocol.NoteType
 		req.ParentId = &pid
 	}
 
-	created, err := shell.CallRPC[protocol.Note](context.Background(), s, protocol.EndpointNoteCreate, req)
+	created, err := state.CallRPC[protocol.Note](context.Background(), s, protocol.EndpointNoteCreate, req)
 	var createdEntry noteEntry
 	if err == nil && created.ID != "" {
 		createdEntry = noteEntryFromProtocol(created)
 		starterBlocks := starterDocBlocksForCreatedNote(created.Title)
 		if ty == protocol.NoteTypeDoc {
-			if dv, dvErr := shell.CallRPC[protocol.DocView](context.Background(), s, protocol.EndpointNoteDocView, protocol.NoteDocViewRequest{ID: created.ID}); dvErr == nil && len(dv.Blocks) > 0 {
+			if dv, dvErr := state.CallRPC[protocol.DocView](context.Background(), s, protocol.EndpointNoteDocView, protocol.NoteDocViewRequest{ID: created.ID}); dvErr == nil && len(dv.Blocks) > 0 {
 				starterBlocks = dv.Blocks
 			}
 		}
@@ -404,7 +404,7 @@ func (st *Page) createNoteRPC(s *shell.Shell, title string, ty protocol.NoteType
 			st.fetchNoteDetailAndContent(s, createdEntry, &created)
 		}
 		st.saveAndRestoreNoteScroll(prevNoteID, createdEntry.ID)
-		s.RecordSelection(shell.RouteNotes, createdEntry.ID)
+		s.RecordSelection(state.RouteNotes, createdEntry.ID)
 		st.resetBaseView()
 		st.SelectedNoteID.Set(createdEntry.ID)
 		if platform.IsAppRunning() {
@@ -441,7 +441,7 @@ func (st *Page) createNoteRPC(s *shell.Shell, title string, ty protocol.NoteType
 	st.mu.Unlock()
 	st.EditDraft.Set("")
 	st.saveAndRestoreNoteScroll(prevNoteID, createdEntry.ID)
-	s.RecordSelection(shell.RouteNotes, createdEntry.ID)
+	s.RecordSelection(state.RouteNotes, createdEntry.ID)
 	st.resetBaseView()
 	st.SelectedNoteID.Set(createdEntry.ID)
 	st.emitPresenceRPC(s, createdEntry.ID, "b2", "editing")
@@ -449,18 +449,18 @@ func (st *Page) createNoteRPC(s *shell.Shell, title string, ty protocol.NoteType
 	return createdEntry
 }
 
-func (st *Page) selectAndLoadNoteRPC(s *shell.Shell, entry noteEntry) {
+func (st *Page) selectAndLoadNoteRPC(s *state.App, entry noteEntry) {
 	st.selectAndLoadNote(s, entry, nil)
 }
 
-func (st *Page) selectAndLoadNote(s *shell.Shell, entry noteEntry, verified *protocol.Note) {
+func (st *Page) selectAndLoadNote(s *state.App, entry noteEntry, verified *protocol.Note) {
 	prevNoteID := st.SelectedNoteID.Peek()
 	if !st.finishBaseEdit(s, prevNoteID) {
 		return
 	}
 	st.commitEditDraftIfDirty(s, prevNoteID, true)
 	st.saveAndRestoreNoteScroll(prevNoteID, entry.ID)
-	s.RecordSelection(shell.RouteNotes, entry.ID)
+	s.RecordSelection(state.RouteNotes, entry.ID)
 	if prevNoteID != entry.ID {
 		st.resetBaseView()
 	}
@@ -532,11 +532,11 @@ func (st *Page) selectAndLoadNote(s *shell.Shell, entry noteEntry, verified *pro
 	st.bump(s)
 }
 
-func (st *Page) fetchNoteDetailAndContent(s *shell.Shell, entry noteEntry, verified *protocol.Note) {
+func (st *Page) fetchNoteDetailAndContent(s *state.App, entry noteEntry, verified *protocol.Note) {
 	noteID := protocol.NoteId(entry.ID)
 	// 1. note.get
 	if verified == nil {
-		if loaded, err := shell.CallRPC[protocol.Note](context.Background(), s, protocol.EndpointNoteGet, protocol.NoteGetInput{ID: noteID}); err == nil && loaded.ID == noteID {
+		if loaded, err := state.CallRPC[protocol.Note](context.Background(), s, protocol.EndpointNoteGet, protocol.NoteGetInput{ID: noteID}); err == nil && loaded.ID == noteID {
 			verified = &loaded
 		}
 	}
@@ -565,7 +565,7 @@ func (st *Page) fetchNoteDetailAndContent(s *shell.Shell, entry noteEntry, verif
 	}
 
 	// 2. note.content.get
-	if content, err := shell.CallRPC[protocol.NoteContent](context.Background(), s, protocol.EndpointNoteContentGet, protocol.NoteReadRequest{ID: noteID}); err == nil && strings.TrimSpace(content.Content) != "" {
+	if content, err := state.CallRPC[protocol.NoteContent](context.Background(), s, protocol.EndpointNoteContentGet, protocol.NoteReadRequest{ID: noteID}); err == nil && strings.TrimSpace(content.Content) != "" {
 		st.mu.Lock()
 		if st.noteLoadID != "" && st.noteLoadID != entry.ID {
 			st.mu.Unlock()
@@ -613,11 +613,11 @@ func (st *Page) fetchNoteDetailAndContent(s *shell.Shell, entry noteEntry, verif
 	st.fetchNoteCollabData(s, entry.ID)
 }
 
-func (st *Page) applyDocOpsRPC(s *shell.Shell, noteID string, ops []protocol.DocMutationOp, summary string) error {
+func (st *Page) applyDocOpsRPC(s *state.App, noteID string, ops []protocol.DocMutationOp, summary string) error {
 	return st.applyDocOpsSeqRPC(s, noteID, ops, summary, 0, false)
 }
 
-func (st *Page) applyDocOpsSeqRPC(s *shell.Shell, noteID string, ops []protocol.DocMutationOp, summary string, seq uint64, trackedInFlight bool) error {
+func (st *Page) applyDocOpsSeqRPC(s *state.App, noteID string, ops []protocol.DocMutationOp, summary string, seq uint64, trackedInFlight bool) error {
 	if len(ops) == 0 {
 		if trackedInFlight {
 			st.mu.Lock()
@@ -633,7 +633,7 @@ func (st *Page) applyDocOpsSeqRPC(s *shell.Shell, noteID string, ops []protocol.
 		Origin:  &origin,
 		Summary: &summary,
 	}
-	dv, err := shell.CallRPC[protocol.DocView](context.Background(), s, protocol.EndpointNoteDocApplyOps, req)
+	dv, err := state.CallRPC[protocol.DocView](context.Background(), s, protocol.EndpointNoteDocApplyOps, req)
 	st.mu.Lock()
 	if err != nil {
 		st.docSave.FinishSave(seq, trackedInFlight, locales.NotesSaveSyncFailed()+err.Error())

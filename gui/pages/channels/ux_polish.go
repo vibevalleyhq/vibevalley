@@ -2,6 +2,7 @@ package channels
 
 import (
 	"fmt"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -10,7 +11,7 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
@@ -18,7 +19,7 @@ import (
 const connectorBacklogAlertThreshold int64 = 100
 
 // #019: open Share Card Studio for a channel message via the OnOpenShareCard callback.
-func (pg *Page) openChannelMessageShareCard(s *shell.Shell, msg MessageView) {
+func (pg *Page) openChannelMessageShareCard(s *state.App, msg MessageView) {
 	ts := ""
 	if msg.At > 0 {
 		ts = time.UnixMilli(msg.At).Format("2006.01.02 15:04")
@@ -53,7 +54,7 @@ func renderChannelTimelineSkeleton(p design.Palette) {
 }
 
 // #080: rich empty state for Pins right drawer with guidance and quick back button.
-func (pg *Page) renderChannelPinsEmptyState(s *shell.Shell, p design.Palette) {
+func (pg *Page) renderChannelPinsEmptyState(s *state.App, p design.Palette) {
 	zh := isChannelZh(s)
 	hint := "在消息操作菜单中点击「置顶」，重要结论与关键链接会集中展示在这里。"
 	backLbl := "返回消息流"
@@ -78,7 +79,7 @@ func (pg *Page) renderChannelPinsEmptyState(s *shell.Shell, p design.Palette) {
 }
 
 // #080: helpful discovery & no-results states for Search right drawer.
-func (pg *Page) renderChannelSearchEmptyState(s *shell.Shell, p design.Palette, ex *channelComposerExtra, query string, chanMsgs []protocol.ChatMessage) {
+func (pg *Page) renderChannelSearchEmptyState(s *state.App, p design.Palette, ex *channelComposerExtra, query string, chanMsgs []protocol.ChatMessage) {
 	zh := isChannelZh(s)
 	trimmed := strings.TrimSpace(query)
 	if trimmed == "" {
@@ -165,12 +166,12 @@ func (pg *Page) renderChannelSearchEmptyState(s *shell.Shell, p design.Palette, 
 }
 
 // BuildComposerPlaceholder builds the context-aware composer placeholder showing bound repo & responder.
-func BuildComposerPlaceholder(s *shell.Shell, tl TimelineSnapshot) string {
+func BuildComposerPlaceholder(s *state.App, tl TimelineSnapshot) string {
 	return buildChannelComposerPlaceholder(s, tl)
 }
 
 // #090: dynamic context-aware composer placeholder showing bound repo & responder.
-func buildChannelComposerPlaceholder(s *shell.Shell, tl TimelineSnapshot) string {
+func buildChannelComposerPlaceholder(s *state.App, tl TimelineSnapshot) string {
 	zh := isChannelZh(s)
 	if tl.Unavailable && (tl.ActiveCh == nil || tl.ActiveCh.Type != protocol.ChannelTypeDirect) {
 		return fmt.Sprintf("%s #%s: %s", locales.ChannelsMessage(), tl.DisplayName, locales.ChannelsOrchestratorUnavailableHumansOnly())
@@ -264,7 +265,7 @@ func (pg *Page) buildChannelMessageContextMarkdown(msg MessageView) string {
 	return b.String()
 }
 
-func (pg *Page) openPromoteChannelMessageIssue(s *shell.Shell, msg MessageView) {
+func (pg *Page) openPromoteChannelMessageIssue(s *state.App, msg MessageView) {
 	ex := pg.getExtra()
 	firstLine := strings.TrimSpace(msg.Text)
 	if nl := strings.IndexByte(firstLine, '\n'); nl >= 0 {
@@ -287,7 +288,7 @@ func (pg *Page) openPromoteChannelMessageIssue(s *shell.Shell, msg MessageView) 
 }
 
 // #099: editable modal card when promoting a channel message + Thread context to an Issue.
-func (pg *Page) renderChannelPromoteIssueDialog(s *shell.Shell, p design.Palette) {
+func (pg *Page) renderChannelPromoteIssueDialog(s *state.App, p design.Palette) {
 	ex := pg.getExtra()
 	pg.extraMu.Lock()
 	ux := getChannelUXLocked(ex)
@@ -357,19 +358,22 @@ func (pg *Page) renderChannelPromoteIssueDialog(s *shell.Shell, p design.Palette
 }
 
 // ContinueMessageInProjects continues a channel discussion inside the Projects composer with pre-filled context.
-func (pg *Page) ContinueMessageInProjects(s *shell.Shell, msg MessageView) {
+func (pg *Page) ContinueMessageInProjects(s *state.App, msg MessageView) {
 	pg.continueChannelMessageInProjects(s, msg)
 }
 
 // #099: continue channel discussion directly inside Projects composer with pre-filled context.
-func (pg *Page) continueChannelMessageInProjects(s *shell.Shell, msg MessageView) {
+func (pg *Page) continueChannelMessageInProjects(s *state.App, msg MessageView) {
 	if s == nil {
 		return
 	}
 	prompt := pg.buildChannelMessageContextMarkdown(msg)
-	if pg.OnOpenProjectPrompt != nil {
-		pg.OnOpenProjectPrompt(s, prompt, msg.Repo)
+	q := url.Values{}
+	q.Set("draft", prompt)
+	if repo := strings.TrimSpace(msg.Repo); repo != "" {
+		q.Set("repo", repo)
 	}
+	s.NavigateFrom("/projects?" + q.Encode())
 }
 
 // #103: detect external connectors whose undelivered outbox exceeds threshold (>100).
@@ -425,7 +429,7 @@ func formatIntWithCommas(n int64) string {
 	return b.String()
 }
 
-func connectorDisplayLabel(s *shell.Shell, id protocol.ConnectorID) string {
+func connectorDisplayLabel(s *state.App, id protocol.ConnectorID) string {
 	zh := isChannelZh(s)
 	switch strings.ToLower(string(id)) {
 	case "weixin", "wechat":
@@ -446,7 +450,7 @@ func connectorDisplayLabel(s *shell.Shell, id protocol.ConnectorID) string {
 }
 
 // #103 + #082: render connector backlog alert (>100 pending) and 1-step AI provider onboarding banner.
-func (pg *Page) renderChannelConnectorBacklogBanner(s *shell.Shell, p design.Palette, collab *protocol.CollabSlice) {
+func (pg *Page) renderChannelConnectorBacklogBanner(s *state.App, p design.Palette, collab *protocol.CollabSlice) {
 	ex := pg.getExtra()
 	pg.extraMu.Lock()
 	ux := getChannelUXLocked(ex)
@@ -552,7 +556,7 @@ func (pg *Page) renderChannelConnectorBacklogBanner(s *shell.Shell, p design.Pal
 }
 
 // #062: render pending undo-delete notice rows inside Crons tab so users can undo or flush immediately.
-func (pg *Page) renderPendingCronUndoStrip(s *shell.Shell, p design.Palette, ex *channelComposerExtra, channelID string) {
+func (pg *Page) renderPendingCronUndoStrip(s *state.App, p design.Palette, ex *channelComposerExtra, channelID string) {
 	pg.extraMu.Lock()
 	ux := getChannelUXLocked(ex)
 	var pending []protocol.CronView
@@ -597,7 +601,7 @@ func (pg *Page) renderPendingCronUndoStrip(s *shell.Shell, p design.Palette, ex 
 }
 
 // #062: single-click cron soft-delete with 5-second Undo Toast preserving full Cron params.
-func (pg *Page) softDeleteChannelCron(s *shell.Shell, cur protocol.CronView) {
+func (pg *Page) softDeleteChannelCron(s *state.App, cur protocol.CronView) {
 	if cur.Id == "" {
 		return
 	}
@@ -632,7 +636,7 @@ func (pg *Page) softDeleteChannelCron(s *shell.Shell, cur protocol.CronView) {
 	})
 }
 
-func (pg *Page) undoPendingCronDelete(s *shell.Shell, cronID string) {
+func (pg *Page) undoPendingCronDelete(s *state.App, cronID string) {
 	ex := pg.getExtra()
 	pg.extraMu.Lock()
 	ux := getChannelUXLocked(ex)
@@ -653,7 +657,7 @@ func (pg *Page) undoPendingCronDelete(s *shell.Shell, cronID string) {
 	}
 }
 
-func (pg *Page) commitPendingCronDelete(s *shell.Shell, cronID string) {
+func (pg *Page) commitPendingCronDelete(s *state.App, cronID string) {
 	ex := pg.getExtra()
 	pg.extraMu.Lock()
 	ux := getChannelUXLocked(ex)

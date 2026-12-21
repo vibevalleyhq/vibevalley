@@ -14,7 +14,6 @@ import (
 	"vibevalley.dev/vibevalley/gui/host/workspace"
 	pageschannels "vibevalley.dev/vibevalley/gui/pages/channels"
 	pagesprojects "vibevalley.dev/vibevalley/gui/pages/projects"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
@@ -86,13 +85,13 @@ func TestChannelChatUIEmojiPickerReactionNextOnAndSearch(t *testing.T) {
 
 func TestChannelChatUIEmojiPickerPopoverUIAndRPC(t *testing.T) {
 	wb, sh, stub := newSeededWorkbench(t)
-	sh.Navigate(string(shell.RouteChannels))
+	sh.Navigate(string(RouteChannels))
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
 	tester.Frame()
 
 	// Open EmojiPicker for message msg-1 and pick first emoji -> dispatches channel.reaction.set.
-	wb.Channels.OpenEmojiPicker(sh, "msg-1")
+	wb.Channels.OpenEmojiPicker(sh.App, "msg-1")
 	tester.Frame()
 	if err := tester.Click("emoji-pick-0"); err != nil {
 		t.Fatalf("click emoji-pick-0: %v", err)
@@ -102,7 +101,7 @@ func TestChannelChatUIEmojiPickerPopoverUIAndRPC(t *testing.T) {
 
 	// Open composer EmojiPicker -> appends glyph into ChannelDraft.
 	wb.Channels.ChannelDraft.Set("Shipped ")
-	wb.Channels.OpenEmojiPicker(sh, "")
+	wb.Channels.OpenEmojiPicker(sh.App, "")
 	tester.Frame()
 	if err := tester.Click("emoji-pick-0"); err != nil {
 		t.Fatalf("click composer emoji-pick-0: %v", err)
@@ -115,7 +114,7 @@ func TestChannelChatUIEmojiPickerPopoverUIAndRPC(t *testing.T) {
 
 func TestChannelChatUIQuickSwitcherFuzzyJumpAndDirectCreate(t *testing.T) {
 	wb, sh, stub := newSeededWorkbench(t)
-	sh.Navigate(string(shell.RouteChannels))
+	sh.Navigate(string(RouteChannels))
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
 	tester.Frame()
@@ -150,14 +149,14 @@ func TestChannelChatUIQuickSwitcherFuzzyJumpAndDirectCreate(t *testing.T) {
 
 func TestChannelChatUIRightPanelsThreadPinsSearchAndInfo(t *testing.T) {
 	wb, sh, stub := newSeededWorkbench(t)
-	sh.Navigate(string(shell.RouteChannels))
+	sh.Navigate(string(RouteChannels))
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
 	tester.Frame()
 
 	// 1. Thread panel -> send reply dispatches channel.thread.create + channel.message.send.
 	root := protocol.ChatMessage{Id: "msg-root", Name: "沈括", Text: "请核对 429 退避策略"}
-	wb.Channels.OpenChannelPanel(sh, pageschannels.ChannelPanelThread, &root)
+	wb.Channels.OpenChannelPanel(sh.App, pageschannels.ChannelPanelThread, &root)
 	tester.Frame()
 	wb.Channels.ThreadReplyDraft().Set("已确认 150ms 阈值")
 	sh.Bump()
@@ -169,7 +168,7 @@ func TestChannelChatUIRightPanelsThreadPinsSearchAndInfo(t *testing.T) {
 	assertOpsContain(t, stub.CallOps(), protocol.EndpointChannelThreadCreate, protocol.EndpointChannelMessageSend)
 
 	// 2. Pins panel -> refresh dispatches channel.pin.list.
-	wb.Channels.OpenChannelPanel(sh, pageschannels.ChannelPanelPins, nil)
+	wb.Channels.OpenChannelPanel(sh.App, pageschannels.ChannelPanelPins, nil)
 	tester.Frame()
 	if err := tester.Click("channel-pins-refresh"); err != nil {
 		t.Fatalf("click channel-pins-refresh: %v", err)
@@ -178,7 +177,7 @@ func TestChannelChatUIRightPanelsThreadPinsSearchAndInfo(t *testing.T) {
 	assertOpsContain(t, stub.CallOps(), protocol.EndpointChannelPinList)
 
 	// 3. Search panel -> search dispatches channel.message.search.
-	wb.Channels.OpenChannelPanel(sh, pageschannels.ChannelPanelSearch, nil)
+	wb.Channels.OpenChannelPanel(sh.App, pageschannels.ChannelPanelSearch, nil)
 	tester.Frame()
 	wb.Channels.SearchQuery().Set("gateway")
 	sh.Bump()
@@ -190,7 +189,7 @@ func TestChannelChatUIRightPanelsThreadPinsSearchAndInfo(t *testing.T) {
 	assertOpsContain(t, stub.CallOps(), protocol.EndpointChannelMessageSearch)
 
 	// 4. Info/Settings panel -> save, notify, archive, previewDelete.
-	wb.Channels.OpenChannelPanel(sh, pageschannels.ChannelPanelInfo, nil)
+	wb.Channels.OpenChannelPanel(sh.App, pageschannels.ChannelPanelInfo, nil)
 	tester.Frame()
 	if err := tester.Click("channel-panel-save"); err != nil {
 		t.Fatalf("click channel-panel-save: %v", err)
@@ -224,7 +223,7 @@ func TestChannelChatUIRightPanelsThreadPinsSearchAndInfo(t *testing.T) {
 
 func TestChannelChatUIComposerAutocompleteMentionAndHashRef(t *testing.T) {
 	wb, sh, _ := newSeededWorkbench(t)
-	sh.Navigate(string(shell.RouteChannels))
+	sh.Navigate(string(RouteChannels))
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
 
@@ -257,8 +256,8 @@ func TestChannelChatUIShikiCodeCardWrapAndCopy(t *testing.T) {
 	wb, sh, _ := newSeededWorkbench(t)
 	tester := myui.NewTester(func() {
 		myui.Dynamic(func() {
-			_ = sh.Rev.Get()
-			wb.Channels.RenderShikiCodeCard(sh, sh.Env.Palette, "blk-1", "go", "package main\nfunc main() {}")
+			_ = sh.Store.Rev.Get()
+			wb.Channels.RenderShikiCodeCard(sh.App, sh.Env.Palette, "blk-1", "go", "package main\nfunc main() {}")
 		})
 	}, 800, 300)
 	defer tester.Close()
@@ -294,11 +293,11 @@ func TestChannelChatUIPresenceStripTracksWorkingAndWaitingSessions(t *testing.T)
 
 func TestChannelChatUIInlineIssueChipNavigation(t *testing.T) {
 	wb, sh, _ := newSeededWorkbench(t)
-	sh.Navigate(string(shell.RouteChannels))
+	sh.Navigate(string(RouteChannels))
 	tester := myui.NewTester(func() {
 		myui.Dynamic(func() {
-			_ = sh.Rev.Get()
-			wb.Channels.RenderMessageInlineTokens(sh, sh.Env.Palette, "请查看 #101 与 @沈括 的评审意见")
+			_ = sh.Store.Rev.Get()
+			wb.Channels.RenderMessageInlineTokens(sh.App, sh.Env.Palette, "请查看 #101 与 @沈括 的评审意见")
 		})
 	}, 800, 120)
 	defer tester.Close()
@@ -308,7 +307,7 @@ func TestChannelChatUIInlineIssueChipNavigation(t *testing.T) {
 		t.Fatalf("click channel-issue-chip-#101: %v", err)
 	}
 	tester.Frame()
-	if sh.Route != shell.RouteBoard || wb.Board.SelectedIssue() != "iss-1" {
+	if sh.Route != RouteBoard || wb.Board.SelectedIssue() != "iss-1" {
 		t.Fatalf("expected clicking #101 issue chip to navigate to /board, got %s", sh.Route)
 	}
 }
@@ -345,7 +344,7 @@ func TestChannelChatUIPartitionReactionsHandedReceipts(t *testing.T) {
 
 func TestChannelChatUIFloatingHoverToolbarActionsAndInlineEdit(t *testing.T) {
 	wb, sh, stub := newSeededWorkbench(t)
-	sh.Navigate(string(shell.RouteChannels))
+	sh.Navigate(string(RouteChannels))
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
 	tester.Frame()
@@ -366,7 +365,7 @@ func TestChannelChatUIFloatingHoverToolbarActionsAndInlineEdit(t *testing.T) {
 	}
 
 	// Activate floating toolbar on message row (simulates hover/active state).
-	wb.Channels.SetActiveMessage(sh, msgID)
+	wb.Channels.SetActiveMessage(sh.App, msgID)
 	sh.Bump()
 	tester.Frame()
 
@@ -489,7 +488,7 @@ func TestChannelChatUIFloatingHoverToolbarActionsAndInlineEdit(t *testing.T) {
 	}
 
 	// Re-activate and delete again -> after 5s countdown without Undo, dispatches channel.message.delete.
-	wb.Channels.SetActiveMessage(sh, msgID)
+	wb.Channels.SetActiveMessage(sh.App, msgID)
 	tester.Frame()
 	if err := tester.Click("msg-more-" + string(msgID)); err != nil {
 		t.Fatalf("click msg-more for final delete: %v", err)
@@ -513,7 +512,7 @@ func TestChannelChatUIFloatingHoverToolbarActionsAndInlineEdit(t *testing.T) {
 
 func TestChannelChatUIComposerUnifiedToolbarButtons(t *testing.T) {
 	wb, sh, _ := newSeededWorkbench(t)
-	sh.Navigate(string(shell.RouteChannels))
+	sh.Navigate(string(RouteChannels))
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
 	tester.Frame()
@@ -542,7 +541,7 @@ func TestChannelChatUIComposerUnifiedToolbarButtons(t *testing.T) {
 	tester.Click("channel-composer-command")
 	tester.Frame()
 
-	wb.Channels.SetPendingChannelNoteCard(sh, "note-arch")
+	wb.Channels.SetPendingChannelNoteCard(sh.App, "note-arch")
 	tester.Frame()
 	if err := tester.Click(locales.ChannelsRemoveNotecard()); err != nil {
 		t.Fatalf("remove attached note card: %v", err)
@@ -597,7 +596,7 @@ func TestChannelsLoadEarlierWithoutWhiteSpacerAndPersistHistory(t *testing.T) {
 		t.Fatalf("AttachEmbedded: %v", err)
 	}
 
-	sh.Navigate(string(shell.RouteChannels))
+	sh.Navigate(string(RouteChannels))
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
 	tester.Frame()
@@ -641,7 +640,7 @@ func TestChatFeedLoadingStateBeforeEventsLoaded(t *testing.T) {
 	sh.Bridge = nil
 
 	tester := myui.NewTester(func() {
-		st.RenderChatFeed(design.LightPalette, sh)
+		st.RenderChatFeed(design.LightPalette, sh.App)
 	}, 960, 640)
 	defer tester.Close()
 	tester.Frame()
@@ -706,16 +705,16 @@ func TestChannelUXOptimisticReactionPinEditRollback(t *testing.T) {
 	}
 
 	// 1. Optimistic reaction/pin/edit succeed -> reflected immediately in timeline snapshot.
-	if err := wb.Channels.ToggleMessageReaction(sh, msgID, "🎉", true); err != nil {
+	if err := wb.Channels.ToggleMessageReaction(sh.App, msgID, "🎉", true); err != nil {
 		t.Fatalf("ToggleMessageReaction: %v", err)
 	}
-	if err := wb.Channels.SetMessagePinned(sh, msgID, true); err != nil {
+	if err := wb.Channels.SetMessagePinned(sh.App, msgID, true); err != nil {
 		t.Fatalf("SetMessagePinned: %v", err)
 	}
-	if err := wb.Channels.UpdateChannelMessage(sh, msgID, "Optimistic body v2"); err != nil {
+	if err := wb.Channels.UpdateChannelMessage(sh.App, msgID, "Optimistic body v2"); err != nil {
 		t.Fatalf("UpdateChannelMessage: %v", err)
 	}
-	tl := wb.Channels.SnapshotTimeline(sh)
+	tl := wb.Channels.SnapshotTimeline(sh.App)
 	var found *protocol.ChatMessage
 	for i := range tl.ChanMsgs {
 		if tl.ChanMsgs[i].Id == msgID {
@@ -742,13 +741,13 @@ func TestChannelUXOptimisticReactionPinEditRollback(t *testing.T) {
 		return bridge.CallReply{}, nil
 	}
 	stub.mu.Unlock()
-	if err := wb.Channels.ToggleMessageReaction(sh, msgID, "🚀", true); err == nil {
+	if err := wb.Channels.ToggleMessageReaction(sh.App, msgID, "🚀", true); err == nil {
 		t.Fatalf("expected reaction RPC error")
 	}
-	if err := wb.Channels.UpdateChannelMessage(sh, msgID, "Should rollback"); err == nil {
+	if err := wb.Channels.UpdateChannelMessage(sh.App, msgID, "Should rollback"); err == nil {
 		t.Fatalf("expected edit RPC error")
 	}
-	tl2 := wb.Channels.SnapshotTimeline(sh)
+	tl2 := wb.Channels.SnapshotTimeline(sh.App)
 	for i := range tl2.ChanMsgs {
 		if tl2.ChanMsgs[i].Id == msgID {
 			if tl2.ChanMsgs[i].Text != "Optimistic body v2" {
@@ -802,7 +801,7 @@ func TestChannelUXLoadEarlierPreservesScrollAnchor(t *testing.T) {
 	if err := sh.Bridge.AttachEmbedded(stub); err != nil {
 		t.Fatalf("AttachEmbedded: %v", err)
 	}
-	sh.Navigate(string(shell.RouteChannels))
+	sh.Navigate(string(RouteChannels))
 	tester := myui.NewTester(sh.View, 1440, 720)
 	defer tester.Close()
 	tester.Frame()
@@ -828,7 +827,7 @@ func TestChannelUXCronSoftDeleteUndoAndAutoCommit(t *testing.T) {
 	wb, sh, stub := newSeededWorkbench(t)
 	sh.Bridge.ApplyBundle(protocol.SliceMaskOps, protocol.SliceBundle{Ops: protocol.OpsSlice{Crons: []protocol.CronView{{Id: "cron-undo-1", Name: "Morning Digest", Channel: "general", Enabled: true}}}})
 
-	sh.Navigate(string(shell.RouteChannels))
+	sh.Navigate(string(RouteChannels))
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
 	tester.Frame()
@@ -884,7 +883,7 @@ func TestChannelUXInitialLoadingSkeletonAndEmptyStates(t *testing.T) {
 	// #075: Simulate in-flight initial fetch -> must show channel-loading skeleton, not empty state.
 	wb.Channels.SetChannelMessagesLoading("general", true, false)
 
-	sh.Navigate(string(shell.RouteChannels))
+	sh.Navigate(string(RouteChannels))
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
 	tester.Frame()
@@ -893,7 +892,7 @@ func TestChannelUXInitialLoadingSkeletonAndEmptyStates(t *testing.T) {
 	}
 
 	// #080 + #031: Open Pins & Search panels -> verify rich empty states & rightPanelOpenSig sync.
-	wb.Channels.OpenChannelPanel(sh, pageschannels.ChannelPanelPins, nil)
+	wb.Channels.OpenChannelPanel(sh.App, pageschannels.ChannelPanelPins, nil)
 	tester.Frame()
 	if !wb.Channels.RightPanelOpenSig().Peek() {
 		t.Fatalf("expected rightPanelOpenSig=true when panel opens (#031)")
@@ -909,7 +908,7 @@ func TestChannelUXInitialLoadingSkeletonAndEmptyStates(t *testing.T) {
 		t.Fatalf("expected rightPanelOpenSig=false after closing panel (#031)")
 	}
 
-	wb.Channels.OpenChannelPanel(sh, pageschannels.ChannelPanelSearch, nil)
+	wb.Channels.OpenChannelPanel(sh.App, pageschannels.ChannelPanelSearch, nil)
 	tester.Frame()
 	if _, ok := tester.Find("channel-search-hints"); !ok {
 		t.Fatalf("expected channel-search-hints when search query is empty (#080)")
@@ -935,7 +934,7 @@ func TestChannelUXContextPlaceholderPromoteAndBacklogBanner(t *testing.T) {
 	repo := "vibevalley"
 
 	// #090: Context-aware placeholder shows channel, repo, and responder.
-	ph := pageschannels.BuildComposerPlaceholder(sh, pageschannels.TimelineSnapshot{
+	ph := pageschannels.BuildComposerPlaceholder(sh.App, pageschannels.TimelineSnapshot{
 		DisplayName: "general",
 		RepoName:    repo,
 		ActiveCh:    &protocol.Channel{Id: "general", Type: protocol.ChannelTypeChannel, Orchestrator: &orch},
@@ -952,10 +951,10 @@ func TestChannelUXContextPlaceholderPromoteAndBacklogBanner(t *testing.T) {
 	if !strings.Contains(md, "请修复重试策略") || !strings.Contains(md, "需要加 429 退避单测") {
 		t.Fatalf("expected message + thread context in promoted markdown, got %q", md)
 	}
-	wb.Channels.ContinueMessageInProjects(sh, pageschannels.MessageView{
+	wb.Channels.ContinueMessageInProjects(sh.App, pageschannels.MessageView{
 		ID: "m-ctx", ChannelID: "general", Author: "沈括", Repo: repo, Text: "请修复重试策略",
 	})
-	if sh.Route != shell.RouteProjects {
+	if sh.Route != RouteProjects {
 		t.Fatalf("expected RouteProjects after continueChannelMessageInProjects (#099)")
 	}
 	if got := wb.Projects.ChatDraft.Peek(); got != "" {
@@ -972,7 +971,7 @@ func TestChannelUXContextPlaceholderPromoteAndBacklogBanner(t *testing.T) {
 	if err := sh.Bridge.AttachEmbedded(stub); err != nil {
 		t.Fatalf("AttachEmbedded backlog: %v", err)
 	}
-	sh.Navigate(string(shell.RouteChannels))
+	sh.Navigate(string(RouteChannels))
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
 	tester.Frame()

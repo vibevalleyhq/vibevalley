@@ -23,7 +23,6 @@ import (
 	"vibevalley.dev/vibevalley/gui/desktop"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/host/updater"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/agent"
 	"vibevalley.dev/vibevalley/internal/cli"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
@@ -61,7 +60,7 @@ type DesktopOptions struct {
 type DesktopApp struct {
 	Host       *platform.Host
 	Bridge     *bridge.Bridge
-	Shell      *shell.Shell
+	Shell      *desktop.Shell
 	Workbench  *desktop.Workbench
 	ServerApp  *server.App
 	Listener   *gateway.Listener
@@ -202,7 +201,7 @@ func run(ctx context.Context, args []string, cliOpts cli.RunOptions) int {
 				mygo.App.Focus()
 			},
 			func() {
-				app.Shell.Navigate(string(shell.RouteFarm))
+				app.Shell.Navigate(string(desktop.RouteFarm))
 				if w := app.MainWindow.Load(); w != nil && !w.IsDestroyed() {
 					w.Show()
 					w.Focus()
@@ -403,7 +402,7 @@ func needsIslandSync(mask protocol.SliceMask) bool {
 		mask.Contains(protocol.SliceKindInbox)
 }
 
-// bootDesktopApp wires all 4 desktop layers (platform <- bridge <- shell <- views),
+// bootDesktopApp wires desktop layers (platform <- bridge <- state <- desktop),
 // boots the embedded Go server in Mode::Embedded (with 0600 server.json announcement & zero-copy
 // InProcBridge) unless Mode::Remote or an explicit InProc bridge is supplied, and optionally
 // starts the loopback VDP gate.
@@ -416,7 +415,7 @@ func bootDesktopApp(ctx context.Context, opts DesktopOptions) (*DesktopApp, erro
 	}
 
 	host := platform.NewHost()
-	var sh *shell.Shell
+	var sh *desktop.Shell
 	b := bridge.NewBridge(nil)
 	b.SetOnWakeSlice(func(mask protocol.SliceMask) {
 		if sh == nil {
@@ -430,7 +429,7 @@ func bootDesktopApp(ctx context.Context, opts DesktopOptions) (*DesktopApp, erro
 		}
 		sh.WakeSliceFromBackground(mask)
 	})
-	sh = shell.NewShellWithOptions(b, host, opts.Dark, shell.Options{NativeLocale: opts.NativeApp})
+	sh = desktop.NewShellWithOptions(b, host, opts.Dark, desktop.Options{NativeLocale: opts.NativeApp})
 	sh.SetUpdater(updater.NewUpdaterFromEnv(opts.HomeDir))
 	if opts.NativeApp {
 		mygo.App.OnLocaleChanged(func(lang string) {
@@ -440,16 +439,16 @@ func bootDesktopApp(ctx context.Context, opts DesktopOptions) (*DesktopApp, erro
 	wb := desktop.NewWorkbench()
 	wb.Bind(sh)
 	sh.SetTerminalHooks(
-		func(terminalID string) shell.TerminalGridSnapshot {
+		func(terminalID string) desktop.TerminalGridSnapshot {
 			cols, rows, text, ok := wb.ActiveTerminalGrid()
 			if !ok {
-				return shell.TerminalGridSnapshot{TerminalID: terminalID}
+				return desktop.TerminalGridSnapshot{TerminalID: terminalID}
 			}
 			var lines []string
 			if text != "" {
 				lines = strings.Split(text, "\n")
 			}
-			return shell.TerminalGridSnapshot{
+			return desktop.TerminalGridSnapshot{
 				TerminalID: terminalID,
 				Cols:       cols,
 				Rows:       rows,
@@ -511,7 +510,7 @@ func bootDesktopApp(ctx context.Context, opts DesktopOptions) (*DesktopApp, erro
 	app.Menu = platform.BuildAppMenu(platform.MenuActions{
 		NewLabel:         sh.NewLabel(),
 		OnNewItem:        sh.NewItem,
-		OnNewTerminal:    func() { sh.Navigate(string(shell.RouteSessions)) },
+		OnNewTerminal:    func() { sh.Navigate(string(desktop.RouteSessions)) },
 		OnCommandPalette: func() { sh.ToggleCommandPalette() },
 		OnToggleSidebar:  func() { sh.SidebarOpen = !sh.SidebarOpen; sh.BumpChrome() },
 		OnToggleIsland: func() {
@@ -522,7 +521,7 @@ func bootDesktopApp(ctx context.Context, opts DesktopOptions) (*DesktopApp, erro
 			}
 			sh.BumpChrome()
 		},
-		OnSettings: func() { sh.Navigate(string(shell.RouteSettings)) },
+		OnSettings: func() { sh.Navigate(string(desktop.RouteSettings)) },
 		OnCheckUpdates: func() {
 			sh.Navigate("/settings/updates")
 			sh.CheckForUpdates()

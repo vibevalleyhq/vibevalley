@@ -4,7 +4,7 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/locales"
 )
 
@@ -13,7 +13,7 @@ type noteNotice struct {
 	retry           func()
 }
 
-func (st *Page) showNotice(s *shell.Shell, noteID, message string, retry func()) {
+func (st *Page) showNotice(s *state.App, noteID, message string, retry func()) {
 	st.mu.Lock()
 	st.notice = noteNotice{noteID, message, retry}
 	st.LastStatusMsg = message
@@ -21,7 +21,7 @@ func (st *Page) showNotice(s *shell.Shell, noteID, message string, retry func())
 	st.bumpChrome(s)
 }
 
-func (st *Page) renderNotice(p design.Palette, s *shell.Shell, noteID string) {
+func (st *Page) renderNotice(p design.Palette, s *state.App, noteID string) {
 	st.mu.Lock()
 	n := st.notice
 	st.mu.Unlock()

@@ -5,12 +5,12 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
 
-func (pg *Page) renderChannelHeaderBar(s *shell.Shell, p design.Palette, ex *channelComposerExtra, tl TimelineSnapshot) {
+func (pg *Page) renderChannelHeaderBar(s *state.App, p design.Palette, ex *channelComposerExtra, tl TimelineSnapshot) {
 	ch, id := tl.ActiveCh, tl.ActiveID
 	panel := pg.RightPanel()
 	design.Toolbar(p, func() {

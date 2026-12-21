@@ -12,12 +12,11 @@ import (
 
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
-func newDashboardFixtureWorkbench(t *testing.T, dark bool) (*Workbench, *shell.Shell, *stubInProc) {
+func newDashboardFixtureWorkbench(t *testing.T, dark bool) (*Workbench, *Shell, *stubInProc) {
 	t.Helper()
 	nowMs := time.Now().UnixMilli()
 	recentMs := nowMs - 19*60*1000
@@ -104,7 +103,7 @@ func newDashboardFixtureWorkbench(t *testing.T, dark bool) (*Workbench, *shell.S
 	if err := b.AttachEmbedded(stub); err != nil {
 		t.Fatalf("AttachEmbedded: %v", err)
 	}
-	sh := shell.NewShell(b, platform.NewHost(), dark)
+	sh := NewShell(b, platform.NewHost(), dark)
 	sh.OpeningVisible = false
 	wb := NewWorkbench()
 	wb.Bind(sh)
@@ -113,7 +112,7 @@ func newDashboardFixtureWorkbench(t *testing.T, dark bool) (*Workbench, *shell.S
 
 func TestDashboardViewTabsAndIssueJump(t *testing.T) {
 	wb, sh, stub := newDashboardFixtureWorkbench(t, false)
-	sh.Route = shell.RouteID("/dashboard")
+	sh.Route = RouteID("/dashboard")
 
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
@@ -163,7 +162,7 @@ func TestDashboardViewTabsAndIssueJump(t *testing.T) {
 		t.Fatalf("click attention issue #5: %v", err)
 	}
 	tester.Frame()
-	if sh.Route != shell.RouteBoard || wb.Board.SelectedIssue() != "iss-5" {
+	if sh.Route != RouteBoard || wb.Board.SelectedIssue() != "iss-5" {
 		t.Fatalf("expected jump to /board iss-5, got route=%s selected=%q", sh.Route, wb.Board.SelectedIssue())
 	}
 }
@@ -171,7 +170,7 @@ func TestDashboardViewTabsAndIssueJump(t *testing.T) {
 func TestRuntimesViewSelectionToggleAndEnvAdd(t *testing.T) {
 	wb, sh, stub := newDashboardFixtureWorkbench(t, false)
 	seedSetupRuntimes(t, wb, stub)
-	sh.Route = shell.RouteID("/runtimes")
+	sh.Route = RouteID("/runtimes")
 
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
@@ -273,7 +272,7 @@ func TestAgentsMediaDevToolsRPCWiring(t *testing.T) {
 	defer tester.Close()
 
 	// 1. Agents detail panel RPCs: runtime.refresh, session.openWorkspace, session.stop, session.approval.resolve, session.eval.create
-	sh.Route = shell.RouteID("/agents")
+	sh.Route = RouteID("/agents")
 	sh.Bump()
 	tester.Frame()
 	if err := tester.Click("Select Agent worker-claude"); err != nil {
@@ -301,7 +300,7 @@ func TestAgentsMediaDevToolsRPCWiring(t *testing.T) {
 	}
 
 	// 2. Media view RPCs: voice.moss.verify, media.image.create, media.speech.create, library.item.add
-	sh.Route = shell.RouteMedia
+	sh.Route = RouteMedia
 	sh.Bump()
 	tester.Frame()
 	clickMedia := func(btn string) {
@@ -319,13 +318,13 @@ func TestAgentsMediaDevToolsRPCWiring(t *testing.T) {
 	clickMedia("media-prompt")
 	tester.Type("Evening in the valley")
 	clickMedia("media-submit")
-	clickMedia("任务类型")
+	clickMedia("media-task-type")
 	clickMedia("合成语音")
 	clickMedia("校验语音")
 	clickMedia("media-voice")
 	tester.Type("test-voice")
 	clickMedia("media-submit")
-	clickMedia("任务类型")
+	clickMedia("media-task-type")
 	clickMedia("导入已有素材")
 	clickMedia("media-input-path")
 	tester.Type("/tmp/test.png")
@@ -343,7 +342,7 @@ func TestAgentsMediaDevToolsRPCWiring(t *testing.T) {
 	}
 
 	// 3. DevTools RPC Diagnostics tab: debug.snapshot, debug.bundle.export, agent.validate, attachment.create, attachment.file, media.input.create
-	sh.Route = shell.RouteDevTools
+	sh.Route = RouteDev
 	sh.Bump()
 	tester.Frame()
 	if err := tester.Click("RPC Diagnostics"); err != nil {
@@ -380,7 +379,7 @@ func TestAgentsViewFilterToggleAndTemplateExpand(t *testing.T) {
 		}
 		return bridge.CallReply{}, nil
 	}
-	sh.Route = shell.RouteID("/agents")
+	sh.Route = RouteID("/agents")
 
 	tester := myui.NewTester(sh.View, 1440, 1080)
 	defer tester.Close()
@@ -454,12 +453,12 @@ func TestRenderDashboardRuntimesAgentsShots1440x900(t *testing.T) {
 	defer tester.Close()
 
 	pages := []struct {
-		route shell.RouteID
+		route RouteID
 		name  string
 	}{
-		{shell.RouteID("/dashboard"), "dashboard.png"},
-		{shell.RouteID("/runtimes"), "runtimes.png"},
-		{shell.RouteID("/agents"), "agents.png"},
+		{RouteID("/dashboard"), "dashboard.png"},
+		{RouteID("/runtimes"), "runtimes.png"},
+		{RouteID("/agents"), "agents.png"},
 	}
 
 	for _, pg := range pages {

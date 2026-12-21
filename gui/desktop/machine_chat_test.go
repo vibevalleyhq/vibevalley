@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	pagesprojects "vibevalley.dev/vibevalley/gui/pages/projects"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/gui/testkit"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
@@ -17,7 +16,7 @@ func TestMachineChatSelectorBashAndPromptRPC(t *testing.T) {
 	// Seed a local repo with a real local path so we verify remote routing omits local cwd.
 	repo := pagesprojects.BuildRepoEntry("demo-repo", t.TempDir(), nil, nil)
 	wb.Projects.Repos = []*pagesprojects.RepoEntry{repo}
-	wb.Projects.LocateRepo(sh, "demo-repo")
+	wb.Projects.LocateRepo(sh.App, "demo-repo")
 
 	stub.callFn = func(op string, _ json.RawMessage) (bridge.CallReply, error) {
 		switch op {
@@ -57,7 +56,7 @@ func TestMachineChatSelectorBashAndPromptRPC(t *testing.T) {
 		},
 	}
 
-	sh.Navigate(string(shell.RouteProjects))
+	sh.Navigate(string(RouteProjects))
 	tt := testkit.NewTester(t, sh.View, 1440, 900)
 	tt.Frame()
 

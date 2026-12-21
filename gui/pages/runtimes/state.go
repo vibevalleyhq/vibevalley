@@ -15,7 +15,6 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
@@ -25,9 +24,7 @@ import (
 // Page owns UI state and env/MCP editors for the `/runtimes` route.
 type Page struct {
 	mu                    sync.Mutex
-	OnOpenDashboardTab    func(tab string)
-	OnStartChat           func(*shell.Shell, string)
-	HasConfiguredProvider func(*shell.Shell) bool
+	HasConfiguredProvider func(*state.App) bool
 	pendingSettings       map[string]bool
 	failedSettings        map[string]protocol.RuntimeSettings
 	loadStatus            state.AsyncStatus
@@ -128,7 +125,7 @@ func mcpHostForRuntime(id string) (protocol.McpHostId, bool) {
 	}
 }
 
-func saveRuntimeMcpServer(s *shell.Shell, st *Page, runtimeID string, host protocol.McpHostId, name, cmdOrURL string) {
+func saveRuntimeMcpServer(s *state.App, st *Page, runtimeID string, host protocol.McpHostId, name, cmdOrURL string) {
 	req := protocol.McpServerSaveInput{
 		Host:      host,
 		Name:      name,
@@ -185,7 +182,7 @@ func saveRuntimeMcpServer(s *shell.Shell, st *Page, runtimeID string, host proto
 	st.mu.Unlock()
 }
 
-func toggleRuntimeMcpServer(s *shell.Shell, st *Page, runtimeID string, host protocol.McpHostId, name string, enabled bool) {
+func toggleRuntimeMcpServer(s *state.App, st *Page, runtimeID string, host protocol.McpHostId, name string, enabled bool) {
 	if s != nil && s.Bridge != nil {
 		s.RunRPCAsync("runtime-mcp-toggle-"+name, 10*time.Second, protocol.EndpointRuntimeMcpServerToggle.Op(), protocol.McpServerToggleInput{
 			Host:    host,
@@ -214,7 +211,7 @@ func toggleRuntimeMcpServer(s *shell.Shell, st *Page, runtimeID string, host pro
 	st.mu.Unlock()
 }
 
-func removeRuntimeMcpServer(s *shell.Shell, st *Page, runtimeID string, host protocol.McpHostId, name string) {
+func removeRuntimeMcpServer(s *state.App, st *Page, runtimeID string, host protocol.McpHostId, name string) {
 	if s != nil && s.Bridge != nil {
 		s.RunRPCAsync("runtime-mcp-remove-"+name, 10*time.Second, protocol.EndpointRuntimeMcpServerRemove.Op(), protocol.McpServerRemoveInput{
 			Host: host,
@@ -264,7 +261,7 @@ func selectRuntimeItem(st *Page, rt protocol.RuntimeInfo) {
 	st.mu.Unlock()
 }
 
-func ensureRuntimesLoaded(s *shell.Shell, st *Page, force bool) {
+func ensureRuntimesLoaded(s *state.App, st *Page, force bool) {
 	var sessSeq int64
 	if s != nil && s.Bridge != nil {
 		sessSeq = s.Bridge.Sessions().Seq
@@ -288,7 +285,7 @@ func ensureRuntimesLoaded(s *shell.Shell, st *Page, force bool) {
 	}
 }
 
-func fetchRuntimesSync(parentCtx context.Context, s *shell.Shell, st *Page, force bool) {
+func fetchRuntimesSync(parentCtx context.Context, s *state.App, st *Page, force bool) {
 	ctx, cancel := context.WithTimeout(parentCtx, 30*time.Second)
 	defer cancel()
 
@@ -300,7 +297,7 @@ func fetchRuntimesSync(parentCtx context.Context, s *shell.Shell, st *Page, forc
 			loaded, _ = s.Store.Catalog.LoadRuntimes(ctx)
 		}
 	} else {
-		loaded, _ = shell.CallRPC[[]protocol.RuntimeInfo](ctx, s, protocol.EndpointRuntimeList, nil)
+		loaded, _ = state.CallRPC[[]protocol.RuntimeInfo](ctx, s, protocol.EndpointRuntimeList, nil)
 	}
 
 	st.mu.Lock()
@@ -350,7 +347,7 @@ func fetchRuntimesSync(parentCtx context.Context, s *shell.Shell, st *Page, forc
 	}
 }
 
-func syncRuntimesFromCatalog(s *shell.Shell, st *Page) {
+func syncRuntimesFromCatalog(s *state.App, st *Page) {
 	if s == nil || s.Store == nil || s.Store.Catalog == nil {
 		return
 	}
@@ -393,7 +390,7 @@ func syncRuntimesFromCatalog(s *shell.Shell, st *Page) {
 	}
 }
 
-func refreshSingleRuntime(s *shell.Shell, st *Page, id string) {
+func refreshSingleRuntime(s *state.App, st *Page, id string) {
 	rtID := strings.TrimSpace(id)
 	if rtID == "" {
 		return
@@ -411,7 +408,7 @@ func refreshSingleRuntime(s *shell.Shell, st *Page, id string) {
 		if s.Store != nil && s.Store.Catalog != nil {
 			updated, err = s.Store.Catalog.RefreshRuntime(ctx, rtID)
 		} else {
-			updated, err = shell.CallRPC[protocol.RuntimeInfo](ctx, s, protocol.EndpointRuntimeRefresh, protocol.RuntimeRefreshInput{Id: rtID})
+			updated, err = state.CallRPC[protocol.RuntimeInfo](ctx, s, protocol.EndpointRuntimeRefresh, protocol.RuntimeRefreshInput{Id: rtID})
 		}
 		if err == nil && updated.Id != "" {
 			st.mu.Lock()
@@ -436,7 +433,7 @@ func refreshSingleRuntime(s *shell.Shell, st *Page, id string) {
 	})
 }
 
-func saveRuntimeSettings(s *shell.Shell, st *Page, id string, next protocol.RuntimeSettings) {
+func saveRuntimeSettings(s *state.App, st *Page, id string, next protocol.RuntimeSettings) {
 	if next.Env == nil {
 		next.Env = map[string]string{}
 	}
@@ -453,7 +450,7 @@ func saveRuntimeSettings(s *shell.Shell, st *Page, id string, next protocol.Runt
 	st.pendingSettings[id] = true
 	delete(st.failedSettings, id)
 	st.mu.Unlock()
-	shell.CallRPCAsync(s, "save-runtime-"+id, 10*time.Second, protocol.EndpointRuntimeSettingUpdate, protocol.RuntimeSettingUpdateInput{
+	state.CallRPCAsync(s, "save-runtime-"+id, 10*time.Second, protocol.EndpointRuntimeSettingUpdate, protocol.RuntimeSettingUpdateInput{
 		Id:            id,
 		Enabled:       next.Enabled,
 		BinPath:       next.BinPath,
@@ -507,7 +504,7 @@ func runtimeStatusDotColor(rt protocol.RuntimeInfo, p design.Palette) style.Colo
 	}
 }
 
-func runtimeHeroBadge(s *shell.Shell, rt protocol.RuntimeInfo, p design.Palette) (bg, fg, dot style.Color, label string) {
+func runtimeHeroBadge(s *state.App, rt protocol.RuntimeInfo, p design.Palette) (bg, fg, dot style.Color, label string) {
 	switch rt.Installation.Status {
 	case protocol.InstallationStatusAvailable:
 		if rt.Settings.Enabled {
@@ -537,7 +534,7 @@ func MaskEnvValue(val string) string {
 	return string(runes[:3]) + "••••" + string(runes[len(runes)-4:])
 }
 
-func restoreRuntimeEnvVar(s *shell.Shell, st *Page, runtimeID, key, val string) {
+func restoreRuntimeEnvVar(s *state.App, st *Page, runtimeID, key, val string) {
 	st.mu.Lock()
 	var current *protocol.RuntimeSettings
 	for i := range st.runtimes {

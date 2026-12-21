@@ -10,7 +10,7 @@ import (
 	"testing"
 
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
@@ -30,13 +30,13 @@ func (f *failingNotesOpTransport) Call(ctx context.Context, op string, body json
 func TestNotesUX018TopBarProgressiveDisclosureAndOutlineToggle(t *testing.T) {
 	st, sh, _ := newTestNotesShell(t)
 	var shareOpened bool
-	st.OnOpenShareCard = func(_ *shell.Shell, _, _ string) {
+	st.OnOpenShareCard = func(_ *state.App, _, _ string) {
 		shareOpened = true
 	}
 
 	tester := myui.NewTester(func() {
 		myui.Dynamic(func() {
-			_ = sh.Rev.Get()
+			_ = sh.Store.Rev.Get()
 			st.Render(sh)
 		})
 	}, 1440, 900)
@@ -101,7 +101,7 @@ func TestNotesUX033PerNoteIndependentScrollRestoration(t *testing.T) {
 
 	tester := myui.NewTester(func() {
 		myui.Dynamic(func() {
-			_ = sh.Rev.Get()
+			_ = sh.Store.Rev.Get()
 			st.Render(sh)
 		})
 	}, 1440, 600)
@@ -157,14 +157,14 @@ func TestNotesUX033PerNoteIndependentScrollRestoration(t *testing.T) {
 func TestNotesUX046SlashCommandFilteringAndKeyboardInsert(t *testing.T) {
 	st, sh, b := newTestNotesShell(t)
 	var shareOpened bool
-	st.OnOpenShareCard = func(_ *shell.Shell, _, _ string) {
+	st.OnOpenShareCard = func(_ *state.App, _, _ string) {
 		shareOpened = true
 	}
 	tr := newStatefulEditorTransport()
 	if err := b.AttachEmbedded(tr); err != nil {
 		t.Fatalf("AttachEmbedded: %v", err)
 	}
-	sh.Navigate(string(shell.RouteNotes))
+	sh.Navigate(string(state.RouteNotes))
 	st.selectAndLoadNoteRPC(sh, noteEntry{ID: "note-oauth", Title: "OAuth Design", NoteType: protocol.NoteTypeDoc})
 
 	// Verify filtering for all 5 requested commands.
@@ -309,7 +309,7 @@ func TestNotesUX070SoftDeleteUndoToastForNotesAndFiles(t *testing.T) {
 		t.Fatalf("expected note.delete NOT called while inside 8s undo window")
 	}
 
-	// Verify Undo toast was pushed via shell.NotifyUndo and triggers restore!
+	// Verify Undo toast was pushed via state.NotifyUndo and triggers restore!
 	toasts := sh.Toasts.Items()
 	if len(toasts) == 0 || toasts[len(toasts)-1].ActionLabel == "" {
 		t.Fatalf("expected Undo toast with ActionLabel, got %+v", toasts)
@@ -383,7 +383,7 @@ func TestNotesUX083BrokenLocalImagePlaceholderReselectAndReveal(t *testing.T) {
 
 	tester := myui.NewTester(func() {
 		myui.Dynamic(func() {
-			_ = sh.Rev.Get()
+			_ = sh.Store.Rev.Get()
 			st.Render(sh)
 		})
 	}, 1440, 900)
@@ -415,9 +415,9 @@ func TestNotesUX083BrokenLocalImagePlaceholderReselectAndReveal(t *testing.T) {
 func TestNotesUX095BacklinksPillAndDirectNavigation(t *testing.T) {
 	st, sh, b := newTestNotesShell(t)
 	var selectedIssue protocol.IssueId
-	sh.OnSelectTarget = func(route shell.RouteID, issueID string) bool {
+	sh.OnSelectTarget = func(route state.RouteID, issueID string) bool {
 		selectedIssue = issueID
-		return route == shell.RouteBoard
+		return route == state.RouteBoard
 	}
 	b.ApplyBundle(protocol.SliceMaskBoard|protocol.SliceMaskSessions, protocol.SliceBundle{
 		Board: protocol.BoardSlice{
@@ -437,7 +437,7 @@ func TestNotesUX095BacklinksPillAndDirectNavigation(t *testing.T) {
 
 	tester := myui.NewTester(func() {
 		myui.Dynamic(func() {
-			_ = sh.Rev.Get()
+			_ = sh.Store.Rev.Get()
 			st.Render(sh)
 		})
 	}, 1440, 900)
@@ -453,20 +453,16 @@ func TestNotesUX095BacklinksPillAndDirectNavigation(t *testing.T) {
 		t.Fatalf("click notes-backlink-item-0: %v", err)
 	}
 	tester.Frame()
-	if sh.Route != shell.RouteBoard || selectedIssue != "iss-1" {
+	if sh.Route != state.RouteBoard || selectedIssue != "iss-1" {
 		t.Fatalf("expected navigation to /board with OnSelectIssue=iss-1, got route=%s issue=%q", sh.Route, selectedIssue)
 	}
 }
 
 func TestNotesUX107ParagraphDispatchToProjectAgentAndShareCard(t *testing.T) {
 	st, sh, _ := newTestNotesShell(t)
-	var shareTitle, shareText, dispatchedPrompt string
-	st.OnOpenShareCard = func(_ *shell.Shell, title, text string) {
+	var shareTitle, shareText string
+	st.OnOpenShareCard = func(_ *state.App, title, text string) {
 		shareTitle, shareText = title, text
-	}
-	st.OnDispatchToProjectAgent = func(s *shell.Shell, prompt string) {
-		s.Navigate(string(shell.RouteProjects))
-		dispatchedPrompt = prompt
 	}
 	st.mu.Lock()
 	st.LoadedCustomDoc = true
@@ -480,7 +476,7 @@ func TestNotesUX107ParagraphDispatchToProjectAgentAndShareCard(t *testing.T) {
 
 	tester := myui.NewTester(func() {
 		myui.Dynamic(func() {
-			_ = sh.Rev.Get()
+			_ = sh.Store.Rev.Get()
 			st.Render(sh)
 		})
 	}, 1440, 900)
@@ -509,11 +505,12 @@ func TestNotesUX107ParagraphDispatchToProjectAgentAndShareCard(t *testing.T) {
 		t.Fatalf("click notes-block-send-agent-blk_req: %v", err)
 	}
 	tester.Frame()
-	if sh.Route != shell.RouteProjects {
+	if sh.Route != state.RouteProjects {
 		t.Fatalf("expected route /projects after dispatching note paragraph, got %s", sh.Route)
 	}
+	dispatchedPrompt := sh.Store.Router.Query("draft")
 	if !strings.Contains(dispatchedPrompt, "OAuth2 Refresh Token 并发防重放锁") {
-		t.Fatalf("expected OnDispatchToProjectAgent prefilled with note paragraph, got %q", dispatchedPrompt)
+		t.Fatalf("expected /projects?draft=... prefilled with note paragraph, got %q", dispatchedPrompt)
 	}
 }
 
@@ -521,7 +518,7 @@ func TestNotesShareCardUsesOnlyCurrentNote(t *testing.T) {
 	st, sh, _ := newTestNotesShell(t)
 	st.ServerSynced = true
 	var shared string
-	st.OnOpenShareCard = func(_ *shell.Shell, _, body string) { shared = body }
+	st.OnOpenShareCard = func(_ *state.App, _, body string) { shared = body }
 	for _, tc := range []struct {
 		kind   protocol.NoteType
 		blocks []protocol.DocBlock

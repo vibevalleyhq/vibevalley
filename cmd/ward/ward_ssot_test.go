@@ -81,7 +81,7 @@ import "context"
 type Bridge struct{}
 func (*Bridge) Call(context.Context, string, any) (any, error) { return nil, nil }
 `)
-	writeTestFile(t, dir, "gui/shell/desktop/rpc.go", `package shell
+	writeTestFile(t, dir, "gui/state/rpc.go", `package state
 import "context"
 func CallRPC[T any](context.Context, any, string, any) (T, error) { var z T; return z, nil }
 `)
@@ -89,14 +89,14 @@ func CallRPC[T any](context.Context, any, string, any) (T, error) { var z T; ret
 import (
 	"context"
 	"example.com/ssot/internal/client/bridge"
-	shell "example.com/ssot/gui/shell/desktop"
+	"example.com/ssot/gui/state"
 )
 func Bad(b *bridge.Bridge) {
 	_, _ = b.Call(context.Background(), "runtime.refresh", nil)
-	_, _ = shell.CallRPC[string](context.Background(), nil, "runtime.refresh", nil)
+	_, _ = state.CallRPC[string](context.Background(), nil, "runtime.refresh", nil)
 }
 func Good(ctx context.Context) {
-	_, _ = shell.CallRPC[string](ctx, nil, "runtime.refresh", nil)
+	_, _ = state.CallRPC[string](ctx, nil, "runtime.refresh", nil)
 }
 `)
 

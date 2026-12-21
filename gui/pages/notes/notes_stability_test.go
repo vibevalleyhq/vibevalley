@@ -6,13 +6,13 @@ import (
 	"testing"
 
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
 func TestNotesCheckboxAndEditZeroCollateralRebuildsAndZeroScrollDrift(t *testing.T) {
 	st, sh, _ := newTestNotesShell(t)
-	sh.Navigate(string(shell.RouteNotes))
+	sh.Navigate(string(state.RouteNotes))
 
 	blocks := []protocol.DocBlock{
 		{ID: "h1", Kind: protocol.BlockKind{Type: protocol.BlockKindTypeHeading, Heading: &protocol.BlockHeading{Level: 1, Text: "Stability Acceptance Doc"}}},

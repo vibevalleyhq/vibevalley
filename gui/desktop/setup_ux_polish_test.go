@@ -135,7 +135,7 @@ func TestSetupUXAgentsCapabilitiesOptimisticAdoptAndDeleteUndo(t *testing.T) {
 	tester.Frame()
 
 	// #058: Adopting template highlights newly added agent
-	st.AdoptTemplate(sh, protocol.AgentTemplate{
+	st.AdoptTemplate(sh.App, protocol.AgentTemplate{
 		Id:      "qa-pro",
 		Name:    "测试专家",
 		Role:    protocol.AgentRoleWorker,
@@ -154,7 +154,7 @@ func TestSetupUXAgentsCapabilitiesOptimisticAdoptAndDeleteUndo(t *testing.T) {
 
 	// #067: Deleting teammate caches JSON and 8s Undo rebuilds it via agent.create
 	targetID := highlightedID
-	st.DeleteByID(sh, targetID)
+	st.DeleteByID(sh.App, targetID)
 	sh.Bump()
 	tester.Frame()
 	toasts := sh.Toasts.Items()

@@ -14,14 +14,14 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 	"vibevalley.dev/vibevalley/pkg/oar"
 	"vibevalley.dev/vibevalley/pkg/oar/core"
 )
 
-func renderRuntimeSettingsCard(s *shell.Shell, p design.Palette, st *Page, rt protocol.RuntimeInfo, modelPickerOpen bool) {
+func renderRuntimeSettingsCard(s *state.App, p design.Palette, st *Page, rt protocol.RuntimeInfo, modelPickerOpen bool) {
 	resolvedCmd := ""
 	if rt.Installation.Status == protocol.InstallationStatusAvailable && rt.Installation.Available != nil {
 		resolvedCmd = rt.Installation.Available.Command
@@ -229,7 +229,7 @@ func renderRuntimeSettingsCard(s *shell.Shell, p design.Palette, st *Page, rt pr
 	})
 }
 
-func renderRuntimeModelsCard(s *shell.Shell, p design.Palette, rt protocol.RuntimeInfo) {
+func renderRuntimeModelsCard(s *state.App, p design.Palette, rt protocol.RuntimeInfo) {
 	var models []protocol.ModelEntry
 	if rt.Models != nil {
 		models = *rt.Models
@@ -355,7 +355,7 @@ func runtimeInstallDiagnostic(rt protocol.RuntimeInfo) (binName, installCmd, pat
 	return binName, installCmd, pathSummary
 }
 
-func renderRuntimeUnavailableDiagnostic(s *shell.Shell, p design.Palette, rt protocol.RuntimeInfo) {
+func renderRuntimeUnavailableDiagnostic(s *state.App, p design.Palette, rt protocol.RuntimeInfo) {
 	if rt.Installation.Status != protocol.InstallationStatusNotFound && rt.Installation.Status != protocol.InstallationStatusUnsupported {
 		return
 	}
@@ -408,7 +408,7 @@ func renderRuntimeUnavailableDiagnostic(s *shell.Shell, p design.Palette, rt pro
 
 // --- #021 Runtime Env Var Masking / Collapsible Editor & #068 Undo Toast ---
 
-func renderRuntimeEnvSection(s *shell.Shell, p design.Palette, st *Page, rt protocol.RuntimeInfo) {
+func renderRuntimeEnvSection(s *state.App, p design.Palette, st *Page, rt protocol.RuntimeInfo) {
 	st.mu.Lock()
 	expanded, reveal := st.envExpanded[rt.Id], st.envReveal[rt.Id]
 	st.mu.Unlock()

@@ -7,7 +7,6 @@ import (
 
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/gui/testkit"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
@@ -21,7 +20,7 @@ type DesktopDriver interface {
 	ExpectHidden(t testing.TB, label string)
 	Press(t testing.TB, label string)
 	Shortcut(t testing.TB, mods myui.Modifiers, key myui.Key)
-	ExpectRoute(t testing.TB, route shell.RouteID)
+	ExpectRoute(t testing.TB, route RouteID)
 	SetRailOpen(t testing.TB, open bool)
 	Restart(t testing.TB)
 	CheckClean(t testing.TB)
@@ -34,7 +33,7 @@ type testerDesktopDriver struct {
 	height   float32
 	hygiene  testkit.HygieneOptions
 	wb       *Workbench
-	sh       *shell.Shell
+	sh       *Shell
 	tt       *myui.Tester
 }
 
@@ -98,7 +97,7 @@ func (d *testerDesktopDriver) Shortcut(t testing.TB, mods myui.Modifiers, key my
 	d.settle()
 }
 
-func (d *testerDesktopDriver) ExpectRoute(t testing.TB, route shell.RouteID) {
+func (d *testerDesktopDriver) ExpectRoute(t testing.TB, route RouteID) {
 	t.Helper()
 	if d.sh.Route != route {
 		t.Fatalf("route = %q, want %q", d.sh.Route, route)
@@ -127,9 +126,9 @@ func (d *testerDesktopDriver) CheckClean(t testing.TB) {
 	testkit.AssertHygiene(t, d.tt, d.hygiene)
 }
 
-func railLabelForRoute(t testing.TB, route shell.RouteID) string {
+func railLabelForRoute(t testing.TB, route RouteID) string {
 	t.Helper()
-	for _, it := range shell.DefaultNavItems {
+	for _, it := range DefaultNavItems {
 		if it.Route == route {
 			if it.LabelFn != nil {
 				if lbl := it.LabelFn(); lbl != "" {
@@ -143,7 +142,7 @@ func railLabelForRoute(t testing.TB, route shell.RouteID) string {
 	return ""
 }
 
-func newSeededWorkbenchWithPrefs(t *testing.T, prefsDir string) (*Workbench, *shell.Shell, *stubInProc) {
+func newSeededWorkbenchWithPrefs(t *testing.T, prefsDir string) (*Workbench, *Shell, *stubInProc) {
 	t.Helper()
 	wb0, sh0, stub := newSeededWorkbench(t)
 	wb0.Close()
@@ -153,7 +152,7 @@ func newSeededWorkbenchWithPrefs(t *testing.T, prefsDir string) (*Workbench, *sh
 	if err := b.AttachEmbedded(stub); err != nil {
 		t.Fatalf("AttachEmbedded: %v", err)
 	}
-	sh := shell.NewShellWithOptions(b, platform.NewHost(), false, shell.Options{PrefsDir: prefsDir})
+	sh := NewShellWithOptions(b, platform.NewHost(), false, Options{PrefsDir: prefsDir})
 	sh.OpeningVisible = false
 	wb := NewWorkbench()
 	wb.Bind(sh)
@@ -190,17 +189,17 @@ func TestJourneyLeftRailCollapseRestoreAndRestart(t *testing.T) {
 func TestJourneyRailNavigationAcrossCoreRoutes(t *testing.T) {
 	d := newTesterDesktopDriver(t, 1440, 900)
 
-	routes := []shell.RouteID{
-		shell.RouteBoard,
-		shell.RouteChannels,
-		shell.RouteProjects,
-		shell.RouteSessions,
-		shell.RouteNotes,
-		shell.RouteMedia,
-		shell.RouteFarm,
-		shell.RouteRuntimes,
-		shell.RouteAgents,
-		shell.RouteSettings,
+	routes := []RouteID{
+		RouteBoard,
+		RouteChannels,
+		RouteProjects,
+		RouteSessions,
+		RouteNotes,
+		RouteMedia,
+		RouteFarm,
+		RouteRuntimes,
+		RouteAgents,
+		RouteSettings,
 	}
 	for _, route := range routes {
 		d.Press(t, railLabelForRoute(t, route))
@@ -214,8 +213,8 @@ func TestJourneyCommandPaletteQuickSwitchAndDismiss(t *testing.T) {
 	d := newTesterDesktopDriver(t, 1440, 900)
 
 	// Given the app is on /board, Cmd+K opens the command palette and Esc dismisses it.
-	d.Press(t, railLabelForRoute(t, shell.RouteBoard))
-	d.ExpectRoute(t, shell.RouteBoard)
+	d.Press(t, railLabelForRoute(t, RouteBoard))
+	d.ExpectRoute(t, RouteBoard)
 
 	d.Shortcut(t, myui.Cmd, myui.KeyK)
 	if !d.sh.PaletteState.Open.Peek() {
@@ -232,10 +231,10 @@ func TestJourneyCommandPaletteQuickSwitchAndDismiss(t *testing.T) {
 func TestJourneyBoardIssueModalOpenAndDismiss(t *testing.T) {
 	d := newTesterDesktopDriver(t, 1440, 900)
 
-	d.Press(t, railLabelForRoute(t, shell.RouteBoard))
-	d.ExpectRoute(t, shell.RouteBoard)
+	d.Press(t, railLabelForRoute(t, RouteBoard))
+	d.ExpectRoute(t, RouteBoard)
 
-	d.wb.Board.SelectIssue(d.sh, "iss-1")
+	d.wb.Board.SelectIssue(d.sh.App, "iss-1")
 	d.settle()
 	d.ExpectVisible(t, "issue-detail-modal")
 	if !strings.Contains(strings.Join(d.tt.Texts(), " "), "Implement native Kanban") {

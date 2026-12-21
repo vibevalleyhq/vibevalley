@@ -9,13 +9,13 @@ import (
 
 	myui "github.com/egoist/mygo/ui"
 	bizboard "vibevalley.dev/vibevalley/gui/components/board"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
 
-func boardWorkflowScreen(t *testing.T, sh *shell.Shell) (*myui.Tester, func(string)) {
+func boardWorkflowScreen(t *testing.T, sh *state.App) (*myui.Tester, func(string)) {
 	t.Helper()
 	original := sh.Locale
 	sh.SetLocale(protocol.LocaleZh)
@@ -37,7 +37,7 @@ func boardWorkflowScreen(t *testing.T, sh *shell.Shell) (*myui.Tester, func(stri
 func TestBoardEmptyStartActions(t *testing.T) {
 	pg, sh, stub := newTestBoardHarness(t)
 	opened := 0
-	pg.OnOpenProject = func(*shell.Shell) { opened++ }
+	pg.OnOpenProject = func(*state.App) { opened++ }
 	sh.Bridge.ApplyBundle(protocol.SliceMaskBoard, protocol.SliceBundle{Seq: 2, Board: protocol.BoardSlice{Seq: 2}})
 	var draft protocol.IssueRequest
 	stub.callFn = func(op string, payload json.RawMessage) (bridge.CallReply, error) {
@@ -51,7 +51,7 @@ func TestBoardEmptyStartActions(t *testing.T) {
 	}
 	tt, click := boardWorkflowScreen(t, sh)
 	click(locales.BoardOpenProject())
-	if opened != 1 || sh.Route != shell.RouteBoard {
+	if opened != 1 || sh.Route != state.RouteBoard {
 		t.Fatalf("expected open project request without leaving the board, got %d, %s", opened, sh.Route)
 	}
 	click(locales.BoardWriteFirstIssue())
@@ -248,7 +248,7 @@ func TestReviewSummaryDistinguishesProgressAndEvidence(t *testing.T) {
 	iss.Stage.Lead = protocol.Ptr(protocol.IssueActComplete)
 	iss.PullRequest.Url = "https://example.test/pr/12"
 	var opened string
-	pg.OnOpenMarkdownLink = func(_ *shell.Shell, url string) { opened = url }
+	pg.OnOpenMarkdownLink = func(_ *state.App, url string) { opened = url }
 	sh.Bridge.ApplyBundle(protocol.SliceMaskBoard, protocol.SliceBundle{Seq: 2, Board: protocol.BoardSlice{Seq: 2, Issues: []protocol.Issue{iss}}})
 	tt, click := boardWorkflowScreen(t, sh)
 	click("#104 Review")

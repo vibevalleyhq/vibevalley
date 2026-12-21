@@ -11,8 +11,7 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/engine"
 	"vibevalley.dev/vibevalley/gui/engine/math3d"
-	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/game"
 	"vibevalley.dev/vibevalley/internal/protocol"
@@ -27,7 +26,7 @@ func TestFarmHUD(t *testing.T) {
 			Coins: 1200, Daily: &protocol.DailyTaskBoard{Tasks: []protocol.DailyTask{{Completed: true}, {}, {}}},
 		}},
 	})
-	s := shell.NewShell(b, platform.NewHost(), false)
+	s := state.NewApp(b, false)
 	defer s.Close()
 	defer s.SetLocale(s.Locale)
 	s.SetLocale(protocol.LocaleEn)

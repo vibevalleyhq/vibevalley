@@ -4,7 +4,7 @@ import (
 	"slices"
 
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/note"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
@@ -76,19 +76,19 @@ func (st *Page) bumpAllMountedBlocks() {
 	}
 }
 
-func (st *Page) bump(s *shell.Shell) {
+func (st *Page) bump(s *state.App) {
 	st.ensureSignalsInitialized()
 	st.syncBlockOrder()
 	st.bumpAllMountedBlocks()
 	s.BumpLocal(st.rev, st.chromeRev, st.docRev, st.coverRev, st.outlineRev, st.overlayRev)
 }
 
-func (st *Page) bumpChrome(s *shell.Shell) {
+func (st *Page) bumpChrome(s *state.App) {
 	st.ensureSignalsInitialized()
 	s.BumpLocal(st.chromeRev, st.rev)
 }
 
-func (st *Page) bumpDoc(s *shell.Shell) {
+func (st *Page) bumpDoc(s *state.App) {
 	st.ensureSignalsInitialized()
 	st.syncBlockOrder()
 	st.bumpAllMountedBlocks()
@@ -97,7 +97,7 @@ func (st *Page) bumpDoc(s *shell.Shell) {
 
 // bumpBlock refreshes only the specified block(s) without rebuilding the scroll
 // container, 3D cover banner, outline rail, overlays, or sidebar/topbar chrome.
-func (st *Page) bumpBlock(s *shell.Shell, blockIDs ...string) {
+func (st *Page) bumpBlock(s *state.App, blockIDs ...string) {
 	st.syncBlockOrder()
 	st.mu.Lock()
 	seen := make(map[string]struct{}, len(blockIDs))
@@ -125,14 +125,14 @@ func (st *Page) bumpBlock(s *shell.Shell, blockIDs ...string) {
 	for _, sig := range sigs {
 		bumpSignal(sig)
 	}
-	if s != nil && s.Host != nil {
-		s.Host.Invalidate()
+	if s != nil {
+		s.Invalidate()
 	}
 }
 
-func (st *Page) bumpOverlay(s *shell.Shell) {
+func (st *Page) bumpOverlay(s *state.App) {
 	bumpSignal(st.overlayRev)
-	if s != nil && s.Host != nil {
-		s.Host.Invalidate()
+	if s != nil {
+		s.Invalidate()
 	}
 }

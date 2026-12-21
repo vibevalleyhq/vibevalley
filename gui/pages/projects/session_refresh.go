@@ -6,11 +6,11 @@ import (
 
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
-func (pg *Page) openDiffInRightHub(s *shell.Shell, repo *RepoEntry, fp string) {
+func (pg *Page) openDiffInRightHub(s *state.App, repo *RepoEntry, fp string) {
 	if repo == nil || fp == "" {
 		return
 	}
@@ -53,7 +53,7 @@ func (pg *Page) openDiffInRightHub(s *shell.Shell, repo *RepoEntry, fp string) {
 	pg.bumpDomains(s, DomainRightHub)
 }
 
-func (pg *Page) hydrateRestoredSessionFilesAsync(s *shell.Shell, repo *RepoEntry) {
+func (pg *Page) hydrateRestoredSessionFilesAsync(s *state.App, repo *RepoEntry) {
 	if repo == nil {
 		return
 	}
@@ -113,7 +113,7 @@ func (pg *Page) hydrateRestoredSessionFilesAsync(s *shell.Shell, repo *RepoEntry
 
 // ── Coalesced & Settled-State Git/Disk Refresh ───────────────────────────────
 
-func (pg *Page) scheduleRepoDiskRefresh(s *shell.Shell, repo *RepoEntry) {
+func (pg *Page) scheduleRepoDiskRefresh(s *state.App, repo *RepoEntry) {
 	if repo == nil {
 		return
 	}
@@ -133,7 +133,7 @@ func (pg *Page) scheduleRepoDiskRefresh(s *shell.Shell, repo *RepoEntry) {
 // notifySessionEventsSettled triggers a Git/diff refresh only when file mutations have
 // stabilized (no in-flight Edit/Bash tool call with Ok == nil, or the turn ended),
 // avoiding mid-write diff flicker while ensuring settled changes always appear.
-func (pg *Page) notifySessionEventsSettled(s *shell.Shell, sessionID string, events []protocol.SessionEvent, ended bool) {
+func (pg *Page) notifySessionEventsSettled(s *state.App, sessionID string, events []protocol.SessionEvent, ended bool) {
 	if sessionID == "" {
 		return
 	}

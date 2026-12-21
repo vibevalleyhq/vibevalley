@@ -7,13 +7,13 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	bizboard "vibevalley.dev/vibevalley/gui/components/board"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/core"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
 func (pg *Page) renderBoardTimelineGantt(
-	s *shell.Shell,
+	s *state.App,
 	p design.Palette,
 	board *protocol.BoardSlice,
 	selectedID protocol.IssueId,

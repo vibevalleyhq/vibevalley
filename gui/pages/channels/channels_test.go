@@ -10,8 +10,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/design"
 
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
@@ -76,7 +75,7 @@ func assertOpsContain(t *testing.T, got []string, want ...protocol.EndpointId) {
 	}
 }
 
-func newSeededChannelsHarness(t *testing.T) (*Page, *shell.Shell, *stubTransport) {
+func newSeededChannelsHarness(t *testing.T) (*Page, *state.App, *stubTransport) {
 	t.Helper()
 	repo := "core-gateway"
 	orch := "orchestrator"
@@ -146,18 +145,17 @@ func newSeededChannelsHarness(t *testing.T) (*Page, *shell.Shell, *stubTransport
 	if err := b.AttachEmbedded(stub); err != nil {
 		t.Fatalf("AttachEmbedded: %v", err)
 	}
-	sh := shell.NewShell(b, platform.NewHost(), false)
+	sh := state.NewApp(b, false)
 	pg := New()
-	sh.ReactiveMainView = true
-	sh.RenderMainView = func(s *shell.Shell) { pg.Render(s) }
+	sh.RenderView = func(s *state.App) { pg.Render(s) }
 	sh.ExtraOverlay = func(p design.Palette) { pg.RenderQuickSwitcher(sh, p, nil, nil) }
-	sh.OnSelectTarget = func(route shell.RouteID, id string) bool {
-		if route == shell.RouteChannels {
+	sh.OnSelectTarget = func(route state.RouteID, id string) bool {
+		if route == state.RouteChannels {
 			pg.LocateChannel(sh, id)
 		}
 		return true
 	}
-	sh.OnOpenQuickSwitcher = func() { pg.OpenQuickSwitcher(sh, true) }
+	sh.Port.TriggerQuickSwitcher = func() { pg.OpenQuickSwitcher(sh, true) }
 	t.Cleanup(func() {
 		pg.Close()
 		sh.Close()
@@ -258,7 +256,7 @@ func TestEmojiPickerPresenceAndReactionPartition(t *testing.T) {
 
 func TestEmojiPickerPopoverUIAndRPC(t *testing.T) {
 	pg, sh, stub := newSeededChannelsHarness(t)
-	sh.Navigate(string(shell.RouteChannels))
+	sh.Navigate(string(state.RouteChannels))
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
 	tester.Frame()
@@ -302,7 +300,7 @@ func TestQuickSwitcherFuzzyJumpRankingAndLayerStack(t *testing.T) {
 	}
 
 	pg, sh, stub := newSeededChannelsHarness(t)
-	sh.Navigate(string(shell.RouteChannels))
+	sh.Navigate(string(state.RouteChannels))
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
 	tester.Frame()
@@ -336,14 +334,14 @@ func TestQuickSwitcherFuzzyJumpRankingAndLayerStack(t *testing.T) {
 		t.Fatalf("click switcher-item-session-sess-1: %v", err)
 	}
 	tester.Frame()
-	if sh.Route != shell.RouteSessions || sh.SubRoute != "/sess-1" || slices.Contains(stub.CallOps(), protocol.EndpointChannelDirectCreate.Op()) {
+	if sh.Route != state.RouteSessions || sh.SubRoute != "/sess-1" || slices.Contains(stub.CallOps(), protocol.EndpointChannelDirectCreate.Op()) {
 		t.Fatalf("expected existing run without DM creation, got %s %s %v", sh.Route, sh.SubRoute, stub.CallOps())
 	}
 }
 
 func TestRightPanelsComposerAutocompleteAndShikiCard(t *testing.T) {
 	pg, sh, stub := newSeededChannelsHarness(t)
-	sh.Navigate(string(shell.RouteChannels))
+	sh.Navigate(string(state.RouteChannels))
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
 	tester.Frame()
@@ -425,7 +423,7 @@ func TestRightPanelsComposerAutocompleteAndShikiCard(t *testing.T) {
 		t.Fatalf("click NoteCard: %v", err)
 	}
 	tester.Frame()
-	if sh.Route != shell.RouteNotes {
+	if sh.Route != state.RouteNotes {
 		t.Fatalf("expected RouteNotes after clicking NoteCard, got %s", sh.Route)
 	}
 
@@ -453,9 +451,9 @@ func TestRightPanelsComposerAutocompleteAndShikiCard(t *testing.T) {
 func TestInlineIssueChipCallbackAndAll24RPCsWired(t *testing.T) {
 	pg, sh, stub := newSeededChannelsHarness(t)
 	var selectedIssue protocol.IssueId
-	sh.OnSelectTarget = func(route shell.RouteID, id string) bool { selectedIssue = id; return route == shell.RouteBoard }
+	sh.OnSelectTarget = func(route state.RouteID, id string) bool { selectedIssue = id; return route == state.RouteBoard }
 
-	sh.Navigate(string(shell.RouteChannels))
+	sh.Navigate(string(state.RouteChannels))
 	chipTester := myui.NewTester(func() {
 		myui.Dynamic(func() {
 			sh.TrackRev()
@@ -467,7 +465,7 @@ func TestInlineIssueChipCallbackAndAll24RPCsWired(t *testing.T) {
 	if err := chipTester.Click("channel-issue-chip-#1"); err != nil {
 		t.Fatalf("click channel-issue-chip-#1: %v", err)
 	}
-	if sh.Route != shell.RouteBoard || selectedIssue != "iss-1" {
+	if sh.Route != state.RouteBoard || selectedIssue != "iss-1" {
 		t.Fatalf("expected RouteBoard + selectedIssue=iss-1, got route=%s issue=%q", sh.Route, selectedIssue)
 	}
 

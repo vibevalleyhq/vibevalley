@@ -9,13 +9,13 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	biztrajectory "vibevalley.dev/vibevalley/gui/components/trajectory"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	coretraj "vibevalley.dev/vibevalley/internal/core/trajectory"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
 
-func renderCompanionTrajectoryMinimap(p design.Palette, s *shell.Shell, pg *Page, repo *RepoEntry) {
+func renderCompanionTrajectoryMinimap(p design.Palette, s *state.App, pg *Page, repo *RepoEntry) {
 	pg.mu.Lock()
 	var sid string
 	if sw := repo.Layout.ActiveSessionPtr(); sw != nil {
@@ -185,7 +185,7 @@ func renderCompanionTrajectoryMinimap(p design.Palette, s *shell.Shell, pg *Page
 		})
 }
 
-func renderCompanionEditedFiles(p design.Palette, s *shell.Shell, pg *Page, repo *RepoEntry, editedFiles []HudEditedFileItem) {
+func renderCompanionEditedFiles(p design.Palette, s *state.App, pg *Page, repo *RepoEntry, editedFiles []HudEditedFileItem) {
 	myui.Column().Style(style.Gap(4)).Children(func() {
 		myui.Textf("%s (%d)", locales.ProjectsEditedFiles(), len(editedFiles)).Style(
 			design.FontSans(),

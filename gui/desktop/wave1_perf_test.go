@@ -6,18 +6,17 @@ import (
 	"time"
 
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
 func TestVV010FineGrainedSliceAndViewBumpIsolation(t *testing.T) {
 	wb, sh, stub := newSeededWorkbench(t)
-	sh.Navigate(string(shell.RouteProjects))
+	sh.Navigate(string(RouteProjects))
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
 	tester.Frame()
 
-	revBefore := sh.Rev.Get()
+	revBefore := sh.Store.Rev.Get()
 	chromeBefore := sh.ChromeRev.Get()
 	projState := wb.Projects
 	projRevBefore := projState.Rev().Get()
@@ -29,8 +28,8 @@ func TestVV010FineGrainedSliceAndViewBumpIsolation(t *testing.T) {
 	sh.BumpSlice(protocol.SliceMaskFarm)
 	tester.Frame()
 
-	if sh.Rev.Get() != revBefore {
-		t.Fatalf("expected Farm slice update not to bump Shell.Rev (%d -> %d)", revBefore, sh.Rev.Get())
+	if sh.Store.Rev.Get() != revBefore {
+		t.Fatalf("expected Farm slice update not to bump Shell.Rev (%d -> %d)", revBefore, sh.Store.Rev.Get())
 	}
 	if sh.ChromeRev.Get() != chromeBefore {
 		t.Fatalf("expected Farm slice update not to bump Shell.ChromeRev (%d -> %d)", chromeBefore, sh.ChromeRev.Get())
@@ -40,14 +39,14 @@ func TestVV010FineGrainedSliceAndViewBumpIsolation(t *testing.T) {
 	}
 
 	// Switch to /notes and bump doc locally -> Shell.Rev and Shell.ChromeRev must stay unchanged.
-	sh.Navigate(string(shell.RouteNotes))
+	sh.Navigate(string(RouteNotes))
 	tester.Frame()
-	revBefore = sh.Rev.Get()
+	revBefore = sh.Store.Rev.Get()
 	chromeBefore = sh.ChromeRev.Get()
-	wb.Notes.BumpDoc(sh)
+	wb.Notes.BumpDoc(sh.App)
 	tester.Frame()
 
-	if sh.Rev.Get() != revBefore || sh.ChromeRev.Get() != chromeBefore {
+	if sh.Store.Rev.Get() != revBefore || sh.ChromeRev.Get() != chromeBefore {
 		t.Fatalf("expected notes local bumpDoc not to bump Shell.Rev/ChromeRev")
 	}
 }
@@ -71,7 +70,7 @@ func TestVV015ViewportWindowAnd500ItemBoundedMount(t *testing.T) {
 	}
 	sh.BumpSlice(protocol.SliceMaskBoard)
 
-	sh.Navigate(string(shell.RouteBoard))
+	sh.Navigate(string(RouteBoard))
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
 	tester.Frame()
@@ -112,7 +111,7 @@ func TestVV015ViewportWindowAnd500ItemBoundedMount(t *testing.T) {
 	}
 	wb.Channels.SetSelectedChannel(chID)
 	sh.BumpSlice(protocol.SliceMaskCollab)
-	sh.Navigate(string(shell.RouteChannels))
+	sh.Navigate(string(RouteChannels))
 	sh.Bump()
 	tester.Frame()
 

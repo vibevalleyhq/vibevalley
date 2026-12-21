@@ -6,7 +6,7 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/locales"
 	wb "vibevalley.dev/vibevalley/pkg/canvas"
 )
@@ -21,7 +21,7 @@ func (st *Page) syncBoardCameraLocked() {
 	st.WBCamera.ClampZoom()
 }
 
-func (st *Page) boardKey(s *shell.Shell, k myui.KeyEvent) bool {
+func (st *Page) boardKey(s *state.App, k myui.KeyEvent) bool {
 	if myui.Current().FocusTakesText() || k.Mods&myui.Alt != 0 {
 		return false
 	}
@@ -55,7 +55,7 @@ func (st *Page) boardKey(s *shell.Shell, k myui.KeyEvent) bool {
 	return true
 }
 
-func (st *Page) applyBoardEffects(s *shell.Shell, effects []wb.ControllerEffect, settled bool) {
+func (st *Page) applyBoardEffects(s *state.App, effects []wb.ControllerEffect, settled bool) {
 	save := false
 	for _, e := range effects {
 		switch e.Kind {
@@ -83,7 +83,7 @@ func (st *Page) applyBoardEffects(s *shell.Shell, effects []wb.ControllerEffect,
 }
 
 // Place the editor over the target, outside the canvas pointer handler.
-func (st *Page) boardEditor(s *shell.Shell, p design.Palette, ctrl *wb.WhiteboardController, target *wb.InlineEditTarget) {
+func (st *Page) boardEditor(s *state.App, p design.Palette, ctrl *wb.WhiteboardController, target *wb.InlineEditTarget) {
 	title, body := st.wbTitle, st.wbBody
 	finish := func(save bool) {
 		st.mu.Lock()

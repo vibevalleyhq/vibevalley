@@ -11,7 +11,7 @@ import (
 	"vibevalley.dev/vibevalley/locales"
 
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/note"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
@@ -125,7 +125,7 @@ func (st *Page) activeBaseDocLocked(noteID string) *note.BaseDocument {
 }
 
 // Save the candidate sheet before publishing it. Failed writes retain the editor and its draft.
-func (st *Page) saveBaseSheet(s *shell.Shell, noteID string, doc *note.BaseDocument, sheet protocol.BaseSheet, summary string) bool {
+func (st *Page) saveBaseSheet(s *state.App, noteID string, doc *note.BaseDocument, sheet protocol.BaseSheet, summary string) bool {
 	next := *doc
 	next.Sheets = slices.Clone(doc.Sheets)
 	next.Sheets[0] = sheet
@@ -150,10 +150,10 @@ func (st *Page) saveBaseSheet(s *shell.Shell, noteID string, doc *note.BaseDocum
 	return true
 }
 
-func (st *Page) addBaseRowRPC(s *shell.Shell, noteID string) string {
+func (st *Page) addBaseRowRPC(s *state.App, noteID string) string {
 	return st.addBaseRowWithCells(s, noteID, map[string]protocol.BaseCellValue{})
 }
-func (st *Page) addBaseRowWithCells(s *shell.Shell, noteID string, cells map[string]protocol.BaseCellValue) string {
+func (st *Page) addBaseRowWithCells(s *state.App, noteID string, cells map[string]protocol.BaseCellValue) string {
 	if !st.finishBaseEdit(s, noteID) {
 		return ""
 	}
@@ -177,7 +177,7 @@ func (st *Page) addBaseRowWithCells(s *shell.Shell, noteID string, cells map[str
 	return rowID
 }
 
-func (st *Page) addBaseColumnRPC(s *shell.Shell, noteID, name string, kind protocol.BaseColumnKind) string {
+func (st *Page) addBaseColumnRPC(s *state.App, noteID, name string, kind protocol.BaseColumnKind) string {
 	if !st.finishBaseEdit(s, noteID) {
 		return ""
 	}
@@ -253,7 +253,7 @@ func baseDisplay(col protocol.BaseColumn, raw string) string {
 	return raw
 }
 
-func (st *Page) updateBaseCellRPC(s *shell.Shell, noteID, rowID, colID string, kind protocol.BaseColumnKind, raw string) bool {
+func (st *Page) updateBaseCellRPC(s *state.App, noteID, rowID, colID string, kind protocol.BaseColumnKind, raw string) bool {
 	st.mu.Lock()
 	doc := st.activeBaseDocLocked(noteID)
 	if doc == nil || len(doc.Sheets) == 0 {
@@ -326,7 +326,7 @@ func setBaseCell(sheet *protocol.BaseSheet, rowID, colID string, kind protocol.B
 	return ""
 }
 
-func (st *Page) shiftBaseRowDateRPC(s *shell.Shell, noteID, rowID, dateColID string, deltaDays int) string {
+func (st *Page) shiftBaseRowDateRPC(s *state.App, noteID, rowID, dateColID string, deltaDays int) string {
 	st.mu.Lock()
 	doc := st.activeBaseDocLocked(noteID)
 	if doc == nil || len(doc.Sheets) == 0 || dateColID == "" {

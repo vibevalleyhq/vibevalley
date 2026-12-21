@@ -9,7 +9,7 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/components/rich"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
@@ -25,7 +25,7 @@ func (r jobViewRow) metadata() string {
 	}
 	return a.Type + " · " + size
 }
-func (pg *Page) preview(s *shell.Shell, r jobViewRow, p design.Palette, w, h float32) bool {
+func (pg *Page) preview(s *state.App, r jobViewRow, p design.Palette, w, h float32) bool {
 	a := r.Attachment
 	if a == nil || a.Id == "" || !strings.HasPrefix(a.Type, "image/") || s.Disconnected() {
 		return false
@@ -37,7 +37,7 @@ func (pg *Page) preview(s *shell.Shell, r jobViewRow, p design.Palette, w, h flo
 	if path == nil {
 		path = myui.NewSignal("")
 		pg.previewPaths[a.Id] = path
-		shell.CallRPCAsync(s, "media-preview-"+a.Id, 15*time.Second, protocol.NativeEndpointAttachmentFile, protocol.AttachmentFileInput{Id: a.Id}, func(file protocol.AttachmentFile, err error) {
+		state.CallRPCAsync(s, "media-preview-"+a.Id, 15*time.Second, protocol.NativeEndpointAttachmentFile, protocol.AttachmentFileInput{Id: a.Id}, func(file protocol.AttachmentFile, err error) {
 			if err == nil && file.Path != "" {
 				path.Set(file.Path)
 			} else {

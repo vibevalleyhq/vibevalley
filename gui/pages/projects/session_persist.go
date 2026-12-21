@@ -8,7 +8,7 @@ import (
 
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
@@ -318,7 +318,7 @@ func repoKnowsWorktreePathLocked(repo *RepoEntry, cleanCwd string) bool {
 // It deduplicates event fetches, avoids synchronous os.Stat on the UI thread, and uses
 // lightweight AfterSeq delta sync for already-loaded sessions.
 func (pg *Page) activateSession(
-	s *shell.Shell,
+	s *state.App,
 	repo *RepoEntry,
 	sessionKey string,
 	sid string,
@@ -488,7 +488,7 @@ func (pg *Page) activateSession(
 	pg.bumpDomains(s, mask)
 }
 
-func (pg *Page) switchActiveSessionWithDraft(s *shell.Shell, repo *RepoEntry, sid, fallbackRuntime string) {
+func (pg *Page) switchActiveSessionWithDraft(s *state.App, repo *RepoEntry, sid, fallbackRuntime string) {
 	curDraft := ""
 	if pg.ChatDraft != nil {
 		curDraft = pg.ChatDraft.Peek()
@@ -511,7 +511,7 @@ func (pg *Page) switchActiveSessionWithDraft(s *shell.Shell, repo *RepoEntry, si
 	pg.schedulePersistProjectsState(s)
 }
 
-func (pg *Page) recordActiveDraftChanged(s *shell.Shell, val string) {
+func (pg *Page) recordActiveDraftChanged(s *state.App, val string) {
 	pg.mu.Lock()
 	repo := pg.activeRepoLocked()
 	var sid string

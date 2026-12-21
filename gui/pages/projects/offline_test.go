@@ -33,7 +33,7 @@ func TestEmptyProjectsConnectionChanges(t *testing.T) {
 		}
 	}
 	check(false)
-	sh.ConnSig.Set(bridge.ConnReconnecting)
+	sh.Store.ConnStatus.Set(bridge.ConnReconnecting)
 	tt.Frame()
 	check(true)
 	sh.Bridge.SetStatus(bridge.ConnFailed, "offline")

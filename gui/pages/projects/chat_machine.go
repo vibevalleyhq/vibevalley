@@ -7,11 +7,11 @@ import (
 	"vibevalley.dev/vibevalley/gui/components/chat"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
-func machineOptionsForShell(s *shell.Shell, zh bool) []chat.MachineOption {
+func machineOptionsForShell(s *state.App, zh bool) []chat.MachineOption {
 	localLabel := design.PickLocale(zh, "本机", "Local")
 	out := make([]chat.MachineOption, 0, 4)
 	hasLocal := false
@@ -101,7 +101,7 @@ func (pg *Page) activeMachineIDLocked() string {
 	return protocol.LocalMachineId
 }
 
-func (pg *Page) toggleMachineMenu(s *shell.Shell) {
+func (pg *Page) toggleMachineMenu(s *state.App) {
 	opening := pg.MachineMenuSig != nil && !pg.MachineMenuSig.Peek()
 	if pg.MachineMenuSig != nil {
 		pg.MachineMenuSig.Set(opening)
@@ -121,7 +121,7 @@ func (pg *Page) toggleMachineMenu(s *shell.Shell) {
 	pg.bumpDomains(s, DomainComposer)
 }
 
-func (pg *Page) selectChatMachine(s *shell.Shell, machineID string) {
+func (pg *Page) selectChatMachine(s *state.App, machineID string) {
 	id := strings.TrimSpace(machineID)
 	if id == "" {
 		id = protocol.LocalMachineId
@@ -210,7 +210,7 @@ func extractDirectBashCommand(draft string) (string, bool) {
 	return "", false
 }
 
-func (pg *Page) runMachineBashRPC(s *shell.Shell, repo *RepoEntry, sessionID, command string) {
+func (pg *Page) runMachineBashRPC(s *state.App, repo *RepoEntry, sessionID, command string) {
 	pg.mu.Lock()
 	machineID := pg.activeMachineIDLocked()
 	expectedKey := pg.activeSessionKeyLocked()
@@ -256,13 +256,13 @@ func (pg *Page) runMachineBashRPC(s *shell.Shell, repo *RepoEntry, sessionID, co
 		ctx, cancel := rpcTimeoutCtx()
 		defer cancel()
 		wake := func() {
-			if platform.IsAppRunning() && s.Host != nil && s.Host.MainWindow() != nil {
-				s.Host.Update(func() { pg.bumpDomains(s, DomainFeed|DomainComposer) })
+			if s.IsAppRunning() && s.HasLiveWindow() {
+				s.UpdateOnMain(func() { pg.bumpDomains(s, DomainFeed|DomainComposer) })
 				return
 			}
 			pg.bumpDomains(s, DomainFeed|DomainComposer)
 		}
-		if _, err := shell.CallRPC[protocol.MachineExecResult](ctx, s, protocol.EndpointMachineExec, req); err != nil {
+		if _, err := state.CallRPC[protocol.MachineExecResult](ctx, s, protocol.EndpointMachineExec, req); err != nil {
 			s.NotifyError("bash", err)
 			wake()
 			return

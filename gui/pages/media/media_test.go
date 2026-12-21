@@ -5,15 +5,14 @@ import (
 
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
 func TestMediaLibraryViewsFiltersAnd11StatusBadges(t *testing.T) {
 	b := bridge.NewBridge(nil)
-	sh := shell.NewShell(b, platform.NewHost(), false)
+	sh := state.NewApp(b, false)
 	t.Cleanup(func() {
 		sh.Close()
 		b.Close()
@@ -79,7 +78,7 @@ func TestMediaLibraryViewsFiltersAnd11StatusBadges(t *testing.T) {
 
 	tester := myui.NewTester(func() {
 		myui.Dynamic(func() {
-			_ = sh.Rev.Get()
+			_ = sh.Store.Rev.Get()
 			pg.Render(sh)
 		})
 	}, 1280, 800)

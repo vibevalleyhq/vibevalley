@@ -9,8 +9,7 @@ import (
 	"time"
 
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
@@ -47,7 +46,7 @@ func (r *remoteFixture) Call(ctx context.Context, op string, data json.RawMessag
 	return bridge.CallReply{Payload: payload}, err
 }
 
-func accessPage(t *testing.T, tab string) (*Page, *shell.Shell, *remoteFixture, *myui.Tester) {
+func accessPage(t *testing.T, tab string) (*Page, *state.App, *remoteFixture, *myui.Tester) {
 	t.Helper()
 	tr := &remoteFixture{settingsMockTransport: newSettingsMockTransport()}
 	tr.github = protocol.GitHubStatus{Installed: true}
@@ -56,11 +55,10 @@ func accessPage(t *testing.T, tab string) (*Page, *shell.Shell, *remoteFixture, 
 		t.Fatal(err)
 	}
 	b.SetStatus(bridge.ConnReady, "")
-	s := shell.NewShell(b, platform.NewHost(), false)
+	s := state.NewApp(b, false)
 	s.Locale = protocol.LocaleZh
 	pg := New()
-	s.ReactiveMainView = true
-	s.RenderMainView = func(sh *shell.Shell) { pg.Render(sh) }
+	s.RenderView = func(sh *state.App) { pg.Render(sh) }
 	s.Navigate("/settings/" + tab)
 	tt := myui.NewTester(s.View, 1440, 900)
 	t.Cleanup(func() { tt.Close(); pg.Close(); s.Close(); b.Close() })

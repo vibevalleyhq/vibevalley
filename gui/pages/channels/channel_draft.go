@@ -9,7 +9,7 @@ import (
 	"time"
 
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
@@ -65,7 +65,7 @@ func (d *channelDraft) intent(text, note string) channelIntent {
 
 // SendChannelMessage keeps the editable input until the server acknowledges
 // this particular intent. A retry of a failed intent reuses only its own key.
-func (pg *Page) SendChannelMessage(s *shell.Shell, channelID, body, noteCardID string) {
+func (pg *Page) SendChannelMessage(s *state.App, channelID, body, noteCardID string) {
 	channelID = strings.TrimSpace(channelID)
 	if s == nil || s.Bridge == nil || channelID == "" {
 		return
@@ -73,13 +73,13 @@ func (pg *Page) SendChannelMessage(s *shell.Shell, channelID, body, noteCardID s
 	ex := pg.getExtra()
 	active := pg.SelectedChannel()
 	text := strings.TrimSpace(body)
-	if text == "/" && s.Route != shell.RouteInbox {
+	if text == "/" && s.Route != state.RouteInbox {
 		return
 	}
 	note := strings.TrimSpace(noteCardID)
 	pg.extraMu.Lock()
 	// Inbox replies have a separate editor. They must not borrow an open channel's context.
-	fromComposer := active == channelID && s.Route != shell.RouteInbox
+	fromComposer := active == channelID && s.Route != state.RouteInbox
 	d := &channelDraft{}
 	if fromComposer {
 		d = ex.channelDraft
@@ -185,7 +185,7 @@ func (d *channelDraft) acknowledge(body string) bool {
 	return clearText
 }
 
-func (pg *Page) confirmDelivery(s *shell.Shell, channelID string, delivered map[string]bool) {
+func (pg *Page) confirmDelivery(s *state.App, channelID string, delivered map[string]bool) {
 	if len(delivered) == 0 {
 		return
 	}

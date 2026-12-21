@@ -5,7 +5,7 @@ import (
 	"strings"
 
 	bizboard "vibevalley.dev/vibevalley/gui/components/board"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
@@ -148,7 +148,7 @@ func laneDisplayTotal(board *protocol.BoardSlice, colStatus protocol.IssueStatus
 	return inWindow
 }
 
-func closedTotalHint(s *shell.Shell, inWindow, displayTotal int) string {
+func closedTotalHint(s *state.App, inWindow, displayTotal int) string {
 	if displayTotal <= inWindow {
 		return ""
 	}

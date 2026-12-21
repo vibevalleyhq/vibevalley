@@ -7,7 +7,7 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
@@ -94,7 +94,7 @@ func (pg *Page) isMemoryDirty(reactive bool) bool {
 	return false
 }
 
-func (pg *Page) undoMemory(s *shell.Shell) {
+func (pg *Page) undoMemory(s *state.App) {
 	ex := pg.extra
 	var saved []protocol.MemorySource
 	if ex.settingsStatus != nil {
@@ -108,7 +108,7 @@ func (pg *Page) undoMemory(s *shell.Shell) {
 	}
 }
 
-func (pg *Page) saveMemory(s *shell.Shell, onSaved func()) {
+func (pg *Page) saveMemory(s *state.App, onSaved func()) {
 	ex := pg.extra
 	var updates []protocol.MemorySourceUpdate
 	for _, kind := range protocol.AllMemorySourceKinds {
@@ -193,7 +193,7 @@ func (pg *Page) saveMemory(s *shell.Shell, onSaved func()) {
 	})
 }
 
-func (pg *Page) renderMemoryPanel(s *shell.Shell, p design.Palette) {
+func (pg *Page) renderMemoryPanel(s *state.App, p design.Palette) {
 	zh := isZhLocale(s)
 	ex := pg.extra
 	var sources []protocol.MemorySource
@@ -217,7 +217,7 @@ func (pg *Page) renderMemoryPanel(s *shell.Shell, p design.Palette) {
 
 // --- GitHub ---
 
-func (pg *Page) ensureGitHubLoaded(s *shell.Shell) {
+func (pg *Page) ensureGitHubLoaded(s *state.App) {
 	if s == nil || s.Bridge == nil {
 		return
 	}
@@ -244,14 +244,14 @@ func (pg *Page) isGitHubDirty(reactive bool) bool {
 	return pg.extra.ghDraft.Dirty().Peek()
 }
 
-func (pg *Page) undoGitHub(s *shell.Shell) {
+func (pg *Page) undoGitHub(s *state.App) {
 	pg.extra.ghDraft.Reset()
 	if s != nil {
 		s.Bump()
 	}
 }
 
-func (pg *Page) saveGitHub(s *shell.Shell, onSaved func()) {
+func (pg *Page) saveGitHub(s *state.App, onSaved func()) {
 	ex := pg.extra
 	val := ex.ghDraft.Value()
 	tok := strings.TrimSpace(val.Token)
@@ -291,7 +291,7 @@ func (pg *Page) saveGitHub(s *shell.Shell, onSaved func()) {
 	})
 }
 
-func (pg *Page) RefreshGitHubStatus(s *shell.Shell) {
+func (pg *Page) RefreshGitHubStatus(s *state.App) {
 	if s == nil || s.Bridge == nil {
 		return
 	}
@@ -317,7 +317,7 @@ func (pg *Page) RefreshGitHubStatus(s *shell.Shell) {
 	})
 }
 
-func (pg *Page) renderGitHubSettingsPanel(s *shell.Shell, p design.Palette) {
+func (pg *Page) renderGitHubSettingsPanel(s *state.App, p design.Palette) {
 	zh := isZhLocale(s)
 	ex := pg.extra
 	props := GitHubTokenPanelProps{

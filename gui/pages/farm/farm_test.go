@@ -4,7 +4,7 @@ import (
 	"testing"
 
 	"vibevalley.dev/vibevalley/gui/engine"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
@@ -42,7 +42,7 @@ func TestProgressDistinguishesUnknownFromZero(t *testing.T) {
 func TestLivePageReplacesSnapshotAfterReconnect(t *testing.T) {
 	b := bridge.NewBridge(nil)
 	defer b.Close()
-	s := &shell.Shell{Bridge: b}
+	s := &state.App{Bridge: b}
 	pg := New()
 	defer pg.Close()
 	if len(pg.world.Helpers) != 0 || pg.world.Plots[0].IssueID != "" {

@@ -8,7 +8,7 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	bizblock "vibevalley.dev/vibevalley/gui/components/blockeditor"
 	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/note"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
@@ -22,7 +22,7 @@ func (st *Page) consumePendingCaretLocked() *int {
 	return &c
 }
 
-func (st *Page) handleBlockDraftChange(s *shell.Shell, noteID, blockID, val string) {
+func (st *Page) handleBlockDraftChange(s *state.App, noteID, blockID, val string) {
 	st.updateLocalBlockDraftAndScheduleSave(s, noteID, blockID, val)
 
 	slashQ, _, slashOpen := filterNotesSlashCommands(s, val)
@@ -65,7 +65,7 @@ func (st *Page) handleBlockDraftChange(s *shell.Shell, noteID, blockID, val stri
 }
 
 func (st *Page) handleBlockKeyIntercept(
-	s *shell.Shell,
+	s *state.App,
 	noteID, blockID string,
 	key myui.Key,
 	mods myui.Modifiers,
@@ -159,7 +159,7 @@ func (st *Page) handleBlockKeyIntercept(
 	return false
 }
 
-func (st *Page) mergeBackwardDocBlockRPC(s *shell.Shell, noteID, blockID, curVal string) bool {
+func (st *Page) mergeBackwardDocBlockRPC(s *state.App, noteID, blockID, curVal string) bool {
 	st.mu.Lock()
 	if note.FindBlock(st.DocBlocks, blockID) == nil {
 		st.mu.Unlock()
@@ -202,7 +202,7 @@ func (st *Page) mergeBackwardDocBlockRPC(s *shell.Shell, noteID, blockID, curVal
 	return true
 }
 
-func (st *Page) navigateNeighborBlockRPC(s *shell.Shell, noteID, blockID string, prev bool, caretPos int, curVal string) bool {
+func (st *Page) navigateNeighborBlockRPC(s *state.App, noteID, blockID string, prev bool, caretPos int, curVal string) bool {
 	runeTotal := utf8.RuneCountInString(curVal)
 	atBoundary := (prev && caretPos == 0) || (!prev && caretPos >= runeTotal)
 	if (strings.Contains(curVal, "\n") || runeTotal > 0) && !atBoundary {
@@ -231,12 +231,12 @@ func (st *Page) navigateNeighborBlockRPC(s *shell.Shell, noteID, blockID string,
 }
 
 // NewDocument follows the same creation path as the notes sidebar.
-func (st *Page) NewDocument(s *shell.Shell) {
+func (st *Page) NewDocument(s *state.App) {
 	st.createNoteRPC(s, "", protocol.NoteTypeDoc, "")
 }
 
 // OpenLinkedNote reuses the verified note.get result, even before the first tree load.
-func (st *Page) OpenLinkedNote(s *shell.Shell, n protocol.Note) {
+func (st *Page) OpenLinkedNote(s *state.App, n protocol.Note) {
 	entry := noteEntryFromProtocol(n)
 	st.mu.Lock()
 	refresh := !st.bootstrapped && platform.IsAppRunning()
@@ -268,7 +268,7 @@ func (st *Page) OpenLinkedNote(s *shell.Shell, n protocol.Note) {
 }
 
 // LocateNote restores the insertion position on return to the active document.
-func (st *Page) LocateNote(s *shell.Shell, id string) bool {
+func (st *Page) LocateNote(s *state.App, id string) bool {
 	st.mu.Lock()
 	if !st.ServerSynced && platform.IsAppRunning() {
 		st.mu.Unlock()

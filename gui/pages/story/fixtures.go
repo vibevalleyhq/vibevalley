@@ -175,7 +175,7 @@ func FixtureGitChanges(d Dataset) []ide.ChangeItem {
 		}
 	}
 	return []ide.ChangeItem{
-		{Path: "gui/shell/desktop/shell.go", Status: "M", Added: 14, Removed: 4, Staged: true},
+		{Path: "gui/desktop/shell.go", Status: "M", Added: 14, Removed: 4, Staged: true},
 		{Path: "gui/pages/story/view.go", Status: "A", Added: 320, Removed: 0, Staged: true},
 		{Path: "gui/desktop/registry.go", Status: "M", Added: 6, Removed: 0},
 	}

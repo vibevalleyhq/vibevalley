@@ -12,7 +12,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/host/workspace"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/env"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
@@ -106,7 +106,7 @@ func (pg *Page) markProjectsPersistDirtyLocked() {
 	pg.persistSeq++
 }
 
-func (pg *Page) schedulePersistProjectsState(s *shell.Shell) {
+func (pg *Page) schedulePersistProjectsState(s *state.App) {
 	store := pg.ensureLivePersistenceStore()
 	if store == nil {
 		return
@@ -253,7 +253,7 @@ func (pg *Page) FlushPersistedState(ctx context.Context) error {
 	return store.SetSetting(ctx, persistedSessionUISettingKey, rawEnv)
 }
 
-func (pg *Page) loadPersistedProjectsState(ctx context.Context, s *shell.Shell) {
+func (pg *Page) loadPersistedProjectsState(ctx context.Context, s *state.App) {
 	store := pg.ensureLivePersistenceStore()
 	if store == nil {
 		return
@@ -436,13 +436,13 @@ func (pg *Page) loadPersistedProjectsState(ctx context.Context, s *shell.Shell) 
 
 // Apply database and RPC results on the owning window. Loading can finish
 // after the user changes sessions or starts typing in an empty conversation.
-func (pg *Page) restoreOnUI(s *shell.Shell, key SessionUIKey, apply func()) {
-	if s == nil || s.Host == nil || s.Host.MainWindow() == nil {
+func (pg *Page) restoreOnUI(s *state.App, key SessionUIKey, apply func()) {
+	if !s.HasLiveWindow() {
 		apply()
 		return
 	}
 	before := pg.ChatDraft.Peek()
-	s.Host.Update(func() {
+	s.UpdateOnMain(func() {
 		pg.mu.Lock()
 		current := pg.ActiveSessionUIKey == key
 		pg.mu.Unlock()

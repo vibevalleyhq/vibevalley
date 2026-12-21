@@ -144,7 +144,7 @@ func checkNoSyncUIRPCCall(pkg *packages.Package, call *ast.CallExpr, rel string,
 			File:    rel,
 			Line:    line,
 			Message: "synchronous Bridge.Call blocks the MyGo UI thread",
-			Fix:     "Use shell.CallRPCAsync, s.RunRPCAsync, s.RunAsync with a timeout context, or gui/state.CatalogStore SWR queries.",
+			Fix:     "Use state.CallRPCAsync, s.RunRPCAsync, s.RunAsync with a timeout context, or gui/state.CatalogStore SWR queries.",
 		})
 		return
 	}

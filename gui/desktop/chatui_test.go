@@ -348,7 +348,7 @@ func TestChatUIFeedMarkdownThinkingAndToolPreviews(t *testing.T) {
 			},
 		},
 	}
-	wb.Projects.InjectChatStateForTest(sh, "sess-chat-1", events, nil, nil)
+	wb.Projects.InjectChatStateForTest(sh.App, "sess-chat-1", events, nil, nil)
 	tester.Frame()
 	// Expand the calm single-line ThinkingBlock!
 	if err := tester.Click("chat-thinking-toggle-2"); err != nil {
@@ -422,7 +422,7 @@ func TestChatUIPlanCardAndPromptCardsRPCs(t *testing.T) {
 			},
 		},
 	}
-	wb.Projects.InjectChatStateForTest(sh, "sess-prompts", events, nil, nil)
+	wb.Projects.InjectChatStateForTest(sh.App, "sess-prompts", events, nil, nil)
 	tester.Frame()
 
 	if err := tester.Click("chat-plan-approve-plan-req-1"); err != nil {
@@ -471,7 +471,7 @@ func TestChatUISlashMentionHashMenusAndAttachments(t *testing.T) {
 	sh.Navigate("/projects")
 	tester.Frame()
 
-	wb.Projects.InjectChatStateForTest(sh, "sess-menus", nil, nil, []pagesprojects.SessionSlashCommand{
+	wb.Projects.InjectChatStateForTest(sh.App, "sess-menus", nil, nil, []pagesprojects.SessionSlashCommand{
 		{Name: "deploy", Description: new("Deploy build")},
 	})
 	tester.Frame()
@@ -572,7 +572,7 @@ func TestChatUIFloatingTaskHudTelemetryAndConfigPills(t *testing.T) {
 			},
 		},
 	}
-	wb.Projects.InjectChatStateForTest(sh, "sess-hud", events, nil, nil)
+	wb.Projects.InjectChatStateForTest(sh.App, "sess-hud", events, nil, nil)
 	tester.Frame()
 
 	// Expand middle-right FloatingTaskHud radar pill -> pin -> collapse.
@@ -684,7 +684,7 @@ func TestChatUISwarmPanelOverviewRosterTranscriptAndBoard(t *testing.T) {
 			{Seq: 2, Agent: "chat-lead", Text: "@coordinator [done] ChatUI ready", Time: "09:30:00"},
 		},
 	}
-	wb.Projects.InjectChatStateForTest(sh, "sess-swarm", nil, swarm, nil)
+	wb.Projects.InjectChatStateForTest(sh.App, "sess-swarm", nil, swarm, nil)
 	tester.Frame()
 
 	// Open SwarmPanel via composer chat-swarm-pill.
@@ -876,7 +876,7 @@ func TestChatUIPlanRevisionAndSlashPlanToggle(t *testing.T) {
 	sh.Navigate("/projects")
 	tester.Frame()
 
-	wb.Projects.InjectChatStateForTest(sh, "sess-plan-rev", []protocol.SessionEvent{
+	wb.Projects.InjectChatStateForTest(sh.App, "sess-plan-rev", []protocol.SessionEvent{
 		{
 			Seq: 1, Type: protocol.SessionEventTypePermissionRequest,
 			Permission: &protocol.SessionPermissionRequest{
@@ -937,7 +937,7 @@ func TestChatUIMultiSelectInteractionAndStopButton(t *testing.T) {
 	sh.Navigate("/projects")
 	tester.Frame()
 
-	wb.Projects.InjectChatStateForTest(sh, "sess-working", []protocol.SessionEvent{
+	wb.Projects.InjectChatStateForTest(sh.App, "sess-working", []protocol.SessionEvent{
 		{Seq: 1, Type: protocol.SessionEventTypeRunStart, Text: "start"},
 		{
 			Seq: 2, Type: protocol.SessionEventTypeInteractionRequest,
@@ -1002,7 +1002,7 @@ func TestChatPromptDockPagerKeyboardAndReconciliation(t *testing.T) {
 	sh.Navigate("/projects")
 	tester.Frame()
 
-	wb.Projects.InjectChatStateForTest(sh, "sess-dock", []protocol.SessionEvent{
+	wb.Projects.InjectChatStateForTest(sh.App, "sess-dock", []protocol.SessionEvent{
 		{
 			Seq: 1, Type: protocol.SessionEventTypeInteractionRequest,
 			Interaction: &protocol.SessionInteractionRequest{
@@ -1074,7 +1074,7 @@ func TestChatUIAssistantRetryLongFoldAndErrorRetry(t *testing.T) {
 	tester.Frame()
 
 	longPrompt := strings.Repeat("Line of context for retry\n", 12) + "Final question?"
-	wb.Projects.InjectChatStateForTest(sh, "sess-retry", []protocol.SessionEvent{
+	wb.Projects.InjectChatStateForTest(sh.App, "sess-retry", []protocol.SessionEvent{
 		{Seq: 1, Type: protocol.SessionEventTypeUserMessage, Text: longPrompt},
 		{Seq: 2, Type: protocol.SessionEventTypeAssistantMessage, Text: "Assistant response text that must NOT be re-sent"},
 		{Seq: 3, Type: protocol.SessionEventTypeRunError, Text: "429 rate limit retry after 5s"},
@@ -1131,7 +1131,7 @@ func TestChatUIAssistantRetryLongFoldAndErrorRetry(t *testing.T) {
 		t.Fatalf("retry count %d payload %s", count, raw)
 	}
 	// Re-inject settled events after transport reloaded its mock list, then verify assistant retry.
-	wb.Projects.InjectChatStateForTest(sh, "sess-retry-2", []protocol.SessionEvent{
+	wb.Projects.InjectChatStateForTest(sh.App, "sess-retry-2", []protocol.SessionEvent{
 		{Seq: 1, Type: protocol.SessionEventTypeUserMessage, Text: longPrompt},
 		{Seq: 2, Type: protocol.SessionEventTypeAssistantMessage, Text: "Assistant response text that must NOT be re-sent"},
 	}, nil, nil)
@@ -1190,7 +1190,7 @@ func TestChatTurnProcessVerboseAndTurnNavigator(t *testing.T) {
 	sh, wb, tester, _ := newProjectsVideoWorkbench(t, false)
 	sh.Navigate("/projects")
 	tester.Frame()
-	wb.Projects.InjectChatStateForTest(sh, "sess-nav", []protocol.SessionEvent{
+	wb.Projects.InjectChatStateForTest(sh.App, "sess-nav", []protocol.SessionEvent{
 		{Seq: 1, Time: 1000, Type: protocol.SessionEventTypeUserMessage, Text: "Turn one question"},
 		{Seq: 2, Time: 2000, Type: protocol.SessionEventTypeAssistantMessage, Text: "Answer one"},
 		{Seq: 3, Time: 3000, Type: protocol.SessionEventTypeUserMessage, Text: "Turn two question"},
@@ -1572,7 +1572,7 @@ func TestChatComposerPasteAndCopyImageEndToEnd(t *testing.T) {
 			Attachments: &[]string{attID},
 		},
 	}
-	wb.Projects.InjectChatStateForTest(sh, "sess-chat-1", events, nil, nil)
+	wb.Projects.InjectChatStateForTest(sh.App, "sess-chat-1", events, nil, nil)
 	tester.Frame()
 	if _, ok := tester.Find("chat-user-att-img-10-0"); !ok {
 		t.Fatalf("expected sent image thumbnail 'chat-user-att-img-10-0' in user bubble")
@@ -1709,7 +1709,7 @@ func TestChatFeedMergesToolResultsFoldsConsecutiveAndNoBlankSpacer(t *testing.T)
 	sh, wb, tester, _ := newProjectsVideoWorkbench(t, false)
 	sh.Navigate("/projects")
 	tester.Frame()
-	wb.Projects.InjectChatStateForTest(sh, "sess-real-1", rawEvents, nil, nil)
+	wb.Projects.InjectChatStateForTest(sh.App, "sess-real-1", rawEvents, nil, nil)
 	tester.Frame()
 
 	for _, txt := range tester.Texts() {
@@ -1801,7 +1801,7 @@ func TestChatUXPolishModelHelpers(t *testing.T) {
 		{Seq: 2, Time: 1000, Type: protocol.SessionEventTypeUserMessage, Text: "Stream steps calmly"},
 		{Seq: 3, Time: 1200, Type: protocol.SessionEventTypeAssistantThinking, Text: "Hidden reasoning body line 1\nHidden reasoning body line 2"},
 	}
-	wb.Projects.InjectChatStateForTest(sh, "sess-calm", streamEvents, nil, nil)
+	wb.Projects.InjectChatStateForTest(sh.App, "sess-calm", streamEvents, nil, nil)
 	tester.Frame()
 	if tester.HasText("Hidden reasoning body line 1") {
 		t.Fatalf("streaming ThinkingBlock must stay collapsed by default (must not auto-expand)")
@@ -1814,7 +1814,7 @@ func TestChatUXPolishModelHelpers(t *testing.T) {
 		protocol.SessionEvent{Seq: 7, Time: 2500, Type: protocol.SessionEventTypeAssistantMessage, Text: longAssistant.String()},
 		protocol.SessionEvent{Seq: 8, Time: 2600, Type: protocol.SessionEventTypeRunEnd},
 	)
-	wb.Projects.InjectChatStateForTest(sh, "sess-calm", streamEvents, nil, nil)
+	wb.Projects.InjectChatStateForTest(sh.App, "sess-calm", streamEvents, nil, nil)
 	tester.Frame()
 
 	for _, txt := range tester.Texts() {
@@ -1899,7 +1899,7 @@ func TestChatUXPolishFeedInteractions(t *testing.T) {
 			},
 		},
 	}
-	wb.Projects.InjectChatStateForTest(sh, "sess-ux-1", events, nil, nil)
+	wb.Projects.InjectChatStateForTest(sh.App, "sess-ux-1", events, nil, nil)
 	tester.Frame()
 
 	// #010 Context >= 80% shows amber strip + one-click compact button.
@@ -1933,7 +1933,7 @@ func TestChatUXPolishFeedInteractions(t *testing.T) {
 	}
 
 	// #098 Text selection floating intent toolbar -> Quote populates live ContextQuote inside PromptInput.
-	wb.Projects.SetChatSelectionForTest(sh, "sess-ux-1", "selected insight")
+	wb.Projects.SetChatSelectionForTest(sh.App, "sess-ux-1", "selected insight")
 	tester.Frame()
 	if _, ok := tester.Find("chat-selection-toolbar"); !ok {
 		t.Fatalf("expected chat-selection-toolbar when text is selected")
@@ -1992,7 +1992,7 @@ func TestChatAssistantLongFileImageLinksDoNotWrapBreakAndOpenLightbox(t *testing
 		{Seq: 1, Time: 1_000, Type: protocol.SessionEventTypeUserMessage, Text: "Show iPhone Duo screenshot"},
 		{Seq: 2, Time: 2_000, Type: protocol.SessionEventTypeAssistantMessage, Text: rawLine},
 	}
-	wb.Projects.InjectChatStateForTest(sh, "sess-ux-1", events, nil, nil)
+	wb.Projects.InjectChatStateForTest(sh.App, "sess-ux-1", events, nil, nil)
 	tester.Frame()
 
 	for _, txt := range tester.Texts() {
@@ -2106,7 +2106,7 @@ func TestChatUIAndTerminalImageClicksOpenRightCompanionImageViewer(t *testing.T)
 		{Seq: 1, Time: 1_000, Type: protocol.SessionEventTypeUserMessage, Text: "Render screenshot"},
 		{Seq: 2, Time: 2_000, Type: protocol.SessionEventTypeAssistantMessage, Text: "Saved screenshot to `" + codeImg + "`"},
 	}
-	wb.Projects.InjectChatStateForTest(sh, "sess-ux-1", events, nil, nil)
+	wb.Projects.InjectChatStateForTest(sh.App, "sess-ux-1", events, nil, nil)
 	tester.Frame()
 
 	if err := tester.Click(codeImg); err != nil {
@@ -2121,7 +2121,7 @@ func TestChatUIAndTerminalImageClicksOpenRightCompanionImageViewer(t *testing.T)
 	}
 
 	// 2. Switching to Terminal tab and triggering an image link click switches back to Files and renders the image.
-	wb.Projects.OpenFileInRightPane(sh, termImg)
+	wb.Projects.OpenFileInRightPane(sh.App, termImg)
 	tester.Frame()
 	if _, ok := tester.Find("projects-image-bitmap"); !ok {
 		t.Fatalf("expected projects-image-bitmap after OpenFileInRightPane for terminal image")
@@ -2206,7 +2206,7 @@ func TestChatFeedProcessSpineAndConsecutiveEditGroup(t *testing.T) {
 		t.Fatalf("expected BuildChatFeedEntries 1-for-1 (11 entries), got %d", len(entries))
 	}
 
-	wb.Projects.InjectChatStateForTest(sh, "sess-tree-1", events, nil, nil)
+	wb.Projects.InjectChatStateForTest(sh.App, "sess-tree-1", events, nil, nil)
 	tester.Frame()
 
 	if _, ok := tester.Find("chat-edit-group-10"); !ok {

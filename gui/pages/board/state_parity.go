@@ -6,7 +6,7 @@ import (
 
 	myui "github.com/egoist/mygo/ui"
 	bizboard "vibevalley.dev/vibevalley/gui/components/board"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
@@ -98,7 +98,7 @@ func (pg *Page) FullPageIssue() protocol.IssueId {
 }
 
 // ExpandIssueToFullPage switches the Board into Full-Page IssueView for id.
-func (pg *Page) ExpandIssueToFullPage(s *shell.Shell, id protocol.IssueId) {
+func (pg *Page) ExpandIssueToFullPage(s *state.App, id protocol.IssueId) {
 	if pg == nil || id == "" {
 		return
 	}
@@ -117,7 +117,7 @@ func (pg *Page) ExpandIssueToFullPage(s *shell.Shell, id protocol.IssueId) {
 }
 
 // ExitFullPageIssue returns from Full-Page IssueView back to the Board view.
-func (pg *Page) ExitFullPageIssue(s *shell.Shell) {
+func (pg *Page) ExitFullPageIssue(s *state.App) {
 	if pg == nil {
 		return
 	}
@@ -144,7 +144,7 @@ func (pg *Page) BoardLook() bizboard.BoardLook {
 }
 
 // SetBoardLook updates BoardLook and keeps legacy DisplayConfig in sync.
-func (pg *Page) SetBoardLook(s *shell.Shell, next bizboard.BoardLook) {
+func (pg *Page) SetBoardLook(s *state.App, next bizboard.BoardLook) {
 	ex := pg.ensureExtra()
 	pg.extraMu.Lock()
 	ext := ensureBoardExtLocked(ex)
@@ -182,7 +182,7 @@ func (pg *Page) InspectorOpen() bool {
 }
 
 // ToggleInspector toggles the IssueSheet right inspector (or drawer when narrow).
-func (pg *Page) ToggleInspector(s *shell.Shell) {
+func (pg *Page) ToggleInspector(s *state.App) {
 	ex := pg.ensureExtra()
 	pg.extraMu.Lock()
 	ps := ensureBoardParityLocked(ex)
@@ -204,7 +204,7 @@ func (pg *Page) ChatDrawerOpen() bool {
 }
 
 // ToggleChatDrawer toggles the right-side Orchestrator chat drawer (Cmd+.).
-func (pg *Page) ToggleChatDrawer(s *shell.Shell) {
+func (pg *Page) ToggleChatDrawer(s *state.App) {
 	ex := pg.ensureExtra()
 	pg.extraMu.Lock()
 	ps := ensureBoardParityLocked(ex)
@@ -228,7 +228,7 @@ func (pg *Page) TimelineScale() bizboard.TimelineScale {
 }
 
 // SetTimelineScale changes the Gantt timeline zoom scale.
-func (pg *Page) SetTimelineScale(s *shell.Shell, next bizboard.TimelineScale) {
+func (pg *Page) SetTimelineScale(s *state.App, next bizboard.TimelineScale) {
 	ex := pg.ensureExtra()
 	pg.extraMu.Lock()
 	ensureBoardParityLocked(ex).timelineScale = bizboard.NormalizeTimelineScale(next)
@@ -245,7 +245,7 @@ func (pg *Page) TimelineShowUnscheduled() bool {
 }
 
 // SetTimelineShowUnscheduled toggles the Gantt unscheduled drawer.
-func (pg *Page) SetTimelineShowUnscheduled(s *shell.Shell, show bool) {
+func (pg *Page) SetTimelineShowUnscheduled(s *state.App, show bool) {
 	ex := pg.ensureExtra()
 	pg.extraMu.Lock()
 	ensureBoardParityLocked(ex).timelineShowUnscheduled = show
@@ -254,7 +254,7 @@ func (pg *Page) SetTimelineShowUnscheduled(s *shell.Shell, show bool) {
 }
 
 // ToggleTimelineCollapse toggles a parent row's collapsed state in the Gantt tree.
-func (pg *Page) ToggleTimelineCollapse(s *shell.Shell, id string) {
+func (pg *Page) ToggleTimelineCollapse(s *state.App, id string) {
 	ex := pg.ensureExtra()
 	pg.extraMu.Lock()
 	ps := ensureBoardParityLocked(ex)
@@ -276,7 +276,7 @@ func (pg *Page) ActivityFilter() string {
 }
 
 // SetActivityFilter switches the UnifiedIssueActivity filter.
-func (pg *Page) SetActivityFilter(s *shell.Shell, next string) {
+func (pg *Page) SetActivityFilter(s *state.App, next string) {
 	if next != bizboard.UnifiedFilterComments {
 		next = bizboard.UnifiedFilterAll
 	}

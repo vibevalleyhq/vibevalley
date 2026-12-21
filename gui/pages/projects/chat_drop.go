@@ -13,7 +13,7 @@ import (
 
 	"vibevalley.dev/vibevalley/gui/components/chat"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
@@ -284,7 +284,7 @@ type uploadedDropAttachment struct {
 
 // HandleChatDroppedPaths processes files and folders dropped onto the ChatUI feed or composer.
 // Disk stat, byte reads for <=10MiB images/documents, and attachment RPCs run via s.RunAsync off the UI thread.
-func (pg *Page) HandleChatDroppedPaths(s *shell.Shell, paths []string) {
+func (pg *Page) HandleChatDroppedPaths(s *state.App, paths []string) {
 	if pg == nil || len(paths) == 0 {
 		return
 	}
@@ -357,7 +357,7 @@ func (pg *Page) HandleChatDroppedPaths(s *shell.Shell, paths []string) {
 				}
 				mimeType := detectDroppedMimeType(plan.Name, raw)
 				rpcCtx, cancel := rpcTimeoutCtx()
-				att, callErr := shell.CallRPC[uploadResp](rpcCtx, s, protocol.EndpointAttachmentCreate, protocol.AttachmentUpload{
+				att, callErr := state.CallRPC[uploadResp](rpcCtx, s, protocol.EndpointAttachmentCreate, protocol.AttachmentUpload{
 					Name: plan.Name,
 					Type: mimeType,
 					Data: base64.StdEncoding.EncodeToString(raw),
@@ -402,7 +402,7 @@ func (pg *Page) HandleChatDroppedPaths(s *shell.Shell, paths []string) {
 }
 
 func (pg *Page) applyDroppedResultsOnMain(
-	s *shell.Shell,
+	s *state.App,
 	targetKey SessionUIKey,
 	tokens []string,
 	uploaded []uploadedDropAttachment,
@@ -488,7 +488,7 @@ func (pg *Page) applyDroppedResultsOnMain(
 	pg.bumpDomains(s, DomainComposer)
 }
 
-func (pg *Page) handleEmptyStateDroppedPaths(s *shell.Shell, files []string) {
+func (pg *Page) handleEmptyStateDroppedPaths(s *state.App, files []string) {
 	if pg == nil || s == nil || s.Disconnected() || len(files) == 0 {
 		return
 	}

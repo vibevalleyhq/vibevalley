@@ -11,7 +11,7 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/components/chat"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
@@ -61,16 +61,16 @@ type chatFeedRowItem struct {
 }
 
 type chatFeedPayloadCache struct {
-	opts                   ChatFeedOptions
-	entries                []ChatFeedEntry
-	entryByKey             map[string]ChatFeedEntry
-	editGroupsByKey        map[string][]ChatFeedEntry
-	lastUserBySeq          map[int64]*protocol.SessionEvent
-	optByID                map[string]optimisticUserMsg
-	rowIndexBySeq          map[int64]int
+	opts                    ChatFeedOptions
+	entries                 []ChatFeedEntry
+	entryByKey              map[string]ChatFeedEntry
+	editGroupsByKey         map[string][]ChatFeedEntry
+	lastUserBySeq           map[int64]*protocol.SessionEvent
+	optByID                 map[string]optimisticUserMsg
+	rowIndexBySeq           map[int64]int
 	assistantStreamingByKey map[string]bool
 	assistantDurationByKey  map[string]int64
-	rows                   []chatFeedRowItem
+	rows                    []chatFeedRowItem
 }
 
 type sessionScrollMemo struct {
@@ -108,8 +108,8 @@ type chatUXState struct {
 	lastListSessionID  string
 	lastListRows       []chatFeedRowItem
 	payload            *chatFeedPayloadCache
-	composerReserveSig   *myui.Signal[float32]
-	optimisticMsgs       map[string][]optimisticUserMsg
+	composerReserveSig *myui.Signal[float32]
+	optimisticMsgs     map[string][]optimisticUserMsg
 	optimisticPerms    map[string]optimisticPermNotice
 	retryDeadlines     map[retryKey]time.Time
 	selectionText      string
@@ -460,7 +460,7 @@ func optimisticMessagesSnapshot(pg *Page, sessionID string) []optimisticUserMsg 
 	return append([]optimisticUserMsg(nil), src...)
 }
 
-func renderOptimisticUserBubble(p design.Palette, s *shell.Shell, pg *Page, opts ChatFeedOptions, m optimisticUserMsg) {
+func renderOptimisticUserBubble(p design.Palette, s *state.App, pg *Page, opts ChatFeedOptions, m optimisticUserMsg) {
 	zh := s != nil && s.Locale == protocol.LocaleZh
 	item := chat.OptimisticMessage{
 		LocalID:     m.localID,

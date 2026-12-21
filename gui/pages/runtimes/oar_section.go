@@ -10,7 +10,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/components/chat"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/pkg/oar"
 	"vibevalley.dev/vibevalley/pkg/oar/core"
@@ -36,7 +36,7 @@ func oarTabSignalForRuntime(st *Page, rtID string) *myui.Signal[string] {
 	return sig
 }
 
-func ensureOarInventoryLoaded(s *shell.Shell, st *Page, rt protocol.RuntimeInfo, force bool) runtimeOarInventory {
+func ensureOarInventoryLoaded(s *state.App, st *Page, rt protocol.RuntimeInfo, force bool) runtimeOarInventory {
 	st.mu.Lock()
 	cur, exists := st.oarInventory[rt.Id]
 	if (exists && (cur.loaded || cur.loading)) && !force {
@@ -67,11 +67,11 @@ func ensureOarInventoryLoaded(s *shell.Shell, st *Page, rt protocol.RuntimeInfo,
 		mcpRes := oar.DiscoverMcpServers(ctx, rtID, opts)
 
 		next := runtimeOarInventory{
-			loaded:  true,
-			loading: false,
-			skills:  convertSkillInventory(skRes),
+			loaded:   true,
+			loading:  false,
+			skills:   convertSkillInventory(skRes),
 			commands: convertCommandInventory(cmdRes),
-			mcp:     convertMcpInventory(mcpRes),
+			mcp:      convertMcpInventory(mcpRes),
 			tools: chat.RuntimeInventoryCatalog{
 				Status: "ok",
 				View:   string(oar.ViewMcpOnly),
@@ -221,7 +221,7 @@ func nativeUpgradeDisplayCommand(rtID, binPath string) string {
 	}
 }
 
-func renderRuntimeOarSections(s *shell.Shell, p design.Palette, st *Page, rt protocol.RuntimeInfo) {
+func renderRuntimeOarSections(s *state.App, p design.Palette, st *Page, rt protocol.RuntimeInfo) {
 	zh := (s == nil || s.Locale != protocol.LocaleEn)
 	installed := rt.Installation.Status == protocol.InstallationStatusAvailable
 	var installedVer, binPath string

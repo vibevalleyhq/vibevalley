@@ -10,7 +10,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/components/rich"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/note"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
@@ -18,7 +18,7 @@ import (
 
 func renderNotesDocWithOutline(
 	p design.Palette,
-	s *shell.Shell,
+	s *state.App,
 	st *Page,
 	panels myui.Reader[notesPanelLayout],
 ) {
@@ -326,7 +326,7 @@ func (st *Page) docBlockLayoutLocked() *docBlockLayout {
 
 func renderNotesKeyedDocBlocks(
 	p design.Palette,
-	s *shell.Shell,
+	s *state.App,
 	st *Page,
 	makeBeginEdit func(noteEntry) func(blockID, initialText string),
 	makeFocusOrAppendTail func(noteEntry, func(blockID, initialText string)) func(),
@@ -437,7 +437,7 @@ func renderNotesKeyedDocBlocks(
 	})
 }
 
-func renderNotesDocCoverBanner(p design.Palette, s *shell.Shell, st *Page, coverPreset string, coverCleared bool, coverCustom string) {
+func renderNotesDocCoverBanner(p design.Palette, s *state.App, st *Page, coverPreset string, coverCleared bool, coverCustom string) {
 	st.mu.Lock()
 	focalY := st.uxLocked().CoverFocalY
 	var coverPath string
@@ -502,7 +502,7 @@ func renderNotesDocCoverBanner(p design.Palette, s *shell.Shell, st *Page, cover
 
 func renderNotesCustomDocBody(
 	p design.Palette,
-	s *shell.Shell,
+	s *state.App,
 	st *Page,
 	activeEntry noteEntry,
 	docBlocks []protocol.DocBlock,

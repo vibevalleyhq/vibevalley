@@ -8,7 +8,7 @@ import (
 	"time"
 
 	bizboard "vibevalley.dev/vibevalley/gui/components/board"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
@@ -19,7 +19,7 @@ type boardCardDrag = bizboard.CardDrag
 
 // BeginIssueDrag enters DragDragging for issueID from its current status column.
 // Dismisses any open issue detail modal so the full Kanban lanes are unobstructed for dropping.
-func (pg *Page) BeginIssueDrag(s *shell.Shell, issueID protocol.IssueId, from protocol.IssueStatus) {
+func (pg *Page) BeginIssueDrag(s *state.App, issueID protocol.IssueId, from protocol.IssueStatus) {
 	pg.mu.Lock()
 	pg.SelectedIssueID = ""
 	pg.Drag = BoardDragState{
@@ -33,7 +33,7 @@ func (pg *Page) BeginIssueDrag(s *shell.Shell, issueID protocol.IssueId, from pr
 }
 
 // HoverIssueDrag transitions an active drag into DragDropTarget over targetStatus.
-func (pg *Page) HoverIssueDrag(s *shell.Shell, targetStatus protocol.IssueStatus) {
+func (pg *Page) HoverIssueDrag(s *state.App, targetStatus protocol.IssueStatus) {
 	pg.mu.Lock()
 	if pg.Drag.Phase == DragIdle {
 		pg.mu.Unlock()
@@ -46,7 +46,7 @@ func (pg *Page) HoverIssueDrag(s *shell.Shell, targetStatus protocol.IssueStatus
 }
 
 // CancelIssueDrag resets the Kanban drag FSM back to DragIdle without emitting an RPC.
-func (pg *Page) CancelIssueDrag(s *shell.Shell) {
+func (pg *Page) CancelIssueDrag(s *state.App) {
 	pg.mu.Lock()
 	pg.Drag = BoardDragState{Phase: DragIdle}
 	pg.mu.Unlock()
@@ -55,7 +55,7 @@ func (pg *Page) CancelIssueDrag(s *shell.Shell) {
 
 // DropIssueDrag completes an active drag onto targetStatus, resets the FSM to DragIdle,
 // and dispatches an optimistic status move through s.Bridge.CallOptimistic.
-func (pg *Page) DropIssueDrag(s *shell.Shell, targetStatus protocol.IssueStatus) {
+func (pg *Page) DropIssueDrag(s *state.App, targetStatus protocol.IssueStatus) {
 	pg.mu.Lock()
 	drag := pg.Drag
 	pg.Drag = BoardDragState{Phase: DragIdle}
@@ -73,11 +73,11 @@ func (pg *Page) DropIssueDrag(s *shell.Shell, targetStatus protocol.IssueStatus)
 
 // MoveOrPlaceIssue dispatches an optimistic cross-lane status move (with optional slot
 // placement before `before`) or an intra-lane reorder via `issue.update{Before}`.
-func (pg *Page) MoveOrPlaceIssue(s *shell.Shell, id protocol.IssueId, from, to protocol.IssueStatus, before protocol.IssueId) {
+func (pg *Page) MoveOrPlaceIssue(s *state.App, id protocol.IssueId, from, to protocol.IssueStatus, before protocol.IssueId) {
 	pg.moveIssueOptimistic(s, id, from, to, before, true)
 }
 
-func (pg *Page) setBoardPointerDragging(s *shell.Shell, id protocol.IssueId, active bool) {
+func (pg *Page) setBoardPointerDragging(s *state.App, id protocol.IssueId, active bool) {
 	pg.mu.Lock()
 	if active {
 		pg.SelectedIssueID = ""
@@ -93,7 +93,7 @@ func (pg *Page) setBoardPointerDragging(s *shell.Shell, id protocol.IssueId, act
 	pg.ensureExtra().bumpAll(s)
 }
 
-func (pg *Page) setBoardPointerHoverLane(s *shell.Shell, lane protocol.IssueStatus, over bool) {
+func (pg *Page) setBoardPointerHoverLane(s *state.App, lane protocol.IssueStatus, over bool) {
 	pg.mu.Lock()
 	changed := false
 	if pg.Drag.Pointer && pg.Drag.Phase != DragIdle {
@@ -116,7 +116,7 @@ func (pg *Page) setBoardPointerHoverLane(s *shell.Shell, lane protocol.IssueStat
 	}
 }
 
-func (pg *Page) setBoardPointerHoverCard(s *shell.Shell, lane protocol.IssueStatus, cardID protocol.IssueId, over bool) {
+func (pg *Page) setBoardPointerHoverCard(s *state.App, lane protocol.IssueStatus, cardID protocol.IssueId, over bool) {
 	pg.mu.Lock()
 	changed := false
 	if pg.Drag.Pointer && pg.Drag.Phase != DragIdle {
@@ -138,7 +138,7 @@ func (pg *Page) setBoardPointerHoverCard(s *shell.Shell, lane protocol.IssueStat
 	}
 }
 
-func (pg *Page) clearBoardPointerDrag(s *shell.Shell) {
+func (pg *Page) clearBoardPointerDrag(s *state.App) {
 	pg.mu.Lock()
 	if pg.Drag.Pointer {
 		pg.Drag = BoardDragState{Phase: DragIdle}
@@ -239,7 +239,7 @@ func applyChecklistProgressOverlay(iss *protocol.Issue, desc string) {
 	iss.Acceptance = &protocol.AcceptanceProgress{Passed: passed, Pending: total - passed, Total: total}
 }
 
-func (pg *Page) effectiveBoardSnap(_ *shell.Shell, board *protocol.BoardSlice) ([]protocol.Issue, map[protocol.IssueId]protocol.Issue) {
+func (pg *Page) effectiveBoardSnap(_ *state.App, board *protocol.BoardSlice) ([]protocol.Issue, map[protocol.IssueId]protocol.Issue) {
 	if board == nil {
 		return nil, map[protocol.IssueId]protocol.Issue{}
 	}
@@ -260,7 +260,7 @@ func (pg *Page) effectiveBoardSnap(_ *shell.Shell, board *protocol.BoardSlice) (
 }
 
 // #052 & #064: Optimistic move with instant local lane/count update, conflict rollback, and Undo toast/Cmd+Z.
-func (pg *Page) moveIssueOptimistic(s *shell.Shell, id protocol.IssueId, from, to protocol.IssueStatus, before protocol.IssueId, recordUndo bool) {
+func (pg *Page) moveIssueOptimistic(s *state.App, id protocol.IssueId, from, to protocol.IssueStatus, before protocol.IssueId, recordUndo bool) {
 	if s == nil || s.Bridge == nil || id == "" {
 		return
 	}
@@ -341,7 +341,7 @@ func (pg *Page) moveIssueOptimistic(s *shell.Shell, id protocol.IssueId, from, t
 			ex.bumpChrome(s)
 		}
 	}
-	if s.Host == nil || s.Host.MainWindow() == nil {
+	if !s.HasLiveWindow() {
 		reply, err := s.Bridge.CallOptimistic(context.Background(), protocol.SliceKindBoard, reqKey, fmt.Sprintf("Move %s -> %s", id, toNorm), op, req)
 		onDone(reply, err)
 	} else {
@@ -359,7 +359,7 @@ func (pg *Page) moveIssueOptimistic(s *shell.Shell, id protocol.IssueId, from, t
 }
 
 // #064: Delete with Undo toast & Cmd+Z recovery (soft-hides immediately, dispatches issue.delete, recreates on Undo).
-func (pg *Page) deleteBoardIssueWithUndo(s *shell.Shell, id protocol.IssueId) error {
+func (pg *Page) deleteBoardIssueWithUndo(s *state.App, id protocol.IssueId) error {
 	if s == nil || s.Bridge == nil || id == "" {
 		return nil
 	}
@@ -426,7 +426,7 @@ func (pg *Page) deleteBoardIssueWithUndo(s *shell.Shell, id protocol.IssueId) er
 }
 
 // UndoLastBoardAction pops the most recent board move/cancel/delete entry (triggered by Cmd+Z).
-func (pg *Page) UndoLastBoardAction(s *shell.Shell) bool {
+func (pg *Page) UndoLastBoardAction(s *state.App) bool {
 	if s == nil {
 		return false
 	}
@@ -447,7 +447,7 @@ func (pg *Page) UndoLastBoardAction(s *shell.Shell) bool {
 	return pg.undoBoardEntryByID(s, targetID)
 }
 
-func (pg *Page) undoBoardEntryByID(s *shell.Shell, entryID int64) bool {
+func (pg *Page) undoBoardEntryByID(s *state.App, entryID int64) bool {
 	ex := pg.ensureExtra()
 	pg.extraMu.Lock()
 	ux := ensureBoardUXLocked(ex)
@@ -493,7 +493,7 @@ func (pg *Page) undoBoardEntryByID(s *shell.Shell, entryID int64) bool {
 // #053: Optimistic patch for priority, title, description, and checklist progress.
 // UpdateBoardIssue submits only the fields explicitly edited by the user.
 // Sending even an unchanged description replaces the linked block document.
-func (pg *Page) UpdateBoardIssue(s *shell.Shell, req protocol.IssueUpdateInput) error {
+func (pg *Page) UpdateBoardIssue(s *state.App, req protocol.IssueUpdateInput) error {
 	id := req.Id
 	if s == nil || s.Bridge == nil || id == "" {
 		return nil
@@ -544,7 +544,7 @@ func (pg *Page) UpdateBoardIssue(s *shell.Shell, req protocol.IssueUpdateInput) 
 }
 
 // SetIssuePriorityOptimistic applies a quick priority update via keyboard (P + 1..4) or modal button (#041).
-func (pg *Page) SetIssuePriorityOptimistic(s *shell.Shell, id protocol.IssueId, prio protocol.Priority) {
+func (pg *Page) SetIssuePriorityOptimistic(s *state.App, id protocol.IssueId, prio protocol.Priority) {
 	if s == nil || s.Bridge == nil || id == "" {
 		return
 	}

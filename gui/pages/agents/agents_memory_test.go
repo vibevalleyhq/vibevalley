@@ -10,8 +10,7 @@ import (
 	"time"
 
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
@@ -74,7 +73,7 @@ func mustJSON(t *testing.T, v any) json.RawMessage {
 	return raw
 }
 
-func newAgentMemoryHarness(t *testing.T, callFn func(op string, payload json.RawMessage) (bridge.CallReply, error)) (*Page, *shell.Shell, *stubAgentsTransport) {
+func newAgentMemoryHarness(t *testing.T, callFn func(op string, payload json.RawMessage) (bridge.CallReply, error)) (*Page, *state.App, *stubAgentsTransport) {
 	t.Helper()
 	prof := "worker-claude"
 	bundle := protocol.SliceBundle{
@@ -96,14 +95,13 @@ func newAgentMemoryHarness(t *testing.T, callFn func(op string, payload json.Raw
 	if err := b.AttachEmbedded(stub); err != nil {
 		t.Fatalf("AttachEmbedded: %v", err)
 	}
-	sh := shell.NewShell(b, platform.NewHost(), true)
-	sh.OnSelectTarget = func(route shell.RouteID, id string) bool {
-		return route == shell.RouteSessions && id == string(bundle.Sessions.Sessions[0].Id)
+	sh := state.NewApp(b, true)
+	sh.OnSelectTarget = func(route state.RouteID, id string) bool {
+		return route == state.RouteSessions && id == string(bundle.Sessions.Sessions[0].Id)
 	}
 	pg := New()
-	sh.ReactiveMainView = true
-	sh.RenderMainView = func(s *shell.Shell) { pg.Render(s) }
-	sh.Navigate(string(shell.RouteAgents))
+	sh.RenderView = func(s *state.App) { pg.Render(s) }
+	sh.Navigate(string(state.RouteAgents))
 	selectAgentItem(pg, protocol.Agent{
 		Id:      "worker-claude",
 		Code:    "W-01",
@@ -337,7 +335,7 @@ func TestAgentMemoryListScopeFilterSearchRecallCreateDelete(t *testing.T) {
 
 	// 7. Open Trajectory button navigates to /sessions/sess-42
 	mustClick(t, tt, "agent-open-trajectory")
-	if sh.Route != shell.RouteSessions || sh.SubRoute != "/sess-42" {
+	if sh.Route != state.RouteSessions || sh.SubRoute != "/sess-42" {
 		t.Fatalf("expected navigation to /sessions/sess-42, got route=%q sub=%q", sh.Route, sh.SubRoute)
 	}
 

@@ -18,7 +18,7 @@ func checkDesktopUIAST(pkg *packages.Package, root, modPrefix string, report *Gu
 	isClient := isPkgOrSub(rp, "internal/client")
 	isGui := isPkgOrSub(rp, "gui")
 	isClientApp := isGui || isClient
-	isRenderSurface := isPkgOrSub(rp, "gui/desktop") || isPkgOrSub(rp, "gui/shell/desktop") ||
+	isRenderSurface := isPkgOrSub(rp, "gui/desktop") ||
 		isPkgOrSub(rp, "gui/mobile") || isPkgOrSub(rp, "gui/pages") ||
 		isPkgOrSub(rp, "gui/components")
 	if !isClientApp {
@@ -473,7 +473,8 @@ func checkTaskGroupSignalSafety(pkg *packages.Package, file *ast.File, rel strin
 			}
 			recvType := typeStringOf(pkg, isel.X)
 			if (isel.Sel.Name == "Update" && isHostType(recvType)) ||
-				(isel.Sel.Name == "DispatchUI" && isClientStoreType(recvType)) {
+				(isel.Sel.Name == "DispatchUI" && isClientStoreType(recvType)) ||
+				(isel.Sel.Name == "UpdateOnMain" && isClientAppType(recvType)) {
 				return false
 			}
 			if isSignalWriteCall(recvType, isel.Sel.Name) {
@@ -522,11 +523,16 @@ func isClientStoreType(t string) bool {
 	return strings.HasSuffix(t, "/state.Store") || strings.HasSuffix(t, ".Store")
 }
 
+func isClientAppType(t string) bool {
+	return strings.HasSuffix(t, "/state.App") || strings.HasSuffix(t, ".App") ||
+		strings.HasSuffix(t, "/desktop.Shell") || strings.HasSuffix(t, ".Shell")
+}
+
 func isSignalWriteCall(recvType, method string) bool {
 	if (method == "Set" || method == "Update") && strings.Contains(recvType, ".Signal[") {
 		return true
 	}
-	if method == "Bump" && (strings.HasSuffix(recvType, "/shell.Shell") || strings.HasSuffix(recvType, ".Shell")) {
+	if method == "Bump" && (strings.HasSuffix(recvType, "/desktop.Shell") || strings.HasSuffix(recvType, ".Shell") || strings.HasSuffix(recvType, "/state.App")) {
 		return true
 	}
 	if method == "bump" && strings.Contains(recvType, "ViewState") {
@@ -540,7 +546,7 @@ func isMobileGUIPkg(rp string) bool {
 }
 
 func isDesktopGUIPkg(rp string) bool {
-	return isPkgOrSub(rp, "gui/desktop") || isPkgOrSub(rp, "gui/shell/desktop") ||
+	return isPkgOrSub(rp, "gui/desktop") ||
 		isPkgOrSub(rp, "gui/host/platform") || isPkgOrSub(rp, "gui/host/island") ||
 		isPkgOrSub(rp, "gui/host/updater") || isPkgOrSub(rp, "gui/host/workspace")
 }
@@ -585,7 +591,7 @@ func checkGUIPackageImports(pkg *packages.Package, rp, imp, impRel string, isLoc
 			Rule:    "layer-dag",
 			Package: pkg.PkgPath,
 			Message: fmt.Sprintf("%q must not import desktop-only host protocol %q", rp, impRel),
-			Fix:     "Restrict internal/protocol/host to desktop gui/host/*, gui/shell/desktop, gui/desktop, desktop gui/pages, and cmd/vibevalley.",
+			Fix:     "Restrict internal/protocol/host to desktop gui/host/*, gui/desktop, desktop gui/pages, and cmd/vibevalley.",
 		})
 	}
 
@@ -637,7 +643,7 @@ func checkGUIPackageImports(pkg *packages.Package, rp, imp, impRel string, isLoc
 		if isPkgOrSub(impRel, "gui/components") ||
 			isPkgOrSub(impRel, "gui/pages") || isPkgOrSub(impRel, "gui/engine") ||
 			isPkgOrSub(impRel, "gui/state") || isPkgOrSub(impRel, "gui/host") ||
-			isPkgOrSub(impRel, "gui/shell") || isPkgOrSub(impRel, "gui/desktop") || isPkgOrSub(impRel, "gui/mobile") ||
+			isPkgOrSub(impRel, "gui/desktop") || isPkgOrSub(impRel, "gui/mobile") ||
 			strings.HasPrefix(impRel, "internal/") || strings.HasPrefix(impRel, "cmd/") {
 			report.Violations = append(report.Violations, Violation{
 				Rule:    "layer-dag",
@@ -651,7 +657,7 @@ func checkGUIPackageImports(pkg *packages.Package, rp, imp, impRel string, isLoc
 	if isPkgOrSub(rp, "gui/engine") {
 		if isPkgOrSub(impRel, "gui/components") ||
 			isPkgOrSub(impRel, "gui/pages") || isPkgOrSub(impRel, "gui/state") ||
-			isPkgOrSub(impRel, "gui/host") || isPkgOrSub(impRel, "gui/shell") ||
+			isPkgOrSub(impRel, "gui/host") ||
 			isPkgOrSub(impRel, "gui/desktop") || isPkgOrSub(impRel, "gui/mobile") ||
 			strings.HasPrefix(impRel, "internal/") || strings.HasPrefix(impRel, "cmd/") {
 			report.Violations = append(report.Violations, Violation{
@@ -664,7 +670,7 @@ func checkGUIPackageImports(pkg *packages.Package, rp, imp, impRel string, isLoc
 		return
 	}
 	if isPkgOrSub(rp, "gui/components") {
-		if isPkgOrSub(impRel, "gui/pages") || isPkgOrSub(impRel, "gui/shell") ||
+		if isPkgOrSub(impRel, "gui/pages") ||
 			isPkgOrSub(impRel, "gui/desktop") || isPkgOrSub(impRel, "gui/mobile") ||
 			isPkgOrSub(impRel, "gui/host") || isPkgOrSub(impRel, "gui/state") ||
 			strings.HasPrefix(impRel, "cmd/") ||
@@ -694,17 +700,25 @@ func checkGUIPackageImports(pkg *packages.Package, rp, imp, impRel string, isLoc
 		return
 	}
 	if isPkgOrSub(rp, "gui/state") {
-		if isPkgOrSub(impRel, "gui/components") || isPkgOrSub(impRel, "gui/pages") || isPkgOrSub(impRel, "gui/shell") ||
+		if isPkgOrSub(impRel, "gui/components") || isPkgOrSub(impRel, "gui/pages") ||
 			isPkgOrSub(impRel, "gui/desktop") || isPkgOrSub(impRel, "gui/mobile") ||
 			isPkgOrSub(impRel, "gui/host") || strings.HasPrefix(impRel, "cmd/") {
 			report.Violations = append(report.Violations, Violation{
 				Rule:    "layer-dag",
 				Package: pkg.PkgPath,
 				Message: fmt.Sprintf("gui/state package %q must not import %q", rp, impRel),
-				Fix:     "Keep gui/state as a shared cross-platform signal store below gui/host, gui/shell, and gui/pages.",
+				Fix:     "Keep gui/state as a shared cross-platform signal store below gui/host, gui/desktop, and gui/pages.",
 			})
 		}
 		return
+	}
+	if isPkgOrSub(rp, "gui/pages") && isPkgOrSub(impRel, "gui/desktop") {
+		report.Violations = append(report.Violations, Violation{
+			Rule:    "layer-dag",
+			Package: pkg.PkgPath,
+			Message: fmt.Sprintf("page package %q must not import %q", rp, impRel),
+			Fix:     "Decouple gui/pages/* via gui/state.App and URL routing instead of importing gui/desktop.",
+		})
 	}
 	if isPkgOrSub(rp, "gui/pages") && isPkgOrSub(impRel, "gui/pages") {
 		pageOf := func(p string) string {

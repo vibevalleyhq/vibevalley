@@ -10,13 +10,13 @@ import (
 
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
 
 // SetPendingChannelNoteCard attaches or clears a NoteCard embed on the channel composer.
-func (pg *Page) SetPendingChannelNoteCard(s *shell.Shell, noteID string) {
+func (pg *Page) SetPendingChannelNoteCard(s *state.App, noteID string) {
 	ex := pg.getExtra()
 	pg.extraMu.Lock()
 	ex.pendingNoteCardID = strings.TrimSpace(noteID)
@@ -26,7 +26,7 @@ func (pg *Page) SetPendingChannelNoteCard(s *shell.Shell, noteID string) {
 	}
 }
 
-func (pg *Page) setChannelNotice(s *shell.Shell, err error, okMsg string) {
+func (pg *Page) setChannelNotice(s *state.App, err error, okMsg string) {
 	ex := pg.getExtra()
 	pg.extraMu.Lock()
 	if err != nil {
@@ -43,13 +43,13 @@ func (pg *Page) setChannelNotice(s *shell.Shell, err error, okMsg string) {
 }
 
 // CreateChannel dispatches channel.create to create a new collaboration channel.
-func (pg *Page) CreateChannel(s *shell.Shell, name, desc, repo string) error {
+func (pg *Page) CreateChannel(s *state.App, name, desc, repo string) error {
 	return pg.CreateChannelWithMembers(s, name, desc, repo, nil)
 }
 
 // CreateChannelWithMembers creates a channel with optional agent members, or opens a
 // direct channel when name is empty and exactly one agent is selected.
-func (pg *Page) CreateChannelWithMembers(s *shell.Shell, name, desc, repo string, memberAgentIDs []string) error {
+func (pg *Page) CreateChannelWithMembers(s *state.App, name, desc, repo string, memberAgentIDs []string) error {
 	if s == nil || s.Bridge == nil {
 		return nil
 	}
@@ -110,7 +110,7 @@ func (pg *Page) CreateChannelWithMembers(s *shell.Shell, name, desc, repo string
 }
 
 // AddChannelMember adds a user or agent participant to a channel.
-func (pg *Page) AddChannelMember(s *shell.Shell, channelID, participant string) error {
+func (pg *Page) AddChannelMember(s *state.App, channelID, participant string) error {
 	if s == nil || s.Bridge == nil || strings.TrimSpace(channelID) == "" || strings.TrimSpace(participant) == "" {
 		return nil
 	}
@@ -123,7 +123,7 @@ func (pg *Page) AddChannelMember(s *shell.Shell, channelID, participant string) 
 }
 
 // RemoveChannelMember removes a user or agent participant from a channel.
-func (pg *Page) RemoveChannelMember(s *shell.Shell, channelID, participant string) error {
+func (pg *Page) RemoveChannelMember(s *state.App, channelID, participant string) error {
 	if s == nil || s.Bridge == nil || strings.TrimSpace(channelID) == "" || strings.TrimSpace(participant) == "" {
 		return nil
 	}
@@ -136,7 +136,7 @@ func (pg *Page) RemoveChannelMember(s *shell.Shell, channelID, participant strin
 }
 
 // UpdateChannel dispatches channel.update with updated channel metadata.
-func (pg *Page) UpdateChannel(s *shell.Shell, channelID, name, desc string) error {
+func (pg *Page) UpdateChannel(s *state.App, channelID, name, desc string) error {
 	if s == nil || s.Bridge == nil || channelID == "" {
 		return nil
 	}
@@ -153,7 +153,7 @@ func (pg *Page) UpdateChannel(s *shell.Shell, channelID, name, desc string) erro
 }
 
 // PreviewDeleteChannel dispatches channel.previewDelete before permanent channel deletion.
-func (pg *Page) PreviewDeleteChannel(s *shell.Shell, channelID string) error {
+func (pg *Page) PreviewDeleteChannel(s *state.App, channelID string) error {
 	if s == nil || s.Bridge == nil || channelID == "" {
 		return nil
 	}
@@ -171,7 +171,7 @@ func (pg *Page) PreviewDeleteChannel(s *shell.Shell, channelID string) error {
 }
 
 // DeleteChannel dispatches channel.delete to permanently remove a channel.
-func (pg *Page) DeleteChannel(s *shell.Shell, channelID string) error {
+func (pg *Page) DeleteChannel(s *state.App, channelID string) error {
 	if s == nil || s.Bridge == nil || channelID == "" {
 		return nil
 	}
@@ -185,7 +185,7 @@ func (pg *Page) DeleteChannel(s *shell.Shell, channelID string) error {
 }
 
 // SetChannelArchived dispatches channel.archive.set to archive or restore a channel.
-func (pg *Page) SetChannelArchived(s *shell.Shell, channelID string, archived bool) error {
+func (pg *Page) SetChannelArchived(s *state.App, channelID string, archived bool) error {
 	if s == nil || s.Bridge == nil || channelID == "" {
 		return nil
 	}
@@ -195,16 +195,16 @@ func (pg *Page) SetChannelArchived(s *shell.Shell, channelID string, archived bo
 }
 
 // SwitchSelectedChannel switches the active channel while persisting per-channel drafts and resetting transient popovers.
-func (pg *Page) SwitchSelectedChannel(s *shell.Shell, nextID string) {
+func (pg *Page) SwitchSelectedChannel(s *state.App, nextID string) {
 	pg.switchSelectedChannel(s, nextID)
 }
 
-func (pg *Page) switchSelectedChannel(s *shell.Shell, nextID string) {
+func (pg *Page) switchSelectedChannel(s *state.App, nextID string) {
 	pg.mu.Lock()
 	prevID := pg.SelectedChannelID
 	pg.SelectedChannelID = nextID
 	pg.mu.Unlock()
-	s.RecordSelection(shell.RouteChannels, nextID)
+	s.RecordSelection(state.RouteChannels, nextID)
 	if prevID == nextID {
 		if s != nil {
 			pg.bump(s)
@@ -268,12 +268,12 @@ func (pg *Page) switchSelectedChannel(s *shell.Shell, nextID string) {
 }
 
 // OpenDirectChannel dispatches channel.direct.create for an agent or teammate.
-func (pg *Page) OpenDirectChannel(s *shell.Shell, agentID string) {
+func (pg *Page) OpenDirectChannel(s *state.App, agentID string) {
 	if s == nil || s.Bridge == nil || strings.TrimSpace(agentID) == "" {
 		return
 	}
 	current := s.BeginTarget()
-	shell.CallRPCAsync(s, "open-direct-channel", 5*time.Second, protocol.EndpointChannelDirectCreate, protocol.ChannelDirectCreateInput{Agent: strings.TrimSpace(agentID)}, func(directID string, err error) {
+	state.CallRPCAsync(s, "open-direct-channel", 5*time.Second, protocol.EndpointChannelDirectCreate, protocol.ChannelDirectCreateInput{Agent: strings.TrimSpace(agentID)}, func(directID string, err error) {
 		if !current() {
 			return
 		}
@@ -287,12 +287,12 @@ func (pg *Page) OpenDirectChannel(s *shell.Shell, agentID string) {
 			return
 		}
 		pg.LocateChannel(s, directID)
-		s.NavigateFrom(string(shell.RouteChannels) + "/" + directID)
+		s.NavigateFrom(string(state.RouteChannels) + "/" + directID)
 	})
 }
 
 // MarkChannelRead dispatches channel.markRead up to message number.
-func (pg *Page) MarkChannelRead(s *shell.Shell, channelID string, number int64) error {
+func (pg *Page) MarkChannelRead(s *state.App, channelID string, number int64) error {
 	if s == nil || s.Bridge == nil || channelID == "" {
 		return nil
 	}
@@ -302,7 +302,7 @@ func (pg *Page) MarkChannelRead(s *shell.Shell, channelID string, number int64) 
 }
 
 // MarkChannelUnread dispatches channel.markUnread from message number.
-func (pg *Page) MarkChannelUnread(s *shell.Shell, channelID string, number int64) error {
+func (pg *Page) MarkChannelUnread(s *state.App, channelID string, number int64) error {
 	if s == nil || s.Bridge == nil || channelID == "" {
 		return nil
 	}
@@ -312,7 +312,7 @@ func (pg *Page) MarkChannelUnread(s *shell.Shell, channelID string, number int64
 }
 
 // SetChannelNotify dispatches channel.notify.set with notification preference.
-func (pg *Page) SetChannelNotify(s *shell.Shell, channelID string, notify protocol.Notify) error {
+func (pg *Page) SetChannelNotify(s *state.App, channelID string, notify protocol.Notify) error {
 	if s == nil || s.Bridge == nil || channelID == "" {
 		return nil
 	}
@@ -329,17 +329,17 @@ func (pg *Page) SetChannelNotify(s *shell.Shell, channelID string, notify protoc
 }
 
 // UpdateChannelMessage optimistically edits a message and dispatches channel.message.update (#051).
-func (pg *Page) UpdateChannelMessage(s *shell.Shell, msgID protocol.MessageId, text string) error {
+func (pg *Page) UpdateChannelMessage(s *state.App, msgID protocol.MessageId, text string) error {
 	return pg.updateChannelMessageOptimistic(s, msgID, text)
 }
 
 // DeleteChannelMessage optimistically hides a message and dispatches channel.message.delete (#051).
-func (pg *Page) DeleteChannelMessage(s *shell.Shell, msgID protocol.MessageId) error {
+func (pg *Page) DeleteChannelMessage(s *state.App, msgID protocol.MessageId) error {
 	return pg.deleteChannelMessageOptimistic(s, msgID)
 }
 
 // SearchChannelMessages dispatches channel.message.search for the active channel.
-func (pg *Page) SearchChannelMessages(s *shell.Shell, channelID, query string) error {
+func (pg *Page) SearchChannelMessages(s *state.App, channelID, query string) error {
 	if s == nil || s.Bridge == nil || strings.TrimSpace(query) == "" {
 		return nil
 	}
@@ -347,7 +347,7 @@ func (pg *Page) SearchChannelMessages(s *shell.Shell, channelID, query string) e
 	if channelID != "" {
 		req.Channel = &channelID
 	}
-	hits, err := shell.CallRPC[[]protocol.ChatMessage](context.Background(), s, protocol.EndpointChannelMessageSearch, req)
+	hits, err := state.CallRPC[[]protocol.ChatMessage](context.Background(), s, protocol.EndpointChannelMessageSearch, req)
 	ex := pg.getExtra()
 	pg.extraMu.Lock()
 	if err == nil {
@@ -359,11 +359,11 @@ func (pg *Page) SearchChannelMessages(s *shell.Shell, channelID, query string) e
 }
 
 // LoadChannelPins dispatches channel.pin.list for the active channel.
-func (pg *Page) LoadChannelPins(s *shell.Shell, channelID string) error {
+func (pg *Page) LoadChannelPins(s *state.App, channelID string) error {
 	if s == nil || s.Bridge == nil || channelID == "" {
 		return nil
 	}
-	pins, err := shell.CallRPC[[]protocol.ChatMessage](context.Background(), s, protocol.EndpointChannelPinList, protocol.ChannelPinListInput{Id: channelID})
+	pins, err := state.CallRPC[[]protocol.ChatMessage](context.Background(), s, protocol.EndpointChannelPinList, protocol.ChannelPinListInput{Id: channelID})
 	ex := pg.getExtra()
 	pg.extraMu.Lock()
 	if err == nil {
@@ -375,17 +375,17 @@ func (pg *Page) LoadChannelPins(s *shell.Shell, channelID string) error {
 }
 
 // SetMessagePinned optimistically updates pin state and dispatches channel.pin.set (#051).
-func (pg *Page) SetMessagePinned(s *shell.Shell, msgID protocol.MessageId, pinned bool) error {
+func (pg *Page) SetMessagePinned(s *state.App, msgID protocol.MessageId, pinned bool) error {
 	return pg.setMessagePinnedOptimistic(s, msgID, pinned)
 }
 
 // ToggleMessageReaction optimistically toggles an emoji reaction and dispatches channel.reaction.set (#050).
-func (pg *Page) ToggleMessageReaction(s *shell.Shell, msgID protocol.MessageId, emoji string, on bool) error {
+func (pg *Page) ToggleMessageReaction(s *state.App, msgID protocol.MessageId, emoji string, on bool) error {
 	return pg.toggleMessageReactionOptimistic(s, msgID, emoji, on)
 }
 
 // CreateMessageThread dispatches channel.thread.create from a message.
-func (pg *Page) CreateMessageThread(s *shell.Shell, msgID protocol.MessageId) error {
+func (pg *Page) CreateMessageThread(s *state.App, msgID protocol.MessageId) error {
 	if s == nil || s.Bridge == nil || msgID == "" {
 		return nil
 	}
@@ -395,11 +395,11 @@ func (pg *Page) CreateMessageThread(s *shell.Shell, msgID protocol.MessageId) er
 }
 
 // UploadChannelAttachment dispatches attachment.create from the channel composer via s.RunRPCAsync (VV-023).
-func (pg *Page) UploadChannelAttachment(s *shell.Shell, name, mimeType string, data []byte) error {
+func (pg *Page) UploadChannelAttachment(s *state.App, name, mimeType string, data []byte) error {
 	return pg.uploadChannelAttachmentFor(s, pg.SelectedChannel(), name, mimeType, data)
 }
 
-func (pg *Page) uploadChannelAttachmentFor(s *shell.Shell, channelID, name, mimeType string, data []byte) error {
+func (pg *Page) uploadChannelAttachmentFor(s *state.App, channelID, name, mimeType string, data []byte) error {
 	if s == nil || s.Bridge == nil {
 		return nil
 	}
@@ -434,7 +434,7 @@ func (pg *Page) uploadChannelAttachmentFor(s *shell.Shell, channelID, name, mime
 		Id string `json:"id"`
 	}
 	var uploadErr error
-	shell.CallRPCAsync(s, "channel-attachment-upload", 15*time.Second, protocol.EndpointAttachmentCreate, req, func(up uploadResp, err error) {
+	state.CallRPCAsync(s, "channel-attachment-upload", 15*time.Second, protocol.EndpointAttachmentCreate, req, func(up uploadResp, err error) {
 		pg.extraMu.Lock()
 		if generation != d.uploadGeneration {
 			pg.extraMu.Unlock()
@@ -464,7 +464,7 @@ func (pg *Page) uploadChannelAttachmentFor(s *shell.Shell, channelID, name, mime
 }
 
 // CreateChannelIssue dispatches issue.create scoped to the channel's repo.
-func (pg *Page) CreateChannelIssue(s *shell.Shell, title, repo string) error {
+func (pg *Page) CreateChannelIssue(s *state.App, title, repo string) error {
 	if s == nil || s.Bridge == nil || strings.TrimSpace(title) == "" {
 		return nil
 	}
@@ -484,7 +484,7 @@ func (pg *Page) CreateChannelIssue(s *shell.Shell, title, repo string) error {
 }
 
 // CreateChannelIssueWithDesc creates a linked issue carrying title, thread-context description, and bound repo (#099).
-func (pg *Page) CreateChannelIssueWithDesc(s *shell.Shell, title, description, repo string) error {
+func (pg *Page) CreateChannelIssueWithDesc(s *state.App, title, description, repo string) error {
 	trimmedTitle := strings.TrimSpace(title)
 	if s == nil || s.Bridge == nil || trimmedTitle == "" {
 		return nil
@@ -510,7 +510,7 @@ func (pg *Page) CreateChannelIssueWithDesc(s *shell.Shell, title, description, r
 }
 
 // UpdateChannelCron dispatches cron.update to toggle a channel cron job.
-func (pg *Page) UpdateChannelCron(s *shell.Shell, cronID string, enabled bool) error {
+func (pg *Page) UpdateChannelCron(s *state.App, cronID string, enabled bool) error {
 	if s == nil || s.Bridge == nil || cronID == "" {
 		return nil
 	}
@@ -520,7 +520,7 @@ func (pg *Page) UpdateChannelCron(s *shell.Shell, cronID string, enabled bool) e
 }
 
 // DeleteChannelCron dispatches cron.delete to remove a channel cron job.
-func (pg *Page) DeleteChannelCron(s *shell.Shell, cronID string) error {
+func (pg *Page) DeleteChannelCron(s *state.App, cronID string) error {
 	if s == nil || s.Bridge == nil || cronID == "" {
 		return nil
 	}
@@ -530,7 +530,7 @@ func (pg *Page) DeleteChannelCron(s *shell.Shell, cronID string) error {
 }
 
 // SaveMessageMemory dispatches memory.create to persist an important channel message.
-func (pg *Page) SaveMessageMemory(s *shell.Shell, agent, text, repo string) error {
+func (pg *Page) SaveMessageMemory(s *state.App, agent, text, repo string) error {
 	if s == nil || s.Bridge == nil || strings.TrimSpace(text) == "" {
 		return nil
 	}
@@ -547,7 +547,7 @@ func (pg *Page) SaveMessageMemory(s *shell.Shell, agent, text, repo string) erro
 }
 
 // SpeakChannelMessage dispatches media.speech.create to synthesize voice playback for a message.
-func (pg *Page) SpeakChannelMessage(s *shell.Shell, msgID, text string) error {
+func (pg *Page) SpeakChannelMessage(s *state.App, msgID, text string) error {
 	if s == nil || s.Bridge == nil || strings.TrimSpace(text) == "" {
 		return nil
 	}
@@ -556,7 +556,7 @@ func (pg *Page) SpeakChannelMessage(s *shell.Shell, msgID, text string) error {
 	}
 	conn := "moss"
 	rev := int64(1)
-	if ps, err := shell.CallRPC[protocol.ProviderStatus](context.Background(), s, protocol.EndpointProviderGet, nil); err == nil {
+	if ps, err := state.CallRPC[protocol.ProviderStatus](context.Background(), s, protocol.EndpointProviderGet, nil); err == nil {
 		if ps.Revision > 0 {
 			rev = ps.Revision
 		}
@@ -584,7 +584,7 @@ func (pg *Page) SpeakChannelMessage(s *shell.Shell, msgID, text string) error {
 }
 
 // StopChannelSession dispatches session.stop for an active session in the channel.
-func (pg *Page) StopChannelSession(s *shell.Shell, sessionID string) error {
+func (pg *Page) StopChannelSession(s *state.App, sessionID string) error {
 	if s == nil || s.Bridge == nil || sessionID == "" {
 		return nil
 	}
@@ -594,7 +594,7 @@ func (pg *Page) StopChannelSession(s *shell.Shell, sessionID string) error {
 }
 
 // OpenQuickSwitcher opens or toggles the ⌘J QuickSwitcher modal on /channels.
-func (pg *Page) OpenQuickSwitcher(s *shell.Shell, open bool) {
+func (pg *Page) OpenQuickSwitcher(s *state.App, open bool) {
 	ex := pg.getExtra()
 	if open {
 		ex.quickSwitchQuery.Set("")
@@ -623,7 +623,7 @@ func (pg *Page) OpenQuickSwitcher(s *shell.Shell, open bool) {
 }
 
 // OpenChannelPanel opens or switches the right-hand ChannelPanels drawer (Thread / Pins / Search / Info).
-func (pg *Page) OpenChannelPanel(s *shell.Shell, kind ChannelPanelKind, threadRoot *protocol.ChatMessage) {
+func (pg *Page) OpenChannelPanel(s *state.App, kind ChannelPanelKind, threadRoot *protocol.ChatMessage) {
 	ex := pg.getExtra()
 	pg.extraMu.Lock()
 	ex.statusNotice, ex.statusNoticeIsErr = "", false
@@ -651,7 +651,7 @@ func (pg *Page) OpenChannelPanel(s *shell.Shell, kind ChannelPanelKind, threadRo
 }
 
 // OpenEmojiPicker opens the EmojiPicker popover anchored to the composer emoji trigger (or message target).
-func (pg *Page) OpenEmojiPicker(s *shell.Shell, msgID protocol.MessageId) {
+func (pg *Page) OpenEmojiPicker(s *state.App, msgID protocol.MessageId) {
 	ex := pg.getExtra()
 	sig := ex.emojiPickerSig
 	wasOpen := sig != nil && sig.Peek()
@@ -674,7 +674,7 @@ func (pg *Page) OpenEmojiPicker(s *shell.Shell, msgID protocol.MessageId) {
 }
 
 // SetChannelReplyingMessage attaches or clears a quote-reply target above the channel composer.
-func (pg *Page) SetChannelReplyingMessage(s *shell.Shell, msg *protocol.ChatMessage) {
+func (pg *Page) SetChannelReplyingMessage(s *state.App, msg *protocol.ChatMessage) {
 	ex := pg.getExtra()
 	active := pg.SelectedChannel()
 	pg.extraMu.Lock()
@@ -695,7 +695,7 @@ func (pg *Page) SetChannelReplyingMessage(s *shell.Shell, msg *protocol.ChatMess
 }
 
 // LocateChannel switches drafts through the same path as a sidebar selection.
-func (pg *Page) LocateChannel(s *shell.Shell, id string) {
+func (pg *Page) LocateChannel(s *state.App, id string) {
 	pg.SetTab("chat")
 	pg.switchSelectedChannel(s, id)
 }

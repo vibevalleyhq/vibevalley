@@ -8,7 +8,7 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
@@ -16,7 +16,7 @@ import (
 var fallbackAgentRuntimes = []string{"claude", "codex", "opencode", "antigravity", "kimi", "pi", "vivian"}
 
 func renderAgentConfigForm(
-	s *shell.Shell,
+	s *state.App,
 	p design.Palette,
 	st *Page,
 	ag protocol.Agent,

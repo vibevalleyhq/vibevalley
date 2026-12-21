@@ -7,14 +7,14 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
 
 // The catalog can be taller than the scene. Keep its controls on screen and
 // preserve the browsing position when a purchase updates the farm snapshot.
-func (pg *Page) shop(s *shell.Shell, p design.Palette, items []protocol.ShopItem, templates []string, msg string, busy bool, preview func(string), chooseRepo func()) {
+func (pg *Page) shop(s *state.App, p design.Palette, items []protocol.ShopItem, templates []string, msg string, busy bool, preview func(string), chooseRepo func()) {
 	hudSurface(myui.Column(), p).Label("farm-shop-overlay").Style(
 		style.Width(364), style.MaxWidth(style.Percent(100)),
 		style.MinHeight(0), style.Overflow(style.Clip),
@@ -67,7 +67,7 @@ func (pg *Page) shop(s *shell.Shell, p design.Palette, items []protocol.ShopItem
 	})
 }
 
-func (pg *Page) shopItem(s *shell.Shell, p design.Palette, item protocol.ShopItem, busy bool) {
+func (pg *Page) shopItem(s *state.App, p design.Palette, item protocol.ShopItem, busy bool) {
 	myui.Row().Style(
 		style.Padding(12, 14), style.Gap(12), style.Align(style.Center), style.Width(style.Percent(100)),
 		style.BorderWidth(0, 0, 1, 0), style.BorderColor(p.Line),

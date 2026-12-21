@@ -11,7 +11,7 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
@@ -21,7 +21,7 @@ func (pg *Page) studioVisible() bool {
 	defer pg.mu.Unlock()
 	return pg.StudioOpen
 }
-func (pg *Page) openStudio(s *shell.Shell, kind string) {
+func (pg *Page) openStudio(s *state.App, kind string) {
 	pg.mu.Lock()
 	pg.StudioOpen = true
 	pg.mu.Unlock()
@@ -50,7 +50,7 @@ func studioTasks() []studioTask {
 	}
 }
 
-func (pg *Page) renderCreateStudio(p design.Palette, s *shell.Shell) {
+func (pg *Page) renderCreateStudio(p design.Palette, s *state.App) {
 	tasks := studioTasks()
 	opts := make([]design.SelectOption, 0, len(tasks))
 	for _, t := range tasks {
@@ -58,7 +58,7 @@ func (pg *Page) renderCreateStudio(p design.Palette, s *shell.Shell) {
 	}
 	myui.Column().Label("media-create-studio").Style(style.Width(style.Fill), style.Padding(16), style.Gap(10), style.Background(p.Side), style.Radius(design.DefaultRadii.LG), style.MarginBottom(16)).Children(func() {
 		design.Text(locales.MediaTaskType(), design.RoleMuted, p)
-		design.Select(pg.studioKind, nil, opts, locales.MediaTaskType(), p).Disabled(pg.busy)
+		design.Select(pg.studioKind, nil, opts, locales.MediaTaskType(), p).Label("media-task-type").Disabled(pg.busy)
 		myui.Dynamic(func() {
 			kind := pg.studioKind.Get()
 			for _, task := range tasks {
@@ -71,7 +71,7 @@ func (pg *Page) renderCreateStudio(p design.Palette, s *shell.Shell) {
 	})
 }
 
-func (pg *Page) renderInputs(p design.Palette, s *shell.Shell, task studioTask) {
+func (pg *Page) renderInputs(p design.Palette, s *state.App, task studioTask) {
 	reply, secondVoice := myui.NewSignal(""), myui.NewSignal("")
 	consent := myui.NewSignal(false)
 	channel := myui.NewSignal("")
@@ -181,13 +181,13 @@ func (d studioDraft) valid(t studioTask) bool {
 	return (t.kind != "dialogue" || (d.reply == "" && d.secondVoice == "") || (d.reply != "" && d.secondVoice != "")) && (!t.file || d.path != "") && (!t.prompt || d.prompt != "") && (!t.voice || d.voice != "") && (t.consent == "" || d.consent) && (t.kind != "design" || d.instruction != "") && (t.kind != "authorize" || d.channel != "")
 }
 
-func (pg *Page) create(s *shell.Shell, d studioDraft) {
+func (pg *Page) create(s *state.App, d studioDraft) {
 	pg.busy.Set(true)
 	s.RunAsync("media-create", func(ctx context.Context) {
 		ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 		defer cancel()
 		msg, err := pg.submitDraft(ctx, s, d)
-		s.Host.Update(func() {
+		s.UpdateOnMain(func() {
 			if err == nil && (d.kind == "import" || d.kind == "adopt") {
 				pg.mu.Lock()
 				pg.Filter = FilterAll
@@ -211,7 +211,7 @@ func librarySource(path string) protocol.LibraryAddRequest {
 	return protocol.LibraryAddRequest{Path: &path}
 }
 
-func (pg *Page) submitDraft(ctx context.Context, s *shell.Shell, d studioDraft) (string, error) {
+func (pg *Page) submitDraft(ctx context.Context, s *state.App, d studioDraft) (string, error) {
 	run := func(op protocol.EndpointId, payload any, msg string) (string, error) {
 		_, err := s.Bridge.CallRaw(ctx, op.Op(), payload)
 		return msg, err
@@ -228,7 +228,7 @@ func (pg *Page) submitDraft(ctx context.Context, s *shell.Shell, d studioDraft) 
 	var binding *protocol.ProviderBinding
 	var revision int64
 	if d.kind != "adopt" {
-		status, err := shell.CallRPC[protocol.ProviderStatus](ctx, s, protocol.EndpointProviderGet, nil)
+		status, err := state.CallRPC[protocol.ProviderStatus](ctx, s, protocol.EndpointProviderGet, nil)
 		if err != nil {
 			return "", err
 		}
@@ -260,13 +260,13 @@ func (pg *Page) submitDraft(ctx context.Context, s *shell.Shell, d studioDraft) 
 		if ref := librarySource(d.path); ref.Attachment != nil {
 			attachment = *ref.Attachment
 		} else {
-			file, err := shell.CallRPC[protocol.Attachment](ctx, s, protocol.EndpointAttachmentImportPath, protocol.AttachmentImportPathInput{Path: d.path})
+			file, err := state.CallRPC[protocol.Attachment](ctx, s, protocol.EndpointAttachmentImportPath, protocol.AttachmentImportPathInput{Path: d.path})
 			if err != nil || file.Id == "" {
 				return locales.MediaInvalidSource(), errMediaSetup
 			}
 			attachment = file.Id
 		}
-		input, err := shell.CallRPC[protocol.MediaInput](ctx, s, protocol.EndpointMediaInputAdopt, protocol.MediaInputAdoptInput{Attachment: attachment})
+		input, err := state.CallRPC[protocol.MediaInput](ctx, s, protocol.EndpointMediaInputAdopt, protocol.MediaInputAdoptInput{Attachment: attachment})
 		if err != nil || input.Id == "" || input.Phase != protocol.MediaInputPhaseReady {
 			return locales.MediaInvalidSource(), errMediaSetup
 		}

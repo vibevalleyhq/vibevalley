@@ -8,13 +8,13 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
 
 // RenderEmojiPicker renders the interactive EmojiPicker body inside an anchored Popover.
-func (pg *Page) RenderEmojiPicker(s *shell.Shell, p design.Palette) {
+func (pg *Page) RenderEmojiPicker(s *state.App, p design.Palette) {
 	ex := pg.getExtra()
 
 	myui.Column().
@@ -99,7 +99,7 @@ func (pg *Page) RenderEmojiPicker(s *shell.Shell, p design.Palette) {
 }
 
 // RenderQuickSwitcher renders the ⌘J QuickSwitcher fuzzy channel/thread/DM jump modal.
-func (pg *Page) RenderQuickSwitcher(s *shell.Shell, p design.Palette, channels []protocol.Channel, sessions []protocol.SessionView) {
+func (pg *Page) RenderQuickSwitcher(s *state.App, p design.Palette, channels []protocol.Channel, sessions []protocol.SessionView) {
 	ex := pg.getExtra()
 	resolveTargets := func() ([]protocol.Channel, []protocol.SessionView) {
 		if channels != nil || sessions != nil {
@@ -129,9 +129,9 @@ func (pg *Page) RenderQuickSwitcher(s *shell.Shell, p design.Palette, channels [
 				s.NotifyInfo(locales.ChannelsQuickSwitcherJ(), uxSwitchLabel(s, "请先打开对应项目", "Open the associated project first"))
 			}
 		case "session":
-			s.OpenTarget(shell.RouteSessions, cur.ID)
+			s.OpenTarget(state.RouteSessions, cur.ID)
 		default:
-			s.OpenTarget(shell.RouteChannels, cur.ID)
+			s.OpenTarget(state.RouteChannels, cur.ID)
 		}
 	}
 	recentIDs := func() []string {
@@ -188,8 +188,8 @@ func (pg *Page) RenderQuickSwitcher(s *shell.Shell, p design.Palette, channels [
 
 					myui.Column().Style(style.Width(style.Percent(100)), style.MinWidth(0), style.Gap(4), style.MaxHeight(260), style.Overflow(style.Scroll)).Children(func() {
 						myui.Dynamic(func() {
-							shell.TrackSeqSig(s.CollabSeq)
-							shell.TrackSeqSig(s.SessionsSeq)
+							state.TrackSeqSig(s.Store.CollabSeq)
+							state.TrackSeqSig(s.Store.SessionSeq)
 							chs, sess := resolveTargets()
 							recents := recentIDs()
 							targets := FilterQuickSwitchTargetsRanked(chs, sess, ex.quickSwitchQuery.Get(), recents)
@@ -265,7 +265,7 @@ func (pg *Page) RenderQuickSwitcher(s *shell.Shell, p design.Palette, channels [
 
 // RenderChannelPanels renders the toggleable Right Drawer (Thread / Pins / Search / Channel Info & Settings).
 func (pg *Page) RenderChannelPanels(
-	s *shell.Shell,
+	s *state.App,
 	p design.Palette,
 	activeCh *protocol.Channel,
 	activeID string,
@@ -536,7 +536,7 @@ func (pg *Page) RenderChannelPanels(
 		})
 }
 
-func uxSwitchLabel(s *shell.Shell, zh, en string) string {
+func uxSwitchLabel(s *state.App, zh, en string) string {
 	if isChannelZh(s) {
 		return zh
 	}

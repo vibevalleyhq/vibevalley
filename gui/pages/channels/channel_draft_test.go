@@ -7,14 +7,14 @@ import (
 	"slices"
 	"testing"
 
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
 func TestComposerAttachmentAndQuoteStayWithOriginalChannel(t *testing.T) {
 	pg, s, tr := newSeededChannelsHarness(t)
-	s.Navigate(string(shell.RouteChannels))
+	s.Navigate(string(state.RouteChannels))
 	pg.SwitchSelectedChannel(s, "general")
 	pg.ChannelDraft.Set("A @Ada")
 	pg.SetPendingChannelNoteCard(s, "spec-A")
@@ -79,7 +79,7 @@ func TestComposerAttachmentAndQuoteStayWithOriginalChannel(t *testing.T) {
 
 func TestSendKeepsDraftAndRetriesExactlyOneIntent(t *testing.T) {
 	pg, s, tr := newSeededChannelsHarness(t)
-	s.Navigate(string(shell.RouteChannels))
+	s.Navigate(string(state.RouteChannels))
 	pg.SwitchSelectedChannel(s, "general")
 	pg.ChannelDraft.Set("@Ada ready")
 	pg.SetPendingChannelNoteCard(s, "note-A")
@@ -165,7 +165,7 @@ func TestSendKeepsDraftAndRetriesExactlyOneIntent(t *testing.T) {
 
 func TestLateUploadAndSendDoNotOverwriteNewerEdits(t *testing.T) {
 	pg, s, tr := newSeededChannelsHarness(t)
-	s.Navigate(string(shell.RouteChannels))
+	s.Navigate(string(state.RouteChannels))
 	pg.SwitchSelectedChannel(s, "general")
 	ex := pg.getExtra()
 	tr.callFn = func(op string, payload json.RawMessage) (bridge.CallReply, error) {

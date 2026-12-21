@@ -3,19 +3,20 @@ package board
 import (
 	"context"
 	"fmt"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
 
 	bizboard "vibevalley.dev/vibevalley/gui/components/board"
 	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
 
-func (pg *Page) shiftIssueScheduleDays(s *shell.Shell, iss protocol.Issue, deltaDays int64) {
+func (pg *Page) shiftIssueScheduleDays(s *state.App, iss protocol.Issue, deltaDays int64) {
 	if s == nil || s.Bridge == nil || iss.Id == "" || deltaDays == 0 {
 		return
 	}
@@ -48,19 +49,19 @@ func (pg *Page) shiftIssueScheduleDays(s *shell.Shell, iss protocol.Issue, delta
 	pg.ensureExtra().bumpAll(s)
 }
 
-func (pg *Page) fetchIssueMeta(s *shell.Shell, issueID protocol.IssueId) (*protocol.IssueTimeline, *protocol.Changes) {
+func (pg *Page) fetchIssueMeta(s *state.App, issueID protocol.IssueId) (*protocol.IssueTimeline, *protocol.Changes) {
 	var tlPtr *protocol.IssueTimeline
-	if tl, err := shell.CallRPC[protocol.IssueTimeline](context.Background(), s, protocol.EndpointIssueTimelineGet, protocol.IssueTimelineGetInput{Id: string(issueID)}); err == nil {
+	if tl, err := state.CallRPC[protocol.IssueTimeline](context.Background(), s, protocol.EndpointIssueTimelineGet, protocol.IssueTimelineGetInput{Id: string(issueID)}); err == nil {
 		tlPtr = &tl
 	}
 	var chPtr *protocol.Changes
-	if ch, err := shell.CallRPC[protocol.Changes](context.Background(), s, protocol.EndpointIssueDiffGet, protocol.IssueDiffGetInput{Id: string(issueID)}); err == nil {
+	if ch, err := state.CallRPC[protocol.Changes](context.Background(), s, protocol.EndpointIssueDiffGet, protocol.IssueDiffGetInput{Id: string(issueID)}); err == nil {
 		chPtr = &ch
 	}
 	return tlPtr, chPtr
 }
 
-func (pg *Page) ensureBoardCommentsLoaded(s *shell.Shell, issueID protocol.IssueId) {
+func (pg *Page) ensureBoardCommentsLoaded(s *state.App, issueID protocol.IssueId) {
 	if s == nil || s.Bridge == nil || issueID == "" || !platform.IsAppRunning() {
 		return
 	}
@@ -80,7 +81,7 @@ func (pg *Page) ensureBoardCommentsLoaded(s *shell.Shell, issueID protocol.Issue
 	tg.Go("board-comments-"+string(issueID), func(ctx context.Context) {
 		callCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
-		items, err := shell.CallRPC[[]protocol.IssueComment](callCtx, s, protocol.EndpointIssueCommentList, protocol.IssueCommentListInput{Id: string(issueID)})
+		items, err := state.CallRPC[[]protocol.IssueComment](callCtx, s, protocol.EndpointIssueCommentList, protocol.IssueCommentListInput{Id: string(issueID)})
 		pg.extraMu.Lock()
 		delete(ex.commentsLoading, issueID)
 		ex.commentsLoaded[issueID] = true
@@ -104,7 +105,7 @@ func (pg *Page) ensureBoardCommentsLoaded(s *shell.Shell, issueID protocol.Issue
 	})
 }
 
-func (pg *Page) ensureBoardIssueDetailsLoaded(s *shell.Shell, issueID protocol.IssueId) {
+func (pg *Page) ensureBoardIssueDetailsLoaded(s *state.App, issueID protocol.IssueId) {
 	if s == nil || s.Bridge == nil || issueID == "" || !platform.IsAppRunning() {
 		return
 	}
@@ -138,8 +139,8 @@ func (pg *Page) ensureBoardIssueDetailsLoaded(s *shell.Shell, issueID protocol.I
 			ex.diffByIssue[issueID] = ch
 		}
 		pg.extraMu.Unlock()
-		if s.Host != nil && s.Host.MainWindow() != nil {
-			s.Host.Update(func() { ex.bumpModalMeta(s) })
+		if s.HasLiveWindow() {
+			s.UpdateOnMain(func() { ex.bumpModalMeta(s) })
 		} else {
 			s.WakeFromBackground()
 		}
@@ -147,7 +148,7 @@ func (pg *Page) ensureBoardIssueDetailsLoaded(s *shell.Shell, issueID protocol.I
 }
 
 // LoadIssueDetails synchronously refreshes issue timeline and diff metadata for an issue.
-func (pg *Page) LoadIssueDetails(s *shell.Shell, issueID protocol.IssueId) {
+func (pg *Page) LoadIssueDetails(s *state.App, issueID protocol.IssueId) {
 	if s == nil || s.Bridge == nil || issueID == "" {
 		return
 	}
@@ -165,12 +166,12 @@ func (pg *Page) LoadIssueDetails(s *shell.Shell, issueID protocol.IssueId) {
 }
 
 // LoadBoardTriage refreshes pending backlog triage suggestions via issue.triage.list.
-func (pg *Page) LoadBoardTriage(s *shell.Shell) {
+func (pg *Page) LoadBoardTriage(s *state.App) {
 	if s == nil || s.Bridge == nil {
 		return
 	}
 	ex := pg.ensureExtra()
-	if items, err := shell.CallRPC[[]protocol.BacklogTriageSuggestion](context.Background(), s, protocol.EndpointIssueTriageList, struct{}{}); err == nil {
+	if items, err := state.CallRPC[[]protocol.BacklogTriageSuggestion](context.Background(), s, protocol.EndpointIssueTriageList, struct{}{}); err == nil {
 		pg.extraMu.Lock()
 		ex.triageItems = items
 		ex.triageLoaded = true
@@ -179,7 +180,7 @@ func (pg *Page) LoadBoardTriage(s *shell.Shell) {
 	}
 }
 
-func (pg *Page) scheduleBoardTriageLoad(s *shell.Shell) {
+func (pg *Page) scheduleBoardTriageLoad(s *state.App) {
 	if s == nil || s.Bridge == nil || !platform.IsAppRunning() {
 		return
 	}
@@ -197,7 +198,7 @@ func (pg *Page) scheduleBoardTriageLoad(s *shell.Shell) {
 	pg.extraMu.Unlock()
 
 	tg.Go("board-triage-list", func(_ context.Context) {
-		items, err := shell.CallRPC[[]protocol.BacklogTriageSuggestion](context.Background(), s, protocol.EndpointIssueTriageList, struct{}{})
+		items, err := state.CallRPC[[]protocol.BacklogTriageSuggestion](context.Background(), s, protocol.EndpointIssueTriageList, struct{}{})
 		pg.extraMu.Lock()
 		ex.triageLoading = false
 		ex.triageLoaded = true
@@ -205,8 +206,8 @@ func (pg *Page) scheduleBoardTriageLoad(s *shell.Shell) {
 			ex.triageItems = items
 		}
 		pg.extraMu.Unlock()
-		if s.Host != nil && s.Host.MainWindow() != nil {
-			s.Host.Update(func() { ex.bumpChrome(s) })
+		if s.HasLiveWindow() {
+			s.UpdateOnMain(func() { ex.bumpChrome(s) })
 		} else {
 			s.WakeFromBackground()
 		}
@@ -214,7 +215,7 @@ func (pg *Page) scheduleBoardTriageLoad(s *shell.Shell) {
 }
 
 // ConfirmBoardTriage applies a backlog triage suggestion via issue.triage.confirm.
-func (pg *Page) ConfirmBoardTriage(s *shell.Shell, id string) {
+func (pg *Page) ConfirmBoardTriage(s *state.App, id string) {
 	if s == nil || s.Bridge == nil || id == "" {
 		return
 	}
@@ -229,7 +230,7 @@ func (pg *Page) ConfirmBoardTriage(s *shell.Shell, id string) {
 }
 
 // DismissBoardTriage dismisses a backlog triage suggestion via issue.triage.dismiss.
-func (pg *Page) DismissBoardTriage(s *shell.Shell, id string) {
+func (pg *Page) DismissBoardTriage(s *state.App, id string) {
 	if s == nil || s.Bridge == nil || id == "" {
 		return
 	}
@@ -244,7 +245,7 @@ func (pg *Page) DismissBoardTriage(s *shell.Shell, id string) {
 }
 
 // SwitchBoardMode preserves the selected/focused issue across Kanban/List/Schedule/Calendar switches & auto-scrolls (#028).
-func (pg *Page) SwitchBoardMode(s *shell.Shell, nextMode string) {
+func (pg *Page) SwitchBoardMode(s *state.App, nextMode string) {
 	if nextMode == "" {
 		nextMode = "kanban"
 	}
@@ -278,7 +279,7 @@ func (pg *Page) SwitchBoardMode(s *shell.Shell, nextMode string) {
 	ex.bumpChrome(s)
 }
 
-func (pg *Page) scrollBoardModeToIssue(s *shell.Shell, mode string, board *protocol.BoardSlice, filtered []protocol.Issue, targetID protocol.IssueId) {
+func (pg *Page) scrollBoardModeToIssue(s *state.App, mode string, board *protocol.BoardSlice, filtered []protocol.Issue, targetID protocol.IssueId) {
 	if s == nil || targetID == "" || len(filtered) == 0 {
 		return
 	}
@@ -360,7 +361,7 @@ func (pg *Page) scrollBoardModeToIssue(s *shell.Shell, mode string, board *proto
 	}
 }
 
-func (pg *Page) activeBoardFilterTags(s *shell.Shell) []string {
+func (pg *Page) activeBoardFilterTags(s *state.App) []string {
 	var tags []string
 	if pg.Filter != nil {
 		if q := strings.TrimSpace(pg.Filter.Peek()); q != "" {
@@ -388,7 +389,7 @@ func (pg *Page) activeBoardFilterTags(s *shell.Shell) []string {
 }
 
 // ClearBoardFilters resets search query, scope, pulse, and repository filter in one click (#079).
-func (pg *Page) ClearBoardFilters(s *shell.Shell) {
+func (pg *Page) ClearBoardFilters(s *state.App) {
 	if pg.Filter != nil {
 		pg.Filter.Set("")
 	}
@@ -403,14 +404,19 @@ func (pg *Page) ClearBoardFilters(s *shell.Shell) {
 	ex.bumpChrome(s)
 }
 
-// StartIssueInProjects opens a preview. Only execution can change an issue's stage.
-func (pg *Page) StartIssueInProjects(s *shell.Shell, iss protocol.Issue) {
+// StartIssueInProjects opens a preview via URL routing. Only execution can change an issue's stage.
+func (pg *Page) StartIssueInProjects(s *state.App, iss protocol.Issue) {
 	if s == nil || iss.Id == "" {
 		return
 	}
-	if pg.OnStartIssueInProjects != nil {
-		pg.OnStartIssueInProjects(s, iss)
+	if sid := pg.ActiveSessionIDForIssue(s, iss.Id); sid != "" {
+		s.NavigateFrom("/projects?session=" + url.QueryEscape(sid))
 		return
 	}
-	s.Navigate(string(shell.RouteProjects))
+	q := url.Values{}
+	q.Set("draft", BuildStartInProjectsPrompt(s, iss))
+	if iss.Repo != nil && strings.TrimSpace(*iss.Repo) != "" {
+		q.Set("repo", strings.TrimSpace(*iss.Repo))
+	}
+	s.NavigateFrom("/projects?" + q.Encode())
 }

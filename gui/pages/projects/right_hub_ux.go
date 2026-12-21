@@ -16,14 +16,14 @@ import (
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/host/workspace"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
 
 // ── #045, #056, #066: Keyboard Session Switching, Optimistic New, Archive Undo
 
-func (pg *Page) cycleActiveRepoSession(s *shell.Shell, delta int) bool {
+func (pg *Page) cycleActiveRepoSession(s *state.App, delta int) bool {
 	pg.mu.Lock()
 	repo := pg.activeRepoLocked()
 	if repo == nil || len(repo.Layout.Sessions) <= 1 {
@@ -44,8 +44,8 @@ func (pg *Page) cycleActiveRepoSession(s *shell.Shell, delta int) bool {
 }
 
 // OpenRuntimeChat starts a new conversation without changing the previous session's runtime.
-func (pg *Page) OpenRuntimeChat(s *shell.Shell, runtimeID string) {
-	s.Navigate(string(shell.RouteProjects))
+func (pg *Page) OpenRuntimeChat(s *state.App, runtimeID string) {
+	s.Navigate(string(state.RouteProjects))
 	pg.mu.Lock()
 	repo := pg.activeRepoLocked()
 	pg.mu.Unlock()
@@ -56,11 +56,11 @@ func (pg *Page) OpenRuntimeChat(s *shell.Shell, runtimeID string) {
 	pg.openSessionWithRuntime(s, repo, runtimeID)
 }
 
-func (pg *Page) openNewSessionOptimistic(s *shell.Shell, repo *RepoEntry) string {
+func (pg *Page) openNewSessionOptimistic(s *state.App, repo *RepoEntry) string {
 	return pg.openSessionWithRuntime(s, repo, "")
 }
 
-func (pg *Page) openSessionWithRuntime(s *shell.Shell, repo *RepoEntry, runtimeID string) string {
+func (pg *Page) openSessionWithRuntime(s *state.App, repo *RepoEntry, runtimeID string) string {
 	if repo == nil {
 		pg.mu.Lock()
 		repo = pg.activeRepoLocked()
@@ -121,7 +121,7 @@ func (pg *Page) openSessionWithRuntime(s *shell.Shell, repo *RepoEntry, runtimeI
 	return pg.openWorkspaceSessionRPC(s, repo, newKey)
 }
 
-func (pg *Page) archiveActiveSessionWithUndo(s *shell.Shell) {
+func (pg *Page) archiveActiveSessionWithUndo(s *state.App) {
 	pg.mu.Lock()
 	repo := pg.activeRepoLocked()
 	var sessionKey, sid string
@@ -137,7 +137,7 @@ func (pg *Page) archiveActiveSessionWithUndo(s *shell.Shell) {
 }
 
 // archiveSessionWithUndo removes a session immediately and offers a 5s Undo toast (#066).
-func (pg *Page) archiveSessionWithUndo(s *shell.Shell, repo *RepoEntry, sessionKey string, sessionID string) {
+func (pg *Page) archiveSessionWithUndo(s *state.App, repo *RepoEntry, sessionKey string, sessionID string) {
 	if repo == nil {
 		return
 	}
@@ -217,7 +217,7 @@ func (pg *Page) archiveSessionWithUndo(s *shell.Shell, repo *RepoEntry, sessionK
 	}
 }
 
-func (pg *Page) restoreArchivedSession(s *shell.Shell, snap archivedSessionSnapshot) {
+func (pg *Page) restoreArchivedSession(s *state.App, snap archivedSessionSnapshot) {
 	pg.mu.Lock()
 	var repo *RepoEntry
 	for _, r := range pg.Repos {
@@ -296,7 +296,7 @@ func (pg *Page) setFileFocusTarget(cleanPath string, line int) {
 	pg.mu.Unlock()
 }
 
-func (pg *Page) rightHubScrollState(s *shell.Shell, key string) *myui.ScrollState {
+func (pg *Page) rightHubScrollState(s *state.App, key string) *myui.ScrollState {
 	if s != nil {
 		return s.ScrollState(key)
 	}
@@ -313,7 +313,7 @@ func (pg *Page) rightHubScrollState(s *shell.Shell, key string) *myui.ScrollStat
 	return st
 }
 
-func renderProjectSourcePaneFocused(p design.Palette, s *shell.Shell, pg *Page, open *RightOpenFile) {
+func renderProjectSourcePaneFocused(p design.Palette, s *state.App, pg *Page, open *RightOpenFile) {
 	if open == nil {
 		renderProjectSourcePane(p, s, "", "", "", "", 0)
 		return
@@ -360,7 +360,7 @@ func (pg *Page) isChangeGroupExpanded(groupKey string, hasTrackedChanges bool) b
 	return !(groupKey == "untracked" && hasTrackedChanges)
 }
 
-func (pg *Page) toggleStageFileOptimistic(s *shell.Shell, repo *RepoEntry, wt string, cur GitChange) {
+func (pg *Page) toggleStageFileOptimistic(s *state.App, repo *RepoEntry, wt string, cur GitChange) {
 	pg.mu.Lock()
 	prevChanges := slices.Clone(repo.Changes)
 	nextStaged := !cur.Staged
@@ -403,7 +403,7 @@ func (pg *Page) toggleStageFileOptimistic(s *shell.Shell, repo *RepoEntry, wt st
 	pg.bumpDomains(s, DomainRightHub)
 }
 
-func (pg *Page) discardUnstagedFileWithUndo(s *shell.Shell, repo *RepoEntry, wt string, cur GitChange) {
+func (pg *Page) discardUnstagedFileWithUndo(s *state.App, repo *RepoEntry, wt string, cur GitChange) {
 	if repo == nil || cur.Staged || cur.Path == "" {
 		return
 	}
@@ -453,7 +453,7 @@ func (pg *Page) discardUnstagedFileWithUndo(s *shell.Shell, repo *RepoEntry, wt 
 	}
 }
 
-func renderNonGitEmptyState(p design.Palette, s *shell.Shell, pg *Page, repo *RepoEntry, label, gitErr string) {
+func renderNonGitEmptyState(p design.Palette, s *state.App, pg *Page, repo *RepoEntry, label, gitErr string) {
 	zh := s != nil && s.Locale == protocol.LocaleZh
 	wt := repo.ActiveWorktree
 	if wt == "" {

@@ -42,16 +42,16 @@ func vmsStr(s string) *string { return &s }
 
 func voiceFixture() (map[protocol.Feature]protocol.Readiness, protocol.VoiceSettings) {
 	return map[protocol.Feature]protocol.Readiness{
-			protocol.FeatureCall:          protocol.ReadinessReady(),
-			protocol.FeatureLive:          protocol.ReadinessReady(),
-			protocol.FeatureSpeech:        protocol.ReadinessNotReady(protocol.MissingMossKey),
-			protocol.FeatureTranscription: protocol.ReadinessNotReady(protocol.MissingMossKey),
-			protocol.FeatureSpeakers:      protocol.ReadinessNotReady(protocol.MissingBinding),
-			protocol.FeatureVoiceDesign:   protocol.ReadinessReady(),
-		}, protocol.VoiceSettings{
-			Persona:  "You are Shen Kuo, a calm senior engineer who speaks briefly.",
-			Greeting: "Hi, what are we building today?",
-		}
+		protocol.FeatureCall:          protocol.ReadinessReady(),
+		protocol.FeatureLive:          protocol.ReadinessReady(),
+		protocol.FeatureSpeech:        protocol.ReadinessNotReady(protocol.MissingMossKey),
+		protocol.FeatureTranscription: protocol.ReadinessNotReady(protocol.MissingMossKey),
+		protocol.FeatureSpeakers:      protocol.ReadinessNotReady(protocol.MissingBinding),
+		protocol.FeatureVoiceDesign:   protocol.ReadinessReady(),
+	}, protocol.VoiceSettings{
+		Persona:  "You are Shen Kuo, a calm senior engineer who speaks briefly.",
+		Greeting: "Hi, what are we building today?",
+	}
 }
 
 func TestVoicePanelCallbacksAndReset(t *testing.T) {

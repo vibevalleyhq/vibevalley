@@ -9,8 +9,7 @@ import (
 	"time"
 
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
@@ -181,11 +180,10 @@ func TestSettingsMcpPanelHostInstallAndCustomServers(t *testing.T) {
 	defer b.Close()
 	b.SetStatus(bridge.ConnReady, "")
 
-	sh := shell.NewShell(b, platform.NewHost(), false)
+	sh := state.NewApp(b, false)
 	sh.Locale = protocol.LocaleEn
 	wb := New()
-	sh.ReactiveMainView = true
-	sh.RenderMainView = func(s *shell.Shell) { wb.Render(s) }
+	sh.RenderView = func(s *state.App) { wb.Render(s) }
 	sh.Navigate("/settings/mcp")
 
 	tester := myui.NewTester(sh.View, 1280, 1400)
@@ -283,11 +281,10 @@ func TestSettingsMcpAsyncLoadNoDeadlock(t *testing.T) {
 	defer b.Close()
 	b.SetStatus(bridge.ConnReady, "")
 
-	sh := shell.NewShell(b, platform.NewHost(), false)
+	sh := state.NewApp(b, false)
 	sh.Locale = protocol.LocaleZh
 	wb := New()
-	sh.ReactiveMainView = true
-	sh.RenderMainView = func(s *shell.Shell) { wb.Render(s) }
+	sh.RenderView = func(s *state.App) { wb.Render(s) }
 	defer wb.Close()
 
 	sh.Navigate("/settings/general")

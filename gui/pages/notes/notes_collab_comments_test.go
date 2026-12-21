@@ -32,7 +32,7 @@ func TestNotesInlineCommentsRightRailAndDeepPageTree(t *testing.T) {
 
 	tt := myui.NewTester(func() {
 		myui.Dynamic(func() {
-			_ = sh.Rev.Get()
+			_ = sh.Store.Rev.Get()
 			st.Render(sh)
 		})
 	}, 1440, 900)

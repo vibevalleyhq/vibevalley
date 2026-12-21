@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
@@ -223,7 +223,7 @@ func (pg *Page) isModelsDirty(reactive bool) bool {
 	return wsOn != savedWS || baseURLDraft != savedURL
 }
 
-func (pg *Page) undoModels(s *shell.Shell) {
+func (pg *Page) undoModels(s *state.App) {
 	ex := pg.extra
 	ex.modelsErr = ""
 	ex.modelsNotice = ""
@@ -244,7 +244,7 @@ func (pg *Page) undoModels(s *shell.Shell) {
 	}
 }
 
-func (pg *Page) saveModels(s *shell.Shell, onSaved func()) {
+func (pg *Page) saveModels(s *state.App, onSaved func()) {
 	ex := pg.extra
 	upd := pg.buildProviderUpdate()
 	ex.modelsBusy = true
@@ -298,7 +298,7 @@ func (pg *Page) ensureScenePolicyIndex(scene protocol.ProviderScene) int {
 
 // switchModel changes just this scene. Undo submits the previous binding (or clears
 // the first assignment), preserving unrelated policies from the latest status.
-func (pg *Page) switchModel(s *shell.Shell, scene protocol.ProviderScene, b protocol.ProviderBinding, undo bool) {
+func (pg *Page) switchModel(s *state.App, scene protocol.ProviderScene, b protocol.ProviderBinding, undo bool) {
 	ex := pg.extra
 	previous := ex.providerBindings[scene]
 	if ex.modelsBusy || previous == b {
@@ -325,7 +325,7 @@ func (pg *Page) switchModel(s *shell.Shell, scene protocol.ProviderScene, b prot
 	})
 }
 
-func (pg *Page) renderModelsPanel(s *shell.Shell, p design.Palette) {
+func (pg *Page) renderModelsPanel(s *state.App, p design.Palette) {
 	zh := isZhLocale(s)
 	ex := pg.extra
 	providers := append([]protocol.Provider(nil), ex.providers...)

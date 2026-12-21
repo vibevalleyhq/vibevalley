@@ -6,7 +6,7 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"math"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 	wb "vibevalley.dev/vibevalley/pkg/canvas"
@@ -15,7 +15,7 @@ import (
 
 // renderNotesWhiteboardView mounts the embedded kit/whiteboard engine on a light Papertrails canvas
 // with a floating pure-white tool pill, template picker, undo/redo, zoom/reset pill, and CanvasGuidance.
-func renderNotesWhiteboardView(p design.Palette, s *shell.Shell, st *Page) {
+func renderNotesWhiteboardView(p design.Palette, s *state.App, st *Page) {
 	st.mu.Lock()
 	if st.WBCtrl == nil {
 		st.WBCtrl = newDefaultWhiteboardController()
@@ -201,7 +201,7 @@ func wbDockIconBtn(p design.Palette, label, tooltip, iconName string, active boo
 
 func renderWhiteboardHUD(
 	p design.Palette,
-	s *shell.Shell,
+	s *state.App,
 	st *Page,
 	ctrl *wb.WhiteboardController,
 	activeTool wb.Tool,

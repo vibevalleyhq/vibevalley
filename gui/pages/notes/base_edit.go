@@ -7,14 +7,14 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/note"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
 
 // Commit only the active cell. A stale focus-leave event must never write the next draft.
-func (st *Page) finishBaseEdit(s *shell.Shell, id string) bool {
+func (st *Page) finishBaseEdit(s *state.App, id string) bool {
 	st.mu.Lock()
 	r, c := st.BaseEditRowID, st.BaseEditColID
 	if r == "" {
@@ -44,7 +44,7 @@ func (st *Page) finishBaseEdit(s *shell.Shell, id string) bool {
 	return false
 }
 
-func (st *Page) beginBaseEdit(s *shell.Shell, row protocol.BaseRow, col protocol.BaseColumn) {
+func (st *Page) beginBaseEdit(s *state.App, row protocol.BaseRow, col protocol.BaseColumn) {
 	st.mu.Lock()
 	if st.BaseEditRowID != "" {
 		st.mu.Unlock()
@@ -61,7 +61,7 @@ func (st *Page) beginBaseEdit(s *shell.Shell, row protocol.BaseRow, col protocol
 	st.bump(s)
 }
 
-func (st *Page) cancelBaseEdit(s *shell.Shell) {
+func (st *Page) cancelBaseEdit(s *state.App) {
 	st.mu.Lock()
 	st.BaseEditRowID, st.BaseEditColID = "", ""
 	st.mu.Unlock()
@@ -69,7 +69,7 @@ func (st *Page) cancelBaseEdit(s *shell.Shell) {
 	st.bump(s)
 }
 
-func renderBaseInput(p design.Palette, s *shell.Shell, st *Page, noteID string, b baseViewSnapshot, row protocol.BaseRow, i int) {
+func renderBaseInput(p design.Palette, s *state.App, st *Page, noteID string, b baseViewSnapshot, row protocol.BaseRow, i int) {
 	col := b.columns[i]
 	submit := func() bool {
 		st.mu.Lock()
@@ -151,7 +151,7 @@ func renderBaseInput(p design.Palette, s *shell.Shell, st *Page, noteID string, 
 
 }
 
-func baseIssueLabel(s *shell.Shell, id string) string {
+func baseIssueLabel(s *state.App, id string) string {
 	if id != "" && s != nil && s.Bridge != nil {
 		if board := s.Bridge.Board(); board != nil {
 			for _, issue := range board.Issues {
@@ -164,7 +164,7 @@ func baseIssueLabel(s *shell.Shell, id string) string {
 	return id
 }
 
-func renderBaseChoice(p design.Palette, s *shell.Shell, st *Page, noteID string, row protocol.BaseRow, col protocol.BaseColumn, txt string) {
+func renderBaseChoice(p design.Palette, s *state.App, st *Page, noteID string, row protocol.BaseRow, col protocol.BaseColumn, txt string) {
 	m := design.Menu(nil, p)
 	m.Trigger.Label("base-cell-"+row.ID+"-"+col.ID).Style(style.Width(style.Fill), style.Height(30), style.Justify(style.Start), style.FocusVisible(style.Background(p.Selected)), style.Align(style.Center), style.Direction(style.Horizontal), style.Cursor(style.CursorPointer)).Children(func() {
 		if txt == "" {
@@ -210,7 +210,7 @@ func renderBaseChoice(p design.Palette, s *shell.Shell, st *Page, noteID string,
 	})
 }
 
-func renderBaseRules(p design.Palette, s *shell.Shell, st *Page, b baseViewSnapshot) {
+func renderBaseRules(p design.Palette, s *state.App, st *Page, b baseViewSnapshot) {
 	label := locales.NotesSort()
 	icon := "moveUp"
 	if b.sortDesc {

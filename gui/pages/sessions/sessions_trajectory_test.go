@@ -7,8 +7,7 @@ import (
 	"testing"
 
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
@@ -74,7 +73,7 @@ func mustJSON(t *testing.T, v any) json.RawMessage {
 	return raw
 }
 
-func newSeededSessionsHarness(t *testing.T, sessions []protocol.SessionView, callFn func(op string, payload json.RawMessage) (bridge.CallReply, error)) (*Page, *shell.Shell, *stubSessionsTransport, *myui.Tester) {
+func newSeededSessionsHarness(t *testing.T, sessions []protocol.SessionView, callFn func(op string, payload json.RawMessage) (bridge.CallReply, error)) (*Page, *state.App, *stubSessionsTransport, *myui.Tester) {
 	t.Helper()
 	stub := &stubSessionsTransport{
 		bundle: protocol.SliceBundle{
@@ -92,13 +91,12 @@ func newSeededSessionsHarness(t *testing.T, sessions []protocol.SessionView, cal
 	}
 	b.SetStatus(bridge.ConnReady, "")
 
-	s := shell.NewShell(b, platform.NewHost(), true)
+	s := state.NewApp(b, true)
 	pg := New()
-	s.ReactiveMainView = true
-	s.RenderMainView = func(sh *shell.Shell) {
+	s.RenderView = func(sh *state.App) {
 		pg.Render(sh)
 	}
-	s.Navigate(string(shell.RouteSessions))
+	s.Navigate(string(state.RouteSessions))
 
 	t.Cleanup(func() {
 		pg.Close()

@@ -7,22 +7,22 @@ import (
 	"time"
 
 	"vibevalley.dev/vibevalley/gui/components/chat"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
 
-func (pg *Page) sendSessionPromptRPC(s *shell.Shell, repo *RepoEntry, text string) {
+func (pg *Page) sendSessionPromptRPC(s *state.App, repo *RepoEntry, text string) {
 	pg.sendSessionPromptWithAttachmentsRPC(s, repo, text, nil, true)
 }
 
-func (pg *Page) sendSessionPromptWithAttachmentsRPC(s *shell.Shell, repo *RepoEntry, text string, extraAttachments []string, consumeComposer bool) {
+func (pg *Page) sendSessionPromptWithAttachmentsRPC(s *state.App, repo *RepoEntry, text string, extraAttachments []string, consumeComposer bool) {
 	pg.sendSessionPromptToSessionRPC(s, repo, "", text, extraAttachments, consumeComposer)
 }
 
-func (pg *Page) sendSessionPromptToSessionRPC(s *shell.Shell, repo *RepoEntry, targetSID string, text string, extraAttachments []string, consumeComposer bool) {
+func (pg *Page) sendSessionPromptToSessionRPC(s *state.App, repo *RepoEntry, targetSID string, text string, extraAttachments []string, consumeComposer bool) {
 	clean := strings.TrimSpace(text)
 	if repo == nil {
 		return
@@ -67,7 +67,7 @@ func (pg *Page) sendSessionPromptToSessionRPC(s *shell.Shell, repo *RepoEntry, t
 	pg.runTurnEffects(s, repo, sid, targetKey, effs, false)
 }
 
-func (pg *Page) stopSessionRPC(s *shell.Shell, sessionID string) {
+func (pg *Page) stopSessionRPC(s *state.App, sessionID string) {
 	if sessionID == "" {
 		return
 	}
@@ -121,7 +121,7 @@ func sessionEndedByEvents(events []protocol.SessionEvent) bool {
 	return last.Type == protocol.SessionEventTypeRunEnd || last.Type == protocol.SessionEventTypeRunError
 }
 
-func (pg *Page) fetchSessionEventsAndWake(s *shell.Shell, sessionID string) (ended bool, callErr bool) {
+func (pg *Page) fetchSessionEventsAndWake(s *state.App, sessionID string) (ended bool, callErr bool) {
 	defer func() {
 		if sessionID != "" {
 			pg.mu.Lock()
@@ -262,7 +262,7 @@ func (pg *Page) fetchSessionEventsAndWake(s *shell.Shell, sessionID string) (end
 	return ended, false
 }
 
-func (pg *Page) ensureStreamPoller(s *shell.Shell, sessionID string) {
+func (pg *Page) ensureStreamPoller(s *state.App, sessionID string) {
 	if s == nil || s.Bridge == nil || sessionID == "" {
 		return
 	}
@@ -320,7 +320,7 @@ func (pg *Page) ensureStreamPoller(s *shell.Shell, sessionID string) {
 		}()
 		consecutiveErrors := 0
 		runPoll := func() bool {
-			if route := s.CurrentRoute(); route != "" && route != shell.RouteProjects {
+			if route := s.CurrentRoute(); route != "" && route != state.RouteProjects {
 				return false
 			}
 			ended, callErr := pg.fetchSessionEventsAndWake(s, sessionID)
@@ -404,13 +404,13 @@ func (pg *Page) stopStreamPoller() {
 	}
 }
 
-func (pg *Page) compactSessionRPC(s *shell.Shell, sessionID string) {
+func (pg *Page) compactSessionRPC(s *state.App, sessionID string) {
 	if s == nil || s.Bridge == nil || sessionID == "" {
 		return
 	}
 	ctx, cancel := rpcTimeoutCtx()
 	defer cancel()
-	res, err := shell.CallRPC[protocol.SessionCompactResult](ctx, s, protocol.EndpointSessionCompact, protocol.SessionCompactInput{Id: sessionID})
+	res, err := state.CallRPC[protocol.SessionCompactResult](ctx, s, protocol.EndpointSessionCompact, protocol.SessionCompactInput{Id: sessionID})
 	pg.mu.Lock()
 	if err != nil {
 		pg.SessionStatusNotice = err.Error()
@@ -431,7 +431,7 @@ func (pg *Page) compactSessionRPC(s *shell.Shell, sessionID string) {
 	pg.bumpDomains(s, DomainFeed|DomainComposer)
 }
 
-func (pg *Page) refreshActiveRuntimeQuotaRPC(s *shell.Shell, runtimeID string) {
+func (pg *Page) refreshActiveRuntimeQuotaRPC(s *state.App, runtimeID string) {
 	rtID := strings.TrimSpace(runtimeID)
 	if s == nil || s.Bridge == nil || rtID == "" {
 		return
@@ -445,7 +445,7 @@ func (pg *Page) refreshActiveRuntimeQuotaRPC(s *shell.Shell, runtimeID string) {
 		if s.Store != nil && s.Store.Catalog != nil {
 			info, err = s.Store.Catalog.RefreshRuntime(ctx, rtID)
 		} else {
-			info, err = shell.CallRPC[protocol.RuntimeInfo](ctx, s, protocol.EndpointRuntimeRefresh, protocol.RuntimeRefreshInput{Id: rtID})
+			info, err = state.CallRPC[protocol.RuntimeInfo](ctx, s, protocol.EndpointRuntimeRefresh, protocol.RuntimeRefreshInput{Id: rtID})
 		}
 		if err != nil || info.Id == "" {
 			return

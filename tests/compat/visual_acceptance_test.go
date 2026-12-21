@@ -12,7 +12,6 @@ import (
 	"vibevalley.dev/vibevalley/gui/desktop"
 	"vibevalley.dev/vibevalley/gui/host/island"
 	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	hostproto "vibevalley.dev/vibevalley/internal/protocol/host"
@@ -482,7 +481,7 @@ func TestCompatVisualAcceptanceWorkbenchRoutesAndDynamicIsland(t *testing.T) {
 
 	host := platform.NewHost()
 	// Default Papertrails Warm Light (dark = false) matching VibeValley desktop!
-	sh := shell.NewShell(b, host, false)
+	sh := desktop.NewShell(b, host, false)
 	sh.OpeningVisible = false
 	sh.Locale = protocol.LocaleZh
 	clock := int64(12000)
@@ -511,20 +510,20 @@ func TestCompatVisualAcceptanceWorkbenchRoutesAndDynamicIsland(t *testing.T) {
 	// Capture ALL 10 real Papertrails rail pages + auxiliary views at exact 1440x900 matching /tmp/vv-vdp-baseline/.
 	routes := []struct {
 		file  string
-		route shell.RouteID
+		route desktop.RouteID
 	}{
-		{"dashboard.png", shell.RouteDashboard},
-		{"channels.png", shell.RouteChannels},
-		{"board.png", shell.RouteBoard},
-		{"projects.png", shell.RouteProjects},
-		{"notes.png", shell.RouteNotes},
-		{"runtimes.png", shell.RouteRuntimes},
-		{"agents.png", shell.RouteAgents},
-		{"settings.png", shell.RouteSettings},
-		{"sessions.png", shell.RouteSessions},
-		{"inbox.png", shell.RouteInbox},
-		{"media.png", shell.RouteMedia},
-		{"devtools.png", shell.RouteDevTools},
+		{"dashboard.png", desktop.RouteDashboard},
+		{"channels.png", desktop.RouteChannels},
+		{"board.png", desktop.RouteBoard},
+		{"projects.png", desktop.RouteProjects},
+		{"notes.png", desktop.RouteNotes},
+		{"runtimes.png", desktop.RouteRuntimes},
+		{"agents.png", desktop.RouteAgents},
+		{"settings.png", desktop.RouteSettings},
+		{"sessions.png", desktop.RouteSessions},
+		{"inbox.png", desktop.RouteInbox},
+		{"media.png", desktop.RouteMedia},
+		{"devtools.png", desktop.RouteDev},
 	}
 
 	for _, tc := range routes {
@@ -533,7 +532,7 @@ func TestCompatVisualAcceptanceWorkbenchRoutesAndDynamicIsland(t *testing.T) {
 	}
 
 	// Farm: capture BOTH Light daytime warm-paper HUD (farm-day-light.png) and Night (farm.png matching /tmp/vv-vdp-baseline/farm-light.png).
-	sh.Navigate(string(shell.RouteFarm))
+	sh.Navigate(string(desktop.RouteFarm))
 	captureShot("farm-day-light.png")
 	if err := tester.Click("Night"); err != nil {
 		t.Fatalf("switch farm to Night for apples-to-apples baseline match: %v", err)
@@ -541,7 +540,7 @@ func TestCompatVisualAcceptanceWorkbenchRoutesAndDynamicIsland(t *testing.T) {
 	captureShot("farm.png")
 
 	// 5 Sub-View Light captures matching /tmp/vv-vdp-baseline/{note-base,note-whiteboard,note-media,library,settings-providers}-light.png:
-	sh.Navigate(string(shell.RouteNotes))
+	sh.Navigate(string(desktop.RouteNotes))
 	tester.Frame()
 	if err := tester.Click("note-tree-note-tracker"); err != nil {
 		t.Fatalf("select Base note for note-base.png: %v", err)
@@ -579,10 +578,10 @@ func TestCompatVisualAcceptanceWorkbenchRoutesAndDynamicIsland(t *testing.T) {
 		file  string
 		route string
 	}{
-		{"board-dark.png", string(shell.RouteBoard)},
-		{"channels-dark.png", string(shell.RouteChannels)},
-		{"notes-dark.png", string(shell.RouteNotes)},
-		{"settings-dark.png", string(shell.RouteSettings)},
+		{"board-dark.png", string(desktop.RouteBoard)},
+		{"channels-dark.png", string(desktop.RouteChannels)},
+		{"notes-dark.png", string(desktop.RouteNotes)},
+		{"settings-dark.png", string(desktop.RouteSettings)},
 	}
 	for _, tc := range darkRoutes {
 		sh.Navigate(tc.route)

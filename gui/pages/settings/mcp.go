@@ -12,19 +12,19 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
 
-func (pg *Page) scheduleMcpSettingsLoad(s *shell.Shell) {
+func (pg *Page) scheduleMcpSettingsLoad(s *state.App) {
 	if !platform.IsAppRunning() {
 		return
 	}
 	pg.startMcpSettingsLoad(s)
 }
 
-func (pg *Page) startMcpSettingsLoad(s *shell.Shell) {
+func (pg *Page) startMcpSettingsLoad(s *state.App) {
 	if s == nil || s.Bridge == nil {
 		return
 	}
@@ -51,7 +51,7 @@ func (pg *Page) startMcpSettingsLoad(s *shell.Shell) {
 }
 
 func (pg *Page) applyMcpSettingsLoad(
-	s *shell.Shell,
+	s *state.App,
 	selHost protocol.McpHostId,
 	listRes *protocol.McpListResult,
 	listErr error,
@@ -74,7 +74,7 @@ func (pg *Page) applyMcpSettingsLoad(
 	}
 }
 
-func (pg *Page) fetchMcpList(parentCtx context.Context, s *shell.Shell, repoPath string) (*protocol.McpListResult, error) {
+func (pg *Page) fetchMcpList(parentCtx context.Context, s *state.App, repoPath string) (*protocol.McpListResult, error) {
 	if parentCtx == nil {
 		parentCtx = context.Background()
 	}
@@ -92,7 +92,7 @@ func (pg *Page) fetchMcpList(parentCtx context.Context, s *shell.Shell, repoPath
 	return &res, nil
 }
 
-func (pg *Page) fetchMcpServers(parentCtx context.Context, s *shell.Shell, host protocol.McpHostId) (*protocol.McpServerListResult, error) {
+func (pg *Page) fetchMcpServers(parentCtx context.Context, s *state.App, host protocol.McpHostId) (*protocol.McpServerListResult, error) {
 	if parentCtx == nil {
 		parentCtx = context.Background()
 	}
@@ -106,7 +106,7 @@ func (pg *Page) fetchMcpServers(parentCtx context.Context, s *shell.Shell, host 
 }
 
 // RefreshMcpSettings loads MCP host installation state and configured servers for the selected host.
-func (pg *Page) RefreshMcpSettings(s *shell.Shell, repoPath string) error {
+func (pg *Page) RefreshMcpSettings(s *state.App, repoPath string) error {
 	if s == nil || s.Bridge == nil {
 		return nil
 	}
@@ -136,7 +136,7 @@ func (pg *Page) RefreshMcpSettings(s *shell.Shell, repoPath string) error {
 }
 
 // InstallMcpHost dispatches runtime.mcp.install for an external editor/CLI host.
-func (pg *Page) InstallMcpHost(s *shell.Shell, host protocol.McpHostId, repoPath string) error {
+func (pg *Page) InstallMcpHost(s *state.App, host protocol.McpHostId, repoPath string) error {
 	if s == nil || s.Bridge == nil {
 		return nil
 	}
@@ -161,7 +161,7 @@ func (pg *Page) InstallMcpHost(s *shell.Shell, host protocol.McpHostId, repoPath
 }
 
 // UninstallMcpHost dispatches runtime.mcp.uninstall for an external editor/CLI host.
-func (pg *Page) UninstallMcpHost(s *shell.Shell, host protocol.McpHostId) error {
+func (pg *Page) UninstallMcpHost(s *state.App, host protocol.McpHostId) error {
 	if s == nil || s.Bridge == nil {
 		return nil
 	}
@@ -186,7 +186,7 @@ func (pg *Page) UninstallMcpHost(s *shell.Shell, host protocol.McpHostId) error 
 }
 
 // SelectMcpHost switches the active host inspected in the custom MCP server section and loads its servers.
-func (pg *Page) SelectMcpHost(s *shell.Shell, host protocol.McpHostId) error {
+func (pg *Page) SelectMcpHost(s *state.App, host protocol.McpHostId) error {
 	if s == nil {
 		return nil
 	}
@@ -208,7 +208,7 @@ func (pg *Page) SelectMcpHost(s *shell.Shell, host protocol.McpHostId) error {
 }
 
 // SaveHostMcpServer saves a stdio or streamable HTTP third-party MCP server on the selected host.
-func (pg *Page) SaveHostMcpServer(s *shell.Shell, host protocol.McpHostId) error {
+func (pg *Page) SaveHostMcpServer(s *state.App, host protocol.McpHostId) error {
 	if s == nil || s.Bridge == nil {
 		return nil
 	}
@@ -255,7 +255,7 @@ func (pg *Page) SaveHostMcpServer(s *shell.Shell, host protocol.McpHostId) error
 }
 
 // ToggleHostMcpServer enables or disables a third-party MCP server entry on a host.
-func (pg *Page) ToggleHostMcpServer(s *shell.Shell, host protocol.McpHostId, name string, enabled bool) error {
+func (pg *Page) ToggleHostMcpServer(s *state.App, host protocol.McpHostId, name string, enabled bool) error {
 	if s == nil || s.Bridge == nil {
 		return nil
 	}
@@ -273,7 +273,7 @@ func (pg *Page) ToggleHostMcpServer(s *shell.Shell, host protocol.McpHostId, nam
 }
 
 // RemoveHostMcpServer removes a third-party MCP server entry from a host config.
-func (pg *Page) RemoveHostMcpServer(s *shell.Shell, host protocol.McpHostId, name string) error {
+func (pg *Page) RemoveHostMcpServer(s *state.App, host protocol.McpHostId, name string) error {
 	if s == nil || s.Bridge == nil {
 		return nil
 	}
@@ -293,7 +293,7 @@ func (pg *Page) RemoveHostMcpServer(s *shell.Shell, host protocol.McpHostId, nam
 	return err
 }
 
-func (pg *Page) renderMcpSettingsPanel(s *shell.Shell, p design.Palette) {
+func (pg *Page) renderMcpSettingsPanel(s *state.App, p design.Palette) {
 	ex := pg.extra
 	notice := ex.mcpNotice
 	mcpList := ex.mcpList
@@ -617,7 +617,7 @@ func (pg *Page) snapshotHostMcpServer(host protocol.McpHostId, name string) (pro
 	return protocol.McpServerEntry{}, false
 }
 
-func (pg *Page) notifyMcpServerRemovedUndo(s *shell.Shell, host protocol.McpHostId, removed protocol.McpServerEntry) {
+func (pg *Page) notifyMcpServerRemovedUndo(s *state.App, host protocol.McpHostId, removed protocol.McpServerEntry) {
 	if s == nil || removed.Name == "" {
 		return
 	}
@@ -631,7 +631,7 @@ func (pg *Page) notifyMcpServerRemovedUndo(s *shell.Shell, host protocol.McpHost
 	)
 }
 
-func (pg *Page) restoreHostMcpServer(s *shell.Shell, host protocol.McpHostId, entry protocol.McpServerEntry) error {
+func (pg *Page) restoreHostMcpServer(s *state.App, host protocol.McpHostId, entry protocol.McpServerEntry) error {
 	if s == nil || s.Bridge == nil {
 		return nil
 	}

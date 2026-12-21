@@ -10,7 +10,7 @@ import (
 	"time"
 
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/pkg/core"
@@ -60,12 +60,12 @@ func (pg *Page) ensureSignals() {
 	pg.mu.Unlock()
 }
 
-func (pg *Page) bumpLocal(s *shell.Shell) {
+func (pg *Page) bumpLocal(s *state.App) {
 	pg.ensureSignals()
 	s.BumpLocal(pg.localRev)
 }
 
-func (pg *Page) bumpLocalAndBadge(s *shell.Shell) {
+func (pg *Page) bumpLocalAndBadge(s *state.App) {
 	pg.ensureSignals()
 	s.BumpLocal(pg.localRev)
 	if s != nil {
@@ -108,10 +108,10 @@ func (pg *Page) isItemRead(id string) bool {
 	return pg.readSet[id]
 }
 
-func uxText(s *shell.Shell, zh, en string) string { return s.Text(zh, en) }
+func uxText(s *state.App, zh, en string) string { return s.Text(zh, en) }
 
 // Batch actions use the same filtered snapshot and count the toolbar displays.
-func (pg *Page) markRead(s *shell.Shell, items []protocol.InboxItem) {
+func (pg *Page) markRead(s *state.App, items []protocol.InboxItem) {
 	pg.mu.Lock()
 	pg.ensureMapsLocked()
 	var changed []string
@@ -139,13 +139,13 @@ func (pg *Page) markRead(s *shell.Shell, items []protocol.InboxItem) {
 	pg.bumpLocalAndBadge(s)
 }
 
-func (pg *Page) MarkAllRead(s *shell.Shell) {
+func (pg *Page) MarkAllRead(s *state.App) {
 	if s != nil && s.Bridge != nil {
 		pg.markRead(s, pg.queue(s).items)
 	}
 }
 
-func (pg *Page) navigateTarget(s *shell.Shell, item protocol.InboxItem) {
+func (pg *Page) navigateTarget(s *state.App, item protocol.InboxItem) {
 	pg.mu.Lock()
 	pg.ensureMapsLocked()
 	pg.readSet[item.Id] = true
@@ -154,25 +154,25 @@ func (pg *Page) navigateTarget(s *shell.Shell, item protocol.InboxItem) {
 	switch item.Target.Kind {
 	case protocol.InboxTargetKindIssue:
 		if item.Target.Issue != nil {
-			s.OpenTarget(shell.RouteBoard, item.Target.Issue.Id)
+			s.OpenTarget(state.RouteBoard, item.Target.Issue.Id)
 			return
 		}
 		s.Navigate("/board")
 	case protocol.InboxTargetKindChat:
 		if item.Target.Chat != nil {
-			s.OpenTarget(shell.RouteChannels, item.Target.Chat.Channel)
+			s.OpenTarget(state.RouteChannels, item.Target.Chat.Channel)
 			return
 		}
 		s.Navigate("/channels")
 	case protocol.InboxTargetKindSession:
 		if item.Target.Session != nil {
-			s.OpenTarget(shell.RouteSessions, item.Target.Session.Id)
+			s.OpenTarget(state.RouteSessions, item.Target.Session.Id)
 			return
 		}
 		s.Navigate("/sessions")
 	case protocol.InboxTargetKindRuntime:
 		if item.Target.Runtime != nil && item.Target.Runtime.SessionId != nil && *item.Target.Runtime.SessionId != "" {
-			s.OpenTarget(shell.RouteSessions, *item.Target.Runtime.SessionId)
+			s.OpenTarget(state.RouteSessions, *item.Target.Runtime.SessionId)
 			return
 		}
 		s.Navigate("/sessions")
@@ -181,7 +181,7 @@ func (pg *Page) navigateTarget(s *shell.Shell, item protocol.InboxItem) {
 	}
 }
 
-func (pg *Page) ArchiveItem(s *shell.Shell, item protocol.InboxItem) {
+func (pg *Page) ArchiveItem(s *state.App, item protocol.InboxItem) {
 	if s == nil || item.Id == "" {
 		return
 	}
@@ -189,7 +189,7 @@ func (pg *Page) ArchiveItem(s *shell.Shell, item protocol.InboxItem) {
 	pg.archive(s, []protocol.InboxItem{item}, nextInboxFocusAfter(visible, item.Id), false)
 }
 
-func (pg *Page) ArchiveAll(s *shell.Shell) {
+func (pg *Page) ArchiveAll(s *state.App) {
 	if s == nil || s.Bridge == nil {
 		return
 	}
@@ -198,7 +198,7 @@ func (pg *Page) ArchiveAll(s *shell.Shell) {
 
 // Undo restores only the local flags. A later server update must never be
 // overwritten by an older notification captured in the undo toast.
-func (pg *Page) archive(s *shell.Shell, items []protocol.InboxItem, nextFocus string, all bool) {
+func (pg *Page) archive(s *state.App, items []protocol.InboxItem, nextFocus string, all bool) {
 	pg.mu.Lock()
 	pg.ensureMapsLocked()
 	prevRead := make(map[string]bool)
@@ -276,7 +276,7 @@ func mapInboxKeyEvent(ev myui.KeyEvent) string {
 }
 
 // HandleInboxKeyInput processes Inbox triage shortcuts (J/K move, E archive, Enter open, U unread, R reply, Esc close).
-func (pg *Page) HandleKeyInput(s *shell.Shell, key string) bool {
+func (pg *Page) HandleKeyInput(s *state.App, key string) bool {
 	if s == nil {
 		return false
 	}
@@ -357,7 +357,7 @@ func (pg *Page) HandleKeyInput(s *shell.Shell, key string) bool {
 	return false
 }
 
-func (pg *Page) ToggleInlineReply(s *shell.Shell, itemID string) {
+func (pg *Page) ToggleInlineReply(s *state.App, itemID string) {
 	pg.mu.Lock()
 	pg.ensureMapsLocked()
 	ux := pg.ux
@@ -375,7 +375,7 @@ func (pg *Page) ToggleInlineReply(s *shell.Shell, itemID string) {
 
 // SendInlineReply submits only this notification's text. A retry after an
 // ambiguous timeout must use the same key until the text or target changes.
-func (pg *Page) SendInlineReply(s *shell.Shell, item protocol.InboxItem, text string) bool {
+func (pg *Page) SendInlineReply(s *state.App, item protocol.InboxItem, text string) bool {
 	trimmed := strings.TrimSpace(text)
 	if s == nil || s.Bridge == nil || item.Id == "" || trimmed == "" || !inboxCanInlineReply(item) {
 		return false
@@ -440,7 +440,7 @@ type inboxQueue struct {
 	items                           []protocol.InboxItem
 }
 
-func (pg *Page) queue(s *shell.Shell) *inboxQueue {
+func (pg *Page) queue(s *state.App) *inboxQueue {
 	var inbox *protocol.InboxSlice
 	if s != nil && s.Bridge != nil {
 		inbox = s.Bridge.Inbox()
@@ -518,7 +518,7 @@ func (pg *Page) SetFocusedID(id string) {
 }
 
 // ToggleInboxItemUnread flips an inbox item's read/unread state (key 'U').
-func (pg *Page) ToggleItemUnread(s *shell.Shell, id string) {
+func (pg *Page) ToggleItemUnread(s *state.App, id string) {
 	if id == "" {
 		return
 	}

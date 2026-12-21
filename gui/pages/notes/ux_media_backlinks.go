@@ -3,6 +3,7 @@ package notes
 import (
 	"context"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,7 +12,7 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/note"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
@@ -62,7 +63,7 @@ func isSupportedImageHeader(b []byte) bool {
 	return strings.HasPrefix(low, "<svg") || strings.HasPrefix(low, "<?xml")
 }
 
-func (st *Page) lookupImageHealth(s *shell.Shell, src, localPath string) localImageHealth {
+func (st *Page) lookupImageHealth(s *state.App, src, localPath string) localImageHealth {
 	key := src + "|" + localPath
 	st.mu.Lock()
 	if cached, ok := st.uxLocked().ImageHealthCache[key]; ok && cached.Checked {
@@ -88,7 +89,7 @@ func (st *Page) lookupImageHealth(s *shell.Shell, src, localPath string) localIm
 	return localImageHealth{ResolvedPath: src, Missing: strings.TrimSpace(src) == "", Checked: false}
 }
 
-func (st *Page) relinkMediaBlockPathRPC(s *shell.Shell, noteID, blockID, newPath string) bool {
+func (st *Page) relinkMediaBlockPathRPC(s *state.App, noteID, blockID, newPath string) bool {
 	clean := strings.TrimSpace(newPath)
 	if clean == "" {
 		return false
@@ -133,7 +134,7 @@ func nearestExistingPath(path string) string {
 	return path
 }
 
-func (st *Page) revealBrokenImageInFinder(s *shell.Shell, rawPath string) string {
+func (st *Page) revealBrokenImageInFinder(s *state.App, rawPath string) string {
 	target := nearestExistingPath(rawPath)
 	st.mu.Lock()
 	st.uxLocked().LastRevealedPath = target
@@ -146,7 +147,7 @@ func (st *Page) revealBrokenImageInFinder(s *shell.Shell, rawPath string) string
 	return target
 }
 
-func renderNotesMediaDocBlock(p design.Palette, s *shell.Shell, st *Page, noteID string, cur protocol.DocBlock, beginEdit func(blockID, initialText string)) {
+func renderNotesMediaDocBlock(p design.Palette, s *state.App, st *Page, noteID string, cur protocol.DocBlock, beginEdit func(blockID, initialText string)) {
 	src, capTxt, localPath := "", "", ""
 	if cur.Kind.Media != nil {
 		src = cur.Kind.Media.Src
@@ -174,7 +175,7 @@ func renderNotesMediaDocBlock(p design.Palette, s *shell.Shell, st *Page, noteID
 		})
 }
 
-func renderNotesMediaFilesTabUX(p design.Palette, s *shell.Shell, st *Page, noteID string) {
+func renderNotesMediaFilesTabUX(p design.Palette, s *state.App, st *Page, noteID string) {
 	st.mu.Lock()
 	atts := append([]noteAttachmentItem(nil), st.Attachments...)
 	st.mu.Unlock()
@@ -197,7 +198,7 @@ func renderNotesMediaFilesTabUX(p design.Palette, s *shell.Shell, st *Page, note
 	})
 }
 
-func renderBrokenImagePlaceholderCard(p design.Palette, s *shell.Shell, st *Page, noteID, blockID, src, caption, reason string) {
+func renderBrokenImagePlaceholderCard(p design.Palette, s *state.App, st *Page, noteID, blockID, src, caption, reason string) {
 	title, reselectLbl, finderLbl := "图片文件缺失或已损坏", "重新选择路径", "在 Finder 中定位"
 	if notesIsEn(s) {
 		title, reselectLbl, finderLbl = "Image missing or unreadable", "Reselect path", "Reveal in Finder"
@@ -239,7 +240,7 @@ func renderBrokenImagePlaceholderCard(p design.Palette, s *shell.Shell, st *Page
 
 // --- #095: Linked Issues & Sessions Pill + Direct Jump ---
 
-func (st *Page) scheduleNoteBacklinksLoad(s *shell.Shell, noteID string) {
+func (st *Page) scheduleNoteBacklinksLoad(s *state.App, noteID string) {
 	if s == nil || s.Bridge == nil || noteID == "" {
 		return
 	}
@@ -253,7 +254,7 @@ func (st *Page) scheduleNoteBacklinksLoad(s *shell.Shell, noteID string) {
 	tg := st.ensureTasksLocked()
 	st.mu.Unlock()
 	load := func() {
-		res, err := shell.CallRPC[protocol.EntityLinkListResult](context.Background(), s, protocol.EndpointNoteLinkList, protocol.EntityLinkListRequest{EntityKind: protocol.EntityKindNote, EntityId: noteID})
+		res, err := state.CallRPC[protocol.EntityLinkListResult](context.Background(), s, protocol.EndpointNoteLinkList, protocol.EntityLinkListRequest{EntityKind: protocol.EntityKindNote, EntityId: noteID})
 		if err != nil {
 			return
 		}
@@ -297,7 +298,7 @@ func (st *Page) scheduleNoteBacklinksLoad(s *shell.Shell, noteID string) {
 	}
 }
 
-func (st *Page) resolveNoteBacklinks(s *shell.Shell, noteID, noteTitle string) []noteBacklinkItem {
+func (st *Page) resolveNoteBacklinks(s *state.App, noteID, noteTitle string) []noteBacklinkItem {
 	var out []noteBacklinkItem
 	seen := make(map[string]bool)
 	add := func(it noteBacklinkItem) {
@@ -336,7 +337,7 @@ func (st *Page) resolveNoteBacklinks(s *shell.Shell, noteID, noteTitle string) [
 	return out
 }
 
-func (st *Page) navigateToNoteBacklink(s *shell.Shell, item noteBacklinkItem) {
+func (st *Page) navigateToNoteBacklink(s *state.App, item noteBacklinkItem) {
 	if st.backlinksSig != nil {
 		st.backlinksSig.Set(false)
 	}
@@ -360,13 +361,13 @@ func (st *Page) navigateToNoteBacklink(s *shell.Shell, item noteBacklinkItem) {
 		return
 	}
 	if item.Kind == noteBacklinkIssue {
-		s.OpenTarget(shell.RouteBoard, item.ID)
+		s.OpenTarget(state.RouteBoard, item.ID)
 		return
 	}
-	s.OpenTarget(shell.RouteSessions, item.ID)
+	s.OpenTarget(state.RouteSessions, item.ID)
 }
 
-func renderNotesBacklinksPill(p design.Palette, s *shell.Shell, st *Page, links []noteBacklinkItem) {
+func renderNotesBacklinksPill(p design.Palette, s *state.App, st *Page, links []noteBacklinkItem) {
 	issCount, sessCount := 0, 0
 	for _, ln := range links {
 		if ln.Kind == noteBacklinkIssue {
@@ -416,7 +417,7 @@ func renderNotesBacklinksPill(p design.Palette, s *shell.Shell, st *Page, links 
 	}, p)
 }
 
-func renderNotesBacklinksPopoverItems(p design.Palette, s *shell.Shell, st *Page, links []noteBacklinkItem) {
+func renderNotesBacklinksPopoverItems(p design.Palette, s *state.App, st *Page, links []noteBacklinkItem) {
 	if len(links) == 0 {
 		return
 	}
@@ -467,7 +468,7 @@ func (st *Page) activeNoteExcerpt() string {
 	return ""
 }
 
-func (st *Page) openNotesShareCardStudio(s *shell.Shell, noteTitle, text string) {
+func (st *Page) openNotesShareCardStudio(s *state.App, noteTitle, text string) {
 	if s == nil {
 		return
 	}
@@ -480,7 +481,7 @@ func (st *Page) openNotesShareCardStudio(s *shell.Shell, noteTitle, text string)
 	}
 }
 
-func (st *Page) dispatchNoteParagraphToProjectAgent(s *shell.Shell, noteTitle, paragraph string) string {
+func (st *Page) dispatchNoteParagraphToProjectAgent(s *state.App, noteTitle, paragraph string) string {
 	clean := strings.TrimSpace(paragraph)
 	if clean == "" {
 		return ""
@@ -489,13 +490,13 @@ func (st *Page) dispatchNoteParagraphToProjectAgent(s *shell.Shell, noteTitle, p
 	if notesIsEn(s) {
 		prompt = fmt.Sprintf("Execute based on note \"%s\":\n\n%s", noteTitle, clean)
 	}
-	if st != nil && st.OnDispatchToProjectAgent != nil {
-		st.OnDispatchToProjectAgent(s, prompt)
+	if s != nil {
+		s.NavigateFrom("/projects?draft=" + url.QueryEscape(prompt))
 	}
 	return prompt
 }
 
-func attachNotesBlockContextMenu(el myui.Element, s *shell.Shell, st *Page, fallbackText string) {
+func attachNotesBlockContextMenu(el myui.Element, s *state.App, st *Page, fallbackText string) {
 	if s == nil || st == nil {
 		return
 	}

@@ -5,7 +5,7 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/engine"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/locales"
 )
 
@@ -95,7 +95,7 @@ func hudButton(p design.Palette, label, text, icon string, active bool, onClick 
 	})
 }
 
-func (pg *Page) wallet(s *shell.Shell, p design.Palette, coins, daily string, open bool, layout hudLayout) {
+func (pg *Page) wallet(s *state.App, p design.Palette, coins, daily string, open bool, layout hudLayout) {
 	hudBar(p, func() {
 		myui.Row().Style(style.Align(style.Center), style.Gap(5), style.PaddingX(6)).Children(func() {
 			design.Icon("spend", 21, p.WarnInk)
@@ -150,7 +150,7 @@ func cameraTitle(preset engine.CameraPreset) string {
 	}
 }
 
-func (pg *Page) cameraControls(s *shell.Shell, p design.Palette, preset engine.CameraPreset, layout hudLayout) {
+func (pg *Page) cameraControls(s *state.App, p design.Palette, preset engine.CameraPreset, layout hudLayout) {
 	hudBar(p, func() {
 		// After the overview, list districts in their left-to-right map order.
 		for _, opt := range []struct {
@@ -187,7 +187,7 @@ func (pg *Page) cameraControls(s *shell.Shell, p design.Palette, preset engine.C
 	})
 }
 
-func (pg *Page) weather(s *shell.Shell, p design.Palette, tod engine.TimeOfDay, rain bool, layout hudLayout) {
+func (pg *Page) weather(s *state.App, p design.Palette, tod engine.TimeOfDay, rain bool, layout hudLayout) {
 	sky := p
 	sky.Accent, sky.OnAccent, sky.AccentHover = p.WarnSoft, p.WarnInk, p.Wheat.Alpha(.27)
 	if tod == engine.TimeNight {
@@ -227,18 +227,18 @@ func (pg *Page) weather(s *shell.Shell, p design.Palette, tod engine.TimeOfDay, 
 	})
 }
 
-func hudTools(s *shell.Shell, p design.Palette, layout hudLayout) {
+func hudTools(s *state.App, p design.Palette, layout hudLayout) {
 	hudBar(p, func() {
 		repos, phone := locales.FarmRepos(), locales.FarmPhone()
 		if layout == hudCompact {
 			repos, phone = "", ""
 		}
 		hudButton(p, "farm-repos", repos, "repos", false, func() {
-			s.Navigate(string(shell.RouteProjects))
+			s.Navigate(string(state.RouteProjects))
 		}).Tooltip(locales.FarmRepos())
 		hudDivider(p)
 		hudButton(p, "farm-phone", phone, "call", false, func() {
-			s.Navigate(string(shell.RouteChannels))
+			s.Navigate(string(state.RouteChannels))
 		}).Tooltip(locales.FarmPhone())
 	})
 }

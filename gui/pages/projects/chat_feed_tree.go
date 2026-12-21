@@ -7,7 +7,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/components/chat"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
@@ -148,7 +148,7 @@ func assignChatFeedSpineLinks(rows []chatFeedRowItem, payload *chatFeedPayloadCa
 
 func renderChatEditGroupRow(
 	p design.Palette,
-	s *shell.Shell,
+	s *state.App,
 	pg *Page,
 	opts ChatFeedOptions,
 	item chatFeedRowItem,

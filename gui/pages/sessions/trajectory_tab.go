@@ -11,12 +11,12 @@ import (
 	biztrajectory "vibevalley.dev/vibevalley/gui/components/trajectory"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
 
-func (pg *Page) renderSessionTrajectory(p design.Palette, s *shell.Shell, sess *protocol.SessionView) {
+func (pg *Page) renderSessionTrajectory(p design.Palette, s *state.App, sess *protocol.SessionView) {
 	if sess == nil {
 		design.Card(p, func() {
 			design.Text(locales.SessionsSelectAnActiveSession(), design.RoleBody, p, style.TextColor(p.Muted))
@@ -91,7 +91,7 @@ func (pg *Page) renderSessionTrajectory(p design.Palette, s *shell.Shell, sess *
 
 func (pg *Page) renderRunHeaderCard(
 	p design.Palette,
-	s *shell.Shell,
+	s *state.App,
 	sess *protocol.SessionView,
 	proj protocol.SessionTrajectoryProjection,
 	compactRes *protocol.SessionCompactResult,
@@ -195,7 +195,7 @@ func (pg *Page) renderRunHeaderCard(
 						design.ActionButton("Open Issue", design.ButtonGhost, p).
 							Label("sessions-action-open-issue").
 							OnClick(func() {
-								s.OpenTarget(shell.RouteBoard, issueID)
+								s.OpenTarget(state.RouteBoard, issueID)
 							})
 					}
 					design.ActionButtonWithIcon("terminal", "Open Terminal", design.ButtonGhost, p).
@@ -252,7 +252,7 @@ func buildRunMetricsLine(sess *protocol.SessionView, proj protocol.SessionTrajec
 	return strings.Join(parts, " · ")
 }
 
-func (pg *Page) renderApprovalsStrip(p design.Palette, s *shell.Shell, sid string, approvals []protocol.SessionApproval) {
+func (pg *Page) renderApprovalsStrip(p design.Palette, s *state.App, sid string, approvals []protocol.SessionApproval) {
 	myui.Column().
 		Label("sessions-approvals-strip").
 		Style(
@@ -321,7 +321,7 @@ func (pg *Page) renderApprovalsStrip(p design.Palette, s *shell.Shell, sid strin
 
 func (pg *Page) renderSubagentsSection(
 	p design.Palette,
-	s *shell.Shell,
+	s *state.App,
 	sid string,
 	sub protocol.SessionSubagents,
 	nowMs int64,
@@ -373,7 +373,7 @@ func (pg *Page) renderSubagentsSection(
 	})
 }
 
-func (pg *Page) renderSessionDialogs(p design.Palette, s *shell.Shell, snapFn func() sessionsSnapshot) {
+func (pg *Page) renderSessionDialogs(p design.Palette, s *state.App, snapFn func() sessionsSnapshot) {
 	design.Dialog(pg.RerunOpen, design.DialogOptions{
 		ID:         "sessions-rerun-dialog",
 		Title:      "Rerun Session",
@@ -413,7 +413,7 @@ func (pg *Page) renderSessionDialogs(p design.Palette, s *shell.Shell, snapFn fu
 	}, p)
 }
 
-func (pg *Page) buildRerunOptions(s *shell.Shell, sess *protocol.SessionView) []biztrajectory.RerunOption {
+func (pg *Page) buildRerunOptions(s *state.App, sess *protocol.SessionView) []biztrajectory.RerunOption {
 	seen := map[string]bool{}
 	var opts []biztrajectory.RerunOption
 	add := func(val, lbl, grp string) {

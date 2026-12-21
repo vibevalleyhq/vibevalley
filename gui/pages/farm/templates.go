@@ -9,7 +9,6 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
@@ -17,7 +16,7 @@ import (
 
 // The picker stays above the current shop until a repository is explicitly
 // chosen or mounted. Only the mount response identifies the new repository.
-func (pg *Page) templatePicker(s *shell.Shell, p design.Palette) func() {
+func (pg *Page) templatePicker(s *state.App, p design.Palette) func() {
 	open, busy := myui.NewSignal(false), myui.NewSignal(false)
 	notice, path := myui.NewSignal(""), myui.NewSignal("")
 	repos := myui.NewSignalFunc([]protocol.RepoSummary{}, nil)
@@ -35,7 +34,7 @@ func (pg *Page) templatePicker(s *shell.Shell, p design.Palette) func() {
 		notice.Set("")
 		clean := filepath.Clean(raw)
 		req := protocol.MountRepo{Path: clean, Name: new(filepath.Base(clean))}
-		shell.CallRPCAsync(s, "farm-mount", 10*time.Second, protocol.EndpointRepoMount, req, func(repo protocol.RepoSummary, err error) {
+		state.CallRPCAsync(s, "farm-mount", 10*time.Second, protocol.EndpointRepoMount, req, func(repo protocol.RepoSummary, err error) {
 			busy.Set(false)
 			if err != nil || repo.Name == "" {
 				notice.Set(locales.MobileActionFailed())
@@ -102,7 +101,7 @@ func (pg *Page) templatePicker(s *shell.Shell, p design.Palette) func() {
 		repos.Set(nil)
 		open.Set(true)
 		busy.Set(true)
-		shell.CallRPCAsync(s, "farm-repos", 10*time.Second, protocol.EndpointRepoList, nil, func(list []protocol.RepoSummary, err error) {
+		state.CallRPCAsync(s, "farm-repos", 10*time.Second, protocol.EndpointRepoList, nil, func(list []protocol.RepoSummary, err error) {
 			busy.Set(false)
 			if err != nil {
 				notice.Set(locales.MobileActionFailed())

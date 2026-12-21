@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/note"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/pkg/crdt"
@@ -50,7 +50,7 @@ func (st *Page) syncPrimaryHeadingTitleLocked(noteID string, blocks []protocol.D
 	return nil
 }
 
-func (st *Page) dispatchTitleUpdateRPC(s *shell.Shell, noteID, newTitle string) {
+func (st *Page) dispatchTitleUpdateRPC(s *state.App, noteID, newTitle string) {
 	if s == nil || s.Bridge == nil || strings.TrimSpace(newTitle) == "" || noteID == "" {
 		return
 	}
@@ -72,7 +72,7 @@ func (st *Page) pushDocUndoLocked(snapshot []protocol.DocBlock) {
 	st.docRedoStack = nil
 }
 
-func (st *Page) undoDocBlocks(s *shell.Shell, noteID string) bool {
+func (st *Page) undoDocBlocks(s *state.App, noteID string) bool {
 	st.mu.Lock()
 	if len(st.docUndoStack) == 0 {
 		st.mu.Unlock()
@@ -106,7 +106,7 @@ func (st *Page) undoDocBlocks(s *shell.Shell, noteID string) bool {
 	return true
 }
 
-func (st *Page) redoDocBlocks(s *shell.Shell, noteID string) bool {
+func (st *Page) redoDocBlocks(s *state.App, noteID string) bool {
 	st.mu.Lock()
 	if len(st.docRedoStack) == 0 {
 		st.mu.Unlock()
@@ -140,7 +140,7 @@ func (st *Page) redoDocBlocks(s *shell.Shell, noteID string) bool {
 	return true
 }
 
-func (st *Page) cancelInlineBlockEdit(s *shell.Shell, noteID string) {
+func (st *Page) cancelInlineBlockEdit(s *state.App, noteID string) {
 	st.mu.Lock()
 	// Bump LocalRev via FenceClean to cancel any pending debounced autosave goroutine.
 	st.docSave.FenceClean(false)
@@ -158,7 +158,7 @@ func (st *Page) cancelInlineBlockEdit(s *shell.Shell, noteID string) {
 	st.bumpDoc(s)
 }
 
-func (st *Page) commitDocBlocksMutationRPC(s *shell.Shell, noteID string, prevBlocks, nextBlocks []protocol.DocBlock, summary string, async bool) {
+func (st *Page) commitDocBlocksMutationRPC(s *state.App, noteID string, prevBlocks, nextBlocks []protocol.DocBlock, summary string, async bool) {
 	st.mu.Lock()
 	base := prevBlocks
 	// The draft in prevBlocks may never have crossed the RPC boundary.
@@ -186,8 +186,8 @@ func (st *Page) commitDocBlocksMutationRPC(s *shell.Shell, noteID string, prevBl
 	if async && platform.IsAppRunning() {
 		tg.Go("notes-save-"+noteID, func(_ context.Context) {
 			write()
-			if s != nil && s.Host != nil && s.Host.MainWindow() != nil {
-				s.Host.Update(func() {
+			if s.HasLiveWindow() {
+				s.UpdateOnMain(func() {
 					st.bumpChrome(s)
 				})
 			}
@@ -198,7 +198,7 @@ func (st *Page) commitDocBlocksMutationRPC(s *shell.Shell, noteID string, prevBl
 	write()
 }
 
-func (st *Page) updateLocalBlockDraftAndScheduleSave(s *shell.Shell, noteID, blockID, text string) {
+func (st *Page) updateLocalBlockDraftAndScheduleSave(s *state.App, noteID, blockID, text string) {
 	st.mu.Lock()
 	if st.lastPersistedBlocks == nil && len(st.DocBlocks) > 0 {
 		st.lastPersistedBlocks = cloneDocBlocksSlice(st.DocBlocks)
@@ -234,15 +234,15 @@ func (st *Page) updateLocalBlockDraftAndScheduleSave(s *shell.Shell, noteID, blo
 		write := st.queueDocWriteLocked(s, noteID, "autosave "+blockID, mySeq, st.lastPersistedBlocks, curr, st.syncPrimaryHeadingTitleLocked(noteID, curr))
 		st.mu.Unlock()
 		write()
-		if s.Host != nil && s.Host.MainWindow() != nil {
-			s.Host.Update(func() {
+		if s.HasLiveWindow() {
+			s.UpdateOnMain(func() {
 				st.bumpChrome(s)
 			})
 		}
 	})
 }
 
-func (st *Page) commitEditDraftIfDirty(s *shell.Shell, noteID string, exitEdit bool) {
+func (st *Page) commitEditDraftIfDirty(s *state.App, noteID string, exitEdit bool) {
 	st.mu.Lock()
 	activeID := st.EditingBlockID
 	dirty := st.docSave.Dirty()
@@ -264,11 +264,11 @@ func (st *Page) commitEditDraftIfDirty(s *shell.Shell, noteID string, exitEdit b
 	st.commitInlineBlockEditWithExitRPC(s, noteID, activeID, text, exitEdit)
 }
 
-func (st *Page) commitInlineBlockEditRPC(s *shell.Shell, noteID, blockID, text string) {
+func (st *Page) commitInlineBlockEditRPC(s *state.App, noteID, blockID, text string) {
 	st.commitInlineBlockEditWithExitRPC(s, noteID, blockID, text, true)
 }
 
-func (st *Page) commitInlineBlockEditWithExitRPC(s *shell.Shell, noteID, blockID, text string, exitEdit bool) {
+func (st *Page) commitInlineBlockEditWithExitRPC(s *state.App, noteID, blockID, text string, exitEdit bool) {
 	trimmed := strings.TrimSpace(text)
 	st.mu.Lock()
 	inCustom := st.LoadedCustomDoc || st.ServerSynced || note.FindBlock(st.DocBlocks, blockID) != nil
@@ -294,8 +294,8 @@ func (st *Page) commitInlineBlockEditWithExitRPC(s *shell.Shell, noteID, blockID
 				tg.Go("notes-commit-"+noteID, func(_ context.Context) {
 					write()
 					st.emitPresenceRPC(s, noteID, blockID, "edited")
-					if s != nil && s.Host != nil && s.Host.MainWindow() != nil {
-						s.Host.Update(func() { st.bumpChrome(s) })
+					if s.HasLiveWindow() {
+						s.UpdateOnMain(func() { st.bumpChrome(s) })
 					}
 				})
 				if exitEdit {
@@ -391,7 +391,7 @@ type docWrite struct {
 	acknowledged []protocol.DocBlock
 }
 
-func (st *Page) queueDocWriteLocked(s *shell.Shell, id, summary string, seq uint64, base, next []protocol.DocBlock, title *string) func() {
+func (st *Page) queueDocWriteLocked(s *state.App, id, summary string, seq uint64, base, next []protocol.DocBlock, title *string) func() {
 	prev := st.pendingWrite
 	current := &docWrite{noteID: id, done: make(chan struct{})}
 	st.pendingWrite = current

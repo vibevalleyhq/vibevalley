@@ -13,7 +13,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/components/chat"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 )
 
 const rightImageSyncDecodeLimit = 2 << 20 // 2 MiB: decode synchronously for zero flicker
@@ -110,7 +110,7 @@ func rightImageDims(src myui.ImageSource) (float32, float32, bool) {
 	return 0, 0, false
 }
 
-func (pg *Page) loadOrGetRightImage(s *shell.Shell, cacheKey ImageSourceKey, absPath string) rightImageCacheEntry {
+func (pg *Page) loadOrGetRightImage(s *state.App, cacheKey ImageSourceKey, absPath string) rightImageCacheEntry {
 	pg.mu.Lock()
 	if pg.imagePreviewCache == nil {
 		pg.imagePreviewCache = make(map[ImageSourceKey]*rightImageCacheEntry)
@@ -209,7 +209,7 @@ func (pg *Page) loadOrGetRightImage(s *shell.Shell, cacheKey ImageSourceKey, abs
 	return pending
 }
 
-func (pg *Page) openMemoryImageInPrimarySource(s *shell.Shell, repo *RepoEntry, id, title string, rawBytes []byte) {
+func (pg *Page) openMemoryImageInPrimarySource(s *state.App, repo *RepoEntry, id, title string, rawBytes []byte) {
 	if pg == nil || len(rawBytes) == 0 {
 		return
 	}
@@ -290,7 +290,7 @@ func (pg *Page) openMemoryImageInPrimarySource(s *shell.Shell, repo *RepoEntry, 
 	pg.bumpDomains(s, DomainRightHub)
 }
 
-func (pg *Page) setRightImageZoom(s *shell.Shell, key ImageSourceKey, zoom float32) {
+func (pg *Page) setRightImageZoom(s *state.App, key ImageSourceKey, zoom float32) {
 	pg.mu.Lock()
 	if pg.imageZoom == nil {
 		pg.imageZoom = make(map[ImageSourceKey]float32)
@@ -322,7 +322,7 @@ func rightImageFormatLabel(path string) string {
 	return ext
 }
 
-func renderProjectImagePane(p design.Palette, s *shell.Shell, pg *Page, open *RightOpenFile) {
+func renderProjectImagePane(p design.Palette, s *state.App, pg *Page, open *RightOpenFile) {
 	if open == nil {
 		return
 	}

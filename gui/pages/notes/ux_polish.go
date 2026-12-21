@@ -10,7 +10,7 @@ import (
 
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/note"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
@@ -49,7 +49,7 @@ func (st *Page) noteScrollOffset(noteID string) float32 {
 
 // --- #046: Keyboard-First Slash Command Menu (/code, /todo, /quote, /image, /share) ---
 
-func allNotesSlashCommands(s *shell.Shell) []bizblock.SlashCommand {
+func allNotesSlashCommands(s *state.App) []bizblock.SlashCommand {
 	items := append(bizblock.DefaultSlashCommands(), bizblock.SlashCommand{
 		ID:       "present",
 		Label:    locales.NotesSlashPresent(),
@@ -85,7 +85,7 @@ func extractSlashQuery(draft string) (string, bool) {
 	return "", false
 }
 
-func filterNotesSlashCommands(s *shell.Shell, draft string) (string, []bizblock.SlashCommand, bool) {
+func filterNotesSlashCommands(s *state.App, draft string) (string, []bizblock.SlashCommand, bool) {
 	q, ok := extractSlashQuery(draft)
 	if !ok {
 		return "", nil, false
@@ -93,7 +93,7 @@ func filterNotesSlashCommands(s *shell.Shell, draft string) (string, []bizblock.
 	return q, bizblock.FilterSlashCommands(allNotesSlashCommands(s), q), true
 }
 
-func (st *Page) executeSlashCommand(s *shell.Shell, noteID, blockID string, cmd bizblock.SlashCommand) {
+func (st *Page) executeSlashCommand(s *state.App, noteID, blockID string, cmd bizblock.SlashCommand) {
 	if cmd.ID == "present" {
 		st.mu.Lock()
 		st.SlashMenuOpen = false
@@ -156,7 +156,7 @@ func (st *Page) executeSlashCommand(s *shell.Shell, noteID, blockID string, cmd 
 
 // --- #060: Optimistic Tree Rename / Move with Rollback & Focus Recovery ---
 
-func (st *Page) beginRenameNote(s *shell.Shell, entry noteEntry) {
+func (st *Page) beginRenameNote(s *state.App, entry noteEntry) {
 	st.mu.Lock()
 	ux := st.uxLocked()
 	ux.RenamingNoteID, ux.MovingNoteID = entry.ID, ""
@@ -166,7 +166,7 @@ func (st *Page) beginRenameNote(s *shell.Shell, entry noteEntry) {
 	st.bumpChrome(s)
 }
 
-func (st *Page) optimisticRenameNoteRPC(s *shell.Shell, noteID, rawTitle string) bool {
+func (st *Page) optimisticRenameNoteRPC(s *state.App, noteID, rawTitle string) bool {
 	newTitle := strings.TrimSpace(rawTitle)
 	st.mu.Lock()
 	ux := st.uxLocked()
@@ -214,8 +214,8 @@ func (st *Page) optimisticRenameNoteRPC(s *shell.Shell, noteID, rawTitle string)
 					st.updateDocBlockRPC(s, noteID, first)
 				}
 			}
-			if platform.IsAppRunning() && s.Host != nil && s.Host.MainWindow() != nil {
-				s.Host.Update(syncHeading)
+			if s.IsAppRunning() && s.HasLiveWindow() {
+				s.UpdateOnMain(syncHeading)
 			} else {
 				syncHeading()
 			}
@@ -243,8 +243,8 @@ func (st *Page) optimisticRenameNoteRPC(s *shell.Shell, noteID, rawTitle string)
 			}
 			st.bump(s)
 		}
-		if platform.IsAppRunning() && s.Host != nil && s.Host.MainWindow() != nil {
-			s.Host.Update(applyUI)
+		if s.IsAppRunning() && s.HasLiveWindow() {
+			s.UpdateOnMain(applyUI)
 		} else {
 			applyUI()
 		}
@@ -278,7 +278,7 @@ func (st *Page) isNoteDescendantLocked(candidateID, ancestorID string) bool {
 	return false
 }
 
-func (st *Page) optimisticMoveNoteRPC(s *shell.Shell, noteID, newParentID string) bool {
+func (st *Page) optimisticMoveNoteRPC(s *state.App, noteID, newParentID string) bool {
 	st.mu.Lock()
 	ux := st.uxLocked()
 	idx := -1
@@ -339,8 +339,8 @@ func (st *Page) optimisticMoveNoteRPC(s *shell.Shell, noteID, newParentID string
 			}
 			st.bump(s)
 		}
-		if platform.IsAppRunning() && s.Host != nil && s.Host.MainWindow() != nil {
-			s.Host.Update(applyUI)
+		if s.IsAppRunning() && s.HasLiveWindow() {
+			s.UpdateOnMain(applyUI)
 		} else {
 			applyUI()
 		}
@@ -362,7 +362,7 @@ func isIrreversibleNoteFile(path string) bool {
 	return c == "structure/doc.json" || c == "manifest.json"
 }
 
-func (st *Page) softDeleteNoteRPC(s *shell.Shell, target noteEntry) string {
+func (st *Page) softDeleteNoteRPC(s *state.App, target noteEntry) string {
 	st.mu.Lock()
 	ux := st.uxLocked()
 	ux.NextTrashSeq++
@@ -421,7 +421,7 @@ func (st *Page) softDeleteNoteRPC(s *shell.Shell, target noteEntry) string {
 	return trashID
 }
 
-func (st *Page) restoreSoftDeletedNote(s *shell.Shell, trashID string) bool {
+func (st *Page) restoreSoftDeletedNote(s *state.App, trashID string) bool {
 	st.mu.Lock()
 	ux := st.uxLocked()
 	rec, ok := ux.PendingTrashNotes[trashID]
@@ -448,7 +448,7 @@ func (st *Page) restoreSoftDeletedNote(s *shell.Shell, trashID string) bool {
 	return true
 }
 
-func (st *Page) commitSoftDeletedNote(s *shell.Shell, trashID string) {
+func (st *Page) commitSoftDeletedNote(s *state.App, trashID string) {
 	st.mu.Lock()
 	ux := st.uxLocked()
 	rec, ok := ux.PendingTrashNotes[trashID]
@@ -461,7 +461,7 @@ func (st *Page) commitSoftDeletedNote(s *shell.Shell, trashID string) {
 	_, _ = st.callNoteRPC(s, protocol.EndpointNoteDelete.Op(), protocol.NoteDeleteInput{ID: protocol.NoteId(rec.Entry.ID)})
 }
 
-func (st *Page) softDeleteNoteFileRPC(s *shell.Shell, noteID string, meta protocol.NoteFileMeta) string {
+func (st *Page) softDeleteNoteFileRPC(s *state.App, noteID string, meta protocol.NoteFileMeta) string {
 	st.mu.Lock()
 	ux := st.uxLocked()
 	ux.NextTrashSeq++
@@ -515,7 +515,7 @@ func (st *Page) softDeleteNoteFileRPC(s *shell.Shell, noteID string, meta protoc
 	return trashID
 }
 
-func (st *Page) restoreSoftDeletedNoteFile(s *shell.Shell, trashID string) bool {
+func (st *Page) restoreSoftDeletedNoteFile(s *state.App, trashID string) bool {
 	st.mu.Lock()
 	ux := st.uxLocked()
 	rec, ok := ux.PendingTrashFiles[trashID]
@@ -543,7 +543,7 @@ func (st *Page) restoreSoftDeletedNoteFile(s *shell.Shell, trashID string) bool 
 	return true
 }
 
-func (st *Page) commitSoftDeletedNoteFile(s *shell.Shell, trashID string) {
+func (st *Page) commitSoftDeletedNoteFile(s *state.App, trashID string) {
 	st.mu.Lock()
 	ux := st.uxLocked()
 	rec, ok := ux.PendingTrashFiles[trashID]

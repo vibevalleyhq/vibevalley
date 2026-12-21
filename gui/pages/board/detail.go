@@ -4,14 +4,14 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
 
 type issueLookupFn func() (*protocol.Issue, *protocol.BoardSlice, []protocol.Issue, int)
 
-func (pg *Page) renderIssueDetailModal(s *shell.Shell, p design.Palette) {
+func (pg *Page) renderIssueDetailModal(s *state.App, p design.Palette) {
 	ex := pg.ensureExtra()
 	currentIssID := func() protocol.IssueId {
 		pg.mu.RLock()
@@ -30,8 +30,8 @@ func (pg *Page) renderIssueDetailModal(s *shell.Shell, p design.Palette) {
 		if s != nil && s.Env != nil && s.Env.Layers != nil {
 			s.Env.Layers.Remove("board-issue-detail")
 		}
-		if s.Route == shell.RouteBoard && !s.ReturnToSource() {
-			s.RecordSelection(shell.RouteBoard, "")
+		if s.Route == state.RouteBoard && !s.ReturnToSource() {
+			s.RecordSelection(state.RouteBoard, "")
 		}
 		ex.bumpModal(s)
 	}
@@ -67,13 +67,13 @@ func (pg *Page) renderIssueDetailModal(s *shell.Shell, p design.Palette) {
 }
 
 func (pg *Page) renderIssueMetaBlock(
-	s *shell.Shell,
+	s *state.App,
 	p design.Palette,
 	ex *boardExtraState,
 	lookupIssue issueLookupFn,
 ) {
 	myui.Dynamic(func() {
-		shell.TrackSeqSig(s.BoardSeq)
+		state.TrackSeqSig(s.Store.BoardSeq)
 		s.TrackRev()
 		_ = ex.modalMetaRev.Get()
 		iss, _, _, _ := lookupIssue()
@@ -138,7 +138,7 @@ func (pg *Page) renderIssueMetaBlock(
 }
 
 // LocateIssue opens an exact match without changing the board filters.
-func (pg *Page) LocateIssue(s *shell.Shell, id protocol.IssueId) bool {
+func (pg *Page) LocateIssue(s *state.App, id protocol.IssueId) bool {
 	b := s.Bridge.Board()
 	if b == nil || FindIssueByID(pg.effectiveBoardIssues(b), id) == nil {
 		if pg.SelectedIssue() == id {
@@ -150,7 +150,7 @@ func (pg *Page) LocateIssue(s *shell.Shell, id protocol.IssueId) bool {
 		if pg.FullPageIssue() != id {
 			pg.ExpandIssueToFullPage(s, id)
 		}
-	} else if pg.SelectedIssue() != id || s.Route == shell.RouteBoard {
+	} else if pg.SelectedIssue() != id || s.Route == state.RouteBoard {
 		pg.SelectIssue(s, id)
 	}
 	return true

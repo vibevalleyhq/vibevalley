@@ -8,18 +8,18 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 
 	"vibevalley.dev/vibevalley/locales"
 )
 
 // Render mounts the AI Teammates management route inside the desktop Shell.
-func (st *Page) Render(s *shell.Shell) {
+func (st *Page) Render(s *state.App) {
 	p := s.Env.Palette
 	myui.Watch(func() uint64 {
 		s.TrackSlices(protocol.SliceMaskSessions | protocol.SliceMaskBoard)
-		return s.Rev.Get()
+		return s.Store.Rev.Get()
 	}, func(_, _ uint64) {
 		ensureAgentsLoaded(s, st, false)
 	})
@@ -57,7 +57,7 @@ func (st *Page) Render(s *shell.Shell) {
 		})
 }
 
-func renderAgentsScrollBody(s *shell.Shell, p design.Palette, st *Page) {
+func renderAgentsScrollBody(s *state.App, p design.Palette, st *Page) {
 	syncAgentsFromCatalog(s, st)
 
 	st.mu.Lock()
@@ -226,7 +226,7 @@ func renderAgentsScrollBody(s *shell.Shell, p design.Palette, st *Page) {
 		})
 }
 
-func renderAgentsToolbar(s *shell.Shell, p design.Palette, st *Page, roleFilter string, total, orchCount, workerCount int) {
+func renderAgentsToolbar(s *state.App, p design.Palette, st *Page, roleFilter string, total, orchCount, workerCount int) {
 	myui.Row().
 		Label("agents-toolbar").
 		DragWindow().
@@ -322,7 +322,7 @@ func renderAgentListCard(p design.Palette, body func()) {
 	).Children(body)
 }
 
-func renderOrchestratorRow(s *shell.Shell, p design.Palette, st *Page, ag protocol.Agent) {
+func renderOrchestratorRow(s *state.App, p design.Palette, st *Page, ag protocol.Agent) {
 	isDefault := ag.Id == "orchestrator" || ag.Code == "O-01"
 	duty := ag.Duty
 	if duty == "" {
@@ -423,7 +423,7 @@ func renderOrchestratorRow(s *shell.Shell, p design.Palette, st *Page, ag protoc
 		})
 }
 
-func renderWorkerRow(s *shell.Shell, p design.Palette, st *Page, ag protocol.Agent, rt protocol.RuntimeInfo, ready bool) {
+func renderWorkerRow(s *state.App, p design.Palette, st *Page, ag protocol.Agent, rt protocol.RuntimeInfo, ready bool) {
 	rtLabel := rt.Preset.Label
 	if rtLabel == "" {
 		rtLabel = ag.Runtime

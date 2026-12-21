@@ -4,12 +4,12 @@ import (
 	"context"
 
 	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
 
-func (pg *Page) fetchSessionEventsDeltaAndWake(s *shell.Shell, sessionID string, afterSeq int64) {
+func (pg *Page) fetchSessionEventsDeltaAndWake(s *state.App, sessionID string, afterSeq int64) {
 	defer func() {
 		if sessionID != "" {
 			pg.mu.Lock()
@@ -23,7 +23,7 @@ func (pg *Page) fetchSessionEventsDeltaAndWake(s *shell.Shell, sessionID string,
 	ctx, cancel := rpcTimeoutCtx()
 	defer cancel()
 	limit := int64(200)
-	page, err := shell.CallRPC[protocol.SessionEventPage](ctx, s, protocol.EndpointSessionEventList, protocol.SessionEventListInput{
+	page, err := state.CallRPC[protocol.SessionEventPage](ctx, s, protocol.EndpointSessionEventList, protocol.SessionEventListInput{
 		Id:       sessionID,
 		AfterSeq: &afterSeq,
 		Limit:    &limit,
@@ -104,7 +104,7 @@ func (pg *Page) fetchSessionEventsDeltaAndWake(s *shell.Shell, sessionID string,
 	pg.wakeDomainsFromBackground(s, mask)
 }
 
-func (pg *Page) syncLiveSessionStreaming(s *shell.Shell, sessionID string) bool {
+func (pg *Page) syncLiveSessionStreaming(s *state.App, sessionID string) bool {
 	if s == nil || s.Bridge == nil || sessionID == "" {
 		pg.stopStreamPoller()
 		return false

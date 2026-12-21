@@ -6,7 +6,7 @@ import (
 
 	"vibevalley.dev/vibevalley/gui/components/chat"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 	"vibevalley.dev/vibevalley/pkg/sessionmodel"
@@ -85,7 +85,7 @@ func toChatSwarmView(swarm *SessionSwarmState) *chat.SwarmView {
 // SwarmPanel renders the multi-agent swarm inspection panel by assembling `gui/components/chat.SwarmPanel`.
 func SwarmPanel(
 	p design.Palette,
-	s *shell.Shell,
+	s *state.App,
 	pg *Page,
 	sessionID string,
 	swarm *SessionSwarmState,
@@ -164,7 +164,7 @@ func SwarmPanel(
 	})
 }
 
-func (pg *Page) inspectSwarmMember(s *shell.Shell, sessionID string, member SessionSwarmMember) {
+func (pg *Page) inspectSwarmMember(s *state.App, sessionID string, member SessionSwarmMember) {
 	pg.mu.Lock()
 	pg.SwarmTab = "roster"
 	pg.SwarmSelectedMember = member.Name
@@ -175,7 +175,7 @@ func (pg *Page) inspectSwarmMember(s *shell.Shell, sessionID string, member Sess
 	pg.bump(s)
 }
 
-func (pg *Page) toggleChatExpandedKey(s *shell.Shell, key string) {
+func (pg *Page) toggleChatExpandedKey(s *state.App, key string) {
 	pg.mu.Lock()
 	if pg.ChatExpandedKeys == nil {
 		pg.ChatExpandedKeys = make(map[string]bool)
@@ -185,7 +185,7 @@ func (pg *Page) toggleChatExpandedKey(s *shell.Shell, key string) {
 	pg.bumpDomains(s, DomainFeed)
 }
 
-func (pg *Page) toggleInteractionOption(s *shell.Shell, requestID, optID string, multi, allowCustom bool) {
+func (pg *Page) toggleInteractionOption(s *state.App, requestID, optID string, multi, allowCustom bool) {
 	pg.mu.Lock()
 	if pg.InteractionChoices == nil {
 		pg.InteractionChoices = make(map[string]map[string]bool)
@@ -212,7 +212,7 @@ func (pg *Page) toggleInteractionOption(s *shell.Shell, requestID, optID string,
 }
 
 func (pg *Page) submitInteractionResponse(
-	s *shell.Shell,
+	s *state.App,
 	sessionID string,
 	req protocol.SessionInteractionRequest,
 	picked map[string]bool,
@@ -245,7 +245,7 @@ func (pg *Page) submitInteractionResponse(
 }
 
 func (pg *Page) submitMultiQuestionResponse(
-	s *shell.Shell,
+	s *state.App,
 	sessionID string,
 	req protocol.SessionInteractionRequest,
 	answers map[string]chat.PromptItemAnswer,
@@ -284,7 +284,7 @@ func (pg *Page) submitMultiQuestionResponse(
 	return true
 }
 
-func (pg *Page) removePendingAttachment(s *shell.Shell, idx int) {
+func (pg *Page) removePendingAttachment(s *state.App, idx int) {
 	pg.mu.Lock()
 	if idx >= 0 && idx < len(pg.PendingAttachments) {
 		pg.PendingAttachments = append(pg.PendingAttachments[:idx], pg.PendingAttachments[idx+1:]...)
@@ -304,7 +304,7 @@ func (pg *Page) removePendingAttachment(s *shell.Shell, idx int) {
 	pg.bump(s)
 }
 
-func (pg *Page) executeSlashItem(s *shell.Shell, repo *RepoEntry, sessionID string, item SlashItem) {
+func (pg *Page) executeSlashItem(s *state.App, repo *RepoEntry, sessionID string, item SlashItem) {
 	switch item.Action {
 	case chat.SlashActionCrew:
 		pg.executeSlashCrew(s, sessionID)

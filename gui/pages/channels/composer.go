@@ -13,13 +13,13 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 
 	"vibevalley.dev/vibevalley/locales"
 )
 
-func (pg *Page) renderChannelComposer(s *shell.Shell, p design.Palette, ex *channelComposerExtra) {
+func (pg *Page) renderChannelComposer(s *state.App, p design.Palette, ex *channelComposerExtra) {
 	// Persistent TextAreaBase survives draft edits & background pg.bump(s) refreshes.
 	pg.extraMu.Lock()
 	composerPanelSig := getChannelUXLocked(ex).rightPanelOpenSig
@@ -493,7 +493,7 @@ func (pg *Page) renderChannelComposer(s *shell.Shell, p design.Palette, ex *chan
 		})
 }
 
-func (pg *Page) channelAutocompleteCandidates(s *shell.Shell, match ChannelTriggerMatch) []ChannelNameable {
+func (pg *Page) channelAutocompleteCandidates(s *state.App, match ChannelTriggerMatch) []ChannelNameable {
 	switch match.Trigger {
 	case '/':
 		return FilterChannelNameables(BuildChannelSlashCommandCandidates(isChannelZh(s)), match.Query)
@@ -546,7 +546,7 @@ func (pg *Page) setChannelComposerText(text string, caret int) {
 	}
 }
 
-func (pg *Page) applyChannelAutocompleteCandidate(s *shell.Shell, draft string, caret, matchStart int, cur ChannelNameable) {
+func (pg *Page) applyChannelAutocompleteCandidate(s *state.App, draft string, caret, matchStart int, cur ChannelNameable) {
 	insertTok := cur.Token
 	if cur.Shown != "" {
 		insertTok = cur.Shown
@@ -565,7 +565,7 @@ func (pg *Page) applyChannelAutocompleteCandidate(s *shell.Shell, draft string, 
 }
 
 // RenderComposerAutocomplete renders @mention or #issue autocomplete menu above the channel composer when triggered.
-func (pg *Page) RenderComposerAutocomplete(s *shell.Shell, p design.Palette) {
+func (pg *Page) RenderComposerAutocomplete(s *state.App, p design.Palette) {
 	if pg.ChannelDraft == nil {
 		return
 	}
@@ -671,7 +671,7 @@ func RenderChannelPresenceStrip(p design.Palette, sessions []protocol.SessionVie
 }
 
 // RenderChannelReplyingBanner renders the quote-reply strip above the composer card matching Composer.tsx:471-491.
-func (pg *Page) RenderChannelReplyingBanner(s *shell.Shell, p design.Palette) {
+func (pg *Page) RenderChannelReplyingBanner(s *state.App, p design.Palette) {
 	ex := pg.getExtra()
 	pg.extraMu.Lock()
 	rep := ex.replyingMsg

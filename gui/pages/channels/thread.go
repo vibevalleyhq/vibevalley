@@ -6,7 +6,7 @@ import (
 	"time"
 
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
@@ -29,7 +29,7 @@ func (ex *channelComposerExtra) draftForThread(key string) *threadDraft {
 	return d
 }
 
-func (pg *Page) replyInThread(s *shell.Shell, key string, root *protocol.ChatMessage, d *threadDraft) {
+func (pg *Page) replyInThread(s *state.App, key string, root *protocol.ChatMessage, d *threadDraft) {
 	raw := d.text.Peek()
 	body := strings.TrimSpace(raw)
 	if d.sending.Peek() || body == "" || s == nil || s.Bridge == nil {
@@ -67,7 +67,7 @@ func (pg *Page) replyInThread(s *shell.Shell, key string, root *protocol.ChatMes
 		send(d.threadID)
 		return
 	}
-	shell.CallRPCAsync[string](s, "open-thread-"+key, 10*time.Second, protocol.EndpointChannelThreadCreate, protocol.ChannelThreadCreateInput{Id: root.Id}, func(id string, err error) {
+	state.CallRPCAsync[string](s, "open-thread-"+key, 10*time.Second, protocol.EndpointChannelThreadCreate, protocol.ChannelThreadCreateInput{Id: root.Id}, func(id string, err error) {
 		if err != nil || strings.TrimSpace(id) == "" {
 			d.sending.Set(false)
 			s.NotifyError(locales.ChannelThreadNotReady(), err)

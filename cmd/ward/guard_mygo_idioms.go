@@ -15,6 +15,7 @@ var retiredUIPathTokens = []string{
 	"gui/components/ui",
 	"gui/layouts",
 	"gui/desktop/views",
+	"gui/shell/desktop",
 	"gui/shell/mobile",
 	"gui/pages/mobile",
 	"internal/desktop",
@@ -640,7 +641,7 @@ func checkRetiredUIPathComments(pkg *packages.Package, file *ast.File, rp, rel s
 						File:    rel,
 						Line:    line,
 						Message: fmt.Sprintf("stale comment references retired UI path %q", tok),
-						Fix:     "Update comment to the converged gui/{design,components,state,host,shell,pages,desktop,mobile} paths.",
+						Fix:     "Update comment to the converged gui/{design,components,state,host,pages,desktop,mobile} paths.",
 					})
 					break
 				}

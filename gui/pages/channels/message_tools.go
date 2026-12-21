@@ -11,7 +11,7 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
@@ -25,7 +25,7 @@ var (
 )
 
 // RenderMessageInlineTokens renders inline code pills, clickable #N IssueChips, and @agent mention pills.
-func (pg *Page) RenderMessageInlineTokens(s *shell.Shell, p design.Palette, line string) {
+func (pg *Page) RenderMessageInlineTokens(s *state.App, p design.Palette, line string) {
 	if strings.Contains(line, "`") || !channelInlineRefRe.MatchString(line) {
 		pg.renderChannelRichBody(s, p, "", line)
 		return
@@ -78,7 +78,7 @@ func (pg *Page) RenderMessageInlineTokens(s *shell.Shell, p design.Palette, line
 					).
 					OnClick(func() {
 						if s != nil {
-							s.OpenTarget(shell.RouteBoard, issueTarget)
+							s.OpenTarget(state.RouteBoard, issueTarget)
 						}
 					}).
 					Children(func() {
@@ -108,7 +108,7 @@ func (pg *Page) RenderMessageInlineTokens(s *shell.Shell, p design.Palette, line
 }
 
 // RenderShikiCodeCard renders a kit/shiki syntax-highlighted fenced code block with wrap toggle and copy button.
-func (pg *Page) RenderShikiCodeCard(s *shell.Shell, p design.Palette, blockKey, lang, code string) {
+func (pg *Page) RenderShikiCodeCard(s *state.App, p design.Palette, blockKey, lang, code string) {
 	wrapSig := pg.codeWrapSignal(blockKey)
 
 	codeLines := strings.Split(code, "\n")
@@ -197,7 +197,7 @@ func (pg *Page) RenderShikiCodeCard(s *shell.Shell, p design.Palette, blockKey, 
 }
 
 // RenderChannelEditBox renders the inline message editor matching MessageParts.tsx:708-782.
-func (pg *Page) RenderChannelEditBox(s *shell.Shell, p design.Palette, msg MessageView) {
+func (pg *Page) RenderChannelEditBox(s *state.App, p design.Palette, msg MessageView) {
 	ex := pg.getExtra()
 	myui.Column().
 		Label("channel-msg-edit-box-"+string(msg.ID)).
@@ -278,7 +278,7 @@ const messageToolbarOverhang = 12
 
 // RenderFloatingMessageToolbar renders the progressive-disclosure hover pill (#019):
 // 4 primary icons (React, Thread, Share Card, More) with Pin/Edit/Quote/Promote/Delete tucked in More (#061/#099).
-func (pg *Page) RenderFloatingMessageToolbar(s *shell.Shell, p design.Palette, msg MessageView) {
+func (pg *Page) RenderFloatingMessageToolbar(s *state.App, p design.Palette, msg MessageView) {
 	ex := pg.getExtra()
 	pg.extraMu.Lock()
 	selected := ex.activeMsgID == msg.ID

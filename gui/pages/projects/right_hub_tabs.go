@@ -12,12 +12,12 @@ import (
 	"vibevalley.dev/vibevalley/gui/components/ide"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
 
-func renderRightFilesTab(p design.Palette, s *shell.Shell, pg *Page, repo *RepoEntry) {
+func renderRightFilesTab(p design.Palette, s *state.App, pg *Page, repo *RepoEntry) {
 	pg.mu.Lock()
 	tree := repo.Tree
 	changes := append([]GitChange(nil), repo.Changes...)
@@ -106,7 +106,7 @@ func mapFileTreeNodes(nodes []design.TreeItemNode, gitStatus map[string]gitTreeM
 
 func renderRightBranchesTab(
 	p design.Palette,
-	s *shell.Shell,
+	s *state.App,
 	pg *Page,
 	repo *RepoEntry,
 	branchNotice string,
@@ -179,7 +179,7 @@ func renderRightBranchesTab(
 	})
 }
 
-func renderRightCommitsTab(p design.Palette, s *shell.Shell, pg *Page, repo *RepoEntry) {
+func renderRightCommitsTab(p design.Palette, s *state.App, pg *Page, repo *RepoEntry) {
 	wt := repo.ActiveWorktree
 	if wt == "" {
 		wt = repo.Path
@@ -238,7 +238,7 @@ func renderRightCommitsTab(p design.Palette, s *shell.Shell, pg *Page, repo *Rep
 	})
 }
 
-func renderRightTerminalTab(p design.Palette, s *shell.Shell, pg *Page) {
+func renderRightTerminalTab(p design.Palette, s *state.App, pg *Page) {
 	myui.Column().
 		Label("projects-right-terminal").
 		Style(style.Grow(1), style.MinHeight(0), style.Background(p.Page)).
@@ -249,7 +249,7 @@ func renderRightTerminalTab(p design.Palette, s *shell.Shell, pg *Page) {
 
 func renderCompanionGitDiff(
 	p design.Palette,
-	s *shell.Shell,
+	s *state.App,
 	pg *Page,
 	repo *RepoEntry,
 	diffMode design.DiffMode,

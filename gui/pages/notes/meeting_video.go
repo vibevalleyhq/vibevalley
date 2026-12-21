@@ -10,7 +10,7 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/video"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/locales"
 )
 
@@ -22,7 +22,7 @@ type meetingRecording struct {
 
 // The sample transcript has no bundled recording. Only open a file explicitly
 // chosen on this device, never a path taken from shared document text.
-func (st *Page) openMeetingVideo(s *shell.Shell, noteID, path string) {
+func (st *Page) openMeetingVideo(s *state.App, noteID, path string) {
 	player, err := video.Open(path)
 	if player != nil {
 		player.Pause()

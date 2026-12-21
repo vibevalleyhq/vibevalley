@@ -11,8 +11,7 @@ import (
 	"time"
 
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
@@ -73,7 +72,7 @@ func assertOpsContain(t *testing.T, ops []string, wants ...protocol.EndpointId) 
 	}
 }
 
-func newTestBoardHarness(t *testing.T) (*Page, *shell.Shell, *stubBoardTransport) {
+func newTestBoardHarness(t *testing.T) (*Page, *state.App, *stubBoardTransport) {
 	t.Helper()
 	repo := "vibevalley"
 	agent := "laozhou"
@@ -126,11 +125,10 @@ func newTestBoardHarness(t *testing.T) (*Page, *shell.Shell, *stubBoardTransport
 	if err := b.AttachEmbedded(stub); err != nil {
 		t.Fatalf("AttachEmbedded: %v", err)
 	}
-	sh := shell.NewShell(b, platform.NewHost(), true)
+	sh := state.NewApp(b, true)
 	pg := New()
-	sh.ReactiveMainView = true
-	sh.RenderMainView = func(s *shell.Shell) { pg.Render(s) }
-	sh.Navigate(string(shell.RouteBoard))
+	sh.RenderView = func(s *state.App) { pg.Render(s) }
+	sh.Navigate(string(state.RouteBoard))
 	t.Cleanup(func() {
 		pg.Close()
 		sh.Close()
@@ -315,7 +313,7 @@ func TestKeyboardOptimisticUndoAndDetailModal(t *testing.T) {
 	)
 
 	// Shortcuts dialog Escape dismissal
-	sh.Navigate(string(shell.RouteBoard))
+	sh.Navigate(string(state.RouteBoard))
 	pg.SetHelpOpen(true)
 	sh.Bump()
 	tester.Frame()
@@ -359,22 +357,16 @@ func TestConflictRollbackUndoAndStartInProjectsCallback(t *testing.T) {
 		t.Fatalf("expected undo to todo, got %s", got)
 	}
 
-	// Start in Projects invokes callback when wired and falls back to /projects when nil
-	var startedID protocol.IssueId
-	pg.OnStartIssueInProjects = func(_ *shell.Shell, iss protocol.Issue) {
-		startedID = iss.Id
-	}
+	// Start in Projects routes via URL query parameters (/projects?draft=...&repo=...)
 	iss := sh.Bridge.Board().Issues[0]
 	if !strings.Contains(BuildStartInProjectsPrompt(sh, iss), "#101") {
 		t.Fatalf("expected BuildStartInProjectsPrompt to include issue number")
 	}
 	pg.StartIssueInProjects(sh, iss)
-	if startedID != "iss-1" {
-		t.Fatalf("expected callback with iss-1, got %q", startedID)
+	if sh.Route != state.RouteProjects {
+		t.Fatalf("expected navigation to /projects, got %s", sh.Route)
 	}
-	pg.OnStartIssueInProjects = nil
-	pg.StartIssueInProjects(sh, iss)
-	if sh.Route != shell.RouteProjects {
-		t.Fatalf("expected fallback navigation to /projects, got %s", sh.Route)
+	if !strings.Contains(sh.Store.Router.Query("draft"), "#101") {
+		t.Fatalf("expected /projects?draft=... to include #101, got %q", sh.Store.Router.Query("draft"))
 	}
 }

@@ -10,7 +10,6 @@ import (
 	"vibevalley.dev/vibevalley/gui/components/chat"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	pagesprojects "vibevalley.dev/vibevalley/gui/pages/projects"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
@@ -34,10 +33,10 @@ func TestWave5ScrollRetentionOnBoardKanbanSliceTick(t *testing.T) {
 	if err := b.AttachEmbedded(stub); err != nil {
 		t.Fatalf("AttachEmbedded: %v", err)
 	}
-	sh := shell.NewShell(b, platform.NewHost(), true)
+	sh := NewShell(b, platform.NewHost(), true)
 	wb := NewWorkbench()
 	wb.Bind(sh)
-	sh.Navigate(string(shell.RouteBoard))
+	sh.Navigate(string(RouteBoard))
 
 	tester := myui.NewTester(sh.View, 1280, 600)
 	defer tester.Close()
@@ -60,7 +59,7 @@ func TestWave5ScrollRetentionOnBoardKanbanSliceTick(t *testing.T) {
 	}
 
 	// Simulate reactive slice tick + shell bump; scroll position MUST NOT snap back to 0.
-	sh.BoardSeq.Set(sh.BoardSeq.Peek() + 1)
+	sh.Store.BoardSeq.Set(sh.Store.BoardSeq.Peek() + 1)
 	sh.Bump()
 	tester.Frame()
 
@@ -98,10 +97,10 @@ func TestWave5ScrollRetentionOnInboxRouteSliceTick(t *testing.T) {
 	if err := b.AttachEmbedded(stub); err != nil {
 		t.Fatalf("AttachEmbedded: %v", err)
 	}
-	sh := shell.NewShell(b, platform.NewHost(), true)
+	sh := NewShell(b, platform.NewHost(), true)
 	wb := NewWorkbench()
 	wb.Bind(sh)
-	sh.Navigate(string(shell.RouteInbox))
+	sh.Navigate(string(RouteInbox))
 
 	tester := myui.NewTester(sh.View, 1280, 500)
 	defer tester.Close()
@@ -124,7 +123,7 @@ func TestWave5ScrollRetentionOnInboxRouteSliceTick(t *testing.T) {
 	}
 
 	// Simulate reactive slice tick + shell bump; ScrollView outside Dynamic must keep scrollY > 0.
-	sh.InboxSeq.Set(sh.InboxSeq.Peek() + 1)
+	sh.Store.InboxSeq.Set(sh.Store.InboxSeq.Peek() + 1)
 	sh.Bump()
 	tester.Frame()
 
@@ -154,7 +153,7 @@ func TestWave5QueuedComposerCopyRemovedAndTruncated(t *testing.T) {
 			Label("composer-host").
 			Style(style.Width(boxW), style.Height(420), style.Padding(8), style.Background(p.Page)).
 			Children(func() {
-				st.RenderChatComposer(p, sh)
+				st.RenderChatComposer(p, sh.App)
 			})
 	}, 420, 460)
 	defer tester.Close()
@@ -216,10 +215,10 @@ func TestWave5Long120CharTitlesZeroOverflow(t *testing.T) {
 	if err := b.AttachEmbedded(stub); err != nil {
 		t.Fatalf("AttachEmbedded: %v", err)
 	}
-	sh := shell.NewShell(b, platform.NewHost(), true)
+	sh := NewShell(b, platform.NewHost(), true)
 	wb := NewWorkbench()
 	wb.Bind(sh)
-	sh.Navigate(string(shell.RouteBoard))
+	sh.Navigate(string(RouteBoard))
 
 	boardTester := myui.NewTester(sh.View, 1280, 800)
 	defer boardTester.Close()
@@ -253,7 +252,7 @@ func TestWave5Long120CharTitlesZeroOverflow(t *testing.T) {
 	})
 	projTester := myui.NewTester(func() {
 		p := sh.Env.Palette
-		pSt.RenderSidebar(p, sh, func() *pagesprojects.RepoEntry { return pSt.Repos[0] })
+		pSt.RenderSidebar(p, sh.App, func() *pagesprojects.RepoEntry { return pSt.Repos[0] })
 	}, 400, 600)
 	defer projTester.Close()
 	projTester.Frame()
@@ -289,7 +288,7 @@ func TestWave5ProjectsRightHubDividerDragResizesTerminalPane(t *testing.T) {
 		st.RightPaneOpen = true
 		st.ActiveRightTab = pagesprojects.RightTabFiles
 	})
-	sh.Navigate(string(shell.RouteProjects))
+	sh.Navigate(string(RouteProjects))
 
 	tester := myui.NewTester(sh.View, 1440, 800)
 	defer tester.Close()
@@ -360,7 +359,7 @@ func TestPaperDesignSystemAdoptionInViews(t *testing.T) {
 		st.RightPaneOpen = true
 		st.ActiveRightTab = pagesprojects.RightTabFiles
 	})
-	sh.Navigate(string(shell.RouteProjects))
+	sh.Navigate(string(RouteProjects))
 
 	tester := myui.NewTester(sh.View, 1440, 800)
 	defer tester.Close()
@@ -393,7 +392,7 @@ func TestPaperDesignSystemAdoptionInViews(t *testing.T) {
 	if col := sh.Bridge.Collab(); col != nil && col.Chat != nil && len(col.Chat.Channels) > 0 {
 		col.Chat.Channels[0].Title = longChTitle
 	}
-	sh.Navigate(string(shell.RouteChannels))
+	sh.Navigate(string(RouteChannels))
 	tester.Frame()
 
 	sbRect, ok := tester.Find("channel-sidebar")

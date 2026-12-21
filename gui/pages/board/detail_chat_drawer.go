@@ -10,13 +10,13 @@ import (
 	bizboard "vibevalley.dev/vibevalley/gui/components/board"
 	"vibevalley.dev/vibevalley/gui/components/rich"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
 
 // LoadIssueChatMessages fetches channel messages for channelID via EndpointChannelMessageList.
-func (pg *Page) LoadIssueChatMessages(s *shell.Shell, channelID string) {
+func (pg *Page) LoadIssueChatMessages(s *state.App, channelID string) {
 	if s == nil || s.Bridge == nil || strings.TrimSpace(channelID) == "" {
 		return
 	}
@@ -25,7 +25,7 @@ func (pg *Page) LoadIssueChatMessages(s *shell.Shell, channelID string) {
 	ensureBoardParityLocked(ex).chatLoading = true
 	pg.extraMu.Unlock()
 
-	msgs, err := shell.CallRPC[[]protocol.ChatMessage](context.Background(), s, protocol.EndpointChannelMessageList, protocol.ChannelMessageListInput{
+	msgs, err := state.CallRPC[[]protocol.ChatMessage](context.Background(), s, protocol.EndpointChannelMessageList, protocol.ChannelMessageListInput{
 		Id: channelID,
 	})
 	pg.extraMu.Lock()
@@ -39,7 +39,7 @@ func (pg *Page) LoadIssueChatMessages(s *shell.Shell, channelID string) {
 }
 
 // SendIssueChatMessage sends a message to the issue's orchestrator channel via EndpointChannelMessageSend.
-func (pg *Page) SendIssueChatMessage(s *shell.Shell, channelID, text string) error {
+func (pg *Page) SendIssueChatMessage(s *state.App, channelID, text string) error {
 	text = strings.TrimSpace(text)
 	if s == nil || s.Bridge == nil || strings.TrimSpace(channelID) == "" || text == "" {
 		return nil
@@ -82,7 +82,7 @@ func (pg *Page) SendIssueChatMessage(s *shell.Shell, channelID, text string) err
 	return err
 }
 
-func (pg *Page) renderIssueChatDrawer(s *shell.Shell, p design.Palette, ex *boardExtraState, iss protocol.Issue) {
+func (pg *Page) renderIssueChatDrawer(s *state.App, p design.Palette, ex *boardExtraState, iss protocol.Issue) {
 	pg.extraMu.Lock()
 	ps := ensureBoardParityLocked(ex)
 	open := ps.chatDrawerOpen

@@ -12,7 +12,6 @@ import (
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/host/workspace"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
@@ -37,7 +36,7 @@ func repoTargetDirLocked(repo *RepoEntry) string {
 	return strings.TrimSpace(repo.Path)
 }
 
-func (pg *Page) ensureRepoServiceLocked(s *shell.Shell) *workspace.RepoWatchService[repoDiskSnapshot] {
+func (pg *Page) ensureRepoServiceLocked(s *state.App) *workspace.RepoWatchService[repoDiskSnapshot] {
 	if s != nil {
 		pg.repoSvcShell = s
 	}
@@ -141,7 +140,7 @@ func applySnapshotToRepoLocked(repo *RepoEntry, gitSnap projectGitSnapshot, tree
 // focusWorkspaceRepo activates the workspace-scoped RepoWatchService on repo's
 // active directory (or clears focus for logical 0-repo projects). Switching
 // sessions within the same repo/worktree hits the cached snapshot with zero re-scans.
-func (pg *Page) focusWorkspaceRepo(s *shell.Shell, repo *RepoEntry) {
+func (pg *Page) focusWorkspaceRepo(s *state.App, repo *RepoEntry) {
 	if pg == nil {
 		return
 	}
@@ -417,7 +416,7 @@ func setTreeNodeChildren(nodes []design.TreeItemNode, targetID string, children 
 	return nodes, false
 }
 
-func (pg *Page) toggleTreeDir(s *shell.Shell, repo *RepoEntry, dirID string) {
+func (pg *Page) toggleTreeDir(s *state.App, repo *RepoEntry, dirID string) {
 	if repo == nil || dirID == "" {
 		return
 	}
@@ -455,7 +454,7 @@ func (pg *Page) toggleTreeDir(s *shell.Shell, repo *RepoEntry, dirID string) {
 	pg.bump(s)
 }
 
-func (pg *Page) selectRepo(s *shell.Shell, repo *RepoEntry) {
+func (pg *Page) selectRepo(s *state.App, repo *RepoEntry) {
 	if repo == nil {
 		return
 	}
@@ -498,7 +497,7 @@ func (pg *Page) loadedMountTargetLocked(path, name string) (existing *RepoEntry,
 	return nil, nameTaken
 }
 
-func (pg *Page) mountRepoPath(s *shell.Shell, rawPath string) {
+func (pg *Page) mountRepoPath(s *state.App, rawPath string) {
 	clean := strings.TrimSpace(rawPath)
 	if clean == "" {
 		pg.mu.Lock()
@@ -586,7 +585,7 @@ func (pg *Page) mountRepoPath(s *shell.Shell, rawPath string) {
 	pg.finishMount(s)
 }
 
-func (pg *Page) finishMount(s *shell.Shell) {
+func (pg *Page) finishMount(s *state.App) {
 	if pg.MountOpenSig != nil {
 		pg.MountOpenSig.Set(false)
 	}
@@ -594,7 +593,7 @@ func (pg *Page) finishMount(s *shell.Shell) {
 	pg.bump(s)
 }
 
-func (pg *Page) openWorkspaceSessionRPC(s *shell.Shell, repo *RepoEntry, expectedKey SessionUIKey) string {
+func (pg *Page) openWorkspaceSessionRPC(s *state.App, repo *RepoEntry, expectedKey SessionUIKey) string {
 	if repo == nil {
 		return ""
 	}
@@ -683,7 +682,7 @@ func (pg *Page) openWorkspaceSessionRPC(s *shell.Shell, repo *RepoEntry, expecte
 	if s != nil && s.Bridge != nil {
 		ctx, cancel := rpcTimeoutCtx()
 		defer cancel()
-		if sw, err := shell.CallRPC[protocol.SessionWorkspace](ctx, s, protocol.EndpointSessionOpenWorkspace, req); err == nil && string(sw.Id) != "" {
+		if sw, err := state.CallRPC[protocol.SessionWorkspace](ctx, s, protocol.EndpointSessionOpenWorkspace, req); err == nil && string(sw.Id) != "" {
 			openedSW = &sw
 			openedID = string(sw.Id)
 			if sw.Title != nil && *sw.Title != "" {

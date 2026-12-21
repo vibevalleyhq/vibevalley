@@ -10,7 +10,7 @@ import (
 	"time"
 
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
@@ -18,9 +18,9 @@ import (
 func TestFloatingToolbarInlineEditAndSoftDeleteUndo(t *testing.T) {
 	pg, sh, stub := newSeededChannelsHarness(t)
 	var sharedText string
-	pg.OnOpenShareCard = func(_ *shell.Shell, text, _, _, _ string) { sharedText = text }
+	pg.OnOpenShareCard = func(_ *state.App, text, _, _, _ string) { sharedText = text }
 
-	sh.Navigate(string(shell.RouteChannels))
+	sh.Navigate(string(state.RouteChannels))
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
 	tester.Frame()
@@ -212,7 +212,7 @@ func TestLoadEarlierPreservesScrollAnchorAndHistoryPagination(t *testing.T) {
 	if err := sh.Bridge.AttachEmbedded(stub); err != nil {
 		t.Fatalf("AttachEmbedded: %v", err)
 	}
-	sh.Navigate(string(shell.RouteChannels))
+	sh.Navigate(string(state.RouteChannels))
 	tester := myui.NewTester(sh.View, 1440, 720)
 	defer tester.Close()
 	tester.Frame()
@@ -248,7 +248,7 @@ func TestCronSoftDeleteUndoAutoCommitAndErrorPreservesList(t *testing.T) {
 	sh.Bridge.ApplyBundle(protocol.SliceMaskOps, protocol.SliceBundle{Ops: protocol.OpsSlice{Crons: []protocol.CronView{{Id: "cron-undo-1", Name: "Morning Digest", Channel: "general", Enabled: true}}}})
 	pg.SetTab("crons")
 
-	sh.Navigate(string(shell.RouteChannels))
+	sh.Navigate(string(state.RouteChannels))
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
 	tester.Frame()
@@ -303,11 +303,6 @@ func TestCronSoftDeleteUndoAutoCommitAndErrorPreservesList(t *testing.T) {
 
 func TestSkeletonEmptyStatesPromoteToProjectsAndBacklogBanner(t *testing.T) {
 	pg, sh, stub := newSeededChannelsHarness(t)
-	var gotPrompt, gotRepo string
-	pg.OnOpenProjectPrompt = func(s *shell.Shell, prompt, repo string) {
-		gotRepo, gotPrompt = repo, prompt
-		s.Navigate(string(shell.RouteProjects))
-	}
 
 	// Loading skeleton & panel empty states.
 	stub.mu.Lock()
@@ -320,7 +315,7 @@ func TestSkeletonEmptyStatesPromoteToProjectsAndBacklogBanner(t *testing.T) {
 	}
 	pg.SetChannelMessagesLoading("general", true, false)
 
-	sh.Navigate(string(shell.RouteChannels))
+	sh.Navigate(string(state.RouteChannels))
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
 	tester.Frame()
@@ -344,12 +339,14 @@ func TestSkeletonEmptyStatesPromoteToProjectsAndBacklogBanner(t *testing.T) {
 		t.Fatalf("expected RightPanelOpenSig=false after close")
 	}
 
-	// Continue in Projects carries thread context + repo callback.
+	// Continue in Projects carries thread context + repo via URL query params.
 	pg.SetThreadReplies("m-ctx", []LocalChatMessage{{Author: "林徽", Body: "需要加 429 退避单测"}})
 	pg.continueChannelMessageInProjects(sh, MessageView{
 		ID: "m-ctx", ChannelID: "general", Author: "沈括", Repo: "vibevalley", Text: "请修复重试策略",
 	})
-	if sh.Route != shell.RouteProjects || gotRepo != "vibevalley" || !strings.Contains(gotPrompt, "需要加 429 退避单测") {
+	gotRepo := sh.Store.Router.Query("repo")
+	gotPrompt := sh.Store.Router.Query("draft")
+	if sh.Route != state.RouteProjects || gotRepo != "vibevalley" || !strings.Contains(gotPrompt, "需要加 429 退避单测") {
 		t.Fatalf("unexpected project handoff: route=%s repo=%q prompt=%q", sh.Route, gotRepo, gotPrompt)
 	}
 
@@ -361,7 +358,7 @@ func TestSkeletonEmptyStatesPromoteToProjectsAndBacklogBanner(t *testing.T) {
 	stub.bundle.Collab.Seq++
 	stub.mu.Unlock()
 	_ = sh.Bridge.AttachEmbedded(stub)
-	sh.Navigate(string(shell.RouteChannels))
+	sh.Navigate(string(state.RouteChannels))
 	sh.Bump()
 	tester.Frame()
 

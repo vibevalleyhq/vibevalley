@@ -16,9 +16,9 @@ func stories07OarComponents() []StorySpec {
 		// 1. UserQuestionCard (OAR multi-question + secret redaction)
 		{
 			ID: "oar-user-question-card", Title: "OAR User Question Card", Group: GroupAgentic, Ring: 2,
-			GoPath:  "gui/components/chat.UserQuestionCard",
-			Status:  StatusReady,
-			Summary: "OAR `userQuestions: \"host\"` multi-step question prompt supporting 1..N stepped questions, single/multi-select 1-9 keycaps, allowOther input, and `secret: true` stream-redacted password fields.",
+			GoPath:   "gui/components/chat.UserQuestionCard",
+			Status:   StatusReady,
+			Summary:  "OAR `userQuestions: \"host\"` multi-step question prompt supporting 1..N stepped questions, single/multi-select 1-9 keycaps, allowOther input, and `secret: true` stream-redacted password fields.",
 			Keywords: []string{"提问", "多题", "脱敏", "密钥", "oar", "user", "question", "secret", "redacted", "host"},
 			Snippet:  "chat.UserQuestionCard(p, chat.UserQuestionCardProps{RequestID: \"q-1\", Questions: items, OnSubmitAnswers: answer, OnDecline: decline})",
 			Knobs: func(k *Knobs) {
@@ -100,9 +100,9 @@ func stories07OarComponents() []StorySpec {
 		// 2. FailureRecoveryBanner
 		{
 			ID: "oar-failure-recovery-banner", Title: "OAR Failure Recovery Banner", Group: GroupAgentic, Ring: 2,
-			GoPath:  "gui/components/chat.FailureRecoveryBanner",
-			Status:  StatusReady,
-			Summary: "Structured OAR `FailureDetail` + `FailureAdvice` recovery banner classifying rate limits, context overflow, auth expiry, and quota exhaustion into one-click actions.",
+			GoPath:   "gui/components/chat.FailureRecoveryBanner",
+			Status:   StatusReady,
+			Summary:  "Structured OAR `FailureDetail` + `FailureAdvice` recovery banner classifying rate limits, context overflow, auth expiry, and quota exhaustion into one-click actions.",
 			Keywords: []string{"故障恢复", "限流", "上下文溢出", "认证", "oar", "failure", "recovery", "advice", "rate_limit", "compact"},
 			Snippet:  "chat.FailureRecoveryBanner(p, chat.FailureRecoveryBannerProps{Class: \"context_length\", Reason: errText, AdviceAction: \"compact_or_recycle\", OnPrimaryAction: recover})",
 			Knobs: func(k *Knobs) {
@@ -164,9 +164,9 @@ func stories07OarComponents() []StorySpec {
 		// 3. ContextBreakdownCard
 		{
 			ID: "oar-context-breakdown-card", Title: "OAR Context & Attribution Card", Group: GroupAgentic, Ring: 2,
-			GoPath:  "gui/components/chat.ContextBreakdownCard",
-			Status:  StatusReady,
-			Summary: "OAR `ReadContextBreakdown` stacked bar with itemized prompt/memory/skills/MCP slices, per-agent `SessionUsage` attribution, and live `SessionResources` RSS/process tree metrics.",
+			GoPath:   "gui/components/chat.ContextBreakdownCard",
+			Status:   StatusReady,
+			Summary:  "OAR `ReadContextBreakdown` stacked bar with itemized prompt/memory/skills/MCP slices, per-agent `SessionUsage` attribution, and live `SessionResources` RSS/process tree metrics.",
 			Keywords: []string{"上下文构成", "归因", "内存", "进程树", "oar", "context", "breakdown", "attribution", "rss"},
 			Snippet:  "chat.ContextBreakdownCard(p, chat.ContextBreakdownCardProps{RuntimeID: \"claude\", WindowTokens: 200000, Categories: cats, AgentUsage: agents, RSSMB: 312.4, ProcessCount: 4})",
 			Knobs: func(k *Knobs) {
@@ -217,9 +217,9 @@ func stories07OarComponents() []StorySpec {
 		// 4. SubagentCrewCard
 		{
 			ID: "oar-subagent-crew-card", Title: "OAR Subagent Crew Card", Group: GroupAgentic, Ring: 2,
-			GoPath:  "gui/components/chat.SubagentCrewCard",
-			Status:  StatusReady,
-			Summary: "Heterogeneous OAR `Crew` & `SessionGraph` roster displaying multi-runtime subagents, `AttributionTier` badges (`nested` / `attributed` / `opaque`), collapsible reports, and Steer/Stop controls.",
+			GoPath:   "gui/components/chat.SubagentCrewCard",
+			Status:   StatusReady,
+			Summary:  "Heterogeneous OAR `Crew` & `SessionGraph` roster displaying multi-runtime subagents, `AttributionTier` badges (`nested` / `attributed` / `opaque`), collapsible reports, and Steer/Stop controls.",
 			Keywords: []string{"异构编排", "子智能体", "编队", "归因层级", "oar", "crew", "subagent", "heterogeneous", "steer"},
 			Snippet:  "chat.SubagentCrewCard(p, chat.SubagentCrewCardProps{MaxConcurrent: 4, Members: crew, OnSteer: steer, OnStop: stop})",
 			Knobs: func(k *Knobs) {
@@ -273,9 +273,9 @@ func stories07OarComponents() []StorySpec {
 		// 5. RuntimeLifecycleCard
 		{
 			ID: "oar-runtime-lifecycle-card", Title: "OAR Runtime Lifecycle Card", Group: GroupAgentic, Ring: 2,
-			GoPath:  "gui/components/chat.RuntimeLifecycleCard",
-			Status:  StatusReady,
-			Summary: "Official OAR `PlanRuntimeInstall` command card with `CheckSuggestedVersion` floor badge (`kimi >= 2.7.3`, `opencode >= 2.3.0`) and headless OAuth device-code / paste-code flow.",
+			GoPath:   "gui/components/chat.RuntimeLifecycleCard",
+			Status:   StatusReady,
+			Summary:  "Official OAR `PlanRuntimeInstall` command card with `CheckSuggestedVersion` floor badge (`kimi >= 2.7.3`, `opencode >= 2.3.0`) and headless OAuth device-code / paste-code flow.",
 			Keywords: []string{"安装计划", "版本基线", "无头登录", "设备码", "oar", "runtime", "lifecycle", "install", "login", "oauth"},
 			Snippet:  "chat.RuntimeLifecycleCard(p, chat.RuntimeLifecycleCardProps{RuntimeID: \"kimi\", Installed: true, SuggestedVersion: \"2.7.3\", MeetsSuggestion: true, UpgradeCommand: \"kimi upgrade -y\"})",
 			Knobs: func(k *Knobs) {
@@ -354,9 +354,9 @@ func stories07OarComponents() []StorySpec {
 		// 6. RuntimeInventoryCard
 		{
 			ID: "oar-runtime-inventory-card", Title: "OAR Runtime Inventory Card", Group: GroupAgentic, Ring: 2,
-			GoPath:  "gui/components/chat.RuntimeInventoryCard",
-			Status:  StatusReady,
-			Summary: "Four-tab zero-turn native runtime inventory explorer (`Skills` · `Commands` · `MCP` · `Tools`) with `View` completeness pill (`discovered` / `full` / `mcp-only`) and project/user scope tags.",
+			GoPath:   "gui/components/chat.RuntimeInventoryCard",
+			Status:   StatusReady,
+			Summary:  "Four-tab zero-turn native runtime inventory explorer (`Skills` · `Commands` · `MCP` · `Tools`) with `View` completeness pill (`discovered` / `full` / `mcp-only`) and project/user scope tags.",
 			Keywords: []string{"资产目录", "技能", "斜杠命令", "工具发现", "oar", "inventory", "skills", "commands", "mcp", "tools"},
 			Snippet:  "chat.RuntimeInventoryCard(p, chat.RuntimeInventoryCardProps{RuntimeID: \"claude\", Skills: sk, Commands: cmd, MCP: mcp, Tools: tools})",
 			Knobs: func(k *Knobs) {

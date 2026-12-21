@@ -11,19 +11,20 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/host/workspace"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/locales"
 )
 
 func renderProjectTerminalPane(
 	p design.Palette,
-	s *shell.Shell,
+	s *state.App,
 	pg *Page,
 ) {
-	resolveActiveTerm := func() (*RepoEntry, string, *shell.PTYHandle) {
+	resolveActiveTerm := func() (*RepoEntry, string, *workspace.PTYHandle) {
 		if s != nil {
-			shell.TrackSeqSig(s.SessionsSeq)
-			shell.TrackSeqSig(s.BoardSeq)
+			state.TrackSeqSig(s.Store.SessionSeq)
+			state.TrackSeqSig(s.Store.BoardSeq)
 			s.TrackRev()
 		}
 		if pg.domains != nil && pg.domains.RightHubRev != nil {
@@ -44,7 +45,7 @@ func renderProjectTerminalPane(
 			tid := fmt.Sprintf("term-%d", seq)
 			pg.RightTerminals = append(pg.RightTerminals, RightTerminalTab{
 				TermID: tid,
-				Title:  fmt.Sprintf("%s %d", shell.ShellDisplayTitle(shell.ResolveLoginShell()), seq),
+				Title:  fmt.Sprintf("%s %d", workspace.ShellDisplayTitle(workspace.ResolveLoginShell()), seq),
 			})
 			pg.ActiveRightTermID = tid
 			pg.ensurePTYLocked(s, tid, wt, p.Terminal)
@@ -54,7 +55,7 @@ func renderProjectTerminalPane(
 			activeID = pg.RightTerminals[0].TermID
 			pg.ActiveRightTermID = activeID
 		}
-		var ptyHandle *shell.PTYHandle
+		var ptyHandle *workspace.PTYHandle
 		if activeID != "" && repo != nil {
 			ptyHandle = pg.ensurePTYLocked(s, activeID, wt, p.Terminal)
 		}
@@ -77,7 +78,7 @@ func renderProjectTerminalPane(
 				wt := activeRepo.ActiveWorktree
 				repoPath := activeRepo.Path
 				activeHandle.SetOpenLink(func(link string) bool {
-					res, ok := shell.ResolveTerminalFileLink(link, activeHandle.CWD(), wt, repoPath)
+					res, ok := workspace.ResolveTerminalFileLink(link, activeHandle.CWD(), wt, repoPath)
 					if !ok {
 						return false
 					}
@@ -172,13 +173,13 @@ func renderProjectTerminalPane(
 
 			// Mount the official Ghostty terminal view via DynamicOn keyed strictly on *myterm.Terminal
 			// so unrelated s.Bump() ticks NEVER rebuild the view, drop focus, or clear its draw hook.
-			myui.DynamicOn(func() *shell.PTYHandle {
+			myui.DynamicOn(func() *workspace.PTYHandle {
 				_, _, ptyHandle := resolveActiveTerm()
 				if ptyHandle == nil || ptyHandle.Terminal() == nil {
 					return nil
 				}
 				return ptyHandle
-			}, func(ptyHandle *shell.PTYHandle) {
+			}, func(ptyHandle *workspace.PTYHandle) {
 				if ptyHandle != nil && ptyHandle.Terminal() != nil {
 					myui.Box().
 						Style(
@@ -196,7 +197,7 @@ func renderProjectTerminalPane(
 								style.Width(style.Percent(100)),
 								style.Height(style.Percent(100)),
 							)).Focus()
-							shell.RenderTerminalHoverPill(p, ptyHandle)
+							workspace.RenderTerminalHoverPill(p, ptyHandle)
 						})
 					myui.Dynamic(func() {
 						if s != nil {
@@ -206,7 +207,7 @@ func renderProjectTerminalPane(
 						if repo == nil || curHandle == nil {
 							return
 						}
-						imgs := shell.ExtractTerminalImageLinks(curHandle.Text(), 4, curHandle.CWD(), repo.ActiveWorktree, repo.Path)
+						imgs := workspace.ExtractTerminalImageLinks(curHandle.Text(), 4, curHandle.CWD(), repo.ActiveWorktree, repo.Path)
 						if len(imgs) == 0 {
 							return
 						}
@@ -285,7 +286,7 @@ func renderProjectTerminalPane(
 		})
 }
 
-func renderProjectSourcePane(p design.Palette, _ *shell.Shell, filePath, content, lang, errMsg string, focusLine int) {
+func renderProjectSourcePane(p design.Palette, _ *state.App, filePath, content, lang, errMsg string, focusLine int) {
 	if filePath == "" {
 		myui.Column().
 			Label("projects-source-pane").

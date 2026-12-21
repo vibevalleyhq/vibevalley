@@ -12,8 +12,7 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/host/updater"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
@@ -29,7 +28,7 @@ type remoteAccess struct {
 }
 
 // Serialize refresh, pairing and revoke so a late reply cannot overwrite a newer choice.
-func (pg *Page) beginRemote(s *shell.Shell) bool {
+func (pg *Page) beginRemote(s *state.App) bool {
 	if s == nil || s.Bridge == nil || pg.remote.busy {
 		return false
 	}
@@ -39,7 +38,7 @@ func (pg *Page) beginRemote(s *shell.Shell) bool {
 	return true
 }
 
-func (pg *Page) finishRemote(s *shell.Shell, err error, update func(*remoteAccess), msg string) {
+func (pg *Page) finishRemote(s *state.App, err error, update func(*remoteAccess), msg string) {
 	r := &pg.remote
 	r.busy = false
 	r.failed = err != nil
@@ -52,7 +51,7 @@ func (pg *Page) finishRemote(s *shell.Shell, err error, update func(*remoteAcces
 	s.Bump()
 }
 
-func (pg *Page) applyRemoteStatusReply(s *shell.Shell, wantToggle bool, wantEnabled bool, status protocol.RemoteStatus, err error) {
+func (pg *Page) applyRemoteStatusReply(s *state.App, wantToggle bool, wantEnabled bool, status protocol.RemoteStatus, err error) {
 	if err == nil && wantToggle && status.Enabled != wantEnabled {
 		err = errors.New("remote state unconfirmed")
 	}
@@ -67,7 +66,7 @@ func (pg *Page) applyRemoteStatusReply(s *shell.Shell, wantToggle bool, wantEnab
 	}, "")
 }
 
-func (pg *Page) RefreshRemoteStatus(s *shell.Shell) {
+func (pg *Page) RefreshRemoteStatus(s *state.App) {
 	if !pg.beginRemote(s) {
 		return
 	}
@@ -76,7 +75,7 @@ func (pg *Page) RefreshRemoteStatus(s *shell.Shell) {
 	})
 }
 
-func (pg *Page) EnableRemotePairing(s *shell.Shell, allowLAN bool) {
+func (pg *Page) EnableRemotePairing(s *state.App, allowLAN bool) {
 	if !pg.beginRemote(s) {
 		return
 	}
@@ -85,7 +84,7 @@ func (pg *Page) EnableRemotePairing(s *shell.Shell, allowLAN bool) {
 	})
 }
 
-func (pg *Page) DisableRemotePairing(s *shell.Shell) {
+func (pg *Page) DisableRemotePairing(s *state.App) {
 	if !pg.beginRemote(s) {
 		return
 	}
@@ -94,7 +93,7 @@ func (pg *Page) DisableRemotePairing(s *shell.Shell) {
 	})
 }
 
-func (pg *Page) CreateRemotePairCode(s *shell.Shell) {
+func (pg *Page) CreateRemotePairCode(s *state.App) {
 	if !pg.beginRemote(s) {
 		return
 	}
@@ -106,7 +105,7 @@ func (pg *Page) CreateRemotePairCode(s *shell.Shell) {
 	})
 }
 
-func (pg *Page) RevokeRemoteDevice(s *shell.Shell, deviceID string) {
+func (pg *Page) RevokeRemoteDevice(s *state.App, deviceID string) {
 	if strings.TrimSpace(deviceID) == "" || !pg.beginRemote(s) {
 		return
 	}
@@ -135,7 +134,7 @@ func remoteTokenField(p design.Palette, zh bool, token *myui.Signal[string]) {
 	})
 }
 
-func (pg *Page) renderRemoteAccess(s *shell.Shell, p design.Palette) {
+func (pg *Page) renderRemoteAccess(s *state.App, p design.Palette) {
 	r := pg.remote
 	zh := isZhLocale(s)
 	now := time.Now()
@@ -199,7 +198,7 @@ func (pg *Page) renderRemoteAccess(s *shell.Shell, p design.Palette) {
 	}
 }
 
-func (pg *Page) renderRemotePairingPanel(s *shell.Shell, p design.Palette) {
+func (pg *Page) renderRemotePairingPanel(s *state.App, p design.Palette) {
 	status, errMsg := s.Bridge.Status()
 	myui.Column().
 		Label("settings-remote").
@@ -252,7 +251,7 @@ func (pg *Page) renderRemotePairingPanel(s *shell.Shell, p design.Palette) {
 		})
 }
 
-func (pg *Page) renderUpdatesPanel(s *shell.Shell, p design.Palette) {
+func (pg *Page) renderUpdatesPanel(s *state.App, p design.Palette) {
 	st := s.UpdateSnapshot()
 	caps := platform.DetectCapabilities()
 	feedLabel := st.FeedURL
@@ -295,10 +294,10 @@ func (pg *Page) renderUpdatesPanel(s *shell.Shell, p design.Palette) {
 						})
 
 					switch st.Phase {
-					case updater.UpdateChecking:
+					case state.UpdateChecking:
 						design.Text(locales.SettingsUpdateChecking(), design.RoleMuted, p)
 
-					case updater.UpdateDownloading:
+					case state.UpdateDownloading:
 						myui.Column().Style(style.Gap(6), style.Width(style.Percent(100))).Children(func() {
 							myui.Textf("%s %d%% (%s / %s)",
 								locales.SettingsUpdateDownloading(),
@@ -323,13 +322,13 @@ func (pg *Page) renderUpdatesPanel(s *shell.Shell, p design.Palette) {
 								})
 						})
 
-					case updater.UpdateVerifying:
+					case state.UpdateVerifying:
 						design.Text(locales.SettingsUpdateVerifying(), design.RoleMuted, p)
 
-					case updater.UpdateInstalling:
+					case state.UpdateInstalling:
 						design.Text(locales.SettingsUpdateInstalling(), design.RoleMuted, p, style.TextColor(p.Accent))
 
-					case updater.UpdateReady:
+					case state.UpdateReady:
 						design.Text(locales.SettingsUpdateReadyHint(), design.RoleMuted, p, style.TextColor(p.Accent))
 						if len(st.Notes) > 0 {
 							myui.Column().
@@ -355,21 +354,21 @@ func (pg *Page) renderUpdatesPanel(s *shell.Shell, p design.Palette) {
 								})
 						}
 
-					case updater.UpdateManual:
+					case state.UpdateManual:
 						detail := locales.SettingsUpdateManualHint()
 						if st.ManualReason != "" {
 							detail = fmt.Sprintf("%s (%s)", detail, st.ManualReason)
 						}
 						design.Text(detail, design.RoleMuted, p, style.TextColor(p.WarnInk))
 
-					case updater.UpdateError:
+					case state.UpdateError:
 						errMsg := st.ErrorMessage
 						if errMsg == "" {
 							errMsg = "update check failed"
 						}
 						design.Text(errMsg, design.RoleCode, p, style.TextColor(p.Berry))
 
-					case updater.UpdateIdle:
+					case state.UpdateIdle:
 						if st.CheckedAt > 0 {
 							design.Text(locales.SettingsUpdateUpToDate(), design.RoleMuted, p)
 						}
@@ -378,18 +377,18 @@ func (pg *Page) renderUpdatesPanel(s *shell.Shell, p design.Palette) {
 					pg.renderUpdateChangelogHighlight(s, p, st)
 
 					myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-						if st.Phase == updater.UpdateReady {
+						if st.Phase == state.UpdateReady {
 							design.ActionButtonWithIcon("refresh", locales.SettingsUpdateRestartInstall(), design.ButtonPrimary, p).Label("Restart to Update").OnClick(func() {
 								if err := s.InstallUpdateAndRestart(); err != nil {
 									s.NotifyError(locales.SettingsUpdateRestartInstall(), err)
 								}
 								s.Bump()
 							})
-						} else if st.Phase != updater.UpdateDisabled &&
-							st.Phase != updater.UpdateChecking &&
-							st.Phase != updater.UpdateDownloading &&
-							st.Phase != updater.UpdateVerifying &&
-							st.Phase != updater.UpdateInstalling {
+						} else if st.Phase != state.UpdateDisabled &&
+							st.Phase != state.UpdateChecking &&
+							st.Phase != state.UpdateDownloading &&
+							st.Phase != state.UpdateVerifying &&
+							st.Phase != state.UpdateInstalling {
 							design.ActionButtonWithIcon("refresh", locales.SettingsCheckForUpdates(), design.ButtonPrimary, p).Label("Check for Updates").OnClick(func() {
 								s.CheckForUpdates()
 								s.Bump()
@@ -403,7 +402,7 @@ func (pg *Page) renderUpdatesPanel(s *shell.Shell, p design.Palette) {
 		})
 }
 
-func detectReleaseChannel(st updater.UpdateSnapshot, zh bool) (string, design.TagTone, string, design.TagTone) {
+func detectReleaseChannel(st state.UpdateInfo, zh bool) (string, design.TagTone, string, design.TagTone) {
 	isAlpha := strings.Contains(strings.ToLower(st.CurrentVersion), "alpha") || strings.Contains(strings.ToLower(st.BundlePath), "alpha")
 	chLbl, chTone := design.PickLocale(zh, "Stable 正式通道", "Stable Channel"), design.TagToneOk
 	if isAlpha {
@@ -419,7 +418,7 @@ func detectReleaseChannel(st updater.UpdateSnapshot, zh bool) (string, design.Ta
 	}
 }
 
-func (pg *Page) renderUpdateEnvBadges(s *shell.Shell, p design.Palette, st updater.UpdateSnapshot) {
+func (pg *Page) renderUpdateEnvBadges(s *state.App, p design.Palette, st state.UpdateInfo) {
 	chLbl, chTone, feedLbl, feedTone := detectReleaseChannel(st, isZhLocale(s))
 	ver := st.CurrentVersion
 	if ver == "" {
@@ -434,7 +433,7 @@ func (pg *Page) renderUpdateEnvBadges(s *shell.Shell, p design.Palette, st updat
 		})
 }
 
-func (pg *Page) renderUpdateChangelogButton(s *shell.Shell, p design.Palette, _ updater.UpdateSnapshot) {
+func (pg *Page) renderUpdateChangelogButton(s *state.App, p design.Palette, _ state.UpdateInfo) {
 	ux := pg.ux
 	open := ux.updateNotesHighlighted
 	lbl := design.PickLocale(isZhLocale(s), "查看变更", "View Changes")
@@ -447,7 +446,7 @@ func (pg *Page) renderUpdateChangelogButton(s *shell.Shell, p design.Palette, _ 
 	})
 }
 
-func (pg *Page) renderUpdateChangelogHighlight(s *shell.Shell, p design.Palette, st updater.UpdateSnapshot) {
+func (pg *Page) renderUpdateChangelogHighlight(s *state.App, p design.Palette, st state.UpdateInfo) {
 	if !pg.ux.updateNotesHighlighted {
 		return
 	}

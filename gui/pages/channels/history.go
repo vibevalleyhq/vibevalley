@@ -8,7 +8,7 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
@@ -39,7 +39,7 @@ func recordChannelVisitLocked(ex *channelComposerExtra, chID string) {
 	ux.recentChannels = next
 }
 
-func (pg *Page) ensureChannelMessagesLoaded(s *shell.Shell, activeID string, activeCh *protocol.Channel, collabSeq int64) {
+func (pg *Page) ensureChannelMessagesLoaded(s *state.App, activeID string, activeCh *protocol.Channel, collabSeq int64) {
 	if s == nil || s.Bridge == nil || activeID == "" || activeCh == nil {
 		return
 	}
@@ -70,7 +70,7 @@ func (pg *Page) ensureChannelMessagesLoaded(s *shell.Shell, activeID string, act
 		before := *activeCh.LastNumber + 1
 		req.Before = &before
 	}
-	shell.CallRPCAsync(s, "channel-msg-list-"+activeID, 5*time.Second, protocol.EndpointChannelMessageList, req, func(fetched []protocol.ChatMessage, err error) {
+	state.CallRPCAsync(s, "channel-msg-list-"+activeID, 5*time.Second, protocol.EndpointChannelMessageList, req, func(fetched []protocol.ChatMessage, err error) {
 		if err != nil {
 			fetched = nil
 		}
@@ -132,7 +132,7 @@ func (pg *Page) ensureChannelMessagesLoaded(s *shell.Shell, activeID string, act
 	})
 }
 
-func (pg *Page) loadEarlierChannelMessages(s *shell.Shell, channelID string, beforeNumber int64) {
+func (pg *Page) loadEarlierChannelMessages(s *state.App, channelID string, beforeNumber int64) {
 	if s == nil || s.Bridge == nil || channelID == "" || beforeNumber <= 1 {
 		return
 	}
@@ -155,7 +155,7 @@ func (pg *Page) loadEarlierChannelMessages(s *shell.Shell, channelID string, bef
 		Before: &before,
 		Limit:  &limit,
 	}
-	shell.CallRPCAsync(s, "channel-msg-earlier-"+channelID, 5*time.Second, protocol.EndpointChannelMessageList, req, func(older []protocol.ChatMessage, err error) {
+	state.CallRPCAsync(s, "channel-msg-earlier-"+channelID, 5*time.Second, protocol.EndpointChannelMessageList, req, func(older []protocol.ChatMessage, err error) {
 		if err != nil {
 			older = nil
 		}
@@ -216,7 +216,7 @@ func mergeChannelMessages(a, b []protocol.ChatMessage) []protocol.ChatMessage {
 }
 
 func (pg *Page) renderChannelLoadEarlierControl(
-	s *shell.Shell,
+	s *state.App,
 	p design.Palette,
 	ex *channelComposerExtra,
 	activeID string,
@@ -328,7 +328,7 @@ func (pg *Page) attachChannelScrollAnchorEffect(ex *channelComposerExtra) {
 }
 
 func (pg *Page) expandEarlierChannelTimeline(
-	s *shell.Shell,
+	s *state.App,
 	ex *channelComposerExtra,
 	list *myui.ListElement[chanTimelineRow, string],
 	rowsMemo *myui.Memo[[]chanTimelineRow],
@@ -452,7 +452,7 @@ func toggleReactionSlice(cur []protocol.Reaction, emoji, selfID string, on bool)
 	return cleaned
 }
 
-func (pg *Page) findChannelMessageLocked(s *shell.Shell, ex *channelComposerExtra, msgID protocol.MessageId) (protocol.ChatMessage, bool) {
+func (pg *Page) findChannelMessageLocked(s *state.App, ex *channelComposerExtra, msgID protocol.MessageId) (protocol.ChatMessage, bool) {
 	for _, list := range ex.channelMessages {
 		for _, m := range list {
 			if m.Id == msgID {
@@ -484,7 +484,7 @@ func rollbackOptimisticMsgLocked(ex *channelComposerExtra, msgID protocol.Messag
 }
 
 // #050: optimistic toggle reaction with automatic rollback + error toast on RPC failure.
-func (pg *Page) toggleMessageReactionOptimistic(s *shell.Shell, msgID protocol.MessageId, emoji string, on bool) error {
+func (pg *Page) toggleMessageReactionOptimistic(s *state.App, msgID protocol.MessageId, emoji string, on bool) error {
 	if s == nil || s.Bridge == nil || msgID == "" || emoji == "" {
 		return nil
 	}
@@ -526,7 +526,7 @@ func (pg *Page) toggleMessageReactionOptimistic(s *shell.Shell, msgID protocol.M
 }
 
 // #051: optimistic pin/unpin with automatic rollback + error toast on failure.
-func (pg *Page) setMessagePinnedOptimistic(s *shell.Shell, msgID protocol.MessageId, pinned bool) error {
+func (pg *Page) setMessagePinnedOptimistic(s *state.App, msgID protocol.MessageId, pinned bool) error {
 	if s == nil || s.Bridge == nil || msgID == "" {
 		return nil
 	}
@@ -588,7 +588,7 @@ func (pg *Page) setMessagePinnedOptimistic(s *shell.Shell, msgID protocol.Messag
 }
 
 // #051: optimistic message edit with automatic rollback + error toast on failure.
-func (pg *Page) updateChannelMessageOptimistic(s *shell.Shell, msgID protocol.MessageId, text string) error {
+func (pg *Page) updateChannelMessageOptimistic(s *state.App, msgID protocol.MessageId, text string) error {
 	trimmed := strings.TrimSpace(text)
 	if s == nil || s.Bridge == nil || msgID == "" || trimmed == "" {
 		return nil
@@ -626,7 +626,7 @@ func (pg *Page) updateChannelMessageOptimistic(s *shell.Shell, msgID protocol.Me
 }
 
 // #051: optimistic immediate delete with automatic rollback + error toast on failure.
-func (pg *Page) deleteChannelMessageOptimistic(s *shell.Shell, msgID protocol.MessageId) error {
+func (pg *Page) deleteChannelMessageOptimistic(s *state.App, msgID protocol.MessageId) error {
 	if s == nil || s.Bridge == nil || msgID == "" {
 		return nil
 	}
@@ -661,7 +661,7 @@ func (pg *Page) deleteChannelMessageOptimistic(s *shell.Shell, msgID protocol.Me
 }
 
 // #061: single-click soft-delete with 5-second Undo Toast; commits RPC when countdown ends.
-func (pg *Page) softDeleteChannelMessage(s *shell.Shell, msg MessageView) {
+func (pg *Page) softDeleteChannelMessage(s *state.App, msg MessageView) {
 	if msg.ID == "" {
 		return
 	}

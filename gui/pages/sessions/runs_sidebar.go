@@ -11,7 +11,8 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	biztrajectory "vibevalley.dev/vibevalley/gui/components/trajectory"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/host/workspace"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
@@ -183,7 +184,7 @@ func (pg *Page) splitOlderSessions(list []protocol.SessionView, showOlder bool) 
 	return recent, len(older)
 }
 
-func (pg *Page) renderRunsSidebar(p design.Palette, s *shell.Shell, snapFn func() sessionsSnapshot) {
+func (pg *Page) renderRunsSidebar(p design.Palette, s *state.App, snapFn func() sessionsSnapshot) {
 	myui.Column().
 		Label("sessions-sidebar").
 		Style(
@@ -324,7 +325,7 @@ func (pg *Page) renderRunsSidebar(p design.Palette, s *shell.Shell, snapFn func(
 		})
 }
 
-func (pg *Page) renderSidebarSessionRow(p design.Palette, s *shell.Shell, sess protocol.SessionView, isSel bool) {
+func (pg *Page) renderSidebarSessionRow(p design.Palette, s *state.App, sess protocol.SessionView, isSel bool) {
 	bg := p.Elevated
 	border := p.Line
 	if isSel {
@@ -417,9 +418,9 @@ func (pg *Page) renderSidebarSessionRow(p design.Palette, s *shell.Shell, sess p
 		})
 }
 
-func (pg *Page) selectSession(s *shell.Shell, sess protocol.SessionView) {
+func (pg *Page) selectSession(s *state.App, sess protocol.SessionView) {
 	pg.setActiveSession(sess)
-	s.RecordSelection(shell.RouteSessions, sess.Id)
+	s.RecordSelection(state.RouteSessions, sess.Id)
 	s.Bump()
 }
 
@@ -431,7 +432,7 @@ func (pg *Page) setActiveSession(sess protocol.SessionView) {
 	if sess.Cwd != nil {
 		newCWD = strings.TrimSpace(*sess.Cwd)
 	}
-	var old *shell.PTYHandle
+	var old *workspace.PTYHandle
 	if pg.SplitTerm != nil && (pg.SplitTermSessionID != sid || (newCWD != "" && newCWD != pg.SplitTermCWD)) {
 		old = pg.SplitTerm
 		pg.SplitTerm = nil

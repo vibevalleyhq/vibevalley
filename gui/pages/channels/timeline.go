@@ -11,12 +11,12 @@ import (
 	"vibevalley.dev/vibevalley/gui/components/chat"
 	"vibevalley.dev/vibevalley/gui/components/rich"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
 
-func (pg *Page) snapshotChannelView(s *shell.Shell) channelViewSnapshot {
+func (pg *Page) snapshotChannelView(s *state.App) channelViewSnapshot {
 	var collab *protocol.CollabSlice
 	if s != nil && s.Bridge != nil {
 		collab = s.Bridge.Collab()
@@ -91,7 +91,7 @@ func (pg *Page) snapshotChannelView(s *shell.Shell) channelViewSnapshot {
 	}
 }
 
-func (pg *Page) snapshotChannelTimeline(s *shell.Shell) TimelineSnapshot {
+func (pg *Page) snapshotChannelTimeline(s *state.App) TimelineSnapshot {
 	var collabSeq int64
 	if s != nil && s.Bridge != nil {
 		if col := s.Bridge.Collab(); col != nil {
@@ -206,7 +206,7 @@ func (pg *Page) snapshotChannelTimeline(s *shell.Shell) TimelineSnapshot {
 	return res
 }
 
-func (pg *Page) renderChannelTimelinePane(s *shell.Shell, p design.Palette) {
+func (pg *Page) renderChannelTimelinePane(s *state.App, p design.Palette) {
 	ex := pg.getExtra()
 	if ex.scrollState == nil {
 		ex.scrollState = myui.NewScrollState()

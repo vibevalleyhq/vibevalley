@@ -11,14 +11,14 @@ import (
 	"strings"
 	"time"
 
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/note"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
 
 // HandleBoardKeyInput processes keyboard navigation & action shortcuts (j/k, h/l, c, Space/Enter, e, s, p, 1..6, ?, Cmd+Z, Esc).
-func (pg *Page) HandleBoardKeyInput(s *shell.Shell, key string) BoardKeyResult {
+func (pg *Page) HandleBoardKeyInput(s *state.App, key string) BoardKeyResult {
 	if s == nil || s.Bridge == nil {
 		return BoardKeyResult{}
 	}
@@ -93,7 +93,7 @@ func (pg *Page) HandleBoardKeyInput(s *shell.Shell, key string) BoardKeyResult {
 }
 
 // ToggleIssueChecklistItem flips the idx-th markdown checkbox in the selected issue's description and persists via issue.update.
-func (pg *Page) ToggleIssueChecklistItem(s *shell.Shell, iss protocol.Issue, idx int) bool {
+func (pg *Page) ToggleIssueChecklistItem(s *state.App, iss protocol.Issue, idx int) bool {
 	if !isSyntheticBodyNoteID(iss.Id, iss.BodyNoteId) {
 		return false
 	}
@@ -116,7 +116,7 @@ func (pg *Page) ToggleIssueChecklistItem(s *shell.Shell, iss protocol.Issue, idx
 }
 
 // DispatchIssueToAgent moves a backlog/todo issue into in_progress with an agent assignment hint.
-func (pg *Page) DispatchIssueToAgent(s *shell.Shell, iss protocol.Issue) {
+func (pg *Page) DispatchIssueToAgent(s *state.App, iss protocol.Issue) {
 	if s == nil || iss.Id == "" {
 		return
 	}
@@ -124,7 +124,7 @@ func (pg *Page) DispatchIssueToAgent(s *shell.Shell, iss protocol.Issue) {
 }
 
 // SelectIssue selects an issue on the Board, populates edit buffers, resets modal scroll, and loads details/comments.
-func (pg *Page) SelectIssue(s *shell.Shell, issID protocol.IssueId) {
+func (pg *Page) SelectIssue(s *state.App, issID protocol.IssueId) {
 	pg.mu.Lock()
 	prevID := pg.SelectedIssueID
 	pg.SelectedIssueID = issID
@@ -132,7 +132,7 @@ func (pg *Page) SelectIssue(s *shell.Shell, issID protocol.IssueId) {
 	if prevID != issID {
 		pg.leaveBody(s)
 	}
-	s.RecordSelection(shell.RouteBoard, string(issID))
+	s.RecordSelection(state.RouteBoard, string(issID))
 	ex := pg.ensureExtra()
 	pg.extraMu.Lock()
 	ux := ensureBoardUXLocked(ex)
@@ -179,29 +179,29 @@ func (pg *Page) SelectIssue(s *shell.Shell, issID protocol.IssueId) {
 }
 
 // MoveIssueStatus dispatches an optimistic issue status transition via Bridge.CallOptimistic.
-func (pg *Page) MoveIssueStatus(s *shell.Shell, issueID protocol.IssueId, to protocol.IssueStatus) {
+func (pg *Page) MoveIssueStatus(s *state.App, issueID protocol.IssueId, to protocol.IssueStatus) {
 	pg.moveIssueOptimistic(s, issueID, "", to, "", true)
 }
 
 // CreateBoardIssue dispatches issue.create to the live server (inheriting RepoFilter if repo is empty).
-func (pg *Page) CreateBoardIssue(s *shell.Shell, title, desc, repo string, prio protocol.Priority) error {
+func (pg *Page) CreateBoardIssue(s *state.App, title, desc, repo string, prio protocol.Priority) error {
 	return pg.CreateBoardIssueWithContext(s, title, desc, repo, "", prio)
 }
 
 // CreateBoardIssueWithContext creates an issue inheriting active RepoFilter and lane status (#091).
-func (pg *Page) CreateBoardIssueWithContext(s *shell.Shell, title, desc, repo string, status protocol.IssueStatus, prio protocol.Priority) error {
+func (pg *Page) CreateBoardIssueWithContext(s *state.App, title, desc, repo string, status protocol.IssueStatus, prio protocol.Priority) error {
 	return pg.CreateRichBoardIssue(s, RichIssueDraft{Title: title, Description: desc, Repo: repo, Status: status, Priority: prio})
 }
 
 // DeleteBoardIssue dispatches issue.delete with Undo toast and clears drawer selection on success.
-func (pg *Page) DeleteBoardIssue(s *shell.Shell, id protocol.IssueId) error {
+func (pg *Page) DeleteBoardIssue(s *state.App, id protocol.IssueId) error {
 	return pg.deleteBoardIssueWithUndo(s, id)
 }
 
 type pendingComment struct{ text, key string }
 
 // CommentOnBoardIssue dispatches issue.comment.create for the selected issue.
-func (pg *Page) CommentOnBoardIssue(s *shell.Shell, id protocol.IssueId, text string) error {
+func (pg *Page) CommentOnBoardIssue(s *state.App, id protocol.IssueId, text string) error {
 	if s == nil || s.Bridge == nil || id == "" {
 		return nil
 	}
@@ -244,7 +244,7 @@ func (pg *Page) CommentOnBoardIssue(s *shell.Shell, id protocol.IssueId, text st
 }
 
 // AppendIssueContext adds a clarification without replacing the original description.
-func (pg *Page) AppendIssueContext(s *shell.Shell, iss protocol.Issue, words string) error {
+func (pg *Page) AppendIssueContext(s *state.App, iss protocol.Issue, words string) error {
 	words = strings.TrimSpace(words)
 	if words == "" {
 		return nil
@@ -275,14 +275,14 @@ func (pg *Page) AppendIssueContext(s *shell.Shell, iss protocol.Issue, words str
 }
 
 // AttachIssueFile uploads an attachment via attachment.create and appends it to the issue via issue.update.
-func (pg *Page) AttachIssueFile(s *shell.Shell, id protocol.IssueId, name, mimeType string, data []byte) error {
+func (pg *Page) AttachIssueFile(s *state.App, id protocol.IssueId, name, mimeType string, data []byte) error {
 	if s == nil || s.Bridge == nil || id == "" {
 		return nil
 	}
 	type uploadResp struct {
 		Id string `json:"id"`
 	}
-	uploaded, err := shell.CallRPC[uploadResp](context.Background(), s, protocol.EndpointAttachmentCreate, protocol.AttachmentUpload{
+	uploaded, err := state.CallRPC[uploadResp](context.Background(), s, protocol.EndpointAttachmentCreate, protocol.AttachmentUpload{
 		Name: name,
 		Type: mimeType,
 		Data: base64.StdEncoding.EncodeToString(data),
@@ -325,7 +325,7 @@ func (pg *Page) AttachIssueFile(s *shell.Shell, id protocol.IssueId, name, mimeT
 	return nil
 }
 
-func (pg *Page) attachPickedIssueFiles(s *shell.Shell, issID protocol.IssueId, paths []string) {
+func (pg *Page) attachPickedIssueFiles(s *state.App, issID protocol.IssueId, paths []string) {
 	for _, fp := range paths {
 		raw, err := os.ReadFile(fp)
 		if err != nil {
@@ -339,7 +339,7 @@ func (pg *Page) attachPickedIssueFiles(s *shell.Shell, issID protocol.IssueId, p
 	}
 }
 
-func (pg *Page) triggerNewIssue(s *shell.Shell) {
+func (pg *Page) triggerNewIssue(s *state.App) {
 	if s == nil {
 		return
 	}
@@ -347,7 +347,7 @@ func (pg *Page) triggerNewIssue(s *shell.Shell) {
 }
 
 // TriggerNewIssueInLane opens the create bar inheriting current RepoFilter and target lane Status (#091).
-func (pg *Page) TriggerNewIssueInLane(s *shell.Shell, status protocol.IssueStatus) {
+func (pg *Page) TriggerNewIssueInLane(s *state.App, status protocol.IssueStatus) {
 	if s == nil {
 		return
 	}
@@ -391,7 +391,7 @@ func (pg *Page) currentCreateStatus() protocol.IssueStatus {
 }
 
 // SplitBoardIssue parses newline-separated task titles and creates linked child sub-issues via issue.create.
-func (pg *Page) SplitBoardIssue(s *shell.Shell, parentID protocol.IssueId, rawTasks string) error {
+func (pg *Page) SplitBoardIssue(s *state.App, parentID protocol.IssueId, rawTasks string) error {
 	if s == nil || s.Bridge == nil || parentID == "" {
 		return nil
 	}
@@ -450,7 +450,7 @@ func (pg *Page) SplitBoardIssue(s *shell.Shell, parentID protocol.IssueId, rawTa
 }
 
 // OpenOrCreateIssueBodyNote opens the issue's linked BodyNote doc or creates and links a new Doc note.
-func (pg *Page) OpenOrCreateIssueBodyNote(s *shell.Shell, iss protocol.Issue) error {
+func (pg *Page) OpenOrCreateIssueBodyNote(s *state.App, iss protocol.Issue) error {
 	if s == nil || iss.Id == "" {
 		return nil
 	}
@@ -470,7 +470,7 @@ func (pg *Page) OpenOrCreateIssueBodyNote(s *shell.Shell, iss protocol.Issue) er
 		if d := strings.TrimSpace(iss.Description); d != "" {
 			req.Markdown = &d
 		}
-		created, err := shell.CallRPC[protocol.Note](context.Background(), s, protocol.EndpointNoteCreate, req)
+		created, err := state.CallRPC[protocol.Note](context.Background(), s, protocol.EndpointNoteCreate, req)
 		if err != nil {
 			pg.extraMu.Lock()
 			ex.statusNotice = locales.BoardUpdateFailed() + err.Error()
@@ -483,7 +483,7 @@ func (pg *Page) OpenOrCreateIssueBodyNote(s *shell.Shell, iss protocol.Issue) er
 		}
 	}
 	if targetID != "" {
-		s.OpenTarget(shell.RouteNotes, targetID)
+		s.OpenTarget(state.RouteNotes, targetID)
 	}
 	return nil
 }

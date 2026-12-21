@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	"vibevalley.dev/vibevalley/gui/components/chat"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
@@ -114,7 +114,7 @@ func (pg *Page) readComposerAttachmentsForKeyLocked(targetKey SessionUIKey) (ids
 }
 
 func (pg *Page) runTurnEffects(
-	s *shell.Shell,
+	s *state.App,
 	repo *RepoEntry,
 	sessionID string,
 	targetKey SessionUIKey,
@@ -184,7 +184,7 @@ func (pg *Page) runTurnEffects(
 }
 
 func (pg *Page) execSendPromptRPC(
-	s *shell.Shell,
+	s *state.App,
 	repo *RepoEntry,
 	targetSID string,
 	targetKey SessionUIKey,
@@ -282,7 +282,7 @@ func (pg *Page) execSendPromptRPC(
 	pg.bump(s)
 }
 
-func (pg *Page) execStopSessionRPC(s *shell.Shell, sessionID string) {
+func (pg *Page) execStopSessionRPC(s *state.App, sessionID string) {
 	if sessionID == "" {
 		return
 	}

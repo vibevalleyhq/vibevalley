@@ -17,9 +17,9 @@ func stories07AgenticGallery() []StorySpec {
 	return []StorySpec{
 		{
 			ID: "file-edit-card", Title: "File Edit Card", Group: GroupAgentic, Ring: 2,
-			GoPath:  "gui/components/chat.FileEditCard",
-			Status:  StatusReady,
-			Summary: "Proposed diff preview card with +/- counters, line gutter, and Accept / Reject / Open actions.",
+			GoPath:   "gui/components/chat.FileEditCard",
+			Status:   StatusReady,
+			Summary:  "Proposed diff preview card with +/- counters, line gutter, and Accept / Reject / Open actions.",
 			Keywords: []string{"文件修改", "diff", "file", "edit", "patch", "review"},
 			Knobs: func(k *Knobs) {
 				k.Enum("status", "Review Status", "pending", "pending", "accepted", "rejected")
@@ -47,9 +47,9 @@ func stories07AgenticGallery() []StorySpec {
 		},
 		{
 			ID: "stack-trace-card", Title: "Stack Trace Card", Group: GroupAgentic, Ring: 2,
-			GoPath:  "gui/components/chat.StackTraceCard",
-			Status:  StatusReady,
-			Summary: "Structured panic/error stack trace card with clickable app frames and dimmed runtime frames.",
+			GoPath:   "gui/components/chat.StackTraceCard",
+			Status:   StatusReady,
+			Summary:  "Structured panic/error stack trace card with clickable app frames and dimmed runtime frames.",
 			Keywords: []string{"堆栈", "报错", "stack", "trace", "panic", "error"},
 			Render: func(p design.Palette, _ *Knobs, d Dataset) {
 				chat.StackTraceCard(chat.StackTraceCardProps{
@@ -66,9 +66,9 @@ func stories07AgenticGallery() []StorySpec {
 		},
 		{
 			ID: "commit-card", Title: "Commit Card", Group: GroupAgentic, Ring: 2,
-			GoPath:  "gui/components/chat.CommitCard",
-			Status:  StatusReady,
-			Summary: "Git commit summary card showing short SHA, subject, author metadata, and +/- diff statistics.",
+			GoPath:   "gui/components/chat.CommitCard",
+			Status:   StatusReady,
+			Summary:  "Git commit summary card showing short SHA, subject, author metadata, and +/- diff statistics.",
 			Keywords: []string{"提交", "git", "commit", "sha", "diff"},
 			Render: func(p design.Palette, _ *Knobs, d Dataset) {
 				chat.CommitCard(chat.CommitCardProps{
@@ -88,9 +88,9 @@ func stories07AgenticGallery() []StorySpec {
 		},
 		{
 			ID: "inline-citation", Title: "Inline Citation", Group: GroupAgentic, Ring: 2,
-			GoPath:  "gui/components/chat.InlineCitation",
-			Status:  StatusReady,
-			Summary: "Compact numbered citation chip with interactive hover/click source preview card.",
+			GoPath:   "gui/components/chat.InlineCitation",
+			Status:   StatusReady,
+			Summary:  "Compact numbered citation chip with interactive hover/click source preview card.",
 			Keywords: []string{"引用", "脚注", "inline", "citation", "source"},
 			Render: func(p design.Palette, _ *Knobs, d Dataset) {
 				open := myui.NewSignal(false)
@@ -112,9 +112,9 @@ func stories07AgenticGallery() []StorySpec {
 		},
 		{
 			ID: "branch-and-feedback-bar", Title: "Branch Picker & Feedback Bar", Group: GroupAgentic, Ring: 2,
-			GoPath:  "gui/components/chat.BranchPicker",
-			Status:  StatusReady,
-			Summary: "Response branch pager (1 / 3) paired with message feedback controls (thumbs up/down, copy, retry).",
+			GoPath:   "gui/components/chat.BranchPicker",
+			Status:   StatusReady,
+			Summary:  "Response branch pager (1 / 3) paired with message feedback controls (thumbs up/down, copy, retry).",
 			Keywords: []string{"分支", "反馈", "branch", "picker", "feedback", "thumbs"},
 			Render: func(p design.Palette, _ *Knobs, _ Dataset) {
 				idx := myui.NewSignal(2)
@@ -140,9 +140,9 @@ func stories07AgenticGallery() []StorySpec {
 		},
 		{
 			ID: "voice-conversation-bar", Title: "Voice Conversation Bar", Group: GroupAgentic, Ring: 2,
-			GoPath:  "gui/components/chat.VoiceConversationBar",
-			Status:  StatusReady,
-			Summary: "Live voice call strip with animated orb/waveform, streaming transcript caption, and mute/end controls.",
+			GoPath:   "gui/components/chat.VoiceConversationBar",
+			Status:   StatusReady,
+			Summary:  "Live voice call strip with animated orb/waveform, streaming transcript caption, and mute/end controls.",
 			Keywords: []string{"语音", "通话", "voice", "conversation", "bar", "waveform"},
 			Knobs: func(k *Knobs) {
 				k.Enum("state", "Voice State", "listening", "idle", "listening", "thinking", "speaking")
@@ -164,9 +164,9 @@ func stories07AgenticGallery() []StorySpec {
 		},
 		{
 			ID: "floating-pill-and-nav-row", Title: "Floating Pill & Nav Row", Group: GroupNavigation, Ring: 0,
-			GoPath:  "gui/design.FloatingPill",
-			Status:  StatusReady,
-			Summary: "Elevated floating toolbar pill container and sidebar navigation row with active highlight and count badge.",
+			GoPath:   "gui/design.FloatingPill",
+			Status:   StatusReady,
+			Summary:  "Elevated floating toolbar pill container and sidebar navigation row with active highlight and count badge.",
 			Keywords: []string{"浮动条", "导航行", "floating", "pill", "nav", "row"},
 			Render: func(p design.Palette, _ *Knobs, d Dataset) {
 				active := myui.NewSignal("inbox")
@@ -197,9 +197,9 @@ func stories07AgenticGallery() []StorySpec {
 		},
 		{
 			ID: "board-triage-and-reopen", Title: "Board Triage, Look Menu & Reopen Banner", Group: GroupAgentic, Ring: 2,
-			GoPath:  "gui/components/board.ReopenBanner",
-			Status:  StatusReady,
-			Summary: "Board workflow controls: closed-issue ReopenBanner, backlog TodoTriageActions, and BoardLookMenu display popover.",
+			GoPath:   "gui/components/board.ReopenBanner",
+			Status:   StatusReady,
+			Summary:  "Board workflow controls: closed-issue ReopenBanner, backlog TodoTriageActions, and BoardLookMenu display popover.",
 			Keywords: []string{"看板", "重开", "筛选", "board", "reopen", "triage", "look", "display"},
 			Render: func(p design.Palette, _ *Knobs, d Dataset) {
 				look := myui.NewSignalFunc(board.DefaultBoardLook(), func(_, _ board.BoardLook) bool { return false })

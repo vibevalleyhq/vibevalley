@@ -9,7 +9,7 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	bizboard "vibevalley.dev/vibevalley/gui/components/board"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
@@ -89,7 +89,7 @@ type boardIssueGroup struct {
 	Issues []protocol.Issue
 }
 
-func groupBoardIssues(s *shell.Shell, issues []protocol.Issue, groupBy string) []boardIssueGroup {
+func groupBoardIssues(s *state.App, issues []protocol.Issue, groupBy string) []boardIssueGroup {
 	switch groupBy {
 	case "priority":
 		order := []protocol.Priority{protocol.PriorityUrgent, protocol.PriorityHigh, protocol.PriorityMedium, protocol.PriorityLow}
@@ -168,7 +168,7 @@ func groupBoardIssues(s *shell.Shell, issues []protocol.Issue, groupBy string) [
 }
 
 func (pg *Page) renderBoardCalendarGrid(
-	s *shell.Shell,
+	s *state.App,
 	p design.Palette,
 	ex *boardExtraState,
 	board *protocol.BoardSlice,
@@ -250,7 +250,7 @@ func (pg *Page) renderBoardCalendarGrid(
 	})
 }
 
-func (pg *Page) shiftCalendarMonth(s *shell.Shell, delta int) {
+func (pg *Page) shiftCalendarMonth(s *state.App, delta int) {
 	ex := pg.ensureExtra()
 	pg.extraMu.Lock()
 	e := ensureBoardExtLocked(ex)
@@ -266,7 +266,7 @@ func (pg *Page) shiftCalendarMonth(s *shell.Shell, delta int) {
 	ex.bumpChrome(s)
 }
 
-func (pg *Page) renderBoardGuardModals(s *shell.Shell, p design.Palette, ex *boardExtraState) {
+func (pg *Page) renderBoardGuardModals(s *state.App, p design.Palette, ex *boardExtraState) {
 	myui.Dynamic(func() {
 		_ = ex.chromeRev.Get()
 		pg.extraMu.Lock()

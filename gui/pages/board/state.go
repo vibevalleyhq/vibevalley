@@ -6,6 +6,7 @@ package board
 import (
 	"context"
 	"fmt"
+	"net/url"
 	"slices"
 	"strings"
 	"sync"
@@ -15,7 +16,7 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	bizboard "vibevalley.dev/vibevalley/gui/components/board"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
@@ -56,14 +57,14 @@ var boardColumns = []boardStatusColumn{
 	{Status: protocol.IssueStatusCanceled, EnLabel: "Canceled", TitleFn: locales.SharedStatusCanceled, Tone: design.TagToneBad},
 }
 
-func boardColumnTitle(_ *shell.Shell, col boardStatusColumn) string {
+func boardColumnTitle(_ *state.App, col boardStatusColumn) string {
 	if col.TitleFn != nil {
 		return col.TitleFn()
 	}
 	return string(col.Status)
 }
 
-func issueStatusLabel(s *shell.Shell, st protocol.IssueStatus) string {
+func issueStatusLabel(s *state.App, st protocol.IssueStatus) string {
 	for _, c := range boardColumns {
 		if c.Status == st {
 			return boardColumnTitle(s, c)
@@ -188,26 +189,20 @@ type Page struct {
 	extra     *boardExtraState
 
 	// Cross-page callbacks wired by Workbench.
-	OnOpenProject          func(*shell.Shell)
-	OnStartIssueInProjects func(s *shell.Shell, iss protocol.Issue)
-	OnOpenSession          func(s *shell.Shell, sessionID string)
-	OnOpenMarkdownLink     func(s *shell.Shell, url string)
+	OnOpenProject      func(*state.App)
+	OnOpenMarkdownLink func(s *state.App, url string)
 }
 
-func (pg *Page) openSession(s *shell.Shell, sessionID string) {
+func (pg *Page) openSession(s *state.App, sessionID string) {
 	sid := strings.TrimSpace(sessionID)
 	if sid == "" || s == nil {
 		return
 	}
-	if pg != nil && pg.OnOpenSession != nil {
-		pg.OnOpenSession(s, sid)
-		return
-	}
-	s.OpenTarget(shell.RouteSessions, sid)
+	s.NavigateFrom("/projects?session=" + url.QueryEscape(sid))
 }
 
 // ActiveSessionIDForIssue returns the active working session ID for an issue when one exists.
-func (pg *Page) ActiveSessionIDForIssue(s *shell.Shell, issueID protocol.IssueId) string {
+func (pg *Page) ActiveSessionIDForIssue(s *state.App, issueID protocol.IssueId) string {
 	if pg == nil || s == nil || issueID == "" {
 		return ""
 	}
@@ -472,26 +467,26 @@ func bumpSignal(sig *myui.Signal[uint64]) {
 	}
 }
 
-func (ex *boardExtraState) bumpChrome(s *shell.Shell) {
+func (ex *boardExtraState) bumpChrome(s *state.App) {
 	s.BumpLocal(ex.chromeRev)
 }
 
-func (ex *boardExtraState) bumpModal(s *shell.Shell) {
+func (ex *boardExtraState) bumpModal(s *state.App) {
 	s.BumpLocal(ex.modalRev, ex.modalMetaRev)
 }
 
-func (ex *boardExtraState) bumpModalMeta(s *shell.Shell) {
+func (ex *boardExtraState) bumpModalMeta(s *state.App) {
 	s.BumpLocal(ex.modalMetaRev)
 }
 
-func (ex *boardExtraState) bumpAll(s *shell.Shell) {
+func (ex *boardExtraState) bumpAll(s *state.App) {
 	s.BumpLocal(ex.chromeRev, ex.modalRev, ex.modalMetaRev)
 }
 
-func uxText(s *shell.Shell, zh, en string) string { return s.Text(zh, en) }
+func uxText(s *state.App, zh, en string) string { return s.Text(zh, en) }
 
 // BuildStartInProjectsPrompt formats the prefilled prompt passed to Projects when starting an issue.
-func BuildStartInProjectsPrompt(s *shell.Shell, iss protocol.Issue) string {
+func BuildStartInProjectsPrompt(s *state.App, iss protocol.Issue) string {
 	repoName := ""
 	if iss.Repo != nil {
 		repoName = strings.TrimSpace(*iss.Repo)
@@ -522,7 +517,7 @@ func filterOutTriage(items []protocol.BacklogTriageSuggestion, id string) []prot
 	return out
 }
 
-func issueLiveStatusChip(_ *shell.Shell, iss protocol.Issue, p design.Palette) (string, style.Color, style.Color, style.Color) {
+func issueLiveStatusChip(_ *state.App, iss protocol.Issue, p design.Palette) (string, style.Color, style.Color, style.Color) {
 	switch iss.Stage.State {
 	case protocol.IssueStageKindWorking:
 		return locales.CommonWorking(), p.InfoSoft, p.Water.Alpha(0.24), p.InfoInk

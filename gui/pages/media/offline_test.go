@@ -5,8 +5,7 @@ import (
 	"testing"
 
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
@@ -16,11 +15,10 @@ func TestEmptyMediaConnectionChanges(t *testing.T) {
 	b := bridge.NewBridge(nil)
 	defer b.Close()
 	b.SetStatus(bridge.ConnReady, "")
-	sh := shell.NewShell(b, platform.NewHost(), false)
+	sh := state.NewApp(b, false)
 	defer sh.Close()
 	pg := New()
-	sh.ReactiveMainView = true
-	sh.RenderMainView = pg.Render
+	sh.RenderView = pg.Render
 	sh.Navigate("/media")
 	tt := myui.NewTester(sh.View, 1100, 720)
 	defer tt.Close()
@@ -37,7 +35,7 @@ func TestEmptyMediaConnectionChanges(t *testing.T) {
 		}
 	}
 	check(false)
-	sh.ConnSig.Set(bridge.ConnReconnecting)
+	sh.Store.ConnStatus.Set(bridge.ConnReconnecting)
 	tt.Frame()
 	check(true)
 	b.SetStatus(bridge.ConnFailed, "offline")
@@ -68,13 +66,13 @@ func TestCachedMediaConnectionChanges(t *testing.T) {
 		Kind: protocol.MediaImageJobKindImage, Id: "image", Prompt: "Landscape", Attachment: &protocol.Attachment{Id: "image-file", Name: "landscape.png"}, Phase: protocol.MediaPhaseReady,
 	})}
 	b.ApplyBundle(protocol.SliceMaskOps, protocol.SliceBundle{Ops: protocol.OpsSlice{Seq: 1, Media: &jobs}})
-	sh := shell.NewShell(b, platform.NewHost(), false)
+	sh := state.NewApp(b, false)
 	defer sh.Close()
 	pg := New()
 	tt := myui.NewTester(func() { pg.Render(sh) }, 1100, 720)
 	defer tt.Close()
 	tt.Frame()
-	sh.ConnSig.Set(bridge.ConnReconnecting)
+	sh.Store.ConnStatus.Set(bridge.ConnReconnecting)
 	tt.Frame()
 	if !tt.HasText(locales.ContentMediaOffline()) || !tt.HasText("Landscape") || tt.HasText(locales.MediaLocalFile()) || tt.HasText(locales.MediaRemoveTitle()) {
 		t.Fatalf("cached media should be read-only: %v", tt.Texts())
@@ -84,7 +82,7 @@ func TestCachedMediaConnectionChanges(t *testing.T) {
 	if _, ok := tt.Find("media-inspector"); ok || strings.Count(strings.Join(tt.Texts(), "\n"), locales.ContentMediaOffline()) != 1 {
 		t.Fatalf("unexpected filtered offline state: %v", tt.Texts())
 	}
-	sh.ConnSig.Set(bridge.ConnReady)
+	sh.Store.ConnStatus.Set(bridge.ConnReady)
 	tt.Frame()
 	if !tt.HasText(locales.MediaNoMediaJobsMatch()) || tt.HasText(locales.ContentMediaOffline()) {
 		t.Fatalf("lost filter on reconnect: %v", tt.Texts())

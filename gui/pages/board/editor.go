@@ -8,7 +8,7 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/components/blockeditor"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/note"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
@@ -51,7 +51,7 @@ func (pg *Page) focusBody(ex *boardExtraState, id protocol.NoteId, bid, text str
 	ext.bodyEditDraft.Set(text)
 }
 
-func (pg *Page) editBodyResult(s *shell.Shell, ex *boardExtraState, id protocol.NoteId, blocks []protocol.DocBlock, bid string, caret int) {
+func (pg *Page) editBodyResult(s *state.App, ex *boardExtraState, id protocol.NoteId, blocks []protocol.DocBlock, bid string, caret int) {
 	var text string
 	if b := note.FindBlock(blocks, bid); b != nil {
 		var ok bool
@@ -71,7 +71,7 @@ func bodyWithText(blocks []protocol.DocBlock, bid, text string) []protocol.DocBl
 
 // Read the latest tree when committing. A split, property change or autosave may
 // have advanced the revision since this editor was mounted.
-func (pg *Page) flushBody(s *shell.Shell, ex *boardExtraState, done bool) {
+func (pg *Page) flushBody(s *state.App, ex *boardExtraState, done bool) {
 	pg.extraMu.Lock()
 	ext := ensureBoardExtLocked(ex)
 	ext.stopSave()
@@ -97,7 +97,7 @@ func (pg *Page) flushBody(s *shell.Shell, ex *boardExtraState, done bool) {
 	}
 }
 
-func (pg *Page) leaveBody(s *shell.Shell) {
+func (pg *Page) leaveBody(s *state.App) {
 	ex := pg.ensureExtra()
 	pg.flushBody(s, ex, true)
 	pg.extraMu.Lock()
@@ -130,7 +130,7 @@ func (pg *Page) leaveBody(s *shell.Shell) {
 	pg.extraMu.Unlock()
 }
 
-func (pg *Page) bindBodyEditor(s *shell.Shell, ex *boardExtraState, id protocol.NoteId, ctx *blockeditor.DocContext) {
+func (pg *Page) bindBodyEditor(s *state.App, ex *boardExtraState, id protocol.NoteId, ctx *blockeditor.DocContext) {
 	pg.extraMu.Lock()
 	ext := ensureBoardExtLocked(ex)
 	pg.extraMu.Unlock()
@@ -313,7 +313,7 @@ func freshIDs(blocks []protocol.DocBlock) {
 	}
 }
 
-func (pg *Page) renderBodyCommands(s *shell.Shell, p design.Palette, ex *boardExtraState, c *bodyCommand) {
+func (pg *Page) renderBodyCommands(s *state.App, p design.Palette, ex *boardExtraState, c *bodyCommand) {
 	var items []blockeditor.SlashCommand
 	for _, cmd := range blockeditor.DefaultSlashCommands() {
 		if cmd.IsAI {

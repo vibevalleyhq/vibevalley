@@ -4,7 +4,7 @@ import (
 	"fmt"
 
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 )
 
 func (pg *Page) initDomainSignals() {
@@ -86,7 +86,7 @@ func (pg *Page) syncAtomicSignals() {
 	pg.applyAtomicSignals(activeSelKey, menuOpenID, sidebarVis, rightOpen, rightTab)
 }
 
-func (pg *Page) bumpDomains(s *shell.Shell, mask DomainMask) {
+func (pg *Page) bumpDomains(s *state.App, mask DomainMask) {
 	pg.syncAtomicSignals()
 	pg.syncComposerMenuSignals(s)
 	if pg.domains != nil {
@@ -95,9 +95,9 @@ func (pg *Page) bumpDomains(s *shell.Shell, mask DomainMask) {
 	s.BumpLocal(pg.rev)
 }
 
-func (pg *Page) wakeDomainsFromBackground(s *shell.Shell, mask DomainMask) {
-	if s != nil && s.Host != nil && s.Host.MainWindow() != nil {
-		s.Host.Update(func() {
+func (pg *Page) wakeDomainsFromBackground(s *state.App, mask DomainMask) {
+	if s.HasLiveWindow() {
+		s.UpdateOnMain(func() {
 			pg.bumpDomains(s, mask)
 		})
 	}

@@ -6,13 +6,12 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/desktop"
 	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
 
-func newTestWorkbench(t *testing.T) (*shell.Shell, *desktop.Workbench, *myui.Tester) {
+func newTestWorkbench(t *testing.T) (*desktop.Shell, *desktop.Workbench, *myui.Tester) {
 	t.Helper()
 	b := bridge.NewBridge(nil)
 	b.SetStatus(bridge.ConnReady, "")
@@ -54,7 +53,7 @@ func newTestWorkbench(t *testing.T) (*shell.Shell, *desktop.Workbench, *myui.Tes
 			},
 		},
 	})
-	sh := shell.NewShell(b, platform.NewHost(), true)
+	sh := desktop.NewShell(b, platform.NewHost(), true)
 	sh.DebugEnabled = true
 	wb := desktop.NewWorkbench()
 	wb.Bind(sh)
@@ -66,7 +65,7 @@ func TestSessionsFarmSettingsDevToolsAndSplitPane(t *testing.T) {
 	sh, _, tester := newTestWorkbench(t)
 
 	// 1. Sessions: Trajectory -> Terminal -> Files -> Diff Review + Split Pane
-	sh.Navigate(string(shell.RouteSessions))
+	sh.Navigate(string(desktop.RouteSessions))
 	tester.Frame()
 	for _, tabBtn := range []string{"Terminal", "Files", "Diff Review", "Trajectory"} {
 		if err := tester.Click(tabBtn); err != nil {
@@ -85,7 +84,7 @@ func TestSessionsFarmSettingsDevToolsAndSplitPane(t *testing.T) {
 	sh.Bump()
 
 	// 2. Pixelcore Jiangnan Farm with deterministic VDP diorama clock
-	sh.Navigate(string(shell.RouteFarm))
+	sh.Navigate(string(desktop.RouteFarm))
 	clock := int64(12000)
 	sh.DioramaClockMS = &clock
 	sh.Bump()
@@ -99,7 +98,7 @@ func TestSessionsFarmSettingsDevToolsAndSplitPane(t *testing.T) {
 	tester.Frame()
 
 	// 3. Settings: General, Providers, Remote Pairing, Updates
-	sh.Navigate(string(shell.RouteSettings))
+	sh.Navigate(string(desktop.RouteSettings))
 	tester.Frame()
 	for _, tabBtn := range []string{"Providers (13)", "Remote Pairing", "Updates", "General"} {
 		if err := tester.Click(tabBtn); err != nil {
@@ -118,7 +117,7 @@ func TestSessionsFarmSettingsDevToolsAndSplitPane(t *testing.T) {
 	}
 
 	// 4. DevTools: all 5 inspector tabs
-	sh.Navigate(string(shell.RouteDevTools))
+	sh.Navigate(string(desktop.RouteDev))
 	tester.Frame()
 	for _, tabBtn := range []string{"LayerStack", "LayoutCache", "VDP Gates", "Optimistic Queue", "6 Slices"} {
 		if err := tester.Click(tabBtn); err != nil {

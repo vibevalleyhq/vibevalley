@@ -7,19 +7,19 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/locales"
 )
 
 // Until explicitly appended the source is only a preview, never a turn or a draft.
 type draftTransfer struct{ text, repo string }
 
-func (pg *Page) PreviewDraft(s *shell.Shell, prompt, repo string) {
+func (pg *Page) PreviewDraft(s *state.App, prompt, repo string) {
 	if strings.TrimSpace(prompt) == "" {
 		return
 	}
 	pg.transfer.Set(draftTransfer{prompt, strings.TrimSpace(repo)})
-	s.NavigateFrom(string(shell.RouteProjects))
+	s.NavigateFrom(string(state.RouteProjects))
 }
 
 func (pg *Page) appendDraft(text string) {
@@ -30,9 +30,9 @@ func (pg *Page) appendDraft(text string) {
 	pg.focusComposerInput()
 }
 
-func (pg *Page) renderTransfer(p design.Palette, s *shell.Shell) {
+func (pg *Page) renderTransfer(p design.Palette, s *state.App) {
 	myui.OnCleanup(func() {
-		if s.Route != shell.RouteProjects {
+		if s.Route != state.RouteProjects {
 			pg.transfer.Set(draftTransfer{})
 		}
 	})
@@ -58,7 +58,7 @@ func (pg *Page) renderTransfer(p design.Palette, s *shell.Shell) {
 					_ = pg.domains.NavRev.Get()
 					_ = pg.domains.ActiveSession.Get()
 				}
-				shell.TrackSeqSig(s.BoardSeq)
+				state.TrackSeqSig(s.Store.BoardSeq)
 				pg.mu.Lock()
 				var options []design.SelectOption
 				match := ""

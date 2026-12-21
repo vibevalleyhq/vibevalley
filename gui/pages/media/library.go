@@ -7,7 +7,7 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
@@ -52,12 +52,12 @@ func includeLibrary(jobs []jobViewRow, items []protocol.LibraryItem) []jobViewRo
 	return jobs
 }
 
-func (pg *Page) loadLibrary(s *shell.Shell) {
+func (pg *Page) loadLibrary(s *state.App) {
 	pg.mu.Lock()
 	pg.libraryRequest++
 	id := pg.libraryRequest
 	pg.mu.Unlock()
-	shell.CallRPCAsync(s, "media-library-list", 10*time.Second, protocol.EndpointLibraryItemList, protocol.LibraryListRequest{}, func(items []protocol.LibraryItem, err error) {
+	state.CallRPCAsync(s, "media-library-list", 10*time.Second, protocol.EndpointLibraryItemList, protocol.LibraryListRequest{}, func(items []protocol.LibraryItem, err error) {
 		pg.mu.Lock()
 		if id != pg.libraryRequest {
 			pg.mu.Unlock()
@@ -72,14 +72,14 @@ func (pg *Page) loadLibrary(s *shell.Shell) {
 	})
 }
 
-func (pg *Page) finish(s *shell.Shell, err error, msg string) {
+func (pg *Page) finish(s *state.App, err error, msg string) {
 	if err != nil && err != errMediaSetup {
 		msg = locales.MediaActionFailed()
 	}
 	pg.setActionStatus(s, err != nil, msg)
 }
 
-func (pg *Page) setActionStatus(s *shell.Shell, failed bool, msg string) {
+func (pg *Page) setActionStatus(s *state.App, failed bool, msg string) {
 	pg.busy.Set(false)
 	pg.mu.Lock()
 	pg.failed = failed
@@ -88,7 +88,7 @@ func (pg *Page) setActionStatus(s *shell.Shell, failed bool, msg string) {
 	pg.bump(s)
 }
 
-func (pg *Page) callOp(s *shell.Shell, op string, payload any, msg string) {
+func (pg *Page) callOp(s *state.App, op string, payload any, msg string) {
 	if pg.busy.Peek() || s.Disconnected() {
 		return
 	}
@@ -96,12 +96,12 @@ func (pg *Page) callOp(s *shell.Shell, op string, payload any, msg string) {
 	s.RunRPCAsync("media-action", 30*time.Second, op, payload, func(_ bridge.CallReply, err error) { pg.finish(s, err, msg) })
 }
 
-func (pg *Page) restoreItem(s *shell.Shell, a protocol.Attachment) {
+func (pg *Page) restoreItem(s *state.App, a protocol.Attachment) {
 	if pg.busy.Peek() || s.Disconnected() {
 		return
 	}
 	pg.busy.Set(true)
-	shell.CallRPCAsync(s, "library-restore", 10*time.Second, protocol.EndpointLibraryItemAdd, protocol.LibraryAddRequest{Attachment: &a.Id}, func(_ protocol.LibraryItem, err error) {
+	state.CallRPCAsync(s, "library-restore", 10*time.Second, protocol.EndpointLibraryItemAdd, protocol.LibraryAddRequest{Attachment: &a.Id}, func(_ protocol.LibraryItem, err error) {
 		if err == nil {
 			pg.mu.Lock()
 			pg.removed = nil
@@ -112,7 +112,7 @@ func (pg *Page) restoreItem(s *shell.Shell, a protocol.Attachment) {
 	})
 }
 
-func (pg *Page) renderRemove(s *shell.Shell, p design.Palette, a protocol.Attachment) {
+func (pg *Page) renderRemove(s *state.App, p design.Palette, a protocol.Attachment) {
 	open := myui.NewSignal(false)
 	design.Dialog(open, design.DialogOptions{
 		ID: "media-remove", Title: locales.MediaRemoveTitle(), CloseLabel: locales.CommonClose(),
@@ -143,7 +143,7 @@ func (pg *Page) renderRemove(s *shell.Shell, p design.Palette, a protocol.Attach
 	design.ActionButton(locales.MediaRemoveTitle(), design.ButtonGhost, p).Disabled(pg.busy).OnClick(func() { open.Set(true) })
 }
 
-func (pg *Page) renderJobActions(s *shell.Shell, p design.Palette, j jobViewRow) {
+func (pg *Page) renderJobActions(s *state.App, p design.Palette, j jobViewRow) {
 	if j.CanRetryDownload {
 		design.Text(locales.MediaDownloadUnavailable(), design.RoleBody, p)
 		design.ActionButton(locales.MediaTryDownload(), design.ButtonPrimary, p).Disabled(pg.busy).OnClick(func() {
@@ -185,7 +185,7 @@ func (pg *Page) renderJobActions(s *shell.Shell, p design.Palette, j jobViewRow)
 		}
 		if j.Attachment != nil && j.Attachment.Id != "" {
 			design.ActionButton(locales.MediaLocalFile(), design.ButtonSecondary, p).OnClick(func() {
-				shell.CallRPCAsync(s, "media-file", 15*time.Second, protocol.NativeEndpointAttachmentFile, protocol.AttachmentFileInput{Id: j.Attachment.Id}, func(file protocol.AttachmentFile, err error) {
+				state.CallRPCAsync(s, "media-file", 15*time.Second, protocol.NativeEndpointAttachmentFile, protocol.AttachmentFileInput{Id: j.Attachment.Id}, func(file protocol.AttachmentFile, err error) {
 					if err == nil {
 						err = s.OpenLocalPath(file.Path)
 					}
@@ -195,7 +195,7 @@ func (pg *Page) renderJobActions(s *shell.Shell, p design.Palette, j jobViewRow)
 				})
 			})
 		}
-		share := shell.ShareToChannel(p, locales.MediaShareToChannel(), func() []protocol.Channel {
+		share := state.ShareToChannel(p, locales.MediaShareToChannel(), func() []protocol.Channel {
 			if collab := s.Bridge.Collab(); collab != nil && collab.Chat != nil {
 				return collab.Chat.Channels
 			}

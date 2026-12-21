@@ -8,13 +8,13 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
 
 // Render mounts the Media Library route view inside the desktop Shell.
-func (pg *Page) Render(s *shell.Shell) {
+func (pg *Page) Render(s *state.App) {
 	p := s.Env.Palette
 	myui.Watch(func() bool { return !s.Disconnected() }, func(online, _ bool) {
 		if online {
@@ -53,7 +53,7 @@ func (pg *Page) Render(s *shell.Shell) {
 		})
 }
 
-func (pg *Page) renderScrollBody(p design.Palette, s *shell.Shell) {
+func (pg *Page) renderScrollBody(p design.Palette, s *state.App) {
 	mode, filtered, selectedRow := pg.snapshotRows(s)
 	pg.mu.Lock()
 	unavailable, studio := pg.libraryFailed, pg.StudioOpen
@@ -121,7 +121,7 @@ func renderSegmented(p design.Palette, activeID string, opts []segOption, onPick
 	design.SegmentedControl(segOpts, activeID, onPick, p)
 }
 
-func (pg *Page) renderHeaderAndBanners(p design.Palette, s *shell.Shell) {
+func (pg *Page) renderHeaderAndBanners(p design.Palette, s *state.App) {
 	ops := s.Bridge.Ops()
 	summary := ops.MediaSummary
 	if s.Disconnected() {
@@ -224,7 +224,7 @@ func (pg *Page) renderHeaderAndBanners(p design.Palette, s *shell.Shell) {
 	}
 }
 
-func (pg *Page) renderGrid(p design.Palette, s *shell.Shell, rows []jobViewRow, selected *jobViewRow) {
+func (pg *Page) renderGrid(p design.Palette, s *state.App, rows []jobViewRow, selected *jobViewRow) {
 	myui.Row().Label("media-grid").Style(style.Gap(12), style.Wrap(true)).Children(func() {
 		for _, row := range rows {
 			cur := row
@@ -290,7 +290,7 @@ func (pg *Page) renderGrid(p design.Palette, s *shell.Shell, rows []jobViewRow, 
 	})
 }
 
-func (pg *Page) renderList(p design.Palette, s *shell.Shell, rows []jobViewRow, selected *jobViewRow) {
+func (pg *Page) renderList(p design.Palette, s *state.App, rows []jobViewRow, selected *jobViewRow) {
 	myui.Column().Label("media-list").Style(style.Grow(1), style.Gap(8)).Children(func() {
 		for _, row := range rows {
 			cur := row
@@ -349,7 +349,7 @@ func (pg *Page) renderList(p design.Palette, s *shell.Shell, rows []jobViewRow, 
 	})
 }
 
-func (pg *Page) renderInspector(p design.Palette, s *shell.Shell, selected *jobViewRow) {
+func (pg *Page) renderInspector(p design.Palette, s *state.App, selected *jobViewRow) {
 	myui.Column().
 		Label("media-inspector").
 		TrackScroll(s.ScrollState("media:inspector")).

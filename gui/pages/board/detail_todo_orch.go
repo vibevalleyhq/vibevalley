@@ -11,7 +11,7 @@ import (
 	bizboard "vibevalley.dev/vibevalley/gui/components/board"
 	biztrajectory "vibevalley.dev/vibevalley/gui/components/trajectory"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
@@ -43,7 +43,7 @@ func resolveIssueDetailMode(iss protocol.Issue) issueDetailMode {
 }
 
 func (pg *Page) renderTodoDetailBannerAndTalk(
-	s *shell.Shell,
+	s *state.App,
 	p design.Palette,
 	ex *boardExtraState,
 	iss protocol.Issue,
@@ -98,7 +98,7 @@ func (pg *Page) renderTodoDetailBannerAndTalk(
 }
 
 func (pg *Page) renderOrchestratorDetailMain(
-	s *shell.Shell,
+	s *state.App,
 	p design.Palette,
 	ex *boardExtraState,
 	iss protocol.Issue,
@@ -137,7 +137,7 @@ func (pg *Page) renderOrchestratorDetailMain(
 				},
 				OnCopy: func(text string) { pg.copyBoardText(s, text) },
 				OnOpenNote: func(noteID string) {
-					s.OpenTarget(shell.RouteNotes, noteID)
+					s.OpenTarget(state.RouteNotes, noteID)
 				},
 			})
 		}
@@ -199,7 +199,7 @@ func (pg *Page) renderOrchestratorDetailMain(
 	})
 }
 
-func (pg *Page) renderClosedReopenBanner(s *shell.Shell, p design.Palette, iss protocol.Issue) {
+func (pg *Page) renderClosedReopenBanner(s *state.App, p design.Palette, iss protocol.Issue) {
 	if !isClosedIssueStatus(iss.Status) {
 		return
 	}

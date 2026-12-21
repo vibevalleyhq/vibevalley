@@ -8,12 +8,12 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
 
-func renderAgentMemoryPanel(s *shell.Shell, p design.Palette, st *Page, ag protocol.Agent) {
+func renderAgentMemoryPanel(s *state.App, p design.Palette, st *Page, ag protocol.Agent) {
 	ensureAgentMemoryLoaded(s, st, ag.Id, false, true)
 
 	zh := s != nil && s.LocaleCode() == "zh"
@@ -126,7 +126,7 @@ func renderAgentMemoryPanel(s *shell.Shell, p design.Palette, st *Page, ag proto
 		})
 }
 
-func renderMemoryScopePills(s *shell.Shell, p design.Palette, m *agentMemoryState, zh bool, active string, repos []string) {
+func renderMemoryScopePills(s *state.App, p design.Palette, m *agentMemoryState, zh bool, active string, repos []string) {
 	renderPill := func(id, label, value string) {
 		on := active == value
 		bg := p.Hover
@@ -167,7 +167,7 @@ func renderMemoryScopePills(s *shell.Shell, p design.Palette, m *agentMemoryStat
 }
 
 func renderMemoryQueryBar(
-	s *shell.Shell,
+	s *state.App,
 	p design.Palette,
 	st *Page,
 	m *agentMemoryState,
@@ -266,7 +266,7 @@ func renderMemoryQueryBar(
 	})
 }
 
-func renderMemoryComposer(s *shell.Shell, p design.Palette, st *Page, m *agentMemoryState, agentID string, zh bool, activeKind protocol.MemoryKind, createErr string) {
+func renderMemoryComposer(s *state.App, p design.Palette, st *Page, m *agentMemoryState, agentID string, zh bool, activeKind protocol.MemoryKind, createErr string) {
 	myui.Column().
 		Label("memory-composer").
 		Style(style.Width(style.Percent(100)), style.Gap(6), style.Padding(8), style.Radius(8), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line)).
@@ -306,7 +306,7 @@ func renderMemoryComposer(s *shell.Shell, p design.Palette, st *Page, m *agentMe
 }
 
 func renderMemoryCard(
-	s *shell.Shell,
+	s *state.App,
 	p design.Palette,
 	st *Page,
 	agentID string,

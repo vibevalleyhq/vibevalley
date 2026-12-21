@@ -8,13 +8,13 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	bizblock "vibevalley.dev/vibevalley/gui/components/blockeditor"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
 
 // Render renders the 3-column Papertrails /notes workbench.
-func (st *Page) Render(s *shell.Shell) {
+func (st *Page) Render(s *state.App) {
 	if st == nil || s == nil {
 		return
 	}
@@ -37,7 +37,7 @@ func (st *Page) Render(s *shell.Shell) {
 		renderNotesWorkbench(p, s, st)
 	})
 }
-func renderNotesWorkbench(p design.Palette, s *shell.Shell, st *Page) {
+func renderNotesWorkbench(p design.Palette, s *state.App, st *Page) {
 	workbench := myui.Row()
 	panels := st.notesPanels(workbench.Size())
 	workbench.
@@ -56,8 +56,8 @@ func renderNotesWorkbench(p design.Palette, s *shell.Shell, st *Page) {
 						if st.chromeRev != nil {
 							_ = st.chromeRev.Get()
 						}
-						if s != nil && s.Rev != nil {
-							_ = s.Rev.Get()
+						if s != nil && s.Store.Rev != nil {
+							_ = s.Store.Rev.Get()
 						}
 						snap := st.snapshotNotesChrome()
 						if snap.activeEntry.ID == "" && snap.activeTab == notesTabEditor {
@@ -106,7 +106,7 @@ func renderNotesWorkbench(p design.Palette, s *shell.Shell, st *Page) {
 		})
 }
 
-func renderNotesBasePersistent(p design.Palette, s *shell.Shell, st *Page) {
+func renderNotesBasePersistent(p design.Palette, s *state.App, st *Page) {
 	myui.DynamicOn(func() string {
 		if st.docRev != nil {
 			_ = st.docRev.Get()
@@ -123,7 +123,7 @@ func renderNotesBasePersistent(p design.Palette, s *shell.Shell, st *Page) {
 	})
 }
 
-func renderNotesTabBody(p design.Palette, s *shell.Shell, st *Page, panels myui.Reader[notesPanelLayout]) {
+func renderNotesTabBody(p design.Palette, s *state.App, st *Page, panels myui.Reader[notesPanelLayout]) {
 	myui.DynamicOn(func() notesTab {
 		if st.docRev != nil {
 			_ = st.docRev.Get()
@@ -224,7 +224,7 @@ func (st *Page) notesPanels(size myui.Reader[myui.Size]) myui.Reader[notesPanelL
 	})
 }
 
-func renderNotesNavigation(p design.Palette, s *shell.Shell, st *Page, panels myui.Reader[notesPanelLayout]) {
+func renderNotesNavigation(p design.Palette, s *state.App, st *Page, panels myui.Reader[notesPanelLayout]) {
 	collapsed := myui.NewSignal(false)
 	myui.Show(func() bool { return collapsed.Get() || panels.Get().collapseTree }, func() {
 		myui.Column().Style(
@@ -248,13 +248,13 @@ func renderNotesNavigation(p design.Palette, s *shell.Shell, st *Page, panels my
 	})
 }
 
-func renderNotesSidebar(p design.Palette, s *shell.Shell, st *Page, collapse func()) {
+func renderNotesSidebar(p design.Palette, s *state.App, st *Page, collapse func()) {
 	trackChrome := func() {
 		if st.chromeRev != nil {
 			_ = st.chromeRev.Get()
 		}
-		if s != nil && s.Rev != nil {
-			_ = s.Rev.Get()
+		if s != nil && s.Store.Rev != nil {
+			_ = s.Store.Rev.Get()
 		}
 	}
 
@@ -535,7 +535,7 @@ func renderNotesSidebar(p design.Palette, s *shell.Shell, st *Page, collapse fun
 		})
 }
 
-func renderNotesTopBar(p design.Palette, s *shell.Shell, st *Page, activeEntry noteEntry, activeTab notesTab, activeVersion int64, pendingCount int, drawerReplacesRail bool) {
+func renderNotesTopBar(p design.Palette, s *state.App, st *Page, activeEntry noteEntry, activeTab notesTab, activeVersion int64, pendingCount int, drawerReplacesRail bool) {
 	st.mu.Lock()
 	ux := st.uxLocked()
 	outlineHidden := ux.OutlineHidden || drawerReplacesRail
@@ -710,7 +710,7 @@ func renderNotesTopBar(p design.Palette, s *shell.Shell, st *Page, activeEntry n
 
 func renderNotesSuggestionCard(
 	p design.Palette,
-	s *shell.Shell,
+	s *state.App,
 	st *Page,
 	sug noteSuggestionItem,
 ) {

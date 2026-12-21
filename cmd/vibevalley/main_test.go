@@ -13,7 +13,7 @@ import (
 	"time"
 
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/desktop"
 	"vibevalley.dev/vibevalley/internal/cli"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/client/vdp"
@@ -106,7 +106,7 @@ func TestBootDesktopAppWithGatewayInProcAndVDP(t *testing.T) {
 	var tester *myui.Tester
 	app, err := bootDesktopApp(ctx, DesktopOptions{
 		HomeDir:      home,
-		InitialRoute: string(shell.RouteSessions),
+		InitialRoute: string(desktop.RouteSessions),
 		Dark:         true,
 		VDPPort:      0,
 		VDPSet:       true,
@@ -147,11 +147,11 @@ func TestBootDesktopAppWithGatewayInProcAndVDP(t *testing.T) {
 
 	// Headless UI frame render across multiple routes.
 	tester = myui.NewTester(app.Shell.View, 1024, 680)
-	for _, route := range []shell.RouteID{
-		shell.RouteSessions,
-		shell.RouteFarm,
-		shell.RouteSettings,
-		shell.RouteDevTools,
+	for _, route := range []desktop.RouteID{
+		desktop.RouteSessions,
+		desktop.RouteFarm,
+		desktop.RouteSettings,
+		desktop.RouteDev,
 	} {
 		app.Shell.Navigate(string(route))
 		tester.Frame()
@@ -167,7 +167,7 @@ func TestEmbeddedServerEndToEndRPCStateFeedWorkbenchAndVDPShot(t *testing.T) {
 	var tester *myui.Tester
 	app, err := bootDesktopApp(ctx, DesktopOptions{
 		HomeDir:        home,
-		InitialRoute:   string(shell.RouteBoard),
+		InitialRoute:   string(desktop.RouteBoard),
 		Dark:           true,
 		FakeMode:       true,
 		ServerPort:     0,
@@ -258,14 +258,14 @@ func TestEmbeddedServerEndToEndRPCStateFeedWorkbenchAndVDPShot(t *testing.T) {
 
 	// 4. Render Workbench across routes via headless myui.NewTester at exact 1440x900 baseline size.
 	tester = myui.NewTester(app.Shell.View, 1440, 900)
-	for _, route := range []shell.RouteID{
-		shell.RouteBoard,
-		shell.RouteChannels,
-		shell.RouteNotes,
-		shell.RouteSessions,
-		shell.RouteFarm,
-		shell.RouteSettings,
-		shell.RouteDevTools,
+	for _, route := range []desktop.RouteID{
+		desktop.RouteBoard,
+		desktop.RouteChannels,
+		desktop.RouteNotes,
+		desktop.RouteSessions,
+		desktop.RouteFarm,
+		desktop.RouteSettings,
+		desktop.RouteDev,
 	} {
 		app.Shell.Navigate(string(route))
 		tester.Frame()
@@ -294,8 +294,8 @@ func TestEmbeddedServerEndToEndRPCStateFeedWorkbenchAndVDPShot(t *testing.T) {
 	if err := json.NewDecoder(resp.Body).Decode(&cmdResp); err != nil || !cmdResp.OK {
 		t.Fatalf("VDP state response failed: %+v err=%v", cmdResp, err)
 	}
-	if !strings.Contains(string(cmdResp.Result), `"/devtools"`) {
-		t.Fatalf("expected VDP state route /devtools, got %s", string(cmdResp.Result))
+	if !strings.Contains(string(cmdResp.Result), `"/dev"`) {
+		t.Fatalf("expected VDP state route /dev, got %s", string(cmdResp.Result))
 	}
 
 	// 6. Ordered graceful shutdown must remove both server.json and debug.json cleanly.

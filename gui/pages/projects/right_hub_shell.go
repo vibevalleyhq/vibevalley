@@ -10,13 +10,14 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/host/workspace"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/locales"
 )
 
 func renderRightHubPane(
 	p design.Palette,
-	s *shell.Shell,
+	s *state.App,
 	pg *Page,
 	drawer bool,
 ) {
@@ -33,8 +34,8 @@ func renderRightHubPane(
 		).
 		Children(func() {
 			myui.Dynamic(func() {
-				if s != nil && s.Rev != nil {
-					_ = s.Rev.Get()
+				if s != nil && s.Store.Rev != nil {
+					_ = s.Store.Rev.Get()
 				}
 				if pg.domains != nil {
 					if pg.domains.RightHubRev != nil {
@@ -62,8 +63,8 @@ func renderRightHubPane(
 			})
 
 			myui.DynamicOn(func() RightHubTab {
-				if s != nil && s.Rev != nil {
-					_ = s.Rev.Get()
+				if s != nil && s.Store.Rev != nil {
+					_ = s.Store.Rev.Get()
 				}
 				var tab RightHubTab
 				if pg.domains != nil && pg.domains.ActiveRightTab != nil {
@@ -83,8 +84,8 @@ func renderRightHubPane(
 					return
 				}
 				renderTabBody := func() {
-					if s != nil && s.Rev != nil {
-						_ = s.Rev.Get()
+					if s != nil && s.Store.Rev != nil {
+						_ = s.Store.Rev.Get()
 					}
 					if pg.domains != nil && pg.domains.RightHubRev != nil {
 						_ = pg.domains.RightHubRev.Get()
@@ -136,7 +137,7 @@ func renderRightHubPane(
 
 func renderRightGitSubBar(
 	p design.Palette,
-	s *shell.Shell,
+	s *state.App,
 	pg *Page,
 	repo *RepoEntry,
 	activeTab RightHubTab,
@@ -167,7 +168,7 @@ func renderRightGitSubBar(
 
 func renderRightHubTabBar(
 	p design.Palette,
-	s *shell.Shell,
+	s *state.App,
 	pg *Page,
 	repo *RepoEntry,
 	activeTab RightHubTab,
@@ -260,7 +261,7 @@ func renderRightHubTabBar(
 		})
 }
 
-func (pg *Page) switchRightHubTab(s *shell.Shell, tab RightHubTab, toggleIfSame bool) {
+func (pg *Page) switchRightHubTab(s *state.App, tab RightHubTab, toggleIfSame bool) {
 	pg.mu.Lock()
 	if toggleIfSame && pg.RightPaneOpen && pg.ActiveRightTab == tab {
 		pg.RightPaneOpen = false
@@ -281,7 +282,7 @@ func (pg *Page) switchRightHubTab(s *shell.Shell, tab RightHubTab, toggleIfSame 
 	pg.bumpDomains(s, DomainRightHub)
 }
 
-func (pg *Page) openOrFocusRightTerminal(p design.Palette, s *shell.Shell, repo *RepoEntry) {
+func (pg *Page) openOrFocusRightTerminal(p design.Palette, s *state.App, repo *RepoEntry) {
 	if repo == nil {
 		return
 	}
@@ -298,7 +299,7 @@ func (pg *Page) openOrFocusRightTerminal(p design.Palette, s *shell.Shell, repo 
 		tid := fmt.Sprintf("term-%d", seq)
 		pg.RightTerminals = append(pg.RightTerminals, RightTerminalTab{
 			TermID: tid,
-			Title:  fmt.Sprintf("%s %d", shell.ShellDisplayTitle(shell.ResolveLoginShell()), seq),
+			Title:  fmt.Sprintf("%s %d", workspace.ShellDisplayTitle(workspace.ResolveLoginShell()), seq),
 		})
 		pg.ActiveRightTermID = tid
 		pg.ensurePTYLocked(s, tid, wt, p.Terminal)
@@ -309,14 +310,14 @@ func (pg *Page) openOrFocusRightTerminal(p design.Palette, s *shell.Shell, repo 
 	pg.bumpDomains(s, DomainRightHub)
 }
 
-func (pg *Page) openNewRightTerminal(p design.Palette, s *shell.Shell, repo *RepoEntry) {
+func (pg *Page) openNewRightTerminal(p design.Palette, s *state.App, repo *RepoEntry) {
 	pg.mu.Lock()
 	pg.SessionMenuOpenID = ""
 	pg.mu.Unlock()
 	pg.openOrFocusRightTerminal(p, s, repo)
 }
 
-func (pg *Page) closeOpenRightFile(s *shell.Shell, path string) {
+func (pg *Page) closeOpenRightFile(s *state.App, path string) {
 	pg.mu.Lock()
 	next := make([]RightOpenFile, 0, len(pg.OpenFiles))
 	for _, f := range pg.OpenFiles {
@@ -337,7 +338,7 @@ func (pg *Page) closeOpenRightFile(s *shell.Shell, path string) {
 	pg.bumpDomains(s, DomainRightHub)
 }
 
-func (pg *Page) openFileInPrimarySource(s *shell.Shell, repo *RepoEntry, relPath string) {
+func (pg *Page) openFileInPrimarySource(s *state.App, repo *RepoEntry, relPath string) {
 	if pg == nil || strings.TrimSpace(relPath) == "" {
 		return
 	}

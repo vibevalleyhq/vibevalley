@@ -8,20 +8,20 @@ import (
 	"strings"
 
 	bizboard "vibevalley.dev/vibevalley/gui/components/board"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/note"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
 
 // SaveIssueBodyBlocks persists edited DocBlocks into structure/doc.json via note.file.write.
-func (pg *Page) SaveIssueBodyBlocks(s *shell.Shell, noteID protocol.NoteId, blocks []protocol.DocBlock) error {
+func (pg *Page) SaveIssueBodyBlocks(s *state.App, noteID protocol.NoteId, blocks []protocol.DocBlock) error {
 	if s == nil || s.Bridge == nil || noteID == "" {
 		return nil
 	}
 	return pg.writeIssueBody(s, noteID, blocks, true)
 }
-func (pg *Page) writeIssueBody(s *shell.Shell, noteID protocol.NoteId, blocks []protocol.DocBlock, refresh bool) error {
+func (pg *Page) writeIssueBody(s *state.App, noteID protocol.NoteId, blocks []protocol.DocBlock, refresh bool) error {
 	doc := note.DocDocument{
 		Version: note.DocSchemaVersion,
 		Blocks:  blocks,
@@ -40,7 +40,7 @@ func (pg *Page) writeIssueBody(s *shell.Shell, noteID protocol.NoteId, blocks []
 	if hash != "" {
 		item.ExpectedHash = &hash
 	}
-	result, err := shell.CallRPC[protocol.NoteFileWriteResult](context.Background(), s, protocol.EndpointNoteFileWrite, protocol.NoteFileWriteRequest{
+	result, err := state.CallRPC[protocol.NoteFileWriteResult](context.Background(), s, protocol.EndpointNoteFileWrite, protocol.NoteFileWriteRequest{
 		ID: noteID, Origin: &origin, Files: []protocol.NoteFileWriteItem{item},
 	})
 	if err == nil && result.Suggestions != nil && len(*result.Suggestions) > 0 {
@@ -72,12 +72,12 @@ func (pg *Page) writeIssueBody(s *shell.Shell, noteID protocol.NoteId, blocks []
 }
 
 // ApplyIssueBodyOps applies incremental CRDT DocMutationOps via note.doc.applyOps.
-func (pg *Page) ApplyIssueBodyOps(s *shell.Shell, noteID protocol.NoteId, ops []protocol.DocMutationOp) error {
+func (pg *Page) ApplyIssueBodyOps(s *state.App, noteID protocol.NoteId, ops []protocol.DocMutationOp) error {
 	if s == nil || s.Bridge == nil || noteID == "" || len(ops) == 0 {
 		return nil
 	}
 	origin := note.NoteUserOrigin
-	dv, err := shell.CallRPC[protocol.DocView](context.Background(), s, protocol.EndpointNoteDocApplyOps, protocol.NoteDocApplyOpsRequest{
+	dv, err := state.CallRPC[protocol.DocView](context.Background(), s, protocol.EndpointNoteDocApplyOps, protocol.NoteDocApplyOpsRequest{
 		ID:     noteID,
 		Ops:    ops,
 		Origin: &origin,
@@ -93,7 +93,7 @@ func (pg *Page) ApplyIssueBodyOps(s *shell.Shell, noteID protocol.NoteId, ops []
 }
 
 // AcceptBodySuggestion accepts an open note suggestion via note.suggestion.accept.
-func (pg *Page) AcceptBodySuggestion(s *shell.Shell, iss protocol.Issue, sugID protocol.SuggestionId) error {
+func (pg *Page) AcceptBodySuggestion(s *state.App, iss protocol.Issue, sugID protocol.SuggestionId) error {
 	if s == nil || s.Bridge == nil || iss.BodyNoteId == "" || sugID == "" {
 		return nil
 	}
@@ -109,7 +109,7 @@ func (pg *Page) AcceptBodySuggestion(s *shell.Shell, iss protocol.Issue, sugID p
 }
 
 // RejectBodySuggestion rejects an open note suggestion via note.suggestion.reject.
-func (pg *Page) RejectBodySuggestion(s *shell.Shell, noteID protocol.NoteId, sugID protocol.SuggestionId) error {
+func (pg *Page) RejectBodySuggestion(s *state.App, noteID protocol.NoteId, sugID protocol.SuggestionId) error {
 	if s == nil || s.Bridge == nil || noteID == "" || sugID == "" {
 		return nil
 	}
@@ -140,7 +140,7 @@ func (pg *Page) removeCachedSuggestion(noteID protocol.NoteId, sugID protocol.Su
 }
 
 // MaterializeIssueBodyNote creates a Doc note linked to iss without navigating away from the modal.
-func (pg *Page) MaterializeIssueBodyNote(s *shell.Shell, iss protocol.Issue) (protocol.NoteId, error) {
+func (pg *Page) MaterializeIssueBodyNote(s *state.App, iss protocol.Issue) (protocol.NoteId, error) {
 	if s == nil || s.Bridge == nil || iss.Id == "" {
 		return "", nil
 	}
@@ -153,7 +153,7 @@ func (pg *Page) MaterializeIssueBodyNote(s *shell.Shell, iss protocol.Issue) (pr
 	if d := strings.TrimSpace(iss.Description); d != "" {
 		req.Markdown = &d
 	}
-	created, err := shell.CallRPC[protocol.Note](context.Background(), s, protocol.EndpointNoteCreate, req)
+	created, err := state.CallRPC[protocol.Note](context.Background(), s, protocol.EndpointNoteCreate, req)
 	ex := pg.ensureExtra()
 	if err != nil {
 		pg.extraMu.Lock()
@@ -174,7 +174,7 @@ func (pg *Page) MaterializeIssueBodyNote(s *shell.Shell, iss protocol.Issue) (pr
 }
 
 // UpdateAcceptanceRowResult updates a row's acceptance result and persists structure/base.json if linked.
-func (pg *Page) UpdateAcceptanceRowResult(s *shell.Shell, iss protocol.Issue, rowID string, next protocol.AcceptanceResult) error {
+func (pg *Page) UpdateAcceptanceRowResult(s *state.App, iss protocol.Issue, rowID string, next protocol.AcceptanceResult) error {
 	if s == nil || s.Bridge == nil || iss.AcceptanceNoteId == nil || *iss.AcceptanceNoteId == "" {
 		return nil
 	}
@@ -239,7 +239,7 @@ func (pg *Page) UpdateAcceptanceRowResult(s *shell.Shell, iss protocol.Issue, ro
 }
 
 // UpdateIssueOwner updates Owner via issue.update (Owner-only model).
-func (pg *Page) UpdateIssueOwner(s *shell.Shell, id protocol.IssueId, owner *protocol.ActorRef) error {
+func (pg *Page) UpdateIssueOwner(s *state.App, id protocol.IssueId, owner *protocol.ActorRef) error {
 	if s == nil || s.Bridge == nil || id == "" {
 		return nil
 	}
@@ -257,7 +257,7 @@ func (pg *Page) UpdateIssueOwner(s *shell.Shell, id protocol.IssueId, owner *pro
 }
 
 // AddIssueTag appends a unique tag via issue.update.
-func (pg *Page) AddIssueTag(s *shell.Shell, iss protocol.Issue, tag string) error {
+func (pg *Page) AddIssueTag(s *state.App, iss protocol.Issue, tag string) error {
 	if s == nil || s.Bridge == nil || iss.Id == "" {
 		return nil
 	}
@@ -275,7 +275,7 @@ func (pg *Page) AddIssueTag(s *shell.Shell, iss protocol.Issue, tag string) erro
 }
 
 // RemoveIssueTag removes a tag via issue.update.
-func (pg *Page) RemoveIssueTag(s *shell.Shell, iss protocol.Issue, tag string) error {
+func (pg *Page) RemoveIssueTag(s *state.App, iss protocol.Issue, tag string) error {
 	if s == nil || s.Bridge == nil || iss.Id == "" {
 		return nil
 	}
@@ -294,7 +294,7 @@ func (pg *Page) RemoveIssueTag(s *shell.Shell, iss protocol.Issue, tag string) e
 }
 
 // UpdateIssueDates updates StartAt and/or DueAt via issue.update.
-func (pg *Page) UpdateIssueDates(s *shell.Shell, id protocol.IssueId, startAt, dueAt *int64, setStart, setDue bool) error {
+func (pg *Page) UpdateIssueDates(s *state.App, id protocol.IssueId, startAt, dueAt *int64, setStart, setDue bool) error {
 	if s == nil || s.Bridge == nil || id == "" {
 		return nil
 	}
@@ -319,7 +319,7 @@ func (pg *Page) UpdateIssueDates(s *shell.Shell, id protocol.IssueId, startAt, d
 }
 
 // SetIssueParent sets or clears an issue's parent via issue.update.
-func (pg *Page) SetIssueParent(s *shell.Shell, id protocol.IssueId, parentID string) error {
+func (pg *Page) SetIssueParent(s *state.App, id protocol.IssueId, parentID string) error {
 	if s == nil || s.Bridge == nil || id == "" {
 		return nil
 	}
@@ -333,7 +333,7 @@ func (pg *Page) SetIssueParent(s *shell.Shell, id protocol.IssueId, parentID str
 }
 
 // ToggleIssueBlockedBy adds or removes blockerID from iss.BlockedBy via issue.update.
-func (pg *Page) ToggleIssueBlockedBy(s *shell.Shell, iss protocol.Issue, blockerID string) error {
+func (pg *Page) ToggleIssueBlockedBy(s *state.App, iss protocol.Issue, blockerID string) error {
 	if s == nil || s.Bridge == nil || iss.Id == "" || blockerID == "" {
 		return nil
 	}
@@ -358,7 +358,7 @@ func (pg *Page) ToggleIssueBlockedBy(s *shell.Shell, iss protocol.Issue, blocker
 }
 
 // AddIssueRelation adds a typed IssueRelation via issue.update.
-func (pg *Page) AddIssueRelation(s *shell.Shell, iss protocol.Issue, kindStr, targetID string) error {
+func (pg *Page) AddIssueRelation(s *state.App, iss protocol.Issue, kindStr, targetID string) error {
 	if s == nil || s.Bridge == nil || iss.Id == "" || targetID == "" {
 		return nil
 	}
@@ -382,7 +382,7 @@ func (pg *Page) AddIssueRelation(s *shell.Shell, iss protocol.Issue, kindStr, ta
 }
 
 // RemoveIssueRelation removes a typed IssueRelation via issue.update.
-func (pg *Page) RemoveIssueRelation(s *shell.Shell, iss protocol.Issue, kindStr, targetID string) error {
+func (pg *Page) RemoveIssueRelation(s *state.App, iss protocol.Issue, kindStr, targetID string) error {
 	if s == nil || s.Bridge == nil || iss.Id == "" {
 		return nil
 	}
@@ -402,7 +402,7 @@ func (pg *Page) RemoveIssueRelation(s *shell.Shell, iss protocol.Issue, kindStr,
 }
 
 // RemoveIssueAttachment removes an attachment by ID via issue.update.
-func (pg *Page) RemoveIssueAttachment(s *shell.Shell, iss protocol.Issue, attID string) error {
+func (pg *Page) RemoveIssueAttachment(s *state.App, iss protocol.Issue, attID string) error {
 	if s == nil || s.Bridge == nil || iss.Id == "" || attID == "" {
 		return nil
 	}
@@ -432,7 +432,7 @@ func (pg *Page) RemoveIssueAttachment(s *shell.Shell, iss protocol.Issue, attID 
 }
 
 // DeleteIssueComment deletes a standalone comment via issue.comment.delete.
-func (pg *Page) DeleteIssueComment(s *shell.Shell, issueID protocol.IssueId, commentID string) error {
+func (pg *Page) DeleteIssueComment(s *state.App, issueID protocol.IssueId, commentID string) error {
 	if s == nil || s.Bridge == nil || issueID == "" || commentID == "" {
 		return nil
 	}
@@ -459,7 +459,7 @@ func (pg *Page) DeleteIssueComment(s *shell.Shell, issueID protocol.IssueId, com
 }
 
 // SuggestBoardTriage invokes issue.triage.suggest for a backlog issue and appends the suggestion to the banner.
-func (pg *Page) SuggestBoardTriage(s *shell.Shell, issueID protocol.IssueId) error {
+func (pg *Page) SuggestBoardTriage(s *state.App, issueID protocol.IssueId) error {
 	if s == nil || s.Bridge == nil {
 		return nil
 	}
@@ -498,11 +498,11 @@ func (pg *Page) SuggestBoardTriage(s *shell.Shell, issueID protocol.IssueId) err
 }
 
 // PreviewDeleteIssue runs issue.previewDelete and opens the ImpactPreviewCard confirmation when warnings exist.
-func (pg *Page) PreviewDeleteIssue(s *shell.Shell, iss protocol.Issue) error {
+func (pg *Page) PreviewDeleteIssue(s *state.App, iss protocol.Issue) error {
 	if s == nil || s.Bridge == nil || iss.Id == "" {
 		return nil
 	}
-	if prev, err := shell.CallRPC[protocol.Preview](context.Background(), s, protocol.EndpointIssuePreviewDelete, protocol.IssueDeleteInput{
+	if prev, err := state.CallRPC[protocol.Preview](context.Background(), s, protocol.EndpointIssuePreviewDelete, protocol.IssueDeleteInput{
 		Id: string(iss.Id),
 	}); err == nil && len(prev.Does) > 0 {
 		ex := pg.ensureExtra()
@@ -527,7 +527,7 @@ func (pg *Page) PreviewDeleteIssue(s *shell.Shell, iss protocol.Issue) error {
 }
 
 // RequestMoveIssueStatus handles closed->active ReopenDialog and issue.status.previewUpdate impact guards.
-func (pg *Page) RequestMoveIssueStatus(s *shell.Shell, iss protocol.Issue, to protocol.IssueStatus) {
+func (pg *Page) RequestMoveIssueStatus(s *state.App, iss protocol.Issue, to protocol.IssueStatus) {
 	if s == nil || iss.Id == "" {
 		return
 	}
@@ -547,7 +547,7 @@ func (pg *Page) RequestMoveIssueStatus(s *shell.Shell, iss protocol.Issue, to pr
 		ex.bumpChrome(s)
 		return
 	}
-	if prev, err := shell.CallRPC[protocol.Preview](context.Background(), s, protocol.EndpointIssueStatusPreviewUpdate, protocol.IssueStatusUpdateInput{
+	if prev, err := state.CallRPC[protocol.Preview](context.Background(), s, protocol.EndpointIssueStatusPreviewUpdate, protocol.IssueStatusUpdateInput{
 		Id:     string(iss.Id),
 		Status: toNorm,
 	}); err == nil && len(prev.Does) > 0 {
@@ -572,7 +572,7 @@ func (pg *Page) RequestMoveIssueStatus(s *shell.Shell, iss protocol.Issue, to pr
 }
 
 // ConfirmReopenIssue confirms reopening a closed issue with an optional reason via issue.status.update.
-func (pg *Page) ConfirmReopenIssue(s *shell.Shell, reason string) {
+func (pg *Page) ConfirmReopenIssue(s *state.App, reason string) {
 	ex := pg.ensureExtra()
 	pg.extraMu.Lock()
 	ext := ensureBoardExtLocked(ex)

@@ -13,7 +13,8 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/components/chat"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/host/workspace"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
@@ -84,12 +85,12 @@ func (pg *Page) FocusComposer() {
 }
 
 // OpenNewSession navigates to /projects and opens a fresh workspace session in the active repo.
-func (pg *Page) OpenNewSession(s *shell.Shell) {
+func (pg *Page) OpenNewSession(s *state.App) {
 	if pg == nil {
 		return
 	}
 	if s != nil {
-		s.Navigate(string(shell.RouteProjects))
+		s.Navigate(string(state.RouteProjects))
 	}
 	pg.mu.Lock()
 	repo := pg.activeRepoLocked()
@@ -101,7 +102,7 @@ func (pg *Page) OpenNewSession(s *shell.Shell) {
 
 // CompactActiveSession triggers context compaction on the active workspace session.
 // Returns false if no active session is open.
-func (pg *Page) CompactActiveSession(s *shell.Shell) bool {
+func (pg *Page) CompactActiveSession(s *state.App) bool {
 	if pg == nil {
 		return false
 	}
@@ -114,7 +115,7 @@ func (pg *Page) CompactActiveSession(s *shell.Shell) bool {
 }
 
 // CompactSession triggers context compaction on sessionID (or the active session if empty).
-func (pg *Page) CompactSession(s *shell.Shell, sessionID string) bool {
+func (pg *Page) CompactSession(s *state.App, sessionID string) bool {
 	if pg == nil {
 		return false
 	}
@@ -159,7 +160,7 @@ func (pg *Page) ActiveShareContext(selectedSessionID string) (text, sourceLabel,
 
 // FocusExistingSession activates an already-mounted workspace chat session tab across open repositories
 // and navigates to /projects. Returns false when sessionID is not found in any mounted repo layout.
-func (pg *Page) FocusExistingSession(s *shell.Shell, sessionID string) bool {
+func (pg *Page) FocusExistingSession(s *state.App, sessionID string) bool {
 	if pg == nil {
 		return false
 	}
@@ -194,14 +195,14 @@ func (pg *Page) FocusExistingSession(s *shell.Shell, sessionID string) bool {
 	pg.activateSession(s, matchedRepo, sessionKey, sid, sessCwd, sessRuntime, false)
 	pg.FocusComposer()
 	if s != nil {
-		s.NavigateFrom(string(shell.RouteProjects))
+		s.NavigateFrom(string(state.RouteProjects))
 	}
 	return true
 }
 
 // FocusWorkspaceSession focuses or opens a workspace coding session tab (matching by existing tab,
 // worktree/repo CWD, or repository name), switches to /projects, and focuses the chat composer.
-func (pg *Page) FocusWorkspaceSession(s *shell.Shell, sessionID, repoHint, cwd, runtimeName string) bool {
+func (pg *Page) FocusWorkspaceSession(s *state.App, sessionID, repoHint, cwd, runtimeName string) bool {
 	if pg == nil {
 		return false
 	}
@@ -313,7 +314,7 @@ func (pg *Page) FocusWorkspaceSession(s *shell.Shell, sessionID, repoHint, cwd, 
 	pg.activateSession(s, matchedRepo, sessionKey, sid, effectiveCwd, rt, false)
 	pg.FocusComposer()
 	if s != nil {
-		s.NavigateFrom(string(shell.RouteProjects))
+		s.NavigateFrom(string(state.RouteProjects))
 	}
 	return true
 }
@@ -342,7 +343,7 @@ func (pg *Page) SendActiveTerminalInput(data []byte) error {
 	return h.WriteInput(data)
 }
 
-func (pg *Page) activePTYHandle() *shell.PTYHandle {
+func (pg *Page) activePTYHandle() *workspace.PTYHandle {
 	if pg == nil {
 		return nil
 	}
@@ -368,7 +369,7 @@ func (pg *Page) activePTYHandle() *shell.PTYHandle {
 
 // OpenFileInRightPane opens absOrRelPath (with optional :line suffix) inside the active
 // repository's right-hand Files source viewer. Returns false if no repository is active.
-func (pg *Page) OpenFileInRightPane(s *shell.Shell, absOrRelPath string) bool {
+func (pg *Page) OpenFileInRightPane(s *state.App, absOrRelPath string) bool {
 	if pg == nil || strings.TrimSpace(absOrRelPath) == "" {
 		return false
 	}
@@ -409,37 +410,37 @@ func (pg *Page) Domains() *DomainSignals {
 }
 
 // Bump invalidates all Projects UI domains and triggers a repaint on s.
-func (pg *Page) Bump(s *shell.Shell) {
+func (pg *Page) Bump(s *state.App) {
 	pg.bump(s)
 }
 
 // BumpDomains invalidates only the Projects domains enabled in mask.
-func (pg *Page) BumpDomains(s *shell.Shell, mask DomainMask) {
+func (pg *Page) BumpDomains(s *state.App, mask DomainMask) {
 	pg.bumpDomains(s, mask)
 }
 
 // RenderChatFeed renders the standalone virtualized ChatFeed component bound to this Page.
-func (pg *Page) RenderChatFeed(p design.Palette, s *shell.Shell) {
+func (pg *Page) RenderChatFeed(p design.Palette, s *state.App) {
 	ChatFeed(p, s, pg)
 }
 
 // RenderChatComposer renders the standalone ChatComposer component bound to this Page.
-func (pg *Page) RenderChatComposer(p design.Palette, s *shell.Shell) {
+func (pg *Page) RenderChatComposer(p design.Palette, s *state.App) {
 	ChatComposer(p, s, pg)
 }
 
 // RenderSidebar renders the standalone workspace Sidebar component bound to this Page.
-func (pg *Page) RenderSidebar(p design.Palette, s *shell.Shell, syncAndHydrate func() *RepoEntry) {
+func (pg *Page) RenderSidebar(p design.Palette, s *state.App, syncAndHydrate func() *RepoEntry) {
 	renderProjectsSidebar(p, s, pg, syncAndHydrate)
 }
 
 // SwitchRightHubTab switches or toggles the right-hand workspace hub tab.
-func (pg *Page) SwitchRightHubTab(s *shell.Shell, tab RightHubTab, toggleIfSame bool) {
+func (pg *Page) SwitchRightHubTab(s *state.App, tab RightHubTab, toggleIfSame bool) {
 	pg.switchRightHubTab(s, tab, toggleIfSame)
 }
 
 // EnsureStreamPoller ensures the background event poller is active for sessionID.
-func (pg *Page) EnsureStreamPoller(s *shell.Shell, sessionID string) {
+func (pg *Page) EnsureStreamPoller(s *state.App, sessionID string) {
 	pg.ensureStreamPoller(s, sessionID)
 }
 
@@ -449,7 +450,7 @@ func (pg *Page) StopStreamPoller() {
 }
 
 // SwitchActiveSessionWithDraft switches active session while preserving/restoring drafts and UI state.
-func (pg *Page) SwitchActiveSessionWithDraft(s *shell.Shell, repo *RepoEntry, sid, fallbackRuntime string) {
+func (pg *Page) SwitchActiveSessionWithDraft(s *state.App, repo *RepoEntry, sid, fallbackRuntime string) {
 	pg.switchActiveSessionWithDraft(s, repo, sid, fallbackRuntime)
 }
 
@@ -463,7 +464,7 @@ func (pg *Page) SyncActiveRepoSelection(repo *RepoEntry) {
 
 // InjectChatStateForTest seeds session events, swarm state, and slash commands for headless tests.
 func (pg *Page) InjectChatStateForTest(
-	s *shell.Shell,
+	s *state.App,
 	sessionID string,
 	events []protocol.SessionEvent,
 	swarm *SessionSwarmState,
@@ -495,7 +496,7 @@ func (pg *Page) InjectChatStateForTest(
 }
 
 // SetChatSelectionForTest sets active text selection state for deterministic UI tests.
-func (pg *Page) SetChatSelectionForTest(s *shell.Shell, sessionID, text string) {
+func (pg *Page) SetChatSelectionForTest(s *state.App, sessionID, text string) {
 	if pg == nil {
 		return
 	}
@@ -519,7 +520,7 @@ func (pg *Page) WithLock(fn func()) {
 }
 
 // LocateRepo only selects an exact, unambiguous mounted repository.
-func (pg *Page) LocateRepo(s *shell.Shell, name string) bool {
+func (pg *Page) LocateRepo(s *state.App, name string) bool {
 	pg.mu.Lock()
 	var repo *RepoEntry
 	for _, r := range pg.Repos {

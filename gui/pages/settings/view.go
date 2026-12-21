@@ -9,9 +9,8 @@ import (
 	myui "github.com/egoist/mygo/ui"
 
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	hostproto "vibevalley.dev/vibevalley/internal/protocol/host"
 )
 
 func settingsGutter() style.Attr {
@@ -25,7 +24,7 @@ func settingsGutter() style.Attr {
 }
 
 // Render mounts the Settings page with the 5-domain × 2-level indented sidebar and breadcrumb pane.
-func (pg *Page) Render(s *shell.Shell) {
+func (pg *Page) Render(s *state.App) {
 	myui.Watch(func() string { return pg.ux.settingsSearch.Get() }, func(query, prev string) {
 		if prev != query {
 			pg.ux.searchIdx.Set(0)
@@ -106,7 +105,7 @@ func (pg *Page) Render(s *shell.Shell) {
 		})
 }
 
-func (pg *Page) mountStampWatchers(s *shell.Shell) {
+func (pg *Page) mountStampWatchers(s *state.App) {
 	if s == nil || s.Store == nil || s.Store.Stamps == nil {
 		return
 	}
@@ -145,7 +144,7 @@ func (pg *Page) mountStampWatchers(s *shell.Shell) {
 	})
 }
 
-func (pg *Page) ensureTabDataLoaded(s *shell.Shell, tab string) {
+func (pg *Page) ensureTabDataLoaded(s *state.App, tab string) {
 	switch tab {
 	case "providers", "models":
 		pg.ensureProviderStatusLoaded(s)
@@ -173,7 +172,7 @@ func (pg *Page) ensureTabDataLoaded(s *shell.Shell, tab string) {
 	}
 }
 
-func (pg *Page) flashAutosave(s *shell.Shell, msg string) {
+func (pg *Page) flashAutosave(s *state.App, msg string) {
 	if msg == "" {
 		msg = tr(isZhLocale(s), "Applied", "已生效")
 	}
@@ -183,7 +182,7 @@ func (pg *Page) flashAutosave(s *shell.Shell, msg string) {
 	}
 }
 
-func (pg *Page) mountTabWatchers(s *shell.Shell, tab string) {
+func (pg *Page) mountTabWatchers(s *state.App, tab string) {
 	if pg.isDirtyCapableTab(tab) {
 		first := true
 		myui.Watch(func() bool {
@@ -225,7 +224,7 @@ func (pg *Page) mountTabWatchers(s *shell.Shell, tab string) {
 				first = false
 				return
 			}
-			pg.pushIslandPatch(s, hostproto.HostIslandPayload{
+			pg.pushIslandPatch(s, state.IslandSettingsPatch{
 				Enabled:       &cur.enabled,
 				RedactDetails: &cur.hidePaths,
 			})
@@ -272,7 +271,7 @@ func (pg *Page) isTabDirtyMode(tab string, reactive bool) bool {
 
 // requestSelectTab auto-saves lightweight text edits (Profile / Voice) silently and switches
 // immediately without blocking the user with a modal confirmation dialog.
-func (pg *Page) requestSelectTab(s *shell.Shell, targetID string) {
+func (pg *Page) requestSelectTab(s *state.App, targetID string) {
 	if targetID == "" {
 		return
 	}
@@ -294,7 +293,7 @@ func (pg *Page) requestSelectTab(s *shell.Shell, targetID string) {
 	pg.commitTabSwitch(s, targetID)
 }
 
-func (pg *Page) commitTabSwitch(s *shell.Shell, targetID string) {
+func (pg *Page) commitTabSwitch(s *state.App, targetID string) {
 	pg.Tab = targetID
 	pg.extra.autosaveMsg.Set("")
 	if s != nil {
@@ -401,7 +400,7 @@ func settingsTabDesc(tab string, zh bool) string {
 	}
 }
 
-func (pg *Page) snapshotSettingsTab(s *shell.Shell) (string, string, string) {
+func (pg *Page) snapshotSettingsTab(s *state.App) (string, string, string) {
 	tab := pg.Tab
 	if s != nil {
 		if routed := resolveSettingsSubRoute(s.SubRoute); routed != "" {
@@ -418,7 +417,7 @@ func (pg *Page) snapshotSettingsTab(s *shell.Shell) (string, string, string) {
 	return tab, pageTitle, pageDesc
 }
 
-func (pg *Page) renderSettingsPageBody(s *shell.Shell, p design.Palette) {
+func (pg *Page) renderSettingsPageBody(s *state.App, p design.Palette) {
 	tab, _, pageDesc := pg.snapshotSettingsTab(s)
 
 	myui.Column().
@@ -478,7 +477,7 @@ func (pg *Page) readyProviderCountBadge() string {
 	return strconv.Itoa(n)
 }
 
-func (pg *Page) renderSettingsSidebar(s *shell.Shell, p design.Palette, activeTab string) {
+func (pg *Page) renderSettingsSidebar(s *state.App, p design.Palette, activeTab string) {
 	ux := pg.ux
 	zh := isZhLocale(s)
 	groups := NavGroupsForLocale(zh)

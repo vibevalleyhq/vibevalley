@@ -5,24 +5,21 @@ import (
 	"testing"
 
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/host/updater"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
-func newTestSettingsHarness(t *testing.T) (*Page, *shell.Shell, *connectorRecordingTransport) {
+func newTestSettingsHarness(t *testing.T) (*Page, *state.App, *connectorRecordingTransport) {
 	t.Helper()
 	tr := &connectorRecordingTransport{}
 	b := bridge.NewBridge(nil)
 	if err := b.AttachEmbedded(tr); err != nil {
 		t.Fatalf("AttachEmbedded: %v", err)
 	}
-	sh := shell.NewShell(b, platform.NewHost(), false)
+	sh := state.NewApp(b, false)
 	pg := New()
-	sh.ReactiveMainView = true
-	sh.RenderMainView = func(s *shell.Shell) { pg.Render(s) }
+	sh.RenderView = func(s *state.App) { pg.Render(s) }
 	t.Cleanup(func() {
 		pg.Close()
 		sh.Close()
@@ -62,7 +59,7 @@ func TestSetupUXProviderSourceAndOnboarding(t *testing.T) {
 		t.Fatalf("click onboarding-go-runtimes: %v", err)
 	}
 	tester.Frame()
-	if sh.Route != shell.RouteRuntimes {
+	if sh.Route != state.RouteRuntimes {
 		t.Fatalf("expected route /runtimes after clicking onboarding-go-runtimes, got %s", sh.Route)
 	}
 	if untracked := tester.Untracked(); len(untracked) != 0 {
@@ -127,11 +124,14 @@ func TestSetupUXConnectorPendingReasonProgressiveAndOptimisticClear(t *testing.T
 func TestSetupUXSettingsSearchAndMcpUndoAndUpdatesEnv(t *testing.T) {
 	pg, sh, tr := newTestSettingsHarness(t)
 	sh.Locale = protocol.LocaleZh
-	sh.SetUpdater(updater.NewUpdater(updater.UpdaterConfig{
-		CurrentVersion: "0.0.1-alpha.33",
-		BundlePath:     "/Applications/VibeValley-Alpha.app",
-		FeedURL:        "file:///tmp/release.json",
-	}))
+	sh.Port.UpdateSnapshot = func() state.UpdateInfo {
+		return state.UpdateInfo{
+			Phase:          state.UpdateIdle,
+			CurrentVersion: "0.0.1-alpha.33",
+			BundlePath:     "/Applications/VibeValley-Alpha.app",
+			FeedURL:        "file:///tmp/release.json",
+		}
+	}
 	sh.Navigate("/settings")
 
 	tester := myui.NewTester(sh.View, 1280, 900)

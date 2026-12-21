@@ -10,8 +10,8 @@ import (
 	"testing"
 
 	"vibevalley.dev/vibevalley/gui/components/chat"
-	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/host/workspace"
+	"vibevalley.dev/vibevalley/gui/state"
 )
 
 func makeSamplePNG(t *testing.T, w, h int) []byte {
@@ -38,7 +38,7 @@ func TestOpenImageInRightCompanionPaneFromTerminalAndMemoryAttachment(t *testing
 		t.Fatal(err)
 	}
 
-	s := shell.NewShell(nil, platform.NewHost(), true)
+	s := state.NewApp(nil, true)
 	pg := New()
 	repo := &RepoEntry{
 		ID:   "repo-img",
@@ -53,7 +53,7 @@ func TestOpenImageInRightCompanionPaneFromTerminalAndMemoryAttachment(t *testing
 	pg.mu.Unlock()
 
 	// 1. Terminal link click (outside repo root) switches from Terminal tab to Files image viewer.
-	res, ok := shell.ResolveTerminalFileLink(termImg, repoDir, repoDir)
+	res, ok := workspace.ResolveTerminalFileLink(termImg, repoDir, repoDir)
 	if !ok || res.AbsPath != termImg {
 		t.Fatalf("ResolveTerminalFileLink(%q) = (%+v, %v)", termImg, res, ok)
 	}

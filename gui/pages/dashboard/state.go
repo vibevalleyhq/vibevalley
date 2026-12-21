@@ -14,7 +14,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/components/rich"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/core"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
@@ -44,12 +44,8 @@ type Page struct {
 	refreshCount      int
 	ux                *dashboardUXState
 
-	OnOpenChat func(s *shell.Shell, agentID string)
-
-	OnFilterBoardRepo func(repo string)
-	OnSetBoardScope   func(scope string)
-	OnNewIssue        func(s *shell.Shell, status protocol.IssueStatus)
-	ArchivedInbox     func() map[string]bool
+	OnOpenChat    func(s *state.App, agentID string)
+	ArchivedInbox func() map[string]bool
 }
 
 // New constructs a Dashboard page defaulted to Overview and a 7-day Retro window.
@@ -93,11 +89,11 @@ func (st *Page) SecondaryOpen() bool {
 }
 
 // BuildDecisionQueue constructs the prioritized decision queue for tests and overview rendering.
-func (st *Page) BuildDecisionQueue(s *shell.Shell, board *protocol.BoardSlice, sessions *protocol.SessionsSlice, inbox *protocol.InboxSlice) []DecisionItem {
+func (st *Page) BuildDecisionQueue(s *state.App, board *protocol.BoardSlice, sessions *protocol.SessionsSlice, inbox *protocol.InboxSlice) []DecisionItem {
 	return st.buildDecisionQueue(s, board, sessions, inbox)
 }
 
-func uxText(s *shell.Shell, zh, en string) string { return s.Text(zh, en) }
+func uxText(s *state.App, zh, en string) string { return s.Text(zh, en) }
 
 type dashboardAttentionItem struct {
 	Key        string
@@ -117,7 +113,7 @@ type DecisionItem struct {
 }
 
 // #094: Time-of-day aware greeting + vector icon.
-func TimeGreeting(s *shell.Shell, now time.Time) (string, string) {
+func TimeGreeting(s *state.App, now time.Time) (string, string) {
 	h := now.Hour()
 	switch {
 	case h >= 5 && h < 12:
@@ -135,7 +131,7 @@ func TimeGreeting(s *shell.Shell, now time.Time) (string, string) {
 
 // #022 / #094: Build priority-ranked decision queue (Approvals/Blocked > Mentions > Reviews > High-Priority Issues).
 func (st *Page) buildDecisionQueue(
-	s *shell.Shell,
+	s *state.App,
 	board *protocol.BoardSlice,
 	sessions *protocol.SessionsSlice,
 	inbox *protocol.InboxSlice,
@@ -269,7 +265,7 @@ func ComputeSectionOrder(decisions []DecisionItem, working []protocol.SessionVie
 	return []string{"decisions", "secondary", "digest"}
 }
 
-func decisionCategoryLabel(s *shell.Shell, cat string) (string, design.TagTone) {
+func decisionCategoryLabel(s *state.App, cat string) (string, design.TagTone) {
 	switch cat {
 	case "approval":
 		return locales.MobileAwaitingReply(), design.TagToneWait
@@ -284,21 +280,21 @@ func decisionCategoryLabel(s *shell.Shell, cat string) (string, design.TagTone) 
 	}
 }
 
-func (st *Page) openDecisionTarget(s *shell.Shell, item dashboardAttentionItem) {
+func (st *Page) openDecisionTarget(s *state.App, item dashboardAttentionItem) {
 	switch item.TargetKind {
 	case "issue":
-		s.OpenTarget(shell.RouteBoard, item.IssueID)
+		s.OpenTarget(state.RouteBoard, item.IssueID)
 	case "session":
-		s.OpenTarget(shell.RouteSessions, item.SessionID)
+		s.OpenTarget(state.RouteSessions, item.SessionID)
 	case "channel":
-		s.OpenTarget(shell.RouteChannels, item.ChannelID)
+		s.OpenTarget(state.RouteChannels, item.ChannelID)
 	default:
 		s.Navigate("/inbox")
 	}
 }
 
 // ResolveMorningDigest returns the cached or freshly-loaded morning digest for board.
-func (st *Page) ResolveMorningDigest(s *shell.Shell, board *protocol.BoardSlice, sessions *protocol.SessionsSlice) protocol.MorningDigest {
+func (st *Page) ResolveMorningDigest(s *state.App, board *protocol.BoardSlice, sessions *protocol.SessionsSlice) protocol.MorningDigest {
 	boardSeq := board.Seq
 	st.mu.Lock()
 	cached := st.digest
@@ -307,7 +303,7 @@ func (st *Page) ResolveMorningDigest(s *shell.Shell, board *protocol.BoardSlice,
 	if !loaded && !alreadyLoading && platform.IsAppRunning() && s.Bridge != nil {
 		st.digestLoading = true
 		st.mu.Unlock()
-		shell.CallRPCAsync[protocol.MorningDigest](s, "dashboard-digest", 3*time.Second, protocol.EndpointIssueDigestGet, protocol.IssueDigestGetInput{}, func(got protocol.MorningDigest, err error) {
+		state.CallRPCAsync[protocol.MorningDigest](s, "dashboard-digest", 3*time.Second, protocol.EndpointIssueDigestGet, protocol.IssueDigestGetInput{}, func(got protocol.MorningDigest, err error) {
 			st.mu.Lock()
 			st.digestLoading = false
 			if err == nil {
@@ -331,7 +327,7 @@ func (st *Page) ResolveMorningDigest(s *shell.Shell, board *protocol.BoardSlice,
 
 	if s.Bridge != nil && !platform.IsAppRunning() {
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-		got, err := shell.CallRPC[protocol.MorningDigest](ctx, s, protocol.EndpointIssueDigestGet, protocol.IssueDigestGetInput{})
+		got, err := state.CallRPC[protocol.MorningDigest](ctx, s, protocol.EndpointIssueDigestGet, protocol.IssueDigestGetInput{})
 		cancel()
 		if err == nil {
 			st.mu.Lock()
@@ -425,7 +421,7 @@ func deriveMorningDigestFromSlices(board *protocol.BoardSlice, sessions *protoco
 }
 
 // ResolveRetroReport returns the cached or freshly-loaded retro report for board/win.
-func (st *Page) ResolveRetroReport(s *shell.Shell, board *protocol.BoardSlice, win protocol.RetroWindow) protocol.IssueRetroReport {
+func (st *Page) ResolveRetroReport(s *state.App, board *protocol.BoardSlice, win protocol.RetroWindow) protocol.IssueRetroReport {
 	boardSeq := board.Seq
 	st.mu.Lock()
 	if st.retro != nil && st.retroWindowLoaded == win && st.retroBoardSeq == boardSeq {
@@ -439,7 +435,7 @@ func (st *Page) ResolveRetroReport(s *shell.Shell, board *protocol.BoardSlice, w
 		st.retroLoading = true
 		st.mu.Unlock()
 		wCopy := win
-		shell.CallRPCAsync[protocol.IssueRetroReport](s, "dashboard-retro", 3*time.Second, protocol.EndpointIssueRetroGet, protocol.IssueRetroGetInput{Window: &wCopy}, func(got protocol.IssueRetroReport, err error) {
+		state.CallRPCAsync[protocol.IssueRetroReport](s, "dashboard-retro", 3*time.Second, protocol.EndpointIssueRetroGet, protocol.IssueRetroGetInput{Window: &wCopy}, func(got protocol.IssueRetroReport, err error) {
 			st.mu.Lock()
 			st.retroLoading = false
 			if err == nil {
@@ -460,7 +456,7 @@ func (st *Page) ResolveRetroReport(s *shell.Shell, board *protocol.BoardSlice, w
 	if s.Bridge != nil && !platform.IsAppRunning() {
 		wCopy := win
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-		got, err := shell.CallRPC[protocol.IssueRetroReport](ctx, s, protocol.EndpointIssueRetroGet, protocol.IssueRetroGetInput{Window: &wCopy})
+		got, err := state.CallRPC[protocol.IssueRetroReport](ctx, s, protocol.EndpointIssueRetroGet, protocol.IssueRetroGetInput{Window: &wCopy})
 		cancel()
 		if err == nil {
 			st.mu.Lock()
@@ -527,7 +523,7 @@ func countDashboardIssues(board *protocol.BoardSlice) (openCount int, reviewCoun
 	return openCount, reviewCount
 }
 
-func repoHealthBadgeStyle(s *shell.Shell, status protocol.RepoHealthStatus, p design.Palette) (bg, fg style.Color, text string) {
+func repoHealthBadgeStyle(s *state.App, status protocol.RepoHealthStatus, p design.Palette) (bg, fg style.Color, text string) {
 	switch status {
 	case protocol.RepoHealthStatusAtRisk:
 		return p.WarnSoft, p.WarnInk, locales.DashboardAtRisk()
@@ -538,7 +534,7 @@ func repoHealthBadgeStyle(s *shell.Shell, status protocol.RepoHealthStatus, p de
 	}
 }
 
-func repoHealthDetailText(s *shell.Shell, rh protocol.RepoHealth, nowMs int64) string {
+func repoHealthDetailText(s *state.App, rh protocol.RepoHealth, nowMs int64) string {
 	if rh.Status != protocol.RepoHealthStatusOnTrack && len(rh.Reasons) > 0 {
 		parts := make([]string, 0, len(rh.Reasons))
 		for _, r := range rh.Reasons {
@@ -552,7 +548,7 @@ func repoHealthDetailText(s *shell.Shell, rh protocol.RepoHealth, nowMs int64) s
 	return fmt.Sprintf(locales.DashboardDActiveDIn(), rh.InProgressIssues, rh.InReviewIssues)
 }
 
-func repoHealthReasonLabel(s *shell.Shell, r protocol.RepoHealthReason) string {
+func repoHealthReasonLabel(s *state.App, r protocol.RepoHealthReason) string {
 	switch r {
 	case protocol.RepoHealthReasonBlockedIssues:
 		return locales.DashboardHasBlockedIssues()
@@ -573,7 +569,7 @@ func repoHealthReasonLabel(s *shell.Shell, r protocol.RepoHealthReason) string {
 	}
 }
 
-func formatDurationCompact(ms int64, s *shell.Shell) string {
+func formatDurationCompact(ms int64, s *state.App) string {
 	if ms < 60_000 {
 		return locales.DashboardDs(int(max(1, ms/1000)))
 	}

@@ -9,14 +9,14 @@ import (
 	bizblock "vibevalley.dev/vibevalley/gui/components/blockeditor"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/note"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
 func (st *Page) buildDocContext(
 	p design.Palette,
-	s *shell.Shell,
+	s *state.App,
 	activeEntry noteEntry,
 	blocks []protocol.DocBlock,
 	editingBlockID string,
@@ -379,7 +379,7 @@ func (st *Page) buildDocContext(
 	}
 }
 
-func (st *Page) updateDocBlockRPC(s *shell.Shell, noteID string, updated protocol.DocBlock) {
+func (st *Page) updateDocBlockRPC(s *state.App, noteID string, updated protocol.DocBlock) {
 	st.mu.Lock()
 	prev := cloneDocBlocksSlice(st.DocBlocks)
 	next := note.ReplaceBlockByID(st.DocBlocks, updated.ID, func(_ *protocol.DocBlock) protocol.DocBlock {
@@ -395,7 +395,7 @@ func (st *Page) updateDocBlockRPC(s *shell.Shell, noteID string, updated protoco
 	}
 }
 
-func (st *Page) insertDocBlockAtRPC(s *shell.Shell, noteID, anchorID string, blk protocol.DocBlock, after bool) {
+func (st *Page) insertDocBlockAtRPC(s *state.App, noteID, anchorID string, blk protocol.DocBlock, after bool) {
 	st.mu.Lock()
 	prev := cloneDocBlocksSlice(st.DocBlocks)
 	if blk.ID == "" {
@@ -428,7 +428,7 @@ func (st *Page) insertDocBlockAtRPC(s *shell.Shell, noteID, anchorID string, blk
 	st.bumpDoc(s)
 }
 
-func (st *Page) deleteDocBlocksBatchRPC(s *shell.Shell, noteID string, blockIDs []string) {
+func (st *Page) deleteDocBlocksBatchRPC(s *state.App, noteID string, blockIDs []string) {
 	if len(blockIDs) == 0 {
 		return
 	}
@@ -449,7 +449,7 @@ func (st *Page) deleteDocBlocksBatchRPC(s *shell.Shell, noteID string, blockIDs 
 	st.bumpDoc(s)
 }
 
-func (st *Page) turnIntoDocBlockRPC(s *shell.Shell, noteID, blockID string, targetKind protocol.BlockKindType, headingLevel uint8) {
+func (st *Page) turnIntoDocBlockRPC(s *state.App, noteID, blockID string, targetKind protocol.BlockKindType, headingLevel uint8) {
 	st.mu.Lock()
 	prev := cloneDocBlocksSlice(st.DocBlocks)
 	curBlk := note.FindBlock(st.DocBlocks, blockID)
@@ -477,7 +477,7 @@ func (st *Page) turnIntoDocBlockRPC(s *shell.Shell, noteID, blockID string, targ
 	st.bumpDoc(s)
 }
 
-func (st *Page) indentDocBlockRPC(s *shell.Shell, noteID, blockID string) bool {
+func (st *Page) indentDocBlockRPC(s *state.App, noteID, blockID string) bool {
 	st.mu.Lock()
 	prev := cloneDocBlocksSlice(st.DocBlocks)
 	st.mu.Unlock()
@@ -490,7 +490,7 @@ func (st *Page) indentDocBlockRPC(s *shell.Shell, noteID, blockID string) bool {
 	return true
 }
 
-func (st *Page) outdentDocBlockRPC(s *shell.Shell, noteID, blockID string) bool {
+func (st *Page) outdentDocBlockRPC(s *state.App, noteID, blockID string) bool {
 	st.mu.Lock()
 	prev := cloneDocBlocksSlice(st.DocBlocks)
 	st.mu.Unlock()
@@ -503,7 +503,7 @@ func (st *Page) outdentDocBlockRPC(s *shell.Shell, noteID, blockID string) bool 
 	return true
 }
 
-func (st *Page) splitDocBlockRPC(s *shell.Shell, noteID, blockID, beforeText, afterText string) {
+func (st *Page) splitDocBlockRPC(s *state.App, noteID, blockID, beforeText, afterText string) {
 	st.mu.Lock()
 	prev := cloneDocBlocksSlice(st.DocBlocks)
 	st.NextBlockSeq++
@@ -540,7 +540,7 @@ func (st *Page) splitDocBlockRPC(s *shell.Shell, noteID, blockID, beforeText, af
 	st.bumpDoc(s)
 }
 
-func (st *Page) dropDocBlockRPC(s *shell.Shell, noteID, draggedID, targetID string, edge bizblock.DropEdge) {
+func (st *Page) dropDocBlockRPC(s *state.App, noteID, draggedID, targetID string, edge bizblock.DropEdge) {
 	st.mu.Lock()
 	prev := cloneDocBlocksSlice(st.DocBlocks)
 	ux := st.uxLocked()
@@ -553,7 +553,7 @@ func (st *Page) dropDocBlockRPC(s *shell.Shell, noteID, draggedID, targetID stri
 	st.bumpDoc(s)
 }
 
-func (st *Page) mutateDocTableRPC(s *shell.Shell, noteID, blockID, op string, a, b int32, text *string) {
+func (st *Page) mutateDocTableRPC(s *state.App, noteID, blockID, op string, a, b int32, text *string) {
 	switch op {
 	case "addCol":
 		op = "addColumn"

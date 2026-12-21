@@ -11,7 +11,7 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	bizboard "vibevalley.dev/vibevalley/gui/components/board"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
@@ -89,7 +89,7 @@ func LaneStats(issues []protocol.Issue, status protocol.IssueStatus) (total int,
 }
 
 // LaneRuleTooltip formats the flow rule tooltip with total and blocked counts for a Kanban lane (#007).
-func LaneRuleTooltip(s *shell.Shell, status protocol.IssueStatus, total, blocked int) string {
+func LaneRuleTooltip(s *state.App, status protocol.IssueStatus, total, blocked int) string {
 	var rule string
 	switch status {
 	case protocol.IssueStatusBacklog:
@@ -124,7 +124,7 @@ func (pg *Page) isBoardIssueFocused(id protocol.IssueId) bool {
 	return focused == id
 }
 
-func renderBoardDropGhost(s *shell.Shell, p design.Palette, col boardStatusColumn, dragged protocol.Issue) {
+func renderBoardDropGhost(s *state.App, p design.Palette, col boardStatusColumn, dragged protocol.Issue) {
 	bizboard.DropGhost(p, bizboard.DropGhostProps{
 		StatusKey:   string(col.Status),
 		ColumnTitle: boardColumnTitle(s, col),
@@ -136,7 +136,7 @@ func renderBoardDropGhost(s *shell.Shell, p design.Palette, col boardStatusColum
 	})
 }
 
-func (pg *Page) renderBoardKanbanPersistent(s *shell.Shell, p design.Palette, ex *boardExtraState, hideClosed bool) {
+func (pg *Page) renderBoardKanbanPersistent(s *state.App, p design.Palette, ex *boardExtraState, hideClosed bool) {
 	visibleCols := boardColumns
 	if hideClosed {
 		visibleCols = boardColumns[:4]
@@ -235,7 +235,7 @@ func (pg *Page) renderBoardKanbanPersistent(s *shell.Shell, p design.Palette, ex
 	})
 }
 
-func (pg *Page) renderBoardKanbanLaneHeader(s *shell.Shell, p design.Palette, col boardStatusColumn, snap boardRenderSnap) {
+func (pg *Page) renderBoardKanbanLaneHeader(s *state.App, p design.Palette, col boardStatusColumn, snap boardRenderSnap) {
 	colStatus := col.Status
 	filtered, _ := pg.effectiveBoardSnap(s, snap.board)
 	ex := pg.ensureExtra()
@@ -294,7 +294,7 @@ func (pg *Page) renderBoardKanbanLaneHeader(s *shell.Shell, p design.Palette, co
 }
 
 func (pg *Page) buildBoardKanbanLaneRows(
-	s *shell.Shell,
+	s *state.App,
 	ex *boardExtraState,
 	col boardStatusColumn,
 	visibleCols []boardStatusColumn,
@@ -453,7 +453,7 @@ func (pg *Page) buildBoardKanbanLaneRows(
 }
 
 func (pg *Page) renderBoardKanbanLaneList(
-	s *shell.Shell,
+	s *state.App,
 	p design.Palette,
 	ex *boardExtraState,
 	col boardStatusColumn,
@@ -524,7 +524,7 @@ func projectActionLabel(iss protocol.Issue) string {
 }
 
 func (pg *Page) renderBoardIssueCard(
-	s *shell.Shell,
+	s *state.App,
 	p design.Palette,
 	board *protocol.BoardSlice,
 	iss protocol.Issue,
@@ -664,7 +664,7 @@ func (pg *Page) renderBoardIssueCard(
 	})
 }
 
-func (pg *Page) renderBoardKanbanGrouped(s *shell.Shell, p design.Palette, ex *boardExtraState, groupBy string) {
+func (pg *Page) renderBoardKanbanGrouped(s *state.App, p design.Palette, ex *boardExtraState, groupBy string) {
 	computeGroups := func() (boardRenderSnap, map[protocol.IssueId]protocol.Issue, []boardIssueGroup) {
 		snap := pg.snapshotBoardRender(s, ex)
 		effectiveFiltered, effectiveByID := pg.effectiveBoardSnap(s, snap.board)

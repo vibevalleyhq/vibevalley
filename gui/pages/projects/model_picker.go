@@ -4,7 +4,7 @@ import (
 	"context"
 	"maps"
 	"time"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
@@ -64,7 +64,7 @@ func (pg *Page) startModelProbeLocked(id string, force bool) bool {
 	return true
 }
 
-func (pg *Page) refreshModelPicker(s *shell.Shell, id string, force bool) {
+func (pg *Page) refreshModelPicker(s *state.App, id string, force bool) {
 	if s == nil || s.Bridge == nil {
 		return
 	}
@@ -89,8 +89,8 @@ func (pg *Page) refreshModelPicker(s *shell.Shell, id string, force bool) {
 			info, err = s.Store.Catalog.RefreshRuntime(ctx, id)
 			list, _ = s.Store.Catalog.RefreshRuntimes(ctx)
 		} else {
-			info, err = shell.CallRPC[protocol.RuntimeInfo](ctx, s, protocol.EndpointRuntimeRefresh, protocol.RuntimeRefreshInput{Id: id})
-			list, _ = shell.CallRPC[[]protocol.RuntimeInfo](ctx, s, protocol.EndpointRuntimeList, nil)
+			info, err = state.CallRPC[protocol.RuntimeInfo](ctx, s, protocol.EndpointRuntimeRefresh, protocol.RuntimeRefreshInput{Id: id})
+			list, _ = state.CallRPC[[]protocol.RuntimeInfo](ctx, s, protocol.EndpointRuntimeList, nil)
 		}
 		pg.mu.Lock()
 		pg.finishModelProbeLocked(id, list, info, err == nil)

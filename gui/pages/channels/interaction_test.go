@@ -9,16 +9,16 @@ import (
 	"testing"
 
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
 
-func testChannelUI(t *testing.T, sh *shell.Shell) (*myui.Tester, func(string)) {
+func testChannelUI(t *testing.T, sh *state.App) (*myui.Tester, func(string)) {
 	t.Helper()
 	sh.SetLocale(protocol.LocaleZh)
-	sh.Navigate(string(shell.RouteChannels))
+	sh.Navigate(string(state.RouteChannels))
 	tt := myui.NewTester(sh.View, 1440, 900)
 	t.Cleanup(tt.Close)
 	tt.Frame()

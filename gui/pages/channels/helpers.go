@@ -8,14 +8,14 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
 
-func trackChannelTimeline(s *shell.Shell, local *myui.Signal[int]) {
+func trackChannelTimeline(s *state.App, local *myui.Signal[int]) {
 	if s != nil {
-		shell.TrackSeqSig(s.CollabSeq)
+		state.TrackSeqSig(s.Store.CollabSeq)
 	}
 	if local != nil {
 		_ = local.Get()
@@ -28,7 +28,7 @@ func bumpIntSignal(sig *myui.Signal[int]) {
 	}
 }
 
-func bumpChannelUI(s *shell.Shell, ex *channelComposerExtra) {
+func bumpChannelUI(s *state.App, ex *channelComposerExtra) {
 	if ex != nil {
 		bumpIntSignal(ex.hoverRev)
 		bumpIntSignal(ex.timelineRev)
@@ -38,7 +38,7 @@ func bumpChannelUI(s *shell.Shell, ex *channelComposerExtra) {
 	s.BumpLocal()
 }
 
-func isChannelZh(s *shell.Shell) bool {
+func isChannelZh(s *state.App) bool {
 	return s == nil || s.Locale != protocol.LocaleEn
 }
 
@@ -194,7 +194,7 @@ func channelPreviewTime(ms int64) string {
 	return t.Format("15:04")
 }
 
-func formatChannelClock(s *shell.Shell, ms int64) string {
+func formatChannelClock(s *state.App, ms int64) string {
 	t := time.UnixMilli(ms).Local()
 	if s != nil && s.LocaleCode() == "en" {
 		return t.Format("03:04 PM")
@@ -232,4 +232,4 @@ func truncateDisplayCols(s string, maxCols int) string {
 	return s
 }
 
-func extractSelectedText(el myui.Element) string { return shell.ExtractSelectedText(el) }
+func extractSelectedText(el myui.Element) string { return state.ExtractSelectedText(el) }

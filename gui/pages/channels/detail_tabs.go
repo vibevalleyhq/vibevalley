@@ -5,13 +5,13 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	bizboard "vibevalley.dev/vibevalley/gui/components/board"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
 
-func (pg *Page) renderChannelIssuesTab(s *shell.Shell, p design.Palette, repoName string) {
+func (pg *Page) renderChannelIssuesTab(s *state.App, p design.Palette, repoName string) {
 	board := s.Bridge.Board()
 	var issues []protocol.Issue
 	if board != nil {
@@ -49,7 +49,7 @@ func (pg *Page) renderChannelIssuesTab(s *shell.Shell, p design.Palette, repoNam
 				style.BorderColor(p.ShellBorder),
 				style.Cursor(style.CursorPointer),
 			).OnClick(func() {
-				s.OpenTarget(shell.RouteBoard, issID)
+				s.OpenTarget(state.RouteBoard, issID)
 			}).Children(func() {
 				bizboard.StatusMark(string(normalizeBoardStatus(iss.Status)), 14, p)
 				myui.Textf("#%d %s", iss.Number, iss.Title).Style(
@@ -65,7 +65,7 @@ func (pg *Page) renderChannelIssuesTab(s *shell.Shell, p design.Palette, repoNam
 	})
 }
 
-func (pg *Page) renderChannelCronsTab(s *shell.Shell, p design.Palette, channelID string) {
+func (pg *Page) renderChannelCronsTab(s *state.App, p design.Palette, channelID string) {
 	s.TrackSlices(protocol.SliceMaskOps)
 	status, _ := s.Bridge.Status()
 	ops := s.Bridge.Ops()

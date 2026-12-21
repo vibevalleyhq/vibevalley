@@ -12,13 +12,13 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 
 	"vibevalley.dev/vibevalley/locales"
 )
 
-func renderAgentCreateCard(s *shell.Shell, p design.Palette, st *Page, role string, chosenRuntime string, runtimes []protocol.RuntimeInfo) {
+func renderAgentCreateCard(s *state.App, p design.Palette, st *Page, role string, chosenRuntime string, runtimes []protocol.RuntimeInfo) {
 	title := locales.AgentsNewWorkerTeammate()
 	if role == "orchestrator" {
 		title = locales.AgentsNewOrchestrator2()
@@ -84,7 +84,7 @@ func renderAgentCreateCard(s *shell.Shell, p design.Palette, st *Page, role stri
 }
 
 func renderTemplatesGallerySection(
-	s *shell.Shell,
+	s *state.App,
 	p design.Palette,
 	st *Page,
 	matched []protocol.AgentTemplate,
@@ -182,7 +182,7 @@ func renderTemplatesGallerySection(
 		})
 }
 
-func renderTemplateCard(s *shell.Shell, p design.Palette, st *Page, tpl protocol.AgentTemplate, runtimes []protocol.RuntimeInfo) {
+func renderTemplateCard(s *state.App, p design.Palette, st *Page, tpl protocol.AgentTemplate, runtimes []protocol.RuntimeInfo) {
 	roleLabel := locales.AgentsWorker()
 	avatarHint := "avatar-" + tpl.Id
 	if tpl.Role == protocol.AgentRoleOrchestrator {
@@ -272,7 +272,7 @@ func renderAgentCodeMono(code string, p design.Palette) {
 	design.Text(code, design.RoleCode, p, style.TextColor(p.Muted), style.SingleLine(true))
 }
 
-func renderAgentModeLabel(s *shell.Shell, mode protocol.AgentExecutionMode, p design.Palette) {
+func renderAgentModeLabel(s *state.App, mode protocol.AgentExecutionMode, p design.Palette) {
 	label := locales.AgentsManaged()
 	if mode == protocol.AgentExecutionModeExternal {
 		label = locales.AgentsExternal()
@@ -368,7 +368,7 @@ func CapabilityLabels(zh bool, ag protocol.Agent) []CapabilityTag {
 	return out
 }
 
-func renderAgentCapabilityPills(s *shell.Shell, p design.Palette, ag protocol.Agent) {
+func renderAgentCapabilityPills(s *state.App, p design.Palette, ag protocol.Agent) {
 	caps := CapabilityLabels((s == nil || s.Locale != protocol.LocaleEn), ag)
 	if len(caps) == 0 {
 		return
@@ -389,7 +389,7 @@ func agentRowUXState(st *Page, agentID string) (installing, highlighted bool) {
 	return installing, highlighted
 }
 
-func renderAgentStatusTag(s *shell.Shell, p design.Palette, st *Page, agentID string) {
+func renderAgentStatusTag(s *state.App, p design.Palette, st *Page, agentID string) {
 	installing, highlighted := agentRowUXState(st, agentID)
 	zh := (s == nil || s.Locale != protocol.LocaleEn)
 	if installing {
@@ -401,7 +401,7 @@ func renderAgentStatusTag(s *shell.Shell, p design.Palette, st *Page, agentID st
 	}
 }
 
-func (st *Page) adoptTemplateOptimistic(s *shell.Shell, tpl protocol.AgentTemplate, runtimeID string) {
+func (st *Page) adoptTemplateOptimistic(s *state.App, tpl protocol.AgentTemplate, runtimeID string) {
 	st.mu.Lock()
 	if st.installingTemplates[tpl.Id] {
 		st.mu.Unlock()
@@ -427,7 +427,7 @@ func (st *Page) adoptTemplateOptimistic(s *shell.Shell, tpl protocol.AgentTempla
 		req.Runtime = &rtCopy
 	}
 	complete := func(ctx context.Context) {
-		final, err := shell.CallRPC[protocol.Agent](ctx, s, protocol.EndpointAgentTemplateInstall, req)
+		final, err := state.CallRPC[protocol.Agent](ctx, s, protocol.EndpointAgentTemplateInstall, req)
 		st.mu.Lock()
 		delete(st.installingAgentIDs, tempID)
 		delete(st.installingTemplates, tpl.Id)
@@ -465,7 +465,7 @@ func (st *Page) adoptTemplateOptimistic(s *shell.Shell, tpl protocol.AgentTempla
 	complete(context.Background())
 }
 
-func notifyAgentDeletedUndo(s *shell.Shell, st *Page, agentName string, cachedJSON []byte) {
+func notifyAgentDeletedUndo(s *state.App, st *Page, agentName string, cachedJSON []byte) {
 	if s == nil || len(cachedJSON) == 0 {
 		return
 	}
@@ -478,7 +478,7 @@ func notifyAgentDeletedUndo(s *shell.Shell, st *Page, agentName string, cachedJS
 	)
 }
 
-func restoreDeletedAgentFromJSON(s *shell.Shell, st *Page, cachedJSON []byte) {
+func restoreDeletedAgentFromJSON(s *state.App, st *Page, cachedJSON []byte) {
 	var ag protocol.Agent
 	if err := json.Unmarshal(cachedJSON, &ag); err != nil || ag.Id == "" {
 		return
@@ -508,7 +508,7 @@ func restoreDeletedAgentFromJSON(s *shell.Shell, st *Page, cachedJSON []byte) {
 		applyRestore(ag)
 		return
 	}
-	shell.CallRPCAsync(s, "agent-restore-"+ag.Id, 10*time.Second, protocol.EndpointAgentCreate, ag, func(got protocol.Agent, err error) {
+	state.CallRPCAsync(s, "agent-restore-"+ag.Id, 10*time.Second, protocol.EndpointAgentCreate, ag, func(got protocol.Agent, err error) {
 		if err == nil && got.Id != "" {
 			ag = got
 		}

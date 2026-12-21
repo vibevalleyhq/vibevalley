@@ -3,8 +3,7 @@ package projects
 import (
 	"maps"
 
-	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
@@ -18,7 +17,7 @@ type projectSessionPaneSnapshot struct {
 	ComposerOpts    ChatComposerOptions
 }
 
-func (pg *Page) snapshotSessionPane(s *shell.Shell) projectSessionPaneSnapshot {
+func (pg *Page) snapshotSessionPane(s *state.App) projectSessionPaneSnapshot {
 	curFeedRev := uint64(0)
 	curComposerRev := uint64(0)
 	if pg.domains != nil {
@@ -30,8 +29,8 @@ func (pg *Page) snapshotSessionPane(s *shell.Shell) projectSessionPaneSnapshot {
 		}
 	}
 	shellRev := uint64(0)
-	if s != nil && s.Rev != nil {
-		shellRev = s.Rev.Peek()
+	if s != nil && s.Store.Rev != nil {
+		shellRev = s.Store.Rev.Peek()
 	}
 	pg.mu.Lock()
 	repo := pg.activeRepoLocked()
@@ -64,7 +63,7 @@ func (pg *Page) snapshotSessionPane(s *shell.Shell) projectSessionPaneSnapshot {
 	}
 	if shouldApplyRestored {
 		pg.mu.Unlock()
-		if platform.IsAppRunning() && s != nil && s.Host != nil && s.Host.MainWindow() != nil {
+		if s.IsAppRunning() && s.HasLiveWindow() {
 			d, f := restoredDraft, restoredFile
 			pg.restoreOnUI(s, paneKey, func() {
 				pg.applyRestoredSessionSignals(d, f)
@@ -335,10 +334,10 @@ func (pg *Page) snapshotSessionPane(s *shell.Shell) projectSessionPaneSnapshot {
 	return out
 }
 
-func (pg *Page) snapshotChatFeedOptions(s *shell.Shell) ChatFeedOptions {
+func (pg *Page) snapshotChatFeedOptions(s *state.App) ChatFeedOptions {
 	return pg.snapshotSessionPane(s).FeedOpts
 }
 
-func (pg *Page) snapshotComposerOptions(s *shell.Shell) ChatComposerOptions {
+func (pg *Page) snapshotComposerOptions(s *state.App) ChatComposerOptions {
 	return pg.snapshotSessionPane(s).ComposerOpts
 }

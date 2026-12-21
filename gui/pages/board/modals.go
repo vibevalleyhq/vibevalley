@@ -4,16 +4,16 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
 
-func (pg *Page) renderBoardCreateBar(s *shell.Shell, p design.Palette, repoFilter string) {
+func (pg *Page) renderBoardCreateBar(s *state.App, p design.Palette, repoFilter string) {
 	pg.renderRichNewIssueComposer(s, p, repoFilter)
 }
 
-func (pg *Page) renderIssuePeekModal(s *shell.Shell, p design.Palette, iss *protocol.Issue) {
+func (pg *Page) renderIssuePeekModal(s *state.App, p design.Palette, iss *protocol.Issue) {
 	ex := pg.ensureExtra()
 	dismissPeek := func() {
 		pg.extraMu.Lock()
@@ -89,7 +89,7 @@ func (pg *Page) renderIssuePeekModal(s *shell.Shell, p design.Palette, iss *prot
 		})
 }
 
-func (pg *Page) renderBoardShortcutsModal(s *shell.Shell, p design.Palette) {
+func (pg *Page) renderBoardShortcutsModal(s *state.App, p design.Palette) {
 	ex := pg.ensureExtra()
 	design.Dialog(ex.helpOpenSig, design.DialogOptions{
 		ID:         "board-shortcuts",

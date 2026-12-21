@@ -10,18 +10,18 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
 
 // SaveProviders dispatches provider.update with the current provider draft state.
-func (pg *Page) SaveProviders(s *shell.Shell) { pg.saveProviders(s, nil) }
+func (pg *Page) SaveProviders(s *state.App) { pg.saveProviders(s, nil) }
 
 // VerifyProvider dispatches provider.verify for the named provider ID.
-func (pg *Page) VerifyProvider(s *shell.Shell, id string) { pg.verifyProvider(s, id) }
+func (pg *Page) VerifyProvider(s *state.App, id string) { pg.verifyProvider(s, id) }
 
-func (pg *Page) ensureProviderStatusLoaded(s *shell.Shell) {
+func (pg *Page) ensureProviderStatusLoaded(s *state.App) {
 	if s == nil || s.Bridge == nil {
 		return
 	}
@@ -88,7 +88,7 @@ func (pg *Page) isProvidersDirty(reactive bool) bool {
 	return dirty
 }
 
-func (pg *Page) undoProviders(s *shell.Shell) {
+func (pg *Page) undoProviders(s *state.App) {
 	ex := pg.extra
 	ex.providerRemovingKeys = make(map[string]bool)
 	ex.providerErr = ""
@@ -104,11 +104,11 @@ func (pg *Page) undoProviders(s *shell.Shell) {
 	}
 }
 
-func (pg *Page) saveProviders(s *shell.Shell, onSaved func()) {
+func (pg *Page) saveProviders(s *state.App, onSaved func()) {
 	pg.saveProviderDraft(s, "", onSaved)
 }
 
-func (pg *Page) saveProviderDraft(s *shell.Shell, enableID string, onSaved func()) {
+func (pg *Page) saveProviderDraft(s *state.App, enableID string, onSaved func()) {
 	ex := pg.extra
 	upd := pg.buildProviderUpdate()
 	for i, item := range upd.Providers {
@@ -158,7 +158,7 @@ func (pg *Page) saveProviderDraft(s *shell.Shell, enableID string, onSaved func(
 	})
 }
 
-func (pg *Page) verifyProvider(s *shell.Shell, id string) {
+func (pg *Page) verifyProvider(s *state.App, id string) {
 	if s == nil || s.Bridge == nil || id == "" {
 		return
 	}
@@ -198,7 +198,7 @@ func (pg *Page) verifyProvider(s *shell.Shell, id string) {
 		if err == nil {
 			pg.refreshAfterProviderMutation(s)
 		}
-		if picker != "" && s.Route == shell.RouteSettings && s.SubRoute == "/providers" {
+		if picker != "" && s.Route == state.RouteSettings && s.SubRoute == "/providers" {
 			pg.fieldSig(picker).Set("")
 			pg.flagSig(picker).Set(true)
 			pg.requestSelectTab(s, "models")
@@ -207,7 +207,7 @@ func (pg *Page) verifyProvider(s *shell.Shell, id string) {
 	})
 }
 
-func (pg *Page) addProvider(s *shell.Shell, kind protocol.ProviderKind) {
+func (pg *Page) addProvider(s *state.App, kind protocol.ProviderKind) {
 	ex := pg.extra
 	baseID := string(kind)
 	id := baseID
@@ -237,7 +237,7 @@ func (pg *Page) addProvider(s *shell.Shell, kind protocol.ProviderKind) {
 	}
 }
 
-func (pg *Page) mutateProviderModels(s *shell.Shell, providerID string, fn func([]protocol.ProviderModel) ([]protocol.ProviderModel, bool)) {
+func (pg *Page) mutateProviderModels(s *state.App, providerID string, fn func([]protocol.ProviderModel) ([]protocol.ProviderModel, bool)) {
 	if providerID == "" {
 		return
 	}
@@ -262,7 +262,7 @@ func (pg *Page) mutateProviderModels(s *shell.Shell, providerID string, fn func(
 	}
 }
 
-func (pg *Page) addProviderModel(s *shell.Shell, providerID, modelID string) {
+func (pg *Page) addProviderModel(s *state.App, providerID, modelID string) {
 	mid := strings.TrimSpace(modelID)
 	if mid == "" {
 		return
@@ -279,7 +279,7 @@ func (pg *Page) addProviderModel(s *shell.Shell, providerID, modelID string) {
 	})
 }
 
-func (pg *Page) removeProviderModel(s *shell.Shell, providerID, modelID string) {
+func (pg *Page) removeProviderModel(s *state.App, providerID, modelID string) {
 	mid := strings.TrimSpace(modelID)
 	if mid == "" {
 		return
@@ -290,7 +290,7 @@ func (pg *Page) removeProviderModel(s *shell.Shell, providerID, modelID string) 
 	})
 }
 
-func (pg *Page) removeProvider(s *shell.Shell, id string) {
+func (pg *Page) removeProvider(s *state.App, id string) {
 	ex := pg.extra
 	ex.providers = slices.DeleteFunc(ex.providers, func(item protocol.Provider) bool { return item.Id == id })
 	delete(ex.providerRemovingKeys, id)
@@ -312,7 +312,7 @@ func (pg *Page) removeProvider(s *shell.Shell, id string) {
 	pg.saveProviders(s, func() { pg.flashAutosave(s, "") })
 }
 
-func (pg *Page) renderProvidersPanel(s *shell.Shell, p design.Palette) {
+func (pg *Page) renderProvidersPanel(s *state.App, p design.Palette) {
 	zh := isZhLocale(s)
 	ex := pg.extra
 	providers := append([]protocol.Provider(nil), ex.providers...)
@@ -381,14 +381,14 @@ func (pg *Page) renderProvidersPanel(s *shell.Shell, p design.Palette) {
 }
 
 // HasConfiguredAIProvider reports whether at least one verified chat AI provider is ready (#082).
-func (pg *Page) HasConfiguredAIProvider(_ *shell.Shell) bool {
+func (pg *Page) HasConfiguredAIProvider(_ *state.App) bool {
 	if pg == nil || pg.ux == nil {
 		return false
 	}
 	return pg.ux.providerLoaded && pg.ux.providerChatReady
 }
 
-func (pg *Page) openProviderKey(s *shell.Shell, id, picker string) {
+func (pg *Page) openProviderKey(s *state.App, id, picker string) {
 	ex := pg.extra
 	ex.providerChoosing = false
 	ex.providerFocusID = id
@@ -401,7 +401,7 @@ func (pg *Page) openProviderKey(s *shell.Shell, id, picker string) {
 }
 
 // RenderNoProviderOnboardingBanner renders a 1-step setup card when no AI provider is configured (#082).
-func (pg *Page) RenderNoProviderOnboardingBanner(s *shell.Shell, p design.Palette) {
+func (pg *Page) RenderNoProviderOnboardingBanner(s *state.App, p design.Palette) {
 	if pg == nil || s == nil {
 		return
 	}
@@ -414,7 +414,7 @@ func (pg *Page) RenderNoProviderOnboardingBanner(s *shell.Shell, p design.Palett
 			pg.ensureProviderStatusLoaded(s)
 		})
 	} else {
-		myui.Watch(s.OpsSeq.Get, func(_, _ int64) {
+		myui.Watch(s.Store.OpsSeq.Get, func(_, _ int64) {
 			pg.ensureProviderStatusLoaded(s)
 		})
 	}

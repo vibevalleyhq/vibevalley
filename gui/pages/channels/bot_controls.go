@@ -10,7 +10,7 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
@@ -18,7 +18,7 @@ import (
 
 // SendChannelBotCommand posts a zero-token channel slash command (e.g. /mode, /approve, /deny, /stop, /reset)
 // without disturbing the user's current composer draft.
-func (pg *Page) SendChannelBotCommand(s *shell.Shell, channelID, cmd string) error {
+func (pg *Page) SendChannelBotCommand(s *state.App, channelID, cmd string) error {
 	trimmed := strings.TrimSpace(cmd)
 	if s == nil || s.Bridge == nil || strings.TrimSpace(channelID) == "" || trimmed == "" {
 		return nil
@@ -99,7 +99,7 @@ func resolveChannelLivePermMode(activeCh *protocol.Channel, sessions []protocol.
 }
 
 // renderChannelLiveActivityBar renders the upgraded Raft-style live OAR activity strip above the composer.
-func (pg *Page) renderChannelLiveActivityBar(s *shell.Shell, p design.Palette, channelID string, sessions []protocol.SessionView) {
+func (pg *Page) renderChannelLiveActivityBar(s *state.App, p design.Palette, channelID string, sessions []protocol.SessionView) {
 	presences := ActiveChannelPresences(sessions)
 	if len(presences) == 0 {
 		return
@@ -160,7 +160,7 @@ func (pg *Page) renderChannelLiveActivityBar(s *shell.Shell, p design.Palette, c
 									Style(style.Height(22), style.PaddingX(6)).
 									OnClick(func() {
 										if s != nil {
-											s.OpenTarget(shell.RouteSessions, cur.SessionID)
+											s.OpenTarget(state.RouteSessions, cur.SessionID)
 										}
 									})
 								if cur.Active {
@@ -176,7 +176,7 @@ func (pg *Page) renderChannelLiveActivityBar(s *shell.Shell, p design.Palette, c
 		})
 }
 
-func (pg *Page) renderChannelPermActionRow(s *shell.Shell, p design.Palette, msg MessageView) {
+func (pg *Page) renderChannelPermActionRow(s *state.App, p design.Palette, msg MessageView) {
 	zh := isChannelZh(s)
 	ex := pg.getExtra()
 	pg.extraMu.Lock()

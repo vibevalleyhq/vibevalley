@@ -12,7 +12,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/components/rich"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
@@ -48,10 +48,10 @@ type ChatFeedOptions struct {
 }
 
 // ChatFeed renders the virtualized Agent conversation feed by assembling `gui/components/chat` rows.
-func ChatFeed(p design.Palette, s *shell.Shell, pg *Page) {
+func ChatFeed(p design.Palette, s *state.App, pg *Page) {
 	readOpts := func() ChatFeedOptions {
 		if s != nil {
-			shell.TrackSeqSig(s.SessionsSeq)
+			state.TrackSeqSig(s.Store.SessionSeq)
 		}
 		if pg.domains != nil && pg.domains.FeedRev != nil {
 			_ = pg.domains.FeedRev.Get()
@@ -236,7 +236,7 @@ func usableProjectRuntime(runtimes []protocol.RuntimeInfo, active string, hasPro
 	return false
 }
 
-func renderChatFeedEmptyState(p design.Palette, s *shell.Shell, pg *Page, repo *RepoEntry, activeRuntime string) {
+func renderChatFeedEmptyState(p design.Palette, s *state.App, pg *Page, repo *RepoEntry, activeRuntime string) {
 	zh := s != nil && s.Locale == protocol.LocaleZh
 	pg.mu.Lock()
 	issues := append([]protocol.Issue(nil), pg.RepoIssues...)
@@ -274,7 +274,7 @@ func renderChatFeedEmptyState(p design.Palette, s *shell.Shell, pg *Page, repo *
 
 func renderChatFeedStep(
 	p design.Palette,
-	s *shell.Shell,
+	s *state.App,
 	pg *Page,
 	opts ChatFeedOptions,
 	ev protocol.SessionEvent,
@@ -380,7 +380,7 @@ func renderChatFeedStep(
 	}
 }
 
-func renderChatUserBubble(p design.Palette, s *shell.Shell, pg *Page, opts ChatFeedOptions, ev protocol.SessionEvent) {
+func renderChatUserBubble(p design.Palette, s *state.App, pg *Page, opts ChatFeedOptions, ev protocol.SessionEvent) {
 	zh := s != nil && s.Locale == protocol.LocaleZh
 	foldKey := fmt.Sprintf("user-fold:%d", ev.Seq)
 	repo := opts.Repo
@@ -465,7 +465,7 @@ func renderChatUserBubble(p design.Palette, s *shell.Shell, pg *Page, opts ChatF
 
 func renderChatAssistantMessage(
 	p design.Palette,
-	s *shell.Shell,
+	s *state.App,
 	pg *Page,
 	opts ChatFeedOptions,
 	ev protocol.SessionEvent,
@@ -579,7 +579,7 @@ func renderChatAssistantMessage(
 				},
 				OnNotePress: func(ev rich.VvNotePressEvent) {
 					if s != nil {
-						s.OpenTarget(shell.RouteNotes, ev.ID)
+						s.OpenTarget(state.RouteNotes, ev.ID)
 					}
 				},
 			})
@@ -619,7 +619,7 @@ func renderChatAssistantMessage(
 
 func renderThinkingBlock(
 	p design.Palette,
-	s *shell.Shell,
+	s *state.App,
 	pg *Page,
 	opts ChatFeedOptions,
 	ev protocol.SessionEvent,
@@ -652,7 +652,7 @@ func renderThinkingBlock(
 	})
 }
 
-func openRepoFileTarget(s *shell.Shell, pg *Page, repo *RepoEntry, rawTarget string) {
+func openRepoFileTarget(s *state.App, pg *Page, repo *RepoEntry, rawTarget string) {
 	if repo == nil || strings.TrimSpace(rawTarget) == "" {
 		return
 	}

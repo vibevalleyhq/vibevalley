@@ -9,8 +9,7 @@ import (
 	"sync"
 	"testing"
 
-	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
@@ -49,7 +48,7 @@ func (st *stubProjectsTransport) SubscribeSlices(func(protocol.SliceMask, protoc
 	return func() {}
 }
 
-func newSeededProjectsHarness(t *testing.T) (*Page, *shell.Shell, *stubProjectsTransport) {
+func newSeededProjectsHarness(t *testing.T) (*Page, *state.App, *stubProjectsTransport) {
 	t.Helper()
 	stub := &stubProjectsTransport{
 		bundle: protocol.SliceBundle{
@@ -64,11 +63,10 @@ func newSeededProjectsHarness(t *testing.T) (*Page, *shell.Shell, *stubProjectsT
 	}
 	b.SetStatus(bridge.ConnReady, "")
 
-	s := shell.NewShell(b, platform.NewHost(), true)
+	s := state.NewApp(b, true)
 	pg := New()
 	pg.BindShellWidths(s.SidebarWidthSig, s.RightPaneWidthSig)
-	s.ReactiveMainView = true
-	s.RenderMainView = func(sh *shell.Shell) {
+	s.RenderView = func(sh *state.App) {
 		pg.Render(sh)
 	}
 	t.Cleanup(func() {

@@ -8,7 +8,7 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/locales"
 )
 
@@ -81,7 +81,7 @@ func fuzzySubseqMatch(hay, needle string) bool {
 	return false
 }
 
-func (pg *Page) activateSettingsSearchEntry(s *shell.Shell, entry settingsSearchEntry) {
+func (pg *Page) activateSettingsSearchEntry(s *state.App, entry settingsSearchEntry) {
 	ux := pg.ux
 	ux.highlightSection, ux.highlightTitle = entry.ID, design.PickLocale(isZhLocale(s), entry.TitleZh, entry.TitleEn)
 	for i, match := range matchSettingsSearch(ux.settingsSearch.Peek()) {
@@ -99,7 +99,7 @@ func (pg *Page) activateSettingsSearchEntry(s *shell.Shell, entry settingsSearch
 	pg.requestSelectTab(s, entry.Tab)
 }
 
-func (pg *Page) moveSearchSelection(_ *shell.Shell, delta int) bool {
+func (pg *Page) moveSearchSelection(_ *state.App, delta int) bool {
 	ux := pg.ux
 	matches := matchSettingsSearch(ux.settingsSearch.Peek())
 	if len(matches) == 0 {
@@ -115,7 +115,7 @@ func (pg *Page) moveSearchSelection(_ *shell.Shell, delta int) bool {
 	return true
 }
 
-func (pg *Page) activateSelectedSearch(s *shell.Shell) bool {
+func (pg *Page) activateSelectedSearch(s *state.App) bool {
 	ux := pg.ux
 	matches := matchSettingsSearch(ux.settingsSearch.Peek())
 	if len(matches) == 0 {
@@ -129,7 +129,7 @@ func (pg *Page) activateSelectedSearch(s *shell.Shell) bool {
 	return true
 }
 
-func (pg *Page) renderSettingsSearchBox(s *shell.Shell, p design.Palette) {
+func (pg *Page) renderSettingsSearchBox(s *state.App, p design.Palette) {
 	ux := pg.ux
 	myui.Row().
 		Style(style.Width(style.Percent(100)), style.Height(28), style.PaddingX(8), style.Gap(6),
@@ -168,7 +168,7 @@ func (pg *Page) renderSettingsSearchBox(s *shell.Shell, p design.Palette) {
 		})
 }
 
-func (pg *Page) renderSettingsSearchResults(s *shell.Shell, p design.Palette, rawQuery string) bool {
+func (pg *Page) renderSettingsSearchResults(s *state.App, p design.Palette, rawQuery string) bool {
 	q := strings.TrimSpace(rawQuery)
 	if q == "" {
 		return false
@@ -204,7 +204,7 @@ func (pg *Page) renderSettingsSearchResults(s *shell.Shell, p design.Palette, ra
 	return true
 }
 
-func (pg *Page) renderSettingsHighlightBanner(s *shell.Shell, p design.Palette, activeTab string) {
+func (pg *Page) renderSettingsHighlightBanner(s *state.App, p design.Palette, activeTab string) {
 	ux := pg.ux
 	sec, title := ux.highlightSection, ux.highlightTitle
 	if sec == "" {

@@ -8,7 +8,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/components/rich"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
@@ -43,7 +43,7 @@ func toChatChildSteps(steps []protocol.SessionChildStep) []chat.ChildStep {
 // ActivityWidgets renders a calm single-line parameter-aware ToolCallRow via gui/components/chat.
 func ActivityWidgets(
 	p design.Palette,
-	s *shell.Shell,
+	s *state.App,
 	pg *Page,
 	opts ChatFeedOptions,
 	ev protocol.SessionEvent,
@@ -138,7 +138,7 @@ func renderToolHeaderChips(p design.Palette, pv ToolPreviewData, zh bool) {
 
 func renderSubagentTranscriptCard(
 	p design.Palette,
-	s *shell.Shell,
+	s *state.App,
 	pg *Page,
 	convID string,
 	steps []protocol.SessionChildStep,
@@ -195,10 +195,10 @@ func toChatInteractionPrompt(req protocol.SessionInteractionRequest) chat.Intera
 }
 
 // ChatPromptDock renders pending Plan, Permission, and Ask-User cards via gui/components/chat.
-func ChatPromptDock(p design.Palette, s *shell.Shell, pg *Page) {
+func ChatPromptDock(p design.Palette, s *state.App, pg *Page) {
 	myui.Dynamic(func() {
-		if s != nil && s.Rev != nil {
-			_ = s.Rev.Get()
+		if s != nil && s.Store.Rev != nil {
+			_ = s.Store.Rev.Get()
 		}
 		if pg.domains != nil && pg.domains.FeedRev != nil {
 			_ = pg.domains.FeedRev.Get()

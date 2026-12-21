@@ -6,7 +6,7 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
-	shell "vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 )
 
 // Page owns reactive state for VibeValley's 3-pane /story component catalog workbench.
@@ -93,7 +93,7 @@ func (pg *Page) activeSpec(id string) StorySpec {
 }
 
 // Render builds the 3-pane Story workbench inside Shell's main content pane.
-func (pg *Page) Render(s *shell.Shell) {
+func (pg *Page) Render(s *state.App) {
 	p := design.LightPalette
 	var layers *design.LayerStack = pg.layers
 	var layoutCache *design.LayoutCache
