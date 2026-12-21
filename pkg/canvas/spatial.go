@@ -53,14 +53,6 @@ func BuildSpatialIndex(doc *BoardDoc) SpatialIndex {
 	}
 }
 
-// RectOf returns the cached visual bounding box for element index idx.
-func (s *SpatialIndex) RectOf(idx int) (Rect2, bool) {
-	if idx < 0 || idx >= len(s.rects) {
-		return ZeroRect, false
-	}
-	return s.rects[idx], true
-}
-
 // QueryRect returns sorted element indices whose visual bbox intersects worldRect.
 func (s *SpatialIndex) QueryRect(worldRect Rect2) []int {
 	if !rectIsFinite(worldRect) {

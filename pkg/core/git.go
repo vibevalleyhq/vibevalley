@@ -43,11 +43,6 @@ type GitStatus struct {
 	Entries  []GitStatusEntry `json:"entries"`
 }
 
-// IsClean reports whether there are no tracked or untracked entries.
-func (s GitStatus) IsClean() bool {
-	return len(s.Entries) == 0
-}
-
 func parseGitChange(code byte) GitChange {
 	switch code {
 	case 'M':

@@ -3,7 +3,6 @@ package durable
 import "sync"
 
 const (
-	TelemetryEventSubmit     = "pi.durable.submit"
 	TelemetryEventPhase      = "pi.durable.phase"
 	TelemetryEventEntry      = "pi.durable.entry"
 	TelemetryEventSubmission = "pi.durable.submission"

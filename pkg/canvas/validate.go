@@ -77,11 +77,6 @@ type ValidationReport struct {
 	Issues []ValidationIssue
 }
 
-// IsEmpty reports whether there are zero validation issues.
-func (r *ValidationReport) IsEmpty() bool {
-	return r == nil || len(r.Issues) == 0
-}
-
 // Len returns the number of validation issues.
 func (r *ValidationReport) Len() int {
 	if r == nil {

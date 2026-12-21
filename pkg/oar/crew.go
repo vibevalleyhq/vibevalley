@@ -459,16 +459,6 @@ func buildSubagentBlocks(task string, images []string) []core.ContentBlock {
 	return blocks
 }
 
-// Run spawns a subagent and blocks until its first turn produces a SubagentReport (or the child exits).
-func (c *Crew) Run(ctx context.Context, opts SpawnOptions) (*SubagentReport, *SpawnRefusal, error) {
-	res := c.Spawn(ctx, opts)
-	if res.Refused != nil {
-		return nil, res.Refused, nil
-	}
-	rep, err := c.Next(ctx, res.Agent.ID())
-	return rep, nil, err
-}
-
 func (c *Crew) receiveReport(rep SubagentReport) {
 	c.mu.Lock()
 	isReserved := c.reserved[rep.ID] > 0
@@ -529,13 +519,6 @@ func (c *Crew) List() []SubagentInfo {
 		out[i] = a.Info()
 	}
 	return out
-}
-
-// Unread returns a non-destructive copy of all unconsumed SubagentReports.
-func (c *Crew) Unread() []SubagentReport {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return slices.Clone(c.unread)
 }
 
 // UnreadRefs lists `{id, turn}` pairs currently waiting in the unread mailbox without consuming them.

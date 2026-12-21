@@ -24,18 +24,6 @@ import (
 	kitnet "vibevalley.dev/vibevalley/pkg/net"
 )
 
-//go:fix inline
-func intPtr(v int) *int { return new(v) }
-
-//go:fix inline
-func boolPtr(v bool) *bool { return new(v) }
-
-//go:fix inline
-func uint8Ptr(v uint8) *uint8 { return new(v) }
-
-//go:fix inline
-func strPtr(v string) *string { return new(v) }
-
 func TestCodingReadOnlyAndWebToolsets(t *testing.T) {
 	dir := t.TempDir()
 	ws := NewWorkspace(dir)

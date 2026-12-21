@@ -44,8 +44,8 @@ type audioComponentDescription struct {
 	componentType         uint32
 	componentSubType      uint32
 	componentManufacturer uint32
-	componentFlags        uint32
-	componentFlagsMask    uint32
+	_                     uint32 // componentFlags (CoreAudio AudioComponentDescription ABI layout)
+	_                     uint32 // componentFlagsMask (CoreAudio AudioComponentDescription ABI layout)
 }
 
 type audioStreamBasicDescription struct {

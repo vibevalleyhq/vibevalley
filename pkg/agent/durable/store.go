@@ -321,21 +321,6 @@ func (tx *Tx) PutDocument(scope, id, kind string, state json.RawMessage) (Docume
 	return doc, nil
 }
 
-// DeleteDocument removes an existing document and stages a retired DocumentEvent.
-func (tx *Tx) DeleteDocument(scope, id, kind string) error {
-	doc, err := tx.Document(scope, id, kind)
-	if err != nil || doc == nil {
-		return err
-	}
-	if err := tx.deleteDocumentSQL(scope, id, kind); err != nil {
-		return err
-	}
-	retired := doc.clone()
-	retired.UpdatedAtMS = tx.NowMS
-	tx.events = append(tx.events, DocumentEvent{Document: retired, Retired: true, Durable: true})
-	return nil
-}
-
 // Alert appends value to the conversation's `pi.inbox` document (or `global/inbox` when conversation is empty).
 func (tx *Tx) Alert(conversation string, value json.RawMessage) (Document, error) {
 	scope, id := "global", "inbox"

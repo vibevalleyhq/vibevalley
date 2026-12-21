@@ -27,8 +27,7 @@ type OrderSpec struct {
 	Dir    SortDir
 }
 
-func Asc(col string) OrderSpec  { return OrderSpec{Column: col, Dir: SortAsc} }
-func Desc(col string) OrderSpec { return OrderSpec{Column: col, Dir: SortDesc} }
+func Asc(col string) OrderSpec { return OrderSpec{Column: col, Dir: SortAsc} }
 
 // WithIDTiebreaker appends idCol to orderBy if not already present.
 func WithIDTiebreaker(orderBy []OrderSpec, idCol string, dir SortDir) []OrderSpec {
@@ -94,7 +93,6 @@ func NullFilter() FilterValue         { return FilterValue{Kind: FilterValNull} 
 func TextListFilter(xs []string) FilterValue {
 	return FilterValue{Kind: FilterValTextList, TextList: xs}
 }
-func IntListFilter(xs []int64) FilterValue { return FilterValue{Kind: FilterValIntList, IntList: xs} }
 
 func (v FilterValue) IsScalar() bool {
 	return v.Kind == FilterValText || v.Kind == FilterValInt || v.Kind == FilterValBool || v.Kind == FilterValNull
@@ -327,13 +325,6 @@ var (
 		queryableColumns: []string{"conversation_id", "seq", "kind", "created_at_ms"},
 		defaultOrder:     []OrderSpec{Asc("conversation_id"), Asc("seq")},
 		tiebreakers:      []string{"conversation_id", "seq"},
-	}
-	documentSchema = entityQuerySchema{
-		table:            DocumentTableDef.Name,
-		selectColumns:    DocumentTableDef.Columns,
-		queryableColumns: []string{"scope_kind", "scope_id", "doc_kind", "rev", "updated_at_ms"},
-		defaultOrder:     []OrderSpec{Asc("scope_kind"), Asc("scope_id"), Asc("doc_kind")},
-		tiebreakers:      []string{"scope_kind", "scope_id", "doc_kind"},
 	}
 	signalSchema = entityQuerySchema{
 		table:            SignalTableDef.Name,

@@ -108,9 +108,6 @@ func makeMsg(content *string, calls ...ai.ToolCall) ai.Completion {
 	}
 }
 
-//go:fix inline
-func strPtr(s string) *string { return new(s) }
-
 func newTestRuntime(t *testing.T, routing *agent.ChatRouting, client ai.ModelClient) *agent.VibeValleyRuntime {
 	t.Helper()
 	ctx := context.Background()

@@ -171,12 +171,6 @@ func ThemeDark() ThemeMode {
 	return ThemeMode{Palette: &p}
 }
 
-// ThemeResolved returns a resolved theme mode with a custom palette.
-func ThemeResolved(palette ThemePalette) ThemeMode {
-	p := palette
-	return ThemeMode{Palette: &p}
-}
-
 // ThemeCSSVariables returns a theme mode that emits CSS variables with light fallbacks.
 func ThemeCSSVariables() ThemeMode {
 	return ThemeMode{CSSVariables: true}

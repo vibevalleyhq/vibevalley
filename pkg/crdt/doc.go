@@ -225,13 +225,6 @@ func DocFromSnapshotWithPeer(bytes []byte, peerID PeerID) (*Doc, error) {
 	return d, nil
 }
 
-// PeerID returns this replica's PeerID.
-func (d *Doc) PeerID() PeerID {
-	d.mu.RLock()
-	defer d.mu.RUnlock()
-	return d.peerID
-}
-
 // Frontiers returns the current committed causal frontiers (or including pending ops if committed).
 func (d *Doc) Frontiers() Frontiers {
 	d.mu.RLock()
@@ -251,16 +244,6 @@ func (d *Doc) IsShallow() bool {
 	d.mu.RLock()
 	defer d.mu.RUnlock()
 	return d.shallow != nil
-}
-
-// ShallowSinceVV returns the baseline VersionVector for shallow docs (empty if full).
-func (d *Doc) ShallowSinceVV() VersionVector {
-	d.mu.RLock()
-	defer d.mu.RUnlock()
-	if d.shallow == nil {
-		return NewVersionVector()
-	}
-	return d.shallow.vv.Clone()
 }
 
 func (d *Doc) allocOp(length uint32) (OpID, uint64) {
@@ -510,13 +493,6 @@ func (d *Doc) textUpdateDiffLocked(key, newText string) error {
 	}
 	start, delLen, insert := computeMinimalRuneDiff(oldText, newText)
 	return d.textSpliceLocked(key, start, delLen, insert)
-}
-
-// TextContainerDelete removes key from the "texts" container.
-func (d *Doc) TextContainerDelete(key string) error {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	return d.textContainerDeleteLocked(key)
 }
 
 func (d *Doc) textContainerDeleteLocked(key string) error {

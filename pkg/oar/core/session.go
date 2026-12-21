@@ -94,7 +94,6 @@ func (s *CoreSession) ApplySessionOptions(opts *SessionOptions) {
 }
 
 func (s *CoreSession) Core() *SessionCore { return s.core }
-func (s *CoreSession) Driver() Driver     { return s.driver }
 
 func (s *CoreSession) drainQueue() {
 	if content, ok := s.core.nextQueued(); ok {

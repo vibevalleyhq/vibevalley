@@ -75,35 +75,6 @@ func (e *HTTPError) Error() string {
 
 func (e *HTTPError) Unwrap() error { return e.Cause }
 
-func (e *HTTPError) ErrorClass() core.ErrorClass {
-	switch e.Kind {
-	case HTTPErrCancelled, HTTPErrTimeout:
-		return core.ErrorUnavailable
-	case HTTPErrBodyTooLarge, HTTPErrDecode:
-		return core.ErrorInvalidInput
-	case HTTPErrStatus:
-		return core.ErrorClassFromHTTPStatus(e.Status)
-	case HTTPErrTransport:
-		if e.Retryable {
-			return core.ErrorUnavailable
-		}
-		return core.ErrorInternal
-	default:
-		return core.ErrorInternal
-	}
-}
-
-func (e *HTTPError) ShouldReport() bool { return e.ErrorClass().IsServerFault() }
-
-func (e *HTTPError) RetryAfterMS() uint64 {
-	if e.RetryAfter <= 0 {
-		return 0
-	}
-	return uint64(e.RetryAfter.Milliseconds())
-}
-
-func (e *HTTPError) ClientMessage() string { return e.Error() }
-
 // ReadBounded reads up to maxBytes from r, returning HTTPErrBodyTooLarge if r contains more bytes.
 func ReadBounded(r io.Reader, maxBytes int64) ([]byte, error) {
 	if maxBytes <= 0 {

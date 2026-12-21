@@ -8,10 +8,7 @@ import (
 	"vibevalley.dev/vibevalley/pkg/oar/core"
 )
 
-const (
-	claudeContextBreakdownTimeout = 10 * time.Second
-	qwenContextReadbackTimeout    = 1 * time.Second
-)
+const qwenContextReadbackTimeout = 1 * time.Second
 
 // ContextCategoryKind classifies a runtime-reported context category.
 type ContextCategoryKind string
@@ -43,58 +40,6 @@ type ContextBreakdown struct {
 	Tokens        uint64            `json:"tokens"`
 	ContextWindow uint64            `json:"contextWindow"`
 	Categories    []ContextCategory `json:"categories"`
-}
-
-// ModelRequest captures one attributed provider request built by the root agent's main loop.
-type ModelRequest struct {
-	At       string          `json:"at"`
-	Format   string          `json:"format"`
-	Body     json.RawMessage `json:"body,omitempty"`
-	Withheld []string        `json:"withheld,omitempty"`
-	Provider string          `json:"provider,omitempty"`
-	Model    string          `json:"model,omitempty"`
-}
-
-// ContextBreakdownProvider may be implemented by a Session or CoreSession Driver that supports live context breakdown.
-type ContextBreakdownProvider interface {
-	ContextBreakdown(ctx context.Context) (*ContextBreakdown, error)
-}
-
-// ModelRequestProvider may be implemented by a Session or CoreSession Driver that captures attributed root model requests.
-type ModelRequestProvider interface {
-	LastModelRequest(ctx context.Context) (*ModelRequest, error)
-}
-
-// ReadContextBreakdown queries the live context window breakdown for sess without recording a prompt turn.
-func ReadContextBreakdown(ctx context.Context, sess core.Session) (*ContextBreakdown, error) {
-	if sess == nil {
-		return nil, core.UnsupportedError("context_breakdown", "session is nil")
-	}
-	if p, ok := sess.(ContextBreakdownProvider); ok {
-		return p.ContextBreakdown(ctx)
-	}
-	if cs, ok := sess.(*core.CoreSession); ok {
-		if p, ok := cs.Driver().(ContextBreakdownProvider); ok {
-			return p.ContextBreakdown(ctx)
-		}
-	}
-	return nil, core.UnsupportedError("context_breakdown", sess.RuntimeID()+" does not expose live context breakdown")
-}
-
-// ReadLastModelRequest reads the latest attributed root model request captured for sess, if supported.
-func ReadLastModelRequest(ctx context.Context, sess core.Session) (*ModelRequest, error) {
-	if sess == nil {
-		return nil, core.UnsupportedError("last_model_request", "session is nil")
-	}
-	if p, ok := sess.(ModelRequestProvider); ok {
-		return p.LastModelRequest(ctx)
-	}
-	if cs, ok := sess.(*core.CoreSession); ok {
-		if p, ok := cs.Driver().(ModelRequestProvider); ok {
-			return p.LastModelRequest(ctx)
-		}
-	}
-	return nil, core.UnsupportedError("last_model_request", sess.RuntimeID()+" does not expose root model request capture")
 }
 
 // ParseClaudeContextBreakdown projects Claude's `get_context_usage` (`detail: "full"`) response payload.
@@ -211,26 +156,6 @@ func ParseClaudeContextBreakdown(payload json.RawMessage) (*ContextBreakdown, er
 		ContextWindow: *wire.MaxTokens,
 		Categories:    cats,
 	}, nil
-}
-
-// ContextBreakdown queries Claude's control channel (`get_context_usage`, `detail: "full"`).
-func (d *claudeDriver) ContextBreakdown(ctx context.Context) (*ContextBreakdown, error) {
-	if d.shared.core.RuntimeID() != claudeID {
-		return nil, core.UnsupportedError("context_breakdown", d.shared.core.RuntimeID()+" does not support full context breakdown")
-	}
-	if d.shared.core.IsDisposed() {
-		return nil, nil
-	}
-	tCtx, cancel := context.WithTimeout(ctx, claudeContextBreakdownTimeout)
-	defer cancel()
-	resp, err := d.shared.call(tCtx, "context_breakdown_failed", struct {
-		Subtype string `json:"subtype"`
-		Detail  string `json:"detail"`
-	}{Subtype: "get_context_usage", Detail: "full"})
-	if err != nil {
-		return nil, err
-	}
-	return ParseClaudeContextBreakdown(resp)
 }
 
 // ParseQwenContextUsage parses Qwen's `get_context_usage` (`show_details: false`) control response payload.

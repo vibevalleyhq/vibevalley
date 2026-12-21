@@ -109,8 +109,6 @@ func DefaultUndoHistory() UndoHistory {
 
 func (h *UndoHistory) CanUndo() bool { return len(h.undo) > 0 }
 func (h *UndoHistory) CanRedo() bool { return len(h.redo) > 0 }
-func (h *UndoHistory) UndoLen() int  { return len(h.undo) }
-func (h *UndoHistory) RedoLen() int  { return len(h.redo) }
 
 // Push records entry onto the undo stack, coalescing matching keys and clearing redo.
 func (h *UndoHistory) Push(entry HistoryEntry) {

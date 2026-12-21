@@ -16,7 +16,6 @@ func (pa *platformVideoAsset) close() {}
 type platformVideoStream struct {
 	path     string
 	w, h     int
-	fps      float64
 	curFrame int
 }
 

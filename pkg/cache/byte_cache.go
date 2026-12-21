@@ -177,18 +177,7 @@ func (c *ByteWeightedLRU[K, V]) Insert(key K, value V, weightBytes int) bool {
 	return true
 }
 
-// Remove deletes key if present, returning its value and true.
-func (c *ByteWeightedLRU[K, V]) Remove(key K) (V, bool) {
-	node, ok := c.index[key]
-	if !ok {
-		var zero V
-		return zero, false
-	}
-	c.removeNode(node, false)
-	return node.value, true
-}
-
-func (c *ByteWeightedLRU[K, V]) removeNode(node *lruNode[K, V], countEviction bool) {
+func (c *ByteWeightedLRU[K, V]) evictNode(node *lruNode[K, V]) {
 	c.unlink(node)
 	delete(c.index, node.key)
 	if node.weightBytes >= c.currentBytes {
@@ -196,14 +185,12 @@ func (c *ByteWeightedLRU[K, V]) removeNode(node *lruNode[K, V], countEviction bo
 	} else {
 		c.currentBytes -= node.weightBytes
 	}
-	if countEviction {
-		c.evictions++
-	}
+	c.evictions++
 }
 
 func (c *ByteWeightedLRU[K, V]) evictUntil(targetMaxBytes, targetMaxEntries int) {
 	for (c.currentBytes > targetMaxBytes || len(c.index) > targetMaxEntries) && c.tail != nil {
-		c.removeNode(c.tail, true)
+		c.evictNode(c.tail)
 	}
 }
 

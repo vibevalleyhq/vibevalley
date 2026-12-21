@@ -109,12 +109,6 @@ func (c *WhiteboardController) pruneEphemeralRefs(effects *[]ControllerEffect) {
 	}
 }
 
-// HitTestScreen runs read-only hit testing at screenPos (for hover cursor feedback).
-func (c *WhiteboardController) HitTestScreen(screenPos Point2) HitTarget {
-	worldPt := c.Camera.ScreenToWorld(screenPos)
-	return HitTest(&c.Doc, c.Lookup, c.Selection, c.Hovered, worldPt, c.hitCfg())
-}
-
 // SelectionBBox computes the combined bounding box of ids.
 func (c *WhiteboardController) SelectionBBox(ids []ElementID) (Rect2, bool) {
 	found := false

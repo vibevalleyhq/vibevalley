@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"math"
 	"slices"
 	"strings"
 )
@@ -40,36 +39,12 @@ func NewNodeBounds(x, y, width, height int64) NodeBounds {
 	return NodeBounds{X: x, Y: y, Width: width, Height: height}
 }
 func (b NodeBounds) IsPositive() bool { return b.Width > 0 && b.Height > 0 }
-func (b NodeBounds) ToRect() Rect {
-	return Rect{X: float64(b.X), Y: float64(b.Y), Width: float64(b.Width), Height: float64(b.Height)}
-}
-
-// Rect represents a 2D axis-aligned rectangle in floating-point canvas coordinates.
-type Rect struct {
-	X, Y, Width, Height float64
-}
-
-func NewRect(x, y, width, height float64) Rect { return Rect{X: x, Y: y, Width: width, Height: height} }
-func (r Rect) Right() float64                  { return r.X + r.Width }
-func (r Rect) Bottom() float64                 { return r.Y + r.Height }
-
-func (r Rect) Union(other Rect) Rect {
-	minX, minY := math.Min(r.X, other.X), math.Min(r.Y, other.Y)
-	return Rect{X: minX, Y: minY, Width: math.Max(r.Right(), other.Right()) - minX, Height: math.Max(r.Bottom(), other.Bottom()) - minY}
-}
-
-func (r Rect) Expand(margin float64) Rect {
-	return Rect{X: r.X - margin, Y: r.Y - margin, Width: r.Width + margin*2, Height: r.Height + margin*2}
-}
 
 // RGBA8 represents an 8-bit per channel sRGB color with straight alpha.
 type RGBA8 struct{ R, G, B, A uint8 }
 
-func RGB(r, g, b uint8) RGBA8         { return RGBA8{R: r, G: g, B: b, A: 255} }
-func RGBA(r, g, b, a uint8) RGBA8     { return RGBA8{R: r, G: g, B: b, A: a} }
-func RGBA8FromHexU32(rgb uint32) RGBA8 { return RGB(uint8(rgb>>16), uint8(rgb>>8), uint8(rgb)) }
-func (c RGBA8) ToHexRGB() string      { return fmt.Sprintf("#%02x%02x%02x", c.R, c.G, c.B) }
-func (c RGBA8) Opacity() float64      { return float64(c.A) / 255.0 }
+func RGB(r, g, b uint8) RGBA8     { return RGBA8{R: r, G: g, B: b, A: 255} }
+func RGBA(r, g, b, a uint8) RGBA8 { return RGBA8{R: r, G: g, B: b, A: a} }
 
 // PresetColor enumerates the six JSON Canvas 1.0 preset color codes ("1".."6").
 type PresetColor uint8
@@ -83,19 +58,11 @@ const (
 	PresetPurple
 )
 
-var AllPresetColors = [6]PresetColor{PresetRed, PresetOrange, PresetYellow, PresetGreen, PresetCyan, PresetPurple}
-
 func (p PresetColor) Code() string {
 	if p >= PresetRed && p <= PresetPurple {
 		return string(rune('0' + p))
 	}
 	return ""
-}
-func (p PresetColor) Index() int {
-	if p >= PresetRed && p <= PresetPurple {
-		return int(p - 1)
-	}
-	return 0
 }
 func (p PresetColor) String() string { return p.Code() }
 
@@ -145,13 +112,6 @@ func (c CanvasColor) String() string {
 		return c.Preset.Code()
 	}
 	return c.Hex
-}
-
-func (c CanvasColor) ToHexRGBA() (RGBA8, bool) {
-	if c.IsPreset {
-		return RGBA8{}, false
-	}
-	return ParseHexRGBA(c.Hex)
 }
 
 func (c CanvasColor) MarshalJSON() ([]byte, error) { return json.Marshal(c.String()) }
@@ -222,39 +182,6 @@ const (
 	SideLeft   Side = "left"
 )
 
-func (s Side) Opposite() Side {
-	switch s {
-	case SideTop:
-		return SideBottom
-	case SideRight:
-		return SideLeft
-	case SideBottom:
-		return SideTop
-	case SideLeft:
-		return SideRight
-	default:
-		return s
-	}
-}
-
-func (s Side) Clockwise() Side {
-	switch s {
-	case SideTop:
-		return SideRight
-	case SideRight:
-		return SideBottom
-	case SideBottom:
-		return SideLeft
-	case SideLeft:
-		return SideTop
-	default:
-		return s
-	}
-}
-
-func (s Side) IsValid() bool {
-	return s == SideTop || s == SideRight || s == SideBottom || s == SideLeft
-}
 func (s *Side) UnmarshalJSON(data []byte) error {
 	return unmarshalCanvasEnum(data, s, "side", SideTop, SideRight, SideBottom, SideLeft)
 }
@@ -266,7 +193,6 @@ const (
 	EndArrow End = "arrow"
 )
 
-func (e End) IsValid() bool { return e == EndNone || e == EndArrow }
 func (e *End) UnmarshalJSON(data []byte) error {
 	return unmarshalCanvasEnum(data, e, "end", EndNone, EndArrow)
 }
@@ -279,9 +205,6 @@ const (
 	BackgroundRepeat BackgroundStyle = "repeat"
 )
 
-func (b BackgroundStyle) IsValid() bool {
-	return b == BackgroundCover || b == BackgroundRatio || b == BackgroundRepeat
-}
 func (b *BackgroundStyle) UnmarshalJSON(data []byte) error {
 	return unmarshalCanvasEnum(data, b, "backgroundStyle", BackgroundCover, BackgroundRatio, BackgroundRepeat)
 }
@@ -411,7 +334,6 @@ func (n *Node) Height() int64 {
 func (n *Node) Bounds() NodeBounds {
 	return NodeBounds{X: n.X(), Y: n.Y(), Width: n.Width(), Height: n.Height()}
 }
-func (n *Node) Rect() Rect { return n.Bounds().ToRect() }
 func (n *Node) Color() *CanvasColor {
 	if b := n.base(); b != nil {
 		return b.Color
@@ -431,12 +353,6 @@ func (n *Node) SetColor(color *CanvasColor) {
 func (n *Node) Extensions() *ExtensionFields {
 	if b := n.base(); b != nil {
 		return &b.Extensions
-	}
-	return nil
-}
-func (n *Node) AsText() *TextNode {
-	if n.Type == NodeTypeText {
-		return n.Text
 	}
 	return nil
 }
@@ -572,20 +488,7 @@ func NewEdge(id EdgeID, fromNode, toNode NodeID) Edge {
 }
 func (e Edge) WithSides(fromSide, toSide *Side) Edge { e.FromSide, e.ToSide = fromSide, toSide; return e }
 func (e Edge) WithEnds(fromEnd, toEnd *End) Edge     { e.FromEnd, e.ToEnd = fromEnd, toEnd; return e }
-func (e Edge) WithColor(color CanvasColor) Edge      { e.Color = &color; return e }
 func (e Edge) WithLabel(label string) Edge           { e.Label = &label; return e }
-func (e *Edge) EffectiveFromEnd() End {
-	if e.FromEnd != nil {
-		return *e.FromEnd
-	}
-	return EndNone
-}
-func (e *Edge) EffectiveToEnd() End {
-	if e.ToEnd != nil {
-		return *e.ToEnd
-	}
-	return EndArrow
-}
 
 func (e Edge) MarshalJSON() ([]byte, error) {
 	type alias Edge
@@ -679,14 +582,6 @@ func (c *Canvas) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-func (c *Canvas) ToJSON() (string, error) {
-	b, err := json.Marshal(c)
-	if err != nil {
-		return "", fmt.Errorf("json codec error: %w", err)
-	}
-	return string(b), nil
-}
-
 func (c *Canvas) ToJSONPretty() (string, error) {
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
@@ -710,24 +605,4 @@ func (c *Canvas) StripExtensions() {
 	for i := range c.Edges {
 		c.Edges[i].Extensions.Clear()
 	}
-}
-
-func (c *Canvas) Node(id NodeID) *Node {
-	for i := range c.Nodes {
-		if c.Nodes[i].ID() == id {
-			return &c.Nodes[i]
-		}
-	}
-	return nil
-}
-
-func (c *Canvas) ContentBounds() (Rect, bool) {
-	if len(c.Nodes) == 0 {
-		return Rect{}, false
-	}
-	bounds := c.Nodes[0].Rect()
-	for i := 1; i < len(c.Nodes); i++ {
-		bounds = bounds.Union(c.Nodes[i].Rect())
-	}
-	return bounds, true
 }

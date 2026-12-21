@@ -533,8 +533,3 @@ func NudgeStep(shift bool) float64 {
 	}
 	return 1.0
 }
-
-// RoundPoint rounds both coordinates of pt to the nearest integer.
-func RoundPoint(pt Point2) Point2 {
-	return Point2{X: math.Round(pt.X), Y: math.Round(pt.Y)}
-}

@@ -56,9 +56,6 @@ type Vec2 struct {
 	Y float64 `json:"y"`
 }
 
-// ZeroVec is the zero vector (0, 0).
-var ZeroVec = Vec2{}
-
 // NewVec2 constructs a Vec2.
 func NewVec2(x, y float64) Vec2 { return Vec2{X: x, Y: y} }
 
@@ -432,18 +429,6 @@ const (
 	FillSide     WbFill = "side"
 )
 
-// PresetFills lists all 8 built-in semantic fill presets.
-var PresetFills = [8]WbFill{
-	FillDefault,
-	FillSun,
-	FillPeach,
-	FillLeaf,
-	FillWater,
-	FillLavender,
-	FillBerry,
-	FillSide,
-}
-
 // WbFillFromWire normalizes a wire fill name or custom color string.
 func WbFillFromWire(raw string) WbFill {
 	switch strings.ToLower(strings.TrimSpace(raw)) {
@@ -465,16 +450,6 @@ func WbFillFromWire(raw string) WbFill {
 		return FillSide
 	default:
 		return WbFill(strings.TrimSpace(raw))
-	}
-}
-
-// IsPreset reports whether f is one of the 8 built-in semantic fills.
-func (f WbFill) IsPreset() bool {
-	switch f {
-	case FillDefault, FillSun, FillPeach, FillLeaf, FillWater, FillLavender, FillBerry, FillSide:
-		return true
-	default:
-		return false
 	}
 }
 
@@ -523,23 +498,6 @@ func (e ArrowEndpoint) Clone() ArrowEndpoint {
 		out.Side = &s
 	}
 	return out
-}
-
-// Equal reports whether e equals other.
-func (e ArrowEndpoint) Equal(other ArrowEndpoint) bool {
-	if e.Bound != other.Bound {
-		return false
-	}
-	if e.Bound {
-		if e.ID != other.ID {
-			return false
-		}
-		if (e.Side == nil) != (other.Side == nil) {
-			return false
-		}
-		return e.Side == nil || *e.Side == *other.Side
-	}
-	return e.Point == other.Point
 }
 
 // ArrowCurve selects connector routing geometry.

@@ -42,20 +42,6 @@ func (d *Doc) historyLocked() []HistoryEntry {
 	return entries
 }
 
-// LatestCommitMeta returns the decoded CommitMeta of the newest commit if present.
-func (d *Doc) LatestCommitMeta() *CommitMeta {
-	d.mu.RLock()
-	defer d.mu.RUnlock()
-	entries := d.historyLocked()
-	for _, entrie := range slices.Backward(entries) {
-		if entrie.Meta != nil {
-			m := entrie.Meta.Clone()
-			return &m
-		}
-	}
-	return nil
-}
-
 func (d *Doc) findChangeContainingLocked(id OpID) *Change {
 	list := d.changesByPeer[id.Peer]
 	if len(list) == 0 {
@@ -526,13 +512,6 @@ func (um *UndoManager) CanUndo() bool {
 	um.doc.mu.RLock()
 	defer um.doc.mu.RUnlock()
 	return len(um.undoStack) > 0
-}
-
-// CanRedo reports whether there is an undone local commit available to redo.
-func (um *UndoManager) CanRedo() bool {
-	um.doc.mu.RLock()
-	defer um.doc.mu.RUnlock()
-	return len(um.redoStack) > 0
 }
 
 // Undo reverts the most recent local commit without disturbing concurrent remote/agent edits.

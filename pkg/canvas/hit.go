@@ -45,35 +45,6 @@ func (h ResizeHandle8) PositionOn(r Rect2) Point2 {
 	}
 }
 
-// Opposite returns the diagonally or axially opposite handle.
-func (h ResizeHandle8) Opposite() ResizeHandle8 {
-	switch h {
-	case HandleNw:
-		return HandleSe
-	case HandleN:
-		return HandleS
-	case HandleNe:
-		return HandleSw
-	case HandleE:
-		return HandleW
-	case HandleSe:
-		return HandleNw
-	case HandleS:
-		return HandleN
-	case HandleSw:
-		return HandleNe
-	case HandleW:
-		return HandleE
-	default:
-		return HandleSe
-	}
-}
-
-// OppositeAnchor returns the position of the opposite handle on r.
-func (h ResizeHandle8) OppositeAnchor(r Rect2) Point2 {
-	return h.Opposite().PositionOn(r)
-}
-
 // HitTargetKind identifies what the pointer hit on the canvas.
 type HitTargetKind uint8
 
@@ -462,15 +433,4 @@ func ExpandWithChildren(doc *BoardDoc, ids []ElementID) []ElementID {
 		}
 	}
 	return out
-}
-
-// PointNearPolylineSegment returns the first segment index within tol of pt.
-func PointNearPolylineSegment(points []Point2, pt Point2, tol float64) (int, bool) {
-	tolSq := tol * tol
-	for i := 0; i+1 < len(points); i++ {
-		if DistSqPointSegment(pt, points[i], points[i+1]) <= tolSq {
-			return i, true
-		}
-	}
-	return 0, false
 }

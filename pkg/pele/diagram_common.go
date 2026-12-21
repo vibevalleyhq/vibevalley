@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"math"
 	"strings"
-	"unicode/utf8"
 )
 
 const defaultDirectionBreakpoint = 640.0
@@ -84,55 +83,6 @@ func Tighten(options *RenderOptions, draw func(tight bool) Rendered) Rendered {
 		return tight
 	}
 	return loose
-}
-
-func isBrTagAt(s string, at int) (int, bool) {
-	rest := s[at:]
-	if len(rest) < 4 || !strings.EqualFold(rest[:3], "<br") {
-		return 0, false
-	}
-	i := 3
-	for i < len(rest) && (rest[i] == ' ' || rest[i] == '\t' || rest[i] == '\n' || rest[i] == '\r') {
-		i++
-	}
-	if i < len(rest) && rest[i] == '/' {
-		i++
-	}
-	if i < len(rest) && rest[i] == '>' {
-		return at + i + 1, true
-	}
-	return 0, false
-}
-
-func PlainLabel(raw string, measurer TextMeasurer, size, maxW float64, base TextStyle) Label {
-	if raw == "" {
-		return EmptyLabel()
-	}
-	text := raw
-	if strings.ContainsRune(raw, '<') || strings.Contains(raw, ":fa-") {
-		var b strings.Builder
-		b.Grow(len(raw) + 16)
-		for i := 0; i < len(raw); {
-			if raw[i] == '<' {
-				if end, ok := isBrTagAt(raw, i); ok {
-					b.WriteString(raw[i:end])
-					i = end
-					continue
-				}
-				b.WriteString("&lt;")
-				i++
-			} else if strings.HasPrefix(raw[i:], ":fa-") {
-				b.WriteString("&colon;fa-")
-				i += 4
-			} else {
-				r, sz := utf8.DecodeRuneInString(raw[i:])
-				b.WriteRune(r)
-				i += sz
-			}
-		}
-		text = b.String()
-	}
-	return LayoutLabel(text, false, measurer, size, maxW, base, nil, nil)
 }
 
 func pairTildes(text string) string {
@@ -264,26 +214,4 @@ func AccDescrValue(text string) string {
 		}
 	}
 	return ""
-}
-
-func SkipSpaces(src string, p int) int {
-	n := len(src)
-	for p < n {
-		b := src[p]
-		if b < 128 {
-			if b == ' ' || b == '\t' || b == '\n' || b == '\r' || b == 0x0b || b == 0x0c {
-				p++
-			} else {
-				break
-			}
-		} else {
-			r, sz := utf8.DecodeRuneInString(src[p:])
-			if IsSpace(r) {
-				p += sz
-			} else {
-				break
-			}
-		}
-	}
-	return p
 }

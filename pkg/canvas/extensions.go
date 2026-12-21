@@ -40,15 +40,6 @@ func (e *ExtensionFields) Len() int {
 	return len(e.entries)
 }
 
-// ContainsKey reports whether key exists in the extension fields.
-func (e *ExtensionFields) ContainsKey(key string) bool {
-	if e == nil {
-		return false
-	}
-	_, ok := e.entries[key]
-	return ok
-}
-
 // Keys returns all extension keys in sorted deterministic order.
 func (e *ExtensionFields) Keys() []string {
 	if e == nil || len(e.entries) == 0 {
@@ -107,45 +98,6 @@ func (e *ExtensionFields) InsertAs(key string, value any) error {
 	}
 	e.entries[key] = normalizeJSON(encoded)
 	return nil
-}
-
-// SetRaw stores an already-encoded JSON value under key.
-func (e *ExtensionFields) SetRaw(key string, raw json.RawMessage) error {
-	if key == "" {
-		return ErrEmptyExtensionKey
-	}
-	if !json.Valid(raw) {
-		return fmt.Errorf("extension value codec error: invalid json for key %q", key)
-	}
-	if e.entries == nil {
-		e.entries = make(map[string]json.RawMessage)
-	}
-	e.entries[key] = normalizeJSON(raw)
-	return nil
-}
-
-// Raw returns a copy of the raw JSON bytes for key.
-func (e *ExtensionFields) Raw(key string) (json.RawMessage, bool) {
-	if e == nil {
-		return nil, false
-	}
-	raw, ok := e.entries[key]
-	if !ok {
-		return nil, false
-	}
-	return slices.Clone(raw), true
-}
-
-// Remove deletes key and reports whether it was present.
-func (e *ExtensionFields) Remove(key string) bool {
-	if e == nil || e.entries == nil {
-		return false
-	}
-	_, ok := e.entries[key]
-	if ok {
-		delete(e.entries, key)
-	}
-	return ok
 }
 
 // Clear removes all extension fields.

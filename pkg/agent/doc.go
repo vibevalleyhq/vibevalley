@@ -84,13 +84,6 @@ type AgentState struct {
 
 var AgentDoc = DocSpec[AgentState]{Kind: "pi.agent", Version: 1}
 
-// InboxState stores live runtime inbox alert items.
-type InboxState struct {
-	Items []json.RawMessage `json:"items"`
-}
-
-var InboxDoc = DocSpec[InboxState]{Kind: "pi.inbox", Version: 1}
-
 var FileOpsDoc = DocSpec[FileOps]{Kind: "pi.file_ops", Version: 1}
 
 // UsageTotals accumulates token usage and micro-dollar costs.

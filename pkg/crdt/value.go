@@ -45,13 +45,6 @@ func BytesValue(b []byte) Value {
 	cp := append([]byte(nil), b...)
 	return Value{Kind: KindBytes, Bytes: cp}
 }
-func ListValue(items ...Value) Value {
-	cp := make([]Value, len(items))
-	for i := range items {
-		cp[i] = items[i].Clone()
-	}
-	return Value{Kind: KindList, List: cp}
-}
 func MapValue(m map[string]Value) Value {
 	cp := make(map[string]Value, len(m))
 	for k, v := range m {

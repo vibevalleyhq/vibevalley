@@ -9,9 +9,6 @@ import (
 	"vibevalley.dev/vibevalley/pkg/core"
 )
 
-// DefaultHitchCapacity is the default bounded ring size for HitchRecorder.
-const DefaultHitchCapacity = 64
-
 // Round2 rounds v to 2 decimal places.
 func Round2(v float64) float64 {
 	return math.Round(v*100) / 100

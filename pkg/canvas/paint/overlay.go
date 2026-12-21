@@ -12,10 +12,8 @@ import (
 )
 
 const (
-	MinimapDefaultWidth  float32 = 164.0
-	MinimapDefaultHeight float32 = 108.0
-	minimapPadding               = 8.0
-	minimapWorldMargin           = 60.0
+	minimapPadding     = 8.0
+	minimapWorldMargin = 60.0
 )
 
 // MinimapTransform maps bidirectionally between world coordinates and minimap pixel space.

@@ -16,16 +16,6 @@ const (
 	StickerTransport   StickerCategory = "transport"
 )
 
-// AllStickerCategories lists all 6 sticker categories.
-var AllStickerCategories = [6]StickerCategory{
-	StickerLaunch,
-	StickerBusiness,
-	StickerEngineering,
-	StickerStatus,
-	StickerPeople,
-	StickerTransport,
-}
-
 // StickerSpec defines a built-in pure-vector sticker.
 type StickerSpec struct {
 	ID       string

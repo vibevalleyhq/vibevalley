@@ -262,10 +262,6 @@ func NewBuiltinRegistry() *Registry {
 	return r
 }
 
-func (r *Registry) Register(spec DiagramSpec) {
-	r.diagrams[spec.DiagramType()] = spec
-}
-
 func (r *Registry) Registered(dt DiagramType) bool {
 	_, ok := r.diagrams[dt]
 	return ok

@@ -13,17 +13,6 @@ const (
 	svgDrawingCacheMaxBytes = 4 * 1024 * 1024
 )
 
-// StickerCacheStats reports telemetry for the parsed SVG drawing cache.
-type StickerCacheStats struct {
-	Hits       uint64
-	Misses     uint64
-	Evictions  uint64
-	Entries    int
-	Bytes      int
-	MaxEntries int
-	MaxBytes   int
-}
-
 type svgCacheKey struct {
 	length int
 	sum    [32]byte
@@ -42,9 +31,6 @@ type svgCache struct {
 	curBytes   int
 	maxEntries int
 	maxBytes   int
-	hits       uint64
-	misses     uint64
-	evictions  uint64
 }
 
 var globalSVGCache = &svgCache{
@@ -63,12 +49,10 @@ func CachedSVGDrawing(svgMarkup string) *ui.SVG {
 	globalSVGCache.mu.Lock()
 	if elem, ok := globalSVGCache.items[key]; ok {
 		globalSVGCache.order.MoveToFront(elem)
-		globalSVGCache.hits++
 		val := elem.Value.(*svgCacheEntry).svg
 		globalSVGCache.mu.Unlock()
 		return val
 	}
-	globalSVGCache.misses++
 	globalSVGCache.mu.Unlock()
 
 	parsed, err := ui.ParseSVG([]byte(svgMarkup))
@@ -100,7 +84,6 @@ func CachedSVGDrawing(svgMarkup string) *ui.SVG {
 		globalSVGCache.order.Remove(back)
 		delete(globalSVGCache.items, ev.key)
 		globalSVGCache.curBytes -= ev.weight
-		globalSVGCache.evictions++
 	}
 	return parsed
 }

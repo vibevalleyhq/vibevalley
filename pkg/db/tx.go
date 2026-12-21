@@ -109,9 +109,6 @@ type Tx struct {
 // Backend returns BackendSQLite.
 func (t *Tx) Backend() Backend { return t.backend }
 
-// SQLTx returns the underlying *sql.Tx.
-func (t *Tx) SQLTx() *sql.Tx { return t.tx }
-
 // MarkDirty accumulates mask into the transaction's post-commit dirty set.
 func (t *Tx) MarkDirty(mask DirtyMask) { t.hooks.MarkDirty(mask) }
 

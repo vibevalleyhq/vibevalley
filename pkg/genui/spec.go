@@ -91,24 +91,6 @@ func (k *NodeKind) KindName() string {
 	return string(k.Kind)
 }
 
-// ChildIDs returns all child node IDs owned by this node.
-func (k *NodeKind) ChildIDs() []string {
-	switch k.Kind {
-	case KindStack, KindGrid:
-		out := make([]string, len(k.Children))
-		copy(out, k.Children)
-		return out
-	case KindTabs:
-		var out []string
-		for _, tab := range k.Tabs {
-			out = append(out, tab.Children...)
-		}
-		return out
-	default:
-		return nil
-	}
-}
-
 // GenUiNode represents one node in the interactive UI document tree.
 type GenUiNode struct {
 	ID         string

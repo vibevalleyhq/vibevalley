@@ -83,29 +83,6 @@ func (e *McpError) IsTimedOut() bool {
 	return e != nil && (e.Kind == McpErrTimedOut || errors.Is(e.Cause, context.DeadlineExceeded))
 }
 
-// ErrorClass classifies the MCP error for upstream fault reporting.
-func (e *McpError) ErrorClass() kitcore.ErrorClass {
-	if e == nil {
-		return kitcore.ErrorInternal
-	}
-	switch e.Kind {
-	case McpErrCancelled, McpErrTimedOut, McpErrInitialize, McpErrService:
-		return kitcore.ErrorUnavailable
-	case McpErrInvalidConfig, McpErrInvalidHeader:
-		return kitcore.ErrorInvalidInput
-	case McpErrReadConfig, McpErrSpawn:
-		if errors.Is(e.Cause, os.ErrNotExist) {
-			return kitcore.ErrorNotFound
-		}
-		if errors.Is(e.Cause, os.ErrPermission) {
-			return kitcore.ErrorForbidden
-		}
-		return kitcore.ErrorInternal
-	default:
-		return kitcore.ErrorInternal
-	}
-}
-
 // McpConfig mirrors `mcp.json` as written by VibeValley and Claude Code.
 type McpConfig struct {
 	Servers map[string]McpServerConfig `json:"mcpServers"`

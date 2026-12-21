@@ -13,12 +13,6 @@ import (
 //go:embed sdk/vivian.d.ts
 var embeddedVivianDTS string
 
-// SDKTypeDefinitions returns the embedded TypeScript declaration file (`vivian.d.ts`)
-// describing the full Vivian plugin host API.
-func SDKTypeDefinitions() string {
-	return embeddedVivianDTS
-}
-
 // ScaffoldPlugin creates a ready-to-edit TypeScript plugin directory under rootDir/<name>
 // containing plugin.json, vivian.d.ts, and a typed index.ts entrypoint.
 func ScaffoldPlugin(rootDir, rawName string) (string, error) {

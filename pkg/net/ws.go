@@ -112,11 +112,6 @@ func (c *WSConn) ReadJSON(ctx context.Context, v any) error {
 	return json.Unmarshal(data, v)
 }
 
-// Ping sends a ping frame and waits for pong within ctx.
-func (c *WSConn) Ping(ctx context.Context) error {
-	return c.raw.Ping(ctx)
-}
-
 // Close closes the WebSocket with the given status code and reason.
 func (c *WSConn) Close(code websocket.StatusCode, reason string) error {
 	return c.raw.Close(code, reason)

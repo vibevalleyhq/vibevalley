@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -1489,18 +1488,6 @@ func TestParityKilledRunningPhaseReopensFromCheckpoint(t *testing.T) {
 	done, err := sched2.WaitTask(ctx, "crash-task", testWait)
 	if err != nil || string(done.Result) != `{"survived":true}` {
 		t.Fatalf("recovered crash-task = %+v (%v)", done, err)
-	}
-}
-
-func appendFile(t *testing.T, path, content string) {
-	t.Helper()
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
-	if err != nil {
-		t.Fatalf("open %s for append: %v", path, err)
-	}
-	defer func() { _ = f.Close() }()
-	if _, err := f.WriteString(content); err != nil {
-		t.Fatalf("append %s: %v", path, err)
 	}
 }
 

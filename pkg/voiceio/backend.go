@@ -272,16 +272,14 @@ func (f *playbackFIFO) completed() uint64 {
 // LoopbackBackend is a deterministic, cross-platform in-memory Backend for
 // offline testing and headless environments.
 type LoopbackBackend struct {
-	mu              sync.Mutex
-	aecMode         AECMode
-	captureRing     *CaptureRing
-	playback        playbackFIFO
-	captureActive   bool
-	duplexActive    bool
-	capturedHistory [][]byte
-	playedHistory   [][]byte
-	captureErr      error
-	closed          atomic.Bool
+	mu            sync.Mutex
+	aecMode       AECMode
+	captureRing   *CaptureRing
+	playback      playbackFIFO
+	captureActive bool
+	duplexActive  bool
+	playedHistory [][]byte
+	closed        atomic.Bool
 }
 
 // NewLoopbackBackend constructs a deterministic in-memory Backend reporting hardware AEC.
@@ -290,12 +288,6 @@ func NewLoopbackBackend() *LoopbackBackend {
 		aecMode:     AECModeHardware,
 		captureRing: NewCaptureRing(CaptureRingCapacity, CaptureFrameBytes),
 	}
-}
-
-func (b *LoopbackBackend) SetAECMode(mode AECMode) {
-	b.mu.Lock()
-	b.aecMode = mode
-	b.mu.Unlock()
 }
 
 func (b *LoopbackBackend) AECMode() AECMode {
@@ -362,13 +354,6 @@ func (b *LoopbackBackend) InjectCapture(pcm []byte) {
 	b.captureRing.Write(pcm)
 }
 
-// SetCaptureError injects a one-shot error returned by the next CaptureRead.
-func (b *LoopbackBackend) SetCaptureError(err error) {
-	b.mu.Lock()
-	b.captureErr = err
-	b.mu.Unlock()
-}
-
 // PlayedChunks returns a copy of all PCM slices passed to AppendBytes.
 func (b *LoopbackBackend) PlayedChunks() [][]byte {
 	b.mu.Lock()
@@ -410,13 +395,6 @@ func (b *LoopbackBackend) CaptureStart() error {
 }
 
 func (b *LoopbackBackend) CaptureRead(dst []byte) (int, error) {
-	b.mu.Lock()
-	if err := b.captureErr; err != nil {
-		b.captureErr = nil
-		b.mu.Unlock()
-		return 0, err
-	}
-	b.mu.Unlock()
 	return b.captureRing.ReadAligned(dst), nil
 }
 

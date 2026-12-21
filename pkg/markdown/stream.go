@@ -47,16 +47,6 @@ func (c *ActiveFenceCursor) ScanPos() int {
 	return c.scanPos
 }
 
-// FenceStart returns the byte offset of the opening fence line.
-func (c *ActiveFenceCursor) FenceStart() int {
-	return c.fenceStart
-}
-
-// Language returns the normalized lowercase fence language, or empty string if none.
-func (c *ActiveFenceCursor) Language() string {
-	return c.language
-}
-
 // Advance scans only bytes at or after c.ScanPos() in text to check whether the fence closed.
 func (c *ActiveFenceCursor) Advance(text string) FenceAdvance {
 	pos := min(c.scanPos, len(text))
@@ -390,11 +380,6 @@ func (s *StreamScanner) Reset() {
 	s.committedPrefix = ""
 	s.committedOffset = 0
 	s.cursor = nil
-}
-
-// CommittedOffset returns the current finalized prefix byte length.
-func (s *StreamScanner) CommittedOffset() int {
-	return s.committedOffset
 }
 
 // Update advances the scanner with the latest full Markdown source buffer.

@@ -290,12 +290,6 @@ func (d *Doc) TreeParentOf(target OpID) (TreeParent, bool) {
 	return d.tree.Parent(target)
 }
 
-func (d *Doc) TreeIsDeleted(target OpID) bool {
-	d.mu.RLock()
-	defer d.mu.RUnlock()
-	return d.tree.IsDeleted(target)
-}
-
 func (d *Doc) TreeLiveNodes() []OpID {
 	d.mu.RLock()
 	defer d.mu.RUnlock()
@@ -313,19 +307,6 @@ func (d *Doc) TreeMetaSet(target OpID, key string, val Value) error {
 	defer d.mu.Unlock()
 	d.mapSetLocked(treeMetaPath(target), key, val)
 	return nil
-}
-
-func (d *Doc) TreeMetaDelete(target OpID, key string) error {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	d.mapDeleteLocked(treeMetaPath(target), key)
-	return nil
-}
-
-func (d *Doc) TreeMetaPatchAttrs(target OpID, patch Value) error {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	return d.applyJSONObjectPatchLocked(treeAttrsPath(target), patch)
 }
 
 func (d *Doc) TreeMetaSyncAttrsExact(target OpID, obj map[string]Value) error {

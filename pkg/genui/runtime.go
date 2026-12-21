@@ -41,11 +41,6 @@ func (d *GenUiDoc) Node(id string) (*GenUiNode, bool) {
 	return &n, true
 }
 
-// IsComplete reports whether the document stream has finished.
-func (d *GenUiDoc) IsComplete() bool {
-	return d != nil && d.Complete
-}
-
 // GenUiRuntime maintains a reactive interactive UI document, state store, and dependency graph.
 type GenUiRuntime struct {
 	doc              GenUiDoc

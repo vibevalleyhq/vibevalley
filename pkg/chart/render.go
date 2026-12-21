@@ -35,12 +35,6 @@ func (o RenderOptions) WithTheme(theme ThemeMode) RenderOptions {
 	return o
 }
 
-// WithMeasurer returns a copy of RenderOptions using measurer.
-func (o RenderOptions) WithMeasurer(measurer TextMeasurer) RenderOptions {
-	o.Measurer = measurer
-	return o
-}
-
 func resolveRenderOptions(opts *RenderOptions) RenderOptions {
 	if opts == nil {
 		return DefaultRenderOptions()

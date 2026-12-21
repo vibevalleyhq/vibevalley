@@ -129,40 +129,9 @@ type sqliteCodeProvider interface {
 }
 
 const (
-	sqliteConstraintUnique     = 2067 // SQLITE_CONSTRAINT_UNIQUE
-	sqliteConstraintPrimaryKey = 1555 // SQLITE_CONSTRAINT_PRIMARYKEY
-	sqliteConstraintForeignKey = 787  // SQLITE_CONSTRAINT_FOREIGNKEY
-	sqliteBusy                 = 5    // SQLITE_BUSY
-	sqliteLocked               = 6    // SQLITE_LOCKED
+	sqliteBusy   = 5 // SQLITE_BUSY
+	sqliteLocked = 6 // SQLITE_LOCKED
 )
-
-// IsUniqueViolation reports whether err represents a SQLite unique/PK constraint violation.
-func IsUniqueViolation(err error) bool {
-	if err == nil {
-		return false
-	}
-	if sq, ok := errors.AsType[sqliteCodeProvider](err); ok {
-		code := sq.Code()
-		if code == sqliteConstraintUnique || code == sqliteConstraintPrimaryKey {
-			return true
-		}
-	}
-	msg := strings.ToLower(err.Error())
-	return strings.Contains(msg, "unique constraint failed") ||
-		strings.Contains(msg, "primary key constraint failed")
-}
-
-// IsForeignKeyViolation reports whether err represents a SQLite foreign key violation.
-func IsForeignKeyViolation(err error) bool {
-	if err == nil {
-		return false
-	}
-	if sq, ok := errors.AsType[sqliteCodeProvider](err); ok && sq.Code() == sqliteConstraintForeignKey {
-		return true
-	}
-	msg := strings.ToLower(err.Error())
-	return strings.Contains(msg, "foreign key constraint failed")
-}
 
 // IsBusyOrLocked reports whether err represents a transient SQLite BUSY/LOCKED error.
 func IsBusyOrLocked(err error) bool {

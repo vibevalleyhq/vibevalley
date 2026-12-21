@@ -18,12 +18,11 @@ type ManagedSubagent struct {
 	logPath   string
 	session   core.Session
 
-	mu        sync.Mutex
-	state     SubagentState
-	turns     int
-	disposed  bool
-	observers []chan *SubagentReport
-	obs       subagentObserveState
+	mu       sync.Mutex
+	state    SubagentState
+	turns    int
+	disposed bool
+	obs      subagentObserveState
 }
 
 func newManagedSubagent(crew *Crew, id, name, runtimeID, logPath string, sess core.Session) *ManagedSubagent {
@@ -38,10 +37,9 @@ func newManagedSubagent(crew *Crew, id, name, runtimeID, logPath string, sess co
 	}
 }
 
-func (a *ManagedSubagent) ID() string            { return a.id }
-func (a *ManagedSubagent) Name() string          { return a.name }
-func (a *ManagedSubagent) Runtime() string       { return a.runtimeID }
-func (a *ManagedSubagent) Session() core.Session { return a.session }
+func (a *ManagedSubagent) ID() string      { return a.id }
+func (a *ManagedSubagent) Name() string    { return a.name }
+func (a *ManagedSubagent) Runtime() string { return a.runtimeID }
 
 func (a *ManagedSubagent) stateAtomic() SubagentState {
 	a.mu.Lock()
@@ -61,25 +59,6 @@ func (a *ManagedSubagent) Info() SubagentInfo {
 		State:     a.state,
 		Turns:     a.turns,
 		Log:       a.logPath,
-	}
-}
-
-// NextReport observes the subagent's next finished turn report without consuming it from Crew.Unread().
-func (a *ManagedSubagent) NextReport(ctx context.Context) (*SubagentReport, error) {
-	a.mu.Lock()
-	if a.state == SubagentStateClosed {
-		a.mu.Unlock()
-		return nil, nil
-	}
-	ch := make(chan *SubagentReport, 1)
-	a.observers = append(a.observers, ch)
-	a.mu.Unlock()
-
-	select {
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	case rep := <-ch:
-		return rep, nil
 	}
 }
 
@@ -177,12 +156,6 @@ func (a *ManagedSubagent) Close(ctx context.Context) error {
 	return nil
 }
 
-func (a *ManagedSubagent) publishTurnLocked(_ SubagentReport) []chan *SubagentReport {
-	obs := a.observers
-	a.observers = nil
-	return obs
-}
-
 func (a *ManagedSubagent) watchEvents(rx <-chan core.Event) {
 	var (
 		turnOpen    bool
@@ -211,7 +184,6 @@ func (a *ManagedSubagent) watchEvents(rx <-chan core.Event) {
 			EndedAt:   core.NowMs(),
 		}
 		a.recordTurnReportLocked(rep, thinkingBuf.String())
-		obs := a.publishTurnLocked(rep)
 		a.mu.Unlock()
 
 		textBuf.Reset()
@@ -219,11 +191,6 @@ func (a *ManagedSubagent) watchEvents(rx <-chan core.Event) {
 		lastErr = ""
 		turnOpen = false
 
-		for _, ch := range obs {
-			cp := rep
-			ch <- &cp
-			close(ch)
-		}
 		a.crew.receiveReport(rep)
 		a.crew.notifyChange()
 	}
@@ -320,13 +287,7 @@ func (a *ManagedSubagent) watchEvents(rx <-chan core.Event) {
 
 	a.mu.Lock()
 	a.state = SubagentStateClosed
-	remObs := a.observers
-	a.observers = nil
 	a.mu.Unlock()
-	for _, ch := range remObs {
-		ch <- nil
-		close(ch)
-	}
 
 	a.crew.mu.Lock()
 	a.crew.wakeLocked()

@@ -145,11 +145,6 @@ type Conversation struct {
 	UpdatedAtMS      int64           `json:"updatedAtMs"`
 }
 
-func (c Conversation) clone() Conversation {
-	c.Metadata = cloneJSON(c.Metadata)
-	return c
-}
-
 // Entry is a single immutable sequenced entry inside a Conversation.
 type Entry struct {
 	ConversationID string          `json:"conversationId"`

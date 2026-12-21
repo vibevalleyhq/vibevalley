@@ -52,9 +52,6 @@ func (p *SqlPool) Path() string { return p.path }
 // IsSplit reports whether this pool uses physically separate write and read pools.
 func (p *SqlPool) IsSplit() bool { return p.isSplit }
 
-// Metrics returns the lock-free query latency metrics tracker.
-func (p *SqlPool) Metrics() *QueryMetrics { return p.metrics }
-
 // Writer returns an Executor targeting the write pool.
 func (p *SqlPool) Writer() Executor {
 	return &poolExec{pool: p, db: p.writeDB, stmts: p.writeStmts, op: "write"}
