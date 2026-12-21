@@ -3,8 +3,6 @@ package rich
 import (
 	"slices"
 	"strings"
-
-	"vibevalley.dev/vibevalley/gui/components/genui"
 	"vibevalley.dev/vibevalley/pkg/markdown"
 )
 
@@ -154,7 +152,7 @@ type StreamDocEngine struct {
 	activeFence      *markdown.ActiveFenceCursor
 	lastSource       string
 	answerSource     string
-	sessions         []*genui.Session
+	sessions         []*Session
 	lastStreaming    bool
 	lastDoc          StreamDocument
 	lastOpenFence    *markdown.TrailingOpenFence
@@ -224,7 +222,7 @@ func isInteractiveFenceBlock(sblk StreamDocBlock, allowInteractiveUI bool) bool 
 		(sblk.CustomKind == CustomLiveFence && CustomKindForFenceLanguage(sblk.LiveLang, true) == CustomInteractiveUI)
 }
 
-func (e *StreamDocEngine) blockSession(slot int) *genui.Session {
+func (e *StreamDocEngine) blockSession(slot int) *Session {
 	if e == nil {
 		return nil
 	}
@@ -232,7 +230,7 @@ func (e *StreamDocEngine) blockSession(slot int) *genui.Session {
 		e.sessions = append(e.sessions, nil)
 	}
 	if e.sessions[slot] == nil {
-		e.sessions[slot] = genui.NewSession()
+		e.sessions[slot] = NewSession()
 	}
 	return e.sessions[slot]
 }

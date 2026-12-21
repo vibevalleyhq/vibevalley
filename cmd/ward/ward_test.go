@@ -570,16 +570,17 @@ func (e Element) OnShortcut(mods Modifiers, key Key, fn func()) Element { return
 `)
 	writeTestFile(t, dir, "gui/shell/desktop/shell.go", "package shell\ntype Shell struct{}\n")
 	writeTestFile(t, dir, "internal/protocol/p.go", "package protocol\ntype ID string\n")
-	// 0. gui/design importing gui/widgets and gui/widgets importing gui/components/chat -> both forbidden
-	writeTestFile(t, dir, "gui/widgets/bad_widget.go", `package widgets
+	// 0. gui/design importing gui/components/chat and internal/protocol -> both forbidden
+	writeTestFile(t, dir, "gui/design/bad_design.go", `package design
 import "example.com/guitest/gui/components/chat"
 var _ = chat.Bad
 `)
-	writeTestFile(t, dir, "gui/design/bad_design.go", `package design
-import _ "example.com/guitest/gui/widgets"
+	writeTestFile(t, dir, "gui/design/bad_proto.go", `package design
+import "example.com/guitest/internal/protocol"
+var _ protocol.ID
 `)
-	// 1. gui/widgets importing internal/protocol -> forbidden
-	writeTestFile(t, dir, "gui/widgets/bad_proto.go", `package widgets
+	// 1. pure component gui/components/ide importing internal/protocol -> forbidden (gui-components-zero-wire)
+	writeTestFile(t, dir, "gui/components/ide/bad_ide.go", `package ide
 import "example.com/guitest/internal/protocol"
 var _ protocol.ID
 `)
@@ -619,13 +620,15 @@ var _ = ui.X
 	if err != nil {
 		t.Fatalf("RunGuard failed: %v", err)
 	}
-	var dagHits, shortcutHits int
+	var dagHits, shortcutHits, zeroWireHits int
 	for _, v := range report.Violations {
 		switch v.Rule {
 		case "layer-dag":
 			dagHits++
 		case "no-swallowed-typing-shortcut":
 			shortcutHits++
+		case "gui-components-zero-wire":
+			zeroWireHits++
 		}
 	}
 	if dagHits < 6 {
@@ -633,5 +636,8 @@ var _ = ui.X
 	}
 	if shortcutHits != 1 {
 		t.Fatalf("expected 1 no-swallowed-typing-shortcut violation, got %d: %+v", shortcutHits, report.Violations)
+	}
+	if zeroWireHits != 1 {
+		t.Fatalf("expected 1 gui-components-zero-wire violation, got %d: %+v", zeroWireHits, report.Violations)
 	}
 }

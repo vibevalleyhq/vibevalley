@@ -6,9 +6,7 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/components/genui"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/pkg/markdown"
 )
 
@@ -296,14 +294,14 @@ func renderFencedCustomOrCode(
 		}
 		renderCalloutBlock(p, raw)
 	case "chart":
-		widgets.ChartCard(p, code, "", width)
+		design.ChartCard(p, code, "", width)
 	case "mermaid":
-		widgets.DiagramCard(p, code, width, props.OnDiagramPress)
+		design.DiagramCard(p, code, width, props.OnDiagramPress)
 	case "canvas":
-		widgets.CanvasCard(p, code, width)
+		design.CanvasCard(p, code, width)
 	case "ui":
 		if props.AllowInteractiveUI && !ctx.inBlockquote {
-			genui.Render(p, genui.Props{
+			Render(p, Props{
 				Session:           ctx.streamEngine.blockSession(ctx.answerSlot),
 				Interrupted:       ctx.unclosed,
 				OnInsertSelection: props.OnInsertSelection,

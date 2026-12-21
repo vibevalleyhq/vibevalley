@@ -8,7 +8,7 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	mymobile "github.com/egoist/mygo/ui/mobile"
-	"vibevalley.dev/vibevalley/gui/components/blocks"
+	"vibevalley.dev/vibevalley/gui/components/rich"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/mobile"
 	"vibevalley.dev/vibevalley/internal/protocol"
@@ -95,12 +95,12 @@ func (sc *Screen) renderInboxRow(s *shell.Shell, item protocol.InboxItem, p desi
 		if headline == "" {
 			headline = item.Text
 		}
-		kind := blocks.InboxKindLabel(item.Kind, "")
+		kind := rich.InboxKindLabel(item.Kind, "")
 		shell.TapCard("mobile-inbox-item-"+item.Id, p, func() {
 			myui.Row().Style(style.Width(style.Fill), style.Gap(10), style.Align(style.Center)).Children(func() {
 				myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(6)).Children(func() {
 					myui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() {
-						design.Tag(kind, blocks.InboxKindTone(item.Kind), p)
+						design.Tag(kind, rich.InboxKindTone(item.Kind), p)
 						if item.Who != "" {
 							design.Ellipsis(item.Who, design.RoleMuted, p, style.MinWidth(0))
 						}

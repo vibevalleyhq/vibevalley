@@ -6,7 +6,6 @@ import (
 	"sync/atomic"
 
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/widgets"
 )
 
 var streamDocEngineIDSeq atomic.Uint64
@@ -20,8 +19,8 @@ type frozenCodeKey struct {
 
 type streamHighlightState struct {
 	engineID uint64
-	frozen   map[frozenCodeKey][]widgets.CodeLine
-	live     map[int]*widgets.StreamCodeHighlighter
+	frozen   map[frozenCodeKey][]design.CodeLine
+	live     map[int]*design.StreamCodeHighlighter
 }
 
 func (e *StreamDocEngine) ensureHighlightState() *streamHighlightState {
@@ -46,8 +45,8 @@ func (e *StreamDocEngine) HighlightCodeBlock(
 	blockIdx int,
 	lang, code string,
 	dark, frozen, streaming bool,
-	fallback widgets.LineHighlighter,
-) ([]widgets.CodeLine, string) {
+	fallback design.LineHighlighter,
+) ([]design.CodeLine, string) {
 	if e == nil {
 		return nil, ""
 	}
@@ -59,18 +58,18 @@ func (e *StreamDocEngine) HighlightCodeBlock(
 		if lines, ok := st.frozen[fk]; ok {
 			return lines, stateKey
 		}
-		var lines []widgets.CodeLine
+		var lines []design.CodeLine
 		if sh, ok := st.live[blockIdx]; ok {
 			lines = sh.Update(lang, code, dark)
 			delete(st.live, blockIdx)
 		} else if fallback != nil {
 			lines = fallback(lang, code, dark)
 		} else if lang != "" {
-			lines = widgets.ShikiHighlight(lang, code, dark)
+			lines = design.ShikiHighlight(lang, code, dark)
 		}
 		if lines != nil {
 			if st.frozen == nil {
-				st.frozen = make(map[frozenCodeKey][]widgets.CodeLine, 8)
+				st.frozen = make(map[frozenCodeKey][]design.CodeLine, 8)
 			}
 			st.frozen[fk] = lines
 		}
@@ -79,11 +78,11 @@ func (e *StreamDocEngine) HighlightCodeBlock(
 
 	if lang != "" {
 		if st.live == nil {
-			st.live = make(map[int]*widgets.StreamCodeHighlighter, 2)
+			st.live = make(map[int]*design.StreamCodeHighlighter, 2)
 		}
 		sh, ok := st.live[blockIdx]
 		if !ok {
-			sh = widgets.NewStreamCodeHighlighter(lang, dark)
+			sh = design.NewStreamCodeHighlighter(lang, dark)
 			st.live[blockIdx] = sh
 		}
 		return sh.Update(lang, code, dark), stateKey
@@ -102,7 +101,7 @@ func renderRichCodeBlock(
 ) {
 	trimmed := strings.TrimSuffix(code, "\n")
 	lines, stateKey := eng.HighlightCodeBlock(blockIdx, lang, trimmed, p.Dark, frozen, streaming, props.Highlight)
-	widgets.CodeBlock(p, widgets.CodeBlockOptions{
+	design.CodeBlock(p, design.CodeBlockOptions{
 		Language:        lang,
 		Code:            trimmed,
 		StateKey:        stateKey,

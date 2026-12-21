@@ -9,7 +9,6 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/components/rich"
-	"vibevalley.dev/vibevalley/gui/components/widget"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/internal/protocol"
 
@@ -106,7 +105,7 @@ func renderWidgetBlock(p design.Palette, _ *DocContext, blk protocol.DocBlock) {
 					})
 					return
 				}
-				widget.Render(p, widget.Props{
+				Render(p, Props{
 					WidgetID:  w.WidgetId,
 					Title:     title,
 					Source:    src,

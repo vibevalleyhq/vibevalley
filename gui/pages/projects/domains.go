@@ -2,7 +2,7 @@ package projects
 
 import (
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/widgets"
+	"vibevalley.dev/vibevalley/gui/design"
 )
 
 // DomainMask selects which fine-grained Projects UI domains should invalidate.
@@ -101,7 +101,7 @@ type RightHubFingerprint struct {
 	SelectedDiffStaged bool
 	SelectedFilePath   string
 	SelectedCommitHash string
-	DiffMode           widgets.DiffMode
+	DiffMode           design.DiffMode
 	TrajectorySession  string
 }
 
@@ -119,7 +119,7 @@ type RightHubFingerprintInput struct {
 	SelectedDiffStaged bool
 	SelectedFilePath   string
 	SelectedCommitHash string
-	DiffMode           widgets.DiffMode
+	DiffMode           design.DiffMode
 	TrajectorySession  string
 }
 

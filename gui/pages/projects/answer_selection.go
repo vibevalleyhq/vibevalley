@@ -4,14 +4,14 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"vibevalley.dev/vibevalley/gui/components/genui"
+	"vibevalley.dev/vibevalley/gui/components/rich"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/locales"
 )
 
 // Route through the existing text editor so insertion has a single undo step.
 // Never dispatch a command or overwrite the draft of another conversation.
-func (pg *Page) insertAnswerSelection(s *shell.Shell, sid string, fields []genui.Selection) {
+func (pg *Page) insertAnswerSelection(s *shell.Shell, sid string, fields []rich.Selection) {
 	pg.mu.Lock()
 	active := sid != "" && pg.activeSessionKeyLocked() == SessionKey(sid)
 	input := pg.ux.ComposerInputRef

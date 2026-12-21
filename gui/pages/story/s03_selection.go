@@ -4,7 +4,6 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/widgets"
 )
 
 func stories03Selection() []StorySpec {
@@ -239,24 +238,24 @@ func stories03Selection() []StorySpec {
 		},
 		{
 			ID: "date-calendar", Title: "Date Calendar", Group: GroupSelection, Ring: 1,
-			GoPath: "gui/widgets.DateCalendar",
+			GoPath: "gui/design.DateCalendar",
 			Status: StatusReady, Summary: "Month calendar grid with previous/next navigation backed by YYYY-MM-DD signal.",
 			Keywords: []string{"日历", "日期选择", "calendar", "date", "month"},
-			Snippet:  "widgets.DateCalendar(dateSig, p)",
+			Snippet:  "design.DateCalendar(dateSig, p)",
 			Knobs: func(k *Knobs) {
 				k.String("date", "Selected Date", "2026-12-09")
 			},
 			Render: func(p design.Palette, k *Knobs, _ Dataset) {
 				dateSig := k.String("date", "Selected Date", "2026-12-09")
-				widgets.DateCalendar(dateSig, p)
+				design.DateCalendar(dateSig, p)
 			},
 		},
 		{
 			ID: "date-picker", Title: "Date Picker", Group: GroupSelection, Ring: 1,
-			GoPath: "gui/widgets.DatePicker",
+			GoPath: "gui/design.DatePicker",
 			Status: StatusReady, Summary: "Date trigger button with an anchored DateCalendar popover.",
 			Keywords: []string{"日期选择器", "日期", "datepicker", "calendar", "popover"},
-			Snippet:  "widgets.DatePicker(dateSig, openSig, \"Pick a date\", p)",
+			Snippet:  "design.DatePicker(dateSig, openSig, \"Pick a date\", p)",
 			Knobs: func(k *Knobs) {
 				k.String("date", "Selected Date", "2026-12-09")
 				k.Bool("open", "Calendar Open", false)
@@ -264,21 +263,21 @@ func stories03Selection() []StorySpec {
 			Render: func(p design.Palette, k *Knobs, _ Dataset) {
 				dateSig := k.String("date", "Selected Date", "2026-12-09")
 				openSig := k.Bool("open", "Calendar Open", false)
-				widgets.DatePicker(dateSig, openSig, "Pick target date", p)
+				design.DatePicker(dateSig, openSig, "Pick target date", p)
 			},
 		},
 		{
 			ID: "color-picker", Title: "Color Picker", Group: GroupSelection, Ring: 1,
-			GoPath: "gui/widgets.ColorPicker",
+			GoPath: "gui/design.ColorPicker",
 			Status: StatusReady, Summary: "Swatch grid, hex TextField, and synchronized RGB sliders.",
 			Keywords: []string{"取色器", "颜色选择", "color", "swatch", "hex", "rgb"},
-			Snippet:  "widgets.ColorPicker(hexSig, nil, p)",
+			Snippet:  "design.ColorPicker(hexSig, nil, p)",
 			Knobs: func(k *Knobs) {
 				k.String("hex", "Hex Color", "#4D7A2A")
 			},
 			Render: func(p design.Palette, k *Knobs, _ Dataset) {
 				hexSig := k.String("hex", "Hex Color", "#4D7A2A")
-				widgets.ColorPicker(hexSig, nil, p)
+				design.ColorPicker(hexSig, nil, p)
 			},
 		},
 		{

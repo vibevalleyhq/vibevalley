@@ -11,8 +11,6 @@ import (
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
 
-	"vibevalley.dev/vibevalley/gui/widgets"
-
 	"vibevalley.dev/vibevalley/locales"
 )
 
@@ -28,7 +26,7 @@ type sessionsSnapshot struct {
 	ActiveCount    int
 	RestingCount   int
 	AttentionCount int
-	Files          []widgets.TreeItemNode
+	Files          []design.TreeItemNode
 	FilePath       string
 	Content        string
 	OldContent     string
@@ -208,7 +206,7 @@ func (pg *Page) Render(s *shell.Shell) {
 												style.Radius(10),
 												style.Padding(8),
 											).Children(func() {
-												widgets.TreeView(p, snap.Files, pg.SelectedFileID, func(id string) {
+												design.TreeView(p, snap.Files, pg.SelectedFileID, func(id string) {
 													pg.mu.Lock()
 													pg.ViewerFilePath = id
 													pg.ViewerContent = sampleFileSource(id)
@@ -216,26 +214,26 @@ func (pg *Page) Render(s *shell.Shell) {
 													s.Bump()
 												})
 											})
-											widgets.ViewerSurface(p, pg.ViewerState, widgets.ViewerSurfaceOptions{
+											design.ViewerSurface(p, pg.ViewerState, design.ViewerSurfaceOptions{
 												FilePath:    snap.FilePath,
-												Language:    widgets.DetectCodeLanguage(snap.FilePath),
+												Language:    design.DetectCodeLanguage(snap.FilePath),
 												Content:     snap.Content,
 												OldContent:  snap.OldContent,
-												DiffLines:   widgets.ComputeLineDiff(snap.OldContent, snap.Content),
+												DiffLines:   design.ComputeLineDiff(snap.OldContent, snap.Content),
 												LayoutCache: s.Env.LayoutCache,
-												Highlight:   widgets.ShikiHighlight,
+												Highlight:   design.ShikiHighlight,
 												Width:       560,
 											})
 										})
 									case "diff":
-										widgets.ViewerSurface(p, pg.ViewerState, widgets.ViewerSurfaceOptions{
+										design.ViewerSurface(p, pg.ViewerState, design.ViewerSurfaceOptions{
 											FilePath:    snap.FilePath,
-											Language:    widgets.DetectCodeLanguage(snap.FilePath),
+											Language:    design.DetectCodeLanguage(snap.FilePath),
 											Content:     snap.Content,
 											OldContent:  snap.OldContent,
-											DiffLines:   widgets.ComputeLineDiff(snap.OldContent, snap.Content),
+											DiffLines:   design.ComputeLineDiff(snap.OldContent, snap.Content),
 											LayoutCache: s.Env.LayoutCache,
-											Highlight:   widgets.ShikiHighlight,
+											Highlight:   design.ShikiHighlight,
 											Width:       720,
 										})
 									default:
@@ -301,12 +299,12 @@ func (pg *Page) RenderSplitPane(s *shell.Shell) {
 						filePath := pg.ViewerFilePath
 						content := pg.ViewerContent
 						oldContent := pg.ViewerOldContent
-						var diffLines []widgets.DiffLine
+						var diffLines []design.DiffLine
 						if pg.splitDiffComputed && pg.splitDiffPath == filePath && pg.splitDiffOld == oldContent && pg.splitDiffNew == content {
 							diffLines = pg.splitDiffLines
 						} else {
 							pg.mu.Unlock()
-							computed := widgets.ComputeLineDiff(oldContent, content)
+							computed := design.ComputeLineDiff(oldContent, content)
 							pg.mu.Lock()
 							pg.splitDiffPath = filePath
 							pg.splitDiffOld = oldContent
@@ -317,14 +315,14 @@ func (pg *Page) RenderSplitPane(s *shell.Shell) {
 						}
 						viewerState := pg.ViewerState
 						pg.mu.Unlock()
-						widgets.ViewerSurface(p, viewerState, widgets.ViewerSurfaceOptions{
+						design.ViewerSurface(p, viewerState, design.ViewerSurfaceOptions{
 							FilePath:    filePath,
-							Language:    widgets.DetectCodeLanguage(filePath),
+							Language:    design.DetectCodeLanguage(filePath),
 							Content:     content,
 							OldContent:  oldContent,
 							DiffLines:   diffLines,
 							LayoutCache: s.Env.LayoutCache,
-							Highlight:   widgets.ShikiHighlight,
+							Highlight:   design.ShikiHighlight,
 							Width:       396,
 						})
 					})

@@ -14,7 +14,6 @@ import (
 	biztrajectory "vibevalley.dev/vibevalley/gui/components/trajectory"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
-	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
@@ -400,7 +399,7 @@ func (pg *Page) renderActiveMadeAndActivity(
 		Closed:            isClosedIssueStatus(iss.Status),
 		AcceptanceEnabled: iss.AcceptanceNoteId != nil && *iss.AcceptanceNoteId != "",
 		MarkdownCache:     s.Env.LayoutCache,
-		Highlight:         widgets.ShikiHighlight,
+		Highlight:         design.ShikiHighlight,
 		OnLinkPress: func(ev rich.VvLinkPressEvent) {
 			if pg.OnOpenMarkdownLink != nil {
 				pg.OnOpenMarkdownLink(s, ev.URL)

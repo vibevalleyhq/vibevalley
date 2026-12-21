@@ -10,9 +10,9 @@ import (
 	"time"
 
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/workspace"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
-	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
@@ -48,7 +48,7 @@ func TestPerSessionLayoutComposerDraftIsolationAndPersistence(t *testing.T) {
 	pg.openFileInPrimarySource(s, repo, "alpha.go")
 	pg.switchRightHubTab(s, RightTabChanges, false)
 	pg.mu.Lock()
-	pg.DiffMode = widgets.DiffSplit
+	pg.DiffMode = design.DiffSplit
 	pg.mu.Unlock()
 	pg.RightPaneWidth.Set(460)
 	pg.ChatDraft.Set("draft only for session A")
@@ -88,7 +88,7 @@ func TestPerSessionLayoutComposerDraftIsolationAndPersistence(t *testing.T) {
 	pg.mu.Lock()
 	aOpen, aTab, aMode, aFiles := pg.RightPaneOpen, pg.ActiveRightTab, pg.DiffMode, len(pg.OpenFiles)
 	pg.mu.Unlock()
-	if !aOpen || aTab != RightTabChanges || aMode != widgets.DiffSplit || aFiles != 1 || pg.RightPaneWidth.Peek() != 460 {
+	if !aOpen || aTab != RightTabChanges || aMode != design.DiffSplit || aFiles != 1 || pg.RightPaneWidth.Peek() != 460 {
 		t.Fatalf("expected sess-a layout restored, got open=%v tab=%q mode=%v files=%d width=%v", aOpen, aTab, aMode, aFiles, pg.RightPaneWidth.Peek())
 	}
 
@@ -110,7 +110,7 @@ func TestPerSessionLayoutComposerDraftIsolationAndPersistence(t *testing.T) {
 	pg2.mu.Lock()
 	rOpen, rTab, rMode, rFiles := pg2.RightPaneOpen, pg2.ActiveRightTab, pg2.DiffMode, len(pg2.OpenFiles)
 	pg2.mu.Unlock()
-	if !rOpen || rTab != RightTabChanges || rMode != widgets.DiffSplit || rFiles != 1 || pg2.RightPaneWidth.Peek() != 460 {
+	if !rOpen || rTab != RightTabChanges || rMode != design.DiffSplit || rFiles != 1 || pg2.RightPaneWidth.Peek() != 460 {
 		t.Fatalf("expected sess-a layout restored from state.db after restart, got open=%v tab=%q mode=%v files=%d width=%v", rOpen, rTab, rMode, rFiles, pg2.RightPaneWidth.Peek())
 	}
 

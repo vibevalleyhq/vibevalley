@@ -7,8 +7,6 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
-
-	"vibevalley.dev/vibevalley/gui/components/genui"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/pkg/markdown"
 )
@@ -178,7 +176,7 @@ func VvStreamingMarkdownFunc(p design.Palette, srcFn func() string, streamingFn 
 			func(item retainedStreamKey) {
 				if item.interactive {
 					slot := item.answerSlot
-					genui.Render(p, genui.Props{
+					Render(p, Props{
 						Session: eng.blockSession(slot),
 						Track: func() (string, bool, bool) {
 							st := stateMemo.Get()

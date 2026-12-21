@@ -5,9 +5,7 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/components/genui"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/pkg/markdown"
 )
 
@@ -272,18 +270,18 @@ type VvTaskPressEvent struct {
 
 // VvMarkdownProps configures VvMarkdown / RenderMarkdown / VvStreamingMarkdown on mygo/ui.
 type VvMarkdownProps struct {
-	Source                                      string
-	Size                                        VvMarkdownSize
-	BaseDir                                     string
-	Mentions, Streaming, PreserveLineBreaks     bool
-	AllowInteractiveUI, Selectable              bool
-	DisableCodeFold                             bool
-	StreamingSig                                *myui.Signal[bool]
-	Width                                       float32
-	Highlight                                   widgets.LineHighlighter
-	Cache                                       *design.LayoutCache
-	StreamEngine                                *StreamDocEngine
-	IssueDirectory                              *IssueDirectory
+	Source                                  string
+	Size                                    VvMarkdownSize
+	BaseDir                                 string
+	Mentions, Streaming, PreserveLineBreaks bool
+	AllowInteractiveUI, Selectable          bool
+	DisableCodeFold                         bool
+	StreamingSig                            *myui.Signal[bool]
+	Width                                   float32
+	Highlight                               design.LineHighlighter
+	Cache                                   *design.LayoutCache
+	StreamEngine                            *StreamDocEngine
+	IssueDirectory                          *IssueDirectory
 
 	OnLinkPress       func(VvLinkPressEvent)
 	OnIssuePress      func(VvIssuePressEvent)
@@ -294,11 +292,11 @@ type VvMarkdownProps struct {
 	OnImageCopy       func(raw []byte)
 	OnImageShare      func(raw []byte, alt string)
 	OnDiagramPress    func(source string)
-	OnInsertSelection func([]genui.Selection)
+	OnInsertSelection func([]Selection)
 	OnAttachmentPress func(VvMarkdownAttachmentImage)
 }
 
-// VvMarkdown renders rich VibeValley Markdown onto native mygo/ui GPU widgets.
+// VvMarkdown renders rich VibeValley Markdown onto native mygo/ui GPU design.
 func VvMarkdown(p design.Palette, props VvMarkdownProps) myui.Element {
 	return RenderMarkdown(p, props)
 }
@@ -306,7 +304,7 @@ func VvMarkdown(p design.Palette, props VvMarkdownProps) myui.Element {
 // RenderMarkdown renders VibeValley Markdown supporting GFM headings, paragraphs,
 // Shiki-highlighted code blocks, tables, interactive task lists, `#N` issue chips,
 // `@mention` pills, `[[note:...]]` note cards, `file://` links, attachment image previews,
-// KPIs, callouts, charts, Mermaid diagrams, JSON canvas, GenUI, and JS widgets.
+// KPIs, callouts, charts, Mermaid diagrams, JSON canvas, GenUI, and JS design.
 func RenderMarkdown(p design.Palette, props VvMarkdownProps) myui.Element {
 	width := props.Width
 	if width <= 0 {

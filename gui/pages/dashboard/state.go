@@ -11,7 +11,7 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/components/blocks"
+	"vibevalley.dev/vibevalley/gui/components/rich"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
@@ -171,7 +171,7 @@ func (st *Page) buildDecisionQueue(
 		if title == "" {
 			title = locales.DashboardWaitingOnYou2()
 		}
-		sub := blocks.InboxKindLabel(item.Kind, item.Words.Label)
+		sub := rich.InboxKindLabel(item.Kind, item.Words.Label)
 		tone, cat, prio := "warn", "approval", 90
 		switch item.Kind {
 		case protocol.InboxKindFix, protocol.InboxKindConflict, protocol.InboxKindInterrupted, protocol.InboxKindBudgetReached:

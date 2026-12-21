@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"path/filepath"
 
-	bizworkspace "vibevalley.dev/vibevalley/gui/components/workspace"
+	"vibevalley.dev/vibevalley/gui/components/ide"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/host/workspace"
@@ -80,7 +80,7 @@ func renderProjectsSidebar(
 	pg *Page,
 	syncAndHydrate func() *RepoEntry,
 ) {
-	bizworkspace.Sidebar(p, bizworkspace.SidebarProps{
+	ide.Sidebar(p, ide.SidebarProps{
 		ScrollState:      s.ScrollState("projects:sidebar"),
 		ActiveSessionSig: pg.domains.ActiveSession,
 		MenuOpenSig:      pg.domains.SessionMenuOpen,
@@ -92,7 +92,7 @@ func renderProjectsSidebar(
 			defer pg.mu.Unlock()
 			return pg.activeSelectionKeyLocked()
 		},
-		ReadHeader: func() bizworkspace.SidebarHeaderState {
+		ReadHeader: func() ide.SidebarHeaderState {
 			_ = syncAndHydrate()
 			pg.mu.Lock()
 			defer pg.mu.Unlock()
@@ -103,14 +103,14 @@ func renderProjectsSidebar(
 					break
 				}
 			}
-			return bizworkspace.SidebarHeaderState{
+			return ide.SidebarHeaderState{
 				RepoCount:     len(pg.Repos),
 				AnyExpanded:   anyExpanded,
 				MountFormOpen: pg.MountOpenSig != nil && pg.MountOpenSig.Peek(),
 				MountError:    pg.MountError,
 			}
 		},
-		ReadRepos: func() []bizworkspace.RepoItem {
+		ReadRepos: func() []ide.RepoItem {
 			activeRepo := syncAndHydrate()
 			activeRepoID := ""
 			if activeRepo != nil {
@@ -118,7 +118,7 @@ func renderProjectsSidebar(
 			}
 			pg.mu.Lock()
 			defer pg.mu.Unlock()
-			items := make([]bizworkspace.RepoItem, 0, len(pg.Repos))
+			items := make([]ide.RepoItem, 0, len(pg.Repos))
 			for _, repo := range pg.Repos {
 				parentHint := ""
 				if repo.Path != "" {
@@ -131,7 +131,7 @@ func renderProjectsSidebar(
 				if repoCount == 0 && !repo.IsLogical && repo.Path != "" {
 					repoCount = 1
 				}
-				items = append(items, bizworkspace.RepoItem{
+				items = append(items, ide.RepoItem{
 					ID:              repo.ID,
 					ProjectID:       repo.ProjectID,
 					Name:            repo.Name,
@@ -146,7 +146,7 @@ func renderProjectsSidebar(
 			}
 			return items
 		},
-		ReadSessions: func(repoID string) []bizworkspace.SessionItem {
+		ReadSessions: func(repoID string) []ide.SessionItem {
 			_ = syncAndHydrate()
 			if pg.domains != nil && pg.domains.NavRev != nil {
 				_ = pg.domains.NavRev.Get()
@@ -168,7 +168,7 @@ func renderProjectsSidebar(
 			workingMap := pg.busySessionMapLocked()
 			pg.mu.Unlock()
 
-			out := make([]bizworkspace.SessionItem, 0, len(sessions))
+			out := make([]ide.SessionItem, 0, len(sessions))
 			for idx, sw := range sessions {
 				sid := sw.SessionID()
 				rowKey := sw.Key()
@@ -186,7 +186,7 @@ func renderProjectsSidebar(
 				} else if rt != "" && rt != "antigravity" && rt != "agy" {
 					title = rt
 				}
-				out = append(out, bizworkspace.SessionItem{
+				out = append(out, ide.SessionItem{
 					RowKey:     rowKey,
 					RepoID:     repo.ID,
 					RepoName:   repo.Name,
@@ -289,7 +289,7 @@ func renderProjectsSidebar(
 			pg.mu.Unlock()
 			pg.openNewSessionOptimistic(s, repo)
 		},
-		OnSelectSession: func(item bizworkspace.SessionItem) {
+		OnSelectSession: func(item ide.SessionItem) {
 			repo := pg.repoByID(item.RepoID)
 			if repo == nil {
 				return
@@ -315,7 +315,7 @@ func renderProjectsSidebar(
 			}
 			pg.mu.Unlock()
 		},
-		OnOpenTrajectory: func(item bizworkspace.SessionItem) {
+		OnOpenTrajectory: func(item ide.SessionItem) {
 			repo := pg.repoByID(item.RepoID)
 			if repo == nil {
 				return
@@ -337,12 +337,12 @@ func renderProjectsSidebar(
 			}
 			pg.bumpDomains(s, mask)
 		},
-		OnNewTerminal: func(item bizworkspace.SessionItem) {
+		OnNewTerminal: func(item ide.SessionItem) {
 			if repo := pg.repoByID(item.RepoID); repo != nil {
 				pg.openNewRightTerminal(p, s, repo)
 			}
 		},
-		OnRevealInFinder: func(item bizworkspace.SessionItem) {
+		OnRevealInFinder: func(item ide.SessionItem) {
 			pg.mu.Lock()
 			pg.SessionMenuOpenID = ""
 			pg.mu.Unlock()
@@ -355,7 +355,7 @@ func renderProjectsSidebar(
 			}
 			pg.bumpDomains(s, 0)
 		},
-		OnCopyPath: func(item bizworkspace.SessionItem) {
+		OnCopyPath: func(item ide.SessionItem) {
 			pg.mu.Lock()
 			pg.SessionMenuOpenID = ""
 			pg.mu.Unlock()
@@ -368,7 +368,7 @@ func renderProjectsSidebar(
 			}
 			pg.bumpDomains(s, 0)
 		},
-		OnCloseSession: func(item bizworkspace.SessionItem) {
+		OnCloseSession: func(item ide.SessionItem) {
 			pg.mu.Lock()
 			pg.SessionMenuOpenID = ""
 			pg.mu.Unlock()

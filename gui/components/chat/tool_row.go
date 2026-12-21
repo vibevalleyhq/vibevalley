@@ -7,7 +7,6 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/locales"
 )
 
@@ -317,10 +316,10 @@ func ToolPreviewBody(p design.Palette, props ToolUseBarProps) {
 				if pv.Output != "" && !pv.Failed {
 					hasRich = true
 					code, startLn := CleanReadOutput(pv.Output, pv.StartLine)
-					widgets.CodeBlock(p, widgets.CodeBlockOptions{
+					design.CodeBlock(p, design.CodeBlockOptions{
 						Language:        pv.Language,
 						Code:            code,
-						Highlight:       widgets.ShikiHighlight,
+						Highlight:       design.ShikiHighlight,
 						ShowLineNumbers: true,
 						StartLine:       startLn,
 						OnCopy:          copyFn,
@@ -330,19 +329,19 @@ func ToolPreviewBody(p design.Palette, props ToolUseBarProps) {
 			case ToolPreviewEdit:
 				if len(pv.DiffLines) > 0 {
 					hasRich = true
-					widgets.DiffView(p, widgets.DiffViewOptions{
+					design.DiffView(p, design.DiffViewOptions{
 						Title:        pv.FilePath,
-						Mode:         widgets.DiffUnified,
+						Mode:         design.DiffUnified,
 						Lines:        pv.DiffLines,
 						ContextLines: 3,
 						OnCopy:       copyFn,
 					})
 				} else if pv.IsWrite && pv.WriteContent != "" {
 					hasRich = true
-					widgets.CodeBlock(p, widgets.CodeBlockOptions{
+					design.CodeBlock(p, design.CodeBlockOptions{
 						Language:        pv.Language,
 						Code:            strings.TrimSuffix(pv.WriteContent, "\n"),
-						Highlight:       widgets.ShikiHighlight,
+						Highlight:       design.ShikiHighlight,
 						ShowLineNumbers: true,
 						OnCopy:          copyFn,
 					})
@@ -469,7 +468,7 @@ func renderBashToolCard(p design.Palette, props ToolUseBarProps) {
 	}, p)
 }
 
-func renderHighlightedCodeLine(p design.Palette, l widgets.CodeLine) {
+func renderHighlightedCodeLine(p design.Palette, l design.CodeLine) {
 	spans := make([]myui.Span, 0, len(l.Tokens))
 	for _, tok := range l.Tokens {
 		fg := tok.Color

@@ -8,8 +8,8 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/components/blocks"
 	"vibevalley.dev/vibevalley/gui/components/chat"
+	"vibevalley.dev/vibevalley/gui/components/rich"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
@@ -323,7 +323,7 @@ func (pg *Page) renderChannelTimelinePane(s *shell.Shell, p design.Palette) {
 										ChannelID:    activeID,
 										Repo:         repoName,
 										Author:       msg.Name,
-										Role:         blocks.ChatAuthorRole(msg),
+										Role:         rich.ChatAuthorRole(msg),
 										Text:         msg.Text,
 										At:           msg.At,
 										Pinned:       msg.Pinned != nil && *msg.Pinned > 0,

@@ -5,9 +5,9 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/components/blocks"
 	"vibevalley.dev/vibevalley/gui/components/board"
 	"vibevalley.dev/vibevalley/gui/components/chat"
+	"vibevalley.dev/vibevalley/gui/components/rich"
 	"vibevalley.dev/vibevalley/gui/components/trajectory"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/internal/protocol"
@@ -142,7 +142,10 @@ func stories07AgenticMore() []StorySpec {
 							Zh:             zhSig.Get(),
 							OnToggleExpand: func() { expanded.Set(!expanded.Peek()) },
 							OnCopyDetail:   func(string) { last.Set("copied detail") },
-							OnRespond:      func(dec chat.PermissionDecision, reason string) bool { last.Set(string(dec) + " " + reason); return true },
+							OnRespond: func(dec chat.PermissionDecision, reason string) bool {
+								last.Set(string(dec) + " " + reason)
+								return true
+							},
 						})
 					})
 					lastDecision(last)
@@ -242,10 +245,10 @@ func stories07AgenticMore() []StorySpec {
 				failSig := k.Bool("failed", "Has Failures", true)
 				myui.Dynamic(func() {
 					props := chat.TestResultCardProps{
-						Framework:  "go test",
-						Passed:     48,
-						Skipped:    2,
-						Duration:   2450 * time.Millisecond,
+						Framework:   "go test",
+						Passed:      48,
+						Skipped:     2,
+						Duration:    2450 * time.Millisecond,
 						OnOpenTest:  func(chat.FailedTest) {},
 						OnOpenFrame: func(chat.StackFrame) {},
 					}
@@ -462,21 +465,21 @@ func stories07AgenticMore() []StorySpec {
 		},
 		{
 			ID: "connection-banner", Title: "Connection Banner", Group: GroupAgentic, Ring: 2,
-			GoPath: "gui/components/blocks.ConnectionBanner",
+			GoPath: "gui/components/rich.ConnectionBanner",
 			Status: StatusReady, Summary: "Server bridge reconnection and offline warning banner.",
 			Keywords: []string{"断线重连", "连接状态", "connection", "reconnect", "offline"},
-			Snippet:  "blocks.ConnectionBanner(blocks.ConnectionReconnecting, \"Retrying in 3s\", onRetry, \"Retry\", p)",
+			Snippet:  "rich.ConnectionBanner(rich.ConnectionReconnecting, \"Retrying in 3s\", onRetry, \"Retry\", p)",
 			Knobs: func(k *Knobs) {
 				k.Enum("state", "Banner State", "reconnecting", "reconnecting", "failed")
 			},
 			Render: func(p design.Palette, k *Knobs, d Dataset) {
 				stSig := k.Enum("state", "Banner State", "reconnecting", "reconnecting", "failed")
 				myui.Dynamic(func() {
-					st := blocks.ConnectionBannerConnecting
+					st := rich.ConnectionBannerConnecting
 					if stSig.Get() == "failed" {
-						st = blocks.ConnectionBannerFailed
+						st = rich.ConnectionBannerFailed
 					}
-					blocks.ConnectionBanner(st, FixtureSubtitle(d), func() {}, "Reconnect", p)
+					rich.ConnectionBanner(st, FixtureSubtitle(d), func() {}, "Reconnect", p)
 				})
 			},
 		},

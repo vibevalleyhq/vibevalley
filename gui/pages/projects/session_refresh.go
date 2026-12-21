@@ -4,9 +4,9 @@ import (
 	"context"
 	"time"
 
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
-	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
@@ -83,7 +83,7 @@ func (pg *Page) hydrateRestoredSessionFilesAsync(s *shell.Shell, repo *RepoEntry
 			if ferr != nil {
 				errMsg = ferr.Error()
 			}
-			lang := widgets.DetectCodeLanguage(selFile)
+			lang := design.DetectCodeLanguage(selFile)
 			pg.mu.Lock()
 			if pg.ActiveRepoID == repo.ID && pg.SelectedFilePath == selFile {
 				pg.SelectedFileContent = content

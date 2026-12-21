@@ -9,11 +9,11 @@ import (
 	"slices"
 	"strings"
 
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/host/workspace"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/gui/state"
-	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
@@ -23,7 +23,7 @@ import (
 type repoDiskSnapshot struct {
 	Dir        string
 	Git        projectGitSnapshot
-	Tree       []widgets.TreeItemNode
+	Tree       []design.TreeItemNode
 	LoadedDirs map[string]bool
 }
 
@@ -119,7 +119,7 @@ func (pg *Page) applyRepoDiskSnapshot(canonicalDir string, snap repoDiskSnapshot
 	}
 }
 
-func applySnapshotToRepoLocked(repo *RepoEntry, gitSnap projectGitSnapshot, tree []widgets.TreeItemNode, loadedDirs map[string]bool) {
+func applySnapshotToRepoLocked(repo *RepoEntry, gitSnap projectGitSnapshot, tree []design.TreeItemNode, loadedDirs map[string]bool) {
 	repo.IsGit = gitSnap.IsRepo
 	if gitSnap.Branch != "" {
 		repo.Branch = gitSnap.Branch
@@ -296,7 +296,7 @@ func (pg *Page) applyPendingDiffLoad(pending *pendingDiffLoad) {
 	pg.mu.Unlock()
 }
 
-func scanRealRepoFileTree(rootPath string, expandedDirs map[string]bool) ([]widgets.TreeItemNode, map[string]bool) {
+func scanRealRepoFileTree(rootPath string, expandedDirs map[string]bool) ([]design.TreeItemNode, map[string]bool) {
 	if rootPath == "" {
 		return nil, nil
 	}
@@ -320,12 +320,12 @@ func scanRealRepoFileTree(rootPath string, expandedDirs map[string]bool) ([]widg
 
 // scanRepoDirChildren lists the direct, gitignore-filtered children of relDir
 // inside repoRoot without capping total repo size or nesting depth.
-func scanRepoDirChildren(repoRoot, relDir string) []widgets.TreeItemNode {
+func scanRepoDirChildren(repoRoot, relDir string) []design.TreeItemNode {
 	entries, err := vfs.ListDir(repoRoot, relDir, false)
 	if err != nil || len(entries) == 0 {
 		return nil
 	}
-	out := make([]widgets.TreeItemNode, 0, len(entries))
+	out := make([]design.TreeItemNode, 0, len(entries))
 	for _, e := range entries {
 		relPath := e.Name
 		if relDir != "" {
@@ -340,7 +340,7 @@ func scanRepoDirChildren(repoRoot, relDir string) []widgets.TreeItemNode {
 				icon = "folder"
 			}
 		}
-		out = append(out, widgets.TreeItemNode{
+		out = append(out, design.TreeItemNode{
 			ID:    relPath,
 			Label: e.Name,
 			Icon:  icon,
@@ -353,10 +353,10 @@ func scanRepoDirChildren(repoRoot, relDir string) []widgets.TreeItemNode {
 // directories) top-down into tree using copy-on-write updates.
 func hydrateTreeDirs(
 	repoRoot string,
-	tree []widgets.TreeItemNode,
+	tree []design.TreeItemNode,
 	loadedDirs map[string]bool,
 	dirs []string,
-) ([]widgets.TreeItemNode, map[string]bool) {
+) ([]design.TreeItemNode, map[string]bool) {
 	if loadedDirs == nil {
 		loadedDirs = make(map[string]bool)
 	}
@@ -398,7 +398,7 @@ func hydrateTreeDirs(
 }
 
 // setTreeNodeChildren returns a copy-on-write slice with targetID's Children replaced.
-func setTreeNodeChildren(nodes []widgets.TreeItemNode, targetID string, children []widgets.TreeItemNode) ([]widgets.TreeItemNode, bool) {
+func setTreeNodeChildren(nodes []design.TreeItemNode, targetID string, children []design.TreeItemNode) ([]design.TreeItemNode, bool) {
 	for i := range nodes {
 		if nodes[i].ID == targetID {
 			next := slices.Clone(nodes)

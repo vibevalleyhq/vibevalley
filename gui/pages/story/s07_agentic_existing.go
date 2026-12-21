@@ -9,7 +9,6 @@ import (
 	"vibevalley.dev/vibevalley/gui/components/chat"
 	"vibevalley.dev/vibevalley/gui/components/trajectory"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
@@ -174,10 +173,10 @@ func agentComposerStory() StorySpec {
 					OnClearDraft:      func() { draft.Set("") },
 					OnToggleModelMenu: toggle(modelMenu), OnToggleModeMenu: toggle(modeMenu), OnToggleSwarm: toggle(swarmOpen),
 					OnToggleTelemetry: toggle(telemetry), OnToggleVerbose: toggle(verbose), OnToggleShortcutHint: toggle(shortcutHint),
-					OnSelectModel:    func(id string) { model.Set(id); modelMenu.Set(false) },
-					OnSelectEffort:   func(e string) { effort.Set(e) },
-					OnSelectAgent:    func(id, _ string) { agent.Set(id) },
-					OnSelectPermMode:    func(m chat.SessionPermMode) { mode.Set(string(m)); modeMenu.Set(false) },
+					OnSelectModel:         func(id string) { model.Set(id); modelMenu.Set(false) },
+					OnSelectEffort:        func(e string) { effort.Set(e) },
+					OnSelectAgent:         func(id, _ string) { agent.Set(id) },
+					OnSelectPermMode:      func(m chat.SessionPermMode) { mode.Set(string(m)); modeMenu.Set(false) },
 					OnToggleUserQuestions: func() { uq.Set(!uq.Peek()); last.Set(fmt.Sprintf("userQuestions=%v", uq.Peek())) },
 					OnCyclePermMode: func() {
 						mode.Set(map[string]string{"bypass": "inherit", "inherit": "plan", "plan": "readOnly", "readOnly": "bypass"}[mode.Peek()])
@@ -358,12 +357,12 @@ func agentToolPreview(kind string, d Dataset) chat.ToolPreviewData {
 	case "edit":
 		return chat.ToolPreviewData{
 			Kind: chat.ToolPreviewEdit, ToolName: "Edit", Title: "Edit", FilePath: path, Added: 2, Removed: 1,
-			DiffLines: []widgets.DiffLine{
-				{Kind: widgets.DiffHunkHeader, Text: "@@ -105,3 +105,4 @@"},
-				{Kind: widgets.DiffContext, OldLine: 105, NewLine: 105, Text: "type StorySpec struct {"},
-				{Kind: widgets.DiffRemoved, OldLine: 106, Text: "\tDocsURL  string"},
-				{Kind: widgets.DiffAdded, NewLine: 106, Text: "\tStatus   Status"},
-				{Kind: widgets.DiffAdded, NewLine: 107, Text: "\tSummary  string"},
+			DiffLines: []design.DiffLine{
+				{Kind: design.DiffHunkHeader, Text: "@@ -105,3 +105,4 @@"},
+				{Kind: design.DiffContext, OldLine: 105, NewLine: 105, Text: "type StorySpec struct {"},
+				{Kind: design.DiffRemoved, OldLine: 106, Text: "\tDocsURL  string"},
+				{Kind: design.DiffAdded, NewLine: 106, Text: "\tStatus   Status"},
+				{Kind: design.DiffAdded, NewLine: 107, Text: "\tSummary  string"},
 			},
 		}
 	case "search":

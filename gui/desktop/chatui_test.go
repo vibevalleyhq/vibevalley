@@ -19,7 +19,6 @@ import (
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	pagesprojects "vibevalley.dev/vibevalley/gui/pages/projects"
-	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
@@ -107,10 +106,10 @@ func TestChatMentionPrioritizationAndApply(t *testing.T) {
 		t.Fatalf("unexpected ApplyMention result: %q", got)
 	}
 
-	tree := chat.FlattenTreeFiles([]widgets.TreeItemNode{
+	tree := chat.FlattenTreeFiles([]design.TreeItemNode{
 		{
 			ID: "src", Label: "src",
-			Children: []widgets.TreeItemNode{
+			Children: []design.TreeItemNode{
 				{ID: "src/a.go", Label: "a.go"},
 				{ID: "src/b.go", Label: "b.go"},
 				{ID: "src/c.go", Label: "c.go"},

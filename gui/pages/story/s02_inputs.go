@@ -7,7 +7,6 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/components/chat"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/widgets"
 )
 
 func stories02Inputs() []StorySpec {
@@ -288,17 +287,17 @@ func stories02Inputs() []StorySpec {
 		},
 		{
 			ID: "file-upload", Title: "File Upload", Group: GroupInputs, Ring: 1,
-			GoPath: "gui/widgets.FileUpload",
+			GoPath: "gui/design.FileUpload",
 			Status: StatusReady, Summary: "Dropzone upload card with file picker trigger and removable attached file list.",
 			Keywords: []string{"文件上传", "附件", "upload", "dropzone", "file"},
-			Snippet:  "widgets.FileUpload(widgets.FileUploadOptions{Title: \"Drop assets\", Files: files, OnPick: onPick, OnRemove: onRemove}, p)",
+			Snippet:  "design.FileUpload(design.FileUploadOptions{Title: \"Drop assets\", Files: files, OnPick: onPick, OnRemove: onRemove}, p)",
 			Render: func(p design.Palette, _ *Knobs, d Dataset) {
-				files := []widgets.FileUploadItem{
+				files := []design.FileUploadItem{
 					{Name: "architecture-spec.md", SizeLabel: "42 KB"},
 					{Name: "preview-light.png", SizeLabel: "1.4 MB"},
 				}
 				if d == DataWorstCase {
-					files = []widgets.FileUploadItem{
+					files = []design.FileUploadItem{
 						{Name: "extremely_long_unbreakable_release_bundle_v2_final_2026.tar.zst", SizeLabel: "999.9 MB"},
 						{Name: FixtureTitle(d) + ".pdf", SizeLabel: "18.2 MB"},
 					}
@@ -307,13 +306,13 @@ func stories02Inputs() []StorySpec {
 				myui.Dynamic(func() {
 					_ = rev.Get()
 					myui.Box().Style(style.Width(style.Percent(100)), style.MaxWidth(420)).Children(func() {
-						widgets.FileUpload(widgets.FileUploadOptions{
+						design.FileUpload(design.FileUploadOptions{
 							Title:       "Drop files or click to attach",
 							Hint:        "PNG, PDF, Markdown, or Go source up to 25 MB",
 							ButtonLabel: "Choose files",
 							Files:       files,
 							OnPick: func() {
-								files = append(files, widgets.FileUploadItem{
+								files = append(files, design.FileUploadItem{
 									Name:      fmt.Sprintf("attachment-%d.txt", len(files)+1),
 									SizeLabel: "12 KB",
 								})

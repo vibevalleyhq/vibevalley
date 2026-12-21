@@ -10,7 +10,6 @@ import (
 	"vibevalley.dev/vibevalley/gui/components/rich"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
-	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/locales"
 	"vibevalley.dev/vibevalley/pkg/chart"
 	"vibevalley.dev/vibevalley/pkg/motion"
@@ -27,7 +26,7 @@ func renderNotesMarkdownPane(p design.Palette, s *shell.Shell, st *Page, source 
 				var props rich.VvMarkdownProps
 				props.Source = source
 				props.Size = rich.MarkdownSizeDoc
-				props.Highlight = widgets.ShikiHighlight
+				props.Highlight = design.ShikiHighlight
 				if s != nil {
 					props.Cache = s.Env.LayoutCache
 				}
@@ -81,7 +80,7 @@ func renderNotesChartPane(p design.Palette, _ *shell.Shell, spec chart.ChartSpec
 					style.Overflow(style.Clip),
 				).
 				Children(func() {
-					widgets.ChartHost(p, func(painter *myui.Painter, viewport myui.Rect, _ widgets.CameraState) {
+					design.ChartHost(p, func(painter *myui.Painter, viewport myui.Rect, _ design.CameraState) {
 						_, _ = chart.PaintSpec(painter, &specCopy, &chart.PainterOptions{
 							Viewport:       viewport,
 							Fit:            true,
@@ -178,7 +177,7 @@ func renderNotesMotionPane(
 					style.Overflow(style.Clip),
 				).
 				Children(func() {
-					host = widgets.MotionHost(p, false, func(painter *myui.Painter, viewport myui.Rect, _ widgets.CameraState) {
+					host = design.MotionHost(p, false, func(painter *myui.Painter, viewport myui.Rect, _ design.CameraState) {
 						if proj != nil {
 							proj.Paint(painter, viewport, pos.Peek())
 						}

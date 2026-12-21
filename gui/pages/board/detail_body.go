@@ -13,7 +13,6 @@ import (
 	"vibevalley.dev/vibevalley/gui/components/rich"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
-	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/internal/note"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
@@ -397,7 +396,7 @@ func (pg *Page) renderUnmaterializedBodyEditor(
 						Source:    previewBody,
 						Size:      rich.MarkdownSizeDoc,
 						Cache:     s.Env.LayoutCache,
-						Highlight: widgets.ShikiHighlight,
+						Highlight: design.ShikiHighlight,
 						OnLinkPress: func(ev rich.VvLinkPressEvent) {
 							if pg.OnOpenMarkdownLink != nil {
 								pg.OnOpenMarkdownLink(s, ev.URL)

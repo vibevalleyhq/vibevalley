@@ -6,9 +6,8 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/components/blocks"
+	"vibevalley.dev/vibevalley/gui/components/rich"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
@@ -243,12 +242,12 @@ func stories05Feedback() []StorySpec {
 		},
 		{
 			ID: "toast", Title: "Toast Stack", Group: GroupFeedback, Ring: 1,
-			GoPath: "gui/widgets.ToastStack",
+			GoPath: "gui/design.ToastStack",
 			Status: StatusReady, Summary: "Non-blocking transient toast queue with dismiss actions.",
 			Keywords: []string{"轻提示", "通知", "toast", "snackbar"},
-			Snippet:  "toasts := widgets.NewToastStack()\ntoasts.PushInfo(\"Saved\", \"Settings updated\")",
+			Snippet:  "toasts := design.NewToastStack()\ntoasts.PushInfo(\"Saved\", \"Settings updated\")",
 			Render: func(p design.Palette, _ *Knobs, d Dataset) {
-				ts := widgets.NewToastStack()
+				ts := design.NewToastStack()
 				myui.Column().Style(style.Gap(8), style.Width(style.Percent(100))).Children(func() {
 					myui.Row().Style(style.Gap(8)).Children(func() {
 						design.ActionButton("Push Info Toast", design.ButtonSecondary, p).
@@ -335,10 +334,10 @@ func stories05Feedback() []StorySpec {
 		issueListStates(),
 		{
 			ID: "status-mark", Title: "Issue Status Mark", Group: GroupFeedback, Ring: 2,
-			GoPath: "gui/components/blocks.IssueStatusMark",
+			GoPath: "gui/components/rich.IssueStatusMark",
 			Status: StatusReady, Summary: "VibeValley issue lifecycle glyphs across all 6 workflow states.",
 			Keywords: []string{"工单状态", "状态图标", "issue", "status", "mark"},
-			Snippet:  "blocks.IssueStatusMark(protocol.IssueStatusInProgress, 16, p)",
+			Snippet:  "rich.IssueStatusMark(protocol.IssueStatusInProgress, 16, p)",
 			Render: func(p design.Palette, _ *Knobs, _ Dataset) {
 				statuses := []protocol.IssueStatus{
 					protocol.IssueStatusBacklog,
@@ -351,8 +350,8 @@ func stories05Feedback() []StorySpec {
 				myui.Row().Style(style.Wrap(true), style.Gap(10)).Children(func() {
 					for _, st := range statuses {
 						myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-							blocks.IssueStatusMark(st, 16, p)
-							myui.Text(blocks.IssueStatusLabel(st)).Style(style.FontSize(11), style.TextColor(p.Ink))
+							rich.IssueStatusMark(st, 16, p)
+							myui.Text(rich.IssueStatusLabel(st)).Style(style.FontSize(11), style.TextColor(p.Ink))
 						})
 					}
 				})

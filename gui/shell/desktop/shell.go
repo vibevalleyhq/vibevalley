@@ -19,7 +19,6 @@ import (
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/host/updater"
 	"vibevalley.dev/vibevalley/gui/state"
-	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/core"
 	"vibevalley.dev/vibevalley/internal/env"
@@ -89,7 +88,7 @@ type Shell struct {
 	UpdateState  updater.UpdateSnapshot
 	Voice        *VoiceController
 	Island       *island.IslandController
-	Toasts       *widgets.ToastStack
+	Toasts       *design.ToastStack
 	ExtraOverlay func(p design.Palette)
 	tasks        *kitcore.TaskGroup
 
@@ -145,7 +144,7 @@ type Shell struct {
 	pendingWakeFull     atomic.Bool
 	computer            computerPanel
 	DebugEnabled        bool
-	PaletteState        *widgets.CommandPaletteState
+	PaletteState        *design.CommandPaletteState
 	outbox              outboxConfirmation
 	DioramaClockMS      *int64
 	scrollStates        map[string]*myui.ScrollState
@@ -226,7 +225,7 @@ func NewShellWithOptions(b *bridge.Bridge, host *platform.Host, dark bool, opts 
 		Env:             st.Env,
 		Applets:         platform.NewAppletRegistry(),
 		Voice:           NewVoiceController(),
-		Toasts:          widgets.NewToastStack(),
+		Toasts:          design.NewToastStack(),
 		tasks:           kitcore.NewTaskGroup(context.Background()),
 		Rev:             st.Rev,
 		BoardSeq:        st.BoardSeq,
@@ -253,7 +252,7 @@ func NewShellWithOptions(b *bridge.Bridge, host *platform.Host, dark bool, opts 
 		SplitRatio:      splitRatio,
 		OpeningVisible:  true,
 		DebugEnabled:    env.VarFlag("VIBEVALLEY_DEBUG"),
-		PaletteState:    widgets.NewCommandPaletteState(),
+		PaletteState:    design.NewCommandPaletteState(),
 		outbox:          outboxConfirmation{open: myui.NewSignal(false)},
 	}
 	sh.initUXState(loadedPrefs, loadedPrefsOK)

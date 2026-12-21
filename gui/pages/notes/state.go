@@ -10,9 +10,9 @@ import (
 
 	myui "github.com/egoist/mygo/ui"
 	bizblock "vibevalley.dev/vibevalley/gui/components/blockeditor"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/engine"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
-	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/internal/note"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/pkg/chart"
@@ -313,7 +313,7 @@ type Page struct {
 
 	// Embedded whiteboard state
 	WBCtrl          *wb.WhiteboardController
-	WBCamera        widgets.CameraState
+	WBCamera        design.CameraState
 	WBGuidance      wb.CanvasGuidance
 	WBFollowActive  bool
 	WBInteracting   bool
@@ -446,7 +446,7 @@ func New() *Page {
 		BaseNewColKind:  protocol.BaseColumnKindText,
 		BaseFilterQuery: myui.NewSignal(""),
 		WBCtrl:          newDefaultWhiteboardController(),
-		WBCamera:        widgets.DefaultCameraState(),
+		WBCamera:        design.DefaultCameraState(),
 
 		ChartSpec:        defaultNotesChartSpec(),
 		MotionProject:    defaultNotesMotionProject(),

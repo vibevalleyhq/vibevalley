@@ -638,7 +638,7 @@ func checkRetiredUIPathComments(pkg *packages.Package, file *ast.File, rp, rel s
 						File:    rel,
 						Line:    line,
 						Message: fmt.Sprintf("stale comment references retired UI path %q", tok),
-						Fix:     "Update comment to the converged gui/{design,widgets,components,state,host,shell,pages,desktop,mobile} paths.",
+						Fix:     "Update comment to the converged gui/{design,components,state,host,shell,pages,desktop,mobile} paths.",
 					})
 					break
 				}

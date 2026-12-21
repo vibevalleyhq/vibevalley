@@ -7,7 +7,6 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/components/chat"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/widgets"
 )
 
 func stories07Agentic() []StorySpec {
@@ -367,9 +366,9 @@ func stories07Agentic() []StorySpec {
 							Seq: 21, DurationMs: 410, Open: openSeq == 21,
 							Preview: chat.ToolPreviewData{
 								Kind: chat.ToolPreviewEdit, ToolName: "Edit", Title: "Edit", FilePath: "gui/pages/projects/chat_feed.go", Added: 9, Removed: 4,
-								DiffLines: []widgets.DiffLine{
-									{Kind: widgets.DiffRemoved, OldLine: 224, Text: "\tchat.EmptyState(p, chat.EmptyStateProps{"},
-									{Kind: widgets.DiffAdded, NewLine: 224, Text: "\tchat.WelcomePrompts(p, chat.WelcomePromptsProps{"},
+								DiffLines: []design.DiffLine{
+									{Kind: design.DiffRemoved, OldLine: 224, Text: "\tchat.EmptyState(p, chat.EmptyStateProps{"},
+									{Kind: design.DiffAdded, NewLine: 224, Text: "\tchat.WelcomePrompts(p, chat.WelcomePromptsProps{"},
 								},
 							},
 						},

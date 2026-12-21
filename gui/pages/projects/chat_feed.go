@@ -9,12 +9,10 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/components/chat"
-	"vibevalley.dev/vibevalley/gui/components/genui"
 	"vibevalley.dev/vibevalley/gui/components/rich"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
-	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
@@ -564,8 +562,8 @@ func renderChatAssistantMessage(
 				DisableCodeFold:    true,
 				Width:              chatFeedMarkdownWidth(pg),
 				StreamEngine:       pg.answers.Get(key, true, true),
-				OnInsertSelection:  func(fields []genui.Selection) { pg.insertAnswerSelection(s, opts.SessionID, fields) },
-				Highlight:          widgets.ShikiHighlight,
+				OnInsertSelection:  func(fields []rich.Selection) { pg.insertAnswerSelection(s, opts.SessionID, fields) },
+				Highlight:          design.ShikiHighlight,
 				OnCodeCopy:         func(code string) { platform.ClipboardWrite(code) },
 				OnImageCopy:        func(raw []byte) { _ = platform.ClipboardWriteImage(raw) },
 				OnImageShare: func(raw []byte, alt string) {

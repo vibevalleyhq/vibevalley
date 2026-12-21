@@ -1,5 +1,5 @@
 // Package charts provides pure R2 chart and KPI cards
-// built on kit/chart, gui/widgets.ChartHost, and gui/design.
+// built on kit/chart, gui/design.ChartHost, and gui/design.
 package charts
 
 import (
@@ -9,7 +9,6 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/pkg/chart"
 )
 
@@ -168,7 +167,7 @@ func renderOptionsForPalette(p design.Palette) chart.RenderOptions {
 }
 
 // ChartCard renders a generic chart card hosting a compiled kit/chart.ChartSpec
-// on gui/widgets.ChartHost.
+// on gui/design.ChartHost.
 func ChartCard(opts ChartCardOptions, spec *chart.ChartSpec, p design.Palette) myui.Element {
 	h := opts.Height
 	if h <= 0 {
@@ -183,7 +182,7 @@ func ChartCard(opts ChartCardOptions, spec *chart.ChartSpec, p design.Palette) m
 	}
 	return chartCardShell("chart-card", opts, p, func() {
 		myui.Box().Style(style.Width(style.Percent(100)), style.Height(h)).Children(func() {
-			widgets.ChartHost(p, func(pt *myui.Painter, viewport myui.Rect, _ widgets.CameraState) {
+			design.ChartHost(p, func(pt *myui.Painter, viewport myui.Rect, _ design.CameraState) {
 				if compiled == nil {
 					return
 				}

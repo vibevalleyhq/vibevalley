@@ -7,7 +7,6 @@ import (
 	"math"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
-	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 	wb "vibevalley.dev/vibevalley/pkg/canvas"
@@ -78,9 +77,9 @@ func renderNotesWhiteboardView(p design.Palette, s *shell.Shell, st *Page) {
 			}
 
 			var host myui.Element
-			host = widgets.CanvasHost(p, widgets.CanvasHostOptions{
+			host = design.CanvasHost(p, design.CanvasHostOptions{
 				Label:          "whiteboard-host",
-				Kind:           widgets.HostWhiteboard,
+				Kind:           design.HostWhiteboard,
 				Camera:         &st.WBCamera,
 				EnablePanZoom:  false,
 				OnCameraChange: func() { st.bumpDoc(s) },
@@ -120,7 +119,7 @@ func renderNotesWhiteboardView(p design.Palette, s *shell.Shell, st *Page) {
 					}
 					st.applyBoardEffects(s, effects, ev.Kind == myui.PointerRelease || ev.Kind == myui.PointerCancel)
 				},
-				Draw: func(painter *myui.Painter, viewport myui.Rect, cam widgets.CameraState) {
+				Draw: func(painter *myui.Painter, viewport myui.Rect, cam design.CameraState) {
 					st.mu.Lock()
 					ctrl := st.WBCtrl
 					ctrl.ViewportW = float64(viewport.W)

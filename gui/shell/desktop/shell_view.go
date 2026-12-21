@@ -8,7 +8,6 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/updater"
-	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
@@ -197,19 +196,19 @@ func (s *Shell) View() {
 					})
 				})
 
-				paletteLabels := widgets.CommandPaletteLabels{
+				paletteLabels := design.CommandPaletteLabels{
 					Placeholder: "搜索页面、工单、频道或命令…",
 					EmptyText:   "没有匹配的命令",
 					ClearLabel:  locales.CommonClose(),
 				}
 				if ok.locale == protocol.LocaleEn {
-					paletteLabels = widgets.CommandPaletteLabels{
+					paletteLabels = design.CommandPaletteLabels{
 						Placeholder: "Search pages, issues, channels, or commands...",
 						EmptyText:   "No matching commands",
 						ClearLabel:  locales.CommonClose(),
 					}
 				}
-				widgets.CommandPaletteWithLabels(p, s.Env.Layers, s.PaletteState, func() []widgets.CommandItem {
+				design.CommandPaletteWithLabels(p, s.Env.Layers, s.PaletteState, func() []design.CommandItem {
 					TrackSeqSig(s.BoardSeq)
 					TrackSeqSig(s.CollabSeq)
 					_ = s.RouteSig.Get()
@@ -221,7 +220,7 @@ func (s *Shell) View() {
 					s.ExtraOverlay(p)
 				}
 				if s.Toasts != nil {
-					s.Toasts.SetLabels(widgets.ToastLabels{DismissLabel: locales.CommonDismiss()})
+					s.Toasts.SetLabels(design.ToastLabels{DismissLabel: locales.CommonDismiss()})
 					s.Toasts.Render(p)
 				}
 			})

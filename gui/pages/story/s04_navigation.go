@@ -6,7 +6,6 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/widgets"
 )
 
 func stories04Navigation() []StorySpec {
@@ -65,10 +64,10 @@ func stories04Navigation() []StorySpec {
 		},
 		{
 			ID: "drawer", Title: "Drawer", Group: GroupNavigation, Ring: 1,
-			GoPath: "gui/widgets.Drawer",
+			GoPath: "gui/design.Drawer",
 			Status: StatusReady, Summary: "Edge-anchored slide-over panel registered in LayerStack for Escape dismissal.",
 			Keywords: []string{"抽屉", "侧滑面板", "drawer", "sheet", "overlay"},
-			Snippet:  "widgets.Drawer(p, layers, openSig, widgets.DrawerOptions{ID: \"details\", Title: \"Inspector\", Side: widgets.DrawerRight, Body: bodyFn})",
+			Snippet:  "design.Drawer(p, layers, openSig, design.DrawerOptions{ID: \"details\", Title: \"Inspector\", Side: design.DrawerRight, Body: bodyFn})",
 			Knobs: func(k *Knobs) {
 				k.Bool("open", "Drawer Open", false)
 				k.Enum("side", "Edge Side", "right", "right", "left", "bottom")
@@ -84,14 +83,14 @@ func stories04Navigation() []StorySpec {
 					k.NotifyLayers()
 				})
 				myui.Dynamic(func() {
-					side := widgets.DrawerRight
+					side := design.DrawerRight
 					switch sideSig.Get() {
 					case "left":
-						side = widgets.DrawerLeft
+						side = design.DrawerLeft
 					case "bottom":
-						side = widgets.DrawerBottom
+						side = design.DrawerBottom
 					}
-					widgets.Drawer(p, k.LayerStack, openSig, widgets.DrawerOptions{
+					design.Drawer(p, k.LayerStack, openSig, design.DrawerOptions{
 						ID:         "story-demo-drawer",
 						Title:      FixtureTitle(d),
 						CloseLabel: "Close drawer",
@@ -251,10 +250,10 @@ func stories04Navigation() []StorySpec {
 		},
 		{
 			ID: "modal", Title: "Modal Dialog", Group: GroupNavigation, Ring: 1,
-			GoPath: "gui/design.Dialog / gui/widgets.ModalDialog",
+			GoPath: "gui/design.Dialog / gui/design.ModalDialog",
 			Status: StatusConverge, Summary: "Backdrop modal dialog registered in LayerStack for single-Esc dismissal.",
 			Keywords: []string{"弹窗", "对话框", "modal", "dialog"},
-			Snippet:  "widgets.ModalDialog(p, layers, openSig, widgets.ModalOptions{Title: \"Confirm\"}, bodyFn, footerFn)",
+			Snippet:  "design.ModalDialog(p, layers, openSig, design.ModalOptions{Title: \"Confirm\"}, bodyFn, footerFn)",
 			Knobs: func(k *Knobs) {
 				k.Bool("open", "Modal Open", false)
 			},
@@ -300,13 +299,13 @@ func stories04Navigation() []StorySpec {
 		},
 		{
 			ID: "command-palette", Title: "Command Palette", Group: GroupNavigation, Ring: 1,
-			GoPath: "gui/widgets.CommandPaletteWithLabels",
+			GoPath: "gui/design.CommandPaletteWithLabels",
 			Status: StatusReady, Summary: "Global Cmd+K fuzzy command launcher integrated with LayerStack.",
 			Keywords: []string{"命令面板", "快捷指令", "command", "palette", "cmdk"},
-			Snippet:  "widgets.CommandPaletteWithLabels(p, layers, state, items, labels)",
+			Snippet:  "design.CommandPaletteWithLabels(p, layers, state, items, labels)",
 			Render: func(p design.Palette, k *Knobs, _ Dataset) {
-				st := widgets.NewCommandPaletteState()
-				items := []widgets.CommandItem{
+				st := design.NewCommandPaletteState()
+				items := []design.CommandItem{
 					{ID: "c1", Title: "Open Board", Category: "Navigate", Icon: "issues", Shortcut: "⌘2"},
 					{ID: "c2", Title: "Toggle Theme", Category: "Appearance", Icon: "appearance"},
 				}
@@ -316,7 +315,7 @@ func stories04Navigation() []StorySpec {
 						st.Open.Set(!st.Open.Get())
 						k.NotifyLayers()
 					})
-				widgets.CommandPaletteWithLabels(p, k.LayerStack, st, func() []widgets.CommandItem { return items }, widgets.CommandPaletteLabels{
+				design.CommandPaletteWithLabels(p, k.LayerStack, st, func() []design.CommandItem { return items }, design.CommandPaletteLabels{
 					Placeholder: "Search commands...",
 					EmptyText:   "No matches",
 					ClearLabel:  "Close",
@@ -325,10 +324,10 @@ func stories04Navigation() []StorySpec {
 		},
 		{
 			ID: "tree-view", Title: "Tree View", Group: GroupNavigation, Ring: 1,
-			GoPath: "gui/widgets.TreeView",
+			GoPath: "gui/design.TreeView",
 			Status: StatusReady, Summary: "Expandable hierarchical file and outline tree view.",
 			Keywords: []string{"树形视图", "目录树", "tree", "hierarchy"},
-			Snippet:  "widgets.TreeView(p, roots, selectedSig, onToggle, onSelect)",
+			Snippet:  "design.TreeView(p, roots, selectedSig, onToggle, onSelect)",
 			Knobs: func(k *Knobs) {
 				k.String("selected", "Selected Node ID", "view")
 			},
@@ -340,7 +339,7 @@ func stories04Navigation() []StorySpec {
 					style.Background(p.Card), style.BorderWidth(1), style.BorderColor(p.Line),
 					style.Radius(design.DefaultRadii.MD), style.Padding(8),
 				).Children(func() {
-					widgets.TreeView(p, roots, selSig, func(id string) { selSig.Set(id) })
+					design.TreeView(p, roots, selSig, func(id string) { selSig.Set(id) })
 				})
 			},
 		},

@@ -11,7 +11,6 @@ import (
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
-	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
@@ -299,13 +298,13 @@ func (pg *Page) renderChannelNoteCard(s *shell.Shell, p design.Palette, note *pr
 
 func (pg *Page) renderChannelRichBody(s *shell.Shell, p design.Palette, cacheKey, text string) {
 	rich.VvMarkdown(p, rich.VvMarkdownProps{
-		Source:       text,
+		Source:             text,
 		Size:               rich.MarkdownSizeBase,
 		Mentions:           true,
 		AllowInteractiveUI: true,
 		Selectable:         true,
-		StreamEngine: rich.CachedStreamEngine(cacheKey, true, true),
-		Highlight:    widgets.ShikiHighlight,
+		StreamEngine:       rich.CachedStreamEngine(cacheKey, true, true),
+		Highlight:          design.ShikiHighlight,
 		OnCodeCopy: func(code string) {
 			platform.ClipboardWrite(code)
 		},

@@ -7,7 +7,6 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/components/charts"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/pkg/chart"
 )
 
@@ -49,10 +48,10 @@ func stories06Data() []StorySpec {
 		},
 		{
 			ID: "data-table", Title: "Data Table", Group: GroupData, Ring: 1,
-			GoPath: "gui/widgets.DataTable",
+			GoPath: "gui/design.VirtualDataTable",
 			Status: StatusReady, Summary: "Generic virtualized data table with typed row keys and selection.",
 			Keywords: []string{"数据表", "表格", "table", "grid", "list"},
-			Snippet:  "widgets.DataTable(p, widgets.DataTableOptions[Row, string]{Items: rows, Columns: cols, ...})",
+			Snippet:  "design.VirtualDataTable(p, design.DataTableOptions[Row, string]{Items: rows, Columns: cols, ...})",
 			Render: func(p design.Palette, _ *Knobs, d Dataset) {
 				sel := myui.NewSignal("r1")
 				rows := []storyTableRow{
@@ -61,7 +60,7 @@ func stories06Data() []StorySpec {
 					{ID: "r3", Name: "周密", Role: "QA", Status: "Done", Count: 19},
 				}
 				myui.Box().Style(style.Width(style.Percent(100)), style.Height(180)).Children(func() {
-					widgets.DataTable(p, widgets.DataTableOptions[storyTableRow, string]{
+					design.VirtualDataTable(p, design.DataTableOptions[storyTableRow, string]{
 						Items:    rows,
 						Key:      func(r storyTableRow) string { return r.ID },
 						Selected: sel,

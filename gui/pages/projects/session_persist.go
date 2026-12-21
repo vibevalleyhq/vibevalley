@@ -6,9 +6,9 @@ import (
 	"path/filepath"
 	"strings"
 
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
-	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
@@ -31,7 +31,7 @@ func (pg *Page) defaultSessionUILocked(fallbackRuntime string) *SessionUIState {
 		RightPaneOpen:        false,
 		ActiveRightTab:       RightTabFiles,
 		RightPaneWidth:       376,
-		DiffMode:             widgets.DiffUnified,
+		DiffMode:             design.DiffUnified,
 		SwarmTab:             "overview",
 		ActiveRuntime:        rt,
 		ActiveModel:          defModel,

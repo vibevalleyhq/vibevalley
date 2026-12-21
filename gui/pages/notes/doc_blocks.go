@@ -10,7 +10,6 @@ import (
 	bizblock "vibevalley.dev/vibevalley/gui/components/blockeditor"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
-	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/internal/note"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
@@ -170,7 +169,7 @@ func renderNotesRichInlineTextPlaceholder(p design.Palette, s *shell.Shell, st *
 		return
 	}
 	if strings.ContainsAny(txt, "*`[") || strings.Contains(txt, "\n") {
-		opts := widgets.PapertrailsMarkdownOptions(p)
+		opts := design.PapertrailsMarkdownOptions(p)
 		if st != nil && st.OnOpenMarkdownLink != nil {
 			cb := st.OnOpenMarkdownLink
 			opts.OnLink = func(url string) { cb(s, url) }

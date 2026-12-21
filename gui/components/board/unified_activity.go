@@ -10,7 +10,6 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/components/rich"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
@@ -60,7 +59,7 @@ type UnifiedActivityProps struct {
 
 	// Rich Markdown & attachment preview hooks (optional; zero values degrade gracefully).
 	MarkdownCache  *design.LayoutCache
-	Highlight      widgets.LineHighlighter
+	Highlight      design.LineHighlighter
 	IssueDirectory *rich.IssueDirectory
 	AttachmentDir  string
 	OnLinkPress    func(rich.VvLinkPressEvent)

@@ -7,8 +7,6 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/internal/protocol"
-
-	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/locales"
 )
 
@@ -432,7 +430,7 @@ func renderCodeBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock) {
 					style.BorderColor(p.Accent),
 				)
 			}, func() {
-				widgets.CodeBlock(p, widgets.CodeBlockOptions{
+				design.CodeBlock(p, design.CodeBlockOptions{
 					Language: lang,
 					Code:     code,
 					StateKey: ctx.NoteID + "/code/" + blk.ID, ShowLineNumbers: true,

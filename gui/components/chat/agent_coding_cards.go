@@ -7,7 +7,6 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/locales"
 )
 
@@ -148,9 +147,9 @@ func CommandRunCard(props CommandRunCardProps, p design.Palette) myui.Element {
 		BaseStyle(commandRunCardRoot, style.Background(p.CodeBg), style.BorderColor(p.Line)).
 		Children(func() {
 			if rawCmd != "" {
-				lines := widgets.ShikiHighlight("bash", rawCmd, p.Dark)
+				lines := design.ShikiHighlight("bash", rawCmd, p.Dark)
 				if len(lines) == 0 {
-					lines = widgets.PlainCodeLines(rawCmd, p.CodeInk)
+					lines = design.PlainCodeLines(rawCmd, p.CodeInk)
 				}
 				myui.Column().
 					BaseStyle(commandRunCmdPane, style.Background(p.CodeBg)).

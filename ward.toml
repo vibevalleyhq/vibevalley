@@ -61,7 +61,6 @@ l3_clients = ["internal/client", "internal/cli", "gui/"]
 "internal/client" = "docs/subsystems/app.md"
 "internal/cli" = "docs/subsystems/app.md"
 "gui/design" = "docs/subsystems/app.md"
-"gui/widgets" = "docs/subsystems/app.md"
 "gui/components" = "docs/subsystems/app.md"
 "gui/state" = "docs/subsystems/app.md"
 "gui/host" = "docs/subsystems/app.md"

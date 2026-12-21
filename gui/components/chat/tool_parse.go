@@ -10,7 +10,6 @@ import (
 	"sync"
 
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/pkg/sessionmodel"
 )
 
@@ -427,18 +426,18 @@ func BuildToolPreview(in ToolStepInput) ToolPreviewData {
 				pv.Removed = strings.Count(strings.TrimRight(oldStr, "\n"), "\n") + 1
 			}
 		} else if len(edits) > 0 {
-			var allLines []widgets.DiffLine
+			var allLines []design.DiffLine
 			for idx, ed := range edits {
 				o := firstNonEmpty(ed.OldString, ed.Target, ed.TargetContent)
 				n := firstNonEmpty(ed.NewString, ed.Replacement, ed.ReplacementContent)
 				if idx > 0 {
-					allLines = append(allLines, widgets.DiffLine{Kind: widgets.DiffHunkHeader, Text: fmt.Sprintf("── #%d ──", idx+1)})
+					allLines = append(allLines, design.DiffLine{Kind: design.DiffHunkHeader, Text: fmt.Sprintf("── #%d ──", idx+1)})
 				}
-				hunk := widgets.ComputeLineDiff(o, n)
+				hunk := design.ComputeLineDiff(o, n)
 				for _, dl := range hunk {
-					if dl.Kind == widgets.DiffAdded {
+					if dl.Kind == design.DiffAdded {
 						pv.Added++
-					} else if dl.Kind == widgets.DiffRemoved {
+					} else if dl.Kind == design.DiffRemoved {
 						pv.Removed++
 					}
 				}
@@ -452,11 +451,11 @@ func BuildToolPreview(in ToolStepInput) ToolPreviewData {
 		} else if oldStr != "" || newStr != "" {
 			pv.OldText = oldStr
 			pv.NewText = newStr
-			pv.DiffLines = widgets.ComputeLineDiff(oldStr, newStr)
+			pv.DiffLines = design.ComputeLineDiff(oldStr, newStr)
 			for _, dl := range pv.DiffLines {
-				if dl.Kind == widgets.DiffAdded {
+				if dl.Kind == design.DiffAdded {
 					pv.Added++
-				} else if dl.Kind == widgets.DiffRemoved {
+				} else if dl.Kind == design.DiffRemoved {
 					pv.Removed++
 				}
 			}

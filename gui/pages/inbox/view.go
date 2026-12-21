@@ -7,8 +7,8 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/components/blocks"
 	"vibevalley.dev/vibevalley/gui/components/board"
+	"vibevalley.dev/vibevalley/gui/components/rich"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
@@ -247,7 +247,7 @@ func sourcesFor(s *shell.Shell) inboxSources {
 	}
 	for _, mention := range chat.UserMentions {
 		msg := mention.Message
-		src.authors[msg.Id] = inboxAuthor{name: msg.Name, role: blocks.ChatAuthorRole(msg)}
+		src.authors[msg.Id] = inboxAuthor{name: msg.Name, role: rich.ChatAuthorRole(msg)}
 	}
 	return src
 }
@@ -457,7 +457,7 @@ func renderPreview(p design.Palette, item protocol.InboxItem, author, source str
 				design.Ellipsis(source, design.RoleMuted, p, style.MinWidth(0), style.MaxWidth(style.Percent(40)), style.TextColor(p.Faint))
 			}
 			if item.Kind != protocol.InboxKindMention {
-				design.Tag(blocks.InboxKindLabel(item.Kind, item.Words.Label), blocks.InboxKindTone(item.Kind), p)
+				design.Tag(rich.InboxKindLabel(item.Kind, item.Words.Label), rich.InboxKindTone(item.Kind), p)
 			}
 		})
 		if body != "" && body != title {

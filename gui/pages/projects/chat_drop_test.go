@@ -14,7 +14,7 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/widgets"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
@@ -94,12 +94,12 @@ func TestChatUIDropFilesFoldersDocumentsImagesAndLargeFiles(t *testing.T) {
 	}
 
 	repo := BuildRepoEntry("demo", repoDir, nil, nil)
-	repo.Tree = []widgets.TreeItemNode{
+	repo.Tree = []design.TreeItemNode{
 		{
 			ID:    "pkg",
 			Label: "pkg",
 			Icon:  "folder",
-			Children: []widgets.TreeItemNode{
+			Children: []design.TreeItemNode{
 				{ID: "pkg/engine", Label: "engine", Icon: "folder"},
 			},
 		},

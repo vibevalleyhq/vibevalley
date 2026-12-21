@@ -10,7 +10,6 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
-	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
@@ -70,14 +69,14 @@ func renderRevisionChanges(p design.Palette, current, target string) {
 		return
 	}
 	design.Text(locales.NotesHistoryChange(), design.RoleCaption, p)
-	for _, line := range widgets.CollapseDiffContext(widgets.ComputeLineDiff(current, target), 1) {
+	for _, line := range design.CollapseDiffContext(design.ComputeLineDiff(current, target), 1) {
 		color := p.Muted
 		prefix := ""
 		switch line.Kind {
-		case widgets.DiffAdded:
+		case design.DiffAdded:
 			color = p.OkInk
 			prefix = "+ "
-		case widgets.DiffRemoved:
+		case design.DiffRemoved:
 			color = p.Berry
 			prefix = "- "
 		}

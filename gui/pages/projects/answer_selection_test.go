@@ -6,7 +6,7 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/components/genui"
+	"vibevalley.dev/vibevalley/gui/components/rich"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
@@ -50,13 +50,13 @@ func TestChatAnswerSelectionToComposer(t *testing.T) {
 	}
 	for _, draft := range []string{"!ls", "/bash pwd", "/clear"} {
 		pg.ChatDraft.Set(draft)
-		pg.insertAnswerSelection(s, "sess", []genui.Selection{{Label: "a", Value: "b"}})
+		pg.insertAnswerSelection(s, "sess", []rich.Selection{{Label: "a", Value: "b"}})
 		if pg.ChatDraft.Peek() != draft {
 			t.Fatal("modified command")
 		}
 	}
 	pg.ChatDraft.Set(original)
-	pg.insertAnswerSelection(s, "other", []genui.Selection{{Label: "a", Value: "b"}})
+	pg.insertAnswerSelection(s, "other", []rich.Selection{{Label: "a", Value: "b"}})
 	if pg.ChatDraft.Peek() != original {
 		t.Fatal("modified other session")
 	}

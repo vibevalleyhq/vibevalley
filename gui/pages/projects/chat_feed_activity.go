@@ -9,7 +9,6 @@ import (
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
-	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
@@ -329,16 +328,16 @@ func ChatPromptDock(p design.Palette, s *shell.Shell, pg *Page) {
 			},
 			RenderPlanMarkdown: func(requestID, planMarkdown string) {
 				rich.VvMarkdown(p, rich.VvMarkdownProps{
-					Source:          planMarkdown,
+					Source:             planMarkdown,
 					Size:               rich.MarkdownSizeSm,
 					Mentions:           true,
 					AllowInteractiveUI: true,
 					Selectable:         true,
-					DisableCodeFold: true,
-					Width:           min(float32(720), chatFeedMarkdownWidth(pg)),
-					StreamEngine:    rich.CachedStreamEngine("chat-plan:"+requestID, true, true),
-					Highlight:       widgets.ShikiHighlight,
-					OnCodeCopy:      func(code string) { platform.ClipboardWrite(code) },
+					DisableCodeFold:    true,
+					Width:              min(float32(720), chatFeedMarkdownWidth(pg)),
+					StreamEngine:       rich.CachedStreamEngine("chat-plan:"+requestID, true, true),
+					Highlight:          design.ShikiHighlight,
+					OnCodeCopy:         func(code string) { platform.ClipboardWrite(code) },
 					OnLinkPress: func(linkEv rich.VvLinkPressEvent) {
 						pg.handleMarkdownLink(s, nil, linkEv.URL)
 					},

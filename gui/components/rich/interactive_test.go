@@ -4,7 +4,6 @@ import (
 	"testing"
 
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/components/genui"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/locales"
 )
@@ -18,7 +17,7 @@ func TestInteractiveAnswerStreaming(t *testing.T) {
 	)
 	stage := myui.NewSignal(0)
 	engine := NewStreamDocEngine(true, true)
-	var insert []genui.Selection
+	var insert []Selection
 	tester := myui.NewTester(func() {
 		myui.Dynamic(func() {
 			i := stage.Get()
@@ -39,7 +38,7 @@ func TestInteractiveAnswerStreaming(t *testing.T) {
 				Mentions:           true,
 				AllowInteractiveUI: true,
 				StreamEngine:       engine,
-				OnInsertSelection:  func(items []genui.Selection) { insert = items },
+				OnInsertSelection:  func(items []Selection) { insert = items },
 			})
 		})
 	}, 360, 900)
@@ -63,7 +62,7 @@ func TestInteractiveAnswerStreaming(t *testing.T) {
 	if err := tester.Click(locales.ChatAddSelection()); err != nil {
 		t.Fatal(err, tester.Texts())
 	}
-	if len(insert) != 1 || insert[0] != (genui.Selection{Label: "Workers", Value: "4"}) {
+	if len(insert) != 1 || insert[0] != (Selection{Label: "Workers", Value: "4"}) {
 		t.Fatal(insert)
 	}
 	stage.Set(3)
@@ -91,7 +90,7 @@ func TestInteractiveAnswerScopeAndFailures(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			opts := VvMarkdownProps{Source: tc.src, Width: 360, AllowInteractiveUI: tc.allow}
 			if tc.action {
-				opts.OnInsertSelection = func([]genui.Selection) { t.Fatal("unexpected insertion") }
+				opts.OnInsertSelection = func([]Selection) { t.Fatal("unexpected insertion") }
 			}
 			tester := myui.NewTester(func() { VvMarkdown(design.DarkPalette, opts) }, 400, 800)
 			defer tester.Close()
@@ -114,7 +113,7 @@ func TestAnswerBlocksAcrossAttachments(t *testing.T) {
 	block := "```ui\n" + sliderLine + "```\n"
 	msg := block + "\n![attachment](/api/v1/attachment/file1)\n\n" + block
 	render := func() {
-		VvMarkdown(design.LightPalette, VvMarkdownProps{Source: msg, Width: 390, AllowInteractiveUI: true, StreamEngine: engine, OnInsertSelection: func([]genui.Selection) {}})
+		VvMarkdown(design.LightPalette, VvMarkdownProps{Source: msg, Width: 390, AllowInteractiveUI: true, StreamEngine: engine, OnInsertSelection: func([]Selection) {}})
 	}
 	tester := myui.NewTester(render, 420, 990)
 	if err := tester.Click("+"); err != nil {
@@ -132,7 +131,7 @@ func TestRetainedInteractiveRewrite(t *testing.T) {
 	const first = "```ui\n" + sliderLine + "```\n"
 	src := myui.NewSignal(first)
 	tester := myui.NewTester(func() {
-		VvStreamingMarkdown(design.LightPalette, src, VvMarkdownProps{Width: 360, Streaming: true, AllowInteractiveUI: true, OnInsertSelection: func([]genui.Selection) {}})
+		VvStreamingMarkdown(design.LightPalette, src, VvMarkdownProps{Width: 360, Streaming: true, AllowInteractiveUI: true, OnInsertSelection: func([]Selection) {}})
 	}, 420, 800)
 	defer tester.Close()
 	if err := tester.Click("+"); err != nil {
@@ -167,9 +166,9 @@ func TestInteractiveAnswerComparison(t *testing.T) {
 <Diff label="Tests" bind="tests" before="c" after="d"/>
 </Tab>
 </Tabs>`
-	var got []genui.Selection
+	var got []Selection
 	tester := myui.NewTester(func() {
-		VvMarkdown(design.LightPalette, VvMarkdownProps{Source: "```ui\n" + block + "\n```", Width: 380, AllowInteractiveUI: true, OnInsertSelection: func(fields []genui.Selection) { got = fields }})
+		VvMarkdown(design.LightPalette, VvMarkdownProps{Source: "```ui\n" + block + "\n```", Width: 380, AllowInteractiveUI: true, OnInsertSelection: func(fields []Selection) { got = fields }})
 	}, 400, 1040)
 	defer tester.Close()
 	click := func(name string) {
@@ -189,7 +188,7 @@ func TestInteractiveAnswerComparison(t *testing.T) {
 	}
 	click("Tests")
 	click(locales.ChatAddSelection())
-	if len(got) != 1 || got[0] != (genui.Selection{Label: "Tests", Value: locales.ChatAnswerSelected()}) {
+	if len(got) != 1 || got[0] != (Selection{Label: "Tests", Value: locales.ChatAnswerSelected()}) {
 		t.Fatal(got)
 	}
 	click("Plan")
@@ -215,7 +214,7 @@ func TestInteractiveAnswerLayout(t *testing.T) {
 <Chart label="Change" bind="pick" categories="Loss|Gain" values="-10|20"/>`
 	for _, width := range []float32{320, 640} {
 		tester := myui.NewTester(func() {
-			VvMarkdown(design.DarkPalette, VvMarkdownProps{Source: "```ui\n" + src + "\n```", Width: width, AllowInteractiveUI: true, OnInsertSelection: func([]genui.Selection) {}})
+			VvMarkdown(design.DarkPalette, VvMarkdownProps{Source: "```ui\n" + src + "\n```", Width: width, AllowInteractiveUI: true, OnInsertSelection: func([]Selection) {}})
 		}, width+20, 720)
 		left, hasLeft := tester.Find("Left")
 		right, hasRight := tester.Find("Right")
@@ -240,7 +239,7 @@ func TestStreamingMarkdownSliderDragSurvivesChunkArrivalAndFenceClosure(t *testi
 
 	srcSig := myui.NewSignal(chunk1)
 	streamingSig := myui.NewSignal(true)
-	var inserted []genui.Selection
+	var inserted []Selection
 
 	tt := myui.NewTester(func() {
 		VvStreamingMarkdown(design.LightPalette, srcSig, VvMarkdownProps{
@@ -249,7 +248,7 @@ func TestStreamingMarkdownSliderDragSurvivesChunkArrivalAndFenceClosure(t *testi
 			StreamingSig:       streamingSig,
 			AllowInteractiveUI: true,
 			StreamEngine:       eng,
-			OnInsertSelection:  func(fields []genui.Selection) { inserted = fields },
+			OnInsertSelection:  func(fields []Selection) { inserted = fields },
 		})
 	}, 460, 800)
 	defer tt.Close()
@@ -292,7 +291,7 @@ func TestStreamingMarkdownSliderDragSurvivesChunkArrivalAndFenceClosure(t *testi
 	if err := tt.Click(locales.ChatAddSelection()); err != nil {
 		t.Fatalf("click add selection: %v", err)
 	}
-	if len(inserted) != 1 || inserted[0] != (genui.Selection{Label: "Workers", Value: "6"}) {
+	if len(inserted) != 1 || inserted[0] != (Selection{Label: "Workers", Value: "6"}) {
 		t.Fatalf("expected inserted Workers=6, got %+v", inserted)
 	}
 	if len(tt.Untracked())+len(tt.StaticEffects())+len(tt.OwnedWrites()) > 0 {
@@ -313,7 +312,7 @@ func TestStreamingRetainedToSettledMarkdownPreservesAnswerSlotEdits(t *testing.T
 			Streaming:          true,
 			AllowInteractiveUI: true,
 			StreamEngine:       eng,
-			OnInsertSelection:  func([]genui.Selection) {},
+			OnInsertSelection:  func([]Selection) {},
 		})
 	}, 420, 800)
 	t1.Frame()
@@ -335,7 +334,7 @@ func TestStreamingRetainedToSettledMarkdownPreservesAnswerSlotEdits(t *testing.T
 			Width:              380,
 			AllowInteractiveUI: true,
 			StreamEngine:       eng,
-			OnInsertSelection:  func([]genui.Selection) {},
+			OnInsertSelection:  func([]Selection) {},
 		})
 	}, 420, 800)
 	defer t2.Close()

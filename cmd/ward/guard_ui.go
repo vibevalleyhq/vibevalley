@@ -553,7 +553,7 @@ func checkGUIPackageImports(pkg *packages.Package, rp, imp, impRel string, isLoc
 			Rule:    "layer-dag",
 			Package: pkg.PkgPath,
 			Message: fmt.Sprintf("retired kit/ui package or import detected (%q -> %q)", rp, impRel),
-			Fix:     "Converge all UI tokens, controls, layouts, and widgets under gui/design and gui/widgets; kit/* must not contain kit/ui.",
+			Fix:     "Converge all UI tokens, controls, layouts, and widgets under gui/design; kit/* must not contain kit/ui.",
 		})
 	}
 
@@ -635,7 +635,7 @@ func checkGUIPackageImports(pkg *packages.Package, rp, imp, impRel string, isLoc
 	}
 
 	if isPkgOrSub(rp, "gui/design") {
-		if isPkgOrSub(impRel, "gui/widgets") || isPkgOrSub(impRel, "gui/components") ||
+		if isPkgOrSub(impRel, "gui/components") ||
 			isPkgOrSub(impRel, "gui/pages") || isPkgOrSub(impRel, "gui/engine") ||
 			isPkgOrSub(impRel, "gui/state") || isPkgOrSub(impRel, "gui/host") ||
 			isPkgOrSub(impRel, "gui/shell") || isPkgOrSub(impRel, "gui/desktop") || isPkgOrSub(impRel, "gui/mobile") ||
@@ -644,13 +644,13 @@ func checkGUIPackageImports(pkg *packages.Package, rp, imp, impRel string, isLoc
 				Rule:    "layer-dag",
 				Package: pkg.PkgPath,
 				Message: fmt.Sprintf("gui/design package %q must not import %q", rp, impRel),
-				Fix:     "Keep gui/design as the Ring-0 design system with zero dependencies on widgets, engine, components, state, host, shell, pages, internal/*, or cmd/*.",
+				Fix:     "Keep gui/design as the Ring-0 design system with zero dependencies on engine, components, state, host, shell, pages, internal/*, or cmd/*.",
 			})
 		}
 		return
 	}
 	if isPkgOrSub(rp, "gui/engine") {
-		if isPkgOrSub(impRel, "gui/widgets") || isPkgOrSub(impRel, "gui/components") ||
+		if isPkgOrSub(impRel, "gui/components") ||
 			isPkgOrSub(impRel, "gui/pages") || isPkgOrSub(impRel, "gui/state") ||
 			isPkgOrSub(impRel, "gui/host") || isPkgOrSub(impRel, "gui/shell") ||
 			isPkgOrSub(impRel, "gui/desktop") || isPkgOrSub(impRel, "gui/mobile") ||
@@ -659,21 +659,7 @@ func checkGUIPackageImports(pkg *packages.Package, rp, imp, impRel string, isLoc
 				Rule:    "layer-dag",
 				Package: pkg.PkgPath,
 				Message: fmt.Sprintf("gui/engine package %q must not import %q", rp, impRel),
-				Fix:     "Keep gui/engine as a self-contained 3D Low-Poly rendering/simulation engine with zero dependencies on widgets, components, state, host, shell, pages, internal/*, or cmd/*.",
-			})
-		}
-		return
-	}
-	if isPkgOrSub(rp, "gui/widgets") {
-		if isPkgOrSub(impRel, "gui/components") || isPkgOrSub(impRel, "gui/pages") ||
-			isPkgOrSub(impRel, "gui/state") || isPkgOrSub(impRel, "gui/host") ||
-			isPkgOrSub(impRel, "gui/shell") || isPkgOrSub(impRel, "gui/desktop") || isPkgOrSub(impRel, "gui/mobile") ||
-			strings.HasPrefix(impRel, "internal/") || strings.HasPrefix(impRel, "cmd/") {
-			report.Violations = append(report.Violations, Violation{
-				Rule:    "layer-dag",
-				Package: pkg.PkgPath,
-				Message: fmt.Sprintf("gui/widgets package %q must not import %q", rp, impRel),
-				Fix:     "Keep gui/widgets domain-agnostic (depends only on gui/design and kit/*) with zero dependencies on components, state, host, shell, pages, internal/*, or cmd/*.",
+				Fix:     "Keep gui/engine as a self-contained 3D Low-Poly rendering/simulation engine with zero dependencies on components, state, host, shell, pages, internal/*, or cmd/*.",
 			})
 		}
 		return
@@ -694,12 +680,8 @@ func checkGUIPackageImports(pkg *packages.Package, rp, imp, impRel string, isLoc
 		for _, pureComp := range []string{
 			"gui/components/charts",
 			"gui/components/chat",
-			"gui/components/genui",
-			"gui/components/git",
-			"gui/components/rich",
+			"gui/components/ide",
 			"gui/components/sharecard",
-			"gui/components/widget",
-			"gui/components/workspace",
 		} {
 			if isPkgOrSub(rp, pureComp) && strings.HasPrefix(impRel, "internal/") {
 				report.Violations = append(report.Violations, Violation{

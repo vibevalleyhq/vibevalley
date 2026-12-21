@@ -12,7 +12,6 @@ import (
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
-	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
@@ -117,7 +116,7 @@ func (pg *Page) RenderShikiCodeCard(s *shell.Shell, p design.Palette, blockKey, 
 	if langLabel == "" {
 		langLabel = "text"
 	}
-	shikiLines := widgets.ShikiHighlight(langLabel, code, p.Dark)
+	shikiLines := design.ShikiHighlight(langLabel, code, p.Dark)
 
 	myui.Column().
 		Label("channel-shiki-code-"+blockKey).

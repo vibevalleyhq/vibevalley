@@ -12,7 +12,6 @@ import (
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
-	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/locales"
 )
 
@@ -298,7 +297,7 @@ func renderProjectSourcePane(p design.Palette, _ *shell.Shell, filePath, content
 		return
 	}
 	if lang == "" {
-		lang = widgets.DetectCodeLanguage(filePath)
+		lang = design.DetectCodeLanguage(filePath)
 	}
 	myui.Column().
 		Label("projects-source-pane").
@@ -350,13 +349,13 @@ func renderProjectSourcePane(p design.Palette, _ *shell.Shell, filePath, content
 					rich.RenderMarkdown(p, rich.VvMarkdownProps{Source: content, Selectable: true})
 				})
 			}, func() {
-				widgets.CodeBlock(p, widgets.CodeBlockOptions{
+				design.CodeBlock(p, design.CodeBlockOptions{
 					Title:           filePath,
 					FilePath:        filePath,
 					Language:        lang,
 					Code:            content,
 					StateKey:        "projects:source:" + filePath,
-					Highlight:       widgets.ShikiHighlight,
+					Highlight:       design.ShikiHighlight,
 					ShowLineNumbers: true,
 					FocusLine:       focusLine,
 					Flush:           true,

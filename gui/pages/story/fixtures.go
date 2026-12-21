@@ -1,9 +1,8 @@
 package story
 
 import (
-	"vibevalley.dev/vibevalley/gui/components/git"
-	"vibevalley.dev/vibevalley/gui/components/workspace"
-	"vibevalley.dev/vibevalley/gui/widgets"
+	"vibevalley.dev/vibevalley/gui/components/ide"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/pkg/chart"
 )
@@ -138,27 +137,27 @@ func FixtureSampleIssues(d Dataset) []protocol.Issue {
 }
 
 // FixtureTreeNodes returns sample TreeView nodes.
-func FixtureTreeNodes(d Dataset) []widgets.TreeItemNode {
+func FixtureTreeNodes(d Dataset) []design.TreeItemNode {
 	if d == DataWorstCase {
-		return []widgets.TreeItemNode{
+		return []design.TreeItemNode{
 			{
 				ID: "root-worst", Label: "gui/components/extremely-deep-nested-workspace-directory-name-0123456789", Icon: "folder",
-				Children: []widgets.TreeItemNode{
+				Children: []design.TreeItemNode{
 					{ID: "leaf-1", Label: "unbreakable_filename_with_many_segments_v2_final_revised.go", Icon: "file"},
 					{ID: "leaf-2", Label: "中文文件名与Emoji🚀.md", Icon: "file"},
 				},
 			},
 		}
 	}
-	return []widgets.TreeItemNode{
+	return []design.TreeItemNode{
 		{
 			ID: "gui", Label: "gui", Icon: "folder",
-			Children: []widgets.TreeItemNode{
-				{ID: "design", Label: "design", Icon: "folder", Children: []widgets.TreeItemNode{
+			Children: []design.TreeItemNode{
+				{ID: "design", Label: "design", Icon: "folder", Children: []design.TreeItemNode{
 					{ID: "tokens", Label: "tokens.go", Icon: "file"},
 					{ID: "paper", Label: "paper.go", Icon: "file"},
 				}},
-				{ID: "story", Label: "pages/story", Icon: "folder", Children: []widgets.TreeItemNode{
+				{ID: "story", Label: "pages/story", Icon: "folder", Children: []design.TreeItemNode{
 					{ID: "view", Label: "view.go", Icon: "file"},
 					{ID: "registry", Label: "registry.go", Icon: "file"},
 				}},
@@ -167,36 +166,36 @@ func FixtureTreeNodes(d Dataset) []widgets.TreeItemNode {
 	}
 }
 
-// FixtureGitChanges returns sample git.ChangeItem slices.
-func FixtureGitChanges(d Dataset) []git.ChangeItem {
+// FixtureGitChanges returns sample ide.ChangeItem slices.
+func FixtureGitChanges(d Dataset) []ide.ChangeItem {
 	if d == DataWorstCase {
-		return []git.ChangeItem{
+		return []ide.ChangeItem{
 			{Path: "gui/pages/story/extremely_long_component_story_file_name_for_overflow_testing.go", Status: "M", Added: 9999, Removed: 4321, Staged: true},
 			{Path: "docs/design/06-desktop-architecture-and-topology.md", Status: "A", Added: 1200, Removed: 0},
 		}
 	}
-	return []git.ChangeItem{
+	return []ide.ChangeItem{
 		{Path: "gui/shell/desktop/shell.go", Status: "M", Added: 14, Removed: 4, Staged: true},
 		{Path: "gui/pages/story/view.go", Status: "A", Added: 320, Removed: 0, Staged: true},
 		{Path: "gui/desktop/registry.go", Status: "M", Added: 6, Removed: 0},
 	}
 }
 
-// FixtureFileTree returns sample workspace.FileTreeNode items.
-func FixtureFileTree(d Dataset) []workspace.FileTreeNode {
+// FixtureFileTree returns sample ide.FileTreeNode items.
+func FixtureFileTree(d Dataset) []ide.FileTreeNode {
 	if d == DataWorstCase {
-		return []workspace.FileTreeNode{
-			{ID: "very-long", Label: "very-long-workspace-folder-name-without-spaces-0123456789", IsDir: true, Children: []workspace.FileTreeNode{
+		return []ide.FileTreeNode{
+			{ID: "very-long", Label: "very-long-workspace-folder-name-without-spaces-0123456789", IsDir: true, Children: []ide.FileTreeNode{
 				{ID: "very-long/ultra.go", Label: "ultra_long_source_file_name_testing_middle_truncation.go", GitStatus: "M"},
 			}},
 		}
 	}
-	return []workspace.FileTreeNode{
-		{ID: "gui", Label: "gui", IsDir: true, Children: []workspace.FileTreeNode{
-			{ID: "gui/design", Label: "design", IsDir: true, Children: []workspace.FileTreeNode{
+	return []ide.FileTreeNode{
+		{ID: "gui", Label: "gui", IsDir: true, Children: []ide.FileTreeNode{
+			{ID: "gui/design", Label: "design", IsDir: true, Children: []ide.FileTreeNode{
 				{ID: "gui/design/tokens.go", Label: "tokens.go"},
 			}},
-			{ID: "gui/pages", Label: "pages", IsDir: true, Children: []workspace.FileTreeNode{
+			{ID: "gui/pages", Label: "pages", IsDir: true, Children: []ide.FileTreeNode{
 				{ID: "gui/pages/story/view.go", Label: "story/view.go", GitStatus: "A"},
 			}},
 		}},

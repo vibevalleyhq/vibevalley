@@ -12,15 +12,12 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	mymobile "github.com/egoist/mygo/ui/mobile"
-	"vibevalley.dev/vibevalley/gui/components/blocks"
 	bizboard "vibevalley.dev/vibevalley/gui/components/board"
 	"vibevalley.dev/vibevalley/gui/components/rich"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/device"
 	"vibevalley.dev/vibevalley/gui/shell/mobile"
 	"vibevalley.dev/vibevalley/internal/protocol"
-
-	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/locales"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
@@ -113,7 +110,7 @@ func (sc *Screen) Render(s *shell.Shell) {
 							for idx, st := range boardLanes {
 								laneIdx := idx
 								count := countByStatus(allIssues, st)
-								lbl := fmt.Sprintf("%s · %d", blocks.IssueStatusLabel(st), count)
+								lbl := fmt.Sprintf("%s · %d", rich.IssueStatusLabel(st), count)
 								shell.Choice(lbl, laneIdx == activeLaneIdx, p).Key("mobile-lane-tab-" + string(st)).
 									OnClick(func() {
 										sc.lanePage.Set(laneIdx)
@@ -157,7 +154,7 @@ func (sc *Screen) Render(s *shell.Shell) {
 						}).TrackScroll(s.ScrollState("mobile:board:lane:" + string(laneStatus)))
 					}, func() {
 						myui.Column().Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center), style.Width(style.Fill)).Children(func() {
-							shell.EmptyState("issues", locales.BoardLaneEmpty(blocks.IssueStatusLabel(laneStatus)), p).Style(style.Grow(0), style.Padding(12))
+							shell.EmptyState("issues", locales.BoardLaneEmpty(rich.IssueStatusLabel(laneStatus)), p).Style(style.Grow(0), style.Padding(12))
 							if laneStatus == protocol.IssueStatusTodo {
 								myui.Dynamic(func() {
 									_ = s.Store.BoardSeq.Get()
@@ -185,14 +182,14 @@ func (sc *Screen) renderIssueCard(s *shell.Shell, iss protocol.Issue, p design.P
 			Style(style.Width(style.Fill), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(8)).
 			Children(func() {
 				myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
-					blocks.IssueStatusMark(iss.Status, 14, p)
+					rich.IssueStatusMark(iss.Status, 14, p)
 					myui.Text(fmt.Sprintf("#%d", iss.Number)).Style(
 						design.FontMono(),
 						style.FontSize(12),
 						style.TextColor(p.Muted),
 					)
 				})
-				design.Tag(blocks.IssueStatusLabel(iss.Status), design.TagToneNeutral, p)
+				design.Tag(rich.IssueStatusLabel(iss.Status), design.TagToneNeutral, p)
 			})
 		myui.Text(iss.Title).Style(
 			design.FontSans(),
@@ -238,8 +235,8 @@ func (sc *Screen) renderIssueDetail(s *shell.Shell, p design.Palette) {
 				Style(style.Width(style.Fill), style.Padding(16), style.Gap(12)).
 				Children(func() {
 					myui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
-						blocks.IssueStatusMark(iss.Status, 16, p)
-						myui.Text(fmt.Sprintf("#%d · %s", iss.Number, blocks.IssueStatusLabel(iss.Status))).Style(
+						rich.IssueStatusMark(iss.Status, 16, p)
+						myui.Text(fmt.Sprintf("#%d · %s", iss.Number, rich.IssueStatusLabel(iss.Status))).Style(
 							design.FontMono(),
 							style.FontSize(12.5),
 							style.TextColor(p.Muted),
@@ -290,7 +287,7 @@ func (sc *Screen) renderIssueDetail(s *shell.Shell, p design.Palette) {
 								Source:    iss.Description,
 								Width:     bodyWidth,
 								Cache:     s.Store.Env.LayoutCache,
-								Highlight: widgets.ShikiHighlight,
+								Highlight: design.ShikiHighlight,
 							})
 						})
 					}

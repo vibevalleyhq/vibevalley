@@ -7,7 +7,6 @@ import (
 
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/pkg/shiki"
 )
 
@@ -124,7 +123,7 @@ func BenchmarkStreamingCodeHighlight280Lines(b *testing.B) {
 		b.ReportAllocs()
 		for b.Loop() {
 			for _, prefix := range deltas {
-				lines := widgets.ShikiHighlight("go", prefix, true)
+				lines := design.ShikiHighlight("go", prefix, true)
 				if len(lines) == 0 {
 					b.Fatal("empty highlight")
 				}
@@ -168,7 +167,7 @@ func BenchmarkVvMarkdownStreamWithFrozenBlocks(b *testing.B) {
 					Source:       srcSig.Get(),
 					Streaming:    true,
 					Width:        900,
-					Highlight:    widgets.ShikiHighlight,
+					Highlight:    design.ShikiHighlight,
 					StreamEngine: eng,
 				})
 			})
@@ -193,7 +192,7 @@ func BenchmarkVvMarkdownStreamWithFrozenBlocks(b *testing.B) {
 			VvStreamingMarkdown(design.DarkPalette, srcSig, VvMarkdownProps{
 				Streaming:    true,
 				Width:        900,
-				Highlight:    widgets.ShikiHighlight,
+				Highlight:    design.ShikiHighlight,
 				StreamEngine: eng,
 			})
 		}, 960, 720)

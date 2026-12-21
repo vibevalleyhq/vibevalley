@@ -9,7 +9,6 @@ import (
 	"vibevalley.dev/vibevalley/gui/components/chat"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
-	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/internal/protocol"
 
 	"vibevalley.dev/vibevalley/locales"
@@ -124,7 +123,7 @@ func (pg *Page) Render(s *shell.Shell) {
 			renderRightHubPane(p, s, pg, false)
 		},
 	})
-	widgets.Drawer(p, s.Env.Layers, drawer, widgets.DrawerOptions{
+	design.Drawer(p, s.Env.Layers, drawer, design.DrawerOptions{
 		ID: "project-drawer", Title: locales.ProjectTools(), CloseLabel: locales.CommonClose(),
 		Body: func() { renderRightHubPane(p, s, pg, true) },
 	}).Style(style.Position(style.Absolute), style.Left(0), style.Right(0), style.Top(0), style.Bottom(0), style.ZIndex(1050), style.Dynamic(func() style.Attr {

@@ -4,12 +4,10 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
-	"vibevalley.dev/vibevalley/gui/components/git"
+	"vibevalley.dev/vibevalley/gui/components/ide"
 	"vibevalley.dev/vibevalley/gui/components/rich"
 	"vibevalley.dev/vibevalley/gui/components/sharecard"
-	"vibevalley.dev/vibevalley/gui/components/workspace"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/widgets"
 )
 
 func stories08Artifacts() []StorySpec {
@@ -29,10 +27,10 @@ func stories08Artifacts() []StorySpec {
 		},
 		{
 			ID: "code-block", Title: "Code Block", Group: GroupArtifacts, Ring: 1,
-			GoPath: "gui/widgets.CodeBlock",
+			GoPath: "gui/design.CodeBlock",
 			Status: StatusReady, Summary: "Syntax-highlighted Go/TS code block with line numbers and copy button.",
 			Keywords: []string{"代码块", "高亮", "code", "syntax", "shiki"},
-			Snippet:  "widgets.CodeBlock(p, widgets.CodeBlockOptions{Language: \"go\", Code: src, ShowLineNumbers: true})",
+			Snippet:  "design.CodeBlock(p, design.CodeBlockOptions{Language: \"go\", Code: src, ShowLineNumbers: true})",
 			Knobs: func(k *Knobs) {
 				k.Bool("lineNums", "Line Numbers", true)
 				k.Bool("wrap", "Wrap Lines", false)
@@ -41,35 +39,35 @@ func stories08Artifacts() []StorySpec {
 				lnSig := k.Bool("lineNums", "Line Numbers", true)
 				wrapSig := k.Bool("wrap", "Wrap Lines", false)
 				myui.Dynamic(func() {
-					widgets.CodeBlock(p, widgets.CodeBlockOptions{
+					design.CodeBlock(p, design.CodeBlockOptions{
 						Language:        "go",
 						Code:            FixtureCode(d),
 						ShowLineNumbers: lnSig.Get(),
 						Wrap:            wrapSig.Get(),
-						Highlight:       widgets.ShikiHighlight,
+						Highlight:       design.ShikiHighlight,
 					})
 				})
 			},
 		},
 		{
 			ID: "diff-view", Title: "Diff View", Group: GroupArtifacts, Ring: 1,
-			GoPath: "gui/widgets.DiffView",
+			GoPath: "gui/design.DiffView",
 			Status: StatusReady, Summary: "Unified and split code diff viewer with hunk collapsing.",
 			Keywords: []string{"差异", "对比", "diff", "git", "patch"},
-			Snippet:  "widgets.DiffView(p, widgets.DiffViewOptions{Title: \"shell.go\", Lines: lines})",
+			Snippet:  "design.DiffView(p, design.DiffViewOptions{Title: \"shell.go\", Lines: lines})",
 			Knobs: func(k *Knobs) {
 				k.Enum("mode", "Diff Mode", "unified", "unified", "split")
 			},
 			Render: func(p design.Palette, k *Knobs, d Dataset) {
 				modeSig := k.Enum("mode", "Diff Mode", "unified", "unified", "split")
 				oldText, newText := FixtureDiffPair(d)
-				lines := widgets.ComputeLineDiff(oldText, newText)
+				lines := design.ComputeLineDiff(oldText, newText)
 				myui.Dynamic(func() {
-					mode := widgets.DiffUnified
+					mode := design.DiffUnified
 					if modeSig.Get() == "split" {
-						mode = widgets.DiffSplit
+						mode = design.DiffSplit
 					}
-					widgets.DiffView(p, widgets.DiffViewOptions{
+					design.DiffView(p, design.DiffViewOptions{
 						Title: "gui/shell/desktop/shell.go",
 						Mode:  mode,
 						Lines: lines,
@@ -177,22 +175,22 @@ func stories08Artifacts() []StorySpec {
 		},
 		{
 			ID: "git-changes", Title: "Git Changes Pane", Group: GroupArtifacts, Ring: 2,
-			GoPath: "gui/components/git.ChangesPane",
+			GoPath: "gui/components/ide.ChangesPane",
 			Status: StatusReady, Summary: "Staged/unstaged Git change list paired with commit bar and DiffView.",
 			Keywords: []string{"变更", "提交", "git", "changes", "diff"},
-			Snippet:  "git.ChangesPane(p, git.ChangesPaneProps{Changes: items, CommitMsg: msgSig, ListWidth: wSig})",
+			Snippet:  "ide.ChangesPane(p, ide.ChangesPaneProps{Changes: items, CommitMsg: msgSig, ListWidth: wSig})",
 			Render: func(p design.Palette, _ *Knobs, d Dataset) {
 				msgSig := myui.NewSignal("feat(story): add component catalog")
 				wSig := myui.NewSignal[float32](220)
 				oldText, newText := FixtureDiffPair(d)
 				myui.Box().Style(style.Width(style.Percent(100)), style.Height(240)).Children(func() {
-					git.ChangesPane(p, git.ChangesPaneProps{
+					ide.ChangesPane(p, ide.ChangesPaneProps{
 						Zh:               true,
 						CommitMsg:        msgSig,
 						ListWidth:        wSig,
 						Changes:          FixtureGitChanges(d),
 						CommitsCount:     4,
-						DiffMode:         widgets.DiffUnified,
+						DiffMode:         design.DiffUnified,
 						SelectedDiffPath: "gui/shell/desktop/shell.go",
 						DiffOldText:      oldText,
 						DiffNewText:      newText,
@@ -202,23 +200,23 @@ func stories08Artifacts() []StorySpec {
 		},
 		{
 			ID: "files-pane", Title: "Workspace Files Pane", Group: GroupArtifacts, Ring: 2,
-			GoPath: "gui/components/workspace.FilesPane",
+			GoPath: "gui/components/ide.FilesPane",
 			Status: StatusReady, Summary: "Repository file tree + open file tabs workspace pane.",
 			Keywords: []string{"文件树", "工作区", "files", "workspace", "explorer"},
-			Snippet:  "workspace.FilesPane(p, workspace.FilesPaneProps{RepoName: \"vibevalley\", Tree: nodes})",
+			Snippet:  "ide.FilesPane(p, ide.FilesPaneProps{RepoName: \"vibevalley\", Tree: nodes})",
 			Render: func(p design.Palette, _ *Knobs, d Dataset) {
 				wSig := myui.NewSignal[float32](200)
 				visSig := myui.NewSignal(true)
 				myui.Box().Style(style.Width(style.Percent(100)), style.Height(200)).Children(func() {
-					workspace.FilesPane(p, workspace.FilesPaneProps{
+					ide.FilesPane(p, ide.FilesPaneProps{
 						RepoName:       "vibevalley",
 						Tree:           FixtureFileTree(d),
 						ExpandedDirs:   map[string]bool{"gui": true, "gui/pages": true},
-						OpenFiles:      []workspace.OpenFileTab{{Path: "gui/pages/story/view.go", Title: "view.go"}},
+						OpenFiles:      []ide.OpenFileTab{{Path: "gui/pages/story/view.go", Title: "view.go"}},
 						ActiveOpenFile: "gui/pages/story/view.go",
 						TreeWidth:      wSig,
 						TreeVisible:    visSig,
-						RenderOpenFile: func(tab workspace.OpenFileTab) {
+						RenderOpenFile: func(tab ide.OpenFileTab) {
 							myui.Box().Style(style.Padding(12)).Children(func() {
 								myui.Text("Preview: "+tab.Path).Style(design.FontMono(), style.FontSize(11), style.TextColor(p.Ink))
 							})
@@ -229,19 +227,19 @@ func stories08Artifacts() []StorySpec {
 		},
 		{
 			ID: "canvas-host", Title: "GPU Canvas Host", Group: GroupArtifacts, Ring: 1,
-			GoPath: "gui/widgets.CanvasHost",
+			GoPath: "gui/design.CanvasHost",
 			Status: StatusReady, Summary: "Direct mygo/ui GPU Painter surface for whiteboards, charts, and 2D/3D scenes.",
 			Keywords: []string{"画布", "白板", "canvas", "painter", "gpu"},
-			Snippet:  "widgets.CanvasHost(p, widgets.CanvasHostOptions{Label: \"demo\", Draw: drawFn})",
+			Snippet:  "design.CanvasHost(p, design.CanvasHostOptions{Label: \"demo\", Draw: drawFn})",
 			Render: func(p design.Palette, _ *Knobs, _ Dataset) {
-				cam := widgets.DefaultCameraState()
+				cam := design.DefaultCameraState()
 				myui.Box().Style(style.Width(style.Percent(100)), style.Height(140)).Children(func() {
-					widgets.CanvasHost(p, widgets.CanvasHostOptions{
+					design.CanvasHost(p, design.CanvasHostOptions{
 						Label:      "story-demo-canvas",
-						Kind:       widgets.HostWhiteboard,
+						Kind:       design.HostWhiteboard,
 						Camera:     &cam,
 						Background: p.Card,
-						Draw: func(pt *myui.Painter, vp myui.Rect, _ widgets.CameraState) {
+						Draw: func(pt *myui.Painter, vp myui.Rect, _ design.CameraState) {
 							pt.Fill(myui.Rect{X: vp.X + 16, Y: vp.Y + 16, W: 96, H: 52}, p.Selected, 6)
 							pt.Fill(myui.Rect{X: vp.X + 136, Y: vp.Y + 32, W: 112, H: 60}, p.Side, 6)
 							pt.Fill(myui.Rect{X: vp.X + 24, Y: vp.Y + 24, W: 24, H: 24}, p.Accent, 4)

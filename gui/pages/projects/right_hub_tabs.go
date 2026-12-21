@@ -9,12 +9,10 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
-	bizgit "vibevalley.dev/vibevalley/gui/components/git"
-	bizworkspace "vibevalley.dev/vibevalley/gui/components/workspace"
+	"vibevalley.dev/vibevalley/gui/components/ide"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
-	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
@@ -31,18 +29,18 @@ func renderRightFilesTab(p design.Palette, s *shell.Shell, pg *Page, repo *RepoE
 
 	gitStatus := computeGitTreeStatus(changes)
 	openByPath := make(map[string]*RightOpenFile, len(openFiles))
-	openTabs := make([]bizworkspace.OpenFileTab, 0, len(openFiles))
+	openTabs := make([]ide.OpenFileTab, 0, len(openFiles))
 	for i := range openFiles {
 		of := openFiles[i]
 		openByPath[of.Path] = &openFiles[i]
-		openTabs = append(openTabs, bizworkspace.OpenFileTab{
+		openTabs = append(openTabs, ide.OpenFileTab{
 			Path:  of.Path,
 			Title: of.Title,
 			Slug:  sanitizeProjectSlug(of.Title),
 		})
 	}
 
-	bizworkspace.FilesPane(p, bizworkspace.FilesPaneProps{
+	ide.FilesPane(p, ide.FilesPaneProps{
 		RepoName:       repo.Name,
 		Tree:           mapFileTreeNodes(tree, gitStatus),
 		ExpandedDirs:   expandedDirs,
@@ -51,7 +49,7 @@ func renderRightFilesTab(p design.Palette, s *shell.Shell, pg *Page, repo *RepoE
 		TreeWidth:      pg.FilesTreeWidth,
 		TreeVisible:    pg.FilesTreeVisible,
 		TreeScroll:     pg.rightHubScrollState(s, "projects:files:tree:"+repo.ID),
-		RenderOpenFile: func(tab bizworkspace.OpenFileTab) {
+		RenderOpenFile: func(tab ide.OpenFileTab) {
 			if cur := openByPath[tab.Path]; cur != nil {
 				renderProjectSourcePaneFocused(p, s, pg, cur)
 			}
@@ -86,14 +84,14 @@ func renderRightFilesTab(p design.Palette, s *shell.Shell, pg *Page, repo *RepoE
 	})
 }
 
-func mapFileTreeNodes(nodes []widgets.TreeItemNode, gitStatus map[string]gitTreeMark) []bizworkspace.FileTreeNode {
+func mapFileTreeNodes(nodes []design.TreeItemNode, gitStatus map[string]gitTreeMark) []ide.FileTreeNode {
 	if len(nodes) == 0 {
 		return nil
 	}
-	out := make([]bizworkspace.FileTreeNode, 0, len(nodes))
+	out := make([]ide.FileTreeNode, 0, len(nodes))
 	for _, n := range nodes {
 		mark := gitStatus[filepath.ToSlash(n.ID)]
-		out = append(out, bizworkspace.FileTreeNode{
+		out = append(out, ide.FileTreeNode{
 			ID:           n.ID,
 			Slug:         sanitizeProjectSlug(n.ID),
 			Label:        n.Label,
@@ -128,16 +126,16 @@ func renderRightBranchesTab(
 		return
 	}
 
-	branchItems := make([]bizgit.BranchItem, len(branches))
+	branchItems := make([]ide.BranchItem, len(branches))
 	for i, b := range branches {
-		branchItems[i] = bizgit.BranchItem{Name: b.Name, Current: b.Current, Remote: b.Remote, Upstream: b.Upstream}
+		branchItems[i] = ide.BranchItem{Name: b.Name, Current: b.Current, Remote: b.Remote, Upstream: b.Upstream}
 	}
-	wtItems := make([]bizgit.WorktreeItem, len(worktrees))
+	wtItems := make([]ide.WorktreeItem, len(worktrees))
 	for i, w := range worktrees {
-		wtItems[i] = bizgit.WorktreeItem{Path: w.Path, Branch: w.Branch, Main: w.Main}
+		wtItems[i] = ide.WorktreeItem{Path: w.Path, Branch: w.Branch, Main: w.Main}
 	}
 
-	bizgit.BranchesPane(p, bizgit.BranchesPaneProps{
+	ide.BranchesPane(p, ide.BranchesPaneProps{
 		NewBranchInput: pg.NewBranchInput,
 		BranchNotice:   branchNotice,
 		ActiveWorktree: wt,
@@ -170,7 +168,7 @@ func renderRightBranchesTab(
 			}
 			pg.bumpDomains(s, DomainRightHub)
 		},
-		OnSelectWorktree: func(wItem bizgit.WorktreeItem) {
+		OnSelectWorktree: func(wItem ide.WorktreeItem) {
 			pg.mu.Lock()
 			repo.ActiveWorktree = wItem.Path
 			repo.Branch = wItem.Branch
@@ -199,9 +197,9 @@ func renderRightCommitsTab(p design.Palette, s *shell.Shell, pg *Page, repo *Rep
 	}
 
 	nowMs := time.Now().UnixMilli()
-	commitItems := make([]bizgit.CommitItem, len(commits))
+	commitItems := make([]ide.CommitItem, len(commits))
 	for i, c := range commits {
-		commitItems[i] = bizgit.CommitItem{
+		commitItems[i] = ide.CommitItem{
 			Hash:      c.Hash,
 			ShortHash: c.ShortHash,
 			Subject:   c.Subject,
@@ -210,7 +208,7 @@ func renderRightCommitsTab(p design.Palette, s *shell.Shell, pg *Page, repo *Rep
 		}
 	}
 
-	bizgit.CommitsPane(p, bizgit.CommitsPaneProps{
+	ide.CommitsPane(p, ide.CommitsPaneProps{
 		Branch:       repo.Branch,
 		Commits:      commitItems,
 		SelectedHash: selHash,
@@ -226,7 +224,7 @@ func renderRightCommitsTab(p design.Palette, s *shell.Shell, pg *Page, repo *Rep
 			pg.refreshRepoDiskState(repo)
 			pg.bumpDomains(s, DomainRightHub)
 		},
-		OnSelectCommit: func(c bizgit.CommitItem) {
+		OnSelectCommit: func(c ide.CommitItem) {
 			diffText := loadRealGitCommitDiff(wt, c.Hash)
 			pg.mu.Lock()
 			pg.SelectedCommitHash = c.Hash
@@ -254,7 +252,7 @@ func renderCompanionGitDiff(
 	s *shell.Shell,
 	pg *Page,
 	repo *RepoEntry,
-	diffMode widgets.DiffMode,
+	diffMode design.DiffMode,
 	selectedDiffPath string,
 	selectedDiffStaged bool,
 	diffOldText string,
@@ -279,9 +277,9 @@ func renderCompanionGitDiff(
 	}
 	zh := s != nil && s.Locale == protocol.LocaleZh
 
-	changeItems := make([]bizgit.ChangeItem, len(changes))
+	changeItems := make([]ide.ChangeItem, len(changes))
 	for i, c := range changes {
-		changeItems[i] = bizgit.ChangeItem{
+		changeItems[i] = ide.ChangeItem{
 			Path:    c.Path,
 			Status:  c.Status,
 			Staged:  c.Staged,
@@ -289,11 +287,11 @@ func renderCompanionGitDiff(
 			Removed: c.Removed,
 		}
 	}
-	toProjectChange := func(it bizgit.ChangeItem) GitChange {
+	toProjectChange := func(it ide.ChangeItem) GitChange {
 		return GitChange{Path: it.Path, Status: it.Status, Staged: it.Staged, Added: it.Added, Removed: it.Removed}
 	}
 
-	bizgit.ChangesPane(p, bizgit.ChangesPaneProps{
+	ide.ChangesPane(p, ide.ChangesPaneProps{
 		Zh:                 zh,
 		CommitMsg:          pg.CommitMsg,
 		ListWidth:          pg.ChangesListWidth,
@@ -400,7 +398,7 @@ func renderCompanionGitDiff(
 			pg.mu.Unlock()
 			pg.bumpDomains(s, DomainRightHub)
 		},
-		OnSelectFile: func(it bizgit.ChangeItem) {
+		OnSelectFile: func(it ide.ChangeItem) {
 			cur := toProjectChange(it)
 			pg.mu.Lock()
 			if pg.SelectedDiffPath == cur.Path && pg.SelectedDiffStaged == cur.Staged && (pg.DiffOldText != "" || pg.DiffNewText != "") {
@@ -424,13 +422,13 @@ func renderCompanionGitDiff(
 			pg.applyPendingDiffLoad(pending)
 			pg.bumpDomains(s, DomainRightHub)
 		},
-		OnDiscardFile: func(it bizgit.ChangeItem) {
+		OnDiscardFile: func(it ide.ChangeItem) {
 			pg.discardUnstagedFileWithUndo(s, repo, wt, toProjectChange(it))
 		},
-		OnToggleStageFile: func(it bizgit.ChangeItem) {
+		OnToggleStageFile: func(it ide.ChangeItem) {
 			pg.toggleStageFileOptimistic(s, repo, wt, toProjectChange(it))
 		},
-		OnSetDiffMode: func(mode widgets.DiffMode) {
+		OnSetDiffMode: func(mode design.DiffMode) {
 			pg.mu.Lock()
 			pg.DiffMode = mode
 			pg.mu.Unlock()

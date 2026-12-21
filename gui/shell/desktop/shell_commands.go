@@ -6,9 +6,9 @@ import (
 	"strings"
 	"time"
 
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/host/updater"
-	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/locales"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
@@ -249,7 +249,7 @@ func (s *Shell) ToggleCommandPalette() {
 }
 
 // Commands builds the current command palette action catalog (localized + dynamic Bridge entities).
-func (s *Shell) Commands() []widgets.CommandItem {
+func (s *Shell) Commands() []design.CommandItem {
 	isEn := s.LocaleCode() == "en"
 	catNav, catApp, catView, catAppearance, catDebug := "导航", "应用", "视图", "外观", "调试"
 	catIssue, catChannel, catRepo := "工单", "频道", "项目"
@@ -264,7 +264,7 @@ func (s *Shell) Commands() []widgets.CommandItem {
 		titleVoiceCall, titleVoiceMute, titleKillSwitch = "Toggle Live Voice Call", "Toggle Voice Mute", "Emergency Stop Desktop Control"
 	}
 
-	items := []widgets.CommandItem{
+	items := []design.CommandItem{
 		{ID: "nav-dashboard", Title: locales.WebBasePlaceDashboardLabel(), Category: catNav, Icon: "log", Shortcut: FormatShortcut("Cmd+0"), Action: func() { s.Navigate(string(RouteDashboard)) }},
 		{ID: "nav-channels", Title: locales.WebBasePlaceChatLabel(), Category: catNav, Icon: "chat", Shortcut: FormatShortcut("Cmd+1"), Action: func() { s.Navigate(string(RouteChannels)) }},
 		{ID: "nav-board", Title: locales.WebBasePlaceIssuesLabel(), Category: catNav, Icon: "issues", Shortcut: FormatShortcut("Cmd+2"), Action: func() { s.Navigate(string(RouteBoard)) }},
@@ -289,7 +289,7 @@ func (s *Shell) Commands() []widgets.CommandItem {
 	}
 	items = append(items, s.workbenchActionCommands()...)
 	if s.DebugEnabled {
-		items = append(items, widgets.CommandItem{
+		items = append(items, design.CommandItem{
 			ID: "nav-devtools", Title: titleDevTools, Category: catDebug, Icon: "bug",
 			Action: func() { s.Navigate(string(RouteDevTools)) },
 		})
@@ -300,7 +300,7 @@ func (s *Shell) Commands() []widgets.CommandItem {
 			for _, iss := range board.Issues {
 				id := string(iss.Id)
 				title := fmt.Sprintf("#%d %s", iss.Number, iss.Title)
-				items = append(items, widgets.CommandItem{
+				items = append(items, design.CommandItem{
 					ID: "issue-" + id, Title: title, Category: catIssue, Icon: "issues", Keywords: []string{fmt.Sprintf("#%d", iss.Number)},
 					Action: func() { s.OpenTarget(RouteBoard, id) },
 				})
@@ -310,7 +310,7 @@ func (s *Shell) Commands() []widgets.CommandItem {
 					continue
 				}
 				repoName := rh.Repo
-				items = append(items, widgets.CommandItem{
+				items = append(items, design.CommandItem{
 					ID: "repo-" + repoName, Title: repoName, Category: catRepo, Icon: "terminal",
 					Action: func() { s.OpenTarget(RouteProjects, repoName) },
 				})
@@ -329,7 +329,7 @@ func (s *Shell) Commands() []widgets.CommandItem {
 				if label == "" {
 					label = chID
 				}
-				items = append(items, widgets.CommandItem{
+				items = append(items, design.CommandItem{
 					ID: "channel-" + chID, Title: "#" + label, Category: catChannel, Icon: "chat", Shortcut: chID,
 					Action: func() { s.OpenTarget(RouteChannels, chID) },
 				})
@@ -341,7 +341,7 @@ func (s *Shell) Commands() []widgets.CommandItem {
 
 // --- #037: Expanded Cmd+K Command Palette workbench actions ---
 
-func (s *Shell) workbenchActionCommands() []widgets.CommandItem {
+func (s *Shell) workbenchActionCommands() []design.CommandItem {
 	isEn := s.LocaleCode() == "en"
 	pick := func(zh, en string) string {
 		if isEn {
@@ -356,7 +356,7 @@ func (s *Shell) workbenchActionCommands() []widgets.CommandItem {
 		newID = "action-new-note"
 		newKeywords = []string{"new", "note", "新建", "笔记"}
 	}
-	return []widgets.CommandItem{
+	return []design.CommandItem{
 		{
 			ID: newID, Title: s.NewLabel(), Category: catAction, Icon: "add",
 			Shortcut: FormatShortcut("Cmd+N"),

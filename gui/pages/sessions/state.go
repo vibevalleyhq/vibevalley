@@ -14,7 +14,6 @@ import (
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
-	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
@@ -49,16 +48,16 @@ type Page struct {
 	SplitTermCWD       string
 	SplitTermSessionID string
 	SplitTerm          *shell.PTYHandle
-	ViewerState        *widgets.ViewerSurfaceState
+	ViewerState        *design.ViewerSurfaceState
 	ViewerFilePath     string
 	ViewerContent      string
 	ViewerOldContent   string
 	splitDiffPath      string
 	splitDiffOld       string
 	splitDiffNew       string
-	splitDiffLines     []widgets.DiffLine
+	splitDiffLines     []design.DiffLine
 	splitDiffComputed  bool
-	WorkspaceFiles     []widgets.TreeItemNode
+	WorkspaceFiles     []design.TreeItemNode
 	SelectedFileID     *myui.Signal[string]
 	SplitMode          string // "terminal" | "viewer"
 
@@ -94,7 +93,7 @@ func New() *Page {
 		SessionSort:       "recent",
 		SessionSearch:     myui.NewSignal(""),
 		CollapsedProjects: map[string]bool{},
-		ViewerState:       widgets.NewViewerSurfaceState(widgets.ViewerDiff),
+		ViewerState:       design.NewViewerSurfaceState(design.ViewerDiff),
 		ViewerFilePath:    "internal/desktop/shell/shell.go",
 		ViewerOldContent:  "func (s *Shell) RouteTitle() string {\n\treturn \"Board\"\n}\n",
 		ViewerContent:     "func (s *Shell) RouteTitle() string {\n\treturn string(s.Route)\n}\n",
@@ -201,9 +200,9 @@ func (pg *Page) OpenFileInViewer(s *shell.Shell, path, content string, loadedOK 
 	if loadedOK && viewerState != nil && viewerState.Mode != nil {
 		ext := strings.ToLower(filepath.Ext(path))
 		if ext == ".md" || ext == ".markdown" || ext == ".mdx" {
-			viewerState.Mode.Set(widgets.ViewerMarkdown)
+			viewerState.Mode.Set(design.ViewerMarkdown)
 		} else {
-			viewerState.Mode.Set(widgets.ViewerSource)
+			viewerState.Mode.Set(design.ViewerSource)
 		}
 	}
 	if s != nil {
@@ -237,9 +236,9 @@ func (pg *Page) openFileFromTrajectory(s *shell.Shell, path string, asDiff bool)
 	}
 	if viewerState != nil && viewerState.Mode != nil {
 		if asDiff {
-			viewerState.Mode.Set(widgets.ViewerDiff)
+			viewerState.Mode.Set(design.ViewerDiff)
 		} else {
-			viewerState.Mode.Set(widgets.ViewerSource)
+			viewerState.Mode.Set(design.ViewerSource)
 		}
 	}
 	if s != nil {
@@ -333,11 +332,11 @@ func (pg *Page) ensureSplitTerminal(s *shell.Shell, pal design.TerminalPalette) 
 	return h
 }
 
-func defaultWorkspaceTree() []widgets.TreeItemNode {
-	return []widgets.TreeItemNode{
+func defaultWorkspaceTree() []design.TreeItemNode {
+	return []design.TreeItemNode{
 		{
 			ID: "internal/desktop", Label: "internal/desktop", Icon: "folder",
-			Children: []widgets.TreeItemNode{
+			Children: []design.TreeItemNode{
 				{ID: "internal/desktop/platform/platform.go", Label: "platform.go", Icon: "file"},
 				{ID: "internal/desktop/bridge/bridge.go", Label: "bridge.go", Icon: "file"},
 				{ID: "internal/desktop/shell/shell.go", Label: "shell.go", Icon: "file"},
@@ -346,7 +345,7 @@ func defaultWorkspaceTree() []widgets.TreeItemNode {
 		},
 		{
 			ID: "cmd/vibevalley", Label: "cmd/vibevalley", Icon: "folder",
-			Children: []widgets.TreeItemNode{
+			Children: []design.TreeItemNode{
 				{ID: "cmd/vibevalley/main.go", Label: "main.go", Icon: "file"},
 			},
 		},
