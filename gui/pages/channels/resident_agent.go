@@ -44,15 +44,14 @@ func (pg *Page) applyPendingTimelineAnchor(
 	}
 }
 
-// BindChannelAgentAndRepo updates a channel's bound resident agent and/or linked repository.
-func (pg *Page) BindChannelAgentAndRepo(s *state.App, channelID string, agentID, repo *string) error {
+// BindChannelRepo updates a channel's linked repository.
+func (pg *Page) BindChannelRepo(s *state.App, channelID string, repo *string) error {
 	if s == nil || s.Bridge == nil || channelID == "" {
 		return nil
 	}
 	req := protocol.ChannelUpdateInput{
-		Id:           channelID,
-		Orchestrator: agentID,
-		Repo:         repo,
+		Id:   channelID,
+		Repo: repo,
 	}
 	err := s.Bridge.CallVoid(context.Background(), protocol.OpChannelUpdate, req)
 	pg.setChannelNotice(s, err, locales.ChannelsNoticeSettingsSaved())
@@ -135,8 +134,8 @@ func (pg *Page) renderChannelResidentAgentChip(
 	popSig := getChannelUX(ex).bindPopoverSig
 
 	boundID := ""
-	if activeCh.Orchestrator != nil {
-		boundID = strings.TrimSpace(*activeCh.Orchestrator)
+	if members := channelAgentMemberIDs(activeCh); len(members) > 0 {
+		boundID = members[0]
 	}
 	var sessions []protocol.SessionView
 	if ss := sessionsSliceGet(s); ss != nil {
@@ -206,15 +205,18 @@ func (pg *Page) renderChannelResidentBindingMenu(
 	agents := pg.availableChannelAgents(ex)
 	repos := pg.availableChannelRepos(ex)
 
+	curMembers := channelAgentMemberIDs(activeCh)
 	curAgent := ""
+	if len(curMembers) > 0 {
+		curAgent = curMembers[0]
+	}
+	curMemberSet := make(map[string]bool, len(curMembers))
+	for _, id := range curMembers {
+		curMemberSet[strings.ToLower(id)] = true
+	}
 	curRepo := ""
-	if activeCh != nil {
-		if activeCh.Orchestrator != nil {
-			curAgent = strings.TrimSpace(*activeCh.Orchestrator)
-		}
-		if activeCh.Repo != nil {
-			curRepo = strings.TrimSpace(*activeCh.Repo)
-		}
+	if activeCh != nil && activeCh.Repo != nil {
+		curRepo = strings.TrimSpace(*activeCh.Repo)
 	}
 
 	myui.Column().
@@ -227,8 +229,9 @@ func (pg *Page) renderChannelResidentBindingMenu(
 					design.ActionButton(locales.ChannelsUnbindAgent(), design.ButtonGhost, p).
 						Label("channel-unbind-agent").
 						OnClick(func() {
-							empty := ""
-							_ = pg.BindChannelAgentAndRepo(s, activeID, &empty, nil)
+							for _, mid := range curMembers {
+								_ = pg.RemoveChannelMember(s, activeID, protocol.ParticipantAgent(mid).String())
+							}
 							if popSig != nil {
 								popSig.Set(false)
 							}
@@ -238,7 +241,7 @@ func (pg *Page) renderChannelResidentBindingMenu(
 
 			for _, ag := range agents {
 				cur := ag
-				selected := strings.EqualFold(cur.Id, curAgent)
+				selected := curMemberSet[strings.ToLower(cur.Id)]
 				bg := style.Transparent
 				if selected {
 					bg = p.Selected
@@ -258,8 +261,12 @@ func (pg *Page) renderChannelResidentBindingMenu(
 						style.Cursor(style.CursorPointer),
 					).
 					OnClick(func() {
-						idCopy := cur.Id
-						_ = pg.BindChannelAgentAndRepo(s, activeID, &idCopy, nil)
+						pid := protocol.ParticipantAgent(cur.Id).String()
+						if selected {
+							_ = pg.RemoveChannelMember(s, activeID, pid)
+						} else {
+							_ = pg.AddChannelMember(s, activeID, pid)
+						}
 						if popSig != nil {
 							popSig.Set(false)
 						}
@@ -386,7 +393,7 @@ func (pg *Page) renderChannelResidentBindingMenu(
 						Style(style.Direction(style.Horizontal), style.Width(style.Percent(100)), style.Height(26), style.PaddingX(8), style.Gap(6), style.Align(style.Center), style.Radius(design.DefaultRadii.SM), style.Background(noneBg), style.Hover(style.Background(p.Hover)), style.Cursor(style.CursorPointer)).
 						OnClick(func() {
 							empty := ""
-							_ = pg.BindChannelAgentAndRepo(s, activeID, nil, &empty)
+							_ = pg.BindChannelRepo(s, activeID, &empty)
 						}).
 						Children(func() {
 							design.Ellipsis(locales.ChannelsNoRepo(), design.RoleCaption, p, style.Grow(1), style.MinWidth(0))
@@ -406,7 +413,7 @@ func (pg *Page) renderChannelResidentBindingMenu(
 							Style(style.Direction(style.Horizontal), style.Width(style.Percent(100)), style.Height(26), style.PaddingX(8), style.Gap(6), style.Align(style.Center), style.Radius(design.DefaultRadii.SM), style.Background(rBg), style.Hover(style.Background(p.Hover)), style.Cursor(style.CursorPointer)).
 							OnClick(func() {
 								rc := rName
-								_ = pg.BindChannelAgentAndRepo(s, activeID, nil, &rc)
+								_ = pg.BindChannelRepo(s, activeID, &rc)
 							}).
 							Children(func() {
 								design.Icon("folder", 12, p.Muted)

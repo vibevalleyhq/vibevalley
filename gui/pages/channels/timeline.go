@@ -148,7 +148,7 @@ func (pg *Page) snapshotChannelTimeline(s *state.App) TimelineSnapshot {
 	}
 	chanMsgs := applyChannelMsgOptimisticOverlay(mergeChannelMessages(mentionMsgs, serverMsgs), overlays)
 
-	unavailable := !hasConfiguredProvider && activeCh != nil && activeCh.Orchestrator != nil && *activeCh.Orchestrator != ""
+	unavailable := !hasConfiguredProvider && activeCh != nil && len(channelAgentMemberIDs(activeCh)) > 0
 
 	res := TimelineSnapshot{
 		Collab:                snap.Collab,

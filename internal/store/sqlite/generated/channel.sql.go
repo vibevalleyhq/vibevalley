@@ -162,16 +162,6 @@ func (q *Queries) ChannelDefaultID(ctx context.Context) (string, error) {
 	return id, err
 }
 
-const channelDeleteAgentBinding = `-- name: ChannelDeleteAgentBinding :exec
-DELETE FROM channel_agent_binding
-WHERE channel_id = ?
-`
-
-func (q *Queries) ChannelDeleteAgentBinding(ctx context.Context, channelID string) error {
-	_, err := q.db.ExecContext(ctx, channelDeleteAgentBinding, channelID)
-	return err
-}
-
 const channelDeleteInboxForChannelAndThreads = `-- name: ChannelDeleteInboxForChannelAndThreads :exec
 DELETE FROM session_inbox
 WHERE channel_id = ?1
@@ -286,39 +276,15 @@ func (q *Queries) ChannelGetActiveMessageChannelID(ctx context.Context, id strin
 const channelGetByID = `-- name: ChannelGetByID :one
 SELECT
     c.id, c."type", c.is_default, c.root_id, c.root_number, c.last_number, c.reply_count, c.created_at,
-    c.name, c.description, c.repo, c.parent_id, c.revision, c.category, c.position, c.archived_at, c.notify,
-    cab.agent_id AS orchestrator, cab.resident_session_id
+    c.name, c.description, c.repo, c.parent_id, c.revision, c.category, c.position, c.archived_at, c.notify
 FROM channel c
-LEFT JOIN channel_agent_binding cab ON cab.channel_id = c.id
 WHERE c.id = ?
 LIMIT 1
 `
 
-type ChannelGetByIDRow struct {
-	ID                string
-	Type              string
-	IsDefault         bool
-	RootID            sql.NullString
-	RootNumber        sql.NullInt64
-	LastNumber        sql.NullInt64
-	ReplyCount        int64
-	CreatedAt         int64
-	Name              sql.NullString
-	Description       sql.NullString
-	Repo              sql.NullString
-	ParentID          sql.NullString
-	Revision          int64
-	Category          sql.NullString
-	Position          sql.NullInt64
-	ArchivedAt        sql.NullInt64
-	Notify            string
-	Orchestrator      sql.NullString
-	ResidentSessionID sql.NullString
-}
-
-func (q *Queries) ChannelGetByID(ctx context.Context, id string) (ChannelGetByIDRow, error) {
+func (q *Queries) ChannelGetByID(ctx context.Context, id string) (Channel, error) {
 	row := q.db.QueryRowContext(ctx, channelGetByID, id)
-	var i ChannelGetByIDRow
+	var i Channel
 	err := row.Scan(
 		&i.ID,
 		&i.Type,
@@ -337,8 +303,6 @@ func (q *Queries) ChannelGetByID(ctx context.Context, id string) (ChannelGetByID
 		&i.Position,
 		&i.ArchivedAt,
 		&i.Notify,
-		&i.Orchestrator,
-		&i.ResidentSessionID,
 	)
 	return i, err
 }
@@ -552,44 +516,20 @@ func (q *Queries) ChannelInsertMessage(ctx context.Context, arg ChannelInsertMes
 const channelListAll = `-- name: ChannelListAll :many
 SELECT
     c.id, c."type", c.is_default, c.root_id, c.root_number, c.last_number, c.reply_count, c.created_at,
-    c.name, c.description, c.repo, c.parent_id, c.revision, c.category, c.position, c.archived_at, c.notify,
-    cab.agent_id AS orchestrator, cab.resident_session_id
+    c.name, c.description, c.repo, c.parent_id, c.revision, c.category, c.position, c.archived_at, c.notify
 FROM channel c
-LEFT JOIN channel_agent_binding cab ON cab.channel_id = c.id
 ORDER BY c.id ASC
 `
 
-type ChannelListAllRow struct {
-	ID                string
-	Type              string
-	IsDefault         bool
-	RootID            sql.NullString
-	RootNumber        sql.NullInt64
-	LastNumber        sql.NullInt64
-	ReplyCount        int64
-	CreatedAt         int64
-	Name              sql.NullString
-	Description       sql.NullString
-	Repo              sql.NullString
-	ParentID          sql.NullString
-	Revision          int64
-	Category          sql.NullString
-	Position          sql.NullInt64
-	ArchivedAt        sql.NullInt64
-	Notify            string
-	Orchestrator      sql.NullString
-	ResidentSessionID sql.NullString
-}
-
-func (q *Queries) ChannelListAll(ctx context.Context) ([]ChannelListAllRow, error) {
+func (q *Queries) ChannelListAll(ctx context.Context) ([]Channel, error) {
 	rows, err := q.db.QueryContext(ctx, channelListAll)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []ChannelListAllRow{}
+	items := []Channel{}
 	for rows.Next() {
-		var i ChannelListAllRow
+		var i Channel
 		if err := rows.Scan(
 			&i.ID,
 			&i.Type,
@@ -608,8 +548,6 @@ func (q *Queries) ChannelListAll(ctx context.Context) ([]ChannelListAllRow, erro
 			&i.Position,
 			&i.ArchivedAt,
 			&i.Notify,
-			&i.Orchestrator,
-			&i.ResidentSessionID,
 		); err != nil {
 			return nil, err
 		}
@@ -628,11 +566,9 @@ const channelListAllWithReadCursor = `-- name: ChannelListAllWithReadCursor :man
 SELECT
     c.id, c."type", c.is_default, c.root_id, c.root_number, c.last_number, c.reply_count, c.created_at,
     c.name, c.description, c.repo, c.parent_id, c.revision, c.category, c.position, c.archived_at, c.notify,
-    cab.agent_id AS orchestrator, cab.resident_session_id,
     cp.read_number, lm.sender_id AS last_sender_id, lm.sender_name AS last_sender_name,
     CAST(COALESCE(SUBSTR(lm.body, 1, 240), '') AS TEXT) AS last_text, lm.created_at AS last_at
 FROM channel c
-LEFT JOIN channel_agent_binding cab ON cab.channel_id = c.id
 LEFT JOIN channel_participant cp
     ON cp.channel_id = c.id AND cp.participant_id = ?
 LEFT JOIN channel_message lm ON lm.id = (
@@ -645,30 +581,28 @@ ORDER BY c.id ASC
 `
 
 type ChannelListAllWithReadCursorRow struct {
-	ID                string
-	Type              string
-	IsDefault         bool
-	RootID            sql.NullString
-	RootNumber        sql.NullInt64
-	LastNumber        sql.NullInt64
-	ReplyCount        int64
-	CreatedAt         int64
-	Name              sql.NullString
-	Description       sql.NullString
-	Repo              sql.NullString
-	ParentID          sql.NullString
-	Revision          int64
-	Category          sql.NullString
-	Position          sql.NullInt64
-	ArchivedAt        sql.NullInt64
-	Notify            string
-	Orchestrator      sql.NullString
-	ResidentSessionID sql.NullString
-	ReadNumber        sql.NullInt64
-	LastSenderID      sql.NullString
-	LastSenderName    sql.NullString
-	LastText          string
-	LastAt            sql.NullInt64
+	ID             string
+	Type           string
+	IsDefault      bool
+	RootID         sql.NullString
+	RootNumber     sql.NullInt64
+	LastNumber     sql.NullInt64
+	ReplyCount     int64
+	CreatedAt      int64
+	Name           sql.NullString
+	Description    sql.NullString
+	Repo           sql.NullString
+	ParentID       sql.NullString
+	Revision       int64
+	Category       sql.NullString
+	Position       sql.NullInt64
+	ArchivedAt     sql.NullInt64
+	Notify         string
+	ReadNumber     sql.NullInt64
+	LastSenderID   sql.NullString
+	LastSenderName sql.NullString
+	LastText       string
+	LastAt         sql.NullInt64
 }
 
 func (q *Queries) ChannelListAllWithReadCursor(ctx context.Context, participantID string) ([]ChannelListAllWithReadCursorRow, error) {
@@ -698,8 +632,6 @@ func (q *Queries) ChannelListAllWithReadCursor(ctx context.Context, participantI
 			&i.Position,
 			&i.ArchivedAt,
 			&i.Notify,
-			&i.Orchestrator,
-			&i.ResidentSessionID,
 			&i.ReadNumber,
 			&i.LastSenderID,
 			&i.LastSenderName,
@@ -1052,6 +984,22 @@ func (q *Queries) ChannelListUserMentions(ctx context.Context, viewer string) ([
 	return items, nil
 }
 
+const channelMarkParticipantLeft = `-- name: ChannelMarkParticipantLeft :exec
+UPDATE channel_participant
+SET left_at = ?
+WHERE participant_id = ? AND left_at IS NULL
+`
+
+type ChannelMarkParticipantLeftParams struct {
+	LeftAt        sql.NullInt64
+	ParticipantID string
+}
+
+func (q *Queries) ChannelMarkParticipantLeft(ctx context.Context, arg ChannelMarkParticipantLeftParams) error {
+	_, err := q.db.ExecContext(ctx, channelMarkParticipantLeft, arg.LeftAt, arg.ParticipantID)
+	return err
+}
+
 const channelMarkUnread = `-- name: ChannelMarkUnread :exec
 INSERT INTO channel_participant (
     channel_id, participant_id, kind, name, agent_id, is_home,
@@ -1375,6 +1323,38 @@ func (q *Queries) ChannelSearchMessagesLike(ctx context.Context, arg ChannelSear
 	return items, nil
 }
 
+const channelSeedRoomParticipantIfAbsent = `-- name: ChannelSeedRoomParticipantIfAbsent :exec
+INSERT INTO channel_participant (
+    channel_id, participant_id, kind, name, agent_id, is_home,
+    from_number, read_number, read_at, joined_at, left_at
+) VALUES (
+    ?, ?, ?, ?, ?, FALSE,
+    0, 0, NULL, ?, NULL
+)
+ON CONFLICT (channel_id, participant_id) DO NOTHING
+`
+
+type ChannelSeedRoomParticipantIfAbsentParams struct {
+	ChannelID     string
+	ParticipantID string
+	Kind          string
+	Name          string
+	AgentID       sql.NullString
+	JoinedAt      int64
+}
+
+func (q *Queries) ChannelSeedRoomParticipantIfAbsent(ctx context.Context, arg ChannelSeedRoomParticipantIfAbsentParams) error {
+	_, err := q.db.ExecContext(ctx, channelSeedRoomParticipantIfAbsent,
+		arg.ChannelID,
+		arg.ParticipantID,
+		arg.Kind,
+		arg.Name,
+		arg.AgentID,
+		arg.JoinedAt,
+	)
+	return err
+}
+
 const channelSetArchived = `-- name: ChannelSetArchived :exec
 UPDATE channel
 SET archived_at = ?
@@ -1514,23 +1494,6 @@ func (q *Queries) ChannelSetReadCursor(ctx context.Context, arg ChannelSetReadCu
 	return err
 }
 
-const channelSetResidentSession = `-- name: ChannelSetResidentSession :exec
-UPDATE channel_agent_binding
-SET resident_session_id = ?, updated_at = ?
-WHERE channel_id = ?
-`
-
-type ChannelSetResidentSessionParams struct {
-	ResidentSessionID sql.NullString
-	UpdatedAt         int64
-	ChannelID         string
-}
-
-func (q *Queries) ChannelSetResidentSession(ctx context.Context, arg ChannelSetResidentSessionParams) error {
-	_, err := q.db.ExecContext(ctx, channelSetResidentSession, arg.ResidentSessionID, arg.UpdatedAt, arg.ChannelID)
-	return err
-}
-
 const channelSoftDeleteMessage = `-- name: ChannelSoftDeleteMessage :exec
 UPDATE channel_message
 SET
@@ -1592,32 +1555,6 @@ type ChannelUpdateMetaParams struct {
 
 func (q *Queries) ChannelUpdateMeta(ctx context.Context, arg ChannelUpdateMetaParams) error {
 	_, err := q.db.ExecContext(ctx, channelUpdateMeta, arg.Description, arg.Repo, arg.ID)
-	return err
-}
-
-const channelUpsertAgentBinding = `-- name: ChannelUpsertAgentBinding :exec
-INSERT INTO channel_agent_binding (channel_id, agent_id, resident_session_id, updated_at)
-VALUES (?, ?, ?, ?)
-ON CONFLICT (channel_id) DO UPDATE SET
-    agent_id = excluded.agent_id,
-    resident_session_id = COALESCE(excluded.resident_session_id, channel_agent_binding.resident_session_id),
-    updated_at = excluded.updated_at
-`
-
-type ChannelUpsertAgentBindingParams struct {
-	ChannelID         string
-	AgentID           string
-	ResidentSessionID sql.NullString
-	UpdatedAt         int64
-}
-
-func (q *Queries) ChannelUpsertAgentBinding(ctx context.Context, arg ChannelUpsertAgentBindingParams) error {
-	_, err := q.db.ExecContext(ctx, channelUpsertAgentBinding,
-		arg.ChannelID,
-		arg.AgentID,
-		arg.ResidentSessionID,
-		arg.UpdatedAt,
-	)
 	return err
 }
 

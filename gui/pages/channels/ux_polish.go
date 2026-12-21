@@ -191,17 +191,8 @@ func buildChannelComposerPlaceholder(s *state.App, tl TimelineSnapshot) string {
 	}
 
 	responder := ""
-	if tl.ActiveCh != nil && tl.ActiveCh.Orchestrator != nil && strings.TrimSpace(*tl.ActiveCh.Orchestrator) != "" {
-		raw := strings.TrimSpace(*tl.ActiveCh.Orchestrator)
-		if raw == "orchestrator" {
-			if zh {
-				responder = "@主助手"
-			} else {
-				responder = "@orchestrator"
-			}
-		} else {
-			responder = "@" + strings.TrimPrefix(raw, "@")
-		}
+	if members := channelAgentMemberIDs(tl.ActiveCh); len(members) == 1 {
+		responder = "@" + strings.TrimPrefix(members[0], "@")
 	}
 
 	if zh {

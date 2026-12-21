@@ -115,9 +115,6 @@ func channelDisplayNameWithAgents(ch protocol.Channel, agents []protocol.Agent) 
 		if name := lookup(ch.Peer); name != "" {
 			return name
 		}
-		if name := lookup(ch.Orchestrator); name != "" {
-			return name
-		}
 		if strings.EqualFold(ch.Id, "dm_orchestrator") {
 			return locales.ChannelsOrchestrator()
 		}
@@ -145,7 +142,34 @@ func isOrchestratorDirectChannel(ch protocol.Channel) bool {
 		id := strings.TrimPrefix(strings.TrimSpace(*raw), "agent:")
 		return strings.EqualFold(id, "orchestrator")
 	}
-	return match(ch.Orchestrator) || match(ch.Peer)
+	return match(ch.Peer)
+}
+
+func channelAgentMemberIDs(ch *protocol.Channel) []string {
+	if ch == nil {
+		return nil
+	}
+	var out []string
+	seen := make(map[string]bool)
+	add := func(raw string) {
+		id := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(raw), "agent:"))
+		if id == "" || strings.EqualFold(id, "orchestrator") || seen[id] {
+			return
+		}
+		seen[id] = true
+		out = append(out, id)
+	}
+	if ch.Members != nil {
+		for _, m := range *ch.Members {
+			if strings.HasPrefix(strings.TrimSpace(m), "agent:") {
+				add(m)
+			}
+		}
+	}
+	if len(out) == 0 && ch.Type == protocol.ChannelTypeDirect && ch.Peer != nil && strings.HasPrefix(strings.TrimSpace(*ch.Peer), "agent:") {
+		add(*ch.Peer)
+	}
+	return out
 }
 
 func channelSortTime(ch protocol.Channel) int64 {

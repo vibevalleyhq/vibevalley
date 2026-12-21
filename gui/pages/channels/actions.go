@@ -85,10 +85,6 @@ func (pg *Page) CreateChannelWithMembers(s *state.App, name, desc, repo string, 
 			members = append(members, protocol.ParticipantAgent(id).String())
 		}
 		req.Members = members
-		if len(cleanAgents) == 1 {
-			primary := cleanAgents[0]
-			req.Orchestrator = &primary
-		}
 	}
 	_, err := s.Bridge.Call(context.Background(), protocol.OpChannelCreate, req)
 	if err == nil {

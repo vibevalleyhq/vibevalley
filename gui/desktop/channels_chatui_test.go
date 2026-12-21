@@ -931,14 +931,14 @@ func TestChannelUXInitialLoadingSkeletonAndEmptyStates(t *testing.T) {
 
 func TestChannelUXContextPlaceholderPromoteAndBacklogBanner(t *testing.T) {
 	wb, sh, stub := newSeededWorkbench(t)
-	orch := "orchestrator"
+	members := []string{"agent:vivian"}
 	repo := "vibevalley"
 
 	// #090: Context-aware placeholder shows channel, repo, and responder.
 	ph := pageschannels.BuildComposerPlaceholder(sh.App, pageschannels.TimelineSnapshot{
 		DisplayName: "general",
 		RepoName:    repo,
-		ActiveCh:    &protocol.Channel{Id: "general", Type: protocol.ChannelTypeChannel, Orchestrator: &orch},
+		ActiveCh:    &protocol.Channel{Id: "general", Type: protocol.ChannelTypeChannel, Members: &members},
 	})
 	if !strings.Contains(ph, "#general") || !strings.Contains(ph, "vibevalley") || !strings.Contains(ph, "@") {
 		t.Fatalf("expected context-aware placeholder with channel+repo+responder, got %q", ph)

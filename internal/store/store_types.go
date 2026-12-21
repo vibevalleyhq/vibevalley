@@ -43,35 +43,32 @@ type ConnectorOutgoingRow struct {
 }
 
 type ChannelRow struct {
-	ID                string
-	Type              protocol.ChannelType
-	IsDefault         bool
-	RootID            *string
-	RootNumber        *int64
-	LastNumber        *int64
-	ReplyCount        int64
-	CreatedAt         int64
-	Name              *string
-	Description       *string
-	Repo              *string
-	ParentID          *string
-	Revision          int64
-	Category          *string
-	Position          *int64
-	ArchivedAt        *int64
-	Notify            protocol.Notify
-	Orchestrator      *string
-	ResidentSessionID *string
+	ID          string
+	Type        protocol.ChannelType
+	IsDefault   bool
+	RootID      *string
+	RootNumber  *int64
+	LastNumber  *int64
+	ReplyCount  int64
+	CreatedAt   int64
+	Name        *string
+	Description *string
+	Repo        *string
+	ParentID    *string
+	Revision    int64
+	Category    *string
+	Position    *int64
+	ArchivedAt  *int64
+	Notify      protocol.Notify
 }
 
 type NewChannel struct {
-	ID           string
-	IsDefault    bool
-	Name         string
-	Description  *string
-	Repo         *string
-	Orchestrator *string
-	At           int64
+	ID          string
+	IsDefault   bool
+	Name        string
+	Description *string
+	Repo        *string
+	At          int64
 }
 
 type NewThread struct {

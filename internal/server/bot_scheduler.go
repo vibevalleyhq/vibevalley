@@ -48,7 +48,6 @@ func (o *Orchestration) RunDueCrons(ctx context.Context) int {
 		o.enqueueChannelTurn(targetChannel, ag, channelTurnItem{
 			channelID:   targetChannel,
 			targetAgent: ag,
-			isDefault:   true,
 			cron:        &cronCopy,
 			cronMissed:  missed,
 		})
@@ -64,31 +63,22 @@ func (o *Orchestration) resolveBotForChannel(ctx context.Context, channelID stri
 		}
 	}
 	if chRow, err := o.channel.GetChannelRow(ctx, channelID); err == nil && chRow != nil {
-		if chRow.Orchestrator != nil && strings.TrimSpace(*chRow.Orchestrator) != "" {
-			if ag, ok := o.agent.ResolveChannelAgent(ctx, *chRow.Orchestrator); ok {
+		switch chRow.Type {
+		case protocol.ChannelTypeDirect:
+			if ag, ok := o.resolveDirectChannelAgent(ctx, channelID); ok {
 				return ag, true
 			}
-		}
-		if chRow.Type == protocol.ChannelTypeDirect && o.store != nil && o.store.SQL != nil && o.store.SQL.Channel != nil {
-			if parts, pErr := o.store.SQL.Channel.Participants(ctx); pErr == nil {
-				for _, pt := range parts {
-					if pt.ChannelID != channelID {
-						continue
-					}
-					if pt.Kind == protocol.ActorKindAgent || strings.HasPrefix(pt.ID, "agent:") {
-						peerID := strings.TrimPrefix(strings.TrimSpace(pt.ID), "agent:")
-						if ag, ok := o.agent.ResolveChannelAgent(ctx, peerID); ok {
-							return ag, true
-						}
-					}
-				}
+		case protocol.ChannelTypeThread:
+			if followed := o.resolveThreadFollowedAgents(ctx, chRow, ""); len(followed) > 0 {
+				return followed[0], true
+			}
+		default:
+			if members := o.activeEnabledChannelAgents(ctx, channelID); len(members) > 0 {
+				return members[0], true
 			}
 		}
 	}
-	if ag, ok := o.agent.ResolveChannelAgent(ctx, "orchestrator"); ok {
-		return ag, true
-	}
-	return protocol.Agent{}, false
+	return o.agent.FirstEnabledAgent(ctx)
 }
 
 // maybeRunHeartbeat performs a zero-token local pre-check every heartbeatIntervalMS
@@ -124,7 +114,6 @@ func (o *Orchestration) maybeRunHeartbeat(ctx context.Context, now int64) {
 	o.enqueueChannelTurn(targetChannel, ag, channelTurnItem{
 		channelID:      targetChannel,
 		targetAgent:    ag,
-		isDefault:      true,
 		proactiveKey:   fmt.Sprintf("heartbeat:%d", now),
 		proactiveText:  prompt,
 		proactiveTitle: "Heartbeat",

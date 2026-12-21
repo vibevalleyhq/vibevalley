@@ -57,20 +57,20 @@ func (a *Service) defaultChannelRuntime() string {
 	return "antigravity"
 }
 
-// ResolveChannelAgent resolves an agent profile ID, code, name, or built-in "orchestrator" token
-// to an enabled Agent profile ready to serve a collaboration channel.
+// ResolveChannelAgent resolves an enabled agent profile ID, code, or display name
+// to an Agent profile ready to participate in a collaboration channel.
 func (a *Service) ResolveChannelAgent(ctx context.Context, raw string) (protocol.Agent, bool) {
 	token := strings.TrimSpace(raw)
 	token = strings.TrimPrefix(token, "@")
 	token = strings.TrimPrefix(token, "agent:")
 	token = strings.TrimSpace(token)
-	if token == "" {
+	if token == "" || strings.EqualFold(token, "orchestrator") {
 		return protocol.Agent{}, false
 	}
 
 	all := a.List(ctx)
 	for _, ag := range all {
-		if !ag.Enabled {
+		if !ag.Enabled || strings.EqualFold(ag.Id, "orchestrator") {
 			continue
 		}
 		if strings.EqualFold(ag.Id, token) ||
@@ -79,19 +79,27 @@ func (a *Service) ResolveChannelAgent(ctx context.Context, raw string) (protocol
 			return ag, true
 		}
 	}
+	return protocol.Agent{}, false
+}
 
-	if strings.EqualFold(token, "orchestrator") {
-		return protocol.Agent{
-			Id:      "orchestrator",
-			Code:    "orchestrator",
-			Name:    "Orchestrator",
-			Role:    protocol.AgentRoleOrchestrator,
-			Mode:    protocol.AgentExecutionModeManaged,
-			Enabled: true,
-			Runtime: a.defaultChannelRuntime(),
-		}, true
+// FirstEnabledAgent returns the first enabled real agent profile configured in the workspace.
+func (a *Service) FirstEnabledAgent(ctx context.Context) (protocol.Agent, bool) {
+	for _, ag := range a.List(ctx) {
+		if ag.Enabled && !strings.EqualFold(ag.Id, "orchestrator") {
+			return ag, true
+		}
 	}
 	return protocol.Agent{}, false
+}
+
+// ExtractExplicitAgentMention checks if text explicitly @mentions an enabled Agent profile
+// (or @agent:<id>), returning the first matched agent.
+func (a *Service) ExtractExplicitAgentMention(ctx context.Context, text string) (protocol.Agent, bool) {
+	all := a.ExtractExplicitAgentMentions(ctx, text)
+	if len(all) == 0 {
+		return protocol.Agent{}, false
+	}
+	return all[0], true
 }
 
 // ExtractExplicitAgentMentions returns all distinct enabled Agent profiles explicitly
@@ -130,8 +138,73 @@ func (a *Service) ExtractExplicitAgentMentions(ctx context.Context, text string)
 	return out
 }
 
-// EnsureChannelResidentSession reuses an existing resident session if still open and matching,
-// or creates a persistent channel-bound session for multi-turn conversation and codebase research.
+// FindChannelSession looks up the latest open SessionControllerChannel session for (channelID, agentID)
+// matching the current repository and target machine in SQLite.
+func (a *Service) FindChannelSession(ctx context.Context, channelID, agentID, repoName, machineID string) string {
+	chID := strings.TrimSpace(channelID)
+	agID := strings.TrimSpace(agentID)
+	if chID == "" || agID == "" || a.sessionRepo == nil {
+		return ""
+	}
+	wantRepo := strings.TrimSpace(repoName)
+	wantMachine := strings.TrimSpace(machineID)
+	if wantMachine == "" {
+		wantMachine = protocol.LocalMachineId
+	}
+	sessions, err := a.sessionRepo.ListByOwner(ctx, "channel", chID)
+	if err != nil {
+		return ""
+	}
+	for _, s := range sessions {
+		if s.Controller != protocol.SessionControllerChannel || s.Phase.Tag == protocol.PhaseKindClosed {
+			continue
+		}
+		if s.Profile == nil || !strings.EqualFold(strings.TrimSpace(*s.Profile), agID) {
+			continue
+		}
+		gotMachine := protocol.LocalMachineId
+		if s.Machine != nil && strings.TrimSpace(*s.Machine) != "" {
+			gotMachine = strings.TrimSpace(*s.Machine)
+		}
+		if gotMachine != wantMachine {
+			continue
+		}
+		gotRepo := ""
+		if s.Policy.Repo != nil {
+			gotRepo = strings.TrimSpace(*s.Policy.Repo)
+		}
+		if gotRepo != wantRepo {
+			continue
+		}
+		return s.Id
+	}
+	return ""
+}
+
+// ResetChannelSessionsForChannel closes all open channel-owned sessions for channelID (optionally filtered to agentID).
+func (a *Service) ResetChannelSessionsForChannel(ctx context.Context, channelID, agentID string) {
+	chID := strings.TrimSpace(channelID)
+	if chID == "" || a.sessionRepo == nil {
+		return
+	}
+	wantAgent := strings.TrimSpace(agentID)
+	sessions, err := a.sessionRepo.ListByOwner(ctx, "channel", chID)
+	if err != nil {
+		return
+	}
+	for _, s := range sessions {
+		if s.Controller != protocol.SessionControllerChannel || s.Phase.Tag == protocol.PhaseKindClosed {
+			continue
+		}
+		if wantAgent != "" && (s.Profile == nil || !strings.EqualFold(strings.TrimSpace(*s.Profile), wantAgent)) {
+			continue
+		}
+		_ = a.ResetChannelSession(ctx, s.Id)
+	}
+}
+
+// EnsureChannelResidentSession reuses an existing open channel session for (ChannelID, Agent.Id)
+// from SQLite, or creates a persistent channel-owned session for multi-turn conversation.
 func (a *Service) EnsureChannelResidentSession(ctx context.Context, spec ChannelResidentSessionSpec) (string, *protocol.ApiError) {
 	rt := NormalizeRuntimeAlias(spec.Agent.Runtime)
 	if rt == "" {
@@ -149,16 +222,25 @@ func (a *Service) EnsureChannelResidentSession(ctx context.Context, spec Channel
 		machineID = protocol.LocalMachineId
 	}
 
-	if existingID := strings.TrimSpace(spec.ExistingSessionID); existingID != "" {
+	existingID := strings.TrimSpace(spec.ExistingSessionID)
+	if existingID == "" {
+		existingID = a.FindChannelSession(ctx, spec.ChannelID, spec.Agent.Id, spec.RepoName, machineID)
+	}
+	if existingID != "" {
 		if existing, err := a.sessionRepo.Get(ctx, existingID); err == nil && existing != nil {
-			sameAgent := existing.Profile != nil && *existing.Profile == spec.Agent.Id
+			sameAgent := existing.Profile != nil && strings.EqualFold(*existing.Profile, spec.Agent.Id)
 			existingMachine := protocol.LocalMachineId
 			if existing.Machine != nil && strings.TrimSpace(*existing.Machine) != "" {
 				existingMachine = strings.TrimSpace(*existing.Machine)
 			}
 			sameMachine := existingMachine == machineID
+			existingRepo := ""
+			if existing.Policy.Repo != nil {
+				existingRepo = strings.TrimSpace(*existing.Policy.Repo)
+			}
+			sameRepo := existingRepo == strings.TrimSpace(spec.RepoName)
 			notClosed := existing.Phase.Tag != protocol.PhaseKindClosed
-			if sameAgent && sameMachine && notClosed {
+			if sameAgent && sameMachine && sameRepo && notClosed {
 				changed := false
 				if cwd != "" && (existing.Cwd == nil || *existing.Cwd != cwd) {
 					cCopy := cwd
@@ -447,15 +529,23 @@ func (a *Service) StopChannelSession(ctx context.Context, sessionID string) erro
 }
 
 // ResetChannelSession closes and disposes the live OAR process for sessionID.
+// ResetChannelSession closes a channel session in SQLite and disposes any live OAR process.
 func (a *Service) ResetChannelSession(ctx context.Context, sessionID string) error {
-	if strings.TrimSpace(sessionID) == "" {
+	sid := strings.TrimSpace(sessionID)
+	if sid == "" {
 		return nil
+	}
+	if a.sessionRepo != nil {
+		if s, err := a.sessionRepo.Get(ctx, sid); err == nil && s != nil && s.Phase.Tag != protocol.PhaseKindClosed {
+			s.Phase = protocol.NewPhaseClosed(a.nowMS(), protocol.SessionCloseDismissed)
+			_ = a.sessionRepo.Put(ctx, s, false)
+		}
 	}
 	rt := a.runtimePort()
-	if rt == nil {
+	if rt == nil || rt.IsFake() {
 		return nil
 	}
-	return rt.CloseSession(ctx, sessionID)
+	return rt.CloseSession(ctx, sid)
 }
 
 // ChannelSessionPermissionMode returns the persisted or default permission mode for sessionID.

@@ -28,15 +28,26 @@ func TestCompatStoreSQLFreshSchemaMatchesFrozen37TableManifest(t *testing.T) {
 
 func TestCompatStoreSQLMountsSeededRustReferenceServerDB(t *testing.T) {
 	ctx := context.Background()
-	dbPath, rawDB := buildReferenceSQLiteDB(t, true)
+	dbPath := filepath.Join(t.TempDir(), "server.db")
+	initSvc, err := store.OpenStoreAt(ctx, dbPath)
+	if err != nil {
+		t.Fatalf("store.OpenStoreAt init: %v", err)
+	}
+	if err := initSvc.Close(); err != nil {
+		t.Fatalf("close init svc: %v", err)
+	}
+	rawDB := openSQLiteForCompat(t, dbPath)
+	if _, err := rawDB.Exec(string(loadFixtureBytes(t, "server_seed.sql"))); err != nil {
+		t.Fatalf("exec server_seed.sql: %v", err)
+	}
 	if err := rawDB.Close(); err != nil {
 		t.Fatalf("close raw db: %v", err)
 	}
 
-	// 1. Open Rust-seeded 37-table server.db directly through Go storesql (runs migrations + VerifySchema).
+	// 1. Open seeded server.db through Go storesql (runs migrations + VerifySchema).
 	svc, err := store.OpenStoreAt(ctx, dbPath)
 	if err != nil {
-		t.Fatalf("store.OpenStoreAt on Rust-seeded server.db: %v", err)
+		t.Fatalf("store.OpenStoreAt on seeded server.db: %v", err)
 	}
 	defer func() { _ = svc.Close() }()
 

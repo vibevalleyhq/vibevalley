@@ -24,8 +24,10 @@ func dispatchCollabCommand(ctx context.Context, client *Client, cmdPath string, 
 		if r := strings.TrimSpace(root.Channel.Create.Repo); r != "" {
 			req.Repo = &r
 		}
-		if a := strings.TrimSpace(root.Channel.Create.Agent); a != "" {
-			req.Orchestrator = &a
+		for _, m := range root.Channel.Create.Members {
+			if t := strings.TrimSpace(m); t != "" {
+				req.Members = append(req.Members, t)
+			}
 		}
 		return mutateRawPrint(ctx, client, "channel create", "channel.create", "", req), true
 	case "channel update":
@@ -42,13 +44,26 @@ func dispatchCollabCommand(ctx context.Context, client *Client, cmdPath string, 
 		} else if r := strings.TrimSpace(root.Channel.Update.Repo); r != "" {
 			req.Repo = &r
 		}
-		if root.Channel.Update.ClearAgent {
-			empty := ""
-			req.Orchestrator = &empty
-		} else if a := strings.TrimSpace(root.Channel.Update.Agent); a != "" {
-			req.Orchestrator = &a
+		if len(root.Channel.Update.Members) > 0 {
+			mems := make([]string, 0, len(root.Channel.Update.Members))
+			for _, m := range root.Channel.Update.Members {
+				if t := strings.TrimSpace(m); t != "" {
+					mems = append(mems, t)
+				}
+			}
+			req.Members = &mems
 		}
 		return mutateRawPrint(ctx, client, "channel update", "channel.update", "", req), true
+	case "channel member add":
+		return mutateRawPrint(ctx, client, "channel member add", "channel.member.add", "", protocol.ChannelMemberRequest{
+			Id:          root.Channel.Member.Add.ChannelID,
+			Participant: root.Channel.Member.Add.Participant,
+		}), true
+	case "channel member remove":
+		return mutateRawPrint(ctx, client, "channel member remove", "channel.member.remove", "", protocol.ChannelMemberRequest{
+			Id:          root.Channel.Member.Remove.ChannelID,
+			Participant: root.Channel.Member.Remove.Participant,
+		}), true
 	case "channel delete":
 		return mutateRawPrint(ctx, client, "channel delete", "channel.delete", "", struct {
 			ID string `json:"id"`

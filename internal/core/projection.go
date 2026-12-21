@@ -140,6 +140,7 @@ func ProjectSessionView(s protocol.Session) protocol.SessionView {
 		Phase:           pv,
 		PhaseText:       string(pv.Tag),
 		FreeUser:        s.Controller == protocol.SessionControllerUser,
+		Archived:        s.Archived,
 	}
 	if pid, ok := s.ProjectId(); ok {
 		v.ProjectId = &pid

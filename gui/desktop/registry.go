@@ -460,9 +460,8 @@ func (w *Workbench) openIslandTarget(s *Shell, target island.IslandClickTarget) 
 			if collab := s.Store.Collab.Peek(); collab.Chat != nil {
 				for _, ch := range collab.Chat.Channels {
 					peerMatch := ch.Peer != nil && (*ch.Peer == agentID || *ch.Peer == "agent:"+agentID)
-					orchMatch := ch.Orchestrator != nil && *ch.Orchestrator == agentID
-					idMatch := strings.HasSuffix(ch.Id, ":"+agentID) || ch.Id == "direct:"+agentID
-					if ch.Type == protocol.ChannelTypeDirect && (peerMatch || orchMatch || idMatch) {
+					idMatch := strings.HasSuffix(ch.Id, ":"+agentID) || ch.Id == "direct:"+agentID || ch.Id == "dm_"+agentID
+					if ch.Type == protocol.ChannelTypeDirect && (peerMatch || idMatch) {
 						directCh = ch.Id
 						break
 					}

@@ -18,7 +18,6 @@ import (
 
 	"vibevalley.dev/vibevalley/internal/protocol"
 	sqlitedb "vibevalley.dev/vibevalley/internal/store/sqlite"
-	"vibevalley.dev/vibevalley/pkg/agent/durable"
 	"vibevalley.dev/vibevalley/pkg/core"
 	"vibevalley.dev/vibevalley/pkg/db"
 )
@@ -110,16 +109,9 @@ func backupSQLiteBeforeMigration(ctx context.Context, pool *db.SqlPool, dbPath s
 	if err != nil || !hasTables {
 		return "", err
 	}
-	srvPending, err := HasPendingServerMigrations(ctx, pool)
-	if err != nil {
+	pending, err := HasPendingMigrations(ctx, pool)
+	if err != nil || !pending {
 		return "", err
-	}
-	durPending, err := HasPendingDurableMigrations(ctx, pool)
-	if err != nil {
-		return "", err
-	}
-	if !srvPending && !durPending {
-		return "", nil
 	}
 
 	home := filepath.Dir(dbPath)
@@ -142,13 +134,28 @@ func backupSQLiteBeforeMigration(ctx context.Context, pool *db.SqlPool, dbPath s
 }
 
 func runMigrationsAndVerify(ctx context.Context, pool *db.SqlPool, dbPath string) error {
+	if err := checkUnknownMigrations(ctx, pool, dbPath); err != nil {
+		if rep := SchemaMismatch(err); rep != nil {
+			slog.Error("database migration check failed",
+				slog.String("backend", pool.Backend().String()),
+				slog.String("detail", rep.FormatDetail()),
+			)
+		}
+		return err
+	}
 	if pool.Backend() == db.BackendSQLite && dbPath != "" {
 		if _, err := backupSQLiteBeforeMigration(ctx, pool, dbPath); err != nil {
 			return err
 		}
 	}
 
-	if _, err := MigrationUp(ctx, pool); err != nil {
+	if _, err := MigrationUp(ctx, pool, dbPath); err != nil {
+		if rep := SchemaMismatch(err); rep != nil {
+			slog.Error("database migration check failed",
+				slog.String("backend", pool.Backend().String()),
+				slog.String("detail", rep.FormatDetail()),
+			)
+		}
 		return err
 	}
 	if err := VerifySchema(ctx, pool, dbPath); err != nil {
@@ -194,15 +201,10 @@ func isGoTestBinary() bool {
 
 func testTemplateCachePath() string {
 	h := sha256.New()
-	_, _ = h.Write([]byte("vv-store-tpl-v1\n"))
-	for _, m := range sqlitedb.ServerMigrations() {
+	_, _ = h.Write([]byte("vv-store-tpl-v2\n"))
+	for _, m := range sqlitedb.Migrations() {
 		_, _ = h.Write([]byte(m.Version))
-		_, _ = h.Write([]byte(m.Filename))
 		_, _ = h.Write([]byte(m.SQL))
-	}
-	for _, m := range durable.Migrations() {
-		_, _ = h.Write([]byte(m.Version))
-		_, _ = h.Write([]byte(m.SQLiteSQL))
 	}
 	_, _ = h.Write([]byte(sqlitedb.CanonicalSchemaSQL))
 	sum := h.Sum(nil)

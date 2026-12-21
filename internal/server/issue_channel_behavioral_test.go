@@ -620,22 +620,17 @@ func TestIssueBodyNoteOwnerRelationsDoneListAndChannelResidentPreserved(t *testi
 		t.Fatalf("expected issue.list(status=done) to return closed done issue, got %+v", doneList)
 	}
 
-	// 3. channel.update editing description only must NOT wipe resident_session_id.
-	orch := "orchestrator"
-	chID, cErr := env.channel.Create(env.ctx, protocol.ChannelRequest{Name: "ops-room", Orchestrator: &orch})
+	// 3. channel.update editing description only must NOT wipe active channel members.
+	chID, cErr := env.channel.Create(env.ctx, protocol.ChannelRequest{Name: "ops-room", Members: []string{"coder-1"}})
 	if cErr != nil {
 		t.Fatalf("channel create: %v", cErr)
-	}
-	sessID := "sess_resident_keep_1"
-	if err := env.channel.SetResidentSession(env.ctx, chID, &sessID); err != nil {
-		t.Fatalf("SetResidentSession: %v", err)
 	}
 	newChDesc := "Updated room description"
 	if uErr := env.channel.Update(env.ctx, protocol.ChannelUpdateInput{Id: chID, Description: &newChDesc}); uErr != nil {
 		t.Fatalf("channel.Update description: %v", uErr)
 	}
-	row, rErr := env.channel.GetChannelRow(env.ctx, chID)
-	if rErr != nil || row == nil || row.ResidentSessionID == nil || *row.ResidentSessionID != sessID {
-		t.Fatalf("expected resident_session_id %q preserved on description edit, got %+v err=%v", sessID, row, rErr)
+	members := env.channel.ActiveAgentMemberIDs(env.ctx, chID)
+	if len(members) != 1 || members[0] != "coder-1" {
+		t.Fatalf("expected agent member coder-1 preserved on description edit, got %v", members)
 	}
 }

@@ -112,13 +112,35 @@ func (r *Router) registerEndpoints() {
 	// ── Agent / Skill / Runtime / Memory / Machine ───────────────────────────
 	BindOut(r, protocol.OpAgentList, infallible(r.d.agent.List))
 	Bind(r, protocol.OpAgentValidate, infallibleIn(r.d.agent.Validate))
-	Bind(r, protocol.OpAgentCreate, r.d.agent.Create)
-	Bind(r, protocol.OpAgentUpdate, r.d.agent.Update)
+	Bind(r, protocol.OpAgentCreate, func(ctx context.Context, req protocol.Agent) (protocol.Agent, *protocol.ApiError) {
+		ag, err := r.d.agent.Create(ctx, req)
+		if err == nil && ag.Enabled && r.d.channel != nil {
+			r.d.channel.SeedDefaultChannelAgents(ctx, []protocol.Agent{ag})
+		}
+		return ag, err
+	})
+	Bind(r, protocol.OpAgentUpdate, func(ctx context.Context, req protocol.Agent) (protocol.Agent, *protocol.ApiError) {
+		ag, err := r.d.agent.Update(ctx, req)
+		if err == nil && ag.Enabled && r.d.channel != nil {
+			r.d.channel.SeedDefaultChannelAgents(ctx, []protocol.Agent{ag})
+		}
+		return ag, err
+	})
 	BindVoid(r, protocol.OpAgentDelete, func(ctx context.Context, req protocol.AgentDeleteInput) *protocol.ApiError {
-		return r.d.agent.Delete(ctx, req.Id)
+		err := r.d.agent.Delete(ctx, req.Id)
+		if err == nil && r.d.channel != nil {
+			r.d.channel.RemoveDeletedAgent(ctx, req.Id)
+		}
+		return err
 	})
 	BindOut(r, protocol.OpAgentTemplateList, infallible(r.d.agent.TemplateList))
-	Bind(r, protocol.OpAgentTemplateInstall, r.d.agent.TemplateInstall)
+	Bind(r, protocol.OpAgentTemplateInstall, func(ctx context.Context, req protocol.AgentTemplateInstallInput) (protocol.Agent, *protocol.ApiError) {
+		ag, err := r.d.agent.TemplateInstall(ctx, req)
+		if err == nil && ag.Enabled && r.d.channel != nil {
+			r.d.channel.SeedDefaultChannelAgents(ctx, []protocol.Agent{ag})
+		}
+		return ag, err
+	})
 	BindOut(r, protocol.OpSkillList, infallible(r.d.agent.SkillList))
 	Bind(r, protocol.OpSkillCreate, r.d.agent.SkillCreate)
 	Bind(r, protocol.OpSkillUpdate, r.d.agent.SkillUpdate)
@@ -194,6 +216,7 @@ func (r *Router) registerEndpoints() {
 	BindVoid(r, protocol.OpSessionCloseWorkspace, func(ctx context.Context, req protocol.SessionCloseWorkspaceInput) *protocol.ApiError {
 		return r.d.agent.SessionCloseWorkspace(ctx, req.Id)
 	})
+	BindVoid(r, protocol.OpSessionArchiveSet, r.d.agent.SessionArchiveSet)
 	Bind(r, protocol.OpSessionSend, func(ctx context.Context, req protocol.SessionSendInput) (protocol.Session, *protocol.ApiError) {
 		if err := r.d.agent.SessionSend(ctx, req); err != nil {
 			return protocol.Session{}, err

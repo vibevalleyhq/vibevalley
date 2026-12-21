@@ -122,6 +122,7 @@ func sessionRowToProtocol(r sqlitegen.Session, subagents *protocol.SessionSubage
 		Cwd: optStringPtr(r.Cwd), Policy: policy, Bindings: bindings, HiredAt: r.HiredAt,
 		Runs: r.Runs, LastRun: lastRun, Spent: spent, Subagents: subagents,
 		ToolConnections: toolConns, Machine: optStringPtr(r.Machine), Phase: phase,
+		Archived: optInt64Ptr(r.ArchivedAt),
 	}, nil
 }
 
@@ -232,6 +233,7 @@ func putSessionImpl(ctx context.Context, exec db.Executor, s *protocol.Session, 
 		LastRun: lastRunJSON, Spent: spentJSON, ToolConnections: toolConnsJSON,
 		Machine: nullString(s.Machine), Phase: phaseJSON, Departed: departed,
 		Mode: nullString(modeStr), OwnerType: nullString(ownerType), OwnerID: nullString(ownerID),
+		ArchivedAt: nullInt64(s.Archived),
 	}
 	if s.Subject != nil {
 		err = sqliteQ(exec).SessionUpsertWithOwner(ctx, sqlitegen.SessionUpsertWithOwnerParams(p))
@@ -304,6 +306,19 @@ func (s *SessionRepo) PutInTx(ctx context.Context, tx *db.Tx, sess *protocol.Ses
 	return nil
 }
 
+// SetArchived marks or clears the archived_at timestamp on a session and dirties SessionsSlice.
+func (s *SessionRepo) SetArchived(ctx context.Context, sessionID string, archivedAt *int64) error {
+	return s.db.WriteTx(ctx, protocol.SliceMaskSessions, nil, func(tx *db.Tx) error {
+		if err := sqliteQ(tx).SessionSetArchived(ctx, sqlitegen.SessionSetArchivedParams{
+			ArchivedAt: nullInt64(archivedAt),
+			ID:         sessionID,
+		}); err != nil {
+			return wrapErr("session.set_archived", err)
+		}
+		return nil
+	})
+}
+
 func (s *SessionRepo) OwnerOf(ctx context.Context, sessionID string) (*SessionOwnerRef, error) {
 	r, err := sqliteQ(s.db.reader()).SessionGetOwner(ctx, sessionID)
 	if db.IsNotFound(err) {
@@ -331,6 +346,18 @@ func (s *SessionRepo) IDsForIssueOwners(ctx context.Context, issueIDs []string) 
 		part, err := q.SessionIDsForIssueOwners(ctx, nullIDs)
 		return part, wrapErr("session.ids_for_issue_owners", err)
 	})
+}
+
+func (s *SessionRepo) ListByOwner(ctx context.Context, ownerType, ownerID string) ([]protocol.Session, error) {
+	exec := s.db.reader()
+	raw, err := sqliteQ(exec).SessionListByOwner(ctx, sqlitegen.SessionListByOwnerParams{
+		OwnerType: sql.NullString{String: ownerType, Valid: true},
+		OwnerID:   sql.NullString{String: ownerID, Valid: true},
+	})
+	if err != nil {
+		return nil, wrapErr("session.list_by_owner", err)
+	}
+	return hydrateSessionRowsCached(ctx, exec, raw, s.subagentCache)
 }
 
 func decodeSessionConfig(title, model, effort, permStr sql.NullString, questions sql.NullBool) (SessionConfig, error) {

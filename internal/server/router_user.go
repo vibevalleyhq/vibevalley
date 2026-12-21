@@ -192,9 +192,14 @@ func (r *Router) mediaSourceFromCaller(ctx context.Context, caller gateway.Calle
 		}
 		agent := protocol.DefaultOrchestrator
 		if r.d.channel != nil {
-			if row, err := r.d.channel.GetChannelRow(ctx, ch); err == nil && row != nil && row.Orchestrator != nil {
-				if bound := strings.TrimSpace(*row.Orchestrator); bound != "" {
-					agent = bound
+			for _, id := range r.d.channel.ActiveAgentMemberIDs(ctx, ch) {
+				if r.d.agent == nil {
+					agent = id
+					break
+				}
+				if ag, ok := r.d.agent.ResolveChannelAgent(ctx, id); ok {
+					agent = ag.Id
+					break
 				}
 			}
 		}

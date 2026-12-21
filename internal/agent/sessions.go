@@ -214,6 +214,33 @@ func (a *Service) SessionCloseWorkspace(ctx context.Context, id string) *protoco
 	return nil
 }
 
+// SessionArchiveSet archives (on=true) or restores (on=false) a conversation session without deleting its history.
+func (a *Service) SessionArchiveSet(ctx context.Context, req protocol.OnSet) *protocol.ApiError {
+	id := strings.TrimSpace(req.Id)
+	if id == "" {
+		return protocol.NewApiError(protocol.BizCodeInvalidInput, "session id required")
+	}
+	s, err := a.sessionRepo.Get(ctx, id)
+	if err != nil {
+		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
+	}
+	if s == nil {
+		return protocol.NewApiError(protocol.BizCodeSessionNotFound, "session not found")
+	}
+	var archivedAt *int64
+	if req.On {
+		if rt := a.runtimePort(); rt != nil && !rt.IsFake() {
+			_ = rt.CloseSession(ctx, id)
+		}
+		now := a.nowMS()
+		archivedAt = &now
+	}
+	if err := a.sessionRepo.SetArchived(ctx, id, archivedAt); err != nil {
+		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
+	}
+	return nil
+}
+
 // SessionSend appends a user message event and dispatches a turn through the configured RuntimePort.
 func (a *Service) SessionSend(ctx context.Context, req protocol.SessionSendInput) *protocol.ApiError {
 	hasAttachments := req.Attachments != nil && len(*req.Attachments) > 0
@@ -246,6 +273,7 @@ func (a *Service) SessionSend(ctx context.Context, req protocol.SessionSendInput
 			}
 		}
 		s.Runs++
+		s.Archived = nil
 		s.Phase = protocol.NewPhaseWorking(now, protocol.SessionActionThinking, "working")
 		return batch, nil
 	})

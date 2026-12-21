@@ -410,6 +410,34 @@ func TestGovernanceClassifierPoliciesAndModes(t *testing.T) {
 	if acceptEdits.BuiltinDefault != PolicyAuto || acceptEdits.Overrides["edit"] != PolicyAlwaysAllow {
 		t.Fatalf("unexpected accept_edits perms: %+v", acceptEdits)
 	}
+
+	// Vivian gateway, search, todo, and readonly shell tools auto-allow; destructive & OS control still ask.
+	for _, tc := range []struct {
+		tool string
+		args string
+		want Verdict
+	}{
+		{"vv_list_tools", `{}`, VerdictAllow},
+		{"web_search", `{"query":"golang"}`, VerdictAllow},
+		{"deep_search", `{"query":"architecture"}`, VerdictAllow},
+		{"todo_write", `{"items":[]}`, VerdictAllow},
+		{"vv_call_tool", `{"namespace":"issue","tool":"issue_list","args":{}}`, VerdictAllow},
+		{"vv_call_tool", `{"namespace":"channel","tool":"channel_send","args":{"text":"ok"}}`, VerdictAllow},
+		{"vv_call_tool", `{"namespace":"computer","tool":"computer_screenshot","args":{}}`, VerdictAllow},
+		{"vv_call_tool", `{"namespace":"issue","tool":"issue_delete","args":{"id":"ISS-1"}}`, VerdictAsk},
+		{"vv_call_tool", `{"namespace":"note","tool":"note_delete","args":{"id":"N-1"}}`, VerdictAsk},
+		{"vv_call_tool", `{"namespace":"computer","tool":"computer_click","args":{"x":10,"y":20}}`, VerdictAsk},
+		{"bash", `{"command":"git status"}`, VerdictAllow},
+		{"bash", `{"command":"go test ./pkg/agent/..."}`, VerdictAllow},
+		{"bash", `{"command":"git push origin main"}`, VerdictAsk},
+		{"bash", `{"command":"ls && rm foo"}`, VerdictAsk},
+		{"bash", `{"command":"find . -delete"}`, VerdictAsk},
+	} {
+		got := Evaluate(perms, DefaultClassifier{}, nil, tc.tool, json.RawMessage(tc.args), false)
+		if got.Verdict != tc.want {
+			t.Fatalf("Evaluate(%s, %s) = %s (%s), want %s", tc.tool, tc.args, got.Verdict, got.Reason, tc.want)
+		}
+	}
 }
 
 func TestGovernanceExtensionParkResolveAndHardDeny(t *testing.T) {

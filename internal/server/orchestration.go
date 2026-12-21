@@ -75,7 +75,13 @@ func newOrchestration(store *serverEnv, svcs *serverServices) *Orchestration {
 // and launches background maintenance tasks once all L3 services are constructed.
 func (o *Orchestration) Start(tickCrons bool) {
 	// Cross-domain workflow wiring:
-	// 1. Bidirectional channel <-> connector bridge + channel resident agent routing.
+	// 1. Bidirectional channel <-> connector bridge + channel teammate routing.
+	if o.channel != nil && o.agent != nil {
+		o.channel.SeedDefaultChannelAgents(context.Background(), o.agent.List(context.Background()))
+		o.channel.SetOnChannelEnvChanged(func(envCtx context.Context, chID string) {
+			o.agent.ResetChannelSessionsForChannel(envCtx, chID, "")
+		})
+	}
 	o.connector.SetHost(o)
 	o.channel.SetOnNewMessage(func(msgCtx context.Context, msg protocol.ChatMessage) {
 		o.connector.OfferChannelMessage(msgCtx, msg, o.channel.DefaultChannelID(msgCtx))
@@ -176,10 +182,12 @@ func (o *Orchestration) SetIssueBodyNote(ctx context.Context, issueID, noteID st
 
 func (o *Orchestration) ResolveChannelAgent(ctx context.Context, channelID string) string {
 	if o.channel != nil {
-		row, err := o.channel.GetChannelRow(ctx, channelID)
-		if err == nil && row != nil && row.Orchestrator != nil {
-			if ag := strings.TrimSpace(*row.Orchestrator); ag != "" {
-				return ag
+		for _, id := range o.channel.ActiveAgentMemberIDs(ctx, channelID) {
+			if o.agent == nil {
+				return id
+			}
+			if ag, ok := o.agent.ResolveChannelAgent(ctx, id); ok {
+				return ag.Id
 			}
 		}
 	}

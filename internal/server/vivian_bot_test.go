@@ -31,11 +31,23 @@ func TestVivianBot_CronSelfScheduleExecuteAndMemoryGateway(t *testing.T) {
 	}
 	defer func() { _ = app.Close(ctx) }()
 
+	vivianBot := callServerTyped[protocol.Agent](t, app, protocol.OpAgentCreate.ID(), protocol.Agent{
+		Id:          "vivian",
+		Code:        "vivian",
+		Name:        "Vivian",
+		Role:        protocol.AgentRoleWorker,
+		Mode:        protocol.AgentExecutionModeManaged,
+		PersonaMode: protocol.PersonaModeAppend,
+		Look:        protocol.Look{Build: protocol.BuildBiped, Head: protocol.HeadRounded},
+		Enabled:     true,
+		Runtime:     "vivian",
+	})
+
 	mcp := app.Ports().MCP.(*McpService)
 	hdrs := map[string]string{
 		HeaderMCPCaller:    "orchestrator",
 		HeaderMCPSessionID: "vivian-bot-sess-1",
-		HeaderMCPAgentID:   "orchestrator",
+		HeaderMCPAgentID:   vivianBot.Id,
 	}
 
 	// 1. Progressive disclosure: inspect cron_create, cron_list, memory_save, memory_list.
@@ -83,10 +95,10 @@ func TestVivianBot_CronSelfScheduleExecuteAndMemoryGateway(t *testing.T) {
 		t.Fatalf("expected one-off cron disabled with LastRun set, got %+v", crons)
 	}
 
-	// 4. Multi-@mention extraction preserves order and deduplicates.
-	mentions := mcp.agents.ExtractExplicitAgentMentions(ctx, "Hey @orchestrator and @agent:orchestrator please check")
-	if len(mentions) != 1 || mentions[0].Id != "orchestrator" {
-		t.Fatalf("expected 1 deduplicated mention of orchestrator, got %+v", mentions)
+	// 4. Multi-@mention extraction preserves order, deduplicates real profiles, and ignores ghost @orchestrator.
+	mentions := mcp.agents.ExtractExplicitAgentMentions(ctx, "Hey @orchestrator @vivian and @agent:vivian please check")
+	if len(mentions) != 1 || mentions[0].Id != vivianBot.Id {
+		t.Fatalf("expected 1 deduplicated mention of %s (ignoring ghost orchestrator), got %+v", vivianBot.Id, mentions)
 	}
 
 	// 5. Heartbeat pre-check alerts once for an issue with questions, then deduplicates.

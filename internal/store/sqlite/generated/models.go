@@ -55,13 +55,6 @@ type Channel struct {
 	Notify      string
 }
 
-type ChannelAgentBinding struct {
-	ChannelID         string
-	AgentID           string
-	ResidentSessionID sql.NullString
-	UpdatedAt         int64
-}
-
 type ChannelMention struct {
 	MessageID string
 	TargetID  string
@@ -184,6 +177,85 @@ type DomainKv struct {
 	Key       string
 	ValueJson string
 	UpdatedAt int64
+}
+
+type DurableConversation struct {
+	ID               string
+	OwnerTaskID      string
+	ParentID         string
+	ForkEntrySeq     int64
+	HeadSeq          int64
+	NextSeq          int64
+	ProviderAffinity string
+	MetadataJson     string
+	CreatedAtMs      int64
+	UpdatedAtMs      int64
+}
+
+type DurableDocument struct {
+	ScopeKind   string
+	ScopeID     string
+	DocKind     string
+	Rev         int64
+	StateJson   string
+	UpdatedAtMs int64
+}
+
+type DurableEntry struct {
+	ConversationID string
+	Seq            int64
+	Kind           string
+	PayloadJson    string
+	CreatedAtMs    int64
+}
+
+type DurableSignal struct {
+	ID           string
+	InsertSeq    int64
+	TaskID       string
+	SignalName   string
+	SignalKey    string
+	PayloadJson  string
+	Consumed     bool
+	ConsumedAtMs int64
+	CreatedAtMs  int64
+}
+
+type DurableSubmission struct {
+	ID             string
+	ConversationID string
+	RequestID      string
+	Kind           string
+	Status         string
+	PayloadJson    string
+	NotifyTaskID   string
+	ResultJson     string
+	CreatedAtMs    int64
+	UpdatedAtMs    int64
+}
+
+type DurableTask struct {
+	ID              string
+	ConversationID  string
+	OwnerTaskID     string
+	DedupKey        string
+	Kind            string
+	IsModelTask     bool
+	Status          string
+	TerminalReason  string
+	RestartCount    int64
+	RestartLimit    int64
+	PhaseName       string
+	CheckpointJson  string
+	WakeUntilMs     int64
+	WaitMode        string
+	WaitTaskIdsJson string
+	WaitSignalName  string
+	MemoJson        string
+	ResultJson      string
+	ErrorText       string
+	CreatedAtMs     int64
+	UpdatedAtMs     int64
 }
 
 type EntityLink struct {
@@ -491,6 +563,7 @@ type Session struct {
 	UserQuestions   sql.NullBool
 	PermissionMode  sql.NullString
 	CrewState       sql.NullString
+	ArchivedAt      sql.NullInt64
 }
 
 type SessionEvent struct {

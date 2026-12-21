@@ -15,6 +15,8 @@ func TestChannelResidentAgentAndRepoBindingPopover(t *testing.T) {
 	pg, sh, stub := newSeededChannelsHarness(t)
 
 	var updates []protocol.ChannelUpdateInput
+	var memberAdds []protocol.ChannelMemberRequest
+	var memberRemoves []protocol.ChannelMemberRequest
 	stub.callFn = func(op string, payload json.RawMessage) (bridge.CallReply, error) {
 		switch op {
 		case protocol.OpAgentList.Op():
@@ -43,6 +45,20 @@ func TestChannelResidentAgentAndRepoBindingPopover(t *testing.T) {
 			}
 			updates = append(updates, in)
 			return bridge.CallReply{}, nil
+		case protocol.OpChannelMemberAdd.Op():
+			var in protocol.ChannelMemberRequest
+			if err := json.Unmarshal(payload, &in); err != nil {
+				t.Fatalf("unmarshal ChannelMemberRequest(add): %v", err)
+			}
+			memberAdds = append(memberAdds, in)
+			return bridge.CallReply{}, nil
+		case protocol.OpChannelMemberRemove.Op():
+			var in protocol.ChannelMemberRequest
+			if err := json.Unmarshal(payload, &in); err != nil {
+				t.Fatalf("unmarshal ChannelMemberRequest(remove): %v", err)
+			}
+			memberRemoves = append(memberRemoves, in)
+			return bridge.CallReply{}, nil
 		default:
 			return bridge.CallReply{}, nil
 		}
@@ -56,14 +72,14 @@ func TestChannelResidentAgentAndRepoBindingPopover(t *testing.T) {
 		return len(pg.availableChannelAgents(pg.getExtra())) >= 2 && len(pg.availableChannelRepos(pg.getExtra())) > 0
 	})
 
-	// 1. Open resident agent binding menu on unbound channel #release-ops.
+	// 1. Open channel member/repo menu on #release-ops.
 	if err := tester.Click("channel-bind-agent-trigger"); err != nil {
 		t.Fatalf("click channel-bind-agent-trigger: %v", err)
 	}
 	tester.Frame()
 	assertOpsContain(t, stub.CallOps(), protocol.OpAgentList.ID(), protocol.OpRepoList.ID())
 
-	// 2. Bind linked repository "core-gateway", then bind custom agent "researcher".
+	// 2. Bind linked repository "core-gateway", then add custom agent "researcher" as member.
 	if err := tester.Click("channel-bind-repo-core-gateway"); err != nil {
 		t.Fatalf("click channel-bind-repo-core-gateway: %v", err)
 	}
@@ -73,17 +89,14 @@ func TestChannelResidentAgentAndRepoBindingPopover(t *testing.T) {
 	}
 	tester.Frame()
 
-	if len(updates) != 2 {
-		t.Fatalf("expected 2 channel.update calls, got %d (%+v)", len(updates), updates)
+	if len(updates) != 1 || updates[0].Id != "release-ops" || updates[0].Repo == nil || *updates[0].Repo != "core-gateway" {
+		t.Fatalf("unexpected repo binding updates: %+v", updates)
 	}
-	if updates[0].Id != "release-ops" || updates[0].Repo == nil || *updates[0].Repo != "core-gateway" {
-		t.Fatalf("unexpected repo binding update: %+v", updates[0])
-	}
-	if updates[1].Id != "release-ops" || updates[1].Orchestrator == nil || *updates[1].Orchestrator != "researcher" {
-		t.Fatalf("unexpected agent binding update: %+v", updates[1])
+	if len(memberAdds) != 1 || memberAdds[0].Id != "release-ops" || memberAdds[0].Participant != "agent:researcher" {
+		t.Fatalf("unexpected member add calls: %+v", memberAdds)
 	}
 
-	// 3. Switch to bound #general and unbind its default resident agent.
+	// 3. Switch to #general and remove its agent member.
 	pg.SetSelectedChannel("general")
 	sh.Bump()
 	tester.Frame()
@@ -96,11 +109,8 @@ func TestChannelResidentAgentAndRepoBindingPopover(t *testing.T) {
 	}
 	tester.Frame()
 
-	if len(updates) != 3 {
-		t.Fatalf("expected 3rd channel.update for unbind, got %d", len(updates))
-	}
-	if updates[2].Id != "general" || updates[2].Orchestrator == nil || *updates[2].Orchestrator != "" {
-		t.Fatalf("expected empty string unbind payload, got %+v", updates[2])
+	if len(memberRemoves) != 1 || memberRemoves[0].Id != "general" || memberRemoves[0].Participant != "agent:vivian" {
+		t.Fatalf("expected member remove for agent:vivian on general, got %+v", memberRemoves)
 	}
 }
 
@@ -256,7 +266,7 @@ func TestChannelInlinePermApprovalAndHeaderBotControls(t *testing.T) {
 		t.Fatalf("click channel-configure-agent: %v", err)
 	}
 	tester.Frame()
-	if routedAgent != "orchestrator" {
-		t.Fatalf("expected deep-link to RouteAgents(orchestrator), got %q", routedAgent)
+	if routedAgent != "vivian" {
+		t.Fatalf("expected deep-link to RouteAgents(vivian), got %q", routedAgent)
 	}
 }

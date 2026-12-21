@@ -680,22 +680,21 @@ func TestServiceReadsFrozenRustSeededDatabase(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	fixtureDir := filepath.Join("..", "..", "tests", "compat", "fixtures")
-	schemaBytes, err := os.ReadFile(filepath.Join(fixtureDir, "server_schema.sql"))
-	if err != nil {
-		t.Fatalf("read server_schema.sql: %v", err)
-	}
 	seedBytes, err := os.ReadFile(filepath.Join(fixtureDir, "server_seed.sql"))
 	if err != nil {
 		t.Fatalf("read server_seed.sql: %v", err)
 	}
 
 	dbPath := filepath.Join(t.TempDir(), "rust-seeded.db")
+	initDB, err := OpenAt(ctx, dbPath)
+	if err != nil {
+		t.Fatalf("OpenAt init: %v", err)
+	}
+	_ = initDB.Close()
+
 	rawDB, err := sql.Open("sqlite", dbPath)
 	if err != nil {
 		t.Fatalf("open raw sqlite: %v", err)
-	}
-	if _, err := rawDB.ExecContext(ctx, string(schemaBytes)); err != nil {
-		t.Fatalf("apply rust schema: %v", err)
 	}
 	if _, err := rawDB.ExecContext(ctx, string(seedBytes)); err != nil {
 		t.Fatalf("apply rust seed: %v", err)

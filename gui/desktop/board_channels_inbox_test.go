@@ -102,18 +102,18 @@ func newSeededWorkbench(t *testing.T) (*Workbench, *Shell, *stubInProc) {
 	iss2.Repo = &repo
 
 	unread := int64(2)
-	orch := "orchestrator"
+	chMembers := []string{"agent:vivian"}
 	chGeneral := protocol.Channel{
-		Id:           "general",
-		Type:         protocol.ChannelTypeChannel,
-		Default:      true,
-		Category:     "Workspace",
-		Title:        "general",
-		Description:  "Main engineering room",
-		Repo:         &repo,
-		Orchestrator: &orch,
-		Unread:       &unread,
-		Last:         &protocol.ChannelLast{Name: "Orchestrator", Text: "Ready for release check", At: 1_700_000_020_000},
+		Id:          "general",
+		Type:        protocol.ChannelTypeChannel,
+		Default:     true,
+		Category:    "Workspace",
+		Title:       "general",
+		Description: "Main engineering room",
+		Repo:        &repo,
+		Members:     &chMembers,
+		Unread:      &unread,
+		Last:        &protocol.ChannelLast{Name: "Orchestrator", Text: "Ready for release check", At: 1_700_000_020_000},
 	}
 	archivedAt := int64(1_699_000_000_000)
 	chOld := protocol.Channel{
@@ -433,7 +433,6 @@ func TestBoardAllModesAndChannelsRichTimelineVisualParity(t *testing.T) {
 	baseTs := int64(1765153560000)
 	pinAt := baseTs + 60000
 	unreadOne := int64(1)
-	orch := "orchestrator"
 	repo := "core-gateway"
 
 	iss4 := protocol.NewIssue("iss-4", 4, "网关 OAuth2 PKCE 令牌轮换与多租户限流改造", baseTs)
@@ -531,7 +530,7 @@ func TestBoardAllModesAndChannelsRichTimelineVisualParity(t *testing.T) {
 					{
 						Id: "backend-arch", Type: protocol.ChannelTypeChannel, Default: true,
 						Title: "backend-arch", Description: "网关 OAuth2 PKCE、PostgreSQL 连接池、Outbox 性能与上线评审",
-						Repo: &repo, Orchestrator: &orch,
+						Repo: &repo, Members: &[]string{"agent:vivian"},
 						Last: &protocol.ChannelLast{Name: "你", Text: "做了「本周版本封板与行政采购周会纪要」", At: baseTs + 90000},
 					},
 					{

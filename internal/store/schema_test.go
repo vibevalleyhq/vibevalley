@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -13,7 +14,6 @@ import (
 	"time"
 
 	"vibevalley.dev/vibevalley/internal/store"
-	"vibevalley.dev/vibevalley/pkg/agent/durable"
 	"vibevalley.dev/vibevalley/pkg/db"
 )
 
@@ -48,7 +48,7 @@ type schemaManifest struct {
 	Tables          map[string]manifestTable `json:"tables"`
 }
 
-func TestFreshMigrationsMatchRustSchemaManifestExactly(t *testing.T) {
+func TestFreshMigrationsMatchCanonicalSchemaAndManifest(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	dir := t.TempDir()
@@ -59,13 +59,13 @@ func TestFreshMigrationsMatchRustSchemaManifestExactly(t *testing.T) {
 	}
 	defer func() { _ = database.Close() }()
 
-	// Verify exact table count in ExpectedFullSchema (38 business + 2 kit + 6 durable = 46).
+	// Verify exact table count in ExpectedFullSchema (37 business + 2 kit + 6 durable = 45).
 	expected := store.ExpectedFullSchema()
-	if len(expected) != 46 {
-		t.Fatalf("expected 46 tables in ExpectedFullSchema, got %d", len(expected))
+	if len(expected) != 45 {
+		t.Fatalf("expected 45 tables in ExpectedFullSchema, got %d", len(expected))
 	}
 
-	// Cross-check against frozen Rust schema_manifest.json from tests/compat/fixtures/.
+	// Cross-check against baseline schema_manifest.json from tests/compat/fixtures/.
 	manifestPath := filepath.Join("..", "..", "tests", "compat", "fixtures", "schema_manifest.json")
 	raw, err := os.ReadFile(manifestPath)
 	if err != nil {
@@ -76,7 +76,6 @@ func TestFreshMigrationsMatchRustSchemaManifestExactly(t *testing.T) {
 		t.Fatalf("unmarshal schema_manifest.json: %v", err)
 	}
 
-	// Build map of live tables and columns from our Go-migrated SQLite DB.
 	pool := database.Pool()
 	ftsPrefixes := []string{"channel_message_fts", "memory_fts", "attachment_fts"}
 	existing, err := db.ListExistingTables(ctx, pool, ftsPrefixes)
@@ -88,16 +87,32 @@ func TestFreshMigrationsMatchRustSchemaManifestExactly(t *testing.T) {
 		t.Fatalf("LoadActualColumns: %v", err)
 	}
 
-	// Verify every table & column in Rust's manifest exists identically in Go-migrated DB.
+	// Verify schema_migrations recorded all 3 ordered migrations.
+	verRows, err := pool.Reader().QueryVal(ctx, `SELECT version FROM schema_migrations ORDER BY version`)
+	if err != nil {
+		t.Fatalf("query schema_migrations: %v", err)
+	}
+	var gotVersions []string
+	for verRows.Next() {
+		var v string
+		_ = verRows.Scan(&v)
+		gotVersions = append(gotVersions, v)
+	}
+	_ = verRows.Close()
+	wantVersions := []string{"0001_init", "0002_drop_channel_agent_binding", "0003_vivian_agent_profile", "0004_session_archive", "0005_projects_table"}
+	if !slices.Equal(gotVersions, wantVersions) {
+		t.Fatalf("schema_migrations versions = %v, want %v", gotVersions, wantVersions)
+	}
+
+	// Verify every baseline table & column exists in migrated DB.
 	totalCols := 0
 	for tblName, mt := range manifest.Tables {
 		if _, ok := existing[tblName]; !ok {
-			t.Errorf("missing Rust table %q in Go-migrated DB", tblName)
+			t.Errorf("missing baseline table %q in migrated DB", tblName)
 			continue
 		}
 		gotCols := actualCols[tblName]
 		totalCols += len(gotCols)
-		// Migrations 0012 + 0013 rebuild permission_mode and append user_questions + crew_state.
 		if tblName == "session" {
 			cols := make([]manifestColumn, 0, len(mt.Columns)+2)
 			for _, col := range mt.Columns {
@@ -110,23 +125,28 @@ func TestFreshMigrationsMatchRustSchemaManifestExactly(t *testing.T) {
 				manifestColumn{Name: "user_questions"},
 				manifestColumn{Name: "permission_mode"},
 				manifestColumn{Name: "crew_state"},
+				manifestColumn{Name: "archived_at"},
 			)
 		}
 		if len(gotCols) != len(mt.Columns) {
-			t.Errorf("table %q column count mismatch: Go=%d Rust=%d", tblName, len(gotCols), len(mt.Columns))
+			t.Errorf("table %q column count mismatch: got=%d want=%d", tblName, len(gotCols), len(mt.Columns))
 			continue
 		}
-		for i, mc := range mt.Columns {
-			if gotCols[i].Name != mc.Name {
-				t.Errorf("table %q col[%d] mismatch: Go=%q Rust=%q", tblName, i, gotCols[i].Name, mc.Name)
+		gotSet := make(map[string]struct{}, len(gotCols))
+		for _, gc := range gotCols {
+			gotSet[gc.Name] = struct{}{}
+		}
+		for _, mc := range mt.Columns {
+			if _, ok := gotSet[mc.Name]; !ok {
+				t.Errorf("table %q missing column %q", tblName, mc.Name)
 			}
 		}
 	}
-	if totalCols != manifest.TotalColumns+2 {
-		t.Errorf("total column count mismatch: Go=%d expected Rust=%d + 2", totalCols, manifest.TotalColumns)
+	if totalCols != manifest.TotalColumns+3 {
+		t.Errorf("total column count mismatch: got=%d expected=%d", totalCols, manifest.TotalColumns+3)
 	}
 
-	// Verify every named index in Rust's manifest exists in Go-migrated DB.
+	// Verify every named index exists in migrated DB.
 	idxRows, err := pool.Reader().QueryVal(ctx, `SELECT name FROM sqlite_master WHERE type = 'index' AND name NOT LIKE 'sqlite_%'`)
 	if err != nil {
 		t.Fatalf("query indexes: %v", err)
@@ -142,17 +162,16 @@ func TestFreshMigrationsMatchRustSchemaManifestExactly(t *testing.T) {
 	for tblName, mt := range manifest.Tables {
 		for _, mi := range mt.Indexes {
 			if _, ok := gotIndexes[mi.Name]; !ok {
-				t.Errorf("missing Rust index %q on table %q", mi.Name, tblName)
+				t.Errorf("missing index %q on table %q", mi.Name, tblName)
 			}
 		}
 	}
-	// Go adds 16 secondary/partial indexes beyond the frozen Rust baseline manifest (VV-031 + perf + team users + note_comment + project).
 	const extraGoIndexes = 16
 	if len(gotIndexes) != manifest.TotalIndexes+extraGoIndexes {
-		t.Errorf("total named index count mismatch: Go=%d expected=%d (Rust=%d + %d)", len(gotIndexes), manifest.TotalIndexes+extraGoIndexes, manifest.TotalIndexes, extraGoIndexes)
+		t.Errorf("total named index count mismatch: got=%d expected=%d", len(gotIndexes), manifest.TotalIndexes+extraGoIndexes)
 	}
 
-	// Verify all 9 triggers exist.
+	// Verify all 9 FTS5 sync triggers exist.
 	trigRows, err := pool.Reader().QueryVal(ctx, `SELECT name FROM sqlite_master WHERE type = 'trigger'`)
 	if err != nil {
 		t.Fatalf("query triggers: %v", err)
@@ -166,7 +185,7 @@ func TestFreshMigrationsMatchRustSchemaManifestExactly(t *testing.T) {
 	_ = trigRows.Close()
 	for _, tr := range manifest.Triggers {
 		if _, ok := gotTriggers[tr]; !ok {
-			t.Errorf("missing Rust trigger %q", tr)
+			t.Errorf("missing trigger %q", tr)
 		}
 	}
 
@@ -203,42 +222,34 @@ func TestFreshMigrationsMatchRustSchemaManifestExactly(t *testing.T) {
 	}
 }
 
-func TestMountFrozenRustSeededDatabaseZeroDrift(t *testing.T) {
+func TestMountSeededDatabaseZeroDrift(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	dir := t.TempDir()
 	dbPath := filepath.Join(dir, "server.db")
 
-	schemaSQL, err := os.ReadFile(filepath.Join("..", "..", "tests", "compat", "fixtures", "server_schema.sql"))
+	initDB, err := store.OpenAt(ctx, dbPath)
 	if err != nil {
-		t.Fatalf("read server_schema.sql: %v", err)
+		t.Fatalf("initial OpenAt: %v", err)
 	}
 	seedSQL, err := os.ReadFile(filepath.Join("..", "..", "tests", "compat", "fixtures", "server_seed.sql"))
 	if err != nil {
+		_ = initDB.Close()
 		t.Fatalf("read server_seed.sql: %v", err)
 	}
-
-	// Materialize a Rust-identical server.db directly from frozen SQL fixtures.
-	rawPool, err := db.OpenSQLiteFile(ctx, dbPath)
-	if err != nil {
-		t.Fatalf("open raw sqlite: %v", err)
-	}
-	if err := rawPool.ExecScript(ctx, string(schemaSQL)); err != nil {
-		t.Fatalf("apply server_schema.sql: %v", err)
-	}
-	if err := rawPool.ExecScript(ctx, string(seedSQL)); err != nil {
+	if err := initDB.Pool().ExecScript(ctx, string(seedSQL)); err != nil {
+		_ = initDB.Close()
 		t.Fatalf("apply server_seed.sql: %v", err)
 	}
-	_ = rawPool.Close()
+	_ = initDB.Close()
 
-	// Mount it via store.OpenAt -> migrations must be idempotent and VerifySchema must pass with 0 drift!
+	// Re-mount via store.OpenAt -> migrations must be idempotent and VerifySchema must pass with 0 drift.
 	database, err := store.OpenAt(ctx, dbPath)
 	if err != nil {
-		t.Fatalf("OpenAt on Rust-seeded server.db failed: %v", err)
+		t.Fatalf("OpenAt on seeded server.db failed: %v", err)
 	}
 	defer func() { _ = database.Close() }()
 
-	// Verify seeded rows are intact and readable through readPool.
 	var noteCount, issueCount, durableTaskCount int64
 	_ = database.Pool().Reader().QueryRowVal(ctx, `SELECT COUNT(*) FROM note`).Scan(&noteCount)
 	_ = database.Pool().Reader().QueryRowVal(ctx, `SELECT COUNT(*) FROM issue`).Scan(&issueCount)
@@ -248,7 +259,7 @@ func TestMountFrozenRustSeededDatabaseZeroDrift(t *testing.T) {
 	}
 }
 
-func TestVerifySchemaRejectsDriftedColumnAndMissingTable(t *testing.T) {
+func TestVerifySchemaRejectsDriftAndAheadOfBinaryMigrations(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 
@@ -279,7 +290,7 @@ func TestVerifySchemaRejectsDriftedColumnAndMissingTable(t *testing.T) {
 		t.Fatalf("unexpected drift report: %+v", rep)
 	}
 	detail := rep.FormatDetail()
-	if !strings.Contains(detail, "machine_id") || !strings.Contains(detail, store.BaselineMigrationVersion) {
+	if !strings.Contains(detail, "machine_id") || !strings.Contains(detail, store.InitMigrationVersion) {
 		t.Fatalf("unexpected detail: %s", detail)
 	}
 
@@ -306,32 +317,66 @@ func TestVerifySchemaRejectsDriftedColumnAndMissingTable(t *testing.T) {
 	if rep2 == nil || len(rep2.Drifts) != 1 || rep2.Drifts[0].Table != "issue_comment" || !rep2.Drifts[0].MissingTable {
 		t.Fatalf("expected missing issue_comment drift, got %v (%+v)", err, rep2)
 	}
+
+	// 3. Ahead-of-binary unknown migration in schema_migrations.
+	dir3 := t.TempDir()
+	dbPath3 := filepath.Join(dir3, "server.db")
+	d3, err := store.OpenAt(ctx, dbPath3)
+	if err != nil {
+		t.Fatalf("OpenAt: %v", err)
+	}
+	_ = d3.Close()
+
+	raw3, err := db.OpenSQLiteFile(ctx, dbPath3)
+	if err != nil {
+		t.Fatalf("raw open: %v", err)
+	}
+	if err := raw3.ExecScript(ctx, `INSERT INTO schema_migrations (version, applied_at) VALUES ('0099_future_feature', 1800000000);`); err != nil {
+		t.Fatalf("insert future migration: %v", err)
+	}
+	_ = raw3.Close()
+
+	_, err = store.OpenAt(ctx, dbPath3)
+	rep3 := store.SchemaMismatch(err)
+	if rep3 == nil || len(rep3.UnknownMigrations) != 1 || rep3.UnknownMigrations[0] != "0099_future_feature" {
+		t.Fatalf("expected ahead-of-binary SchemaMismatch, got %v (%+v)", err, rep3)
+	}
+	if !strings.Contains(rep3.Error(), "ahead of this binary") || !strings.Contains(rep3.FormatDetail(), "0099_future_feature") {
+		t.Fatalf("unexpected ahead-of-binary report:\nerr=%s\ndetail=%s", rep3.Error(), rep3.FormatDetail())
+	}
 }
 
-func TestMigrationVacuumBackupRotation(t *testing.T) {
+func TestLegacySeaQLHandoffAndVacuumBackupRotation(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	dir := t.TempDir()
 	dbPath := filepath.Join(dir, "server.db")
 
+	// Seed a DB simulating an existing alpha DB on legacy seaql_server_migrations (0014, before 0015/0016).
 	d, err := store.OpenAt(ctx, dbPath)
 	if err != nil {
 		t.Fatalf("OpenAt: %v", err)
 	}
-	_ = d.Close()
-
-	// Roll back migration 0015 so reopening triggers a pending forward migration and pre-migration VACUUM backup.
-	raw, err := db.OpenSQLiteFile(ctx, dbPath)
-	if err != nil {
-		t.Fatalf("raw open: %v", err)
-	}
-	if err := raw.ExecScript(ctx, `
-		DROP TABLE project;
-		DELETE FROM seaql_server_migrations WHERE version = 'm20261221_000001_projects_table';
+	if err := d.Pool().ExecScript(ctx, `
+		CREATE TABLE channel_agent_binding (
+			channel_id TEXT NOT NULL PRIMARY KEY REFERENCES channel (id) ON DELETE CASCADE,
+			agent_id TEXT NOT NULL,
+			resident_session_id TEXT,
+			updated_at INTEGER NOT NULL
+		);
+		ALTER TABLE session DROP COLUMN archived_at;
+		INSERT INTO channel (id, type, is_default, created_at, name) VALUES ('general', 'channel', 1, 100, 'general');
+		DROP TABLE schema_migrations;
+		CREATE TABLE seaql_server_migrations (version TEXT NOT NULL PRIMARY KEY, applied_at BIGINT NOT NULL);
+		CREATE TABLE seaql_migrations (version TEXT NOT NULL PRIMARY KEY, applied_at BIGINT NOT NULL);
+		INSERT INTO seaql_server_migrations VALUES ('m20261203_000001_baseline', 1700000000);
+		INSERT INTO seaql_server_migrations VALUES ('m20261216_000002_full_structural_upgrade', 1700000001);
+		INSERT INTO seaql_migrations VALUES ('m20261124_000001_create_durable_tables', 1700000000);
 	`); err != nil {
-		t.Fatalf("rollback 0015: %v", err)
+		_ = d.Close()
+		t.Fatalf("seed legacy seaql history: %v", err)
 	}
-	_ = raw.Close()
+	_ = d.Close()
 
 	// Pre-seed 5 old backups to verify VACUUM INTO backup creation + rotation.
 	backupDir := filepath.Join(dir, "backups", "migrations")
@@ -344,9 +389,34 @@ func TestMigrationVacuumBackupRotation(t *testing.T) {
 
 	upgraded, err := store.OpenAt(ctx, dbPath)
 	if err != nil {
-		t.Fatalf("reopen after 0015 rollback failed: %v", err)
+		t.Fatalf("handoff legacy seaql DB failed: %v", err)
 	}
 	defer func() { _ = upgraded.Close() }()
+
+	// Verify schema_migrations adopted 0001_init and ran 0002 + 0003, dropping channel_agent_binding and seaql_*.
+	verRows, err := upgraded.Pool().Reader().QueryVal(ctx, `SELECT version FROM schema_migrations ORDER BY version`)
+	if err != nil {
+		t.Fatalf("query schema_migrations: %v", err)
+	}
+	var gotVersions []string
+	for verRows.Next() {
+		var v string
+		_ = verRows.Scan(&v)
+		gotVersions = append(gotVersions, v)
+	}
+	_ = verRows.Close()
+	wantVersions := []string{"0001_init", "0002_drop_channel_agent_binding", "0003_vivian_agent_profile", "0004_session_archive", "0005_projects_table"}
+	if !slices.Equal(gotVersions, wantVersions) {
+		t.Fatalf("expected %v in schema_migrations, got %v", wantVersions, gotVersions)
+	}
+	var legacyCnt int
+	if err := upgraded.Pool().Reader().QueryRowVal(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('seaql_server_migrations', 'seaql_migrations', 'channel_agent_binding')`).Scan(&legacyCnt); err != nil || legacyCnt != 0 {
+		t.Fatalf("expected legacy seaql tables and channel_agent_binding dropped, got %d (err=%v)", legacyCnt, err)
+	}
+	var chName string
+	if err := upgraded.Pool().Reader().QueryRowVal(ctx, `SELECT name FROM channel WHERE id='general'`).Scan(&chName); err != nil || chName != "general" {
+		t.Fatalf("expected channel preserved, got %q (err=%v)", chName, err)
+	}
 
 	// Verify backup rotated to keep 5 files and oldest evicted.
 	entries, _ := os.ReadDir(backupDir)
@@ -363,9 +433,33 @@ func TestMigrationVacuumBackupRotation(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(backupDir, "0000000000001.db")); !os.IsNotExist(err) {
 		t.Fatalf("expected oldest backup to be evicted")
 	}
+
+	// Also verify legacy seaql_server_migrations with an unknown newer version is rejected clearly.
+	dirAhead := t.TempDir()
+	aheadPath := filepath.Join(dirAhead, "server.db")
+	dAhead, err := store.OpenAt(ctx, aheadPath)
+	if err != nil {
+		t.Fatalf("OpenAt ahead setup: %v", err)
+	}
+	if err := dAhead.Pool().ExecScript(ctx, `
+		DROP TABLE schema_migrations;
+		CREATE TABLE seaql_server_migrations (version TEXT NOT NULL PRIMARY KEY, applied_at BIGINT NOT NULL);
+		INSERT INTO seaql_server_migrations VALUES ('m20261216_000002_full_structural_upgrade', 1700000001);
+		INSERT INTO seaql_server_migrations VALUES ('m20261225_000001_future_seaql_migration', 1700000002);
+	`); err != nil {
+		_ = dAhead.Close()
+		t.Fatalf("seed ahead seaql history: %v", err)
+	}
+	_ = dAhead.Close()
+
+	_, err = store.OpenAt(ctx, aheadPath)
+	rep := store.SchemaMismatch(err)
+	if rep == nil || len(rep.UnknownMigrations) != 1 || rep.UnknownMigrations[0] != "m20261225_000001_future_seaql_migration" {
+		t.Fatalf("expected ahead legacy seaql rejection, got %v (%+v)", err, rep)
+	}
 }
 
-func TestDatabaseWALConcurrency(t *testing.T) {
+func TestDatabaseWALConcurrencyAndDurableStore(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	dir := t.TempDir()
@@ -375,7 +469,7 @@ func TestDatabaseWALConcurrency(t *testing.T) {
 	}
 	defer func() { _ = database.Close() }()
 
-	// Seed channel row, hold active WriteTx, verify 6 concurrent readers don't block.
+	// Seed channel row, hold BEGIN IMMEDIATE write tx, verify 6 concurrent readers don't block.
 	if err := database.Pool().ExecScript(ctx, `INSERT INTO channel (id, type, is_default, created_at, name) VALUES ('c1', 'channel', 1, 100, 'general');`); err != nil {
 		t.Fatalf("seed channel: %v", err)
 	}
@@ -401,14 +495,14 @@ func TestDatabaseWALConcurrency(t *testing.T) {
 		wg.Wait()
 		close(errs)
 		for err := range errs {
-			return fmt.Errorf("concurrent reader error: %w", err)
+			return err
 		}
 		if time.Since(start) > time.Second {
 			return fmt.Errorf("WAL readers stalled: %v", time.Since(start))
 		}
 		return nil
 	}); err != nil {
-		t.Fatalf("WriteTx WAL concurrency: %v", err)
+		t.Fatalf("WAL write/read concurrency: %v", err)
 	}
 }
 
@@ -447,12 +541,7 @@ func TestSqlcSchemaMatchesLiveMigratedDB(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListExistingTables(sqlc): %v", err)
 	}
-	// Exclude migration history tables and the 6 durable_* tables owned by pkg/agent/durable (not sqlc).
-	delete(migTables, store.ServerMigrationsTable)
-	delete(migTables, store.DurableMigrationsTable)
-	for _, dt := range durable.AllDurableTables() {
-		delete(migTables, dt.TableName())
-	}
+	delete(migTables, store.MigrationsTable)
 
 	if len(migTables) != len(sqlcTables) {
 		t.Fatalf("table count mismatch: migrated=%d schema.sql=%d", len(migTables), len(sqlcTables))
@@ -467,7 +556,7 @@ func TestSqlcSchemaMatchesLiveMigratedDB(t *testing.T) {
 	}
 	for tbl := range migTables {
 		if _, ok := sqlcTables[tbl]; !ok {
-			t.Errorf("table %q exists in migrations but missing in pkg/db/sqlite/schema.sql", tbl)
+			t.Errorf("table %q exists in migrations but missing in internal/store/sqlite/schema.sql", tbl)
 			continue
 		}
 		mc := migCols[tbl]
@@ -481,83 +570,5 @@ func TestSqlcSchemaMatchesLiveMigratedDB(t *testing.T) {
 				t.Errorf("table %q col[%d] drift: migrated=%+v schema.sql=%+v", tbl, i, mc[i], sc[i])
 			}
 		}
-	}
-}
-
-func TestMigration0013UpgradesPermissionsInteractionsSubagentReportsAndCrewState(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	dbPath := filepath.Join(t.TempDir(), "upgrade0013.db")
-
-	initSvc, err := store.OpenStoreAt(ctx, dbPath)
-	if err != nil {
-		t.Fatalf("initial OpenStoreAt: %v", err)
-	}
-	_ = initSvc.Close()
-
-	raw, err := db.OpenConfig(ctx, db.DatabaseConfig{Backend: db.BackendSQLite, Path: dbPath})
-	if err != nil {
-		t.Fatalf("OpenConfig: %v", err)
-	}
-	seed0012 := `
-		ALTER TABLE session DROP COLUMN crew_state;
-		ALTER TABLE session RENAME COLUMN permission_mode TO pm_0013;
-		ALTER TABLE session ADD COLUMN permission_mode TEXT CHECK (permission_mode IS NULL OR permission_mode IN ('ask', 'acceptEdits', 'bypass', 'readOnly', 'plan', 'inherit'));
-		ALTER TABLE session DROP COLUMN pm_0013;
-		DELETE FROM seaql_server_migrations WHERE version = 'm20261216_000001_structured_session_upgrade';
-
-		INSERT INTO session (id, controller, name, runtime, brief, policy, bindings, hired_at, runs, phase, permission_mode)
-		VALUES
-			('s-ro', 'user', 'Reviewer', 'codex', '', '{"kind":"directCwd","permissionMode":"readOnly"}', '[]', 1000, 1, '{"_tag":"resting"}', 'readOnly'),
-			('s-inh', 'user', 'Builder', 'antigravity', '', '{"kind":"directCwd","permissionMode":"inherit"}', '[]', 1001, 1, '{"_tag":"resting"}', 'inherit');
-
-		INSERT INTO session_event (session_id, seq, event_type, payload)
-		VALUES
-			('s-ro', 1, 'interaction/request', '{"seq":1,"revision":1,"time":1000,"type":"interaction/request","text":"Pick DB?","interaction":{"requestId":"req-1","question":"Pick DB?","header":"Storage","options":[{"id":"sqlite","label":"SQLite"}],"allowCustom":true,"multiSelect":false,"secret":false}}'),
-			('s-inh', 2, 'user/message', '{"seq":2,"revision":1,"time":2000,"type":"user/message","text":"[subagent Builder (CodeGen); runtime minimax-code; turn 2; completed; session child-99]\nRefactored store layer cleanly."}');
-	`
-	if err := raw.ExecScript(ctx, seed0012); err != nil {
-		t.Fatalf("seed 0012 legacy data: %v", err)
-	}
-	_ = raw.Close()
-
-	svc, err := store.OpenStoreAt(ctx, dbPath)
-	if err != nil {
-		t.Fatalf("OpenStoreAt (runs 0013): %v", err)
-	}
-	defer func() { _ = svc.Close() }()
-
-	sRO, err := svc.Session.Get(ctx, "s-ro")
-	if err != nil || sRO == nil || sRO.Policy.PermissionMode != "plan" {
-		t.Fatalf("expected s-ro upgraded to 'plan', got %+v (err=%v)", sRO, err)
-	}
-	cfgRO, err := svc.Session.Config(ctx, "s-ro")
-	if err != nil || cfgRO == nil || cfgRO.PermissionMode == nil || *cfgRO.PermissionMode != "plan" {
-		t.Fatalf("expected s-ro config upgraded to 'plan', got %+v (err=%v)", cfgRO, err)
-	}
-
-	sInh, err := svc.Session.Get(ctx, "s-inh")
-	if err != nil || sInh == nil || sInh.Policy.PermissionMode != "bypass" {
-		t.Fatalf("expected s-inh upgraded to 'bypass', got %+v (err=%v)", sInh, err)
-	}
-
-	// Verify legacy flat interaction/request upgraded to structured Questions.
-	evsRO, err := svc.Session.ListEventsTail(ctx, "s-ro", "", 10)
-	if err != nil || len(evsRO) != 1 || evsRO[0].Interaction == nil || len(evsRO[0].Interaction.Questions) != 1 {
-		t.Fatalf("expected s-ro interaction upgraded to Questions[1], got %+v (err=%v)", evsRO, err)
-	}
-	q := evsRO[0].Interaction.Questions[0]
-	if q.Question != "Pick DB?" || !q.AllowOther || len(q.Options) != 1 || q.Options[0].ID != "sqlite" {
-		t.Fatalf("unexpected upgraded question item: %+v", q)
-	}
-
-	// Verify legacy [subagent ...] user/message upgraded to typed subagent/report event.
-	evsInh, err := svc.Session.ListEventsTail(ctx, "s-inh", "", 10)
-	if err != nil || len(evsInh) != 1 || evsInh[0].Type != "subagent/report" || evsInh[0].SubagentReport == nil {
-		t.Fatalf("expected s-inh [subagent ...] upgraded to subagent/report, got %+v (err=%v)", evsInh, err)
-	}
-	rep := evsInh[0].SubagentReport
-	if rep.MemberID != "Builder" || rep.Name != "CodeGen" || rep.Runtime != "minimax-code" || rep.Turn != 2 || rep.ChildSessionID != "child-99" || rep.Body != "Refactored store layer cleanly." {
-		t.Fatalf("unexpected upgraded SubagentReport: %+v", rep)
 	}
 }

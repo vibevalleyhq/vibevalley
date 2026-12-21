@@ -78,7 +78,7 @@ func assertOpsContain(t *testing.T, got []string, want ...protocol.EndpointId) {
 func newSeededChannelsHarness(t *testing.T) (*Page, *state.App, *stubTransport) {
 	t.Helper()
 	repo := "core-gateway"
-	orch := "orchestrator"
+	generalMembers := []string{"agent:vivian"}
 	baseTs := int64(1765153560000)
 	stub := &stubTransport{
 		bundle: protocol.SliceBundle{
@@ -106,9 +106,9 @@ func newSeededChannelsHarness(t *testing.T) (*Page, *state.App, *stubTransport) 
 							Title:        "general",
 							Description:  "Core gateway coordination",
 							Type:         protocol.ChannelTypeChannel,
-							Default:      true,
-							Repo:         &repo,
-							Orchestrator: &orch,
+							Default:     true,
+							Repo:        &repo,
+							Members:     &generalMembers,
 							Last: &protocol.ChannelLast{
 								Name: "沈括",
 								Text: "请查看 #1 进度",
@@ -577,11 +577,9 @@ func TestChannelsSidebarRecencyOrphanFilterAndMembers(t *testing.T) {
 		protocol.OpChannelMemberRemove.ID(),
 	)
 
-	orchID := "orchestrator"
 	orchDM := protocol.Channel{
-		Id:           "dm_orchestrator",
-		Type:         protocol.ChannelTypeDirect,
-		Orchestrator: &orchID,
+		Id:   "dm_orchestrator",
+		Type: protocol.ChannelTypeDirect,
 	}
 	if !isOrchestratorDirectChannel(orchDM) {
 		t.Fatalf("expected dm_orchestrator recognized as orchestrator direct channel")

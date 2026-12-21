@@ -154,7 +154,7 @@
     {
       "id": "kimi",
       "label": "Kimi",
-      "blurb": "Moonshot's kimi CLI, through ACP.",
+      "blurb": "Moonshot's kimi CLI, through KAP WebSocket.",
       "look": {
         "species": null,
         "outfit": null,
@@ -182,12 +182,77 @@
         "trim": "#2f9d8f",
         "hat": "#45bf8c"
       }
+    },
+    {
+      "id": "qwen",
+      "label": "Qwen Code",
+      "blurb": "Alibaba Qwen's CLI coding agent, through stream-json.",
+      "look": {
+        "species": null,
+        "outfit": null,
+        "orchestrator": null,
+        "eye": "#a6f4ff",
+        "build": "biped",
+        "head": "rounded",
+        "body": "#ede7fb",
+        "trim": "#615ced",
+        "hat": "#7c75f3"
+      }
+    },
+    {
+      "id": "qoder",
+      "label": "Qoder",
+      "blurb": "Qoder CLI coding agent, through stream-json.",
+      "look": {
+        "species": null,
+        "outfit": null,
+        "orchestrator": null,
+        "eye": "#a6f4ff",
+        "build": "biped",
+        "head": "terminal",
+        "body": "#e6eaef",
+        "trim": "#1f2937",
+        "hat": "#374151"
+      }
+    },
+    {
+      "id": "codebuddy",
+      "label": "CodeBuddy",
+      "blurb": "Tencent CodeBuddy CLI coding agent, through ACP.",
+      "look": {
+        "species": null,
+        "outfit": null,
+        "orchestrator": null,
+        "eye": "#a6f4ff",
+        "build": "biped",
+        "head": "dome",
+        "body": "#e0f2fe",
+        "trim": "#0284c7",
+        "hat": "#38bdf8"
+      }
+    },
+    {
+      "id": "minimax-code",
+      "label": "MiniMax Code",
+      "blurb": "MiniMax CLI coding agent (mcode), through ACP.",
+      "look": {
+        "species": null,
+        "outfit": null,
+        "orchestrator": null,
+        "eye": "#a6f4ff",
+        "build": "hover",
+        "head": "orb",
+        "body": "#fce7f3",
+        "trim": "#db2777",
+        "hat": "#f472b6"
+      }
     }
   ],
   "runtimeSupport": {
-    "qwen": {"refused": {"effort": "This runtime has no effort setting"}, "capabilities": []},
+    "qwen": {"refused": {"effort": "This runtime has no effort setting"}, "capabilities": ["skills"]},
     "qoder": {"refused": {"effort": "This runtime has no effort setting"}, "capabilities": []},
     "codebuddy": {"refused": {"systemPrompt": "CodeBuddy ACP has no session prompt or individual tool list", "appendSystemPrompt": "CodeBuddy ACP has no session prompt or individual tool list", "disallowedTools": "CodeBuddy ACP has no session prompt or individual tool list"}, "capabilities": ["listModels"]},
+    "minimax-code": {"refused": {"systemPrompt": "MiniMax Code ACP cannot replace the system prompt", "appendSystemPrompt": "MiniMax Code ACP has no per-session system prompt append", "disallowedTools": "MiniMax Code ACP has no per-session tool blocklist"}, "capabilities": ["listModels", "accountUsage", "checkUpdate", "skills"]},
     "claude": {
       "refused": {},
       "capabilities": ["listModels", "accountUsage", "checkUpdate", "upgrade", "skills", "mcpServers", "tools"]
@@ -206,13 +271,13 @@
         "appendSystemPrompt": "dsh ACP has no per-session system prompt append",
         "disallowedTools": "dsh ACP has no per-session tool blocklist"
       },
-      "capabilities": ["listModels", "mcpServers"]
+      "capabilities": ["listModels", "skills", "mcpServers"]
     },
     "opencode": {
       "refused": {
         "disallowedTools": "opencode ACP has no per-session tool blocklist"
       },
-      "capabilities": ["listModels"]
+      "capabilities": ["listModels", "checkUpdate", "upgrade", "skills"]
     },
     "pi": {
       "steer": true,
@@ -238,19 +303,18 @@
     },
     "kimi": {
       "refused": {
-        "systemPrompt": "kimi acp has no per-session system prompt input",
-        "appendSystemPrompt": "kimi acp has no per-session system prompt append",
-        "disallowedTools": "kimi ACP has no per-session tool blocklist"
+        "systemPrompt": "kimi KAP cannot replace the system prompt",
+        "disallowedTools": "kimi KAP has no per-session tool blocklist"
       },
-      "capabilities": ["listModels", "accountUsage", "checkUpdate", "upgrade"]
+      "capabilities": ["listModels", "accountUsage", "checkUpdate", "upgrade", "skills"]
     },
     "antigravity": {
       "refused": {
         "systemPrompt": "Antigravity ACP cannot replace the system prompt",
         "disallowedTools": "Antigravity ACP has no per-session tool blocklist"
       },
-      "capabilities": ["listModels", "accountUsage", "checkUpdate", "mcpServers"]
+      "capabilities": ["listModels", "accountUsage", "checkUpdate", "upgrade", "skills", "mcpServers"]
     }
   },
-  "runtimeIds": ["antigravity", "pi", "claude", "codex", "dsh", "opencode", "qwen", "qoder", "codebuddy", "vivian", "cursor", "grok", "kimi"]
+  "runtimeIds": ["antigravity", "pi", "claude", "codex", "dsh", "opencode", "qwen", "qoder", "codebuddy", "minimax-code", "vivian", "cursor", "grok", "kimi"]
 }

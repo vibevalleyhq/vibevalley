@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -25,7 +26,6 @@ type channelTurnItem struct {
 	channelID      string
 	msg            protocol.ChatMessage
 	targetAgent    protocol.Agent
-	isDefault      bool
 	skipDebounce   bool
 	cron           *protocol.Cron
 	cronMissed     bool
@@ -43,9 +43,9 @@ type channelAgentDispatcher struct {
 	pending         map[string][]channelTurnItem
 	running         map[string]bool
 	activeSess      map[string]string
-	adhoc           map[string]string // (channelID + "|" + agentID) -> ad-hoc @mention sessionID
 	pendingPerm     map[string]string // channelID -> pending permission requestID
 	pendingPermSess map[string]string // channelID -> sessionID owning pendingPerm
+	pendingPermAg   map[string]string // channelID -> agentID owning pendingPerm
 	handoffHops     map[string]int    // channelID -> consecutive agent-to-agent handoff hops
 	seenMsg         map[string]int64  // (laneKey + "|" + msgID) -> seen timestamp ms
 }
@@ -56,9 +56,9 @@ func newChannelAgentDispatcher(debounce time.Duration) *channelAgentDispatcher {
 		pending:         make(map[string][]channelTurnItem),
 		running:         make(map[string]bool),
 		activeSess:      make(map[string]string),
-		adhoc:           make(map[string]string),
 		pendingPerm:     make(map[string]string),
 		pendingPermSess: make(map[string]string),
+		pendingPermAg:   make(map[string]string),
 		handoffHops:     make(map[string]int),
 		seenMsg:         make(map[string]int64),
 	}
@@ -73,6 +73,93 @@ func (o *Orchestration) SetChannelDebounce(d time.Duration) {
 	disp.mu.Lock()
 	disp.debounce = max(d, 0)
 	disp.mu.Unlock()
+}
+
+func (o *Orchestration) activeEnabledChannelAgents(ctx context.Context, channelID string) []protocol.Agent {
+	if o == nil || o.channel == nil || o.agent == nil {
+		return nil
+	}
+	ids := o.channel.ActiveAgentMemberIDs(ctx, channelID)
+	if len(ids) == 0 {
+		return nil
+	}
+	var out []protocol.Agent
+	seen := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		if ag, ok := o.agent.ResolveChannelAgent(ctx, id); ok && !seen[ag.Id] {
+			seen[ag.Id] = true
+			out = append(out, ag)
+		}
+	}
+	return out
+}
+
+func (o *Orchestration) resolveDirectChannelAgent(ctx context.Context, channelID string) (protocol.Agent, bool) {
+	if o == nil || o.agent == nil {
+		return protocol.Agent{}, false
+	}
+	if members := o.activeEnabledChannelAgents(ctx, channelID); len(members) > 0 {
+		return members[0], true
+	}
+	if rest, ok := strings.CutPrefix(channelID, "dm_u_"); ok {
+		if _, agID, ok := strings.Cut(rest, "__a_"); ok && strings.TrimSpace(agID) != "" {
+			return o.agent.ResolveChannelAgent(ctx, strings.TrimSpace(agID))
+		}
+		return protocol.Agent{}, false
+	}
+	if agID, ok := strings.CutPrefix(channelID, "dm_"); ok && strings.TrimSpace(agID) != "" {
+		return o.agent.ResolveChannelAgent(ctx, strings.TrimSpace(agID))
+	}
+	return protocol.Agent{}, false
+}
+
+// resolveThreadFollowedAgents implements Raft-style thread following:
+// 1. Most recent participating agent (or @mentioned agents) already in the thread;
+// 2. Otherwise, the agent who authored or was @mentioned in the thread's root message;
+// 3. Otherwise, the parent channel's sole active agent member (when parent has exactly 1 AI teammate).
+func (o *Orchestration) resolveThreadFollowedAgents(ctx context.Context, chRow *store.ChannelRow, excludeMsgID protocol.MessageId) []protocol.Agent {
+	if o == nil || o.channel == nil || o.agent == nil || chRow == nil {
+		return nil
+	}
+	if msgs, err := o.channel.MessageList(ctx, protocol.ChannelMessageListInput{Id: chRow.ID}); err == nil {
+		for _, m := range slices.Backward(msgs) {
+			if excludeMsgID != "" && m.Id == excludeMsgID {
+				continue
+			}
+			if m.Actor.Kind == protocol.ActorKindAgent {
+				if ag, ok := o.agent.ResolveChannelAgent(ctx, channelMessageAgentID(m)); ok {
+					return []protocol.Agent{ag}
+				}
+			}
+			if mentioned := o.agent.ExtractExplicitAgentMentions(ctx, m.Text); len(mentioned) > 0 {
+				return mentioned
+			}
+		}
+	}
+	if chRow.ParentID != nil && *chRow.ParentID != "" {
+		parentID := *chRow.ParentID
+		if chRow.RootNumber != nil && *chRow.RootNumber > 0 {
+			if parentMsgs, pErr := o.channel.MessageList(ctx, protocol.ChannelMessageListInput{Id: parentID}); pErr == nil {
+				for _, pm := range parentMsgs {
+					if pm.Number == *chRow.RootNumber {
+						if pm.Actor.Kind == protocol.ActorKindAgent {
+							if ag, ok := o.agent.ResolveChannelAgent(ctx, channelMessageAgentID(pm)); ok {
+								return []protocol.Agent{ag}
+							}
+						}
+						if mentioned := o.agent.ExtractExplicitAgentMentions(ctx, pm.Text); len(mentioned) > 0 {
+							return mentioned
+						}
+						break
+					}
+				}
+			}
+		}
+		if parentMembers := o.activeEnabledChannelAgents(ctx, parentID); len(parentMembers) == 1 {
+			return parentMembers
+		}
+	}
+	return nil
 }
 
 func (o *Orchestration) maybeDispatchChannelAgent(ctx context.Context, msg protocol.ChatMessage) {
@@ -91,21 +178,9 @@ func (o *Orchestration) maybeDispatchChannelAgent(ctx context.Context, msg proto
 	if err != nil || chRow == nil {
 		return
 	}
-	effectiveOrch := chRow.Orchestrator
-	if chRow.Type == protocol.ChannelTypeThread && chRow.ParentID != nil && *chRow.ParentID != "" {
-		if parentRow, pErr := o.channel.GetChannelRow(ctx, *chRow.ParentID); pErr == nil && parentRow != nil {
-			if effectiveOrch == nil {
-				effectiveOrch = parentRow.Orchestrator
-			}
-		}
-	}
 
 	disp := o.ensureChannelDispatcher()
-	type dispatchTarget struct {
-		agent     protocol.Agent
-		isDefault bool
-	}
-	var targets []dispatchTarget
+	var targets []protocol.Agent
 	skipDebounce := false
 
 	switch msg.Actor.Kind {
@@ -114,25 +189,35 @@ func (o *Orchestration) maybeDispatchChannelAgent(ctx context.Context, msg proto
 		disp.handoffHops[msg.Channel] = 0
 		disp.mu.Unlock()
 
-		if o.tryHandleChannelBotCommand(ctx, chRow, effectiveOrch, msg) {
+		if o.tryHandleChannelBotCommand(ctx, chRow, msg) {
 			return
 		}
 
-		// 1. Explicit @<agent> mention(s) take priority so users can pull one or more specialists into the channel.
+		// 1. Explicit @<agent> mention(s) take priority and automatically pull mentioned teammates into the room.
 		if mentioned := o.agent.ExtractExplicitAgentMentions(ctx, text); len(mentioned) > 0 {
+			targets = mentioned
+			roomID := chRow.ID
+			if chRow.Type == protocol.ChannelTypeThread && chRow.ParentID != nil && *chRow.ParentID != "" {
+				roomID = *chRow.ParentID
+			}
 			for _, ag := range mentioned {
-				isDef := effectiveOrch != nil && strings.EqualFold(strings.TrimSpace(*effectiveOrch), ag.Id)
-				targets = append(targets, dispatchTarget{agent: ag, isDefault: isDef})
+				o.channel.EnsureAgentMember(ctx, roomID, ag)
 			}
-		} else if chRow.Type == protocol.ChannelTypeDirect {
-			// 2. 1-on-1 Direct channels always route directly to the peer agent without requiring @mention.
-			if ag, ok := o.resolveBotForChannel(ctx, msg.Channel, nil); ok {
-				targets = append(targets, dispatchTarget{agent: ag, isDefault: true})
-			}
-		} else if effectiveOrch != nil && strings.TrimSpace(*effectiveOrch) != "" {
-			// 3. Group channels fall back to the bound resident agent when configured.
-			if bound, ok := o.agent.ResolveChannelAgent(ctx, *effectiveOrch); ok {
-				targets = append(targets, dispatchTarget{agent: bound, isDefault: true})
+		} else {
+			switch chRow.Type {
+			case protocol.ChannelTypeDirect:
+				// 2. 1-on-1 Direct channels always route directly to the peer teammate.
+				if ag, ok := o.resolveDirectChannelAgent(ctx, msg.Channel); ok {
+					targets = []protocol.Agent{ag}
+				}
+			case protocol.ChannelTypeThread:
+				// 3. Threads auto-wake followed participating teammates without repeating @mentions.
+				targets = o.resolveThreadFollowedAgents(ctx, chRow, msg.Id)
+			case protocol.ChannelTypeChannel:
+				// 4. Group channels auto-wake when exactly 1 AI teammate is in the room; 0 or >=2 require @mention.
+				if members := o.activeEnabledChannelAgents(ctx, chRow.ID); len(members) == 1 {
+					targets = members
+				}
 			}
 		}
 
@@ -144,13 +229,12 @@ func (o *Orchestration) maybeDispatchChannelAgent(ctx context.Context, msg proto
 		if len(mentioned) == 0 {
 			return
 		}
-		var peers []dispatchTarget
+		var peers []protocol.Agent
 		for _, ag := range mentioned {
 			if senderAgentID != "" && strings.EqualFold(ag.Id, senderAgentID) {
 				continue
 			}
-			isDef := effectiveOrch != nil && strings.EqualFold(strings.TrimSpace(*effectiveOrch), ag.Id)
-			peers = append(peers, dispatchTarget{agent: ag, isDefault: isDef})
+			peers = append(peers, ag)
 		}
 		if len(peers) == 0 {
 			return
@@ -162,6 +246,13 @@ func (o *Orchestration) maybeDispatchChannelAgent(ctx context.Context, msg proto
 		}
 		disp.handoffHops[msg.Channel]++
 		disp.mu.Unlock()
+		roomID := chRow.ID
+		if chRow.Type == protocol.ChannelTypeThread && chRow.ParentID != nil && *chRow.ParentID != "" {
+			roomID = *chRow.ParentID
+		}
+		for _, ag := range peers {
+			o.channel.EnsureAgentMember(ctx, roomID, ag)
+		}
 		targets = peers
 		skipDebounce = true
 	}
@@ -170,24 +261,23 @@ func (o *Orchestration) maybeDispatchChannelAgent(ctx context.Context, msg proto
 		return
 	}
 
-	for _, t := range targets {
-		laneKey := msg.Channel + "|" + t.agent.Id
+	for _, ag := range targets {
+		laneKey := msg.Channel + "|" + ag.Id
 		if msg.Id != "" && !disp.markSeen(laneKey+"|"+string(msg.Id), o.store.NowMS()) {
 			continue
 		}
 		// Acknowledge receipt immediately with an 👀 reaction on the triggering message.
-		agentPID := protocol.ParticipantAgent(t.agent.Id)
+		agentPID := protocol.ParticipantAgent(ag.Id)
 		_, _ = o.channel.ReactionSet(ctx, protocol.ReactionSet{
 			Id:    msg.Id,
 			Emoji: "👀",
 			On:    true,
 			From:  &agentPID,
 		})
-		o.enqueueChannelTurn(msg.Channel, t.agent, channelTurnItem{
+		o.enqueueChannelTurn(msg.Channel, ag, channelTurnItem{
 			channelID:    msg.Channel,
 			msg:          msg,
-			targetAgent:  t.agent,
-			isDefault:    t.isDefault,
+			targetAgent:  ag,
 			skipDebounce: skipDebounce,
 		})
 	}
@@ -334,8 +424,9 @@ func (o *Orchestration) executeChannelAgentBatch(ctx context.Context, laneKey st
 	if err != nil || chRow == nil {
 		return
 	}
-	bindingChannelID, repoName, existingSessID := o.resolveChannelBindingState(ctx, chRow, laneKey, last.isDefault)
+	repoName := o.resolveChannelRepo(ctx, chRow)
 	effectiveMachine := o.resolveChannelMachine(ctx, chRow, ag)
+	existingSessID := o.agent.FindChannelSession(ctx, channelID, ag.Id, repoName, effectiveMachine)
 
 	cwd := ""
 	if effectiveMachine == protocol.LocalMachineId && repoName != "" && o.repo != nil {
@@ -344,10 +435,10 @@ func (o *Orchestration) executeChannelAgentBatch(ctx context.Context, laneKey st
 		}
 	}
 
-	chTitle := o.channel.ChannelTitle(ctx, bindingChannelID)
+	chTitle := o.channel.ChannelTitle(ctx, channelID)
 	sessID, apiErr := o.agent.EnsureChannelResidentSession(ctx, agent.ChannelResidentSessionSpec{
 		ExistingSessionID: existingSessID,
-		ChannelID:         bindingChannelID,
+		ChannelID:         channelID,
 		ChannelTitle:      chTitle,
 		RepoName:          repoName,
 		Cwd:               cwd,
@@ -358,15 +449,6 @@ func (o *Orchestration) executeChannelAgentBatch(ctx context.Context, laneKey st
 		return
 	}
 	disp := o.ensureChannelDispatcher()
-	if last.isDefault {
-		if existingSessID != sessID {
-			_ = o.channel.UpsertResidentSession(ctx, bindingChannelID, ag.Id, sessID)
-		}
-	} else {
-		disp.mu.Lock()
-		disp.adhoc[laneKey] = sessID
-		disp.mu.Unlock()
-	}
 
 	disp.mu.Lock()
 	disp.activeSess[laneKey] = sessID
@@ -379,6 +461,7 @@ func (o *Orchestration) executeChannelAgentBatch(ctx context.Context, laneKey st
 		if disp.pendingPermSess[channelID] == sessID {
 			delete(disp.pendingPerm, channelID)
 			delete(disp.pendingPermSess, channelID)
+			delete(disp.pendingPermAg, channelID)
 		}
 		disp.mu.Unlock()
 	}()
@@ -452,6 +535,7 @@ func (o *Orchestration) executeChannelAgentBatch(ctx context.Context, laneKey st
 			disp.mu.Lock()
 			disp.pendingPerm[channelID] = req.RequestId
 			disp.pendingPermSess[channelID] = sessID
+			disp.pendingPermAg[channelID] = ag.Id
 			disp.mu.Unlock()
 			summary := strings.TrimSpace(req.Summary)
 			if summary == "" {
@@ -498,33 +582,19 @@ func (o *Orchestration) executeChannelAgentBatch(ctx context.Context, laneKey st
 	o.sendChannelAgentMessage(ctx, channelID, ag, strings.TrimSpace(reply), replyTo, sendKey)
 }
 
-func (o *Orchestration) resolveChannelBindingState(
-	ctx context.Context,
-	chRow *store.ChannelRow,
-	laneKey string,
-	isDefault bool,
-) (bindingChannelID, repoName, existingSessID string) {
-	bindingChannelID = chRow.ID
-	if chRow.Repo != nil {
-		repoName = strings.TrimSpace(*chRow.Repo)
+func (o *Orchestration) resolveChannelRepo(ctx context.Context, chRow *store.ChannelRow) string {
+	if chRow == nil {
+		return ""
 	}
-	if chRow.ResidentSessionID != nil {
-		existingSessID = strings.TrimSpace(*chRow.ResidentSessionID)
+	if chRow.Repo != nil && strings.TrimSpace(*chRow.Repo) != "" {
+		return strings.TrimSpace(*chRow.Repo)
 	}
 	if chRow.Type == protocol.ChannelTypeThread && chRow.ParentID != nil && *chRow.ParentID != "" {
-		if parentRow, pErr := o.channel.GetChannelRow(ctx, *chRow.ParentID); pErr == nil && parentRow != nil {
-			if repoName == "" && parentRow.Repo != nil {
-				repoName = strings.TrimSpace(*parentRow.Repo)
-			}
+		if parentRow, pErr := o.channel.GetChannelRow(ctx, *chRow.ParentID); pErr == nil && parentRow != nil && parentRow.Repo != nil {
+			return strings.TrimSpace(*parentRow.Repo)
 		}
 	}
-	if !isDefault {
-		disp := o.ensureChannelDispatcher()
-		disp.mu.Lock()
-		existingSessID = disp.adhoc[laneKey]
-		disp.mu.Unlock()
-	}
-	return bindingChannelID, repoName, existingSessID
+	return ""
 }
 
 func (o *Orchestration) sendChannelAgentMessage(
@@ -551,6 +621,31 @@ func (o *Orchestration) sendChannelAgentMessage(
 		FromName: &agentName,
 		Agent:    &agentIDCopy,
 		ReplyTo:  replyTo,
+		SendKey:  &sendKey,
+	})
+}
+
+func (o *Orchestration) sendChannelCommandReply(
+	ctx context.Context,
+	channelID string,
+	ag *protocol.Agent,
+	text string,
+	sendKey string,
+) {
+	if ag != nil && strings.TrimSpace(ag.Id) != "" {
+		o.sendChannelAgentMessage(ctx, channelID, *ag, text, nil, sendKey)
+		return
+	}
+	if strings.TrimSpace(text) == "" || o == nil || o.channel == nil {
+		return
+	}
+	sysFrom := protocol.ParticipantId{Kind: protocol.ParticipantKindAgent, ID: "system"}
+	sysName := "VibeValley"
+	_, _ = o.channel.Send(ctx, protocol.SayRequest{
+		Id:       channelID,
+		Text:     text,
+		From:     &sysFrom,
+		FromName: &sysName,
 		SendKey:  &sendKey,
 	})
 }

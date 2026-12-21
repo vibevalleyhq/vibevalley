@@ -110,9 +110,9 @@ func TestMigration0015MigratesLegacyKVProjects(t *testing.T) {
 	}
 	if err := st.Database.Pool().ExecScript(ctx, `
 		DROP TABLE project;
-		DELETE FROM seaql_server_migrations WHERE version = 'm20261221_000001_projects_table';
+		DELETE FROM schema_migrations WHERE version = '0005_projects_table';
 	`); err != nil {
-		t.Fatalf("rewind 0015: %v", err)
+		t.Fatalf("rewind 0005: %v", err)
 	}
 	if err := st.Close(); err != nil {
 		t.Fatalf("Close: %v", err)

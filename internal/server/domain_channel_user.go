@@ -156,7 +156,196 @@ func (c *channelService) ListForActor(ctx context.Context, caller ActorContext) 
 		}
 		out = append(out, ch)
 	}
+	c.populateChannelParticipants(ctx, participant, out)
 	core.SortChannelsForSidebar(out)
+	return out
+}
+
+func (c *channelService) populateChannelParticipants(ctx context.Context, selfParticipant string, channels []protocol.Channel) {
+	if len(channels) == 0 || c == nil || c.chRepo == nil {
+		return
+	}
+	parts, err := c.chRepo.Participants(ctx)
+	if err != nil {
+		return
+	}
+	membersByCh := make(map[string][]string)
+	seenByCh := make(map[string]map[string]bool)
+	nameByPID := make(map[string]string)
+	for _, pt := range parts {
+		pid := strings.TrimSpace(pt.ID)
+		if pid == "" || strings.EqualFold(pid, "orchestrator") || strings.EqualFold(pid, "agent:orchestrator") {
+			continue
+		}
+		if n := strings.TrimSpace(pt.Name); n != "" {
+			nameByPID[pid] = n
+		}
+		if pt.ChannelID == "" || pt.LeftAt != nil {
+			continue
+		}
+		if seenByCh[pt.ChannelID] == nil {
+			seenByCh[pt.ChannelID] = make(map[string]bool)
+		}
+		if seenByCh[pt.ChannelID][pid] {
+			continue
+		}
+		seenByCh[pt.ChannelID][pid] = true
+		membersByCh[pt.ChannelID] = append(membersByCh[pt.ChannelID], pid)
+	}
+
+	for i := range channels {
+		ch := &channels[i]
+		if mems := membersByCh[ch.Id]; len(mems) > 0 {
+			cp := append([]string(nil), mems...)
+			ch.Members = &cp
+		}
+		if ch.Type == protocol.ChannelTypeDirect {
+			peerPID := ""
+			for _, pid := range membersByCh[ch.Id] {
+				if pid != selfParticipant {
+					peerPID = pid
+					break
+				}
+			}
+			if peerPID == "" {
+				peerPID = inferDirectPeerFromID(ch.Id, selfParticipant)
+			}
+			if peerPID != "" {
+				pCopy := peerPID
+				ch.Peer = &pCopy
+				if (ch.Name == nil || *ch.Name == "") && ch.Title == ch.Id {
+					if disp := strings.TrimSpace(nameByPID[peerPID]); disp != "" {
+						ch.Title = disp
+					} else if after, ok := strings.CutPrefix(peerPID, "agent:"); ok && after != "" {
+						ch.Title = after
+					}
+				}
+			}
+		}
+	}
+}
+
+func inferDirectPeerFromID(channelID, selfParticipant string) string {
+	if rest, ok := strings.CutPrefix(channelID, "dm_u_"); ok {
+		if _, agentID, ok := strings.Cut(rest, "__a_"); ok && strings.TrimSpace(agentID) != "" {
+			return "agent:" + strings.TrimSpace(agentID)
+		}
+		if a, b, ok := strings.Cut(rest, "__u_"); ok {
+			selfUID := strings.TrimPrefix(selfParticipant, "user:")
+			if a == selfUID && b != "" {
+				return "user:" + b
+			}
+			if b == selfUID && a != "" {
+				return "user:" + a
+			}
+		}
+		return ""
+	}
+	if agentID, ok := strings.CutPrefix(channelID, "dm_"); ok && strings.TrimSpace(agentID) != "" {
+		return "agent:" + strings.TrimSpace(agentID)
+	}
+	return ""
+}
+
+// SeedDefaultChannelAgents ensures enabled real agent profiles are seeded into the default channel
+// without overriding any prior explicit MemberRemove (left_at IS NOT NULL).
+func (c *channelService) SeedDefaultChannelAgents(ctx context.Context, agents []protocol.Agent) {
+	if c == nil || c.chRepo == nil || len(agents) == 0 {
+		return
+	}
+	defID := c.DefaultChannelID(ctx)
+	if defID == "" {
+		return
+	}
+	now := c.nowMS()
+	for _, ag := range agents {
+		id := strings.TrimSpace(ag.Id)
+		if !ag.Enabled || id == "" || strings.EqualFold(id, "orchestrator") {
+			continue
+		}
+		name := strings.TrimSpace(ag.Name)
+		if name == "" {
+			name = id
+		}
+		pid := protocol.ParticipantAgent(id).String()
+		_ = c.chRepo.SeedRoomParticipantIfAbsent(ctx, defID, pid, protocol.ActorKindAgent, name, &id, now)
+	}
+}
+
+// EnsureAgentMember ensures an agent profile is an active participant of channelID (clearing any prior left_at).
+func (c *channelService) EnsureAgentMember(ctx context.Context, channelID string, ag protocol.Agent) {
+	if c == nil || c.chRepo == nil || strings.TrimSpace(channelID) == "" {
+		return
+	}
+	id := strings.TrimSpace(ag.Id)
+	if id == "" || strings.EqualFold(id, "orchestrator") {
+		return
+	}
+	ch, err := c.chRepo.GetChannel(ctx, channelID)
+	if err != nil || ch == nil || ch.Type != protocol.ChannelTypeChannel {
+		return
+	}
+	pid := protocol.ParticipantAgent(id).String()
+	name := strings.TrimSpace(ag.Name)
+	if name == "" {
+		name = id
+	}
+	if parts, pErr := c.chRepo.Participants(ctx); pErr == nil {
+		for _, pt := range parts {
+			if pt.ChannelID == channelID && pt.ID == pid && pt.LeftAt == nil {
+				return
+			}
+		}
+	}
+	_ = c.chRepo.WriteTx(ctx, protocol.SliceMaskCollab, []protocol.DomainStampKind{protocol.StampChannels}, func(tx *db.Tx) error {
+		return c.chRepo.UpsertParticipantInTx(ctx, tx, store.ParticipantRow{
+			ChannelID: channelID, ID: pid, Kind: protocol.ActorKindAgent, Name: name, AgentID: &id, JoinedAt: c.nowMS(),
+		})
+	})
+}
+
+// RemoveDeletedAgent marks a deleted agent profile as having left all channels.
+func (c *channelService) RemoveDeletedAgent(ctx context.Context, agentID string) {
+	if c == nil || c.chRepo == nil {
+		return
+	}
+	id := strings.TrimSpace(strings.TrimPrefix(agentID, "agent:"))
+	if id == "" {
+		return
+	}
+	_ = c.chRepo.WriteTx(ctx, protocol.SliceMaskCollab, []protocol.DomainStampKind{protocol.StampChannels}, func(tx *db.Tx) error {
+		return c.chRepo.ParticipantLeftInTx(ctx, tx, protocol.ParticipantAgent(id).String(), c.nowMS())
+	})
+}
+
+// ActiveAgentMemberIDs returns distinct active (left_at IS NULL) agent profile IDs in channelID in join order.
+func (c *channelService) ActiveAgentMemberIDs(ctx context.Context, channelID string) []string {
+	if c == nil || c.chRepo == nil || strings.TrimSpace(channelID) == "" {
+		return nil
+	}
+	parts, err := c.chRepo.Participants(ctx)
+	if err != nil {
+		return nil
+	}
+	var out []string
+	seen := make(map[string]bool)
+	for _, pt := range parts {
+		if pt.ChannelID != channelID || pt.LeftAt != nil {
+			continue
+		}
+		if pt.Kind != protocol.ActorKindAgent && !strings.HasPrefix(pt.ID, "agent:") {
+			continue
+		}
+		agID := strings.TrimSpace(strings.TrimPrefix(pt.ID, "agent:"))
+		if agID == "" && pt.AgentID != nil {
+			agID = strings.TrimSpace(*pt.AgentID)
+		}
+		if agID == "" || strings.EqualFold(agID, "orchestrator") || seen[agID] {
+			continue
+		}
+		seen[agID] = true
+		out = append(out, agID)
+	}
 	return out
 }
 
@@ -201,21 +390,30 @@ func (c *channelService) DirectCreate(ctx context.Context, req protocol.ChannelD
 	if rawPeer == "" {
 		return "", protocol.NewApiError(protocol.BizCodeInvalidInput, "agent or peer is required")
 	}
+	cleanAgentPeer := strings.TrimSpace(strings.TrimPrefix(rawPeer, "agent:"))
+	if strings.EqualFold(cleanAgentPeer, "orchestrator") {
+		return "", protocol.NewApiError(protocol.BizCodeAgentNotFound, "agent not found")
+	}
 
-	// Solo fast path for legacy agent DMs ("dm_<agent>").
+	// Solo fast path for agent DMs ("dm_<agent>").
 	isUserPeer := strings.HasPrefix(rawPeer, "@") || strings.HasPrefix(rawPeer, "user:")
 	if !isUserPeer && !caller.IsTeam {
-		id := "dm_" + rawPeer
-		if existing, _ := c.findChannel(ctx, id); existing != nil {
-			return id, nil
-		}
+		id := "dm_" + cleanAgentPeer
+		peerPID := protocol.ParticipantAgent(cleanAgentPeer).String()
+		selfPID := caller.ParticipantString()
 		now := c.nowMS()
-		agentCopy := strings.TrimPrefix(rawPeer, "agent:")
 		if err := c.chRepo.WriteTx(ctx, protocol.SliceMaskCollab, []protocol.DomainStampKind{protocol.StampChannels}, func(tx *db.Tx) error {
-			if err := c.chRepo.CreateDirectInTx(ctx, tx, id, now); err != nil {
-				return err
+			if existing, _ := c.findChannel(ctx, id); existing == nil {
+				if err := c.chRepo.CreateDirectInTx(ctx, tx, id, now); err != nil {
+					return err
+				}
 			}
-			_ = c.chRepo.UpdateChannelInTx(ctx, tx, id, nil, nil, &agentCopy, now)
+			_ = c.chRepo.UpsertParticipantInTx(ctx, tx, store.ParticipantRow{
+				ChannelID: id, ID: selfPID, Kind: protocol.ActorKindUser, Name: caller.DisplayName, JoinedAt: now,
+			})
+			_ = c.chRepo.UpsertParticipantInTx(ctx, tx, store.ParticipantRow{
+				ChannelID: id, ID: peerPID, Kind: protocol.ActorKindAgent, Name: cleanAgentPeer, AgentID: &cleanAgentPeer, JoinedAt: now,
+			})
 			return nil
 		}); err != nil {
 			return "", protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
@@ -229,6 +427,7 @@ func (c *channelService) DirectCreate(ctx context.Context, req protocol.ChannelD
 	}
 	selfPID := caller.ParticipantString()
 	var dmID string
+	var peerAgentPtr *string
 	if peerKind == protocol.ActorKindUser {
 		peerUID := strings.TrimPrefix(peerPID, "user:")
 		a, b := caller.UserID, peerUID
@@ -238,6 +437,7 @@ func (c *channelService) DirectCreate(ctx context.Context, req protocol.ChannelD
 		dmID = "dm_u_" + a + "__u_" + b
 	} else {
 		agentID := strings.TrimPrefix(peerPID, "agent:")
+		peerAgentPtr = &agentID
 		dmID = "dm_u_" + caller.UserID + "__a_" + agentID
 	}
 
@@ -247,16 +447,12 @@ func (c *channelService) DirectCreate(ctx context.Context, req protocol.ChannelD
 			if err := c.chRepo.CreateDirectInTx(ctx, tx, dmID, now); err != nil {
 				return err
 			}
-			if peerKind == protocol.ActorKindAgent {
-				agentCopy := strings.TrimPrefix(peerPID, "agent:")
-				_ = c.chRepo.UpdateChannelInTx(ctx, tx, dmID, nil, nil, &agentCopy, now)
-			}
 		}
 		_ = c.chRepo.UpsertParticipantInTx(ctx, tx, store.ParticipantRow{
 			ChannelID: dmID, ID: selfPID, Kind: protocol.ActorKindUser, Name: caller.DisplayName, JoinedAt: now,
 		})
 		_ = c.chRepo.UpsertParticipantInTx(ctx, tx, store.ParticipantRow{
-			ChannelID: dmID, ID: peerPID, Kind: peerKind, Name: peerName, JoinedAt: now,
+			ChannelID: dmID, ID: peerPID, Kind: peerKind, Name: peerName, AgentID: peerAgentPtr, JoinedAt: now,
 		})
 		return nil
 	}); err != nil {
@@ -265,7 +461,7 @@ func (c *channelService) DirectCreate(ctx context.Context, req protocol.ChannelD
 	return dmID, nil
 }
 
-// MemberAdd adds a user or agent participant to a private channel.
+// MemberAdd adds a user or agent participant to a channel.
 func (c *channelService) MemberAdd(ctx context.Context, req protocol.ChannelMemberRequest) *protocol.ApiError {
 	caller := ActorFrom(ctx)
 	ch, apiErr := c.requireChannelAccess(ctx, req.Id)
@@ -289,9 +485,17 @@ func (c *channelService) MemberAdd(ctx context.Context, req protocol.ChannelMemb
 	if apiErr != nil {
 		return apiErr
 	}
+	var agPtr *string
+	if kind == protocol.ActorKindAgent {
+		agID := strings.TrimPrefix(pid, "agent:")
+		if strings.EqualFold(agID, "orchestrator") || agID == "" {
+			return protocol.NewApiError(protocol.BizCodeAgentNotFound, "agent not found")
+		}
+		agPtr = &agID
+	}
 	if err := c.chRepo.WriteTx(ctx, protocol.SliceMaskCollab|protocol.SliceMaskInbox, []protocol.DomainStampKind{protocol.StampChannels}, func(tx *db.Tx) error {
 		return c.chRepo.UpsertParticipantInTx(ctx, tx, store.ParticipantRow{
-			ChannelID: ch.ID, ID: pid, Kind: kind, Name: name, JoinedAt: c.nowMS(),
+			ChannelID: ch.ID, ID: pid, Kind: kind, Name: name, AgentID: agPtr, JoinedAt: c.nowMS(),
 		})
 	}); err != nil {
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
