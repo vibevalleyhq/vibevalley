@@ -18,7 +18,6 @@ import (
 
 	"vibevalley.dev/vibevalley/internal/protocol"
 	debugproto "vibevalley.dev/vibevalley/internal/protocol/debug"
-	"vibevalley.dev/vibevalley/internal/server/gateway"
 	"vibevalley.dev/vibevalley/internal/store"
 )
 
@@ -64,20 +63,20 @@ func TestIntegrationRestartPersistsIssuesChannelsAndNotes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateApp 1: %v", err)
 	}
-	iss, apiErr := gateway.InvokeTyped[protocol.IssueRequest, protocol.AppliedIssue](
-		ctx, app1.InProc(), "issue.create", protocol.IssueRequest{Title: "Survives restart"},
+	iss, apiErr := callInProc(
+		ctx, app1.InProc(), protocol.OpIssueCreate, protocol.IssueRequest{Title: "Survives restart"},
 	)
 	if apiErr != nil {
 		t.Fatalf("issue.create: %v", apiErr)
 	}
-	if _, apiErr := gateway.InvokeTyped[protocol.SayRequest, protocol.ChatMessage](
-		ctx, app1.InProc(), "channel.message.send", protocol.SayRequest{Id: "general", Text: "Persisted chat"},
+	if _, apiErr := callInProc(
+		ctx, app1.InProc(), protocol.OpChannelMessageSend, protocol.SayRequest{Id: "general", Text: "Persisted chat"},
 	); apiErr != nil {
 		t.Fatalf("channel.message.send: %v", apiErr)
 	}
 	md := "# Persisted Note\n\nBody text."
-	nt, apiErr := gateway.InvokeTyped[protocol.NoteRequest, protocol.Note](
-		ctx, app1.InProc(), "note.create", protocol.NoteRequest{Title: "Persisted Note", NoteType: protocol.NoteTypeDoc, Markdown: &md},
+	nt, apiErr := callInProc(
+		ctx, app1.InProc(), protocol.OpNoteCreate, protocol.NoteRequest{Title: "Persisted Note", NoteType: protocol.NoteTypeDoc, Markdown: &md},
 	)
 	if apiErr != nil {
 		t.Fatalf("note.create: %v", apiErr)
@@ -95,27 +94,17 @@ func TestIntegrationRestartPersistsIssuesChannelsAndNotes(t *testing.T) {
 	}
 	defer func() { _ = app2.Close(ctx) }()
 
-	gotIss, apiErr := gateway.InvokeTyped[struct {
-		Id string `json:"id"`
-	}, protocol.Issue](ctx, app2.InProc(), "issue.get", struct {
-		Id string `json:"id"`
-	}{Id: iss.Id})
+	gotIss, apiErr := callInProc(ctx, app2.InProc(), protocol.OpIssueGet, protocol.IssueGetInput{Id: iss.Id})
 	if apiErr != nil || gotIss.Title != "Survives restart" {
 		t.Fatalf("reloaded issue mismatch: %+v err=%v", gotIss, apiErr)
 	}
-	msgs, apiErr := gateway.InvokeTyped[protocol.ChannelMessageListInput, []protocol.ChatMessage](
-		ctx, app2.InProc(), "channel.message.list", protocol.ChannelMessageListInput{Id: "general"},
+	msgs, apiErr := callInProc(
+		ctx, app2.InProc(), protocol.OpChannelMessageList, protocol.ChannelMessageListInput{Id: "general"},
 	)
 	if apiErr != nil || len(msgs) == 0 || msgs[len(msgs)-1].Text != "Persisted chat" {
 		t.Fatalf("reloaded channel messages mismatch: %+v err=%v", msgs, apiErr)
 	}
-	gotNote, apiErr := gateway.InvokeTyped[struct {
-		Id protocol.NoteId `json:"id"`
-	}, protocol.Note](
-		ctx, app2.InProc(), "note.get", struct {
-			Id protocol.NoteId `json:"id"`
-		}{Id: nt.ID},
-	)
+	gotNote, apiErr := callInProc(ctx, app2.InProc(), protocol.OpNoteGet, protocol.NoteGetInput{ID: nt.ID})
 	if apiErr != nil || gotNote.Title != "Persisted Note" {
 		t.Fatalf("reloaded note mismatch: %+v err=%v", gotNote, apiErr)
 	}
@@ -176,8 +165,8 @@ func TestIntegrationSSELastEventIDReplayAndLiveDelta(t *testing.T) {
 	go func() {
 		defer close(mutDone)
 		time.Sleep(40 * time.Millisecond)
-		_, _ = gateway.InvokeTyped[protocol.IssueRequest, protocol.AppliedIssue](
-			context.Background(), app.InProc(), "issue.create", protocol.IssueRequest{Title: "Live SSE Issue"},
+		_, _ = callInProc(
+			context.Background(), app.InProc(), protocol.OpIssueCreate, protocol.IssueRequest{Title: "Live SSE Issue"},
 		)
 	}()
 
@@ -379,16 +368,16 @@ func TestIntegrationNoteCoverAndHTMLExportHTTPHandlers(t *testing.T) {
 	defer func() { _ = ln.Shutdown(ctx) }()
 
 	md := "# Exported Doc\n\nRendered via HTTP."
-	nt, apiErr := gateway.InvokeTyped[protocol.NoteRequest, protocol.Note](
-		ctx, app.InProc(), "note.create", protocol.NoteRequest{Title: "HTTP Note", NoteType: protocol.NoteTypeDoc, Markdown: &md},
+	nt, apiErr := callInProc(
+		ctx, app.InProc(), protocol.OpNoteCreate, protocol.NoteRequest{Title: "HTTP Note", NoteType: protocol.NoteTypeDoc, Markdown: &md},
 	)
 	if apiErr != nil {
 		t.Fatal(apiErr)
 	}
 	pngB64 := base64.StdEncoding.EncodeToString(makeIntegrationPNG(t))
 	mime := "image/png"
-	if _, apiErr := gateway.InvokeTyped[protocol.NoteCoverSetRequest, *protocol.NoteCover](
-		ctx, app.InProc(), "note.cover.set", protocol.NoteCoverSetRequest{ID: nt.ID, Mime: &mime, Data: &pngB64},
+	if _, apiErr := callInProc(
+		ctx, app.InProc(), protocol.OpNoteCoverSet, protocol.NoteCoverSetRequest{ID: nt.ID, Mime: &mime, Data: &pngB64},
 	); apiErr != nil {
 		t.Fatal(apiErr)
 	}
@@ -429,8 +418,8 @@ func TestIntegrationMediaInputHTTPUploadAndDownload(t *testing.T) {
 	}
 	defer func() { _ = ln.Shutdown(ctx) }()
 
-	inp, apiErr := gateway.InvokeTyped[protocol.MediaInputRequest, protocol.MediaInput](
-		ctx, app.InProc(), "media.input.create", protocol.MediaInputRequest{
+	inp, apiErr := callInProc(
+		ctx, app.InProc(), protocol.OpMediaInputCreate, protocol.MediaInputRequest{
 			Kind: protocol.MediaInputKindAudio,
 			Name: "raw.wav",
 			Mime: "audio/wav",
@@ -575,19 +564,19 @@ func TestIntegrationOrchestrationIssueDoneAwardsFarmCoins(t *testing.T) {
 	ctx := context.Background()
 	bridge := app.InProc()
 
-	i1, _ := gateway.InvokeTyped[protocol.IssueRequest, protocol.AppliedIssue](
-		ctx, bridge, "issue.create", protocol.IssueRequest{Title: "Coin task 1"},
+	i1, _ := callInProc(
+		ctx, bridge, protocol.OpIssueCreate, protocol.IssueRequest{Title: "Coin task 1"},
 	)
-	i2, _ := gateway.InvokeTyped[protocol.IssueRequest, protocol.AppliedIssue](
-		ctx, bridge, "issue.create", protocol.IssueRequest{Title: "Coin task 2"},
+	i2, _ := callInProc(
+		ctx, bridge, protocol.OpIssueCreate, protocol.IssueRequest{Title: "Coin task 2"},
 	)
-	_, _ = gateway.InvokeTyped[protocol.IssueStatusUpdateInput, protocol.AppliedIssue](
-		ctx, bridge, "issue.status.update", protocol.IssueStatusUpdateInput{Id: i1.Id, Status: protocol.IssueStatusDone},
+	_, _ = callInProc(
+		ctx, bridge, protocol.OpIssueStatusUpdate, protocol.IssueStatusUpdateInput{Id: i1.Id, Status: protocol.IssueStatusDone},
 	)
-	_, _ = gateway.InvokeTyped[protocol.IssueStatusUpdateInput, protocol.AppliedIssue](
-		ctx, bridge, "issue.status.update", protocol.IssueStatusUpdateInput{Id: i2.Id, Status: protocol.IssueStatusDone},
+	_, _ = callInProc(
+		ctx, bridge, protocol.OpIssueStatusUpdate, protocol.IssueStatusUpdateInput{Id: i2.Id, Status: protocol.IssueStatusDone},
 	)
-	shop, apiErr := gateway.InvokeTyped[struct{}, protocol.FarmShopView](ctx, bridge, "game.shop.list", struct{}{})
+	shop, apiErr := callInProc(ctx, bridge, protocol.OpGameShopList, protocol.NoInput{})
 	if apiErr != nil || shop.Coins != 150 {
 		t.Fatalf("expected 150 coins (100 + 25*2), got %+v err=%v", shop, apiErr)
 	}
@@ -600,30 +589,30 @@ func TestIntegrationDebugTrajectoryListGetAndExport(t *testing.T) {
 	bridge := app.InProc()
 
 	title := "Debug Trajectory Session"
-	ws, apiErr := gateway.InvokeTyped[protocol.SessionOpenWorkspaceInput, protocol.SessionWorkspace](
-		ctx, bridge, "session.openWorkspace", protocol.SessionOpenWorkspaceInput{Runtime: "vivian", Title: &title},
+	ws, apiErr := callInProc(
+		ctx, bridge, protocol.OpSessionOpenWorkspace, protocol.SessionOpenWorkspaceInput{Runtime: "vivian", Title: &title},
 	)
 	if apiErr != nil {
 		t.Fatal(apiErr)
 	}
-	if _, apiErr := gateway.InvokeTyped[protocol.SessionSendInput, struct{}](
-		ctx, bridge, "session.send", protocol.SessionSendInput{Id: ws.Id, Text: "Explain architecture"},
+	if _, apiErr := callInProc(
+		ctx, bridge, protocol.OpSessionSend, protocol.SessionSendInput{Id: ws.Id, Text: "Explain architecture"},
 	); apiErr != nil {
 		t.Fatal(apiErr)
 	}
 
-	list, apiErr := gateway.InvokeTyped[struct{}, []debugproto.DebugTrajectorySummary](ctx, bridge, "debug.trajectory.list", struct{}{})
+	list, apiErr := callInProc(ctx, bridge, debugproto.OpDebugTrajectoryList, protocol.NoInput{})
 	if apiErr != nil || len(list) == 0 {
 		t.Fatalf("debug.trajectory.list failed: len=%d err=%v", len(list), apiErr)
 	}
-	detail, apiErr := gateway.InvokeTyped[debugproto.DebugTrajectoryGetRequest, debugproto.DebugTrajectoryDetail](
-		ctx, bridge, "debug.trajectory.get", debugproto.DebugTrajectoryGetRequest{Id: ws.Id},
+	detail, apiErr := callInProc(
+		ctx, bridge, debugproto.OpDebugTrajectoryGet, debugproto.DebugTrajectoryGetRequest{Id: ws.Id},
 	)
 	if apiErr != nil || detail.Summary.Id != ws.Id {
 		t.Fatalf("debug.trajectory.get mismatch: %+v err=%v", detail, apiErr)
 	}
-	exp, apiErr := gateway.InvokeTyped[debugproto.DebugTrajectoryExportRequest, debugproto.DebugTrajectoryExportResult](
-		ctx, bridge, "debug.trajectory.export", debugproto.DebugTrajectoryExportRequest{Id: ws.Id},
+	exp, apiErr := callInProc(
+		ctx, bridge, debugproto.OpDebugTrajectoryExport, debugproto.DebugTrajectoryExportRequest{Id: ws.Id},
 	)
 	if apiErr != nil || exp.Dir == "" {
 		t.Fatalf("debug.trajectory.export failed: %+v err=%v", exp, apiErr)
@@ -666,8 +655,8 @@ func TestIntegrationFullWorkflowIssueChannelNoteSession(t *testing.T) {
 	bridge := app.InProc()
 
 	// 1. Create issue
-	iss, apiErr := gateway.InvokeTyped[protocol.IssueRequest, protocol.AppliedIssue](
-		ctx, bridge, "issue.create", protocol.IssueRequest{Title: "End-to-end feature"},
+	iss, apiErr := callInProc(
+		ctx, bridge, protocol.OpIssueCreate, protocol.IssueRequest{Title: "End-to-end feature"},
 	)
 	if apiErr != nil {
 		t.Fatal(apiErr)
@@ -676,22 +665,22 @@ func TestIntegrationFullWorkflowIssueChannelNoteSession(t *testing.T) {
 	if env := bridge.Call(ctx, "channel.message.send", mustMarshal(protocol.SayRequest{Id: "general", Text: "Working on #1"})); env.BizCode != 0 {
 		t.Fatalf("channel send failed: %+v", env)
 	}
-	msgs, apiErr := gateway.InvokeTyped[protocol.ChannelMessageListInput, []protocol.ChatMessage](
-		ctx, bridge, "channel.message.list", protocol.ChannelMessageListInput{Id: "general"},
+	msgs, apiErr := callInProc(
+		ctx, bridge, protocol.OpChannelMessageList, protocol.ChannelMessageListInput{Id: "general"},
 	)
 	if apiErr != nil || len(msgs) == 0 || msgs[len(msgs)-1].Text != "Working on #1" {
 		t.Fatalf("channel message list mismatch: %+v err=%v", msgs, apiErr)
 	}
 	// 3. Create doc note linked to issue
 	issID := string(iss.Id)
-	if _, apiErr := gateway.InvokeTyped[protocol.NoteRequest, protocol.Note](
-		ctx, bridge, "note.create", protocol.NoteRequest{Title: "Spec #1", NoteType: protocol.NoteTypeDoc, Issue: &issID},
+	if _, apiErr := callInProc(
+		ctx, bridge, protocol.OpNoteCreate, protocol.NoteRequest{Title: "Spec #1", NoteType: protocol.NoteTypeDoc, Issue: &issID},
 	); apiErr != nil {
 		t.Fatal(apiErr)
 	}
 	// 4. Open session, send prompt, close session
-	ws, apiErr := gateway.InvokeTyped[protocol.SessionOpenWorkspaceInput, protocol.SessionWorkspace](
-		ctx, bridge, "session.openWorkspace", protocol.SessionOpenWorkspaceInput{Runtime: "vivian"},
+	ws, apiErr := callInProc(
+		ctx, bridge, protocol.OpSessionOpenWorkspace, protocol.SessionOpenWorkspaceInput{Runtime: "vivian"},
 	)
 	if apiErr != nil {
 		t.Fatal(apiErr)

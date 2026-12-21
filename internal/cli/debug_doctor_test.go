@@ -49,7 +49,7 @@ func TestDoctorUnavailableRuntimeAndMetricsFlag(t *testing.T) {
 		switch r.URL.Path {
 		case "/api/v1/health":
 			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"ok":true,"version":"1.0.0-test"}`))
+			_, _ = w.Write([]byte(`{"bizCode":0,"message":"ok","data":{"ok":true,"version":"1.0.0-test"}}`))
 		case "/api/v1/slice/board":
 			sw, err := kitnet.NewSSEWriter(w)
 			if err != nil {

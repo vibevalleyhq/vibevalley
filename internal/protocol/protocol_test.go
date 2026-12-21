@@ -291,14 +291,26 @@ func TestEndpointsNativeAndSubscriptionsExhaustive(t *testing.T) {
 		seen[ep.Op] = true
 	}
 
-	if len(AllNativeEndpointIds) != len(NativeEndpoints) {
-		t.Fatalf("native mismatch")
-	}
-	for i, ep := range NativeEndpoints {
-		id, ok := NativeEndpointIdFromOp(ep.Op)
-		if !ok || id != AllNativeEndpointIds[i] {
-			t.Fatalf("native mismatch at %d (%s)", i, ep.Op)
+	localCount := 0
+	for _, ep := range Endpoints {
+		if ep.LocalOnly {
+			localCount++
 		}
+	}
+	if localCount != 3 {
+		t.Fatalf("expected 3 LocalOnly endpoints in unified registry, got %d", localCount)
+	}
+	for _, id := range []EndpointId{NativeEndpointMediaInputFile, NativeEndpointMediaInputUploadFile, NativeEndpointAttachmentFile} {
+		gotID, ok := EndpointIdFromOp(id.Op())
+		if !ok || gotID != id || !id.Spec().LocalOnly {
+			t.Fatalf("local-only endpoint lookup mismatch for %d (%s)", id, id.Op())
+		}
+	}
+	if err := CheckResult(OpNativeAttachmentFile.Op(), json.RawMessage(`{"path":"/tmp/a","type":"text/plain","name":"a"}`)); err != nil {
+		t.Fatalf("expected valid attachment.file result to pass CheckResult, got %v", err)
+	}
+	if err := CheckResult(OpNativeAttachmentFile.Op(), json.RawMessage(`{"path":123}`)); err == nil {
+		t.Fatal("expected invalid attachment.file result to fail CheckResult")
 	}
 
 	if len(AllSubscriptionIds) != len(Subscriptions) || len(Subscriptions) != 7 {

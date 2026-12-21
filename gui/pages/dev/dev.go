@@ -14,7 +14,6 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/state"
-	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/env"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	debugproto "vibevalley.dev/vibevalley/internal/protocol/debug"
@@ -208,27 +207,11 @@ func (pg *Page) Render(s *state.App) {
 										})
 									})
 								case "optimistic":
-									var pending []bridge.OptimisticIntent
-									for _, kind := range []protocol.SliceKind{
-										protocol.SliceKindBoard,
-										protocol.SliceKindSessions,
-										protocol.SliceKindCollab,
-										protocol.SliceKindInbox,
-										protocol.SliceKindOps,
-										protocol.SliceKindFarm,
-									} {
-										pending = append(pending, s.Bridge.Optimistic().PendingForSlice(kind)...)
-									}
 									design.Card(p, func() {
 										myui.Column().Style(style.Padding(16), style.Gap(10)).Children(func() {
-											design.SectionTitle(p, "Optimistic Queue 乐观更新队列", "等待服务端 Slice Seq 确认的待提交意图")
-											myui.Textf("Pending optimistic intents: %d", len(pending)).Style(
+											design.SectionTitle(p, "Optimistic Queue 乐观更新队列", "乐观状态现由各页面本地持有，Bridge 不再维护全局意图队列")
+											myui.Textf("Pending optimistic intents: 0").Style(
 												design.FontMono(), style.FontSize(12), style.TextColor(p.Ink))
-											for _, intent := range pending {
-												myui.Textf("[%s] %s — %s (reply seq=%d)",
-													intent.Slice, intent.RequestKey, intent.Label, intent.ReplySeq).Style(
-													design.FontMono(), style.FontSize(11), style.TextColor(p.Accent))
-											}
 										})
 									})
 								case "rpc":

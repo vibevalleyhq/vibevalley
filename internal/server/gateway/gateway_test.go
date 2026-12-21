@@ -106,14 +106,13 @@ func (m *mockServer) Call(ctx context.Context, caller CallerContext, op string, 
 				return EncodeResult(res)
 			case protocol.OpSettingGet.ID():
 				return nil, protocol.NewApiError(protocol.BizCodeInternalError, "sqlite secret path /Users/leak/db")
+			case protocol.OpNativeAttachmentFile.ID(), protocol.OpNativeMediaInputFile.ID(), protocol.OpNativeMediaInputUploadFile.ID():
+				return EncodeResult(struct {
+					Op string `json:"op"`
+				}{Op: id.Op()})
 			default:
 				return EncodeResult(struct{ OK bool }{OK: true})
 			}
-		},
-		func(_ context.Context, _ CallerContext, id protocol.NativeEndpointId, _ json.RawMessage) (json.RawMessage, *protocol.ApiError) {
-			return EncodeResult(struct {
-				Op string `json:"op"`
-			}{Op: id.Op()})
 		},
 	)
 }
@@ -501,7 +500,6 @@ func TestRunRPCKernel(t *testing.T) {
 			}
 			return EncodeResult(protocol.Health{Ok: true, Version: "1.0"})
 		},
-		nil,
 	)
 	if customEnv.TraceId == nil || *customEnv.TraceId != customTID || ctxTraceID != customTID {
 		t.Fatalf("trace ID mismatch: env=%v ctx=%s want=%s", customEnv.TraceId, ctxTraceID, customTID)
@@ -534,9 +532,9 @@ func TestRunRPCKernel(t *testing.T) {
 	}
 }
 
-// ── 3. InProcBridge Zero-Copy & InvokeTyped Tests ────────────────────────────
+// ── 3. InProcBridge Zero-Copy & Call Tests ───────────────────────────────────
 
-func TestInProcBridgeZeroCopyAndInvokeTyped(t *testing.T) {
+func TestInProcBridgeZeroCopyAndCall(t *testing.T) {
 	srv := newMockServer(nil)
 	bridge := NewInProcBridge(srv)
 
@@ -567,19 +565,23 @@ func TestInProcBridgeZeroCopyAndInvokeTyped(t *testing.T) {
 		t.Fatalf("expected all 6 slice accessors to return non-nil snapshots")
 	}
 
-	// InvokeTyped success
-	health, apiErr := InvokeTyped[struct{}, protocol.Health](context.Background(), bridge, "server.health.get", struct{}{})
-	if apiErr != nil {
-		t.Fatalf("InvokeTyped health failed: %v", apiErr)
+	// Call success
+	env := bridge.Call(context.Background(), protocol.OpServerHealthGet.Op(), nil)
+	if env.BizCode != 0 {
+		t.Fatalf("Call health failed: %+v", env)
+	}
+	var health protocol.Health
+	if err := json.Unmarshal(env.Data, &health); err != nil {
+		t.Fatalf("unmarshal health failed: %v", err)
 	}
 	if !health.Ok || health.Version != "0.9.0-test" {
 		t.Fatalf("unexpected health response: %+v", health)
 	}
 
-	// InvokeTyped error propagation
-	_, apiErr = InvokeTyped[struct{}, protocol.Health](context.Background(), bridge, "no.such.op", struct{}{})
-	if apiErr == nil || apiErr.BizCode != protocol.BizCodeRouteNotFound {
-		t.Fatalf("expected RouteNotFound from InvokeTyped, got %v", apiErr)
+	// Call error propagation
+	errEnv := bridge.Call(context.Background(), "no.such.op", nil)
+	if errEnv.BizCode != protocol.BizCodeRouteNotFound.Code() {
+		t.Fatalf("expected RouteNotFound from Call, got %+v", errEnv)
 	}
 
 	// Subscribe through InProcBridge

@@ -2,6 +2,7 @@ package bridge
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -124,5 +125,37 @@ func TestRemoteTransportTimeoutOnUnresponsiveServer(t *testing.T) {
 	}
 	if elapsed > 2*time.Second {
 		t.Fatalf("expected HydrateAll timeout within client budget, took %v", elapsed)
+	}
+}
+
+func TestRemoteTransportCallChecksBizCodeOn2xx(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/v1/issue/create":
+			_, _ = w.Write([]byte(`{"bizCode":300002,"message":"issue refused"}`))
+		case "/api/v1/auth/logout":
+			_, _ = w.Write([]byte(`{"bizCode":0,"message":"ok"}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	rt, err := NewRemoteTransport(srv.URL, "tok")
+	if err != nil {
+		t.Fatalf("NewRemoteTransport: %v", err)
+	}
+	defer rt.Close()
+
+	_, err = rt.Call(context.Background(), protocol.OpIssueCreate.Op(), nil)
+	var apiErr *protocol.ApiError
+	if !errors.As(err, &apiErr) || apiErr.BizCode != protocol.BizCodeIssueRefused {
+		t.Fatalf("expected *protocol.ApiError(BizCodeIssueRefused) on 2xx bizCode!=0, got %v", err)
+	}
+
+	reply, err := rt.Call(context.Background(), protocol.OpAuthLogout.Op(), nil)
+	if err != nil || len(reply.Payload) != 0 {
+		t.Fatalf("expected void 2xx ok envelope to return empty payload, got reply=%+v err=%v", reply, err)
 	}
 }

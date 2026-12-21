@@ -42,7 +42,7 @@ func (pg *Page) CancelIssueDrag(s *state.App) {
 }
 
 // DropIssueDrag completes an active drag onto targetStatus, resets the FSM to DragIdle,
-// and dispatches an optimistic status move through s.Bridge.CallOptimistic.
+// and dispatches an optimistic status move through MoveIssueStatus.
 func (pg *Page) DropIssueDrag(s *state.App, targetStatus protocol.IssueStatus) {
 	drag := pg.Drag
 	pg.Drag = BoardDragState{Phase: DragIdle}
@@ -298,7 +298,7 @@ func (pg *Page) moveIssueOptimistic(s *state.App, id protocol.IssueId, from, to 
 		beforeStr := string(before)
 		req := protocol.IssueUpdateInput{Id: string(id), Before: &beforeStr}
 		if !s.HasLiveWindow() {
-			_, err := s.Bridge.CallOptimistic(context.Background(), protocol.SliceKindBoard, reqKey, fmt.Sprintf("Move %s -> %s", id, toNorm), protocol.OpIssueUpdate.Op(), req)
+			_, err := s.Bridge.Call(context.Background(), protocol.OpIssueUpdate, req)
 			onDone(err)
 		} else {
 			pg.callAsync(s, "move-"+string(id), 8*time.Second, protocol.OpIssueUpdate, req, func(_ protocol.AppliedIssue, err error) {
@@ -312,7 +312,7 @@ func (pg *Page) moveIssueOptimistic(s *state.App, id protocol.IssueId, from, to 
 			inp.Edit = &protocol.IssueUpdate{Before: &beforeStr}
 		}
 		if !s.HasLiveWindow() {
-			_, err := s.Bridge.CallOptimistic(context.Background(), protocol.SliceKindBoard, reqKey, fmt.Sprintf("Move %s -> %s", id, toNorm), protocol.OpIssueStatusUpdate.Op(), inp)
+			_, err := s.Bridge.Call(context.Background(), protocol.OpIssueStatusUpdate, inp)
 			onDone(err)
 		} else {
 			pg.callAsync(s, "move-"+string(id), 8*time.Second, protocol.OpIssueStatusUpdate, inp, func(_ protocol.AppliedIssue, err error) {

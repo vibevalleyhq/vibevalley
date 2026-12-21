@@ -107,13 +107,16 @@ func (rt *RemoteTransport) Call(ctx context.Context, op string, body json.RawMes
 		return CallReply{}, fmt.Errorf("remote call %s: HTTP %d: %s", op, resp.StatusCode, strings.TrimSpace(string(raw)))
 	}
 	var env struct {
-		Seq  int64           `json:"seq"`
-		Data json.RawMessage `json:"data"`
+		protocol.Envelope
+		Seq int64 `json:"seq,omitempty"`
 	}
-	if err := json.Unmarshal(raw, &env); err == nil && len(env.Data) > 0 {
-		return CallReply{Seq: env.Seq, Payload: env.Data}, nil
+	if err := json.Unmarshal(raw, &env); err != nil {
+		return CallReply{}, fmt.Errorf("remote call %s: decode envelope: %w", op, err)
 	}
-	return CallReply{Payload: raw}, nil
+	if env.BizCode != 0 {
+		return CallReply{}, env.ApiErr()
+	}
+	return CallReply{Seq: env.Seq, Payload: env.Data}, nil
 }
 
 // HydrateAll fetches all 6 initial slices concurrently from GET /api/v1/slice/{name}.
@@ -183,7 +186,7 @@ func (rt *RemoteTransport) fetchSlice(ctx context.Context, kind protocol.SliceKi
 	return io.ReadAll(io.LimitReader(resp.Body, 16<<20))
 }
 
-// StartSSE subscribes to GET /api/v1/events via kit/core.TaskGroup (zero bare goroutines)
+// StartSSE subscribes to GET /api/v1/live via kit/core.TaskGroup (zero bare goroutines)
 // forwarding slice frames into target and tracking Last-Event-ID for seamless resume.
 func (rt *RemoteTransport) StartSSE(parent context.Context, target *Bridge) {
 	rt.mu.Lock()
@@ -202,7 +205,7 @@ func (rt *RemoteTransport) StartSSE(parent context.Context, target *Bridge) {
 }
 
 func (rt *RemoteTransport) runSSEOnce(ctx context.Context, target *Bridge) error {
-	url := rt.baseURL + "/api/v1/events"
+	url := rt.baseURL + "/api/v1/live"
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return err

@@ -3,17 +3,19 @@ package protocol
 import (
 	"encoding/json"
 	"fmt"
+	"sync"
 )
 
 // EndpointId is the sequential identifier assigned by Define / DefineExternal for
-// every endpoint in Endpoints.
+// every endpoint in Endpoints (including LocalOnly native endpoints).
 type EndpointId int
 
 var (
-	AllEndpointIds []EndpointId
-	Endpoints      []Endpoint
-	endpointChecks []func(op string, raw json.RawMessage) error
-	endpointIdByOp = make(map[string]EndpointId, 256)
+	AllEndpointIds   []EndpointId
+	Endpoints        []Endpoint
+	endpointChecksMu sync.RWMutex
+	endpointChecks   []func(op string, raw json.RawMessage) error
+	endpointIdByOp   = make(map[string]EndpointId, 256)
 )
 
 func registerEndpoint(spec Endpoint, check func(op string, raw json.RawMessage) error) EndpointId {
@@ -29,9 +31,24 @@ func registerEndpoint(spec Endpoint, check func(op string, raw json.RawMessage) 
 	id := EndpointId(len(Endpoints))
 	AllEndpointIds = append(AllEndpointIds, id)
 	Endpoints = append(Endpoints, spec)
+	endpointChecksMu.Lock()
 	endpointChecks = append(endpointChecks, check)
+	endpointChecksMu.Unlock()
 	endpointIdByOp[spec.Op] = id
 	return id
+}
+
+func bindExternalEndpoint(id EndpointId, noInput, noOutput bool, check func(op string, raw json.RawMessage) error) Endpoint {
+	if id < 0 || int(id) >= len(Endpoints) {
+		panic(fmt.Sprintf("protocol: BindExternal out-of-range EndpointId %d", id))
+	}
+	endpointChecksMu.Lock()
+	Endpoints[id].NoInput = noInput
+	Endpoints[id].NoOutput = noOutput
+	endpointChecks[id] = check
+	spec := Endpoints[id]
+	endpointChecksMu.Unlock()
+	return spec
 }
 
 // Single-point typed RPC endpoint registry. Declaration order determines
@@ -54,8 +71,8 @@ var (
 	OpRuntimeRefresh              = Define[RuntimeRefreshInput, RuntimeInfo](Endpoint{Op: "runtime.refresh", Module: "runtime", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote}, Input: "RuntimeRefreshInput", Result: "RuntimeInfo"})
 	OpRuntimeSettingUpdate        = Define[RuntimeSettingUpdateInput, RuntimeInfo](Endpoint{Op: "runtime.setting.update", Module: "runtime", About: []string{"id"}, Can: []Caller{CallerUser}, Input: "RuntimeSettingUpdateInput", Result: "RuntimeInfo"})
 	OpRuntimeMcpList              = Define[McpListInput, McpListResult](Endpoint{Op: "runtime.mcp.list", Module: "runtime", Can: []Caller{CallerUser, CallerRemote}, Input: "McpListInput", Result: "McpListResult"})
-	OpRuntimeMcpInstall           = Define[McpInstallInput, McpListResult](Endpoint{Op: "runtime.mcp.install", Module: "runtime", About: []string{"host"}, Can: []Caller{CallerUser}, Input: "McpInstallInput", Result: "McpHostInfo"})
-	OpRuntimeMcpUninstall         = Define[McpUninstallInput, McpListResult](Endpoint{Op: "runtime.mcp.uninstall", Module: "runtime", About: []string{"host"}, Can: []Caller{CallerUser}, Input: "McpUninstallInput", Result: "McpHostInfo"})
+	OpRuntimeMcpInstall           = Define[McpInstallInput, McpListResult](Endpoint{Op: "runtime.mcp.install", Module: "runtime", About: []string{"host"}, Can: []Caller{CallerUser}, Input: "McpInstallInput", Result: "McpListResult"})
+	OpRuntimeMcpUninstall         = Define[McpUninstallInput, McpListResult](Endpoint{Op: "runtime.mcp.uninstall", Module: "runtime", About: []string{"host"}, Can: []Caller{CallerUser}, Input: "McpUninstallInput", Result: "McpListResult"})
 	OpRuntimeMcpServerList        = Define[McpServerListInput, McpServerListResult](Endpoint{Op: "runtime.mcpServer.list", Module: "runtime", About: []string{"host"}, Can: []Caller{CallerUser, CallerRemote}, Input: "McpServerListInput", Result: "McpServerListResult"})
 	OpRuntimeMcpServerSave        = Define[McpServerSaveInput, McpServerListResult](Endpoint{Op: "runtime.mcpServer.save", Module: "runtime", About: []string{"host"}, Can: []Caller{CallerUser}, Input: "McpServerSaveInput", Result: "McpServerListResult"})
 	OpRuntimeMcpServerToggle      = Define[McpServerToggleInput, McpServerListResult](Endpoint{Op: "runtime.mcpServer.toggle", Module: "runtime", About: []string{"host"}, Can: []Caller{CallerUser}, Input: "McpServerToggleInput", Result: "McpServerListResult"})
@@ -228,7 +245,7 @@ var (
 	OpRemoteDeviceRotate          = Define[NoInput, RemoteDeviceRotateResult](Endpoint{Op: "remote.device.rotate", Module: "remote", Can: []Caller{CallerRemote}, Result: "RemoteDeviceRotateResult"})
 	OpRemoteMediaSign             = Define[RemoteMediaSignRequest, RemoteMediaSignResult](Endpoint{Op: "remote.media.sign", Module: "remote", Can: []Caller{CallerUser, CallerRemote}, Input: "RemoteMediaSignRequest", Result: "RemoteMediaSignResult"})
 	OpRemoteWhoami                = Define[NoInput, RemoteWhoami](Endpoint{Op: "remote.whoami", Module: "remote", Can: []Caller{CallerUser, CallerRemote}, Result: "RemoteWhoami"})
-	OpMachineList                 = Define[NoInput, []Machine](Endpoint{Op: "machine.list", Module: "machine", Can: []Caller{CallerUser, CallerRemote}, Result: "Vec<MachineInfo>"})
+	OpMachineList                 = Define[NoInput, []Machine](Endpoint{Op: "machine.list", Module: "machine", Can: []Caller{CallerUser, CallerRemote}, Result: "Vec<Machine>"})
 	OpGameShopList                = Define[NoInput, FarmShopView](Endpoint{Op: "game.shop.list", Module: "game", Can: []Caller{CallerUser, CallerRemote}, Result: "FarmShopView"})
 	OpGameShopBuy                 = Define[ShopPurchaseRequest, FarmShopView](Endpoint{Op: "game.shop.buy", Module: "game", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote}, Input: "ShopPurchaseRequest", Result: "FarmShopView"})
 	OpAuthStatus                  = Define[NoInput, AuthStatus](Endpoint{Op: "auth.status", Module: "auth", Can: []Caller{CallerUser, CallerRemote}, Result: "AuthStatus"})
@@ -274,6 +291,11 @@ var (
 	OpSessionCrewSend             = Define[SessionCrewSendInput, SessionCrewSendResult](Endpoint{Op: "session.crew.send", Doc: " Sends a mid-turn steer, follow-up, or queued message to a spawned OAR Crew subagent.", Module: "session", About: []string{"id", "memberId"}, Can: []Caller{CallerUser, CallerRemote}, Input: "SessionCrewSendInput", Result: "SessionCrewSendResult"})
 	OpSessionCrewStop             = Define[SessionCrewStopInput, SessionCrewStopResult](Endpoint{Op: "session.crew.stop", Doc: " Interrupts or closes a spawned OAR Crew subagent without halting sibling workers.", Module: "session", About: []string{"id", "memberId"}, Can: []Caller{CallerUser, CallerRemote}, Input: "SessionCrewStopInput", Result: "SessionCrewStopResult"})
 	OpMachineExec                 = Define[MachineExecInput, MachineExecResult](Endpoint{Op: "machine.exec", Module: "machine", Can: []Caller{CallerUser}, Input: "MachineExecInput", Result: "MachineExecResult"})
+
+	// Local-only native endpoints (unique sequential EndpointIds; blocked over HTTP and excluded from HTTP/MCP schemas).
+	OpNativeMediaInputFile       = Define[MediaInputFileInput, AttachmentFile](Endpoint{Op: "media.input.file", Module: "media", Can: []Caller{CallerUser}, Input: "MediaInputFileInput", Result: "AttachmentFile", LocalOnly: true})
+	OpNativeMediaInputUploadFile = Define[MediaInputUploadFileInput, MediaInput](Endpoint{Op: "media.input.uploadFile", Module: "media", Can: []Caller{CallerUser}, Input: "MediaInputUploadFileInput", Result: "MediaInput", LocalOnly: true})
+	OpNativeAttachmentFile       = Define[AttachmentFileInput, AttachmentFile](Endpoint{Op: "attachment.file", Doc: "A kept attachment's file: its absolute path and media type.", Module: "attachment", Can: []Caller{CallerUser, CallerRemote}, Input: "AttachmentFileInput", Result: "AttachmentFile", LocalOnly: true})
 )
 
 func EndpointIdFromOp(op string) (EndpointId, bool) {
@@ -292,12 +314,9 @@ func (id EndpointId) Spec() Endpoint {
 	return Endpoints[id]
 }
 
-// EndpointByOp looks up an endpoint spec in Endpoints or NativeEndpoints.
+// EndpointByOp looks up an endpoint spec in the unified Endpoints registry.
 func EndpointByOp(op string) (Endpoint, bool) {
 	if id, ok := EndpointIdFromOp(op); ok {
-		return id.Spec(), true
-	}
-	if id, ok := NativeEndpointIdFromOp(op); ok {
 		return id.Spec(), true
 	}
 	return Endpoint{}, false
@@ -306,11 +325,14 @@ func EndpointByOp(op string) (Endpoint, bool) {
 // CheckResult decodes raw JSON as this endpoint's typed result.
 func (id EndpointId) CheckResult(raw json.RawMessage) error {
 	op := id.Op()
-	if fn := lookupResultChecker(id); fn != nil {
-		return fn(op, raw)
+	endpointChecksMu.RLock()
+	var fn func(op string, raw json.RawMessage) error
+	if id >= 0 && int(id) < len(endpointChecks) {
+		fn = endpointChecks[id]
 	}
-	if id >= 0 && int(id) < len(endpointChecks) && endpointChecks[id] != nil {
-		return endpointChecks[id](op, raw)
+	endpointChecksMu.RUnlock()
+	if fn != nil {
+		return fn(op, raw)
 	}
 	return &RelayDecodeError{Kind: RelayDecodeErrorUnknownOp, What: op}
 }

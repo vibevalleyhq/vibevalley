@@ -1,7 +1,7 @@
 // Package bridge is Layer 2 of VibeValley's native desktop client (platform <- bridge <- shell <- views).
-// It provides lock-free atomic.Pointer reads of all 6 StateFeed slices, dual Mode::Embedded (zero-serialization
-// in-process Go calls) & Mode::Remote (HTTP /api/v1 + SSE Last-Event-ID + Bearer) transport hot-switching,
-// and optimistic intent reconciliation (settling only once slice.Seq >= reply.Seq).
+// It provides lock-free atomic.Pointer reads of all 6 StateFeed slices and dual Mode::Embedded
+// (zero-serialization in-process Go calls) & Mode::Remote (HTTP /api/v1 + SSE Last-Event-ID + Bearer)
+// transport hot-switching.
 package bridge
 
 import (
@@ -56,8 +56,6 @@ type Bridge struct {
 	ops      atomic.Pointer[protocol.OpsSlice]
 	farm     atomic.Pointer[protocol.FarmFrame]
 
-	optimistic *OptimisticTracker
-
 	mu          sync.RWMutex
 	mode        Mode
 	status      ConnectionStatus
@@ -71,7 +69,7 @@ type Bridge struct {
 }
 
 // SetOnWakeSlice registers a slice-aware wakeup callback that receives the exact SliceMask
-// updated on each ApplyBundle/CallOptimistic (or SliceMaskEmpty on status/connection changes).
+// updated on each ApplyBundle (or SliceMaskEmpty on status/connection changes).
 func (b *Bridge) SetOnWakeSlice(fn func(mask protocol.SliceMask)) {
 	b.mu.Lock()
 	b.onWakeSlice = fn
@@ -81,7 +79,6 @@ func (b *Bridge) SetOnWakeSlice(fn func(mask protocol.SliceMask)) {
 // NewBridge initializes a Bridge in booting state with empty initialized slices.
 func NewBridge(onWakeSlice func(protocol.SliceMask)) *Bridge {
 	b := &Bridge{
-		optimistic:  NewOptimisticTracker(),
 		mode:        ModeEmbedded,
 		status:      ConnBooting,
 		onWakeSlice: onWakeSlice,
@@ -106,9 +103,6 @@ func (b *Bridge) Farm() *protocol.FarmFrame         { return b.farm.Load() }
 
 // Epoch returns a monotonic counter bumped whenever any slice or connection status changes.
 func (b *Bridge) Epoch() uint64 { return b.epoch.Load() }
-
-// Optimistic returns the bridge's RequestKey optimistic intent tracker.
-func (b *Bridge) Optimistic() *OptimisticTracker { return b.optimistic }
 
 // Mode returns the active connection mode.
 func (b *Bridge) Mode() Mode {
@@ -140,7 +134,7 @@ func (b *Bridge) SetStatus(status ConnectionStatus, errMsg string) {
 	b.bumpAndWake(protocol.SliceMaskEmpty)
 }
 
-// ApplyBundle atomically publishes all slices named in mask and reconciles optimistic intents.
+// ApplyBundle atomically publishes all slices named in mask and wakes subscribers.
 func (b *Bridge) ApplyBundle(mask protocol.SliceMask, bundle protocol.SliceBundle) {
 	if mask == protocol.SliceMaskEmpty {
 		mask = protocol.SliceMaskAll
@@ -148,32 +142,26 @@ func (b *Bridge) ApplyBundle(mask protocol.SliceMask, bundle protocol.SliceBundl
 	if mask.Contains(protocol.SliceKindBoard) {
 		v := bundle.Board
 		b.board.Store(&v)
-		b.optimistic.Reconcile(protocol.SliceKindBoard, v.Seq)
 	}
 	if mask.Contains(protocol.SliceKindSessions) {
 		v := bundle.Sessions
 		b.sessions.Store(&v)
-		b.optimistic.Reconcile(protocol.SliceKindSessions, v.Seq)
 	}
 	if mask.Contains(protocol.SliceKindCollab) {
 		v := bundle.Collab
 		b.collab.Store(&v)
-		b.optimistic.Reconcile(protocol.SliceKindCollab, v.Seq)
 	}
 	if mask.Contains(protocol.SliceKindInbox) {
 		v := bundle.Inbox
 		b.inbox.Store(&v)
-		b.optimistic.Reconcile(protocol.SliceKindInbox, v.Seq)
 	}
 	if mask.Contains(protocol.SliceKindOps) {
 		v := bundle.Ops
 		b.ops.Store(&v)
-		b.optimistic.Reconcile(protocol.SliceKindOps, v.Seq)
 	}
 	if mask.Contains(protocol.SliceKindFarm) {
 		v := bundle.Farm
 		b.farm.Store(&v)
-		b.optimistic.Reconcile(protocol.SliceKindFarm, v.Seq)
 	}
 	b.bumpAndWake(mask)
 }
@@ -266,28 +254,6 @@ func (b *Bridge) CallRaw(ctx context.Context, op string, reqPayload any) (CallRe
 	return rt.Call(ctx, op, raw)
 }
 
-// CallOptimistic registers an optimistic intent under requestKey, invokes op, and marks the
-// intent to settle only once targetSlice reaches reply.Seq (or clears it immediately on error).
-func (b *Bridge) CallOptimistic(ctx context.Context, slice protocol.SliceKind, requestKey, label string, op string, reqPayload any) (CallReply, error) {
-	b.optimistic.Register(OptimisticIntent{
-		RequestKey: requestKey,
-		Slice:      slice,
-		Label:      label,
-	})
-	sliceMask := protocol.SliceMaskFor(slice)
-	b.bumpAndWake(sliceMask)
-
-	reply, err := b.CallRaw(ctx, op, reqPayload)
-	if err != nil {
-		b.optimistic.Fail(requestKey)
-		b.bumpAndWake(sliceMask)
-		return CallReply{}, err
-	}
-	b.optimistic.AckReply(requestKey, reply.Seq, b.currentSliceSeq(slice))
-	b.bumpAndWake(sliceMask)
-	return reply, nil
-}
-
 // Close detaches subscriptions and stops background SSE loops.
 func (b *Bridge) Close() {
 	b.detachLocked()
@@ -307,25 +273,6 @@ func (b *Bridge) detachLocked() {
 	}
 	if rt != nil {
 		rt.Close()
-	}
-}
-
-func (b *Bridge) currentSliceSeq(kind protocol.SliceKind) int64 {
-	switch kind {
-	case protocol.SliceKindBoard:
-		return b.Board().Seq
-	case protocol.SliceKindSessions:
-		return b.Sessions().Seq
-	case protocol.SliceKindCollab:
-		return b.Collab().Seq
-	case protocol.SliceKindInbox:
-		return b.Inbox().Seq
-	case protocol.SliceKindOps:
-		return b.Ops().Seq
-	case protocol.SliceKindFarm:
-		return b.Farm().Seq
-	default:
-		return 0
 	}
 }
 

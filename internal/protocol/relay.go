@@ -3,28 +3,7 @@ package protocol
 import (
 	"encoding/json"
 	"fmt"
-	"sync"
 )
-
-var (
-	resultCheckersMu sync.RWMutex
-	resultCheckers   = map[EndpointId]func(op string, raw json.RawMessage) error{}
-)
-
-// RegisterResultChecker registers a typed payload validator for an endpoint whose
-// schema lives in a domain subpackage under internal/protocol/*.
-func RegisterResultChecker(id EndpointId, fn func(op string, raw json.RawMessage) error) {
-	resultCheckersMu.Lock()
-	resultCheckers[id] = fn
-	resultCheckersMu.Unlock()
-}
-
-func lookupResultChecker(id EndpointId) func(op string, raw json.RawMessage) error {
-	resultCheckersMu.RLock()
-	fn := resultCheckers[id]
-	resultCheckersMu.RUnlock()
-	return fn
-}
 
 // DecodeRelayPayload validates that raw JSON decodes cleanly into T.
 func DecodeRelayPayload[T any](what string, raw json.RawMessage) error {
@@ -74,20 +53,10 @@ func decodeRelayPayload[T any](what string, raw json.RawMessage) error {
 	return nil
 }
 
-// CheckResult validates raw JSON as the result of op (Endpoints or NativeEndpoints).
+// CheckResult validates raw JSON as the result of op in the unified Endpoints registry.
 func CheckResult(op string, data json.RawMessage) error {
 	if id, ok := EndpointIdFromOp(op); ok {
 		return id.CheckResult(data)
-	}
-	if id, ok := NativeEndpointIdFromOp(op); ok {
-		switch id {
-		case NativeEndpointMediaInputFile:
-			return decodeRelayPayload[AttachmentFile](op, data)
-		case NativeEndpointMediaInputUploadFile:
-			return decodeRelayPayload[MediaInput](op, data)
-		case NativeEndpointAttachmentFile:
-			return decodeRelayPayload[AttachmentFile](op, data)
-		}
 	}
 	return &RelayDecodeError{Kind: RelayDecodeErrorUnknownOp, What: op}
 }

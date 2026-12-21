@@ -249,13 +249,13 @@ func evaluatePolicy(ctx CallerContext, action GatewayAction) string {
 
 func checkEndpointPolicy(ctx CallerContext, op string, can []protocol.Caller) string {
 	if ctx.Principal.Kind == PrincipalPublicAuth {
-		if isPublicAuthOp(op) {
+		if isPublicAuthOp(op) || op == protocol.OpServerHealthGet.Op() {
 			return ""
 		}
 		return fmt.Sprintf("%s requires authentication", op)
 	}
 	if ctx.Principal.Kind == PrincipalLocalAnonymous {
-		if op == "server.health.get" {
+		if op == protocol.OpServerHealthGet.Op() {
 			return ""
 		}
 		return fmt.Sprintf("%s requires a local authentication token", op)
@@ -271,7 +271,7 @@ func checkEndpointPolicy(ctx CallerContext, op string, can []protocol.Caller) st
 	}
 	switch ctx.Principal.Kind {
 	case PrincipalRemotePairing:
-		if op == "remote.pair.exchange" {
+		if op == protocol.OpRemotePairExchange.Op() {
 			return ""
 		}
 		return fmt.Sprintf("%s requires an authenticated remote device", op)
@@ -285,7 +285,7 @@ func checkEndpointPolicy(ctx CallerContext, op string, can []protocol.Caller) st
 			return ""
 		case RemoteScopeMachine:
 			switch op {
-			case "remote.whoami", "remote.device.rotate", "server.health.get":
+			case protocol.OpRemoteWhoami.Op(), protocol.OpRemoteDeviceRotate.Op(), protocol.OpServerHealthGet.Op():
 				return ""
 			default:
 				return fmt.Sprintf("remote scope `%s` does not permit %s", ctx.Principal.Scope, op)
@@ -405,10 +405,10 @@ type GatewayMeta struct {
 	Observer  InvokeObserver
 }
 
-// NormalizePayload normalizes an RPC input payload according to spec.Input:
+// NormalizePayload normalizes an RPC input payload according to spec.NoInput:
 // void inputs become JSON null; non-void empty/null inputs become {}.
 func NormalizePayload(spec protocol.Endpoint, payload json.RawMessage) json.RawMessage {
-	if spec.Input == "" {
+	if spec.NoInput {
 		return json.RawMessage("null")
 	}
 	trimmed := bytes.TrimSpace(payload)
@@ -423,7 +423,7 @@ func FinishOutcome(spec protocol.Endpoint, raw json.RawMessage, apiErr *protocol
 	if apiErr != nil {
 		return protocol.EnvelopeFailure(apiErr)
 	}
-	if spec.Result == "" {
+	if spec.NoOutput {
 		return protocol.EnvelopeVoid()
 	}
 	return protocol.EnvelopeRawOK(raw)
@@ -451,7 +451,7 @@ func EncodeResult(v any) (json.RawMessage, *protocol.ApiError) {
 //  1. Trace ID normalization & context binding.
 //  2. InvokeObserver callbacks for non-debug.* ops.
 //  3. FaultGate latency injection for non-debug.* ops.
-//  4. Standard/native endpoint resolution, RBAC CheckCan, payload normalization, and dispatch.
+//  4. Unified endpoint resolution, RBAC CheckCan, payload normalization, and dispatch.
 func RunRPC(
 	ctx context.Context,
 	meta *GatewayMeta,
@@ -459,7 +459,6 @@ func RunRPC(
 	op string,
 	payload json.RawMessage,
 	dispatchEp func(context.Context, CallerContext, protocol.EndpointId, json.RawMessage) (json.RawMessage, *protocol.ApiError),
-	dispatchNative func(context.Context, CallerContext, protocol.NativeEndpointId, json.RawMessage) (json.RawMessage, *protocol.ApiError),
 ) protocol.Envelope {
 	if ctx == nil {
 		ctx = context.Background()
@@ -480,7 +479,7 @@ func RunRPC(
 		obs.OnCallStart(caller, op, payload)
 	}
 
-	env := executeRPCInner(ctx, meta, isDebug, caller, op, payload, dispatchEp, dispatchNative)
+	env := executeRPCInner(ctx, meta, isDebug, caller, op, payload, dispatchEp)
 	env = env.WithTraceID(trimmedTrace)
 
 	elapsedUS := uint64(max(int64(0), time.Since(started).Microseconds()))
@@ -512,7 +511,6 @@ func executeRPCInner(
 	op string,
 	payload json.RawMessage,
 	dispatchEp func(context.Context, CallerContext, protocol.EndpointId, json.RawMessage) (json.RawMessage, *protocol.ApiError),
-	dispatchNative func(context.Context, CallerContext, protocol.NativeEndpointId, json.RawMessage) (json.RawMessage, *protocol.ApiError),
 ) protocol.Envelope {
 	if !isDebug && meta != nil && meta.FaultGate != nil {
 		if delayMS := meta.FaultGate.DelayMS(op); delayMS > 0 {
@@ -536,19 +534,6 @@ func executeRPCInner(
 			return protocol.EnvelopeFailure(protocol.NewApiError(protocol.BizCodeServiceUnavailable, fmt.Sprintf("no handler for %s", op)))
 		}
 		raw, apiErr := dispatchEp(ctx, caller, epID, norm)
-		return FinishOutcome(spec, raw, apiErr)
-	}
-
-	if nativeID, ok := protocol.NativeEndpointIdFromOp(op); ok {
-		spec := nativeID.Spec()
-		if denied := CheckCan(caller, op, spec.Can); denied != nil {
-			return *denied
-		}
-		norm := NormalizePayload(spec, payload)
-		if dispatchNative == nil {
-			return protocol.EnvelopeFailure(protocol.NewApiError(protocol.BizCodeServiceUnavailable, fmt.Sprintf("no native handler for %s", op)))
-		}
-		raw, apiErr := dispatchNative(ctx, caller, nativeID, norm)
 		return FinishOutcome(spec, raw, apiErr)
 	}
 

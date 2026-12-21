@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/internal/server/gateway"
 	"vibevalley.dev/vibevalley/internal/store"
 )
 
@@ -89,12 +88,11 @@ func BenchmarkInProcRPC_SessionEventList200(b *testing.B) {
 	b.Run("Direct_ZeroSer", func(b *testing.B) {
 		b.ReportAllocs()
 		for b.Loop() {
-			page, apiErr := gateway.InvokeTyped[protocol.SessionEventListInput, protocol.SessionEventPage](
-				ctx, inproc, protocol.OpSessionEventList.Op(), req,
-			)
-			if apiErr != nil {
-				b.Fatalf("direct rpc failed: %v", apiErr)
+			resp, apiErr, handled := inproc.CallDirect(ctx, protocol.OpSessionEventList.Op(), req)
+			if !handled || apiErr != nil {
+				b.Fatalf("direct rpc failed: handled=%v err=%v", handled, apiErr)
 			}
+			page := resp.(protocol.SessionEventPage)
 			if len(page.Events) != 200 {
 				b.Fatalf("got %d events", len(page.Events))
 			}

@@ -97,7 +97,10 @@ func (c CallerContext) EffectiveRole() protocol.UserRole {
 
 func isPublicAuthOp(op string) bool {
 	switch op {
-	case "server.health.get", "auth.status", "auth.bootstrap", "auth.login", "auth.register":
+	case protocol.OpAuthStatus.Op(),
+		protocol.OpAuthBootstrap.Op(),
+		protocol.OpAuthLogin.Op(),
+		protocol.OpAuthRegister.Op():
 		return true
 	default:
 		return false
@@ -106,11 +109,25 @@ func isPublicAuthOp(op string) bool {
 
 func isAdminOnlyOp(op string) bool {
 	switch op {
-	case "user.create", "user.update", "user.invite.create", "user.invite.list", "user.invite.revoke",
-		"setting.update", "remote.enable", "remote.disable", "remote.pair.create", "remote.device.revoke",
-		"repo.create", "repo.mount", "repo.unmount",
-		"runtime.setting.update", "runtime.mcp.install", "runtime.mcp.uninstall",
-		"runtime.mcp.server.save", "runtime.mcp.server.toggle", "runtime.mcp.server.remove":
+	case protocol.OpUserCreate.Op(),
+		protocol.OpUserUpdate.Op(),
+		protocol.OpUserInviteCreate.Op(),
+		protocol.OpUserInviteList.Op(),
+		protocol.OpUserInviteRevoke.Op(),
+		protocol.OpSettingUpdate.Op(),
+		protocol.OpRemoteEnable.Op(),
+		protocol.OpRemoteDisable.Op(),
+		protocol.OpRemotePairCreate.Op(),
+		protocol.OpRemoteDeviceRevoke.Op(),
+		protocol.OpRepoCreate.Op(),
+		protocol.OpRepoMount.Op(),
+		protocol.OpRepoUnmount.Op(),
+		protocol.OpRuntimeSettingUpdate.Op(),
+		protocol.OpRuntimeMcpInstall.Op(),
+		protocol.OpRuntimeMcpUninstall.Op(),
+		protocol.OpRuntimeMcpServerSave.Op(),
+		protocol.OpRuntimeMcpServerToggle.Op(),
+		protocol.OpRuntimeMcpServerRemove.Op():
 		return true
 	}
 	if strings.HasPrefix(op, "connector.") && !strings.HasSuffix(op, ".status") && !strings.HasSuffix(op, ".list") && !strings.HasSuffix(op, ".get") {

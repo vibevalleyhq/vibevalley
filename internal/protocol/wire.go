@@ -175,14 +175,17 @@ func (c *Caller) UnmarshalJSON(data []byte) error {
 
 // Endpoint describes one row of the endpoint table.
 type Endpoint struct {
-	Op     string
-	Doc    string
-	Module string
-	About  []string
-	Can    []Caller
-	DryRun string // empty when none
-	Input  string // empty when void
-	Result string // empty when void
+	Op        string
+	Doc       string
+	Module    string
+	About     []string
+	Can       []Caller
+	DryRun    string // empty when none
+	Input     string // empty when void
+	Result    string // empty when void
+	LocalOnly bool   // true for native-only endpoints (blocked over HTTP, excluded from HTTP/MCP schemas)
+	NoInput   bool   // derived from Define[NoInput, _] / BindExternal[NoInput, _]
+	NoOutput  bool   // derived from Define[_, NoOutput] / BindExternal[_, NoOutput]
 }
 
 // Allows reports whether caller is permitted to invoke this endpoint.

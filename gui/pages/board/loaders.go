@@ -2,7 +2,6 @@ package board
 
 import (
 	"context"
-	"fmt"
 	"net/url"
 	"slices"
 	"strings"
@@ -32,12 +31,9 @@ func (pg *Page) shiftIssueScheduleDays(s *state.App, iss protocol.Issue, deltaDa
 	}
 	nextStart := protocol.JsNumber(start + deltaDays*dayMs)
 	nextDue := protocol.JsNumber(due + deltaDays*dayMs)
-	_, _ = s.Bridge.CallOptimistic(
+	_, _ = s.Bridge.Call(
 		context.Background(),
-		protocol.SliceKindBoard,
-		fmt.Sprintf("board:sched:%s:%d", iss.Id, int64(nextStart)),
-		fmt.Sprintf("Reschedule %s (%+dd)", iss.Id, deltaDays),
-		protocol.OpIssueUpdate.Op(),
+		protocol.OpIssueUpdate,
 		protocol.IssueUpdateInput{
 			Id:      string(iss.Id),
 			StartAt: &nextStart,

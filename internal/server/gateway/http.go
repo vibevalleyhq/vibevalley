@@ -257,7 +257,6 @@ func (h *gatewayHandler) buildRouter() chi.Router {
 		api.Get("/schema", h.handleSchema)
 		api.Get("/machine/ws", h.handleMachineWS)
 		api.Get("/live", h.handleLive)
-		api.Get("/events", h.handleLive)
 
 		api.Get("/slice/{name}", func(w http.ResponseWriter, req *http.Request) {
 			h.handleSlice(w, req, chi.URLParam(req, "name"))
@@ -298,6 +297,9 @@ func (h *gatewayHandler) buildRouter() chi.Router {
 		})
 
 		for _, ep := range protocol.Endpoints {
+			if ep.LocalOnly {
+				continue
+			}
 			op := ep.Op
 			api.Post("/"+strings.ReplaceAll(op, ".", "/"), func(w http.ResponseWriter, req *http.Request) {
 				h.handleCommandOp(w, req, op)
@@ -320,7 +322,7 @@ func isGatewayResourcePath(p string) bool {
 	}
 	trimmed := strings.TrimSuffix(strings.TrimPrefix(p, "/api/v1/"), "/")
 	switch trimmed {
-	case "health", "schema", "machine/ws", "live", "events":
+	case "health", "schema", "machine/ws", "live":
 		return true
 	}
 	parts := strings.Split(trimmed, "/")
@@ -549,14 +551,14 @@ func (h *gatewayHandler) handleHealth(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *gatewayHandler) handleCommandOp(w http.ResponseWriter, r *http.Request, op string) {
-	if _, isNative := protocol.NativeEndpointIdFromOp(op); isNative {
+	if ep, ok := protocol.EndpointByOp(op); ok && ep.LocalOnly {
 		h.writeAPIError(w, r, protocol.NewApiError(protocol.BizCodeRouteNotFound, "this operation is only available in the native app"))
 		return
 	}
 	caller, apiErr := h.authenticate(r, authOptions{
-		allowLocalHealth:   op == "server.health.get",
-		allowRemotePairing: op == "remote.pair.exchange",
-		allowPublicAuth:    op == "auth.status" || op == "auth.bootstrap" || op == "auth.login" || op == "auth.register",
+		allowLocalHealth:   op == protocol.OpServerHealthGet.Op(),
+		allowRemotePairing: op == protocol.OpRemotePairExchange.Op(),
+		allowPublicAuth:    isPublicAuthOp(op),
 	})
 	if apiErr != nil {
 		h.writeAPIError(w, r, apiErr)

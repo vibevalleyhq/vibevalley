@@ -107,7 +107,7 @@ func TestBridgeGenericCallRemoteHTTP(t *testing.T) {
 			_, _ = w.Write([]byte(`{"seq":1}`))
 			return
 		}
-		if r.URL.Path == "/api/v1/events" {
+		if r.URL.Path == "/api/v1/live" {
 			w.Header().Set("Content-Type", "text/event-stream")
 			return
 		}

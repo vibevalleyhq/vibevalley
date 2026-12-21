@@ -15,7 +15,7 @@ func (b *Bridge) Call[Req, Resp any](ctx context.Context, d protocol.Descriptor[
 	if _, noIn := payload.(protocol.NoInput); noIn {
 		payload = nil
 	}
-	resp, _, err := CallTyped[Resp](ctx, b, d.Op(), payload)
+	resp, _, err := callTyped[Resp](ctx, b, d.Op(), payload)
 	return resp, err
 }
 

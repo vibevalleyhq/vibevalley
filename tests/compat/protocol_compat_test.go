@@ -67,14 +67,20 @@ func TestCompatProtocolEndpointsSubscriptionsAndBizCodes(t *testing.T) {
 		}
 	}
 
-	// 2. All 3 Native Endpoints
-	if len(protocol.NativeEndpoints) != want.NativeEndpointCount {
-		t.Fatalf("protocol.NativeEndpoints len=%d, want %d", len(protocol.NativeEndpoints), want.NativeEndpointCount)
+	// 2. All 3 LocalOnly Native Endpoints in the unified Endpoints registry
+	var localOnly []protocol.Endpoint
+	for _, ep := range protocol.Endpoints {
+		if ep.LocalOnly {
+			localOnly = append(localOnly, ep)
+		}
+	}
+	if len(localOnly) != want.NativeEndpointCount {
+		t.Fatalf("protocol.Endpoints LocalOnly len=%d, want %d", len(localOnly), want.NativeEndpointCount)
 	}
 	for i, we := range want.NativeEndpoints {
-		ge := protocol.NativeEndpoints[i]
-		if ge.Op != we.Op || ge.Module != we.Module || !reflect.DeepEqual(normalizeCallers(ge.Can), normalizeManifestCallers(we.Can)) {
-			t.Errorf("native endpoint[%d] mismatch: got=%+v want=%+v", i, ge, we)
+		ge, ok := protocol.EndpointByOp(we.Op)
+		if !ok || !ge.LocalOnly || ge.Module != we.Module || !reflect.DeepEqual(normalizeCallers(ge.Can), normalizeManifestCallers(we.Can)) {
+			t.Errorf("native endpoint[%d] mismatch: ok=%v got=%+v want=%+v", i, ok, ge, we)
 		}
 	}
 

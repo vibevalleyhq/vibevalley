@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"vibevalley.dev/vibevalley/internal/env"
+	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/pkg/core"
 	kitnet "vibevalley.dev/vibevalley/pkg/net"
 )
@@ -315,30 +316,6 @@ func (c *Client) attachHeaders(req *http.Request) {
 	}
 }
 
-// Envelope matches the VibeValley /api/v1 HTTP JSON response envelope.
-type Envelope struct {
-	BizCode uint32          `json:"bizCode"`
-	Message string          `json:"message"`
-	Data    json.RawMessage `json:"data,omitempty"`
-	Error   *EnvelopeError  `json:"error,omitempty"`
-}
-
-// EnvelopeError carries optional structured next hints on error responses.
-type EnvelopeError struct {
-	Next []NextHint `json:"next,omitempty"`
-}
-
-// Health represents /api/v1/health response payload.
-type Health struct {
-	OK      bool   `json:"ok"`
-	Version string `json:"version,omitempty"`
-}
-
-// Preview represents dry-run preview response payload.
-type Preview struct {
-	Does []string `json:"does"`
-}
-
 func unreachableFailure(base string, why error) *Failure {
 	return &Failure{
 		Code:    ExitUnreachable,
@@ -352,13 +329,19 @@ func unreachableFailure(base string, why error) *Failure {
 
 func failureFromHTTP(status int, body string) *Failure {
 	st := status
-	var env Envelope
+	var env protocol.Envelope
 	if err := json.Unmarshal([]byte(body), &env); err == nil && (env.BizCode != 0 || env.Message != "") {
 		bc := env.BizCode
 		code, tag := mapStatusToCLI(status, env.BizCode)
 		var next []NextHint
-		if env.Error != nil {
-			next = env.Error.Next
+		if env.Error != nil && env.Error.Next != nil {
+			for _, n := range *env.Error.Next {
+				hint := NextHint{Say: n.Say}
+				if n.Run != nil {
+					hint.Run = *n.Run
+				}
+				next = append(next, hint)
+			}
 		}
 		msg := env.Message
 		if msg == "" {
@@ -400,7 +383,7 @@ func mapStatusToCLI(status int, _ uint32) (int, string) {
 }
 
 func decodeEnvelope(status int, raw []byte) (json.RawMessage, *Failure) {
-	var env Envelope
+	var env protocol.Envelope
 	if err := json.Unmarshal(raw, &env); err == nil && env.BizCode == 0 && status >= 200 && status < 300 {
 		if len(env.Data) == 0 {
 			return json.RawMessage("null"), nil
@@ -475,7 +458,7 @@ func (c *Client) Mutate(ctx context.Context, command, op, dryRunOp string, input
 		if dryRunOp == "" {
 			return NoDryRun(command)
 		}
-		var preview Preview
+		var preview protocol.Preview
 		if fail := c.Ask(ctx, dryRunOp, input, &preview); fail != nil {
 			return fail
 		}
@@ -497,52 +480,32 @@ func (c *Client) Mutate(ctx context.Context, command, op, dryRunOp string, input
 	return nil
 }
 
-// ProbeHealth probes GET /api/v1/health (supporting raw Health or Envelope), falling back to POST /api/v1/server/health/get.
-func (c *Client) ProbeHealth(ctx context.Context) (Health, *Failure) {
+// ProbeHealth probes GET /api/v1/health and decodes the canonical protocol.Envelope wrapping protocol.Health.
+func (c *Client) ProbeHealth(ctx context.Context) (protocol.Health, *Failure) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.url("/api/v1/health"), nil)
 	if err != nil {
-		return Health{}, unreachableFailure(c.Server, err)
+		return protocol.Health{}, unreachableFailure(c.Server, err)
 	}
 	req.Header.Set("Accept", "application/json")
 	c.attachHeaders(req)
 
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return Health{}, unreachableFailure(c.Server, err)
+		return protocol.Health{}, unreachableFailure(c.Server, err)
 	}
 	defer resp.Body.Close()
 
 	raw, readErr := kitnet.ReadBounded(resp.Body, maxJSONResponseBytes)
 	if readErr != nil {
-		return Health{}, unreachableFailure(c.Server, readErr)
+		return protocol.Health{}, unreachableFailure(c.Server, readErr)
 	}
-	if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusMethodNotAllowed {
-		var h Health
-		if fail := c.Ask(ctx, "server.health.get", nil, &h); fail != nil {
-			return Health{}, fail
-		}
-		return h, nil
+	data, fail := decodeEnvelope(resp.StatusCode, raw)
+	if fail != nil {
+		return protocol.Health{}, fail
 	}
-	if resp.StatusCode >= 300 {
-		return Health{}, failureFromHTTP(resp.StatusCode, string(raw))
-	}
-
-	// Check Envelope first.
-	var env Envelope
-	if err := json.Unmarshal(raw, &env); err == nil && (len(env.Data) > 0 || env.BizCode != 0) {
-		if env.BizCode != 0 {
-			return Health{}, failureFromHTTP(resp.StatusCode, string(raw))
-		}
-		var h Health
-		if err := json.Unmarshal(env.Data, &h); err == nil {
-			return h, nil
-		}
-		return Health{OK: true}, nil
-	}
-
-	var h Health
-	if err := json.Unmarshal(raw, &h); err != nil {
-		return Health{}, NewFailure(ExitOther, "Server", "invalid health response")
+	var h protocol.Health
+	if err := json.Unmarshal(data, &h); err != nil {
+		return protocol.Health{}, NewFailure(ExitOther, "Server", "invalid health response")
 	}
 	return h, nil
 }

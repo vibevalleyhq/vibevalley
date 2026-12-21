@@ -19,10 +19,10 @@ type SessionEventWakeTransport interface {
 	SubscribeSessionEvents(sessionID string) (<-chan struct{}, func(), bool)
 }
 
-// CallTyped executes a typed RPC call over b. In ModeEmbedded with a DirectInProcTransport,
+// callTyped executes a typed RPC call over b. In ModeEmbedded with a DirectInProcTransport,
 // hot endpoints return Resp directly in-process with zero JSON serialization; remote mode and
-// non-fast-path endpoints transparently fall back to Bridge.Call + json.Unmarshal.
-func CallTyped[Resp any](ctx context.Context, b *Bridge, op string, req any) (Resp, int64, error) {
+// non-fast-path endpoints transparently fall back to Bridge.CallRaw + json.Unmarshal.
+func callTyped[Resp any](ctx context.Context, b *Bridge, op string, req any) (Resp, int64, error) {
 	var zero Resp
 	if b == nil {
 		return zero, 0, errors.New("bridge: nil bridge")

@@ -18,14 +18,51 @@ func TestDescriptorMethodsAndNoInputNoOutput(t *testing.T) {
 		t.Fatalf("OpSettingGet.Spec().Module = %q, want setting", OpSettingGet.Spec().Module)
 	}
 
-	// Verify sequential ID assignment and single-point registry consistency.
-	if len(AllEndpointIds) != len(Endpoints) || len(Endpoints) != 235 {
-		t.Fatalf("expected 235 endpoints, got AllEndpointIds=%d Endpoints=%d", len(AllEndpointIds), len(Endpoints))
+	// Verify sequential ID assignment and single-point registry consistency (235 HTTP + 3 LocalOnly = 238).
+	if len(AllEndpointIds) != len(Endpoints) || len(Endpoints) != 238 {
+		t.Fatalf("expected 238 endpoints, got AllEndpointIds=%d Endpoints=%d", len(AllEndpointIds), len(Endpoints))
 	}
 	for i, epID := range AllEndpointIds {
 		if epID != EndpointId(i) {
 			t.Fatalf("AllEndpointIds[%d] = %d, want %d", i, epID, i)
 		}
+		spec := epID.Spec()
+		if spec.NoInput != (spec.Input == "") {
+			t.Fatalf("endpoint %s NoInput=%v mismatches Input=%q", spec.Op, spec.NoInput, spec.Input)
+		}
+		if spec.NoOutput != (spec.Result == "") {
+			t.Fatalf("endpoint %s NoOutput=%v mismatches Result=%q", spec.Op, spec.NoOutput, spec.Result)
+		}
+	}
+
+	// Verify LocalOnly native endpoints receive unique non-colliding EndpointIds (not 0..2).
+	for _, native := range []struct {
+		id   EndpointId
+		op   string
+		coll EndpointId
+	}{
+		{OpNativeMediaInputFile.ID(), "media.input.file", OpAgentList.ID()},
+		{OpNativeMediaInputUploadFile.ID(), "media.input.uploadFile", OpAgentValidate.ID()},
+		{OpNativeAttachmentFile.ID(), "attachment.file", OpAgentCreate.ID()},
+	} {
+		if native.id == native.coll {
+			t.Fatalf("native endpoint %s collided with %s (id=%d)", native.op, native.coll.Op(), native.id)
+		}
+		spec := native.id.Spec()
+		if !spec.LocalOnly || spec.Op != native.op {
+			t.Fatalf("native endpoint %s spec mismatch: %+v", native.op, spec)
+		}
+	}
+
+	// Verify previously drifted schema strings match their typed Go response types.
+	if got := OpRuntimeMcpInstall.Spec().Result; got != "McpListResult" {
+		t.Fatalf("OpRuntimeMcpInstall.Result = %q, want McpListResult", got)
+	}
+	if got := OpRuntimeMcpUninstall.Spec().Result; got != "McpListResult" {
+		t.Fatalf("OpRuntimeMcpUninstall.Result = %q, want McpListResult", got)
+	}
+	if got := OpMachineList.Spec().Result; got != "Vec<Machine>" {
+		t.Fatalf("OpMachineList.Result = %q, want Vec<Machine>", got)
 	}
 
 	// Verify void result checker auto-derived from NoOutput accepts null/empty and rejects non-null.

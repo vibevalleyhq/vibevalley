@@ -21,9 +21,17 @@ func TestExportSchemaJSONAllFormats(t *testing.T) {
 	if doc.OpenAPI != "3.1.0" {
 		t.Fatalf("expected openapi 3.1.0, got %q", doc.OpenAPI)
 	}
+	httpEndpointCount := 0
 	for _, ep := range Endpoints {
 		p := endpointHTTPPath(ep.Op)
 		item, ok := doc.Paths[p]
+		if ep.LocalOnly {
+			if ok {
+				t.Fatalf("OpenAPI must exclude LocalOnly endpoint %s at path %s", ep.Op, p)
+			}
+			continue
+		}
+		httpEndpointCount++
 		if !ok || item.Post == nil || item.Post.OperationID != ep.Op {
 			t.Fatalf("OpenAPI missing endpoint %s at path %s", ep.Op, p)
 		}
@@ -45,8 +53,8 @@ func TestExportSchemaJSONAllFormats(t *testing.T) {
 	if err := json.Unmarshal(jsRaw, &cat); err != nil {
 		t.Fatalf("unmarshal JSONSchema catalog: %v", err)
 	}
-	if cat.EndpointCount != len(Endpoints) || len(cat.Endpoints) != len(Endpoints) {
-		t.Fatalf("expected %d endpoints, got count=%d len=%d", len(Endpoints), cat.EndpointCount, len(cat.Endpoints))
+	if cat.EndpointCount != httpEndpointCount || len(cat.Endpoints) != httpEndpointCount {
+		t.Fatalf("expected %d HTTP endpoints, got count=%d len=%d", httpEndpointCount, cat.EndpointCount, len(cat.Endpoints))
 	}
 	if len(cat.Subscriptions) != len(Subscriptions) {
 		t.Fatalf("expected %d subscriptions, got %d", len(Subscriptions), len(cat.Subscriptions))
@@ -61,8 +69,8 @@ func TestExportSchemaJSONAllFormats(t *testing.T) {
 	if err := json.Unmarshal(mcpRaw, &mcpCat); err != nil {
 		t.Fatalf("unmarshal MCP tool catalog: %v", err)
 	}
-	if mcpCat.Count != len(Endpoints) || len(mcpCat.Tools) != len(Endpoints) {
-		t.Fatalf("expected %d MCP tools, got %d", len(Endpoints), mcpCat.Count)
+	if mcpCat.Count != httpEndpointCount || len(mcpCat.Tools) != httpEndpointCount {
+		t.Fatalf("expected %d MCP tools, got %d", httpEndpointCount, mcpCat.Count)
 	}
 
 	// 4. Invalid format rejected
@@ -87,6 +95,9 @@ func TestCapabilitiesMarkdownSyncedAndNoRawKeys(t *testing.T) {
 		t.Fatalf("generated capabilities.md still contains raw cap.op.* key")
 	}
 	for _, ep := range Endpoints {
+		if ep.LocalOnly {
+			continue
+		}
 		if !strings.Contains(want, "`"+ep.Op+"`") {
 			t.Fatalf("generated capabilities.md missing endpoint %q", ep.Op)
 		}
@@ -112,6 +123,9 @@ func TestCapabilitiesMarkdownSyncedAndNoRawKeys(t *testing.T) {
 		t.Fatalf("docs/reference/capabilities.md contains raw cap.op.* key")
 	}
 	for _, ep := range Endpoints {
+		if ep.LocalOnly {
+			continue
+		}
 		if !strings.Contains(got, "`"+ep.Op+"`") {
 			t.Fatalf("docs/reference/capabilities.md missing endpoint %q (run UPDATE_CAPABILITIES_MD=1 go test ./internal/protocol -run TestCapabilitiesMarkdownSyncedAndNoRawKeys)", ep.Op)
 		}

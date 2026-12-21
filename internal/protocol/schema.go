@@ -182,6 +182,9 @@ func BuildOpenAPISchema() OpenAPIDocument {
 	}
 
 	for _, ep := range Endpoints {
+		if ep.LocalOnly {
+			continue
+		}
 		p := endpointHTTPPath(ep.Op)
 		doc := strings.TrimSpace(ep.Doc)
 		summary := doc
@@ -265,6 +268,9 @@ func BuildOpenAPISchema() OpenAPIDocument {
 func BuildJSONSchema() JSONSchemaCatalog {
 	eps := make([]JSONSchemaEndpointEntry, 0, len(Endpoints))
 	for _, ep := range Endpoints {
+		if ep.LocalOnly {
+			continue
+		}
 		eps = append(eps, JSONSchemaEndpointEntry{
 			Op:         ep.Op,
 			Path:       endpointHTTPPath(ep.Op),
@@ -304,6 +310,9 @@ func BuildJSONSchema() JSONSchemaCatalog {
 func BuildMCPToolCatalog() MCPToolCatalog {
 	tools := make([]MCPToolDescriptor, 0, len(Endpoints))
 	for _, ep := range Endpoints {
+		if ep.LocalOnly {
+			continue
+		}
 		desc := strings.TrimSpace(ep.Doc)
 		if desc == "" {
 			desc = fmt.Sprintf("Invoke %s (%s)", ep.Op, ep.Module)
@@ -402,6 +411,9 @@ func RenderCapabilitiesMarkdown(zhLocale map[string]string) string {
 	var moduleOrder []string
 	byModule := make(map[string][]Endpoint)
 	for _, ep := range Endpoints {
+		if ep.LocalOnly {
+			continue
+		}
 		if _, seen := byModule[ep.Module]; !seen {
 			moduleOrder = append(moduleOrder, ep.Module)
 		}

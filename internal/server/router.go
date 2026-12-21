@@ -3,19 +3,15 @@ package server
 import (
 	"context"
 	"encoding/json"
-	"os"
-	"path/filepath"
-	"strings"
 	"sync"
 
-	"vibevalley.dev/vibevalley/internal/env"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/server/feed"
 	"vibevalley.dev/vibevalley/internal/server/gateway"
 )
 
-// Router implements gateway.Server with exhaustive dispatch across all
-// protocol.EndpointId ops, 3 NativeEndpointId ops, and 7 SubscriptionId streams.
+// Router implements gateway.Server with exhaustive dispatch across all unified
+// protocol.EndpointId ops (including LocalOnly native ops) and 7 SubscriptionId streams.
 type Router struct {
 	d        routerDeps
 	handlers []endpointBinding
@@ -41,7 +37,7 @@ func (r *Router) Feed() *feed.StateFeed {
 // Call executes an RPC op through gateway.RunRPC (trace ID, observer, fault gate, RBAC, dispatch).
 func (r *Router) Call(ctx context.Context, caller gateway.CallerContext, op string, payload json.RawMessage) protocol.Envelope {
 	ctx = WithActor(ctx, r.actorFromCaller(caller))
-	return gateway.RunRPC(ctx, r.d.meta, caller, op, payload, r.dispatchEndpoint, r.dispatchNative)
+	return gateway.RunRPC(ctx, r.d.meta, caller, op, payload, r.dispatchEndpoint)
 }
 
 // CloseSubscriptions cancels all active streaming subscriptions.
@@ -298,55 +294,6 @@ func (r *Router) Subscribe(ctx context.Context, caller gateway.CallerContext, na
 		}
 	})
 	return ch, cancel, nil
-}
-
-func (r *Router) dispatchNative(ctx context.Context, _ gateway.CallerContext, id protocol.NativeEndpointId, payload json.RawMessage) (json.RawMessage, *protocol.ApiError) {
-	switch id {
-	case protocol.NativeEndpointAttachmentFile:
-		req, err := gateway.DecodeInput[protocol.AttachmentFileInput](payload)
-		if err != nil {
-			return nil, err
-		}
-		mf, err := r.d.media.OpenAttachment(ctx, req.Id)
-		if err != nil {
-			return nil, err
-		}
-		return gateway.EncodeResult(protocol.AttachmentFile{
-			Path: filepath.Join(env.HomeSubdirAttachments.PathUnder(r.d.store.Home), "attachments", req.Id),
-			Type: mf.ContentType,
-			Name: req.Id,
-		})
-	case protocol.NativeEndpointMediaInputFile:
-		req, err := gateway.DecodeInput[protocol.MediaInputFileInput](payload)
-		if err != nil {
-			return nil, err
-		}
-		mf, err := r.d.media.OpenMediaInput(ctx, req.Id)
-		if err != nil {
-			return nil, err
-		}
-		return gateway.EncodeResult(protocol.AttachmentFile{
-			Path: r.d.media.MediaInputLocalPath(req.Id),
-			Type: mf.ContentType,
-			Name: req.Id,
-		})
-	case protocol.NativeEndpointMediaInputUploadFile:
-		req, err := gateway.DecodeInput[protocol.MediaInputUploadFileInput](payload)
-		if err != nil {
-			return nil, err
-		}
-		if strings.TrimSpace(req.Path) == "" {
-			return nil, protocol.NewApiError(protocol.BizCodeInvalidInput, "path is required")
-		}
-		f, openErr := os.Open(req.Path)
-		if openErr != nil {
-			return nil, protocol.NewApiError(protocol.BizCodeNotFound, openErr.Error())
-		}
-		defer f.Close()
-		return r.d.media.UploadMediaInput(ctx, req.Id, "application/octet-stream", f)
-	default:
-		return nil, protocol.NewApiError(protocol.BizCodeRouteNotFound, "unknown native endpoint")
-	}
 }
 
 func (r *Router) dispatchEndpoint(ctx context.Context, caller gateway.CallerContext, id protocol.EndpointId, payload json.RawMessage) (json.RawMessage, *protocol.ApiError) {

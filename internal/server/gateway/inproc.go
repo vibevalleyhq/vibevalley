@@ -1,7 +1,6 @@
 package gateway
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 
@@ -138,38 +137,4 @@ func (b *InProcBridge) Subscribe(ctx context.Context, name string, payload json.
 		return nil, nil, protocol.NewApiError(protocol.BizCodeServiceUnavailable, "server unavailable")
 	}
 	return b.server.Subscribe(ctx, LocalOwnerContext(), name, payload)
-}
-
-// InvokeTyped invokes op on b as local owner, preferring the zero-serialization DirectCallServer
-// path when supported and falling back to JSON marshal/unmarshal otherwise.
-func InvokeTyped[Req, Resp any](ctx context.Context, b *InProcBridge, op string, req Req) (Resp, *protocol.ApiError) {
-	var zero Resp
-	if resp, apiErr, handled := b.CallDirect(ctx, op, req); handled {
-		if apiErr != nil {
-			return zero, apiErr
-		}
-		if resp == nil {
-			return zero, nil
-		}
-		if typed, ok := resp.(Resp); ok {
-			return typed, nil
-		}
-	}
-	raw, err := json.Marshal(req)
-	if err != nil {
-		return zero, protocol.NewApiError(protocol.BizCodeInvalidInput, err.Error())
-	}
-	env := b.Call(ctx, op, raw)
-	if env.BizCode != 0 {
-		return zero, env.ApiErr()
-	}
-	trimmed := bytes.TrimSpace(env.Data)
-	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
-		return zero, nil
-	}
-	var resp Resp
-	if err := json.Unmarshal(trimmed, &resp); err != nil {
-		return zero, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
-	}
-	return resp, nil
 }

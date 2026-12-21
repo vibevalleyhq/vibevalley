@@ -30,7 +30,7 @@ func dispatchRemoteCommand(ctx context.Context, client *Client, cmdPath string, 
 	case "remote revoke":
 		return runRemoteRevoke(ctx, client, root.Remote.Revoke), true
 	case "machine list":
-		return callRawPrint(ctx, client, "machine.list", nil), true
+		return callRawPrint(ctx, client, protocol.OpMachineList.Op(), nil), true
 	case "machine up":
 		return runMachineUp(ctx, client, root.Machine.Up), true
 	case "machine exec":
@@ -234,7 +234,7 @@ func runAuthLogin(ctx context.Context, client *Client, cmd AuthLoginCmd) *Failur
 
 func exchangePairCode(ctx context.Context, client *Client, server, code, deviceName, scope string) (AuthConfig, *Failure) {
 	var resp remotePairExchangeResp
-	if fail := client.ForTarget(server, nil).Ask(ctx, "remote.pair.exchange", remotePairExchangeReq{
+	if fail := client.ForTarget(server, nil).Ask(ctx, protocol.OpRemotePairExchange.Op(), remotePairExchangeReq{
 		Code:       code,
 		DeviceName: deviceName,
 		Platform:   "cli",
@@ -254,7 +254,7 @@ func exchangePairCode(ctx context.Context, client *Client, server, code, deviceN
 
 func loginWithToken(ctx context.Context, client *Client, server string, token core.Secret[string], reqName, reqScope string) (AuthConfig, *Failure) {
 	var whoami remoteWhoamiResp
-	if fail := client.ForTarget(server, &token).Ask(ctx, "remote.whoami", nil, &whoami); fail != nil {
+	if fail := client.ForTarget(server, &token).Ask(ctx, protocol.OpRemoteWhoami.Op(), nil, &whoami); fail != nil {
 		return AuthConfig{}, fail
 	}
 	devID := ""
@@ -316,13 +316,13 @@ func runAuthStatus(ctx context.Context, client *Client, failOnError bool) *Failu
 		}
 		recordErr(fail)
 	} else {
-		report.Connected = health.OK
+		report.Connected = health.Ok
 		report.Version = strings.TrimSpace(health.Version)
-		if !health.OK {
+		if !health.Ok {
 			recordErr(NewFailure(ExitOther, "Server", "server reported unhealthy"))
 		} else {
 			var whoami remoteWhoamiResp
-			wFail := client.Ask(ctx, "remote.whoami", nil, &whoami)
+			wFail := client.Ask(ctx, protocol.OpRemoteWhoami.Op(), nil, &whoami)
 			if mode == "remote-bearer" {
 				if wFail != nil {
 					authOK := false
@@ -405,7 +405,7 @@ func runAuthLogout(ctx context.Context, client *Client, cmd AuthLogoutCmd) *Fail
 		if strings.HasPrefix(rawTok, "vv_ses_") || strings.HasPrefix(rawTok, "vv_pat_") {
 			f = revokeClient.Ask(ctx, protocol.OpAuthLogout.Op(), nil, nil)
 		} else {
-			f = revokeClient.Ask(ctx, "remote.device.revoke", remoteDeviceRevokeReq{ID: devID}, nil)
+			f = revokeClient.Ask(ctx, protocol.OpRemoteDeviceRevoke.Op(), remoteDeviceRevokeReq{ID: devID}, nil)
 		}
 		if f != nil {
 			revokeErr = f.Message
@@ -503,7 +503,7 @@ func formatRemoteStatus(st remoteStatusResp) string {
 
 func runRemoteStatus(ctx context.Context, client *Client) *Failure {
 	var st remoteStatusResp
-	if fail := client.Ask(ctx, "remote.status", nil, &st); fail != nil {
+	if fail := client.Ask(ctx, protocol.OpRemoteStatus.Op(), nil, &st); fail != nil {
 		return fail
 	}
 	client.Output.Show(st, func() string { return formatRemoteStatus(st) })
@@ -512,7 +512,7 @@ func runRemoteStatus(ctx context.Context, client *Client) *Failure {
 
 func runRemoteEnable(ctx context.Context, client *Client, cmd RemoteEnableCmd) *Failure {
 	var st remoteStatusResp
-	return client.Mutate(ctx, "remote enable", "remote.enable", "", remoteEnableReq{
+	return client.Mutate(ctx, "remote enable", protocol.OpRemoteEnable.Op(), "", remoteEnableReq{
 		BindAddr: cmd.Bind,
 		Port:     cmd.Port,
 	}, &st, func() string { return formatRemoteStatus(st) })
@@ -520,7 +520,7 @@ func runRemoteEnable(ctx context.Context, client *Client, cmd RemoteEnableCmd) *
 
 func runRemoteDisable(ctx context.Context, client *Client) *Failure {
 	var st remoteStatusResp
-	return client.Mutate(ctx, "remote disable", "remote.disable", "", nil, &st, func() string { return formatRemoteStatus(st) })
+	return client.Mutate(ctx, "remote disable", protocol.OpRemoteDisable.Op(), "", nil, &st, func() string { return formatRemoteStatus(st) })
 }
 
 func runRemoteCode(ctx context.Context, client *Client, cmd RemoteCodeCmd) *Failure {
@@ -538,7 +538,7 @@ func runRemoteCode(ctx context.Context, client *Client, cmd RemoteCodeCmd) *Fail
 		}{Scope: scope}
 	}
 	var resp remotePairCodeResp
-	if fail := client.Ask(ctx, "remote.pair.create", payload, &resp); fail != nil {
+	if fail := client.Ask(ctx, protocol.OpRemotePairCreate.Op(), payload, &resp); fail != nil {
 		return fail
 	}
 	client.Output.Show(resp, func() string {
@@ -558,7 +558,7 @@ func runRemoteRevoke(ctx context.Context, client *Client, cmd RemoteRevokeCmd) *
 	if id == "" {
 		return UsageFailure("InvalidValue", "DEVICE_ID must not be empty")
 	}
-	return client.Mutate(ctx, "remote revoke", "remote.device.revoke", "", remoteDeviceRevokeReq{ID: id}, nil, func() string {
+	return client.Mutate(ctx, "remote revoke", protocol.OpRemoteDeviceRevoke.Op(), "", remoteDeviceRevokeReq{ID: id}, nil, func() string {
 		return "revoked " + id
 	})
 }
