@@ -123,6 +123,7 @@ func TestTwoPaneAndPersistentScrollCleanLifecycle(t *testing.T) {
 	sideW := myui.NewSignal[float32](220)
 	scrollState := myui.NewScrollState()
 	rev := myui.NewSignal(0)
+	bodyMounts := 0
 
 	tester := myui.NewTester(func() {
 		design.TwoPane(design.LightPalette, design.TwoPaneProps{
@@ -133,8 +134,11 @@ func TestTwoPaneAndPersistentScrollCleanLifecycle(t *testing.T) {
 			},
 			RenderMain: func() {
 				design.PersistentScroll(design.LightPalette, scrollState, func() {
-					_ = rev.Get()
-					myui.Text("Scrollable body")
+					bodyMounts++
+					myui.Dynamic(func() {
+						_ = rev.Get()
+						myui.Text("Scrollable body")
+					})
 				})
 			},
 		})
@@ -148,6 +152,9 @@ func TestTwoPaneAndPersistentScrollCleanLifecycle(t *testing.T) {
 	rev.Set(1)
 	sideVis.Set(false)
 	tester.Frame()
+	if bodyMounts != 1 {
+		t.Fatalf("expected PersistentScroll body retained once without hidden Dynamic, got %d mounts", bodyMounts)
+	}
 	if _, ok := tester.Find("two-pane-side"); ok {
 		t.Fatalf("expected two-pane-side hidden")
 	}

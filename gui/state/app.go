@@ -332,7 +332,7 @@ func (a *App) ScrollState(name string) *myui.ScrollState {
 	return st
 }
 
-// PersistentScroll mounts a ScrollContainer outside myui.Dynamic backed by an App-scoped ScrollState.
+// PersistentScroll mounts a retained ScrollContainer backed by an App-scoped ScrollState.
 func (a *App) PersistentScroll(p design.Palette, name string, body func()) myui.Element {
 	return design.PersistentScroll(p, a.ScrollState(name), body)
 }

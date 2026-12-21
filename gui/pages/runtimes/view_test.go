@@ -16,11 +16,14 @@ func TestRuntimeSidebarPreservesNameAndVersion(t *testing.T) {
 	item := protocol.RuntimeInfo{Id: "codex", Preset: protocol.RuntimePreset{Label: label}, Installation: protocol.NewInstallationAvailable(protocol.InstallationAvailable{Version: new(version)})}
 	for _, p := range []design.Palette{design.LightPalette, design.DarkPalette} {
 		st := New()
+		st.SeedRuntimes([]protocol.RuntimeInfo{item}, "")
 		sh := state.NewApp(nil, p.Dark)
 		t.Cleanup(sh.Close)
 		tt := myui.NewTester(func() {
 			myui.Column().Style(style.Width(256)).Children(func() {
-				renderRuntimesSidebarList(sh, p, st, []protocol.RuntimeInfo{item}, "")
+				renderRuntimesSidebarList(sh, p, st, func() ([]protocol.RuntimeInfo, string, *protocol.RuntimeInfo, bool, bool) {
+					return []protocol.RuntimeInfo{item}, st.SelectedID(), nil, true, false
+				})
 			})
 		}, 256, 400)
 		t.Cleanup(tt.Close)

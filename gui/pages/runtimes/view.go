@@ -86,9 +86,7 @@ func (st *Page) Render(s *state.App) {
 						})
 						myui.Box().Style(style.Grow(1), style.Width(style.Percent(100)), style.MinHeight(0)).Children(func() {
 							s.PersistentScroll(p, "runtimes:sidebar", func() {
-								st.track(s)
-								list, selID, _, _, _ := snapSelected()
-								renderRuntimesSidebarList(s, p, st, list, selID)
+								renderRuntimesSidebarList(s, p, st, snapSelected)
 							})
 						})
 					})
@@ -104,9 +102,7 @@ func (st *Page) Render(s *state.App) {
 					})
 					myui.Box().Style(style.Grow(1), style.Width(style.Percent(100)), style.MinHeight(0)).Children(func() {
 						s.PersistentScroll(p, "runtimes:main", func() {
-							st.track(s)
-							_, _, selected, _, _ := snapSelected()
-							renderRuntimesMainBody(s, p, st, selected)
+							renderRuntimesMainBody(s, p, st, snapSelected)
 						})
 					})
 				})
@@ -120,8 +116,57 @@ func (st *Page) Render(s *state.App) {
 		})
 }
 
-func renderRuntimesMainBody(s *state.App, p design.Palette, st *Page, selected *protocol.RuntimeInfo) {
-	if selected == nil {
+type runtimeSidebarEntry struct {
+	rt     protocol.RuntimeInfo
+	active bool
+}
+
+type runtimesSnapFn func() ([]protocol.RuntimeInfo, string, *protocol.RuntimeInfo, bool, bool)
+
+func renderRuntimesMainBody(s *state.App, p design.Palette, st *Page, snapSelected runtimesSnapFn) {
+	selectedMemo := myui.NewMemoFunc(func() *protocol.RuntimeInfo {
+		st.track(s)
+		_, _, selected, _, _ := snapSelected()
+		return selected
+	}, nil)
+
+	myui.Show(func() bool { return selectedMemo.Get() != nil }, func() {
+		myui.Column().
+			Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Padding(24, 32, 40, 32)).
+			Children(func() {
+				myui.Column().
+					Label("runtime-detail").
+					Style(style.Width(style.Percent(100)), style.MaxWidth(780), style.Gap(24)).
+					Children(func() {
+						myui.Dynamic(func() {
+							sel := selectedMemo.Get()
+							if sel == nil {
+								return
+							}
+							renderRuntimeHero(s, p, st, *sel)
+							renderRuntimeSetup(s, p, st, *sel)
+							renderRuntimeUnavailableDiagnostic(s, p, *sel)
+							renderRuntimeAccountCard(s, p, *sel)
+						})
+						myui.Dynamic(func() {
+							sel := selectedMemo.Get()
+							if sel == nil {
+								return
+							}
+							renderRuntimeRunStatsCard(s, p, st, *sel)
+						})
+						myui.Dynamic(func() {
+							sel := selectedMemo.Get()
+							if sel == nil {
+								return
+							}
+							renderRuntimeSettingsCard(s, p, st, *sel)
+							renderRuntimeModelsCard(s, p, *sel)
+							renderRuntimeOarSections(s, p, st, *sel)
+						})
+					})
+			})
+	}, func() {
 		myui.Box().Style(style.Grow(1), style.Padding(32)).Children(func() {
 			design.EmptyCard(
 				locales.RuntimesNoRuntimesDetected(),
@@ -135,25 +180,7 @@ func renderRuntimesMainBody(s *state.App, p design.Palette, st *Page, selected *
 				p,
 			)
 		})
-		return
-	}
-	myui.Column().
-		Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Padding(24, 32, 40, 32)).
-		Children(func() {
-			myui.Column().
-				Label("runtime-detail").
-				Style(style.Width(style.Percent(100)), style.MaxWidth(780), style.Gap(24)).
-				Children(func() {
-					renderRuntimeHero(s, p, st, *selected)
-					renderRuntimeSetup(s, p, st, *selected)
-					renderRuntimeUnavailableDiagnostic(s, p, *selected)
-					renderRuntimeAccountCard(s, p, *selected)
-					renderRuntimeRunStatsCard(s, p, st, *selected)
-					renderRuntimeSettingsCard(s, p, st, *selected)
-					renderRuntimeModelsCard(s, p, *selected)
-					renderRuntimeOarSections(s, p, st, *selected)
-				})
-		})
+	})
 }
 
 func renderRuntimesSidebarHeader(s *state.App, p design.Palette, st *Page, count int) {
@@ -183,7 +210,20 @@ func renderRuntimesSidebarHeader(s *state.App, p design.Palette, st *Page, count
 		})
 }
 
-func renderRuntimesSidebarList(s *state.App, p design.Palette, st *Page, list []protocol.RuntimeInfo, selID string) {
+func renderRuntimesSidebarList(s *state.App, p design.Palette, st *Page, snapSelected runtimesSnapFn) {
+	rowsMemo := myui.NewMemoFunc(func() []runtimeSidebarEntry {
+		st.track(s)
+		list, selID, _, _, _ := snapSelected()
+		out := make([]runtimeSidebarEntry, 0, len(list))
+		for _, rt := range list {
+			out = append(out, runtimeSidebarEntry{
+				rt:     rt,
+				active: rt.Id == selID,
+			})
+		}
+		return out
+	}, nil)
+
 	myui.Column().Style(style.Width(style.Percent(100)), style.Padding(8, 8, 24, 8), style.Gap(2)).Children(func() {
 		// Machine header ("● Local ... 本机")
 		myui.Row().Style(
@@ -204,108 +244,113 @@ func renderRuntimesSidebarList(s *state.App, p design.Palette, st *Page, list []
 			})
 		})
 
-		for _, rt := range list {
-			cur := rt
-			active := cur.Id == selID
-			rowAttrs := []style.Attr{
-				style.Direction(style.Horizontal),
-				style.Width(style.Percent(100)),
-				style.MinHeight(40),
-				style.PaddingY(7),
-				style.PaddingX(10),
-				style.Gap(10),
-				style.Align(style.Center),
-				style.Radius(design.DefaultRadii.MD),
-				style.Cursor(style.CursorPointer),
-			}
-			fg := p.Muted
-			if active {
-				rowAttrs = append(rowAttrs, style.Background(p.Selected))
-				fg = p.Ink
-			} else {
-				rowAttrs = append(rowAttrs, style.Hover(style.Background(p.Hover)))
-			}
-
-			subtitle := runtimeVersionString(cur)
-			subColor := p.Muted
-			switch cur.Installation.Status {
-			case protocol.InstallationStatusNotFound:
-				subtitle, subColor = locales.RuntimesNotFound(), p.WarnInk
-			case protocol.InstallationStatusUnsupported:
-				subtitle, subColor = locales.RuntimesSignInRequired(), p.WarnInk
-			case protocol.InstallationStatusChecking:
-				subtitle = locales.RuntimesChecking()
-			}
-			tooltip := cur.Preset.Label
-			if subtitle != "" {
-				tooltip += "\n" + subtitle
-			}
-			dotColor := runtimeStatusDotColor(cur, p)
-
-			myui.ButtonBase().
-				Label("Runtime " + cur.Preset.Label).
-				Tooltip(tooltip).
-				AccessSelected(active).
-				Style(rowAttrs...).
-				OnClick(func() {
-					selectRuntimeItem(st, cur)
-					st.bump(s)
-				}).
-				Children(func() {
-					if active {
-						myui.Box().Style(
-							style.Position(style.Absolute),
-							style.Left(1),
-							style.Top(style.Percent(25)),
-							style.Width(2),
-							style.Height(style.Percent(50)),
-							style.Radius(2),
-							style.Background(p.Accent),
-						)
-					}
-					runtimeEmblem(cur.Id, 18, p)
-					myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
-						design.Ellipsis(cur.Preset.Label, design.RoleBody, p, style.TextColor(fg), style.Width(style.Percent(100)))
-						if subtitle != "" {
-							design.Ellipsis(subtitle, design.RoleCaption, p, style.TextColor(subColor), style.Width(style.Percent(100)))
-						}
-					})
-					design.StatusDot(7, dotColor)
-
-					if cur.Quota != nil && cur.Quota.Left != nil {
-						pct := float32(cur.Quota.Left.Get())
-						if pct < 0 {
-							pct = 0
-						}
-						if pct > 100 {
-							pct = 100
-						}
-						barCol := p.Leaf
-						if pct < 15 {
-							barCol = p.Berry
-						} else if pct < 35 {
-							barCol = p.Wheat
-						}
-						myui.Box().Style(
-							style.Position(style.Absolute),
-							style.Left(10),
-							style.Right(10),
-							style.Bottom(2),
-							style.Height(2),
-							style.Radius(1),
-							style.Background(p.Hover),
-							style.Overflow(style.Clip),
-						).Children(func() {
-							myui.Box().Style(
-								style.Width(style.Percent(pct)),
-								style.Height(style.Percent(100)),
-								style.Background(barCol),
-							)
-						})
-					}
-				})
-		}
+		myui.ForStore(rowsMemo, func(r runtimeSidebarEntry) string { return r.rt.Id }, func(row *myui.Store[runtimeSidebarEntry]) {
+			myui.Dynamic(func() {
+				entry := row.Get()
+				renderRuntimeSidebarRow(s, p, st, entry.rt, entry.active)
+			})
+		})
 	})
+}
+
+func renderRuntimeSidebarRow(s *state.App, p design.Palette, st *Page, cur protocol.RuntimeInfo, active bool) {
+	rowAttrs := []style.Attr{
+		style.Direction(style.Horizontal),
+		style.Width(style.Percent(100)),
+		style.MinHeight(40),
+		style.PaddingY(7),
+		style.PaddingX(10),
+		style.Gap(10),
+		style.Align(style.Center),
+		style.Radius(design.DefaultRadii.MD),
+		style.Cursor(style.CursorPointer),
+	}
+	fg := p.Muted
+	if active {
+		rowAttrs = append(rowAttrs, style.Background(p.Selected))
+		fg = p.Ink
+	} else {
+		rowAttrs = append(rowAttrs, style.Hover(style.Background(p.Hover)))
+	}
+
+	subtitle := runtimeVersionString(cur)
+	subColor := p.Muted
+	switch cur.Installation.Status {
+	case protocol.InstallationStatusNotFound:
+		subtitle, subColor = locales.RuntimesNotFound(), p.WarnInk
+	case protocol.InstallationStatusUnsupported:
+		subtitle, subColor = locales.RuntimesSignInRequired(), p.WarnInk
+	case protocol.InstallationStatusChecking:
+		subtitle = locales.RuntimesChecking()
+	}
+	tooltip := cur.Preset.Label
+	if subtitle != "" {
+		tooltip += "\n" + subtitle
+	}
+	dotColor := runtimeStatusDotColor(cur, p)
+
+	myui.ButtonBase().
+		Label("Runtime " + cur.Preset.Label).
+		Tooltip(tooltip).
+		AccessSelected(active).
+		Style(rowAttrs...).
+		OnClick(func() {
+			selectRuntimeItem(st, cur)
+			st.bump(s)
+		}).
+		Children(func() {
+			if active {
+				myui.Box().Style(
+					style.Position(style.Absolute),
+					style.Left(1),
+					style.Top(style.Percent(25)),
+					style.Width(2),
+					style.Height(style.Percent(50)),
+					style.Radius(2),
+					style.Background(p.Accent),
+				)
+			}
+			runtimeEmblem(cur.Id, 18, p)
+			myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
+				design.Ellipsis(cur.Preset.Label, design.RoleBody, p, style.TextColor(fg), style.Width(style.Percent(100)))
+				if subtitle != "" {
+					design.Ellipsis(subtitle, design.RoleCaption, p, style.TextColor(subColor), style.Width(style.Percent(100)))
+				}
+			})
+			design.StatusDot(7, dotColor)
+
+			if cur.Quota != nil && cur.Quota.Left != nil {
+				pct := float32(cur.Quota.Left.Get())
+				if pct < 0 {
+					pct = 0
+				}
+				if pct > 100 {
+					pct = 100
+				}
+				barCol := p.Leaf
+				if pct < 15 {
+					barCol = p.Berry
+				} else if pct < 35 {
+					barCol = p.Wheat
+				}
+				myui.Box().Style(
+					style.Position(style.Absolute),
+					style.Left(10),
+					style.Right(10),
+					style.Bottom(2),
+					style.Height(2),
+					style.Radius(1),
+					style.Background(p.Hover),
+					style.Overflow(style.Clip),
+				).Children(func() {
+					myui.Box().Style(
+						style.Width(style.Percent(pct)),
+						style.Height(style.Percent(100)),
+						style.Background(barCol),
+					)
+				})
+			}
+		})
 }
 
 func renderRuntimesDetailTopBar(s *state.App, p design.Palette, st *Page, selected *protocol.RuntimeInfo, sidebarOpen, inspectorOpen bool) {

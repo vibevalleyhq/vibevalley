@@ -114,7 +114,9 @@ func renderRightHubPane(
 					})
 					return
 				}
-				s.PersistentScroll(p, "projects:right:"+string(tab), renderTabBody)
+				s.PersistentScroll(p, "projects:right:"+string(tab), func() {
+					myui.Dynamic(renderTabBody)
+				})
 			})
 		})
 }

@@ -44,8 +44,6 @@ func (pg *Page) Render(s *state.App) {
 					Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0), style.Height(style.Percent(100)), style.Padding(16), style.Background(p.Page)).
 					Children(func() {
 						s.PersistentScroll(p, "media:main", func() {
-							s.TrackSlices(protocol.SliceMaskOps)
-							_ = pg.rev.Get()
 							pg.renderScrollBody(p, s)
 						})
 					})
@@ -61,50 +59,114 @@ func (pg *Page) Render(s *state.App) {
 		})
 }
 
+type mediaBodySnap struct {
+	mode         ViewMode
+	filtered     []jobViewRow
+	selectedID   string
+	unavailable  bool
+	studio       bool
+	disconnected bool
+	hasFilter    bool
+}
+
+type mediaRowEntry struct {
+	row      jobViewRow
+	selected bool
+}
+
 func (pg *Page) renderScrollBody(p design.Palette, s *state.App) {
-	mode, filtered, selectedRow := pg.snapshotRows(s)
-	unavailable, studio := pg.libraryFailed, pg.StudioOpen
-	if unavailable && !s.Disconnected() {
-		design.NoticeStrip("warn", locales.MediaLibraryUnavailable(), locales.ChatRetry(), design.TagToneWait, func() { pg.loadLibrary(s) }, p)
-	}
-	if studio && !s.Disconnected() {
-		pg.renderCreateStudio(p, s)
-	}
-	if len(filtered) == 0 {
-		if studio && !s.Disconnected() {
-			return
+	snapMemo := myui.NewMemoFunc(func() mediaBodySnap {
+		s.TrackSlices(protocol.SliceMaskOps)
+		_ = pg.rev.Get()
+		mode, filtered, selectedRow := pg.snapshotRows(s)
+		selID := ""
+		if selectedRow != nil {
+			selID = selectedRow.ID
 		}
-		if s.Disconnected() {
-			design.Text(locales.ContentMediaOffline(), design.RoleMuted, p)
-			return
+		return mediaBodySnap{
+			mode:         mode,
+			filtered:     filtered,
+			selectedID:   selID,
+			unavailable:  pg.libraryFailed,
+			studio:       pg.StudioOpen,
+			disconnected: s.Disconnected(),
+			hasFilter:    pg.Filter != FilterAll || strings.TrimSpace(pg.Search.Peek()) != "",
 		}
-		myui.Column().
-			Label("media-empty-state").
-			Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center), style.Gap(8), style.PaddingY(40)).
-			Children(func() {
-				design.Icon("media", 26, p.Faint)
-				hasFilter := pg.Filter != FilterAll || strings.TrimSpace(pg.Search.Peek()) != ""
-				if hasFilter {
-					design.Text(locales.MediaNoMediaJobsMatch(), design.RoleBody, p, style.TextColor(p.Muted))
-					design.ActionButton(locales.ContentClear(), design.ButtonSecondary, p).OnClick(func() { pg.Filter = FilterAll; pg.Search.Set(""); pg.bump(s) })
-				} else {
-					design.Text(locales.ContentMediaEmpty(), design.RoleBody, p, style.TextColor(p.Muted))
-					myui.Row().Style(style.Gap(8), style.Wrap(true)).Children(func() {
-						design.ActionButton(locales.MediaGenerateImage(), design.ButtonPrimary, p).Label("media-empty-image").OnClick(func() { pg.openStudio(s, "image") })
-						design.ActionButton(locales.MediaImportExisting(), design.ButtonSecondary, p).Label("media-empty-import").OnClick(func() { pg.openStudio(s, "import") })
+	}, nil)
+
+	rowsMemo := myui.NewMemoFunc(func() []mediaRowEntry {
+		snap := snapMemo.Get()
+		out := make([]mediaRowEntry, 0, len(snap.filtered))
+		for _, r := range snap.filtered {
+			out = append(out, mediaRowEntry{
+				row:      r,
+				selected: r.ID == snap.selectedID,
+			})
+		}
+		return out
+	}, nil)
+
+	myui.Column().Style(style.Width(style.Percent(100))).Children(func() {
+		myui.Show(func() bool {
+			snap := snapMemo.Get()
+			return snap.unavailable && !snap.disconnected
+		}, func() {
+			design.NoticeStrip("warn", locales.MediaLibraryUnavailable(), locales.ChatRetry(), design.TagToneWait, func() { pg.loadLibrary(s) }, p)
+		})
+
+		myui.Show(func() bool {
+			snap := snapMemo.Get()
+			return snap.studio && !snap.disconnected
+		}, func() {
+			pg.renderCreateStudio(p, s)
+		})
+
+		myui.Show(func() bool {
+			snap := snapMemo.Get()
+			return len(snap.filtered) == 0 && !(snap.studio && !snap.disconnected)
+		}, func() {
+			myui.Dynamic(func() {
+				snap := snapMemo.Get()
+				if snap.disconnected {
+					design.Text(locales.ContentMediaOffline(), design.RoleMuted, p)
+					return
+				}
+				myui.Column().
+					Label("media-empty-state").
+					Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center), style.Gap(8), style.PaddingY(40)).
+					Children(func() {
+						design.Icon("media", 26, p.Faint)
+						if snap.hasFilter {
+							design.Text(locales.MediaNoMediaJobsMatch(), design.RoleBody, p, style.TextColor(p.Muted))
+							design.ActionButton(locales.ContentClear(), design.ButtonSecondary, p).OnClick(func() { pg.Filter = FilterAll; pg.Search.Set(""); pg.bump(s) })
+						} else {
+							design.Text(locales.ContentMediaEmpty(), design.RoleBody, p, style.TextColor(p.Muted))
+							myui.Row().Style(style.Gap(8), style.Wrap(true)).Children(func() {
+								design.ActionButton(locales.MediaGenerateImage(), design.ButtonPrimary, p).Label("media-empty-image").OnClick(func() { pg.openStudio(s, "image") })
+								design.ActionButton(locales.MediaImportExisting(), design.ButtonSecondary, p).Label("media-empty-import").OnClick(func() { pg.openStudio(s, "import") })
+							})
+						}
 					})
+			})
+		})
+
+		myui.Show(func() bool {
+			snap := snapMemo.Get()
+			return len(snap.filtered) > 0 && snap.disconnected
+		}, func() {
+			design.NoticeStrip("warn", locales.ContentMediaOffline(), "", design.TagToneWait, nil, p)
+		})
+
+		myui.Show(func() bool { return len(snapMemo.Get().filtered) > 0 }, func() {
+			myui.DynamicOn(func() ViewMode { return snapMemo.Get().mode }, func(mode ViewMode) {
+				if mode == ViewGrid {
+					pg.renderGridStore(p, s, rowsMemo)
+				} else {
+					pg.renderListStore(p, s, rowsMemo)
 				}
 			})
-		return
-	}
-	if s.Disconnected() {
-		design.NoticeStrip("warn", locales.ContentMediaOffline(), "", design.TagToneWait, nil, p)
-	}
-	if mode == ViewGrid {
-		pg.renderGrid(p, s, filtered, selectedRow)
-	} else {
-		pg.renderList(p, s, filtered, selectedRow)
-	}
+		})
+	})
 }
 
 type segOption struct {
@@ -218,124 +280,130 @@ func (pg *Page) renderHeaderAndBanners(p design.Palette, s *state.App) {
 	}
 }
 
-func (pg *Page) renderGrid(p design.Palette, s *state.App, rows []jobViewRow, selected *jobViewRow) {
+func (pg *Page) renderGridStore(p design.Palette, s *state.App, rowsMemo *myui.Memo[[]mediaRowEntry]) {
 	myui.Row().Label("media-grid").Style(style.Gap(12), style.Wrap(true)).Children(func() {
-		for _, row := range rows {
-			cur := row
-			isSel := selected != nil && selected.ID == cur.ID
-			border := p.Line
-			if isSel {
-				border = p.Accent
-			}
-			badgeText, badgeTone := statusBadge(cur.Phase)
-			previewBg := cardAccent(p, cur.Category)
+		myui.ForStore(rowsMemo, func(e mediaRowEntry) string { return e.row.ID }, func(row *myui.Store[mediaRowEntry]) {
+			myui.Dynamic(func() {
+				entry := row.Get()
+				cur := entry.row
+				isSel := entry.selected
+				border := p.Line
+				if isSel {
+					border = p.Accent
+				}
+				badgeText, badgeTone := statusBadge(cur.Phase)
+				previewBg := cardAccent(p, cur.Category)
 
-			myui.Column().
-				Label("media-card-"+cur.ID).
-				Style(
-					style.Width(232),
-					style.Background(p.Card),
-					style.BorderWidth(1),
-					style.BorderColor(border),
-					style.Radius(design.DefaultRadii.LG),
-					style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 3, Color: p.Float}),
-					style.Overflow(style.Clip),
-					style.Cursor(style.CursorPointer),
-				).
-				OnClick(func() {
-					pg.SelectedJobID = cur.ID
-					pg.bump(s)
-				}).
-				Children(func() {
-					myui.Row().
-						Style(
-							style.Height(148),
-							style.PaddingX(12),
-							style.Align(style.Center),
-							style.Justify(style.SpaceBetween),
-							style.Background(previewBg),
-						).
-						Children(func() {
-							if pg.preview(s, cur, p, 206, 144) {
-								return
+				myui.Column().
+					Label("media-card-"+cur.ID).
+					Style(
+						style.Width(232),
+						style.Background(p.Card),
+						style.BorderWidth(1),
+						style.BorderColor(border),
+						style.Radius(design.DefaultRadii.LG),
+						style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 3, Color: p.Float}),
+						style.Overflow(style.Clip),
+						style.Cursor(style.CursorPointer),
+					).
+					OnClick(func() {
+						pg.SelectedJobID = cur.ID
+						pg.bump(s)
+					}).
+					Children(func() {
+						myui.Row().
+							Style(
+								style.Height(148),
+								style.PaddingX(12),
+								style.Align(style.Center),
+								style.Justify(style.SpaceBetween),
+								style.Background(previewBg),
+							).
+							Children(func() {
+								if pg.preview(s, cur, p, 206, 144) {
+									return
+								}
+								design.Icon(cur.KindIcon, 22, p.Muted)
+								design.Tag(statusDisplay(badgeText), badgeTone, p)
+							})
+
+						myui.Column().Style(style.Padding(12), style.Gap(6)).Children(func() {
+							prompt := cur.Prompt
+							if prompt == "" {
+								prompt = cur.ID
 							}
-							design.Icon(cur.KindIcon, 22, p.Muted)
-							design.Tag(statusDisplay(badgeText), badgeTone, p)
+							design.Text(prompt, design.RoleBody, p, style.Width(style.Percent(100)), style.MinWidth(0), style.MaxLines(2))
+							myui.Row().Style(style.Width(style.Percent(100)), style.MinWidth(0), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(6)).Children(func() {
+								design.Text(cur.metadata(), design.RoleMuted, p, style.TextColor(p.Muted), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
+								if isSel {
+									design.Icon("check", 14, p.Accent)
+								}
+								design.Tag(cur.KindLabel, design.TagToneNeutral, p)
+							})
 						})
+					})
+			})
+		})
+	})
+}
 
-					myui.Column().Style(style.Padding(12), style.Gap(6)).Children(func() {
-						prompt := cur.Prompt
-						if prompt == "" {
-							prompt = cur.ID
-						}
-						design.Text(prompt, design.RoleBody, p, style.Width(style.Percent(100)), style.MinWidth(0), style.MaxLines(2))
-						myui.Row().Style(style.Width(style.Percent(100)), style.MinWidth(0), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(6)).Children(func() {
-							design.Text(cur.metadata(), design.RoleMuted, p, style.TextColor(p.Muted), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
+func (pg *Page) renderListStore(p design.Palette, s *state.App, rowsMemo *myui.Memo[[]mediaRowEntry]) {
+	myui.Column().Label("media-list").Style(style.Grow(1), style.Gap(8)).Children(func() {
+		myui.ForStore(rowsMemo, func(e mediaRowEntry) string { return e.row.ID }, func(row *myui.Store[mediaRowEntry]) {
+			myui.Dynamic(func() {
+				entry := row.Get()
+				cur := entry.row
+				isSel := entry.selected
+				bg := p.Card
+				border := p.Line
+				if isSel {
+					bg = p.Selected
+					border = p.Accent
+				}
+				badgeText, badgeTone := statusBadge(cur.Phase)
+
+				myui.Row().
+					Label("media-row-"+cur.ID).
+					Style(
+						style.PaddingX(12),
+						style.PaddingY(10),
+						style.Gap(10),
+						style.Align(style.Center),
+						style.Justify(style.SpaceBetween),
+						style.Background(bg),
+						style.BorderWidth(1),
+						style.BorderColor(border),
+						style.Radius(design.DefaultRadii.MD),
+						style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 3, Color: p.Float}),
+						style.Cursor(style.CursorPointer),
+					).
+					OnClick(func() {
+						pg.SelectedJobID = cur.ID
+						pg.bump(s)
+					}).
+					Children(func() {
+						myui.Row().Style(style.Gap(8), style.MinWidth(0), style.Grow(1), style.Align(style.Center)).Children(func() {
+							if !pg.preview(s, cur, p, 48, 42) {
+								design.Icon(cur.KindIcon, 14, p.Muted)
+							}
 							if isSel {
 								design.Icon("check", 14, p.Accent)
 							}
 							design.Tag(cur.KindLabel, design.TagToneNeutral, p)
+							design.Text(cur.Prompt, design.RoleBody, p, style.SingleLine(true), style.MinWidth(0), style.Grow(1))
+						})
+						myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+							design.Text(cur.metadata(), design.RoleMuted, p)
+							if cur.CreatedAt > 0 {
+								design.Text(time.UnixMilli(cur.CreatedAt).Format("2006-01-02"), design.RoleMuted, p)
+							}
+							if !cur.isLibraryFile() {
+								design.Tag(statusDisplay(badgeText), badgeTone, p)
+							}
 						})
 					})
-				})
-		}
-	})
-}
-
-func (pg *Page) renderList(p design.Palette, s *state.App, rows []jobViewRow, selected *jobViewRow) {
-	myui.Column().Label("media-list").Style(style.Grow(1), style.Gap(8)).Children(func() {
-		for _, row := range rows {
-			cur := row
-			isSel := selected != nil && selected.ID == cur.ID
-			bg := p.Card
-			border := p.Line
-			if isSel {
-				bg = p.Selected
-				border = p.Accent
-			}
-			badgeText, badgeTone := statusBadge(cur.Phase)
-
-			myui.Row().
-				Label("media-row-"+cur.ID).
-				Style(
-					style.PaddingX(12),
-					style.PaddingY(10),
-					style.Gap(10),
-					style.Align(style.Center),
-					style.Justify(style.SpaceBetween),
-					style.Background(bg),
-					style.BorderWidth(1),
-					style.BorderColor(border),
-					style.Radius(design.DefaultRadii.MD),
-					style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 3, Color: p.Float}),
-					style.Cursor(style.CursorPointer),
-				).
-				OnClick(func() {
-					pg.SelectedJobID = cur.ID
-					pg.bump(s)
-				}).
-				Children(func() {
-					myui.Row().Style(style.Gap(8), style.MinWidth(0), style.Grow(1), style.Align(style.Center)).Children(func() {
-						if !pg.preview(s, cur, p, 48, 42) {
-							design.Icon(cur.KindIcon, 14, p.Muted)
-						}
-						if isSel {
-							design.Icon("check", 14, p.Accent)
-						}
-						design.Tag(cur.KindLabel, design.TagToneNeutral, p)
-						design.Text(cur.Prompt, design.RoleBody, p, style.SingleLine(true), style.MinWidth(0), style.Grow(1))
-					})
-					myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-						design.Text(cur.metadata(), design.RoleMuted, p)
-						if cur.CreatedAt > 0 {
-							design.Text(time.UnixMilli(cur.CreatedAt).Format("2006-01-02"), design.RoleMuted, p)
-						}
-						if !cur.isLibraryFile() {
-							design.Tag(statusDisplay(badgeText), badgeTone, p)
-						}
-					})
-				})
-		}
+			})
+		})
 	})
 }
 

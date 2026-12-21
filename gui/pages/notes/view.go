@@ -136,10 +136,12 @@ func renderNotesTabBody(p design.Palette, s *state.App, st *Page, panels myui.Re
 		}
 		if tab == notesTabMarkdown {
 			s.PersistentScroll(p, "notes:markdown", func() {
-				if st.docRev != nil {
-					_ = st.docRev.Get()
-				}
-				renderNotesMarkdownPane(p, s, st, st.snapshotNotesDoc().mdSource)
+				myui.Dynamic(func() {
+					if st.docRev != nil {
+						_ = st.docRev.Get()
+					}
+					renderNotesMarkdownPane(p, s, st, st.snapshotNotesDoc().mdSource)
+				})
 			})
 			return
 		}

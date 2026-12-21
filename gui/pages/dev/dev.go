@@ -172,95 +172,109 @@ func (pg *Page) Render(s *state.App) {
 
 			myui.Box().Style(style.Grow(1), style.Width(style.Percent(100)), style.MinHeight(0)).Children(func() {
 				s.PersistentScroll(p, "devtools:main", func() {
-					s.TrackSlices(protocol.SliceMaskAll)
-					state.TrackLocal(pg.ensureRev())
-					tab := pg.Tab
 					design.PageBody(design.PageWidthManage, p, func() {
 						myui.Column().
 							Style(style.Width(style.Percent(100)), style.Gap(12)).
 							Children(func() {
-								switch tab {
-								case "layers":
-									design.Card(p, func() {
-										myui.Column().Style(style.Padding(16), style.Gap(10)).Children(func() {
-											design.SectionTitle(p, "LayerStack 弹层治理栈", "单一 Esc 关闭栈，确保右键菜单/抽屉/命令面板零残留")
-											myui.Textf("Active dismissible layers: %d", s.Env.Layers.Len()).Style(
-												design.FontMono(), style.FontSize(12), style.TextColor(p.Ink))
-											design.ActionButton("Dismiss Top Layer (Esc)", design.ButtonSecondary, p).OnClick(func() {
-												s.Env.Layers.HandleEscape()
-												pg.bump(s)
+								myui.DynamicOn(func() string {
+									state.TrackLocal(pg.ensureRev())
+									return pg.Tab
+								}, func(tab string) {
+									switch tab {
+									case "layers":
+										myui.Dynamic(func() {
+											state.TrackLocal(pg.ensureRev())
+											design.Card(p, func() {
+												myui.Column().Style(style.Padding(16), style.Gap(10)).Children(func() {
+													design.SectionTitle(p, "LayerStack 弹层治理栈", "单一 Esc 关闭栈，确保右键菜单/抽屉/命令面板零残留")
+													myui.Textf("Active dismissible layers: %d", s.Env.Layers.Len()).Style(
+														design.FontMono(), style.FontSize(12), style.TextColor(p.Ink))
+													design.ActionButton("Dismiss Top Layer (Esc)", design.ButtonSecondary, p).OnClick(func() {
+														s.Env.Layers.HandleEscape()
+														pg.bump(s)
+													})
+												})
 											})
 										})
-									})
-								case "cache":
-									stats := s.Env.LayoutCache.Stats()
-									design.Card(p, func() {
-										myui.Column().Style(style.Padding(16), style.Gap(10)).Children(func() {
-											design.SectionTitle(p, "LayoutCache 文本排版缓存", "LRU 宽度量化缓存命中率监控")
-											myui.Textf("Entries: %d · Hits: %d · Misses: %d · Evictions: %d",
-												stats.Entries, stats.Hits, stats.Misses, stats.Evictions).Style(
-												design.FontMono(), style.FontSize(12), style.TextColor(p.Ink))
-											design.ActionButton("Clear LayoutCache", design.ButtonSecondary, p).OnClick(func() {
-												s.Env.LayoutCache.Clear()
-												pg.bump(s)
+									case "cache":
+										myui.Dynamic(func() {
+											state.TrackLocal(pg.ensureRev())
+											stats := s.Env.LayoutCache.Stats()
+											design.Card(p, func() {
+												myui.Column().Style(style.Padding(16), style.Gap(10)).Children(func() {
+													design.SectionTitle(p, "LayoutCache 文本排版缓存", "LRU 宽度量化缓存命中率监控")
+													myui.Textf("Entries: %d · Hits: %d · Misses: %d · Evictions: %d",
+														stats.Entries, stats.Hits, stats.Misses, stats.Evictions).Style(
+														design.FontMono(), style.FontSize(12), style.TextColor(p.Ink))
+													design.ActionButton("Clear LayoutCache", design.ButtonSecondary, p).OnClick(func() {
+														s.Env.LayoutCache.Clear()
+														pg.bump(s)
+													})
+												})
 											})
 										})
-									})
-								case "vdp":
-									eps := env.DiscoverLocalDebugEndpoints(nil)
-									design.Card(p, func() {
-										myui.Column().Style(style.Padding(16), style.Gap(10)).Children(func() {
-											design.SectionTitle(p, "VDP 实机探针端点", "本机隔离调试协议通道发现")
-											myui.Textf("Discovered local VDP endpoints: %d", len(eps)).Style(
-												design.FontMono(), style.FontSize(12), style.TextColor(p.Ink))
-											for _, ep := range eps {
-												line := fmt.Sprintf("PID %d · %s · channel=%s", ep.Pid, ep.HttpUrl, ep.Channel)
-												if ep.AutomationSocket != "" {
-													line += " · auto=" + ep.AutomationSocket
-												}
-												design.Text(line, design.RoleCode, p, style.TextColor(p.Muted))
+									case "vdp":
+										myui.Dynamic(func() {
+											state.TrackLocal(pg.ensureRev())
+											eps := env.DiscoverLocalDebugEndpoints(nil)
+											design.Card(p, func() {
+												myui.Column().Style(style.Padding(16), style.Gap(10)).Children(func() {
+													design.SectionTitle(p, "VDP 实机探针端点", "本机隔离调试协议通道发现")
+													myui.Textf("Discovered local VDP endpoints: %d", len(eps)).Style(
+														design.FontMono(), style.FontSize(12), style.TextColor(p.Ink))
+													for _, ep := range eps {
+														line := fmt.Sprintf("PID %d · %s · channel=%s", ep.Pid, ep.HttpUrl, ep.Channel)
+														if ep.AutomationSocket != "" {
+															line += " · auto=" + ep.AutomationSocket
+														}
+														design.Text(line, design.RoleCode, p, style.TextColor(p.Muted))
+													}
+												})
+											})
+										})
+									case "rpc":
+										pg.renderRPCDiagnostics(s, p)
+									default:
+										myui.Dynamic(func() {
+											s.TrackSlices(protocol.SliceMaskAll)
+											board, sessions, collab, inbox, ops, farm := snapshotSlices(s)
+											rows := []struct {
+												name   string
+												seq    int64
+												detail string
+												tone   design.TagTone
+											}{
+												{"board", board.Seq, fmt.Sprintf("issues=%d · slots=%d/%d", len(board.Issues), board.BoardSummary.RunningSlots, board.BoardSummary.MaxRunning), design.TagToneOk},
+												{"sessions", sessions.Seq, fmt.Sprintf("sessions=%d · machines=%d", len(sessions.Sessions), len(sessions.Machines)), design.TagToneInfo},
+												{"collab", collab.Seq, fmt.Sprintf("unread=%d · connectors=%d", collab.ChannelSummary.UnreadTotal, len(collab.Connectors)), design.TagToneInfo},
+												{"inbox", inbox.Seq, fmt.Sprintf("items=%d · call=%s", len(inbox.Items), inbox.Call), design.TagToneWait},
+												{"ops", ops.Seq, fmt.Sprintf("crons=%d · mediaActive=%d", len(ops.Crons), ops.MediaSummary.ActiveCount), design.TagToneNeutral},
+												{"farm", farm.Seq, fmt.Sprintf("level=%d · plots=%d", farm.View.Level.Level, len(farm.View.Plots)), design.TagToneOk},
+											}
+											for _, row := range rows {
+												myui.Row().
+													Style(
+														style.PaddingX(16),
+														style.PaddingY(12),
+														style.Radius(design.DefaultRadii.LG),
+														style.Background(p.Page),
+														style.BorderWidth(1),
+														style.BorderColor(p.Line),
+														style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 2, Color: p.Raise}),
+														style.Align(style.Center),
+														style.Justify(style.SpaceBetween),
+													).
+													Children(func() {
+														myui.Row().Style(style.Gap(10), style.Align(style.Center)).Children(func() {
+															design.Tag(row.name, row.tone, p)
+															design.Text(row.detail, design.RoleCode, p)
+														})
+														design.Tag(fmt.Sprintf("seq=%d", row.seq), design.TagToneNeutral, p)
+													})
 											}
 										})
-									})
-								case "rpc":
-									pg.renderRPCDiagnostics(s, p)
-								default:
-									board, sessions, collab, inbox, ops, farm := snapshotSlices(s)
-									rows := []struct {
-										name   string
-										seq    int64
-										detail string
-										tone   design.TagTone
-									}{
-										{"board", board.Seq, fmt.Sprintf("issues=%d · slots=%d/%d", len(board.Issues), board.BoardSummary.RunningSlots, board.BoardSummary.MaxRunning), design.TagToneOk},
-										{"sessions", sessions.Seq, fmt.Sprintf("sessions=%d · machines=%d", len(sessions.Sessions), len(sessions.Machines)), design.TagToneInfo},
-										{"collab", collab.Seq, fmt.Sprintf("unread=%d · connectors=%d", collab.ChannelSummary.UnreadTotal, len(collab.Connectors)), design.TagToneInfo},
-										{"inbox", inbox.Seq, fmt.Sprintf("items=%d · call=%s", len(inbox.Items), inbox.Call), design.TagToneWait},
-										{"ops", ops.Seq, fmt.Sprintf("crons=%d · mediaActive=%d", len(ops.Crons), ops.MediaSummary.ActiveCount), design.TagToneNeutral},
-										{"farm", farm.Seq, fmt.Sprintf("level=%d · plots=%d", farm.View.Level.Level, len(farm.View.Plots)), design.TagToneOk},
 									}
-									for _, row := range rows {
-										myui.Row().
-											Style(
-												style.PaddingX(16),
-												style.PaddingY(12),
-												style.Radius(design.DefaultRadii.LG),
-												style.Background(p.Page),
-												style.BorderWidth(1),
-												style.BorderColor(p.Line),
-												style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 2, Color: p.Raise}),
-												style.Align(style.Center),
-												style.Justify(style.SpaceBetween),
-											).
-											Children(func() {
-												myui.Row().Style(style.Gap(10), style.Align(style.Center)).Children(func() {
-													design.Tag(row.name, row.tone, p)
-													design.Text(row.detail, design.RoleCode, p)
-												})
-												design.Tag(fmt.Sprintf("seq=%d", row.seq), design.TagToneNeutral, p)
-											})
-									}
-								}
+								})
 							})
 					})
 				})
@@ -269,10 +283,6 @@ func (pg *Page) Render(s *state.App) {
 }
 
 func (pg *Page) renderRPCDiagnostics(s *state.App, p design.Palette) {
-	lastOut := pg.lastOutput
-	rpcDelay := pg.rpcDelayMS
-	sliceDelay := pg.sliceDelayM
-
 	targetID := func(fallback string) string {
 		if v := strings.TrimSpace(pg.targetID.Peek()); v != "" {
 			return v
@@ -305,14 +315,14 @@ func (pg *Page) renderRPCDiagnostics(s *state.App, p design.Palette) {
 				})
 				design.ActionButton("Toggle Delay Override", design.ButtonSecondary, p).OnClick(func() {
 					nextDelay := uint32(150)
-					if rpcDelay > 0 {
+					if pg.rpcDelayMS > 0 {
 						nextDelay = 0
 					}
 					pg.rpcDelayMS = nextDelay
 					pg.sliceDelayM = nextDelay
 					pg.runRPC(s, debugproto.OpDebugOverrideSet, debugproto.DebugOverrideConfig{
 						RpcDelayMs:   nextDelay,
-						SliceDelayMs: sliceDelay,
+						SliceDelayMs: pg.sliceDelayM,
 					})
 				})
 				design.ActionButton("List Trajectories", design.ButtonSecondary, p).OnClick(func() {
@@ -428,7 +438,11 @@ func (pg *Page) renderRPCDiagnostics(s *state.App, p design.Palette) {
 				})
 			})
 
-			if lastOut != "" {
+			myui.Dynamic(func() {
+				state.TrackLocal(pg.ensureRev())
+				if pg.lastOutput == "" {
+					return
+				}
 				myui.Box().Style(
 					style.Width(style.Percent(100)),
 					style.Padding(10),
@@ -437,9 +451,9 @@ func (pg *Page) renderRPCDiagnostics(s *state.App, p design.Palette) {
 					style.BorderWidth(1),
 					style.BorderColor(p.Line),
 				).Children(func() {
-					design.Text(lastOut, design.RoleCode, p, style.TextColor(p.CodeInk))
+					design.Text(pg.lastOutput, design.RoleCode, p, style.TextColor(p.CodeInk))
 				})
-			}
+			})
 		})
 	})
 }

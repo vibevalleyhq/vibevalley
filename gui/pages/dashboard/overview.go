@@ -301,21 +301,85 @@ func renderDashboardPulseCard(
 		})
 }
 
-func renderDashboardOverviewUX(s *state.App, p design.Palette, st *Page, digestAsync *myui.Async[protocol.MorningDigest]) {
-	board := boardSliceGet(s)
-	sessionsSlice := sessionsSliceGet(s)
-	inbox := inboxSliceGet(s)
+type dashboardOverviewSnap struct {
+	board        *protocol.BoardSlice
+	sessions     *protocol.SessionsSlice
+	working      []protocol.SessionView
+	waitingCount int
+	openIssues   int
+	reviewIssues int
+	decisions    []DecisionItem
+	order        []string
+	firstRun     bool
+}
 
-	working := workingSessionsOf(sessionsSlice.Sessions)
-	waitingCount := countWaitingInbox(inbox.Items)
-	openIssues, reviewIssues := countDashboardIssues(board)
-	var archived map[string]bool
-	if s != nil && s.ArchivedInbox != nil {
-		archived = s.ArchivedInbox.Get()
-	}
-	decisions := st.buildDecisionQueue(s, board, sessionsSlice, inbox, archived)
-	order := ComputeSectionOrder(decisions, working)
+func renderDashboardOverviewUX(s *state.App, p design.Palette, st *Page, digestAsync *myui.Async[protocol.MorningDigest]) {
 	ux := st.ux
+	overviewMemo := myui.NewMemoFunc(func() dashboardOverviewSnap {
+		board := boardSliceGet(s)
+		sessionsSlice := sessionsSliceGet(s)
+		inbox := inboxSliceGet(s)
+		working := workingSessionsOf(sessionsSlice.Sessions)
+		waitingCount := countWaitingInbox(inbox.Items)
+		openIssues, reviewIssues := countDashboardIssues(board)
+		var archived map[string]bool
+		if s != nil && s.ArchivedInbox != nil {
+			archived = s.ArchivedInbox.Get()
+		}
+		decisions := st.buildDecisionQueue(s, board, sessionsSlice, inbox, archived)
+		firstRun := len(decisions) == 0 && len(board.Issues) == 0 && board.TotalIssues == 0 && len(board.RepoHealth) == 0 &&
+			len(sessionsSlice.Projects) == 0 && len(sessionsSlice.Sessions) == 0
+		return dashboardOverviewSnap{
+			board:        board,
+			sessions:     sessionsSlice,
+			working:      working,
+			waitingCount: waitingCount,
+			openIssues:   openIssues,
+			reviewIssues: reviewIssues,
+			decisions:    decisions,
+			order:        ComputeSectionOrder(decisions, working),
+			firstRun:     firstRun,
+		}
+	}, nil)
+
+	showDigest := myui.NewMemo(func() bool {
+		ov := overviewMemo.Get()
+		return len(ov.board.RepoHealth) > 0 || !ov.firstRun || ux.secondaryOpen.Get()
+	})
+
+	myui.Column().Style(style.Width(style.Percent(100)), style.Align(style.Center)).Children(func() {
+		myui.Column().Style(style.Width(style.Percent(100)), style.MaxWidth(1024), style.Padding(20, 24, 32, 24), style.Gap(16)).Children(func() {
+			myui.Dynamic(func() {
+				ov := overviewMemo.Get()
+				renderDashboardHeroCard(s, p, st, ov)
+			})
+			myui.Dynamic(func() {
+				ov := overviewMemo.Get()
+				for _, section := range ov.order {
+					switch section {
+					case "decisions":
+						if len(ov.decisions) > 0 {
+							renderDashboardDecisionCard(s, p, st, ov.decisions, ov.reviewIssues)
+						}
+					case "secondary":
+						renderDashboardSecondaryCollapsible(s, p, st, ux, ov.working, ov.board, ov.waitingCount, ov.openIssues, ov.reviewIssues)
+					}
+				}
+			})
+			myui.Show(showDigest.Get, func() {
+				renderMorningDigestCard(s, p, st, digestAsync)
+			})
+		})
+	})
+}
+
+func renderDashboardHeroCard(s *state.App, p design.Palette, st *Page, ov dashboardOverviewSnap) {
+	board := ov.board
+	sessionsSlice := ov.sessions
+	working := ov.working
+	reviewIssues := ov.reviewIssues
+	decisions := ov.decisions
+	firstRun := ov.firstRun
 
 	greeting, greetIcon := TimeGreeting(s, time.Now())
 	ctaLabel, ctaIcon := uxText(s, "新建工单", "New Issue"), "add"
@@ -323,8 +387,6 @@ func renderDashboardOverviewUX(s *state.App, p design.Palette, st *Page, digestA
 	ctaAction := func() {
 		s.Navigate("/board?new=" + string(protocol.IssueStatusTodo))
 	}
-	firstRun := len(decisions) == 0 && len(board.Issues) == 0 && board.TotalIssues == 0 && len(board.RepoHealth) == 0 &&
-		len(sessionsSlice.Projects) == 0 && len(sessionsSlice.Sessions) == 0
 	if firstRun {
 		ctaHeadline = locales.DashboardEmptyStart()
 	} else if len(decisions) > 0 {
@@ -382,44 +444,25 @@ func renderDashboardOverviewUX(s *state.App, p design.Palette, st *Page, digestA
 		}
 	}
 
-	myui.Column().Style(style.Width(style.Percent(100)), style.Align(style.Center)).Children(func() {
-		myui.Column().Style(style.Width(style.Percent(100)), style.MaxWidth(1024), style.Padding(20, 24, 32, 24), style.Gap(16)).Children(func() {
-			myui.Row().
-				Label("dashboard-context-hero").
-				Style(style.Width(style.Percent(100)), style.Padding(14, 16, 14, 16), style.Gap(12), style.Align(style.Center),
-					style.Justify(style.SpaceBetween), style.Radius(12), style.Background(p.Elevated), style.BorderWidth(1), style.BorderColor(p.Line)).
-				Children(func() {
-					myui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(10), style.Align(style.Center)).Children(func() {
-						design.Icon(greetIcon, 18, p.Accent)
-						myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
-							design.Text(greeting, design.RoleHeading, p)
-							design.Text(ctaHeadline, design.RoleMuted, p, style.SingleLine(true))
-						})
-					})
-					if firstRun {
-						design.ActionButtonWithIcon("folder", locales.DashboardOpenFirstProject(), design.ButtonSecondary, p).
-							Label("dashboard-open-project").OnClick(func() { s.Navigate("/projects") })
-					}
-					design.ActionButtonWithIcon(ctaIcon, ctaLabel, design.ButtonPrimary, p).
-						Label("dashboard-hero-cta").OnClick(ctaAction)
+	myui.Row().
+		Label("dashboard-context-hero").
+		Style(style.Width(style.Percent(100)), style.Padding(14, 16, 14, 16), style.Gap(12), style.Align(style.Center),
+			style.Justify(style.SpaceBetween), style.Radius(12), style.Background(p.Elevated), style.BorderWidth(1), style.BorderColor(p.Line)).
+		Children(func() {
+			myui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(10), style.Align(style.Center)).Children(func() {
+				design.Icon(greetIcon, 18, p.Accent)
+				myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
+					design.Text(greeting, design.RoleHeading, p)
+					design.Text(ctaHeadline, design.RoleMuted, p, style.SingleLine(true))
 				})
-
-			for _, section := range order {
-				switch section {
-				case "decisions":
-					if len(decisions) > 0 {
-						renderDashboardDecisionCard(s, p, st, decisions, reviewIssues)
-					}
-				case "secondary":
-					renderDashboardSecondaryCollapsible(s, p, st, ux, working, board, waitingCount, openIssues, reviewIssues)
-				case "digest":
-					if len(board.RepoHealth) > 0 || !firstRun || ux.secondaryOpen.Get() {
-						renderMorningDigestCard(s, p, st, digestAsync)
-					}
-				}
+			})
+			if firstRun {
+				design.ActionButtonWithIcon("folder", locales.DashboardOpenFirstProject(), design.ButtonSecondary, p).
+					Label("dashboard-open-project").OnClick(func() { s.Navigate("/projects") })
 			}
+			design.ActionButtonWithIcon(ctaIcon, ctaLabel, design.ButtonPrimary, p).
+				Label("dashboard-hero-cta").OnClick(ctaAction)
 		})
-	})
 }
 
 func (st *Page) openOverviewDecision(s *state.App, decision DecisionItem) {

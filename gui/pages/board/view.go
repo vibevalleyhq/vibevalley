@@ -670,8 +670,10 @@ func (pg *Page) renderBoardModesPersistent(s *state.App, p design.Palette, ex *b
 				case "calendar":
 					myui.Column().Label("board-calendar").Style(style.Grow(1), style.MinHeight(0), style.Height(style.Percent(100)), style.MinWidth(0), style.Padding(16), style.Gap(12)).Children(func() {
 						s.PersistentScroll(p, "board:calendar", func() {
-							snap := pg.snapshotBoardRender(s, ex)
-							pg.renderBoardCalendar(s, p, snap.board, snap.filtered, snap.selectedID)
+							myui.Dynamic(func() {
+								snap := pg.snapshotBoardRender(s, ex)
+								pg.renderBoardCalendar(s, p, snap.board, snap.filtered, snap.selectedID)
+							})
 						})
 					})
 				default:

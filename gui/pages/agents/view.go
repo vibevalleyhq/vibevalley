@@ -56,11 +56,46 @@ func (st *Page) Render(s *state.App) {
 			})
 			myui.Box().Style(style.Grow(1), style.Width(style.Percent(100)), style.MinHeight(0)).Children(func() {
 				s.PersistentScroll(p, "agents:main", func() {
-					st.track(s)
 					renderAgentsScrollBody(s, p, st)
 				})
 			})
 		})
+}
+
+type agentRowEntry struct {
+	agent       protocol.Agent
+	runtime     protocol.RuntimeInfo
+	ready       bool
+	showDivider bool
+	installing  bool
+	highlighted bool
+}
+
+type agentsBodySnap struct {
+	allAgents          []protocol.Agent
+	allTemplates       []protocol.AgentTemplate
+	allRuntimes        []protocol.RuntimeInfo
+	runtimeByID        map[string]protocol.RuntimeInfo
+	visibleOrch        []protocol.Agent
+	visibleWorkers     []protocol.Agent
+	readyWorkers       []protocol.Agent
+	unavailableWorkers []protocol.Agent
+	workersReadyMode   bool
+	matchedTemplates   []protocol.AgentTemplate
+	visibleTemplates   []protocol.AgentTemplate
+	needle             string
+	templatesOpen      bool
+	templateCategory   string
+	selectedAgentID    string
+	createRole         string
+	createRuntime      string
+	isEmpty            bool
+}
+
+type agentCreateCardKey struct {
+	role    string
+	runtime string
+	rtCount int
 }
 
 func (st *Page) mountStampWatchers(s *state.App) {
@@ -94,72 +129,127 @@ func (st *Page) mountStampWatchers(s *state.App) {
 }
 
 func renderAgentsScrollBody(s *state.App, p design.Palette, st *Page) {
-	allAgents := slices.Clone(st.agents)
-	allTemplates := slices.Clone(st.templates)
-	allRuntimes := slices.Clone(st.runtimes)
-	roleFilter := st.roleFilter
-	if roleFilter == "" {
-		roleFilter = "all"
-	}
-	showUnavailable := st.showUnavailable
-	templatesOpen := st.templatesOpen
-	templateCategory := st.templateCategory
-	if templateCategory == "" {
-		templateCategory = "all"
-	}
-	selectedAgentID := st.selectedAgentID
-	createRole := st.createRole
-	createRuntime := st.createRuntime
-
-	// Merge any live session profiles not already present in the roster.
-	allAgents = mergeSessionAgents(s, allAgents)
-
-	runtimeByID := make(map[string]protocol.RuntimeInfo, len(allRuntimes))
-	for _, rt := range allRuntimes {
-		runtimeByID[rt.Id] = rt
-	}
-
-	var orchestrators []protocol.Agent
-	var workers []protocol.Agent
-	for _, ag := range allAgents {
-		if ag.Role == protocol.AgentRoleOrchestrator {
-			orchestrators = append(orchestrators, ag)
-		} else {
-			workers = append(workers, ag)
+	snapMemo := myui.NewMemoFunc(func() agentsBodySnap {
+		st.track(s)
+		allAgents := slices.Clone(st.agents)
+		allTemplates := slices.Clone(st.templates)
+		allRuntimes := slices.Clone(st.runtimes)
+		roleFilter := st.roleFilter
+		if roleFilter == "" {
+			roleFilter = "all"
 		}
-	}
-
-	needle := strings.ToLower(strings.TrimSpace(st.Search.Get()))
-	visibleOrch := filterAgentsByQuery(orchestrators, runtimeByID, needle)
-	if roleFilter == "worker" {
-		visibleOrch = nil
-	}
-	visibleWorkers := filterAgentsByQuery(workers, runtimeByID, needle)
-	if roleFilter == "orchestrator" {
-		visibleWorkers = nil
-	}
-
-	var readyWorkers []protocol.Agent
-	var unavailableWorkers []protocol.Agent
-	for _, ag := range visibleWorkers {
-		if ag.Enabled && isAgentRuntimeReady(ag, runtimeByID) {
-			readyWorkers = append(readyWorkers, ag)
-		} else {
-			unavailableWorkers = append(unavailableWorkers, ag)
+		showUnavailable := st.showUnavailable
+		templatesOpen := st.templatesOpen
+		templateCategory := st.templateCategory
+		if templateCategory == "" {
+			templateCategory = "all"
 		}
-	}
+		allAgents = mergeSessionAgents(s, allAgents)
 
-	matchedTemplates := filterTemplatesByRoleAndQuery(allTemplates, roleFilter, needle)
-	visibleTemplates := matchedTemplates
-	if templateCategory != "all" {
-		filtered := make([]protocol.AgentTemplate, 0, len(matchedTemplates))
-		for _, tpl := range matchedTemplates {
-			if string(templateCategoryOf(tpl)) == templateCategory {
-				filtered = append(filtered, tpl)
+		runtimeByID := make(map[string]protocol.RuntimeInfo, len(allRuntimes))
+		for _, rt := range allRuntimes {
+			runtimeByID[rt.Id] = rt
+		}
+
+		var orchestrators, workers []protocol.Agent
+		for _, ag := range allAgents {
+			if ag.Role == protocol.AgentRoleOrchestrator {
+				orchestrators = append(orchestrators, ag)
+			} else {
+				workers = append(workers, ag)
 			}
 		}
-		visibleTemplates = filtered
-	}
+
+		needle := strings.ToLower(strings.TrimSpace(st.Search.Get()))
+		visibleOrch := filterAgentsByQuery(orchestrators, runtimeByID, needle)
+		if roleFilter == "worker" {
+			visibleOrch = nil
+		}
+		visibleWorkers := filterAgentsByQuery(workers, runtimeByID, needle)
+		if roleFilter == "orchestrator" {
+			visibleWorkers = nil
+		}
+
+		var readyWorkers, unavailableWorkers []protocol.Agent
+		for _, ag := range visibleWorkers {
+			if ag.Enabled && isAgentRuntimeReady(ag, runtimeByID) {
+				readyWorkers = append(readyWorkers, ag)
+			} else {
+				unavailableWorkers = append(unavailableWorkers, ag)
+			}
+		}
+
+		matchedTemplates := filterTemplatesByRoleAndQuery(allTemplates, roleFilter, needle)
+		visibleTemplates := matchedTemplates
+		if templateCategory != "all" {
+			filtered := make([]protocol.AgentTemplate, 0, len(matchedTemplates))
+			for _, tpl := range matchedTemplates {
+				if string(templateCategoryOf(tpl)) == templateCategory {
+					filtered = append(filtered, tpl)
+				}
+			}
+			visibleTemplates = filtered
+		}
+
+		workersReadyMode := len(readyWorkers) > 0 && (!showUnavailable || len(unavailableWorkers) == 0)
+		isEmpty := len(visibleOrch) == 0 && len(readyWorkers) == 0 && len(unavailableWorkers) == 0 && len(visibleTemplates) == 0
+		return agentsBodySnap{
+			allAgents:          allAgents,
+			allTemplates:       allTemplates,
+			allRuntimes:        allRuntimes,
+			runtimeByID:        runtimeByID,
+			visibleOrch:        visibleOrch,
+			visibleWorkers:     visibleWorkers,
+			readyWorkers:       readyWorkers,
+			unavailableWorkers: unavailableWorkers,
+			workersReadyMode:   workersReadyMode,
+			matchedTemplates:   matchedTemplates,
+			visibleTemplates:   visibleTemplates,
+			needle:             needle,
+			templatesOpen:      templatesOpen,
+			templateCategory:   templateCategory,
+			selectedAgentID:    st.selectedAgentID,
+			createRole:         st.createRole,
+			createRuntime:      st.createRuntime,
+			isEmpty:            isEmpty,
+		}
+	}, nil)
+
+	orchRowsMemo := myui.NewMemoFunc(func() []agentRowEntry {
+		snap := snapMemo.Get()
+		out := make([]agentRowEntry, 0, len(snap.visibleOrch))
+		for i, ag := range snap.visibleOrch {
+			inst, hi := agentRowUXState(st, ag.Id)
+			out = append(out, agentRowEntry{
+				agent:       ag,
+				showDivider: i > 0,
+				installing:  inst,
+				highlighted: hi,
+			})
+		}
+		return out
+	}, nil)
+
+	workerRowsMemo := myui.NewMemoFunc(func() []agentRowEntry {
+		snap := snapMemo.Get()
+		list := snap.readyWorkers
+		if !snap.workersReadyMode {
+			list = snap.unavailableWorkers
+		}
+		out := make([]agentRowEntry, 0, len(list))
+		for i, ag := range list {
+			inst, hi := agentRowUXState(st, ag.Id)
+			out = append(out, agentRowEntry{
+				agent:       ag,
+				runtime:     snap.runtimeByID[ag.Runtime],
+				ready:       snap.workersReadyMode,
+				showDivider: i > 0,
+				installing:  inst,
+				highlighted: hi,
+			})
+		}
+		return out
+	}, nil)
 
 	myui.Column().
 		Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Padding(24, 24, 40, 24)).
@@ -167,20 +257,33 @@ func renderAgentsScrollBody(s *state.App, p design.Palette, st *Page) {
 			myui.Column().
 				Style(style.Width(style.Percent(100)), style.MaxWidth(920), style.Gap(24)).
 				Children(func() {
-					if createRole != "" {
-						renderAgentCreateCard(s, p, st, createRole, createRuntime, allRuntimes)
-					}
-
-					if selectedAgentID != "" {
-						for _, ag := range allAgents {
-							if ag.Id == selectedAgentID {
-								renderAgentQuickDetailCard(s, p, st, ag, runtimeByID[ag.Runtime], allRuntimes)
-								break
-							}
+					myui.DynamicOn(func() agentCreateCardKey {
+						snap := snapMemo.Get()
+						return agentCreateCardKey{
+							role:    snap.createRole,
+							runtime: snap.createRuntime,
+							rtCount: len(snap.allRuntimes),
 						}
-					}
+					}, func(key agentCreateCardKey) {
+						if key.role == "" {
+							return
+						}
+						renderAgentCreateCard(s, p, st, key.role, key.runtime, slices.Clone(st.runtimes))
+					})
 
-					if len(visibleOrch) == 0 && len(readyWorkers) == 0 && len(unavailableWorkers) == 0 && len(visibleTemplates) == 0 {
+					myui.Show(func() bool { return snapMemo.Get().selectedAgentID != "" }, func() {
+						myui.Dynamic(func() {
+							snap := snapMemo.Get()
+							for _, ag := range snap.allAgents {
+								if ag.Id == snap.selectedAgentID {
+									renderAgentQuickDetailCard(s, p, st, ag, snap.runtimeByID[ag.Runtime], snap.allRuntimes)
+									return
+								}
+							}
+						})
+					})
+
+					myui.Show(func() bool { return snapMemo.Get().isEmpty }, func() {
 						design.EmptyCard(
 							locales.AgentsNoMatchingTeammatesOr(),
 							locales.AgentsTryClearingYourSearch(),
@@ -194,62 +297,93 @@ func renderAgentsScrollBody(s *state.App, p design.Palette, st *Page) {
 							},
 							p,
 						)
-						return
-					}
+					})
 
 					// 1. 主助手 Section
-					if len(visibleOrch) > 0 {
-						renderAgentsGroupSection(locales.AgentsOrchestrators(), len(visibleOrch), nil, p, func() {
-							renderAgentListCard(p, func() {
-								for i, ag := range visibleOrch {
-									if i > 0 {
-										design.Divider(p)
-									}
-									renderOrchestratorRow(s, p, st, ag)
-								}
-							})
-						})
-					}
-
-					// Keep both counts visible above the fold, even with a long roster.
-					if len(visibleWorkers) > 0 {
-						ready := len(readyWorkers) > 0 && (!showUnavailable || len(unavailableWorkers) == 0)
-						list := readyWorkers
-						if !ready {
-							list = unavailableWorkers
-						}
-						switchGroup := func() {
-							myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
-								group := func(text, label string, count int, isReady bool) {
-									variant := design.ButtonSecondary
-									if ready == isReady {
-										variant = design.ButtonPrimary
-									}
-									design.ActionButton(text+" "+strconv.Itoa(count), variant, p).Label(label).Disabled(count == 0).OnClick(func() {
-										st.showUnavailable = !isReady
-										st.bump(s)
+					myui.Show(func() bool {
+						snap := snapMemo.Get()
+						return !snap.isEmpty && len(snap.visibleOrch) > 0
+					}, func() {
+						myui.Column().Style(style.Width(style.Percent(100)), style.Gap(8)).Children(func() {
+							myui.Dynamic(func() {
+								count := len(snapMemo.Get().visibleOrch)
+								myui.Row().Style(style.Width(style.Percent(100)), style.PaddingX(2), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
+									myui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
+										design.Text(locales.AgentsOrchestrators(), design.RoleMuted, p)
+										if count > 0 {
+											design.CountPill(strconv.Itoa(count), false, p)
+										}
 									})
-								}
-								group(locales.AgentsWorkersReady(), "Show Ready Runtimes", len(readyWorkers), true)
-								group(locales.AgentsWorkersUnavailable(), "Toggle Unavailable Runtimes", len(unavailableWorkers), false)
+								})
 							})
-						}
-						renderAgentsGroupSection(locales.AgentsWorkers(), len(visibleWorkers), switchGroup, p, func() {
 							renderAgentListCard(p, func() {
-								for i, ag := range list {
-									if i > 0 {
-										design.Divider(p)
-									}
-									renderWorkerRow(s, p, st, ag, runtimeByID[ag.Runtime], ready)
-								}
+								myui.ForStore(orchRowsMemo, func(r agentRowEntry) string { return r.agent.Id }, func(row *myui.Store[agentRowEntry]) {
+									showDiv := row.Select(func(r *agentRowEntry) bool { return r.showDivider })
+									myui.Show(showDiv.Get, func() { design.Divider(p) })
+									myui.Dynamic(func() {
+										cur := row.Get()
+										renderOrchestratorRow(s, p, st, cur.agent)
+									})
+								})
 							})
 						})
-					}
+					})
 
-					// 4. Expandable 开箱即用的模板 14 Gallery
-					if len(allTemplates) > 0 {
-						renderTemplatesGallerySection(s, p, st, matchedTemplates, visibleTemplates, templatesOpen || needle != "", templateCategory, allRuntimes)
-					}
+					// 2. Keep both counts visible above the fold, even with a long roster.
+					myui.Show(func() bool {
+						snap := snapMemo.Get()
+						return !snap.isEmpty && len(snap.visibleWorkers) > 0
+					}, func() {
+						myui.Column().Style(style.Width(style.Percent(100)), style.Gap(8)).Children(func() {
+							myui.Dynamic(func() {
+								snap := snapMemo.Get()
+								ready := snap.workersReadyMode
+								myui.Row().Style(style.Width(style.Percent(100)), style.PaddingX(2), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
+									myui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
+										design.Text(locales.AgentsWorkers(), design.RoleMuted, p)
+										if len(snap.visibleWorkers) > 0 {
+											design.CountPill(strconv.Itoa(len(snap.visibleWorkers)), false, p)
+										}
+									})
+									myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
+										group := func(text, label string, count int, isReady bool) {
+											variant := design.ButtonSecondary
+											if ready == isReady {
+												variant = design.ButtonPrimary
+											}
+											design.ActionButton(text+" "+strconv.Itoa(count), variant, p).Label(label).Disabled(count == 0).OnClick(func() {
+												st.showUnavailable = !isReady
+												st.bump(s)
+											})
+										}
+										group(locales.AgentsWorkersReady(), "Show Ready Runtimes", len(snap.readyWorkers), true)
+										group(locales.AgentsWorkersUnavailable(), "Toggle Unavailable Runtimes", len(snap.unavailableWorkers), false)
+									})
+								})
+							})
+							renderAgentListCard(p, func() {
+								myui.ForStore(workerRowsMemo, func(r agentRowEntry) string { return r.agent.Id }, func(row *myui.Store[agentRowEntry]) {
+									showDiv := row.Select(func(r *agentRowEntry) bool { return r.showDivider })
+									myui.Show(showDiv.Get, func() { design.Divider(p) })
+									myui.Dynamic(func() {
+										cur := row.Get()
+										renderWorkerRow(s, p, st, cur.agent, cur.runtime, cur.ready)
+									})
+								})
+							})
+						})
+					})
+
+					// 4. Expandable 开箱即用的模板 Gallery
+					myui.Show(func() bool {
+						snap := snapMemo.Get()
+						return !snap.isEmpty && len(snap.allTemplates) > 0
+					}, func() {
+						myui.Dynamic(func() {
+							snap := snapMemo.Get()
+							renderTemplatesGallerySection(s, p, st, snap.matchedTemplates, snap.visibleTemplates, snap.templatesOpen || snap.needle != "", snap.templateCategory, snap.allRuntimes)
+						})
+					})
 				})
 		})
 }
@@ -312,25 +446,6 @@ func renderAgentsToolbar(s *state.App, p design.Palette, st *Page, roleFilter st
 				})
 			})
 		})
-}
-
-func renderAgentsGroupSection(title string, count int, action func(), p design.Palette, body func()) {
-	myui.Column().Style(style.Width(style.Percent(100)), style.Gap(8)).Children(func() {
-		myui.Row().Style(style.Width(style.Percent(100)), style.PaddingX(2), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
-			myui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
-				design.Text(title, design.RoleMuted, p)
-				if count > 0 {
-					design.CountPill(strconv.Itoa(count), false, p)
-				}
-			})
-			if action != nil {
-				action()
-			}
-		})
-		if body != nil {
-			body()
-		}
-	})
 }
 
 func renderAgentListCard(p design.Palette, body func()) {

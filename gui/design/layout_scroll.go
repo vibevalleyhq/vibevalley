@@ -5,12 +5,10 @@ import (
 	myui "github.com/egoist/mygo/ui"
 )
 
-// PersistentScroll mounts ScrollContainer outside myui.Dynamic and tracks
-// scroll position in state so reactive updates inside body never reset scroll.
+// PersistentScroll mounts a retained ScrollContainer tracked by state so
+// fine-grained reactive regions inside body update without resetting scroll.
 func PersistentScroll(p Palette, state *myui.ScrollState, body func()) myui.Element {
-	sv := ScrollContainer(p, func() {
-		myui.Dynamic(body)
-	})
+	sv := ScrollContainer(p, body)
 	if state != nil {
 		sv.TrackScroll(state)
 	}

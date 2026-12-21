@@ -196,54 +196,69 @@ func (pg *Page) Render(s *state.App) {
 						Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0), style.Height(style.Percent(100))).
 						Children(func() {
 							s.PersistentScroll(p, "sessions:detail", func() {
-								pg.track(s)
-								snap := snapFn()
 								myui.Column().Style(style.Width(style.Percent(100)), style.Padding(16), style.Gap(12)).Children(func() {
-									switch snap.ActiveTab {
-									case "terminal":
-										pg.renderSplitTerminalView(s, p)
-									case "files":
-										myui.Row().Style(style.Grow(1), style.Gap(12)).Children(func() {
-											myui.Column().Style(
-												style.Width(240),
-												style.NoShrink(true),
-												style.Background(p.Side),
-												style.BorderWidth(1),
-												style.BorderColor(p.ShellBorder),
-												style.Radius(10),
-												style.Padding(8),
-											).Children(func() {
-												design.TreeView(p, snap.Files, pg.SelectedFileID, func(id string) {
-													pg.ViewerFilePath = id
-													pg.ViewerContent = sampleFileSource(id)
-													pg.bump(s)
+									myui.DynamicOn(func() string {
+										pg.track(s)
+										return snapFn().ActiveTab
+									}, func(tab string) {
+										switch tab {
+										case "terminal":
+											pg.renderSplitTerminalView(s, p)
+										case "files":
+											myui.Dynamic(func() {
+												pg.track(s)
+												snap := snapFn()
+												myui.Row().Style(style.Grow(1), style.Gap(12)).Children(func() {
+													myui.Column().Style(
+														style.Width(240),
+														style.NoShrink(true),
+														style.Background(p.Side),
+														style.BorderWidth(1),
+														style.BorderColor(p.ShellBorder),
+														style.Radius(10),
+														style.Padding(8),
+													).Children(func() {
+														design.TreeView(p, snap.Files, pg.SelectedFileID, func(id string) {
+															pg.ViewerFilePath = id
+															pg.ViewerContent = sampleFileSource(id)
+															pg.bump(s)
+														})
+													})
+													design.ViewerSurface(p, pg.ViewerState, design.ViewerSurfaceOptions{
+														FilePath:    snap.FilePath,
+														Language:    design.DetectCodeLanguage(snap.FilePath),
+														Content:     snap.Content,
+														OldContent:  snap.OldContent,
+														DiffLines:   design.ComputeLineDiff(snap.OldContent, snap.Content),
+														LayoutCache: s.Env.LayoutCache,
+														Highlight:   design.ShikiHighlight,
+														Width:       560,
+													})
 												})
 											})
-											design.ViewerSurface(p, pg.ViewerState, design.ViewerSurfaceOptions{
-												FilePath:    snap.FilePath,
-												Language:    design.DetectCodeLanguage(snap.FilePath),
-												Content:     snap.Content,
-												OldContent:  snap.OldContent,
-												DiffLines:   design.ComputeLineDiff(snap.OldContent, snap.Content),
-												LayoutCache: s.Env.LayoutCache,
-												Highlight:   design.ShikiHighlight,
-												Width:       560,
+										case "diff":
+											myui.Dynamic(func() {
+												pg.track(s)
+												snap := snapFn()
+												design.ViewerSurface(p, pg.ViewerState, design.ViewerSurfaceOptions{
+													FilePath:    snap.FilePath,
+													Language:    design.DetectCodeLanguage(snap.FilePath),
+													Content:     snap.Content,
+													OldContent:  snap.OldContent,
+													DiffLines:   design.ComputeLineDiff(snap.OldContent, snap.Content),
+													LayoutCache: s.Env.LayoutCache,
+													Highlight:   design.ShikiHighlight,
+													Width:       720,
+												})
 											})
-										})
-									case "diff":
-										design.ViewerSurface(p, pg.ViewerState, design.ViewerSurfaceOptions{
-											FilePath:    snap.FilePath,
-											Language:    design.DetectCodeLanguage(snap.FilePath),
-											Content:     snap.Content,
-											OldContent:  snap.OldContent,
-											DiffLines:   design.ComputeLineDiff(snap.OldContent, snap.Content),
-											LayoutCache: s.Env.LayoutCache,
-											Highlight:   design.ShikiHighlight,
-											Width:       720,
-										})
-									default:
-										pg.renderSessionTrajectory(p, s, snap.Selected)
-									}
+										default:
+											myui.Dynamic(func() {
+												pg.track(s)
+												snap := snapFn()
+												pg.renderSessionTrajectory(p, s, snap.Selected)
+											})
+										}
+									})
 								})
 							})
 						})

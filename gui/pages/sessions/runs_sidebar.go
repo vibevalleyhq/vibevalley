@@ -248,69 +248,117 @@ func (pg *Page) renderRunsSidebar(p design.Palette, s *state.App, snapFn func() 
 				})
 			})
 
-			s.PersistentScroll(p, "sessions:sidebar", func() {
+			sidebarSnapMemo := myui.NewMemoFunc(func() sessionsSnapshot {
 				pg.track(s)
-				snap := snapFn()
-				collapsed := pg.CollapsedProjects
+				return snapFn()
+			}, nil)
+			groupsMemo := myui.NewMemoFunc(func() []sidebarProjectGroupEntry {
+				snap := sidebarSnapMemo.Get()
+				rawGroups := groupSessionsByProject(snap.Sessions)
+				out := make([]sidebarProjectGroupEntry, 0, len(rawGroups))
+				for _, grp := range rawGroups {
+					rows := make([]sidebarSessionRowEntry, 0, len(grp.Sessions))
+					for _, sess := range grp.Sessions {
+						sid := string(sess.Id)
+						rows = append(rows, sidebarSessionRowEntry{
+							Session:  sess,
+							Selected: sid == snap.SelectedID,
+							StopBusy: pg.StopBusy[sid],
+						})
+					}
+					out = append(out, sidebarProjectGroupEntry{
+						Key:       grp.Key,
+						Name:      grp.Name,
+						Collapsed: pg.CollapsedProjects[grp.Key],
+						Sessions:  rows,
+					})
+				}
+				return out
+			}, nil)
 
-				groups := groupSessionsByProject(snap.Sessions)
-
+			s.PersistentScroll(p, "sessions:sidebar", func() {
 				myui.Column().Style(style.Gap(6), style.Width(style.Percent(100))).Children(func() {
-					if len(snap.Sessions) == 0 {
-						msg := locales.SessionsNoActiveAgentSessions()
-						if snap.Scope == "resting" {
-							msg = locales.SessionsNoResting()
-						}
-						design.Text(msg, design.RoleMuted, p, style.TextColor(p.Faint), style.Padding(8)).Label("sessions-empty")
-					}
-					for _, grp := range groups {
-						gKey := grp.Key
-						isCollapsed := collapsed[gKey]
-						myui.ButtonBase().
-							Label("runs-project-header-"+gKey).
-							Style(
-								style.Direction(style.Horizontal),
-								style.Width(style.Percent(100)),
-								style.Height(24),
-								style.PaddingX(6),
-								style.Align(style.Center),
-								style.Justify(style.SpaceBetween),
-								style.Radius(design.DefaultRadii.SM),
-								style.Cursor(style.CursorPointer),
-								style.Hover(style.Background(p.Hover)),
-							).
-							OnClick(func() {
-								pg.CollapsedProjects[gKey] = !pg.CollapsedProjects[gKey]
-								pg.bump(s)
-							}).
-							Children(func() {
-								myui.Row().Style(style.Align(style.Center), style.Gap(5), style.Grow(1), style.MinWidth(0)).Children(func() {
-									icon := "collapseAll"
-									if isCollapsed {
-										icon = "expand"
-									}
-									design.Icon(icon, 10, p.Faint)
-									design.Text(grp.Name, design.RoleCaption, p, style.FontWeight(design.FontWeightMedium), style.TextColor(p.Muted), style.SingleLine(true))
-								})
-								design.CountPill(fmt.Sprintf("%d", len(grp.Sessions)), false, p)
-							})
-
-						if !isCollapsed {
-							for i := range grp.Sessions {
-								pg.renderSidebarSessionRow(p, s, grp.Sessions[i], string(grp.Sessions[i].Id) == snap.SelectedID)
+					myui.Show(func() bool { return len(sidebarSnapMemo.Get().Sessions) == 0 }, func() {
+						myui.Dynamic(func() {
+							msg := locales.SessionsNoActiveAgentSessions()
+							if sidebarSnapMemo.Get().Scope == "resting" {
+								msg = locales.SessionsNoResting()
 							}
-						}
-					}
+							design.Text(msg, design.RoleMuted, p, style.TextColor(p.Faint), style.Padding(8)).Label("sessions-empty")
+						})
+					})
 
-					if len(snap.Slice.Machines) > 0 {
-						pg.renderSidebarMachines(p, snap.Slice.Machines)
-					}
+					myui.ForStore(groupsMemo, func(g sidebarProjectGroupEntry) string { return g.Key }, func(grpStore *myui.Store[sidebarProjectGroupEntry]) {
+						gKey := grpStore.Peek().Key
+						notCollapsed := grpStore.Select(func(g *sidebarProjectGroupEntry) bool { return !g.Collapsed })
+						sessRows := myui.NewMemoFunc(func() []sidebarSessionRowEntry { return grpStore.Get().Sessions }, nil)
+
+						myui.Dynamic(func() {
+							grp := grpStore.Get()
+							myui.ButtonBase().
+								Label("runs-project-header-"+gKey).
+								Style(
+									style.Direction(style.Horizontal),
+									style.Width(style.Percent(100)),
+									style.Height(24),
+									style.PaddingX(6),
+									style.Align(style.Center),
+									style.Justify(style.SpaceBetween),
+									style.Radius(design.DefaultRadii.SM),
+									style.Cursor(style.CursorPointer),
+									style.Hover(style.Background(p.Hover)),
+								).
+								OnClick(func() {
+									pg.CollapsedProjects[gKey] = !pg.CollapsedProjects[gKey]
+									pg.bump(s)
+								}).
+								Children(func() {
+									myui.Row().Style(style.Align(style.Center), style.Gap(5), style.Grow(1), style.MinWidth(0)).Children(func() {
+										icon := "collapseAll"
+										if grp.Collapsed {
+											icon = "expand"
+										}
+										design.Icon(icon, 10, p.Faint)
+										design.Text(grp.Name, design.RoleCaption, p, style.FontWeight(design.FontWeightMedium), style.TextColor(p.Muted), style.SingleLine(true))
+									})
+									design.CountPill(fmt.Sprintf("%d", len(grp.Sessions)), false, p)
+								})
+						})
+
+						myui.Show(notCollapsed.Get, func() {
+							myui.ForStore(sessRows, func(r sidebarSessionRowEntry) string { return string(r.Session.Id) }, func(row *myui.Store[sidebarSessionRowEntry]) {
+								myui.Dynamic(func() {
+									cur := row.Get()
+									pg.renderSidebarSessionRow(p, s, cur.Session, cur.Selected, cur.StopBusy)
+								})
+							})
+						})
+					})
+
+					myui.Show(func() bool { return len(sidebarSnapMemo.Get().Slice.Machines) > 0 }, func() {
+						myui.Dynamic(func() {
+							pg.renderSidebarMachines(p, sidebarSnapMemo.Get().Slice.Machines)
+						})
+					})
 				})
 			})
 		})
 }
 
-func (pg *Page) renderSidebarSessionRow(p design.Palette, s *state.App, sess protocol.SessionView, isSel bool) {
+type sidebarSessionRowEntry struct {
+	Session  protocol.SessionView
+	Selected bool
+	StopBusy bool
+}
+
+type sidebarProjectGroupEntry struct {
+	Key       string
+	Name      string
+	Collapsed bool
+	Sessions  []sidebarSessionRowEntry
+}
+
+func (pg *Page) renderSidebarSessionRow(p design.Palette, s *state.App, sess protocol.SessionView, isSel bool, stopBusy bool) {
 	bg := p.Elevated
 	border := p.Line
 	if isSel {
@@ -323,7 +371,6 @@ func (pg *Page) renderSidebarSessionRow(p design.Palette, s *state.App, sess pro
 		name = sid
 	}
 	costText := sessionCostText(sess)
-	stopBusy := pg.StopBusy[sid]
 
 	myui.Column().
 		Style(
