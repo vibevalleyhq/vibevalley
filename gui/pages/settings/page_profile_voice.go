@@ -8,34 +8,15 @@ import (
 	"strings"
 	"time"
 
+	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
-func (pg *Page) ensureSettingsStatusLoaded(s *state.App) {
-	if s == nil || s.Bridge == nil {
-		return
-	}
-	if pg.extra.settingsLoaded || pg.extra.settingsLoading {
-		return
-	}
-	pg.extra.settingsLoading = true
-
-	pg.callRPC(s, "setting-get", 5*time.Second, protocol.OpSettingGet, protocol.NoInput{}, func(st protocol.SettingsStatus, err error) {
-		pg.extra.settingsLoading = false
-		pg.extra.settingsLoaded = true
-		if err == nil {
-			pg.applySettingsStatus(&st, false)
-		}
-		s.Bump()
-	})
-}
-
-func (pg *Page) refreshAfterProviderMutation(s *state.App) {
-	pg.extra.settingsLoaded = false
-	pg.extra.voiceCatalogLoaded = false
-	pg.ensureSettingsStatusLoaded(s)
+func (pg *Page) refreshAfterProviderMutation(_ *state.App) {
+	bumpRev(pg.extra.settingsReloadRev)
+	bumpRev(pg.extra.voiceCatalogReloadRev)
 }
 
 func (pg *Page) applySettingsStatus(st *protocol.SettingsStatus, force bool) {
@@ -44,6 +25,9 @@ func (pg *Page) applySettingsStatus(st *protocol.SettingsStatus, force bool) {
 	ex.settingsStatus = &cp
 	if ex.settingsStore != nil {
 		ex.settingsStore.Set(cp)
+	}
+	if st.ConnectorOutbox.MaxPending > 0 {
+		pg.outbox.cfg = st.ConnectorOutbox
 	}
 
 	profData := profileDraftData{AvatarPreset: "user"}
@@ -370,51 +354,6 @@ func (pg *Page) saveVoice(s *state.App, onSaved func()) {
 	})
 }
 
-func (pg *Page) ensureVoiceCatalogLoaded(s *state.App) {
-	if s == nil || s.Bridge == nil {
-		return
-	}
-	if pg.extra.voiceCatalogLoaded || pg.extra.voiceCatalogLoading {
-		return
-	}
-	providerID := ""
-	rev := pg.extra.providerRevision
-	if b, ok := pg.extra.providerBindings[protocol.ProviderSceneSpeech]; ok && b.Provider != "" {
-		providerID = b.Provider
-	} else {
-		for _, item := range pg.extra.providers {
-			if item.Kind == protocol.ProviderKindMoss {
-				providerID = item.Id
-				break
-			}
-		}
-	}
-	if providerID == "" {
-		providerID = "moss"
-	}
-	pg.extra.voiceCatalogLoading = true
-
-	pg.callRPC(s, "provider-voice-list", 5*time.Second, protocol.OpProviderVoiceList, protocol.ProviderVoiceRequest{
-		Provider: providerID,
-		Revision: rev,
-	}, func(listing protocol.ProviderVoiceListing, err error) {
-		pg.extra.voiceCatalogLoading = false
-		pg.extra.voiceCatalogLoaded = true
-		if err == nil && len(listing.Voices) > 0 {
-			names := make([]string, 0, len(listing.Voices))
-			for _, v := range listing.Voices {
-				if strings.TrimSpace(v.Name) != "" {
-					names = append(names, v.Name)
-				} else if v.Id != "" {
-					names = append(names, v.Id)
-				}
-			}
-			pg.extra.voiceCatalog = names
-		}
-		s.Bump()
-	})
-}
-
 func (pg *Page) verifyVoiceMoss(s *state.App) {
 	if s == nil || s.Bridge == nil {
 		return
@@ -442,59 +381,66 @@ func (pg *Page) verifyVoiceCall(s *state.App) {
 	s.Bump()
 }
 
-func (pg *Page) renderVoicePanel(s *state.App, p design.Palette) {
-	zh := isZhLocale(s)
-
-	callState := protocol.CallStateIdle
-	callReason := ""
-	if s != nil && s.Bridge != nil {
-		if inbox := s.Bridge.Inbox(); inbox != nil {
-			callState = inbox.Call
-			callReason = inbox.CallReason
-		}
-	}
-
+func (pg *Page) renderVoicePanelAsync(s *state.App, p design.Palette, voiceCatalogAsync *myui.Async[[]string]) {
 	ex := pg.extra
-	var readiness map[protocol.Feature]protocol.Readiness
-	var defaults protocol.VoiceSettings
-	if ex.settingsStatus != nil {
-		readiness = ex.settingsStatus.Readiness
-		defaults = ex.settingsStatus.VoiceDefaults
-	}
-	speechModel := ""
-	if b, ok := ex.providerBindings[protocol.ProviderSceneSpeech]; ok {
-		speechModel = b.Model
-	}
-	transModel := ""
-	if b, ok := ex.providerBindings[protocol.ProviderSceneTranscription]; ok {
-		transModel = b.Model
-	}
-	voices := append([]string(nil), ex.voiceCatalog...)
-	props := VoicePanelProps{
-		Zh:                 zh,
-		Features:           DefaultVoiceFeatures(),
-		Readiness:          readiness,
-		OnFix:              func(tab string, _ protocol.Missing) { pg.requestSelectTab(s, tab) },
-		CallState:          callState,
-		CallReason:         callReason,
-		CallBusy:           ex.voiceCallBusy,
-		OnVerifyCall:       func() { pg.verifyVoiceCall(s) },
-		Moss:               ex.voiceMoss,
-		OnVerifyMoss:       func() { pg.verifyVoiceMoss(s) },
-		SpeechModel:        speechModel,
-		TranscriptionModel: transModel,
-		Voices:             voices,
-		PersonaDraft:       ex.voicePersona,
-		GreetingDraft:      ex.voiceGreeting,
-		ActionModelDraft:   ex.voiceActionModel,
-		Defaults:           defaults,
-		Dirty:              pg.isVoiceDirty(false),
-		Busy:               ex.voiceDraft.Saving.Peek(),
-		Error:              ex.voiceDraft.Err.Peek(),
-		Notice:             ex.voiceDraft.Notice.Peek(),
-		OnSave:             func() { pg.saveVoice(s, nil) },
-		OnUndo:             func() { pg.undoVoice(s) },
-		OnReset:            func() { s.Bump() },
-	}
-	VoicePanel(p, props)
+	renderAsyncSection(s, p, "voice", voiceCatalogAsync, func(names []string) {
+		ex.voiceCatalog = append([]string(nil), names...)
+	}, func(names []string) {
+		zh := isZhLocale(s)
+
+		callState := protocol.CallStateIdle
+		callReason := ""
+		if s != nil && s.Bridge != nil {
+			if inbox := s.Bridge.Inbox(); inbox != nil {
+				callState = inbox.Call
+				callReason = inbox.CallReason
+			}
+		}
+
+		var readiness map[protocol.Feature]protocol.Readiness
+		var defaults protocol.VoiceSettings
+		if ex.settingsStatus != nil {
+			readiness = ex.settingsStatus.Readiness
+			defaults = ex.settingsStatus.VoiceDefaults
+		}
+		speechModel := ""
+		if b, ok := ex.providerBindings[protocol.ProviderSceneSpeech]; ok {
+			speechModel = b.Model
+		}
+		transModel := ""
+		if b, ok := ex.providerBindings[protocol.ProviderSceneTranscription]; ok {
+			transModel = b.Model
+		}
+		voices := append([]string(nil), names...)
+		props := VoicePanelProps{
+			Zh:                 zh,
+			Features:           DefaultVoiceFeatures(),
+			Readiness:          readiness,
+			OnFix:              func(tab string, _ protocol.Missing) { pg.requestSelectTab(s, tab) },
+			CallState:          callState,
+			CallReason:         callReason,
+			CallBusy:           ex.voiceCallBusy,
+			OnVerifyCall:       func() { pg.verifyVoiceCall(s) },
+			Moss:               ex.voiceMoss,
+			OnVerifyMoss:       func() { pg.verifyVoiceMoss(s) },
+			SpeechModel:        speechModel,
+			TranscriptionModel: transModel,
+			Voices:             voices,
+			PersonaDraft:       ex.voicePersona,
+			GreetingDraft:      ex.voiceGreeting,
+			ActionModelDraft:   ex.voiceActionModel,
+			Defaults:           defaults,
+			Dirty:              pg.isVoiceDirty(false),
+			Busy:               ex.voiceDraft.Saving.Peek(),
+			Error:              ex.voiceDraft.Err.Peek(),
+			Notice:             ex.voiceDraft.Notice.Peek(),
+			OnSave:             func() { pg.saveVoice(s, nil) },
+			OnUndo:             func() { pg.undoVoice(s) },
+			OnReset: func() {
+				myui.Refresh(voiceCatalogAsync)
+				s.Bump()
+			},
+		}
+		VoicePanel(p, props)
+	})
 }

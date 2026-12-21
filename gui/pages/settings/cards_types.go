@@ -95,8 +95,11 @@ func NavGroupsForLocale(zh bool) []NavGroup {
 // SidebarProps configures the two-level indented Settings navigation sidebar component.
 type SidebarProps struct {
 	ActiveTab           string
+	ActiveTabFn         func() string
 	Groups              []NavGroup
+	GroupsFn            func() []NavGroup
 	CollapsedDomains    map[string]bool
+	CollapsedDomainsFn  func() map[string]bool
 	ScrollState         *myui.ScrollState
 	OnToggleDomain      func(domainID string)
 	RenderSearchBox     func()

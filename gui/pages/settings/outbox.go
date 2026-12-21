@@ -20,25 +20,12 @@ func (pg *Page) RequestClearOutbox(s *state.App, connectorID string) {
 	})
 }
 
-// LoadConnectorOutboxSettings hydrates ConnectorOutboxSettings from setting.get once.
+// LoadConnectorOutboxSettings ensures settings (including ConnectorOutboxSettings) are hydrated.
 func (pg *Page) LoadConnectorOutboxSettings(s *state.App) {
-	if s == nil || s.Bridge == nil {
+	if s == nil || s.Bridge == nil || pg.extra.settingsStatus != nil {
 		return
 	}
-	st := pg.outbox
-	if st.loaded || st.loading {
-		return
-	}
-	st.loading = true
-
-	pg.callRPC(s, "connector-outbox-settings-load", 5*time.Second, protocol.OpSettingGet, protocol.NoInput{}, func(status protocol.SettingsStatus, err error) {
-		st.loading = false
-		st.loaded = true
-		if err == nil && status.ConnectorOutbox.MaxPending > 0 {
-			st.cfg = status.ConnectorOutbox
-		}
-		s.Bump()
-	})
+	bumpRev(pg.extra.settingsReloadRev)
 }
 
 // UpdateConnectorOutboxSettings persists ConnectorOutboxSettings via setting.update.
@@ -49,7 +36,6 @@ func (pg *Page) UpdateConnectorOutboxSettings(s *state.App, cfg protocol.Connect
 	st := pg.outbox
 	st.saving = true
 	st.cfg = cfg
-	st.loaded = true
 	s.Bump()
 
 	zh := s.Locale != protocol.LocaleEn
@@ -87,7 +73,7 @@ func (pg *Page) recordClearedOutboxPending(s *state.App, connectorID string, rem
 	if st.pendingOverrides == nil {
 		st.pendingOverrides = make(map[string]connectorPendingOverride)
 	}
-	ov := connectorPendingOverride{pending: max(0, remaining), atCollabSeq: curSeq}
+	ov := connectorPendingOverride{pending: max(0, remaining), atCollabRev: curSeq}
 	if connectorID == "all" {
 		for _, cid := range protocol.AllConnectorIDs {
 			st.pendingOverrides[string(cid)] = ov
@@ -106,7 +92,7 @@ func (pg *Page) effectiveConnectorPending(s *state.App, connectorID string, slic
 	}
 	st := pg.outbox
 	ov, ok := st.pendingOverrides[connectorID]
-	if ok && curSeq > ov.atCollabSeq {
+	if ok && curSeq > ov.atCollabRev {
 		delete(st.pendingOverrides, connectorID)
 		ok = false
 	}
@@ -124,7 +110,7 @@ func (pg *Page) hasLocalClearOverride(s *state.App, connectorID string) bool {
 		}
 	}
 	ov, ok := pg.outbox.pendingOverrides[connectorID]
-	return ok && curSeq <= ov.atCollabSeq
+	return ok && curSeq <= ov.atCollabRev
 }
 
 func connectorPendingReasonText(zh bool, cs protocol.ConnectorStatus) string {
@@ -226,7 +212,6 @@ func (pg *Page) renderConnectorPendingBadge(s *state.App, p design.Palette, conn
 }
 
 func (pg *Page) renderConnectorOutboxPolicyCard(s *state.App, p design.Palette, statusByID map[protocol.ConnectorID]protocol.ConnectorStatus) {
-	pg.LoadConnectorOutboxSettings(s)
 	cfg := pg.outbox.cfg
 	saving := pg.outbox.saving
 

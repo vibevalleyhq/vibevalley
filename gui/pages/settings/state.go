@@ -79,11 +79,10 @@ type settingsExtraState struct {
 	islandHidePaths       *myui.Signal[bool]
 	islandSynced          bool
 	islandAgents          []IslandAgent
-	islandAgentsLoaded    bool
-	islandAgentsLoading   bool
 	islandAgentPolicies   map[string]IslandAgentPolicy
 	agentPolicyVisibility map[string]string
 	agentPolicyBadge      map[string]*myui.Signal[bool]
+	agentsReloadRev       *myui.Signal[uint64]
 
 	// Unsaved switch dialog state.
 	unsavedOpen        *myui.Signal[bool]
@@ -100,13 +99,11 @@ type settingsExtraState struct {
 	fontPickerOpen       *myui.Signal[bool]
 	fontQuery            *myui.Signal[string]
 	previewFont          *myui.Signal[string]
-	appearanceErr        string
 
-	// Shared SettingsStatus (setting.get) backed by Solid-2 Store.
-	settingsLoaded  bool
-	settingsLoading bool
-	settingsStore   *myui.Store[protocol.SettingsStatus]
-	settingsStatus  *protocol.SettingsStatus
+	// Shared SettingsStatus (setting.get) backed by native myui.NewAsync + Solid-2 Store.
+	settingsReloadRev *myui.Signal[uint64]
+	settingsStore     *myui.Store[protocol.SettingsStatus]
+	settingsStatus    *protocol.SettingsStatus
 
 	// Profile drafts & state powered by Go 1.27 state.Draft[profileDraftData].
 	profileDraft          *state.Draft[profileDraftData]
@@ -121,11 +118,11 @@ type settingsExtraState struct {
 	voicePersona        *myui.Signal[string]
 	voiceGreeting       *myui.Signal[string]
 	voiceActionModel    *myui.Signal[string]
-	voiceCallBusy       bool
-	voiceMoss           MossVerifyState
-	voiceCatalog        []string
-	voiceCatalogLoaded  bool
-	voiceCatalogLoading bool
+	voiceCallBusy         bool
+	voiceMoss             MossVerifyState
+	voiceCatalog          []string
+	voiceCatalogReloadRev *myui.Signal[uint64]
+	voiceProviderSig      *myui.Signal[string]
 
 	// Memory drafts & state (fields/flags live in strFields/boolFlags).
 	memorySaved  map[protocol.MemorySourceKind]*protocol.MemorySource
@@ -133,9 +130,8 @@ type settingsExtraState struct {
 	memoryErr    string
 	memoryNotice string
 
-	// GitHub state powered by state.Draft[githubDraftData].
-	ghLoaded        bool
-	ghLoading       bool
+	// GitHub state powered by native myui.NewAsync + state.Draft[githubDraftData].
+	ghReloadRev     *myui.Signal[uint64]
 	ghRefreshing    bool
 	ghStatus        *protocol.GitHubStatus
 	ghDraft         *state.Draft[githubDraftData]
@@ -146,6 +142,7 @@ type settingsExtraState struct {
 	providerStore              *myui.Store[protocol.ProviderStatus]
 	providerStatus             *protocol.ProviderStatus
 	providerRevision           int64
+	providerRevSig             *myui.Signal[int64]
 	providers                  []protocol.Provider
 	providerBindings           map[protocol.ProviderScene]protocol.ProviderBinding
 	providerPolicies           []protocol.ProviderScenePolicy
@@ -174,9 +171,8 @@ type settingsExtraState struct {
 	modelsErr                  string
 	modelsNotice               string
 
-	// Skills catalog state.
-	skillsLoaded     bool
-	skillsLoading    bool
+	// Skills catalog state backed by native myui.NewAsync.
+	skillsReloadRev  *myui.Signal[uint64]
 	skills           []SkillItem
 	skillsAgents     []protocol.Agent
 	skillsFilter     string
@@ -207,12 +203,10 @@ type settingsExtraState struct {
 
 type connectorPendingOverride struct {
 	pending     int64
-	atCollabSeq int64
+	atCollabRev int64
 }
 
 type connectorOutboxUIState struct {
-	loaded           bool
-	loading          bool
 	saving           bool
 	cfg              protocol.ConnectorOutboxSettings
 	pendingOverrides map[string]connectorPendingOverride
@@ -301,13 +295,15 @@ func New() *Page {
 				"W-01": myui.NewSignal(true),
 				"W-02": myui.NewSignal(true),
 			},
-			unsavedOpen:  myui.NewSignal(false),
-			motionChoice: "system",
+			agentsReloadRev: myui.NewSignal[uint64](0),
+			unsavedOpen:     myui.NewSignal(false),
+			motionChoice:    "system",
 
 			terminalFontSize:           13,
 			fontPickerOpen:             myui.NewSignal(false),
 			fontQuery:                  myui.NewSignal(""),
 			previewFont:                myui.NewSignal(""),
+			settingsReloadRev:          myui.NewSignal[uint64](0),
 			settingsStore:              myui.NewStore(protocol.SettingsStatus{}),
 			profileDraft:               profileDraft,
 			profileDisplayName:         profileDraft.Field(func(d *profileDraftData) *string { return &d.DisplayName }),
@@ -316,12 +312,16 @@ func New() *Page {
 			voicePersona:               voiceDraft.Field(func(d *voiceDraftData) *string { return &d.Persona }),
 			voiceGreeting:              voiceDraft.Field(func(d *voiceDraftData) *string { return &d.Greeting }),
 			voiceActionModel:           voiceDraft.Field(func(d *voiceDraftData) *string { return &d.ActionModel }),
+			voiceCatalogReloadRev:      myui.NewSignal[uint64](0),
+			voiceProviderSig:           myui.NewSignal("moss"),
 			memorySaved:                make(map[protocol.MemorySourceKind]*protocol.MemorySource),
+			ghReloadRev:                myui.NewSignal[uint64](0),
 			ghDraft:                    ghDraft,
 			ghTokenDraft:               ghDraft.Field(func(d *githubDraftData) *string { return &d.Token }),
 			ghTokenRemoving:            ghDraft.Field(func(d *githubDraftData) *bool { return &d.Removing }),
 			providerStore:              myui.NewStore(protocol.ProviderStatus{}),
 			providerRevision:           1,
+			providerRevSig:             myui.NewSignal[int64](1),
 			providerBindings:           make(map[protocol.ProviderScene]protocol.ProviderBinding),
 			providerWebSearchOn:        myui.NewSignal(false),
 			providerSearchEngine:       protocol.WebSearchEngineAuto,
@@ -331,6 +331,7 @@ func New() *Page {
 			providerRemovingKeys:       make(map[string]bool),
 			providerDirtySig:           myui.NewSignal(false),
 			modelsDirtySig:             myui.NewSignal(false),
+			skillsReloadRev:            myui.NewSignal[uint64](0),
 			skillsFilter:               string(SkillSourceInstalled),
 			skillsSearch:               myui.NewSignal(""),
 			skillsDisabled:             make(map[string]bool),

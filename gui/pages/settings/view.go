@@ -23,8 +23,23 @@ func settingsGutter() style.Attr {
 	})
 }
 
-// Render mounts the Settings page with the 5-domain × 2-level indented sidebar and breadcrumb pane.
+// Render mounts the Settings page by delegating to RenderShell and RenderSection.
 func (pg *Page) Render(s *state.App) {
+	pg.RenderShell(s, func() {
+		myui.DynamicOn(func() string {
+			trackSignals(s)
+			tab, _, _ := pg.snapshotSettingsTab(s)
+			return tab
+		}, func(tab string) {
+			pg.RenderSection(s, tab)
+		})
+	})
+}
+
+// RenderShell mounts the persistent Settings chrome (sidebar, breadcrumb header,
+// shell-level SettingsStatus async boundary, and DomainStamps watchers) ONCE while
+// delegating the inner section pane to renderSection (compatible with nested myui.Router).
+func (pg *Page) RenderShell(s *state.App, renderSection func()) {
 	myui.Watch(func() string { return pg.ux.settingsSearch.Get() }, func(query, prev string) {
 		if prev != query {
 			pg.ux.searchIdx.Set(0)
@@ -35,20 +50,17 @@ func (pg *Page) Render(s *state.App) {
 		tab, _, _ := pg.snapshotSettingsTab(s)
 		return tab
 	}, func(tab, _ string) {
-		pg.ensureTabDataLoaded(s, tab)
+		pg.ensureSectionSideLoads(s, tab)
 	})
-	pg.mountStampWatchers(s)
+	pg.mountProviderStampWatcher(s)
+	settingsAsync := pg.newSettingsAsync(s)
 
 	p := s.Env.Palette
 	myui.Row().
 		Label("settings-view").
-		Style(style.Grow(1), style.MinHeight(0), style.Height(style.Percent(100)), style.Background(p.Page)).
+		Style(style.Grow(1), style.Width(style.Percent(100)), style.MinHeight(0), style.Height(style.Percent(100)), style.Background(p.Page)).
 		Children(func() {
-			myui.Dynamic(func() {
-				trackSignals(s)
-				tab, _, _ := pg.snapshotSettingsTab(s)
-				pg.renderSettingsSidebar(s, p, tab)
-			})
+			pg.renderSettingsSidebar(s, p)
 			myui.Column().
 				Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0), style.Height(style.Percent(100)), style.Background(p.Page)).
 				Children(func() {
@@ -88,87 +100,124 @@ func (pg *Page) Render(s *state.App) {
 									})
 							})
 					})
+					pg.mountSettingsStatusAsync(s, p, settingsAsync)
 					myui.Box().Style(style.Grow(1), style.Width(style.Percent(100)), style.MinHeight(0)).Children(func() {
-						myui.DynamicOn(func() string {
-							trackSignals(s)
-							tab, _, _ := pg.snapshotSettingsTab(s)
-							return tab
-						}, func(tab string) {
-							pg.mountTabWatchers(s, tab)
-							s.PersistentScroll(p, "settings:"+tab, func() {
-								trackSignals(s)
-								pg.renderSettingsPageBody(s, p)
-							})
-						})
+						if renderSection != nil {
+							renderSection()
+						}
 					})
 				})
 		})
 }
 
-func (pg *Page) mountStampWatchers(s *state.App) {
+// RenderSection mounts a single Settings section inside the RenderShell outlet.
+// section accepts canonical IDs ("general", "providers", ...) as well as route
+// aliases ("profile", "about", "chat") and leading-slash forms ("/providers").
+func (pg *Page) RenderSection(s *state.App, section string) {
+	tab := pg.resolveSection(s, section)
+	pg.Tab = tab
+	pg.mountTabWatchers(s, tab)
+
+	p := s.Env.Palette
+	var (
+		ghAsync           *myui.Async[protocol.GitHubStatus]
+		skillsAsync       *myui.Async[skillsAsyncData]
+		agentsAsync       *myui.Async[[]protocol.Agent]
+		voiceCatalogAsync *myui.Async[[]string]
+	)
+	switch tab {
+	case "github":
+		ghAsync = pg.newGitHubAsync(s)
+	case "skills":
+		skillsAsync = pg.newSkillsAsync(s)
+	case "island", "island-agents":
+		agentsAsync = pg.newIslandAgentsAsync(s)
+	case "voice":
+		voiceCatalogAsync = pg.newVoiceCatalogAsync(s)
+	}
+
+	sv := design.ScrollContainer(p, func() {
+		myui.Column().
+			Style(style.Width(style.Percent(100)), style.Align(style.Start), style.PaddingTop(20), style.PaddingBottom(36), settingsGutter(), style.Background(p.Page)).
+			Children(func() {
+				myui.Column().
+					Style(style.Width(style.Percent(100)), style.MaxWidth(float32(design.PageWidthProse)), style.Gap(20)).
+					Children(func() {
+						myui.Dynamic(func() {
+							trackSignals(s)
+							design.Text(settingsTabDesc(tab, isZhLocale(s)), design.RoleBody, p, style.TextColor(p.Muted))
+							pg.renderSettingsHighlightBanner(s, p, tab)
+						})
+						switch tab {
+						case "github":
+							pg.renderGitHubSettingsPanelAsync(s, p, ghAsync)
+						case "skills":
+							pg.renderSkillsPanelAsync(s, p, skillsAsync)
+						case "island":
+							pg.renderIslandSettingsPanelAsync(s, p, agentsAsync)
+						case "island-agents":
+							pg.renderIslandAgentsSettingsPanelAsync(s, p, agentsAsync)
+						case "voice":
+							pg.renderVoicePanelAsync(s, p, voiceCatalogAsync)
+						default:
+							myui.Dynamic(func() {
+								trackSignals(s)
+								pg.renderStaticSectionPanel(s, p, tab)
+							})
+						}
+					})
+			})
+	})
+	if s != nil {
+		sv.TrackScroll(s.ScrollState("settings:" + tab))
+	}
+	sv.Style(
+		style.Grow(1),
+		style.MinHeight(0),
+		style.MinWidth(0),
+		style.Width(style.Percent(100)),
+		style.Height(style.Percent(100)),
+	)
+}
+
+func (pg *Page) resolveSection(s *state.App, section string) string {
+	raw := strings.TrimSpace(section)
+	if raw != "" {
+		if !strings.HasPrefix(raw, "/") {
+			raw = "/" + raw
+		}
+		if resolved := resolveSettingsSubRoute(raw); resolved != "" {
+			return resolved
+		}
+	}
+	tab, _, _ := pg.snapshotSettingsTab(s)
+	return tab
+}
+
+func (pg *Page) mountProviderStampWatcher(s *state.App) {
 	if s == nil || s.Store == nil || s.Store.Stamps == nil {
 		return
 	}
-	settingsStamp := s.Store.Stamps.Select(func(d *protocol.DomainStamps) int64 { return d.Settings })
-	myui.Watch(settingsStamp.Get, func(cur, prev int64) {
-		if cur > 0 && cur != prev {
-			pg.extra.settingsLoaded = false
-			pg.outbox.loaded = false
-			pg.ensureSettingsStatusLoaded(s)
-		}
-	})
 	providersStamp := s.Store.Stamps.Select(func(d *protocol.DomainStamps) int64 { return d.Providers })
 	myui.Watch(providersStamp.Get, func(cur, prev int64) {
 		if cur > 0 && cur != prev {
 			pg.ux.providerLoaded = false
 			pg.ensureProviderStatusLoaded(s)
-		}
-	})
-	skillsStamp := s.Store.Stamps.Select(func(d *protocol.DomainStamps) int64 { return d.Skills })
-	myui.Watch(skillsStamp.Get, func(cur, prev int64) {
-		if cur > 0 && cur != prev {
-			pg.extra.skillsLoaded = false
-			if tab, _, _ := pg.snapshotSettingsTab(s); tab == "skills" {
-				pg.ensureSkillsLoaded(s)
-			}
-		}
-	})
-	agentsStamp := s.Store.Stamps.Select(func(d *protocol.DomainStamps) int64 { return d.Agents })
-	myui.Watch(agentsStamp.Get, func(cur, prev int64) {
-		if cur > 0 && cur != prev {
-			pg.extra.islandAgentsLoaded = false
-			if tab, _, _ := pg.snapshotSettingsTab(s); tab == "island" || tab == "island-agents" || tab == "skills" {
-				pg.ensureAgentsLoaded(s)
-			}
+			bumpRev(pg.extra.voiceCatalogReloadRev)
 		}
 	})
 }
 
-func (pg *Page) ensureTabDataLoaded(s *state.App, tab string) {
+func (pg *Page) ensureSectionSideLoads(s *state.App, tab string) {
 	switch tab {
-	case "providers", "models":
+	case "providers", "models", "voice":
 		pg.ensureProviderStatusLoaded(s)
-		pg.ensureSettingsStatusLoaded(s)
-	case "voice":
-		pg.ensureSettingsStatusLoaded(s)
-		pg.ensureProviderStatusLoaded(s)
-		pg.ensureVoiceCatalogLoaded(s)
-	case "memory", "updates", "storage", "connectors":
-		pg.ensureSettingsStatusLoaded(s)
-	case "github":
-		pg.ensureSettingsStatusLoaded(s)
-		pg.ensureGitHubLoaded(s)
-	case "skills":
-		pg.ensureSkillsLoaded(s)
 	case "mcp":
 		pg.scheduleMcpSettingsLoad(s)
 	case "remote":
 		pg.RefreshRemoteStatus(s)
 	case "island", "island-agents":
-		pg.ensureAgentsLoaded(s)
-		pg.ensureSettingsStatusLoaded(s)
-	default:
-		pg.ensureSettingsStatusLoaded(s)
+		pg.syncFromIsland(s)
 	}
 }
 
@@ -297,7 +346,7 @@ func (pg *Page) commitTabSwitch(s *state.App, targetID string) {
 	pg.Tab = targetID
 	pg.extra.autosaveMsg.Set("")
 	if s != nil {
-		s.SubRoute = "/" + targetID
+		s.NavigateFrom("/settings/" + targetID)
 		s.Bump()
 	}
 }
@@ -417,51 +466,29 @@ func (pg *Page) snapshotSettingsTab(s *state.App) (string, string, string) {
 	return tab, pageTitle, pageDesc
 }
 
-func (pg *Page) renderSettingsPageBody(s *state.App, p design.Palette) {
-	tab, _, pageDesc := pg.snapshotSettingsTab(s)
-
-	myui.Column().
-		Style(style.Width(style.Percent(100)), style.Align(style.Start), style.PaddingTop(20), style.PaddingBottom(36), settingsGutter(), style.Background(p.Page)).
-		Children(func() {
-			myui.Column().
-				Style(style.Width(style.Percent(100)), style.MaxWidth(float32(design.PageWidthProse)), style.Gap(20)).
-				Children(func() {
-					design.Text(pageDesc, design.RoleBody, p, style.TextColor(p.Muted))
-					pg.renderSettingsHighlightBanner(s, p, tab)
-					switch tab {
-					case "appearance":
-						pg.renderAppearanceSettingsPanel(s, p)
-					case "island":
-						pg.renderIslandSettingsPanel(s, p)
-					case "island-agents":
-						pg.renderIslandAgentsSettingsPanel(s, p)
-					case "providers":
-						pg.renderProvidersPanel(s, p)
-					case "models":
-						pg.renderModelsPanel(s, p)
-					case "voice":
-						pg.renderVoicePanel(s, p)
-					case "memory":
-						pg.renderMemoryPanel(s, p)
-					case "skills":
-						pg.renderSkillsPanel(s, p)
-					case "mcp":
-						pg.renderMcpSettingsPanel(s, p)
-					case "github":
-						pg.renderGitHubSettingsPanel(s, p)
-					case "connectors":
-						pg.renderConnectorsSettingsPanel(s, p)
-					case "remote":
-						pg.renderRemotePairingPanel(s, p)
-					case "updates":
-						pg.renderUpdatesPanel(s, p)
-					case "storage":
-						pg.renderStoragePanel(s, p)
-					default:
-						pg.renderGeneralSettingsPanel(s, p)
-					}
-				})
-		})
+func (pg *Page) renderStaticSectionPanel(s *state.App, p design.Palette, tab string) {
+	switch tab {
+	case "appearance":
+		pg.renderAppearanceSettingsPanel(s, p)
+	case "providers":
+		pg.renderProvidersPanel(s, p)
+	case "models":
+		pg.renderModelsPanel(s, p)
+	case "memory":
+		pg.renderMemoryPanel(s, p)
+	case "mcp":
+		pg.renderMcpSettingsPanel(s, p)
+	case "connectors":
+		pg.renderConnectorsSettingsPanel(s, p)
+	case "remote":
+		pg.renderRemotePairingPanel(s, p)
+	case "updates":
+		pg.renderUpdatesPanel(s, p)
+	case "storage":
+		pg.renderStoragePanel(s, p)
+	default:
+		pg.renderGeneralSettingsPanel(s, p)
+	}
 }
 
 func (pg *Page) readyProviderCountBadge() string {
@@ -477,28 +504,35 @@ func (pg *Page) readyProviderCountBadge() string {
 	return strconv.Itoa(n)
 }
 
-func (pg *Page) renderSettingsSidebar(s *state.App, p design.Palette, activeTab string) {
+func (pg *Page) renderSettingsSidebar(s *state.App, p design.Palette) {
 	ux := pg.ux
-	zh := isZhLocale(s)
-	groups := NavGroupsForLocale(zh)
-	if badge := pg.readyProviderCountBadge(); badge != "" {
-		for gi := range groups {
-			for ii := range groups[gi].Items {
-				if groups[gi].Items[ii].ID == "providers" {
-					groups[gi].Items[ii].Badge = badge
+	Sidebar(p, SidebarProps{
+		ActiveTabFn: func() string {
+			trackSignals(s)
+			tab, _, _ := pg.snapshotSettingsTab(s)
+			return tab
+		},
+		GroupsFn: func() []NavGroup {
+			trackSignals(s)
+			groups := NavGroupsForLocale(isZhLocale(s))
+			if badge := pg.readyProviderCountBadge(); badge != "" {
+				for gi := range groups {
+					for ii := range groups[gi].Items {
+						if groups[gi].Items[ii].ID == "providers" {
+							groups[gi].Items[ii].Badge = badge
+						}
+					}
 				}
 			}
-		}
-	}
-
-	collapsed := make(map[string]bool, len(pg.extra.collapsedDomains))
-	maps.Copy(collapsed, pg.extra.collapsedDomains)
-
-	Sidebar(p, SidebarProps{
-		ActiveTab:        activeTab,
-		Groups:           groups,
-		CollapsedDomains: collapsed,
-		ScrollState:      s.ScrollState("settings:sidebar"),
+			return groups
+		},
+		CollapsedDomainsFn: func() map[string]bool {
+			trackSignals(s)
+			collapsed := make(map[string]bool, len(pg.extra.collapsedDomains))
+			maps.Copy(collapsed, pg.extra.collapsedDomains)
+			return collapsed
+		},
+		ScrollState: s.ScrollState("settings:sidebar"),
 		OnToggleDomain: func(domainID string) {
 			pg.extra.collapsedDomains[domainID] = !pg.extra.collapsedDomains[domainID]
 			if s != nil {
@@ -509,6 +543,7 @@ func (pg *Page) renderSettingsSidebar(s *state.App, p design.Palette, activeTab 
 			pg.renderSettingsSearchBox(s, p)
 		},
 		RenderSearchResults: func() bool {
+			trackSignals(s)
 			return pg.renderSettingsSearchResults(s, p, ux.settingsSearch.Get())
 		},
 		OnSelectTab: func(id string) {

@@ -217,26 +217,6 @@ func (pg *Page) renderMemoryPanel(s *state.App, p design.Palette) {
 
 // --- GitHub ---
 
-func (pg *Page) ensureGitHubLoaded(s *state.App) {
-	if s == nil || s.Bridge == nil {
-		return
-	}
-	if pg.extra.ghLoaded || pg.extra.ghLoading {
-		return
-	}
-	pg.extra.ghLoading = true
-
-	pg.callRPC(s, "github-get", 5*time.Second, protocol.OpGithubGet, protocol.NoInput{}, func(gs protocol.GitHubStatus, err error) {
-		pg.extra.ghLoading = false
-		pg.extra.ghLoaded = true
-		if err == nil {
-			g := gs
-			pg.extra.ghStatus = &g
-		}
-		s.Bump()
-	})
-}
-
 func (pg *Page) isGitHubDirty(reactive bool) bool {
 	if reactive {
 		return pg.extra.ghDraft.Dirty().Get()
@@ -296,7 +276,7 @@ func (pg *Page) RefreshGitHubStatus(s *state.App) {
 		return
 	}
 	ex := pg.extra
-	if ex.ghRefreshing || ex.ghLoading {
+	if ex.ghRefreshing {
 		return
 	}
 	ex.ghRefreshing = true
@@ -310,51 +290,61 @@ func (pg *Page) RefreshGitHubStatus(s *state.App) {
 		} else {
 			g := gs
 			ex.ghStatus = &g
-			ex.ghLoaded = true
 			ex.ghDraft.Notice.Set(tr(isZhLocale(s), "GitHub status refreshed.", "GitHub 状态已刷新。"))
 		}
 		s.Bump()
 	})
 }
 
-func (pg *Page) renderGitHubSettingsPanel(s *state.App, p design.Palette) {
-	zh := isZhLocale(s)
+func (pg *Page) renderGitHubSettingsPanelAsync(s *state.App, p design.Palette, ghAsync *myui.Async[protocol.GitHubStatus]) {
 	ex := pg.extra
-	props := GitHubTokenPanelProps{
-		Zh:         zh,
-		Refreshing: ex.ghRefreshing,
-		OnRefresh: func() {
-			pg.RefreshGitHubStatus(s)
-		},
-		TokenDraft: ex.ghTokenDraft,
-		Removing:   ex.ghTokenRemoving,
-		OnOpenTokenPage: func() {
-			platform.ClipboardWrite("https://github.com/settings/tokens")
-			if s != nil {
-				s.NotifyInfo("GitHub", tr(zh, "Copied github.com/settings/tokens", "已复制 github.com/settings/tokens"))
-			}
-		},
-		Dirty:  pg.isGitHubDirty(false),
-		Busy:   ex.ghDraft.Saving.Peek(),
-		Error:  ex.ghDraft.Err.Peek(),
-		Notice: ex.ghDraft.Notice.Peek(),
-		OnSave: func() { pg.saveGitHub(s, nil) },
-		OnUndo: func() { pg.undoGitHub(s) },
-	}
-	if ex.ghStatus != nil {
-		props.GhInstalled = ex.ghStatus.Installed
-		props.GhAuthed = ex.ghStatus.LoggedIn
-		props.AuthMode = ex.ghStatus.AuthMode
-		props.Reason = ex.ghStatus.Reason
-		if ex.ghStatus.Account != nil {
-			props.GhUser = *ex.ghStatus.Account
+	renderAsyncSection(s, p, "github", ghAsync, func(gs protocol.GitHubStatus) {
+		g := gs
+		ex.ghStatus = &g
+	}, func(gs protocol.GitHubStatus) {
+		zh := isZhLocale(s)
+		cur := gs
+		if ex.ghStatus != nil {
+			cur = *ex.ghStatus
 		}
-		if ex.ghStatus.Version != nil {
-			props.GhVersion = *ex.ghStatus.Version
+		props := GitHubTokenPanelProps{
+			Zh:         zh,
+			Refreshing: ex.ghRefreshing || myui.IsPending(func() { _ = ghAsync.Get() }),
+			OnRefresh: func() {
+				pg.RefreshGitHubStatus(s)
+			},
+			TokenDraft: ex.ghTokenDraft,
+			Removing:   ex.ghTokenRemoving,
+			OnOpenTokenPage: func() {
+				platform.ClipboardWrite("https://github.com/settings/tokens")
+				if s != nil {
+					s.NotifyInfo("GitHub", tr(zh, "Copied github.com/settings/tokens", "已复制 github.com/settings/tokens"))
+				}
+			},
+			Dirty:  pg.isGitHubDirty(false),
+			Busy:   ex.ghDraft.Saving.Peek(),
+			Error:  ex.ghDraft.Err.Peek(),
+			Notice: ex.ghDraft.Notice.Peek(),
+			OnSave: func() {
+				pg.saveGitHub(s, func() {
+					myui.Refresh(ghAsync)
+				})
+			},
+			OnUndo: func() { pg.undoGitHub(s) },
 		}
-	}
-	if ex.settingsStatus != nil {
-		props.Status = ex.settingsStatus.GithubToken
-	}
-	GitHubTokenPanel(p, props)
+		props.GhInstalled = cur.Installed
+		props.GhAuthed = cur.LoggedIn
+		props.AuthMode = cur.AuthMode
+		props.Reason = cur.Reason
+		if cur.Account != nil {
+			props.GhUser = *cur.Account
+		}
+		if cur.Version != nil {
+			props.GhVersion = *cur.Version
+		}
+		if ex.settingsStatus != nil {
+			props.Status = ex.settingsStatus.GithubToken
+		}
+		GitHubTokenPanel(p, props)
+	})
 }

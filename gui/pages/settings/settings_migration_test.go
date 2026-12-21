@@ -6,6 +6,7 @@ import (
 	"slices"
 	"sync"
 	"testing"
+	"time"
 
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
@@ -105,8 +106,8 @@ func newSettingsMockTransport() *settingsMockTransport {
 			{Id: "custom-deploy", Name: "Deploy Checklist", Description: "Custom deploy flow", Body: "# Deploy\nRun tests."},
 		},
 		agents: []protocol.Agent{
-			{Id: "orch", Code: "O-01", Name: "Orchestrator", Role: protocol.AgentRoleOrchestrator, Skills: []string{"builtin-review", "custom-deploy"}},
-			{Id: "backend", Code: "W-01", Name: "Backend Dev", Role: protocol.AgentRoleWorker, Skills: []string{"custom-deploy"}},
+			{Id: "orch", Code: "O-01", Name: "Orchestrator", Role: protocol.AgentRoleOrchestrator, PersonaMode: protocol.PersonaModeAppend, Look: protocol.Look{Build: protocol.BuildBiped, Head: protocol.HeadRounded}, Skills: []string{"builtin-review", "custom-deploy"}},
+			{Id: "backend", Code: "W-01", Name: "Backend Dev", Role: protocol.AgentRoleWorker, PersonaMode: protocol.PersonaModeAppend, Look: protocol.Look{Build: protocol.BuildBiped, Head: protocol.HeadRounded}, Skills: []string{"custom-deploy"}},
 		},
 	}
 }
@@ -304,6 +305,19 @@ func newMigrationHarness(t *testing.T) (*Page, *state.App, *settingsMockTranspor
 	return pg, sh, tr
 }
 
+func waitForSettingsAsync(t *testing.T, tt *myui.Tester, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		tt.Frame()
+		if cond() {
+			return
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	tt.Frame()
+}
+
 func assertNoReactiveIssues(t *testing.T, tt *myui.Tester) {
 	t.Helper()
 	if u := tt.Untracked(); len(u) != 0 {
@@ -311,6 +325,9 @@ func assertNoReactiveIssues(t *testing.T, tt *myui.Tester) {
 	}
 	if s := tt.StaticEffects(); len(s) != 0 {
 		t.Fatalf("expected 0 StaticEffects, got %v", s)
+	}
+	if w := tt.OwnedWrites(); len(w) != 0 {
+		t.Fatalf("expected 0 OwnedWrites, got %v", w)
 	}
 }
 
@@ -351,6 +368,10 @@ func TestSettingsMigrationAll13TabsAndAliases(t *testing.T) {
 				t.Fatalf("expected pg.Tab=%q after click, got %q", item.ID, pg.Tab)
 			}
 			wantRoot := tabExpect[item.ID]
+			waitForSettingsAsync(t, tt, func() bool {
+				_, ok := tt.Find(wantRoot)
+				return ok
+			})
 			if _, ok := tt.Find(wantRoot); !ok {
 				t.Fatalf("tab %q: expected panel root %q", item.ID, wantRoot)
 			}
@@ -494,7 +515,10 @@ func TestSettingsMigrationRPCRoundTrips(t *testing.T) {
 	if err := tt.Click("settings-island-nav"); err != nil {
 		t.Fatalf("click settings-island-nav: %v", err)
 	}
-	tt.Frame()
+	waitForSettingsAsync(t, tt, func() bool {
+		_, ok := tt.Find("settings-island-trigger-alerts")
+		return ok
+	})
 	if err := tt.Click("settings-island-trigger-alerts"); err != nil {
 		t.Fatalf("click island trigger alerts: %v", err)
 	}
@@ -582,7 +606,10 @@ func TestSettingsMigrationRPCRoundTrips(t *testing.T) {
 	if err := tt.Click("settings-voice"); err != nil {
 		t.Fatalf("click settings-voice: %v", err)
 	}
-	tt.Frame()
+	waitForSettingsAsync(t, tt, func() bool {
+		_, ok := tt.Find("voice-moss-verify")
+		return ok
+	})
 	if err := tt.Click("voice-moss-verify"); err != nil {
 		t.Fatalf("click voice-moss-verify: %v", err)
 	}
@@ -608,7 +635,10 @@ func TestSettingsMigrationRPCRoundTrips(t *testing.T) {
 	if err := tt.Click("settings-github"); err != nil {
 		t.Fatalf("click settings-github: %v", err)
 	}
-	tt.Frame()
+	waitForSettingsAsync(t, tt, func() bool {
+		_, ok := tt.Find("settings-github-panel")
+		return ok
+	})
 	pg.extra.ghTokenDraft.Set("ghp_testtoken123")
 	tt.Frame()
 	if err := tt.Click("github-save"); err != nil {
@@ -620,7 +650,10 @@ func TestSettingsMigrationRPCRoundTrips(t *testing.T) {
 	if err := tt.Click("settings-skills"); err != nil {
 		t.Fatalf("click settings-skills: %v", err)
 	}
-	tt.Frame()
+	waitForSettingsAsync(t, tt, func() bool {
+		_, ok := tt.Find("skill-new")
+		return ok
+	})
 	if err := tt.Click("skill-new"); err != nil {
 		t.Fatalf("click skill-new: %v", err)
 	}

@@ -34,11 +34,6 @@ func groupContainsTab(g NavGroup, activeTab string) bool {
 // Sidebar renders the 216px two-level indented Settings navigation tree:
 // 5 top-level mental domains with collapsible indented sub-items along a crisp vertical guide rail.
 func Sidebar(p design.Palette, props SidebarProps) {
-	groups := props.Groups
-	if len(groups) == 0 {
-		groups = DefaultNavGroups()
-	}
-
 	myui.Column().
 		Label("settings-sidebar").
 		Style(
@@ -72,14 +67,29 @@ func Sidebar(p design.Palette, props SidebarProps) {
 							if props.RenderSearchResults != nil && props.RenderSearchResults() {
 								return
 							}
+							activeTab := props.ActiveTab
+							if props.ActiveTabFn != nil {
+								activeTab = props.ActiveTabFn()
+							}
+							groups := props.Groups
+							if props.GroupsFn != nil {
+								groups = props.GroupsFn()
+							}
+							if len(groups) == 0 {
+								groups = DefaultNavGroups()
+							}
+							collapsedMap := props.CollapsedDomains
+							if props.CollapsedDomainsFn != nil {
+								collapsedMap = props.CollapsedDomainsFn()
+							}
 							for _, g := range groups {
 								grp := g
 								domainID := grp.ID
 								if domainID == "" {
 									domainID = grp.Title
 								}
-								hasActive := groupContainsTab(grp, props.ActiveTab)
-								collapsed := props.CollapsedDomains != nil && props.CollapsedDomains[domainID] && !hasActive
+								hasActive := groupContainsTab(grp, activeTab)
+								collapsed := collapsedMap != nil && collapsedMap[domainID] && !hasActive
 
 								myui.Column().
 									Style(style.Width(style.Percent(100)), style.Gap(2)).
@@ -155,7 +165,7 @@ func Sidebar(p design.Palette, props SidebarProps) {
 														Children(func() {
 															for _, it := range grp.Items {
 																cur := it
-																renderTreeChildRow(p, cur, cur.ID == props.ActiveTab, props.OnSelectTab)
+																renderTreeChildRow(p, cur, cur.ID == activeTab, props.OnSelectTab)
 															}
 														})
 												})

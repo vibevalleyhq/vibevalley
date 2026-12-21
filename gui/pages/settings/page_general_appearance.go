@@ -68,44 +68,28 @@ func (pg *Page) renderAppearanceSettingsPanel(s *state.App, p design.Palette) {
 			ex.terminalFontSize = pt
 			s.Bump()
 		},
-		Error: ex.appearanceErr,
 	})
 }
 
-func (pg *Page) ensureAgentsLoaded(s *state.App) {
-	if s == nil || s.Bridge == nil {
-		return
-	}
-	if pg.extra.islandAgentsLoaded || pg.extra.islandAgentsLoading {
-		return
-	}
-	pg.extra.islandAgentsLoading = true
-
-	pg.callRPC(s, "agent-list", 5*time.Second, protocol.OpAgentList, protocol.NoInput{}, func(agents []protocol.Agent, err error) {
-		pg.extra.islandAgentsLoading = false
-		pg.extra.islandAgentsLoaded = true
-		if err == nil {
-			pg.extra.skillsAgents = agents
-			pg.attachSkillUsers()
-			if len(agents) > 0 {
-				next := make([]IslandAgent, 0, len(agents))
-				for _, a := range agents {
-					code := a.Code
-					if code == "" {
-						code = a.Id
-					}
-					next = append(next, IslandAgent{
-						ID:   a.Id,
-						Name: a.Name,
-						Code: code,
-						Role: string(a.Role),
-					})
-				}
-				pg.extra.islandAgents = next
+func (pg *Page) applyAgentsList(agents []protocol.Agent) {
+	pg.extra.skillsAgents = agents
+	pg.attachSkillUsers()
+	if len(agents) > 0 {
+		next := make([]IslandAgent, 0, len(agents))
+		for _, a := range agents {
+			code := a.Code
+			if code == "" {
+				code = a.Id
 			}
+			next = append(next, IslandAgent{
+				ID:   a.Id,
+				Name: a.Name,
+				Code: code,
+				Role: string(a.Role),
+			})
 		}
-		s.Bump()
-	})
+		pg.extra.islandAgents = next
+	}
 }
 
 func (pg *Page) syncFromIsland(s *state.App) {
@@ -212,7 +196,6 @@ func (pg *Page) renderGeneralSettingsPanel(s *state.App, p design.Palette) {
 
 func (pg *Page) buildIslandPanelProps(s *state.App, omitAgents bool) IslandPanelProps {
 	ex := pg.extra
-	pg.syncFromIsland(s)
 	agents := append([]IslandAgent(nil), ex.islandAgents...)
 	policies := make(map[string]IslandAgentPolicy, len(ex.islandAgentPolicies))
 	maps.Copy(policies, ex.islandAgentPolicies)
@@ -274,10 +257,20 @@ func (pg *Page) buildIslandPanelProps(s *state.App, omitAgents bool) IslandPanel
 	}
 }
 
-func (pg *Page) renderIslandSettingsPanel(s *state.App, p design.Palette) {
-	IslandPanel(p, pg.buildIslandPanelProps(s, true))
+func (pg *Page) renderIslandSettingsPanelAsync(s *state.App, p design.Palette, agentsAsync *myui.Async[[]protocol.Agent]) {
+	renderAsyncSection(s, p, "island", agentsAsync, func(agents []protocol.Agent) {
+		pg.syncFromIsland(s)
+		pg.applyAgentsList(agents)
+	}, func(_ []protocol.Agent) {
+		IslandPanel(p, pg.buildIslandPanelProps(s, true))
+	})
 }
 
-func (pg *Page) renderIslandAgentsSettingsPanel(s *state.App, p design.Palette) {
-	IslandAgentsPanel(p, pg.buildIslandPanelProps(s, false))
+func (pg *Page) renderIslandAgentsSettingsPanelAsync(s *state.App, p design.Palette, agentsAsync *myui.Async[[]protocol.Agent]) {
+	renderAsyncSection(s, p, "island-agents", agentsAsync, func(agents []protocol.Agent) {
+		pg.syncFromIsland(s)
+		pg.applyAgentsList(agents)
+	}, func(_ []protocol.Agent) {
+		IslandAgentsPanel(p, pg.buildIslandPanelProps(s, false))
+	})
 }

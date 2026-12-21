@@ -13,7 +13,9 @@ func TestSettingsStampsDriveSelectiveReloadWithoutMutexes(t *testing.T) {
 	sh.Navigate("/settings/general")
 	tt := myui.NewTester(sh.View, 1280, 900)
 	defer tt.Close()
-	tt.Frame()
+	waitForSettingsAsync(t, tt, func() bool {
+		return countOp(tr.ops(), protocol.EndpointSettingGet.Op()) > 0 && pg.extra.profileDisplayName.Peek() == "Alice"
+	})
 
 	initialSettingGets := countOp(tr.ops(), protocol.EndpointSettingGet.Op())
 	initialProviderGets := countOp(tr.ops(), protocol.EndpointProviderGet.Op())
@@ -32,7 +34,10 @@ func TestSettingsStampsDriveSelectiveReloadWithoutMutexes(t *testing.T) {
 	bundle.Ops.Stamps = protocol.DomainStamps{Settings: 1}
 	sh.Bridge.ApplyBundle(protocol.SliceMaskOps, bundle)
 	sh.BumpSlice(protocol.SliceMaskOps)
-	tt.Frame()
+	waitForSettingsAsync(t, tt, func() bool {
+		return countOp(tr.ops(), protocol.EndpointSettingGet.Op()) == initialSettingGets+1 &&
+			pg.extra.profileDisplayName.Peek() == "ExternalAlice"
+	})
 
 	if got := countOp(tr.ops(), protocol.EndpointSettingGet.Op()); got != initialSettingGets+1 {
 		t.Fatalf("expected Settings stamp bump to trigger setting.get (%d -> %d)", initialSettingGets, got)
@@ -59,7 +64,13 @@ func TestSettingsStampsDriveSelectiveReloadWithoutMutexes(t *testing.T) {
 	bundle.Ops.Stamps = protocol.DomainStamps{Settings: 2}
 	sh.Bridge.ApplyBundle(protocol.SliceMaskOps, bundle)
 	sh.BumpSlice(protocol.SliceMaskOps)
-	tt.Frame()
+	waitForSettingsAsync(t, tt, func() bool {
+		return countOp(tr.ops(), protocol.EndpointSettingGet.Op()) == initialSettingGets+2 &&
+			pg.extra.settingsStatus != nil &&
+			pg.extra.settingsStatus.Profile != nil &&
+			pg.extra.settingsStatus.Profile.DisplayName != nil &&
+			*pg.extra.settingsStatus.Profile.DisplayName == "ExternalBob"
+	})
 
 	if got := pg.extra.profileDisplayName.Peek(); got != "LocalUnsaved" {
 		t.Fatalf("external stamp refresh clobbered dirty profile draft: got %q", got)

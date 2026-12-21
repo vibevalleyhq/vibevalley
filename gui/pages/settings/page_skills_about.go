@@ -18,37 +18,21 @@ import (
 
 // --- Skills Catalog ---
 
-func (pg *Page) ensureSkillsLoaded(s *state.App) {
-	if s == nil || s.Bridge == nil {
-		return
-	}
-	if pg.extra.skillsLoaded || pg.extra.skillsLoading {
-		return
-	}
-	pg.extra.skillsLoading = true
-
-	pg.callRPC(s, "skill-list", 5*time.Second, protocol.OpSkillList, protocol.NoInput{}, func(list []protocol.Skill, err error) {
-		pg.extra.skillsLoading = false
-		pg.extra.skillsLoaded = true
-		if err == nil && len(list) > 0 {
-			items := make([]SkillItem, 0, len(list))
-			for _, sk := range list {
-				it := SkillItemFromProtocol(sk)
-				if pg.extra.skillsDisabled[it.ID] {
-					it.Enabled = false
-				}
-				items = append(items, it)
-			}
-			pg.extra.skills = items
-			pg.attachSkillUsers()
-			if pg.extra.skillsSelectedID == "" && len(items) > 0 && !pg.extra.skillsCreating {
-				pg.selectSkill(items[0].ID)
-			}
+func (pg *Page) applySkillsAndAgents(data skillsAsyncData) {
+	pg.applyAgentsList(data.agents)
+	items := make([]SkillItem, 0, len(data.skills))
+	for _, sk := range data.skills {
+		it := SkillItemFromProtocol(sk)
+		if pg.extra.skillsDisabled[it.ID] {
+			it.Enabled = false
 		}
-		s.Bump()
-	})
-
-	pg.ensureAgentsLoaded(s)
+		items = append(items, it)
+	}
+	pg.extra.skills = items
+	pg.attachSkillUsers()
+	if pg.extra.skillsSelectedID == "" && len(items) > 0 && !pg.extra.skillsCreating {
+		pg.selectSkill(items[0].ID)
+	}
 }
 
 func (pg *Page) attachSkillUsers() {
@@ -196,60 +180,64 @@ func (pg *Page) deleteSkill(s *state.App, id string) {
 	})
 }
 
-func (pg *Page) renderSkillsPanel(s *state.App, p design.Palette) {
-	zh := isZhLocale(s)
+func (pg *Page) renderSkillsPanelAsync(s *state.App, p design.Palette, skillsAsync *myui.Async[skillsAsyncData]) {
 	ex := pg.extra
-	items := append([]SkillItem(nil), ex.skills...)
-	props := SkillsCatalogPanelProps{
-		Zh:         zh,
-		Skills:     items,
-		Filter:     ex.skillsFilter,
-		Search:     ex.skillsSearch,
-		SelectedID: ex.skillsSelectedID,
-		Creating:   ex.skillsCreating,
-		Fields:     func(k string) *myui.Signal[string] { return pg.fieldSig("skill:" + k) },
-		Busy:       ex.skillsBusy,
-		Error:      ex.skillsErr,
-		Notice:     ex.skillsNotice,
-		OnFilter: func(f string) {
-			ex.skillsFilter = f
-			s.Bump()
-		},
-		OnSelect: func(id string) {
-			pg.selectSkill(id)
-			s.Bump()
-		},
-		OnNew: func() {
-			ex.skillsCreating = true
-			ex.skillsFilter = string(SkillSourceCustom)
-			ex.skillsErr = ""
-			ex.skillsNotice = ""
-			ex.strFields["skill:name"].Set("")
-			ex.strFields["skill:desc"].Set("")
-			ex.strFields["skill:body"].Set("")
-			s.Bump()
-		},
-		OnToggle: func(id string, enabled bool) {
-			ex.skillsDisabled[id] = !enabled
-			for i := range ex.skills {
-				if ex.skills[i].ID == id {
-					ex.skills[i].Enabled = enabled
-					break
+	renderAsyncSection(s, p, "skills", skillsAsync, func(data skillsAsyncData) {
+		pg.applySkillsAndAgents(data)
+	}, func(_ skillsAsyncData) {
+		zh := isZhLocale(s)
+		items := append([]SkillItem(nil), ex.skills...)
+		props := SkillsCatalogPanelProps{
+			Zh:         zh,
+			Skills:     items,
+			Filter:     ex.skillsFilter,
+			Search:     ex.skillsSearch,
+			SelectedID: ex.skillsSelectedID,
+			Creating:   ex.skillsCreating,
+			Fields:     func(k string) *myui.Signal[string] { return pg.fieldSig("skill:" + k) },
+			Busy:       ex.skillsBusy,
+			Error:      ex.skillsErr,
+			Notice:     ex.skillsNotice,
+			OnFilter: func(f string) {
+				ex.skillsFilter = f
+				s.Bump()
+			},
+			OnSelect: func(id string) {
+				pg.selectSkill(id)
+				s.Bump()
+			},
+			OnNew: func() {
+				ex.skillsCreating = true
+				ex.skillsFilter = string(SkillSourceCustom)
+				ex.skillsErr = ""
+				ex.skillsNotice = ""
+				ex.strFields["skill:name"].Set("")
+				ex.strFields["skill:desc"].Set("")
+				ex.strFields["skill:body"].Set("")
+				s.Bump()
+			},
+			OnToggle: func(id string, enabled bool) {
+				ex.skillsDisabled[id] = !enabled
+				for i := range ex.skills {
+					if ex.skills[i].ID == id {
+						ex.skills[i].Enabled = enabled
+						break
+					}
 				}
-			}
-			s.Bump()
-		},
-		OnSave: func() { pg.saveSkill(s) },
-		OnCancel: func() {
-			ex.skillsCreating = false
-			if ex.skillsSelectedID != "" {
-				pg.selectSkill(ex.skillsSelectedID)
-			}
-			s.Bump()
-		},
-		OnDelete: func(id string) { pg.deleteSkill(s, id) },
-	}
-	SkillsCatalogPanel(p, props)
+				s.Bump()
+			},
+			OnSave: func() { pg.saveSkill(s) },
+			OnCancel: func() {
+				ex.skillsCreating = false
+				if ex.skillsSelectedID != "" {
+					pg.selectSkill(ex.skillsSelectedID)
+				}
+				s.Bump()
+			},
+			OnDelete: func(id string) { pg.deleteSkill(s, id) },
+		}
+		SkillsCatalogPanel(p, props)
+	})
 }
 
 // --- Data & About Extras (CLI shim + paths) ---

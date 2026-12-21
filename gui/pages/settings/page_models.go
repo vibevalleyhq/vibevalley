@@ -20,6 +20,26 @@ func (pg *Page) applyProviderStatus(ps *protocol.ProviderStatus, force bool) {
 	}
 	if ps.Revision > 0 {
 		ex.providerRevision = ps.Revision
+		if ex.providerRevSig != nil {
+			ex.providerRevSig.Set(ps.Revision)
+		}
+	}
+	if ex.voiceProviderSig != nil {
+		pid := ""
+		if ps.Speech != nil && ps.Speech.Provider != "" {
+			pid = ps.Speech.Provider
+		} else {
+			for _, item := range ps.Providers {
+				if item.Kind == protocol.ProviderKindMoss {
+					pid = item.Id
+					break
+				}
+			}
+		}
+		if pid == "" {
+			pid = "moss"
+		}
+		ex.voiceProviderSig.Set(pid)
 	}
 
 	if force || !ex.providerDirtySig.Peek() {
