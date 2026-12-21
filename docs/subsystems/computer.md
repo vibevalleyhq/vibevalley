@@ -16,7 +16,7 @@
 |---|---|
 | `pkg/computer/` | 坐标换算、四道护栏（`Guard` + `KillSwitch`）、macOS `CoreGraphics`/`ApplicationServices`/`Carbon` 的 `purego` 驱动及非 Darwin 降级桩 |
 | `pkg/agent/plugin/`、`internal/server/computer_tracker.go` | `computer` 工具源、`computer:observe`/`computer:act` 绑定、`InboxSlice.ComputerTakeover` 追踪与 `computer.killSwitch` 端点 |
-| `gui/shell/desktop/computer_control.go`、`gui/host/island/`、`apps/island/` | 主窗和灵动岛共享 `InboxSlice.ComputerTakeover`，独立处理查看详情、急停和确认解除 |
+| `gui/desktop/computer_control.go`、`gui/host/island/`、`apps/island/` | 主窗和灵动岛共享 `InboxSlice.ComputerTakeover`，独立处理查看详情、急停和确认解除 |
 
 ## 坐标换算与四道安全护栏
 
@@ -56,6 +56,6 @@ flowchart LR
 
 - 使用内存驱动与虚拟时钟，避免触碰宿主机真实键鼠。
 - `go test -race ./pkg/computer/... ./pkg/agent/plugin/...`
-- `go test ./internal/server ./gui/shell/desktop ./gui/host/island ./gui/components/chat -run 'Computer|DesktopControl|ControlTool'`
+- `go test ./internal/server ./gui/desktop ./gui/host/island ./gui/components/chat -run 'Computer|DesktopControl|ControlTool'`
 - `make island-test`
 - `go run ./cmd/ward all --strict`

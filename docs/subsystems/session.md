@@ -15,7 +15,7 @@
 
 | 位置 | 职责 |
 |---|---|
-| `internal/agent/`、`internal/agent/pool/` | 队友/模板/技能/记忆/会话/运行机引擎、`LiveRuntimePort` 桥、预设/额度规则、无锁 `pool` 与 `gse` 分词/脱敏 |
+| `internal/agent/`、`internal/agent/pool/` | 队友/模板/技能/记忆/会话/运行机引擎、`RuntimePort` 桥、预设/额度规则、无锁 `pool` 与 `gse` 分词/脱敏 |
 | `internal/server/mcp_gateway.go`、`internal/server/orchestration.go` | `/mcp` 网关与现状拼装 |
 | `pkg/oar/`（`pkg/oar/acp`、`pkg/oar/mcp`） | 多环境驱动（`vivian`、Claude Code、Codex、Antigravity ACP、DeepSeek Harness ACP、Pi、OpenCode v2 `>= 2.3.0`、Kimi KAP `>= 2.7.3`、MiniMax Code、Grok/Qwen/Qoder/CodeBuddy、`scripted`）、`Crew` 子编队信箱与 `vibevalley runtime mcp`、智能投递 `Deliver`、错误分类 `FailureClass`、四大原生资产盘点 `Inventories`、本机安装/登录生命周期与 `forms`/`brands` |
 | `internal/store/{session,memory}.go`、`internal/core/` | 落盘与 `ChatWatch` 轨迹折叠、预览 |

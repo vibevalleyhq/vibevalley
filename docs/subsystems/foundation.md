@@ -38,7 +38,7 @@ flowchart TD
 - **零 CGO**：源码、构建标签与传递依赖不应含 `import "C"`。宿主经 `purego` 加载系统框架、`libghostty-vt.dylib` 与语音，灵动岛走独立 Swift 进程。
 - **单一存储**：服务端只经 `internal/store`（`store.Store` + 17 域 `*Repo` + `WriteTx` 原子发射 `SliceMask + DomainStamps`，含 SQLite `project` 表与 SQL `issue.List` WHERE 下推）读写 `modernc.org/sqlite` WAL（单写加读池，`VIBEVALLEY_DATABASE_URL` 可覆写），桌面布局走 `internal/store/client`。外部不应直引 `internal/store/sqlite`；钩子仅提交后触发，启动由 `verify.go` 核全表列。
 - **进门解码与并发**：边界一次解码为强类型结构，门内不应传 `map[string]any`。并发统一调 `pkg/core.TaskGroup.Go`，日志与追踪经 `pkg/telemetry` 脱敏。
-- **`ward` 与 SSOT 预算**：`ward` 拦架构违规、膨胀与断链并附 `fix:`，含 V2 四项架构守卫：`[no-page-mutex]`（禁 `gui/pages`、`gui/mobile` 页内 `sync.Mutex`/`RWMutex`）、`[no-untyped-bridge-call]`（禁 `gui/` 下 `CallRaw`/`CallRPC`/`CallRPCAsync`/`RunRPCAsync`）、`[no-shell-signal-mirror]`（禁 `gui/desktop.Shell` 镜像切片信号）与 `[no-svc-memory-shadow]`（禁 `internal/server/svc/*` 及内存项目缓存）。规划只留 Issue（仅写 `#NN`），现状归 `docs/subsystems/*.md`。预算：`AGENTS.md` ≤ 5 KB，子系统 3.5–6 KB（8 KB 软预警），`.agents/skills/` 单篇 ≤ 5 KB、总 ≤ 25 KB。界面文案走 `locales/{zh,en}/`，模型提示只留中文。
+- **`ward` 与 SSOT 预算**：`ward` 拦架构违规、膨胀与断链并附 `fix:`，含单轨架构守卫：`[no-page-mutex]`（禁页内 `sync.Mutex`/`RWMutex`）、`[no-untyped-bridge-call]`（禁 `gui/` 无类型 RPC）、`[no-shell-signal-mirror]`（禁 `gui/desktop.Shell` 镜像切片信号）、`[no-svc-memory-shadow]`（禁 `internal/server/svc/*` 与内存项目缓存）、`[no-legacy-slice-seq]`、`[no-direct-bridge-slice-read]`、`[no-legacy-router-branch]`、`[no-page-global-bump]`、`[no-raw-store-tx]` 与 `[no-legacy-dual-track]`。规划只留 Issue（仅写 `#NN`），现状归 `docs/subsystems/*.md`。预算：`AGENTS.md` ≤ 5 KB，子系统 3.5–6 KB（8 KB 软预警），`.agents/skills/` 单篇 ≤ 5 KB、总 ≤ 25 KB。界面文案走 `locales/{zh,en}/`，模型提示只留中文。
 - **确定性测试**：按纯规则、`scripted`、HTTP/CLI 与 `gui/*` 在最低层验证，注入 `pkg/core.Clock` 与通道同步，不应调 `time.Sleep`。
 
 ## 为什么这样

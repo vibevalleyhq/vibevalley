@@ -19,7 +19,7 @@
 | `pkg/crdt/` | 纯 Go OpLog CRDT（`OpTextInsert`/`OpTextDelete`/`OpTreeMove`/`OpMap`、`AnchorTextRange`、Lamport 时钟、`Frontiers`、`fracindex`） |
 | `pkg/canvas/`（`pkg/canvas/paint/`） | JSON Canvas 编解码、空间索引、吸附排布、墨迹、贴纸/图表/模板、交互器及矢量/PNG/SVG 渲染 |
 | `internal/note/engine/`、`internal/store/{note,note_comments,link}.go` | 笔记/评论/在线协作/多维表/导出服务端引擎与持久化 |
-| `gui/components/blockeditor/`、`gui/pages/{notes,board,mobile}/` | 30 种块共享编辑器与右侧 `CommentRail` 审阅栏，桌面 `/notes`、`/board` 工单正文与移动端阅读器 |
+| `gui/components/blockeditor/`、`gui/pages/{notes,board}/`、`gui/mobile/` | 30 种块共享编辑器与右侧 `CommentRail` 审阅栏，桌面 `/notes`、`/board` 工单正文与移动端阅读器 |
 
 ## 协同与投影主线
 

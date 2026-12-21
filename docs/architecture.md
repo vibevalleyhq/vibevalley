@@ -19,7 +19,7 @@ flowchart LR
 交互走两条线：
 
 - **命令**：协议定义在 `internal/protocol/endpoints.go`（`EndpointID`）与 `internal/protocol/host/`（桌面宿主操作）。桌面端经进程内桥（`cmd/vibevalley/inproc_adapter.go` → `internal/server/gateway`），移动端（`cmd/vibevalley-mobile`）、CLI 与远程客户端经 `POST /api/v1/<路径>` 进入薄路由 `internal/server/router.go`，按 `CallerContext` 与 `EndpointID` 穷尽分发。内置 Vivian 与外部执行会话统一经渐进两工具网关（`vv_list_tools` + `vv_call_tool`，进程内或带本机 Bearer 令牌的 `/mcp`）调用能力（[插件网关](subsystems/plugin.md)、[频道](subsystems/channel.md)）。
-- **状态**：持久化状态以 `internal/store`（`store.Store` + 域 `*Repo` + SQLite `project` 表与 SQL `issue.List` WHERE 下推）为唯一真源。所有写事务经 `WriteTx` / `WriteTxRetry` 提交写入与 `Outbox` 后原子发射 `SliceMask + DomainStamps` 唤醒 `StateFeed`（`internal/server/feed/`，`FlushSync` 原子清除已刷脏位避免双倍投影），结合 `internal/core` 与 `internal/game` 唯一 6 路投影产出不可变切片（`board`、`sessions`、`collab`、`inbox`、`ops` 含 `OpsSlice.Stamps`、`farm`），经进程内订阅或 `GET /api/v1/slice/{name}` / `GET /api/v1/live`（SSE / JSON）推送；前端经 MyGo 1.0 Solid-2 `myui.Store` + `myui.Reconcile` + `myui.ForStore` 细粒度消费。
+- **状态**：持久化状态以 `internal/store`（`store.Store` + 域 `*Repo` + SQLite `project` 表与 SQL `issue.List` WHERE 下推）为唯一真源。所有写事务经 `WriteTx` / `WriteTxRetry` 提交写入与 `Outbox` 后原子发射 `SliceMask + DomainStamps` 唤醒 `StateFeed`（`internal/server/feed/`，RPC 边界 `FlushPendingSync` 原子清除已刷脏位避免双倍投影），结合 `internal/core` 与 `internal/game` 唯一 6 路投影产出不可变切片（`board`、`sessions`、`collab`、`inbox`、`ops` 含 `OpsSlice.Stamps`、`farm`），经进程内订阅或 `GET /api/v1/slice/{name}` / `GET /api/v1/live`（SSE / JSON）推送；前端经 `gui/state.Store`（`SyncSignalsFromBridge` + MyGo 1.0 Solid-2 `myui.Store` + `myui.Reconcile` + `myui.ForStore`）细粒度消费。
 - **网络边界**：主 HTTP 门只监听 `127.0.0.1` 并校验回环 `Host`；`/mcp` 要求本机 Bearer 令牌且不对外开放。受控远程监听门（`internal/server/gateway/remote.go`）默认关闭，开启后默认端口 `7533`，仅允许回环或 Tailscale（`100.64.0.0/10`，明文 LAN 需显式开 `allowLan` / `VIBEVALLEY_REMOTE_ALLOW_LAN=1`）；远程客户端经一次性配对（`vibevalley://pair`）与持久 Bearer 令牌访问（[安全](../SECURITY.md)、[核心状态](subsystems/core.md)）。
 
 ## 分层
@@ -39,7 +39,7 @@ flowchart LR
 | `cmd/vibevalley` & `cmd/vibevalley-mobile` | MyGo 原生桌面端与移动端（iOS / iPadOS / Android）二进制入口：桌面端装配 `gui/desktop`、`gui/host/{platform,island,updater,workspace}` 与内嵌服务端；移动端装配 `gui/mobile` 与 `gui/host/device`（由 `cmd/ward` 静态强拦零桌面/服务端/PTY/DB/自更新依赖）。 |
 | `internal/cli` & `cmd/vibevalley-cli` | 基于 `kong` 的纯 Go HTTP/SSE/VDP 命令行工具（`--json`、`--dry-run`、`doctor`、`debug` 等 21 个命令域）。 |
 | `apps/island` | macOS Swift 6 刘海灵动岛伴生进程（`IslandCore` 可测逻辑 + `VibeValleyIsland` SwiftUI 渲染），由桌面端经 stdin/stdout JSON 协议驱动。 |
-| `cmd/ward` & `locales/` | `cmd/ward` 负责架构门禁（`guard`，含单轨架构守卫 `no-page-mutex`、`no-untyped-bridge-call`、`no-shell-signal-mirror`、`no-svc-memory-shadow`、`no-legacy-slice-seq`、`no-direct-bridge-slice-read`、`no-legacy-router-branch`、`no-page-global-bump`、`no-raw-store-tx`、`no-legacy-dual-track`）、对外 `/api/v1` 线协议兼容快照门禁（`wire` + `internal/protocol/v1_wire.lock`）、现代化检查（`modernize`）、热点体检（`doctor`）与文档/Skill 门禁（`docs`）；`locales/` 存放中英文词典及 `mygo i18n` 生成的 `catalog_gen.go`。 |
+| `cmd/ward` & `locales/` | `cmd/ward` 负责架构门禁（`guard`，含单轨架构守卫 `no-page-mutex`、`no-untyped-bridge-call`、`no-shell-signal-mirror`、`no-svc-memory-shadow`、`no-legacy-slice-seq`、`no-direct-bridge-slice-read`、`no-legacy-router-branch`、`no-page-global-bump`、`no-raw-store-tx`、`no-legacy-dual-track`）、现代化检查（`modernize`）、热点体检（`doctor`）与文档/Skill 门禁（`docs`）；`locales/` 存放中英文词典及 `mygo i18n` 生成的 `catalog_gen.go`。 |
 
 ## 核心状态
 

@@ -29,7 +29,7 @@
 |---|---|
 | 为什么 / 不显然的坑 | `// A worktree with changes stays where it is: removing it would lose them.` |
 | 顺序、锁与安全边界 | `// Release mu before git subprocess so UI reads never block on disk I/O.` |
-| 格式、单位、特殊值与跨处同步 | `// 0..1, 0.5 is noon.` / `// Must match ReleaseManifest in gui/host/updater.go.` |
+| 格式、单位、特殊值与跨处同步 | `// 0..1, 0.5 is noon.` / `// Must match ReleaseManifest in gui/host/updater/updater.go.` |
 | 门禁豁免与原因 | `//ward:allow <rule> -- <reason>` |
 
 ### 不宜写

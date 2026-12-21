@@ -1,6 +1,6 @@
 # 第二篇：基础原子组件与交互控件
 
-工作台 UI 原语集中沉淀在 `gui/design/`、`gui/widgets/` 与 `gui/components/`，基于纯 Go + MyGo（`github.com/egoist/mygo`）声明式构建。业务页面位于 `gui/pages/`（由 `gui/desktop/registry.go` 装配），应复用原语而不各自重复造轮子。
+工作台 UI 原语集中沉淀在 `gui/design/` 与 `gui/components/`，基于纯 Go + MyGo（`github.com/egoist/mygo`）声明式构建。业务页面位于 `gui/pages/`（由 `gui/desktop/registry.go` 装配），应复用原语而不各自重复造轮子。
 
 ## 2.1 按钮控件
 
@@ -16,25 +16,25 @@
 
 | 组件类别 | 位置 | 行为与样式 |
 | --- | --- | --- |
-| 搜索与文本输入 | `gui/design/primitives.go`、`gui/widgets/editor.go` | 搜索框带前置图标与清除按钮（`28px`）；单行/多行输入用 `page` 底与 `focus` 框，多行支持 `Enter` 提交 |
-| 选择器与表单项 | `gui/design/primitives.go`、`gui/widgets/overlay.go` | 下拉浮层 `z-20` + `float` 阴影并登记层栈；表单项绑定标签、提示与报错 |
+| 搜索与文本输入 | `gui/design/{primitives,controls}.go` | 搜索框带前置图标与清除按钮（`28px`）；单行/多行输入用 `page` 底与 `focus` 框，多行支持 `Enter` 提交 |
+| 选择器与表单项 | `gui/design/{primitives,overlay}.go` | 下拉浮层 `z-20` + `float` 阴影并登记层栈；表单项绑定标签、提示与报错 |
 | 复选框、开关与滑块 | `gui/design/primitives.go` | 复选框 `16×16` `xs` 圆角支持 `Space`；开关 `180ms ease-out`；密钥输入支持显隐防误泄 |
-| 虚拟化列表与代码框 | `gui/widgets/{list,code,code_shiki}.go` | 长消息/日志列表虚拟化渲染；代码块经 `pkg/shiki` 离线程高亮 |
+| 虚拟化列表与代码框 | `gui/design/{layout_scroll,code,code_shiki}.go` | 长消息/日志列表虚拟化渲染；代码块经 `pkg/shiki` 离线程高亮 |
 
 ## 2.3 状态指示、通知、空状态与布局原语
 
 | 组件类别 | 位置 | 职责与外观 |
 | --- | --- | --- |
 | `Tag` / `CountPill` / `Dot` | `gui/design/primitives.go` | 五态语义标签：`ok` (`ok-soft`/`ok-ink`)、`bad` (`bad-soft`/`berry`)、`wait` (`warn-soft`/`warn-ink`)、`info` (`water` 柔底，仅「进行中」)、`neutral` (`hover`/`muted`)；数字徽标用正文字体 `tabular-nums` |
-| `Banner` / `Kbd` / 浮层提示 | `gui/design/primitives.go`、`gui/widgets/overlay.go` | 四态横幅提示、`Kbd` 键帽、全局 Toast（`z-40`）与 `500ms` 延迟气泡提示 |
+| `Banner` / `Kbd` / 浮层提示 | `gui/design/{primitives,overlay}.go` | 四态横幅提示、`Kbd` 键帽、全局 Toast（`z-40`）与 `500ms` 延迟气泡提示 |
 | `Empty` / 布局骨架 | `gui/design/primitives.go` | 空状态含 `48px` 图标与主动作（另有 `compact` 变体）；一级页统一 `44px` 顶栏、限宽正文列（`prose` / `manage`）与全宽工作区（`wide`）、侧栏折叠组与 `2px` 选中竖条 |
 
 ## 2.4 对话框、层栈与领域原子
 
 - **单一可关闭层栈（`gui/design/layer_stack.go`）**：对话框（`z-30`、`elevated` + `float` 阴影、四档宽 `480`/`640`/`820`/`1000`）、菜单（`z-20`）、Popover 与速查表统一入栈；仅栈顶响应外部点击与 `Esc`（一次关一层）。
 - **领域原子**：
-  - `gui/design/avatar.go` & `gui/shell/desktop/avatars.go`：渲染 `assets/avatars/` 头像，缺图退回首字母色块。
+  - `gui/design/avatar.go` & `gui/desktop/avatars.go`：渲染 `assets/avatars/` 头像，缺图退回首字母色块。
   - `gui/design/engine_logo.go`：渲染 `assets/engines/` 环境徽标，缺图退回默认图标。
-  - `gui/design/papertrails.go` & `gui/design/qr.go`：Papertrails 装饰元素与矢量二维码（配对远程门）。
+  - `gui/design/paper.go` & `gui/design/qr.go`：Papertrails 装饰元素与矢量二维码（配对远程门）。
   - `gui/components/rich/`：流式 Markdown、文件链接、工单芯片（`issue_chip.go`）、GenUI 与安全沙箱小部件。
-- **原生富表面（`gui/widgets/`）**：`viewer.go` 与 `hosts.go` 统一承接文件查看、Diff 审阅、Markdown 预览与嵌入式终端宿主。
+- **原生富表面（`gui/design/`）**：`surface_viewer.go` 与 `surface_hosts.go` 统一承接文件查看、Diff 审阅、Markdown 预览与嵌入式终端宿主。

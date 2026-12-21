@@ -4,7 +4,7 @@
 
 ## 什么时候用
 
-改了 `internal/media/`、`internal/server/svc/media/`、`internal/server/storage/`、附件上传下载或 URL Unfurl 校验。
+改了 `internal/media/`、`internal/media/storage/`、附件上传下载或 URL Unfurl 校验。
 
 ## 准备
 
@@ -16,8 +16,8 @@
 1. **定点单测与竞态检查**：
 
    ```bash
-   go test -count=1 ./internal/media/... ./internal/note/... ./internal/server/svc/media/... ./internal/server/storage/...
-   CGO_ENABLED=1 go test -race ./internal/note/... ./internal/server/svc/media/...
+   go test -count=1 ./internal/media/... ./internal/note/... ./internal/store/...
+   CGO_ENABLED=1 go test -race ./internal/note/... ./internal/media/...
    make check
    ```
 

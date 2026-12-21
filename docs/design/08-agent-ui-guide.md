@@ -4,14 +4,14 @@
 
 ## 8.1 开发前核对
 
-1. **判定渲染载体**：工作台与外壳（`gui/shell/desktop/、gui/desktop/`、`gui/`、`gui/design/`）使用纯 Go + MyGo（`CGO_ENABLED=0`）与 `gui/design/tokens.go` 语义令牌；赛博江南农场（`gui/engine/`、`gui/pages/farm/farm.go`）使用纯 Go 3D Low-Poly 渲染管线；刘海灵动岛（`apps/island/`）使用 Swift AppKit/SwiftUI。
-2. **复用共用原语**：新建跨视图组件前先查 `gui/design/`、`gui/widgets/` 与 `gui/components/`，不重复实现按钮、标签、弹窗、分栏、列表或复选框。
+1. **判定渲染载体**：工作台与外壳（`gui/desktop/`、`gui/mobile/`、`gui/design/`）使用纯 Go + MyGo（`CGO_ENABLED=0`）与 `gui/design/tokens.go` 语义令牌；赛博江南农场（`gui/engine/`、`gui/pages/farm/farm.go`）使用纯 Go 3D Low-Poly 渲染管线；刘海灵动岛（`apps/island/`）使用 Swift AppKit/SwiftUI。
+2. **复用共用原语**：新建跨视图组件前先查 `gui/design/` 与 `gui/components/`，不重复实现按钮、标签、弹窗、分栏、列表或复选框。
 3. **两套图标边界**：工作台图标仅用 `gui/design/icons.go` 内置矢量图标；头像、引擎与品牌图仅取 `assets/{avatars,engines,brand,icons}/` 产物；两者均不以 emoji 替代。
 
 ## 8.2 样式、色彩与布局纪律
 
 1. **令牌与色义**：工作台仅用 `design/tokens.json` 与 `gui/design/tokens.go` 语义令牌，不散落硬编码 hex。色义应单义：`water` 仅表「进行中」，链接用 `link` 配下划线，编号用中性胶囊；等宽字体仅给代码/路径/ID，数字用正文字体配等宽对齐（[色义与等宽字体](01-philosophy-and-tokens.md#色义与等宽字体)）。
-2. **MyGo 1.0 Run-Once 纪律**：照 [mygo-maintenance](../../.agents/skills/mygo-maintenance/SKILL.md)，组件函数只跑一次，不用静态 `Props` 加粗粒度 `myui.Dynamic` 重建。基础原语（`gui/design`、`gui/widgets`）将静态几何样式提升为包级 `style.Of(...)`，经 `.BaseStyle(...)` 挂载并返回 `myui.Element`；条件与列表优先用 `myui.Show`、`myui.For` / `myui.ForStore`、`myui.NewSelector` 与直接信号绑定（如 `.Disabled(sig)`），守住线程边界与 `CGO_ENABLED=0`。
+2. **MyGo 1.0 Run-Once 纪律**：照 [mygo-maintenance](../../.agents/skills/mygo-maintenance/SKILL.md)，组件函数只跑一次，不用静态 `Props` 加粗粒度 `myui.Dynamic` 重建。基础原语（`gui/design`）将静态几何样式提升为包级 `style.Of(...)`，经 `.BaseStyle(...)` 挂载并返回 `myui.Element`；条件与列表优先用 `myui.Show`、`myui.For` / `myui.ForStore`、`myui.NewSelector` 与直接信号绑定（如 `.Disabled(sig)`），守住线程边界与 `CGO_ENABLED=0`。
 3. **截断、页面布局与控件复用**：弹性行文字容器约束收缩并单行截断。页面仅两种宽度：全宽工作区（`wide`）与阅读/管理居中限宽（`prose` / `manage`）。一级页统一 `44px` 顶栏；外框 `8px` (`lg`) 内嵌 `6px` (`md`) 或 `4px` (`sm`)。
 4. **选中零位移与视觉统一**：选中/聚焦不改变边框宽度、内边距或横排字重；保持恒定 `1px` 边框（无框用透明框），侧栏单选用 `selected` 底 + `2px` 选中竖条；聚焦环仅留给键盘聚焦态。
 5. **四级表面抬升与防错**：表面严格按 `rail → side → page → elevated` 递增；携带 `float` 阴影的浮层与 `side` 内抬起件使用 `elevated`；不盒套盒、不常驻编辑 chrome；所有弹层应登记至 `gui/design/layer_stack.go`，确保 `Esc` 一次关一层。

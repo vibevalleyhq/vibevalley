@@ -16,7 +16,7 @@
 | `internal/media/storage/`、`internal/store/{storage,media}.go` | CAS 后端（本地原子文件、SigV4 S3、内存）与附件、输入引用钉（`media_input_pin`）、任务单事务准入/变更、媒体库及 `outbox_item` 落盘 |
 | `internal/media/` | 单一媒体与语音引擎：协议适配、`MediaHost` 装配、任务状态机（`image`/`speech`/`speakers`/`voiceDesign`/`clone`/`transcription`/`understanding` 唯一写入者与 SSRF/容器魔数护栏）、MOSS Live Sans-IO 会话与客户端委托帧、通话/听写状态机与快工具 |
 | `pkg/motion/`（`pkg/motion/world3d/`）、`pkg/voiceio/` | `vv:motion` + `vv:motion/kit`、`moejs` TSX 编译、时间轴、Metal PBR 3D、硬件编码与零 CGo 音频流 |
-| `gui/pages/media/`、`gui/shell/desktop/` | `/library` 媒体库与跨页不断线语音宿主 |
+| `gui/pages/media/`、`gui/desktop/` | `/library` 媒体库与跨页不断线语音宿主 |
 
 ## 多模态与存储主线
 
