@@ -39,7 +39,7 @@ func (m *McpService) dispatchBotTool(ctx context.Context, name string, arguments
 				aid := m.defaultBotAgentID(ctx)
 				in.Agent = &aid
 			}
-			return issueResult(m.crons.Create(ctx, in))
+			return apiToolResult(m.crons.Create(ctx, in))
 		})
 		return res, err, true
 	case "cron_update":
@@ -47,10 +47,7 @@ func (m *McpService) dispatchBotTool(ctx context.Context, name string, arguments
 			if m.crons == nil {
 				return oarmcp.ErrorToolResult("cron service unavailable"), nil
 			}
-			if apiErr := m.crons.Update(ctx, in); apiErr != nil {
-				return oarmcp.ErrorToolResult(apiErr.Message), nil
-			}
-			return oarmcp.TextToolResult("updated cron " + in.Id), nil
+			return voidToolResult(m.crons.Update(ctx, in), "updated cron "+in.Id)
 		})
 		return res, err, true
 	case "cron_delete":
@@ -58,21 +55,19 @@ func (m *McpService) dispatchBotTool(ctx context.Context, name string, arguments
 			if m.crons == nil {
 				return oarmcp.ErrorToolResult("cron service unavailable"), nil
 			}
-			if apiErr := m.crons.Delete(ctx, in.Id); apiErr != nil {
-				return oarmcp.ErrorToolResult(apiErr.Message), nil
-			}
-			return oarmcp.TextToolResult("deleted cron " + in.Id), nil
+			return voidToolResult(m.crons.Delete(ctx, in.Id), "deleted cron "+in.Id)
 		})
 		return res, err, true
 	case "memory_list":
-		res, err := callTypedTool[protocol.MemoryListInput](arguments, func(in protocol.MemoryListInput) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
+		res, err := callTypedTool[protocol.MemorySearchInput](arguments, func(in protocol.MemorySearchInput) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
 			if m.agents == nil {
 				return oarmcp.ErrorToolResult("agent service unavailable"), nil
 			}
-			if strings.TrimSpace(in.Agent) == "" {
-				in.Agent = m.defaultBotAgentID(ctx)
+			if in.Agent == nil || strings.TrimSpace(*in.Agent) == "" {
+				aid := m.defaultBotAgentID(ctx)
+				in.Agent = &aid
 			}
-			return issueResult(m.agents.MemoryList(ctx, in))
+			return apiToolResult(m.agents.MemorySearch(ctx, in))
 		})
 		return res, err, true
 	case "memory_save":
@@ -83,7 +78,7 @@ func (m *McpService) dispatchBotTool(ctx context.Context, name string, arguments
 			if strings.TrimSpace(in.Agent) == "" {
 				in.Agent = m.defaultBotAgentID(ctx)
 			}
-			return issueResult(m.agents.MemoryCreate(ctx, in))
+			return apiToolResult(m.agents.MemoryCreate(ctx, in))
 		})
 		return res, err, true
 	case "memory_delete":
@@ -94,10 +89,7 @@ func (m *McpService) dispatchBotTool(ctx context.Context, name string, arguments
 			if strings.TrimSpace(in.Agent) == "" {
 				in.Agent = m.defaultBotAgentID(ctx)
 			}
-			if apiErr := m.agents.MemoryDelete(ctx, in); apiErr != nil {
-				return oarmcp.ErrorToolResult(apiErr.Message), nil
-			}
-			return oarmcp.TextToolResult("deleted memory " + in.Memory), nil
+			return voidToolResult(m.agents.MemoryDelete(ctx, in), "deleted memory "+in.Memory)
 		})
 		return res, err, true
 	default:
@@ -140,8 +132,8 @@ var mcpBotToolDefs = []oarmcp.ToolDef{
 	},
 	{
 		Name:        "memory_list",
-		Description: "List saved long-term memories for an agent (defaults to current bot).",
-		InputSchema: json.RawMessage(`{"type":"object","properties":{"agent":{"type":"string"}}}`),
+		Description: "List or search saved long-term memories for an agent (defaults to current bot).",
+		InputSchema: json.RawMessage(`{"type":"object","properties":{"agent":{"type":"string"},"repo":{"type":"string"},"text":{"type":"string"}}}`),
 	},
 	{
 		Name:        "memory_save",

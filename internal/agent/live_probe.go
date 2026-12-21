@@ -120,6 +120,7 @@ func (b *Bridge) ProbeRuntime(ctx context.Context, id string, settings protocol.
 
 	if !includeModels {
 		if cached, hit := b.tryCachedRuntimeProbe(norm, settings); hit {
+			b.SetCachedProbe(norm, cached)
 			return cached, true
 		}
 	}
@@ -193,6 +194,7 @@ func (b *Bridge) ProbeRuntime(ctx context.Context, id string, settings protocol.
 	info.Quota = QuotaOf(info.Usage)
 	info.Stop = MoneyStop(&info, b.locale)
 
+	b.SetCachedProbe(norm, info)
 	b.savePersistedRuntimeProbe(ctx, norm, info)
 	return info, true
 }

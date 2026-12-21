@@ -24,12 +24,8 @@ func cleanOptConfigPtr(p *string) *string {
 
 func (a *Service) runtimeDisplayLabel(id string) string {
 	norm := NormalizeRuntimeAlias(id)
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	for _, p := range a.presets.RuntimePresets {
-		if p.Id == norm && strings.TrimSpace(p.Label) != "" {
-			return strings.TrimSpace(p.Label)
-		}
+	if label := strings.TrimSpace(RuntimeLabel(norm, "zh")); label != "" {
+		return label
 	}
 	if norm != "" {
 		return norm
@@ -152,13 +148,10 @@ func (a *Service) SessionSetConfig(ctx context.Context, req protocol.SessionSetC
 	machineChanged := curMachine != nextMachine
 	epochChanged := runtimeChanged || machineChanged
 
-	a.mu.Lock()
-	live := a.liveRuntime
-	fake := a.fakeRuntime
-	a.mu.Unlock()
+	rt := a.runtimePort()
 
 	if epochChanged {
-		if (live != nil && fake == nil && live.HasActiveTurn(req.Id)) || s.Phase.Tag == protocol.PhaseKindWorking {
+		if (rt != nil && rt.HasActiveTurn(req.Id)) || s.Phase.Tag == protocol.PhaseKindWorking {
 			return protocol.NewApiError(protocol.BizCodeSessionRefused, "cannot switch runtime or machine while a turn is running")
 		}
 		if vErr := a.validateTargetRuntimeAndMachine(ctx, nextRT, nextMachine); vErr != nil {
@@ -189,8 +182,8 @@ func (a *Service) SessionSetConfig(ctx context.Context, req protocol.SessionSetC
 		next.UserQuestions = req.UserQuestions
 	}
 
-	if !epochChanged && live != nil && fake == nil {
-		if err := live.SetConfig(ctx, req.Id, req.Model, req.Effort, req.PermissionMode, req.UserQuestions); err != nil {
+	if !epochChanged && rt != nil {
+		if err := rt.SetConfig(ctx, req.Id, req.Model, req.Effort, req.PermissionMode, req.UserQuestions); err != nil {
 			return protocol.NewApiError(protocol.BizCodeInvalidInput, err.Error())
 		}
 	}
@@ -225,8 +218,8 @@ func (a *Service) SessionSetConfig(ctx context.Context, req protocol.SessionSetC
 	}
 
 	if epochChanged {
-		if live != nil && fake == nil {
-			live.EvictIdleSession(req.Id)
+		if rt != nil {
+			rt.EvictIdleSession(req.Id)
 		}
 		if err := a.sessionRepo.RemoveExtra(ctx, req.Id); err != nil {
 			return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())

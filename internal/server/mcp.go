@@ -170,46 +170,43 @@ func (m *McpService) dispatchTool(ctx context.Context, reqCtx *oarmcp.RequestCon
 		})
 	case "issue_get":
 		return callTypedTool[protocol.IssueGetInput](arguments, func(in protocol.IssueGetInput) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
-			return issueResult(m.issues.Get(ctx, in.Id))
+			return apiToolResult(m.issues.Get(ctx, in.Id))
 		})
 	case "issue_create":
 		return callTypedTool[protocol.IssueRequest](arguments, func(in protocol.IssueRequest) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
-			return issueResult(m.issues.Create(ctx, in))
+			return apiToolResult(m.issues.Create(ctx, in))
 		})
 	case "issue_update":
 		return callTypedTool[protocol.IssueUpdateInput](arguments, func(in protocol.IssueUpdateInput) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
-			return issueResult(m.issues.Update(ctx, in))
+			return apiToolResult(m.issues.Update(ctx, in))
 		})
 	case "issue_status":
 		return callTypedTool[protocol.IssueStatusUpdateInput](arguments, func(in protocol.IssueStatusUpdateInput) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
-			return issueResult(m.issues.UpdateStatus(ctx, in))
+			return apiToolResult(m.issues.UpdateStatus(ctx, in))
 		})
 	case "issue_delete":
 		return callTypedTool[protocol.IssueDeleteInput](arguments, func(in protocol.IssueDeleteInput) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
-			if apiErr := m.issues.Delete(ctx, in.Id); apiErr != nil {
-				return oarmcp.ErrorToolResult(apiErr.Message), nil
-			}
-			return oarmcp.TextToolResult("deleted " + in.Id), nil
+			return voidToolResult(m.issues.Delete(ctx, in.Id), "deleted "+in.Id)
 		})
 	case "issue_comment":
 		return callTypedTool[protocol.IssueCommentCreateInput](arguments, func(in protocol.IssueCommentCreateInput) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
-			return issueResult(m.issues.CommentCreate(ctx, in))
+			return apiToolResult(m.issues.CommentCreate(ctx, in))
 		})
 	case "issue_comments_list":
 		return callTypedTool[protocol.IssueCommentListInput](arguments, func(in protocol.IssueCommentListInput) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
-			return issueResult(m.issues.CommentList(ctx, in.Id))
+			return apiToolResult(m.issues.CommentList(ctx, in.Id))
 		})
 	case "issue_review":
 		return callTypedTool[protocol.IssueReviewInput](arguments, func(in protocol.IssueReviewInput) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
-			return issueResult(m.issues.Review(ctx, in))
+			return apiToolResult(m.issues.Review(ctx, in))
 		})
 	case "issue_timeline":
 		return callTypedTool[protocol.IssueTimelineGetInput](arguments, func(in protocol.IssueTimelineGetInput) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
-			return issueResult(m.issues.Timeline(ctx, in.Id))
+			return apiToolResult(m.issues.Timeline(ctx, in.Id))
 		})
 	case "issue_diff":
 		return callTypedTool[protocol.IssueDiffGetInput](arguments, func(in protocol.IssueDiffGetInput) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
-			return issueResult(m.issues.Diff(ctx, in.Id))
+			return apiToolResult(m.issues.Diff(ctx, in.Id))
 		})
 	case "issue_digest":
 		return oarmcp.JSONToolResult(m.issues.Digest(ctx)), nil
@@ -217,52 +214,46 @@ func (m *McpService) dispatchTool(ctx context.Context, reqCtx *oarmcp.RequestCon
 		return oarmcp.JSONToolResult(m.issues.TriageList(ctx)), nil
 	case "issue_triage_suggest":
 		return callTypedTool[protocol.BacklogTriageSuggestInput](arguments, func(in protocol.BacklogTriageSuggestInput) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
-			return issueResult(m.issues.TriageSuggest(ctx, in))
+			return apiToolResult(m.issues.TriageSuggest(ctx, in))
 		})
 	case "issue_triage_confirm":
 		return callTypedTool[protocol.BacklogTriageConfirmInput](arguments, func(in protocol.BacklogTriageConfirmInput) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
-			return issueResult(m.issues.TriageConfirm(ctx, in.Id))
+			return apiToolResult(m.issues.TriageConfirm(ctx, in.Id))
 		})
 	case "issue_triage_dismiss":
 		return callTypedTool[protocol.BacklogTriageDismissInput](arguments, func(in protocol.BacklogTriageDismissInput) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
-			if apiErr := m.issues.TriageDismiss(ctx, in.Id); apiErr != nil {
-				return oarmcp.ErrorToolResult(apiErr.Message), nil
-			}
-			return oarmcp.TextToolResult("dismissed " + in.Id), nil
+			return voidToolResult(m.issues.TriageDismiss(ctx, in.Id), "dismissed "+in.Id)
 		})
 	case "note_list":
 		return callTypedTool[protocol.NoteListRequest](arguments, func(in protocol.NoteListRequest) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
-			return issueResult(m.notes.List(ctx, in))
+			return apiToolResult(m.notes.List(ctx, in))
 		})
 	case "note_get":
 		return callTypedTool[protocol.NoteGetInput](arguments, func(in protocol.NoteGetInput) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
-			return issueResult(m.notes.Get(ctx, in.ID))
+			return apiToolResult(m.notes.Get(ctx, in.ID))
 		})
 	case "note_create":
 		return callTypedTool[protocol.NoteRequest](arguments, func(in protocol.NoteRequest) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
 			if in.NoteType == "" {
 				in.NoteType = protocol.NoteTypeDoc
 			}
-			return issueResult(m.notes.Create(ctx, in))
+			return apiToolResult(m.notes.Create(ctx, in))
 		})
 	case "note_update":
 		return callTypedTool[protocol.NoteUpdateRequest](arguments, func(in protocol.NoteUpdateRequest) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
-			return issueResult(m.notes.Update(ctx, in))
+			return apiToolResult(m.notes.Update(ctx, in))
 		})
 	case "note_delete":
 		return callTypedTool[protocol.NoteDeleteInput](arguments, func(in protocol.NoteDeleteInput) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
-			if apiErr := m.notes.Delete(ctx, in.ID); apiErr != nil {
-				return oarmcp.ErrorToolResult(apiErr.Message), nil
-			}
-			return oarmcp.TextToolResult("deleted " + string(in.ID)), nil
+			return voidToolResult(m.notes.Delete(ctx, in.ID), "deleted "+string(in.ID))
 		})
 	case "note_read":
 		return callTypedTool[protocol.NoteReadRequest](arguments, func(in protocol.NoteReadRequest) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
-			return issueResult(m.notes.ContentGet(ctx, in))
+			return apiToolResult(m.notes.ContentGet(ctx, in))
 		})
 	case "note_doc_view":
 		return callTypedTool[protocol.NoteDocViewRequest](arguments, func(in protocol.NoteDocViewRequest) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
-			return issueResult(m.notes.DocView(ctx, in))
+			return apiToolResult(m.notes.DocView(ctx, in))
 		})
 	case "note_doc_append_block":
 		return callTypedTool[mcpNoteAppendBlockArgs](arguments, func(in mcpNoteAppendBlockArgs) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
@@ -270,7 +261,7 @@ func (m *McpService) dispatchTool(ctx context.Context, reqCtx *oarmcp.RequestCon
 			if err != nil {
 				return oarmcp.ErrorToolResult(err.Error()), nil
 			}
-			return issueResult(m.notes.DocAppendBlock(ctx, protocol.NoteDocAppendBlockRequest{
+			return apiToolResult(m.notes.DocAppendBlock(ctx, protocol.NoteDocAppendBlockRequest{
 				ID:           in.ID,
 				Block:        blk,
 				AfterBlockId: in.AfterBlockId,
@@ -278,18 +269,18 @@ func (m *McpService) dispatchTool(ctx context.Context, reqCtx *oarmcp.RequestCon
 		})
 	case "note_file_list":
 		return callTypedTool[protocol.NoteFileListRequest](arguments, func(in protocol.NoteFileListRequest) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
-			return issueResult(m.notes.FileList(ctx, in))
+			return apiToolResult(m.notes.FileList(ctx, in))
 		})
 	case "note_file_read":
 		return callTypedTool[protocol.NoteFileGetRequest](arguments, func(in protocol.NoteFileGetRequest) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
-			return issueResult(m.notes.FileGet(ctx, in))
+			return apiToolResult(m.notes.FileGet(ctx, in))
 		})
 	case "note_file_write":
 		return callTypedTool[mcpNoteFileWriteArgs](arguments, func(in mcpNoteFileWriteArgs) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
 			if strings.TrimSpace(string(in.ID)) == "" || strings.TrimSpace(in.Path) == "" {
 				return oarmcp.ErrorToolResult("id and path are required"), nil
 			}
-			return issueResult(m.notes.FileWrite(ctx, protocol.NoteFileWriteRequest{
+			return apiToolResult(m.notes.FileWrite(ctx, protocol.NoteFileWriteRequest{
 				ID: in.ID,
 				Files: []protocol.NoteFileWriteItem{{
 					Path:    in.Path,
@@ -301,12 +292,12 @@ func (m *McpService) dispatchTool(ctx context.Context, reqCtx *oarmcp.RequestCon
 		return oarmcp.JSONToolResult(m.channels.List(ctx)), nil
 	case "channel_messages":
 		return callTypedTool[protocol.ChannelMessageListInput](arguments, func(in protocol.ChannelMessageListInput) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
-			return issueResult(m.channels.MessageList(ctx, in))
+			return apiToolResult(m.channels.MessageList(ctx, in))
 		})
 	case "channel_send":
 		return callTypedTool[protocol.SayRequest](arguments, func(in protocol.SayRequest) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
 			in = m.stampMcpChannelSender(ctx, in)
-			return issueResult(m.channels.Send(ctx, in))
+			return apiToolResult(m.channels.Send(ctx, in))
 		})
 	case "agent_list":
 		return oarmcp.JSONToolResult(m.agents.List(ctx)), nil
@@ -417,11 +408,18 @@ func callTypedTool[T any](arguments json.RawMessage, fn func(T) (oarmcp.ToolCall
 	return fn(in)
 }
 
-func issueResult[T any](val T, apiErr *protocol.ApiError) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
+func apiToolResult[T any](val T, apiErr *protocol.ApiError) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
 	if apiErr != nil {
 		return oarmcp.ErrorToolResult(apiErr.Message), nil
 	}
 	return oarmcp.JSONToolResult(val), nil
+}
+
+func voidToolResult(apiErr *protocol.ApiError, okMsg string) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
+	if apiErr != nil {
+		return oarmcp.ErrorToolResult(apiErr.Message), nil
+	}
+	return oarmcp.TextToolResult(okMsg), nil
 }
 
 // ListResources returns static collections, live issues/notes, and SEP-2640 skill resources.
@@ -583,13 +581,6 @@ func jsonResource(uri string, val any) (oarmcp.ResourceContent, *oarmcp.RpcError
 	}
 	return oarmcp.TextResourceContent(uri, "application/json", string(b)), nil
 }
-
-type mcpNoteDocSnapshot struct {
-	Note protocol.Note    `json:"note"`
-	View protocol.DocView `json:"view"`
-}
-
-var _ = mcpNoteDocSnapshot{}
 
 var mcpToolDefs = []oarmcp.ToolDef{
 	{

@@ -31,7 +31,13 @@ type persistedRuntimeProbe struct {
 	CredentialGen   uint64                 `json:"-"`
 }
 
-// BumpCredentialGen advances the in-process credential generation and clears cached
+type cachedRuntimeProbe struct {
+	info          protocol.RuntimeInfo
+	binPath       string
+	credentialGen uint64
+}
+
+// BumpCredentialGen advances the in-process credential generation and clears all cached
 // probe/model entries so any provider/API-key change takes effect immediately.
 func (b *Bridge) BumpCredentialGen() uint64 {
 	if b == nil {
@@ -39,10 +45,63 @@ func (b *Bridge) BumpCredentialGen() uint64 {
 	}
 	next := b.credentialGen.Add(1)
 	b.probeMu.Lock()
+	clear(b.liveProbes)
 	clear(b.diskProbeCache)
 	clear(b.modelsCache)
 	b.probeMu.Unlock()
 	return next
+}
+
+// SetCachedProbe records an in-memory probe snapshot in Bridge's single probe cache.
+func (b *Bridge) SetCachedProbe(id string, info protocol.RuntimeInfo) {
+	if b == nil {
+		return
+	}
+	norm := b.NormalizeRuntimeID(id)
+	b.probeMu.Lock()
+	if b.liveProbes == nil {
+		b.liveProbes = make(map[string]cachedRuntimeProbe)
+	}
+	b.liveProbes[norm] = cachedRuntimeProbe{
+		info:          info,
+		binPath:       strings.TrimSpace(info.Settings.BinPath),
+		credentialGen: b.credentialGen.Load(),
+	}
+	b.probeMu.Unlock()
+}
+
+// InvalidateRuntimeProbe evicts a single runtime from both in-memory and disk probe caches.
+func (b *Bridge) InvalidateRuntimeProbe(id string) {
+	if b == nil {
+		return
+	}
+	norm := b.NormalizeRuntimeID(id)
+	b.probeMu.Lock()
+	delete(b.liveProbes, norm)
+	delete(b.diskProbeCache, norm)
+	delete(b.modelsCache, norm)
+	b.probeMu.Unlock()
+}
+
+// CachedRuntimeInfo returns the latest cached RuntimeInfo for id from Bridge's unified probe cache.
+func (b *Bridge) CachedRuntimeInfo(id string, settings protocol.RuntimeSettings) (protocol.RuntimeInfo, bool) {
+	if b == nil {
+		return protocol.RuntimeInfo{}, false
+	}
+	norm := b.NormalizeRuntimeID(id)
+	curGen := b.credentialGen.Load()
+	wantBin := strings.TrimSpace(settings.BinPath)
+
+	b.probeMu.RLock()
+	live, hasLive := b.liveProbes[norm]
+	b.probeMu.RUnlock()
+	if hasLive && live.credentialGen == curGen && (wantBin == "" || live.binPath == "" || live.binPath == wantBin) {
+		info := live.info
+		info.Settings = settings
+		info.Stop = MoneyStop(&info, b.locale)
+		return info, true
+	}
+	return b.tryCachedRuntimeProbe(norm, settings)
 }
 
 func runtimeProbeAuxFingerprint(norm string) string {
@@ -161,6 +220,7 @@ func (b *Bridge) tryCachedRuntimeProbe(norm string, settings protocol.RuntimeSet
 	curGen := b.credentialGen.Load()
 	if entry.CredentialGen != curGen || !isPersistedProbeFresh(norm, entry, strings.TrimSpace(settings.BinPath), now) {
 		b.probeMu.Lock()
+		delete(b.liveProbes, norm)
 		delete(b.diskProbeCache, norm)
 		delete(b.modelsCache, norm)
 		b.probeMu.Unlock()

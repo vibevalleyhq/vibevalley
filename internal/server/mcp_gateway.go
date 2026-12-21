@@ -208,41 +208,13 @@ func buildMcpToolPolicies() map[string]mcpToolPolicy {
 		"channel_send":          fromEndpoint("channel", protocol.OpChannelMessageSend.ID()),
 		"agent_list":            fromEndpoint("agent", protocol.OpAgentList.ID()),
 		"session_list":          fromEndpoint("agent", protocol.OpSessionList.ID()),
-		"cron_list": {
-			namespace: "cron",
-			op:        protocol.OpCronList.Op(),
-			can:       []protocol.Caller{protocol.CallerUser, protocol.CallerRemote, protocol.CallerOrchestrator, protocol.CallerSession},
-		},
-		"cron_create": {
-			namespace: "cron",
-			op:        protocol.OpCronCreate.Op(),
-			can:       []protocol.Caller{protocol.CallerUser, protocol.CallerRemote, protocol.CallerOrchestrator, protocol.CallerSession},
-		},
-		"cron_update": {
-			namespace: "cron",
-			op:        protocol.OpCronUpdate.Op(),
-			can:       []protocol.Caller{protocol.CallerUser, protocol.CallerRemote, protocol.CallerOrchestrator, protocol.CallerSession},
-		},
-		"cron_delete": {
-			namespace: "cron",
-			op:        protocol.OpCronDelete.Op(),
-			can:       []protocol.Caller{protocol.CallerUser, protocol.CallerRemote, protocol.CallerOrchestrator, protocol.CallerSession},
-		},
-		"memory_list": {
-			namespace: "memory",
-			op:        protocol.OpMemoryList.Op(),
-			can:       []protocol.Caller{protocol.CallerUser, protocol.CallerRemote, protocol.CallerOrchestrator, protocol.CallerSession},
-		},
-		"memory_save": {
-			namespace: "memory",
-			op:        protocol.OpMemoryCreate.Op(),
-			can:       []protocol.Caller{protocol.CallerUser, protocol.CallerRemote, protocol.CallerOrchestrator, protocol.CallerSession},
-		},
-		"memory_delete": {
-			namespace: "memory",
-			op:        protocol.OpMemoryDelete.Op(),
-			can:       []protocol.Caller{protocol.CallerUser, protocol.CallerRemote, protocol.CallerOrchestrator, protocol.CallerSession},
-		},
+		"cron_list":             fromEndpoint("cron", protocol.OpCronList.ID()),
+		"cron_create":           fromEndpoint("cron", protocol.OpCronCreate.ID()),
+		"cron_update":           fromEndpoint("cron", protocol.OpCronUpdate.ID()),
+		"cron_delete":           fromEndpoint("cron", protocol.OpCronDelete.ID()),
+		"memory_list":           fromEndpoint("memory", protocol.OpMemorySearch.ID()),
+		"memory_save":           fromEndpoint("memory", protocol.OpMemoryCreate.ID()),
+		"memory_delete":         fromEndpoint("memory", protocol.OpMemoryDelete.ID()),
 		"resource_read": {
 			namespace: "resource",
 			op:        "mcp.resource.read",

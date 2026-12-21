@@ -246,6 +246,22 @@ func (s *MachineService) List() []protocol.MachineInfo {
 	return append(out, remotes...)
 }
 
+// ProtocolMachines returns "local" first followed by all registered remote/sandbox machines
+// in wire protocol.Machine format sorted by ID.
+func (s *MachineService) ProtocolMachines() []protocol.Machine {
+	s.remotesMu.RLock()
+	remotes := make([]protocol.Machine, 0, len(s.remotes))
+	for _, m := range s.remotes {
+		remotes = append(remotes, m.ProtocolMachine())
+	}
+	s.remotesMu.RUnlock()
+
+	sort.Slice(remotes, func(i, j int) bool { return remotes[i].Id < remotes[j].Id })
+	out := make([]protocol.Machine, 0, 1+len(remotes))
+	out = append(out, s.localProtocolMachine())
+	return append(out, remotes...)
+}
+
 // ResolveMachine resolves machineID (defaulting to LocalMachineID when empty).
 func (s *MachineService) ResolveMachine(machineID string) RuntimeMachine {
 	id := strings.TrimSpace(machineID)

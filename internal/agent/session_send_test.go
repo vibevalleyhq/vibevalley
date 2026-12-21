@@ -10,8 +10,9 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
-type busyRuntime struct{ LiveRuntimePort }
+type busyRuntime struct{ RuntimePort }
 
+func (busyRuntime) IsFake() bool            { return false }
 func (busyRuntime) HasActiveTurn(string) bool { return true }
 
 func TestSessionSendPersistsKeyBeforeRetry(t *testing.T) {
@@ -28,7 +29,9 @@ func TestSessionSendPersistsKeyBeforeRetry(t *testing.T) {
 	}
 	id, other := open(), open()
 	var replies atomic.Int64
-	svc.fakeRuntime.(*testFakeRuntime).onPrompt = func(string) string { replies.Add(1); return "done" }
+	svc.mu.Lock()
+	svc.runtime = NewFakeRuntimePort(func(string) string { replies.Add(1); return "done" }, "0.9.0-test", nil)
+	svc.mu.Unlock()
 	key := "send-once"
 	req := protocol.SessionSendInput{Id: id, Text: "hello", SendKey: &key}
 	var wg sync.WaitGroup
@@ -63,7 +66,7 @@ func TestSessionSendPersistsKeyBeforeRetry(t *testing.T) {
 	}
 	// A new service has no in-memory knowledge of the previous call. A replay
 	// must succeed before applying the refusal for a different live turn.
-	restarted := &Service{sessionRepo: db.Session, liveRuntime: busyRuntime{}}
+	restarted := &Service{sessionRepo: db.Session, runtime: busyRuntime{}}
 	again := req
 	again.Text = "changed text"
 	if err := restarted.SessionSend(ctx, again); err != nil {

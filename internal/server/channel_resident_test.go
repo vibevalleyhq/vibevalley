@@ -449,7 +449,7 @@ func TestChannelBotSlashCommandsAndPermissionMode(t *testing.T) {
 }
 
 type stubChannelLiveRuntime struct {
-	agent.LiveRuntimePort
+	agent.RuntimePort
 	mu              sync.Mutex
 	turnStarted     chan struct{}
 	releaseTurn     chan struct{}
@@ -460,8 +460,16 @@ type stubChannelLiveRuntime struct {
 	emitPermOnStart bool
 }
 
+func (s *stubChannelLiveRuntime) IsFake() bool                        { return false }
 func (s *stubChannelLiveRuntime) NormalizeRuntimeID(id string) string { return id }
-func (s *stubChannelLiveRuntime) HasActiveTurn(_ string) bool         { return false }
+func (s *stubChannelLiveRuntime) CachedRuntimeInfo(_ string, _ protocol.RuntimeSettings) (protocol.RuntimeInfo, bool) {
+	return protocol.RuntimeInfo{}, false
+}
+func (s *stubChannelLiveRuntime) ProtocolMachines() []protocol.Machine { return nil }
+func (s *stubChannelLiveRuntime) CrewSnapshot(_ string) *protocol.SessionCrewSnapshot {
+	return nil
+}
+func (s *stubChannelLiveRuntime) HasActiveTurn(_ string) bool { return false }
 func (s *stubChannelLiveRuntime) ProbeAllRuntimes(_ context.Context, _ map[string]protocol.RuntimeSettings) map[string]protocol.RuntimeInfo {
 	return nil
 }
@@ -550,7 +558,7 @@ func TestChannelBotMidTurnSteerAndRemoteApproval(t *testing.T) {
 	cfg := ConfigForTest(dir)
 	cfg.FakeMode = false
 	app, err := CreateAppWithOverrides(context.Background(), cfg, TestOverrides{
-		LiveRuntime:  stub,
+		Runtime:      stub,
 		SkipHomeLock: true,
 	})
 	if err != nil {

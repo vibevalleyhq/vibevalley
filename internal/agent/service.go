@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"io/fs"
-	"maps"
 	"os"
 	"path/filepath"
 	"sort"
@@ -20,20 +19,6 @@ import (
 	"vibevalley.dev/vibevalley/internal/store"
 	"vibevalley.dev/vibevalley/pkg/core"
 )
-
-// FakeRuntimePort provides scripted deterministic replies for offline tests and FakeMode.
-type FakeRuntimePort interface {
-	NextReply() string
-	NextReplyForPrompt(prompt string) string
-}
-
-type runtimePresetsAsset struct {
-	DefaultSettings protocol.RuntimeSettings           `json:"defaultSettings"`
-	FallbackPreset  protocol.RuntimePreset             `json:"fallbackPreset"`
-	RuntimePresets  []protocol.RuntimePreset           `json:"runtimePresets"`
-	RuntimeSupport  map[string]protocol.RuntimeSupport `json:"runtimeSupport"`
-	RuntimeIDs      []string                           `json:"runtimeIds"`
-}
 
 type templateAgentJSON struct {
 	ID          string                     `json:"id"`
@@ -52,11 +37,6 @@ type templateAgentJSON struct {
 	Skills      []string                   `json:"skills"`
 }
 
-type persistedMcpHostState struct {
-	Installed map[protocol.McpHostId]bool                      `json:"installed"`
-	Servers   map[protocol.McpHostId][]protocol.McpServerEntry `json:"servers"`
-}
-
 // Deps declares the explicit, immutable dependencies of the Agent service.
 type Deps struct {
 	SessionRepo        *store.SessionRepo
@@ -71,9 +51,7 @@ type Deps struct {
 	BumpDomain         func(...protocol.DomainStampKind)
 	MarkDirty          func(protocol.SliceMask)
 	NotifySessionEvent func(sessionID string)
-	FakeRuntime        FakeRuntimePort
-	LiveRuntime        LiveRuntimePort
-	RemoteMachines     func() []protocol.Machine
+	Runtime            RuntimePort
 	MCPURL             func() string
 	SyncSlices         func(context.Context, protocol.SliceMask)
 }
@@ -95,27 +73,28 @@ type Service struct {
 	markDirtyFn       func(protocol.SliceMask)
 	notifySessionEvFn func(sessionID string)
 	syncSlices        func(context.Context, protocol.SliceMask)
-	fakeRuntime       FakeRuntimePort
-	liveRuntime       LiveRuntimePort
+	runtime           RuntimePort
 	mcpURL            func() string
 	startedAt         int64
 
-	presets         runtimePresetsAsset
 	runtimeSettings map[string]protocol.RuntimeSettings
-	probeCache      map[string]protocol.RuntimeInfo
 	probedAll       bool
 	probingAll      bool
-	mcpState        persistedMcpHostState
 	addedTemplates  map[string]protocol.AgentTemplate
-	remoteMachines  func() []protocol.Machine
 	liveStreams     liveStreamRegistry
+}
+
+func (a *Service) runtimePort() RuntimePort {
+	a.mu.Lock()
+	rt := a.runtime
+	a.mu.Unlock()
+	return rt
 }
 
 func (a *Service) triggerRuntimeProbe() {
 	a.mu.Lock()
-	live := a.liveRuntime
-	fake := a.fakeRuntime
-	startProbe := live != nil && fake == nil && !a.probedAll && !a.probingAll
+	rt := a.runtime
+	startProbe := rt != nil && !rt.IsFake() && !a.probedAll && !a.probingAll
 	var settingsCopy map[string]protocol.RuntimeSettings
 	if startProbe {
 		a.probingAll = true
@@ -135,9 +114,8 @@ func (a *Service) triggerRuntimeProbe() {
 	a.tasks.Go("runtime-probe-all", func(bgCtx context.Context) {
 		probeCtx, cancel := context.WithTimeout(bgCtx, 35*time.Second)
 		defer cancel()
-		probed := live.ProbeAllRuntimes(probeCtx, settingsCopy)
+		_ = rt.ProbeAllRuntimes(probeCtx, settingsCopy)
 		a.mu.Lock()
-		maps.Copy(a.probeCache, probed)
 		a.probedAll = true
 		a.probingAll = false
 		a.mu.Unlock()
@@ -150,13 +128,15 @@ func (a *Service) triggerRuntimeProbe() {
 // provider or setting key change, then refreshes balance/models asynchronously.
 func (a *Service) RefreshVivianStatus(hasKey bool) {
 	a.mu.Lock()
-	live := a.liveRuntime
-	fake := a.fakeRuntime
-	settings := a.presets.DefaultSettings
-	if saved, ok := a.runtimeSettings["vivian"]; ok {
-		settings = saved
+	rt := a.runtime
+	settings := a.runtimeSettingsForLocked("vivian")
+	a.mu.Unlock()
+
+	if rt != nil {
+		rt.BumpCredentialGen()
 	}
-	info := a.runtimeInfoLocked("vivian")
+
+	info := a.runtimeInfoFor("vivian", settings, rt)
 	if hasKey {
 		ver := a.version
 		info.Installation = protocol.NewInstallationAvailable(protocol.InstallationAvailable{
@@ -174,14 +154,11 @@ func (a *Service) RefreshVivianStatus(hasKey bool) {
 		info.Usage = nil
 	}
 	info.CheckedAt = a.nowMS()
-	a.probeCache["vivian"] = info
-	a.mu.Unlock()
-
-	if bumper, ok := live.(interface{ BumpCredentialGen() uint64 }); ok {
-		bumper.BumpCredentialGen()
+	if rt != nil {
+		rt.SetCachedProbe("vivian", info)
 	}
 
-	if live == nil || fake != nil || a.tasks == nil {
+	if rt == nil || rt.IsFake() || a.tasks == nil {
 		a.bumpDomain(protocol.StampRuntimes)
 		a.notifySlices(context.Background(), protocol.SliceMaskSessions)
 		return
@@ -190,11 +167,7 @@ func (a *Service) RefreshVivianStatus(hasKey bool) {
 	a.tasks.Go("runtime-refresh-vivian", func(bgCtx context.Context) {
 		probeCtx, cancel := context.WithTimeout(bgCtx, 35*time.Second)
 		defer cancel()
-		if probed, ok := live.ProbeRuntime(probeCtx, "vivian", settings, true); ok {
-			a.mu.Lock()
-			a.probeCache["vivian"] = probed
-			a.mu.Unlock()
-		}
+		_, _ = rt.ProbeRuntime(probeCtx, "vivian", settings, true)
 		a.bumpDomain(protocol.StampRuntimes)
 		a.notifySlices(bgCtx, protocol.SliceMaskSessions)
 	})
@@ -220,25 +193,16 @@ func Open(ctx context.Context, deps Deps) *Service {
 		markDirtyFn:       deps.MarkDirty,
 		notifySessionEvFn: deps.NotifySessionEvent,
 		syncSlices:        deps.SyncSlices,
-		fakeRuntime:       deps.FakeRuntime,
-		liveRuntime:       deps.LiveRuntime,
-		remoteMachines:    deps.RemoteMachines,
+		runtime:           deps.Runtime,
 		mcpURL:            deps.MCPURL,
 		startedAt:         clk.Now().UnixMilli(),
 		runtimeSettings:   make(map[string]protocol.RuntimeSettings),
-		probeCache:        make(map[string]protocol.RuntimeInfo),
-		mcpState: persistedMcpHostState{
-			Installed: make(map[protocol.McpHostId]bool),
-			Servers:   make(map[protocol.McpHostId][]protocol.McpServerEntry),
-		},
-		addedTemplates: make(map[string]protocol.AgentTemplate),
+		addedTemplates:    make(map[string]protocol.AgentTemplate),
 	}
-	svc.loadPresets()
 	svc.loadRuntimeSettings()
-	svc.loadMcpState()
 	svc.loadAddedTemplates()
 	svc.reconcileSessionsOnBoot(ctx)
-	if svc.liveRuntime != nil {
+	if svc.runtime != nil {
 		svc.bindCrewHooks()
 		svc.triggerRuntimeProbe()
 	}
@@ -267,26 +231,9 @@ func (a *Service) markDirty(mask protocol.SliceMask) {
 	}
 }
 
-func (a *Service) loadPresets() {
-	if p, err := assets.ReadServerJSON[runtimePresetsAsset]("agent/presets.json"); err == nil {
-		a.presets = p
-		return
-	}
-	a.presets = runtimePresetsAsset{
-		DefaultSettings: protocol.RuntimeSettings{Enabled: true, Env: map[string]string{}},
-		RuntimeSupport:  map[string]protocol.RuntimeSupport{},
-		RuntimeIDs:      []string{"claude", "codex", "vivian"},
-	}
-}
-
-func (a *Service) agentsDir() string    { return filepath.Join(a.home, "agents") }
 func (a *Service) skillsDir() string    { return filepath.Join(a.home, "skills") }
 func (a *Service) templatesDir() string { return filepath.Join(a.home, "templates") }
 func (a *Service) evalsDir() string     { return filepath.Join(a.home, "evals") }
-func (a *Service) runtimeSettingsPath() string {
-	return filepath.Join(a.home, "runtime-settings.json")
-}
-func (a *Service) mcpStatePath() string { return filepath.Join(a.home, "mcp-hosts.json") }
 
 func (a *Service) loadRuntimeSettings() {
 	if a.kvRepo == nil {
@@ -311,37 +258,6 @@ func (a *Service) saveRuntimeSettingsLocked(snapshot map[string]protocol.Runtime
 		return err
 	}
 	return a.kvRepo.Put(context.Background(), "agent", "runtime-settings", string(b), a.nowMS())
-}
-
-func (a *Service) loadMcpState() {
-	if a.kvRepo == nil {
-		return
-	}
-	raw, ok, err := a.kvRepo.Get(context.Background(), "agent", "mcp-hosts")
-	if err != nil || !ok {
-		return
-	}
-	var st persistedMcpHostState
-	if json.Unmarshal([]byte(raw), &st) == nil {
-		if st.Installed == nil {
-			st.Installed = make(map[protocol.McpHostId]bool)
-		}
-		if st.Servers == nil {
-			st.Servers = make(map[protocol.McpHostId][]protocol.McpServerEntry)
-		}
-		a.mcpState = st
-	}
-}
-
-func (a *Service) saveMcpStateLocked() error {
-	if a.kvRepo == nil {
-		return nil
-	}
-	b, err := json.Marshal(a.mcpState)
-	if err != nil {
-		return err
-	}
-	return a.kvRepo.Put(context.Background(), "agent", "mcp-hosts", string(b), a.nowMS())
 }
 
 func (a *Service) loadAddedTemplates() {

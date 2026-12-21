@@ -395,17 +395,7 @@ func (l *mossLiveLine) runDelegatedAction(ctx context.Context, created media.Del
 	d := l.port.deps
 	delID := created.DelegationID
 
-	// Offline FakeRuntime path for deterministic tests.
-	if d.FakeRuntime != nil {
-		reply := strings.TrimSpace(d.FakeRuntime.NextReplyForPrompt(created.Objective))
-		if ctx.Err() != nil {
-			return
-		}
-		l.sendDelegationAppend(media.OutboundCommentaryAppend, delID, reply, media.AppendStatusCompleted)
-		return
-	}
-
-	if d.RuntimeBridge == nil {
+	if d.Runtime == nil {
 		l.sendDelegationAppend(media.OutboundCommentaryAppend, delID, "动作执行引擎未就绪，无法执行该后台任务。", media.AppendStatusFailed)
 		return
 	}
@@ -487,7 +477,7 @@ func (l *mossLiveLine) runDelegatedAction(ctx context.Context, created media.Del
 		PermissionMode:     protocol.SessionPermissionModeBypass,
 		AppendSystemPrompt: &sysPrompt,
 	}
-	err := d.RuntimeBridge.SendTurn(ctx, agent.LiveTurnRequest{
+	err := d.Runtime.SendTurn(ctx, agent.LiveTurnRequest{
 		Open:   openReq,
 		RunID:  kitcore.PrefixedID("vrun"),
 		Prompt: promptBuilder.String(),

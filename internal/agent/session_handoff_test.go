@@ -13,13 +13,15 @@ import (
 )
 
 type handoffTestRuntime struct {
-	LiveRuntimePort
+	RuntimePort
 
 	mu      sync.Mutex
 	active  bool
 	evicted []string
 	turns   []LiveTurnRequest
 }
+
+func (r *handoffTestRuntime) IsFake() bool { return false }
 
 func (r *handoffTestRuntime) HasActiveTurn(string) bool {
 	r.mu.Lock()
@@ -152,8 +154,7 @@ func TestSessionSwitchRuntimeMidConversationClearsResumeResolvesGatesAndSeedsHan
 
 	rt := &handoffTestRuntime{}
 	svc.mu.Lock()
-	svc.liveRuntime = rt
-	svc.fakeRuntime = nil
+	svc.runtime = rt
 	svc.mu.Unlock()
 
 	claudeModel := "claude-sonnet-4-5"

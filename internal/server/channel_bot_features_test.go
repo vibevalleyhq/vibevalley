@@ -47,7 +47,7 @@ func TestChannelBotAttachmentForwarding(t *testing.T) {
 
 	cfg := ConfigForTest(dir)
 	cfg.FakeMode = false
-	app, err := CreateAppWithOverrides(context.Background(), cfg, TestOverrides{LiveRuntime: stubLive})
+	app, err := CreateAppWithOverrides(context.Background(), cfg, TestOverrides{Runtime: stubLive})
 	if err != nil {
 		t.Fatalf("CreateAppWithOverrides: %v", err)
 	}
@@ -132,7 +132,7 @@ func TestChannelBotIndependentThreadSessions(t *testing.T) {
 	cfg := ConfigForTest(dir)
 	cfg.FakeMode = false
 	app, err := CreateAppWithOverrides(context.Background(), cfg, TestOverrides{
-		LiveRuntime: stubLive,
+		Runtime: stubLive,
 	})
 	if err != nil {
 		t.Fatalf("CreateAppWithOverrides: %v", err)

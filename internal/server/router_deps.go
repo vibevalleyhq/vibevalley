@@ -6,7 +6,6 @@ import (
 
 type routerDeps struct {
 	*serverServices
-	coord     *domainCoordinator
 	store     *serverEnv
 	meta      *gateway.GatewayMeta
 	debug     *DebugService

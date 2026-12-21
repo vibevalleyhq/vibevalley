@@ -81,6 +81,7 @@ func openTestAgentService(t *testing.T) (*Service, *store.Store, kitcore.Clock, 
 	t.Cleanup(func() { tasks.Shutdown(time.Second) })
 	stateFeed := &testDirtyFeed{}
 
+	fakeRT := newTestFakeRuntime("deterministic assistant reply 1", "deterministic assistant reply 2")
 	svc := Open(ctx, Deps{
 		SessionRepo: sqlSvc.Session,
 		MemoryRepo:  sqlSvc.Memory,
@@ -92,7 +93,7 @@ func openTestAgentService(t *testing.T) (*Service, *store.Store, kitcore.Clock, 
 		Version:     "0.9.0-test",
 		Tasks:       tasks,
 		MarkDirty:   stateFeed.MarkDirty,
-		FakeRuntime: newTestFakeRuntime("deterministic assistant reply 1", "deterministic assistant reply 2"),
+		Runtime:     NewFakeRuntimePort(fakeRT.NextReplyForPrompt, "0.9.0-test", nil),
 	})
 	return svc, sqlSvc, clk, stateFeed, home
 }
@@ -321,7 +322,7 @@ func TestSessionTitleDerivationAndBootReconciliation(t *testing.T) {
 		Home:        home,
 		Version:     "0.9.0-test",
 		MarkDirty:   stateFeed.MarkDirty,
-		FakeRuntime: svc.fakeRuntime,
+		Runtime:     svc.runtime,
 	})
 	got3, apiErr := reopened.SessionGet(ctx, ws3.Id)
 	if apiErr != nil {

@@ -217,11 +217,25 @@ func TestMcpGateway_CallerRBACUnwrapped(t *testing.T) {
 		t.Fatalf("expected -32601 rejecting raw tool call, got %s", directReject.Body)
 	}
 
-	// 4. Wrapped vv_call_tool targeting issue/issue_delete is ALSO denied on unwrapped real identity.
-	wrappedDeny := mcp.HandleHTTP(ctx, sessionHeaders, "", `{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"vv_call_tool","arguments":{"namespace":"issue","tool":"issue_delete","args":{"id":"ISS-1"}}}}`)
-	wrappedText, isErr := decodeToolCallReply(t, wrappedDeny.Body)
-	if !isErr || !strings.Contains(wrappedText, "forbidden") {
-		t.Fatalf("expected wrapped vv_call_tool issue_delete forbidden for CallerSession, got isErr=%v text=%s", isErr, wrappedText)
+	// 4. Wrapped vv_call_tool targeting issue/issue_delete, cron/cron_delete, and memory/memory_delete
+	// are ALL denied for CallerSession strictly per protocol.Endpoints (zero split-brain overrides).
+	for _, tc := range []struct {
+		id   int
+		ns   string
+		tool string
+		args string
+	}{
+		{4, "issue", "issue_delete", `{"id":"ISS-1"}`},
+		{41, "cron", "cron_delete", `{"id":"cron-1"}`},
+		{42, "cron", "cron_update", `{"id":"cron-1"}`},
+		{43, "memory", "memory_delete", `{"memory":"mem-1"}`},
+	} {
+		body := `{"jsonrpc":"2.0","id":` + string(rune('0'+tc.id%10)) + `,"method":"tools/call","params":{"name":"vv_call_tool","arguments":{"namespace":"` + tc.ns + `","tool":"` + tc.tool + `","args":` + tc.args + `}}}`
+		wrappedDeny := mcp.HandleHTTP(ctx, sessionHeaders, "", body)
+		wrappedText, isErr := decodeToolCallReply(t, wrappedDeny.Body)
+		if !isErr || !strings.Contains(wrappedText, "forbidden") {
+			t.Fatalf("expected wrapped vv_call_tool %s/%s forbidden for CallerSession, got isErr=%v text=%s", tc.ns, tc.tool, isErr, wrappedText)
+		}
 	}
 
 	// 5. Allowed CallerSession tool (channel/channel_send) succeeds after 2-step inspection.

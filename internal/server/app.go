@@ -40,7 +40,7 @@ type TestOverrides struct {
 	Clock            core.Clock
 	VoicePort        media.VoiceCallPort
 	FakeRuntime      *servertest.FakeRuntime
-	LiveRuntime      agent.LiveRuntimePort
+	Runtime          agent.RuntimePort
 	ConnectorOptions *connector.ConnectorOptions
 	Browser          *browser.Engine
 	Computer         *computer.Engine
@@ -313,7 +313,7 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 		SyncSlices: store.SyncSlices,
 	})
 	svcs := &serverServices{}
-	coord := newDomainCoordinator(svcs)
+	orch := newOrchestration(store, svcs)
 	issueSvc := openIssueService(ctx, issueDeps{
 		IssueRepo:         sqlSvc.Issue,
 		LinkRepo:          sqlSvc.Link,
@@ -322,8 +322,8 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 		Clock:             clock,
 		WorkRoot:          cfg.WorkRoot,
 		ListRepos:         repoSvc.List,
-		OnDone:            coord.OnIssueDone,
-		SyncBodyNote:      coord.SyncIssueBodyNote,
+		OnDone:            orch.OnIssueDone,
+		SyncBodyNote:      orch.SyncIssueBodyNote,
 		NextSeq:           store.NextSeq,
 		SyncSlices:        store.SyncSlices,
 	})
@@ -397,9 +397,9 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 				DisplayName: act.DisplayName,
 			}
 		},
-		IssueBodyNoteID:   coord.IssueBodyNoteID,
-		CreateWrapUpIssue: coord.CreateWrapUpIssue,
-		SetIssueBodyNote:  coord.SetIssueBodyNote,
+		IssueBodyNoteID:   orch.IssueBodyNoteID,
+		CreateWrapUpIssue: orch.CreateWrapUpIssue,
+		SetIssueBodyNote:  orch.SetIssueBodyNote,
 	})
 	svcs.note = noteSvc
 	svcs.channel = channelSvc
@@ -422,7 +422,7 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 		BumpDomain:          stateFeed.BumpDomain,
 		SceneAccount:        providerSvc.SceneAccount,
 		ProviderAccount:     providerSvc.ProviderAccount,
-		ResolveChannelAgent: coord.ResolveChannelAgent,
+		ResolveChannelAgent: orch.ResolveChannelAgent,
 		HTTPFetcher:         mediaHTTP,
 		DownloadFetcher:     mediaDownload,
 	})
@@ -535,17 +535,16 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 		return nil, &StartError{Kind: StartErrorKindBoot, Message: err.Error(), Cause: err}
 	}
 
-	fakeRT := overrides.FakeRuntime
-	if fakeRT == nil && cfg.FakeMode {
-		fakeRT = servertest.NewFakeRuntime()
-	}
-	var liveRT agent.LiveRuntimePort = rtBridge
-	if overrides.LiveRuntime != nil {
-		liveRT = overrides.LiveRuntime
-	}
-	var fakeRTPort agent.FakeRuntimePort
-	if fakeRT != nil {
-		fakeRTPort = fakeRT
+	var runtimePort agent.RuntimePort
+	switch {
+	case overrides.Runtime != nil:
+		runtimePort = overrides.Runtime
+	case overrides.FakeRuntime != nil:
+		runtimePort = agent.NewFakeRuntimePort(overrides.FakeRuntime.NextReplyForPrompt, cfg.Version, rtBridge)
+	case cfg.FakeMode:
+		runtimePort = agent.NewFakeRuntimePort(servertest.NewFakeRuntime().NextReplyForPrompt, cfg.Version, rtBridge)
+	default:
+		runtimePort = rtBridge
 	}
 	agentSvc := agent.Open(ctx, agent.Deps{
 		SessionRepo:        sqlSvc.Session,
@@ -560,9 +559,7 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 		BumpDomain:         stateFeed.BumpDomain,
 		MarkDirty:          stateFeed.MarkDirty,
 		NotifySessionEvent: stateFeed.NotifySessionEvent,
-		FakeRuntime:        fakeRTPort,
-		LiveRuntime:        liveRT,
-		RemoteMachines:     remoteMachinesProvider(rtBridge),
+		Runtime:            runtimePort,
 		MCPURL: func() string {
 			if ep := mcpEP.Load(); ep != nil {
 				return ep.url
@@ -602,7 +599,7 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 
 	projector := newProjector(store, svcs)
 	stateFeed.BindFlusher(projector.Flush)
-	orch := StartOrchestration(store, svcs, projector, cfg.TickCrons)
+	orch.Start(projector, cfg.TickCrons)
 	if overrides.VoicePort == nil && !cfg.FakeMode {
 		if _, hostErr := media.InstalledAudioHost(); hostErr != nil {
 			media.InstallAudioHost(media.NewEngineAudioHost(nil))
@@ -615,8 +612,7 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 			Voice:           voiceSvc,
 			Issue:           issueSvc,
 			Agent:           agentSvc,
-			RuntimeBridge:   rtBridge,
-			FakeRuntime:     fakeRT,
+			Runtime:         runtimePort,
 			Browser:         browserEng,
 			Computer:        computerEng,
 			ComputerTracker: computerTracker,
@@ -663,7 +659,6 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 
 	router := newRouter(routerDeps{
 		serverServices: svcs,
-		coord:          coord,
 		store:          store,
 		meta:           meta,
 		debug:          debugSvc,

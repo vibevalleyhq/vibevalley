@@ -52,26 +52,15 @@ func TestOpenBridgeSchemaScriptedTurnProbeAndRecall(t *testing.T) {
 		t.Fatalf("VerifySchema after OpenBridge: %v", err)
 	}
 
-	// ProbeRuntimes must return registered runtimes including scripted & vibevalley.
-	probed := bridge.ProbeRuntimes(ctx)
-	if len(probed) == 0 {
-		t.Fatal("expected non-empty ProbeRuntimes output")
+	// ProbeAllRuntimes must return registered non-fake runtimes including vivian,
+	// and ProbeRuntime must return scripted runtime availability.
+	probed := bridge.ProbeAllRuntimes(ctx, nil)
+	if _, foundVivian := probed[agent.ID]; !foundVivian {
+		t.Fatalf("expected %s in ProbeAllRuntimes, got %+v", agent.ID, probed)
 	}
-	foundScripted := false
-	foundVivian := false
-	for _, info := range probed {
-		switch info.Id {
-		case "scripted":
-			foundScripted = true
-			if info.Installation.Status != protocol.InstallationStatusAvailable {
-				t.Fatalf("expected scripted runtime available, got %+v", info.Installation)
-			}
-		case agent.ID:
-			foundVivian = true
-		}
-	}
-	if !foundScripted || !foundVivian {
-		t.Fatalf("expected scripted=%v and %s=%v in ProbeRuntimes", foundScripted, agent.ID, foundVivian)
+	scriptedInfo, foundScripted := bridge.ProbeRuntime(ctx, "scripted", protocol.RuntimeSettings{}, false)
+	if !foundScripted || scriptedInfo.Installation.Status != protocol.InstallationStatusAvailable {
+		t.Fatalf("expected scripted runtime available via ProbeRuntime, got found=%v info=%+v", foundScripted, scriptedInfo.Installation)
 	}
 
 	// Execute a scripted turn and verify it returns output and persists an entry in durable_entry.

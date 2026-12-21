@@ -62,7 +62,7 @@ type Options struct {
 	ChatRouting *agent.ChatRouting
 	// SearchResolver optionally overrides Vivian's web search settings resolver (settings > env).
 	SearchResolver tools.SearchResolver
-	// Locale controls localized preset/support text in ProbeRuntimes (default "zh").
+	// Locale controls localized preset/support text in ProbeAllRuntimes (default "zh").
 	Locale string
 	// AttachmentReader optionally serves MachineAttachmentFetch requests over Machine WS.
 	AttachmentReader func(ctx context.Context, id string) (mime string, data []byte, apiErr *protocol.ApiError)
@@ -89,9 +89,6 @@ type bridgeMachineHost struct {
 	tasks      *kitcore.TaskGroup
 	attachRead func(ctx context.Context, id string) (string, []byte, *protocol.ApiError)
 	onChange   func(m protocol.Machine, removed bool)
-
-	mu   sync.Mutex
-	live map[string]protocol.Machine
 }
 
 func (h *bridgeMachineHost) Now() int64                     { return h.clock.Now().UnixMilli() }
@@ -99,9 +96,6 @@ func (h *bridgeMachineHost) Tasks() *kitcore.TaskGroup      { return h.tasks }
 func (h *bridgeMachineHost) MarkDirty(_ protocol.SliceMask) {}
 
 func (h *bridgeMachineHost) UpsertLiveMachine(m protocol.Machine) bool {
-	h.mu.Lock()
-	h.live[m.Id] = m
-	h.mu.Unlock()
 	if h.onChange != nil {
 		h.onChange(m, false)
 	}
@@ -109,14 +103,10 @@ func (h *bridgeMachineHost) UpsertLiveMachine(m protocol.Machine) bool {
 }
 
 func (h *bridgeMachineHost) RemoveLiveMachine(id string) bool {
-	h.mu.Lock()
-	prev, ok := h.live[id]
-	delete(h.live, id)
-	h.mu.Unlock()
-	if ok && h.onChange != nil {
-		h.onChange(prev, true)
+	if h.onChange != nil {
+		h.onChange(protocol.Machine{Id: id}, true)
 	}
-	return ok
+	return true
 }
 
 func (h *bridgeMachineHost) ReadAttachmentBytes(ctx context.Context, id string) (string, []byte, *protocol.ApiError) {
@@ -162,6 +152,7 @@ type Bridge struct {
 	loginFlows       map[string]*runtimeLoginFlow
 	registryMu       sync.RWMutex
 	probeMu          sync.RWMutex
+	liveProbes       map[string]cachedRuntimeProbe
 	modelsCache      map[string][]protocol.ModelEntry
 	diskProbeCache   map[string]persistedRuntimeProbe
 	credentialGen    atomic.Uint64
@@ -277,7 +268,6 @@ func OpenBridge(ctx context.Context, opts Options) (*Bridge, error) {
 		tasks:      tasks,
 		attachRead: opts.AttachmentReader,
 		onChange:   opts.OnMachineChange,
-		live:       make(map[string]protocol.Machine),
 	}
 	machines := OpenMachineService(host, registryProvider{reg: reg}, serverVersion)
 
@@ -301,6 +291,7 @@ func OpenBridge(ctx context.Context, opts Options) (*Bridge, error) {
 		homeDir:           strings.TrimSpace(opts.Home),
 		liveSessions:      make(map[string]*managedLiveSession),
 		sessionCrews:      make(map[string]*oar.OarMcpHandler),
+		liveProbes:        make(map[string]cachedRuntimeProbe),
 		modelsCache:       make(map[string][]protocol.ModelEntry),
 		diskProbeCache:    make(map[string]persistedRuntimeProbe),
 	}
@@ -308,12 +299,23 @@ func OpenBridge(ctx context.Context, opts Options) (*Bridge, error) {
 	return bridge, nil
 }
 
+// IsFake reports that Bridge executes real OAR runtimes rather than scripted replies.
+func (b *Bridge) IsFake() bool { return false }
+
 // MachineList returns local + connected remote machines sorted with "local" first.
 func (b *Bridge) MachineList() []protocol.MachineInfo {
 	if b.Machines == nil {
 		return nil
 	}
 	return b.Machines.List()
+}
+
+// ProtocolMachines returns local + connected remote machines in wire protocol.Machine format.
+func (b *Bridge) ProtocolMachines() []protocol.Machine {
+	if b.Machines == nil {
+		return nil
+	}
+	return b.Machines.ProtocolMachines()
 }
 
 // ExecMachine runs a timeout-bounded bash command on the local host or a connected remote machine.
@@ -376,27 +378,6 @@ func (b *Bridge) mcpServerForSession(sessionID, runtimeID string) *oarcore.McpSe
 		return nil
 	}
 	return fn(sessionID, runtimeID)
-}
-
-// ProbeRuntimes performs real binary/installation checks across every runtime
-// registered in Bridge.Registry and returns wire RuntimeInfo entries.
-func (b *Bridge) ProbeRuntimes(ctx context.Context) []protocol.RuntimeInfo {
-	rts := b.Registry.List()
-	now := b.clock.Now().UnixMilli()
-	out := make([]protocol.RuntimeInfo, 0, len(rts))
-	for _, rt := range rts {
-		wireID := strings.TrimPrefix(rt.ID(), "acp:")
-		inst := convertRuntimeInstallation(rt.Installation(ctx), wireID)
-		info := protocol.RuntimeInfo{
-			Id:           wireID,
-			Preset:       PresetOf(wireID, b.locale),
-			Support:      SupportOf(wireID, b.locale),
-			Installation: inst,
-			CheckedAt:    now,
-		}
-		out = append(out, info)
-	}
-	return out
 }
 
 func convertRuntimeInstallation(inst oarcore.Installation, runtimeID string) protocol.Installation {

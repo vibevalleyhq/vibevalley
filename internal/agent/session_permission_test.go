@@ -10,7 +10,9 @@ import (
 	"vibevalley.dev/vibevalley/internal/store"
 )
 
-type persistentOnlyRuntime struct{ LiveRuntimePort }
+type persistentOnlyRuntime struct{ RuntimePort }
+
+func (persistentOnlyRuntime) IsFake() bool { return false }
 
 func (persistentOnlyRuntime) RespondPermission(_ context.Context, _, _ string, decision protocol.SessionPermissionDecision, _ *string) error {
 	if decision == protocol.SessionPermissionDecisionAllowOnce {
@@ -20,7 +22,7 @@ func (persistentOnlyRuntime) RespondPermission(_ context.Context, _, _ string, d
 }
 
 type ssotCaptureRuntime struct {
-	LiveRuntimePort
+	RuntimePort
 	activeTurn        bool
 	interactionErr    error
 	lastInteractionID string
@@ -29,6 +31,7 @@ type ssotCaptureRuntime struct {
 	sendCh            chan LiveTurnRequest
 }
 
+func (r *ssotCaptureRuntime) IsFake() bool            { return false }
 func (r *ssotCaptureRuntime) HasActiveTurn(string) bool { return r.activeTurn }
 
 func (r *ssotCaptureRuntime) RespondPermission(_ context.Context, _, requestID string, decision protocol.SessionPermissionDecision, _ *string) error {
@@ -62,8 +65,7 @@ func TestUnsupportedPermissionLeavesRequestUnresolved(t *testing.T) {
 		t.Fatal(apiErr)
 	}
 	svc.mu.Lock()
-	svc.liveRuntime = persistentOnlyRuntime{}
-	svc.fakeRuntime = nil
+	svc.runtime = persistentOnlyRuntime{}
 	svc.mu.Unlock()
 	req := protocol.SessionRespondPermissionInput{Id: ws.Id, RequestId: "req", Decision: protocol.SessionPermissionDecisionAllowOnce}
 	if err := svc.SessionRespondPermission(ctx, req); err == nil {
@@ -142,8 +144,7 @@ func TestSessionApprovalListAndResolveUnifiedWithPermissionEvents(t *testing.T) 
 	}
 	rt := &ssotCaptureRuntime{}
 	svc.mu.Lock()
-	svc.liveRuntime = rt
-	svc.fakeRuntime = nil
+	svc.runtime = rt
 	svc.mu.Unlock()
 
 	inputJSON := `{"cmd":"rm -rf tmp"}`
@@ -192,8 +193,7 @@ func TestSessionRespondInteractionResolvesAskAndPropagatesError(t *testing.T) {
 	}
 	rt := &ssotCaptureRuntime{activeTurn: true, interactionErr: errors.New("interaction expired")}
 	svc.mu.Lock()
-	svc.liveRuntime = rt
-	svc.fakeRuntime = nil
+	svc.runtime = rt
 	svc.mu.Unlock()
 
 	ev := protocol.NewSessionEvent(1, 1, svc.nowMS(), protocol.SessionEventTypeInteractionRequest, "choose target")
@@ -272,8 +272,7 @@ func TestSessionSendLoadsProfileAndSetConfigSyncsPolicy(t *testing.T) {
 
 	rt := &ssotCaptureRuntime{sendCh: make(chan LiveTurnRequest, 1)}
 	svc.mu.Lock()
-	svc.liveRuntime = rt
-	svc.fakeRuntime = nil
+	svc.runtime = rt
 	svc.mu.Unlock()
 
 	if apiErr := svc.SessionSend(ctx, protocol.SessionSendInput{Id: ws.Id, Text: "review PR"}); apiErr != nil {

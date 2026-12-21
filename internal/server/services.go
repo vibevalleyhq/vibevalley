@@ -34,37 +34,6 @@ type serverServices struct {
 	computer  *computerTakeoverTracker
 }
 
-func remoteMachinesProvider(rtBridge *agent.Bridge) func() []protocol.Machine {
-	return func() []protocol.Machine {
-		infos := rtBridge.MachineList()
-		out := make([]protocol.Machine, 0, len(infos))
-		for _, info := range infos {
-			if info.Here || info.Id == protocol.LocalMachineId {
-				continue
-			}
-			plat := info.Platform
-			st := info.Status
-			rts := make([]string, 0, len(info.Runtimes))
-			for _, rt := range info.Runtimes {
-				if rt.Available {
-					rts = append(rts, rt.Id)
-				}
-			}
-			out = append(out, protocol.Machine{
-				Id:       info.Id,
-				Name:     info.Name,
-				Here:     false,
-				Online:   info.Status == protocol.MachineStatusOnline,
-				JoinedAt: info.JoinedAt,
-				Platform: &plat,
-				Status:   &st,
-				Runtimes: rts,
-			})
-		}
-		return out
-	}
-}
-
 func buildDebugSources(ctx context.Context, sqlSvc *store.Store, agentSvc *agent.Service) DebugSources {
 	return DebugSources{
 		Counts: func(c context.Context) debugproto.DebugStateCounts {

@@ -436,8 +436,8 @@ func (r *Router) registerEndpoints() {
 	BindOut(r, protocol.OpProviderGet, func(context.Context) (protocol.ProviderStatus, *protocol.ApiError) {
 		return r.d.provider.Get(), nil
 	})
-	Bind(r, protocol.OpProviderUpdate, r.d.coord.UpdateProvider)
-	Bind(r, protocol.OpProviderVerify, r.d.coord.VerifyProvider)
+	Bind(r, protocol.OpProviderUpdate, r.d.orch.UpdateProvider)
+	Bind(r, protocol.OpProviderVerify, r.d.orch.VerifyProvider)
 	Bind(r, protocol.OpProviderVoiceList, r.d.provider.ListVoices)
 	BindOut(r, protocol.OpSettingGet, func(context.Context) (protocol.SettingsStatus, *protocol.ApiError) {
 		return r.d.setting.Get(), nil
@@ -445,7 +445,7 @@ func (r *Router) registerEndpoints() {
 	Bind(r, protocol.OpSettingValidate, func(_ context.Context, req protocol.SettingsUpdate) (protocol.Validation, *protocol.ApiError) {
 		return r.d.setting.Validate(req), nil
 	})
-	Bind(r, protocol.OpSettingUpdate, r.d.coord.UpdateSettings)
+	Bind(r, protocol.OpSettingUpdate, r.d.orch.UpdateSettings)
 	BindOut(r, protocol.OpServerHealthGet, func(context.Context) (protocol.Health, *protocol.ApiError) {
 		return protocol.Health{Ok: true, Version: r.d.store.Version}, nil
 	})

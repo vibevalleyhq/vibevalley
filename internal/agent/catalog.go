@@ -267,47 +267,33 @@ func (a *Service) SkillDelete(ctx context.Context, id string) *protocol.ApiError
 
 // --- Runtimes & Host MCP Inventory ---
 
-func (a *Service) runtimeInfoLocked(id string) protocol.RuntimeInfo {
-	id = NormalizeRuntimeAlias(id)
-	preset := a.presets.FallbackPreset
-	preset.Id = id
-	preset.Label = id
-	for _, p := range a.presets.RuntimePresets {
-		if p.Id == id {
-			preset = p
-			break
-		}
-	}
-	sup, ok := a.presets.RuntimeSupport[id]
-	if !ok {
-		sup = protocol.RuntimeSupport{
-			Refused:      map[protocol.SessionOption]string{},
-			Capabilities: []protocol.RuntimeCapability{},
-		}
-	}
-	settings := a.presets.DefaultSettings
-	if saved, ok := a.runtimeSettings[id]; ok {
+func (a *Service) runtimeSettingsForLocked(id string) protocol.RuntimeSettings {
+	norm := NormalizeRuntimeAlias(id)
+	settings := LoadRuntimePresets("zh").DefaultSettings
+	if saved, ok := a.runtimeSettings[norm]; ok {
 		settings = saved
 	}
 	if settings.Env == nil {
 		settings.Env = map[string]string{}
 	}
-	inst := protocol.NewInstallationNotFound()
-	var models *[]protocol.ModelEntry
-	var usage *protocol.AccountUsage
-	var quota *protocol.RuntimeQuota
-	var stop string
-	checkedAt := a.nowMS()
-	if probed, ok := a.probeCache[id]; ok && a.fakeRuntime == nil {
-		inst = probed.Installation
-		models = probed.Models
-		usage = probed.Usage
-		quota = probed.Quota
-		stop = probed.Stop
-		if probed.CheckedAt > 0 {
-			checkedAt = probed.CheckedAt
+	return settings
+}
+
+func (a *Service) runtimeInfoFor(id string, settings protocol.RuntimeSettings, rt RuntimePort) protocol.RuntimeInfo {
+	id = NormalizeRuntimeAlias(id)
+	if settings.Env == nil {
+		settings.Env = map[string]string{}
+	}
+	if rt != nil {
+		if cached, ok := rt.CachedRuntimeInfo(id, settings); ok {
+			if cached.CheckedAt == 0 {
+				cached.CheckedAt = a.nowMS()
+			}
+			return cached
 		}
-	} else if id == "vivian" || a.fakeRuntime != nil {
+	}
+	inst := protocol.NewInstallationNotFound()
+	if id == OrchestratorRuntimeID {
 		ver := a.version
 		inst = protocol.NewInstallationAvailable(protocol.InstallationAvailable{
 			Via:     protocol.ViaBundled,
@@ -319,16 +305,20 @@ func (a *Service) runtimeInfoLocked(id string) protocol.RuntimeInfo {
 	return protocol.RuntimeInfo{
 		Id:           id,
 		MachineId:    &localID,
-		Preset:       preset,
-		Support:      sup,
+		Preset:       PresetOf(id, "zh"),
+		Support:      SupportOf(id, "zh"),
 		Installation: inst,
-		Models:       models,
-		Usage:        usage,
-		Quota:        quota,
-		Stop:         stop,
 		Settings:     settings,
-		CheckedAt:    checkedAt,
+		CheckedAt:    a.nowMS(),
 	}
+}
+
+func (a *Service) runtimeInfo(id string) protocol.RuntimeInfo {
+	a.mu.Lock()
+	rt := a.runtime
+	settings := a.runtimeSettingsForLocked(id)
+	a.mu.Unlock()
+	return a.runtimeInfoFor(id, settings, rt)
 }
 
 func (a *Service) snapshotRuntimeSettingsLocked() map[string]protocol.RuntimeSettings {
@@ -341,13 +331,22 @@ func (a *Service) snapshotRuntimeSettingsLocked() map[string]protocol.RuntimeSet
 // On first call with a live runtime bridge, external CLI probing runs asynchronously in
 // store.Tasks so callers (e.g. desktop UI bootstrap) never block on slow subprocess probes.
 func (a *Service) RuntimeList(ctx context.Context) []protocol.RuntimeInfo {
+	_ = ctx
 	a.triggerRuntimeProbe()
 
+	presets := LoadRuntimePresets("zh")
 	a.mu.Lock()
-	defer a.mu.Unlock()
-	out := make([]protocol.RuntimeInfo, 0, len(a.presets.RuntimeIDs))
-	for _, id := range a.presets.RuntimeIDs {
-		out = append(out, a.runtimeInfoLocked(id))
+	rt := a.runtime
+	settingsSnap := a.snapshotRuntimeSettingsLocked()
+	a.mu.Unlock()
+
+	out := make([]protocol.RuntimeInfo, 0, len(presets.RuntimeIDs))
+	for _, id := range presets.RuntimeIDs {
+		settings := presets.DefaultSettings
+		if saved, ok := settingsSnap[NormalizeRuntimeAlias(id)]; ok {
+			settings = saved
+		}
+		out = append(out, a.runtimeInfoFor(id, settings, rt))
 	}
 	return out
 }
@@ -359,26 +358,16 @@ func (a *Service) RuntimeRefresh(ctx context.Context, id string) (protocol.Runti
 	}
 	normID := NormalizeRuntimeAlias(id)
 	a.mu.Lock()
-	live := a.liveRuntime
-	fake := a.fakeRuntime
-	settings := a.presets.DefaultSettings
-	if saved, ok := a.runtimeSettings[normID]; ok {
-		settings = saved
-	}
+	rt := a.runtime
+	settings := a.runtimeSettingsForLocked(normID)
 	a.mu.Unlock()
 
-	if live != nil && fake == nil {
-		if info, ok := live.ProbeRuntime(ctx, normID, settings, true); ok {
-			a.mu.Lock()
-			a.probeCache[normID] = info
-			a.mu.Unlock()
-		}
+	if rt != nil {
+		_, _ = rt.ProbeRuntime(ctx, normID, settings, true)
 	}
 
 	a.bumpDomain(protocol.StampRuntimes)
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	return a.runtimeInfoLocked(normID), nil
+	return a.runtimeInfoFor(normID, settings, rt), nil
 }
 
 // RuntimeSettingUpdate persists settings for a runtime and returns its updated RuntimeInfo.
@@ -408,24 +397,17 @@ func (a *Service) RuntimeSettingUpdate(ctx context.Context, req protocol.Runtime
 		return protocol.RuntimeInfo{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
 	a.runtimeSettings = snapshot
-	delete(a.probeCache, normID)
-	live := a.liveRuntime
-	fake := a.fakeRuntime
+	rt := a.runtime
 	a.mu.Unlock()
 
-	if live != nil && fake == nil {
-		if info, ok := live.ProbeRuntime(ctx, normID, nextSettings, true); ok {
-			a.mu.Lock()
-			a.probeCache[normID] = info
-			a.mu.Unlock()
-		}
+	if rt != nil {
+		rt.InvalidateRuntimeProbe(normID)
+		_, _ = rt.ProbeRuntime(ctx, normID, nextSettings, true)
 	}
 
 	a.bumpDomain(protocol.StampRuntimes)
 	a.notifySlices(ctx, protocol.SliceMaskSessions)
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	return a.runtimeInfoLocked(normID), nil
+	return a.runtimeInfoFor(normID, nextSettings, rt), nil
 }
 
 // --- Memories (SQL-backed via store.SQL.Memory) ---

@@ -70,11 +70,15 @@ type LiveTurnSink struct {
 	OnTurnFinished       func(outcome protocol.Outcome, reason string)
 }
 
-// LiveRuntimePort decouples AgentService (internal/server/domains) from runtimebridge
-// (internal/server/runtimebridge), avoiding circular imports while wiring real OAR
-// runtimes (agy / antigravity ACP v2, claude, codex, opencode, vivian, etc.).
-type LiveRuntimePort interface {
+// RuntimePort is the single unified runtime boundary used by agent.Service for both
+// live OAR runtimes (*Bridge) and deterministic offline fakes (*ScriptedRuntimePort).
+type RuntimePort interface {
+	IsFake() bool
 	NormalizeRuntimeID(id string) string
+	CachedRuntimeInfo(id string, settings protocol.RuntimeSettings) (protocol.RuntimeInfo, bool)
+	SetCachedProbe(id string, info protocol.RuntimeInfo)
+	InvalidateRuntimeProbe(id string)
+	BumpCredentialGen() uint64
 	ProbeRuntime(ctx context.Context, id string, settings protocol.RuntimeSettings, includeModels bool) (protocol.RuntimeInfo, bool)
 	ProbeAllRuntimes(ctx context.Context, settings map[string]protocol.RuntimeSettings) map[string]protocol.RuntimeInfo
 	OpenSession(ctx context.Context, req LiveSessionOpen) error
@@ -99,6 +103,7 @@ type LiveRuntimePort interface {
 	CrewSnapshot(sessionID string) *protocol.SessionCrewSnapshot
 	CrewSend(ctx context.Context, sessionID, memberID, message string, mode *sessionmodel.CrewDeliveryMode) (protocol.SessionCrewSendResult, error)
 	CrewStop(ctx context.Context, sessionID, memberID string, closeMember bool) (protocol.SessionCrewStopResult, error)
+	ProtocolMachines() []protocol.Machine
 	ExecMachine(ctx context.Context, machineID string, req protocol.MachineExecInput) (protocol.MachineExecResult, *protocol.ApiError)
 }
 

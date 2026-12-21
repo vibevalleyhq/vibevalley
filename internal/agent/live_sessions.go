@@ -17,7 +17,7 @@ import (
 	"vibevalley.dev/vibevalley/pkg/sessionmodel"
 )
 
-var _ LiveRuntimePort = (*Bridge)(nil)
+var _ RuntimePort = (*Bridge)(nil)
 
 var ensurePathOnce sync.Once
 

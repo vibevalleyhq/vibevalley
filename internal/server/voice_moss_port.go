@@ -12,7 +12,6 @@ import (
 	"vibevalley.dev/vibevalley/internal/agent"
 	"vibevalley.dev/vibevalley/internal/media"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/internal/server/servertest"
 	"vibevalley.dev/vibevalley/internal/setting"
 	"vibevalley.dev/vibevalley/pkg/browser"
 	"vibevalley.dev/vibevalley/pkg/computer"
@@ -29,8 +28,7 @@ type mossLivePortDeps struct {
 	Voice           *media.VoiceService
 	Issue           *issueService
 	Agent           *agent.Service
-	RuntimeBridge   *agent.Bridge
-	FakeRuntime     *servertest.FakeRuntime
+	Runtime         agent.RuntimePort
 	Browser         *browser.Engine
 	Computer        *computer.Engine
 	ComputerTracker *computerTakeoverTracker
@@ -134,8 +132,8 @@ func (p *mossLivePort) StopCall(ctx context.Context, _ string) error {
 	if line != nil {
 		line.cancelAllDelegations()
 	}
-	if actionSess != "" && p.deps.RuntimeBridge != nil {
-		_ = p.deps.RuntimeBridge.CloseSession(ctx, actionSess)
+	if actionSess != "" && p.deps.Runtime != nil {
+		_ = p.deps.Runtime.CloseSession(ctx, actionSess)
 	}
 	owner := liveVoiceOwnerID
 	_ = media.StopLive(&owner)

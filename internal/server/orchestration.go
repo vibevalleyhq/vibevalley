@@ -48,9 +48,9 @@ type MaintenanceReport struct {
 	TurnAttachmentsSwept  int
 }
 
-// Orchestration is the L4 cross-domain workflow coordinator.
-// L3 services under internal/server/svc/* never import each other; cross-domain reactions
-// (voice fast tools -> issue/channel/note/session, connector <-> channel bridge, retention) live here.
+// Orchestration is the single L4 cross-domain coordinator owning multi-service workflows
+// between isolated L3 services (Issue <-> Note, Issue -> Game, Provider/Setting -> Agent/Connector,
+// Media -> Channel, voice fast tools, connector <-> channel bridge, retention).
 type Orchestration struct {
 	*serverServices
 	store             *serverEnv
@@ -63,18 +63,19 @@ type Orchestration struct {
 	chanDisp          *channelAgentDispatcher
 }
 
-// StartOrchestration wires cross-domain workflow hooks and starts background maintenance tasks.
-func StartOrchestration(
-	store *serverEnv,
-	svcs *serverServices,
-	projector *Projector,
-	tickCrons bool,
-) *Orchestration {
-	o := &Orchestration{
+// newOrchestration creates the single L4 coordinator bound to store and svcs before
+// L3 services open, so cross-domain callbacks can be injected directly without a second coordinator.
+func newOrchestration(store *serverEnv, svcs *serverServices) *Orchestration {
+	return &Orchestration{
 		serverServices: svcs,
 		store:          store,
-		projector:      projector,
 	}
+}
+
+// Start wires runtime cross-domain hooks (connector <-> channel, voice runner, media outbox)
+// and launches background maintenance tasks once all L3 services and projector are constructed.
+func (o *Orchestration) Start(projector *Projector, tickCrons bool) {
+	o.projector = projector
 
 	// Cross-domain workflow wiring:
 	// 1. Bidirectional channel <-> connector bridge + channel resident agent routing.
@@ -89,12 +90,12 @@ func StartOrchestration(
 	o.voice.SetRunner(o)
 
 	// 3. Transactional media.announcement outbox relay into collaboration channels.
-	if store != nil && store.SQL != nil && store.SQL.Outbox != nil && o.media != nil && o.channel != nil {
-		_, _ = store.SQL.Outbox.RecoverProcessingByTopic(context.Background(), mediaAnnouncementOutboxTopic, store.NowMS())
+	if o.store != nil && o.store.SQL != nil && o.store.SQL.Outbox != nil && o.media != nil && o.channel != nil {
+		_, _ = o.store.SQL.Outbox.RecoverProcessingByTopic(context.Background(), mediaAnnouncementOutboxTopic, o.store.NowMS())
 		o.drainMediaOutbox(context.Background())
-		if store.Tasks != nil {
+		if o.store.Tasks != nil {
 			annCh, unsubAnn := o.media.SubscribeAnnouncements()
-			store.Tasks.Go("orchestration.media-announcements", func(ctx context.Context) {
+			o.store.Tasks.Go("orchestration.media-announcements", func(ctx context.Context) {
 				defer unsubAnn()
 				o.drainMediaOutbox(ctx)
 				for {
@@ -113,15 +114,15 @@ func StartOrchestration(
 	}
 
 	// 4. Debounced StateFeed projection flusher (coalesces MarkDirty bursts within 75ms).
-	if store != nil && store.Feed != nil && store.Tasks != nil {
-		store.Tasks.Go("orchestration.feed-flusher", func(ctx context.Context) {
+	if o.store != nil && o.store.Feed != nil && o.store.Tasks != nil {
+		o.store.Tasks.Go("orchestration.feed-flusher", func(ctx context.Context) {
 			o.runFeedFlusher(ctx)
 		})
 	}
 
-	// 6. Periodic outbox/cron/retention maintenance on kit/core.TaskGroup (no bare goroutines).
+	// 5. Periodic outbox/cron/retention maintenance on pkg/core.TaskGroup (no bare goroutines).
 	if tickCrons {
-		store.Tasks.Go("orchestration.cron-tick", func(ctx context.Context) {
+		o.store.Tasks.Go("orchestration.cron-tick", func(ctx context.Context) {
 			ticker := time.NewTicker(20 * time.Second)
 			defer ticker.Stop()
 			for {
@@ -134,8 +135,90 @@ func StartOrchestration(
 			}
 		})
 	}
+}
 
-	return o
+// --- L4 Cross-Domain Service Coordination (Issue <-> Note / Game, Media -> Channel, Provider/Setting -> Agent/Connector) ---
+
+func (o *Orchestration) OnIssueDone(ctx context.Context, _ string) {
+	if o.game != nil {
+		o.game.AwardCoins(ctx, 25, 30, "issues_done")
+	}
+}
+
+func (o *Orchestration) SyncIssueBodyNote(ctx context.Context, issueID, title, existingBodyNoteID, markdown string) (string, error) {
+	if o.note == nil {
+		return existingBodyNoteID, nil
+	}
+	return o.note.SyncIssueBodyNote(ctx, issueID, title, existingBodyNoteID, markdown)
+}
+
+func (o *Orchestration) IssueBodyNoteID(ctx context.Context, issueRef string) (string, string, bool) {
+	if o.issue == nil {
+		return "", "", false
+	}
+	iss, apiErr := o.issue.Get(ctx, issueRef)
+	if apiErr != nil {
+		return "", "", false
+	}
+	return iss.Id, iss.BodyNoteId, true
+}
+
+func (o *Orchestration) CreateWrapUpIssue(ctx context.Context, title string, repo *string) (string, int64, bool) {
+	if o.issue == nil {
+		return "", 0, false
+	}
+	applied, apiErr := o.issue.Create(ctx, protocol.IssueRequest{Title: title, Repo: repo})
+	if apiErr != nil {
+		return "", 0, false
+	}
+	return applied.Issue.Id, applied.Issue.Number, true
+}
+
+func (o *Orchestration) SetIssueBodyNote(ctx context.Context, issueID, noteID string) {
+	if o.issue != nil {
+		_, _ = o.issue.SetBodyNote(ctx, issueID, noteID)
+	}
+}
+
+func (o *Orchestration) ResolveChannelAgent(ctx context.Context, channelID string) string {
+	if o.channel != nil {
+		row, err := o.channel.GetChannelRow(ctx, channelID)
+		if err == nil && row != nil && row.Orchestrator != nil {
+			if ag := strings.TrimSpace(*row.Orchestrator); ag != "" {
+				return ag
+			}
+		}
+	}
+	return protocol.DefaultOrchestrator
+}
+
+func (o *Orchestration) UpdateProvider(_ context.Context, req protocol.ProviderUpdate) (protocol.ProviderStatus, *protocol.ApiError) {
+	res, apiErr := o.provider.Update(req)
+	if apiErr == nil && o.agent != nil {
+		o.agent.RefreshVivianStatus(o.setting.HasChatKey())
+	}
+	return res, apiErr
+}
+
+func (o *Orchestration) VerifyProvider(ctx context.Context, req protocol.ProviderVerifyRequest) (protocol.ProviderStatus, *protocol.ApiError) {
+	res, apiErr := o.provider.Verify(ctx, req)
+	if apiErr == nil && o.agent != nil {
+		o.agent.RefreshVivianStatus(o.setting.HasChatKey())
+	}
+	return res, apiErr
+}
+
+func (o *Orchestration) UpdateSettings(ctx context.Context, req protocol.SettingsUpdate) (protocol.SettingsStatus, *protocol.ApiError) {
+	res, apiErr := o.setting.Update(req)
+	if apiErr == nil {
+		if req.DeepseekApiKey != nil && o.agent != nil {
+			o.agent.RefreshVivianStatus(o.setting.HasChatKey())
+		}
+		if req.ConnectorOutbox != nil && req.ConnectorOutbox.AutoDropExcess && o.connector != nil {
+			o.connector.EnforceOutboxPolicyAll(ctx)
+		}
+	}
+	return res, apiErr
 }
 
 func (o *Orchestration) runFeedFlusher(ctx context.Context) {

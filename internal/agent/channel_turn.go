@@ -38,9 +38,19 @@ func defaultChannelPermissionMode(cwd string) protocol.SessionPermissionMode {
 
 func (a *Service) defaultChannelRuntime() string {
 	a.mu.Lock()
-	defer a.mu.Unlock()
+	rt := a.runtime
+	settingsSnap := a.snapshotRuntimeSettingsLocked()
+	a.mu.Unlock()
+	if rt == nil {
+		return "antigravity"
+	}
+	defaultSettings := LoadRuntimePresets("zh").DefaultSettings
 	for _, cand := range []string{"claude", "codex", "antigravity", "vivian"} {
-		if info, ok := a.probeCache[cand]; ok && info.Installation.Status == protocol.InstallationStatusAvailable {
+		settings := defaultSettings
+		if saved, ok := settingsSnap[cand]; ok {
+			settings = saved
+		}
+		if info, ok := rt.CachedRuntimeInfo(cand, settings); ok && info.Installation.Status == protocol.InstallationStatusAvailable {
 			return cand
 		}
 	}
@@ -270,39 +280,11 @@ func (a *Service) RunChannelTurnSync(
 	batch := []protocol.SessionEvent{userEv}
 
 	a.mu.Lock()
-	live := a.liveRuntime
-	fake := a.fakeRuntime
+	rt := a.runtime
 	rtID := NormalizeRuntimeAlias(s.Runtime)
 	rtSettings := a.runtimeSettings[rtID]
 	mcpURLFn := a.mcpURL
 	a.mu.Unlock()
-
-	if fake != nil {
-		replyText := strings.TrimSpace(fake.NextReplyForPrompt(prompt))
-		nextSeq++
-		assistEv := protocol.NewSessionEvent(nextSeq, 1, now+1, protocol.SessionEventTypeAssistantMessage, replyText)
-		assistEv.Run = &runID
-		nextSeq++
-		endEv := protocol.NewSessionEvent(nextSeq, 1, now+2, protocol.SessionEventTypeRunEnd, string(protocol.OutcomeCompleted))
-		endEv.Run = &runID
-		batch = append(batch, assistEv, endEv)
-		if err := a.sessionRepo.UpsertEventsBatch(ctx, []store.SessionEventBatch{{
-			SessionID: sessionID,
-			Events:    batch,
-		}}); err != nil {
-			return "", protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
-		}
-		s.Runs++
-		s.Phase = protocol.NewPhaseResting()
-		s.LastRun = &protocol.LastRun{
-			Outcome: protocol.OutcomeCompleted,
-			Summary: replyText,
-			At:      now,
-		}
-		_ = a.sessionRepo.Put(ctx, s, false)
-		a.notifySlices(ctx, protocol.SliceMaskSessions)
-		return replyText, nil
-	}
 
 	if err := a.sessionRepo.UpsertEventsBatch(ctx, []store.SessionEventBatch{{
 		SessionID: sessionID,
@@ -315,7 +297,7 @@ func (a *Service) RunChannelTurnSync(
 	_ = a.sessionRepo.Put(ctx, s, false)
 	a.notifySlices(ctx, protocol.SliceMaskSessions)
 
-	if live == nil {
+	if rt == nil {
 		s.Phase = protocol.NewPhaseResting()
 		_ = a.sessionRepo.Put(ctx, s, false)
 		a.notifySlices(ctx, protocol.SliceMaskSessions)
@@ -409,7 +391,7 @@ func (a *Service) RunChannelTurnSync(
 		writer.onPermNotify = callbacks.OnPermissionRequest
 	}
 	liveAtts := a.resolveLiveAttachments(ctx, attachmentIDs)
-	turnErr := live.SendTurn(ctx, LiveTurnRequest{
+	turnErr := rt.SendTurn(ctx, LiveTurnRequest{
 		Open:        openReq,
 		RunID:       runID,
 		Prompt:      prompt,
@@ -446,13 +428,11 @@ func (a *Service) SteerChannelSession(ctx context.Context, sessionID, prompt str
 	if strings.TrimSpace(sessionID) == "" || trimmed == "" {
 		return false, nil
 	}
-	a.mu.Lock()
-	live, fake := a.liveRuntime, a.fakeRuntime
-	a.mu.Unlock()
-	if live == nil || fake != nil {
+	rt := a.runtimePort()
+	if rt == nil {
 		return false, nil
 	}
-	steered, err := live.SteerSession(ctx, sessionID, trimmed)
+	steered, err := rt.SteerSession(ctx, sessionID, trimmed)
 	if err != nil || !steered {
 		return false, err
 	}
@@ -472,13 +452,11 @@ func (a *Service) StopChannelSession(ctx context.Context, sessionID string) erro
 	if strings.TrimSpace(sessionID) == "" {
 		return nil
 	}
-	a.mu.Lock()
-	live, fake := a.liveRuntime, a.fakeRuntime
-	a.mu.Unlock()
-	if live == nil || fake != nil {
+	rt := a.runtimePort()
+	if rt == nil {
 		return nil
 	}
-	return live.StopSession(ctx, sessionID)
+	return rt.StopSession(ctx, sessionID)
 }
 
 // ResetChannelSession closes and disposes the live OAR process for sessionID.
@@ -486,13 +464,11 @@ func (a *Service) ResetChannelSession(ctx context.Context, sessionID string) err
 	if strings.TrimSpace(sessionID) == "" {
 		return nil
 	}
-	a.mu.Lock()
-	live, fake := a.liveRuntime, a.fakeRuntime
-	a.mu.Unlock()
-	if live == nil || fake != nil {
+	rt := a.runtimePort()
+	if rt == nil {
 		return nil
 	}
-	return live.CloseSession(ctx, sessionID)
+	return rt.CloseSession(ctx, sessionID)
 }
 
 // ChannelSessionPermissionMode returns the persisted or default permission mode for sessionID.
@@ -529,11 +505,8 @@ func (a *Service) SetChannelSessionPermissionMode(ctx context.Context, sessionID
 	if err := a.sessionRepo.Put(ctx, s, false); err != nil {
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
-	a.mu.Lock()
-	live, fake := a.liveRuntime, a.fakeRuntime
-	a.mu.Unlock()
-	if live != nil && fake == nil {
-		_ = live.SetConfig(ctx, sessionID, nil, nil, &mCopy, nil)
+	if rt := a.runtimePort(); rt != nil {
+		_ = rt.SetConfig(ctx, sessionID, nil, nil, &mCopy, nil)
 	}
 	a.notifySlices(ctx, protocol.SliceMaskSessions)
 	return nil
@@ -544,20 +517,17 @@ func (a *Service) ChannelSessionActive(sessionID string) bool {
 	if strings.TrimSpace(sessionID) == "" {
 		return false
 	}
-	a.mu.Lock()
-	live, fake := a.liveRuntime, a.fakeRuntime
-	a.mu.Unlock()
-	if live == nil || fake != nil {
+	rt := a.runtimePort()
+	if rt == nil {
 		return false
 	}
-	return live.HasActiveTurn(sessionID)
+	return rt.HasActiveTurn(sessionID)
 }
 
 // IsFakeRuntime reports whether the agent service is running in deterministic offline fake mode.
 func (a *Service) IsFakeRuntime() bool {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	return a.fakeRuntime != nil
+	rt := a.runtimePort()
+	return rt != nil && rt.IsFake()
 }
 
 func liveWorkingPreview(raw string, maxRunes int) string {

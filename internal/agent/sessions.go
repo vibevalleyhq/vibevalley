@@ -6,10 +6,10 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 
+	"vibevalley.dev/vibevalley/internal/agent/pool"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/store"
 	"vibevalley.dev/vibevalley/pkg/core"
@@ -57,12 +57,8 @@ func (a *Service) SessionStop(ctx context.Context, id string) *protocol.ApiError
 	if s == nil {
 		return protocol.NewApiError(protocol.BizCodeSessionNotFound, "session not found")
 	}
-	a.mu.Lock()
-	live := a.liveRuntime
-	fake := a.fakeRuntime
-	a.mu.Unlock()
-	if live != nil && fake == nil {
-		_ = live.StopSession(ctx, id)
+	if rt := a.runtimePort(); rt != nil {
+		_ = rt.StopSession(ctx, id)
 	}
 	s.Phase = protocol.NewPhaseResting()
 	if err := a.sessionRepo.Put(ctx, s, false); err != nil {
@@ -210,12 +206,8 @@ func (a *Service) SessionCloseWorkspace(ctx context.Context, id string) *protoco
 	if s == nil {
 		return protocol.NewApiError(protocol.BizCodeSessionNotFound, "session not found")
 	}
-	a.mu.Lock()
-	live := a.liveRuntime
-	fake := a.fakeRuntime
-	a.mu.Unlock()
-	if live != nil && fake == nil {
-		_ = live.CloseSession(ctx, id)
+	if rt := a.runtimePort(); rt != nil {
+		_ = rt.CloseSession(ctx, id)
 	}
 	s.Phase = protocol.NewPhaseClosed(a.nowMS(), protocol.SessionCloseCompleted)
 	if err := a.sessionRepo.Put(ctx, s, true); err != nil {
@@ -225,16 +217,14 @@ func (a *Service) SessionCloseWorkspace(ctx context.Context, id string) *protoco
 	return nil
 }
 
-// SessionSend appends a user message event and, when fakeRuntime is configured, records a deterministic assistant turn.
+// SessionSend appends a user message event and dispatches a turn through the configured RuntimePort.
 func (a *Service) SessionSend(ctx context.Context, req protocol.SessionSendInput) *protocol.ApiError {
 	hasAttachments := req.Attachments != nil && len(*req.Attachments) > 0
 	if strings.TrimSpace(req.Text) == "" && !hasAttachments {
 		return protocol.NewApiError(protocol.BizCodeInvalidInput, "message text is required")
 	}
-	a.mu.Lock()
-	live, fake := a.liveRuntime, a.fakeRuntime
-	a.mu.Unlock()
-	active := live != nil && fake == nil && live.HasActiveTurn(req.Id)
+	rt := a.runtimePort()
+	active := rt != nil && rt.HasActiveTurn(req.Id)
 	cfg, _ := a.sessionRepo.Config(ctx, req.Id)
 	hasExplicitTitle := cfg != nil && cfg.Title != nil && strings.TrimSpace(*cfg.Title) != ""
 	var sendKey string
@@ -260,17 +250,6 @@ func (a *Service) SessionSend(ctx context.Context, req protocol.SessionSendInput
 		}
 		s.Runs++
 		s.Phase = protocol.NewPhaseWorking(now, protocol.SessionActionThinking, "working")
-		if fake != nil {
-			reply := fake.NextReply()
-			assistEv := protocol.NewSessionEvent(seq+1, 1, now+1, protocol.SessionEventTypeAssistantMessage, reply)
-			endEv := protocol.NewSessionEvent(seq+2, 1, now+2, protocol.SessionEventTypeRunEnd, string(protocol.OutcomeCompleted))
-			assistEv.Run, endEv.Run = &runID, &runID
-			batch = append(batch, assistEv, endEv)
-			if reply != "" {
-				s.Phase = protocol.NewPhaseResting()
-				s.LastRun = &protocol.LastRun{Outcome: protocol.OutcomeCompleted, Summary: reply, At: now}
-			}
-		}
 		return batch, nil
 	})
 	if err != nil {
@@ -287,15 +266,15 @@ func (a *Service) SessionSend(ctx context.Context, req protocol.SessionSendInput
 	}
 	a.notifySlices(ctx, protocol.SliceMaskSessions)
 
-	if live != nil && fake == nil {
-		a.startLiveTurn(ctx, live, s, cfg, runID, nextSeq, req)
+	if rt != nil {
+		a.startTurn(ctx, rt, s, cfg, runID, nextSeq, req)
 	}
 	return nil
 }
 
-func (a *Service) startLiveTurn(
+func (a *Service) startTurn(
 	ctx context.Context,
-	live LiveRuntimePort,
+	rt RuntimePort,
 	s *protocol.Session,
 	cfg *store.SessionConfig,
 	runID string,
@@ -392,8 +371,12 @@ func (a *Service) startLiveTurn(
 		Prompt:      req.Text,
 		Attachments: liveAtts,
 	}
+	if rt.IsFake() || a.tasks == nil {
+		_ = rt.SendTurn(ctx, turnReq, writer.sink())
+		return
+	}
 	a.tasks.Go("session-turn-"+s.Id+"-"+runID, func(taskCtx context.Context) {
-		_ = live.SendTurn(taskCtx, turnReq, writer.sink())
+		_ = rt.SendTurn(taskCtx, turnReq, writer.sink())
 	})
 }
 
@@ -404,11 +387,8 @@ func (a *Service) SessionRespondPermission(ctx context.Context, req protocol.Ses
 	}
 	// A runtime can reject an unsupported decision while keeping the request
 	// pending. Do not record it as resolved or remove its approval card.
-	a.mu.Lock()
-	live, fake := a.liveRuntime, a.fakeRuntime
-	a.mu.Unlock()
-	if live != nil && fake == nil {
-		if err := live.RespondPermission(ctx, req.Id, req.RequestId, req.Decision, req.Message); err != nil {
+	if rt := a.runtimePort(); rt != nil {
+		if err := rt.RespondPermission(ctx, req.Id, req.RequestId, req.Decision, req.Message); err != nil {
 			return protocol.NewApiError(protocol.BizCodeInvalidInput, err.Error())
 		}
 	}
@@ -496,12 +476,8 @@ func (a *Service) SessionRespondInteraction(ctx context.Context, req protocol.Se
 		redacted := "[REDACTED]"
 		choice = &redacted
 	}
-	a.mu.Lock()
-	live := a.liveRuntime
-	fake := a.fakeRuntime
-	a.mu.Unlock()
-	if live != nil && fake == nil && live.HasActiveTurn(req.Id) {
-		if err := live.RespondInteraction(ctx, req.Id, requestID, !accepted, req.Answers); err != nil {
+	if rt := a.runtimePort(); rt != nil && rt.HasActiveTurn(req.Id) {
+		if err := rt.RespondInteraction(ctx, req.Id, requestID, !accepted, req.Answers); err != nil {
 			return protocol.NewApiError(protocol.BizCodeSessionRefused, err.Error())
 		}
 	}
@@ -528,15 +504,12 @@ func (a *Service) SessionChildTranscript(ctx context.Context, req protocol.Sessi
 		return protocol.SessionChildTranscript{}, apiErr
 	}
 	steps := []protocol.SessionChildStep{}
-	a.mu.Lock()
-	live := a.liveRuntime
-	a.mu.Unlock()
-	if live != nil {
+	if rt := a.runtimePort(); rt != nil {
 		limit := 50
 		if req.Limit != nil && *req.Limit > 0 {
 			limit = int(*req.Limit)
 		}
-		if liveSteps := live.ReadChildTranscript(req.Id, req.ConversationId, limit); len(liveSteps) > 0 {
+		if liveSteps := rt.ReadChildTranscript(req.Id, req.ConversationId, limit); len(liveSteps) > 0 {
 			steps = liveSteps
 		}
 	}
@@ -556,12 +529,8 @@ func (a *Service) SessionCompact(ctx context.Context, id string) (protocol.Sessi
 		return protocol.SessionCompactResult{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
 	summary := "compacted session history"
-	a.mu.Lock()
-	live := a.liveRuntime
-	fake := a.fakeRuntime
-	a.mu.Unlock()
-	if live != nil && fake == nil {
-		if liveSummary, cerr := live.CompactSession(ctx, id); cerr == nil && strings.TrimSpace(liveSummary) != "" {
+	if rt := a.runtimePort(); rt != nil {
+		if liveSummary, cerr := rt.CompactSession(ctx, id); cerr == nil && strings.TrimSpace(liveSummary) != "" {
 			summary = liveSummary
 		}
 	}
@@ -604,34 +573,24 @@ func (a *Service) SessionEvalCreate(ctx context.Context, req protocol.SessionEva
 	return protocol.SessionEval{Id: id, File: path}, nil
 }
 
-// MachineList returns the local execution machine and any connected remote machines.
+// MachineList delegates to the canonical MachineService via RuntimePort.
 func (a *Service) MachineList(ctx context.Context) []protocol.Machine {
 	_ = ctx
-	plat := protocol.MachinePlatformOther
-	switch runtime.GOOS {
-	case "darwin":
-		plat = protocol.MachinePlatformMacos
-	case "linux":
-		plat = protocol.MachinePlatformLinux
+	if rt := a.runtimePort(); rt != nil {
+		if machines := rt.ProtocolMachines(); len(machines) > 0 {
+			return machines
+		}
 	}
+	plat := pool.CurrentPlatform()
 	st := protocol.MachineStatusOnline
-	host := cachedLocalHost()
-	a.mu.Lock()
-	rts := append([]string(nil), a.presets.RuntimeIDs...)
-	remoteFn := a.remoteMachines
-	a.mu.Unlock()
-	out := []protocol.Machine{{
+	return []protocol.Machine{{
 		Id:       protocol.LocalMachineId,
-		Name:     host,
+		Name:     "Local",
 		Here:     true,
 		Online:   true,
 		JoinedAt: a.startedAt,
 		Platform: &plat,
 		Status:   &st,
-		Runtimes: rts,
+		Runtimes: append([]string(nil), LoadRuntimePresets("zh").RuntimeIDs...),
 	}}
-	if remoteFn != nil {
-		out = append(out, remoteFn()...)
-	}
-	return out
 }

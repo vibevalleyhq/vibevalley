@@ -12,13 +12,11 @@ import (
 )
 
 func (a *Service) bindCrewHooks() {
-	a.mu.Lock()
-	live := a.liveRuntime
-	a.mu.Unlock()
-	if live == nil {
+	rt := a.runtimePort()
+	if rt == nil {
 		return
 	}
-	live.SetCrewHooks(
+	rt.SetCrewHooks(
 		func(sessionID string) {
 			a.persistLiveCrewSnapshot(context.Background(), sessionID)
 			a.notifySessionEvent(sessionID)
@@ -34,13 +32,11 @@ func (a *Service) persistLiveCrewSnapshot(ctx context.Context, sessionID string)
 	if sid == "" || a.sessionRepo == nil {
 		return
 	}
-	a.mu.Lock()
-	live := a.liveRuntime
-	a.mu.Unlock()
-	if live == nil {
+	rt := a.runtimePort()
+	if rt == nil {
 		return
 	}
-	if snap := live.CrewSnapshot(sid); snap != nil {
+	if snap := rt.CrewSnapshot(sid); snap != nil {
 		_ = a.sessionRepo.PutCrew(ctx, sid, snap)
 	}
 }
@@ -50,10 +46,8 @@ func (a *Service) deliverIdleSubagentReports(ctx context.Context, sessionID stri
 	if sid == "" || len(reports) == 0 || a.sessionRepo == nil {
 		return
 	}
-	a.mu.Lock()
-	live, fake := a.liveRuntime, a.fakeRuntime
-	a.mu.Unlock()
-	if live != nil && fake == nil && live.HasActiveTurn(sid) {
+	rt := a.runtimePort()
+	if rt != nil && rt.HasActiveTurn(sid) {
 		return
 	}
 	cfg, _ := a.sessionRepo.Config(ctx, sid)
@@ -70,7 +64,7 @@ func (a *Service) deliverIdleSubagentReports(ctx context.Context, sessionID stri
 			return nil, protocol.NewApiError(protocol.BizCodeSessionRefused, "session is closed")
 		}
 		now := a.nowMS()
-		batch := make([]protocol.SessionEvent, 0, len(reports)+2)
+		batch := make([]protocol.SessionEvent, 0, len(reports))
 		for i, rep := range reports {
 			cp := rep
 			evSeq := seq + int64(i)
@@ -82,17 +76,6 @@ func (a *Service) deliverIdleSubagentReports(ctx context.Context, sessionID stri
 		}
 		s.Runs++
 		s.Phase = protocol.NewPhaseWorking(now, protocol.SessionActionThinking, "working")
-		if fake != nil {
-			reply := fake.NextReply()
-			assistEv := protocol.NewSessionEvent(lastSeq+1, 1, now+int64(len(reports)), protocol.SessionEventTypeAssistantMessage, reply)
-			endEv := protocol.NewSessionEvent(lastSeq+2, 1, now+int64(len(reports))+1, protocol.SessionEventTypeRunEnd, string(protocol.OutcomeCompleted))
-			assistEv.Run, endEv.Run = &runID, &runID
-			batch = append(batch, assistEv, endEv)
-			if reply != "" {
-				s.Phase = protocol.NewPhaseResting()
-				s.LastRun = &protocol.LastRun{Outcome: protocol.OutcomeCompleted, Summary: reply, At: now}
-			}
-		}
 		return batch, nil
 	})
 	if err != nil || s == nil {
@@ -100,20 +83,18 @@ func (a *Service) deliverIdleSubagentReports(ctx context.Context, sessionID stri
 	}
 	a.notifySessionEvent(sid)
 	a.notifySlices(ctx, protocol.SliceMaskSessions)
-	if live != nil && fake == nil {
-		a.startLiveTurn(ctx, live, s, cfg, runID, lastSeq, protocol.SessionSendInput{Text: wakeupPrompt})
+	if rt != nil {
+		a.startTurn(ctx, rt, s, cfg, runID, lastSeq, protocol.SessionSendInput{Text: wakeupPrompt})
 	}
 }
 
 // CrewMcpToolDefs returns the 8 canonical upstream `oar mcp` Crew delegation tool schemas.
 func (a *Service) CrewMcpToolDefs() []oarmcp.ToolDef {
-	a.mu.Lock()
-	live := a.liveRuntime
-	a.mu.Unlock()
-	if live == nil {
+	rt := a.runtimePort()
+	if rt == nil {
 		return nil
 	}
-	return live.CrewMcpToolDefs()
+	return rt.CrewMcpToolDefs()
 }
 
 // CallCrewMcpTool invokes one of the 8 `oar mcp` Crew delegation tools bound to sessionID.
@@ -123,10 +104,8 @@ func (a *Service) CallCrewMcpTool(
 	toolName string,
 	args json.RawMessage,
 ) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
-	a.mu.Lock()
-	live := a.liveRuntime
-	a.mu.Unlock()
-	if live == nil {
+	rt := a.runtimePort()
+	if rt == nil {
 		return oarmcp.ErrorToolResult("live runtime bridge unavailable"), nil
 	}
 	var fallbackCwd string
@@ -136,7 +115,7 @@ func (a *Service) CallCrewMcpTool(
 			fallbackCwd = strings.TrimSpace(*sess.Cwd)
 		}
 	}
-	res, rpcErr := live.CallCrewMcpTool(ctx, sid, fallbackCwd, toolName, args)
+	res, rpcErr := rt.CallCrewMcpTool(ctx, sid, fallbackCwd, toolName, args)
 	a.persistLiveCrewSnapshot(ctx, sid)
 	return res, rpcErr
 }
@@ -146,11 +125,8 @@ func (a *Service) resolveCrewSnapshot(ctx context.Context, sessionID string) *pr
 	if sid == "" {
 		return nil
 	}
-	a.mu.Lock()
-	live := a.liveRuntime
-	a.mu.Unlock()
-	if live != nil {
-		if snap := live.CrewSnapshot(sid); snap != nil {
+	if rt := a.runtimePort(); rt != nil {
+		if snap := rt.CrewSnapshot(sid); snap != nil {
 			return snap
 		}
 	}
@@ -184,13 +160,11 @@ func (a *Service) SessionCrewSend(ctx context.Context, req protocol.SessionCrewS
 	if strings.TrimSpace(req.MemberId) == "" || strings.TrimSpace(req.Message) == "" {
 		return protocol.SessionCrewSendResult{}, protocol.NewApiError(protocol.BizCodeInvalidInput, "memberId and message are required")
 	}
-	a.mu.Lock()
-	live := a.liveRuntime
-	a.mu.Unlock()
-	if live == nil {
+	rt := a.runtimePort()
+	if rt == nil {
 		return protocol.SessionCrewSendResult{}, protocol.NewApiError(protocol.BizCodeInvalidInput, "live runtime bridge unavailable")
 	}
-	res, err := live.CrewSend(ctx, req.Id, req.MemberId, req.Message, req.Mode)
+	res, err := rt.CrewSend(ctx, req.Id, req.MemberId, req.Message, req.Mode)
 	if err != nil {
 		return protocol.SessionCrewSendResult{}, protocol.NewApiError(protocol.BizCodeInvalidInput, err.Error())
 	}
@@ -207,14 +181,12 @@ func (a *Service) SessionCrewStop(ctx context.Context, req protocol.SessionCrewS
 	if strings.TrimSpace(req.MemberId) == "" {
 		return protocol.SessionCrewStopResult{}, protocol.NewApiError(protocol.BizCodeInvalidInput, "memberId is required")
 	}
-	a.mu.Lock()
-	live := a.liveRuntime
-	a.mu.Unlock()
-	if live == nil {
+	rt := a.runtimePort()
+	if rt == nil {
 		return protocol.SessionCrewStopResult{}, protocol.NewApiError(protocol.BizCodeInvalidInput, "live runtime bridge unavailable")
 	}
 	closeMember := req.Close != nil && *req.Close
-	res, err := live.CrewStop(ctx, req.Id, req.MemberId, closeMember)
+	res, err := rt.CrewStop(ctx, req.Id, req.MemberId, closeMember)
 	if err != nil {
 		return protocol.SessionCrewStopResult{}, protocol.NewApiError(protocol.BizCodeInvalidInput, err.Error())
 	}

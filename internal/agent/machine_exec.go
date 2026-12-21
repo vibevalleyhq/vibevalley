@@ -26,16 +26,14 @@ func (a *Service) MachineExec(ctx context.Context, req protocol.MachineExecInput
 		machineID = protocol.LocalMachineId
 	}
 
-	a.mu.Lock()
-	live := a.liveRuntime
-	a.mu.Unlock()
+	rt := a.runtimePort()
 
 	var (
 		res    protocol.MachineExecResult
 		apiErr *protocol.ApiError
 	)
-	if live != nil {
-		res, apiErr = live.ExecMachine(ctx, machineID, req)
+	if rt != nil {
+		res, apiErr = rt.ExecMachine(ctx, machineID, req)
 	} else if machineID == protocol.LocalMachineId {
 		var cwd string
 		if req.Cwd != nil {
