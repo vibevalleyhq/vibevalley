@@ -152,7 +152,7 @@ func (pg *Page) renderChannelLiveActivityBar(s *state.App, p design.Palette, cha
 									Style(style.Height(22), style.PaddingX(6)).
 									OnClick(func() {
 										if s != nil {
-											s.OpenTarget(state.RouteSessions, cur.SessionID)
+											s.OpenSession(cur.SessionID)
 										}
 									})
 								if cur.Active {

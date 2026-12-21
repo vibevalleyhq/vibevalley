@@ -10,6 +10,7 @@ import (
 func (pg *Page) initDomainSignals() {
 	pg.domains = NewDomainSignals(true, false, string(RightTabFiles))
 	pg.MountOpenSig = myui.NewSignal(false)
+	pg.ArchivedExpandedSig = myui.NewSignal(false)
 }
 
 func (pg *Page) sessionMenuOpen() string {

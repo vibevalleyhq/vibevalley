@@ -492,9 +492,13 @@ func bootDesktopApp(ctx context.Context, opts DesktopOptions) (*DesktopApp, erro
 	sh.OnQuit = quitApp
 
 	app.Menu = platform.BuildAppMenu(platform.MenuActions{
-		NewLabel:         sh.NewLabel(),
-		OnNewItem:        sh.NewItem,
-		OnNewTerminal:    func() { sh.Navigate(string(state.RouteSessions)) },
+		NewLabel:  sh.NewLabel(),
+		OnNewItem: sh.NewItem,
+		OnNewTerminal: func() {
+			if sh.OnOpenTerminal != nil {
+				sh.OnOpenTerminal("")
+			}
+		},
 		OnCommandPalette: func() { sh.ToggleCommandPalette() },
 		OnToggleSidebar:  func() { sh.ToggleSidebar() },
 		OnToggleIsland: func() {

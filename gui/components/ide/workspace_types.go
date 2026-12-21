@@ -30,6 +30,7 @@ type SessionItem struct {
 	Title      string
 	IsWorking  bool
 	DiffBranch string
+	Archived   bool
 	LocaleZh   bool
 }
 
@@ -49,10 +50,12 @@ type SidebarProps struct {
 	MountOpenSig          *myui.Signal[bool]
 	MountPathSig          *myui.Signal[string]
 	ProjectNameSig        *myui.Signal[string]
+	ArchivedExpandedSig   *myui.Signal[bool]
 	FallbackActiveSession func() string
 	ReadHeader            func() SidebarHeaderState
 	ReadRepos             func() []RepoItem
 	ReadSessions          func(repoID string) []SessionItem
+	ReadArchivedSessions  func() []SessionItem
 
 	OnToggleSidebar     func()
 	OnFoldAll           func(nextExpanded bool)
@@ -72,5 +75,7 @@ type SidebarProps struct {
 	OnNewTerminal       func(item SessionItem)
 	OnRevealInFinder    func(item SessionItem)
 	OnCopyPath          func(item SessionItem)
+	OnArchiveSession    func(item SessionItem)
+	OnUnarchiveSession  func(item SessionItem)
 	OnCloseSession      func(item SessionItem)
 }

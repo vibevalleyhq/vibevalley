@@ -38,9 +38,6 @@ func ParseRoutePath(raw string) (route RouteID, sub string, canonical string) {
 	case strings.HasPrefix(pathPart, "/projects"), strings.HasPrefix(pathPart, "/repos"), strings.HasPrefix(pathPart, "/workspace"):
 		route = RouteProjects
 		sub = strings.TrimPrefix(strings.TrimPrefix(strings.TrimPrefix(pathPart, "/projects"), "/repos"), "/workspace")
-	case strings.HasPrefix(pathPart, "/sessions"), strings.HasPrefix(pathPart, "/terminal"):
-		route = RouteSessions
-		sub = strings.TrimPrefix(strings.TrimPrefix(pathPart, "/sessions"), "/terminal")
 	case strings.HasPrefix(pathPart, "/channels"), strings.HasPrefix(pathPart, "/chat"):
 		route = RouteChannels
 		sub = strings.TrimPrefix(strings.TrimPrefix(pathPart, "/channels"), "/chat")
@@ -89,8 +86,6 @@ func RouteDisplayName(route RouteID) string {
 		return locales.InboxInbox()
 	case RouteDashboard:
 		return locales.WebBasePlaceDashboardLabel()
-	case RouteSessions:
-		return locales.DashboardRuns()
 	case RouteBoard:
 		return locales.WebBasePlaceIssuesLabel()
 	case RouteProjects:
@@ -336,6 +331,40 @@ func (a *App) OpenTarget(route RouteID, id string) {
 		return
 	}
 	a.unavailable(route)
+}
+
+// OpenSession routes a session ID directly to its real host context:
+// issue-bound sessions open on Board, channel-bound sessions open on Channels,
+// and workspace/project sessions open in Projects.
+func (a *App) OpenSession(sessionID string) {
+	if a == nil {
+		return
+	}
+	sid := strings.TrimSpace(sessionID)
+	if sid == "" {
+		a.NavigateFrom(string(RouteProjects))
+		return
+	}
+	if a.Port.OpenSession != nil && a.Port.OpenSession(sid) {
+		return
+	}
+	if a.Store != nil && a.Store.Sessions != nil {
+		for _, sess := range a.Store.Sessions.Peek().Sessions {
+			if string(sess.Id) != sid {
+				continue
+			}
+			if sess.Issue != nil && strings.TrimSpace(*sess.Issue) != "" {
+				a.OpenTarget(RouteBoard, strings.TrimSpace(*sess.Issue))
+				return
+			}
+			if sess.Channel != nil && strings.TrimSpace(*sess.Channel) != "" {
+				a.OpenTarget(RouteChannels, strings.TrimSpace(*sess.Channel))
+				return
+			}
+			break
+		}
+	}
+	a.NavigateFrom(string(RouteProjects) + "/" + sid)
 }
 
 // OpenIssueNumber resolves an issue by its human number and opens it on the Board route.

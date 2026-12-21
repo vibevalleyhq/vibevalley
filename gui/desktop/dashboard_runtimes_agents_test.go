@@ -146,13 +146,9 @@ func TestDashboardViewTabsAndIssueJump(t *testing.T) {
 		t.Fatalf("expected retroWindow=14d, got %q", st.RetroWindow())
 	}
 
-	// Switch to Runs tab and filter Active.
-	if err := tester.Click("Runs"); err != nil {
-		t.Fatalf("click Runs tab: %v", err)
-	}
-	tester.Frame()
-	if st.Tab() != "runs" {
-		t.Fatalf("expected tab=runs, got %q", st.Tab())
+	// Standalone Runs tab is removed; sessions are viewed in their host context.
+	if _, ok := tester.Find("Runs"); ok {
+		t.Fatalf("expected redundant Runs tab removed from Dashboard")
 	}
 
 	// Return to Overview and click attention row -> navigates straight to issue #5 on /board.

@@ -7,7 +7,6 @@ package board
 
 import (
 	"fmt"
-	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -189,7 +188,7 @@ func (pg *Page) openSession(s *state.App, sessionID string) {
 	if sid == "" || s == nil {
 		return
 	}
-	s.NavigateFrom("/projects?session=" + url.QueryEscape(sid))
+	s.OpenSession(sid)
 }
 
 // ActiveSessionIDForIssue returns the active working session ID for an issue when one exists.

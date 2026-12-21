@@ -521,7 +521,6 @@ func TestCompatVisualAcceptanceWorkbenchRoutesAndDynamicIsland(t *testing.T) {
 		{"runtimes.png", state.RouteRuntimes},
 		{"agents.png", state.RouteAgents},
 		{"settings.png", state.RouteSettings},
-		{"sessions.png", state.RouteSessions},
 		{"inbox.png", state.RouteInbox},
 		{"media.png", state.RouteMedia},
 		{"devtools.png", state.RouteDev},

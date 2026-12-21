@@ -307,7 +307,7 @@ func buildChatFeedRows(
 		})
 	}
 
-	assignChatFeedSpineLinks(rows, payload)
+	rows = assignChatFeedSpineLinks(rows, payload, sid, zh, repoID)
 	payload.rows = rows
 	return rows, payload
 }
@@ -406,6 +406,20 @@ func renderChatFeedRow(p design.Palette, s *state.App, pg *Page, item chatFeedRo
 							return
 						}
 						renderChatEditGroupRow(p, s, pg, payload.opts, item, groupEntries)
+
+					case chatFeedRowProcessHeader:
+						chat.ProcessStepHeader(p, chat.ProcessStepHeaderProps{
+							Seq:     item.Seq,
+							Icon:    item.HeaderIcon,
+							Heading: item.HeaderLabel,
+							Working: item.Working,
+							Spine: chat.TreeSpineProps{
+								Enabled:      item.SpineEnabled,
+								ConnectAbove: item.SpineAbove,
+								ConnectBelow: item.SpineBelow,
+								ActiveBranch: item.SpineActive,
+							},
+						})
 
 					case chatFeedRowNextSteps:
 						if payload == nil {

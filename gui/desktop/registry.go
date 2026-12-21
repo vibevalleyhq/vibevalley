@@ -24,7 +24,6 @@ import (
 	pagesnotes "vibevalley.dev/vibevalley/gui/pages/notes"
 	pagesprojects "vibevalley.dev/vibevalley/gui/pages/projects"
 	pagesruntimes "vibevalley.dev/vibevalley/gui/pages/runtimes"
-	pagessessions "vibevalley.dev/vibevalley/gui/pages/sessions"
 	pagessettings "vibevalley.dev/vibevalley/gui/pages/settings"
 	pagesstory "vibevalley.dev/vibevalley/gui/pages/story"
 	"vibevalley.dev/vibevalley/gui/state"
@@ -48,11 +47,12 @@ type Workbench struct {
 	Dashboard *pagesdashboard.Page
 	Settings  *pagessettings.Page
 	Story     *pagesstory.Page
-	Sessions  *pagessessions.Page
 	Board     *pagesboard.Page
 	Notes     *pagesnotes.Page
 	Channels  *pageschannels.Page
 	Projects  *pagesprojects.Page
+
+	split *splitPane
 
 	// Standalone modal components
 	ShareStudio *sharecard.Studio
@@ -75,11 +75,11 @@ func NewWorkbench() *Workbench {
 		Dashboard:   pagesdashboard.New(),
 		Settings:    pagessettings.New(),
 		Story:       pagesstory.New(),
-		Sessions:    pagessessions.New(),
 		Board:       pagesboard.New(),
 		Notes:       pagesnotes.New(),
 		Channels:    pageschannels.New(),
 		Projects:    pagesprojects.New(),
+		split:       newSplitPane(),
 		ShareStudio: sharecard.NewStudio(sharecard.HostHooks{}),
 		Lightbox:    sharecard.NewLightbox(sharecard.HostHooks{}),
 	}
@@ -223,11 +223,7 @@ func (w *Workbench) Bind(s *Shell) {
 		w.Projects.OpenNewSession(s.App)
 	}
 	s.OnCreateShareCard = func() {
-		selSession := ""
-		if s.CurrentRoute() == state.RouteSessions {
-			selSession = w.Sessions.SelectedSession()
-		}
-		text, source, model := w.Projects.ActiveShareContext(selSession)
+		text, source, model := w.Projects.ActiveShareContext("")
 		if source == "" {
 			source = "VibeValley"
 		}
@@ -250,10 +246,10 @@ func (w *Workbench) Bind(s *Shell) {
 		}
 	}
 	s.OnOpenTerminal = func(cwd string) {
-		w.Sessions.OpenTerminal(s.App, cwd)
+		w.split.OpenTerminal(s, cwd)
 	}
 	s.OnOpenFile = func(path string, _ int) {
-		openPathInSplitViewer(w, s, path)
+		w.split.OpenFile(s, path)
 	}
 	s.OnOpenIslandTarget = func(target island.IslandClickTarget) {
 		w.openIslandTarget(s, target)
@@ -277,7 +273,7 @@ func (w *Workbench) applyRouterLocation(s *Shell, loc string) {
 
 	switch route {
 	case state.RouteDashboard:
-		if subID == "runs" || subID == "retro" || subID == "overview" {
+		if subID == "retro" || subID == "overview" {
 			w.Dashboard.SetTab(subID)
 		}
 	case state.RouteBoard:
@@ -301,10 +297,6 @@ func (w *Workbench) applyRouterLocation(s *Shell, loc string) {
 		if subID != "" && w.Channels.SelectedChannel() != subID {
 			w.Channels.LocateChannel(s.App, subID)
 		}
-	case state.RouteSessions:
-		if subID != "" && w.Sessions.SelectedSession() != subID {
-			w.Sessions.SetSelectedSession(subID)
-		}
 	case state.RouteNotes:
 		if subID != "" && w.Notes.SelectedNoteID.Peek() != subID {
 			_ = w.Notes.LocateNote(s.App, subID)
@@ -316,7 +308,7 @@ func (w *Workbench) applyRouterLocation(s *Shell, loc string) {
 		}
 		if sid := strings.TrimSpace(q.Get("session")); sid != "" {
 			if !w.Projects.FocusWorkspaceSession(s.App, sid, "", "", "") {
-				s.OpenTarget(state.RouteSessions, sid)
+				s.OpenSession(sid)
 			}
 			return
 		}
@@ -367,10 +359,6 @@ func (w *Workbench) RenderRouterPage(s *Shell, r *myui.Route) {
 	case r.Match("/dashboard/{rest...}"):
 		r.Title(locales.WebBasePlaceDashboardLabel)
 		w.Dashboard.Render(s.App)
-		mountOutlet()
-	case r.Match("/sessions/{sessionId...}"):
-		r.Title(locales.WebBasePlaceRunsLabel)
-		w.Sessions.Render(s.App)
 		mountOutlet()
 	case r.Match("/inbox/{rest...}"):
 		r.Title(locales.InboxInbox)
@@ -438,11 +426,7 @@ func (w *Workbench) openIslandTarget(s *Shell, target island.IslandClickTarget) 
 		s.Navigate(string(state.RouteInbox))
 	case island.IslandTargetWorkspaceSession:
 		if !w.Projects.FocusWorkspaceSession(s.App, target.SessionID, target.Repo, target.Cwd, target.Runtime) {
-			if target.SessionID != "" {
-				s.OpenTarget(state.RouteSessions, target.SessionID)
-			} else {
-				s.Navigate(string(state.RouteProjects))
-			}
+			s.OpenSession(target.SessionID)
 		}
 	case island.IslandTargetChannel:
 		if target.ChannelID != "" {
@@ -474,9 +458,7 @@ func (w *Workbench) openIslandTarget(s *Shell, target island.IslandClickTarget) 
 			w.Channels.OpenDirectChannel(s.App, agentID)
 		}
 	case island.IslandTargetSessionRun:
-		if !w.Projects.FocusExistingSession(s.App, target.SessionID) {
-			s.OpenTarget(state.RouteSessions, target.SessionID)
-		}
+		s.OpenSession(target.SessionID)
 	default:
 		if target.IssueID != "" {
 			s.OpenTarget(state.RouteBoard, target.IssueID)
@@ -499,8 +481,8 @@ func (w *Workbench) Close() {
 	if w.Lightbox != nil {
 		w.Lightbox.Close()
 	}
-	if w.Sessions != nil {
-		w.Sessions.Close()
+	if w.split != nil {
+		w.split.Close()
 	}
 	if w.Projects != nil {
 		w.Projects.Close()
@@ -542,7 +524,7 @@ func (w *Workbench) SendActiveTerminalInput(data []byte) error {
 
 // RenderSplitPane renders the right-hand split pane (GPU Terminal or File/Diff Viewer).
 func (w *Workbench) RenderSplitPane(s *Shell) {
-	w.Sessions.RenderSplitPane(s.App)
+	w.split.Render(s)
 }
 
 // OpenNotesLibrary opens the Notes library view.
@@ -599,20 +581,4 @@ func (w *Workbench) handleDesktopMarkdownLink(s *state.App, rawURL string) {
 		}
 		_ = platform.OpenExternalURL(trimmed)
 	}
-}
-
-func openPathInSplitViewer(w *Workbench, s *Shell, path string) {
-	var loaded string
-	var loadedOK bool
-	if path != "" {
-		if data, err := os.ReadFile(path); err == nil {
-			if len(data) > 64*1024 {
-				loaded = string(data[:64*1024]) + "\n// ... truncated at 64 KiB ..."
-			} else {
-				loaded = string(data)
-			}
-			loadedOK = true
-		}
-	}
-	w.Sessions.OpenFileInViewer(s.App, path, loaded, loadedOK)
 }

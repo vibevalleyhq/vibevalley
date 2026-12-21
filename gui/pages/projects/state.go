@@ -184,6 +184,7 @@ type Page struct {
 	domains               *DomainSignals
 	pickingFolder         bool
 	MountOpenSig          *myui.Signal[bool]
+	ArchivedExpandedSig   *myui.Signal[bool]
 	MountPathInput        *myui.Signal[string]
 	NewProjectNameInput   *myui.Signal[string]
 	CommitMsg             *myui.Signal[string]
@@ -222,6 +223,8 @@ type Page struct {
 	SessionUI                                                                                   map[SessionUIKey]*SessionUIState
 	emptySessionUI                                                                              *SessionUIState
 	knownBridgeSessions                                                                         map[string]bool
+	optimisticArchived                                                                          map[string]bool
+	viewingArchivedSessionID                                                                    string
 	cachedPaneHas                                                                               bool
 	cachedPaneFeedRev, cachedPaneComposerRev                                                    uint64
 	cachedSessionsSeq, cachedBoardSeq                                                           int64
@@ -331,6 +334,7 @@ func New() *Page {
 		PTYSpawning:           make(map[string]bool),
 		SessionUI:             make(map[SessionUIKey]*SessionUIState),
 		knownBridgeSessions:   make(map[string]bool),
+		optimisticArchived:    make(map[string]bool),
 		StreamPollInterval:    200 * time.Millisecond,
 		TurnFacts:             make(map[SessionUIKey]SessionTurnFacts),
 		SessionEvents:         make(map[string][]protocol.SessionEvent),

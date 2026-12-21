@@ -225,6 +225,7 @@ func (st *Page) LocateAgent(s *state.App, agentID string) bool {
 	for _, ag := range st.agents {
 		if strings.EqualFold(ag.Id, target) || (ag.Code != "" && strings.EqualFold(ag.Code, target)) {
 			st.selectedAgentID = ag.Id
+			st.templatesOpen = false
 			st.confirmDeleteAgentID = ""
 			syncAgentEditor(st, ag)
 			found = true
@@ -233,6 +234,7 @@ func (st *Page) LocateAgent(s *state.App, agentID string) bool {
 	}
 	if !found {
 		st.selectedAgentID = target
+		st.templatesOpen = false
 		if st.editDraft != nil {
 			st.editDraft.Commit(agentEditDraft{})
 		}
@@ -322,6 +324,7 @@ func ensureAgentsLoaded(s *state.App, st *Page, force bool) {
 
 	ag, rt, tpl := loadAll(context.Background())
 	applyLoaded(ag, rt, tpl)
+	st.bump(s)
 }
 
 func toggleAgentEnabled(s *state.App, st *Page, id string) {

@@ -337,8 +337,8 @@ func TestQuickSwitcherFuzzyJumpRankingAndLayerStack(t *testing.T) {
 		t.Fatalf("click switcher-item-session-sess-1: %v", err)
 	}
 	tester.Frame()
-	if sh.CurrentRoute() != state.RouteSessions || sh.CurrentSubRoute() != "/sess-1" || slices.Contains(stub.CallOps(), protocol.OpChannelDirectCreate.Op()) {
-		t.Fatalf("expected existing run without DM creation, got %s %s %v", sh.CurrentRoute(), sh.CurrentSubRoute(), stub.CallOps())
+	if sh.CurrentRoute() != state.RouteProjects || sh.CurrentSubRoute() != "/sess-1" || slices.Contains(stub.CallOps(), protocol.OpChannelDirectCreate.Op()) {
+		t.Fatalf("expected session routed to /projects/sess-1 without DM creation, got %s %s %v", sh.CurrentRoute(), sh.CurrentSubRoute(), stub.CallOps())
 	}
 }
 

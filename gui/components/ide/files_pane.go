@@ -2,6 +2,7 @@ package ide
 
 import (
 	"strconv"
+	"strings"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
@@ -135,16 +136,16 @@ func renderTreeColumn(p design.Palette, props FilesPaneProps, showResume bool, b
 			// Keep the controls outside the scrolling rows, including when the first
 			// visible file has a Git status indicator at the trailing edge.
 			myui.Row().
-				Style(style.Width(style.Percent(100)), style.Height(32), style.NoShrink(true),
-					style.Align(style.Center), style.PaddingX(8), style.Gap(4),
+				Style(style.Width(style.Percent(100)), style.Height(36), style.NoShrink(true),
+					style.Align(style.Center), style.PaddingX(10), style.Gap(6),
 					style.BorderWidth(0, 0, 1, 0), style.BorderColor(p.Line)).
 				Children(func() {
 					if showResume && len(props.OpenFiles) > 0 {
 						lastOpen := props.OpenFiles[len(props.OpenFiles)-1]
 						myui.ButtonBase().
 							Label("right-files-resume-open").
-							Style(style.Grow(1), style.MinWidth(0), style.Height(22), style.PaddingX(6),
-								style.Justify(style.Center), style.Radius(5), style.Cursor(style.CursorPointer),
+							Style(style.Direction(style.Horizontal), style.Grow(1), style.MinWidth(0), style.Height(24), style.PaddingX(6),
+								style.Align(style.Center), style.Gap(5), style.Radius(6), style.Cursor(style.CursorPointer),
 								style.Hover(style.Background(p.Hover))).
 							OnClick(func() {
 								if props.OnSelectOpenFile != nil {
@@ -152,10 +153,18 @@ func renderTreeColumn(p design.Palette, props FilesPaneProps, showResume bool, b
 								}
 							}).
 							Children(func() {
-								design.Ellipsis(lastOpen.Title, design.RoleCode, p, style.TextColor(p.Accent))
+								design.FileIcon(lastOpen.Path, false, false, 13, p)
+								design.Ellipsis(lastOpen.Title, design.RoleCode, p, style.TextColor(p.Accent), style.Grow(1), style.MinWidth(0))
 							})
 					} else {
-						design.Ellipsis(props.RepoName, design.RoleMuted, p, style.Grow(1), style.MinWidth(0))
+						design.FileIcon(props.RepoName, true, true, 16, p)
+						design.Ellipsis(props.RepoName, design.RoleBody, p,
+							style.FontSize(12.5),
+							style.FontWeight(design.FontWeightMedium),
+							style.TextColor(p.Ink),
+							style.Grow(1),
+							style.MinWidth(0),
+						)
 					}
 					design.CompactIconButton("collapseAll", locales.ProjectsCollapseAllFolders(), design.CompactToneDefault, p).
 						Label("right-files-collapse-all").
@@ -168,7 +177,7 @@ func renderTreeColumn(p design.Palette, props FilesPaneProps, showResume bool, b
 
 			treeScroll := design.ScrollContainer(p, func() {
 				myui.Column().
-					Style(style.Padding(6, 8, 12, 8), style.Gap(1), style.Width(style.Percent(100))).
+					Style(style.Padding(8, 8, 14, 8), style.Gap(2), style.Width(style.Percent(100))).
 					Children(func() {
 						if len(props.Tree) == 0 {
 							design.Text(locales.ProjectsEmptyTreeHint(), design.RoleMuted, p)
@@ -182,6 +191,12 @@ func renderTreeColumn(p design.Palette, props FilesPaneProps, showResume bool, b
 			treeScroll.Style(style.Grow(1), style.MinHeight(0))
 		})
 }
+
+const (
+	fileTreeBasePadLeft float32 = 8
+	fileTreeIndentStep  float32 = 16
+	fileTreeGuideOffset float32 = 7 // aligns vertical hairline under the center of the parent 14.5px folder icon
+)
 
 func renderFileTreeNodes(
 	p design.Palette,
@@ -197,6 +212,7 @@ func renderFileTreeNodes(
 		isDir := node.IsDir || len(node.Children) > 0
 		isExp := expandedDirs[node.ID]
 		isActive := !isDir && activeFile != "" && node.ID == activeFile
+		isDot := strings.HasPrefix(node.Label, ".")
 
 		rowBg := style.Transparent
 		if isActive {
@@ -204,43 +220,55 @@ func renderFileTreeNodes(
 		}
 
 		textCol := p.Ink
+		if isDot && !isActive {
+			textCol = p.Muted
+		}
+		fontWeight := design.FontWeightRegular
+		if isDir || isActive {
+			fontWeight = design.FontWeightMedium
+		}
+
 		badge, tip := node.GitStatus, ""
+		badgeFg, badgeBg := textCol, p.Hover
 		if isDir {
 			badge = ""
 			if node.ChangedFiles > 0 {
 				badge = strconv.Itoa(node.ChangedFiles)
 				tip = locales.ProjectsGitChangedFiles(node.ChangedFiles)
 				textCol = p.WarnInk
+				badgeFg = p.WarnInk
+				badgeBg = p.WarnSoft
 			}
 		} else {
 			switch badge {
 			case "A":
-				tip, textCol = locales.ProjectsGitFileAdded(), p.Leaf
+				tip, textCol, badgeFg, badgeBg = locales.ProjectsGitFileAdded(), p.Leaf, p.Leaf, p.OkSoft
 			case "M":
-				tip, textCol = locales.ProjectsGitFileModified(), p.WarnInk
+				tip, textCol, badgeFg, badgeBg = locales.ProjectsGitFileModified(), p.WarnInk, p.WarnInk, p.WarnSoft
 			case "D":
-				tip, textCol = locales.ProjectsGitFileDeleted(), p.Berry
+				tip, textCol, badgeFg, badgeBg = locales.ProjectsGitFileDeleted(), p.Berry, p.Berry, p.BadSoft
 			case "R":
-				tip, textCol = locales.ProjectsGitFileRenamed(), p.WarnInk
+				tip, textCol, badgeFg, badgeBg = locales.ProjectsGitFileRenamed(), p.WarnInk, p.WarnInk, p.WarnSoft
 			}
 		}
-		indent := float32(depth * 14)
-		if !isDir {
-			indent += 14
-		}
+		indent := float32(depth) * fileTreeIndentStep
+		rowDepth := depth
+		rowActive := isActive
 
-		myui.ButtonBase().
+		hg := design.NewHoverGroup()
+		row := myui.ButtonBase().
 			Label("tree-node-"+node.Slug).
 			Drag(design.PathDrag{Path: node.ID, IsDir: isDir}).
 			Style(
+				style.Position(style.Relative),
 				style.Direction(style.Horizontal),
 				style.Width(style.Percent(100)),
-				style.Height(26),
+				style.Height(28),
 				style.NoShrink(true),
-				style.Padding(0, 8, 0, 6+indent),
-				style.Gap(6),
+				style.Padding(0, 8, 0, fileTreeBasePadLeft+indent),
+				style.Gap(7),
 				style.Align(style.Center),
-				style.Radius(5),
+				style.Radius(7),
 				style.Background(rowBg),
 				style.Cursor(style.CursorPointer),
 				style.Hover(style.Background(p.Hover)),
@@ -253,23 +281,77 @@ func renderFileTreeNodes(
 				} else if onOpenFile != nil {
 					onOpenFile(node.ID)
 				}
-			}).
-			Children(func() {
-				if isDir {
-					chev := "expand"
-					if isExp {
-						chev = "choose"
-					}
-					design.Icon(chev, 10, p.Faint)
-					design.FileIcon(node.Label, true, isExp, 13.5, p)
-				} else {
-					design.FileIcon(node.Label, false, false, 13, p)
-				}
-				design.Text(node.Label, design.RoleBody, p, style.TextColor(textCol), style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.Overflow(style.Clip))
-				if badge != "" {
-					myui.Text(badge).Label("tree-change-"+node.Slug).Tooltip(tip).Style(design.FontSans(), style.FontSize(11), style.FontWeight(design.FontWeightMedium), style.NoShrink(true), style.TextColor(textCol))
-				}
 			})
+
+		hg.Attach(row).Children(func() {
+			if rowDepth > 0 || rowActive {
+				myui.Box().
+					Style(
+						style.Position(style.Absolute),
+						style.Left(0),
+						style.Top(0),
+						style.Right(0),
+						style.Bottom(0),
+					).
+					Draw(func(pt *myui.Painter, r myui.Rect) {
+						if rowDepth > 0 {
+							guideCol := p.Line.Alpha(0.75)
+							deepGuideCol := p.LineStrong.Alpha(0.55)
+							for lvl := range rowDepth {
+								gx := r.X + fileTreeBasePadLeft + fileTreeGuideOffset + float32(lvl)*fileTreeIndentStep
+								col := guideCol
+								if lvl == rowDepth-1 {
+									col = deepGuideCol
+								}
+								pt.Fill(myui.Rect{X: gx, Y: r.Y - 1, W: 1, H: r.H + 2}, col, 0)
+							}
+						}
+						if rowActive {
+							barH := min(float32(14), max(float32(8), r.H-12))
+							pt.Fill(myui.Rect{
+								X: r.X + 2,
+								Y: r.Y + (r.H-barH)*0.5,
+								W: 2.5,
+								H: barH,
+							}, p.Accent, 1.25)
+						}
+					})
+			}
+
+			if isDir {
+				design.FileIconWithHover(node.Label, true, isExp, 15, hg, p)
+			} else {
+				design.FileIconWithHover(node.Label, false, false, 14, hg, p)
+			}
+			design.Text(node.Label, design.RoleBody, p,
+				style.FontSize(12.5),
+				style.FontWeight(fontWeight),
+				style.TextColor(textCol),
+				style.Grow(1),
+				style.MinWidth(0),
+				style.SingleLine(true),
+				style.Overflow(style.Clip),
+			)
+			if badge != "" {
+				myui.Box().
+					Tooltip(tip).
+					Style(
+						style.MinWidth(18),
+						style.Height(16),
+						style.PaddingX(5),
+						style.Align(style.Center),
+						style.Justify(style.Center),
+						style.Radius(8),
+						style.Background(badgeBg),
+						style.NoShrink(true),
+					).
+					Children(func() {
+						myui.Text(badge).
+							Label("tree-change-"+node.Slug).
+							Style(design.FontMono(), style.FontSize(10), style.FontWeight(design.FontWeightMedium), style.NoShrink(true), style.TextColor(badgeFg))
+					})
+			}
+		})
 
 		if isDir && isExp && len(node.Children) > 0 {
 			renderFileTreeNodes(p, node.Children, expandedDirs, activeFile, depth+1, onToggleDir, onOpenFile)

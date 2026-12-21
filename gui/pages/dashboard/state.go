@@ -1,4 +1,4 @@
-// Package dashboard implements the desktop Workbench Overview, Retro, and Runs dashboard page.
+// Package dashboard implements the desktop Workbench Overview and Retro dashboard page.
 // All UI state lives on the MyGo main thread using Solid-2 Stores, Signals, and Memos
 // with zero mutexes.
 package dashboard
@@ -29,9 +29,8 @@ type dashboardUXState struct {
 // on the MyGo main thread with zero mutexes.
 type Page struct {
 	rev               *myui.Signal[uint64]
-	tabSig            *myui.Signal[string] // "overview" | "retro" | "runs"
+	tabSig            *myui.Signal[string] // "overview" | "retro"
 	retroWindowSig    *myui.Signal[protocol.RetroWindow]
-	runsFilterSig     *myui.Signal[string] // "all" | "active" | "ended"
 	digest            *protocol.MorningDigest
 	digestBoardSeq    int64
 	digestReloadRev   *myui.Signal[uint64]
@@ -50,7 +49,6 @@ func New() *Page {
 		rev:             myui.NewSignal[uint64](0),
 		tabSig:          myui.NewSignal("overview"),
 		retroWindowSig:  myui.NewSignal(protocol.RetroWindowDays7),
-		runsFilterSig:   myui.NewSignal("all"),
 		digestReloadRev: myui.NewSignal[uint64](0),
 		retroReloadRev:  myui.NewSignal[uint64](0),
 		triageConfirmed: map[string]bool{},
@@ -78,13 +76,6 @@ func (st *Page) ensureTabSig() *myui.Signal[string] {
 		st.tabSig = myui.NewSignal("overview")
 	}
 	return st.tabSig
-}
-
-func (st *Page) ensureRunsFilterSig() *myui.Signal[string] {
-	if st.runsFilterSig == nil {
-		st.runsFilterSig = myui.NewSignal("all")
-	}
-	return st.runsFilterSig
 }
 
 func (st *Page) ensureDigestReloadRev() *myui.Signal[uint64] {
@@ -352,7 +343,7 @@ func (st *Page) openDecisionTarget(s *state.App, item dashboardAttentionItem) {
 	case "issue":
 		s.OpenTarget(state.RouteBoard, item.IssueID)
 	case "session":
-		s.OpenTarget(state.RouteSessions, item.SessionID)
+		s.OpenSession(item.SessionID)
 	case "channel":
 		s.OpenTarget(state.RouteChannels, item.ChannelID)
 	default:
@@ -463,16 +454,6 @@ func (st *Page) ResolveRetroReport(s *state.App, board *protocol.BoardSlice, win
 	st.retroWindowLoaded = win
 	st.retroBoardSeq = boardSeq
 	return got
-}
-
-func countWorkingSessions(sessions []protocol.SessionView) int {
-	n := 0
-	for _, sess := range sessions {
-		if !sess.FreeUser && sess.Phase.Tag == protocol.PhaseKindWorking {
-			n++
-		}
-	}
-	return n
 }
 
 func workingSessionsOf(sessions []protocol.SessionView) []protocol.SessionView {

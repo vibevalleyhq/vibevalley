@@ -16,7 +16,7 @@ import (
 	"vibevalley.dev/vibevalley/locales"
 )
 
-// Render mounts the Dashboard Overview/Retro/Runs route inside the desktop Shell.
+// Render mounts the Dashboard Overview/Retro route inside the desktop Shell.
 func (st *Page) Render(s *state.App) {
 	p := s.Env.Palette
 	readTab := func() string {
@@ -24,11 +24,8 @@ func (st *Page) Render(s *state.App) {
 		if strings.HasPrefix(sub, "/retro") {
 			return "retro"
 		}
-		if strings.HasPrefix(sub, "/runs") {
-			return "runs"
-		}
 		tab := st.ensureTabSig().Get()
-		if tab == "" {
+		if tab != "retro" {
 			return "overview"
 		}
 		return tab
@@ -39,8 +36,7 @@ func (st *Page) Render(s *state.App) {
 		Style(style.Grow(1), style.MinHeight(0), style.Height(style.Percent(100)), style.Background(p.Page)).
 		Children(func() {
 			myui.Dynamic(func() {
-				sessionsSlice := sessionsSliceGet(s)
-				renderDashboardHeader(s, p, st, readTab(), countWorkingSessions(sessionsSlice.Sessions))
+				renderDashboardHeader(s, p, st, readTab())
 			})
 			myui.DynamicOn(readTab, func(tab string) {
 				var digestAsync *myui.Async[protocol.MorningDigest]
@@ -48,7 +44,6 @@ func (st *Page) Render(s *state.App) {
 				switch tab {
 				case "retro":
 					retroAsync = st.newRetroAsync(s)
-				case "runs":
 				default:
 					digestAsync = st.newDigestAsync(s)
 				}
@@ -57,8 +52,6 @@ func (st *Page) Render(s *state.App) {
 						switch tab {
 						case "retro":
 							renderDashboardRetro(s, p, st, retroAsync)
-						case "runs":
-							renderDashboardRuns(s, p, st)
 						default:
 							renderDashboardOverview(s, p, st, digestAsync)
 						}
@@ -68,7 +61,7 @@ func (st *Page) Render(s *state.App) {
 		})
 }
 
-func renderDashboardHeader(s *state.App, p design.Palette, st *Page, tab string, activeCount int) {
+func renderDashboardHeader(s *state.App, p design.Palette, st *Page, tab string) {
 	maxW := float32(1024)
 	myui.Row().
 		Label("dashboard-header").
@@ -102,7 +95,6 @@ func renderDashboardHeader(s *state.App, p design.Palette, st *Page, tab string,
 					tabOpts := []design.SegmentedOption{
 						{ID: "overview", Label: locales.CommonOverview(), TestLabel: "Overview"},
 						{ID: "retro", Label: locales.DashboardRetro(), TestLabel: "Retro"},
-						{ID: "runs", Label: locales.DashboardRuns(), TestLabel: "Runs", Count: activeCount},
 					}
 					tabSel := myui.NewSignal(max(0, slices.IndexFunc(tabOpts, func(o design.SegmentedOption) bool { return o.ID == tab })))
 					design.Segmented(tabSel, tabOpts, false, p).OnChange(func() {
@@ -238,15 +230,6 @@ func renderDashboardPulseCard(
 					design.Text(locales.DashboardActiveRuntimesExecutionPulse(), design.RoleMuted, p, style.SingleLine(true))
 					design.CountPill(fmt.Sprintf("%d", len(working)), false, p)
 				})
-				if len(working) > 0 {
-					myui.ButtonBase().Label("Open Runs").Style(style.Cursor(style.CursorPointer)).OnClick(func() {
-						st.SetTab("runs")
-						s.RecordSelection(state.RouteDashboard, "")
-						s.Invalidate()
-					}).Children(func() {
-						design.Text(locales.DashboardRuns(), design.RoleMuted, p, style.SingleLine(true))
-					})
-				}
 			})
 
 			if len(working) == 0 {
@@ -290,7 +273,7 @@ func renderDashboardPulseCard(
 						style.Cursor(style.CursorPointer),
 					).
 					OnClick(func() {
-						s.OpenTarget(state.RouteSessions, sessID)
+						s.OpenSession(sessID)
 					}).
 					Children(func() {
 						design.AgentAvatar(sess.Name, role, 26, p)
@@ -417,13 +400,11 @@ func renderDashboardHeroCard(s *state.App, p design.Palette, st *Page, ov dashbo
 			ctaAction = func() { st.openOverviewDecision(s, top) }
 		}
 	} else if len(working) > 0 {
+		firstWorking := working[0]
 		ctaHeadline = uxText(s, fmt.Sprintf("当前有 %d 个 Agent 会话正在执行中。", len(working)), fmt.Sprintf("%d active agent session(s) running.", len(working)))
-		ctaLabel, ctaIcon = uxText(s, "查看运行脉冲", "View Active Runs"), "play"
+		ctaLabel, ctaIcon = uxText(s, "查看运行会话", "Open Active Session"), "play"
 		ctaAction = func() {
-			st.ensureRunsFilterSig().Set("active")
-			st.SetTab("runs")
-			s.RecordSelection(state.RouteDashboard, "")
-			s.Invalidate()
+			s.OpenSession(string(firstWorking.Id))
 		}
 	} else {
 		var latest int64
@@ -442,8 +423,8 @@ func renderDashboardHeroCard(s *state.App, p design.Palette, st *Page, ov dashbo
 			}
 			latest = session.LastRun.At
 			ctaHeadline = session.Name
-			ctaLabel, ctaIcon = uxText(s, "查看最近运行", "View recent run"), "clock"
-			ctaAction = func() { s.OpenTarget(state.RouteSessions, session.Id) }
+			ctaLabel, ctaIcon = uxText(s, "打开最近会话", "Open recent session"), "clock"
+			ctaAction = func() { s.OpenSession(string(session.Id)) }
 		}
 	}
 
@@ -589,10 +570,11 @@ func renderDashboardSecondaryCollapsible(
 		}
 		myui.Row().Label("dashboard-kpi-row").Style(style.Width(style.Percent(100)), style.Gap(12)).Children(func() {
 			renderDashboardKpiCard("dashboard-kpi-working", "log", locales.DashboardRunningSessions(), fmt.Sprintf("%d", len(working)), "", false, func() {
-				st.ensureRunsFilterSig().Set("active")
-				st.SetTab("runs")
-				s.RecordSelection(state.RouteDashboard, "")
-				s.Invalidate()
+				if len(working) > 0 {
+					s.OpenSession(string(working[0].Id))
+				} else {
+					s.Navigate("/projects")
+				}
 			}, p)
 			renderDashboardKpiCard("dashboard-kpi-waiting", "chat", locales.DashboardWaitingOnYou(), fmt.Sprintf("%d", waitingCount), "", waitingCount > 0, func() {
 				if waitingCount > 0 {

@@ -233,27 +233,59 @@ func renderTemplateCard(s *state.App, p design.Palette, st *Page, tpl protocol.A
 			myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
 				design.Text(targetRuntime, design.RoleCaption, p, style.SingleLine(true))
 				tplCopy := tpl
-				myui.ButtonBase().
-					Label("Adopt Template "+tpl.Id).
-					Style(
-						style.Height(26),
-						style.PaddingX(10),
-						style.Align(style.Center),
-						style.Justify(style.Center),
-						style.Radius(design.DefaultRadii.MD),
-						style.Background(p.Page),
-						style.BorderWidth(1),
-						style.BorderColor(p.Line),
-						style.Hover(style.Background(p.Hover)),
-						style.Cursor(style.CursorPointer),
-					).
-					OnClick(func() {
-						adoptAgentTemplate(s, st, tplCopy, targetRuntime)
-						st.bump(s)
-					}).
-					Children(func() {
-						design.Text(locales.AgentsCreateDirect(), design.RoleMuted, p, style.TextColor(p.Ink), style.SingleLine(true))
-					})
+				installedID, installing := st.installedAgentForTemplate(tpl.Id)
+				switch {
+				case installing:
+					zh := s == nil || s.Locale != protocol.LocaleEn
+					design.TagWithIcon("wait", design.PickLocale(zh, "安装中…", "Installing..."), design.TagToneWait, p).
+						Label("Installing Template " + tpl.Id)
+				case installedID != "":
+					myui.ButtonBase().
+						Label("Inspect Template "+tpl.Id).
+						Style(
+							style.Direction(style.Horizontal),
+							style.Height(26),
+							style.PaddingX(10),
+							style.Gap(5),
+							style.Align(style.Center),
+							style.Justify(style.Center),
+							style.Radius(design.DefaultRadii.MD),
+							style.Background(p.Selected),
+							style.BorderWidth(1),
+							style.BorderColor(p.Line),
+							style.Hover(style.Background(p.Hover)),
+							style.Cursor(style.CursorPointer),
+						).
+						OnClick(func() {
+							st.LocateAgent(s, installedID)
+						}).
+						Children(func() {
+							design.Icon("check", 11, p.Leaf)
+							design.Text(locales.AgentsAddedView(), design.RoleMuted, p, style.TextColor(p.Ink), style.SingleLine(true))
+						})
+				default:
+					myui.ButtonBase().
+						Label("Adopt Template "+tpl.Id).
+						Style(
+							style.Height(26),
+							style.PaddingX(10),
+							style.Align(style.Center),
+							style.Justify(style.Center),
+							style.Radius(design.DefaultRadii.MD),
+							style.Background(p.Page),
+							style.BorderWidth(1),
+							style.BorderColor(p.Line),
+							style.Hover(style.Background(p.Hover)),
+							style.Cursor(style.CursorPointer),
+						).
+						OnClick(func() {
+							adoptAgentTemplate(s, st, tplCopy, targetRuntime)
+							st.bump(s)
+						}).
+						Children(func() {
+							design.Text(locales.AgentsCreateDirect(), design.RoleMuted, p, style.TextColor(p.Ink), style.SingleLine(true))
+						})
+				}
 			})
 		})
 }
@@ -391,8 +423,28 @@ func renderAgentStatusTag(s *state.App, p design.Palette, st *Page, agentID stri
 	}
 }
 
+func (st *Page) installedAgentForTemplate(tplID string) (agentID string, installing bool) {
+	var fallback string
+	for _, ag := range st.agents {
+		if st.installingAgentIDs[ag.Id] {
+			continue
+		}
+		if ag.Id == tplID {
+			return ag.Id, st.installingTemplates[tplID]
+		}
+		if fallback == "" && ag.From != nil && ag.From.Template == tplID {
+			fallback = ag.Id
+		}
+	}
+	return fallback, st.installingTemplates[tplID]
+}
+
 func (st *Page) adoptTemplateOptimistic(s *state.App, tpl protocol.AgentTemplate, runtimeID string) {
 	if st.installingTemplates[tpl.Id] {
+		return
+	}
+	if existingID, _ := st.installedAgentForTemplate(tpl.Id); existingID != "" {
+		st.LocateAgent(s, existingID)
 		return
 	}
 	n := len(st.agents) + 1

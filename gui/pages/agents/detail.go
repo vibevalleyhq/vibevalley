@@ -164,7 +164,7 @@ func renderAgentSessionAndIssueOps(s *state.App, p design.Palette, st *Page, ag 
 				design.ActionButtonWithIcon("clock", design.PickLocale(zh, "查看轨迹", "Open Trajectory"), design.ButtonSecondary, p).
 					Label("agent-open-trajectory").
 					OnClick(func() {
-						s.OpenTarget(state.RouteSessions, sessID)
+						s.OpenSession(sessID)
 					})
 			}
 

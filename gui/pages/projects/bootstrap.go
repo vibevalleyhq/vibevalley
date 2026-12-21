@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -350,6 +351,10 @@ func (pg *Page) syncReposFromBridgeLocked(s *state.App) *pendingDiffLoad {
 		if sess.Cwd != nil {
 			keyBuilder.WriteString(*sess.Cwd)
 		}
+		keyBuilder.WriteByte('\x1f')
+		if sess.Archived != nil {
+			keyBuilder.WriteString(strconv.FormatInt(*sess.Archived, 10))
+		}
 		keyBuilder.WriteByte(',')
 	}
 	for _, rh := range board.RepoHealth {
@@ -362,6 +367,7 @@ func (pg *Page) syncReposFromBridgeLocked(s *state.App) *pendingDiffLoad {
 	}
 	pg.SyncedRepoKeys = key
 
+	pg.reconcileArchivedBridgeSessionsLocked(sessions)
 	existingByPath := make(map[string]*RepoEntry, len(pg.Repos))
 	existingByProjectID := make(map[protocol.ProjectId]*RepoEntry, len(pg.Repos))
 	existingByName := make(map[string]*RepoEntry, len(pg.Repos))
@@ -425,12 +431,12 @@ func (pg *Page) syncReposFromBridgeLocked(s *state.App) *pendingDiffLoad {
 			continue
 		}
 		pg.knownBridgeSessions[sid] = true
-		if sess.Phase.Tag != protocol.PhaseKindClosed {
+		if sess.Phase.Tag != protocol.PhaseKindClosed && (!pg.isSessionArchivedLocked(sess) || sid == pg.viewingArchivedSessionID) {
 			liveIDs[sid] = true
 		}
 	}
 
-	// Prune sessions closed on the backend so they do not linger in workspace tabs or SessionUI.
+	// Prune sessions closed or archived on the backend so they do not linger in active workspace tabs.
 	for _, r := range pg.Repos {
 		for i := len(r.Layout.Sessions) - 1; i >= 0; i-- {
 			sw := r.Layout.Sessions[i]
@@ -454,7 +460,7 @@ func (pg *Page) syncReposFromBridgeLocked(s *state.App) *pendingDiffLoad {
 	// then fall back to matching real disk CWD for legacy workspace sessions.
 	layoutDirty := false
 	for _, sess := range sessions {
-		if sess.Phase.Tag == protocol.PhaseKindClosed {
+		if sess.Phase.Tag == protocol.PhaseKindClosed || (pg.isSessionArchivedLocked(sess) && string(sess.Id) != pg.viewingArchivedSessionID) {
 			continue
 		}
 		if sess.ProjectId != nil && *sess.ProjectId != "" {
@@ -526,7 +532,7 @@ func BuildLogicalProjectEntry(proj protocol.Project, sessions []protocol.Session
 		Layout:       workspace.NewLayout(),
 	}
 	for _, sess := range sessions {
-		if sess.Phase.Tag == protocol.PhaseKindClosed {
+		if sess.Phase.Tag == protocol.PhaseKindClosed || sess.Archived != nil {
 			continue
 		}
 		if sess.ProjectId != nil && *sess.ProjectId == proj.Id {
@@ -626,6 +632,9 @@ func (pg *Page) applySavedLayoutLocked(entry *RepoEntry, sessions []protocol.Ses
 	}
 	entry.Layout = savedL.Clone()
 	for _, sess := range sessions {
+		if sess.Archived != nil {
+			continue
+		}
 		if sess.Cwd != nil && filepath.Clean(strings.TrimSpace(*sess.Cwd)) == entry.Path {
 			attachSessionToRepoLayout(entry, sess)
 		}
@@ -702,7 +711,7 @@ func buildRepoEntry(name, repoPath string, branchHint *string, sessions []protoc
 
 	layout := workspace.NewLayout()
 	for _, sess := range sessions {
-		if sess.Phase.Tag == protocol.PhaseKindClosed {
+		if sess.Phase.Tag == protocol.PhaseKindClosed || sess.Archived != nil {
 			continue
 		}
 		if sess.Cwd != nil && filepath.Clean(strings.TrimSpace(*sess.Cwd)) == clean {

@@ -1,6 +1,7 @@
 package projects
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -8,8 +9,10 @@ import (
 
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/components/chat"
+	"vibevalley.dev/vibevalley/gui/components/ide"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/state"
+	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
@@ -398,5 +401,101 @@ func TestProjectsUXFileLineHighlightAndTerminalErrorExtract(t *testing.T) {
 	}
 	if codeBounds.X != paneBounds.X || codeBounds.W != paneBounds.W {
 		t.Fatalf("expected flush edge-to-edge code-block width, got pane=%+v code=%+v", paneBounds, codeBounds)
+	}
+}
+
+func TestProjectsArchiveUnarchiveAndViewArchivedSession(t *testing.T) {
+	pg, s, stub := newSeededProjectsHarness(t)
+	dir := initTempGitRepoUX(t)
+	tsNow := int64(1735000000000)
+
+	var archiveCalls []protocol.OnSet
+	stub.callFn = func(op string, payload json.RawMessage) (bridge.CallReply, error) {
+		if op == protocol.OpSessionArchiveSet.Op() {
+			var req protocol.OnSet
+			if err := json.Unmarshal(payload, &req); err != nil {
+				t.Errorf("unmarshal archive req: %v", err)
+			}
+			archiveCalls = append(archiveCalls, req)
+		}
+		return bridge.CallReply{}, nil
+	}
+
+	stub.mu.Lock()
+	resting := protocol.PhaseView{Tag: protocol.PhaseKindResting, Resting: &protocol.PhaseResting{}}
+	stub.bundle.Sessions.Sessions = []protocol.SessionView{
+		{Id: "sess-a", Name: "Alpha", Runtime: "antigravity", Cwd: &dir, Phase: resting},
+		{Id: "sess-b", Name: "Beta", Runtime: "antigravity", Cwd: &dir, Phase: resting},
+	}
+	stub.mu.Unlock()
+	if err := s.Bridge.AttachEmbedded(stub); err != nil {
+		t.Fatalf("AttachEmbedded: %v", err)
+	}
+	s.BumpSlice(protocol.SliceMaskSessions)
+
+	repo := BuildRepoEntry("demo", dir, nil, stub.bundle.Sessions.Sessions)
+	pg.Repos = []*RepoEntry{repo}
+	pg.ActiveRepoID = repo.ID
+	pg.ExpandedRepos[repo.ID] = true
+
+	noopSync := func() *RepoEntry { return repo }
+	activeBefore := readProjectsSidebarSessions(s, pg, repo.ID, noopSync)
+	if len(activeBefore) != 2 {
+		t.Fatalf("expected 2 active sessions before archive, got %d", len(activeBefore))
+	}
+
+	// 1. Archive sess-b: removes from active sidebar, shows in Archived sidebar, sends RPC + Undo toast.
+	itemB := ide.SessionItem{
+		RowKey: "sess-b", RepoID: repo.ID, RepoName: repo.Name,
+		SessionID: "sess-b", CWD: dir, Runtime: "antigravity", Title: "Beta",
+	}
+	pg.setSessionArchived(s, itemB, true)
+	if len(archiveCalls) != 1 || archiveCalls[0].Id != "sess-b" || !archiveCalls[0].On {
+		t.Fatalf("expected session.archive.set(sess-b, true), got %+v", archiveCalls)
+	}
+	activeAfter := readProjectsSidebarSessions(s, pg, repo.ID, noopSync)
+	if len(activeAfter) != 1 || activeAfter[0].SessionID != "sess-a" {
+		t.Fatalf("expected only sess-a active after archiving sess-b, got %+v", activeAfter)
+	}
+	archivedList := readProjectsSidebarArchivedSessions(s, pg, noopSync)
+	if len(archivedList) != 1 || archivedList[0].SessionID != "sess-b" || !archivedList[0].Archived {
+		t.Fatalf("expected sess-b in archived list, got %+v", archivedList)
+	}
+
+	// Reflect server state with Archived timestamp.
+	stub.mu.Lock()
+	stub.bundle.Sessions.Sessions[1].Archived = &tsNow
+	stub.bundle.Sessions.Seq++
+	stub.mu.Unlock()
+	if err := s.Bridge.AttachEmbedded(stub); err != nil {
+		t.Fatalf("AttachEmbedded after archive: %v", err)
+	}
+	s.BumpSlice(protocol.SliceMaskSessions)
+
+	// 2. Opening archived sess-b views it without adding it back to active repo list.
+	pg.openArchivedSession(s, archivedList[0])
+	if activeSW := repo.Layout.ActiveSessionPtr(); activeSW == nil || activeSW.SessionID() != "sess-b" {
+		t.Fatalf("expected sess-b active in chat stage while viewing archived, got %+v", activeSW)
+	}
+	if activeWhileViewing := readProjectsSidebarSessions(s, pg, repo.ID, noopSync); len(activeWhileViewing) != 1 || activeWhileViewing[0].SessionID != "sess-a" {
+		t.Fatalf("expected archived sess-b excluded from active sidebar while viewing, got %+v", activeWhileViewing)
+	}
+
+	// 3. Switching back to active sess-a closes temporary archived view.
+	pg.activateSession(s, repo, "sess-a", "sess-a", dir, "antigravity", false)
+	if _, ok := repo.Layout.FindChatBySessionID("sess-b"); ok {
+		t.Fatalf("expected temporary archived sess-b tab closed on switching away")
+	}
+
+	// 4. Unarchive sess-b via Undo or menu action: calls session.archive.set(false) and restores it.
+	pg.setSessionArchived(s, archivedList[0], false)
+	if len(archiveCalls) != 2 || archiveCalls[1].Id != "sess-b" || archiveCalls[1].On {
+		t.Fatalf("expected session.archive.set(sess-b, false), got %+v", archiveCalls)
+	}
+	if activeRestored := readProjectsSidebarSessions(s, pg, repo.ID, noopSync); len(activeRestored) != 2 {
+		t.Fatalf("expected 2 active sessions after unarchive, got %+v", activeRestored)
+	}
+	if archivedAfterRestore := readProjectsSidebarArchivedSessions(s, pg, noopSync); len(archivedAfterRestore) != 0 {
+		t.Fatalf("expected 0 archived sessions after unarchive, got %+v", archivedAfterRestore)
 	}
 }

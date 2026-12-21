@@ -1,13 +1,11 @@
 package desktop
 
 import (
-	"fmt"
 	"strings"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/host/updater"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
@@ -81,12 +79,11 @@ func (s *Shell) View() {
 			OnShortcut(myui.Cmd, myui.Key1, func() { s.Navigate(string(state.RouteChannels)) }).
 			OnShortcut(myui.Cmd, myui.Key2, func() { s.Navigate(string(state.RouteBoard)) }).
 			OnShortcut(myui.Cmd, myui.Key3, func() { s.Navigate(string(state.RouteProjects)) }).
-			OnShortcut(myui.Cmd, myui.Key4, func() { s.Navigate(string(state.RouteSessions)) }).
-			OnShortcut(myui.Cmd, myui.Key5, func() { s.Navigate(string(state.RouteNotes)) }).
-			OnShortcut(myui.Cmd, myui.Key6, func() { s.Navigate(string(state.RouteMedia)) }).
-			OnShortcut(myui.Cmd, myui.Key7, func() { s.Navigate(string(state.RouteFarm)) }).
-			OnShortcut(myui.Cmd, myui.Key8, func() { s.Navigate(string(state.RouteRuntimes)) }).
-			OnShortcut(myui.Cmd, myui.Key9, func() { s.Navigate(string(state.RouteAgents)) }).
+			OnShortcut(myui.Cmd, myui.Key4, func() { s.Navigate(string(state.RouteNotes)) }).
+			OnShortcut(myui.Cmd, myui.Key5, func() { s.Navigate(string(state.RouteMedia)) }).
+			OnShortcut(myui.Cmd, myui.Key6, func() { s.Navigate(string(state.RouteFarm)) }).
+			OnShortcut(myui.Cmd, myui.Key7, func() { s.Navigate(string(state.RouteRuntimes)) }).
+			OnShortcut(myui.Cmd, myui.Key8, func() { s.Navigate(string(state.RouteAgents)) }).
 			OnShortcut(myui.Cmd|myui.Shift, myui.KeyV, func() { s.ToggleVoiceCall(string(s.CurrentRoute())) }).
 			OnShortcut(myui.Cmd|myui.Shift, myui.KeyM, func() { s.ToggleVoiceMute() }).
 			OnShortcut(myui.Cmd|myui.Shift, myui.KeyPeriod, func() { s.EmergencyStopComputerAndVoiceTask() }).
@@ -436,7 +433,7 @@ func (s *Shell) renderRail(p design.Palette, connStatus bridge.ConnectionStatus,
 				style.Align(style.Center),
 			).Children(func() {
 				s.renderRailDivider(p, 0, 4, compact)
-				s.renderRailUpdateSlot(p, compact)
+				s.RenderRailUpdateSlot(p, compact)
 				for _, item := range DefaultNavItems {
 					if item.Group == "bottom" {
 						s.renderRailNavSlot(item, navBadgeInfo{}, compact, p)
@@ -587,130 +584,6 @@ func (s *Shell) renderRailNavSlot(it NavItem, badge navBadgeInfo, compact bool, 
 			}
 			renderRailBadge(badge, compact, p)
 		})
-}
-
-func (s *Shell) renderRailUpdateSlot(p design.Palette, compact bool) {
-	st := s.UpdateSnapshot()
-	slotW, slotH, iconSz := float32(64), float32(50), float32(20)
-	if compact {
-		slotW, slotH, iconSz = 40, 40, 18
-	}
-	switch st.Phase {
-	case updater.UpdateReady:
-		tip := locales.ShellUpdateReadyTooltip()
-		if st.NextVersion != "" {
-			tip = fmt.Sprintf("v%s · %s", st.NextVersion, tip)
-		}
-		myui.ButtonBase().
-			Label("rail-update-ready").
-			Tooltip(tip).
-			Style(
-				style.Direction(style.Vertical),
-				style.Width(slotW),
-				style.Height(slotH),
-				style.PaddingX(2),
-				style.NoShrink(true),
-				style.Align(style.Center),
-				style.Justify(style.Center),
-				style.Gap(2),
-				style.Radius(design.DefaultRadii.LG),
-				style.Background(p.OkSoft),
-				style.BorderWidth(1),
-				style.BorderColor(p.Accent.Alpha(0.32)),
-				style.Cursor(style.CursorPointer),
-				style.Hover(style.Background(p.Accent.Alpha(0.18))),
-				style.Pressed(style.Opacity(0.86)),
-			).
-			OnClick(func() {
-				if err := s.InstallUpdateAndRestart(); err != nil {
-					s.NotifyError(locales.SettingsUpdateRestartInstall(), err)
-				}
-				s.BumpChrome()
-			}).
-			Children(func() {
-				design.Icon("update", iconSz, p.OkInk)
-				if !compact {
-					design.EllipsisText(
-						locales.ShellUpdateReady(),
-						design.FontSans(),
-						style.FontSize(design.DefaultTypography.Size2XS.Size),
-						style.FontWeight(style.Weight(design.FontWeightRegular)),
-						style.TextColor(p.OkInk),
-						style.MaxWidth(60),
-					)
-				}
-			})
-
-	case updater.UpdateInstalling:
-		myui.Column().
-			Label("rail-update-installing").
-			Style(
-				style.Width(slotW),
-				style.Height(slotH),
-				style.PaddingX(2),
-				style.NoShrink(true),
-				style.Align(style.Center),
-				style.Justify(style.Center),
-				style.Gap(2),
-				style.Radius(design.DefaultRadii.LG),
-				style.Background(p.Selected),
-			).
-			Children(func() {
-				design.Icon("update", iconSz, p.Muted)
-				if !compact {
-					design.EllipsisText(
-						locales.ShellUpdateInstalling(),
-						design.FontSans(),
-						style.FontSize(design.DefaultTypography.Size2XS.Size),
-						style.FontWeight(style.Weight(design.FontWeightRegular)),
-						style.TextColor(p.Muted),
-						style.MaxWidth(60),
-					)
-				}
-			})
-
-	case updater.UpdateManual:
-		tip := locales.SettingsUpdateManualHint()
-		if st.NextVersion != "" {
-			tip = fmt.Sprintf("v%s · %s", st.NextVersion, tip)
-		}
-		myui.ButtonBase().
-			Label("rail-update-manual").
-			Tooltip(tip).
-			Style(
-				style.Direction(style.Vertical),
-				style.Width(slotW),
-				style.Height(slotH),
-				style.PaddingX(2),
-				style.NoShrink(true),
-				style.Align(style.Center),
-				style.Justify(style.Center),
-				style.Gap(2),
-				style.Radius(design.DefaultRadii.LG),
-				style.Background(p.WarnSoft),
-				style.BorderWidth(1),
-				style.BorderColor(p.Wheat.Alpha(0.45)),
-				style.Cursor(style.CursorPointer),
-				style.Hover(style.Background(p.Wheat.Alpha(0.22))),
-				style.Pressed(style.Opacity(0.86)),
-			).
-			OnClick(func() {
-				s.Navigate(string(state.RouteSettings) + "/updates")
-			}).
-			Children(func() {
-				design.Icon("update", iconSz, p.WarnInk)
-				if !compact {
-					design.EllipsisText(
-						locales.ShellUpdateManual(),
-						design.FontSans(),
-						style.FontSize(design.DefaultTypography.Size2XS.Size),
-						style.FontWeight(style.Weight(design.FontWeightRegular)),
-						style.TextColor(p.WarnInk),
-						style.MaxWidth(60),
-					)
-				}
-			})
-	}
 }
 
 func (s *Shell) renderDefaultPlaceholder(p design.Palette) {

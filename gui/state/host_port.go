@@ -21,7 +21,6 @@ const (
 	RouteDashboard RouteID = "/dashboard"
 	RouteBoard     RouteID = "/board"
 	RouteProjects  RouteID = "/projects"
-	RouteSessions  RouteID = "/sessions"
 	RouteChannels  RouteID = "/channels"
 	RouteInbox     RouteID = "/inbox"
 	RouteNotes     RouteID = "/notes"
@@ -149,6 +148,7 @@ type HostPort struct {
 	OpenImageLightbox       func(filePath, title string)
 	OpenImageShare          func(raw []byte, alt, source, model string)
 	OpenLocalProject        func()
+	OpenSession             func(sessionID string) bool
 	PickFile                func(title string) (string, bool)
 	PickFilesAsync          func(title string, multiple bool, onPicked func([]string)) bool
 	CanPickFiles            func() bool

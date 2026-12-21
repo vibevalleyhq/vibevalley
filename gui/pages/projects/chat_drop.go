@@ -13,6 +13,7 @@ import (
 
 	"vibevalley.dev/vibevalley/gui/components/chat"
 	"vibevalley.dev/vibevalley/gui/design"
+	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
@@ -479,6 +480,101 @@ func (pg *Page) applyDroppedResultsOnMain(
 
 	pg.schedulePersistProjectsState(s)
 	pg.bumpDomains(s, DomainComposer)
+}
+
+// HandlePastedClipboardImages stages raw clipboard images (screenshots, browser Copy Image)
+// into server attachments (<=10MiB) or a local temporary staging file (>10MiB / offline) off the UI thread.
+func (pg *Page) HandlePastedClipboardImages(s *state.App, imgs []platform.PastedImage) {
+	if pg == nil || len(imgs) == 0 {
+		return
+	}
+	_, targetKey := pg.activeDropWorkspaceTargetLocked()
+	zh := s != nil && s.Locale == protocol.LocaleZh
+
+	runWork := func(ctx context.Context) {
+		var (
+			tokens     []string
+			uploaded   []uploadedDropAttachment
+			largeNames []string
+			firstErr   string
+		)
+
+		for _, img := range imgs {
+			if ctx.Err() != nil {
+				return
+			}
+			if len(img.Data) == 0 {
+				continue
+			}
+			name := strings.TrimSpace(img.Name)
+			if name == "" {
+				name = "pasted-image.png"
+			}
+			mimeType := strings.TrimSpace(img.Mime)
+			if mimeType == "" {
+				mimeType = detectDroppedMimeType(name, img.Data)
+			}
+			if int64(len(img.Data)) > MaxDropAttachmentBytes || s == nil || s.Bridge == nil {
+				savedPath, err := platform.SaveClipboardTempImage(name, img.Data)
+				if err != nil {
+					if firstErr == "" {
+						firstErr = err.Error()
+					}
+					continue
+				}
+				if tok := chat.FormatPathMention(filepath.ToSlash(savedPath), false); tok != "" {
+					tokens = append(tokens, tok)
+				}
+				if int64(len(img.Data)) > MaxDropAttachmentBytes {
+					largeNames = append(largeNames, fmt.Sprintf("%s (%s)", filepath.Base(savedPath), design.FormatHumanBytes(int64(len(img.Data)))))
+				}
+				continue
+			}
+			rpcCtx, cancel := rpcTimeoutCtx()
+			att, callErr := s.Bridge.Call(rpcCtx, protocol.OpAttachmentCreate, protocol.AttachmentUpload{
+				Name: name,
+				Type: mimeType,
+				Data: base64.StdEncoding.EncodeToString(img.Data),
+			})
+			cancel()
+			if callErr != nil {
+				if savedPath, err := platform.SaveClipboardTempImage(name, img.Data); err == nil {
+					if tok := chat.FormatPathMention(filepath.ToSlash(savedPath), false); tok != "" {
+						tokens = append(tokens, tok)
+					}
+				} else if firstErr == "" {
+					firstErr = callErr.Error()
+				}
+				continue
+			}
+			if att.Id != "" {
+				uploaded = append(uploaded, uploadedDropAttachment{
+					id:       att.Id,
+					name:     name,
+					mimeType: mimeType,
+					raw:      img.Data,
+				})
+			}
+		}
+
+		applyOnMain := func() {
+			pg.applyDroppedResultsOnMain(s, targetKey, tokens, uploaded, largeNames, firstErr, zh)
+		}
+		if s != nil {
+			s.UpdateOnMain(applyOnMain)
+		} else {
+			applyOnMain()
+		}
+	}
+
+	if s != nil && s.IsLiveUI() {
+		s.Tasks().Go("chat-paste-images", func(ctx context.Context) {
+			runWork(ctx)
+			s.WakeFromBackground()
+		})
+	} else {
+		runWork(context.Background())
+	}
 }
 
 func (pg *Page) handleEmptyStateDroppedPaths(s *state.App, files []string) {

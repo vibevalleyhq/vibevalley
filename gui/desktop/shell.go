@@ -56,7 +56,6 @@ var DefaultNavItems = []NavItem{
 	{Route: state.RouteChannels, Path: "/channels", Icon: "chat", Label: "Channels", LabelFn: locales.WebBasePlaceChatLabel, Group: "work"},
 	{Route: state.RouteBoard, Path: "/board", Icon: "issues", Label: "Board", LabelFn: locales.WebBasePlaceIssuesLabel, Group: "work"},
 	{Route: state.RouteProjects, Path: "/projects", Icon: "terminal", Label: "Projects", LabelFn: locales.WebBasePlaceWorkspaceName, Group: "work"},
-	{Route: state.RouteSessions, Path: "/sessions", Icon: "clock", Label: "Sessions", LabelFn: locales.WebBasePlaceRunsLabel, Group: "work"},
 	{Route: state.RouteNotes, Path: "/notes", Icon: "notes", Label: "Notes", LabelFn: locales.WebBasePlaceContentLabel, Group: "work"},
 	{Route: state.RouteMedia, Path: "/media", Icon: "media", Label: "Media", LabelFn: locales.WebBasePlaceMediaLabel, Group: "work"},
 	{Route: state.RouteFarm, Path: "/farm", Icon: "farm", Label: "Farm", LabelFn: locales.WebBasePlaceFarmLabel, Group: "work"},

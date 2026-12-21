@@ -127,7 +127,7 @@ func (pg *Page) RenderQuickSwitcher(s *state.App, p design.Palette, channels []p
 				s.NotifyInfo(locales.ChannelsQuickSwitcherJ(), uxSwitchLabel(s, "请先打开对应项目", "Open the associated project first"))
 			}
 		case "session":
-			s.OpenTarget(state.RouteSessions, cur.ID)
+			s.OpenSession(cur.ID)
 		default:
 			s.OpenTarget(state.RouteChannels, cur.ID)
 		}

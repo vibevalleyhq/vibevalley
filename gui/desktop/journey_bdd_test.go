@@ -191,7 +191,7 @@ func TestJourneyLeftRailCollapseRestoreAndRestart(t *testing.T) {
 func TestJourneyRailNavigationAcrossCoreRoutes(t *testing.T) {
 	d := newTesterDesktopDriver(t, 1440, 900)
 
-	routes := []state.RouteID{state.RouteBoard, state.RouteChannels, state.RouteProjects, state.RouteSessions, state.RouteNotes, state.RouteMedia, state.RouteFarm, state.RouteRuntimes, state.RouteAgents, state.RouteSettings}
+	routes := []state.RouteID{state.RouteBoard, state.RouteChannels, state.RouteProjects, state.RouteNotes, state.RouteMedia, state.RouteFarm, state.RouteRuntimes, state.RouteAgents, state.RouteSettings}
 	for _, route := range routes {
 		d.Press(t, railLabelForRoute(t, route))
 		d.ExpectRoute(t, route)

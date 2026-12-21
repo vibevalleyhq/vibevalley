@@ -68,9 +68,6 @@ func (pg *Page) renderChannelSidebar(s *state.App, p design.Palette) {
 						}
 					})
 					myui.Box().Style(style.Grow(1))
-					design.IconButton("clock", locales.ChannelsRunsSessions(), false, p).OnClick(func() {
-						s.Navigate(string(state.RouteSessions))
-					})
 					design.IconButton("add", locales.ChannelsNewChannel(), false, p).Label("channel-new-toggle").OnClick(func() {
 						ex.createOpenSig.Set(!ex.createOpenSig.Peek())
 					})

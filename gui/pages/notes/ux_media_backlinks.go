@@ -333,7 +333,7 @@ func (st *Page) navigateToNoteBacklink(s *state.App, item noteBacklinkItem) {
 		s.OpenTarget(state.RouteBoard, item.ID)
 		return
 	}
-	s.OpenTarget(state.RouteSessions, item.ID)
+	s.OpenSession(item.ID)
 }
 
 func renderNotesBacklinksPill(p design.Palette, s *state.App, st *Page, links []noteBacklinkItem) {

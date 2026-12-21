@@ -17,7 +17,7 @@
 | 队友、技能 | 小动物、技能书 | `pages/agents/` / `pages/settings/` | `Agent`、`AgentTemplate`、`Skill` | `/api/v1/agent/…`、`/api/v1/skill/…` |
 | 环境 | 农具 | `pages/runtimes/` | `RuntimeInfo`、`RuntimeSettings` | `/api/v1/runtime/…` |
 | 工单、父子工单 | 图纸桌卡片、一块地 | `pages/board/` | `Issue`（`assignments`、`parent`、`blockedBy`）、`Changes` | `/api/v1/issue/…` |
-| 执行会话、一轮 | 地里干活的小动物、一季庄稼 | `pages/sessions/` | `Session`、`Run`、`SessionEvent` | `/api/v1/session/…`、`/api/v1/issue/run/list` |
+| 执行会话、一轮 | 地里干活的小动物、一季庄稼 | `pages/projects/` / `pages/board/` / `pages/channels/` | `Session`、`Run`、`SessionEvent` | `/api/v1/session/…`、`/api/v1/issue/run/list` |
 | 频道、私聊、工单串 | 田头、频道、工单串 | `pages/channels/` | `Channel`、`ChatMessage`、`Attachment` | `/api/v1/channel/…`、`/api/v1/attachment/…` |
 | Note（笔记） | — | `pages/notes/` | `Note`、`DocBlock`、`BaseSheet`、`Suggestion` | `/api/v1/note/…` |
 | 记忆 | 记性 | `pages/agents/` | `Memory`、`MemoryList` | `/api/v1/memory/…` |

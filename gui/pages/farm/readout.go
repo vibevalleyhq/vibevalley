@@ -79,7 +79,7 @@ func (pg *Page) sceneReadout(s *state.App, p design.Palette, frame *protocol.Far
 			if bed, ok := view.Plots[w.IssueId]; ok {
 				label += fmt.Sprintf(" · #%d", bed.Number)
 			}
-			farmIssueCalloutChip(p, p.Water, label, func() { s.OpenTarget(state.RouteSessions, w.SessionId) })
+			farmIssueCalloutChip(p, p.Water, label, func() { s.OpenSession(w.SessionId) })
 		}
 		if board != nil {
 			count := 0

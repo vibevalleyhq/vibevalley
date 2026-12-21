@@ -254,7 +254,19 @@ func (pg *Page) finishSendPromptOnMain(
 		pg.bump(s)
 		return
 	}
+	unarchivedOnSend := false
+	if pg.viewingArchivedSessionID == sid {
+		pg.viewingArchivedSessionID = ""
+		unarchivedOnSend = true
+	}
+	if pg.optimisticArchived != nil && pg.optimisticArchived[sid] {
+		pg.optimisticArchived[sid] = false
+		unarchivedOnSend = true
+	}
 	okEffs := pg.stepTurnLocked(targetKey, TurnEvent{Kind: TurnEvSendSucceeded})
+	if unarchivedOnSend {
+		pg.bumpDomains(s, DomainNav)
+	}
 	pg.runTurnEffects(s, repo, sid, targetKey, okEffs, false)
 	pg.bump(s)
 }

@@ -1,9 +1,9 @@
 package ide
 
 import (
-	"fmt"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/egoist/mygo/style"
@@ -45,6 +45,7 @@ func Sidebar(p design.Palette, props SidebarProps) {
 					myui.For(repoItems, func(it RepoItem) string { return it.ID }, func(it RepoItem) {
 						renderSidebarRepoGroupRow(p, props, it)
 					})
+					renderSidebarArchivedSection(p, props)
 				})
 			})
 			if props.ScrollState != nil {
@@ -447,8 +448,12 @@ func renderSidebarSessionRow(p design.Palette, props SidebarProps, item SessionI
 			style.Hover(style.Background(p.Hover)),
 		).
 		Children(func() {
+			rowBtnLabel := "project-session-" + item.RepoName + "-" + strconv.Itoa(item.SessionIdx)
+			if item.Archived {
+				rowBtnLabel = "archived-session-" + rowKey
+			}
 			myui.ButtonBase().
-				Label("project-session-"+item.RepoName+"-"+fmt.Sprintf("%d", item.SessionIdx)).
+				Label(rowBtnLabel).
 				Style(
 					style.Direction(style.Horizontal),
 					style.Grow(1),
@@ -484,6 +489,13 @@ func renderSidebarSessionRow(p design.Palette, props SidebarProps, item SessionI
 								style.SingleLine(true),
 							)
 						})
+					} else if item.Archived && item.RepoName != "" {
+						design.Text(design.TruncateRunes(item.RepoName, 12), design.RoleCaption, p,
+							style.FontSize(10),
+							style.TextColor(p.Faint),
+							style.SingleLine(true),
+							style.NoShrink(true),
+						)
 					}
 				})
 
@@ -548,12 +560,92 @@ func renderSidebarSessionRow(p design.Palette, props SidebarProps, item SessionI
 			}
 		}).Label("session-action-copy-" + rowKey).Style(style.Width(style.Percent(100)))
 		menu.Separator()
+		if item.Archived {
+			if props.OnUnarchiveSession != nil {
+				menu.Item("archive", locales.ProjectsUnarchiveSession(), "", false, func() {
+					props.OnUnarchiveSession(item)
+				}).Label("session-action-unarchive-" + rowKey).Style(style.Width(style.Percent(100)))
+			}
+		} else if props.OnArchiveSession != nil {
+			menu.Item("archive", locales.ProjectsArchiveSession(), "", false, func() {
+				props.OnArchiveSession(item)
+			}).Label("session-action-archive-" + rowKey).Style(style.Width(style.Percent(100)))
+		}
+		closeLabel := "close-session-" + item.RepoName + "-" + strconv.Itoa(item.SessionIdx)
+		if item.Archived {
+			closeLabel = "close-archived-session-" + rowKey
+		}
 		menu.Item("close", locales.ProjectsCloseSession(), "", true, func() {
 			if props.OnCloseSession != nil {
 				props.OnCloseSession(item)
 			}
-		}).Label("close-session-" + item.RepoName + "-" + fmt.Sprintf("%d", item.SessionIdx)).Style(style.Width(style.Percent(100)))
+		}).Label(closeLabel).Style(style.Width(style.Percent(100)))
 	}, myui.Placement{Side: myui.SideBottom, Align: style.End, Offset: 4})
+}
+
+func renderSidebarArchivedSection(p design.Palette, props SidebarProps) {
+	if props.ReadArchivedSessions == nil {
+		return
+	}
+	archivedItems := myui.NewMemoFunc(func() []SessionItem {
+		return props.ReadArchivedSessions()
+	}, slices.Equal)
+	expandedSig := props.ArchivedExpandedSig
+	if expandedSig == nil {
+		expandedSig = myui.NewSignal(false)
+	}
+	myui.Show(func() bool { return len(archivedItems.Get()) > 0 }, func() {
+		myui.Column().Style(style.Width(style.Percent(100)), style.Gap(3), style.PaddingTop(6)).Children(func() {
+			design.Divider(p)
+			myui.ButtonBase().
+				Label("projects-archived-toggle").
+				Style(
+					style.Direction(style.Horizontal),
+					style.Width(style.Percent(100)),
+					style.Height(28),
+					style.Padding(0, 8, 0, 8),
+					style.Gap(6),
+					style.Align(style.Center),
+					style.Radius(6),
+					style.Cursor(style.CursorPointer),
+					style.Hover(style.Background(p.Hover)),
+				).
+				OnClick(func() {
+					expandedSig.Set(!expandedSig.Peek())
+				}).
+				Children(func() {
+					myui.Dynamic(func() {
+						chev := "chevronRight"
+						if expandedSig.Get() {
+							chev = "chevronDown"
+						}
+						design.Icon(chev, 11, p.Faint)
+					})
+					design.Icon("archive", 12, p.Faint)
+					design.Text(locales.ProjectsArchivedSessions(), design.RoleCaption, p,
+						style.Grow(1),
+						style.MinWidth(0),
+						style.TextColor(p.Muted),
+						style.SingleLine(true),
+					)
+					myui.Dynamic(func() {
+						design.Text(strconv.Itoa(len(archivedItems.Get())), design.RoleCaption, p,
+							style.FontSize(10.5),
+							style.TextColor(p.Faint),
+							style.SingleLine(true),
+							style.NoShrink(true),
+						)
+					})
+				})
+			myui.Show(expandedSig.Get, func() {
+				myui.Column().Label("projects-archived-list").Style(style.Width(style.Percent(100)), style.Gap(2)).Children(func() {
+					myui.For(archivedItems, func(it SessionItem) string { return it.RowKey }, func(it SessionItem) {
+						renderSidebarSessionRow(p, props, it, 12)
+					})
+				})
+			})
+		})
+	})
 }
 
 func renderRuntimeEmblem(p design.Palette, runtime string, working bool) {

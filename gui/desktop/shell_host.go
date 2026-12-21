@@ -61,7 +61,7 @@ func (s *Shell) openIslandTargetOnMain(id string) {
 	case island.IslandTargetOrchestrator:
 		s.Navigate(string(state.RouteChannels))
 	case island.IslandTargetSessionRun:
-		s.Navigate(string(state.RouteSessions) + "/" + target.SessionID)
+		s.OpenSession(target.SessionID)
 	default:
 		s.Navigate(string(state.RouteBoard) + "/" + target.IssueID)
 	}

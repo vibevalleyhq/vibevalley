@@ -295,6 +295,13 @@ func (pg *Page) activateSession(
 	repoChanged = pg.ActiveRepoID != repo.ID
 
 	pg.flushActiveSignalsLocked()
+	if pg.viewingArchivedSessionID != "" && sid != pg.viewingArchivedSessionID {
+		prevArchived := pg.viewingArchivedSessionID
+		pg.viewingArchivedSessionID = ""
+		for _, r := range pg.Repos {
+			r.Layout.CloseSession(prevArchived)
+		}
+	}
 	pg.ActiveRepoID = repo.ID
 	pg.setSessionMenuOpen("")
 	if sid != "" {

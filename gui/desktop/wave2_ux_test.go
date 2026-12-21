@@ -196,12 +196,11 @@ func TestDynamicIslandClickRoutingAcrossAllTargets(t *testing.T) {
 		t.Fatalf("expected channel session 'w16' click to route to /channels (general), got route=%s ch=%q", sh.CurrentRoute(), wb.Channels.SelectedChannel())
 	}
 
-	// Opening a run resets a previously selected terminal tab. Existing DMs require no write.
-	wb.Sessions.SessionTab = "terminal"
+	// Opening a standalone run routes directly to its Projects context. Existing DMs require no write.
 	sh.OpenIslandTarget("w17")
 	tester.Frame()
-	if sh.CurrentRoute() != state.RouteSessions || wb.Sessions.SelectedSession() != "w17" || wb.Sessions.SessionTab != "trajectory" {
-		t.Fatalf("island did not activate the exact run: %s %s %s", sh.CurrentRoute(), wb.Sessions.SelectedSession(), wb.Sessions.SessionTab)
+	if sh.CurrentRoute() != state.RouteProjects || sh.CurrentSubRoute() != "/w17" {
+		t.Fatalf("island did not route standalone run to projects: %s %s", sh.CurrentRoute(), sh.CurrentSubRoute())
 	}
 	sh.OpenIslandTarget("w18")
 	tester.Frame()

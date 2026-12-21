@@ -207,29 +207,9 @@ func TestDashboardSolid2StampsAndForStoreRuns(t *testing.T) {
 		t.Fatalf("expected %s in %v", protocol.OpIssueRetroGet.Op(), stub.callOps())
 	}
 
-	// Switch to Runs tab -> renders via myui.ForStore and updates on Sessions slice change.
-	pg.SetTab("runs")
-	s.Bump()
-	tt.Frame()
-	if _, ok := tt.Find("Run Row sess-1"); !ok {
-		t.Fatal("expected Run Row sess-1 in Runs view")
-	}
-
-	nextSess := stub.SnapshotBundle()
-	nextSess.Seq = 3
-	nextSess.Sessions.Seq = 3
-	nextSess.Sessions.Sessions = append(nextSess.Sessions.Sessions, protocol.SessionView{
-		Id:      "sess-2",
-		Name:    "Claude",
-		Runtime: "claude",
-		Runs:    1,
-		Phase:   protocol.PhaseView{Tag: protocol.PhaseKindResting},
-	})
-	s.Bridge.ApplyBundle(protocol.SliceMaskSessions, nextSess)
-	s.BumpSlice(protocol.SliceMaskSessions)
-	tt.Frame()
-	if _, ok := tt.Find("Run Row sess-2"); !ok {
-		t.Fatal("expected Run Row sess-2 after Sessions store reconciliation")
+	// Standalone Runs tab is removed; overview pulse updates reactively on Sessions slice change.
+	if _, ok := tt.Find("Runs"); ok {
+		t.Fatal("expected standalone Runs tab removed from Dashboard")
 	}
 
 	if len(tt.Untracked()) != 0 || len(tt.StaticEffects()) != 0 || len(tt.StoreWrites()) != 0 {

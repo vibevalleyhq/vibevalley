@@ -1,6 +1,7 @@
 package channels
 
 import (
+	"context"
 	"fmt"
 	"math"
 	"net/http"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/components/chat"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/state"
@@ -210,14 +212,7 @@ func (pg *Page) renderChannelComposer(s *state.App, p design.Palette, ex *channe
 								if !ready(pg.snapshotChannelTimeline(s)) {
 									return false
 								}
-								imgs := platform.ClipboardReadPastedImages(pastedText)
-								if len(imgs) == 0 {
-									return false
-								}
-								for _, img := range imgs {
-									_ = pg.UploadChannelAttachment(s, img.Name, img.Mime, img.Data)
-								}
-								return true
+								return pg.handleComposerPaste(s, pastedText)
 							})
 							inp.OnChange(func() {
 								draft := pg.ChannelDraft.Peek()
@@ -661,4 +656,120 @@ func (pg *Page) RenderChannelReplyingBanner(s *state.App, p design.Palette) {
 					design.Icon("close", 11, p.Muted)
 				})
 		})
+}
+
+func (pg *Page) appendDraftTokens(tokens ...string) {
+	if len(tokens) == 0 {
+		return
+	}
+	pg.ChannelDraft.Set(chat.AppendPathMentions(pg.ChannelDraft.Peek(), tokens))
+}
+
+func (pg *Page) handleComposerPaste(s *state.App, pastedText string) bool {
+	const maxInlineBytes int64 = 10 << 20
+	if files := platform.ClipboardReadPastedFiles(pastedText); len(files) > 0 {
+		type stagedUpload struct {
+			name string
+			mime string
+			raw  []byte
+		}
+		processFiles := func() {
+			var pathRefs []string
+			var uploads []stagedUpload
+			for _, fp := range files {
+				info, err := os.Stat(fp)
+				if err != nil || info.IsDir() || info.Size() > maxInlineBytes || isChannelVideoExt(fp) {
+					isDir := err == nil && info.IsDir()
+					if tok := chat.FormatPathMention(filepath.ToSlash(fp), isDir); tok != "" {
+						pathRefs = append(pathRefs, tok)
+					}
+					continue
+				}
+				raw, readErr := os.ReadFile(fp)
+				if readErr != nil || len(raw) == 0 {
+					if tok := chat.FormatPathMention(filepath.ToSlash(fp), false); tok != "" {
+						pathRefs = append(pathRefs, tok)
+					}
+					continue
+				}
+				uploads = append(uploads, stagedUpload{
+					name: filepath.Base(fp),
+					mime: http.DetectContentType(raw),
+					raw:  raw,
+				})
+			}
+			apply := func() {
+				pg.appendDraftTokens(pathRefs...)
+				for _, u := range uploads {
+					_ = pg.UploadChannelAttachment(s, u.name, u.mime, u.raw)
+				}
+			}
+			if s != nil {
+				s.UpdateOnMain(apply)
+			} else {
+				apply()
+			}
+		}
+		if s != nil && s.IsLiveUI() {
+			s.Tasks().Go("channel-paste-files", func(context.Context) {
+				processFiles()
+				s.WakeFromBackground()
+			})
+		} else {
+			processFiles()
+		}
+		return true
+	}
+
+	imgs := platform.ClipboardReadPastedImages(pastedText)
+	if len(imgs) == 0 {
+		return false
+	}
+	var largeImgs []platform.PastedImage
+	for _, img := range imgs {
+		if int64(len(img.Data)) > maxInlineBytes {
+			largeImgs = append(largeImgs, img)
+			continue
+		}
+		_ = pg.UploadChannelAttachment(s, img.Name, img.Mime, img.Data)
+	}
+	if len(largeImgs) > 0 {
+		stageLarge := func() {
+			var tokens []string
+			for _, img := range largeImgs {
+				if saved, err := platform.SaveClipboardTempImage(img.Name, img.Data); err == nil {
+					if tok := chat.FormatPathMention(filepath.ToSlash(saved), false); tok != "" {
+						tokens = append(tokens, tok)
+					}
+				}
+			}
+			if len(tokens) == 0 {
+				return
+			}
+			apply := func() { pg.appendDraftTokens(tokens...) }
+			if s != nil {
+				s.UpdateOnMain(apply)
+			} else {
+				apply()
+			}
+		}
+		if s != nil && s.IsLiveUI() {
+			s.Tasks().Go("channel-paste-large-images", func(context.Context) {
+				stageLarge()
+				s.WakeFromBackground()
+			})
+		} else {
+			stageLarge()
+		}
+	}
+	return true
+}
+
+func isChannelVideoExt(fp string) bool {
+	switch strings.ToLower(filepath.Ext(strings.TrimSpace(fp))) {
+	case ".mp4", ".mov", ".m4v", ".webm", ".mkv", ".avi", ".wmv", ".flv":
+		return true
+	default:
+		return false
+	}
 }

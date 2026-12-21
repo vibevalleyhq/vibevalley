@@ -435,11 +435,12 @@ func ChatComposer(p design.Palette, s *state.App, pg *Page) {
 			pg.recordActiveDraftChanged(s, draft)
 		},
 		OnPaste: func(pastedText string) bool {
-			imgs := platform.ClipboardReadPastedImages(pastedText)
-			if len(imgs) > 0 {
-				for _, img := range imgs {
-					pg.attachBytesRPC(s, img.Name, img.Mime, img.Data)
-				}
+			if files := platform.ClipboardReadPastedFiles(pastedText); len(files) > 0 {
+				pg.HandleChatDroppedPaths(s, files)
+				return true
+			}
+			if imgs := platform.ClipboardReadPastedImages(pastedText); len(imgs) > 0 {
+				pg.HandlePastedClipboardImages(s, imgs)
 				return true
 			}
 			return pg.handleSmartPaste(s, pastedText)

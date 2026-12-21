@@ -106,7 +106,7 @@ func TestBootDesktopAppWithGatewayInProcAndVDP(t *testing.T) {
 	var tester *myui.Tester
 	app, err := bootDesktopApp(ctx, DesktopOptions{
 		HomeDir:      home,
-		InitialRoute: string(state.RouteSessions),
+		InitialRoute: string(state.RouteProjects),
 		Dark:         true,
 		VDPPort:      0,
 		VDPSet:       true,
@@ -148,7 +148,7 @@ func TestBootDesktopAppWithGatewayInProcAndVDP(t *testing.T) {
 	// Headless UI frame render across multiple routes.
 	tester = myui.NewTester(app.Shell.View, 1024, 680)
 	for _, route := range []state.RouteID{
-		state.RouteSessions,
+		state.RouteProjects,
 		state.RouteFarm,
 		state.RouteSettings,
 		state.RouteDev,
@@ -262,7 +262,7 @@ func TestEmbeddedServerEndToEndRPCStateFeedWorkbenchAndVDPShot(t *testing.T) {
 		state.RouteBoard,
 		state.RouteChannels,
 		state.RouteNotes,
-		state.RouteSessions,
+		state.RouteProjects,
 		state.RouteFarm,
 		state.RouteSettings,
 		state.RouteDev,

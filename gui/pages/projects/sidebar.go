@@ -2,14 +2,12 @@ package projects
 
 import (
 	"context"
-	"fmt"
 	"path/filepath"
 	"time"
 
 	"vibevalley.dev/vibevalley/gui/components/ide"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/host/workspace"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
@@ -78,12 +76,13 @@ func renderProjectsSidebar(
 	syncAndHydrate func() *RepoEntry,
 ) {
 	ide.Sidebar(p, ide.SidebarProps{
-		ScrollState:      s.ScrollState("projects:sidebar"),
-		ActiveSessionSig: pg.domains.ActiveSession,
-		MenuOpenSig:      pg.domains.SessionMenuOpen,
-		MountOpenSig:     pg.MountOpenSig,
-		MountPathSig:     pg.MountPathInput,
-		ProjectNameSig:   pg.NewProjectNameInput,
+		ScrollState:         s.ScrollState("projects:sidebar"),
+		ActiveSessionSig:    pg.domains.ActiveSession,
+		MenuOpenSig:         pg.domains.SessionMenuOpen,
+		MountOpenSig:        pg.MountOpenSig,
+		MountPathSig:        pg.MountPathInput,
+		ProjectNameSig:      pg.NewProjectNameInput,
+		ArchivedExpandedSig: pg.ArchivedExpandedSig,
 		FallbackActiveSession: func() string {
 			return pg.activeSelectionKeyLocked()
 		},
@@ -138,55 +137,10 @@ func renderProjectsSidebar(
 			return items
 		},
 		ReadSessions: func(repoID string) []ide.SessionItem {
-			_ = syncAndHydrate()
-			if pg.domains != nil {
-				state.TrackLocal(pg.domains.NavRev)
-			}
-			s.TrackSlices(protocol.SliceMaskSessions)
-			repo := pg.repoByID(repoID)
-			if repo == nil {
-				return nil
-			}
-			zh := s != nil && s.Locale == protocol.LocaleZh
-			sessions := make([]workspace.SessionWorkspace, len(repo.Layout.Sessions))
-			copy(sessions, repo.Layout.Sessions)
-			worktrees := make([]WorktreeItem, len(repo.Worktrees))
-			copy(worktrees, repo.Worktrees)
-			workingMap := pg.busySessionMapLocked()
-
-			out := make([]ide.SessionItem, 0, len(sessions))
-			for idx, sw := range sessions {
-				sid := sw.SessionID()
-				rowKey := sw.Key()
-				if rowKey == "" {
-					rowKey = fmt.Sprintf("%s-%d", repo.ID, idx)
-				}
-				rt := sw.Runtime
-				title := "Antigravity"
-				if sw.Title != nil && *sw.Title != "" {
-					title = *sw.Title
-				} else if IsPiRuntime(rt) {
-					title = "Pi"
-				} else if IsDSHRuntime(rt) {
-					title = "DeepSeek Harness"
-				} else if rt != "" && rt != "antigravity" && rt != "agy" {
-					title = rt
-				}
-				out = append(out, ide.SessionItem{
-					RowKey:     rowKey,
-					RepoID:     repo.ID,
-					RepoName:   repo.Name,
-					SessionIdx: idx,
-					SessionID:  sid,
-					CWD:        sw.CWD(),
-					Runtime:    rt,
-					Title:      title,
-					IsWorking:  workingMap[sid],
-					DiffBranch: resolveSessionDiffBranch(sw.CWD(), repo.Branch, worktrees),
-					LocaleZh:   zh,
-				})
-			}
-			return out
+			return readProjectsSidebarSessions(s, pg, repoID, syncAndHydrate)
+		},
+		ReadArchivedSessions: func() []ide.SessionItem {
+			return readProjectsSidebarArchivedSessions(s, pg, syncAndHydrate)
 		},
 		OnToggleSidebar: func() {
 			pg.setSidebarVisible(false)
@@ -261,6 +215,10 @@ func renderProjectsSidebar(
 			pg.openNewSessionOptimistic(s, repo)
 		},
 		OnSelectSession: func(item ide.SessionItem) {
+			if item.Archived {
+				pg.openArchivedSession(s, item)
+				return
+			}
 			repo := pg.repoByID(item.RepoID)
 			if repo == nil {
 				return
@@ -325,8 +283,18 @@ func renderProjectsSidebar(
 			}
 			pg.bumpDomains(s, 0)
 		},
+		OnArchiveSession: func(item ide.SessionItem) {
+			pg.setSessionArchived(s, item, true)
+		},
+		OnUnarchiveSession: func(item ide.SessionItem) {
+			pg.setSessionArchived(s, item, false)
+		},
 		OnCloseSession: func(item ide.SessionItem) {
 			pg.setSessionMenuOpen("")
+			if item.Archived && item.SessionID != "" {
+				pg.handleCloseArchivedSession(s, item.SessionID)
+				return
+			}
 			if repo := pg.repoByID(item.RepoID); repo != nil {
 				pg.archiveSessionWithUndo(s, repo, item.RowKey, item.SessionID)
 			}

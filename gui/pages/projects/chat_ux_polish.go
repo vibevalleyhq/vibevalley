@@ -21,6 +21,7 @@ const (
 	chatFeedRowLoadEarlier chatFeedRowKind = iota
 	chatFeedRowStep
 	chatFeedRowEditGroup
+	chatFeedRowProcessHeader
 	chatFeedRowNextSteps
 	chatFeedRowOptimisticMsg
 	chatFeedRowSubagentTranscript
@@ -55,6 +56,8 @@ type chatFeedRowItem struct {
 	Zh              bool
 	ActiveRuntime   string
 	RepoID          string
+	HeaderIcon      string
+	HeaderLabel     string
 	WorkSummaryText string
 	WorkStartMs     int64
 }

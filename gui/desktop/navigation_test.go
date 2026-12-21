@@ -308,8 +308,8 @@ func TestQuickSwitcherLiveResultsSeparateTrajectoryFromDirectMessage(t *testing.
 	}
 	tt.Key(0, myui.KeyEnter)
 	tt.Frame()
-	if sh.CurrentRoute() != state.RouteSessions || wb.Sessions.SelectedSession() != "late-run" || wb.Sessions.SessionTab != "trajectory" || slices.Contains(stub.CallOps(), protocol.OpChannelDirectCreate.Op()) {
-		t.Fatalf("trajectory: %s, %s, %v", sh.CurrentRoute(), wb.Sessions.SelectedSession(), stub.CallOps())
+	if sh.CurrentRoute() != state.RouteProjects || sh.CurrentSubRoute() != "/late-run" || slices.Contains(stub.CallOps(), protocol.OpChannelDirectCreate.Op()) {
+		t.Fatalf("trajectory: %s, %s, %v", sh.CurrentRoute(), sh.CurrentSubRoute(), stub.CallOps())
 	}
 	if !sh.ReturnToSource() || sh.CurrentRoute() != state.RouteNotes {
 		t.Fatal("missing return to notes")
@@ -507,5 +507,63 @@ func TestRouterPushCrossPageURLNavigation(t *testing.T) {
 	tt.Frame()
 	if sh.CurrentRoute() != state.RouteBoard || wb.Board.SelectedIssue() != "iss-1" {
 		t.Fatalf("expected RouteBoard with iss-1 selected, got route=%s issue=%q", sh.CurrentRoute(), wb.Board.SelectedIssue())
+	}
+}
+
+func TestOpenSessionRoutesToRealHostContext(t *testing.T) {
+	wb, sh, _ := newSeededWorkbench(t)
+	defer wb.Close()
+	defer sh.Close()
+
+	repoDir := t.TempDir()
+	issueID := protocol.IssueId("iss-99")
+	chID := "chan-eng"
+	sh.Bridge.ApplyBundle(protocol.SliceMaskBoard|protocol.SliceMaskCollab|protocol.SliceMaskSessions, protocol.SliceBundle{
+		Seq: 10,
+		Board: protocol.BoardSlice{
+			Seq:    10,
+			Issues: []protocol.Issue{{Id: issueID, Number: 99, Title: "Fix cache"}},
+		},
+		Collab: protocol.CollabSlice{
+			Seq: 10,
+			Chat: &protocol.Chat{
+				Channels: []protocol.Channel{{Id: chID, Name: new("engineering"), Type: protocol.ChannelTypeChannel}},
+			},
+		},
+		Sessions: protocol.SessionsSlice{
+			Seq: 10,
+			Sessions: []protocol.SessionView{
+				{Id: "sess-issue", Name: "Issue Worker", Issue: &issueID},
+				{Id: "sess-chan", Name: "Channel Helper", Channel: &chID},
+				{Id: "sess-proj", Name: "Repo Chat", Cwd: &repoDir, Runtime: "claude"},
+			},
+		},
+	})
+	sh.BumpSlice(protocol.SliceMaskBoard | protocol.SliceMaskCollab | protocol.SliceMaskSessions)
+
+	sh.OpenSession("sess-issue")
+	if sh.CurrentRoute() != state.RouteBoard || wb.Board.SelectedIssue() != issueID {
+		t.Fatalf("issue session: got route=%s issue=%q, want /board %q", sh.CurrentRoute(), wb.Board.SelectedIssue(), issueID)
+	}
+
+	sh.OpenSession("sess-chan")
+	if sh.CurrentRoute() != state.RouteChannels || wb.Channels.SelectedChannel() != chID {
+		t.Fatalf("channel session: got route=%s ch=%q, want /channels %q", sh.CurrentRoute(), wb.Channels.SelectedChannel(), chID)
+	}
+
+	sh.OpenSession("sess-proj")
+	if sh.CurrentRoute() != state.RouteProjects {
+		t.Fatalf("workspace session: got route=%s, want /projects", sh.CurrentRoute())
+	}
+	var activeSID string
+	for _, r := range wb.Projects.Repos {
+		if r != nil && r.ID == wb.Projects.ActiveRepoID {
+			if sw := r.Layout.ActiveSessionPtr(); sw != nil {
+				activeSID = sw.SessionID()
+			}
+		}
+	}
+	if activeSID != "sess-proj" {
+		t.Fatalf("workspace session active tab = %q, want sess-proj", activeSID)
 	}
 }
