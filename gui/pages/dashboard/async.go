@@ -56,22 +56,31 @@ func appBridge(s *state.App) *bridge.Bridge {
 	return s.Bridge
 }
 
-func bridgeBoardSnapshot(b *bridge.Bridge) *protocol.BoardSlice {
-	if b != nil {
-		if snap := b.Board(); snap != nil {
-			return snap
-		}
+func boardSlicePeek(s *state.App) *protocol.BoardSlice {
+	if s != nil && s.Store != nil && s.Store.Board != nil {
+		snap := s.Store.Board.Peek()
+		return &snap
 	}
 	return &protocol.BoardSlice{}
 }
 
-func bridgeSessionsSnapshot(b *bridge.Bridge) *protocol.SessionsSlice {
-	if b != nil {
-		if snap := b.Sessions(); snap != nil {
-			return snap
-		}
+func sessionsSlicePeek(s *state.App) *protocol.SessionsSlice {
+	if s != nil && s.Store != nil && s.Store.Sessions != nil {
+		snap := s.Store.Sessions.Peek()
+		return &snap
 	}
 	return &protocol.SessionsSlice{}
+}
+
+type digestAsyncInput struct {
+	key      digestAsyncKey
+	board    *protocol.BoardSlice
+	sessions *protocol.SessionsSlice
+}
+
+type retroAsyncInput struct {
+	key   retroAsyncKey
+	board *protocol.BoardSlice
 }
 
 func (st *Page) newDigestAsync(s *state.App) *myui.Async[protocol.MorningDigest] {
@@ -79,31 +88,35 @@ func (st *Page) newDigestAsync(s *state.App) *myui.Async[protocol.MorningDigest]
 	issuesStamp := issuesStampGetter(s)
 	reloadRev := st.ensureDigestReloadRev()
 	b := appBridge(s)
-	return myui.NewAsync(func() digestAsyncKey {
-		return digestAsyncKey{
-			boardSeq:    boardSeq(),
-			issuesStamp: issuesStamp(),
-			reloadRev:   reloadRev.Get(),
+	return myui.NewAsyncFunc(func() digestAsyncInput {
+		return digestAsyncInput{
+			key: digestAsyncKey{
+				boardSeq:    boardSeq(),
+				issuesStamp: issuesStamp(),
+				reloadRev:   reloadRev.Get(),
+			},
+			board:    boardSlicePeek(s),
+			sessions: sessionsSlicePeek(s),
 		}
-	}, func(parentCtx context.Context, _ digestAsyncKey) (protocol.MorningDigest, error) {
+	}, func(parentCtx context.Context, in digestAsyncInput) (protocol.MorningDigest, error) {
 		if b == nil {
-			return deriveMorningDigestFromSlices(&protocol.BoardSlice{}, &protocol.SessionsSlice{}), nil
+			return deriveMorningDigestFromSlices(in.board, in.sessions), nil
 		}
 		ctx, cancel := context.WithTimeout(parentCtx, 3*time.Second)
 		defer cancel()
 		got, err := b.Call(ctx, protocol.OpIssueDigestGet, protocol.IssueDigestGetInput{})
 		if err != nil {
 			if isBridgeUnattachedErr(err) {
-				return deriveMorningDigestFromSlices(bridgeBoardSnapshot(b), bridgeSessionsSnapshot(b)), nil
+				return deriveMorningDigestFromSlices(in.board, in.sessions), nil
 			}
 			return protocol.MorningDigest{}, err
 		}
 		if got.GeneratedAt == 0 && len(got.RepoHealth) == 0 && len(got.Triage) == 0 &&
 			len(got.Progress.CompletedRecent) == 0 && got.Progress.RunsTotal == 0 {
-			return deriveMorningDigestFromSlices(bridgeBoardSnapshot(b), bridgeSessionsSnapshot(b)), nil
+			return deriveMorningDigestFromSlices(in.board, in.sessions), nil
 		}
 		return got, nil
-	})
+	}, func(a, b digestAsyncInput) bool { return a.key == b.key })
 }
 
 func (st *Page) newRetroAsync(s *state.App) *myui.Async[protocol.IssueRetroReport] {
@@ -112,37 +125,40 @@ func (st *Page) newRetroAsync(s *state.App) *myui.Async[protocol.IssueRetroRepor
 	winSig := st.ensureRetroWindowSig()
 	reloadRev := st.ensureRetroReloadRev()
 	b := appBridge(s)
-	return myui.NewAsync(func() retroAsyncKey {
+	return myui.NewAsyncFunc(func() retroAsyncInput {
 		win := winSig.Get()
 		if win == "" {
 			win = protocol.RetroWindowDays7
 		}
-		return retroAsyncKey{
-			boardSeq:    boardSeq(),
-			issuesStamp: issuesStamp(),
-			window:      win,
-			reloadRev:   reloadRev.Get(),
+		return retroAsyncInput{
+			key: retroAsyncKey{
+				boardSeq:    boardSeq(),
+				issuesStamp: issuesStamp(),
+				window:      win,
+				reloadRev:   reloadRev.Get(),
+			},
+			board: boardSlicePeek(s),
 		}
-	}, func(parentCtx context.Context, key retroAsyncKey) (protocol.IssueRetroReport, error) {
+	}, func(parentCtx context.Context, in retroAsyncInput) (protocol.IssueRetroReport, error) {
 		if b == nil {
-			return core.IssueRetro(nil, key.window, time.Now().UnixMilli()), nil
+			return core.IssueRetro(nil, in.key.window, time.Now().UnixMilli()), nil
 		}
-		wCopy := key.window
+		wCopy := in.key.window
 		ctx, cancel := context.WithTimeout(parentCtx, 3*time.Second)
 		defer cancel()
 		got, err := b.Call(ctx, protocol.OpIssueRetroGet, protocol.IssueRetroGetInput{Window: &wCopy})
 		if err != nil {
 			if isBridgeUnattachedErr(err) {
-				return core.IssueRetro(bridgeBoardSnapshot(b).Issues, key.window, time.Now().UnixMilli()), nil
+				return core.IssueRetro(in.board.Issues, in.key.window, time.Now().UnixMilli()), nil
 			}
 			return protocol.IssueRetroReport{}, err
 		}
 		if got.Window == "" && got.CompletedCount == 0 && len(got.ByRepo) == 0 && len(got.ByAgent) == 0 &&
 			got.CompletionRatePct == nil && got.CycleTime.MedianMs == nil && got.ReworkRatePct == nil {
-			return core.IssueRetro(bridgeBoardSnapshot(b).Issues, key.window, time.Now().UnixMilli()), nil
+			return core.IssueRetro(in.board.Issues, in.key.window, time.Now().UnixMilli()), nil
 		}
 		return got, nil
-	})
+	}, func(a, b retroAsyncInput) bool { return a.key == b.key })
 }
 
 func renderDashboardAsyncLoadingCard(s *state.App, p design.Palette, section string) {

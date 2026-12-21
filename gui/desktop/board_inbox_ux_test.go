@@ -22,6 +22,7 @@ func TestBoardUX007LaneBlockedBadgeAndTooltip(t *testing.T) {
 	wb, sh, _ := newSeededWorkbench(t)
 	board := sh.Bridge.Board()
 	board.Issues[0].BlockedBy = []protocol.IssueId{"iss-2"}
+	sh.Store.SyncSignalsFromBridge(protocol.SliceMaskBoard)
 	sh.Navigate(string(state.RouteBoard))
 
 	tester := myui.NewTester(sh.View, 1440, 900)
@@ -49,6 +50,7 @@ func TestBoardUX016ModalCollapsibleAccordions(t *testing.T) {
 	board.Issues[0].PullRequest = &protocol.PullRequest{Number: 42, State: protocol.PullRequestStateOpen}
 	board.Issues[0].BlockedBy = nil
 	board.Issues[1].Parent = new(protocol.IssueId("iss-1"))
+	sh.Store.SyncSignalsFromBridge(protocol.SliceMaskBoard)
 
 	sh.Navigate(string(state.RouteBoard))
 	wb.Board.SelectIssue(sh.App, "iss-1")
@@ -209,6 +211,7 @@ func TestBoardUX053OptimisticChecklistProgressAndPriority(t *testing.T) {
 	wb, sh, _ := newSeededWorkbench(t)
 	board := sh.Bridge.Board()
 	board.Issues[0].Description = "- [x] A\n- [x] B\n- [x] C\n- [ ] D"
+	sh.Store.SyncSignalsFromBridge(protocol.SliceMaskBoard)
 	wb.Board.SelectIssue(sh.App, "iss-1")
 
 	if !wb.Board.ToggleIssueChecklistItem(sh.App, board.Issues[0], 3) {

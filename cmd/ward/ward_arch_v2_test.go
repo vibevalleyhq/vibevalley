@@ -345,3 +345,74 @@ var _ = TrackSeqSig
 		}
 	}
 }
+
+func TestGuardArchV2NoDirectBridgeSliceReadAndNoLegacyRouterBranch(t *testing.T) {
+	dir := t.TempDir()
+	writeTestFile(t, dir, "go.mod", "module example.com/archv2\n\ngo 1.27\n")
+	writeTestFile(t, dir, "internal/client/bridge/bridge.go", `package bridge
+
+type Bridge struct{}
+
+func (b *Bridge) Board() int    { return 0 }
+func (b *Bridge) Sessions() int { return 0 }
+`)
+	writeTestFile(t, dir, "gui/state/store.go", `package state
+
+import "example.com/archv2/internal/client/bridge"
+
+type Store struct {
+	Bridge *bridge.Bridge
+}
+
+func (s *Store) Sync() int {
+	return s.Bridge.Board() + s.Bridge.Sessions()
+}
+`)
+	writeTestFile(t, dir, "gui/pages/board/bad.go", `package board
+
+import "example.com/archv2/internal/client/bridge"
+
+type App struct{ Bridge *bridge.Bridge }
+
+func bad(a *App) int {
+	return a.Bridge.Board()
+}
+`)
+	writeTestFile(t, dir, "gui/desktop/bad_router.go", `package desktop
+
+type Shell struct {
+	ReactiveMainView bool
+	RouteSig         int
+}
+
+func (s *Shell) RenderRoute() {}
+`)
+
+	cfg := DefaultGuardConfig()
+	cfg.ModulePrefix = "example.com/archv2"
+	report, err := RunGuard(dir, []string{"./gui/..."}, cfg)
+	if err != nil {
+		t.Fatalf("RunGuard failed: %v", err)
+	}
+
+	var directCount, routerCount int
+	for _, v := range report.Violations {
+		switch v.Rule {
+		case "no-direct-bridge-slice-read":
+			if v.File == "gui/state/store.go" {
+				t.Errorf("gui/state/store.go must be allowed to read Bridge slices: %+v", v)
+			}
+			directCount++
+		case "no-legacy-router-branch":
+			routerCount++
+		default:
+			t.Errorf("unexpected violation: %+v", v)
+		}
+	}
+	if directCount != 1 {
+		t.Fatalf("expected 1 no-direct-bridge-slice-read violation, got %d: %+v", directCount, report.Violations)
+	}
+	if routerCount != 3 {
+		t.Fatalf("expected 3 no-legacy-router-branch violations, got %d: %+v", routerCount, report.Violations)
+	}
+}

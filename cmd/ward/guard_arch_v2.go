@@ -41,12 +41,29 @@ var forbiddenLegacySliceSeqNames = map[string]bool{
 	"TrackSeqSig": true,
 }
 
+var forbiddenBridgeSliceGetters = map[string]bool{
+	"Board":    true,
+	"Sessions": true,
+	"Collab":   true,
+	"Inbox":    true,
+	"Ops":      true,
+	"Farm":     true,
+}
+
+var forbiddenLegacyRouterNames = map[string]bool{
+	"ReactiveMainView": true,
+	"RouteSig":         true,
+	"RenderRoute":      true,
+}
+
 // checkArchV2Guards enforces Design-It-Twice V3 static governance invariants:
 //  1. [no-page-mutex]: forbids sync.Mutex / sync.RWMutex fields or vars in non-test gui/pages/... and gui/mobile/...
 //  2. [no-untyped-bridge-call]: forbids CallRaw / CallRPC / CallRPCAsync / RunRPCAsync calls in non-test gui/...
 //  3. [no-shell-signal-mirror]: forbids gui/desktop.Shell from re-declaring mirrored Store slice/connection signals.
 //  4. [no-svc-memory-shadow]: forbids internal/server/svc/... packages and package/struct map[protocol.ProjectId]protocol.Project caches in internal/server/...
 //  5. [no-legacy-slice-seq]: forbids re-introducing legacy per-slice *Seq signals or TrackSeqSig anywhere under non-test gui/...
+//  6. [no-direct-bridge-slice-read]: forbids calling Bridge.{Board,Sessions,Collab,Inbox,Ops,Farm}() in gui/... outside gui/state/store.go.
+//  7. [no-legacy-router-branch]: forbids re-introducing ReactiveMainView, RouteSig, or RenderRoute under non-test gui/...
 func checkArchV2Guards(pkg *packages.Package, root, modPrefix string, report *GuardReport) {
 	rp := relPkg(pkg.PkgPath, modPrefix)
 
@@ -82,6 +99,8 @@ func checkArchV2Guards(pkg *packages.Package, root, modPrefix string, report *Gu
 		if checkBridge {
 			checkNoUntypedBridgeCall(pkg, file, rel, report)
 			checkNoLegacySliceSeq(pkg, file, rel, report)
+			checkNoDirectBridgeSliceRead(pkg, file, rel, report)
+			checkNoLegacyRouterBranch(pkg, file, rel, report)
 		}
 		if checkShell {
 			checkNoShellSignalMirror(pkg, file, rel, report)
@@ -452,4 +471,88 @@ func isProtocolASTType(expr ast.Expr, wantName string, importAliases map[string]
 	}
 	impPath := importAliases[id.Name]
 	return impPath == "internal/protocol" || strings.HasSuffix(impPath, "/internal/protocol")
+}
+
+func checkNoDirectBridgeSliceRead(pkg *packages.Package, file *ast.File, rel string, report *GuardReport) {
+	if rel == "gui/state/store.go" {
+		return
+	}
+	ast.Inspect(file, func(n ast.Node) bool {
+		call, ok := n.(*ast.CallExpr)
+		if !ok || len(call.Args) != 0 {
+			return true
+		}
+		sel, ok := call.Fun.(*ast.SelectorExpr)
+		if !ok || !forbiddenBridgeSliceGetters[sel.Sel.Name] {
+			return true
+		}
+		if !isBridgeSliceReceiver(pkg.TypesInfo, sel.X) {
+			return true
+		}
+		report.Violations = append(report.Violations, Violation{
+			Rule:    "no-direct-bridge-slice-read",
+			Package: pkg.PkgPath,
+			File:    rel,
+			Line:    pkg.Fset.Position(call.Pos()).Line,
+			Message: fmt.Sprintf("direct Bridge.%s() slice read bypasses reactive gui/state.Store", sel.Sel.Name),
+			Fix:     fmt.Sprintf("Read s.Store.%s.Get() in reactive scopes or s.Store.%s.Peek() in handlers.", sel.Sel.Name, sel.Sel.Name),
+		})
+		return true
+	})
+}
+
+func isBridgeSliceReceiver(info *types.Info, expr ast.Expr) bool {
+	if info != nil {
+		if t := info.TypeOf(expr); t != nil {
+			for {
+				ptr, ok := t.(*types.Pointer)
+				if !ok {
+					break
+				}
+				t = ptr.Elem()
+			}
+			if named, ok := t.(*types.Named); ok && named.Obj() != nil && named.Obj().Pkg() != nil {
+				p := named.Obj().Pkg().Path()
+				if (p == "internal/client/bridge" || strings.HasSuffix(p, "/internal/client/bridge")) && named.Obj().Name() == "Bridge" {
+					return true
+				}
+			}
+		}
+	}
+	if sel, ok := expr.(*ast.SelectorExpr); ok && sel.Sel.Name == "Bridge" {
+		return true
+	}
+	return false
+}
+
+func checkNoLegacyRouterBranch(pkg *packages.Package, file *ast.File, rel string, report *GuardReport) {
+	ast.Inspect(file, func(n ast.Node) bool {
+		switch node := n.(type) {
+		case *ast.Field:
+			for _, name := range node.Names {
+				if forbiddenLegacyRouterNames[name.Name] {
+					report.Violations = append(report.Violations, Violation{
+						Rule:    "no-legacy-router-branch",
+						Package: pkg.PkgPath,
+						File:    rel,
+						Line:    pkg.Fset.Position(name.Pos()).Line,
+						Message: fmt.Sprintf("legacy dual-track router field %q is forbidden", name.Name),
+						Fix:     "Route exclusively through s.Store.Router (myui.Router) and App.CurrentRouteReactive().",
+					})
+				}
+			}
+		case *ast.FuncDecl:
+			if forbiddenLegacyRouterNames[node.Name.Name] {
+				report.Violations = append(report.Violations, Violation{
+					Rule:    "no-legacy-router-branch",
+					Package: pkg.PkgPath,
+					File:    rel,
+					Line:    pkg.Fset.Position(node.Pos()).Line,
+					Message: fmt.Sprintf("legacy dual-track router function %q is forbidden", node.Name.Name),
+					Fix:     "Render routes exclusively through myui.Router.View / RenderRouterPage.",
+				})
+			}
+		}
+		return true
+	})
 }

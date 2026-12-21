@@ -41,6 +41,8 @@ func BuildRulesReport(cfg GuardConfig) RulesReport {
 			{ID: "no-untyped-bridge-call", Scope: "gui/*", Description: "Forbids CallRaw, CallRPC, CallRPCAsync, and RunRPCAsync calls under gui/... in favor of typed Bridge.Call[Req, Resp]."},
 			{ID: "no-shell-signal-mirror", Scope: "gui/desktop", Description: "Forbids gui/desktop.Shell from re-declaring mirrored Store slice/connection signals."},
 			{ID: "no-legacy-slice-seq", Scope: "gui/*", Description: "Forbids re-introducing legacy per-slice *Seq signals (BoardSeq, SessionSeq, SessionsSeq, CollabSeq, InboxSeq, OpsSeq, FarmSeq) or TrackSeqSig anywhere under gui/..."},
+			{ID: "no-direct-bridge-slice-read", Scope: "gui/* (except gui/state/store.go)", Description: "Forbids direct Bridge.{Board,Sessions,Collab,Inbox,Ops,Farm}() reads in gui/... outside gui/state/store.go."},
+			{ID: "no-legacy-router-branch", Scope: "gui/*", Description: "Forbids re-introducing legacy dual-track router fields/methods (ReactiveMainView, RouteSig, RenderRoute) under gui/..."},
 			{ID: "no-svc-memory-shadow", Scope: "internal/server/*", Description: "Forbids internal/server/svc/... packages and package/struct map[protocol.ProjectId]protocol.Project memory shadow caches."},
 			{ID: "unknown-allow-tag", Scope: "all packages", Description: "Rejects unrecognized //ward:allow <tag> directives."},
 			{ID: "doctor-ratchet", Scope: "ward doctor --strict", Description: "Enforces ward.lock high-water marks: existing hotspots cannot grow and new files cannot exceed max_file_lines."},

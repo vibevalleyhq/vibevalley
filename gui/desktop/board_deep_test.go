@@ -376,6 +376,7 @@ func TestBoardDependencyNavigationUpdatesSelectedIssue(t *testing.T) {
 	board := sh.Bridge.Board()
 	if len(board.Issues) >= 2 {
 		board.Issues[0].BlockedBy = []protocol.IssueId{board.Issues[1].Id}
+		sh.Store.SyncSignalsFromBridge(protocol.SliceMaskBoard)
 		wb.Board.SetSelectedIssue(board.Issues[0].Id)
 		tester := myui.NewTester(sh.View, 1440, 900)
 		defer tester.Close()
