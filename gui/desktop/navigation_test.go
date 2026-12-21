@@ -22,7 +22,7 @@ func TestOpenLinkedNoteBeforeTreeLoadAndDiscardLateResponse(t *testing.T) {
 	sh.Navigate("/channels")
 	lookups := 0
 	stub.callFn = func(op string, payload json.RawMessage) (bridge.CallReply, error) {
-		if op != protocol.EndpointNoteGet.Op() {
+		if op != protocol.OpNoteGet.Op() {
 			return bridge.CallReply{}, nil
 		}
 		lookups++
@@ -200,7 +200,7 @@ func TestQuickSwitcherCancelKeepsPageAndInput(t *testing.T) {
 			t.Fatalf("caret changed on %s: %q", path, input.Peek())
 		}
 	}
-	if slices.Contains(stub.CallOps(), protocol.EndpointChannelDirectCreate.Op()) {
+	if slices.Contains(stub.CallOps(), protocol.OpChannelDirectCreate.Op()) {
 		t.Fatal("cancel created a DM")
 	}
 }
@@ -217,7 +217,7 @@ func TestNewItemShortcutMatchesCurrentMenu(t *testing.T) {
 	tt.Frame()
 	tt.Key(myui.Cmd, myui.KeyN)
 	tt.Frame()
-	if menu != "新建笔记" || !slices.Contains(stub.CallOps(), protocol.EndpointNoteCreate.Op()) {
+	if menu != "新建笔记" || !slices.Contains(stub.CallOps(), protocol.OpNoteCreate.Op()) {
 		t.Fatalf("new note: %q %v", menu, stub.CallOps())
 	}
 	sh.Navigate("/board")
@@ -267,7 +267,7 @@ func TestClearOutboxCommandRequiresCurrentConfirmation(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if slices.Contains(stub.CallOps(), protocol.EndpointConnectorOutboxClear.Op()) {
+	if slices.Contains(stub.CallOps(), protocol.OpConnectorOutboxClear.Op()) {
 		t.Fatalf("clear with cancelled/stale confirmation: %v", stub.CallOps())
 	}
 	open()
@@ -278,7 +278,7 @@ func TestClearOutboxCommandRequiresCurrentConfirmation(t *testing.T) {
 	tt.Frame()
 	n := 0
 	for _, op := range stub.CallOps() {
-		if op == protocol.EndpointConnectorOutboxClear.Op() {
+		if op == protocol.OpConnectorOutboxClear.Op() {
 			n++
 		}
 	}
@@ -308,7 +308,7 @@ func TestQuickSwitcherLiveResultsSeparateTrajectoryFromDirectMessage(t *testing.
 	}
 	tt.Key(0, myui.KeyEnter)
 	tt.Frame()
-	if sh.Route != state.RouteSessions || wb.Sessions.SelectedSession() != "late-run" || wb.Sessions.SessionTab != "trajectory" || slices.Contains(stub.CallOps(), protocol.EndpointChannelDirectCreate.Op()) {
+	if sh.Route != state.RouteSessions || wb.Sessions.SelectedSession() != "late-run" || wb.Sessions.SessionTab != "trajectory" || slices.Contains(stub.CallOps(), protocol.OpChannelDirectCreate.Op()) {
 		t.Fatalf("trajectory: %s, %s, %v", sh.Route, wb.Sessions.SelectedSession(), stub.CallOps())
 	}
 	if !sh.ReturnToSource() || sh.Route != state.RouteNotes {
@@ -329,7 +329,7 @@ func TestQuickSwitcherLiveResultsSeparateTrajectoryFromDirectMessage(t *testing.
 		t.Fatal("empty direct channel receipt navigated away")
 	}
 	stub.callFn = func(op string, _ json.RawMessage) (bridge.CallReply, error) {
-		if op == protocol.EndpointChannelDirectCreate.Op() {
+		if op == protocol.OpChannelDirectCreate.Op() {
 			return bridge.CallReply{Payload: json.RawMessage(`"dm_late-worker"`)}, nil
 		}
 		return bridge.CallReply{}, nil
@@ -462,7 +462,7 @@ func TestBoardCreateEscapeKeepsDraftAndDismissesTopLayerFirst(t *testing.T) {
 	tt.Frame()
 	var creates []protocol.IssueRequest
 	for _, call := range stub.log {
-		if call.Op == protocol.EndpointIssueCreate.Op() {
+		if call.Op == protocol.OpIssueCreate.Op() {
 			var req protocol.IssueRequest
 			if err := json.Unmarshal(call.Payload, &req); err != nil {
 				t.Fatal(err)
@@ -481,7 +481,7 @@ func TestRouterPushCrossPageURLNavigation(t *testing.T) {
 	defer sh.Close()
 
 	stub.callFn = func(op string, _ json.RawMessage) (bridge.CallReply, error) {
-		if op == protocol.EndpointChannelDirectCreate.Op() {
+		if op == protocol.OpChannelDirectCreate.Op() {
 			return bridge.CallReply{Payload: json.RawMessage(`"dm_orchestrator"`)}, nil
 		}
 		return bridge.CallReply{}, nil
@@ -495,7 +495,7 @@ func TestRouterPushCrossPageURLNavigation(t *testing.T) {
 	// 1. /channels?dm=<agent> opens direct channel via URL router.
 	sh.Store.Router.Push("/channels?dm=orchestrator")
 	tt.Frame()
-	if !slices.Contains(stub.CallOps(), protocol.EndpointChannelDirectCreate.Op()) {
+	if !slices.Contains(stub.CallOps(), protocol.OpChannelDirectCreate.Op()) {
 		t.Fatalf("expected channel.direct.create on /channels?dm=orchestrator, ops=%v", stub.CallOps())
 	}
 	if sh.Route != state.RouteChannels || wb.Channels.SelectedChannel() != "dm_orchestrator" {

@@ -181,7 +181,7 @@ func TestBoardKeyboardShortcutsStatusMenuEscapeReopenAndLaneMove(t *testing.T) {
 	if moveRes.MovedIssueID == "" || moveRes.MoveToStatus == "" || wb.Board.KeyboardState().StatusMenuOpen {
 		t.Fatalf("expected number pick to move issue and close menu, got %+v", moveRes)
 	}
-	assertOpsContain(t, stub.CallOps(), protocol.EndpointIssueStatusUpdate)
+	assertOpsContain(t, stub.CallOps(), protocol.OpIssueStatusUpdate.ID())
 
 	// h / l move focused issue left / right across lanes; ? toggles shortcuts help; c opens composer.
 	wb.Board.HandleBoardKeyInput(sh.App, "l")
@@ -231,9 +231,9 @@ func TestBoardMarkdownChecklistToggleAndReviewDispatchActions(t *testing.T) {
 	wb.Board.DispatchIssueToAgent(sh.App, iss)
 
 	assertOpsContain(t, stub.CallOps(),
-		protocol.EndpointIssueUpdate,
-		protocol.EndpointIssueStatusUpdate,
-		protocol.EndpointIssueReview,
+		protocol.OpIssueUpdate.ID(),
+		protocol.OpIssueStatusUpdate.ID(),
+		protocol.OpIssueReview.ID(),
 	)
 }
 
@@ -450,14 +450,14 @@ func TestBoardReviewSplitBodyNoteTimelineDiffAndFocusPreservation(t *testing.T) 
 	wb.Board.DismissBoardTriage(sh.App, "trg-2")
 
 	assertOpsContain(t, stub.CallOps(),
-		protocol.EndpointIssueTimelineGet,
-		protocol.EndpointIssueDiffGet,
-		protocol.EndpointIssueCreate,
-		protocol.EndpointIssueReview,
-		protocol.EndpointNoteCreate,
-		protocol.EndpointIssueTriageList,
-		protocol.EndpointIssueTriageConfirm,
-		protocol.EndpointIssueTriageDismiss,
+		protocol.OpIssueTimelineGet.ID(),
+		protocol.OpIssueDiffGet.ID(),
+		protocol.OpIssueCreate.ID(),
+		protocol.OpIssueReview.ID(),
+		protocol.OpNoteCreate.ID(),
+		protocol.OpIssueTriageList.ID(),
+		protocol.OpIssueTriageConfirm.ID(),
+		protocol.OpIssueTriageDismiss.ID(),
 	)
 }
 
@@ -467,7 +467,7 @@ func respondToReview(t *testing.T, tr *stubInProc, iss protocol.Issue) {
 	defer tr.mu.Unlock()
 	prior := tr.callFn
 	tr.callFn = func(op string, body json.RawMessage) (bridge.CallReply, error) {
-		if op != protocol.EndpointIssueReview.Op() {
+		if op != protocol.OpIssueReview.Op() {
 			if prior != nil {
 				return prior(op, body)
 			}

@@ -24,7 +24,7 @@ func TestProjectFolderChoiceRequiresConfirmation(t *testing.T) {
 	dir := t.TempDir()
 	var mounts []string
 	stub.callFn = func(op string, raw json.RawMessage) (bridge.CallReply, error) {
-		if op == protocol.EndpointRepoMount.Op() {
+		if op == protocol.OpRepoMount.Op() {
 			var req protocol.MountRepo
 			if err := json.Unmarshal(raw, &req); err != nil {
 				t.Error(err)

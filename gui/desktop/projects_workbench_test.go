@@ -106,19 +106,19 @@ func (rt *recordingProjectsTransport) Call(_ context.Context, op string, reqPayl
 	}
 
 	switch op {
-	case protocol.EndpointSessionRespondPermission.Op():
+	case protocol.OpSessionRespondPermission.Op():
 		var in protocol.SessionRespondPermissionInput
 		if err := json.Unmarshal(reqPayload, &in); err != nil {
 			return bridge.CallReply{}, err
 		}
 		return bridge.CallReply{Payload: json.RawMessage(`{}`)}, nil
-	case protocol.EndpointSessionSetConfig.Op():
+	case protocol.OpSessionSetConfig.Op():
 		var in protocol.SessionSetConfigInput
 		if err := json.Unmarshal(reqPayload, &in); err != nil {
 			return bridge.CallReply{}, err
 		}
 		return bridge.CallReply{Payload: json.RawMessage(`{}`)}, nil
-	case protocol.EndpointRepoList.Op():
+	case protocol.OpRepoList.Op():
 		return encode([]protocol.RepoSummary{
 			{
 				Name:        filepath.Base(rt.repoDir),
@@ -128,7 +128,7 @@ func (rt *recordingProjectsTransport) Call(_ context.Context, op string, reqPayl
 				MaxSessions: 4,
 			},
 		})
-	case protocol.EndpointRuntimeList.Op(), protocol.EndpointRuntimeRefresh.Op():
+	case protocol.OpRuntimeList.Op(), protocol.OpRuntimeRefresh.Op():
 		list := rt.runtimes
 		if len(list) == 0 {
 			agyModels := []protocol.ModelEntry{
@@ -162,7 +162,7 @@ func (rt *recordingProjectsTransport) Call(_ context.Context, op string, reqPayl
 		for i := range list {
 			list[i].Preset.Look = protocol.Look{Build: protocol.BuildBiped, Head: protocol.HeadRounded}
 		}
-		if op == protocol.EndpointRuntimeRefresh.Op() {
+		if op == protocol.OpRuntimeRefresh.Op() {
 			var in protocol.RuntimeRefreshInput
 			_ = json.Unmarshal(reqPayload, &in)
 			for _, item := range list {
@@ -173,33 +173,33 @@ func (rt *recordingProjectsTransport) Call(_ context.Context, op string, reqPayl
 			return encode(list[0])
 		}
 		return encode(list)
-	case protocol.EndpointAgentList.Op():
+	case protocol.OpAgentList.Op():
 		return encode([]protocol.Agent{})
-	case protocol.EndpointIssueList.Op():
+	case protocol.OpIssueList.Op():
 		return encode([]protocol.Issue{
 			{Id: "iss-1", Number: 5, Title: "实现 Refresh Token 轮换", Status: protocol.IssueStatusInReview},
 		})
-	case protocol.EndpointNoteList.Op():
+	case protocol.OpNoteList.Op():
 		return encode([]protocol.Note{
 			{ID: "note-1", Title: "架构设计说明"},
 		})
-	case protocol.EndpointSessionOpenWorkspace.Op():
+	case protocol.OpSessionOpenWorkspace.Op():
 		title := "claude · " + filepath.Base(rt.repoDir)
 		return encode(protocol.SessionWorkspace{
 			Id:             "sess-real-1",
 			Title:          &title,
 			PermissionMode: protocol.SessionPermissionModeAsk,
 		})
-	case protocol.EndpointSessionSend.Op():
+	case protocol.OpSessionSend.Op():
 		var in protocol.SessionSendInput
 		_ = json.Unmarshal(reqPayload, &in)
 		rt.events = append(rt.events, protocol.NewSessionEvent(int64(len(rt.events)+1), 1, time.Now().UnixMilli(), protocol.SessionEventTypeUserMessage, in.Text))
 		return encode(map[string]any{"ok": true})
-	case protocol.EndpointSessionEventList.Op():
+	case protocol.OpSessionEventList.Op():
 		return encode(protocol.SessionEventPage{Events: rt.events})
-	case protocol.EndpointSessionCompact.Op():
+	case protocol.OpSessionCompact.Op():
 		return encode(protocol.SessionCompactResult{Id: "sess-real-1", Compacted: true})
-	case protocol.EndpointAttachmentCreate.Op():
+	case protocol.OpAttachmentCreate.Op():
 		return encode(map[string]any{"id": "att-1"})
 	default:
 		return encode(map[string]any{"ok": true})
@@ -395,10 +395,10 @@ func TestProjectsViewWorkspaceInteractions(t *testing.T) {
 
 	// Verify real repo.list RPC ran on bootstrap.
 	tr.mu.Lock()
-	repoListCalls := tr.ops[protocol.EndpointRepoList.Op()]
+	repoListCalls := tr.ops[protocol.OpRepoList.Op()]
 	tr.mu.Unlock()
 	if repoListCalls == 0 {
-		t.Fatalf("expected %s RPC to be called on projects bootstrap", protocol.EndpointRepoList.Op())
+		t.Fatalf("expected %s RPC to be called on projects bootstrap", protocol.OpRepoList.Op())
 	}
 
 	// Switch Right Hub to `变更 N` tab and verify real git changes + stage + split diff + PR RPC.
@@ -470,13 +470,13 @@ func TestProjectsViewWorkspaceInteractions(t *testing.T) {
 
 	tr.mu.Lock()
 	for _, wantOp := range []string{
-		protocol.EndpointRepoList.Op(),
-		protocol.EndpointRuntimeRefresh.Op(),
-		protocol.EndpointSessionSetConfig.Op(),
-		protocol.EndpointSessionCompact.Op(),
-		protocol.EndpointAttachmentCreate.Op(),
-		protocol.EndpointSessionOpenWorkspace.Op(),
-		protocol.EndpointSessionSend.Op(),
+		protocol.OpRepoList.Op(),
+		protocol.OpRuntimeRefresh.Op(),
+		protocol.OpSessionSetConfig.Op(),
+		protocol.OpSessionCompact.Op(),
+		protocol.OpAttachmentCreate.Op(),
+		protocol.OpSessionOpenWorkspace.Op(),
+		protocol.OpSessionSend.Op(),
 	} {
 		if tr.ops[wantOp] == 0 {
 			t.Errorf("expected real RPC %q to be invoked, got 0 calls", wantOp)

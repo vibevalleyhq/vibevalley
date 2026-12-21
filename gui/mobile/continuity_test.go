@@ -151,7 +151,7 @@ func TestInboxGestureOpensOnlyAndReviewRetainsFindings(t *testing.T) {
 	h.Type("missing results")
 	h.Frame()
 	h.click(t, label)
-	r := h.next(t, protocol.EndpointIssueReview)
+	r := h.next(t, protocol.OpIssueReview.ID())
 	var req protocol.IssueReviewInput
 	if err := json.Unmarshal(r.body, &req); err != nil || req.Id != iss.Id || req.Pass || req.Findings == nil || len(*req.Findings) != 1 || (*req.Findings)[0] != "missing results" {
 		t.Fatalf("bad review %s", r.body)
@@ -159,7 +159,7 @@ func TestInboxGestureOpensOnlyAndReviewRetainsFindings(t *testing.T) {
 	r.reply <- outcome{err: errors.New("denied")}
 	h.wait(t, locales.BoardReviewFailed())
 	h.click(t, label)
-	retry := h.next(t, protocol.EndpointIssueReview)
+	retry := h.next(t, protocol.OpIssueReview.ID())
 	if string(r.body) != string(retry.body) {
 		t.Fatal("feedback did not survive failure")
 	}
@@ -190,15 +190,15 @@ func TestLateChannelReadAndSendStayWithTheirComposer(t *testing.T) {
 	h := newHarness(t, protocol.SliceBundle{Seq: 1, Collab: protocol.CollabSlice{Seq: 1, Chat: &protocol.Chat{Channels: []protocol.Channel{{Id: "A"}, {Id: "B"}}}}})
 	h.s.OpenChannel("A")
 	h.Frame()
-	a := h.next(t, protocol.EndpointChannelMessageList)
+	a := h.next(t, protocol.OpChannelMessageList.ID())
 	h.click(t, locales.MobilePostTo("#A"))
 	h.Type("draft A")
 	h.Frame()
 	h.click(t, locales.MobileSendAction())
-	sendA := h.next(t, protocol.EndpointChannelMessageSend)
+	sendA := h.next(t, protocol.OpChannelMessageSend.ID())
 	h.s.OpenChannel("B")
 	h.Frame()
-	b := h.next(t, protocol.EndpointChannelMessageList)
+	b := h.next(t, protocol.OpChannelMessageList.ID())
 	b.reply <- outcome{value: bridge.CallReply{Payload: json.RawMessage(`[{"id":"b1","channel":"B","name":"Bob","text":"from B","attachments":[{"name":"B.txt"}]}]`)}}
 	h.wait(t, "B.txt")
 	h.click(t, locales.MobilePostTo("#B"))
@@ -217,15 +217,15 @@ func TestLateChannelReadAndSendStayWithTheirComposer(t *testing.T) {
 		t.Fatalf("stale A result in B %v", h.Texts())
 	}
 	h.click(t, locales.MobileSendAction())
-	sendB := h.next(t, protocol.EndpointChannelMessageSend)
+	sendB := h.next(t, protocol.OpChannelMessageSend.ID())
 	sendB.reply <- outcome{}
 	h.s.OpenChannel("A")
 	h.Frame()
-	reloadA := h.next(t, protocol.EndpointChannelMessageList)
+	reloadA := h.next(t, protocol.OpChannelMessageList.ID())
 	reloadA.reply <- outcome{value: bridge.CallReply{Payload: json.RawMessage("[]")}}
 	h.wait(t, locales.MobileMessageFailed())
 	h.click(t, locales.MobileSendAction())
-	retryA := h.next(t, protocol.EndpointChannelMessageSend)
+	retryA := h.next(t, protocol.OpChannelMessageSend.ID())
 	var sa, sb, ra protocol.SayRequest
 	for r, target := range map[*request]*protocol.SayRequest{&sendA: &sa, &sendB: &sb, &retryA: &ra} {
 		if err := json.Unmarshal(r.body, target); err != nil {
@@ -238,10 +238,10 @@ func TestLateChannelReadAndSendStayWithTheirComposer(t *testing.T) {
 	retryA.reply <- outcome{err: context.DeadlineExceeded}
 	h.wait(t, locales.MobileCheckStatus())
 	h.click(t, locales.MobileCheckStatus())
-	check := h.next(t, protocol.EndpointChannelMessageList)
+	check := h.next(t, protocol.OpChannelMessageList.ID())
 	check.reply <- outcome{value: bridge.CallReply{Payload: json.RawMessage(fmt.Sprintf(`[{"id":"a1","channel":"A","sendKey":%q}]`, *sa.SendKey))}}
 	h.wait(t, locales.MobileMessageSent())
-	confirmed := h.next(t, protocol.EndpointChannelMessageList)
+	confirmed := h.next(t, protocol.OpChannelMessageList.ID())
 	confirmed.reply <- outcome{value: bridge.CallReply{Payload: json.RawMessage("[]")}}
 	h.clean(t)
 }

@@ -206,7 +206,7 @@ func TestKanbanModesDragAndFilteredEmpty(t *testing.T) {
 	if pg.Drag.Phase != DragIdle {
 		t.Fatalf("expected DragIdle after drop")
 	}
-	assertOpsContain(t, stub.CallOps(), protocol.EndpointIssueStatusUpdate)
+	assertOpsContain(t, stub.CallOps(), protocol.OpIssueStatusUpdate.ID())
 
 	// Switch all 4 modes preserving focus
 	pg.HandleBoardKeyInput(sh, "j")
@@ -300,16 +300,16 @@ func TestKeyboardOptimisticUndoAndDetailModal(t *testing.T) {
 	pg.DismissBoardTriage(sh, "trg-2")
 
 	assertOpsContain(t, stub.CallOps(),
-		protocol.EndpointIssueUpdate,
-		protocol.EndpointIssueCreate,
-		protocol.EndpointAttachmentCreate,
-		protocol.EndpointIssueTimelineGet,
-		protocol.EndpointIssueDiffGet,
-		protocol.EndpointIssueReview,
-		protocol.EndpointNoteCreate,
-		protocol.EndpointIssueTriageList,
-		protocol.EndpointIssueTriageConfirm,
-		protocol.EndpointIssueTriageDismiss,
+		protocol.OpIssueUpdate.ID(),
+		protocol.OpIssueCreate.ID(),
+		protocol.OpAttachmentCreate.ID(),
+		protocol.OpIssueTimelineGet.ID(),
+		protocol.OpIssueDiffGet.ID(),
+		protocol.OpIssueReview.ID(),
+		protocol.OpNoteCreate.ID(),
+		protocol.OpIssueTriageList.ID(),
+		protocol.OpIssueTriageConfirm.ID(),
+		protocol.OpIssueTriageDismiss.ID(),
 	)
 
 	// Shortcuts dialog Escape dismissal
@@ -334,7 +334,7 @@ func TestConflictRollbackUndoAndStartInProjectsCallback(t *testing.T) {
 
 	// Move conflict rolls back optimistic state
 	stub.callFn = func(op string, _ json.RawMessage) (bridge.CallReply, error) {
-		if op == protocol.EndpointIssueStatusUpdate.Op() {
+		if op == protocol.OpIssueStatusUpdate.Op() {
 			return bridge.CallReply{}, errors.New("version conflict")
 		}
 		return bridge.CallReply{}, nil

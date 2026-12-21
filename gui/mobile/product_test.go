@@ -55,13 +55,13 @@ func TestMobileChannelPromptFollowsPicker(t *testing.T) {
 	item := protocol.InboxItem{Id: "mention", Kind: protocol.InboxKindMention, Who: "Kai", Words: protocol.InboxWords{Title: "Question"}, Target: protocol.NewInboxTargetChat("a")}
 	h := newHarness(t, protocol.SliceBundle{Seq: 1, Inbox: protocol.InboxSlice{Seq: 1, Items: []protocol.InboxItem{item}}, Collab: protocol.CollabSlice{Seq: 1, Chat: &protocol.Chat{Channels: []protocol.Channel{{Id: "a", Name: &a}, {Id: "b", Name: &b}}}}})
 	h.click(t, locales.ChannelsReply())
-	respond(t, h.next(t, protocol.EndpointChannelMessageList), []protocol.ChatMessage{})
+	respond(t, h.next(t, protocol.OpChannelMessageList.ID()), []protocol.ChatMessage{})
 	h.wait(t, locales.MobilePostTo("#Release"))
 	h.click(t, locales.MobileChannelsHeader()+" · "+a)
 	h.Advance(time.Second)
 	h.click(t, b)
 	h.Advance(time.Second)
-	respond(t, h.next(t, protocol.EndpointChannelMessageList), []protocol.ChatMessage{})
+	respond(t, h.next(t, protocol.OpChannelMessageList.ID()), []protocol.ChatMessage{})
 	h.wait(t, locales.MobilePostTo("#Design"))
 	if h.HasText(locales.MobilePostTo("#Release")) {
 		t.Fatal(h.Texts())
@@ -77,7 +77,7 @@ func TestMobileNoteSummaryIssueAndReadingPosition(t *testing.T) {
 	for i, excerpt := range []string{"Review icons", "Review navigation"} {
 		notes = append(notes, protocol.Note{ID: fmt.Sprintf("n%d", i), Title: "Checklist", NoteType: protocol.NoteTypeDoc, Updated: 1700000000000 + int64(i)*86400000, Preview: &protocol.NotePreview{Tag: protocol.NotePreviewTagDoc, Doc: &protocol.NotePreviewDoc{Excerpt: excerpt}}})
 	}
-	respond(t, h.next(t, protocol.EndpointNoteList), notes)
+	respond(t, h.next(t, protocol.OpNoteList.ID()), notes)
 	label := func(n protocol.Note) string {
 		return locales.MobileNoteUpdated(time.UnixMilli(n.Updated).Local().Format("2006-01-02 15:04")) + " · " + n.Preview.Doc.Excerpt
 	}
@@ -87,12 +87,12 @@ func TestMobileNoteSummaryIssueAndReadingPosition(t *testing.T) {
 	}
 	h.click(t, label(notes[1]))
 	content := protocol.NoteContent{Content: strings.Repeat("Reading list\n\n", 50) + "See #42 or #77."}
-	file := h.next(t, protocol.EndpointNoteFileGet)
+	file := h.next(t, protocol.OpNoteFileGet.ID())
 	if !strings.Contains(string(file.body), "n1") {
 		t.Fatal(string(file.body))
 	}
 	respond(t, file, protocol.NoteFileContent{})
-	respond(t, h.next(t, protocol.EndpointNoteContentGet), content)
+	respond(t, h.next(t, protocol.OpNoteContentGet.ID()), content)
 	h.wait(t, "#42")
 	scroll := h.s.ScrollState("mobile:notes:detail:n1")
 	scroll.ScrollTo(0, scroll.MaxY())
@@ -149,7 +149,7 @@ func TestMobileShopDisablesUnaffordableAndRefreshesAfterReject(t *testing.T) {
 	h.click(t, locales.FarmShop())
 	h.Advance(time.Second)
 	view := protocol.FarmShopView{Coins: 90, Items: []protocol.ShopItem{{Id: "gate", Kind: protocol.ShopItemKindDecoration, Title: "Gate", Price: 120}, {Id: "lamp", Kind: protocol.ShopItemKindDecoration, Title: "Lamp", Price: 60}}}
-	respond(t, h.next(t, protocol.EndpointGameShopList), view)
+	respond(t, h.next(t, protocol.OpGameShopList.ID()), view)
 	lack := locales.MobileFarmMissingCoins("30")
 	h.wait(t, lack)
 	if a, ok := h.AccessNamed(lack); !ok || !a.Disabled {
@@ -157,13 +157,13 @@ func TestMobileShopDisablesUnaffordableAndRefreshesAfterReject(t *testing.T) {
 	}
 	h.click(t, lack)
 	h.click(t, locales.MobileBuyAction()+" · 60")
-	buy := h.next(t, protocol.EndpointGameShopBuy)
+	buy := h.next(t, protocol.OpGameShopBuy.ID())
 	if !strings.Contains(string(buy.body), "lamp") {
 		t.Fatalf("unexpected purchase %s", buy.body)
 	}
 	buy.reply <- outcome{err: errors.New("insufficient coins")}
 	view.Coins = 45
-	respond(t, h.next(t, protocol.EndpointGameShopList), view)
+	respond(t, h.next(t, protocol.OpGameShopList.ID()), view)
 	h.wait(t, locales.MobileFarmMissingCoins("15"))
 	if a, ok := h.AccessNamed(locales.MobileFarmMissingCoins("75")); !ok || !a.Disabled {
 		t.Fatal(h.Texts())

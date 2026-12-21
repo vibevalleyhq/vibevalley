@@ -375,7 +375,7 @@ func TestChatUIFeedMarkdownThinkingAndToolPreviews(t *testing.T) {
 		t.Fatalf("expected ThinkingBlock and tool previews expanded, got %v", snap.ExpandedKeys)
 	}
 	tr.mu.Lock()
-	childCalls := tr.ops[protocol.EndpointSessionChildTranscript.Op()]
+	childCalls := tr.ops[protocol.OpSessionChildTranscript.Op()]
 	tr.mu.Unlock()
 	if childCalls == 0 {
 		t.Fatalf("expected session.childTranscript RPC to be called")
@@ -452,8 +452,8 @@ func TestChatUIPlanCardAndPromptCardsRPCs(t *testing.T) {
 	tester.Frame()
 
 	tr.mu.Lock()
-	permCalls := tr.ops[protocol.EndpointSessionRespondPermission.Op()]
-	askCalls := tr.ops[protocol.EndpointSessionRespondInteraction.Op()]
+	permCalls := tr.ops[protocol.OpSessionRespondPermission.Op()]
+	askCalls := tr.ops[protocol.OpSessionRespondInteraction.Op()]
 	tr.mu.Unlock()
 	if permCalls < 2 {
 		t.Fatalf("expected >= 2 session.respondPermission calls, got %d", permCalls)
@@ -491,7 +491,7 @@ func TestChatUISlashMentionHashMenusAndAttachments(t *testing.T) {
 	tester.Frame()
 
 	tr.mu.Lock()
-	compactCalls := tr.ops[protocol.EndpointSessionCompact.Op()]
+	compactCalls := tr.ops[protocol.OpSessionCompact.Op()]
 	tr.mu.Unlock()
 	if _, ok := tester.Find("chat-compact-result"); !ok {
 		t.Fatal("no feedback after compacting")
@@ -649,7 +649,7 @@ func TestChatUIFloatingTaskHudTelemetryAndConfigPills(t *testing.T) {
 		t.Fatalf("unexpected footer config state: model=%q effort=%q voice=%v", snap.ActiveModel, snap.ActiveEffort, snap.VoiceRecording)
 	}
 	tr.mu.Lock()
-	cfgCalls := tr.ops[protocol.EndpointSessionSetConfig.Op()]
+	cfgCalls := tr.ops[protocol.OpSessionSetConfig.Op()]
 	tr.mu.Unlock()
 	if cfgCalls < 3 {
 		t.Fatalf("expected >= 3 session.setConfig calls (model+effort+mode), got %d", cfgCalls)
@@ -705,7 +705,7 @@ func TestChatUISwarmPanelOverviewRosterTranscriptAndBoard(t *testing.T) {
 		t.Fatalf("expected roster tab & chat-lead selected, got tab=%q member=%q", snap.SwarmTab, snap.SwarmMember)
 	}
 	tr.mu.Lock()
-	childCalls := tr.ops[protocol.EndpointSessionChildTranscript.Op()]
+	childCalls := tr.ops[protocol.OpSessionChildTranscript.Op()]
 	tr.mu.Unlock()
 	if childCalls == 0 {
 		t.Fatalf("expected SwarmPanel member click to call session.childTranscript")
@@ -914,8 +914,8 @@ func TestChatUIPlanRevisionAndSlashPlanToggle(t *testing.T) {
 		t.Fatalf("expected plan permission mode after /plan, got %q", got)
 	}
 	tr.mu.Lock()
-	permCalls := tr.ops[protocol.EndpointSessionRespondPermission.Op()]
-	rawPerm := tr.lastPayloads[protocol.EndpointSessionRespondPermission.Op()]
+	permCalls := tr.ops[protocol.OpSessionRespondPermission.Op()]
+	rawPerm := tr.lastPayloads[protocol.OpSessionRespondPermission.Op()]
 	tr.mu.Unlock()
 	if permCalls == 0 {
 		t.Fatalf("expected keep-planning to call respondPermission, got perm=%d", permCalls)
@@ -976,8 +976,8 @@ func TestChatUIMultiSelectInteractionAndStopButton(t *testing.T) {
 	tester.Frame()
 
 	tr.mu.Lock()
-	stopCalls := tr.ops[protocol.EndpointSessionStop.Op()]
-	askCalls := tr.ops[protocol.EndpointSessionRespondInteraction.Op()]
+	stopCalls := tr.ops[protocol.OpSessionStop.Op()]
+	askCalls := tr.ops[protocol.OpSessionRespondInteraction.Op()]
 	tr.mu.Unlock()
 	if stopCalls == 0 || askCalls == 0 {
 		t.Fatalf("expected session.stop (%d) and session.respondInteraction (%d) calls", stopCalls, askCalls)
@@ -1034,7 +1034,7 @@ func TestChatPromptDockPagerKeyboardAndReconciliation(t *testing.T) {
 	_ = tester.Click("chat-interaction-submit-ask-multi-empty")
 	tester.Frame()
 	tr.mu.Lock()
-	askCallsBefore := tr.ops[protocol.EndpointSessionRespondInteraction.Op()]
+	askCallsBefore := tr.ops[protocol.OpSessionRespondInteraction.Op()]
 	tr.mu.Unlock()
 	if askCallsBefore != 0 {
 		t.Fatalf("expected empty multi-select submit to be blocked, got %d calls", askCallsBefore)
@@ -1110,7 +1110,7 @@ func TestChatUIAssistantRetryLongFoldAndErrorRetry(t *testing.T) {
 		t.Fatal(err)
 	}
 	tr.mu.Lock()
-	early := tr.ops[protocol.EndpointSessionSend.Op()]
+	early := tr.ops[protocol.OpSessionSend.Op()]
 	tr.mu.Unlock()
 	if early != 0 {
 		t.Fatalf("sent %d requests during cooldown", early)
@@ -1124,7 +1124,7 @@ func TestChatUIAssistantRetryLongFoldAndErrorRetry(t *testing.T) {
 	tester.Frame()
 
 	tr.mu.Lock()
-	count, raw := tr.ops[protocol.EndpointSessionSend.Op()], tr.lastPayloads[protocol.EndpointSessionSend.Op()]
+	count, raw := tr.ops[protocol.OpSessionSend.Op()], tr.lastPayloads[protocol.OpSessionSend.Op()]
 	tr.mu.Unlock()
 	var delivered protocol.SessionSendInput
 	if count != 1 || json.Unmarshal(raw, &delivered) != nil || delivered.Text != longPrompt {
@@ -1143,7 +1143,7 @@ func TestChatUIAssistantRetryLongFoldAndErrorRetry(t *testing.T) {
 	}
 	tester.Frame()
 	tr.mu.Lock()
-	rawSend := tr.lastPayloads[protocol.EndpointSessionSend.Op()]
+	rawSend := tr.lastPayloads[protocol.OpSessionSend.Op()]
 	tr.mu.Unlock()
 	var sendPayload protocol.SessionSendInput
 	if err := json.Unmarshal(rawSend, &sendPayload); err != nil {
@@ -1407,7 +1407,7 @@ func TestComposerMultilineFocusSurvivalAndTerminalStability(t *testing.T) {
 		t.Fatalf("expected Enter to submit and clear ChatDraft, got %q", got)
 	}
 	tr.mu.Lock()
-	sentCount := tr.ops[protocol.EndpointSessionSend.Op()] + len(tr.events)
+	sentCount := tr.ops[protocol.OpSessionSend.Op()] + len(tr.events)
 	tr.mu.Unlock()
 	if sentCount == 0 {
 		t.Fatalf("expected Enter to dispatch session send RPC")
@@ -1535,7 +1535,7 @@ func TestChatComposerPasteAndCopyImageEndToEnd(t *testing.T) {
 	tester.Frame()
 
 	tr.mu.Lock()
-	attCreates := tr.ops[protocol.EndpointAttachmentCreate.Op()]
+	attCreates := tr.ops[protocol.OpAttachmentCreate.Op()]
 	tr.mu.Unlock()
 	if attCreates == 0 {
 		t.Fatalf("expected pasted image to invoke attachment.create RPC")
@@ -1553,7 +1553,7 @@ func TestChatComposerPasteAndCopyImageEndToEnd(t *testing.T) {
 	tester.Key(0, myui.KeyEnter)
 	tester.Frame()
 	tr.mu.Lock()
-	sendCalls := tr.ops[protocol.EndpointSessionSend.Op()]
+	sendCalls := tr.ops[protocol.OpSessionSend.Op()]
 	tr.mu.Unlock()
 	if sendCalls == 0 {
 		t.Fatalf("expected image-only Enter submit to call session.send RPC")
@@ -1923,7 +1923,7 @@ func TestChatUXPolishFeedInteractions(t *testing.T) {
 	tester.Key(0, myui.KeyY)
 	tester.Frame()
 	tr.mu.Lock()
-	permCalls := tr.ops[protocol.EndpointSessionRespondPermission.Op()]
+	permCalls := tr.ops[protocol.OpSessionRespondPermission.Op()]
 	tr.mu.Unlock()
 	if permCalls == 0 {
 		t.Fatalf("expected KeyY shortcut to invoke session.respondPermission")

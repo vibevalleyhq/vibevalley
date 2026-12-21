@@ -461,8 +461,18 @@ func (w *Workbench) RenderRouterPage(s *Shell, r *myui.Route) {
 		mountOutlet()
 	case r.Match("/settings/{section...}"):
 		r.Title(locales.WebBasePlaceSettingsLabel)
-		w.Settings.Render(s.App)
-		mountOutlet()
+		w.Settings.RenderShell(s.App, func() {
+			r.View(func(sub *myui.Route) {
+				sec := strings.TrimPrefix(sub.Path(), "/")
+				w.Settings.RenderSection(s.App, sec)
+			}).Style(
+				style.Grow(1),
+				style.MinWidth(0),
+				style.MinHeight(0),
+				style.Width(style.Percent(100)),
+				style.Height(style.Percent(100)),
+			)
+		})
 	case r.Match("/dev/{rest...}"):
 		r.Title(locales.DevtoolsDevtoolsInspector)
 		w.Dev.Render(s.App)

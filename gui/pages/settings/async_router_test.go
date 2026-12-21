@@ -99,7 +99,7 @@ func TestSettingsNativeAsyncLoadingErroredRetryAndPending(t *testing.T) {
 	}{
 		{
 			tab:        "github",
-			op:         protocol.EndpointGithubGet.Op(),
+			op:         protocol.OpGithubGet.Op(),
 			loadingLbl: "settings-async-loading-github",
 			errorLbl:   "settings-async-error-github",
 			retryLbl:   "settings-async-retry-github",
@@ -109,7 +109,7 @@ func TestSettingsNativeAsyncLoadingErroredRetryAndPending(t *testing.T) {
 		},
 		{
 			tab:        "skills",
-			op:         protocol.EndpointSkillList.Op(),
+			op:         protocol.OpSkillList.Op(),
 			loadingLbl: "settings-async-loading-skills",
 			errorLbl:   "settings-async-error-skills",
 			retryLbl:   "settings-async-retry-skills",
@@ -119,7 +119,7 @@ func TestSettingsNativeAsyncLoadingErroredRetryAndPending(t *testing.T) {
 		},
 		{
 			tab:        "island-agents",
-			op:         protocol.EndpointAgentList.Op(),
+			op:         protocol.OpAgentList.Op(),
 			loadingLbl: "settings-async-loading-island-agents",
 			errorLbl:   "settings-async-error-island-agents",
 			retryLbl:   "settings-async-retry-island-agents",
@@ -129,7 +129,7 @@ func TestSettingsNativeAsyncLoadingErroredRetryAndPending(t *testing.T) {
 		},
 		{
 			tab:        "voice",
-			op:         protocol.EndpointProviderVoiceList.Op(),
+			op:         protocol.OpProviderVoiceList.Op(),
 			loadingLbl: "settings-async-loading-voice",
 			errorLbl:   "settings-async-error-voice",
 			retryLbl:   "settings-async-retry-voice",
@@ -211,7 +211,7 @@ func TestSettingsNativeAsyncLoadingErroredRetryAndPending(t *testing.T) {
 	// Shell-level SettingsStatus (setting.get) myui.Loading -> myui.Errored -> Retry -> myui.IsPending.
 	t.Run("settings-status", func(t *testing.T) {
 		pg, sh, tr := newGatedHarness(t)
-		op := protocol.EndpointSettingGet.Op()
+		op := protocol.OpSettingGet.Op()
 		gate1 := tr.blockOp(op)
 		tr.setFail(op, errors.New("settings rpc failed"))
 

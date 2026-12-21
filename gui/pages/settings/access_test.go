@@ -24,20 +24,20 @@ type remoteFixture struct {
 func (r *remoteFixture) Call(ctx context.Context, op string, data json.RawMessage) (bridge.CallReply, error) {
 	var value any
 	switch op {
-	case protocol.EndpointRemoteStatus.Op():
+	case protocol.OpRemoteStatus.Op():
 		value = r.status
-	case protocol.EndpointRemoteEnable.Op(), protocol.EndpointRemoteDisable.Op():
+	case protocol.OpRemoteEnable.Op(), protocol.OpRemoteDisable.Op():
 		if r.refuse {
 			return bridge.CallReply{}, errors.New("denied")
 		}
-		r.status.Enabled = op == protocol.EndpointRemoteEnable.Op()
+		r.status.Enabled = op == protocol.OpRemoteEnable.Op()
 		value = r.status
-	case protocol.EndpointRemoteDeviceRevoke.Op():
+	case protocol.OpRemoteDeviceRevoke.Op():
 		if r.refuse {
 			return bridge.CallReply{}, errors.New("denied")
 		}
 		r.status.Devices = nil
-	case protocol.EndpointRemotePairCreate.Op():
+	case protocol.OpRemotePairCreate.Op():
 		value = r.pair
 	default:
 		return r.settingsMockTransport.Call(ctx, op, data)
@@ -102,11 +102,11 @@ func TestSettingsConnectorDraftIsolation(t *testing.T) {
 				t.Fatal("draft crossed channels")
 			}
 			_ = tt.Click("connector-login-" + to)
-			if _, ok := tr.lastPayload(protocol.EndpointConnectorLogin.Op()); ok {
+			if _, ok := tr.lastPayload(protocol.OpConnectorLogin.Op()); ok {
 				t.Fatal("empty form sent a request")
 			}
 			accessClick(t, tt, "connector-login-"+from)
-			data, ok := tr.lastPayload(protocol.EndpointConnectorLogin.Op())
+			data, ok := tr.lastPayload(protocol.OpConnectorLogin.Op())
 			var req protocol.ConnectorLoginInput
 			if !ok || json.Unmarshal(data, &req) != nil || req.Id != from || req.Secret == nil || *req.Secret != "sample" {
 				t.Fatal("valid connector was not submitted")

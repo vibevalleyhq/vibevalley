@@ -17,7 +17,7 @@ func TestAgentConfigFormUpdatesFullProfile(t *testing.T) {
 	models := []protocol.ModelEntry{{Id: "gpt-5.4", Name: "GPT-5.4"}}
 	pg, sh, _ := newAgentMemoryHarness(t, func(op string, payload json.RawMessage) (bridge.CallReply, error) {
 		switch op {
-		case protocol.EndpointAgentList.Op():
+		case protocol.OpAgentList.Op():
 			return bridge.CallReply{Payload: mustJSON(t, []protocol.Agent{{
 				Id:          "worker-claude",
 				Code:        "W-01",
@@ -31,12 +31,12 @@ func TestAgentConfigFormUpdatesFullProfile(t *testing.T) {
 				Toolsets:    []protocol.Toolset{protocol.ToolsetChannel, protocol.ToolsetIssue},
 				Look:        protocol.Look{Build: protocol.BuildBiped, Head: protocol.HeadRounded},
 			}})}, nil
-		case protocol.EndpointRuntimeList.Op():
+		case protocol.OpRuntimeList.Op():
 			return bridge.CallReply{Payload: mustJSON(t, []protocol.RuntimeInfo{
 				{Id: "claude", Preset: protocol.RuntimePreset{Label: "Claude Code"}, Installation: protocol.NewInstallationAvailable(protocol.InstallationAvailable{})},
 				{Id: "codex", Preset: protocol.RuntimePreset{Label: "Codex"}, Installation: protocol.NewInstallationAvailable(protocol.InstallationAvailable{}), Models: &models},
 			})}, nil
-		case protocol.EndpointAgentUpdate.Op():
+		case protocol.OpAgentUpdate.Op():
 			if err := json.Unmarshal(payload, &saved); err != nil {
 				t.Fatalf("unmarshal AgentUpdate: %v", err)
 			}

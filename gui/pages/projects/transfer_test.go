@@ -15,7 +15,7 @@ import (
 func sessionOpenFixture() func(string, json.RawMessage) (bridge.CallReply, error) {
 	var n int
 	return func(op string, _ json.RawMessage) (bridge.CallReply, error) {
-		if op == protocol.EndpointSessionOpenWorkspace.Op() {
+		if op == protocol.OpSessionOpenWorkspace.Op() {
 			n++
 			b := json.RawMessage(fmt.Sprintf(`{"id":"session-%d","permissionMode":"ask"}`, n))
 			return bridge.CallReply{Payload: b}, nil
@@ -72,7 +72,7 @@ func TestMissingWorkspaceIDPreservesDraftAndDoesNotSend(t *testing.T) {
 		t.Fatalf("missing ID draft=%q notice=%q", pg.ChatDraft.Peek(), pg.SessionStatusNotice)
 	}
 	for _, op := range stub.ops {
-		if op == protocol.EndpointSessionSend.Op() {
+		if op == protocol.OpSessionSend.Op() {
 			t.Fatal("sent to an unconfirmed session")
 		}
 	}
@@ -89,14 +89,14 @@ func TestSendTimeoutChecksEventsAndReusesKey(t *testing.T) {
 		var keys []string
 		stub.callFn = func(op string, body json.RawMessage) (bridge.CallReply, error) {
 			switch op {
-			case protocol.EndpointSessionSend.Op():
+			case protocol.OpSessionSend.Op():
 				var req protocol.SessionSendInput
 				if json.Unmarshal(body, &req) != nil || req.SendKey == nil {
 					t.Fatal("missing send key")
 				}
 				keys = append(keys, *req.SendKey)
 				return bridge.CallReply{}, context.DeadlineExceeded
-			case protocol.EndpointSessionEventList.Op():
+			case protocol.OpSessionEventList.Op():
 				var page protocol.SessionEventPage
 				if accepted {
 					ev := protocol.NewSessionEvent(1, 1, 1, protocol.SessionEventTypeUserMessage, "B")
@@ -207,7 +207,7 @@ func TestLateWorkspaceReplyDoesNotSelectOrReplaceAnotherDraft(t *testing.T) {
 	pg.restoreSessionUILocked(pg.activeSessionKeyLocked(), "antigravity")
 	pg.ChatDraft.Set("one")
 	stub.callFn = func(op string, _ json.RawMessage) (bridge.CallReply, error) {
-		if op == protocol.EndpointSessionOpenWorkspace.Op() {
+		if op == protocol.OpSessionOpenWorkspace.Op() {
 			pg.selectRepo(s, b)
 			pg.ChatDraft.Set("two")
 			return bridge.CallReply{Payload: json.RawMessage(`{"id":"late"}`)}, nil

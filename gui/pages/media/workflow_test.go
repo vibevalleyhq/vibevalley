@@ -33,21 +33,21 @@ func (m *mediaFixture) Call(_ context.Context, op string, data json.RawMessage) 
 	m.calls[op] = append(m.calls[op], slices.Clone(data))
 	var out any
 	switch op {
-	case protocol.EndpointLibraryItemList.Op():
+	case protocol.OpLibraryItemList.Op():
 		out = m.items
-	case protocol.EndpointLibraryItemDelete.Op():
+	case protocol.OpLibraryItemDelete.Op():
 		m.items = nil
-	case protocol.EndpointLibraryItemAdd.Op():
+	case protocol.OpLibraryItemAdd.Op():
 		item := protocol.LibraryItem{Origin: protocol.LibraryOriginUploaded(nil, nil), Attachment: protocol.Attachment{Id: "att-image", Name: "河岸.png", Type: "image/png"}}
 		m.items = []protocol.LibraryItem{item}
 		out = item
-	case protocol.EndpointAttachmentImportPath.Op():
+	case protocol.OpAttachmentImportPath.Op():
 		out = protocol.Attachment{Id: "att-recording", Type: "audio/wav", Name: "访谈.wav"}
-	case protocol.EndpointMediaInputAdopt.Op():
+	case protocol.OpMediaInputAdopt.Op():
 		out = protocol.MediaInput{Id: "verified-input", Kind: m.inputKind, Mime: m.inputMime, Phase: protocol.MediaInputPhaseReady}
-	case protocol.EndpointProviderGet.Op():
+	case protocol.OpProviderGet.Op():
 		out = protocol.ProviderStatus{Chat: protocol.ReadinessReady(), Revision: 9, Transcription: &protocol.ProviderBinding{Provider: "selected", Model: "test"}}
-	case protocol.EndpointMediaJobDownload.Op():
+	case protocol.OpMediaJobDownload.Op():
 		if m.failDownload {
 			return bridge.CallReply{}, errors.New("HTTP 503")
 		}
@@ -126,11 +126,11 @@ func TestMediaEmptyStudioAndImageConfirmation(t *testing.T) {
 	tt.Frame()
 	_ = tt.Click("media-submit")
 	jobClick(t, tt, locales.MediaExample())
-	if len(tr.requests(protocol.EndpointMediaImageCreate)) != 0 || pg.PromptInput.Peek() == "" {
+	if len(tr.requests(protocol.OpMediaImageCreate.ID())) != 0 || pg.PromptInput.Peek() == "" {
 		t.Fatal("example must require explicit submission")
 	}
 	jobClick(t, tt, "media-submit")
-	calls := tr.requests(protocol.EndpointMediaImageCreate)
+	calls := tr.requests(protocol.OpMediaImageCreate.ID())
 	var req protocol.MediaImageRequest
 	if len(calls) != 1 || json.Unmarshal(calls[0], &req) != nil || req.Prompt != pg.PromptInput.Peek() {
 		t.Fatal("submitted prompt mismatch")
@@ -150,12 +150,12 @@ func TestMediaTranscriptionRequiresSelectedAudioAndConsent(t *testing.T) {
 	pg.PathInput.Set("/example/访谈.wav")
 	tt.Frame()
 	_ = tt.Click("media-submit")
-	if len(tr.requests(protocol.EndpointMediaTranscriptionCreate)) != 0 || len(tr.requests(protocol.EndpointAttachmentImportPath)) != 0 || !tt.HasText("访谈.wav") {
+	if len(tr.requests(protocol.OpMediaTranscriptionCreate.ID())) != 0 || len(tr.requests(protocol.OpAttachmentImportPath.ID())) != 0 || !tt.HasText("访谈.wav") {
 		t.Fatal("missing file preview or stale consent allowed an upload")
 	}
 	jobClick(t, tt, "media-consent")
 	jobClick(t, tt, "media-submit")
-	calls := tr.requests(protocol.EndpointMediaTranscriptionCreate)
+	calls := tr.requests(protocol.OpMediaTranscriptionCreate.ID())
 	var req protocol.MediaTranscriptionRequest
 	if len(calls) != 1 || json.Unmarshal(calls[0], &req) != nil || req.Input != "verified-input" || req.Connection != "selected" || req.Revision != 9 {
 		t.Fatal("not submitted with adopted media and active binding", pg.LastStatus)
@@ -168,7 +168,7 @@ func TestMediaTranscriptionRequiresSelectedAudioAndConsent(t *testing.T) {
 	tt.Frame()
 	jobClick(t, tt, "media-consent")
 	jobClick(t, tt, "media-submit")
-	if len(tr.requests(protocol.EndpointMediaTranscriptionCreate)) != 1 {
+	if len(tr.requests(protocol.OpMediaTranscriptionCreate.ID())) != 1 {
 		t.Fatal("non-audio MIME submitted as a recording")
 	}
 	tr.inputMime = "audio/wav"
@@ -177,7 +177,7 @@ func TestMediaTranscriptionRequiresSelectedAudioAndConsent(t *testing.T) {
 	tt.Frame()
 	jobClick(t, tt, "media-consent")
 	jobClick(t, tt, "media-submit")
-	if len(tr.requests(protocol.EndpointMediaTranscriptionCreate)) != 1 {
+	if len(tr.requests(protocol.OpMediaTranscriptionCreate.ID())) != 1 {
 		t.Fatal("non-audio input submitted")
 	}
 	checkMediaReads(t, tt)
@@ -197,12 +197,12 @@ func TestMediaActionsRecipientsAndRemoval(t *testing.T) {
 	}
 	pick()
 	jobClick(t, tt, locales.CommonCancel())
-	if len(tr.requests(protocol.EndpointChannelMessageSend)) > 0 {
+	if len(tr.requests(protocol.OpChannelMessageSend.ID())) > 0 {
 		t.Fatal("sent before confirmation")
 	}
 	pick()
 	jobClick(t, tt, locales.ShareSendTo("发布协作"))
-	sends := tr.requests(protocol.EndpointChannelMessageSend)
+	sends := tr.requests(protocol.OpChannelMessageSend.ID())
 	var req protocol.SayRequest
 	if len(sends) != 1 || json.Unmarshal(sends[0], &req) != nil || req.Id != "release" || req.Attachments == nil || !slices.Equal(*req.Attachments, []string{"att-image"}) {
 		t.Fatal("wrong share recipient or attachment")
@@ -211,11 +211,11 @@ func TestMediaActionsRecipientsAndRemoval(t *testing.T) {
 		t.Fatal("missing media share send key")
 	}
 	jobClick(t, tt, locales.MediaRemoveTitle())
-	if !tt.HasText(locales.MediaRemoveScope()) || len(tr.requests(protocol.EndpointLibraryItemDelete)) != 0 {
+	if !tt.HasText(locales.MediaRemoveScope()) || len(tr.requests(protocol.OpLibraryItemDelete.ID())) != 0 {
 		t.Fatal("missing removal scope")
 	}
 	jobClick(t, tt, locales.MediaConfirmRemove())
-	deletes := tr.requests(protocol.EndpointLibraryItemDelete)
+	deletes := tr.requests(protocol.OpLibraryItemDelete.ID())
 	var remove protocol.LibraryItemDeleteInput
 	if len(deletes) != 1 || json.Unmarshal(deletes[0], &remove) != nil || remove.Id != "att-image" {
 		t.Fatal("incorrect removal target")
@@ -247,8 +247,8 @@ func TestMediaRetryDoesNotRegenerate(t *testing.T) {
 	s.Bump()
 	tt.Frame()
 	tt.Frame()
-	calls := tr.requests(protocol.EndpointMediaJobDownload)
-	if len(calls) != 2 || len(tr.requests(protocol.EndpointMediaSpeechCreate)) != 0 || tt.HasText(locales.MediaTryDownload()) || tt.HasText(locales.MediaActionFailed()) {
+	calls := tr.requests(protocol.OpMediaJobDownload.ID())
+	if len(calls) != 2 || len(tr.requests(protocol.OpMediaSpeechCreate.ID())) != 0 || tt.HasText(locales.MediaTryDownload()) || tt.HasText(locales.MediaActionFailed()) {
 		t.Fatal("retry created a job or retained failure")
 	}
 	for _, data := range calls {

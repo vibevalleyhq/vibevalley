@@ -76,7 +76,7 @@ func TestChatUIDropFilesFoldersDocumentsImagesAndLargeFiles(t *testing.T) {
 
 	var uploaded []protocol.AttachmentUpload
 	stub.callFn = func(op string, payload json.RawMessage) (bridge.CallReply, error) {
-		if op == protocol.EndpointAttachmentCreate.Op() {
+		if op == protocol.OpAttachmentCreate.Op() {
 			var req protocol.AttachmentUpload
 			if err := json.Unmarshal(payload, &req); err != nil {
 				t.Fatalf("unmarshal AttachmentUpload: %v", err)

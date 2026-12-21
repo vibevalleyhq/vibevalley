@@ -60,7 +60,7 @@ func TestFarmReportConfirmsChosenChannelOnly(t *testing.T) {
 	var messages []protocol.SayRequest
 	pg, s, tt, click := farmFixture(t, func(ctx context.Context, op string, b json.RawMessage) (bridge.CallReply, error) {
 		var req protocol.SayRequest
-		if op != protocol.EndpointChannelMessageSend.Op() || json.Unmarshal(b, &req) != nil {
+		if op != protocol.OpChannelMessageSend.Op() || json.Unmarshal(b, &req) != nil {
 			t.Fatalf("unexpected %s %s", op, b)
 		}
 		messages = append(messages, req)
@@ -97,16 +97,16 @@ func TestFarmMountReturnsToTemplatesForServerRepository(t *testing.T) {
 	pg, _, tt, click := farmFixture(t, func(ctx context.Context, op string, b json.RawMessage) (bridge.CallReply, error) {
 		var payload string
 		switch op {
-		case protocol.EndpointRepoList.Op():
+		case protocol.OpRepoList.Op():
 			payload = "[]"
-		case protocol.EndpointRepoMount.Op():
+		case protocol.OpRepoMount.Op():
 			var req protocol.MountRepo
 			if json.Unmarshal(b, &req) != nil || req.Path != path {
 				t.Fatal(string(b))
 			}
 			mounted = true
 			payload = `{"name":"mounted"}`
-		case protocol.EndpointRepoTemplateList.Op():
+		case protocol.OpRepoTemplateList.Op():
 			var req protocol.RepoTemplateListInput
 			if !mounted || json.Unmarshal(b, &req) != nil || req.Id != "mounted" {
 				t.Fatal(string(b))

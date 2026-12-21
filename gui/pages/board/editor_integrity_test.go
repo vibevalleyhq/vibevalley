@@ -16,7 +16,7 @@ func TestChangingPriorityNeverResubmitsIssueBody(t *testing.T) {
 	pg.SetIssuePriorityOptimistic(s, "iss-1", protocol.PriorityUrgent)
 	var req protocol.IssueUpdateInput
 	for _, call := range tr.log {
-		if call.Op == protocol.EndpointIssueUpdate.Op() {
+		if call.Op == protocol.OpIssueUpdate.Op() {
 			if err := json.Unmarshal(call.Payload, &req); err != nil {
 				t.Fatal(err)
 			}
@@ -38,7 +38,7 @@ func TestIssueBodyWriteRevisionAndRecovery(t *testing.T) {
 	ext.bodyDocBlocks[id] = []protocol.DocBlock{b}
 	attempts := 0
 	tr.callFn = func(op string, payload json.RawMessage) (bridge.CallReply, error) {
-		if op != protocol.EndpointNoteFileWrite.Op() {
+		if op != protocol.OpNoteFileWrite.Op() {
 			t.Fatalf("unexpected op %s", op)
 		}
 		var r protocol.NoteFileWriteRequest

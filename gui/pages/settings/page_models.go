@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
@@ -345,7 +346,7 @@ func (pg *Page) switchModel(s *state.App, scene protocol.ProviderScene, b protoc
 	})
 }
 
-func (pg *Page) renderModelsPanel(s *state.App, p design.Palette) {
+func (pg *Page) renderModelsPanel(s *state.App, p design.Palette, pickerOpen func(string) *myui.Signal[bool]) {
 	zh := isZhLocale(s)
 	ex := pg.extra
 	providers := append([]protocol.Provider(nil), ex.providers...)
@@ -372,7 +373,7 @@ func (pg *Page) renderModelsPanel(s *state.App, p design.Palette) {
 		Readiness:          readiness,
 		Bindings:           bindings,
 		Policies:           policies,
-		PickerOpen:         pg.flagSig,
+		PickerOpen:         pickerOpen,
 		PickerQuery:        pg.fieldSig,
 		AdvancedOpen:       ex.modelsAdvancedOpen,
 		WebSearchOn:        ex.providerWebSearchOn,

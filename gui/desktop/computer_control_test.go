@@ -36,7 +36,7 @@ func (f *controlTransport) SubscribeSlices(onSlice func(protocol.SliceMask, prot
 }
 
 func (f *controlTransport) Call(_ context.Context, op string, body json.RawMessage) (bridge.CallReply, error) {
-	if op != protocol.EndpointComputerKillSwitch.Op() {
+	if op != protocol.OpComputerKillSwitch.Op() {
 		return bridge.CallReply{}, errors.New("unexpected operation")
 	}
 	var req protocol.ComputerKillSwitchInput

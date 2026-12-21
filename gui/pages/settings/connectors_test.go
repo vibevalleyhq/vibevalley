@@ -32,7 +32,7 @@ func (r *connectorRecordingTransport) Call(_ context.Context, op string, payload
 	r.bundle.Seq++
 	seq := r.bundle.Seq
 	r.mu.Unlock()
-	if op == protocol.EndpointConnectorOutboxClear.Op() {
+	if op == protocol.OpConnectorOutboxClear.Op() {
 		var input protocol.ConnectorOutboxClearInput
 		_ = json.Unmarshal(payload, &input)
 		resp, _ := json.Marshal(protocol.ConnectorOutboxClearResult{Id: input.Id})
@@ -110,7 +110,7 @@ func TestSettingsConnectorsWeixinQRAndCanonicalIDs(t *testing.T) {
 		t.Fatalf("click connector-login-weixin: %v", err)
 	}
 	tester.Frame()
-	call, ok := tr.lastCallFor(protocol.EndpointConnectorLogin.Op())
+	call, ok := tr.lastCallFor(protocol.OpConnectorLogin.Op())
 	if !ok {
 		t.Fatalf("expected connector.login call")
 	}
@@ -156,7 +156,7 @@ func TestSettingsConnectorsWeixinQRAndCanonicalIDs(t *testing.T) {
 		t.Fatalf("click connector-verify-weixin: %v", err)
 	}
 	tester.Frame()
-	vCall, ok := tr.lastCallFor(protocol.EndpointConnectorVerify.Op())
+	vCall, ok := tr.lastCallFor(protocol.OpConnectorVerify.Op())
 	if !ok {
 		t.Fatalf("expected connector.verify call")
 	}
@@ -185,7 +185,7 @@ func TestSettingsConnectorsWeixinQRAndCanonicalIDs(t *testing.T) {
 		t.Fatalf("click connector-channel-weixin: %v", err)
 	}
 	tester.Frame()
-	chCall, ok := tr.lastCallFor(protocol.EndpointConnectorChannelSet.Op())
+	chCall, ok := tr.lastCallFor(protocol.OpConnectorChannelSet.Op())
 	if !ok {
 		t.Fatalf("expected connector.channel.set call")
 	}
@@ -198,7 +198,7 @@ func TestSettingsConnectorsWeixinQRAndCanonicalIDs(t *testing.T) {
 		t.Fatalf("click connector-logout-weixin: %v", err)
 	}
 	tester.Frame()
-	outCall, ok := tr.lastCallFor(protocol.EndpointConnectorLogout.Op())
+	outCall, ok := tr.lastCallFor(protocol.OpConnectorLogout.Op())
 	if !ok {
 		t.Fatalf("expected connector.logout call")
 	}
@@ -246,12 +246,12 @@ func TestSettingsConnectorOutboxClearAndAutoDropToggle(t *testing.T) {
 		t.Fatalf("click connector-clear-outbox-weixin: %v", err)
 	}
 	tester.Frame()
-	if _, ok := tr.lastCallFor(protocol.EndpointConnectorOutboxClear.Op()); ok {
+	if _, ok := tr.lastCallFor(protocol.OpConnectorOutboxClear.Op()); ok {
 		t.Fatal("clear sent before confirmation")
 	}
 	tester.Key(0, myui.KeyEscape)
 	tester.Frame()
-	if _, ok := tr.lastCallFor(protocol.EndpointConnectorOutboxClear.Op()); ok {
+	if _, ok := tr.lastCallFor(protocol.OpConnectorOutboxClear.Op()); ok {
 		t.Fatal("clear sent after cancel")
 	}
 	if err := tester.Click("connector-clear-outbox-weixin"); err != nil {
@@ -262,7 +262,7 @@ func TestSettingsConnectorOutboxClearAndAutoDropToggle(t *testing.T) {
 		t.Fatalf("confirm clear: %v", err)
 	}
 	tester.Frame()
-	clearCall, ok := tr.lastCallFor(protocol.EndpointConnectorOutboxClear.Op())
+	clearCall, ok := tr.lastCallFor(protocol.OpConnectorOutboxClear.Op())
 	if !ok {
 		t.Fatalf("expected connector.outbox.clear RPC")
 	}
@@ -275,7 +275,7 @@ func TestSettingsConnectorOutboxClearAndAutoDropToggle(t *testing.T) {
 		t.Fatalf("click connector-outbox-auto-drop-toggle: %v", err)
 	}
 	tester.Frame()
-	updCall, ok := tr.lastCallFor(protocol.EndpointSettingUpdate.Op())
+	updCall, ok := tr.lastCallFor(protocol.OpSettingUpdate.Op())
 	if !ok {
 		t.Fatalf("expected setting.update RPC on auto-drop toggle")
 	}

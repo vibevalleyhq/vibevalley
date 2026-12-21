@@ -43,8 +43,8 @@ func TestPaperStage3RuntimesModelMenu(t *testing.T) {
 	if st.ModelPickerOpen() {
 		t.Fatalf("expected runtime model picker menu closed after selection")
 	}
-	if !slices.Contains(stub.CallOps(), protocol.EndpointRuntimeSettingUpdate.Op()) {
-		t.Fatalf("expected %s RPC, got %v", protocol.EndpointRuntimeSettingUpdate.Op(), stub.CallOps())
+	if !slices.Contains(stub.CallOps(), protocol.OpRuntimeSettingUpdate.Op()) {
+		t.Fatalf("expected %s RPC, got %v", protocol.OpRuntimeSettingUpdate.Op(), stub.CallOps())
 	}
 }
 

@@ -50,13 +50,13 @@ func (t *statefulEditorTransport) Call(_ context.Context, op string, body json.R
 		return bridge.CallReply{Seq: t.bundle.Seq, Payload: raw}, err
 	}
 	switch op {
-	case protocol.EndpointNoteList.Op():
+	case protocol.OpNoteList.Op():
 		var out []protocol.Note
 		for _, n := range t.notes {
 			out = append(out, n)
 		}
 		return encode(out)
-	case protocol.EndpointNoteCreate.Op():
+	case protocol.OpNoteCreate.Op():
 		var req protocol.NoteRequest
 		_ = json.Unmarshal(body, &req)
 		id := protocol.NoteId("note-created-doc")
@@ -71,17 +71,17 @@ func (t *statefulEditorTransport) Call(_ context.Context, op string, body json.R
 			{ID: "b2", Kind: protocol.BlockKind{Type: protocol.BlockKindTypeProse, Prose: &protocol.BlockText{Text: ""}}},
 		}
 		return encode(created)
-	case protocol.EndpointNoteGet.Op():
+	case protocol.OpNoteGet.Op():
 		var req protocol.NoteGetInput
 		_ = json.Unmarshal(body, &req)
 		return encode(t.notes[req.ID])
-	case protocol.EndpointNoteDocView.Op():
+	case protocol.OpNoteDocView.Op():
 		var req protocol.NoteDocViewRequest
 		_ = json.Unmarshal(body, &req)
 		n := t.notes[req.ID]
 		blks := append([]protocol.DocBlock(nil), t.blocks[req.ID]...)
 		return encode(protocol.DocView{NoteId: req.ID, Title: n.Title, Blocks: blks})
-	case protocol.EndpointNoteContentGet.Op():
+	case protocol.OpNoteContentGet.Op():
 		var req protocol.NoteReadRequest
 		_ = json.Unmarshal(body, &req)
 		blks := t.blocks[req.ID]
@@ -90,7 +90,7 @@ func (t *statefulEditorTransport) Call(_ context.Context, op string, body json.R
 			Blocks        []protocol.DocBlock `json:"blocks"`
 		}{SchemaVersion: 1, Blocks: blks})
 		return encode(protocol.NoteContent{Version: t.notes[req.ID].Version, Content: string(docPayload)})
-	case protocol.EndpointNoteDocApplyOps.Op():
+	case protocol.OpNoteDocApplyOps.Op():
 		var req protocol.NoteDocApplyOpsRequest
 		_ = json.Unmarshal(body, &req)
 		blks := note.ApplyDocMutationOps(t.blocks[req.ID], req.Ops)
@@ -99,7 +99,7 @@ func (t *statefulEditorTransport) Call(_ context.Context, op string, body json.R
 		n.Version++
 		t.notes[req.ID] = n
 		return encode(protocol.DocView{NoteId: req.ID, Title: n.Title, Blocks: blks})
-	case protocol.EndpointNoteUpdate.Op():
+	case protocol.OpNoteUpdate.Op():
 		var req protocol.NoteUpdateRequest
 		_ = json.Unmarshal(body, &req)
 		n := t.notes[req.ID]

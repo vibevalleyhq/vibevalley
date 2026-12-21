@@ -56,7 +56,7 @@ func TestChannelLayoutFitsRichRepliesAndPanel(t *testing.T) {
 		t.Fatal("header overflowed")
 	}
 	click("channel-pins-toggle")
-	assertOpsContain(t, stub.CallOps(), protocol.EndpointChannelPinList)
+	assertOpsContain(t, stub.CallOps(), protocol.OpChannelPinList.ID())
 	tt.Resize(860, 680)
 	tt.Frame()
 	tt.Frame()

@@ -17,7 +17,7 @@ func TestChannelResidentAgentAndRepoBindingPopover(t *testing.T) {
 	var updates []protocol.ChannelUpdateInput
 	stub.callFn = func(op string, payload json.RawMessage) (bridge.CallReply, error) {
 		switch op {
-		case protocol.EndpointAgentList.Op():
+		case protocol.OpAgentList.Op():
 			raw, _ := json.Marshal([]protocol.Agent{
 				{
 					Id:          "researcher",
@@ -31,12 +31,12 @@ func TestChannelResidentAgentAndRepoBindingPopover(t *testing.T) {
 				},
 			})
 			return bridge.CallReply{Payload: raw}, nil
-		case protocol.EndpointRepoList.Op():
+		case protocol.OpRepoList.Op():
 			raw, _ := json.Marshal([]protocol.RepoSummary{
 				{Name: "core-gateway", Path: "/tmp/core-gateway"},
 			})
 			return bridge.CallReply{Payload: raw}, nil
-		case protocol.EndpointChannelUpdate.Op():
+		case protocol.OpChannelUpdate.Op():
 			var in protocol.ChannelUpdateInput
 			if err := json.Unmarshal(payload, &in); err != nil {
 				t.Fatalf("unmarshal ChannelUpdateInput: %v", err)
@@ -59,7 +59,7 @@ func TestChannelResidentAgentAndRepoBindingPopover(t *testing.T) {
 		t.Fatalf("click channel-bind-agent-trigger: %v", err)
 	}
 	tester.Frame()
-	assertOpsContain(t, stub.CallOps(), protocol.EndpointAgentList, protocol.EndpointRepoList)
+	assertOpsContain(t, stub.CallOps(), protocol.OpAgentList.ID(), protocol.OpRepoList.ID())
 
 	// 2. Bind linked repository "core-gateway", then bind custom agent "researcher".
 	if err := tester.Click("channel-bind-repo-core-gateway"); err != nil {
@@ -179,7 +179,7 @@ func TestChannelInlinePermApprovalAndHeaderBotControls(t *testing.T) {
 	permKey := "ch-perm:general:orchestrator:req-1"
 	stub.callFn = func(op string, payload json.RawMessage) (bridge.CallReply, error) {
 		switch op {
-		case protocol.EndpointChannelMessageList.Op():
+		case protocol.OpChannelMessageList.Op():
 			raw, _ := json.Marshal([]protocol.ChatMessage{{
 				Id:      "msg-perm-1",
 				Number:  1,
@@ -192,7 +192,7 @@ func TestChannelInlinePermApprovalAndHeaderBotControls(t *testing.T) {
 				At:      1700000000000,
 			}})
 			return bridge.CallReply{Payload: raw}, nil
-		case protocol.EndpointChannelMessageSend.Op():
+		case protocol.OpChannelMessageSend.Op():
 			var req protocol.SayRequest
 			if err := json.Unmarshal(payload, &req); err != nil {
 				t.Fatalf("unmarshal SayRequest: %v", err)

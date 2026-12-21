@@ -101,7 +101,7 @@ func TestNotesSlashVideoLocalizedAndSearchable(t *testing.T) {
 
 func TestNotesSuggestionFailureKeepsOriginalAndRetries(t *testing.T) {
 	st, sh, b := newTestNotesShell(t)
-	tr := &failingNotesOpTransport{failOps: map[string]error{protocol.EndpointNoteSuggestionAccept.Op(): errors.New("connection lost")}}
+	tr := &failingNotesOpTransport{failOps: map[string]error{protocol.OpNoteSuggestionAccept.Op(): errors.New("connection lost")}}
 	if err := b.AttachEmbedded(tr); err != nil {
 		t.Fatal(err)
 	}
@@ -115,7 +115,7 @@ func TestNotesSuggestionFailureKeepsOriginalAndRetries(t *testing.T) {
 		t.Fatal("failed request changed original text")
 	}
 	noteBounds(t, tt, "suggestion-accept-sug-1")
-	delete(tr.failOps, protocol.EndpointNoteSuggestionAccept.Op())
+	delete(tr.failOps, protocol.OpNoteSuggestionAccept.Op())
 	clickNoteControl(t, tt, "notes-notice-retry")
 	if got, _ := st.CRDT.TextGet("b1"); got == before || st.Suggestions[0].Status != "accepted" || tt.HasText(locales.NotesSuggestionUnsynced()) {
 		t.Fatalf("retry did not commit: %s", got)
@@ -124,7 +124,7 @@ func TestNotesSuggestionFailureKeepsOriginalAndRetries(t *testing.T) {
 
 func TestNotesExportFailureCancelAndSave(t *testing.T) {
 	st, sh, b := newTestNotesShell(t)
-	tr := &failingNotesOpTransport{failOps: map[string]error{protocol.EndpointNoteExportHtml.Op(): errors.New("offline")}}
+	tr := &failingNotesOpTransport{failOps: map[string]error{protocol.OpNoteExportHtml.Op(): errors.New("offline")}}
 	if err := b.AttachEmbedded(tr); err != nil {
 		t.Fatal(err)
 	}
@@ -183,14 +183,14 @@ func TestNotesInvalidAttachmentDoesNotMutate(t *testing.T) {
 	for _, path := range []string{"", dir, filepath.Join(dir, "missing.png"), empty} {
 		st.AssetPathInput.Set(path)
 		clickNoteControl(t, tt, "notes-asset-import-submit")
-		if !tt.HasText(locales.NotesAssetInvalid()) || st.AssetPathInput.Peek() != path || len(st.Attachments) != 0 || len(st.DocBlocks) != n || tr.hasOp(protocol.EndpointAttachmentCreate.Op()) {
+		if !tt.HasText(locales.NotesAssetInvalid()) || st.AssetPathInput.Peek() != path || len(st.Attachments) != 0 || len(st.DocBlocks) != n || tr.hasOp(protocol.OpAttachmentCreate.Op()) {
 			t.Fatalf("bad path %q created an attachment or lost feedback", path)
 		}
 	}
 	if err := os.WriteFile(empty, tiny1x1PNG, 0600); err != nil {
 		t.Fatal(err)
 	}
-	for _, op := range []string{protocol.EndpointAttachmentCreate.Op(), protocol.EndpointNoteAssetImport.Op()} {
+	for _, op := range []string{protocol.OpAttachmentCreate.Op(), protocol.OpNoteAssetImport.Op()} {
 		tr.failOps[op] = errors.New("offline")
 		clickNoteControl(t, tt, "notes-asset-import-submit")
 		if !tt.HasText(locales.NotesAssetFailed()) || len(st.Attachments) != 0 || len(st.DocBlocks) != n {

@@ -21,12 +21,12 @@ func TestMachineChatSelectorBashAndPromptRPC(t *testing.T) {
 
 	stub.callFn = func(op string, _ json.RawMessage) (bridge.CallReply, error) {
 		switch op {
-		case protocol.EndpointSessionOpenWorkspace.Op():
+		case protocol.OpSessionOpenWorkspace.Op():
 			b, _ := json.Marshal(protocol.SessionWorkspace{
 				Id: "sess-remote-1",
 			})
 			return bridge.CallReply{Payload: b}, nil
-		case protocol.EndpointMachineExec.Op():
+		case protocol.OpMachineExec.Op():
 			b, _ := json.Marshal(protocol.MachineExecResult{
 				MachineId: "gpu-box",
 				Command:   "echo hello-remote",
@@ -34,7 +34,7 @@ func TestMachineChatSelectorBashAndPromptRPC(t *testing.T) {
 				ExitCode:  0,
 			})
 			return bridge.CallReply{Payload: b}, nil
-		case protocol.EndpointSessionEventList.Op():
+		case protocol.OpSessionEventList.Op():
 			b, _ := json.Marshal(protocol.SessionEventPage{Events: []protocol.SessionEvent{}})
 			return bridge.CallReply{Payload: b}, nil
 		}
@@ -82,10 +82,10 @@ func TestMachineChatSelectorBashAndPromptRPC(t *testing.T) {
 	var execPayload, openPayload json.RawMessage
 	stub.mu.Lock()
 	for _, call := range stub.log {
-		if call.Op == protocol.EndpointMachineExec.Op() && len(execPayload) == 0 {
+		if call.Op == protocol.OpMachineExec.Op() && len(execPayload) == 0 {
 			execPayload = call.Payload
 		}
-		if call.Op == protocol.EndpointSessionOpenWorkspace.Op() && len(openPayload) == 0 {
+		if call.Op == protocol.OpSessionOpenWorkspace.Op() && len(openPayload) == 0 {
 			openPayload = call.Payload
 		}
 	}

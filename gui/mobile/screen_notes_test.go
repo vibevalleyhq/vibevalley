@@ -30,9 +30,9 @@ func (t *mobileNotesTestTransport) Call(_ context.Context, op string, body json.
 		return bridge.CallReply{Seq: t.bundle.Seq, Payload: raw}, err
 	}
 	switch op {
-	case protocol.EndpointNoteList.Op():
+	case protocol.OpNoteList.Op():
 		return encode(t.notes)
-	case protocol.EndpointNoteFileGet.Op():
+	case protocol.OpNoteFileGet.Op():
 		var req protocol.NoteFileGetRequest
 		_ = json.Unmarshal(body, &req)
 		if raw, ok := t.docJSON[req.ID]; ok && req.Path == "structure/doc.json" {
@@ -44,7 +44,7 @@ func (t *mobileNotesTestTransport) Call(_ context.Context, op string, body json.
 			})
 		}
 		return bridge.CallReply{}, errors.New("file not found")
-	case protocol.EndpointNoteContentGet.Op():
+	case protocol.OpNoteContentGet.Op():
 		var req protocol.NoteReadRequest
 		_ = json.Unmarshal(body, &req)
 		return encode(protocol.NoteContent{

@@ -38,7 +38,7 @@ func TestShopPurchaseIsSingleFlightAndRetriesAfterFailure(t *testing.T) {
 	// from inside the transport, before the first response can arrive.
 	err := b.AttachEmbedded(shopTransport(func(ctx context.Context, op string, _ json.RawMessage) (bridge.CallReply, error) {
 		calls++
-		if op != protocol.EndpointGameShopBuy.Op() || calls > 2 {
+		if op != protocol.OpGameShopBuy.Op() || calls > 2 {
 			t.Fatalf("unexpected call %d to %s", calls, op)
 		}
 		if _, ok := ctx.Deadline(); !ok || !pg.shopBusy {
@@ -71,7 +71,7 @@ func TestShopTemplatesRequireExplicitRepositoryAndGroupedResponse(t *testing.T) 
 	defer pg.Close()
 	err := b.AttachEmbedded(shopTransport(func(ctx context.Context, op string, body json.RawMessage) (bridge.CallReply, error) {
 		var req protocol.RepoTemplateListInput
-		if op != protocol.EndpointRepoTemplateList.Op() || json.Unmarshal(body, &req) != nil || req.Id != "riverbank" {
+		if op != protocol.OpRepoTemplateList.Op() || json.Unmarshal(body, &req) != nil || req.Id != "riverbank" {
 			t.Fatalf("unexpected template request %s %s", op, body)
 		}
 		payload := json.RawMessage(`{"kinds":[{"templates":[{"title":"First"}]},{"templates":[{"title":"Second"}]}]}`)

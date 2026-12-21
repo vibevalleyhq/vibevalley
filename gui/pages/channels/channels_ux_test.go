@@ -81,7 +81,7 @@ func TestFloatingToolbarInlineEditAndSoftDeleteUndo(t *testing.T) {
 	if _, ok := tester.Find("channel-msg-row-" + string(msgID)); ok {
 		t.Fatalf("expected message immediately hidden on soft-delete")
 	}
-	if slices.Contains(stub.CallOps(), protocol.EndpointChannelMessageDelete.Op()) {
+	if slices.Contains(stub.CallOps(), protocol.OpChannelMessageDelete.Op()) {
 		t.Fatalf("expected delete RPC delayed during 5s undo window")
 	}
 	items := sh.Toasts.Items()
@@ -95,7 +95,7 @@ func TestFloatingToolbarInlineEditAndSoftDeleteUndo(t *testing.T) {
 	}
 	tester.Advance(6 * time.Second)
 	tester.Frame()
-	if slices.Contains(stub.CallOps(), protocol.EndpointChannelMessageDelete.Op()) {
+	if slices.Contains(stub.CallOps(), protocol.OpChannelMessageDelete.Op()) {
 		t.Fatalf("expected cancelled soft-delete never to dispatch channel.message.delete")
 	}
 
@@ -112,7 +112,7 @@ func TestFloatingToolbarInlineEditAndSoftDeleteUndo(t *testing.T) {
 	tester.Frame()
 	tester.Advance(5*time.Second + 100*time.Millisecond)
 	tester.Frame()
-	assertOpsContain(t, stub.CallOps(), protocol.EndpointChannelMessageDelete)
+	assertOpsContain(t, stub.CallOps(), protocol.OpChannelMessageDelete.ID())
 }
 
 func TestOptimisticReactionPinEditRollbackAndTimelineMemoization(t *testing.T) {
@@ -152,7 +152,7 @@ func TestOptimisticReactionPinEditRollbackAndTimelineMemoization(t *testing.T) {
 
 	stub.mu.Lock()
 	stub.callFn = func(op string, _ json.RawMessage) (bridge.CallReply, error) {
-		if op == protocol.EndpointChannelReactionSet.Op() || op == protocol.EndpointChannelMessageUpdate.Op() {
+		if op == protocol.OpChannelReactionSet.Op() || op == protocol.OpChannelMessageUpdate.Op() {
 			return bridge.CallReply{}, errors.New("rpc rejected")
 		}
 		return bridge.CallReply{}, nil
@@ -196,7 +196,7 @@ func TestLoadEarlierPreservesScrollAnchorAndHistoryPagination(t *testing.T) {
 	stub.bundle.Collab.Chat.Channels[0].LastNumber = &lastNum
 	stub.bundle.Collab.Seq++
 	stub.callFn = func(op string, payload json.RawMessage) (bridge.CallReply, error) {
-		if op == protocol.EndpointChannelMessageList.Op() {
+		if op == protocol.OpChannelMessageList.Op() {
 			var req protocol.ChannelMessageListInput
 			_ = json.Unmarshal(payload, &req)
 			if req.Before != nil && *req.Before <= 31 {
@@ -217,7 +217,7 @@ func TestLoadEarlierPreservesScrollAnchorAndHistoryPagination(t *testing.T) {
 	defer tester.Close()
 	tester.Frame()
 
-	assertOpsContain(t, stub.CallOps(), protocol.EndpointChannelMessageList)
+	assertOpsContain(t, stub.CallOps(), protocol.OpChannelMessageList.ID())
 	if _, ok := tester.Find("channel-msg-row-anc-msg-70"); !ok {
 		t.Fatalf("expected latest hydrated message anc-msg-70 mounted")
 	}
@@ -260,7 +260,7 @@ func TestCronSoftDeleteUndoAutoCommitAndErrorPreservesList(t *testing.T) {
 	if _, visible := tester.Find("cron-delete-cron-undo-1"); visible {
 		t.Fatalf("expected cron removed immediately from active list")
 	}
-	if slices.Contains(stub.CallOps(), protocol.EndpointCronDelete.Op()) {
+	if slices.Contains(stub.CallOps(), protocol.OpCronDelete.Op()) {
 		t.Fatalf("expected cron.delete delayed during 5s undo window")
 	}
 
@@ -275,7 +275,7 @@ func TestCronSoftDeleteUndoAutoCommitAndErrorPreservesList(t *testing.T) {
 	// Delete failure preserves cron and sets error notice.
 	stub.mu.Lock()
 	stub.callFn = func(op string, _ json.RawMessage) (bridge.CallReply, error) {
-		if op == protocol.EndpointCronDelete.Op() {
+		if op == protocol.OpCronDelete.Op() {
 			return bridge.CallReply{}, errors.New("cron locked")
 		}
 		return bridge.CallReply{}, nil
@@ -373,7 +373,7 @@ func TestSkeletonEmptyStatesPromoteToProjectsAndBacklogBanner(t *testing.T) {
 		t.Fatalf("confirm clear: %v", err)
 	}
 	tester.Frame()
-	assertOpsContain(t, stub.CallOps(), protocol.EndpointConnectorOutboxClear)
+	assertOpsContain(t, stub.CallOps(), protocol.OpConnectorOutboxClear.ID())
 	if _, ok := tester.Find("channel-connector-backlog-banner"); ok {
 		t.Fatalf("expected backlog banner hidden after clearing")
 	}
@@ -389,7 +389,7 @@ func TestSkeletonEmptyStatesPromoteToProjectsAndBacklogBanner(t *testing.T) {
 		t.Fatalf("click channel-backlog-autoclean-btn: %v", err)
 	}
 	tester.Frame()
-	assertOpsContain(t, stub.CallOps(), protocol.EndpointSettingUpdate)
+	assertOpsContain(t, stub.CallOps(), protocol.OpSettingUpdate.ID())
 	if _, ok := tester.Find("channel-connector-backlog-banner"); ok {
 		t.Fatalf("expected backlog banner dismissed after enabling auto-clean")
 	}

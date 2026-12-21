@@ -32,7 +32,7 @@ func TestEmptyBoardOpensProjectMountForm(t *testing.T) {
 	if _, ok := tt.Find(locales.ProjectsMount()); !ok || sh.CurrentRoute() != state.RouteProjects || !wb.Projects.MountOpenSig.Peek() {
 		t.Fatalf("expected Projects confirmation, got %s %v", sh.CurrentRoute(), tt.Texts())
 	}
-	if slices.Contains(stub.CallOps(), protocol.EndpointRepoMount.Op()) {
+	if slices.Contains(stub.CallOps(), protocol.OpRepoMount.Op()) {
 		t.Fatal("opening the form must not mount anything")
 	}
 	if len(tt.Untracked()) != 0 || len(tt.StaticEffects()) != 0 {

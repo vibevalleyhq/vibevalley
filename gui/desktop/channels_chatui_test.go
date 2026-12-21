@@ -98,7 +98,7 @@ func TestChannelChatUIEmojiPickerPopoverUIAndRPC(t *testing.T) {
 		t.Fatalf("click emoji-pick-0: %v", err)
 	}
 	tester.Frame()
-	assertOpsContain(t, stub.CallOps(), protocol.EndpointChannelReactionSet)
+	assertOpsContain(t, stub.CallOps(), protocol.OpChannelReactionSet.ID())
 
 	// Open composer EmojiPicker -> appends glyph into ChannelDraft.
 	wb.Channels.ChannelDraft.Set("Shipped ")
@@ -144,7 +144,7 @@ func TestChannelChatUIQuickSwitcherFuzzyJumpAndDirectCreate(t *testing.T) {
 			t.Fatalf("click switcher profile: %v", err)
 		}
 		tester.Frame()
-		assertOpsContain(t, stub.CallOps(), protocol.EndpointChannelDirectCreate)
+		assertOpsContain(t, stub.CallOps(), protocol.OpChannelDirectCreate.ID())
 	}
 }
 
@@ -166,7 +166,7 @@ func TestChannelChatUIRightPanelsThreadPinsSearchAndInfo(t *testing.T) {
 		t.Fatalf("click channel-thread-reply-send: %v", err)
 	}
 	tester.Frame()
-	assertOpsContain(t, stub.CallOps(), protocol.EndpointChannelThreadCreate, protocol.EndpointChannelMessageSend)
+	assertOpsContain(t, stub.CallOps(), protocol.OpChannelThreadCreate.ID(), protocol.OpChannelMessageSend.ID())
 
 	// 2. Pins panel -> refresh dispatches channel.pin.list.
 	wb.Channels.OpenChannelPanel(sh.App, pageschannels.ChannelPanelPins, nil)
@@ -175,7 +175,7 @@ func TestChannelChatUIRightPanelsThreadPinsSearchAndInfo(t *testing.T) {
 		t.Fatalf("click channel-pins-refresh: %v", err)
 	}
 	tester.Frame()
-	assertOpsContain(t, stub.CallOps(), protocol.EndpointChannelPinList)
+	assertOpsContain(t, stub.CallOps(), protocol.OpChannelPinList.ID())
 
 	// 3. Search panel -> search dispatches channel.message.search.
 	wb.Channels.OpenChannelPanel(sh.App, pageschannels.ChannelPanelSearch, nil)
@@ -187,7 +187,7 @@ func TestChannelChatUIRightPanelsThreadPinsSearchAndInfo(t *testing.T) {
 		t.Fatalf("click channel-search-panel-submit: %v", err)
 	}
 	tester.Frame()
-	assertOpsContain(t, stub.CallOps(), protocol.EndpointChannelMessageSearch)
+	assertOpsContain(t, stub.CallOps(), protocol.OpChannelMessageSearch.ID())
 
 	// 4. Info/Settings panel -> save, notify, archive, previewDelete.
 	wb.Channels.OpenChannelPanel(sh.App, pageschannels.ChannelPanelInfo, nil)
@@ -206,10 +206,10 @@ func TestChannelChatUIRightPanelsThreadPinsSearchAndInfo(t *testing.T) {
 	}
 	tester.Frame()
 	assertOpsContain(t, stub.CallOps(),
-		protocol.EndpointChannelUpdate,
-		protocol.EndpointChannelNotifySet,
-		protocol.EndpointChannelArchiveSet,
-		protocol.EndpointChannelPreviewDelete,
+		protocol.OpChannelUpdate.ID(),
+		protocol.OpChannelNotifySet.ID(),
+		protocol.OpChannelArchiveSet.ID(),
+		protocol.OpChannelPreviewDelete.ID(),
 	)
 
 	// Close drawer cleanly.
@@ -469,7 +469,7 @@ func TestChannelChatUIFloatingHoverToolbarActionsAndInlineEdit(t *testing.T) {
 	if _, ok := tester.Find("channel-msg-row-" + string(msgID)); ok {
 		t.Fatalf("expected message immediately hidden on soft-delete (#061)")
 	}
-	if slices.Contains(stub.CallOps(), protocol.EndpointChannelMessageDelete.Op()) {
+	if slices.Contains(stub.CallOps(), protocol.OpChannelMessageDelete.Op()) {
 		t.Fatalf("expected delete RPC delayed during 5s undo window, got ops %v", stub.CallOps())
 	}
 	// Click Undo on toast -> restores message and cancels pending RPC.
@@ -484,7 +484,7 @@ func TestChannelChatUIFloatingHoverToolbarActionsAndInlineEdit(t *testing.T) {
 	}
 	tester.Advance(6 * time.Second)
 	tester.Frame()
-	if slices.Contains(stub.CallOps(), protocol.EndpointChannelMessageDelete.Op()) {
+	if slices.Contains(stub.CallOps(), protocol.OpChannelMessageDelete.Op()) {
 		t.Fatalf("expected cancelled soft-delete never to dispatch channel.message.delete")
 	}
 
@@ -503,11 +503,11 @@ func TestChannelChatUIFloatingHoverToolbarActionsAndInlineEdit(t *testing.T) {
 	tester.Frame()
 
 	assertOpsContain(t, stub.CallOps(),
-		protocol.EndpointChannelReactionSet,
-		protocol.EndpointChannelPinSet,
-		protocol.EndpointChannelMessageUpdate,
-		protocol.EndpointIssueCreate,
-		protocol.EndpointChannelMessageDelete,
+		protocol.OpChannelReactionSet.ID(),
+		protocol.OpChannelPinSet.ID(),
+		protocol.OpChannelMessageUpdate.ID(),
+		protocol.OpIssueCreate.ID(),
+		protocol.OpChannelMessageDelete.ID(),
 	)
 }
 
@@ -580,7 +580,7 @@ func TestChannelsLoadEarlierWithoutWhiteSpacerAndPersistHistory(t *testing.T) {
 	}
 	stub.bundle.Collab.Seq++
 	stub.callFn = func(op string, payload json.RawMessage) (bridge.CallReply, error) {
-		if op == protocol.EndpointChannelMessageList.Op() {
+		if op == protocol.OpChannelMessageList.Op() {
 			var req protocol.ChannelMessageListInput
 			_ = json.Unmarshal(payload, &req)
 			if req.Before != nil && *req.Before <= 31 {
@@ -602,7 +602,7 @@ func TestChannelsLoadEarlierWithoutWhiteSpacerAndPersistHistory(t *testing.T) {
 	defer tester.Close()
 	tester.Frame()
 
-	assertOpsContain(t, stub.CallOps(), protocol.EndpointChannelMessageList)
+	assertOpsContain(t, stub.CallOps(), protocol.OpChannelMessageList.ID())
 	if _, ok := tester.Find("channel-msg-row-hist-msg-80"); !ok {
 		t.Fatalf("expected latest hydrated message hist-msg-80 to be mounted")
 	}
@@ -736,7 +736,7 @@ func TestChannelUXOptimisticReactionPinEditRollback(t *testing.T) {
 	// 2. RPC error rolls back optimistic reaction & edit and pushes error toast.
 	stub.mu.Lock()
 	stub.callFn = func(op string, _ json.RawMessage) (bridge.CallReply, error) {
-		if op == protocol.EndpointChannelReactionSet.Op() || op == protocol.EndpointChannelMessageUpdate.Op() {
+		if op == protocol.OpChannelReactionSet.Op() || op == protocol.OpChannelMessageUpdate.Op() {
 			return bridge.CallReply{}, errors.New("rpc rejected")
 		}
 		return bridge.CallReply{}, nil
@@ -786,7 +786,7 @@ func TestChannelUXLoadEarlierPreservesScrollAnchor(t *testing.T) {
 	stub.bundle.Collab.Chat.Channels[0].LastNumber = &lastNum
 	stub.bundle.Collab.Seq++
 	stub.callFn = func(op string, payload json.RawMessage) (bridge.CallReply, error) {
-		if op == protocol.EndpointChannelMessageList.Op() {
+		if op == protocol.OpChannelMessageList.Op() {
 			var req protocol.ChannelMessageListInput
 			_ = json.Unmarshal(payload, &req)
 			if req.Before != nil && *req.Before <= 31 {
@@ -845,7 +845,7 @@ func TestChannelUXCronSoftDeleteUndoAndAutoCommit(t *testing.T) {
 	if _, visible := tester.Find("cron-delete-cron-undo-1"); visible {
 		t.Fatalf("expected cron removed immediately from active list (#062)")
 	}
-	if slices.Contains(stub.CallOps(), protocol.EndpointCronDelete.Op()) {
+	if slices.Contains(stub.CallOps(), protocol.OpCronDelete.Op()) {
 		t.Fatalf("expected cron.delete delayed during 5s undo window")
 	}
 
@@ -865,7 +865,7 @@ func TestChannelUXCronSoftDeleteUndoAndAutoCommit(t *testing.T) {
 	tester.Frame()
 	tester.Advance(5*time.Second + 100*time.Millisecond)
 	tester.Frame()
-	assertOpsContain(t, stub.CallOps(), protocol.EndpointCronDelete)
+	assertOpsContain(t, stub.CallOps(), protocol.OpCronDelete.ID())
 }
 
 func TestChannelUXInitialLoadingSkeletonAndEmptyStates(t *testing.T) {
@@ -988,7 +988,7 @@ func TestChannelUXContextPlaceholderPromoteAndBacklogBanner(t *testing.T) {
 		t.Fatalf("confirm clear: %v", err)
 	}
 	tester.Frame()
-	assertOpsContain(t, stub.CallOps(), protocol.EndpointConnectorOutboxClear)
+	assertOpsContain(t, stub.CallOps(), protocol.OpConnectorOutboxClear.ID())
 	if _, ok := tester.Find("channel-connector-backlog-banner"); ok {
 		t.Fatalf("expected backlog banner hidden immediately after clearing queue (#103)")
 	}
@@ -1005,7 +1005,7 @@ func TestChannelUXContextPlaceholderPromoteAndBacklogBanner(t *testing.T) {
 		t.Fatalf("click channel-backlog-autoclean-btn: %v", err)
 	}
 	tester.Frame()
-	assertOpsContain(t, stub.CallOps(), protocol.EndpointSettingUpdate)
+	assertOpsContain(t, stub.CallOps(), protocol.OpSettingUpdate.ID())
 	if _, ok := tester.Find("channel-connector-backlog-banner"); ok {
 		t.Fatalf("expected backlog banner dismissed after enabling auto-clean (#103)")
 	}

@@ -8,7 +8,7 @@ import (
 
 func TestMediaStampTriggersAutomaticLibraryRefresh(t *testing.T) {
 	_, s, tr, tt := workflowPage(t, true)
-	initialCalls := len(tr.requests(protocol.EndpointLibraryItemList))
+	initialCalls := len(tr.requests(protocol.OpLibraryItemList.ID()))
 	if initialCalls == 0 {
 		t.Fatalf("expected initial library.item.list call")
 	}
@@ -29,7 +29,7 @@ func TestMediaStampTriggersAutomaticLibraryRefresh(t *testing.T) {
 	tt.Frame()
 	tt.Frame()
 
-	if got := len(tr.requests(protocol.EndpointLibraryItemList)); got != initialCalls+1 {
+	if got := len(tr.requests(protocol.OpLibraryItemList.ID())); got != initialCalls+1 {
 		t.Fatalf("expected Stamps.Media bump to trigger library.item.list (%d -> %d)", initialCalls, got)
 	}
 	if !tt.HasText("外部同步.png") {
@@ -43,7 +43,7 @@ func TestMediaStampTriggersAutomaticLibraryRefresh(t *testing.T) {
 	s.BumpSlice(protocol.SliceMaskOps)
 	tt.Frame()
 
-	if got := len(tr.requests(protocol.EndpointLibraryItemList)); got != initialCalls+1 {
+	if got := len(tr.requests(protocol.OpLibraryItemList.ID())); got != initialCalls+1 {
 		t.Fatalf("unrelated stamp bump should not re-fetch library (%d -> %d)", initialCalls+1, got)
 	}
 	checkMediaReads(t, tt)

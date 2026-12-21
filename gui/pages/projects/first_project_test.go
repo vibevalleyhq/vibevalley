@@ -18,7 +18,7 @@ func TestBlankProjectFromEmptyStateAndDraftOnly(t *testing.T) {
 	const title = "Product research"
 	created := false
 	tr.callFn = func(op string, payload json.RawMessage) (bridge.CallReply, error) {
-		if op == protocol.EndpointProjectCreate.Op() {
+		if op == protocol.OpProjectCreate.Op() {
 			var req protocol.ProjectCreateInput
 			if err := json.Unmarshal(payload, &req); err != nil {
 				return bridge.CallReply{}, err

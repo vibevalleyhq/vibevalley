@@ -18,10 +18,7 @@ import (
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
 
-var opAttachmentFile = protocol.Define[protocol.AttachmentFileInput, protocol.AttachmentFile](
-	0,
-	protocol.NativeEndpointAttachmentFile.Spec(),
-)
+var opAttachmentFile = protocol.OpNativeAttachmentFile
 
 // FilterKind filters media library jobs by modality.
 type FilterKind string

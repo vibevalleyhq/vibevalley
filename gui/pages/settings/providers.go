@@ -200,7 +200,7 @@ func (pg *Page) verifyProvider(s *state.App, id string) {
 		}
 		if picker != "" && s.Route == state.RouteSettings && s.SubRoute == "/providers" {
 			pg.fieldSig(picker).Set("")
-			pg.flagSig(picker).Set(true)
+			pg.extra.pendingModelsPicker = picker
 			pg.requestSelectTab(s, "models")
 		}
 		s.Bump()

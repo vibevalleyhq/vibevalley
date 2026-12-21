@@ -80,7 +80,7 @@ func TestVV070ChannelAutocompleteEnterInsertsInsteadOfSending(t *testing.T) {
 	tester.Key(0, myui.KeyEnter)
 	tester.Frame()
 
-	if slices.Contains(stub.CallOps(), protocol.EndpointChannelMessageSend.Op()) {
+	if slices.Contains(stub.CallOps(), protocol.OpChannelMessageSend.Op()) {
 		t.Fatalf("expected Enter while autocomplete is open NOT to send raw '@' message, ops=%v", stub.CallOps())
 	}
 	if got := wb.Channels.ChannelDraft.Get(); got == "@" || got == "" {
@@ -205,7 +205,7 @@ func TestDynamicIslandClickRoutingAcrossAllTargets(t *testing.T) {
 	}
 	sh.OpenIslandTarget("w18")
 	tester.Frame()
-	if sh.Route != state.RouteChannels || wb.Channels.SelectedChannel() != "dm_orchestrator" || slices.Contains(stub.CallOps(), protocol.EndpointChannelDirectCreate.Op()) {
+	if sh.Route != state.RouteChannels || wb.Channels.SelectedChannel() != "dm_orchestrator" || slices.Contains(stub.CallOps(), protocol.OpChannelDirectCreate.Op()) {
 		t.Fatalf("existing DM should have been selected without creating one: %s %s %v", sh.Route, wb.Channels.SelectedChannel(), stub.CallOps())
 	}
 

@@ -41,7 +41,7 @@ func TestBoardEmptyStartActions(t *testing.T) {
 	sh.Bridge.ApplyBundle(protocol.SliceMaskBoard, protocol.SliceBundle{Seq: 2, Board: protocol.BoardSlice{Seq: 2}})
 	var draft protocol.IssueRequest
 	stub.callFn = func(op string, payload json.RawMessage) (bridge.CallReply, error) {
-		if op == protocol.EndpointIssueCreate.Op() {
+		if op == protocol.OpIssueCreate.Op() {
 			if err := json.Unmarshal(payload, &draft); err != nil {
 				t.Error(err)
 			}
@@ -126,7 +126,7 @@ func TestCreateIssueRetryPreservesDraft(t *testing.T) {
 	_, sh, stub := newTestBoardHarness(t)
 	var requests []protocol.IssueRequest
 	stub.callFn = func(op string, payload json.RawMessage) (bridge.CallReply, error) {
-		if op != protocol.EndpointIssueCreate.Op() {
+		if op != protocol.OpIssueCreate.Op() {
 			return bridge.CallReply{}, nil
 		}
 		var req protocol.IssueRequest
@@ -209,7 +209,7 @@ func TestDetailStatusMenuNumberAndAttachmentDestination(t *testing.T) {
 			defer stub.mu.Unlock()
 			moves := 0
 			for _, call := range stub.log {
-				if call.Op != protocol.EndpointIssueStatusUpdate.Op() {
+				if call.Op != protocol.OpIssueStatusUpdate.Op() {
 					continue
 				}
 				moves++

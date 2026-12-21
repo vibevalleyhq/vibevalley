@@ -29,19 +29,19 @@ func (tr *stampNotesTransport) Call(_ context.Context, op string, _ json.RawMess
 	tr.ops = append(tr.ops, op)
 	var out any
 	switch op {
-	case protocol.EndpointNoteList.Op():
+	case protocol.OpNoteList.Op():
 		out = tr.notes
-	case protocol.EndpointNoteGet.Op():
+	case protocol.OpNoteGet.Op():
 		if len(tr.notes) > 0 {
 			out = tr.notes[0]
 		}
-	case protocol.EndpointNoteContentGet.Op():
+	case protocol.OpNoteContentGet.Op():
 		out = protocol.NoteContent{Version: 2, Content: "# External Title\n\nBody"}
-	case protocol.EndpointNoteCommentList.Op():
+	case protocol.OpNoteCommentList.Op():
 		out = []protocol.NoteCommentThread{}
-	case protocol.EndpointNotePresenceList.Op():
+	case protocol.OpNotePresenceList.Op():
 		out = []protocol.NotePresence{}
-	case protocol.EndpointNoteSuggestionList.Op():
+	case protocol.OpNoteSuggestionList.Op():
 		out = tr.sugList
 	}
 	payload, err := json.Marshal(out)
@@ -81,7 +81,7 @@ func TestNotesAndAgentsStampsDriveAutoRefresh(t *testing.T) {
 	t.Cleanup(tt.Close)
 	tt.Frame()
 
-	initialLists := tr.countOp(protocol.EndpointNoteList.Op())
+	initialLists := tr.countOp(protocol.OpNoteList.Op())
 	var bundle protocol.SliceBundle
 	bundle.Ops.Seq = 2
 	bundle.Ops.Stamps = protocol.DomainStamps{Notes: 1}
@@ -89,7 +89,7 @@ func TestNotesAndAgentsStampsDriveAutoRefresh(t *testing.T) {
 	sh.BumpSlice(protocol.SliceMaskOps)
 	tt.Frame()
 
-	if got := tr.countOp(protocol.EndpointNoteList.Op()); got != initialLists+1 {
+	if got := tr.countOp(protocol.OpNoteList.Op()); got != initialLists+1 {
 		t.Fatalf("expected Stamps.Notes bump to refresh note.list (%d -> %d)", initialLists, got)
 	}
 	found := false
@@ -105,14 +105,14 @@ func TestNotesAndAgentsStampsDriveAutoRefresh(t *testing.T) {
 
 	// Select the synced note and verify Stamps.Agents refreshes collaboration suggestions.
 	pg.SelectedNoteID.Set("note-ext-1")
-	initialSugLists := tr.countOp(protocol.EndpointNoteSuggestionList.Op())
+	initialSugLists := tr.countOp(protocol.OpNoteSuggestionList.Op())
 	bundle.Ops.Seq = 3
 	bundle.Ops.Stamps = protocol.DomainStamps{Notes: 1, Agents: 1}
 	b.ApplyBundle(protocol.SliceMaskOps, bundle)
 	sh.BumpSlice(protocol.SliceMaskOps)
 	tt.Frame()
 
-	if got := tr.countOp(protocol.EndpointNoteSuggestionList.Op()); got != initialSugLists+1 {
+	if got := tr.countOp(protocol.OpNoteSuggestionList.Op()); got != initialSugLists+1 {
 		t.Fatalf("expected Stamps.Agents bump to refresh note.suggestion.list (%d -> %d)", initialSugLists, got)
 	}
 }

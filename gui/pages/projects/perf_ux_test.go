@@ -138,8 +138,8 @@ func TestVV074SessionSetConfigAndRepoMountRollbackOnError(t *testing.T) {
 	st, sh, stub := newSeededProjectsHarness(t)
 	stub.callFn = func(op string, _ json.RawMessage) (bridge.CallReply, error) {
 		switch op {
-		case protocol.EndpointSessionSetConfig.Op(),
-			protocol.EndpointRepoMount.Op():
+		case protocol.OpSessionSetConfig.Op(),
+			protocol.OpRepoMount.Op():
 			return bridge.CallReply{}, errors.New("server denied")
 		}
 		return bridge.CallReply{}, nil

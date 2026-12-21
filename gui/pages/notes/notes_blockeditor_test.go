@@ -33,7 +33,7 @@ func (t *blockEditorTestTransport) Call(_ context.Context, op string, body json.
 		return bridge.CallReply{Seq: t.bundle.Seq, Payload: raw}, err
 	}
 	switch op {
-	case protocol.EndpointNoteAnnotationUpsert.Op():
+	case protocol.OpNoteAnnotationUpsert.Op():
 		var req protocol.NoteAnnotationUpsertRequest
 		_ = json.Unmarshal(body, &req)
 		t.annReqs = append(t.annReqs, req)
@@ -42,7 +42,7 @@ func (t *blockEditorTestTransport) Call(_ context.Context, op string, body json.
 			BlockId:     req.BlockId,
 			Annotations: []protocol.MediaAnnotation{req.Annotation},
 		})
-	case protocol.EndpointMediaImageCreate.Op():
+	case protocol.OpMediaImageCreate.Op():
 		var req protocol.MediaImageRequest
 		_ = json.Unmarshal(body, &req)
 		t.imgReqs = append(t.imgReqs, req)
@@ -57,7 +57,7 @@ func (t *blockEditorTestTransport) Call(_ context.Context, op string, body json.
 				Name: "generated.png",
 			},
 		})
-	case protocol.EndpointNoteDocApplyOps.Op():
+	case protocol.OpNoteDocApplyOps.Op():
 		return encode(protocol.DocView{NoteId: "note-30"})
 	}
 	return encode(struct{}{})
@@ -271,7 +271,7 @@ func TestNotesBlockEditorOverlaysWikilinkLightboxAIImageCoverFocalAndPresent(t *
 	st.generateAIImageRPC(sh, "note-30", "img-ai", "cyberpunk jiangnan server farm")
 	tr.mu.Lock()
 	imgCount := len(tr.imgReqs)
-	hasMediaOp := slices.Contains(tr.ops, protocol.EndpointMediaImageCreate.Op())
+	hasMediaOp := slices.Contains(tr.ops, protocol.OpMediaImageCreate.Op())
 	tr.mu.Unlock()
 	if imgCount != 1 || !hasMediaOp {
 		t.Fatalf("expected media.image.create RPC, imgCount=%d ops=%v", imgCount, tr.ops)

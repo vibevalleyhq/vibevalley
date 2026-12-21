@@ -24,10 +24,7 @@ import (
 	wb "vibevalley.dev/vibevalley/pkg/canvas"
 )
 
-var opAttachmentFile = protocol.Define[protocol.AttachmentFileInput, protocol.AttachmentFile](
-	0,
-	protocol.NativeEndpointAttachmentFile.Spec(),
-)
+var opAttachmentFile = protocol.OpNativeAttachmentFile
 
 // notesTab identifies the active content pane tab inside /notes.
 type notesTab string

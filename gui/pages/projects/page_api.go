@@ -489,14 +489,6 @@ func (pg *Page) SetChatSelectionForTest(s *state.App, sessionID, text string) {
 	pg.bumpDomains(s, DomainFeed)
 }
 
-// WithLock executes fn directly on the MyGo main thread (Page state is lock-free).
-func (pg *Page) WithLock(fn func()) {
-	if pg == nil || fn == nil {
-		return
-	}
-	fn()
-}
-
 // LocateRepo only selects an exact, unambiguous mounted repository.
 func (pg *Page) LocateRepo(s *state.App, name string) bool {
 	var repo *RepoEntry

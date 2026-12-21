@@ -159,6 +159,7 @@ type settingsExtraState struct {
 	providerFocusID            string
 	providerReturnPicker       string
 	providerReturnID           string
+	pendingModelsPicker        string
 	providerFailedID           string
 	modelsUndoScene            protocol.ProviderScene
 	modelsUndoBinding          protocol.ProviderBinding

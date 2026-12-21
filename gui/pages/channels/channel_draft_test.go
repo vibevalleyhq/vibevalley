@@ -22,7 +22,7 @@ func TestComposerAttachmentAndQuoteStayWithOriginalChannel(t *testing.T) {
 	ex := pg.getExtra()
 	ex.pickedNames = []PickedChannelName{{Shown: "@Ada", Token: "@agent:ada"}}
 	tr.callFn = func(op string, payload json.RawMessage) (bridge.CallReply, error) {
-		if op != protocol.EndpointAttachmentCreate.Op() {
+		if op != protocol.OpAttachmentCreate.Op() {
 			return bridge.CallReply{}, nil
 		}
 		var req protocol.AttachmentUpload
@@ -90,7 +90,7 @@ func TestSendKeepsDraftAndRetriesExactlyOneIntent(t *testing.T) {
 	var calls []protocol.SayRequest
 	send := func() { pg.SendChannelMessage(s, pg.SelectedChannel(), pg.ChannelDraft.Peek(), pg.PendingNoteCardID()) }
 	tr.callFn = func(op string, payload json.RawMessage) (bridge.CallReply, error) {
-		if op != protocol.EndpointChannelMessageSend.Op() {
+		if op != protocol.OpChannelMessageSend.Op() {
 			return bridge.CallReply{}, nil
 		}
 		var req protocol.SayRequest
@@ -170,7 +170,7 @@ func TestLateUploadAndSendDoNotOverwriteNewerEdits(t *testing.T) {
 	ex := pg.getExtra()
 	tr.callFn = func(op string, payload json.RawMessage) (bridge.CallReply, error) {
 		switch op {
-		case protocol.EndpointAttachmentCreate.Op():
+		case protocol.OpAttachmentCreate.Op():
 			var upload protocol.AttachmentUpload
 			if err := json.Unmarshal(payload, &upload); err != nil {
 				t.Fatal(err)
@@ -182,7 +182,7 @@ func TestLateUploadAndSendDoNotOverwriteNewerEdits(t *testing.T) {
 				return bridge.CallReply{Payload: json.RawMessage(`{"id":"old"}`)}, nil
 			}
 			return bridge.CallReply{Payload: json.RawMessage(`{"id":"new"}`)}, nil
-		case protocol.EndpointChannelMessageSend.Op():
+		case protocol.OpChannelMessageSend.Op():
 			pg.ChannelDraft.Set("next draft")
 			pg.SetPendingChannelNoteCard(s, "new-note")
 			pg.SetChannelReplyingMessage(s, &protocol.ChatMessage{Channel: "general", Number: 12})

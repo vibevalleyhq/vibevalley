@@ -48,10 +48,10 @@ func (st *stubInProc) Call(_ context.Context, op string, payload json.RawMessage
 		}
 		return reply, err
 	}
-	if op == protocol.EndpointChannelThreadCreate.Op() {
+	if op == protocol.OpChannelThreadCreate.Op() {
 		return bridge.CallReply{Seq: seq, Payload: json.RawMessage(`"thread-answered"`)}, nil
 	}
-	if op == protocol.EndpointConnectorOutboxClear.Op() {
+	if op == protocol.OpConnectorOutboxClear.Op() {
 		var input protocol.ConnectorOutboxClearInput
 		_ = json.Unmarshal(payload, &input)
 		resp, _ := json.Marshal(protocol.ConnectorOutboxClearResult{Id: input.Id})
@@ -302,8 +302,8 @@ func TestBoardKanbanDragFSMScheduleAndDetail(t *testing.T) {
 		t.Fatalf("expected DragIdle after drop, got %+v", wb.Board.Drag)
 	}
 	ops := stub.CallOps()
-	if len(ops) == 0 || ops[0] != protocol.EndpointIssueStatusUpdate.Op() {
-		t.Fatalf("expected optimistic %s RPC call, got %v", protocol.EndpointIssueStatusUpdate.Op(), ops)
+	if len(ops) == 0 || ops[0] != protocol.OpIssueStatusUpdate.Op() {
+		t.Fatalf("expected optimistic %s RPC call, got %v", protocol.OpIssueStatusUpdate.Op(), ops)
 	}
 
 	// Switch to Schedule timeline mode via header button.
@@ -339,8 +339,8 @@ func TestChannelsComposerOptimisticSendAndNoteCardNav(t *testing.T) {
 		t.Fatalf("expected 1 optimistic local message with NoteCard, got %+v", msgs)
 	}
 	ops := stub.CallOps()
-	if !slices.Contains(ops, protocol.EndpointChannelMessageSend.Op()) {
-		t.Fatalf("expected %s optimistic RPC, got %v", protocol.EndpointChannelMessageSend.Op(), ops)
+	if !slices.Contains(ops, protocol.OpChannelMessageSend.Op()) {
+		t.Fatalf("expected %s optimistic RPC, got %v", protocol.OpChannelMessageSend.Op(), ops)
 	}
 
 	// Click embedded NoteCard -> navigates to /notes/note-oauth.

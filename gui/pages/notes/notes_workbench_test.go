@@ -40,11 +40,11 @@ func (r *recordingNotesTransport) Call(_ context.Context, op string, body json.R
 	}
 
 	switch op {
-	case protocol.EndpointNoteList.Op():
+	case protocol.OpNoteList.Op():
 		return encode([]protocol.Note{
 			{ID: "note-arch", Title: "研发与人事协同总纲：网关高可用与 Q4 入职", NoteType: protocol.NoteTypeDoc, Version: 1},
 		})
-	case protocol.EndpointNoteCreate.Op():
+	case protocol.OpNoteCreate.Op():
 		var req protocol.NoteRequest
 		_ = json.Unmarshal(body, &req)
 		return encode(protocol.Note{
@@ -54,7 +54,7 @@ func (r *recordingNotesTransport) Call(_ context.Context, op string, body json.R
 			ParentId: req.ParentId,
 			Version:  1,
 		})
-	case protocol.EndpointNoteGet.Op():
+	case protocol.OpNoteGet.Op():
 		var req protocol.NoteGetInput
 		_ = json.Unmarshal(body, &req)
 		preset := "preset:day"
@@ -65,7 +65,7 @@ func (r *recordingNotesTransport) Call(_ context.Context, op string, body json.R
 			Version:  3,
 			Cover:    &protocol.NoteCover{Path: preset, AssetPath: &preset},
 		})
-	case protocol.EndpointNoteContentGet.Op():
+	case protocol.OpNoteContentGet.Op():
 		docPayload, _ := json.Marshal(struct {
 			SchemaVersion int                 `json:"schemaVersion"`
 			Blocks        []protocol.DocBlock `json:"blocks"`
@@ -77,7 +77,7 @@ func (r *recordingNotesTransport) Call(_ context.Context, op string, body json.R
 			},
 		})
 		return encode(protocol.NoteContent{Version: 3, Content: string(docPayload)})
-	case protocol.EndpointNoteDocApplyOps.Op():
+	case protocol.OpNoteDocApplyOps.Op():
 		var req protocol.NoteDocApplyOpsRequest
 		_ = json.Unmarshal(body, &req)
 		return encode(protocol.DocView{
@@ -85,20 +85,20 @@ func (r *recordingNotesTransport) Call(_ context.Context, op string, body json.R
 			Title:  "Updated Doc",
 			Blocks: []protocol.DocBlock{},
 		})
-	case protocol.EndpointNoteCoverSet.Op():
+	case protocol.OpNoteCoverSet.Op():
 		var req protocol.NoteCoverSetRequest
 		_ = json.Unmarshal(body, &req)
 		if req.Clear != nil && *req.Clear {
 			return encode(nil)
 		}
 		return encode(protocol.NoteCover{Path: "cover", AssetPath: req.AssetPath, Seq: seq})
-	case protocol.EndpointNoteHistoryList.Op():
+	case protocol.OpNoteHistoryList.Op():
 		sum := "SQLite 持久化修订记录"
 		return encode([]protocol.NoteHistoryEntry{
 			{Frontiers: "fr:002", Author: "human", Origin: "human:edit", Summary: &sum, At: 1700000010000},
 			{Frontiers: "fr:001", Author: "agent", Origin: "agent:turn-42", Summary: &sum, At: 1700000005000},
 		})
-	case protocol.EndpointNoteHistoryPreview.Op():
+	case protocol.OpNoteHistoryPreview.Op():
 		var req protocol.NoteHistoryPreviewRequest
 		_ = json.Unmarshal(body, &req)
 		return encode(protocol.NoteHistoryPreviewResult{
@@ -109,7 +109,7 @@ func (r *recordingNotesTransport) Call(_ context.Context, op string, body json.R
 				{NoteId: req.ID, Path: "structure/doc.json", Mime: "application/json", Encoding: protocol.NoteFileEncodingUtf8, Content: `{"schemaVersion":1,"blocks":[]}`},
 			},
 		})
-	case protocol.EndpointNoteExportHtml.Op():
+	case protocol.OpNoteExportHtml.Op():
 		var req protocol.NoteExportHtmlRequest
 		_ = json.Unmarshal(body, &req)
 		return encode(protocol.NoteExportHtmlResult{
@@ -118,9 +118,9 @@ func (r *recordingNotesTransport) Call(_ context.Context, op string, body json.R
 			Filename: string(req.ID) + ".html",
 			Bytes:    2048,
 		})
-	case protocol.EndpointNotePresenceUpdate.Op():
+	case protocol.OpNotePresenceUpdate.Op():
 		return bridge.CallReply{Seq: seq}, nil
-	case protocol.EndpointNoteCanvasApplyTemplate.Op():
+	case protocol.OpNoteCanvasApplyTemplate.Op():
 		var req protocol.NoteCanvasApplyTemplateRequest
 		_ = json.Unmarshal(body, &req)
 		return encode(protocol.NoteCanvasApplyTemplateResult{
@@ -132,7 +132,7 @@ func (r *recordingNotesTransport) Call(_ context.Context, op string, body json.R
 			CreatedIds: []string{"f1", "f2"},
 			MovedIds:   []string{},
 		})
-	case protocol.EndpointNoteEmbedUnfurl.Op():
+	case protocol.OpNoteEmbedUnfurl.Op():
 		var req protocol.NoteEmbedUnfurlRequest
 		_ = json.Unmarshal(body, &req)
 		title := "VibeValley Docs"
@@ -143,7 +143,7 @@ func (r *recordingNotesTransport) Call(_ context.Context, op string, body json.R
 			Title:        &title,
 			Description:  &desc,
 		})
-	case protocol.EndpointAttachmentCreate.Op():
+	case protocol.OpAttachmentCreate.Op():
 		var req protocol.AttachmentUpload
 		_ = json.Unmarshal(body, &req)
 		return encode(protocol.Attachment{
@@ -160,7 +160,7 @@ func (r *recordingNotesTransport) Call(_ context.Context, op string, body json.R
 			Type: "image/png",
 			Name: req.Id,
 		})
-	case protocol.EndpointNoteAssetImport.Op():
+	case protocol.OpNoteAssetImport.Op():
 		var req protocol.NoteAssetImportRequest
 		_ = json.Unmarshal(body, &req)
 		return encode(protocol.NoteAssetImportResult{
@@ -168,7 +168,7 @@ func (r *recordingNotesTransport) Call(_ context.Context, op string, body json.R
 			AssetPath: "asset/imported-img.png",
 			File:      protocol.NoteFileMeta{Path: "asset/imported-img.png", Mime: "image/png", Size: 68},
 		})
-	case protocol.EndpointNoteFileList.Op():
+	case protocol.OpNoteFileList.Op():
 		var req protocol.NoteFileListRequest
 		_ = json.Unmarshal(body, &req)
 		return encode(protocol.NoteFileListResult{
@@ -179,7 +179,7 @@ func (r *recordingNotesTransport) Call(_ context.Context, op string, body json.R
 				{Path: "structure/notes.md", Mime: "text/markdown", Size: 120},
 			},
 		})
-	case protocol.EndpointNoteFileGet.Op():
+	case protocol.OpNoteFileGet.Op():
 		var req protocol.NoteFileGetRequest
 		_ = json.Unmarshal(body, &req)
 		return encode(protocol.NoteFileContent{
@@ -190,7 +190,7 @@ func (r *recordingNotesTransport) Call(_ context.Context, op string, body json.R
 			Content:  `{"schemaVersion":1,"blocks":[]}`,
 			Size:     31,
 		})
-	case protocol.EndpointNoteFileWrite.Op():
+	case protocol.OpNoteFileWrite.Op():
 		var req protocol.NoteFileWriteRequest
 		_ = json.Unmarshal(body, &req)
 		files := make([]protocol.NoteFileMeta, 0, len(req.Files))
@@ -198,7 +198,7 @@ func (r *recordingNotesTransport) Call(_ context.Context, op string, body json.R
 			files = append(files, protocol.NoteFileMeta{Path: f.Path, Mime: "text/plain", Size: int64(len(f.Content))})
 		}
 		return encode(protocol.NoteFileWriteResult{NoteId: req.ID, Seq: seq, Files: files})
-	case protocol.EndpointNoteFileDelete.Op():
+	case protocol.OpNoteFileDelete.Op():
 		var req protocol.NoteFileDeleteRequest
 		_ = json.Unmarshal(body, &req)
 		return encode(protocol.NoteFileDeleteResult{NoteId: req.ID, Seq: seq, Path: req.Path})
@@ -251,7 +251,7 @@ func newTestNotesShell(t *testing.T) (*Page, *state.App, *bridge.Bridge) {
 
 func TestNotesWorkbenchCRDTAndSuggestionsAndUndo(t *testing.T) {
 	st, sh, b := newTestNotesShell(t)
-	if err := b.AttachEmbedded(&failingNotesOpTransport{failOps: map[string]error{protocol.EndpointNoteContentGet.Op(): context.Canceled}}); err != nil {
+	if err := b.AttachEmbedded(&failingNotesOpTransport{failOps: map[string]error{protocol.OpNoteContentGet.Op(): context.Canceled}}); err != nil {
 		t.Fatal(err)
 	}
 

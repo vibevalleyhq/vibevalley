@@ -187,7 +187,7 @@ func TestSessionsTrajectoryProjectionWaterfallAndInspector(t *testing.T) {
 
 	pg, _, stub, tt := newSeededSessionsHarness(t, []protocol.SessionView{sess}, func(op string, payload json.RawMessage) (bridge.CallReply, error) {
 		switch op {
-		case protocol.EndpointSessionEventList.Op():
+		case protocol.OpSessionEventList.Op():
 			var in protocol.SessionEventListInput
 			_ = json.Unmarshal(payload, &in)
 			if in.BeforeSeq != nil {
@@ -207,9 +207,9 @@ func TestSessionsTrajectoryProjectionWaterfallAndInspector(t *testing.T) {
 				HasMore:   true,
 				OldestSeq: &oldestSeq,
 			})}, nil
-		case protocol.EndpointSessionApprovalList.Op():
+		case protocol.OpSessionApprovalList.Op():
 			return bridge.CallReply{Payload: mustJSON(t, []protocol.SessionApproval{})}, nil
-		case protocol.EndpointSessionChildTranscript.Op():
+		case protocol.OpSessionChildTranscript.Op():
 			msg := "Inspected AST nodes"
 			return bridge.CallReply{Payload: mustJSON(t, protocol.SessionChildTranscript{
 				ConversationId: "th-1",
@@ -222,7 +222,7 @@ func TestSessionsTrajectoryProjectionWaterfallAndInspector(t *testing.T) {
 	})
 	tt.Frame()
 
-	if calls := stub.callsFor(protocol.EndpointSessionEventList.Op()); len(calls) != 1 {
+	if calls := stub.callsFor(protocol.OpSessionEventList.Op()); len(calls) != 1 {
 		t.Fatalf("expected 1 session.event.list call, got %d", len(calls))
 	}
 	if !hasEl(tt, "sessions-run-header") {
@@ -256,7 +256,7 @@ func TestSessionsTrajectoryProjectionWaterfallAndInspector(t *testing.T) {
 		t.Fatalf("click trajectory-load-older: %v", err)
 	}
 	tt.Frame()
-	if calls := stub.callsFor(protocol.EndpointSessionEventList.Op()); len(calls) != 2 {
+	if calls := stub.callsFor(protocol.OpSessionEventList.Op()); len(calls) != 2 {
 		t.Fatalf("expected 2 session.event.list calls after Load Older, got %d", len(calls))
 	}
 
@@ -265,7 +265,7 @@ func TestSessionsTrajectoryProjectionWaterfallAndInspector(t *testing.T) {
 		t.Fatalf("click subagent-toggle-th-1: %v", err)
 	}
 	tt.Frame()
-	if calls := stub.callsFor(protocol.EndpointSessionChildTranscript.Op()); len(calls) != 1 {
+	if calls := stub.callsFor(protocol.OpSessionChildTranscript.Op()); len(calls) != 1 {
 		t.Fatalf("expected 1 session.childTranscript call, got %d", len(calls))
 	}
 
@@ -299,9 +299,9 @@ func TestSessionsCompactRunCodeRerunMarkWrongAndApprovals(t *testing.T) {
 
 	pg, _, stub, tt := newSeededSessionsHarness(t, []protocol.SessionView{sess}, func(op string, _ json.RawMessage) (bridge.CallReply, error) {
 		switch op {
-		case protocol.EndpointSessionEventList.Op():
+		case protocol.OpSessionEventList.Op():
 			return bridge.CallReply{Payload: mustJSON(t, protocol.SessionEventPage{Events: events})}, nil
-		case protocol.EndpointSessionApprovalList.Op():
+		case protocol.OpSessionApprovalList.Op():
 			return bridge.CallReply{Payload: mustJSON(t, []protocol.SessionApproval{
 				{
 					Id:            "sess-2",
@@ -312,13 +312,13 @@ func TestSessionsCompactRunCodeRerunMarkWrongAndApprovals(t *testing.T) {
 					Reason:        "Destructive command",
 				},
 			})}, nil
-		case protocol.EndpointSessionCompact.Op():
+		case protocol.OpSessionCompact.Op():
 			return bridge.CallReply{Payload: mustJSON(t, protocol.SessionCompactResult{
 				Id:        "sess-2",
 				Compacted: true,
 				Summary:   &compactSummary,
 			})}, nil
-		case protocol.EndpointSessionEvalCreate.Op():
+		case protocol.OpSessionEvalCreate.Op():
 			return bridge.CallReply{Payload: mustJSON(t, protocol.SessionEval{
 				Id:   "eval-1",
 				File: "evals/eval-1.json",
@@ -336,7 +336,7 @@ func TestSessionsCompactRunCodeRerunMarkWrongAndApprovals(t *testing.T) {
 		t.Fatalf("click approve: %v", err)
 	}
 	tt.Frame()
-	if calls := stub.callsFor(protocol.EndpointSessionApprovalResolve.Op()); len(calls) != 1 {
+	if calls := stub.callsFor(protocol.OpSessionApprovalResolve.Op()); len(calls) != 1 {
 		t.Fatalf("expected 1 session.approval.resolve call, got %d", len(calls))
 	}
 	if hasEl(tt, "sessions-approvals-strip") {
@@ -348,7 +348,7 @@ func TestSessionsCompactRunCodeRerunMarkWrongAndApprovals(t *testing.T) {
 		t.Fatalf("click compact: %v", err)
 	}
 	tt.Frame()
-	if calls := stub.callsFor(protocol.EndpointSessionCompact.Op()); len(calls) != 1 {
+	if calls := stub.callsFor(protocol.OpSessionCompact.Op()); len(calls) != 1 {
 		t.Fatalf("expected 1 session.compact call, got %d", len(calls))
 	}
 	if !hasEl(tt, "compact-result") {
@@ -365,7 +365,7 @@ func TestSessionsCompactRunCodeRerunMarkWrongAndApprovals(t *testing.T) {
 		t.Fatalf("click run-rerun-confirm: %v", err)
 	}
 	tt.Frame()
-	if calls := stub.callsFor(protocol.EndpointSessionSend.Op()); len(calls) != 1 {
+	if calls := stub.callsFor(protocol.OpSessionSend.Op()); len(calls) != 1 {
 		t.Fatalf("expected 1 session.send call from rerun, got %d", len(calls))
 	}
 
@@ -380,7 +380,7 @@ func TestSessionsCompactRunCodeRerunMarkWrongAndApprovals(t *testing.T) {
 		t.Fatalf("click trajectory-mark-wrong-submit: %v", err)
 	}
 	tt.Frame()
-	if calls := stub.callsFor(protocol.EndpointSessionEvalCreate.Op()); len(calls) != 1 {
+	if calls := stub.callsFor(protocol.OpSessionEvalCreate.Op()); len(calls) != 1 {
 		t.Fatalf("expected 1 session.eval.create call, got %d", len(calls))
 	}
 
@@ -389,7 +389,7 @@ func TestSessionsCompactRunCodeRerunMarkWrongAndApprovals(t *testing.T) {
 		t.Fatalf("click sessions-action-stop: %v", err)
 	}
 	tt.Frame()
-	if calls := stub.callsFor(protocol.EndpointSessionStop.Op()); len(calls) != 1 {
+	if calls := stub.callsFor(protocol.OpSessionStop.Op()); len(calls) != 1 {
 		t.Fatalf("expected 1 session.stop call, got %d", len(calls))
 	}
 

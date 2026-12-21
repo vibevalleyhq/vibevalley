@@ -55,7 +55,7 @@ func TestBaseEditingPreservesTypedValues(t *testing.T) {
 
 func TestBaseFailedWriteKeepsCellAndDraft(t *testing.T) {
 	st, sh, b := newTestNotesShell(t)
-	if err := b.AttachEmbedded(&failingNotesOpTransport{failOps: map[string]error{protocol.EndpointNoteFileWrite.Op(): context.Canceled}}); err != nil {
+	if err := b.AttachEmbedded(&failingNotesOpTransport{failOps: map[string]error{protocol.OpNoteFileWrite.Op(): context.Canceled}}); err != nil {
 		t.Fatal(err)
 	}
 	st.ServerSynced = true

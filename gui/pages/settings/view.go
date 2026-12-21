@@ -159,6 +159,24 @@ func (pg *Page) RenderSection(s *state.App, section string) {
 							pg.renderIslandAgentsSettingsPanelAsync(s, p, agentsAsync)
 						case "voice":
 							pg.renderVoicePanelAsync(s, p, voiceCatalogAsync)
+						case "models":
+							localPickers := make(map[string]*myui.Signal[bool])
+							pickerOpen := func(key string) *myui.Signal[bool] {
+								sig, ok := localPickers[key]
+								if !ok {
+									sig = myui.NewSignal(false)
+									localPickers[key] = sig
+								}
+								return sig
+							}
+							if pending := pg.extra.pendingModelsPicker; pending != "" {
+								pg.extra.pendingModelsPicker = ""
+								pickerOpen(pending).Set(true)
+							}
+							myui.Dynamic(func() {
+								trackSignals(s)
+								pg.renderModelsPanel(s, p, pickerOpen)
+							})
 						default:
 							myui.Dynamic(func() {
 								trackSignals(s)
@@ -473,7 +491,7 @@ func (pg *Page) renderStaticSectionPanel(s *state.App, p design.Palette, tab str
 	case "providers":
 		pg.renderProvidersPanel(s, p)
 	case "models":
-		pg.renderModelsPanel(s, p)
+		pg.renderModelsPanel(s, p, pg.flagSig)
 	case "memory":
 		pg.renderMemoryPanel(s, p)
 	case "mcp":

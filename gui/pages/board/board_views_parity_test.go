@@ -124,7 +124,7 @@ func TestBoardThreeDetailModesActiveTodoAndOrchestrator(t *testing.T) {
 
 	tr.callFn = func(op string, _ json.RawMessage) (bridge.CallReply, error) {
 		switch op {
-		case protocol.EndpointChannelMessageList.Op():
+		case protocol.OpChannelMessageList.Op():
 			raw, _ := json.Marshal([]protocol.ChatMessage{{
 				Id: "m-1", Channel: "issue-iss-1", Name: "Orchestrator", Text: "Ready to help", At: nowMs - 10_000,
 			}})
@@ -219,9 +219,9 @@ func TestBoardThreeDetailModesActiveTodoAndOrchestrator(t *testing.T) {
 	}
 
 	assertOpsContain(t, tr.CallOps(),
-		protocol.EndpointSessionRespondInteraction,
-		protocol.EndpointChannelMessageList,
-		protocol.EndpointChannelMessageSend,
+		protocol.OpSessionRespondInteraction.ID(),
+		protocol.OpChannelMessageList.ID(),
+		protocol.OpChannelMessageSend.ID(),
 	)
 	assertNoSignalLeaks(t, tt)
 }
@@ -293,7 +293,7 @@ func TestBoardTimelineGanttAndBoardLookToggles(t *testing.T) {
 		t.Fatalf("click timeline-schedule-today-iss-2: %v", err)
 	}
 	tt.Frame()
-	assertOpsContain(t, tr.CallOps(), protocol.EndpointIssueUpdate)
+	assertOpsContain(t, tr.CallOps(), protocol.OpIssueUpdate.ID())
 	assertNoSignalLeaks(t, tt)
 }
 

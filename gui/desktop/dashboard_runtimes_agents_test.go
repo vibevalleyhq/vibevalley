@@ -234,7 +234,7 @@ func TestRuntimesViewSelectionToggleAndEnvAdd(t *testing.T) {
 		t.Fatalf("click Save MCP Server: %v", err)
 	}
 	tester.Frame()
-	if !slices.Contains(stub.CallOps(), protocol.EndpointRuntimeMcpServerSave.Op()) {
+	if !slices.Contains(stub.CallOps(), protocol.OpRuntimeMcpServerSave.Op()) {
 		t.Fatalf("expected runtime.mcpServer.save RPC, got %v", stub.CallOps())
 	}
 }
@@ -243,10 +243,10 @@ func TestAgentsMediaDevToolsRPCWiring(t *testing.T) {
 	wb, sh, stub := newDashboardFixtureWorkbench(t, false)
 	stub.callFn = func(op string, _ json.RawMessage) (bridge.CallReply, error) {
 		switch op {
-		case protocol.EndpointProviderGet.Op():
+		case protocol.OpProviderGet.Op():
 			raw, _ := json.Marshal(protocol.ProviderStatus{Chat: protocol.ReadinessReady(), Revision: 1, Speech: &protocol.ProviderBinding{Provider: "local", Model: "test"}})
 			return bridge.CallReply{Payload: raw}, nil
-		case protocol.EndpointSessionOpenWorkspace.Op():
+		case protocol.OpSessionOpenWorkspace.Op():
 			raw, _ := json.Marshal(protocol.SessionWorkspace{
 				Id: "sess-worker-1",
 				Session: protocol.Session{
@@ -258,7 +258,7 @@ func TestAgentsMediaDevToolsRPCWiring(t *testing.T) {
 				PermissionMode: protocol.SessionPermissionModeAsk,
 			})
 			return bridge.CallReply{Payload: raw}, nil
-		case protocol.EndpointSessionApprovalList.Op():
+		case protocol.OpSessionApprovalList.Op():
 			raw, _ := json.Marshal([]protocol.SessionApproval{{
 				Id:         "sess-worker-1",
 				TaskId:     "task-real-42",
@@ -288,12 +288,12 @@ func TestAgentsMediaDevToolsRPCWiring(t *testing.T) {
 	}
 	ops := stub.CallOps()
 	for _, want := range []string{
-		protocol.EndpointRuntimeRefresh.Op(),
-		protocol.EndpointSessionOpenWorkspace.Op(),
-		protocol.EndpointSessionStop.Op(),
-		protocol.EndpointSessionApprovalResolve.Op(),
-		protocol.EndpointSessionEvalCreate.Op(),
-		protocol.EndpointIssueStatusUpdate.Op(),
+		protocol.OpRuntimeRefresh.Op(),
+		protocol.OpSessionOpenWorkspace.Op(),
+		protocol.OpSessionStop.Op(),
+		protocol.OpSessionApprovalResolve.Op(),
+		protocol.OpSessionEvalCreate.Op(),
+		protocol.OpIssueStatusUpdate.Op(),
 	} {
 		if !slices.Contains(ops, want) {
 			t.Fatalf("agents missing RPC %q in %v", want, ops)
@@ -332,10 +332,10 @@ func TestAgentsMediaDevToolsRPCWiring(t *testing.T) {
 	clickMedia("media-submit")
 	ops = stub.CallOps()
 	for _, want := range []string{
-		protocol.EndpointVoiceMossVerify.Op(),
-		protocol.EndpointMediaImageCreate.Op(),
-		protocol.EndpointMediaSpeechCreate.Op(),
-		protocol.EndpointLibraryItemAdd.Op(),
+		protocol.OpVoiceMossVerify.Op(),
+		protocol.OpMediaImageCreate.Op(),
+		protocol.OpMediaSpeechCreate.Op(),
+		protocol.OpLibraryItemAdd.Op(),
 	} {
 		if !slices.Contains(ops, want) {
 			t.Fatalf("media missing RPC %q in %v", want, ops)
@@ -358,12 +358,12 @@ func TestAgentsMediaDevToolsRPCWiring(t *testing.T) {
 	}
 	ops = stub.CallOps()
 	for _, want := range []string{
-		protocol.EndpointDebugSnapshot.Op(),
-		protocol.EndpointDebugBundleExport.Op(),
-		protocol.EndpointAgentValidate.Op(),
-		protocol.EndpointAttachmentCreate.Op(),
+		protocol.OpDebugSnapshot.Op(),
+		protocol.OpDebugBundleExport.Op(),
+		protocol.OpAgentValidate.Op(),
+		protocol.OpAttachmentCreate.Op(),
 		"attachment.file",
-		protocol.EndpointMediaInputCreate.Op(),
+		protocol.OpMediaInputCreate.Op(),
 	} {
 		if !slices.Contains(ops, want) {
 			t.Fatalf("devtools missing RPC %q in %v", want, ops)
@@ -375,7 +375,7 @@ func TestAgentsMediaDevToolsRPCWiring(t *testing.T) {
 func TestAgentsViewFilterToggleAndTemplateExpand(t *testing.T) {
 	wb, sh, stub := newDashboardFixtureWorkbench(t, false)
 	stub.callFn = func(op string, _ json.RawMessage) (bridge.CallReply, error) {
-		if op == protocol.EndpointRuntimeList.Op() {
+		if op == protocol.OpRuntimeList.Op() {
 			return setupReply(t, testSetupRuntimes())
 		}
 		return bridge.CallReply{}, nil

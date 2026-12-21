@@ -39,7 +39,7 @@ func TestChannelDirectOrGroupCreation(t *testing.T) {
 			var created protocol.ChannelRequest
 			tr.callFn = func(op string, in json.RawMessage) (bridge.CallReply, error) {
 				switch op {
-				case protocol.EndpointAgentList.Op():
+				case protocol.OpAgentList.Op():
 					mkAg := func(id, name string) protocol.Agent {
 						return protocol.Agent{
 							Id: id, Name: name, Enabled: true,
@@ -50,9 +50,9 @@ func TestChannelDirectOrGroupCreation(t *testing.T) {
 					}
 					raw, _ := json.Marshal([]protocol.Agent{mkAg("he", "小何"), mkAg("han", "小韩")})
 					return bridge.CallReply{Payload: raw}, nil
-				case protocol.EndpointChannelDirectCreate.Op():
+				case protocol.OpChannelDirectCreate.Op():
 					return bridge.CallReply{Payload: json.RawMessage(`"dm-he"`)}, nil
-				case protocol.EndpointChannelCreate.Op():
+				case protocol.OpChannelCreate.Op():
 					if err := json.Unmarshal(in, &created); err != nil {
 						t.Fatal(err)
 					}
@@ -71,7 +71,7 @@ func TestChannelDirectOrGroupCreation(t *testing.T) {
 					t.Fatal("no group name hint")
 				}
 				click("channel-create-submit")
-				if slices.Contains(tr.CallOps(), protocol.EndpointChannelCreate.Op()) {
+				if slices.Contains(tr.CallOps(), protocol.OpChannelCreate.Op()) {
 					t.Fatal("created unnamed group")
 				}
 				click("channel-create-name")
@@ -121,7 +121,7 @@ func TestChannelDeliveryRecovery(t *testing.T) {
 			pg, s, tr := newSeededChannelsHarness(t)
 			var keys []string
 			tr.callFn = func(op string, b json.RawMessage) (bridge.CallReply, error) {
-				if op == protocol.EndpointChannelMessageSend.Op() {
+				if op == protocol.OpChannelMessageSend.Op() {
 					var req protocol.SayRequest
 					if json.Unmarshal(b, &req) != nil || req.SendKey == nil {
 						t.Fatal("missing key")
@@ -131,7 +131,7 @@ func TestChannelDeliveryRecovery(t *testing.T) {
 						return bridge.CallReply{}, context.DeadlineExceeded
 					}
 				}
-				if op == protocol.EndpointChannelMessageList.Op() && len(keys) > 0 && refresh {
+				if op == protocol.OpChannelMessageList.Op() && len(keys) > 0 && refresh {
 					data, _ := json.Marshal([]protocol.ChatMessage{{Channel: "general", Id: "sent", Number: 2, Kind: protocol.MessageKindChat, Actor: protocol.Actor{Kind: protocol.ActorKindUser}, SendKey: &keys[0], Text: "ok"}})
 					return bridge.CallReply{Payload: data}, nil
 				}
@@ -179,7 +179,7 @@ func TestChannelThreadPreviewAndPanelNotices(t *testing.T) {
 	}
 	open()
 	click("channel-panel-close")
-	if slices.Contains(tr.CallOps(), protocol.EndpointChannelThreadCreate.Op()) {
+	if slices.Contains(tr.CallOps(), protocol.OpChannelThreadCreate.Op()) {
 		t.Fatal("preview created a thread")
 	}
 	open()
@@ -187,7 +187,7 @@ func TestChannelThreadPreviewAndPanelNotices(t *testing.T) {
 	tt.Type("reply")
 	click("channel-thread-reply-send")
 	ops := strings.Join(tr.CallOps(), ",")
-	if strings.Count(ops, protocol.EndpointChannelThreadCreate.Op()) != 1 || strings.Count(ops, protocol.EndpointChannelMessageSend.Op()) != 1 {
+	if strings.Count(ops, protocol.OpChannelThreadCreate.Op()) != 1 || strings.Count(ops, protocol.OpChannelMessageSend.Op()) != 1 {
 		t.Fatal(ops)
 	}
 	click("channel-panel-close")
@@ -221,7 +221,7 @@ func TestChannelTasksOnlyRenderActiveServerRecords(t *testing.T) {
 	if _, ok := tt.Find("channel-crons-empty"); !ok || tt.HasText(locales.ChannelsDailyEngineeringDigest()) {
 		t.Fatal("fake schedule")
 	}
-	for _, op := range []protocol.EndpointId{protocol.EndpointCronUpdate, protocol.EndpointCronDelete} {
+	for _, op := range []protocol.EndpointId{protocol.OpCronUpdate.ID(), protocol.OpCronDelete.ID()} {
 		if slices.Contains(tr.CallOps(), op.Op()) {
 			t.Fatal(op)
 		}
@@ -242,5 +242,5 @@ func TestChannelTasksOnlyRenderActiveServerRecords(t *testing.T) {
 		t.Fatal("another channel's task leaked")
 	}
 	click("cron-toggle-server")
-	assertOpsContain(t, tr.CallOps(), protocol.EndpointCronUpdate)
+	assertOpsContain(t, tr.CallOps(), protocol.OpCronUpdate.ID())
 }

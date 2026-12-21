@@ -158,7 +158,7 @@ func TestBoardUX041KeyboardNavigationColumnsEnterAndPriority(t *testing.T) {
 	if pagesboard.FindIssueByID(eff, "iss-1").Priority != protocol.PriorityUrgent {
 		t.Fatalf("expected iss-1 optimistic priority=urgent")
 	}
-	assertOpsContain(t, stub.CallOps(), protocol.EndpointIssueUpdate)
+	assertOpsContain(t, stub.CallOps(), protocol.OpIssueUpdate.ID())
 
 	// Enter opens full Issue Detail Modal.
 	wb.Board.HandleBoardKeyInput(sh.App, "Enter")
@@ -189,7 +189,7 @@ func TestBoardUX052OptimisticDragAndConflictRollback(t *testing.T) {
 
 	// Conflict on next move rolls back card to original lane & pushes error toast.
 	stub.callFn = func(op string, _ json.RawMessage) (bridge.CallReply, error) {
-		if op == protocol.EndpointIssueStatusUpdate.Op() {
+		if op == protocol.OpIssueStatusUpdate.Op() {
 			return bridge.CallReply{}, errors.New("version conflict")
 		}
 		return bridge.CallReply{}, nil
@@ -251,7 +251,7 @@ func TestBoardUX064BoardUndoToastAndCmdZ(t *testing.T) {
 	if !sh.Toasts.TriggerAction(lastToast.ID) {
 		t.Fatalf("expected Undo toast action to trigger")
 	}
-	assertOpsContain(t, stub.CallOps(), protocol.EndpointIssueDelete, protocol.EndpointIssueCreate)
+	assertOpsContain(t, stub.CallOps(), protocol.OpIssueDelete.ID(), protocol.OpIssueCreate.ID())
 }
 
 // #079 Filtered 0-result centered empty state with active tags + one-click Clear Filters
@@ -286,7 +286,7 @@ func TestBoardUX079FilteredZeroResultsAndClearButton(t *testing.T) {
 func TestBoardUX091CreateInheritsRepoAndLaneStatus(t *testing.T) {
 	wb, sh, stub := newSeededWorkbench(t)
 	stub.callFn = func(op string, payload json.RawMessage) (bridge.CallReply, error) {
-		if op == protocol.EndpointIssueCreate.Op() {
+		if op == protocol.OpIssueCreate.Op() {
 			raw, _ := json.Marshal(map[string]any{"id": "iss-new-91", "status": "backlog"})
 			return bridge.CallReply{Payload: raw}, nil
 		}
@@ -304,9 +304,9 @@ func TestBoardUX091CreateInheritsRepoAndLaneStatus(t *testing.T) {
 	stub.mu.Lock()
 	for _, entry := range stub.log {
 		switch entry.Op {
-		case protocol.EndpointIssueCreate.Op():
+		case protocol.OpIssueCreate.Op():
 			_ = json.Unmarshal(entry.Payload, &createReq)
-		case protocol.EndpointIssueStatusUpdate.Op():
+		case protocol.OpIssueStatusUpdate.Op():
 			var mv protocol.IssueStatusUpdateInput
 			if json.Unmarshal(entry.Payload, &mv) == nil && mv.Id == "iss-new-91" {
 				movedTo = mv.Status
@@ -347,7 +347,7 @@ func TestBoardUX102StartIssueInProjects(t *testing.T) {
 		t.Fatalf("preview overwrote draft: %q", got)
 	}
 	for _, op := range stub.CallOps() {
-		if op == protocol.EndpointIssueStatusUpdate.Op() || op == protocol.EndpointSessionOpenWorkspace.Op() {
+		if op == protocol.OpIssueStatusUpdate.Op() || op == protocol.OpSessionOpenWorkspace.Op() {
 			t.Fatalf("preview unexpectedly called %s", op)
 		}
 	}
@@ -396,7 +396,7 @@ func TestInboxUX034_042_054_063_106(t *testing.T) {
 	if !wb.Inbox.IsItemRead("inb-1") {
 		t.Fatalf("expected inb-1 automatically marked read after inline reply")
 	}
-	assertOpsContain(t, stub.CallOps(), protocol.EndpointChannelMessageSend)
+	assertOpsContain(t, stub.CallOps(), protocol.OpChannelMessageSend.ID())
 
 	// #034 & #054: E archives focused item, advances focus smoothly to inb-2, and deducts sidebar badge count immediately.
 	wb.Inbox.SetFocusedID("inb-1")
@@ -503,9 +503,9 @@ func TestInboxInlineReplyIsolatedRetryAndRead(t *testing.T) {
 	var sends []protocol.SayRequest
 	stub.callFn = func(op string, raw json.RawMessage) (bridge.CallReply, error) {
 		switch op {
-		case protocol.EndpointAttachmentCreate.Op():
+		case protocol.OpAttachmentCreate.Op():
 			return bridge.CallReply{Payload: json.RawMessage(`{"id":"draft-file"}`)}, nil
-		case protocol.EndpointChannelMessageSend.Op():
+		case protocol.OpChannelMessageSend.Op():
 			var req protocol.SayRequest
 			if err := json.Unmarshal(raw, &req); err != nil {
 				return bridge.CallReply{}, err
@@ -517,7 +517,7 @@ func TestInboxInlineReplyIsolatedRetryAndRead(t *testing.T) {
 				}
 				return bridge.CallReply{}, errors.New("delivery timeout")
 			}
-		case protocol.EndpointIssueCommentCreate.Op():
+		case protocol.OpIssueCommentCreate.Op():
 			return bridge.CallReply{}, errors.New("closed issue")
 		}
 		return bridge.CallReply{}, nil

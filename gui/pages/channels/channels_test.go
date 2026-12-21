@@ -37,10 +37,10 @@ func (st *stubTransport) Call(_ context.Context, op string, payload json.RawMess
 		}
 		return reply, err
 	}
-	if op == protocol.EndpointChannelThreadCreate.Op() {
+	if op == protocol.OpChannelThreadCreate.Op() {
 		return bridge.CallReply{Seq: seq, Payload: json.RawMessage(`"thread-answered"`)}, nil
 	}
-	if op == protocol.EndpointConnectorOutboxClear.Op() {
+	if op == protocol.OpConnectorOutboxClear.Op() {
 		var input protocol.ConnectorOutboxClearInput
 		_ = json.Unmarshal(payload, &input)
 		resp, _ := json.Marshal(protocol.ConnectorOutboxClearResult{Id: input.Id})
@@ -267,7 +267,7 @@ func TestEmojiPickerPopoverUIAndRPC(t *testing.T) {
 		t.Fatalf("click emoji-pick-0: %v", err)
 	}
 	tester.Frame()
-	assertOpsContain(t, stub.CallOps(), protocol.EndpointChannelReactionSet)
+	assertOpsContain(t, stub.CallOps(), protocol.OpChannelReactionSet.ID())
 
 	pg.ChannelDraft.Set("Shipped ")
 	pg.OpenEmojiPicker(sh, "")
@@ -334,7 +334,7 @@ func TestQuickSwitcherFuzzyJumpRankingAndLayerStack(t *testing.T) {
 		t.Fatalf("click switcher-item-session-sess-1: %v", err)
 	}
 	tester.Frame()
-	if sh.Route != state.RouteSessions || sh.SubRoute != "/sess-1" || slices.Contains(stub.CallOps(), protocol.EndpointChannelDirectCreate.Op()) {
+	if sh.Route != state.RouteSessions || sh.SubRoute != "/sess-1" || slices.Contains(stub.CallOps(), protocol.OpChannelDirectCreate.Op()) {
 		t.Fatalf("expected existing run without DM creation, got %s %s %v", sh.Route, sh.SubRoute, stub.CallOps())
 	}
 }
@@ -357,7 +357,7 @@ func TestRightPanelsComposerAutocompleteAndShikiCard(t *testing.T) {
 		t.Fatalf("click channel-thread-reply-send: %v", err)
 	}
 	tester.Frame()
-	assertOpsContain(t, stub.CallOps(), protocol.EndpointChannelThreadCreate, protocol.EndpointChannelMessageSend)
+	assertOpsContain(t, stub.CallOps(), protocol.OpChannelThreadCreate.ID(), protocol.OpChannelMessageSend.ID())
 
 	pg.OpenChannelPanel(sh, ChannelPanelPins, nil)
 	tester.Frame()
@@ -365,7 +365,7 @@ func TestRightPanelsComposerAutocompleteAndShikiCard(t *testing.T) {
 		t.Fatalf("click channel-pins-refresh: %v", err)
 	}
 	tester.Frame()
-	assertOpsContain(t, stub.CallOps(), protocol.EndpointChannelPinList)
+	assertOpsContain(t, stub.CallOps(), protocol.OpChannelPinList.ID())
 
 	pg.OpenChannelPanel(sh, ChannelPanelSearch, nil)
 	tester.Frame()
@@ -376,7 +376,7 @@ func TestRightPanelsComposerAutocompleteAndShikiCard(t *testing.T) {
 		t.Fatalf("click channel-search-panel-submit: %v", err)
 	}
 	tester.Frame()
-	assertOpsContain(t, stub.CallOps(), protocol.EndpointChannelMessageSearch)
+	assertOpsContain(t, stub.CallOps(), protocol.OpChannelMessageSearch.ID())
 
 	pg.OpenChannelPanel(sh, ChannelPanelInfo, nil)
 	tester.Frame()
@@ -496,30 +496,30 @@ func TestInlineIssueChipCallbackAndAll24RPCsWired(t *testing.T) {
 	_ = pg.StopChannelSession(sh, "sess-1")
 
 	assertOpsContain(t, stub.CallOps(),
-		protocol.EndpointChannelCreate,
-		protocol.EndpointChannelUpdate,
-		protocol.EndpointChannelDelete,
-		protocol.EndpointChannelPreviewDelete,
-		protocol.EndpointChannelArchiveSet,
-		protocol.EndpointChannelDirectCreate,
-		protocol.EndpointChannelMarkRead,
-		protocol.EndpointChannelMarkUnread,
-		protocol.EndpointChannelNotifySet,
-		protocol.EndpointChannelMessageSend,
-		protocol.EndpointChannelMessageUpdate,
-		protocol.EndpointChannelMessageDelete,
-		protocol.EndpointChannelMessageSearch,
-		protocol.EndpointChannelPinList,
-		protocol.EndpointChannelPinSet,
-		protocol.EndpointChannelReactionSet,
-		protocol.EndpointChannelThreadCreate,
-		protocol.EndpointAttachmentCreate,
-		protocol.EndpointIssueCreate,
-		protocol.EndpointCronUpdate,
-		protocol.EndpointCronDelete,
-		protocol.EndpointMemoryCreate,
-		protocol.EndpointMediaSpeechCreate,
-		protocol.EndpointSessionStop,
+		protocol.OpChannelCreate.ID(),
+		protocol.OpChannelUpdate.ID(),
+		protocol.OpChannelDelete.ID(),
+		protocol.OpChannelPreviewDelete.ID(),
+		protocol.OpChannelArchiveSet.ID(),
+		protocol.OpChannelDirectCreate.ID(),
+		protocol.OpChannelMarkRead.ID(),
+		protocol.OpChannelMarkUnread.ID(),
+		protocol.OpChannelNotifySet.ID(),
+		protocol.OpChannelMessageSend.ID(),
+		protocol.OpChannelMessageUpdate.ID(),
+		protocol.OpChannelMessageDelete.ID(),
+		protocol.OpChannelMessageSearch.ID(),
+		protocol.OpChannelPinList.ID(),
+		protocol.OpChannelPinSet.ID(),
+		protocol.OpChannelReactionSet.ID(),
+		protocol.OpChannelThreadCreate.ID(),
+		protocol.OpAttachmentCreate.ID(),
+		protocol.OpIssueCreate.ID(),
+		protocol.OpCronUpdate.ID(),
+		protocol.OpCronDelete.ID(),
+		protocol.OpMemoryCreate.ID(),
+		protocol.OpMediaSpeechCreate.ID(),
+		protocol.OpSessionStop.ID(),
 	)
 }
 
@@ -569,9 +569,9 @@ func TestChannelsSidebarRecencyOrphanFilterAndMembers(t *testing.T) {
 		t.Fatalf("RemoveChannelMember: %v", err)
 	}
 	assertOpsContain(t, stub.CallOps(),
-		protocol.EndpointChannelCreate,
-		protocol.EndpointChannelMemberAdd,
-		protocol.EndpointChannelMemberRemove,
+		protocol.OpChannelCreate.ID(),
+		protocol.OpChannelMemberAdd.ID(),
+		protocol.OpChannelMemberRemove.ID(),
 	)
 
 	orchID := "orchestrator"

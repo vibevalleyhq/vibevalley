@@ -62,7 +62,7 @@ func TestChatAnswerSelectionToComposer(t *testing.T) {
 	}
 	transport.mu.Lock()
 	defer transport.mu.Unlock()
-	if slices.Contains(transport.ops, protocol.EndpointSessionSend.Op()) {
+	if slices.Contains(transport.ops, protocol.OpSessionSend.Op()) {
 		t.Fatal("sent a prompt during preview")
 	}
 }

@@ -66,7 +66,7 @@ func (tr *mcpSettingsTestTransport) Call(_ context.Context, op string, payload j
 	}
 
 	switch op {
-	case protocol.EndpointRuntimeMcpList.Op():
+	case protocol.OpRuntimeMcpList.Op():
 		var in protocol.McpListInput
 		_ = json.Unmarshal(payload, &in)
 		repo := tr.repoDir
@@ -83,7 +83,7 @@ func (tr *mcpSettingsTestTransport) Call(_ context.Context, op string, payload j
 			RepoPath:   &repo,
 			Hosts:      hosts,
 		})
-	case protocol.EndpointRuntimeMcpInstall.Op():
+	case protocol.OpRuntimeMcpInstall.Op():
 		var in protocol.McpInstallInput
 		_ = json.Unmarshal(payload, &in)
 		repo := tr.repoDir
@@ -92,7 +92,7 @@ func (tr *mcpSettingsTestTransport) Call(_ context.Context, op string, payload j
 		}
 		tr.installed[in.Host] = true
 		return encode(hostInfo(in.Host, repo))
-	case protocol.EndpointRuntimeMcpUninstall.Op():
+	case protocol.OpRuntimeMcpUninstall.Op():
 		var in protocol.McpUninstallInput
 		_ = json.Unmarshal(payload, &in)
 		repo := tr.repoDir
@@ -101,7 +101,7 @@ func (tr *mcpSettingsTestTransport) Call(_ context.Context, op string, payload j
 		}
 		tr.installed[in.Host] = false
 		return encode(hostInfo(in.Host, repo))
-	case protocol.EndpointRuntimeMcpServerList.Op():
+	case protocol.OpRuntimeMcpServerList.Op():
 		var in protocol.McpServerListInput
 		_ = json.Unmarshal(payload, &in)
 		cfg := filepath.Join(tr.repoDir, "."+string(in.Host), "mcp.json")
@@ -110,7 +110,7 @@ func (tr *mcpSettingsTestTransport) Call(_ context.Context, op string, payload j
 			ConfigPath: &cfg,
 			Servers:    append([]protocol.McpServerEntry(nil), tr.servers[in.Host]...),
 		})
-	case protocol.EndpointRuntimeMcpServerSave.Op():
+	case protocol.OpRuntimeMcpServerSave.Op():
 		var in protocol.McpServerSaveInput
 		_ = json.Unmarshal(payload, &in)
 		cfg := filepath.Join(tr.repoDir, "."+string(in.Host), "mcp.json")
@@ -135,7 +135,7 @@ func (tr *mcpSettingsTestTransport) Call(_ context.Context, op string, payload j
 		updated = append(updated, entry)
 		tr.servers[in.Host] = updated
 		return encode(protocol.McpServerListResult{Host: in.Host, ConfigPath: &cfg, Servers: updated})
-	case protocol.EndpointRuntimeMcpServerToggle.Op():
+	case protocol.OpRuntimeMcpServerToggle.Op():
 		var in protocol.McpServerToggleInput
 		_ = json.Unmarshal(payload, &in)
 		cfg := filepath.Join(tr.repoDir, "."+string(in.Host), "mcp.json")
@@ -145,7 +145,7 @@ func (tr *mcpSettingsTestTransport) Call(_ context.Context, op string, payload j
 			}
 		}
 		return encode(protocol.McpServerListResult{Host: in.Host, ConfigPath: &cfg, Servers: tr.servers[in.Host]})
-	case protocol.EndpointRuntimeMcpServerRemove.Op():
+	case protocol.OpRuntimeMcpServerRemove.Op():
 		var in protocol.McpServerRemoveInput
 		_ = json.Unmarshal(payload, &in)
 		cfg := filepath.Join(tr.repoDir, "."+string(in.Host), "mcp.json")

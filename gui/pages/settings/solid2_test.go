@@ -14,11 +14,11 @@ func TestSettingsStampsDriveSelectiveReloadWithoutMutexes(t *testing.T) {
 	tt := myui.NewTester(sh.View, 1280, 900)
 	defer tt.Close()
 	waitForSettingsAsync(t, tt, func() bool {
-		return countOp(tr.ops(), protocol.EndpointSettingGet.Op()) > 0 && pg.extra.profileDisplayName.Peek() == "Alice"
+		return countOp(tr.ops(), protocol.OpSettingGet.Op()) > 0 && pg.extra.profileDisplayName.Peek() == "Alice"
 	})
 
-	initialSettingGets := countOp(tr.ops(), protocol.EndpointSettingGet.Op())
-	initialProviderGets := countOp(tr.ops(), protocol.EndpointProviderGet.Op())
+	initialSettingGets := countOp(tr.ops(), protocol.OpSettingGet.Op())
+	initialProviderGets := countOp(tr.ops(), protocol.OpProviderGet.Op())
 	if initialSettingGets == 0 {
 		t.Fatalf("expected initial setting.get on general tab, got %v", tr.ops())
 	}
@@ -35,14 +35,14 @@ func TestSettingsStampsDriveSelectiveReloadWithoutMutexes(t *testing.T) {
 	sh.Bridge.ApplyBundle(protocol.SliceMaskOps, bundle)
 	sh.BumpSlice(protocol.SliceMaskOps)
 	waitForSettingsAsync(t, tt, func() bool {
-		return countOp(tr.ops(), protocol.EndpointSettingGet.Op()) == initialSettingGets+1 &&
+		return countOp(tr.ops(), protocol.OpSettingGet.Op()) == initialSettingGets+1 &&
 			pg.extra.profileDisplayName.Peek() == "ExternalAlice"
 	})
 
-	if got := countOp(tr.ops(), protocol.EndpointSettingGet.Op()); got != initialSettingGets+1 {
+	if got := countOp(tr.ops(), protocol.OpSettingGet.Op()); got != initialSettingGets+1 {
 		t.Fatalf("expected Settings stamp bump to trigger setting.get (%d -> %d)", initialSettingGets, got)
 	}
-	if got := countOp(tr.ops(), protocol.EndpointProviderGet.Op()); got != initialProviderGets {
+	if got := countOp(tr.ops(), protocol.OpProviderGet.Op()); got != initialProviderGets {
 		t.Fatalf("unrelated Settings stamp should not trigger provider.get (%d -> %d)", initialProviderGets, got)
 	}
 	if got := pg.extra.profileDisplayName.Peek(); got != "ExternalAlice" {
@@ -65,7 +65,7 @@ func TestSettingsStampsDriveSelectiveReloadWithoutMutexes(t *testing.T) {
 	sh.Bridge.ApplyBundle(protocol.SliceMaskOps, bundle)
 	sh.BumpSlice(protocol.SliceMaskOps)
 	waitForSettingsAsync(t, tt, func() bool {
-		return countOp(tr.ops(), protocol.EndpointSettingGet.Op()) == initialSettingGets+2 &&
+		return countOp(tr.ops(), protocol.OpSettingGet.Op()) == initialSettingGets+2 &&
 			pg.extra.settingsStatus != nil &&
 			pg.extra.settingsStatus.Profile != nil &&
 			pg.extra.settingsStatus.Profile.DisplayName != nil &&
@@ -90,7 +90,7 @@ func TestSettingsStampsDriveSelectiveReloadWithoutMutexes(t *testing.T) {
 	sh.Bridge.ApplyBundle(protocol.SliceMaskOps, bundle)
 	sh.BumpSlice(protocol.SliceMaskOps)
 	tt.Frame()
-	if !slices.Contains(tr.ops(), protocol.EndpointProviderGet.Op()) {
+	if !slices.Contains(tr.ops(), protocol.OpProviderGet.Op()) {
 		t.Fatalf("expected Providers stamp bump to trigger provider.get, got %v", tr.ops())
 	}
 

@@ -68,9 +68,9 @@ func TestSettingsFirstProviderFlow(t *testing.T) {
 	attempts, updates := 0, 0
 	stub.callFn = func(op string, raw json.RawMessage) (bridge.CallReply, error) {
 		switch op {
-		case protocol.EndpointProviderGet.Op():
+		case protocol.OpProviderGet.Op():
 			return setupReply(t, ps)
-		case protocol.EndpointProviderUpdate.Op():
+		case protocol.OpProviderUpdate.Op():
 			var u protocol.ProviderUpdate
 			if err := json.Unmarshal(raw, &u); err != nil {
 				t.Fatal(err)
@@ -92,7 +92,7 @@ func TestSettingsFirstProviderFlow(t *testing.T) {
 			ps.Orchestrator = u.Orchestrator
 			ps.ScenePolicies = u.ScenePolicies
 			return setupReply(t, ps)
-		case protocol.EndpointProviderVerify.Op():
+		case protocol.OpProviderVerify.Op():
 			var req protocol.ProviderVerifyRequest
 			if err := json.Unmarshal(raw, &req); err != nil || req.Provider != "deepseek" || req.Revision != ps.Revision {
 				t.Fatal("wrong verification target or revision")
@@ -166,7 +166,7 @@ func TestSettingsSingleProviderSkipsChoice(t *testing.T) {
 	defer wb.Close()
 	defer sh.Close()
 	stub.callFn = func(op string, _ json.RawMessage) (bridge.CallReply, error) {
-		if op == protocol.EndpointProviderGet.Op() {
+		if op == protocol.OpProviderGet.Op() {
 			return setupReply(t, protocol.ProviderStatus{Revision: 1, Providers: []protocol.Provider{{Id: "deepseek", Name: "DeepSeek", Kind: protocol.ProviderKindDeepSeek}}})
 		}
 		return bridge.CallReply{}, nil
@@ -244,7 +244,7 @@ func seedSetupRuntimes(t *testing.T, wb *Workbench, stub *stubInProc) {
 		wb.Runtimes.SeedRuntimes(rts, rts[0].Id)
 	}
 	stub.callFn = func(op string, raw json.RawMessage) (bridge.CallReply, error) {
-		if op == protocol.EndpointRuntimeSettingUpdate.Op() {
+		if op == protocol.OpRuntimeSettingUpdate.Op() {
 			return setupRuntimeReply(t, rts, raw)
 		}
 		return bridge.CallReply{}, nil
@@ -261,12 +261,12 @@ func TestRuntimeSetupActions(t *testing.T) {
 	reject := false
 	stub.callFn = func(op string, raw json.RawMessage) (bridge.CallReply, error) {
 		switch op {
-		case protocol.EndpointRuntimeSettingUpdate.Op():
+		case protocol.OpRuntimeSettingUpdate.Op():
 			if reject {
 				return bridge.CallReply{}, errors.New("write failed")
 			}
 			return setupRuntimeReply(t, rts, raw)
-		case protocol.EndpointSessionOpenWorkspace.Op():
+		case protocol.OpSessionOpenWorkspace.Op():
 			if err := json.Unmarshal(raw, &opened); err != nil {
 				t.Fatal(err)
 			}
@@ -329,15 +329,15 @@ func TestTeammateSetupActions(t *testing.T) {
 	var created protocol.Agent
 	stub.callFn = func(op string, raw json.RawMessage) (bridge.CallReply, error) {
 		switch op {
-		case protocol.EndpointRuntimeList.Op():
+		case protocol.OpRuntimeList.Op():
 			return setupReply(t, testSetupRuntimes())
-		case protocol.EndpointAgentCreate.Op():
+		case protocol.OpAgentCreate.Op():
 			if err := json.Unmarshal(raw, &created); err != nil {
 				t.Fatal(err)
 			}
 			created.Id = "created-agent"
 			return setupReply(t, created)
-		case protocol.EndpointAgentTemplateInstall.Op():
+		case protocol.OpAgentTemplateInstall.Op():
 			return setupReply(t, protocol.Agent{Id: "installed-architect", PersonaMode: protocol.PersonaModeAppend, Look: protocol.Look{Build: protocol.BuildBiped, Head: protocol.HeadRounded}, Name: "系统架构师", Role: protocol.AgentRoleWorker, Runtime: "claude", Enabled: true})
 		}
 		return bridge.CallReply{}, nil
@@ -366,7 +366,7 @@ func TestTeammateSetupActions(t *testing.T) {
 		t.Fatal("missing target or deletion scope")
 	}
 	tc.click("agent-delete-cancel")
-	if wb.Agents.SelectedAgentID() != "worker-claude" || !reflect.DeepEqual(all, wb.Agents.Agents()) || slices.Contains(stub.CallOps(), protocol.EndpointAgentDelete.Op()) {
+	if wb.Agents.SelectedAgentID() != "worker-claude" || !reflect.DeepEqual(all, wb.Agents.Agents()) || slices.Contains(stub.CallOps(), protocol.OpAgentDelete.Op()) {
 		t.Fatal("cancel changed roster")
 	}
 	tc.click(locales.AgentsCloseDetail())
@@ -378,7 +378,7 @@ func TestTeammateSetupActions(t *testing.T) {
 	tc.expect("agent-create-required", true)
 	_ = tc.Click(locales.AgentsCreateTeammate())
 	tc.settle()
-	if slices.Contains(stub.CallOps(), protocol.EndpointAgentCreate.Op()) {
+	if slices.Contains(stub.CallOps(), protocol.OpAgentCreate.Op()) {
 		t.Fatal("submitted whitespace name")
 	}
 	tc.click("agent-create-name")
@@ -404,7 +404,7 @@ func TestProfileBlurFailureRetry(t *testing.T) {
 	defer sh.Close()
 	calls := 0
 	stub.callFn = func(op string, raw json.RawMessage) (bridge.CallReply, error) {
-		if op == protocol.EndpointSettingUpdate.Op() {
+		if op == protocol.OpSettingUpdate.Op() {
 			var u protocol.SettingsUpdate
 			if err := json.Unmarshal(raw, &u); err != nil {
 				t.Fatal(err)

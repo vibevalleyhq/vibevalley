@@ -125,11 +125,11 @@ func (m *settingsMockTransport) Call(_ context.Context, op string, payload json.
 	}
 
 	switch op {
-	case protocol.EndpointSettingGet.Op():
+	case protocol.OpSettingGet.Op():
 		return encode(m.settings), nil
-	case protocol.EndpointSettingValidate.Op():
+	case protocol.OpSettingValidate.Op():
 		return encode(protocol.Validation{}), nil
-	case protocol.EndpointSettingUpdate.Op():
+	case protocol.OpSettingUpdate.Op():
 		var upd protocol.SettingsUpdate
 		if json.Unmarshal(payload, &upd) == nil {
 			if upd.Locale != nil {
@@ -159,9 +159,9 @@ func (m *settingsMockTransport) Call(_ context.Context, op string, payload json.
 			}
 		}
 		return encode(m.settings), nil
-	case protocol.EndpointProviderGet.Op():
+	case protocol.OpProviderGet.Op():
 		return encode(m.provider), nil
-	case protocol.EndpointProviderUpdate.Op():
+	case protocol.OpProviderUpdate.Op():
 		var upd protocol.ProviderUpdate
 		if json.Unmarshal(payload, &upd) == nil {
 			m.provider.Revision++
@@ -169,7 +169,7 @@ func (m *settingsMockTransport) Call(_ context.Context, op string, payload json.
 			m.provider.ScenePolicies = upd.ScenePolicies
 		}
 		return encode(m.provider), nil
-	case protocol.EndpointProviderVerify.Op():
+	case protocol.OpProviderVerify.Op():
 		var req protocol.ProviderVerifyRequest
 		if json.Unmarshal(payload, &req) == nil {
 			m.provider.Revision++
@@ -182,7 +182,7 @@ func (m *settingsMockTransport) Call(_ context.Context, op string, payload json.
 			}
 		}
 		return encode(m.provider), nil
-	case protocol.EndpointProviderVoiceList.Op():
+	case protocol.OpProviderVoiceList.Op():
 		return encode(protocol.ProviderVoiceListing{
 			Provider: "moss",
 			Revision: m.provider.Revision,
@@ -191,15 +191,15 @@ func (m *settingsMockTransport) Call(_ context.Context, op string, payload json.
 				{Id: "v2", Name: "MOSS Crisp"},
 			},
 		}), nil
-	case protocol.EndpointVoiceMossVerify.Op():
+	case protocol.OpVoiceMossVerify.Op():
 		return encode(protocol.Validation{}), nil
-	case protocol.EndpointGithubGet.Op(), protocol.EndpointGithubRefresh.Op():
+	case protocol.OpGithubGet.Op(), protocol.OpGithubRefresh.Op():
 		return encode(m.github), nil
-	case protocol.EndpointAgentList.Op():
+	case protocol.OpAgentList.Op():
 		return encode(m.agents), nil
-	case protocol.EndpointSkillList.Op():
+	case protocol.OpSkillList.Op():
 		return encode(m.skills), nil
-	case protocol.EndpointSkillCreate.Op():
+	case protocol.OpSkillCreate.Op():
 		var sk protocol.Skill
 		_ = json.Unmarshal(payload, &sk)
 		if sk.Id == "" {
@@ -207,7 +207,7 @@ func (m *settingsMockTransport) Call(_ context.Context, op string, payload json.
 		}
 		m.skills = append(m.skills, sk)
 		return encode(sk), nil
-	case protocol.EndpointSkillUpdate.Op():
+	case protocol.OpSkillUpdate.Op():
 		var sk protocol.Skill
 		_ = json.Unmarshal(payload, &sk)
 		for i := range m.skills {
@@ -216,7 +216,7 @@ func (m *settingsMockTransport) Call(_ context.Context, op string, payload json.
 			}
 		}
 		return encode(sk), nil
-	case protocol.EndpointSkillDelete.Op():
+	case protocol.OpSkillDelete.Op():
 		var req protocol.SkillDeleteInput
 		_ = json.Unmarshal(payload, &req)
 		next := make([]protocol.Skill, 0, len(m.skills))
@@ -227,7 +227,7 @@ func (m *settingsMockTransport) Call(_ context.Context, op string, payload json.
 		}
 		m.skills = next
 		return bridge.CallReply{Seq: seq}, nil
-	case protocol.EndpointAttachmentCreate.Op():
+	case protocol.OpAttachmentCreate.Op():
 		return encode(protocol.Attachment{Id: "att-avatar-1", Name: "avatar.png", Type: "image/png", Size: 4}), nil
 	default:
 		return bridge.CallReply{Seq: seq}, nil
@@ -430,7 +430,7 @@ func TestSettingsMigrationAutoSaveAndProviderAccordionLogos(t *testing.T) {
 	if pg.Tab != "providers" {
 		t.Fatalf("expected non-blocking switch to providers, got %q", pg.Tab)
 	}
-	if !slices.Contains(tr.ops(), protocol.EndpointSettingUpdate.Op()) {
+	if !slices.Contains(tr.ops(), protocol.OpSettingUpdate.Op()) {
 		t.Fatalf("expected silent auto-save setting.update on tab switch, got %v", tr.ops())
 	}
 
@@ -575,7 +575,7 @@ func TestSettingsMigrationRPCRoundTrips(t *testing.T) {
 		t.Fatalf("click providers-save: %v", err)
 	}
 	tt.Frame()
-	if raw, ok := tr.lastPayload(protocol.EndpointProviderUpdate.Op()); !ok {
+	if raw, ok := tr.lastPayload(protocol.OpProviderUpdate.Op()); !ok {
 		t.Fatalf("expected provider.update call")
 	} else {
 		var upd protocol.ProviderUpdate
@@ -677,21 +677,21 @@ func TestSettingsMigrationRPCRoundTrips(t *testing.T) {
 
 	ops := tr.ops()
 	for _, want := range []protocol.EndpointId{
-		protocol.EndpointAgentList,
-		protocol.EndpointSettingGet,
-		protocol.EndpointSettingValidate,
-		protocol.EndpointSettingUpdate,
-		protocol.EndpointAttachmentCreate,
-		protocol.EndpointProviderGet,
-		protocol.EndpointProviderVerify,
-		protocol.EndpointProviderUpdate,
-		protocol.EndpointProviderVoiceList,
-		protocol.EndpointVoiceMossVerify,
-		protocol.EndpointGithubGet,
-		protocol.EndpointSkillList,
-		protocol.EndpointSkillCreate,
-		protocol.EndpointSkillUpdate,
-		protocol.EndpointSkillDelete,
+		protocol.OpAgentList.ID(),
+		protocol.OpSettingGet.ID(),
+		protocol.OpSettingValidate.ID(),
+		protocol.OpSettingUpdate.ID(),
+		protocol.OpAttachmentCreate.ID(),
+		protocol.OpProviderGet.ID(),
+		protocol.OpProviderVerify.ID(),
+		protocol.OpProviderUpdate.ID(),
+		protocol.OpProviderVoiceList.ID(),
+		protocol.OpVoiceMossVerify.ID(),
+		protocol.OpGithubGet.ID(),
+		protocol.OpSkillList.ID(),
+		protocol.OpSkillCreate.ID(),
+		protocol.OpSkillUpdate.ID(),
+		protocol.OpSkillDelete.ID(),
 	} {
 		if !slices.Contains(ops, want.Op()) {
 			t.Fatalf("expected RPC op %q in %v", want.Op(), ops)

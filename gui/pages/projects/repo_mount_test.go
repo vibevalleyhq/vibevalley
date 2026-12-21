@@ -40,7 +40,7 @@ func TestMountExistingRepoPreservesSessions(t *testing.T) {
 			t.Fatalf("draft %q, want %q", got, want)
 		}
 	}
-	if slices.Contains(stub.ops, protocol.EndpointRepoMount.Op()) || slices.Contains(stub.ops, protocol.EndpointRepoValidate.Op()) {
+	if slices.Contains(stub.ops, protocol.OpRepoMount.Op()) || slices.Contains(stub.ops, protocol.OpRepoValidate.Op()) {
 		t.Fatalf("unexpected repository RPCs: %v", stub.ops)
 	}
 }
@@ -69,7 +69,7 @@ func TestMountRepoNameConflictAndLogicalProject(t *testing.T) {
 	project := BuildLogicalProjectEntry(protocol.Project{Id: "p2", Name: "Launch", Repositories: []string{"website"}}, nil)
 	pg.Repos = []*RepoEntry{project}
 	pg.mountRepoPath(sh, dir)
-	if len(pg.Repos) != 1 || project.Path != dir || pg.ActiveRepoID != project.ID || pg.MountError != "" || !slices.Contains(stub.ops, protocol.EndpointRepoMount.Op()) {
+	if len(pg.Repos) != 1 || project.Path != dir || pg.ActiveRepoID != project.ID || pg.MountError != "" || !slices.Contains(stub.ops, protocol.OpRepoMount.Op()) {
 		t.Fatal("a pathless logical project must accept its missing repository")
 	}
 }

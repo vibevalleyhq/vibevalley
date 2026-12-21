@@ -147,7 +147,7 @@ func TestNotesAll18ServerRPCsWired(t *testing.T) {
 		t.Fatal(err)
 	}
 	st.AssetPathInput.Set(imagePath)
-	beforeImport := tr.opCount(protocol.EndpointNoteDocApplyOps.Op())
+	beforeImport := tr.opCount(protocol.OpNoteDocApplyOps.Op())
 	if err := tester.Click("notes-asset-import-submit"); err != nil {
 		t.Fatalf("click notes-asset-import-submit: %v", err)
 	}
@@ -155,7 +155,7 @@ func TestNotesAll18ServerRPCsWired(t *testing.T) {
 	if _, open := tester.Find("notes-asset-panel"); open || st.AssetPathInput.Peek() != "" {
 		t.Fatal("import retained the file draft")
 	}
-	if tr.opCount(protocol.EndpointNoteDocApplyOps.Op()) != beforeImport+1 {
+	if tr.opCount(protocol.OpNoteDocApplyOps.Op()) != beforeImport+1 {
 		t.Fatal("import must also persist a single document block")
 	}
 	// 13, 14, 15, 16. note.file.list + note.file.get + note.file.write + note.file.delete
@@ -205,24 +205,24 @@ func TestNotesAll18ServerRPCsWired(t *testing.T) {
 
 	// 18. Verify ALL 18/18 required server RPCs were invoked with real protocol ops!
 	required18 := []string{
-		protocol.EndpointNoteCreate.Op(),
-		protocol.EndpointNoteGet.Op(),
-		protocol.EndpointNoteContentGet.Op(),
-		protocol.EndpointNoteDocApplyOps.Op(),
-		protocol.EndpointNoteCoverSet.Op(),
-		protocol.EndpointNoteHistoryList.Op(),
-		protocol.EndpointNoteHistoryPreview.Op(),
-		protocol.EndpointNoteExportHtml.Op(),
-		protocol.EndpointNotePresenceUpdate.Op(),
-		protocol.EndpointNoteCanvasApplyTemplate.Op(),
-		protocol.EndpointNoteEmbedUnfurl.Op(),
-		protocol.EndpointNoteAssetImport.Op(),
-		protocol.EndpointAttachmentCreate.Op(),
+		protocol.OpNoteCreate.Op(),
+		protocol.OpNoteGet.Op(),
+		protocol.OpNoteContentGet.Op(),
+		protocol.OpNoteDocApplyOps.Op(),
+		protocol.OpNoteCoverSet.Op(),
+		protocol.OpNoteHistoryList.Op(),
+		protocol.OpNoteHistoryPreview.Op(),
+		protocol.OpNoteExportHtml.Op(),
+		protocol.OpNotePresenceUpdate.Op(),
+		protocol.OpNoteCanvasApplyTemplate.Op(),
+		protocol.OpNoteEmbedUnfurl.Op(),
+		protocol.OpNoteAssetImport.Op(),
+		protocol.OpAttachmentCreate.Op(),
 		protocol.NativeEndpointAttachmentFile.Op(),
-		protocol.EndpointNoteFileList.Op(),
-		protocol.EndpointNoteFileGet.Op(),
-		protocol.EndpointNoteFileWrite.Op(),
-		protocol.EndpointNoteFileDelete.Op(),
+		protocol.OpNoteFileList.Op(),
+		protocol.OpNoteFileGet.Op(),
+		protocol.OpNoteFileWrite.Op(),
+		protocol.OpNoteFileDelete.Op(),
 	}
 	for _, op := range required18 {
 		if !tr.hasOp(op) {
@@ -300,18 +300,18 @@ func TestNotesBaseInteractiveCellEditAddRowAddCol(t *testing.T) {
 	}
 	tester.Frame()
 	st.BaseEditDraft.Set("saved on blur")
-	writes := tr.opCount(protocol.EndpointNoteFileWrite.Op())
+	writes := tr.opCount(protocol.OpNoteFileWrite.Op())
 	if err := tester.Click("base-cell-r1-title"); err != nil {
 		t.Fatal(err)
 	}
 	tester.Frame()
-	if tr.opCount(protocol.EndpointNoteFileWrite.Op()) != writes+1 || st.BaseEditRowID != "r1" {
+	if tr.opCount(protocol.OpNoteFileWrite.Op()) != writes+1 || st.BaseEditRowID != "r1" {
 		t.Fatal("cell switch did not save once and transfer focus")
 	}
 	st.BaseEditDraft.Set("discard this")
 	tester.Key(0, myui.KeyEscape)
 	tester.Frame()
-	if tr.opCount(protocol.EndpointNoteFileWrite.Op()) != writes+1 || st.BaseEditRowID != "" {
+	if tr.opCount(protocol.OpNoteFileWrite.Op()) != writes+1 || st.BaseEditRowID != "" {
 		t.Fatal("Escape did not discard the draft")
 	}
 
@@ -330,8 +330,8 @@ func TestNotesBaseInteractiveCellEditAddRowAddCol(t *testing.T) {
 	if gotTitle != "网关 OAuth2 令牌轮换（已验收）" {
 		t.Fatalf("expected updated title, got %q", gotTitle)
 	}
-	if tr.opCount(protocol.EndpointNoteFileWrite.Op()) < 4 {
-		t.Fatalf("expected >=4 note.file.write calls from base mutations, got %d", tr.opCount(protocol.EndpointNoteFileWrite.Op()))
+	if tr.opCount(protocol.OpNoteFileWrite.Op()) < 4 {
+		t.Fatalf("expected >=4 note.file.write calls from base mutations, got %d", tr.opCount(protocol.OpNoteFileWrite.Op()))
 	}
 }
 
@@ -434,7 +434,7 @@ func TestNotesWhiteboardInteractiveShapesConnectMoveTemplatesUndoRedo(t *testing
 		t.Fatalf("click wb-template-retro: %v", err)
 	}
 	tester.Frame()
-	if !tr.hasOp(protocol.EndpointNoteCanvasApplyTemplate.Op()) {
+	if !tr.hasOp(protocol.OpNoteCanvasApplyTemplate.Op()) {
 		t.Fatalf("expected note.canvas.applyTemplate RPC to be called")
 	}
 }

@@ -228,12 +228,12 @@ func TestNotesUX060OptimisticTreeRenameMoveAndRollback(t *testing.T) {
 	if !st.optimisticRenameNoteRPC(sh, "note-oauth", "OAuth2 安全轮换规范 v2") {
 		t.Fatalf("expected optimistic rename to succeed")
 	}
-	if !tr.hasOp(protocol.EndpointNoteUpdate.Op()) {
+	if !tr.hasOp(protocol.OpNoteUpdate.Op()) {
 		t.Fatalf("expected note.update RPC call")
 	}
 
 	// 2. Rename RPC failure rolls back title & restores focus to rename input.
-	tr.failOps[protocol.EndpointNoteUpdate.Op()] = errors.New("permission denied")
+	tr.failOps[protocol.OpNoteUpdate.Op()] = errors.New("permission denied")
 	if st.optimisticRenameNoteRPC(sh, "note-oauth", "Will Rollback") {
 		t.Fatalf("expected failed rename RPC to return false")
 	}
@@ -256,10 +256,10 @@ func TestNotesUX060OptimisticTreeRenameMoveAndRollback(t *testing.T) {
 	if !st.optimisticMoveNoteRPC(sh, "note-oauth", "") {
 		t.Fatalf("expected move to root to succeed")
 	}
-	if !tr.hasOp(protocol.EndpointNoteTreeMove.Op()) {
+	if !tr.hasOp(protocol.OpNoteTreeMove.Op()) {
 		t.Fatalf("expected note.tree.move RPC call")
 	}
-	tr.failOps[protocol.EndpointNoteTreeMove.Op()] = errors.New("conflict")
+	tr.failOps[protocol.OpNoteTreeMove.Op()] = errors.New("conflict")
 	if st.optimisticMoveNoteRPC(sh, "note-oauth", "note-arch") {
 		t.Fatalf("expected failed move RPC to return false")
 	}
@@ -291,7 +291,7 @@ func TestNotesUX070SoftDeleteUndoToastForNotesAndFiles(t *testing.T) {
 	if len(st.Entries) != origCount-1 {
 		t.Fatalf("expected immediate optimistic removal from Entries, got %d vs %d", len(st.Entries), origCount-1)
 	}
-	if tr.hasOp(protocol.EndpointNoteDelete.Op()) {
+	if tr.hasOp(protocol.OpNoteDelete.Op()) {
 		t.Fatalf("expected note.delete NOT called while inside 8s undo window")
 	}
 
@@ -310,7 +310,7 @@ func TestNotesUX070SoftDeleteUndoToastForNotesAndFiles(t *testing.T) {
 	// Non-undone soft delete commits note.delete when TTL expires.
 	trashID2 := st.softDeleteNoteRPC(sh, target)
 	st.commitSoftDeletedNote(sh, trashID2)
-	if !tr.hasOp(protocol.EndpointNoteDelete.Op()) {
+	if !tr.hasOp(protocol.OpNoteDelete.Op()) {
 		t.Fatalf("expected note.delete RPC called after commitSoftDeletedNote")
 	}
 

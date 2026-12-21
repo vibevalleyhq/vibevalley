@@ -192,7 +192,7 @@ func TestSetupUXSettingsSearchAndMcpUndoAndUpdatesEnv(t *testing.T) {
 		ops = append(ops, c.Op)
 	}
 	tr.mu.Unlock()
-	if !slices.Contains(ops, protocol.EndpointRuntimeMcpServerSave.Op()) {
+	if !slices.Contains(ops, protocol.OpRuntimeMcpServerSave.Op()) {
 		t.Fatalf("expected runtime.mcpServer.save on MCP undo, got %v", ops)
 	}
 }

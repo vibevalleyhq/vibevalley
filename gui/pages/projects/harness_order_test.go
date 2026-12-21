@@ -93,7 +93,7 @@ func TestSelectChatAgentClearsCrossRuntimeModelAndSwitchesSessionInPlace(t *test
 
 	var recordedConfigs []protocol.SessionSetConfigInput
 	stub.callFn = func(op string, raw json.RawMessage) (bridge.CallReply, error) {
-		if op == protocol.EndpointSessionSetConfig.Op() {
+		if op == protocol.OpSessionSetConfig.Op() {
 			var in protocol.SessionSetConfigInput
 			if err := json.Unmarshal(raw, &in); err != nil {
 				t.Fatalf("unmarshal SessionSetConfigInput: %v", err)
@@ -139,7 +139,7 @@ func TestSelectChatAgentClearsCrossRuntimeModelAndSwitchesSessionInPlace(t *test
 	// 3. If session.setConfig fails on the server, optimistic runtime/model/tab mutations must roll back.
 	st.TurnFacts[SessionKey("sess-agy-history")] = SessionTurnFacts{}
 	stub.callFn = func(op string, _ json.RawMessage) (bridge.CallReply, error) {
-		if op == protocol.EndpointSessionSetConfig.Op() {
+		if op == protocol.OpSessionSetConfig.Op() {
 			return bridge.CallReply{}, errors.New("runtime refused")
 		}
 		return bridge.CallReply{}, nil

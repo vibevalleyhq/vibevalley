@@ -38,12 +38,12 @@ func TestBoardAllRPCsWired(t *testing.T) {
 	tester.Frame()
 
 	assertOpsContain(t, stub.CallOps(),
-		protocol.EndpointIssueStatusUpdate,
-		protocol.EndpointIssueCreate,
-		protocol.EndpointIssueUpdate,
-		protocol.EndpointIssueCommentCreate,
-		protocol.EndpointAttachmentCreate,
-		protocol.EndpointIssueDelete,
+		protocol.OpIssueStatusUpdate.ID(),
+		protocol.OpIssueCreate.ID(),
+		protocol.OpIssueUpdate.ID(),
+		protocol.OpIssueCommentCreate.ID(),
+		protocol.OpAttachmentCreate.ID(),
+		protocol.OpIssueDelete.ID(),
 	)
 }
 
@@ -61,7 +61,7 @@ func TestFarmAllRPCsWired(t *testing.T) {
 	tester.Frame()
 
 	for _, op := range stub.CallOps() {
-		if op != protocol.EndpointGameShopList.Op() {
+		if op != protocol.OpGameShopList.Op() {
 			t.Fatalf("shop also triggered %s", op)
 		}
 	}
@@ -75,10 +75,10 @@ func TestFarmAllRPCsWired(t *testing.T) {
 	tester.Frame()
 
 	assertOpsContain(t, stub.CallOps(),
-		protocol.EndpointGameShopList,
-		protocol.EndpointGameShopBuy,
-		protocol.EndpointChannelMessageSend,
-		protocol.EndpointRepoTemplateList,
+		protocol.OpGameShopList.ID(),
+		protocol.OpGameShopBuy.ID(),
+		protocol.OpChannelMessageSend.ID(),
+		protocol.OpRepoTemplateList.ID(),
 	)
 }
 
@@ -105,19 +105,19 @@ func TestSettingsAllRPCsWired(t *testing.T) {
 	tester.Frame()
 
 	assertOpsContain(t, stub.CallOps(),
-		protocol.EndpointProviderUpdate,
-		protocol.EndpointProviderVerify,
-		protocol.EndpointConnectorLogin,
-		protocol.EndpointConnectorVerify,
-		protocol.EndpointConnectorChannelSet,
-		protocol.EndpointConnectorLogout,
-		protocol.EndpointGithubRefresh,
-		protocol.EndpointRemoteStatus,
-		protocol.EndpointRemoteEnable,
-		protocol.EndpointRemoteDisable,
-		protocol.EndpointRemotePairCreate,
-		protocol.EndpointRemoteDeviceRevoke,
-		protocol.EndpointRuntimeMcpUninstall,
+		protocol.OpProviderUpdate.ID(),
+		protocol.OpProviderVerify.ID(),
+		protocol.OpConnectorLogin.ID(),
+		protocol.OpConnectorVerify.ID(),
+		protocol.OpConnectorChannelSet.ID(),
+		protocol.OpConnectorLogout.ID(),
+		protocol.OpGithubRefresh.ID(),
+		protocol.OpRemoteStatus.ID(),
+		protocol.OpRemoteEnable.ID(),
+		protocol.OpRemoteDisable.ID(),
+		protocol.OpRemotePairCreate.ID(),
+		protocol.OpRemoteDeviceRevoke.ID(),
+		protocol.OpRuntimeMcpUninstall.ID(),
 	)
 }
 
@@ -155,30 +155,30 @@ func TestChannelsAllRPCsWired(t *testing.T) {
 	tester.Frame()
 
 	assertOpsContain(t, stub.CallOps(),
-		protocol.EndpointChannelCreate,
-		protocol.EndpointChannelUpdate,
-		protocol.EndpointChannelDelete,
-		protocol.EndpointChannelPreviewDelete,
-		protocol.EndpointChannelArchiveSet,
-		protocol.EndpointChannelDirectCreate,
-		protocol.EndpointChannelMarkRead,
-		protocol.EndpointChannelMarkUnread,
-		protocol.EndpointChannelNotifySet,
-		protocol.EndpointChannelMessageSend,
-		protocol.EndpointChannelMessageUpdate,
-		protocol.EndpointChannelMessageDelete,
-		protocol.EndpointChannelMessageSearch,
-		protocol.EndpointChannelPinList,
-		protocol.EndpointChannelPinSet,
-		protocol.EndpointChannelReactionSet,
-		protocol.EndpointChannelThreadCreate,
-		protocol.EndpointAttachmentCreate,
-		protocol.EndpointIssueCreate,
-		protocol.EndpointCronUpdate,
-		protocol.EndpointCronDelete,
-		protocol.EndpointMemoryCreate,
-		protocol.EndpointMediaSpeechCreate,
-		protocol.EndpointSessionStop,
+		protocol.OpChannelCreate.ID(),
+		protocol.OpChannelUpdate.ID(),
+		protocol.OpChannelDelete.ID(),
+		protocol.OpChannelPreviewDelete.ID(),
+		protocol.OpChannelArchiveSet.ID(),
+		protocol.OpChannelDirectCreate.ID(),
+		protocol.OpChannelMarkRead.ID(),
+		protocol.OpChannelMarkUnread.ID(),
+		protocol.OpChannelNotifySet.ID(),
+		protocol.OpChannelMessageSend.ID(),
+		protocol.OpChannelMessageUpdate.ID(),
+		protocol.OpChannelMessageDelete.ID(),
+		protocol.OpChannelMessageSearch.ID(),
+		protocol.OpChannelPinList.ID(),
+		protocol.OpChannelPinSet.ID(),
+		protocol.OpChannelReactionSet.ID(),
+		protocol.OpChannelThreadCreate.ID(),
+		protocol.OpAttachmentCreate.ID(),
+		protocol.OpIssueCreate.ID(),
+		protocol.OpCronUpdate.ID(),
+		protocol.OpCronDelete.ID(),
+		protocol.OpMemoryCreate.ID(),
+		protocol.OpMediaSpeechCreate.ID(),
+		protocol.OpSessionStop.ID(),
 	)
 }
 

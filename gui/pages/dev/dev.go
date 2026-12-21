@@ -23,9 +23,9 @@ import (
 )
 
 var (
-	opAttachmentFile       = protocol.Define[protocol.AttachmentFileInput, protocol.AttachmentFile](0, protocol.NativeEndpointAttachmentFile.Spec())
-	opMediaInputUploadFile = protocol.Define[protocol.MediaInputUploadFileInput, protocol.MediaInput](0, protocol.NativeEndpointMediaInputUploadFile.Spec())
-	opMediaInputFile       = protocol.Define[protocol.MediaInputFileInput, protocol.AttachmentFile](0, protocol.NativeEndpointMediaInputFile.Spec())
+	opAttachmentFile       = protocol.OpNativeAttachmentFile
+	opMediaInputUploadFile = protocol.OpNativeMediaInputUploadFile
+	opMediaInputFile       = protocol.OpNativeMediaInputFile
 )
 
 // Page owns UI state for the DevTools inspector route on the MyGo main thread.
