@@ -65,26 +65,20 @@ func isSupportedImageHeader(b []byte) bool {
 
 func (st *Page) lookupImageHealth(s *state.App, src, localPath string) localImageHealth {
 	key := src + "|" + localPath
-	st.mu.Lock()
 	if cached, ok := st.uxLocked().ImageHealthCache[key]; ok && cached.Checked {
-		st.mu.Unlock()
 		return cached
 	}
-	tg := st.ensureTasksLocked()
-	st.mu.Unlock()
 	if !platform.IsAppRunning() {
 		res := inspectLocalImageFile(src, localPath)
-		st.mu.Lock()
 		st.uxLocked().ImageHealthCache[key] = res
-		st.mu.Unlock()
 		return res
 	}
-	tg.Go("notes-img-probe-"+key, func(_ context.Context) {
+	st.ensureTasksLocked().Go("notes-img-probe-"+key, func(_ context.Context) {
 		res := inspectLocalImageFile(src, localPath)
-		st.mu.Lock()
-		st.uxLocked().ImageHealthCache[key] = res
-		st.mu.Unlock()
-		st.wakeFromBackground(s)
+		st.runOnMain(s, func() {
+			st.uxLocked().ImageHealthCache[key] = res
+			st.bump(s)
+		})
 	})
 	return localImageHealth{ResolvedPath: src, Missing: strings.TrimSpace(src) == "", Checked: false}
 }
@@ -94,7 +88,6 @@ func (st *Page) relinkMediaBlockPathRPC(s *state.App, noteID, blockID, newPath s
 	if clean == "" {
 		return false
 	}
-	st.mu.Lock()
 	st.uxLocked().ImageHealthCache = make(map[string]localImageHealth)
 	var updated protocol.DocBlock
 	found := false
@@ -111,7 +104,6 @@ func (st *Page) relinkMediaBlockPathRPC(s *state.App, noteID, blockID, newPath s
 		return cp
 	})
 	st.LastStatusMsg = "已更新图片路径: " + filepath.Base(clean)
-	st.mu.Unlock()
 	if found {
 		_ = st.applyDocOpsRPC(s, noteID, []protocol.DocMutationOp{{Op: protocol.DocMutationOpUpdateBlock, UpdateBlock: &protocol.DocMutationUpdateBlock{Block: updated}}}, "relink media "+blockID)
 	}
@@ -136,10 +128,8 @@ func nearestExistingPath(path string) string {
 
 func (st *Page) revealBrokenImageInFinder(s *state.App, rawPath string) string {
 	target := nearestExistingPath(rawPath)
-	st.mu.Lock()
 	st.uxLocked().LastRevealedPath = target
 	st.LastStatusMsg = "已在 Finder 中定位: " + target
-	st.mu.Unlock()
 	if platform.IsAppRunning() && target != "" {
 		_ = platform.RevealInFileManager(target)
 	}
@@ -155,14 +145,12 @@ func renderNotesMediaDocBlock(p design.Palette, s *state.App, st *Page, noteID s
 			capTxt = *cur.Kind.Media.Caption
 		}
 	}
-	st.mu.Lock()
 	for _, att := range st.Attachments {
 		if att.AssetPath == src && att.LocalPath != "" {
 			localPath = att.LocalPath
 			break
 		}
 	}
-	st.mu.Unlock()
 	if health := st.lookupImageHealth(s, src, localPath); health.Missing {
 		renderBrokenImagePlaceholderCard(p, s, st, noteID, cur.ID, src, capTxt, health.Reason)
 		return
@@ -176,9 +164,7 @@ func renderNotesMediaDocBlock(p design.Palette, s *state.App, st *Page, noteID s
 }
 
 func renderNotesMediaFilesTabUX(p design.Palette, s *state.App, st *Page, noteID string) {
-	st.mu.Lock()
 	atts := append([]noteAttachmentItem(nil), st.Attachments...)
-	st.mu.Unlock()
 	if len(atts) == 0 {
 		design.EmptyCard(locales.NotesNoAttachedFiles(), "", "", "", nil, p)
 		return
@@ -244,17 +230,14 @@ func (st *Page) scheduleNoteBacklinksLoad(s *state.App, noteID string) {
 	if s == nil || s.Bridge == nil || noteID == "" {
 		return
 	}
-	st.mu.Lock()
 	ux := st.uxLocked()
 	if ux.BacklinksRequested[noteID] {
-		st.mu.Unlock()
 		return
 	}
 	ux.BacklinksRequested[noteID] = true
 	tg := st.ensureTasksLocked()
-	st.mu.Unlock()
 	load := func() {
-		res, err := state.CallRPC[protocol.EntityLinkListResult](context.Background(), s, protocol.EndpointNoteLinkList, protocol.EntityLinkListRequest{EntityKind: protocol.EntityKindNote, EntityId: noteID})
+		res, err := s.Bridge.Call(context.Background(), protocol.OpNoteLinkList, protocol.EntityLinkListRequest{EntityKind: protocol.EntityKindNote, EntityId: noteID})
 		if err != nil {
 			return
 		}
@@ -284,12 +267,12 @@ func (st *Page) scheduleNoteBacklinksLoad(s *state.App, noteID string) {
 		for _, ln := range res.Outgoing {
 			addLink(ln.TargetKind, ln.TargetId, ln.Title)
 		}
-		st.mu.Lock()
-		st.uxLocked().BacklinksByNoteID[noteID] = items
-		st.mu.Unlock()
-		if platform.IsAppRunning() {
-			st.wakeFromBackground(s)
-		}
+		st.runOnMain(s, func() {
+			st.uxLocked().BacklinksByNoteID[noteID] = items
+			if platform.IsAppRunning() {
+				st.bump(s)
+			}
+		})
 	}
 	if platform.IsAppRunning() {
 		tg.Go("notes-backlinks-"+noteID, func(_ context.Context) { load() })
@@ -309,28 +292,24 @@ func (st *Page) resolveNoteBacklinks(s *state.App, noteID, noteTitle string) []n
 		seen[k] = true
 		out = append(out, it)
 	}
-	st.mu.Lock()
 	if st.ux != nil {
 		for _, it := range st.ux.BacklinksByNoteID[noteID] {
 			add(it)
 		}
 	}
-	st.mu.Unlock()
-	if s != nil && s.Bridge != nil {
-		if board := s.Bridge.Board(); board != nil {
-			for _, iss := range board.Issues {
-				matched := string(iss.BodyNoteId) == noteID || (iss.AcceptanceNoteId != nil && string(*iss.AcceptanceNoteId) == noteID) ||
-					(noteID != "" && strings.Contains(iss.Description, noteID)) || (noteTitle != "" && len([]rune(noteTitle)) >= 4 && strings.Contains(iss.Description, noteTitle))
-				if matched {
-					add(noteBacklinkItem{Kind: noteBacklinkIssue, ID: string(iss.Id), Number: iss.Number, Title: iss.Title, Status: iss.Status})
-				}
+	if board := currentBoardSlice(s); board != nil {
+		for _, iss := range board.Issues {
+			matched := string(iss.BodyNoteId) == noteID || (iss.AcceptanceNoteId != nil && string(*iss.AcceptanceNoteId) == noteID) ||
+				(noteID != "" && strings.Contains(iss.Description, noteID)) || (noteTitle != "" && len([]rune(noteTitle)) >= 4 && strings.Contains(iss.Description, noteTitle))
+			if matched {
+				add(noteBacklinkItem{Kind: noteBacklinkIssue, ID: string(iss.Id), Number: iss.Number, Title: iss.Title, Status: iss.Status})
 			}
 		}
-		if sess := s.Bridge.Sessions(); sess != nil {
-			for _, se := range sess.Sessions {
-				if (noteID != "" && strings.Contains(se.Brief, noteID)) || (noteTitle != "" && len([]rune(noteTitle)) >= 4 && strings.Contains(se.Brief, noteTitle)) {
-					add(noteBacklinkItem{Kind: noteBacklinkSession, ID: string(se.Id), Title: se.Name})
-				}
+	}
+	if sess := currentSessionsSlice(s); sess != nil {
+		for _, se := range sess.Sessions {
+			if (noteID != "" && strings.Contains(se.Brief, noteID)) || (noteTitle != "" && len([]rune(noteTitle)) >= 4 && strings.Contains(se.Brief, noteTitle)) {
+				add(noteBacklinkItem{Kind: noteBacklinkSession, ID: string(se.Id), Title: se.Name})
 			}
 		}
 	}
@@ -342,7 +321,6 @@ func (st *Page) navigateToNoteBacklink(s *state.App, item noteBacklinkItem) {
 		st.backlinksSig.Set(false)
 	}
 	if item.Kind == noteBacklinkNote {
-		st.mu.Lock()
 		var target *noteEntry
 		for i := range st.Entries {
 			if st.Entries[i].ID == item.ID {
@@ -351,7 +329,6 @@ func (st *Page) navigateToNoteBacklink(s *state.App, item noteBacklinkItem) {
 				break
 			}
 		}
-		st.mu.Unlock()
 		if target != nil {
 			st.selectAndLoadNoteRPC(s, *target)
 		}
@@ -444,8 +421,6 @@ func renderNotesBacklinksPopoverItems(p design.Palette, s *state.App, st *Page, 
 // --- #107: Dispatch Note Paragraph to Project Assistant + Share Card Studio ---
 
 func (st *Page) activeNoteExcerpt() string {
-	st.mu.Lock()
-	defer st.mu.Unlock()
 	// Other note types can retain blocks from the previously opened document.
 	entry := st.selectedEntryLocked()
 	if entry.NoteType != protocol.NoteTypeDoc {
@@ -509,9 +484,7 @@ func attachNotesBlockContextMenu(el myui.Element, s *state.App, st *Page, fallba
 			if txt == "" {
 				txt = fallbackText
 			}
-			st.mu.Lock()
 			title := st.selectedEntryLocked().Title
-			st.mu.Unlock()
 			st.dispatchNoteParagraphToProjectAgent(s, title, txt)
 		})
 		m.Item(shareMenuLabel(s)).OnClick(func() {
@@ -519,9 +492,7 @@ func attachNotesBlockContextMenu(el myui.Element, s *state.App, st *Page, fallba
 			if txt == "" {
 				txt = fallbackText
 			}
-			st.mu.Lock()
 			title := st.selectedEntryLocked().Title
-			st.mu.Unlock()
 			st.openNotesShareCardStudio(s, title, txt)
 		})
 	})

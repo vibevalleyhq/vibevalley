@@ -40,12 +40,10 @@ func (st *Page) computeBaseViewSnapshot(s *state.App, noteID string, track bool)
 	if track && st.docRev != nil {
 		_ = st.docRev.Get()
 	}
-	st.mu.Lock()
 	doc := st.activeBaseDocLocked(noteID)
 	viewKind := st.BaseViewKind
 	editRowID, editColID := st.BaseEditRowID, st.BaseEditColID
 	sortColID, sortDesc, groupByCol := st.BaseSortColID, st.BaseSortDesc, st.BaseGroupByCol
-	st.mu.Unlock()
 
 	filterQ := ""
 	if st.BaseFilterQuery != nil {
@@ -143,9 +141,7 @@ func (st *Page) computeBaseViewSnapshot(s *state.App, noteID string, track bool)
 // renderNotesBaseView renders the 4 Base views (Table, Board, Gallery, Calendar)
 // in crisp Papertrails Warm Light / Dark styling backed by internal/note schema & formula evaluation.
 func renderNotesBaseView(p design.Palette, s *state.App, st *Page, noteID string) {
-	st.mu.Lock()
 	doc, viewKind, selectedSig := st.activeBaseDocLocked(noteID), st.BaseViewKind, st.BaseSelectedID
-	st.mu.Unlock()
 
 	if doc == nil || len(doc.Sheets) == 0 {
 		myui.Text(locales.NotesBaseDocumentHasNo()).Style(style.TextColor(p.Muted))
@@ -172,9 +168,7 @@ func renderNotesBaseView(p design.Palette, s *state.App, st *Page, noteID string
 							if !st.finishBaseEdit(s, noteID) {
 								return
 							}
-							st.mu.Lock()
 							st.BaseViewKind = protocol.BaseViewKind(id)
-							st.mu.Unlock()
 							st.bump(s)
 						}, p)
 
@@ -320,9 +314,7 @@ func renderBaseTableGrid(p design.Palette, s *state.App, st *Page, noteID string
 		if selected != nil {
 			selID = selected.Get()
 		}
-		st.mu.Lock()
 		editRowID, editColID := st.BaseEditRowID, st.BaseEditColID
-		st.mu.Unlock()
 		return fmt.Sprintf("%d|%s|%s|%s|%s", docRev, filterQ, selID, editRowID, editColID)
 	}, func(_ string) {
 		b := st.computeBaseViewSnapshot(s, noteID, false)
@@ -388,10 +380,8 @@ func renderBaseTableGrid(p design.Palette, s *state.App, st *Page, noteID string
 				// Give the virtual list a bounded viewport. A second vertical scroller
 				// would measure it at full content height and mount every record.
 				virtual := len(rows) > 24
-				st.mu.Lock()
 				reveal := st.baseRevealRow
 				st.baseRevealRow = ""
-				st.mu.Unlock()
 				if reveal != "" {
 					for i, row := range rows {
 						if row.ID != reveal {
@@ -403,9 +393,7 @@ func renderBaseTableGrid(p design.Palette, s *state.App, st *Page, noteID string
 						}
 						v, h := s.ScrollState(key+noteID), s.ScrollState("notes:base:columns:"+noteID)
 						myui.Current().Post(func() {
-							st.mu.Lock()
 							current := st.SelectedNoteID.Peek() == noteID && st.BaseViewKind == protocol.BaseViewKindTable && (st.BaseEditRowID == reveal || st.BaseSelectedID.Peek() == reveal)
-							st.mu.Unlock()
 							if !current {
 								return
 							}
@@ -564,9 +552,7 @@ func renderBaseAddColPopoverBody(p design.Palette, s *state.App, st *Page, noteI
 				if st.docRev != nil {
 					_ = st.docRev.Get()
 				}
-				st.mu.Lock()
 				newColKind := st.BaseNewColKind
-				st.mu.Unlock()
 				kinds := []struct {
 					id   string
 					text string
@@ -588,9 +574,7 @@ func renderBaseAddColPopoverBody(p design.Palette, s *state.App, st *Page, noteI
 						design.ActionButton(cur.text, btnKind, p).
 							Label("base-col-kind-" + cur.id).
 							OnClick(func() {
-								st.mu.Lock()
 								st.BaseNewColKind = cur.kind
-								st.mu.Unlock()
 								st.bump(s)
 							})
 					}
@@ -598,8 +582,6 @@ func renderBaseAddColPopoverBody(p design.Palette, s *state.App, st *Page, noteI
 			})
 			myui.DynamicOn(func() protocol.BaseColumnKind {
 				_ = st.docRev.Get()
-				st.mu.Lock()
-				defer st.mu.Unlock()
 				return st.BaseNewColKind
 			}, func(kind protocol.BaseColumnKind) {
 				if kind == protocol.BaseColumnKindSelect {

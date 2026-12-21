@@ -38,7 +38,6 @@ func renderNotesDocBlockTree(
 
 func renderNotesBaseEmbedDocBlock(p design.Palette, s *state.App, st *Page, cur protocol.DocBlock) {
 	var target noteEntry
-	st.mu.Lock()
 	var tables []noteEntry
 	for _, e := range st.Entries {
 		if e.NoteType != protocol.NoteTypeBase {
@@ -50,10 +49,9 @@ func renderNotesBaseEmbedDocBlock(p design.Palette, s *state.App, st *Page, cur 
 		}
 	}
 	baseDoc := st.activeBaseDocLocked(target.ID)
-	st.mu.Unlock()
 	source := st.SelectedNoteID.Peek()
 	if target.ID != "" && baseDoc == nil {
-		state.CallRPCAsync(s, "notes-embed-"+cur.ID, 10*time.Second, protocol.EndpointNoteContentGet, protocol.NoteReadRequest{ID: protocol.NoteId(target.ID)}, func(content protocol.NoteContent, err error) {
+		st.callRPC(s, "embed-"+cur.ID, 10*time.Second, protocol.OpNoteContentGet, protocol.NoteReadRequest{ID: protocol.NoteId(target.ID)}, func(content protocol.NoteContent, err error) {
 			if err != nil || source != st.SelectedNoteID.Peek() {
 				return
 			}
@@ -61,11 +59,9 @@ func renderNotesBaseEmbedDocBlock(p design.Palette, s *state.App, st *Page, cur 
 			if err != nil {
 				return
 			}
-			st.mu.Lock()
 			if st.BaseDocs[target.ID] == nil {
 				st.BaseDocs[target.ID] = &parsed
 			}
-			st.mu.Unlock()
 			st.bumpBlock(s, cur.ID)
 		})
 	}
@@ -99,9 +95,7 @@ func renderNotesBaseEmbedDocBlock(p design.Palette, s *state.App, st *Page, cur 
 				design.ActionButton(locales.NotesOpenBase(), design.ButtonSecondary, p).
 					Label("notes-open-base-embed-" + cur.ID).
 					OnClick(func() {
-						st.mu.Lock()
 						st.embedSource, st.embedTarget = source, target.ID
-						st.mu.Unlock()
 						st.selectAndLoadNoteRPC(s, target)
 					})
 			})
@@ -144,9 +138,7 @@ func renderNotesBaseEmbedDocBlock(p design.Palette, s *state.App, st *Page, cur 
 								style.Cursor(style.CursorPointer),
 							).
 							OnClick(func() {
-								st.mu.Lock()
 								st.embedSource, st.embedTarget = source, target.ID
-								st.mu.Unlock()
 								st.selectAndLoadNoteRPC(s, target)
 								st.BaseSelectedID.Set(rowID)
 							}).

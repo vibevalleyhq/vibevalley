@@ -26,16 +26,13 @@ func (st *Page) handleBlockDraftChange(s *state.App, noteID, blockID, val string
 	st.updateLocalBlockDraftAndScheduleSave(s, noteID, blockID, val)
 
 	slashQ, _, slashOpen := filterNotesSlashCommands(s, val)
-	st.mu.Lock()
 	caretPos := st.uxLocked().CaretOffsetByBlock[blockID]
-	st.mu.Unlock()
 	if caretPos <= 0 || caretPos > utf8.RuneCountInString(val) {
 		caretPos = utf8.RuneCountInString(val)
 	}
 	wikiQ, _, _, wikiOpen := bizblock.DetectWikilinkTriggerAtCaret(val, caretPos)
 	mentionOpenNext := strings.HasSuffix(val, "@")
 
-	st.mu.Lock()
 	ux := st.uxLocked()
 	queryChanged := slashOpen && ux.SlashQuery != slashQ
 	wikiChanged := ux.WikilinkMenuOpen != wikiOpen || (wikiOpen && ux.WikilinkQuery != wikiQ)
@@ -58,7 +55,6 @@ func (st *Page) handleBlockDraftChange(s *state.App, noteID, blockID, val string
 	if mentionOpenNext {
 		st.MentionMenuOpen = true
 	}
-	st.mu.Unlock()
 	if changedOverlay {
 		st.bumpOverlay(s)
 	}
@@ -89,11 +85,9 @@ func (st *Page) handleBlockKeyIntercept(
 		}
 	}
 
-	st.mu.Lock()
 	slashOpen := st.SlashMenuOpen && st.SlashAfterBlockID == blockID
 	mentionOpen := st.MentionMenuOpen
 	slashIdx, mentionIdx := st.SlashMenuIdx, st.MentionMenuIdx
-	st.mu.Unlock()
 	if slashOpen || mentionOpen {
 		switch key {
 		case myui.KeyUp, myui.KeyDown:
@@ -101,7 +95,6 @@ func (st *Page) handleBlockKeyIntercept(
 			if key == myui.KeyUp {
 				delta = -1
 			}
-			st.mu.Lock()
 			if mentionOpen && len(notesMentionItems) > 0 {
 				st.MentionMenuIdx = (st.MentionMenuIdx + delta + len(notesMentionItems)) % len(notesMentionItems)
 			} else if slashOpen {
@@ -109,7 +102,6 @@ func (st *Page) handleBlockKeyIntercept(
 					st.SlashMenuIdx = (st.SlashMenuIdx + delta + len(items)) % len(items)
 				}
 			}
-			st.mu.Unlock()
 			st.bumpOverlay(s)
 			return true
 		case myui.KeyEnter, myui.KeyTab:
@@ -129,13 +121,11 @@ func (st *Page) handleBlockKeyIntercept(
 
 	switch key {
 	case myui.KeyEscape:
-		st.mu.Lock()
 		ux := st.uxLocked()
 		overlayOpen := st.SlashMenuOpen || st.MentionMenuOpen || st.BlockActionsOpen || ux.WikilinkMenuOpen
 		if overlayOpen {
 			st.SlashMenuOpen, st.MentionMenuOpen, st.BlockActionsOpen, ux.WikilinkMenuOpen = false, false, false, false
 		}
-		st.mu.Unlock()
 		if overlayOpen {
 			if slashOpen {
 				if prefix, ok := slashPrefix(curVal); ok {
@@ -160,9 +150,7 @@ func (st *Page) handleBlockKeyIntercept(
 }
 
 func (st *Page) mergeBackwardDocBlockRPC(s *state.App, noteID, blockID, curVal string) bool {
-	st.mu.Lock()
 	if note.FindBlock(st.DocBlocks, blockID) == nil {
-		st.mu.Unlock()
 		return false
 	}
 	prev := cloneDocBlocksSlice(st.lastPersistedBlocks)
@@ -174,7 +162,6 @@ func (st *Page) mergeBackwardDocBlockRPC(s *state.App, noteID, blockID, curVal s
 		setDocBlockEditableText(&cp, curVal)
 		return cp
 	})
-	st.mu.Unlock()
 
 	mergeRes, ok := note.MergeBlockBackward(working, blockID)
 	if !ok || len(mergeRes.Blocks) == 0 {
@@ -194,9 +181,7 @@ func (st *Page) mergeBackwardDocBlockRPC(s *state.App, noteID, blockID, curVal s
 		}
 	}
 	st.commitDocBlocksMutationRPC(s, noteID, prev, mergeRes.Blocks, "merge block "+blockID, platform.IsAppRunning())
-	st.mu.Lock()
 	st.EditingBlockID, st.pendingCaret, st.SlashMenuOpen, st.MentionMenuOpen = mergeRes.Focus.BlockID, caretRune, false, false
-	st.mu.Unlock()
 	st.EditDraft.Set(focusTxt)
 	st.bumpDoc(s)
 	return true
@@ -208,15 +193,12 @@ func (st *Page) navigateNeighborBlockRPC(s *state.App, noteID, blockID string, p
 	if (strings.Contains(curVal, "\n") || runeTotal > 0) && !atBoundary {
 		return false
 	}
-	st.mu.Lock()
 	blocksCopy := cloneDocBlocksSlice(st.DocBlocks)
-	st.mu.Unlock()
 	nextID, nextTxt, ok := findEditableNeighborBlock(blocksCopy, blockID, prev)
 	if !ok {
 		return false
 	}
 	st.commitInlineBlockEditWithExitRPC(s, noteID, blockID, curVal, false)
-	st.mu.Lock()
 	st.EditingBlockID = nextID
 	st.docSave.ResetClean(false)
 	if prev {
@@ -224,7 +206,6 @@ func (st *Page) navigateNeighborBlockRPC(s *state.App, noteID, blockID string, p
 	} else {
 		st.pendingCaret = 0
 	}
-	st.mu.Unlock()
 	st.EditDraft.Set(nextTxt)
 	st.bumpDoc(s)
 	return true
@@ -238,7 +219,6 @@ func (st *Page) NewDocument(s *state.App) {
 // OpenLinkedNote reuses the verified note.get result, even before the first tree load.
 func (st *Page) OpenLinkedNote(s *state.App, n protocol.Note) {
 	entry := noteEntryFromProtocol(n)
-	st.mu.Lock()
 	refresh := !st.bootstrapped && platform.IsAppRunning()
 	if refresh {
 		st.Entries = nil
@@ -257,39 +237,39 @@ func (st *Page) OpenLinkedNote(s *state.App, n protocol.Note) {
 		st.Entries = append(st.Entries, entry)
 	}
 	tg := st.ensureTasksLocked()
-	st.mu.Unlock()
 	st.selectAndLoadNote(s, entry, &n)
-	if refresh {
-		tg.Go("linked-note-tree", func(_ context.Context) {
-			st.refreshNoteTreeRPC(s)
-			st.wakeFromBackground(s)
+	if refresh && s != nil && s.Bridge != nil {
+		tg.Go("linked-note-tree", func(ctx context.Context) {
+			notes, err := s.Bridge.Call(ctx, protocol.OpNoteList, protocol.NoteListRequest{})
+			if err != nil {
+				return
+			}
+			st.runOnMain(s, func() {
+				st.mergeNoteTree(notes)
+				st.bump(s)
+			})
 		})
 	}
 }
 
 // LocateNote restores the insertion position on return to the active document.
 func (st *Page) LocateNote(s *state.App, id string) bool {
-	st.mu.Lock()
 	if !st.ServerSynced && platform.IsAppRunning() {
-		st.mu.Unlock()
 		return false
 	}
 	if st.SelectedNoteID.Peek() == id {
 		if caret, ok := st.uxLocked().CaretOffsetByBlock[st.EditingBlockID]; ok {
 			st.pendingCaret = caret
 		}
-		st.mu.Unlock()
 		return true
 	}
 	for _, e := range st.Entries {
 		if e.ID == id {
 			st.lastSubRoute = id
-			st.mu.Unlock()
 			st.selectAndLoadNoteRPC(s, e)
 			return true
 		}
 	}
-	st.mu.Unlock()
 	return false
 }
 

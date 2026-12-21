@@ -130,21 +130,16 @@ func (st *Page) saveBaseSheet(s *state.App, noteID string, doc *note.BaseDocumen
 	next.Sheets = slices.Clone(doc.Sheets)
 	next.Sheets[0] = sheet
 	encoded, err := note.SerializeBaseDocument(&next)
-	st.mu.Lock()
 	live := st.ServerSynced
-	st.mu.Unlock()
 	if err != nil || (!st.writeNoteFileRPC(s, noteID, protocol.TypeSpec(protocol.NoteTypeBase).EntryPath, encoded, summary) && live) {
 		st.BaseError.Set(locales.NotesSaveSyncFailed())
 		return false
 	}
-	st.mu.Lock()
 	if st.activeBaseDocLocked(noteID) != doc {
-		st.mu.Unlock()
 		return false
 	}
 	doc.Sheets[0] = sheet
 	st.BaseEditRowID, st.BaseEditColID = "", ""
-	st.mu.Unlock()
 	st.BaseError.Set("")
 	st.emitPresenceRPC(s, noteID, "base:"+noteID, summary)
 	return true
@@ -157,16 +152,13 @@ func (st *Page) addBaseRowWithCells(s *state.App, noteID string, cells map[strin
 	if !st.finishBaseEdit(s, noteID) {
 		return ""
 	}
-	st.mu.Lock()
 	doc := st.activeBaseDocLocked(noteID)
 	if doc == nil || len(doc.Sheets) == 0 {
-		st.mu.Unlock()
 		return ""
 	}
 	sheet := doc.Sheets[0]
 	rowID := "r_" + rand.Text()
 	sheet.Rows = append(slices.Clip(sheet.Rows), protocol.BaseRow{ID: rowID, Cells: cells})
-	st.mu.Unlock()
 	if !st.saveBaseSheet(s, noteID, doc, sheet, "add base row "+rowID) {
 		return ""
 	}
@@ -181,17 +173,14 @@ func (st *Page) addBaseColumnRPC(s *state.App, noteID, name string, kind protoco
 	if !st.finishBaseEdit(s, noteID) {
 		return ""
 	}
-	st.mu.Lock()
 	doc := st.activeBaseDocLocked(noteID)
 	if doc == nil || len(doc.Sheets) == 0 {
-		st.mu.Unlock()
 		return ""
 	}
 	sheet := doc.Sheets[0]
 	colID := "col_" + rand.Text()
 	colName := strings.TrimSpace(name)
 	if problem := baseColumnProblem(sheet.Columns, colName); problem != "" {
-		st.mu.Unlock()
 		return ""
 	}
 	col := protocol.BaseColumn{ID: colID, Name: colName, Kind: kind}
@@ -204,13 +193,11 @@ func (st *Page) addBaseColumnRPC(s *state.App, noteID, name string, kind protoco
 			}
 		}
 		if len(opts) == 0 {
-			st.mu.Unlock()
 			return ""
 		}
 		col.Options = &opts
 	}
 	sheet.Columns = append(slices.Clip(sheet.Columns), col)
-	st.mu.Unlock()
 	if !st.saveBaseSheet(s, noteID, doc, sheet, "add base column "+colName) {
 		return ""
 	}
@@ -254,21 +241,17 @@ func baseDisplay(col protocol.BaseColumn, raw string) string {
 }
 
 func (st *Page) updateBaseCellRPC(s *state.App, noteID, rowID, colID string, kind protocol.BaseColumnKind, raw string) bool {
-	st.mu.Lock()
 	doc := st.activeBaseDocLocked(noteID)
 	if doc == nil || len(doc.Sheets) == 0 {
-		st.mu.Unlock()
 		return false
 	}
 	sheet := doc.Sheets[0]
 	sheet.Rows = slices.Clone(sheet.Rows)
 	problem := setBaseCell(&sheet, rowID, colID, kind, raw)
 	if problem != "" {
-		st.mu.Unlock()
 		st.BaseError.Set(problem)
 		return false
 	}
-	st.mu.Unlock()
 	if !st.saveBaseSheet(s, noteID, doc, sheet, "update base cell "+rowID+"."+colID) {
 		return false
 	}
@@ -327,10 +310,8 @@ func setBaseCell(sheet *protocol.BaseSheet, rowID, colID string, kind protocol.B
 }
 
 func (st *Page) shiftBaseRowDateRPC(s *state.App, noteID, rowID, dateColID string, deltaDays int) string {
-	st.mu.Lock()
 	doc := st.activeBaseDocLocked(noteID)
 	if doc == nil || len(doc.Sheets) == 0 || dateColID == "" {
-		st.mu.Unlock()
 		return ""
 	}
 	sheet := &doc.Sheets[0]
@@ -339,7 +320,6 @@ func (st *Page) shiftBaseRowDateRPC(s *state.App, noteID, rowID, dateColID strin
 			continue
 		}
 		current := note.CellAsText(row.Cells[dateColID])
-		st.mu.Unlock()
 		t, err := time.Parse(time.DateOnly, current)
 		if err != nil {
 			return ""
@@ -350,7 +330,6 @@ func (st *Page) shiftBaseRowDateRPC(s *state.App, noteID, rowID, dateColID strin
 		}
 		return ""
 	}
-	st.mu.Unlock()
 	return ""
 }
 

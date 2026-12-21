@@ -190,40 +190,32 @@ func TestNotesEditorEnterSplitBackspaceMergeAndMarkdownInputRule(t *testing.T) {
 		t.Fatalf("click b2: %v", err)
 	}
 	tester.Frame()
-	st.mu.Lock()
 	st.pendingCaret = 5
-	st.mu.Unlock()
 	st.bumpDoc(sh)
 	tester.Frame()
 
 	tester.Key(0, myui.KeyEnter)
 	tester.Frame()
 
-	st.mu.Lock()
 	blockCount := len(st.DocBlocks)
 	secondID := st.EditingBlockID
 	secondText := docBlockPlainText(st.DocBlocks[blockCount-1])
 	firstText := docBlockPlainText(st.DocBlocks[1])
-	st.mu.Unlock()
 	if blockCount != 3 || firstText != "hello" || secondText != " world" || secondID == "" || secondID == "b2" {
 		t.Fatalf("expected split [hello |  world] across 3 blocks focused on new block, got count=%d first=%q second=%q editing=%q",
 			blockCount, firstText, secondText, secondID)
 	}
 
 	// Put caret at start (0) of the split second block and press Backspace -> merges back into "hello world".
-	st.mu.Lock()
 	st.pendingCaret = 0
-	st.mu.Unlock()
 	st.bumpDoc(sh)
 	tester.Frame()
 
 	tester.Key(0, myui.KeyBackspace)
 	tester.Frame()
 
-	st.mu.Lock()
 	mergedCount := len(st.DocBlocks)
 	mergedText := docBlockPlainText(st.DocBlocks[1])
-	st.mu.Unlock()
 	if mergedCount != 2 || mergedText != "hello world" {
 		t.Fatalf("expected backward Backspace merge -> 2 blocks with 'hello world', got count=%d text=%q", mergedCount, mergedText)
 	}
@@ -238,9 +230,7 @@ func TestNotesEditorEnterSplitBackspaceMergeAndMarkdownInputRule(t *testing.T) {
 	}
 	tester.Type("## ")
 	tester.Frame()
-	st.mu.Lock()
 	convertedType := st.DocBlocks[1].Kind.Type
-	st.mu.Unlock()
 	if convertedType != protocol.BlockKindTypeHeading {
 		t.Fatalf("expected '## ' input rule to convert b2 to heading, got %s", convertedType)
 	}
@@ -266,11 +256,9 @@ func TestNotesEditorEmptyDocAndTailClickToWrite(t *testing.T) {
 	}
 	tester.Frame()
 
-	st.mu.Lock()
 	count := len(st.DocBlocks)
 	editID := st.EditingBlockID
 	activeID := st.selectedEntryLocked().ID
-	st.mu.Unlock()
 	if count == 0 || editID == "" {
 		t.Fatalf("expected empty-doc click to append and edit a block, got count=%d editID=%q", count, editID)
 	}
@@ -284,10 +272,8 @@ func TestNotesEditorEmptyDocAndTailClickToWrite(t *testing.T) {
 		t.Fatalf("click notes-doc-append-tail: %v", err)
 	}
 	tester.Frame()
-	st.mu.Lock()
 	tailEditID := st.EditingBlockID
 	tailCount := len(st.DocBlocks)
-	st.mu.Unlock()
 	if tailCount < count+1 || tailEditID == "" || tailEditID == editID {
 		t.Fatalf("expected notes-doc-append-tail to append and focus a new block, got count=%d tailEditID=%q", tailCount, tailEditID)
 	}

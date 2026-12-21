@@ -264,15 +264,12 @@ func TestNotesWorkbenchCRDTAndSuggestionsAndUndo(t *testing.T) {
 	defer tester.Close()
 	tester.Frame()
 
-	st.mu.Lock()
 	if peers := st.documentPresencesLocked("note-arch", st.DocBlocks); len(peers) != 0 {
 		t.Fatalf("unexpected peers: %v", peers)
 	}
 	if len(st.Suggestions) != 1 || st.Suggestions[0].Status != "pending" {
-		st.mu.Unlock()
 		t.Fatalf("expected 1 pending note_suggestion, got %+v", st.Suggestions)
 	}
-	st.mu.Unlock()
 
 	// Accept note_suggestion via UI button click and verify CRDT doc text updates.
 	if err := tester.Click("suggestion-accept-sug-1"); err != nil {
@@ -280,10 +277,8 @@ func TestNotesWorkbenchCRDTAndSuggestionsAndUndo(t *testing.T) {
 	}
 	tester.Frame()
 
-	st.mu.Lock()
 	b1AfterAccept, _ := st.CRDT.TextGet("b1")
 	sugStatus := st.Suggestions[0].Status
-	st.mu.Unlock()
 
 	if sugStatus != "accepted" {
 		t.Fatalf("expected suggestion status accepted, got %q", sugStatus)
@@ -298,11 +293,9 @@ func TestNotesWorkbenchCRDTAndSuggestionsAndUndo(t *testing.T) {
 	}
 	tester.Frame()
 
-	st.mu.Lock()
 	b0AfterUndo, _ := st.CRDT.TextGet("b0")
 	b1AfterUndo, _ := st.CRDT.TextGet("b1")
 	undoCount := st.LastUndoCount
-	st.mu.Unlock()
 
 	if undoCount == 0 {
 		t.Fatalf("expected undoOrigin to revert at least 1 op")
@@ -319,13 +312,10 @@ func TestNotesWorkbenchCRDTAndSuggestionsAndUndo(t *testing.T) {
 		t.Fatalf("click favorites filter: %v", err)
 	}
 	tester.Frame()
-	st.mu.Lock()
 	if !st.FavoritesOnly {
-		st.mu.Unlock()
 		t.Fatalf("expected FavoritesOnly=true after click")
 	}
 	prevCount := len(st.Entries)
-	st.mu.Unlock()
 
 	if err := tester.Click("notes-new-note"); err != nil {
 		t.Fatalf("click + New Note: %v", err)
@@ -335,12 +325,9 @@ func TestNotesWorkbenchCRDTAndSuggestionsAndUndo(t *testing.T) {
 		t.Fatalf("click + New Doc: %v", err)
 	}
 	tester.Frame()
-	st.mu.Lock()
 	if len(st.Entries) != prevCount+1 {
-		st.mu.Unlock()
 		t.Fatalf("expected entry count %d, got %d", prevCount+1, len(st.Entries))
 	}
-	st.mu.Unlock()
 
 	// A server document can preview its own Markdown without entering unrelated sample views.
 	if err := tester.Click("notes-more-menu"); err != nil {
@@ -370,10 +357,8 @@ func TestNotesBaseAllFourViewsAndAcceptanceLock(t *testing.T) {
 	st, sh, _ := newTestNotesShell(t)
 
 	st.SelectedNoteID.Set("note-tracker")
-	st.mu.Lock()
 	st.ActiveTab = notesTabBase
 	trackerDoc := st.BaseDocs["note-tracker"]
-	st.mu.Unlock()
 
 	// Verify real formula evaluation on Base rows (Done rows double points: 8 * 2 = 16).
 	sheet := trackerDoc.Sheets[0]
@@ -409,9 +394,7 @@ func TestNotesBaseAllFourViewsAndAcceptanceLock(t *testing.T) {
 			t.Fatalf("click %s: %v", tc.btn, err)
 		}
 		tester.Frame()
-		st.mu.Lock()
 		got := st.BaseViewKind
-		st.mu.Unlock()
 		if got != tc.kind {
 			t.Fatalf("expected BaseViewKind=%q, got %q", tc.kind, got)
 		}
@@ -419,9 +402,7 @@ func TestNotesBaseAllFourViewsAndAcceptanceLock(t *testing.T) {
 
 	// Switch to Acceptance Base and verify IsAcceptanceTable lock badge & progress.
 	st.SelectedNoteID.Set("note-accept")
-	st.mu.Lock()
 	accDoc := st.BaseDocs["note-accept"]
-	st.mu.Unlock()
 
 	if !note.IsAcceptanceTable(accDoc) {
 		t.Fatalf("expected note-accept to be recognized as an acceptance table")
@@ -438,9 +419,7 @@ func TestNotesWhiteboardAndCanvasGuidance(t *testing.T) {
 	st, sh, _ := newTestNotesShell(t)
 
 	st.SelectedNoteID.Set("note-canvas")
-	st.mu.Lock()
 	st.ActiveTab = notesTabWhiteboard
-	st.mu.Unlock()
 
 	tester := myui.NewTester(func() {
 		myui.Dynamic(func() {
@@ -456,40 +435,30 @@ func TestNotesWhiteboardAndCanvasGuidance(t *testing.T) {
 		t.Fatalf("click wb-tool-sticky: %v", err)
 	}
 	tester.Frame()
-	st.mu.Lock()
 	if st.WBCtrl.Tool.Kind != wb.ToolSticky {
-		st.mu.Unlock()
 		t.Fatalf("expected ToolSticky, got %v", st.WBCtrl.Tool)
 	}
-	st.mu.Unlock()
 
 	// Trigger CanvasGuidance FocusElement + Highlight.
 	if err := tester.Click("wb-guidance-focus"); err != nil {
 		t.Fatalf("click wb-guidance-focus: %v", err)
 	}
 	tester.Frame()
-	st.mu.Lock()
 	if st.WBGuidance.FocusElementID == nil || *st.WBGuidance.FocusElementID != "wb-node-crdt" {
-		st.mu.Unlock()
 		t.Fatalf("expected CanvasGuidance focus on wb-node-crdt, got %+v", st.WBGuidance)
 	}
 	if len(st.WBGuidance.HighlightIDs) != 2 {
-		st.mu.Unlock()
 		t.Fatalf("expected 2 highlighted elements, got %d", len(st.WBGuidance.HighlightIDs))
 	}
-	st.mu.Unlock()
 
 	// Trigger CanvasGuidance Follow Agent.
 	if err := tester.Click("wb-guidance-follow"); err != nil {
 		t.Fatalf("click wb-guidance-follow: %v", err)
 	}
 	tester.Frame()
-	st.mu.Lock()
 	if !st.WBFollowActive || st.WBGuidance.FollowActorID == nil || *st.WBGuidance.FollowActorID != "agent-codex" {
-		st.mu.Unlock()
 		t.Fatalf("expected FollowActorID=agent-codex, got active=%v guidance=%+v", st.WBFollowActive, st.WBGuidance)
 	}
-	st.mu.Unlock()
 
 	// Zoom in and reset via HUD buttons.
 	if err := tester.Click("wb-zoom-in"); err != nil {
@@ -500,12 +469,9 @@ func TestNotesWhiteboardAndCanvasGuidance(t *testing.T) {
 		t.Fatalf("click wb-zoom-reset: %v", err)
 	}
 	tester.Frame()
-	st.mu.Lock()
 	if st.WBCamera.Zoom != 1.0 || st.WBCamera.PanX != 0 || st.WBCamera.PanY != 0 {
-		st.mu.Unlock()
 		t.Fatalf("expected reset camera (0,0,1.0), got %+v", st.WBCamera)
 	}
-	st.mu.Unlock()
 }
 
 func TestNotesBlockDocUndoRedoAndCancelRevert(t *testing.T) {
@@ -515,33 +481,26 @@ func TestNotesBlockDocUndoRedoAndCancelRevert(t *testing.T) {
 		{ID: "b1", Kind: protocol.BlockKind{Type: protocol.BlockKindTypeProse, Prose: &protocol.BlockText{Text: "Original text"}}},
 		{ID: "b2", Kind: protocol.BlockKind{Type: protocol.BlockKindTypeProse, Prose: &protocol.BlockText{Text: "Second block"}}},
 	}
-	st.mu.Lock()
 	st.DocBlocks = cloneDocBlocksSlice(orig)
 	st.lastPersistedBlocks = cloneDocBlocksSlice(orig)
 	st.EditingBlockID = "b1"
-	st.mu.Unlock()
 
 	// 1. Draft edit followed by cancelInlineBlockEdit must bump LocalRev and genuinely revert DocBlocks.
 	seqBefore := st.docSave.LocalRev
 	st.updateLocalBlockDraftAndScheduleSave(s, "note-1", "b1", "Unsaved draft mutation")
-	st.mu.Lock()
 	if got := docBlockPlainText(st.DocBlocks[0]); got != "Unsaved draft mutation" {
-		st.mu.Unlock()
 		t.Fatalf("expected working draft text, got %q", got)
 	}
 	seqAfterDraft := st.docSave.LocalRev
-	st.mu.Unlock()
 	if seqAfterDraft <= seqBefore {
 		t.Fatalf("expected LocalRev to increment on draft edit")
 	}
 
 	st.cancelInlineBlockEdit(s, "note-1")
-	st.mu.Lock()
 	reverted := docBlockPlainText(st.DocBlocks[0])
 	seqAfterCancel := st.docSave.LocalRev
 	editing := st.EditingBlockID
 	dirty := st.docSave.Dirty()
-	st.mu.Unlock()
 	if reverted != "Original text" {
 		t.Fatalf("expected cancelInlineBlockEdit to revert to %q, got %q", "Original text", reverted)
 	}
@@ -560,9 +519,7 @@ func TestNotesBlockDocUndoRedoAndCancelRevert(t *testing.T) {
 	if !st.undoDocBlocks(s, "note-1") {
 		t.Fatal("expected undoDocBlocks to return true")
 	}
-	st.mu.Lock()
 	afterUndo := docBlockPlainText(st.DocBlocks[0])
-	st.mu.Unlock()
 	if afterUndo != "Original text" {
 		t.Fatalf("expected %q after undo, got %q", "Original text", afterUndo)
 	}
@@ -570,9 +527,7 @@ func TestNotesBlockDocUndoRedoAndCancelRevert(t *testing.T) {
 	if !st.redoDocBlocks(s, "note-1") {
 		t.Fatal("expected redoDocBlocks to return true")
 	}
-	st.mu.Lock()
 	afterRedo := docBlockPlainText(st.DocBlocks[0])
-	st.mu.Unlock()
 	if afterRedo != "Committed edit" {
 		t.Fatalf("expected %q after redo, got %q", "Committed edit", afterRedo)
 	}

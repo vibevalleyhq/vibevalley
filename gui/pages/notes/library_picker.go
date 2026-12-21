@@ -20,7 +20,7 @@ func (st *Page) renderLibraryPicker(p design.Palette, s *state.App, id string, c
 	design.Popover(trigger, open, design.PopoverOptions{Width: 312}, func() {
 		items := myui.NewSignal[*[]protocol.LibraryItem](nil)
 		failed := myui.NewSignal(false)
-		state.CallRPCAsync(s, "notes-library-assets", 10*time.Second, protocol.EndpointLibraryItemList, protocol.LibraryListRequest{}, func(files []protocol.LibraryItem, err error) {
+		st.callRPC(s, "library-assets", 10*time.Second, protocol.OpLibraryItemList, protocol.LibraryListRequest{}, func(files protocol.LibraryItems, err error) {
 			if err != nil {
 				failed.Set(true)
 				return
@@ -85,40 +85,37 @@ func renderRevisionChanges(p design.Palette, current, target string) {
 }
 
 // Note assets and native attachments share a SHA-256 digest. Only resolve referenced images.
-func (st *Page) resolveNoteImages(s *state.App, id string) {
-	st.mu.Lock()
-	wanted := make(map[string]bool)
-	if strings.HasPrefix(st.CoverCustom, "asset/") {
-		wanted[st.CoverCustom] = true
+func resolveNoteImagesRPC(s *state.App, id, coverCustom string, blocks []protocol.DocBlock) []noteAttachmentItem {
+	if s == nil || s.Bridge == nil {
+		return nil
 	}
-	for _, b := range st.DocBlocks {
+	wanted := make(map[string]bool)
+	if strings.HasPrefix(coverCustom, "asset/") {
+		wanted[coverCustom] = true
+	}
+	for _, b := range blocks {
 		if m := b.Kind.Media; m != nil && m.MediaKind == protocol.MediaKindImage && strings.HasPrefix(m.Src, "asset/") {
 			wanted[m.Src] = true
 		}
 	}
-	st.mu.Unlock()
 	if len(wanted) == 0 {
-		return
+		return nil
 	}
 	ctx := context.Background()
-	list, err := state.CallRPC[protocol.NoteFileListResult](ctx, s, protocol.EndpointNoteFileList, protocol.NoteFileListRequest{ID: id, Prefix: new("asset/")})
+	list, err := s.Bridge.Call(ctx, protocol.OpNoteFileList, protocol.NoteFileListRequest{ID: id, Prefix: new("asset/")})
 	if err != nil {
-		return
+		return nil
 	}
+	var out []noteAttachmentItem
 	for _, f := range list.Files {
 		if !wanted[f.Path] || f.Hash == "" {
 			continue
 		}
-		af, err := state.CallRPC[protocol.AttachmentFile](ctx, s, protocol.NativeEndpointAttachmentFile, protocol.AttachmentFileInput{Id: f.Hash})
+		af, err := s.Bridge.Call(ctx, opAttachmentFile, protocol.AttachmentFileInput{Id: f.Hash})
 		if err != nil || af.Path == "" {
 			continue
 		}
-		st.mu.Lock()
-		if st.noteLoadID != id {
-			st.mu.Unlock()
-			return
-		}
-		st.Attachments = append(st.Attachments, noteAttachmentItem{ID: f.Hash, Name: filepath.Base(f.Path), Mime: f.Mime, Size: f.Size, LocalPath: af.Path, AssetPath: f.Path})
-		st.mu.Unlock()
+		out = append(out, noteAttachmentItem{ID: f.Hash, Name: filepath.Base(f.Path), Mime: f.Mime, Size: f.Size, LocalPath: af.Path, AssetPath: f.Path})
 	}
+	return out
 }

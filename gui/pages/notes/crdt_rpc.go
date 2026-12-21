@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/note"
@@ -113,17 +114,17 @@ func (st *Page) createNoteLocked(title string, ty protocol.NoteType) noteEntry {
 	return entry
 }
 
-// --- Server RPC Wiring (18/18 Notes & Attachment Endpoints) ---
+// --- Server RPC Wiring (Typed Bridge.Call + Solid-2 Stamp Watchers) ---
 
-func (st *Page) callNoteRPC(s *state.App, op string, req any) ([]byte, error) {
-	if s == nil || s.Bridge == nil {
-		return nil, fmt.Errorf("bridge unavailable")
-	}
-	reply, err := s.Bridge.CallRaw(context.Background(), op, req)
-	if err != nil {
-		return nil, err
-	}
-	return reply.Payload, nil
+type noteDetailBundle struct {
+	verified    *protocol.Note
+	content     protocol.NoteContent
+	hasContent  bool
+	parsedBase  *note.BaseDocument
+	parsedBoard *wb.BoardDoc
+	parsedDoc   *note.DocDocument
+	attachments []noteAttachmentItem
+	collab      noteCollabBundle
 }
 
 func (st *Page) ensureTasksLocked() *kitcore.TaskGroup {
@@ -134,10 +135,73 @@ func (st *Page) ensureTasksLocked() *kitcore.TaskGroup {
 }
 
 func (st *Page) wakeFromBackground(s *state.App) {
-	if s.HasLiveWindow() {
+	if s != nil && s.HasLiveWindow() {
 		s.UpdateOnMain(func() {
 			st.bump(s)
 		})
+	}
+}
+
+func (st *Page) mountStampWatchers(s *state.App) {
+	if s == nil || s.Store == nil || s.Store.Stamps == nil {
+		return
+	}
+	notesStamp := s.Store.Stamps.Select(func(d *protocol.DomainStamps) int64 { return d.Notes })
+	myui.Watch(notesStamp.Get, func(cur, prev int64) {
+		if cur <= 0 || cur == prev || s.Bridge == nil {
+			return
+		}
+		st.refreshFromStamp(s, true)
+	})
+	agentsStamp := s.Store.Stamps.Select(func(d *protocol.DomainStamps) int64 { return d.Agents })
+	myui.Watch(agentsStamp.Get, func(cur, prev int64) {
+		if cur <= 0 || cur == prev || s.Bridge == nil {
+			return
+		}
+		st.refreshFromStamp(s, false)
+	})
+}
+
+func (st *Page) refreshFromStamp(s *state.App, includeTree bool) {
+	if s == nil || s.Bridge == nil {
+		return
+	}
+	selID := st.SelectedNoteID.Peek()
+	var active noteEntry
+	for _, e := range st.Entries {
+		if e.ID == selID {
+			active = e
+			break
+		}
+	}
+	dirty := st.docSave.Dirty() || st.EditingBlockID != ""
+	if includeTree {
+		st.callRPC(s, "stamp-note-list", 10*time.Second, protocol.OpNoteList, protocol.NoteListRequest{}, func(notes []protocol.Note, err error) {
+			if err == nil {
+				st.mergeNoteTree(notes)
+			}
+			if active.ID != "" && !dirty && st.ServerSynced {
+				st.loadNoteDetail(s, active, nil, false)
+				return
+			}
+			st.bump(s)
+		})
+		return
+	}
+	if active.ID != "" && st.ServerSynced {
+		if platform.IsAppRunning() && s.HasLiveWindow() {
+			noteID := active.ID
+			st.ensureTasksLocked().Go("notes-stamp-collab-"+noteID, func(_ context.Context) {
+				bundle := fetchNoteCollabBundle(s, noteID)
+				s.UpdateOnMain(func() {
+					st.applyNoteCollabBundle(noteID, bundle)
+					st.bump(s)
+				})
+			})
+			return
+		}
+		st.applyNoteCollabBundle(active.ID, fetchNoteCollabBundle(s, active.ID))
+		st.bump(s)
 	}
 }
 
@@ -146,13 +210,10 @@ func (st *Page) scheduleNotesBootstrap(s *state.App) {
 		return
 	}
 	sub := strings.TrimPrefix(strings.TrimSpace(s.SubRoute), "/")
-	st.mu.Lock()
 	if st.loading {
-		st.mu.Unlock()
 		return
 	}
 	if st.bootstrapped && (sub == "" || sub == st.lastSubRoute) {
-		st.mu.Unlock()
 		return
 	}
 	st.bootstrapped = true
@@ -160,50 +221,56 @@ func (st *Page) scheduleNotesBootstrap(s *state.App) {
 	st.lastSubRoute = sub
 	st.noteLoadID = ""
 	tg := st.ensureTasksLocked()
-	st.mu.Unlock()
 
-	tg.Go("notes-bootstrap", func(_ context.Context) {
-		defer func() {
-			st.mu.Lock()
-			st.loading = false
-			st.mu.Unlock()
-		}()
-		selected, ok := st.refreshNoteTreeFromServer(s, sub)
-		if ok {
-			st.fetchNoteDetailAndContent(s, selected, nil)
-			if s.HasLiveWindow() {
-				selID := selected.ID
-				s.UpdateOnMain(func() {
-					st.mu.Lock()
-					current := st.noteLoadID == selID
-					st.mu.Unlock()
-					if !current {
-						return
-					}
-					st.SelectedNoteID.Set(selID)
-					st.bump(s)
-				})
+	tg.Go("notes-bootstrap", func(ctx context.Context) {
+		notes, err := s.Bridge.Call(ctx, protocol.OpNoteList, protocol.NoteListRequest{})
+		st.runOnMain(s, func() {
+			selected, ok := st.applyNoteTreeFromServer(notes, err, sub)
+			if !ok {
+				st.loading = false
+				st.bump(s)
 				return
 			}
-		}
-		st.wakeFromBackground(s)
+			st.loadNoteDetail(s, selected, nil, true)
+		})
 	})
 }
 
-func (st *Page) refreshNoteTreeFromServer(s *state.App, subRouteID string) (noteEntry, bool) {
-	var notes []protocol.Note
-	var err error
-	if s != nil && s.Store != nil && s.Store.Catalog != nil {
-		notes, err = s.Store.Catalog.RefreshNotes(context.Background())
-	} else {
-		notes, err = state.CallRPC[[]protocol.Note](context.Background(), s, protocol.EndpointNoteList, protocol.NoteListRequest{})
+func (st *Page) loadNoteDetail(s *state.App, entry noteEntry, verified *protocol.Note, selectAfter bool) {
+	if platform.IsAppRunning() && s != nil && s.HasLiveWindow() {
+		st.ensureTasksLocked().Go("notes-detail-"+entry.ID, func(_ context.Context) {
+			bundle := fetchNoteDetailBundle(s, entry, verified)
+			s.UpdateOnMain(func() {
+				st.loading = false
+				if st.applyNoteDetailBundle(entry, bundle) && selectAfter {
+					st.SelectedNoteID.Set(entry.ID)
+				}
+				st.bump(s)
+			})
+		})
+		return
 	}
+	bundle := fetchNoteDetailBundle(s, entry, verified)
+	st.loading = false
+	if st.applyNoteDetailBundle(entry, bundle) && selectAfter {
+		st.SelectedNoteID.Set(entry.ID)
+	}
+	st.bump(s)
+}
+
+func (st *Page) refreshNoteTreeFromServer(s *state.App, subRouteID string) (noteEntry, bool) {
+	if s == nil || s.Bridge == nil {
+		return noteEntry{}, false
+	}
+	notes, err := s.Bridge.Call(context.Background(), protocol.OpNoteList, protocol.NoteListRequest{})
+	return st.applyNoteTreeFromServer(notes, err, subRouteID)
+}
+
+func (st *Page) applyNoteTreeFromServer(notes []protocol.Note, err error, subRouteID string) (noteEntry, bool) {
 	if err != nil {
 		return noteEntry{}, false
 	}
-	st.mu.Lock()
 	if st.noteLoadID != "" {
-		st.mu.Unlock()
 		return noteEntry{}, false
 	}
 	favs := make(map[string]bool, len(st.Entries))
@@ -228,7 +295,6 @@ func (st *Page) refreshNoteTreeFromServer(s *state.App, subRouteID string) (note
 		st.DocBlocks = nil
 		st.lastPersistedBlocks = nil
 		st.LoadedCustomDoc = true
-		st.mu.Unlock()
 		return noteEntry{}, false
 	}
 	var chosen noteEntry
@@ -243,7 +309,6 @@ func (st *Page) refreshNoteTreeFromServer(s *state.App, subRouteID string) (note
 		}
 	}
 	if !found && subRouteID != "" {
-		st.mu.Unlock()
 		return noteEntry{}, false
 	}
 	if !found {
@@ -266,16 +331,13 @@ func (st *Page) refreshNoteTreeFromServer(s *state.App, subRouteID string) (note
 		st.DocBlocks = nil
 		st.lastPersistedBlocks = nil
 	}
-	st.mu.Unlock()
 	return chosen, found
 }
 
-func (st *Page) refreshNoteTreeRPC(s *state.App) {
-	notes, err := state.CallRPC[[]protocol.Note](context.Background(), s, protocol.EndpointNoteList, protocol.NoteListRequest{})
-	if err != nil || len(notes) == 0 {
+func (st *Page) mergeNoteTree(notes []protocol.Note) {
+	if len(notes) == 0 {
 		return
 	}
-	st.mu.Lock()
 	existing := make(map[string]int, len(st.Entries))
 	for i, e := range st.Entries {
 		existing[e.ID] = i
@@ -290,7 +352,17 @@ func (st *Page) refreshNoteTreeRPC(s *state.App) {
 			st.Entries = append(st.Entries, ent)
 		}
 	}
-	st.mu.Unlock()
+}
+
+func (st *Page) refreshNoteTreeRPC(s *state.App) {
+	if s == nil || s.Bridge == nil {
+		return
+	}
+	notes, err := s.Bridge.Call(context.Background(), protocol.OpNoteList, protocol.NoteListRequest{})
+	if err != nil || len(notes) == 0 {
+		return
+	}
+	st.mergeNoteTree(notes)
 }
 
 func (st *Page) createNoteRPC(s *state.App, title string, ty protocol.NoteType, parentID string) noteEntry {
@@ -298,7 +370,6 @@ func (st *Page) createNoteRPC(s *state.App, title string, ty protocol.NoteType, 
 	if !st.finishBaseEdit(s, prevNoteID) {
 		return noteEntry{}
 	}
-	st.mu.Lock()
 	if strings.TrimSpace(title) == "" {
 		switch ty {
 		case protocol.NoteTypeBase:
@@ -314,7 +385,6 @@ func (st *Page) createNoteRPC(s *state.App, title string, ty protocol.NoteType, 
 		}
 	}
 	tg := st.ensureTasksLocked()
-	st.mu.Unlock()
 	if st.newMenuSig != nil {
 		st.newMenuSig.Set(false)
 	}
@@ -329,13 +399,19 @@ func (st *Page) createNoteRPC(s *state.App, title string, ty protocol.NoteType, 
 		req.ParentId = &pid
 	}
 
-	created, err := state.CallRPC[protocol.Note](context.Background(), s, protocol.EndpointNoteCreate, req)
+	var created protocol.Note
+	var err error
+	if s != nil && s.Bridge != nil {
+		created, err = s.Bridge.Call(context.Background(), protocol.OpNoteCreate, req)
+	} else {
+		err = fmt.Errorf("bridge unavailable")
+	}
 	var createdEntry noteEntry
 	if err == nil && created.ID != "" {
 		createdEntry = noteEntryFromProtocol(created)
 		starterBlocks := starterDocBlocksForCreatedNote(created.Title)
-		if ty == protocol.NoteTypeDoc {
-			if dv, dvErr := state.CallRPC[protocol.DocView](context.Background(), s, protocol.EndpointNoteDocView, protocol.NoteDocViewRequest{ID: created.ID}); dvErr == nil && len(dv.Blocks) > 0 {
+		if ty == protocol.NoteTypeDoc && s != nil && s.Bridge != nil {
+			if dv, dvErr := s.Bridge.Call(context.Background(), protocol.OpNoteDocView, protocol.NoteDocViewRequest{ID: created.ID}); dvErr == nil && len(dv.Blocks) > 0 {
 				starterBlocks = dv.Blocks
 			}
 		}
@@ -350,7 +426,6 @@ func (st *Page) createNoteRPC(s *state.App, title string, ty protocol.NoteType, 
 			editText = docBlockPlainText(starterBlocks[0])
 		}
 
-		st.mu.Lock()
 		found := false
 		for i := range st.Entries {
 			if st.Entries[i].ID == createdEntry.ID {
@@ -396,7 +471,6 @@ func (st *Page) createNoteRPC(s *state.App, title string, ty protocol.NoteType, 
 		}
 		st.docSave.ResetClean(true)
 		st.LastStatusMsg = "已创建 " + createdEntry.Title
-		st.mu.Unlock()
 
 		if ty == protocol.NoteTypeDoc {
 			st.EditDraft.Set(editText)
@@ -408,10 +482,18 @@ func (st *Page) createNoteRPC(s *state.App, title string, ty protocol.NoteType, 
 		st.resetBaseView()
 		st.SelectedNoteID.Set(createdEntry.ID)
 		if platform.IsAppRunning() {
-			tg.Go("notes-post-create-"+createdEntry.ID, func(_ context.Context) {
-				st.refreshNoteTreeRPC(s)
-				st.emitPresenceRPC(s, createdEntry.ID, editID, "creating")
-				st.wakeFromBackground(s)
+			createdID := createdEntry.ID
+			tg.Go("notes-post-create-"+createdID, func(ctx context.Context) {
+				var notes []protocol.Note
+				if s != nil && s.Bridge != nil {
+					notes, _ = s.Bridge.Call(ctx, protocol.OpNoteList, protocol.NoteListRequest{})
+				}
+				sendPresenceRPC(s, createdID, editID, "creating")
+				st.runOnMain(s, func() {
+					st.mergeNoteTree(notes)
+					st.recordPresence(editID)
+					st.bump(s)
+				})
 			})
 			st.bumpDoc(s)
 		} else {
@@ -423,7 +505,6 @@ func (st *Page) createNoteRPC(s *state.App, title string, ty protocol.NoteType, 
 	}
 
 	// Offline / standalone fallback keeps UI responsive.
-	st.mu.Lock()
 	createdEntry = st.createNoteLocked(title, ty)
 	st.lastSubRoute = createdEntry.ID
 	st.noteLoadID = createdEntry.ID
@@ -438,7 +519,6 @@ func (st *Page) createNoteRPC(s *state.App, title string, ty protocol.NoteType, 
 	st.EditingBlockID = "b2"
 	st.pendingCaret = 0
 	st.docSave.ResetClean(true)
-	st.mu.Unlock()
 	st.EditDraft.Set("")
 	st.saveAndRestoreNoteScroll(prevNoteID, createdEntry.ID)
 	s.RecordSelection(state.RouteNotes, createdEntry.ID)
@@ -466,7 +546,6 @@ func (st *Page) selectAndLoadNote(s *state.App, entry noteEntry, verified *proto
 	}
 	st.SelectedNoteID.Set(entry.ID)
 	st.scheduleNoteBacklinksLoad(s, entry.ID)
-	st.mu.Lock()
 	st.lastSubRoute = entry.ID
 	st.noteLoadID = entry.ID
 	if entry.ID != st.embedTarget {
@@ -515,14 +594,17 @@ func (st *Page) selectAndLoadNote(s *state.App, entry noteEntry, verified *proto
 		st.lastPersistedBlocks = nil
 	}
 	tg := st.ensureTasksLocked()
-	st.mu.Unlock()
 
 	if platform.IsAppRunning() {
 		st.bump(s)
 		tg.Go("notes-load-"+entry.ID, func(_ context.Context) {
-			st.fetchNoteDetailAndContent(s, entry, verified)
-			st.emitPresenceRPC(s, entry.ID, "b1", "viewing")
-			st.wakeFromBackground(s)
+			bundle := fetchNoteDetailBundle(s, entry, verified)
+			sendPresenceRPC(s, entry.ID, "b1", "viewing")
+			st.runOnMain(s, func() {
+				st.applyNoteDetailBundle(entry, bundle)
+				st.recordPresence("b1")
+				st.bump(s)
+			})
 		})
 		return
 	}
@@ -532,99 +614,126 @@ func (st *Page) selectAndLoadNote(s *state.App, entry noteEntry, verified *proto
 	st.bump(s)
 }
 
-func (st *Page) fetchNoteDetailAndContent(s *state.App, entry noteEntry, verified *protocol.Note) {
+func fetchNoteDetailBundle(s *state.App, entry noteEntry, verified *protocol.Note) noteDetailBundle {
+	var out noteDetailBundle
+	out.verified = verified
+	if s == nil || s.Bridge == nil {
+		return out
+	}
 	noteID := protocol.NoteId(entry.ID)
-	// 1. note.get
-	if verified == nil {
-		if loaded, err := state.CallRPC[protocol.Note](context.Background(), s, protocol.EndpointNoteGet, protocol.NoteGetInput{ID: noteID}); err == nil && loaded.ID == noteID {
-			verified = &loaded
+	if out.verified == nil {
+		if loaded, err := s.Bridge.Call(context.Background(), protocol.OpNoteGet, protocol.NoteGetInput{ID: noteID}); err == nil && loaded.ID == noteID {
+			out.verified = &loaded
 		}
 	}
-	if verified != nil {
-		st.mu.Lock()
-		if st.noteLoadID != "" && st.noteLoadID != entry.ID {
-			st.mu.Unlock()
-			return
-		}
-		st.ActiveNote = verified
-		st.ActiveVersion = max(verified.Version, 1)
-		for i := range st.Entries {
-			if st.Entries[i].ID == entry.ID {
-				st.Entries[i].Title = verified.Title
-				st.Entries[i].Updated = max(verified.Updated, verified.At, st.Entries[i].Updated)
-				if verified.Preview != nil {
-					st.Entries[i].Preview = verified.Preview
-				}
-				break
-			}
-		}
-		if verified.Cover != nil && verified.Cover.AssetPath != nil {
-			st.applyCoverPresetLocked(*verified.Cover.AssetPath)
-		}
-		st.mu.Unlock()
-	}
-
-	// 2. note.content.get
-	if content, err := state.CallRPC[protocol.NoteContent](context.Background(), s, protocol.EndpointNoteContentGet, protocol.NoteReadRequest{ID: noteID}); err == nil && strings.TrimSpace(content.Content) != "" {
-		st.mu.Lock()
-		if st.noteLoadID != "" && st.noteLoadID != entry.ID {
-			st.mu.Unlock()
-			return
-		}
-		if content.Version > 0 {
-			st.ActiveVersion = content.Version
-		}
+	if content, err := s.Bridge.Call(context.Background(), protocol.OpNoteContentGet, protocol.NoteReadRequest{ID: noteID}); err == nil && strings.TrimSpace(content.Content) != "" {
+		out.content = content
+		out.hasContent = true
 		switch entry.NoteType {
 		case protocol.NoteTypeBase:
 			if parsed, perr := note.ParseBaseDocument(content.Content); perr == nil && len(parsed.Sheets) > 0 {
 				docCopy := parsed
-				st.BaseDocs[entry.ID] = &docCopy
+				out.parsedBase = &docCopy
 			}
 		case protocol.NoteTypeCanvas:
 			if board, perr := wb.ParseBoardJSON(content.Content); perr == nil {
-				st.WBCtrl = wb.NewWhiteboardController(board)
-				st.WBCamera.Reset()
-				st.WBGuidance.Clear()
-				st.wbEdit = nil
-				st.WBFollowActive, st.WBInteracting = false, false
+				boardCopy := board
+				out.parsedBoard = &boardCopy
 			}
 		default:
 			parsed, perr := note.ParseDocDocument(content.Content)
 			if perr != nil {
 				parsed = note.DocFromMarkdown(content.Content)
 			}
-			st.DocBlocks = parsed.Blocks
-			st.lastPersistedBlocks = cloneDocBlocksSlice(parsed.Blocks)
-			st.syncNextBlockSeqLocked(parsed.Blocks)
-			st.LoadedCustomDoc = true
-			if len(parsed.Blocks) > 0 {
-				if first, ok := parsed.Blocks[0].Kind.PrimaryText(); ok && strings.TrimSpace(first) != "" {
-					_ = st.CRDT.TextUpdateDiff("b0", first)
+			out.parsedDoc = &parsed
+		}
+	}
+	if entry.NoteType == protocol.NoteTypeDoc {
+		coverPath := ""
+		if out.verified != nil && out.verified.Cover != nil && out.verified.Cover.AssetPath != nil {
+			coverPath = *out.verified.Cover.AssetPath
+		}
+		var blocks []protocol.DocBlock
+		if out.parsedDoc != nil {
+			blocks = out.parsedDoc.Blocks
+		}
+		out.attachments = resolveNoteImagesRPC(s, entry.ID, coverPath, blocks)
+	}
+	out.collab = fetchNoteCollabBundle(s, entry.ID)
+	return out
+}
+
+func (st *Page) applyNoteDetailBundle(entry noteEntry, bundle noteDetailBundle) bool {
+	if st.noteLoadID != "" && st.noteLoadID != entry.ID {
+		return false
+	}
+	if bundle.verified != nil {
+		st.ActiveNote = bundle.verified
+		st.ActiveVersion = max(bundle.verified.Version, 1)
+		for i := range st.Entries {
+			if st.Entries[i].ID == entry.ID {
+				st.Entries[i].Title = bundle.verified.Title
+				st.Entries[i].Updated = max(bundle.verified.Updated, bundle.verified.At, st.Entries[i].Updated)
+				if bundle.verified.Preview != nil {
+					st.Entries[i].Preview = bundle.verified.Preview
+				}
+				break
+			}
+		}
+		if bundle.verified.Cover != nil && bundle.verified.Cover.AssetPath != nil {
+			st.applyCoverPresetLocked(*bundle.verified.Cover.AssetPath)
+		}
+	}
+	if bundle.hasContent {
+		if bundle.content.Version > 0 {
+			st.ActiveVersion = bundle.content.Version
+		}
+		switch entry.NoteType {
+		case protocol.NoteTypeBase:
+			if bundle.parsedBase != nil {
+				st.BaseDocs[entry.ID] = bundle.parsedBase
+			}
+		case protocol.NoteTypeCanvas:
+			if bundle.parsedBoard != nil {
+				st.WBCtrl = wb.NewWhiteboardController(*bundle.parsedBoard)
+				st.WBCamera.Reset()
+				st.WBGuidance.Clear()
+				st.wbEdit = nil
+				st.WBFollowActive, st.WBInteracting = false, false
+			}
+		default:
+			if bundle.parsedDoc != nil {
+				st.DocBlocks = bundle.parsedDoc.Blocks
+				st.lastPersistedBlocks = cloneDocBlocksSlice(bundle.parsedDoc.Blocks)
+				st.syncNextBlockSeqLocked(bundle.parsedDoc.Blocks)
+				st.LoadedCustomDoc = true
+				if len(bundle.parsedDoc.Blocks) > 0 {
+					if first, ok := bundle.parsedDoc.Blocks[0].Kind.PrimaryText(); ok && strings.TrimSpace(first) != "" {
+						_ = st.CRDT.TextUpdateDiff("b0", first)
+					}
 				}
 			}
 		}
-		st.mu.Unlock()
 	}
+	if len(bundle.attachments) > 0 {
+		st.Attachments = append(st.Attachments, bundle.attachments...)
+	}
+	st.applyNoteCollabBundle(entry.ID, bundle.collab)
+	return true
+}
 
-	if entry.NoteType == protocol.NoteTypeDoc {
-		st.resolveNoteImages(s, entry.ID)
-	}
-	// 3. note.comment.list + note.presence.list + note.suggestion.list
-	st.fetchNoteCollabData(s, entry.ID)
+func (st *Page) fetchNoteDetailAndContent(s *state.App, entry noteEntry, verified *protocol.Note) {
+	bundle := fetchNoteDetailBundle(s, entry, verified)
+	st.applyNoteDetailBundle(entry, bundle)
 }
 
 func (st *Page) applyDocOpsRPC(s *state.App, noteID string, ops []protocol.DocMutationOp, summary string) error {
 	return st.applyDocOpsSeqRPC(s, noteID, ops, summary, 0, false)
 }
 
-func (st *Page) applyDocOpsSeqRPC(s *state.App, noteID string, ops []protocol.DocMutationOp, summary string, seq uint64, trackedInFlight bool) error {
-	if len(ops) == 0 {
-		if trackedInFlight {
-			st.mu.Lock()
-			st.docSave.FinishSave(seq, true, "")
-			st.mu.Unlock()
-		}
-		return nil
+func sendDocOpsRPC(s *state.App, noteID string, ops []protocol.DocMutationOp, summary string) (protocol.DocView, error) {
+	if s == nil || s.Bridge == nil {
+		return protocol.DocView{}, fmt.Errorf("bridge unavailable")
 	}
 	origin := "human:desktop"
 	req := protocol.NoteDocApplyOpsRequest{
@@ -633,12 +742,13 @@ func (st *Page) applyDocOpsSeqRPC(s *state.App, noteID string, ops []protocol.Do
 		Origin:  &origin,
 		Summary: &summary,
 	}
-	dv, err := state.CallRPC[protocol.DocView](context.Background(), s, protocol.EndpointNoteDocApplyOps, req)
-	st.mu.Lock()
+	return s.Bridge.Call(context.Background(), protocol.OpNoteDocApplyOps, req)
+}
+
+func (st *Page) applyDocOpsResult(noteID string, dv protocol.DocView, err error, seq uint64, trackedInFlight bool) {
 	if err != nil {
 		st.docSave.FinishSave(seq, trackedInFlight, locales.NotesSaveSyncFailed()+err.Error())
-		st.mu.Unlock()
-		return err
+		return
 	}
 	st.docSave.FinishSave(seq, trackedInFlight, "")
 	for i := range st.Entries {
@@ -658,6 +768,16 @@ func (st *Page) applyDocOpsSeqRPC(s *state.App, noteID string, ops []protocol.Do
 		}
 		st.LastStatusMsg = "已保存变更"
 	}
-	st.mu.Unlock()
-	return nil
+}
+
+func (st *Page) applyDocOpsSeqRPC(s *state.App, noteID string, ops []protocol.DocMutationOp, summary string, seq uint64, trackedInFlight bool) error {
+	if len(ops) == 0 {
+		if trackedInFlight {
+			st.docSave.FinishSave(seq, true, "")
+		}
+		return nil
+	}
+	dv, err := sendDocOpsRPC(s, noteID, ops, summary)
+	st.applyDocOpsResult(noteID, dv, err, seq, trackedInFlight)
+	return err
 }

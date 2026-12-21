@@ -13,7 +13,7 @@ import (
 
 // The preview is read-only. Show every effect, including the files or references
 // the server says will be retained, before offering the separate action again.
-func (pg *Page) renderJobPreview(s *state.App, p design.Palette, id, label string, op protocol.EndpointId) {
+func (pg *Page) renderJobPreview(s *state.App, p design.Palette, id, label string, op protocol.Descriptor[protocol.MediaJobRequest, protocol.Preview]) {
 	open := myui.NewSignal(false)
 	effects := myui.NewSignalFunc([]string{}, nil)
 	design.Dialog(open, design.DialogOptions{
@@ -31,7 +31,7 @@ func (pg *Page) renderJobPreview(s *state.App, p design.Palette, id, label strin
 			return
 		}
 		pg.busy.Set(true)
-		state.CallRPCAsync(s, "media-preview", 30*time.Second, op, protocol.MediaJobRequest{Id: id}, func(preview protocol.Preview, err error) {
+		pg.callRPC(s, "media-preview", 30*time.Second, op, protocol.MediaJobRequest{Id: id}, func(preview protocol.Preview, err error) {
 			if err != nil || preview.Does == nil {
 				pg.setActionStatus(s, true, locales.MediaActionFailed())
 				return
@@ -62,13 +62,13 @@ func (pg *Page) cleanupJob(s *state.App, j jobViewRow) {
 	switch j.Category {
 	case FilterAudio:
 		pg.busy.Set(true)
-		state.CallRPCAsync(s, "media-cleanup", 30*time.Second, protocol.EndpointMediaAudioCleanup, req, func(job protocol.MediaAudioJob, err error) {
+		pg.callRPC(s, "media-cleanup", 30*time.Second, protocol.OpMediaAudioCleanup, req, func(job protocol.MediaAudioJob, err error) {
 			settled := job.Phase == protocol.MediaPhaseReady || job.Phase == protocol.MediaPhaseFailed
 			finish(err, job.Id == j.ID && settled && !job.CanCleanup && job.Problem == "", locales.MediaAudioCleanedUp())
 		})
 	case FilterUnderstanding:
 		pg.busy.Set(true)
-		state.CallRPCAsync(s, "media-cleanup", 30*time.Second, protocol.EndpointMediaUnderstandingCleanup, req, func(job protocol.MediaUnderstandingJob, err error) {
+		pg.callRPC(s, "media-cleanup", 30*time.Second, protocol.OpMediaUnderstandingCleanup, req, func(job protocol.MediaUnderstandingJob, err error) {
 			finish(err, job.Id == j.ID && job.Cleanup == protocol.MediaCleanupDone && !job.CanCleanup, locales.MediaUnderstandingCleanedUp())
 		})
 	}

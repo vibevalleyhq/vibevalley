@@ -144,8 +144,6 @@ type notesDocSnap struct {
 }
 
 func (st *Page) snapshotNotesChrome() notesChromeSnap {
-	st.mu.Lock()
-	defer st.mu.Unlock()
 	collapsed := make(map[string]bool, len(st.TreeCollapsed))
 	maps.Copy(collapsed, st.TreeCollapsed)
 	var pending []noteSuggestionItem
@@ -179,8 +177,6 @@ func (st *Page) snapshotNotesChrome() notesChromeSnap {
 }
 
 func (st *Page) snapshotNotesDoc() notesDocSnap {
-	st.mu.Lock()
-	defer st.mu.Unlock()
 	b0Text, _ := st.CRDT.TextGet("b0")
 	b1Text, _ := st.CRDT.TextGet("b1")
 	b2Text, _ := st.CRDT.TextGet("b2")

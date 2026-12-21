@@ -54,12 +54,9 @@ func TestNotesAll18ServerRPCsWired(t *testing.T) {
 		t.Fatalf("click note-tree-note-oauth: %v", err)
 	}
 	tester.Frame()
-	st.mu.Lock()
 	if st.ActiveVersion != 3 || !st.LoadedCustomDoc || len(st.DocBlocks) != 2 {
-		st.mu.Unlock()
 		t.Fatalf("expected server-loaded doc version=3 blocks=2, got ver=%d custom=%v blocks=%d", st.ActiveVersion, st.LoadedCustomDoc, len(st.DocBlocks))
 	}
-	st.mu.Unlock()
 
 	// 4. note.doc.applyOps (inline edit block + slash insert H2)
 	if err := tester.Click("block-read-srv_b1"); err != nil {
@@ -194,9 +191,7 @@ func TestNotesAll18ServerRPCsWired(t *testing.T) {
 
 	// 17. note.canvas.applyTemplate
 	st.SelectedNoteID.Set("note-canvas")
-	st.mu.Lock()
 	st.ActiveTab = notesTabWhiteboard
-	st.mu.Unlock()
 	st.bump(sh)
 	tester.Frame()
 	if err := tester.Click("wb-template-menu"); err != nil {
@@ -243,9 +238,7 @@ func TestNotesBaseInteractiveCellEditAddRowAddCol(t *testing.T) {
 		t.Fatalf("AttachEmbedded: %v", err)
 	}
 	st.SelectedNoteID.Set("note-tracker")
-	st.mu.Lock()
 	st.ActiveTab = notesTabBase
-	st.mu.Unlock()
 
 	tester := myui.NewTester(func() {
 		myui.Dynamic(func() {
@@ -261,12 +254,9 @@ func TestNotesBaseInteractiveCellEditAddRowAddCol(t *testing.T) {
 		t.Fatalf("click base-add-row: %v", err)
 	}
 	tester.Frame()
-	st.mu.Lock()
 	if got := len(st.BaseDocs["note-tracker"].Sheets[0].Rows); got != 5 {
-		st.mu.Unlock()
 		t.Fatalf("expected 5 base rows after add-row, got %d", got)
 	}
-	st.mu.Unlock()
 
 	// Add Column -> persists via note.file.write
 	if err := tester.Click("base-add-col-toggle"); err != nil {
@@ -279,12 +269,9 @@ func TestNotesBaseInteractiveCellEditAddRowAddCol(t *testing.T) {
 		t.Fatalf("click base-add-col-confirm: %v", err)
 	}
 	tester.Frame()
-	st.mu.Lock()
 	if got := len(st.BaseDocs["note-tracker"].Sheets[0].Columns); got != 6 {
-		st.mu.Unlock()
 		t.Fatalf("expected 6 base columns after add-column, got %d", got)
 	}
-	st.mu.Unlock()
 
 	// Explicit Select choice: r2 status Doing -> Done doubles weighted points (5 * 2 = 10)
 	if err := tester.Click("base-cell-r2-status"); err != nil {
@@ -298,10 +285,8 @@ func TestNotesBaseInteractiveCellEditAddRowAddCol(t *testing.T) {
 		t.Fatal(err)
 	}
 	tester.Frame()
-	st.mu.Lock()
 	sheet := st.BaseDocs["note-tracker"].Sheets[0]
 	evalR2 := note.EvaluateRowFormulas(sheet.Columns, sheet.Rows[1])
-	st.mu.Unlock()
 	if got := note.CellAsText(evalR2.Cells["status"]); got != "Done" {
 		t.Fatalf("expected r2 status=Done after click, got %q", got)
 	}
@@ -341,9 +326,7 @@ func TestNotesBaseInteractiveCellEditAddRowAddCol(t *testing.T) {
 	}
 	tester.Key(0, myui.KeyEnter)
 	tester.Frame()
-	st.mu.Lock()
 	gotTitle := note.CellAsText(st.BaseDocs["note-tracker"].Sheets[0].Rows[0].Cells["title"])
-	st.mu.Unlock()
 	if gotTitle != "网关 OAuth2 令牌轮换（已验收）" {
 		t.Fatalf("expected updated title, got %q", gotTitle)
 	}
@@ -359,9 +342,7 @@ func TestNotesWhiteboardInteractiveShapesConnectMoveTemplatesUndoRedo(t *testing
 		t.Fatalf("AttachEmbedded: %v", err)
 	}
 	st.SelectedNoteID.Set("note-canvas")
-	st.mu.Lock()
 	st.ActiveTab = notesTabWhiteboard
-	st.mu.Unlock()
 
 	tester := myui.NewTester(func() {
 		myui.Dynamic(func() {
@@ -372,9 +353,7 @@ func TestNotesWhiteboardInteractiveShapesConnectMoveTemplatesUndoRedo(t *testing
 	defer tester.Close()
 	tester.Frame()
 
-	st.mu.Lock()
 	initialCount := len(st.WBCtrl.Doc.Elements)
-	st.mu.Unlock()
 
 	defer tester.Close()
 	viewport := noteBounds(t, tester, "whiteboard-host")
@@ -406,7 +385,6 @@ func TestNotesWhiteboardInteractiveShapesConnectMoveTemplatesUndoRedo(t *testing
 	tester.Drag(point(310, 300), point(530, 300))
 	tester.Frame()
 
-	st.mu.Lock()
 	countAfterConnect := len(st.WBCtrl.Doc.Elements)
 	hasArrow := false
 	for _, el := range st.WBCtrl.Doc.Elements {
@@ -415,7 +393,6 @@ func TestNotesWhiteboardInteractiveShapesConnectMoveTemplatesUndoRedo(t *testing
 			break
 		}
 	}
-	st.mu.Unlock()
 	if countAfterConnect != initialCount+3 || !hasArrow {
 		t.Fatalf("expected %d elements with bound arrow after add+sticky+connect, got count=%d hasArrow=%v", initialCount+3, countAfterConnect, hasArrow)
 	}
@@ -425,9 +402,7 @@ func TestNotesWhiteboardInteractiveShapesConnectMoveTemplatesUndoRedo(t *testing
 		t.Fatalf("click wb-undo: %v", err)
 	}
 	tester.Frame()
-	st.mu.Lock()
 	countAfterUndo := len(st.WBCtrl.Doc.Elements)
-	st.mu.Unlock()
 	if countAfterUndo != initialCount+2 {
 		t.Fatalf("expected %d elements after undo, got %d", initialCount+2, countAfterUndo)
 	}
@@ -436,9 +411,7 @@ func TestNotesWhiteboardInteractiveShapesConnectMoveTemplatesUndoRedo(t *testing
 		t.Fatalf("click wb-redo: %v", err)
 	}
 	tester.Frame()
-	st.mu.Lock()
 	countAfterRedo := len(st.WBCtrl.Doc.Elements)
-	st.mu.Unlock()
 	if countAfterRedo != initialCount+3 {
 		t.Fatalf("expected %d elements after redo, got %d", initialCount+3, countAfterRedo)
 	}

@@ -1,6 +1,8 @@
 package notes
 
 import (
+	"context"
+
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	wb "vibevalley.dev/vibevalley/pkg/canvas"
@@ -225,14 +227,12 @@ func newDefaultWhiteboardController() *wb.WhiteboardController {
 
 func (st *Page) persistWhiteboardRPC(s *state.App, summary string) {
 	noteID := st.SelectedNoteID.Get()
-	st.mu.Lock()
 	ctrl := st.WBCtrl
 	var encoded string
 	var encErr error
 	if ctrl != nil {
 		encoded, encErr = wb.EncodeBoardJSON(&ctrl.Doc)
 	}
-	st.mu.Unlock()
 	if encErr == nil && encoded != "" {
 		entryPath := protocol.TypeSpec(protocol.NoteTypeCanvas).EntryPath
 		st.writeNoteFileRPC(s, noteID, entryPath, encoded, summary)
@@ -241,9 +241,7 @@ func (st *Page) persistWhiteboardRPC(s *state.App, summary string) {
 }
 
 func (st *Page) undoRedoWhiteboardRPC(s *state.App, redo bool) {
-	st.mu.Lock()
 	if st.WBCtrl == nil {
-		st.mu.Unlock()
 		return
 	}
 	action := wb.BoardAction{Kind: wb.ActionUndo}
@@ -253,12 +251,10 @@ func (st *Page) undoRedoWhiteboardRPC(s *state.App, redo bool) {
 		summary = "whiteboard redo"
 	}
 	if len(st.WBCtrl.RunAction(action)) == 0 {
-		st.mu.Unlock()
 		return
 	}
 	st.WBCtrl.RebuildIndex()
 	st.LastStatusMsg = summary
-	st.mu.Unlock()
 
 	st.persistWhiteboardRPC(s, summary)
 	st.bump(s)
@@ -269,13 +265,15 @@ func (st *Page) applyCanvasTemplateRPC(s *state.App, tpl protocol.WhiteboardMeet
 	mode := protocol.WhiteboardTemplateModeApply
 	origin := "human:desktop"
 	summary := "apply template " + string(tpl)
-	_, _ = st.callNoteRPC(s, protocol.EndpointNoteCanvasApplyTemplate.Op(), protocol.NoteCanvasApplyTemplateRequest{
-		ID:       protocol.NoteId(noteID),
-		Template: tpl,
-		Mode:     &mode,
-		Origin:   &origin,
-		Summary:  &summary,
-	})
+	if s != nil && s.Bridge != nil {
+		_, _ = s.Bridge.Call(context.Background(), protocol.OpNoteCanvasApplyTemplate, protocol.NoteCanvasApplyTemplateRequest{
+			ID:       protocol.NoteId(noteID),
+			Template: tpl,
+			Mode:     &mode,
+			Origin:   &origin,
+			Summary:  &summary,
+		})
+	}
 
 	kitTpl := wb.TemplateArchitecture
 	switch tpl {
@@ -287,7 +285,6 @@ func (st *Page) applyCanvasTemplateRPC(s *state.App, tpl protocol.WhiteboardMeet
 		kitTpl = wb.TemplateQuadrant
 	}
 
-	st.mu.Lock()
 	if st.WBCtrl == nil {
 		st.WBCtrl = newDefaultWhiteboardController()
 	}
@@ -300,7 +297,6 @@ func (st *Page) applyCanvasTemplateRPC(s *state.App, tpl protocol.WhiteboardMeet
 	st.WBCamera.Reset()
 	st.WBLastTemplate = tpl
 	st.LastStatusMsg = "已应用白板模板: " + string(tpl)
-	st.mu.Unlock()
 	if st.wbTemplateSig != nil {
 		st.wbTemplateSig.Set(false)
 	}

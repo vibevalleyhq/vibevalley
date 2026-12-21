@@ -33,29 +33,23 @@ func renderNotesMorePopover(p design.Palette, s *state.App, st *Page, activeEntr
 					st.coverPickerSig.Set(nextCover)
 				})
 				design.MenuRow("add", locales.NotesSlashBlock(), "", false, p).Style(style.Width(style.Percent(100)), style.Height(28)).Label("notes-menu-slash").OnClick(func() {
-					st.mu.Lock()
 					st.uxLocked().SlashQuery = ""
 					st.SlashAfterBlockID = st.EditingBlockID
 					st.SlashMenuIdx = 0
 					st.SlashMenuOpen = !st.SlashMenuOpen
-					st.mu.Unlock()
 					st.moreMenuSig.Set(false)
 					st.bump(s)
 				})
 				design.MenuRow("link", locales.NotesUnfurlUrl(), "", false, p).Style(style.Width(style.Percent(100)), style.Height(28)).Label("notes-menu-unfurl").OnClick(func() {
-					st.mu.Lock()
 					st.AssetPanelOpen = false
 					st.UnfurlOpen = !st.UnfurlOpen
-					st.mu.Unlock()
 					st.moreMenuSig.Set(false)
 					st.bump(s)
 				})
 				design.MenuRow("attach", locales.NotesImportAsset(), "", false, p).Style(style.Width(style.Percent(100)), style.Height(28)).Label("notes-menu-asset").OnClick(func() {
-					st.mu.Lock()
 					st.assetAnchor = ""
 					st.UnfurlOpen = false
 					st.AssetPanelOpen = !st.AssetPanelOpen
-					st.mu.Unlock()
 					st.moreMenuSig.Set(false)
 					st.bump(s)
 				})
@@ -72,9 +66,7 @@ func renderNotesMorePopover(p design.Palette, s *state.App, st *Page, activeEntr
 					return
 				}
 				design.MenuRow("notes", locales.NotesMarkdownView(), "", false, p).Style(style.Width(style.Percent(100)), style.Height(28)).Label("notes-menu-markdown").OnClick(func() {
-					st.mu.Lock()
 					st.ActiveTab = notesTabMarkdown
-					st.mu.Unlock()
 					st.moreMenuSig.Set(false)
 					st.bump(s)
 				})
@@ -86,21 +78,15 @@ func renderNotesMorePopover(p design.Palette, s *state.App, st *Page, activeEntr
 			myui.Column().Style(style.Width(style.Percent(100)), style.Gap(2)).Children(func() {
 				design.MenuRow("download", locales.NotesExportHtml(), "", false, p).Style(style.Width(style.Percent(100)), style.Height(28)).Label("notes-menu-export-html").OnClick(func() { st.moreMenuSig.Set(false); st.exportHTMLRPC(s, activeEntry.ID) })
 				design.MenuRow("folder", locales.NotesDirectoryFiles(), "", false, p).Style(style.Width(style.Percent(100)), style.Height(28)).Label("notes-menu-files").OnClick(func() { st.moreMenuSig.Set(false); st.listNoteFilesRPC(s, activeEntry.ID) })
-				st.mu.Lock()
 				live := st.ServerSynced
-				st.mu.Unlock()
 				if !live {
 					design.MenuRow("log", locales.NotesChart(), "", false, p).Style(style.Width(style.Percent(100)), style.Height(28)).Label("notes-tab-chart").OnClick(func() {
-						st.mu.Lock()
 						st.ActiveTab = notesTabChart
-						st.mu.Unlock()
 						st.moreMenuSig.Set(false)
 						st.bump(s)
 					})
 					design.MenuRow("play", "Motion", "", false, p).Style(style.Width(style.Percent(100)), style.Height(28)).Label("notes-tab-motion").OnClick(func() {
-						st.mu.Lock()
 						st.ActiveTab = notesTabMotion
-						st.mu.Unlock()
 						st.moreMenuSig.Set(false)
 						st.bump(s)
 					})
@@ -109,11 +95,9 @@ func renderNotesMorePopover(p design.Palette, s *state.App, st *Page, activeEntr
 					return
 				}
 				design.MenuRow("present", locales.NotesPresent(), "", false, p).Style(style.Width(style.Percent(100)), style.Height(28)).Label("notes-menu-present").OnClick(func() {
-					st.mu.Lock()
 					ux := st.uxLocked()
 					ux.PresentMode = !ux.PresentMode
 					ux.PresentSlideIdx = 0
-					st.mu.Unlock()
 					st.moreMenuSig.Set(false)
 					st.bump(s)
 				})
@@ -123,9 +107,7 @@ func renderNotesMorePopover(p design.Palette, s *state.App, st *Page, activeEntr
 }
 
 func renderNotesCoverPicker(p design.Palette, s *state.App, st *Page, activeEntry noteEntry) {
-	st.mu.Lock()
 	curPreset := st.CoverPreset
-	st.mu.Unlock()
 
 	myui.Column().
 		Label("notes-cover-picker").
@@ -180,14 +162,12 @@ func renderNotesCoverPicker(p design.Palette, s *state.App, st *Page, activeEntr
 					})
 			})
 			adjustFocal := func(delta float32, reset bool) {
-				st.mu.Lock()
 				ux := st.uxLocked()
 				if reset {
 					ux.CoverFocalY = 0.5
 				} else {
 					ux.CoverFocalY = min(1.0, max(0.0, ux.CoverFocalY+delta))
 				}
-				st.mu.Unlock()
 				bumpSignal(st.coverRev)
 			}
 			myui.Row().Style(style.Width(style.Percent(100)), style.Gap(5), style.Align(style.Center)).Children(func() {
@@ -206,11 +186,9 @@ func renderNotesCoverPicker(p design.Palette, s *state.App, st *Page, activeEntr
 
 func renderNotesSlashMenu(p design.Palette, s *state.App, st *Page, activeEntry noteEntry) {
 	items := allNotesSlashCommands(s)
-	st.mu.Lock()
 	q := st.uxLocked().SlashQuery
 	idx, anchor := st.SlashMenuIdx, st.SlashAfterBlockID
 	auto := st.EditingBlockID == ""
-	st.mu.Unlock()
 	bizblock.SlashMenu(p, bizblock.SlashMenuProps{
 		Items: items, AutoFocus: auto, ActiveIndex: idx,
 		Query: q,
@@ -218,11 +196,9 @@ func renderNotesSlashMenu(p design.Palette, s *state.App, st *Page, activeEntry 
 			st.executeSlashCommand(s, activeEntry.ID, anchor, cmd)
 		},
 		OnClose: func() {
-			st.mu.Lock()
 			st.SlashMenuOpen = false
 			st.SlashAfterBlockID = ""
 			st.uxLocked().SlashQuery = ""
-			st.mu.Unlock()
 			st.bump(s)
 		},
 	})
@@ -237,9 +213,7 @@ func renderNotesUnfurlBar(p design.Palette, s *state.App, st *Page, activeEntry 
 			if k.Key != myui.KeyEscape {
 				return false
 			}
-			st.mu.Lock()
 			st.UnfurlOpen = false
-			st.mu.Unlock()
 			st.bump(s)
 			return true
 		}).
@@ -257,19 +231,15 @@ func renderNotesUnfurlBar(p design.Palette, s *state.App, st *Page, activeEntry 
 			design.ActionButton(locales.CommonClose(), design.ButtonGhost, p).
 				Label("notes-unfurl-close").
 				OnClick(func() {
-					st.mu.Lock()
 					st.UnfurlOpen = false
-					st.mu.Unlock()
 					st.bump(s)
 				})
 		})
 }
 
 func renderNotesAssetDrawer(p design.Palette, s *state.App, st *Page, activeEntry noteEntry) {
-	st.mu.Lock()
 	atts := append([]noteAttachmentItem(nil), st.Attachments...)
 	setAsCover := st.AssetSetAsCover
-	st.mu.Unlock()
 
 	myui.Column().
 		Label("notes-asset-panel").
@@ -279,9 +249,7 @@ func renderNotesAssetDrawer(p design.Palette, s *state.App, st *Page, activeEntr
 			if k.Key != myui.KeyEscape {
 				return false
 			}
-			st.mu.Lock()
 			st.AssetPanelOpen = false
-			st.mu.Unlock()
 			st.bump(s)
 			return true
 		}).
@@ -309,9 +277,7 @@ func renderNotesAssetDrawer(p design.Palette, s *state.App, st *Page, activeEntr
 				design.ActionButton(locales.CommonClose(), design.ButtonGhost, p).
 					Label("notes-asset-close").
 					OnClick(func() {
-						st.mu.Lock()
 						st.AssetPanelOpen = false
-						st.mu.Unlock()
 						st.bump(s)
 					})
 			})
@@ -347,11 +313,9 @@ func renderNotesAssetDrawer(p design.Palette, s *state.App, st *Page, activeEntr
 }
 
 func renderNotesHistoryDrawer(p design.Palette, s *state.App, st *Page, activeEntry noteEntry) {
-	st.mu.Lock()
 	entries := append([]protocol.NoteHistoryEntry(nil), st.HistoryEntries...)
 	selected := st.HistorySelected
 	preview := st.HistoryPreview
-	st.mu.Unlock()
 
 	myui.Column().
 		Label("notes-history-drawer").
@@ -371,9 +335,7 @@ func renderNotesHistoryDrawer(p design.Palette, s *state.App, st *Page, activeEn
 				design.ActionButton(locales.CommonClose(), design.ButtonGhost, p).
 					Label("notes-history-close").
 					OnClick(func() {
-						st.mu.Lock()
 						st.HistoryOpen = false
-						st.mu.Unlock()
 						st.bump(s)
 					})
 			})
@@ -427,7 +389,6 @@ func renderNotesHistoryDrawer(p design.Palette, s *state.App, st *Page, activeEn
 				myui.Column().Label("notes-history-preview").Style(style.Height(250), style.Gap(8), style.Padding(8), style.Background(p.Page)).Children(func() {
 					design.Text(locales.NotesSnapshotPreview(), design.RoleHeading, p)
 					myui.Column().Style(style.Grow(1), style.MinHeight(0), style.Overflow(style.Scroll)).Children(func() {
-						st.mu.Lock()
 						var current string
 						switch preview.NoteType {
 						case protocol.NoteTypeDoc:
@@ -437,7 +398,6 @@ func renderNotesHistoryDrawer(p design.Palette, s *state.App, st *Page, activeEn
 								current = baseRevisionText(*base)
 							}
 						}
-						st.mu.Unlock()
 						if current != "" {
 							renderRevisionChanges(p, current, text)
 						} else {
@@ -488,12 +448,10 @@ func revisionText(preview *protocol.NoteHistoryPreviewResult, id, frontiers stri
 }
 
 func renderNotesFilesDrawer(p design.Palette, s *state.App, st *Page, activeEntry noteEntry) {
-	st.mu.Lock()
 	files := append([]protocol.NoteFileMeta(nil), st.NoteFiles...)
 	selectedPath := st.SelectedFilePath
 	confirmDelPath := st.ConfirmDeleteFilePath
 	fileOpErr := st.FileOpError
-	st.mu.Unlock()
 
 	myui.Column().
 		Label("notes-files-drawer").
@@ -519,11 +477,9 @@ func renderNotesFilesDrawer(p design.Palette, s *state.App, st *Page, activeEntr
 					design.ActionButton(locales.CommonClose(), design.ButtonGhost, p).
 						Label("notes-files-close").
 						OnClick(func() {
-							st.mu.Lock()
 							st.FilesDrawerOpen = false
 							st.ConfirmDeleteFilePath = ""
 							st.FileOpError = ""
-							st.mu.Unlock()
 							st.bump(s)
 						})
 				})
@@ -585,9 +541,7 @@ func renderNotesFilesDrawer(p design.Palette, s *state.App, st *Page, activeEntr
 								design.ActionButton(locales.CommonCancel(), design.ButtonGhost, p).
 									Label(fmt.Sprintf("notes-file-delete-cancel-%d", i)).
 									OnClick(func() {
-										st.mu.Lock()
 										st.ConfirmDeleteFilePath = ""
-										st.mu.Unlock()
 										st.bump(s)
 									})
 							})
@@ -597,10 +551,8 @@ func renderNotesFilesDrawer(p design.Palette, s *state.App, st *Page, activeEntr
 								OnClick(func() {
 									hasOpenDraft := cur.Path == selectedPath && strings.TrimSpace(st.FileEditorDraft.Peek()) != ""
 									if isIrreversibleNoteFile(cur.Path) || hasOpenDraft {
-										st.mu.Lock()
 										st.ConfirmDeleteFilePath = cur.Path
 										st.FileOpError = ""
-										st.mu.Unlock()
 										st.bump(s)
 										return
 									}

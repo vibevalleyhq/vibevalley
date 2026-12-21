@@ -57,7 +57,6 @@ func (st *Page) setCoverRPC(s *state.App, noteID, assetOrPreset string, clear bo
 		req.Source = &src
 	}
 
-	st.mu.Lock()
 	if clear {
 		st.CoverCleared = true
 		st.CoverCustom = ""
@@ -66,27 +65,29 @@ func (st *Page) setCoverRPC(s *state.App, noteID, assetOrPreset string, clear bo
 		st.applyCoverPresetLocked(assetOrPreset)
 		st.LastStatusMsg = "已切换封面 " + assetOrPreset
 	}
-	st.mu.Unlock()
 	if st.coverPickerSig != nil {
 		st.coverPickerSig.Set(false)
 	}
 
-	_, _ = st.callNoteRPC(s, protocol.EndpointNoteCoverSet.Op(), req)
+	if s != nil && s.Bridge != nil {
+		_, _ = s.Bridge.Call(context.Background(), protocol.OpNoteCoverSet, req)
+	}
 	st.bump(s)
 }
 
 func (st *Page) loadHistoryRPC(s *state.App, noteID string) {
-	entries, _ := state.CallRPC[[]protocol.NoteHistoryEntry](context.Background(), s, protocol.EndpointNoteHistoryList, protocol.NoteHistoryListRequest{
-		ID:    protocol.NoteId(noteID),
-		Limit: new(int64(30)),
-	})
-	st.mu.Lock()
+	var entries []protocol.NoteHistoryEntry
+	if s != nil && s.Bridge != nil {
+		entries, _ = s.Bridge.Call(context.Background(), protocol.OpNoteHistoryList, protocol.NoteHistoryListRequest{
+			ID:    protocol.NoteId(noteID),
+			Limit: new(int64(30)),
+		})
+	}
 	st.HistoryPreview = nil
 	st.HistorySelected = ""
 	st.HistoryEntries = entries
 	st.dismissNoteDrawersLocked()
 	st.HistoryOpen = true
-	st.mu.Unlock()
 	if st.moreMenuSig != nil {
 		st.moreMenuSig.Set(false)
 	}
@@ -94,34 +95,34 @@ func (st *Page) loadHistoryRPC(s *state.App, noteID string) {
 }
 
 func (st *Page) previewHistoryRPC(s *state.App, noteID, frontiers string) {
-	if preview, err := state.CallRPC[protocol.NoteHistoryPreviewResult](context.Background(), s, protocol.EndpointNoteHistoryPreview, protocol.NoteHistoryPreviewRequest{
-		ID:        protocol.NoteId(noteID),
-		Frontiers: frontiers,
-	}); err == nil && preview.Frontiers != "" {
-		st.mu.Lock()
-		st.HistorySelected = frontiers
-		st.HistoryPreview = &preview
-		st.LastStatusMsg = "正在预览修订 " + nfTruncateRunes(frontiers, 16)
-		st.mu.Unlock()
-		st.bump(s)
-		return
+	if s != nil && s.Bridge != nil {
+		if preview, err := s.Bridge.Call(context.Background(), protocol.OpNoteHistoryPreview, protocol.NoteHistoryPreviewRequest{
+			ID:        protocol.NoteId(noteID),
+			Frontiers: frontiers,
+		}); err == nil && preview.Frontiers != "" {
+			st.HistorySelected = frontiers
+			st.HistoryPreview = &preview
+			st.LastStatusMsg = "正在预览修订 " + nfTruncateRunes(frontiers, 16)
+			st.bump(s)
+			return
+		}
 	}
-	st.mu.Lock()
 	st.HistorySelected = frontiers
 	st.HistoryPreview = nil
-	st.mu.Unlock()
 	st.bump(s)
 }
 
 func (st *Page) restoreHistoryRPC(s *state.App, noteID, frontiers string) {
-	st.mu.Lock()
 	active := st.selectedEntryLocked()
 	valid := active.ID == noteID && st.HistorySelected == frontiers && revisionText(st.HistoryPreview, noteID, frontiers) != ""
-	st.mu.Unlock()
 	if !valid {
 		return
 	}
-	_, err := st.callNoteRPC(s, protocol.EndpointNoteHistoryRestore.Op(), protocol.NoteHistoryRestoreRequest{ID: noteID, Frontiers: frontiers})
+	if s == nil || s.Bridge == nil {
+		s.NotifyError(locales.NotesRestore(), fmt.Errorf("bridge unavailable"))
+		return
+	}
+	_, err := s.Bridge.Call(context.Background(), protocol.OpNoteHistoryRestore, protocol.NoteHistoryRestoreRequest{ID: noteID, Frontiers: frontiers})
 	if err != nil {
 		s.NotifyError(locales.NotesRestore(), err)
 		return
@@ -133,11 +134,13 @@ func (st *Page) exportHTMLRPC(s *state.App, noteID string) {
 	if st.moreMenuSig != nil {
 		st.moreMenuSig.Set(false)
 	}
-	st.mu.Lock()
 	st.ExportResult = nil
-	st.mu.Unlock()
+	if s == nil || s.Bridge == nil {
+		st.showNotice(s, noteID, locales.NotesExportFailure(), func() { st.exportHTMLRPC(s, noteID) })
+		return
+	}
 	preset := protocol.NoteExportPresetDoc
-	res, err := state.CallRPC[protocol.NoteExportHtmlResult](context.Background(), s, protocol.EndpointNoteExportHtml, protocol.NoteExportHtmlRequest{ID: protocol.NoteId(noteID), Preset: &preset})
+	res, err := s.Bridge.Call(context.Background(), protocol.OpNoteExportHtml, protocol.NoteExportHtmlRequest{ID: protocol.NoteId(noteID), Preset: &preset})
 	if err != nil || res.Path == "" || res.Bytes == 0 {
 		st.showNotice(s, noteID, locales.NotesExportFailure(), func() { st.exportHTMLRPC(s, noteID) })
 		return
@@ -158,9 +161,7 @@ func (st *Page) finishExport(s *state.App, noteID string, res protocol.NoteExpor
 		if readErr == nil && len(data) > 0 && uint64(len(data)) == res.Bytes {
 			saved, writeErr := note.WriteExportHTMLAtomic(dest, string(data))
 			if writeErr == nil {
-				st.mu.Lock()
 				st.ExportResult = &saved
-				st.mu.Unlock()
 				st.showNotice(s, noteID, locales.NotesExportSaved(saved.Path), nil)
 				return
 			}
@@ -169,20 +170,10 @@ func (st *Page) finishExport(s *state.App, noteID string, res protocol.NoteExpor
 	st.showNotice(s, noteID, locales.NotesExportFailure(), func() { st.exportHTMLRPC(s, noteID) })
 }
 
-func (st *Page) emitPresenceAsync(s *state.App, noteID, blockID, status string) {
-	if !platform.IsAppRunning() {
-		st.emitPresenceRPC(s, noteID, blockID, status)
+func sendPresenceRPC(s *state.App, noteID, blockID, status string) {
+	if s == nil || s.Bridge == nil {
 		return
 	}
-	st.mu.Lock()
-	tg := st.ensureTasksLocked()
-	st.mu.Unlock()
-	tg.Go("notes-presence-"+noteID, func(_ context.Context) {
-		st.emitPresenceRPC(s, noteID, blockID, status)
-	})
-}
-
-func (st *Page) emitPresenceRPC(s *state.App, noteID, blockID, status string) {
 	now := time.Now().UnixMilli()
 	color := "#4D7A2A"
 	req := protocol.NotePresenceUpdateRequest{
@@ -197,11 +188,28 @@ func (st *Page) emitPresenceRPC(s *state.App, noteID, blockID, status string) {
 			UpdatedAt: now,
 		},
 	}
-	_, _ = st.callNoteRPC(s, protocol.EndpointNotePresenceUpdate.Op(), req)
-	st.mu.Lock()
+	_ = s.Bridge.CallVoid(context.Background(), protocol.OpNotePresenceUpdate, req)
+}
+
+func (st *Page) recordPresence(blockID string) {
 	st.LastPresenceBlock = blockID
 	st.PresenceUpdates++
-	st.mu.Unlock()
+}
+
+func (st *Page) emitPresenceAsync(s *state.App, noteID, blockID, status string) {
+	if !platform.IsAppRunning() {
+		st.emitPresenceRPC(s, noteID, blockID, status)
+		return
+	}
+	st.recordPresence(blockID)
+	st.ensureTasksLocked().Go("notes-presence-"+noteID, func(_ context.Context) {
+		sendPresenceRPC(s, noteID, blockID, status)
+	})
+}
+
+func (st *Page) emitPresenceRPC(s *state.App, noteID, blockID, status string) {
+	sendPresenceRPC(s, noteID, blockID, status)
+	st.recordPresence(blockID)
 }
 
 func (st *Page) unfurlURLRPC(s *state.App, noteID, rawURL string) {
@@ -209,7 +217,13 @@ func (st *Page) unfurlURLRPC(s *state.App, noteID, rawURL string) {
 	if u == "" {
 		return
 	}
-	meta, err := state.CallRPC[protocol.EmbedMeta](context.Background(), s, protocol.EndpointNoteEmbedUnfurl, protocol.NoteEmbedUnfurlRequest{Url: u})
+	var meta protocol.EmbedMeta
+	var err error
+	if s != nil && s.Bridge != nil {
+		meta, err = s.Bridge.Call(context.Background(), protocol.OpNoteEmbedUnfurl, protocol.NoteEmbedUnfurlRequest{Url: u})
+	} else {
+		err = fmt.Errorf("bridge unavailable")
+	}
 	if err != nil || meta.CanonicalUrl == "" {
 		title := u
 		site := "Web Link"
@@ -221,7 +235,6 @@ func (st *Page) unfurlURLRPC(s *state.App, noteID, rawURL string) {
 		}
 	}
 
-	st.mu.Lock()
 	st.UnfurlResults = append(st.UnfurlResults, meta)
 	st.NextBlockSeq++
 	blockID := fmt.Sprintf("blk_embed_%d", st.NextBlockSeq)
@@ -237,7 +250,6 @@ func (st *Page) unfurlURLRPC(s *state.App, noteID, rawURL string) {
 	}
 	st.DocBlocks = append(st.DocBlocks, embedBlock)
 	st.LastStatusMsg = "已解析链接预览: " + meta.CanonicalUrl
-	st.mu.Unlock()
 
 	_ = st.applyDocOpsRPC(s, noteID, []protocol.DocMutationOp{{
 		Op:          protocol.DocMutationOpInsertBlock,
@@ -260,7 +272,11 @@ func (st *Page) uploadAndImportAttachmentRPC(s *state.App, noteID, sourcePath st
 		return
 	}
 	retry := func() { st.uploadAndImportAttachmentRPC(s, noteID, p, setAsCover) }
-	att, err := state.CallRPC[protocol.Attachment](context.Background(), s, protocol.EndpointAttachmentCreate, protocol.AttachmentUpload{
+	if s == nil || s.Bridge == nil {
+		st.showNotice(s, noteID, locales.NotesAssetFailed(), retry)
+		return
+	}
+	att, err := s.Bridge.Call(context.Background(), protocol.OpAttachmentCreate, protocol.AttachmentUpload{
 		Name: filepath.Base(p), Type: http.DetectContentType(data), Data: base64.StdEncoding.EncodeToString(data),
 	})
 	if err != nil || att.Id == "" {
@@ -271,9 +287,13 @@ func (st *Page) uploadAndImportAttachmentRPC(s *state.App, noteID, sourcePath st
 	st.importAttachmentRPC(s, noteID, att, setAsCover, retry)
 }
 func (st *Page) importAttachmentRPC(s *state.App, noteID string, att protocol.Attachment, setAsCover bool, retry func()) {
+	if s == nil || s.Bridge == nil {
+		st.showNotice(s, noteID, locales.NotesAssetFailed(), retry)
+		return
+	}
 	// Resolve the attachment locally for the editor preview.
 	localPath := ""
-	if af, fileErr := state.CallRPC[protocol.AttachmentFile](context.Background(), s, protocol.NativeEndpointAttachmentFile, protocol.AttachmentFileInput{Id: att.Id}); fileErr == nil {
+	if af, fileErr := s.Bridge.Call(context.Background(), opAttachmentFile, protocol.AttachmentFileInput{Id: att.Id}); fileErr == nil {
 		localPath = af.Path
 	}
 
@@ -286,13 +306,12 @@ func (st *Page) importAttachmentRPC(s *state.App, noteID string, att protocol.At
 		SetAsCover: &setAsCover,
 		Origin:     &origin,
 	}
-	impRes, err := state.CallRPC[protocol.NoteAssetImportResult](context.Background(), s, protocol.EndpointNoteAssetImport, impReq)
+	impRes, err := s.Bridge.Call(context.Background(), protocol.OpNoteAssetImport, impReq)
 	if err != nil || impRes.AssetPath == "" {
 		st.showNotice(s, noteID, locales.NotesAssetFailed(), retry)
 		return
 	}
 	assetPath := impRes.AssetPath
-	st.mu.Lock()
 	st.notice = noteNotice{}
 	st.AssetPanelOpen = false
 	st.Attachments = append(st.Attachments, noteAttachmentItem{
@@ -326,7 +345,6 @@ func (st *Page) importAttachmentRPC(s *state.App, noteID string, att protocol.At
 		st.applyCoverPresetLocked(assetPath)
 	}
 	st.LastStatusMsg = "已导入附件: " + assetPath
-	st.mu.Unlock()
 	// AssetImport writes the binary. The document needs its own undoable insertion.
 	if !setAsCover && impRes.Note.NoteType == protocol.NoteTypeDoc {
 		st.insertDocBlockAtRPC(s, noteID, anchor, mediaBlock, true)
@@ -337,12 +355,13 @@ func (st *Page) importAttachmentRPC(s *state.App, noteID string, att protocol.At
 
 func (st *Page) listNoteFilesRPC(s *state.App, noteID string) {
 	var files []protocol.NoteFileMeta
-	if res, err := state.CallRPC[protocol.NoteFileListResult](context.Background(), s, protocol.EndpointNoteFileList, protocol.NoteFileListRequest{
-		ID: protocol.NoteId(noteID),
-	}); err == nil {
-		files = res.Files
+	if s != nil && s.Bridge != nil {
+		if res, err := s.Bridge.Call(context.Background(), protocol.OpNoteFileList, protocol.NoteFileListRequest{
+			ID: protocol.NoteId(noteID),
+		}); err == nil {
+			files = res.Files
+		}
 	}
-	st.mu.Lock()
 	if len(files) == 0 {
 		files = []protocol.NoteFileMeta{
 			{Path: "structure/doc.json", Mime: "application/json", Size: int64(len(st.currentMarkdownLocked()))},
@@ -352,7 +371,6 @@ func (st *Page) listNoteFilesRPC(s *state.App, noteID string) {
 	st.NoteFiles = files
 	st.HistoryOpen = false
 	st.FilesDrawerOpen = true
-	st.mu.Unlock()
 	if st.moreMenuSig != nil {
 		st.moreMenuSig.Set(false)
 	}
@@ -361,19 +379,19 @@ func (st *Page) listNoteFilesRPC(s *state.App, noteID string) {
 
 func (st *Page) getNoteFileRPC(s *state.App, noteID, path string) {
 	content := ""
-	if fc, err := state.CallRPC[protocol.NoteFileContent](context.Background(), s, protocol.EndpointNoteFileGet, protocol.NoteFileGetRequest{
-		ID:   protocol.NoteId(noteID),
-		Path: path,
-	}); err == nil {
-		content = fc.Content
+	if s != nil && s.Bridge != nil {
+		if fc, err := s.Bridge.Call(context.Background(), protocol.OpNoteFileGet, protocol.NoteFileGetRequest{
+			ID:   protocol.NoteId(noteID),
+			Path: path,
+		}); err == nil {
+			content = fc.Content
+		}
 	}
-	st.mu.Lock()
 	if content == "" && path == "structure/doc.json" {
 		content = st.currentMarkdownLocked()
 	}
 	st.SelectedFilePath = path
 	st.LastStatusMsg = "已加载文件 " + path
-	st.mu.Unlock()
 	st.FileEditorDraft.Set(content)
 	st.bump(s)
 }
@@ -395,12 +413,16 @@ func (st *Page) writeNoteFileRPC(s *state.App, noteID, path, content, summary st
 		Origin:  &origin,
 		Summary: &summary,
 	}
-	wr, err := state.CallRPC[protocol.NoteFileWriteResult](context.Background(), s, protocol.EndpointNoteFileWrite, req)
-	st.mu.Lock()
+	var wr protocol.NoteFileWriteResult
+	var err error
+	if s != nil && s.Bridge != nil {
+		wr, err = s.Bridge.Call(context.Background(), protocol.OpNoteFileWrite, req)
+	} else {
+		err = fmt.Errorf("bridge unavailable")
+	}
 	if err != nil {
 		st.FileOpError = locales.NotesSaveSyncFailed() + ": " + err.Error()
 		st.LastStatusMsg = st.FileOpError
-		st.mu.Unlock()
 		st.bump(s)
 		return false
 	}
@@ -422,7 +444,6 @@ func (st *Page) writeNoteFileRPC(s *state.App, noteID, path, content, summary st
 	}
 	st.SelectedFilePath = p
 	st.LastStatusMsg = locales.NotesSaveFile() + " " + p
-	st.mu.Unlock()
 	st.bump(s)
 	return true
 }
@@ -430,18 +451,21 @@ func (st *Page) writeNoteFileRPC(s *state.App, noteID, path, content, summary st
 func (st *Page) deleteNoteFileRPC(s *state.App, noteID, path string) {
 	origin := "human:desktop"
 	summary := "delete " + path
-	_, err := st.callNoteRPC(s, protocol.EndpointNoteFileDelete.Op(), protocol.NoteFileDeleteRequest{
-		ID:      protocol.NoteId(noteID),
-		Path:    path,
-		Origin:  &origin,
-		Summary: &summary,
-	})
-	st.mu.Lock()
+	var err error
+	if s != nil && s.Bridge != nil {
+		_, err = s.Bridge.Call(context.Background(), protocol.OpNoteFileDelete, protocol.NoteFileDeleteRequest{
+			ID:      protocol.NoteId(noteID),
+			Path:    path,
+			Origin:  &origin,
+			Summary: &summary,
+		})
+	} else {
+		err = fmt.Errorf("bridge unavailable")
+	}
 	st.ConfirmDeleteFilePath = ""
 	if err != nil {
 		st.FileOpError = locales.BoardDeleteFailed() + err.Error()
 		st.LastStatusMsg = st.FileOpError
-		st.mu.Unlock()
 		st.bump(s)
 		return
 	}
@@ -458,24 +482,28 @@ func (st *Page) deleteNoteFileRPC(s *state.App, noteID, path string) {
 		st.FileEditorDraft.Set("")
 	}
 	st.LastStatusMsg = locales.CommonDelete() + " " + path
-	st.mu.Unlock()
 	st.bump(s)
 }
 
 func (st *Page) resolveSuggestionRPC(s *state.App, noteID, sugID string, accept bool) {
-	op := protocol.EndpointNoteSuggestionReject.Op()
+	op := protocol.OpNoteSuggestionReject
 	if accept {
-		op = protocol.EndpointNoteSuggestionAccept.Op()
+		op = protocol.OpNoteSuggestionAccept
 	}
-	if _, err := st.callNoteRPC(s, op, protocol.NoteSuggestionAcceptInput{
-		ID:         protocol.NoteId(noteID),
-		Suggestion: protocol.SuggestionId(sugID),
-	}); err != nil {
+	var err error
+	if s != nil && s.Bridge != nil {
+		_, err = s.Bridge.Call(context.Background(), op, protocol.NoteSuggestionAcceptInput{
+			ID:         protocol.NoteId(noteID),
+			Suggestion: protocol.SuggestionId(sugID),
+		})
+	} else {
+		err = fmt.Errorf("bridge unavailable")
+	}
+	if err != nil {
 		st.showNotice(s, noteID, locales.NotesSuggestionUnsynced(), func() { st.resolveSuggestionRPC(s, noteID, sugID, accept) })
 		return
 	}
 
-	st.mu.Lock()
 	st.notice = noteNotice{}
 	st.applySuggestionLocked(sugID, accept)
 	if sugs, ok := st.uxLocked().ServerSuggestions[noteID]; ok {
@@ -491,7 +519,6 @@ func (st *Page) resolveSuggestionRPC(s *state.App, noteID, sugID string, accept 
 		st.uxLocked().ServerSuggestions[noteID] = sugs
 	}
 	entry := st.selectedEntryLocked()
-	st.mu.Unlock()
 
 	if accept && entry.ID == noteID {
 		st.fetchNoteDetailAndContent(s, entry, nil)
@@ -500,12 +527,10 @@ func (st *Page) resolveSuggestionRPC(s *state.App, noteID, sugID string, accept 
 }
 
 func (st *Page) undoOriginRPC(s *state.App, noteID string) {
-	st.mu.Lock()
 	origin := st.LastAgentOrig
 	st.undoLastAgentOriginLocked()
-	st.mu.Unlock()
-	if origin != "" {
-		_, _ = st.callNoteRPC(s, protocol.EndpointNoteHistoryUndoOrigin.Op(), protocol.NoteHistoryUndoOriginRequest{
+	if origin != "" && s != nil && s.Bridge != nil {
+		_, _ = s.Bridge.Call(context.Background(), protocol.OpNoteHistoryUndoOrigin, protocol.NoteHistoryUndoOriginRequest{
 			ID:     protocol.NoteId(noteID),
 			Origin: origin,
 		})

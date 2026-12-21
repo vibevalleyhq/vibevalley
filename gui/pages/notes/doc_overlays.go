@@ -19,7 +19,6 @@ import (
 )
 
 func (st *Page) addMediaPinRPC(s *state.App, noteID, blockID string, x, y float64, comment string) {
-	st.mu.Lock()
 	ux := st.uxLocked()
 	if ux.MediaPinsByBlock == nil {
 		ux.MediaPinsByBlock = map[string][]bizblock.MediaPin{}
@@ -65,11 +64,10 @@ func (st *Page) addMediaPinRPC(s *state.App, noteID, blockID string, x, y float6
 		}
 		return cp
 	})
-	st.mu.Unlock()
 
 	if noteID != "" && s != nil && s.Bridge != nil {
 		bid := blockID
-		_, _ = st.callNoteRPC(s, protocol.EndpointNoteAnnotationUpsert.Op(), protocol.NoteAnnotationUpsertRequest{
+		_, _ = s.Bridge.Call(context.Background(), protocol.OpNoteAnnotationUpsert, protocol.NoteAnnotationUpsertRequest{
 			ID:         protocol.NoteId(noteID),
 			BlockId:    &bid,
 			Annotation: ann,
@@ -85,7 +83,6 @@ func (st *Page) generateAIImageRPC(s *state.App, noteID, blockID, prompt string)
 	}
 	reqID := fmt.Sprintf("note-img-%s", blockID)
 	applyGenerated := func(src string) {
-		st.mu.Lock()
 		prev := cloneDocBlocksSlice(st.DocBlocks)
 		capCopy := prompt
 		next := note.ReplaceBlockByID(st.DocBlocks, blockID, func(b *protocol.DocBlock) protocol.DocBlock {
@@ -101,7 +98,6 @@ func (st *Page) generateAIImageRPC(s *state.App, noteID, blockID, prompt string)
 			return cp
 		})
 		st.LastStatusMsg = "已生成图片: " + nfTruncateRunes(prompt, 24)
-		st.mu.Unlock()
 		st.commitDocBlocksMutationRPC(s, noteID, prev, next, "generate ai image", false)
 		st.bumpDoc(s)
 	}
@@ -109,7 +105,7 @@ func (st *Page) generateAIImageRPC(s *state.App, noteID, blockID, prompt string)
 	run := func() {
 		src := fmt.Sprintf("asset/generated/%s.png", reqID)
 		if s != nil && s.Bridge != nil {
-			if job, err := state.CallRPC[protocol.MediaImageJob](context.Background(), s, protocol.EndpointMediaImageCreate, protocol.MediaImageRequest{
+			if job, err := s.Bridge.Call(context.Background(), protocol.OpMediaImageCreate, protocol.MediaImageRequest{
 				Id:     reqID,
 				Prompt: prompt,
 				Format: protocol.MediaImageFormatText,
@@ -123,18 +119,11 @@ func (st *Page) generateAIImageRPC(s *state.App, noteID, blockID, prompt string)
 				}
 			}
 		}
-		if s.IsAppRunning() && s.HasLiveWindow() {
-			s.UpdateOnMain(func() { applyGenerated(src) })
-			return
-		}
-		applyGenerated(src)
+		st.runOnMain(s, func() { applyGenerated(src) })
 	}
 
 	if platform.IsAppRunning() {
-		st.mu.Lock()
-		tg := st.ensureTasksLocked()
-		st.mu.Unlock()
-		tg.Go("notes-ai-image-"+blockID, func(_ context.Context) { run() })
+		st.ensureTasksLocked().Go("notes-ai-image-"+blockID, func(_ context.Context) { run() })
 		return
 	}
 	run()
@@ -142,7 +131,6 @@ func (st *Page) generateAIImageRPC(s *state.App, noteID, blockID, prompt string)
 
 func (st *Page) insertWikilinkSelection(s *state.App, noteID, wikilinkText string) {
 	cur := st.EditDraft.Peek()
-	st.mu.Lock()
 	ux := st.uxLocked()
 	blockID := ux.WikilinkBlockID
 	if blockID == "" {
@@ -151,7 +139,6 @@ func (st *Page) insertWikilinkSelection(s *state.App, noteID, wikilinkText strin
 	caretPos := ux.CaretOffsetByBlock[blockID]
 	ux.WikilinkMenuOpen = false
 	ux.WikilinkQuery = ""
-	st.mu.Unlock()
 
 	totalRunes := utf8.RuneCountInString(cur)
 	if caretPos <= 0 || caretPos > totalRunes {
@@ -198,10 +185,8 @@ func renderNotesDocOverlays(p design.Palette, s *state.App, st *Page, activeEntr
 		if st.overlayRev != nil {
 			_ = st.overlayRev.Get()
 		}
-		st.mu.Lock()
 		ux := st.uxLocked()
 		if ux.PresentMode {
-			st.mu.Unlock()
 			return
 		}
 		selCount := len(ux.SelectedBlockIDs)
@@ -228,7 +213,6 @@ func renderNotesDocOverlays(p design.Palette, s *state.App, st *Page, activeEntr
 			anchorBlockID = slashBlockID
 		}
 		boundsReg := ux.BlockBounds
-		st.mu.Unlock()
 
 		if selCount == 0 && !slashOpen && !mentionOpen && !wikiOpen && !lbOpen {
 			return
@@ -279,9 +263,7 @@ func renderNotesDocOverlays(p design.Palette, s *state.App, st *Page, activeEntr
 									}
 								},
 								OnCopyMarkdown: func() {
-									st.mu.Lock()
 									selected := bizblock.CollectSelectedBlocks(st.DocBlocks, selMap)
-									st.mu.Unlock()
 									if ctx.OnCopyMarkdown != nil {
 										ctx.OnCopyMarkdown(bizblock.BlocksToMarkdown(selected))
 									}
@@ -339,9 +321,7 @@ func renderNotesDocOverlays(p design.Palette, s *state.App, st *Page, activeEntr
 									st.insertWikilinkSelection(s, activeEntry.ID, wikilinkText)
 								},
 								OnClose: func() {
-									st.mu.Lock()
 									st.uxLocked().WikilinkMenuOpen = false
-									st.mu.Unlock()
 									st.bumpOverlay(s)
 								},
 							})
@@ -357,9 +337,7 @@ func renderNotesDocOverlays(p design.Palette, s *state.App, st *Page, activeEntr
 									st.addMediaPinRPC(s, activeEntry.ID, lbBlockID, x, y, comment)
 								},
 								OnClose: func() {
-									st.mu.Lock()
 									st.uxLocked().LightboxOpen = false
-									st.mu.Unlock()
 									st.bumpDoc(s)
 								},
 							})
@@ -370,11 +348,9 @@ func renderNotesDocOverlays(p design.Palette, s *state.App, st *Page, activeEntr
 }
 
 func renderNotesPresentView(p design.Palette, s *state.App, st *Page, activeEntry noteEntry, blocks []protocol.DocBlock) bool {
-	st.mu.Lock()
 	ux := st.uxLocked()
 	present := ux.PresentMode
 	slideIdx := ux.PresentSlideIdx
-	st.mu.Unlock()
 	if !present {
 		return false
 	}
@@ -406,30 +382,24 @@ func renderNotesPresentView(p design.Palette, s *state.App, st *Page, activeEntr
 						Label("notes-present-prev").
 						Disabled(slideIdx <= 0).
 						OnClick(func() {
-							st.mu.Lock()
 							if st.uxLocked().PresentSlideIdx > 0 {
 								st.uxLocked().PresentSlideIdx--
 							}
-							st.mu.Unlock()
 							st.bumpDoc(s)
 						})
 					design.ActionButton(locales.NotesSlideNext(), design.ButtonSecondary, p).
 						Label("notes-present-next").
 						Disabled(slideIdx >= len(slides)-1).
 						OnClick(func() {
-							st.mu.Lock()
 							if st.uxLocked().PresentSlideIdx < len(slides)-1 {
 								st.uxLocked().PresentSlideIdx++
 							}
-							st.mu.Unlock()
 							st.bumpDoc(s)
 						})
 					design.ActionButton(locales.NotesSlideExit(), design.ButtonGhost, p).
 						Label("notes-present-exit").
 						OnClick(func() {
-							st.mu.Lock()
 							st.uxLocked().PresentMode = false
-							st.mu.Unlock()
 							st.bump(s)
 						})
 				})

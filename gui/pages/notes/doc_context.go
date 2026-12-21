@@ -24,7 +24,6 @@ func (st *Page) buildDocContext(
 ) *bizblock.DocContext {
 	noteID := activeEntry.ID
 
-	st.mu.Lock()
 	ux := st.uxLocked()
 	selCopy := maps.Clone(ux.SelectedBlockIDs)
 	dragID := ux.DraggingBlockID
@@ -53,21 +52,16 @@ func (st *Page) buildDocContext(
 	if editingBlockID != "" && activeEntry.ID != "__overlay__" {
 		initialCaret = st.consumePendingCaretLocked()
 	}
-	st.mu.Unlock()
 
 	var issues []protocol.Issue
-	if s != nil && s.Bridge != nil {
-		if brd := s.Bridge.Board(); brd != nil {
-			issues = brd.Issues
-		}
+	if brd := currentBoardSlice(s); brd != nil {
+		issues = brd.Issues
 	}
 
 	resolveBlockIntentText := func(blockID string) (string, string) {
-		st.mu.Lock()
 		title := st.selectedEntryLocked().Title
 		isActive := st.EditingBlockID == blockID
 		blk := note.FindBlock(st.DocBlocks, blockID)
-		st.mu.Unlock()
 		txt := ""
 		if isActive {
 			txt = strings.TrimSpace(st.EditDraft.Peek())
@@ -88,8 +82,6 @@ func (st *Page) buildDocContext(
 		EditDraft:      st.EditDraft,
 		InitialCaret:   initialCaret,
 		IsActiveEditing: func(blockID string) bool {
-			st.mu.Lock()
-			defer st.mu.Unlock()
 			return st.EditingBlockID == blockID
 		},
 		SelectedBlockIDs:   selCopy,
@@ -126,8 +118,6 @@ func (st *Page) buildDocContext(
 			return false
 		},
 		ResolveMediaPath: func(src string) string {
-			st.mu.Lock()
-			defer st.mu.Unlock()
 			for _, a := range st.Attachments {
 				if a.AssetPath == src && a.LocalPath != "" {
 					return a.LocalPath
@@ -192,9 +182,7 @@ func (st *Page) buildDocContext(
 			if beginEdit != nil {
 				beginEdit(blockID, initialText)
 				if caretOffset >= 0 {
-					st.mu.Lock()
 					st.pendingCaret = caretOffset
-					st.mu.Unlock()
 				}
 			}
 		},
@@ -212,27 +200,21 @@ func (st *Page) buildDocContext(
 			return st.handleBlockKeyIntercept(s, noteID, blockID, key, mods, selStart, selEnd, currentText)
 		},
 		OnBlurEdit: func(blockID, _ string) {
-			st.mu.Lock()
 			stillEditing := st.EditingBlockID == blockID
 			st.BlockActionsOpen = false
-			st.mu.Unlock()
 			if stillEditing {
 				st.commitEditDraftIfDirty(s, noteID, false)
 			}
 		},
 		OnCommitEdit: func(blockID, text string) {
-			st.mu.Lock()
 			isCurrent := st.EditingBlockID == blockID
-			st.mu.Unlock()
 			st.commitInlineBlockEditWithExitRPC(s, noteID, blockID, text, isCurrent)
 		},
 		OnCancelEdit: func(blockID string) {
 			st.commitInlineBlockEditRPC(s, noteID, blockID, st.EditDraft.Peek())
 		},
 		OnBlockClick: func(blockID string) {
-			st.mu.Lock()
 			blk := note.FindBlock(st.DocBlocks, blockID)
-			st.mu.Unlock()
 			txt := ""
 			if blk != nil {
 				txt = docBlockPlainText(*blk)
@@ -257,7 +239,6 @@ func (st *Page) buildDocContext(
 			st.resolveSuggestionRPC(s, noteID, sugID, false)
 		},
 		OnSelectBlock: func(blockID string, shiftHeld bool) {
-			st.mu.Lock()
 			ux := st.uxLocked()
 			if shiftHeld && ux.SelectionAnchorID != "" {
 				ux.SelectedBlockIDs = bizblock.SelectBlockRange(st.DocBlocks, ux.SelectionAnchorID, blockID)
@@ -265,60 +246,46 @@ func (st *Page) buildDocContext(
 				ux.SelectionAnchorID = blockID
 				ux.SelectedBlockIDs = bizblock.ToggleBlockSelection(ux.SelectedBlockIDs, blockID)
 			}
-			st.mu.Unlock()
 			st.bumpDoc(s)
 		},
 		OnToggleSelectBlock: func(blockID string) {
-			st.mu.Lock()
 			ux := st.uxLocked()
 			ux.SelectionAnchorID = blockID
 			ux.SelectedBlockIDs = bizblock.ToggleBlockSelection(ux.SelectedBlockIDs, blockID)
-			st.mu.Unlock()
 			st.bumpDoc(s)
 		},
 		OnSelectAll: func() {
-			st.mu.Lock()
 			st.uxLocked().SelectedBlockIDs = bizblock.SelectAllBlockIDs(st.DocBlocks)
-			st.mu.Unlock()
 			st.bumpDoc(s)
 		},
 		OnClearSelection: func() {
-			st.mu.Lock()
 			ux := st.uxLocked()
 			ux.SelectedBlockIDs = nil
 			ux.SelectionAnchorID = ""
-			st.mu.Unlock()
 			st.bumpDoc(s)
 		},
 		OnInsertMenu: func(blockID string) {
 			st.commitEditDraftIfDirty(s, noteID, true)
-			st.mu.Lock()
 			st.SlashMenuOpen = true
 			st.SlashMenuIdx = 0
 			st.SlashAfterBlockID = blockID
 			st.uxLocked().SlashQuery = ""
-			st.mu.Unlock()
 			st.bump(s)
 		},
 		OnOpenSlashMenu: func(blockID, query string) {
-			st.mu.Lock()
 			st.SlashMenuOpen = true
 			st.SlashAfterBlockID = blockID
 			st.uxLocked().SlashQuery = query
-			st.mu.Unlock()
 			st.bumpOverlay(s)
 		},
 		OnOpenWikilinkMenu: func(blockID, query string) {
-			st.mu.Lock()
 			ux := st.uxLocked()
 			ux.WikilinkMenuOpen = true
 			ux.WikilinkBlockID = blockID
 			ux.WikilinkQuery = query
-			st.mu.Unlock()
 			st.bumpOverlay(s)
 		},
 		OnNavigateNote: func(targetNoteID string) {
-			st.mu.Lock()
 			var target *noteEntry
 			for i := range st.Entries {
 				if st.Entries[i].ID == targetNoteID {
@@ -327,16 +294,13 @@ func (st *Page) buildDocContext(
 					break
 				}
 			}
-			st.mu.Unlock()
 			if target != nil {
 				st.selectAndLoadNoteRPC(s, *target)
 			}
 		},
 		OnNavigateIssue: s.OpenIssueNumber,
 		OnNavigateBlock: func(blockID string) {
-			st.mu.Lock()
 			st.ActiveOutline = blockID
-			st.mu.Unlock()
 			st.scrollToDocBlock(blockID)
 			st.emitPresenceAsync(s, noteID, blockID, "reading")
 			bumpSignal(st.outlineRev)
@@ -347,13 +311,11 @@ func (st *Page) buildDocContext(
 			}
 		},
 		OnOpenLightbox: func(blockID, src, caption string) {
-			st.mu.Lock()
 			ux := st.uxLocked()
 			ux.LightboxOpen = true
 			ux.LightboxBlockID = blockID
 			ux.LightboxSrc = src
 			ux.LightboxCaption = caption
-			st.mu.Unlock()
 			st.bumpDoc(s)
 		},
 		OnAddMediaPin: func(blockID string, x, y float64, comment string) {
@@ -380,13 +342,11 @@ func (st *Page) buildDocContext(
 }
 
 func (st *Page) updateDocBlockRPC(s *state.App, noteID string, updated protocol.DocBlock) {
-	st.mu.Lock()
 	prev := cloneDocBlocksSlice(st.DocBlocks)
 	next := note.ReplaceBlockByID(st.DocBlocks, updated.ID, func(_ *protocol.DocBlock) protocol.DocBlock {
 		return updated
 	})
 	isHeading := updated.Kind.Type == protocol.BlockKindTypeHeading
-	st.mu.Unlock()
 	st.commitDocBlocksMutationRPC(s, noteID, prev, next, "update block "+updated.ID, platform.IsAppRunning())
 	st.bumpBlock(s, updated.ID)
 	if isHeading {
@@ -396,7 +356,6 @@ func (st *Page) updateDocBlockRPC(s *state.App, noteID string, updated protocol.
 }
 
 func (st *Page) insertDocBlockAtRPC(s *state.App, noteID, anchorID string, blk protocol.DocBlock, after bool) {
-	st.mu.Lock()
 	prev := cloneDocBlocksSlice(st.DocBlocks)
 	if blk.ID == "" {
 		st.NextBlockSeq++
@@ -423,7 +382,6 @@ func (st *Page) insertDocBlockAtRPC(s *state.App, noteID, anchorID string, blk p
 			next = append([]protocol.DocBlock{blk}, next...)
 		}
 	}
-	st.mu.Unlock()
 	st.commitDocBlocksMutationRPC(s, noteID, prev, next, "insert block "+blk.ID, platform.IsAppRunning())
 	st.bumpDoc(s)
 }
@@ -432,7 +390,6 @@ func (st *Page) deleteDocBlocksBatchRPC(s *state.App, noteID string, blockIDs []
 	if len(blockIDs) == 0 {
 		return
 	}
-	st.mu.Lock()
 	prev := cloneDocBlocksSlice(st.DocBlocks)
 	next := cloneDocBlocksSlice(st.DocBlocks)
 	for _, id := range blockIDs {
@@ -444,17 +401,14 @@ func (st *Page) deleteDocBlocksBatchRPC(s *state.App, noteID string, blockIDs []
 	ux := st.uxLocked()
 	ux.SelectedBlockIDs = nil
 	ux.SelectionAnchorID = ""
-	st.mu.Unlock()
 	st.commitDocBlocksMutationRPC(s, noteID, prev, next, "batch delete blocks", platform.IsAppRunning())
 	st.bumpDoc(s)
 }
 
 func (st *Page) turnIntoDocBlockRPC(s *state.App, noteID, blockID string, targetKind protocol.BlockKindType, headingLevel uint8) {
-	st.mu.Lock()
 	prev := cloneDocBlocksSlice(st.DocBlocks)
 	curBlk := note.FindBlock(st.DocBlocks, blockID)
 	if curBlk == nil {
-		st.mu.Unlock()
 		return
 	}
 	txt := docBlockPlainText(*curBlk)
@@ -472,15 +426,12 @@ func (st *Page) turnIntoDocBlockRPC(s *state.App, noteID, blockID string, target
 	next := note.ReplaceBlockByID(st.DocBlocks, blockID, func(_ *protocol.DocBlock) protocol.DocBlock {
 		return nextBlk
 	})
-	st.mu.Unlock()
 	st.commitDocBlocksMutationRPC(s, noteID, prev, next, "turn into "+string(targetKind), platform.IsAppRunning())
 	st.bumpDoc(s)
 }
 
 func (st *Page) indentDocBlockRPC(s *state.App, noteID, blockID string) bool {
-	st.mu.Lock()
 	prev := cloneDocBlocksSlice(st.DocBlocks)
-	st.mu.Unlock()
 	next, ok := bizblock.IndentBlock(prev, blockID)
 	if !ok {
 		return false
@@ -491,9 +442,7 @@ func (st *Page) indentDocBlockRPC(s *state.App, noteID, blockID string) bool {
 }
 
 func (st *Page) outdentDocBlockRPC(s *state.App, noteID, blockID string) bool {
-	st.mu.Lock()
 	prev := cloneDocBlocksSlice(st.DocBlocks)
-	st.mu.Unlock()
 	next, ok := bizblock.OutdentBlock(prev, blockID)
 	if !ok {
 		return false
@@ -504,18 +453,14 @@ func (st *Page) outdentDocBlockRPC(s *state.App, noteID, blockID string) bool {
 }
 
 func (st *Page) splitDocBlockRPC(s *state.App, noteID, blockID, beforeText, afterText string) {
-	st.mu.Lock()
 	prev := cloneDocBlocksSlice(st.DocBlocks)
 	st.NextBlockSeq++
 	newID := fmt.Sprintf("blk_%d", st.NextBlockSeq)
-	st.mu.Unlock()
 
 	if res, ok := bizblock.SplitListItem(prev, blockID, beforeText, afterText, &newID); ok && res != nil {
 		st.commitDocBlocksMutationRPC(s, noteID, prev, res.Blocks, "split block "+blockID, platform.IsAppRunning())
-		st.mu.Lock()
 		st.EditingBlockID = res.Focus.BlockID
 		st.pendingCaret = 0
-		st.mu.Unlock()
 		st.EditDraft.Set(afterText)
 		st.bumpDoc(s)
 		return
@@ -532,22 +477,18 @@ func (st *Page) splitDocBlockRPC(s *state.App, noteID, blockID, beforeText, afte
 	afterPtr := blockID
 	next = note.InsertBlockAfter(next, &afterPtr, newBlk)
 	st.commitDocBlocksMutationRPC(s, noteID, prev, next, "split block "+blockID, platform.IsAppRunning())
-	st.mu.Lock()
 	st.EditingBlockID = newID
 	st.pendingCaret = 0
-	st.mu.Unlock()
 	st.EditDraft.Set(afterText)
 	st.bumpDoc(s)
 }
 
 func (st *Page) dropDocBlockRPC(s *state.App, noteID, draggedID, targetID string, edge bizblock.DropEdge) {
-	st.mu.Lock()
 	prev := cloneDocBlocksSlice(st.DocBlocks)
 	ux := st.uxLocked()
 	ux.DraggingBlockID = ""
 	ux.DropTargetID = ""
 	ux.DropTargetEdge = ""
-	st.mu.Unlock()
 	next := bizblock.ApplyDropEdge(prev, draggedID, targetID, edge)
 	st.commitDocBlocksMutationRPC(s, noteID, prev, next, "drop block "+draggedID, platform.IsAppRunning())
 	st.bumpDoc(s)
@@ -566,12 +507,10 @@ func (st *Page) mutateDocTableRPC(s *state.App, noteID, blockID, op string, a, b
 	case "setCell":
 		op = "updateCell"
 	}
-	st.mu.Lock()
 	prev := cloneDocBlocksSlice(st.DocBlocks)
 	next := note.ReplaceBlockByID(st.DocBlocks, blockID, func(blk *protocol.DocBlock) protocol.DocBlock {
 		return note.MutateTableBlock(blk, op, a, b, text)
 	})
-	st.mu.Unlock()
 	st.commitDocBlocksMutationRPC(s, noteID, prev, next, "table "+op, platform.IsAppRunning())
 	st.bumpDoc(s)
 }

@@ -118,10 +118,8 @@ func TestNotesBlockEditorAll30KindsAndPresenceAndBaseEmbed(t *testing.T) {
 		blocks = append(blocks, blk)
 	}
 
-	st.mu.Lock()
 	st.LoadedCustomDoc = true
 	st.DocBlocks = blocks
-	st.mu.Unlock()
 	sh.Navigate(string(state.RouteNotes))
 
 	tt := myui.NewTester(func() {
@@ -153,7 +151,6 @@ func TestNotesBlockEditorRecursiveToggleIndentTableAndColumns(t *testing.T) {
 		Kind: protocol.BlockKind{Type: protocol.BlockKindTypeProse, Prose: &protocol.BlockText{Text: "Nested body"}},
 	}
 	children := []protocol.DocBlock{child}
-	st.mu.Lock()
 	st.LoadedCustomDoc = true
 	st.DocBlocks = []protocol.DocBlock{
 		{ID: "li-1", Kind: protocol.BlockKind{Type: protocol.BlockKindTypeBulleted, Bulleted: &protocol.BlockText{Text: "Item 1"}}},
@@ -166,16 +163,13 @@ func TestNotesBlockEditorRecursiveToggleIndentTableAndColumns(t *testing.T) {
 		{ID: "p-left", Kind: protocol.BlockKind{Type: protocol.BlockKindTypeProse, Prose: &protocol.BlockText{Text: "Left"}}},
 		{ID: "p-right", Kind: protocol.BlockKind{Type: protocol.BlockKindTypeProse, Prose: &protocol.BlockText{Text: "Right"}}},
 	}
-	st.mu.Unlock()
 
 	// 1. Indent & Outdent li-2 under li-1 via blockeditor/note tree ops.
 	if !st.indentDocBlockRPC(sh, "note-30", "li-2") {
 		t.Fatalf("expected indentDocBlockRPC(li-2) to succeed")
 	}
-	st.mu.Lock()
 	li1 := note.FindBlock(st.DocBlocks, "li-1")
 	indented := li1 != nil && li1.Children != nil && len(*li1.Children) == 1 && (*li1.Children)[0].ID == "li-2"
-	st.mu.Unlock()
 	if !indented {
 		t.Fatalf("expected li-2 nested under li-1 after indent")
 	}
@@ -188,19 +182,16 @@ func TestNotesBlockEditorRecursiveToggleIndentTableAndColumns(t *testing.T) {
 	st.mutateDocTableRPC(sh, "note-30", "tbl-1", "addCol", 2, 0, nil)
 	val := "Gamma"
 	st.mutateDocTableRPC(sh, "note-30", "tbl-1", "setCell", 2, 0, &val)
-	st.mu.Lock()
 	tbl := note.FindBlock(st.DocBlocks, "tbl-1")
 	rowsCount := len(tbl.Kind.Table.Rows)
 	colsCount := len(tbl.Kind.Table.Headers)
 	cellVal := tbl.Kind.Table.Rows[2][0]
-	st.mu.Unlock()
 	if rowsCount != 3 || colsCount != 3 || cellVal != "Gamma" {
 		t.Fatalf("expected 3x3 table with Gamma, got %dx%d cell=%q", rowsCount, colsCount, cellVal)
 	}
 
 	// 3. 4-edge drag-to-columns via doc_ops_columns.go.
 	st.dropDocBlockRPC(sh, "note-30", "p-right", "p-left", bizblock.DropEdgeRight)
-	st.mu.Lock()
 	hasColumns := false
 	for _, blk := range st.DocBlocks {
 		if blk.Kind.Type == protocol.BlockKindTypeColumns && blk.Children != nil && len(*blk.Children) == 2 {
@@ -208,7 +199,6 @@ func TestNotesBlockEditorRecursiveToggleIndentTableAndColumns(t *testing.T) {
 			break
 		}
 	}
-	st.mu.Unlock()
 	if !hasColumns {
 		t.Fatalf("expected dropDocBlockRPC(DropEdgeRight) to wrap p-left and p-right in a 2-column block")
 	}
@@ -226,10 +216,8 @@ func TestNotesBlockEditorRecursiveToggleIndentTableAndColumns(t *testing.T) {
 		t.Fatalf("click toggle-chevron-tog-1: %v", err)
 	}
 	tt.Frame()
-	st.mu.Lock()
 	tog := note.FindBlock(st.DocBlocks, "tog-1")
 	collapsed := tog != nil && tog.Collapsed != nil && *tog.Collapsed
-	st.mu.Unlock()
 	if !collapsed {
 		t.Fatalf("expected tog-1 collapsed after clicking toggle-btn-tog-1")
 	}
@@ -245,7 +233,6 @@ func TestNotesBlockEditorOverlaysWikilinkLightboxAIImageCoverFocalAndPresent(t *
 		t.Fatalf("AttachEmbedded: %v", err)
 	}
 
-	st.mu.Lock()
 	st.LoadedCustomDoc = true
 	st.DocBlocks = []protocol.DocBlock{
 		{ID: "s1", Kind: protocol.BlockKind{Type: protocol.BlockKindTypeHeading, Heading: &protocol.BlockHeading{Level: 1, Text: "Slide One"}}},
@@ -258,7 +245,6 @@ func TestNotesBlockEditorOverlaysWikilinkLightboxAIImageCoverFocalAndPresent(t *
 	ux.LightboxOpen = true
 	ux.LightboxBlockID = "img-ai"
 	ux.LightboxSrc = "asset/demo.png"
-	st.mu.Unlock()
 
 	tt := myui.NewTester(func() {
 		myui.Dynamic(func() {
@@ -290,13 +276,11 @@ func TestNotesBlockEditorOverlaysWikilinkLightboxAIImageCoverFocalAndPresent(t *
 	if imgCount != 1 || !hasMediaOp {
 		t.Fatalf("expected media.image.create RPC, imgCount=%d ops=%v", imgCount, tr.ops)
 	}
-	st.mu.Lock()
 	imgBlk := note.FindBlock(st.DocBlocks, "img-ai")
 	imgSrc := ""
 	if imgBlk != nil && imgBlk.Kind.Media != nil {
 		imgSrc = imgBlk.Kind.Media.Src
 	}
-	st.mu.Unlock()
 	if !strings.Contains(imgSrc, "att-42") {
 		t.Fatalf("expected generated attachment src in media block, got %q", imgSrc)
 	}
@@ -316,27 +300,21 @@ func TestNotesBlockEditorOverlaysWikilinkLightboxAIImageCoverFocalAndPresent(t *
 		t.Fatalf("click notes-cover-focal-up: %v", err)
 	}
 	tt.Frame()
-	st.mu.Lock()
 	focal := st.uxLocked().CoverFocalY
-	st.mu.Unlock()
 	if focal >= 0.5 {
 		t.Fatalf("expected CoverFocalY < 0.5 after focal-up, got %v", focal)
 	}
 
 	// 5. /present pageBreak slide splitting (2 slides around pb-1).
-	st.mu.Lock()
 	st.uxLocked().PresentMode = true
 	st.uxLocked().PresentSlideIdx = 0
-	st.mu.Unlock()
 	st.bumpDoc(sh)
 	tt.Frame()
 	if err := tt.Click("notes-present-next"); err != nil {
 		t.Fatalf("click notes-present-next: %v", err)
 	}
 	tt.Frame()
-	st.mu.Lock()
 	slideIdx := st.uxLocked().PresentSlideIdx
-	st.mu.Unlock()
 	if slideIdx != 1 {
 		t.Fatalf("expected slide index 1 after notes-present-next, got %d", slideIdx)
 	}

@@ -15,19 +15,15 @@ import (
 
 // Commit only the active cell. A stale focus-leave event must never write the next draft.
 func (st *Page) finishBaseEdit(s *state.App, id string) bool {
-	st.mu.Lock()
 	r, c := st.BaseEditRowID, st.BaseEditColID
 	if r == "" {
-		st.mu.Unlock()
 		return true
 	}
 	doc := st.activeBaseDocLocked(id)
 	if doc == nil || len(doc.Sheets) == 0 {
-		st.mu.Unlock()
 		return false
 	}
 	sheet := doc.Sheets[0]
-	st.mu.Unlock()
 	for _, col := range sheet.Columns {
 		if col.ID != c {
 			continue
@@ -45,16 +41,13 @@ func (st *Page) finishBaseEdit(s *state.App, id string) bool {
 }
 
 func (st *Page) beginBaseEdit(s *state.App, row protocol.BaseRow, col protocol.BaseColumn) {
-	st.mu.Lock()
 	if st.BaseEditRowID != "" {
-		st.mu.Unlock()
 		return
 	}
 	st.BaseEditRowID, st.BaseEditColID = row.ID, col.ID
 	st.baseFocusPending = true
 	st.baseRevealRow = row.ID
 	st.BaseViewKind = protocol.BaseViewKindTable
-	st.mu.Unlock()
 	st.BaseError.Set("")
 	st.BaseEditDraft.Set(note.CellAsText(row.Cells[col.ID]))
 	st.BaseSelectedID.Set(row.ID)
@@ -62,9 +55,7 @@ func (st *Page) beginBaseEdit(s *state.App, row protocol.BaseRow, col protocol.B
 }
 
 func (st *Page) cancelBaseEdit(s *state.App) {
-	st.mu.Lock()
 	st.BaseEditRowID, st.BaseEditColID = "", ""
-	st.mu.Unlock()
 	st.BaseError.Set("")
 	st.bump(s)
 }
@@ -72,9 +63,7 @@ func (st *Page) cancelBaseEdit(s *state.App) {
 func renderBaseInput(p design.Palette, s *state.App, st *Page, noteID string, b baseViewSnapshot, row protocol.BaseRow, i int) {
 	col := b.columns[i]
 	submit := func() bool {
-		st.mu.Lock()
 		active := st.BaseEditRowID == row.ID && st.BaseEditColID == col.ID
-		st.mu.Unlock()
 		return active && st.SelectedNoteID.Peek() == noteID && st.finishBaseEdit(s, noteID)
 	}
 	inp := design.BareInput(st.BaseEditDraft, p)
@@ -87,10 +76,8 @@ func renderBaseInput(p design.Palette, s *state.App, st *Page, noteID string, b 
 		inp.Placeholder("YYYY-MM-DD")
 	}
 	// A filter refresh rebuilds the grid. Only a newly opened cell may claim focus.
-	st.mu.Lock()
 	focus := st.baseFocusPending
 	st.baseFocusPending = false
-	st.mu.Unlock()
 	if focus {
 		inp.AutoFocus(myui.FocusOptions{})
 	}
@@ -152,8 +139,8 @@ func renderBaseInput(p design.Palette, s *state.App, st *Page, noteID string, b 
 }
 
 func baseIssueLabel(s *state.App, id string) string {
-	if id != "" && s != nil && s.Bridge != nil {
-		if board := s.Bridge.Board(); board != nil {
+	if id != "" {
+		if board := currentBoardSlice(s); board != nil {
 			for _, issue := range board.Issues {
 				if issue.Id == id {
 					return fmt.Sprintf("#%d %s", issue.Number, issue.Title)
@@ -190,7 +177,7 @@ func renderBaseChoice(p design.Palette, s *state.App, st *Page, noteID string, r
 			}).Label("base-choice-" + id)
 		}
 		if col.Kind == protocol.BaseColumnKindIssueRef {
-			board := s.Bridge.Board()
+			board := currentBoardSlice(s)
 			if board == nil || len(board.Issues) == 0 {
 				design.Text(locales.NotesIssueEmpty(), design.RoleMuted, p)
 			} else {
@@ -225,9 +212,7 @@ func renderBaseRules(p design.Palette, s *state.App, st *Page, b baseViewSnapsho
 	trigger := design.ActionButtonWithIcon(icon, label, design.ButtonSecondary, p).Label("base-sort-cycle").OnClick(func() { st.baseSortOpen.Set(!st.baseSortOpen.Peek()) })
 	design.Popover(trigger, st.baseSortOpen, design.PopoverOptions{Width: 280}, func() {
 		set := func(id string, desc bool) {
-			st.mu.Lock()
 			st.BaseSortColID, st.BaseSortDesc = id, desc
-			st.mu.Unlock()
 			st.baseSortOpen.Set(false)
 			st.bump(s)
 		}
@@ -254,7 +239,7 @@ func renderBaseRules(p design.Palette, s *state.App, st *Page, b baseViewSnapsho
 						if col.ID == c.ID {
 							icon = "check"
 						}
-						m.Item(icon, col.Name, "", false, func() { st.mu.Lock(); st.BaseGroupByCol = col.ID; st.mu.Unlock(); st.bump(s) }).Label("base-group-" + col.ID)
+						m.Item(icon, col.Name, "", false, func() { st.BaseGroupByCol = col.ID; st.bump(s) }).Label("base-group-" + col.ID)
 					}
 				}
 			})
@@ -275,13 +260,11 @@ func groupingColumn(cols []protocol.BaseColumn, id string) *protocol.BaseColumn 
 }
 
 func (st *Page) resetBaseView() {
-	st.mu.Lock()
 	st.BaseViewKind = protocol.BaseViewKindTable
 	st.BaseSortColID, st.BaseGroupByCol, st.BaseEditRowID, st.BaseEditColID = "", "", "", ""
 	st.BaseSortDesc = false
 	st.baseRevealRow = ""
 	st.BaseNewColKind = protocol.BaseColumnKindText
-	st.mu.Unlock()
 	st.BaseError.Set("")
 	st.BaseFilterQuery.Set("")
 	st.BaseNewColName.Set("")

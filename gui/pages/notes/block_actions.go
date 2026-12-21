@@ -24,7 +24,6 @@ var notesMentionItems = []notesMentionItem{
 }
 
 func (st *Page) insertSlashBlockRPC(s *state.App, noteID string, kind protocol.BlockKindType) protocol.DocBlock {
-	st.mu.Lock()
 	st.NextBlockSeq++
 	blockID := fmt.Sprintf("blk_%d", st.NextBlockSeq)
 	afterID := st.SlashAfterBlockID
@@ -195,7 +194,6 @@ func (st *Page) insertSlashBlockRPC(s *state.App, noteID string, kind protocol.B
 	st.MentionMenuOpen = false
 	st.SlashAfterBlockID = ""
 	st.LastStatusMsg = fmt.Sprintf("已插入 %s 块", kind)
-	st.mu.Unlock()
 
 	if focusID != "" {
 		st.EditDraft.Set(focusDraft)
@@ -207,7 +205,6 @@ func (st *Page) insertSlashBlockRPC(s *state.App, noteID string, kind protocol.B
 }
 
 func (st *Page) deleteDocBlockRPC(s *state.App, noteID, blockID string) {
-	st.mu.Lock()
 	st.DocBlocks = note.DeleteBlockByID(st.DocBlocks, blockID)
 	if st.EditingBlockID == blockID {
 		st.EditingBlockID = ""
@@ -218,7 +215,6 @@ func (st *Page) deleteDocBlockRPC(s *state.App, noteID, blockID string) {
 		st.editingTableCell = ""
 	}
 	st.LastStatusMsg = "已删除块 " + blockID
-	st.mu.Unlock()
 
 	op := protocol.DocMutationOp{
 		Op:          protocol.DocMutationOpDeleteBlock,
@@ -230,7 +226,6 @@ func (st *Page) deleteDocBlockRPC(s *state.App, noteID, blockID string) {
 }
 
 func (st *Page) moveDocBlockRPC(s *state.App, noteID, blockID string, delta int) bool {
-	st.mu.Lock()
 	idx := -1
 	for i := range st.DocBlocks {
 		if st.DocBlocks[i].ID == blockID {
@@ -240,7 +235,6 @@ func (st *Page) moveDocBlockRPC(s *state.App, noteID, blockID string, delta int)
 	}
 	target := idx + delta
 	if idx < 0 || target < 0 || target >= len(st.DocBlocks) {
-		st.mu.Unlock()
 		return false
 	}
 	st.DocBlocks[idx], st.DocBlocks[target] = st.DocBlocks[target], st.DocBlocks[idx]
@@ -250,7 +244,6 @@ func (st *Page) moveDocBlockRPC(s *state.App, noteID, blockID string, delta int)
 		afterID = &prev
 	}
 	st.LastStatusMsg = fmt.Sprintf("已移动块 %s", blockID)
-	st.mu.Unlock()
 
 	_ = st.applyDocOpsRPC(s, noteID, []protocol.DocMutationOp{{
 		Op: protocol.DocMutationOpMoveBlock,
@@ -264,7 +257,6 @@ func (st *Page) moveDocBlockRPC(s *state.App, noteID, blockID string, delta int)
 }
 
 func (st *Page) duplicateDocBlockRPC(s *state.App, noteID, blockID string) protocol.DocBlock {
-	st.mu.Lock()
 	idx := -1
 	for i := range st.DocBlocks {
 		if st.DocBlocks[i].ID == blockID {
@@ -273,7 +265,6 @@ func (st *Page) duplicateDocBlockRPC(s *state.App, noteID, blockID string) proto
 		}
 	}
 	if idx < 0 {
-		st.mu.Unlock()
 		return protocol.DocBlock{}
 	}
 	st.NextBlockSeq++
@@ -285,7 +276,6 @@ func (st *Page) duplicateDocBlockRPC(s *state.App, noteID, blockID string) proto
 	updated = append(updated, st.DocBlocks[idx+1:]...)
 	st.DocBlocks = updated
 	st.LastStatusMsg = "已复制块 " + clone.ID
-	st.mu.Unlock()
 
 	after := blockID
 	_ = st.applyDocOpsRPC(s, noteID, []protocol.DocMutationOp{{
@@ -300,7 +290,6 @@ func (st *Page) duplicateDocBlockRPC(s *state.App, noteID, blockID string) proto
 }
 
 func (st *Page) convertDocBlockTypeRPC(s *state.App, noteID, blockID string, target protocol.BlockKindType) bool {
-	st.mu.Lock()
 	idx := -1
 	for i := range st.DocBlocks {
 		if st.DocBlocks[i].ID == blockID {
@@ -309,7 +298,6 @@ func (st *Page) convertDocBlockTypeRPC(s *state.App, noteID, blockID string, tar
 		}
 	}
 	if idx < 0 {
-		st.mu.Unlock()
 		return false
 	}
 	txt := docBlockPlainText(st.DocBlocks[idx])
@@ -355,7 +343,6 @@ func (st *Page) convertDocBlockTypeRPC(s *state.App, noteID, blockID string, tar
 	st.DocBlocks[idx].Kind = nextKind
 	updatedBlk := st.DocBlocks[idx]
 	st.LastStatusMsg = fmt.Sprintf("已转换为 %s", target)
-	st.mu.Unlock()
 
 	_ = st.applyDocOpsRPC(s, noteID, []protocol.DocMutationOp{{
 		Op:          protocol.DocMutationOpUpdateBlock,
@@ -380,7 +367,6 @@ func (st *Page) applyInlineFormat(s *state.App, blockID, format string) {
 	case "link":
 		st.EditDraft.Set("[" + cur + "](https://vibevalley.dev)")
 	case "suggest":
-		st.mu.Lock()
 		st.NextBlockSeq++
 		sugID := fmt.Sprintf("sug-inline-%d", st.NextBlockSeq)
 		st.Suggestions = append([]noteSuggestionItem{{
@@ -396,7 +382,6 @@ func (st *Page) applyInlineFormat(s *state.App, blockID, format string) {
 			Status:     "pending",
 		}}, st.Suggestions...)
 		st.LastStatusMsg = "已提交内联建议 " + sugID
-		st.mu.Unlock()
 		st.bumpChrome(s)
 		return
 	}
@@ -417,11 +402,9 @@ func (st *Page) insertInlineMention(s *state.App, token string) {
 	}
 	nextVal := cur + token + " "
 	st.EditDraft.Set(nextVal)
-	st.mu.Lock()
 	st.MentionMenuOpen = false
 	blockID := st.EditingBlockID
 	st.LastStatusMsg = "已插入引用 " + token
-	st.mu.Unlock()
 	if blockID != "" {
 		st.updateLocalBlockDraftAndScheduleSave(s, st.SelectedNoteID.Get(), blockID, nextVal)
 	}

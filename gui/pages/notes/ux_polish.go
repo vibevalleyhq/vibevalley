@@ -23,7 +23,6 @@ func (st *Page) saveAndRestoreNoteScroll(prevNoteID, nextNoteID string) {
 	if st.docScroll != nil {
 		prevY = st.docScroll.Y()
 	}
-	st.mu.Lock()
 	ux := st.uxLocked()
 	if prevNoteID != "" {
 		ux.ScrollByNoteID[prevNoteID] = prevY
@@ -32,15 +31,12 @@ func (st *Page) saveAndRestoreNoteScroll(prevNoteID, nextNoteID string) {
 	if !seen {
 		targetY = 0
 	}
-	st.mu.Unlock()
 	if st.docScroll != nil {
 		st.docScroll.ScrollTo(0, targetY)
 	}
 }
 
 func (st *Page) noteScrollOffset(noteID string) float32 {
-	st.mu.Lock()
-	defer st.mu.Unlock()
 	if st.ux == nil {
 		return 0
 	}
@@ -95,21 +91,17 @@ func filterNotesSlashCommands(s *state.App, draft string) (string, []bizblock.Sl
 
 func (st *Page) executeSlashCommand(s *state.App, noteID, blockID string, cmd bizblock.SlashCommand) {
 	if cmd.ID == "present" {
-		st.mu.Lock()
 		st.SlashMenuOpen = false
 		ux := st.uxLocked()
 		ux.PresentMode = true
 		ux.PresentSlideIdx = 0
-		st.mu.Unlock()
 		st.bump(s)
 		return
 	}
 	if cmd.IsAI || cmd.ID == "ai-image" {
 		blk := bizblock.DefaultBlockForKind(protocol.BlockKindTypeMedia)
 		st.insertDocBlockAtRPC(s, noteID, blockID, blk, true)
-		st.mu.Lock()
 		st.SlashMenuOpen = false
-		st.mu.Unlock()
 		st.bumpChrome(s)
 		return
 	}
@@ -121,23 +113,19 @@ func (st *Page) executeSlashCommand(s *state.App, noteID, blockID string, cmd bi
 		if strings.HasPrefix(clean, "/") {
 			clean = ""
 		}
-		st.mu.Lock()
 		st.SlashMenuOpen, st.SlashMenuIdx = false, 0
 		st.uxLocked().SlashQuery = ""
 		title := st.selectedEntryLocked().Title
-		st.mu.Unlock()
 		if clean == "" {
 			clean = st.activeNoteExcerpt()
 		}
 		st.bumpOverlay(s)
 		st.openNotesShareCardStudio(s, title, clean)
 	case "image", "video", "audio":
-		st.mu.Lock()
 		st.SlashMenuOpen, st.SlashMenuIdx, st.AssetPanelOpen = false, 0, true
 		st.uxLocked().SlashQuery = ""
 		st.assetAnchor = blockID
 		fromEditor := blockID != "" && st.EditingBlockID == blockID
-		st.mu.Unlock()
 		if fromEditor {
 			if prefix, ok := slashPrefix(curDraft); ok {
 				st.EditDraft.Set(prefix)
@@ -157,18 +145,14 @@ func (st *Page) executeSlashCommand(s *state.App, noteID, blockID string, cmd bi
 // --- #060: Optimistic Tree Rename / Move with Rollback & Focus Recovery ---
 
 func (st *Page) beginRenameNote(s *state.App, entry noteEntry) {
-	st.mu.Lock()
 	ux := st.uxLocked()
 	ux.RenamingNoteID, ux.MovingNoteID = entry.ID, ""
-	draft := ux.RenameDraft
-	st.mu.Unlock()
-	draft.Set(entry.Title)
+	ux.RenameDraft.Set(entry.Title)
 	st.bumpChrome(s)
 }
 
 func (st *Page) optimisticRenameNoteRPC(s *state.App, noteID, rawTitle string) bool {
 	newTitle := strings.TrimSpace(rawTitle)
-	st.mu.Lock()
 	ux := st.uxLocked()
 	idx := -1
 	for i := range st.Entries {
@@ -179,7 +163,6 @@ func (st *Page) optimisticRenameNoteRPC(s *state.App, noteID, rawTitle string) b
 	}
 	if idx < 0 || newTitle == "" || st.Entries[idx].Title == newTitle {
 		ux.RenamingNoteID = ""
-		st.mu.Unlock()
 		st.bumpChrome(s)
 		return false
 	}
@@ -191,63 +174,46 @@ func (st *Page) optimisticRenameNoteRPC(s *state.App, noteID, rawTitle string) b
 	ux.RenamingNoteID = ""
 	st.LastStatusMsg = "已重命名为 " + newTitle
 	tg := st.ensureTasksLocked()
-	st.mu.Unlock()
 	st.bump(s)
 	if s == nil || s.Bridge == nil {
 		return true
 	}
 	commit := func() bool {
-		_, err := st.callNoteRPC(s, protocol.EndpointNoteUpdate.Op(), protocol.NoteUpdateRequest{ID: protocol.NoteId(noteID), Title: &newTitle})
+		_, err := s.Bridge.Call(context.Background(), protocol.OpNoteUpdate, protocol.NoteUpdateRequest{ID: protocol.NoteId(noteID), Title: &newTitle})
 		if err == nil {
 			// A page rename follows the active title only while the first H1 still mirrors it.
-			syncHeading := func() {
-				st.mu.Lock()
+			st.runOnMain(s, func() {
 				if st.SelectedNoteID.Peek() != noteID || st.ActiveTab != notesTabEditor || len(st.DocBlocks) == 0 {
-					st.mu.Unlock()
 					return
 				}
 				first := st.DocBlocks[0]
 				h := first.Kind.Heading
-				st.mu.Unlock()
 				if h != nil && h.Level == 1 && h.Text == oldTitle {
 					first.Kind.Heading = &protocol.BlockHeading{Level: 1, Text: newTitle}
 					st.updateDocBlockRPC(s, noteID, first)
 				}
-			}
-			if s.IsAppRunning() && s.HasLiveWindow() {
-				s.UpdateOnMain(syncHeading)
-			} else {
-				syncHeading()
-			}
+			})
 			return true
 		}
-		st.mu.Lock()
-		for i := range st.Entries {
-			if st.Entries[i].ID == noteID {
-				st.Entries[i].Title = oldTitle
-				break
+		st.runOnMain(s, func() {
+			for i := range st.Entries {
+				if st.Entries[i].ID == noteID {
+					st.Entries[i].Title = oldTitle
+					break
+				}
 			}
-		}
-		if st.ActiveNote != nil && string(st.ActiveNote.ID) == noteID {
-			st.ActiveNote.Title = oldTitle
-		}
-		ux := st.uxLocked()
-		ux.RenamingNoteID = noteID
-		draft := ux.RenameDraft
-		st.LastStatusMsg = "重命名失败，已回滚: " + err.Error()
-		st.mu.Unlock()
-		applyUI := func() {
-			draft.Set(newTitle)
+			if st.ActiveNote != nil && string(st.ActiveNote.ID) == noteID {
+				st.ActiveNote.Title = oldTitle
+			}
+			ux := st.uxLocked()
+			ux.RenamingNoteID = noteID
+			ux.RenameDraft.Set(newTitle)
+			st.LastStatusMsg = "重命名失败，已回滚: " + err.Error()
 			if s.Toasts != nil {
 				s.Toasts.Push(time.Now(), "重命名失败", err.Error(), design.TagToneBad, 4*time.Second)
 			}
 			st.bump(s)
-		}
-		if s.IsAppRunning() && s.HasLiveWindow() {
-			s.UpdateOnMain(applyUI)
-		} else {
-			applyUI()
-		}
+		})
 		return false
 	}
 	if platform.IsAppRunning() {
@@ -279,7 +245,6 @@ func (st *Page) isNoteDescendantLocked(candidateID, ancestorID string) bool {
 }
 
 func (st *Page) optimisticMoveNoteRPC(s *state.App, noteID, newParentID string) bool {
-	st.mu.Lock()
 	ux := st.uxLocked()
 	idx := -1
 	for i := range st.Entries {
@@ -290,14 +255,12 @@ func (st *Page) optimisticMoveNoteRPC(s *state.App, noteID, newParentID string) 
 	}
 	if idx < 0 || noteID == newParentID || (newParentID != "" && st.isNoteDescendantLocked(newParentID, noteID)) {
 		ux.MovingNoteID = ""
-		st.mu.Unlock()
 		st.bumpChrome(s)
 		return false
 	}
 	oldParentID := st.Entries[idx].ParentID
 	if oldParentID == newParentID {
 		ux.MovingNoteID = ""
-		st.mu.Unlock()
 		st.bumpChrome(s)
 		return true
 	}
@@ -308,7 +271,6 @@ func (st *Page) optimisticMoveNoteRPC(s *state.App, noteID, newParentID string) 
 	ux.MovingNoteID = ""
 	st.LastStatusMsg = "已移动笔记目录"
 	tg := st.ensureTasksLocked()
-	st.mu.Unlock()
 	st.bump(s)
 	if s == nil || s.Bridge == nil {
 		return true
@@ -319,31 +281,24 @@ func (st *Page) optimisticMoveNoteRPC(s *state.App, noteID, newParentID string) 
 		parentPtr = &pid
 	}
 	commit := func() bool {
-		_, err := st.callNoteRPC(s, protocol.EndpointNoteTreeMove.Op(), protocol.NoteTreeMoveRequest{ID: protocol.NoteId(noteID), ParentId: parentPtr, SortOrder: int64(idx)})
+		_, err := s.Bridge.Call(context.Background(), protocol.OpNoteTreeMove, protocol.NoteTreeMoveRequest{ID: protocol.NoteId(noteID), ParentId: parentPtr, SortOrder: int64(idx)})
 		if err == nil {
 			return true
 		}
-		st.mu.Lock()
-		for i := range st.Entries {
-			if st.Entries[i].ID == noteID {
-				st.Entries[i].ParentID = oldParentID
-				break
+		st.runOnMain(s, func() {
+			for i := range st.Entries {
+				if st.Entries[i].ID == noteID {
+					st.Entries[i].ParentID = oldParentID
+					break
+				}
 			}
-		}
-		st.uxLocked().MovingNoteID = noteID
-		st.LastStatusMsg = "移动目录失败，已回滚: " + err.Error()
-		st.mu.Unlock()
-		applyUI := func() {
+			st.uxLocked().MovingNoteID = noteID
+			st.LastStatusMsg = "移动目录失败，已回滚: " + err.Error()
 			if s.Toasts != nil {
 				s.Toasts.Push(time.Now(), "移动目录失败", err.Error(), design.TagToneBad, 4*time.Second)
 			}
 			st.bump(s)
-		}
-		if s.IsAppRunning() && s.HasLiveWindow() {
-			s.UpdateOnMain(applyUI)
-		} else {
-			applyUI()
-		}
+		})
 		return false
 	}
 	if platform.IsAppRunning() {
@@ -363,7 +318,6 @@ func isIrreversibleNoteFile(path string) bool {
 }
 
 func (st *Page) softDeleteNoteRPC(s *state.App, target noteEntry) string {
-	st.mu.Lock()
 	ux := st.uxLocked()
 	ux.NextTrashSeq++
 	trashID := fmt.Sprintf("trash-note-%d", ux.NextTrashSeq)
@@ -382,7 +336,6 @@ func (st *Page) softDeleteNoteRPC(s *state.App, target noteEntry) string {
 		kept = append(kept, e)
 	}
 	if origIdx < 0 {
-		st.mu.Unlock()
 		return ""
 	}
 	prevSel, prevTab := st.SelectedNoteID.Peek(), st.ActiveTab
@@ -394,7 +347,6 @@ func (st *Page) softDeleteNoteRPC(s *state.App, target noteEntry) string {
 	}
 	st.LastStatusMsg = "已移至回收站: " + target.Title
 	tg := st.ensureTasksLocked()
-	st.mu.Unlock()
 	if nextSel != "" {
 		st.SelectedNoteID.Set(nextSel)
 	}
@@ -414,7 +366,7 @@ func (st *Page) softDeleteNoteRPC(s *state.App, target noteEntry) string {
 				return
 			case <-timer.C:
 			}
-			st.commitSoftDeletedNote(s, trashID)
+			st.runOnMain(s, func() { st.commitSoftDeletedNote(s, trashID) })
 		})
 	}
 	st.bump(s)
@@ -422,11 +374,9 @@ func (st *Page) softDeleteNoteRPC(s *state.App, target noteEntry) string {
 }
 
 func (st *Page) restoreSoftDeletedNote(s *state.App, trashID string) bool {
-	st.mu.Lock()
 	ux := st.uxLocked()
 	rec, ok := ux.PendingTrashNotes[trashID]
 	if !ok || rec.Canceled {
-		st.mu.Unlock()
 		return false
 	}
 	rec.Canceled = true
@@ -440,7 +390,6 @@ func (st *Page) restoreSoftDeletedNote(s *state.App, trashID string) bool {
 	st.Entries, st.ActiveTab = restored, rec.PrevTab
 	st.LastStatusMsg = "已恢复笔记: " + rec.Entry.Title
 	prevSel := rec.PrevSel
-	st.mu.Unlock()
 	if prevSel != "" {
 		st.SelectedNoteID.Set(prevSel)
 	}
@@ -449,20 +398,26 @@ func (st *Page) restoreSoftDeletedNote(s *state.App, trashID string) bool {
 }
 
 func (st *Page) commitSoftDeletedNote(s *state.App, trashID string) {
-	st.mu.Lock()
 	ux := st.uxLocked()
 	rec, ok := ux.PendingTrashNotes[trashID]
 	if !ok || rec.Canceled {
-		st.mu.Unlock()
 		return
 	}
 	delete(ux.PendingTrashNotes, trashID)
-	st.mu.Unlock()
-	_, _ = st.callNoteRPC(s, protocol.EndpointNoteDelete.Op(), protocol.NoteDeleteInput{ID: protocol.NoteId(rec.Entry.ID)})
+	if s == nil || s.Bridge == nil {
+		return
+	}
+	req := protocol.NoteDeleteInput{ID: protocol.NoteId(rec.Entry.ID)}
+	if platform.IsAppRunning() {
+		st.ensureTasksLocked().Go("notes-delete-rpc-"+trashID, func(ctx context.Context) {
+			_ = s.Bridge.CallVoid(ctx, protocol.OpNoteDelete, req)
+		})
+		return
+	}
+	_ = s.Bridge.CallVoid(context.Background(), protocol.OpNoteDelete, req)
 }
 
 func (st *Page) softDeleteNoteFileRPC(s *state.App, noteID string, meta protocol.NoteFileMeta) string {
-	st.mu.Lock()
 	ux := st.uxLocked()
 	ux.NextTrashSeq++
 	trashID := fmt.Sprintf("trash-file-%d", ux.NextTrashSeq)
@@ -476,7 +431,6 @@ func (st *Page) softDeleteNoteFileRPC(s *state.App, noteID string, meta protocol
 		next = append(next, f)
 	}
 	if origIdx < 0 {
-		st.mu.Unlock()
 		return ""
 	}
 	cached := ""
@@ -488,7 +442,6 @@ func (st *Page) softDeleteNoteFileRPC(s *state.App, noteID string, meta protocol
 	st.NoteFiles, st.ConfirmDeleteFilePath, st.FileOpError = next, "", ""
 	st.LastStatusMsg = "已删除文件: " + meta.Path
 	tg := st.ensureTasksLocked()
-	st.mu.Unlock()
 	if cached != "" {
 		st.FileEditorDraft.Set("")
 	}
@@ -508,7 +461,7 @@ func (st *Page) softDeleteNoteFileRPC(s *state.App, noteID string, meta protocol
 				return
 			case <-timer.C:
 			}
-			st.commitSoftDeletedNoteFile(s, trashID)
+			st.runOnMain(s, func() { st.commitSoftDeletedNoteFile(s, trashID) })
 		})
 	}
 	st.bump(s)
@@ -516,11 +469,9 @@ func (st *Page) softDeleteNoteFileRPC(s *state.App, noteID string, meta protocol
 }
 
 func (st *Page) restoreSoftDeletedNoteFile(s *state.App, trashID string) bool {
-	st.mu.Lock()
 	ux := st.uxLocked()
 	rec, ok := ux.PendingTrashFiles[trashID]
 	if !ok || rec.Canceled {
-		st.mu.Unlock()
 		return false
 	}
 	rec.Canceled = true
@@ -535,7 +486,6 @@ func (st *Page) restoreSoftDeletedNoteFile(s *state.App, trashID string) bool {
 		st.SelectedFilePath = rec.Meta.Path
 	}
 	st.LastStatusMsg = "已恢复文件: " + rec.Meta.Path
-	st.mu.Unlock()
 	if rec.Content != "" {
 		st.FileEditorDraft.Set(rec.Content)
 	}
@@ -544,28 +494,20 @@ func (st *Page) restoreSoftDeletedNoteFile(s *state.App, trashID string) bool {
 }
 
 func (st *Page) commitSoftDeletedNoteFile(s *state.App, trashID string) {
-	st.mu.Lock()
 	ux := st.uxLocked()
 	rec, ok := ux.PendingTrashFiles[trashID]
 	if !ok || rec.Canceled {
-		st.mu.Unlock()
 		return
 	}
 	delete(ux.PendingTrashFiles, trashID)
-	st.mu.Unlock()
 	st.deleteNoteFileRPC(s, rec.NoteID, rec.Meta.Path)
-	st.mu.Lock()
-	failed := st.FileOpError != ""
-	if failed {
+	if st.FileOpError != "" {
 		idx := min(max(rec.Index, 0), len(st.NoteFiles))
 		restored := make([]protocol.NoteFileMeta, 0, len(st.NoteFiles)+1)
 		restored = append(restored, st.NoteFiles[:idx]...)
 		restored = append(restored, rec.Meta)
 		restored = append(restored, st.NoteFiles[idx:]...)
 		st.NoteFiles = restored
-	}
-	st.mu.Unlock()
-	if failed {
 		st.bump(s)
 	}
 }

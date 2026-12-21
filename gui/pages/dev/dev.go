@@ -1,13 +1,14 @@
 // Package dev implements the desktop DevTools inspector page (6 slices, LayerStack,
 // LayoutCache, VDP endpoints, optimistic queue, and RPC diagnostic probes).
+// All UI state lives on the MyGo main thread with zero mutexes.
 package dev
 
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"strings"
-	"sync"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
@@ -21,9 +22,14 @@ import (
 	"vibevalley.dev/vibevalley/locales"
 )
 
-// Page owns UI state for the DevTools inspector route.
+var (
+	opAttachmentFile       = protocol.Define[protocol.AttachmentFileInput, protocol.AttachmentFile](0, protocol.NativeEndpointAttachmentFile.Spec())
+	opMediaInputUploadFile = protocol.Define[protocol.MediaInputUploadFileInput, protocol.MediaInput](0, protocol.NativeEndpointMediaInputUploadFile.Spec())
+	opMediaInputFile       = protocol.Define[protocol.MediaInputFileInput, protocol.AttachmentFile](0, protocol.NativeEndpointMediaInputFile.Spec())
+)
+
+// Page owns UI state for the DevTools inspector route on the MyGo main thread.
 type Page struct {
-	mu          sync.Mutex
 	Tab         string // "slices" | "layers" | "cache" | "vdp" | "optimistic" | "rpc"
 	targetID    *myui.Signal[string]
 	pathInput   *myui.Signal[string]
@@ -41,26 +47,88 @@ func New() *Page {
 	}
 }
 
-func (pg *Page) runRPC(s *state.App, op string, payload any) {
-	msg := op + ": ok"
+func (pg *Page) runRPC[Req, Resp any](s *state.App, op protocol.Descriptor[Req, Resp], req Req) {
+	msg := op.Op() + ": ok"
 	if s != nil && s.Bridge != nil {
-		reply, err := s.Bridge.CallRaw(context.Background(), op, payload)
+		resp, err := s.Bridge.Call(context.Background(), op, req)
 		if err != nil {
-			msg = op + ": " + err.Error()
-		} else if len(reply.Payload) > 0 {
-			snippet := string(reply.Payload)
-			if len(snippet) > 160 {
-				snippet = snippet[:160] + "..."
+			msg = op.Op() + ": " + err.Error()
+		} else if _, isVoid := any(resp).(protocol.NoOutput); !isVoid {
+			if raw, mErr := json.Marshal(resp); mErr == nil && len(raw) > 0 {
+				snippet := string(raw)
+				if len(snippet) > 160 {
+					snippet = snippet[:160] + "..."
+				}
+				msg = fmt.Sprintf("%s: %s", op.Op(), snippet)
 			}
-			msg = fmt.Sprintf("%s (seq=%d): %s", op, reply.Seq, snippet)
 		}
 	}
-	pg.mu.Lock()
 	pg.lastOutput = msg
-	pg.mu.Unlock()
 	if s != nil {
 		s.Bump()
 	}
+}
+
+func snapshotSlices(s *state.App) (
+	protocol.BoardSlice,
+	protocol.SessionsSlice,
+	protocol.CollabSlice,
+	protocol.InboxSlice,
+	protocol.OpsSlice,
+	protocol.FarmFrame,
+) {
+	var (
+		board    protocol.BoardSlice
+		sessions protocol.SessionsSlice
+		collab   protocol.CollabSlice
+		inbox    protocol.InboxSlice
+		ops      protocol.OpsSlice
+		farm     protocol.FarmFrame
+	)
+	if s == nil {
+		return board, sessions, collab, inbox, ops, farm
+	}
+	if s.Store != nil {
+		if s.Store.Board != nil {
+			board = s.Store.Board.Get()
+		}
+		if s.Store.Sessions != nil {
+			sessions = s.Store.Sessions.Get()
+		}
+		if s.Store.Collab != nil {
+			collab = s.Store.Collab.Get()
+		}
+		if s.Store.Inbox != nil {
+			inbox = s.Store.Inbox.Get()
+		}
+		if s.Store.Ops != nil {
+			ops = s.Store.Ops.Get()
+		}
+		if s.Store.Farm != nil {
+			farm = s.Store.Farm.Get()
+		}
+	}
+	if s.Bridge != nil {
+		if b := s.Bridge.Board(); b != nil && b.Seq > board.Seq {
+			board = *b
+		}
+		if ss := s.Bridge.Sessions(); ss != nil && ss.Seq > sessions.Seq {
+			sessions = *ss
+		}
+		if c := s.Bridge.Collab(); c != nil && c.Seq > collab.Seq {
+			collab = *c
+		}
+		if in := s.Bridge.Inbox(); in != nil && in.Seq > inbox.Seq {
+			inbox = *in
+		}
+		if o := s.Bridge.Ops(); o != nil && o.Seq > ops.Seq {
+			ops = *o
+		}
+		if f := s.Bridge.Farm(); f != nil && f.Seq > farm.Seq {
+			farm = *f
+		}
+	}
+	return board, sessions, collab, inbox, ops, farm
 }
 
 // Render mounts the DevTools inspector route inside the desktop Shell.
@@ -73,9 +141,7 @@ func (pg *Page) Render(s *state.App) {
 		Children(func() {
 			myui.Dynamic(func() {
 				s.TrackSlices(protocol.SliceMaskAll)
-				pg.mu.Lock()
 				tab := pg.Tab
-				pg.mu.Unlock()
 				myui.Row().
 					DragWindow().
 					Style(
@@ -104,9 +170,7 @@ func (pg *Page) Render(s *state.App) {
 							{ID: "optimistic", TestLabel: "Optimistic Queue", Label: locales.DevtoolsOptimisticQueue()},
 							{ID: "rpc", TestLabel: "RPC Diagnostics", Label: locales.DevtoolsRpcDiagnostics()},
 						}, tab, func(id string) {
-							pg.mu.Lock()
 							pg.Tab = id
-							pg.mu.Unlock()
 							s.Bump()
 						}, p)
 					})
@@ -115,9 +179,7 @@ func (pg *Page) Render(s *state.App) {
 			myui.Box().Style(style.Grow(1), style.Width(style.Percent(100)), style.MinHeight(0)).Children(func() {
 				s.PersistentScroll(p, "devtools:main", func() {
 					s.TrackSlices(protocol.SliceMaskAll)
-					pg.mu.Lock()
 					tab := pg.Tab
-					pg.mu.Unlock()
 					design.PageBody(design.PageWidthManage, p, func() {
 						myui.Column().
 							Style(style.Width(style.Percent(100)), style.Gap(12)).
@@ -192,12 +254,7 @@ func (pg *Page) Render(s *state.App) {
 								case "rpc":
 									pg.renderRPCDiagnostics(s, p)
 								default:
-									board := s.Bridge.Board()
-									sessions := s.Bridge.Sessions()
-									collab := s.Bridge.Collab()
-									inbox := s.Bridge.Inbox()
-									ops := s.Bridge.Ops()
-									farm := s.Bridge.Farm()
+									board, sessions, collab, inbox, ops, farm := snapshotSlices(s)
 									rows := []struct {
 										name   string
 										seq    int64
@@ -241,20 +298,18 @@ func (pg *Page) Render(s *state.App) {
 }
 
 func (pg *Page) renderRPCDiagnostics(s *state.App, p design.Palette) {
-	pg.mu.Lock()
 	lastOut := pg.lastOutput
 	rpcDelay := pg.rpcDelayMS
 	sliceDelay := pg.sliceDelayM
-	pg.mu.Unlock()
 
 	targetID := func(fallback string) string {
-		if v := strings.TrimSpace(pg.targetID.Get()); v != "" {
+		if v := strings.TrimSpace(pg.targetID.Peek()); v != "" {
 			return v
 		}
 		return fallback
 	}
 	pathVal := func(fallback string) string {
-		if v := strings.TrimSpace(pg.pathInput.Get()); v != "" {
+		if v := strings.TrimSpace(pg.pathInput.Peek()); v != "" {
 			return v
 		}
 		return fallback
@@ -272,35 +327,33 @@ func (pg *Page) renderRPCDiagnostics(s *state.App, p design.Palette) {
 
 			myui.Row().Style(style.Width(style.Percent(100)), style.Wrap(true), style.Gap(6)).Children(func() {
 				design.ActionButton("Debug Snapshot", design.ButtonPrimary, p).OnClick(func() {
-					pg.runRPC(s, protocol.EndpointDebugSnapshot.Op(), nil)
+					pg.runRPC(s, debugproto.OpDebugSnapshot, protocol.NoInput{})
 				})
 				design.ActionButton("Export Bundle", design.ButtonSecondary, p).OnClick(func() {
-					pg.runRPC(s, protocol.EndpointDebugBundleExport.Op(), nil)
+					pg.runRPC(s, debugproto.OpDebugBundleExport, protocol.NoInput{})
 				})
 				design.ActionButton("Toggle Delay Override", design.ButtonSecondary, p).OnClick(func() {
 					nextDelay := uint32(150)
 					if rpcDelay > 0 {
 						nextDelay = 0
 					}
-					pg.mu.Lock()
 					pg.rpcDelayMS = nextDelay
 					pg.sliceDelayM = nextDelay
-					pg.mu.Unlock()
-					pg.runRPC(s, protocol.EndpointDebugOverrideSet.Op(), debugproto.DebugOverrideConfig{
+					pg.runRPC(s, debugproto.OpDebugOverrideSet, debugproto.DebugOverrideConfig{
 						RpcDelayMs:   nextDelay,
 						SliceDelayMs: sliceDelay,
 					})
 				})
 				design.ActionButton("List Trajectories", design.ButtonSecondary, p).OnClick(func() {
-					pg.runRPC(s, protocol.EndpointDebugTrajectoryList.Op(), nil)
+					pg.runRPC(s, debugproto.OpDebugTrajectoryList, protocol.NoInput{})
 				})
 				design.ActionButton("Get Trajectory", design.ButtonSecondary, p).OnClick(func() {
-					pg.runRPC(s, protocol.EndpointDebugTrajectoryGet.Op(), debugproto.DebugTrajectoryGetRequest{
+					pg.runRPC(s, debugproto.OpDebugTrajectoryGet, debugproto.DebugTrajectoryGetRequest{
 						Id: targetID("sess-1"),
 					})
 				})
 				design.ActionButton("Export Trajectory", design.ButtonSecondary, p).OnClick(func() {
-					pg.runRPC(s, protocol.EndpointDebugTrajectoryExport.Op(), debugproto.DebugTrajectoryExportRequest{
+					pg.runRPC(s, debugproto.OpDebugTrajectoryExport, debugproto.DebugTrajectoryExportRequest{
 						Id: targetID("sess-1"),
 					})
 				})
@@ -310,21 +363,21 @@ func (pg *Page) renderRPCDiagnostics(s *state.App, p design.Palette) {
 
 			myui.Row().Style(style.Width(style.Percent(100)), style.Wrap(true), style.Gap(6)).Children(func() {
 				design.ActionButton("Validate Agents", design.ButtonSecondary, p).OnClick(func() {
-					pg.runRPC(s, protocol.EndpointAgentValidate.Op(), protocol.AgentValidateRequest{Agents: []protocol.Agent{}})
+					pg.runRPC(s, protocol.OpAgentValidate, protocol.AgentValidateRequest{Agents: []protocol.Agent{}})
 				})
 				design.ActionButton("Stop Session", design.ButtonSecondary, p).OnClick(func() {
-					pg.runRPC(s, protocol.EndpointSessionStop.Op(), protocol.SessionStopInput{Id: targetID("sess-1")})
+					pg.runRPC(s, protocol.OpSessionStop, protocol.SessionStopInput{Id: targetID("sess-1")})
 				})
 				design.ActionButton("List Channel Messages", design.ButtonSecondary, p).OnClick(func() {
 					limit := int64(20)
-					pg.runRPC(s, protocol.EndpointChannelMessageList.Op(), protocol.ChannelMessageListInput{
+					pg.runRPC(s, protocol.OpChannelMessageList, protocol.ChannelMessageListInput{
 						Id:    targetID("general"),
 						Limit: &limit,
 					})
 				})
 				design.ActionButton("Sync Locale Setting", design.ButtonSecondary, p).OnClick(func() {
 					loc := s.Locale
-					pg.runRPC(s, protocol.EndpointSettingUpdate.Op(), protocol.SettingsUpdate{Locale: &loc})
+					pg.runRPC(s, protocol.OpSettingUpdate, protocol.SettingsUpdate{Locale: &loc})
 				})
 			})
 
@@ -332,26 +385,26 @@ func (pg *Page) renderRPCDiagnostics(s *state.App, p design.Palette) {
 
 			myui.Row().Style(style.Width(style.Percent(100)), style.Wrap(true), style.Gap(6)).Children(func() {
 				design.ActionButton("Create Issue", design.ButtonSecondary, p).OnClick(func() {
-					pg.runRPC(s, protocol.EndpointIssueCreate.Op(), protocol.IssueRequest{
+					pg.runRPC(s, protocol.OpIssueCreate, protocol.IssueRequest{
 						Title: pathVal("Diagnostic probe issue"),
 					})
 				})
 				design.ActionButton("Comment Issue", design.ButtonSecondary, p).OnClick(func() {
-					pg.runRPC(s, protocol.EndpointIssueCommentCreate.Op(), protocol.IssueCommentCreateInput{
+					pg.runRPC(s, protocol.OpIssueCommentCreate, protocol.IssueCommentCreateInput{
 						Id:   targetID("iss-1"),
 						Text: pathVal("Diagnostic note"),
 					})
 				})
 				design.ActionButton("Review Issue", design.ButtonSecondary, p).OnClick(func() {
 					txt := pathVal("LGTM")
-					pg.runRPC(s, protocol.EndpointIssueReview.Op(), protocol.IssueReviewInput{
+					pg.runRPC(s, protocol.OpIssueReview, protocol.IssueReviewInput{
 						Id:   targetID("iss-1"),
 						Pass: true,
 						Text: &txt,
 					})
 				})
 				design.ActionButton("Move Issue Status", design.ButtonSecondary, p).OnClick(func() {
-					pg.runRPC(s, protocol.EndpointIssueStatusUpdate.Op(), protocol.IssueStatusUpdateInput{
+					pg.runRPC(s, protocol.OpIssueStatusUpdate, protocol.IssueStatusUpdateInput{
 						Id:     targetID("iss-1"),
 						Status: protocol.IssueStatusInProgress,
 					})
@@ -362,24 +415,24 @@ func (pg *Page) renderRPCDiagnostics(s *state.App, p design.Palette) {
 
 			myui.Row().Style(style.Width(style.Percent(100)), style.Wrap(true), style.Gap(6)).Children(func() {
 				design.ActionButton("Upload Attachment", design.ButtonSecondary, p).OnClick(func() {
-					pg.runRPC(s, protocol.EndpointAttachmentCreate.Op(), protocol.AttachmentUpload{
+					pg.runRPC(s, protocol.OpAttachmentCreate, protocol.AttachmentUpload{
 						Name: "diag.txt",
 						Type: "text/plain",
 						Data: base64.StdEncoding.EncodeToString([]byte("vibevalley-diag")),
 					})
 				})
 				design.ActionButton("Import Attachment Path", design.ButtonSecondary, p).OnClick(func() {
-					pg.runRPC(s, protocol.EndpointAttachmentImportPath.Op(), protocol.AttachmentImportPathInput{
+					pg.runRPC(s, protocol.OpAttachmentImportPath, protocol.AttachmentImportPathInput{
 						Path: pathVal("/tmp/diag.txt"),
 					})
 				})
 				design.ActionButton("Read Attachment File", design.ButtonSecondary, p).OnClick(func() {
-					pg.runRPC(s, "attachment.file", protocol.AttachmentFileInput{
+					pg.runRPC(s, opAttachmentFile, protocol.AttachmentFileInput{
 						Id: targetID("att-1"),
 					})
 				})
 				design.ActionButton("Create Media Input", design.ButtonSecondary, p).OnClick(func() {
-					pg.runRPC(s, protocol.EndpointMediaInputCreate.Op(), protocol.MediaInputRequest{
+					pg.runRPC(s, protocol.OpMediaInputCreate, protocol.MediaInputRequest{
 						Kind: protocol.MediaInputKindAudio,
 						Name: "diag.wav",
 						Mime: "audio/wav",
@@ -387,18 +440,18 @@ func (pg *Page) renderRPCDiagnostics(s *state.App, p design.Palette) {
 					})
 				})
 				design.ActionButton("Upload Media Input", design.ButtonSecondary, p).OnClick(func() {
-					pg.runRPC(s, "media.input.uploadFile", protocol.MediaInputUploadFileInput{
+					pg.runRPC(s, opMediaInputUploadFile, protocol.MediaInputUploadFileInput{
 						Id:   targetID("mi-1"),
 						Path: pathVal("/tmp/diag.wav"),
 					})
 				})
 				design.ActionButton("Read Media Input File", design.ButtonSecondary, p).OnClick(func() {
-					pg.runRPC(s, "media.input.file", protocol.MediaInputFileInput{
+					pg.runRPC(s, opMediaInputFile, protocol.MediaInputFileInput{
 						Id: targetID("mi-1"),
 					})
 				})
 				design.ActionButton("Delete Media Input", design.ButtonDanger, p).OnClick(func() {
-					pg.runRPC(s, protocol.EndpointMediaInputDelete.Op(), protocol.MediaJobRequest{
+					pg.runRPC(s, protocol.OpMediaInputDelete, protocol.MediaJobRequest{
 						Id: targetID("mi-1"),
 					})
 				})

@@ -25,11 +25,9 @@ func renderBaseBoardView(
 	locked := false
 	groupID := ""
 	if st != nil {
-		st.mu.Lock()
 		groupID = st.BaseGroupByCol
 		doc := st.activeBaseDocLocked(noteID)
 		locked = doc == nil || note.IsAcceptanceTable(doc)
-		st.mu.Unlock()
 	}
 	groupCol := groupingColumn(columns, groupID)
 	titleCol := firstTitleColumn(columns)
@@ -241,9 +239,7 @@ func renderBaseCalendarView(p design.Palette, s *state.App, st *Page, noteID str
 	sort.Strings(dates)
 	if dateCol == nil && !isAcceptance {
 		design.ActionButton(locales.NotesNeedsDate(), design.ButtonSecondary, p).OnClick(func() {
-			st.mu.Lock()
 			st.BaseNewColKind = protocol.BaseColumnKindDate
-			st.mu.Unlock()
 			st.baseAddColSig.Set(true)
 		})
 	}
@@ -319,10 +315,8 @@ func renderBaseCalendarView(p design.Palette, s *state.App, st *Page, noteID str
 }
 
 func (st *Page) openBaseCard(s *state.App, row protocol.BaseRow) {
-	st.mu.Lock()
 	st.BaseViewKind = protocol.BaseViewKindTable
 	st.baseRevealRow = row.ID
-	st.mu.Unlock()
 	st.BaseSelectedID.Set(row.ID)
 	st.bump(s)
 }

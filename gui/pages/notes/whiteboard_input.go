@@ -43,14 +43,11 @@ func (st *Page) boardKey(s *state.App, k myui.KeyEvent) bool {
 	if key == "" {
 		return false
 	}
-	st.mu.Lock()
 	if st.wbEdit != nil || st.WBCtrl == nil {
-		st.mu.Unlock()
 		return false
 	}
 	effects := st.WBCtrl.HandleKeyDown(key, mods)
 	st.syncBoardCameraLocked()
-	st.mu.Unlock()
 	st.applyBoardEffects(s, effects, true)
 	return true
 }
@@ -62,22 +59,18 @@ func (st *Page) applyBoardEffects(s *state.App, effects []wb.ControllerEffect, s
 		case wb.EffectFlushBatch:
 			save = true
 		case wb.EffectOpenInlineEditor:
-			st.mu.Lock()
 			st.wbEdit = e.Inline
 			if e.Inline != nil {
 				st.wbTitle = myui.NewSignal(e.Inline.Title)
 				st.wbBody = myui.NewSignal(e.Inline.Body)
 			}
-			st.mu.Unlock()
 		}
 	}
 	if save {
 		st.persistWhiteboardRPC(s, "canvas edit")
 	}
 	if settled {
-		st.mu.Lock()
 		st.wbFocus = true
-		st.mu.Unlock()
 		st.bumpDoc(s)
 	}
 }
@@ -86,9 +79,7 @@ func (st *Page) applyBoardEffects(s *state.App, effects []wb.ControllerEffect, s
 func (st *Page) boardEditor(s *state.App, p design.Palette, ctrl *wb.WhiteboardController, target *wb.InlineEditTarget) {
 	title, body := st.wbTitle, st.wbBody
 	finish := func(save bool) {
-		st.mu.Lock()
 		if st.WBCtrl != ctrl || st.wbEdit != target {
-			st.mu.Unlock()
 			return
 		}
 		st.wbEdit = nil
@@ -96,7 +87,6 @@ func (st *Page) boardEditor(s *state.App, p design.Palette, ctrl *wb.WhiteboardC
 		if save {
 			effects = ctrl.CommitInlineEdit(target.ID, title.Peek(), body.Peek(), target.MilestoneIndex)
 		}
-		st.mu.Unlock()
 		st.applyBoardEffects(s, effects, true)
 	}
 	x := max(8, min(target.ScreenRect.X, ctrl.ViewportW-288))

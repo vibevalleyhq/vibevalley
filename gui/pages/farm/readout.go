@@ -128,7 +128,6 @@ func (pg *Page) sceneReadout(s *state.App, p design.Palette, frame *protocol.Far
 				if id == "" || !liveIssue(s.Bridge.Board(), id) {
 					return
 				}
-				pg.mu.Lock()
 				for i, plot := range pg.world.Plots {
 					if plot.IssueID == id {
 						pg.world.SelectedPlot = i
@@ -137,7 +136,6 @@ func (pg *Page) sceneReadout(s *state.App, p design.Palette, frame *protocol.Far
 						break
 					}
 				}
-				pg.mu.Unlock()
 				pg.bumpHUD(s)
 			})
 		})

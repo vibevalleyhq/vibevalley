@@ -1,11 +1,12 @@
 // Package notes implements the desktop Notes workbench page (PageTree, block doc editor,
 // CRDT collaborative suggestions, Base 4-views, embedded Whiteboard, Chart/Motion previews,
 // Notes Library gallery, Media-Note records, backlinks, and file/history drawers).
+// All UI state lives on the MyGo main thread using Solid-2 Stores and Signals with zero mutexes.
 package notes
 
 import (
+	"context"
 	"fmt"
-	"sync"
 	"time"
 
 	myui "github.com/egoist/mygo/ui"
@@ -21,6 +22,11 @@ import (
 	"vibevalley.dev/vibevalley/pkg/motion"
 
 	wb "vibevalley.dev/vibevalley/pkg/canvas"
+)
+
+var opAttachmentFile = protocol.Define[protocol.AttachmentFileInput, protocol.AttachmentFile](
+	0,
+	protocol.NativeEndpointAttachmentFile.Spec(),
 )
 
 // notesTab identifies the active content pane tab inside /notes.
@@ -177,9 +183,9 @@ type notesUXState struct {
 	LastSelEnd         uint32
 }
 
-// Page owns all desktop Notes workbench UI state, async RPC tasks, and cross-page callbacks.
+// Page owns all desktop Notes workbench UI state, async RPC tasks, and cross-page callbacks
+// on the MyGo main thread with zero mutexes.
 type Page struct {
-	mu             sync.Mutex
 	rev            *myui.Signal[uint64]
 	chromeRev      *myui.Signal[uint64]
 	docRev         *myui.Signal[uint64]
@@ -465,7 +471,6 @@ func (st *Page) Close() {
 	if st == nil {
 		return
 	}
-	st.mu.Lock()
 	tg := st.tasks
 	st.tasks = nil
 	if st.CoverSurface != nil {
@@ -480,10 +485,89 @@ func (st *Page) Close() {
 		st.MotionProject.Close()
 		st.MotionProject = nil
 	}
-	st.mu.Unlock()
 	if tg != nil {
 		_ = tg.Shutdown(time.Second)
 	}
+}
+
+func (st *Page) runOnMain(s *state.App, fn func()) {
+	if fn == nil {
+		return
+	}
+	if s != nil {
+		s.UpdateOnMain(fn)
+		return
+	}
+	fn()
+}
+
+func (st *Page) callRPC[Req, Resp any](
+	s *state.App,
+	name string,
+	timeout time.Duration,
+	op protocol.Descriptor[Req, Resp],
+	req Req,
+	onDone func(Resp, error),
+) {
+	if s == nil || s.Bridge == nil {
+		return
+	}
+	if timeout <= 0 {
+		timeout = 10 * time.Second
+	}
+	if !s.IsAppRunning() || !s.HasLiveWindow() {
+		ctx, cancel := context.WithTimeout(context.Background(), timeout)
+		resp, err := s.Bridge.Call(ctx, op, req)
+		cancel()
+		if onDone != nil {
+			onDone(resp, err)
+		}
+		return
+	}
+	st.ensureTasksLocked().Go("notes-"+name, func(parentCtx context.Context) {
+		ctx, cancel := context.WithTimeout(parentCtx, timeout)
+		resp, err := s.Bridge.Call(ctx, op, req)
+		cancel()
+		if onDone != nil {
+			s.UpdateOnMain(func() {
+				onDone(resp, err)
+			})
+		}
+	})
+}
+
+func currentBoardSlice(s *state.App) *protocol.BoardSlice {
+	if s == nil {
+		return nil
+	}
+	var out *protocol.BoardSlice
+	if s.Store != nil && s.Store.Board != nil {
+		cp := s.Store.Board.Peek()
+		out = &cp
+	}
+	if s.Bridge != nil {
+		if live := s.Bridge.Board(); live != nil && (out == nil || live.Seq > out.Seq || (len(out.Issues) == 0 && len(live.Issues) > 0)) {
+			return live
+		}
+	}
+	return out
+}
+
+func currentSessionsSlice(s *state.App) *protocol.SessionsSlice {
+	if s == nil {
+		return nil
+	}
+	var out *protocol.SessionsSlice
+	if s.Store != nil && s.Store.Sessions != nil {
+		cp := s.Store.Sessions.Peek()
+		out = &cp
+	}
+	if s.Bridge != nil {
+		if live := s.Bridge.Sessions(); live != nil && (out == nil || live.Seq > out.Seq || (len(out.Sessions) == 0 && len(live.Sessions) > 0)) {
+			return live
+		}
+	}
+	return out
 }
 
 // OpenLibrary switches /notes into the 4-column "全部最近" Notes Library Gallery view.
@@ -491,11 +575,9 @@ func (st *Page) OpenLibrary(s *state.App) {
 	if st == nil {
 		return
 	}
-	st.mu.Lock()
 	st.ActiveTab = notesTabLibrary
 	st.LibraryCategory = "all"
 	st.FavoritesOnly = false
-	st.mu.Unlock()
 	st.bump(s)
 }
 
@@ -505,12 +587,10 @@ func (st *Page) OpenMediaRecord(s *state.App) {
 		return
 	}
 	st.SelectedNoteID.Set("note-weekly-rec")
-	st.mu.Lock()
 	st.ActiveTab = notesTabMedia
 	if st.MediaSubTab == "" {
 		st.MediaSubTab = "records"
 	}
-	st.mu.Unlock()
 	st.bump(s)
 }
 
@@ -533,28 +613,24 @@ func (st *Page) OpenFilesDrawer(files []protocol.NoteFileMeta, selectedPath, dra
 	if st == nil {
 		return
 	}
-	st.mu.Lock()
 	st.HistoryOpen = false
 	st.FilesDrawerOpen = true
 	st.NoteFiles = append([]protocol.NoteFileMeta(nil), files...)
 	st.SelectedFilePath = selectedPath
 	st.FileOpError = ""
-	st.mu.Unlock()
 	if st.FileEditorDraft != nil {
 		st.FileEditorDraft.Set(draft)
 	}
 }
 
-// FilesDrawerSnapshot returns a thread-safe summary of the note files drawer state.
+// FilesDrawerSnapshot returns a summary of the note files drawer state.
 func (st *Page) FilesDrawerSnapshot() (fileCount int, selectedPath, opErr, draft string) {
 	if st == nil {
 		return 0, "", "", ""
 	}
-	st.mu.Lock()
 	fileCount = len(st.NoteFiles)
 	selectedPath = st.SelectedFilePath
 	opErr = st.FileOpError
-	st.mu.Unlock()
 	if st.FileEditorDraft != nil {
 		draft = st.FileEditorDraft.Get()
 	}
@@ -562,7 +638,6 @@ func (st *Page) FilesDrawerSnapshot() (fileCount int, selectedPath, opErr, draft
 }
 
 func (st *Page) ensureSignalsInitialized() {
-	st.mu.Lock()
 	if st.rev == nil {
 		st.rev = myui.NewSignal(uint64(0))
 	}
@@ -602,7 +677,6 @@ func (st *Page) ensureSignalsInitialized() {
 	if st.wbTemplateSig == nil {
 		st.wbTemplateSig = myui.NewSignal(false)
 	}
-	st.mu.Unlock()
 }
 
 func (st *Page) uxLocked() *notesUXState {

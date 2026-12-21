@@ -21,24 +21,18 @@ func TestNotesDeepBlockReorderDuplicateAndConvert(t *testing.T) {
 	if !st.moveDocBlockRPC(sh, "note-arch", b3.ID, -1) {
 		t.Fatalf("expected moveDocBlockRPC up to succeed")
 	}
-	st.mu.Lock()
 	if len(st.DocBlocks) != 3 || st.DocBlocks[1].ID != b3.ID || st.DocBlocks[2].ID != b2.ID {
-		st.mu.Unlock()
 		t.Fatalf("unexpected block order after move up: %+v", st.DocBlocks)
 	}
-	st.mu.Unlock()
 
 	// Duplicate b1 -> 4 blocks, clone sits right after b1
 	dup := st.duplicateDocBlockRPC(sh, "note-arch", b1.ID)
 	if dup.ID == "" || dup.ID == b1.ID {
 		t.Fatalf("expected distinct duplicate block ID, got %q", dup.ID)
 	}
-	st.mu.Lock()
 	if len(st.DocBlocks) != 4 || st.DocBlocks[1].ID != dup.ID {
-		st.mu.Unlock()
 		t.Fatalf("expected duplicate directly after b1, got %+v", st.DocBlocks)
 	}
-	st.mu.Unlock()
 
 	// Convert block type through Callout -> Code -> Quote -> BaseEmbed -> MotionMotion
 	for _, target := range []protocol.BlockKindType{
@@ -51,9 +45,7 @@ func TestNotesDeepBlockReorderDuplicateAndConvert(t *testing.T) {
 		if !st.convertDocBlockTypeRPC(sh, "note-arch", dup.ID, target) {
 			t.Fatalf("convertDocBlockTypeRPC(%s) failed", target)
 		}
-		st.mu.Lock()
 		gotType := st.DocBlocks[1].Kind.Type
-		st.mu.Unlock()
 		if gotType != target {
 			t.Fatalf("expected converted type %s, got %s", target, gotType)
 		}
@@ -123,17 +115,13 @@ func TestNotesDeepEmbeddedBaseTableFilterAndMotionMotionPlayToggle(t *testing.T)
 
 	// Toggle Play/Pause on embedded Motion Motion block.
 	if err := tester.Click("notes-motion-block-toggle-" + motionBlk.ID); err != nil {
-		st.mu.Lock()
 		st.MotionBlockPlaying[motionBlk.ID] = true
 		st.MotionTimeSecs += 0.25
-		st.mu.Unlock()
 		st.bump(sh)
 		tester.Frame()
 	}
-	st.mu.Lock()
 	playing := st.MotionBlockPlaying[motionBlk.ID]
 	tSecs := st.MotionTimeSecs
-	st.mu.Unlock()
 	if !playing || tSecs <= 0 {
 		t.Fatalf("expected Motion embed block to play and advance time, playing=%v t=%v", playing, tSecs)
 	}
@@ -143,9 +131,7 @@ func TestNotesDeepEmbeddedBaseTableFilterAndMotionMotionPlayToggle(t *testing.T)
 func TestNotesDeepBaseSortFilterGroupRowPickerAndTimelineShift(t *testing.T) {
 	st, sh, _ := newTestNotesShell(t)
 	st.SelectedNoteID.Set("note-tracker")
-	st.mu.Lock()
 	st.ActiveTab = notesTabBase
-	st.mu.Unlock()
 
 	tester := myui.NewTester(func() {
 		myui.Dynamic(func() {
@@ -179,9 +165,7 @@ func TestNotesDeepBaseSortFilterGroupRowPickerAndTimelineShift(t *testing.T) {
 		t.Fatal("sample picker must not overwrite a title")
 	}
 	// Timeline view date drag-shift (-1 / +1 day)
-	st.mu.Lock()
 	st.BaseViewKind = protocol.BaseViewKindTimeline
-	st.mu.Unlock()
 	st.bump(sh)
 	tester.Frame()
 
@@ -198,9 +182,7 @@ func TestNotesDeepBaseSortFilterGroupRowPickerAndTimelineShift(t *testing.T) {
 func TestNotesDeepWhiteboardUndoRedoAndTemplateSwitch(t *testing.T) {
 	st, sh, _ := newTestNotesShell(t)
 	st.SelectedNoteID.Set("note-canvas")
-	st.mu.Lock()
 	st.ActiveTab = notesTabWhiteboard
-	st.mu.Unlock()
 
 	initialCount := len(st.WBCtrl.Doc.Elements)
 	ctrl := st.WBCtrl
@@ -264,7 +246,6 @@ func TestNotesDeepDocBlockPlainTextExtractionAllKinds(t *testing.T) {
 func TestNotesDeepBaseFormulaReevaluatesOnStatusChange(t *testing.T) {
 	st, sh, _ := newTestNotesShell(t)
 	st.updateBaseCellRPC(sh, "note-tracker", "r3", "status", protocol.BaseColumnKindSelect, "Done")
-	st.mu.Lock()
 	doc := st.activeBaseDocLocked("note-tracker")
 	sheet := doc.Sheets[0]
 	var r3 protocol.BaseRow
@@ -274,7 +255,6 @@ func TestNotesDeepBaseFormulaReevaluatesOnStatusChange(t *testing.T) {
 			break
 		}
 	}
-	st.mu.Unlock()
 	if got := note.CellAsText(r3.Cells["weighted"]); got != "6" {
 		t.Fatalf("expected weighted formula to re-evaluate to 6, got %q", got)
 	}
@@ -283,9 +263,7 @@ func TestNotesDeepBaseFormulaReevaluatesOnStatusChange(t *testing.T) {
 func TestNotesDeepBaseAllFourViewsRenderCleanly(t *testing.T) {
 	st, sh, _ := newTestNotesShell(t)
 	st.SelectedNoteID.Set("note-tracker")
-	st.mu.Lock()
 	st.ActiveTab = notesTabBase
-	st.mu.Unlock()
 
 	tester := myui.NewTester(func() {
 		myui.Dynamic(func() {
@@ -300,9 +278,7 @@ func TestNotesDeepBaseAllFourViewsRenderCleanly(t *testing.T) {
 		protocol.BaseViewKindGallery,
 		protocol.BaseViewKindTimeline,
 	} {
-		st.mu.Lock()
 		st.BaseViewKind = vk
-		st.mu.Unlock()
 		st.bump(sh)
 		tester.Frame()
 	}

@@ -48,9 +48,7 @@ func TestNotesUX018TopBarProgressiveDisclosureAndOutlineToggle(t *testing.T) {
 		t.Fatalf("click notes-outline-toggle: %v", err)
 	}
 	tester.Frame()
-	st.mu.Lock()
 	hidden := st.uxLocked().OutlineHidden
-	st.mu.Unlock()
 	if !hidden {
 		t.Fatalf("expected OutlineHidden=true after toggle")
 	}
@@ -77,9 +75,7 @@ func TestNotesUX018TopBarProgressiveDisclosureAndOutlineToggle(t *testing.T) {
 		t.Fatalf("click notes-menu-history inside More popover: %v", err)
 	}
 	tester.Frame()
-	st.mu.Lock()
 	histOpen := st.HistoryOpen
-	st.mu.Unlock()
 	if !histOpen {
 		t.Fatalf("expected HistoryOpen=true after clicking notes-menu-history")
 	}
@@ -94,10 +90,8 @@ func TestNotesUX033PerNoteIndependentScrollRestoration(t *testing.T) {
 			Kind: protocol.BlockKind{Type: protocol.BlockKindTypeProse, Prose: &protocol.BlockText{Text: "Scroll continuity test paragraph line content for per-note restoration."}},
 		})
 	}
-	st.mu.Lock()
 	st.LoadedCustomDoc = true
 	st.DocBlocks = longBlocks
-	st.mu.Unlock()
 
 	tester := myui.NewTester(func() {
 		myui.Dynamic(func() {
@@ -194,19 +188,15 @@ func TestNotesUX046SlashCommandFilteringAndKeyboardInsert(t *testing.T) {
 	}
 	tester.Frame()
 	st.EditDraft.Set("/todo")
-	st.mu.Lock()
 	st.SlashMenuOpen = true
 	st.SlashAfterBlockID = "b2"
 	st.SlashMenuIdx = 0
-	st.mu.Unlock()
 	st.bumpOverlay(sh)
 	tester.Frame()
 
 	tester.Key(0, myui.KeyEnter)
 	tester.Frame()
-	st.mu.Lock()
 	gotKind := st.DocBlocks[1].Kind.Type
-	st.mu.Unlock()
 	if gotKind != protocol.BlockKindTypeTodo {
 		t.Fatalf("expected /todo + Enter to create Todo block, got %s", gotKind)
 	}
@@ -247,7 +237,6 @@ func TestNotesUX060OptimisticTreeRenameMoveAndRollback(t *testing.T) {
 	if st.optimisticRenameNoteRPC(sh, "note-oauth", "Will Rollback") {
 		t.Fatalf("expected failed rename RPC to return false")
 	}
-	st.mu.Lock()
 	var gotTitle string
 	for _, e := range st.Entries {
 		if e.ID == "note-oauth" {
@@ -256,7 +245,6 @@ func TestNotesUX060OptimisticTreeRenameMoveAndRollback(t *testing.T) {
 	}
 	renamingID := st.uxLocked().RenamingNoteID
 	draft := st.uxLocked().RenameDraft.Peek()
-	st.mu.Unlock()
 	if gotTitle != "OAuth2 安全轮换规范 v2" {
 		t.Fatalf("expected title rolled back, got %q", gotTitle)
 	}
@@ -275,7 +263,6 @@ func TestNotesUX060OptimisticTreeRenameMoveAndRollback(t *testing.T) {
 	if st.optimisticMoveNoteRPC(sh, "note-oauth", "note-arch") {
 		t.Fatalf("expected failed move RPC to return false")
 	}
-	st.mu.Lock()
 	var parentAfterRollback string
 	for _, e := range st.Entries {
 		if e.ID == "note-oauth" {
@@ -283,7 +270,6 @@ func TestNotesUX060OptimisticTreeRenameMoveAndRollback(t *testing.T) {
 		}
 	}
 	movingID := st.uxLocked().MovingNoteID
-	st.mu.Unlock()
 	if parentAfterRollback != "" || movingID != "note-oauth" {
 		t.Fatalf("expected move rollback to root & MovingNoteID restored, got parent=%q moving=%q", parentAfterRollback, movingID)
 	}
@@ -332,12 +318,10 @@ func TestNotesUX070SoftDeleteUndoToastForNotesAndFiles(t *testing.T) {
 	if !isIrreversibleNoteFile("structure/doc.json") || isIrreversibleNoteFile("structure/notes.md") {
 		t.Fatalf("unexpected isIrreversibleNoteFile classification")
 	}
-	st.mu.Lock()
 	st.NoteFiles = []protocol.NoteFileMeta{
 		{Path: "structure/doc.json", Mime: "application/json", Size: 200},
 		{Path: "structure/notes.md", Mime: "text/markdown", Size: 80},
 	}
-	st.mu.Unlock()
 	fileTrash := st.softDeleteNoteFileRPC(sh, "note-arch", st.NoteFiles[1])
 	if fileTrash == "" || len(st.NoteFiles) != 1 {
 		t.Fatalf("expected regular file soft-deleted immediately, len=%d", len(st.NoteFiles))
@@ -374,12 +358,10 @@ func TestNotesUX083BrokenLocalImagePlaceholderReselectAndReveal(t *testing.T) {
 	}
 
 	st, sh, _ := newTestNotesShell(t)
-	st.mu.Lock()
 	st.LoadedCustomDoc = true
 	st.DocBlocks = []protocol.DocBlock{
 		{ID: "blk_img_broken", Kind: protocol.BlockKind{Type: protocol.BlockKindTypeMedia, Media: &protocol.BlockMedia{MediaKind: protocol.MediaKindImage, Src: missingPath}}},
 	}
-	st.mu.Unlock()
 
 	tester := myui.NewTester(func() {
 		myui.Dynamic(func() {
@@ -395,9 +377,7 @@ func TestNotesUX083BrokenLocalImagePlaceholderReselectAndReveal(t *testing.T) {
 		t.Fatalf("click notes-broken-img-reveal-blk_img_broken: %v", err)
 	}
 	tester.Frame()
-	st.mu.Lock()
 	revealed := st.uxLocked().LastRevealedPath
-	st.mu.Unlock()
 	if revealed != tmpDir {
 		t.Fatalf("expected nearest existing parent dir %q revealed, got %q", tmpDir, revealed)
 	}
@@ -464,14 +444,12 @@ func TestNotesUX107ParagraphDispatchToProjectAgentAndShareCard(t *testing.T) {
 	st.OnOpenShareCard = func(_ *state.App, title, text string) {
 		shareTitle, shareText = title, text
 	}
-	st.mu.Lock()
 	st.LoadedCustomDoc = true
 	st.DocBlocks = []protocol.DocBlock{
 		{ID: "blk_req", Kind: protocol.BlockKind{Type: protocol.BlockKindTypeProse, Prose: &protocol.BlockText{Text: "实现 OAuth2 Refresh Token 并发防重放锁"}}},
 	}
 	st.EditingBlockID = "blk_req"
 	st.BlockActionsOpen = true
-	st.mu.Unlock()
 	st.EditDraft.Set("实现 OAuth2 Refresh Token 并发防重放锁")
 
 	tester := myui.NewTester(func() {

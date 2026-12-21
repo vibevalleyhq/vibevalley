@@ -14,17 +14,13 @@ type noteNotice struct {
 }
 
 func (st *Page) showNotice(s *state.App, noteID, message string, retry func()) {
-	st.mu.Lock()
 	st.notice = noteNotice{noteID, message, retry}
 	st.LastStatusMsg = message
-	st.mu.Unlock()
 	st.bumpChrome(s)
 }
 
 func (st *Page) renderNotice(p design.Palette, s *state.App, noteID string) {
-	st.mu.Lock()
 	n := st.notice
-	st.mu.Unlock()
 	if n.noteID != noteID || n.message == "" {
 		return
 	}

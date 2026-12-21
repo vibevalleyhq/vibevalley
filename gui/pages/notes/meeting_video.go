@@ -27,10 +27,8 @@ func (st *Page) openMeetingVideo(s *state.App, noteID, path string) {
 	if player != nil {
 		player.Pause()
 	}
-	st.mu.Lock()
 	old := st.recording.player
 	st.recording = meetingRecording{noteID: noteID, name: filepath.Base(path), player: player, failed: err != nil}
-	st.mu.Unlock()
 	if old != nil {
 		old.Close()
 	}

@@ -171,17 +171,13 @@ func (pg *Page) cameraControls(s *state.App, p design.Palette, preset engine.Cam
 				icon = ""
 			}
 			hudButton(p, opt.label, title, icon, active, func() {
-				pg.mu.Lock()
 				pg.world.SetCameraPreset(opt.preset)
-				pg.mu.Unlock()
 				pg.bumpHUD(s)
 			}).Tooltip(locales.FarmScenicView(cameraTitle(opt.preset)))
 		}
 		hudDivider(p)
 		hudButton(p, "farm-reset-camera", "", "wbFit", false, func() {
-			pg.mu.Lock()
 			pg.world.ResetCamera()
-			pg.mu.Unlock()
 			pg.bumpHUD(s)
 		}).Tooltip(locales.FarmReset())
 	})
@@ -209,19 +205,15 @@ func (pg *Page) weather(s *state.App, p design.Palette, tod engine.TimeOfDay, ra
 				title = opt.title
 			}
 			hudButton(sky, opt.label, title, opt.icon, active, func() {
-				pg.mu.Lock()
 				pg.world.SetTimeOfDay(opt.tod)
 				pg.lastMsg = locales.FarmSkySwitched(opt.title)
-				pg.mu.Unlock()
 				pg.bumpHUD(s)
 			}).Tooltip(opt.title)
 		}
 		hudDivider(p)
 		sky.Accent, sky.OnAccent, sky.AccentHover = p.Water.Alpha(.2), p.Water, p.Water.Alpha(.3)
 		hudButton(sky, "Rain", "", "rain", rain, func() {
-			pg.mu.Lock()
 			pg.world.ToggleRain()
-			pg.mu.Unlock()
 			pg.bumpHUD(s)
 		}).Tooltip(locales.FarmRain())
 	})

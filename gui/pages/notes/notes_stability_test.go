@@ -31,12 +31,10 @@ func TestNotesCheckboxAndEditZeroCollateralRebuildsAndZeroScrollDrift(t *testing
 		}
 	}
 
-	st.mu.Lock()
 	st.LoadedCustomDoc = true
 	st.ServerSynced = true
 	st.DocBlocks = blocks
 	st.lastPersistedBlocks = cloneDocBlocksSlice(blocks)
-	st.mu.Unlock()
 	st.syncBlockOrder()
 
 	tester := myui.NewTester(sh.View, 1280, 800)
@@ -61,14 +59,12 @@ func TestNotesCheckboxAndEditZeroCollateralRebuildsAndZeroScrollDrift(t *testing
 	}
 	tester.Frame()
 
-	st.mu.Lock()
 	var t3Checked bool
 	for _, b := range st.DocBlocks {
 		if b.ID == "t3" && b.Kind.Todo != nil {
 			t3Checked = b.Kind.Todo.Checked
 		}
 	}
-	st.mu.Unlock()
 	if !t3Checked {
 		t.Fatalf("expected t3 to become checked after clicking checkbox")
 	}

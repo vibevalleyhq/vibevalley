@@ -1,11 +1,12 @@
 // Package media implements the desktop Media Library page (grid/list gallery,
 // generation studio, inspector, and media lifecycle actions).
+// All UI state lives on the MyGo main thread using Solid-2 Stores and Signals with zero mutexes.
 package media
 
 import (
+	"context"
 	"fmt"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/egoist/mygo/style"
@@ -14,6 +15,12 @@ import (
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
+	kitcore "vibevalley.dev/vibevalley/pkg/core"
+)
+
+var opAttachmentFile = protocol.Define[protocol.AttachmentFileInput, protocol.AttachmentFile](
+	0,
+	protocol.NativeEndpointAttachmentFile.Spec(),
 )
 
 // FilterKind filters media library jobs by modality.
@@ -35,9 +42,8 @@ const (
 	ViewList ViewMode = "list"
 )
 
-// Page owns UI state for the Media Library route.
+// Page owns UI state for the Media Library route on the MyGo main thread.
 type Page struct {
-	mu             sync.Mutex
 	rev            *myui.Signal[uint64]
 	Mode           ViewMode
 	Filter         FilterKind
@@ -58,6 +64,7 @@ type Page struct {
 	PathInput      *myui.Signal[string]
 	LastStatus     string
 	LastJobSeq     int64
+	tasks          *kitcore.TaskGroup
 }
 
 // New constructs a Media Library page with default grid view and empty filters.
@@ -73,7 +80,102 @@ func New() *Page {
 		PromptInput: myui.NewSignal(""),
 		VoiceInput:  myui.NewSignal("6c3152b1-1d4f-4e49-ade3-09f447712fec"),
 		PathInput:   myui.NewSignal(""),
+		tasks:       kitcore.NewTaskGroup(context.Background()),
 	}
+}
+
+// Close shuts down background RPC tasks owned by the Media page.
+func (pg *Page) Close() {
+	if pg == nil || pg.tasks == nil {
+		return
+	}
+	_ = pg.tasks.Shutdown(time.Second)
+}
+
+func (pg *Page) ensureTasks() *kitcore.TaskGroup {
+	if pg.tasks == nil {
+		pg.tasks = kitcore.NewTaskGroup(context.Background())
+	}
+	return pg.tasks
+}
+
+func (pg *Page) callRPC[Req, Resp any](
+	s *state.App,
+	name string,
+	timeout time.Duration,
+	op protocol.Descriptor[Req, Resp],
+	req Req,
+	onDone func(Resp, error),
+) {
+	if s == nil || s.Bridge == nil {
+		return
+	}
+	if timeout <= 0 {
+		timeout = 10 * time.Second
+	}
+	if !s.IsAppRunning() || !s.HasLiveWindow() {
+		ctx, cancel := context.WithTimeout(context.Background(), timeout)
+		resp, err := s.Bridge.Call(ctx, op, req)
+		cancel()
+		if onDone != nil {
+			onDone(resp, err)
+		}
+		return
+	}
+	pg.ensureTasks().Go("media-"+name, func(parentCtx context.Context) {
+		ctx, cancel := context.WithTimeout(parentCtx, timeout)
+		resp, err := s.Bridge.Call(ctx, op, req)
+		cancel()
+		if onDone != nil {
+			s.UpdateOnMain(func() {
+				onDone(resp, err)
+			})
+		}
+	})
+}
+
+func (pg *Page) callRPCVoid[Req any](
+	s *state.App,
+	name string,
+	timeout time.Duration,
+	op protocol.Descriptor[Req, protocol.NoOutput],
+	req Req,
+	onDone func(error),
+) {
+	pg.callRPC(s, name, timeout, op, req, func(_ protocol.NoOutput, err error) {
+		if onDone != nil {
+			onDone(err)
+		}
+	})
+}
+
+func (pg *Page) currentOps(s *state.App) protocol.OpsSlice {
+	var ops protocol.OpsSlice
+	if s != nil && s.Store != nil && s.Store.Ops != nil {
+		ops = s.Store.Ops.Get()
+	}
+	if s != nil && s.Bridge != nil {
+		if live := s.Bridge.Ops(); live != nil && (live.Seq > ops.Seq || (ops.Media == nil && live.Media != nil)) {
+			return *live
+		}
+	}
+	return ops
+}
+
+func (pg *Page) currentChannels(s *state.App) []protocol.Channel {
+	var collab protocol.CollabSlice
+	if s != nil && s.Store != nil && s.Store.Collab != nil {
+		collab = s.Store.Collab.Peek()
+	}
+	if s != nil && s.Bridge != nil {
+		if live := s.Bridge.Collab(); live != nil && (live.Seq > collab.Seq || (collab.Chat == nil && live.Chat != nil)) {
+			collab = *live
+		}
+	}
+	if collab.Chat != nil {
+		return collab.Chat.Channels
+	}
+	return nil
 }
 
 func (pg *Page) bump(s *state.App) {
@@ -86,11 +188,31 @@ func (pg *Page) bump(s *state.App) {
 }
 
 func (pg *Page) nextID(prefix string) string {
-	pg.mu.Lock()
 	pg.LastJobSeq++
-	seq := pg.LastJobSeq
-	pg.mu.Unlock()
-	return fmt.Sprintf("%s-%d-%d", prefix, time.Now().UnixMilli(), seq)
+	return fmt.Sprintf("%s-%d-%d", prefix, time.Now().UnixMilli(), pg.LastJobSeq)
+}
+
+func (pg *Page) nextIDForKind(kind string) string {
+	switch kind {
+	case "image":
+		return pg.nextID("img")
+	case "speech":
+		return pg.nextID("tts")
+	case "dialogue":
+		return pg.nextID("dlg")
+	case "design":
+		return pg.nextID("vd")
+	case "clone":
+		return pg.nextID("clone")
+	case "transcribe":
+		return pg.nextID("asr")
+	case "understand":
+		return pg.nextID("und")
+	case "authorize":
+		return pg.nextID("auth")
+	default:
+		return ""
+	}
 }
 
 // jobViewRow normalizes all 4 MediaJob union variants into a flat UI view model.
@@ -229,7 +351,7 @@ func flattenJob(job protocol.MediaJob) (jobViewRow, bool) {
 }
 
 func (pg *Page) snapshotRows(s *state.App) (ViewMode, []jobViewRow, *jobViewRow) {
-	ops := s.Bridge.Ops()
+	ops := pg.currentOps(s)
 	var rawJobs []protocol.MediaJob
 	if ops.Media != nil {
 		rawJobs = *ops.Media
@@ -240,13 +362,11 @@ func (pg *Page) snapshotRows(s *state.App) (ViewMode, []jobViewRow, *jobViewRow)
 			allRows = append(allRows, row)
 		}
 	}
-	pg.mu.Lock()
 	allRows = includeLibrary(allRows, pg.library)
 	mode := pg.Mode
 	filter := pg.Filter
 	query := strings.ToLower(strings.TrimSpace(pg.Search.Get()))
 	selectedID := pg.SelectedJobID
-	pg.mu.Unlock()
 	filtered := make([]jobViewRow, 0, len(allRows))
 	for _, r := range allRows {
 		if filter != FilterAll && r.Category != filter && !(filter == FilterAudio && r.Attachment != nil && strings.HasPrefix(r.Attachment.Type, "audio/")) {
@@ -269,9 +389,7 @@ func (pg *Page) snapshotRows(s *state.App) (ViewMode, []jobViewRow, *jobViewRow)
 	}
 	if selectedRow == nil && len(filtered) > 0 {
 		selectedRow = &filtered[0]
-		pg.mu.Lock()
 		pg.SelectedJobID = selectedRow.ID
-		pg.mu.Unlock()
 	}
 	return mode, filtered, selectedRow
 }

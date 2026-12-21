@@ -41,19 +41,15 @@ func renderNotesDocWithOutline(
 
 	makeBeginEdit := func(activeEntry noteEntry) func(blockID, initialText string) {
 		return func(blockID, initialText string) {
-			st.mu.Lock()
 			prevEdit := st.EditingBlockID
-			st.mu.Unlock()
 			if prevEdit != "" && prevEdit != blockID {
 				st.commitEditDraftIfDirty(s, activeEntry.ID, false)
 			}
 			st.EditDraft.Set(initialText)
-			st.mu.Lock()
 			st.EditingBlockID = blockID
 			st.editingTableCell = ""
 			st.pendingCaret = -1
 			st.docSave.ResetClean(false)
-			st.mu.Unlock()
 			st.emitPresenceAsync(s, activeEntry.ID, blockID, "editing")
 			st.bumpBlock(s, prevEdit, blockID)
 		}
@@ -61,10 +57,8 @@ func renderNotesDocWithOutline(
 
 	makeFocusOrAppendTail := func(activeEntry noteEntry, beginEditBlock func(blockID, initialText string)) func() {
 		return func() {
-			st.mu.Lock()
 			inCustom := st.LoadedCustomDoc || st.ServerSynced
 			blocksCopy := cloneDocBlocksSlice(st.DocBlocks)
-			st.mu.Unlock()
 
 			if len(blocksCopy) == 0 && inCustom {
 				starter := starterDocBlocksForCreatedNote(activeEntry.Title)
@@ -76,13 +70,11 @@ func renderNotesDocWithOutline(
 						InsertBlock: &protocol.DocMutationInsertBlock{Block: curB},
 					})
 				}
-				st.mu.Lock()
 				st.DocBlocks = starter
 				st.lastPersistedBlocks = cloneDocBlocksSlice(starter)
 				st.EditingBlockID = starter[1].ID
 				st.pendingCaret = 0
 				st.docSave.ResetClean(false)
-				st.mu.Unlock()
 				st.EditDraft.Set("")
 				if activeEntry.ID != "" {
 					_ = st.applyDocOpsRPC(s, activeEntry.ID, ops, "initialize starter blocks")
@@ -97,7 +89,6 @@ func renderNotesDocWithOutline(
 					return
 				}
 			}
-			st.mu.Lock()
 			st.NextBlockSeq++
 			newID := fmt.Sprintf("blk_%d", st.NextBlockSeq)
 			var afterPtr *string
@@ -114,7 +105,6 @@ func renderNotesDocWithOutline(
 			st.EditingBlockID = newID
 			st.pendingCaret = 0
 			st.docSave.ResetClean(false)
-			st.mu.Unlock()
 			st.EditDraft.Set("")
 			_ = afterPtr
 			st.commitDocBlocksMutationRPC(s, activeEntry.ID, prev, next, "append prose block", platform.IsAppRunning())
@@ -162,11 +152,9 @@ func renderNotesDocWithOutline(
 									if st.coverRev != nil {
 										_ = st.coverRev.Get()
 									}
-									st.mu.Lock()
 									coverPreset := st.CoverPreset
 									coverCleared := st.CoverCleared
 									coverCustom := st.CoverCustom
-									st.mu.Unlock()
 									renderNotesDocCoverBanner(p, s, st, coverPreset, coverCleared, coverCustom)
 								})
 
@@ -176,11 +164,9 @@ func renderNotesDocWithOutline(
 										_ = st.docRev.Get()
 									}
 									snap := st.snapshotNotesDoc()
-									st.mu.Lock()
 									custom := st.LoadedCustomDoc || st.ServerSynced
 									hasBlocks := len(st.DocBlocks) > 0
 									present := st.uxLocked().PresentMode
-									st.mu.Unlock()
 									return docBodyModeKey{
 										noteID:      snap.activeEntry.ID,
 										custom:      custom,
@@ -198,10 +184,8 @@ func renderNotesDocWithOutline(
 												_ = st.blockRevSignal(id).Get()
 											}
 											snap := st.snapshotNotesDoc()
-											st.mu.Lock()
 											editingBlockID := st.EditingBlockID
 											docBlocks := append([]protocol.DocBlock(nil), st.DocBlocks...)
-											st.mu.Unlock()
 											outline := resolveOutline(snap.activeEntry, false, false, docBlocks)
 											beginEditBlock := makeBeginEdit(snap.activeEntry)
 											focusOrAppendTailBlock := makeFocusOrAppendTail(snap.activeEntry, beginEditBlock)
@@ -215,9 +199,7 @@ func renderNotesDocWithOutline(
 												_ = st.docRev.Get()
 											}
 											snap := st.snapshotNotesDoc()
-											st.mu.Lock()
 											docBlocks := append([]protocol.DocBlock(nil), st.DocBlocks...)
-											st.mu.Unlock()
 											renderNotesPresentView(p, s, st, snap.activeEntry, docBlocks)
 										})
 										return
@@ -250,11 +232,9 @@ func renderNotesDocWithOutline(
 						}
 						snap := st.snapshotNotesDoc()
 						drawerReplacesRail := panels.Get().drawerReplacesRail
-						st.mu.Lock()
 						editingBlockID := st.EditingBlockID
 						docBlocks := append([]protocol.DocBlock(nil), st.DocBlocks...)
 						railShowsSugs := !drawerReplacesRail && !st.uxLocked().OutlineHidden && st.uxLocked().RailTab == bizblock.CommentRailTabSuggestions
-						st.mu.Unlock()
 
 						beginEditBlock := makeBeginEdit(snap.activeEntry)
 						overlayEntry := snap.activeEntry
@@ -291,11 +271,9 @@ func renderNotesDocWithOutline(
 					_ = st.outlineRev.Get()
 				}
 				snap := st.snapshotNotesDoc()
-				st.mu.Lock()
 				loadedCustomDoc := st.LoadedCustomDoc
 				serverSynced := st.ServerSynced
 				docBlocks := append([]protocol.DocBlock(nil), st.DocBlocks...)
-				st.mu.Unlock()
 				outline := resolveOutline(snap.activeEntry, loadedCustomDoc, serverSynced, docBlocks)
 				st.renderNotesCollabRail(p, s, snap.activeEntry, docBlocks, outline, snap.activeOutline)
 			})
@@ -341,10 +319,8 @@ func renderNotesKeyedDocBlocks(
 				if c := myui.Current(); c != nil && c.FocusTakesText() {
 					return false
 				}
-				st.mu.Lock()
 				ux := st.uxLocked()
 				if ux.ActiveCommentID != "" && len(ux.SelectedBlockIDs) == 0 {
-					st.mu.Unlock()
 					return false
 				}
 				if ux.SelectedBlockIDs == nil {
@@ -353,16 +329,13 @@ func renderNotesKeyedDocBlocks(
 				for _, b := range st.DocBlocks {
 					ux.SelectedBlockIDs[b.ID] = true
 				}
-				st.mu.Unlock()
 				st.bumpDoc(s)
 				return true
 			}
 			if k.Key == myui.KeyEscape {
-				st.mu.Lock()
 				ux := st.uxLocked()
 				had := len(ux.SelectedBlockIDs) > 0
 				clear(ux.SelectedBlockIDs)
-				st.mu.Unlock()
 				if had {
 					st.bumpDoc(s)
 					return true
@@ -375,22 +348,18 @@ func renderNotesKeyedDocBlocks(
 				if st.blockOrderRev != nil {
 					_ = st.blockOrderRev.Get()
 				}
-				st.mu.Lock()
 				ids := make([]string, len(st.DocBlocks))
 				for i := range st.DocBlocks {
 					ids[i] = st.DocBlocks[i].ID
 				}
-				st.mu.Unlock()
 				return ids
 			}, func(id string) string { return id }, func(blockID string) {
 				revSig := st.blockRevSignal(blockID)
 				myui.Dynamic(func() {
 					_ = revSig.Get()
-					st.mu.Lock()
 					entry := st.selectedEntryLocked()
 					editingBlockID := st.EditingBlockID
 					layout := st.docBlockLayoutLocked()
-					st.mu.Unlock()
 					i, found := layout.positions[blockID]
 					if !found {
 						return
@@ -438,7 +407,6 @@ func renderNotesKeyedDocBlocks(
 }
 
 func renderNotesDocCoverBanner(p design.Palette, s *state.App, st *Page, coverPreset string, coverCleared bool, coverCustom string) {
-	st.mu.Lock()
 	focalY := st.uxLocked().CoverFocalY
 	var coverPath string
 	if coverCustom != "" {
@@ -449,7 +417,6 @@ func renderNotesDocCoverBanner(p design.Palette, s *state.App, st *Page, coverPr
 			}
 		}
 	}
-	st.mu.Unlock()
 	if coverCleared || st.CoverWorld == nil || st.CoverSurface == nil {
 		return
 	}
@@ -491,11 +458,9 @@ func renderNotesDocCoverBanner(p design.Palette, s *state.App, st *Page, coverPr
 		coverBox.Draw(func(painter *myui.Painter, bounds myui.Rect) {
 			shifted := bounds
 			shifted.Y -= offsetShift
-			st.mu.Lock()
 			if st.CoverSurface != nil {
 				st.CoverSurface.Draw(painter, shifted, st.CoverWorld)
 			}
-			st.mu.Unlock()
 		})
 	}
 }

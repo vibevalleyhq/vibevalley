@@ -89,23 +89,17 @@ func TestMediaLibraryViewsFiltersAnd11StatusBadges(t *testing.T) {
 		t.Fatalf("click media card job-spc-1: %v", err)
 	}
 	tester.Frame()
-	pg.mu.Lock()
 	if pg.SelectedJobID != "job-spc-1" {
-		pg.mu.Unlock()
 		t.Fatalf("expected SelectedJobID=job-spc-1, got %q", pg.SelectedJobID)
 	}
-	pg.mu.Unlock()
 
 	if err := tester.Click("media-mode-list"); err != nil {
 		t.Fatalf("click media-mode-list: %v", err)
 	}
 	tester.Frame()
-	pg.mu.Lock()
 	if pg.Mode != ViewList {
-		pg.mu.Unlock()
 		t.Fatalf("expected ViewList, got %q", pg.Mode)
 	}
-	pg.mu.Unlock()
 
 	if err := tester.Click("media-mode-grid"); err != nil {
 		t.Fatalf("click media-mode-grid: %v", err)
@@ -126,10 +120,7 @@ func TestMediaLibraryViewsFiltersAnd11StatusBadges(t *testing.T) {
 			t.Fatalf("click %s: %v", f.btn, err)
 		}
 		tester.Frame()
-		pg.mu.Lock()
-		got := pg.Filter
-		pg.mu.Unlock()
-		if got != f.want {
+		if got := pg.Filter; got != f.want {
 			t.Fatalf("expected filter %q, got %q", f.want, got)
 		}
 	}

@@ -21,6 +21,14 @@ func (pg *Page) Render(s *state.App) {
 			pg.loadLibrary(s)
 		}
 	})
+	if s != nil && s.Store != nil && s.Store.Stamps != nil {
+		mediaStamp := s.Store.Stamps.Select(func(d *protocol.DomainStamps) int64 { return d.Media })
+		myui.Watch(mediaStamp.Get, func(cur, prev int64) {
+			if cur > 0 && cur != prev && !s.Disconnected() {
+				pg.loadLibrary(s)
+			}
+		})
+	}
 	myui.Column().
 		Label("media-library-view").
 		Style(style.Grow(1), style.MinHeight(0), style.Height(style.Percent(100)), style.Background(p.Page)).
@@ -55,9 +63,7 @@ func (pg *Page) Render(s *state.App) {
 
 func (pg *Page) renderScrollBody(p design.Palette, s *state.App) {
 	mode, filtered, selectedRow := pg.snapshotRows(s)
-	pg.mu.Lock()
 	unavailable, studio := pg.libraryFailed, pg.StudioOpen
-	pg.mu.Unlock()
 	if unavailable && !s.Disconnected() {
 		design.NoticeStrip("warn", locales.MediaLibraryUnavailable(), locales.ChatRetry(), design.TagToneWait, func() { pg.loadLibrary(s) }, p)
 	}
@@ -77,12 +83,10 @@ func (pg *Page) renderScrollBody(p design.Palette, s *state.App) {
 			Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center), style.Gap(8), style.PaddingY(40)).
 			Children(func() {
 				design.Icon("media", 26, p.Faint)
-				pg.mu.Lock()
-				filtered := pg.Filter != FilterAll || strings.TrimSpace(pg.Search.Peek()) != ""
-				pg.mu.Unlock()
-				if filtered {
+				hasFilter := pg.Filter != FilterAll || strings.TrimSpace(pg.Search.Peek()) != ""
+				if hasFilter {
 					design.Text(locales.MediaNoMediaJobsMatch(), design.RoleBody, p, style.TextColor(p.Muted))
-					design.ActionButton(locales.ContentClear(), design.ButtonSecondary, p).OnClick(func() { pg.mu.Lock(); pg.Filter = FilterAll; pg.mu.Unlock(); pg.Search.Set(""); pg.bump(s) })
+					design.ActionButton(locales.ContentClear(), design.ButtonSecondary, p).OnClick(func() { pg.Filter = FilterAll; pg.Search.Set(""); pg.bump(s) })
 				} else {
 					design.Text(locales.ContentMediaEmpty(), design.RoleBody, p, style.TextColor(p.Muted))
 					myui.Row().Style(style.Gap(8), style.Wrap(true)).Children(func() {
@@ -122,20 +126,18 @@ func renderSegmented(p design.Palette, activeID string, opts []segOption, onPick
 }
 
 func (pg *Page) renderHeaderAndBanners(p design.Palette, s *state.App) {
-	ops := s.Bridge.Ops()
+	ops := pg.currentOps(s)
 	summary := ops.MediaSummary
 	if s.Disconnected() {
 		design.Text(locales.MediaMediaLibrary(), design.RoleHeading, p, style.Padding(14))
 		return
 	}
 	hasJobs := ops.Media != nil && len(*ops.Media) > 0
-	pg.mu.Lock()
 	mode := pg.Mode
 	filter := pg.Filter
 	studioOpen := pg.StudioOpen
 	hasJobs = hasJobs || len(pg.library) > 0
 	lastStatus, failed, removed := pg.LastStatus, pg.failed, pg.removed
-	pg.mu.Unlock()
 
 	myui.Row().
 		Label("media-filter-bar").
@@ -165,9 +167,7 @@ func (pg *Page) renderHeaderAndBanners(p design.Palette, s *state.App) {
 					{ID: string(FilterSpeech), Label: "media-filter-speech", Text: locales.MediaSpeechTasks()},
 					{ID: string(FilterUnderstanding), Label: "media-filter-understanding", Text: locales.MediaAnalysisTasks()},
 				}, func(id string) {
-					pg.mu.Lock()
 					pg.Filter = FilterKind(id)
-					pg.mu.Unlock()
 					pg.bump(s)
 				})
 				myui.Box().Style(style.Width(190), style.NoShrink(true)).Children(func() {
@@ -184,9 +184,7 @@ func (pg *Page) renderHeaderAndBanners(p design.Palette, s *state.App) {
 					createIcon, createLabel = "close", locales.CommonClose()
 				}
 				design.ActionButtonWithIcon(createIcon, createLabel, design.ButtonPrimary, p).OnClick(func() {
-					pg.mu.Lock()
 					pg.StudioOpen = !studioOpen
-					pg.mu.Unlock()
 					pg.bump(s)
 				})
 				if !hasJobs {
@@ -199,9 +197,7 @@ func (pg *Page) renderHeaderAndBanners(p design.Palette, s *state.App) {
 					{ID: string(ViewGrid), Label: "media-mode-grid", Text: locales.MediaGrid()},
 					{ID: string(ViewList), Label: "media-mode-list", Text: locales.CommonList()},
 				}, func(id string) {
-					pg.mu.Lock()
 					pg.Mode = ViewMode(id)
-					pg.mu.Unlock()
 					pg.bump(s)
 				})
 			})
@@ -216,9 +212,7 @@ func (pg *Page) renderHeaderAndBanners(p design.Palette, s *state.App) {
 			tone = design.TagToneBad
 		}
 		design.NoticeStrip("info", lastStatus, locales.CommonDismiss(), tone, func() {
-			pg.mu.Lock()
 			pg.LastStatus = ""
-			pg.mu.Unlock()
 			pg.bump(s)
 		}, p)
 	}
@@ -249,9 +243,7 @@ func (pg *Page) renderGrid(p design.Palette, s *state.App, rows []jobViewRow, se
 					style.Cursor(style.CursorPointer),
 				).
 				OnClick(func() {
-					pg.mu.Lock()
 					pg.SelectedJobID = cur.ID
-					pg.mu.Unlock()
 					pg.bump(s)
 				}).
 				Children(func() {
@@ -319,9 +311,7 @@ func (pg *Page) renderList(p design.Palette, s *state.App, rows []jobViewRow, se
 					style.Cursor(style.CursorPointer),
 				).
 				OnClick(func() {
-					pg.mu.Lock()
 					pg.SelectedJobID = cur.ID
-					pg.mu.Unlock()
 					pg.bump(s)
 				}).
 				Children(func() {

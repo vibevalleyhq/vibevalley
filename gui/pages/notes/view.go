@@ -21,15 +21,14 @@ func (st *Page) Render(s *state.App) {
 	p := s.Env.Palette
 	st.ensureSignalsInitialized()
 	st.scheduleNotesBootstrap(s)
+	st.mountStampWatchers(s)
 
-	myui.DynamicOn(func() bool { _ = st.docRev.Get(); st.mu.Lock(); defer st.mu.Unlock(); return st.uxLocked().PresentMode }, func(present bool) {
+	myui.DynamicOn(func() bool { _ = st.docRev.Get(); return st.uxLocked().PresentMode }, func(present bool) {
 		if present {
 			myui.Dynamic(func() {
 				_ = st.docRev.Get()
 				snap := st.snapshotNotesDoc()
-				st.mu.Lock()
 				blocks := cloneDocBlocksSlice(st.DocBlocks)
-				st.mu.Unlock()
 				renderNotesPresentView(p, s, st, snap.activeEntry, blocks)
 			})
 			return
@@ -112,10 +111,8 @@ func renderNotesBasePersistent(p design.Palette, s *state.App, st *Page) {
 			_ = st.docRev.Get()
 		}
 		snap := st.snapshotNotesDoc()
-		st.mu.Lock()
 		vk := st.BaseViewKind
 		loaded := st.activeBaseDocLocked(snap.activeEntry.ID) != nil
-		st.mu.Unlock()
 		return fmt.Sprintf("%s|%s|%t", snap.activeEntry.ID, vk, loaded)
 	}, func(key string) {
 		noteID, _, _ := strings.Cut(key, "|")
@@ -206,8 +203,6 @@ func (st *Page) notesPanels(size myui.Reader[myui.Size]) myui.Reader[notesPanelL
 		_ = st.chromeRev.Get()
 		_ = st.outlineRev.Get()
 		_ = st.docRev.Get()
-		st.mu.Lock()
-		defer st.mu.Unlock()
 		var drawer float32
 		if st.FilesDrawerOpen {
 			drawer = notesFilesWidth
@@ -234,10 +229,8 @@ func renderNotesNavigation(p design.Palette, s *state.App, st *Page, panels myui
 		).Children(func() {
 			design.IconButton("sidebar", locales.NotesPageTree(), false, p).Label("notes-expand-sidebar").OnClick(func() {
 				if panels.Peek().collapseTree {
-					st.mu.Lock()
 					st.dismissNoteDrawersLocked()
 					st.uxLocked().OutlineHidden = true
-					st.mu.Unlock()
 					st.bump(s)
 				}
 				collapsed.Set(false)
@@ -301,9 +294,7 @@ func renderNotesSidebar(p design.Palette, s *state.App, st *Page, collapse func(
 									} else {
 										st.SearchQuery.Set("")
 									}
-									st.mu.Lock()
 									st.SearchOpen = !searchOpen
-									st.mu.Unlock()
 									st.bump(s)
 								})
 							newBtn := design.ActionButtonWithIcon("add", locales.NotesNew(), design.ButtonPrimary, p).
@@ -372,8 +363,6 @@ func renderNotesSidebar(p design.Palette, s *state.App, st *Page, collapse func(
 			type filters struct{ library, favorites bool }
 			myui.DynamicOn(func() filters {
 				trackChrome()
-				st.mu.Lock()
-				defer st.mu.Unlock()
 				return filters{st.ActiveTab == notesTabLibrary, st.FavoritesOnly}
 			}, func(selected filters) {
 				myui.Column().
@@ -396,9 +385,7 @@ func renderNotesSidebar(p design.Palette, s *state.App, st *Page, collapse func(
 									design.Text(locales.NotesAllRecent(), design.RoleBody, p, style.SingleLine(true))
 								})
 							design.IconButton("pin", locales.NotesStarred(), selected.favorites, p).Label("notes-filter-favorites").OnClick(func() {
-								st.mu.Lock()
 								st.FavoritesOnly = !st.FavoritesOnly
-								st.mu.Unlock()
 								st.bump(s)
 							})
 						})
@@ -410,9 +397,7 @@ func renderNotesSidebar(p design.Palette, s *state.App, st *Page, collapse func(
 			myui.Show(func() bool {
 				trackChrome()
 				q := strings.ToLower(strings.TrimSpace(st.SearchQuery.Get()))
-				st.mu.Lock()
 				open := st.SearchOpen
-				st.mu.Unlock()
 				return open || q != ""
 			}, func() {
 				myui.Box().Style(style.PaddingX(8), style.PaddingTop(8), style.NoShrink(true)).Children(func() {
@@ -421,9 +406,7 @@ func renderNotesSidebar(p design.Palette, s *state.App, st *Page, collapse func(
 							return false
 						}
 						st.SearchQuery.Set("")
-						st.mu.Lock()
 						st.SearchOpen = false
-						st.mu.Unlock()
 						st.bumpChrome(s)
 						return true
 					}}, p).Style(style.Width(style.Percent(100)))
@@ -457,8 +440,6 @@ func renderNotesSidebar(p design.Palette, s *state.App, st *Page, collapse func(
 					myui.DynamicOn(func() string {
 						trackChrome()
 						snap = st.snapshotNotesChrome()
-						st.mu.Lock()
-						defer st.mu.Unlock()
 						var key strings.Builder
 						ux := st.uxLocked()
 						q := st.SearchQuery.Get()
@@ -489,14 +470,12 @@ func renderNotesSidebar(p design.Palette, s *state.App, st *Page, collapse func(
 								text += " " + e.Preview.Doc.Excerpt
 							}
 							if q != "" && e.ID == selectedID {
-								st.mu.Lock()
 								var body strings.Builder
 								for _, blk := range st.DocBlocks {
 									body.WriteByte(' ')
 									body.WriteString(docBlockPlainText(blk))
 								}
 								text += body.String()
-								st.mu.Unlock()
 							}
 							if q != "" && !strings.Contains(strings.ToLower(text), q) {
 								continue
@@ -536,7 +515,6 @@ func renderNotesSidebar(p design.Palette, s *state.App, st *Page, collapse func(
 }
 
 func renderNotesTopBar(p design.Palette, s *state.App, st *Page, activeEntry noteEntry, activeTab notesTab, activeVersion int64, pendingCount int, drawerReplacesRail bool) {
-	st.mu.Lock()
 	ux := st.uxLocked()
 	outlineHidden := ux.OutlineHidden || drawerReplacesRail
 	railTab := ux.RailTab
@@ -552,17 +530,14 @@ func renderNotesTopBar(p design.Palette, s *state.App, st *Page, activeEntry not
 	openComments := st.openCommentCountLocked(activeEntry.ID)
 	peers := st.documentPresencesLocked(activeEntry.ID, st.DocBlocks)
 	saveErr, savedSeq, isDirty, saving := st.docSave.LastErr, st.docSave.SavedSeq, st.docSave.Dirty(), st.docSave.Saving()
-	st.mu.Unlock()
 	backlinks := st.resolveNoteBacklinks(s, activeEntry.ID, activeEntry.Title)
 
 	setRail := func(tab bizblock.CommentRailTab, hide bool) {
-		st.mu.Lock()
 		if drawerReplacesRail {
 			st.dismissNoteDrawersLocked()
 		}
 		ux := st.uxLocked()
 		ux.OutlineHidden, ux.RailTab = hide, tab
-		st.mu.Unlock()
 		bumpSignal(st.outlineRev)
 		bumpSignal(st.overlayRev)
 		st.bumpChrome(s)
@@ -579,7 +554,6 @@ func renderNotesTopBar(p design.Palette, s *state.App, st *Page, activeEntry not
 				topIcon = "idea"
 			}
 			if activeEntry.ParentID != "" {
-				st.mu.Lock()
 				var parent noteEntry
 				for _, entry := range st.Entries {
 					if entry.ID == activeEntry.ParentID {
@@ -587,7 +561,6 @@ func renderNotesTopBar(p design.Palette, s *state.App, st *Page, activeEntry not
 						break
 					}
 				}
-				st.mu.Unlock()
 				if parent.ID != "" {
 					design.ActionButton(nfTruncateRunes(parent.Title, 16)+" /", design.ButtonGhost, p).Label("notes-parent").OnClick(func() { st.selectAndLoadNoteRPC(s, parent) })
 				}
@@ -626,11 +599,9 @@ func renderNotesTopBar(p design.Palette, s *state.App, st *Page, activeEntry not
 
 		// #018 High-frequency items 3 & 4: Outline toggle + Share Card + More menu (+ #095 backlinks pill)
 		myui.Row().Style(style.Gap(4), style.Align(style.Center), style.NoShrink(true)).Children(func() {
-			st.mu.Lock()
 			live := st.ServerSynced
-			st.mu.Unlock()
 			if live && activeTab == notesTabMarkdown {
-				design.ActionButton(locales.NotesDoc(), design.ButtonSecondary, p).Label("notes-tab-editor").OnClick(func() { st.mu.Lock(); st.ActiveTab = notesTabEditor; st.mu.Unlock(); st.bump(s) })
+				design.ActionButton(locales.NotesDoc(), design.ButtonSecondary, p).Label("notes-tab-editor").OnClick(func() { st.ActiveTab = notesTabEditor; st.bump(s) })
 			}
 			if !live && activeTab != notesTabEditor && activeTab != notesTabWhiteboard {
 				design.SegmentedControl([]design.SegmentedOption{
@@ -641,9 +612,7 @@ func renderNotesTopBar(p design.Palette, s *state.App, st *Page, activeEntry not
 					{ID: string(notesTabMarkdown), TestLabel: "notes-tab-markdown", Label: "MD"},
 					{ID: string(notesTabMotion), TestLabel: "notes-tab-motion", Label: "Motion"},
 				}, string(activeTab), func(id string) {
-					st.mu.Lock()
 					st.ActiveTab = notesTab(id)
-					st.mu.Unlock()
 					st.bump(s)
 				}, p)
 			}

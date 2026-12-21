@@ -8,7 +8,6 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/state"
-	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
@@ -53,21 +52,16 @@ func includeLibrary(jobs []jobViewRow, items []protocol.LibraryItem) []jobViewRo
 }
 
 func (pg *Page) loadLibrary(s *state.App) {
-	pg.mu.Lock()
 	pg.libraryRequest++
 	id := pg.libraryRequest
-	pg.mu.Unlock()
-	state.CallRPCAsync(s, "media-library-list", 10*time.Second, protocol.EndpointLibraryItemList, protocol.LibraryListRequest{}, func(items []protocol.LibraryItem, err error) {
-		pg.mu.Lock()
+	pg.callRPC(s, "media-library-list", 10*time.Second, protocol.OpLibraryItemList, protocol.LibraryListRequest{}, func(items protocol.LibraryItems, err error) {
 		if id != pg.libraryRequest {
-			pg.mu.Unlock()
 			return
 		}
 		if err == nil {
 			pg.library = items
 		}
 		pg.libraryFailed = err != nil
-		pg.mu.Unlock()
 		pg.rev.Set(pg.rev.Peek() + 1)
 	})
 }
@@ -81,19 +75,17 @@ func (pg *Page) finish(s *state.App, err error, msg string) {
 
 func (pg *Page) setActionStatus(s *state.App, failed bool, msg string) {
 	pg.busy.Set(false)
-	pg.mu.Lock()
 	pg.failed = failed
 	pg.LastStatus = msg
-	pg.mu.Unlock()
 	pg.bump(s)
 }
 
-func (pg *Page) callOp(s *state.App, op string, payload any, msg string) {
+func callOp[Req, Resp any](pg *Page, s *state.App, op protocol.Descriptor[Req, Resp], req Req, msg string) {
 	if pg.busy.Peek() || s.Disconnected() {
 		return
 	}
 	pg.busy.Set(true)
-	s.RunRPCAsync("media-action", 30*time.Second, op, payload, func(_ bridge.CallReply, err error) { pg.finish(s, err, msg) })
+	pg.callRPC(s, "media-action", 30*time.Second, op, req, func(_ Resp, err error) { pg.finish(s, err, msg) })
 }
 
 func (pg *Page) restoreItem(s *state.App, a protocol.Attachment) {
@@ -101,11 +93,9 @@ func (pg *Page) restoreItem(s *state.App, a protocol.Attachment) {
 		return
 	}
 	pg.busy.Set(true)
-	state.CallRPCAsync(s, "library-restore", 10*time.Second, protocol.EndpointLibraryItemAdd, protocol.LibraryAddRequest{Attachment: &a.Id}, func(_ protocol.LibraryItem, err error) {
+	pg.callRPC(s, "library-restore", 10*time.Second, protocol.OpLibraryItemAdd, protocol.LibraryAddRequest{Attachment: &a.Id}, func(_ protocol.LibraryItem, err error) {
 		if err == nil {
-			pg.mu.Lock()
 			pg.removed = nil
-			pg.mu.Unlock()
 			pg.loadLibrary(s)
 		}
 		pg.finish(s, err, locales.MediaRestoredItem())
@@ -127,12 +117,10 @@ func (pg *Page) renderRemove(s *state.App, p design.Palette, a protocol.Attachme
 					return
 				}
 				pg.busy.Set(true)
-				s.RunRPCAsync("library-delete", 10*time.Second, protocol.EndpointLibraryItemDelete.Op(), protocol.LibraryItemDeleteInput{Id: a.Id}, func(_ bridge.CallReply, err error) {
+				pg.callRPCVoid(s, "library-delete", 10*time.Second, protocol.OpLibraryItemDelete, protocol.LibraryItemDeleteInput{Id: a.Id}, func(err error) {
 					open.Set(false)
 					if err == nil {
-						pg.mu.Lock()
 						pg.removed = &a
-						pg.mu.Unlock()
 						pg.loadLibrary(s)
 					}
 					pg.finish(s, err, "")
@@ -147,7 +135,7 @@ func (pg *Page) renderJobActions(s *state.App, p design.Palette, j jobViewRow) {
 	if j.CanRetryDownload {
 		design.Text(locales.MediaDownloadUnavailable(), design.RoleBody, p)
 		design.ActionButton(locales.MediaTryDownload(), design.ButtonPrimary, p).Disabled(pg.busy).OnClick(func() {
-			pg.callOp(s, protocol.EndpointMediaJobDownload.Op(), protocol.MediaJobRequest{Id: j.ID}, locales.MediaDownloadTriggered())
+			callOp(pg, s, protocol.OpMediaJobDownload, protocol.MediaJobRequest{Id: j.ID}, locales.MediaDownloadTriggered())
 		})
 	} else if j.Problem != "" {
 		design.Text(j.Problem, design.RoleMuted, p)
@@ -157,24 +145,30 @@ func (pg *Page) renderJobActions(s *state.App, p design.Palette, j jobViewRow) {
 		label = j.ID
 	}
 	myui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Gap(6)).Children(func() {
-		action := func(name string, op protocol.EndpointId, msg string) {
-			design.ActionButton(name, design.ButtonSecondary, p).Disabled(pg.busy).OnClick(func() { pg.callOp(s, op.Op(), protocol.MediaJobRequest{Id: j.ID}, msg) })
-		}
+		req := protocol.MediaJobRequest{Id: j.ID}
 		if j.CanCancel {
-			action(locales.MediaCancelJob(), protocol.EndpointMediaJobCancel, locales.MediaJobCanceled())
+			design.ActionButton(locales.MediaCancelJob(), design.ButtonSecondary, p).Disabled(pg.busy).OnClick(func() {
+				callOp(pg, s, protocol.OpMediaJobCancel, req, locales.MediaJobCanceled())
+			})
 		}
 		if j.CanRelease {
-			pg.renderJobPreview(s, p, j.ID, locales.MediaPreviewRelease(), protocol.EndpointMediaJobPreviewRelease)
-			action(locales.MediaRelease(), protocol.EndpointMediaJobRelease, locales.MediaJobReleased())
+			pg.renderJobPreview(s, p, j.ID, locales.MediaPreviewRelease(), protocol.OpMediaJobPreviewRelease)
+			design.ActionButton(locales.MediaRelease(), design.ButtonSecondary, p).Disabled(pg.busy).OnClick(func() {
+				callOp(pg, s, protocol.OpMediaJobRelease, req, locales.MediaJobReleased())
+			})
 		}
 		if j.CanResume && j.Category == FilterAudio {
-			action(locales.MediaResumeAudio(), protocol.EndpointMediaAudioResume, locales.MediaAudioJobResumed())
+			design.ActionButton(locales.MediaResumeAudio(), design.ButtonSecondary, p).Disabled(pg.busy).OnClick(func() {
+				callOp(pg, s, protocol.OpMediaAudioResume, req, locales.MediaAudioJobResumed())
+			})
 		}
 		if j.CanResume && j.Category == FilterSpeech {
-			action(locales.MediaResumeSpeech(), protocol.EndpointMediaSpeechResume, locales.MediaSpeechResumed())
+			design.ActionButton(locales.MediaResumeSpeech(), design.ButtonSecondary, p).Disabled(pg.busy).OnClick(func() {
+				callOp(pg, s, protocol.OpMediaSpeechResume, req, locales.MediaSpeechResumed())
+			})
 		}
 		if j.CanCleanup && j.Category == FilterAudio {
-			pg.renderJobPreview(s, p, j.ID, locales.MediaPreviewAudioCleanup(), protocol.EndpointMediaAudioPreviewCleanup)
+			pg.renderJobPreview(s, p, j.ID, locales.MediaPreviewAudioCleanup(), protocol.OpMediaAudioPreviewCleanup)
 			design.ActionButton(locales.MediaCleanupAudio(), design.ButtonSecondary, p).Disabled(pg.busy).OnClick(func() { pg.cleanupJob(s, j) })
 		}
 		if j.CanCleanup && j.Category == FilterUnderstanding {
@@ -185,7 +179,7 @@ func (pg *Page) renderJobActions(s *state.App, p design.Palette, j jobViewRow) {
 		}
 		if j.Attachment != nil && j.Attachment.Id != "" {
 			design.ActionButton(locales.MediaLocalFile(), design.ButtonSecondary, p).OnClick(func() {
-				state.CallRPCAsync(s, "media-file", 15*time.Second, protocol.NativeEndpointAttachmentFile, protocol.AttachmentFileInput{Id: j.Attachment.Id}, func(file protocol.AttachmentFile, err error) {
+				pg.callRPC(s, "media-file", 15*time.Second, opAttachmentFile, protocol.AttachmentFileInput{Id: j.Attachment.Id}, func(file protocol.AttachmentFile, err error) {
 					if err == nil {
 						err = s.OpenLocalPath(file.Path)
 					}
@@ -196,15 +190,12 @@ func (pg *Page) renderJobActions(s *state.App, p design.Palette, j jobViewRow) {
 			})
 		}
 		share := state.ShareToChannel(p, locales.MediaShareToChannel(), func() []protocol.Channel {
-			if collab := s.Bridge.Collab(); collab != nil && collab.Chat != nil {
-				return collab.Chat.Channels
-			}
-			return nil
+			return pg.currentChannels(s)
 		}, func(req protocol.SayRequest, done func(error)) {
 			if j.Attachment != nil && j.Attachment.Id != "" {
 				req.Attachments = &[]string{j.Attachment.Id}
 			}
-			s.RunRPCAsync("media-share", 20*time.Second, protocol.EndpointChannelMessageSend.Op(), req, func(_ bridge.CallReply, err error) {
+			pg.callRPCVoid(s, "media-share", 20*time.Second, protocol.OpChannelMessageSend, req, func(err error) {
 				done(err)
 				if err == nil {
 					s.NotifyInfo(locales.MediaMediaLibrary(), locales.MediaSharedItem())
@@ -220,7 +211,7 @@ func (pg *Page) renderJobActions(s *state.App, p design.Palette, j jobViewRow) {
 		})
 		design.ActionButtonWithIcon("notes", locales.MediaSaveNote(), design.ButtonSecondary, p).Disabled(pg.busy).OnClick(func() {
 			md := "# " + label + "\n\n" + j.DetailSummary
-			pg.callOp(s, protocol.EndpointNoteCreate.Op(), protocol.NoteRequest{Title: label, NoteType: protocol.NoteTypeMedia, Markdown: &md}, locales.MediaSavedAsMediaNote())
+			callOp(pg, s, protocol.OpNoteCreate, protocol.NoteRequest{Title: label, NoteType: protocol.NoteTypeMedia, Markdown: &md}, locales.MediaSavedAsMediaNote())
 		})
 		if j.InLibrary && j.Attachment != nil {
 			pg.renderRemove(s, p, *j.Attachment)

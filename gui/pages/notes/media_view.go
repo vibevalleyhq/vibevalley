@@ -39,7 +39,6 @@ func renderNotesMarkdownPane(p design.Palette, s *state.App, st *Page, source st
 						if ev.ID == "" {
 							return
 						}
-						st.mu.Lock()
 						var target *noteEntry
 						for i := range st.Entries {
 							if st.Entries[i].ID == ev.ID {
@@ -48,7 +47,6 @@ func renderNotesMarkdownPane(p design.Palette, s *state.App, st *Page, source st
 								break
 							}
 						}
-						st.mu.Unlock()
 						if target != nil {
 							st.selectAndLoadNoteRPC(s, *target)
 						}
@@ -114,9 +112,7 @@ func renderNotesMotionPane(
 		var tick func()
 		tick = func() {
 			current := advance()
-			st.mu.Lock()
 			st.MotionTimeSecs = current
-			st.mu.Unlock()
 			pos.Set(current)
 			host.Repaint()
 			cancel = clock.After(time.Second/30, tick)
@@ -148,21 +144,17 @@ func renderNotesMotionPane(
 					design.ActionButton(playLabel, design.ButtonSecondary, p).
 						Label("notes-motion-toggle").
 						OnClick(func() {
-							st.mu.Lock()
 							if playing {
 								st.MotionTimeSecs = advance()
 							}
 							st.MotionPlaying = !playing
-							st.mu.Unlock()
 							st.bump(s)
 						})
 					design.ActionButton(locales.NotesStep025s(), design.ButtonSecondary, p).
 						Label("notes-motion-step").
 						OnClick(func() {
-							st.mu.Lock()
 							st.MotionPlaying = false
 							st.MotionTimeSecs = math.Mod(st.MotionTimeSecs+0.25, duration)
-							st.mu.Unlock()
 							st.bump(s)
 						})
 				})
@@ -217,9 +209,7 @@ func renderNotesMediaTopBar(p design.Palette, s *state.App, st *Page, activeEntr
 					st.loadHistoryRPC(s, activeEntry.ID)
 				})
 				design.IconButton("thread", locales.NotesComments(), false, p).OnClick(func() {
-					st.mu.Lock()
 					st.ActiveTab = notesTabMarkdown
-					st.mu.Unlock()
 					st.bump(s)
 				})
 				moreBtn := design.IconButton("more", locales.NotesMore(), false, p).OnClick(func() {
@@ -234,7 +224,6 @@ func renderNotesMediaTopBar(p design.Palette, s *state.App, st *Page, activeEntr
 }
 
 func renderNotesMediaView(p design.Palette, s *state.App, st *Page, entry noteEntry) {
-	st.mu.Lock()
 	subTab := st.MediaSubTab
 	if subTab == "" {
 		subTab = "records"
@@ -247,7 +236,6 @@ func renderNotesMediaView(p design.Palette, s *state.App, st *Page, entry noteEn
 	unresolvedOnly := st.MediaUnresolvedOnly
 	boxSelect := st.MediaBoxSelectMode
 	selPin := st.MediaSelectedPin
-	st.mu.Unlock()
 
 	type transcriptLine struct {
 		ts      string
@@ -277,9 +265,7 @@ func renderNotesMediaView(p design.Palette, s *state.App, st *Page, entry noteEn
 					{ID: "records", TestLabel: "media-subtab-records", Label: locales.NotesMedia3()},
 					{ID: "files", TestLabel: "media-subtab-files", Label: locales.NotesFiles0()},
 				}, subTab, func(id string) {
-					st.mu.Lock()
 					st.MediaSubTab = id
-					st.mu.Unlock()
 					st.bump(s)
 				}, p)
 				design.Tag(locales.NotesDemo(), design.TagToneNeutral, p)
@@ -430,15 +416,11 @@ func renderNotesMediaView(p design.Palette, s *state.App, st *Page, entry noteEn
 									hideLbl = locales.NotesShowPins()
 								}
 								design.ActionButton(hideLbl, design.ButtonGhost, p).Label("media-ann-hide").OnClick(func() {
-									st.mu.Lock()
 									st.MediaHideAnnotations = !st.MediaHideAnnotations
-									st.mu.Unlock()
 									st.bump(s)
 								})
 								design.ActionButton(locales.NotesUnresolved(), design.ButtonGhost, p).Label("media-ann-unresolved").OnClick(func() {
-									st.mu.Lock()
 									st.MediaUnresolvedOnly = !st.MediaUnresolvedOnly
-									st.mu.Unlock()
 									st.bump(s)
 								})
 								boxBtnKind := design.ButtonGhost
@@ -446,9 +428,7 @@ func renderNotesMediaView(p design.Palette, s *state.App, st *Page, entry noteEn
 									boxBtnKind = design.ButtonSecondary
 								}
 								design.ActionButton(locales.NotesBoxAnnotate(), boxBtnKind, p).Label("media-ann-box").OnClick(func() {
-									st.mu.Lock()
 									st.MediaBoxSelectMode = !st.MediaBoxSelectMode
-									st.mu.Unlock()
 									st.bump(s)
 								})
 							})
@@ -456,9 +436,7 @@ func renderNotesMediaView(p design.Palette, s *state.App, st *Page, entry noteEn
 					})
 
 					selectPin := func(id int) {
-						st.mu.Lock()
 						st.MediaSelectedPin = id
-						st.mu.Unlock()
 						st.bump(s)
 					}
 					myui.Column().Label("media-annotated-canvas").

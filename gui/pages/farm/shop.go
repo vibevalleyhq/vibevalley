@@ -52,9 +52,7 @@ func (pg *Page) shop(s *state.App, p design.Palette, items []protocol.ShopItem, 
 					if f := s.Bridge.Farm(); f != nil && f.Progress != nil {
 						preview(locales.FarmShareReport(fmt.Sprint(f.Progress.Coins), fmt.Sprint(f.Progress.Counts["issues_done"])))
 					} else {
-						pg.mu.Lock()
 						pg.lastMsg = locales.MobileTargetUnavailable()
-						pg.mu.Unlock()
 						s.BumpLocal(pg.hudRev)
 					}
 				}).Disabled(busy).Style(style.Disabled(style.Opacity(.5)))

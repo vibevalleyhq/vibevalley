@@ -9,14 +9,12 @@ import (
 )
 
 func renderNoteTreeRow(p design.Palette, s *state.App, st *Page, entry noteEntry, depth int, hasKids, expanded, active bool) {
-	st.mu.Lock()
 	ux := st.uxLocked()
 	isRenaming, isMoving, renameDraft := ux.RenamingNoteID == entry.ID, ux.MovingNoteID == entry.ID, ux.RenameDraft
 	var entriesCopy []noteEntry
 	if isMoving {
 		entriesCopy = append(entriesCopy, st.Entries...)
 	}
-	st.mu.Unlock()
 
 	padLeft := float32(8 + min(depth, 7)*10)
 	if isRenaming {
@@ -25,9 +23,7 @@ func renderNoteTreeRow(p design.Palette, s *state.App, st *Page, entry noteEntry
 			inp.Label("note-tree-rename-input-" + entry.ID)
 			inp.Style(style.Grow(1), style.Height(24), style.PaddingX(6), style.Radius(design.DefaultRadii.SM), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Accent), style.FontSize(13), style.TextColor(p.Ink)).AutoFocus(myui.FocusOptions{PreventScroll: true})
 			finish := func() {
-				st.mu.Lock()
 				active := st.uxLocked().RenamingNoteID == entry.ID
-				st.mu.Unlock()
 				if active {
 					st.optimisticRenameNoteRPC(s, entry.ID, renameDraft.Peek())
 				}
@@ -42,9 +38,7 @@ func renderNoteTreeRow(p design.Palette, s *state.App, st *Page, entry noteEntry
 				if k.Key != myui.KeyEscape || inp.Composing() {
 					return false
 				}
-				st.mu.Lock()
 				st.uxLocked().RenamingNoteID = ""
-				st.mu.Unlock()
 				st.bumpChrome(s)
 				return true
 			})
@@ -74,14 +68,12 @@ func renderNoteTreeRow(p design.Palette, s *state.App, st *Page, entry noteEntry
 					}
 					menu.Item("edit", rename, "", false, func() { st.beginRenameNote(s, entry) }).Label("note-tree-rename-" + entry.ID)
 					menu.Item("folder", move, "", false, func() {
-						st.mu.Lock()
 						ux := st.uxLocked()
 						if ux.MovingNoteID == entry.ID {
 							ux.MovingNoteID = ""
 						} else {
 							ux.MovingNoteID = entry.ID
 						}
-						st.mu.Unlock()
 						st.bumpChrome(s)
 					})
 					menu.Separator()
@@ -95,9 +87,7 @@ func renderNoteTreeRow(p design.Palette, s *state.App, st *Page, entry noteEntry
 				}
 				myui.ButtonBase().Label("note-tree-toggle-"+entry.ID).Style(style.Width(20), style.Height(24), style.Radius(design.DefaultRadii.SM), style.Hover(style.Background(p.Line)), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer), style.NoShrink(true)).
 					OnClick(func() {
-						st.mu.Lock()
 						st.TreeCollapsed[entry.ID] = !st.TreeCollapsed[entry.ID]
-						st.mu.Unlock()
 						st.bumpChrome(s)
 					}).
 					Children(func() { design.Icon(chevIcon, 12, p.Muted) })
@@ -110,9 +100,7 @@ func renderNoteTreeRow(p design.Palette, s *state.App, st *Page, entry noteEntry
 		}
 		m.Item(renLbl).OnClick(func() { st.beginRenameNote(s, entry) })
 		m.Item(movLbl).OnClick(func() {
-			st.mu.Lock()
 			st.uxLocked().MovingNoteID = entry.ID
-			st.mu.Unlock()
 			st.bumpChrome(s)
 		})
 		m.Separator()
@@ -122,11 +110,9 @@ func renderNoteTreeRow(p design.Palette, s *state.App, st *Page, entry noteEntry
 		open := myui.NewSignal(true)
 		myui.Watch(open.Get, func(show, _ bool) {
 			if !show {
-				st.mu.Lock()
 				if st.uxLocked().MovingNoteID == entry.ID {
 					st.uxLocked().MovingNoteID = ""
 				}
-				st.mu.Unlock()
 				st.bumpChrome(s)
 			}
 		})
@@ -139,7 +125,7 @@ func renderNoteTreeRow(p design.Palette, s *state.App, st *Page, entry noteEntry
 				if entry.ParentID != "" {
 					design.MenuRow("moveUp", rootLbl, "", false, p).Label("note-tree-move-target-root").OnClick(func() { st.optimisticMoveNoteRPC(s, entry.ID, "") })
 				}
-				design.ActionButton(locales.CommonCancel(), design.ButtonGhost, p).OnClick(func() { st.mu.Lock(); st.uxLocked().MovingNoteID = ""; st.mu.Unlock(); st.bumpChrome(s) })
+				design.ActionButton(locales.CommonCancel(), design.ButtonGhost, p).OnClick(func() { st.uxLocked().MovingNoteID = ""; st.bumpChrome(s) })
 				for _, cand := range entriesCopy {
 					c := cand
 					if c.ID == entry.ID || c.ID == entry.ParentID || c.ParentID != "" {

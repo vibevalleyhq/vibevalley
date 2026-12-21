@@ -59,7 +59,7 @@ func TestLivePageReplacesSnapshotAfterReconnect(t *testing.T) {
 				Workers: []protocol.FarmWorker{{SessionId: "session-" + id, IssueId: id, Name: "Plant", Action: protocol.SessionActionEditFile}},
 			}},
 		})
-		pg.syncLiveSlicesLocked(s, false)
+		pg.syncLiveSlices(s, false)
 		if pg.focusIssueID != id || len(pg.world.Helpers) != 1 || pg.world.Helpers[0].ID != "session-"+id || pg.world.Plots[0].IssueID != id {
 			t.Fatalf("stale frame after loading %s", id)
 		}
@@ -67,7 +67,7 @@ func TestLivePageReplacesSnapshotAfterReconnect(t *testing.T) {
 	bind("first")
 	bind("second")
 	b.ApplyBundle(protocol.SliceMaskFarm, protocol.SliceBundle{Farm: protocol.FarmFrame{Seq: 4}})
-	pg.syncLiveSlicesLocked(s, false)
+	pg.syncLiveSlices(s, false)
 	if pg.focusIssueID != "" || len(pg.world.Helpers) != 0 || pg.world.Plots[0].IssueID != "" {
 		t.Fatal("live scene not cleared")
 	}

@@ -16,8 +16,6 @@ func bumpSignal(sig *myui.Signal[uint64]) {
 }
 
 func (st *Page) blockRevSignal(blockID string) *myui.Signal[uint64] {
-	st.mu.Lock()
-	defer st.mu.Unlock()
 	if st.blockRevs == nil {
 		st.blockRevs = make(map[string]*myui.Signal[uint64])
 	}
@@ -48,7 +46,6 @@ func (st *Page) syncBlockOrder() {
 	if st.blockOrderRev == nil {
 		return
 	}
-	st.mu.Lock()
 	st.blockLayout = nil
 	ids := make([]string, len(st.DocBlocks))
 	for i := range st.DocBlocks {
@@ -58,19 +55,16 @@ func (st *Page) syncBlockOrder() {
 	if changed {
 		st.lastBlockOrder = ids
 	}
-	st.mu.Unlock()
 	if changed {
 		bumpSignal(st.blockOrderRev)
 	}
 }
 
 func (st *Page) bumpAllMountedBlocks() {
-	st.mu.Lock()
 	sigs := make([]*myui.Signal[uint64], 0, len(st.blockRevs))
 	for _, sig := range st.blockRevs {
 		sigs = append(sigs, sig)
 	}
-	st.mu.Unlock()
 	for _, sig := range sigs {
 		bumpSignal(sig)
 	}
@@ -99,7 +93,6 @@ func (st *Page) bumpDoc(s *state.App) {
 // container, 3D cover banner, outline rail, overlays, or sidebar/topbar chrome.
 func (st *Page) bumpBlock(s *state.App, blockIDs ...string) {
 	st.syncBlockOrder()
-	st.mu.Lock()
 	seen := make(map[string]struct{}, len(blockIDs))
 	sigs := make([]*myui.Signal[uint64], 0, len(blockIDs))
 	if st.blockRevs == nil {
@@ -121,7 +114,6 @@ func (st *Page) bumpBlock(s *state.App, blockIDs ...string) {
 		}
 		sigs = append(sigs, sig)
 	}
-	st.mu.Unlock()
 	for _, sig := range sigs {
 		bumpSignal(sig)
 	}

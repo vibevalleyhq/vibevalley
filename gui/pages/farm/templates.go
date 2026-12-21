@@ -34,14 +34,11 @@ func (pg *Page) templatePicker(s *state.App, p design.Palette) func() {
 		notice.Set("")
 		clean := filepath.Clean(raw)
 		req := protocol.MountRepo{Path: clean, Name: new(filepath.Base(clean))}
-		state.CallRPCAsync(s, "farm-mount", 10*time.Second, protocol.EndpointRepoMount, req, func(repo protocol.RepoSummary, err error) {
+		pg.callRPC(s, "farm-mount", 10*time.Second, protocol.OpRepoMount, req, func(repo protocol.RepoSummary, err error) {
 			busy.Set(false)
 			if err != nil || repo.Name == "" {
 				notice.Set(locales.MobileActionFailed())
 				return
-			}
-			if s.Store != nil && s.Store.Catalog != nil {
-				s.Store.Catalog.Invalidate(state.CatalogRepos)
 			}
 			if open.Peek() {
 				load(repo.Name)
@@ -101,7 +98,7 @@ func (pg *Page) templatePicker(s *state.App, p design.Palette) func() {
 		repos.Set(nil)
 		open.Set(true)
 		busy.Set(true)
-		state.CallRPCAsync(s, "farm-repos", 10*time.Second, protocol.EndpointRepoList, nil, func(list []protocol.RepoSummary, err error) {
+		pg.callRPC(s, "farm-repos", 10*time.Second, protocol.OpRepoList, protocol.NoInput{}, func(list []protocol.RepoSummary, err error) {
 			busy.Set(false)
 			if err != nil {
 				notice.Set(locales.MobileActionFailed())

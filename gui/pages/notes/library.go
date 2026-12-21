@@ -15,9 +15,7 @@ import (
 )
 
 func renderNotesLibraryTopBar(p design.Palette, s *state.App, st *Page) {
-	st.mu.Lock()
 	favorites := st.FavoritesOnly
-	st.mu.Unlock()
 	title := locales.NotesAllRecent()
 	if favorites {
 		title = locales.NotesStarred()
@@ -78,9 +76,7 @@ func recentNotes(entries []noteEntry, category string, favorites, synced bool) (
 }
 
 func renderNotesLibraryGallery(p design.Palette, s *state.App, st *Page, entries []noteEntry) {
-	st.mu.Lock()
 	cat, favorites, synced := st.LibraryCategory, st.FavoritesOnly, st.ServerSynced
-	st.mu.Unlock()
 	if cat == "" {
 		cat = "all"
 	}
@@ -127,9 +123,7 @@ func renderNotesLibraryGallery(p design.Palette, s *state.App, st *Page, entries
 								style.Cursor(style.CursorPointer),
 							).
 							OnClick(func() {
-								st.mu.Lock()
 								st.LibraryCategory = cur.id
-								st.mu.Unlock()
 								st.bump(s)
 							}).
 							Children(func() {

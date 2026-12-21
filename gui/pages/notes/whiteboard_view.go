@@ -16,7 +16,6 @@ import (
 // renderNotesWhiteboardView mounts the embedded kit/whiteboard engine on a light Papertrails canvas
 // with a floating pure-white tool pill, template picker, undo/redo, zoom/reset pill, and CanvasGuidance.
 func renderNotesWhiteboardView(p design.Palette, s *state.App, st *Page) {
-	st.mu.Lock()
 	if st.WBCtrl == nil {
 		st.WBCtrl = newDefaultWhiteboardController()
 	}
@@ -33,7 +32,6 @@ func renderNotesWhiteboardView(p design.Palette, s *state.App, st *Page) {
 	zoomPct := int(math.Round(float64(st.WBCamera.Zoom) * 100))
 	edit, focus := st.wbEdit, st.wbFocus
 	st.wbFocus = false
-	st.mu.Unlock()
 	templateOpen := st.wbTemplateSig != nil && st.wbTemplateSig.Peek()
 
 	dark := p.Dark
@@ -67,10 +65,8 @@ func renderNotesWhiteboardView(p design.Palette, s *state.App, st *Page) {
 						design.ActionButton(locales.NotesClear2(), design.ButtonGhost, p).
 							Label("wb-clear-guidance").
 							OnClick(func() {
-								st.mu.Lock()
 								st.WBGuidance.Clear()
 								st.WBFollowActive = false
-								st.mu.Unlock()
 								st.bumpDoc(s)
 							})
 					})
@@ -96,7 +92,6 @@ func renderNotesWhiteboardView(p design.Palette, s *state.App, st *Page) {
 						input.Button = wb.PointerMiddle
 					}
 					var effects []wb.ControllerEffect
-					st.mu.Lock()
 					if st.WBCtrl != nil {
 						switch ev.Kind {
 						case myui.PointerPress:
@@ -113,14 +108,12 @@ func renderNotesWhiteboardView(p design.Palette, s *state.App, st *Page) {
 						}
 					}
 					st.syncBoardCameraLocked()
-					st.mu.Unlock()
 					if ev.Kind == myui.PointerMove || ev.Kind == myui.PointerPress {
 						host.Repaint()
 					}
 					st.applyBoardEffects(s, effects, ev.Kind == myui.PointerRelease || ev.Kind == myui.PointerCancel)
 				},
 				Draw: func(painter *myui.Painter, viewport myui.Rect, cam design.CameraState) {
-					st.mu.Lock()
 					ctrl := st.WBCtrl
 					ctrl.ViewportW = float64(viewport.W)
 					ctrl.ViewportH = float64(viewport.H)
@@ -131,7 +124,6 @@ func renderNotesWhiteboardView(p design.Palette, s *state.App, st *Page) {
 					}
 					g := st.WBGuidance
 					interacting := st.WBInteracting
-					st.mu.Unlock()
 
 					canvaspaint.PaintBoardFrame(painter, &canvaspaint.FramePaintInput{
 						Controller:  ctrl,
@@ -260,7 +252,6 @@ func renderWhiteboardHUD(
 							).
 							Children(func() {
 								myui.Box().Style(style.Width(style.Percent(100)), style.Height(style.Percent(100))).Draw(func(painter *myui.Painter, rect myui.Rect) {
-									st.mu.Lock()
 									curCtrl := st.WBCtrl
 									if curCtrl == nil {
 										curCtrl = ctrl
@@ -276,7 +267,6 @@ func renderWhiteboardHUD(
 									docCopy := curCtrl.Doc
 									lookupCopy := curCtrl.Lookup
 									camCopy := curCtrl.Camera
-									st.mu.Unlock()
 									canvaspaint.PaintMinimap(painter, rect, &docCopy, lookupCopy, camCopy, vpW, vpH, dark)
 								})
 							})
@@ -288,24 +278,18 @@ func renderWhiteboardHUD(
 					// Centered compact icon-only dock + 问助手 + 实时语音
 					nfWhitePill(p, func() {
 						wbDockIconBtn(p, "wb-tool-select", locales.NotesSelect2()+" · V", "wbCursor", activeTool.Kind == wb.ToolSelect, func() {
-							st.mu.Lock()
 							st.wbFocus = true
 							st.WBCtrl.SetTool(wb.SelectTool())
-							st.mu.Unlock()
 							st.bumpDoc(s)
 						})
 						wbDockIconBtn(p, "wb-move-selected", locales.NotesHandMove()+" · H", "wbHand", activeTool.Kind == wb.ToolHand, func() {
-							st.mu.Lock()
 							st.wbFocus = true
 							st.WBCtrl.SetTool(wb.HandTool())
-							st.mu.Unlock()
 							st.bumpDoc(s)
 						})
 						wbDockIconBtn(p, "wb-tool-text", locales.NotesText()+" · T", "wbText", activeTool.Kind == wb.ToolText, func() {
-							st.mu.Lock()
 							st.wbFocus = true
 							st.WBCtrl.SetTool(wb.TextTool())
-							st.mu.Unlock()
 							st.bumpDoc(s)
 						})
 						tplBtn := wbDockIconBtn(p, "wb-template-menu", locales.NotesFrameTemplates(), "wbFrame", templateOpen, func() {
@@ -336,73 +320,53 @@ func renderWhiteboardHUD(
 							})
 						}, p)
 						wbDockIconBtn(p, "wb-add-sticky", locales.NotesCardAddSticky()+" · C", "wbCard", activeTool.Kind == wb.ToolCard, func() {
-							st.mu.Lock()
 							st.wbFocus = true
 							st.WBCtrl.SetTool(wb.CardTool())
-							st.mu.Unlock()
 							st.bumpDoc(s)
 						})
 						wbDockIconBtn(p, "wb-tool-sticky", locales.NotesSticky()+" · S", "wbSticky", activeTool.Kind == wb.ToolSticky, func() {
-							st.mu.Lock()
 							st.wbFocus = true
 							st.WBCtrl.SetTool(wb.StickyTool())
-							st.mu.Unlock()
 							st.bumpDoc(s)
 						})
 						wbDockIconBtn(p, "wb-add-shape", locales.NotesRectAddShape()+" · R", "wbRect", activeTool.Kind == wb.ToolShape, func() {
-							st.mu.Lock()
 							st.wbFocus = true
 							st.WBCtrl.SetTool(wb.ShapeTool(wb.ShapeRect))
-							st.mu.Unlock()
 							st.bumpDoc(s)
 						})
 						wbDockIconBtn(p, "wb-connect-nodes", locales.NotesArrow()+" · A", "wbArrow", activeTool.Kind == wb.ToolArrow, func() {
-							st.mu.Lock()
 							st.wbFocus = true
 							st.WBCtrl.SetTool(wb.ArrowTool())
-							st.mu.Unlock()
 							st.bumpDoc(s)
 						})
 						wbDockIconBtn(p, "wb-tool-timeline", locales.NotesTimeline()+" · L", "wbTimeline", activeTool.Kind == wb.ToolTimeline, func() {
-							st.mu.Lock()
 							st.wbFocus = true
 							st.WBCtrl.SetTool(wb.TimelineTool())
-							st.mu.Unlock()
 							st.bumpDoc(s)
 						})
 						wbDockIconBtn(p, "wb-tool-table", locales.NotesTable(), "wbTable", activeTool.Kind == wb.ToolTable, func() {
-							st.mu.Lock()
 							st.wbFocus = true
 							st.WBCtrl.SetTool(wb.TableTool())
-							st.mu.Unlock()
 							st.bumpDoc(s)
 						})
 						wbDockIconBtn(p, "wb-tool-pen", locales.NotesPen()+" · P", "wbPen", activeTool.Kind == wb.ToolPen, func() {
-							st.mu.Lock()
 							st.wbFocus = true
 							st.WBCtrl.SetTool(wb.PenTool())
-							st.mu.Unlock()
 							st.bumpDoc(s)
 						})
 						wbDockIconBtn(p, "wb-tool-highlighter", locales.NotesHighlighter()+" · B", "wbHighlighter", activeTool.Kind == wb.ToolHighlighter, func() {
-							st.mu.Lock()
 							st.wbFocus = true
 							st.WBCtrl.SetTool(wb.HighlighterTool())
-							st.mu.Unlock()
 							st.bumpDoc(s)
 						})
 						wbDockIconBtn(p, "wb-tool-eraser", locales.NotesEraser()+" · E", "wbEraser", activeTool.Kind == wb.ToolEraser, func() {
-							st.mu.Lock()
 							st.wbFocus = true
 							st.WBCtrl.SetTool(wb.EraserTool())
-							st.mu.Unlock()
 							st.bumpDoc(s)
 						})
 						wbDockIconBtn(p, "wb-tool-sticker", locales.NotesSticker(), "wbSticker", activeTool.Kind == wb.ToolSticker, func() {
-							st.mu.Lock()
 							st.wbFocus = true
 							st.WBCtrl.SetTool(wb.StickerTool("star"))
-							st.mu.Unlock()
 							st.bumpDoc(s)
 						})
 
@@ -422,7 +386,6 @@ func renderWhiteboardHUD(
 								style.NoShrink(true),
 							).
 							OnClick(func() {
-								st.mu.Lock()
 								if st.ServerSynced {
 									ids := st.WBCtrl.Selection
 									if len(ids) > 0 {
@@ -439,7 +402,6 @@ func renderWhiteboardHUD(
 									st.WBCamera.Zoom = float32(target.Zoom)
 									st.WBCamera.ClampZoom()
 								}
-								st.mu.Unlock()
 								st.bumpDoc(s)
 							}).
 							Children(func() {
@@ -479,7 +441,6 @@ func renderWhiteboardHUD(
 							OnClick(func() {
 								var wbContext string
 								var startLive bool
-								st.mu.Lock()
 								st.WBFollowActive = !st.WBFollowActive
 								startLive = st.WBFollowActive
 								selID := ""
@@ -517,7 +478,6 @@ func renderWhiteboardHUD(
 									st.WBGuidance.ClearFollow()
 									st.WBGuidance.Banner = ""
 								}
-								st.mu.Unlock()
 								if s != nil {
 									if startLive {
 										s.StartVoiceCall(wbContext)
@@ -536,44 +496,34 @@ func renderWhiteboardHUD(
 					// Bottom-right Zoom + Fit + Grid + Minimap pill
 					nfWhitePill(p, func() {
 						wbDockIconBtn(p, "wb-zoom-out", "Zoom out", "minus", false, func() {
-							st.mu.Lock()
 							st.WBCamera.ZoomAt(float32(ctrl.ViewportW/2), float32(ctrl.ViewportH/2), 1/1.2)
-							st.mu.Unlock()
 							st.bumpDoc(s)
 						})
-						myui.ButtonBase().Label("wb-zoom-reset").Tooltip("100% · 0").Style(style.Width(48), style.Height(28), style.Radius(design.DefaultRadii.MD), style.Align(style.Center), style.Justify(style.Center), style.Hover(style.Background(p.Hover)), style.Cursor(style.CursorPointer)).OnClick(func() { st.mu.Lock(); st.WBCamera.Reset(); st.mu.Unlock(); st.bumpDoc(s) }).Children(func() { design.Text(fmt.Sprintf("%d%%", zoomPct), design.RoleBody, p, style.FontFeatures("tnum")) })
+						myui.ButtonBase().Label("wb-zoom-reset").Tooltip("100% · 0").Style(style.Width(48), style.Height(28), style.Radius(design.DefaultRadii.MD), style.Align(style.Center), style.Justify(style.Center), style.Hover(style.Background(p.Hover)), style.Cursor(style.CursorPointer)).OnClick(func() { st.WBCamera.Reset(); st.bumpDoc(s) }).Children(func() { design.Text(fmt.Sprintf("%d%%", zoomPct), design.RoleBody, p, style.FontFeatures("tnum")) })
 						wbDockIconBtn(p, "wb-zoom-in", "Zoom in", "add", false, func() {
-							st.mu.Lock()
 							st.WBCamera.ZoomAt(float32(ctrl.ViewportW/2), float32(ctrl.ViewportH/2), 1.2)
-							st.mu.Unlock()
 							st.bumpDoc(s)
 						})
 						wbDockIconBtn(p, "wb-fit", locales.NotesFitView()+" · 1", "wbFit", false, func() {
-							st.mu.Lock()
 							if bounds, ok := ctrl.Doc.ContentBounds(); ok {
 								ctrl.Camera.FitBounds(bounds, ctrl.ViewportW, ctrl.ViewportH, 72, 1)
 								st.syncBoardCameraLocked()
 							} else {
 								st.WBCamera.Reset()
 							}
-							st.mu.Unlock()
 							st.bumpDoc(s)
 						})
 						wbDockIconBtn(p, "wb-grid-toggle", locales.NotesToggleGrid(), "catalog", ctrl.Doc.Meta.Grid == wb.GridDots, func() {
-							st.mu.Lock()
 							if st.WBCtrl.Doc.Meta.Grid == wb.GridArchitectural {
 								st.WBCtrl.Doc.Meta.Grid = wb.GridDots
 							} else {
 								st.WBCtrl.Doc.Meta.Grid = wb.GridArchitectural
 							}
-							st.mu.Unlock()
 							st.persistWhiteboardRPC(s, "grid")
 							st.bumpDoc(s)
 						})
 						wbDockIconBtn(p, "wb-minimap-toggle", locales.NotesMinimap(), "wbMinimap", !st.wbHideMap, func() {
-							st.mu.Lock()
 							st.wbHideMap = !st.wbHideMap
-							st.mu.Unlock()
 							st.bumpDoc(s)
 						})
 					})
