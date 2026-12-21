@@ -111,7 +111,7 @@ func (pg *Page) applyRepoDiskSnapshot(canonicalDir string, snap repoDiskSnapshot
 			}
 		}
 		if matched && sh != nil {
-			pg.bumpDomains(sh, DomainRightHub)
+			pg.wakeDomainsFromBackground(sh, DomainRightHub)
 		}
 	}
 	pg.onMain(sh, apply)

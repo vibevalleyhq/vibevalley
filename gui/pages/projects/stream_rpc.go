@@ -163,7 +163,7 @@ func (pg *Page) drainPendingPolledEvents(s *state.App) {
 			f.EventWorking = false
 			pg.ensureTurnFactsMapLocked()
 			pg.TurnFacts[sessKey] = f
-			pg.bumpDomains(s, DomainFeed|DomainNav)
+			pg.wakeDomainsFromBackground(s, DomainFeed|DomainNav)
 		}
 		if batch.settled {
 			sessKey := SessionKey(sid)
@@ -235,7 +235,7 @@ func (pg *Page) applyFetchedSessionEventsOnMain(
 		firstLoad := pg.markSessionEventsLoadedLocked(sessionID)
 		crewChanged := pg.updateSessionCrewLocked(sessionID, page.Crew)
 		if firstLoad || crewChanged {
-			pg.bumpDomains(s, DomainFeed|DomainComposer)
+			pg.wakeDomainsFromBackground(s, DomainFeed|DomainComposer)
 		}
 		return
 	}
@@ -317,7 +317,7 @@ func (pg *Page) applyFetchedSessionEventsOnMain(
 		if drainedQueue {
 			mask |= DomainComposer
 		}
-		pg.bumpDomains(s, mask)
+		pg.wakeDomainsFromBackground(s, mask)
 	}
 }
 

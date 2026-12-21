@@ -40,18 +40,22 @@ func (pg *Page) Render(s *state.App) {
 	})
 	myui.OnCleanup(func() { s.Env.Layers.Remove("project-drawer") })
 
-	pg.mountStampWatchers(s)
+	pg.mountStampWatchers(s, winCtx)
 
 	if s.Store != nil && s.Store.Sessions != nil {
 		sessSeq := s.Store.Sessions.Select(func(sl *protocol.SessionsSlice) int64 { return sl.Seq })
 		myui.Watch(sessSeq.Get, func(_, _ int64) {
-			pg.scheduleBootstrap(s)
-			pg.scheduleRuntimesSync(s, false)
+			postProjectEffect(winCtx, func() {
+				pg.scheduleBootstrap(s)
+				pg.scheduleRuntimesSync(s, false)
+			})
 		})
 	} else {
 		myui.Watch(s.Store.SessionSeq.Get, func(_, _ int64) {
-			pg.scheduleBootstrap(s)
-			pg.scheduleRuntimesSync(s, false)
+			postProjectEffect(winCtx, func() {
+				pg.scheduleBootstrap(s)
+				pg.scheduleRuntimesSync(s, false)
+			})
 		})
 	}
 
@@ -371,33 +375,46 @@ func renderProjectsEmptyState(p design.Palette, s *state.App, pg *Page) {
 	})
 }
 
-func (pg *Page) mountStampWatchers(s *state.App) {
+func postProjectEffect(winCtx *myui.Context, fn func()) {
+	if fn == nil {
+		return
+	}
+	if winCtx != nil {
+		winCtx.Post(fn)
+		return
+	}
+	fn()
+}
+
+func (pg *Page) mountStampWatchers(s *state.App, winCtx *myui.Context) {
 	if s == nil || s.Store == nil || s.Store.Stamps == nil {
 		return
 	}
 	projectsStamp := s.Store.Stamps.Select(func(d *protocol.DomainStamps) int64 { return d.Projects })
 	myui.Watch(projectsStamp.Get, func(cur, prev int64) {
 		if cur > 0 && cur != prev {
-			pg.SyncedRepoKeys = ""
-			pg.bumpDomains(s, DomainNav)
+			postProjectEffect(winCtx, func() {
+				pg.SyncedRepoKeys = ""
+				pg.bumpDomains(s, DomainNav)
+			})
 		}
 	})
 	reposStamp := s.Store.Stamps.Select(func(d *protocol.DomainStamps) int64 { return d.Repos })
 	myui.Watch(reposStamp.Get, func(cur, prev int64) {
 		if cur > 0 && cur != prev {
-			pg.refreshRepos(s)
+			postProjectEffect(winCtx, func() { pg.refreshRepos(s) })
 		}
 	})
 	runtimesStamp := s.Store.Stamps.Select(func(d *protocol.DomainStamps) int64 { return d.Runtimes })
 	myui.Watch(runtimesStamp.Get, func(cur, prev int64) {
 		if cur > 0 && cur != prev {
-			pg.reloadRuntimesRPC(s)
+			postProjectEffect(winCtx, func() { pg.reloadRuntimesRPC(s) })
 		}
 	})
 	agentsStamp := s.Store.Stamps.Select(func(d *protocol.DomainStamps) int64 { return d.Agents })
 	myui.Watch(agentsStamp.Get, func(cur, prev int64) {
 		if cur > 0 && cur != prev {
-			pg.reloadAgentsRPC(s)
+			postProjectEffect(winCtx, func() { pg.reloadAgentsRPC(s) })
 		}
 	})
 }
