@@ -14,7 +14,6 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/host/device"
 	"vibevalley.dev/vibevalley/gui/mobile"
-	"vibevalley.dev/vibevalley/gui/shell/mobile"
 	"vibevalley.dev/vibevalley/internal/client/vdp"
 	"vibevalley.dev/vibevalley/internal/env"
 	_ "vibevalley.dev/vibevalley/locales"
@@ -24,7 +23,7 @@ func main() {
 	pairURL, _ := env.VarTrimmed("VIBEVALLEY_PAIR_URL")
 	remoteURL, _ := env.VarTrimmed("VIBEVALLEY_REMOTE_URL")
 	remoteToken, _ := env.VarTrimmed("VIBEVALLEY_REMOTE_TOKEN")
-	app := mobile.NewApp(shell.Options{
+	app := mobile.NewApp(mobile.Options{
 		ConfigDir:   device.ConfigDir(),
 		AppVersion:  "0.9.0",
 		Dark:        env.VarFlag("VIBEVALLEY_DARK"),
@@ -35,7 +34,7 @@ func main() {
 	defer app.Close()
 
 	mygo.App.OnOpenURL(func(rawURL string) {
-		app.Shell.HandleOpenURL(rawURL)
+		app.HandleOpenURL(rawURL)
 	})
 
 	var vdpGate *vdp.Gate
@@ -46,7 +45,7 @@ func main() {
 			if vdpHome == "" {
 				vdpHome = device.ConfigDir()
 			}
-			vdpGate = vdp.NewGate(app.Shell, vdpHome)
+			vdpGate = vdp.NewGate(app, vdpHome)
 			if addr, startErr := vdpGate.Start(context.Background(), port); startErr == nil {
 				slog.Info("mobile VDP gate listening", "addr", addr, "home", vdpHome)
 			}
@@ -63,10 +62,10 @@ func main() {
 			Title:   "VibeValley",
 			Width:   402,
 			Height:  874,
-			Content: myui.View(app.Shell.View),
+			Content: myui.View(app.View),
 		})
-		app.Shell.BindWindow(win)
-		app.Shell.Bootstrap()
+		app.BindWindow(win)
+		app.Bootstrap()
 	})
 
 	if err := mygo.App.Run(); err != nil {

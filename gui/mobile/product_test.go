@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"vibevalley.dev/vibevalley/gui/shell/mobile"
+	"vibevalley.dev/vibevalley/gui/mobile"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
@@ -31,11 +31,11 @@ func TestMobileReviewShortcutAndBoardReturn(t *testing.T) {
 	h.click(t, locales.MobileViewReview("1"))
 	h.Advance(time.Second)
 	h.click(t, issue.Title)
-	if h.s.SelectedIssueID.Peek() != issue.Id {
+	if h.s.ActiveIssueID() != issue.Id {
 		t.Fatal(h.Texts())
 	}
 	h.click(t, locales.MobileReturnTo(locales.MobileTabBoard()))
-	if h.s.ActiveTab.Peek() != shell.TabBoard || h.s.IssueDetailOpen.Peek() || !h.HasText(issue.Title) {
+	if h.s.ActiveTabIndex() != mobile.TabBoard || h.s.IssueDetailOpen() || !h.HasText(issue.Title) {
 		t.Fatal(h.Texts())
 	}
 	h.clean(t)
@@ -102,33 +102,18 @@ func TestMobileNoteSummaryIssueAndReadingPosition(t *testing.T) {
 		t.Fatal("long note was not scrollable")
 	}
 	h.click(t, "#77")
-	if !h.HasText(locales.MobileTargetUnavailable()) || h.s.ActiveTab.Peek() != shell.TabNotes {
+	if !h.HasText(locales.MobileTargetUnavailable()) || h.s.ActiveTabIndex() != mobile.TabNotes {
 		t.Fatal(h.Texts())
 	}
 	scroll.ScrollTo(0, scroll.MaxY())
 	h.Frame()
 	h.click(t, "#42")
-	if h.s.SelectedIssueID.Peek() != issue.Id || h.s.ActiveTab.Peek() != shell.TabBoard {
+	if h.s.ActiveIssueID() != issue.Id || h.s.ActiveTabIndex() != mobile.TabBoard {
 		t.Fatal(h.Texts())
 	}
+	// Returning via Router.Back restores the kept /notes/n1 page with its exact reading
+	// position and zero redundant network reloads.
 	h.click(t, locales.MobileReturnTo(locales.MobileTabNotes()))
-	for range 3 {
-		select {
-		case r := <-h.calls:
-			switch r.op {
-			case protocol.EndpointNoteList.Op():
-				respond(t, r, notes)
-			case protocol.EndpointNoteFileGet.Op():
-				respond(t, r, protocol.NoteFileContent{})
-			case protocol.EndpointNoteContentGet.Op():
-				respond(t, r, content)
-			default:
-				t.Fatal(r.op)
-			}
-		case <-time.After(2 * time.Second):
-			t.Fatal("missing reader reload")
-		}
-	}
 	h.wait(t, "#42")
 	h.Frame()
 	if scroll.Y() != before {

@@ -11,7 +11,6 @@ import (
 
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/mobile"
-	"vibevalley.dev/vibevalley/gui/shell/mobile"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
@@ -78,9 +77,8 @@ func TestMobileCompactScreens(t *testing.T) {
 }
 
 func TestUnpairedFormIsTheOnlyScreen(t *testing.T) {
-	app := mobile.NewApp(shell.Options{ConfigDir: t.TempDir()})
-	defer app.Close()
-	s := app.Shell
+	s := mobile.NewApp(mobile.Options{ConfigDir: t.TempDir()})
+	defer s.Close()
 	s.Store.SetLocale(protocol.LocaleZh)
 	s.PairDeviceName.Set("演示手机")
 	s.Store.Bridge.SetStatus(bridge.ConnFailed, locales.MobilePairTitle())

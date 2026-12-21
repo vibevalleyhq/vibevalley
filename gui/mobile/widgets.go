@@ -1,7 +1,4 @@
-// Package mobile provides VibeValley's Paper-themed mobile touch UI primitives
-// built on github.com/egoist/mygo/ui/mobile and gui/design.
-// Desktop binaries do not import this package and pay zero binary size for it.
-package shell
+package mobile
 
 import (
 	"strconv"
@@ -164,16 +161,22 @@ func EmptyState(icon, message string, p design.Palette) myui.Element {
 		})
 }
 
-// Mobile controls share desktop tokens with an enlarged touch target.
+// ActionButton renders a Paper action button with a 48pt minimum touch target.
 func ActionButton(label string, tone design.ButtonVariant, p design.Palette) myui.Element {
 	return design.ActionButton(label, tone, p).Label(label).Style(style.MinWidth(48), style.Height(48))
 }
+
+// Choice renders a selectable touch pill with a 48pt minimum touch target.
 func Choice(label string, active bool, p design.Palette) myui.Element {
 	return design.Button(label, design.ButtonOptions{Tone: design.ButtonGhost, Active: active}, p).Label(label).Style(style.MinWidth(48), style.Height(48))
 }
+
+// IconButton renders an icon button with a 48x48pt touch target.
 func IconButton(name, label string, active bool, p design.Palette) myui.Element {
 	return design.IconButton(name, label, active, p).Label(label).Style(style.Width(48), style.Height(48))
 }
+
+// TextField renders a Paper text input with a 48pt touch height.
 func TextField(v *myui.Signal[string], placeholder string, p design.Palette) *myui.TextInputElement {
 	input := design.TextField(v, placeholder, p)
 	input.Label(placeholder).Style(style.MinWidth(0), style.Height(48))
@@ -194,6 +197,7 @@ func AsyncContent[T any](p design.Palette, data *myui.Async[T], render func(T)) 
 	})
 }
 
+// Notice renders an inline status banner when non-empty.
 func Notice(status *myui.Signal[string], p design.Palette) {
 	myui.Dynamic(func() {
 		if message := status.Get(); message != "" {

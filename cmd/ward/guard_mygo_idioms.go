@@ -15,6 +15,8 @@ var retiredUIPathTokens = []string{
 	"gui/components/ui",
 	"gui/layouts",
 	"gui/desktop/views",
+	"gui/shell/mobile",
+	"gui/pages/mobile",
 	"internal/desktop",
 	"internal/mobile",
 }
@@ -363,8 +365,8 @@ func checkMyGoIdioms(pkg *packages.Package, file *ast.File, rp, rel string, impo
 				}
 			}
 
-			// 5b. no-raw-myui-control: gui/pages/* and gui/components/* must route input/form controls through gui/design.
-			if isPkgOrSub(rp, "gui/pages") || isPkgOrSub(rp, "gui/components") {
+			// 5b. no-raw-myui-control: gui/pages/*, gui/mobile, and gui/components/* must route input/form controls through gui/design.
+			if isPkgOrSub(rp, "gui/pages") || isPkgOrSub(rp, "gui/mobile") || isPkgOrSub(rp, "gui/components") {
 				if sel, ok := call.Fun.(*ast.SelectorExpr); ok {
 					if id, ok := sel.X.(*ast.Ident); ok && isMyUI(id) {
 						switch sel.Sel.Name {

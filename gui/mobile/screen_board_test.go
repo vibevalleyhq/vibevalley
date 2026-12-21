@@ -1,20 +1,20 @@
-package board
+package mobile
 
 import (
 	"testing"
 	"time"
 
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/shell/mobile"
+	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
 func TestMobileBoardInspectorSheetMetadataAndAcceptance(t *testing.T) {
-	s := shell.New(shell.Options{
+	a := NewApp(Options{
 		ConfigDir: t.TempDir(),
 		PostUI:    func(fn func()) { fn() },
 	})
-	defer s.Close()
+	defer a.Close()
 
 	repo := "vibevalley"
 	agent := "codex"
@@ -38,22 +38,22 @@ func TestMobileBoardInspectorSheetMetadataAndAcceptance(t *testing.T) {
 	}
 	iss.Answer = &protocol.IssueAnswer{Conclusion: "Ready to ship on iOS."}
 
-	s.Store.Bridge.ApplyBundle(protocol.SliceMaskAll, protocol.SliceBundle{
+	a.Store.Bridge.SetStatus(bridge.ConnReady, "")
+	a.Store.Bridge.ApplyBundle(protocol.SliceMaskAll, protocol.SliceBundle{
 		Seq: 1,
 		Board: protocol.BoardSlice{
 			Seq:    1,
 			Issues: []protocol.Issue{iss},
 		},
 	})
-	s.Store.BoardSeq.Set(1)
+	a.Store.BoardSeq.Set(1)
 
-	sc := New()
-	tt := myui.NewTester(func() { sc.Render(s) }, 390, 844)
+	tt := myui.NewTester(a.View, 390, 844)
 	defer tt.Close()
 	tt.Frame()
 
-	s.OpenIssue(iss.Id)
-	tt.Frame()
+	a.OpenIssue(iss.Id)
+	tt.Advance(300 * time.Millisecond)
 
 	for _, lbl := range []string{
 		"mobile-issue-detail",

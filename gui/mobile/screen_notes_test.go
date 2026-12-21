@@ -1,4 +1,4 @@
-package notes
+package mobile
 
 import (
 	"context"
@@ -10,7 +10,6 @@ import (
 
 	myui "github.com/egoist/mygo/ui"
 	bizblock "vibevalley.dev/vibevalley/gui/components/blockeditor"
-	"vibevalley.dev/vibevalley/gui/shell/mobile"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
@@ -66,15 +65,16 @@ func (t *mobileNotesTestTransport) SubscribeSlices(func(protocol.SliceMask, prot
 	return func() {}
 }
 
-func newTestMobileShell(t *testing.T, tr *mobileNotesTestTransport) *shell.Shell {
+func newTestMobileAppForNotes(t *testing.T, tr *mobileNotesTestTransport) *App {
 	t.Helper()
-	sh := shell.New(shell.Options{
+	app := NewApp(Options{
 		ConfigDir: t.TempDir(),
 	})
-	if err := sh.Store.Bridge.AttachEmbedded(tr); err != nil {
+	t.Cleanup(app.Close)
+	if err := app.Store.Bridge.AttachEmbedded(tr); err != nil {
 		t.Fatalf("AttachEmbedded: %v", err)
 	}
-	return sh
+	return app
 }
 
 func TestMobileNotesDocJSONRenderAll30BlocksReadOnly(t *testing.T) {
@@ -111,23 +111,20 @@ func TestMobileNotesDocJSONRenderAll30BlocksReadOnly(t *testing.T) {
 			"note-mobile-doc": string(rawDoc),
 		},
 	}
-	sh := newTestMobileShell(t, tr)
-	sc := New()
-	tt := myui.NewTester(func() {
-		sc.Render(sh)
-	}, 390, 844)
+	app := newTestMobileAppForNotes(t, tr)
+	tt := myui.NewTester(app.View, 390, 844)
 	defer tt.Close()
 	tt.Frame()
 
-	sc.openNote(sh, tr.notes[0])
-	tt.Frame()
+	app.OpenNote(tr.notes[0])
+	tt.Advance(300 * time.Millisecond)
 
 	deadline := time.Now().Add(2 * time.Second)
-	for (sc.detailAsync == nil || len(sc.detailAsync.Peek().Blocks) == 0) && time.Now().Before(deadline) {
+	for (app.notes.detailAsync == nil || len(app.notes.detailAsync.Peek().Blocks) == 0) && time.Now().Before(deadline) {
 		time.Sleep(5 * time.Millisecond)
 		tt.Frame()
 	}
-	if got := len(sc.detailAsync.Peek().Blocks); got != 30 {
+	if got := len(app.notes.detailAsync.Peek().Blocks); got != 30 {
 		t.Fatalf("expected 30 blocks loaded from structure/doc.json, got %d", got)
 	}
 	tt.Frame()
@@ -151,23 +148,20 @@ func TestMobileNotesMarkdownFallbackWhenDocJSONAbsent(t *testing.T) {
 			"note-mobile-md": "# Fallback Title\n\nPlain markdown body.",
 		},
 	}
-	sh := newTestMobileShell(t, tr)
-	sc := New()
-	tt := myui.NewTester(func() {
-		sc.Render(sh)
-	}, 390, 844)
+	app := newTestMobileAppForNotes(t, tr)
+	tt := myui.NewTester(app.View, 390, 844)
 	defer tt.Close()
 	tt.Frame()
 
-	sc.openNote(sh, tr.notes[0])
-	tt.Frame()
+	app.OpenNote(tr.notes[0])
+	tt.Advance(300 * time.Millisecond)
 
 	deadline := time.Now().Add(2 * time.Second)
-	for (sc.detailAsync == nil || sc.detailAsync.Peek().Body == "") && time.Now().Before(deadline) {
+	for (app.notes.detailAsync == nil || app.notes.detailAsync.Peek().Body == "") && time.Now().Before(deadline) {
 		time.Sleep(5 * time.Millisecond)
 		tt.Frame()
 	}
-	detail := sc.detailAsync.Peek()
+	detail := app.notes.detailAsync.Peek()
 	if detail.Body == "" || len(detail.Blocks) != 0 {
 		t.Fatalf("expected markdown fallback body loaded and 0 blocks, body=%q blocks=%d", detail.Body, len(detail.Blocks))
 	}

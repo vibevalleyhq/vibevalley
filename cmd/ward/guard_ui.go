@@ -19,7 +19,7 @@ func checkDesktopUIAST(pkg *packages.Package, root, modPrefix string, report *Gu
 	isGui := isPkgOrSub(rp, "gui")
 	isClientApp := isGui || isClient
 	isRenderSurface := isPkgOrSub(rp, "gui/desktop") || isPkgOrSub(rp, "gui/shell/desktop") ||
-		isPkgOrSub(rp, "gui/shell/mobile") || isPkgOrSub(rp, "gui/pages") ||
+		isPkgOrSub(rp, "gui/mobile") || isPkgOrSub(rp, "gui/pages") ||
 		isPkgOrSub(rp, "gui/components")
 	if !isClientApp {
 		return
@@ -536,8 +536,7 @@ func isSignalWriteCall(recvType, method string) bool {
 }
 
 func isMobileGUIPkg(rp string) bool {
-	return isPkgOrSub(rp, "gui/mobile") || isPkgOrSub(rp, "gui/shell/mobile") ||
-		isPkgOrSub(rp, "gui/pages/mobile") || isPkgOrSub(rp, "gui/host/device")
+	return isPkgOrSub(rp, "gui/mobile") || isPkgOrSub(rp, "gui/host/device")
 }
 
 func isDesktopGUIPkg(rp string) bool {
@@ -580,7 +579,7 @@ func checkGUIPackageImports(pkg *packages.Package, rp, imp, impRel string, isLoc
 	// Desktop-only host protocol restriction.
 	if isLocal && isPkgOrSub(impRel, "internal/protocol/host") &&
 		!isPkgOrSub(rp, "internal/protocol/host") && !isDesktopGUIPkg(rp) &&
-		!(isPkgOrSub(rp, "gui/pages") && !isPkgOrSub(rp, "gui/pages/mobile")) &&
+		!isPkgOrSub(rp, "gui/pages") &&
 		!isPkgOrSub(rp, "cmd/vibevalley") && !isPkgOrSub(rp, "tests") {
 		report.Violations = append(report.Violations, Violation{
 			Rule:    "layer-dag",
@@ -601,7 +600,7 @@ func checkGUIPackageImports(pkg *packages.Package, rp, imp, impRel string, isLoc
 				Rule:    "layer-dag",
 				Package: pkg.PkgPath,
 				Message: fmt.Sprintf("mobile package %q must not import desktop/server-only package %q", rp, imp),
-				Fix:     "Keep gui/mobile, gui/shell/mobile, gui/pages/mobile, gui/host/device, and cmd/vibevalley-mobile free of desktop/server/PTY/DB/updater dependencies.",
+				Fix:     "Keep gui/mobile, gui/host/device, and cmd/vibevalley-mobile free of desktop/server/PTY/DB/updater dependencies.",
 			})
 		}
 	}
@@ -712,13 +711,6 @@ func checkGUIPackageImports(pkg *packages.Package, rp, imp, impRel string, isLoc
 			rest := strings.TrimPrefix(p, "gui/pages/")
 			if rest == p || rest == "" {
 				return ""
-			}
-			if sub, ok := strings.CutPrefix(rest, "mobile/"); ok {
-				screen, _, _ := strings.Cut(sub, "/")
-				if screen == "" {
-					return "mobile"
-				}
-				return "mobile/" + screen
 			}
 			page, _, _ := strings.Cut(rest, "/")
 			return page

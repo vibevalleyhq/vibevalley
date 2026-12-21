@@ -1,6 +1,4 @@
-// Package farm implements VibeValley Mobile's Pocket Jiangnan Courtyard screen
-// over internal/client/rich.FarmStage (gui/engine 3D Low-Poly renderer) and Courtyard Shop sheet.
-package farm
+package mobile
 
 import (
 	"cmp"
@@ -14,14 +12,11 @@ import (
 	"vibevalley.dev/vibevalley/gui/components/rich"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/device"
-	"vibevalley.dev/vibevalley/gui/shell/mobile"
 	"vibevalley.dev/vibevalley/internal/protocol"
-
 	"vibevalley.dev/vibevalley/locales"
 )
 
-// Screen holds retained Courtyard Shop sheet state for mobile Farm.
-type Screen struct {
+type farmScreen struct {
 	shopOpen  *myui.Signal[bool]
 	plotsOpen *myui.Signal[bool]
 	busy      *myui.Signal[bool]
@@ -30,10 +25,12 @@ type Screen struct {
 	shopItems *myui.Signal[[]protocol.ShopItem]
 }
 
-// New creates a mobile Farm Screen controller.
-func New() *Screen {
-	return &Screen{
-		shopOpen: myui.NewSignal(false), plotsOpen: myui.NewSignal(false), busy: myui.NewSignal(false), notice: myui.NewSignal(""),
+func newFarmScreen() *farmScreen {
+	return &farmScreen{
+		shopOpen:  myui.NewSignal(false),
+		plotsOpen: myui.NewSignal(false),
+		busy:      myui.NewSignal(false),
+		notice:    myui.NewSignal(""),
 		shopCoins: myui.NewSignal[int64](0),
 		shopItems: myui.NewSignalFunc([]protocol.ShopItem{}, func(a, b []protocol.ShopItem) bool {
 			return len(a) == len(b) && slices.EqualFunc(a, b, func(x, y protocol.ShopItem) bool {
@@ -43,53 +40,50 @@ func New() *Screen {
 	}
 }
 
-// Render mounts the interactive Pixelcore 2:1 Jiangnan courtyard and shop bottom sheet.
-func (sc *Screen) Render(s *shell.Shell) {
-	p := s.Store.Env.Palette
-
+func (sc *farmScreen) render(a *App, p design.Palette) {
 	myui.Dynamic(func() {
-		_ = s.Store.FarmSeq.Get()
-		_ = s.Store.Rev.Get()
-		frame := s.Store.Bridge.Farm()
+		_ = a.Store.FarmSeq.Get()
+		_ = a.Store.Rev.Get()
+		frame := a.Store.Bridge.Farm()
 
-		s.FarmStage.Render(
+		a.FarmStage.Render(
 			frame,
 			p,
 			func() {
-				s.FarmStage.CycleTimeOfDay()
+				a.FarmStage.CycleTimeOfDay()
 				device.HapticSelection()
-				s.Store.Bump()
+				a.Store.Bump()
 			},
 			func() {
 				sc.shopOpen.Set(true)
-				sc.loadShop(s)
+				sc.loadShop(a)
 				device.HapticSelection()
 			},
 			func() { sc.plotsOpen.Set(true) },
 		)
 	})
-	shell.BottomSheet(sc.plotsOpen, locales.MobileFarmPlotTitle(), nil, p, func() {
+	BottomSheet(sc.plotsOpen, locales.MobileFarmPlotTitle(), nil, p, func() {
 		design.ScrollContainer(p, func() {
 			myui.Column().Style(style.Width(style.Fill), style.Padding(16), style.Gap(10)).Children(func() {
 				design.Text(locales.MobileFarmPlotTitle(), design.RoleTitle, p)
 				myui.Dynamic(func() {
-					_ = s.Store.FarmSeq.Get()
-					frame := s.Store.Bridge.Farm()
+					_ = a.Store.FarmSeq.Get()
+					frame := a.Store.Bridge.Farm()
 					if frame == nil || len(frame.View.Plots) == 0 {
 						design.Text(locales.MobileTargetUnavailable(), design.RoleMuted, p)
 						return
 					}
-					for _, plot := range slices.SortedFunc(maps.Values(frame.View.Plots), func(a, b protocol.PlotView) int { return cmp.Compare(a.Number, b.Number) }) {
-						shell.Card(fmt.Sprintf("mobile-plot-%d", plot.Number), p, func() {
+					for _, plot := range slices.SortedFunc(maps.Values(frame.View.Plots), func(x, y protocol.PlotView) int { return cmp.Compare(x.Number, y.Number) }) {
+						Card(fmt.Sprintf("mobile-plot-%d", plot.Number), p, func() {
 							design.Text(fmt.Sprintf("#%d · %s", plot.Number, rich.FarmPlotStatus(plot.Stage)), design.RoleHeading, p)
 							design.Text(plot.Title, design.RoleBody, p)
 						})
 					}
 				})
 			})
-		})
+		}).TrackScroll(a.ScrollState("mobile:farm:plots"))
 	})
-	shell.BottomSheet(sc.shopOpen, locales.MobileFarmShopTitle(), []float32{0.6, 0.9}, p, func() {
+	BottomSheet(sc.shopOpen, locales.MobileFarmShopTitle(), []float32{0.6, 0.9}, p, func() {
 		design.ScrollContainer(p, func() {
 			myui.Column().
 				Label("mobile-farm-shop-list").
@@ -103,11 +97,11 @@ func (sc *Screen) Render(s *shell.Shell) {
 						style.FontWeight(design.FontWeightMedium),
 						style.TextColor(p.Ink),
 					)
-					shell.Notice(sc.notice, p)
+					Notice(sc.notice, p)
 					myui.Dynamic(func() {
 						coins := sc.shopCoins.Get()
 						for _, item := range sc.shopItems.Get() {
-							shell.Card("mobile-shop-item-"+item.Id, p, func() {
+							Card("mobile-shop-item-"+item.Id, p, func() {
 								myui.Row().
 									Style(style.Width(style.Fill), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(8)).
 									Children(func() {
@@ -121,52 +115,53 @@ func (sc *Screen) Render(s *shell.Shell) {
 										} else if item.Price > coins {
 											btnLabel = locales.MobileFarmMissingCoins(fmt.Sprint(item.Price - coins))
 										}
-										shell.ActionButton(btnLabel, design.ButtonSecondary, p).
+										ActionButton(btnLabel, design.ButtonSecondary, p).
 											Key("mobile-shop-buy-" + item.Id).
 											Disabled(func() bool { return sc.busy.Get() || item.Owned || item.Price > coins }).
 											OnClick(func() {
-												sc.buyItem(s, item.Id)
+												sc.buyItem(a, item.Id)
 											})
 									})
 							})
 						}
 					})
 				})
-		}).TrackScroll(s.ScrollState("mobile:farm:shop"))
+		}).TrackScroll(a.ScrollState("mobile:farm:shop"))
 	})
 }
 
-func (sc *Screen) loadShop(s *shell.Shell) { sc.updateShop(s, "") }
-func (sc *Screen) buyItem(s *shell.Shell, id string) {
+func (sc *farmScreen) loadShop(a *App) { sc.updateShop(a, "") }
+
+func (sc *farmScreen) buyItem(a *App, id string) {
 	for _, item := range sc.shopItems.Peek() {
 		if id != "" && item.Id == id && !item.Owned && item.Price <= sc.shopCoins.Peek() {
-			sc.updateShop(s, id)
+			sc.updateShop(a, id)
 			return
 		}
 	}
 }
 
-func (sc *Screen) updateShop(s *shell.Shell, id string) {
+func (sc *farmScreen) updateShop(a *App, id string) {
 	if sc.busy.Peek() {
 		return
 	}
 	sc.busy.Set(true)
 	sc.notice.Set(locales.MobileLoading())
-	_ = s.Tasks.Go("mobile-shop", func(ctx context.Context) {
+	_ = a.Tasks.Go("mobile-shop", func(ctx context.Context) {
 		var view protocol.FarmShopView
 		var err error
 		rejected := false
 		if id == "" {
-			view, err = s.Store.Bridge.Call(ctx, protocol.OpGameShopList, protocol.NoInput{})
+			view, err = a.Store.Bridge.Call(ctx, protocol.OpGameShopList, protocol.NoInput{})
 		} else {
-			view, err = s.Store.Bridge.Call(ctx, protocol.OpGameShopBuy, protocol.ShopPurchaseRequest{Id: id})
+			view, err = a.Store.Bridge.Call(ctx, protocol.OpGameShopBuy, protocol.ShopPurchaseRequest{Id: id})
 			if err != nil && ctx.Err() == nil {
 				rejected = true
-				view, err = s.Store.Bridge.Call(ctx, protocol.OpGameShopList, protocol.NoInput{})
+				view, err = a.Store.Bridge.Call(ctx, protocol.OpGameShopList, protocol.NoInput{})
 			}
 		}
 		//ward:allow off-thread-signal dispatched onto UI loop via Store.DispatchUI
-		s.Store.DispatchUI(func() {
+		a.Store.DispatchUI(func() {
 			sc.busy.Set(false)
 			if err != nil {
 				sc.notice.Set(locales.MobileActionFailed())

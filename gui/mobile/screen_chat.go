@@ -1,5 +1,4 @@
-// Package chat implements the mobile channel timeline and composer.
-package chat
+package mobile
 
 import (
 	"context"
@@ -12,7 +11,6 @@ import (
 	"vibevalley.dev/vibevalley/gui/components/rich"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/device"
-	"vibevalley.dev/vibevalley/gui/shell/mobile"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
@@ -28,31 +26,46 @@ type composer struct {
 	sendKey, submitted string
 }
 
-// Screen retains only local input state. Mounted reads belong to one channel.
-type Screen struct {
+type chatScreen struct {
 	drafts  map[destination]*composer
 	chooser *myui.Signal[bool]
 }
 
-func New() *Screen {
-	return &Screen{drafts: make(map[destination]*composer), chooser: myui.NewSignal(false)}
+func newChatScreen() *chatScreen {
+	return &chatScreen{
+		drafts:  make(map[destination]*composer),
+		chooser: myui.NewSignal(false),
+	}
 }
 
-func (sc *Screen) composer(dest destination) *composer {
+func (sc *chatScreen) composer(dest destination) *composer {
 	if d := sc.drafts[dest]; d != nil {
 		return d
 	}
-	d := &composer{draft: myui.NewSignal(""), notice: myui.NewSignal(""), sending: myui.NewSignal(false), uncertain: myui.NewSignal(false), reload: myui.NewSignal[uint64](0)}
+	d := &composer{
+		draft:     myui.NewSignal(""),
+		notice:    myui.NewSignal(""),
+		sending:   myui.NewSignal(false),
+		uncertain: myui.NewSignal(false),
+		reload:    myui.NewSignal[uint64](0),
+	}
 	sc.drafts[dest] = d
 	return d
 }
 
-func (sc *Screen) Render(s *shell.Shell) {
-	p := s.Store.Env.Palette
+func (sc *chatScreen) render(a *App, routeChannelID string, p design.Palette) {
+	isDetail := routeChannelID != ""
+	requestedID := func() string {
+		if isDetail {
+			return routeChannelID
+		}
+		return a.SelectedChannel.Get()
+	}
+
 	myui.Column().Label("mobile-chat-screen").Style(style.Grow(1), style.Width(style.Fill), style.MinHeight(0)).Children(func() {
 		myui.Dynamic(func() {
-			_ = s.Store.CollabSeq.Get()
-			id, channels := resolveActiveChannel(s, s.SelectedChannel.Get())
+			_ = a.Store.CollabSeq.Get()
+			id, channels := resolveActiveChannel(a, requestedID())
 			if len(channels) == 0 {
 				return
 			}
@@ -64,43 +77,47 @@ func (sc *Screen) Render(s *shell.Shell) {
 				}
 			}
 			myui.Row().Style(style.Width(style.Fill), style.PaddingX(10), style.PaddingTop(8), style.Gap(6), style.Align(style.Center), style.NoShrink(true)).Children(func() {
-				myui.Show(s.ChannelFromInbox, func() {
-					shell.ActionButton(locales.MobileBack(), design.ButtonGhost, p).OnClick(s.CloseChannel)
-				})
+				if isDetail && !a.Router.InSystemStack() && a.Router.CanGoBack() {
+					ActionButton(locales.MobileBack(), design.ButtonGhost, p).OnClick(a.CloseChannel)
+				}
 				myui.ButtonBase().Key("mobile-channel-picker").Label(locales.MobileChannelsHeader()+" · "+title).Style(style.Direction(style.Horizontal), style.Height(48), style.Grow(1), style.MinWidth(0), style.PaddingX(12), style.Gap(8), style.Align(style.Center), style.Background(p.Selected), style.Radius(design.DefaultRadii.MD)).Children(func() {
 					design.Ellipsis(title, design.RoleHeading, p, style.Grow(1), style.MinWidth(0))
 					design.Icon("choose", 16, p.Ink)
 				}).OnClick(func() { sc.chooser.Set(true) })
 			})
 		})
-		shell.BottomSheet(sc.chooser, locales.MobileChannelsHeader(), nil, p, func() {
+		BottomSheet(sc.chooser, locales.MobileChannelsHeader(), nil, p, func() {
 			design.ScrollContainer(p, func() {
 				myui.Column().Label("mobile-channel-list").Style(style.Width(style.Fill), style.Padding(12), style.Gap(6)).Children(func() {
 					design.Text(locales.MobileChannelsHeader(), design.RoleHeading, p)
 					myui.Dynamic(func() {
-						_ = s.Store.CollabSeq.Get()
-						id, channels := resolveActiveChannel(s, s.SelectedChannel.Get())
+						_ = a.Store.CollabSeq.Get()
+						id, channels := resolveActiveChannel(a, requestedID())
 						for _, ch := range channels {
-							shell.Choice(channelTitle(ch), id == ch.Id, p).Key("mobile-channel-pill-" + ch.Id).OnClick(func() {
+							Choice(channelTitle(ch), id == ch.Id, p).Key("mobile-channel-pill-" + ch.Id).OnClick(func() {
 								sc.chooser.Set(false)
-								s.SelectedChannel.Set(ch.Id)
+								if isDetail {
+									a.OpenChannel(ch.Id)
+									return
+								}
+								a.SelectedChannel.Set(ch.Id)
 								device.HapticSelection()
 							})
 						}
 					})
 				})
-			}).TrackScroll(s.ScrollState("mobile:chat:channels"))
+			}).TrackScroll(a.ScrollState("mobile:chat:channels"))
 		})
 		// Mount a fresh read when the identity changes. NewAsync drops responses from
-		// disposed owners, including a late A response after A → B → A.
+		// disposed owners, including a late A response after A -> B -> A.
 		type channelView struct {
 			dest      destination
 			recipient string
 		}
 		myui.DynamicOn(func() channelView {
-			_ = s.Store.CollabSeq.Get()
-			id, channels := resolveActiveChannel(s, s.SelectedChannel.Get())
-			view := channelView{dest: destination{s.Store.Bridge.RemoteURL(), id}}
+			_ = a.Store.CollabSeq.Get()
+			id, channels := resolveActiveChannel(a, requestedID())
+			view := channelView{dest: destination{a.Store.Bridge.RemoteURL(), id}}
 			for _, ch := range channels {
 				if ch.Id == id {
 					view.recipient = channelTitle(ch)
@@ -114,11 +131,11 @@ func (sc *Screen) Render(s *shell.Shell) {
 		}, func(view channelView) {
 			dest := view.dest
 			if dest.channel == "" {
-				shell.EmptyState("chat", locales.MobileNoChannel(), p)
+				EmptyState("chat", locales.MobileNoChannel(), p)
 				return
 			}
 			d := sc.composer(dest)
-			d.render(s, dest, p, view.recipient)
+			d.render(a, dest, p, view.recipient)
 		})
 	})
 }
@@ -142,14 +159,14 @@ func messages(ctx context.Context, b *bridge.Bridge, dest destination) ([]protoc
 	return b.Call(ctx, protocol.OpChannelMessageList, protocol.ChannelMessageListInput{Id: dest.channel})
 }
 
-func (d *composer) render(s *shell.Shell, dest destination, p design.Palette, recipient string) {
-	data := myui.NewAsync(func() listKey { return listKey{s.Store.CollabSeq.Get(), d.reload.Get()} }, func(ctx context.Context, _ listKey) ([]protocol.ChatMessage, error) {
-		return messages(ctx, s.Store.Bridge, dest)
+func (d *composer) render(a *App, dest destination, p design.Palette, recipient string) {
+	data := myui.NewAsync(func() listKey { return listKey{a.Store.CollabSeq.Get(), d.reload.Get()} }, func(ctx context.Context, _ listKey) ([]protocol.ChatMessage, error) {
+		return messages(ctx, a.Store.Bridge, dest)
 	})
 	design.ScrollContainer(p, func() {
-		shell.AsyncContent(p, data, func(list []protocol.ChatMessage) {
+		AsyncContent(p, data, func(list []protocol.ChatMessage) {
 			if len(list) == 0 {
-				shell.EmptyState("chat", locales.MobileNoMessages(), p)
+				EmptyState("chat", locales.MobileNoMessages(), p)
 				return
 			}
 			width := max(1, myui.Current().Size().Get().Width-50)
@@ -158,13 +175,19 @@ func (d *composer) render(s *shell.Shell, dest destination, p design.Palette, re
 					if msg.Channel != "" && msg.Channel != dest.channel {
 						continue
 					}
-					shell.Card("mobile-msg-"+string(msg.Id), p, func() {
+					Card("mobile-msg-"+string(msg.Id), p, func() {
 						sender := msg.Name
 						if sender == "" {
 							sender = msg.From
 						}
 						design.Text(sender, design.RoleHeading, p, style.TextColor(p.Muted))
-						rich.RenderMarkdown(p, rich.VvMarkdownProps{Source: msg.Text, Width: width, AllowInteractiveUI: true, Cache: s.Store.Env.LayoutCache, Highlight: design.ShikiHighlight})
+						rich.RenderMarkdown(p, rich.VvMarkdownProps{
+							Source:             msg.Text,
+							Width:              width,
+							AllowInteractiveUI: true,
+							Cache:              a.Store.Env.LayoutCache,
+							Highlight:          design.ShikiHighlight,
+						})
 						for _, file := range msg.Attachments {
 							design.Text(file.Name, design.RoleMuted, p)
 						}
@@ -172,30 +195,32 @@ func (d *composer) render(s *shell.Shell, dest destination, p design.Palette, re
 				}
 			})
 		})
-	}).TrackScroll(s.ScrollState("mobile:chat:msgs:" + dest.channel))
-	shell.Notice(d.notice, p)
+	}).TrackScroll(a.ScrollState("mobile:chat:msgs:" + dest.channel))
+	Notice(d.notice, p)
 	myui.Row().Label("mobile-chat-composer").Style(style.Width(style.Fill), style.Padding(10), style.Gap(8), style.Align(style.Center), style.Background(p.Elevated), style.NoShrink(true)).Children(func() {
-		input := shell.TextField(d.draft, locales.MobilePostTo(recipient), p)
+		input := TextField(d.draft, locales.MobilePostTo(recipient), p)
 		input.ReturnKey(myui.ReturnSend).OnSubmit(func() {
 			if !input.Composing() {
-				d.send(s, dest)
+				d.send(a, dest)
 			}
 		}).Key("mobile-chat-input").Style(style.Grow(1))
 		myui.Show(d.uncertain, func() {
-			shell.ActionButton(locales.MobileCheckStatus(), design.ButtonSecondary, p).Disabled(d.sending).OnClick(func() { d.check(s, dest) })
+			ActionButton(locales.MobileCheckStatus(), design.ButtonSecondary, p).Disabled(d.sending).OnClick(func() { d.check(a, dest) })
 		}, func() {
-			shell.ActionButton(locales.MobileSendAction(), design.ButtonPrimary, p).Key("mobile-chat-send").Disabled(func() bool { return d.sending.Get() || strings.TrimSpace(d.draft.Get()) == "" }).OnClick(func() { d.send(s, dest) })
+			ActionButton(locales.MobileSendAction(), design.ButtonPrimary, p).Key("mobile-chat-send").Disabled(func() bool {
+				return d.sending.Get() || strings.TrimSpace(d.draft.Get()) == ""
+			}).OnClick(func() { d.send(a, dest) })
 		})
 	})
 }
 
-func (d *composer) send(s *shell.Shell, dest destination) {
+func (d *composer) send(a *App, dest destination) {
 	text := strings.TrimSpace(d.draft.Peek())
 	if text == "" || d.sending.Peek() || d.uncertain.Peek() {
 		return
 	}
-	active, _ := resolveActiveChannel(s, s.SelectedChannel.Peek())
-	if active == "" || active != dest.channel || dest.server != s.Store.Bridge.RemoteURL() {
+	active, _ := resolveActiveChannel(a, a.activeChannelParam())
+	if active == "" || active != dest.channel || dest.server != a.Store.Bridge.RemoteURL() {
 		d.notice.Set(locales.MobileTargetUnavailable())
 		return
 	}
@@ -206,12 +231,12 @@ func (d *composer) send(s *shell.Shell, dest destination) {
 	key := d.sendKey
 	d.notice.Set(locales.ChannelsSending())
 	d.sending.Set(true)
-	_ = s.Tasks.Go("mobile-chat-send", func(ctx context.Context) {
+	_ = a.Tasks.Go("mobile-chat-send", func(ctx context.Context) {
 		ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 		defer cancel()
-		err := s.Store.Bridge.CallVoid(ctx, protocol.OpChannelMessageSend, protocol.SayRequest{Id: dest.channel, Text: text, SendKey: &key})
+		err := a.Store.Bridge.CallVoid(ctx, protocol.OpChannelMessageSend, protocol.SayRequest{Id: dest.channel, Text: text, SendKey: &key})
 		//ward:allow off-thread-signal dispatched onto UI loop via Store.DispatchUI
-		s.Store.DispatchUI(func() {
+		a.Store.DispatchUI(func() {
 			d.sending.Set(false)
 			if err != nil {
 				if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
@@ -222,22 +247,22 @@ func (d *composer) send(s *shell.Shell, dest destination) {
 				}
 				return
 			}
-			d.confirm(s, dest)
+			d.confirm(a, dest)
 		})
 	})
 }
 
 // Checking an uncertain send only reads messages. Explicit retries of the same
 // text keep the original send key so the server can deduplicate them.
-func (d *composer) check(s *shell.Shell, dest destination) {
+func (d *composer) check(a *App, dest destination) {
 	if d.sending.Peek() || !d.uncertain.Peek() {
 		return
 	}
 	d.sending.Set(true)
-	_ = s.Tasks.Go("mobile-chat-check", func(ctx context.Context) {
-		list, err := messages(ctx, s.Store.Bridge, dest)
+	_ = a.Tasks.Go("mobile-chat-check", func(ctx context.Context) {
+		list, err := messages(ctx, a.Store.Bridge, dest)
 		//ward:allow off-thread-signal dispatched onto UI loop via Store.DispatchUI
-		s.Store.DispatchUI(func() {
+		a.Store.DispatchUI(func() {
 			d.sending.Set(false)
 			if err != nil {
 				d.notice.Set(locales.BoardResultUnknown())
@@ -245,7 +270,7 @@ func (d *composer) check(s *shell.Shell, dest destination) {
 			}
 			for _, msg := range list {
 				if msg.SendKey != nil && *msg.SendKey == d.sendKey && (msg.Channel == "" || msg.Channel == dest.channel) {
-					d.confirm(s, dest)
+					d.confirm(a, dest)
 					return
 				}
 			}
@@ -255,7 +280,7 @@ func (d *composer) check(s *shell.Shell, dest destination) {
 	})
 }
 
-func (d *composer) confirm(s *shell.Shell, dest destination) {
+func (d *composer) confirm(a *App, dest destination) {
 	if strings.TrimSpace(d.draft.Peek()) == d.submitted {
 		d.draft.Set("")
 	}
@@ -263,14 +288,14 @@ func (d *composer) confirm(s *shell.Shell, dest destination) {
 	d.uncertain.Set(false)
 	d.notice.Set(locales.MobileMessageSent())
 	d.reload.Update(func(n uint64) uint64 { return n + 1 })
-	active, _ := resolveActiveChannel(s, s.SelectedChannel.Peek())
-	if s.ActiveTab.Peek() == shell.TabChat && active == dest.channel && dest.server == s.Store.Bridge.RemoteURL() {
+	active, _ := resolveActiveChannel(a, a.activeChannelParam())
+	if a.ActiveTabIndex() == TabChat && active == dest.channel && dest.server == a.Store.Bridge.RemoteURL() {
 		device.HapticSuccess()
 	}
 }
 
-func resolveActiveChannel(s *shell.Shell, requested string) (string, []protocol.Channel) {
-	c := s.Store.Bridge.Collab()
+func resolveActiveChannel(a *App, requested string) (string, []protocol.Channel) {
+	c := a.Store.Bridge.Collab()
 	if c == nil || c.Chat == nil || len(c.Chat.Channels) == 0 {
 		return "", nil
 	}

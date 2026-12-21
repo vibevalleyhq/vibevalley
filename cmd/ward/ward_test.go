@@ -516,7 +516,11 @@ func TestWardMobileClientAndHostIsolation(t *testing.T) {
 	writeTestFile(t, dir, "go.mod", "module example.com/mobtest\n\ngo 1.25\n")
 	writeTestFile(t, dir, "internal/protocol/host/host.go", "package host\ntype Op struct{}\n")
 	writeTestFile(t, dir, "gui/shell/desktop/shell.go", "package shell\ntype Desktop struct{}\n")
+	writeTestFile(t, dir, "gui/desktop/desktop.go", "package desktop\ntype App struct{}\n")
+	writeTestFile(t, dir, "gui/host/platform/host.go", "package platform\ntype Host struct{}\n")
 	writeTestFile(t, dir, "internal/server/app.go", "package server\ntype App struct{}\n")
+	writeTestFile(t, dir, "internal/store/store.go", "package store\ntype DB struct{}\n")
+	writeTestFile(t, dir, "pkg/oar/oar.go", "package oar\ntype Runner struct{}\n")
 	writeTestFile(t, dir, "internal/core/core.go", "package core\ntype State struct{}\n")
 
 	// 1. internal/game importing internal/core -> forbidden
@@ -524,17 +528,25 @@ func TestWardMobileClientAndHostIsolation(t *testing.T) {
 import "example.com/mobtest/internal/core"
 var _ core.State
 `)
-	// 2. gui/mobile importing gui/shell/desktop, internal/protocol/host, and internal/server -> forbidden
+	// 2. gui/mobile importing desktop/server/store/oar/host -> forbidden
 	writeTestFile(t, dir, "gui/mobile/bad_mobile.go", `package mobile
 import (
+	"example.com/mobtest/gui/desktop"
+	"example.com/mobtest/gui/host/platform"
 	"example.com/mobtest/gui/shell/desktop"
 	"example.com/mobtest/internal/protocol/host"
 	"example.com/mobtest/internal/server"
+	"example.com/mobtest/internal/store"
+	"example.com/mobtest/pkg/oar"
 )
 var (
+	_ desktop.App
+	_ platform.Host
 	_ shell.Desktop
 	_ host.Op
 	_ server.App
+	_ store.DB
+	_ oar.Runner
 )
 `)
 	// 3. internal/client importing gui/shell/desktop -> forbidden (headless internal/* invariant)
@@ -549,8 +561,8 @@ var _ shell.Desktop
 	if err != nil {
 		t.Fatalf("RunGuard failed: %v", err)
 	}
-	if len(report.Violations) < 5 {
-		t.Fatalf("expected >=5 layer-dag violations for game->core, mobile->desktop/host/server, and internal->gui, got %d: %+v",
+	if len(report.Violations) < 9 {
+		t.Fatalf("expected >=9 layer-dag violations for game->core, mobile->desktop/host/server/store/oar, and internal->gui, got %d: %+v",
 			len(report.Violations), report.Violations)
 	}
 }

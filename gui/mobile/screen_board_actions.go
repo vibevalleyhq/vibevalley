@@ -1,4 +1,4 @@
-package board
+package mobile
 
 import (
 	"context"
@@ -12,7 +12,6 @@ import (
 	bizboard "vibevalley.dev/vibevalley/gui/components/board"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/device"
-	"vibevalley.dev/vibevalley/gui/shell/mobile"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
@@ -25,10 +24,16 @@ type actionDraft struct {
 	text, notice *myui.Signal[string]
 }
 
-func (sc *Screen) draft(id string) *actionDraft {
+func (sc *boardScreen) draft(id string) *actionDraft {
 	d := sc.drafts[id]
 	if d == nil {
-		d = &actionDraft{more: myui.NewSignal(false), busy: myui.NewSignal(false), selected: myui.NewSignal[protocol.IssueAct](""), text: myui.NewSignal(""), notice: myui.NewSignal("")}
+		d = &actionDraft{
+			more:     myui.NewSignal(false),
+			busy:     myui.NewSignal(false),
+			selected: myui.NewSignal[protocol.IssueAct](""),
+			text:     myui.NewSignal(""),
+			notice:   myui.NewSignal(""),
+		}
 		sc.drafts[id] = d
 	}
 	return d
@@ -38,14 +43,17 @@ func needsText(a protocol.IssueAction) bool {
 	return a.Does == protocol.IssueActionDoesSay || a.Act == protocol.IssueActReject || (a.Words != nil && *a.Words == protocol.ActWordsRequired)
 }
 
-func (sc *Screen) renderIssueActions(s *shell.Shell, iss protocol.Issue, p design.Palette) {
+func (sc *boardScreen) renderIssueActions(app *App, iss protocol.Issue, p design.Palette) {
 	d := sc.draft(iss.Id)
-	shell.Notice(d.notice, p)
+	Notice(d.notice, p)
 	for _, q := range iss.Questions {
 		design.Text(q.Question, design.RoleBody, p)
 		for _, option := range q.Options {
 			if bizboard.StageHasAct(iss.Stage, protocol.IssueActAnswer) {
-				shell.ActionButton(option, design.ButtonSecondary, p).Disabled(d.busy).OnClick(func() { d.selected.Set(protocol.IssueActAnswer); d.text.Set(option) })
+				ActionButton(option, design.ButtonSecondary, p).Disabled(d.busy).OnClick(func() {
+					d.selected.Set(protocol.IssueActAnswer)
+					d.text.Set(option)
+				})
 			}
 		}
 	}
@@ -56,58 +64,60 @@ func (sc *Screen) renderIssueActions(s *shell.Shell, iss protocol.Issue, p desig
 	if iss.Stage.Lead != nil && bizboard.StageHasAct(iss.Stage, *iss.Stage.Lead) {
 		lead = *iss.Stage.Lead
 	}
-	actionButton := func(a protocol.IssueAction, tone design.ButtonVariant) {
-		shell.ActionButton(bizboard.ActLabel(iss.Stage, a.Act), tone, p).Key("mobile-act-" + string(a.Act)).Disabled(d.busy).OnClick(func() {
+	actionButton := func(act protocol.IssueAction, tone design.ButtonVariant) {
+		ActionButton(bizboard.ActLabel(iss.Stage, act.Act), tone, p).Key("mobile-act-" + string(act.Act)).Disabled(d.busy).OnClick(func() {
 			d.more.Set(false)
-			if needsText(a) || a.Act == protocol.IssueActClose {
-				d.selected.Set(a.Act)
+			if needsText(act) || act.Act == protocol.IssueActClose {
+				d.selected.Set(act.Act)
 				return
 			}
-			d.submit(s, iss, a.Act, "")
+			d.submit(app, iss, act.Act, "")
 		})
 	}
 	myui.DynamicOn(d.selected.Get, func(selected protocol.IssueAct) {
-		for _, a := range iss.Stage.Acts {
-			if selected != a.Act {
+		for _, act := range iss.Stage.Acts {
+			if selected != act.Act {
 				continue
 			}
-			label := bizboard.ActLabel(iss.Stage, a.Act)
-			if needsText(a) {
+			label := bizboard.ActLabel(iss.Stage, act.Act)
+			if needsText(act) {
 				placeholder := locales.MobileEnterMessage()
-				if a.Act == protocol.IssueActReject {
+				if act.Act == protocol.IssueActReject {
 					placeholder = locales.BoardReviewComment()
 				}
-				shell.TextField(d.text, placeholder, p).Key("mobile-action-draft").Disabled(d.busy)
+				TextField(d.text, placeholder, p).Key("mobile-action-draft").Disabled(d.busy)
 			} else {
 				label = locales.MobileConfirmClose()
 				design.Text(iss.Title, design.RoleBody, p)
 			}
 			myui.Row().Style(style.Gap(8), style.Wrap(true)).Children(func() {
-				shell.ActionButton(label, design.ButtonPrimary, p).Disabled(func() bool { return d.busy.Get() || needsText(a) && strings.TrimSpace(d.text.Get()) == "" }).OnClick(func() {
+				ActionButton(label, design.ButtonPrimary, p).Disabled(func() bool {
+					return d.busy.Get() || needsText(act) && strings.TrimSpace(d.text.Get()) == ""
+				}).OnClick(func() {
 					words := ""
-					if needsText(a) {
+					if needsText(act) {
 						words = d.text.Peek()
 					}
-					d.submit(s, iss, a.Act, words)
+					d.submit(app, iss, act.Act, words)
 				})
-				shell.ActionButton(locales.CommonCancel(), design.ButtonSecondary, p).Disabled(d.busy).OnClick(func() { d.selected.Set("") })
+				ActionButton(locales.CommonCancel(), design.ButtonSecondary, p).Disabled(d.busy).OnClick(func() { d.selected.Set("") })
 			})
 			return
 		}
 		myui.Row().Style(style.Gap(8), style.Wrap(true)).Children(func() {
-			for _, a := range iss.Stage.Acts {
-				if a.Act == lead {
-					actionButton(a, design.ButtonPrimary)
-				} else if a.Act == protocol.IssueActStop || a.Act == protocol.IssueActReject {
-					actionButton(a, design.ButtonSecondary)
+			for _, act := range iss.Stage.Acts {
+				if act.Act == lead {
+					actionButton(act, design.ButtonPrimary)
+				} else if act.Act == protocol.IssueActStop || act.Act == protocol.IssueActReject {
+					actionButton(act, design.ButtonSecondary)
 				}
 			}
-			secondary := func(a protocol.IssueAction) bool {
-				return a.Act != lead && a.Act != protocol.IssueActReject && a.Act != protocol.IssueActStop
+			secondary := func(act protocol.IssueAction) bool {
+				return act.Act != lead && act.Act != protocol.IssueActReject && act.Act != protocol.IssueActStop
 			}
 			if slices.ContainsFunc(iss.Stage.Acts, secondary) {
-				shell.ActionButton(locales.RailMore(), design.ButtonGhost, p).Disabled(d.busy).OnClick(func() { d.more.Set(true) })
-				shell.BottomSheet(d.more, locales.RailMore(), nil, p, func() {
+				ActionButton(locales.RailMore(), design.ButtonGhost, p).Disabled(d.busy).OnClick(func() { d.more.Set(true) })
+				BottomSheet(d.more, locales.RailMore(), nil, p, func() {
 					design.ScrollContainer(p, func() {
 						myui.Column().Style(style.Padding(12), style.Gap(8)).Children(func() {
 							design.Text(iss.Title, design.RoleHeading, p)
@@ -117,7 +127,7 @@ func (sc *Screen) renderIssueActions(s *shell.Shell, iss protocol.Issue, p desig
 								}
 							}
 						})
-					}).TrackScroll(s.ScrollState("mobile:board:acts:" + string(iss.Id)))
+					}).TrackScroll(app.ScrollState("mobile:board:acts:" + string(iss.Id)))
 				})
 			}
 		})
@@ -125,8 +135,8 @@ func (sc *Screen) renderIssueActions(s *shell.Shell, iss protocol.Issue, p desig
 }
 
 // A gesture may outlive the slice from which it was rendered.
-func currentAction(s *shell.Shell, iss protocol.Issue, act protocol.IssueAct) (protocol.IssueAction, bool) {
-	if b := s.Store.Bridge.Board(); b != nil && s.SelectedIssueID.Peek() == iss.Id {
+func currentAction(app *App, iss protocol.Issue, act protocol.IssueAct) (protocol.IssueAction, bool) {
+	if b := app.Store.Bridge.Board(); b != nil && app.ActiveIssueID() == iss.Id {
 		for _, current := range b.Issues {
 			if current.Id != iss.Id || current.Status != iss.Status || current.Stage.State != iss.Stage.State {
 				continue
@@ -141,11 +151,11 @@ func currentAction(s *shell.Shell, iss protocol.Issue, act protocol.IssueAct) (p
 	return protocol.IssueAction{}, false
 }
 
-func (d *actionDraft) submit(s *shell.Shell, iss protocol.Issue, act protocol.IssueAct, text string) {
+func (d *actionDraft) submit(app *App, iss protocol.Issue, act protocol.IssueAct, text string) {
 	if d.busy.Peek() {
 		return
 	}
-	a, ok := currentAction(s, iss, act)
+	a, ok := currentAction(app, iss, act)
 	text = strings.TrimSpace(text)
 	if !ok {
 		d.notice.Set(locales.MobileTargetUnavailable())
@@ -157,12 +167,12 @@ func (d *actionDraft) submit(s *shell.Shell, iss protocol.Issue, act protocol.Is
 	}
 	d.busy.Set(true)
 	d.notice.Set(locales.BoardSubmitting())
-	_ = s.Tasks.Go("mobile-issue-action", func(ctx context.Context) {
+	_ = app.Tasks.Go("mobile-issue-action", func(ctx context.Context) {
 		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()
-		err := runAction(ctx, s.Store.Bridge, iss, a, text)
+		err := runAction(ctx, app.Store.Bridge, iss, a, text)
 		//ward:allow off-thread-signal dispatched onto UI loop via Store.DispatchUI
-		s.Store.DispatchUI(func() {
+		app.Store.DispatchUI(func() {
 			d.busy.Set(false)
 			if err != nil {
 				switch {
@@ -183,7 +193,7 @@ func (d *actionDraft) submit(s *shell.Shell, iss protocol.Issue, act protocol.Is
 			if a.Does == protocol.IssueActionDoesSay {
 				d.notice.Set(locales.MobileMessageSent())
 			}
-			if s.ActiveTab.Peek() == shell.TabBoard && s.SelectedIssueID.Peek() == iss.Id {
+			if app.ActiveIssueID() == iss.Id {
 				device.HapticSuccess()
 			}
 		})

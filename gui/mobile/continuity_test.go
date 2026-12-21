@@ -11,7 +11,6 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	bizboard "vibevalley.dev/vibevalley/gui/components/board"
 	"vibevalley.dev/vibevalley/gui/mobile"
-	"vibevalley.dev/vibevalley/gui/shell/mobile"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
@@ -50,7 +49,7 @@ func (tr *transport) Call(_ context.Context, op string, body json.RawMessage) (b
 
 type harness struct {
 	*myui.Tester
-	s     *shell.Shell
+	s     *mobile.App
 	calls chan request
 	ui    chan func()
 }
@@ -58,10 +57,9 @@ type harness struct {
 func newHarness(t *testing.T, b protocol.SliceBundle) *harness {
 	t.Helper()
 	tr := &transport{b, make(chan request, 30), make(chan struct{})}
-	app := mobile.NewApp(shell.Options{ConfigDir: t.TempDir()})
-	t.Cleanup(app.Close)
+	s := mobile.NewApp(mobile.Options{ConfigDir: t.TempDir()})
+	t.Cleanup(s.Close)
 	t.Cleanup(func() { close(tr.done) })
-	s := app.Shell
 	if err := s.Store.Bridge.AttachEmbedded(tr); err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +76,7 @@ func (h *harness) click(t *testing.T, label string) {
 	if err := h.Click(label); err != nil {
 		t.Fatalf("click %q: %v, texts %v", label, err, h.Texts())
 	}
-	h.Frame()
+	h.Advance(300 * time.Millisecond)
 }
 func (h *harness) next(t *testing.T, ep protocol.EndpointId) request {
 	t.Helper()
@@ -143,7 +141,7 @@ func TestInboxGestureOpensOnlyAndReviewRetainsFindings(t *testing.T) {
 	h.FingerDown(tap)
 	h.FingerUp(tap)
 	h.Advance(time.Second)
-	if !h.s.IssueDetailOpen.Peek() {
+	if !h.s.IssueDetailOpen() {
 		t.Fatalf("swipe action did not open detail %v", h.Texts())
 	}
 	h.clean(t)
@@ -168,7 +166,7 @@ func TestInboxGestureOpensOnlyAndReviewRetainsFindings(t *testing.T) {
 	retry.reply <- outcome{err: context.DeadlineExceeded}
 	h.wait(t, locales.BoardResultUnknown())
 	h.click(t, locales.MobileReturnTo(locales.MobileTabInbox()))
-	if h.s.ActiveTab.Peek() != shell.TabInbox || h.s.IssueDetailOpen.Peek() {
+	if h.s.ActiveTabIndex() != mobile.TabInbox || h.s.IssueDetailOpen() {
 		t.Fatal("back did not restore inbox")
 	}
 	h.clean(t)
@@ -180,7 +178,7 @@ func TestOrdinaryInboxItemCannotWriteOrRedirect(t *testing.T) {
 			item := protocol.InboxItem{Id: "missing", Kind: kind, Text: "Gone", Target: protocol.NewInboxTargetIssue("gone")}
 			h := newHarness(t, protocol.SliceBundle{Seq: 1, Inbox: protocol.InboxSlice{Seq: 1, Items: []protocol.InboxItem{item}}})
 			h.click(t, locales.MobileView())
-			if h.s.ActiveTab.Peek() != shell.TabInbox || !h.HasText(locales.MobileTargetUnavailable()) {
+			if h.s.ActiveTabIndex() != mobile.TabInbox || !h.HasText(locales.MobileTargetUnavailable()) {
 				t.Fatalf("target failure lost %v", h.Texts())
 			}
 			h.clean(t)

@@ -1,0 +1,436 @@
+package mobile
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo/style"
+	myui "github.com/egoist/mygo/ui"
+	mymobile "github.com/egoist/mygo/ui/mobile"
+	bizboard "vibevalley.dev/vibevalley/gui/components/board"
+	"vibevalley.dev/vibevalley/gui/components/rich"
+	"vibevalley.dev/vibevalley/gui/design"
+	"vibevalley.dev/vibevalley/gui/host/device"
+	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/locales"
+	kitcore "vibevalley.dev/vibevalley/pkg/core"
+)
+
+var boardLanes = []protocol.IssueStatus{
+	protocol.IssueStatusTodo,
+	protocol.IssueStatusInProgress,
+	protocol.IssueStatusInReview,
+	protocol.IssueStatusDone,
+}
+
+type boardScreen struct {
+	lanePage      *myui.Signal[int]
+	newIssueTitle *myui.Signal[string]
+	creating      *myui.Signal[bool]
+	notice        *myui.Signal[string]
+	drafts        map[string]*actionDraft
+}
+
+func newBoardScreen() *boardScreen {
+	return &boardScreen{
+		lanePage:      myui.NewSignal(0),
+		newIssueTitle: myui.NewSignal(""),
+		creating:      myui.NewSignal(false),
+		notice:        myui.NewSignal(""),
+		drafts:        make(map[string]*actionDraft),
+	}
+}
+
+func (sc *boardScreen) renderList(a *App, p design.Palette) {
+	myui.Column().
+		Label("mobile-board-screen").
+		Style(style.Grow(1), style.Width(style.Fill), style.MinHeight(0)).
+		Children(func() {
+			myui.Row().
+				Label("mobile-board-creator").
+				Style(
+					style.Width(style.Fill),
+					style.Padding(10),
+					style.Gap(8),
+					style.Align(style.Center),
+					style.Background(p.Side),
+					style.BorderWidth(1),
+					style.BorderColor(p.Line),
+					style.NoShrink(true),
+				).
+				Children(func() {
+					input := TextField(sc.newIssueTitle, locales.MobileNewIssuePlaceholder(), p)
+					input.
+						OnSubmit(func() {
+							if input.Composing() {
+								return
+							}
+							sc.createIssue(a)
+						}).
+						Key("mobile-new-issue-input").
+						Style(style.Grow(1))
+					ActionButton(locales.MobileCreateIssueAction(), design.ButtonPrimary, p).
+						Key("mobile-create-issue-btn").
+						Disabled(func() bool { return sc.creating.Get() || strings.TrimSpace(sc.newIssueTitle.Get()) == "" }).
+						OnClick(func() {
+							sc.createIssue(a)
+						})
+				})
+
+			Notice(sc.notice, p)
+			myui.Dynamic(func() {
+				_ = a.Store.BoardSeq.Get()
+				activeLaneIdx := sc.lanePage.Get()
+				boardSlice := a.Store.Bridge.Board()
+				var allIssues []protocol.Issue
+				if boardSlice != nil {
+					allIssues = boardSlice.Issues
+				}
+
+				myui.Row().
+					Label("mobile-board-lane-tabs").
+					Style(
+						style.Width(style.Fill),
+						style.PaddingX(10),
+						style.PaddingY(4),
+						style.Wrap(true),
+						style.Gap(6),
+						style.Align(style.Center),
+						style.NoShrink(true),
+					).
+					Children(func() {
+						for idx, st := range boardLanes {
+							laneIdx := idx
+							count := countByStatus(allIssues, st)
+							lbl := fmt.Sprintf("%s · %d", rich.IssueStatusLabel(st), count)
+							Choice(lbl, laneIdx == activeLaneIdx, p).Key("mobile-lane-tab-" + string(st)).
+								OnClick(func() {
+									sc.lanePage.Set(laneIdx)
+									device.HapticSelection()
+								})
+						}
+					})
+			})
+
+			mymobile.PageView(sc.lanePage, len(boardLanes), func(pageIdx int) {
+				laneStatus := boardLanes[pageIdx]
+				laneIssuesMemo := myui.NewMemoFunc(func() []protocol.Issue {
+					_ = a.Store.BoardSeq.Get()
+					_ = a.Store.Rev.Get()
+					boardSlice := a.Store.Bridge.Board()
+					var laneIssues []protocol.Issue
+					if boardSlice != nil {
+						for _, iss := range boardSlice.Issues {
+							if iss.Status == laneStatus || (laneStatus == protocol.IssueStatusTodo && iss.Status == protocol.IssueStatusBacklog) {
+								laneIssues = append(laneIssues, iss)
+							}
+						}
+					}
+					return laneIssues
+				}, nil)
+				hasIssues := myui.NewMemo(func() bool {
+					return len(laneIssuesMemo.Get()) > 0
+				})
+				myui.Show(hasIssues, func() {
+					design.ScrollContainer(p, func() {
+						myui.Column().
+							Label("mobile-lane-list-"+string(laneStatus)).
+							Style(style.Width(style.Fill), style.Padding(12), style.Gap(10)).
+							Children(func() {
+								myui.For(laneIssuesMemo, func(iss protocol.Issue) protocol.IssueId {
+									return iss.Id
+								}, func(iss protocol.Issue) {
+									sc.renderIssueCard(a, iss, p)
+								})
+							})
+					}).TrackScroll(a.ScrollState("mobile:board:lane:" + string(laneStatus)))
+				}, func() {
+					myui.Column().Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center), style.Width(style.Fill)).Children(func() {
+						EmptyState("issues", locales.BoardLaneEmpty(rich.IssueStatusLabel(laneStatus)), p).Style(style.Grow(0), style.Padding(12))
+						if laneStatus == protocol.IssueStatusTodo {
+							myui.Dynamic(func() {
+								_ = a.Store.BoardSeq.Get()
+								if b := a.Store.Bridge.Board(); b != nil {
+									if n := countByStatus(b.Issues, protocol.IssueStatusInReview); n > 0 {
+										ActionButton(locales.MobileViewReview(fmt.Sprint(n)), design.ButtonSecondary, p).OnClick(func() {
+											sc.lanePage.Set(slices.Index(boardLanes, protocol.IssueStatusInReview))
+											device.HapticSelection()
+										})
+									}
+								}
+							})
+						}
+					})
+				})
+			}).Style(style.Grow(1), style.Width(style.Fill))
+		})
+}
+
+func (sc *boardScreen) renderIssueCard(a *App, iss protocol.Issue, p design.Palette) {
+	TapCard("mobile-issue-card-"+iss.Id, p, func() {
+		myui.Row().
+			Style(style.Width(style.Fill), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(8)).
+			Children(func() {
+				myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
+					rich.IssueStatusMark(iss.Status, 14, p)
+					myui.Text(fmt.Sprintf("#%d", iss.Number)).Style(
+						design.FontMono(),
+						style.FontSize(12),
+						style.TextColor(p.Muted),
+					)
+				})
+				design.Tag(rich.IssueStatusLabel(iss.Status), design.TagToneNeutral, p)
+			})
+		myui.Text(iss.Title).Style(
+			design.FontSans(),
+			style.FontSize(14),
+			style.FontWeight(design.FontWeightMedium),
+			style.TextColor(p.Ink),
+		)
+		if iss.Repo != nil && *iss.Repo != "" {
+			myui.Text(*iss.Repo).Style(
+				design.FontMono(),
+				style.FontSize(11.5),
+				style.TextColor(p.Muted),
+			)
+		}
+	}).Label(iss.Title).OnClick(func() {
+		a.OpenIssue(iss.Id)
+	})
+}
+
+func (sc *boardScreen) renderDetail(a *App, issueID string, p design.Palette) {
+	myui.Column().
+		Label("mobile-board-screen").
+		Style(style.Grow(1), style.Width(style.Fill), style.MinHeight(0)).
+		Children(func() {
+			if !a.Router.InSystemStack() {
+				ActionButton(a.IssueBackLabel(), design.ButtonGhost, p).Key("mobile-issue-back").Style(style.AlignSelf(style.Start)).OnClick(a.CloseIssue)
+			}
+			design.ScrollContainer(p, func() {
+				myui.Dynamic(func() {
+					_ = a.Store.BoardSeq.Get()
+					var found *protocol.Issue
+					if b := a.Store.Bridge.Board(); b != nil {
+						for i := range b.Issues {
+							if b.Issues[i].Id == issueID {
+								found = &b.Issues[i]
+								break
+							}
+						}
+					}
+					if found == nil {
+						EmptyState("issues", locales.MobileTargetUnavailable(), p)
+						return
+					}
+					iss := *found
+					bodyWidth := max(1, myui.Current().Size().Get().Width-32)
+					myui.Column().
+						Label("mobile-issue-detail").
+						Style(style.Width(style.Fill), style.Padding(16), style.Gap(12)).
+						Children(func() {
+							myui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
+								rich.IssueStatusMark(iss.Status, 16, p)
+								myui.Text(fmt.Sprintf("#%d · %s", iss.Number, rich.IssueStatusLabel(iss.Status))).Style(
+									design.FontMono(),
+									style.FontSize(12.5),
+									style.TextColor(p.Muted),
+								)
+							})
+							myui.Text(iss.Title).Style(
+								design.FontSans(),
+								style.FontSize(17),
+								style.FontWeight(design.FontWeightMedium),
+								style.TextColor(p.Ink),
+							)
+							sc.renderIssueMetaChips(iss, p)
+							sc.renderIssueStageAndHero(iss, p)
+							if iss.Acceptance != nil && iss.Acceptance.Total > 0 {
+								myui.Box().Label("mobile-issue-acceptance").Style(
+									style.Width(style.Fill),
+									style.Padding(10),
+									style.Radius(design.DefaultRadii.LG),
+									style.Background(p.Side),
+								).Children(func() {
+									bizboard.AcceptanceProgressMark(p, *iss.Acceptance)
+								})
+							}
+							if iss.DeliveryReceipt != nil {
+								bizboard.DeliveryReceiptCard(p, bizboard.DeliveryReceiptCardProps{
+									Receipt: *iss.DeliveryReceipt,
+								})
+							}
+							if iss.Answer != nil {
+								myui.Box().Label("mobile-issue-answer").Style(
+									style.Width(style.Fill),
+									style.Padding(12),
+									style.Radius(design.DefaultRadii.LG),
+									style.Background(p.Side),
+									style.BorderWidth(1),
+									style.BorderColor(p.Line),
+								).Children(func() {
+									bizboard.AnswerView(p, bizboard.AnswerViewProps{Answer: *iss.Answer})
+								})
+							}
+							if strings.TrimSpace(iss.Description) != "" {
+								myui.Box().Label("mobile-issue-body-preview").Style(style.Width(style.Fill)).Children(func() {
+									rich.RenderMarkdown(p, rich.VvMarkdownProps{
+										Source:    iss.Description,
+										Width:     bodyWidth,
+										Cache:     a.Store.Env.LayoutCache,
+										Highlight: design.ShikiHighlight,
+									})
+								})
+							}
+							sc.renderIssueActions(a, iss, p)
+						})
+				})
+			}).TrackScroll(a.ScrollState("mobile:board:detail:" + issueID))
+		})
+}
+
+func (sc *boardScreen) renderIssueStageAndHero(iss protocol.Issue, p design.Palette) {
+	nowMs := time.Now().UnixMilli()
+	var sinceMs int64
+	if iss.Stage.Since != nil {
+		sinceMs = *iss.Stage.Since
+	} else if iss.LastRun != nil {
+		sinceMs = iss.LastRun.StartedAt
+	}
+	agentName := ""
+	if iss.Owner != nil && iss.Owner.Kind == protocol.ActorRefKindAgent {
+		agentName = strings.TrimSpace(iss.Owner.Id)
+	}
+	var mergedPRNum int64
+	var mergedPRURL string
+	if iss.PullRequest != nil && strings.EqualFold(string(iss.PullRequest.State), "merged") {
+		mergedPRNum = iss.PullRequest.Number
+		mergedPRURL = iss.PullRequest.Url
+	}
+	open := iss.Status != protocol.IssueStatusDone && iss.Status != protocol.IssueStatusCanceled
+	if hero := bizboard.LiveHeroOf(bizboard.LiveHeroInput{
+		NowMs:          nowMs,
+		Open:           open,
+		Working:        iss.Stage.State == protocol.IssueStageKindWorking,
+		SinceMs:        sinceMs,
+		AgentName:      agentName,
+		MergedPRNumber: mergedPRNum,
+		MergedPRURL:    mergedPRURL,
+	}); hero != nil {
+		bizboard.LiveHeroBanner(p, bizboard.LiveHeroBannerProps{
+			Hero:  *hero,
+			Stage: iss.Stage,
+		})
+		return
+	}
+	var stageLabel string
+	var tone design.TagTone
+	switch iss.Stage.State {
+	case protocol.IssueStageKindAsking:
+		stageLabel, tone = locales.CommonAsking(), design.TagToneWait
+	case protocol.IssueStageKindStuck:
+		stageLabel, tone = locales.BoardStuck(), design.TagToneBad
+	case protocol.IssueStageKindReviewing:
+		stageLabel, tone = locales.SharedStatusInReview(), design.TagToneWait
+	}
+	if stageLabel != "" {
+		myui.Row().Label("mobile-issue-stage-status").Style(style.Align(style.Center), style.Gap(6)).Children(func() {
+			design.Tag(stageLabel, tone, p)
+		})
+	}
+}
+
+func (sc *boardScreen) renderIssueMetaChips(iss protocol.Issue, p design.Palette) {
+	assignee := ""
+	if iss.Owner != nil && strings.TrimSpace(iss.Owner.Id) != "" {
+		assignee = strings.TrimSpace(iss.Owner.Id)
+	}
+	var startStr, dueStr string
+	if iss.StartAt != nil && int64(*iss.StartAt) > 0 {
+		startStr = bizboard.FormatISODate(int64(*iss.StartAt))
+	}
+	if iss.DueAt != nil && int64(*iss.DueAt) > 0 {
+		dueStr = bizboard.FormatISODate(int64(*iss.DueAt))
+	}
+	if assignee == "" && startStr == "" && dueStr == "" && len(iss.Tags) == 0 {
+		return
+	}
+	myui.Column().Label("mobile-issue-meta").Style(style.Width(style.Fill), style.Gap(6)).Children(func() {
+		if assignee != "" || startStr != "" || dueStr != "" {
+			myui.Row().Style(style.Gap(6), style.Wrap(true), style.Align(style.Center)).Children(func() {
+				if assignee != "" {
+					myui.Row().Label("mobile-issue-assignee").Style(
+						style.Align(style.Center), style.Gap(5), style.PaddingX(8), style.PaddingY(3),
+						style.Radius(design.DefaultRadii.Full), style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line),
+					).Children(func() {
+						design.AgentAvatar(assignee, "worker", 16, p)
+						myui.Text(assignee).Style(design.FontSans(), style.FontSize(11.5), style.TextColor(p.Ink))
+					})
+				}
+				if startStr != "" || dueStr != "" {
+					dateLbl := startStr
+					if startStr != "" && dueStr != "" {
+						dateLbl = startStr + " → " + dueStr
+					} else if dueStr != "" {
+						dateLbl = "→ " + dueStr
+					}
+					myui.Row().Label("mobile-issue-dates").Style(
+						style.Align(style.Center), style.Gap(4), style.PaddingX(8), style.PaddingY(3),
+						style.Radius(design.DefaultRadii.Full), style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line),
+					).Children(func() {
+						design.Icon("calendar", 11, p.Muted)
+						myui.Text(dateLbl).Style(design.FontMono(), style.FontSize(11), style.TextColor(p.Muted))
+					})
+				}
+			})
+		}
+		if len(iss.Tags) > 0 {
+			myui.Row().Label("mobile-issue-tags").Style(style.Gap(6), style.Wrap(true), style.Align(style.Center)).Children(func() {
+				for _, tg := range iss.Tags {
+					design.Tag(tg, design.TagToneNeutral, p)
+				}
+			})
+		}
+	})
+}
+
+func (sc *boardScreen) createIssue(a *App) {
+	title := strings.TrimSpace(sc.newIssueTitle.Peek())
+	if title == "" || sc.creating.Peek() {
+		return
+	}
+	sc.notice.Set("")
+	sc.creating.Set(true)
+	key := kitcore.PrefixedID("mobile")
+	_ = a.Tasks.Go("mobile-issue-create", func(ctx context.Context) {
+		_, err := a.Store.Bridge.Call(ctx, protocol.OpIssueCreate, protocol.IssueRequest{
+			Title: title, RequestKey: &key,
+		})
+		//ward:allow off-thread-signal dispatched onto UI loop via Store.DispatchUI
+		a.Store.DispatchUI(func() {
+			sc.creating.Set(false)
+			if err != nil {
+				sc.notice.Set(locales.MobileActionFailed())
+				return
+			}
+			if strings.TrimSpace(sc.newIssueTitle.Peek()) == title {
+				sc.newIssueTitle.Set("")
+			}
+			device.HapticSuccess()
+			a.Store.Bump()
+		})
+	})
+}
+
+func countByStatus(issues []protocol.Issue, target protocol.IssueStatus) int {
+	n := 0
+	for _, iss := range issues {
+		if iss.Status == target || (target == protocol.IssueStatusTodo && iss.Status == protocol.IssueStatusBacklog) {
+			n++
+		}
+	}
+	return n
+}
