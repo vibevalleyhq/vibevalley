@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -13,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/env"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	vdpproto "vibevalley.dev/vibevalley/internal/protocol/vdp"
@@ -428,39 +428,28 @@ type vdpCommandResponse struct {
 	Error  string          `json:"error,omitempty"`
 }
 
-func vdpHTTPDo(ctx context.Context, method, endpointURL, token string, body []byte) ([]byte, *Failure) {
-	var bodyReader io.Reader
-	if len(body) > 0 {
-		bodyReader = bytes.NewReader(body)
-	}
-	req, err := http.NewRequestWithContext(ctx, method, endpointURL, bodyReader)
+func vdpHTTPDo(ctx context.Context, method, baseURL, path, token string, body []byte) ([]byte, *Failure) {
+	rt, err := bridge.NewRemoteTransport(baseURL, token, bridge.WithTimeout(10*time.Second))
 	if err != nil {
-		return nil, NewFailure(ExitOther, "VDP", fmt.Sprintf("build VDP request: %v", err))
+		return nil, NewFailure(ExitOther, "VDP", fmt.Sprintf("build VDP transport: %v", err))
 	}
-	if token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
-	}
-	if len(body) > 0 {
-		req.Header.Set("Content-Type", "application/json")
-	}
-	httpClient := &http.Client{Timeout: 10 * time.Second}
-	resp, err := httpClient.Do(req)
-	if err != nil {
-		return nil, NewFailure(ExitUnreachable, "VDP", fmt.Sprintf("VDP endpoint unreachable at %s: %v", endpointURL, err))
-	}
-	defer resp.Body.Close()
+	defer rt.Close()
 
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxJSONResponseBytes))
+	ct := ""
+	if len(body) > 0 {
+		ct = "application/json"
+	}
+	resp, err := rt.DoRaw(ctx, method, path, ct, "", body, maxJSONResponseBytes)
 	if err != nil {
-		return nil, NewFailure(ExitOther, "VDP", fmt.Sprintf("read VDP response: %v", err))
+		return nil, NewFailure(ExitUnreachable, "VDP", fmt.Sprintf("VDP endpoint unreachable at %s%s: %v", rt.BaseURL(), path, err))
 	}
 	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
-		return nil, NewFailure(ExitRefused, "VDP", fmt.Sprintf("VDP unauthorized (HTTP %d): %s", resp.StatusCode, strings.TrimSpace(string(raw))))
+		return nil, NewFailure(ExitRefused, "VDP", fmt.Sprintf("VDP unauthorized (HTTP %d): %s", resp.StatusCode, strings.TrimSpace(string(resp.Body))))
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, NewFailure(ExitOther, "VDP", fmt.Sprintf("VDP HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(raw))))
+		return nil, NewFailure(ExitOther, "VDP", fmt.Sprintf("VDP HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(resp.Body))))
 	}
-	return raw, nil
+	return resp.Body, nil
 }
 
 func showPrettyJSON(client *Client, raw json.RawMessage) {
@@ -499,7 +488,7 @@ func runDebugHTTPGet(ctx context.Context, client *Client, path string) *Failure 
 	if fail != nil {
 		return fail
 	}
-	raw, fail := vdpHTTPDo(ctx, http.MethodGet, strings.TrimRight(ep.HttpUrl, "/")+path, ep.Token, nil)
+	raw, fail := vdpHTTPDo(ctx, http.MethodGet, ep.HttpUrl, path, ep.Token, nil)
 	if fail != nil {
 		return fail
 	}
@@ -531,7 +520,7 @@ func runDebugVDPCall(ctx context.Context, client *Client, method, params string)
 	if err != nil {
 		return NewFailure(ExitOther, "VDP", fmt.Sprintf("encode VDP request: %v", err))
 	}
-	raw, fail := vdpHTTPDo(ctx, http.MethodPost, strings.TrimRight(ep.HttpUrl, "/")+"/vdp", ep.Token, payload)
+	raw, fail := vdpHTTPDo(ctx, http.MethodPost, ep.HttpUrl, "/vdp", ep.Token, payload)
 	if fail != nil {
 		return fail
 	}

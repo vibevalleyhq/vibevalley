@@ -528,7 +528,7 @@ func probeStdioMcpServerTools(ctx context.Context, cwd string, srv configuredStd
 		Capabilities    struct{}       `json:"capabilities"`
 		ClientInfo      mcp.ServerInfo `json:"clientInfo"`
 	}{
-		ProtocolVersion: mcp.ProtocolLegacy,
+		ProtocolVersion: mcp.ProtocolStateless,
 		ClientInfo:      mcp.ServerInfo{Name: "oar-inventory", Version: "0.1.0"},
 	})
 	if !ok {

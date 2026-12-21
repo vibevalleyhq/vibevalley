@@ -119,19 +119,26 @@ func TestDomainStampsComparableAndOpsSliceJSON(t *testing.T) {
 		t.Fatalf("expected zero DomainStamps to be omitted, got %s", string(zeroRaw))
 	}
 
-	// Non-zero stamps must round-trip cleanly.
+	// Non-zero stamps and ChatProviderReady must round-trip cleanly.
 	withStamps := OpsSlice{
-		Seq:    2,
-		Crons:  []CronView{},
-		Stamps: DomainStamps{Settings: 4, Providers: 5, Agents: 6, Runtimes: 7, Notes: 8, Projects: 9, Repos: 10, Skills: 11, Memory: 12, Connectors: 13, Channels: 14, Issues: 15, Media: 16},
+		Seq:               2,
+		Crons:             []CronView{},
+		ChatProviderReady: true,
+		Stamps:            DomainStamps{Settings: 4, Providers: 5, Agents: 6, Runtimes: 7, Notes: 8, Projects: 9, Repos: 10, Skills: 11, Memory: 12, Connectors: 13, Channels: 14, Issues: 15, Media: 16},
 	}
 	raw, err := json.Marshal(withStamps)
 	if err != nil {
 		t.Fatalf("marshal OpsSlice with stamps: %v", err)
 	}
+	if !strings.Contains(string(raw), `"chatProviderReady":true`) {
+		t.Fatalf("expected chatProviderReady:true in wire JSON, got %s", string(raw))
+	}
 	var decoded OpsSlice
 	if err := json.Unmarshal(raw, &decoded); err != nil {
 		t.Fatalf("unmarshal OpsSlice with stamps: %v", err)
+	}
+	if !decoded.ChatProviderReady {
+		t.Fatalf("expected ChatProviderReady=true after round-trip")
 	}
 	if decoded.Stamps != withStamps.Stamps {
 		t.Fatalf("DomainStamps round-trip mismatch: got %+v want %+v", decoded.Stamps, withStamps.Stamps)

@@ -244,9 +244,10 @@ func TestGoldenStateFrameAndSlices(t *testing.T) {
 		"callReason": frame.State.CallReason,
 	})
 	ops := mustMarshal(t, map[string]any{
-		"seq":          frame.Seq,
-		"crons":        frame.State.Crons,
-		"mediaSummary": map[string]any{"activeCount": 0, "activeIds": []string{}},
+		"seq":               frame.Seq,
+		"crons":             frame.State.Crons,
+		"mediaSummary":      map[string]any{"activeCount": 0, "activeIds": []string{}},
+		"chatProviderReady": false,
 	})
 	farm := mustMarshal(t, map[string]any{
 		"seq":     frame.Seq,

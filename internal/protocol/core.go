@@ -204,11 +204,12 @@ type DomainStamps struct {
 }
 
 type OpsSlice struct {
-	Seq          int64        `json:"seq"`
-	Crons        []CronView   `json:"crons"`
-	Media        *[]MediaJob  `json:"media,omitempty"`
-	MediaSummary MediaSummary `json:"mediaSummary"`
-	Stamps       DomainStamps `json:"stamps,omitzero"`
+	Seq               int64        `json:"seq"`
+	Crons             []CronView   `json:"crons"`
+	Media             *[]MediaJob  `json:"media,omitempty"`
+	MediaSummary      MediaSummary `json:"mediaSummary"`
+	ChatProviderReady bool         `json:"chatProviderReady"`
+	Stamps            DomainStamps `json:"stamps,omitzero"`
 }
 
 func (s OpsSlice) MarshalJSON() ([]byte, error) {

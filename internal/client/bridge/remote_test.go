@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
+	kitnet "vibevalley.dev/vibevalley/pkg/net"
 )
 
 func TestRemoteTransportClientTimeoutsConfigured(t *testing.T) {
@@ -157,5 +158,88 @@ func TestRemoteTransportCallChecksBizCodeOn2xx(t *testing.T) {
 	reply, err := rt.Call(context.Background(), protocol.OpAuthLogout.Op(), nil)
 	if err != nil || len(reply.Payload) != 0 {
 		t.Fatalf("expected void 2xx ok envelope to return empty payload, got reply=%+v err=%v", reply, err)
+	}
+}
+
+func TestRemoteTransportUnifiedPrimitives(t *testing.T) {
+	if !IsLoopbackURL("http://127.0.0.1:8790") || !IsLoopbackURL("http://LOCALHOST:8790") || !IsLoopbackURL("http://[::1]:8790") {
+		t.Fatalf("expected loopback URLs to be detected")
+	}
+	if IsLoopbackURL("https://example.com") || IsLoopbackURL("http://192.168.1.5:8790") {
+		t.Fatalf("expected non-loopback URLs to return false")
+	}
+
+	var gotCustomHeader string
+	var gotAuth string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotCustomHeader = r.Header.Get("X-Test-Client")
+		gotAuth = r.Header.Get("Authorization")
+		switch r.URL.Path {
+		case "/api/v1/health":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"bizCode":0,"message":"ok","data":{"ok":true,"version":"test"}}`))
+		case "/api/v1/upload":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"bizCode":0,"message":"ok","data":{"id":"up_1"}}`))
+		case "/redirect":
+			http.Redirect(w, r, "/api/v1/health", http.StatusTemporaryRedirect)
+		case "/events":
+			sw, err := kitnet.NewSSEWriter(w)
+			if err != nil {
+				return
+			}
+			_ = sw.Send(kitnet.SSEEvent{ID: "9", Event: "ping", Data: `{"seq":9}`})
+		case "/events-401":
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = w.Write([]byte(`{"bizCode":401,"message":"denied"}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	rt, err := NewRemoteTransport(srv.URL, "tok_shared", WithHeaderHook(func(req *http.Request) {
+		req.Header.Set("X-Test-Client", "cli-test")
+	}))
+	if err != nil {
+		t.Fatalf("NewRemoteTransport: %v", err)
+	}
+	defer rt.Close()
+
+	envRes, err := rt.GetEnvelope(context.Background(), "/api/v1/health")
+	if err != nil || !envRes.OK() || !strings.Contains(string(envRes.Data()), `"ok":true`) {
+		t.Fatalf("GetEnvelope failed: res=%+v err=%v", envRes, err)
+	}
+	if gotCustomHeader != "cli-test" || gotAuth != "Bearer tok_shared" {
+		t.Fatalf("missing headers: custom=%q auth=%q", gotCustomHeader, gotAuth)
+	}
+
+	putRes, err := rt.PutEnvelope(context.Background(), "/api/v1/upload", "text/plain", []byte("hello"))
+	if err != nil || !putRes.OK() || !strings.Contains(string(putRes.Data()), `"up_1"`) {
+		t.Fatalf("PutEnvelope failed: res=%+v err=%v", putRes, err)
+	}
+
+	noRedir := rt.WithoutRedirects()
+	rawResp, err := noRedir.DoRaw(context.Background(), http.MethodGet, "/redirect", "", "", nil, 0)
+	if err != nil || rawResp.StatusCode != http.StatusTemporaryRedirect {
+		t.Fatalf("WithoutRedirects expected 307, got status=%d err=%v", rawResp.StatusCode, err)
+	}
+
+	var gotSSE string
+	if err := rt.StreamSSE(context.Background(), "/events", "", func(ev kitnet.SSEEvent) (bool, error) {
+		gotSSE = ev.Data
+		return true, nil
+	}); err != nil {
+		t.Fatalf("StreamSSE: %v", err)
+	}
+	if gotSSE != `{"seq":9}` {
+		t.Fatalf("unexpected SSE data: %q", gotSSE)
+	}
+
+	sseErr := rt.StreamSSE(context.Background(), "/events-401", "", func(kitnet.SSEEvent) (bool, error) {
+		return false, nil
+	})
+	if httpErr, ok := errors.AsType[*HTTPStatusError](sseErr); !ok || httpErr.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("expected HTTPStatusError(401) from StreamSSE, got %v", sseErr)
 	}
 }

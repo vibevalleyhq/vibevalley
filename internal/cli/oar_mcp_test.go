@@ -22,7 +22,7 @@ func TestRuntimeMcpStdio(t *testing.T) {
 
 	// 2. End-to-end stdio JSON-RPC handshake + tools/list on `runtime mcp`.
 	inputLines := strings.Join([]string{
-		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"cli-test","version":"1.0"}}}`,
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2026-07-28","capabilities":{},"clientInfo":{"name":"cli-test","version":"1.0"}}}`,
 		`{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}`,
 	}, "\n") + "\n"
 

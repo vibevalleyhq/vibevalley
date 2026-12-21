@@ -75,18 +75,18 @@ func TestMcpService(t *testing.T) {
 	app := newTestDebugApp(t)
 	mcp := app.Ports().MCP.(*McpService)
 
-	// 1. initialize (default legacy 2025-06-18, explicit stateless 2026-07-28, and 2025-03-26 negotiation)
+	// 1. initialize standardizes strictly on stateless 2026-07-28.
 	r := mcp.HandleHTTP(ctx, nil, "", `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`)
-	if r.Status != http.StatusOK || r.ProtocolVersion != oarmcp.ProtocolLegacy || !strings.Contains(r.Body, `"vibevalley"`) {
+	if r.Status != http.StatusOK || r.ProtocolVersion != oarmcp.ProtocolStateless || !strings.Contains(r.Body, `"vibevalley"`) {
 		t.Fatalf("initialize reply unexpected: %+v", r)
 	}
 	rStateless := mcp.HandleHTTP(ctx, nil, "", `{"jsonrpc":"2.0","id":14,"method":"initialize","params":{"protocolVersion":"2026-07-28"}}`)
 	if rStateless.Status != http.StatusOK || rStateless.ProtocolVersion != oarmcp.ProtocolStateless {
 		t.Fatalf("stateless initialize negotiation unexpected: %+v", rStateless)
 	}
-	rLegacy := mcp.HandleHTTP(ctx, nil, "", `{"jsonrpc":"2.0","id":10,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}`)
-	if rLegacy.Status != http.StatusOK || rLegacy.ProtocolVersion != "2025-03-26" {
-		t.Fatalf("legacy initialize negotiation unexpected: %+v", rLegacy)
+	rOlder := mcp.HandleHTTP(ctx, nil, "", `{"jsonrpc":"2.0","id":10,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}`)
+	if rOlder.Status != http.StatusOK || rOlder.ProtocolVersion != oarmcp.ProtocolStateless {
+		t.Fatalf("older initialize negotiation unexpected: %+v", rOlder)
 	}
 
 	// 2. notification -> 202 Accepted

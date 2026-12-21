@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -29,10 +28,7 @@ func uploadAttachment(ctx context.Context, client *Client, path, contentType str
 	}
 
 	// Neither the private path nor the file bytes may be forwarded by a 307/308.
-	target := *client
-	transport := *client.http
-	transport.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	target.http = &transport
+	target := client.withoutRedirects()
 	name := filepath.Base(path)
 	contentType = strings.TrimSpace(contentType)
 
@@ -50,7 +46,7 @@ func uploadAttachment(ctx context.Context, client *Client, path, contentType str
 			if contentType != "" {
 				req.Mime = &contentType
 			}
-			return mutateRawPrint(ctx, &target, command, protocol.OpAttachmentImportPath.Op(), "", req)
+			return mutateRawPrint(ctx, target, command, protocol.OpAttachmentImportPath.Op(), "", req)
 		}
 	}
 
@@ -82,5 +78,5 @@ func uploadAttachment(ctx context.Context, client *Client, path, contentType str
 		return tooLarge()
 	}
 	req.Data = base64.StdEncoding.EncodeToString(data)
-	return mutateRawPrint(ctx, &target, command, protocol.OpAttachmentCreate.Op(), "", req)
+	return mutateRawPrint(ctx, target, command, protocol.OpAttachmentCreate.Op(), "", req)
 }

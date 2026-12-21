@@ -76,6 +76,29 @@ func TestWorkspaceStoreCRUD(t *testing.T) {
 		t.Fatalf("expected deleted setting, ok=%v err=%v", ok, err)
 	}
 
+	if err := s.RenameProject(ctx, p1.ID, "alpha-renamed"); err != nil {
+		t.Fatalf("rename p1: %v", err)
+	}
+	if err := s.RelocateProject(ctx, p1.ID, "/tmp/alpha-moved/"); err != nil {
+		t.Fatalf("relocate p1: %v", err)
+	}
+	if err := s.TouchProject(ctx, p1.ID); err != nil {
+		t.Fatalf("touch p1: %v", err)
+	}
+	gotP1, err := s.Project(ctx, p1.ID)
+	if err != nil || gotP1.Name != "alpha-renamed" || gotP1.Path != "/tmp/alpha-moved" {
+		t.Fatalf("unexpected updated p1: %+v err=%v", gotP1, err)
+	}
+	if err := s.RenameProject(ctx, 999999, "missing"); !errors.Is(err, clientstore.ErrNotFound) {
+		t.Fatalf("expected ErrNotFound on rename missing, got %v", err)
+	}
+	if err := s.RelocateProject(ctx, 999999, "/tmp/missing"); !errors.Is(err, clientstore.ErrNotFound) {
+		t.Fatalf("expected ErrNotFound on relocate missing, got %v", err)
+	}
+	if err := s.TouchProject(ctx, 999999); !errors.Is(err, clientstore.ErrNotFound) {
+		t.Fatalf("expected ErrNotFound on touch missing, got %v", err)
+	}
+
 	if err := s.RemoveProject(ctx, p1.ID); err != nil {
 		t.Fatalf("remove p1: %v", err)
 	}

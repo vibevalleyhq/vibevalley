@@ -249,33 +249,50 @@ func (s *WorkspaceStore) RemoveProject(ctx context.Context, id int64) error {
 	return err
 }
 
-func (s *WorkspaceStore) RenameProject(ctx context.Context, id int64, name string) error {
-	n, err := sqliteclientgen.New(s.pool.Writer()).RenameProject(ctx, sqliteclientgen.RenameProjectParams{
-		Name: name,
-		ID:   id,
-	})
+func (s *WorkspaceStore) writeTx(ctx context.Context, fn func(q *sqliteclientgen.Queries) error) error {
+	tx, err := s.pool.BeginWrite(ctx)
 	if err != nil {
 		return err
 	}
-	if n == 0 {
-		return ErrNotFound
+	defer func() { _ = tx.Rollback() }()
+	if err := fn(sqliteclientgen.New(tx)); err != nil {
+		return err
 	}
-	return nil
+	_, err = tx.Commit()
+	return err
+}
+
+func (s *WorkspaceStore) RenameProject(ctx context.Context, id int64, name string) error {
+	return s.writeTx(ctx, func(q *sqliteclientgen.Queries) error {
+		n, err := q.RenameProject(ctx, sqliteclientgen.RenameProjectParams{
+			Name: name,
+			ID:   id,
+		})
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			return ErrNotFound
+		}
+		return nil
+	})
 }
 
 func (s *WorkspaceStore) RelocateProject(ctx context.Context, id int64, path string) error {
 	norm := NormalizeProjectPath(path)
-	n, err := sqliteclientgen.New(s.pool.Writer()).RelocateProject(ctx, sqliteclientgen.RelocateProjectParams{
-		Path: norm,
-		ID:   id,
+	return s.writeTx(ctx, func(q *sqliteclientgen.Queries) error {
+		n, err := q.RelocateProject(ctx, sqliteclientgen.RelocateProjectParams{
+			Path: norm,
+			ID:   id,
+		})
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			return ErrNotFound
+		}
+		return nil
 	})
-	if err != nil {
-		return err
-	}
-	if n == 0 {
-		return ErrNotFound
-	}
-	return nil
 }
 
 func (s *WorkspaceStore) ReorderProjects(ctx context.Context, idsInOrder []int64) error {
@@ -316,17 +333,19 @@ func (s *WorkspaceStore) ReorderProjects(ctx context.Context, idsInOrder []int64
 }
 
 func (s *WorkspaceStore) TouchProject(ctx context.Context, id int64) error {
-	n, err := sqliteclientgen.New(s.pool.Writer()).TouchProject(ctx, sqliteclientgen.TouchProjectParams{
-		LastOpenedMs: s.clock.NowMS(),
-		ID:           id,
+	return s.writeTx(ctx, func(q *sqliteclientgen.Queries) error {
+		n, err := q.TouchProject(ctx, sqliteclientgen.TouchProjectParams{
+			LastOpenedMs: s.clock.NowMS(),
+			ID:           id,
+		})
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			return ErrNotFound
+		}
+		return nil
 	})
-	if err != nil {
-		return err
-	}
-	if n == 0 {
-		return ErrNotFound
-	}
-	return nil
 }
 
 func requireProjectTx(ctx context.Context, q *sqliteclientgen.Queries, id int64) error {
@@ -441,11 +460,13 @@ func (s *WorkspaceStore) Setting(ctx context.Context, key string) (json.RawMessa
 // SetSetting upserts key -> value; setting value to JSON `null` (or empty) deletes the key.
 func (s *WorkspaceStore) SetSetting(ctx context.Context, key string, value json.RawMessage) error {
 	trimmed := bytes.TrimSpace(value)
-	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
-		return sqliteclientgen.New(s.pool.Writer()).DeleteSetting(ctx, key)
-	}
-	return sqliteclientgen.New(s.pool.Writer()).UpsertSetting(ctx, sqliteclientgen.UpsertSettingParams{
-		Key:   key,
-		Value: string(trimmed),
+	return s.writeTx(ctx, func(q *sqliteclientgen.Queries) error {
+		if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+			return q.DeleteSetting(ctx, key)
+		}
+		return q.UpsertSetting(ctx, sqliteclientgen.UpsertSettingParams{
+			Key:   key,
+			Value: string(trimmed),
+		})
 	})
 }

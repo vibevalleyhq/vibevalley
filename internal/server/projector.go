@@ -217,12 +217,17 @@ func (p *Projector) publishOps(ctx context.Context) {
 		jobs = &j
 		summary = core.ProjectOpsMediaSummary(j)
 	}
+	var chatProviderReady bool
+	if p.svcs.provider != nil {
+		chatProviderReady = p.svcs.provider.Get().Chat.Ready
+	}
 	p.env.Feed.PublishOps(protocol.OpsSlice{
-		Seq:          opsSeq,
-		Crons:        views,
-		Media:        jobs,
-		MediaSummary: summary,
-		Stamps:       p.env.Feed.Stamps(),
+		Seq:               opsSeq,
+		Crons:             views,
+		Media:             jobs,
+		MediaSummary:      summary,
+		ChatProviderReady: chatProviderReady,
+		Stamps:            p.env.Feed.Stamps(),
 	})
 }
 

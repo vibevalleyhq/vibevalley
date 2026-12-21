@@ -288,14 +288,6 @@ func negotiateResponseProtocol(headers HttpHeaders, requests []RpcRequest) strin
 		if ver := strings.TrimSpace(req.Meta().ProtocolVersion); ver != "" && IsSupportedProtocol(ver) {
 			return ver
 		}
-		if ver := req.InitializeProtocolVersion(); ver != "" {
-			return ver
-		}
-	}
-	for i := range requests {
-		if strings.TrimSpace(requests[i].Method) == "initialize" {
-			return ProtocolLegacy
-		}
 	}
 	return ProtocolStateless
 }
@@ -358,7 +350,7 @@ type skillsListPayload struct {
 }
 
 // DispatchRequest dispatches a single decoded RpcRequest through handler using SEP-2575 stateless
-// semantics with full backward compatibility for legacy `initialize` / `notifications/initialized` / `ping`.
+// semantics (including `initialize`, `notifications/initialized`, and `ping`).
 //
 // Returns nil for JSON-RPC notifications (omitted or null `id`).
 func DispatchRequest(ctx context.Context, handler McpHandler, baseCtx *RequestContext, req RpcRequest) *RpcResponse {
@@ -411,16 +403,8 @@ func DispatchRequest(ctx context.Context, handler McpHandler, baseCtx *RequestCo
 		})
 
 	case "initialize":
-		var initParams InitializeParams
-		if len(req.Params) > 0 {
-			_ = json.Unmarshal(req.Params, &initParams)
-		}
-		negotiated := strings.TrimSpace(initParams.ProtocolVersion)
-		if negotiated == "" {
-			negotiated = ProtocolLegacy
-		}
 		resp = OkTypedResponse(id, InitializeResult{
-			ProtocolVersion: negotiated,
+			ProtocolVersion: ProtocolStateless,
 			Capabilities:    handler.Capabilities(),
 			ServerInfo:      handler.ServerInfo(),
 			Instructions:    strings.TrimSpace(handler.ResolveInstructions(ctx, &reqCtx)),

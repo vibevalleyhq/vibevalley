@@ -17,9 +17,6 @@ const (
 	// ProtocolStateless is the SEP-2575 stateless Streamable HTTP MCP protocol version.
 	ProtocolStateless = "2026-07-28"
 
-	// ProtocolLegacy is the legacy stateful MCP protocol version for existing clients.
-	ProtocolLegacy = "2025-06-18"
-
 	// MetaProtocolVersion is the SEP-2575 `_meta` key declaring the caller's protocol version.
 	MetaProtocolVersion = "io.modelcontextprotocol/protocolVersion"
 
@@ -39,13 +36,9 @@ const (
 	HeaderName = "Mcp-Name"
 )
 
-// SupportedProtocols lists all MCP protocol versions accepted by this package, newest first.
+// SupportedProtocols lists the MCP protocol versions accepted by this package.
 var SupportedProtocols = []string{
-	"2026-07-28",
-	"2025-11-25",
-	"2025-06-18",
-	"2025-03-26",
-	"2024-11-05",
+	ProtocolStateless,
 }
 
 // Standard JSON-RPC 2.0 and MCP protocol error codes.

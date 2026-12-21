@@ -454,3 +454,57 @@ func TestProjectorProductionProjectionContractsAndSSEOnce(t *testing.T) {
 		}
 	}
 }
+
+func TestProjectorOpsSliceProjectsChatProviderReady(t *testing.T) {
+	t.Setenv("DEEPSEEK_API_KEY", "")
+	t.Setenv("OPENAI_API_KEY", "")
+	t.Setenv("ANTHROPIC_API_KEY", "")
+	t.Setenv("OPENROUTER_API_KEY", "")
+	t.Setenv("MINIMAX_API_KEY", "")
+	t.Setenv("KIMI_API_KEY", "")
+	t.Setenv("QWEN_API_KEY", "")
+	t.Setenv("ZHIPU_API_KEY", "")
+	t.Setenv("SILICONFLOW_API_KEY", "")
+	t.Setenv("DOUBAO_API_KEY", "")
+	t.Setenv("GEMINI_API_KEY", "")
+	t.Setenv("GROK_API_KEY", "")
+
+	ctx := context.Background()
+	home := t.TempDir()
+	app, err := CreateAppWithOverrides(ctx, Config{
+		Home:     home,
+		WorkRoot: filepath.Join(home, "work"),
+		Version:  "0.9.0-test",
+		FakeMode: true,
+	}, TestOverrides{SkipHomeLock: true})
+	if err != nil {
+		t.Fatalf("CreateAppWithOverrides: %v", err)
+	}
+	defer func() { _ = app.Close(ctx) }()
+
+	app.router.d.projector.Flush(ctx, protocol.SliceMaskOps)
+	if ops := app.Feed().Ops().Load(); ops == nil || ops.Data.ChatProviderReady {
+		t.Fatalf("expected OpsSlice.ChatProviderReady=false without configured chat key, got %+v", ops)
+	}
+
+	cur := app.router.d.provider.Get()
+	if _, apiErr := app.router.d.provider.Update(protocol.ProviderUpdate{
+		Revision: cur.Revision,
+		Providers: []protocol.ProviderItemUpdate{
+			{
+				Id:      "deepseek-main",
+				Name:    "DeepSeek",
+				Kind:    protocol.ProviderKindDeepSeek,
+				Enabled: true,
+				Key:     protocol.SetString("sk-test-projector-ready-key"),
+			},
+		},
+	}); apiErr != nil {
+		t.Fatalf("provider.Update: %v", apiErr)
+	}
+
+	app.router.d.projector.Flush(ctx, protocol.SliceMaskOps)
+	if ops := app.Feed().Ops().Load(); ops == nil || !ops.Data.ChatProviderReady {
+		t.Fatalf("expected OpsSlice.ChatProviderReady=true after provider key configured, got %+v", ops)
+	}
+}
