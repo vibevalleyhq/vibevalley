@@ -375,6 +375,11 @@ func (a *Service) RunChannelTurnSync(
 		Resume:             resumeID,
 		AppendSystemPrompt: sysPromptPtr,
 	}
+	if userEv.Seq > 1 {
+		openReq.HandoffContext = func() string {
+			return a.buildSessionHandoffForTurn(context.Background(), sessionID, rtID, userEv.Seq)
+		}
+	}
 	if cfg != nil {
 		openReq.Model = cfg.Model
 		openReq.Effort = cfg.Effort

@@ -29,10 +29,10 @@ func pmModel(id string, ctx int64, caps ...protocol.ModelCapability) protocol.Pr
 
 const pmVerifyErr = "401 Unauthorized: invalid api key"
 
-func pmConnections() []protocol.ProviderConnection {
-	return []protocol.ProviderConnection{
+func pmProviders() []protocol.Provider {
+	return []protocol.Provider{
 		{
-			Id: "deepseek", Name: "DeepSeek", Adapter: protocol.ProviderConnectionAdapterDeepSeek, Enabled: true,
+			Id: "deepseek", Name: "DeepSeek", Kind: protocol.ProviderKindDeepSeek, Enabled: true,
 			Key:          pmKey(protocol.KeySourceSettings, "…a1b2"),
 			Verification: &protocol.ProviderVerification{Status: protocol.ProviderVerificationStatusVerified},
 			Models: []protocol.ProviderModel{
@@ -41,12 +41,12 @@ func pmConnections() []protocol.ProviderConnection {
 			},
 		},
 		{
-			Id: "openai", Name: "OpenAI", Adapter: protocol.ProviderConnectionAdapterOpenAi, Enabled: true,
+			Id: "openai", Name: "OpenAI", Kind: protocol.ProviderKindOpenAi, Enabled: true,
 			Key:          pmKey(protocol.KeySourceSettings, "…zz99"),
 			Verification: &protocol.ProviderVerification{Status: protocol.ProviderVerificationStatusFailed, Error: pmStr(pmVerifyErr)},
 		},
 		{
-			Id: "openai-2", Name: "OpenAI #2", Adapter: protocol.ProviderConnectionAdapterOpenAi, Enabled: true,
+			Id: "openai-2", Name: "OpenAI #2", Kind: protocol.ProviderKindOpenAi, Enabled: true,
 			Verification: &protocol.ProviderVerification{Status: protocol.ProviderVerificationStatusVerified},
 			Key:          pmKey(protocol.KeySourceSettings, "…q7q7"), BaseUrl: pmStr("https://proxy.example/v1"),
 			Models: []protocol.ProviderModel{
@@ -55,7 +55,7 @@ func pmConnections() []protocol.ProviderConnection {
 			},
 		},
 		{
-			Id: "minimax", Name: "MiniMax", Adapter: protocol.ProviderConnectionAdapterMiniMax, Enabled: true,
+			Id: "minimax", Name: "MiniMax", Kind: protocol.ProviderKindMiniMax, Enabled: true,
 			Key:          pmKey(protocol.KeySourceConfig, ""),
 			Verification: &protocol.ProviderVerification{Status: protocol.ProviderVerificationStatusVerified},
 			Models: []protocol.ProviderModel{
@@ -64,7 +64,7 @@ func pmConnections() []protocol.ProviderConnection {
 				pmModel("realtime-1", 0, protocol.ModelCapabilityRealtime),
 			},
 		},
-		{Id: "moss", Name: "MOSS", Adapter: protocol.ProviderConnectionAdapterMoss},
+		{Id: "moss", Name: "MOSS", Kind: protocol.ProviderKindMoss},
 	}
 }
 
@@ -130,18 +130,18 @@ func pmMissing(t *testing.T, tt *myui.Tester, labels ...string) {
 // --- ModelProvidersPanel ------------------------------------------------------
 
 func TestModelProvidersPanelRendersGroupsAndCards(t *testing.T) {
-	conns := pmConnections()
+	providers := pmProviders()
 	keys, urls, names := pmStringBank{}, pmStringBank{}, pmStringBank{}
 	enabled := pmBoolBank{}
-	for _, c := range conns {
-		keys[c.Id], urls[c.Id], names[c.Id] = myui.NewSignal(""), myui.NewSignal(""), myui.NewSignal(c.Name)
-		enabled[c.Id] = myui.NewSignal(c.Enabled)
+	for _, prov := range providers {
+		keys[prov.Id], urls[prov.Id], names[prov.Id] = myui.NewSignal(""), myui.NewSignal(""), myui.NewSignal(prov.Name)
+		enabled[prov.Id] = myui.NewSignal(prov.Enabled)
 	}
 	addOpen := myui.NewSignal(false)
 
 	tt := myui.NewTester(func() {
 		settings.ModelProvidersPanel(design.LightPalette, settings.ModelProvidersPanelProps{
-			Connections: conns, Readiness: pmReadiness(),
+			Providers: providers, Readiness: pmReadiness(),
 			KeyDrafts: keys.source(), BaseURLDrafts: urls.source(), NameDrafts: names.source(), EnabledDrafts: enabled.source(),
 			AddOpen: addOpen, RemovingKeys: map[string]bool{"openai-2": true}, VerifyingID: "deepseek",
 		})
@@ -159,10 +159,8 @@ func TestModelProvidersPanelRendersGroupsAndCards(t *testing.T) {
 	if !tt.HasText(pmVerifyErr) {
 		t.Fatalf("expected verify error %q, texts=%v", pmVerifyErr, tt.Texts())
 	}
-	// Only the first connection of an adapter carries the "+ Add Connection" button.
-	pmFind(t, tt, "provider-add-connection-openai", "provider-add-connection-deepseek")
-	// openai-2 is an extra connection and removable; lone canonical connections are not.
-	pmFind(t, tt, "provider-remove-openai", "provider-remove-openai-2")
+	// Non-builtin providers are removable; built-in deepseek/moss are protected.
+	pmFind(t, tt, "provider-remove-openai", "provider-remove-openai-2", "provider-remove-minimax")
 	pmMissing(t, tt, "provider-remove-deepseek", "provider-remove-moss", "provider-verify-error-deepseek", "provider-add-picker")
 	// Context windows and capabilities are summarised on model chips.
 	if !tt.HasText("1M") || !tt.HasText("128k") {
@@ -181,67 +179,62 @@ func TestModelProvidersPanelRendersGroupsAndCards(t *testing.T) {
 		t.Fatalf("idle card should be rendered below active ones: active=%v idle=%v", activeY, idleY)
 	}
 
-	// Add Provider opens the 14-adapter picker.
+	// Add Provider opens the 14-kind picker.
 	pmClick(t, tt, "provider-add")
 	if !addOpen.Peek() {
 		t.Fatalf("add picker should be open")
 	}
-	for _, a := range protocol.AllProviderConnectionAdapters {
-		pmFind(t, tt, "provider-add-"+string(a))
+	for _, k := range protocol.AllProviderKinds {
+		pmFind(t, tt, "provider-add-"+string(k))
 	}
 	pmClean(t, tt)
 }
 
 func TestModelProvidersPanelCallbacks(t *testing.T) {
-	conns := pmConnections()
+	providers := pmProviders()
 	keys, urls, names := pmStringBank{}, pmStringBank{}, pmStringBank{}
 	enabled := pmBoolBank{}
-	for _, c := range conns {
-		keys[c.Id], urls[c.Id], names[c.Id] = myui.NewSignal(""), myui.NewSignal(""), myui.NewSignal(c.Name)
-		enabled[c.Id] = myui.NewSignal(c.Enabled)
+	for _, prov := range providers {
+		keys[prov.Id], urls[prov.Id], names[prov.Id] = myui.NewSignal(""), myui.NewSignal(""), myui.NewSignal(prov.Name)
+		enabled[prov.Id] = myui.NewSignal(prov.Enabled)
 	}
 	addOpen := myui.NewSignal(false)
 
-	var added, addedConn protocol.ProviderConnectionAdapter
-	var removedConn, verified, keyID string
+	var added protocol.ProviderKind
+	var removedProv, verified, keyID string
 	var keyRemoving bool
 	var saved, undone, fixed int
 	var fixTab string
 
 	tt := myui.NewTester(func() {
 		settings.ModelProvidersPanel(design.LightPalette, settings.ModelProvidersPanelProps{
-			Zh: true, Connections: conns, Readiness: pmReadiness(),
+			Zh: true, Providers: providers, Readiness: pmReadiness(),
 			KeyDrafts: keys.source(), BaseURLDrafts: urls.source(), NameDrafts: names.source(), EnabledDrafts: enabled.source(),
 			AddOpen: addOpen, Dirty: true,
-			OnAddProvider:      func(a protocol.ProviderConnectionAdapter) { added = a },
-			OnAddConnection:    func(a protocol.ProviderConnectionAdapter) { addedConn = a },
-			OnRemoveConnection: func(id string) { removedConn = id },
-			OnRemoveKey:        func(id string, r bool) { keyID, keyRemoving = id, r },
-			OnVerify:           func(id string) { verified = id },
-			OnSave:             func() { saved++ },
-			OnUndo:             func() { undone++ },
-			OnFix:              func(tab string, _ protocol.Missing) { fixed++; fixTab = tab },
+			OnAddProvider:    func(k protocol.ProviderKind) { added = k },
+			OnRemoveProvider: func(id string) { removedProv = id },
+			OnRemoveKey:      func(id string, r bool) { keyID, keyRemoving = id, r },
+			OnVerify:         func(id string) { verified = id },
+			OnSave:           func() { saved++ },
+			OnUndo:           func() { undone++ },
+			OnFix:            func(tab string, _ protocol.Missing) { fixed++; fixTab = tab },
 		})
 	}, 900, 4200)
 	defer tt.Close()
 	tt.Frame()
 
 	pmClick(t, tt, "provider-add", "provider-add-anthropic")
-	if added != protocol.ProviderConnectionAdapterAnthropic {
+	if added != protocol.ProviderKindAnthropic {
 		t.Fatalf("OnAddProvider = %q", added)
 	}
 	if addOpen.Peek() {
-		t.Fatalf("picker should close after choosing an adapter")
+		t.Fatalf("picker should close after choosing a provider kind")
 	}
 	pmMissing(t, tt, "provider-add-picker")
 
-	pmClick(t, tt, "provider-add-connection-openai")
-	if addedConn != protocol.ProviderConnectionAdapterOpenAi {
-		t.Fatalf("OnAddConnection = %q", addedConn)
-	}
 	pmClick(t, tt, "provider-remove-openai-2")
-	if removedConn != "openai-2" {
-		t.Fatalf("OnRemoveConnection = %q", removedConn)
+	if removedProv != "openai-2" {
+		t.Fatalf("OnRemoveProvider = %q", removedProv)
 	}
 	pmClick(t, tt, "provider-verify-openai")
 	if verified != "openai" {
@@ -301,17 +294,17 @@ func pmPolicies() []protocol.ProviderScenePolicy {
 	on := true
 	pol[0].WebSearch = &on
 	pol[0].Fallbacks = []protocol.ProviderBinding{
-		{Connection: "openai-2", Model: "gpt-5"},
-		{Connection: "deepseek", Model: "deepseek-chat"},
-		{Connection: "deepseek", Model: "deepseek-reasoner"},
+		{Provider: "openai-2", Model: "gpt-5"},
+		{Provider: "deepseek", Model: "deepseek-chat"},
+		{Provider: "deepseek", Model: "deepseek-reasoner"},
 	}
 	return pol
 }
 
 func pmBindings() map[protocol.ProviderScene]protocol.ProviderBinding {
 	return settings.BindingsFromStatus(protocol.ProviderStatus{
-		Orchestrator: &protocol.ProviderBinding{Connection: "deepseek", Model: "deepseek-chat"},
-		Speech:       &protocol.ProviderBinding{Connection: "minimax", Model: "speech-02"},
+		Orchestrator: &protocol.ProviderBinding{Provider: "deepseek", Model: "deepseek-chat"},
+		Speech:       &protocol.ProviderBinding{Provider: "minimax", Model: "speech-02"},
 	})
 }
 
@@ -332,7 +325,7 @@ func TestModelsPolicyPanelCoversAllScenesAndBindings(t *testing.T) {
 
 	tt := myui.NewTester(func() {
 		settings.ModelsPolicyPanel(design.LightPalette, settings.ModelsPolicyPanelProps{
-			Connections: pmConnections(), Readiness: pmReadiness(), Bindings: pmBindings(), Policies: pmPolicies(),
+			Providers: pmProviders(), Readiness: pmReadiness(), Bindings: pmBindings(), Policies: pmPolicies(),
 			PickerOpen: open.source(), PickerQuery: query.source(), WebSearchOn: webSearch,
 			SearchEngine: protocol.WebSearchEngineAuto,
 		})
@@ -368,7 +361,7 @@ func TestModelsPolicyPanelBindPickerFiltersByCapability(t *testing.T) {
 
 	tt := myui.NewTester(func() {
 		settings.ModelsPolicyPanel(design.LightPalette, settings.ModelsPolicyPanelProps{
-			Zh: true, Connections: pmConnections(), Bindings: pmBindings(), Policies: pmPolicies(),
+			Zh: true, Providers: pmProviders(), Bindings: pmBindings(), Policies: pmPolicies(),
 			PickerOpen: open.source(), PickerQuery: query.source(),
 			OnBind:         func(s protocol.ProviderScene, b protocol.ProviderBinding) { boundScene, bound = s, b },
 			OnClearBinding: func(s protocol.ProviderScene) { cleared = s },
@@ -401,7 +394,7 @@ func TestModelsPolicyPanelBindPickerFiltersByCapability(t *testing.T) {
 	pmMissing(t, tt, "models-option-orchestrator-deepseek-deepseek-reasoner")
 
 	pmClick(t, tt, "models-option-orchestrator-openai-2-gpt-5")
-	if boundScene != protocol.ProviderSceneOrchestrator || bound != (protocol.ProviderBinding{Connection: "openai-2", Model: "gpt-5"}) {
+	if boundScene != protocol.ProviderSceneOrchestrator || bound != (protocol.ProviderBinding{Provider: "openai-2", Model: "gpt-5"}) {
 		t.Fatalf("OnBind = (%q, %+v)", boundScene, bound)
 	}
 	if open["orchestrator:bind"].Peek() {
@@ -429,7 +422,7 @@ func TestModelsPolicyPanelFallbackAddMoveRemove(t *testing.T) {
 
 	tt := myui.NewTester(func() {
 		settings.ModelsPolicyPanel(design.LightPalette, settings.ModelsPolicyPanelProps{
-			Connections: pmConnections(), Bindings: pmBindings(), Policies: pmPolicies(),
+			Providers: pmProviders(), Bindings: pmBindings(), Policies: pmPolicies(),
 			PickerOpen: open.source(), PickerQuery: query.source(),
 			OnFallbackAdd:    func(s protocol.ProviderScene, b protocol.ProviderBinding) { addedScene, added = s, b },
 			OnFallbackMove:   func(s protocol.ProviderScene, i, d int) { moves = append(moves, move{s, i, d}) },
@@ -442,7 +435,7 @@ func TestModelsPolicyPanelFallbackAddMoveRemove(t *testing.T) {
 	pmClick(t, tt, "models-fallback-add-transcription")
 	pmFind(t, tt, "models-picker-transcription:fallback", "models-fb-option-transcription-minimax-asr-1")
 	pmClick(t, tt, "models-fb-option-transcription-minimax-asr-1")
-	if addedScene != protocol.ProviderSceneTranscription || added != (protocol.ProviderBinding{Connection: "minimax", Model: "asr-1"}) {
+	if addedScene != protocol.ProviderSceneTranscription || added != (protocol.ProviderBinding{Provider: "minimax", Model: "asr-1"}) {
 		t.Fatalf("OnFallbackAdd = (%q, %+v)", addedScene, added)
 	}
 
@@ -471,7 +464,7 @@ func TestModelsPolicyPanelWebSearchEngineAndSave(t *testing.T) {
 	tt := myui.NewTester(func() {
 		myui.Dynamic(func() {
 			settings.ModelsPolicyPanel(design.LightPalette, settings.ModelsPolicyPanelProps{
-				Zh: true, Connections: pmConnections(), Bindings: pmBindings(), Policies: pmPolicies(),
+				Zh: true, Providers: pmProviders(), Bindings: pmBindings(), Policies: pmPolicies(),
 				PickerOpen: open.source(), PickerQuery: query.source(), WebSearchOn: webSearch,
 				SearchEngine:    engine.Get(),
 				SearchKeyStatus: pmKey(protocol.KeySourceSettings, "…tvly"),
@@ -531,7 +524,7 @@ func TestModelsPolicyPanelBaseURLShownForSavedValue(t *testing.T) {
 	searchURL := myui.NewSignal("https://search.example")
 	tt := myui.NewTester(func() {
 		settings.ModelsPolicyPanel(design.LightPalette, settings.ModelsPolicyPanelProps{
-			Connections: pmConnections(), Policies: pmPolicies(),
+			Providers: pmProviders(), Policies: pmPolicies(),
 			PickerOpen: open.source(), PickerQuery: query.source(),
 			SearchEngine: protocol.WebSearchEngineBrave, SearchKeyDraft: myui.NewSignal(""), SearchBaseURLDraft: searchURL, SearchBaseURLSet: true,
 			Notice: "Saved",
@@ -541,4 +534,94 @@ func TestModelsPolicyPanelBaseURLShownForSavedValue(t *testing.T) {
 	tt.Frame()
 	pmFind(t, tt, "models-search-baseurl", "models-search-key", "models-savebar", "models-notice")
 	pmClean(t, tt)
+}
+
+func TestProvidersCustomModelAddRemoveAndPrimaryChatFlow(t *testing.T) {
+	customProv := protocol.Provider{
+		Id: "custom", Name: "Relay Hub", Kind: protocol.ProviderKindCustomOpenAi, Enabled: true,
+		Key:          pmKey(protocol.KeySourceSettings, "…9999"),
+		Verification: &protocol.ProviderVerification{Status: protocol.ProviderVerificationStatusVerified},
+		Models:       nil,
+	}
+	providers := []protocol.Provider{customProv}
+
+	// 1. Single Custom OpenAI provider can be removed, shows empty-models hint, and supports adding a model ID.
+	keys, urls, names, addModels := pmStringBank{}, pmStringBank{}, pmStringBank{}, pmStringBank{}
+	enabled := pmBoolBank{}
+	keys["custom"], urls["custom"], names["custom"], addModels["custom"] = myui.NewSignal(""), myui.NewSignal(""), myui.NewSignal("Relay Hub"), myui.NewSignal("claude-opus-4-6")
+	enabled["custom"] = myui.NewSignal(true)
+	var addedProv, addedModel, removedProv string
+	ttProv := myui.NewTester(func() {
+		settings.ModelProvidersPanel(design.LightPalette, settings.ModelProvidersPanelProps{
+			Providers:         providers,
+			KeyDrafts:         keys.source(),
+			BaseURLDrafts:     urls.source(),
+			NameDrafts:        names.source(),
+			CustomModelDrafts: addModels.source(),
+			EnabledDrafts:     enabled.source(),
+			OnAddModel:        func(id, mid string) { addedProv, addedModel = id, mid },
+			OnRemoveProvider:  func(id string) { removedProv = id },
+		})
+	}, 900, 1200)
+	defer ttProv.Close()
+	ttProv.Frame()
+
+	pmFind(t, ttProv, "provider-remove-custom", "provider-models-empty-custom")
+	pmClick(t, ttProv, "provider-add-model-btn-custom")
+	if addedProv != "custom" || addedModel != "claude-opus-4-6" {
+		t.Fatalf("OnAddModel = (%q, %q), want (custom, claude-opus-4-6)", addedProv, addedModel)
+	}
+	pmClick(t, ttProv, "provider-remove-custom")
+	if removedProv != "custom" {
+		t.Fatalf("OnRemoveProvider = %q, want custom", removedProv)
+	}
+	pmClean(t, ttProv)
+
+	// 2. When a verified custom provider has 0 models, Primary Chat prompts jumping to that provider to add models.
+	open, query := pmPickerSources()
+	var jumpProv string
+	ttEmpty := myui.NewTester(func() {
+		settings.ModelsPolicyPanel(design.LightPalette, settings.ModelsPolicyPanelProps{
+			Providers:        providers,
+			PickerOpen:       open.source(),
+			PickerQuery:      query.source(),
+			OnVerifyProvider: func(id, _ string) { jumpProv = id },
+		})
+	}, 900, 1600)
+	defer ttEmpty.Close()
+	ttEmpty.Frame()
+
+	pmClick(t, ttEmpty, "models-pick-orchestrator")
+	pmClick(t, ttEmpty, "models-add-models-custom")
+	if jumpProv != "custom" {
+		t.Fatalf("jumpProv = %q, want custom", jumpProv)
+	}
+	pmClean(t, ttEmpty)
+
+	// 3. Once the model is added under the provider, Primary Chat picks it cleanly.
+	providersWithModel := []protocol.Provider{{
+		Id: "custom", Name: "Relay Hub", Kind: protocol.ProviderKindCustomOpenAi, Enabled: true,
+		Key:          pmKey(protocol.KeySourceSettings, "…9999"),
+		Verification: &protocol.ProviderVerification{Status: protocol.ProviderVerificationStatusVerified},
+		Models:       []protocol.ProviderModel{{Id: "claude-opus-4-6", Owner: "custom", Capabilities: []protocol.ModelCapability{protocol.ModelCapabilityChat}}},
+	}}
+	open2, query2 := pmPickerSources()
+	var bound protocol.ProviderBinding
+	ttModels := myui.NewTester(func() {
+		settings.ModelsPolicyPanel(design.LightPalette, settings.ModelsPolicyPanelProps{
+			Providers:   providersWithModel,
+			PickerOpen:  open2.source(),
+			PickerQuery: query2.source(),
+			OnBind:      func(_ protocol.ProviderScene, b protocol.ProviderBinding) { bound = b },
+		})
+	}, 900, 1600)
+	defer ttModels.Close()
+	ttModels.Frame()
+
+	pmClick(t, ttModels, "models-pick-orchestrator")
+	pmClick(t, ttModels, "models-option-orchestrator-custom-claude-opus-4-6")
+	if bound != (protocol.ProviderBinding{Provider: "custom", Model: "claude-opus-4-6"}) {
+		t.Fatalf("primary chat bind = %+v, want {custom claude-opus-4-6}", bound)
+	}
+	pmClean(t, ttModels)
 }

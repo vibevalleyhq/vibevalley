@@ -233,11 +233,12 @@ type SessionWorkspace struct {
 }
 
 type SessionSendInput struct {
-	Id           string                `json:"id"`
-	Text         string                `json:"text"`
-	Attachments  *[]string             `json:"attachments,omitempty"`
-	ContextFiles *[]SessionContextFile `json:"contextFiles,omitempty"`
-	SendKey      *string               `json:"sendKey,omitempty"`
+	InteractiveUI bool                  `json:"interactiveUI,omitempty"`
+	Id            string                `json:"id"`
+	Text          string                `json:"text"`
+	Attachments   *[]string             `json:"attachments,omitempty"`
+	ContextFiles  *[]SessionContextFile `json:"contextFiles,omitempty"`
+	SendKey       *string               `json:"sendKey,omitempty"`
 }
 
 type SessionRespondPermissionInput struct {
@@ -256,6 +257,8 @@ type SessionRespondInteractionInput struct {
 
 type SessionSetConfigInput struct {
 	Id             string                 `json:"id"`
+	Runtime        *string                `json:"runtime,omitempty"`
+	MachineId      *string                `json:"machineId,omitempty"`
 	Model          *string                `json:"model,omitempty"`
 	Effort         *string                `json:"effort,omitempty"`
 	PermissionMode *SessionPermissionMode `json:"permissionMode,omitempty"`

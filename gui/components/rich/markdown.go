@@ -6,7 +6,6 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/components/genui"
-	"vibevalley.dev/vibevalley/gui/components/widget"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/pkg/markdown"
@@ -271,32 +270,32 @@ type VvTaskPressEvent struct {
 	Checked bool
 }
 
-// VvMarkdownProps configures VvMarkdown / RenderMarkdown on mygo/ui.
+// VvMarkdownProps configures VvMarkdown / RenderMarkdown / VvStreamingMarkdown on mygo/ui.
 type VvMarkdownProps struct {
-	Source                                               string
-	Size                                                 VvMarkdownSize
-	BaseDir                                              string
-	Mentions, Streaming, PreserveLineBreaks              bool
-	AllowGenUI, AllowWidget, Selectable, DisableCodeFold bool
-	Width                                                float32
-	Highlight                                            widgets.LineHighlighter
-	Cache                                                *design.LayoutCache
-	StreamEngine                                         *StreamDocEngine
-	IssueDirectory                                       *IssueDirectory
+	Source                                      string
+	Size                                        VvMarkdownSize
+	BaseDir                                     string
+	Mentions, Streaming, PreserveLineBreaks     bool
+	AllowInteractiveUI, Selectable              bool
+	DisableCodeFold                             bool
+	StreamingSig                                *myui.Signal[bool]
+	Width                                       float32
+	Highlight                                   widgets.LineHighlighter
+	Cache                                       *design.LayoutCache
+	StreamEngine                                *StreamDocEngine
+	IssueDirectory                              *IssueDirectory
 
-	OnLinkPress         func(VvLinkPressEvent)
-	OnIssuePress        func(VvIssuePressEvent)
-	OnMentionPress      func(VvMentionPressEvent)
-	OnNotePress         func(VvNotePressEvent)
-	OnTaskPress         func(VvTaskPressEvent)
-	OnCodeCopy          func(code string)
-	OnImageCopy         func(raw []byte)
-	OnImageShare        func(raw []byte, alt string)
-	OnDiagramPress      func(source string)
-	OnGenUIAction       func(genui.ActionEvent)
-	OnWidgetStateChange func(widget.StateEvent)
-	OnWidgetAction      func(widget.ActionEvent)
-	OnAttachmentPress   func(VvMarkdownAttachmentImage)
+	OnLinkPress       func(VvLinkPressEvent)
+	OnIssuePress      func(VvIssuePressEvent)
+	OnMentionPress    func(VvMentionPressEvent)
+	OnNotePress       func(VvNotePressEvent)
+	OnTaskPress       func(VvTaskPressEvent)
+	OnCodeCopy        func(code string)
+	OnImageCopy       func(raw []byte)
+	OnImageShare      func(raw []byte, alt string)
+	OnDiagramPress    func(source string)
+	OnInsertSelection func([]genui.Selection)
+	OnAttachmentPress func(VvMarkdownAttachmentImage)
 }
 
 // VvMarkdown renders rich VibeValley Markdown onto native mygo/ui GPU widgets.
@@ -321,6 +320,12 @@ func RenderMarkdown(p design.Palette, props VvMarkdownProps) myui.Element {
 	seenIssues := make(map[uint32]bool)
 	taskCounter := 0
 
+	if props.StreamEngine == nil {
+		props.StreamEngine = NewStreamDocEngine(props.Mentions, props.AllowInteractiveUI)
+	}
+	props.StreamEngine.Configure(props.Mentions, props.AllowInteractiveUI)
+	props.StreamEngine.beginAnswer(props.Source)
+	slot := 0
 	segments := SplitAttachmentImages(props.Source)
 	root := myui.Column().Style(
 		style.Gap(props.Size.RootGapPt()),
@@ -331,7 +336,7 @@ func RenderMarkdown(p design.Palette, props VvMarkdownProps) myui.Element {
 	}
 	return root.Children(func() {
 		if len(segments) == 0 && strings.TrimSpace(props.Source) != "" {
-			renderMarkdownChunk(p, props.Source, props, dir, seenIssues, &taskCounter, width)
+			renderMarkdownChunk(p, props.Source, props, dir, seenIssues, &taskCounter, width, &slot)
 			return
 		}
 		for _, seg := range segments {
@@ -340,7 +345,7 @@ func RenderMarkdown(p design.Palette, props VvMarkdownProps) myui.Element {
 				renderAttachmentImageStrip(p, seg.Items, props.OnAttachmentPress)
 			case "markdown":
 				if strings.TrimSpace(seg.Text) != "" {
-					renderMarkdownChunk(p, seg.Text, props, dir, seenIssues, &taskCounter, width)
+					renderMarkdownChunk(p, seg.Text, props, dir, seenIssues, &taskCounter, width, &slot)
 				}
 			}
 		}
@@ -353,6 +358,8 @@ type mdRenderCtx struct {
 	inBlockquote bool
 	isFirstBlock bool
 	blockIdx     int
+	answerSlot   int
+	unclosed     bool
 	frozen       bool
 	streamEngine *StreamDocEngine
 }
@@ -365,32 +372,23 @@ func renderMarkdownChunk(
 	seenIssues map[uint32]bool,
 	taskCounter *int,
 	width float32,
+	slot *int,
 ) {
 	eng := props.StreamEngine
-	if eng == nil {
-		eng = NewStreamDocEngine(props.Mentions, props.AllowGenUI || props.AllowWidget)
-	} else {
-		eng.Configure(props.Mentions, props.AllowGenUI || props.AllowWidget)
-	}
 	upd := eng.Update(src, props.Streaming, props.Streaming)
 	for idx, sblk := range upd.Document.Blocks {
 		ctx := mdRenderCtx{
 			textColor:    p.Ink,
 			isFirstBlock: idx == 0,
 			blockIdx:     idx,
+			answerSlot:   *slot,
 			frozen:       sblk.Frozen,
 			streamEngine: eng,
 		}
+		// Count only interactive fences, across all attachment segments.
+		if isInteractiveFenceBlock(sblk, props.AllowInteractiveUI) {
+			*slot++
+		}
 		renderStreamDocBlock(p, sblk, upd.OpenFence, props, dir, seenIssues, taskCounter, width, ctx)
 	}
-}
-
-func renderLeafMarkdown(p design.Palette, source string, width float32) {
-	RenderMarkdown(p, VvMarkdownProps{
-		Source:      source,
-		Size:        MarkdownSizeSm,
-		AllowGenUI:  false,
-		AllowWidget: false,
-		Width:       width,
-	})
 }

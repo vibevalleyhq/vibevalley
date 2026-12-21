@@ -13,6 +13,7 @@ import (
 
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/components/chat"
+	"vibevalley.dev/vibevalley/gui/components/rich"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/host/workspace"
@@ -168,7 +169,8 @@ type SessionUIState struct {
 // Page owns all reactive UI state, persistence, PTY handles, and streaming tasks
 // for the desktop Projects + Chat workspace route.
 type Page struct {
-	mu sync.Mutex
+	answers *rich.StreamDocEngineCache
+	mu      sync.Mutex
 
 	// Cross-page callbacks wired by Workbench (never import sibling gui/pages/*).
 	OnSelectSession        func(sessionID string)
@@ -335,6 +337,7 @@ func (pg *Page) rightHubNeedsDiskLocked() bool {
 // New initializes a standalone Projects + Chat workspace Page with Papertrails defaults.
 func New() *Page {
 	pg := &Page{
+		answers:               rich.NewStreamDocEngineCache(256),
 		rev:                   myui.NewSignal(uint64(0)),
 		MountPathInput:        myui.NewSignal(""),
 		NewProjectNameInput:   myui.NewSignal(""),

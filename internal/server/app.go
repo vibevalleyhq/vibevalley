@@ -35,6 +35,7 @@ import (
 	svcuser "vibevalley.dev/vibevalley/internal/server/svc/user"
 	svcvoice "vibevalley.dev/vibevalley/internal/server/svc/voice"
 	"vibevalley.dev/vibevalley/internal/store"
+	"vibevalley.dev/vibevalley/pkg/agent/ai"
 	"vibevalley.dev/vibevalley/pkg/agent/extensions/vivianplugin"
 	"vibevalley.dev/vibevalley/pkg/browser"
 	"vibevalley.dev/vibevalley/pkg/computer"
@@ -276,6 +277,9 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 		StorageBackendID:   string(backend.Kind()),
 	})
 	providerSvc := svcsetting.NewProvider(settingSvc)
+	if !cfg.FakeMode {
+		providerSvc.WithLiveDiscovery(ai.BuildHTTPClient())
+	}
 	repoSvc := svcrepo.Open(ctx, svcrepo.Deps{
 		KV:          sqlSvc.KV,
 		Clock:       clock,
@@ -409,7 +413,7 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 		Home:                cfg.Home,
 		SyncSlices:          store.SyncSlices,
 		SceneAccount:        providerSvc.SceneAccount,
-		ConnectionAccount:   providerSvc.ConnectionAccount,
+		ProviderAccount:     providerSvc.ProviderAccount,
 		ResolveChannelAgent: coord.ResolveChannelAgent,
 		HTTPFetcher:         mediaHTTP,
 		DownloadFetcher:     mediaDownload,

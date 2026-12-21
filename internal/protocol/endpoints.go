@@ -446,7 +446,7 @@ var endpointDefs = [...]endpointDef{
 	EndpointProviderGet:                 epOut[ProviderStatus](Endpoint{Op: "provider.get", Module: "provider", Can: []Caller{CallerUser}, Result: "ProviderStatus"}),
 	EndpointProviderUpdate:              epOut[ProviderStatus](Endpoint{Op: "provider.update", Module: "provider", Can: []Caller{CallerUser}, Input: "ProviderUpdate", Result: "ProviderStatus"}),
 	EndpointProviderVerify:              epOut[ProviderStatus](Endpoint{Op: "provider.verify", Module: "provider", Can: []Caller{CallerUser}, Input: "ProviderVerifyRequest", Result: "ProviderStatus"}),
-	EndpointProviderVoiceList:           epOut[ProviderVoiceListing](Endpoint{Op: "provider.voice.list", Module: "provider", About: []string{"connection"}, Can: []Caller{CallerUser}, Input: "ProviderVoiceRequest", Result: "ProviderVoiceListing"}),
+	EndpointProviderVoiceList:           epOut[ProviderVoiceListing](Endpoint{Op: "provider.voice.list", Module: "provider", About: []string{"provider"}, Can: []Caller{CallerUser}, Input: "ProviderVoiceRequest", Result: "ProviderVoiceListing"}),
 	EndpointSettingGet:                  epOut[SettingsStatus](Endpoint{Op: "setting.get", Module: "setting", Can: []Caller{CallerUser, CallerRemote}, Result: "SettingsStatus"}),
 	EndpointSettingValidate:             epOut[Validation](Endpoint{Op: "setting.validate", Doc: " The first thing Save would refuse in these settings, without saving them.", Module: "setting", Can: []Caller{CallerUser, CallerRemote}, Input: "SettingsUpdate", Result: "Validation"}),
 	EndpointSettingUpdate:               epOut[SettingsStatus](Endpoint{Op: "setting.update", Module: "setting", Can: []Caller{CallerUser}, Input: "SettingsUpdate", Result: "SettingsStatus"}),

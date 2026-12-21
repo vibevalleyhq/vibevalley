@@ -9,6 +9,7 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/components/chat"
+	"vibevalley.dev/vibevalley/gui/components/genui"
 	"vibevalley.dev/vibevalley/gui/components/rich"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
@@ -73,19 +74,28 @@ func ChatFeed(p design.Palette, s *shell.Shell, pg *Page) {
 		return chatFeedModeEmpty
 	})
 
-	feedRows := myui.NewMemoFunc(func() []chatFeedRowItem {
+	feedSnapshot := myui.NewMemo(func() *chatFeedPayloadCache {
 		opts := readOpts()
 		entries := pg.cachedChatFeedEntries(opts)
 		optMsgs := optimisticMessagesSnapshot(pg, opts.SessionID)
 		if len(entries) == 0 && len(optMsgs) == 0 && !opts.Working {
 			return nil
 		}
-		rows, payload := buildChatFeedRows(s, opts, entries, optMsgs)
+		_, payload := buildChatFeedRows(s, opts, entries, optMsgs)
 		setChatFeedPayload(pg, payload)
-		return rows
+		return payload
+	})
+
+	feedRows := myui.NewMemoFunc(func() []chatFeedRowItem {
+		snap := feedSnapshot.Get()
+		if snap == nil {
+			return nil
+		}
+		return snap.rows
 	}, slices.Equal)
 
 	wideFeedSig := myui.NewSignal(true)
+	reserveSig := chatUXFor(pg).composerReserveSig
 
 	myui.Box().
 		Label("chat-feed").
@@ -103,7 +113,7 @@ func ChatFeed(p design.Palette, s *shell.Shell, pg *Page) {
 				case chatFeedModeLoading:
 					design.ScrollContainer(p, func() {
 						myui.Column().Style(style.Width(style.Percent(100)), style.Align(style.Center)).Children(func() {
-							myui.Column().Style(style.Padding(16, 20, 20, 20), style.Width(style.Percent(100)), style.MaxWidth(840)).Children(func() {
+							myui.Column().Style(style.Padding(16, 20, 20, 20), style.PaddingBottom(func() float32 { return max(120, reserveSig.Get()) }), style.Width(style.Percent(100)), style.MaxWidth(840)).Children(func() {
 								chat.LoadingSkeleton(p, s != nil && s.Locale == protocol.LocaleZh)
 							})
 						})
@@ -114,7 +124,7 @@ func ChatFeed(p design.Palette, s *shell.Shell, pg *Page) {
 						myui.Dynamic(func() {
 							opts := readOpts()
 							myui.Column().Style(style.Width(style.Percent(100)), style.Align(style.Center)).Children(func() {
-								myui.Column().Style(style.Padding(16, 20, 20, 20), style.Width(style.Percent(100)), style.MaxWidth(840)).Children(func() {
+								myui.Column().Style(style.Padding(16, 20, 20, 20), style.PaddingBottom(func() float32 { return max(120, reserveSig.Get()) }), style.Width(style.Percent(100)), style.MaxWidth(840)).Children(func() {
 									renderChatFeedEmptyState(p, s, pg, opts.Repo, opts.ActiveRuntime)
 								})
 							})
@@ -123,7 +133,7 @@ func ChatFeed(p design.Palette, s *shell.Shell, pg *Page) {
 
 				default:
 					list := myui.List(feedRows, func(it chatFeedRowItem) string { return it.Key }, func(it chatFeedRowItem, _ myui.ListRow) {
-						renderChatFeedRow(p, s, pg, it)
+						renderChatFeedRow(p, s, pg, it, feedSnapshot)
 					}).
 						Label("chat-feed-list").
 						EstimatedRowHeight(96).
@@ -142,7 +152,8 @@ func ChatFeed(p design.Palette, s *shell.Shell, pg *Page) {
 							style.Height(style.Percent(100)),
 							style.Grow(1),
 							style.MinHeight(0),
-							style.Padding(16, 0, 20, 0),
+							style.PaddingTop(16),
+							style.PaddingBottom(func() float32 { return max(120, reserveSig.Get()) }),
 							style.Gap(0),
 						)
 					feedScroll := myui.NewScrollState()
@@ -156,7 +167,9 @@ func ChatFeed(p design.Palette, s *shell.Shell, pg *Page) {
 						applyChatListSessionTransition(pg, list, rows)
 					})
 
-					chat.JumpToLatestPill(p, func() bool {
+					chat.JumpToLatestButtonAt(p, "chat-jump-latest", func() float32 {
+						return max(124, reserveSig.Get()+6)
+					}, func() bool {
 						if !list.Valid() || list.AtEnd() {
 							return false
 						}
@@ -268,9 +281,11 @@ func renderChatFeedStep(
 	opts ChatFeedOptions,
 	ev protocol.SessionEvent,
 	lastUserEv *protocol.SessionEvent,
+	rowKey string,
 	turnDurationMs int64,
 	trailing bool,
 	spine chat.TreeSpineProps,
+	feedSnap *myui.Memo[*chatFeedPayloadCache],
 ) {
 	zh := s != nil && s.Locale == protocol.LocaleZh
 	switch ev.Type {
@@ -290,7 +305,7 @@ func renderChatFeedStep(
 		}
 
 	case protocol.SessionEventTypeAssistantMessage:
-		renderChatAssistantMessage(p, s, pg, opts, ev, lastUserEv, turnDurationMs, trailing && opts.Working)
+		renderChatAssistantMessage(p, s, pg, opts, ev, lastUserEv, rowKey, turnDurationMs, trailing && opts.Working, feedSnap)
 
 	case protocol.SessionEventTypeAssistantThinking:
 		renderThinkingBlock(p, s, pg, opts, ev, opts.StepDurations[ev.Seq], trailing, spine)
@@ -457,8 +472,10 @@ func renderChatAssistantMessage(
 	opts ChatFeedOptions,
 	ev protocol.SessionEvent,
 	lastUserEv *protocol.SessionEvent,
+	rowKey string,
 	turnDurationMs int64,
 	streaming bool,
+	feedSnap *myui.Memo[*chatFeedPayloadCache],
 ) {
 	repo := opts.Repo
 	copyKey := fmt.Sprintf("msg-copy:%d", ev.Seq)
@@ -480,33 +497,77 @@ func renderChatAssistantMessage(
 		}
 	}
 
+	run := ""
+	if ev.Run != nil {
+		run = *ev.Run
+	}
+	key := fmt.Sprintf("chat:%s:%s:%d", opts.SessionID, run, ev.Seq)
+
+	liveText := func() string {
+		if feedSnap != nil {
+			if snap := feedSnap.Get(); snap != nil {
+				if entry, ok := snap.entryByKey[rowKey]; ok && entry.Step != nil {
+					return entry.Step.Text
+				}
+			}
+		}
+		return ev.Text
+	}
+	liveStreaming := func() bool {
+		if feedSnap != nil {
+			if snap := feedSnap.Get(); snap != nil {
+				return snap.assistantStreamingByKey[rowKey]
+			}
+		}
+		return streaming
+	}
+	liveDuration := func() int64 {
+		if feedSnap != nil {
+			if snap := feedSnap.Get(); snap != nil {
+				return snap.assistantDurationByKey[rowKey]
+			}
+		}
+		return turnDurationMs
+	}
+	latestEvent := func() protocol.SessionEvent {
+		if feedSnap != nil {
+			if snap := feedSnap.Peek(); snap != nil {
+				if entry, ok := snap.entryByKey[rowKey]; ok && entry.Step != nil {
+					return *entry.Step
+				}
+			}
+		}
+		return ev
+	}
+
 	msgEl := chat.StreamingReply(p, chat.StreamingReplyProps{
-		Seq:            ev.Seq,
-		TimeMs:         ev.Time,
-		Text:           ev.Text,
-		TurnDurationMs: turnDurationMs,
-		Streaming:      streaming,
-		Copied:         opts.CopiedKeys[copyKey],
-		HasWorkspace:   repo != nil,
-		CanRetry:       lastUserEv != nil,
-		Zh:             zh,
-		ShareLabel:     shareMenuLabel(s),
-		RenderMarkdown: func(source string, isStreaming bool) {
-			rich.VvMarkdown(p, rich.VvMarkdownProps{
-				Source:          source,
-				Size:            rich.MarkdownSizeBase,
-				BaseDir:         baseDir,
-				Mentions:        true,
-				Streaming:       isStreaming,
-				AllowGenUI:      true,
-				AllowWidget:     true,
-				Selectable:      true,
-				DisableCodeFold: true,
-				Width:           chatFeedMarkdownWidth(pg),
-				StreamEngine:    rich.CachedStreamEngine(fmt.Sprintf("chat:%s:%d", opts.SessionID, ev.Seq), true, true),
-				Highlight:       widgets.ShikiHighlight,
-				OnCodeCopy:      func(code string) { platform.ClipboardWrite(code) },
-				OnImageCopy:     func(raw []byte) { _ = platform.ClipboardWriteImage(raw) },
+		Seq:              ev.Seq,
+		TimeMs:           ev.Time,
+		Text:             ev.Text,
+		TurnDurationMs:   turnDurationMs,
+		Streaming:        streaming,
+		TextFunc:         liveText,
+		StreamingFunc:    liveStreaming,
+		TurnDurationFunc: liveDuration,
+		Copied:           opts.CopiedKeys[copyKey],
+		HasWorkspace:     repo != nil,
+		CanRetry:         lastUserEv != nil,
+		Zh:               zh,
+		ShareLabel:       shareMenuLabel(s),
+		RenderMarkdown: func(_ string, _ bool) {
+			rich.VvStreamingMarkdownFunc(p, liveText, liveStreaming, rich.VvMarkdownProps{
+				Size:               rich.MarkdownSizeBase,
+				BaseDir:            baseDir,
+				Mentions:           true,
+				AllowInteractiveUI: true,
+				Selectable:         true,
+				DisableCodeFold:    true,
+				Width:              chatFeedMarkdownWidth(pg),
+				StreamEngine:       pg.answers.Get(key, true, true),
+				OnInsertSelection:  func(fields []genui.Selection) { pg.insertAnswerSelection(s, opts.SessionID, fields) },
+				Highlight:          widgets.ShikiHighlight,
+				OnCodeCopy:         func(code string) { platform.ClipboardWrite(code) },
+				OnImageCopy:        func(raw []byte) { _ = platform.ClipboardWriteImage(raw) },
 				OnImageShare: func(raw []byte, alt string) {
 					pg.openMarkdownImageShare(s, raw, alt, repoNameOf(repo), RuntimeDisplayName(nil, opts.ActiveRuntime))
 				},
@@ -526,11 +587,11 @@ func renderChatAssistantMessage(
 			})
 		},
 		OnCopy: func() {
-			platform.ClipboardWrite(ev.Text)
+			platform.ClipboardWrite(latestEvent().Text)
 			pg.flashCopied(s, copyKey)
 		},
-		OnForward: func() { pg.forwardAssistantMessageRPC(s, ev.Text) },
-		OnShare:   func() { pg.openShareCard(s, buildChatMessageShareRequest(opts, ev, "", nil, "")) },
+		OnForward: func() { pg.forwardAssistantMessageRPC(s, latestEvent().Text) },
+		OnShare:   func() { pg.openShareCard(s, buildChatMessageShareRequest(opts, latestEvent(), "", nil, "")) },
 		OnRetry:   onRetry,
 		OnRunShellCode: func(code string) {
 			if repo == nil {

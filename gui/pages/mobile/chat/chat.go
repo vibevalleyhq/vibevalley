@@ -165,7 +165,7 @@ func (d *composer) render(s *shell.Shell, dest destination, p design.Palette, re
 							sender = msg.From
 						}
 						design.Text(sender, design.RoleHeading, p, style.TextColor(p.Muted))
-						rich.RenderMarkdown(p, rich.VvMarkdownProps{Source: msg.Text, Width: width, Cache: s.Store.Env.LayoutCache, Highlight: widgets.ShikiHighlight})
+						rich.RenderMarkdown(p, rich.VvMarkdownProps{Source: msg.Text, Width: width, AllowInteractiveUI: true, Cache: s.Store.Env.LayoutCache, Highlight: widgets.ShikiHighlight})
 						for _, file := range msg.Attachments {
 							design.Text(file.Name, design.RoleMuted, p)
 						}

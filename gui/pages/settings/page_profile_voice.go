@@ -438,27 +438,27 @@ func (pg *Page) ensureVoiceCatalogLoaded(s *shell.Shell) {
 		pg.extraMu.Unlock()
 		return
 	}
-	connID := ""
+	providerID := ""
 	rev := pg.extra.providerRevision
-	if b, ok := pg.extra.providerBindings[protocol.ProviderSceneSpeech]; ok && b.Connection != "" {
-		connID = b.Connection
+	if b, ok := pg.extra.providerBindings[protocol.ProviderSceneSpeech]; ok && b.Provider != "" {
+		providerID = b.Provider
 	} else {
-		for _, c := range pg.extra.providerConns {
-			if c.Adapter == protocol.ProviderConnectionAdapterMoss {
-				connID = c.Id
+		for _, item := range pg.extra.providers {
+			if item.Kind == protocol.ProviderKindMoss {
+				providerID = item.Id
 				break
 			}
 		}
 	}
-	if connID == "" {
-		connID = "moss"
+	if providerID == "" {
+		providerID = "moss"
 	}
 	pg.extra.voiceCatalogLoading = true
 	pg.extraMu.Unlock()
 
 	shell.CallRPCAsync(s, "provider-voice-list", 5*time.Second, protocol.EndpointProviderVoiceList, protocol.ProviderVoiceRequest{
-		Connection: connID,
-		Revision:   rev,
+		Provider: providerID,
+		Revision: rev,
 	}, func(listing protocol.ProviderVoiceListing, err error) {
 		pg.extraMu.Lock()
 		pg.extra.voiceCatalogLoading = false

@@ -799,8 +799,8 @@ func TestProviderUpdateDeepSeekKeyRefreshesVivianRuntimeAvailability(t *testing.
 	dsKey := "sk-deepseek-from-provider-ui-7890"
 	_ = invokeRPC[protocol.ProviderStatus](t, ctx, app.InProc(), protocol.EndpointProviderUpdate.Op(), protocol.ProviderUpdate{
 		Revision: ps.Revision,
-		Connections: []protocol.ProviderConnectionUpdate{
-			{Id: "deepseek", Name: "DeepSeek", Adapter: protocol.ProviderConnectionAdapterDeepSeek, Enabled: true, Key: protocol.OptionalNullableString{Set: true, Value: &dsKey}},
+		Providers: []protocol.ProviderItemUpdate{
+			{Id: "deepseek", Name: "DeepSeek", Kind: protocol.ProviderKindDeepSeek, Enabled: true, Key: protocol.OptionalNullableString{Set: true, Value: &dsKey}},
 		},
 	})
 	if st := findVivian().Installation.Status; st != protocol.InstallationStatusAvailable {

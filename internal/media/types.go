@@ -248,7 +248,7 @@ type MediaHost interface {
 	MarkDirty(mask protocol.SliceMask)
 
 	SceneAccount(scene protocol.ProviderScene) (*protocol.SceneAccount, bool)
-	ConnectionAccount(connection, model string) (*protocol.SceneAccount, bool)
+	ProviderAccount(providerID, model string) (*protocol.SceneAccount, bool)
 
 	GetInput(ctx context.Context, id string) (protocol.MediaInput, error)
 	OpenInput(ctx context.Context, id string) (io.ReadSeekCloser, error)

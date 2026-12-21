@@ -81,6 +81,7 @@ func renderMachinePopoverContent(p design.Palette, snap ComposerSnapshot, onSele
 		for _, m := range snap.Machines {
 			opt := m
 			selected := opt.ID == snap.ActiveMachineID || (snap.ActiveMachineID == "" && opt.Local)
+			locked := snap.Working && !selected
 			rowBg := style.Transparent
 			if selected {
 				rowBg = p.Selected
@@ -102,7 +103,11 @@ func renderMachinePopoverContent(p design.Palette, snap ComposerSnapshot, onSele
 				}
 				meta += design.PickLocale(snap.Zh, "离线", "offline")
 			}
-			myui.ButtonBase().
+			cursor := style.CursorPointer
+			if locked {
+				cursor = style.CursorDefault
+			}
+			row := myui.ButtonBase().
 				Label("chat-machine-option-"+opt.ID).
 				Style(
 					style.Direction(style.Horizontal),
@@ -113,15 +118,18 @@ func renderMachinePopoverContent(p design.Palette, snap ComposerSnapshot, onSele
 					style.Justify(style.SpaceBetween),
 					style.Radius(6),
 					style.Background(rowBg),
-					style.Cursor(style.CursorPointer),
-					style.Hover(style.Background(p.Hover)),
-				).
-				OnClick(func() {
+					style.Cursor(cursor),
+				)
+			if locked {
+				row = row.Tooltip(design.PickLocale(snap.Zh, "当前轮次运行中，停止后可切换机器", "Stop the active turn before switching machines"))
+			} else {
+				row = row.Style(style.Hover(style.Background(p.Hover))).OnClick(func() {
 					if onSelect != nil {
 						onSelect(opt.ID)
 					}
-				}).
-				Children(func() {
+				})
+			}
+			row.Children(func() {
 					myui.Row().Style(style.Grow(1), style.MinWidth(0), style.Align(style.Center), style.Gap(7)).Children(func() {
 						myui.Box().Style(style.Width(6), style.Height(6), style.Radius(3), style.Background(dot), style.NoShrink(true))
 						myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(1)).Children(func() {

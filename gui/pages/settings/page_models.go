@@ -21,11 +21,12 @@ func (pg *Page) applyProviderStatusLocked(ps *protocol.ProviderStatus, force boo
 	var writes []func()
 
 	if force || !ex.providerDirtySig.Peek() {
-		ex.providerConns = append([]protocol.ProviderConnection(nil), ps.Connections...)
+		ex.providers = append([]protocol.Provider(nil), ps.Providers...)
 		ex.providerRemovingKeys = make(map[string]bool)
-		for _, c := range ex.providerConns {
-			writes = append(writes, pg.ensureConnDraftSignalsLocked(c)...)
-			ks := ex.strFields["prov:key:"+c.Id]
+		ex.providerModelsEdited = make(map[string]bool)
+		for _, item := range ex.providers {
+			writes = append(writes, pg.ensureProviderDraftSignalsLocked(item)...)
+			ks := ex.strFields["prov:key:"+item.Id]
 			writes = append(writes, func() { ks.Set("") })
 		}
 		writes = append(writes, func() { ex.providerDirtySig.Set(false) })
@@ -60,19 +61,7 @@ func (pg *Page) applyProviderStatusLocked(ps *protocol.ProviderStatus, force boo
 	}
 
 	pg.uxMu.Lock()
-	pg.ux.providerChatReady = len(pmModelsFor(ps.Connections, protocol.ProviderSceneOrchestrator)) > 0
-	clear(pg.ux.providerSources)
-	for _, conn := range ps.Connections {
-		if conn.Key.Source == nil {
-			continue
-		}
-		switch *conn.Key.Source {
-		case protocol.KeySourceSettings:
-			pg.ux.providerSources[conn.Id] = "settings"
-		case protocol.KeySourceConfig:
-			pg.ux.providerSources[conn.Id] = "env"
-		}
-	}
+	pg.ux.providerChatReady = len(pmModelsFor(ps.Providers, protocol.ProviderSceneOrchestrator)) > 0
 	pg.uxMu.Unlock()
 	return writes
 }
@@ -97,30 +86,30 @@ func (pg *Page) buildProviderUpdateLocked() protocol.ProviderUpdate {
 	if rev <= 0 {
 		rev = 1
 	}
-	conns := make([]protocol.ProviderConnectionUpdate, 0, len(ex.providerConns))
-	for _, c := range ex.providerConns {
-		name := c.Name
-		if sig := ex.strFields["prov:name:"+c.Id]; sig != nil {
+	items := make([]protocol.ProviderItemUpdate, 0, len(ex.providers))
+	for _, item := range ex.providers {
+		name := item.Name
+		if sig := ex.strFields["prov:name:"+item.Id]; sig != nil {
 			if v := strings.TrimSpace(sig.Peek()); v != "" {
 				name = v
 			}
 		}
-		enabled := c.Enabled
-		if sig := ex.boolFlags["prov:en:"+c.Id]; sig != nil {
+		enabled := item.Enabled
+		if sig := ex.boolFlags["prov:en:"+item.Id]; sig != nil {
 			enabled = sig.Peek()
 		}
 		keyUpd := protocol.KeepString()
-		if sig := ex.strFields["prov:key:"+c.Id]; sig != nil && strings.TrimSpace(sig.Peek()) != "" {
+		if sig := ex.strFields["prov:key:"+item.Id]; sig != nil && strings.TrimSpace(sig.Peek()) != "" {
 			keyUpd = protocol.SetString(strings.TrimSpace(sig.Peek()))
-		} else if ex.providerRemovingKeys[c.Id] {
+		} else if ex.providerRemovingKeys[item.Id] {
 			keyUpd = protocol.ClearString()
 		}
 		urlUpd := protocol.KeepString()
-		if sig := ex.strFields["prov:url:"+c.Id]; sig != nil {
+		if sig := ex.strFields["prov:url:"+item.Id]; sig != nil {
 			u := strings.TrimSpace(sig.Peek())
 			savedURL := ""
-			if c.BaseUrl != nil {
-				savedURL = strings.TrimSpace(*c.BaseUrl)
+			if item.BaseUrl != nil {
+				savedURL = strings.TrimSpace(*item.BaseUrl)
 			}
 			if u != savedURL {
 				if u == "" {
@@ -130,18 +119,24 @@ func (pg *Page) buildProviderUpdateLocked() protocol.ProviderUpdate {
 				}
 			}
 		}
-		conns = append(conns, protocol.ProviderConnectionUpdate{
-			Id:      c.Id,
+		var modelsUpd *[]protocol.ProviderModel
+		if ex.providerModelsEdited[item.Id] {
+			cp := append([]protocol.ProviderModel(nil), item.Models...)
+			modelsUpd = &cp
+		}
+		items = append(items, protocol.ProviderItemUpdate{
+			Id:      item.Id,
 			Name:    name,
-			Adapter: c.Adapter,
+			Kind:    item.Kind,
 			Enabled: enabled,
 			Key:     keyUpd,
 			BaseUrl: urlUpd,
+			Models:  modelsUpd,
 		})
 	}
 
 	bindingPtr := func(sc protocol.ProviderScene) *protocol.ProviderBinding {
-		if b, ok := ex.providerBindings[sc]; ok && b.Connection != "" && b.Model != "" {
+		if b, ok := ex.providerBindings[sc]; ok && b.Provider != "" && b.Model != "" {
 			cp := b
 			return &cp
 		}
@@ -184,7 +179,7 @@ func (pg *Page) buildProviderUpdateLocked() protocol.ProviderUpdate {
 
 	return protocol.ProviderUpdate{
 		Revision:      rev,
-		Connections:   conns,
+		Providers:     items,
 		Orchestrator:  bindingPtr(protocol.ProviderSceneOrchestrator),
 		Polish:        bindingPtr(protocol.ProviderScenePolish),
 		Speech:        bindingPtr(protocol.ProviderSceneSpeech),
@@ -290,7 +285,7 @@ func (pg *Page) saveModels(s *shell.Shell, onSaved func()) {
 		if err != nil {
 			ex.modelsErr = err.Error()
 		} else {
-			if ps.Revision != 0 || len(ps.Connections) > 0 {
+			if ps.Revision != 0 || len(ps.Providers) > 0 {
 				writes = pg.applyProviderStatusLocked(&ps, true)
 			} else {
 				ex.providerSearchKeyRemoving = false
@@ -305,6 +300,9 @@ func (pg *Page) saveModels(s *shell.Shell, onSaved func()) {
 		}
 		pg.extraMu.Unlock()
 		flushWrites(writes)
+		if err == nil {
+			pg.refreshAfterProviderMutation(s)
+		}
 		s.Bump()
 		if err == nil && onSaved != nil {
 			onSaved()
@@ -333,7 +331,7 @@ func (pg *Page) switchModel(s *shell.Shell, scene protocol.ProviderScene, b prot
 		pg.extraMu.Unlock()
 		return
 	}
-	if b.Connection == "" {
+	if b.Provider == "" {
 		delete(ex.providerBindings, scene)
 	} else {
 		ex.providerBindings[scene] = b
@@ -362,7 +360,7 @@ func (pg *Page) renderModelsPanel(s *shell.Shell, p design.Palette) {
 
 	pg.extraMu.Lock()
 	ex := pg.extra
-	conns := append([]protocol.ProviderConnection(nil), ex.providerConns...)
+	providers := append([]protocol.Provider(nil), ex.providers...)
 	var readiness map[protocol.Feature]protocol.Readiness
 	if ex.settingsStatus != nil {
 		readiness = ex.settingsStatus.Readiness
@@ -382,7 +380,7 @@ func (pg *Page) renderModelsPanel(s *shell.Shell, p design.Palette) {
 
 	props := ModelsPolicyPanelProps{
 		Zh:                 zh,
-		Connections:        conns,
+		Providers:          providers,
 		Readiness:          readiness,
 		Bindings:           bindings,
 		Policies:           policies,

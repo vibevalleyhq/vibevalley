@@ -439,10 +439,10 @@ func (pg *Page) renderSettingsPageBody(s *shell.Shell, p design.Palette) {
 
 func (pg *Page) readyProviderCountBadge() string {
 	pg.extraMu.Lock()
-	conns := pg.extra.providerConns
+	items := pg.extra.providers
 	n := 0
-	for _, c := range conns {
-		if pmConnActive(c) {
+	for _, item := range items {
+		if pmProviderActive(item) {
 			n++
 		}
 	}

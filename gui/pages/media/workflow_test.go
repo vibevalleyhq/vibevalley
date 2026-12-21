@@ -47,7 +47,7 @@ func (m *mediaFixture) Call(_ context.Context, op string, data json.RawMessage) 
 	case protocol.EndpointMediaInputAdopt.Op():
 		out = protocol.MediaInput{Id: "verified-input", Kind: m.inputKind, Mime: m.inputMime, Phase: protocol.MediaInputPhaseReady}
 	case protocol.EndpointProviderGet.Op():
-		out = protocol.ProviderStatus{Chat: protocol.ReadinessReady(), Revision: 9, Transcription: &protocol.ProviderBinding{Connection: "selected", Model: "test"}}
+		out = protocol.ProviderStatus{Chat: protocol.ReadinessReady(), Revision: 9, Transcription: &protocol.ProviderBinding{Provider: "selected", Model: "test"}}
 	case protocol.EndpointMediaJobDownload.Op():
 		if m.failDownload {
 			return bridge.CallReply{}, errors.New("HTTP 503")

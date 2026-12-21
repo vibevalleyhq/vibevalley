@@ -80,6 +80,14 @@ func (c *domainCoordinator) UpdateProvider(_ context.Context, req protocol.Provi
 	return res, apiErr
 }
 
+func (c *domainCoordinator) VerifyProvider(ctx context.Context, req protocol.ProviderVerifyRequest) (protocol.ProviderStatus, *protocol.ApiError) {
+	res, apiErr := c.svcs.provider.Verify(ctx, req)
+	if apiErr == nil && c.svcs.agent != nil {
+		c.svcs.agent.RefreshVivianStatus(c.svcs.setting.HasChatKey())
+	}
+	return res, apiErr
+}
+
 func (c *domainCoordinator) UpdateSettings(ctx context.Context, req protocol.SettingsUpdate) (protocol.SettingsStatus, *protocol.ApiError) {
 	res, apiErr := c.svcs.setting.Update(req)
 	if apiErr == nil {

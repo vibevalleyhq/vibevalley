@@ -61,14 +61,16 @@ type chatFeedRowItem struct {
 }
 
 type chatFeedPayloadCache struct {
-	opts            ChatFeedOptions
-	entries         []ChatFeedEntry
-	entryByKey      map[string]ChatFeedEntry
-	editGroupsByKey map[string][]ChatFeedEntry
-	lastUserBySeq   map[int64]*protocol.SessionEvent
-	optByID         map[string]optimisticUserMsg
-	rowIndexBySeq   map[int64]int
-	rows            []chatFeedRowItem
+	opts                   ChatFeedOptions
+	entries                []ChatFeedEntry
+	entryByKey             map[string]ChatFeedEntry
+	editGroupsByKey        map[string][]ChatFeedEntry
+	lastUserBySeq          map[int64]*protocol.SessionEvent
+	optByID                map[string]optimisticUserMsg
+	rowIndexBySeq          map[int64]int
+	assistantStreamingByKey map[string]bool
+	assistantDurationByKey  map[string]int64
+	rows                   []chatFeedRowItem
 }
 
 type sessionScrollMemo struct {
@@ -106,7 +108,8 @@ type chatUXState struct {
 	lastListSessionID  string
 	lastListRows       []chatFeedRowItem
 	payload            *chatFeedPayloadCache
-	optimisticMsgs     map[string][]optimisticUserMsg
+	composerReserveSig   *myui.Signal[float32]
+	optimisticMsgs       map[string][]optimisticUserMsg
 	optimisticPerms    map[string]optimisticPermNotice
 	retryDeadlines     map[retryKey]time.Time
 	selectionText      string
@@ -120,10 +123,11 @@ type chatUXState struct {
 
 func newChatUXState() *chatUXState {
 	return &chatUXState{
-		scrollBySession: make(map[string]sessionScrollMemo),
-		optimisticMsgs:  make(map[string][]optimisticUserMsg),
-		optimisticPerms: make(map[string]optimisticPermNotice),
-		retryDeadlines:  make(map[retryKey]time.Time),
+		scrollBySession:    make(map[string]sessionScrollMemo),
+		composerReserveSig: myui.NewSignal[float32](136),
+		optimisticMsgs:     make(map[string][]optimisticUserMsg),
+		optimisticPerms:    make(map[string]optimisticPermNotice),
+		retryDeadlines:     make(map[retryKey]time.Time),
 	}
 }
 

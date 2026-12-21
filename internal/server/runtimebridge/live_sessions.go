@@ -82,6 +82,7 @@ type managedLiveSession struct {
 	appliedEffort       *string
 	appliedPerm         protocol.SessionPermissionMode
 	appliedQuestions    bool
+	appliedAppendSys    *string
 	lastTitle           string
 	lastResumeID        *string
 	resumeSynced        bool
@@ -89,6 +90,7 @@ type managedLiveSession struct {
 	onResumeID          func(*string)
 	titleWatchStop      context.CancelFunc
 	pendingSystemPrefix string
+	pendingHandoff      string
 }
 
 type activeTurnState struct {
@@ -235,11 +237,15 @@ func (b *Bridge) getOrOpenManagedSession(ctx context.Context, req svcagent.LiveS
 		existing.mu.Unlock()
 	}
 	b.liveMu.Unlock()
+	var appendSysChanged bool
 	if existing != nil && !existing.isDead() {
 		if existing.machineID == machineID && existing.runtimeID == normRT && existing.reconcileConfig(ctx, req, hostQuestions) {
 			return existing, nil
 		}
-		if req.Resume == nil {
+		existing.mu.Lock()
+		appendSysChanged = !sameOptString(existing.appliedAppendSys, copyOptString(req.AppendSystemPrompt))
+		existing.mu.Unlock()
+		if req.Resume == nil && existing.machineID == machineID && existing.runtimeID == normRT {
 			req.Resume = existing.cachedResumeID()
 		}
 		b.evictIdleSession(existing)
@@ -279,7 +285,7 @@ func (b *Bridge) getOrOpenManagedSession(ctx context.Context, req svcagent.LiveS
 		r := strings.TrimSpace(*req.Resume)
 		resumeOpt = &r
 	}
-	envVars, appendSys, inlineSysPrefix := b.resolveSessionEnvAndPromptFallback(normRT, rt, req, resumeOpt != nil)
+	envVars, appendSys, inlineSysPrefix := b.resolveSessionEnvAndPromptFallback(normRT, rt, req, resumeOpt != nil, appendSysChanged)
 	opts := oarcore.SessionOptions{
 		Cwd:                   cwd,
 		Model:                 req.Model,
@@ -320,6 +326,11 @@ func (b *Bridge) getOrOpenManagedSession(ctx context.Context, req svcagent.LiveS
 		return nil, fmt.Errorf("runtimebridge: open %s session: %w", normRT, err)
 	}
 
+	var pendingHandoff string
+	if opts.Resume == nil && req.HandoffContext != nil {
+		pendingHandoff = strings.TrimSpace(req.HandoffContext())
+	}
+
 	ms := &managedLiveSession{
 		sessionID:           req.SessionID,
 		machineID:           machineID,
@@ -330,7 +341,9 @@ func (b *Bridge) getOrOpenManagedSession(ctx context.Context, req svcagent.LiveS
 		appliedEffort:       copyOptString(req.Effort),
 		appliedPerm:         req.PermissionMode,
 		appliedQuestions:    hostQuestions,
+		appliedAppendSys:    copyOptString(req.AppendSystemPrompt),
 		pendingSystemPrefix: inlineSysPrefix,
+		pendingHandoff:      pendingHandoff,
 	}
 
 	b.liveMu.Lock()
@@ -625,6 +638,9 @@ func (b *Bridge) SendTurn(ctx context.Context, req svcagent.LiveTurnRequest, sin
 	}()
 
 	promptText := req.Prompt
+	if handoff := ms.takePendingHandoff(); handoff != "" {
+		promptText = handoff + "\n\n" + promptText
+	}
 	if sysPrefix := ms.takePendingSystemPrefix(); sysPrefix != "" {
 		promptText = "<system_context>\n" + sysPrefix + "\n</system_context>\n\n" + promptText
 	}

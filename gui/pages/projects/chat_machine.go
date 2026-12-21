@@ -130,21 +130,67 @@ func (pg *Page) selectChatMachine(s *shell.Shell, machineID string) {
 		pg.MachineMenuSig.Set(false)
 	}
 	pg.mu.Lock()
+	var activeSID string
+	if repo := pg.activeRepoLocked(); repo != nil {
+		if sw := repo.Layout.ActiveSessionPtr(); sw != nil {
+			activeSID = sw.SessionID()
+		}
+	}
+	prevMachine := pg.activeMachineIDLocked()
+	if prevMachine != id && activeSID != "" && pg.isSessionBusyLocked(activeSID) {
+		pg.mu.Unlock()
+		return
+	}
 	pg.ActiveMachineID = id
 	activeKey := pg.ActiveSessionUIKey
 	if activeKey.IsEmpty() {
 		activeKey = pg.activeSessionKeyLocked()
 	}
+	var prevUIMachine string
+	var hasUI bool
 	if !activeKey.IsEmpty() {
 		pg.ensureSessionUIMapLocked()
 		ui := pg.SessionUI[activeKey]
 		if ui == nil {
 			ui = pg.defaultSessionUILocked(pg.ActiveRuntime)
 			pg.SessionUI[activeKey] = ui
+		} else {
+			prevUIMachine = ui.ActiveMachineID
+			hasUI = true
 		}
 		ui.ActiveMachineID = id
 	}
+	var lastSeq int64
+	if activeSID != "" && len(pg.SessionEvents[activeSID]) > 0 {
+		lastSeq = pg.SessionEvents[activeSID][len(pg.SessionEvents[activeSID])-1].Seq
+	}
 	pg.mu.Unlock()
+
+	if prevMachine != id && activeSID != "" && s != nil && s.Bridge != nil {
+		ctx, cancel := rpcTimeoutCtx()
+		defer cancel()
+		if _, err := s.Bridge.Call(ctx, protocol.EndpointSessionSetConfig.Op(), protocol.SessionSetConfigInput{
+			Id:        activeSID,
+			MachineId: &id,
+		}); err != nil {
+			pg.mu.Lock()
+			pg.ActiveMachineID = prevMachine
+			if !activeKey.IsEmpty() && pg.SessionUI[activeKey] != nil {
+				if hasUI {
+					pg.SessionUI[activeKey].ActiveMachineID = prevUIMachine
+				} else {
+					delete(pg.SessionUI, activeKey)
+				}
+			}
+			pg.mu.Unlock()
+			s.NotifyError("machine", err)
+			pg.bumpDomains(s, DomainComposer)
+			return
+		}
+		if lastSeq > 0 {
+			pg.fetchSessionEventsDeltaAndWake(s, activeSID, lastSeq)
+		}
+	}
 	pg.bumpDomains(s, DomainComposer)
 }
 

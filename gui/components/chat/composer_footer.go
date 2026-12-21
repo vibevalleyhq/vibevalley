@@ -49,6 +49,7 @@ func renderComposerFooter(
 		snap := readSnap()
 		myui.Row().
 			Label("chat-composer-footer").
+			PassThrough(true).
 			Style(
 				style.Width(style.Percent(100)),
 				style.MinWidth(0),
@@ -60,11 +61,13 @@ func renderComposerFooter(
 			).
 			Children(func() {
 				myui.Row().
+					PassThrough(true).
 					Style(style.Grow(1), style.MinWidth(0), style.Overflow(style.Clip), style.Align(style.Center), style.Gap(6)).
 					Children(func() {
 						BranchChip(p, snap.Branch, snap.BranchAdded, snap.BranchRemoved)
 					})
 				myui.Row().
+					PassThrough(true).
 					Style(style.Shrink(1), style.MinWidth(0), style.Overflow(style.Clip), style.Align(style.Center), style.Gap(6)).
 					Children(func() {
 						ShortcutHint(p, snap.Working, snap.SentCount, snap.ShortcutHintOpen, readTier, snap.Zh, props.OnToggleShortcutHint)

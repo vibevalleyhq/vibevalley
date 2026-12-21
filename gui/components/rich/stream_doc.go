@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 
+	"vibevalley.dev/vibevalley/gui/components/genui"
 	"vibevalley.dev/vibevalley/pkg/markdown"
 )
 
@@ -14,7 +15,7 @@ const LiveFenceNodeName = "vv_live_fence"
 // ChannelMarkdownBlockLanguages is the single source of truth for rich fenced-block
 // languages recognized in VibeValley Markdown.
 var ChannelMarkdownBlockLanguages = []string{
-	"mermaid", "canvas", "chart", "genui", "widget", "kpi", "callout",
+	"mermaid", "canvas", "chart", "ui", "kpi", "callout",
 }
 
 // CustomNodeKind enumerates VibeValley's closed set of custom Markdown extensions.
@@ -29,14 +30,13 @@ const (
 	CustomMermaid
 	CustomCanvas
 	CustomChart
-	CustomGenUi
-	CustomWidget
+	CustomInteractiveUI
 	CustomKpi
 	CustomCallout
 	CustomLiveFence
 )
 
-// AsName returns the canonical extension name matching crates/rich/src/markdown_base.rs.
+// AsName returns the canonical extension name.
 func (k CustomNodeKind) AsName() string {
 	switch k {
 	case CustomIssue:
@@ -53,10 +53,8 @@ func (k CustomNodeKind) AsName() string {
 		return "vv_canvas"
 	case CustomChart:
 		return "vv_chart"
-	case CustomGenUi:
-		return "vv_genui"
-	case CustomWidget:
-		return "vv_widget"
+	case CustomInteractiveUI:
+		return "vv_ui"
 	case CustomKpi:
 		return "vv_kpi"
 	case CustomCallout:
@@ -85,10 +83,8 @@ func ParseCustomNodeKind(name string) (CustomNodeKind, bool) {
 		return CustomCanvas, true
 	case "vv_chart":
 		return CustomChart, true
-	case "vv_genui":
-		return CustomGenUi, true
-	case "vv_widget":
-		return CustomWidget, true
+	case "vv_ui":
+		return CustomInteractiveUI, true
 	case "vv_kpi":
 		return CustomKpi, true
 	case "vv_callout":
@@ -101,8 +97,8 @@ func ParseCustomNodeKind(name string) (CustomNodeKind, bool) {
 }
 
 // CustomKindForFenceLanguage maps a fenced code block language into a CustomNodeKind,
-// respecting allowGenUI (when false, genui and widget stay regular code blocks).
-func CustomKindForFenceLanguage(lang string, allowGenUI bool) CustomNodeKind {
+// respecting allowInteractiveUI (when false, ui fences stay regular code blocks).
+func CustomKindForFenceLanguage(lang string, allowInteractiveUI bool) CustomNodeKind {
 	switch strings.ToLower(strings.TrimSpace(lang)) {
 	case "mermaid":
 		return CustomMermaid
@@ -114,14 +110,9 @@ func CustomKindForFenceLanguage(lang string, allowGenUI bool) CustomNodeKind {
 		return CustomKpi
 	case "callout":
 		return CustomCallout
-	case "genui":
-		if allowGenUI {
-			return CustomGenUi
-		}
-		return CustomNone
-	case "widget":
-		if allowGenUI {
-			return CustomWidget
+	case "ui":
+		if allowInteractiveUI {
+			return CustomInteractiveUI
 		}
 		return CustomNone
 	default:
@@ -156,20 +147,20 @@ type StreamDocUpdate struct {
 // top-level blocks and tracks open trailing fences in O(delta) time without re-parsing
 // committed prefixes.
 type StreamDocEngine struct {
-	mentions          bool
-	allowGenUI        bool
-	committedPrefix   string
-	frozenBlocks      []StreamDocBlock
-	activeFence       *markdown.ActiveFenceCursor
-	lastSourceLen     int
-	lastSourceTail    [32]byte
-	lastSourceTailLen int
-	lastStreaming     bool
-	lastDoc           StreamDocument
-	lastOpenFence     *markdown.TrailingOpenFence
-	hasDeferredRefs   bool
-	totalBytesParsed  int
-	hl                *streamHighlightState
+	mentions         bool
+	allowGenUI       bool
+	committedPrefix  string
+	frozenBlocks     []StreamDocBlock
+	activeFence      *markdown.ActiveFenceCursor
+	lastSource       string
+	answerSource     string
+	sessions         []*genui.Session
+	lastStreaming    bool
+	lastDoc          StreamDocument
+	lastOpenFence    *markdown.TrailingOpenFence
+	hasDeferredRefs  bool
+	totalBytesParsed int
+	hl               *streamHighlightState
 }
 
 // NewStreamDocEngine constructs a new incremental streaming Markdown engine.
@@ -195,8 +186,9 @@ func (e *StreamDocEngine) Reset() {
 	e.committedPrefix = ""
 	e.frozenBlocks = nil
 	e.activeFence = nil
-	e.lastSourceLen = 0
-	e.lastSourceTailLen = 0
+	e.lastSource = ""
+	e.sessions = nil
+	e.answerSource = ""
 	e.lastStreaming = false
 	e.lastDoc = StreamDocument{}
 	e.lastOpenFence = nil
@@ -213,28 +205,36 @@ func (e *StreamDocEngine) Configure(mentions, allowGenUI bool) {
 	}
 }
 
-func (e *StreamDocEngine) recordSourceFingerprint(source string, streaming bool) {
-	e.lastSourceLen = len(source)
-	take := min(len(source), 32)
-	copy(e.lastSourceTail[:take], source[len(source)-take:])
-	e.lastSourceTailLen = take
-	e.lastStreaming = streaming
+// Track the complete reply before attachment splitting. A rewrite invalidates
+// all editable blocks. A growing prefix retains their user-modified values.
+func (e *StreamDocEngine) beginAnswer(source string) bool {
+	rewritten := !strings.HasPrefix(source, e.answerSource)
+	if rewritten {
+		e.Reset()
+	}
+	e.answerSource = source
+	return rewritten
 }
 
-func (e *StreamDocEngine) matchesLastSource(source string, streaming bool) bool {
-	if streaming != e.lastStreaming || len(source) != e.lastSourceLen {
+func isInteractiveFenceBlock(sblk StreamDocBlock, allowInteractiveUI bool) bool {
+	if !allowInteractiveUI {
 		return false
 	}
-	take := min(len(source), 32)
-	if take != e.lastSourceTailLen {
-		return false
+	return sblk.CustomKind == CustomInteractiveUI ||
+		(sblk.CustomKind == CustomLiveFence && CustomKindForFenceLanguage(sblk.LiveLang, true) == CustomInteractiveUI)
+}
+
+func (e *StreamDocEngine) blockSession(slot int) *genui.Session {
+	if e == nil {
+		return nil
 	}
-	for i := range take {
-		if source[len(source)-take+i] != e.lastSourceTail[i] {
-			return false
-		}
+	for len(e.sessions) <= slot {
+		e.sessions = append(e.sessions, nil)
 	}
-	return strings.HasPrefix(source, e.committedPrefix)
+	if e.sessions[slot] == nil {
+		e.sessions[slot] = genui.NewSession()
+	}
+	return e.sessions[slot]
 }
 
 func (e *StreamDocEngine) parseChunk(slice string, frozen bool) []StreamDocBlock {
@@ -268,7 +268,7 @@ func cloneOpenFence(f *markdown.TrailingOpenFence) *markdown.TrailingOpenFence {
 
 // Update advances the incremental document with the latest accumulated Markdown source.
 func (e *StreamDocEngine) Update(source string, streaming bool, useLiveFenceSlot bool) StreamDocUpdate {
-	if e.matchesLastSource(source, streaming) {
+	if e.lastSource == source && e.lastStreaming == streaming {
 		return StreamDocUpdate{
 			Document:        e.lastDoc,
 			DocumentChanged: false,
@@ -277,6 +277,9 @@ func (e *StreamDocEngine) Update(source string, streaming bool, useLiveFenceSlot
 		}
 	}
 
+	if e.activeFence != nil && !strings.HasPrefix(source, e.lastSource) {
+		e.activeFence = nil
+	}
 	beforeBytes := e.totalBytesParsed
 	text := source
 	if strings.ContainsRune(source, '\r') {
@@ -302,12 +305,21 @@ func (e *StreamDocEngine) Update(source string, streaming bool, useLiveFenceSlot
 			blocks = e.parseChunk(text, true)
 		}
 
-		e.committedPrefix = text
-		e.frozenBlocks = slices.Clone(blocks)
+		if len(blocks) > 0 && blocks[len(blocks)-1].Block.Unclosed {
+			// Do not commit an unclosed trailing fence into committedPrefix; if late
+			// chunks arrive after a transient idle tick, the fence must re-parse whole.
+			if !strings.HasPrefix(text, e.committedPrefix) {
+				e.committedPrefix = ""
+				e.frozenBlocks = nil
+			}
+		} else {
+			e.committedPrefix = text
+			e.frozenBlocks = slices.Clone(blocks)
+		}
 		doc := StreamDocument{Blocks: blocks}
 		e.lastDoc = doc
 		e.lastOpenFence = nil
-		e.recordSourceFingerprint(source, false)
+		e.lastSource, e.lastStreaming = source, false
 		return StreamDocUpdate{
 			Document:        doc,
 			DocumentChanged: true,
@@ -321,7 +333,7 @@ func (e *StreamDocEngine) Update(source string, streaming bool, useLiveFenceSlot
 		adv := e.activeFence.Advance(text)
 		if !adv.Closed && adv.Open != nil {
 			e.lastOpenFence = cloneOpenFence(adv.Open)
-			e.recordSourceFingerprint(source, true)
+			e.lastSource, e.lastStreaming = source, true
 			return StreamDocUpdate{
 				Document:        e.lastDoc,
 				DocumentChanged: false,
@@ -392,7 +404,7 @@ func (e *StreamDocEngine) Update(source string, streaming bool, useLiveFenceSlot
 	doc := StreamDocument{Blocks: blocks}
 	e.lastDoc = doc
 	e.lastOpenFence = cloneOpenFence(openFence)
-	e.recordSourceFingerprint(source, true)
+	e.lastSource, e.lastStreaming = source, true
 
 	return StreamDocUpdate{
 		Document:        doc,

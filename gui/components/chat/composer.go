@@ -214,9 +214,11 @@ func PromptInput(p design.Palette, props PromptInputProps) {
 			return props.OnEscapeStop != nil && props.OnEscapeStop()
 		})
 	design.OnKeyOutsideTextIf(col, 0, myui.KeySlash, props.IsInputFocused, props.OnFocusInput).
-		Style(style.NoShrink(true), style.Width(style.Percent(100)), style.Align(style.Center), style.Padding(6, 12, 10, 12), style.Background(p.Page)).
+		PassThrough(true).
+		Style(style.NoShrink(true), style.Width(style.Percent(100)), style.Align(style.Center), style.Padding(6, 12, 10, 12)).
 		Children(func() {
 			innerCol := myui.Column().
+				PassThrough(true).
 				Style(style.Width(style.Percent(100)), style.MaxWidth(800), style.Gap(6))
 			composerSize := innerCol.Size()
 			// widthTier quantizes live composer width so desktop mount (0 -> 800) stays tier 0
@@ -603,6 +605,7 @@ func renderComposerToolbar(p design.Palette, props ComposerProps, readSnap func(
 							myui.Dynamic(func() {
 								cur := readSnap()
 								ModelPopover(p, ModelPopoverProps{
+									Working:           cur.Working,
 									PermissionMode:    cur.PermissionMode,
 									PermissionChanged: initialPermission != "" && cur.PermissionMode != initialPermission,
 									Agents:            cur.Agents,

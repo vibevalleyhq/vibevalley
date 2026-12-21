@@ -267,7 +267,9 @@ func renderProjectSessionPane(p design.Palette, s *shell.Shell, pg *Page) {
 				}
 			})
 
-			// Feed Viewport (persistent ScrollView) + Absolute Top-Right FloatingTaskHud
+			// Full-bleed Feed Viewport with Floating Bottom Composer Dock overlay
+			// (transparent surround so messages glide cleanly behind the elevated composer card).
+			ux := chatUXFor(pg)
 			myui.Box().
 				Label("chat-feed-viewport").
 				Style(
@@ -297,12 +299,34 @@ func renderProjectSessionPane(p design.Palette, s *shell.Shell, pg *Page) {
 					})
 
 					chat.SessionDropOverlay(p, sessionDropOver.Get, zh)
-				})
 
-			renderChatContextTelemetryDock(p, s, pg)
-			renderSessionCrewDock(p, s, pg)
-			ChatPromptDock(p, s, pg)
-			ChatComposer(p, s, pg)
+					dockCol := myui.Column().
+						Label("projects-floating-composer-dock").
+						PassThrough(true).
+						Style(
+							style.Position(style.Absolute),
+							style.Left(0),
+							style.Right(0),
+							style.Bottom(0),
+							style.ZIndex(45),
+							style.Width(style.Percent(100)),
+						)
+					dockSize := dockCol.Size()
+					myui.Watch(dockSize.Get, func(sz, _ myui.Size) {
+						if sz.Height > 0 {
+							want := sz.Height + 12
+							if cur := ux.composerReserveSig.Peek(); cur < want-1 || cur > want+1 {
+								ux.composerReserveSig.Set(want)
+							}
+						}
+					})
+					dockCol.Children(func() {
+						renderChatContextTelemetryDock(p, s, pg)
+						renderSessionCrewDock(p, s, pg)
+						ChatPromptDock(p, s, pg)
+						ChatComposer(p, s, pg)
+					})
+				})
 		})
 }
 

@@ -4462,6 +4462,78 @@ func (msgs Messages) ChatCached() string {
 	return Catalog.Format(msgs.locale, "chatCached", nil)
 }
 
+// ChatAddSelection says "Insert selection"
+// in the language the app shows.
+func ChatAddSelection() string {
+	return i18n.Say(func(l string) string { return In(l).ChatAddSelection() })
+}
+
+// ChatAddSelection says "Insert selection"
+// in the language of msgs.
+func (msgs Messages) ChatAddSelection() string {
+	return Catalog.Format(msgs.locale, "chatAddSelection", nil)
+}
+
+// ChatAnswerCommandBlocked says "Finish the command before inserting a selection."
+// in the language the app shows.
+func ChatAnswerCommandBlocked() string {
+	return i18n.Say(func(l string) string { return In(l).ChatAnswerCommandBlocked() })
+}
+
+// ChatAnswerCommandBlocked says "Finish the command before inserting a selection."
+// in the language of msgs.
+func (msgs Messages) ChatAnswerCommandBlocked() string {
+	return Catalog.Format(msgs.locale, "chatAnswerCommandBlocked", nil)
+}
+
+// ChatAnswerIncomplete says "Interactive answer incomplete"
+// in the language the app shows.
+func ChatAnswerIncomplete() string {
+	return i18n.Say(func(l string) string { return In(l).ChatAnswerIncomplete() })
+}
+
+// ChatAnswerIncomplete says "Interactive answer incomplete"
+// in the language of msgs.
+func (msgs Messages) ChatAnswerIncomplete() string {
+	return Catalog.Format(msgs.locale, "chatAnswerIncomplete", nil)
+}
+
+// ChatAnswerPreview says "Suggested change"
+// in the language the app shows.
+func ChatAnswerPreview() string {
+	return i18n.Say(func(l string) string { return In(l).ChatAnswerPreview() })
+}
+
+// ChatAnswerPreview says "Suggested change"
+// in the language of msgs.
+func (msgs Messages) ChatAnswerPreview() string {
+	return Catalog.Format(msgs.locale, "chatAnswerPreview", nil)
+}
+
+// ChatAnswerSelected says "Selected"
+// in the language the app shows.
+func ChatAnswerSelected() string {
+	return i18n.Say(func(l string) string { return In(l).ChatAnswerSelected() })
+}
+
+// ChatAnswerSelected says "Selected"
+// in the language of msgs.
+func (msgs Messages) ChatAnswerSelected() string {
+	return Catalog.Format(msgs.locale, "chatAnswerSelected", nil)
+}
+
+// ChatAnswerSelection says "My selection"
+// in the language the app shows.
+func ChatAnswerSelection() string {
+	return i18n.Say(func(l string) string { return In(l).ChatAnswerSelection() })
+}
+
+// ChatAnswerSelection says "My selection"
+// in the language of msgs.
+func (msgs Messages) ChatAnswerSelection() string {
+	return Catalog.Format(msgs.locale, "chatAnswerSelection", nil)
+}
+
 // ChatClearedDraft says "Cleared draft"
 // in the language the app shows.
 func ChatClearedDraft() string {

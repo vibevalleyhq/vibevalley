@@ -1,31 +1,33 @@
 package genui
 
 import (
-	"fmt"
 	"math"
 	"strings"
 
-	mymd "github.com/egoist/mygo/ui/markdown"
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/widgets"
-	genuikit "vibevalley.dev/vibevalley/pkg/genui"
+	"vibevalley.dev/vibevalley/locales"
+	kit "vibevalley.dev/vibevalley/pkg/genui"
 )
 
-// Props configures GenUI rendering on mygo/ui.
+// Props configures native interactive UI rendering on mygo/ui.
 type Props struct {
-	Spec           string
-	Streaming      bool
-	ExternalState  map[string]genuikit.StateValue
-	Session        *Session
-	Width          float32
-	OnAction       func(ActionEvent)
-	RenderMarkdown func(p design.Palette, source string, width float32)
+	Spec              string
+	Streaming         bool
+	Interrupted       bool
+	// Track, when set, reactively pulls (spec, streaming, interrupted) from a parent
+	// streaming signal without needing an Effect-to-Signal relay.
+	Track             func() (spec string, streaming, interrupted bool)
+	Session           *Session
+	Width             float32
+	OnInsertSelection func([]Selection)
 }
 
-// Render connects pkg/genui's incremental JSONL runtime to native mygo/ui GPU widgets,
-// rendering all 19 ResolvedNodeKind variants.
+// Render mounts a retained reactive view of an assistant's ```ui fence.
+// Top-level and nested component lists are keyed via myui.For so newly streamed
+// siblings never unmount or interrupt an active slider drag or keyboard focus.
 func Render(p design.Palette, props Props) myui.Element {
 	sess := props.Session
 	if sess == nil {
@@ -35,427 +37,343 @@ func Render(p design.Palette, props Props) myui.Element {
 	if width <= 0 {
 		width = 600
 	}
+	if props.Track == nil {
+		sess.syncQuiet(props.Spec, props.Streaming, props.Interrupted)
+	}
+	trackDoc := func() {
+		if props.Track != nil {
+			spec, streaming, interrupted := props.Track()
+			sess.syncQuiet(spec, streaming, interrupted)
+		} else if sess.docRev != nil {
+			_ = sess.docRev.Get()
+		}
+	}
+	innerW := max(float32(120), width-30)
+
+	updater := func(key string, val kit.StateValue) {
+		sess.updateState(key, val)
+	}
 
 	return myui.Column().Style(style.Width(width)).Children(func() {
-		myui.Dynamic(func() {
-			if sess.rev != nil {
-				_ = sess.rev.Get()
-			}
-			sess.Sync(props.Spec, props.Streaming, props.ExternalState)
-			resolved := sess.Resolve()
-			firstErr := ""
-			if len(sess.errors) > 0 {
-				firstErr = sess.errors[0]
-			}
-
-			if resolved.Root == nil {
-				if firstErr != "" {
-					renderFallback(p, props.Spec, firstErr, width)
-					return
-				}
-				if props.Streaming {
-					myui.Column().Style(
-						style.Width(width),
-						style.Padding(12),
-						style.Radius(design.DefaultRadii.LG),
-						style.Background(p.Side),
-						style.BorderWidth(1),
-						style.BorderColor(p.Line),
-					).Children(func() {
-						design.Text("…", design.RoleMuted, p)
-					})
-					return
-				}
-				renderFallback(p, props.Spec, "GenUI specification contains no root node", width)
-				return
-			}
-
-			updater := func(key string, val genuikit.StateValue) {
-				if ev, ok := sess.SetState(key, val); ok && props.OnAction != nil {
-					props.OnAction(ev)
-				}
-			}
-
-			myui.Column().Style(
-				style.Width(width),
-				style.Gap(12),
-				style.Padding(14),
-				style.Radius(design.DefaultRadii.LG),
-				style.Background(p.Page),
-				style.BorderWidth(1),
-				style.BorderColor(p.Line),
-			).Children(func() {
-				if resolved.Title != nil || resolved.Subtitle != nil {
-					myui.Column().Style(style.Gap(2)).Children(func() {
-						if resolved.Title != nil && *resolved.Title != "" {
-							design.Text(*resolved.Title, design.RoleTitle, p, style.FontSize(15))
-						}
-						if resolved.Subtitle != nil && *resolved.Subtitle != "" {
-							design.Text(*resolved.Subtitle, design.RoleMuted, p)
-						}
-					})
-				}
-
-				innerW := max(float32(120), width-28)
-				renderNode(p, *resolved.Root, updater, props.RenderMarkdown, innerW)
-
-				if firstErr != "" {
-					design.Text(firstErr, design.RoleCaption, p, style.TextColor(p.Berry))
-				}
-
-				if len(resolved.Diagnostics) > 0 {
-					limit := min(len(resolved.Diagnostics), 3)
-					parts := make([]string, limit)
-					for i := range limit {
-						d := resolved.Diagnostics[i]
-						parts[i] = fmt.Sprintf("%s.%s: %s", d.NodeID, d.Field, d.Error.Error())
+		myui.Column().Style(
+			style.Width(width),
+			style.Gap(12),
+			style.Padding(14),
+			style.Radius(design.DefaultRadii.LG),
+			style.Background(p.Page),
+			style.BorderWidth(1),
+			style.BorderColor(p.Line),
+		).Children(func() {
+			myui.For(
+				func() []componentRowItem {
+					trackDoc()
+					doc := sess.Resolve()
+					if doc.Root == nil {
+						return nil
 					}
-					design.Text(strings.Join(parts, "; "), design.RoleCaption, p, style.TextColor(p.WarnInk))
+					return buildComponentRows(doc.Root.Kind.Children, innerW)
+				},
+				func(item componentRowItem) string { return item.key },
+				func(item componentRowItem) {
+					if item.metrics != "" {
+						renderMetricRow(p, sess, item.metrics, innerW)
+						return
+					}
+					if node, ok := sess.resolveNodeByID(item.nodeID); ok {
+						renderNode(p, sess, node, trackDoc, updater, innerW)
+					}
+				},
+			)
+
+			myui.Dynamic(func() {
+				trackDoc()
+				if sess.rev != nil {
+					_ = sess.rev.Get()
+				}
+				curDoc := sess.Resolve()
+				var fields []Selection
+				if curDoc.Root != nil {
+					for _, node := range curDoc.Root.Kind.Children {
+						fields = visibleFields(fields, node.Kind)
+					}
+				}
+				if sess.HasError() || sess.Interrupted() || len(curDoc.Diagnostics) > 0 {
+					design.Text(locales.ChatAnswerIncomplete(), design.RoleCaption, p, style.TextColor(p.WarnInk))
+				} else if curDoc.IsComplete && len(fields) > 0 && props.OnInsertSelection != nil {
+					design.Divider(p)
+					selectedFields := fields
+					myui.Row().Style(style.Justify(style.End), style.Width(style.Fill)).Children(func() {
+						design.Button(locales.ChatAddSelection(), design.ButtonOptions{Tone: design.ButtonPrimary}, p).
+							OnClick(func() { props.OnInsertSelection(selectedFields) })
+					})
+				} else if curDoc.Root == nil {
+					design.Text("…", design.RoleMuted, p)
 				}
 			})
 		})
 	})
 }
 
-func renderFallback(p design.Palette, spec, errMsg string, width float32) myui.Element {
-	return myui.Column().Style(style.Width(width), style.Gap(4)).Children(func() {
-		widgets.CodeBlock(p, widgets.CodeBlockOptions{
-			Language:        "json",
-			Code:            spec,
-			ShowLineNumbers: false,
+func renderMetricRow(p design.Palette, sess *Session, joinedIDs string, width float32) {
+	ids := strings.Split(joinedIDs, ",")
+	cell := (width - 8*float32(len(ids)-1)) / float32(len(ids))
+	myui.Dynamic(func() {
+		if sess.rev != nil {
+			_ = sess.rev.Get()
+		}
+		myui.Row().Style(style.Gap(8)).Children(func() {
+			for _, id := range ids {
+				m, ok := sess.resolveNodeByID(id)
+				if !ok {
+					continue
+				}
+				myui.Column().Style(style.Width(cell), style.Gap(3)).Children(func() {
+					design.Text(m.Kind.Label, design.RoleCaption, p, style.TextColor(p.Muted))
+					design.Text(m.Kind.ValueText, design.RoleMetric, p)
+				})
+			}
 		})
-		design.Text(errMsg, design.RoleMuted, p, style.TextColor(p.Berry))
 	})
 }
 
 func renderNode(
 	p design.Palette,
-	node genuikit.ResolvedNode,
-	updater func(key string, val genuikit.StateValue),
-	renderMD func(p design.Palette, source string, width float32),
+	sess *Session,
+	node kit.ResolvedNode,
+	trackDoc func(),
+	updater func(key string, val kit.StateValue),
 	width float32,
 ) {
 	k := node.Kind
+	nodeID := node.ID
 	switch k.Kind {
-	case genuikit.KindStack:
-		gap := max(k.Gap, 0)
-		align := styleAlign(k.Align)
-		if k.Direction == genuikit.StackHorizontal {
-			myui.Row().Style(style.Gap(gap), style.Wrap(true), style.Align(align)).Children(func() {
-				for _, ch := range k.Children {
-					renderNode(p, ch, updater, renderMD, width)
-				}
-			})
-		} else {
-			myui.Column().Style(style.Gap(gap), style.Align(align)).Children(func() {
-				for _, ch := range k.Children {
-					renderNode(p, ch, updater, renderMD, width)
-				}
-			})
-		}
-
-	case genuikit.KindGrid:
-		cols := max(1, int(k.Columns))
-		gap := max(k.Gap, 0)
-		colW := max(float32(80), (width-gap*float32(cols-1))/float32(cols))
-		myui.Column().Style(style.Gap(gap)).Children(func() {
-			for i := 0; i < len(k.Children); i += cols {
-				end := min(i+cols, len(k.Children))
-				chunk := k.Children[i:end]
-				myui.Row().Style(style.Gap(gap)).Children(func() {
-					for _, ch := range chunk {
-						child := ch
-						myui.Column().Style(style.Grow(1)).Children(func() {
-							renderNode(p, child, updater, renderMD, colW)
+	case kit.KindGrid:
+		gap := float32(12)
+		cols := min(max(1, int(k.Columns)), max(1, int((width+gap)/(180+gap))))
+		colW := (width - gap*float32(cols-1)) / float32(cols)
+		myui.Row().Style(style.Gap(gap), style.Wrap(true)).Children(func() {
+			myui.For(
+				func() []string {
+					trackDoc()
+					if docNode, ok := sess.runtime.Doc().Node(nodeID); ok {
+						return docNode.Kind.Children
+					}
+					return nil
+				},
+				func(childID string) string { return childID },
+				func(childID string) {
+					if ch, ok := sess.resolveNodeByID(childID); ok {
+						myui.Column().Style(style.Width(colW)).Children(func() {
+							renderNode(p, sess, ch, trackDoc, updater, colW)
 						})
 					}
-					for j := len(chunk); j < cols; j++ {
-						myui.Box().Style(style.Grow(1))
-					}
-				})
-			}
+				},
+			)
 		})
 
-	case genuikit.KindCard:
-		title, subtitle := "", ""
-		if k.Title != nil {
-			title = *k.Title
-		}
-		if k.Subtitle != nil {
-			subtitle = *k.Subtitle
-		}
-		innerW := max(float32(100), width-24)
-		design.CardBox(title, subtitle, p, func() {
-			for _, ch := range k.Children {
-				renderNode(p, ch, updater, renderMD, innerW)
-			}
-		})
-
-	case genuikit.KindTabs:
-		choices := make([]design.PillChoice, len(k.Tabs))
-		activeID := k.ActiveTab
-		var active *genuikit.ResolvedTab
-		for i, tab := range k.Tabs {
-			choices[i] = design.PillChoice{ID: tab.ID, Label: tab.Label}
-			if active == nil && (tab.Active || tab.ID == k.ActiveTab) {
-				active = &k.Tabs[i]
-				activeID = tab.ID
-			}
-		}
-		if active == nil && len(k.Tabs) > 0 {
-			active = &k.Tabs[0]
-			activeID = active.ID
-		}
+	case kit.KindTabs:
 		bindKey := k.Bind
-		design.PillTabs(choices, activeID, func(tabID string) {
-			updater(bindKey, genuikit.TextValue(tabID))
-		}, p, func() {
-			if active != nil {
-				myui.Column().Style(style.Gap(8)).Children(func() {
-					for _, ch := range active.Children {
-						renderNode(p, ch, updater, renderMD, width)
-					}
-				})
+		activeTabID := func() string {
+			trackDoc()
+			if sess.rev != nil {
+				_ = sess.rev.Get()
 			}
+			cur := k
+			if live, ok := sess.resolveNodeByID(nodeID); ok {
+				cur = live.Kind
+			}
+			for _, tab := range cur.Tabs {
+				if tab.Active || tab.ID == cur.ActiveTab {
+					return tab.ID
+				}
+			}
+			if len(cur.Tabs) > 0 {
+				return cur.Tabs[0].ID
+			}
+			return ""
+		}
+		myui.Column().Style(style.Gap(10), style.Width(style.Percent(100))).Children(func() {
+			// Tab bar pills react to newly streamed tabs and active selection without
+			// tearing down controls mounted inside the active tab body.
+			myui.Dynamic(func() {
+				sel := activeTabID()
+				cur := k
+				if live, ok := sess.resolveNodeByID(nodeID); ok {
+					cur = live.Kind
+				}
+				if len(cur.Tabs) == 0 {
+					return
+				}
+				choices := make([]design.PillChoice, len(cur.Tabs))
+				for i, tab := range cur.Tabs {
+					choices[i] = design.PillChoice{ID: tab.ID, Label: tab.Label}
+				}
+				design.PillTabs(choices, sel, func(tabID string) {
+					updater(bindKey, kit.TextValue(tabID))
+				}, p, nil)
+			})
+			myui.DynamicOn(activeTabID, func(selectedID string) {
+				if selectedID == "" {
+					return
+				}
+				myui.Column().Style(style.Gap(8)).Children(func() {
+					myui.For(
+						func() []string {
+							trackDoc()
+							if docNode, ok := sess.runtime.Doc().Node(nodeID); ok {
+								for _, tab := range docNode.Kind.Tabs {
+									if tab.ID == selectedID {
+										return tab.Children
+									}
+								}
+							}
+							return nil
+						},
+						func(childID string) string { return childID },
+						func(childID string) {
+							if ch, ok := sess.resolveNodeByID(childID); ok {
+								renderNode(p, sess, ch, trackDoc, updater, width)
+							}
+						},
+					)
+				})
+			})
 		})
 
-	case genuikit.KindDivider:
-		lbl := ""
-		if k.LabelOpt != nil {
-			lbl = *k.LabelOpt
-		}
-		design.LabeledDivider(lbl, p)
-
-	case genuikit.KindText:
-		design.Text(k.ValueText, design.RoleBody, p,
-			style.FontSize(textSizePt(k.Size)),
-			style.TextColor(toneColor(k.Tone, p)),
-		)
-
-	case genuikit.KindMarkdown:
-		if renderMD != nil {
-			renderMD(p, k.Text, width)
-		} else {
-			mymd.View(k.Text, widgets.PapertrailsMarkdownOptions(p))
-		}
-
-	case genuikit.KindMetric:
-		delta := ""
-		if k.Delta != nil {
-			delta = *k.Delta
-		}
-		design.MetricCard(design.MetricCardOptions{
-			Label: k.Label,
-			Value: k.ValueText,
-			Delta: delta,
-		}, p)
-
-	case genuikit.KindBadge:
-		bg, fg := badgeColors(k.Tone, p)
-		myui.Box().Style(
-			style.PaddingX(8),
-			style.PaddingY(2),
-			style.Radius(999),
-			style.Background(bg),
-		).Children(func() {
-			design.Text(k.Label, design.RoleCaption, p, style.TextColor(fg), style.NoWrap(true))
+	case kit.KindMetric:
+		myui.Dynamic(func() {
+			if sess.rev != nil {
+				_ = sess.rev.Get()
+			}
+			cur := k
+			if live, ok := sess.resolveNodeByID(nodeID); ok {
+				cur = live.Kind
+			}
+			design.MetricCard(design.MetricCardOptions{
+				Label: cur.Label,
+				Value: cur.ValueText,
+			}, p)
 		})
 
-	case genuikit.KindProgress:
-		lbl := ""
-		if k.LabelOpt != nil {
-			lbl = *k.LabelOpt
-		}
-		design.ProgressCard(lbl, k.Ratio, p)
+	case kit.KindProgress:
+		myui.Dynamic(func() {
+			if sess.rev != nil {
+				_ = sess.rev.Get()
+			}
+			cur := k
+			if live, ok := sess.resolveNodeByID(nodeID); ok {
+				cur = live.Kind
+			}
+			design.ProgressCard(cur.Label, cur.Ratio, p)
+		})
 
-	case genuikit.KindCallout:
-		title := ""
-		if k.Title != nil {
-			title = *k.Title
-		}
-		design.CalloutCard(mapCalloutTone(k.CalloutKind), title, k.Body, p)
+	case kit.KindTable:
+		myui.Dynamic(func() {
+			trackDoc()
+			if sess.rev != nil {
+				_ = sess.rev.Get()
+			}
+			cur := k
+			if live, ok := sess.resolveNodeByID(nodeID); ok {
+				cur = live.Kind
+			}
+			if len(cur.TableColumns) == 0 {
+				return
+			}
+			cols := make([]design.TableColumn, len(cur.TableColumns))
+			for i, c := range cur.TableColumns {
+				cols[i] = design.TableColumn{Label: c.Label, Align: style.Start}
+			}
+			rows := make([][]string, len(cur.TableRows))
+			for i, r := range cur.TableRows {
+				rows[i] = r.Cells
+			}
+			design.DataTable(cols, rows, p)
+		})
 
-	case genuikit.KindTable:
-		cols := make([]design.TableColumn, len(k.TableColumns))
-		for i, c := range k.TableColumns {
-			cols[i] = design.TableColumn{Label: c.Label, Align: textAlign(c.Align)}
-		}
-		rows := make([][]string, len(k.TableRows))
-		for i, r := range k.TableRows {
-			rows[i] = r.Cells
-		}
-		design.DataTable(cols, rows, p)
-
-	case genuikit.KindSlider:
+	case kit.KindSlider:
 		step := k.Step
 		if step <= 0 || math.IsInf(step, 0) || math.IsNaN(step) {
 			step = 1
 		}
-		cur := k.NumValue
 		lo, hi := k.Min, k.Max
-		displayVal := widgets.FormatCleanNumber(cur)
-		if k.Unit != nil && *k.Unit != "" {
-			displayVal += " " + *k.Unit
-		}
+		unit := k.Unit
 		bindKey := k.Bind
-		decVal := snapClamped(cur-step, lo, hi, step)
-		incVal := snapClamped(cur+step, lo, hi, step)
+		sig := sess.numberSignal(bindKey, k.NumValue)
 
+		// StepSlider stays mounted across state updates and sibling stream appends so
+		// dragging and arrow-key stepping never lose pointer capture or keyboard focus.
 		myui.Column().Style(style.Gap(4)).Children(func() {
-			myui.Row().Style(style.Gap(8), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
+			myui.Row().Style(style.Gap(8), style.Wrap(true), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
 				design.Text(k.Label, design.RoleBody, p, style.FontSize(12.5))
 				myui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
 					design.PillButton("-", p.Page, p.Line, p.Muted, func() {
-						updater(bindKey, genuikit.MustNumberValue(decVal))
+						next := snapClamped(sig.Peek()-step, lo, hi, step)
+						updater(bindKey, kit.MustNumberValue(next))
 					})
-					design.Text(displayVal, design.RoleMuted, p, style.NoWrap(true))
+					myui.Text(func() string {
+						v := sig.Get()
+						display := widgets.FormatCleanNumber(v)
+						if unit != "" {
+							display += " " + unit
+						}
+						return display
+					}).Style(append(design.TextAttrs(design.RoleMuted, p), style.NoWrap(true))...)
 					design.PillButton("+", p.Page, p.Line, p.Muted, func() {
-						updater(bindKey, genuikit.MustNumberValue(incVal))
+						next := snapClamped(sig.Peek()+step, lo, hi, step)
+						updater(bindKey, kit.MustNumberValue(next))
 					})
 				})
 			})
-			sig := myui.NewSignal(cur)
 			myui.StepSlider(sig, lo, hi, step).Label(k.Label).OnChange(func() {
-				updater(bindKey, genuikit.MustNumberValue(sig.Get()))
+				updater(bindKey, kit.MustNumberValue(sig.Peek()))
 			})
 		})
 
-	case genuikit.KindSwitch:
-		sig := myui.NewSignal(k.Checked)
+	case kit.KindSwitch:
 		bindKey := k.Bind
+		sig := sess.boolSignal(bindKey, k.Checked)
 		design.SwitchControl(sig, k.Label).OnChange(func() {
-			updater(bindKey, genuikit.BoolValue(sig.Get()))
+			updater(bindKey, kit.BoolValue(sig.Peek()))
 		})
 
-	case genuikit.KindSelect:
-		choices := make([]design.PillChoice, len(k.Options))
-		for i, o := range k.Options {
-			choices[i] = design.PillChoice{ID: o.Value, Label: o.Label}
-		}
+	case kit.KindSelect:
 		bindKey := k.Bind
-		design.PillSelect(k.Label, choices, k.Selected, func(val string) {
-			updater(bindKey, genuikit.TextValue(val))
-		}, p)
-
-	case genuikit.KindChart:
-		if k.Chart == nil {
-			return
-		}
-		specJSON, gerr := k.Chart.ToChartSpecJSON()
-		if gerr != nil {
-			design.Text(gerr.Error(), design.RoleMuted, p, style.TextColor(p.Berry))
-			return
-		}
-		title := ""
-		if k.Chart.Title != nil {
-			title = *k.Chart.Title
-		}
-		widgets.ChartCard(p, specJSON, title, width)
-
-	case genuikit.KindDiagram:
-		widgets.DiagramCard(p, k.Source, width, nil)
-
-	case genuikit.KindCanvas:
-		widgets.CanvasCard(p, k.Data, width)
-
-	case genuikit.KindCodeBlock:
-		lang := ""
-		if k.Language != nil {
-			lang = *k.Language
-		}
-		widgets.CodeBlock(p, widgets.CodeBlockOptions{
-			Language:        lang,
-			Code:            k.Code,
-			ShowLineNumbers: true,
+		myui.Dynamic(func() {
+			if sess.rev != nil {
+				_ = sess.rev.Get()
+			}
+			cur := k
+			if live, ok := sess.resolveNodeByID(nodeID); ok {
+				cur = live.Kind
+			}
+			choices := make([]design.PillChoice, len(cur.Options))
+			for i, o := range cur.Options {
+				choices[i] = design.PillChoice{ID: o.Value, Label: o.Label}
+			}
+			design.PillSelect(cur.Label, choices, cur.Selected, func(val string) {
+				updater(bindKey, kit.TextValue(val))
+			}, p)
 		})
-	}
-}
 
-func styleAlign(a genuikit.Align) style.Alignment {
-	switch a {
-	case genuikit.AlignCenter:
-		return style.Center
-	case genuikit.AlignEnd:
-		return style.End
-	case genuikit.AlignStretch:
-		return style.Stretch
-	default:
-		return style.Start
-	}
-}
+	case kit.KindChartChoice:
+		myui.Dynamic(func() {
+			if sess.rev != nil {
+				_ = sess.rev.Get()
+			}
+			cur := k
+			if live, ok := sess.resolveNodeByID(nodeID); ok {
+				cur = live.Kind
+			}
+			if cur.Chart != nil {
+				renderChartChoice(p, *cur.Chart, updater)
+			}
+		})
 
-func textAlign(a genuikit.TextAlign) style.Alignment {
-	switch a {
-	case genuikit.TextAlignCenter:
-		return style.Center
-	case genuikit.TextAlignRight:
-		return style.End
-	default:
-		return style.Start
-	}
-}
-
-func textSizePt(s genuikit.TextSize) float32 {
-	switch s {
-	case genuikit.TextXs:
-		return 11.0
-	case genuikit.TextSm:
-		return 12.5
-	case genuikit.TextLg:
-		return 16.0
-	case genuikit.TextXl:
-		return 20.0
-	default:
-		return 14.0
-	}
-}
-
-func toneColor(t genuikit.Tone, p design.Palette) style.Color {
-	switch t {
-	case genuikit.ToneMuted:
-		return p.Muted
-	case genuikit.ToneAccent:
-		return p.Accent
-	case genuikit.TonePositive:
-		return p.OkInk
-	case genuikit.ToneWarning:
-		return p.WarnInk
-	case genuikit.ToneDanger:
-		return p.Berry
-	default:
-		return p.Ink
-	}
-}
-
-func badgeColors(t genuikit.Tone, p design.Palette) (bg, fg style.Color) {
-	switch t {
-	case genuikit.ToneMuted:
-		return p.Hover, p.Muted
-	case genuikit.ToneAccent:
-		return p.OkSoft, p.Accent
-	case genuikit.TonePositive:
-		return p.OkSoft, p.OkInk
-	case genuikit.ToneWarning:
-		return p.WarnSoft, p.WarnInk
-	case genuikit.ToneDanger:
-		return p.BadSoft, p.Berry
-	default:
-		return p.Selected, p.Ink
-	}
-}
-
-func mapCalloutTone(k genuikit.CalloutKind) design.CalloutTone {
-	switch k {
-	case genuikit.CalloutTip:
-		return design.CalloutTip
-	case genuikit.CalloutWarning:
-		return design.CalloutWarning
-	case genuikit.CalloutDanger:
-		return design.CalloutDanger
-	case genuikit.CalloutSuccess:
-		return design.CalloutSuccess
-	default:
-		return design.CalloutInfo
+	case kit.KindDiff:
+		if k.Diff != nil {
+			renderDiffChoice(p, sess, *k.Diff, updater)
+		}
 	}
 }
 

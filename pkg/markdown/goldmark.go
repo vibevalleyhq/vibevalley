@@ -180,7 +180,10 @@ func (p *Parser) convertBlock(node gast.Node, src []byte) (Block, bool) {
 			info = strings.TrimSpace(string(n.Info.Segment.Value(src)))
 		}
 		lang, meta := splitFenceInfo(info)
+		lines := n.Lines()
+		unclosed := lines.Len() > 0 && lines.At(lines.Len()-1).Stop >= len(src)
 		return Block{
+			Unclosed: unclosed,
 			Kind:     BlockCodeBlock,
 			Fenced:   true,
 			Language: lang,

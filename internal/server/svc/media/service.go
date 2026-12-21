@@ -42,7 +42,7 @@ type Deps struct {
 	Home                string
 	SyncSlices          feed.SyncFunc
 	SceneAccount        func(protocol.ProviderScene) (*protocol.SceneAccount, bool)
-	ConnectionAccount   func(connection, model string) (*protocol.SceneAccount, bool)
+	ProviderAccount     func(providerID, model string) (*protocol.SceneAccount, bool)
 	ResolveChannelAgent func(ctx context.Context, channelID string) string
 	HTTPFetcher         domainmedia.Fetcher
 	DownloadFetcher     domainmedia.Fetcher
@@ -57,7 +57,7 @@ type Service struct {
 	home                string
 	syncSlices          feed.SyncFunc
 	sceneAccount        func(protocol.ProviderScene) (*protocol.SceneAccount, bool)
-	connectionAccount   func(connection, model string) (*protocol.SceneAccount, bool)
+	providerAccount     func(providerID, model string) (*protocol.SceneAccount, bool)
 	resolveChannelAgent func(ctx context.Context, channelID string) string
 	httpFetcher         domainmedia.Fetcher
 	downloadFetcher     domainmedia.Fetcher
@@ -90,7 +90,7 @@ func Open(ctx context.Context, deps Deps) (*Service, error) {
 		home:                deps.Home,
 		syncSlices:          deps.SyncSlices,
 		sceneAccount:        deps.SceneAccount,
-		connectionAccount:   deps.ConnectionAccount,
+		providerAccount:     deps.ProviderAccount,
 		resolveChannelAgent: deps.ResolveChannelAgent,
 		httpFetcher:         httpFetch,
 		downloadFetcher:     dlFetch,

@@ -330,11 +330,10 @@ func ChatPromptDock(p design.Palette, s *shell.Shell, pg *Page) {
 			RenderPlanMarkdown: func(requestID, planMarkdown string) {
 				rich.VvMarkdown(p, rich.VvMarkdownProps{
 					Source:          planMarkdown,
-					Size:            rich.MarkdownSizeSm,
-					Mentions:        true,
-					AllowGenUI:      true,
-					AllowWidget:     true,
-					Selectable:      true,
+					Size:               rich.MarkdownSizeSm,
+					Mentions:           true,
+					AllowInteractiveUI: true,
+					Selectable:         true,
 					DisableCodeFold: true,
 					Width:           min(float32(720), chatFeedMarkdownWidth(pg)),
 					StreamEngine:    rich.CachedStreamEngine("chat-plan:"+requestID, true, true),

@@ -300,11 +300,10 @@ func (pg *Page) renderChannelNoteCard(s *shell.Shell, p design.Palette, note *pr
 func (pg *Page) renderChannelRichBody(s *shell.Shell, p design.Palette, cacheKey, text string) {
 	rich.VvMarkdown(p, rich.VvMarkdownProps{
 		Source:       text,
-		Size:         rich.MarkdownSizeBase,
-		Mentions:     true,
-		AllowGenUI:   true,
-		AllowWidget:  true,
-		Selectable:   true,
+		Size:               rich.MarkdownSizeBase,
+		Mentions:           true,
+		AllowInteractiveUI: true,
+		Selectable:         true,
 		StreamEngine: rich.CachedStreamEngine(cacheKey, true, true),
 		Highlight:    widgets.ShikiHighlight,
 		OnCodeCopy: func(code string) {

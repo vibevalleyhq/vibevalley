@@ -1,14 +1,12 @@
 package rich
 
 import (
-	"encoding/json"
 	"fmt"
 	"strings"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/components/genui"
-	"vibevalley.dev/vibevalley/gui/components/widget"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/pkg/markdown"
@@ -37,6 +35,7 @@ func renderStreamDocBlock(
 	}
 
 	if sblk.CustomKind != CustomNone {
+		ctx.unclosed = sblk.Block.Unclosed
 		renderFencedCustomOrCode(p, sblk.Block.Language, sblk.Block.Code, false, props, width, ctx)
 		return
 	}
@@ -302,62 +301,22 @@ func renderFencedCustomOrCode(
 		widgets.DiagramCard(p, code, width, props.OnDiagramPress)
 	case "canvas":
 		widgets.CanvasCard(p, code, width)
-	case "genui":
-		if props.AllowGenUI {
+	case "ui":
+		if props.AllowInteractiveUI && !ctx.inBlockquote {
 			genui.Render(p, genui.Props{
-				Spec:           code,
-				Streaming:      streaming,
-				Width:          width,
-				OnAction:       props.OnGenUIAction,
-				RenderMarkdown: renderLeafMarkdown,
+				Session:           ctx.streamEngine.blockSession(ctx.answerSlot),
+				Interrupted:       ctx.unclosed,
+				OnInsertSelection: props.OnInsertSelection,
+				Spec:              code,
+				Streaming:         streaming,
+				Width:             width,
 			})
 			return
 		}
-		renderRichCodeBlock(p, ctx.streamEngine, ctx.blockIdx, "genui", code, ctx.frozen, streaming, foldLines, props)
-	case "widget":
-		if props.AllowWidget && !streaming {
-			wProps := decodeFencedWidget(code, width, props)
-			widget.Render(p, wProps)
-			return
-		}
-		if streaming && props.AllowWidget {
-			renderStreamingBlockPlaceholder(p, "Building interactive widget…")
-			return
-		}
-		renderRichCodeBlock(p, ctx.streamEngine, ctx.blockIdx, "widget", code, ctx.frozen, streaming, foldLines, props)
+		renderRichCodeBlock(p, ctx.streamEngine, ctx.blockIdx, lang, code, ctx.frozen, streaming, foldLines, props)
 	default:
 		renderRichCodeBlock(p, ctx.streamEngine, ctx.blockIdx, lang, code, ctx.frozen, streaming, foldLines, props)
 	}
-}
-
-func decodeFencedWidget(raw string, width float32, mdProps VvMarkdownProps) widget.Props {
-	out := widget.Props{
-		WidgetID:       "md_widget",
-		Source:         raw,
-		Width:          width,
-		OnStateChange:  mdProps.OnWidgetStateChange,
-		OnAction:       mdProps.OnWidgetAction,
-		RenderMarkdown: renderLeafMarkdown,
-	}
-	trimmed := strings.TrimSpace(raw)
-	if !strings.HasPrefix(trimmed, "{") {
-		return out
-	}
-	var env struct {
-		Title    string                     `json:"title"`
-		Source   string                     `json:"source"`
-		Props    json.RawMessage            `json:"props"`
-		State    map[string]json.RawMessage `json:"state"`
-		TaskMode bool                       `json:"taskMode"`
-	}
-	if err := json.Unmarshal([]byte(trimmed), &env); err == nil && strings.TrimSpace(env.Source) != "" {
-		out.Title = env.Title
-		out.Source = env.Source
-		out.PropsJSON = string(env.Props)
-		out.InitialState = env.State
-		out.TaskMode = env.TaskMode
-	}
-	return out
 }
 
 func renderKpiBlock(p design.Palette, raw string) {

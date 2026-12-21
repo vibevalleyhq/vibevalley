@@ -2,7 +2,6 @@ package settings
 
 import (
 	"slices"
-	"strings"
 	"testing"
 
 	myui "github.com/egoist/mygo/ui"
@@ -36,30 +35,20 @@ func TestSetupUXProviderSourceAndOnboarding(t *testing.T) {
 	pg, sh, _ := newTestSettingsHarness(t)
 	sh.Locale = protocol.LocaleZh
 
-	t.Setenv("DEEPSEEK_API_KEY", "sk-env-test-123456")
-	lblEnv, _ := pg.providerSourceBadge(sh, ProviderConfig{ID: "deepseek"})
-	if !strings.Contains(lblEnv, "环境变量") {
-		t.Fatalf("expected env var badge for deepseek, got %q", lblEnv)
+	srcConfig := protocol.KeySourceConfig
+	srcSettings := protocol.KeySourceSettings
+	if lbl, _ := pmVerifyTag(true, protocol.Provider{Id: "deepseek", Key: protocol.KeyStatus{Source: &srcConfig}}); lbl != "环境变量" {
+		t.Fatalf("expected env var tag for config source, got %q", lbl)
 	}
-	lblSet, _ := pg.providerSourceBadge(sh, ProviderConfig{ID: "openai", Configured: true})
-	if !strings.Contains(lblSet, "settings.json") {
-		t.Fatalf("expected settings.json badge for configured openai, got %q", lblSet)
+	if lbl, _ := pmVerifyTag(true, protocol.Provider{Id: "openai", Key: protocol.KeyStatus{Source: &srcSettings}}); lbl != "待验证" {
+		t.Fatalf("expected unverified tag for saved unverified key, got %q", lbl)
 	}
-	lblNone, _ := pg.providerSourceBadge(sh, ProviderConfig{ID: "xai"})
-	if lblNone != "未配置" {
-		t.Fatalf("expected 未配置 badge for xai, got %q", lblNone)
+	if lbl, _ := pmVerifyTag(true, protocol.Provider{Id: "xai"}); lbl != "未配置" {
+		t.Fatalf("expected unconfigured tag for empty key, got %q", lbl)
 	}
 
-	for _, envKey := range providerEnvVars {
-		t.Setenv(envKey, "")
-	}
-	pg.mu.Lock()
-	for i := range pg.ProviderConfigs {
-		pg.ProviderConfigs[i].Configured = false
-	}
-	pg.mu.Unlock()
 	if pg.HasConfiguredAIProvider(sh) {
-		t.Fatalf("expected HasConfiguredAIProvider=false when all providers cleared")
+		t.Fatalf("expected HasConfiguredAIProvider=false when no verified chat provider loaded")
 	}
 
 	sh.Navigate("/settings/providers")

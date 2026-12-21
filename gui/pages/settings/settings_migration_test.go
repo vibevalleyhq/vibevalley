@@ -66,11 +66,11 @@ func newSettingsMockTransport() *settingsMockTransport {
 		provider: protocol.ProviderStatus{
 			Revision: 3,
 			Chat:     protocol.ReadinessReady(),
-			Connections: []protocol.ProviderConnection{
+			Providers: []protocol.Provider{
 				{
 					Id:      "deepseek",
 					Name:    "DeepSeek",
-					Adapter: protocol.ProviderConnectionAdapterDeepSeek,
+					Kind:    protocol.ProviderKindDeepSeek,
 					Enabled: true,
 					Key:     protocol.KeyStatus{Source: &srcSettings, Hint: &hint},
 					BaseUrl: &baseURL,
@@ -82,7 +82,7 @@ func newSettingsMockTransport() *settingsMockTransport {
 				{
 					Id:      "moss",
 					Name:    "MOSS",
-					Adapter: protocol.ProviderConnectionAdapterMoss,
+					Kind:    protocol.ProviderKindMoss,
 					Enabled: true,
 					BaseUrl: &mossURL,
 					Models: []protocol.ProviderModel{
@@ -90,8 +90,8 @@ func newSettingsMockTransport() *settingsMockTransport {
 					},
 				},
 			},
-			Orchestrator: &protocol.ProviderBinding{Connection: "deepseek", Model: "deepseek-chat"},
-			Speech:       &protocol.ProviderBinding{Connection: "moss", Model: "moss-ttsd-v0.5"},
+			Orchestrator: &protocol.ProviderBinding{Provider: "deepseek", Model: "deepseek-chat"},
+			Speech:       &protocol.ProviderBinding{Provider: "moss", Model: "moss-ttsd-v0.5"},
 		},
 		github: protocol.GitHubStatus{
 			Installed: true,
@@ -173,9 +173,9 @@ func (m *settingsMockTransport) Call(_ context.Context, op string, payload json.
 		var req protocol.ProviderVerifyRequest
 		if json.Unmarshal(payload, &req) == nil {
 			m.provider.Revision++
-			for i := range m.provider.Connections {
-				if m.provider.Connections[i].Id == req.Connection {
-					m.provider.Connections[i].Verification = &protocol.ProviderVerification{
+			for i := range m.provider.Providers {
+				if m.provider.Providers[i].Id == req.Provider {
+					m.provider.Providers[i].Verification = &protocol.ProviderVerification{
 						Status: protocol.ProviderVerificationStatusVerified,
 					}
 				}
@@ -184,7 +184,7 @@ func (m *settingsMockTransport) Call(_ context.Context, op string, payload json.
 		return encode(m.provider), nil
 	case protocol.EndpointProviderVoiceList.Op():
 		return encode(protocol.ProviderVoiceListing{
-			Connection: "moss",
+			Provider: "moss",
 			Revision:   m.provider.Revision,
 			Voices: []protocol.ProviderVoiceListingVoices{
 				{Id: "v1", Name: "MOSS Calm"},
@@ -527,7 +527,7 @@ func TestSettingsMigrationRPCRoundTrips(t *testing.T) {
 		t.Fatalf("click provider-verify-deepseek: %v", err)
 	}
 	tt.Frame()
-	pg.addProviderConnection(sh, protocol.ProviderConnectionAdapterOpenAi)
+	pg.addProvider(sh, protocol.ProviderKindOpenAi)
 	tt.Frame()
 	if err := tt.Click("providers-save"); err != nil {
 		t.Fatalf("click providers-save: %v", err)

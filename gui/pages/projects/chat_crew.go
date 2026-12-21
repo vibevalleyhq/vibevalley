@@ -409,7 +409,7 @@ func renderSessionCrewDock(p design.Palette, s *shell.Shell, pg *Page) {
 
 		myui.Column().
 			Label("projects-crew-dock").
-			Style(style.NoShrink(true), style.Width(style.Percent(100)), style.Align(style.Center), style.Padding(6, 12, 2, 12), style.Background(p.Page)).
+			Style(style.NoShrink(true), style.Width(style.Percent(100)), style.Align(style.Center), style.Padding(6, 12, 2, 12)).
 			Children(func() {
 				myui.Column().
 					Style(style.Width(style.Percent(100)), style.MaxWidth(800), style.Gap(6)).

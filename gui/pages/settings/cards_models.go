@@ -21,9 +21,9 @@ const modelsPickerLimit = 10
 // primary-binding picker and "<scene>:fallback" for the fallback picker. A nil source keeps the
 // corresponding picker closed.
 type ModelsPolicyPanelProps struct {
-	Zh          bool
-	Connections []protocol.ProviderConnection
-	Readiness   map[protocol.Feature]protocol.Readiness
+	Zh        bool
+	Providers []protocol.Provider
+	Readiness map[protocol.Feature]protocol.Readiness
 
 	// Bindings holds the primary binding of each scene; absent means "not set".
 	// BindingsFromStatus derives it from a protocol.ProviderStatus.
@@ -114,7 +114,7 @@ func modelsSceneGroups(zh bool) []modelsSceneGroup {
 func SceneLabel(zh bool, s protocol.ProviderScene) string {
 	switch s {
 	case protocol.ProviderSceneOrchestrator:
-		return tr(zh, "Primary Chat", "主力对话")
+		return tr(zh, "Primary Chat (Vivian)", "主力对话（Vivian）")
 	case protocol.ProviderScenePolish:
 		return tr(zh, "Polish", "文本润色")
 	case protocol.ProviderSceneTranscription:
@@ -138,46 +138,52 @@ func SceneLabel(zh bool, s protocol.ProviderScene) string {
 	}
 }
 
-func modelsBindingAdapter(conns []protocol.ProviderConnection, b protocol.ProviderBinding) string {
-	for _, c := range conns {
-		if c.Id == b.Connection {
-			return string(c.Adapter)
+func findProviderByID(providers []protocol.Provider, id string) (protocol.Provider, bool) {
+	for _, item := range providers {
+		if item.Id == id {
+			return item, true
 		}
 	}
-	return b.Connection
+	return protocol.Provider{}, false
+}
+
+func modelsBindingKind(providers []protocol.Provider, b protocol.ProviderBinding) string {
+	if item, ok := findProviderByID(providers, b.Provider); ok {
+		return string(item.Kind)
+	}
+	return b.Provider
 }
 
 func modelsSceneHint(zh bool, s protocol.ProviderScene) string {
-	return tr(zh, "Needs a "+pmCapabilityLabel(s.RequiredCapability())+" model", "需要 "+pmCapabilityLabel(s.RequiredCapability())+" 模型")
+	if s == protocol.ProviderSceneOrchestrator {
+		return tr(zh, "Default provider & model for Vivian and built-in chat", "Vivian 与内置主力对话默认使用的模型商与模型")
+	}
+	return tr(zh, "Needs a "+string(s.RequiredCapability())+" model", "需要 "+string(s.RequiredCapability())+" 模型")
+}
+
+var searchEngineLabels = map[protocol.WebSearchEngine]string{
+	protocol.WebSearchEngineTavily:  "Tavily",
+	protocol.WebSearchEngineExa:     "Exa",
+	protocol.WebSearchEngineBrave:   "Brave",
+	protocol.WebSearchEngineBocha:   "Bocha",
+	protocol.WebSearchEngineSearxng: "SearXNG",
 }
 
 func modelsEngineLabel(zh bool, e protocol.WebSearchEngine) string {
-	switch e {
-	case protocol.WebSearchEngineAuto:
+	if e == protocol.WebSearchEngineAuto {
 		return tr(zh, "Auto", "自动")
-	case protocol.WebSearchEngineTavily:
-		return "Tavily"
-	case protocol.WebSearchEngineExa:
-		return "Exa"
-	case protocol.WebSearchEngineBrave:
-		return "Brave"
-	case protocol.WebSearchEngineBocha:
-		return "Bocha"
-	case protocol.WebSearchEngineSearxng:
-		return "SearXNG"
-	default:
-		return string(e)
 	}
+	if lbl, ok := searchEngineLabels[e]; ok {
+		return lbl
+	}
+	return string(e)
 }
 
-// modelsBindingText renders "<connection> · <model>".
-func modelsBindingText(conns []protocol.ProviderConnection, b protocol.ProviderBinding) string {
-	name := b.Connection
-	for _, c := range conns {
-		if c.Id == b.Connection {
-			name = pmConnTitle(c)
-			break
-		}
+// modelsBindingText renders "<provider> · <model>".
+func modelsBindingText(providers []protocol.Provider, b protocol.ProviderBinding) string {
+	name := b.Provider
+	if item, ok := findProviderByID(providers, b.Provider); ok {
+		name = pmProviderTitle(item)
 	}
 	return name + " · " + b.Model
 }
@@ -301,8 +307,8 @@ func modelsSceneRow(p design.Palette, props ModelsPolicyPanelProps, scene protoc
 			})
 			if bound {
 				myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-					design.ProviderLogo(modelsBindingAdapter(props.Connections, binding), 16, p)
-					design.Tag(modelsBindingText(props.Connections, binding), design.TagToneOk, p).Label("models-binding-" + sid)
+					design.ProviderLogo(modelsBindingKind(props.Providers, binding), 16, p)
+					design.Tag(modelsBindingText(props.Providers, binding), design.TagToneOk, p).Label("models-binding-" + sid)
 				})
 			} else {
 				inheritTxt := tr(props.Zh, "Not set", "未设置")
@@ -378,7 +384,7 @@ func modelsFallbacks(p design.Palette, props ModelsPolicyPanelProps, scene proto
 				).
 				Children(func() {
 					caption(p, fmt.Sprintf("%d", idx+1), 11, design.FontWeightRegular, p.Faint)
-					design.Ellipsis(modelsBindingText(props.Connections, bind), design.RoleMuted, p, style.TextColor(p.Ink), style.Grow(1), style.MinWidth(0))
+					design.Ellipsis(modelsBindingText(props.Providers, bind), design.RoleMuted, p, style.TextColor(p.Ink), style.Grow(1), style.MinWidth(0))
 					if idx > 0 {
 						design.IconButton("moveUp", tr(props.Zh, "Move up", "上移"), false, p).
 							Label(fmt.Sprintf("models-fallback-up-%s-%d", sid, idx)).
@@ -415,28 +421,28 @@ func modelsTogglePicker(src BoolSource, key string) {
 	}
 }
 
-// modelsPicker renders the searchable (connection, model) option list inside an anchored Popover.
+// modelsPicker renders the searchable (provider, model) option list inside an anchored Popover.
 // Options are the models whose capabilities include the scene's required capability.
 // Prefer a saved but unverified key, then a provider with the requested capability.
-func modelsSetupTarget(conns []protocol.ProviderConnection, scene protocol.ProviderScene) (protocol.ProviderConnection, bool) {
-	var best protocol.ProviderConnection
+func modelsSetupTarget(providers []protocol.Provider, scene protocol.ProviderScene) (protocol.Provider, bool) {
+	var best protocol.Provider
 	bestScore := -1
-	for _, c := range conns {
-		if pmConnActive(c) {
+	for _, item := range providers {
+		if pmProviderActive(item) {
 			continue
 		}
 		score := 0
-		for _, m := range c.Models {
+		for _, m := range item.Models {
 			if slices.Contains(m.Capabilities, scene.RequiredCapability()) {
 				score = 2
 				break
 			}
 		}
-		if c.Key.Source != nil {
+		if item.Key.Source != nil {
 			score++
 		}
 		if score > bestScore {
-			best = c
+			best = item
 			bestScore = score
 		}
 	}
@@ -449,7 +455,7 @@ func modelsPicker(anchor myui.Element, p design.Palette, props ModelsPolicyPanel
 	if open == nil {
 		return
 	}
-	all := pmModelsFor(props.Connections, scene)
+	all := pmModelsFor(props.Providers, scene)
 	query := props.PickerQuery.Bind(key)
 	endPlace := myui.Placement{Side: myui.SideBottom, Align: style.End}
 	design.Popover(anchor, open, design.PopoverOptions{Width: 340, Placement: &endPlace}, func() {
@@ -484,13 +490,14 @@ func modelsPicker(anchor myui.Element, p design.Palette, props ModelsPolicyPanel
 					myui.Watch(func() string { return query.Get() }, func(_, _ string) { cursor.Set(0) })
 				}
 				myui.Dynamic(func() {
-					q := ""
+					rawQ := ""
 					if query != nil {
-						q = strings.ToLower(strings.TrimSpace(query.Get()))
+						rawQ = strings.TrimSpace(query.Get())
 					}
+					q := strings.ToLower(rawQ)
 					var matches []protocol.ProviderBinding
 					for _, b := range all {
-						if q == "" || strings.Contains(strings.ToLower(modelsBindingText(props.Connections, b)), q) {
+						if q == "" || strings.Contains(strings.ToLower(modelsBindingText(props.Providers, b)), q) {
 							matches = append(matches, b)
 						}
 					}
@@ -500,8 +507,26 @@ func modelsPicker(anchor myui.Element, p design.Palette, props ModelsPolicyPanel
 							caption(p, locales.SetupNoFilterMatches(), 12, 400, p.Muted).Label("models-empty-" + key)
 							return
 						}
-						if target, ok := modelsSetupTarget(props.Connections, scene); ok && props.OnVerifyProvider != nil {
-							design.ActionButton(locales.SetupVerifyProvider(pmConnTitle(target)), design.ButtonPrimary, p).Label("models-verify-" + target.Id).OnClick(func() {
+						if scene.RequiredCapability() == protocol.ModelCapabilityChat {
+							for _, item := range props.Providers {
+								if pmProviderActive(item) && item.Kind != protocol.ProviderKindMoss {
+									target := item
+									if props.OnVerifyProvider != nil {
+										design.ActionButton(
+											tr(props.Zh, "Add models in "+pmProviderTitle(target), "去 "+pmProviderTitle(target)+" 添加模型"),
+											design.ButtonPrimary, p,
+										).Label("models-add-models-" + target.Id).OnClick(func() {
+											open.Set(false)
+											props.OnVerifyProvider(target.Id, key)
+										})
+									}
+									caption(p, tr(props.Zh, "This provider has no models yet. Add models in Model Providers first.", "该供应商下暂无模型，请先在模型服务商页添加模型。"), 12, 400, p.Muted).Label("models-empty-" + key)
+									return
+								}
+							}
+						}
+						if target, ok := modelsSetupTarget(props.Providers, scene); ok && props.OnVerifyProvider != nil {
+							design.ActionButton(locales.SetupVerifyProvider(pmProviderTitle(target)), design.ButtonPrimary, p).Label("models-verify-" + target.Id).OnClick(func() {
 								open.Set(false)
 								props.OnVerifyProvider(target.Id, key)
 							})
@@ -509,20 +534,20 @@ func modelsPicker(anchor myui.Element, p design.Palette, props ModelsPolicyPanel
 						caption(p, tr(props.Zh, "No matching models. Verify a provider first.", "没有匹配的模型，请先验证服务商。"), 12, 400, p.Muted).Label("models-empty-" + key)
 						return
 					}
-					shown := matches
-					if len(shown) > modelsPickerLimit {
-						shown = shown[:modelsPickerLimit]
+					visible = matches
+					if len(visible) > modelsPickerLimit {
+						visible = visible[:modelsPickerLimit]
 					}
-					visible = shown
-					idx := min(cursor.Get(), len(shown)-1)
+					idx := min(cursor.Get(), len(visible)-1)
 					myui.Column().Style(style.Width(style.Percent(100)), style.Gap(2)).Children(func() {
-						for i, b := range shown {
+						for i, b := range visible {
 							bg := style.Transparent
 							if idx == i {
 								bg = p.Hover
 							}
+							text := modelsBindingText(props.Providers, b)
 							myui.ButtonBase().
-								Label(labelPrefix+string(scene)+"-"+b.Connection+"-"+b.Model).
+								Label(labelPrefix+string(scene)+"-"+b.Provider+"-"+b.Model).
 								Style(
 									style.Direction(style.Horizontal),
 									style.Width(style.Percent(100)),
@@ -541,16 +566,16 @@ func modelsPicker(anchor myui.Element, p design.Palette, props ModelsPolicyPanel
 								}).
 								Children(func() {
 									if idx == i {
-										design.Icon("next", 12, p.Accent).Label("models-cursor-" + b.Connection + "-" + b.Model)
+										design.Icon("next", 12, p.Accent).Label("models-cursor-" + b.Provider + "-" + b.Model)
 									}
-									design.ProviderLogo(modelsBindingAdapter(props.Connections, b), 16, p)
-									design.Ellipsis(modelsBindingText(props.Connections, b), design.RoleBody, p, style.Grow(1), style.MinWidth(0))
+									design.ProviderLogo(modelsBindingKind(props.Providers, b), 16, p)
+									design.Ellipsis(text, design.RoleBody, p, style.Grow(1), style.MinWidth(0))
 									if mode == "bind" && props.Bindings[scene] == b {
-										design.TagWithIcon("check", locales.SetupCurrentModel(), design.TagToneOk, p).Label("models-current-" + b.Connection + "-" + b.Model)
+										design.TagWithIcon("check", locales.SetupCurrentModel(), design.TagToneOk, p).Label("models-current-" + b.Provider + "-" + b.Model)
 									}
 								})
 						}
-						if extra := len(matches) - len(shown); extra > 0 {
+						if extra := len(matches) - len(visible); extra > 0 {
 							caption(p, tr(props.Zh, fmt.Sprintf("+%d more — refine the filter", extra), fmt.Sprintf("另有 %d 个，请缩小筛选范围", extra)), 11, 400, p.Faint)
 						}
 					})

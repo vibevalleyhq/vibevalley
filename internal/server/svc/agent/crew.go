@@ -101,7 +101,7 @@ func (a *Service) deliverIdleSubagentReports(ctx context.Context, sessionID stri
 	a.notifySessionEvent(sid)
 	a.notifySlices(ctx, protocol.SliceMaskSessions)
 	if live != nil && fake == nil {
-		a.startLiveTurn(ctx, live, s, cfg, runID, lastSeq, wakeupPrompt, nil)
+		a.startLiveTurn(ctx, live, s, cfg, runID, lastSeq, protocol.SessionSendInput{Text: wakeupPrompt})
 	}
 }
 

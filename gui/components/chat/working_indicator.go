@@ -72,7 +72,7 @@ func WorkingIndicator(p design.Palette, startedAtMs int64) {
 			agentThinkingGlyph(ThinkingStars, true, p)
 			myui.Box().
 				Label("chat-working-live-meta").
-				Style(style.Grow(1), style.MinWidth(80), style.Height(18), style.Overflow(style.Clip)).
+				Style(style.Grow(1), style.MinWidth(80), style.Height(22)).
 				Draw(func(pt *myui.Painter, r myui.Rect) {
 					elapsedMs := max(int64(0), time.Now().UnixMilli()-startedAtMs)
 					elapsedSec := elapsedMs / 1000

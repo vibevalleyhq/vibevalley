@@ -99,6 +99,9 @@ func OptimisticPermStrip(p design.Palette, items []OptimisticPermNotice, zh bool
 // PromptDock renders pending Plan, Permission, and Ask-User cards with a 1/N pager and keyboard shortcuts.
 func PromptDock(p design.Palette, props PromptDockProps) {
 	if len(props.Prompts) == 0 {
+		if len(props.OptimisticNotices) == 0 {
+			return
+		}
 		myui.Column().
 			Style(style.NoShrink(true), style.Width(style.Percent(100)), style.Align(style.Center), style.Padding(2, 12, 2, 12)).
 			Children(func() {
@@ -113,7 +116,7 @@ func PromptDock(p design.Palette, props PromptDockProps) {
 
 	myui.Column().
 		Label("chat-prompt-dock").
-		Style(style.NoShrink(true), style.Width(style.Percent(100)), style.Align(style.Center), style.Padding(6, 12, 2, 12), style.Background(p.Page)).
+		Style(style.NoShrink(true), style.Width(style.Percent(100)), style.Align(style.Center), style.Padding(6, 12, 2, 12)).
 		Children(func() {
 			myui.Column().
 				Style(style.Width(style.Percent(100)), style.MaxWidth(800), style.Gap(6)).

@@ -422,8 +422,8 @@ func (m *Media) bound(scene protocol.ProviderScene) (Account, *protocol.ApiError
 	return keyedAccount(*acc), nil
 }
 
-func (m *Media) onConnection(connection string) (Account, bool) {
-	acc, ok := m.host.ConnectionAccount(connection, "")
+func (m *Media) onConnection(providerID string) (Account, bool) {
+	acc, ok := m.host.ProviderAccount(providerID, "")
 	if !ok || acc == nil {
 		return Account{}, false
 	}
@@ -431,7 +431,7 @@ func (m *Media) onConnection(connection string) (Account, bool) {
 }
 
 func (m *Media) accountOf(r *Record) (Account, *protocol.ApiError) {
-	acc, ok := m.host.ConnectionAccount(r.Connection, r.Model)
+	acc, ok := m.host.ProviderAccount(r.Connection, r.Model)
 	if !ok || acc == nil {
 		return Account{}, refusedErr(r.Ask.words().accountChanged)
 	}

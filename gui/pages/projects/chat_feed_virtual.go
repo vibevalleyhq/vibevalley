@@ -74,13 +74,15 @@ func buildChatFeedRows(
 	capHint := len(entries) + len(optMsgs) + 4
 	rows := make([]chatFeedRowItem, 0, capHint)
 	payload := &chatFeedPayloadCache{
-		opts:            opts,
-		entries:         entries,
-		entryByKey:      make(map[string]ChatFeedEntry, len(entries)),
-		editGroupsByKey: make(map[string][]ChatFeedEntry),
-		lastUserBySeq:   make(map[int64]*protocol.SessionEvent),
-		optByID:         make(map[string]optimisticUserMsg, len(optMsgs)),
-		rowIndexBySeq:   make(map[int64]int, len(entries)),
+		opts:                    opts,
+		entries:                 entries,
+		entryByKey:              make(map[string]ChatFeedEntry, len(entries)),
+		editGroupsByKey:         make(map[string][]ChatFeedEntry),
+		lastUserBySeq:           make(map[int64]*protocol.SessionEvent),
+		optByID:                 make(map[string]optimisticUserMsg, len(optMsgs)),
+		rowIndexBySeq:           make(map[int64]int, len(entries)),
+		assistantStreamingByKey: make(map[string]bool),
+		assistantDurationByKey:  make(map[string]int64),
 	}
 
 	if opts.HasMore {
@@ -145,9 +147,8 @@ func buildChatFeedRows(
 			}
 		case protocol.SessionEventTypeAssistantMessage:
 			copied = opts.CopiedKeys[fmt.Sprintf("msg-copy:%d", ev.Seq)]
-			dur = lastTurnDuration
-			streaming = isTrailing && opts.Working
-			rowWorking = streaming
+			payload.assistantStreamingByKey[key] = isTrailing && opts.Working
+			payload.assistantDurationByKey[key] = lastTurnDuration
 		case protocol.SessionEventTypeAssistantThinking:
 			tk := fmt.Sprintf("think:%d", ev.Seq)
 			open, hasManual := opts.ExpandedKeys[tk]
@@ -179,19 +180,30 @@ func buildChatFeedRows(
 			dur = opts.StepDurations[ev.Seq]
 		}
 
+		contentSig := chatEventContentSig(ev)
+		rowTrailing := isTrailing
+		if ev.Type == protocol.SessionEventTypeAssistantMessage {
+			// Assistant rows pull live text/streaming/duration reactively via VvStreamingMarkdownFunc
+			// so myui.List keeps the row mounted across streaming deltas and turn completion.
+			contentSig = uint64(ev.Seq)
+			if ev.Run != nil {
+				contentSig = fnvMixStr(contentSig, *ev.Run)
+			}
+			rowTrailing = false
+		}
 		rows = append(rows, chatFeedRowItem{
 			Key:            key,
 			SessionID:      sid,
 			Kind:           chatFeedRowStep,
 			Seq:            ev.Seq,
-			ContentSig:     chatEventContentSig(ev),
+			ContentSig:     contentSig,
 			Expanded:       expanded,
 			OutputExpanded: outExpanded,
 			Copied:         copied,
 			OutputCopied:   outCopied,
 			Denied:         denied,
 			DurationMs:     dur,
-			Trailing:       isTrailing,
+			Trailing:       rowTrailing,
 			Streaming:      streaming,
 			Working:        rowWorking,
 			HasTaskHud:     opts.HasTaskHud,
@@ -300,7 +312,7 @@ func buildChatFeedRows(
 	return rows, payload
 }
 
-func renderChatFeedRow(p design.Palette, s *shell.Shell, pg *Page, item chatFeedRowItem) {
+func renderChatFeedRow(p design.Palette, s *shell.Shell, pg *Page, item chatFeedRowItem, feedSnap *myui.Memo[*chatFeedPayloadCache]) {
 	payload := getChatFeedPayload(pg)
 	padTop, padBottom := float32(5), float32(5)
 	if item.SpineEnabled {
@@ -385,7 +397,7 @@ func renderChatFeedRow(p design.Palette, s *shell.Shell, pg *Page, item chatFeed
 							ConnectBelow: item.SpineBelow,
 							ActiveBranch: item.SpineActive,
 						}
-						renderChatFeedStep(p, s, pg, payload.opts, ev, lastUserEv, item.DurationMs, item.Trailing, spine)
+						renderChatFeedStep(p, s, pg, payload.opts, ev, lastUserEv, item.Key, item.DurationMs, item.Trailing, spine, feedSnap)
 
 					case chatFeedRowEditGroup:
 						if payload == nil {

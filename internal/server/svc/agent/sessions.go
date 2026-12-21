@@ -144,29 +144,7 @@ func (a *Service) SessionOpenWorkspace(ctx context.Context, req protocol.Session
 			return protocol.SessionWorkspace{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 		}
 		if existing != nil {
-			cfg, _ := a.sessionRepo.Config(ctx, existing.Id)
-			ws := protocol.SessionWorkspace{
-				Id:             existing.Id,
-				Session:        *existing,
-				PermissionMode: permMode,
-				UserQuestions:  &hostQuestions,
-			}
-			if cfg != nil {
-				if cfg.UserQuestions != nil {
-					ws.UserQuestions = cfg.UserQuestions
-				}
-				ws.Title = cfg.Title
-				ws.Model = cfg.Model
-				ws.Effort = cfg.Effort
-				if cfg.PermissionMode != nil {
-					ws.PermissionMode = *cfg.PermissionMode
-				}
-			}
-			if (ws.Title == nil || strings.TrimSpace(*ws.Title) == "") && !isDefaultSessionName(existing.Name, existing.Runtime) {
-				tCopy := existing.Name
-				ws.Title = &tCopy
-			}
-			return ws, nil
+			return a.buildWorkspaceSnapshot(ctx, *existing), nil
 		}
 	}
 	// Always mint VibeValley's own internal session ID ("sess_...") for new sessions;
@@ -310,7 +288,7 @@ func (a *Service) SessionSend(ctx context.Context, req protocol.SessionSendInput
 	a.notifySlices(ctx, protocol.SliceMaskSessions)
 
 	if live != nil && fake == nil {
-		a.startLiveTurn(ctx, live, s, cfg, runID, nextSeq, req.Text, req.Attachments)
+		a.startLiveTurn(ctx, live, s, cfg, runID, nextSeq, req)
 	}
 	return nil
 }
@@ -322,8 +300,7 @@ func (a *Service) startLiveTurn(
 	cfg *store.SessionConfig,
 	runID string,
 	startSeq int64,
-	prompt string,
-	attachments *[]string,
+	req protocol.SessionSendInput,
 ) {
 	rtID := NormalizeRuntimeAlias(s.Runtime)
 	a.mu.Lock()
@@ -358,18 +335,14 @@ func (a *Service) startLiveTurn(
 	if prof != nil {
 		maps.Copy(envVars, prof.Env)
 	}
-	var appendSys *string
-	if prof != nil {
-		if p := strings.TrimSpace(prof.Persona); p != "" {
-			appendSys = &p
-		}
-	}
+	appendSys := sessionInstructions(prof, req.InteractiveUI)
 	machineID := protocol.LocalMachineId
 	if s.Machine != nil && strings.TrimSpace(*s.Machine) != "" {
 		machineID = strings.TrimSpace(*s.Machine)
 	}
+	sessID := s.Id
 	openReq := LiveSessionOpen{
-		SessionID:          s.Id,
+		SessionID:          sessID,
 		MachineID:          machineID,
 		RuntimeID:          rtID,
 		Cwd:                cwd,
@@ -378,6 +351,11 @@ func (a *Service) startLiveTurn(
 		Env:                envVars,
 		Resume:             resumeID,
 		AppendSystemPrompt: appendSys,
+	}
+	if startSeq > 1 {
+		openReq.HandoffContext = func() string {
+			return a.buildSessionHandoffForTurn(context.Background(), sessID, rtID, startSeq)
+		}
 	}
 	if cfg != nil {
 		openReq.UserQuestions = cfg.UserQuestions
@@ -405,13 +383,13 @@ func (a *Service) startLiveTurn(
 	}
 	writer := newSessionStreamWriter(a, s.Id, runID, startSeq)
 	var liveAtts []LiveAttachment
-	if attachments != nil && len(*attachments) > 0 {
-		liveAtts = a.resolveLiveAttachments(ctx, *attachments)
+	if req.Attachments != nil && len(*req.Attachments) > 0 {
+		liveAtts = a.resolveLiveAttachments(ctx, *req.Attachments)
 	}
 	turnReq := LiveTurnRequest{
 		Open:        openReq,
 		RunID:       runID,
-		Prompt:      prompt,
+		Prompt:      req.Text,
 		Attachments: liveAtts,
 	}
 	a.tasks.Go("session-turn-"+s.Id+"-"+runID, func(taskCtx context.Context) {
@@ -538,47 +516,6 @@ func (a *Service) SessionRespondInteraction(ctx context.Context, req protocol.Se
 		SessionID: req.Id,
 		Events:    []protocol.SessionEvent{ev},
 	}}); err != nil {
-		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
-	}
-	a.notifySlices(ctx, protocol.SliceMaskSessions)
-	return nil
-}
-
-// SessionSetConfig updates session model, effort, and permission mode in SQL.
-func (a *Service) SessionSetConfig(ctx context.Context, req protocol.SessionSetConfigInput) *protocol.ApiError {
-	if _, apiErr := a.SessionGet(ctx, req.Id); apiErr != nil {
-		return apiErr
-	}
-	cfg, err := a.sessionRepo.Config(ctx, req.Id)
-	if err != nil {
-		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
-	}
-	next := store.SessionConfig{}
-	if cfg != nil {
-		next = *cfg
-	}
-	if req.Model != nil {
-		next.Model = req.Model
-	}
-	if req.Effort != nil {
-		next.Effort = req.Effort
-	}
-	if req.PermissionMode != nil {
-		next.PermissionMode = req.PermissionMode
-	}
-	if req.UserQuestions != nil {
-		next.UserQuestions = req.UserQuestions
-	}
-	a.mu.Lock()
-	live := a.liveRuntime
-	fake := a.fakeRuntime
-	a.mu.Unlock()
-	if live != nil && fake == nil {
-		if err := live.SetConfig(ctx, req.Id, req.Model, req.Effort, req.PermissionMode, req.UserQuestions); err != nil {
-			return protocol.NewApiError(protocol.BizCodeInvalidInput, err.Error())
-		}
-	}
-	if err := a.sessionRepo.PutConfig(ctx, req.Id, next); err != nil {
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
 	a.notifySlices(ctx, protocol.SliceMaskSessions)

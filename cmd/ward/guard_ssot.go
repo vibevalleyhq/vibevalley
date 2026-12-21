@@ -13,7 +13,7 @@ import (
 
 // checkSSOTInvariants enforces repository-wide SSOT boundaries across non-test Go files:
 //  1. no-raw-vibevalley-env: forbid os.Getenv/os.LookupEnv("VIBEVALLEY_*"|"DEEPSEEK_*") outside internal/env, pkg/*, and gui/design.
-//  2. no-raw-settings-secret: forbid reading protocol.Settings.DeepseekApiKey or ProviderConnection/MediaAccount.ApiKey outside svc/setting and protocol.
+//  2. no-raw-settings-secret: forbid reading protocol.Settings.DeepseekApiKey or Provider/MediaAccount.ApiKey outside svc/setting and protocol.
 //  3. no-assigned-agent-ui: forbid reading or writing protocol.Issue.AssignedAgent inside gui/* and internal/server/svc/* (Owner-only model).
 //  4. no-sync-ui-rpc: forbid synchronous Bridge.Call(...) and unbounded CallRPC(context.Background(), ...) in migrated UI packages (agents/runtimes) and OnClick closures in gui/components.
 func checkSSOTInvariants(pkg *packages.Package, file *ast.File, rp, rel string, importAliases map[string]string, allowLines allowSet, report *GuardReport) {
@@ -89,7 +89,7 @@ func checkSSOTInvariants(pkg *packages.Package, file *ast.File, rp, rel string, 
 			typeName := named.Obj().Name()
 			if checkSecret {
 				isSecretField := (typeName == "Settings" && field == "DeepseekApiKey") ||
-					((typeName == "ProviderConnection" || typeName == "MediaAccount") && field == "ApiKey")
+					((typeName == "Provider" || typeName == "MediaAccount") && field == "ApiKey")
 				if isSecretField {
 					line := pkg.Fset.Position(node.Pos()).Line
 					if !allowLines.allows(line, "raw-settings-secret") {

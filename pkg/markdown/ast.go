@@ -68,6 +68,7 @@ type Block struct {
 	Inlines []Inline `json:"inlines,omitempty"`
 
 	// BlockCodeBlock.
+	Unclosed bool   `json:"-"` // End of input interrupted a non-empty fence.
 	Fenced   bool   `json:"fenced,omitempty"`
 	Language string `json:"language,omitempty"`
 	Meta     string `json:"meta,omitempty"`

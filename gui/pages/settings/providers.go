@@ -3,7 +3,6 @@ package settings
 import (
 	"fmt"
 	"maps"
-	"os"
 	"slices"
 	"strings"
 	"time"
@@ -16,171 +15,13 @@ import (
 	"vibevalley.dev/vibevalley/locales"
 )
 
-// UpdateProviderConfig dispatches provider.update with API key/base URL for a provider connection.
-func (pg *Page) UpdateProviderConfig(s *shell.Shell, prov ProviderConfig, apiKey string) error {
-	if s == nil || s.Bridge == nil {
-		return nil
-	}
-	pg.extraMu.Lock()
-	upd := pg.buildProviderUpdateLocked()
-	if upd.Revision <= 0 {
-		upd.Revision = 1
-	}
-	pg.extraMu.Unlock()
+// SaveProviders dispatches provider.update with the current provider draft state.
+func (pg *Page) SaveProviders(s *shell.Shell) { pg.saveProviders(s, nil) }
 
-	conn := protocol.ProviderConnectionUpdate{
-		Id:      prov.ID,
-		Name:    prov.Name,
-		Adapter: providerAdapterForID(prov.ID),
-		Enabled: true,
-		BaseUrl: protocol.SetString(prov.BaseURL),
-	}
-	if k := strings.TrimSpace(apiKey); k != "" {
-		conn.Key = protocol.SetString(k)
-	}
-	replaced := false
-	for i := range upd.Connections {
-		if upd.Connections[i].Id == conn.Id {
-			upd.Connections[i] = conn
-			replaced = true
-			break
-		}
-	}
-	if !replaced {
-		upd.Connections = append(upd.Connections, conn)
-	}
-	var retErr error
-	shell.CallRPCAsync(s, "provider-update-"+prov.ID, 10*time.Second, protocol.EndpointProviderUpdate, upd, func(ps protocol.ProviderStatus, err error) {
-		retErr = err
-		pg.mu.Lock()
-		pg.SelectedProviderID = prov.ID
-		for idx := range pg.ProviderConfigs {
-			if pg.ProviderConfigs[idx].ID == prov.ID {
-				pg.ProviderConfigs[idx].Configured = err == nil
-				if err != nil {
-					pg.ProviderConfigs[idx].StatusText = locales.BoardUpdateFailed() + err.Error()
-				} else {
-					pg.ProviderConfigs[idx].StatusText = prov.Family
-				}
-			}
-		}
-		pg.mu.Unlock()
-		if err != nil {
-			s.NotifyError(prov.Name, err)
-		} else {
-			pg.markProviderSourceSettings(prov.ID)
-			if ps.Revision != 0 || len(ps.Connections) > 0 {
-				pg.extraMu.Lock()
-				writes := pg.applyProviderStatusLocked(&ps, true)
-				pg.extraMu.Unlock()
-				flushWrites(writes)
-			}
-		}
-		s.Bump()
-	})
-	return retErr
-}
-
-// VerifyProviderConfig dispatches provider.verify for a provider connection.
-func (pg *Page) VerifyProviderConfig(s *shell.Shell, prov ProviderConfig) error {
-	if s == nil || s.Bridge == nil {
-		return nil
-	}
-	pg.extraMu.Lock()
-	rev := pg.extra.providerRevision
-	if rev <= 0 {
-		rev = 1
-	}
-	pg.extraMu.Unlock()
-
-	var retErr error
-	shell.CallRPCAsync(s, "provider-verify-"+prov.ID, 15*time.Second, protocol.EndpointProviderVerify, protocol.ProviderVerifyRequest{
-		Connection: prov.ID,
-		Revision:   rev,
-	}, func(ps protocol.ProviderStatus, err error) {
-		retErr = err
-		pg.mu.Lock()
-		pg.SelectedProviderID = prov.ID
-		for idx := range pg.ProviderConfigs {
-			if pg.ProviderConfigs[idx].ID == prov.ID {
-				pg.ProviderConfigs[idx].Configured = true
-				if err != nil {
-					pg.ProviderConfigs[idx].StatusText = locales.ChannelsError() + ": " + err.Error()
-				} else {
-					pg.ProviderConfigs[idx].StatusText = locales.CommonReady()
-				}
-			}
-		}
-		pg.mu.Unlock()
-		if err != nil {
-			s.NotifyError(prov.Name, err)
-		} else {
-			pg.markProviderSourceSettings(prov.ID)
-			if ps.Revision != 0 || len(ps.Connections) > 0 {
-				pg.extraMu.Lock()
-				writes := pg.applyProviderStatusLocked(&ps, true)
-				pg.extraMu.Unlock()
-				flushWrites(writes)
-			}
-		}
-		s.Bump()
-	})
-	return retErr
-}
-
-func (pg *Page) synthesizeFallbackConnections() []protocol.ProviderConnection {
-	pg.mu.RLock()
-	configs := append([]ProviderConfig(nil), pg.ProviderConfigs...)
-	pg.mu.RUnlock()
-	out := make([]protocol.ProviderConnection, 0, len(configs))
-	for _, cfg := range configs {
-		u := cfg.BaseURL
-		var key protocol.KeyStatus
-		if cfg.Configured {
-			src := protocol.KeySourceSettings
-			key = protocol.KeyStatus{Source: &src}
-		}
-		var models []protocol.ProviderModel
-		if cfg.Model != "" {
-			models = []protocol.ProviderModel{{
-				Id:           cfg.Model,
-				Owner:        cfg.ID,
-				Capabilities: []protocol.ModelCapability{protocol.ModelCapabilityChat},
-			}}
-		}
-		out = append(out, protocol.ProviderConnection{
-			Id:      cfg.ID,
-			Name:    cfg.Name,
-			Adapter: providerAdapterForID(cfg.ID),
-			Enabled: cfg.Configured,
-			Key:     key,
-			BaseUrl: &u,
-			Models:  models,
-		})
-	}
-	return out
-}
+// VerifyProvider dispatches provider.verify for the named provider ID.
+func (pg *Page) VerifyProvider(s *shell.Shell, id string) { pg.verifyProvider(s, id) }
 
 func (pg *Page) ensureProviderStatusLoaded(s *shell.Shell) {
-	pg.extraMu.Lock()
-	if !pg.extra.providerDraftsSeeded && len(pg.extra.providerConns) == 0 {
-		pg.extra.providerDraftsSeeded = true
-		pg.extraMu.Unlock()
-		fallback := pg.synthesizeFallbackConnections()
-		var writes []func()
-		pg.extraMu.Lock()
-		if len(pg.extra.providerConns) == 0 {
-			pg.extra.providerConns = fallback
-			for _, c := range fallback {
-				writes = append(writes, pg.ensureConnDraftSignalsLocked(c)...)
-			}
-		}
-		pg.extraMu.Unlock()
-		flushWrites(writes)
-	} else {
-		pg.extraMu.Unlock()
-	}
-
 	if s == nil || s.Bridge == nil {
 		return
 	}
@@ -198,7 +39,7 @@ func (pg *Page) ensureProviderStatusLoaded(s *shell.Shell) {
 		ux.providerLoading = false
 		ux.providerLoaded = true
 		pg.uxMu.Unlock()
-		if err == nil && (ps.Revision != 0 || len(ps.Connections) > 0) {
+		if err == nil && (ps.Revision != 0 || len(ps.Providers) > 0) {
 			pg.extraMu.Lock()
 			writes := pg.applyProviderStatusLocked(&ps, false)
 			pg.extraMu.Unlock()
@@ -239,16 +80,16 @@ func (pg *Page) isProvidersDirtyLocked(reactive bool) bool {
 		}
 		return sig.Peek()
 	}
-	for _, c := range ex.providerConns {
-		key := strings.TrimSpace(readStr(ex.strFields["prov:key:"+c.Id]))
-		url := strings.TrimSpace(readStr(ex.strFields["prov:url:"+c.Id]))
-		name := strings.TrimSpace(readStr(ex.strFields["prov:name:"+c.Id]))
-		en := readBool(ex.boolFlags["prov:en:"+c.Id])
+	for _, item := range ex.providers {
+		key := strings.TrimSpace(readStr(ex.strFields["prov:key:"+item.Id]))
+		url := strings.TrimSpace(readStr(ex.strFields["prov:url:"+item.Id]))
+		name := strings.TrimSpace(readStr(ex.strFields["prov:name:"+item.Id]))
+		en := readBool(ex.boolFlags["prov:en:"+item.Id])
 		savedURL := ""
-		if c.BaseUrl != nil {
-			savedURL = strings.TrimSpace(*c.BaseUrl)
+		if item.BaseUrl != nil {
+			savedURL = strings.TrimSpace(*item.BaseUrl)
 		}
-		if key != "" || url != savedURL || name != strings.TrimSpace(c.Name) || en != c.Enabled {
+		if key != "" || url != savedURL || name != strings.TrimSpace(item.Name) || en != item.Enabled {
 			dirty = true
 		}
 	}
@@ -266,15 +107,7 @@ func (pg *Page) undoProviders(s *shell.Shell) {
 	if ex.providerStatus != nil {
 		writes = append(writes, pg.applyProviderStatusLocked(ex.providerStatus, true)...)
 	} else {
-		pg.extraMu.Unlock()
-		fb := pg.synthesizeFallbackConnections()
-		pg.extraMu.Lock()
-		ex.providerConns = fb
-		for _, c := range fb {
-			writes = append(writes, pg.ensureConnDraftSignalsLocked(c)...)
-			sig := ex.strFields["prov:key:"+c.Id]
-			writes = append(writes, func() { sig.Set("") })
-		}
+		ex.providers = nil
 	}
 	pg.extraMu.Unlock()
 	flushWrites(writes)
@@ -291,9 +124,9 @@ func (pg *Page) saveProviderDraft(s *shell.Shell, enableID string, onSaved func(
 	pg.extraMu.Lock()
 	ex := pg.extra
 	upd := pg.buildProviderUpdateLocked()
-	for i, c := range upd.Connections {
-		if c.Id == enableID {
-			upd.Connections[i].Enabled = true
+	for i, item := range upd.Providers {
+		if item.Id == enableID {
+			upd.Providers[i].Enabled = true
 		}
 	}
 	ex.providerBusy = true
@@ -320,13 +153,13 @@ func (pg *Page) saveProviderDraft(s *shell.Shell, enableID string, onSaved func(
 		if err != nil {
 			ex.providerErr = err.Error()
 		} else {
-			if ps.Revision != 0 || len(ps.Connections) > 0 {
+			if ps.Revision != 0 || len(ps.Providers) > 0 {
 				writes = pg.applyProviderStatusLocked(&ps, true)
 			} else {
 				ex.providerRemovingKeys = make(map[string]bool)
 				writes = append(writes, func() { ex.providerDirtySig.Set(false) })
-				for _, c := range ex.providerConns {
-					if sig := ex.strFields["prov:key:"+c.Id]; sig != nil {
+				for _, item := range ex.providers {
+					if sig := ex.strFields["prov:key:"+item.Id]; sig != nil {
 						ks := sig
 						writes = append(writes, func() { ks.Set("") })
 					}
@@ -346,7 +179,7 @@ func (pg *Page) saveProviderDraft(s *shell.Shell, enableID string, onSaved func(
 	})
 }
 
-func (pg *Page) verifyProviderConn(s *shell.Shell, id string) {
+func (pg *Page) verifyProvider(s *shell.Shell, id string) {
 	if s == nil || s.Bridge == nil || id == "" {
 		return
 	}
@@ -365,16 +198,16 @@ func (pg *Page) verifyProviderConn(s *shell.Shell, id string) {
 	s.Bump()
 
 	shell.CallRPCAsync(s, "provider-verify-"+id, 15*time.Second, protocol.EndpointProviderVerify, protocol.ProviderVerifyRequest{
-		Connection: id,
-		Revision:   rev,
+		Provider: id,
+		Revision: rev,
 	}, func(ps protocol.ProviderStatus, err error) {
 		var writes []func()
 		pg.extraMu.Lock()
 		ex.providerVerifyingID = ""
 		verified := false
-		if err == nil && (ps.Revision != 0 || len(ps.Connections) > 0) {
+		if err == nil && (ps.Revision != 0 || len(ps.Providers) > 0) {
 			writes = pg.applyProviderStatusLocked(&ps, true)
-			verified = slices.ContainsFunc(ps.Connections, func(c protocol.ProviderConnection) bool { return c.Id == id && pmConnActive(c) })
+			verified = slices.ContainsFunc(ps.Providers, func(item protocol.Provider) bool { return item.Id == id && pmProviderActive(item) })
 		}
 		picker := ""
 		if !verified {
@@ -401,27 +234,27 @@ func (pg *Page) verifyProviderConn(s *shell.Shell, id string) {
 	})
 }
 
-func (pg *Page) addProviderConnection(s *shell.Shell, adapter protocol.ProviderConnectionAdapter) {
+func (pg *Page) addProvider(s *shell.Shell, kind protocol.ProviderKind) {
 	pg.extraMu.Lock()
 	ex := pg.extra
-	baseID := string(adapter)
+	baseID := string(kind)
 	id := baseID
-	for n := 2; slices.ContainsFunc(ex.providerConns, func(c protocol.ProviderConnection) bool { return c.Id == id }); n++ {
+	for n := 2; slices.ContainsFunc(ex.providers, func(item protocol.Provider) bool { return item.Id == id }); n++ {
 		id = fmt.Sprintf("%s-%d", baseID, n)
 	}
-	name := ProviderAdapterName(adapter)
+	name := ProviderKindName(kind)
 	if id != baseID {
 		name = fmt.Sprintf("%s (%s)", name, id)
 	}
-	c := protocol.ProviderConnection{
+	item := protocol.Provider{
 		Id:      id,
 		Name:    name,
-		Adapter: adapter,
+		Kind:    kind,
 		Enabled: true,
 	}
-	ex.providerConns = append(ex.providerConns, c)
+	ex.providers = append(ex.providers, item)
 	ex.providerFocusID = id
-	writes := pg.ensureConnDraftSignalsLocked(c)
+	writes := pg.ensureProviderDraftSignalsLocked(item)
 	ex.providerNotice = ""
 	pg.extraMu.Unlock()
 	flushWrites(writes)
@@ -434,17 +267,77 @@ func (pg *Page) addProviderConnection(s *shell.Shell, adapter protocol.ProviderC
 	}
 }
 
-func (pg *Page) removeProviderConnection(s *shell.Shell, id string) {
+func (pg *Page) mutateProviderModels(s *shell.Shell, providerID string, fn func([]protocol.ProviderModel) ([]protocol.ProviderModel, bool)) {
+	if providerID == "" {
+		return
+	}
+	changed := false
 	pg.extraMu.Lock()
 	ex := pg.extra
-	next := make([]protocol.ProviderConnection, 0, len(ex.providerConns))
-	for _, c := range ex.providerConns {
-		if c.Id != id {
-			next = append(next, c)
+	for i := range ex.providers {
+		if ex.providers[i].Id != providerID {
+			continue
+		}
+		if next, ok := fn(ex.providers[i].Models); ok {
+			ex.providers[i].Models = next
+			if ex.providerModelsEdited == nil {
+				ex.providerModelsEdited = make(map[string]bool)
+			}
+			ex.providerModelsEdited[providerID] = true
+			changed = true
+		}
+		break
+	}
+	pg.extraMu.Unlock()
+	if changed {
+		pg.saveProviders(s, func() { pg.flashAutosave(s, "") })
+	}
+}
+
+func (pg *Page) addProviderModel(s *shell.Shell, providerID, modelID string) {
+	mid := strings.TrimSpace(modelID)
+	if mid == "" {
+		return
+	}
+	pg.mutateProviderModels(s, providerID, func(models []protocol.ProviderModel) ([]protocol.ProviderModel, bool) {
+		if slices.ContainsFunc(models, func(m protocol.ProviderModel) bool { return strings.EqualFold(strings.TrimSpace(m.Id), mid) }) {
+			return models, false
+		}
+		return append(models, protocol.ProviderModel{
+			Id:           mid,
+			Owner:        "custom",
+			Capabilities: []protocol.ModelCapability{protocol.ModelCapabilityChat},
+		}), true
+	})
+}
+
+func (pg *Page) removeProviderModel(s *shell.Shell, providerID, modelID string) {
+	mid := strings.TrimSpace(modelID)
+	if mid == "" {
+		return
+	}
+	pg.mutateProviderModels(s, providerID, func(models []protocol.ProviderModel) ([]protocol.ProviderModel, bool) {
+		next := slices.DeleteFunc(slices.Clone(models), func(m protocol.ProviderModel) bool { return m.Id == mid })
+		return next, len(next) != len(models)
+	})
+}
+
+func (pg *Page) removeProvider(s *shell.Shell, id string) {
+	pg.extraMu.Lock()
+	ex := pg.extra
+	ex.providers = slices.DeleteFunc(ex.providers, func(item protocol.Provider) bool { return item.Id == id })
+	delete(ex.providerRemovingKeys, id)
+	delete(ex.providerModelsEdited, id)
+	for sc, b := range ex.providerBindings {
+		if b.Provider == id {
+			delete(ex.providerBindings, sc)
 		}
 	}
-	ex.providerConns = next
-	delete(ex.providerRemovingKeys, id)
+	for i := range ex.providerPolicies {
+		ex.providerPolicies[i].Fallbacks = slices.DeleteFunc(ex.providerPolicies[i].Fallbacks, func(fb protocol.ProviderBinding) bool {
+			return fb.Provider == id
+		})
+	}
 	ex.providerNotice = ""
 	pg.extraMu.Unlock()
 	if ex.expandedProviderID != nil && ex.expandedProviderID.Peek() == id {
@@ -458,7 +351,7 @@ func (pg *Page) renderProvidersPanel(s *shell.Shell, p design.Palette) {
 
 	pg.extraMu.Lock()
 	ex := pg.extra
-	conns := append([]protocol.ProviderConnection(nil), ex.providerConns...)
+	providers := append([]protocol.Provider(nil), ex.providers...)
 	var readiness map[protocol.Feature]protocol.Readiness
 	if ex.settingsStatus != nil {
 		readiness = ex.settingsStatus.Readiness
@@ -467,31 +360,29 @@ func (pg *Page) renderProvidersPanel(s *shell.Shell, p design.Palette) {
 	maps.Copy(removing, ex.providerRemovingKeys)
 	dirty := pg.isProvidersDirtyLocked(false)
 	props := ModelProvidersPanelProps{
-		Zh:            zh,
-		Connections:   conns,
-		Readiness:     readiness,
-		KeyDrafts:     func(id string) *myui.Signal[string] { return pg.fieldSig("prov:key:" + id) },
-		BaseURLDrafts: func(id string) *myui.Signal[string] { return pg.fieldSig("prov:url:" + id) },
-		NameDrafts:    func(id string) *myui.Signal[string] { return pg.fieldSig("prov:name:" + id) },
-		EnabledDrafts: func(id string) *myui.Signal[bool] { return pg.flagSig("prov:en:" + id) },
-		AddOpen:       ex.providerAddOpen,
-		ExpandedID:    ex.expandedProviderID,
-		RemovingKeys:  removing,
-		VerifyingID:   ex.providerVerifyingID,
-		FocusID:       ex.providerFocusID,
-		FailedID:      ex.providerFailedID,
-		Dirty:         dirty,
-		Busy:          ex.providerBusy,
-		Error:         ex.providerErr,
-		Notice:        ex.providerNotice,
-		OnAddProvider: func(a protocol.ProviderConnectionAdapter) {
-			pg.addProviderConnection(s, a)
+		Zh:                zh,
+		Providers:         providers,
+		Readiness:         readiness,
+		KeyDrafts:         func(id string) *myui.Signal[string] { return pg.fieldSig("prov:key:" + id) },
+		BaseURLDrafts:     func(id string) *myui.Signal[string] { return pg.fieldSig("prov:url:" + id) },
+		NameDrafts:        func(id string) *myui.Signal[string] { return pg.fieldSig("prov:name:" + id) },
+		CustomModelDrafts: func(id string) *myui.Signal[string] { return pg.fieldSig("prov:addmodel:" + id) },
+		EnabledDrafts:     func(id string) *myui.Signal[bool] { return pg.flagSig("prov:en:" + id) },
+		AddOpen:           ex.providerAddOpen,
+		ExpandedID:        ex.expandedProviderID,
+		RemovingKeys:      removing,
+		VerifyingID:       ex.providerVerifyingID,
+		FocusID:           ex.providerFocusID,
+		FailedID:          ex.providerFailedID,
+		Dirty:             dirty,
+		Busy:              ex.providerBusy,
+		Error:             ex.providerErr,
+		Notice:            ex.providerNotice,
+		OnAddProvider: func(k protocol.ProviderKind) {
+			pg.addProvider(s, k)
 		},
-		OnAddConnection: func(a protocol.ProviderConnectionAdapter) {
-			pg.addProviderConnection(s, a)
-		},
-		OnRemoveConnection: func(id string) {
-			pg.removeProviderConnection(s, id)
+		OnRemoveProvider: func(id string) {
+			pg.removeProvider(s, id)
 		},
 		OnRemoveKey: func(id string, rem bool) {
 			pg.extraMu.Lock()
@@ -503,12 +394,18 @@ func (pg *Page) renderProvidersPanel(s *shell.Shell, p design.Palette) {
 		OnToggleEnabled: func(_ string, _ bool) {
 			pg.saveProviders(s, func() { pg.flashAutosave(s, "") })
 		},
+		OnAddModel: func(id, modelID string) {
+			pg.addProviderModel(s, id, modelID)
+		},
+		OnRemoveModel: func(id, modelID string) {
+			pg.removeProviderModel(s, id, modelID)
+		},
 		OnVerify: func(id string) {
 			if pg.isTabDirty("providers") || !pg.flagSig("prov:en:"+id).Peek() {
-				pg.saveProviderDraft(s, id, func() { pg.verifyProviderConn(s, id) })
+				pg.saveProviderDraft(s, id, func() { pg.verifyProvider(s, id) })
 				return
 			}
-			pg.verifyProviderConn(s, id)
+			pg.verifyProvider(s, id)
 		},
 		OnSave: func() { pg.saveProviders(s, func() { pg.flashAutosave(s, "") }) },
 		OnUndo: func() { pg.undoProviders(s) },
@@ -523,75 +420,15 @@ func (pg *Page) renderProvidersPanel(s *shell.Shell, p design.Palette) {
 	})
 }
 
-// --- #005 Provider Config Source Badge & #082 No-Provider Onboarding ---
-
-var providerEnvVars = map[string]string{
-	"deepseek": "DEEPSEEK_API_KEY", "minimax": "MINIMAX_API_KEY", "moonshot": "MOONSHOT_API_KEY",
-	"openrouter": "OPENROUTER_API_KEY", "qwen": "DASHSCOPE_API_KEY", "zhipu": "ZHIPU_API_KEY",
-	"volcengine": "ARK_API_KEY", "openai": "OPENAI_API_KEY", "anthropic": "ANTHROPIC_API_KEY",
-	"gemini": "GEMINI_API_KEY", "xai": "XAI_API_KEY",
-}
-
-func (pg *Page) markProviderSourceSettings(providerID string) {
-	ux := pg.ux
-	pg.uxMu.Lock()
-	ux.providerSources[providerID] = "settings"
-	if providerID != string(protocol.ProviderConnectionAdapterMoss) {
-		ux.providerChatReady = true
-	}
-	pg.uxMu.Unlock()
-}
-
-// providerSourceBadge resolves the active config origin for a provider card (#005).
-func (pg *Page) providerSourceBadge(s *shell.Shell, prov ProviderConfig) (string, design.TagTone) {
-	zh := isZhLocale(s)
-	ux := pg.ux
-	pg.uxMu.Lock()
-	src := ux.providerSources[prov.ID]
-	pg.uxMu.Unlock()
-	if src == "" {
-		if envKey := providerEnvVars[prov.ID]; envKey != "" && strings.TrimSpace(os.Getenv(envKey)) != "" {
-			src = "env"
-		} else if prov.Configured {
-			src = "settings"
-		}
-	}
-	switch src {
-	case "settings":
-		return design.PickLocale(zh, "来自 settings.json", "From settings.json"), design.TagToneInfo
-	case "env":
-		return design.PickLocale(zh, "来自环境变量", "From env var"), design.TagToneWait
-	default:
-		return design.PickLocale(zh, "未配置", "Unconfigured"), design.TagToneNeutral
-	}
-}
-
-// HasConfiguredAIProvider reports whether at least one AI provider key is configured (#082).
-func (pg *Page) HasConfiguredAIProvider(s *shell.Shell) bool {
+// HasConfiguredAIProvider reports whether at least one verified chat AI provider is ready (#082).
+func (pg *Page) HasConfiguredAIProvider(_ *shell.Shell) bool {
 	if pg == nil {
 		return false
 	}
-	ux := pg.ux
 	pg.uxMu.Lock()
-	loaded, chatReady := ux.providerLoaded, ux.providerChatReady
+	ready := pg.ux.providerLoaded && pg.ux.providerChatReady
 	pg.uxMu.Unlock()
-	if loaded {
-		return chatReady
-	}
-	if s != nil && s.Bridge != nil {
-		return false
-	}
-	pg.mu.RLock()
-	defer pg.mu.RUnlock()
-	for _, prov := range pg.ProviderConfigs {
-		if prov.Configured {
-			return true
-		}
-		if envKey := providerEnvVars[prov.ID]; envKey != "" && strings.TrimSpace(os.Getenv(envKey)) != "" {
-			return true
-		}
-	}
-	return false
+	return ready
 }
 
 func (pg *Page) openProviderKey(s *shell.Shell, id, picker string) {
@@ -622,7 +459,7 @@ func (pg *Page) RenderNoProviderOnboardingBanner(s *shell.Shell, p design.Palett
 		return
 	}
 	pg.extraMu.Lock()
-	choices := slices.Clone(pg.extra.providerConns)
+	choices := slices.Clone(pg.extra.providers)
 	choosing := pg.extra.providerChoosing
 	pg.extraMu.Unlock()
 	zh := isZhLocale(s)
@@ -657,8 +494,8 @@ func (pg *Page) RenderNoProviderOnboardingBanner(s *shell.Shell, p design.Palett
 			if choosing {
 				myui.Row().Style(style.Width(style.Percent(100)), style.Gap(6), style.Align(style.Center), style.Wrap(true)).Children(func() {
 					design.Text(locales.SetupChooseProvider(), design.RoleBody, p)
-					for _, c := range choices {
-						design.ActionButton(pmConnTitle(c), design.ButtonSecondary, p).Label("onboarding-provider-" + c.Id).OnClick(func() { pg.openProviderKey(s, c.Id, "") })
+					for _, item := range choices {
+						design.ActionButton(pmProviderTitle(item), design.ButtonSecondary, p).Label("onboarding-provider-" + item.Id).OnClick(func() { pg.openProviderKey(s, item.Id, "") })
 					}
 				})
 			}

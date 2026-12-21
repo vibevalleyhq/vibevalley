@@ -162,6 +162,7 @@ func SessionDropOverlay(p design.Palette, visible func() bool, zh bool) {
 		)
 		myui.Box().
 			Label("chat-session-drop-overlay").
+			PassThrough(true).
 			Style(
 				style.Position(style.Absolute),
 				style.Top(8),

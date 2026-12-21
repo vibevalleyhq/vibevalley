@@ -51,91 +51,126 @@ func renderRuntimeSettingsCard(s *shell.Shell, p design.Palette, st *Page, rt pr
 		}
 	}
 
-	renderRuntimeGroup(locales.RuntimesSettings(), "", nil, p, func() {
-		// Row 1: 命令路径
-		renderSettingLineRow(
-			locales.RuntimesCommandPath(),
-			binHint,
-			false,
-			p,
-			func() {
-				myui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
-					inp := design.TextField(st.binPathInput, locales.RuntimesAutoDetect(), p)
-					inp.Style(style.Width(216), style.Height(30), design.FontMono(), style.FontSize(12))
-					inp.OnSubmit(func() {
-						next := rt.Settings
-						next.BinPath = strings.TrimSpace(st.binPathInput.Get())
-						saveRuntimeSettings(s, st, rt.Id, next)
-						s.Bump()
-					})
-					if resolvedCmd != "" {
-						design.IconButton("terminal", locales.RuntimesOpenTerminalInFolder(), false, p).OnClick(func() {
-							if s.OnOpenTerminal != nil {
-								s.OnOpenTerminal(filepath.Dir(resolvedCmd))
-							}
-						})
-					}
-				})
-			},
-		)
+	isVivian := rt.Id == protocol.OrchestratorRuntime
+	zh := s == nil || s.Locale != protocol.LocaleEn
 
-		// Row 2: 默认模型
-		renderSettingLineRow(
-			locales.RuntimesDefaultModel(),
-			locales.RuntimesUsedWhenAnAgent(),
-			false,
-			p,
-			func() {
-				menu := design.Menu(st.modelPickerSig, p)
-				menu.Trigger.
-					Label("Default Model Selector").
-					Style(
-						style.Direction(style.Horizontal),
-						style.Width(216),
-						style.Height(30),
-						style.PaddingX(10),
-						style.Gap(6),
-						style.Align(style.Center),
-						style.Justify(style.SpaceBetween),
-						style.Radius(design.DefaultRadii.MD),
-						style.Background(p.Elevated),
-						style.BorderWidth(1),
-						style.BorderColor(p.Line),
-						style.Hover(style.BorderColor(p.LineStrong)),
-						style.Cursor(style.CursorPointer),
-					).
-					Children(func() {
-						design.Ellipsis(selectedModelLabel, design.RoleBody, p, style.Grow(1), style.MinWidth(0))
-						design.Icon("choose", 12, p.Faint)
-					})
-				if len(models) > 0 {
-					menu.Popup(216, func() {
-						menu.Item("", locales.RuntimesRuntimeDefault(), "", false, func() {
+	renderRuntimeGroup(locales.RuntimesSettings(), "", nil, p, func() {
+		// Row 1: 命令路径 (only for external CLI runtimes; Vivian runs in-process)
+		if !isVivian {
+			renderSettingLineRow(
+				locales.RuntimesCommandPath(),
+				binHint,
+				false,
+				p,
+				func() {
+					myui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
+						inp := design.TextField(st.binPathInput, locales.RuntimesAutoDetect(), p)
+						inp.Style(style.Width(216), style.Height(30), design.FontMono(), style.FontSize(12))
+						inp.OnSubmit(func() {
 							next := rt.Settings
-							next.DefaultModel = ""
-							next.DefaultEffort = ""
+							next.BinPath = strings.TrimSpace(st.binPathInput.Get())
 							saveRuntimeSettings(s, st, rt.Id, next)
 							s.Bump()
 						})
-						design.ScrollContainer(p, func() {
-							for _, m := range models {
-								lbl := m.Id
-								if m.Name != "" && m.Name != m.Id {
-									lbl = m.Name
+						if resolvedCmd != "" {
+							design.IconButton("terminal", locales.RuntimesOpenTerminalInFolder(), false, p).OnClick(func() {
+								if s.OnOpenTerminal != nil {
+									s.OnOpenTerminal(filepath.Dir(resolvedCmd))
 								}
-								menu.Item("", lbl, "", false, func() {
-									next := rt.Settings
-									next.DefaultModel = m.Id
-									next.DefaultEffort = ""
-									saveRuntimeSettings(s, st, rt.Id, next)
-									s.Bump()
-								})
-							}
-						}).Label("runtime-model-list").Style(style.Width(style.Percent(100)), style.Height(min(264, len(models)*32)))
+							})
+						}
 					})
+				},
+			)
+		}
+
+		// Row 2: 默认模型 — Vivian converges directly onto Settings → Models (Primary Chat) as its SSOT.
+		if isVivian {
+			primaryLabel := design.PickLocale(zh, "未配置（请先在模型路由选择）", "Not configured")
+			primaryTone := design.TagToneNeutral
+			if selectedModel != nil {
+				primaryLabel = selectedModel.Name
+				if primaryLabel == "" {
+					primaryLabel = selectedModel.Id
 				}
-			},
-		)
+				primaryTone = design.TagToneOk
+			}
+			renderSettingLineRow(
+				design.PickLocale(zh, "主力对话模型（Primary Chat）", "Primary Chat Model"),
+				design.PickLocale(zh, "Vivian 默认模型与「设置 → 模型路由」统一收敛管理；单次对话可在聊天框临时切换其他模型商。", "Unified with Settings → Models (Primary Chat). Per-session overrides remain available in chat."),
+				false,
+				p,
+				func() {
+					myui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
+						design.Tag(primaryLabel, primaryTone, p).Label("vivian-primary-model-tag")
+						design.ActionButton(design.PickLocale(zh, "在模型路由中修改", "Configure in Models"), design.ButtonSecondary, p).
+							Label("vivian-open-models-settings").
+							OnClick(func() {
+								if s != nil {
+									s.Navigate("/settings/models")
+								}
+							})
+					})
+				},
+			)
+		} else {
+			renderSettingLineRow(
+				locales.RuntimesDefaultModel(),
+				locales.RuntimesUsedWhenAnAgent(),
+				false,
+				p,
+				func() {
+					menu := design.Menu(st.modelPickerSig, p)
+					menu.Trigger.
+						Label("Default Model Selector").
+						Style(
+							style.Direction(style.Horizontal),
+							style.Width(216),
+							style.Height(30),
+							style.PaddingX(10),
+							style.Gap(6),
+							style.Align(style.Center),
+							style.Justify(style.SpaceBetween),
+							style.Radius(design.DefaultRadii.MD),
+							style.Background(p.Elevated),
+							style.BorderWidth(1),
+							style.BorderColor(p.Line),
+							style.Hover(style.BorderColor(p.LineStrong)),
+							style.Cursor(style.CursorPointer),
+						).
+						Children(func() {
+							design.Ellipsis(selectedModelLabel, design.RoleBody, p, style.Grow(1), style.MinWidth(0))
+							design.Icon("choose", 12, p.Faint)
+						})
+					if len(models) > 0 {
+						menu.Popup(216, func() {
+							menu.Item("", locales.RuntimesRuntimeDefault(), "", false, func() {
+								next := rt.Settings
+								next.DefaultModel = ""
+								next.DefaultEffort = ""
+								saveRuntimeSettings(s, st, rt.Id, next)
+								s.Bump()
+							})
+							design.ScrollContainer(p, func() {
+								for _, m := range models {
+									lbl := m.Id
+									if m.Name != "" && m.Name != m.Id {
+										lbl = m.Name
+									}
+									menu.Item("", lbl, "", false, func() {
+										next := rt.Settings
+										next.DefaultModel = m.Id
+										next.DefaultEffort = ""
+										saveRuntimeSettings(s, st, rt.Id, next)
+										s.Bump()
+									})
+								}
+							}).Label("runtime-model-list").Style(style.Width(style.Percent(100)), style.Height(min(264, len(models)*32)))
+						})
+					}
+				},
+			)
+		}
 
 		// Row 3: 默认推理强度
 		effortHint := locales.RuntimesThisModelHasNo()
@@ -245,7 +280,12 @@ func renderRuntimeModelsCard(s *shell.Shell, p design.Palette, rt protocol.Runti
 				style.Justify(style.SpaceBetween),
 			).Children(func() {
 				myui.Row().Style(style.Grow(1), style.MinWidth(0), style.Align(style.Center), style.Gap(8)).Children(func() {
-					design.Ellipsis(m.Id, design.RoleCode, p, style.MinWidth(0))
+					if m.Name != "" && m.Name != m.Id {
+						design.Ellipsis(m.Name, design.RoleBody, p, style.MinWidth(0))
+						design.Ellipsis(m.Id, design.RoleCode, p, style.TextColor(p.Faint), style.MinWidth(0))
+					} else {
+						design.Ellipsis(m.Id, design.RoleCode, p, style.MinWidth(0))
+					}
 					if m.IsDefault {
 						myui.Box().Style(
 							style.Radius(999),

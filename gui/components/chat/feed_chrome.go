@@ -152,18 +152,34 @@ func ShouldShowJumpToLatest(maxY, curY float32) bool {
 
 // JumpToLatestPill renders a subtle floating bottom-right circular icon button to jump back to latest.
 func JumpToLatestPill(p design.Palette, shouldShow func() bool, zh bool, onJump func()) {
-	JumpToLatestButton(p, "chat-jump-latest", shouldShow, zh, onJump)
+	JumpToLatestButtonAt(p, "chat-jump-latest", 14, shouldShow, zh, onJump)
 }
 
 // JumpToLatestButton renders the subtle circular icon-only "Jump to latest" affordance with a custom accessibility label.
 func JumpToLatestButton(p design.Palette, label string, shouldShow func() bool, zh bool, onJump func()) {
+	JumpToLatestButtonAt(p, label, 14, shouldShow, zh, onJump)
+}
+
+// JumpToLatestButtonAt renders the floating "Jump to latest" button anchored at a dynamic bottom inset.
+func JumpToLatestButtonAt(p design.Palette, label string, bottom any, shouldShow func() bool, zh bool, onJump func()) {
 	if shouldShow == nil {
 		return
+	}
+	var bottomAttr style.Attr
+	switch b := bottom.(type) {
+	case float32:
+		bottomAttr = style.Bottom(b)
+	case int:
+		bottomAttr = style.Bottom(float32(b))
+	case func() float32:
+		bottomAttr = style.Dynamic(func() style.Attr { return style.Bottom(b()) })
+	default:
+		bottomAttr = style.Bottom(14)
 	}
 	myui.Show(shouldShow, func() {
 		lbl := design.PickLocale(zh, "回到底部", "Jump to latest")
 		myui.Box().
-			Style(style.Position(style.Absolute), style.Right(18), style.Bottom(14), style.ZIndex(15)).
+			Style(style.Position(style.Absolute), style.Right(18), bottomAttr, style.ZIndex(15)).
 			Children(func() {
 				myui.ButtonBase().
 					Label(label).

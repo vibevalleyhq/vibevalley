@@ -55,11 +55,29 @@ func (pg *Page) submitChatComposer(s *shell.Shell, repo *RepoEntry, sessionID st
 
 func (pg *Page) selectChatAgent(s *shell.Shell, agentID, runtimeID string) {
 	pg.mu.Lock()
-	pg.ActiveAgentID = agentID
+	var activeSID string
+	var prevTabRuntime string
+	if repo := pg.activeRepoLocked(); repo != nil {
+		if sw := repo.Layout.ActiveSessionPtr(); sw != nil {
+			activeSID = sw.SessionID()
+			prevTabRuntime = sw.Runtime
+		}
+	}
+	prevAgentID := pg.ActiveAgentID
+	prevRuntime := pg.ActiveRuntime
+	prevUserPicked := pg.UserPickedRuntime
+	prevModel := pg.ActiveModel
+	prevEffort := pg.ActiveEffort
+	prevPerm := pg.ActivePermissionMode
 
+	runtimeChanged := runtimeID != "" && !sameRuntimeID(prevRuntime, runtimeID)
+	if runtimeChanged && activeSID != "" && pg.isSessionBusyLocked(activeSID) {
+		pg.mu.Unlock()
+		return
+	}
+
+	pg.ActiveAgentID = agentID
 	if runtimeID != "" {
-		prevRuntime := pg.ActiveRuntime
-		runtimeChanged := !sameRuntimeID(prevRuntime, runtimeID)
 		pg.ActiveRuntime = runtimeID
 		pg.UserPickedRuntime = true
 		if pg.ActivePermissionMode == "" || pg.ActivePermissionMode == defaultPermissionModeForRuntime(prevRuntime) {
@@ -67,12 +85,10 @@ func (pg *Page) selectChatAgent(s *shell.Shell, agentID, runtimeID string) {
 		}
 
 		var dm, defEffort string
-
 		for _, rt := range pg.Runtimes {
 			if sameRuntimeID(rt.Id, runtimeID) {
 				dm = defaultModelForRuntimeInfo(rt)
 				defEffort = defaultEffortForRuntimeModel(rt, dm)
-
 				break
 			}
 		}
@@ -80,10 +96,8 @@ func (pg *Page) selectChatAgent(s *shell.Shell, agentID, runtimeID string) {
 			pg.ActiveModel = dm
 			pg.ActiveEffort = defEffort
 		}
-		// Only update sw.Runtime in-place for pending drafts (SessionID == "");
-		// bound sessions keep their server session's runtime until Send rebinds or forks them.
 		if repo := pg.activeRepoLocked(); repo != nil {
-			if sw := repo.Layout.ActiveSessionPtr(); sw != nil && sw.SessionID() == "" {
+			if sw := repo.Layout.ActiveSessionPtr(); sw != nil {
 				sw.Runtime = runtimeID
 			}
 		}
@@ -93,10 +107,15 @@ func (pg *Page) selectChatAgent(s *shell.Shell, agentID, runtimeID string) {
 	if activeKey.IsEmpty() {
 		activeKey = pg.activeSessionKeyLocked()
 	}
+	var prevUI SessionUIState
+	var hadUI bool
 	if !activeKey.IsEmpty() {
 		pg.ensureSessionUIMapLocked()
 		ui := pg.SessionUI[activeKey]
-		if ui == nil {
+		if ui != nil {
+			prevUI = *ui
+			hadUI = true
+		} else {
 			ui = pg.defaultSessionUILocked(runtimeID)
 			pg.SessionUI[activeKey] = ui
 		}
@@ -110,10 +129,62 @@ func (pg *Page) selectChatAgent(s *shell.Shell, agentID, runtimeID string) {
 		}
 	}
 
+	nextRuntime := pg.ActiveRuntime
+	nextModel := pg.ActiveModel
+	nextEffort := pg.ActiveEffort
+	nextPerm := pg.ActivePermissionMode
+	var lastSeq int64
+	if activeSID != "" && len(pg.SessionEvents[activeSID]) > 0 {
+		lastSeq = pg.SessionEvents[activeSID][len(pg.SessionEvents[activeSID])-1].Seq
+	}
 	pg.mu.Unlock()
+
 	if pg.ModelSearch != nil {
 		pg.ModelSearch.Set("")
 	}
+
+	if runtimeChanged && activeSID != "" && s != nil && s.Bridge != nil {
+		ctx, cancel := rpcTimeoutCtx()
+		defer cancel()
+		req := protocol.SessionSetConfigInput{
+			Id:      activeSID,
+			Runtime: &nextRuntime,
+			Model:   &nextModel,
+			Effort:  &nextEffort,
+		}
+		if nextPerm != "" {
+			req.PermissionMode = &nextPerm
+		}
+		if _, err := s.Bridge.Call(ctx, protocol.EndpointSessionSetConfig.Op(), req); err != nil {
+			pg.mu.Lock()
+			pg.ActiveAgentID = prevAgentID
+			pg.ActiveRuntime = prevRuntime
+			pg.UserPickedRuntime = prevUserPicked
+			pg.ActiveModel = prevModel
+			pg.ActiveEffort = prevEffort
+			pg.ActivePermissionMode = prevPerm
+			if repo := pg.activeRepoLocked(); repo != nil {
+				if sw := repo.Layout.ActiveSessionPtr(); sw != nil && sw.SessionID() == activeSID {
+					sw.Runtime = prevTabRuntime
+				}
+			}
+			if !activeKey.IsEmpty() {
+				if hadUI && pg.SessionUI[activeKey] != nil {
+					*pg.SessionUI[activeKey] = prevUI
+				} else {
+					delete(pg.SessionUI, activeKey)
+				}
+			}
+			pg.mu.Unlock()
+			s.NotifyError(locales.ChatAgent(), err)
+			pg.bump(s)
+			return
+		}
+		if lastSeq > 0 {
+			pg.fetchSessionEventsDeltaAndWake(s, activeSID, lastSeq)
+		}
+	}
+
 	if runtimeID != "" {
 		pg.refreshModelPicker(s, runtimeID, false)
 	}

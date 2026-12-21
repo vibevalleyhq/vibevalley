@@ -69,3 +69,48 @@ func TestRuntimeOarLifecycleAndInventorySections(t *testing.T) {
 		t.Fatalf("untracked %v static %v", tt.Untracked(), tt.StaticEffects())
 	}
 }
+
+func TestVivianSettingsCardConvergesWithPrimaryChat(t *testing.T) {
+	models := []protocol.ModelEntry{
+		{Id: "custom/claude-opus-4-6", Name: "Relay Hub · claude-opus-4-6", IsDefault: true},
+		{Id: "deepseek/deepseek-chat", Name: "DeepSeek · DeepSeek Chat"},
+	}
+	item := protocol.RuntimeInfo{
+		Id:           protocol.OrchestratorRuntime,
+		Preset:       protocol.RuntimePreset{Id: "vivian", Label: "Vivian"},
+		Support:      protocol.RuntimeSupport{InProcess: true},
+		Installation: protocol.NewInstallationAvailable(protocol.InstallationAvailable{Via: protocol.ViaBundled, Command: "(built in)"}),
+		Models:       &models,
+		Settings:     protocol.RuntimeSettings{Enabled: true},
+	}
+	st := New()
+	st.SeedRuntimes([]protocol.RuntimeInfo{item}, "vivian")
+	sh := shell.NewShell(nil, nil, false)
+	t.Cleanup(sh.Close)
+	tt := myui.NewTester(func() {
+		myui.Column().Style(style.Width(760)).Children(func() {
+			renderRuntimeSettingsCard(sh, design.LightPalette, st, item, false)
+		})
+	}, 760, 720)
+	t.Cleanup(tt.Close)
+	tt.Frame()
+
+	if _, ok := tt.Find("Default Model Selector"); ok {
+		t.Fatalf("Vivian should converge onto Primary Chat instead of rendering a duplicate Default Model Selector")
+	}
+	if _, ok := tt.Find("vivian-primary-model-tag"); !ok {
+		t.Fatalf("expected vivian-primary-model-tag showing active Primary Chat model")
+	}
+	if !tt.HasText("Relay Hub · claude-opus-4-6") {
+		t.Fatalf("expected Primary Chat model name on Vivian card, texts=%v", tt.Texts())
+	}
+	if err := tt.Click("vivian-open-models-settings"); err != nil {
+		t.Fatalf("click vivian-open-models-settings: %v", err)
+	}
+	if sh.Route != shell.RouteSettings || sh.SubRoute != "/models" {
+		t.Fatalf("expected navigation to /settings/models, got route=%q sub=%q", sh.Route, sh.SubRoute)
+	}
+	if len(tt.Untracked()) != 0 || len(tt.StaticEffects()) != 0 {
+		t.Fatalf("untracked %v static %v", tt.Untracked(), tt.StaticEffects())
+	}
+}

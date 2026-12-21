@@ -43,12 +43,12 @@ func (m *Service) SceneAccount(scene protocol.ProviderScene) (*protocol.SceneAcc
 	return m.sceneAccount(scene)
 }
 
-// ConnectionAccount resolves provider credentials for connection ID and optional model override.
-func (m *Service) ConnectionAccount(connection, model string) (*protocol.SceneAccount, bool) {
-	if m.connectionAccount == nil {
+// ProviderAccount resolves provider credentials for provider ID and optional model override.
+func (m *Service) ProviderAccount(providerID, model string) (*protocol.SceneAccount, bool) {
+	if m.providerAccount == nil {
 		return nil, false
 	}
-	return m.connectionAccount(connection, model)
+	return m.providerAccount(providerID, model)
 }
 
 // GetInput loads a staged media input row from SQLite.

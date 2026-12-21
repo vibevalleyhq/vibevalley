@@ -489,10 +489,6 @@ func TestCompatVisualAcceptanceWorkbenchRoutesAndDynamicIsland(t *testing.T) {
 	sh.DioramaClockMS = &clock
 
 	wb := desktop.NewWorkbench()
-	// Mark providers unconfigured for visual acceptance so Channels shows the readiness banner matching chat-channel-light.png.
-	for i := range wb.Settings.ProviderConfigs {
-		wb.Settings.ProviderConfigs[i].Configured = false
-	}
 	wb.Bind(sh)
 
 	tester := myui.NewTester(sh.View, 1440, 900)

@@ -42,10 +42,10 @@ func TestMediaServiceIsolatedCASInputsJobsAndLibrary(t *testing.T) {
 		SceneAccount: func(scene protocol.ProviderScene) (*protocol.SceneAccount, bool) {
 			if scene == protocol.ProviderSceneSpeech {
 				return &protocol.SceneAccount{
-					Connection: "moss",
-					Revision:   1,
-					Model:      protocol.SpeechModels[0],
-					Key:        protocol.NewSecret("offline-unit-key"),
+					Provider: "moss",
+					Revision: 1,
+					Model:    protocol.SpeechModels[0],
+					Key:      protocol.NewSecret("offline-unit-key"),
 				}, true
 			}
 			return nil, false

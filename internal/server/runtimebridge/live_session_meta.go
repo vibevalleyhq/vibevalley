@@ -102,6 +102,7 @@ func (b *Bridge) resolveSessionEnvAndPromptFallback(
 	rt oarcore.Runtime,
 	req svcagent.LiveSessionOpen,
 	resuming bool,
+	appendSysChanged bool,
 ) (envVars []oarcore.EnvVar, appendSys *string, inlineSysPrefix string) {
 	envMap := make(map[string]string, len(req.Env)+1)
 	maps.Copy(envMap, req.Env)
@@ -112,7 +113,7 @@ func (b *Bridge) resolveSessionEnvAndPromptFallback(
 	}
 	appendSys = req.AppendSystemPrompt
 	if appendSys != nil && strings.TrimSpace(*appendSys) != "" && slices.Contains(rt.RefusedOptions(), oarcore.OptAppendSystemPrompt) {
-		if !resuming {
+		if !resuming || appendSysChanged {
 			inlineSysPrefix = strings.TrimSpace(*appendSys)
 		}
 		appendSys = nil
@@ -126,6 +127,14 @@ func (m *managedLiveSession) takePendingSystemPrefix() string {
 	m.pendingSystemPrefix = ""
 	m.mu.Unlock()
 	return prefix
+}
+
+func (m *managedLiveSession) takePendingHandoff() string {
+	m.mu.Lock()
+	handoff := m.pendingHandoff
+	m.pendingHandoff = ""
+	m.mu.Unlock()
+	return handoff
 }
 
 func convertEventTokens(u oarcore.Usage) (protocol.EventTokens, bool) {
@@ -207,16 +216,18 @@ func (m *managedLiveSession) reconcileConfig(ctx context.Context, req svcagent.L
 	wantModel := copyOptString(req.Model)
 	wantEffort := copyOptString(req.Effort)
 	wantPerm := req.PermissionMode
+	wantAppendSys := copyOptString(req.AppendSystemPrompt)
 
 	m.mu.Lock()
 	needModel := wantModel != nil && !sameOptString(m.appliedModel, wantModel)
 	needEffort := wantEffort != nil && !sameOptString(m.appliedEffort, wantEffort)
 	needPerm := wantPerm != "" && m.appliedPerm != wantPerm
 	needQuestions := m.appliedQuestions != wantQuestions
+	needAppendSys := !sameOptString(m.appliedAppendSys, wantAppendSys)
 	busy := m.active != nil
 	m.mu.Unlock()
 
-	if needQuestions && !busy {
+	if (needQuestions || needAppendSys) && !busy {
 		return false
 	}
 	if !needModel && !needEffort && !needPerm {
@@ -247,6 +258,20 @@ func (m *managedLiveSession) reconcileConfig(ctx context.Context, req svcagent.L
 	}
 	m.recordAppliedConfig(modelArg, effortArg, modePtr)
 	return true
+}
+
+// EvictIdleSession recycles an idle live primary OAR session process without tearing down
+// session-scoped OAR Crew workers. If a turn is actively running, eviction is a no-op.
+func (b *Bridge) EvictIdleSession(sessionID string) {
+	if b == nil {
+		return
+	}
+	b.liveMu.Lock()
+	ms := b.liveSessions[sessionID]
+	b.liveMu.Unlock()
+	if ms != nil {
+		b.evictIdleSession(ms)
+	}
 }
 
 func (b *Bridge) evictIdleSession(ms *managedLiveSession) {

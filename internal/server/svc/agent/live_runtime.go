@@ -40,6 +40,7 @@ type LiveSessionOpen struct {
 	Env                   map[string]string
 	Resume                *string
 	AppendSystemPrompt    *string
+	HandoffContext        func() string
 	AdditionalDirectories []string
 }
 
@@ -84,6 +85,7 @@ type LiveRuntimePort interface {
 	CloseSession(ctx context.Context, sessionID string) error
 	RespondPermission(ctx context.Context, sessionID, requestID string, decision protocol.SessionPermissionDecision, message *string) error
 	RespondInteraction(ctx context.Context, sessionID, requestID string, cancelled bool, answers map[string]protocol.SessionQuestionItemAnswer) error
+	EvictIdleSession(sessionID string)
 	SetConfig(ctx context.Context, sessionID string, model, effort *string, mode *protocol.SessionPermissionMode, userQuestions *bool) error
 	CompactSession(ctx context.Context, sessionID string) (string, error)
 	ReadChildTranscript(sessionID, conversationID string, limit int) []protocol.SessionChildStep

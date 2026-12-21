@@ -560,12 +560,12 @@ func (pg *Page) SpeakChannelMessage(s *shell.Shell, msgID, text string) error {
 		if ps.Revision > 0 {
 			rev = ps.Revision
 		}
-		if ps.Speech != nil && strings.TrimSpace(ps.Speech.Connection) != "" {
-			conn = strings.TrimSpace(ps.Speech.Connection)
+		if ps.Speech != nil && strings.TrimSpace(ps.Speech.Provider) != "" {
+			conn = strings.TrimSpace(ps.Speech.Provider)
 		} else {
-			for _, c := range ps.Connections {
-				if c.Adapter == protocol.ProviderConnectionAdapterMoss && c.Enabled {
-					conn = c.Id
+			for _, item := range ps.Providers {
+				if item.Kind == protocol.ProviderKindMoss && item.Enabled {
+					conn = item.Id
 					break
 				}
 			}

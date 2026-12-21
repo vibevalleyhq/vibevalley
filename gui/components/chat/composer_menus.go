@@ -326,6 +326,7 @@ func renderTelemetryMetric(p design.Palette, label, val string) {
 // ModelPopoverProps configures the 2-column Agent/Runtime + Model + Thought-Level popover.
 type ModelPopoverProps struct {
 	ModelsLoading, ModelsFailed bool
+	Working                     bool
 	PermissionMode              string
 	PermissionChanged           bool
 	Agents                      []AgentOption
@@ -391,28 +392,39 @@ func ModelPopover(p design.Palette, props ModelPopoverProps) {
 						for _, ag := range props.Agents {
 							cur := ag
 							active := strings.EqualFold(props.ActiveRuntime, cur.Runtime) && (props.ActiveAgentID == "" || cur.ID == cur.Runtime || props.ActiveAgentID == cur.ID)
+							locked := props.Working && !strings.EqualFold(props.ActiveRuntime, cur.Runtime)
 							bg := style.Transparent
 							if active {
 								bg = p.Selected
 							}
-							myui.ButtonBase().
-								Label("chat-agent-option-"+cur.ID).Tooltip(cur.Name).
-								Style(style.Direction(style.Horizontal), style.Width(style.Percent(100)), style.Height(28), style.NoShrink(true), style.PaddingX(6), style.Gap(6), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Radius(6), style.Background(bg), style.Cursor(style.CursorPointer), style.Hover(style.Background(p.Hover))).
-								OnClick(func() {
+							tip := cur.Name
+							cursor := style.CursorPointer
+							textCol := p.Ink
+							if locked {
+								tip = design.PickLocale(props.Zh, "当前轮次运行中，停止后可切换引擎", "Stop the active turn before switching runtimes")
+								cursor = style.CursorDefault
+								textCol = p.Faint
+							}
+							btn := myui.ButtonBase().
+								Label("chat-agent-option-"+cur.ID).Tooltip(tip).
+								Style(style.Direction(style.Horizontal), style.Width(style.Percent(100)), style.Height(28), style.NoShrink(true), style.PaddingX(6), style.Gap(6), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Radius(6), style.Background(bg), style.Cursor(cursor))
+							if !locked {
+								btn = btn.Style(style.Hover(style.Background(p.Hover))).OnClick(func() {
 									if props.OnSelectAgent != nil {
 										if props.ListScroll != nil {
 											props.ListScroll.ScrollTo(0, 0)
 										}
 										props.OnSelectAgent(cur.ID, cur.Runtime)
 									}
-								}).
-								Children(func() {
-									design.EngineLogo(cur.Runtime, 15, p)
-									design.Text(cur.Name, design.RoleMuted, p, style.TextColor(p.Ink), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
-									if active {
-										design.Icon("ticked", 12, p.Accent)
-									}
 								})
+							}
+							btn.Children(func() {
+								design.EngineLogo(cur.Runtime, 15, p)
+								design.Text(cur.Name, design.RoleMuted, p, style.TextColor(textCol), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
+								if active {
+									design.Icon("ticked", 12, p.Accent)
+								}
+							})
 						}
 					})
 			}

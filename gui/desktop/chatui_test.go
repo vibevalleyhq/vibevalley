@@ -1414,7 +1414,12 @@ func TestComposerMultilineFocusSurvivalAndTerminalStability(t *testing.T) {
 		t.Fatalf("expected Enter to dispatch session send RPC")
 	}
 
-	// 4. Model search input inside chat-model-popover must preserve focus while typing char-by-char.
+	// 4. Stop the fake streaming turn so the session settles to idle, then verify that
+	//    switching runtimes in-place and typing char-by-char in chat-model-search preserves focus.
+	if err := tester.Click("chat-stop"); err != nil {
+		t.Fatalf("stop active turn before switching runtime: %v", err)
+	}
+	tester.Frame()
 	if err := tester.Click("chat-model-select"); err != nil {
 		t.Fatalf("open chat-model-popover: %v", err)
 	}

@@ -654,7 +654,7 @@ func defaultSeededAgents() []protocol.Agent {
 			Name:    "Vivian",
 			Role:    protocol.AgentRoleWorker,
 			Mode:    protocol.AgentExecutionModeManaged,
-			Duty:    "Vivian 是 VibeValley 内置的自研编码队友（DeepSeek），跑在 server 进程里。",
+			Duty:    "Vivian 是 VibeValley 内置编码队友，默认使用「主力对话（Primary Chat）」配置的模型商与模型。",
 			Enabled: true,
 			Runtime: "vivian",
 			Look:    protocol.Look{Avatar: new("avatar-designer")},

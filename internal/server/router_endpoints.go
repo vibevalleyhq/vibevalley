@@ -216,14 +216,7 @@ func (r *Router) registerEndpoints() {
 	bindInVoidErr(r, protocol.EndpointSessionRespondPermission, r.d.agent.SessionRespondPermission)
 	bindInVoidErr(r, protocol.EndpointSessionRespondInteraction, r.d.agent.SessionRespondInteraction)
 	bindInOutErr(r, protocol.EndpointSessionSetConfig, func(ctx context.Context, req protocol.SessionSetConfigInput) (protocol.SessionWorkspace, *protocol.ApiError) {
-		if err := r.d.agent.SessionSetConfig(ctx, req); err != nil {
-			return protocol.SessionWorkspace{}, err
-		}
-		s, err := r.d.agent.SessionGet(ctx, req.Id)
-		if err != nil {
-			return protocol.SessionWorkspace{}, err
-		}
-		return protocol.SessionWorkspace{Id: s.Id, Session: s, Model: req.Model, Effort: req.Effort}, nil
+		return r.d.agent.SessionSetConfigWorkspace(ctx, req)
 	})
 	bindInOutErr(r, protocol.EndpointSessionChildTranscript, r.d.agent.SessionChildTranscript)
 	bindInOutErr(r, protocol.EndpointSessionCompact, func(ctx context.Context, req protocol.SessionCompactInput) (protocol.SessionCompactResult, *protocol.ApiError) {
@@ -453,7 +446,7 @@ func (r *Router) registerEndpoints() {
 	// ── Provider / Setting / Health / Debug / Remote / Game / Auth / User ───
 	bindOut(r, protocol.EndpointProviderGet, func(context.Context) protocol.ProviderStatus { return r.d.provider.Get() })
 	bindInOutErr(r, protocol.EndpointProviderUpdate, r.d.coord.UpdateProvider)
-	bindInOutErr(r, protocol.EndpointProviderVerify, r.d.provider.Verify)
+	bindInOutErr(r, protocol.EndpointProviderVerify, r.d.coord.VerifyProvider)
 	bindInOutErr(r, protocol.EndpointProviderVoiceList, r.d.provider.ListVoices)
 	bindOut(r, protocol.EndpointSettingGet, func(context.Context) protocol.SettingsStatus { return r.d.setting.Get() })
 	bindInOut(r, protocol.EndpointSettingValidate, func(_ context.Context, req protocol.SettingsUpdate) protocol.Validation {
