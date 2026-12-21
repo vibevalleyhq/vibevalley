@@ -74,8 +74,9 @@ func (pg *Page) undoProviders(s *state.App) {
 	ex.providerErr = ""
 	ex.providerNotice = ""
 	ex.providerDirtySig.Set(false)
-	if ex.providerStatus != nil {
-		pg.applyProviderStatus(ex.providerStatus, true)
+	if ex.providerHasData {
+		ps := ex.providerStore.Peek()
+		pg.applyProviderStatus(&ps, true)
 	} else {
 		ex.providers = nil
 	}
@@ -297,8 +298,8 @@ func (pg *Page) renderProvidersPanel(s *state.App, p design.Palette) {
 	ex := pg.extra
 	providers := append([]protocol.Provider(nil), ex.providers...)
 	var readiness map[protocol.Feature]protocol.Readiness
-	if ex.settingsStatus != nil {
-		readiness = ex.settingsStatus.Readiness
+	if st := ex.settingsStore.Get(); ex.settingsHasData {
+		readiness = st.Readiness
 	}
 	removing := make(map[string]bool, len(ex.providerRemovingKeys))
 	maps.Copy(removing, ex.providerRemovingKeys)
@@ -365,7 +366,7 @@ func (pg *Page) HasConfiguredAIProvider(_ *state.App) bool {
 	if pg == nil || pg.ux == nil || pg.extra == nil {
 		return false
 	}
-	return pg.extra.providerStatus != nil && pg.ux.providerChatReady
+	return pg.extra.providerHasData && pg.ux.providerChatReady
 }
 
 func (pg *Page) openProviderKey(s *state.App, id, picker string) {

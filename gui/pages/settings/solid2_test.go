@@ -67,11 +67,12 @@ func TestSettingsStampsDriveSelectiveReloadWithoutMutexes(t *testing.T) {
 	sh.Bridge.ApplyBundle(protocol.SliceMaskOps, bundle)
 	sh.BumpSlice(protocol.SliceMaskOps)
 	waitForSettingsAsync(t, tt, func() bool {
+		st := pg.extra.settingsStore.Peek()
 		return countOp(tr.ops(), protocol.OpSettingGet.Op()) == initialSettingGets+2 &&
-			pg.extra.settingsStatus != nil &&
-			pg.extra.settingsStatus.Profile != nil &&
-			pg.extra.settingsStatus.Profile.DisplayName != nil &&
-			*pg.extra.settingsStatus.Profile.DisplayName == "ExternalBob"
+			pg.extra.settingsHasData &&
+			st.Profile != nil &&
+			st.Profile.DisplayName != nil &&
+			*st.Profile.DisplayName == "ExternalBob"
 	})
 
 	if got := pg.extra.profileDisplayName.Peek(); got != "LocalUnsaved" {

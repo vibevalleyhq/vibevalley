@@ -23,17 +23,45 @@ func settingsGutter() style.Attr {
 	})
 }
 
-// Render mounts the Settings page by delegating to RenderShell and RenderSection.
+// Render mounts the Settings page via a nested myui.Router layout delegating
+// directly to RenderShell and RenderSection.
 func (pg *Page) Render(s *state.App) {
-	pg.RenderShell(s, func() {
-		myui.DynamicOn(func() string {
-			trackSignals(s)
-			tab, _, _ := pg.snapshotSettingsTab(s)
-			return tab
-		}, func(tab string) {
-			pg.RenderSection(s, tab)
-		})
-	})
+	var router *myui.Router
+	if s != nil && s.Store != nil {
+		router = s.Store.Router
+	}
+	if router == nil {
+		tab, _, _ := pg.snapshotSettingsTab(s)
+		router = myui.NewRouter("/settings/" + tab)
+		router.Transition = myui.PageNone
+	}
+	router.View(func(r *myui.Route) {
+		switch {
+		case r.Match("/settings/{section...}"):
+			pg.RenderShell(s, func() {
+				r.View(func(sub *myui.Route) {
+					pg.RenderSection(s, strings.TrimPrefix(sub.Path(), "/"))
+				}).Style(
+					style.Grow(1),
+					style.MinWidth(0),
+					style.MinHeight(0),
+					style.Width(style.Percent(100)),
+					style.Height(style.Percent(100)),
+				)
+			})
+		default:
+			pg.RenderShell(s, func() {
+				tab, _, _ := pg.snapshotSettingsTab(s)
+				pg.RenderSection(s, tab)
+			})
+		}
+	}).Style(
+		style.Grow(1),
+		style.MinWidth(0),
+		style.MinHeight(0),
+		style.Width(style.Percent(100)),
+		style.Height(style.Percent(100)),
+	)
 }
 
 // RenderShell mounts the persistent Settings chrome (sidebar, breadcrumb header,
@@ -187,10 +215,45 @@ func (pg *Page) RenderSection(s *state.App, section string) {
 								trackSignals(s)
 								pg.renderModelsPanel(s, p, pickerOpen)
 							})
+						case "providers":
+							myui.Dynamic(func() {
+								trackSignals(s)
+								pg.renderProvidersPanel(s, p)
+							})
+						case "memory":
+							myui.Dynamic(func() {
+								trackSignals(s)
+								pg.renderMemoryPanel(s, p)
+							})
+						case "mcp":
+							myui.Dynamic(func() {
+								trackSignals(s)
+								pg.renderMcpSettingsPanel(s, p)
+							})
+						case "connectors":
+							myui.Dynamic(func() {
+								trackSignals(s)
+								pg.renderConnectorsSettingsPanel(s, p)
+							})
+						case "remote":
+							myui.Dynamic(func() {
+								trackSignals(s)
+								pg.renderRemotePairingPanel(s, p)
+							})
+						case "updates":
+							myui.Dynamic(func() {
+								trackSignals(s)
+								pg.renderUpdatesPanel(s, p)
+							})
+						case "storage":
+							myui.Dynamic(func() {
+								trackSignals(s)
+								pg.renderStoragePanel(s, p)
+							})
 						default:
 							myui.Dynamic(func() {
 								trackSignals(s)
-								pg.renderStaticSectionPanel(s, p, tab)
+								pg.renderGeneralSettingsPanel(s, p)
 							})
 						}
 					})
@@ -476,29 +539,6 @@ func (pg *Page) snapshotSettingsTab(s *state.App) (string, string, string) {
 	pageTitle := settingsTabTitleLocale(tab, zh)
 	pageDesc := settingsTabDesc(tab, zh)
 	return tab, pageTitle, pageDesc
-}
-
-func (pg *Page) renderStaticSectionPanel(s *state.App, p design.Palette, tab string) {
-	switch tab {
-	case "providers":
-		pg.renderProvidersPanel(s, p)
-	case "models":
-		pg.renderModelsPanel(s, p, pg.flagSig)
-	case "memory":
-		pg.renderMemoryPanel(s, p)
-	case "mcp":
-		pg.renderMcpSettingsPanel(s, p)
-	case "connectors":
-		pg.renderConnectorsSettingsPanel(s, p)
-	case "remote":
-		pg.renderRemotePairingPanel(s, p)
-	case "updates":
-		pg.renderUpdatesPanel(s, p)
-	case "storage":
-		pg.renderStoragePanel(s, p)
-	default:
-		pg.renderGeneralSettingsPanel(s, p)
-	}
 }
 
 func (pg *Page) readyProviderCountBadge() string {

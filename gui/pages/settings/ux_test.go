@@ -83,6 +83,7 @@ func TestSetupUXConnectorPendingReasonProgressiveAndOptimisticClear(t *testing.T
 			},
 		},
 	})
+	sh.BumpSlice(protocol.SliceMaskCollab)
 	sh.Navigate("/settings/connectors")
 
 	tester := myui.NewTester(sh.View, 1280, 960)

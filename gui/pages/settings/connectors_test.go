@@ -131,7 +131,7 @@ func TestSettingsConnectorsWeixinQRAndCanonicalIDs(t *testing.T) {
 			},
 		},
 	})
-	sh.Bump()
+	sh.BumpSlice(protocol.SliceMaskCollab)
 	tester.Frame()
 	if _, ok := tester.Find("connector-qr-weixin"); !ok {
 		t.Fatalf("expected rendered QR image labeled connector-qr-weixin")
@@ -150,7 +150,7 @@ func TestSettingsConnectorsWeixinQRAndCanonicalIDs(t *testing.T) {
 		},
 	})
 	wb.extra.connectorVerifyCode.Set("123456")
-	sh.Bump()
+	sh.BumpSlice(protocol.SliceMaskCollab)
 	tester.Frame()
 	if err := tester.Click("connector-verify-weixin"); err != nil {
 		t.Fatalf("click connector-verify-weixin: %v", err)
@@ -179,7 +179,7 @@ func TestSettingsConnectorsWeixinQRAndCanonicalIDs(t *testing.T) {
 			},
 		},
 	})
-	sh.Bump()
+	sh.BumpSlice(protocol.SliceMaskCollab)
 	tester.Frame()
 	if err := tester.Click("connector-channel-weixin"); err != nil {
 		t.Fatalf("click connector-channel-weixin: %v", err)

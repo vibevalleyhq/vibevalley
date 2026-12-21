@@ -338,10 +338,11 @@ func (pg *Page) buildDataAboutProps(s *state.App) DataAboutExtrasProps {
 		pg.extra.cliChecked = true
 	}
 	cli := pg.extra.cliState
-	st := pg.extra.settingsStatus
+	st := pg.extra.settingsStore.Get()
+	hasSettings := pg.extra.settingsHasData
 
 	version := s.UpdateSnapshot().CurrentVersion
-	if st != nil && st.Version != "" {
+	if hasSettings && st.Version != "" {
 		version = st.Version
 	}
 	if version == "" {
@@ -352,7 +353,7 @@ func (pg *Page) buildDataAboutProps(s *state.App) DataAboutExtrasProps {
 	homeDir := env.Home()
 	settingsFile := filepath.Join(homeDir, "settings.json")
 	reposDir := filepath.Join(homeDir, "repos")
-	if st != nil {
+	if hasSettings {
 		if st.StorageBackend != nil && *st.StorageBackend != "" {
 			backend = *st.StorageBackend
 		}

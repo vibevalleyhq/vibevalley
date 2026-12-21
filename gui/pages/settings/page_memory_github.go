@@ -97,8 +97,8 @@ func (pg *Page) isMemoryDirty(reactive bool) bool {
 func (pg *Page) undoMemory(s *state.App) {
 	ex := pg.extra
 	var saved []protocol.MemorySource
-	if ex.settingsStatus != nil {
-		saved = ex.settingsStatus.MemorySources
+	if ex.settingsHasData {
+		saved = ex.settingsStore.Peek().MemorySources
 	}
 	pg.seedMemoryDrafts(saved)
 	ex.memoryErr = ""
@@ -197,8 +197,8 @@ func (pg *Page) renderMemoryPanel(s *state.App, p design.Palette) {
 	zh := isZhLocale(s)
 	ex := pg.extra
 	var sources []protocol.MemorySource
-	if ex.settingsStatus != nil {
-		sources = append([]protocol.MemorySource(nil), ex.settingsStatus.MemorySources...)
+	if st := ex.settingsStore.Get(); ex.settingsHasData {
+		sources = append([]protocol.MemorySource(nil), st.MemorySources...)
 	}
 	props := MemorySourcesPanelProps{
 		Zh:      zh,
@@ -342,8 +342,8 @@ func (pg *Page) renderGitHubSettingsPanelAsync(s *state.App, p design.Palette, g
 		if cur.Version != nil {
 			props.GhVersion = *cur.Version
 		}
-		if ex.settingsStatus != nil {
-			props.Status = ex.settingsStatus.GithubToken
+		if st := ex.settingsStore.Get(); ex.settingsHasData {
+			props.Status = st.GithubToken
 		}
 		GitHubTokenPanel(p, props)
 	})

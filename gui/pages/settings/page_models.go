@@ -14,11 +14,8 @@ import (
 
 func (pg *Page) applyProviderStatus(ps *protocol.ProviderStatus, force bool) {
 	ex := pg.extra
-	cp := *ps
-	ex.providerStatus = &cp
-	if ex.providerStore != nil {
-		ex.providerStore.Set(cp)
-	}
+	ex.providerStore.Set(*ps)
+	ex.providerHasData = true
 	if ps.Revision > 0 {
 		ex.providerRevision = ps.Revision
 		if ex.providerRevSig != nil {
@@ -187,9 +184,10 @@ func (pg *Page) buildProviderUpdate() protocol.ProviderUpdate {
 	} else if ex.providerSearchKeyRemoving {
 		wsUpd.Key = protocol.ClearString()
 	}
+	savedProvider := ex.providerStore.Peek()
 	if u := strings.TrimSpace(ex.providerSearchBaseURLDraft.Peek()); u != "" {
 		wsUpd.BaseUrl = protocol.SetString(u)
-	} else if ex.providerStatus != nil && ex.providerStatus.WebSearch != nil && ex.providerStatus.WebSearch.BaseUrl != nil {
+	} else if ex.providerHasData && savedProvider.WebSearch != nil && savedProvider.WebSearch.BaseUrl != nil {
 		wsUpd.BaseUrl = protocol.ClearString()
 	}
 
@@ -231,14 +229,20 @@ func (pg *Page) isModelsDirty(reactive bool) bool {
 	}
 	savedWS := false
 	savedURL := ""
-	if ex.providerStatus != nil {
-		for _, pol := range ex.providerStatus.ScenePolicies {
+	var ps protocol.ProviderStatus
+	if reactive {
+		ps = ex.providerStore.Get()
+	} else {
+		ps = ex.providerStore.Peek()
+	}
+	if ex.providerHasData {
+		for _, pol := range ps.ScenePolicies {
 			if pol.Scene == protocol.ProviderSceneOrchestrator && pol.WebSearch != nil {
 				savedWS = *pol.WebSearch
 			}
 		}
-		if ex.providerStatus.WebSearch != nil && ex.providerStatus.WebSearch.BaseUrl != nil {
-			savedURL = strings.TrimSpace(*ex.providerStatus.WebSearch.BaseUrl)
+		if ps.WebSearch != nil && ps.WebSearch.BaseUrl != nil {
+			savedURL = strings.TrimSpace(*ps.WebSearch.BaseUrl)
 		}
 	}
 	return wsOn != savedWS || baseURLDraft != savedURL
@@ -248,8 +252,9 @@ func (pg *Page) undoModels(s *state.App) {
 	ex := pg.extra
 	ex.modelsErr = ""
 	ex.modelsNotice = ""
-	if ex.providerStatus != nil {
-		pg.applyProviderStatus(ex.providerStatus, true)
+	if ex.providerHasData {
+		ps := ex.providerStore.Peek()
+		pg.applyProviderStatus(&ps, true)
 	} else {
 		ex.providerBindings = make(map[protocol.ProviderScene]protocol.ProviderBinding)
 		ex.providerPolicies = nil
@@ -351,8 +356,8 @@ func (pg *Page) renderModelsPanel(s *state.App, p design.Palette, pickerOpen fun
 	ex := pg.extra
 	providers := append([]protocol.Provider(nil), ex.providers...)
 	var readiness map[protocol.Feature]protocol.Readiness
-	if ex.settingsStatus != nil {
-		readiness = ex.settingsStatus.Readiness
+	if st := ex.settingsStore.Get(); ex.settingsHasData {
+		readiness = st.Readiness
 	}
 	bindings := make(map[protocol.ProviderScene]protocol.ProviderBinding, len(ex.providerBindings))
 	maps.Copy(bindings, ex.providerBindings)
@@ -360,9 +365,9 @@ func (pg *Page) renderModelsPanel(s *state.App, p design.Palette, pickerOpen fun
 
 	var searchKeyStatus protocol.KeyStatus
 	searchBaseURLSet := strings.TrimSpace(ex.providerSearchBaseURLDraft.Peek()) != ""
-	if ex.providerStatus != nil && ex.providerStatus.WebSearch != nil {
-		searchKeyStatus = ex.providerStatus.WebSearch.Key
-		if ex.providerStatus.WebSearch.BaseUrl != nil && strings.TrimSpace(*ex.providerStatus.WebSearch.BaseUrl) != "" {
+	if ps := ex.providerStore.Get(); ex.providerHasData && ps.WebSearch != nil {
+		searchKeyStatus = ps.WebSearch.Key
+		if ps.WebSearch.BaseUrl != nil && strings.TrimSpace(*ps.WebSearch.BaseUrl) != "" {
 			searchBaseURLSet = true
 		}
 	}

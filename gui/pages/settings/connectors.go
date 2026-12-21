@@ -154,11 +154,9 @@ func (pg *Page) renderConnectorsSettingsPanel(s *state.App, p design.Palette) {
 	notice := ex.connectorNotice
 
 	statusByID := make(map[protocol.ConnectorID]protocol.ConnectorStatus, len(protocol.AllConnectorIDs))
-	if s != nil && s.Bridge != nil {
-		if collab := s.Bridge.Collab(); collab != nil {
-			for _, cs := range collab.Connectors {
-				statusByID[cs.Id] = cs
-			}
+	if s != nil && s.Store != nil && s.Store.Collab != nil {
+		for _, cs := range s.Store.Collab.Get().Connectors {
+			statusByID[cs.Id] = cs
 		}
 	}
 

@@ -22,7 +22,7 @@ func (pg *Page) RequestClearOutbox(s *state.App, connectorID string) {
 
 // LoadConnectorOutboxSettings ensures settings (including ConnectorOutboxSettings) are hydrated.
 func (pg *Page) LoadConnectorOutboxSettings(s *state.App) {
-	if s == nil || s.Bridge == nil || pg.extra.settingsStatus != nil {
+	if s == nil || s.Bridge == nil || pg.extra.settingsHasData {
 		return
 	}
 	bumpRev(pg.extra.settingsReloadRev)
@@ -64,10 +64,8 @@ func (pg *Page) UpdateConnectorOutboxSettings(s *state.App, cfg protocol.Connect
 
 func (pg *Page) recordClearedOutboxPending(s *state.App, connectorID string, remaining int64) {
 	var curSeq int64
-	if s != nil && s.Bridge != nil {
-		if collab := s.Bridge.Collab(); collab != nil {
-			curSeq = collab.Seq
-		}
+	if s != nil && s.Store != nil && s.Store.Collab != nil {
+		curSeq = s.Store.Collab.Peek().Seq
 	}
 	st := pg.outbox
 	if st.pendingOverrides == nil {
@@ -85,10 +83,8 @@ func (pg *Page) recordClearedOutboxPending(s *state.App, connectorID string, rem
 
 func (pg *Page) effectiveConnectorPending(s *state.App, connectorID string, slicePending int64) int64 {
 	var curSeq int64
-	if s != nil && s.Bridge != nil {
-		if collab := s.Bridge.Collab(); collab != nil {
-			curSeq = collab.Seq
-		}
+	if s != nil && s.Store != nil && s.Store.Collab != nil {
+		curSeq = s.Store.Collab.Peek().Seq
 	}
 	st := pg.outbox
 	ov, ok := st.pendingOverrides[connectorID]
@@ -104,10 +100,8 @@ func (pg *Page) effectiveConnectorPending(s *state.App, connectorID string, slic
 
 func (pg *Page) hasLocalClearOverride(s *state.App, connectorID string) bool {
 	var curSeq int64
-	if s != nil && s.Bridge != nil {
-		if collab := s.Bridge.Collab(); collab != nil {
-			curSeq = collab.Seq
-		}
+	if s != nil && s.Store != nil && s.Store.Collab != nil {
+		curSeq = s.Store.Collab.Peek().Seq
 	}
 	ov, ok := pg.outbox.pendingOverrides[connectorID]
 	return ok && curSeq <= ov.atCollabRev

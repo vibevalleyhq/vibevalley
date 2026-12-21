@@ -21,11 +21,8 @@ func (pg *Page) refreshAfterProviderMutation(_ *state.App) {
 
 func (pg *Page) applySettingsStatus(st *protocol.SettingsStatus, force bool) {
 	ex := pg.extra
-	cp := *st
-	ex.settingsStatus = &cp
-	if ex.settingsStore != nil {
-		ex.settingsStore.Set(cp)
-	}
+	ex.settingsStore.Set(*st)
+	ex.settingsHasData = true
 	if st.ConnectorOutbox.MaxPending > 0 {
 		pg.outbox.cfg = st.ConnectorOutbox
 	}
@@ -158,11 +155,8 @@ func (pg *Page) saveProfile(s *state.App, onSaved func()) {
 	pg.validateAndUpdateSettings(s, "profile-save", protocol.SettingsUpdate{Profile: prof}, func(st *protocol.SettingsStatus) {
 		// Only acknowledge the submitted values. A later edit may already be in the field.
 		if st != nil {
-			cp := *st
-			ex.settingsStatus = &cp
-			if ex.settingsStore != nil {
-				ex.settingsStore.Set(cp)
-			}
+			ex.settingsStore.Set(*st)
+			ex.settingsHasData = true
 		}
 		ex.profileDraft.Acknowledge(submitted, submitted)
 		ex.profileAvatarAttachID = ex.profileDraft.Value().AvatarAttachmentID
@@ -390,18 +384,17 @@ func (pg *Page) renderVoicePanelAsync(s *state.App, p design.Palette, voiceCatal
 
 		callState := protocol.CallStateIdle
 		callReason := ""
-		if s != nil && s.Bridge != nil {
-			if inbox := s.Bridge.Inbox(); inbox != nil {
-				callState = inbox.Call
-				callReason = inbox.CallReason
-			}
+		if s != nil && s.Store != nil && s.Store.Inbox != nil {
+			inbox := s.Store.Inbox.Get()
+			callState = inbox.Call
+			callReason = inbox.CallReason
 		}
 
 		var readiness map[protocol.Feature]protocol.Readiness
 		var defaults protocol.VoiceSettings
-		if ex.settingsStatus != nil {
-			readiness = ex.settingsStatus.Readiness
-			defaults = ex.settingsStatus.VoiceDefaults
+		if st := ex.settingsStore.Get(); ex.settingsHasData {
+			readiness = st.Readiness
+			defaults = st.VoiceDefaults
 		}
 		speechModel := ""
 		if b, ok := ex.providerBindings[protocol.ProviderSceneSpeech]; ok {

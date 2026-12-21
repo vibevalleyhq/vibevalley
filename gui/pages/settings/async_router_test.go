@@ -420,3 +420,51 @@ func TestSettingsNestedRouterShellMountsSidebarOnce(t *testing.T) {
 
 	assertNoReactiveIssues(t, tt)
 }
+
+func TestSettingsPageRenderUsesNestedRouterOutlet(t *testing.T) {
+	pg, sh, _ := newMigrationHarness(t)
+	sh.Navigate("/settings/general")
+
+	tt := myui.NewTester(sh.View, 1280, 900)
+	defer tt.Close()
+
+	waitForSettingsAsync(t, tt, func() bool {
+		_, ok := tt.Find("settings-general")
+		return ok
+	})
+
+	if err := tt.Focus("settings-search-input"); err != nil {
+		t.Fatalf("focus settings-search-input: %v", err)
+	}
+	if !tt.Focused("settings-search-input") {
+		t.Fatal("expected settings-search-input focused")
+	}
+
+	for _, step := range []struct {
+		path      string
+		wantTab   string
+		wantPanel string
+	}{
+		{"/settings/models", "models", "settings-models"},
+		{"/settings/providers", "providers", "settings-providers"},
+		{"/settings/github", "github", "settings-github-panel"},
+		{"/settings/connectors", "connectors", "settings-connectors"},
+	} {
+		sh.Navigate(step.path)
+		waitForSettingsAsync(t, tt, func() bool {
+			_, ok := tt.Find(step.wantPanel)
+			return ok
+		})
+		if pg.Tab != step.wantTab {
+			t.Fatalf("route %s: pg.Tab = %q, want %q", step.path, pg.Tab, step.wantTab)
+		}
+		if _, ok := tt.Find(step.wantPanel); !ok {
+			t.Fatalf("route %s: expected panel %q", step.path, step.wantPanel)
+		}
+		if !tt.Focused("settings-search-input") {
+			t.Fatalf("route %s: settings-search-input lost focus across pg.Render nested router swap", step.path)
+		}
+	}
+
+	assertNoReactiveIssues(t, tt)
+}

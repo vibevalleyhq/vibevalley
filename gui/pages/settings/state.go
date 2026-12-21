@@ -102,7 +102,7 @@ type settingsExtraState struct {
 	// Shared SettingsStatus (setting.get) backed by native myui.NewAsync + Solid-2 Store.
 	settingsReloadRev *myui.Signal[uint64]
 	settingsStore     *myui.Store[protocol.SettingsStatus]
-	settingsStatus    *protocol.SettingsStatus
+	settingsHasData   bool
 
 	// Profile drafts & state powered by Go 1.27 state.Draft[profileDraftData].
 	profileDraft          *state.Draft[profileDraftData]
@@ -141,7 +141,7 @@ type settingsExtraState struct {
 	providerReloadRev          *myui.Signal[uint64]
 	shellProvidersAsync        *myui.Async[protocol.ProviderStatus]
 	providerStore              *myui.Store[protocol.ProviderStatus]
-	providerStatus             *protocol.ProviderStatus
+	providerHasData            bool
 	providerRevision           int64
 	providerRevSig             *myui.Signal[int64]
 	providers                  []protocol.Provider
