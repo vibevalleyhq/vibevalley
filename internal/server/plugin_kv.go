@@ -5,7 +5,7 @@ import (
 	"sort"
 
 	"vibevalley.dev/vibevalley/internal/store"
-	"vibevalley.dev/vibevalley/pkg/agent/extensions/vivianplugin"
+	"vibevalley.dev/vibevalley/pkg/agent/plugin"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
 
@@ -16,9 +16,9 @@ type sqlPluginKVStore struct {
 	clock kitcore.Clock
 }
 
-func newSQLPluginKVStore(kv *store.KVService, clock kitcore.Clock) vivianplugin.KVStore {
+func newSQLPluginKVStore(kv *store.KVService, clock kitcore.Clock) plugin.KVStore {
 	if kv == nil {
-		return vivianplugin.NewMemoryKVStore()
+		return plugin.NewMemoryKVStore()
 	}
 	if clock == nil {
 		clock = kitcore.SystemClock{}

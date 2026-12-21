@@ -13,8 +13,8 @@ import (
 
 	"vibevalley.dev/vibevalley/internal/protocol"
 	svcagent "vibevalley.dev/vibevalley/internal/server/svc/agent"
-	"vibevalley.dev/vibevalley/pkg/agent/core"
-	"vibevalley.dev/vibevalley/pkg/agent/extensions/vivianplugin"
+	"vibevalley.dev/vibevalley/pkg/agent/plugin"
+	"vibevalley.dev/vibevalley/pkg/agent/tools"
 	"vibevalley.dev/vibevalley/pkg/oar"
 	oarcore "vibevalley.dev/vibevalley/pkg/oar/core"
 )
@@ -94,7 +94,7 @@ func TestMcpGatewayMode_NativeAndVivianPluginEndToEnd(t *testing.T) {
 		t.Fatalf("write index.ts: %v", err)
 	}
 
-	mgr := vivianplugin.NewManager(nil, []string{pluginRoot}, vivianplugin.HostConfig{})
+	mgr := plugin.NewManager(nil, []string{pluginRoot}, plugin.HostConfig{})
 	defer mgr.Close()
 	if rep := mgr.Reload(ctx); len(rep.Errors) != 0 || len(rep.Loaded) != 1 {
 		t.Fatalf("plugin reload failed: %+v", rep)
@@ -115,8 +115,8 @@ func TestMcpGatewayMode_NativeAndVivianPluginEndToEnd(t *testing.T) {
 		t.Fatalf("unmarshal tools/list: %v", err)
 	}
 	if len(listEnv.Result.Tools) != 2 ||
-		listEnv.Result.Tools[0].Name != vivianplugin.GatewayToolListName ||
-		listEnv.Result.Tools[1].Name != vivianplugin.GatewayToolCallName {
+		listEnv.Result.Tools[0].Name != plugin.GatewayToolListName ||
+		listEnv.Result.Tools[1].Name != plugin.GatewayToolCallName {
 		t.Fatalf("expected strictly [vv_list_tools, vv_call_tool], got %+v", listEnv.Result.Tools)
 	}
 
@@ -306,12 +306,12 @@ func TestInternalVivian_InProcessGatewayAndPlugins(t *testing.T) {
 	}
 
 	// 2. Internal Vivian calls BOTH plugin tool and native VibeValley tool in-process via 2-tool gateway.
-	tools := gwExt.Tools()
-	if len(tools) != 2 {
-		t.Fatalf("expected 2 gateway tools on Vivian, got %d", len(tools))
+	gwTools := gwExt.Tools()
+	if len(gwTools) != 2 {
+		t.Fatalf("expected 2 gateway tools on Vivian, got %d", len(gwTools))
 	}
-	listTool, callTool := tools[0], tools[1]
-	tctx := &core.ToolContext{ConversationID: "vivian-conv-1"}
+	listTool, callTool := gwTools[0], gwTools[1]
+	tctx := &tools.ToolContext{ConversationID: "vivian-conv-1"}
 
 	browse := listTool.Execute(ctx, json.RawMessage(`{}`), tctx)
 	if browse.IsError || !strings.Contains(browse.Text, "plugin:vivian-local") || !strings.Contains(browse.Text, "issue_create") {
@@ -431,7 +431,7 @@ func TestExternalOARSession_AutoInjectsTwoToolGatewayMCP(t *testing.T) {
 	if err := json.Unmarshal([]byte(post(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`)), &listEnv); err != nil {
 		t.Fatalf("decode tools/list: %v", err)
 	}
-	if len(listEnv.Result.Tools) != 2 || listEnv.Result.Tools[0].Name != vivianplugin.GatewayToolListName {
+	if len(listEnv.Result.Tools) != 2 || listEnv.Result.Tools[0].Name != plugin.GatewayToolListName {
 		t.Fatalf("expected strictly 2 gateway tools over real HTTP, got %+v", listEnv.Result.Tools)
 	}
 

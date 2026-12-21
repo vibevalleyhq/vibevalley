@@ -12,8 +12,8 @@ import (
 	machineproto "vibevalley.dev/vibevalley/internal/protocol/machine"
 	"vibevalley.dev/vibevalley/internal/server/gateway"
 	"vibevalley.dev/vibevalley/internal/store"
+	"vibevalley.dev/vibevalley/pkg/agent"
 	"vibevalley.dev/vibevalley/pkg/agent/durable"
-	agentruntime "vibevalley.dev/vibevalley/pkg/agent/runtime"
 	kitnet "vibevalley.dev/vibevalley/pkg/net"
 )
 
@@ -70,12 +70,12 @@ func TestOpenBridgeSchemaScriptedTurnProbeAndRecall(t *testing.T) {
 			if info.Installation.Status != protocol.InstallationStatusAvailable {
 				t.Fatalf("expected scripted runtime available, got %+v", info.Installation)
 			}
-		case agentruntime.ID:
+		case agent.ID:
 			foundVivian = true
 		}
 	}
 	if !foundScripted || !foundVivian {
-		t.Fatalf("expected scripted=%v and %s=%v in ProbeRuntimes", foundScripted, agentruntime.ID, foundVivian)
+		t.Fatalf("expected scripted=%v and %s=%v in ProbeRuntimes", foundScripted, agent.ID, foundVivian)
 	}
 
 	// Execute a scripted turn and verify it returns output and persists an entry in durable_entry.

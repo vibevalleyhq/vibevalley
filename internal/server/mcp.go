@@ -17,7 +17,7 @@ import (
 	svcissue "vibevalley.dev/vibevalley/internal/server/svc/issue"
 	svcnote "vibevalley.dev/vibevalley/internal/server/svc/note"
 	svcsetting "vibevalley.dev/vibevalley/internal/server/svc/setting"
-	"vibevalley.dev/vibevalley/pkg/agent/extensions/vivianplugin"
+	"vibevalley.dev/vibevalley/pkg/agent/plugin"
 	"vibevalley.dev/vibevalley/pkg/browser"
 	"vibevalley.dev/vibevalley/pkg/computer"
 	oarmcp "vibevalley.dev/vibevalley/pkg/oar/mcp"
@@ -37,7 +37,7 @@ type McpDeps struct {
 	Notes       *svcnote.Service
 	Agents      *svcagent.Service
 	Setting     *svcsetting.Service
-	Plugins     *vivianplugin.Manager
+	Plugins     *plugin.Manager
 	Browser     *browser.Engine
 	Computer    *computer.Engine
 	ArtifactDir string
@@ -58,8 +58,8 @@ type McpService struct {
 	computer    *computer.Engine
 	artifactDir string
 	pluginsMu   sync.RWMutex
-	plugins     *vivianplugin.Manager
-	gateway     *vivianplugin.Gateway
+	plugins     *plugin.Manager
+	gateway     *plugin.Gateway
 }
 
 // NewMcpService creates an McpService wired to live services and embedded skill catalog.

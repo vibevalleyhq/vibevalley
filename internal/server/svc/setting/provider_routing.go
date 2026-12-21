@@ -5,8 +5,8 @@ import (
 	"strings"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/pkg/agent"
 	"vibevalley.dev/vibevalley/pkg/agent/ai"
-	agentruntime "vibevalley.dev/vibevalley/pkg/agent/runtime"
 	"vibevalley.dev/vibevalley/pkg/agent/tools"
 	oarcore "vibevalley.dev/vibevalley/pkg/oar/core"
 )
@@ -195,8 +195,8 @@ func providerDisplayName(item persistedProvider) string {
 
 // EffectiveChatRouting builds a live ChatRouting handle backed by ProviderService so Vivian
 // honors multi-vendor providers, custom BaseURLs, Orchestrator bindings, and ScenePolicies.
-func (p *ProviderService) EffectiveChatRouting() *agentruntime.ChatRouting {
-	return &agentruntime.ChatRouting{
+func (p *ProviderService) EffectiveChatRouting() *agent.ChatRouting {
+	return &agent.ChatRouting{
 		Resolve:      p.ResolveChatPlan,
 		ListModels:   p.ListChatModels,
 		DefaultModel: p.DefaultChatModel,

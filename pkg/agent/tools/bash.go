@@ -11,7 +11,6 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"vibevalley.dev/vibevalley/pkg/agent/core"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
 
@@ -85,7 +84,7 @@ func (b *Bash) ExecuteTyped(ctx context.Context, args BashArgs, tctx *ToolContex
 		cmd.Dir = b.Workspace.Cwd
 	}
 	if len(b.Workspace.Env) > 0 {
-		cmd.Env = core.MergeEnv(os.Environ(), b.Workspace.Env)
+		cmd.Env = MergeEnv(os.Environ(), b.Workspace.Env)
 	}
 	cmd.Stdin = nil
 	cmd.Stdout = pipeW

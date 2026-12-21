@@ -13,7 +13,7 @@ import (
 	mediavoice "vibevalley.dev/vibevalley/internal/media/voice"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	svcagent "vibevalley.dev/vibevalley/internal/server/svc/agent"
-	agentruntime "vibevalley.dev/vibevalley/pkg/agent/runtime"
+	"vibevalley.dev/vibevalley/pkg/agent"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
 
@@ -528,7 +528,7 @@ func (l *mossLiveLine) selectActionRuntime(ctx context.Context) (runtimeID strin
 			modelOverride = &m
 		}
 		if strings.TrimSpace(d.Setting.EffectiveDeepSeekKey()) != "" {
-			return agentruntime.ID, modelOverride
+			return agent.ID, modelOverride
 		}
 	}
 	if d.Agent != nil {
@@ -536,7 +536,7 @@ func (l *mossLiveLine) selectActionRuntime(ctx context.Context) (runtimeID strin
 			return ag.Runtime, modelOverride
 		}
 	}
-	return agentruntime.ID, modelOverride
+	return agent.ID, modelOverride
 }
 
 func clipVoiceRunes(s string, maxRunes int) string {

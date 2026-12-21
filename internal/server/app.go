@@ -36,7 +36,7 @@ import (
 	svcvoice "vibevalley.dev/vibevalley/internal/server/svc/voice"
 	"vibevalley.dev/vibevalley/internal/store"
 	"vibevalley.dev/vibevalley/pkg/agent/ai"
-	"vibevalley.dev/vibevalley/pkg/agent/extensions/vivianplugin"
+	"vibevalley.dev/vibevalley/pkg/agent/plugin"
 	"vibevalley.dev/vibevalley/pkg/browser"
 	"vibevalley.dev/vibevalley/pkg/computer"
 	"vibevalley.dev/vibevalley/pkg/core"
@@ -81,8 +81,8 @@ type App struct {
 	sql           *store.Service
 	store         *serverEnv
 	runtimeBridge *runtimebridge.Bridge
-	plugins       *vivianplugin.Manager
-	gatewayExt    *vivianplugin.GatewayExtension
+	plugins       *plugin.Manager
+	gatewayExt    *plugin.GatewayExtension
 	browser       *browser.Engine
 	computer      *computer.Engine
 	remote        *gateway.RemoteManager
@@ -114,10 +114,10 @@ func (a *App) Ports() gateway.GatewayPorts { return a.ports }
 func (a *App) RuntimeBridge() *runtimebridge.Bridge { return a.runtimeBridge }
 
 // Plugins returns the Vivian JS/TS plugin manager bound to <home>/plugins and exposed via MCP.
-func (a *App) Plugins() *vivianplugin.Manager { return a.plugins }
+func (a *App) Plugins() *plugin.Manager { return a.plugins }
 
 // Gateway returns the in-process 2-tool progressive GatewayExtension attached to Vivian.
-func (a *App) Gateway() *vivianplugin.GatewayExtension { return a.gatewayExt }
+func (a *App) Gateway() *plugin.GatewayExtension { return a.gatewayExt }
 
 // Browser returns the pure-Go CDP Browser Use engine attached to the gateway and plugin host.
 func (a *App) Browser() *browser.Engine { return a.browser }
@@ -472,18 +472,18 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 			pluginDirs = append(pluginDirs, wsPlugins)
 		}
 	}
-	pluginMgr := vivianplugin.NewManager(nil, pluginDirs, vivianplugin.HostConfig{
+	pluginMgr := plugin.NewManager(nil, pluginDirs, plugin.HostConfig{
 		WorkspaceRoot:       cfg.WorkRoot,
-		AllowedCapabilities: vivianplugin.AllCapabilities,
+		AllowedCapabilities: plugin.AllCapabilities,
 		KV:                  newSQLPluginKVStore(sqlSvc.KV, clock),
 		Browser:             browserEng,
 		Computer:            computerEng,
 	})
 	pluginMgr.Reload(ctx)
-	gatewayExt := vivianplugin.NewGatewayExtension(
+	gatewayExt := plugin.NewGatewayExtension(
 		pluginMgr,
-		vivianplugin.NewBrowserGatewaySource(browserEng, artifactDir),
-		vivianplugin.NewComputerGatewaySource(computerEng, artifactDir),
+		plugin.NewBrowserGatewaySource(browserEng, artifactDir),
+		plugin.NewComputerGatewaySource(computerEng, artifactDir),
 	)
 
 	rtBridge, err := runtimebridge.OpenBridge(ctx, runtimebridge.Options{

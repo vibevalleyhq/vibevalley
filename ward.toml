@@ -75,7 +75,7 @@ l3_clients = ["internal/client", "internal/cli", "gui/"]
 
 # Vivian agent, 2-tool progressive plugin gateway, Browser Use & Computer Use
 "pkg/agent" = "docs/subsystems/vivian.md"
-"pkg/agent/extensions/vivianplugin" = "docs/subsystems/plugin.md"
+"pkg/agent/plugin" = "docs/subsystems/plugin.md"
 "pkg/browser" = "docs/subsystems/browser.md"
 "pkg/computer" = "docs/subsystems/computer.md"
 

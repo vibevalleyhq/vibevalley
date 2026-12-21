@@ -57,7 +57,7 @@ func stories07AgenticGallery() []StorySpec {
 					Message: FixtureTitle(d),
 					Frames: []chat.StackFrame{
 						{Func: "(*SessionCore).emitLocked", File: "pkg/oar/core/core.go", Line: 412, App: true},
-						{Func: "(*Engine).phaseGenerate", File: "pkg/agent/core/engine_phases.go", Line: 118, App: true},
+						{Func: "(*Engine).phaseGenerate", File: "pkg/agent/engine_phases.go", Line: 118, App: true},
 						{Func: "runtime.goexit", File: "runtime/asm_arm64.s", Line: 1222, App: false},
 					},
 					OnOpenFrame: func(chat.StackFrame) {},

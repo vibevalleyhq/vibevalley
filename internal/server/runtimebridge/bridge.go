@@ -23,11 +23,9 @@ import (
 	machineproto "vibevalley.dev/vibevalley/internal/protocol/machine"
 	"vibevalley.dev/vibevalley/internal/server/gateway"
 	"vibevalley.dev/vibevalley/internal/store"
-	agentcore "vibevalley.dev/vibevalley/pkg/agent/core"
+	"vibevalley.dev/vibevalley/pkg/agent"
 	"vibevalley.dev/vibevalley/pkg/agent/durable"
-	"vibevalley.dev/vibevalley/pkg/agent/extensions/vivianplugin"
-	"vibevalley.dev/vibevalley/pkg/agent/harness"
-	agentruntime "vibevalley.dev/vibevalley/pkg/agent/runtime"
+	"vibevalley.dev/vibevalley/pkg/agent/plugin"
 	"vibevalley.dev/vibevalley/pkg/agent/tools"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
 	kitnet "vibevalley.dev/vibevalley/pkg/net"
@@ -63,9 +61,9 @@ type Options struct {
 	// when FakeMode is true (defaults to oar.EchoScript()).
 	ScriptedScript *oar.Script
 	// KeySource supplies an API key for the built-in Vivian (kit/agent/runtime) runtime.
-	KeySource agentruntime.KeySource
+	KeySource agent.KeySource
 	// ChatRouting optionally supplies live multi-provider routing and model discovery for Vivian.
-	ChatRouting *agentruntime.ChatRouting
+	ChatRouting *agent.ChatRouting
 	// SearchResolver optionally overrides Vivian's web search settings resolver (settings > env).
 	SearchResolver tools.SearchResolver
 	// Locale controls localized preset/support text in ProbeRuntimes (default "zh").
@@ -76,7 +74,7 @@ type Options struct {
 	OnMachineChange func(m protocol.Machine, removed bool)
 	// Gateway optionally binds the 2-tool progressive Vivian plugin + native tool
 	// GatewayExtension onto the in-process Vivian Harness.
-	Gateway *vivianplugin.GatewayExtension
+	Gateway *plugin.GatewayExtension
 	// MCPServerProvider optionally returns the VibeValley Streamable HTTP MCP server
 	// spec (with 2-tool gateway headers and session/caller identity) injected into
 	// external OAR agent sessions (Claude Code, Codex, Pi, Antigravity, etc.).
@@ -139,13 +137,13 @@ type Bridge struct {
 	Registry        *oar.Registry
 	Store           *store.Service
 	DurableStore    *durable.Store
-	Execution       *harness.SharedExecution
+	Execution       *agent.SharedExecution
 	Machines        *machine.Service
 	MachineRegistry *pool.MachineRegistry
 
-	vivian    *agentruntime.VibeValleyRuntime
-	keySource agentruntime.KeySource
-	gateway   *vivianplugin.GatewayExtension
+	vivian    *agent.VibeValleyRuntime
+	keySource agent.KeySource
+	gateway   *plugin.GatewayExtension
 	clock     kitcore.Clock
 	tasks     *kitcore.TaskGroup
 	ownsTasks bool
@@ -237,11 +235,11 @@ func OpenBridge(ctx context.Context, opts Options) (*Bridge, error) {
 		cleanupOnErr()
 		return nil, fmt.Errorf("runtimebridge: init durable store: %w", err)
 	}
-	var extraExts []agentcore.Extension
+	var extraExts []agent.Extension
 	if opts.Gateway != nil {
 		extraExts = append(extraExts, opts.Gateway)
 	}
-	exec, err := agentruntime.NewSharedExecution(ctx, durStore, extraExts...)
+	exec, err := agent.NewSharedExecution(ctx, durStore, extraExts...)
 	if err != nil {
 		_ = durStore.Close(ctx)
 		cleanupOnErr()
@@ -257,7 +255,7 @@ func OpenBridge(ctx context.Context, opts Options) (*Bridge, error) {
 	if keySrc == nil {
 		keySrc = func() string { return "" }
 	}
-	vivian := agentruntime.NewVibeValleyRuntime(keySrc, opts.Home).WithExecution(exec)
+	vivian := agent.NewVibeValleyRuntime(keySrc, opts.Home).WithExecution(exec)
 	if opts.ChatRouting != nil {
 		vivian.WithChatRouting(opts.ChatRouting)
 	}
@@ -361,10 +359,10 @@ func (b *Bridge) ExecMachine(ctx context.Context, machineID string, req protocol
 }
 
 // Gateway returns the in-process 2-tool progressive GatewayExtension attached to Vivian, if any.
-func (b *Bridge) Gateway() *vivianplugin.GatewayExtension { return b.gateway }
+func (b *Bridge) Gateway() *plugin.GatewayExtension { return b.gateway }
 
 // Vivian returns the built-in in-process Vivian OAR runtime.
-func (b *Bridge) Vivian() *agentruntime.VibeValleyRuntime { return b.vivian }
+func (b *Bridge) Vivian() *agent.VibeValleyRuntime { return b.vivian }
 
 // SetMCPServerProvider replaces the dynamic VibeValley MCP server factory used when
 // opening external OAR agent sessions (Claude Code, Codex, Pi, Antigravity, etc.).
