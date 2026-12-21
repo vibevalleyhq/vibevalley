@@ -36,9 +36,9 @@ flowchart TD
 
 - **单向 DAG**：`pkg/*` 不应导 `internal/*`、`gui/*` 或 `cmd/*`。L0 `internal/{protocol,game,core}` 纯同步确定性，不应调 I/O、SQL、HTTP、`go` 或 `time.Now()`。5 个深域引擎 `internal/{agent,note/engine,media,connector,setting}` 兄弟包不互导且不导 `internal/server`，跨服务协调归 L4 `internal/server`。
 - **零 CGO**：源码、构建标签与传递依赖不应含 `import "C"`。宿主经 `purego` 加载系统框架、`libghostty-vt.dylib` 与语音，灵动岛走独立 Swift 进程。
-- **单一存储**：服务端只经 `internal/store` 读写 `modernc.org/sqlite` WAL（单写加读池，`VIBEVALLEY_DATABASE_URL` 可覆写），桌面布局走 `internal/store/client`。外部不应直引 `internal/store/sqlite`；钩子仅提交后触发，启动由 `verify.go` 核全表列。
+- **单一存储**：服务端只经 `internal/store`（`store.Store` + 17 域 `*Repo` + `WriteTx` 原子发射 `SliceMask + DomainStamps`，含 SQLite `project` 表与 SQL `issue.List` WHERE 下推）读写 `modernc.org/sqlite` WAL（单写加读池，`VIBEVALLEY_DATABASE_URL` 可覆写），桌面布局走 `internal/store/client`。外部不应直引 `internal/store/sqlite`；钩子仅提交后触发，启动由 `verify.go` 核全表列。
 - **进门解码与并发**：边界一次解码为强类型结构，门内不应传 `map[string]any`。并发统一调 `pkg/core.TaskGroup.Go`，日志与追踪经 `pkg/telemetry` 脱敏。
-- **`ward` 与 SSOT 预算**：`ward` 拦架构违规、膨胀与断链并附 `fix:`。规划只留 Issue（仅写 `#NN`），现状归 `docs/subsystems/*.md`。预算：`AGENTS.md` ≤ 5 KB，子系统 3.5–6 KB（8 KB 软预警），`.agents/skills/` 单篇 ≤ 5 KB、总 ≤ 25 KB。界面文案走 `locales/{zh,en}/`，模型提示只留中文。
+- **`ward` 与 SSOT 预算**：`ward` 拦架构违规、膨胀与断链并附 `fix:`，含 V2 四项架构守卫：`[no-page-mutex]`（禁 `gui/pages`、`gui/mobile` 页内 `sync.Mutex`/`RWMutex`）、`[no-untyped-bridge-call]`（禁 `gui/` 下 `CallRaw`/`CallRPC`/`CallRPCAsync`/`RunRPCAsync`）、`[no-shell-signal-mirror]`（禁 `gui/desktop.Shell` 镜像切片信号）与 `[no-svc-memory-shadow]`（禁 `internal/server/svc/*` 及内存项目缓存）。规划只留 Issue（仅写 `#NN`），现状归 `docs/subsystems/*.md`。预算：`AGENTS.md` ≤ 5 KB，子系统 3.5–6 KB（8 KB 软预警），`.agents/skills/` 单篇 ≤ 5 KB、总 ≤ 25 KB。界面文案走 `locales/{zh,en}/`，模型提示只留中文。
 - **确定性测试**：按纯规则、`scripted`、HTTP/CLI 与 `gui/*` 在最低层验证，注入 `pkg/core.Clock` 与通道同步，不应调 `time.Sleep`。
 
 ## 为什么这样
@@ -80,5 +80,5 @@ flowchart TD
 - `pkg/genui.ComponentCatalog` 为唯一事实源，同时驱动 `ComponentStream` 校验与服务端 `genui.InteractivePrompt()`。每行一个 XML 标签，支持 `Slider`（可选 `unit`）、`Switch`、`Select`（选项用 `|` 分隔）、`Metric`（可选 `format`）、`Progress`、`Chart`（一等 `KindChartChoice`）、`Diff`（一等 `KindDiff`）、`Tabs`/`Tab`、`Grid`、`Table`/`Row`。每行 ≤ 4096 字节，每块 ≤ 64 KiB、64 个组件。公式沿用 GenUI 纯 Go 表达式引擎（容忍可选前导 `=`），拒绝未声明绑定、未知属性、脚本和动作。
 - 顶层 Tabs 包含 1–8 个带唯一标签的 Tab。`<Grid columns="2">` 包含 1–3 列，窄屏自动减列，Grid 不嵌套。容器必须闭合且非空。Chart 按 `|` 配对 2–12 个分类和数值公式，点击条形选择分类，默认第一项。Table 有 2–4 列，最多 24 行 Row，单元格以 `=` 开头时随绑定重算。
 - Diff 使用模型提供的前后片段，每侧最多 32 行，以 `&#10;` 换行。代码按字面显示，不读取或应用文件。默认未勾选，回填仅包含已勾选项的标签和选中状态。切页保留各页编辑，隐藏页不参与回填。
-- `rich.VvStreamingMarkdownFunc` 与 `gui/components/genui` 通过按结构 key 保留的 `myui.For` 复用 `genui.Session`，流式分片追加与围栏闭合过程均不卸载已挂载控件（拖拽与键盘焦点不中断），仅改写前缀、缓存淘汰或重启后重置。`AllowInteractiveUI`（桌面项目、频道与移动端聊天开启；笔记与引用块渲染为代码）与 `OnInsertSelection`（仅决定是否显示底部回填按钮）解耦。
+- `rich.VvStreamingMarkdownFunc` 与 `gui/components/rich`（内聚 GenUI 渲染）通过按结构 key 保留的 `myui.For` 复用 `genui.Session`，流式分片追加与围栏闭合过程均不卸载已挂载控件（拖拽与键盘焦点不中断），仅改写前缀、缓存淘汰或重启后重置。`AllowInteractiveUI`（桌面项目、频道与移动端聊天开启；笔记与引用块渲染为代码）与 `OnInsertSelection`（仅决定是否显示底部回填按钮）解耦。
 - 语法错误、求值失败或围栏中断时禁用回填，保留已生成部分。显式点击「带入输入框」只插入当前可见控件的标签和值，使用编辑器原生撤销，不发送消息、不执行命令。命令草稿拒绝插入。
