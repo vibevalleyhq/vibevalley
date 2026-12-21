@@ -144,6 +144,16 @@ func (c *CatalogStore) Invalidate(mask CatalogKind) {
 	}
 }
 
+// RuntimesHaveLiveModels reports whether any runtime in the slice has probed model entries.
+func RuntimesHaveLiveModels(runtimes []protocol.RuntimeInfo) bool {
+	for _, rt := range runtimes {
+		if rt.Models != nil && len(*rt.Models) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
 // Runtimes returns the cached runtimes snapshot without triggering an RPC.
 func (c *CatalogStore) Runtimes() ([]protocol.RuntimeInfo, bool) {
 	if c == nil {

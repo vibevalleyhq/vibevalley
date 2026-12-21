@@ -374,6 +374,12 @@ func TestAgentsMediaDevToolsRPCWiring(t *testing.T) {
 
 func TestAgentsViewFilterToggleAndTemplateExpand(t *testing.T) {
 	wb, sh, stub := newDashboardFixtureWorkbench(t, false)
+	stub.callFn = func(op string, _ json.RawMessage) (bridge.CallReply, error) {
+		if op == protocol.EndpointRuntimeList.Op() {
+			return setupReply(t, testSetupRuntimes())
+		}
+		return bridge.CallReply{}, nil
+	}
 	sh.Route = shell.RouteID("/agents")
 
 	tester := myui.NewTester(sh.View, 1440, 1080)

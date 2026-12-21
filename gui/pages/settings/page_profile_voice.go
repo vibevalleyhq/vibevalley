@@ -18,90 +18,74 @@ func (pg *Page) ensureSettingsStatusLoaded(s *shell.Shell) {
 	if s == nil || s.Bridge == nil {
 		return
 	}
-	pg.extraMu.Lock()
 	if pg.extra.settingsLoaded || pg.extra.settingsLoading {
-		pg.extraMu.Unlock()
 		return
 	}
 	pg.extra.settingsLoading = true
-	pg.extraMu.Unlock()
 
-	shell.CallRPCAsync(s, "setting-get", 5*time.Second, protocol.EndpointSettingGet, nil, func(st protocol.SettingsStatus, err error) {
-		var writes []func()
-		pg.extraMu.Lock()
+	pg.callRPC(s, "setting-get", 5*time.Second, protocol.OpSettingGet, protocol.NoInput{}, func(st protocol.SettingsStatus, err error) {
 		pg.extra.settingsLoading = false
 		pg.extra.settingsLoaded = true
 		if err == nil {
-			writes = pg.applySettingsStatusLocked(&st, false)
+			pg.applySettingsStatus(&st, false)
 		}
-		pg.extraMu.Unlock()
-		flushWrites(writes)
 		s.Bump()
 	})
 }
 
 func (pg *Page) refreshAfterProviderMutation(s *shell.Shell) {
-	pg.extraMu.Lock()
 	pg.extra.settingsLoaded = false
 	pg.extra.voiceCatalogLoaded = false
-	pg.extraMu.Unlock()
 	if s != nil && s.Store != nil && s.Store.Catalog != nil {
 		s.Store.Catalog.Invalidate(state.CatalogRuntimes)
 	}
 	pg.ensureSettingsStatusLoaded(s)
 }
 
-func (pg *Page) applySettingsStatusLocked(st *protocol.SettingsStatus, force bool) []func() {
+func (pg *Page) applySettingsStatus(st *protocol.SettingsStatus, force bool) {
 	ex := pg.extra
 	cp := *st
 	ex.settingsStatus = &cp
-	var writes []func()
+	if ex.settingsStore != nil {
+		ex.settingsStore.Set(cp)
+	}
 
-	if force || !pg.isProfileDirtyLocked(false) {
-		name, tagline, attachID, preset := "", "", "", "user"
-		if st.Profile != nil {
-			if st.Profile.DisplayName != nil {
-				name = *st.Profile.DisplayName
-			}
-			if st.Profile.Tagline != nil {
-				tagline = *st.Profile.Tagline
-			}
-			if st.Profile.AvatarAttachmentId != nil {
-				attachID = *st.Profile.AvatarAttachmentId
-			}
-			if st.Profile.AvatarPreset != nil && *st.Profile.AvatarPreset != "" {
-				preset = *st.Profile.AvatarPreset
-			}
+	profData := profileDraftData{AvatarPreset: "user"}
+	if st.Profile != nil {
+		if st.Profile.DisplayName != nil {
+			profData.DisplayName = *st.Profile.DisplayName
 		}
-		ex.profileSavedDisplayName = name
-		ex.profileSavedTagline = tagline
-		ex.profileSavedAttachID = attachID
-		ex.profileSavedPreset = preset
-		ex.profileAvatarAttachID = attachID
-		ex.profileAvatarPreset = preset
-		n, tl := name, tagline
-		writes = append(writes, func() {
-			ex.profileDisplayName.Set(n)
-			ex.profileTagline.Set(tl)
-		})
+		if st.Profile.Tagline != nil {
+			profData.Tagline = *st.Profile.Tagline
+		}
+		if st.Profile.AvatarAttachmentId != nil {
+			profData.AvatarAttachmentID = *st.Profile.AvatarAttachmentId
+		}
+		if st.Profile.AvatarPreset != nil && *st.Profile.AvatarPreset != "" {
+			profData.AvatarPreset = *st.Profile.AvatarPreset
+		}
+	}
+	if force {
+		ex.profileDraft.Commit(profData)
+	} else {
+		ex.profileDraft.Sync(profData)
+	}
+	ex.profileAvatarAttachID = ex.profileDraft.Value().AvatarAttachmentID
+
+	voiceData := voiceDraftData{
+		Persona:     st.Voice.Persona,
+		Greeting:    st.Voice.Greeting,
+		ActionModel: st.Voice.ActionModel,
+	}
+	if force {
+		ex.voiceDraft.Commit(voiceData)
+	} else {
+		ex.voiceDraft.Sync(voiceData)
 	}
 
-	if force || !pg.isVoiceDirtyLocked(false) {
-		ex.voiceSavedPersona = st.Voice.Persona
-		ex.voiceSavedGreeting = st.Voice.Greeting
-		ex.voiceSavedActionModel = st.Voice.ActionModel
-		pVal, gVal, mVal := st.Voice.Persona, st.Voice.Greeting, st.Voice.ActionModel
-		writes = append(writes, func() {
-			ex.voicePersona.Set(pVal)
-			ex.voiceGreeting.Set(gVal)
-			ex.voiceActionModel.Set(mVal)
-		})
+	if force || !pg.isMemoryDirty(false) {
+		pg.seedMemoryDrafts(st.MemorySources)
 	}
-
-	if force || !pg.isMemoryDirtyLocked(false) {
-		writes = append(writes, pg.seedMemoryDraftsLocked(st.MemorySources)...)
-	}
-	return writes
 }
 
 func (pg *Page) validateAndUpdateSettings(
@@ -117,7 +101,7 @@ func (pg *Page) validateAndUpdateSettings(
 		}
 		return
 	}
-	shell.CallRPCAsync(s, opName+"-validate", 5*time.Second, protocol.EndpointSettingValidate, upd, func(v protocol.Validation, vErr error) {
+	pg.callRPC(s, opName+"-validate", 5*time.Second, protocol.OpSettingValidate, upd, func(v protocol.Validation, vErr error) {
 		if vErr != nil {
 			if onErr != nil {
 				onErr(vErr.Error())
@@ -130,7 +114,7 @@ func (pg *Page) validateAndUpdateSettings(
 			}
 			return
 		}
-		shell.CallRPCAsync(s, opName+"-update", 10*time.Second, protocol.EndpointSettingUpdate, upd, func(parsed protocol.SettingsStatus, uErr error) {
+		pg.callRPC(s, opName+"-update", 10*time.Second, protocol.OpSettingUpdate, upd, func(parsed protocol.SettingsStatus, uErr error) {
 			if uErr != nil {
 				if onErr != nil {
 					onErr(uErr.Error())
@@ -146,54 +130,41 @@ func (pg *Page) validateAndUpdateSettings(
 
 // --- Profile ---
 
-func (pg *Page) isProfileDirtyLocked(reactive bool) bool {
-	ex := pg.extra
-	var name, tagline string
+func (pg *Page) isProfileDirty(reactive bool) bool {
 	if reactive {
-		name = strings.TrimSpace(ex.profileDisplayName.Get())
-		tagline = strings.TrimSpace(ex.profileTagline.Get())
-	} else {
-		name = strings.TrimSpace(ex.profileDisplayName.Peek())
-		tagline = strings.TrimSpace(ex.profileTagline.Peek())
+		return pg.extra.profileDraft.Dirty().Get()
 	}
-	return name != strings.TrimSpace(ex.profileSavedDisplayName) ||
-		tagline != strings.TrimSpace(ex.profileSavedTagline) ||
-		ex.profileAvatarPreset != ex.profileSavedPreset ||
-		ex.profileAvatarAttachID != ex.profileSavedAttachID
+	return pg.extra.profileDraft.Dirty().Peek()
 }
 
 func (pg *Page) undoProfile(s *shell.Shell) {
-	pg.extraMu.Lock()
 	ex := pg.extra
-	name := ex.profileSavedDisplayName
-	tagline := ex.profileSavedTagline
-	ex.profileAvatarPreset = ex.profileSavedPreset
-	ex.profileAvatarAttachID = ex.profileSavedAttachID
-	ex.profileErr = ""
-	ex.profileNotice = ""
-	pg.extraMu.Unlock()
-	ex.profileDisplayName.Set(name)
-	ex.profileTagline.Set(tagline)
+	ex.profileDraft.Reset()
+	ex.profileAvatarAttachID = ex.profileDraft.Value().AvatarAttachmentID
 	if s != nil {
 		s.Bump()
 	}
 }
 
 func (pg *Page) saveProfile(s *shell.Shell, onSaved func()) {
-	pg.extraMu.Lock()
 	ex := pg.extra
-	if ex.profileBusy || !pg.isProfileDirtyLocked(false) {
-		pg.extraMu.Unlock()
+	if ex.profileDraft.Saving.Peek() || !pg.isProfileDirty(false) {
 		return
 	}
-	name := strings.TrimSpace(ex.profileDisplayName.Peek())
-	tagline := strings.TrimSpace(ex.profileTagline.Peek())
-	preset := strings.TrimSpace(ex.profileAvatarPreset)
-	attachID := strings.TrimSpace(ex.profileAvatarAttachID)
-	ex.profileBusy = true
-	ex.profileErr = ""
-	ex.profileNotice = ""
-	pg.extraMu.Unlock()
+	cur := ex.profileDraft.Value()
+	name := strings.TrimSpace(cur.DisplayName)
+	tagline := strings.TrimSpace(cur.Tagline)
+	preset := strings.TrimSpace(cur.AvatarPreset)
+	attachID := strings.TrimSpace(cur.AvatarAttachmentID)
+	submitted := profileDraftData{
+		DisplayName:        name,
+		Tagline:            tagline,
+		AvatarPreset:       preset,
+		AvatarAttachmentID: attachID,
+	}
+	ex.profileDraft.Saving.Set(true)
+	ex.profileDraft.Err.Set("")
+	ex.profileDraft.Notice.Set("")
 	if s != nil {
 		s.Bump()
 	}
@@ -205,18 +176,17 @@ func (pg *Page) saveProfile(s *shell.Shell, onSaved func()) {
 		AvatarAttachmentId: &attachID,
 	}
 	pg.validateAndUpdateSettings(s, "profile-save", protocol.SettingsUpdate{Profile: prof}, func(st *protocol.SettingsStatus) {
-		pg.extraMu.Lock()
-		ex.profileBusy = false
 		// Only acknowledge the submitted values. A later edit may already be in the field.
 		if st != nil {
-			ex.settingsStatus = st
+			cp := *st
+			ex.settingsStatus = &cp
+			if ex.settingsStore != nil {
+				ex.settingsStore.Set(cp)
+			}
 		}
-		ex.profileSavedDisplayName = name
-		ex.profileSavedTagline = tagline
-		ex.profileSavedPreset = preset
-		ex.profileSavedAttachID = attachID
-		ex.profileNotice = tr(isZhLocale(s), "Profile saved", "个人资料已保存")
-		pg.extraMu.Unlock()
+		ex.profileDraft.Acknowledge(submitted, submitted)
+		ex.profileAvatarAttachID = ex.profileDraft.Value().AvatarAttachmentID
+		ex.profileDraft.Notice.Set(tr(isZhLocale(s), "Profile saved", "个人资料已保存"))
 		if s != nil {
 			s.Bump()
 		}
@@ -224,10 +194,8 @@ func (pg *Page) saveProfile(s *shell.Shell, onSaved func()) {
 			onSaved()
 		}
 	}, func(msg string) {
-		pg.extraMu.Lock()
-		ex.profileBusy = false
-		ex.profileErr = msg
-		pg.extraMu.Unlock()
+		ex.profileDraft.Saving.Set(false)
+		ex.profileDraft.Err.Set(msg)
 		if s != nil {
 			s.Bump()
 		}
@@ -245,17 +213,19 @@ func (pg *Page) uploadProfileAvatar(s *shell.Shell) {
 		}
 		raw, err := os.ReadFile(paths[0])
 		if err != nil {
-			pg.extraMu.Lock()
-			pg.extra.profileErr = err.Error()
-			pg.extraMu.Unlock()
-			s.Bump()
+			s.UpdateOnMain(func() {
+				pg.extra.profileDraft.Err.Set(err.Error())
+				s.Bump()
+			})
 			return
 		}
 		mimeType := mime.TypeByExtension(filepath.Ext(paths[0]))
 		if mimeType == "" {
 			mimeType = "image/png"
 		}
-		pg.uploadProfileAvatarBytes(s, filepath.Base(paths[0]), mimeType, raw)
+		s.UpdateOnMain(func() {
+			pg.uploadProfileAvatarBytes(s, filepath.Base(paths[0]), mimeType, raw)
+		})
 	})
 }
 
@@ -263,10 +233,9 @@ func (pg *Page) uploadProfileAvatarBytes(s *shell.Shell, name, mimeType string, 
 	if s == nil || s.Bridge == nil || len(raw) == 0 {
 		return
 	}
-	pg.extraMu.Lock()
-	pg.extra.profileUploading = true
-	pg.extra.profileErr = ""
-	pg.extraMu.Unlock()
+	ex := pg.extra
+	ex.profileUploading = true
+	ex.profileDraft.Err.Set("")
 	s.Bump()
 
 	req := protocol.AttachmentUpload{
@@ -274,64 +243,64 @@ func (pg *Page) uploadProfileAvatarBytes(s *shell.Shell, name, mimeType string, 
 		Type: mimeType,
 		Data: base64.StdEncoding.EncodeToString(raw),
 	}
-	shell.CallRPCAsync(s, "profile-avatar-upload", 15*time.Second, protocol.EndpointAttachmentCreate, req, func(att protocol.Attachment, err error) {
-		pg.extraMu.Lock()
-		pg.extra.profileUploading = false
+	pg.callRPC(s, "profile-avatar-upload", 15*time.Second, protocol.OpAttachmentCreate, req, func(att protocol.Attachment, err error) {
+		ex.profileUploading = false
 		if err != nil {
-			pg.extra.profileErr = err.Error()
+			ex.profileDraft.Err.Set(err.Error())
 		} else if att.Id != "" {
-			pg.extra.profileAvatarAttachID = att.Id
-			pg.extra.profileAvatarPNG = append([]byte(nil), raw...)
+			ex.profileDraft.Update(func(d *profileDraftData) {
+				d.AvatarAttachmentID = att.Id
+			})
+			ex.profileAvatarAttachID = att.Id
+			ex.profileAvatarPNG = append([]byte(nil), raw...)
 		}
-		pg.extraMu.Unlock()
 		s.Bump()
 	})
 }
 
 func (pg *Page) buildProfilePanelProps(s *shell.Shell) ProfilePanelProps {
 	zh := isZhLocale(s)
-	pg.extraMu.Lock()
 	ex := pg.extra
-	dirty := pg.isProfileDirtyLocked(false)
-	props := ProfilePanelProps{
+	cur := ex.profileDraft.Value()
+	return ProfilePanelProps{
 		Zh:                 zh,
 		DisplayName:        ex.profileDisplayName,
 		Tagline:            ex.profileTagline,
-		AvatarPreset:       ex.profileAvatarPreset,
-		AvatarAttachmentID: ex.profileAvatarAttachID,
+		AvatarPreset:       cur.AvatarPreset,
+		AvatarAttachmentID: cur.AvatarAttachmentID,
 		AvatarPNG:          ex.profileAvatarPNG,
 		CanUpload:          s != nil && s.Host != nil,
 		Uploading:          ex.profileUploading,
-		Dirty:              dirty,
-		Busy:               ex.profileBusy,
-		Error:              ex.profileErr,
-		Notice:             ex.profileNotice,
+		Dirty:              pg.isProfileDirty(false),
+		Busy:               ex.profileDraft.Saving.Peek(),
+		Error:              ex.profileDraft.Err.Peek(),
+		Notice:             ex.profileDraft.Notice.Peek(),
 		OnSelectPreset: func(preset string) {
-			pg.extraMu.Lock()
-			ex.profileAvatarPreset = preset
+			ex.profileDraft.Update(func(d *profileDraftData) {
+				d.AvatarPreset = preset
+				d.AvatarAttachmentID = ""
+			})
 			ex.profileAvatarAttachID = ""
-			ex.profileNotice = ""
+			ex.profileDraft.Notice.Set("")
 			if ex.profileAvatarOpen != nil {
 				ex.profileAvatarOpen.Set(false)
 			}
-			pg.extraMu.Unlock()
 			pg.saveProfile(s, func() { pg.flashAutosave(s, "") })
 		},
 		OnUpload: func() {
 			pg.uploadProfileAvatar(s)
 		},
 		OnClearCustom: func() {
-			pg.extraMu.Lock()
+			ex.profileDraft.Update(func(d *profileDraftData) {
+				d.AvatarAttachmentID = ""
+			})
 			ex.profileAvatarAttachID = ""
 			ex.profileAvatarPNG = nil
-			pg.extraMu.Unlock()
 			pg.saveProfile(s, func() { pg.flashAutosave(s, "") })
 		},
 		OnSave: func() { pg.saveProfile(s, func() { pg.flashAutosave(s, "") }) },
 		OnUndo: func() { pg.undoProfile(s) },
 	}
-	pg.extraMu.Unlock()
-	return props
 }
 
 func (pg *Page) renderCompactProfileGroup(s *shell.Shell, p design.Palette) {
@@ -345,48 +314,29 @@ func (pg *Page) renderProfilePanel(s *shell.Shell, p design.Palette) {
 
 // --- Voice ---
 
-func (pg *Page) isVoiceDirtyLocked(reactive bool) bool {
-	ex := pg.extra
-	var persona, greeting, actionModel string
+func (pg *Page) isVoiceDirty(reactive bool) bool {
 	if reactive {
-		persona = ex.voicePersona.Get()
-		greeting = ex.voiceGreeting.Get()
-		actionModel = ex.voiceActionModel.Get()
-	} else {
-		persona = ex.voicePersona.Peek()
-		greeting = ex.voiceGreeting.Peek()
-		actionModel = ex.voiceActionModel.Peek()
+		return pg.extra.voiceDraft.Dirty().Get()
 	}
-	return persona != ex.voiceSavedPersona || greeting != ex.voiceSavedGreeting || actionModel != ex.voiceSavedActionModel
+	return pg.extra.voiceDraft.Dirty().Peek()
 }
 
 func (pg *Page) undoVoice(s *shell.Shell) {
-	pg.extraMu.Lock()
-	ex := pg.extra
-	persona := ex.voiceSavedPersona
-	greeting := ex.voiceSavedGreeting
-	actionModel := ex.voiceSavedActionModel
-	ex.voiceErr = ""
-	ex.voiceNotice = ""
-	pg.extraMu.Unlock()
-	ex.voicePersona.Set(persona)
-	ex.voiceGreeting.Set(greeting)
-	ex.voiceActionModel.Set(actionModel)
+	pg.extra.voiceDraft.Reset()
 	if s != nil {
 		s.Bump()
 	}
 }
 
 func (pg *Page) saveVoice(s *shell.Shell, onSaved func()) {
-	pg.extraMu.Lock()
 	ex := pg.extra
-	persona := ex.voicePersona.Peek()
-	greeting := ex.voiceGreeting.Peek()
-	actionModel := strings.TrimSpace(ex.voiceActionModel.Peek())
-	ex.voiceBusy = true
-	ex.voiceErr = ""
-	ex.voiceNotice = ""
-	pg.extraMu.Unlock()
+	cur := ex.voiceDraft.Value()
+	persona := cur.Persona
+	greeting := cur.Greeting
+	actionModel := strings.TrimSpace(cur.ActionModel)
+	ex.voiceDraft.Saving.Set(true)
+	ex.voiceDraft.Err.Set("")
+	ex.voiceDraft.Notice.Set("")
 	if s != nil {
 		s.Bump()
 	}
@@ -399,19 +349,16 @@ func (pg *Page) saveVoice(s *shell.Shell, onSaved func()) {
 		},
 	}
 	pg.validateAndUpdateSettings(s, "voice-save", upd, func(st *protocol.SettingsStatus) {
-		var writes []func()
-		pg.extraMu.Lock()
-		ex.voiceBusy = false
 		if st != nil {
-			writes = pg.applySettingsStatusLocked(st, true)
+			pg.applySettingsStatus(st, true)
 		} else {
-			ex.voiceSavedPersona = persona
-			ex.voiceSavedGreeting = greeting
-			ex.voiceSavedActionModel = actionModel
+			ex.voiceDraft.Commit(voiceDraftData{
+				Persona:     persona,
+				Greeting:    greeting,
+				ActionModel: actionModel,
+			})
 		}
-		ex.voiceNotice = tr(isZhLocale(s), "Voice settings saved", "语音设置已保存")
-		pg.extraMu.Unlock()
-		flushWrites(writes)
+		ex.voiceDraft.Notice.Set(tr(isZhLocale(s), "Voice settings saved", "语音设置已保存"))
 		if s != nil {
 			s.Bump()
 		}
@@ -419,10 +366,8 @@ func (pg *Page) saveVoice(s *shell.Shell, onSaved func()) {
 			onSaved()
 		}
 	}, func(msg string) {
-		pg.extraMu.Lock()
-		ex.voiceBusy = false
-		ex.voiceErr = msg
-		pg.extraMu.Unlock()
+		ex.voiceDraft.Saving.Set(false)
+		ex.voiceDraft.Err.Set(msg)
 		if s != nil {
 			s.Bump()
 		}
@@ -433,9 +378,7 @@ func (pg *Page) ensureVoiceCatalogLoaded(s *shell.Shell) {
 	if s == nil || s.Bridge == nil {
 		return
 	}
-	pg.extraMu.Lock()
 	if pg.extra.voiceCatalogLoaded || pg.extra.voiceCatalogLoading {
-		pg.extraMu.Unlock()
 		return
 	}
 	providerID := ""
@@ -454,13 +397,11 @@ func (pg *Page) ensureVoiceCatalogLoaded(s *shell.Shell) {
 		providerID = "moss"
 	}
 	pg.extra.voiceCatalogLoading = true
-	pg.extraMu.Unlock()
 
-	shell.CallRPCAsync(s, "provider-voice-list", 5*time.Second, protocol.EndpointProviderVoiceList, protocol.ProviderVoiceRequest{
+	pg.callRPC(s, "provider-voice-list", 5*time.Second, protocol.OpProviderVoiceList, protocol.ProviderVoiceRequest{
 		Provider: providerID,
 		Revision: rev,
 	}, func(listing protocol.ProviderVoiceListing, err error) {
-		pg.extraMu.Lock()
 		pg.extra.voiceCatalogLoading = false
 		pg.extra.voiceCatalogLoaded = true
 		if err == nil && len(listing.Voices) > 0 {
@@ -474,7 +415,6 @@ func (pg *Page) ensureVoiceCatalogLoaded(s *shell.Shell) {
 			}
 			pg.extra.voiceCatalog = names
 		}
-		pg.extraMu.Unlock()
 		s.Bump()
 	})
 }
@@ -483,13 +423,10 @@ func (pg *Page) verifyVoiceMoss(s *shell.Shell) {
 	if s == nil || s.Bridge == nil {
 		return
 	}
-	pg.extraMu.Lock()
 	pg.extra.voiceMoss = MossVerifyState{Busy: true}
-	pg.extraMu.Unlock()
 	s.Bump()
 
-	shell.CallRPCAsync(s, "voice-moss-verify", 15*time.Second, protocol.EndpointVoiceMossVerify, nil, func(v protocol.Validation, err error) {
-		pg.extraMu.Lock()
+	pg.callRPC(s, "voice-moss-verify", 15*time.Second, protocol.OpVoiceMossVerify, protocol.NoInput{}, func(v protocol.Validation, err error) {
 		if err != nil {
 			pg.extra.voiceMoss = MossVerifyState{Checked: true, OK: false, Error: err.Error()}
 		} else if strings.TrimSpace(v.Problem) != "" {
@@ -497,7 +434,6 @@ func (pg *Page) verifyVoiceMoss(s *shell.Shell) {
 		} else {
 			pg.extra.voiceMoss = MossVerifyState{Checked: true, OK: true}
 		}
-		pg.extraMu.Unlock()
 		s.Bump()
 	})
 }
@@ -522,7 +458,6 @@ func (pg *Page) renderVoicePanel(s *shell.Shell, p design.Palette) {
 		}
 	}
 
-	pg.extraMu.Lock()
 	ex := pg.extra
 	var readiness map[protocol.Feature]protocol.Readiness
 	var defaults protocol.VoiceSettings
@@ -539,7 +474,6 @@ func (pg *Page) renderVoicePanel(s *shell.Shell, p design.Palette) {
 		transModel = b.Model
 	}
 	voices := append([]string(nil), ex.voiceCatalog...)
-	dirty := pg.isVoiceDirtyLocked(false)
 	props := VoicePanelProps{
 		Zh:                 zh,
 		Features:           DefaultVoiceFeatures(),
@@ -558,14 +492,13 @@ func (pg *Page) renderVoicePanel(s *shell.Shell, p design.Palette) {
 		GreetingDraft:      ex.voiceGreeting,
 		ActionModelDraft:   ex.voiceActionModel,
 		Defaults:           defaults,
-		Dirty:              dirty,
-		Busy:               ex.voiceBusy,
-		Error:              ex.voiceErr,
-		Notice:             ex.voiceNotice,
+		Dirty:              pg.isVoiceDirty(false),
+		Busy:               ex.voiceDraft.Saving.Peek(),
+		Error:              ex.voiceDraft.Err.Peek(),
+		Notice:             ex.voiceDraft.Notice.Peek(),
 		OnSave:             func() { pg.saveVoice(s, nil) },
 		OnUndo:             func() { pg.undoVoice(s) },
 		OnReset:            func() { s.Bump() },
 	}
-	pg.extraMu.Unlock()
 	VoicePanel(p, props)
 }

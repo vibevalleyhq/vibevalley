@@ -12,7 +12,6 @@ import (
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
-	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/env"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
@@ -23,17 +22,12 @@ func (pg *Page) ensureSkillsLoaded(s *shell.Shell) {
 	if s == nil || s.Bridge == nil {
 		return
 	}
-	pg.extraMu.Lock()
 	if pg.extra.skillsLoaded || pg.extra.skillsLoading {
-		pg.extraMu.Unlock()
 		return
 	}
 	pg.extra.skillsLoading = true
-	pg.extraMu.Unlock()
 
-	shell.CallRPCAsync(s, "skill-list", 5*time.Second, protocol.EndpointSkillList, nil, func(list []protocol.Skill, err error) {
-		var writes []func()
-		pg.extraMu.Lock()
+	pg.callRPC(s, "skill-list", 5*time.Second, protocol.OpSkillList, protocol.NoInput{}, func(list []protocol.Skill, err error) {
 		pg.extra.skillsLoading = false
 		pg.extra.skillsLoaded = true
 		if err == nil && len(list) > 0 {
@@ -46,20 +40,18 @@ func (pg *Page) ensureSkillsLoaded(s *shell.Shell) {
 				items = append(items, it)
 			}
 			pg.extra.skills = items
-			pg.attachSkillUsersLocked()
+			pg.attachSkillUsers()
 			if pg.extra.skillsSelectedID == "" && len(items) > 0 && !pg.extra.skillsCreating {
-				writes = pg.selectSkillLocked(items[0].ID)
+				pg.selectSkill(items[0].ID)
 			}
 		}
-		pg.extraMu.Unlock()
-		flushWrites(writes)
 		s.Bump()
 	})
 
 	pg.ensureAgentsLoaded(s)
 }
 
-func (pg *Page) attachSkillUsersLocked() {
+func (pg *Page) attachSkillUsers() {
 	ex := pg.extra
 	if len(ex.skills) == 0 || len(ex.skillsAgents) == 0 {
 		return
@@ -80,7 +72,7 @@ func (pg *Page) attachSkillUsersLocked() {
 	}
 }
 
-func (pg *Page) selectSkillLocked(id string) []func() {
+func (pg *Page) selectSkill(id string) {
 	ex := pg.extra
 	ex.skillsSelectedID = id
 	ex.skillsCreating = false
@@ -88,21 +80,15 @@ func (pg *Page) selectSkillLocked(id string) []func() {
 	ex.skillsNotice = ""
 	for _, sk := range ex.skills {
 		if sk.ID == id {
-			n, d, b := sk.Name, sk.Description, sk.Body
-			return []func(){
-				func() {
-					ex.strFields["skill:name"].Set(n)
-					ex.strFields["skill:desc"].Set(d)
-					ex.strFields["skill:body"].Set(b)
-				},
-			}
+			ex.strFields["skill:name"].Set(sk.Name)
+			ex.strFields["skill:desc"].Set(sk.Description)
+			ex.strFields["skill:body"].Set(sk.Body)
+			return
 		}
 	}
-	return nil
 }
 
 func (pg *Page) saveSkill(s *shell.Shell) {
-	pg.extraMu.Lock()
 	ex := pg.extra
 	creating := ex.skillsCreating
 	selID := ex.skillsSelectedID
@@ -111,32 +97,26 @@ func (pg *Page) saveSkill(s *shell.Shell) {
 	body := ex.strFields["skill:body"].Peek()
 	if name == "" {
 		ex.skillsErr = tr(isZhLocale(s), "Skill name is required", "技能名称不能为空")
-		pg.extraMu.Unlock()
 		s.Bump()
 		return
 	}
 	ex.skillsBusy = true
 	ex.skillsErr = ""
 	ex.skillsNotice = ""
-	pg.extraMu.Unlock()
 	s.Bump()
 
 	if s == nil || s.Bridge == nil {
-		pg.extraMu.Lock()
 		ex.skillsBusy = false
-		pg.extraMu.Unlock()
 		return
 	}
 
-	ep := protocol.EndpointSkillUpdate
+	op := protocol.OpSkillUpdate
 	req := protocol.Skill{Id: selID, Name: name, Description: desc, Body: body}
 	if creating {
-		ep = protocol.EndpointSkillCreate
+		op = protocol.OpSkillCreate
 		req.Id = ""
 	}
-	shell.CallRPCAsync(s, "skill-save", 10*time.Second, ep, req, func(saved protocol.Skill, err error) {
-		var writes []func()
-		pg.extraMu.Lock()
+	pg.callRPC(s, "skill-save", 10*time.Second, op, req, func(saved protocol.Skill, err error) {
 		ex.skillsBusy = false
 		if err != nil {
 			ex.skillsErr = err.Error()
@@ -158,13 +138,13 @@ func (pg *Page) saveSkill(s *shell.Shell) {
 						ex.skills = append(ex.skills, item)
 					}
 				}
-				pg.attachSkillUsersLocked()
-				writes = pg.selectSkillLocked(item.ID)
+				pg.attachSkillUsers()
+				pg.selectSkill(item.ID)
 			} else if creating {
 				newID := strings.ToLower(strings.ReplaceAll(name, " ", "-"))
 				item := SkillItem{ID: newID, Name: name, Description: desc, Body: body, Source: SkillSourceCustom, Enabled: true}
 				ex.skills = append(ex.skills, item)
-				writes = pg.selectSkillLocked(item.ID)
+				pg.selectSkill(item.ID)
 			} else {
 				for i := range ex.skills {
 					if ex.skills[i].ID == selID {
@@ -178,8 +158,6 @@ func (pg *Page) saveSkill(s *shell.Shell) {
 			ex.skillsCreating = false
 			ex.skillsNotice = tr(isZhLocale(s), "Skill saved", "技能已保存")
 		}
-		pg.extraMu.Unlock()
-		flushWrites(writes)
 		s.Bump()
 	})
 }
@@ -188,17 +166,13 @@ func (pg *Page) deleteSkill(s *shell.Shell, id string) {
 	if id == "" || s == nil || s.Bridge == nil {
 		return
 	}
-	pg.extraMu.Lock()
 	ex := pg.extra
 	ex.skillsBusy = true
 	ex.skillsErr = ""
 	ex.skillsNotice = ""
-	pg.extraMu.Unlock()
 	s.Bump()
 
-	s.RunRPCAsync("skill-delete-"+id, 10*time.Second, protocol.EndpointSkillDelete.Op(), protocol.SkillDeleteInput{Id: id}, func(_ bridge.CallReply, err error) {
-		var writes []func()
-		pg.extraMu.Lock()
+	pg.callRPCVoid(s, "skill-delete-"+id, 10*time.Second, protocol.OpSkillDelete, protocol.SkillDeleteInput{Id: id}, func(err error) {
 		ex.skillsBusy = false
 		if err != nil {
 			ex.skillsErr = err.Error()
@@ -213,20 +187,17 @@ func (pg *Page) deleteSkill(s *shell.Shell, id string) {
 			if ex.skillsSelectedID == id {
 				ex.skillsSelectedID = ""
 				if len(next) > 0 {
-					writes = pg.selectSkillLocked(next[0].ID)
+					pg.selectSkill(next[0].ID)
 				}
 			}
 			ex.skillsNotice = tr(isZhLocale(s), "Skill deleted", "技能已删除")
 		}
-		pg.extraMu.Unlock()
-		flushWrites(writes)
 		s.Bump()
 	})
 }
 
 func (pg *Page) renderSkillsPanel(s *shell.Shell, p design.Palette) {
 	zh := isZhLocale(s)
-	pg.extraMu.Lock()
 	ex := pg.extra
 	items := append([]SkillItem(nil), ex.skills...)
 	props := SkillsCatalogPanelProps{
@@ -241,32 +212,24 @@ func (pg *Page) renderSkillsPanel(s *shell.Shell, p design.Palette) {
 		Error:      ex.skillsErr,
 		Notice:     ex.skillsNotice,
 		OnFilter: func(f string) {
-			pg.extraMu.Lock()
 			ex.skillsFilter = f
-			pg.extraMu.Unlock()
 			s.Bump()
 		},
 		OnSelect: func(id string) {
-			pg.extraMu.Lock()
-			writes := pg.selectSkillLocked(id)
-			pg.extraMu.Unlock()
-			flushWrites(writes)
+			pg.selectSkill(id)
 			s.Bump()
 		},
 		OnNew: func() {
-			pg.extraMu.Lock()
 			ex.skillsCreating = true
 			ex.skillsFilter = string(SkillSourceCustom)
 			ex.skillsErr = ""
 			ex.skillsNotice = ""
-			pg.extraMu.Unlock()
 			ex.strFields["skill:name"].Set("")
 			ex.strFields["skill:desc"].Set("")
 			ex.strFields["skill:body"].Set("")
 			s.Bump()
 		},
 		OnToggle: func(id string, enabled bool) {
-			pg.extraMu.Lock()
 			ex.skillsDisabled[id] = !enabled
 			for i := range ex.skills {
 				if ex.skills[i].ID == id {
@@ -274,24 +237,18 @@ func (pg *Page) renderSkillsPanel(s *shell.Shell, p design.Palette) {
 					break
 				}
 			}
-			pg.extraMu.Unlock()
 			s.Bump()
 		},
 		OnSave: func() { pg.saveSkill(s) },
 		OnCancel: func() {
-			var writes []func()
-			pg.extraMu.Lock()
 			ex.skillsCreating = false
 			if ex.skillsSelectedID != "" {
-				writes = pg.selectSkillLocked(ex.skillsSelectedID)
+				pg.selectSkill(ex.skillsSelectedID)
 			}
-			pg.extraMu.Unlock()
-			flushWrites(writes)
 			s.Bump()
 		},
 		OnDelete: func(id string) { pg.deleteSkill(s, id) },
 	}
-	pg.extraMu.Unlock()
 	SkillsCatalogPanel(p, props)
 }
 
@@ -361,10 +318,8 @@ func (pg *Page) installCLIShim(s *shell.Shell, replace bool) {
 	if opErr != nil {
 		st.Error = opErr.Error()
 	}
-	pg.extraMu.Lock()
 	pg.extra.cliState = st
 	pg.extra.cliChecked = true
-	pg.extraMu.Unlock()
 	if s != nil {
 		s.Bump()
 	}
@@ -380,10 +335,8 @@ func (pg *Page) removeCLIShim(s *shell.Shell) {
 	if opErr != nil {
 		st.Error = opErr.Error()
 	}
-	pg.extraMu.Lock()
 	pg.extra.cliState = st
 	pg.extra.cliChecked = true
-	pg.extraMu.Unlock()
 	if s != nil {
 		s.Bump()
 	}
@@ -392,14 +345,12 @@ func (pg *Page) removeCLIShim(s *shell.Shell) {
 func (pg *Page) buildDataAboutProps(s *shell.Shell) DataAboutExtrasProps {
 	zh := isZhLocale(s)
 
-	pg.extraMu.Lock()
 	if !pg.extra.cliChecked {
 		pg.extra.cliState = inspectCLIState()
 		pg.extra.cliChecked = true
 	}
 	cli := pg.extra.cliState
 	st := pg.extra.settingsStatus
-	pg.extraMu.Unlock()
 
 	version := s.UpdateSnapshot().CurrentVersion
 	if st != nil && st.Version != "" {

@@ -3,7 +3,6 @@ package settings
 import (
 	"context"
 	"errors"
-
 	"strings"
 	"time"
 
@@ -25,60 +24,48 @@ func newBotInputs() botInputs {
 }
 
 func (pg *Page) setConnectorNotice(s *shell.Shell, err error, okMsg string) {
-	pg.extraMu.Lock()
 	pg.extra.connectorNotice = okMsg
 	if err != nil {
 		pg.extra.connectorNotice = tr(isZhLocale(s), "Connector request failed. Try again.", "渠道操作失败，请重试。")
 	}
-	pg.extraMu.Unlock()
 	if s != nil {
 		s.Bump()
 	}
 }
 
-func (pg *Page) callConnectorRPC(s *shell.Shell, connectorID, op string, req any, okMsg string) error {
+func (pg *Page) callConnectorRPC[Req any](
+	s *shell.Shell,
+	connectorID string,
+	op protocol.Descriptor[Req, protocol.ConnectorStatus],
+	req Req,
+	okMsg string,
+) error {
 	if s == nil || s.Bridge == nil || connectorID == "" {
 		return nil
 	}
 	ex := pg.extra
-	if !platform.IsAppRunning() {
+	if !platform.IsAppRunning() || s.Host == nil || s.Host.MainWindow() == nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
-		_, err := s.Bridge.CallRaw(ctx, op, req)
+		_, err := s.Bridge.Call(ctx, op, req)
 		pg.setConnectorNotice(s, err, okMsg)
 		return err
 	}
 
-	pg.extraMu.Lock()
 	if ex.busyConnector == nil {
 		ex.busyConnector = make(map[string]bool)
 	}
 	ex.busyConnector[connectorID] = true
-	pg.extraMu.Unlock()
 	s.Bump()
 
-	pg.ensureTasks().Go("settings-connector-"+connectorID, func(_ context.Context) {
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	pg.ensureTasks().Go("settings-connector-"+connectorID, func(parentCtx context.Context) {
+		ctx, cancel := context.WithTimeout(parentCtx, 15*time.Second)
 		defer cancel()
-		_, err := s.Bridge.CallRaw(ctx, op, req)
-		if s.Host != nil && s.Host.MainWindow() != nil {
-			s.Host.Update(func() {
-				pg.extraMu.Lock()
-				delete(ex.busyConnector, connectorID)
-				pg.extraMu.Unlock()
-				pg.setConnectorNotice(s, err, okMsg)
-			})
-			return
-		}
-		pg.extraMu.Lock()
-		delete(ex.busyConnector, connectorID)
-		if err != nil {
-			ex.connectorNotice = tr(isZhLocale(s), "Connector request failed. Try again.", "渠道操作失败，请重试。")
-		} else {
-			ex.connectorNotice = okMsg
-		}
-		pg.extraMu.Unlock()
-		s.WakeFromBackground()
+		_, err := s.Bridge.Call(ctx, op, req)
+		s.UpdateOnMain(func() {
+			delete(ex.busyConnector, connectorID)
+			pg.setConnectorNotice(s, err, okMsg)
+		})
 	})
 	return nil
 }
@@ -107,7 +94,7 @@ func (pg *Page) ConnectorLoginWithForce(s *shell.Shell, connectorID, appID, secr
 	if sec := strings.TrimSpace(secret); sec != "" {
 		req.Secret = &sec
 	}
-	return pg.callConnectorRPC(s, connectorID, protocol.EndpointConnectorLogin.Op(), req, "已发起连接器登录 "+connectorID)
+	return pg.callConnectorRPC(s, connectorID, protocol.OpConnectorLogin, req, "已发起连接器登录 "+connectorID)
 }
 
 // ConnectorVerify dispatches connector.verify with a verification code.
@@ -115,7 +102,7 @@ func (pg *Page) ConnectorVerify(s *shell.Shell, connectorID, code string) error 
 	if s == nil || s.Bridge == nil || connectorID == "" {
 		return nil
 	}
-	return pg.callConnectorRPC(s, connectorID, protocol.EndpointConnectorVerify.Op(), protocol.ConnectorVerifyInput{
+	return pg.callConnectorRPC(s, connectorID, protocol.OpConnectorVerify, protocol.ConnectorVerifyInput{
 		Id:   connectorID,
 		Code: strings.TrimSpace(code),
 	}, "连接器校验完成 "+connectorID)
@@ -126,7 +113,7 @@ func (pg *Page) ConnectorLogout(s *shell.Shell, connectorID string) error {
 	if s == nil || s.Bridge == nil || connectorID == "" {
 		return nil
 	}
-	return pg.callConnectorRPC(s, connectorID, protocol.EndpointConnectorLogout.Op(), protocol.ConnectorLogoutInput{
+	return pg.callConnectorRPC(s, connectorID, protocol.OpConnectorLogout, protocol.ConnectorLogoutInput{
 		Id: connectorID,
 	}, "已登出连接器 "+connectorID)
 }
@@ -137,7 +124,7 @@ func (pg *Page) ConnectorSetChannel(s *shell.Shell, connectorID, channelID strin
 		return nil
 	}
 	ch := strings.TrimSpace(channelID)
-	return pg.callConnectorRPC(s, connectorID, protocol.EndpointConnectorChannelSet.Op(), protocol.ConnectorChannelSetInput{
+	return pg.callConnectorRPC(s, connectorID, protocol.OpConnectorChannelSet, protocol.ConnectorChannelSetInput{
 		Id:      connectorID,
 		Channel: ch,
 	}, "已绑定频道 #"+ch)
@@ -164,9 +151,7 @@ func connectorStateTag(st protocol.ConnectorState) (string, design.TagTone) {
 
 func (pg *Page) renderConnectorsSettingsPanel(s *shell.Shell, p design.Palette) {
 	ex := pg.extra
-	pg.extraMu.Lock()
 	notice := ex.connectorNotice
-	pg.extraMu.Unlock()
 
 	statusByID := make(map[protocol.ConnectorID]protocol.ConnectorStatus, len(protocol.AllConnectorIDs))
 	if s != nil && s.Bridge != nil {

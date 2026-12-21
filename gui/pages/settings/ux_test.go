@@ -167,7 +167,6 @@ func TestSetupUXSettingsSearchAndMcpUndoAndUpdatesEnv(t *testing.T) {
 	}
 
 	cmd := "npx"
-	pg.extraMu.Lock()
 	pg.extra.mcpServers[protocol.McpHostIdClaude] = []protocol.McpServerEntry{{
 		Host:      protocol.McpHostIdClaude,
 		Name:      "context7",
@@ -176,7 +175,6 @@ func TestSetupUXSettingsSearchAndMcpUndoAndUpdatesEnv(t *testing.T) {
 		Args:      []string{"-y", "@upstash/context7-mcp"},
 		Enabled:   true,
 	}}
-	pg.extraMu.Unlock()
 
 	if err := pg.RemoveHostMcpServer(sh, protocol.McpHostIdClaude, "context7"); err != nil {
 		t.Fatalf("RemoveHostMcpServer: %v", err)

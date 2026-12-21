@@ -11,7 +11,6 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/pages/projects"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
-	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
@@ -196,10 +195,52 @@ func setupRuntimeReply(t *testing.T, rts []protocol.RuntimeInfo, raw json.RawMes
 	return bridge.CallReply{}, errors.New("unknown test runtime")
 }
 
+func testSetupRuntimes() []protocol.RuntimeInfo {
+	claudeModels := []protocol.ModelEntry{
+		{Id: "default", Name: "default"},
+		{Id: "opus", Name: "claude-opus-4-6"},
+		{Id: "sonnet", Name: "claude-sonnet-4-6"},
+		{Id: "haiku", Name: "claude-haiku-4-5"},
+		{Id: "claude-opus-4-6", Name: "Claude Opus 4.6"},
+		{Id: "claude-sonnet-4-6", Name: "Claude Sonnet 4.6"},
+		{Id: "claude-sonnet-4-5", Name: "Claude Sonnet 4.5"},
+		{Id: "claude-haiku-4-5", Name: "Claude Haiku 4.5"},
+		{Id: "claude-3-7-sonnet", Name: "Claude 3.7 Sonnet"},
+		{Id: "claude-3-5-sonnet", Name: "Claude 3.5 Sonnet"},
+		{Id: "claude-3-5-haiku", Name: "Claude 3.5 Haiku"},
+		{Id: "claude-opus-4-1", Name: "Claude Opus 4.1"},
+		{Id: "claude-sonnet-4-0", Name: "Claude Sonnet 4.0"},
+		{Id: "claude-opus-4-0", Name: "Claude Opus 4.0"},
+	}
+	codexModels := []protocol.ModelEntry{
+		{Id: "gpt-6.3-astra", Name: "GPT-6.3 Astra", EffortLevels: []string{"low", "medium", "high", "xhigh"}, IsDefault: true},
+	}
+	avail := func(id, label, cmd string, models *[]protocol.ModelEntry) protocol.RuntimeInfo {
+		return protocol.RuntimeInfo{
+			Id:           id,
+			Preset:       protocol.RuntimePreset{Id: id, Label: label, Look: protocol.Look{Build: protocol.BuildBiped, Head: protocol.HeadRounded}},
+			Installation: protocol.NewInstallationAvailable(protocol.InstallationAvailable{Via: protocol.ViaExecutable, Command: cmd}),
+			Models:       models,
+			Settings:     protocol.RuntimeSettings{Enabled: true, Env: map[string]string{}},
+		}
+	}
+	return []protocol.RuntimeInfo{
+		avail("claude", "Claude Code", "claude", &claudeModels),
+		avail("codex", "Codex", "codex", &codexModels),
+		avail("dsh", "DeepSeek Harness", "dsh", nil),
+		avail("opencode", "opencode", "opencode", nil),
+		avail("vivian", "Vivian", "in-process", nil),
+		avail("grok", "Grok", "grok", nil),
+		avail("kimi", "Kimi", "kimi", nil),
+		avail("antigravity", "Antigravity", "agy", nil),
+		avail("pi", "Pi", "pi", nil),
+	}
+}
+
 func seedSetupRuntimes(t *testing.T, wb *Workbench, stub *stubInProc) {
 	rts := wb.Runtimes.Runtimes()
 	if len(rts) == 0 {
-		rts = state.DefaultLocalRuntimes()
+		rts = testSetupRuntimes()
 		wb.Runtimes.SeedRuntimes(rts, rts[0].Id)
 	}
 	stub.callFn = func(op string, raw json.RawMessage) (bridge.CallReply, error) {
@@ -214,7 +255,7 @@ func TestRuntimeSetupActions(t *testing.T) {
 	wb, sh, stub := newDashboardFixtureWorkbench(t, false)
 	defer wb.Close()
 	defer sh.Close()
-	rts := append(state.DefaultLocalRuntimes(), protocol.RuntimeInfo{Id: "aider", Preset: protocol.RuntimePreset{Id: "aider", Label: "Aider"}, Installation: protocol.NewInstallationNotFound()})
+	rts := append(testSetupRuntimes(), protocol.RuntimeInfo{Id: "aider", Preset: protocol.RuntimePreset{Id: "aider", Label: "Aider"}, Installation: protocol.NewInstallationNotFound()})
 	wb.Runtimes.SeedRuntimes(rts, "codex")
 	var opened protocol.SessionOpenWorkspaceInput
 	reject := false
@@ -288,6 +329,8 @@ func TestTeammateSetupActions(t *testing.T) {
 	var created protocol.Agent
 	stub.callFn = func(op string, raw json.RawMessage) (bridge.CallReply, error) {
 		switch op {
+		case protocol.EndpointRuntimeList.Op():
+			return setupReply(t, testSetupRuntimes())
 		case protocol.EndpointAgentCreate.Op():
 			if err := json.Unmarshal(raw, &created); err != nil {
 				t.Fatal(err)

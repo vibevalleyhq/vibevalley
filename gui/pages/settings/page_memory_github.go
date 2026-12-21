@@ -13,14 +13,13 @@ import (
 
 // --- Memory ---
 
-func (pg *Page) seedMemoryDraftsLocked(sources []protocol.MemorySource) []func() {
+func (pg *Page) seedMemoryDrafts(sources []protocol.MemorySource) {
 	ex := pg.extra
 	ex.memorySaved = make(map[protocol.MemorySourceKind]*protocol.MemorySource, len(sources))
 	for i := range sources {
 		cp := sources[i]
 		ex.memorySaved[cp.Kind] = &cp
 	}
-	var writes []func()
 	for _, kind := range protocol.AllMemorySourceKinds {
 		saved := ex.memorySaved[kind]
 		url, user := "", ""
@@ -35,24 +34,18 @@ func (pg *Page) seedMemoryDraftsLocked(sources []protocol.MemorySource) []func()
 			write = saved.Write
 			everything = saved.Everything
 		}
-		k := kind
-		u, usr := url, user
-		en, r, w, all := enabled, read, write, everything
-		writes = append(writes, func() {
-			ex.strFields[MemorySourceKey(k, "url")].Set(u)
-			ex.strFields[MemorySourceKey(k, "user")].Set(usr)
-			ex.strFields[MemorySourceKey(k, "key")].Set("")
-			ex.boolFlags[MemorySourceKey(k, "enabled")].Set(en)
-			ex.boolFlags[MemorySourceKey(k, "read")].Set(r)
-			ex.boolFlags[MemorySourceKey(k, "write")].Set(w)
-			ex.boolFlags[MemorySourceKey(k, "everything")].Set(all)
-			ex.boolFlags[MemorySourceKey(k, "removeKey")].Set(false)
-		})
+		ex.strFields[MemorySourceKey(kind, "url")].Set(url)
+		ex.strFields[MemorySourceKey(kind, "user")].Set(user)
+		ex.strFields[MemorySourceKey(kind, "key")].Set("")
+		ex.boolFlags[MemorySourceKey(kind, "enabled")].Set(enabled)
+		ex.boolFlags[MemorySourceKey(kind, "read")].Set(read)
+		ex.boolFlags[MemorySourceKey(kind, "write")].Set(write)
+		ex.boolFlags[MemorySourceKey(kind, "everything")].Set(everything)
+		ex.boolFlags[MemorySourceKey(kind, "removeKey")].Set(false)
 	}
-	return writes
 }
 
-func (pg *Page) isMemoryDirtyLocked(reactive bool) bool {
+func (pg *Page) isMemoryDirty(reactive bool) bool {
 	ex := pg.extra
 	readStr := func(sig *myui.Signal[string]) string {
 		if sig == nil {
@@ -102,24 +95,20 @@ func (pg *Page) isMemoryDirtyLocked(reactive bool) bool {
 }
 
 func (pg *Page) undoMemory(s *shell.Shell) {
-	pg.extraMu.Lock()
 	ex := pg.extra
 	var saved []protocol.MemorySource
 	if ex.settingsStatus != nil {
 		saved = ex.settingsStatus.MemorySources
 	}
-	writes := pg.seedMemoryDraftsLocked(saved)
+	pg.seedMemoryDrafts(saved)
 	ex.memoryErr = ""
 	ex.memoryNotice = ""
-	pg.extraMu.Unlock()
-	flushWrites(writes)
 	if s != nil {
 		s.Bump()
 	}
 }
 
 func (pg *Page) saveMemory(s *shell.Shell, onSaved func()) {
-	pg.extraMu.Lock()
 	ex := pg.extra
 	var updates []protocol.MemorySourceUpdate
 	for _, kind := range protocol.AllMemorySourceKinds {
@@ -161,18 +150,15 @@ func (pg *Page) saveMemory(s *shell.Shell, onSaved func()) {
 	ex.memoryBusy = true
 	ex.memoryErr = ""
 	ex.memoryNotice = ""
-	pg.extraMu.Unlock()
 	if s != nil {
 		s.Bump()
 	}
 
 	upd := protocol.SettingsUpdate{MemorySources: &updates}
 	pg.validateAndUpdateSettings(s, "memory-save", upd, func(st *protocol.SettingsStatus) {
-		var writes []func()
-		pg.extraMu.Lock()
 		ex.memoryBusy = false
 		if st != nil {
-			writes = pg.applySettingsStatusLocked(st, true)
+			pg.applySettingsStatus(st, true)
 		} else {
 			next := make([]protocol.MemorySource, 0, len(updates))
 			for _, u := range updates {
@@ -189,11 +175,9 @@ func (pg *Page) saveMemory(s *shell.Shell, onSaved func()) {
 				}
 				next = append(next, ms)
 			}
-			writes = pg.seedMemoryDraftsLocked(next)
+			pg.seedMemoryDrafts(next)
 		}
 		ex.memoryNotice = tr(isZhLocale(s), "Memory sources saved", "记忆来源已保存")
-		pg.extraMu.Unlock()
-		flushWrites(writes)
 		if s != nil {
 			s.Bump()
 		}
@@ -201,10 +185,8 @@ func (pg *Page) saveMemory(s *shell.Shell, onSaved func()) {
 			onSaved()
 		}
 	}, func(msg string) {
-		pg.extraMu.Lock()
 		ex.memoryBusy = false
 		ex.memoryErr = msg
-		pg.extraMu.Unlock()
 		if s != nil {
 			s.Bump()
 		}
@@ -213,26 +195,23 @@ func (pg *Page) saveMemory(s *shell.Shell, onSaved func()) {
 
 func (pg *Page) renderMemoryPanel(s *shell.Shell, p design.Palette) {
 	zh := isZhLocale(s)
-	pg.extraMu.Lock()
 	ex := pg.extra
 	var sources []protocol.MemorySource
 	if ex.settingsStatus != nil {
 		sources = append([]protocol.MemorySource(nil), ex.settingsStatus.MemorySources...)
 	}
-	dirty := pg.isMemoryDirtyLocked(false)
 	props := MemorySourcesPanelProps{
 		Zh:      zh,
 		Sources: sources,
 		Fields:  pg.fieldSig,
 		Flags:   pg.flagSig,
-		Dirty:   dirty,
+		Dirty:   pg.isMemoryDirty(false),
 		Busy:    ex.memoryBusy,
 		Error:   ex.memoryErr,
 		Notice:  ex.memoryNotice,
 		OnSave:  func() { pg.saveMemory(s, nil) },
 		OnUndo:  func() { pg.undoMemory(s) },
 	}
-	pg.extraMu.Unlock()
 	MemorySourcesPanel(p, props)
 }
 
@@ -242,57 +221,44 @@ func (pg *Page) ensureGitHubLoaded(s *shell.Shell) {
 	if s == nil || s.Bridge == nil {
 		return
 	}
-	pg.extraMu.Lock()
 	if pg.extra.ghLoaded || pg.extra.ghLoading {
-		pg.extraMu.Unlock()
 		return
 	}
 	pg.extra.ghLoading = true
-	pg.extraMu.Unlock()
 
-	shell.CallRPCAsync(s, "github-get", 5*time.Second, protocol.EndpointGithubGet, nil, func(gs protocol.GitHubStatus, err error) {
-		pg.extraMu.Lock()
+	pg.callRPC(s, "github-get", 5*time.Second, protocol.OpGithubGet, protocol.NoInput{}, func(gs protocol.GitHubStatus, err error) {
 		pg.extra.ghLoading = false
 		pg.extra.ghLoaded = true
 		if err == nil {
 			g := gs
 			pg.extra.ghStatus = &g
 		}
-		pg.extraMu.Unlock()
 		s.Bump()
 	})
 }
 
-func (pg *Page) isGitHubDirtyLocked(reactive bool) bool {
-	ex := pg.extra
+func (pg *Page) isGitHubDirty(reactive bool) bool {
 	if reactive {
-		return strings.TrimSpace(ex.ghTokenDraft.Get()) != "" || ex.ghTokenRemoving.Get()
+		return pg.extra.ghDraft.Dirty().Get()
 	}
-	return strings.TrimSpace(ex.ghTokenDraft.Peek()) != "" || ex.ghTokenRemoving.Peek()
+	return pg.extra.ghDraft.Dirty().Peek()
 }
 
 func (pg *Page) undoGitHub(s *shell.Shell) {
-	pg.extraMu.Lock()
-	ex := pg.extra
-	ex.ghErr = ""
-	ex.ghNotice = ""
-	pg.extraMu.Unlock()
-	ex.ghTokenDraft.Set("")
-	ex.ghTokenRemoving.Set(false)
+	pg.extra.ghDraft.Reset()
 	if s != nil {
 		s.Bump()
 	}
 }
 
 func (pg *Page) saveGitHub(s *shell.Shell, onSaved func()) {
-	pg.extraMu.Lock()
 	ex := pg.extra
-	tok := strings.TrimSpace(ex.ghTokenDraft.Peek())
-	removing := ex.ghTokenRemoving.Peek()
-	ex.ghBusy = true
-	ex.ghErr = ""
-	ex.ghNotice = ""
-	pg.extraMu.Unlock()
+	val := ex.ghDraft.Value()
+	tok := strings.TrimSpace(val.Token)
+	removing := val.Removing
+	ex.ghDraft.Saving.Set(true)
+	ex.ghDraft.Err.Set("")
+	ex.ghDraft.Notice.Set("")
 	if s != nil {
 		s.Bump()
 	}
@@ -305,17 +271,11 @@ func (pg *Page) saveGitHub(s *shell.Shell, onSaved func()) {
 		upd.GithubToken = &empty
 	}
 	pg.validateAndUpdateSettings(s, "github-token-save", upd, func(st *protocol.SettingsStatus) {
-		var writes []func()
-		pg.extraMu.Lock()
-		ex.ghBusy = false
 		if st != nil {
-			writes = pg.applySettingsStatusLocked(st, false)
+			pg.applySettingsStatus(st, false)
 		}
-		ex.ghNotice = tr(isZhLocale(s), "GitHub token saved", "GitHub 令牌已保存")
-		pg.extraMu.Unlock()
-		ex.ghTokenDraft.Set("")
-		ex.ghTokenRemoving.Set(false)
-		flushWrites(writes)
+		ex.ghDraft.Commit(githubDraftData{})
+		ex.ghDraft.Notice.Set(tr(isZhLocale(s), "GitHub token saved", "GitHub 令牌已保存"))
 		if s != nil {
 			s.Bump()
 		}
@@ -323,10 +283,8 @@ func (pg *Page) saveGitHub(s *shell.Shell, onSaved func()) {
 			onSaved()
 		}
 	}, func(msg string) {
-		pg.extraMu.Lock()
-		ex.ghBusy = false
-		ex.ghErr = msg
-		pg.extraMu.Unlock()
+		ex.ghDraft.Saving.Set(false)
+		ex.ghDraft.Err.Set(msg)
 		if s != nil {
 			s.Bump()
 		}
@@ -337,34 +295,30 @@ func (pg *Page) RefreshGitHubStatus(s *shell.Shell) {
 	if s == nil || s.Bridge == nil {
 		return
 	}
-	pg.extraMu.Lock()
 	ex := pg.extra
 	if ex.ghRefreshing || ex.ghLoading {
-		pg.extraMu.Unlock()
 		return
 	}
 	ex.ghRefreshing = true
-	ex.ghErr, ex.ghNotice = "", ""
-	pg.extraMu.Unlock()
+	ex.ghDraft.Err.Set("")
+	ex.ghDraft.Notice.Set("")
 	s.Bump()
-	shell.CallRPCAsync(s, "github-refresh", 10*time.Second, protocol.EndpointGithubRefresh, nil, func(gs protocol.GitHubStatus, err error) {
-		pg.extraMu.Lock()
+	pg.callRPC(s, "github-refresh", 10*time.Second, protocol.OpGithubRefresh, protocol.NoInput{}, func(gs protocol.GitHubStatus, err error) {
 		ex.ghRefreshing = false
 		if err != nil {
-			ex.ghErr = tr(isZhLocale(s), "Refresh failed. Try again.", "刷新失败，请重试。")
+			ex.ghDraft.Err.Set(tr(isZhLocale(s), "Refresh failed. Try again.", "刷新失败，请重试。"))
 		} else {
-			ex.ghStatus = &gs
+			g := gs
+			ex.ghStatus = &g
 			ex.ghLoaded = true
-			ex.ghNotice = tr(isZhLocale(s), "GitHub status refreshed.", "GitHub 状态已刷新。")
+			ex.ghDraft.Notice.Set(tr(isZhLocale(s), "GitHub status refreshed.", "GitHub 状态已刷新。"))
 		}
-		pg.extraMu.Unlock()
 		s.Bump()
 	})
 }
 
 func (pg *Page) renderGitHubSettingsPanel(s *shell.Shell, p design.Palette) {
 	zh := isZhLocale(s)
-	pg.extraMu.Lock()
 	ex := pg.extra
 	props := GitHubTokenPanelProps{
 		Zh:         zh,
@@ -380,10 +334,10 @@ func (pg *Page) renderGitHubSettingsPanel(s *shell.Shell, p design.Palette) {
 				s.NotifyInfo("GitHub", tr(zh, "Copied github.com/settings/tokens", "已复制 github.com/settings/tokens"))
 			}
 		},
-		Dirty:  pg.isGitHubDirtyLocked(false),
-		Busy:   ex.ghBusy,
-		Error:  ex.ghErr,
-		Notice: ex.ghNotice,
+		Dirty:  pg.isGitHubDirty(false),
+		Busy:   ex.ghDraft.Saving.Peek(),
+		Error:  ex.ghDraft.Err.Peek(),
+		Notice: ex.ghDraft.Notice.Peek(),
 		OnSave: func() { pg.saveGitHub(s, nil) },
 		OnUndo: func() { pg.undoGitHub(s) },
 	}
@@ -402,6 +356,5 @@ func (pg *Page) renderGitHubSettingsPanel(s *shell.Shell, p design.Palette) {
 	if ex.settingsStatus != nil {
 		props.Status = ex.settingsStatus.GithubToken
 	}
-	pg.extraMu.Unlock()
 	GitHubTokenPanel(p, props)
 }

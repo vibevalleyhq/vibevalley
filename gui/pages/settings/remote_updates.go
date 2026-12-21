@@ -30,12 +30,7 @@ type remoteAccess struct {
 
 // Serialize refresh, pairing and revoke so a late reply cannot overwrite a newer choice.
 func (pg *Page) beginRemote(s *shell.Shell) bool {
-	if s == nil || s.Bridge == nil {
-		return false
-	}
-	pg.mu.Lock()
-	defer pg.mu.Unlock()
-	if pg.remote.busy {
+	if s == nil || s.Bridge == nil || pg.remote.busy {
 		return false
 	}
 	pg.remote.busy = true
@@ -45,7 +40,6 @@ func (pg *Page) beginRemote(s *shell.Shell) bool {
 }
 
 func (pg *Page) finishRemote(s *shell.Shell, err error, update func(*remoteAccess), msg string) {
-	pg.mu.Lock()
 	r := &pg.remote
 	r.busy = false
 	r.failed = err != nil
@@ -55,49 +49,56 @@ func (pg *Page) finishRemote(s *shell.Shell, err error, update func(*remoteAcces
 		update(r)
 		r.notice = msg
 	}
-	pg.mu.Unlock()
 	s.Bump()
 }
 
-func (pg *Page) requestRemoteStatus(s *shell.Shell, op protocol.EndpointId, req any) {
-	if !pg.beginRemote(s) {
-		return
+func (pg *Page) applyRemoteStatusReply(s *shell.Shell, wantToggle bool, wantEnabled bool, status protocol.RemoteStatus, err error) {
+	if err == nil && wantToggle && status.Enabled != wantEnabled {
+		err = errors.New("remote state unconfirmed")
 	}
-	shell.CallRPCAsync(s, "remote-status", 10*time.Second, op, req, func(status *protocol.RemoteStatus, err error) {
-		if status == nil || (op == protocol.EndpointRemoteEnable && !status.Enabled) || (op == protocol.EndpointRemoteDisable && status.Enabled) {
-			err = errors.New("remote state unconfirmed")
+	if err != nil && wantToggle {
+		pg.remote.retryToggle = true
+	}
+	pg.finishRemote(s, err, func(r *remoteAccess) {
+		r.status = status
+		if !status.Enabled {
+			r.pair = protocol.RemotePairCode{}
 		}
-		if err != nil && (op == protocol.EndpointRemoteEnable || op == protocol.EndpointRemoteDisable) {
-			pg.mu.Lock()
-			pg.remote.retryToggle = true
-			pg.mu.Unlock()
-		}
-		pg.finishRemote(s, err, func(r *remoteAccess) {
-			r.status = *status
-			if !status.Enabled {
-				r.pair = protocol.RemotePairCode{}
-			}
-		}, "")
-	})
+	}, "")
 }
 
 func (pg *Page) RefreshRemoteStatus(s *shell.Shell) {
-	pg.requestRemoteStatus(s, protocol.EndpointRemoteStatus, nil)
+	if !pg.beginRemote(s) {
+		return
+	}
+	pg.callRPC(s, "remote-status", 10*time.Second, protocol.OpRemoteStatus, protocol.NoInput{}, func(status protocol.RemoteStatus, err error) {
+		pg.applyRemoteStatusReply(s, false, false, status, err)
+	})
 }
 
 func (pg *Page) EnableRemotePairing(s *shell.Shell, allowLAN bool) {
-	pg.requestRemoteStatus(s, protocol.EndpointRemoteEnable, protocol.RemoteEnableRequest{AllowLan: &allowLAN})
+	if !pg.beginRemote(s) {
+		return
+	}
+	pg.callRPC(s, "remote-enable", 10*time.Second, protocol.OpRemoteEnable, protocol.RemoteEnableRequest{AllowLan: &allowLAN}, func(status protocol.RemoteStatus, err error) {
+		pg.applyRemoteStatusReply(s, true, true, status, err)
+	})
 }
 
 func (pg *Page) DisableRemotePairing(s *shell.Shell) {
-	pg.requestRemoteStatus(s, protocol.EndpointRemoteDisable, nil)
+	if !pg.beginRemote(s) {
+		return
+	}
+	pg.callRPC(s, "remote-disable", 10*time.Second, protocol.OpRemoteDisable, protocol.NoInput{}, func(status protocol.RemoteStatus, err error) {
+		pg.applyRemoteStatusReply(s, true, false, status, err)
+	})
 }
 
 func (pg *Page) CreateRemotePairCode(s *shell.Shell) {
 	if !pg.beginRemote(s) {
 		return
 	}
-	shell.CallRPCAsync(s, "remote-pair", 10*time.Second, protocol.EndpointRemotePairCreate, nil, func(code protocol.RemotePairCode, err error) {
+	pg.callRPC(s, "remote-pair", 10*time.Second, protocol.OpRemotePairCreate, protocol.NoInput{}, func(code protocol.RemotePairCode, err error) {
 		if strings.TrimSpace(code.Code) == "" || code.ExpiresAt <= time.Now().UnixMilli() {
 			err = errors.New("invalid pairing code")
 		}
@@ -109,7 +110,7 @@ func (pg *Page) RevokeRemoteDevice(s *shell.Shell, deviceID string) {
 	if strings.TrimSpace(deviceID) == "" || !pg.beginRemote(s) {
 		return
 	}
-	s.RunRPCAsync("remote-revoke", 10*time.Second, protocol.EndpointRemoteDeviceRevoke.Op(), protocol.RemoteDeviceRevokeRequest{Id: deviceID}, func(_ bridge.CallReply, err error) {
+	pg.callRPCVoid(s, "remote-revoke", 10*time.Second, protocol.OpRemoteDeviceRevoke, protocol.RemoteDeviceRevokeRequest{Id: deviceID}, func(err error) {
 		pg.finishRemote(s, err, func(r *remoteAccess) {
 			r.status.Devices = slices.DeleteFunc(r.status.Devices, func(device protocol.RemoteDeviceSummary) bool { return device.Id == deviceID })
 		}, tr(isZhLocale(s), "Device revoked.", "已吊销设备。"))
@@ -135,9 +136,7 @@ func remoteTokenField(p design.Palette, zh bool, token *myui.Signal[string]) {
 }
 
 func (pg *Page) renderRemoteAccess(s *shell.Shell, p design.Palette) {
-	pg.mu.RLock()
 	r := pg.remote
-	pg.mu.RUnlock()
 	zh := isZhLocale(s)
 	now := time.Now()
 	myui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8), style.Wrap(true)).Children(func() {
@@ -173,11 +172,9 @@ func (pg *Page) renderRemoteAccess(s *shell.Shell, p design.Palette) {
 			exp := time.UnixMilli(r.pair.ExpiresAt)
 			code = r.pair.Code + tr(zh, " · Expires ", " · 有效期至 ") + exp.Format("01-02 15:04:05")
 			myui.OnCleanup(myui.Current().After(exp.Sub(now), func() {
-				pg.mu.Lock()
 				if pg.remote.pair.Code == r.pair.Code && pg.remote.pair.ExpiresAt == r.pair.ExpiresAt {
 					pg.remote.pair = protocol.RemotePairCode{}
 				}
-				pg.mu.Unlock()
 				s.Bump()
 			}))
 		}
@@ -439,27 +436,19 @@ func (pg *Page) renderUpdateEnvBadges(s *shell.Shell, p design.Palette, st updat
 
 func (pg *Page) renderUpdateChangelogButton(s *shell.Shell, p design.Palette, _ updater.UpdateSnapshot) {
 	ux := pg.ux
-	pg.uxMu.Lock()
 	open := ux.updateNotesHighlighted
-	pg.uxMu.Unlock()
 	lbl := design.PickLocale(isZhLocale(s), "查看变更", "View Changes")
 	if open {
 		lbl = design.PickLocale(isZhLocale(s), "收起变更", "Hide Changes")
 	}
 	design.ActionButtonWithIcon("info", lbl, design.ButtonSecondary, p).Label("settings-update-view-notes").OnClick(func() {
-		pg.uxMu.Lock()
 		ux.updateNotesHighlighted = !ux.updateNotesHighlighted
-		pg.uxMu.Unlock()
 		s.Bump()
 	})
 }
 
 func (pg *Page) renderUpdateChangelogHighlight(s *shell.Shell, p design.Palette, st updater.UpdateSnapshot) {
-	ux := pg.ux
-	pg.uxMu.Lock()
-	open := ux.updateNotesHighlighted
-	pg.uxMu.Unlock()
-	if !open {
+	if !pg.ux.updateNotesHighlighted {
 		return
 	}
 	zh := isZhLocale(s)

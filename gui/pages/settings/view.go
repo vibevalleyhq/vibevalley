@@ -10,6 +10,7 @@ import (
 
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/internal/protocol"
 	hostproto "vibevalley.dev/vibevalley/internal/protocol/host"
 )
 
@@ -37,6 +38,8 @@ func (pg *Page) Render(s *shell.Shell) {
 	}, func(tab, _ string) {
 		pg.ensureTabDataLoaded(s, tab)
 	})
+	pg.mountStampWatchers(s)
+
 	p := s.Env.Palette
 	myui.Row().
 		Label("settings-view").
@@ -55,9 +58,7 @@ func (pg *Page) Render(s *shell.Shell) {
 						tab, leafTitle, _ := pg.snapshotSettingsTab(s)
 						zh := isZhLocale(s)
 						domainTitle := settingsDomainTitleForTab(tab, zh)
-						pg.extraMu.Lock()
-						flash := pg.extra.autosaveMsg
-						pg.extraMu.Unlock()
+						flash := pg.extra.autosaveMsg.Get()
 
 						myui.Row().
 							DragWindow().
@@ -105,6 +106,45 @@ func (pg *Page) Render(s *shell.Shell) {
 		})
 }
 
+func (pg *Page) mountStampWatchers(s *shell.Shell) {
+	if s == nil || s.Store == nil || s.Store.Stamps == nil {
+		return
+	}
+	settingsStamp := s.Store.Stamps.Select(func(d *protocol.DomainStamps) int64 { return d.Settings })
+	myui.Watch(settingsStamp.Get, func(cur, prev int64) {
+		if cur > 0 && cur != prev {
+			pg.extra.settingsLoaded = false
+			pg.outbox.loaded = false
+			pg.ensureSettingsStatusLoaded(s)
+		}
+	})
+	providersStamp := s.Store.Stamps.Select(func(d *protocol.DomainStamps) int64 { return d.Providers })
+	myui.Watch(providersStamp.Get, func(cur, prev int64) {
+		if cur > 0 && cur != prev {
+			pg.ux.providerLoaded = false
+			pg.ensureProviderStatusLoaded(s)
+		}
+	})
+	skillsStamp := s.Store.Stamps.Select(func(d *protocol.DomainStamps) int64 { return d.Skills })
+	myui.Watch(skillsStamp.Get, func(cur, prev int64) {
+		if cur > 0 && cur != prev {
+			pg.extra.skillsLoaded = false
+			if tab, _, _ := pg.snapshotSettingsTab(s); tab == "skills" {
+				pg.ensureSkillsLoaded(s)
+			}
+		}
+	})
+	agentsStamp := s.Store.Stamps.Select(func(d *protocol.DomainStamps) int64 { return d.Agents })
+	myui.Watch(agentsStamp.Get, func(cur, prev int64) {
+		if cur > 0 && cur != prev {
+			pg.extra.islandAgentsLoaded = false
+			if tab, _, _ := pg.snapshotSettingsTab(s); tab == "island" || tab == "island-agents" || tab == "skills" {
+				pg.ensureAgentsLoaded(s)
+			}
+		}
+	})
+}
+
 func (pg *Page) ensureTabDataLoaded(s *shell.Shell, tab string) {
 	switch tab {
 	case "providers", "models":
@@ -134,12 +174,10 @@ func (pg *Page) ensureTabDataLoaded(s *shell.Shell, tab string) {
 }
 
 func (pg *Page) flashAutosave(s *shell.Shell, msg string) {
-	pg.extraMu.Lock()
 	if msg == "" {
 		msg = tr(isZhLocale(s), "Applied", "已生效")
 	}
-	pg.extra.autosaveMsg = msg
-	pg.extraMu.Unlock()
+	pg.extra.autosaveMsg.Set(msg)
 	if s != nil {
 		s.Bump()
 	}
@@ -206,31 +244,27 @@ func (pg *Page) isDirtyCapableTab(tab string) bool {
 }
 
 func (pg *Page) isTabDirty(tab string) bool {
-	pg.extraMu.Lock()
-	defer pg.extraMu.Unlock()
-	return pg.isTabDirtyLocked(tab, false)
+	return pg.isTabDirtyMode(tab, false)
 }
 
 func (pg *Page) isTabDirtyReactive(tab string) bool {
-	pg.extraMu.Lock()
-	defer pg.extraMu.Unlock()
-	return pg.isTabDirtyLocked(tab, true)
+	return pg.isTabDirtyMode(tab, true)
 }
 
-func (pg *Page) isTabDirtyLocked(tab string, reactive bool) bool {
+func (pg *Page) isTabDirtyMode(tab string, reactive bool) bool {
 	switch tab {
 	case "general", "profile":
-		return pg.isProfileDirtyLocked(reactive)
+		return pg.isProfileDirty(reactive)
 	case "providers":
-		return pg.isProvidersDirtyLocked(reactive)
+		return pg.isProvidersDirty(reactive)
 	case "models":
-		return pg.isModelsDirtyLocked(reactive)
+		return pg.isModelsDirty(reactive)
 	case "voice":
-		return pg.isVoiceDirtyLocked(reactive)
+		return pg.isVoiceDirty(reactive)
 	case "memory":
-		return pg.isMemoryDirtyLocked(reactive)
+		return pg.isMemoryDirty(reactive)
 	case "github":
-		return pg.isGitHubDirtyLocked(reactive)
+		return pg.isGitHubDirty(reactive)
 	default:
 		return false
 	}
@@ -261,12 +295,8 @@ func (pg *Page) requestSelectTab(s *shell.Shell, targetID string) {
 }
 
 func (pg *Page) commitTabSwitch(s *shell.Shell, targetID string) {
-	pg.mu.Lock()
 	pg.Tab = targetID
-	pg.mu.Unlock()
-	pg.extraMu.Lock()
-	pg.extra.autosaveMsg = ""
-	pg.extraMu.Unlock()
+	pg.extra.autosaveMsg.Set("")
 	if s != nil {
 		s.SubRoute = "/" + targetID
 		s.Bump()
@@ -372,7 +402,6 @@ func settingsTabDesc(tab string, zh bool) string {
 }
 
 func (pg *Page) snapshotSettingsTab(s *shell.Shell) (string, string, string) {
-	pg.mu.RLock()
 	tab := pg.Tab
 	if s != nil {
 		if routed := resolveSettingsSubRoute(s.SubRoute); routed != "" {
@@ -382,7 +411,6 @@ func (pg *Page) snapshotSettingsTab(s *shell.Shell) (string, string, string) {
 	if tab == "" || tab == "profile" {
 		tab = "general"
 	}
-	pg.mu.RUnlock()
 
 	zh := isZhLocale(s)
 	pageTitle := settingsTabTitleLocale(tab, zh)
@@ -438,15 +466,12 @@ func (pg *Page) renderSettingsPageBody(s *shell.Shell, p design.Palette) {
 }
 
 func (pg *Page) readyProviderCountBadge() string {
-	pg.extraMu.Lock()
-	items := pg.extra.providers
 	n := 0
-	for _, item := range items {
+	for _, item := range pg.extra.providers {
 		if pmProviderActive(item) {
 			n++
 		}
 	}
-	pg.extraMu.Unlock()
 	if n <= 0 {
 		return ""
 	}
@@ -467,10 +492,8 @@ func (pg *Page) renderSettingsSidebar(s *shell.Shell, p design.Palette, activeTa
 		}
 	}
 
-	pg.extraMu.Lock()
 	collapsed := make(map[string]bool, len(pg.extra.collapsedDomains))
 	maps.Copy(collapsed, pg.extra.collapsedDomains)
-	pg.extraMu.Unlock()
 
 	Sidebar(p, SidebarProps{
 		ActiveTab:        activeTab,
@@ -478,9 +501,7 @@ func (pg *Page) renderSettingsSidebar(s *shell.Shell, p design.Palette, activeTa
 		CollapsedDomains: collapsed,
 		ScrollState:      s.ScrollState("settings:sidebar"),
 		OnToggleDomain: func(domainID string) {
-			pg.extraMu.Lock()
 			pg.extra.collapsedDomains[domainID] = !pg.extra.collapsedDomains[domainID]
-			pg.extraMu.Unlock()
 			if s != nil {
 				s.Bump()
 			}

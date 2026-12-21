@@ -83,9 +83,7 @@ func fuzzySubseqMatch(hay, needle string) bool {
 
 func (pg *Page) activateSettingsSearchEntry(s *shell.Shell, entry settingsSearchEntry) {
 	ux := pg.ux
-	pg.uxMu.Lock()
 	ux.highlightSection, ux.highlightTitle = entry.ID, design.PickLocale(isZhLocale(s), entry.TitleZh, entry.TitleEn)
-	pg.uxMu.Unlock()
 	for i, match := range matchSettingsSearch(ux.settingsSearch.Peek()) {
 		if match.ID == entry.ID {
 			ux.searchIdx.Set(i)
@@ -163,9 +161,7 @@ func (pg *Page) renderSettingsSearchBox(s *shell.Shell, p design.Palette) {
 					OnClick(func() {
 						ux.settingsSearch.Set("")
 						ux.searchIdx.Set(0)
-						pg.uxMu.Lock()
 						ux.highlightSection, ux.highlightTitle = "", ""
-						pg.uxMu.Unlock()
 						s.Bump()
 					}).Children(func() { design.Icon("close", 11, p.Faint) })
 			})
@@ -210,9 +206,7 @@ func (pg *Page) renderSettingsSearchResults(s *shell.Shell, p design.Palette, ra
 
 func (pg *Page) renderSettingsHighlightBanner(s *shell.Shell, p design.Palette, activeTab string) {
 	ux := pg.ux
-	pg.uxMu.Lock()
 	sec, title := ux.highlightSection, ux.highlightTitle
-	pg.uxMu.Unlock()
 	if sec == "" {
 		return
 	}
@@ -230,9 +224,7 @@ func (pg *Page) renderSettingsHighlightBanner(s *shell.Shell, p design.Palette, 
 				design.Text(msg, design.RoleMuted, p, style.TextColor(p.Ink))
 			})
 			design.IconButton("close", locales.CommonCancel(), false, p).OnClick(func() {
-				pg.uxMu.Lock()
 				ux.highlightSection, ux.highlightTitle = "", ""
-				pg.uxMu.Unlock()
 				s.Bump()
 			})
 		})

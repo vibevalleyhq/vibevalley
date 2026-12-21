@@ -246,9 +246,6 @@ func ensureAgentsLoaded(s *shell.Shell, st *Page, force bool) {
 	}
 	st.lastSessionsSeq = sessSeq
 	if platform.IsAppRunning() {
-		if len(st.runtimes) == 0 {
-			st.runtimes = state.DefaultLocalRuntimes()
-		}
 		if len(st.agents) == 0 {
 			st.agents = defaultSeededAgents()
 		}
@@ -362,9 +359,6 @@ func fetchAgentsSync(parentCtx context.Context, s *shell.Shell, st *Page, force 
 	}
 	loadedTemplates, _ := shell.CallRPC[[]protocol.AgentTemplate](ctx, s, protocol.EndpointAgentTemplateList, nil)
 
-	if len(loadedRuntimes) == 0 {
-		loadedRuntimes = state.DefaultLocalRuntimes()
-	}
 	if len(loadedAgents) == 0 {
 		loadedAgents = defaultSeededAgents()
 	}

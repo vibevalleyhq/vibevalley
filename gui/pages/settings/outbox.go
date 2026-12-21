@@ -26,22 +26,17 @@ func (pg *Page) LoadConnectorOutboxSettings(s *shell.Shell) {
 		return
 	}
 	st := pg.outbox
-	pg.outboxMu.Lock()
 	if st.loaded || st.loading {
-		pg.outboxMu.Unlock()
 		return
 	}
 	st.loading = true
-	pg.outboxMu.Unlock()
 
-	shell.CallRPCAsync(s, "connector-outbox-settings-load", 5*time.Second, protocol.EndpointSettingGet, nil, func(status protocol.SettingsStatus, err error) {
-		pg.outboxMu.Lock()
+	pg.callRPC(s, "connector-outbox-settings-load", 5*time.Second, protocol.OpSettingGet, protocol.NoInput{}, func(status protocol.SettingsStatus, err error) {
 		st.loading = false
 		st.loaded = true
 		if err == nil && status.ConnectorOutbox.MaxPending > 0 {
 			st.cfg = status.ConnectorOutbox
 		}
-		pg.outboxMu.Unlock()
 		s.Bump()
 	})
 }
@@ -52,25 +47,21 @@ func (pg *Page) UpdateConnectorOutboxSettings(s *shell.Shell, cfg protocol.Conne
 		return nil
 	}
 	st := pg.outbox
-	pg.outboxMu.Lock()
 	st.saving = true
 	st.cfg = cfg
 	st.loaded = true
-	pg.outboxMu.Unlock()
 	s.Bump()
 
 	zh := s.Locale != protocol.LocaleEn
 	var retErr error
 	cp := cfg
-	shell.CallRPCAsync(s, "connector-outbox-settings-save", 5*time.Second, protocol.EndpointSettingUpdate, protocol.SettingsUpdate{
+	pg.callRPC(s, "connector-outbox-settings-save", 5*time.Second, protocol.OpSettingUpdate, protocol.SettingsUpdate{
 		ConnectorOutbox: &cp,
 	}, func(status protocol.SettingsStatus, err error) {
-		pg.outboxMu.Lock()
 		st.saving = false
 		if err == nil && status.ConnectorOutbox.MaxPending > 0 {
 			st.cfg = status.ConnectorOutbox
 		}
-		pg.outboxMu.Unlock()
 		retErr = err
 		okMsg := "Updated undelivered queue cleanup policy"
 		if zh {
@@ -93,7 +84,6 @@ func (pg *Page) recordClearedOutboxPending(s *shell.Shell, connectorID string, r
 		}
 	}
 	st := pg.outbox
-	pg.outboxMu.Lock()
 	if st.pendingOverrides == nil {
 		st.pendingOverrides = make(map[string]connectorPendingOverride)
 	}
@@ -105,7 +95,6 @@ func (pg *Page) recordClearedOutboxPending(s *shell.Shell, connectorID string, r
 	} else {
 		st.pendingOverrides[connectorID] = ov
 	}
-	pg.outboxMu.Unlock()
 }
 
 func (pg *Page) effectiveConnectorPending(s *shell.Shell, connectorID string, slicePending int64) int64 {
@@ -116,13 +105,11 @@ func (pg *Page) effectiveConnectorPending(s *shell.Shell, connectorID string, sl
 		}
 	}
 	st := pg.outbox
-	pg.outboxMu.Lock()
 	ov, ok := st.pendingOverrides[connectorID]
 	if ok && curSeq > ov.atCollabSeq {
 		delete(st.pendingOverrides, connectorID)
 		ok = false
 	}
-	pg.outboxMu.Unlock()
 	if ok {
 		return ov.pending
 	}
@@ -136,10 +123,7 @@ func (pg *Page) hasLocalClearOverride(s *shell.Shell, connectorID string) bool {
 			curSeq = collab.Seq
 		}
 	}
-	st := pg.outbox
-	pg.outboxMu.Lock()
-	ov, ok := st.pendingOverrides[connectorID]
-	pg.outboxMu.Unlock()
+	ov, ok := pg.outbox.pendingOverrides[connectorID]
 	return ok && curSeq <= ov.atCollabSeq
 }
 
@@ -243,11 +227,8 @@ func (pg *Page) renderConnectorPendingBadge(s *shell.Shell, p design.Palette, co
 
 func (pg *Page) renderConnectorOutboxPolicyCard(s *shell.Shell, p design.Palette, statusByID map[protocol.ConnectorID]protocol.ConnectorStatus) {
 	pg.LoadConnectorOutboxSettings(s)
-	st := pg.outbox
-	pg.outboxMu.Lock()
-	cfg := st.cfg
-	saving := st.saving
-	pg.outboxMu.Unlock()
+	cfg := pg.outbox.cfg
+	saving := pg.outbox.saving
 
 	var totalPending int64
 	for _, cs := range statusByID {

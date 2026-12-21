@@ -29,9 +29,7 @@ func (pg *Page) startMcpSettingsLoad(s *shell.Shell) {
 		return
 	}
 	ex := pg.extra
-	pg.extraMu.Lock()
 	if !ex.mcpAsync.CanAutoFetch() || !ex.mcpAsync.BeginLoad() {
-		pg.extraMu.Unlock()
 		return
 	}
 	repo := strings.TrimSpace(ex.mcpRepoPath.Peek())
@@ -40,31 +38,40 @@ func (pg *Page) startMcpSettingsLoad(s *shell.Shell) {
 		selHost = protocol.McpHostIdClaude
 		ex.mcpSelectedHost = selHost
 	}
-	tg := ex.ensureTasksLocked()
-	pg.extraMu.Unlock()
+	tg := pg.ensureTasks()
 
 	tg.Go("settings-mcp-load", func(ctx context.Context) {
 		listRes, listErr := pg.fetchMcpList(ctx, s, repo)
 		srvRes, srvErr := pg.fetchMcpServers(ctx, s, selHost)
-		pg.extraMu.Lock()
-		ex.mcpAsync.Succeed("")
-		if listErr == nil && listRes != nil {
-			ex.mcpList = listRes
-		}
-		if srvErr == nil && srvRes != nil {
-			ex.mcpServers[selHost] = srvRes.Servers
-			if srvRes.ConfigPath != nil {
-				ex.mcpConfigPath[selHost] = *srvRes.ConfigPath
-			}
-		}
-		pg.extraMu.Unlock()
-		if s.Host != nil && s.Host.MainWindow() != nil {
-			s.Host.Update(func() { s.Bump() })
-		} else {
-			s.WakeFromBackground()
-		}
+		s.UpdateOnMain(func() {
+			pg.applyMcpSettingsLoad(s, selHost, listRes, listErr, srvRes, srvErr)
+		})
 		tg.NotifyWake()
 	})
+}
+
+func (pg *Page) applyMcpSettingsLoad(
+	s *shell.Shell,
+	selHost protocol.McpHostId,
+	listRes *protocol.McpListResult,
+	listErr error,
+	srvRes *protocol.McpServerListResult,
+	srvErr error,
+) {
+	ex := pg.extra
+	ex.mcpAsync.Succeed("")
+	if listErr == nil && listRes != nil {
+		ex.mcpList = listRes
+	}
+	if srvErr == nil && srvRes != nil {
+		ex.mcpServers[selHost] = srvRes.Servers
+		if srvRes.ConfigPath != nil {
+			ex.mcpConfigPath[selHost] = *srvRes.ConfigPath
+		}
+	}
+	if s != nil {
+		s.Bump()
+	}
 }
 
 func (pg *Page) fetchMcpList(parentCtx context.Context, s *shell.Shell, repoPath string) (*protocol.McpListResult, error) {
@@ -78,7 +85,7 @@ func (pg *Page) fetchMcpList(parentCtx context.Context, s *shell.Shell, repoPath
 		r := strings.TrimSpace(repoPath)
 		in.RepoPath = &r
 	}
-	res, err := shell.CallRPC[protocol.McpListResult](ctx, s, protocol.EndpointRuntimeMcpList, in)
+	res, err := s.Bridge.Call(ctx, protocol.OpRuntimeMcpList, in)
 	if err != nil {
 		return nil, err
 	}
@@ -91,7 +98,7 @@ func (pg *Page) fetchMcpServers(parentCtx context.Context, s *shell.Shell, host 
 	}
 	ctx, cancel := context.WithTimeout(parentCtx, 10*time.Second)
 	defer cancel()
-	res, err := shell.CallRPC[protocol.McpServerListResult](ctx, s, protocol.EndpointRuntimeMcpServerList, protocol.McpServerListInput{Host: host})
+	res, err := s.Bridge.Call(ctx, protocol.OpRuntimeMcpServerList, protocol.McpServerListInput{Host: host})
 	if err != nil {
 		return nil, err
 	}
@@ -104,19 +111,16 @@ func (pg *Page) RefreshMcpSettings(s *shell.Shell, repoPath string) error {
 		return nil
 	}
 	ex := pg.extra
-	pg.extraMu.Lock()
 	selHost := ex.mcpSelectedHost
 	if selHost == "" {
 		selHost = protocol.McpHostIdClaude
 		ex.mcpSelectedHost = selHost
 	}
-	pg.extraMu.Unlock()
 	if r := strings.TrimSpace(repoPath); r != "" {
 		ex.mcpRepoPath.Set(r)
 	}
 	listRes, err := pg.fetchMcpList(context.Background(), s, strings.TrimSpace(ex.mcpRepoPath.Peek()))
 	srvRes, _ := pg.fetchMcpServers(context.Background(), s, selHost)
-	pg.extraMu.Lock()
 	ex.mcpAsync.Succeed("")
 	if listRes != nil {
 		ex.mcpList = listRes
@@ -127,7 +131,6 @@ func (pg *Page) RefreshMcpSettings(s *shell.Shell, repoPath string) error {
 			ex.mcpConfigPath[selHost] = *srvRes.ConfigPath
 		}
 	}
-	pg.extraMu.Unlock()
 	pg.setMcpNotice(s, err, locales.SettingsMcpRefreshedMsg())
 	return err
 }
@@ -146,13 +149,11 @@ func (pg *Page) InstallMcpHost(s *shell.Shell, host protocol.McpHostId, repoPath
 	if rp != "" {
 		in.RepoPath = &rp
 	}
-	_, err := s.Bridge.CallRaw(context.Background(), protocol.EndpointRuntimeMcpInstall.Op(), in)
+	_, err := s.Bridge.Call(context.Background(), protocol.OpRuntimeMcpInstall, in)
 	if err == nil {
 		if listRes, lErr := pg.fetchMcpList(context.Background(), s, rp); lErr == nil && listRes != nil {
-			pg.extraMu.Lock()
 			ex.mcpList = listRes
 			ex.mcpAsync.Succeed("")
-			pg.extraMu.Unlock()
 		}
 	}
 	pg.setMcpNotice(s, err, locales.SettingsMcpInstalledMsg())
@@ -174,12 +175,10 @@ func (pg *Page) UninstallMcpHost(s *shell.Shell, host protocol.McpHostId) error 
 	if rp != "" {
 		in.RepoPath = &rp
 	}
-	_, err := s.Bridge.CallRaw(context.Background(), protocol.EndpointRuntimeMcpUninstall.Op(), in)
+	_, err := s.Bridge.Call(context.Background(), protocol.OpRuntimeMcpUninstall, in)
 	if err == nil && ex.mcpAsync.Loaded {
 		if listRes, lErr := pg.fetchMcpList(context.Background(), s, rp); lErr == nil && listRes != nil {
-			pg.extraMu.Lock()
 			ex.mcpList = listRes
-			pg.extraMu.Unlock()
 		}
 	}
 	pg.setMcpNotice(s, err, "已卸载 MCP 宿主 "+string(host))
@@ -192,21 +191,17 @@ func (pg *Page) SelectMcpHost(s *shell.Shell, host protocol.McpHostId) error {
 		return nil
 	}
 	ex := pg.extra
-	pg.extraMu.Lock()
 	ex.mcpSelectedHost = host
-	pg.extraMu.Unlock()
 	if s.Bridge == nil {
 		s.Bump()
 		return nil
 	}
 	srvRes, err := pg.fetchMcpServers(context.Background(), s, host)
 	if err == nil && srvRes != nil {
-		pg.extraMu.Lock()
 		ex.mcpServers[host] = srvRes.Servers
 		if srvRes.ConfigPath != nil {
 			ex.mcpConfigPath[host] = *srvRes.ConfigPath
 		}
-		pg.extraMu.Unlock()
 	}
 	s.Bump()
 	return err
@@ -218,9 +213,7 @@ func (pg *Page) SaveHostMcpServer(s *shell.Shell, host protocol.McpHostId) error
 		return nil
 	}
 	ex := pg.extra
-	pg.extraMu.Lock()
 	transport := ex.mcpServerTransport
-	pg.extraMu.Unlock()
 	if transport == "" {
 		transport = protocol.McpServerTransportKindStdio
 	}
@@ -245,15 +238,13 @@ func (pg *Page) SaveHostMcpServer(s *shell.Shell, host protocol.McpHostId) error
 			in.Url = &urlStr
 		}
 	}
-	res, err := shell.CallRPC[protocol.McpServerListResult](context.Background(), s, protocol.EndpointRuntimeMcpServerSave, in)
+	res, err := s.Bridge.Call(context.Background(), protocol.OpRuntimeMcpServerSave, in)
 	if err == nil {
-		pg.extraMu.Lock()
 		ex.mcpServers[host] = res.Servers
 		if res.ConfigPath != nil {
 			ex.mcpConfigPath[host] = *res.ConfigPath
 		}
 		ex.mcpFormOpen = false
-		pg.extraMu.Unlock()
 		ex.mcpServerName.Set("")
 		ex.mcpServerCommand.Set("")
 		ex.mcpServerArgs.Set("")
@@ -269,15 +260,13 @@ func (pg *Page) ToggleHostMcpServer(s *shell.Shell, host protocol.McpHostId, nam
 		return nil
 	}
 	ex := pg.extra
-	res, err := shell.CallRPC[protocol.McpServerListResult](context.Background(), s, protocol.EndpointRuntimeMcpServerToggle, protocol.McpServerToggleInput{
+	res, err := s.Bridge.Call(context.Background(), protocol.OpRuntimeMcpServerToggle, protocol.McpServerToggleInput{
 		Host:    host,
 		Name:    name,
 		Enabled: enabled,
 	})
 	if err == nil {
-		pg.extraMu.Lock()
 		ex.mcpServers[host] = res.Servers
-		pg.extraMu.Unlock()
 	}
 	pg.setMcpNotice(s, err, locales.SettingsMcpToggledServerMsg())
 	return err
@@ -290,14 +279,12 @@ func (pg *Page) RemoveHostMcpServer(s *shell.Shell, host protocol.McpHostId, nam
 	}
 	ex := pg.extra
 	removed, hadRemoved := pg.snapshotHostMcpServer(host, name)
-	res, err := shell.CallRPC[protocol.McpServerListResult](context.Background(), s, protocol.EndpointRuntimeMcpServerRemove, protocol.McpServerRemoveInput{
+	res, err := s.Bridge.Call(context.Background(), protocol.OpRuntimeMcpServerRemove, protocol.McpServerRemoveInput{
 		Host: host,
 		Name: name,
 	})
 	if err == nil {
-		pg.extraMu.Lock()
 		ex.mcpServers[host] = res.Servers
-		pg.extraMu.Unlock()
 	}
 	if err == nil && hadRemoved {
 		pg.notifyMcpServerRemovedUndo(s, host, removed)
@@ -308,7 +295,6 @@ func (pg *Page) RemoveHostMcpServer(s *shell.Shell, host protocol.McpHostId, nam
 
 func (pg *Page) renderMcpSettingsPanel(s *shell.Shell, p design.Palette) {
 	ex := pg.extra
-	pg.extraMu.Lock()
 	notice := ex.mcpNotice
 	mcpList := ex.mcpList
 	selHost := ex.mcpSelectedHost
@@ -323,7 +309,6 @@ func (pg *Page) renderMcpSettingsPanel(s *shell.Shell, p design.Palette) {
 	if transport == "" {
 		transport = protocol.McpServerTransportKindStdio
 	}
-	pg.extraMu.Unlock()
 
 	zh := isZhLocale(s)
 	myui.Column().Label("settings-mcp-panel").Style(style.Gap(20)).Children(func() {
@@ -409,13 +394,11 @@ func (pg *Page) renderMcpSettingsPanel(s *shell.Shell, p design.Palette) {
 									design.ActionButton(snipBtnLbl, design.ButtonGhost, p).
 										Label("settings-mcp-snippet-" + string(h.Id)).
 										OnClick(func() {
-											pg.extraMu.Lock()
 											if ex.mcpSnippetHost == h.Id {
 												ex.mcpSnippetHost = ""
 											} else {
 												ex.mcpSnippetHost = h.Id
 											}
-											pg.extraMu.Unlock()
 											s.Bump()
 										})
 								}
@@ -457,9 +440,7 @@ func (pg *Page) renderMcpSettingsPanel(s *shell.Shell, p design.Palette) {
 					design.ActionButtonWithIcon("add", tr(zh, "Add Server", "新增服务"), design.ButtonSecondary, p).
 						Label("settings-mcp-server-add").
 						OnClick(func() {
-							pg.extraMu.Lock()
 							ex.mcpFormOpen = !ex.mcpFormOpen
-							pg.extraMu.Unlock()
 							s.Bump()
 						})
 				})
@@ -504,17 +485,13 @@ func (pg *Page) renderMcpSettingsPanel(s *shell.Shell, p design.Palette) {
 							design.ActionButton(locales.SettingsMcpTransportStdio(), stdioVar, p).
 								Label("settings-mcp-transport-stdio").
 								OnClick(func() {
-									pg.extraMu.Lock()
 									ex.mcpServerTransport = protocol.McpServerTransportKindStdio
-									pg.extraMu.Unlock()
 									s.Bump()
 								})
 							design.ActionButton(locales.SettingsMcpTransportHttp(), httpVar, p).
 								Label("settings-mcp-transport-http").
 								OnClick(func() {
-									pg.extraMu.Lock()
 									ex.mcpServerTransport = protocol.McpServerTransportKindStreamableHttp
-									pg.extraMu.Unlock()
 									s.Bump()
 								})
 						})
@@ -548,9 +525,7 @@ func (pg *Page) renderMcpSettingsPanel(s *shell.Shell, p design.Palette) {
 									_ = pg.SaveHostMcpServer(s, selHost)
 								})
 							design.ActionButton(locales.CommonCancel(), design.ButtonGhost, p).OnClick(func() {
-								pg.extraMu.Lock()
 								ex.mcpFormOpen = false
-								pg.extraMu.Unlock()
 								s.Bump()
 							})
 						})
@@ -630,10 +605,7 @@ func mcpHostStatusTag(st protocol.McpInstallStatus) (string, design.TagTone) {
 // --- #069 MCP Server Undo-Over-Confirmation ---
 
 func (pg *Page) snapshotHostMcpServer(host protocol.McpHostId, name string) (protocol.McpServerEntry, bool) {
-	ex := pg.extra
-	pg.extraMu.Lock()
-	defer pg.extraMu.Unlock()
-	for _, srv := range ex.mcpServers[host] {
+	for _, srv := range pg.extra.mcpServers[host] {
 		if srv.Name == name {
 			cp := srv
 			cp.Args = slices.Clone(srv.Args)
@@ -671,16 +643,13 @@ func (pg *Page) restoreHostMcpServer(s *shell.Shell, host protocol.McpHostId, en
 	if in.Transport == "" {
 		in.Transport = protocol.McpServerTransportKindStdio
 	}
-	res, err := shell.CallRPC[protocol.McpServerListResult](context.Background(), s, protocol.EndpointRuntimeMcpServerSave, in)
+	res, err := s.Bridge.Call(context.Background(), protocol.OpRuntimeMcpServerSave, in)
 	if err == nil {
-		ex := pg.extra
-		pg.extraMu.Lock()
 		if len(res.Servers) > 0 {
-			ex.mcpServers[host] = res.Servers
+			pg.extra.mcpServers[host] = res.Servers
 		} else {
-			ex.mcpServers[host] = append(ex.mcpServers[host], entry)
+			pg.extra.mcpServers[host] = append(pg.extra.mcpServers[host], entry)
 		}
-		pg.extraMu.Unlock()
 	}
 	pg.setMcpNotice(s, err, design.PickLocale(isZhLocale(s), "已恢复 MCP 服务器 ", "Restored MCP server ")+entry.Name)
 	return err

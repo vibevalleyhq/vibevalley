@@ -11,25 +11,26 @@ import (
 	"vibevalley.dev/vibevalley/locales"
 )
 
-func (pg *Page) applyProviderStatusLocked(ps *protocol.ProviderStatus, force bool) []func() {
+func (pg *Page) applyProviderStatus(ps *protocol.ProviderStatus, force bool) {
 	ex := pg.extra
 	cp := *ps
 	ex.providerStatus = &cp
+	if ex.providerStore != nil {
+		ex.providerStore.Set(cp)
+	}
 	if ps.Revision > 0 {
 		ex.providerRevision = ps.Revision
 	}
-	var writes []func()
 
 	if force || !ex.providerDirtySig.Peek() {
 		ex.providers = append([]protocol.Provider(nil), ps.Providers...)
 		ex.providerRemovingKeys = make(map[string]bool)
 		ex.providerModelsEdited = make(map[string]bool)
 		for _, item := range ex.providers {
-			writes = append(writes, pg.ensureProviderDraftSignalsLocked(item)...)
-			ks := ex.strFields["prov:key:"+item.Id]
-			writes = append(writes, func() { ks.Set("") })
+			pg.ensureProviderDraftSignals(item)
+			ex.strFields["prov:key:"+item.Id].Set("")
 		}
-		writes = append(writes, func() { ex.providerDirtySig.Set(false) })
+		ex.providerDirtySig.Set(false)
 	}
 
 	if force || !ex.modelsDirtySig.Peek() {
@@ -51,19 +52,13 @@ func (pg *Page) applyProviderStatusLocked(ps *protocol.ProviderStatus, force boo
 			ex.providerSearchEngine = protocol.WebSearchEngineAuto
 		}
 		ex.providerSearchKeyRemoving = false
-		w, u := wsOn, baseURL
-		writes = append(writes, func() {
-			ex.providerWebSearchOn.Set(w)
-			ex.providerSearchBaseURLDraft.Set(u)
-			ex.providerSearchKeyDraft.Set("")
-			ex.modelsDirtySig.Set(false)
-		})
+		ex.providerWebSearchOn.Set(wsOn)
+		ex.providerSearchBaseURLDraft.Set(baseURL)
+		ex.providerSearchKeyDraft.Set("")
+		ex.modelsDirtySig.Set(false)
 	}
 
-	pg.uxMu.Lock()
 	pg.ux.providerChatReady = len(pmModelsFor(ps.Providers, protocol.ProviderSceneOrchestrator)) > 0
-	pg.uxMu.Unlock()
-	return writes
 }
 
 func cloneScenePolicies(src []protocol.ProviderScenePolicy) []protocol.ProviderScenePolicy {
@@ -80,7 +75,7 @@ func cloneScenePolicies(src []protocol.ProviderScenePolicy) []protocol.ProviderS
 	return out
 }
 
-func (pg *Page) buildProviderUpdateLocked() protocol.ProviderUpdate {
+func (pg *Page) buildProviderUpdate() protocol.ProviderUpdate {
 	ex := pg.extra
 	rev := ex.providerRevision
 	if rev <= 0 {
@@ -195,7 +190,7 @@ func (pg *Page) buildProviderUpdateLocked() protocol.ProviderUpdate {
 	}
 }
 
-func (pg *Page) isModelsDirtyLocked(reactive bool) bool {
+func (pg *Page) isModelsDirty(reactive bool) bool {
 	ex := pg.extra
 	var dirty, wsOn bool
 	var keyDraft, baseURLDraft string
@@ -229,77 +224,57 @@ func (pg *Page) isModelsDirtyLocked(reactive bool) bool {
 }
 
 func (pg *Page) undoModels(s *shell.Shell) {
-	var writes []func()
-	pg.extraMu.Lock()
 	ex := pg.extra
 	ex.modelsErr = ""
 	ex.modelsNotice = ""
 	if ex.providerStatus != nil {
-		writes = pg.applyProviderStatusLocked(ex.providerStatus, true)
+		pg.applyProviderStatus(ex.providerStatus, true)
 	} else {
 		ex.providerBindings = make(map[protocol.ProviderScene]protocol.ProviderBinding)
 		ex.providerPolicies = nil
 		ex.providerSearchEngine = protocol.WebSearchEngineAuto
 		ex.providerSearchKeyRemoving = false
-		writes = []func(){
-			func() {
-				ex.providerWebSearchOn.Set(false)
-				ex.providerSearchKeyDraft.Set("")
-				ex.providerSearchBaseURLDraft.Set("")
-				ex.modelsDirtySig.Set(false)
-			},
-		}
+		ex.providerWebSearchOn.Set(false)
+		ex.providerSearchKeyDraft.Set("")
+		ex.providerSearchBaseURLDraft.Set("")
+		ex.modelsDirtySig.Set(false)
 	}
-	pg.extraMu.Unlock()
-	flushWrites(writes)
 	if s != nil {
 		s.Bump()
 	}
 }
 
 func (pg *Page) saveModels(s *shell.Shell, onSaved func()) {
-	pg.extraMu.Lock()
 	ex := pg.extra
-	upd := pg.buildProviderUpdateLocked()
+	upd := pg.buildProviderUpdate()
 	ex.modelsBusy = true
 	ex.modelsErr = ""
 	ex.modelsNotice = ""
-	pg.extraMu.Unlock()
 	if s != nil {
 		s.Bump()
 	}
 	if s == nil || s.Bridge == nil {
-		pg.extraMu.Lock()
 		ex.modelsBusy = false
-		pg.extraMu.Unlock()
 		ex.modelsDirtySig.Set(false)
 		if onSaved != nil {
 			onSaved()
 		}
 		return
 	}
-	shell.CallRPCAsync(s, "models-save", 10*time.Second, protocol.EndpointProviderUpdate, upd, func(ps protocol.ProviderStatus, err error) {
-		var writes []func()
-		pg.extraMu.Lock()
+	pg.callRPC(s, "models-save", 10*time.Second, protocol.OpProviderUpdate, upd, func(ps protocol.ProviderStatus, err error) {
 		ex.modelsBusy = false
 		if err != nil {
 			ex.modelsErr = err.Error()
 		} else {
 			if ps.Revision != 0 || len(ps.Providers) > 0 {
-				writes = pg.applyProviderStatusLocked(&ps, true)
+				pg.applyProviderStatus(&ps, true)
 			} else {
 				ex.providerSearchKeyRemoving = false
-				writes = []func(){
-					func() {
-						ex.modelsDirtySig.Set(false)
-						ex.providerSearchKeyDraft.Set("")
-					},
-				}
+				ex.modelsDirtySig.Set(false)
+				ex.providerSearchKeyDraft.Set("")
 			}
 			ex.modelsNotice = tr(isZhLocale(s), "Model assignments saved", "模型分配已保存")
 		}
-		pg.extraMu.Unlock()
-		flushWrites(writes)
 		if err == nil {
 			pg.refreshAfterProviderMutation(s)
 		}
@@ -310,7 +285,7 @@ func (pg *Page) saveModels(s *shell.Shell, onSaved func()) {
 	})
 }
 
-func (pg *Page) ensureScenePolicyIndexLocked(scene protocol.ProviderScene) int {
+func (pg *Page) ensureScenePolicyIndex(scene protocol.ProviderScene) int {
 	ex := pg.extra
 	for i := range ex.providerPolicies {
 		if ex.providerPolicies[i].Scene == scene {
@@ -324,11 +299,9 @@ func (pg *Page) ensureScenePolicyIndexLocked(scene protocol.ProviderScene) int {
 // switchModel changes just this scene. Undo submits the previous binding (or clears
 // the first assignment), preserving unrelated policies from the latest status.
 func (pg *Page) switchModel(s *shell.Shell, scene protocol.ProviderScene, b protocol.ProviderBinding, undo bool) {
-	pg.extraMu.Lock()
 	ex := pg.extra
 	previous := ex.providerBindings[scene]
 	if ex.modelsBusy || previous == b {
-		pg.extraMu.Unlock()
 		return
 	}
 	if b.Provider == "" {
@@ -337,16 +310,13 @@ func (pg *Page) switchModel(s *shell.Shell, scene protocol.ProviderScene, b prot
 		ex.providerBindings[scene] = b
 	}
 	ex.modelsUndoScene = ""
-	pg.extraMu.Unlock()
 	ex.modelsDirtySig.Set(true)
 	pg.saveModels(s, func() {
-		pg.extraMu.Lock()
 		if !undo && ex.providerBindings[scene] == b {
 			ex.modelsUndoScene = scene
 			ex.modelsUndoBinding = previous
 			ex.modelsNotice = ""
 		}
-		pg.extraMu.Unlock()
 		if undo {
 			pg.flashAutosave(s, locales.NotesSaved())
 		} else {
@@ -357,8 +327,6 @@ func (pg *Page) switchModel(s *shell.Shell, scene protocol.ProviderScene, b prot
 
 func (pg *Page) renderModelsPanel(s *shell.Shell, p design.Palette) {
 	zh := isZhLocale(s)
-
-	pg.extraMu.Lock()
 	ex := pg.extra
 	providers := append([]protocol.Provider(nil), ex.providers...)
 	var readiness map[protocol.Feature]protocol.Readiness
@@ -394,16 +362,14 @@ func (pg *Page) renderModelsPanel(s *shell.Shell, p design.Palette) {
 		SearchKeyRemoving:  ex.providerSearchKeyRemoving,
 		SearchBaseURLDraft: ex.providerSearchBaseURLDraft,
 		SearchBaseURLSet:   searchBaseURLSet,
-		Dirty:              pg.isModelsDirtyLocked(false),
+		Dirty:              pg.isModelsDirty(false),
 		Busy:               ex.modelsBusy,
 		Error:              ex.modelsErr,
 		Notice:             ex.modelsNotice,
 		OnVerifyProvider:   func(id, picker string) { pg.openProviderKey(s, id, picker) },
 		UndoScene:          ex.modelsUndoScene,
 		OnUndoSwitch: func() {
-			pg.extraMu.Lock()
 			sc, prev := ex.modelsUndoScene, ex.modelsUndoBinding
-			pg.extraMu.Unlock()
 			if sc != "" {
 				pg.switchModel(s, sc, prev, true)
 			}
@@ -411,49 +377,33 @@ func (pg *Page) renderModelsPanel(s *shell.Shell, p design.Palette) {
 		OnBind:         func(scene protocol.ProviderScene, b protocol.ProviderBinding) { pg.switchModel(s, scene, b, false) },
 		OnClearBinding: func(scene protocol.ProviderScene) { pg.switchModel(s, scene, protocol.ProviderBinding{}, false) },
 		OnFallbackAdd: func(scene protocol.ProviderScene, b protocol.ProviderBinding) {
-			pg.extraMu.Lock()
-			idx := pg.ensureScenePolicyIndexLocked(scene)
+			idx := pg.ensureScenePolicyIndex(scene)
 			ex.providerPolicies[idx].Fallbacks = append(ex.providerPolicies[idx].Fallbacks, b)
 			ex.modelsNotice = ""
-			pg.extraMu.Unlock()
 			pg.saveModels(s, func() { pg.flashAutosave(s, "") })
 		},
 		OnFallbackMove: func(scene protocol.ProviderScene, index, delta int) {
-			changed := false
-			pg.extraMu.Lock()
-			idx := pg.ensureScenePolicyIndexLocked(scene)
+			idx := pg.ensureScenePolicyIndex(scene)
 			fbs := ex.providerPolicies[idx].Fallbacks
 			next := index + delta
 			if index >= 0 && index < len(fbs) && next >= 0 && next < len(fbs) {
 				fbs[index], fbs[next] = fbs[next], fbs[index]
 				ex.modelsNotice = ""
-				changed = true
-			}
-			pg.extraMu.Unlock()
-			if changed {
 				pg.saveModels(s, func() { pg.flashAutosave(s, "") })
 			}
 		},
 		OnFallbackRemove: func(scene protocol.ProviderScene, index int) {
-			changed := false
-			pg.extraMu.Lock()
-			idx := pg.ensureScenePolicyIndexLocked(scene)
+			idx := pg.ensureScenePolicyIndex(scene)
 			fbs := ex.providerPolicies[idx].Fallbacks
 			if index >= 0 && index < len(fbs) {
 				ex.providerPolicies[idx].Fallbacks = append(fbs[:index], fbs[index+1:]...)
 				ex.modelsNotice = ""
-				changed = true
-			}
-			pg.extraMu.Unlock()
-			if changed {
 				pg.saveModels(s, func() { pg.flashAutosave(s, "") })
 			}
 		},
 		OnSelectEngine: func(engine protocol.WebSearchEngine) {
-			pg.extraMu.Lock()
 			ex.providerSearchEngine = engine
 			ex.modelsNotice = ""
-			pg.extraMu.Unlock()
 			if engine == protocol.WebSearchEngineAuto {
 				pg.saveModels(s, func() { pg.flashAutosave(s, "") })
 			} else {
@@ -462,10 +412,8 @@ func (pg *Page) renderModelsPanel(s *shell.Shell, p design.Palette) {
 			}
 		},
 		OnRemoveSearchKey: func(removing bool) {
-			pg.extraMu.Lock()
 			ex.providerSearchKeyRemoving = removing
 			ex.modelsNotice = ""
-			pg.extraMu.Unlock()
 			ex.modelsDirtySig.Set(true)
 			s.Bump()
 		},
@@ -473,6 +421,5 @@ func (pg *Page) renderModelsPanel(s *shell.Shell, p design.Palette) {
 		OnUndo: func() { pg.undoModels(s) },
 		OnFix:  func(tab string, _ protocol.Missing) { pg.requestSelectTab(s, tab) },
 	}
-	pg.extraMu.Unlock()
 	ModelsPolicyPanel(p, props)
 }

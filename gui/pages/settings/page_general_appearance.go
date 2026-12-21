@@ -13,14 +13,9 @@ import (
 )
 
 func (pg *Page) ensureInstalledFontsLoaded() []string {
-	pg.extraMu.Lock()
 	if pg.extra.installedFontsLoaded {
-		out := append([]string(nil), pg.extra.installedFonts...)
-		pg.extraMu.Unlock()
-		return out
+		return append([]string(nil), pg.extra.installedFonts...)
 	}
-	pg.extraMu.Unlock()
-
 	families := myui.FontFamilies()
 	var mono []string
 	for _, f := range families {
@@ -28,23 +23,15 @@ func (pg *Page) ensureInstalledFontsLoaded() []string {
 			mono = append(mono, f.Name)
 		}
 	}
-	pg.extraMu.Lock()
 	pg.extra.installedFonts = mono
 	pg.extra.installedFontsLoaded = true
-	pg.extraMu.Unlock()
 	return mono
 }
 
 func (pg *Page) renderAppearanceSettingsPanel(s *shell.Shell, p design.Palette) {
 	fonts := pg.ensureInstalledFontsLoaded()
-	pg.extraMu.Lock()
 	ex := pg.extra
-	motion := ex.motionChoice
 	uiScale := int(myui.Untrack(myui.Current().Zoom)*100 + 0.5)
-	monoFont := ex.monoFont
-	termSize := ex.terminalFontSize
-	errMsg := ex.appearanceErr
-	pg.extraMu.Unlock()
 
 	AppearancePanel(p, AppearancePanelProps{
 		Zh:          isZhLocale(s),
@@ -52,11 +39,9 @@ func (pg *Page) renderAppearanceSettingsPanel(s *shell.Shell, p design.Palette) 
 		OnSelectTheme: func(id string) {
 			s.SetTheme(id)
 		},
-		MotionChoice: motion,
+		MotionChoice: ex.motionChoice,
 		OnSelectMotion: func(id string) {
-			pg.extraMu.Lock()
 			ex.motionChoice = id
-			pg.extraMu.Unlock()
 			if id == "system" {
 				design.ResetMotionOverride()
 			} else {
@@ -69,26 +54,22 @@ func (pg *Page) renderAppearanceSettingsPanel(s *shell.Shell, p design.Palette) 
 			myui.Current().SetZoom(float32(percent) / 100)
 			s.Bump()
 		},
-		MonoFont:       monoFont,
+		MonoFont:       ex.monoFont,
 		InstalledFonts: fonts,
 		FontPickerOpen: ex.fontPickerOpen,
 		FontQuery:      ex.fontQuery,
 		PreviewFont:    ex.previewFont,
 		FontListScroll: s.ScrollState("settings:fontpicker"),
 		OnSelectMonoFont: func(family string) {
-			pg.extraMu.Lock()
 			ex.monoFont = family
-			pg.extraMu.Unlock()
 			s.Bump()
 		},
-		TerminalFontSize: termSize,
+		TerminalFontSize: ex.terminalFontSize,
 		OnSelectTerminalFontSize: func(pt int) {
-			pg.extraMu.Lock()
 			ex.terminalFontSize = pt
-			pg.extraMu.Unlock()
 			s.Bump()
 		},
-		Error: errMsg,
+		Error: ex.appearanceErr,
 	})
 }
 
@@ -96,21 +77,17 @@ func (pg *Page) ensureAgentsLoaded(s *shell.Shell) {
 	if s == nil || s.Bridge == nil {
 		return
 	}
-	pg.extraMu.Lock()
 	if pg.extra.islandAgentsLoaded || pg.extra.islandAgentsLoading {
-		pg.extraMu.Unlock()
 		return
 	}
 	pg.extra.islandAgentsLoading = true
-	pg.extraMu.Unlock()
 
-	shell.CallRPCAsync(s, "settings-agent-list", 5*time.Second, protocol.EndpointAgentList, nil, func(agents []protocol.Agent, err error) {
-		pg.extraMu.Lock()
+	pg.callRPC(s, "agent-list", 5*time.Second, protocol.OpAgentList, protocol.NoInput{}, func(agents []protocol.Agent, err error) {
 		pg.extra.islandAgentsLoading = false
 		pg.extra.islandAgentsLoaded = true
 		if err == nil {
 			pg.extra.skillsAgents = agents
-			pg.attachSkillUsersLocked()
+			pg.attachSkillUsers()
 			if len(agents) > 0 {
 				next := make([]IslandAgent, 0, len(agents))
 				for _, a := range agents {
@@ -128,19 +105,17 @@ func (pg *Page) ensureAgentsLoaded(s *shell.Shell) {
 				pg.extra.islandAgents = next
 			}
 		}
-		pg.extraMu.Unlock()
 		s.Bump()
 	})
 }
 
-func (pg *Page) syncFromIslandLocked(s *shell.Shell) []func() {
+func (pg *Page) syncFromIsland(s *shell.Shell) {
 	ex := pg.extra
 	if ex.islandSynced || s == nil || s.Island == nil {
-		return nil
+		return
 	}
 	ex.islandSynced = true
 	cur := s.Island.Settings()
-	en, redact := cur.IslandEnabled, cur.IslandRedactDetails
 	switch cur.IslandTriggerMode {
 	case hostproto.HostIslandTriggerModeAlways:
 		ex.islandTriggerMode = "always"
@@ -170,12 +145,8 @@ func (pg *Page) syncFromIslandLocked(s *shell.Shell) []func() {
 		}
 		ex.islandAgentPolicies[id] = p
 	}
-	return []func(){
-		func() {
-			ex.islandEnabled.Set(en)
-			ex.islandHidePaths.Set(redact)
-		},
-	}
+	ex.islandEnabled.Set(cur.IslandEnabled)
+	ex.islandHidePaths.Set(cur.IslandRedactDetails)
 }
 
 func (pg *Page) pushIslandPatch(s *shell.Shell, patch hostproto.HostIslandPayload) {
@@ -190,7 +161,6 @@ func (pg *Page) pushIslandAgentPolicies(s *shell.Shell) {
 	if s == nil || s.Island == nil {
 		return
 	}
-	pg.extraMu.Lock()
 	out := make(map[string]hostproto.HostIslandAgentPolicy, len(pg.extra.islandAgentPolicies))
 	for id, pol := range pg.extra.islandAgentPolicies {
 		vis := hostproto.HostIslandAgentVisibility(pol.Visibility)
@@ -205,16 +175,11 @@ func (pg *Page) pushIslandAgentPolicies(s *shell.Shell) {
 			ShowRuntimeBadge: &badge,
 		}
 	}
-	pg.extraMu.Unlock()
 	pg.pushIslandPatch(s, hostproto.HostIslandPayload{AgentPolicies: &out})
 }
 
 func (pg *Page) renderGeneralSettingsPanel(s *shell.Shell, p design.Palette) {
 	ex := pg.extra
-	pg.extraMu.Lock()
-	startup := ex.startupLanding
-	pg.extraMu.Unlock()
-
 	activeLang := "zh"
 	if s.Locale == protocol.LocaleEn {
 		activeLang = "en"
@@ -227,24 +192,20 @@ func (pg *Page) renderGeneralSettingsPanel(s *shell.Shell, p design.Palette) {
 			GeneralPanel(p, GeneralPanelProps{
 				Zh:             isZhLocale(s),
 				Locale:         activeLang,
-				StartupLanding: startup,
+				StartupLanding: ex.startupLanding,
 				OnSelectLocale: func(id string) {
 					loc := protocol.LocaleZh
 					if id == "en" {
 						loc = protocol.LocaleEn
 					}
 					s.SetLocale(loc)
-					if s.Bridge != nil {
-						s.RunRPCAsync("setting-locale", 5*time.Second, protocol.EndpointSettingUpdate.Op(), protocol.SettingsUpdate{
-							Locale: &loc,
-						}, nil)
-					}
+					pg.callRPC(s, "setting-locale", 5*time.Second, protocol.OpSettingUpdate, protocol.SettingsUpdate{
+						Locale: &loc,
+					}, nil)
 					pg.flashAutosave(s, "")
 				},
 				OnSelectStartup: func(id string) {
-					pg.extraMu.Lock()
 					ex.startupLanding = id
-					pg.extraMu.Unlock()
 					pg.flashAutosave(s, "")
 				},
 			})
@@ -253,29 +214,22 @@ func (pg *Page) renderGeneralSettingsPanel(s *shell.Shell, p design.Palette) {
 
 func (pg *Page) buildIslandPanelProps(s *shell.Shell, omitAgents bool) IslandPanelProps {
 	ex := pg.extra
-	pg.extraMu.Lock()
-	writes := pg.syncFromIslandLocked(s)
-	triggerMode := ex.islandTriggerMode
-	compactStyle := ex.islandCompactStyle
+	pg.syncFromIsland(s)
 	agents := append([]IslandAgent(nil), ex.islandAgents...)
 	policies := make(map[string]IslandAgentPolicy, len(ex.islandAgentPolicies))
 	maps.Copy(policies, ex.islandAgentPolicies)
-	pg.extraMu.Unlock()
-	flushWrites(writes)
 
 	return IslandPanelProps{
 		Zh:                 isZhLocale(s),
 		IslandEnabled:      ex.islandEnabled,
-		IslandTriggerMode:  triggerMode,
-		IslandCompactStyle: compactStyle,
+		IslandTriggerMode:  ex.islandTriggerMode,
+		IslandCompactStyle: ex.islandCompactStyle,
 		IslandHidePaths:    ex.islandHidePaths,
 		OmitAgentTable:     omitAgents,
 		Agents:             agents,
 		AgentPolicies:      policies,
 		OnSelectTriggerMode: func(id string) {
-			pg.extraMu.Lock()
 			ex.islandTriggerMode = id
-			pg.extraMu.Unlock()
 			mode := hostproto.HostIslandTriggerModeActiveOrWaiting
 			switch id {
 			case "always":
@@ -287,9 +241,7 @@ func (pg *Page) buildIslandPanelProps(s *shell.Shell, omitAgents bool) IslandPan
 			pg.flashAutosave(s, "")
 		},
 		OnSelectCompactStyle: func(id string) {
-			pg.extraMu.Lock()
 			ex.islandCompactStyle = id
-			pg.extraMu.Unlock()
 			st := hostproto.HostIslandCompactStyleAvatarsAndAction
 			switch id {
 			case "compact":
@@ -301,29 +253,23 @@ func (pg *Page) buildIslandPanelProps(s *shell.Shell, omitAgents bool) IslandPan
 			pg.flashAutosave(s, "")
 		},
 		OnAgentVis: func(agentID, vis string) {
-			pg.extraMu.Lock()
 			pol := ex.islandAgentPolicies[agentID]
 			pol.Visibility = vis
 			ex.islandAgentPolicies[agentID] = pol
-			pg.extraMu.Unlock()
 			pg.pushIslandAgentPolicies(s)
 			pg.flashAutosave(s, "")
 		},
 		OnAgentRingTone: func(agentID, tone string) {
-			pg.extraMu.Lock()
 			pol := ex.islandAgentPolicies[agentID]
 			pol.RingTone = tone
 			ex.islandAgentPolicies[agentID] = pol
-			pg.extraMu.Unlock()
 			pg.pushIslandAgentPolicies(s)
 			pg.flashAutosave(s, "")
 		},
 		OnAgentBadge: func(agentID string, show bool) {
-			pg.extraMu.Lock()
 			pol := ex.islandAgentPolicies[agentID]
 			pol.ShowRuntimeBadge = show
 			ex.islandAgentPolicies[agentID] = pol
-			pg.extraMu.Unlock()
 			pg.pushIslandAgentPolicies(s)
 			pg.flashAutosave(s, "")
 		},

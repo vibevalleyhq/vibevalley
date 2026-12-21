@@ -1,8 +1,13 @@
 package state_test
 
 import (
+	"context"
+	"fmt"
+	"sync/atomic"
 	"testing"
+	"time"
 
+	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
@@ -201,5 +206,160 @@ func TestAsyncJobGenerationGuardRejectsStaleAndCancelledRuns(t *testing.T) {
 	job.Cancel()
 	if job.Running() || job.Phase != state.AsyncIdle || job.Succeed(gen3, "late", 12, "late") {
 		t.Fatalf("expected cancelled gen3 rejected and idle, got %+v", job)
+	}
+}
+
+func TestStoreReconcileWakesOnlyChangedForStoreRow(t *testing.T) {
+	st := state.NewStore(false, nil)
+	defer st.Close()
+
+	if st.Router == nil || st.Router.Path() != "/" {
+		t.Fatalf("expected Router initialized to '/', got %v", st.Router)
+	}
+
+	var seed protocol.SliceBundle
+	seed.Board.Seq = 1
+	seed.Board.Issues = []protocol.Issue{
+		{Id: "iss-1", Title: "Alpha", Status: protocol.IssueStatusTodo},
+		{Id: "iss-2", Title: "Beta", Status: protocol.IssueStatusTodo},
+		{Id: "iss-3", Title: "Gamma", Status: protocol.IssueStatusTodo},
+	}
+	st.Bridge.ApplyBundle(protocol.SliceMaskBoard, seed)
+
+	rowMounts := map[protocol.IssueId]int{}
+	selectWakes := map[protocol.IssueId]int{}
+	fieldWakes := map[protocol.IssueId]int{}
+	tt := myui.NewTester(func() {
+		issues := st.Board.Field(func(b *protocol.BoardSlice) *[]protocol.Issue { return &b.Issues })
+		myui.Column().Children(func() {
+			myui.ForStore(issues, func(i protocol.Issue) protocol.IssueId { return i.Id }, func(row *myui.Store[protocol.Issue]) {
+				id := row.Peek().Id
+				rowMounts[id]++
+				titleMemo := row.Select(func(i *protocol.Issue) string { return i.Title })
+				titleField := row.Field(func(i *protocol.Issue) *string { return &i.Title })
+				myui.Effect(func() {
+					_ = titleMemo.Get()
+					selectWakes[id]++
+				})
+				myui.Effect(func() {
+					_ = titleField.Get()
+					fieldWakes[id]++
+				})
+				myui.Text(titleMemo)
+			})
+		})
+	}, 600, 400)
+	defer tt.Close()
+	tt.Frame()
+
+	for _, id := range []protocol.IssueId{"iss-1", "iss-2", "iss-3"} {
+		if rowMounts[id] != 1 || selectWakes[id] != 1 || fieldWakes[id] != 1 {
+			t.Fatalf("initial counts for %s: mounts=%d select=%d field=%d, want all 1",
+				id, rowMounts[id], selectWakes[id], fieldWakes[id])
+		}
+	}
+
+	// Update ONLY iss-2's title; iss-1 and iss-3 must NOT remount or wake their downstream bindings.
+	var next protocol.SliceBundle
+	next.Board.Seq = 2
+	next.Board.Issues = []protocol.Issue{
+		{Id: "iss-1", Title: "Alpha", Status: protocol.IssueStatusTodo},
+		{Id: "iss-2", Title: "Beta Updated", Status: protocol.IssueStatusTodo},
+		{Id: "iss-3", Title: "Gamma", Status: protocol.IssueStatusTodo},
+	}
+	st.Bridge.ApplyBundle(protocol.SliceMaskBoard, next)
+	tt.Frame()
+
+	for _, id := range []protocol.IssueId{"iss-1", "iss-2", "iss-3"} {
+		if rowMounts[id] != 1 {
+			t.Fatalf("row %s remounted: mounts=%d", id, rowMounts[id])
+		}
+	}
+	if selectWakes["iss-1"] != 1 || selectWakes["iss-3"] != 1 || fieldWakes["iss-1"] != 1 || fieldWakes["iss-3"] != 1 {
+		t.Fatalf("unchanged rows woke on Reconcile: select=%v field=%v", selectWakes, fieldWakes)
+	}
+	if selectWakes["iss-2"] != 2 || fieldWakes["iss-2"] != 2 {
+		t.Fatalf("changed row iss-2 wakes: select=%d field=%d, want 2", selectWakes["iss-2"], fieldWakes["iss-2"])
+	}
+	if !tt.HasText("Beta Updated") {
+		t.Fatal("expected updated row text to render")
+	}
+	if u := tt.Untracked(); len(u) != 0 {
+		t.Fatalf("expected empty Untracked(), got %v", u)
+	}
+	if s := tt.StaticEffects(); len(s) != 0 {
+		t.Fatalf("expected empty StaticEffects(), got %v", s)
+	}
+}
+
+func TestStoreStampsWakesNewAsyncOnOpsUpdate(t *testing.T) {
+	st := state.NewStore(false, nil)
+	defer st.Close()
+
+	var fetchCalls atomic.Int32
+	fetched := make(chan int64, 4)
+
+	tt := myui.NewTester(func() {
+		settingsStamp := st.Stamps.Select(func(d *protocol.DomainStamps) int64 { return d.Settings })
+		data := myui.NewAsync(settingsStamp.Get, func(_ context.Context, stamp int64) (string, error) {
+			fetchCalls.Add(1)
+			fetched <- stamp
+			return fmt.Sprintf("settings-v%d", stamp), nil
+		})
+		myui.Loading(func() { myui.Text("loading") }, func() {
+			myui.Text(data)
+		})
+	}, 600, 400)
+	defer tt.Close()
+	tt.Frame()
+
+	waitStamp := func(want int64) {
+		t.Helper()
+		select {
+		case got := <-fetched:
+			if got != want {
+				t.Fatalf("fetched stamp = %d, want %d", got, want)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatalf("timed out waiting for async fetch stamp=%d", want)
+		}
+		deadline := time.Now().Add(2 * time.Second)
+		wantText := fmt.Sprintf("settings-v%d", want)
+		for time.Now().Before(deadline) {
+			tt.Frame()
+			if tt.HasText(wantText) {
+				return
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+		t.Fatalf("timed out waiting for %q to render", wantText)
+	}
+
+	// Initial load at stamp 0.
+	waitStamp(0)
+
+	// Unrelated stamp (Agents) must NOT re-trigger settings Async.
+	var opsAgents protocol.SliceBundle
+	opsAgents.Ops.Seq = 2
+	opsAgents.Ops.Stamps = protocol.DomainStamps{Agents: 1}
+	st.Bridge.ApplyBundle(protocol.SliceMaskOps, opsAgents)
+	tt.Frame()
+	if got := fetchCalls.Load(); got != 1 {
+		t.Fatalf("unrelated Agents stamp woke Settings Async: fetchCalls=%d", got)
+	}
+
+	// Increment Settings stamp -> wakes NewAsync and renders settings-v1.
+	var opsSettings protocol.SliceBundle
+	opsSettings.Ops.Seq = 3
+	opsSettings.Ops.Stamps = protocol.DomainStamps{Agents: 1, Settings: 1}
+	st.Bridge.ApplyBundle(protocol.SliceMaskOps, opsSettings)
+	tt.Frame()
+	waitStamp(1)
+
+	if u := tt.Untracked(); len(u) != 0 {
+		t.Fatalf("expected empty Untracked(), got %v", u)
+	}
+	if s := tt.StaticEffects(); len(s) != 0 {
+		t.Fatalf("expected empty StaticEffects(), got %v", s)
 	}
 }

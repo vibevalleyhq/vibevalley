@@ -1,20 +1,53 @@
 // Package settings implements the desktop Settings page (general, appearance,
 // 13 AI providers, remote pairing, updates, connectors/outbox, GitHub, and MCP).
+// All UI state lives on the MyGo main thread using Solid-2 Stores, Signals, Memos,
+// and state.Draft[T] with zero mutexes.
 package settings
 
 import (
 	"context"
+	"strings"
 	"sync"
 	"time"
 
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/assets"
 	"vibevalley.dev/vibevalley/gui/design"
+	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
+
+type profileDraftData struct {
+	DisplayName        string
+	Tagline            string
+	AvatarPreset       string
+	AvatarAttachmentID string
+}
+
+func profileDraftEqual(a, b profileDraftData) bool {
+	return strings.TrimSpace(a.DisplayName) == strings.TrimSpace(b.DisplayName) &&
+		strings.TrimSpace(a.Tagline) == strings.TrimSpace(b.Tagline) &&
+		a.AvatarPreset == b.AvatarPreset &&
+		a.AvatarAttachmentID == b.AvatarAttachmentID
+}
+
+type voiceDraftData struct {
+	Persona     string
+	Greeting    string
+	ActionModel string
+}
+
+type githubDraftData struct {
+	Token    string
+	Removing bool
+}
+
+func githubDraftEqual(a, b githubDraftData) bool {
+	return strings.TrimSpace(a.Token) == strings.TrimSpace(b.Token) && a.Removing == b.Removing
+}
 
 type settingsExtraState struct {
 	bots                map[protocol.ConnectorID]botInputs
@@ -71,41 +104,30 @@ type settingsExtraState struct {
 	previewFont          *myui.Signal[string]
 	appearanceErr        string
 
-	// Shared SettingsStatus (setting.get).
+	// Shared SettingsStatus (setting.get) backed by Solid-2 Store.
 	settingsLoaded  bool
 	settingsLoading bool
+	settingsStore   *myui.Store[protocol.SettingsStatus]
 	settingsStatus  *protocol.SettingsStatus
 
-	// Profile drafts & state.
-	profileDisplayName      *myui.Signal[string]
-	profileTagline          *myui.Signal[string]
-	profileAvatarPreset     string
-	profileAvatarAttachID   string
-	profileAvatarPNG        []byte
-	profileSavedDisplayName string
-	profileSavedTagline     string
-	profileSavedPreset      string
-	profileSavedAttachID    string
-	profileBusy             bool
-	profileUploading        bool
-	profileErr              string
-	profileNotice           string
+	// Profile drafts & state powered by Go 1.27 state.Draft[profileDraftData].
+	profileDraft          *state.Draft[profileDraftData]
+	profileDisplayName    *myui.Signal[string]
+	profileTagline        *myui.Signal[string]
+	profileAvatarAttachID string
+	profileAvatarPNG      []byte
+	profileUploading      bool
 
-	// Voice drafts & state.
-	voicePersona          *myui.Signal[string]
-	voiceGreeting         *myui.Signal[string]
-	voiceActionModel      *myui.Signal[string]
-	voiceSavedPersona     string
-	voiceSavedGreeting    string
-	voiceSavedActionModel string
-	voiceBusy             bool
-	voiceErr              string
-	voiceNotice           string
-	voiceCallBusy         bool
-	voiceMoss             MossVerifyState
-	voiceCatalog          []string
-	voiceCatalogLoaded    bool
-	voiceCatalogLoading   bool
+	// Voice drafts & state powered by Go 1.27 state.Draft[voiceDraftData].
+	voiceDraft          *state.Draft[voiceDraftData]
+	voicePersona        *myui.Signal[string]
+	voiceGreeting       *myui.Signal[string]
+	voiceActionModel    *myui.Signal[string]
+	voiceCallBusy       bool
+	voiceMoss           MossVerifyState
+	voiceCatalog        []string
+	voiceCatalogLoaded  bool
+	voiceCatalogLoading bool
 
 	// Memory drafts & state (fields/flags live in strFields/boolFlags).
 	memorySaved  map[protocol.MemorySourceKind]*protocol.MemorySource
@@ -113,18 +135,17 @@ type settingsExtraState struct {
 	memoryErr    string
 	memoryNotice string
 
-	// GitHub state.
+	// GitHub state powered by state.Draft[githubDraftData].
 	ghLoaded        bool
 	ghLoading       bool
 	ghRefreshing    bool
 	ghStatus        *protocol.GitHubStatus
+	ghDraft         *state.Draft[githubDraftData]
 	ghTokenDraft    *myui.Signal[string]
 	ghTokenRemoving *myui.Signal[bool]
-	ghBusy          bool
-	ghErr           string
-	ghNotice        string
 
-	// Full ProviderStatus & Models Policy state.
+	// Full ProviderStatus & Models Policy state backed by Solid-2 Store.
+	providerStore              *myui.Store[protocol.ProviderStatus]
 	providerStatus             *protocol.ProviderStatus
 	providerRevision           int64
 	providers                  []protocol.Provider
@@ -152,8 +173,8 @@ type settingsExtraState struct {
 	providerErr                string
 	providerNotice             string
 	modelsBusy                 bool
-	modelsErr            string
-	modelsNotice         string
+	modelsErr                  string
+	modelsNotice               string
 
 	// Skills catalog state.
 	skillsLoaded     bool
@@ -179,7 +200,7 @@ type settingsExtraState struct {
 	expandedMemoryKind *myui.Signal[string]
 	modelsAdvancedOpen *myui.Signal[bool]
 	collapsedDomains   map[string]bool
-	autosaveMsg        string
+	autosaveMsg        *myui.Signal[string]
 
 	// Stable signal pools keyed by field/flag name (owned by Page).
 	strFields map[string]*myui.Signal[string]
@@ -210,20 +231,17 @@ type setupUXState struct {
 	updateNotesHighlighted bool
 }
 
-// Page owns all desktop Settings UI state, sub-panel caches, and async RPC tasks.
+// Page owns all desktop Settings UI state, sub-panel caches, and async RPC tasks
+// on the MyGo main thread with zero mutexes.
 type Page struct {
-	mu               sync.RWMutex
 	Tab              string // one of the 13 settings section IDs
 	RemoteURLInput   *myui.Signal[string]
 	RemoteTokenInput *myui.Signal[string]
 	remote           remoteAccess
 
-	extraMu  sync.Mutex
-	extra    *settingsExtraState
-	outboxMu sync.Mutex
-	outbox   *connectorOutboxUIState
-	uxMu     sync.Mutex
-	ux       *setupUXState
+	extra  *settingsExtraState
+	outbox *connectorOutboxUIState
+	ux     *setupUXState
 }
 
 var settingsLogoOnce sync.Once
@@ -234,6 +252,13 @@ func New() *Page {
 		design.SetProviderLogoResolver(assets.ProviderIconPNG)
 		design.SetEngineLogoResolver(assets.EngineLogoPNG)
 	})
+
+	profileDraft := state.NewDraftFunc(nil, profileDraftEqual)
+	profileDraft.Commit(profileDraftData{AvatarPreset: "user"})
+
+	voiceDraft := state.NewDraft[voiceDraftData](nil)
+	ghDraft := state.NewDraftFunc(nil, githubDraftEqual)
+
 	return &Page{
 		Tab:              "general",
 		RemoteURLInput:   myui.NewSignal("http://127.0.0.1:4193"),
@@ -245,6 +270,7 @@ func New() *Page {
 			},
 			connectorVerifyCode: myui.NewSignal(""),
 			connectorChannelID:  myui.NewSignal("general"),
+			tasks:               kitcore.NewTaskGroup(context.Background()),
 
 			busyConnector:      make(map[string]bool),
 			mcpSelectedHost:    protocol.McpHostIdClaude,
@@ -284,16 +310,19 @@ func New() *Page {
 			fontPickerOpen:             myui.NewSignal(false),
 			fontQuery:                  myui.NewSignal(""),
 			previewFont:                myui.NewSignal(""),
-			profileDisplayName:         myui.NewSignal(""),
-			profileTagline:             myui.NewSignal(""),
-			profileAvatarPreset:        "user",
-			profileSavedPreset:         "user",
-			voicePersona:               myui.NewSignal(""),
-			voiceGreeting:              myui.NewSignal(""),
-			voiceActionModel:           myui.NewSignal(""),
+			settingsStore:              myui.NewStore(protocol.SettingsStatus{}),
+			profileDraft:               profileDraft,
+			profileDisplayName:         profileDraft.Field(func(d *profileDraftData) *string { return &d.DisplayName }),
+			profileTagline:             profileDraft.Field(func(d *profileDraftData) *string { return &d.Tagline }),
+			voiceDraft:                 voiceDraft,
+			voicePersona:               voiceDraft.Field(func(d *voiceDraftData) *string { return &d.Persona }),
+			voiceGreeting:              voiceDraft.Field(func(d *voiceDraftData) *string { return &d.Greeting }),
+			voiceActionModel:           voiceDraft.Field(func(d *voiceDraftData) *string { return &d.ActionModel }),
 			memorySaved:                make(map[protocol.MemorySourceKind]*protocol.MemorySource),
-			ghTokenDraft:               myui.NewSignal(""),
-			ghTokenRemoving:            myui.NewSignal(false),
+			ghDraft:                    ghDraft,
+			ghTokenDraft:               ghDraft.Field(func(d *githubDraftData) *string { return &d.Token }),
+			ghTokenRemoving:            ghDraft.Field(func(d *githubDraftData) *bool { return &d.Removing }),
+			providerStore:              myui.NewStore(protocol.ProviderStatus{}),
 			providerRevision:           1,
 			providerBindings:           make(map[protocol.ProviderScene]protocol.ProviderBinding),
 			providerWebSearchOn:        myui.NewSignal(false),
@@ -312,8 +341,9 @@ func New() *Page {
 			expandedMemoryKind:         myui.NewSignal(""),
 			modelsAdvancedOpen:         myui.NewSignal(false),
 			collapsedDomains:           make(map[string]bool),
-			strFields:          initStrFields(),
-			boolFlags:          initBoolFlags(),
+			autosaveMsg:                myui.NewSignal(""),
+			strFields:                  initStrFields(),
+			boolFlags:                  initBoolFlags(),
 		},
 		outbox: &connectorOutboxUIState{
 			cfg: protocol.ConnectorOutboxSettings{
@@ -332,34 +362,72 @@ func New() *Page {
 
 // Close shuts down background RPC tasks owned by the Settings page.
 func (pg *Page) Close() {
-	if pg == nil {
+	if pg == nil || pg.extra == nil || pg.extra.tasks == nil {
 		return
 	}
-	pg.extraMu.Lock()
-	tg := pg.extra.tasks
-	pg.extra.tasks = nil
-	pg.extraMu.Unlock()
-	if tg != nil {
-		_ = tg.Shutdown(time.Second)
-	}
-}
-
-func (ex *settingsExtraState) ensureTasksLocked() *kitcore.TaskGroup {
-	if ex.tasks == nil {
-		ex.tasks = kitcore.NewTaskGroup(context.Background())
-	}
-	return ex.tasks
+	_ = pg.extra.tasks.Shutdown(time.Second)
 }
 
 func (pg *Page) ensureTasks() *kitcore.TaskGroup {
-	pg.extraMu.Lock()
-	defer pg.extraMu.Unlock()
-	return pg.extra.ensureTasksLocked()
+	return pg.extra.tasks
+}
+
+// callRPC executes a compile-time typed protocol.Descriptor[Req, Resp] over s.Bridge.
+// In native app mode it runs off-thread on pg.extra.tasks and always delivers onDone on
+// the MyGo UI main thread via s.UpdateOnMain so signals and UI state are never written off-thread.
+// In headless test mode it executes synchronously for deterministic tester frames.
+func (pg *Page) callRPC[Req, Resp any](
+	s *shell.Shell,
+	name string,
+	timeout time.Duration,
+	op protocol.Descriptor[Req, Resp],
+	req Req,
+	onDone func(Resp, error),
+) {
+	if s == nil || s.Bridge == nil {
+		return
+	}
+	if timeout <= 0 {
+		timeout = 10 * time.Second
+	}
+	if !platform.IsAppRunning() || s.Host == nil || s.Host.MainWindow() == nil {
+		ctx, cancel := context.WithTimeout(context.Background(), timeout)
+		resp, err := s.Bridge.Call(ctx, op, req)
+		cancel()
+		if onDone != nil {
+			onDone(resp, err)
+		}
+		return
+	}
+	pg.extra.tasks.Go("settings-"+name, func(parentCtx context.Context) {
+		ctx, cancel := context.WithTimeout(parentCtx, timeout)
+		resp, err := s.Bridge.Call(ctx, op, req)
+		cancel()
+		if onDone != nil {
+			s.UpdateOnMain(func() {
+				onDone(resp, err)
+			})
+		}
+	})
+}
+
+// callRPCVoid executes a compile-time typed void protocol.Descriptor[Req, protocol.NoOutput].
+func (pg *Page) callRPCVoid[Req any](
+	s *shell.Shell,
+	name string,
+	timeout time.Duration,
+	op protocol.Descriptor[Req, protocol.NoOutput],
+	req Req,
+	onDone func(error),
+) {
+	pg.callRPC(s, name, timeout, op, req, func(_ protocol.NoOutput, err error) {
+		if onDone != nil {
+			onDone(err)
+		}
+	})
 }
 
 func (pg *Page) isConnectorBusy(id string) bool {
-	pg.extraMu.Lock()
-	defer pg.extraMu.Unlock()
 	return pg.extra.busyConnector[id]
 }
 
@@ -376,34 +444,24 @@ func (pg *Page) cachedQRBitmap(text string) *myui.Bitmap {
 	if text == "" {
 		return nil
 	}
-	pg.extraMu.Lock()
 	if pg.extra.qrCacheText == text && pg.extra.qrCacheBmp != nil {
-		bmp := pg.extra.qrCacheBmp
-		pg.extraMu.Unlock()
-		return bmp
+		return pg.extra.qrCacheBmp
 	}
-	pg.extraMu.Unlock()
-
 	bmp, err := design.EncodeQRBitmap(text, 2, 6)
 	if err != nil {
 		return nil
 	}
-	pg.extraMu.Lock()
 	pg.extra.qrCacheText = text
 	pg.extra.qrCacheBmp = bmp
-	pg.extraMu.Unlock()
 	return bmp
 }
 
 func (pg *Page) setMcpNotice(s *shell.Shell, err error, okMsg string) {
-	ex := pg.extra
-	pg.extraMu.Lock()
 	if err != nil {
-		ex.mcpNotice = "操作失败: " + err.Error()
+		pg.extra.mcpNotice = "操作失败: " + err.Error()
 	} else {
-		ex.mcpNotice = okMsg
+		pg.extra.mcpNotice = okMsg
 	}
-	pg.extraMu.Unlock()
 	if s != nil {
 		s.Bump()
 	}
@@ -452,8 +510,6 @@ func initBoolFlags() map[string]*myui.Signal[bool] {
 }
 
 func (pg *Page) fieldSig(key string) *myui.Signal[string] {
-	pg.extraMu.Lock()
-	defer pg.extraMu.Unlock()
 	if pg.extra.strFields == nil {
 		pg.extra.strFields = make(map[string]*myui.Signal[string])
 	}
@@ -466,8 +522,6 @@ func (pg *Page) fieldSig(key string) *myui.Signal[string] {
 }
 
 func (pg *Page) flagSig(key string) *myui.Signal[bool] {
-	pg.extraMu.Lock()
-	defer pg.extraMu.Unlock()
 	if pg.extra.boolFlags == nil {
 		pg.extra.boolFlags = make(map[string]*myui.Signal[bool])
 	}
@@ -479,15 +533,7 @@ func (pg *Page) flagSig(key string) *myui.Signal[bool] {
 	return sig
 }
 
-func flushWrites(writes []func()) {
-	for _, fn := range writes {
-		if fn != nil {
-			fn()
-		}
-	}
-}
-
-func (pg *Page) ensureProviderDraftSignalsLocked(item protocol.Provider) []func() {
+func (pg *Page) ensureProviderDraftSignals(item protocol.Provider) {
 	if pg.extra.strFields == nil {
 		pg.extra.strFields = make(map[string]*myui.Signal[string])
 	}
@@ -497,7 +543,6 @@ func (pg *Page) ensureProviderDraftSignalsLocked(item protocol.Provider) []func(
 	if _, ok := pg.extra.strFields["prov:key:"+item.Id]; !ok {
 		pg.extra.strFields["prov:key:"+item.Id] = myui.NewSignal("")
 	}
-	var writes []func()
 	baseURL := ""
 	if item.BaseUrl != nil {
 		baseURL = *item.BaseUrl
@@ -505,20 +550,16 @@ func (pg *Page) ensureProviderDraftSignalsLocked(item protocol.Provider) []func(
 	if sig, ok := pg.extra.strFields["prov:url:"+item.Id]; !ok {
 		pg.extra.strFields["prov:url:"+item.Id] = myui.NewSignal(baseURL)
 	} else if !pg.extra.providerDirtySig.Peek() && sig.Peek() != baseURL {
-		s, v := sig, baseURL
-		writes = append(writes, func() { s.Set(v) })
+		sig.Set(baseURL)
 	}
 	if sig, ok := pg.extra.strFields["prov:name:"+item.Id]; !ok {
 		pg.extra.strFields["prov:name:"+item.Id] = myui.NewSignal(item.Name)
 	} else if !pg.extra.providerDirtySig.Peek() && sig.Peek() != item.Name {
-		s, v := sig, item.Name
-		writes = append(writes, func() { s.Set(v) })
+		sig.Set(item.Name)
 	}
 	if sig, ok := pg.extra.boolFlags["prov:en:"+item.Id]; !ok {
 		pg.extra.boolFlags["prov:en:"+item.Id] = myui.NewSignal(item.Enabled)
 	} else if !pg.extra.providerDirtySig.Peek() && sig.Peek() != item.Enabled {
-		s, v := sig, item.Enabled
-		writes = append(writes, func() { s.Set(v) })
+		sig.Set(item.Enabled)
 	}
-	return writes
 }

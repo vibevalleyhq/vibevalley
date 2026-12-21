@@ -26,30 +26,22 @@ func (pg *Page) ensureProviderStatusLoaded(s *shell.Shell) {
 		return
 	}
 	ux := pg.ux
-	pg.uxMu.Lock()
 	if ux.providerLoaded || ux.providerLoading {
-		pg.uxMu.Unlock()
 		return
 	}
 	ux.providerLoading = true
-	pg.uxMu.Unlock()
 
-	shell.CallRPCAsync(s, "provider-source-load", 5*time.Second, protocol.EndpointProviderGet, nil, func(ps protocol.ProviderStatus, err error) {
-		pg.uxMu.Lock()
+	pg.callRPC(s, "provider-source-load", 5*time.Second, protocol.OpProviderGet, protocol.NoInput{}, func(ps protocol.ProviderStatus, err error) {
 		ux.providerLoading = false
 		ux.providerLoaded = true
-		pg.uxMu.Unlock()
 		if err == nil && (ps.Revision != 0 || len(ps.Providers) > 0) {
-			pg.extraMu.Lock()
-			writes := pg.applyProviderStatusLocked(&ps, false)
-			pg.extraMu.Unlock()
-			flushWrites(writes)
+			pg.applyProviderStatus(&ps, false)
 		}
 		s.Bump()
 	})
 }
 
-func (pg *Page) isProvidersDirtyLocked(reactive bool) bool {
+func (pg *Page) isProvidersDirty(reactive bool) bool {
 	ex := pg.extra
 	dirty := false
 	if reactive {
@@ -97,20 +89,16 @@ func (pg *Page) isProvidersDirtyLocked(reactive bool) bool {
 }
 
 func (pg *Page) undoProviders(s *shell.Shell) {
-	var writes []func()
-	pg.extraMu.Lock()
 	ex := pg.extra
 	ex.providerRemovingKeys = make(map[string]bool)
 	ex.providerErr = ""
 	ex.providerNotice = ""
-	writes = append(writes, func() { ex.providerDirtySig.Set(false) })
+	ex.providerDirtySig.Set(false)
 	if ex.providerStatus != nil {
-		writes = append(writes, pg.applyProviderStatusLocked(ex.providerStatus, true)...)
+		pg.applyProviderStatus(ex.providerStatus, true)
 	} else {
 		ex.providers = nil
 	}
-	pg.extraMu.Unlock()
-	flushWrites(writes)
 	if s != nil {
 		s.Bump()
 	}
@@ -121,9 +109,8 @@ func (pg *Page) saveProviders(s *shell.Shell, onSaved func()) {
 }
 
 func (pg *Page) saveProviderDraft(s *shell.Shell, enableID string, onSaved func()) {
-	pg.extraMu.Lock()
 	ex := pg.extra
-	upd := pg.buildProviderUpdateLocked()
+	upd := pg.buildProviderUpdate()
 	for i, item := range upd.Providers {
 		if item.Id == enableID {
 			upd.Providers[i].Enabled = true
@@ -132,43 +119,35 @@ func (pg *Page) saveProviderDraft(s *shell.Shell, enableID string, onSaved func(
 	ex.providerBusy = true
 	ex.providerErr = ""
 	ex.providerNotice = ""
-	pg.extraMu.Unlock()
 	if s != nil {
 		s.Bump()
 	}
 	if s == nil || s.Bridge == nil {
-		pg.extraMu.Lock()
 		ex.providerBusy = false
-		pg.extraMu.Unlock()
 		ex.providerDirtySig.Set(false)
 		if onSaved != nil {
 			onSaved()
 		}
 		return
 	}
-	shell.CallRPCAsync(s, "provider-save", 10*time.Second, protocol.EndpointProviderUpdate, upd, func(ps protocol.ProviderStatus, err error) {
-		var writes []func()
-		pg.extraMu.Lock()
+	pg.callRPC(s, "provider-save", 10*time.Second, protocol.OpProviderUpdate, upd, func(ps protocol.ProviderStatus, err error) {
 		ex.providerBusy = false
 		if err != nil {
 			ex.providerErr = err.Error()
 		} else {
 			if ps.Revision != 0 || len(ps.Providers) > 0 {
-				writes = pg.applyProviderStatusLocked(&ps, true)
+				pg.applyProviderStatus(&ps, true)
 			} else {
 				ex.providerRemovingKeys = make(map[string]bool)
-				writes = append(writes, func() { ex.providerDirtySig.Set(false) })
+				ex.providerDirtySig.Set(false)
 				for _, item := range ex.providers {
 					if sig := ex.strFields["prov:key:"+item.Id]; sig != nil {
-						ks := sig
-						writes = append(writes, func() { ks.Set("") })
+						sig.Set("")
 					}
 				}
 			}
 			ex.providerNotice = tr(isZhLocale(s), "Providers saved", "供应商配置已保存")
 		}
-		pg.extraMu.Unlock()
-		flushWrites(writes)
 		if err == nil {
 			pg.refreshAfterProviderMutation(s)
 		}
@@ -183,7 +162,6 @@ func (pg *Page) verifyProvider(s *shell.Shell, id string) {
 	if s == nil || s.Bridge == nil || id == "" {
 		return
 	}
-	pg.extraMu.Lock()
 	ex := pg.extra
 	rev := ex.providerRevision
 	if rev <= 0 {
@@ -192,21 +170,18 @@ func (pg *Page) verifyProvider(s *shell.Shell, id string) {
 	ex.providerVerifyingID = id
 	ex.providerFailedID = ""
 	ex.providerNotice = ""
-	ex.autosaveMsg = ""
+	ex.autosaveMsg.Set("")
 	ex.providerErr = ""
-	pg.extraMu.Unlock()
 	s.Bump()
 
-	shell.CallRPCAsync(s, "provider-verify-"+id, 15*time.Second, protocol.EndpointProviderVerify, protocol.ProviderVerifyRequest{
+	pg.callRPC(s, "provider-verify-"+id, 15*time.Second, protocol.OpProviderVerify, protocol.ProviderVerifyRequest{
 		Provider: id,
 		Revision: rev,
 	}, func(ps protocol.ProviderStatus, err error) {
-		var writes []func()
-		pg.extraMu.Lock()
 		ex.providerVerifyingID = ""
 		verified := false
 		if err == nil && (ps.Revision != 0 || len(ps.Providers) > 0) {
-			writes = pg.applyProviderStatusLocked(&ps, true)
+			pg.applyProviderStatus(&ps, true)
 			verified = slices.ContainsFunc(ps.Providers, func(item protocol.Provider) bool { return item.Id == id && pmProviderActive(item) })
 		}
 		picker := ""
@@ -220,8 +195,6 @@ func (pg *Page) verifyProvider(s *shell.Shell, id string) {
 				ex.providerReturnID = ""
 			}
 		}
-		pg.extraMu.Unlock()
-		flushWrites(writes)
 		if err == nil {
 			pg.refreshAfterProviderMutation(s)
 		}
@@ -235,7 +208,6 @@ func (pg *Page) verifyProvider(s *shell.Shell, id string) {
 }
 
 func (pg *Page) addProvider(s *shell.Shell, kind protocol.ProviderKind) {
-	pg.extraMu.Lock()
 	ex := pg.extra
 	baseID := string(kind)
 	id := baseID
@@ -254,10 +226,8 @@ func (pg *Page) addProvider(s *shell.Shell, kind protocol.ProviderKind) {
 	}
 	ex.providers = append(ex.providers, item)
 	ex.providerFocusID = id
-	writes := pg.ensureProviderDraftSignalsLocked(item)
+	pg.ensureProviderDraftSignals(item)
 	ex.providerNotice = ""
-	pg.extraMu.Unlock()
-	flushWrites(writes)
 	if ex.expandedProviderID != nil {
 		ex.expandedProviderID.Set(id)
 	}
@@ -272,7 +242,6 @@ func (pg *Page) mutateProviderModels(s *shell.Shell, providerID string, fn func(
 		return
 	}
 	changed := false
-	pg.extraMu.Lock()
 	ex := pg.extra
 	for i := range ex.providers {
 		if ex.providers[i].Id != providerID {
@@ -288,7 +257,6 @@ func (pg *Page) mutateProviderModels(s *shell.Shell, providerID string, fn func(
 		}
 		break
 	}
-	pg.extraMu.Unlock()
 	if changed {
 		pg.saveProviders(s, func() { pg.flashAutosave(s, "") })
 	}
@@ -323,7 +291,6 @@ func (pg *Page) removeProviderModel(s *shell.Shell, providerID, modelID string) 
 }
 
 func (pg *Page) removeProvider(s *shell.Shell, id string) {
-	pg.extraMu.Lock()
 	ex := pg.extra
 	ex.providers = slices.DeleteFunc(ex.providers, func(item protocol.Provider) bool { return item.Id == id })
 	delete(ex.providerRemovingKeys, id)
@@ -339,7 +306,6 @@ func (pg *Page) removeProvider(s *shell.Shell, id string) {
 		})
 	}
 	ex.providerNotice = ""
-	pg.extraMu.Unlock()
 	if ex.expandedProviderID != nil && ex.expandedProviderID.Peek() == id {
 		ex.expandedProviderID.Set("")
 	}
@@ -348,8 +314,6 @@ func (pg *Page) removeProvider(s *shell.Shell, id string) {
 
 func (pg *Page) renderProvidersPanel(s *shell.Shell, p design.Palette) {
 	zh := isZhLocale(s)
-
-	pg.extraMu.Lock()
 	ex := pg.extra
 	providers := append([]protocol.Provider(nil), ex.providers...)
 	var readiness map[protocol.Feature]protocol.Readiness
@@ -358,7 +322,6 @@ func (pg *Page) renderProvidersPanel(s *shell.Shell, p design.Palette) {
 	}
 	removing := make(map[string]bool, len(ex.providerRemovingKeys))
 	maps.Copy(removing, ex.providerRemovingKeys)
-	dirty := pg.isProvidersDirtyLocked(false)
 	props := ModelProvidersPanelProps{
 		Zh:                zh,
 		Providers:         providers,
@@ -374,7 +337,7 @@ func (pg *Page) renderProvidersPanel(s *shell.Shell, p design.Palette) {
 		VerifyingID:       ex.providerVerifyingID,
 		FocusID:           ex.providerFocusID,
 		FailedID:          ex.providerFailedID,
-		Dirty:             dirty,
+		Dirty:             pg.isProvidersDirty(false),
 		Busy:              ex.providerBusy,
 		Error:             ex.providerErr,
 		Notice:            ex.providerNotice,
@@ -385,9 +348,7 @@ func (pg *Page) renderProvidersPanel(s *shell.Shell, p design.Palette) {
 			pg.removeProvider(s, id)
 		},
 		OnRemoveKey: func(id string, rem bool) {
-			pg.extraMu.Lock()
 			ex.providerRemovingKeys[id] = rem
-			pg.extraMu.Unlock()
 			ex.providerDirtySig.Set(true)
 			s.Bump()
 		},
@@ -412,7 +373,6 @@ func (pg *Page) renderProvidersPanel(s *shell.Shell, p design.Palette) {
 		OnFix:  func(tab string, _ protocol.Missing) { pg.requestSelectTab(s, tab) },
 	}
 	ex.providerFocusID = ""
-	pg.extraMu.Unlock()
 
 	myui.Column().Style(style.Width(style.Percent(100)), style.Gap(14)).Children(func() {
 		pg.RenderNoProviderOnboardingBanner(s, p)
@@ -422,27 +382,20 @@ func (pg *Page) renderProvidersPanel(s *shell.Shell, p design.Palette) {
 
 // HasConfiguredAIProvider reports whether at least one verified chat AI provider is ready (#082).
 func (pg *Page) HasConfiguredAIProvider(_ *shell.Shell) bool {
-	if pg == nil {
+	if pg == nil || pg.ux == nil {
 		return false
 	}
-	pg.uxMu.Lock()
-	ready := pg.ux.providerLoaded && pg.ux.providerChatReady
-	pg.uxMu.Unlock()
-	return ready
+	return pg.ux.providerLoaded && pg.ux.providerChatReady
 }
 
 func (pg *Page) openProviderKey(s *shell.Shell, id, picker string) {
-	pg.extraMu.Lock()
 	ex := pg.extra
 	ex.providerChoosing = false
 	ex.providerFocusID = id
 	ex.providerReturnPicker = picker
 	ex.providerReturnID = id
-	pg.extraMu.Unlock()
 	ex.expandedProviderID.Set(id)
-	pg.mu.Lock()
 	pg.Tab = "providers"
-	pg.mu.Unlock()
 	s.Navigate("/settings/providers")
 	s.Bump()
 }
@@ -452,16 +405,24 @@ func (pg *Page) RenderNoProviderOnboardingBanner(s *shell.Shell, p design.Palett
 	if pg == nil || s == nil {
 		return
 	}
-	myui.Watch(s.OpsSeq.Get, func(_, _ int64) {
-		pg.ensureProviderStatusLoaded(s)
-	})
+	if s.Store != nil && s.Store.Stamps != nil {
+		providersStamp := s.Store.Stamps.Select(func(d *protocol.DomainStamps) int64 { return d.Providers })
+		myui.Watch(providersStamp.Get, func(cur, prev int64) {
+			if cur > 0 && cur != prev {
+				pg.ux.providerLoaded = false
+			}
+			pg.ensureProviderStatusLoaded(s)
+		})
+	} else {
+		myui.Watch(s.OpsSeq.Get, func(_, _ int64) {
+			pg.ensureProviderStatusLoaded(s)
+		})
+	}
 	if pg.HasConfiguredAIProvider(s) {
 		return
 	}
-	pg.extraMu.Lock()
 	choices := slices.Clone(pg.extra.providers)
 	choosing := pg.extra.providerChoosing
-	pg.extraMu.Unlock()
 	zh := isZhLocale(s)
 	myui.Column().Label("no-provider-onboarding-banner").
 		Style(style.Width(style.Percent(100)), style.Padding(14, 16, 14, 16), style.Gap(10),
@@ -484,9 +445,7 @@ func (pg *Page) RenderNoProviderOnboardingBanner(s *shell.Shell, p design.Palett
 						pg.openProviderKey(s, choices[0].Id, "")
 						return
 					}
-					pg.extraMu.Lock()
 					pg.extra.providerChoosing = !choosing
-					pg.extraMu.Unlock()
 					s.Bump()
 				})
 				design.ActionButtonWithIcon("terminal", locales.SetupChooseRuntime(), design.ButtonSecondary, p).Label("onboarding-go-runtimes").OnClick(func() { s.Navigate("/runtimes") })
