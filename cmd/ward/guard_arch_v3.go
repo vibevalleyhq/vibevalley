@@ -14,9 +14,11 @@ var forbiddenPageCalls = map[string]bool{
 	"TrackRev":        true,
 	"IsAppRunning":    true,
 	"HasLiveWindow":   true,
-	"callRPC":         true,
-	"callAsync":       true,
+	"callRPC":          true,
+	"callAsync":        true,
 	"callConnectorRPC": true,
+	"ensureTasks":      true,
+	"ensureTasksLocked": true,
 }
 
 var forbiddenDualTrackIdents = map[string]bool{
@@ -38,6 +40,7 @@ var forbiddenDualTrackIdents = map[string]bool{
 	"ProtocolLegacy":         true,
 	"PillTabs":               true,
 	"CardBox":                true,
+	"SegmentedControl":       true,
 	"SegmentedControlBlock":  true,
 	"ToggleSwitch":           true,
 	"SwitchControl":          true,
