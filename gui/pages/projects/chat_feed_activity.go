@@ -132,7 +132,7 @@ func ActivityWidgets(
 	})
 }
 
-func renderToolHeaderChips(p design.Palette, pv ToolPreviewData, zh bool) {
+func renderToolHeaderChips(p design.Palette, pv chat.ToolPreviewData, zh bool) {
 	chat.RenderToolHeaderChips(p, pv, zh)
 }
 

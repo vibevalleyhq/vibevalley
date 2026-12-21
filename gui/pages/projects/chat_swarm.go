@@ -282,7 +282,7 @@ func (pg *Page) removePendingAttachment(s *state.App, idx int) {
 	pg.bump(s)
 }
 
-func (pg *Page) executeSlashItem(s *state.App, repo *RepoEntry, sessionID string, item SlashItem) {
+func (pg *Page) executeSlashItem(s *state.App, repo *RepoEntry, sessionID string, item chat.SlashItem) {
 	switch item.Action {
 	case chat.SlashActionCrew:
 		pg.executeSlashCrew(s, sessionID)

@@ -420,7 +420,7 @@ func renderChatFeedRow(p design.Palette, s *state.App, pg *Page, item chatFeedRo
 						chips := SuggestNextStepActions(payload.entries, *entry.Step, opts.Repo, zh)
 						chat.FollowUpList(p, chat.FollowUpListProps{
 							Items: chips,
-							OnSelect: func(c NextStepSuggestion) {
+							OnSelect: func(c chat.NextStepSuggestion) {
 								switch c.Action {
 								case "diff":
 									if opts.Repo != nil {

@@ -186,7 +186,7 @@ func ChatFeed(p design.Palette, s *state.App, pg *Page) {
 					opts := pg.snapshotChatFeedOptions(s)
 					entries := pg.cachedChatFeedEntries(opts)
 					turns := ExtractChatTurns(entries)
-					chat.TurnNavigator(p, turns, len(entries), opts.HasTaskHud, func(t ChatTurnAnchor, _ float32) {
+					chat.TurnNavigator(p, turns, len(entries), opts.HasTaskHud, func(t chat.TurnAnchor, _ float32) {
 						scrollChatFeedToTurn(pg, opts.SessionID, t.Seq, t.EntryIndex)
 					})
 				})

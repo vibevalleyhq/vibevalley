@@ -314,7 +314,7 @@ func (pg *Page) fetchEarlierSessionEventsLocked(s *state.App, sessionID string) 
 }
 
 // FormatToolNaturalSummary formats a single-line verb (`读`/`写`/`改`/`删`) + target path/summary for collapsed tool rows.
-func FormatToolNaturalSummary(ev protocol.SessionEvent, pv ToolPreviewData, zh bool) (string, string) {
+func FormatToolNaturalSummary(ev protocol.SessionEvent, pv chat.ToolPreviewData, zh bool) (string, string) {
 	actText := ""
 	if ev.ActionText != nil {
 		actText = *ev.ActionText
@@ -322,11 +322,8 @@ func FormatToolNaturalSummary(ev protocol.SessionEvent, pv ToolPreviewData, zh b
 	return chat.FormatToolNaturalSummary(actText, pv, zh)
 }
 
-// NextStepSuggestion is a lightweight follow-up intent pill shown after a settled assistant turn.
-type NextStepSuggestion = chat.NextStepSuggestion
-
 // SuggestNextStepActions derives 1-2 contextual next-step pills from the trailing assistant turn.
-func SuggestNextStepActions(entries []ChatFeedEntry, lastAssistant protocol.SessionEvent, repo *RepoEntry, zh bool) []NextStepSuggestion {
+func SuggestNextStepActions(entries []ChatFeedEntry, lastAssistant protocol.SessionEvent, repo *RepoEntry, zh bool) []chat.NextStepSuggestion {
 	edited, failed, startIdx := false, false, 0
 	for i, e := range slices.Backward(entries) {
 		if e.Step != nil && e.Step.Type == protocol.SessionEventTypeUserMessage {
@@ -342,13 +339,13 @@ func SuggestNextStepActions(entries []ChatFeedEntry, lastAssistant protocol.Sess
 		}
 	}
 	if edited {
-		return []NextStepSuggestion{
+		return []chat.NextStepSuggestion{
 			{ID: "run-tests", Icon: "check", Label: design.PickLocale(zh, "运行测试并验证", "Run tests & verify"), Action: "send", Prompt: design.PickLocale(zh, "请运行相关测试并验证本次改动", "Run the relevant tests and verify these changes")},
 			{ID: "view-diff", Icon: "diff", Label: design.PickLocale(zh, "查看 Git Diff", "Inspect Git Diff"), Action: "diff"},
 		}
 	}
 	if failed {
-		return []NextStepSuggestion{
+		return []chat.NextStepSuggestion{
 			{ID: "fix-failure", Icon: "bug", Label: design.PickLocale(zh, "继续排查并修复", "Investigate & fix"), Action: "send", Prompt: design.PickLocale(zh, "请继续分析上述失败原因并完成修复", "Investigate the failure above and apply a fix")},
 			{ID: "view-diff", Icon: "diff", Label: design.PickLocale(zh, "查看变更", "View Changes"), Action: "diff"},
 		}
@@ -356,37 +353,34 @@ func SuggestNextStepActions(entries []ChatFeedEntry, lastAssistant protocol.Sess
 	txt := lastAssistant.Text
 	low := strings.ToLower(txt)
 	if (strings.Contains(txt, "方案") || strings.Contains(txt, "步骤") || strings.Contains(low, "plan") || strings.Contains(low, "steps")) && strings.Contains(txt, "1.") && strings.Contains(txt, "2.") {
-		return []NextStepSuggestion{
+		return []chat.NextStepSuggestion{
 			{ID: "implement-plan", Icon: "play", Label: design.PickLocale(zh, "按方案开始实现", "Implement this plan"), Action: "send", Prompt: design.PickLocale(zh, "请按上述方案开始实现并运行测试验证", "Implement the plan above and verify with tests")},
 			{ID: "check-risks", Icon: "warn", Label: design.PickLocale(zh, "检查边界风险", "Check edge cases"), Action: "draft", Prompt: design.PickLocale(zh, "请补充检查这个方案的边界条件和潜在风险", "Review edge cases and potential risks in this plan")},
 		}
 	}
 	if repo != nil && len(repo.Changes) > 0 {
-		return []NextStepSuggestion{{ID: "view-diff", Icon: "diff", Label: design.PickLocale(zh, "查看当前 Git Diff", "View Git Diff"), Action: "diff"}}
+		return []chat.NextStepSuggestion{{ID: "view-diff", Icon: "diff", Label: design.PickLocale(zh, "查看当前 Git Diff", "View Git Diff"), Action: "diff"}}
 	}
 	return nil
 }
-
-// ContextStarterCard is one context-aware empty-conversation starter card.
-type ContextStarterCard = chat.StarterCard
 
 func hasNoRepository(repo *RepoEntry) bool {
 	return repo == nil || (repo.IsLogical && repo.Path == "" && len(repo.Repositories) == 0)
 }
 
 // BuildContextStarterPrompts generates 3 workspace-aware starter intent cards.
-func BuildContextStarterPrompts(repo *RepoEntry, issues []protocol.Issue, zh bool) []ContextStarterCard {
+func BuildContextStarterPrompts(repo *RepoEntry, issues []protocol.Issue, zh bool) []chat.StarterCard {
 	if hasNoRepository(repo) {
-		return []ContextStarterCard{
+		return []chat.StarterCard{
 			{Icon: "issues", Title: locales.ProjectsOrganizeRequirements(), Prompt: locales.ProjectsOrganizeRequirementsPrompt()},
 			{Icon: "check", Title: locales.ProjectsPlanWork(), Prompt: locales.ProjectsPlanWorkPrompt()},
 			{Icon: "chat", Title: locales.ProjectsListQuestions(), Prompt: locales.ProjectsListQuestionsPrompt()},
 		}
 	}
-	var cards []ContextStarterCard
+	var cards []chat.StarterCard
 	if repo != nil && len(repo.Changes) > 0 {
 		top := filepath.Base(repo.Changes[0].Path)
-		cards = append(cards, ContextStarterCard{
+		cards = append(cards, chat.StarterCard{
 			Icon:   "diff",
 			Title:  design.PickLocale(zh, fmt.Sprintf("审查 %d 个改动（%s）", len(repo.Changes), top), fmt.Sprintf("Review %d changes (%s)", len(repo.Changes), top)),
 			Prompt: design.PickLocale(zh, fmt.Sprintf("请审查当前工作区 %d 个未提交改动（重点看 @%s），指出潜在风险并运行相关测试。", len(repo.Changes), repo.Changes[0].Path), fmt.Sprintf("Review the %d uncommitted changes (starting with @%s) and flag any risks.", len(repo.Changes), repo.Changes[0].Path)),
@@ -399,7 +393,7 @@ func BuildContextStarterPrompts(repo *RepoEntry, issues []protocol.Issue, zh boo
 		if iss.Status == protocol.IssueStatusDone || iss.Status == protocol.IssueStatusCanceled {
 			continue
 		}
-		cards = append(cards, ContextStarterCard{
+		cards = append(cards, chat.StarterCard{
 			Icon:   "issues",
 			Title:  design.PickLocale(zh, fmt.Sprintf("推进 #%d %s", iss.Number, iss.Title), fmt.Sprintf("Work on #%d %s", iss.Number, iss.Title)),
 			Prompt: design.PickLocale(zh, fmt.Sprintf("请结合当前仓库代码分析工单 #%d（%s），给出实现方案并开工。", iss.Number, iss.Title), fmt.Sprintf("Analyze issue #%d (%s) against the codebase and propose a plan.", iss.Number, iss.Title)),
@@ -408,13 +402,13 @@ func BuildContextStarterPrompts(repo *RepoEntry, issues []protocol.Issue, zh boo
 	}
 	if repo != nil && len(repo.CommitsList) > 0 && strings.TrimSpace(repo.CommitsList[0].Subject) != "" {
 		subj := strings.TrimSpace(repo.CommitsList[0].Subject)
-		cards = append(cards, ContextStarterCard{
+		cards = append(cards, chat.StarterCard{
 			Icon:   "branch",
 			Title:  design.PickLocale(zh, "跟进提交："+subj, "Follow up: "+subj),
 			Prompt: design.PickLocale(zh, fmt.Sprintf("基于最近提交「%s」，检查是否还有遗漏的测试、文档或边界问题。", subj), fmt.Sprintf("Check the latest commit (%q) for missing tests or edge cases.", subj)),
 		})
 	}
-	for _, fb := range []ContextStarterCard{
+	for _, fb := range []chat.StarterCard{
 		{Icon: "repos", Title: locales.ChatSummarizeThisRepositoryS(), Prompt: locales.ChatSummarizeThisRepositoryS()},
 		{Icon: "diff", Title: locales.ChatReviewUncommittedGitChanges(), Prompt: locales.ChatReviewUncommittedGitChanges()},
 		{Icon: "check", Title: locales.ChatRunTheTestSuite(), Prompt: locales.ChatRunTheTestSuite()},

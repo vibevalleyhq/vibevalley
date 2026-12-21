@@ -98,101 +98,14 @@ func FilesPane(p design.Palette, props FilesPaneProps) {
 					style.Background(p.Page),
 				).
 				Children(func() {
-					myui.Row().
-						Style(
-							style.Height(32),
-							style.Width(style.Percent(100)),
-							style.NoShrink(true),
-							style.PaddingX(8),
-							style.Gap(4),
-							style.Align(style.Center),
-							style.Background(p.Side),
-							style.BorderWidth(0, 0, 1, 0),
-							style.BorderColor(p.Line),
-						).
-						Children(func() {
-							myui.ButtonBase().
-								Label("right-files-back-tree").
-								Style(
-									style.Direction(style.Horizontal),
-									style.Height(22),
-									style.PaddingX(6),
-									style.Gap(4),
-									style.Align(style.Center),
-									style.Radius(5),
-									style.Cursor(style.CursorPointer),
-									style.NoShrink(true),
-									style.Hover(style.Background(p.Hover)),
-								).
-								OnClick(func() {
-									if props.TreeVisible != nil {
-										props.TreeVisible.Set(!props.TreeVisible.Peek())
-									} else if props.OnBackToTree != nil {
-										props.OnBackToTree()
-									}
-								}).
-								Children(func() {
-									design.Icon("sidebar", 12, p.Muted)
-									design.Text(locales.ProjectsTree(), design.RoleMuted, p, style.SingleLine(true))
-								})
-
-							myui.Box().Style(style.Width(1), style.Height(12), style.Background(p.Line), style.NoShrink(true))
-
-							for _, f := range props.OpenFiles {
-								of := f
-								isAct := of.Path == currentOpen.Path
-								bg := style.Transparent
-								fg := p.Muted
-								if isAct {
-									bg = p.Page
-									fg = p.Ink
-								}
-								myui.Row().
-									Style(
-										style.Height(22),
-										style.Padding(0, 4, 0, 7),
-										style.Gap(4),
-										style.Align(style.Center),
-										style.Radius(5),
-										style.Background(bg),
-										style.NoShrink(true),
-									).
-									Children(func() {
-										myui.ButtonBase().
-											Label("open-file-tab-"+of.Slug).
-											Drag(design.PathDrag{Path: of.Path}).
-											Style(style.Direction(style.Horizontal), style.Align(style.Center), style.Gap(5), style.Cursor(style.CursorPointer)).
-											OnClick(func() {
-												if props.OnSelectOpenFile != nil {
-													props.OnSelectOpenFile(of.Path)
-												}
-											}).
-											Children(func() {
-												design.FileIcon(of.Path, false, false, 12, p)
-												design.Text(of.Title, design.RoleMuted, p, style.TextColor(fg), style.SingleLine(true))
-											})
-										myui.ButtonBase().
-											Label("close-open-file-"+of.Slug).
-											Style(
-												style.Width(14),
-												style.Height(14),
-												style.Align(style.Center),
-												style.Justify(style.Center),
-												style.Radius(3),
-												style.Cursor(style.CursorPointer),
-												style.Hover(style.Background(p.Hover)),
-											).
-											OnClick(func() {
-												if props.OnCloseOpenFile != nil {
-													props.OnCloseOpenFile(of.Path)
-												}
-											}).
-											Children(func() {
-												design.Icon("close", 9, p.Faint)
-											})
-									})
-							}
-						})
+					OpenFileTabStrip(p, OpenFileTabStripProps{
+						OpenFiles:    props.OpenFiles,
+						ActivePath:   currentOpen.Path,
+						TreeVisible:  props.TreeVisible,
+						OnBackToTree: props.OnBackToTree,
+						OnSelectTab:  props.OnSelectOpenFile,
+						OnCloseTab:   props.OnCloseOpenFile,
+					})
 
 					if props.RenderOpenFile != nil {
 						props.RenderOpenFile(*currentOpen)

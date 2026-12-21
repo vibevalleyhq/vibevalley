@@ -10,13 +10,10 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
-// HudEditedFileItem summarizes deduplicated file edits across the session.
-type HudEditedFileItem = chat.HudEditedFileItem
-
 // ExtractHudEditedFiles deduplicates and accumulates edited file stats across session tool calls.
-func ExtractHudEditedFiles(steps []protocol.SessionEvent) []HudEditedFileItem {
+func ExtractHudEditedFiles(steps []protocol.SessionEvent) []chat.HudEditedFileItem {
 	order := make([]string, 0)
-	byPath := make(map[string]HudEditedFileItem)
+	byPath := make(map[string]chat.HudEditedFileItem)
 	for _, ev := range steps {
 		if ev.Type != protocol.SessionEventTypeToolCall {
 			continue
@@ -28,25 +25,22 @@ func ExtractHudEditedFiles(steps []protocol.SessionEvent) []HudEditedFileItem {
 		prev, ok := byPath[pv.FilePath]
 		if !ok {
 			order = append(order, pv.FilePath)
-			byPath[pv.FilePath] = HudEditedFileItem{Path: pv.FilePath, Added: pv.Added, Removed: pv.Removed}
+			byPath[pv.FilePath] = chat.HudEditedFileItem{Path: pv.FilePath, Added: pv.Added, Removed: pv.Removed}
 		} else {
 			prev.Added += pv.Added
 			prev.Removed += pv.Removed
 			byPath[pv.FilePath] = prev
 		}
 	}
-	out := make([]HudEditedFileItem, 0, len(order))
+	out := make([]chat.HudEditedFileItem, 0, len(order))
 	for _, p := range order {
 		out = append(out, byPath[p])
 	}
 	return out
 }
 
-// HudIssueItem represents a bound or mentioned issue in FloatingTaskHud.
-type HudIssueItem = chat.HudIssueItem
-
 // ResolveHudIssues orders bound session issues before mentioned issue numbers.
-func ResolveHudIssues(issues []protocol.Issue, sessionID string, mentionedNumbers []int64, limit int) []HudIssueItem {
+func ResolveHudIssues(issues []protocol.Issue, sessionID string, mentionedNumbers []int64, limit int) []chat.HudIssueItem {
 	if limit <= 0 {
 		limit = 4
 	}
@@ -59,7 +53,7 @@ func ResolveHudIssues(issues []protocol.Issue, sessionID string, mentionedNumber
 		}
 	}
 	seen := make(map[string]bool)
-	out := make([]HudIssueItem, 0, limit)
+	out := make([]chat.HudIssueItem, 0, limit)
 	push := func(iss protocol.Issue, isBound bool) {
 		if seen[iss.Id] || len(out) >= limit {
 			return
@@ -71,7 +65,7 @@ func ResolveHudIssues(issues []protocol.Issue, sessionID string, mentionedNumber
 				openFindings++
 			}
 		}
-		out = append(out, HudIssueItem{
+		out = append(out, chat.HudIssueItem{
 			ID:            iss.Id,
 			Number:        iss.Number,
 			Title:         iss.Title,
@@ -93,19 +87,16 @@ func ResolveHudIssues(issues []protocol.Issue, sessionID string, mentionedNumber
 	return out
 }
 
-// TaskHudSummary holds glanceable aggregate counters for FloatingTaskHud.
-type TaskHudSummary = chat.TaskHudSummary
-
 // SummarizeTaskHud computes aggregate counters for FloatingTaskHud.
 func SummarizeTaskHud(
-	todos *ChatTodoChecklist,
-	subagents []HudSubagentItem,
+	todos *chat.TodoChecklist,
+	subagents []chat.HudSubagentItem,
 	swarm *SessionSwarmState,
-	issues []HudIssueItem,
-	editedFiles []HudEditedFileItem,
+	issues []chat.HudIssueItem,
+	editedFiles []chat.HudEditedFileItem,
 	pendingCount int,
 	working bool,
-) TaskHudSummary {
+) chat.TaskHudSummary {
 	var todoDone, todoTotal, todoPct int
 	var todoActive, todoFailed bool
 	if todos != nil {
@@ -134,7 +125,7 @@ func SummarizeTaskHud(
 	}
 	hasContent := todoTotal > 0 || len(subagents) > 0 || totalSwarm > 0 || len(issues) > 0 || len(editedFiles) > 0 || pendingCount > 0
 	hasActive := todoActive || runningSub > 0 || workingSwarm > 0 || pendingCount > 0
-	return TaskHudSummary{
+	return chat.TaskHudSummary{
 		HasContent:          hasContent,
 		HasActiveWork:       hasActive,
 		PendingCount:        pendingCount,
@@ -150,15 +141,12 @@ func SummarizeTaskHud(
 	}
 }
 
-// ChatTelemetrySummary aggregates context usage, token breakdown, and cost.
-type ChatTelemetrySummary = chat.TelemetrySummary
-
 // ComputeChatTelemetry aggregates llm/usage token telemetry from session events.
-func ComputeChatTelemetry(steps []protocol.SessionEvent, defaultWindow int64) ChatTelemetrySummary {
+func ComputeChatTelemetry(steps []protocol.SessionEvent, defaultWindow int64) chat.TelemetrySummary {
 	if defaultWindow <= 0 {
 		defaultWindow = 200_000
 	}
-	out := ChatTelemetrySummary{ContextWindow: defaultWindow}
+	out := chat.TelemetrySummary{ContextWindow: defaultWindow}
 	for _, ev := range steps {
 		if ev.Type != protocol.SessionEventTypeLlmUsage || ev.Tokens == nil {
 			continue
@@ -193,9 +181,6 @@ func ComputeChatTelemetry(steps []protocol.SessionEvent, defaultWindow int64) Ch
 	return out
 }
 
-// ToolPreviewKind classifies tool call cards.
-type ToolPreviewKind = chat.ToolPreviewKind
-
 const (
 	ToolPreviewBash     = chat.ToolPreviewBash
 	ToolPreviewRead     = chat.ToolPreviewRead
@@ -207,9 +192,6 @@ const (
 	ToolPreviewTodo     = chat.ToolPreviewTodo
 	ToolPreviewOther    = chat.ToolPreviewOther
 )
-
-// ToolPreviewData is the structured card model for a tool call.
-type ToolPreviewData = chat.ToolPreviewData
 
 // BuildToolCallChildren groups nested child tool calls (`ev.Under != nil`) by their parent Seq.
 func BuildToolCallChildren(events []protocol.SessionEvent) map[int64][]protocol.SessionEvent {
@@ -254,13 +236,13 @@ func sessionEventToToolStepInput(ev protocol.SessionEvent) chat.ToolStepInput {
 	return in
 }
 
-// BuildToolPreview classifies a `tool/call` SessionEvent into a parameter-aware ToolPreviewData.
-func BuildToolPreview(ev protocol.SessionEvent) ToolPreviewData {
+// BuildToolPreview classifies a `tool/call` SessionEvent into a parameter-aware chat.ToolPreviewData.
+func BuildToolPreview(ev protocol.SessionEvent) chat.ToolPreviewData {
 	return chat.BuildToolPreview(sessionEventToToolStepInput(ev))
 }
 
 // ToolOperationVerb returns the short Chinese/English verb for a tool call (`读`/`改`/`写`/`删`/`搜`/`网`/`计划`).
-func ToolOperationVerb(ev protocol.SessionEvent, pv ToolPreviewData, zh bool) string {
+func ToolOperationVerb(ev protocol.SessionEvent, pv chat.ToolPreviewData, zh bool) string {
 	actText := ""
 	if ev.ActionText != nil {
 		actText = *ev.ActionText
@@ -282,12 +264,9 @@ type ChatFeedEntry struct {
 	Step *protocol.SessionEvent
 }
 
-// ChatTurnAnchor represents one user prompt turn for the right-edge TurnNavigator.
-type ChatTurnAnchor = chat.TurnAnchor
-
 // ExtractChatTurns collects user-message anchors across feed entries for TurnNavigator.
-func ExtractChatTurns(entries []ChatFeedEntry) []ChatTurnAnchor {
-	var out []ChatTurnAnchor
+func ExtractChatTurns(entries []ChatFeedEntry) []chat.TurnAnchor {
+	var out []chat.TurnAnchor
 	for idx, entry := range entries {
 		if entry.Step == nil || entry.Step.Type != protocol.SessionEventTypeUserMessage {
 			continue
@@ -296,7 +275,7 @@ func ExtractChatTurns(entries []ChatFeedEntry) []ChatTurnAnchor {
 		if preview == "" {
 			preview = "Attachment"
 		}
-		out = append(out, ChatTurnAnchor{
+		out = append(out, chat.TurnAnchor{
 			Index:      len(out) + 1,
 			Seq:        entry.Step.Seq,
 			Preview:    design.TruncateRunes(preview, 44),

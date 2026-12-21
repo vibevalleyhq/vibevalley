@@ -16,14 +16,12 @@ import (
 	"vibevalley.dev/vibevalley/locales"
 )
 
-type pastedSnippetItem = chat.PastedSnippet
-
 type clearedDraftSnapshot struct {
 	SessionKey             SessionUIKey
 	Draft                  string
 	AttachIDs, AttachNames []string
 	Queued                 []chat.QueuedPrompt
-	Snippets               []pastedSnippetItem
+	Snippets               []chat.PastedSnippet
 }
 
 type archivedSessionSnapshot struct {
@@ -55,7 +53,7 @@ type projectsUXState struct {
 	LastClearedDraft    *clearedDraftSnapshot
 	LastArchivedSession *archivedSessionSnapshot
 	DiscardUndoStack    []discardFileSnapshot
-	PastedSnippets      map[SessionUIKey][]pastedSnippetItem
+	PastedSnippets      map[SessionUIKey][]chat.PastedSnippet
 	NextSnippetSeq      int
 }
 
@@ -84,7 +82,7 @@ func renderComposerShortcutHint(p design.Palette, s *state.App, pg *Page, opts C
 	})
 }
 
-func rankMentionFilesGitFirst(treeFiles []MentionFileItem, openTabs []MentionTabHint, changes []GitChange, agents []protocol.Agent) ([]MentionFileItem, map[string]string) {
+func rankMentionFilesGitFirst(treeFiles []chat.MentionFileItem, openTabs []chat.MentionTabHint, changes []GitChange, agents []protocol.Agent) ([]chat.MentionFileItem, map[string]string) {
 	gitChanges := make([]chat.GitChangeItem, 0, len(changes))
 	for _, ch := range changes {
 		gitChanges = append(gitChanges, chat.GitChangeItem{
@@ -116,9 +114,9 @@ func (pg *Page) activeSnippetKeyLocked() SessionUIKey {
 	return DefaultSessionKey()
 }
 
-func (pg *Page) appendSnippetLocked(item pastedSnippetItem) {
+func (pg *Page) appendSnippetLocked(item chat.PastedSnippet) {
 	if pg.ux.PastedSnippets == nil {
-		pg.ux.PastedSnippets = make(map[SessionUIKey][]pastedSnippetItem)
+		pg.ux.PastedSnippets = make(map[SessionUIKey][]chat.PastedSnippet)
 	}
 	pg.ux.NextSnippetSeq++
 	item.ID = fmt.Sprintf("snip-%d", pg.ux.NextSnippetSeq)
@@ -129,7 +127,7 @@ func (pg *Page) appendSnippetLocked(item pastedSnippetItem) {
 func (pg *Page) handleSmartPaste(s *state.App, pastedText string) bool {
 	zh := s != nil && s.Locale == protocol.LocaleZh
 	if kind, title, url, ok := chat.ParseGitHubPRIssueURL(pastedText); ok {
-		pg.appendSnippetLocked(pastedSnippetItem{Kind: kind, Title: title, Preview: url, Content: url, URL: url, Lines: 1})
+		pg.appendSnippetLocked(chat.PastedSnippet{Kind: kind, Title: title, Preview: url, Content: url, URL: url, Lines: 1})
 		pg.bump(s)
 		return true
 	}
@@ -145,15 +143,15 @@ func (pg *Page) handleSmartPaste(s *state.App, pastedText string) bool {
 				title = fmt.Sprintf("代码片段 · %d 行", lineCount)
 			}
 		}
-		pg.appendSnippetLocked(pastedSnippetItem{Kind: kind, Title: title, Preview: preview, Content: pastedText, Lines: lineCount})
+		pg.appendSnippetLocked(chat.PastedSnippet{Kind: kind, Title: title, Preview: preview, Content: pastedText, Lines: lineCount})
 		pg.bump(s)
 		return true
 	}
 	return false
 }
 
-func (pg *Page) activePastedSnippets() []pastedSnippetItem {
-	return append([]pastedSnippetItem(nil), pg.ux.PastedSnippets[pg.activeSnippetKeyLocked()]...)
+func (pg *Page) activePastedSnippets() []chat.PastedSnippet {
+	return append([]chat.PastedSnippet(nil), pg.ux.PastedSnippets[pg.activeSnippetKeyLocked()]...)
 }
 
 func (pg *Page) recordLocalPromptHistoryLocked(repo *RepoEntry, sid, text string) {
@@ -323,7 +321,7 @@ func (pg *Page) submitComposerWithUX(s *state.App, repo *RepoEntry, sessionID st
 		return
 	}
 	key := pg.activeSnippetKeyLocked()
-	snips := append([]pastedSnippetItem(nil), pg.ux.PastedSnippets[key]...)
+	snips := append([]chat.PastedSnippet(nil), pg.ux.PastedSnippets[key]...)
 	if len(snips) > 0 {
 		delete(pg.ux.PastedSnippets, key)
 	}
@@ -366,7 +364,7 @@ func (pg *Page) submitComposerWithUX(s *state.App, repo *RepoEntry, sessionID st
 	pg.submitChatComposer(s, repo, sessionID)
 }
 
-func (pg *Page) executeSlashItemWithUX(s *state.App, repo *RepoEntry, sessionID string, item SlashItem) {
+func (pg *Page) executeSlashItemWithUX(s *state.App, repo *RepoEntry, sessionID string, item chat.SlashItem) {
 	if item.Action == SlashActionClear {
 		pg.clearDraftWithUndo(s, repo)
 		return
@@ -387,7 +385,7 @@ func (pg *Page) clearDraftWithUndo(s *state.App, _ *RepoEntry) {
 		AttachIDs:   append([]string(nil), pg.PendingAttachments...),
 		AttachNames: append([]string(nil), pg.PendingAttachNames...),
 		Queued:      pg.queuedPromptsForKeyLocked(activeKey),
-		Snippets:    append([]pastedSnippetItem(nil), pg.ux.PastedSnippets[activeKey]...),
+		Snippets:    append([]chat.PastedSnippet(nil), pg.ux.PastedSnippets[activeKey]...),
 	}
 	hasContent := strings.TrimSpace(snap.Draft) != "" || len(snap.AttachIDs) > 0 || len(snap.Queued) > 0 || len(snap.Snippets) > 0
 	if hasContent {
@@ -437,9 +435,9 @@ func (pg *Page) restoreClearedDraft(s *state.App, snap clearedDraftSnapshot) {
 	}
 	if len(snap.Snippets) > 0 {
 		if pg.ux.PastedSnippets == nil {
-			pg.ux.PastedSnippets = make(map[SessionUIKey][]pastedSnippetItem)
+			pg.ux.PastedSnippets = make(map[SessionUIKey][]chat.PastedSnippet)
 		}
-		pg.ux.PastedSnippets[snap.SessionKey] = append([]pastedSnippetItem(nil), snap.Snippets...)
+		pg.ux.PastedSnippets[snap.SessionKey] = append([]chat.PastedSnippet(nil), snap.Snippets...)
 	}
 	if ui := pg.SessionUI[snap.SessionKey]; ui != nil {
 		ui.Draft = snap.Draft

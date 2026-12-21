@@ -3,6 +3,7 @@ package projects
 import (
 	"maps"
 
+	"vibevalley.dev/vibevalley/gui/components/chat"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
@@ -101,7 +102,7 @@ func (pg *Page) snapshotSessionPane(s *state.App) projectSessionPaneSnapshot {
 	}
 	queuedPrompts := pg.queuedPromptsForKeyLocked(queueKey)
 	copiedKeys := cloneBoolMap(pg.CopiedKeys)
-	openFileHints := make([]MentionTabHint, 0, len(pg.OpenFiles))
+	openFileHints := make([]chat.MentionTabHint, 0, len(pg.OpenFiles))
 	if useAltUI {
 		if ui != nil {
 			uiRuntime = ui.ActiveRuntime
@@ -118,9 +119,9 @@ func (pg *Page) snapshotSessionPane(s *state.App) projectSessionPaneSnapshot {
 			editingSeq = ui.EditingSeq
 			editingPreview = ui.EditingPreview
 			copiedKeys = cloneBoolMap(ui.CopiedKeys)
-			openFileHints = make([]MentionTabHint, 0, len(ui.OpenFiles))
+			openFileHints = make([]chat.MentionTabHint, 0, len(ui.OpenFiles))
 			for _, f := range ui.OpenFiles {
-				openFileHints = append(openFileHints, MentionTabHint{
+				openFileHints = append(openFileHints, chat.MentionTabHint{
 					Title:  f.Path,
 					Active: f.Path == ui.ActiveOpenFile,
 					Kind:   "file",
@@ -145,7 +146,7 @@ func (pg *Page) snapshotSessionPane(s *state.App) projectSessionPaneSnapshot {
 		}
 	} else {
 		for _, f := range pg.OpenFiles {
-			openFileHints = append(openFileHints, MentionTabHint{
+			openFileHints = append(openFileHints, chat.MentionTabHint{
 				Title:  f.Path,
 				Active: f.Path == pg.ActiveOpenFile,
 				Kind:   "file",

@@ -30,7 +30,7 @@ type composerHashRefCacheKey struct {
 type composerMemoCache struct {
 	hasMentions   bool
 	mentionKey    composerMentionCacheKey
-	mentions      []MentionFileItem
+	mentions      []chat.MentionFileItem
 	gitStatusMap  map[string]string
 	hasHashRefs   bool
 	hashKey       composerHashRefCacheKey
@@ -75,7 +75,7 @@ func makeComposerHashRefKey(issues []protocol.Issue, notes []protocol.Note) comp
 	return k
 }
 
-func (pg *Page) cachedComposerMentions(opts ChatComposerOptions) ([]MentionFileItem, map[string]string, int, int) {
+func (pg *Page) cachedComposerMentions(opts ChatComposerOptions) ([]chat.MentionFileItem, map[string]string, int, int) {
 	key := makeComposerMentionKey(opts)
 	if pg != nil {
 		if pg.composerCache.hasMentions && pg.composerCache.mentionKey == key {
@@ -86,7 +86,7 @@ func (pg *Page) cachedComposerMentions(opts ChatComposerOptions) ([]MentionFileI
 		}
 	}
 
-	var treeFiles []MentionFileItem
+	var treeFiles []chat.MentionFileItem
 	var changes []GitChange
 	branchAdded, branchRemoved := 0, 0
 	if opts.Repo != nil {

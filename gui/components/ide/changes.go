@@ -209,24 +209,18 @@ func ChangesPane(p design.Palette, props ChangesPaneProps) {
 				if props.IsGroupExpanded != nil {
 					expanded = props.IsGroupExpanded(groupKey, hasTracked)
 				}
-				chev := "next"
-				if expanded {
-					chev = "moveDown"
-				}
 				myui.Column().Style(style.Gap(1), style.Width(style.Percent(100))).Children(func() {
-					myui.ButtonBase().
-						Label("changes-group-"+groupKey).
-						Style(style.Direction(style.Horizontal), style.Width(style.Percent(100)), style.Height(24), style.Align(style.Center), style.Gap(5), style.Padding(0, 6, 0, 4), style.Radius(5), style.Cursor(style.CursorPointer), style.Hover(style.Background(p.Hover))).
-						OnClick(func() {
+					ChangeSectionHeader(p, ChangeSectionHeaderProps{
+						GroupKey: groupKey,
+						Title:    sectionTitle,
+						Count:    len(list),
+						Expanded: expanded,
+						OnToggle: func(nextExpanded bool) {
 							if props.OnToggleGroup != nil {
-								props.OnToggleGroup(groupKey, !expanded)
+								props.OnToggleGroup(groupKey, nextExpanded)
 							}
-						}).
-						Children(func() {
-							design.Icon(chev, 10, p.Faint)
-							design.Text(sectionTitle, design.RoleCaption, p, style.FontWeight(design.FontWeightMedium), style.TextColor(p.Muted), style.SingleLine(true))
-							design.Text(fmt.Sprintf("%d", len(list)), design.RoleCode, p, style.FontSize(10.5), style.TextColor(p.Faint), style.SingleLine(true))
-						})
+						},
+					})
 					if !expanded {
 						return
 					}
@@ -408,57 +402,13 @@ func ChangesPane(p design.Palette, props ChangesPaneProps) {
 									}
 								}
 							}
-							myui.Row().
-								Label("projects-changes-diff-header").
-								Style(
-									style.MinHeight(32), style.Wrap(true),
-									style.Width(style.Percent(100)),
-									style.NoShrink(true),
-									style.Padding(0, 6, 0, 6),
-									style.Gap(5),
-									style.Align(style.Center),
-									style.Justify(style.SpaceBetween),
-									style.Background(p.Side),
-									style.BorderWidth(0, 0, 1, 0),
-									style.BorderColor(p.Line),
-								).
-								Children(func() {
-									design.FileIcon(activeChange.Path, false, false, 12, p)
-									design.Text(activeChange.Path, design.RoleCode, p, style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.Overflow(style.Clip))
-									if added > 0 {
-										myui.Textf("+%d", added).Style(
-											design.FontMono(),
-											style.FontSize(11),
-											style.TextColor(p.OkInk),
-											style.NoWrap(true),
-										)
-									}
-									if removed > 0 {
-										myui.Textf("−%d", removed).Style(
-											design.FontMono(),
-											style.FontSize(11),
-											style.TextColor(p.Berry),
-											style.NoWrap(true),
-										)
-									}
-									modeID := "unified"
-									if props.DiffMode == design.DiffSplit {
-										modeID = "split"
-									}
-									design.SegmentedControl([]design.SegmentedOption{
-										{ID: "unified", Label: locales.ProjectsUnified(), TestLabel: "Unified Diff"},
-										{ID: "split", Label: locales.ProjectsSplit(), TestLabel: "Split Diff"},
-									}, modeID, func(next string) {
-										if props.OnSetDiffMode == nil {
-											return
-										}
-										if next == "split" {
-											props.OnSetDiffMode(design.DiffSplit)
-										} else {
-											props.OnSetDiffMode(design.DiffUnified)
-										}
-									}, p)
-								})
+							DiffHeader(p, DiffHeaderProps{
+								FilePath:      activeChange.Path,
+								Added:         added,
+								Removed:       removed,
+								DiffMode:      props.DiffMode,
+								OnSetDiffMode: props.OnSetDiffMode,
+							})
 
 							if props.DiffOldText == "" && props.DiffNewText == "" {
 								design.ActionButtonWithIcon("refresh", locales.ProjectsRefreshGit(), design.ButtonSecondary, p).Label("projects-diff-retry").OnClick(func() {

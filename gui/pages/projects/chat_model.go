@@ -15,9 +15,6 @@ import (
 
 var reIssueMentionRef = regexp.MustCompile(`(?:^|[\s(\x{FF08}[\x{3010}\x{300C}\x{300E}"'` + "`" + `,:;\x{FF0C}\x{3002}\x{3001}/#])#(\d{1,6})(?:$|[\s)\x{FF09}\]\x{3011}\x{300D}\x{300F}"'` + "`" + `,:;\x{FF0C}\x{3002}\x{3001}.!?\x{FF01}\x{FF1F}/])`)
 
-// SlashAction is a built-in client-handled `/` command in ChatComposer.
-type SlashAction = chat.SlashAction
-
 const (
 	SlashActionCompact = chat.SlashActionCompact
 	SlashActionClear   = chat.SlashActionClear
@@ -27,9 +24,6 @@ const (
 	SlashActionEffort  = chat.SlashActionEffort
 	SlashActionReview  = chat.SlashActionReview
 )
-
-// SlashItem describes one command in SlashMenu.
-type SlashItem = chat.SlashItem
 
 func slashCommandInputs(commands []SessionSlashCommand) []chat.SlashCommandInput {
 	if len(commands) == 0 {
@@ -54,24 +48,15 @@ func slashCommandInputs(commands []SessionSlashCommand) []chat.SlashCommandInput
 }
 
 // SlashItems lists built-in chat commands first, deduplicating matching session commands.
-func SlashItems(commands []SessionSlashCommand, query string) []SlashItem {
+func SlashItems(commands []SessionSlashCommand, query string) []chat.SlashItem {
 	return chat.SlashItems(slashCommandInputs(commands), query)
 }
 
-// MentionFileItem represents a workspace file or agent selectable via `@`.
-type MentionFileItem = chat.MentionFileItem
-
-// MentionTabHint carries open workspace tab info for `@` mention prioritization.
-type MentionTabHint = chat.MentionTabHint
-
-// HashRefItem represents an `#issue` or `[[note:...]]` reference selectable via `#`.
-type HashRefItem = chat.HashRefItem
-
 // BuildHashRefItems builds canonical `#N` issue and `[[note:id|title]]` note reference items.
-func BuildHashRefItems(issues []protocol.Issue, notes []protocol.Note) []HashRefItem {
-	out := make([]HashRefItem, 0, len(issues)+len(notes))
+func BuildHashRefItems(issues []protocol.Issue, notes []protocol.Note) []chat.HashRefItem {
+	out := make([]chat.HashRefItem, 0, len(issues)+len(notes))
 	for _, iss := range issues {
-		out = append(out, HashRefItem{
+		out = append(out, chat.HashRefItem{
 			Key:      "issue:" + iss.Id,
 			Kind:     "issue",
 			Token:    fmt.Sprintf("#%d", iss.Number),
@@ -84,7 +69,7 @@ func BuildHashRefItems(issues []protocol.Issue, notes []protocol.Note) []HashRef
 		if title == "" {
 			title = n.ID
 		}
-		out = append(out, HashRefItem{
+		out = append(out, chat.HashRefItem{
 			Key:      "note:" + n.ID,
 			Kind:     "note",
 			Token:    fmt.Sprintf("[[note:%s|%s]]", n.ID, title),
@@ -304,15 +289,9 @@ func ExtractMentionedIssueNumbers(steps []protocol.SessionEvent, draft string, l
 	return out
 }
 
-// ChatTodoItem represents one step in the live FloatingTaskHud checklist.
-type ChatTodoItem = chat.TodoItem
-
-// ChatTodoChecklist holds the latest extracted checklist from `update_steps` / `TodoWrite` tool calls.
-type ChatTodoChecklist = chat.TodoChecklist
-
 // ExtractChatTodos extracts the latest task checklist from `update_steps` or `TodoWrite` tool calls.
-func ExtractChatTodos(steps []protocol.SessionEvent) *ChatTodoChecklist {
-	var latest *ChatTodoChecklist
+func ExtractChatTodos(steps []protocol.SessionEvent) *chat.TodoChecklist {
+	var latest *chat.TodoChecklist
 	var lastUserSeq int64 = -1
 	for _, ev := range steps {
 		if ev.Type == protocol.SessionEventTypeUserMessage && ev.Seq > lastUserSeq {
@@ -326,8 +305,8 @@ func ExtractChatTodos(steps []protocol.SessionEvent) *ChatTodoChecklist {
 			continue
 		}
 		var payload struct {
-			Steps []ChatTodoItem `json:"steps"`
-			Todos []ChatTodoItem `json:"todos"`
+			Steps []chat.TodoItem `json:"steps"`
+			Todos []chat.TodoItem `json:"todos"`
 		}
 		if json.Unmarshal([]byte(*ev.Input), &payload) != nil {
 			continue
@@ -339,9 +318,9 @@ func ExtractChatTodos(steps []protocol.SessionEvent) *ChatTodoChecklist {
 		if len(raw) == 0 {
 			continue
 		}
-		chk := &ChatTodoChecklist{
+		chk := &chat.TodoChecklist{
 			Seq:        ev.Seq,
-			Steps:      append([]ChatTodoItem(nil), raw...),
+			Steps:      append([]chat.TodoItem(nil), raw...),
 			TotalCount: len(raw),
 		}
 		for i := range chk.Steps {
@@ -366,18 +345,15 @@ func ExtractChatTodos(steps []protocol.SessionEvent) *ChatTodoChecklist {
 	return latest
 }
 
-// HudSubagentItem is a compact subagent status row in FloatingTaskHud.
-type HudSubagentItem = chat.HudSubagentItem
-
 // ExtractHudSubagents projects subagent tool calls from session events (newest first).
-func ExtractHudSubagents(steps []protocol.SessionEvent, working bool) []HudSubagentItem {
+func ExtractHudSubagents(steps []protocol.SessionEvent, working bool) []chat.HudSubagentItem {
 	childCount := make(map[int64]int)
 	for _, ev := range steps {
 		if ev.Under != nil {
 			childCount[*ev.Under]++
 		}
 	}
-	var out []HudSubagentItem
+	var out []chat.HudSubagentItem
 	seenConv := make(map[string]bool)
 	for _, ev := range slices.Backward(steps) {
 		if ev.Type == protocol.SessionEventTypeSubagentActivity && ev.SubagentActivity != nil {
@@ -403,7 +379,7 @@ func ExtractHudSubagents(steps []protocol.SessionEvent, working bool) []HudSubag
 			if d := strings.TrimSpace(act.Detail); d != "" && d != title {
 				title += " · " + d
 			}
-			out = append(out, HudSubagentItem{
+			out = append(out, chat.HudSubagentItem{
 				Seq:            ev.Seq,
 				Title:          title,
 				Agent:          act.AgentName,
@@ -440,7 +416,7 @@ func ExtractHudSubagents(steps []protocol.SessionEvent, working bool) []HudSubag
 		if title == "" {
 			title = "Subagent"
 		}
-		out = append(out, HudSubagentItem{
+		out = append(out, chat.HudSubagentItem{
 			Seq:            ev.Seq,
 			Title:          title,
 			Agent:          pv.Subtitle,

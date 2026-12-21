@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/components/chat"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
@@ -53,12 +54,12 @@ func TestProjectsUXPermissionAndThoughtCopy(t *testing.T) {
 
 func TestProjectsUXMentionGitFirstAndSmartPaste(t *testing.T) {
 	// #085: Git status files rank ahead of open tabs & plain tree files with M/A/D badges
-	tree := []MentionFileItem{
+	tree := []chat.MentionFileItem{
 		{Path: "README.md", Name: "README.md", Kind: "file"},
 		{Path: "internal/app.go", Name: "app.go", Kind: "file"},
 		{Path: "internal/new.go", Name: "new.go", Kind: "file"},
 	}
-	tabs := []MentionTabHint{{Title: "README.md", Active: true, Kind: "file"}}
+	tabs := []chat.MentionTabHint{{Title: "README.md", Active: true, Kind: "file"}}
 	changes := []GitChange{
 		{Path: "internal/app.go", Status: "M", Staged: false},
 		{Path: "internal/new.go", Status: "A", Staged: false},

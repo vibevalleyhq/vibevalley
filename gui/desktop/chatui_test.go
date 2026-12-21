@@ -117,7 +117,7 @@ func TestChatMentionPrioritizationAndApply(t *testing.T) {
 			},
 		},
 	})
-	ranked := chat.PrioritizeMentionFiles(tree, []pagesprojects.MentionTabHint{
+	ranked := chat.PrioritizeMentionFiles(tree, []chat.MentionTabHint{
 		{Title: "d.go", Active: true, Kind: "source"},
 		{Title: "c.go", Active: false, Kind: "source"},
 		{Title: "zsh", Active: true, Kind: "terminal"},
@@ -732,7 +732,7 @@ func TestChatUISwarmPanelOverviewRosterTranscriptAndBoard(t *testing.T) {
 func TestChatToolPreviewClassificationMatrix(t *testing.T) {
 	cases := []struct {
 		ev   protocol.SessionEvent
-		want pagesprojects.ToolPreviewKind
+		want chat.ToolPreviewKind
 	}{
 		{protocol.SessionEvent{Tool: new("Bash"), Input: new(`{"command":"git status"}`)}, pagesprojects.ToolPreviewBash},
 		{protocol.SessionEvent{Tool: new("read_file"), Input: new(`{"path":"go.mod"}`)}, pagesprojects.ToolPreviewRead},

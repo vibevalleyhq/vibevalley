@@ -1,6 +1,9 @@
 package projects
 
-import "vibevalley.dev/vibevalley/internal/protocol"
+import (
+	"vibevalley.dev/vibevalley/gui/components/chat"
+	"vibevalley.dev/vibevalley/internal/protocol"
+)
 
 // sessionDerivedSnapshot caches pure event-derived projections per session ID,
 // keyed by the raw events signature. Background RPC fetchers pre-compute it off
@@ -21,10 +24,10 @@ type sessionDerivedSnapshot struct {
 	deniedSeqs    map[int64]bool
 	turnDurations map[int64]int64
 	stepDurations map[int64]int64
-	telemetry     ChatTelemetrySummary
+	telemetry     chat.TelemetrySummary
 	lastTurnMs    int64
-	todos         *ChatTodoChecklist
-	editedFiles   []HudEditedFileItem
+	todos         *chat.TodoChecklist
+	editedFiles   []chat.HudEditedFileItem
 	eventWorking  bool
 }
 

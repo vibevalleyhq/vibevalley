@@ -1,12 +1,13 @@
 package projects
 
 import (
-	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/components/chat"
+	"vibevalley.dev/vibevalley/gui/components/ide"
 	biztrajectory "vibevalley.dev/vibevalley/gui/components/trajectory"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/state"
@@ -182,47 +183,15 @@ func renderCompanionTrajectoryMinimap(p design.Palette, s *state.App, pg *Page, 
 		})
 }
 
-func renderCompanionEditedFiles(p design.Palette, s *state.App, pg *Page, repo *RepoEntry, editedFiles []HudEditedFileItem) {
-	myui.Column().Style(style.Gap(4)).Children(func() {
-		myui.Textf("%s (%d)", locales.ProjectsEditedFiles(), len(editedFiles)).Style(
-			design.FontSans(),
-			style.FontSize(11),
-			style.FontWeight(design.FontWeightRegular),
-			style.TextColor(p.Faint),
-		)
-		for _, fp := range editedFiles {
-			item := fp
-			myui.ButtonBase().
-				Label("traj-file-"+sanitizeProjectSlug(filepath.Base(item.Path))).
-				Style(
-					style.Direction(style.Horizontal),
-					style.Width(style.Percent(100)),
-					style.Height(26),
-					style.PaddingX(8),
-					style.Gap(6),
-					style.Align(style.Center),
-					style.Radius(6),
-					style.Background(p.Elevated),
-					style.BorderWidth(1),
-					style.BorderColor(p.Line),
-					style.Cursor(style.CursorPointer),
-					style.Hover(style.Background(p.Hover)),
-				).
-				OnClick(func() {
-					pg.openFileInPrimarySource(s, repo, item.Path)
-				}).
-				Children(func() {
-					design.Icon("file", 12, p.Accent)
-					design.Text(item.Path, design.RoleCode, p, style.Grow(1), style.MinWidth(0), style.SingleLine(true))
-					if item.Added > 0 || item.Removed > 0 {
-						myui.Textf("+%d -%d", item.Added, item.Removed).Style(
-							design.FontMono(),
-							style.FontSize(10.5),
-							style.TextColor(p.Faint),
-							style.SingleLine(true),
-						)
-					}
-				})
-		}
+func renderCompanionEditedFiles(p design.Palette, s *state.App, pg *Page, repo *RepoEntry, editedFiles []chat.HudEditedFileItem) {
+	items := make([]ide.EditedFileItem, len(editedFiles))
+	for i, fp := range editedFiles {
+		items[i] = ide.EditedFileItem{Path: fp.Path, Added: fp.Added, Removed: fp.Removed}
+	}
+	ide.EditedFilesList(p, ide.EditedFilesListProps{
+		Files: items,
+		OnOpenFile: func(path string) {
+			pg.openFileInPrimarySource(s, repo, path)
+		},
 	})
 }

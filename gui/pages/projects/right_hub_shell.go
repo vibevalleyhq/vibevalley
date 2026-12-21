@@ -8,11 +8,11 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/components/ide"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/host/workspace"
 	"vibevalley.dev/vibevalley/gui/state"
-	"vibevalley.dev/vibevalley/locales"
 )
 
 func renderRightHubPane(
@@ -136,28 +136,13 @@ func renderRightGitSubBar(
 	repo *RepoEntry,
 	activeTab RightHubTab,
 ) {
-	myui.Row().
-		Label("projects-git-subbar").
-		Style(
-			style.Height(34),
-			style.Width(style.Percent(100)),
-			style.NoShrink(true),
-			style.PaddingX(10),
-			style.Align(style.Center),
-			style.Background(p.Side),
-			style.BorderWidth(0, 0, 1, 0),
-			style.BorderColor(p.Line),
-		).
-		Children(func() {
-			design.SegmentedControl([]design.SegmentedOption{
-				{ID: string(RightTabChanges), TestLabel: "right-tab-git-changes", Label: locales.ProjectsChanges()},
-				{ID: string(RightTabBranches), TestLabel: "right-tab-branches", Label: locales.ProjectsBranches()},
-				{ID: string(RightTabCommits), TestLabel: "right-tab-commits", Label: locales.ProjectsCommits()},
-			}, string(activeTab), func(id string) {
-				pg.switchRightHubTab(s, RightHubTab(id), false)
-				pg.focusWorkspaceRepo(s, repo)
-			}, p)
-		})
+	ide.GitSubBar(p, ide.GitSubBarProps{
+		ActiveTab: string(activeTab),
+		OnSelectTab: func(id string) {
+			pg.switchRightHubTab(s, RightHubTab(id), false)
+			pg.focusWorkspaceRepo(s, repo)
+		},
+	})
 }
 
 func renderRightHubTabBar(
@@ -169,88 +154,25 @@ func renderRightHubTabBar(
 	changedCount int,
 	drawer bool,
 ) {
-	tabIDs := []RightHubTab{
-		RightTabFiles, RightTabChanges, RightTabTerminal,
-	}
-	items := []design.TabItem{
-		{ID: string(RightTabFiles), TestLabel: "right-tab-files", Label: locales.CommonFiles()},
-		{ID: string(RightTabChanges), TestLabel: "right-tab-changes", Label: locales.ProjectsChanges(), Count: changedCount},
-		{ID: string(RightTabTerminal), TestLabel: "right-tab-terminal", Label: locales.CommonTerminal()},
-	}
-	displayTab := activeTab
-	if activeTab == RightTabBranches || activeTab == RightTabCommits {
-		displayTab = RightTabChanges
-	}
-	activeIdx := 0
-	for i, id := range tabIDs {
-		if id == displayTab {
-			activeIdx = i
-			break
-		}
-	}
-	tabSig := myui.NewSignal(activeIdx)
-	first := true
-	myui.Watch(tabSig.Get, func(idx, _ int) {
-		if first {
-			first = false
-			return
-		}
-		if idx < 0 || idx >= len(tabIDs) {
-			return
-		}
-		picked := tabIDs[idx]
-		switch picked {
-		case RightTabChanges, RightTabFiles:
-			pg.switchRightHubTab(s, picked, false)
-			pg.focusWorkspaceRepo(s, repo)
-		case RightTabTerminal:
-			pg.openOrFocusRightTerminal(p, s, repo)
-		}
-	})
-
-	myui.Row().
-		Label("projects-companion-tabbar").
-		DragWindow().
-		Style(
-			style.Height(44),
-			style.Width(style.Percent(100)),
-			style.NoShrink(true),
-			style.PaddingX(8),
-			style.Gap(2),
-			style.Align(style.Center),
-			style.Background(p.Side),
-			style.BorderWidth(0, 0, 1, 0),
-			style.BorderColor(p.Line),
-		).
-		Children(func() {
-			design.Tabs(tabSig, items, design.TabVariantPill, p)
-			if drawer {
-				return // The drawer title bar owns dismissal at compact widths.
+	ide.RightHubTabBar(p, ide.RightHubTabBarProps{
+		ActiveTab:    string(activeTab),
+		ChangedCount: changedCount,
+		Drawer:       drawer,
+		OnSelectTab: func(tabID string) {
+			picked := RightHubTab(tabID)
+			switch picked {
+			case RightTabChanges, RightTabFiles:
+				pg.switchRightHubTab(s, picked, false)
+				pg.focusWorkspaceRepo(s, repo)
+			case RightTabTerminal:
+				pg.openOrFocusRightTerminal(p, s, repo)
 			}
-
-			myui.Box().Style(style.Grow(1))
-
-			myui.ButtonBase().
-				Label("collapse-right-pane").
-				Tooltip(locales.ProjectsCollapseRightPanel()).
-				Style(
-					style.Width(24),
-					style.Height(24),
-					style.Align(style.Center),
-					style.Justify(style.Center),
-					style.Radius(6),
-					style.Cursor(style.CursorPointer),
-					style.NoShrink(true),
-					style.Hover(style.Background(p.Hover)),
-				).
-				OnClick(func() {
-					pg.RightPaneOpen = false
-					pg.bumpDomains(s, DomainRightHub)
-				}).
-				Children(func() {
-					design.Icon("close", 12, p.Faint)
-				})
-		})
+		},
+		OnCollapse: func() {
+			pg.RightPaneOpen = false
+			pg.bumpDomains(s, DomainRightHub)
+		},
+	})
 }
 
 func (pg *Page) switchRightHubTab(s *state.App, tab RightHubTab, toggleIfSame bool) {

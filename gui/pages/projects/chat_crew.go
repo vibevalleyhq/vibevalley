@@ -47,12 +47,12 @@ func crewHasRunningMembers(crew *protocol.SessionCrewSnapshot) bool {
 	return false
 }
 
-func mergeCrewIntoHudSubagents(base []HudSubagentItem, crew *protocol.SessionCrewSnapshot) []HudSubagentItem {
+func mergeCrewIntoHudSubagents(base []chat.HudSubagentItem, crew *protocol.SessionCrewSnapshot) []chat.HudSubagentItem {
 	if crew == nil || len(crew.Members) == 0 {
 		return base
 	}
 	seen := make(map[string]bool, len(base))
-	out := append([]HudSubagentItem(nil), base...)
+	out := append([]chat.HudSubagentItem(nil), base...)
 	for _, b := range base {
 		if b.ConversationID != "" {
 			seen[b.ConversationID] = true
@@ -77,7 +77,7 @@ func mergeCrewIntoHudSubagents(base []HudSubagentItem, crew *protocol.SessionCre
 		if role := strings.TrimSpace(m.Role); role != "" && role != title {
 			title += " · " + design.TruncateRunes(role, 36)
 		}
-		out = append(out, HudSubagentItem{
+		out = append(out, chat.HudSubagentItem{
 			Title:          title,
 			Agent:          m.Runtime,
 			ConversationID: m.ID,

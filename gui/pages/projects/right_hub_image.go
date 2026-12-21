@@ -3,14 +3,13 @@ package projects
 import (
 	"context"
 	"fmt"
-	"math"
 	"os"
 	"path/filepath"
 	"strings"
 
-	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/components/chat"
+	"vibevalley.dev/vibevalley/gui/components/ide"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/state"
@@ -94,22 +93,6 @@ func resolveRightFileDiskPath(wt, repoPath, rawTarget string) (displayPath, absP
 	return disp, native, line
 }
 
-func rightImageDims(src myui.ImageSource) (float32, float32, bool) {
-	switch v := src.(type) {
-	case *myui.Bitmap:
-		w, h := v.Size()
-		if w > 0 && h > 0 {
-			return float32(w), float32(h), true
-		}
-	case *myui.SVG:
-		w, h := v.Size()
-		if w > 0 && h > 0 {
-			return w, h, true
-		}
-	}
-	return 0, 0, false
-}
-
 func (pg *Page) loadOrGetRightImage(s *state.App, cacheKey ImageSourceKey, absPath string) rightImageCacheEntry {
 	if pg.imagePreviewCache == nil {
 		pg.imagePreviewCache = make(map[ImageSourceKey]*rightImageCacheEntry)
@@ -156,7 +139,7 @@ func (pg *Page) loadOrGetRightImage(s *state.App, cacheKey ImageSourceKey, absPa
 			}
 			return rightImageCacheEntry{rawBytes: raw, byteSize: int64(len(raw)), modUnixNano: modNano, errMsg: msg}
 		}
-		w, h, hasDims := rightImageDims(src)
+		w, h, hasDims := ide.ImageSourceDims(src)
 		return rightImageCacheEntry{
 			src:         src,
 			rawBytes:    raw,
@@ -230,7 +213,7 @@ func (pg *Page) openMemoryImageInPrimarySource(s *state.App, repo *RepoEntry, id
 		}
 	} else {
 		entryCache.src = src
-		entryCache.width, entryCache.height, entryCache.hasDims = rightImageDims(src)
+		entryCache.width, entryCache.height, entryCache.hasDims = ide.ImageSourceDims(src)
 	}
 
 	openEntry := RightOpenFile{
@@ -291,17 +274,6 @@ func (pg *Page) getRightImageZoom(key ImageSourceKey) float32 {
 	return z
 }
 
-func rightImageFormatLabel(path string) string {
-	ext := strings.TrimPrefix(strings.ToUpper(filepath.Ext(path)), ".")
-	if ext == "" {
-		return "IMG"
-	}
-	if ext == "JPEG" {
-		return "JPG"
-	}
-	return ext
-}
-
 func renderProjectImagePane(p design.Palette, s *state.App, pg *Page, open *RightOpenFile) {
 	if open == nil {
 		return
@@ -319,21 +291,13 @@ func renderProjectImagePane(p design.Palette, s *state.App, pg *Page, open *Righ
 	}
 	entry := pg.loadOrGetRightImage(s, cacheKey, absPath)
 	zoom := pg.getRightImageZoom(cacheKey)
-	fmtLabel := rightImageFormatLabel(open.Title)
+	fmtLabel := ide.ImageFormatLabel(open.Title)
 	if fmtLabel == "IMG" {
-		fmtLabel = rightImageFormatLabel(open.Path)
+		fmtLabel = ide.ImageFormatLabel(open.Path)
 	}
-	sizeLabel := chat.FormatByteSize(int(entry.byteSize))
-	zoomLabel := "Fit"
-	if zoom > 0 {
-		zoomLabel = fmt.Sprintf("%d%%", int(math.Round(float64(zoom*100))))
-	}
-	toggleZoom := func() {
-		if zoom == 0 {
-			pg.setRightImageZoom(s, cacheKey, 1.0)
-		} else {
-			pg.setRightImageZoom(s, cacheKey, 0)
-		}
+	errMsg := open.ErrMsg
+	if errMsg == "" {
+		errMsg = entry.errMsg
 	}
 	stepZoom := func(delta float32) {
 		cur := zoom
@@ -343,170 +307,40 @@ func renderProjectImagePane(p design.Palette, s *state.App, pg *Page, open *Righ
 		pg.setRightImageZoom(s, cacheKey, cur+delta)
 	}
 
-	myui.Column().
-		Label("projects-source-pane").
-		Style(style.Grow(1), style.MinHeight(0), style.Padding(12), style.Gap(8), style.Background(p.Page)).
-		Children(func() {
-			myui.Column().
-				Label("projects-image-viewer").
-				Style(style.Grow(1), style.MinHeight(0), style.Gap(8)).
-				Children(func() {
-					myui.Row().
-						Style(
-							style.Height(32),
-							style.PaddingX(10),
-							style.Gap(8),
-							style.Align(style.Center),
-							style.Justify(style.SpaceBetween),
-							style.Radius(7),
-							style.Background(p.Side),
-							style.BorderWidth(1),
-							style.BorderColor(p.Line),
-							style.NoShrink(true),
-						).
-						Children(func() {
-							myui.Row().Style(style.Align(style.Center), style.Gap(6), style.Grow(1), style.MinWidth(0)).Children(func() {
-								design.FileIcon(open.Title, false, false, 13.5, p)
-								design.EllipsisText(open.Path,
-									style.Shrink(1),
-									style.MinWidth(0),
-									design.FontMono(),
-									style.FontSize(11.5),
-									style.TextColor(p.Ink),
-								)
-								design.Tag(fmtLabel, design.TagToneNeutral, p)
-								if entry.hasDims {
-									design.Tag(fmt.Sprintf("%d×%d", int(entry.width), int(entry.height)), design.TagToneNeutral, p)
-								}
-								if sizeLabel != "" {
-									design.Tag(sizeLabel, design.TagToneNeutral, p)
-								}
-							})
-							myui.Row().Style(style.Align(style.Center), style.Gap(4), style.NoShrink(true)).Children(func() {
-								design.CompactIconButton("minus", "Zoom out", design.CompactToneDefault, p).
-									Label("projects-image-zoom-out").
-									OnClick(func() { stepZoom(-0.25) })
-								myui.ButtonBase().
-									Label("projects-image-zoom-reset").
-									Tooltip("Toggle Fit / 100%").
-									Style(style.Height(22), style.PaddingX(7), style.Align(style.Center), style.Justify(style.Center), style.Radius(5), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line), style.Cursor(style.CursorPointer), style.Hover(style.Background(p.Hover))).
-									OnClick(toggleZoom).
-									Children(func() {
-										myui.Text(zoomLabel).Style(design.FontMono(), style.FontSize(10.5), style.TextColor(p.Ink), style.SingleLine(true))
-									})
-								design.CompactIconButton("add", "Zoom in", design.CompactToneDefault, p).
-									Label("projects-image-zoom-in").
-									OnClick(func() { stepZoom(0.25) })
-								if len(entry.rawBytes) > 0 {
-									rawCopy := entry.rawBytes
-									design.CompactIconButton("copy", "Copy image", design.CompactToneDefault, p).
-										Label("projects-image-copy").
-										OnClick(func() { _ = platform.ClipboardWriteImage(rawCopy) })
-								}
-								if absPath != "" && pg.OnOpenImageLightbox != nil {
-									lbPath, lbTitle := absPath, open.Title
-									design.CompactIconButton("show", "Open in lightbox", design.CompactToneDefault, p).
-										Label("projects-image-lightbox").
-										OnClick(func() { pg.OnOpenImageLightbox(s, lbPath, lbTitle) })
-								}
-								if absPath != "" {
-									revPath := absPath
-									design.CompactIconButton("folder", "Reveal in Finder", design.CompactToneDefault, p).
-										Label("projects-image-reveal").
-										OnClick(func() { _ = platform.RevealInFileManager(revPath) })
-								}
-							})
-						})
-
-					errMsg := open.ErrMsg
-					if errMsg == "" {
-						errMsg = entry.errMsg
-					}
-					if errMsg != "" {
-						myui.Column().
-							Label("projects-image-stage").
-							Style(style.Grow(1), style.MinHeight(0), style.Align(style.Center), style.Justify(style.Center), style.Gap(8), style.Radius(8), style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line)).
-							Children(func() {
-								design.Icon("warn", 20, p.Berry)
-								design.Text(errMsg, design.RoleCode, p, style.TextColor(p.Berry))
-							})
-						return
-					}
-					if entry.loading || entry.src == nil {
-						myui.Column().
-							Label("projects-image-stage").
-							Style(style.Grow(1), style.MinHeight(0), style.Align(style.Center), style.Justify(style.Center), style.Radius(8), style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line)).
-							Children(func() {
-								design.Text("Loading image…", design.RoleMuted, p)
-							})
-						return
-					}
-
-					imgSrc := entry.src
-					if zoom <= 0 {
-						myui.Box().
-							Label("projects-image-stage").
-							Style(
-								style.Grow(1),
-								style.MinHeight(0),
-								style.Width(style.Percent(100)),
-								style.Padding(12),
-								style.Align(style.Center),
-								style.Justify(style.Center),
-								style.Radius(8),
-								style.Background(p.Side),
-								style.BorderWidth(1),
-								style.BorderColor(p.Line),
-								style.Overflow(style.Clip),
-							).
-							Children(func() {
-								myui.Image(func() myui.ImageSource { return imgSrc }).
-									Fit(myui.Contain).
-									Label("projects-image-bitmap").
-									Style(
-										style.Width(style.Percent(100)),
-										style.Height(style.Percent(100)),
-										style.MaxWidth(style.Percent(100)),
-										style.MaxHeight(style.Percent(100)),
-										style.Cursor(style.CursorPointer),
-									).
-									OnClick(toggleZoom)
-							})
-						return
-					}
-
-					dispW := float32(640) * zoom
-					dispH := float32(420) * zoom
-					if entry.hasDims && entry.width > 0 && entry.height > 0 {
-						dispW = max(32, float32(math.Round(float64(entry.width*zoom))))
-						dispH = max(32, float32(math.Round(float64(entry.height*zoom))))
-					}
-					myui.Box().
-						Label("projects-image-stage").
-						Style(
-							style.Grow(1),
-							style.MinHeight(0),
-							style.Width(style.Percent(100)),
-							style.Radius(8),
-							style.Background(p.Side),
-							style.BorderWidth(1),
-							style.BorderColor(p.Line),
-							style.Overflow(style.Clip),
-						).
-						Children(func() {
-							imgSV := design.ScrollContainer(p, func() {
-								myui.Box().
-									Style(style.Padding(16), style.Align(style.Center), style.Justify(style.Center)).
-									Children(func() {
-										myui.Image(func() myui.ImageSource { return imgSrc }).
-											Fit(myui.Contain).
-											Label("projects-image-bitmap").
-											Style(style.Width(dispW), style.Height(dispH), style.Cursor(style.CursorPointer)).
-											OnClick(toggleZoom)
-									})
-							})
-							imgSV.TrackScroll(pg.rightHubScrollState(s, "projects:image:"+open.Path)).Style(style.Grow(1), style.MinHeight(0), style.Width(style.Percent(100)), style.Height(style.Percent(100)))
-						})
-				})
-		})
+	rawCopy := entry.rawBytes
+	lbPath, lbTitle := absPath, open.Title
+	revPath := absPath
+	ide.ImageViewer(p, ide.ImageViewerProps{
+		Path:        open.Path,
+		Title:       open.Title,
+		FormatLabel: fmtLabel,
+		Width:       entry.width,
+		Height:      entry.height,
+		HasDims:     entry.hasDims,
+		SizeLabel:   chat.FormatByteSize(int(entry.byteSize)),
+		Zoom:        zoom,
+		Image:       entry.src,
+		Loading:     entry.loading,
+		ErrMsg:      errMsg,
+		ScrollState: pg.rightHubScrollState(s, "projects:image:"+open.Path),
+		CanCopy:     len(rawCopy) > 0,
+		CanLightbox: absPath != "" && pg.OnOpenImageLightbox != nil,
+		CanReveal:   absPath != "",
+		OnZoomOut:   func() { stepZoom(-0.25) },
+		OnToggleZoom: func() {
+			if zoom == 0 {
+				pg.setRightImageZoom(s, cacheKey, 1.0)
+			} else {
+				pg.setRightImageZoom(s, cacheKey, 0)
+			}
+		},
+		OnZoomIn:    func() { stepZoom(0.25) },
+		OnCopyImage: func() { _ = platform.ClipboardWriteImage(rawCopy) },
+		OnOpenLightbox: func() {
+			if pg.OnOpenImageLightbox != nil {
+				pg.OnOpenImageLightbox(s, lbPath, lbTitle)
+			}
+		},
+		OnRevealInFinder: func() { _ = platform.RevealInFileManager(revPath) },
+	})
 }

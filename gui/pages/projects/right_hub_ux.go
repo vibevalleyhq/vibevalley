@@ -11,8 +11,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/components/ide"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/host/workspace"
@@ -432,40 +432,24 @@ func renderNonGitEmptyState(p design.Palette, s *state.App, pg *Page, repo *Repo
 	if wt == "" {
 		wt = repo.Path
 	}
-	title := "Not a Git repository yet"
-	desc := "Initialize Git here to inspect diffs, manage branches, view commit history, and ask AI to review changes."
-	btnText := "Initialize Git Repository (git init)"
-	if zh {
-		title = "当前文件夹尚未初始化 Git 仓库"
-		desc = "初始化后即可在此查看变更 Diff、分支、提交历史，并一键让 AI 审查改动。"
-		btnText = "初始化 Git 仓库 (git init)"
-	}
-	if gitErr != "" {
-		desc = gitErr
-	}
-	myui.Column().Label(label).Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center), style.Padding(24), style.Gap(10)).Children(func() {
-		myui.Box().Style(style.Width(42), style.Height(42), style.Radius(10), style.Align(style.Center), style.Justify(style.Center), style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line)).Children(func() {
-			design.Icon("branch", 20, p.Accent)
-		})
-		design.Text(title, design.RoleHeading, p)
-		design.Text(desc, design.RoleMuted, p, style.MaxWidth(280))
-		design.ActionButtonWithIcon("add", btnText, design.ButtonPrimary, p).
-			Label("projects-git-init").
-			Style(style.Height(28)).
-			OnClick(func() {
-				if _, err := runGitCommand(wt, "init"); err != nil {
-					pg.CommitNotice = err.Error()
-					pg.bumpDomains(s, DomainRightHub)
-					return
-				}
-				pg.refreshRepoDiskState(repo)
-				if zh {
-					pg.CommitNotice = "已初始化 Git 仓库"
-				} else {
-					pg.CommitNotice = "Initialized Git repository"
-				}
+	ide.NonGitEmptyState(p, ide.NonGitEmptyStateProps{
+		Label:    label,
+		Zh:       zh,
+		GitError: gitErr,
+		OnInitGit: func() {
+			if _, err := runGitCommand(wt, "init"); err != nil {
+				pg.CommitNotice = err.Error()
 				pg.bumpDomains(s, DomainRightHub)
-			})
+				return
+			}
+			pg.refreshRepoDiskState(repo)
+			if zh {
+				pg.CommitNotice = "已初始化 Git 仓库"
+			} else {
+				pg.CommitNotice = "Initialized Git repository"
+			}
+			pg.bumpDomains(s, DomainRightHub)
+		},
 	})
 }
 

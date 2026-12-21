@@ -30,7 +30,7 @@ type ChatComposerOptions struct {
 	Notes                       []protocol.Note
 	PendingAttachIDs            []string
 	PendingAttachName           []string
-	Telemetry                   ChatTelemetrySummary
+	Telemetry                   chat.TelemetrySummary
 	LastTurnMs                  int64
 	TelemetryOpen               bool
 	QuotaOpen                   bool
@@ -44,13 +44,13 @@ type ChatComposerOptions struct {
 	SwarmOpen                   bool
 	VoiceRecording              bool
 	Working                     bool
-	Todos                       *ChatTodoChecklist
-	Subagents                   []HudSubagentItem
+	Todos                       *chat.TodoChecklist
+	Subagents                   []chat.HudSubagentItem
 	Swarm                       *SessionSwarmState
-	HudIssues                   []HudIssueItem
-	EditedFiles                 []HudEditedFileItem
-	HudSummary                  TaskHudSummary
-	OpenFileTabs                []MentionTabHint
+	HudIssues                   []chat.HudIssueItem
+	EditedFiles                 []chat.HudEditedFileItem
+	HudSummary                  chat.TaskHudSummary
+	OpenFileTabs                []chat.MentionTabHint
 	EditingSeq                  int64
 	EditingPreview              string
 	VerboseProcess              bool
@@ -59,11 +59,9 @@ type ChatComposerOptions struct {
 	QueuedPrompts               []chat.QueuedPrompt
 }
 
-type chatModelOption = chat.ModelOption
-
 // Only advertise models reported by this runtime. Two providers can share
 // an ID but offer different names and reasoning capabilities.
-func runtimeModelsFor(runtimes []protocol.RuntimeInfo, runtimeID, modelID string) ([]chatModelOption, []string) {
+func runtimeModelsFor(runtimes []protocol.RuntimeInfo, runtimeID, modelID string) ([]chat.ModelOption, []string) {
 	for _, rt := range runtimes {
 		if !sameRuntimeID(rt.Id, runtimeID) || rt.Models == nil {
 			continue
@@ -71,7 +69,7 @@ func runtimeModelsFor(runtimes []protocol.RuntimeInfo, runtimeID, modelID string
 		if modelID == "" {
 			modelID = defaultModelForRuntimeInfo(rt)
 		}
-		var opts []chatModelOption
+		var opts []chat.ModelOption
 		var levels []string
 		seen := make(map[string]bool)
 		for _, m := range *rt.Models {
@@ -84,7 +82,7 @@ func runtimeModelsFor(runtimes []protocol.RuntimeInfo, runtimeID, modelID string
 			if label == "" {
 				label = id
 			}
-			opts = append(opts, chatModelOption{ID: id, Label: label, Orchestrator: strings.Contains(strings.ToLower(id), "orch") || strings.Contains(strings.ToLower(label), "swarm")})
+			opts = append(opts, chat.ModelOption{ID: id, Label: label, Orchestrator: strings.Contains(strings.ToLower(id), "orch") || strings.Contains(strings.ToLower(label), "swarm")})
 			if id == modelID {
 				for _, level := range m.EffortLevels {
 					if v := strings.TrimSpace(level); v != "" && !slices.Contains(levels, v) {
@@ -262,7 +260,7 @@ func FloatingTaskHud(p design.Palette, s *state.App, pg *Page, opts ChatComposer
 		OnJumpToPending: func() {
 			pg.jumpChatFeedToLatest()
 		},
-		OnOpenIssue: func(item HudIssueItem) {
+		OnOpenIssue: func(item chat.HudIssueItem) {
 			if s != nil {
 				s.OpenTarget(state.RouteBoard, item.ID)
 			}
@@ -457,7 +455,7 @@ func ChatComposer(p design.Palette, s *state.App, pg *Page) {
 			repo, sid := pg.activeSessionTarget()
 			pg.submitComposerWithUX(s, repo, sid)
 		},
-		OnExecuteSlash: func(item SlashItem) {
+		OnExecuteSlash: func(item chat.SlashItem) {
 			opts := pg.snapshotComposerOptions(s)
 			pg.executeSlashItemWithUX(s, opts.Repo, opts.SessionID, item)
 		},
