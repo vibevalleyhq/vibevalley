@@ -8,7 +8,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/design"
 )
 
-func renderComposerMachineChip(p design.Palette, props ComposerProps, readSnap func() ComposerSnapshot, snap ComposerSnapshot, tier func() uint8) {
+func renderComposerMachineChip(p design.Palette, props PromptInputProps, readSnap func() ComposerSnapshot, snap ComposerSnapshot, tier func() uint8) {
 	if props.OnSelectMachine == nil && len(snap.Machines) == 0 {
 		return
 	}

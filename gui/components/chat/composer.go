@@ -135,14 +135,6 @@ type PromptInputProps struct {
 	OnArchiveSession      func()
 }
 
-// ComposerProps is a backward-compatible alias for PromptInputProps.
-type ComposerProps = PromptInputProps
-
-// Composer forwards to PromptInput for existing callers.
-func Composer(p design.Palette, props ComposerProps) {
-	PromptInput(p, props)
-}
-
 // PromptInput renders the unified rounded-xl floating prompt composer card + footer row.
 // TextAreaBase stays mounted outside Dynamic blocks so typing, caret, undo, and IME survive updates.
 func PromptInput(p design.Palette, props PromptInputProps) {
@@ -454,7 +446,7 @@ func PromptInput(p design.Palette, props PromptInputProps) {
 		})
 }
 
-func handleComposerTextKey(inp *myui.TextAreaElement, ev myui.TextKey, props ComposerProps, peekSnap func() ComposerSnapshot) bool {
+func handleComposerTextKey(inp *myui.TextAreaElement, ev myui.TextKey, props PromptInputProps, peekSnap func() ComposerSnapshot) bool {
 	if inp.Composing() {
 		return false
 	}
@@ -543,7 +535,7 @@ func handleComposerTextKey(inp *myui.TextAreaElement, ev myui.TextKey, props Com
 	return false
 }
 
-func renderComposerToolbar(p design.Palette, props ComposerProps, readSnap func() ComposerSnapshot, readTier func() uint8) {
+func renderComposerToolbar(p design.Palette, props PromptInputProps, readSnap func() ComposerSnapshot, readTier func() uint8) {
 	var initialPermission string
 	tier := func() uint8 {
 		if readTier == nil {

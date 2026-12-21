@@ -14,22 +14,22 @@ func TestSplitCJKAutospace(t *testing.T) {
 		name string
 		text string
 		prev rune
-		want []cjkRun
+		want []CJKRun
 	}{
 		{
 			name: "pure ascii fast path",
 			text: "Hello world 123!",
-			want: []cjkRun{{Text: "Hello world 123!", PadStart: false}},
+			want: []CJKRun{{Text: "Hello world 123!", PadStart: false}},
 		},
 		{
 			name: "pure cjk fast path",
 			text: "中文字体排版测试。",
-			want: []cjkRun{{Text: "中文字体排版测试。", PadStart: false}},
+			want: []CJKRun{{Text: "中文字体排版测试。", PadStart: false}},
 		},
 		{
 			name: "cjk latin cjk",
 			text: "修复了bug真快",
-			want: []cjkRun{
+			want: []CJKRun{
 				{Text: "修复了", PadStart: false},
 				{Text: "bug", PadStart: true},
 				{Text: "真快", PadStart: true},
@@ -38,7 +38,7 @@ func TestSplitCJKAutospace(t *testing.T) {
 		{
 			name: "numbers and percent",
 			text: "提升20%性能",
-			want: []cjkRun{
+			want: []CJKRun{
 				{Text: "提升", PadStart: false},
 				{Text: "20%", PadStart: true},
 				{Text: "性能", PadStart: true},
@@ -47,12 +47,12 @@ func TestSplitCJKAutospace(t *testing.T) {
 		{
 			name: "existing spaces do not double pad",
 			text: "修复了 bug 真快",
-			want: []cjkRun{{Text: "修复了 bug 真快", PadStart: false}},
+			want: []CJKRun{{Text: "修复了 bug 真快", PadStart: false}},
 		},
 		{
 			name: "fullwidth punctuation does not add extra gap",
 			text: "你好，Go语言！",
-			want: []cjkRun{
+			want: []CJKRun{
 				{Text: "你好，Go", PadStart: false},
 				{Text: "语言！", PadStart: true},
 			},
@@ -61,12 +61,12 @@ func TestSplitCJKAutospace(t *testing.T) {
 			name: "cross-node previous cjk rune pads start",
 			text: "bug",
 			prev: '了',
-			want: []cjkRun{{Text: "bug", PadStart: true}},
+			want: []CJKRun{{Text: "bug", PadStart: true}},
 		},
 		{
 			name: "newline resets previous rune",
 			text: "修复了\nGo",
-			want: []cjkRun{{Text: "修复了\nGo", PadStart: false}},
+			want: []CJKRun{{Text: "修复了\nGo", PadStart: false}},
 		},
 	}
 

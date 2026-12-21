@@ -17,7 +17,6 @@ import (
 
 // Render mounts the Dashboard Overview/Retro/Runs route inside the desktop Shell.
 func (st *Page) Render(s *state.App) {
-	st.mountStampWatchers(s)
 	p := s.Env.Palette
 	readTab := func() string {
 		if strings.HasPrefix(s.SubRoute, "/retro") {
@@ -44,35 +43,30 @@ func (st *Page) Render(s *state.App) {
 				s.TrackRev()
 				return readTab()
 			}, func(tab string) {
+				var digestAsync *myui.Async[protocol.MorningDigest]
+				var retroAsync *myui.Async[protocol.IssueRetroReport]
+				switch tab {
+				case "retro":
+					retroAsync = st.newRetroAsync(s)
+				case "runs":
+				default:
+					digestAsync = st.newDigestAsync(s)
+				}
 				myui.Box().Style(style.Grow(1), style.Width(style.Percent(100)), style.MinHeight(0)).Children(func() {
 					s.PersistentScroll(p, "dashboard:"+tab, func() {
 						s.TrackRev()
 						switch tab {
 						case "retro":
-							renderDashboardRetro(s, p, st)
+							renderDashboardRetro(s, p, st, retroAsync)
 						case "runs":
 							renderDashboardRuns(s, p, st)
 						default:
-							renderDashboardOverview(s, p, st)
+							renderDashboardOverview(s, p, st, digestAsync)
 						}
 					})
 				})
 			})
 		})
-}
-
-func (st *Page) mountStampWatchers(s *state.App) {
-	if s == nil || s.Store == nil || s.Store.Stamps == nil {
-		return
-	}
-	issuesStamp := s.Store.Stamps.Select(func(d *protocol.DomainStamps) int64 { return d.Issues })
-	myui.Watch(issuesStamp.Get, func(cur, prev int64) {
-		if cur > 0 && cur != prev {
-			st.digestLoaded = false
-			st.retro = nil
-			s.Bump()
-		}
-	})
 }
 
 func renderDashboardHeader(s *state.App, p design.Palette, st *Page, tab string, activeCount int) {
@@ -148,8 +142,8 @@ func renderDashboardHeader(s *state.App, p design.Palette, st *Page, tab string,
 		})
 }
 
-func renderDashboardOverview(s *state.App, p design.Palette, st *Page) {
-	renderDashboardOverviewUX(s, p, st)
+func renderDashboardOverview(s *state.App, p design.Palette, st *Page, digestAsync *myui.Async[protocol.MorningDigest]) {
+	renderDashboardOverviewUX(s, p, st, digestAsync)
 }
 
 func renderDashboardKpiCard(
@@ -308,7 +302,7 @@ func renderDashboardPulseCard(
 		})
 }
 
-func renderDashboardOverviewUX(s *state.App, p design.Palette, st *Page) {
+func renderDashboardOverviewUX(s *state.App, p design.Palette, st *Page, digestAsync *myui.Async[protocol.MorningDigest]) {
 	board := boardSliceGet(s)
 	sessionsSlice := sessionsSliceGet(s)
 	inbox := inboxSliceGet(s)
@@ -317,7 +311,6 @@ func renderDashboardOverviewUX(s *state.App, p design.Palette, st *Page) {
 	waitingCount := countWaitingInbox(inbox.Items)
 	openIssues, reviewIssues := countDashboardIssues(board)
 	decisions := st.buildDecisionQueue(s, board, sessionsSlice, inbox)
-	digest := st.ResolveMorningDigest(s, board, sessionsSlice)
 	order := ComputeSectionOrder(decisions, working)
 	ux := st.ux
 
@@ -415,8 +408,8 @@ func renderDashboardOverviewUX(s *state.App, p design.Palette, st *Page) {
 				case "secondary":
 					renderDashboardSecondaryCollapsible(s, p, st, ux, working, board, waitingCount, openIssues, reviewIssues)
 				case "digest":
-					if len(board.RepoHealth)+len(digest.RepoHealth)+len(digest.Triage) > 0 || ux.secondaryOpen.Peek() {
-						renderMorningDigestCard(s, p, st, digest)
+					if len(board.RepoHealth) > 0 || !firstRun || ux.secondaryOpen.Peek() {
+						renderMorningDigestCard(s, p, st, digestAsync)
 					}
 				}
 			}

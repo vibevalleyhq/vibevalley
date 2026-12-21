@@ -7,14 +7,10 @@ import (
 	"strings"
 	"time"
 
-	bizboard "vibevalley.dev/vibevalley/gui/components/board"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
-
-// boardCardDrag aliases the pure business drag payload carried by mygo/ui Element.Drag / OnDrop.
-type boardCardDrag = bizboard.CardDrag
 
 // BeginIssueDrag enters DragDragging for issueID from its current status column.
 // Dismisses any open issue detail modal so the full Kanban lanes are unobstructed for dropping.

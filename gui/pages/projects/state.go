@@ -172,7 +172,6 @@ type Page struct {
 	answers *rich.StreamDocEngineCache
 
 	// Cross-page callbacks wired by Workbench (never import sibling gui/pages/*).
-	OnSelectSession        func(sessionID string)
 	OnOpenShareCard        func(s *state.App, req ShareCardRequest)
 	OnOpenImageLightbox    func(s *state.App, filePath, title string)
 	OnOpenMarkdownLink     func(s *state.App, url string)
@@ -528,12 +527,6 @@ func (pg *Page) syncExpandedDirsCacheForRepo(repo *RepoEntry) {
 func (pg *Page) ensureSessionUIMapLocked() {
 	if pg.SessionUI == nil {
 		pg.SessionUI = make(map[SessionUIKey]*SessionUIState)
-	}
-}
-
-func (pg *Page) notifySelectSession(sid string) {
-	if pg != nil && pg.OnSelectSession != nil {
-		pg.OnSelectSession(sid)
 	}
 }
 

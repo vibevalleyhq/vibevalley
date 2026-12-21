@@ -187,10 +187,10 @@ func (pg *Page) renderBoardKanbanPersistent(s *state.App, p design.Palette, ex *
 									style.Padding(10),
 									style.Gap(6),
 								).
-								OnDragOver(func(_ boardCardDrag, over bool) {
+								OnDragOver(func(_ bizboard.CardDrag, over bool) {
 									pg.setBoardPointerHoverLane(s, colStatus, over)
 								}).
-								OnDrop(func(d boardCardDrag, _ myui.Point) {
+								OnDrop(func(d bizboard.CardDrag, _ myui.Point) {
 									pg.clearBoardPointerDrag(s)
 									pg.MoveOrPlaceIssue(s, d.ID, protocol.IssueStatus(d.From), colStatus, "")
 								}).

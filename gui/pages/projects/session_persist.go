@@ -416,7 +416,6 @@ func (pg *Page) activateSession(
 	tg = pg.ensureTasksLocked()
 	hasRepoDir := repoTargetDirLocked(repo) != ""
 
-	pg.notifySelectSession(sid)
 	pg.applyRestoredSessionSignals(nextDraft, nextFile)
 	pg.hydrateRestoredSessionFilesAsync(s, repo)
 	pg.schedulePersistProjectsState(s)
@@ -501,7 +500,6 @@ func (pg *Page) switchActiveSessionWithDraft(s *state.App, repo *RepoEntry, sid,
 	targetKey := pg.sessionKeyForRepoSessionLocked(repo, sid)
 	nextDraft, nextFile := pg.restoreSessionUILocked(targetKey, fallbackRuntime)
 
-	pg.notifySelectSession(sid)
 	pg.applyRestoredSessionSignals(nextDraft, nextFile)
 	pg.hydrateRestoredSessionFilesAsync(s, repo)
 	pg.schedulePersistProjectsState(s)

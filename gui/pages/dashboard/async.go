@@ -1,0 +1,233 @@
+package dashboard
+
+import (
+	"context"
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo/style"
+	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/design"
+	"vibevalley.dev/vibevalley/gui/state"
+	"vibevalley.dev/vibevalley/internal/client/bridge"
+	"vibevalley.dev/vibevalley/internal/core"
+	"vibevalley.dev/vibevalley/internal/protocol"
+)
+
+type digestAsyncKey struct {
+	boardSeq    int64
+	issuesStamp int64
+	reloadRev   uint64
+}
+
+type retroAsyncKey struct {
+	boardSeq    int64
+	issuesStamp int64
+	window      protocol.RetroWindow
+	reloadRev   uint64
+}
+
+func isBridgeUnattachedErr(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := err.Error()
+	return msg == "bridge: embedded server not ready" || msg == "bridge: remote transport not connected"
+}
+
+func boardSeqGetter(s *state.App) func() int64 {
+	if s == nil || s.Store == nil || s.Store.Board == nil {
+		return func() int64 { return 0 }
+	}
+	return s.Store.Board.Select(func(b *protocol.BoardSlice) int64 { return b.Seq }).Get
+}
+
+func issuesStampGetter(s *state.App) func() int64 {
+	if s == nil || s.Store == nil || s.Store.Stamps == nil {
+		return func() int64 { return 0 }
+	}
+	return s.Store.Stamps.Select(func(d *protocol.DomainStamps) int64 { return d.Issues }).Get
+}
+
+func appBridge(s *state.App) *bridge.Bridge {
+	if s == nil {
+		return nil
+	}
+	return s.Bridge
+}
+
+func bridgeBoardSnapshot(b *bridge.Bridge) *protocol.BoardSlice {
+	if b != nil {
+		if snap := b.Board(); snap != nil {
+			return snap
+		}
+	}
+	return &protocol.BoardSlice{}
+}
+
+func bridgeSessionsSnapshot(b *bridge.Bridge) *protocol.SessionsSlice {
+	if b != nil {
+		if snap := b.Sessions(); snap != nil {
+			return snap
+		}
+	}
+	return &protocol.SessionsSlice{}
+}
+
+func (st *Page) newDigestAsync(s *state.App) *myui.Async[protocol.MorningDigest] {
+	boardSeq := boardSeqGetter(s)
+	issuesStamp := issuesStampGetter(s)
+	reloadRev := st.ensureDigestReloadRev()
+	b := appBridge(s)
+	return myui.NewAsync(func() digestAsyncKey {
+		return digestAsyncKey{
+			boardSeq:    boardSeq(),
+			issuesStamp: issuesStamp(),
+			reloadRev:   reloadRev.Get(),
+		}
+	}, func(parentCtx context.Context, _ digestAsyncKey) (protocol.MorningDigest, error) {
+		if b == nil {
+			return deriveMorningDigestFromSlices(&protocol.BoardSlice{}, &protocol.SessionsSlice{}), nil
+		}
+		ctx, cancel := context.WithTimeout(parentCtx, 3*time.Second)
+		defer cancel()
+		got, err := b.Call(ctx, protocol.OpIssueDigestGet, protocol.IssueDigestGetInput{})
+		if err != nil {
+			if isBridgeUnattachedErr(err) {
+				return deriveMorningDigestFromSlices(bridgeBoardSnapshot(b), bridgeSessionsSnapshot(b)), nil
+			}
+			return protocol.MorningDigest{}, err
+		}
+		if got.GeneratedAt == 0 && len(got.RepoHealth) == 0 && len(got.Triage) == 0 &&
+			len(got.Progress.CompletedRecent) == 0 && got.Progress.RunsTotal == 0 {
+			return deriveMorningDigestFromSlices(bridgeBoardSnapshot(b), bridgeSessionsSnapshot(b)), nil
+		}
+		return got, nil
+	})
+}
+
+func (st *Page) newRetroAsync(s *state.App) *myui.Async[protocol.IssueRetroReport] {
+	boardSeq := boardSeqGetter(s)
+	issuesStamp := issuesStampGetter(s)
+	winSig := st.ensureRetroWindowSig()
+	reloadRev := st.ensureRetroReloadRev()
+	b := appBridge(s)
+	return myui.NewAsync(func() retroAsyncKey {
+		win := winSig.Get()
+		if win == "" {
+			win = protocol.RetroWindowDays7
+		}
+		return retroAsyncKey{
+			boardSeq:    boardSeq(),
+			issuesStamp: issuesStamp(),
+			window:      win,
+			reloadRev:   reloadRev.Get(),
+		}
+	}, func(parentCtx context.Context, key retroAsyncKey) (protocol.IssueRetroReport, error) {
+		if b == nil {
+			return core.IssueRetro(nil, key.window, time.Now().UnixMilli()), nil
+		}
+		wCopy := key.window
+		ctx, cancel := context.WithTimeout(parentCtx, 3*time.Second)
+		defer cancel()
+		got, err := b.Call(ctx, protocol.OpIssueRetroGet, protocol.IssueRetroGetInput{Window: &wCopy})
+		if err != nil {
+			if isBridgeUnattachedErr(err) {
+				return core.IssueRetro(bridgeBoardSnapshot(b).Issues, key.window, time.Now().UnixMilli()), nil
+			}
+			return protocol.IssueRetroReport{}, err
+		}
+		if got.Window == "" && got.CompletedCount == 0 && len(got.ByRepo) == 0 && len(got.ByAgent) == 0 &&
+			got.CompletionRatePct == nil && got.CycleTime.MedianMs == nil && got.ReworkRatePct == nil {
+			return core.IssueRetro(bridgeBoardSnapshot(b).Issues, key.window, time.Now().UnixMilli()), nil
+		}
+		return got, nil
+	})
+}
+
+func renderDashboardAsyncLoadingCard(s *state.App, p design.Palette, section string) {
+	myui.Row().
+		Label("dashboard-async-loading-"+section).
+		Style(
+			style.Width(style.Percent(100)),
+			style.Padding(14, 16, 14, 16),
+			style.Gap(10),
+			style.Align(style.Center),
+			style.Radius(design.DefaultRadii.LG),
+			style.Background(p.Elevated),
+			style.BorderWidth(1),
+			style.BorderColor(p.Line),
+		).
+		Children(func() {
+			design.Spinner(14, p.Muted)
+			design.Text(uxText(s, "正在加载看板数据…", "Loading dashboard data…"), design.RoleMuted, p)
+		})
+}
+
+func renderDashboardAsyncErrorCard(s *state.App, p design.Palette, section string, err error, reset func()) {
+	msg := uxText(s, "加载失败，请重试。", "Failed to load data.")
+	if err != nil && strings.TrimSpace(err.Error()) != "" {
+		msg = err.Error()
+	}
+	myui.Row().
+		Label("dashboard-async-error-"+section).
+		Style(
+			style.Width(style.Percent(100)),
+			style.Padding(12, 16, 12, 16),
+			style.Gap(12),
+			style.Align(style.Center),
+			style.Justify(style.SpaceBetween),
+			style.Radius(design.DefaultRadii.LG),
+			style.Background(p.WarnSoft),
+			style.BorderWidth(1),
+			style.BorderColor(p.Berry),
+		).
+		Children(func() {
+			myui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(8), style.Align(style.Center)).Children(func() {
+				design.Icon("warn", 14, p.Berry)
+				design.Text(msg, design.RoleMuted, p, style.TextColor(p.Berry), style.Grow(1), style.MinWidth(0))
+			})
+			design.ActionButton(uxText(s, "重试", "Retry"), design.ButtonSecondary, p).
+				Label("dashboard-async-retry-" + section).
+				OnClick(reset)
+		})
+}
+
+func renderDashboardAsyncPendingPill(s *state.App, p design.Palette, section string) {
+	myui.Row().
+		Label("dashboard-async-pending-"+section).
+		Style(style.Gap(6), style.Align(style.Center)).
+		Children(func() {
+			design.Spinner(12, p.Muted)
+			design.Text(uxText(s, "正在同步…", "Updating…"), design.RoleCaption, p, style.TextColor(p.Muted))
+		})
+}
+
+func renderDashboardAsyncSection[T any](
+	s *state.App,
+	p design.Palette,
+	section string,
+	data *myui.Async[T],
+	render func(T),
+) {
+	if data == nil {
+		return
+	}
+	myui.Errored(func(err error, reset func()) {
+		renderDashboardAsyncErrorCard(s, p, section, err, reset)
+	}, func() {
+		myui.Loading(func() {
+			renderDashboardAsyncLoadingCard(s, p, section)
+		}, func() {
+			myui.Show(func() bool {
+				return myui.IsPending(func() { _ = data.Get() })
+			}, func() {
+				renderDashboardAsyncPendingPill(s, p, section)
+			})
+			myui.Dynamic(func() {
+				v := data.Get()
+				render(v)
+			})
+		})
+	})
+}

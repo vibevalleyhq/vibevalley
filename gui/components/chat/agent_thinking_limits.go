@@ -30,7 +30,7 @@ const (
 
 // AgentLoadingProps configures the canonical AgentLoading live indicator.
 type AgentLoadingProps struct {
-	Mode       AgentLoadingMode
+	Mode       ThinkingMode
 	Label      string
 	Stage      string
 	Detail     string

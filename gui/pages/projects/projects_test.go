@@ -91,7 +91,7 @@ func TestProjectsPageLayoutPreservesMainStageAcrossPaneToggles(t *testing.T) {
 			},
 			RenderMainStage: func() {
 				myui.Column().Label("projects-main-stage").Style(style.Grow(1), style.MinWidth(0), style.Height(style.Percent(100))).Children(func() {
-					bizchat.Composer(design.LightPalette, bizchat.ComposerProps{
+					bizchat.PromptInput(design.LightPalette, bizchat.PromptInputProps{
 						DraftSig:       draft,
 						FocusedSig:     focused,
 						ModelMenuSig:   modelOpen,

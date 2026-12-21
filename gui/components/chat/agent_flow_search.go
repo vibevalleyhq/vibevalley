@@ -22,11 +22,11 @@ type SearchSourceListProps struct {
 	Query        string
 	Dir          string
 	Glob         string
-	Sources      []SearchSourceItem
+	Sources      []WebSearchSource
 	CodeGroups   []SearchMatchGroup
 	HasWorkspace bool
 	OnOpenURL    func(url string)
-	OnOpenSource func(SearchSourceItem)
+	OnOpenSource func(WebSearchSource)
 	OnOpenFile   func(path string)
 	// LabelPrefix overrides the default "search-source" element label prefix.
 	LabelPrefix string
@@ -146,7 +146,7 @@ func SearchSourceList(props SearchSourceListProps, p design.Palette) myui.Elemen
 	})
 }
 
-func renderSearchSourceCard(prefix string, idx int, s SearchSourceItem, onOpenSource func(SearchSourceItem), onOpenURL func(string), p design.Palette) {
+func renderSearchSourceCard(prefix string, idx int, s WebSearchSource, onOpenSource func(WebSearchSource), onOpenURL func(string), p design.Palette) {
 	row := myui.ButtonBase().Label(fmt.Sprintf("%s-item-%d", prefix, idx)).BaseStyle(
 		agentFlowSourceCard,
 		style.Background(p.Side),

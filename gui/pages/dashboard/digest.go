@@ -15,15 +15,7 @@ import (
 	"vibevalley.dev/vibevalley/locales"
 )
 
-func renderMorningDigestCard(s *state.App, p design.Palette, st *Page, digest protocol.MorningDigest) {
-	pendingTriage := make([]protocol.BacklogTriageSuggestion, 0, len(digest.Triage))
-	for _, t := range digest.Triage {
-		if st.triageConfirmed[t.Id] || st.triageDismissed[t.Id] {
-			continue
-		}
-		pendingTriage = append(pendingTriage, t)
-	}
-
+func renderMorningDigestCard(s *state.App, p design.Palette, st *Page, digestAsync *myui.Async[protocol.MorningDigest]) {
 	myui.Column().
 		Label("dashboard-morning-digest").
 		Style(
@@ -35,7 +27,7 @@ func renderMorningDigestCard(s *state.App, p design.Palette, st *Page, digest pr
 			style.Overflow(style.Clip),
 		).
 		Children(func() {
-			// Card Header
+			// Card Header (kept mounted across async loading/error states so Refresh stays interactive)
 			myui.Row().Style(
 				style.Width(style.Percent(100)),
 				style.Padding(12, 16, 12, 16),
@@ -67,9 +59,8 @@ func renderMorningDigestCard(s *state.App, p design.Palette, st *Page, digest pr
 						style.Cursor(style.CursorPointer),
 					).
 					OnClick(func() {
-						st.digestLoaded = false
-						st.refreshCount++
-						s.Bump()
+						st.digest = nil
+						st.bumpDigestReload()
 					}).
 					Children(func() {
 						design.Icon("refresh", 12, p.Muted)
@@ -77,8 +68,25 @@ func renderMorningDigestCard(s *state.App, p design.Palette, st *Page, digest pr
 					})
 			})
 
-			// Card Body
-			myui.Column().Style(style.Width(style.Percent(100)), style.Padding(16), style.Gap(16)).Children(func() {
+			// Card Body (native myui.Errored + myui.Loading + myui.IsPending)
+			myui.Column().Style(style.Width(style.Percent(100)), style.Padding(16), style.Gap(12)).Children(func() {
+				renderDashboardAsyncSection(s, p, "digest", digestAsync, func(digest protocol.MorningDigest) {
+					renderMorningDigestBody(s, p, st, digest)
+				})
+			})
+		})
+}
+
+func renderMorningDigestBody(s *state.App, p design.Palette, st *Page, digest protocol.MorningDigest) {
+	pendingTriage := make([]protocol.BacklogTriageSuggestion, 0, len(digest.Triage))
+	for _, t := range digest.Triage {
+		if st.triageConfirmed[t.Id] || st.triageDismissed[t.Id] {
+			continue
+		}
+		pendingTriage = append(pendingTriage, t)
+	}
+
+	myui.Column().Label("dashboard-morning-digest-body").Style(style.Width(style.Percent(100)), style.Gap(16)).Children(func() {
 				// Part 1: Overnight Progress
 				myui.Column().Style(style.Width(style.Percent(100)), style.Gap(8)).Children(func() {
 					design.Text(locales.Dashboard1OvernightProgressPending(), design.RoleBody, p)
@@ -240,5 +248,4 @@ func renderMorningDigestCard(s *state.App, p design.Palette, st *Page, digest pr
 					})
 				}
 			})
-		})
 }

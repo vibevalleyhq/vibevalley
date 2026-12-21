@@ -32,9 +32,6 @@ type AgentTeamPanelProps struct {
 	OnSelectAgentFilt func(agent string)
 }
 
-// SwarmPanelProps is a forwarding alias for AgentTeamPanelProps until callers switch directly.
-type SwarmPanelProps = AgentTeamPanelProps
-
 var (
 	teamPanelRootStyle = style.Of(
 		style.NoShrink(true),
@@ -86,11 +83,6 @@ func swarmTone(state string) design.TagTone {
 	default:
 		return design.TagToneNeutral
 	}
-}
-
-// SwarmPanel forwards to AgentTeamPanel until callers switch directly.
-func SwarmPanel(p design.Palette, props SwarmPanelProps) {
-	AgentTeamPanel(p, props)
 }
 
 // AgentTeamPanel renders the multi-agent team inspection panel with shared goal header,
@@ -188,7 +180,7 @@ func renderSwarmTabs(p design.Palette, activeTab string, memberCount int, msgCou
 		})
 }
 
-func renderSwarmOverview(p design.Palette, props SwarmPanelProps, sw *SwarmView, memberMap map[string]SwarmMemberView) {
+func renderSwarmOverview(p design.Palette, props AgentTeamPanelProps, sw *SwarmView, memberMap map[string]SwarmMemberView) {
 	ovSV := design.ScrollContainer(p, func() {
 		myui.Column().Style(style.Padding(10, 12, 10, 12), style.Gap(8), style.Width(style.Percent(100))).Children(func() {
 			if sw.GoalTitle != "" || sw.GoalLine != "" {
@@ -291,7 +283,7 @@ func renderSwarmOverview(p design.Palette, props SwarmPanelProps, sw *SwarmView,
 	ovSV.Style(style.Grow(1), style.MinHeight(0))
 }
 
-func renderSwarmRoster(p design.Palette, props SwarmPanelProps, sw *SwarmView, memberMap map[string]SwarmMemberView) {
+func renderSwarmRoster(p design.Palette, props AgentTeamPanelProps, sw *SwarmView, memberMap map[string]SwarmMemberView) {
 	sorted := append([]SwarmMemberView(nil), sw.Members...)
 	slices.SortStableFunc(sorted, func(a, b SwarmMemberView) int {
 		if a.Role == "coordinator" && b.Role != "coordinator" {
@@ -369,7 +361,7 @@ func renderSwarmRoster(p design.Palette, props SwarmPanelProps, sw *SwarmView, m
 	})
 }
 
-func renderSwarmBoard(p design.Palette, props SwarmPanelProps, sw *SwarmView, agentFilter string) {
+func renderSwarmBoard(p design.Palette, props AgentTeamPanelProps, sw *SwarmView, agentFilter string) {
 	querySig := props.BoardQuerySig
 	if querySig == nil {
 		querySig = myui.NewSignal("")

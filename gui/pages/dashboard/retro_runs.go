@@ -12,17 +12,15 @@ import (
 	"vibevalley.dev/vibevalley/locales"
 )
 
-func renderDashboardRetro(s *state.App, p design.Palette, st *Page) {
-	board := boardSliceGet(s)
+func renderDashboardRetro(s *state.App, p design.Palette, st *Page, retroAsync *myui.Async[protocol.IssueRetroReport]) {
 	win := st.retroWindow
 	if win == "" {
 		win = protocol.RetroWindowDays7
 	}
-	report := st.ResolveRetroReport(s, board, win)
 
 	myui.Column().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Padding(20, 24, 32, 24)).Children(func() {
 		myui.Column().Label("dashboard-retro-view").Style(style.Width(style.Percent(100)), style.MaxWidth(1024), style.Gap(16)).Children(func() {
-			// Window Selector Bar
+			// Window Selector Bar (kept mounted across async loading/error states)
 			myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
 				design.Text(locales.DashboardDeliveryRetrospectiveCycleMetrics(), design.RoleHeading, p)
 				design.SegmentedControl([]design.SegmentedOption{
@@ -32,37 +30,46 @@ func renderDashboardRetro(s *state.App, p design.Palette, st *Page) {
 					{ID: string(protocol.RetroWindowAll), Label: locales.CommonAll(), TestLabel: "Retro All"},
 				}, string(win), func(next string) {
 					st.retroWindow = protocol.RetroWindow(next)
+					st.ensureRetroWindowSig().Set(st.retroWindow)
 					st.retro = nil
 					s.Bump()
 				}, p)
 			})
 
-			// 4 Retro KPIs
-			compRate := "—"
-			if report.CompletionRatePct != nil {
-				compRate = fmt.Sprintf("%.1f%%", report.CompletionRatePct.Get())
-			}
-			cycleText := "—"
-			if report.CycleTime.MedianMs != nil {
-				cycleText = formatDurationCompact(*report.CycleTime.MedianMs, s)
-			}
-			reworkRate := "—"
-			if report.ReworkRatePct != nil {
-				reworkRate = fmt.Sprintf("%.1f%%", report.ReworkRatePct.Get())
-			}
-
-			myui.Row().Style(style.Width(style.Percent(100)), style.Gap(12)).Children(func() {
-				renderDashboardKpiCard("retro-kpi-completed", "check", locales.DashboardCompleted(), fmt.Sprintf("%d", report.CompletedCount), "ok", false, nil, p)
-				renderDashboardKpiCard("retro-kpi-rate", "issues", locales.DashboardCompletionRate(), compRate, "", false, nil, p)
-				renderDashboardKpiCard("retro-kpi-cycle", "clock", locales.DashboardMedianCycleTime(), cycleText, "", false, nil, p)
-				renderDashboardKpiCard("retro-kpi-rework", "retry", locales.DashboardReworkRate(), reworkRate, "", report.ReworkIssueCount > 0, nil, p)
+			renderDashboardAsyncSection(s, p, "retro", retroAsync, func(report protocol.IssueRetroReport) {
+				renderDashboardRetroBody(s, p, report)
 			})
+		})
+	})
+}
 
-			// Breakdown by Repo & Agent
-			myui.Row().Style(style.Width(style.Percent(100)), style.Gap(16), style.Align(style.Start)).Children(func() {
-				renderRetroBreakdownCard(s, p, locales.DashboardByRepository(), report.ByRepo, locales.DashboardNoRepo())
-				renderRetroBreakdownCard(s, p, locales.DashboardByTeammate(), report.ByAgent, locales.DashboardUnassigned())
-			})
+func renderDashboardRetroBody(s *state.App, p design.Palette, report protocol.IssueRetroReport) {
+	// 4 Retro KPIs
+	compRate := "—"
+	if report.CompletionRatePct != nil {
+		compRate = fmt.Sprintf("%.1f%%", report.CompletionRatePct.Get())
+	}
+	cycleText := "—"
+	if report.CycleTime.MedianMs != nil {
+		cycleText = formatDurationCompact(*report.CycleTime.MedianMs, s)
+	}
+	reworkRate := "—"
+	if report.ReworkRatePct != nil {
+		reworkRate = fmt.Sprintf("%.1f%%", report.ReworkRatePct.Get())
+	}
+
+	myui.Column().Label("dashboard-retro-body").Style(style.Width(style.Percent(100)), style.Gap(16)).Children(func() {
+		myui.Row().Style(style.Width(style.Percent(100)), style.Gap(12)).Children(func() {
+			renderDashboardKpiCard("retro-kpi-completed", "check", locales.DashboardCompleted(), fmt.Sprintf("%d", report.CompletedCount), "ok", false, nil, p)
+			renderDashboardKpiCard("retro-kpi-rate", "issues", locales.DashboardCompletionRate(), compRate, "", false, nil, p)
+			renderDashboardKpiCard("retro-kpi-cycle", "clock", locales.DashboardMedianCycleTime(), cycleText, "", false, nil, p)
+			renderDashboardKpiCard("retro-kpi-rework", "retry", locales.DashboardReworkRate(), reworkRate, "", report.ReworkIssueCount > 0, nil, p)
+		})
+
+		// Breakdown by Repo & Agent
+		myui.Row().Style(style.Width(style.Percent(100)), style.Gap(16), style.Align(style.Start)).Children(func() {
+			renderRetroBreakdownCard(s, p, locales.DashboardByRepository(), report.ByRepo, locales.DashboardNoRepo())
+			renderRetroBreakdownCard(s, p, locales.DashboardByTeammate(), report.ByAgent, locales.DashboardUnassigned())
 		})
 	})
 }

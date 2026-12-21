@@ -733,7 +733,6 @@ func (pg *Page) commitOpenedWorkspace(s *state.App, repo *RepoEntry, expectedKey
 	pg.SessionStatusNotice = ""
 	nextDraft, nextFile := pg.restoreSessionUILocked(sessKey, rt)
 
-	pg.notifySelectSession(openedID)
 	pg.applyRestoredSessionSignals(nextDraft, nextFile)
 	pg.schedulePersistProjectsState(s)
 

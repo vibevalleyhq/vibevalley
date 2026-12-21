@@ -3,6 +3,7 @@ package dashboard
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"slices"
 	"sync"
 	"testing"
@@ -15,15 +16,60 @@ import (
 )
 
 type stubDashboardTransport struct {
-	mu     sync.Mutex
-	bundle protocol.SliceBundle
-	ops    []string
+	mu      sync.Mutex
+	bundle  protocol.SliceBundle
+	ops     []string
+	failOps map[string]error
+	gates   map[string]chan struct{}
 }
 
-func (st *stubDashboardTransport) Call(_ context.Context, op string, _ json.RawMessage) (bridge.CallReply, error) {
+func (st *stubDashboardTransport) blockOp(op string) chan struct{} {
+	ch := make(chan struct{})
+	st.mu.Lock()
+	if st.gates == nil {
+		st.gates = make(map[string]chan struct{})
+	}
+	st.gates[op] = ch
+	st.mu.Unlock()
+	return ch
+}
+
+func (st *stubDashboardTransport) clearGate(op string) {
+	st.mu.Lock()
+	delete(st.gates, op)
+	st.mu.Unlock()
+}
+
+func (st *stubDashboardTransport) setFail(op string, err error) {
+	st.mu.Lock()
+	if st.failOps == nil {
+		st.failOps = make(map[string]error)
+	}
+	if err == nil {
+		delete(st.failOps, op)
+	} else {
+		st.failOps[op] = err
+	}
+	st.mu.Unlock()
+}
+
+func (st *stubDashboardTransport) Call(ctx context.Context, op string, _ json.RawMessage) (bridge.CallReply, error) {
 	st.mu.Lock()
 	st.ops = append(st.ops, op)
+	ch := st.gates[op]
+	failErr := st.failOps[op]
 	st.mu.Unlock()
+
+	if ch != nil {
+		select {
+		case <-ch:
+		case <-ctx.Done():
+			return bridge.CallReply{}, ctx.Err()
+		}
+	}
+	if failErr != nil {
+		return bridge.CallReply{}, failErr
+	}
 	switch op {
 	case protocol.OpIssueDigestGet.Op():
 		raw, _ := json.Marshal(protocol.MorningDigest{
@@ -45,7 +91,7 @@ func (st *stubDashboardTransport) Call(_ context.Context, op string, _ json.RawM
 		})
 		return bridge.CallReply{Seq: 1, Payload: raw}, nil
 	case protocol.OpIssueRetroGet.Op():
-		raw, _ := json.Marshal(protocol.IssueRetroReport{CompletedCount: 3})
+		raw, _ := json.Marshal(protocol.IssueRetroReport{Window: protocol.RetroWindowDays7, CompletedCount: 3})
 		return bridge.CallReply{Seq: 1, Payload: raw}, nil
 	case protocol.OpIssueTriageConfirm.Op():
 		raw, _ := json.Marshal(protocol.AppliedIssue{Seq: 2})
@@ -70,7 +116,21 @@ func (st *stubDashboardTransport) callOps() []string {
 	return slices.Clone(st.ops)
 }
 
-func TestDashboardSolid2StampsAndForStoreRuns(t *testing.T) {
+func waitForDashboardAsync(t *testing.T, tt *myui.Tester, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		tt.Frame()
+		if cond() {
+			return
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	tt.Frame()
+}
+
+func newDashboardTestHarness(t *testing.T) (*Page, *state.App, *stubDashboardTransport) {
+	t.Helper()
 	now := time.Now().UnixMilli()
 	stub := &stubDashboardTransport{
 		bundle: protocol.SliceBundle{
@@ -100,37 +160,50 @@ func TestDashboardSolid2StampsAndForStoreRuns(t *testing.T) {
 	}
 	s := state.NewApp(b, false)
 	pg := New()
-	defer func() {
+	t.Cleanup(func() {
 		pg.Close()
 		s.Close()
 		b.Close()
-	}()
+	})
+	return pg, s, stub
+}
+
+func TestDashboardSolid2StampsAndForStoreRuns(t *testing.T) {
+	pg, s, stub := newDashboardTestHarness(t)
 
 	tt := myui.NewTester(func() { pg.Render(s) }, 1280, 900)
 	defer tt.Close()
-	tt.Frame()
+	waitForDashboardAsync(t, tt, func() bool {
+		_, ok := tt.Find("dashboard-morning-digest-body")
+		return ok && countOp(stub.callOps(), protocol.OpIssueDigestGet.Op()) > 0
+	})
 
 	initialDigestCalls := countOp(stub.callOps(), protocol.OpIssueDigestGet.Op())
 	if initialDigestCalls == 0 {
 		t.Fatalf("expected initial OpIssueDigestGet call, got %v", stub.callOps())
 	}
 
-	// Bump DomainStamps.Issues -> invalidates digest cache and re-fetches via typed OpIssueDigestGet.
+	// Bump DomainStamps.Issues -> wakes digest myui.NewAsync and re-fetches via typed OpIssueDigestGet.
 	var opsBundle protocol.SliceBundle
 	opsBundle.Ops.Seq = 2
 	opsBundle.Ops.Stamps = protocol.DomainStamps{Issues: 1}
 	s.Bridge.ApplyBundle(protocol.SliceMaskOps, opsBundle)
 	s.BumpSlice(protocol.SliceMaskOps)
-	tt.Frame()
+	waitForDashboardAsync(t, tt, func() bool {
+		return countOp(stub.callOps(), protocol.OpIssueDigestGet.Op()) > initialDigestCalls
+	})
 
 	if got := countOp(stub.callOps(), protocol.OpIssueDigestGet.Op()); got <= initialDigestCalls {
 		t.Fatalf("expected Issues stamp bump to reload digest (%d -> %d)", initialDigestCalls, got)
 	}
 
-	// Switch to Retro tab -> invokes typed OpIssueRetroGet.
+	// Switch to Retro tab -> invokes typed OpIssueRetroGet via myui.NewAsync.
 	pg.SetTab("retro")
 	s.Bump()
-	tt.Frame()
+	waitForDashboardAsync(t, tt, func() bool {
+		_, ok := tt.Find("dashboard-retro-body")
+		return ok && slices.Contains(stub.callOps(), protocol.OpIssueRetroGet.Op())
+	})
 	if !slices.Contains(stub.callOps(), protocol.OpIssueRetroGet.Op()) {
 		t.Fatalf("expected %s in %v", protocol.OpIssueRetroGet.Op(), stub.callOps())
 	}
@@ -162,6 +235,113 @@ func TestDashboardSolid2StampsAndForStoreRuns(t *testing.T) {
 
 	if len(tt.Untracked()) != 0 || len(tt.StaticEffects()) != 0 || len(tt.StoreWrites()) != 0 {
 		t.Fatalf("reactive issues: untracked=%v static=%v storeWrites=%v", tt.Untracked(), tt.StaticEffects(), tt.StoreWrites())
+	}
+}
+
+func TestDashboardNativeAsyncLoadingErroredRetryAndPending(t *testing.T) {
+	cases := []struct {
+		name       string
+		tab        string
+		op         string
+		loadingLbl string
+		errorLbl   string
+		retryLbl   string
+		pendingLbl string
+		bodyLbl    string
+	}{
+		{
+			name:       "digest",
+			tab:        "overview",
+			op:         protocol.OpIssueDigestGet.Op(),
+			loadingLbl: "dashboard-async-loading-digest",
+			errorLbl:   "dashboard-async-error-digest",
+			retryLbl:   "dashboard-async-retry-digest",
+			pendingLbl: "dashboard-async-pending-digest",
+			bodyLbl:    "dashboard-morning-digest-body",
+		},
+		{
+			name:       "retro",
+			tab:        "retro",
+			op:         protocol.OpIssueRetroGet.Op(),
+			loadingLbl: "dashboard-async-loading-retro",
+			errorLbl:   "dashboard-async-error-retro",
+			retryLbl:   "dashboard-async-retry-retro",
+			pendingLbl: "dashboard-async-pending-retro",
+			bodyLbl:    "dashboard-retro-body",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			pg, s, stub := newDashboardTestHarness(t)
+			pg.SetTab(tc.tab)
+			gate1 := stub.blockOp(tc.op)
+			stub.setFail(tc.op, errors.New("dashboard rpc unavailable"))
+
+			tt := myui.NewTester(func() { pg.Render(s) }, 1280, 900)
+			defer tt.Close()
+			tt.Frame()
+
+			// 1. Initial load displays myui.Loading fallback while fetch is blocked.
+			if _, ok := tt.Find(tc.loadingLbl); !ok {
+				t.Fatalf("expected loading fallback %q while %s is in flight", tc.loadingLbl, tc.op)
+			}
+
+			// 2. Release gate with failure -> myui.Errored shows error card + Retry button.
+			close(gate1)
+			waitForDashboardAsync(t, tt, func() bool {
+				_, ok := tt.Find(tc.errorLbl)
+				return ok
+			})
+			if _, ok := tt.Find(tc.errorLbl); !ok {
+				t.Fatalf("expected error boundary %q after failed fetch", tc.errorLbl)
+			}
+
+			// 3. Clear error & click Retry -> reset() refetches and renders resolved body.
+			stub.setFail(tc.op, nil)
+			stub.clearGate(tc.op)
+			if err := tt.Click(tc.retryLbl); err != nil {
+				t.Fatalf("click retry %q: %v", tc.retryLbl, err)
+			}
+			waitForDashboardAsync(t, tt, func() bool {
+				_, ok := tt.Find(tc.bodyLbl)
+				return ok
+			})
+			if _, ok := tt.Find(tc.bodyLbl); !ok {
+				_, errStill := tt.Find(tc.errorLbl)
+				_, loadStill := tt.Find(tc.loadingLbl)
+				t.Fatalf("expected resolved body %q after retry (errStill=%v loadStill=%v ops=%v texts=%v)", tc.bodyLbl, errStill, loadStill, stub.callOps(), tt.Texts())
+			}
+
+			// 4. Issues stamp bump with blocked fetch -> keeps body visible AND displays myui.IsPending pill.
+			gate2 := stub.blockOp(tc.op)
+			var opsBundle protocol.SliceBundle
+			opsBundle.Ops.Seq = 2
+			opsBundle.Ops.Stamps = protocol.DomainStamps{Issues: 1}
+			s.Bridge.ApplyBundle(protocol.SliceMaskOps, opsBundle)
+			s.BumpSlice(protocol.SliceMaskOps)
+			waitForDashboardAsync(t, tt, func() bool {
+				_, ok := tt.Find(tc.pendingLbl)
+				return ok
+			})
+			if _, ok := tt.Find(tc.pendingLbl); !ok {
+				t.Fatalf("expected pending pill %q during stamp refresh", tc.pendingLbl)
+			}
+			if _, ok := tt.Find(tc.bodyLbl); !ok {
+				t.Fatalf("expected resolved body %q to stay visible while pending", tc.bodyLbl)
+			}
+
+			close(gate2)
+			waitForDashboardAsync(t, tt, func() bool {
+				_, pending := tt.Find(tc.pendingLbl)
+				return !pending
+			})
+
+			if len(tt.Untracked()) != 0 || len(tt.StaticEffects()) != 0 || len(tt.StoreWrites()) != 0 || len(tt.OwnedWrites()) != 0 {
+				t.Fatalf("reactive issues: untracked=%v static=%v storeWrites=%v ownedWrites=%v",
+					tt.Untracked(), tt.StaticEffects(), tt.StoreWrites(), tt.OwnedWrites())
+			}
+		})
 	}
 }
 

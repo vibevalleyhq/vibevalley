@@ -96,7 +96,6 @@ func (pg *Page) openSessionWithRuntime(s *state.App, repo *RepoEntry, runtimeID 
 	}
 	tg := pg.ensureTasksLocked()
 
-	pg.notifySelectSession("")
 	pg.applyRestoredSessionSignals(nextDraft, nextFile)
 	pg.schedulePersistProjectsState(s)
 	pg.focusComposerInput()
@@ -174,7 +173,6 @@ func (pg *Page) archiveSessionWithUndo(s *state.App, repo *RepoEntry, sessionKey
 	nextDraft, nextFile := pg.restoreSessionUILocked(pg.sessionKeyForRepoSessionLocked(repo, nextSID), nextRT)
 	tg := pg.ensureTasksLocked()
 
-	pg.notifySelectSession(nextSID)
 	pg.applyRestoredSessionSignals(nextDraft, nextFile)
 	pg.hydrateRestoredSessionFilesAsync(s, repo)
 	pg.schedulePersistProjectsState(s)
@@ -250,7 +248,6 @@ func (pg *Page) restoreArchivedSession(s *state.App, snap archivedSessionSnapsho
 		}
 	}
 	nextDraft, nextFile := pg.restoreSessionUILocked(pg.sessionKeyForRepoSessionLocked(repo, snap.SessionID), snap.Runtime)
-	pg.notifySelectSession(snap.SessionID)
 	pg.applyRestoredSessionSignals(nextDraft, nextFile)
 	pg.hydrateRestoredSessionFilesAsync(s, repo)
 	pg.schedulePersistProjectsState(s)

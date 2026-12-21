@@ -366,9 +366,9 @@ func ToolPreviewBody(p design.Palette, props ToolUseBarProps) {
 			case ToolPreviewWeb:
 				hasRich = true
 				if len(pv.WebSources) > 0 {
-					sources := make([]SearchSourceItem, 0, len(pv.WebSources))
+					sources := make([]WebSearchSource, 0, len(pv.WebSources))
 					for _, src := range pv.WebSources {
-						sources = append(sources, SearchSourceItem{
+						sources = append(sources, WebSearchSource{
 							Title:   src.Title,
 							Domain:  src.Domain,
 							Snippet: src.Snippet,

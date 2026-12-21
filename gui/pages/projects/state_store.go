@@ -330,7 +330,7 @@ func (pg *Page) applyLoadedPersistedState(s *state.App, loaded persistedLoadResu
 	envSnap := loaded.envSnap
 	hasEnv := loaded.hasEnv
 
-	var nextDraft, nextFile, restoredSID string
+	var nextDraft, nextFile string
 	var sideW float32
 	hasRestore := false
 
@@ -459,7 +459,6 @@ func (pg *Page) applyLoadedPersistedState(s *state.App, loaded persistedLoadResu
 			sid = sw.SessionID()
 			rt = sw.Runtime
 		}
-		restoredSID = sid
 		key := pg.sessionKeyForRepoSessionLocked(active, sid)
 		if !key.IsEmpty() {
 			nextDraft, nextFile = pg.restoreSessionUILocked(key, rt)
@@ -470,7 +469,6 @@ func (pg *Page) applyLoadedPersistedState(s *state.App, loaded persistedLoadResu
 		pg.SidebarWidth.Set(sideW)
 	}
 	if hasRestore {
-		pg.notifySelectSession(restoredSID)
 		pg.applyRestoredSessionSignals(nextDraft, nextFile)
 	}
 	_ = s

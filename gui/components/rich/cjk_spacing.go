@@ -31,9 +31,7 @@ func cjkGapPt(fontSize float32) float32 {
 }
 
 // CJKRun is one contiguous text segment emitted by SplitCJKAutospace.
-type CJKRun = cjkRun
-
-type cjkRun struct {
+type CJKRun struct {
 	Text     string
 	PadStart bool
 }
@@ -81,11 +79,11 @@ func needsCJKGap(prev, next rune) bool {
 // splitCJKAutospace splits prose at CJK<->Latin/digit boundaries so each run can
 // receive purely visual PaddingStart without injecting Unicode spaces into the
 // underlying text (preserving exact clipboard copy and search semantics).
-func splitCJKAutospace(text string, prev rune) ([]cjkRun, rune) {
+func splitCJKAutospace(text string, prev rune) ([]CJKRun, rune) {
 	if text == "" {
 		return nil, prev
 	}
-	var runs []cjkRun
+	var runs []CJKRun
 	segStart := 0
 	segPad := false
 	curPrev := prev
@@ -98,7 +96,7 @@ func splitCJKAutospace(text string, prev rune) ([]cjkRun, rune) {
 		}
 		if needsCJKGap(curPrev, r) {
 			if i > segStart {
-				runs = append(runs, cjkRun{Text: text[segStart:i], PadStart: segPad})
+				runs = append(runs, CJKRun{Text: text[segStart:i], PadStart: segPad})
 				segStart = i
 				segPad = true
 			} else {
@@ -109,10 +107,10 @@ func splitCJKAutospace(text string, prev rune) ([]cjkRun, rune) {
 		i += sz
 	}
 	if len(runs) == 0 {
-		return []cjkRun{{Text: text, PadStart: segPad}}, curPrev
+		return []CJKRun{{Text: text, PadStart: segPad}}, curPrev
 	}
 	if segStart < len(text) {
-		runs = append(runs, cjkRun{Text: text[segStart:], PadStart: segPad})
+		runs = append(runs, CJKRun{Text: text[segStart:], PadStart: segPad})
 	}
 	return runs, curPrev
 }

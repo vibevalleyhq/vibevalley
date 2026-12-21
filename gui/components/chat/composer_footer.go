@@ -34,7 +34,7 @@ func watchComposerMenus(props PromptInputProps) {
 
 func renderComposerFooter(
 	p design.Palette,
-	props ComposerProps,
+	props PromptInputProps,
 	readSnap func() ComposerSnapshot,
 	readTier func() uint8,
 ) {
