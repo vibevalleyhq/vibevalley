@@ -84,10 +84,11 @@ func renderRuntimeInspector(s *state.App, p design.Palette, st *Page, rt protoco
 										design.Ellipsis(curSrv.Description, design.RoleCaption, p, style.TextColor(p.Muted))
 									}
 								})
-								design.ToggleSwitch(curSrv.Enabled, "Toggle MCP "+curSrv.Name, func() {
-									toggleRuntimeMcpServer(s, st, rt.Id, host, curSrv.Name, !curSrv.Enabled)
+								srvSig := myui.NewSignal(curSrv.Enabled)
+								design.Switch(srvSig, "Toggle MCP "+curSrv.Name, p).OnChange(func() {
+									toggleRuntimeMcpServer(s, st, rt.Id, host, curSrv.Name, srvSig.Peek())
 									st.bump(s)
-								}, p)
+								})
 								design.IconButton("delete", "Remove MCP "+curSrv.Name, false, p).OnClick(func() {
 									removeRuntimeMcpServer(s, st, rt.Id, host, curSrv.Name)
 									st.bump(s)

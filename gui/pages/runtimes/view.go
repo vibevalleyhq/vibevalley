@@ -423,12 +423,13 @@ func renderRuntimeHero(s *state.App, p design.Palette, st *Page, rt protocol.Run
 
 			myui.Row().Style(style.NoShrink(true), style.PaddingTop(4), style.Gap(8), style.Align(style.Center)).Children(func() {
 				design.Text(locales.RuntimesEnableRuntime(), design.RoleMuted, p, style.SingleLine(true))
-				design.ToggleSwitch(rt.Settings.Enabled, "Toggle Runtime "+rt.Id, func() {
+				rtSig := myui.NewSignal(rt.Settings.Enabled)
+				design.Switch(rtSig, "Toggle Runtime "+rt.Id, p).OnChange(func() {
 					next := rt.Settings
-					next.Enabled = !next.Enabled
+					next.Enabled = rtSig.Peek()
 					saveRuntimeSettings(s, st, rt.Id, next)
 					st.bump(s)
-				}, p)
+				})
 			})
 		})
 }

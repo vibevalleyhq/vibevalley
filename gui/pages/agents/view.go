@@ -533,12 +533,13 @@ func renderWorkerRow(s *state.App, p design.Palette, st *Page, ag protocol.Agent
 				}
 			})
 
-			// Right actions: ToggleSwitch + > chevron
+			// Right actions: Switch + > chevron
 			myui.Row().Style(style.NoShrink(true), style.Align(style.Center), style.Gap(8)).Children(func() {
-				design.ToggleSwitch(ag.Enabled, "Toggle Agent "+ag.Id, func() {
+				agSig := myui.NewSignal(ag.Enabled)
+				design.Switch(agSig, "Toggle Agent "+ag.Id, p).OnChange(func() {
 					toggleAgentEnabled(s, st, ag.Id)
 					st.bump(s)
-				}, p)
+				})
 				design.IconButton("next", locales.AgentsInspectAgent(), false, p).OnClick(func() {
 					selectAgentItem(st, ag)
 					st.bump(s)

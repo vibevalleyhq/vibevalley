@@ -85,7 +85,6 @@ func (s *App) RequestClearOutbox(id string, onCleared func(protocol.ConnectorOut
 		return
 	}
 	c.preview, c.onCleared = preview, onCleared
-	s.Env.Layers.Push(design.LayerEntry{ID: clearLayer, Kind: design.LayerModal, CloseOnEscape: true, CloseOnOutside: true, TrapFocus: true, OnDismiss: func() { c.open.Set(false) }})
 	c.open.Set(true)
 }
 
@@ -102,8 +101,8 @@ func (s *App) RenderClearOutbox(p design.Palette) {
 	}
 	design.Dialog(c.open, design.DialogOptions{
 		ID: clearLayer, Title: title, CloseLabel: locales.CommonClose(),
+		Layers: s.Env.Layers,
 		OnClose: func() {
-			s.Env.Layers.Remove(clearLayer)
 			c.onCleared = nil
 		},
 		Body: func() {

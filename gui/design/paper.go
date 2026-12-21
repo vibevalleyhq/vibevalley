@@ -418,23 +418,6 @@ func NoticeStrip(iconName, message, actionLabel string, tone TagTone, onAction f
 	})
 }
 
-// ToggleSwitch renders VibeValley's `paper` pill switch backed by myui.SwitchBase
-// (28x16px, olive-green when on, WCAG >=3.0:1 thumb/track contrast in both light and dark modes).
-func ToggleSwitch(on bool, label string, onToggle func(), p Palette) myui.Element {
-	sig := myui.NewSignal(on)
-	if onToggle != nil {
-		first := true
-		myui.Watch(func() bool { return sig.Get() }, func(_, _ bool) {
-			if first {
-				first = false
-				return
-			}
-			onToggle()
-		})
-	}
-	return Switch(sig, label, p)
-}
-
 // Spinner renders a compact vector loading indicator honoring MotionDisabled().
 func Spinner(size float32, color style.Color) myui.Element {
 	if size <= 0 {

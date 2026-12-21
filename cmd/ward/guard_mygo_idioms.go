@@ -379,7 +379,7 @@ func checkMyGoIdioms(pkg *packages.Package, file *ast.File, rp, rel string, impo
 									File:    rel,
 									Line:    line,
 									Message: fmt.Sprintf("raw %s.%s call bypasses gui/design framework buffer", id.Name, sel.Sel.Name),
-									Fix:     "Use gui/design controls (TextField, BareInput, Textarea, BareTextArea, ToggleSwitch, SwitchControl) so future mygo widget changes stay isolated to gui/design.",
+									Fix:     "Use gui/design controls (TextField, BareInput, Textarea, BareTextArea, Switch) so future mygo widget changes stay isolated to gui/design.",
 								})
 							}
 						}

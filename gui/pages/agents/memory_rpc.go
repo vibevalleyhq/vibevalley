@@ -330,22 +330,8 @@ func formatMemoryRecallCounter(recalled int64, recalledAt *int64, zh bool) strin
 		return design.PickLocale(zh, "从未召回", "never recalled")
 	}
 	if recalledAt != nil && *recalledAt > 0 {
-		ago := formatRelativeMillis(*recalledAt, time.Now().UnixMilli(), zh)
+		ago := design.FormatRelativeTime(*recalledAt, time.Now().UnixMilli(), design.RelativeTimeOptions{Zh: zh})
 		return fmt.Sprintf(design.PickLocale(zh, "已召回 %d 次 · 最近 %s", "recalled %d times · last %s"), recalled, ago)
 	}
 	return fmt.Sprintf(design.PickLocale(zh, "已召回 %d 次", "recalled %d times"), recalled)
-}
-
-func formatRelativeMillis(atMs, nowMs int64, zh bool) string {
-	secs := max(nowMs-atMs, 0) / 1000
-	switch {
-	case secs < 60:
-		return design.PickLocale(zh, "刚刚", "just now")
-	case secs < 3600:
-		return fmt.Sprintf(design.PickLocale(zh, "%d 分钟前", "%dm ago"), secs/60)
-	case secs < 86400:
-		return fmt.Sprintf(design.PickLocale(zh, "%d 小时前", "%dh ago"), secs/3600)
-	default:
-		return fmt.Sprintf(design.PickLocale(zh, "%d 天前", "%dd ago"), secs/86400)
-	}
 }

@@ -247,7 +247,7 @@ func TestPapertrailsComponentsAndAvatars(t *testing.T) {
 	query := myui.NewSignal("")
 	activeTab := "kanban"
 	emptyClicks := 0
-	toggled := false
+	toggled := myui.NewSignal(false)
 
 	tester := myui.NewTester(func() {
 		design.ApplyTheme(p)
@@ -293,7 +293,7 @@ func TestPapertrailsComponentsAndAvatars(t *testing.T) {
 							design.AgentAvatar("全能助手", "orchestrator", 32, p)
 							design.ChannelTile("backend-arch", 30, p)
 							design.KeyCap("C", p)
-							design.ToggleSwitch(toggled, "Enable Island", func() { toggled = !toggled }, p)
+							design.Switch(toggled, "Enable Island", p)
 						})
 					})
 					design.SegmentedControlBlock([]design.SegmentedOption{
@@ -326,10 +326,10 @@ func TestPapertrailsComponentsAndAvatars(t *testing.T) {
 		t.Fatalf("expected activeTab=list, got %q", activeTab)
 	}
 	if err := tester.Click("Enable Island"); err != nil {
-		t.Fatalf("click ToggleSwitch failed: %v", err)
+		t.Fatalf("click Switch failed: %v", err)
 	}
-	if !toggled {
-		t.Fatalf("expected ToggleSwitch toggled=true")
+	if !toggled.Get() {
+		t.Fatalf("expected Switch toggled=true")
 	}
 	if img := tester.Image(); img == nil || img.Bounds().Dx() != 720 {
 		t.Fatalf("unexpected Papertrails render image: %v", img)
