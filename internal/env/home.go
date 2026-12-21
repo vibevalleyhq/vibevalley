@@ -434,14 +434,14 @@ func DebugJSONPath(home string) string {
 	return filepath.Join(home, DebugFile)
 }
 
-type savedProviderConnection struct {
-	Adapter *string `json:"adapter"`
+type savedProvider struct {
+	Kind    *string `json:"kind"`
 	Enabled *bool   `json:"enabled"`
 	Key     *string `json:"key"`
 }
 
 type savedProviders struct {
-	Connections []savedProviderConnection `json:"connections"`
+	Items []savedProvider `json:"items"`
 }
 
 type savedSettings struct {
@@ -477,10 +477,10 @@ func SavedDeepSeekKey(home string) (string, bool) {
 		return "", false
 	}
 	if s.Providers != nil {
-		for _, c := range s.Providers.Connections {
-			enabled := c.Enabled == nil || *c.Enabled
-			if c.Adapter != nil && *c.Adapter == string(protocol.ProviderConnectionAdapterDeepSeek) && enabled && c.Key != nil {
-				if k := strings.TrimSpace(*c.Key); k != "" {
+		for _, item := range s.Providers.Items {
+			enabled := item.Enabled == nil || *item.Enabled
+			if item.Kind != nil && *item.Kind == string(protocol.ProviderKindDeepSeek) && enabled && item.Key != nil {
+				if k := strings.TrimSpace(*item.Key); k != "" {
 					return k, true
 				}
 			}

@@ -2471,7 +2471,7 @@
         "User"
       ],
       "about": [
-        "connection"
+        "provider"
       ],
       "dry_run": null,
       "input": "ProviderVoiceRequest",

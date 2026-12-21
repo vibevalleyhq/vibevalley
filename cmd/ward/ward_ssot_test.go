@@ -9,7 +9,7 @@ func TestGuardSSOTEnvAndSecretRules(t *testing.T) {
 	writeTestFile(t, dir, "go.mod", "module example.com/ssot\n\ngo 1.24\n")
 	writeTestFile(t, dir, "internal/protocol/settings.go", `package protocol
 type Settings struct { DeepseekApiKey *string }
-type ProviderConnection struct { ApiKey *string }
+type Provider struct { ApiKey *string }
 type MediaAccount struct { ApiKey *string }
 type Issue struct { AssignedAgent *string }
 `)
@@ -19,8 +19,8 @@ func Good() string { return os.Getenv("VIBEVALLEY_HOME") }
 `)
 	writeTestFile(t, dir, "internal/server/svc/setting/service.go", `package setting
 import "example.com/ssot/internal/protocol"
-func Good(s protocol.Settings, c protocol.ProviderConnection) *string {
-	if c.ApiKey != nil { return c.ApiKey }
+func Good(s protocol.Settings, p protocol.Provider) *string {
+	if p.ApiKey != nil { return p.ApiKey }
 	return s.DeepseekApiKey
 }
 `)
@@ -29,13 +29,13 @@ import (
 	"os"
 	"example.com/ssot/internal/protocol"
 )
-func Bad(s protocol.Settings, c protocol.ProviderConnection, m protocol.MediaAccount, iss protocol.Issue) string {
+func Bad(s protocol.Settings, p protocol.Provider, m protocol.MediaAccount, iss protocol.Issue) string {
 	_ = os.Getenv("VIBEVALLEY_DEBUG")
 	_ = os.Getenv("DEEPSEEK_API_KEY")
 	_, _ = os.LookupEnv("VIBEVALLEY_PORT")
 	_ = os.Getenv("HOME") // clean: not VIBEVALLEY_* or DEEPSEEK_*
 	_ = s.DeepseekApiKey
-	_ = c.ApiKey
+	_ = p.ApiKey
 	_ = m.ApiKey
 	_ = iss.AssignedAgent
 	return ""

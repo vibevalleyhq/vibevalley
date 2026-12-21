@@ -2,20 +2,22 @@ package setting
 
 import (
 	"context"
+	"net/http"
+	"slices"
 	"strings"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
-type persistedConnection struct {
-	ID           string                             `json:"id"`
-	Name         string                             `json:"name"`
-	Adapter      protocol.ProviderConnectionAdapter `json:"adapter"`
-	Enabled      bool                               `json:"enabled"`
-	Key          string                             `json:"key,omitempty"`
-	BaseURL      *string                            `json:"baseUrl,omitempty"`
-	Models       []protocol.ProviderModel           `json:"models,omitempty"`
-	Verification *protocol.ProviderVerification     `json:"verification,omitempty"`
+type persistedProvider struct {
+	ID           string                         `json:"id"`
+	Name         string                         `json:"name"`
+	Kind         protocol.ProviderKind          `json:"kind"`
+	Enabled      bool                           `json:"enabled"`
+	Key          string                         `json:"key,omitempty"`
+	BaseURL      *string                        `json:"baseUrl,omitempty"`
+	Models       []protocol.ProviderModel       `json:"models,omitempty"`
+	Verification *protocol.ProviderVerification `json:"verification,omitempty"`
 }
 
 type persistedWebSearch struct {
@@ -26,7 +28,7 @@ type persistedWebSearch struct {
 
 type persistedProviders struct {
 	Revision      int64                          `json:"revision"`
-	Connections   []persistedConnection          `json:"connections"`
+	Items         []persistedProvider            `json:"items"`
 	Orchestrator  *protocol.ProviderBinding      `json:"orchestrator,omitempty"`
 	Polish        *protocol.ProviderBinding      `json:"polish,omitempty"`
 	Image         *protocol.ProviderBinding      `json:"image,omitempty"`
@@ -41,9 +43,10 @@ type persistedProviders struct {
 	WebSearch     *persistedWebSearch            `json:"webSearch,omitempty"`
 }
 
-// ProviderService manages LLM / multimodal provider connections and bindings.
+// ProviderService manages LLM / multimodal providers and scene bindings.
 type ProviderService struct {
-	setting *Service
+	setting  *Service
+	discover ModelDiscoverer
 }
 
 // NewProvider creates a ProviderService backed by Service's persisted settings.json.
@@ -51,24 +54,38 @@ func NewProvider(setting *Service) *ProviderService {
 	return &ProviderService{setting: setting}
 }
 
+// WithLiveDiscovery enables real upstream `/models` verification and model discovery using client.
+func (p *ProviderService) WithLiveDiscovery(client *http.Client) *ProviderService {
+	p.discover = func(ctx context.Context, kind protocol.ProviderKind, baseURL, apiKey string) ([]protocol.ProviderModel, error) {
+		return discoverModelsWithClient(ctx, client, kind, baseURL, apiKey)
+	}
+	return p
+}
+
+// WithModelDiscoverer overrides the upstream model discovery hook (primarily for tests).
+func (p *ProviderService) WithModelDiscoverer(fn ModelDiscoverer) *ProviderService {
+	p.discover = fn
+	return p
+}
+
 func (p *ProviderService) ensureProvidersLocked() *persistedProviders {
 	if p.setting.data.Providers == nil {
 		p.setting.data.Providers = &persistedProviders{
 			Revision: 1,
-			Connections: []persistedConnection{
+			Items: []persistedProvider{
 				{
 					ID:      "deepseek",
 					Name:    "DeepSeek",
-					Adapter: protocol.ProviderConnectionAdapterDeepSeek,
+					Kind:    protocol.ProviderKindDeepSeek,
 					Enabled: true,
-					Models:  defaultModelsForAdapter(protocol.ProviderConnectionAdapterDeepSeek),
+					Models:  defaultModelsForKind(protocol.ProviderKindDeepSeek),
 				},
 				{
 					ID:      "moss",
 					Name:    "MOSS",
-					Adapter: protocol.ProviderConnectionAdapterMoss,
+					Kind:    protocol.ProviderKindMoss,
 					Enabled: true,
-					Models:  defaultModelsForAdapter(protocol.ProviderConnectionAdapterMoss),
+					Models:  defaultModelsForKind(protocol.ProviderKindMoss),
 				},
 			},
 		}
@@ -83,87 +100,100 @@ func (p *ProviderService) Get() protocol.ProviderStatus {
 	return p.statusLocked()
 }
 
-// SceneAccount resolves the active provider connection, revision, model, and secret key bound to scene.
+func (prov *persistedProviders) sceneBindingSlot(scene protocol.ProviderScene) **protocol.ProviderBinding {
+	switch scene {
+	case protocol.ProviderSceneOrchestrator:
+		return &prov.Orchestrator
+	case protocol.ProviderScenePolish:
+		return &prov.Polish
+	case protocol.ProviderSceneImage:
+		return &prov.Image
+	case protocol.ProviderSceneLive:
+		return &prov.Live
+	case protocol.ProviderSceneSpeakers:
+		return &prov.Speakers
+	case protocol.ProviderSceneVoiceDesign:
+		return &prov.VoiceDesign
+	case protocol.ProviderSceneTranscription:
+		return &prov.Transcription
+	case protocol.ProviderSceneVision:
+		return &prov.Vision
+	case protocol.ProviderSceneUnderstanding:
+		return &prov.Understanding
+	case protocol.ProviderSceneSpeech:
+		return &prov.Speech
+	default:
+		return nil
+	}
+}
+
+func findProviderIndex(items []persistedProvider, id string) int {
+	for i := range items {
+		if items[i].ID == id {
+			return i
+		}
+	}
+	return -1
+}
+
+// SceneAccount resolves the active provider, revision, model, and secret key bound to scene.
 func (p *ProviderService) SceneAccount(scene protocol.ProviderScene) (*protocol.SceneAccount, bool) {
 	p.setting.mu.Lock()
 	defer p.setting.mu.Unlock()
 	prov := p.ensureProvidersLocked()
-	var binding *protocol.ProviderBinding
-	switch scene {
-	case protocol.ProviderSceneOrchestrator:
-		binding = prov.Orchestrator
-	case protocol.ProviderScenePolish:
-		binding = prov.Polish
-	case protocol.ProviderSceneImage:
-		binding = prov.Image
-	case protocol.ProviderSceneLive:
-		binding = prov.Live
-	case protocol.ProviderSceneSpeakers:
-		binding = prov.Speakers
-	case protocol.ProviderSceneVoiceDesign:
-		binding = prov.VoiceDesign
-	case protocol.ProviderSceneTranscription:
-		binding = prov.Transcription
-	case protocol.ProviderSceneVision:
-		binding = prov.Vision
-	case protocol.ProviderSceneUnderstanding:
-		binding = prov.Understanding
-	case protocol.ProviderSceneSpeech:
-		binding = prov.Speech
-	}
-	if binding != nil && strings.TrimSpace(binding.Connection) != "" && strings.TrimSpace(binding.Model) != "" {
-		return p.connectionAccountLocked(prov, binding.Connection, binding.Model)
+	if slot := prov.sceneBindingSlot(scene); slot != nil && *slot != nil && strings.TrimSpace((*slot).Provider) != "" && strings.TrimSpace((*slot).Model) != "" {
+		return p.providerAccountLocked(prov, (*slot).Provider, (*slot).Model)
 	}
 	if defModel, ok := defaultMossModelForScene(scene); ok {
-		for _, c := range prov.Connections {
-			if c.Adapter == protocol.ProviderConnectionAdapterMoss && c.Enabled {
-				if acc, ok := p.connectionAccountLocked(prov, c.ID, defModel); ok {
+		for _, item := range prov.Items {
+			if item.Kind == protocol.ProviderKindMoss && item.Enabled {
+				if acc, ok := p.providerAccountLocked(prov, item.ID, defModel); ok {
 					return acc, true
 				}
 			}
 		}
 		if p.setting.envMossKey != "" {
 			return &protocol.SceneAccount{
-				Connection: "moss",
-				Revision:   prov.Revision,
-				Model:      defModel,
-				BaseURL:    protocol.MossBaseURL,
-				Key:        protocol.NewSecret(p.setting.envMossKey),
+				Provider: "moss",
+				Revision: prov.Revision,
+				Model:    defModel,
+				BaseURL:  protocol.MossBaseURL,
+				Key:      protocol.NewSecret(p.setting.envMossKey),
 			}, true
 		}
 	}
 	return nil, false
 }
 
-// ConnectionAccount resolves an enabled provider connection's credentials and revision by connection ID.
-func (p *ProviderService) ConnectionAccount(connection, model string) (*protocol.SceneAccount, bool) {
+// ProviderAccount resolves an enabled provider's credentials and revision by provider ID.
+func (p *ProviderService) ProviderAccount(providerID, model string) (*protocol.SceneAccount, bool) {
 	p.setting.mu.Lock()
 	defer p.setting.mu.Unlock()
 	prov := p.ensureProvidersLocked()
-	return p.connectionAccountLocked(prov, connection, model)
+	return p.providerAccountLocked(prov, providerID, model)
 }
 
-func (p *ProviderService) connectionAccountLocked(prov *persistedProviders, connection, model string) (*protocol.SceneAccount, bool) {
-	for _, c := range prov.Connections {
-		if c.ID != connection || !c.Enabled {
+func (p *ProviderService) providerAccountLocked(prov *persistedProviders, providerID, model string) (*protocol.SceneAccount, bool) {
+	for _, item := range prov.Items {
+		if item.ID != providerID || !item.Enabled {
 			continue
 		}
-		key := strings.TrimSpace(c.Key)
-		if key == "" && c.Adapter == protocol.ProviderConnectionAdapterDeepSeek {
+		key := strings.TrimSpace(item.Key)
+		if key == "" && item.Kind == protocol.ProviderKindDeepSeek {
 			key = p.setting.envDeepSeekKey
 		}
-		if key == "" && c.Adapter == protocol.ProviderConnectionAdapterMoss {
+		if key == "" && item.Kind == protocol.ProviderKindMoss {
 			key = p.setting.envMossKey
 		}
 		if key == "" {
 			return nil, false
 		}
 		return &protocol.SceneAccount{
-			Connection: c.ID,
-			Revision:   prov.Revision,
-			Model:      model,
-			BaseURL:    p.effectiveBaseURLLocked(c),
-			Key:        protocol.NewSecret(key),
+			Provider: item.ID,
+			Revision: prov.Revision,
+			Model:    model,
+			BaseURL:  p.effectiveBaseURLLocked(item),
+			Key:      protocol.NewSecret(key),
 		}, true
 	}
 	return nil, false
@@ -178,62 +208,73 @@ func (p *ProviderService) Update(upd protocol.ProviderUpdate) (protocol.Provider
 		return protocol.ProviderStatus{}, protocol.NewApiError(protocol.BizCodeProviderRefused, "provider revision conflict")
 	}
 
-	oldKeys := make(map[string]persistedConnection, len(prov.Connections))
-	for _, c := range prov.Connections {
-		oldKeys[c.ID] = c
+	oldItems := make(map[string]persistedProvider, len(prov.Items))
+	for _, item := range prov.Items {
+		oldItems[item.ID] = item
 	}
 
-	nextConns := make([]persistedConnection, 0, len(upd.Connections))
-	for _, c := range upd.Connections {
-		if strings.TrimSpace(c.Id) == "" {
-			return protocol.ProviderStatus{}, protocol.NewApiError(protocol.BizCodeInvalidInput, "connection id required")
+	nextItems := make([]persistedProvider, 0, len(upd.Providers))
+	seenIDs := make(map[string]struct{}, len(upd.Providers))
+	for _, item := range upd.Providers {
+		id := strings.TrimSpace(item.Id)
+		if id == "" {
+			return protocol.ProviderStatus{}, protocol.NewApiError(protocol.BizCodeInvalidInput, "provider id required")
 		}
-		prev := oldKeys[c.Id]
+		if strings.ContainsAny(id, "/ \t\r\n") {
+			return protocol.ProviderStatus{}, protocol.NewApiError(protocol.BizCodeInvalidInput, "provider id cannot contain '/' or whitespace")
+		}
+		if _, dup := seenIDs[id]; dup {
+			return protocol.ProviderStatus{}, protocol.NewApiError(protocol.BizCodeInvalidInput, "duplicate provider id: "+id)
+		}
+		seenIDs[id] = struct{}{}
+		prev := oldItems[id]
 		key := prev.Key
-		if c.Key.Set {
-			if c.Key.Value == nil {
+		if item.Key.Set {
+			if item.Key.Value == nil {
 				key = ""
 			} else {
-				key = strings.TrimSpace(*c.Key.Value)
+				key = strings.TrimSpace(*item.Key.Value)
 			}
 		}
 		baseURL := prev.BaseURL
-		if c.BaseUrl.Set {
-			if c.BaseUrl.Value == nil {
+		if item.BaseUrl.Set {
+			if item.BaseUrl.Value == nil {
 				baseURL = nil
 			} else {
-				v := strings.TrimSpace(*c.BaseUrl.Value)
+				v := strings.TrimSpace(*item.BaseUrl.Value)
 				baseURL = &v
 			}
 		}
 		verification := prev.Verification
 		baseURLChanged := (prev.BaseURL == nil) != (baseURL == nil) || (prev.BaseURL != nil && baseURL != nil && *prev.BaseURL != *baseURL)
-		if key != prev.Key || c.Adapter != prev.Adapter || baseURLChanged {
+		if key != prev.Key || item.Kind != prev.Kind || baseURLChanged {
 			verification = nil
 		}
 		models := prev.Models
-		if len(models) == 0 || c.Adapter != prev.Adapter {
-			models = defaultModelsForAdapter(c.Adapter)
+		if item.Models != nil {
+			models = normalizeSubmittedModels(item.Kind, *item.Models)
+		} else if len(models) == 0 || item.Kind != prev.Kind {
+			models = defaultModelsForKind(item.Kind)
 		}
-		nextConns = append(nextConns, persistedConnection{
-			ID:           strings.TrimSpace(c.Id),
-			Name:         strings.TrimSpace(c.Name),
-			Adapter:      c.Adapter,
-			Enabled:      c.Enabled,
+		nextItems = append(nextItems, persistedProvider{
+			ID:           id,
+			Name:         strings.TrimSpace(item.Name),
+			Kind:         item.Kind,
+			Enabled:      item.Enabled,
 			Key:          key,
 			BaseURL:      baseURL,
 			Models:       models,
 			Verification: verification,
 		})
 	}
-	if len(upd.Connections) > 0 {
-		prov.Connections = nextConns
-		// Keep legacy DeepSeekAPIKey strictly aligned with enabled DeepSeek connections
-		// so disabling or deleting the DeepSeek connection cannot resurrect a stale key.
+	if len(upd.Providers) > 0 {
+		prov.Items = nextItems
+		// Keep legacy DeepSeekAPIKey strictly aligned with enabled DeepSeek providers
+		// so disabling or deleting the DeepSeek provider cannot resurrect a stale key.
 		syncedDSKey := ""
-		for _, c := range prov.Connections {
-			if c.Adapter == protocol.ProviderConnectionAdapterDeepSeek && c.Enabled {
-				if k := strings.TrimSpace(c.Key); k != "" {
+		for _, item := range prov.Items {
+			if item.Kind == protocol.ProviderKindDeepSeek && item.Enabled {
+				if k := strings.TrimSpace(item.Key); k != "" {
 					syncedDSKey = k
 					break
 				}
@@ -253,6 +294,9 @@ func (p *ProviderService) Update(upd protocol.ProviderUpdate) (protocol.Provider
 	prov.Vision = upd.Vision
 	if upd.ScenePolicies != nil {
 		prov.ScenePolicies = upd.ScenePolicies
+	}
+	if len(upd.Providers) > 0 {
+		pruneRemovedProviderBindings(prov, seenIDs)
 	}
 	if upd.WebSearch != nil {
 		ws := prov.WebSearch
@@ -281,50 +325,83 @@ func (p *ProviderService) Update(upd protocol.ProviderUpdate) (protocol.Provider
 	return p.statusLocked(), nil
 }
 
-// Verify checks that a configured provider connection has credentials and updates its verification status.
-func (p *ProviderService) Verify(_ context.Context, req protocol.ProviderVerifyRequest) (protocol.ProviderStatus, *protocol.ApiError) {
+// Verify checks that a configured provider connection has valid credentials, discovers upstream
+// models when live discovery is enabled, and updates its verification status.
+func (p *ProviderService) Verify(ctx context.Context, req protocol.ProviderVerifyRequest) (protocol.ProviderStatus, *protocol.ApiError) {
+	p.setting.mu.Lock()
+	prov := p.ensureProvidersLocked()
+	if req.Revision != 0 && req.Revision != prov.Revision {
+		p.setting.mu.Unlock()
+		return protocol.ProviderStatus{}, protocol.NewApiError(protocol.BizCodeProviderRefused, "provider revision conflict")
+	}
+
+	idx := findProviderIndex(prov.Items, req.Provider)
+	if idx < 0 {
+		p.setting.mu.Unlock()
+		return protocol.ProviderStatus{}, protocol.NewApiError(protocol.BizCodeNotFound, "provider not found")
+	}
+
+	item := prov.Items[idx]
+	key := p.effectiveProviderKeyLocked(item)
+	baseURL := p.effectiveBaseURLLocked(item)
+	discover := p.discover
+	p.setting.mu.Unlock()
+
+	var discovered []protocol.ProviderModel
+	var probeErr error
+	missingEndpoint := item.Kind == protocol.ProviderKindCustomOpenAi && strings.TrimSpace(baseURL) == ""
+	if key != "" && !missingEndpoint && discover != nil {
+		discovered, probeErr = discover(ctx, item.Kind, baseURL, key)
+	}
+
 	p.setting.mu.Lock()
 	defer p.setting.mu.Unlock()
-	prov := p.ensureProvidersLocked()
+	prov = p.ensureProvidersLocked()
 	if req.Revision != 0 && req.Revision != prov.Revision {
 		return protocol.ProviderStatus{}, protocol.NewApiError(protocol.BizCodeProviderRefused, "provider revision conflict")
 	}
+	idx = findProviderIndex(prov.Items, req.Provider)
+	if idx < 0 {
+		return protocol.ProviderStatus{}, protocol.NewApiError(protocol.BizCodeNotFound, "provider not found")
+	}
+
 	now := p.setting.nowMS()
-	found := false
-	for i := range prov.Connections {
-		if prov.Connections[i].ID == req.Connection {
-			found = true
-			hasKey := strings.TrimSpace(prov.Connections[i].Key) != "" ||
-				(prov.Connections[i].Adapter == protocol.ProviderConnectionAdapterDeepSeek && p.setting.envDeepSeekKey != "") ||
-				(prov.Connections[i].Adapter == protocol.ProviderConnectionAdapterMoss && p.setting.envMossKey != "")
-			if len(prov.Connections[i].Models) == 0 {
-				prov.Connections[i].Models = defaultModelsForAdapter(prov.Connections[i].Adapter)
-			}
-			if hasKey {
-				prov.Connections[i].Verification = &protocol.ProviderVerification{
-					Status:    protocol.ProviderVerificationStatusVerified,
-					CheckedAt: &now,
-				}
-			} else {
-				msg := "missing API key"
-				prov.Connections[i].Verification = &protocol.ProviderVerification{
-					Status:    protocol.ProviderVerificationStatusFailed,
-					CheckedAt: &now,
-					Error:     &msg,
-				}
-			}
-			break
+	cur := &prov.Items[idx]
+	failMsg := ""
+	switch {
+	case key == "":
+		failMsg = "missing API key"
+	case missingEndpoint:
+		failMsg = "missing endpoint URL"
+	case probeErr != nil && !httpErrorStatusIn(probeErr, http.StatusNotFound, http.StatusMethodNotAllowed):
+		failMsg = probeErr.Error()
+		if httpErrorStatusIn(probeErr, http.StatusUnauthorized, http.StatusForbidden) {
+			failMsg = "API key rejected (" + failMsg + ")"
 		}
 	}
-	if !found {
-		return protocol.ProviderStatus{}, protocol.NewApiError(protocol.BizCodeNotFound, "provider connection not found")
+	if failMsg != "" {
+		cur.Verification = &protocol.ProviderVerification{
+			Status:    protocol.ProviderVerificationStatusFailed,
+			CheckedAt: &now,
+			Error:     &failMsg,
+		}
+	} else {
+		if len(discovered) > 0 {
+			cur.Models = mergeCustomAndDiscoveredModels(cur.Models, discovered)
+		} else if len(cur.Models) == 0 {
+			cur.Models = defaultModelsForKind(cur.Kind)
+		}
+		cur.Verification = &protocol.ProviderVerification{
+			Status:    protocol.ProviderVerificationStatusVerified,
+			CheckedAt: &now,
+		}
 	}
 	prov.Revision++
 	_ = p.setting.saveLocked()
 	return p.statusLocked(), nil
 }
 
-// ListVoices returns built-in or configured voice presets for a connection.
+// ListVoices returns built-in or configured voice presets for a provider.
 func (p *ProviderService) ListVoices(_ context.Context, req protocol.ProviderVoiceRequest) (protocol.ProviderVoiceListing, *protocol.ApiError) {
 	p.setting.mu.RLock()
 	defer p.setting.mu.RUnlock()
@@ -333,8 +410,8 @@ func (p *ProviderService) ListVoices(_ context.Context, req protocol.ProviderVoi
 		rev = p.setting.data.Providers.Revision
 	}
 	return protocol.ProviderVoiceListing{
-		Connection: req.Connection,
-		Revision:   rev,
+		Provider: req.Provider,
+		Revision: rev,
 		Voices: []protocol.ProviderVoiceListingVoices{
 			{Id: "6c3152b1-1d4f-4e49-ade3-09f447712fec", Name: "暖暖", CreatedAtSeconds: 1700000000},
 			{Id: "6cc93520-3207-4f7a-bca9-2d560b9c306b", Name: "沐沐", CreatedAtSeconds: 1700000001},
@@ -345,24 +422,23 @@ func (p *ProviderService) ListVoices(_ context.Context, req protocol.ProviderVoi
 
 func (p *ProviderService) statusLocked() protocol.ProviderStatus {
 	prov := p.ensureProvidersLocked()
-	conns := make([]protocol.ProviderConnection, 0, len(prov.Connections))
-	for _, c := range prov.Connections {
+	items := make([]protocol.Provider, 0, len(prov.Items))
+	for _, item := range prov.Items {
 		fallback := ""
-		switch c.Adapter {
-		case protocol.ProviderConnectionAdapterDeepSeek:
+		if item.Kind == protocol.ProviderKindDeepSeek {
 			fallback = p.setting.envDeepSeekKey
-		case protocol.ProviderConnectionAdapterMoss:
+		} else if item.Kind == protocol.ProviderKindMoss {
 			fallback = p.setting.envMossKey
 		}
-		conns = append(conns, protocol.ProviderConnection{
-			Id:           c.ID,
-			Name:         c.Name,
-			Adapter:      c.Adapter,
-			Enabled:      c.Enabled,
-			Key:          KeyStatusFor(c.Key, fallback),
-			BaseUrl:      c.BaseURL,
-			Models:       c.Models,
-			Verification: c.Verification,
+		items = append(items, protocol.Provider{
+			Id:           item.ID,
+			Name:         item.Name,
+			Kind:         item.Kind,
+			Enabled:      item.Enabled,
+			Key:          KeyStatusFor(item.Key, fallback),
+			BaseUrl:      item.BaseURL,
+			Models:       item.Models,
+			Verification: item.Verification,
 		})
 	}
 	var ws *protocol.WebSearchConfig
@@ -379,7 +455,7 @@ func (p *ProviderService) statusLocked() protocol.ProviderStatus {
 	}
 	return protocol.ProviderStatus{
 		Revision:      prov.Revision,
-		Connections:   conns,
+		Providers:     items,
 		Orchestrator:  prov.Orchestrator,
 		Polish:        prov.Polish,
 		Image:         prov.Image,
@@ -430,13 +506,13 @@ func (p *ProviderService) EffectiveMossLiveAccount() (apiKey, wsURL, model strin
 		return u
 	}
 
-	if prov.Live != nil && strings.TrimSpace(prov.Live.Connection) != "" {
-		for _, c := range prov.Connections {
-			if c.ID != prov.Live.Connection || !c.Enabled {
+	if prov.Live != nil && strings.TrimSpace(prov.Live.Provider) != "" {
+		for _, item := range prov.Items {
+			if item.ID != prov.Live.Provider || !item.Enabled {
 				continue
 			}
-			key := strings.TrimSpace(c.Key)
-			if key == "" && c.Adapter == protocol.ProviderConnectionAdapterMoss {
+			key := strings.TrimSpace(item.Key)
+			if key == "" && item.Kind == protocol.ProviderKindMoss {
 				key = p.setting.envMossKey
 			}
 			if key == "" {
@@ -446,26 +522,42 @@ func (p *ProviderService) EffectiveMossLiveAccount() (apiKey, wsURL, model strin
 			if m == "" || strings.HasPrefix(m, "moss-tts") {
 				m = "moss-live-1.1"
 			}
-			return key, normalizeWS(c.BaseURL), m, true
+			return key, normalizeWS(item.BaseURL), m, true
 		}
 	}
 
-	for _, c := range prov.Connections {
-		if c.Adapter != protocol.ProviderConnectionAdapterMoss || !c.Enabled {
+	for _, item := range prov.Items {
+		if item.Kind != protocol.ProviderKindMoss || !item.Enabled {
 			continue
 		}
-		key := strings.TrimSpace(c.Key)
+		key := strings.TrimSpace(item.Key)
 		if key == "" {
 			key = p.setting.envMossKey
 		}
 		if key == "" {
 			continue
 		}
-		return key, normalizeWS(c.BaseURL), "moss-live-1.1", true
+		return key, normalizeWS(item.BaseURL), "moss-live-1.1", true
 	}
 
 	if p.setting.envMossKey != "" {
 		return p.setting.envMossKey, "wss://api.mosi.cn/v1/realtime", "moss-live-1.1", true
 	}
 	return "", "", "", false
+}
+
+func pruneRemovedProviderBindings(prov *persistedProviders, liveIDs map[string]struct{}) {
+	for _, sc := range protocol.AllProviderScenes {
+		if slot := prov.sceneBindingSlot(sc); slot != nil && *slot != nil {
+			if _, ok := liveIDs[strings.TrimSpace((*slot).Provider)]; !ok {
+				*slot = nil
+			}
+		}
+	}
+	for i := range prov.ScenePolicies {
+		prov.ScenePolicies[i].Fallbacks = slices.DeleteFunc(prov.ScenePolicies[i].Fallbacks, func(fb protocol.ProviderBinding) bool {
+			_, ok := liveIDs[strings.TrimSpace(fb.Provider)]
+			return !ok
+		})
+	}
 }

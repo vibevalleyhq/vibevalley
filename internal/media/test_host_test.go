@@ -95,7 +95,7 @@ func NewFakeMediaHost(dir string, clock *ManualClock, httpFetcher, dlFetcher Fet
 func (h *FakeMediaHost) BindScene(scene protocol.ProviderScene, connection string, revision int64, model, key string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	acc := protocol.SceneAccount{Connection: connection, Revision: revision, Model: model, Key: protocol.NewSecret(key)}
+	acc := protocol.SceneAccount{Provider: connection, Revision: revision, Model: model, Key: protocol.NewSecret(key)}
 	h.scenes[scene] = acc
 	h.connections[connection] = acc
 }
@@ -148,10 +148,10 @@ func (h *FakeMediaHost) SceneAccount(scene protocol.ProviderScene) (*protocol.Sc
 	return &acc, true
 }
 
-func (h *FakeMediaHost) ConnectionAccount(connection, model string) (*protocol.SceneAccount, bool) {
+func (h *FakeMediaHost) ProviderAccount(providerID, model string) (*protocol.SceneAccount, bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	acc, ok := h.connections[connection]
+	acc, ok := h.connections[providerID]
 	if !ok {
 		return nil, false
 	}
