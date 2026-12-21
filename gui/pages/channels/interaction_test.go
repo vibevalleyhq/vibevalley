@@ -36,10 +36,20 @@ func TestChannelDirectOrGroupCreation(t *testing.T) {
 	for _, group := range []bool{false, true} {
 		t.Run(fmt.Sprintf("group=%v", group), func(t *testing.T) {
 			pg, s, tr := newSeededChannelsHarness(t)
-			s.Store.Catalog.SetAgents([]protocol.Agent{{Id: "he", Name: "小何", Enabled: true}, {Id: "han", Name: "小韩", Enabled: true}})
 			var created protocol.ChannelRequest
 			tr.callFn = func(op string, in json.RawMessage) (bridge.CallReply, error) {
 				switch op {
+				case protocol.EndpointAgentList.Op():
+					mkAg := func(id, name string) protocol.Agent {
+						return protocol.Agent{
+							Id: id, Name: name, Enabled: true,
+							Role: protocol.AgentRoleWorker, Mode: protocol.AgentExecutionModeManaged,
+							PersonaMode: protocol.PersonaModeAppend,
+							Look:        protocol.Look{Build: protocol.BuildBiped, Head: protocol.HeadRounded},
+						}
+					}
+					raw, _ := json.Marshal([]protocol.Agent{mkAg("he", "小何"), mkAg("han", "小韩")})
+					return bridge.CallReply{Payload: raw}, nil
 				case protocol.EndpointChannelDirectCreate.Op():
 					return bridge.CallReply{Payload: json.RawMessage(`"dm-he"`)}, nil
 				case protocol.EndpointChannelCreate.Op():

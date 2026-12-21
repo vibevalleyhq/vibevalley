@@ -1,7 +1,6 @@
 package agents
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -11,7 +10,6 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 
@@ -38,9 +36,7 @@ func renderAgentCreateCard(s *state.App, p design.Palette, st *Page, role string
 			myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
 				design.Text(title, design.RoleHeading, p)
 				design.IconButton("close", locales.AgentsCancelCreate(), false, p).OnClick(func() {
-					st.mu.Lock()
 					st.createRole = ""
-					st.mu.Unlock()
 					s.Bump()
 				})
 			})
@@ -62,9 +58,7 @@ func renderAgentCreateCard(s *state.App, p design.Palette, st *Page, role string
 						opts = append(opts, design.SegmentedOption{ID: rt.Id, Label: rt.Preset.Label, TestLabel: "Create Runtime " + rt.Id})
 					}
 					design.SegmentedControl(opts, chosenRuntime, func(next string) {
-						st.mu.Lock()
 						st.createRuntime = next
-						st.mu.Unlock()
 						s.Bump()
 					}, p)
 				} else {
@@ -133,9 +127,7 @@ func renderTemplatesGallerySection(
 						style.Cursor(style.CursorPointer),
 					).
 					OnClick(func() {
-						st.mu.Lock()
 						st.templatesOpen = !st.templatesOpen
-						st.mu.Unlock()
 						s.Bump()
 					}).
 					Children(func() {
@@ -160,9 +152,7 @@ func renderTemplatesGallerySection(
 				{ID: string(protocol.TemplateCategoryResearch), Label: locales.AgentsResearch(), TestLabel: "Tpl Research", Count: counts[protocol.TemplateCategoryResearch]},
 				{ID: string(protocol.TemplateCategoryOrchestration), Label: locales.AgentsOrchestration(), TestLabel: "Tpl Orchestration", Count: counts[protocol.TemplateCategoryOrchestration]},
 			}, category, func(next string) {
-				st.mu.Lock()
 				st.templateCategory = next
-				st.mu.Unlock()
 				s.Bump()
 			}, p)
 
@@ -383,10 +373,7 @@ func renderAgentCapabilityPills(s *state.App, p design.Palette, ag protocol.Agen
 // --- #058 Optimistic Template Adoption & #067 Delete Agent 8s Undo ---
 
 func agentRowUXState(st *Page, agentID string) (installing, highlighted bool) {
-	st.mu.Lock()
-	installing, highlighted = st.installingAgentIDs[agentID], st.highlightedAgentID == agentID
-	st.mu.Unlock()
-	return installing, highlighted
+	return st.installingAgentIDs[agentID], st.highlightedAgentID == agentID
 }
 
 func renderAgentStatusTag(s *state.App, p design.Palette, st *Page, agentID string) {
@@ -402,9 +389,7 @@ func renderAgentStatusTag(s *state.App, p design.Palette, st *Page, agentID stri
 }
 
 func (st *Page) adoptTemplateOptimistic(s *state.App, tpl protocol.AgentTemplate, runtimeID string) {
-	st.mu.Lock()
 	if st.installingTemplates[tpl.Id] {
-		st.mu.Unlock()
 		return
 	}
 	n := len(st.agents) + 1
@@ -419,16 +404,28 @@ func (st *Page) adoptTemplateOptimistic(s *state.App, tpl protocol.AgentTemplate
 	}
 	st.agents = append(st.agents, placeholder)
 	st.installingAgentIDs[tempID], st.installingTemplates[tpl.Id], st.highlightedAgentID = true, true, tempID
-	st.mu.Unlock()
 
 	req := protocol.AgentTemplateInstallInput{Id: tpl.Id}
 	if tpl.Role != protocol.AgentRoleOrchestrator && runtimeID != "" {
 		rtCopy := runtimeID
 		req.Runtime = &rtCopy
 	}
-	complete := func(ctx context.Context) {
-		final, err := state.CallRPC[protocol.Agent](ctx, s, protocol.EndpointAgentTemplateInstall, req)
-		st.mu.Lock()
+	if s != nil && s.IsAppRunning() && s.HasLiveWindow() {
+		s.Bump()
+	}
+	if s == nil || s.Bridge == nil {
+		delete(st.installingAgentIDs, tempID)
+		delete(st.installingTemplates, tpl.Id)
+		st.agents = slices.DeleteFunc(st.agents, func(ag protocol.Agent) bool { return ag.Id == tempID })
+		if st.highlightedAgentID == tempID {
+			st.highlightedAgentID = ""
+		}
+		if s != nil {
+			s.NotifyError(locales.AgentsCreateFailed(), nil)
+		}
+		return
+	}
+	st.callRPC(s, "agent-template-adopt-"+tpl.Id, 30*time.Second, protocol.OpAgentTemplateInstall, req, func(final protocol.Agent, err error) {
 		delete(st.installingAgentIDs, tempID)
 		delete(st.installingTemplates, tpl.Id)
 		if err != nil || final.Id == "" {
@@ -436,8 +433,8 @@ func (st *Page) adoptTemplateOptimistic(s *state.App, tpl protocol.AgentTemplate
 			if st.highlightedAgentID == tempID {
 				st.highlightedAgentID = ""
 			}
-			st.mu.Unlock()
-			s.UpdateOnMain(func() { s.NotifyError(locales.AgentsCreateFailed(), err) })
+			s.NotifyError(locales.AgentsCreateFailed(), err)
+			s.Bump()
 			return
 		}
 		replaced := false
@@ -452,17 +449,8 @@ func (st *Page) adoptTemplateOptimistic(s *state.App, tpl protocol.AgentTemplate
 		}
 		st.adoptedCount++
 		st.highlightedAgentID = final.Id
-		st.mu.Unlock()
-		if s != nil && s.Store != nil && s.Store.Catalog != nil {
-			s.Store.Catalog.UpsertAgent(final)
-		}
-	}
-	if platform.IsAppRunning() && s != nil {
 		s.Bump()
-		s.RunAsync("agent-template-adopt-"+tpl.Id, complete)
-		return
-	}
-	complete(context.Background())
+	})
 }
 
 func notifyAgentDeletedUndo(s *state.App, st *Page, agentName string, cachedJSON []byte) {
@@ -484,7 +472,6 @@ func restoreDeletedAgentFromJSON(s *state.App, st *Page, cachedJSON []byte) {
 		return
 	}
 	applyRestore := func(restored protocol.Agent) {
-		st.mu.Lock()
 		exists := false
 		for i := range st.agents {
 			if st.agents[i].Id == restored.Id {
@@ -496,10 +483,6 @@ func restoreDeletedAgentFromJSON(s *state.App, st *Page, cachedJSON []byte) {
 			st.agents = append(st.agents, restored)
 		}
 		st.highlightedAgentID = restored.Id
-		st.mu.Unlock()
-		if s != nil && s.Store != nil && s.Store.Catalog != nil {
-			s.Store.Catalog.UpsertAgent(restored)
-		}
 		if s != nil {
 			s.Bump()
 		}
@@ -508,7 +491,7 @@ func restoreDeletedAgentFromJSON(s *state.App, st *Page, cachedJSON []byte) {
 		applyRestore(ag)
 		return
 	}
-	state.CallRPCAsync(s, "agent-restore-"+ag.Id, 10*time.Second, protocol.EndpointAgentCreate, ag, func(got protocol.Agent, err error) {
+	st.callRPC(s, "agent-restore-"+ag.Id, 10*time.Second, protocol.OpAgentCreate, ag, func(got protocol.Agent, err error) {
 		if err == nil && got.Id != "" {
 			ag = got
 		}

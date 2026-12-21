@@ -25,10 +25,8 @@ func (pg *Page) renderChannelMessageRow(s *state.App, p design.Palette, msg Mess
 		timeText = formatChannelClock(s, msg.At)
 	}
 	ex := pg.getExtra()
-	pg.extraMu.Lock()
 	selected := msg.ID != "" && ex.activeMsgID == msg.ID
 	editing := msg.ID != "" && ex.editingMsgID == msg.ID
-	pg.extraMu.Unlock()
 
 	rowBg := style.Transparent
 	if selected {
@@ -61,7 +59,6 @@ func (pg *Page) renderChannelMessageRow(s *state.App, p design.Palette, msg Mess
 								if msg.ID == "" {
 									return
 								}
-								pg.extraMu.Lock()
 								if ex.activeMsgID == msg.ID {
 									ex.activeMsgID = ""
 									ex.quickReactMsgID = ""
@@ -71,7 +68,6 @@ func (pg *Page) renderChannelMessageRow(s *state.App, p design.Palette, msg Mess
 									ex.activeMsgID = msg.ID
 									ex.editMsgDraft.Set(msg.Text)
 								}
-								pg.extraMu.Unlock()
 								bumpChannelUI(s, ex)
 							}).
 							Children(func() {

@@ -18,9 +18,7 @@ import (
 // SetPendingChannelNoteCard attaches or clears a NoteCard embed on the channel composer.
 func (pg *Page) SetPendingChannelNoteCard(s *state.App, noteID string) {
 	ex := pg.getExtra()
-	pg.extraMu.Lock()
 	ex.pendingNoteCardID = strings.TrimSpace(noteID)
-	pg.extraMu.Unlock()
 	if s != nil {
 		pg.bump(s)
 	}
@@ -28,7 +26,6 @@ func (pg *Page) SetPendingChannelNoteCard(s *state.App, noteID string) {
 
 func (pg *Page) setChannelNotice(s *state.App, err error, okMsg string) {
 	ex := pg.getExtra()
-	pg.extraMu.Lock()
 	if err != nil {
 		ex.statusNotice = locales.ChannelsError() + ": " + err.Error()
 		ex.statusNoticeIsErr = true
@@ -36,7 +33,6 @@ func (pg *Page) setChannelNotice(s *state.App, err error, okMsg string) {
 		ex.statusNotice = okMsg
 		ex.statusNoticeIsErr = false
 	}
-	pg.extraMu.Unlock()
 	if s != nil {
 		pg.bump(s)
 	}
@@ -70,9 +66,7 @@ func (pg *Page) CreateChannelWithMembers(s *state.App, name, desc, repo string, 
 			ex.createOpenSig.Set(false)
 			ex.createName.Set("")
 			ex.createDesc.Set("")
-			pg.extraMu.Lock()
-			getChannelUXLocked(ex).createMembers = nil
-			pg.extraMu.Unlock()
+			getChannelUX(ex).createMembers = nil
 			pg.OpenDirectChannel(s, cleanAgents[0])
 			return nil
 		}
@@ -96,14 +90,12 @@ func (pg *Page) CreateChannelWithMembers(s *state.App, name, desc, repo string, 
 			req.Orchestrator = &primary
 		}
 	}
-	_, err := s.Bridge.CallRaw(context.Background(), protocol.EndpointChannelCreate.Op(), req)
+	_, err := s.Bridge.Call(context.Background(), protocol.OpChannelCreate, req)
 	if err == nil {
 		ex.createOpenSig.Set(false)
 		ex.createName.Set("")
 		ex.createDesc.Set("")
-		pg.extraMu.Lock()
-		getChannelUXLocked(ex).createMembers = nil
-		pg.extraMu.Unlock()
+		getChannelUX(ex).createMembers = nil
 	}
 	pg.setChannelNotice(s, err, locales.ChannelsNoticeCreated()+req.Name)
 	return err
@@ -114,7 +106,7 @@ func (pg *Page) AddChannelMember(s *state.App, channelID, participant string) er
 	if s == nil || s.Bridge == nil || strings.TrimSpace(channelID) == "" || strings.TrimSpace(participant) == "" {
 		return nil
 	}
-	_, err := s.Bridge.CallRaw(context.Background(), protocol.EndpointChannelMemberAdd.Op(), protocol.ChannelMemberRequest{
+	err := s.Bridge.CallVoid(context.Background(), protocol.OpChannelMemberAdd, protocol.ChannelMemberRequest{
 		Id:          strings.TrimSpace(channelID),
 		Participant: strings.TrimSpace(participant),
 	})
@@ -127,7 +119,7 @@ func (pg *Page) RemoveChannelMember(s *state.App, channelID, participant string)
 	if s == nil || s.Bridge == nil || strings.TrimSpace(channelID) == "" || strings.TrimSpace(participant) == "" {
 		return nil
 	}
-	_, err := s.Bridge.CallRaw(context.Background(), protocol.EndpointChannelMemberRemove.Op(), protocol.ChannelMemberRequest{
+	err := s.Bridge.CallVoid(context.Background(), protocol.OpChannelMemberRemove, protocol.ChannelMemberRequest{
 		Id:          strings.TrimSpace(channelID),
 		Participant: strings.TrimSpace(participant),
 	})
@@ -147,7 +139,7 @@ func (pg *Page) UpdateChannel(s *state.App, channelID, name, desc string) error 
 	if d := strings.TrimSpace(desc); d != "" {
 		req.Description = &d
 	}
-	_, err := s.Bridge.CallRaw(context.Background(), protocol.EndpointChannelUpdate.Op(), req)
+	err := s.Bridge.CallVoid(context.Background(), protocol.OpChannelUpdate, req)
 	pg.setChannelNotice(s, err, locales.ChannelsNoticeSettingsSaved())
 	return err
 }
@@ -157,15 +149,15 @@ func (pg *Page) PreviewDeleteChannel(s *state.App, channelID string) error {
 	if s == nil || s.Bridge == nil || channelID == "" {
 		return nil
 	}
-	raw, err := s.Bridge.CallRaw(context.Background(), protocol.EndpointChannelPreviewDelete.Op(), protocol.ChannelPinListInput{Id: channelID})
+	prev, err := s.Bridge.Call(context.Background(), protocol.OpChannelPreviewDelete, protocol.ChannelPinListInput{Id: channelID})
 	ex := pg.getExtra()
-	pg.extraMu.Lock()
 	if err != nil {
 		ex.previewDeleteInfo = "预览失败: " + err.Error()
+	} else if len(prev.Does) > 0 {
+		ex.previewDeleteInfo = fmt.Sprintf("确认删除 #%s (%s)", channelID, strings.Join(prev.Does, " · "))
 	} else {
-		ex.previewDeleteInfo = fmt.Sprintf("确认删除 #%s (%dB 影响评估)", channelID, len(raw.Payload))
+		ex.previewDeleteInfo = fmt.Sprintf("确认删除 #%s", channelID)
 	}
-	pg.extraMu.Unlock()
 	pg.bump(s)
 	return err
 }
@@ -175,11 +167,9 @@ func (pg *Page) DeleteChannel(s *state.App, channelID string) error {
 	if s == nil || s.Bridge == nil || channelID == "" {
 		return nil
 	}
-	_, err := s.Bridge.CallRaw(context.Background(), protocol.EndpointChannelDelete.Op(), protocol.ChannelPinListInput{Id: channelID})
+	err := s.Bridge.CallVoid(context.Background(), protocol.OpChannelDelete, protocol.ChannelPinListInput{Id: channelID})
 	ex := pg.getExtra()
-	pg.extraMu.Lock()
 	ex.previewDeleteInfo = ""
-	pg.extraMu.Unlock()
 	pg.setChannelNotice(s, err, locales.ChannelsNoticeDeleted()+channelID)
 	return err
 }
@@ -189,7 +179,7 @@ func (pg *Page) SetChannelArchived(s *state.App, channelID string, archived bool
 	if s == nil || s.Bridge == nil || channelID == "" {
 		return nil
 	}
-	_, err := s.Bridge.CallRaw(context.Background(), protocol.EndpointChannelArchiveSet.Op(), protocol.OnSet{Id: channelID, On: archived})
+	err := s.Bridge.CallVoid(context.Background(), protocol.OpChannelArchiveSet, protocol.OnSet{Id: channelID, On: archived})
 	pg.setChannelNotice(s, err, locales.ChannelsNoticeArchiveUpdated())
 	return err
 }
@@ -200,10 +190,8 @@ func (pg *Page) SwitchSelectedChannel(s *state.App, nextID string) {
 }
 
 func (pg *Page) switchSelectedChannel(s *state.App, nextID string) {
-	pg.mu.Lock()
 	prevID := pg.SelectedChannelID
 	pg.SelectedChannelID = nextID
-	pg.mu.Unlock()
 	s.RecordSelection(state.RouteChannels, nextID)
 	if prevID == nextID {
 		if s != nil {
@@ -213,9 +201,8 @@ func (pg *Page) switchSelectedChannel(s *state.App, nextID string) {
 	}
 	ex := pg.getExtra()
 	bumpIntSignal(ex.timelineRev)
-	pg.extraMu.Lock()
-	recordChannelVisitLocked(ex, nextID)
-	clearChannelScrollAnchorLocked(ex)
+	recordChannelVisit(ex, nextID)
+	clearChannelScrollAnchor(ex)
 	if prevID != "" {
 		if pg.ChannelDraft != nil {
 			ex.text = pg.ChannelDraft.Peek()
@@ -236,7 +223,7 @@ func (pg *Page) switchSelectedChannel(s *state.App, nextID string) {
 	ex.confirmDeleteMsgID = ""
 	ex.confirmDeleteCronID = ""
 	ex.rightPanel = ChannelPanelNone
-	getChannelUXLocked(ex).rightPanelOpenSig.Set(false)
+	getChannelUX(ex).rightPanelOpenSig.Set(false)
 	ex.searchQuery.Set("")
 	ex.searchResults = nil
 	ex.pinnedMessages = nil
@@ -258,7 +245,6 @@ func (pg *Page) switchSelectedChannel(s *state.App, nextID string) {
 		ex.channelVisibleLimit[nextID] = defaultChannelVisibleLimit
 	}
 	ex.timelineCacheValid = false
-	pg.extraMu.Unlock()
 	if pg.ChannelDraft != nil {
 		pg.ChannelDraft.Set(nextDraft)
 	}
@@ -273,7 +259,7 @@ func (pg *Page) OpenDirectChannel(s *state.App, agentID string) {
 		return
 	}
 	current := s.BeginTarget()
-	state.CallRPCAsync(s, "open-direct-channel", 5*time.Second, protocol.EndpointChannelDirectCreate, protocol.ChannelDirectCreateInput{Agent: strings.TrimSpace(agentID)}, func(directID string, err error) {
+	pg.callRPC(s, "open-direct-channel", 5*time.Second, protocol.OpChannelDirectCreate, protocol.ChannelDirectCreateInput{Agent: strings.TrimSpace(agentID)}, func(directID string, err error) {
 		if !current() {
 			return
 		}
@@ -296,7 +282,7 @@ func (pg *Page) MarkChannelRead(s *state.App, channelID string, number int64) er
 	if s == nil || s.Bridge == nil || channelID == "" {
 		return nil
 	}
-	_, err := s.Bridge.CallRaw(context.Background(), protocol.EndpointChannelMarkRead.Op(), protocol.ChannelMarkReadInput{Id: channelID, Number: number})
+	err := s.Bridge.CallVoid(context.Background(), protocol.OpChannelMarkRead, protocol.ChannelMarkReadInput{Id: channelID, Number: number})
 	pg.setChannelNotice(s, err, locales.ChannelsNoticeMarkedRead())
 	return err
 }
@@ -306,7 +292,7 @@ func (pg *Page) MarkChannelUnread(s *state.App, channelID string, number int64) 
 	if s == nil || s.Bridge == nil || channelID == "" {
 		return nil
 	}
-	_, err := s.Bridge.CallRaw(context.Background(), protocol.EndpointChannelMarkUnread.Op(), protocol.ChannelMarkUnreadInput{Id: channelID, Number: number})
+	err := s.Bridge.CallVoid(context.Background(), protocol.OpChannelMarkUnread, protocol.ChannelMarkUnreadInput{Id: channelID, Number: number})
 	pg.setChannelNotice(s, err, locales.ChannelsNoticeMarkedUnread())
 	return err
 }
@@ -316,7 +302,7 @@ func (pg *Page) SetChannelNotify(s *state.App, channelID string, notify protocol
 	if s == nil || s.Bridge == nil || channelID == "" {
 		return nil
 	}
-	_, err := s.Bridge.CallRaw(context.Background(), protocol.EndpointChannelNotifySet.Op(), protocol.NotifyRequest{Id: channelID, Notify: notify})
+	err := s.Bridge.CallVoid(context.Background(), protocol.OpChannelNotifySet, protocol.NotifyRequest{Id: channelID, Notify: notify})
 	level := locales.ChannelsAll()
 	switch notify {
 	case protocol.NotifyMentions:
@@ -347,13 +333,15 @@ func (pg *Page) SearchChannelMessages(s *state.App, channelID, query string) err
 	if channelID != "" {
 		req.Channel = &channelID
 	}
-	hits, err := state.CallRPC[[]protocol.ChatMessage](context.Background(), s, protocol.EndpointChannelMessageSearch, req)
+	hits, err := s.Bridge.Call(context.Background(), protocol.OpChannelMessageSearch, req)
 	ex := pg.getExtra()
-	pg.extraMu.Lock()
 	if err == nil {
-		ex.searchResults = hits
+		msgs := make([]protocol.ChatMessage, 0, len(hits))
+		for _, h := range hits {
+			msgs = append(msgs, h.Message)
+		}
+		ex.searchResults = msgs
 	}
-	pg.extraMu.Unlock()
 	pg.setChannelNotice(s, err, locales.ChannelsNoticeSearchDone())
 	return err
 }
@@ -363,13 +351,11 @@ func (pg *Page) LoadChannelPins(s *state.App, channelID string) error {
 	if s == nil || s.Bridge == nil || channelID == "" {
 		return nil
 	}
-	pins, err := state.CallRPC[[]protocol.ChatMessage](context.Background(), s, protocol.EndpointChannelPinList, protocol.ChannelPinListInput{Id: channelID})
+	pins, err := s.Bridge.Call(context.Background(), protocol.OpChannelPinList, protocol.ChannelPinListInput{Id: channelID})
 	ex := pg.getExtra()
-	pg.extraMu.Lock()
 	if err == nil {
 		ex.pinnedMessages = pins
 	}
-	pg.extraMu.Unlock()
 	pg.setChannelNotice(s, err, locales.ChannelsNoticePinsRefreshed())
 	return err
 }
@@ -389,12 +375,12 @@ func (pg *Page) CreateMessageThread(s *state.App, msgID protocol.MessageId) erro
 	if s == nil || s.Bridge == nil || msgID == "" {
 		return nil
 	}
-	_, err := s.Bridge.CallRaw(context.Background(), protocol.EndpointChannelThreadCreate.Op(), protocol.ChannelThreadCreateInput{Id: msgID})
+	_, err := s.Bridge.Call(context.Background(), protocol.OpChannelThreadCreate, protocol.ChannelThreadCreateInput{Id: msgID})
 	pg.setChannelNotice(s, err, locales.ChannelsNoticeThreadCreated())
 	return err
 }
 
-// UploadChannelAttachment dispatches attachment.create from the channel composer via s.RunRPCAsync (VV-023).
+// UploadChannelAttachment dispatches attachment.create from the channel composer via pg.callRPC (VV-023).
 func (pg *Page) UploadChannelAttachment(s *state.App, name, mimeType string, data []byte) error {
 	return pg.uploadChannelAttachmentFor(s, pg.SelectedChannel(), name, mimeType, data)
 }
@@ -411,13 +397,11 @@ func (pg *Page) uploadChannelAttachmentFor(s *state.App, channelID, name, mimeTy
 	}
 	ex := pg.getExtra()
 	activeID := pg.SelectedChannel()
-	pg.extraMu.Lock()
 	d := ex.draftFor(activeID, channelID)
 	d.uploadGeneration++
 	generation := d.uploadGeneration
 	d.uploading = true
 	d.statusNotice, d.statusNoticeIsErr = locales.MobileLoading(), false
-	pg.extraMu.Unlock()
 	pg.bump(s)
 	var thumb myui.ImageSource
 	if strings.HasPrefix(strings.ToLower(mimeType), "image/") && len(data) > 0 {
@@ -430,14 +414,9 @@ func (pg *Page) uploadChannelAttachmentFor(s *state.App, channelID, name, mimeTy
 		Type: mimeType,
 		Data: base64.StdEncoding.EncodeToString(data),
 	}
-	type uploadResp struct {
-		Id string `json:"id"`
-	}
 	var uploadErr error
-	state.CallRPCAsync(s, "channel-attachment-upload", 15*time.Second, protocol.EndpointAttachmentCreate, req, func(up uploadResp, err error) {
-		pg.extraMu.Lock()
+	pg.callRPC(s, "channel-attachment-upload", 15*time.Second, protocol.OpAttachmentCreate, req, func(up protocol.Attachment, err error) {
 		if generation != d.uploadGeneration {
-			pg.extraMu.Unlock()
 			return
 		}
 		d.uploading = false
@@ -454,9 +433,6 @@ func (pg *Page) uploadChannelAttachmentFor(s *state.App, channelID, name, mimeTy
 		active := ex.channelDraft == d
 		if active {
 			ex.timelineCacheValid = false
-		}
-		pg.extraMu.Unlock()
-		if active {
 			pg.bump(s)
 		}
 	})
@@ -472,13 +448,11 @@ func (pg *Page) CreateChannelIssue(s *state.App, title, repo string) error {
 	if repo != "" {
 		req.Repo = &repo
 	}
-	_, err := s.Bridge.CallRaw(context.Background(), protocol.EndpointIssueCreate.Op(), req)
+	_, err := s.Bridge.Call(context.Background(), protocol.OpIssueCreate, req)
 	ex := pg.getExtra()
-	pg.extraMu.Lock()
 	if err == nil {
 		ex.issueTitleDraft.Set("")
 	}
-	pg.extraMu.Unlock()
 	pg.setChannelNotice(s, err, locales.ChannelsNoticeLinkedIssueCreated())
 	return err
 }
@@ -496,12 +470,9 @@ func (pg *Page) CreateChannelIssueWithDesc(s *state.App, title, description, rep
 	if r := strings.TrimSpace(repo); r != "" {
 		req.Repo = &r
 	}
-	_, err := s.Bridge.CallRaw(context.Background(), protocol.EndpointIssueCreate.Op(), req)
+	_, err := s.Bridge.Call(context.Background(), protocol.OpIssueCreate, req)
 	if err == nil {
-		ex := pg.getExtra()
-		pg.extraMu.Lock()
-		ux := getChannelUXLocked(ex)
-		pg.extraMu.Unlock()
+		ux := getChannelUX(pg.getExtra())
 		ux.promoteIssueOpenSig.Set(false)
 		s.NotifyInfo(locales.ChannelsNoticeLinkedIssueCreated(), trimmedTitle)
 	}
@@ -514,7 +485,7 @@ func (pg *Page) UpdateChannelCron(s *state.App, cronID string, enabled bool) err
 	if s == nil || s.Bridge == nil || cronID == "" {
 		return nil
 	}
-	_, err := s.Bridge.CallRaw(context.Background(), protocol.EndpointCronUpdate.Op(), protocol.CronUpdateInput{Id: cronID, Enabled: &enabled})
+	err := s.Bridge.CallVoid(context.Background(), protocol.OpCronUpdate, protocol.CronUpdateInput{Id: cronID, Enabled: &enabled})
 	pg.setChannelNotice(s, err, locales.ChannelsNoticeCronUpdated())
 	return err
 }
@@ -524,7 +495,7 @@ func (pg *Page) DeleteChannelCron(s *state.App, cronID string) error {
 	if s == nil || s.Bridge == nil || cronID == "" {
 		return nil
 	}
-	_, err := s.Bridge.CallRaw(context.Background(), protocol.EndpointCronDelete.Op(), protocol.CronDeleteInput{Id: cronID})
+	err := s.Bridge.CallVoid(context.Background(), protocol.OpCronDelete, protocol.CronDeleteInput{Id: cronID})
 	pg.setChannelNotice(s, err, locales.ChannelsNoticeCronDeleted())
 	return err
 }
@@ -541,7 +512,7 @@ func (pg *Page) SaveMessageMemory(s *state.App, agent, text, repo string) error 
 	if repo != "" {
 		req.Repo = &repo
 	}
-	_, err := s.Bridge.CallRaw(context.Background(), protocol.EndpointMemoryCreate.Op(), req)
+	_, err := s.Bridge.Call(context.Background(), protocol.OpMemoryCreate, req)
 	pg.setChannelNotice(s, err, locales.ChannelsNoticeMemorySaved())
 	return err
 }
@@ -556,7 +527,7 @@ func (pg *Page) SpeakChannelMessage(s *state.App, msgID, text string) error {
 	}
 	conn := "moss"
 	rev := int64(1)
-	if ps, err := state.CallRPC[protocol.ProviderStatus](context.Background(), s, protocol.EndpointProviderGet, nil); err == nil {
+	if ps, err := s.Bridge.Call(context.Background(), protocol.OpProviderGet, protocol.NoInput{}); err == nil {
 		if ps.Revision > 0 {
 			rev = ps.Revision
 		}
@@ -571,7 +542,7 @@ func (pg *Page) SpeakChannelMessage(s *state.App, msgID, text string) error {
 			}
 		}
 	}
-	_, err := s.Bridge.CallRaw(context.Background(), protocol.EndpointMediaSpeechCreate.Op(), protocol.MediaSpeechRequest{
+	_, err := s.Bridge.Call(context.Background(), protocol.OpMediaSpeechCreate, protocol.MediaSpeechRequest{
 		Id:         msgID,
 		Text:       strings.TrimSpace(text),
 		Voice:      "6c3152b1-1d4f-4e49-ade3-09f447712fec",
@@ -588,7 +559,7 @@ func (pg *Page) StopChannelSession(s *state.App, sessionID string) error {
 	if s == nil || s.Bridge == nil || sessionID == "" {
 		return nil
 	}
-	_, err := s.Bridge.CallRaw(context.Background(), protocol.EndpointSessionStop.Op(), protocol.SessionStopInput{Id: sessionID})
+	err := s.Bridge.CallVoid(context.Background(), protocol.OpSessionStop, protocol.SessionStopInput{Id: sessionID})
 	pg.setChannelNotice(s, err, locales.ChannelsNoticeSessionStopped()+sessionID)
 	return err
 }
@@ -625,7 +596,6 @@ func (pg *Page) OpenQuickSwitcher(s *state.App, open bool) {
 // OpenChannelPanel opens or switches the right-hand ChannelPanels drawer (Thread / Pins / Search / Info).
 func (pg *Page) OpenChannelPanel(s *state.App, kind ChannelPanelKind, threadRoot *protocol.ChatMessage) {
 	ex := pg.getExtra()
-	pg.extraMu.Lock()
 	ex.statusNotice, ex.statusNoticeIsErr = "", false
 	if ex.rightPanel == kind && threadRoot == nil {
 		ex.rightPanel = ChannelPanelNone
@@ -636,9 +606,8 @@ func (pg *Page) OpenChannelPanel(s *state.App, kind ChannelPanelKind, threadRoot
 		cp := *threadRoot
 		ex.threadRootMsg = &cp
 	}
-	ux := getChannelUXLocked(ex)
+	ux := getChannelUX(ex)
 	openNow := ex.rightPanel != ChannelPanelNone
-	pg.extraMu.Unlock()
 	if openNow {
 		pg.SetTab("chat")
 	}
@@ -655,7 +624,6 @@ func (pg *Page) OpenEmojiPicker(s *state.App, msgID protocol.MessageId) {
 	ex := pg.getExtra()
 	sig := ex.emojiPickerSig
 	wasOpen := sig != nil && sig.Peek()
-	pg.extraMu.Lock()
 	var next bool
 	if wasOpen && ex.emojiPickerMsgID == msgID {
 		next = false
@@ -664,7 +632,6 @@ func (pg *Page) OpenEmojiPicker(s *state.App, msgID protocol.MessageId) {
 		ex.emojiPickerMsgID = msgID
 		ex.emojiSearchQuery.Set("")
 	}
-	pg.extraMu.Unlock()
 	if sig != nil {
 		sig.Set(next)
 	}
@@ -677,7 +644,6 @@ func (pg *Page) OpenEmojiPicker(s *state.App, msgID protocol.MessageId) {
 func (pg *Page) SetChannelReplyingMessage(s *state.App, msg *protocol.ChatMessage) {
 	ex := pg.getExtra()
 	active := pg.SelectedChannel()
-	pg.extraMu.Lock()
 	if msg == nil {
 		ex.replyingMsg = nil
 	} else {
@@ -688,7 +654,6 @@ func (pg *Page) SetChannelReplyingMessage(s *state.App, msg *protocol.ChatMessag
 		}
 		d.replyingMsg = &cp
 	}
-	pg.extraMu.Unlock()
 	if s != nil {
 		pg.bump(s)
 	}

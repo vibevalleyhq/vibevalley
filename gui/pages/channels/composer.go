@@ -21,16 +21,12 @@ import (
 
 func (pg *Page) renderChannelComposer(s *state.App, p design.Palette, ex *channelComposerExtra) {
 	// Persistent TextAreaBase survives draft edits & background pg.bump(s) refreshes.
-	pg.extraMu.Lock()
-	composerPanelSig := getChannelUXLocked(ex).rightPanelOpenSig
-	pg.extraMu.Unlock()
+	composerPanelSig := getChannelUX(ex).rightPanelOpenSig
 	ready := func(tl TimelineSnapshot) bool {
 		// An unavailable orchestrator still permits messages between people.
 		if s.Bridge == nil || tl.ActiveID == "" || tl.ActiveCh == nil || tl.ActiveCh.Id != tl.ActiveID || tl.ActiveCh.Archived != nil {
 			return false
 		}
-		pg.extraMu.Lock()
-		defer pg.extraMu.Unlock()
 		return !ex.sending && !ex.uploading
 	}
 
@@ -53,18 +49,14 @@ func (pg *Page) renderChannelComposer(s *state.App, p design.Palette, ex *channe
 			pg.RenderComposerAutocomplete(s, p)
 			myui.Dynamic(func() {
 				pg.track(s)
-				pg.mu.RLock()
 				curChID := pg.SelectedChannelID
-				pg.mu.RUnlock()
 				if s != nil && s.Bridge != nil {
 					if ss := s.Bridge.Sessions(); ss != nil {
 						pg.renderChannelLiveActivityBar(s, p, curChID, FilterSessionsForChannel(ss.Sessions, curChID))
 					}
 				}
 				pg.RenderChannelReplyingBanner(s, p)
-				pg.extraMu.Lock()
 				notice := ex.deliveryError
-				pg.extraMu.Unlock()
 				if notice != "" {
 					myui.Row().Label("channel-delivery-error").Style(style.Width(style.Percent(100)), style.Gap(6), style.Align(style.Center), style.Padding(6), style.Background(p.BadSoft)).Children(func() {
 						design.Text(notice, design.RoleMuted, p, style.Grow(1), style.MinWidth(0), style.TextColor(p.Berry))
@@ -75,15 +67,11 @@ func (pg *Page) renderChannelComposer(s *state.App, p design.Palette, ex *channe
 							}
 							latest := *tl.ActiveCh
 							latest.LastNumber = nil
-							pg.extraMu.Lock()
 							delete(ex.channelMessagesFetched, tl.ActiveID)
-							pg.extraMu.Unlock()
 							pg.ensureChannelMessagesLoaded(s, tl.ActiveID, &latest, tl.Collab.Seq)
 						})
 						design.ActionButton(locales.ChatRetry(), design.ButtonSecondary, p).Label("channel-delivery-retry").Disabled(func() bool {
 							body := pg.ChannelDraft.Get()
-							pg.extraMu.Lock()
-							defer pg.extraMu.Unlock()
 							return ex.sending || ex.uploading || ex.intent(body, ex.pendingNoteCardID) != ex.retry
 						}).OnClick(func() {
 							tl := pg.snapshotChannelTimeline(s)
@@ -174,11 +162,9 @@ func (pg *Page) renderChannelComposer(s *state.App, p design.Palette, ex *channe
 																style.Hover(style.Background(p.Hover)),
 															).
 															OnClick(func() {
-																pg.extraMu.Lock()
 																ex.pendingAttachment = ""
 																ex.pendingAttachID = ""
 																ex.pendingAttachImg = nil
-																pg.extraMu.Unlock()
 																pg.bump(s)
 															}).
 															Children(func() {
@@ -189,11 +175,9 @@ func (pg *Page) renderChannelComposer(s *state.App, p design.Palette, ex *channe
 									} else {
 										design.TagWithIcon("attach", tl.PendingAttach, design.TagToneNeutral, p)
 										design.IconButton("close", locales.CommonClose(), false, p).OnClick(func() {
-											pg.extraMu.Lock()
 											ex.pendingAttachment = ""
 											ex.pendingAttachID = ""
 											ex.pendingAttachImg = nil
-											pg.extraMu.Unlock()
 											pg.bump(s)
 										})
 									}
@@ -236,12 +220,10 @@ func (pg *Page) renderChannelComposer(s *state.App, p design.Palette, ex *channe
 							draft := pg.ChannelDraft.Peek()
 							_, end := inp.TextSelection()
 							caret := channelCaretBytes(draft, end)
-							pg.extraMu.Lock()
 							ex.composerCaret = caret
 							if ex.autocompleteDismissed != "" && ex.autocompleteDismissed != draft {
 								ex.autocompleteDismissed = ""
 							}
-							pg.extraMu.Unlock()
 						})
 						inp.OnFocus(func(in bool) {
 							if ex.composerFocusedSig != nil {
@@ -261,11 +243,9 @@ func (pg *Page) renderChannelComposer(s *state.App, p design.Palette, ex *channe
 							draft := pg.ChannelDraft.Peek()
 							startSel, endSel := inp.TextSelection()
 							caret := channelCaretBytes(draft, endSel)
-							pg.extraMu.Lock()
 							savedCaret := ex.composerCaret
 							dismissed := ex.autocompleteDismissed
 							acIdx := ex.autocompleteIdx
-							pg.extraMu.Unlock()
 							if startSel == 0 && endSel == 0 && len(draft) > 0 {
 								if savedCaret > 0 && savedCaret <= len(draft) {
 									caret = savedCaret
@@ -281,15 +261,11 @@ func (pg *Page) renderChannelComposer(s *state.App, p design.Palette, ex *channe
 									if len(cands) > 0 {
 										switch ev.Key {
 										case myui.KeyDown:
-											pg.extraMu.Lock()
 											ex.autocompleteIdx = (acIdx + 1) % len(cands)
-											pg.extraMu.Unlock()
 											pg.bump(s)
 											return true
 										case myui.KeyUp:
-											pg.extraMu.Lock()
 											ex.autocompleteIdx = (acIdx - 1 + len(cands)) % len(cands)
-											pg.extraMu.Unlock()
 											pg.bump(s)
 											return true
 										case myui.KeyTab, myui.KeyEnter:
@@ -299,9 +275,7 @@ func (pg *Page) renderChannelComposer(s *state.App, p design.Palette, ex *channe
 												return true
 											}
 										case myui.KeyEscape:
-											pg.extraMu.Lock()
 											ex.autocompleteDismissed = draft
-											pg.extraMu.Unlock()
 											pg.bump(s)
 											return true
 										}
@@ -394,11 +368,9 @@ func (pg *Page) renderChannelComposer(s *state.App, p design.Palette, ex *channe
 										}
 										s.NotifyError(locales.ChannelPickerUnavailable(), nil)
 									} else {
-										pg.extraMu.Lock()
 										ex.pendingAttachment = ""
 										ex.pendingAttachID = ""
 										ex.pendingAttachImg = nil
-										pg.extraMu.Unlock()
 										pg.bump(s)
 									}
 								})
@@ -531,11 +503,9 @@ func channelCaretBytes(text string, pos int) int {
 
 func (pg *Page) setChannelComposerText(text string, caret int) {
 	ex := pg.getExtra()
-	pg.extraMu.Lock()
 	ex.autocompleteIdx = 0
 	ex.autocompleteDismissed = ""
 	ex.composerCaret = caret
-	pg.extraMu.Unlock()
 	if in := ex.composerInput; in != nil && in.Valid() {
 		in.ReplaceText(0, math.MaxInt, text)
 		pos := utf8.RuneCountInString(text[:caret])
@@ -554,11 +524,9 @@ func (pg *Page) applyChannelAutocompleteCandidate(s *state.App, draft string, ca
 	nextText, nextCaret := InsertChannelToken(draft, caret, matchStart, insertTok)
 	pg.setChannelComposerText(nextText, nextCaret)
 	ex := pg.getExtra()
-	pg.extraMu.Lock()
 	if cur.Shown != "" && cur.Shown != cur.Token {
 		ex.pickedNames = append(ex.pickedNames, PickedChannelName{Shown: cur.Shown, Token: cur.Token})
 	}
-	pg.extraMu.Unlock()
 	if s != nil {
 		pg.bump(s)
 	}
@@ -573,11 +541,9 @@ func (pg *Page) RenderComposerAutocomplete(s *state.App, p design.Palette) {
 	myui.Dynamic(func() {
 		pg.track(s)
 		draft := pg.ChannelDraft.Get()
-		pg.extraMu.Lock()
 		savedCaret := ex.composerCaret
 		dismissed := ex.autocompleteDismissed
 		acIdx := ex.autocompleteIdx
-		pg.extraMu.Unlock()
 		if dismissed != "" && dismissed == draft {
 			return
 		}
@@ -672,10 +638,7 @@ func RenderChannelPresenceStrip(p design.Palette, sessions []protocol.SessionVie
 
 // RenderChannelReplyingBanner renders the quote-reply strip above the composer card matching Composer.tsx:471-491.
 func (pg *Page) RenderChannelReplyingBanner(s *state.App, p design.Palette) {
-	ex := pg.getExtra()
-	pg.extraMu.Lock()
-	rep := ex.replyingMsg
-	pg.extraMu.Unlock()
+	rep := pg.getExtra().replyingMsg
 	if rep == nil {
 		return
 	}

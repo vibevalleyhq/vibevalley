@@ -75,10 +75,8 @@ func (pg *Page) RenderEmojiPicker(s *state.App, p design.Palette) {
 								style.Cursor(style.CursorPointer),
 							).
 							OnClick(func() {
-								pg.extraMu.Lock()
 								targetMsgID := ex.emojiPickerMsgID
 								sig := ex.emojiPickerSig
-								pg.extraMu.Unlock()
 								if sig != nil {
 									sig.Set(false)
 								}
@@ -135,9 +133,7 @@ func (pg *Page) RenderQuickSwitcher(s *state.App, p design.Palette, channels []p
 		}
 	}
 	recentIDs := func() []string {
-		pg.extraMu.Lock()
-		defer pg.extraMu.Unlock()
-		return append([]string(nil), getChannelUXLocked(ex).recentChannels...)
+		return append([]string(nil), getChannelUX(ex).recentChannels...)
 	}
 
 	design.Dialog(ex.quickSwitcherOpenSig, design.DialogOptions{
@@ -272,7 +268,6 @@ func (pg *Page) RenderChannelPanels(
 	chanMsgs []protocol.ChatMessage,
 ) {
 	ex := pg.getExtra()
-	pg.extraMu.Lock()
 	kind := ex.rightPanel
 	threadRoot := ex.threadRootMsg
 	threadKey := activeID
@@ -288,7 +283,6 @@ func (pg *Page) RenderChannelPanels(
 	pinnedList := append([]protocol.ChatMessage(nil), ex.pinnedMessages...)
 	previewDelInfo := ex.previewDeleteInfo
 	statusNotice, noticeErr := ex.statusNotice, ex.statusNoticeIsErr
-	pg.extraMu.Unlock()
 
 	if kind == ChannelPanelNone {
 		return
@@ -427,10 +421,8 @@ func (pg *Page) RenderChannelPanels(
 								Label("search-jump-"+string(cur.Id)).
 								Style(style.Direction(style.Vertical), style.Width(style.Percent(100)), style.MinWidth(0), style.Padding(8), style.Gap(4), style.Radius(8), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line), style.Cursor(style.CursorPointer)).
 								OnClick(func() {
-									pg.extraMu.Lock()
 									ex.activeMsgID = cur.Id
 									ex.editMsgDraft.Set(cur.Text)
-									pg.extraMu.Unlock()
 									pg.bump(s)
 								}).
 								Children(func() {

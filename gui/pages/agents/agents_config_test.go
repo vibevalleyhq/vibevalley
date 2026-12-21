@@ -52,12 +52,10 @@ func TestAgentConfigFormUpdatesFullProfile(t *testing.T) {
 	tester.Frame()
 
 	// LocateAgent should select worker-claude and sync editor fields.
-	pg.mu.Lock()
 	pg.runtimes = []protocol.RuntimeInfo{
 		{Id: "claude", Preset: protocol.RuntimePreset{Label: "Claude Code"}, Installation: protocol.NewInstallationAvailable(protocol.InstallationAvailable{})},
 		{Id: "codex", Preset: protocol.RuntimePreset{Label: "Codex"}, Installation: protocol.NewInstallationAvailable(protocol.InstallationAvailable{}), Models: &models},
 	}
-	pg.mu.Unlock()
 	if !pg.LocateAgent(sh, "worker-claude") {
 		t.Fatalf("LocateAgent returned false")
 	}

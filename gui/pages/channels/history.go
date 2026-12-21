@@ -9,7 +9,6 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/state"
-	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
@@ -20,11 +19,11 @@ const (
 )
 
 // #044: record most-recently-visited channel for QuickSwitcher ranking.
-func recordChannelVisitLocked(ex *channelComposerExtra, chID string) {
+func recordChannelVisit(ex *channelComposerExtra, chID string) {
 	if chID == "" {
 		return
 	}
-	ux := getChannelUXLocked(ex)
+	ux := getChannelUX(ex)
 	next := make([]string, 0, min(len(ux.recentChannels)+1, 32))
 	next = append(next, chID)
 	for _, id := range ux.recentChannels {
@@ -44,7 +43,6 @@ func (pg *Page) ensureChannelMessagesLoaded(s *state.App, activeID string, activ
 		return
 	}
 	ex := pg.getExtra()
-	pg.extraMu.Lock()
 	if ex.channelMessagesFetched == nil {
 		ex.channelMessagesFetched = make(map[string]bool)
 	}
@@ -55,11 +53,9 @@ func (pg *Page) ensureChannelMessagesLoaded(s *state.App, activeID string, activ
 		ex.channelMessagesLoading = make(map[string]bool)
 	}
 	if ex.channelMessagesLoading[activeID] || (ex.channelMessagesFetched[activeID] && ex.channelMessagesSeq[activeID] == collabSeq) {
-		pg.extraMu.Unlock()
 		return
 	}
 	ex.channelMessagesLoading[activeID] = true
-	pg.extraMu.Unlock()
 
 	limit := int64(200)
 	req := protocol.ChannelMessageListInput{
@@ -70,12 +66,11 @@ func (pg *Page) ensureChannelMessagesLoaded(s *state.App, activeID string, activ
 		before := *activeCh.LastNumber + 1
 		req.Before = &before
 	}
-	state.CallRPCAsync(s, "channel-msg-list-"+activeID, 5*time.Second, protocol.EndpointChannelMessageList, req, func(fetched []protocol.ChatMessage, err error) {
+	pg.callRPC(s, "channel-msg-list-"+activeID, 5*time.Second, protocol.OpChannelMessageList, req, func(fetched []protocol.ChatMessage, err error) {
 		if err != nil {
 			fetched = nil
 		}
 		changed := false
-		pg.extraMu.Lock()
 		wasFetched := ex.channelMessagesFetched[activeID]
 		delete(ex.channelMessagesLoading, activeID)
 		ex.channelMessagesFetched[activeID] = true
@@ -96,7 +91,6 @@ func (pg *Page) ensureChannelMessagesLoaded(s *state.App, activeID string, activ
 			ex.channelMessages[activeID] = merged
 			ex.timelineCacheValid = false
 		}
-		pg.extraMu.Unlock()
 
 		if len(fetched) > 0 {
 			// Display text may change when names expand into wire mentions.
@@ -108,7 +102,6 @@ func (pg *Page) ensureChannelMessagesLoaded(s *state.App, activeID string, activ
 				}
 			}
 			pg.confirmDelivery(s, activeID, delivered)
-			pg.mu.Lock()
 			if locals := pg.LocalMessages[activeID]; len(locals) > 0 {
 				kept := locals[:0]
 				for _, lm := range locals {
@@ -124,7 +117,6 @@ func (pg *Page) ensureChannelMessagesLoaded(s *state.App, activeID string, activ
 					pg.LocalMessages[activeID] = kept
 				}
 			}
-			pg.mu.Unlock()
 		}
 		if changed {
 			bumpIntSignal(ex.timelineRev)
@@ -137,16 +129,13 @@ func (pg *Page) loadEarlierChannelMessages(s *state.App, channelID string, befor
 		return
 	}
 	ex := pg.getExtra()
-	pg.extraMu.Lock()
 	if ex.channelMessagesLoading[channelID] {
-		pg.extraMu.Unlock()
 		return
 	}
 	if ex.channelMessagesLoading == nil {
 		ex.channelMessagesLoading = make(map[string]bool)
 	}
 	ex.channelMessagesLoading[channelID] = true
-	pg.extraMu.Unlock()
 
 	limit := int64(200)
 	before := beforeNumber
@@ -155,11 +144,10 @@ func (pg *Page) loadEarlierChannelMessages(s *state.App, channelID string, befor
 		Before: &before,
 		Limit:  &limit,
 	}
-	state.CallRPCAsync(s, "channel-msg-earlier-"+channelID, 5*time.Second, protocol.EndpointChannelMessageList, req, func(older []protocol.ChatMessage, err error) {
+	pg.callRPC(s, "channel-msg-earlier-"+channelID, 5*time.Second, protocol.OpChannelMessageList, req, func(older []protocol.ChatMessage, err error) {
 		if err != nil {
 			older = nil
 		}
-		pg.extraMu.Lock()
 		delete(ex.channelMessagesLoading, channelID)
 		if len(older) > 0 {
 			if ex.channelMessages == nil {
@@ -167,9 +155,6 @@ func (pg *Page) loadEarlierChannelMessages(s *state.App, channelID string, befor
 			}
 			ex.channelMessages[channelID] = mergeChannelMessages(older, ex.channelMessages[channelID])
 			ex.timelineCacheValid = false
-		}
-		pg.extraMu.Unlock()
-		if len(older) > 0 {
 			bumpIntSignal(ex.timelineRev)
 		}
 	})
@@ -222,14 +207,12 @@ func (pg *Page) renderChannelLoadEarlierControl(
 	activeID string,
 	chanMsgs []protocol.ChatMessage,
 ) int {
-	pg.extraMu.Lock()
 	visibleLimit := ex.channelVisibleLimit[activeID]
 	if visibleLimit <= 0 {
 		visibleLimit = defaultChannelVisibleLimit
 	}
 	hasServerHistory := len(ex.channelMessages[activeID]) > 0
 	loading := ex.channelMessagesLoading[activeID]
-	pg.extraMu.Unlock()
 
 	startIdx := max(0, len(chanMsgs)-visibleLimit)
 	hasEarlierLocal := startIdx > 0
@@ -241,7 +224,6 @@ func (pg *Page) renderChannelLoadEarlierControl(
 		}
 		expandEarlier := func() {
 			pg.armChannelScrollAnchor(ex, activeID)
-			pg.extraMu.Lock()
 			if ex.channelVisibleLimit == nil {
 				ex.channelVisibleLimit = make(map[string]int)
 			}
@@ -250,7 +232,6 @@ func (pg *Page) renderChannelLoadEarlierControl(
 				cur = defaultChannelVisibleLimit
 			}
 			ex.channelVisibleLimit[activeID] = cur + defaultChannelVisibleLimit
-			pg.extraMu.Unlock()
 			if (hasEarlierServer || startIdx <= defaultChannelVisibleLimit) && hasServerHistory && oldestNum > 1 {
 				pg.loadEarlierChannelMessages(s, activeID, oldestNum)
 			}
@@ -264,10 +245,8 @@ func (pg *Page) renderChannelLoadEarlierControl(
 				if maxY <= 0 || y > 120 || (maxY-y) <= 16 {
 					return
 				}
-				pg.extraMu.Lock()
-				anchorBusy := getChannelUXLocked(ex).scrollAnchorActive
+				anchorBusy := getChannelUX(ex).scrollAnchorActive
 				rpcBusy := hasEarlierServer && ex.channelMessagesLoading[activeID]
-				pg.extraMu.Unlock()
 				if anchorBusy || rpcBusy {
 					return
 				}
@@ -292,16 +271,14 @@ func (pg *Page) armChannelScrollAnchor(ex *channelComposerExtra, activeID string
 	}
 	oldY := myui.Untrack(func() float32 { return ex.scrollState.Y() })
 	oldMaxY := myui.Untrack(func() float32 { return ex.scrollState.MaxY() })
-	pg.extraMu.Lock()
-	ux := getChannelUXLocked(ex)
+	ux := getChannelUX(ex)
 	ux.scrollAnchorActive = true
 	ux.scrollAnchorChannel = activeID
 	ux.scrollAnchorOldY = oldY
 	ux.scrollAnchorOldMaxY = oldMaxY
-	pg.extraMu.Unlock()
 }
 
-func clearChannelScrollAnchorLocked(ex *channelComposerExtra) {
+func clearChannelScrollAnchor(ex *channelComposerExtra) {
 	if ex != nil && ex.ux != nil {
 		ex.ux.scrollAnchorActive = false
 	}
@@ -314,16 +291,12 @@ func (pg *Page) attachChannelScrollAnchorEffect(ex *channelComposerExtra) {
 	}
 	myui.Effect(func() {
 		newMaxY := ex.scrollState.MaxY()
-		pg.extraMu.Lock()
-		ux := getChannelUXLocked(ex)
+		ux := getChannelUX(ex)
 		if ux.scrollAnchorActive && newMaxY > ux.scrollAnchorOldMaxY {
 			targetY := ux.scrollAnchorOldY + (newMaxY - ux.scrollAnchorOldMaxY)
 			ux.scrollAnchorActive = false
-			pg.extraMu.Unlock()
 			ex.scrollState.ScrollTo(0, targetY)
-			return
 		}
-		pg.extraMu.Unlock()
 	})
 }
 
@@ -342,8 +315,7 @@ func (pg *Page) expandEarlierChannelTimeline(
 			break
 		}
 	}
-	pg.extraMu.Lock()
-	ux := getChannelUXLocked(ex)
+	ux := getChannelUX(ex)
 	ux.pendingAnchorKey = anchorKey
 	ux.pendingAnchorChannel = r.activeID
 	if ex.channelVisibleLimit == nil {
@@ -354,7 +326,6 @@ func (pg *Page) expandEarlierChannelTimeline(
 		cur = defaultChannelVisibleLimit
 	}
 	ex.channelVisibleLimit[r.activeID] = cur + defaultChannelVisibleLimit
-	pg.extraMu.Unlock()
 	if list != nil {
 		list.HoldPlace()
 	}
@@ -452,7 +423,7 @@ func toggleReactionSlice(cur []protocol.Reaction, emoji, selfID string, on bool)
 	return cleaned
 }
 
-func (pg *Page) findChannelMessageLocked(s *state.App, ex *channelComposerExtra, msgID protocol.MessageId) (protocol.ChatMessage, bool) {
+func (pg *Page) findChannelMessage(s *state.App, ex *channelComposerExtra, msgID protocol.MessageId) (protocol.ChatMessage, bool) {
 	for _, list := range ex.channelMessages {
 		for _, m := range list {
 			if m.Id == msgID {
@@ -472,8 +443,8 @@ func (pg *Page) findChannelMessageLocked(s *state.App, ex *channelComposerExtra,
 	return protocol.ChatMessage{}, false
 }
 
-func rollbackOptimisticMsgLocked(ex *channelComposerExtra, msgID protocol.MessageId, prev channelMsgOptimistic, hadPrev bool) {
-	ux := getChannelUXLocked(ex)
+func rollbackOptimisticMsg(ex *channelComposerExtra, msgID protocol.MessageId, prev channelMsgOptimistic, hadPrev bool) {
+	ux := getChannelUX(ex)
 	if hadPrev {
 		ux.optimisticMsgs[msgID] = prev
 	} else {
@@ -489,13 +460,12 @@ func (pg *Page) toggleMessageReactionOptimistic(s *state.App, msgID protocol.Mes
 		return nil
 	}
 	ex := pg.getExtra()
-	pg.extraMu.Lock()
-	ux := getChannelUXLocked(ex)
+	ux := getChannelUX(ex)
 	prevOpt, hadPrev := ux.optimisticMsgs[msgID]
 	var baseReactions []protocol.Reaction
 	if prevOpt.reactionsSet {
 		baseReactions = prevOpt.reactions
-	} else if found, ok := pg.findChannelMessageLocked(s, ex, msgID); ok {
+	} else if found, ok := pg.findChannelMessage(s, ex, msgID); ok {
 		baseReactions = found.Reactions
 	}
 	nextOpt := prevOpt
@@ -504,18 +474,15 @@ func (pg *Page) toggleMessageReactionOptimistic(s *state.App, msgID protocol.Mes
 	ux.optimisticMsgs[msgID] = nextOpt
 	ux.optimisticRev++
 	ex.timelineCacheValid = false
-	pg.extraMu.Unlock()
 	bumpChannelUI(s, ex)
 
 	var retErr error
-	s.RunRPCAsync("channel-reaction-"+string(msgID), 5*time.Second, protocol.EndpointChannelReactionSet.Op(), protocol.ReactionSet{
+	pg.callRPC(s, "channel-reaction-"+string(msgID), 5*time.Second, protocol.OpChannelReactionSet, protocol.ReactionSet{
 		Id: msgID, Emoji: emoji, On: on,
-	}, func(_ bridge.CallReply, err error) {
+	}, func(_ protocol.ChatMessage, err error) {
 		retErr = err
 		if err != nil {
-			pg.extraMu.Lock()
-			rollbackOptimisticMsgLocked(ex, msgID, prevOpt, hadPrev)
-			pg.extraMu.Unlock()
+			rollbackOptimisticMsg(ex, msgID, prevOpt, hadPrev)
 			s.NotifyError(locales.ChannelsError(), err)
 			bumpChannelUI(s, ex)
 			return
@@ -531,8 +498,7 @@ func (pg *Page) setMessagePinnedOptimistic(s *state.App, msgID protocol.MessageI
 		return nil
 	}
 	ex := pg.getExtra()
-	pg.extraMu.Lock()
-	ux := getChannelUXLocked(ex)
+	ux := getChannelUX(ex)
 	prevOpt, hadPrev := ux.optimisticMsgs[msgID]
 	prevPins := append([]protocol.ChatMessage(nil), ex.pinnedMessages...)
 	nextOpt := prevOpt
@@ -548,7 +514,7 @@ func (pg *Page) setMessagePinnedOptimistic(s *state.App, msgID protocol.MessageI
 			}
 		}
 		if !exists {
-			if found, ok := pg.findChannelMessageLocked(s, ex, msgID); ok {
+			if found, ok := pg.findChannelMessage(s, ex, msgID); ok {
 				ts := time.Now().UnixMilli()
 				found.Pinned = &ts
 				ex.pinnedMessages = append([]protocol.ChatMessage{found}, ex.pinnedMessages...)
@@ -565,19 +531,16 @@ func (pg *Page) setMessagePinnedOptimistic(s *state.App, msgID protocol.MessageI
 	}
 	ux.optimisticRev++
 	ex.timelineCacheValid = false
-	pg.extraMu.Unlock()
 	bumpChannelUI(s, ex)
 
 	var retErr error
-	s.RunRPCAsync("channel-pin-"+string(msgID), 5*time.Second, protocol.EndpointChannelPinSet.Op(), protocol.ChannelPinSetInput{
+	pg.callRPC(s, "channel-pin-"+string(msgID), 5*time.Second, protocol.OpChannelPinSet, protocol.ChannelPinSetInput{
 		Id: msgID, On: pinned,
-	}, func(_ bridge.CallReply, err error) {
+	}, func(_ protocol.ChatMessage, err error) {
 		retErr = err
 		if err != nil {
-			pg.extraMu.Lock()
-			rollbackOptimisticMsgLocked(ex, msgID, prevOpt, hadPrev)
+			rollbackOptimisticMsg(ex, msgID, prevOpt, hadPrev)
 			ex.pinnedMessages = prevPins
-			pg.extraMu.Unlock()
 			s.NotifyError(locales.ChannelsError(), err)
 			bumpChannelUI(s, ex)
 			return
@@ -594,8 +557,7 @@ func (pg *Page) updateChannelMessageOptimistic(s *state.App, msgID protocol.Mess
 		return nil
 	}
 	ex := pg.getExtra()
-	pg.extraMu.Lock()
-	ux := getChannelUXLocked(ex)
+	ux := getChannelUX(ex)
 	prevOpt, hadPrev := ux.optimisticMsgs[msgID]
 	nextOpt := prevOpt
 	nextOpt.textSet = true
@@ -604,18 +566,15 @@ func (pg *Page) updateChannelMessageOptimistic(s *state.App, msgID protocol.Mess
 	ux.optimisticMsgs[msgID] = nextOpt
 	ux.optimisticRev++
 	ex.timelineCacheValid = false
-	pg.extraMu.Unlock()
 	bumpChannelUI(s, ex)
 
 	var retErr error
-	s.RunRPCAsync("channel-edit-"+string(msgID), 5*time.Second, protocol.EndpointChannelMessageUpdate.Op(), protocol.MessageEdit{
+	pg.callRPC(s, "channel-edit-"+string(msgID), 5*time.Second, protocol.OpChannelMessageUpdate, protocol.MessageEdit{
 		Id: msgID, Text: trimmed,
-	}, func(_ bridge.CallReply, err error) {
+	}, func(_ protocol.ChatMessage, err error) {
 		retErr = err
 		if err != nil {
-			pg.extraMu.Lock()
-			rollbackOptimisticMsgLocked(ex, msgID, prevOpt, hadPrev)
-			pg.extraMu.Unlock()
+			rollbackOptimisticMsg(ex, msgID, prevOpt, hadPrev)
 			s.NotifyError(locales.ChannelsError(), err)
 			bumpChannelUI(s, ex)
 			return
@@ -631,26 +590,22 @@ func (pg *Page) deleteChannelMessageOptimistic(s *state.App, msgID protocol.Mess
 		return nil
 	}
 	ex := pg.getExtra()
-	pg.extraMu.Lock()
-	ux := getChannelUXLocked(ex)
+	ux := getChannelUX(ex)
 	prevOpt, hadPrev := ux.optimisticMsgs[msgID]
 	nextOpt := prevOpt
 	nextOpt.hidden = true
 	ux.optimisticMsgs[msgID] = nextOpt
 	ux.optimisticRev++
 	ex.timelineCacheValid = false
-	pg.extraMu.Unlock()
 	bumpChannelUI(s, ex)
 
 	var retErr error
-	s.RunRPCAsync("channel-del-"+string(msgID), 5*time.Second, protocol.EndpointChannelMessageDelete.Op(), protocol.ChannelMessageDeleteInput{
+	pg.callRPCVoid(s, "channel-del-"+string(msgID), 5*time.Second, protocol.OpChannelMessageDelete, protocol.ChannelMessageDeleteInput{
 		Id: msgID,
-	}, func(_ bridge.CallReply, err error) {
+	}, func(err error) {
 		retErr = err
 		if err != nil {
-			pg.extraMu.Lock()
-			rollbackOptimisticMsgLocked(ex, msgID, prevOpt, hadPrev)
-			pg.extraMu.Unlock()
+			rollbackOptimisticMsg(ex, msgID, prevOpt, hadPrev)
 			s.NotifyError(locales.ChannelsError(), err)
 			bumpChannelUI(s, ex)
 			return
@@ -666,8 +621,7 @@ func (pg *Page) softDeleteChannelMessage(s *state.App, msg MessageView) {
 		return
 	}
 	ex := pg.getExtra()
-	pg.extraMu.Lock()
-	ux := getChannelUXLocked(ex)
+	ux := getChannelUX(ex)
 	if old, ok := ux.pendingDeleteMsgs[msg.ID]; ok && old.cancel != nil {
 		old.cancelled = true
 		old.cancel()
@@ -689,18 +643,14 @@ func (pg *Page) softDeleteChannelMessage(s *state.App, msg MessageView) {
 	ex.confirmDeleteMsgID = ""
 	token := &pendingUndoDelete{prevOpt: prevOpt, hadPrev: hadPrev}
 	ux.pendingDeleteMsgs[msg.ID] = token
-	pg.extraMu.Unlock()
 	bumpChannelUI(s, ex)
 
 	commit := func() {
-		pg.extraMu.Lock()
 		cur, ok := ux.pendingDeleteMsgs[msg.ID]
 		if !ok || cur != token || token.cancelled {
-			pg.extraMu.Unlock()
 			return
 		}
 		delete(ux.pendingDeleteMsgs, msg.ID)
-		pg.extraMu.Unlock()
 		_ = pg.DeleteChannelMessage(s, msg.ID)
 	}
 
@@ -716,9 +666,7 @@ func (pg *Page) softDeleteChannelMessage(s *state.App, msg MessageView) {
 		title, undoLabel = "Message deleted", "Undo"
 	}
 	s.NotifyUndo(title, truncateDisplayCols(strings.TrimSpace(msg.Text), 48), undoLabel, channelUndoDeleteDelay, func() {
-		pg.extraMu.Lock()
 		if token.cancelled {
-			pg.extraMu.Unlock()
 			return
 		}
 		token.cancelled = true
@@ -726,8 +674,7 @@ func (pg *Page) softDeleteChannelMessage(s *state.App, msg MessageView) {
 		if ux.pendingDeleteMsgs[msg.ID] == token {
 			delete(ux.pendingDeleteMsgs, msg.ID)
 		}
-		rollbackOptimisticMsgLocked(ex, msg.ID, token.prevOpt, token.hadPrev)
-		pg.extraMu.Unlock()
+		rollbackOptimisticMsg(ex, msg.ID, token.prevOpt, token.hadPrev)
 		if cancelFn != nil {
 			cancelFn()
 		}

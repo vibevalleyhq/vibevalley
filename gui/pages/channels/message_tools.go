@@ -205,15 +205,11 @@ func (pg *Page) RenderChannelEditBox(s *state.App, p design.Palette, msg Message
 		Children(func() {
 			saveEdit := func() {
 				_ = pg.UpdateChannelMessage(s, msg.ID, ex.editMsgDraft.Get())
-				pg.extraMu.Lock()
 				ex.editingMsgID = ""
-				pg.extraMu.Unlock()
 				bumpChannelUI(s, ex)
 			}
 			cancelEdit := func() {
-				pg.extraMu.Lock()
 				ex.editingMsgID = ""
-				pg.extraMu.Unlock()
 				bumpChannelUI(s, ex)
 			}
 			myui.Box().Style(
@@ -280,12 +276,10 @@ const messageToolbarOverhang = 12
 // 4 primary icons (React, Thread, Share Card, More) with Pin/Edit/Quote/Promote/Delete tucked in More (#061/#099).
 func (pg *Page) RenderFloatingMessageToolbar(s *state.App, p design.Palette, msg MessageView) {
 	ex := pg.getExtra()
-	pg.extraMu.Lock()
 	selected := ex.activeMsgID == msg.ID
 	quickReactOpen := ex.quickReactMsgID == msg.ID
 	moreOpen := ex.moreMenuMsgID == msg.ID
 	confirmDelOpen := ex.confirmDeleteMsgID == msg.ID
-	pg.extraMu.Unlock()
 	pinnedOpen := selected || quickReactOpen || moreOpen || confirmDelOpen
 
 	zh := isChannelZh(s)
@@ -329,18 +323,14 @@ func (pg *Page) RenderFloatingMessageToolbar(s *state.App, p design.Palette, msg
 						).OnClick(func() {
 							on := ChannelReactionNextOn(msg.Reactions, glyph, "user")
 							_ = pg.ToggleMessageReaction(s, msg.ID, glyph, on)
-							pg.extraMu.Lock()
 							ex.quickReactMsgID = ""
-							pg.extraMu.Unlock()
 							bumpChannelUI(s, ex)
 						}).Children(func() {
 							myui.Text(glyph).Style(style.FontSize(13.5))
 						})
 					}
 					floatingToolbarIconBtn("quick-react-more-"+string(msg.ID), locales.ChannelsMoreEmojis(), "add", 13, p.Muted, p.Hover, func() {
-						pg.extraMu.Lock()
 						ex.quickReactMsgID = ""
-						pg.extraMu.Unlock()
 						pg.OpenEmojiPicker(s, msg.ID)
 					})
 				})
@@ -351,14 +341,12 @@ func (pg *Page) RenderFloatingMessageToolbar(s *state.App, p design.Palette, msg
 				reactCol = p.Accent
 			}
 			floatingToolbarIconBtn("msg-react-"+string(msg.ID), locales.ChannelsReact(), "react", 15, reactCol, p.Hover, func() {
-				pg.extraMu.Lock()
 				if ex.quickReactMsgID == msg.ID {
 					ex.quickReactMsgID = ""
 				} else {
 					ex.quickReactMsgID = msg.ID
 					ex.moreMenuMsgID = ""
 				}
-				pg.extraMu.Unlock()
 				bumpChannelUI(s, ex)
 			})
 			floatingToolbarIconBtn("msg-thread-"+string(msg.ID), locales.ChannelsReplyInThread(), "thread", 15, p.Ink, p.Hover, func() {
@@ -374,14 +362,12 @@ func (pg *Page) RenderFloatingMessageToolbar(s *state.App, p design.Palette, msg
 				moreCol = p.Accent
 			}
 			floatingToolbarIconBtn("msg-more-"+string(msg.ID), locales.CommonMoreActions(), "more", 15, moreCol, p.Hover, func() {
-				pg.extraMu.Lock()
 				if ex.moreMenuMsgID == msg.ID {
 					ex.moreMenuMsgID = ""
 				} else {
 					ex.moreMenuMsgID = msg.ID
 					ex.quickReactMsgID = ""
 				}
-				pg.extraMu.Unlock()
 				bumpChannelUI(s, ex)
 			})
 		})
@@ -398,12 +384,10 @@ func (pg *Page) RenderFloatingMessageToolbar(s *state.App, p design.Palette, msg
 				}},
 				{"msg-pin-" + string(msg.ID), "pin", pinLabel, false, func() { _ = pg.SetMessagePinned(s, msg.ID, !msg.Pinned) }},
 				{"msg-edit-" + string(msg.ID), "edit", locales.ChannelsEditMessage(), false, func() {
-					pg.extraMu.Lock()
 					ex.editingMsgID = msg.ID
 					ex.editMsgDraft.Set(msg.Text)
 					ex.moreMenuMsgID = ""
 					ex.quickReactMsgID = ""
-					pg.extraMu.Unlock()
 					bumpChannelUI(s, ex)
 				}},
 				{"msg-to-issue-" + string(msg.ID), "issues", locales.ChannelsPromoteToIssue(), false, func() { pg.openPromoteChannelMessageIssue(s, msg) }},
@@ -435,9 +419,7 @@ func (pg *Page) RenderFloatingMessageToolbar(s *state.App, p design.Palette, msg
 						style.PaddingX(8), style.Gap(8), style.Align(style.Center), style.Radius(5),
 						style.Hover(style.Background(hoverBg)), style.Cursor(style.CursorPointer),
 					).OnClick(func() {
-						pg.extraMu.Lock()
 						ex.moreMenuMsgID = ""
-						pg.extraMu.Unlock()
 						cur.fn()
 						bumpChannelUI(s, ex)
 					}).Children(func() {

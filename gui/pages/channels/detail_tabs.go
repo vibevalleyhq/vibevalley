@@ -70,8 +70,7 @@ func (pg *Page) renderChannelCronsTab(s *state.App, p design.Palette, channelID 
 	status, _ := s.Bridge.Status()
 	ops := s.Bridge.Ops()
 	ex := pg.getExtra()
-	pg.extraMu.Lock()
-	pending := getChannelUXLocked(ex).pendingDeleteCrons
+	pending := getChannelUX(ex).pendingDeleteCrons
 	notice, noticeIsErr := ex.statusNotice, ex.statusNoticeIsErr
 	var crons []protocol.CronView
 	hasPending := false
@@ -87,7 +86,6 @@ func (pg *Page) renderChannelCronsTab(s *state.App, p design.Palette, channelID 
 			crons = append(crons, cron)
 		}
 	}
-	pg.extraMu.Unlock()
 	myui.Column().Label("channel-crons-tab").Style(style.Grow(1), style.Padding(20), style.Gap(10)).Children(func() {
 		if status == bridge.ConnFailed || status == bridge.ConnReconnecting {
 			design.Text(locales.ChannelsTasksUnavailable(), design.RoleMuted, p, style.TextColor(p.Berry)).Label("channel-crons-unavailable")

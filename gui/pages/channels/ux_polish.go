@@ -152,9 +152,7 @@ func (pg *Page) renderChannelSearchEmptyState(s *state.App, p design.Palette, ex
 			design.ActionButton(clearLbl, design.ButtonSecondary, p).Label("channel-search-clear-btn").
 				Style(style.Height(26), style.PaddingX(10)).
 				OnClick(func() {
-					pg.extraMu.Lock()
 					ex.searchResults = nil
-					pg.extraMu.Unlock()
 					ex.searchQuery.Set("")
 					pg.bump(s)
 				})
@@ -246,7 +244,6 @@ func (pg *Page) buildChannelMessageContextMarkdown(msg MessageView) string {
 	}
 	fmt.Fprintf(&b, "来源频道: #%s · 发言人: %s\n\n%s", ch, author, strings.TrimSpace(msg.Text))
 
-	pg.extraMu.Lock()
 	var replies []LocalChatMessage
 	if msg.ID != "" {
 		replies = append(replies, ex.threadReplies[string(msg.ID)]...)
@@ -254,7 +251,6 @@ func (pg *Page) buildChannelMessageContextMarkdown(msg MessageView) string {
 	if len(replies) == 0 && ex.threadRootMsg != nil && ex.threadRootMsg.Id == msg.ID {
 		replies = append(replies, ex.threadReplies[string(ex.threadRootMsg.Id)]...)
 	}
-	pg.extraMu.Unlock()
 
 	if len(replies) > 0 {
 		b.WriteString("\n\n### Thread 讨论上下文\n")
@@ -274,10 +270,8 @@ func (pg *Page) openPromoteChannelMessageIssue(s *state.App, msg MessageView) {
 	title := truncateDisplayCols(firstLine, 64)
 	desc := pg.buildChannelMessageContextMarkdown(msg)
 
-	pg.extraMu.Lock()
-	ux := getChannelUXLocked(ex)
+	ux := getChannelUX(ex)
 	ux.promoteIssueChannel = msg.ChannelID
-	pg.extraMu.Unlock()
 	ux.promoteIssueTitle.Set(title)
 	ux.promoteIssueDesc.Set(desc)
 	ux.promoteIssueRepo.Set(msg.Repo)
@@ -289,10 +283,7 @@ func (pg *Page) openPromoteChannelMessageIssue(s *state.App, msg MessageView) {
 
 // #099: editable modal card when promoting a channel message + Thread context to an Issue.
 func (pg *Page) renderChannelPromoteIssueDialog(s *state.App, p design.Palette) {
-	ex := pg.getExtra()
-	pg.extraMu.Lock()
-	ux := getChannelUXLocked(ex)
-	pg.extraMu.Unlock()
+	ux := getChannelUX(pg.getExtra())
 
 	zh := isChannelZh(s)
 	dlgTitle, titleLbl, descLbl, repoLbl, submitLbl := "转为工单（已带入上下文）", "工单标题", "上下文与描述", "关联仓库", "创建工单"
@@ -452,10 +443,8 @@ func connectorDisplayLabel(s *state.App, id protocol.ConnectorID) string {
 // #103 + #082: render connector backlog alert (>100 pending) and 1-step AI provider onboarding banner.
 func (pg *Page) renderChannelConnectorBacklogBanner(s *state.App, p design.Palette, collab *protocol.CollabSlice) {
 	ex := pg.getExtra()
-	pg.extraMu.Lock()
-	ux := getChannelUXLocked(ex)
+	ux := getChannelUX(ex)
 	backlogged := findBackloggedConnectors(collab, ux.dismissedBacklog, ux.clearedBacklog)
-	pg.extraMu.Unlock()
 	if len(backlogged) == 0 {
 		return
 	}
@@ -510,30 +499,26 @@ func (pg *Page) renderChannelConnectorBacklogBanner(s *state.App, p design.Palet
 						if result.Pending != 0 {
 							return
 						}
-						pg.extraMu.Lock()
-						ux := getChannelUXLocked(ex)
+						u := getChannelUX(ex)
 						for _, cs := range backlogged {
-							ux.clearedBacklog[string(cs.Id)] = cs.Pending
+							u.clearedBacklog[string(cs.Id)] = cs.Pending
 						}
-						pg.extraMu.Unlock()
 						pg.bump(s)
 					})
 				})
 			design.ActionButtonWithIcon("check", autoLbl, design.ButtonPrimary, p).
 				Label("channel-backlog-autoclean-btn").Style(style.Height(24), style.PaddingX(8)).
 				OnClick(func() {
-					pg.extraMu.Lock()
-					ux := getChannelUXLocked(ex)
+					u := getChannelUX(ex)
 					for _, cs := range backlogged {
-						ux.dismissedBacklog[string(cs.Id)] = cs.Pending
+						u.dismissedBacklog[string(cs.Id)] = cs.Pending
 					}
-					pg.extraMu.Unlock()
 					cfg := protocol.ConnectorOutboxSettings{AutoDropExcess: true, MaxPending: 50, MaxAgeHours: 24}
 					if pg.OnUpdateConnectorOutbox != nil {
 						pg.OnUpdateConnectorOutbox(s, cfg)
 					} else {
 						cp := cfg
-						s.RunRPCAsync("connector-outbox-settings-save", 5*time.Second, protocol.EndpointSettingUpdate.Op(), protocol.SettingsUpdate{ConnectorOutbox: &cp}, nil)
+						pg.callRPC(s, "connector-outbox-settings-save", 5*time.Second, protocol.OpSettingUpdate, protocol.SettingsUpdate{ConnectorOutbox: &cp}, nil)
 					}
 					if zh {
 						s.NotifyInfo("已开启自动清理", "超过上限的未投递消息将自动丢弃")
@@ -543,12 +528,10 @@ func (pg *Page) renderChannelConnectorBacklogBanner(s *state.App, p design.Palet
 					pg.bump(s)
 				})
 			design.IconButton("close", dismissTip, false, p).Label("channel-backlog-dismiss-btn").OnClick(func() {
-				pg.extraMu.Lock()
-				ux := getChannelUXLocked(ex)
+				u := getChannelUX(ex)
 				for _, cs := range backlogged {
-					ux.dismissedBacklog[string(cs.Id)] = cs.Pending
+					u.dismissedBacklog[string(cs.Id)] = cs.Pending
 				}
-				pg.extraMu.Unlock()
 				pg.bump(s)
 			})
 		})
@@ -557,15 +540,13 @@ func (pg *Page) renderChannelConnectorBacklogBanner(s *state.App, p design.Palet
 
 // #062: render pending undo-delete notice rows inside Crons tab so users can undo or flush immediately.
 func (pg *Page) renderPendingCronUndoStrip(s *state.App, p design.Palette, ex *channelComposerExtra, channelID string) {
-	pg.extraMu.Lock()
-	ux := getChannelUXLocked(ex)
+	ux := getChannelUX(ex)
 	var pending []protocol.CronView
 	for _, tok := range ux.pendingDeleteCrons {
 		if !tok.cancelled && tok.cron.Channel == channelID {
 			pending = append(pending, tok.cron)
 		}
 	}
-	pg.extraMu.Unlock()
 	if len(pending) == 0 {
 		return
 	}
@@ -606,8 +587,7 @@ func (pg *Page) softDeleteChannelCron(s *state.App, cur protocol.CronView) {
 		return
 	}
 	ex := pg.getExtra()
-	pg.extraMu.Lock()
-	ux := getChannelUXLocked(ex)
+	ux := getChannelUX(ex)
 	if old, ok := ux.pendingDeleteCrons[cur.Id]; ok && old.cancel != nil {
 		old.cancelled = true
 		old.cancel()
@@ -615,7 +595,6 @@ func (pg *Page) softDeleteChannelCron(s *state.App, cur protocol.CronView) {
 	token := &pendingUndoCron{cron: cur}
 	ux.pendingDeleteCrons[cur.Id] = token
 	ex.confirmDeleteCronID = ""
-	pg.extraMu.Unlock()
 	if s != nil {
 		pg.bump(s)
 	}
@@ -637,18 +616,14 @@ func (pg *Page) softDeleteChannelCron(s *state.App, cur protocol.CronView) {
 }
 
 func (pg *Page) undoPendingCronDelete(s *state.App, cronID string) {
-	ex := pg.getExtra()
-	pg.extraMu.Lock()
-	ux := getChannelUXLocked(ex)
+	ux := getChannelUX(pg.getExtra())
 	token, ok := ux.pendingDeleteCrons[cronID]
 	if !ok || token.cancelled {
-		pg.extraMu.Unlock()
 		return
 	}
 	token.cancelled = true
 	cancelFn := token.cancel
 	delete(ux.pendingDeleteCrons, cronID)
-	pg.extraMu.Unlock()
 	if cancelFn != nil {
 		cancelFn()
 	}
@@ -658,18 +633,14 @@ func (pg *Page) undoPendingCronDelete(s *state.App, cronID string) {
 }
 
 func (pg *Page) commitPendingCronDelete(s *state.App, cronID string) {
-	ex := pg.getExtra()
-	pg.extraMu.Lock()
-	ux := getChannelUXLocked(ex)
+	ux := getChannelUX(pg.getExtra())
 	token, ok := ux.pendingDeleteCrons[cronID]
 	if !ok || token.cancelled {
-		pg.extraMu.Unlock()
 		return
 	}
 	token.cancelled = true
 	cancelFn := token.cancel
 	delete(ux.pendingDeleteCrons, cronID)
-	pg.extraMu.Unlock()
 	if cancelFn != nil {
 		cancelFn()
 	}

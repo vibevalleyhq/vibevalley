@@ -94,9 +94,7 @@ func (pg *Page) renderChannelSidebar(s *state.App, p design.Palette) {
 					nIn.Style(style.Width(style.Percent(100)), style.Height(28), style.FontSize(12))
 					selectedMembers := func() []string {
 						pg.track(s)
-						pg.extraMu.Lock()
-						defer pg.extraMu.Unlock()
-						return slices.Clone(getChannelUXLocked(ex).createMembers)
+						return slices.Clone(getChannelUX(ex).createMembers)
 					}
 					myui.Dynamic(func() {
 						if len(selectedMembers()) > 1 && strings.TrimSpace(ex.createName.Get()) == "" {
@@ -111,9 +109,7 @@ func (pg *Page) renderChannelSidebar(s *state.App, p design.Palette) {
 						if len(agents) == 0 {
 							return
 						}
-						pg.extraMu.Lock()
-						selectedMembers := append([]string(nil), getChannelUXLocked(ex).createMembers...)
-						pg.extraMu.Unlock()
+						selectedMembers := append([]string(nil), getChannelUX(ex).createMembers...)
 						myui.Column().Style(style.Width(style.Percent(100)), style.Gap(4)).Children(func() {
 							design.Text(uxSwitchLabel(s, "邀请成员（选 1 位且不填频道名则直接私聊）", "Agents (pick 1 with no name for DM)"), design.RoleCaption, p, style.TextColor(p.Muted))
 							myui.Row().Style(style.Width(style.Percent(100)), style.Gap(4), style.Wrap(true)).Children(func() {
@@ -137,14 +133,12 @@ func (pg *Page) renderChannelSidebar(s *state.App, p design.Palette) {
 											style.Cursor(style.CursorPointer),
 										).
 										OnClick(func() {
-											pg.extraMu.Lock()
-											u := getChannelUXLocked(ex)
+											u := getChannelUX(ex)
 											if idx := slices.Index(u.createMembers, agCopy.Id); idx >= 0 {
 												u.createMembers = slices.Delete(u.createMembers, idx, idx+1)
 											} else {
 												u.createMembers = append(u.createMembers, agCopy.Id)
 											}
-											pg.extraMu.Unlock()
 											bumpChannelUI(s, ex)
 										}).
 										Children(func() {
@@ -155,9 +149,7 @@ func (pg *Page) renderChannelSidebar(s *state.App, p design.Palette) {
 						})
 					})
 					create := func() {
-						pg.extraMu.Lock()
-						members := append([]string(nil), getChannelUXLocked(ex).createMembers...)
-						pg.extraMu.Unlock()
+						members := append([]string(nil), getChannelUX(ex).createMembers...)
 						_ = pg.CreateChannelWithMembers(s, ex.createName.Peek(), ex.createDesc.Peek(), "", members)
 					}
 					nIn.OnSubmit(create)
@@ -181,9 +173,7 @@ func (pg *Page) renderChannelSidebar(s *state.App, p design.Palette) {
 						})
 						design.ActionButton(locales.CommonCancel(), design.ButtonGhost, p).OnClick(func() {
 							ex.createOpenSig.Set(false)
-							pg.extraMu.Lock()
-							getChannelUXLocked(ex).createMembers = nil
-							pg.extraMu.Unlock()
+							getChannelUX(ex).createMembers = nil
 						})
 					})
 				})
@@ -200,9 +190,7 @@ func (pg *Page) renderChannelSidebar(s *state.App, p design.Palette) {
 				})
 				myui.Dynamic(func() {
 					pg.track(s)
-					pg.mu.Lock()
 					chFilter := pg.ChannelFilter
-					pg.mu.Unlock()
 					if chFilter == "" {
 						chFilter = "all"
 					}
@@ -211,9 +199,7 @@ func (pg *Page) renderChannelSidebar(s *state.App, p design.Palette) {
 						{ID: "channel", Label: locales.ChannelsChannels()},
 						{ID: "direct", Label: locales.ChannelsDirect()},
 					}, chFilter, func(next string) {
-						pg.mu.Lock()
 						pg.ChannelFilter = next
-						pg.mu.Unlock()
 						pg.bump(s)
 					}, p)
 				})

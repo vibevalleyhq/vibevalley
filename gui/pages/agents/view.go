@@ -18,25 +18,23 @@ import (
 func (st *Page) Render(s *state.App) {
 	p := s.Env.Palette
 	myui.Watch(func() uint64 {
-		s.TrackSlices(protocol.SliceMaskSessions | protocol.SliceMaskBoard)
+		s.TrackSlices(protocol.SliceMaskSessions | protocol.SliceMaskBoard | protocol.SliceMaskOps)
 		return s.Store.Rev.Get()
 	}, func(_, _ uint64) {
 		ensureAgentsLoaded(s, st, false)
 	})
+	st.mountStampWatchers(s)
 	myui.Column().
 		Label("agents-view").
 		Style(style.Grow(1), style.MinHeight(0), style.Height(style.Percent(100)), style.Background(p.Page)).
 		Children(func() {
 			myui.Dynamic(func() {
-				s.TrackSlices(protocol.SliceMaskSessions | protocol.SliceMaskBoard)
-				syncAgentsFromCatalog(s, st)
-				st.mu.Lock()
+				s.TrackSlices(protocol.SliceMaskSessions | protocol.SliceMaskBoard | protocol.SliceMaskOps)
 				allAgents := slices.Clone(st.agents)
 				roleFilter := st.roleFilter
 				if roleFilter == "" {
 					roleFilter = "all"
 				}
-				st.mu.Unlock()
 				allAgents = mergeSessionAgents(s, allAgents)
 				orchCount, workerCount := 0, 0
 				for _, ag := range allAgents {
@@ -50,17 +48,44 @@ func (st *Page) Render(s *state.App) {
 			})
 			myui.Box().Style(style.Grow(1), style.Width(style.Percent(100)), style.MinHeight(0)).Children(func() {
 				s.PersistentScroll(p, "agents:main", func() {
-					s.TrackSlices(protocol.SliceMaskSessions | protocol.SliceMaskBoard)
+					s.TrackSlices(protocol.SliceMaskSessions | protocol.SliceMaskBoard | protocol.SliceMaskOps)
 					renderAgentsScrollBody(s, p, st)
 				})
 			})
 		})
 }
 
-func renderAgentsScrollBody(s *state.App, p design.Palette, st *Page) {
-	syncAgentsFromCatalog(s, st)
+func (st *Page) mountStampWatchers(s *state.App) {
+	if s == nil || s.Store == nil || s.Store.Stamps == nil {
+		return
+	}
+	agentsStamp := s.Store.Stamps.Select(func(d *protocol.DomainStamps) int64 { return d.Agents })
+	myui.Watch(agentsStamp.Get, func(cur, prev int64) {
+		if cur > 0 && cur != prev {
+			ensureAgentsLoaded(s, st, true)
+		}
+	})
+	runtimesStamp := s.Store.Stamps.Select(func(d *protocol.DomainStamps) int64 { return d.Runtimes })
+	myui.Watch(runtimesStamp.Get, func(cur, prev int64) {
+		if cur > 0 && cur != prev {
+			ensureAgentsLoaded(s, st, true)
+		}
+	})
+	memoryStamp := s.Store.Stamps.Select(func(d *protocol.DomainStamps) int64 { return d.Memory })
+	myui.Watch(memoryStamp.Get, func(cur, prev int64) {
+		if cur > 0 && cur != prev && st.selectedAgentID != "" {
+			ensureAgentMemoryLoaded(s, st, st.selectedAgentID, true, false)
+		}
+	})
+	skillsStamp := s.Store.Stamps.Select(func(d *protocol.DomainStamps) int64 { return d.Skills })
+	myui.Watch(skillsStamp.Get, func(cur, prev int64) {
+		if cur > 0 && cur != prev {
+			s.Bump()
+		}
+	})
+}
 
-	st.mu.Lock()
+func renderAgentsScrollBody(s *state.App, p design.Palette, st *Page) {
 	allAgents := slices.Clone(st.agents)
 	allTemplates := slices.Clone(st.templates)
 	allRuntimes := slices.Clone(st.runtimes)
@@ -77,7 +102,6 @@ func renderAgentsScrollBody(s *state.App, p design.Palette, st *Page) {
 	selectedAgentID := st.selectedAgentID
 	createRole := st.createRole
 	createRuntime := st.createRuntime
-	st.mu.Unlock()
 
 	// Merge any live session profiles not already present in the roster.
 	allAgents = mergeSessionAgents(s, allAgents)
@@ -155,10 +179,8 @@ func renderAgentsScrollBody(s *state.App, p design.Palette, st *Page) {
 							locales.AgentsClearFilters(),
 							"",
 							func() {
-								st.mu.Lock()
 								st.roleFilter = "all"
 								st.templateCategory = "all"
-								st.mu.Unlock()
 								st.Search.Set("")
 								s.Bump()
 							},
@@ -196,9 +218,7 @@ func renderAgentsScrollBody(s *state.App, p design.Palette, st *Page) {
 										variant = design.ButtonPrimary
 									}
 									design.ActionButton(text+" "+strconv.Itoa(count), variant, p).Label(label).Disabled(count == 0).OnClick(func() {
-										st.mu.Lock()
 										st.showUnavailable = !isReady
-										st.mu.Unlock()
 										s.Bump()
 									})
 								}
@@ -252,10 +272,8 @@ func renderAgentsToolbar(s *state.App, p design.Palette, st *Page, roleFilter st
 					{ID: "orchestrator", Label: locales.AgentsOrchestrators(), TestLabel: "Role Orchestrators", Count: orchCount},
 					{ID: "worker", Label: locales.AgentsWorkers(), TestLabel: "Role Workers", Count: workerCount},
 				}, roleFilter, func(next string) {
-					st.mu.Lock()
 					st.roleFilter = next
 					st.showUnavailable = false
-					st.mu.Unlock()
 					s.Bump()
 				}, p)
 			})
@@ -272,15 +290,11 @@ func renderAgentsToolbar(s *state.App, p design.Palette, st *Page, roleFilter st
 				})
 				menu.Popup(220, func() {
 					menu.Item("folder", locales.AgentsTemplates(), "", false, func() {
-						st.mu.Lock()
 						st.templatesOpen = !st.templatesOpen
-						st.mu.Unlock()
 						s.Bump()
 					})
 					create := func(role string) {
-						st.mu.Lock()
 						st.createRole = role
-						st.mu.Unlock()
 						st.createName.Set("")
 						st.createDuty.Set("")
 						s.Bump()

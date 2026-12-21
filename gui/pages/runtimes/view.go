@@ -24,10 +24,8 @@ func (st *Page) Render(s *state.App) {
 	}, func(_, _ uint64) {
 		ensureRuntimesLoaded(s, st, false)
 	})
+	st.mountStampWatchers(s)
 	snapSelected := func() ([]protocol.RuntimeInfo, string, *protocol.RuntimeInfo, bool, bool, bool) {
-		syncRuntimesFromCatalog(s, st)
-		st.mu.Lock()
-		defer st.mu.Unlock()
 		list := slices.Clone(st.runtimes)
 		selID := st.selectedID
 		if selID == "" && len(list) > 0 {
@@ -166,9 +164,7 @@ func renderRuntimesSidebarHeader(s *state.App, p design.Palette, st *Page, count
 		).
 		Children(func() {
 			design.IconButton("sidebar", locales.RuntimesToggleSidebar(), true, p).OnClick(func() {
-				st.mu.Lock()
 				st.sidebarOpen = false
-				st.mu.Unlock()
 				s.Bump()
 			})
 			design.Text(locales.RuntimesRuntimes(), design.RoleHeading, p, style.Grow(1), style.MinWidth(0), style.SingleLine(true))
@@ -325,9 +321,7 @@ func renderRuntimesDetailTopBar(s *state.App, p design.Palette, st *Page, select
 			myui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(8), style.Align(style.Center)).Children(func() {
 				if !sidebarOpen {
 					design.IconButton("sidebar", locales.RuntimesShowSidebar(), false, p).OnClick(func() {
-						st.mu.Lock()
 						st.sidebarOpen = true
-						st.mu.Unlock()
 						s.Bump()
 					})
 				}
@@ -354,7 +348,7 @@ func renderRuntimesDetailTopBar(s *state.App, p design.Palette, st *Page, select
 			})
 
 			myui.Row().Style(style.NoShrink(true), style.Gap(4), style.Align(style.Center)).Children(func() {
-				refreshing := selected != nil && s != nil && s.Store != nil && s.Store.Catalog != nil && s.Store.Catalog.IsRuntimeRefreshing(selected.Id)
+				refreshing := selected != nil && st.isRuntimeRefreshing(selected.Id)
 				refreshBtn := design.IconButton("refresh", locales.RuntimesRecheckRuntime(), refreshing, p)
 				if refreshing {
 					refreshBtn.Disabled(true)
@@ -368,9 +362,7 @@ func renderRuntimesDetailTopBar(s *state.App, p design.Palette, st *Page, select
 					s.Bump()
 				})
 				design.IconButton("sidebarRight", locales.RuntimesToggleInspector(), inspectorOpen, p).OnClick(func() {
-					st.mu.Lock()
 					st.inspectorOpen = !st.inspectorOpen
-					st.mu.Unlock()
 					s.Bump()
 				})
 			})
@@ -435,10 +427,8 @@ func renderRuntimeHero(s *state.App, p design.Palette, st *Page, rt protocol.Run
 }
 
 func renderRuntimeSetup(s *state.App, p design.Palette, st *Page, rt protocol.RuntimeInfo) {
-	st.mu.Lock()
 	next, failed := st.failedSettings[rt.Id]
 	busy := st.pendingSettings[rt.Id]
-	st.mu.Unlock()
 	if busy {
 		design.Text(locales.SetupRuntimeSaving(), design.RoleMuted, p)
 		return
@@ -616,4 +606,23 @@ func renderSettingLineRow(title, hint string, last bool, p design.Palette, contr
 // falling back cleanly to a crisp geometric brand mark.
 func runtimeEmblem(runtimeID string, size float32, p design.Palette) myui.Element {
 	return design.EngineLogo(runtimeID, size, p)
+}
+
+func (st *Page) mountStampWatchers(s *state.App) {
+	if s == nil || s.Store == nil || s.Store.Stamps == nil {
+		return
+	}
+	runtimesStamp := s.Store.Stamps.Select(func(d *protocol.DomainStamps) int64 { return d.Runtimes })
+	myui.Watch(runtimesStamp.Get, func(cur, prev int64) {
+		if cur > 0 && cur != prev {
+			ensureRuntimesLoaded(s, st, true)
+		}
+	})
+	skillsStamp := s.Store.Stamps.Select(func(d *protocol.DomainStamps) int64 { return d.Skills })
+	myui.Watch(skillsStamp.Get, func(cur, prev int64) {
+		if cur > 0 && cur != prev {
+			clear(st.oarInventory)
+			s.Bump()
+		}
+	})
 }

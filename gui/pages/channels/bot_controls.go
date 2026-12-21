@@ -11,7 +11,6 @@ import (
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/state"
-	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
@@ -30,13 +29,13 @@ func (pg *Page) SendChannelBotCommand(s *state.App, channelID, cmd string) error
 		SendKey: &sk,
 	}
 	if !platform.IsAppRunning() {
-		_, err := s.Bridge.CallRaw(context.Background(), protocol.EndpointChannelMessageSend.Op(), req)
+		err := s.Bridge.CallVoid(context.Background(), protocol.OpChannelMessageSend, req)
 		if err != nil {
 			pg.setChannelNotice(s, err, "")
 		}
 		return err
 	}
-	s.RunRPCAsync("channel-bot-cmd-"+channelID, 10*time.Second, protocol.EndpointChannelMessageSend.Op(), req, func(_ bridge.CallReply, err error) {
+	pg.callRPCVoid(s, "channel-bot-cmd-"+channelID, 10*time.Second, protocol.OpChannelMessageSend, req, func(err error) {
 		if err != nil {
 			pg.setChannelNotice(s, err, "")
 		}
@@ -179,13 +178,11 @@ func (pg *Page) renderChannelLiveActivityBar(s *state.App, p design.Palette, cha
 func (pg *Page) renderChannelPermActionRow(s *state.App, p design.Palette, msg MessageView) {
 	zh := isChannelZh(s)
 	ex := pg.getExtra()
-	pg.extraMu.Lock()
-	ux := getChannelUXLocked(ex)
+	ux := getChannelUX(ex)
 	localAction := ""
 	if ux.resolvedPermMsgs != nil {
 		localAction = ux.resolvedPermMsgs[msg.ID]
 	}
-	pg.extraMu.Unlock()
 
 	if msg.PermResolved || localAction != "" {
 		lbl := design.PickLocale(zh, "审批已处理", "Approval resolved")
@@ -200,15 +197,13 @@ func (pg *Page) renderChannelPermActionRow(s *state.App, p design.Palette, msg M
 	}
 
 	markResolved := func(label string) {
-		pg.extraMu.Lock()
-		u := getChannelUXLocked(ex)
+		u := getChannelUX(ex)
 		if u.resolvedPermMsgs == nil {
 			u.resolvedPermMsgs = make(map[protocol.MessageId]string)
 		}
 		u.resolvedPermMsgs[msg.ID] = label
 		u.optimisticRev++
 		ex.timelineCacheValid = false
-		pg.extraMu.Unlock()
 		bumpChannelUI(s, ex)
 	}
 

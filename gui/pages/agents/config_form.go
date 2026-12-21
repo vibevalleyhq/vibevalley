@@ -24,9 +24,8 @@ func renderAgentConfigForm(
 ) {
 	zh := s != nil && s.LocaleCode() == "zh"
 
-	st.mu.Lock()
 	if st.editSyncedID != ag.Id {
-		syncAgentEditorLocked(st, ag)
+		syncAgentEditor(st, ag)
 	}
 	curRuntime := st.editRuntime
 	curEffort := st.editEffort
@@ -34,7 +33,6 @@ func renderAgentConfigForm(
 	curEnabled := st.editEnabled
 	toolsetMap := make(map[protocol.Toolset]bool, len(st.editToolsets))
 	maps.Copy(toolsetMap, st.editToolsets)
-	st.mu.Unlock()
 
 	if curRuntime == "" {
 		curRuntime = ag.Runtime
@@ -86,9 +84,7 @@ func renderAgentConfigForm(
 					Label("agent-edit-enabled").
 					Style(style.Height(30), style.PaddingX(10)).
 					OnClick(func() {
-						st.mu.Lock()
 						st.editEnabled = !st.editEnabled
-						st.mu.Unlock()
 						s.Bump()
 					})
 			})
@@ -130,9 +126,7 @@ func renderAgentConfigForm(
 								style.Cursor(style.CursorPointer),
 							).
 							OnClick(func() {
-								st.mu.Lock()
 								st.editRuntime = id
-								st.mu.Unlock()
 								s.Bump()
 							}).
 							Children(func() {
@@ -158,9 +152,7 @@ func renderAgentConfigForm(
 					{ID: "medium", Label: "medium", TestLabel: "agent-edit-effort-medium"},
 					{ID: "high", Label: "high", TestLabel: "agent-edit-effort-high"},
 				}, curEffort, func(next string) {
-					st.mu.Lock()
 					st.editEffort = next
-					st.mu.Unlock()
 					s.Bump()
 				}, p)
 
@@ -217,9 +209,7 @@ func renderAgentConfigForm(
 						{ID: string(protocol.PersonaModePrompt), Label: "prompt", TestLabel: "agent-edit-pmode-prompt"},
 					}, string(curPersonaMode), func(next string) {
 						if pm, ok := protocol.ParsePersonaMode(next); ok {
-							st.mu.Lock()
 							st.editPersonaMode = pm
-							st.mu.Unlock()
 							s.Bump()
 						}
 					}, p)
@@ -283,12 +273,10 @@ func renderAgentConfigForm(
 								style.Cursor(style.CursorPointer),
 							).
 							OnClick(func() {
-								st.mu.Lock()
 								if st.editToolsets == nil {
 									st.editToolsets = make(map[protocol.Toolset]bool)
 								}
 								st.editToolsets[curTS] = !st.editToolsets[curTS]
-								st.mu.Unlock()
 								s.Bump()
 							}).
 							Children(func() {
@@ -318,7 +306,6 @@ func renderAgentConfigForm(
 						updated.Workdir = strings.TrimSpace(st.editWorkdir.Peek())
 						updated.Persona = strings.TrimSpace(st.editPersona.Peek())
 
-						st.mu.Lock()
 						if strings.TrimSpace(st.editRuntime) != "" {
 							updated.Runtime = strings.TrimSpace(st.editRuntime)
 						}
@@ -336,7 +323,6 @@ func renderAgentConfigForm(
 						updated.Toolsets = slices.Clone(nextToolsets)
 						st.lastActionNotice = design.PickLocale(zh, "已保存 Agent 配置", "Agent configuration saved")
 						st.lastActionIsErr = false
-						st.mu.Unlock()
 
 						updateAgentProfile(s, st, updated)
 						s.Bump()

@@ -34,9 +34,7 @@ func renderRuntimeInspector(s *state.App, p design.Palette, st *Page, rt protoco
 			).Children(func() {
 				design.Text(locales.RuntimesRuntimeInspector(), design.RoleMuted, p, style.TextColor(p.Ink))
 				design.IconButton("close", locales.RuntimesCloseInspector(), false, p).OnClick(func() {
-					st.mu.Lock()
 					st.inspectorOpen = false
-					st.mu.Unlock()
 					s.Bump()
 				})
 			})

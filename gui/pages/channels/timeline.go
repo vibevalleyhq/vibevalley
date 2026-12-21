@@ -36,11 +36,9 @@ func (pg *Page) snapshotChannelView(s *state.App) channelViewSnapshot {
 		mentionCountByChannel[m.Channel]++
 	}
 
-	pg.mu.RLock()
 	activeID := pg.SelectedChannelID
 	chFilter := pg.ChannelFilter
 	chTab := pg.ChannelTab
-	pg.mu.RUnlock()
 	if chFilter == "" {
 		chFilter = "all"
 	}
@@ -58,9 +56,7 @@ func (pg *Page) snapshotChannelView(s *state.App) channelViewSnapshot {
 		if activeID == "" {
 			activeID = channels[0].Id
 		}
-		pg.mu.Lock()
 		pg.SelectedChannelID = activeID
-		pg.mu.Unlock()
 	}
 
 	var activeCh *protocol.Channel
@@ -98,17 +94,14 @@ func (pg *Page) snapshotChannelTimeline(s *state.App) TimelineSnapshot {
 			collabSeq = col.Seq
 		}
 	}
-	pg.mu.RLock()
 	selID := pg.SelectedChannelID
 	chTab := pg.ChannelTab
 	localLen := len(pg.LocalMessages[selID])
-	pg.mu.RUnlock()
 
 	hasConfiguredProvider := pg.hasConfiguredAIProvider(s)
 
 	ex := pg.getExtra()
-	pg.extraMu.Lock()
-	ux := getChannelUXLocked(ex)
+	ux := getChannelUX(ex)
 	optRev := ux.optimisticRev
 	pendingNote := ex.pendingNoteCardID
 	pendingAttach := ex.pendingAttachment
@@ -118,31 +111,24 @@ func (pg *Page) snapshotChannelTimeline(s *state.App) TimelineSnapshot {
 	loadingSel := ex.channelMessagesLoading[selID]
 	cacheKey := fmt.Sprintf("%d|%s|%s|%d|%d|%d|%t|%t|%t|%s|%s|%t", collabSeq, selID, chTab, localLen, storedLen, optRev, hasConfiguredProvider, fetchedSel, loadingSel, pendingNote, pendingAttach, pendingAttachImg != nil)
 	if ex.timelineCacheValid && ex.timelineCacheKey == cacheKey {
-		cached := ex.timelineCacheSnap
-		pg.extraMu.Unlock()
-		return cached
+		return ex.timelineCacheSnap
 	}
-	pg.extraMu.Unlock()
 
 	snap := pg.snapshotChannelView(s)
 	activeID := snap.ActiveID
 	activeCh := snap.ActiveCh
 
-	pg.mu.RLock()
 	localMsgs := append([]LocalChatMessage(nil), pg.LocalMessages[activeID]...)
-	pg.mu.RUnlock()
 
-	pg.extraMu.Lock()
 	serverMsgs := append([]protocol.ChatMessage(nil), ex.channelMessages[activeID]...)
 	fetchedNow := ex.channelMessagesFetched[activeID]
 	loadingNow := ex.channelMessagesLoading[activeID]
-	uxNow := getChannelUXLocked(ex)
+	uxNow := getChannelUX(ex)
 	optRevNow := uxNow.optimisticRev
 	var overlays map[protocol.MessageId]channelMsgOptimistic
 	if len(uxNow.optimisticMsgs) > 0 {
 		overlays = maps.Clone(uxNow.optimisticMsgs)
 	}
-	pg.extraMu.Unlock()
 
 	displayName := "general"
 	desc := ""
@@ -197,12 +183,10 @@ func (pg *Page) snapshotChannelTimeline(s *state.App) TimelineSnapshot {
 		LocalMsgs:             localMsgs,
 	}
 	resolvedKey := fmt.Sprintf("%d|%s|%s|%d|%d|%d|%t|%t|%t|%s|%s|%t", collabSeq, activeID, chTab, len(localMsgs), len(serverMsgs), optRevNow, hasConfiguredProvider, fetchedNow, loadingNow, pendingNote, pendingAttach, pendingAttachImg != nil)
-	pg.extraMu.Lock()
 	ex.timelineSortCount++
 	ex.timelineCacheKey = resolvedKey
 	ex.timelineCacheSnap = res
 	ex.timelineCacheValid = true
-	pg.extraMu.Unlock()
 	return res
 }
 
@@ -245,9 +229,7 @@ func (pg *Page) renderChannelTimelinePane(s *state.App, p design.Palette) {
 					myui.Column().Style(style.Grow(1), style.Height(style.Percent(100)), style.MinWidth(0)).Children(func() {
 						// Virtualized timeline myui.List centered to the composer width with FollowEnd and scroll anchor compensation.
 						myui.Box().Style(style.Position(style.Relative), style.Grow(1), style.Width(style.Percent(100)), style.MinHeight(0)).Children(func() {
-							pg.extraMu.Lock()
-							panelOpenSig := getChannelUXLocked(ex).rightPanelOpenSig
-							pg.extraMu.Unlock()
+							panelOpenSig := getChannelUX(ex).rightPanelOpenSig
 
 							rowsMemo := myui.NewMemoFunc(func() []chanTimelineRow {
 								trackChannelTimeline(s, ex.timelineRev)
@@ -259,7 +241,6 @@ func (pg *Page) renderChannelTimelinePane(s *state.App, p design.Palette) {
 								localMsgs := tl.LocalMsgs
 								hasMsgs := len(chanMsgs) > 0 || len(localMsgs) > 0
 
-								pg.extraMu.Lock()
 								visibleLimit := ex.channelVisibleLimit[activeID]
 								if visibleLimit <= 0 {
 									visibleLimit = defaultChannelVisibleLimit
@@ -267,12 +248,11 @@ func (pg *Page) renderChannelTimelinePane(s *state.App, p design.Palette) {
 								hasServerHistory := len(ex.channelMessages[activeID]) > 0
 								if activeID != ex.lastScrollChannel {
 									ex.lastScrollChannel = activeID
-									clearChannelScrollAnchorLocked(ex)
-									ux := getChannelUXLocked(ex)
+									clearChannelScrollAnchor(ex)
+									ux := getChannelUX(ex)
 									ux.pendingAnchorKey = ""
 									ux.pendingAnchorChannel = ""
 								}
-								pg.extraMu.Unlock()
 
 								startIdx := max(0, len(chanMsgs)-visibleLimit)
 								hasEarlierLocal := startIdx > 0
@@ -476,10 +456,8 @@ func (pg *Page) renderChannelTimelinePane(s *state.App, p design.Palette) {
 									return
 								}
 								r := curRows[0]
-								pg.extraMu.Lock()
-								ux := getChannelUXLocked(ex)
+								ux := getChannelUX(ex)
 								busy := ux.pendingAnchorKey != "" || (r.hasEarlierServer && ex.channelMessagesLoading[r.activeID])
-								pg.extraMu.Unlock()
 								if busy {
 									return
 								}
@@ -493,12 +471,10 @@ func (pg *Page) renderChannelTimelinePane(s *state.App, p design.Palette) {
 								}
 								return chat.ShouldShowJumpToLatest(ex.scrollState.MaxY(), ex.scrollState.Y())
 							}, s != nil && s.Locale == protocol.LocaleZh, func() {
-								pg.extraMu.Lock()
-								clearChannelScrollAnchorLocked(ex)
-								ux := getChannelUXLocked(ex)
+								clearChannelScrollAnchor(ex)
+								ux := getChannelUX(ex)
 								ux.pendingAnchorKey = ""
 								ux.pendingAnchorChannel = ""
-								pg.extraMu.Unlock()
 								list.ScrollToEnd()
 							})
 						})

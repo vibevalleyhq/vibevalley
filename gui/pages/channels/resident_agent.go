@@ -3,11 +3,11 @@ package channels
 import (
 	"context"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
@@ -21,12 +21,10 @@ func (pg *Page) applyPendingTimelineAnchor(
 	if list == nil || len(rows) == 0 {
 		return
 	}
-	pg.extraMu.Lock()
-	ux := getChannelUXLocked(ex)
+	ux := getChannelUX(ex)
 	anchorKey := ux.pendingAnchorKey
 	anchorCh := ux.pendingAnchorChannel
 	if anchorKey == "" {
-		pg.extraMu.Unlock()
 		return
 	}
 	firstMsgIdx := 0
@@ -43,11 +41,8 @@ func (pg *Page) applyPendingTimelineAnchor(
 	if anchorIdx > firstMsgIdx && (anchorCh == "" || rows[0].activeID == anchorCh) {
 		ux.pendingAnchorKey = ""
 		ux.pendingAnchorChannel = ""
-		pg.extraMu.Unlock()
 		list.ScrollTo(anchorIdx, style.Start)
-		return
 	}
-	pg.extraMu.Unlock()
 }
 
 // BindChannelAgentAndRepo updates a channel's bound resident agent and/or linked repository.
@@ -60,7 +55,7 @@ func (pg *Page) BindChannelAgentAndRepo(s *state.App, channelID string, agentID,
 		Orchestrator: agentID,
 		Repo:         repo,
 	}
-	_, err := s.Bridge.CallRaw(context.Background(), protocol.EndpointChannelUpdate.Op(), req)
+	err := s.Bridge.CallVoid(context.Background(), protocol.OpChannelUpdate, req)
 	pg.setChannelNotice(s, err, locales.ChannelsNoticeSettingsSaved())
 	return err
 }
@@ -75,7 +70,7 @@ func (pg *Page) BindChannelMachine(s *state.App, channelID, machineID string) er
 		Id:        channelID,
 		MachineId: &id,
 	}
-	_, err := s.Bridge.CallRaw(context.Background(), protocol.EndpointChannelUpdate.Op(), req)
+	err := s.Bridge.CallVoid(context.Background(), protocol.OpChannelUpdate, req)
 	pg.setChannelNotice(s, err, locales.ChannelsNoticeSettingsSaved())
 	return err
 }
@@ -84,46 +79,40 @@ func (pg *Page) ensureChannelBindingMetaLoaded(s *state.App, ex *channelComposer
 	if s == nil || s.Bridge == nil {
 		return
 	}
-	pg.extraMu.Lock()
-	ux := getChannelUXLocked(ex)
+	ux := getChannelUX(ex)
 	if ux.bindingMetaLoaded {
-		pg.extraMu.Unlock()
 		return
 	}
 	ux.bindingMetaLoaded = true
-	tg := ux.tasks
-	pg.extraMu.Unlock()
 
-	fetch := func(ctx context.Context) {
-		var agents []protocol.Agent
-		var repos []protocol.RepoSummary
-		if s.Store != nil && s.Store.Catalog != nil {
-			agents, _ = s.Store.Catalog.LoadAgents(ctx)
-			repos, _ = s.Store.Catalog.LoadRepos(ctx)
-		} else {
-			agents, _ = state.CallRPC[[]protocol.Agent](ctx, s, protocol.EndpointAgentList, nil)
-			repos, _ = state.CallRPC[[]protocol.RepoSummary](ctx, s, protocol.EndpointRepoList, nil)
-		}
-		pg.extraMu.Lock()
-		u := getChannelUXLocked(ex)
-		u.cachedAgents = agents
-		u.cachedRepos = repos
-		pg.extraMu.Unlock()
-		if s.IsAppRunning() && s.HasLiveWindow() {
-			s.UpdateOnMain(func() { pg.bump(s) })
-		}
+	load := func(parentCtx context.Context) ([]protocol.Agent, []protocol.RepoSummary) {
+		ctx, cancel := context.WithTimeout(parentCtx, 10*time.Second)
+		defer cancel()
+		agents, _ := s.Bridge.Call(ctx, protocol.OpAgentList, protocol.NoInput{})
+		repos, _ := s.Bridge.Call(ctx, protocol.OpRepoList, protocol.NoInput{})
+		return agents, repos
 	}
-	if platform.IsAppRunning() && tg != nil {
-		tg.Go("channels.binding-meta", fetch)
-	} else {
-		fetch(context.Background())
+
+	if s.IsAppRunning() && s.HasLiveWindow() {
+		pg.ensureTasks().Go("channels.binding-meta", func(ctx context.Context) {
+			agents, repos := load(ctx)
+			s.UpdateOnMain(func() {
+				u := getChannelUX(ex)
+				u.cachedAgents = agents
+				u.cachedRepos = repos
+				pg.bump(s)
+			})
+		})
+		return
 	}
+
+	agents, repos := load(context.Background())
+	ux.cachedAgents = agents
+	ux.cachedRepos = repos
 }
 
 func (pg *Page) availableChannelAgents(ex *channelComposerExtra) []protocol.Agent {
-	pg.extraMu.Lock()
-	cached := append([]protocol.Agent(nil), getChannelUXLocked(ex).cachedAgents...)
-	pg.extraMu.Unlock()
+	cached := append([]protocol.Agent(nil), getChannelUX(ex).cachedAgents...)
 
 	hasOrch := false
 	out := make([]protocol.Agent, 0, len(cached)+1)
@@ -169,9 +158,7 @@ func (pg *Page) renderChannelResidentAgentChip(
 	if activeCh == nil || activeCh.Type == protocol.ChannelTypeThread || activeID == "" {
 		return
 	}
-	pg.extraMu.Lock()
-	popSig := getChannelUXLocked(ex).bindPopoverSig
-	pg.extraMu.Unlock()
+	popSig := getChannelUX(ex).bindPopoverSig
 
 	boundID := ""
 	if activeCh.Orchestrator != nil {
@@ -247,9 +234,7 @@ func (pg *Page) renderChannelResidentBindingMenu(
 ) {
 	pg.ensureChannelBindingMetaLoaded(s, ex)
 	agents := pg.availableChannelAgents(ex)
-	pg.extraMu.Lock()
-	repos := append([]protocol.RepoSummary(nil), getChannelUXLocked(ex).cachedRepos...)
-	pg.extraMu.Unlock()
+	repos := append([]protocol.RepoSummary(nil), getChannelUX(ex).cachedRepos...)
 
 	curAgent := ""
 	curRepo := ""

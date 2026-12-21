@@ -409,9 +409,7 @@ func renderRuntimeUnavailableDiagnostic(s *state.App, p design.Palette, rt proto
 // --- #021 Runtime Env Var Masking / Collapsible Editor & #068 Undo Toast ---
 
 func renderRuntimeEnvSection(s *state.App, p design.Palette, st *Page, rt protocol.RuntimeInfo) {
-	st.mu.Lock()
 	expanded, reveal := st.envExpanded[rt.Id], st.envReveal[rt.Id]
-	st.mu.Unlock()
 	zh, hasEnv := (s == nil || s.Locale != protocol.LocaleEn), len(rt.Settings.Env) > 0
 	showEditor := expanded || !hasEnv
 
@@ -435,22 +433,16 @@ func renderRuntimeEnvSection(s *state.App, p design.Palette, st *Page, rt protoc
 							revIcon, revLbl = "hide", design.PickLocale(zh, "隐藏明文", "Mask Values")
 						}
 						design.ActionButtonWithIcon(revIcon, revLbl, design.ButtonGhost, p).Label("runtime-env-reveal-"+rt.Id).Style(style.Height(26), style.PaddingX(8)).OnClick(func() {
-							st.mu.Lock()
 							st.envReveal[rt.Id] = !st.envReveal[rt.Id]
-							st.mu.Unlock()
 							s.Bump()
 						})
 						design.ActionButtonWithIcon("collapse", design.PickLocale(zh, "收起", "Collapse"), design.ButtonSecondary, p).Label("runtime-env-collapse-"+rt.Id).Style(style.Height(26), style.PaddingX(8)).OnClick(func() {
-							st.mu.Lock()
 							st.envExpanded[rt.Id], st.envReveal[rt.Id] = false, false
-							st.mu.Unlock()
 							s.Bump()
 						})
 					} else {
 						design.ActionButtonWithIcon("expand", design.PickLocale(zh, "展开并管理环境变量", "Expand & Manage Env Vars"), design.ButtonSecondary, p).Label("runtime-env-expand-"+rt.Id).Style(style.Height(26), style.PaddingX(10)).OnClick(func() {
-							st.mu.Lock()
 							st.envExpanded[rt.Id] = true
-							st.mu.Unlock()
 							s.Bump()
 						})
 					}
@@ -515,9 +507,7 @@ func renderRuntimeEnvSection(s *state.App, p design.Palette, st *Page, rt protoc
 						nextEnv[k] = strings.TrimSpace(st.EnvValInput.Get())
 						next.Env = nextEnv
 						saveRuntimeSettings(s, st, rt.Id, next)
-						st.mu.Lock()
 						st.envExpanded[rt.Id] = true
-						st.mu.Unlock()
 						st.EnvKeyInput.Set("")
 						st.EnvValInput.Set("")
 						s.Bump()

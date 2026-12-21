@@ -1,7 +1,6 @@
 package agents
 
 import (
-	"context"
 	"encoding/json"
 	"strings"
 	"time"
@@ -10,7 +9,6 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/state"
-	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
@@ -21,9 +19,7 @@ func renderAgentQuickDetailCard(s *state.App, p design.Palette, st *Page, ag pro
 		rtName = ag.Runtime
 	}
 	isDefaultOrch := ag.Id == "orchestrator" || ag.Code == "O-01"
-	st.mu.Lock()
 	confirmDel := st.confirmDeleteAgentID == ag.Id
-	st.mu.Unlock()
 	myui.Column().
 		Label("agent-detail-card").
 		Style(
@@ -54,7 +50,7 @@ func renderAgentQuickDetailCard(s *state.App, p design.Palette, st *Page, ag pro
 							st.OnOpenChat(s, ag.Id)
 						}
 					})
-					rtRefreshing := s != nil && s.Store != nil && s.Store.Catalog != nil && s.Store.Catalog.IsRuntimeRefreshing(ag.Runtime)
+					rtRefreshing := st.isRuntimeRefreshing(ag.Runtime)
 					refreshBtn := design.ActionButtonWithIcon("refresh", locales.AgentsRefreshRuntime(), design.ButtonSecondary, p)
 					if rtRefreshing {
 						refreshBtn.Disabled(true)
@@ -69,25 +65,19 @@ func renderAgentQuickDetailCard(s *state.App, p design.Palette, st *Page, ag pro
 								s.Bump()
 							})
 							design.ActionButton(locales.CommonCancel(), design.ButtonGhost, p).Label("agent-delete-cancel").OnClick(func() {
-								st.mu.Lock()
 								st.confirmDeleteAgentID = ""
-								st.mu.Unlock()
 								s.Bump()
 							})
 						} else {
 							design.ActionButton(locales.CommonDelete(), design.ButtonDanger, p).Label("agent-delete").OnClick(func() {
-								st.mu.Lock()
 								st.confirmDeleteAgentID = ag.Id
-								st.mu.Unlock()
 								s.Bump()
 							})
 						}
 					}
 					design.IconButton("close", locales.AgentsCloseDetail(), false, p).OnClick(func() {
-						st.mu.Lock()
 						st.selectedAgentID = ""
 						st.confirmDeleteAgentID = ""
-						st.mu.Unlock()
 						s.Bump()
 					})
 				})
@@ -113,11 +103,9 @@ func renderAgentQuickDetailCard(s *state.App, p design.Palette, st *Page, ag pro
 }
 
 func renderAgentSessionAndIssueOps(s *state.App, p design.Palette, st *Page, ag protocol.Agent) {
-	st.mu.Lock()
 	sessID := st.activeSessionByAgent[ag.Id]
 	notice := st.lastActionNotice
 	noticeIsErr := st.lastActionIsErr
-	st.mu.Unlock()
 
 	if sessID == "" && s.Bridge != nil && s.Bridge.Sessions() != nil {
 		for _, sv := range s.Bridge.Sessions().Sessions {
@@ -154,8 +142,7 @@ func renderAgentSessionAndIssueOps(s *state.App, p design.Palette, st *Page, ag 
 					Profile: &prof,
 					Title:   &title,
 				}
-				state.CallRPCAsync(s, "agent-open-workspace-"+ag.Id, 15*time.Second, protocol.EndpointSessionOpenWorkspace, req, func(ws protocol.SessionWorkspace, err error) {
-					st.mu.Lock()
+				st.callRPC(s, "agent-open-workspace-"+ag.Id, 15*time.Second, protocol.OpSessionOpenWorkspace, req, func(ws protocol.SessionWorkspace, err error) {
 					if err != nil {
 						st.lastActionNotice = locales.ChannelsError() + ": " + err.Error()
 						st.lastActionIsErr = true
@@ -167,7 +154,6 @@ func renderAgentSessionAndIssueOps(s *state.App, p design.Palette, st *Page, ag 
 						st.lastActionNotice = locales.AgentsOpenedSession() + ws.Id
 						st.lastActionIsErr = false
 					}
-					st.mu.Unlock()
 					s.Bump()
 				})
 			})
@@ -186,15 +172,12 @@ func renderAgentSessionAndIssueOps(s *state.App, p design.Palette, st *Page, ag 
 					return
 				}
 				if s.Bridge == nil {
-					st.mu.Lock()
 					st.lastActionNotice = locales.AgentsStopSignalSent()
 					st.lastActionIsErr = false
-					st.mu.Unlock()
 					s.Bump()
 					return
 				}
-				s.RunRPCAsync("agent-stop-session-"+sessID, 10*time.Second, protocol.EndpointSessionStop.Op(), protocol.SessionStopInput{Id: sessID}, func(_ bridge.CallReply, callErr error) {
-					st.mu.Lock()
+				st.callRPCVoid(s, "agent-stop-session-"+sessID, 10*time.Second, protocol.OpSessionStop, protocol.SessionStopInput{Id: sessID}, func(callErr error) {
 					if callErr != nil {
 						st.lastActionNotice = locales.ChannelsError() + ": " + callErr.Error()
 						st.lastActionIsErr = true
@@ -202,7 +185,6 @@ func renderAgentSessionAndIssueOps(s *state.App, p design.Palette, st *Page, ag 
 						st.lastActionNotice = locales.AgentsStopSignalSent()
 						st.lastActionIsErr = false
 					}
-					st.mu.Unlock()
 					s.Bump()
 				})
 			})
@@ -212,16 +194,13 @@ func renderAgentSessionAndIssueOps(s *state.App, p design.Palette, st *Page, ag 
 					return
 				}
 				if s.Bridge == nil {
-					st.mu.Lock()
 					delete(st.activeSessionByAgent, ag.Id)
 					st.lastActionNotice = locales.AgentsWorkspaceClosed()
 					st.lastActionIsErr = false
-					st.mu.Unlock()
 					s.Bump()
 					return
 				}
-				s.RunRPCAsync("agent-close-workspace-"+sessID, 10*time.Second, protocol.EndpointSessionCloseWorkspace.Op(), protocol.SessionCloseWorkspaceInput{Id: sessID}, func(_ bridge.CallReply, callErr error) {
-					st.mu.Lock()
+				st.callRPCVoid(s, "agent-close-workspace-"+sessID, 10*time.Second, protocol.OpSessionCloseWorkspace, protocol.SessionCloseWorkspaceInput{Id: sessID}, func(callErr error) {
 					if callErr != nil {
 						st.lastActionNotice = locales.ChannelsError() + ": " + callErr.Error()
 						st.lastActionIsErr = true
@@ -230,7 +209,6 @@ func renderAgentSessionAndIssueOps(s *state.App, p design.Palette, st *Page, ag 
 						st.lastActionNotice = locales.AgentsWorkspaceClosed()
 						st.lastActionIsErr = false
 					}
-					st.mu.Unlock()
 					s.Bump()
 				})
 			})
@@ -239,20 +217,16 @@ func renderAgentSessionAndIssueOps(s *state.App, p design.Palette, st *Page, ag 
 				if sessID == "" || s.Bridge == nil {
 					return
 				}
-				state.CallRPCAsync(s, "agent-approval-list-"+sessID, 10*time.Second, protocol.EndpointSessionApprovalList, protocol.SessionApprovalListInput{Id: &sessID}, func(approvals []protocol.SessionApproval, listErr error) {
+				st.callRPC(s, "agent-approval-list-"+sessID, 10*time.Second, protocol.OpSessionApprovalList, protocol.SessionApprovalListInput{Id: &sessID}, func(approvals []protocol.SessionApproval, listErr error) {
 					if listErr != nil {
-						st.mu.Lock()
 						st.lastActionNotice = locales.ChannelsError() + ": " + listErr.Error()
 						st.lastActionIsErr = true
-						st.mu.Unlock()
 						s.Bump()
 						return
 					}
 					if len(approvals) == 0 || approvals[0].TaskId == "" || approvals[0].ToolCallId == "" {
-						st.mu.Lock()
 						st.lastActionNotice = locales.ChannelsError()
 						st.lastActionIsErr = true
-						st.mu.Unlock()
 						s.Bump()
 						return
 					}
@@ -261,13 +235,12 @@ func renderAgentSessionAndIssueOps(s *state.App, p design.Palette, st *Page, ag 
 					if ap.Id != "" {
 						targetSessID = ap.Id
 					}
-					s.RunRPCAsync("agent-approval-resolve-"+targetSessID, 10*time.Second, protocol.EndpointSessionApprovalResolve.Op(), protocol.SessionApprovalResolveInput{
+					st.callRPCVoid(s, "agent-approval-resolve-"+targetSessID, 10*time.Second, protocol.OpSessionApprovalResolve, protocol.SessionApprovalResolveInput{
 						Id:         targetSessID,
 						TaskId:     ap.TaskId,
 						ToolCallId: ap.ToolCallId,
 						Approved:   true,
-					}, func(_ bridge.CallReply, resolveErr error) {
-						st.mu.Lock()
+					}, func(resolveErr error) {
 						if resolveErr != nil {
 							st.lastActionNotice = locales.ChannelsError() + ": " + resolveErr.Error()
 							st.lastActionIsErr = true
@@ -275,7 +248,6 @@ func renderAgentSessionAndIssueOps(s *state.App, p design.Palette, st *Page, ag 
 							st.lastActionNotice = locales.AgentsApprovalResolved()
 							st.lastActionIsErr = false
 						}
-						st.mu.Unlock()
 						s.Bump()
 					})
 				})
@@ -296,31 +268,25 @@ func renderAgentSessionAndIssueOps(s *state.App, p design.Palette, st *Page, ag 
 				}
 				if s.Bridge == nil {
 					st.EvalWantInput.Set("")
-					st.mu.Lock()
 					st.lastActionNotice = locales.AgentsEvalCaseCreated()
 					st.lastActionIsErr = false
-					st.mu.Unlock()
 					s.Bump()
 					return
 				}
-				s.RunRPCAsync("agent-create-eval-"+sessID, 10*time.Second, protocol.EndpointSessionEvalCreate.Op(), protocol.SessionEvalRequest{
+				st.callRPC(s, "agent-create-eval-"+sessID, 10*time.Second, protocol.OpSessionEvalCreate, protocol.SessionEvalRequest{
 					Id:   &sessID,
 					On:   protocol.JsNumber(1),
 					Want: want,
-				}, func(_ bridge.CallReply, callErr error) {
+				}, func(_ protocol.SessionEval, callErr error) {
 					if callErr != nil {
-						st.mu.Lock()
 						st.lastActionNotice = locales.BoardCreateFailed() + callErr.Error()
 						st.lastActionIsErr = true
-						st.mu.Unlock()
 						s.Bump()
 						return
 					}
 					st.EvalWantInput.Set("")
-					st.mu.Lock()
 					st.lastActionNotice = locales.AgentsEvalCaseCreated()
 					st.lastActionIsErr = false
-					st.mu.Unlock()
 					s.Bump()
 				})
 			})
@@ -338,30 +304,24 @@ func renderAgentSessionAndIssueOps(s *state.App, p design.Palette, st *Page, ag 
 					}
 					if s.Bridge == nil {
 						st.IssueCommentInput.Set("")
-						st.mu.Lock()
 						st.lastActionNotice = locales.AgentsIssueCommentPosted()
 						st.lastActionIsErr = false
-						st.mu.Unlock()
 						s.Bump()
 						return
 					}
-					s.RunRPCAsync("agent-issue-comment-"+string(targetIssueID), 10*time.Second, protocol.EndpointIssueCommentCreate.Op(), protocol.IssueCommentCreateInput{
+					st.callRPC(s, "agent-issue-comment-"+string(targetIssueID), 10*time.Second, protocol.OpIssueCommentCreate, protocol.IssueCommentCreateInput{
 						Id:   targetIssueID,
 						Text: txt,
-					}, func(_ bridge.CallReply, callErr error) {
+					}, func(_ protocol.Applied, callErr error) {
 						if callErr != nil {
-							st.mu.Lock()
 							st.lastActionNotice = locales.BoardCommentFailed() + callErr.Error()
 							st.lastActionIsErr = true
-							st.mu.Unlock()
 							s.Bump()
 							return
 						}
 						st.IssueCommentInput.Set("")
-						st.mu.Lock()
 						st.lastActionNotice = locales.AgentsIssueCommentPosted()
 						st.lastActionIsErr = false
-						st.mu.Unlock()
 						s.Bump()
 					})
 				})
@@ -370,34 +330,28 @@ func renderAgentSessionAndIssueOps(s *state.App, p design.Palette, st *Page, ag 
 						if st.OnSelectIssue != nil {
 							st.OnSelectIssue(targetIssueID)
 						}
-						st.mu.Lock()
 						st.lastActionNotice = locales.AgentsIssueStatusUpdated()
 						st.lastActionIsErr = false
-						st.mu.Unlock()
 						s.Bump()
 						return
 					}
 					agID := ag.Id
-					s.RunRPCAsync("agent-issue-review-"+string(targetIssueID), 10*time.Second, protocol.EndpointIssueStatusUpdate.Op(), protocol.IssueStatusUpdateInput{
+					st.callRPC(s, "agent-issue-review-"+string(targetIssueID), 10*time.Second, protocol.OpIssueStatusUpdate, protocol.IssueStatusUpdateInput{
 						Id:     targetIssueID,
 						Status: protocol.IssueStatusInReview,
 						Agent:  &agID,
-					}, func(_ bridge.CallReply, callErr error) {
+					}, func(_ protocol.AppliedIssue, callErr error) {
 						if callErr != nil {
-							st.mu.Lock()
 							st.lastActionNotice = locales.BoardUpdateFailed() + callErr.Error()
 							st.lastActionIsErr = true
-							st.mu.Unlock()
 							s.Bump()
 							return
 						}
 						if st.OnSelectIssue != nil {
 							st.OnSelectIssue(targetIssueID)
 						}
-						st.mu.Lock()
 						st.lastActionNotice = locales.AgentsIssueStatusUpdated()
 						st.lastActionIsErr = false
-						st.mu.Unlock()
 						s.Bump()
 					})
 				})
@@ -429,28 +383,20 @@ func renderAgentSessionAndIssueOps(s *state.App, p design.Palette, st *Page, ag 
 func refreshAgentRuntimeAsync(s *state.App, st *Page, runtimeID string) {
 	rtID := strings.TrimSpace(runtimeID)
 	if s == nil || s.Bridge == nil || rtID == "" {
-		st.mu.Lock()
 		st.lastActionNotice = locales.AgentsRuntimeRefreshTriggered()
 		st.lastActionIsErr = false
-		st.mu.Unlock()
 		if s != nil {
 			s.Bump()
 		}
 		return
 	}
-	s.RunAsync("agent-refresh-runtime-"+rtID, func(parentCtx context.Context) {
-		ctx, cancel := context.WithTimeout(parentCtx, 35*time.Second)
-		defer cancel()
-
-		var updated protocol.RuntimeInfo
-		var callErr error
-		if s.Store != nil && s.Store.Catalog != nil {
-			updated, callErr = s.Store.Catalog.RefreshRuntime(ctx, rtID)
-		} else {
-			updated, callErr = state.CallRPC[protocol.RuntimeInfo](ctx, s, protocol.EndpointRuntimeRefresh, protocol.RuntimeRefreshInput{Id: rtID})
-		}
-
-		st.mu.Lock()
+	key := strings.ToLower(rtID)
+	if st.refreshingRuntimes[key] {
+		return
+	}
+	st.refreshingRuntimes[key] = true
+	st.callRPC(s, "agent-refresh-runtime-"+rtID, 35*time.Second, protocol.OpRuntimeRefresh, protocol.RuntimeRefreshInput{Id: rtID}, func(updated protocol.RuntimeInfo, callErr error) {
+		delete(st.refreshingRuntimes, key)
 		if callErr != nil {
 			st.lastActionNotice = locales.ChannelsError() + ": " + callErr.Error()
 			st.lastActionIsErr = true
@@ -467,18 +413,17 @@ func refreshAgentRuntimeAsync(s *state.App, st *Page, runtimeID string) {
 				if !replaced {
 					st.runtimes = append(st.runtimes, updated)
 				}
+				st.hasProbedModels = state.RuntimesHaveLiveModels(st.runtimes)
 			}
 			st.lastActionNotice = locales.AgentsRuntimeRefreshTriggered()
 			st.lastActionIsErr = false
 		}
-		st.mu.Unlock()
-		s.UpdateOnMain(func() { s.Bump() })
+		s.Bump()
 	})
 }
 
 func updateAgentProfile(s *state.App, st *Page, updated protocol.Agent) {
 	applyLocal := func(next protocol.Agent) {
-		st.mu.Lock()
 		for i := range st.agents {
 			if st.agents[i].Id == next.Id {
 				st.agents[i] = next
@@ -486,21 +431,15 @@ func updateAgentProfile(s *state.App, st *Page, updated protocol.Agent) {
 			}
 		}
 		st.lastActionIsErr = false
-		st.mu.Unlock()
-		if s != nil && s.Store != nil && s.Store.Catalog != nil {
-			s.Store.Catalog.UpsertAgent(next)
-		}
 	}
 	if s == nil || s.Bridge == nil {
 		applyLocal(updated)
 		return
 	}
-	state.CallRPCAsync(s, "agent-update-"+updated.Id, 10*time.Second, protocol.EndpointAgentUpdate, updated, func(got protocol.Agent, err error) {
+	st.callRPC(s, "agent-update-"+updated.Id, 10*time.Second, protocol.OpAgentUpdate, updated, func(got protocol.Agent, err error) {
 		if err != nil {
-			st.mu.Lock()
 			st.lastActionNotice = locales.BoardUpdateFailed() + err.Error()
 			st.lastActionIsErr = true
-			st.mu.Unlock()
 			s.Bump()
 			return
 		}
@@ -535,7 +474,6 @@ func marshalAgentForUndo(ag protocol.Agent) []byte {
 func deleteAgentByID(s *state.App, st *Page, id string) {
 	var cachedJSON []byte
 	var removedName string
-	st.mu.Lock()
 	for _, ag := range st.agents {
 		if ag.Id == id {
 			removedName = ag.Name
@@ -543,10 +481,8 @@ func deleteAgentByID(s *state.App, st *Page, id string) {
 			break
 		}
 	}
-	st.mu.Unlock()
 
 	applyDelete := func() {
-		st.mu.Lock()
 		out := make([]protocol.Agent, 0, len(st.agents))
 		for _, ag := range st.agents {
 			if ag.Id != id {
@@ -559,10 +495,6 @@ func deleteAgentByID(s *state.App, st *Page, id string) {
 			st.selectedAgentID = ""
 		}
 		st.lastActionIsErr = false
-		st.mu.Unlock()
-		if s != nil && s.Store != nil && s.Store.Catalog != nil {
-			s.Store.Catalog.RemoveAgent(id)
-		}
 		notifyAgentDeletedUndo(s, st, removedName, cachedJSON)
 	}
 
@@ -570,13 +502,11 @@ func deleteAgentByID(s *state.App, st *Page, id string) {
 		applyDelete()
 		return
 	}
-	s.RunRPCAsync("agent-delete-"+id, 10*time.Second, protocol.EndpointAgentDelete.Op(), protocol.AgentDeleteInput{Id: id}, func(_ bridge.CallReply, err error) {
+	st.callRPCVoid(s, "agent-delete-"+id, 10*time.Second, protocol.OpAgentDelete, protocol.AgentDeleteInput{Id: id}, func(err error) {
 		if err != nil {
-			st.mu.Lock()
 			st.confirmDeleteAgentID = ""
 			st.lastActionNotice = locales.BoardDeleteFailed() + err.Error()
 			st.lastActionIsErr = true
-			st.mu.Unlock()
 			s.Bump()
 			return
 		}

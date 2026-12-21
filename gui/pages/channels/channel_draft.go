@@ -10,7 +10,6 @@ import (
 
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/state"
-	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
@@ -77,7 +76,6 @@ func (pg *Page) SendChannelMessage(s *state.App, channelID, body, noteCardID str
 		return
 	}
 	note := strings.TrimSpace(noteCardID)
-	pg.extraMu.Lock()
 	// Inbox replies have a separate editor. They must not borrow an open channel's context.
 	fromComposer := active == channelID && s.Route != state.RouteInbox
 	d := &channelDraft{}
@@ -88,7 +86,6 @@ func (pg *Page) SendChannelMessage(s *state.App, channelID, body, noteCardID str
 		}
 	}
 	if d.uploading || d.sending || text == "" && note == "" && d.pendingAttachID == "" {
-		pg.extraMu.Unlock()
 		return
 	}
 	intent := d.intent(text, note)
@@ -101,9 +98,8 @@ func (pg *Page) SendChannelMessage(s *state.App, channelID, body, noteCardID str
 	d.deliveryError = ""
 	d.statusNotice, d.statusNoticeIsErr = locales.ChannelsSending(), false
 	if fromComposer {
-		clearChannelScrollAnchorLocked(ex)
+		clearChannelScrollAnchor(ex)
 	}
-	pg.extraMu.Unlock()
 	req := protocol.SayRequest{Id: channelID, Text: intent.wireText, SendKey: &key}
 	if intent.reply > 0 {
 		req.ReplyTo = &intent.reply
@@ -114,21 +110,16 @@ func (pg *Page) SendChannelMessage(s *state.App, channelID, body, noteCardID str
 	if note != "" {
 		req.ViewContext = &protocol.NoteViewContext{NoteId: note, NoteType: protocol.NoteTypeDoc, Title: note}
 	}
-	pg.mu.Lock()
 	pg.LocalMessages[channelID] = append(pg.LocalMessages[channelID], LocalChatMessage{ID: key, Author: locales.CommonYou(), Body: text, NoteCardID: note, Optimistic: true})
-	pg.mu.Unlock()
 	if fromComposer && ex.scrollState != nil {
 		ex.scrollState.ScrollTo(0, math.MaxFloat32)
 	}
 	bumpIntSignal(ex.timelineRev)
 	pg.bump(s)
-	s.RunRPCAsync("send-channel-message", 15*time.Second, protocol.EndpointChannelMessageSend.Op(), req, func(_ bridge.CallReply, err error) {
+	pg.callRPCVoid(s, "send-channel-message", 15*time.Second, protocol.OpChannelMessageSend, req, func(err error) {
 		if err != nil {
-			pg.mu.Lock()
 			pg.LocalMessages[channelID] = slices.DeleteFunc(pg.LocalMessages[channelID], func(m LocalChatMessage) bool { return m.ID == key })
-			pg.mu.Unlock()
 		}
-		pg.extraMu.Lock()
 		activeNow := ex.channelDraft == d
 		d.sending = false
 		if activeNow {
@@ -147,7 +138,6 @@ func (pg *Page) SendChannelMessage(s *state.App, channelID, body, noteCardID str
 		}
 		message := d.statusNotice
 		ex.timelineCacheValid = false
-		pg.extraMu.Unlock()
 		if clearText {
 			pg.ChannelDraft.Set("")
 		}
@@ -191,13 +181,11 @@ func (pg *Page) confirmDelivery(s *state.App, channelID string, delivered map[st
 	}
 	ex := pg.getExtra()
 	selected := pg.SelectedChannel()
-	pg.extraMu.Lock()
 	d := ex.channelDraft
 	if selected != channelID {
 		d = ex.draftByChannel[channelID]
 	}
 	if d == nil || d.deliveryError == "" || !delivered[d.sendKey] {
-		pg.extraMu.Unlock()
 		return
 	}
 	if selected == channelID {
@@ -207,7 +195,6 @@ func (pg *Page) confirmDelivery(s *state.App, channelID string, delivered map[st
 		d.statusNotice, d.statusNoticeIsErr = "", false
 	}
 	clearText := d.acknowledge(d.text) && selected == channelID
-	pg.extraMu.Unlock()
 	if clearText {
 		pg.ChannelDraft.Set("")
 	}

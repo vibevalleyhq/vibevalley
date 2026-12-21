@@ -7,7 +7,6 @@ import (
 
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/state"
-	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
@@ -46,7 +45,7 @@ func (pg *Page) replyInThread(s *state.App, key string, root *protocol.ChatMessa
 	sendKey := d.sendKey
 	send := func(id string) {
 		req := protocol.SayRequest{Id: id, Text: body, SendKey: &sendKey}
-		s.RunRPCAsync("reply-in-thread-"+key, 10*time.Second, protocol.EndpointChannelMessageSend.Op(), req, func(_ bridge.CallReply, err error) {
+		pg.callRPCVoid(s, "reply-in-thread-"+key, 10*time.Second, protocol.OpChannelMessageSend, req, func(err error) {
 			d.sending.Set(false)
 			if err != nil {
 				s.NotifyError(locales.ChannelReplyNotSent(), err)
@@ -57,9 +56,7 @@ func (pg *Page) replyInThread(s *state.App, key string, root *protocol.ChatMessa
 				d.text.Set("")
 			}
 			ex := pg.getExtra()
-			pg.extraMu.Lock()
 			ex.threadReplies[key] = append(ex.threadReplies[key], LocalChatMessage{Author: locales.CommonYou(), Body: body})
-			pg.extraMu.Unlock()
 			pg.bump(s)
 		})
 	}
@@ -67,7 +64,7 @@ func (pg *Page) replyInThread(s *state.App, key string, root *protocol.ChatMessa
 		send(d.threadID)
 		return
 	}
-	state.CallRPCAsync[string](s, "open-thread-"+key, 10*time.Second, protocol.EndpointChannelThreadCreate, protocol.ChannelThreadCreateInput{Id: root.Id}, func(id string, err error) {
+	pg.callRPC(s, "open-thread-"+key, 10*time.Second, protocol.OpChannelThreadCreate, protocol.ChannelThreadCreateInput{Id: root.Id}, func(id string, err error) {
 		if err != nil || strings.TrimSpace(id) == "" {
 			d.sending.Set(false)
 			s.NotifyError(locales.ChannelThreadNotReady(), err)

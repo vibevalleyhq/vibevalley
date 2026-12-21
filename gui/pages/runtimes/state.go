@@ -1,5 +1,6 @@
 // Package runtimes implements the desktop AI Runtimes management page
 // (discovery, default models, masked env vars with undo, and host MCP servers).
+// All UI state lives on the MyGo main thread with zero mutexes.
 package runtimes
 
 import (
@@ -8,7 +9,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/egoist/mygo/style"
@@ -16,21 +16,20 @@ import (
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/state"
-	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
+	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
 
-// Page owns UI state and env/MCP editors for the `/runtimes` route.
+// Page owns UI state and env/MCP editors for the `/runtimes` route on the main UI thread.
 type Page struct {
-	mu                    sync.Mutex
 	HasConfiguredProvider func(*state.App) bool
 	pendingSettings       map[string]bool
 	failedSettings        map[string]protocol.RuntimeSettings
+	refreshingRuntimes    map[string]bool
 	loadStatus            state.AsyncStatus
 	hasProbedModels       bool
 	lastSessionsSeq       int64
-	lastCatalogRev        uint64
 	runtimes              []protocol.RuntimeInfo
 	selectedID            string
 	sidebarOpen           bool
@@ -51,39 +50,101 @@ type Page struct {
 	oarTabSigs            map[string]*myui.Signal[string]
 	oarLifecycle          map[string]runtimeOarLifecycle
 	oarAuthCodeSigs       map[string]*myui.Signal[string]
+	oarLoginCancels       map[string]context.CancelFunc
+	tasks                 *kitcore.TaskGroup
 }
 
 // New constructs a Runtimes page with initialized editor signals.
 func New() *Page {
 	return &Page{
-		sidebarOpen:     true,
-		pendingSettings: make(map[string]bool),
-		failedSettings:  make(map[string]protocol.RuntimeSettings),
-		modelPickerSig:  myui.NewSignal(false),
-		binPathInput:    myui.NewSignal(""),
-		maxWorkingInput: myui.NewSignal(""),
-		EnvKeyInput:     myui.NewSignal(""),
-		EnvValInput:     myui.NewSignal(""),
-		MCPNameInput:    myui.NewSignal(""),
-		MCPCmdInput:     myui.NewSignal(""),
-		envExpanded:     make(map[string]bool),
-		envReveal:       make(map[string]bool),
-		oarInventory:    make(map[string]runtimeOarInventory),
-		oarTabSigs:      make(map[string]*myui.Signal[string]),
-		oarLifecycle:    make(map[string]runtimeOarLifecycle),
-		oarAuthCodeSigs: make(map[string]*myui.Signal[string]),
+		sidebarOpen:        true,
+		pendingSettings:    make(map[string]bool),
+		failedSettings:     make(map[string]protocol.RuntimeSettings),
+		refreshingRuntimes: make(map[string]bool),
+		modelPickerSig:     myui.NewSignal(false),
+		binPathInput:       myui.NewSignal(""),
+		maxWorkingInput:    myui.NewSignal(""),
+		EnvKeyInput:        myui.NewSignal(""),
+		EnvValInput:        myui.NewSignal(""),
+		MCPNameInput:       myui.NewSignal(""),
+		MCPCmdInput:        myui.NewSignal(""),
+		envExpanded:        make(map[string]bool),
+		envReveal:          make(map[string]bool),
+		oarInventory:       make(map[string]runtimeOarInventory),
+		oarTabSigs:         make(map[string]*myui.Signal[string]),
+		oarLifecycle:       make(map[string]runtimeOarLifecycle),
+		oarAuthCodeSigs:    make(map[string]*myui.Signal[string]),
+		oarLoginCancels:    make(map[string]context.CancelFunc),
+		tasks:              kitcore.NewTaskGroup(context.Background()),
 	}
 }
 
+// Close cancels any in-flight background tasks owned by the Runtimes page.
+func (st *Page) Close() {
+	if st == nil {
+		return
+	}
+	for id, cancel := range st.oarLoginCancels {
+		if cancel != nil {
+			cancel()
+		}
+		delete(st.oarLoginCancels, id)
+	}
+	if st.tasks != nil {
+		_ = st.tasks.Shutdown(time.Second)
+	}
+}
+
+func (st *Page) ensureTasks() *kitcore.TaskGroup {
+	if st.tasks == nil {
+		st.tasks = kitcore.NewTaskGroup(context.Background())
+	}
+	return st.tasks
+}
+
+// callRPC executes a compile-time typed protocol.Descriptor[Req, Resp] over s.Bridge.
+// In native app mode it runs off-thread on st.tasks and always delivers onDone on
+// the MyGo UI main thread via s.UpdateOnMain. In headless tests it runs synchronously.
+func (st *Page) callRPC[Req, Resp any](
+	s *state.App,
+	name string,
+	timeout time.Duration,
+	op protocol.Descriptor[Req, Resp],
+	req Req,
+	onDone func(Resp, error),
+) {
+	if s == nil || s.Bridge == nil {
+		return
+	}
+	if timeout <= 0 {
+		timeout = 10 * time.Second
+	}
+	if !s.IsAppRunning() || !s.HasLiveWindow() {
+		ctx, cancel := context.WithTimeout(context.Background(), timeout)
+		resp, err := s.Bridge.Call(ctx, op, req) //ward:allow sync-ui-rpc headless test mode only; live app dispatches off-thread below
+		cancel()
+		if onDone != nil {
+			onDone(resp, err)
+		}
+		return
+	}
+	st.ensureTasks().Go("runtimes-"+name, func(parentCtx context.Context) {
+		ctx, cancel := context.WithTimeout(parentCtx, timeout)
+		resp, err := s.Bridge.Call(ctx, op, req) //ward:allow sync-ui-rpc executed on background TaskGroup goroutine
+		cancel()
+		if onDone != nil {
+			s.UpdateOnMain(func() {
+				onDone(resp, err)
+			})
+		}
+	})
+}
+
 func (st *Page) SelectedID() string {
-	st.mu.Lock()
-	defer st.mu.Unlock()
 	return st.selectedID
 }
 
 func (st *Page) InspectorOpen() bool {
-	st.mu.Lock()
-	defer st.mu.Unlock()
 	return st.inspectorOpen
 }
 
@@ -95,17 +156,21 @@ func (st *Page) ModelPickerOpen() bool {
 }
 
 func (st *Page) Runtimes() []protocol.RuntimeInfo {
-	st.mu.Lock()
-	defer st.mu.Unlock()
 	return slices.Clone(st.runtimes)
 }
 
 func (st *Page) SeedRuntimes(list []protocol.RuntimeInfo, selectedID string) {
-	st.mu.Lock()
 	st.loadStatus.Succeed("")
 	st.runtimes = slices.Clone(list)
 	st.selectedID = selectedID
-	st.mu.Unlock()
+}
+
+func (st *Page) isRuntimeRefreshing(id string) bool {
+	key := strings.ToLower(strings.TrimSpace(id))
+	if key == "" {
+		return false
+	}
+	return st.refreshingRuntimes[key]
 }
 
 func mcpHostForRuntime(id string) (protocol.McpHostId, bool) {
@@ -149,14 +214,13 @@ func saveRuntimeMcpServer(s *state.App, st *Page, runtimeID string, host protoco
 		}
 	}
 	if s != nil && s.Bridge != nil {
-		s.RunRPCAsync("runtime-mcp-save-"+name, 10*time.Second, protocol.EndpointRuntimeMcpServerSave.Op(), req, func(_ bridge.CallReply, err error) {
+		st.callRPC(s, "runtime-mcp-save-"+name, 10*time.Second, protocol.OpRuntimeMcpServerSave, req, func(_ protocol.McpServerListResult, err error) {
 			if err != nil {
 				s.NotifyError(locales.ChannelsError(), err)
 			}
 			s.Bump()
 		})
 	}
-	st.mu.Lock()
 	for i := range st.runtimes {
 		if st.runtimes[i].Id == runtimeID {
 			var list []protocol.InventoryEntry
@@ -179,23 +243,21 @@ func saveRuntimeMcpServer(s *state.App, st *Page, runtimeID string, host protoco
 			break
 		}
 	}
-	st.mu.Unlock()
 }
 
 func toggleRuntimeMcpServer(s *state.App, st *Page, runtimeID string, host protocol.McpHostId, name string, enabled bool) {
 	if s != nil && s.Bridge != nil {
-		s.RunRPCAsync("runtime-mcp-toggle-"+name, 10*time.Second, protocol.EndpointRuntimeMcpServerToggle.Op(), protocol.McpServerToggleInput{
+		st.callRPC(s, "runtime-mcp-toggle-"+name, 10*time.Second, protocol.OpRuntimeMcpServerToggle, protocol.McpServerToggleInput{
 			Host:    host,
 			Name:    name,
 			Enabled: enabled,
-		}, func(_ bridge.CallReply, err error) {
+		}, func(_ protocol.McpServerListResult, err error) {
 			if err != nil {
 				s.NotifyError(locales.ChannelsError(), err)
 			}
 			s.Bump()
 		})
 	}
-	st.mu.Lock()
 	for i := range st.runtimes {
 		if st.runtimes[i].Id == runtimeID && st.runtimes[i].McpServers != nil {
 			list := slices.Clone(*st.runtimes[i].McpServers)
@@ -208,22 +270,20 @@ func toggleRuntimeMcpServer(s *state.App, st *Page, runtimeID string, host proto
 			break
 		}
 	}
-	st.mu.Unlock()
 }
 
 func removeRuntimeMcpServer(s *state.App, st *Page, runtimeID string, host protocol.McpHostId, name string) {
 	if s != nil && s.Bridge != nil {
-		s.RunRPCAsync("runtime-mcp-remove-"+name, 10*time.Second, protocol.EndpointRuntimeMcpServerRemove.Op(), protocol.McpServerRemoveInput{
+		st.callRPC(s, "runtime-mcp-remove-"+name, 10*time.Second, protocol.OpRuntimeMcpServerRemove, protocol.McpServerRemoveInput{
 			Host: host,
 			Name: name,
-		}, func(_ bridge.CallReply, err error) {
+		}, func(_ protocol.McpServerListResult, err error) {
 			if err != nil {
 				s.NotifyError(locales.ChannelsError(), err)
 			}
 			s.Bump()
 		})
 	}
-	st.mu.Lock()
 	for i := range st.runtimes {
 		if st.runtimes[i].Id == runtimeID && st.runtimes[i].McpServers != nil {
 			src := *st.runtimes[i].McpServers
@@ -237,10 +297,9 @@ func removeRuntimeMcpServer(s *state.App, st *Page, runtimeID string, host proto
 			break
 		}
 	}
-	st.mu.Unlock()
 }
 
-func syncRuntimeEditorSignalsLocked(st *Page, rt protocol.RuntimeInfo) {
+func syncRuntimeEditorSignals(st *Page, rt protocol.RuntimeInfo) {
 	st.syncedSelectedID = rt.Id
 	st.binPathInput.Set(rt.Settings.BinPath)
 	if rt.Settings.MaxWorking != nil && *rt.Settings.MaxWorking > 0 {
@@ -255,10 +314,8 @@ func syncRuntimeEditorSignalsLocked(st *Page, rt protocol.RuntimeInfo) {
 }
 
 func selectRuntimeItem(st *Page, rt protocol.RuntimeInfo) {
-	st.mu.Lock()
 	st.selectedID = rt.Id
-	syncRuntimeEditorSignalsLocked(st, rt)
-	st.mu.Unlock()
+	syncRuntimeEditorSignals(st, rt)
 }
 
 func ensureRuntimesLoaded(s *state.App, st *Page, force bool) {
@@ -266,128 +323,55 @@ func ensureRuntimesLoaded(s *state.App, st *Page, force bool) {
 	if s != nil && s.Bridge != nil {
 		sessSeq = s.Bridge.Sessions().Seq
 	}
-	st.mu.Lock()
 	shouldRefreshForProbe := platform.IsAppRunning() && st.loadStatus.Loaded && !st.hasProbedModels && sessSeq != st.lastSessionsSeq
 	if (st.loadStatus.Loaded && !force && !shouldRefreshForProbe) || !st.loadStatus.BeginLoad() {
-		st.mu.Unlock()
 		return
 	}
 	st.lastSessionsSeq = sessSeq
-	st.mu.Unlock()
 
-	work := func(ctx context.Context) {
-		fetchRuntimesSync(ctx, s, st, force)
-	}
-	if s != nil {
-		s.RunAsync("runtimes-load", work)
-	} else {
-		work(context.Background())
-	}
-}
-
-func fetchRuntimesSync(parentCtx context.Context, s *state.App, st *Page, force bool) {
-	ctx, cancel := context.WithTimeout(parentCtx, 30*time.Second)
-	defer cancel()
-
-	var loaded []protocol.RuntimeInfo
-	if s != nil && s.Store != nil && s.Store.Catalog != nil {
+	applyLoaded := func(loaded []protocol.RuntimeInfo) {
+		st.runtimes = loaded
+		st.loadStatus.Succeed("")
+		st.hasProbedModels = state.RuntimesHaveLiveModels(loaded)
 		if force {
-			loaded, _ = s.Store.Catalog.RefreshRuntimes(ctx)
-		} else {
-			loaded, _ = s.Store.Catalog.LoadRuntimes(ctx)
+			clear(st.failedSettings)
+			st.refreshCount++
 		}
-	} else {
-		loaded, _ = state.CallRPC[[]protocol.RuntimeInfo](ctx, s, protocol.EndpointRuntimeList, nil)
-	}
-
-	st.mu.Lock()
-	st.runtimes = loaded
-	st.loadStatus.Succeed("")
-	st.hasProbedModels = state.RuntimesHaveLiveModels(loaded)
-	if force {
-		clear(st.failedSettings)
-		st.refreshCount++
-	}
-	var toSync *protocol.RuntimeInfo
-	if len(loaded) > 0 {
-		selID := st.selectedID
-		if selID == "" {
-			selID = loaded[0].Id
-			st.selectedID = selID
-		}
-		for i := range loaded {
-			if loaded[i].Id == selID {
-				cp := loaded[i]
+		var toSync *protocol.RuntimeInfo
+		if len(loaded) > 0 {
+			selID := st.selectedID
+			if selID == "" {
+				selID = loaded[0].Id
+				st.selectedID = selID
+			}
+			for i := range loaded {
+				if loaded[i].Id == selID {
+					cp := loaded[i]
+					toSync = &cp
+					break
+				}
+			}
+			if toSync == nil {
+				cp := loaded[0]
 				toSync = &cp
-				break
+				st.selectedID = cp.Id
 			}
 		}
-		if toSync == nil {
-			cp := loaded[0]
-			toSync = &cp
-			st.selectedID = cp.Id
+		if toSync != nil && st.syncedSelectedID != toSync.Id {
+			syncRuntimeEditorSignals(st, *toSync)
+		}
+		if s != nil && s.IsAppRunning() && s.HasLiveWindow() {
+			s.Bump()
 		}
 	}
-	st.mu.Unlock()
 
-	if toSync != nil {
-		rt := *toSync
-		syncEditor := func() {
-			st.mu.Lock()
-			if st.syncedSelectedID != rt.Id {
-				syncRuntimeEditorSignalsLocked(st, rt)
-			}
-			st.mu.Unlock()
-		}
-		if s != nil {
-			s.UpdateOnMain(syncEditor)
-		} else {
-			syncEditor()
-		}
-	}
-}
-
-func syncRuntimesFromCatalog(s *state.App, st *Page) {
-	if s == nil || s.Store == nil || s.Store.Catalog == nil {
+	if s == nil || s.Bridge == nil {
+		applyLoaded(nil)
 		return
 	}
-	var rev uint64
-	if r := s.Store.Catalog.RuntimesRev(); r != nil {
-		rev = r.Get()
-	}
-	if rev == 0 {
-		return
-	}
-	st.mu.Lock()
-	if st.lastCatalogRev == rev {
-		st.mu.Unlock()
-		return
-	}
-	st.lastCatalogRev = rev
-	st.mu.Unlock()
-
-	if cached, ok := s.Store.Catalog.Runtimes(); ok && len(cached) > 0 {
-		st.mu.Lock()
-		if len(st.runtimes) == 0 || len(cached) >= len(st.runtimes) {
-			st.runtimes = cached
-		} else {
-			for _, item := range cached {
-				replaced := false
-				for i := range st.runtimes {
-					if strings.EqualFold(st.runtimes[i].Id, item.Id) {
-						st.runtimes[i] = item
-						replaced = true
-						break
-					}
-				}
-				if !replaced {
-					st.runtimes = append(st.runtimes, item)
-				}
-			}
-		}
-		st.hasProbedModels = state.RuntimesHaveLiveModels(st.runtimes)
-		st.mu.Unlock()
-	}
+	st.callRPC(s, "runtimes-load", 30*time.Second, protocol.OpRuntimeList, protocol.NoInput{}, func(loaded []protocol.RuntimeInfo, _ error) {
+		applyLoaded(loaded)
+	})
 }
 
 func refreshSingleRuntime(s *state.App, st *Page, id string) {
@@ -399,19 +383,14 @@ func refreshSingleRuntime(s *state.App, st *Page, id string) {
 		ensureRuntimesLoaded(s, st, true)
 		return
 	}
-	s.RunAsync("runtime-refresh-"+rtID, func(parentCtx context.Context) {
-		ctx, cancel := context.WithTimeout(parentCtx, 35*time.Second)
-		defer cancel()
-
-		var updated protocol.RuntimeInfo
-		var err error
-		if s.Store != nil && s.Store.Catalog != nil {
-			updated, err = s.Store.Catalog.RefreshRuntime(ctx, rtID)
-		} else {
-			updated, err = state.CallRPC[protocol.RuntimeInfo](ctx, s, protocol.EndpointRuntimeRefresh, protocol.RuntimeRefreshInput{Id: rtID})
-		}
+	key := strings.ToLower(rtID)
+	if st.refreshingRuntimes[key] {
+		return
+	}
+	st.refreshingRuntimes[key] = true
+	st.callRPC(s, "runtime-refresh-"+rtID, 35*time.Second, protocol.OpRuntimeRefresh, protocol.RuntimeRefreshInput{Id: rtID}, func(updated protocol.RuntimeInfo, err error) {
+		delete(st.refreshingRuntimes, key)
 		if err == nil && updated.Id != "" {
-			st.mu.Lock()
 			replaced := false
 			for i := range st.runtimes {
 				if strings.EqualFold(st.runtimes[i].Id, updated.Id) {
@@ -423,10 +402,10 @@ func refreshSingleRuntime(s *state.App, st *Page, id string) {
 			if !replaced {
 				st.runtimes = append(st.runtimes, updated)
 			}
+			st.hasProbedModels = state.RuntimesHaveLiveModels(st.runtimes)
 			st.refreshCount++
 			delete(st.failedSettings, rtID)
-			st.mu.Unlock()
-			s.UpdateOnMain(func() { s.Bump() })
+			s.Bump()
 			return
 		}
 		ensureRuntimesLoaded(s, st, true)
@@ -437,20 +416,16 @@ func saveRuntimeSettings(s *state.App, st *Page, id string, next protocol.Runtim
 	if next.Env == nil {
 		next.Env = map[string]string{}
 	}
-	st.mu.Lock()
 	if st.pendingSettings[id] {
-		st.mu.Unlock()
 		return
 	}
 	if s == nil || s.Bridge == nil {
 		st.failedSettings[id] = next
-		st.mu.Unlock()
 		return
 	}
 	st.pendingSettings[id] = true
 	delete(st.failedSettings, id)
-	st.mu.Unlock()
-	state.CallRPCAsync(s, "save-runtime-"+id, 10*time.Second, protocol.EndpointRuntimeSettingUpdate, protocol.RuntimeSettingUpdateInput{
+	st.callRPC(s, "save-runtime-"+id, 10*time.Second, protocol.OpRuntimeSettingUpdate, protocol.RuntimeSettingUpdateInput{
 		Id:            id,
 		Enabled:       next.Enabled,
 		BinPath:       next.BinPath,
@@ -460,7 +435,6 @@ func saveRuntimeSettings(s *state.App, st *Page, id string, next protocol.Runtim
 		DailyBudget:   next.DailyBudget,
 		MaxWorking:    next.MaxWorking,
 	}, func(got protocol.RuntimeInfo, err error) {
-		st.mu.Lock()
 		delete(st.pendingSettings, id)
 		confirmed := err == nil && got.Id == id && got.Settings.Enabled == next.Enabled
 		if !confirmed {
@@ -472,10 +446,6 @@ func saveRuntimeSettings(s *state.App, st *Page, id string, next protocol.Runtim
 					break
 				}
 			}
-		}
-		st.mu.Unlock()
-		if confirmed && s.Store != nil && s.Store.Catalog != nil {
-			s.Store.Catalog.UpsertRuntime(got)
 		}
 		s.Bump()
 	})
@@ -535,7 +505,6 @@ func MaskEnvValue(val string) string {
 }
 
 func restoreRuntimeEnvVar(s *state.App, st *Page, runtimeID, key, val string) {
-	st.mu.Lock()
 	var current *protocol.RuntimeSettings
 	for i := range st.runtimes {
 		if st.runtimes[i].Id == runtimeID {
@@ -544,7 +513,6 @@ func restoreRuntimeEnvVar(s *state.App, st *Page, runtimeID, key, val string) {
 			break
 		}
 	}
-	st.mu.Unlock()
 	if current == nil {
 		return
 	}

@@ -206,7 +206,6 @@ func TestChannelInlinePermApprovalAndHeaderBotControls(t *testing.T) {
 
 	pg.SetSelectedChannel("general")
 	ex := pg.getExtra()
-	pg.extraMu.Lock()
 	ex.channelMessages["general"] = []protocol.ChatMessage{{
 		Id:      "msg-perm-1",
 		Number:  2,
@@ -220,7 +219,6 @@ func TestChannelInlinePermApprovalAndHeaderBotControls(t *testing.T) {
 	}}
 	ex.channelMessagesFetched["general"] = true
 	ex.timelineCacheValid = false
-	pg.extraMu.Unlock()
 	sh.Navigate(string(state.RouteChannels))
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()

@@ -26,8 +26,9 @@ type runtimeOarInventory struct {
 }
 
 func oarTabSignalForRuntime(st *Page, rtID string) *myui.Signal[string] {
-	st.mu.Lock()
-	defer st.mu.Unlock()
+	if st.oarTabSigs == nil {
+		st.oarTabSigs = make(map[string]*myui.Signal[string])
+	}
 	if sig, ok := st.oarTabSigs[rtID]; ok && sig != nil {
 		return sig
 	}
@@ -37,10 +38,11 @@ func oarTabSignalForRuntime(st *Page, rtID string) *myui.Signal[string] {
 }
 
 func ensureOarInventoryLoaded(s *state.App, st *Page, rt protocol.RuntimeInfo, force bool) runtimeOarInventory {
-	st.mu.Lock()
+	if st.oarInventory == nil {
+		st.oarInventory = make(map[string]runtimeOarInventory)
+	}
 	cur, exists := st.oarInventory[rt.Id]
 	if (exists && (cur.loaded || cur.loading)) && !force {
-		st.mu.Unlock()
 		return cur
 	}
 	cur.loading = true
@@ -52,7 +54,6 @@ func ensureOarInventoryLoaded(s *state.App, st *Page, rt protocol.RuntimeInfo, f
 		cur.tools = loadingCat
 	}
 	st.oarInventory[rt.Id] = cur
-	st.mu.Unlock()
 
 	rtID := rt.Id
 	binPath := strings.TrimSpace(rt.Settings.BinPath)
@@ -60,7 +61,7 @@ func ensureOarInventoryLoaded(s *state.App, st *Page, rt protocol.RuntimeInfo, f
 		binPath = strings.TrimSpace(rt.Installation.Available.Command)
 	}
 
-	work := func(ctx context.Context) {
+	discover := func(ctx context.Context) runtimeOarInventory {
 		opts := oar.InventoryOptions{Binary: binPath, ProbeLive: false}
 		skRes := oar.DiscoverSkills(ctx, rtID, opts)
 		cmdRes := oar.DiscoverCommands(ctx, rtID, opts)
@@ -89,25 +90,23 @@ func ensureOarInventoryLoaded(s *state.App, st *Page, rt protocol.RuntimeInfo, f
 				Reason: "Click Refresh to probe live tool inventory when supported by this runtime.",
 			}
 		}
-
-		st.mu.Lock()
-		st.oarInventory[rtID] = next
-		st.mu.Unlock()
-
-		if s != nil {
-			s.UpdateOnMain(func() { s.Bump() })
-		}
+		return next
 	}
 
-	if s != nil {
-		s.RunAsync("runtimes-oar-inv-"+rtID, work)
-	} else {
-		work(context.Background())
-		st.mu.Lock()
-		cur = st.oarInventory[rtID]
-		st.mu.Unlock()
+	if s != nil && s.IsAppRunning() && s.HasLiveWindow() {
+		st.ensureTasks().Go("runtimes-oar-inv-"+rtID, func(ctx context.Context) {
+			next := discover(ctx)
+			s.UpdateOnMain(func() {
+				st.oarInventory[rtID] = next
+				s.Bump()
+			})
+		})
+		return cur
 	}
-	return cur
+
+	next := discover(context.Background())
+	st.oarInventory[rtID] = next
+	return next
 }
 
 func convertSkillInventory(res oar.InventoryResult[oar.SkillEntry]) chat.RuntimeInventoryCatalog {

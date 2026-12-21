@@ -1,4 +1,5 @@
 // Package agents implements the desktop AI Teammates & Templates management page.
+// All UI state lives on the MyGo main thread with zero mutexes.
 package agents
 
 import (
@@ -6,7 +7,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	myui "github.com/egoist/mygo/ui"
@@ -15,21 +15,20 @@ import (
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
+	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
 
-// Page owns UI state, editors, and template adoption state for `/agents`.
+// Page owns UI state, editors, and template adoption state for `/agents` on the main UI thread.
 type Page struct {
-	mu                   sync.Mutex
 	OnOpenChat           func(s *state.App, agentID string)
 	OnSelectIssue        func(issueID protocol.IssueId)
 	loadStatus           state.AsyncStatus
 	hasProbedModels      bool
 	lastSessionsSeq      int64
-	lastCatalogAgentsRev uint64
-	lastCatalogRtRev     uint64
 	agents               []protocol.Agent
 	templates            []protocol.AgentTemplate
 	runtimes             []protocol.RuntimeInfo
+	refreshingRuntimes   map[string]bool
 	roleFilter           string // "all" | "orchestrator" | "worker"
 	Search               *myui.Signal[string]
 	showUnavailable      bool
@@ -63,6 +62,7 @@ type Page struct {
 	installingTemplates  map[string]bool
 	highlightedAgentID   string
 	memory               *agentMemoryState
+	tasks                *kitcore.TaskGroup
 }
 
 // New constructs an Agents page with initialized filter and editor signals.
@@ -71,6 +71,7 @@ func New() *Page {
 		roleFilter:           "all",
 		Search:               myui.NewSignal(""),
 		templateCategory:     "all",
+		refreshingRuntimes:   make(map[string]bool),
 		editName:             myui.NewSignal(""),
 		editCode:             myui.NewSignal(""),
 		editDuty:             myui.NewSignal(""),
@@ -87,60 +88,120 @@ func New() *Page {
 		installingAgentIDs:   make(map[string]bool),
 		installingTemplates:  make(map[string]bool),
 		memory:               newAgentMemoryState(),
+		tasks:                kitcore.NewTaskGroup(context.Background()),
 	}
 }
 
+// Close shuts down background RPC tasks owned by the Agents page.
+func (st *Page) Close() {
+	if st == nil || st.tasks == nil {
+		return
+	}
+	_ = st.tasks.Shutdown(time.Second)
+}
+
+func (st *Page) ensureTasks() *kitcore.TaskGroup {
+	if st.tasks == nil {
+		st.tasks = kitcore.NewTaskGroup(context.Background())
+	}
+	return st.tasks
+}
+
+// callRPC executes a compile-time typed protocol.Descriptor[Req, Resp] over s.Bridge.
+// In live desktop mode it runs off-thread on st.tasks and delivers onDone on the MyGo
+// main thread via s.UpdateOnMain. In headless tests it runs synchronously.
+func (st *Page) callRPC[Req, Resp any](
+	s *state.App,
+	name string,
+	timeout time.Duration,
+	op protocol.Descriptor[Req, Resp],
+	req Req,
+	onDone func(Resp, error),
+) {
+	if s == nil || s.Bridge == nil {
+		return
+	}
+	if timeout <= 0 {
+		timeout = 10 * time.Second
+	}
+	if !s.IsAppRunning() || !s.HasLiveWindow() {
+		ctx, cancel := context.WithTimeout(context.Background(), timeout)
+		resp, err := s.Bridge.Call(ctx, op, req) //ward:allow sync-ui-rpc headless test mode only; live app dispatches off-thread below
+		cancel()
+		if onDone != nil {
+			onDone(resp, err)
+		}
+		return
+	}
+	st.ensureTasks().Go("agents-"+name, func(parentCtx context.Context) {
+		ctx, cancel := context.WithTimeout(parentCtx, timeout)
+		resp, err := s.Bridge.Call(ctx, op, req) //ward:allow sync-ui-rpc executed on background TaskGroup goroutine
+		cancel()
+		if onDone != nil {
+			s.UpdateOnMain(func() {
+				onDone(resp, err)
+			})
+		}
+	})
+}
+
+// callRPCVoid executes a compile-time typed void protocol.Descriptor[Req, protocol.NoOutput].
+func (st *Page) callRPCVoid[Req any](
+	s *state.App,
+	name string,
+	timeout time.Duration,
+	op protocol.Descriptor[Req, protocol.NoOutput],
+	req Req,
+	onDone func(error),
+) {
+	st.callRPC(s, name, timeout, op, req, func(_ protocol.NoOutput, err error) {
+		if onDone != nil {
+			onDone(err)
+		}
+	})
+}
+
+func (st *Page) isRuntimeRefreshing(id string) bool {
+	key := strings.ToLower(strings.TrimSpace(id))
+	if key == "" {
+		return false
+	}
+	return st.refreshingRuntimes[key]
+}
+
 func (st *Page) Agents() []protocol.Agent {
-	st.mu.Lock()
-	defer st.mu.Unlock()
 	return slices.Clone(st.agents)
 }
 
 func (st *Page) Templates() []protocol.AgentTemplate {
-	st.mu.Lock()
-	defer st.mu.Unlock()
 	return slices.Clone(st.templates)
 }
 
 func (st *Page) RoleFilter() string {
-	st.mu.Lock()
-	defer st.mu.Unlock()
 	return st.roleFilter
 }
 
 func (st *Page) TemplatesOpen() bool {
-	st.mu.Lock()
-	defer st.mu.Unlock()
 	return st.templatesOpen
 }
 
 func (st *Page) ShowUnavailable() bool {
-	st.mu.Lock()
-	defer st.mu.Unlock()
 	return st.showUnavailable
 }
 
 func (st *Page) SelectedAgentID() string {
-	st.mu.Lock()
-	defer st.mu.Unlock()
 	return st.selectedAgentID
 }
 
 func (st *Page) LastActionIsErr() bool {
-	st.mu.Lock()
-	defer st.mu.Unlock()
 	return st.lastActionIsErr
 }
 
 func (st *Page) ActiveSessionFor(agentID string) string {
-	st.mu.Lock()
-	defer st.mu.Unlock()
 	return st.activeSessionByAgent[agentID]
 }
 
 func (st *Page) HighlightedAgentID() string {
-	st.mu.Lock()
-	defer st.mu.Unlock()
 	return st.highlightedAgentID
 }
 
@@ -152,7 +213,7 @@ func (st *Page) DeleteByID(s *state.App, id string) {
 	deleteAgentByID(s, st, id)
 }
 
-func syncAgentEditorLocked(st *Page, ag protocol.Agent) {
+func syncAgentEditor(st *Page, ag protocol.Agent) {
 	st.editSyncedID = ag.Id
 	st.editName.Set(ag.Name)
 	st.editCode.Set(ag.Code)
@@ -184,14 +245,12 @@ func (st *Page) LocateAgent(s *state.App, agentID string) bool {
 	if target == "" {
 		return false
 	}
-	syncAgentsFromCatalog(s, st)
-	st.mu.Lock()
 	found := false
 	for _, ag := range st.agents {
 		if strings.EqualFold(ag.Id, target) || (ag.Code != "" && strings.EqualFold(ag.Code, target)) {
 			st.selectedAgentID = ag.Id
 			st.confirmDeleteAgentID = ""
-			syncAgentEditorLocked(st, ag)
+			syncAgentEditor(st, ag)
 			found = true
 			break
 		}
@@ -200,7 +259,6 @@ func (st *Page) LocateAgent(s *state.App, agentID string) bool {
 		st.selectedAgentID = target
 		st.editSyncedID = ""
 	}
-	st.mu.Unlock()
 	if s != nil {
 		s.Bump()
 	}
@@ -208,28 +266,24 @@ func (st *Page) LocateAgent(s *state.App, agentID string) bool {
 }
 
 func selectAgentItem(st *Page, ag protocol.Agent) {
-	st.mu.Lock()
 	if st.selectedAgentID != ag.Id {
 		st.confirmDeleteAgentID = ""
 	}
 	st.selectedAgentID = ag.Id
 	if st.editSyncedID != ag.Id {
-		syncAgentEditorLocked(st, ag)
+		syncAgentEditor(st, ag)
 	}
-	st.mu.Unlock()
 }
 
 func toggleSelectAgent(st *Page, ag protocol.Agent) {
-	st.mu.Lock()
 	if st.selectedAgentID == ag.Id {
 		st.selectedAgentID = ""
 	} else {
 		st.selectedAgentID = ag.Id
 		if st.editSyncedID != ag.Id {
-			syncAgentEditorLocked(st, ag)
+			syncAgentEditor(st, ag)
 		}
 	}
-	st.mu.Unlock()
 }
 
 func ensureAgentsLoaded(s *state.App, st *Page, force bool) {
@@ -237,10 +291,8 @@ func ensureAgentsLoaded(s *state.App, st *Page, force bool) {
 	if s != nil && s.Bridge != nil {
 		sessSeq = s.Bridge.Sessions().Seq
 	}
-	st.mu.Lock()
 	shouldRefreshForProbe := platform.IsAppRunning() && st.loadStatus.Loaded && !st.hasProbedModels && sessSeq != st.lastSessionsSeq
 	if (st.loadStatus.Loaded && !force && !shouldRefreshForProbe) || !st.loadStatus.BeginLoad() {
-		st.mu.Unlock()
 		return
 	}
 	st.lastSessionsSeq = sessSeq
@@ -252,130 +304,51 @@ func ensureAgentsLoaded(s *state.App, st *Page, force bool) {
 			st.templates = loadEmbeddedAgentTemplates()
 		}
 	}
-	st.mu.Unlock()
 
-	work := func(ctx context.Context) {
-		fetchAgentsSync(ctx, s, st, force)
+	applyLoaded := func(loadedAgents []protocol.Agent, loadedRuntimes []protocol.RuntimeInfo, loadedTemplates []protocol.AgentTemplate) {
+		if len(loadedAgents) == 0 {
+			loadedAgents = defaultSeededAgents()
+		}
+		if len(loadedTemplates) == 0 {
+			loadedTemplates = loadEmbeddedAgentTemplates()
+		}
+		st.agents = loadedAgents
+		st.templates = loadedTemplates
+		st.runtimes = loadedRuntimes
+		st.loadStatus.Succeed("")
+		st.hasProbedModels = state.RuntimesHaveLiveModels(loadedRuntimes)
 	}
-	if s != nil {
-		s.RunAsync("agents-load", work)
-	} else {
-		work(context.Background())
-	}
-}
 
-func syncAgentsFromCatalog(s *state.App, st *Page) {
-	if s == nil || s.Store == nil || s.Store.Catalog == nil {
+	if s == nil || s.Bridge == nil {
+		applyLoaded(nil, nil, nil)
 		return
 	}
-	var agRev, rtRev uint64
-	if r := s.Store.Catalog.AgentsRev(); r != nil {
-		agRev = r.Get()
-	}
-	if r := s.Store.Catalog.RuntimesRev(); r != nil {
-		rtRev = r.Get()
+
+	loadAll := func(parentCtx context.Context) ([]protocol.Agent, []protocol.RuntimeInfo, []protocol.AgentTemplate) {
+		ctx, cancel := context.WithTimeout(parentCtx, 30*time.Second)
+		defer cancel()
+		loadedAgents, _ := s.Bridge.Call(ctx, protocol.OpAgentList, protocol.NoInput{})            //ward:allow sync-ui-rpc executed on background TaskGroup goroutine in live mode
+		loadedRuntimes, _ := s.Bridge.Call(ctx, protocol.OpRuntimeList, protocol.NoInput{})        //ward:allow sync-ui-rpc executed on background TaskGroup goroutine in live mode
+		loadedTemplates, _ := s.Bridge.Call(ctx, protocol.OpAgentTemplateList, protocol.NoInput{}) //ward:allow sync-ui-rpc executed on background TaskGroup goroutine in live mode
+		return loadedAgents, loadedRuntimes, loadedTemplates
 	}
 
-	st.mu.Lock()
-	syncAg := agRev > 0 && st.lastCatalogAgentsRev != agRev
-	syncRt := rtRev > 0 && st.lastCatalogRtRev != rtRev
-	if syncAg {
-		st.lastCatalogAgentsRev = agRev
-	}
-	if syncRt {
-		st.lastCatalogRtRev = rtRev
-	}
-	st.mu.Unlock()
-
-	if syncAg {
-		if cachedAgents, hasAgents := s.Store.Catalog.Agents(); hasAgents && len(cachedAgents) > 0 {
-			st.mu.Lock()
-			if len(st.installingAgentIDs) == 0 {
-				if len(st.agents) == 0 || len(cachedAgents) >= len(st.agents) {
-					st.agents = cachedAgents
-				} else {
-					for _, ag := range cachedAgents {
-						replaced := false
-						for i := range st.agents {
-							if st.agents[i].Id == ag.Id {
-								st.agents[i] = ag
-								replaced = true
-								break
-							}
-						}
-						if !replaced {
-							st.agents = append(st.agents, ag)
-						}
-					}
-				}
-			}
-			st.mu.Unlock()
-		}
-	}
-	if syncRt {
-		if cachedRuntimes, hasRuntimes := s.Store.Catalog.Runtimes(); hasRuntimes && len(cachedRuntimes) > 0 {
-			st.mu.Lock()
-			if len(st.runtimes) == 0 || len(cachedRuntimes) >= len(st.runtimes) {
-				st.runtimes = cachedRuntimes
-			} else {
-				for _, rt := range cachedRuntimes {
-					replaced := false
-					for i := range st.runtimes {
-						if strings.EqualFold(st.runtimes[i].Id, rt.Id) {
-							st.runtimes[i] = rt
-							replaced = true
-							break
-						}
-					}
-					if !replaced {
-						st.runtimes = append(st.runtimes, rt)
-					}
-				}
-			}
-			st.hasProbedModels = state.RuntimesHaveLiveModels(st.runtimes)
-			st.mu.Unlock()
-		}
-	}
-}
-
-func fetchAgentsSync(parentCtx context.Context, s *state.App, st *Page, force bool) {
-	ctx, cancel := context.WithTimeout(parentCtx, 30*time.Second)
-	defer cancel()
-
-	var loadedAgents []protocol.Agent
-	var loadedRuntimes []protocol.RuntimeInfo
-	if s != nil && s.Store != nil && s.Store.Catalog != nil {
-		if force {
-			loadedAgents, _ = s.Store.Catalog.RefreshAgents(ctx)
-			loadedRuntimes, _ = s.Store.Catalog.RefreshRuntimes(ctx)
-		} else {
-			loadedAgents, _ = s.Store.Catalog.LoadAgents(ctx)
-			loadedRuntimes, _ = s.Store.Catalog.LoadRuntimes(ctx)
-		}
-	} else {
-		loadedAgents, _ = state.CallRPC[[]protocol.Agent](ctx, s, protocol.EndpointAgentList, nil)
-		loadedRuntimes, _ = state.CallRPC[[]protocol.RuntimeInfo](ctx, s, protocol.EndpointRuntimeList, nil)
-	}
-	loadedTemplates, _ := state.CallRPC[[]protocol.AgentTemplate](ctx, s, protocol.EndpointAgentTemplateList, nil)
-
-	if len(loadedAgents) == 0 {
-		loadedAgents = defaultSeededAgents()
-	}
-	if len(loadedTemplates) == 0 {
-		loadedTemplates = loadEmbeddedAgentTemplates()
+	if s.IsAppRunning() && s.HasLiveWindow() {
+		st.ensureTasks().Go("agents-load", func(ctx context.Context) {
+			ag, rt, tpl := loadAll(ctx)
+			s.UpdateOnMain(func() {
+				applyLoaded(ag, rt, tpl)
+				s.Bump()
+			})
+		})
+		return
 	}
 
-	st.mu.Lock()
-	st.agents = loadedAgents
-	st.templates = loadedTemplates
-	st.runtimes = loadedRuntimes
-	st.loadStatus.Succeed("")
-	st.hasProbedModels = state.RuntimesHaveLiveModels(loadedRuntimes)
-	st.mu.Unlock()
+	ag, rt, tpl := loadAll(context.Background())
+	applyLoaded(ag, rt, tpl)
 }
 
 func toggleAgentEnabled(s *state.App, st *Page, id string) {
-	st.mu.Lock()
 	idx := -1
 	for i := range st.agents {
 		if st.agents[i].Id == id {
@@ -384,31 +357,24 @@ func toggleAgentEnabled(s *state.App, st *Page, id string) {
 		}
 	}
 	if idx < 0 {
-		st.mu.Unlock()
 		return
 	}
 	updated := st.agents[idx]
 	updated.Enabled = !updated.Enabled
 	st.agents[idx] = updated
-	st.mu.Unlock()
 
 	if s == nil || s.Bridge == nil {
 		return
 	}
-	state.CallRPCAsync(s, "agent-toggle-"+id, 10*time.Second, protocol.EndpointAgentUpdate, updated, func(got protocol.Agent, err error) {
+	st.callRPC(s, "agent-toggle-"+id, 10*time.Second, protocol.OpAgentUpdate, updated, func(got protocol.Agent, err error) {
 		if err != nil || got.Id == "" {
 			return
 		}
-		st.mu.Lock()
 		for i := range st.agents {
 			if st.agents[i].Id == got.Id {
 				st.agents[i] = got
 				break
 			}
-		}
-		st.mu.Unlock()
-		if s.Store != nil && s.Store.Catalog != nil {
-			s.Store.Catalog.UpsertAgent(got)
 		}
 		s.Bump()
 	})
@@ -421,9 +387,7 @@ func createNewAgent(s *state.App, st *Page, roleStr, name, duty, runtimeID strin
 		role = protocol.AgentRoleOrchestrator
 		codePrefix = "O"
 	}
-	st.mu.Lock()
 	nextNum := len(st.agents) + 1
-	st.mu.Unlock()
 
 	draft := protocol.Agent{
 		Code:        fmt.Sprintf("%s-%02d", codePrefix, nextNum),
@@ -440,19 +404,14 @@ func createNewAgent(s *state.App, st *Page, roleStr, name, duty, runtimeID strin
 	if s == nil || s.Bridge == nil {
 		return
 	}
-	state.CallRPCAsync(s, "agent-create-"+name, 10*time.Second, protocol.EndpointAgentCreate, draft, func(got protocol.Agent, err error) {
+	st.callRPC(s, "agent-create-"+name, 10*time.Second, protocol.OpAgentCreate, draft, func(got protocol.Agent, err error) {
 		if err != nil || got.Id == "" {
 			s.NotifyError(locales.AgentsCreateFailed(), err)
 			return
 		}
-		st.mu.Lock()
 		st.agents = append(st.agents, got)
 		st.highlightedAgentID = got.Id
 		st.createRole = ""
-		st.mu.Unlock()
-		if s.Store != nil && s.Store.Catalog != nil {
-			s.Store.Catalog.UpsertAgent(got)
-		}
 		st.createName.Set("")
 		st.createDuty.Set("")
 		s.Bump()

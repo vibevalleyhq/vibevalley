@@ -18,7 +18,6 @@ func renderAgentMemoryPanel(s *state.App, p design.Palette, st *Page, ag protoco
 
 	zh := s != nil && s.LocaleCode() == "zh"
 	m := st.memState()
-	m.mu.Lock()
 	memories := slices.Clone(m.memories)
 	sources := slices.Clone(m.sources)
 	listErr := m.listErr
@@ -39,7 +38,6 @@ func renderAgentMemoryPanel(s *state.App, p design.Palette, st *Page, ag protoco
 	confirmDelID := m.confirmDeleteID
 	confirmPreview := m.confirmDeletePreview
 	deleteErr := m.deleteErr
-	m.mu.Unlock()
 
 	sourceMap := make(map[string]protocol.MemorySourceInfo, len(sources))
 	for _, src := range sources {
@@ -148,9 +146,7 @@ func renderMemoryScopePills(s *state.App, p design.Palette, m *agentMemoryState,
 				style.Cursor(style.CursorPointer),
 			).
 			OnClick(func() {
-				m.mu.Lock()
 				m.scopeFilter = value
-				m.mu.Unlock()
 				s.Bump()
 			}).
 			Children(func() {
@@ -190,17 +186,13 @@ func renderMemoryQueryBar(
 			design.ActionButton(design.PickLocale(zh, "关键词检索", "Search"), searchTone, p).
 				Label("memory-mode-search").
 				OnClick(func() {
-					m.mu.Lock()
 					m.queryMode = "search"
-					m.mu.Unlock()
 					s.Bump()
 				})
 			design.ActionButton(design.PickLocale(zh, "语义召回", "Recall"), recallTone, p).
 				Label("memory-mode-recall").
 				OnClick(func() {
-					m.mu.Lock()
 					m.queryMode = "recall"
-					m.mu.Unlock()
 					s.Bump()
 				})
 			ph := design.PickLocale(zh, "检索记忆内容…", "Search memories...")
@@ -222,11 +214,9 @@ func renderMemoryQueryBar(
 				design.ActionButton(design.PickLocale(zh, "清除", "Clear"), design.ButtonGhost, p).
 					Label("memory-query-clear").
 					OnClick(func() {
-						m.mu.Lock()
 						m.searchResult = nil
 						m.recallResult = nil
 						m.queryErr = ""
-						m.mu.Unlock()
 						s.Bump()
 					})
 			}
@@ -292,9 +282,7 @@ func renderMemoryComposer(s *state.App, p design.Palette, st *Page, m *agentMemo
 					design.ActionButton(string(kind), variant, p).
 						Label("memory-kind-" + string(kind)).
 						OnClick(func() {
-							m.mu.Lock()
 							m.noteKind = kind
-							m.mu.Unlock()
 							s.Bump()
 						})
 				}
@@ -381,11 +369,9 @@ func renderMemoryCard(
 								Label("memory-delete-cancel-" + mem.Id).
 								OnClick(func() {
 									m := st.memState()
-									m.mu.Lock()
 									m.confirmDeleteID = ""
 									m.confirmDeletePreview = nil
 									m.deleteErr = ""
-									m.mu.Unlock()
 									s.Bump()
 								})
 						})
