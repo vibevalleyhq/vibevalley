@@ -291,7 +291,7 @@ SELECT id, controller, role, name, profile, runtime, brief, cwd,
        policy, bindings, hired_at, runs, last_run, spent,
        tool_connections, machine, phase, departed,
        title, model, effort, agent_session, run,
-       mode, owner_type, owner_id, user_questions, permission_mode, crew_state
+       mode, owner_type, owner_id, user_questions, permission_mode, crew_state, archived_at
 FROM session
 WHERE departed = ? AND id = ?
 LIMIT 1
@@ -335,6 +335,7 @@ func (q *Queries) SessionGetByDeparted(ctx context.Context, arg SessionGetByDepa
 		&i.UserQuestions,
 		&i.PermissionMode,
 		&i.CrewState,
+		&i.ArchivedAt,
 	)
 	return i, err
 }
@@ -437,7 +438,7 @@ SELECT id, controller, role, name, profile, runtime, brief, cwd,
        policy, bindings, hired_at, runs, last_run, spent,
        tool_connections, machine, phase, departed,
        title, model, effort, agent_session, run,
-       mode, owner_type, owner_id, user_questions, permission_mode, crew_state
+       mode, owner_type, owner_id, user_questions, permission_mode, crew_state, archived_at
 FROM session
 WHERE departed = ?1
   AND id IN (/*SLICE:ids*/?)
@@ -498,6 +499,7 @@ func (q *Queries) SessionGetManyByDeparted(ctx context.Context, arg SessionGetMa
 			&i.UserQuestions,
 			&i.PermissionMode,
 			&i.CrewState,
+			&i.ArchivedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -792,7 +794,7 @@ SELECT id, controller, role, name, profile, runtime, brief, cwd,
        policy, bindings, hired_at, runs, last_run, spent,
        tool_connections, machine, phase, departed,
        title, model, effort, agent_session, run,
-       mode, owner_type, owner_id, user_questions, permission_mode, crew_state
+       mode, owner_type, owner_id, user_questions, permission_mode, crew_state, archived_at
 FROM session
 WHERE departed = FALSE
 ORDER BY hired_at ASC, id ASC
@@ -838,6 +840,7 @@ func (q *Queries) SessionListActive(ctx context.Context) ([]Session, error) {
 			&i.UserQuestions,
 			&i.PermissionMode,
 			&i.CrewState,
+			&i.ArchivedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -954,7 +957,7 @@ SELECT id, controller, role, name, profile, runtime, brief, cwd,
        policy, bindings, hired_at, runs, last_run, spent,
        tool_connections, machine, phase, departed,
        title, model, effort, agent_session, run,
-       mode, owner_type, owner_id, user_questions, permission_mode, crew_state
+       mode, owner_type, owner_id, user_questions, permission_mode, crew_state, archived_at
 FROM session
 WHERE owner_type = ? AND owner_id = ? AND departed = FALSE
 ORDER BY hired_at DESC
@@ -1004,6 +1007,7 @@ func (q *Queries) SessionListByOwner(ctx context.Context, arg SessionListByOwner
 			&i.UserQuestions,
 			&i.PermissionMode,
 			&i.CrewState,
+			&i.ArchivedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -2064,6 +2068,22 @@ func (q *Queries) SessionRequeueClaimedMailboxes(ctx context.Context, arg Sessio
 	return err
 }
 
+const sessionSetArchived = `-- name: SessionSetArchived :exec
+UPDATE session
+SET archived_at = ?
+WHERE id = ?
+`
+
+type SessionSetArchivedParams struct {
+	ArchivedAt sql.NullInt64
+	ID         string
+}
+
+func (q *Queries) SessionSetArchived(ctx context.Context, arg SessionSetArchivedParams) error {
+	_, err := q.db.ExecContext(ctx, sessionSetArchived, arg.ArchivedAt, arg.ID)
+	return err
+}
+
 const sessionSetOwner = `-- name: SessionSetOwner :exec
 UPDATE session
 SET owner_type = ?, owner_id = ?
@@ -2125,12 +2145,12 @@ INSERT INTO session (
     id, controller, role, name, profile, runtime, brief, cwd,
     policy, bindings, hired_at, runs, last_run, spent,
     tool_connections, machine, phase, departed,
-    mode, owner_type, owner_id
+    mode, owner_type, owner_id, archived_at
 ) VALUES (
     ?, ?, ?, ?, ?, ?, ?, ?,
     ?, ?, ?, ?, ?, ?,
     ?, ?, ?, ?,
-    ?, ?, ?
+    ?, ?, ?, ?
 )
 ON CONFLICT (id) DO UPDATE
 SET controller = EXCLUDED.controller,
@@ -2150,7 +2170,8 @@ SET controller = EXCLUDED.controller,
     machine = EXCLUDED.machine,
     phase = EXCLUDED.phase,
     departed = EXCLUDED.departed,
-    mode = COALESCE(EXCLUDED.mode, session.mode)
+    mode = COALESCE(EXCLUDED.mode, session.mode),
+    archived_at = EXCLUDED.archived_at
 `
 
 type SessionUpsertParams struct {
@@ -2175,6 +2196,7 @@ type SessionUpsertParams struct {
 	Mode            sql.NullString
 	OwnerType       sql.NullString
 	OwnerID         sql.NullString
+	ArchivedAt      sql.NullInt64
 }
 
 func (q *Queries) SessionUpsert(ctx context.Context, arg SessionUpsertParams) error {
@@ -2200,6 +2222,7 @@ func (q *Queries) SessionUpsert(ctx context.Context, arg SessionUpsertParams) er
 		arg.Mode,
 		arg.OwnerType,
 		arg.OwnerID,
+		arg.ArchivedAt,
 	)
 	return err
 }
@@ -2287,12 +2310,12 @@ INSERT INTO session (
     id, controller, role, name, profile, runtime, brief, cwd,
     policy, bindings, hired_at, runs, last_run, spent,
     tool_connections, machine, phase, departed,
-    mode, owner_type, owner_id
+    mode, owner_type, owner_id, archived_at
 ) VALUES (
     ?, ?, ?, ?, ?, ?, ?, ?,
     ?, ?, ?, ?, ?, ?,
     ?, ?, ?, ?,
-    ?, ?, ?
+    ?, ?, ?, ?
 )
 ON CONFLICT (id) DO UPDATE
 SET controller = EXCLUDED.controller,
@@ -2314,7 +2337,8 @@ SET controller = EXCLUDED.controller,
     departed = EXCLUDED.departed,
     mode = COALESCE(EXCLUDED.mode, session.mode),
     owner_type = EXCLUDED.owner_type,
-    owner_id = EXCLUDED.owner_id
+    owner_id = EXCLUDED.owner_id,
+    archived_at = EXCLUDED.archived_at
 `
 
 type SessionUpsertWithOwnerParams struct {
@@ -2339,6 +2363,7 @@ type SessionUpsertWithOwnerParams struct {
 	Mode            sql.NullString
 	OwnerType       sql.NullString
 	OwnerID         sql.NullString
+	ArchivedAt      sql.NullInt64
 }
 
 func (q *Queries) SessionUpsertWithOwner(ctx context.Context, arg SessionUpsertWithOwnerParams) error {
@@ -2364,6 +2389,7 @@ func (q *Queries) SessionUpsertWithOwner(ctx context.Context, arg SessionUpsertW
 		arg.Mode,
 		arg.OwnerType,
 		arg.OwnerID,
+		arg.ArchivedAt,
 	)
 	return err
 }

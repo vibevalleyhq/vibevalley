@@ -167,6 +167,7 @@ func sessionRowToProtocol(r sqlitegen.Session, subagents *protocol.SessionSubage
 		Cwd: optStringPtr(r.Cwd), Policy: policy, Bindings: bindings, HiredAt: r.HiredAt,
 		Runs: r.Runs, LastRun: lastRun, Spent: spent, Subagents: subagents,
 		ToolConnections: toolConns, Machine: optStringPtr(r.Machine), Phase: phase,
+		Archived: optInt64Ptr(r.ArchivedAt),
 	}, nil
 }
 
@@ -277,6 +278,7 @@ func putSessionOn(ctx context.Context, exec db.Executor, s *protocol.Session, de
 		LastRun: lastRunJSON, Spent: spentJSON, ToolConnections: toolConnsJSON,
 		Machine: nullString(s.Machine), Phase: phaseJSON, Departed: departed,
 		Mode: nullString(modeStr), OwnerType: nullString(ownerType), OwnerID: nullString(ownerID),
+		ArchivedAt: nullInt64(s.Archived),
 	}
 	if s.Subject != nil {
 		err = sqliteQ(exec).SessionUpsertWithOwner(ctx, sqlitegen.SessionUpsertWithOwnerParams(p))
@@ -361,6 +363,18 @@ func (s *SessionService) PutInTx(ctx context.Context, tx *db.Tx, sess *protocol.
 
 func (s *SessionService) SetOwner(ctx context.Context, sessionID, ownerType, ownerID string) error {
 	return setSessionOwnerOn(ctx, s.db.writer(), sessionID, ownerType, ownerID)
+}
+
+// SetArchived marks or clears the archived_at timestamp on a session and dirties SessionsSlice.
+func (s *SessionService) SetArchived(ctx context.Context, sessionID string, archivedAt *int64) error {
+	if err := sqliteQ(s.db.writer()).SessionSetArchived(ctx, sqlitegen.SessionSetArchivedParams{
+		ArchivedAt: nullInt64(archivedAt),
+		ID:         sessionID,
+	}); err != nil {
+		return wrapErr("session.set_archived", err)
+	}
+	s.db.notifyDirty(protocol.SliceMaskSessions)
+	return nil
 }
 
 func (s *SessionService) SetOwnerInTx(ctx context.Context, tx *db.Tx, sessionID, ownerType, ownerID string) error {

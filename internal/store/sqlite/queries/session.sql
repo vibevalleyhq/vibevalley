@@ -5,7 +5,7 @@ SELECT id, controller, role, name, profile, runtime, brief, cwd,
        policy, bindings, hired_at, runs, last_run, spent,
        tool_connections, machine, phase, departed,
        title, model, effort, agent_session, run,
-       mode, owner_type, owner_id, user_questions, permission_mode, crew_state
+       mode, owner_type, owner_id, user_questions, permission_mode, crew_state, archived_at
 FROM session
 WHERE departed = FALSE
 ORDER BY hired_at ASC, id ASC;
@@ -15,7 +15,7 @@ SELECT id, controller, role, name, profile, runtime, brief, cwd,
        policy, bindings, hired_at, runs, last_run, spent,
        tool_connections, machine, phase, departed,
        title, model, effort, agent_session, run,
-       mode, owner_type, owner_id, user_questions, permission_mode, crew_state
+       mode, owner_type, owner_id, user_questions, permission_mode, crew_state, archived_at
 FROM session
 WHERE departed = ? AND id = ?
 LIMIT 1;
@@ -25,7 +25,7 @@ SELECT id, controller, role, name, profile, runtime, brief, cwd,
        policy, bindings, hired_at, runs, last_run, spent,
        tool_connections, machine, phase, departed,
        title, model, effort, agent_session, run,
-       mode, owner_type, owner_id, user_questions, permission_mode, crew_state
+       mode, owner_type, owner_id, user_questions, permission_mode, crew_state, archived_at
 FROM session
 WHERE departed = sqlc.arg('departed')
   AND id IN (sqlc.slice('ids'));
@@ -41,12 +41,12 @@ INSERT INTO session (
     id, controller, role, name, profile, runtime, brief, cwd,
     policy, bindings, hired_at, runs, last_run, spent,
     tool_connections, machine, phase, departed,
-    mode, owner_type, owner_id
+    mode, owner_type, owner_id, archived_at
 ) VALUES (
     ?, ?, ?, ?, ?, ?, ?, ?,
     ?, ?, ?, ?, ?, ?,
     ?, ?, ?, ?,
-    ?, ?, ?
+    ?, ?, ?, ?
 )
 ON CONFLICT (id) DO UPDATE
 SET controller = EXCLUDED.controller,
@@ -66,19 +66,20 @@ SET controller = EXCLUDED.controller,
     machine = EXCLUDED.machine,
     phase = EXCLUDED.phase,
     departed = EXCLUDED.departed,
-    mode = COALESCE(EXCLUDED.mode, session.mode);
+    mode = COALESCE(EXCLUDED.mode, session.mode),
+    archived_at = EXCLUDED.archived_at;
 
 -- name: SessionUpsertWithOwner :exec
 INSERT INTO session (
     id, controller, role, name, profile, runtime, brief, cwd,
     policy, bindings, hired_at, runs, last_run, spent,
     tool_connections, machine, phase, departed,
-    mode, owner_type, owner_id
+    mode, owner_type, owner_id, archived_at
 ) VALUES (
     ?, ?, ?, ?, ?, ?, ?, ?,
     ?, ?, ?, ?, ?, ?,
     ?, ?, ?, ?,
-    ?, ?, ?
+    ?, ?, ?, ?
 )
 ON CONFLICT (id) DO UPDATE
 SET controller = EXCLUDED.controller,
@@ -100,7 +101,13 @@ SET controller = EXCLUDED.controller,
     departed = EXCLUDED.departed,
     mode = COALESCE(EXCLUDED.mode, session.mode),
     owner_type = EXCLUDED.owner_type,
-    owner_id = EXCLUDED.owner_id;
+    owner_id = EXCLUDED.owner_id,
+    archived_at = EXCLUDED.archived_at;
+
+-- name: SessionSetArchived :exec
+UPDATE session
+SET archived_at = ?
+WHERE id = ?;
 
 -- name: SessionSetOwner :exec
 UPDATE session
@@ -129,7 +136,7 @@ SELECT id, controller, role, name, profile, runtime, brief, cwd,
        policy, bindings, hired_at, runs, last_run, spent,
        tool_connections, machine, phase, departed,
        title, model, effort, agent_session, run,
-       mode, owner_type, owner_id, user_questions, permission_mode, crew_state
+       mode, owner_type, owner_id, user_questions, permission_mode, crew_state, archived_at
 FROM session
 WHERE owner_type = ? AND owner_id = ? AND departed = FALSE
 ORDER BY hired_at DESC;

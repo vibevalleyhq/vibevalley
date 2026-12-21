@@ -756,6 +756,7 @@ func (r *Router) registerEndpoints() {
 	bindInVoidErr(r, protocol.EndpointSessionCloseWorkspace, func(ctx context.Context, req protocol.SessionCloseWorkspaceInput) *protocol.ApiError {
 		return r.d.agent.SessionCloseWorkspace(ctx, req.Id)
 	})
+	bindInVoidErr(r, protocol.EndpointSessionArchiveSet, r.d.agent.SessionArchiveSet)
 	bindInOutErr(r, protocol.EndpointSessionSend, func(ctx context.Context, req protocol.SessionSendInput) (protocol.Session, *protocol.ApiError) {
 		if err := r.d.agent.SessionSend(ctx, req); err != nil {
 			return protocol.Session{}, err

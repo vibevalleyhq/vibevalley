@@ -251,6 +251,7 @@ const (
 	EndpointSessionCrewSend
 	EndpointSessionCrewStop
 	EndpointMachineExec
+	EndpointSessionArchiveSet
 )
 
 type endpointDef struct {
@@ -324,6 +325,7 @@ var endpointDefs = [...]endpointDef{
 	EndpointSessionEventList:            epOut[SessionEventPage](Endpoint{Op: "session.event.list", Doc: " Its log, oldest first. `run` narrows to one run; cursor fields page history.", Module: "session", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote}, Input: "SessionEventListInput", Result: "SessionEventPage"}),
 	EndpointSessionOpenWorkspace:        epOut[SessionWorkspace](Endpoint{Op: "session.openWorkspace", Module: "session", Can: []Caller{CallerUser, CallerRemote}, Input: "SessionOpenWorkspaceInput", Result: "SessionWorkspace"}),
 	EndpointSessionCloseWorkspace:       epVoid(Endpoint{Op: "session.closeWorkspace", Doc: " Closes a direct workspace chat session, aborting any running turn without touching the project directory.", Module: "session", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote}, Input: "SessionCloseWorkspaceInput"}),
+	EndpointSessionArchiveSet:           epVoid(Endpoint{Op: "session.archive.set", Doc: " Moves a conversation session to the archived list (on) or restores it (off) while preserving its history.", Module: "session", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote}, Input: "OnSet"}),
 	EndpointSessionSend:                 epOut[Session](Endpoint{Op: "session.send", Doc: " Starts a turn when idle; steers the current turn when working.", Module: "session", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote}, Input: "SessionSendInput", Result: "Session"}),
 	EndpointSessionRespondPermission:    epVoid(Endpoint{Op: "session.respondPermission", Module: "session", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote}, Input: "SessionRespondPermissionInput"}),
 	EndpointSessionRespondInteraction:   epVoid(Endpoint{Op: "session.respondInteraction", Module: "session", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote}, Input: "SessionRespondInteractionInput"}),

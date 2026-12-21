@@ -34,6 +34,18 @@ type Messages struct{ locale string }
 // source language.
 func In(locale string) Messages { return Messages{locale} }
 
+// AgentsAddedView says "Added · View"
+// in the language the app shows.
+func AgentsAddedView() string {
+	return i18n.Say(func(l string) string { return In(l).AgentsAddedView() })
+}
+
+// AgentsAddedView says "Added · View"
+// in the language of msgs.
+func (msgs Messages) AgentsAddedView() string {
+	return Catalog.Format(msgs.locale, "agentsAddedView", nil)
+}
+
 // AgentsAdopt says "Adopt"
 // in the language the app shows.
 func AgentsAdopt() string {
@@ -12634,6 +12646,30 @@ func (msgs Messages) ProjectsAbsolutePathToRepo() string {
 	return Catalog.Format(msgs.locale, "projectsAbsolutePathToRepo", nil)
 }
 
+// ProjectsArchiveSession says "Archive Conversation"
+// in the language the app shows.
+func ProjectsArchiveSession() string {
+	return i18n.Say(func(l string) string { return In(l).ProjectsArchiveSession() })
+}
+
+// ProjectsArchiveSession says "Archive Conversation"
+// in the language of msgs.
+func (msgs Messages) ProjectsArchiveSession() string {
+	return Catalog.Format(msgs.locale, "projectsArchiveSession", nil)
+}
+
+// ProjectsArchivedSessions says "Archived"
+// in the language the app shows.
+func ProjectsArchivedSessions() string {
+	return i18n.Say(func(l string) string { return In(l).ProjectsArchivedSessions() })
+}
+
+// ProjectsArchivedSessions says "Archived"
+// in the language of msgs.
+func (msgs Messages) ProjectsArchivedSessions() string {
+	return Catalog.Format(msgs.locale, "projectsArchivedSessions", nil)
+}
+
 // ProjectsAttachFiles says "Attach Files"
 // in the language the app shows.
 func ProjectsAttachFiles() string {
@@ -13810,6 +13846,18 @@ func (msgs Messages) ProjectsSessionActions() string {
 	return Catalog.Format(msgs.locale, "projectsSessionActions", nil)
 }
 
+// ProjectsSessionArchived says "Conversation archived"
+// in the language the app shows.
+func ProjectsSessionArchived() string {
+	return i18n.Say(func(l string) string { return In(l).ProjectsSessionArchived() })
+}
+
+// ProjectsSessionArchived says "Conversation archived"
+// in the language of msgs.
+func (msgs Messages) ProjectsSessionArchived() string {
+	return Catalog.Format(msgs.locale, "projectsSessionArchived", nil)
+}
+
 // ProjectsSessionContextCompacted says "Session context compacted"
 // in the language the app shows.
 func ProjectsSessionContextCompacted() string {
@@ -13820,6 +13868,18 @@ func ProjectsSessionContextCompacted() string {
 // in the language of msgs.
 func (msgs Messages) ProjectsSessionContextCompacted() string {
 	return Catalog.Format(msgs.locale, "projectsSessionContextCompacted", nil)
+}
+
+// ProjectsSessionUnarchived says "Conversation restored"
+// in the language the app shows.
+func ProjectsSessionUnarchived() string {
+	return i18n.Say(func(l string) string { return In(l).ProjectsSessionUnarchived() })
+}
+
+// ProjectsSessionUnarchived says "Conversation restored"
+// in the language of msgs.
+func (msgs Messages) ProjectsSessionUnarchived() string {
+	return Catalog.Format(msgs.locale, "projectsSessionUnarchived", nil)
 }
 
 // ProjectsShowSidebar says "Show Sidebar"
@@ -13964,6 +14024,18 @@ func ProjectsTree() string {
 // in the language of msgs.
 func (msgs Messages) ProjectsTree() string {
 	return Catalog.Format(msgs.locale, "projectsTree", nil)
+}
+
+// ProjectsUnarchiveSession says "Unarchive"
+// in the language the app shows.
+func ProjectsUnarchiveSession() string {
+	return i18n.Say(func(l string) string { return In(l).ProjectsUnarchiveSession() })
+}
+
+// ProjectsUnarchiveSession says "Unarchive"
+// in the language of msgs.
+func (msgs Messages) ProjectsUnarchiveSession() string {
+	return Catalog.Format(msgs.locale, "projectsUnarchiveSession", nil)
 }
 
 // ProjectsUnified says "Unified"

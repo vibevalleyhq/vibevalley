@@ -552,6 +552,7 @@ type Session struct {
 	UserQuestions   sql.NullBool
 	PermissionMode  sql.NullString
 	CrewState       sql.NullString
+	ArchivedAt      sql.NullInt64
 }
 
 type SessionEvent struct {

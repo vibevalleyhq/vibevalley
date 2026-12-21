@@ -1,9 +1,13 @@
 package projects
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"path/filepath"
+	"slices"
+	"strings"
+	"time"
 
 	bizworkspace "vibevalley.dev/vibevalley/gui/components/workspace"
 	"vibevalley.dev/vibevalley/gui/design"
@@ -81,12 +85,13 @@ func renderProjectsSidebar(
 	syncAndHydrate func() *RepoEntry,
 ) {
 	bizworkspace.Sidebar(p, bizworkspace.SidebarProps{
-		ScrollState:      s.ScrollState("projects:sidebar"),
-		ActiveSessionSig: pg.domains.ActiveSession,
-		MenuOpenSig:      pg.domains.SessionMenuOpen,
-		MountOpenSig:     pg.MountOpenSig,
-		MountPathSig:     pg.MountPathInput,
-		ProjectNameSig:   pg.NewProjectNameInput,
+		ScrollState:         s.ScrollState("projects:sidebar"),
+		ActiveSessionSig:    pg.domains.ActiveSession,
+		MenuOpenSig:         pg.domains.SessionMenuOpen,
+		MountOpenSig:        pg.MountOpenSig,
+		MountPathSig:        pg.MountPathInput,
+		ProjectNameSig:      pg.NewProjectNameInput,
+		ArchivedExpandedSig: pg.ArchivedExpandedSig,
 		FallbackActiveSession: func() string {
 			pg.mu.Lock()
 			defer pg.mu.Unlock()
@@ -100,6 +105,9 @@ func renderProjectsSidebar(
 		},
 		ReadSessions: func(repoID string) []bizworkspace.SessionItem {
 			return readProjectsSidebarSessions(s, pg, repoID, syncAndHydrate)
+		},
+		ReadArchivedSessions: func() []bizworkspace.SessionItem {
+			return readProjectsSidebarArchivedSessions(s, pg, syncAndHydrate)
 		},
 		OnToggleSidebar: func() {
 			pg.mu.Lock()
@@ -125,6 +133,10 @@ func renderProjectsSidebar(
 		OnClickRepo:       func(repoID string) { handleProjectsSidebarClickRepo(s, pg, repoID) },
 		OnNewSession:      func(repoID string) { handleProjectsSidebarNewSession(s, pg, repoID) },
 		OnSelectSession: func(item bizworkspace.SessionItem) {
+			if item.Archived {
+				pg.openArchivedSession(s, item)
+				return
+			}
 			if repo := pg.repoByID(item.RepoID); repo != nil {
 				pg.activateSession(s, repo, item.RowKey, item.SessionID, item.CWD, item.Runtime, false)
 			}
@@ -137,9 +149,11 @@ func renderProjectsSidebar(
 				pg.openNewRightTerminal(p, s, repo)
 			}
 		},
-		OnRevealInFinder: func(item bizworkspace.SessionItem) { handleProjectsSidebarRepoPathAction(s, pg, item, false) },
-		OnCopyPath:       func(item bizworkspace.SessionItem) { handleProjectsSidebarRepoPathAction(s, pg, item, true) },
-		OnCloseSession:   func(item bizworkspace.SessionItem) { handleProjectsSidebarCloseSession(s, pg, item) },
+		OnRevealInFinder:   func(item bizworkspace.SessionItem) { handleProjectsSidebarRepoPathAction(s, pg, item, false) },
+		OnCopyPath:         func(item bizworkspace.SessionItem) { handleProjectsSidebarRepoPathAction(s, pg, item, true) },
+		OnArchiveSession:   func(item bizworkspace.SessionItem) { pg.setSessionArchived(s, item, true) },
+		OnUnarchiveSession: func(item bizworkspace.SessionItem) { pg.setSessionArchived(s, item, false) },
+		OnCloseSession:     func(item bizworkspace.SessionItem) { handleProjectsSidebarCloseSession(s, pg, item) },
 	})
 }
 
@@ -221,11 +235,28 @@ func readProjectsSidebarSessions(s *shell.Shell, pg *Page, repoID string, syncAn
 	sessions := append([]workspace.SessionWorkspace(nil), repo.Layout.Sessions...)
 	worktrees := append([]WorktreeItem(nil), repo.Worktrees...)
 	workingMap := pg.busySessionMapLocked()
+	viewingArchived := pg.viewingArchivedSessionID
+	archivedSet := make(map[string]bool)
+	if s != nil && s.Bridge != nil {
+		for _, bs := range s.Bridge.Sessions().Sessions {
+			if bs.Phase.Tag != protocol.PhaseKindClosed && pg.isSessionArchivedLocked(bs) {
+				archivedSet[string(bs.Id)] = true
+			}
+		}
+	}
+	for sid, on := range pg.optimisticArchived {
+		if on {
+			archivedSet[sid] = true
+		}
+	}
 	pg.mu.Unlock()
 
 	out := make([]bizworkspace.SessionItem, 0, len(sessions))
 	for idx, sw := range sessions {
 		sid := sw.SessionID()
+		if sid != "" && (sid == viewingArchived || archivedSet[sid]) {
+			continue
+		}
 		rowKey := sw.Key()
 		if rowKey == "" {
 			rowKey = fmt.Sprintf("%s-%d", repo.ID, idx)
@@ -243,6 +274,91 @@ func readProjectsSidebarSessions(s *shell.Shell, pg *Page, repoID string, syncAn
 			DiffBranch: resolveSessionDiffBranch(sw.CWD(), repo.Branch, worktrees),
 			LocaleZh:   zh,
 		})
+	}
+	return out
+}
+
+func readProjectsSidebarArchivedSessions(s *shell.Shell, pg *Page, syncAndHydrate func() *RepoEntry) []bizworkspace.SessionItem {
+	_ = syncAndHydrate()
+	if pg.domains != nil && pg.domains.NavRev != nil {
+		_ = pg.domains.NavRev.Get()
+	}
+	if s != nil {
+		shell.TrackSeqSig(s.SessionsSeq)
+		s.TrackRev()
+	}
+	if s == nil || s.Bridge == nil {
+		return nil
+	}
+	zh := s.Locale == protocol.LocaleZh
+	bridgeSessions := s.Bridge.Sessions().Sessions
+
+	pg.mu.Lock()
+	idx := indexRepoEntries(pg.Repos)
+	type archivedRow struct {
+		archivedAt int64
+		item       bizworkspace.SessionItem
+	}
+	var rows []archivedRow
+	for _, sess := range bridgeSessions {
+		if sess.Phase.Tag == protocol.PhaseKindClosed || !pg.isSessionArchivedLocked(sess) {
+			continue
+		}
+		sid := string(sess.Id)
+		if sid == "" {
+			continue
+		}
+		var repo *RepoEntry
+		if sess.ProjectId != nil && *sess.ProjectId != "" {
+			repo = idx.byProjectID[*sess.ProjectId]
+		}
+		var cwd string
+		if sess.Cwd != nil && strings.TrimSpace(*sess.Cwd) != "" {
+			cwd = filepath.Clean(strings.TrimSpace(*sess.Cwd))
+			if repo == nil {
+				repo = idx.byPath[cwd]
+			}
+		}
+		repoID, repoName := "", ""
+		if repo != nil {
+			repoID, repoName = repo.ID, repo.Name
+			if cwd == "" {
+				cwd = repo.Path
+			}
+		} else if cwd != "" {
+			repoName = filepath.Base(cwd)
+		}
+		var ts int64
+		if sess.Archived != nil {
+			ts = *sess.Archived
+		}
+		rows = append(rows, archivedRow{
+			archivedAt: ts,
+			item: bizworkspace.SessionItem{
+				RowKey:    sid,
+				RepoID:    repoID,
+				RepoName:  repoName,
+				SessionID: sid,
+				CWD:       cwd,
+				Runtime:   sess.Runtime,
+				Title:     sessionDisplayTitle(sess),
+				Archived:  true,
+				LocaleZh:  zh,
+			},
+		})
+	}
+	pg.mu.Unlock()
+
+	slices.SortFunc(rows, func(a, b archivedRow) int {
+		if c := cmp.Compare(b.archivedAt, a.archivedAt); c != 0 {
+			return c
+		}
+		return cmp.Compare(b.item.SessionID, a.item.SessionID)
+	})
+	out := make([]bizworkspace.SessionItem, len(rows))
+	for i := range rows {
+		rows[i].item.SessionIdx = i
+		out[i] = rows[i].item
 	}
 	return out
 }
@@ -394,10 +510,196 @@ func handleProjectsSidebarRepoPathAction(s *shell.Shell, pg *Page, item bizworks
 func handleProjectsSidebarCloseSession(s *shell.Shell, pg *Page, item bizworkspace.SessionItem) {
 	pg.mu.Lock()
 	pg.SessionMenuOpenID = ""
+	if item.Archived && item.SessionID != "" {
+		if pg.viewingArchivedSessionID == item.SessionID {
+			pg.viewingArchivedSessionID = ""
+		}
+		delete(pg.optimisticArchived, item.SessionID)
+		for _, r := range pg.Repos {
+			r.Layout.CloseSession(item.SessionID)
+		}
+		tg := pg.ensureTasksLocked()
+		pg.mu.Unlock()
+		pg.bumpDomains(s, DomainAll)
+		if s != nil && s.Bridge != nil {
+			callClose := func() {
+				rpcCtx, cancel := serverCallTimeout()
+				defer cancel()
+				_, _ = s.Bridge.Call(rpcCtx, protocol.EndpointSessionCloseWorkspace.Op(), protocol.SessionCloseWorkspaceInput{Id: item.SessionID})
+			}
+			if platform.IsAppRunning() {
+				tg.Go("close-archived-session-"+item.SessionID, func(context.Context) {
+					callClose()
+					pg.wakeFromBackground(s)
+				})
+			} else {
+				callClose()
+			}
+		}
+		return
+	}
 	pg.mu.Unlock()
 	if repo := pg.repoByID(item.RepoID); repo != nil {
 		pg.archiveSessionWithUndo(s, repo, item.RowKey, item.SessionID)
 	}
+}
+
+func (pg *Page) resolveRepoForItemLocked(item bizworkspace.SessionItem) *RepoEntry {
+	if item.RepoID != "" {
+		for _, r := range pg.Repos {
+			if r.ID == item.RepoID {
+				return r
+			}
+		}
+	}
+	if clean := strings.TrimSpace(item.CWD); clean != "" {
+		clean = filepath.Clean(clean)
+		for _, r := range pg.Repos {
+			if r.Path != "" && filepath.Clean(r.Path) == clean {
+				return r
+			}
+		}
+	}
+	return pg.activeRepoLocked()
+}
+
+func (pg *Page) openArchivedSession(s *shell.Shell, item bizworkspace.SessionItem) {
+	if item.SessionID == "" {
+		return
+	}
+	pg.mu.Lock()
+	repo := pg.resolveRepoForItemLocked(item)
+	if repo == nil {
+		pg.mu.Unlock()
+		return
+	}
+	if prev := pg.viewingArchivedSessionID; prev != "" && prev != item.SessionID {
+		for _, r := range pg.Repos {
+			r.Layout.CloseSession(prev)
+		}
+	}
+	pg.viewingArchivedSessionID = item.SessionID
+	if repo.Layout.SessionPtr(item.SessionID) == nil {
+		cwd := item.CWD
+		if cwd == "" {
+			cwd = repo.Path
+		}
+		rt := item.Runtime
+		if rt == "" {
+			rt = "antigravity"
+		}
+		title := item.Title
+		repo.Layout.OpenChatSession(item.SessionID, rt, cwd, &title)
+	}
+	pg.mu.Unlock()
+	pg.activateSession(s, repo, item.SessionID, item.SessionID, item.CWD, item.Runtime, false)
+}
+
+func (pg *Page) setSessionArchived(s *shell.Shell, item bizworkspace.SessionItem, archived bool) {
+	if item.SessionID == "" {
+		if archived {
+			handleProjectsSidebarCloseSession(s, pg, item)
+		}
+		return
+	}
+	sid := item.SessionID
+	pg.mu.Lock()
+	pg.SessionMenuOpenID = ""
+	if pg.optimisticArchived == nil {
+		pg.optimisticArchived = make(map[string]bool)
+	}
+	pg.optimisticArchived[sid] = archived
+	repo := pg.resolveRepoForItemLocked(item)
+	var nextSID, nextRT, nextDraft, nextFile string
+	switchedAfterArchive := false
+	if archived {
+		if pg.viewingArchivedSessionID == sid {
+			pg.viewingArchivedSessionID = ""
+		}
+		if repo != nil {
+			wasActive := repo.Layout.ActiveSessionPtr() != nil && repo.Layout.ActiveSessionPtr().SessionID() == sid
+			repo.Layout.CloseSession(sid)
+			if len(repo.Layout.Sessions) == 0 {
+				repo.Layout.OpenChatSession("", pg.defaultSessionUILocked("").ActiveRuntime, repo.Path, new("Antigravity"))
+			}
+			if wasActive {
+				if sw := repo.Layout.ActiveSessionPtr(); sw != nil {
+					nextSID, nextRT = sw.SessionID(), sw.Runtime
+				}
+				nextDraft, nextFile = pg.restoreSessionUILocked(pg.sessionKeyForRepoSessionLocked(repo, nextSID), nextRT)
+				switchedAfterArchive = true
+			}
+		}
+	} else {
+		if pg.viewingArchivedSessionID == sid {
+			pg.viewingArchivedSessionID = ""
+		}
+		if repo != nil {
+			pg.ExpandedRepos[repo.ID] = true
+			if repo.Layout.SessionPtr(sid) == nil {
+				cwd := item.CWD
+				if cwd == "" {
+					cwd = repo.Path
+				}
+				rt := item.Runtime
+				if rt == "" {
+					rt = "antigravity"
+				}
+				title := item.Title
+				repo.Layout.OpenChatSession(sid, rt, cwd, &title)
+			}
+		}
+	}
+	tg := pg.ensureTasksLocked()
+	pg.mu.Unlock()
+
+	if archived {
+		if switchedAfterArchive {
+			pg.notifySelectSession(nextSID)
+			pg.applyRestoredSessionSignals(nextDraft, nextFile)
+			pg.hydrateRestoredSessionFilesAsync(s, repo)
+		}
+		pg.schedulePersistProjectsState(s)
+		pg.markViewDirty(s)
+		if s != nil {
+			captured := item
+			captured.Archived = true
+			s.NotifyUndo(locales.ProjectsSessionArchived(), captured.Title, "", 5*time.Second, func() {
+				pg.setSessionArchived(s, captured, false)
+			})
+		}
+	} else if repo != nil {
+		pg.activateSession(s, repo, sid, sid, item.CWD, item.Runtime, false)
+		pg.schedulePersistProjectsState(s)
+		pg.markViewDirty(s)
+	} else {
+		pg.markViewDirty(s)
+	}
+
+	if s == nil || s.Bridge == nil {
+		return
+	}
+	dispatch := func() {
+		rpcCtx, cancel := serverCallTimeout()
+		defer cancel()
+		_, err := s.Bridge.Call(rpcCtx, protocol.EndpointSessionArchiveSet.Op(), protocol.OnSet{Id: sid, On: archived})
+		if err != nil {
+			pg.mu.Lock()
+			delete(pg.optimisticArchived, sid)
+			pg.mu.Unlock()
+			if s != nil {
+				s.NotifyError(locales.ProjectsArchiveSession(), err)
+			}
+		}
+	}
+	if platform.IsAppRunning() {
+		tg.Go("session-archive-set-"+sid, func(context.Context) {
+			dispatch()
+			pg.wakeFromBackground(s)
+		})
+		return
+	}
+	dispatch()
 }
 
 func (pg *Page) refreshRepos(s *shell.Shell) {

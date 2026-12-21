@@ -472,3 +472,106 @@ func TestBlankProjectHintRemainsVisibleWhileNaming(t *testing.T) {
 		t.Fatalf("untracked=%v static=%v", tt.Untracked(), tt.StaticEffects())
 	}
 }
+
+func TestSidebarArchivedSectionAndArchiveUnarchiveMenu(t *testing.T) {
+	activeSig := myui.NewSignal("sess-1")
+	menuSig := myui.NewSignal("")
+	archivedExpanded := myui.NewSignal(false)
+
+	var archivedID, unarchivedID, selectedArchivedID string
+
+	tt := myui.NewTester(func() {
+		workspace.Sidebar(design.LightPalette, workspace.SidebarProps{
+			ActiveSessionSig:    activeSig,
+			MenuOpenSig:         menuSig,
+			ArchivedExpandedSig: archivedExpanded,
+			ReadHeader: func() workspace.SidebarHeaderState {
+				return workspace.SidebarHeaderState{RepoCount: 1, AnyExpanded: true}
+			},
+			ReadRepos: func() []workspace.RepoItem {
+				return []workspace.RepoItem{{
+					ID:           "repo-1",
+					Name:         "demo",
+					Path:         "/tmp/demo",
+					Expanded:     true,
+					IsActiveRepo: true,
+				}}
+			},
+			ReadSessions: func(repoID string) []workspace.SessionItem {
+				return []workspace.SessionItem{
+					{RowKey: "sess-1", RepoID: repoID, RepoName: "demo", SessionIdx: 0, SessionID: "sess-1", Title: "Active Chat"},
+				}
+			},
+			ReadArchivedSessions: func() []workspace.SessionItem {
+				return []workspace.SessionItem{
+					{RowKey: "sess-old", RepoID: "repo-1", RepoName: "demo", SessionIdx: 0, SessionID: "sess-old", Title: "Old Chat", Archived: true},
+				}
+			},
+			OnSelectSession: func(it workspace.SessionItem) {
+				if it.Archived {
+					selectedArchivedID = it.SessionID
+				}
+				activeSig.Set(it.RowKey)
+			},
+			OnArchiveSession: func(it workspace.SessionItem) {
+				archivedID = it.SessionID
+			},
+			OnUnarchiveSession: func(it workspace.SessionItem) {
+				unarchivedID = it.SessionID
+			},
+		})
+	}, 280, 640)
+	defer tt.Close()
+	tt.Frame()
+
+	// Active row menu has Archive Conversation.
+	if err := tt.Click("sidebar-session-more-sess-1"); err != nil {
+		t.Fatalf("click active more: %v", err)
+	}
+	tt.Frame()
+	if err := tt.Click("session-action-archive-sess-1"); err != nil {
+		t.Fatalf("click archive action: %v", err)
+	}
+	tt.Frame()
+	if archivedID != "sess-1" {
+		t.Fatalf("expected OnArchiveSession(sess-1), got %q", archivedID)
+	}
+
+	// Archived section starts collapsed.
+	if _, ok := tt.Find("archived-session-sess-old"); ok {
+		t.Fatalf("expected archived session hidden while collapsed")
+	}
+	if err := tt.Click("projects-archived-toggle"); err != nil {
+		t.Fatalf("click archived toggle: %v", err)
+	}
+	tt.Frame()
+
+	// Expanded archived row can be selected and unarchived.
+	if err := tt.Click("archived-session-sess-old"); err != nil {
+		t.Fatalf("click archived row: %v", err)
+	}
+	tt.Frame()
+	if selectedArchivedID != "sess-old" {
+		t.Fatalf("expected OnSelectSession for archived sess-old, got %q", selectedArchivedID)
+	}
+	if err := tt.Click("sidebar-session-more-sess-old"); err != nil {
+		t.Fatalf("click archived more: %v", err)
+	}
+	tt.Frame()
+	if _, ok := tt.Find("session-action-archive-sess-old"); ok {
+		t.Fatalf("archived row menu must not offer Archive Conversation")
+	}
+	if err := tt.Click("session-action-unarchive-sess-old"); err != nil {
+		t.Fatalf("click unarchive action: %v", err)
+	}
+	tt.Frame()
+	if unarchivedID != "sess-old" {
+		t.Fatalf("expected OnUnarchiveSession(sess-old), got %q", unarchivedID)
+	}
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Fatalf("unexpected untracked reads: %v", u)
+	}
+	if s := tt.StaticEffects(); len(s) > 0 {
+		t.Fatalf("unexpected static effects: %v", s)
+	}
+}

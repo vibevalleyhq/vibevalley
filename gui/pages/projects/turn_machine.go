@@ -807,8 +807,20 @@ func (pg *Page) execSendPrompt(
 	}
 
 	pg.mu.Lock()
+	unarchivedOnSend := false
+	if pg.viewingArchivedSessionID == sid {
+		pg.viewingArchivedSessionID = ""
+		unarchivedOnSend = true
+	}
+	if pg.optimisticArchived != nil && pg.optimisticArchived[sid] {
+		pg.optimisticArchived[sid] = false
+		unarchivedOnSend = true
+	}
 	okEffs := pg.stepTurnLocked(targetKey, TurnEvent{Kind: TurnEvSendSucceeded})
 	pg.mu.Unlock()
+	if unarchivedOnSend {
+		pg.bumpDomains(s, DomainNav)
+	}
 	pg.runTurnEffects(s, repo, sid, targetKey, okEffs, fromBackground)
 	wakeUI()
 }

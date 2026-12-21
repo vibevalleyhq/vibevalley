@@ -184,6 +184,7 @@ type Page struct {
 	domains               *DomainSignals
 	pickingFolder         bool
 	MountOpenSig          *myui.Signal[bool]
+	ArchivedExpandedSig   *myui.Signal[bool]
 	MountPathInput        *myui.Signal[string]
 	NewProjectNameInput   *myui.Signal[string]
 	CommitMsg             *myui.Signal[string]
@@ -248,6 +249,8 @@ type Page struct {
 	ActiveSessionUIKey                                                                          SessionUIKey
 	SessionUI                                                                                   map[SessionUIKey]*SessionUIState
 	knownBridgeSessions                                                                         map[string]bool
+	optimisticArchived                                                                          map[string]bool
+	viewingArchivedSessionID                                                                    string
 	cachedPaneHas                                                                               bool
 	cachedPaneFeedRev, cachedPaneComposerRev, cachedShellRev                                    uint64
 	cachedPaneKey                                                                               SessionUIKey
@@ -378,6 +381,7 @@ func New() *Page {
 		ActivePermissionMode:  defaultPermissionModeForRuntime("antigravity"),
 		SessionUI:             make(map[SessionUIKey]*SessionUIState),
 		knownBridgeSessions:   make(map[string]bool),
+		optimisticArchived:    make(map[string]bool),
 		StreamTasks:           kitcore.NewTaskGroup(context.Background()),
 		StreamPollInterval:    200 * time.Millisecond,
 		TurnFacts:             make(map[SessionUIKey]SessionTurnFacts),
@@ -624,6 +628,7 @@ func RenderLayout(p design.Palette, props LayoutProps) {
 func (pg *Page) initDomainSignals() {
 	pg.domains = NewDomainSignals(pg.SidebarVisible, pg.RightPaneOpen, string(pg.ActiveRightTab))
 	pg.MountOpenSig = myui.NewSignal(false)
+	pg.ArchivedExpandedSig = myui.NewSignal(false)
 }
 
 func (pg *Page) activeSelectionKeyLocked() string {

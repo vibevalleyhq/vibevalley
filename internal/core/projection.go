@@ -485,6 +485,7 @@ func SessionViewOf(h protocol.Session, issue *protocol.Issue) protocol.SessionVi
 		Repo:            repoName,
 		Orchestrator:    h.IsOrchestrator(),
 		FreeUser:        h.IsFreeUser(),
+		Archived:        clonePtr(h.Archived),
 	}
 }
 
@@ -738,6 +739,7 @@ func ProjectLiveSessionView(s protocol.Session) protocol.SessionView {
 		Phase:           pv,
 		PhaseText:       string(pv.Tag),
 		FreeUser:        s.Controller == protocol.SessionControllerUser,
+		Archived:        clonePtr(s.Archived),
 	}
 	if pid, ok := s.ProjectId(); ok {
 		v.ProjectId = &pid
