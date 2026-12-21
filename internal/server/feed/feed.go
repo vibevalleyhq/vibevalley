@@ -137,6 +137,22 @@ type RawSliceSnapshot struct {
 	JSON string
 }
 
+type domainStampCounters struct {
+	settings   atomic.Int64
+	providers  atomic.Int64
+	agents     atomic.Int64
+	runtimes   atomic.Int64
+	notes      atomic.Int64
+	projects   atomic.Int64
+	repos      atomic.Int64
+	skills     atomic.Int64
+	memory     atomic.Int64
+	connectors atomic.Int64
+	channels   atomic.Int64
+	issues     atomic.Int64
+	media      atomic.Int64
+}
+
 // StateFeed owns all 6 orthogonal VibeValley projection slices:
 // board, sessions, collab, inbox, ops, and farm.
 type StateFeed struct {
@@ -147,6 +163,7 @@ type StateFeed struct {
 	inbox         *WatchTopic[protocol.InboxSlice]
 	ops           *WatchTopic[protocol.OpsSlice]
 	farm          *WatchTopic[protocol.FarmSlice]
+	stamps        domainStampCounters
 	dirty         atomic.Uint32
 	dirtyCh       chan struct{}
 	flusher       atomic.Pointer[func(context.Context, protocol.SliceMask)]
@@ -191,6 +208,93 @@ type SyncFunc func(ctx context.Context, mask protocol.SliceMask)
 func (fn SyncFunc) Sync(ctx context.Context, mask protocol.SliceMask) {
 	if fn != nil && !mask.IsEmpty() {
 		fn(ctx, mask)
+	}
+}
+
+// BumpFunc is a nil-safe domain stamp invalidation callback passed to L3 services.
+type BumpFunc func(kinds ...protocol.DomainStampKind)
+
+// Bump invokes fn when non-nil and at least one kind is provided.
+func (fn BumpFunc) Bump(kinds ...protocol.DomainStampKind) {
+	if fn != nil && len(kinds) > 0 {
+		fn(kinds...)
+	}
+}
+
+// BumpDomain increments the atomic monotonic counter for each domain kind and
+// marks SliceMaskOps dirty so OpsSlice.Stamps propagates to all subscribers.
+func (f *StateFeed) BumpDomain(kinds ...protocol.DomainStampKind) {
+	if f == nil || len(kinds) == 0 {
+		return
+	}
+	bumped := false
+	for _, k := range kinds {
+		switch k {
+		case protocol.StampSettings:
+			f.stamps.settings.Add(1)
+			bumped = true
+		case protocol.StampProviders:
+			f.stamps.providers.Add(1)
+			bumped = true
+		case protocol.StampAgents:
+			f.stamps.agents.Add(1)
+			bumped = true
+		case protocol.StampRuntimes:
+			f.stamps.runtimes.Add(1)
+			bumped = true
+		case protocol.StampNotes:
+			f.stamps.notes.Add(1)
+			bumped = true
+		case protocol.StampProjects:
+			f.stamps.projects.Add(1)
+			bumped = true
+		case protocol.StampRepos:
+			f.stamps.repos.Add(1)
+			bumped = true
+		case protocol.StampSkills:
+			f.stamps.skills.Add(1)
+			bumped = true
+		case protocol.StampMemory:
+			f.stamps.memory.Add(1)
+			bumped = true
+		case protocol.StampConnectors:
+			f.stamps.connectors.Add(1)
+			bumped = true
+		case protocol.StampChannels:
+			f.stamps.channels.Add(1)
+			bumped = true
+		case protocol.StampIssues:
+			f.stamps.issues.Add(1)
+			bumped = true
+		case protocol.StampMedia:
+			f.stamps.media.Add(1)
+			bumped = true
+		}
+	}
+	if bumped {
+		f.MarkDirty(protocol.SliceMaskOps)
+	}
+}
+
+// Stamps returns an atomic snapshot of all monotonic per-domain mutation counters.
+func (f *StateFeed) Stamps() protocol.DomainStamps {
+	if f == nil {
+		return protocol.DomainStamps{}
+	}
+	return protocol.DomainStamps{
+		Settings:   f.stamps.settings.Load(),
+		Providers:  f.stamps.providers.Load(),
+		Agents:     f.stamps.agents.Load(),
+		Runtimes:   f.stamps.runtimes.Load(),
+		Notes:      f.stamps.notes.Load(),
+		Projects:   f.stamps.projects.Load(),
+		Repos:      f.stamps.repos.Load(),
+		Skills:     f.stamps.skills.Load(),
+		Memory:     f.stamps.memory.Load(),
+		Connectors: f.stamps.connectors.Load(),
+		Channels:   f.stamps.channels.Load(),
+		Issues:     f.stamps.issues.Load(),
+		Media:      f.stamps.media.Load(),
 	}
 }
 

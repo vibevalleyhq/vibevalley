@@ -257,7 +257,12 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 	}
 
 	stateFeed := feed.NewStateFeed()
-	sqlSvc.SetOnDirty(stateFeed.MarkDirty)
+	sqlSvc.SetOnDirty(func(mask protocol.SliceMask) {
+		stateFeed.MarkDirty(mask)
+		if mask&protocol.SliceMaskBoard != 0 {
+			stateFeed.BumpDomain(protocol.StampIssues)
+		}
+	})
 	tasks := core.NewTaskGroup(context.Background())
 	store := newServerEnv(sqlSvc, clock, cfg.Home, cfg.WorkRoot, cfg.Version, stateFeed, backend, tasks)
 
@@ -275,6 +280,7 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 		EnvMossKey:         cfg.MossAPIKey.Expose(),
 		EnvGitHubToken:     ghTok,
 		StorageBackendID:   string(backend.Kind()),
+		BumpDomain:         stateFeed.BumpDomain,
 	})
 	providerSvc := svcsetting.NewProvider(settingSvc)
 	if !cfg.FakeMode {
@@ -285,12 +291,14 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 		Clock:       clock,
 		WorkRoot:    cfg.WorkRoot,
 		GitHubToken: settingSvc.EffectiveGitHubToken,
+		BumpDomain:  stateFeed.BumpDomain,
 	})
 	projectSvc := svcproject.Open(ctx, svcproject.Deps{
 		KV:         sqlSvc.KV,
 		Clock:      clock,
 		ListRepos:  repoSvc.List,
 		SyncSlices: store.SyncSlices,
+		BumpDomain: stateFeed.BumpDomain,
 	})
 	userSvc, err := svcuser.Open(ctx, svcuser.Deps{
 		Repo:       sqlSvc.User,
@@ -329,6 +337,7 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 		SyncBodyNote:      coord.SyncIssueBodyNote,
 		NextSeq:           store.NextSeq,
 		SyncSlices:        store.SyncSlices,
+		BumpDomain:        stateFeed.BumpDomain,
 	})
 	svcs.issue = issueSvc
 	channelSvc := svcchannel.Open(ctx, svcchannel.Deps{
@@ -341,6 +350,7 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 		Clock:         clock,
 		ResolveHandle: userSvc.ResolveHandle,
 		SyncSlices:    store.SyncSlices,
+		BumpDomain:    stateFeed.BumpDomain,
 	})
 	connOpts := svcconnector.DefaultConnectorOptions()
 	if cfg.WeixinBaseURL != "" {
@@ -359,6 +369,7 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 		Options:        connOpts,
 		OutboxSettings: settingSvc.ConnectorOutboxSettings,
 		SyncSlices:     store.SyncSlices,
+		BumpDomain:     stateFeed.BumpDomain,
 	})
 	cronSvc := svccron.New(svccron.Deps{
 		Repo:       sqlSvc.Cron,
@@ -412,6 +423,7 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 		Clock:               clock,
 		Home:                cfg.Home,
 		SyncSlices:          store.SyncSlices,
+		BumpDomain:          stateFeed.BumpDomain,
 		SceneAccount:        providerSvc.SceneAccount,
 		ProviderAccount:     providerSvc.ProviderAccount,
 		ResolveChannelAgent: coord.ResolveChannelAgent,

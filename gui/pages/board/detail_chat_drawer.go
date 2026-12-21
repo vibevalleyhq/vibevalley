@@ -55,7 +55,7 @@ func (pg *Page) SendIssueChatMessage(s *shell.Shell, channelID, text string) err
 	pg.extraMu.Unlock()
 	ex.bumpModalMeta(s)
 
-	_, err := s.Bridge.Call(context.Background(), protocol.EndpointChannelMessageSend.Op(), protocol.SayRequest{
+	_, err := s.Bridge.CallRaw(context.Background(), protocol.EndpointChannelMessageSend.Op(), protocol.SayRequest{
 		Id:   channelID,
 		Text: text,
 	})

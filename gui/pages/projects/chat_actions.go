@@ -155,7 +155,7 @@ func (pg *Page) selectChatAgent(s *shell.Shell, agentID, runtimeID string) {
 		if nextPerm != "" {
 			req.PermissionMode = &nextPerm
 		}
-		if _, err := s.Bridge.Call(ctx, protocol.EndpointSessionSetConfig.Op(), req); err != nil {
+		if _, err := s.Bridge.CallRaw(ctx, protocol.EndpointSessionSetConfig.Op(), req); err != nil {
 			pg.mu.Lock()
 			pg.ActiveAgentID = prevAgentID
 			pg.ActiveRuntime = prevRuntime
@@ -229,7 +229,7 @@ func (pg *Page) selectChatModelRPC(s *shell.Shell, sessionID, modelID string) {
 		}
 		ctx, cancel := rpcTimeoutCtx()
 		defer cancel()
-		if _, err := s.Bridge.Call(ctx, protocol.EndpointSessionSetConfig.Op(), protocol.SessionSetConfigInput{
+		if _, err := s.Bridge.CallRaw(ctx, protocol.EndpointSessionSetConfig.Op(), protocol.SessionSetConfigInput{
 			Id:    sessionID,
 			Model: new(modelID), Effort: effort,
 		}); err != nil {
@@ -278,7 +278,7 @@ func (pg *Page) selectChatEffortRPC(s *shell.Shell, sessionID, effort string) {
 	if s != nil && s.Bridge != nil && sessionID != "" {
 		ctx, cancel := rpcTimeoutCtx()
 		defer cancel()
-		if _, err := s.Bridge.Call(ctx, protocol.EndpointSessionSetConfig.Op(), protocol.SessionSetConfigInput{
+		if _, err := s.Bridge.CallRaw(ctx, protocol.EndpointSessionSetConfig.Op(), protocol.SessionSetConfigInput{
 			Id:     sessionID,
 			Effort: new(effort),
 		}); err != nil {
@@ -325,7 +325,7 @@ func (pg *Page) selectPermissionModeRPC(s *shell.Shell, sessionID string, mode p
 	if s != nil && s.Bridge != nil && sessionID != "" {
 		ctx, cancel := rpcTimeoutCtx()
 		defer cancel()
-		if _, err := s.Bridge.Call(ctx, protocol.EndpointSessionSetConfig.Op(), protocol.SessionSetConfigInput{
+		if _, err := s.Bridge.CallRaw(ctx, protocol.EndpointSessionSetConfig.Op(), protocol.SessionSetConfigInput{
 			Id:             sessionID,
 			PermissionMode: new(mode),
 		}); err != nil {
@@ -371,7 +371,7 @@ func (pg *Page) toggleUserQuestionsRPC(s *shell.Shell, sessionID string) {
 		ctx, cancel := rpcTimeoutCtx()
 		defer cancel()
 		nextOn := !nextOff
-		if _, err := s.Bridge.Call(ctx, protocol.EndpointSessionSetConfig.Op(), protocol.SessionSetConfigInput{
+		if _, err := s.Bridge.CallRaw(ctx, protocol.EndpointSessionSetConfig.Op(), protocol.SessionSetConfigInput{
 			Id:            sessionID,
 			UserQuestions: &nextOn,
 		}); err != nil {
@@ -396,7 +396,7 @@ func (pg *Page) forwardAssistantMessageRPC(s *shell.Shell, text string) {
 	}
 	ctx, cancel := rpcTimeoutCtx()
 	defer cancel()
-	_, err := s.Bridge.Call(ctx, protocol.EndpointChannelMessageSend.Op(), protocol.SayRequest{
+	_, err := s.Bridge.CallRaw(ctx, protocol.EndpointChannelMessageSend.Op(), protocol.SayRequest{
 		Id:   "general",
 		Text: clean,
 	})
@@ -456,7 +456,7 @@ func (pg *Page) cycleChatEffortRPC(s *shell.Shell, sessionID string) {
 	if s != nil && s.Bridge != nil && sessionID != "" {
 		ctx, cancel := rpcTimeoutCtx()
 		defer cancel()
-		if _, err := s.Bridge.Call(ctx, protocol.EndpointSessionSetConfig.Op(), protocol.SessionSetConfigInput{
+		if _, err := s.Bridge.CallRaw(ctx, protocol.EndpointSessionSetConfig.Op(), protocol.SessionSetConfigInput{
 			Id:     sessionID,
 			Effort: new(next),
 		}); err != nil {

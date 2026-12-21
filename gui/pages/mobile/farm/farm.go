@@ -15,7 +15,6 @@ import (
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/device"
 	"vibevalley.dev/vibevalley/gui/shell/mobile"
-	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 
 	"vibevalley.dev/vibevalley/locales"
@@ -158,12 +157,12 @@ func (sc *Screen) updateShop(s *shell.Shell, id string) {
 		var err error
 		rejected := false
 		if id == "" {
-			view, err = bridge.CallEndpoint[protocol.FarmShopView](ctx, s.Store.Bridge, protocol.EndpointGameShopList, nil)
+			view, err = s.Store.Bridge.Call(ctx, protocol.OpGameShopList, protocol.NoInput{})
 		} else {
-			view, err = bridge.CallEndpoint[protocol.FarmShopView](ctx, s.Store.Bridge, protocol.EndpointGameShopBuy, protocol.ShopPurchaseRequest{Id: id})
+			view, err = s.Store.Bridge.Call(ctx, protocol.OpGameShopBuy, protocol.ShopPurchaseRequest{Id: id})
 			if err != nil && ctx.Err() == nil {
 				rejected = true
-				view, err = bridge.CallEndpoint[protocol.FarmShopView](ctx, s.Store.Bridge, protocol.EndpointGameShopList, nil)
+				view, err = s.Store.Bridge.Call(ctx, protocol.OpGameShopList, protocol.NoInput{})
 			}
 		}
 		//ward:allow off-thread-signal dispatched onto UI loop via Store.DispatchUI

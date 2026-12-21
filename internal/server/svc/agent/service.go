@@ -133,6 +133,7 @@ func (a *Service) triggerRuntimeProbe() {
 		a.probedAll = true
 		a.probingAll = false
 		a.mu.Unlock()
+		a.feed.BumpDomain(protocol.StampRuntimes)
 		a.notifySlices(bgCtx, protocol.SliceMaskSessions)
 	})
 }
@@ -173,9 +174,11 @@ func (a *Service) RefreshVivianStatus(hasKey bool) {
 	}
 
 	if live == nil || fake != nil || a.tasks == nil {
+		a.feed.BumpDomain(protocol.StampRuntimes)
 		a.notifySlices(context.Background(), protocol.SliceMaskSessions)
 		return
 	}
+	a.feed.BumpDomain(protocol.StampRuntimes)
 	a.tasks.Go("runtime-refresh-vivian", func(bgCtx context.Context) {
 		probeCtx, cancel := context.WithTimeout(bgCtx, 35*time.Second)
 		defer cancel()
@@ -184,6 +187,7 @@ func (a *Service) RefreshVivianStatus(hasKey bool) {
 			a.probeCache["vivian"] = probed
 			a.mu.Unlock()
 		}
+		a.feed.BumpDomain(protocol.StampRuntimes)
 		a.notifySlices(bgCtx, protocol.SliceMaskSessions)
 	})
 }
@@ -487,6 +491,7 @@ func (a *Service) Create(ctx context.Context, req protocol.Agent) (protocol.Agen
 	if err := a.saveAgentLocked(req); err != nil {
 		return protocol.Agent{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
+	a.feed.BumpDomain(protocol.StampAgents)
 	return req, nil
 }
 
@@ -508,6 +513,7 @@ func (a *Service) Update(ctx context.Context, req protocol.Agent) (protocol.Agen
 	if err := a.saveAgentLocked(req); err != nil {
 		return protocol.Agent{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
+	a.feed.BumpDomain(protocol.StampAgents)
 	return req, nil
 }
 
@@ -527,6 +533,7 @@ func (a *Service) Delete(ctx context.Context, id string) *protocol.ApiError {
 			return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 		}
 	}
+	a.feed.BumpDomain(protocol.StampAgents)
 	return nil
 }
 

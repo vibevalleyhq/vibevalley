@@ -234,7 +234,7 @@ func renderMorningDigestCard(s *shell.Shell, p design.Palette, st *Page, digest 
 								myui.Row().Style(style.NoShrink(true), style.Gap(6)).Children(func() {
 									design.ActionButton(locales.DashboardApply(), design.ButtonSecondary, p).OnClick(func() {
 										if s.Bridge != nil {
-											_, _ = s.Bridge.Call(context.Background(), "issue.triage.confirm", protocol.BacklogTriageConfirmInput{Id: sug.Id})
+											_, _ = s.Bridge.CallRaw(context.Background(), "issue.triage.confirm", protocol.BacklogTriageConfirmInput{Id: sug.Id})
 										}
 										st.mu.Lock()
 										st.triageConfirmed[sug.Id] = true
@@ -243,7 +243,7 @@ func renderMorningDigestCard(s *shell.Shell, p design.Palette, st *Page, digest 
 									})
 									design.ActionButton(locales.DashboardDismiss(), design.ButtonGhost, p).OnClick(func() {
 										if s.Bridge != nil {
-											_, _ = s.Bridge.Call(context.Background(), "issue.triage.dismiss", protocol.BacklogTriageDismissInput{Id: sug.Id})
+											_, _ = s.Bridge.CallRaw(context.Background(), "issue.triage.dismiss", protocol.BacklogTriageDismissInput{Id: sug.Id})
 										}
 										st.mu.Lock()
 										st.triageDismissed[sug.Id] = true

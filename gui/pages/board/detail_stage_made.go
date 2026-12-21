@@ -641,7 +641,7 @@ func (pg *Page) SubmitIssueStageSay(s *shell.Shell, iss protocol.Issue, act prot
 	switch act {
 	case protocol.IssueActAnswer:
 		if sess != nil {
-			_, err = s.Bridge.Call(context.Background(), protocol.EndpointSessionRespondInteraction.Op(), protocol.SessionRespondInteractionInput{
+			_, err = s.Bridge.CallRaw(context.Background(), protocol.EndpointSessionRespondInteraction.Op(), protocol.SessionRespondInteractionInput{
 				Id:        string(sess.Id),
 				RequestId: "ask",
 				Answers:   map[string]protocol.SessionQuestionItemAnswer{"q1": {Text: words}},
@@ -651,7 +651,7 @@ func (pg *Page) SubmitIssueStageSay(s *shell.Shell, iss protocol.Issue, act prot
 		}
 	case protocol.IssueActTell:
 		if sess != nil {
-			_, err = s.Bridge.Call(context.Background(), protocol.EndpointSessionSend.Op(), protocol.SessionSendInput{
+			_, err = s.Bridge.CallRaw(context.Background(), protocol.EndpointSessionSend.Op(), protocol.SessionSendInput{
 				Id:   string(sess.Id),
 				Text: words,
 			})
@@ -691,7 +691,7 @@ func (pg *Page) stopIssueSession(s *shell.Shell, iss protocol.Issue) {
 	if sess == nil {
 		return
 	}
-	if _, err := s.Bridge.Call(context.Background(), protocol.EndpointSessionStop.Op(), protocol.SessionStopInput{
+	if _, err := s.Bridge.CallRaw(context.Background(), protocol.EndpointSessionStop.Op(), protocol.SessionStopInput{
 		Id: string(sess.Id),
 	}); err != nil {
 		s.NotifyError(locales.SharedActStop(), err)

@@ -139,7 +139,7 @@ func messages(ctx context.Context, b *bridge.Bridge, dest destination) ([]protoc
 	if dest.server != b.RemoteURL() {
 		return nil, context.Canceled
 	}
-	return bridge.CallEndpoint[[]protocol.ChatMessage](ctx, b, protocol.EndpointChannelMessageList, protocol.ChannelMessageListInput{Id: dest.channel})
+	return b.Call(ctx, protocol.OpChannelMessageList, protocol.ChannelMessageListInput{Id: dest.channel})
 }
 
 func (d *composer) render(s *shell.Shell, dest destination, p design.Palette, recipient string) {
@@ -209,7 +209,7 @@ func (d *composer) send(s *shell.Shell, dest destination) {
 	_ = s.Tasks.Go("mobile-chat-send", func(ctx context.Context) {
 		ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 		defer cancel()
-		_, err := s.Store.Bridge.Call(ctx, protocol.EndpointChannelMessageSend.Op(), protocol.SayRequest{Id: dest.channel, Text: text, SendKey: &key})
+		err := s.Store.Bridge.CallVoid(ctx, protocol.OpChannelMessageSend, protocol.SayRequest{Id: dest.channel, Text: text, SendKey: &key})
 		//ward:allow off-thread-signal dispatched onto UI loop via Store.DispatchUI
 		s.Store.DispatchUI(func() {
 			d.sending.Set(false)

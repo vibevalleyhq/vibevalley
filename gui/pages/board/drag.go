@@ -400,7 +400,7 @@ func (pg *Page) deleteBoardIssueWithUndo(s *shell.Shell, id protocol.IssueId) er
 	ex.bumpModal(s)
 	ex.bumpChrome(s)
 
-	_, err := s.Bridge.Call(context.Background(), protocol.EndpointIssueDelete.Op(), protocol.IssueDeleteInput{Id: string(id)})
+	_, err := s.Bridge.CallRaw(context.Background(), protocol.EndpointIssueDelete.Op(), protocol.IssueDeleteInput{Id: string(id)})
 	pg.extraMu.Lock()
 	if err != nil {
 		delete(ensureBoardUXLocked(ex).optimisticDeleted, id)
@@ -522,7 +522,7 @@ func (pg *Page) UpdateBoardIssue(s *shell.Shell, req protocol.IssueUpdateInput) 
 	ex.bumpModalMeta(s)
 	ex.bumpChrome(s)
 
-	_, err := s.Bridge.Call(context.Background(), protocol.EndpointIssueUpdate.Op(), req)
+	_, err := s.Bridge.CallRaw(context.Background(), protocol.EndpointIssueUpdate.Op(), req)
 	pg.extraMu.Lock()
 	if err != nil {
 		if hadPrev {

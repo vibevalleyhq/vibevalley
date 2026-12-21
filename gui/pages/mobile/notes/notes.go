@@ -15,7 +15,6 @@ import (
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/device"
 	"vibevalley.dev/vibevalley/gui/shell/mobile"
-	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
@@ -66,7 +65,7 @@ func (sc *Screen) Render(s *shell.Shell) {
 		if s == nil || s.Store == nil || s.Store.Bridge == nil {
 			return nil, nil
 		}
-		list, err := bridge.CallEndpoint[[]protocol.Note](ctx, s.Store.Bridge, protocol.EndpointNoteList, protocol.NoteListRequest{})
+		list, err := s.Store.Bridge.Call(ctx, protocol.OpNoteList, protocol.NoteListRequest{})
 		if err != nil {
 			return nil, err
 		}
@@ -81,7 +80,7 @@ func (sc *Screen) Render(s *shell.Shell) {
 			return noteDetailData{}, nil
 		}
 		if key.NoteType == protocol.NoteTypeDoc {
-			if file, err := bridge.CallEndpoint[protocol.NoteFileContent](ctx, s.Store.Bridge, protocol.EndpointNoteFileGet, protocol.NoteFileGetRequest{
+			if file, err := s.Store.Bridge.Call(ctx, protocol.OpNoteFileGet, protocol.NoteFileGetRequest{
 				ID:   key.ID,
 				Path: "structure/doc.json",
 			}); err == nil {
@@ -90,7 +89,7 @@ func (sc *Screen) Render(s *shell.Shell) {
 				}
 			}
 		}
-		content, err := bridge.CallEndpoint[protocol.NoteContent](ctx, s.Store.Bridge, protocol.EndpointNoteContentGet, protocol.NoteReadRequest{ID: key.ID})
+		content, err := s.Store.Bridge.Call(ctx, protocol.OpNoteContentGet, protocol.NoteReadRequest{ID: key.ID})
 		if err != nil {
 			return noteDetailData{ID: string(key.ID)}, err
 		}
@@ -233,7 +232,7 @@ func (sc *Screen) createNote(s *shell.Shell) {
 	sc.notice.Set("")
 	sc.creating.Set(true)
 	_ = s.Tasks.Go("mobile-note-create", func(ctx context.Context) {
-		_, err := s.Store.Bridge.Call(ctx, protocol.EndpointNoteCreate.Op(), protocol.NoteRequest{
+		_, err := s.Store.Bridge.Call(ctx, protocol.OpNoteCreate, protocol.NoteRequest{
 			Title:    title,
 			NoteType: protocol.NoteTypeDoc,
 		})

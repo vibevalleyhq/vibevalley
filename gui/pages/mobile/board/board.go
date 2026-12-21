@@ -411,7 +411,7 @@ func (sc *Screen) createIssue(s *shell.Shell) {
 	sc.creating.Set(true)
 	key := kitcore.PrefixedID("mobile")
 	_ = s.Tasks.Go("mobile-issue-create", func(ctx context.Context) {
-		_, err := s.Store.Bridge.Call(ctx, protocol.EndpointIssueCreate.Op(), protocol.IssueRequest{
+		_, err := s.Store.Bridge.Call(ctx, protocol.OpIssueCreate, protocol.IssueRequest{
 			Title: title, RequestKey: &key,
 		})
 		//ward:allow off-thread-signal dispatched onto UI loop via Store.DispatchUI

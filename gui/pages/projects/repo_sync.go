@@ -546,7 +546,7 @@ func (pg *Page) mountRepoPath(s *shell.Shell, rawPath string) {
 	if s != nil && s.Bridge != nil {
 		ctx, cancel := rpcTimeoutCtx()
 		defer cancel()
-		if _, err := s.Bridge.Call(ctx, protocol.EndpointRepoValidate.Op(), protocol.NewRepo{Name: name}); err != nil {
+		if _, err := s.Bridge.CallRaw(ctx, protocol.EndpointRepoValidate.Op(), protocol.NewRepo{Name: name}); err != nil {
 			pg.mu.Lock()
 			pg.MountError = err.Error()
 			pg.mu.Unlock()
@@ -554,7 +554,7 @@ func (pg *Page) mountRepoPath(s *shell.Shell, rawPath string) {
 			pg.bump(s)
 			return
 		}
-		if _, err := s.Bridge.Call(ctx, protocol.EndpointRepoMount.Op(), protocol.MountRepo{Path: clean, Name: new(name)}); err != nil {
+		if _, err := s.Bridge.CallRaw(ctx, protocol.EndpointRepoMount.Op(), protocol.MountRepo{Path: clean, Name: new(name)}); err != nil {
 			pg.mu.Lock()
 			pg.MountError = err.Error()
 			pg.mu.Unlock()
@@ -705,7 +705,7 @@ func (pg *Page) openWorkspaceSessionRPC(s *shell.Shell, repo *RepoEntry, expecte
 			tg.Go("close-stale-open-"+openedID, func(_ context.Context) {
 				rpcCtx, cancel := rpcTimeoutCtx()
 				defer cancel()
-				_, _ = s.Bridge.Call(rpcCtx, protocol.EndpointSessionCloseWorkspace.Op(), protocol.SessionCloseWorkspaceInput{Id: openedID})
+				_, _ = s.Bridge.CallRaw(rpcCtx, protocol.EndpointSessionCloseWorkspace.Op(), protocol.SessionCloseWorkspaceInput{Id: openedID})
 			})
 		}
 		return ""

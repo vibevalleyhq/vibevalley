@@ -322,6 +322,7 @@ func (p *ProviderService) Update(upd protocol.ProviderUpdate) (protocol.Provider
 	if err := p.setting.saveLocked(); err != nil {
 		return protocol.ProviderStatus{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
+	p.setting.bumpDomain.Bump(protocol.StampProviders)
 	return p.statusLocked(), nil
 }
 
@@ -398,6 +399,7 @@ func (p *ProviderService) Verify(ctx context.Context, req protocol.ProviderVerif
 	}
 	prov.Revision++
 	_ = p.setting.saveLocked()
+	p.setting.bumpDomain.Bump(protocol.StampProviders)
 	return p.statusLocked(), nil
 }
 

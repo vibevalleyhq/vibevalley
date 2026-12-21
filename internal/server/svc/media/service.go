@@ -41,6 +41,7 @@ type Deps struct {
 	Clock               kitcore.Clock
 	Home                string
 	SyncSlices          feed.SyncFunc
+	BumpDomain          feed.BumpFunc
 	SceneAccount        func(protocol.ProviderScene) (*protocol.SceneAccount, bool)
 	ProviderAccount     func(providerID, model string) (*protocol.SceneAccount, bool)
 	ResolveChannelAgent func(ctx context.Context, channelID string) string
@@ -56,6 +57,7 @@ type Service struct {
 	clock               kitcore.Clock
 	home                string
 	syncSlices          feed.SyncFunc
+	bumpDomain          feed.BumpFunc
 	sceneAccount        func(protocol.ProviderScene) (*protocol.SceneAccount, bool)
 	providerAccount     func(providerID, model string) (*protocol.SceneAccount, bool)
 	resolveChannelAgent func(ctx context.Context, channelID string) string
@@ -89,6 +91,7 @@ func Open(ctx context.Context, deps Deps) (*Service, error) {
 		clock:               clk,
 		home:                deps.Home,
 		syncSlices:          deps.SyncSlices,
+		bumpDomain:          deps.BumpDomain,
 		sceneAccount:        deps.SceneAccount,
 		providerAccount:     deps.ProviderAccount,
 		resolveChannelAgent: deps.ResolveChannelAgent,
@@ -328,6 +331,7 @@ func (m *Service) InputCreate(ctx context.Context, req protocol.MediaInputReques
 	if inp == nil {
 		return protocol.MediaInput{}, protocol.NewApiError(protocol.BizCodeMediaRefused, "media input quota exceeded")
 	}
+	m.bumpDomain.Bump(protocol.StampMedia)
 	return *inp, nil
 }
 
@@ -393,6 +397,7 @@ func (m *Service) InputAdopt(ctx context.Context, attachmentID string) (protocol
 	if err != nil || ready == nil {
 		return protocol.MediaInput{}, protocol.NewApiError(protocol.BizCodeInternalError, "failed to load adopted media input")
 	}
+	m.bumpDomain.Bump(protocol.StampMedia)
 	return *ready, nil
 }
 
@@ -433,6 +438,7 @@ func (m *Service) InputDelete(ctx context.Context, id string) *protocol.ApiError
 	if !marked {
 		return protocol.NewApiError(protocol.BizCodeMediaRefused, "media input is currently pinned by an active job")
 	}
+	m.bumpDomain.Bump(protocol.StampMedia)
 	return nil
 }
 

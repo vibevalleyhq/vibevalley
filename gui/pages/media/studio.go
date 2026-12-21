@@ -213,7 +213,7 @@ func librarySource(path string) protocol.LibraryAddRequest {
 
 func (pg *Page) submitDraft(ctx context.Context, s *shell.Shell, d studioDraft) (string, error) {
 	run := func(op protocol.EndpointId, payload any, msg string) (string, error) {
-		_, err := s.Bridge.Call(ctx, op.Op(), payload)
+		_, err := s.Bridge.CallRaw(ctx, op.Op(), payload)
 		return msg, err
 	}
 	if d.kind == "image" {

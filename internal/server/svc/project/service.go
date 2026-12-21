@@ -28,6 +28,7 @@ type Deps struct {
 	Clock      kitcore.Clock
 	ListRepos  func(ctx context.Context) []protocol.RepoSummary
 	SyncSlices feed.SyncFunc
+	BumpDomain feed.BumpFunc
 }
 
 // Service manages first-class logical Projects decoupled from local Git repositories.
@@ -38,6 +39,7 @@ type Service struct {
 	clock      kitcore.Clock
 	listRepos  func(ctx context.Context) []protocol.RepoSummary
 	syncSlices feed.SyncFunc
+	bumpDomain feed.BumpFunc
 	projects   map[protocol.ProjectId]protocol.Project
 	seeded     bool
 }
@@ -53,6 +55,7 @@ func Open(ctx context.Context, deps Deps) *Service {
 		clock:      clk,
 		listRepos:  deps.ListRepos,
 		syncSlices: deps.SyncSlices,
+		bumpDomain: deps.BumpDomain,
 		projects:   make(map[protocol.ProjectId]protocol.Project),
 	}
 	if svc.kv != nil {
@@ -77,6 +80,7 @@ func (p *Service) nowMS() int64 {
 }
 
 func (p *Service) notifySessions(ctx context.Context) {
+	p.bumpDomain.Bump(protocol.StampProjects)
 	p.syncSlices.Sync(ctx, protocol.SliceMaskSessions)
 }
 

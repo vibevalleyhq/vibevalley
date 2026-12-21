@@ -191,7 +191,7 @@ func (c *CatalogStore) LoadRuntimes(ctx context.Context) ([]protocol.RuntimeInfo
 		return nil, nil
 	}
 	return c.runtimes.Load(ctx, false, func(callCtx context.Context) ([]protocol.RuntimeInfo, error) {
-		return bridge.CallEndpoint[[]protocol.RuntimeInfo](callCtx, c.bridge, protocol.EndpointRuntimeList, nil)
+		return c.bridge.Call(callCtx, protocol.OpRuntimeList, protocol.NoInput{})
 	})
 }
 
@@ -201,7 +201,7 @@ func (c *CatalogStore) RefreshRuntimes(ctx context.Context) ([]protocol.RuntimeI
 		return nil, nil
 	}
 	return c.runtimes.Load(ctx, true, func(callCtx context.Context) ([]protocol.RuntimeInfo, error) {
-		return bridge.CallEndpoint[[]protocol.RuntimeInfo](callCtx, c.bridge, protocol.EndpointRuntimeList, nil)
+		return c.bridge.Call(callCtx, protocol.OpRuntimeList, protocol.NoInput{})
 	})
 }
 
@@ -230,7 +230,7 @@ func (c *CatalogStore) RefreshRuntime(ctx context.Context, id string) (protocol.
 
 	c.runtimes.notify(c.post, nil)
 
-	info, err := bridge.CallEndpoint[protocol.RuntimeInfo](ctx, c.bridge, protocol.EndpointRuntimeRefresh, protocol.RuntimeRefreshInput{Id: trimmed})
+	info, err := c.bridge.Call(ctx, protocol.OpRuntimeRefresh, protocol.RuntimeRefreshInput{Id: trimmed})
 
 	c.refreshMu.Lock()
 	flight.info = info
@@ -282,7 +282,7 @@ func (c *CatalogStore) LoadAgents(ctx context.Context) ([]protocol.Agent, error)
 		return nil, nil
 	}
 	return c.agents.Load(ctx, false, func(callCtx context.Context) ([]protocol.Agent, error) {
-		return bridge.CallEndpoint[[]protocol.Agent](callCtx, c.bridge, protocol.EndpointAgentList, nil)
+		return c.bridge.Call(callCtx, protocol.OpAgentList, protocol.NoInput{})
 	})
 }
 
@@ -292,7 +292,7 @@ func (c *CatalogStore) RefreshAgents(ctx context.Context) ([]protocol.Agent, err
 		return nil, nil
 	}
 	return c.agents.Load(ctx, true, func(callCtx context.Context) ([]protocol.Agent, error) {
-		return bridge.CallEndpoint[[]protocol.Agent](callCtx, c.bridge, protocol.EndpointAgentList, nil)
+		return c.bridge.Call(callCtx, protocol.OpAgentList, protocol.NoInput{})
 	})
 }
 
@@ -362,7 +362,7 @@ func (c *CatalogStore) LoadRepos(ctx context.Context) ([]protocol.RepoSummary, e
 		return nil, nil
 	}
 	return c.repos.Load(ctx, false, func(callCtx context.Context) ([]protocol.RepoSummary, error) {
-		return bridge.CallEndpoint[[]protocol.RepoSummary](callCtx, c.bridge, protocol.EndpointRepoList, nil)
+		return c.bridge.Call(callCtx, protocol.OpRepoList, protocol.NoInput{})
 	})
 }
 
@@ -372,7 +372,7 @@ func (c *CatalogStore) RefreshRepos(ctx context.Context) ([]protocol.RepoSummary
 		return nil, nil
 	}
 	return c.repos.Load(ctx, true, func(callCtx context.Context) ([]protocol.RepoSummary, error) {
-		return bridge.CallEndpoint[[]protocol.RepoSummary](callCtx, c.bridge, protocol.EndpointRepoList, nil)
+		return c.bridge.Call(callCtx, protocol.OpRepoList, protocol.NoInput{})
 	})
 }
 
@@ -398,7 +398,7 @@ func (c *CatalogStore) LoadNotes(ctx context.Context) ([]protocol.Note, error) {
 		return nil, nil
 	}
 	return c.notes.Load(ctx, false, func(callCtx context.Context) ([]protocol.Note, error) {
-		return bridge.CallEndpoint[[]protocol.Note](callCtx, c.bridge, protocol.EndpointNoteList, protocol.NoteListRequest{})
+		return c.bridge.Call(callCtx, protocol.OpNoteList, protocol.NoteListRequest{})
 	})
 }
 
@@ -408,7 +408,7 @@ func (c *CatalogStore) RefreshNotes(ctx context.Context) ([]protocol.Note, error
 		return nil, nil
 	}
 	return c.notes.Load(ctx, true, func(callCtx context.Context) ([]protocol.Note, error) {
-		return bridge.CallEndpoint[[]protocol.Note](callCtx, c.bridge, protocol.EndpointNoteList, protocol.NoteListRequest{})
+		return c.bridge.Call(callCtx, protocol.OpNoteList, protocol.NoteListRequest{})
 	})
 }
 

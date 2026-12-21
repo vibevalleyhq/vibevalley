@@ -56,7 +56,7 @@ func (sc *Screen) Render(s *shell.Shell) {
 			Style(style.Grow(1), style.Width(style.Fill)).
 			PullToRefresh(sc.refreshing, func() {
 				_ = s.Tasks.Go("mobile-inbox-refresh", func(ctx context.Context) {
-					_, err := s.Store.Bridge.Call(ctx, protocol.EndpointRemoteWhoami.Op(), nil)
+					_, err := s.Store.Bridge.Call(ctx, protocol.OpRemoteWhoami, protocol.NoInput{})
 					//ward:allow off-thread-signal dispatched onto UI loop via Store.DispatchUI
 					s.Store.DispatchUI(func() {
 						sc.refreshing.Set(false)

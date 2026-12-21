@@ -37,10 +37,11 @@ func TestRouterFiveInputBinderSignaturesAndVoidNullSemantics(t *testing.T) {
 
 	cases := []binderCase{
 		{
-			name:   "bindInOut",
+			name:   "BindPure",
 			hasOut: true,
 			install: func(r *Router, id protocol.EndpointId, calls *int, _ *string, seenReq *testBindReq) {
-				bindInOut(r, id, func(_ context.Context, req testBindReq) testBindResp {
+				desc := protocol.Define[testBindReq, testBindResp](id, protocol.Endpoint{Op: "test.bindPure"})
+				BindPure(r, desc, func(_ context.Context, req testBindReq) testBindResp {
 					*calls++
 					*seenReq = req
 					return testBindResp{Echo: req.Key}
@@ -48,10 +49,11 @@ func TestRouterFiveInputBinderSignaturesAndVoidNullSemantics(t *testing.T) {
 			},
 		},
 		{
-			name:   "bindInOutErr_ok",
+			name:   "Bind_ok",
 			hasOut: true,
 			install: func(r *Router, id protocol.EndpointId, calls *int, _ *string, seenReq *testBindReq) {
-				bindInOutErr(r, id, func(_ context.Context, req testBindReq) (testBindResp, *protocol.ApiError) {
+				desc := protocol.Define[testBindReq, testBindResp](id, protocol.Endpoint{Op: "test.bindOk"})
+				Bind(r, desc, func(_ context.Context, req testBindReq) (testBindResp, *protocol.ApiError) {
 					*calls++
 					*seenReq = req
 					return testBindResp{Echo: req.Key}, nil
@@ -59,11 +61,12 @@ func TestRouterFiveInputBinderSignaturesAndVoidNullSemantics(t *testing.T) {
 			},
 		},
 		{
-			name:    "bindInOutErr_err",
+			name:    "Bind_err",
 			hasOut:  true,
 			wantErr: true,
 			install: func(r *Router, id protocol.EndpointId, calls *int, _ *string, seenReq *testBindReq) {
-				bindInOutErr(r, id, func(_ context.Context, req testBindReq) (testBindResp, *protocol.ApiError) {
+				desc := protocol.Define[testBindReq, testBindResp](id, protocol.Endpoint{Op: "test.bindErr"})
+				Bind(r, desc, func(_ context.Context, req testBindReq) (testBindResp, *protocol.ApiError) {
 					*calls++
 					*seenReq = req
 					return testBindResp{}, protocol.NewApiError(protocol.BizCodeNotFound, "missing")
@@ -71,10 +74,11 @@ func TestRouterFiveInputBinderSignaturesAndVoidNullSemantics(t *testing.T) {
 			},
 		},
 		{
-			name:   "bindInVoidErr",
+			name:   "BindInVoid",
 			hasOut: false,
 			install: func(r *Router, id protocol.EndpointId, calls *int, _ *string, seenReq *testBindReq) {
-				bindInVoidErr(r, id, func(_ context.Context, req testBindReq) *protocol.ApiError {
+				desc := protocol.Define[testBindReq, protocol.NoOutput](id, protocol.Endpoint{Op: "test.bindInVoid"})
+				BindInVoid(r, desc, func(_ context.Context, req testBindReq) *protocol.ApiError {
 					*calls++
 					*seenReq = req
 					return nil
@@ -82,11 +86,12 @@ func TestRouterFiveInputBinderSignaturesAndVoidNullSemantics(t *testing.T) {
 			},
 		},
 		{
-			name:       "bindCallerInOutErr",
+			name:       "BindCaller",
 			hasOut:     true,
 			usesCaller: true,
 			install: func(r *Router, id protocol.EndpointId, calls *int, seenCaller *string, seenReq *testBindReq) {
-				bindCallerInOutErr(r, id, func(_ context.Context, c gateway.CallerContext, req testBindReq) (testBindResp, *protocol.ApiError) {
+				desc := protocol.Define[testBindReq, testBindResp](id, protocol.Endpoint{Op: "test.bindCaller"})
+				BindCaller(r, desc, func(_ context.Context, c gateway.CallerContext, req testBindReq) (testBindResp, *protocol.ApiError) {
 					*calls++
 					*seenCaller = c.TraceID
 					*seenReq = req
@@ -95,11 +100,12 @@ func TestRouterFiveInputBinderSignaturesAndVoidNullSemantics(t *testing.T) {
 			},
 		},
 		{
-			name:       "bindCallerInVoidErr",
+			name:       "BindCallerVoid",
 			hasOut:     false,
 			usesCaller: true,
 			install: func(r *Router, id protocol.EndpointId, calls *int, seenCaller *string, seenReq *testBindReq) {
-				bindCallerInVoidErr(r, id, func(_ context.Context, c gateway.CallerContext, req testBindReq) *protocol.ApiError {
+				desc := protocol.Define[testBindReq, protocol.NoOutput](id, protocol.Endpoint{Op: "test.bindCallerVoid"})
+				BindCallerVoid(r, desc, func(_ context.Context, c gateway.CallerContext, req testBindReq) *protocol.ApiError {
 					*calls++
 					*seenCaller = c.TraceID
 					*seenReq = req

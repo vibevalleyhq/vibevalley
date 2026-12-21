@@ -232,6 +232,7 @@ func (a *Service) McpInstall(ctx context.Context, req protocol.McpInstallInput) 
 	if _, err := oar.InstallProjectMcpHost(*repoRoot, oarHost, &httpCfg, gitExclude); err != nil {
 		return protocol.McpListResult{}, mapOarMcpError(err)
 	}
+	a.feed.BumpDomain(protocol.StampRuntimes)
 	return a.McpList(ctx, protocol.McpListInput{RepoPath: repoRoot}), nil
 }
 
@@ -245,6 +246,7 @@ func (a *Service) McpUninstall(ctx context.Context, req protocol.McpUninstallInp
 		if err := oar.CleanupLegacyGlobalMcpHost(oarHost, mcpServerName); err != nil {
 			return protocol.McpListResult{}, mapOarMcpError(err)
 		}
+		a.feed.BumpDomain(protocol.StampRuntimes)
 		return a.McpList(ctx, protocol.McpListInput{RepoPath: req.RepoPath}), nil
 	}
 	repoRoot, apiErr := a.resolveMcpRepoRoot(req.RepoPath)
@@ -257,6 +259,7 @@ func (a *Service) McpUninstall(ctx context.Context, req protocol.McpUninstallInp
 	if _, err := oar.UninstallProjectMcpHost(*repoRoot, oarHost, mcpServerName); err != nil {
 		return protocol.McpListResult{}, mapOarMcpError(err)
 	}
+	a.feed.BumpDomain(protocol.StampRuntimes)
 	return a.McpList(ctx, protocol.McpListInput{RepoPath: repoRoot}), nil
 }
 
@@ -338,6 +341,7 @@ func (a *Service) McpServerSave(ctx context.Context, req protocol.McpServerSaveI
 	if _, err := oar.UpsertHostMcpEntry(toOarMcpHostID(req.Host), req.PreviousName, &cfg, req.Enabled); err != nil {
 		return protocol.McpServerListResult{}, mapOarMcpError(err)
 	}
+	a.feed.BumpDomain(protocol.StampRuntimes)
 	return a.McpServerList(ctx, protocol.McpServerListInput{Host: req.Host})
 }
 
@@ -349,6 +353,7 @@ func (a *Service) McpServerToggle(ctx context.Context, req protocol.McpServerTog
 	if _, err := oar.SetHostMcpServerEnabled(toOarMcpHostID(req.Host), req.Name, req.Enabled); err != nil {
 		return protocol.McpServerListResult{}, mapOarMcpError(err)
 	}
+	a.feed.BumpDomain(protocol.StampRuntimes)
 	return a.McpServerList(ctx, protocol.McpServerListInput{Host: req.Host})
 }
 
@@ -360,5 +365,6 @@ func (a *Service) McpServerRemove(ctx context.Context, req protocol.McpServerRem
 	if err := oar.RemoveHostMcpServer(toOarMcpHostID(req.Host), req.Name); err != nil {
 		return protocol.McpServerListResult{}, mapOarMcpError(err)
 	}
+	a.feed.BumpDomain(protocol.StampRuntimes)
 	return a.McpServerList(ctx, protocol.McpServerListInput{Host: req.Host})
 }

@@ -2,34 +2,25 @@ package bridge
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
-	"fmt"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
-// CallJSON invokes op on b with reqPayload and decodes the JSON response payload into Resp.
-func CallJSON[Resp any](ctx context.Context, b *Bridge, op string, reqPayload any) (Resp, error) {
-	var zero Resp
-	if b == nil {
-		return zero, errors.New("bridge: nil bridge")
+// Call invokes a compile-time typed protocol.Descriptor[Req, Resp] over b.
+// In ModeEmbedded with a DirectInProcTransport, whitelisted endpoints execute
+// directly in-process with zero JSON serialization; remote mode and non-fast-path
+// endpoints transparently fall back to CallRaw + json.Unmarshal.
+func (b *Bridge) Call[Req, Resp any](ctx context.Context, d protocol.Descriptor[Req, Resp], req Req) (Resp, error) {
+	var payload any = req
+	if _, noIn := payload.(protocol.NoInput); noIn {
+		payload = nil
 	}
-	reply, err := b.Call(ctx, op, reqPayload)
-	if err != nil {
-		return zero, err
-	}
-	if len(reply.Payload) == 0 {
-		return zero, nil
-	}
-	var out Resp
-	if err := json.Unmarshal(reply.Payload, &out); err != nil {
-		return zero, fmt.Errorf("bridge: decode %s response: %w", op, err)
-	}
-	return out, nil
+	resp, _, err := CallTyped[Resp](ctx, b, d.Op(), payload)
+	return resp, err
 }
 
-// CallEndpoint invokes a typed protocol.EndpointId on b and decodes the JSON response payload into Resp.
-func CallEndpoint[Resp any](ctx context.Context, b *Bridge, ep protocol.EndpointId, reqPayload any) (Resp, error) {
-	return CallJSON[Resp](ctx, b, ep.Op(), reqPayload)
+// CallVoid invokes a void protocol.Descriptor[Req, protocol.NoOutput] over b.
+func (b *Bridge) CallVoid[Req any](ctx context.Context, d protocol.Descriptor[Req, protocol.NoOutput], req Req) error {
+	_, err := b.Call(ctx, d, req)
+	return err
 }

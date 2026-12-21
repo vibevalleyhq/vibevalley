@@ -162,7 +162,7 @@ func (pg *Page) deleteBodyComment(
 		return
 	}
 	if s != nil && s.Bridge != nil && bodyID != "" {
-		_, err := s.Bridge.Call(context.Background(), protocol.EndpointNoteCommentDelete.Op(), protocol.NoteCommentDeleteInput{
+		_, err := s.Bridge.CallRaw(context.Background(), protocol.EndpointNoteCommentDelete.Op(), protocol.NoteCommentDeleteInput{
 			ID:        bodyID,
 			CommentId: protocol.NoteCommentId(commentID),
 		})

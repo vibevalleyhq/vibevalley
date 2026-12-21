@@ -263,7 +263,7 @@ func (pg *Page) submitMultiQuestionResponse(
 			Cancelled: new(false),
 			Answers:   wireAnswers,
 		}
-		if _, err := s.Bridge.Call(ctx, protocol.EndpointSessionRespondInteraction.Op(), payload); err != nil {
+		if _, err := s.Bridge.CallRaw(ctx, protocol.EndpointSessionRespondInteraction.Op(), payload); err != nil {
 			pg.mu.Lock()
 			if pg.PromptErrors == nil {
 				pg.PromptErrors = make(map[string]string)
@@ -366,7 +366,7 @@ func (pg *Page) executeSlashItem(s *shell.Shell, repo *RepoEntry, sessionID stri
 		if s != nil && s.Bridge != nil && sessionID != "" {
 			ctx, cancel := rpcTimeoutCtx()
 			defer cancel()
-			_, _ = s.Bridge.Call(ctx, protocol.EndpointSessionSetConfig.Op(), protocol.SessionSetConfigInput{
+			_, _ = s.Bridge.CallRaw(ctx, protocol.EndpointSessionSetConfig.Op(), protocol.SessionSetConfigInput{
 				Id:             sessionID,
 				PermissionMode: new(mode),
 			})

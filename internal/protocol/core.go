@@ -197,11 +197,49 @@ func (s InboxSlice) MarshalJSON() ([]byte, error) {
 	return json.Marshal(alias(s))
 }
 
+type DomainStampKind string
+
+const (
+	StampSettings   DomainStampKind = "settings"
+	StampProviders  DomainStampKind = "providers"
+	StampAgents     DomainStampKind = "agents"
+	StampRuntimes   DomainStampKind = "runtimes"
+	StampNotes      DomainStampKind = "notes"
+	StampProjects   DomainStampKind = "projects"
+	StampRepos      DomainStampKind = "repos"
+	StampSkills     DomainStampKind = "skills"
+	StampMemory     DomainStampKind = "memory"
+	StampConnectors DomainStampKind = "connectors"
+	StampChannels   DomainStampKind = "channels"
+	StampIssues     DomainStampKind = "issues"
+	StampMedia      DomainStampKind = "media"
+)
+
+// DomainStamps carries monotonic per-domain mutation counters piggybacked onto OpsSlice
+// so any client (Desktop UI, Mobile, Remote) detects mutations made by any actor
+// (UI, MCP, CLI, Cron, Voice, Connector) and selectively invalidates cached queries.
+type DomainStamps struct {
+	Settings   int64 `json:"settings,omitempty"`
+	Providers  int64 `json:"providers,omitempty"`
+	Agents     int64 `json:"agents,omitempty"`
+	Runtimes   int64 `json:"runtimes,omitempty"`
+	Notes      int64 `json:"notes,omitempty"`
+	Projects   int64 `json:"projects,omitempty"`
+	Repos      int64 `json:"repos,omitempty"`
+	Skills     int64 `json:"skills,omitempty"`
+	Memory     int64 `json:"memory,omitempty"`
+	Connectors int64 `json:"connectors,omitempty"`
+	Channels   int64 `json:"channels,omitempty"`
+	Issues     int64 `json:"issues,omitempty"`
+	Media      int64 `json:"media,omitempty"`
+}
+
 type OpsSlice struct {
 	Seq          int64        `json:"seq"`
 	Crons        []CronView   `json:"crons"`
 	Media        *[]MediaJob  `json:"media,omitempty"`
 	MediaSummary MediaSummary `json:"mediaSummary"`
+	Stamps       DomainStamps `json:"stamps,omitzero"`
 }
 
 func (s OpsSlice) MarshalJSON() ([]byte, error) {

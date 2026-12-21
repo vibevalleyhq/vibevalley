@@ -234,8 +234,9 @@ func (b *Bridge) AttachRemote(ctx context.Context, baseURL, bearerToken string) 
 	return nil
 }
 
-// Call invokes a typed VibeValley RPC endpoint over the active transport (in-process or HTTP).
-func (b *Bridge) Call(ctx context.Context, op string, reqPayload any) (CallReply, error) {
+// CallRaw invokes an untyped VibeValley RPC endpoint over the active transport (in-process or HTTP).
+// Prefer the compile-time typed generic Bridge.Call(ctx, protocol.Op..., req) for new callers.
+func (b *Bridge) CallRaw(ctx context.Context, op string, reqPayload any) (CallReply, error) {
 	var raw json.RawMessage
 	if reqPayload != nil {
 		if existing, ok := reqPayload.(json.RawMessage); ok {
@@ -278,7 +279,7 @@ func (b *Bridge) CallOptimistic(ctx context.Context, slice protocol.SliceKind, r
 	sliceMask := protocol.SliceMaskFor(slice)
 	b.bumpAndWake(sliceMask)
 
-	reply, err := b.Call(ctx, op, reqPayload)
+	reply, err := b.CallRaw(ctx, op, reqPayload)
 	if err != nil {
 		b.optimistic.Fail(requestKey)
 		b.bumpAndWake(sliceMask)

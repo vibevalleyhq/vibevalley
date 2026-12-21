@@ -15,8 +15,9 @@ type endpointBinding struct {
 	callDirect func(context.Context, gateway.CallerContext, any) (any, *protocol.ApiError, bool)
 }
 
-func bindOut[Out any](r *Router, id protocol.EndpointId, fn func(context.Context) Out) {
-	r.handlers[id] = endpointBinding{
+// BindOut registers a pure no-input endpoint handler locked to d's compile-time Resp type.
+func BindOut[Resp any](r *Router, d protocol.Descriptor[protocol.NoInput, Resp], fn func(context.Context) Resp) {
+	r.handlers[d.ID()] = endpointBinding{
 		callJSON: func(ctx context.Context, _ gateway.CallerContext, _ json.RawMessage) (json.RawMessage, *protocol.ApiError) {
 			return gateway.EncodeResult(fn(ctx))
 		},
@@ -26,8 +27,9 @@ func bindOut[Out any](r *Router, id protocol.EndpointId, fn func(context.Context
 	}
 }
 
-func bindOutErr[Out any](r *Router, id protocol.EndpointId, fn func(context.Context) (Out, *protocol.ApiError)) {
-	r.handlers[id] = endpointBinding{
+// BindOutErr registers a fallible no-input endpoint handler locked to d's compile-time Resp type.
+func BindOutErr[Resp any](r *Router, d protocol.Descriptor[protocol.NoInput, Resp], fn func(context.Context) (Resp, *protocol.ApiError)) {
+	r.handlers[d.ID()] = endpointBinding{
 		callJSON: func(ctx context.Context, _ gateway.CallerContext, _ json.RawMessage) (json.RawMessage, *protocol.ApiError) {
 			return encodePair(fn(ctx))
 		},
@@ -38,8 +40,9 @@ func bindOutErr[Out any](r *Router, id protocol.EndpointId, fn func(context.Cont
 	}
 }
 
-func bindVoidErr(r *Router, id protocol.EndpointId, fn func(context.Context) *protocol.ApiError) {
-	r.handlers[id] = endpointBinding{
+// BindVoidErr registers a fallible no-input void endpoint handler locked to NoInput/NoOutput.
+func BindVoidErr(r *Router, d protocol.Descriptor[protocol.NoInput, protocol.NoOutput], fn func(context.Context) *protocol.ApiError) {
+	r.handlers[d.ID()] = endpointBinding{
 		callJSON: func(ctx context.Context, _ gateway.CallerContext, _ json.RawMessage) (json.RawMessage, *protocol.ApiError) {
 			return nil, fn(ctx)
 		},
@@ -49,15 +52,15 @@ func bindVoidErr(r *Router, id protocol.EndpointId, fn func(context.Context) *pr
 	}
 }
 
-func bindWithInput[In, Out any](
+func bindWithInput[Req, Resp any](
 	r *Router,
 	id protocol.EndpointId,
 	hasOut bool,
-	fn func(context.Context, gateway.CallerContext, In) (Out, *protocol.ApiError),
+	fn func(context.Context, gateway.CallerContext, Req) (Resp, *protocol.ApiError),
 ) {
 	r.handlers[id] = endpointBinding{
 		callJSON: func(ctx context.Context, caller gateway.CallerContext, payload json.RawMessage) (json.RawMessage, *protocol.ApiError) {
-			req, err := gateway.DecodeInput[In](payload)
+			req, err := gateway.DecodeInput[Req](payload)
 			if err != nil {
 				return nil, err
 			}
@@ -68,7 +71,7 @@ func bindWithInput[In, Out any](
 			return encodePair(out, apiErr)
 		},
 		callDirect: func(ctx context.Context, caller gateway.CallerContext, raw any) (any, *protocol.ApiError, bool) {
-			req, ok := directArg[In](raw)
+			req, ok := directArg[Req](raw)
 			if !ok {
 				return nil, nil, false
 			}
@@ -81,26 +84,30 @@ func bindWithInput[In, Out any](
 	}
 }
 
-func bindInOut[In, Out any](r *Router, id protocol.EndpointId, fn func(context.Context, In) Out) {
-	bindWithInput(r, id, true, func(ctx context.Context, _ gateway.CallerContext, req In) (Out, *protocol.ApiError) {
+// BindPure registers a pure typed input->output endpoint handler locked to d's Req and Resp types.
+func BindPure[Req, Resp any](r *Router, d protocol.Descriptor[Req, Resp], fn func(context.Context, Req) Resp) {
+	bindWithInput(r, d.ID(), true, func(ctx context.Context, _ gateway.CallerContext, req Req) (Resp, *protocol.ApiError) {
 		return fn(ctx, req), nil
 	})
 }
 
-func bindInOutErr[In, Out any](r *Router, id protocol.EndpointId, fn func(context.Context, In) (Out, *protocol.ApiError)) {
-	bindWithInput(r, id, true, func(ctx context.Context, _ gateway.CallerContext, req In) (Out, *protocol.ApiError) {
+// Bind registers a fallible typed input->output endpoint handler locked to d's Req and Resp types.
+func Bind[Req, Resp any](r *Router, d protocol.Descriptor[Req, Resp], fn func(context.Context, Req) (Resp, *protocol.ApiError)) {
+	bindWithInput(r, d.ID(), true, func(ctx context.Context, _ gateway.CallerContext, req Req) (Resp, *protocol.ApiError) {
 		return fn(ctx, req)
 	})
 }
 
-func bindInVoidErr[In any](r *Router, id protocol.EndpointId, fn func(context.Context, In) *protocol.ApiError) {
-	bindWithInput(r, id, false, func(ctx context.Context, _ gateway.CallerContext, req In) (struct{}, *protocol.ApiError) {
-		return struct{}{}, fn(ctx, req)
+// BindInVoid registers a fallible typed input->void endpoint handler locked to d's Req type and NoOutput.
+func BindInVoid[Req any](r *Router, d protocol.Descriptor[Req, protocol.NoOutput], fn func(context.Context, Req) *protocol.ApiError) {
+	bindWithInput(r, d.ID(), false, func(ctx context.Context, _ gateway.CallerContext, req Req) (protocol.NoOutput, *protocol.ApiError) {
+		return protocol.NoOutput{}, fn(ctx, req)
 	})
 }
 
-func bindCallerOutErr[Out any](r *Router, id protocol.EndpointId, fn func(context.Context, gateway.CallerContext) (Out, *protocol.ApiError)) {
-	r.handlers[id] = endpointBinding{
+// BindCallerOut registers a caller-aware no-input endpoint handler locked to d's Resp type.
+func BindCallerOut[Resp any](r *Router, d protocol.Descriptor[protocol.NoInput, Resp], fn func(context.Context, gateway.CallerContext) (Resp, *protocol.ApiError)) {
+	r.handlers[d.ID()] = endpointBinding{
 		callJSON: func(ctx context.Context, caller gateway.CallerContext, _ json.RawMessage) (json.RawMessage, *protocol.ApiError) {
 			return encodePair(fn(ctx, caller))
 		},
@@ -111,13 +118,15 @@ func bindCallerOutErr[Out any](r *Router, id protocol.EndpointId, fn func(contex
 	}
 }
 
-func bindCallerInOutErr[In, Out any](r *Router, id protocol.EndpointId, fn func(context.Context, gateway.CallerContext, In) (Out, *protocol.ApiError)) {
-	bindWithInput(r, id, true, fn)
+// BindCaller registers a caller-aware typed input->output endpoint handler locked to d's Req and Resp types.
+func BindCaller[Req, Resp any](r *Router, d protocol.Descriptor[Req, Resp], fn func(context.Context, gateway.CallerContext, Req) (Resp, *protocol.ApiError)) {
+	bindWithInput(r, d.ID(), true, fn)
 }
 
-func bindCallerInVoidErr[In any](r *Router, id protocol.EndpointId, fn func(context.Context, gateway.CallerContext, In) *protocol.ApiError) {
-	bindWithInput(r, id, false, func(ctx context.Context, caller gateway.CallerContext, req In) (struct{}, *protocol.ApiError) {
-		return struct{}{}, fn(ctx, caller, req)
+// BindCallerVoid registers a caller-aware typed input->void endpoint handler locked to d's Req type and NoOutput.
+func BindCallerVoid[Req any](r *Router, d protocol.Descriptor[Req, protocol.NoOutput], fn func(context.Context, gateway.CallerContext, Req) *protocol.ApiError) {
+	bindWithInput(r, d.ID(), false, func(ctx context.Context, caller gateway.CallerContext, req Req) (protocol.NoOutput, *protocol.ApiError) {
+		return protocol.NoOutput{}, fn(ctx, caller, req)
 	})
 }
 
@@ -125,375 +134,377 @@ func (r *Router) registerEndpoints() {
 	r.handlers = make([]endpointBinding, len(protocol.AllEndpointIds))
 
 	// ── Agent / Skill / Runtime / Memory / Machine ───────────────────────────
-	bindOut(r, protocol.EndpointAgentList, r.d.agent.List)
-	bindInOut(r, protocol.EndpointAgentValidate, r.d.agent.Validate)
-	bindInOutErr(r, protocol.EndpointAgentCreate, r.d.agent.Create)
-	bindInOutErr(r, protocol.EndpointAgentUpdate, r.d.agent.Update)
-	bindInVoidErr(r, protocol.EndpointAgentDelete, func(ctx context.Context, req protocol.AgentDeleteInput) *protocol.ApiError {
+	BindOut(r, protocol.OpAgentList, r.d.agent.List)
+	BindPure(r, protocol.OpAgentValidate, r.d.agent.Validate)
+	Bind(r, protocol.OpAgentCreate, r.d.agent.Create)
+	Bind(r, protocol.OpAgentUpdate, r.d.agent.Update)
+	BindInVoid(r, protocol.OpAgentDelete, func(ctx context.Context, req protocol.AgentDeleteInput) *protocol.ApiError {
 		return r.d.agent.Delete(ctx, req.Id)
 	})
-	bindOut(r, protocol.EndpointAgentTemplateList, r.d.agent.TemplateList)
-	bindInOutErr(r, protocol.EndpointAgentTemplateInstall, r.d.agent.TemplateInstall)
-	bindOut(r, protocol.EndpointSkillList, r.d.agent.SkillList)
-	bindInOutErr(r, protocol.EndpointSkillCreate, r.d.agent.SkillCreate)
-	bindInOutErr(r, protocol.EndpointSkillUpdate, r.d.agent.SkillUpdate)
-	bindInVoidErr(r, protocol.EndpointSkillDelete, func(ctx context.Context, req protocol.SkillDeleteInput) *protocol.ApiError {
+	BindOut(r, protocol.OpAgentTemplateList, r.d.agent.TemplateList)
+	Bind(r, protocol.OpAgentTemplateInstall, r.d.agent.TemplateInstall)
+	BindOut(r, protocol.OpSkillList, r.d.agent.SkillList)
+	Bind(r, protocol.OpSkillCreate, r.d.agent.SkillCreate)
+	Bind(r, protocol.OpSkillUpdate, r.d.agent.SkillUpdate)
+	BindInVoid(r, protocol.OpSkillDelete, func(ctx context.Context, req protocol.SkillDeleteInput) *protocol.ApiError {
 		return r.d.agent.SkillDelete(ctx, req.Id)
 	})
-	bindOut(r, protocol.EndpointRuntimeList, r.d.agent.RuntimeList)
-	bindInOutErr(r, protocol.EndpointRuntimeRefresh, func(ctx context.Context, req protocol.RuntimeRefreshInput) (protocol.RuntimeInfo, *protocol.ApiError) {
+	BindOut(r, protocol.OpRuntimeList, r.d.agent.RuntimeList)
+	Bind(r, protocol.OpRuntimeRefresh, func(ctx context.Context, req protocol.RuntimeRefreshInput) (protocol.RuntimeInfo, *protocol.ApiError) {
 		return r.d.agent.RuntimeRefresh(ctx, req.Id)
 	})
-	bindInOutErr(r, protocol.EndpointRuntimeInstall, func(ctx context.Context, req protocol.RuntimeLifecycleInput) (protocol.RuntimeInstallResult, *protocol.ApiError) {
+	Bind(r, protocol.OpRuntimeInstall, func(ctx context.Context, req protocol.RuntimeLifecycleInput) (protocol.RuntimeInstallResult, *protocol.ApiError) {
 		return r.d.agent.RuntimeInstall(ctx, req.Id)
 	})
-	bindInOutErr(r, protocol.EndpointRuntimeUpgrade, func(ctx context.Context, req protocol.RuntimeLifecycleInput) (protocol.RuntimeUpgradeResult, *protocol.ApiError) {
+	Bind(r, protocol.OpRuntimeUpgrade, func(ctx context.Context, req protocol.RuntimeLifecycleInput) (protocol.RuntimeUpgradeResult, *protocol.ApiError) {
 		return r.d.agent.RuntimeUpgrade(ctx, req.Id)
 	})
-	bindInOutErr(r, protocol.EndpointRuntimeAuthLogin, r.d.agent.RuntimeAuthLogin)
-	bindInOutErr(r, protocol.EndpointRuntimeAuthLogout, func(ctx context.Context, req protocol.RuntimeLifecycleInput) (protocol.RuntimeAuthLogoutResult, *protocol.ApiError) {
+	Bind(r, protocol.OpRuntimeAuthLogin, r.d.agent.RuntimeAuthLogin)
+	Bind(r, protocol.OpRuntimeAuthLogout, func(ctx context.Context, req protocol.RuntimeLifecycleInput) (protocol.RuntimeAuthLogoutResult, *protocol.ApiError) {
 		return r.d.agent.RuntimeAuthLogout(ctx, req.Id)
 	})
-	bindInOutErr(r, protocol.EndpointRuntimeSettingUpdate, r.d.agent.RuntimeSettingUpdate)
-	bindInOut(r, protocol.EndpointRuntimeMcpList, r.d.agent.McpList)
-	bindInOutErr(r, protocol.EndpointRuntimeMcpInstall, r.d.agent.McpInstall)
-	bindInOutErr(r, protocol.EndpointRuntimeMcpUninstall, r.d.agent.McpUninstall)
-	bindInOutErr(r, protocol.EndpointRuntimeMcpServerList, r.d.agent.McpServerList)
-	bindInOutErr(r, protocol.EndpointRuntimeMcpServerSave, r.d.agent.McpServerSave)
-	bindInOutErr(r, protocol.EndpointRuntimeMcpServerToggle, r.d.agent.McpServerToggle)
-	bindInOutErr(r, protocol.EndpointRuntimeMcpServerRemove, r.d.agent.McpServerRemove)
-	bindInOutErr(r, protocol.EndpointMemoryList, r.d.agent.MemoryList)
-	bindInOutErr(r, protocol.EndpointMemoryRecall, r.d.agent.MemoryRecall)
-	bindInOutErr(r, protocol.EndpointMemoryCreate, r.d.agent.MemoryCreate)
-	bindInOutErr(r, protocol.EndpointMemorySearch, r.d.agent.MemorySearch)
-	bindInVoidErr(r, protocol.EndpointMemoryDelete, r.d.agent.MemoryDelete)
-	bindInOutErr(r, protocol.EndpointMemoryPreviewDelete, r.d.agent.MemoryPreviewDelete)
-	bindOut(r, protocol.EndpointMachineList, r.d.agent.MachineList)
-	bindInOutErr(r, protocol.EndpointMachineExec, r.d.agent.MachineExec)
+	Bind(r, protocol.OpRuntimeSettingUpdate, r.d.agent.RuntimeSettingUpdate)
+	BindPure(r, protocol.OpRuntimeMcpList, r.d.agent.McpList)
+	Bind(r, protocol.OpRuntimeMcpInstall, r.d.agent.McpInstall)
+	Bind(r, protocol.OpRuntimeMcpUninstall, r.d.agent.McpUninstall)
+	Bind(r, protocol.OpRuntimeMcpServerList, r.d.agent.McpServerList)
+	Bind(r, protocol.OpRuntimeMcpServerSave, r.d.agent.McpServerSave)
+	Bind(r, protocol.OpRuntimeMcpServerToggle, r.d.agent.McpServerToggle)
+	Bind(r, protocol.OpRuntimeMcpServerRemove, r.d.agent.McpServerRemove)
+	Bind(r, protocol.OpMemoryList, r.d.agent.MemoryList)
+	Bind(r, protocol.OpMemoryRecall, r.d.agent.MemoryRecall)
+	Bind(r, protocol.OpMemoryCreate, r.d.agent.MemoryCreate)
+	Bind(r, protocol.OpMemorySearch, r.d.agent.MemorySearch)
+	BindInVoid(r, protocol.OpMemoryDelete, r.d.agent.MemoryDelete)
+	Bind(r, protocol.OpMemoryPreviewDelete, r.d.agent.MemoryPreviewDelete)
+	BindOut(r, protocol.OpMachineList, r.d.agent.MachineList)
+	Bind(r, protocol.OpMachineExec, r.d.agent.MachineExec)
 
 	// ── Repo / GitHub / Project ──────────────────────────────────────────────
-	bindOut(r, protocol.EndpointGithubGet, func(context.Context) protocol.GitHubStatus { return r.d.repo.GitHubGet() })
-	bindOut(r, protocol.EndpointGithubRefresh, r.d.repo.GitHubRefresh)
-	bindOut(r, protocol.EndpointRepoList, r.d.repo.List)
-	bindInOut(r, protocol.EndpointRepoValidate, func(_ context.Context, req protocol.NewRepo) protocol.Validation {
+	BindOut(r, protocol.OpGithubGet, func(context.Context) protocol.GitHubStatus { return r.d.repo.GitHubGet() })
+	BindOut(r, protocol.OpGithubRefresh, r.d.repo.GitHubRefresh)
+	BindOut(r, protocol.OpRepoList, r.d.repo.List)
+	BindPure(r, protocol.OpRepoValidate, func(_ context.Context, req protocol.NewRepo) protocol.Validation {
 		return r.d.repo.Validate(req)
 	})
-	bindInOutErr(r, protocol.EndpointRepoCreate, r.d.repo.Create)
-	bindInOutErr(r, protocol.EndpointRepoMount, r.d.repo.Mount)
-	bindInVoidErr(r, protocol.EndpointRepoUnmount, func(ctx context.Context, req protocol.RepoUnmountInput) *protocol.ApiError {
+	Bind(r, protocol.OpRepoCreate, r.d.repo.Create)
+	Bind(r, protocol.OpRepoMount, r.d.repo.Mount)
+	BindInVoid(r, protocol.OpRepoUnmount, func(ctx context.Context, req protocol.RepoUnmountInput) *protocol.ApiError {
 		return r.d.repo.Unmount(ctx, req.Id)
 	})
-	bindInOutErr(r, protocol.EndpointRepoTemplateList, func(ctx context.Context, req protocol.RepoTemplateListInput) (protocol.RepoTemplates, *protocol.ApiError) {
+	Bind(r, protocol.OpRepoTemplateList, func(ctx context.Context, req protocol.RepoTemplateListInput) (protocol.RepoTemplates, *protocol.ApiError) {
 		return r.d.repo.Templates(ctx, req.Id)
 	})
-	bindOut(r, protocol.EndpointProjectList, r.d.project.List)
-	bindInOutErr(r, protocol.EndpointProjectCreate, r.d.project.Create)
-	bindInOutErr(r, protocol.EndpointProjectUpdate, r.d.project.Update)
-	bindInVoidErr(r, protocol.EndpointProjectDelete, func(ctx context.Context, req protocol.ProjectDeleteInput) *protocol.ApiError {
+	BindOut(r, protocol.OpProjectList, r.d.project.List)
+	Bind(r, protocol.OpProjectCreate, r.d.project.Create)
+	Bind(r, protocol.OpProjectUpdate, r.d.project.Update)
+	BindInVoid(r, protocol.OpProjectDelete, func(ctx context.Context, req protocol.ProjectDeleteInput) *protocol.ApiError {
 		return r.d.project.Delete(ctx, req.Id)
 	})
-	bindInOutErr(r, protocol.EndpointComputerKillSwitch, r.d.computer.KillSwitch)
+	Bind(r, protocol.OpComputerKillSwitch, r.d.computer.KillSwitch)
 
 	// ── Sessions ─────────────────────────────────────────────────────────────
-	bindInVoidErr(r, protocol.EndpointSessionStop, func(ctx context.Context, req protocol.SessionStopInput) *protocol.ApiError {
+	BindInVoid(r, protocol.OpSessionStop, func(ctx context.Context, req protocol.SessionStopInput) *protocol.ApiError {
 		return r.d.agent.SessionStop(ctx, req.Id)
 	})
-	bindInOut(r, protocol.EndpointSessionList, r.d.agent.SessionList)
-	bindInOutErr(r, protocol.EndpointSessionGet, func(ctx context.Context, req protocol.SessionGetInput) (protocol.Session, *protocol.ApiError) {
+	BindPure(r, protocol.OpSessionList, r.d.agent.SessionList)
+	Bind(r, protocol.OpSessionGet, func(ctx context.Context, req protocol.SessionGetInput) (protocol.Session, *protocol.ApiError) {
 		return r.d.agent.SessionGet(ctx, req.Id)
 	})
-	bindInOutErr(r, protocol.EndpointSessionEventList, r.d.agent.SessionEventList)
-	bindInOutErr(r, protocol.EndpointSessionOpenWorkspace, r.d.agent.SessionOpenWorkspace)
-	bindInVoidErr(r, protocol.EndpointSessionCloseWorkspace, func(ctx context.Context, req protocol.SessionCloseWorkspaceInput) *protocol.ApiError {
+	Bind(r, protocol.OpSessionEventList, r.d.agent.SessionEventList)
+	Bind(r, protocol.OpSessionOpenWorkspace, r.d.agent.SessionOpenWorkspace)
+	BindInVoid(r, protocol.OpSessionCloseWorkspace, func(ctx context.Context, req protocol.SessionCloseWorkspaceInput) *protocol.ApiError {
 		return r.d.agent.SessionCloseWorkspace(ctx, req.Id)
 	})
-	bindInOutErr(r, protocol.EndpointSessionSend, func(ctx context.Context, req protocol.SessionSendInput) (protocol.Session, *protocol.ApiError) {
+	Bind(r, protocol.OpSessionSend, func(ctx context.Context, req protocol.SessionSendInput) (protocol.Session, *protocol.ApiError) {
 		if err := r.d.agent.SessionSend(ctx, req); err != nil {
 			return protocol.Session{}, err
 		}
 		return r.d.agent.SessionGet(ctx, req.Id)
 	})
-	bindInVoidErr(r, protocol.EndpointSessionRespondPermission, r.d.agent.SessionRespondPermission)
-	bindInVoidErr(r, protocol.EndpointSessionRespondInteraction, r.d.agent.SessionRespondInteraction)
-	bindInOutErr(r, protocol.EndpointSessionSetConfig, func(ctx context.Context, req protocol.SessionSetConfigInput) (protocol.SessionWorkspace, *protocol.ApiError) {
+	BindInVoid(r, protocol.OpSessionRespondPermission, r.d.agent.SessionRespondPermission)
+	BindInVoid(r, protocol.OpSessionRespondInteraction, r.d.agent.SessionRespondInteraction)
+	Bind(r, protocol.OpSessionSetConfig, func(ctx context.Context, req protocol.SessionSetConfigInput) (protocol.SessionWorkspace, *protocol.ApiError) {
 		return r.d.agent.SessionSetConfigWorkspace(ctx, req)
 	})
-	bindInOutErr(r, protocol.EndpointSessionChildTranscript, r.d.agent.SessionChildTranscript)
-	bindInOutErr(r, protocol.EndpointSessionCompact, func(ctx context.Context, req protocol.SessionCompactInput) (protocol.SessionCompactResult, *protocol.ApiError) {
+	Bind(r, protocol.OpSessionChildTranscript, r.d.agent.SessionChildTranscript)
+	Bind(r, protocol.OpSessionCompact, func(ctx context.Context, req protocol.SessionCompactInput) (protocol.SessionCompactResult, *protocol.ApiError) {
 		return r.d.agent.SessionCompact(ctx, req.Id)
 	})
-	bindInOutErr(r, protocol.EndpointSessionEvalCreate, r.d.agent.SessionEvalCreate)
-	bindInOut(r, protocol.EndpointSessionApprovalList, r.d.agent.SessionApprovalList)
-	bindInVoidErr(r, protocol.EndpointSessionApprovalResolve, r.d.agent.SessionApprovalResolve)
-	bindInOutErr(r, protocol.EndpointSessionCrew, r.d.agent.SessionCrew)
-	bindInOutErr(r, protocol.EndpointSessionCrewSend, r.d.agent.SessionCrewSend)
-	bindInOutErr(r, protocol.EndpointSessionCrewStop, r.d.agent.SessionCrewStop)
+	Bind(r, protocol.OpSessionEvalCreate, r.d.agent.SessionEvalCreate)
+	BindPure(r, protocol.OpSessionApprovalList, r.d.agent.SessionApprovalList)
+	BindInVoid(r, protocol.OpSessionApprovalResolve, r.d.agent.SessionApprovalResolve)
+	Bind(r, protocol.OpSessionCrew, r.d.agent.SessionCrew)
+	Bind(r, protocol.OpSessionCrewSend, r.d.agent.SessionCrewSend)
+	Bind(r, protocol.OpSessionCrewStop, r.d.agent.SessionCrewStop)
 
 	// ── Issues ───────────────────────────────────────────────────────────────
-	bindInOutErr(r, protocol.EndpointIssueCommentList, func(ctx context.Context, req protocol.IssueCommentListInput) ([]protocol.IssueComment, *protocol.ApiError) {
+	Bind(r, protocol.OpIssueCommentList, func(ctx context.Context, req protocol.IssueCommentListInput) ([]protocol.IssueComment, *protocol.ApiError) {
 		return r.d.issue.CommentList(ctx, req.Id)
 	})
-	bindInOutErr(r, protocol.EndpointIssueCommentCreate, r.d.issue.CommentCreate)
-	bindInVoidErr(r, protocol.EndpointIssueCommentDelete, func(ctx context.Context, req protocol.IssueCommentDeleteInput) *protocol.ApiError {
+	Bind(r, protocol.OpIssueCommentCreate, r.d.issue.CommentCreate)
+	BindInVoid(r, protocol.OpIssueCommentDelete, func(ctx context.Context, req protocol.IssueCommentDeleteInput) *protocol.ApiError {
 		return r.d.issue.CommentDelete(ctx, req.Id, req.CommentId)
 	})
-	bindInOutErr(r, protocol.EndpointIssueDiffGet, func(ctx context.Context, req protocol.IssueDiffGetInput) (protocol.Changes, *protocol.ApiError) {
+	Bind(r, protocol.OpIssueDiffGet, func(ctx context.Context, req protocol.IssueDiffGetInput) (protocol.Changes, *protocol.ApiError) {
 		return r.d.issue.Diff(ctx, req.Id)
 	})
-	bindOut(r, protocol.EndpointIssueHistoryList, r.d.issue.HistoryList)
-	bindInOut(r, protocol.EndpointIssueList, r.d.issue.List)
-	bindInOutErr(r, protocol.EndpointIssueReview, r.d.issue.Review)
-	bindInOutErr(r, protocol.EndpointIssueGet, func(ctx context.Context, req protocol.IssueGetInput) (protocol.Issue, *protocol.ApiError) {
+	BindOut(r, protocol.OpIssueHistoryList, r.d.issue.HistoryList)
+	BindPure(r, protocol.OpIssueList, r.d.issue.List)
+	Bind(r, protocol.OpIssueReview, r.d.issue.Review)
+	Bind(r, protocol.OpIssueGet, func(ctx context.Context, req protocol.IssueGetInput) (protocol.Issue, *protocol.ApiError) {
 		return r.d.issue.Get(ctx, req.Id)
 	})
-	bindInOutErr(r, protocol.EndpointIssueTimelineGet, func(ctx context.Context, req protocol.IssueTimelineGetInput) (protocol.IssueTimeline, *protocol.ApiError) {
+	Bind(r, protocol.OpIssueTimelineGet, func(ctx context.Context, req protocol.IssueTimelineGetInput) (protocol.IssueTimeline, *protocol.ApiError) {
 		return r.d.issue.Timeline(ctx, req.Id)
 	})
-	bindInOutErr(r, protocol.EndpointIssueCreate, r.d.issue.Create)
-	bindInOutErr(r, protocol.EndpointIssueUpdate, r.d.issue.Update)
-	bindInVoidErr(r, protocol.EndpointIssueDelete, func(ctx context.Context, req protocol.IssueDeleteInput) *protocol.ApiError {
+	Bind(r, protocol.OpIssueCreate, r.d.issue.Create)
+	Bind(r, protocol.OpIssueUpdate, r.d.issue.Update)
+	BindInVoid(r, protocol.OpIssueDelete, func(ctx context.Context, req protocol.IssueDeleteInput) *protocol.ApiError {
 		return r.d.issue.Delete(ctx, req.Id)
 	})
-	bindInOutErr(r, protocol.EndpointIssuePreviewDelete, func(ctx context.Context, req protocol.IssueDeleteInput) (protocol.Preview, *protocol.ApiError) {
+	Bind(r, protocol.OpIssuePreviewDelete, func(ctx context.Context, req protocol.IssueDeleteInput) (protocol.Preview, *protocol.ApiError) {
 		return r.d.issue.PreviewDelete(ctx, req.Id)
 	})
-	bindInOutErr(r, protocol.EndpointIssueStatusUpdate, r.d.issue.UpdateStatus)
-	bindInOutErr(r, protocol.EndpointIssueStatusPreviewUpdate, r.d.issue.PreviewStatusUpdate)
-	bindInOut(r, protocol.EndpointIssueRetroGet, func(ctx context.Context, req protocol.IssueRetroGetInput) protocol.IssueRetroReport {
+	Bind(r, protocol.OpIssueStatusUpdate, r.d.issue.UpdateStatus)
+	Bind(r, protocol.OpIssueStatusPreviewUpdate, r.d.issue.PreviewStatusUpdate)
+	BindPure(r, protocol.OpIssueRetroGet, func(ctx context.Context, req protocol.IssueRetroGetInput) protocol.IssueRetroReport {
 		win := protocol.RetroWindowDays7
 		if req.Window != nil {
 			win = *req.Window
 		}
 		return r.d.issue.Retro(ctx, win)
 	})
-	bindOut(r, protocol.EndpointIssueDigestGet, r.d.issue.Digest)
-	bindOut(r, protocol.EndpointIssueTriageList, r.d.issue.TriageList)
-	bindInOutErr(r, protocol.EndpointIssueTriageSuggest, r.d.issue.TriageSuggest)
-	bindInOutErr(r, protocol.EndpointIssueTriageConfirm, func(ctx context.Context, req protocol.BacklogTriageConfirmInput) (protocol.AppliedIssue, *protocol.ApiError) {
+	BindPure(r, protocol.OpIssueDigestGet, func(ctx context.Context, _ protocol.IssueDigestGetInput) protocol.MorningDigest {
+		return r.d.issue.Digest(ctx)
+	})
+	BindOut(r, protocol.OpIssueTriageList, r.d.issue.TriageList)
+	Bind(r, protocol.OpIssueTriageSuggest, r.d.issue.TriageSuggest)
+	Bind(r, protocol.OpIssueTriageConfirm, func(ctx context.Context, req protocol.BacklogTriageConfirmInput) (protocol.AppliedIssue, *protocol.ApiError) {
 		return r.d.issue.TriageConfirm(ctx, req.Id)
 	})
-	bindInVoidErr(r, protocol.EndpointIssueTriageDismiss, func(ctx context.Context, req protocol.BacklogTriageDismissInput) *protocol.ApiError {
+	BindInVoid(r, protocol.OpIssueTriageDismiss, func(ctx context.Context, req protocol.BacklogTriageDismissInput) *protocol.ApiError {
 		return r.d.issue.TriageDismiss(ctx, req.Id)
 	})
 
 	// ── Crons / Channels / Connectors ────────────────────────────────────────
-	bindInOutErr(r, protocol.EndpointCronCreate, r.d.cron.Create)
-	bindOut(r, protocol.EndpointCronList, r.d.cron.List)
-	bindInVoidErr(r, protocol.EndpointCronUpdate, r.d.cron.Update)
-	bindInVoidErr(r, protocol.EndpointCronDelete, func(ctx context.Context, req protocol.CronDeleteInput) *protocol.ApiError {
+	Bind(r, protocol.OpCronCreate, r.d.cron.Create)
+	BindOut(r, protocol.OpCronList, r.d.cron.List)
+	BindInVoid(r, protocol.OpCronUpdate, r.d.cron.Update)
+	BindInVoid(r, protocol.OpCronDelete, func(ctx context.Context, req protocol.CronDeleteInput) *protocol.ApiError {
 		return r.d.cron.Delete(ctx, req.Id)
 	})
-	bindInVoidErr(r, protocol.EndpointChannelMessageSend, func(ctx context.Context, req protocol.SayRequest) *protocol.ApiError {
+	BindInVoid(r, protocol.OpChannelMessageSend, func(ctx context.Context, req protocol.SayRequest) *protocol.ApiError {
 		_, err := r.d.channel.Send(ctx, req)
 		return err
 	})
-	bindInOutErr(r, protocol.EndpointChannelCreate, r.d.channel.Create)
-	bindInVoidErr(r, protocol.EndpointChannelUpdate, r.d.channel.Update)
-	bindInOutErr(r, protocol.EndpointChannelMessageList, r.d.channel.MessageList)
-	bindInVoidErr(r, protocol.EndpointChannelMarkRead, r.d.channel.MarkRead)
-	bindInOutErr(r, protocol.EndpointChannelMessageUpdate, r.d.channel.MessageUpdate)
-	bindInVoidErr(r, protocol.EndpointChannelMessageDelete, func(ctx context.Context, req protocol.ChannelMessageDeleteInput) *protocol.ApiError {
+	Bind(r, protocol.OpChannelCreate, r.d.channel.Create)
+	BindInVoid(r, protocol.OpChannelUpdate, r.d.channel.Update)
+	Bind(r, protocol.OpChannelMessageList, r.d.channel.MessageList)
+	BindInVoid(r, protocol.OpChannelMarkRead, r.d.channel.MarkRead)
+	Bind(r, protocol.OpChannelMessageUpdate, r.d.channel.MessageUpdate)
+	BindInVoid(r, protocol.OpChannelMessageDelete, func(ctx context.Context, req protocol.ChannelMessageDeleteInput) *protocol.ApiError {
 		return r.d.channel.MessageDelete(ctx, req.Id)
 	})
-	bindInOut(r, protocol.EndpointChannelMessageSearch, r.d.channel.MessageSearch)
-	bindInOutErr(r, protocol.EndpointChannelReactionSet, r.d.channel.ReactionSet)
-	bindInOutErr(r, protocol.EndpointChannelPinSet, r.d.channel.PinSet)
-	bindInOutErr(r, protocol.EndpointChannelPinList, func(ctx context.Context, req protocol.ChannelPinListInput) ([]protocol.ChatMessage, *protocol.ApiError) {
+	BindPure(r, protocol.OpChannelMessageSearch, r.d.channel.MessageSearch)
+	Bind(r, protocol.OpChannelReactionSet, r.d.channel.ReactionSet)
+	Bind(r, protocol.OpChannelPinSet, r.d.channel.PinSet)
+	Bind(r, protocol.OpChannelPinList, func(ctx context.Context, req protocol.ChannelPinListInput) ([]protocol.ChatMessage, *protocol.ApiError) {
 		return r.d.channel.PinList(ctx, req.Id)
 	})
-	bindInOutErr(r, protocol.EndpointChannelThreadCreate, r.d.channel.ThreadCreate)
-	bindInVoidErr(r, protocol.EndpointChannelArchiveSet, r.d.channel.ArchiveSet)
-	bindInVoidErr(r, protocol.EndpointChannelDelete, func(ctx context.Context, req protocol.ChannelPinListInput) *protocol.ApiError {
+	Bind(r, protocol.OpChannelThreadCreate, r.d.channel.ThreadCreate)
+	BindInVoid(r, protocol.OpChannelArchiveSet, r.d.channel.ArchiveSet)
+	BindInVoid(r, protocol.OpChannelDelete, func(ctx context.Context, req protocol.ChannelPinListInput) *protocol.ApiError {
 		return r.d.channel.Delete(ctx, req.Id)
 	})
-	bindInOutErr(r, protocol.EndpointChannelPreviewDelete, func(ctx context.Context, req protocol.ChannelPinListInput) (protocol.Preview, *protocol.ApiError) {
+	Bind(r, protocol.OpChannelPreviewDelete, func(ctx context.Context, req protocol.ChannelPinListInput) (protocol.Preview, *protocol.ApiError) {
 		return r.d.channel.PreviewDelete(ctx, req.Id)
 	})
-	bindInOutErr(r, protocol.EndpointChannelDirectCreate, r.d.channel.DirectCreate)
-	bindInVoidErr(r, protocol.EndpointChannelNotifySet, r.d.channel.NotifySet)
-	bindInVoidErr(r, protocol.EndpointChannelMarkUnread, r.d.channel.MarkUnread)
-	bindOut(r, protocol.EndpointChannelList, r.d.channel.List)
-	bindOut(r, protocol.EndpointChannelUnreadList, r.d.channel.UnreadList)
-	bindInVoidErr(r, protocol.EndpointChannelMemberAdd, r.d.channel.MemberAdd)
-	bindInVoidErr(r, protocol.EndpointChannelMemberRemove, r.d.channel.MemberRemove)
-	bindInOutErr(r, protocol.EndpointConnectorLogin, r.d.connector.Login)
-	bindInOutErr(r, protocol.EndpointConnectorVerify, r.d.connector.Verify)
-	bindInOutErr(r, protocol.EndpointConnectorLogout, r.d.connector.Logout)
-	bindInOutErr(r, protocol.EndpointConnectorChannelSet, r.d.connector.SetChannel)
-	bindInOutErr(r, protocol.EndpointConnectorOutboxClear, r.d.connector.ClearOutbox)
+	Bind(r, protocol.OpChannelDirectCreate, r.d.channel.DirectCreate)
+	BindInVoid(r, protocol.OpChannelNotifySet, r.d.channel.NotifySet)
+	BindInVoid(r, protocol.OpChannelMarkUnread, r.d.channel.MarkUnread)
+	BindOut(r, protocol.OpChannelList, r.d.channel.List)
+	BindOut(r, protocol.OpChannelUnreadList, r.d.channel.UnreadList)
+	BindInVoid(r, protocol.OpChannelMemberAdd, r.d.channel.MemberAdd)
+	BindInVoid(r, protocol.OpChannelMemberRemove, r.d.channel.MemberRemove)
+	Bind(r, protocol.OpConnectorLogin, r.d.connector.Login)
+	Bind(r, protocol.OpConnectorVerify, r.d.connector.Verify)
+	Bind(r, protocol.OpConnectorLogout, r.d.connector.Logout)
+	Bind(r, protocol.OpConnectorChannelSet, r.d.connector.SetChannel)
+	Bind(r, protocol.OpConnectorOutboxClear, r.d.connector.ClearOutbox)
 
 	// ── Media / Library / Attachments / Voice ────────────────────────────────
-	bindInOutErr(r, protocol.EndpointMediaDialogueCreate, r.d.media.DialogueCreate)
-	bindInOutErr(r, protocol.EndpointMediaVoiceDesignCreate, r.d.media.VoiceDesignCreate)
-	bindInOutErr(r, protocol.EndpointMediaCloneCreate, r.d.media.CloneCreate)
-	bindInOutErr(r, protocol.EndpointMediaTranscriptionCreate, r.d.media.TranscriptionCreate)
-	bindInOutErr(r, protocol.EndpointMediaAudioResume, func(ctx context.Context, req protocol.MediaJobRequest) (protocol.MediaAudioJob, *protocol.ApiError) {
+	Bind(r, protocol.OpMediaDialogueCreate, r.d.media.DialogueCreate)
+	Bind(r, protocol.OpMediaVoiceDesignCreate, r.d.media.VoiceDesignCreate)
+	Bind(r, protocol.OpMediaCloneCreate, r.d.media.CloneCreate)
+	Bind(r, protocol.OpMediaTranscriptionCreate, r.d.media.TranscriptionCreate)
+	Bind(r, protocol.OpMediaAudioResume, func(ctx context.Context, req protocol.MediaJobRequest) (protocol.MediaAudioJob, *protocol.ApiError) {
 		return r.d.media.AudioResume(ctx, req.Id)
 	})
-	bindInOutErr(r, protocol.EndpointMediaAudioPreviewCleanup, func(ctx context.Context, req protocol.MediaJobRequest) (protocol.Preview, *protocol.ApiError) {
+	Bind(r, protocol.OpMediaAudioPreviewCleanup, func(ctx context.Context, req protocol.MediaJobRequest) (protocol.Preview, *protocol.ApiError) {
 		return r.d.media.AudioPreviewCleanup(ctx, req.Id)
 	})
-	bindInOutErr(r, protocol.EndpointMediaAudioCleanup, func(ctx context.Context, req protocol.MediaJobRequest) (protocol.MediaAudioJob, *protocol.ApiError) {
+	Bind(r, protocol.OpMediaAudioCleanup, func(ctx context.Context, req protocol.MediaJobRequest) (protocol.MediaAudioJob, *protocol.ApiError) {
 		return r.d.media.AudioCleanup(ctx, req.Id)
 	})
-	bindInOutErr(r, protocol.EndpointMediaInputCreate, r.d.media.InputCreate)
-	bindInOutErr(r, protocol.EndpointMediaInputAdopt, func(ctx context.Context, req protocol.MediaInputAdoptInput) (protocol.MediaInput, *protocol.ApiError) {
+	Bind(r, protocol.OpMediaInputCreate, r.d.media.InputCreate)
+	Bind(r, protocol.OpMediaInputAdopt, func(ctx context.Context, req protocol.MediaInputAdoptInput) (protocol.MediaInput, *protocol.ApiError) {
 		return r.d.media.InputAdopt(ctx, req.Attachment)
 	})
-	bindOut(r, protocol.EndpointMediaInputList, r.d.media.InputList)
-	bindInVoidErr(r, protocol.EndpointMediaInputDelete, func(ctx context.Context, req protocol.MediaJobRequest) *protocol.ApiError {
+	BindOut(r, protocol.OpMediaInputList, r.d.media.InputList)
+	BindInVoid(r, protocol.OpMediaInputDelete, func(ctx context.Context, req protocol.MediaJobRequest) *protocol.ApiError {
 		return r.d.media.InputDelete(ctx, req.Id)
 	})
-	bindCallerInOutErr(r, protocol.EndpointMediaImageCreate, func(ctx context.Context, caller gateway.CallerContext, req protocol.MediaImageRequest) (protocol.MediaImageJob, *protocol.ApiError) {
+	BindCaller(r, protocol.OpMediaImageCreate, func(ctx context.Context, caller gateway.CallerContext, req protocol.MediaImageRequest) (protocol.MediaImageJob, *protocol.ApiError) {
 		return r.d.media.ImageCreateWithSource(ctx, req, r.mediaSourceFromCaller(ctx, caller))
 	})
-	bindInOutErr(r, protocol.EndpointMediaUnderstandingCreate, r.d.media.UnderstandingCreate)
-	bindInOutErr(r, protocol.EndpointMediaUnderstandingAuthorize, r.d.media.UnderstandingAuthorize)
-	bindInOutErr(r, protocol.EndpointMediaUnderstandingStart, func(ctx context.Context, req protocol.MediaJobRequest) (protocol.MediaUnderstandingJob, *protocol.ApiError) {
+	Bind(r, protocol.OpMediaUnderstandingCreate, r.d.media.UnderstandingCreate)
+	Bind(r, protocol.OpMediaUnderstandingAuthorize, r.d.media.UnderstandingAuthorize)
+	Bind(r, protocol.OpMediaUnderstandingStart, func(ctx context.Context, req protocol.MediaJobRequest) (protocol.MediaUnderstandingJob, *protocol.ApiError) {
 		return r.d.media.UnderstandingStart(ctx, req.Id)
 	})
-	bindCallerInOutErr(r, protocol.EndpointMediaSpeechCreate, func(ctx context.Context, caller gateway.CallerContext, req protocol.MediaSpeechRequest) (protocol.MediaSpeechJob, *protocol.ApiError) {
+	BindCaller(r, protocol.OpMediaSpeechCreate, func(ctx context.Context, caller gateway.CallerContext, req protocol.MediaSpeechRequest) (protocol.MediaSpeechJob, *protocol.ApiError) {
 		return r.d.media.SpeechCreateWithSource(ctx, req, r.mediaSourceFromCaller(ctx, caller))
 	})
-	bindInOutErr(r, protocol.EndpointMediaSpeechResume, func(ctx context.Context, req protocol.MediaJobRequest) (protocol.MediaSpeechJob, *protocol.ApiError) {
+	Bind(r, protocol.OpMediaSpeechResume, func(ctx context.Context, req protocol.MediaJobRequest) (protocol.MediaSpeechJob, *protocol.ApiError) {
 		return r.d.media.SpeechResume(ctx, req.Id)
 	})
-	bindInOutErr(r, protocol.EndpointMediaUnderstandingCleanup, func(ctx context.Context, req protocol.MediaJobRequest) (protocol.MediaUnderstandingJob, *protocol.ApiError) {
+	Bind(r, protocol.OpMediaUnderstandingCleanup, func(ctx context.Context, req protocol.MediaJobRequest) (protocol.MediaUnderstandingJob, *protocol.ApiError) {
 		return r.d.media.UnderstandingCleanup(ctx, req.Id)
 	})
-	bindInOutErr(r, protocol.EndpointMediaJobGet, func(ctx context.Context, req protocol.MediaJobRequest) (protocol.MediaJob, *protocol.ApiError) {
+	Bind(r, protocol.OpMediaJobGet, func(ctx context.Context, req protocol.MediaJobRequest) (protocol.MediaJob, *protocol.ApiError) {
 		return r.d.media.JobGet(ctx, req.Id)
 	})
-	bindInOutErr(r, protocol.EndpointMediaJobCancel, func(ctx context.Context, req protocol.MediaJobRequest) (protocol.MediaJob, *protocol.ApiError) {
+	Bind(r, protocol.OpMediaJobCancel, func(ctx context.Context, req protocol.MediaJobRequest) (protocol.MediaJob, *protocol.ApiError) {
 		return r.d.media.JobCancel(ctx, req.Id)
 	})
-	bindInOutErr(r, protocol.EndpointMediaJobPreviewRelease, func(ctx context.Context, req protocol.MediaJobRequest) (protocol.Preview, *protocol.ApiError) {
+	Bind(r, protocol.OpMediaJobPreviewRelease, func(ctx context.Context, req protocol.MediaJobRequest) (protocol.Preview, *protocol.ApiError) {
 		return r.d.media.JobPreviewRelease(ctx, req.Id)
 	})
-	bindInOutErr(r, protocol.EndpointMediaJobRelease, func(ctx context.Context, req protocol.MediaJobRequest) (protocol.MediaJob, *protocol.ApiError) {
+	Bind(r, protocol.OpMediaJobRelease, func(ctx context.Context, req protocol.MediaJobRequest) (protocol.MediaJob, *protocol.ApiError) {
 		return r.d.media.JobRelease(ctx, req.Id)
 	})
-	bindInOutErr(r, protocol.EndpointMediaJobDownload, func(ctx context.Context, req protocol.MediaJobRequest) (protocol.MediaJob, *protocol.ApiError) {
+	Bind(r, protocol.OpMediaJobDownload, func(ctx context.Context, req protocol.MediaJobRequest) (protocol.MediaJob, *protocol.ApiError) {
 		return r.d.media.JobDownload(ctx, req.Id)
 	})
-	bindOut(r, protocol.EndpointMediaJobList, r.d.media.JobList)
-	bindInOutErr(r, protocol.EndpointLibraryItemList, r.d.media.LibraryList)
-	bindInOutErr(r, protocol.EndpointLibraryItemAdd, r.d.media.LibraryAdd)
-	bindInVoidErr(r, protocol.EndpointLibraryItemDelete, func(ctx context.Context, req protocol.LibraryItemDeleteInput) *protocol.ApiError {
+	BindOut(r, protocol.OpMediaJobList, r.d.media.JobList)
+	Bind(r, protocol.OpLibraryItemList, r.d.media.LibraryList)
+	Bind(r, protocol.OpLibraryItemAdd, r.d.media.LibraryAdd)
+	BindInVoid(r, protocol.OpLibraryItemDelete, func(ctx context.Context, req protocol.LibraryItemDeleteInput) *protocol.ApiError {
 		return r.d.media.LibraryDelete(ctx, req.Id)
 	})
-	bindInOutErr(r, protocol.EndpointAttachmentCreate, r.d.media.AttachmentCreate)
-	bindInOutErr(r, protocol.EndpointAttachmentImportPath, r.d.media.AttachmentImportPath)
-	bindOutErr(r, protocol.EndpointVoiceMossVerify, r.d.voice.VerifyMoss)
-	bindInOutErr(r, protocol.EndpointVoiceCallStart, r.d.voice.StartCall)
-	bindInOutErr(r, protocol.EndpointVoiceCallStop, r.d.voice.StopCall)
-	bindInOutErr(r, protocol.EndpointVoiceCallMute, r.d.voice.MuteCall)
-	bindInOutErr(r, protocol.EndpointVoiceCallSay, r.d.voice.SayCall)
-	bindOut(r, protocol.EndpointVoiceCallState, func(_ context.Context) protocol.VoiceCallStatus {
+	Bind(r, protocol.OpAttachmentCreate, r.d.media.AttachmentCreate)
+	Bind(r, protocol.OpAttachmentImportPath, r.d.media.AttachmentImportPath)
+	BindOutErr(r, protocol.OpVoiceMossVerify, r.d.voice.VerifyMoss)
+	Bind(r, protocol.OpVoiceCallStart, r.d.voice.StartCall)
+	Bind(r, protocol.OpVoiceCallStop, r.d.voice.StopCall)
+	Bind(r, protocol.OpVoiceCallMute, r.d.voice.MuteCall)
+	Bind(r, protocol.OpVoiceCallSay, r.d.voice.SayCall)
+	BindOut(r, protocol.OpVoiceCallState, func(_ context.Context) protocol.VoiceCallStatus {
 		return r.d.voice.CallStatus()
 	})
 
 	// ── Notes & Entity Links ─────────────────────────────────────────────────
-	bindInOutErr(r, protocol.EndpointNoteList, r.d.note.List)
-	bindInOutErr(r, protocol.EndpointNoteGet, func(ctx context.Context, req protocol.NoteGetInput) (protocol.Note, *protocol.ApiError) {
+	Bind(r, protocol.OpNoteList, r.d.note.List)
+	Bind(r, protocol.OpNoteGet, func(ctx context.Context, req protocol.NoteGetInput) (protocol.Note, *protocol.ApiError) {
 		return r.d.note.Get(ctx, req.ID)
 	})
-	bindInOutErr(r, protocol.EndpointNoteContentGet, r.d.note.ContentGet)
-	bindInOutErr(r, protocol.EndpointNoteCreate, r.d.note.Create)
-	bindInOutErr(r, protocol.EndpointNoteVersionCreate, r.d.note.VersionCreate)
-	bindInOutErr(r, protocol.EndpointNoteUpdate, r.d.note.Update)
-	bindInVoidErr(r, protocol.EndpointNoteDelete, func(ctx context.Context, req protocol.NoteDeleteInput) *protocol.ApiError {
+	Bind(r, protocol.OpNoteContentGet, r.d.note.ContentGet)
+	Bind(r, protocol.OpNoteCreate, r.d.note.Create)
+	Bind(r, protocol.OpNoteVersionCreate, r.d.note.VersionCreate)
+	Bind(r, protocol.OpNoteUpdate, r.d.note.Update)
+	BindInVoid(r, protocol.OpNoteDelete, func(ctx context.Context, req protocol.NoteDeleteInput) *protocol.ApiError {
 		return r.d.note.Delete(ctx, req.ID)
 	})
-	bindInOutErr(r, protocol.EndpointNoteTreeMove, r.d.note.TreeMove)
-	bindInOutErr(r, protocol.EndpointNoteLinkList, r.d.note.EntityLinkList)
-	bindInOutErr(r, protocol.EndpointNoteDocView, r.d.note.DocView)
-	bindInOutErr(r, protocol.EndpointNoteDocAppendBlock, r.d.note.DocAppendBlock)
-	bindInOutErr(r, protocol.EndpointNoteDocApplyOps, r.d.note.DocApplyOps)
-	bindInOutErr(r, protocol.EndpointNoteCanvasApplyTemplate, r.d.note.CanvasApplyTemplate)
-	bindInOutErr(r, protocol.EndpointNoteBaseView, r.d.note.BaseView)
-	bindInOutErr(r, protocol.EndpointNoteAnnotationUpsert, r.d.note.AnnotationUpsert)
-	bindOut(r, protocol.EndpointNoteTypeList, r.d.note.TypeList)
-	bindInOutErr(r, protocol.EndpointNoteTypeRead, r.d.note.TypeRead)
-	bindInOutErr(r, protocol.EndpointNoteFileList, r.d.note.FileList)
-	bindInOutErr(r, protocol.EndpointNoteFileGet, r.d.note.FileGet)
-	bindInOutErr(r, protocol.EndpointNoteFileWrite, r.d.note.FileWrite)
-	bindInOutErr(r, protocol.EndpointNoteFileDelete, r.d.note.FileDelete)
-	bindInOutErr(r, protocol.EndpointNoteSuggestionList, func(ctx context.Context, req protocol.NoteSuggestionListInput) ([]protocol.Suggestion, *protocol.ApiError) {
+	Bind(r, protocol.OpNoteTreeMove, r.d.note.TreeMove)
+	Bind(r, protocol.OpNoteLinkList, r.d.note.EntityLinkList)
+	Bind(r, protocol.OpNoteDocView, r.d.note.DocView)
+	Bind(r, protocol.OpNoteDocAppendBlock, r.d.note.DocAppendBlock)
+	Bind(r, protocol.OpNoteDocApplyOps, r.d.note.DocApplyOps)
+	Bind(r, protocol.OpNoteCanvasApplyTemplate, r.d.note.CanvasApplyTemplate)
+	Bind(r, protocol.OpNoteBaseView, r.d.note.BaseView)
+	Bind(r, protocol.OpNoteAnnotationUpsert, r.d.note.AnnotationUpsert)
+	BindOut(r, protocol.OpNoteTypeList, r.d.note.TypeList)
+	Bind(r, protocol.OpNoteTypeRead, r.d.note.TypeRead)
+	Bind(r, protocol.OpNoteFileList, r.d.note.FileList)
+	Bind(r, protocol.OpNoteFileGet, r.d.note.FileGet)
+	Bind(r, protocol.OpNoteFileWrite, r.d.note.FileWrite)
+	Bind(r, protocol.OpNoteFileDelete, r.d.note.FileDelete)
+	Bind(r, protocol.OpNoteSuggestionList, func(ctx context.Context, req protocol.NoteSuggestionListInput) ([]protocol.Suggestion, *protocol.ApiError) {
 		return r.d.note.SuggestionList(ctx, req.ID)
 	})
-	bindInOutErr(r, protocol.EndpointNoteSuggestionCreate, r.d.note.SuggestionCreate)
-	bindInOutErr(r, protocol.EndpointNoteSuggestionAccept, r.d.note.SuggestionAccept)
-	bindInOutErr(r, protocol.EndpointNoteSuggestionReject, r.d.note.SuggestionReject)
-	bindInOutErr(r, protocol.EndpointNoteCommentList, r.d.note.CommentList)
-	bindInOutErr(r, protocol.EndpointNoteCommentCreate, r.d.note.CommentCreate)
-	bindInOutErr(r, protocol.EndpointNoteCommentReply, r.d.note.CommentReply)
-	bindInOutErr(r, protocol.EndpointNoteCommentResolve, r.d.note.CommentResolve)
-	bindInVoidErr(r, protocol.EndpointNoteCommentDelete, r.d.note.CommentDelete)
-	bindInOutErr(r, protocol.EndpointNotePresenceList, r.d.note.PresenceList)
-	bindInVoidErr(r, protocol.EndpointNotePresenceUpdate, r.d.note.PresenceUpdate)
-	bindInOutErr(r, protocol.EndpointNoteHistoryList, r.d.note.HistoryList)
-	bindInOutErr(r, protocol.EndpointNoteHistoryPreview, r.d.note.HistoryPreview)
-	bindInOutErr(r, protocol.EndpointNoteHistoryRestore, r.d.note.HistoryRestore)
-	bindInOutErr(r, protocol.EndpointNoteHistoryFork, r.d.note.HistoryFork)
-	bindInOutErr(r, protocol.EndpointNoteHistoryUndoOrigin, r.d.note.HistoryUndoOrigin)
-	bindInOutErr(r, protocol.EndpointNoteHistoryCompact, r.d.note.HistoryCompact)
-	bindInOutErr(r, protocol.EndpointNoteCoverSet, r.d.note.CoverSet)
-	bindInOutErr(r, protocol.EndpointNoteAssetImport, r.d.note.AssetImport)
-	bindInOutErr(r, protocol.EndpointNoteExportHtml, r.d.note.ExportHtml)
-	bindInOutErr(r, protocol.EndpointNoteEmbedUnfurl, r.d.note.EmbedUnfurl)
+	Bind(r, protocol.OpNoteSuggestionCreate, r.d.note.SuggestionCreate)
+	Bind(r, protocol.OpNoteSuggestionAccept, r.d.note.SuggestionAccept)
+	Bind(r, protocol.OpNoteSuggestionReject, r.d.note.SuggestionReject)
+	Bind(r, protocol.OpNoteCommentList, r.d.note.CommentList)
+	Bind(r, protocol.OpNoteCommentCreate, r.d.note.CommentCreate)
+	Bind(r, protocol.OpNoteCommentReply, r.d.note.CommentReply)
+	Bind(r, protocol.OpNoteCommentResolve, r.d.note.CommentResolve)
+	BindInVoid(r, protocol.OpNoteCommentDelete, r.d.note.CommentDelete)
+	Bind(r, protocol.OpNotePresenceList, r.d.note.PresenceList)
+	BindInVoid(r, protocol.OpNotePresenceUpdate, r.d.note.PresenceUpdate)
+	Bind(r, protocol.OpNoteHistoryList, r.d.note.HistoryList)
+	Bind(r, protocol.OpNoteHistoryPreview, r.d.note.HistoryPreview)
+	Bind(r, protocol.OpNoteHistoryRestore, r.d.note.HistoryRestore)
+	Bind(r, protocol.OpNoteHistoryFork, r.d.note.HistoryFork)
+	Bind(r, protocol.OpNoteHistoryUndoOrigin, r.d.note.HistoryUndoOrigin)
+	Bind(r, protocol.OpNoteHistoryCompact, r.d.note.HistoryCompact)
+	Bind(r, protocol.OpNoteCoverSet, r.d.note.CoverSet)
+	Bind(r, protocol.OpNoteAssetImport, r.d.note.AssetImport)
+	Bind(r, protocol.OpNoteExportHtml, r.d.note.ExportHtml)
+	Bind(r, protocol.OpNoteEmbedUnfurl, r.d.note.EmbedUnfurl)
 
 	// ── Provider / Setting / Health / Debug / Remote / Game / Auth / User ───
-	bindOut(r, protocol.EndpointProviderGet, func(context.Context) protocol.ProviderStatus { return r.d.provider.Get() })
-	bindInOutErr(r, protocol.EndpointProviderUpdate, r.d.coord.UpdateProvider)
-	bindInOutErr(r, protocol.EndpointProviderVerify, r.d.coord.VerifyProvider)
-	bindInOutErr(r, protocol.EndpointProviderVoiceList, r.d.provider.ListVoices)
-	bindOut(r, protocol.EndpointSettingGet, func(context.Context) protocol.SettingsStatus { return r.d.setting.Get() })
-	bindInOut(r, protocol.EndpointSettingValidate, func(_ context.Context, req protocol.SettingsUpdate) protocol.Validation {
+	BindOut(r, protocol.OpProviderGet, func(context.Context) protocol.ProviderStatus { return r.d.provider.Get() })
+	Bind(r, protocol.OpProviderUpdate, r.d.coord.UpdateProvider)
+	Bind(r, protocol.OpProviderVerify, r.d.coord.VerifyProvider)
+	Bind(r, protocol.OpProviderVoiceList, r.d.provider.ListVoices)
+	BindOut(r, protocol.OpSettingGet, func(context.Context) protocol.SettingsStatus { return r.d.setting.Get() })
+	BindPure(r, protocol.OpSettingValidate, func(_ context.Context, req protocol.SettingsUpdate) protocol.Validation {
 		return r.d.setting.Validate(req)
 	})
-	bindInOutErr(r, protocol.EndpointSettingUpdate, r.d.coord.UpdateSettings)
-	bindOut(r, protocol.EndpointServerHealthGet, func(context.Context) protocol.Health {
+	Bind(r, protocol.OpSettingUpdate, r.d.coord.UpdateSettings)
+	BindOut(r, protocol.OpServerHealthGet, func(context.Context) protocol.Health {
 		return protocol.Health{Ok: true, Version: r.d.store.Version}
 	})
-	bindOutErr(r, protocol.EndpointDebugSnapshot, r.d.debug.Snapshot)
-	bindOutErr(r, protocol.EndpointDebugTrajectoryList, r.d.debug.TrajectoryList)
-	bindInOutErr(r, protocol.EndpointDebugTrajectoryGet, r.d.debug.TrajectoryGet)
-	bindInOutErr(r, protocol.EndpointDebugTrajectoryExport, r.d.debug.TrajectoryExport)
-	bindInOutErr(r, protocol.EndpointDebugOverrideSet, func(_ context.Context, req debugproto.DebugOverrideConfig) (debugproto.DebugOverrideConfig, *protocol.ApiError) {
+	BindOutErr(r, debugproto.OpDebugSnapshot, r.d.debug.Snapshot)
+	BindOutErr(r, debugproto.OpDebugTrajectoryList, r.d.debug.TrajectoryList)
+	Bind(r, debugproto.OpDebugTrajectoryGet, r.d.debug.TrajectoryGet)
+	Bind(r, debugproto.OpDebugTrajectoryExport, r.d.debug.TrajectoryExport)
+	Bind(r, debugproto.OpDebugOverrideSet, func(_ context.Context, req debugproto.DebugOverrideConfig) (debugproto.DebugOverrideConfig, *protocol.ApiError) {
 		return r.d.debug.OverrideSet(req)
 	})
-	bindOutErr(r, protocol.EndpointDebugBundleExport, r.d.debug.BundleExport)
-	bindOut(r, protocol.EndpointRemoteStatus, r.d.remote.Status)
-	bindCallerInOutErr(r, protocol.EndpointRemoteEnable, r.d.remote.Enable)
-	bindCallerOutErr(r, protocol.EndpointRemoteDisable, r.d.remote.Disable)
-	bindCallerOutErr(r, protocol.EndpointRemotePairCreate, r.d.remote.CreatePairCode)
-	bindCallerInOutErr(r, protocol.EndpointRemotePairExchange, r.d.remote.ExchangePairCode)
-	bindCallerInVoidErr(r, protocol.EndpointRemoteDeviceRevoke, r.d.remote.RevokeDevice)
-	bindCallerOutErr(r, protocol.EndpointRemoteDeviceRotate, r.d.remote.RotateDeviceToken)
-	bindCallerInOutErr(r, protocol.EndpointRemoteMediaSign, r.d.remote.SignMedia)
-	bindCallerOutErr(r, protocol.EndpointRemoteWhoami, r.remoteWhoamiWithUser)
-	bindOut(r, protocol.EndpointGameShopList, func(context.Context) protocol.FarmShopView { return r.d.game.ShopList() })
-	bindInOutErr(r, protocol.EndpointGameShopBuy, r.d.game.ShopBuy)
-	bindOutErr(r, protocol.EndpointAuthStatus, r.d.user.AuthStatus)
-	bindInOutErr(r, protocol.EndpointAuthBootstrap, r.d.user.Bootstrap)
-	bindInOutErr(r, protocol.EndpointAuthLogin, r.d.user.Login)
-	bindInOutErr(r, protocol.EndpointAuthRegister, r.d.user.Register)
-	bindVoidErr(r, protocol.EndpointAuthLogout, r.d.user.Logout)
-	bindInVoidErr(r, protocol.EndpointAuthPasswordChange, r.d.user.ChangePassword)
-	bindOutErr(r, protocol.EndpointAuthTokenList, r.d.user.TokenList)
-	bindInOutErr(r, protocol.EndpointAuthTokenCreate, r.d.user.TokenCreate)
-	bindInVoidErr(r, protocol.EndpointAuthTokenRevoke, func(ctx context.Context, req protocol.UserTokenRevokeRequest) *protocol.ApiError {
+	BindOutErr(r, debugproto.OpDebugBundleExport, r.d.debug.BundleExport)
+	BindOut(r, protocol.OpRemoteStatus, r.d.remote.Status)
+	BindCaller(r, protocol.OpRemoteEnable, r.d.remote.Enable)
+	BindCallerOut(r, protocol.OpRemoteDisable, r.d.remote.Disable)
+	BindCallerOut(r, protocol.OpRemotePairCreate, r.d.remote.CreatePairCode)
+	BindCaller(r, protocol.OpRemotePairExchange, r.d.remote.ExchangePairCode)
+	BindCallerVoid(r, protocol.OpRemoteDeviceRevoke, r.d.remote.RevokeDevice)
+	BindCallerOut(r, protocol.OpRemoteDeviceRotate, r.d.remote.RotateDeviceToken)
+	BindCaller(r, protocol.OpRemoteMediaSign, r.d.remote.SignMedia)
+	BindCallerOut(r, protocol.OpRemoteWhoami, r.remoteWhoamiWithUser)
+	BindOut(r, protocol.OpGameShopList, func(context.Context) protocol.FarmShopView { return r.d.game.ShopList() })
+	Bind(r, protocol.OpGameShopBuy, r.d.game.ShopBuy)
+	BindOutErr(r, protocol.OpAuthStatus, r.d.user.AuthStatus)
+	Bind(r, protocol.OpAuthBootstrap, r.d.user.Bootstrap)
+	Bind(r, protocol.OpAuthLogin, r.d.user.Login)
+	Bind(r, protocol.OpAuthRegister, r.d.user.Register)
+	BindVoidErr(r, protocol.OpAuthLogout, r.d.user.Logout)
+	BindInVoid(r, protocol.OpAuthPasswordChange, r.d.user.ChangePassword)
+	BindOutErr(r, protocol.OpAuthTokenList, r.d.user.TokenList)
+	Bind(r, protocol.OpAuthTokenCreate, r.d.user.TokenCreate)
+	BindInVoid(r, protocol.OpAuthTokenRevoke, func(ctx context.Context, req protocol.UserTokenRevokeRequest) *protocol.ApiError {
 		return r.d.user.TokenRevoke(ctx, req.Id)
 	})
-	bindOutErr(r, protocol.EndpointUserMe, r.d.user.Me)
-	bindOutErr(r, protocol.EndpointUserList, r.d.user.List)
-	bindInOutErr(r, protocol.EndpointUserCreate, r.d.user.Create)
-	bindInOutErr(r, protocol.EndpointUserUpdate, r.d.user.Update)
-	bindInOutErr(r, protocol.EndpointUserProfileUpdate, r.d.user.UpdateProfile)
-	bindInOutErr(r, protocol.EndpointUserInviteCreate, r.d.user.InviteCreate)
-	bindOutErr(r, protocol.EndpointUserInviteList, r.d.user.InviteList)
-	bindInVoidErr(r, protocol.EndpointUserInviteRevoke, func(ctx context.Context, req protocol.UserInviteRevokeRequest) *protocol.ApiError {
+	BindOutErr(r, protocol.OpUserMe, r.d.user.Me)
+	BindOutErr(r, protocol.OpUserList, r.d.user.List)
+	Bind(r, protocol.OpUserCreate, r.d.user.Create)
+	Bind(r, protocol.OpUserUpdate, r.d.user.Update)
+	Bind(r, protocol.OpUserProfileUpdate, r.d.user.UpdateProfile)
+	Bind(r, protocol.OpUserInviteCreate, r.d.user.InviteCreate)
+	BindOutErr(r, protocol.OpUserInviteList, r.d.user.InviteList)
+	BindInVoid(r, protocol.OpUserInviteRevoke, func(ctx context.Context, req protocol.UserInviteRevokeRequest) *protocol.ApiError {
 		return r.d.user.InviteRevoke(ctx, req.Code)
 	})
 

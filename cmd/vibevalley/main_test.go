@@ -199,14 +199,14 @@ func TestEmbeddedServerEndToEndRPCStateFeedWorkbenchAndVDPShot(t *testing.T) {
 
 	// 2. Mutate issues, channels, and notes through real embedded server RPCs.
 	desc := "End-to-end embedded server + desktop workbench integration"
-	if _, err := app.Bridge.Call(ctx, protocol.EndpointIssueCreate.Op(), protocol.IssueRequest{
+	if _, err := app.Bridge.CallRaw(ctx, protocol.EndpointIssueCreate.Op(), protocol.IssueRequest{
 		Title:       "Ship Pure-Go Desktop Workbench",
 		Description: &desc,
 	}); err != nil {
 		t.Fatalf("RPC issue.create failed: %v", err)
 	}
 
-	chReply, err := app.Bridge.Call(ctx, protocol.EndpointChannelCreate.Op(), protocol.ChannelRequest{
+	chReply, err := app.Bridge.CallRaw(ctx, protocol.EndpointChannelCreate.Op(), protocol.ChannelRequest{
 		Name: "workbench-e2e",
 	})
 	if err != nil {
@@ -216,7 +216,7 @@ func TestEmbeddedServerEndToEndRPCStateFeedWorkbenchAndVDPShot(t *testing.T) {
 	if err := json.Unmarshal(chReply.Payload, &createdChannelID); err != nil || createdChannelID == "" {
 		t.Fatalf("decode created channel id failed: err=%v raw=%s", err, string(chReply.Payload))
 	}
-	if _, err := app.Bridge.Call(ctx, protocol.EndpointChannelMessageSend.Op(), protocol.SayRequest{
+	if _, err := app.Bridge.CallRaw(ctx, protocol.EndpointChannelMessageSend.Op(), protocol.SayRequest{
 		Id:   createdChannelID,
 		Text: "Embedded Mode::Embedded RPC live!",
 	}); err != nil {
@@ -224,7 +224,7 @@ func TestEmbeddedServerEndToEndRPCStateFeedWorkbenchAndVDPShot(t *testing.T) {
 	}
 
 	noteBody := "# Architecture Note\n\nBacked by real 37-table SQLite store."
-	noteReply, err := app.Bridge.Call(ctx, protocol.EndpointNoteCreate.Op(), protocol.NoteRequest{
+	noteReply, err := app.Bridge.CallRaw(ctx, protocol.EndpointNoteCreate.Op(), protocol.NoteRequest{
 		Title:    "Desktop Integration Spec",
 		NoteType: protocol.NoteType("doc"),
 		Markdown: &noteBody,
@@ -465,7 +465,7 @@ func TestAsyncBootRetryReopensWorkspaceAfterFailure(t *testing.T) {
 	if _, found := tt.Find("connection-lost-banner"); found || app.Shell.OpeningVisible {
 		t.Fatal("workspace did not recover after retry")
 	}
-	if _, err := app.Bridge.Call(ctx, protocol.EndpointProviderGet.Op(), nil); err != nil {
+	if _, err := app.Bridge.CallRaw(ctx, protocol.EndpointProviderGet.Op(), nil); err != nil {
 		t.Fatalf("restored workspace unavailable: %v", err)
 	}
 }

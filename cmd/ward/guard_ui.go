@@ -379,7 +379,7 @@ func checkRenderBody(pkg *packages.Package, body *ast.BlockStmt, rel string, imp
 					}
 
 					recvType := typeStringOf(pkg, fun.X)
-					if fun.Sel.Name == "Call" && isBridgeType(recvType) {
+					if (fun.Sel.Name == "Call" || fun.Sel.Name == "CallVoid" || fun.Sel.Name == "CallRaw") && isBridgeType(recvType) {
 						if !allowLines.allows(line, "sync-io-in-render") {
 							report.Violations = append(report.Violations, Violation{
 								Rule:    "no-sync-io-in-render",

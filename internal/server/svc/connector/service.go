@@ -100,6 +100,7 @@ type Deps struct {
 	Host           ConnectorHost
 	OutboxSettings func() protocol.ConnectorOutboxSettings
 	SyncSlices     feed.SyncFunc
+	BumpDomain     feed.BumpFunc
 }
 
 // Service manages external IM bridges (Feishu, QQ, Weixin) persisted via store.ConnectorService.
@@ -110,6 +111,7 @@ type Service struct {
 	clock          core.Clock
 	tasks          *core.TaskGroup
 	syncSlices     feed.SyncFunc
+	bumpDomain     feed.BumpFunc
 	opts           ConnectorOptions
 	wx             *weixinClient
 	host           ConnectorHost
@@ -139,6 +141,7 @@ func New(deps Deps) *Service {
 		clock:          clk,
 		tasks:          deps.Tasks,
 		syncSlices:     deps.SyncSlices,
+		bumpDomain:     deps.BumpDomain,
 		opts:           norm,
 		wx:             newWeixinClient(norm.WeixinBaseURL, norm.HTTPClient),
 		host:           deps.Host,
@@ -171,6 +174,7 @@ func (c *Service) notifyChange(ctx context.Context) {
 	if c.closing.Load() {
 		return
 	}
+	c.bumpDomain.Bump(protocol.StampConnectors)
 	c.syncSlices.Sync(ctx, protocol.SliceMaskCollab)
 }
 

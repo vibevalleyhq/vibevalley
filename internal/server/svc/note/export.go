@@ -276,6 +276,9 @@ func (n *Service) notifyChange(noteID string) {
 	if noteID == "" {
 		noteID = "*"
 	}
+	if n.host != nil && n.host.feed != nil {
+		n.host.feed.BumpDomain(protocol.StampNotes)
+	}
 	n.mu.Lock()
 	for ch := range n.subs {
 		select {

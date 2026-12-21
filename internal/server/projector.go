@@ -58,7 +58,7 @@ func (p *Projector) Flush(ctx context.Context, mask protocol.SliceMask) {
 		}
 	}
 
-	if mask&protocol.SliceMaskOps != 0 && (p.svcs.cron != nil || p.svcs.media != nil) {
+	if mask&protocol.SliceMaskOps != 0 {
 		p.publishOps(ctx)
 	}
 
@@ -224,6 +224,7 @@ func (p *Projector) publishOps(ctx context.Context) {
 		Crons:        views,
 		Media:        jobs,
 		MediaSummary: summary,
+		Stamps:       p.env.Feed.Stamps(),
 	})
 }
 

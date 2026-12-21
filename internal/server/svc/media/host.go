@@ -32,6 +32,7 @@ func (m *Service) Download() domainmedia.Fetcher {
 
 // MarkDirty synchronously flushes dirty slices (OpsSlice) into StateFeed.
 func (m *Service) MarkDirty(mask protocol.SliceMask) {
+	m.bumpDomain.Bump(protocol.StampMedia)
 	m.syncSlices.Sync(context.Background(), mask)
 }
 

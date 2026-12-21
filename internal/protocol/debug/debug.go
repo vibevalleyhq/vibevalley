@@ -15,6 +15,15 @@ func init() {
 	protocol.RegisterResultChecker(protocol.EndpointDebugBundleExport, protocol.DecodeRelayPayload[DebugBundleResult])
 }
 
+var (
+	OpDebugSnapshot         = protocol.Define[protocol.NoInput, DebugSnapshot](protocol.EndpointDebugSnapshot, protocol.EndpointDebugSnapshot.Spec())
+	OpDebugTrajectoryList   = protocol.Define[protocol.NoInput, []DebugTrajectorySummary](protocol.EndpointDebugTrajectoryList, protocol.EndpointDebugTrajectoryList.Spec())
+	OpDebugTrajectoryGet    = protocol.Define[DebugTrajectoryGetRequest, DebugTrajectoryDetail](protocol.EndpointDebugTrajectoryGet, protocol.EndpointDebugTrajectoryGet.Spec())
+	OpDebugTrajectoryExport = protocol.Define[DebugTrajectoryExportRequest, DebugTrajectoryExportResult](protocol.EndpointDebugTrajectoryExport, protocol.EndpointDebugTrajectoryExport.Spec())
+	OpDebugOverrideSet      = protocol.Define[DebugOverrideConfig, DebugOverrideConfig](protocol.EndpointDebugOverrideSet, protocol.EndpointDebugOverrideSet.Spec())
+	OpDebugBundleExport     = protocol.Define[protocol.NoInput, DebugBundleResult](protocol.EndpointDebugBundleExport, protocol.EndpointDebugBundleExport.Spec())
+)
+
 type DebugTimelineLane string
 
 const (

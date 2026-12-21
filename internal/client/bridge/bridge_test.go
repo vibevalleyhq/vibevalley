@@ -108,7 +108,7 @@ func TestRemoteBridgeHTTPAndSSELastEventID(t *testing.T) {
 	if b.Mode() != bridge.ModeRemote {
 		t.Fatalf("expected ModeRemote")
 	}
-	reply, err := b.Call(ctx, "health", nil)
+	reply, err := b.CallRaw(ctx, "health", nil)
 	if err != nil || reply.Seq != 8 {
 		t.Fatalf("remote Call failed: reply=%+v err=%v", reply, err)
 	}

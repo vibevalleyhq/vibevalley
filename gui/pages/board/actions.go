@@ -218,7 +218,7 @@ func (pg *Page) CommentOnBoardIssue(s *shell.Shell, id protocol.IssueId, text st
 	}
 	pg.extraMu.Unlock()
 	sendKey := pending.key
-	_, err := s.Bridge.Call(context.Background(), protocol.EndpointIssueCommentCreate.Op(), protocol.IssueCommentCreateInput{
+	_, err := s.Bridge.CallRaw(context.Background(), protocol.EndpointIssueCommentCreate.Op(), protocol.IssueCommentCreateInput{
 		Id:      string(id),
 		Text:    text,
 		SendKey: &sendKey,
@@ -308,7 +308,7 @@ func (pg *Page) AttachIssueFile(s *shell.Shell, id protocol.IssueId, name, mimeT
 			}
 		}
 		atts := append(existing, uploaded.Id)
-		_, _ = s.Bridge.Call(context.Background(), protocol.EndpointIssueUpdate.Op(), protocol.IssueUpdateInput{
+		_, _ = s.Bridge.CallRaw(context.Background(), protocol.EndpointIssueUpdate.Op(), protocol.IssueUpdateInput{
 			Id:          string(id),
 			Attachments: &atts,
 		})
@@ -423,7 +423,7 @@ func (pg *Page) SplitBoardIssue(s *shell.Shell, parentID protocol.IssueId, rawTa
 	var err error
 	for _, title := range titles {
 		desc := title
-		if _, err = s.Bridge.Call(context.Background(), protocol.EndpointIssueCreate.Op(), protocol.IssueRequest{
+		if _, err = s.Bridge.CallRaw(context.Background(), protocol.EndpointIssueCreate.Op(), protocol.IssueRequest{
 			Title:       title,
 			Description: &desc,
 			Repo:        repo,

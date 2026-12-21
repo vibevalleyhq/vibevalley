@@ -13,6 +13,7 @@ import (
 	"sync"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/internal/server/feed"
 	"vibevalley.dev/vibevalley/internal/store"
 	"vibevalley.dev/vibevalley/pkg/core"
 )
@@ -23,6 +24,7 @@ type Deps struct {
 	Clock       core.Clock
 	WorkRoot    string
 	GitHubToken func() string
+	BumpDomain  feed.BumpFunc
 }
 
 const (
@@ -46,6 +48,7 @@ type Service struct {
 	clock          core.Clock
 	workRoot       string
 	githubToken    func() string
+	bumpDomain     feed.BumpFunc
 	mounted        map[string]mountedRepo
 	gh             protocol.GitHubStatus
 	summaryCache   []protocol.RepoSummary
@@ -64,6 +67,7 @@ func Open(ctx context.Context, deps Deps) *Service {
 		clock:       clk,
 		workRoot:    deps.WorkRoot,
 		githubToken: deps.GitHubToken,
+		bumpDomain:  deps.BumpDomain,
 		mounted:     make(map[string]mountedRepo),
 		gh: protocol.GitHubStatus{
 			AuthMode:  protocol.GitHubAuthModeNone,
@@ -138,6 +142,7 @@ func (r *Service) GitHubRefresh(ctx context.Context) protocol.GitHubStatus {
 	r.mu.Lock()
 	r.gh = st
 	r.mu.Unlock()
+	r.bumpDomain.Bump(protocol.StampRepos)
 	return st
 }
 
@@ -275,6 +280,7 @@ func (r *Service) Create(ctx context.Context, req protocol.NewRepo) (protocol.Re
 	r.mu.Lock()
 	r.invalidateSummaryCacheLocked()
 	r.mu.Unlock()
+	r.bumpDomain.Bump(protocol.StampRepos)
 	return r.summarize(name, dir, false, 4), nil
 }
 
@@ -301,6 +307,7 @@ func (r *Service) Mount(ctx context.Context, req protocol.MountRepo) (protocol.R
 	r.saveMountedLocked()
 	r.invalidateSummaryCacheLocked()
 	r.mu.Unlock()
+	r.bumpDomain.Bump(protocol.StampRepos)
 	return r.summarize(name, cleanPath, true, 4), nil
 }
 
@@ -318,6 +325,7 @@ func (r *Service) Unmount(_ context.Context, id string) *protocol.ApiError {
 	if !ok {
 		return protocol.NewApiError(protocol.BizCodeRepoNotFound, "repository not found")
 	}
+	r.bumpDomain.Bump(protocol.StampRepos)
 	return nil
 }
 

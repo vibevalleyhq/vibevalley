@@ -146,7 +146,7 @@ func (pg *Page) InstallMcpHost(s *shell.Shell, host protocol.McpHostId, repoPath
 	if rp != "" {
 		in.RepoPath = &rp
 	}
-	_, err := s.Bridge.Call(context.Background(), protocol.EndpointRuntimeMcpInstall.Op(), in)
+	_, err := s.Bridge.CallRaw(context.Background(), protocol.EndpointRuntimeMcpInstall.Op(), in)
 	if err == nil {
 		if listRes, lErr := pg.fetchMcpList(context.Background(), s, rp); lErr == nil && listRes != nil {
 			pg.extraMu.Lock()
@@ -174,7 +174,7 @@ func (pg *Page) UninstallMcpHost(s *shell.Shell, host protocol.McpHostId) error 
 	if rp != "" {
 		in.RepoPath = &rp
 	}
-	_, err := s.Bridge.Call(context.Background(), protocol.EndpointRuntimeMcpUninstall.Op(), in)
+	_, err := s.Bridge.CallRaw(context.Background(), protocol.EndpointRuntimeMcpUninstall.Op(), in)
 	if err == nil && ex.mcpAsync.Loaded {
 		if listRes, lErr := pg.fetchMcpList(context.Background(), s, rp); lErr == nil && listRes != nil {
 			pg.extraMu.Lock()

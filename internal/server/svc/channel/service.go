@@ -33,6 +33,7 @@ type Deps struct {
 	Clock         kitcore.Clock
 	ResolveHandle func(ctx context.Context, raw string) (*store.UserRow, error)
 	SyncSlices    feed.SyncFunc
+	BumpDomain    feed.BumpFunc
 }
 
 // Service owns collaboration channels, threads, messages, reactions, pins,
@@ -49,6 +50,7 @@ type Service struct {
 	clock         kitcore.Clock
 	resolveHandle func(ctx context.Context, raw string) (*store.UserRow, error)
 	syncSlices    feed.SyncFunc
+	bumpDomain    feed.BumpFunc
 	onNewMessage  func(ctx context.Context, msg protocol.ChatMessage)
 }
 
@@ -68,6 +70,7 @@ func Open(ctx context.Context, deps Deps) *Service {
 		clock:         clk,
 		resolveHandle: deps.ResolveHandle,
 		syncSlices:    deps.SyncSlices,
+		bumpDomain:    deps.BumpDomain,
 	}
 	now := svc.nowMS()
 	_ = svc.chRepo.AddParticipant(ctx, localUserParticipant, protocol.ActorKindUser, "You", now)
@@ -88,6 +91,7 @@ func (c *Service) nowMS() int64 {
 }
 
 func (c *Service) notifySlices(ctx context.Context, mask protocol.SliceMask) {
+	c.bumpDomain.Bump(protocol.StampChannels)
 	c.syncSlices.Sync(ctx, mask)
 }
 

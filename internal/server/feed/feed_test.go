@@ -57,3 +57,61 @@ func TestStateFeedAtomicZeroCopyAndCoalescing(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+func TestStateFeedDomainStampsAtomicAndDirtyOps(t *testing.T) {
+	f := NewStateFeed()
+	defer f.Close()
+
+	allKinds := []protocol.DomainStampKind{
+		protocol.StampSettings,
+		protocol.StampProviders,
+		protocol.StampAgents,
+		protocol.StampRuntimes,
+		protocol.StampNotes,
+		protocol.StampProjects,
+		protocol.StampRepos,
+		protocol.StampSkills,
+		protocol.StampMemory,
+		protocol.StampConnectors,
+		protocol.StampChannels,
+		protocol.StampIssues,
+		protocol.StampMedia,
+	}
+
+	var wg sync.WaitGroup
+	const workers = 4
+	const iters = 25
+	for range workers {
+		wg.Go(func() {
+			for range iters {
+				f.BumpDomain(allKinds...)
+			}
+		})
+	}
+	wg.Wait()
+
+	want := int64(workers * iters)
+	got := f.Stamps()
+	expected := protocol.DomainStamps{
+		Settings:   want,
+		Providers:  want,
+		Agents:     want,
+		Runtimes:   want,
+		Notes:      want,
+		Projects:   want,
+		Repos:      want,
+		Skills:     want,
+		Memory:     want,
+		Connectors: want,
+		Channels:   want,
+		Issues:     want,
+		Media:      want,
+	}
+	if got != expected {
+		t.Fatalf("Stamps() = %+v, want %+v", got, expected)
+	}
+	mask := f.TakeDirty()
+	if !mask.Contains(protocol.SliceKindOps) {
+		t.Fatalf("expected BumpDomain to mark SliceMaskOps dirty, got mask=%d", mask)
+	}
+}

@@ -10,13 +10,14 @@ import (
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 )
 
-// CallRPC invokes a typed protocol endpoint (EndpointId or NativeEndpointId) through s.Bridge and decodes the JSON response into Resp.
+// CallRPC invokes a typed protocol endpoint (Descriptor, EndpointId, or NativeEndpointId) through s.Bridge.
 func CallRPC[Resp any, EP interface{ Op() string }](ctx context.Context, s *Shell, ep EP, req any) (Resp, error) {
 	var zero Resp
 	if s == nil || s.Bridge == nil {
 		return zero, errors.New("shell: nil shell or bridge")
 	}
-	return bridge.CallJSON[Resp](ctx, s.Bridge, ep.Op(), req)
+	resp, _, err := bridge.CallTyped[Resp](ctx, s.Bridge, ep.Op(), req)
+	return resp, err
 }
 
 // CallRPCAsync invokes a typed protocol endpoint (EndpointId or NativeEndpointId) via s.RunRPCAsync and decodes the JSON response into Resp.

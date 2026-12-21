@@ -44,7 +44,7 @@ func (pg *Page) callConnectorRPC(s *shell.Shell, connectorID, op string, req any
 	if !platform.IsAppRunning() {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
-		_, err := s.Bridge.Call(ctx, op, req)
+		_, err := s.Bridge.CallRaw(ctx, op, req)
 		pg.setConnectorNotice(s, err, okMsg)
 		return err
 	}
@@ -60,7 +60,7 @@ func (pg *Page) callConnectorRPC(s *shell.Shell, connectorID, op string, req any
 	pg.ensureTasks().Go("settings-connector-"+connectorID, func(_ context.Context) {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
-		_, err := s.Bridge.Call(ctx, op, req)
+		_, err := s.Bridge.CallRaw(ctx, op, req)
 		if s.Host != nil && s.Host.MainWindow() != nil {
 			s.Host.Update(func() {
 				pg.extraMu.Lock()

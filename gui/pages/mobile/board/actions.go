@@ -201,7 +201,7 @@ func runAction(ctx context.Context, b *bridge.Bridge, iss protocol.Issue, a prot
 		if !req.Pass {
 			req.Findings = &[]string{words}
 		}
-		result, err := bridge.CallEndpoint[protocol.Issue](ctx, b, protocol.EndpointIssueReview, req)
+		result, err := b.Call(ctx, protocol.OpIssueReview, req)
 		if err != nil {
 			return err
 		}
@@ -216,7 +216,7 @@ func runAction(ctx context.Context, b *bridge.Bridge, iss protocol.Issue, a prot
 		if words != "" {
 			req.Text = &words
 		}
-		result, err := bridge.CallEndpoint[protocol.AppliedIssue](ctx, b, protocol.EndpointIssueStatusUpdate, req)
+		result, err := b.Call(ctx, protocol.OpIssueStatusUpdate, req)
 		if err != nil {
 			return err
 		}
@@ -240,17 +240,17 @@ func runAction(ctx context.Context, b *bridge.Bridge, iss protocol.Issue, a prot
 	var err error
 	switch {
 	case a.Does == protocol.IssueActionDoesStop && sid != "":
-		_, err = b.Call(ctx, protocol.EndpointSessionStop.Op(), protocol.SessionStopInput{Id: sid})
+		err = b.CallVoid(ctx, protocol.OpSessionStop, protocol.SessionStopInput{Id: sid})
 	case a.Does == protocol.IssueActionDoesSay && sid != "" && a.Act == protocol.IssueActAnswer:
-		_, err = b.Call(ctx, protocol.EndpointSessionRespondInteraction.Op(), protocol.SessionRespondInteractionInput{
+		err = b.CallVoid(ctx, protocol.OpSessionRespondInteraction, protocol.SessionRespondInteractionInput{
 			Id:        sid,
 			RequestId: "ask",
 			Answers:   map[string]protocol.SessionQuestionItemAnswer{"q1": {Text: words}},
 		})
 	case a.Does == protocol.IssueActionDoesSay && sid != "":
-		_, err = b.Call(ctx, protocol.EndpointSessionSend.Op(), protocol.SessionSendInput{Id: sid, Text: words})
+		_, err = b.Call(ctx, protocol.OpSessionSend, protocol.SessionSendInput{Id: sid, Text: words})
 	case a.Does == protocol.IssueActionDoesSay && a.Act == protocol.IssueActTell:
-		_, err = b.Call(ctx, protocol.EndpointIssueCommentCreate.Op(), protocol.IssueCommentCreateInput{Id: iss.Id, Text: words, SendKey: &key})
+		_, err = b.Call(ctx, protocol.OpIssueCommentCreate, protocol.IssueCommentCreateInput{Id: iss.Id, Text: words, SendKey: &key})
 	default:
 		return errors.New("unavailable issue action")
 	}

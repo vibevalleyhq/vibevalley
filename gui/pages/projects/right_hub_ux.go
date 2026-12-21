@@ -210,7 +210,7 @@ func (pg *Page) archiveSessionWithUndo(s *shell.Shell, repo *RepoEntry, sessionK
 				if !undone.Load() {
 					rpcCtx, cancel := rpcTimeoutCtx()
 					defer cancel()
-					_, _ = s.Bridge.Call(rpcCtx, protocol.EndpointSessionCloseWorkspace.Op(), protocol.SessionCloseWorkspaceInput{Id: sessionID})
+					_, _ = s.Bridge.CallRaw(rpcCtx, protocol.EndpointSessionCloseWorkspace.Op(), protocol.SessionCloseWorkspaceInput{Id: sessionID})
 				}
 			}
 		})

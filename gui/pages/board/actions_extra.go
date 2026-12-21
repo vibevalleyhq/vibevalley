@@ -97,7 +97,7 @@ func (pg *Page) AcceptBodySuggestion(s *shell.Shell, iss protocol.Issue, sugID p
 	if s == nil || s.Bridge == nil || iss.BodyNoteId == "" || sugID == "" {
 		return nil
 	}
-	_, err := s.Bridge.Call(context.Background(), protocol.EndpointNoteSuggestionAccept.Op(), protocol.NoteSuggestionAcceptInput{
+	_, err := s.Bridge.CallRaw(context.Background(), protocol.EndpointNoteSuggestionAccept.Op(), protocol.NoteSuggestionAcceptInput{
 		ID:         iss.BodyNoteId,
 		Suggestion: sugID,
 	})
@@ -113,7 +113,7 @@ func (pg *Page) RejectBodySuggestion(s *shell.Shell, noteID protocol.NoteId, sug
 	if s == nil || s.Bridge == nil || noteID == "" || sugID == "" {
 		return nil
 	}
-	_, err := s.Bridge.Call(context.Background(), protocol.EndpointNoteSuggestionReject.Op(), protocol.NoteSuggestionAcceptInput{
+	_, err := s.Bridge.CallRaw(context.Background(), protocol.EndpointNoteSuggestionReject.Op(), protocol.NoteSuggestionAcceptInput{
 		ID:         noteID,
 		Suggestion: sugID,
 	})
@@ -222,7 +222,7 @@ func (pg *Page) UpdateAcceptanceRowResult(s *shell.Shell, iss protocol.Issue, ro
 	if hasDoc {
 		if rawBytes, err := json.Marshal(baseDoc); err == nil {
 			mime := "application/json"
-			_, err = s.Bridge.Call(context.Background(), protocol.EndpointNoteFileWrite.Op(), protocol.NoteFileWriteRequest{
+			_, err = s.Bridge.CallRaw(context.Background(), protocol.EndpointNoteFileWrite.Op(), protocol.NoteFileWriteRequest{
 				ID: accID,
 				Files: []protocol.NoteFileWriteItem{{
 					Path:    note.BaseFilePath,
@@ -251,7 +251,7 @@ func (pg *Page) UpdateIssueOwner(s *shell.Shell, id protocol.IssueId, owner *pro
 		empty := ""
 		req.Agent = &empty
 	}
-	_, err := s.Bridge.Call(context.Background(), protocol.EndpointIssueUpdate.Op(), req)
+	_, err := s.Bridge.CallRaw(context.Background(), protocol.EndpointIssueUpdate.Op(), req)
 	pg.ensureExtra().bumpAll(s)
 	return err
 }
@@ -266,7 +266,7 @@ func (pg *Page) AddIssueTag(s *shell.Shell, iss protocol.Issue, tag string) erro
 		return nil
 	}
 	next := append(append([]string(nil), iss.Tags...), tag)
-	_, err := s.Bridge.Call(context.Background(), protocol.EndpointIssueUpdate.Op(), protocol.IssueUpdateInput{
+	_, err := s.Bridge.CallRaw(context.Background(), protocol.EndpointIssueUpdate.Op(), protocol.IssueUpdateInput{
 		Id:   string(iss.Id),
 		Tags: &next,
 	})
@@ -285,7 +285,7 @@ func (pg *Page) RemoveIssueTag(s *shell.Shell, iss protocol.Issue, tag string) e
 			next = append(next, t)
 		}
 	}
-	_, err := s.Bridge.Call(context.Background(), protocol.EndpointIssueUpdate.Op(), protocol.IssueUpdateInput{
+	_, err := s.Bridge.CallRaw(context.Background(), protocol.EndpointIssueUpdate.Op(), protocol.IssueUpdateInput{
 		Id:   string(iss.Id),
 		Tags: &next,
 	})
@@ -313,7 +313,7 @@ func (pg *Page) UpdateIssueDates(s *shell.Shell, id protocol.IssueId, startAt, d
 		}
 		req.DueAt = &v
 	}
-	_, err := s.Bridge.Call(context.Background(), protocol.EndpointIssueUpdate.Op(), req)
+	_, err := s.Bridge.CallRaw(context.Background(), protocol.EndpointIssueUpdate.Op(), req)
 	pg.ensureExtra().bumpAll(s)
 	return err
 }
@@ -324,7 +324,7 @@ func (pg *Page) SetIssueParent(s *shell.Shell, id protocol.IssueId, parentID str
 		return nil
 	}
 	pVal := strings.TrimSpace(parentID)
-	_, err := s.Bridge.Call(context.Background(), protocol.EndpointIssueUpdate.Op(), protocol.IssueUpdateInput{
+	_, err := s.Bridge.CallRaw(context.Background(), protocol.EndpointIssueUpdate.Op(), protocol.IssueUpdateInput{
 		Id:     string(id),
 		Parent: &pVal,
 	})
@@ -349,7 +349,7 @@ func (pg *Page) ToggleIssueBlockedBy(s *shell.Shell, iss protocol.Issue, blocker
 	if !found {
 		next = append(next, blockerID)
 	}
-	_, err := s.Bridge.Call(context.Background(), protocol.EndpointIssueUpdate.Op(), protocol.IssueUpdateInput{
+	_, err := s.Bridge.CallRaw(context.Background(), protocol.EndpointIssueUpdate.Op(), protocol.IssueUpdateInput{
 		Id:        string(iss.Id),
 		BlockedBy: &next,
 	})
@@ -373,7 +373,7 @@ func (pg *Page) AddIssueRelation(s *shell.Shell, iss protocol.Issue, kindStr, ta
 		}
 	}
 	next = append(next, protocol.IssueRelation{Kind: kind, Issue: protocol.IssueId(targetID)})
-	_, err := s.Bridge.Call(context.Background(), protocol.EndpointIssueUpdate.Op(), protocol.IssueUpdateInput{
+	_, err := s.Bridge.CallRaw(context.Background(), protocol.EndpointIssueUpdate.Op(), protocol.IssueUpdateInput{
 		Id:        string(iss.Id),
 		Relations: &next,
 	})
@@ -393,7 +393,7 @@ func (pg *Page) RemoveIssueRelation(s *shell.Shell, iss protocol.Issue, kindStr,
 		}
 		next = append(next, r)
 	}
-	_, err := s.Bridge.Call(context.Background(), protocol.EndpointIssueUpdate.Op(), protocol.IssueUpdateInput{
+	_, err := s.Bridge.CallRaw(context.Background(), protocol.EndpointIssueUpdate.Op(), protocol.IssueUpdateInput{
 		Id:        string(iss.Id),
 		Relations: &next,
 	})
@@ -412,7 +412,7 @@ func (pg *Page) RemoveIssueAttachment(s *shell.Shell, iss protocol.Issue, attID 
 			next = append(next, a.Id)
 		}
 	}
-	_, err := s.Bridge.Call(context.Background(), protocol.EndpointIssueUpdate.Op(), protocol.IssueUpdateInput{
+	_, err := s.Bridge.CallRaw(context.Background(), protocol.EndpointIssueUpdate.Op(), protocol.IssueUpdateInput{
 		Id:          string(iss.Id),
 		Attachments: &next,
 	})
@@ -436,7 +436,7 @@ func (pg *Page) DeleteIssueComment(s *shell.Shell, issueID protocol.IssueId, com
 	if s == nil || s.Bridge == nil || issueID == "" || commentID == "" {
 		return nil
 	}
-	_, err := s.Bridge.Call(context.Background(), protocol.EndpointIssueCommentDelete.Op(), protocol.IssueCommentDeleteInput{
+	_, err := s.Bridge.CallRaw(context.Background(), protocol.EndpointIssueCommentDelete.Op(), protocol.IssueCommentDeleteInput{
 		Id:        string(issueID),
 		CommentId: commentID,
 	})
@@ -478,7 +478,7 @@ func (pg *Page) SuggestBoardTriage(s *shell.Shell, issueID protocol.IssueId) err
 	}
 	summary := uxText(s, "建议排期并进入待办", "Suggest moving from Backlog to Todo")
 	todoStatus := protocol.IssueStatusTodo
-	raw, err := s.Bridge.Call(context.Background(), protocol.EndpointIssueTriageSuggest.Op(), protocol.BacklogTriageSuggestInput{
+	raw, err := s.Bridge.CallRaw(context.Background(), protocol.EndpointIssueTriageSuggest.Op(), protocol.BacklogTriageSuggestInput{
 		IssueId: string(issueID),
 		Reason:  "board-pulse-triage",
 		Summary: &summary,
@@ -595,7 +595,7 @@ func (pg *Page) ConfirmReopenIssue(s *shell.Shell, reason string) {
 		if r := strings.TrimSpace(reason); r != "" {
 			req.Text = &r
 		}
-		_, _ = s.Bridge.Call(context.Background(), protocol.EndpointIssueStatusUpdate.Op(), req)
+		_, _ = s.Bridge.CallRaw(context.Background(), protocol.EndpointIssueStatusUpdate.Op(), req)
 	}
 	ex.bumpAll(s)
 }

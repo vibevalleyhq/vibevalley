@@ -315,7 +315,7 @@ func (pg *Page) respondPermissionRPC(s *shell.Shell, sessionID, requestID string
 	if trimmed := strings.TrimSpace(message); trimmed != "" {
 		payload.Message = new(trimmed)
 	}
-	if _, err := s.Bridge.Call(ctx, protocol.EndpointSessionRespondPermission.Op(), payload); err != nil {
+	if _, err := s.Bridge.CallRaw(ctx, protocol.EndpointSessionRespondPermission.Op(), payload); err != nil {
 		pg.mu.Lock()
 		if pg.PromptErrors == nil {
 			pg.PromptErrors = make(map[string]string)
@@ -345,7 +345,7 @@ func (pg *Page) respondPermissionBatchAsync(s *shell.Shell, sessionID string, pe
 				continue
 			}
 			ctx, cancel := rpcTimeoutCtx()
-			_, err := s.Bridge.Call(ctx, protocol.EndpointSessionRespondPermission.Op(), protocol.SessionRespondPermissionInput{
+			_, err := s.Bridge.CallRaw(ctx, protocol.EndpointSessionRespondPermission.Op(), protocol.SessionRespondPermissionInput{
 				Id:        sessionID,
 				RequestId: perm.RequestId,
 				Decision:  decision,
@@ -384,7 +384,7 @@ func (pg *Page) respondInteractionRPC(s *shell.Shell, sessionID, requestID, text
 			"q1": {Text: strings.TrimSpace(text)},
 		}
 	}
-	if _, err := s.Bridge.Call(ctx, protocol.EndpointSessionRespondInteraction.Op(), req); err != nil {
+	if _, err := s.Bridge.CallRaw(ctx, protocol.EndpointSessionRespondInteraction.Op(), req); err != nil {
 		pg.mu.Lock()
 		if pg.PromptErrors == nil {
 			pg.PromptErrors = make(map[string]string)

@@ -259,7 +259,7 @@ func (pg *Page) execSendPromptRPC(
 
 	ctx, cancel := rpcTimeoutCtx()
 	defer cancel()
-	if _, err := s.Bridge.Call(ctx, protocol.EndpointSessionSend.Op(), req); err != nil {
+	if _, err := s.Bridge.CallRaw(ctx, protocol.EndpointSessionSend.Op(), req); err != nil {
 		reason := err.Error()
 		if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) || s.Disconnected() {
 			reason = locales.ProjectUnconfirmed()
@@ -298,7 +298,7 @@ func (pg *Page) execStopSessionRPC(s *shell.Shell, sessionID string) {
 	}
 	ctx, cancel := rpcTimeoutCtx()
 	defer cancel()
-	_, err := s.Bridge.Call(ctx, protocol.EndpointSessionStop.Op(), protocol.SessionStopInput{Id: sessionID})
+	_, err := s.Bridge.CallRaw(ctx, protocol.EndpointSessionStop.Op(), protocol.SessionStopInput{Id: sessionID})
 	pg.mu.Lock()
 	var effs []TurnEffect
 	var targetRepo *RepoEntry

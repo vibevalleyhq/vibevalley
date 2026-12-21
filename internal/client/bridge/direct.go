@@ -50,7 +50,7 @@ func CallTyped[Resp any](ctx context.Context, b *Bridge, op string, req any) (Re
 		}
 	}
 
-	reply, err := b.Call(ctx, op, req)
+	reply, err := b.CallRaw(ctx, op, req)
 	if err != nil {
 		return zero, 0, err
 	}

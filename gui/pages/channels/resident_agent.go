@@ -60,7 +60,7 @@ func (pg *Page) BindChannelAgentAndRepo(s *shell.Shell, channelID string, agentI
 		Orchestrator: agentID,
 		Repo:         repo,
 	}
-	_, err := s.Bridge.Call(context.Background(), protocol.EndpointChannelUpdate.Op(), req)
+	_, err := s.Bridge.CallRaw(context.Background(), protocol.EndpointChannelUpdate.Op(), req)
 	pg.setChannelNotice(s, err, locales.ChannelsNoticeSettingsSaved())
 	return err
 }
@@ -75,7 +75,7 @@ func (pg *Page) BindChannelMachine(s *shell.Shell, channelID, machineID string) 
 		Id:        channelID,
 		MachineId: &id,
 	}
-	_, err := s.Bridge.Call(context.Background(), protocol.EndpointChannelUpdate.Op(), req)
+	_, err := s.Bridge.CallRaw(context.Background(), protocol.EndpointChannelUpdate.Op(), req)
 	pg.setChannelNotice(s, err, locales.ChannelsNoticeSettingsSaved())
 	return err
 }

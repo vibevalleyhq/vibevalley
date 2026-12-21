@@ -390,7 +390,7 @@ func (pg *Page) UpdateIssueDeliverable(s *shell.Shell, id protocol.IssueId, next
 		return nil
 	}
 	d := next
-	_, err := s.Bridge.Call(context.Background(), protocol.EndpointIssueUpdate.Op(), protocol.IssueUpdateInput{
+	_, err := s.Bridge.CallRaw(context.Background(), protocol.EndpointIssueUpdate.Op(), protocol.IssueUpdateInput{
 		Id:      string(id),
 		Deliver: &d,
 	})
@@ -404,7 +404,7 @@ func (pg *Page) UpdateIssueRepo(s *shell.Shell, id protocol.IssueId, repo string
 		return nil
 	}
 	r := strings.TrimSpace(repo)
-	_, err := s.Bridge.Call(context.Background(), protocol.EndpointIssueUpdate.Op(), protocol.IssueUpdateInput{
+	_, err := s.Bridge.CallRaw(context.Background(), protocol.EndpointIssueUpdate.Op(), protocol.IssueUpdateInput{
 		Id:   string(id),
 		Repo: &r,
 	})
@@ -441,7 +441,7 @@ func (pg *Page) CreateBoardRepo(s *shell.Shell, name string) error {
 	if s == nil || s.Bridge == nil || strings.TrimSpace(name) == "" {
 		return nil
 	}
-	_, err := s.Bridge.Call(context.Background(), protocol.EndpointRepoCreate.Op(), protocol.NewRepo{Name: strings.TrimSpace(name)})
+	_, err := s.Bridge.CallRaw(context.Background(), protocol.EndpointRepoCreate.Op(), protocol.NewRepo{Name: strings.TrimSpace(name)})
 	if err == nil {
 		if s.Store != nil && s.Store.Catalog != nil {
 			s.Store.Catalog.Invalidate(state.CatalogRepos)
@@ -456,7 +456,7 @@ func (pg *Page) MountBoardRepo(s *shell.Shell, path string) error {
 	if s == nil || s.Bridge == nil || strings.TrimSpace(path) == "" {
 		return nil
 	}
-	_, err := s.Bridge.Call(context.Background(), protocol.EndpointRepoMount.Op(), protocol.MountRepo{Path: strings.TrimSpace(path)})
+	_, err := s.Bridge.CallRaw(context.Background(), protocol.EndpointRepoMount.Op(), protocol.MountRepo{Path: strings.TrimSpace(path)})
 	if err == nil {
 		pg.LoadBoardRepos(s)
 	}

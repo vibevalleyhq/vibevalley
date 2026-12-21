@@ -172,7 +172,7 @@ func (s *Shell) RunRPCAsync(
 	}
 	if !platform.IsAppRunning() || s.Host == nil || s.Host.MainWindow() == nil {
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)
-		reply, err := s.Bridge.Call(ctx, op, req)
+		reply, err := s.Bridge.CallRaw(ctx, op, req)
 		cancel()
 		if onDone != nil {
 			onDone(reply, err)
@@ -181,7 +181,7 @@ func (s *Shell) RunRPCAsync(
 	}
 	s.ensureTasks().Go("rpc-"+name, func(parentCtx context.Context) {
 		ctx, cancel := context.WithTimeout(parentCtx, timeout)
-		reply, err := s.Bridge.Call(ctx, op, req)
+		reply, err := s.Bridge.CallRaw(ctx, op, req)
 		cancel()
 		if onDone != nil {
 			s.Host.Update(func() {

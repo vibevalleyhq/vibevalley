@@ -33,6 +33,7 @@ type Deps struct {
 	SyncBodyNote      func(ctx context.Context, issueID, title, existingBodyNoteID, markdown string) (string, error)
 	NextSeq           func(ctx context.Context) int64
 	SyncSlices        feed.SyncFunc
+	BumpDomain        feed.BumpFunc
 }
 
 // Service manages board issues, comments, reviews, splits, and triage
@@ -51,6 +52,7 @@ type Service struct {
 	syncBodyNote      func(ctx context.Context, issueID, title, existingBodyNoteID, markdown string) (string, error)
 	nextSeqFn         func(ctx context.Context) int64
 	syncSlices        feed.SyncFunc
+	bumpDomain        feed.BumpFunc
 	nextNum           atomic.Int64
 	triage            map[string]protocol.BacklogTriageSuggestion
 	dismissedTriage   map[string]bool
@@ -75,6 +77,7 @@ func Open(ctx context.Context, deps Deps) *Service {
 		syncBodyNote:      deps.SyncBodyNote,
 		nextSeqFn:         deps.NextSeq,
 		syncSlices:        deps.SyncSlices,
+		bumpDomain:        deps.BumpDomain,
 		triage:            make(map[string]protocol.BacklogTriageSuggestion),
 		dismissedTriage:   make(map[string]bool),
 	}
@@ -95,6 +98,7 @@ func (s *Service) nextSeq(ctx context.Context) int64 {
 }
 
 func (s *Service) notifySlices(ctx context.Context, mask protocol.SliceMask) {
+	s.bumpDomain.Bump(protocol.StampIssues)
 	s.syncSlices.Sync(ctx, mask)
 }
 

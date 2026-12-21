@@ -119,7 +119,7 @@ func (st *Page) callNoteRPC(s *shell.Shell, op string, req any) ([]byte, error) 
 	if s == nil || s.Bridge == nil {
 		return nil, fmt.Errorf("bridge unavailable")
 	}
-	reply, err := s.Bridge.Call(context.Background(), op, req)
+	reply, err := s.Bridge.CallRaw(context.Background(), op, req)
 	if err != nil {
 		return nil, err
 	}

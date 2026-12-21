@@ -12,6 +12,7 @@ import (
 
 	"vibevalley.dev/vibevalley/internal/env"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/internal/server/feed"
 	"vibevalley.dev/vibevalley/pkg/core"
 )
 
@@ -26,6 +27,7 @@ type Deps struct {
 	EnvMossKey         string
 	EnvGitHubToken     string
 	StorageBackendID   string
+	BumpDomain         feed.BumpFunc
 }
 
 type persistedMemorySource struct {
@@ -63,6 +65,7 @@ type Service struct {
 	envMossKey         string
 	envGitHubToken     string
 	storageBackendID   string
+	bumpDomain         feed.BumpFunc
 	data               persistedSettings
 }
 
@@ -82,7 +85,8 @@ func Open(_ context.Context, deps Deps) *Service {
 		envDeepSeekBaseURL: strings.TrimRight(strings.TrimSpace(deps.EnvDeepSeekBaseURL), "/"),
 		envMossKey:         strings.TrimSpace(deps.EnvMossKey),
 		envGitHubToken:     strings.TrimSpace(deps.EnvGitHubToken),
-		storageBackendID: deps.StorageBackendID,
+		storageBackendID:   deps.StorageBackendID,
+		bumpDomain:         deps.BumpDomain,
 		data: persistedSettings{
 			Locale:          protocol.LocaleZh,
 			Voice:           defaultVoiceSettings(),
@@ -266,6 +270,11 @@ func (s *Service) Update(upd protocol.SettingsUpdate) (protocol.SettingsStatus, 
 	}
 	if err := s.saveLocked(); err != nil {
 		return protocol.SettingsStatus{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
+	}
+	if upd.DeepseekApiKey != nil {
+		s.bumpDomain.Bump(protocol.StampSettings, protocol.StampProviders)
+	} else {
+		s.bumpDomain.Bump(protocol.StampSettings)
 	}
 	return s.statusLocked(), nil
 }

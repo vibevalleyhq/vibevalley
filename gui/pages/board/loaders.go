@@ -218,7 +218,7 @@ func (pg *Page) ConfirmBoardTriage(s *shell.Shell, id string) {
 	if s == nil || s.Bridge == nil || id == "" {
 		return
 	}
-	_, err := s.Bridge.Call(context.Background(), protocol.EndpointIssueTriageConfirm.Op(), protocol.BacklogTriageConfirmInput{Id: id})
+	_, err := s.Bridge.CallRaw(context.Background(), protocol.EndpointIssueTriageConfirm.Op(), protocol.BacklogTriageConfirmInput{Id: id})
 	if err == nil {
 		ex := pg.ensureExtra()
 		pg.extraMu.Lock()
@@ -233,7 +233,7 @@ func (pg *Page) DismissBoardTriage(s *shell.Shell, id string) {
 	if s == nil || s.Bridge == nil || id == "" {
 		return
 	}
-	_, err := s.Bridge.Call(context.Background(), protocol.EndpointIssueTriageDismiss.Op(), protocol.BacklogTriageDismissInput{Id: id})
+	_, err := s.Bridge.CallRaw(context.Background(), protocol.EndpointIssueTriageDismiss.Op(), protocol.BacklogTriageDismissInput{Id: id})
 	if err == nil {
 		ex := pg.ensureExtra()
 		pg.extraMu.Lock()

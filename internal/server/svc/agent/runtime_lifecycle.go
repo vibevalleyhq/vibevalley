@@ -29,6 +29,7 @@ func (a *Service) refreshProbeAfterLifecycle(ctx context.Context, normID string,
 			a.mu.Unlock()
 		}
 	}
+	a.feed.BumpDomain(protocol.StampRuntimes)
 	a.notifySlices(ctx, protocol.SliceMaskSessions)
 	a.mu.Lock()
 	rt := a.runtimeInfoLocked(normID)

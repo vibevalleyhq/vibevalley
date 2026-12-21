@@ -44,7 +44,7 @@ func New() *Page {
 func (pg *Page) runRPC(s *shell.Shell, op string, payload any) {
 	msg := op + ": ok"
 	if s != nil && s.Bridge != nil {
-		reply, err := s.Bridge.Call(context.Background(), op, payload)
+		reply, err := s.Bridge.CallRaw(context.Background(), op, payload)
 		if err != nil {
 			msg = op + ": " + err.Error()
 		} else if len(reply.Payload) > 0 {

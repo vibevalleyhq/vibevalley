@@ -103,6 +103,7 @@ func (a *Service) TemplateInstall(ctx context.Context, req protocol.AgentTemplat
 	if err := a.saveAgentLocked(ag); err != nil {
 		return protocol.Agent{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
+	a.feed.BumpDomain(protocol.StampAgents)
 	return ag, nil
 }
 
@@ -221,6 +222,7 @@ func (a *Service) SkillCreate(ctx context.Context, req protocol.Skill) (protocol
 	if err := core.WriteAtomic(skillPath, []byte(formatSkillDocument(req))); err != nil {
 		return protocol.Skill{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
+	a.feed.BumpDomain(protocol.StampSkills)
 	return req, nil
 }
 
@@ -240,6 +242,7 @@ func (a *Service) SkillUpdate(ctx context.Context, req protocol.Skill) (protocol
 	if err := core.WriteAtomic(skillPath, []byte(formatSkillDocument(req))); err != nil {
 		return protocol.Skill{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
+	a.feed.BumpDomain(protocol.StampSkills)
 	return req, nil
 }
 
@@ -258,6 +261,7 @@ func (a *Service) SkillDelete(ctx context.Context, id string) *protocol.ApiError
 	if err := os.RemoveAll(skillDir); err != nil {
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
+	a.feed.BumpDomain(protocol.StampSkills)
 	return nil
 }
 
@@ -371,6 +375,7 @@ func (a *Service) RuntimeRefresh(ctx context.Context, id string) (protocol.Runti
 		}
 	}
 
+	a.feed.BumpDomain(protocol.StampRuntimes)
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return a.runtimeInfoLocked(normID), nil
@@ -416,6 +421,7 @@ func (a *Service) RuntimeSettingUpdate(ctx context.Context, req protocol.Runtime
 		}
 	}
 
+	a.feed.BumpDomain(protocol.StampRuntimes)
 	a.notifySlices(ctx, protocol.SliceMaskSessions)
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -522,6 +528,7 @@ func (a *Service) MemoryCreate(ctx context.Context, req protocol.MemoryCreateInp
 	if err != nil || created == nil {
 		return protocol.Memory{}, protocol.NewApiError(protocol.BizCodeInternalError, "failed to load created memory")
 	}
+	a.feed.BumpDomain(protocol.StampMemory)
 	return *created, nil
 }
 
@@ -593,6 +600,7 @@ func (a *Service) MemoryDelete(ctx context.Context, req protocol.MemoryDeleteInp
 	if n == 0 {
 		return protocol.NewApiError(protocol.BizCodeMemoryNotFound, "memory not found")
 	}
+	a.feed.BumpDomain(protocol.StampMemory)
 	return nil
 }
 

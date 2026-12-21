@@ -169,7 +169,7 @@ func (pg *Page) selectChatMachine(s *shell.Shell, machineID string) {
 	if prevMachine != id && activeSID != "" && s != nil && s.Bridge != nil {
 		ctx, cancel := rpcTimeoutCtx()
 		defer cancel()
-		if _, err := s.Bridge.Call(ctx, protocol.EndpointSessionSetConfig.Op(), protocol.SessionSetConfigInput{
+		if _, err := s.Bridge.CallRaw(ctx, protocol.EndpointSessionSetConfig.Op(), protocol.SessionSetConfigInput{
 			Id:        activeSID,
 			MachineId: &id,
 		}); err != nil {

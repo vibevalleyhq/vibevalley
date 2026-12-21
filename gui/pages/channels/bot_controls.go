@@ -30,7 +30,7 @@ func (pg *Page) SendChannelBotCommand(s *shell.Shell, channelID, cmd string) err
 		SendKey: &sk,
 	}
 	if !platform.IsAppRunning() {
-		_, err := s.Bridge.Call(context.Background(), protocol.EndpointChannelMessageSend.Op(), req)
+		_, err := s.Bridge.CallRaw(context.Background(), protocol.EndpointChannelMessageSend.Op(), req)
 		if err != nil {
 			pg.setChannelNotice(s, err, "")
 		}

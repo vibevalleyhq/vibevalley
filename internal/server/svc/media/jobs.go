@@ -248,6 +248,7 @@ func (m *Service) LibraryAdd(ctx context.Context, req protocol.LibraryAddRequest
 	if err != nil || item == nil {
 		return protocol.LibraryItem{}, protocol.NewApiError(protocol.BizCodeInternalError, "failed to load library item")
 	}
+	m.bumpDomain.Bump(protocol.StampMedia)
 	return *item, nil
 }
 
@@ -263,5 +264,6 @@ func (m *Service) LibraryDelete(ctx context.Context, id string) *protocol.ApiErr
 	if err := m.mediaRepo.RemoveLibraryItem(ctx, id, m.nowMS()); err != nil {
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
+	m.bumpDomain.Bump(protocol.StampMedia)
 	return nil
 }

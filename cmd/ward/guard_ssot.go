@@ -127,7 +127,14 @@ func checkNoSyncUIRPCCall(pkg *packages.Package, call *ast.CallExpr, rel string,
 	if allowLines.allows(line, "sync-ui-rpc") {
 		return
 	}
-	if sel, ok := call.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "Call" && isBridgeType(typeStringOf(pkg, sel.X)) {
+	var baseFun ast.Expr = call.Fun
+	switch idx := call.Fun.(type) {
+	case *ast.IndexExpr:
+		baseFun = idx.X
+	case *ast.IndexListExpr:
+		baseFun = idx.X
+	}
+	if sel, ok := baseFun.(*ast.SelectorExpr); ok && (sel.Sel.Name == "Call" || sel.Sel.Name == "CallVoid" || sel.Sel.Name == "CallRaw") && isBridgeType(typeStringOf(pkg, sel.X)) {
 		report.Violations = append(report.Violations, Violation{
 			Rule:    "no-sync-ui-rpc",
 			Package: pkg.PkgPath,
@@ -137,13 +144,6 @@ func checkNoSyncUIRPCCall(pkg *packages.Package, call *ast.CallExpr, rel string,
 			Fix:     "Use shell.CallRPCAsync, s.RunRPCAsync, s.RunAsync with a timeout context, or gui/state.CatalogStore SWR queries.",
 		})
 		return
-	}
-	var baseFun ast.Expr = call.Fun
-	switch idx := call.Fun.(type) {
-	case *ast.IndexExpr:
-		baseFun = idx.X
-	case *ast.IndexListExpr:
-		baseFun = idx.X
 	}
 	sel, ok := baseFun.(*ast.SelectorExpr)
 	if !ok || sel.Sel.Name != "CallRPC" || len(call.Args) == 0 {

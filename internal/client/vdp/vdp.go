@@ -468,7 +468,7 @@ func (g *Gate) Dispatch(ctx context.Context, req CommandRequest) CommandResponse
 		if g.sh == nil || g.sh.VDPBridge() == nil {
 			return errResp(req.ID, vdpproto.VdpInternalError("bridge unavailable"))
 		}
-		reply, err := g.sh.VDPBridge().Call(ctx, p.Method, body)
+		reply, err := g.sh.VDPBridge().CallRaw(ctx, p.Method, body)
 		if err != nil {
 			return errFromError(req.ID, err)
 		}

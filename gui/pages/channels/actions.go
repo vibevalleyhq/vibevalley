@@ -96,7 +96,7 @@ func (pg *Page) CreateChannelWithMembers(s *shell.Shell, name, desc, repo string
 			req.Orchestrator = &primary
 		}
 	}
-	_, err := s.Bridge.Call(context.Background(), protocol.EndpointChannelCreate.Op(), req)
+	_, err := s.Bridge.CallRaw(context.Background(), protocol.EndpointChannelCreate.Op(), req)
 	if err == nil {
 		ex.createOpenSig.Set(false)
 		ex.createName.Set("")
@@ -114,7 +114,7 @@ func (pg *Page) AddChannelMember(s *shell.Shell, channelID, participant string) 
 	if s == nil || s.Bridge == nil || strings.TrimSpace(channelID) == "" || strings.TrimSpace(participant) == "" {
 		return nil
 	}
-	_, err := s.Bridge.Call(context.Background(), protocol.EndpointChannelMemberAdd.Op(), protocol.ChannelMemberRequest{
+	_, err := s.Bridge.CallRaw(context.Background(), protocol.EndpointChannelMemberAdd.Op(), protocol.ChannelMemberRequest{
 		Id:          strings.TrimSpace(channelID),
 		Participant: strings.TrimSpace(participant),
 	})
@@ -127,7 +127,7 @@ func (pg *Page) RemoveChannelMember(s *shell.Shell, channelID, participant strin
 	if s == nil || s.Bridge == nil || strings.TrimSpace(channelID) == "" || strings.TrimSpace(participant) == "" {
 		return nil
 	}
-	_, err := s.Bridge.Call(context.Background(), protocol.EndpointChannelMemberRemove.Op(), protocol.ChannelMemberRequest{
+	_, err := s.Bridge.CallRaw(context.Background(), protocol.EndpointChannelMemberRemove.Op(), protocol.ChannelMemberRequest{
 		Id:          strings.TrimSpace(channelID),
 		Participant: strings.TrimSpace(participant),
 	})
@@ -147,7 +147,7 @@ func (pg *Page) UpdateChannel(s *shell.Shell, channelID, name, desc string) erro
 	if d := strings.TrimSpace(desc); d != "" {
 		req.Description = &d
 	}
-	_, err := s.Bridge.Call(context.Background(), protocol.EndpointChannelUpdate.Op(), req)
+	_, err := s.Bridge.CallRaw(context.Background(), protocol.EndpointChannelUpdate.Op(), req)
 	pg.setChannelNotice(s, err, locales.ChannelsNoticeSettingsSaved())
 	return err
 }
@@ -157,7 +157,7 @@ func (pg *Page) PreviewDeleteChannel(s *shell.Shell, channelID string) error {
 	if s == nil || s.Bridge == nil || channelID == "" {
 		return nil
 	}
-	raw, err := s.Bridge.Call(context.Background(), protocol.EndpointChannelPreviewDelete.Op(), protocol.ChannelPinListInput{Id: channelID})
+	raw, err := s.Bridge.CallRaw(context.Background(), protocol.EndpointChannelPreviewDelete.Op(), protocol.ChannelPinListInput{Id: channelID})
 	ex := pg.getExtra()
 	pg.extraMu.Lock()
 	if err != nil {
@@ -175,7 +175,7 @@ func (pg *Page) DeleteChannel(s *shell.Shell, channelID string) error {
 	if s == nil || s.Bridge == nil || channelID == "" {
 		return nil
 	}
-	_, err := s.Bridge.Call(context.Background(), protocol.EndpointChannelDelete.Op(), protocol.ChannelPinListInput{Id: channelID})
+	_, err := s.Bridge.CallRaw(context.Background(), protocol.EndpointChannelDelete.Op(), protocol.ChannelPinListInput{Id: channelID})
 	ex := pg.getExtra()
 	pg.extraMu.Lock()
 	ex.previewDeleteInfo = ""
@@ -189,7 +189,7 @@ func (pg *Page) SetChannelArchived(s *shell.Shell, channelID string, archived bo
 	if s == nil || s.Bridge == nil || channelID == "" {
 		return nil
 	}
-	_, err := s.Bridge.Call(context.Background(), protocol.EndpointChannelArchiveSet.Op(), protocol.OnSet{Id: channelID, On: archived})
+	_, err := s.Bridge.CallRaw(context.Background(), protocol.EndpointChannelArchiveSet.Op(), protocol.OnSet{Id: channelID, On: archived})
 	pg.setChannelNotice(s, err, locales.ChannelsNoticeArchiveUpdated())
 	return err
 }
@@ -296,7 +296,7 @@ func (pg *Page) MarkChannelRead(s *shell.Shell, channelID string, number int64) 
 	if s == nil || s.Bridge == nil || channelID == "" {
 		return nil
 	}
-	_, err := s.Bridge.Call(context.Background(), protocol.EndpointChannelMarkRead.Op(), protocol.ChannelMarkReadInput{Id: channelID, Number: number})
+	_, err := s.Bridge.CallRaw(context.Background(), protocol.EndpointChannelMarkRead.Op(), protocol.ChannelMarkReadInput{Id: channelID, Number: number})
 	pg.setChannelNotice(s, err, locales.ChannelsNoticeMarkedRead())
 	return err
 }
@@ -306,7 +306,7 @@ func (pg *Page) MarkChannelUnread(s *shell.Shell, channelID string, number int64
 	if s == nil || s.Bridge == nil || channelID == "" {
 		return nil
 	}
-	_, err := s.Bridge.Call(context.Background(), protocol.EndpointChannelMarkUnread.Op(), protocol.ChannelMarkUnreadInput{Id: channelID, Number: number})
+	_, err := s.Bridge.CallRaw(context.Background(), protocol.EndpointChannelMarkUnread.Op(), protocol.ChannelMarkUnreadInput{Id: channelID, Number: number})
 	pg.setChannelNotice(s, err, locales.ChannelsNoticeMarkedUnread())
 	return err
 }
@@ -316,7 +316,7 @@ func (pg *Page) SetChannelNotify(s *shell.Shell, channelID string, notify protoc
 	if s == nil || s.Bridge == nil || channelID == "" {
 		return nil
 	}
-	_, err := s.Bridge.Call(context.Background(), protocol.EndpointChannelNotifySet.Op(), protocol.NotifyRequest{Id: channelID, Notify: notify})
+	_, err := s.Bridge.CallRaw(context.Background(), protocol.EndpointChannelNotifySet.Op(), protocol.NotifyRequest{Id: channelID, Notify: notify})
 	level := locales.ChannelsAll()
 	switch notify {
 	case protocol.NotifyMentions:
@@ -389,7 +389,7 @@ func (pg *Page) CreateMessageThread(s *shell.Shell, msgID protocol.MessageId) er
 	if s == nil || s.Bridge == nil || msgID == "" {
 		return nil
 	}
-	_, err := s.Bridge.Call(context.Background(), protocol.EndpointChannelThreadCreate.Op(), protocol.ChannelThreadCreateInput{Id: msgID})
+	_, err := s.Bridge.CallRaw(context.Background(), protocol.EndpointChannelThreadCreate.Op(), protocol.ChannelThreadCreateInput{Id: msgID})
 	pg.setChannelNotice(s, err, locales.ChannelsNoticeThreadCreated())
 	return err
 }
@@ -472,7 +472,7 @@ func (pg *Page) CreateChannelIssue(s *shell.Shell, title, repo string) error {
 	if repo != "" {
 		req.Repo = &repo
 	}
-	_, err := s.Bridge.Call(context.Background(), protocol.EndpointIssueCreate.Op(), req)
+	_, err := s.Bridge.CallRaw(context.Background(), protocol.EndpointIssueCreate.Op(), req)
 	ex := pg.getExtra()
 	pg.extraMu.Lock()
 	if err == nil {
@@ -496,7 +496,7 @@ func (pg *Page) CreateChannelIssueWithDesc(s *shell.Shell, title, description, r
 	if r := strings.TrimSpace(repo); r != "" {
 		req.Repo = &r
 	}
-	_, err := s.Bridge.Call(context.Background(), protocol.EndpointIssueCreate.Op(), req)
+	_, err := s.Bridge.CallRaw(context.Background(), protocol.EndpointIssueCreate.Op(), req)
 	if err == nil {
 		ex := pg.getExtra()
 		pg.extraMu.Lock()
@@ -514,7 +514,7 @@ func (pg *Page) UpdateChannelCron(s *shell.Shell, cronID string, enabled bool) e
 	if s == nil || s.Bridge == nil || cronID == "" {
 		return nil
 	}
-	_, err := s.Bridge.Call(context.Background(), protocol.EndpointCronUpdate.Op(), protocol.CronUpdateInput{Id: cronID, Enabled: &enabled})
+	_, err := s.Bridge.CallRaw(context.Background(), protocol.EndpointCronUpdate.Op(), protocol.CronUpdateInput{Id: cronID, Enabled: &enabled})
 	pg.setChannelNotice(s, err, locales.ChannelsNoticeCronUpdated())
 	return err
 }
@@ -524,7 +524,7 @@ func (pg *Page) DeleteChannelCron(s *shell.Shell, cronID string) error {
 	if s == nil || s.Bridge == nil || cronID == "" {
 		return nil
 	}
-	_, err := s.Bridge.Call(context.Background(), protocol.EndpointCronDelete.Op(), protocol.CronDeleteInput{Id: cronID})
+	_, err := s.Bridge.CallRaw(context.Background(), protocol.EndpointCronDelete.Op(), protocol.CronDeleteInput{Id: cronID})
 	pg.setChannelNotice(s, err, locales.ChannelsNoticeCronDeleted())
 	return err
 }
@@ -541,7 +541,7 @@ func (pg *Page) SaveMessageMemory(s *shell.Shell, agent, text, repo string) erro
 	if repo != "" {
 		req.Repo = &repo
 	}
-	_, err := s.Bridge.Call(context.Background(), protocol.EndpointMemoryCreate.Op(), req)
+	_, err := s.Bridge.CallRaw(context.Background(), protocol.EndpointMemoryCreate.Op(), req)
 	pg.setChannelNotice(s, err, locales.ChannelsNoticeMemorySaved())
 	return err
 }
@@ -571,7 +571,7 @@ func (pg *Page) SpeakChannelMessage(s *shell.Shell, msgID, text string) error {
 			}
 		}
 	}
-	_, err := s.Bridge.Call(context.Background(), protocol.EndpointMediaSpeechCreate.Op(), protocol.MediaSpeechRequest{
+	_, err := s.Bridge.CallRaw(context.Background(), protocol.EndpointMediaSpeechCreate.Op(), protocol.MediaSpeechRequest{
 		Id:         msgID,
 		Text:       strings.TrimSpace(text),
 		Voice:      "6c3152b1-1d4f-4e49-ade3-09f447712fec",
@@ -588,7 +588,7 @@ func (pg *Page) StopChannelSession(s *shell.Shell, sessionID string) error {
 	if s == nil || s.Bridge == nil || sessionID == "" {
 		return nil
 	}
-	_, err := s.Bridge.Call(context.Background(), protocol.EndpointSessionStop.Op(), protocol.SessionStopInput{Id: sessionID})
+	_, err := s.Bridge.CallRaw(context.Background(), protocol.EndpointSessionStop.Op(), protocol.SessionStopInput{Id: sessionID})
 	pg.setChannelNotice(s, err, locales.ChannelsNoticeSessionStopped()+sessionID)
 	return err
 }
