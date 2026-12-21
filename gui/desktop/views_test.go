@@ -115,10 +115,10 @@ func TestSessionsFarmSettingsDevToolsAndSplitPane(t *testing.T) {
 		t.Fatal("a disconnected desktop must not report remote access as enabled")
 	}
 
-	// 4. DevTools: all 5 inspector tabs
+	// 4. DevTools: all 4 inspector tabs
 	sh.Navigate(string(state.RouteDev))
 	tester.Frame()
-	for _, tabBtn := range []string{"LayerStack", "LayoutCache", "VDP Gates", "Optimistic Queue", "6 Slices"} {
+	for _, tabBtn := range []string{"LayerStack", "LayoutCache", "VDP Gates", "6 Slices"} {
 		if err := tester.Click(tabBtn); err != nil {
 			t.Fatalf("click devtools tab %q: %v", tabBtn, err)
 		}

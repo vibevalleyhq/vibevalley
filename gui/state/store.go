@@ -150,22 +150,15 @@ func cloneFarmFrame(src *protocol.FarmFrame) protocol.FarmFrame {
 	return cp
 }
 
-func nextSliceSeq(cur, fresh int64, monotonic bool) int64 {
-	if !monotonic || fresh > cur {
-		return fresh
-	}
-	return cur + 1
-}
-
-func (s *Store) reconcileMatchingStores(mask protocol.SliceMask, matchEmpty, monotonicSeq bool) {
+func (s *Store) reconcileMatchingStores(mask protocol.SliceMask) {
 	if s == nil || s.Bridge == nil {
 		return
 	}
-	all := matchEmpty && mask == protocol.SliceMaskEmpty
+	all := mask == protocol.SliceMaskEmpty
 	if all || mask.Contains(protocol.SliceKindBoard) {
 		if fresh := s.Bridge.Board(); fresh != nil && s.Board != nil {
 			s.Board.Update(func(cur *protocol.BoardSlice) {
-				cur.Seq = nextSliceSeq(cur.Seq, fresh.Seq, monotonicSeq)
+				cur.Seq = fresh.Seq
 				myui.Reconcile(&cur.Issues, fresh.Issues, func(i protocol.Issue) protocol.IssueId { return i.Id })
 				cur.BoardSummary = fresh.BoardSummary
 				cur.TotalIssues = fresh.TotalIssues
@@ -178,7 +171,7 @@ func (s *Store) reconcileMatchingStores(mask protocol.SliceMask, matchEmpty, mon
 	if all || mask.Contains(protocol.SliceKindSessions) {
 		if fresh := s.Bridge.Sessions(); fresh != nil && s.Sessions != nil {
 			s.Sessions.Update(func(cur *protocol.SessionsSlice) {
-				cur.Seq = nextSliceSeq(cur.Seq, fresh.Seq, monotonicSeq)
+				cur.Seq = fresh.Seq
 				myui.Reconcile(&cur.Sessions, fresh.Sessions, func(v protocol.SessionView) protocol.SessionId { return v.Id })
 				myui.Reconcile(&cur.Machines, fresh.Machines, func(m protocol.Machine) string { return m.Id })
 				myui.Reconcile(&cur.Projects, fresh.Projects, func(p protocol.Project) protocol.ProjectId { return p.Id })
@@ -188,7 +181,7 @@ func (s *Store) reconcileMatchingStores(mask protocol.SliceMask, matchEmpty, mon
 	if all || mask.Contains(protocol.SliceKindCollab) {
 		if fresh := s.Bridge.Collab(); fresh != nil && s.Collab != nil {
 			s.Collab.Update(func(cur *protocol.CollabSlice) {
-				cur.Seq = nextSliceSeq(cur.Seq, fresh.Seq, monotonicSeq)
+				cur.Seq = fresh.Seq
 				cur.Chat = fresh.Chat
 				cur.ChannelSummary = fresh.ChannelSummary
 				myui.Reconcile(&cur.Connectors, fresh.Connectors, func(c protocol.ConnectorStatus) protocol.ConnectorID { return c.Id })
@@ -199,7 +192,7 @@ func (s *Store) reconcileMatchingStores(mask protocol.SliceMask, matchEmpty, mon
 	if all || mask.Contains(protocol.SliceKindInbox) {
 		if fresh := s.Bridge.Inbox(); fresh != nil && s.Inbox != nil {
 			s.Inbox.Update(func(cur *protocol.InboxSlice) {
-				cur.Seq = nextSliceSeq(cur.Seq, fresh.Seq, monotonicSeq)
+				cur.Seq = fresh.Seq
 				myui.Reconcile(&cur.Items, fresh.Items, func(it protocol.InboxItem) string { return it.Id })
 				cur.Call = fresh.Call
 				cur.CallReason = fresh.CallReason
@@ -212,9 +205,7 @@ func (s *Store) reconcileMatchingStores(mask protocol.SliceMask, matchEmpty, mon
 		if fresh := s.Bridge.Ops(); fresh != nil {
 			if s.Ops != nil {
 				s.Ops.Update(func(cur *protocol.OpsSlice) {
-					next := cloneOpsSlice(fresh)
-					next.Seq = nextSliceSeq(cur.Seq, fresh.Seq, monotonicSeq)
-					*cur = next
+					*cur = cloneOpsSlice(fresh)
 				})
 			}
 			if s.Stamps != nil {
@@ -225,19 +216,10 @@ func (s *Store) reconcileMatchingStores(mask protocol.SliceMask, matchEmpty, mon
 	if all || mask.Contains(protocol.SliceKindFarm) {
 		if fresh := s.Bridge.Farm(); fresh != nil && s.Farm != nil {
 			s.Farm.Update(func(cur *protocol.FarmFrame) {
-				next := cloneFarmFrame(fresh)
-				next.Seq = nextSliceSeq(cur.Seq, fresh.Seq, monotonicSeq)
-				*cur = next
+				*cur = cloneFarmFrame(fresh)
 			})
 		}
 	}
-}
-
-// AdvanceSlice reconciles matching native Solid-2 stores from Bridge and monotonically advances
-// their Seq fields on the UI thread, guaranteeing downstream readers wake even when a local
-// mutation did not bump server sequence numbers.
-func (s *Store) AdvanceSlice(mask protocol.SliceMask) {
-	s.reconcileMatchingStores(mask, false, true)
 }
 
 // RuntimesHaveLiveModels reports whether any runtime in the slice has probed model entries.
@@ -289,7 +271,7 @@ func (s *Store) SyncSignalsFromBridge(mask protocol.SliceMask) {
 	s.ConnStatus.Set(st)
 	s.ConnError.Set(errMsg)
 
-	s.reconcileMatchingStores(mask, true, false)
+	s.reconcileMatchingStores(mask)
 }
 
 // Bump increments Rev on the UI thread to trigger dependent Dynamic scopes.

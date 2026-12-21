@@ -19,9 +19,9 @@ import (
 )
 
 type actionDraft struct {
-	more, busy   *myui.Signal[bool]
-	selected     *myui.Signal[protocol.IssueAct]
-	text, notice *myui.Signal[string]
+	more, busy *myui.Signal[bool]
+	selected   *myui.Signal[protocol.IssueAct]
+	text       *myui.Signal[string]
 }
 
 func (sc *boardScreen) draft(id string) *actionDraft {
@@ -32,7 +32,6 @@ func (sc *boardScreen) draft(id string) *actionDraft {
 			busy:     myui.NewSignal(false),
 			selected: myui.NewSignal[protocol.IssueAct](""),
 			text:     myui.NewSignal(""),
-			notice:   myui.NewSignal(""),
 		}
 		sc.drafts[id] = d
 	}
@@ -45,7 +44,9 @@ func needsText(a protocol.IssueAction) bool {
 
 func (sc *boardScreen) renderIssueActions(app *App, iss protocol.Issue, p design.Palette) {
 	d := sc.draft(iss.Id)
-	Notice(d.notice, p)
+	myui.Show(d.busy, func() {
+		design.Text(locales.BoardSubmitting(), design.RoleMuted, p, style.PaddingY(4))
+	})
 	for _, q := range iss.Questions {
 		design.Text(q.Question, design.RoleBody, p)
 		for _, option := range q.Options {
@@ -158,34 +159,33 @@ func (d *actionDraft) submit(app *App, iss protocol.Issue, act protocol.IssueAct
 	a, ok := currentAction(app, iss, act)
 	text = strings.TrimSpace(text)
 	if !ok {
-		d.notice.Set(locales.MobileTargetUnavailable())
+		app.NotifyError(locales.MobileTargetUnavailable(), nil)
 		return
 	}
 	if needsText(a) && text == "" {
-		d.notice.Set(locales.MobileEnterMessage())
+		app.NotifyInfo(locales.MobileEnterMessage(), "")
 		return
 	}
 	d.busy.Set(true)
-	d.notice.Set(locales.BoardSubmitting())
 	var sessions []protocol.SessionView
 	if app != nil && app.Store != nil && app.Store.Sessions != nil {
 		sessions = slices.Clone(app.Store.Sessions.Peek().Sessions)
 	}
-	_ = app.Tasks.Go("mobile-issue-action", func(ctx context.Context) {
+	_ = app.Tasks().Go("mobile-issue-action", func(ctx context.Context) {
 		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()
-		err := runAction(ctx, app.Store.Bridge, sessions, iss, a, text)
-		//ward:allow off-thread-signal dispatched onto UI loop via Store.DispatchUI
-		app.Store.DispatchUI(func() {
+		err := runAction(ctx, app.Bridge, sessions, iss, a, text)
+		//ward:allow off-thread-signal dispatched onto UI loop via UpdateOnMain
+		app.UpdateOnMain(func() {
 			d.busy.Set(false)
 			if err != nil {
 				switch {
 				case errors.Is(err, context.DeadlineExceeded), errors.Is(err, errUnknown):
-					d.notice.Set(locales.BoardResultUnknown())
+					app.NotifyError(locales.BoardResultUnknown(), nil)
 				case iss.Stage.State == protocol.IssueStageKindReviewing && (act == protocol.IssueActReject || act == protocol.IssueActComplete || act == protocol.IssueActAcknowledge):
-					d.notice.Set(locales.BoardReviewFailed())
+					app.NotifyError(locales.BoardReviewFailed(), nil)
 				default:
-					d.notice.Set(locales.MobileActionFailed())
+					app.NotifyError(locales.MobileActionFailed(), nil)
 				}
 				return
 			}
@@ -193,9 +193,8 @@ func (d *actionDraft) submit(app *App, iss protocol.Issue, act protocol.IssueAct
 				d.text.Set("")
 			}
 			d.selected.Set("")
-			d.notice.Set("")
 			if a.Does == protocol.IssueActionDoesSay {
-				d.notice.Set(locales.MobileMessageSent())
+				app.NotifyInfo(locales.MobileMessageSent(), "")
 			}
 			if app.ActiveIssueID() == iss.Id {
 				device.HapticSuccess()

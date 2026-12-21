@@ -1,5 +1,5 @@
 // Package dev implements the desktop DevTools inspector page (6 slices, LayerStack,
-// LayoutCache, VDP endpoints, optimistic queue, and RPC diagnostic probes).
+// LayoutCache, VDP endpoints, and RPC diagnostic probes).
 // All UI state lives on the MyGo main thread with zero mutexes.
 package dev
 
@@ -30,7 +30,7 @@ var (
 // Page owns UI state for the DevTools inspector route on the MyGo main thread.
 type Page struct {
 	rev         *myui.Signal[uint64]
-	Tab         string // "slices" | "layers" | "cache" | "vdp" | "optimistic" | "rpc"
+	Tab         string // "slices" | "layers" | "cache" | "vdp" | "rpc"
 	targetID    *myui.Signal[string]
 	pathInput   *myui.Signal[string]
 	lastOutput  string
@@ -162,7 +162,6 @@ func (pg *Page) Render(s *state.App) {
 							{ID: "layers", TestLabel: "LayerStack", Label: "LayerStack"},
 							{ID: "cache", TestLabel: "LayoutCache", Label: "LayoutCache"},
 							{ID: "vdp", TestLabel: "VDP Gates", Label: "VDP Gates"},
-							{ID: "optimistic", TestLabel: "Optimistic Queue", Label: locales.DevtoolsOptimisticQueue()},
 							{ID: "rpc", TestLabel: "RPC Diagnostics", Label: locales.DevtoolsRpcDiagnostics()},
 						}, tab, func(id string) {
 							pg.Tab = id
@@ -221,14 +220,6 @@ func (pg *Page) Render(s *state.App) {
 												}
 												design.Text(line, design.RoleCode, p, style.TextColor(p.Muted))
 											}
-										})
-									})
-								case "optimistic":
-									design.Card(p, func() {
-										myui.Column().Style(style.Padding(16), style.Gap(10)).Children(func() {
-											design.SectionTitle(p, "Optimistic Queue 乐观更新队列", "乐观状态现由各页面本地持有，Bridge 不再维护全局意图队列")
-											myui.Textf("Pending optimistic intents: 0").Style(
-												design.FontMono(), style.FontSize(12), style.TextColor(p.Ink))
 										})
 									})
 								case "rpc":

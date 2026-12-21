@@ -21,7 +21,6 @@ type farmScreen struct {
 	shopOpen  *myui.Signal[bool]
 	plotsOpen *myui.Signal[bool]
 	busy      *myui.Signal[bool]
-	notice    *myui.Signal[string]
 	shopCoins *myui.Signal[int64]
 	shopItems *myui.Signal[[]protocol.ShopItem]
 }
@@ -32,7 +31,6 @@ func newFarmScreen() *farmScreen {
 		shopOpen:  myui.NewSignal(false),
 		plotsOpen: myui.NewSignal(false),
 		busy:      myui.NewSignal(false),
-		notice:    myui.NewSignal(""),
 		shopCoins: myui.NewSignal[int64](0),
 		shopItems: myui.NewSignalFunc([]protocol.ShopItem{}, func(a, b []protocol.ShopItem) bool {
 			return len(a) == len(b) && slices.EqualFunc(a, b, func(x, y protocol.ShopItem) bool {
@@ -97,7 +95,9 @@ func (sc *farmScreen) render(a *App, p design.Palette) {
 						style.FontWeight(design.FontWeightMedium),
 						style.TextColor(p.Ink),
 					)
-					Notice(sc.notice, p)
+					myui.Show(sc.busy, func() {
+						design.Text(locales.MobileLoading(), design.RoleMuted, p, style.PaddingY(4))
+					})
 					myui.Dynamic(func() {
 						coins := sc.shopCoins.Get()
 						for _, item := range sc.shopItems.Get() {
@@ -146,28 +146,26 @@ func (sc *farmScreen) updateShop(a *App, id string) {
 		return
 	}
 	sc.busy.Set(true)
-	sc.notice.Set(locales.MobileLoading())
-	_ = a.Tasks.Go("mobile-shop", func(ctx context.Context) {
+	_ = a.Tasks().Go("mobile-shop", func(ctx context.Context) {
 		var view protocol.FarmShopView
 		var err error
 		rejected := false
 		if id == "" {
-			view, err = a.Store.Bridge.Call(ctx, protocol.OpGameShopList, protocol.NoInput{})
+			view, err = a.Bridge.Call(ctx, protocol.OpGameShopList, protocol.NoInput{})
 		} else {
-			view, err = a.Store.Bridge.Call(ctx, protocol.OpGameShopBuy, protocol.ShopPurchaseRequest{Id: id})
+			view, err = a.Bridge.Call(ctx, protocol.OpGameShopBuy, protocol.ShopPurchaseRequest{Id: id})
 			if err != nil && ctx.Err() == nil {
 				rejected = true
-				view, err = a.Store.Bridge.Call(ctx, protocol.OpGameShopList, protocol.NoInput{})
+				view, err = a.Bridge.Call(ctx, protocol.OpGameShopList, protocol.NoInput{})
 			}
 		}
-		//ward:allow off-thread-signal dispatched onto UI loop via Store.DispatchUI
-		a.Store.DispatchUI(func() {
+		//ward:allow off-thread-signal dispatched onto UI loop via UpdateOnMain
+		a.UpdateOnMain(func() {
 			sc.busy.Set(false)
 			if err != nil {
-				sc.notice.Set(locales.MobileActionFailed())
+				a.NotifyError(locales.MobileActionFailed(), nil)
 				return
 			}
-			sc.notice.Set("")
 			sc.shopCoins.Set(view.Coins)
 			sc.shopItems.Set(slices.Clone(view.Items))
 			if rejected {
@@ -176,7 +174,7 @@ func (sc *farmScreen) updateShop(a *App, id string) {
 						return
 					}
 				}
-				sc.notice.Set(locales.MobileActionFailed())
+				a.NotifyError(locales.MobileActionFailed(), nil)
 				return
 			}
 			if id != "" && sc.shopOpen.Peek() {

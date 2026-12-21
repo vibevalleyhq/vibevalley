@@ -79,7 +79,7 @@ func TestAsyncStatusFiniteTransitions(t *testing.T) {
 	}
 }
 
-func TestStoreSliceSignalMatrixAdvanceVsSyncSemantics(t *testing.T) {
+func TestStoreSliceSignalMatrixSyncSemantics(t *testing.T) {
 	// Caller-owned Bridge: Store must NOT hijack OnWakeSlice callback.
 	extBridge := bridge.NewBridge(nil)
 	defer extBridge.Close()
@@ -119,52 +119,49 @@ func TestStoreSliceSignalMatrixAdvanceVsSyncSemantics(t *testing.T) {
 		t.Fatalf("NewStoreWithBridge overwrote caller-owned Bridge wake hook: externalWakes=%d", externalWakes)
 	}
 
-	// 1. Empty mask on AdvanceSlice is a strict no-op.
-	st.AdvanceSlice(protocol.SliceMaskEmpty)
-	if got := snap(); got != [6]int64{10, 20, 30, 40, 50, 60} {
-		t.Fatalf("AdvanceSlice(Empty) mutated signals: %v", got)
-	}
+	// 1. Each of the 6 single masks syncs ONLY its slice to server Seq (strict isolation even when all 6 changed in Bridge).
+	next := seed
+	next.Board.Seq = 11
+	next.Sessions.Seq = 21
+	next.Collab.Seq = 31
+	next.Inbox.Seq = 41
+	next.Ops.Seq = 51
+	next.Farm.Seq = 61
+	extBridge.ApplyBundle(protocol.SliceMaskEmpty, next)
 
-	// 2. Each of the 6 single masks advances ONLY its signal by +1 when server Seq is unchanged (same Seq).
 	singleMasks := []struct {
 		mask protocol.SliceMask
 		idx  int
+		want int64
 	}{
-		{protocol.SliceMaskBoard, 0},
-		{protocol.SliceMaskSessions, 1},
-		{protocol.SliceMaskCollab, 2},
-		{protocol.SliceMaskInbox, 3},
-		{protocol.SliceMaskOps, 4},
-		{protocol.SliceMaskFarm, 5},
+		{protocol.SliceMaskBoard, 0, 11},
+		{protocol.SliceMaskSessions, 1, 21},
+		{protocol.SliceMaskCollab, 2, 31},
+		{protocol.SliceMaskInbox, 3, 41},
+		{protocol.SliceMaskOps, 4, 51},
+		{protocol.SliceMaskFarm, 5, 61},
 	}
 	want := [6]int64{10, 20, 30, 40, 50, 60}
 	for _, sm := range singleMasks {
-		st.AdvanceSlice(sm.mask)
-		want[sm.idx]++
+		st.SyncSignalsFromBridge(sm.mask)
+		want[sm.idx] = sm.want
 		if got := snap(); got != want {
-			t.Fatalf("AdvanceSlice(%v) = %v, want %v", sm.mask, got, want)
+			t.Fatalf("SyncSignalsFromBridge(%v) = %v, want %v", sm.mask, got, want)
 		}
 	}
 
-	// 3. Combined mask jumps to server Seq when server Seq > cur+1, and increments +1 when server Seq <= cur.
-	seed.Board.Seq = 25 // > cur+1 (12) -> jumps to 25
-	seed.Ops.Seq = 50   // <= cur (51) -> advances monotonically to 52
-	extBridge.ApplyBundle(protocol.SliceMaskBoard|protocol.SliceMaskOps, seed)
-	st.AdvanceSlice(protocol.SliceMaskBoard | protocol.SliceMaskOps)
+	// 2. Combined mask aligns targeted slices directly to exact server Seq (no synthetic +1 when unchanged or rolled back).
+	next.Board.Seq = 25
+	next.Ops.Seq = 50
+	extBridge.ApplyBundle(protocol.SliceMaskBoard|protocol.SliceMaskOps, next)
+	st.SyncSignalsFromBridge(protocol.SliceMaskBoard | protocol.SliceMaskOps)
 	want[0] = 25
-	want[4] = 52
-	if got := snap(); got != want {
-		t.Fatalf("AdvanceSlice(Board|Ops) = %v, want %v", got, want)
-	}
-
-	// 4. SyncSignalsFromBridge aligns targeted slice directly to server Seq (even on rollback/same Seq).
-	st.SyncSignalsFromBridge(protocol.SliceMaskOps)
 	want[4] = 50
 	if got := snap(); got != want {
-		t.Fatalf("SyncSignalsFromBridge(Ops rollback) = %v, want %v", got, want)
+		t.Fatalf("SyncSignalsFromBridge(Board|Ops) = %v, want %v", got, want)
 	}
 
-	// 5. Reconnect / full reset with SliceMaskEmpty aligns ALL 6 slice signals and connection status.
+	// 3. Reconnect / full reset with SliceMaskEmpty aligns ALL 6 slice signals and connection status.
 	var reconnected protocol.SliceBundle
 	reconnected.Board.Seq = 1
 	reconnected.Sessions.Seq = 2
@@ -367,7 +364,9 @@ func TestStoreStampsWakesNewAsyncOnOpsUpdate(t *testing.T) {
 }
 
 func TestAppTrackSlicesIsolatesChromeRevAndCoarseRev(t *testing.T) {
-	app := state.NewApp(nil, false)
+	b := bridge.NewBridge(nil)
+	defer b.Close()
+	app := state.NewApp(b, false)
 	defer app.Close()
 
 	var boardRenders atomic.Int32
@@ -388,6 +387,9 @@ func TestAppTrackSlicesIsolatesChromeRevAndCoarseRev(t *testing.T) {
 	// ChromeRev, coarse Store.Rev (Bump), and unrelated Farm slice must NOT wake TrackSlices(Board).
 	app.BumpChrome()
 	app.Bump()
+	app.Bridge.ApplyBundle(protocol.SliceMaskFarm, protocol.SliceBundle{
+		Farm: protocol.FarmFrame{Seq: 1},
+	})
 	app.BumpSlice(protocol.SliceMaskFarm)
 	tt.Frame()
 	if got := boardRenders.Load(); got != 1 {
@@ -395,6 +397,9 @@ func TestAppTrackSlicesIsolatesChromeRevAndCoarseRev(t *testing.T) {
 	}
 
 	// Advancing Board slice MUST wake TrackSlices(Board).
+	app.Bridge.ApplyBundle(protocol.SliceMaskBoard, protocol.SliceBundle{
+		Board: protocol.BoardSlice{Seq: 1},
+	})
 	app.BumpSlice(protocol.SliceMaskBoard)
 	tt.Frame()
 	if got := boardRenders.Load(); got != 2 {
@@ -402,6 +407,85 @@ func TestAppTrackSlicesIsolatesChromeRevAndCoarseRev(t *testing.T) {
 	}
 	if u := tt.Untracked(); len(u) != 0 {
 		t.Fatalf("expected empty Untracked(), got %v", u)
+	}
+}
+
+func TestAppHostCommandsAndReactiveArchivedInbox(t *testing.T) {
+	app := state.NewApp(nil, false)
+	defer app.Close()
+
+	var (
+		gotURL       string
+		gotShare     state.ShareCardRequest
+		gotLBPath    string
+		gotLBTitle   string
+		gotImgAlt    string
+		openedFolder bool
+	)
+	if app.CanOpenImageLightbox() {
+		t.Fatal("expected CanOpenImageLightbox() == false before wiring")
+	}
+	app.Port.OpenMarkdownLink = func(u string) { gotURL = u }
+	app.Port.OpenShareCard = func(req state.ShareCardRequest) { gotShare = req }
+	app.Port.OpenImageLightbox = func(p, title string) { gotLBPath, gotLBTitle = p, title }
+	app.Port.OpenImageShare = func(_ []byte, alt, _, _ string) { gotImgAlt = alt }
+	app.Port.OpenLocalProject = func() { openedFolder = true }
+
+	if !app.CanOpenImageLightbox() {
+		t.Fatal("expected CanOpenImageLightbox() == true after wiring")
+	}
+	app.OpenMarkdownLink("https://vibevalley.dev")
+	app.OpenShareCard(state.ShareCardRequest{Text: "hello", SourceLabel: "Notes", AuthorLabel: "Alice"})
+	app.OpenImageLightbox("/tmp/a.png", "Preview")
+	app.OpenImageShare([]byte{1, 2}, "shot.png", "Channels", "codex")
+	app.OpenLocalProject()
+
+	if gotURL != "https://vibevalley.dev" || gotShare.Text != "hello" || gotShare.SourceLabel != "Notes" ||
+		gotLBPath != "/tmp/a.png" || gotLBTitle != "Preview" || gotImgAlt != "shot.png" || !openedFolder {
+		t.Fatalf("HostPort commands mismatch: url=%q share=%+v lb=(%q,%q) img=%q folder=%v",
+			gotURL, gotShare, gotLBPath, gotLBTitle, gotImgAlt, openedFolder)
+	}
+
+	var renders atomic.Int32
+	tt := myui.NewTester(func() {
+		myui.Dynamic(func() {
+			archived := app.ArchivedInbox.Get()
+			renders.Add(1)
+			myui.Text(fmt.Sprintf("archived=%d", len(archived)))
+		})
+	}, 320, 200)
+	defer tt.Close()
+	tt.Frame()
+	if !tt.HasText("archived=0") || renders.Load() != 1 {
+		t.Fatalf("initial archived render failed: texts=%v renders=%d", tt.Texts(), renders.Load())
+	}
+
+	app.ArchiveInboxItem("inb-1")
+	tt.Frame()
+	if !app.IsInboxArchived("inb-1") || !tt.HasText("archived=1") || renders.Load() != 2 {
+		t.Fatalf("ArchiveInboxItem failed: archived=%v texts=%v renders=%d", app.IsInboxArchived("inb-1"), tt.Texts(), renders.Load())
+	}
+
+	snap := app.ArchivedInboxSnapshot()
+	snap["mutated"] = true
+	if app.IsInboxArchived("mutated") {
+		t.Fatal("ArchivedInboxSnapshot must return a detached copy")
+	}
+
+	app.ArchiveInboxItems("inb-2", "inb-3")
+	tt.Frame()
+	if !tt.HasText("archived=3") {
+		t.Fatalf("ArchiveInboxItems failed: texts=%v", tt.Texts())
+	}
+
+	app.UnarchiveInboxItems("inb-1", "inb-3")
+	tt.Frame()
+	if app.IsInboxArchived("inb-1") || !app.IsInboxArchived("inb-2") || !tt.HasText("archived=1") {
+		t.Fatalf("UnarchiveInboxItems failed: texts=%v", tt.Texts())
+	}
+
+	if len(tt.Untracked()) != 0 || len(tt.StaticEffects()) != 0 || len(tt.OwnedWrites()) != 0 {
+		t.Fatalf("hygiene violations: untracked=%v static=%v owned=%v", tt.Untracked(), tt.StaticEffects(), tt.OwnedWrites())
 	}
 }
 

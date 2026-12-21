@@ -2,6 +2,7 @@ package state
 
 import (
 	"context"
+	"maps"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -35,6 +36,7 @@ type App struct {
 	RightPaneWidthSig *myui.Signal[float32]
 	FocusTargetSig    *myui.Signal[string]
 	ChromeRev         *myui.Signal[uint64]
+	ArchivedInbox     *myui.Store[map[string]bool]
 
 	ThemeChoice    string // "light" | "dark" | "system"
 	Locale         protocol.Locale
@@ -93,6 +95,7 @@ func NewAppWithStore(st *Store, dark bool) *App {
 		RightPaneWidthSig: myui.NewSignal[float32](376),
 		FocusTargetSig:    myui.NewSignal[string](""),
 		ChromeRev:         myui.NewSignal[uint64](1),
+		ArchivedInbox:     myui.NewStore(map[string]bool{}),
 		ThemeChoice:       themeChoice,
 		Locale:            protocol.LocaleZh,
 		lastLocation:      string(RouteBoard),
@@ -416,22 +419,127 @@ func (a *App) BumpLocal(sigs ...*myui.Signal[uint64]) {
 	a.Invalidate()
 }
 
-// BumpSlice updates only the per-slice signal(s) named in mask on the UI thread.
+// BumpSlice reconciles only the per-slice signal(s) named in mask from Bridge on the UI thread.
 func (a *App) BumpSlice(mask protocol.SliceMask) {
 	if a == nil {
 		return
 	}
+	a.SyncConnSignal()
 	if a.Store != nil {
-		a.Store.AdvanceSlice(mask)
+		a.Store.SyncSignalsFromBridge(mask)
 	}
 	if mask == protocol.SliceMaskEmpty || mask.Contains(protocol.SliceKindInbox) {
 		a.SyncVoiceFromInbox()
 	}
-	a.SyncConnSignal()
 	if mask == protocol.SliceMaskEmpty && a.ChromeRev != nil {
 		a.ChromeRev.Update(func(v uint64) uint64 { return v + 1 })
 	}
 	a.Invalidate()
+}
+
+func (a *App) ensureArchivedInbox() *myui.Store[map[string]bool] {
+	if a == nil {
+		return nil
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.ArchivedInbox == nil {
+		a.ArchivedInbox = myui.NewStore(map[string]bool{})
+	}
+	return a.ArchivedInbox
+}
+
+// IsInboxArchived reports whether an inbox item ID is locally archived (non-reactive peek).
+func (a *App) IsInboxArchived(id string) bool {
+	if a == nil || id == "" {
+		return false
+	}
+	st := a.ensureArchivedInbox()
+	if st == nil {
+		return false
+	}
+	return st.Peek()[id]
+}
+
+// ArchiveInboxItem marks a single inbox item ID as locally archived.
+func (a *App) ArchiveInboxItem(id string) {
+	if id == "" {
+		return
+	}
+	a.ArchiveInboxItems(id)
+}
+
+// UnarchiveInboxItem restores a single locally archived inbox item ID.
+func (a *App) UnarchiveInboxItem(id string) {
+	if id == "" {
+		return
+	}
+	a.UnarchiveInboxItems(id)
+}
+
+// ArchiveInboxItems marks one or more inbox item IDs as locally archived in a single store update.
+func (a *App) ArchiveInboxItems(ids ...string) {
+	st := a.ensureArchivedInbox()
+	if st == nil || len(ids) == 0 {
+		return
+	}
+	cur := st.Peek()
+	changed := false
+	for _, id := range ids {
+		if id != "" && !cur[id] {
+			changed = true
+			break
+		}
+	}
+	if !changed {
+		return
+	}
+	next := maps.Clone(cur)
+	if next == nil {
+		next = make(map[string]bool, len(ids))
+	}
+	for _, id := range ids {
+		if id != "" {
+			next[id] = true
+		}
+	}
+	st.Set(next)
+}
+
+// UnarchiveInboxItems restores one or more locally archived inbox item IDs in a single store update.
+func (a *App) UnarchiveInboxItems(ids ...string) {
+	st := a.ensureArchivedInbox()
+	if st == nil || len(ids) == 0 {
+		return
+	}
+	cur := st.Peek()
+	changed := false
+	for _, id := range ids {
+		if id != "" && cur[id] {
+			changed = true
+			break
+		}
+	}
+	if !changed {
+		return
+	}
+	next := maps.Clone(cur)
+	for _, id := range ids {
+		delete(next, id)
+	}
+	st.Set(next)
+}
+
+// ArchivedInboxSnapshot returns a detached copy of all locally archived inbox item IDs (non-reactive peek).
+func (a *App) ArchivedInboxSnapshot() map[string]bool {
+	st := a.ensureArchivedInbox()
+	if st == nil {
+		return map[string]bool{}
+	}
+	cur := st.Peek()
+	out := make(map[string]bool, len(cur))
+	maps.Copy(out, cur)
+	return out
 }
 
 // BumpChrome refreshes only shell chrome signals without invalidating per-slice route subscribers.

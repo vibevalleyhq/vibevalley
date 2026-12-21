@@ -126,14 +126,12 @@ func (a *App) CloseChannel() {
 // OpenNote pushes /notes/{noteId} onto the router stack.
 func (a *App) OpenNote(n protocol.Note) {
 	a.notes.rememberMeta(n)
-	a.notes.notice.Set("")
 	a.Store.Router.Push("/notes/" + url.PathEscape(string(n.ID)))
 	device.HapticSelection()
 }
 
 // CloseNote pops the note detail route back to /notes.
 func (a *App) CloseNote() {
-	a.notes.notice.Set("")
 	if myui.Untrack(a.Store.Router.CanGoBack) {
 		a.Store.Router.Back()
 		return

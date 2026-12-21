@@ -1,6 +1,7 @@
 package state
 
 import (
+	"context"
 	"errors"
 	"runtime"
 	"strings"
@@ -120,6 +121,20 @@ func ResponsiveLayoutForWidth(windowW float32) ResponsiveLayout {
 	}
 }
 
+// ShareCardRequest carries text, attribution, and optional image context for opening Share Card Studio.
+type ShareCardRequest struct {
+	Text           string
+	SourceLabel    string
+	AuthorLabel    string
+	ModelLabel     string
+	Timestamp      string
+	CodeLang       string
+	ImageRaw       []byte
+	ImageName      string
+	CustomCaption  string
+	UseCameraStyle bool
+}
+
 // HostPort decouples pages under gui/pages/* from desktop host packages (platform, island, updater)
 // while keeping gui/state 100% pure Go and mobile-safe.
 type HostPort struct {
@@ -129,6 +144,11 @@ type HostPort struct {
 	WakeFromBackground      func()
 	WakeSliceFromBackground func(protocol.SliceMask)
 	OpenLocalPath           func(path string) error
+	OpenMarkdownLink        func(url string)
+	OpenShareCard           func(req ShareCardRequest)
+	OpenImageLightbox       func(filePath, title string)
+	OpenImageShare          func(raw []byte, alt, source, model string)
+	OpenLocalProject        func()
 	PickFile                func(title string) (string, bool)
 	PickFilesAsync          func(title string, multiple bool, onPicked func([]string)) bool
 	CanPickFiles            func() bool
@@ -209,6 +229,86 @@ func (a *App) OpenLocalPath(path string) error {
 		return a.Port.OpenLocalPath(path)
 	}
 	return nil
+}
+
+// OpenMarkdownLink routes a clicked markdown URL or local file link via HostPort.
+func (a *App) OpenMarkdownLink(rawURL string) {
+	if a != nil && a.Port.OpenMarkdownLink != nil {
+		a.Port.OpenMarkdownLink(rawURL)
+	}
+}
+
+// OpenShareCard opens Share Card Studio with the supplied request via HostPort.
+func (a *App) OpenShareCard(req ShareCardRequest) {
+	if a != nil && a.Port.OpenShareCard != nil {
+		a.Port.OpenShareCard(req)
+	}
+}
+
+// OpenImageLightbox opens an image file in the host lightbox modal via HostPort.
+func (a *App) OpenImageLightbox(filePath, title string) {
+	if a != nil && a.Port.OpenImageLightbox != nil {
+		a.Port.OpenImageLightbox(filePath, title)
+	}
+}
+
+// CanOpenImageLightbox reports whether the host wired an image lightbox handler.
+func (a *App) CanOpenImageLightbox() bool {
+	return a != nil && a.Port.OpenImageLightbox != nil
+}
+
+// OpenImageShare opens Share Card Studio directly for a raw image payload via HostPort.
+func (a *App) OpenImageShare(raw []byte, alt, source, model string) {
+	if a != nil && a.Port.OpenImageShare != nil {
+		a.Port.OpenImageShare(raw, alt, source, model)
+	}
+}
+
+// OpenLocalProject triggers the host's "open local project folder" flow via HostPort.
+func (a *App) OpenLocalProject() {
+	if a != nil && a.Port.OpenLocalProject != nil {
+		a.Port.OpenLocalProject()
+	}
+}
+
+// VDPBridge returns the underlying Bridge for VDP target adapters.
+func (a *App) VDPBridge() *bridge.Bridge {
+	if a == nil {
+		return nil
+	}
+	return a.Bridge
+}
+
+// RunOnUI executes fn on the UI main thread via UpdateOnMain.
+func (a *App) RunOnUI(_ context.Context, fn func()) error {
+	a.UpdateOnMain(fn)
+	return nil
+}
+
+// VDPUpdateStateJSON returns the default disabled self-updater state JSON (overridden by desktop.Shell).
+func (a *App) VDPUpdateStateJSON() any {
+	return struct {
+		Tag string `json:"_tag"`
+	}{Tag: "disabled"}
+}
+
+// VDPSetDioramaClock overrides the deterministic diorama clock in milliseconds for VDP snapshots.
+func (a *App) VDPSetDioramaClock(ms *int64) {
+	if a == nil {
+		return
+	}
+	a.DioramaClockMS = ms
+	a.Bump()
+}
+
+// VDPTerminalGridJSON returns no terminal grid by default (overridden by desktop.Shell).
+func (a *App) VDPTerminalGridJSON(_ string) (any, bool) {
+	return nil, false
+}
+
+// SendTerminalInput returns false by default on clients without a local PTY (overridden by desktop.Shell).
+func (a *App) SendTerminalInput(_ string, _ bool) (bool, error) {
+	return false, nil
 }
 
 // PickFile opens a single-file chooser dialog via HostPort.

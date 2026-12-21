@@ -1,7 +1,6 @@
 package mobile
 
 import (
-	"context"
 	"fmt"
 	"slices"
 	"strings"
@@ -30,7 +29,6 @@ type boardScreen struct {
 	lanePage      *myui.Signal[int]
 	newIssueTitle *myui.Signal[string]
 	creating      *myui.Signal[bool]
-	notice        *myui.Signal[string]
 	drafts        map[string]*actionDraft
 }
 
@@ -39,7 +37,6 @@ func newBoardScreen() *boardScreen {
 		lanePage:      myui.NewSignal(0),
 		newIssueTitle: myui.NewSignal(""),
 		creating:      myui.NewSignal(false),
-		notice:        myui.NewSignal(""),
 		drafts:        make(map[string]*actionDraft),
 	}
 }
@@ -80,7 +77,6 @@ func (sc *boardScreen) renderList(a *App, p design.Palette) {
 						})
 				})
 
-			Notice(sc.notice, p)
 			myui.Dynamic(func() {
 				activeLaneIdx := sc.lanePage.Get()
 				allIssues := a.Store.Board.Get().Issues
@@ -267,7 +263,7 @@ func (sc *boardScreen) renderDetail(a *App, issueID string, p design.Palette) {
 									rich.RenderMarkdown(p, rich.VvMarkdownProps{
 										Source:    iss.Description,
 										Width:     bodyWidth,
-										Cache:     a.Store.Env.LayoutCache,
+										Cache:     a.Env.LayoutCache,
 										Highlight: design.ShikiHighlight,
 									})
 								})
@@ -389,26 +385,21 @@ func (sc *boardScreen) createIssue(a *App) {
 	if title == "" || sc.creating.Peek() {
 		return
 	}
-	sc.notice.Set("")
 	sc.creating.Set(true)
 	key := kitcore.PrefixedID("mobile")
-	_ = a.Tasks.Go("mobile-issue-create", func(ctx context.Context) {
-		_, err := a.Store.Bridge.Call(ctx, protocol.OpIssueCreate, protocol.IssueRequest{
-			Title: title, RequestKey: &key,
-		})
-		//ward:allow off-thread-signal dispatched onto UI loop via Store.DispatchUI
-		a.Store.DispatchUI(func() {
-			sc.creating.Set(false)
-			if err != nil {
-				sc.notice.Set(locales.MobileActionFailed())
-				return
-			}
-			if strings.TrimSpace(sc.newIssueTitle.Peek()) == title {
-				sc.newIssueTitle.Set("")
-			}
-			device.HapticSuccess()
-			a.Store.Bump()
-		})
+	a.CallOp(nil, "mobile-issue-create", 10*time.Second, protocol.OpIssueCreate, protocol.IssueRequest{
+		Title: title, RequestKey: &key,
+	}, func(_ protocol.AppliedIssue, err error) {
+		sc.creating.Set(false)
+		if err != nil {
+			a.NotifyError(locales.MobileActionFailed(), nil)
+			return
+		}
+		if strings.TrimSpace(sc.newIssueTitle.Peek()) == title {
+			sc.newIssueTitle.Set("")
+		}
+		device.HapticSuccess()
+		a.Store.Bump()
 	})
 }
 

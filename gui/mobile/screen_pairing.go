@@ -25,7 +25,7 @@ func (a *App) renderPairing(p design.Palette) {
 				myui.Dynamic(func() {
 					conn := a.Store.ConnStatus.Get()
 					srvName := a.ServerName.Get()
-					remURL := a.Store.Bridge.RemoteURL()
+					remURL := a.Bridge.RemoteURL()
 
 					if conn == bridge.ConnFailed && srvName != "" {
 						ActionButton(locales.MobileReconnectAction(), design.ButtonSecondary, p).Disabled(a.PairingBusy).OnClick(a.Reconnect)
@@ -133,7 +133,7 @@ func (a *App) renderPairing(p design.Palette) {
 							ActionButton(themeLabel, design.ButtonSecondary, p).
 								Key("mobile-toggle-theme").
 								OnClick(func() {
-									a.Store.SetDark(!a.Store.Dark.Peek())
+									a.ToggleTheme()
 								})
 							langLabel := "English"
 							nextLoc := protocol.LocaleEn
@@ -144,7 +144,7 @@ func (a *App) renderPairing(p design.Palette) {
 							ActionButton(langLabel, design.ButtonSecondary, p).
 								Key("mobile-toggle-locale").
 								OnClick(func() {
-									a.Store.SetLocale(nextLoc)
+									a.SetLocale(nextLoc)
 								})
 						})
 					})

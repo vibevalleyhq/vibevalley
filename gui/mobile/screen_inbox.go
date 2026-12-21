@@ -1,7 +1,7 @@
 package mobile
 
 import (
-	"context"
+	"time"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
@@ -14,18 +14,15 @@ import (
 
 type inboxScreen struct {
 	refreshing *myui.Signal[bool]
-	notice     *myui.Signal[string]
 }
 
 func newInboxScreen() *inboxScreen {
 	return &inboxScreen{
 		refreshing: myui.NewSignal(false),
-		notice:     myui.NewSignal(""),
 	}
 }
 
 func (sc *inboxScreen) render(a *App, p design.Palette) {
-	Notice(sc.notice, p)
 	itemsMemo := myui.NewMemoFunc(func() []protocol.InboxItem {
 		return a.Store.Inbox.Get().Items
 	}, nil)
@@ -50,18 +47,13 @@ func (sc *inboxScreen) render(a *App, p design.Palette) {
 			TrackScroll(a.ScrollState("mobile:inbox")).
 			Style(style.Width(style.Fill)).
 			PullToRefresh(sc.refreshing, func() {
-				_ = a.Tasks.Go("mobile-inbox-refresh", func(ctx context.Context) {
-					_, err := a.Store.Bridge.Call(ctx, protocol.OpRemoteWhoami, protocol.NoInput{})
-					//ward:allow off-thread-signal dispatched onto UI loop via Store.DispatchUI
-					a.Store.DispatchUI(func() {
-						sc.refreshing.Set(false)
-						if err != nil {
-							sc.notice.Set(locales.MobileActionFailed())
-							return
-						}
-						sc.notice.Set("")
-						a.Store.Bump()
-					})
+				a.CallOp(nil, "mobile-inbox-refresh", 10*time.Second, protocol.OpRemoteWhoami, protocol.NoInput{}, func(_ protocol.RemoteWhoami, err error) {
+					sc.refreshing.Set(false)
+					if err != nil {
+						a.NotifyError(locales.MobileActionFailed(), nil)
+						return
+					}
+					a.Store.Bump()
 				})
 			})
 	}, func() {
@@ -117,7 +109,6 @@ func itemAction(item protocol.InboxItem) string {
 }
 
 func (sc *inboxScreen) activateTarget(a *App, item protocol.InboxItem) {
-	sc.notice.Set("")
 	switch {
 	case item.Target.Issue != nil:
 		if a.Store != nil && a.Store.Board != nil {
@@ -140,8 +131,8 @@ func (sc *inboxScreen) activateTarget(a *App, item protocol.InboxItem) {
 			}
 		}
 	default:
-		sc.notice.Set(locales.MobileDesktopOnly())
+		a.NotifyInfo(locales.MobileDesktopOnly(), "")
 		return
 	}
-	sc.notice.Set(locales.MobileTargetUnavailable())
+	a.NotifyError(locales.MobileTargetUnavailable(), nil)
 }

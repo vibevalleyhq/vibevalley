@@ -21,7 +21,6 @@ import (
 	"vibevalley.dev/vibevalley/internal/env"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
-	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
 
 const (
@@ -44,10 +43,11 @@ type Options struct {
 }
 
 // App coordinates VibeValley Mobile's reactive slice store, native ui.Router
-// SystemStack navigation, pairing credentials, VDP target, and all 6 touch screens.
+// SystemStack navigation, pairing credentials, VDP target, and all 6 touch screens
+// by embedding *state.App directly.
 type App struct {
-	Store      *state.Store
-	Tasks      *kitcore.TaskGroup
+	*state.App
+
 	ConfigDir  string
 	AppVersion string
 	FarmStage  *rich.FarmStage
@@ -69,9 +69,8 @@ type App struct {
 	notes *notesScreen
 	farm  *farmScreen
 
-	mainWin      atomic.Pointer[mygo.Window]
-	onQuit       atomic.Pointer[func()]
-	scrollStates map[string]*myui.ScrollState
+	mainWin atomic.Pointer[mygo.Window]
+	onQuit  atomic.Pointer[func()]
 
 	bootOpts Options
 }
@@ -85,13 +84,14 @@ func NewApp(opts Options) *App {
 		opts.AppVersion = "0.9.0"
 	}
 	st := state.NewStore(opts.Dark, opts.PostUI)
+	base := state.NewAppWithStore(st, opts.Dark)
 	defaultURL := strings.TrimSpace(opts.RemoteURL)
+	st.Router.Transition = myui.PageAuto
 	st.Router.SystemStack = true
 	st.Router.Replace("/inbox")
 
-	return &App{
-		Store:            st,
-		Tasks:            kitcore.NewTaskGroup(context.Background()),
+	a := &App{
+		App:              base,
 		ConfigDir:        opts.ConfigDir,
 		AppVersion:       opts.AppVersion,
 		FarmStage:        rich.NewFarmStage(),
@@ -110,23 +110,21 @@ func NewApp(opts Options) *App {
 		farm:             newFarmScreen(),
 		bootOpts:         opts,
 	}
-}
-
-// ScrollState returns a persistent ScrollState scoped to this mobile App instance and key name.
-// Must be called on the UI main thread.
-func (a *App) ScrollState(name string) *myui.ScrollState {
-	if a == nil {
-		return myui.NewScrollState()
+	base.Port = state.HostPort{
+		IsAppRunning:  func() bool { return true },
+		HasLiveWindow: func() bool { return true },
+		Invalidate: func() {
+			if win := a.mainWin.Load(); win != nil {
+				win.Update(func() {})
+			}
+		},
 	}
-	if a.scrollStates == nil {
-		a.scrollStates = make(map[string]*myui.ScrollState)
+	if base.Toasts != nil {
+		base.Toasts.SetOnInvalidate(func() {
+			a.WakeFromBackground()
+		})
 	}
-	if st, ok := a.scrollStates[name]; ok && st != nil {
-		return st
-	}
-	st := myui.NewScrollState()
-	a.scrollStates[name] = st
-	return st
+	return a
 }
 
 // BindWindow attaches the native MyGo window so background callbacks post onto win.Update.
@@ -183,7 +181,7 @@ func (a *App) Bootstrap() {
 		return
 	}
 
-	a.Store.Bridge.SetStatus(bridge.ConnFailed, locales.MobilePairTitle())
+	a.Bridge.SetStatus(bridge.ConnFailed, locales.MobilePairTitle())
 }
 
 // HandleOpenURL handles `vibevalley://pair?url=...&code=...` deep links at launch or while running.
@@ -191,14 +189,14 @@ func (a *App) HandleOpenURL(rawURL string) {
 	srvURL, code, err := bridge.ParsePairURL(rawURL)
 	if err != nil {
 		slog.Warn("mobile rejected deep link URL", "err", err)
-		a.Store.DispatchUI(func() {
+		a.UpdateOnMain(func() {
 			a.PairingNotice.Set(err.Error())
 			a.PairingSheetOpen.Set(true)
 		})
 		return
 	}
 	slog.Info("mobile accepted pair deep link", "hasCode", code != "")
-	a.Store.DispatchUI(func() {
+	a.UpdateOnMain(func() {
 		a.PairServerURL.Set(srvURL)
 		if code != "" {
 			a.PairCode.Set(code)
@@ -216,14 +214,14 @@ func (a *App) RedeemPairCodeAsync(serverURL, code, deviceName string) {
 	}
 	a.PairingBusy.Set(true)
 	a.PairingNotice.Set("")
-	_ = a.Tasks.Go("mobile-pair-exchange", func(ctx context.Context) {
+	_ = a.Tasks().Go("mobile-pair-exchange", func(ctx context.Context) {
 		reqCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 		defer cancel()
 		res, err := bridge.ExchangePairCode(reqCtx, serverURL, code, deviceName, device.CurrentPlatform())
 		if err != nil {
 			slog.Warn("mobile pair code exchange failed", "server", serverURL, "err", err)
-			//ward:allow off-thread-signal dispatched onto UI loop via Store.DispatchUI
-			a.Store.DispatchUI(func() {
+			//ward:allow off-thread-signal dispatched onto UI loop via UpdateOnMain
+			a.UpdateOnMain(func() {
 				a.PairingBusy.Set(false)
 				a.PairingNotice.Set(err.Error())
 			})
@@ -236,14 +234,14 @@ func (a *App) RedeemPairCodeAsync(serverURL, code, deviceName string) {
 			DeviceName: res.Device.Name,
 			DeviceID:   res.Device.Id,
 		})
-		attachErr := a.Store.Bridge.AttachRemote(ctx, serverURL, res.Token)
+		attachErr := a.Bridge.AttachRemote(ctx, serverURL, res.Token)
 		if attachErr != nil {
 			slog.Warn("mobile remote slice hydrate failed", "server", serverURL, "err", attachErr)
 		} else {
 			slog.Info("mobile workstation paired and hydrated", "server", serverURL, "device", res.Device.Id)
 		}
-		//ward:allow off-thread-signal dispatched onto UI loop via Store.DispatchUI
-		a.Store.DispatchUI(func() {
+		//ward:allow off-thread-signal dispatched onto UI loop via UpdateOnMain
+		a.UpdateOnMain(func() {
 			a.PairingBusy.Set(false)
 			a.rememberPair(serverURL, res.Token, res.ServerName)
 			if attachErr != nil {
@@ -269,12 +267,12 @@ func (a *App) ConnectWithTokenAsync(serverURL, token, serverName string) {
 	a.PairingBusy.Set(true)
 	a.PairingNotice.Set("")
 	deviceName := a.PairDeviceName.Peek()
-	_ = a.Tasks.Go("mobile-connect-remote", func(ctx context.Context) {
+	_ = a.Tasks().Go("mobile-connect-remote", func(ctx context.Context) {
 		whoName := serverName
 		if who, err := bridge.FetchWhoami(ctx, serverURL, token); err == nil && who.ServerName != "" {
 			whoName = who.ServerName
 		}
-		err := a.Store.Bridge.AttachRemote(ctx, serverURL, token)
+		err := a.Bridge.AttachRemote(ctx, serverURL, token)
 		if err == nil {
 			_ = device.SavePairedWorkstation(a.ConfigDir, device.PairedWorkstation{
 				ServerURL:  strings.TrimRight(strings.TrimSpace(serverURL), "/"),
@@ -283,8 +281,8 @@ func (a *App) ConnectWithTokenAsync(serverURL, token, serverName string) {
 				DeviceName: deviceName,
 			})
 		}
-		//ward:allow off-thread-signal dispatched onto UI loop via Store.DispatchUI
-		a.Store.DispatchUI(func() {
+		//ward:allow off-thread-signal dispatched onto UI loop via UpdateOnMain
+		a.UpdateOnMain(func() {
 			a.PairingBusy.Set(false)
 			if err != nil {
 				a.PairingNotice.Set(err.Error())
@@ -318,9 +316,9 @@ func (a *App) Reconnect() {
 
 // Disconnect detaches the remote SSE session, clears persisted credentials, and routes to /pairing.
 func (a *App) Disconnect() {
-	a.Store.Bridge.Close()
+	a.Bridge.Close()
 	_ = device.ClearPairedWorkstation(a.ConfigDir)
-	a.Store.Bridge.SetStatus(bridge.ConnFailed, locales.MobilePairTitle())
+	a.Bridge.SetStatus(bridge.ConnFailed, locales.MobilePairTitle())
 	a.pairedURL, a.pairedToken = "", ""
 	a.ServerName.Set("")
 	a.PairCode.Set("")
@@ -330,7 +328,7 @@ func (a *App) Disconnect() {
 }
 
 func (a *App) needsPairing(conn bridge.ConnectionStatus) bool {
-	return conn != bridge.ConnReady && (conn == bridge.ConnFailed || a.Store.Bridge.RemoteURL() == "" || a.PairingBusy.Peek())
+	return conn != bridge.ConnReady && (conn == bridge.ConnFailed || a.Bridge.RemoteURL() == "" || a.PairingBusy.Peek())
 }
 
 type mobileViewTheme struct {
@@ -469,6 +467,14 @@ func (a *App) View() {
 						a.renderPairing(p)
 					})
 				})
+
+				if a.Toasts != nil {
+					a.Toasts.Render(p).Style(
+						style.Top(58),
+						style.Right(12),
+						style.Bottom(style.Auto),
+					)
+				}
 			})
 	})
 }
@@ -478,8 +484,8 @@ func (a *App) Close() {
 	if a == nil {
 		return
 	}
-	if a.Tasks != nil {
-		_ = a.Tasks.Shutdown(2 * time.Second)
+	if a.App != nil {
+		a.App.Close()
 	}
 	if a.Store != nil {
 		a.Store.Close()

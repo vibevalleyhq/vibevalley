@@ -239,7 +239,7 @@ func TestIntelligentUIFullChainEndToEnd(t *testing.T) {
 	// Poll frames until the mid-stream progressive UI (Workers=3 cores, Minutes=10) appears in ChatFeed.
 	deadline := time.Now().Add(15 * time.Second)
 	for time.Now().Before(deadline) {
-		sh.Store.AdvanceSlice(protocol.SliceMaskSessions)
+		sh.Store.SyncSignalsFromBridge(protocol.SliceMaskSessions)
 		sh.Bump()
 		tt.Frame()
 		if tt.HasExactText("3 cores") && tt.HasExactText("10") {
@@ -273,7 +273,7 @@ func TestIntelligentUIFullChainEndToEnd(t *testing.T) {
 	releaseGate()
 	deadline = time.Now().Add(15 * time.Second)
 	for time.Now().Before(deadline) {
-		sh.Store.AdvanceSlice(protocol.SliceMaskSessions)
+		sh.Store.SyncSignalsFromBridge(protocol.SliceMaskSessions)
 		sh.Bump()
 		tt.Frame()
 		if tt.HasText("Pick a plan above.") && tt.HasText(locales.ChatAddSelection()) {

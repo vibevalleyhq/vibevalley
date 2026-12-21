@@ -37,7 +37,6 @@ type noteMeta struct {
 type notesScreen struct {
 	newTitle    *myui.Signal[string]
 	creating    *myui.Signal[bool]
-	notice      *myui.Signal[string]
 	reloadTick  *myui.Signal[uint64]
 	meta        map[protocol.NoteId]noteMeta
 	notesAsync  *myui.Async[[]protocol.Note]
@@ -48,7 +47,6 @@ func newNotesScreen() *notesScreen {
 	return &notesScreen{
 		newTitle:   myui.NewSignal(""),
 		creating:   myui.NewSignal(false),
-		notice:     myui.NewSignal(""),
 		reloadTick: myui.NewSignal[uint64](1),
 		meta:       make(map[protocol.NoteId]noteMeta),
 	}
@@ -79,10 +77,10 @@ func (sc *notesScreen) renderList(a *App, p design.Palette) {
 	notesAsync := myui.NewAsync(func() uint64 {
 		return sc.reloadTick.Get()
 	}, func(ctx context.Context, _ uint64) ([]protocol.Note, error) {
-		if a == nil || a.Store == nil || a.Store.Bridge == nil {
+		if a == nil || a.Bridge == nil {
 			return nil, nil
 		}
-		list, err := a.Store.Bridge.Call(ctx, protocol.OpNoteList, protocol.NoteListRequest{})
+		list, err := a.Bridge.Call(ctx, protocol.OpNoteList, protocol.NoteListRequest{})
 		if err != nil {
 			return nil, err
 		}
@@ -130,7 +128,6 @@ func (sc *notesScreen) renderList(a *App, p design.Palette) {
 						})
 				})
 
-			Notice(sc.notice, p)
 			design.ScrollContainer(p, func() {
 				AsyncContent(p, notesAsync, func(notes []protocol.Note) {
 					if len(notes) == 0 {
@@ -159,11 +156,11 @@ func (sc *notesScreen) renderDetail(a *App, noteID protocol.NoteId, p design.Pal
 	detailAsync := myui.NewAsync(func() noteDetailKey {
 		return noteDetailKey{ID: noteID, NoteType: noteType, Reload: sc.reloadTick.Get()}
 	}, func(ctx context.Context, key noteDetailKey) (noteDetailData, error) {
-		if key.ID == "" || a == nil || a.Store == nil || a.Store.Bridge == nil {
+		if key.ID == "" || a == nil || a.Bridge == nil {
 			return noteDetailData{}, nil
 		}
 		if key.NoteType == protocol.NoteTypeDoc {
-			if file, err := a.Store.Bridge.Call(ctx, protocol.OpNoteFileGet, protocol.NoteFileGetRequest{
+			if file, err := a.Bridge.Call(ctx, protocol.OpNoteFileGet, protocol.NoteFileGetRequest{
 				ID:   key.ID,
 				Path: "structure/doc.json",
 			}); err == nil {
@@ -172,7 +169,7 @@ func (sc *notesScreen) renderDetail(a *App, noteID protocol.NoteId, p design.Pal
 				}
 			}
 		}
-		content, err := a.Store.Bridge.Call(ctx, protocol.OpNoteContentGet, protocol.NoteReadRequest{ID: key.ID})
+		content, err := a.Bridge.Call(ctx, protocol.OpNoteContentGet, protocol.NoteReadRequest{ID: key.ID})
 		if err != nil {
 			return noteDetailData{ID: string(key.ID)}, err
 		}
@@ -190,7 +187,6 @@ func (sc *notesScreen) renderDetail(a *App, noteID protocol.NoteId, p design.Pal
 			if !a.Store.Router.InSystemStack() {
 				ActionButton(locales.MobileBack(), design.ButtonGhost, p).OnClick(a.CloseNote)
 			}
-			Notice(sc.notice, p)
 			AsyncContent(p, detailAsync, func(detail noteDetailData) {
 				design.ScrollContainer(p, func() {
 					if detail.ID != string(noteID) {
@@ -207,13 +203,12 @@ func (sc *notesScreen) renderDetail(a *App, noteID protocol.NoteId, p design.Pal
 						if a.Store != nil && a.Store.Board != nil {
 							for _, issue := range a.Store.Board.Peek().Issues {
 								if issue.Number == int64(number) && issue.Id != "" {
-									sc.notice.Set("")
 									a.OpenIssue(issue.Id)
 									return
 								}
 							}
 						}
-						sc.notice.Set(locales.MobileTargetUnavailable())
+						a.NotifyError(locales.MobileTargetUnavailable(), nil)
 					}
 					myui.Column().
 						Style(style.Width(style.Fill), style.Padding(16), style.Gap(12)).
@@ -234,7 +229,7 @@ func (sc *notesScreen) renderDetail(a *App, noteID protocol.NoteId, p design.Pal
 									Source:       detail.Body,
 									OnIssuePress: func(e rich.VvIssuePressEvent) { openIssue(e.Number) },
 									Width:        bodyWidth,
-									Cache:        a.Store.Env.LayoutCache,
+									Cache:        a.Env.LayoutCache,
 									Highlight:    design.ShikiHighlight,
 								})
 							}
@@ -253,26 +248,21 @@ func (sc *notesScreen) createNote(a *App) {
 	if title == "" || sc.creating.Peek() {
 		return
 	}
-	sc.notice.Set("")
 	sc.creating.Set(true)
-	_ = a.Tasks.Go("mobile-note-create", func(ctx context.Context) {
-		_, err := a.Store.Bridge.Call(ctx, protocol.OpNoteCreate, protocol.NoteRequest{
-			Title:    title,
-			NoteType: protocol.NoteTypeDoc,
-		})
-		//ward:allow off-thread-signal dispatched onto UI loop via Store.DispatchUI
-		a.Store.DispatchUI(func() {
-			sc.creating.Set(false)
-			if err != nil {
-				sc.notice.Set(locales.MobileActionFailed())
-				return
-			}
-			if strings.TrimSpace(sc.newTitle.Peek()) == title {
-				sc.newTitle.Set("")
-			}
-			device.HapticSuccess()
-			sc.reload()
-		})
+	a.CallOp(nil, "mobile-note-create", 10*time.Second, protocol.OpNoteCreate, protocol.NoteRequest{
+		Title:    title,
+		NoteType: protocol.NoteTypeDoc,
+	}, func(_ protocol.Note, err error) {
+		sc.creating.Set(false)
+		if err != nil {
+			a.NotifyError(locales.MobileActionFailed(), nil)
+			return
+		}
+		if strings.TrimSpace(sc.newTitle.Peek()) == title {
+			sc.newTitle.Set("")
+		}
+		device.HapticSuccess()
+		sc.reload()
 	})
 }
 

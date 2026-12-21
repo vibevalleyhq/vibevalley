@@ -118,7 +118,7 @@ func (sc *chatScreen) render(a *App, routeChannelID string, p design.Palette) {
 		myui.DynamicOn(func() channelView {
 			_ = a.Store.Collab.Get()
 			id, channels := resolveActiveChannel(a, requestedID())
-			view := channelView{dest: destination{a.Store.Bridge.RemoteURL(), id}}
+			view := channelView{dest: destination{a.Bridge.RemoteURL(), id}}
 			for _, ch := range channels {
 				if ch.Id == id {
 					view.recipient = channelTitle(ch)
@@ -162,7 +162,7 @@ func messages(ctx context.Context, b *bridge.Bridge, dest destination) ([]protoc
 
 func (d *composer) render(a *App, dest destination, p design.Palette, recipient string) {
 	data := myui.NewAsync(func() listKey { return listKey{a.Store.Collab.Get().Seq, d.reload.Get()} }, func(ctx context.Context, _ listKey) ([]protocol.ChatMessage, error) {
-		return messages(ctx, a.Store.Bridge, dest)
+		return messages(ctx, a.Bridge, dest)
 	})
 	design.ScrollContainer(p, func() {
 		AsyncContent(p, data, func(list []protocol.ChatMessage) {
@@ -186,7 +186,7 @@ func (d *composer) render(a *App, dest destination, p design.Palette, recipient 
 							Source:             msg.Text,
 							Width:              width,
 							AllowInteractiveUI: true,
-							Cache:              a.Store.Env.LayoutCache,
+							Cache:              a.Env.LayoutCache,
 							Highlight:          design.ShikiHighlight,
 						})
 						for _, file := range msg.Attachments {
@@ -221,7 +221,7 @@ func (d *composer) send(a *App, dest destination) {
 		return
 	}
 	active, _ := resolveActiveChannel(a, a.activeChannelParam())
-	if active == "" || active != dest.channel || dest.server != a.Store.Bridge.RemoteURL() {
+	if active == "" || active != dest.channel || dest.server != a.Bridge.RemoteURL() {
 		d.notice.Set(locales.MobileTargetUnavailable())
 		return
 	}
@@ -232,24 +232,20 @@ func (d *composer) send(a *App, dest destination) {
 	key := d.sendKey
 	d.notice.Set(locales.ChannelsSending())
 	d.sending.Set(true)
-	_ = a.Tasks.Go("mobile-chat-send", func(ctx context.Context) {
-		ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
-		defer cancel()
-		err := a.Store.Bridge.CallVoid(ctx, protocol.OpChannelMessageSend, protocol.SayRequest{Id: dest.channel, Text: text, SendKey: &key})
-		//ward:allow off-thread-signal dispatched onto UI loop via Store.DispatchUI
-		a.Store.DispatchUI(func() {
-			d.sending.Set(false)
-			if err != nil {
-				if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
-					d.uncertain.Set(true)
-					d.notice.Set(locales.BoardResultUnknown())
-				} else {
-					d.notice.Set(locales.MobileMessageFailed())
-				}
-				return
+	a.CallOpVoid(nil, "mobile-chat-send", 15*time.Second, protocol.OpChannelMessageSend, protocol.SayRequest{
+		Id: dest.channel, Text: text, SendKey: &key,
+	}, func(err error) {
+		d.sending.Set(false)
+		if err != nil {
+			if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+				d.uncertain.Set(true)
+				d.notice.Set(locales.BoardResultUnknown())
+			} else {
+				d.notice.Set(locales.MobileMessageFailed())
 			}
-			d.confirm(a, dest)
-		})
+			return
+		}
+		d.confirm(a, dest)
 	})
 }
 
@@ -259,25 +255,27 @@ func (d *composer) check(a *App, dest destination) {
 	if d.sending.Peek() || !d.uncertain.Peek() {
 		return
 	}
+	if dest.server != a.Bridge.RemoteURL() {
+		d.notice.Set(locales.BoardResultUnknown())
+		return
+	}
 	d.sending.Set(true)
-	_ = a.Tasks.Go("mobile-chat-check", func(ctx context.Context) {
-		list, err := messages(ctx, a.Store.Bridge, dest)
-		//ward:allow off-thread-signal dispatched onto UI loop via Store.DispatchUI
-		a.Store.DispatchUI(func() {
-			d.sending.Set(false)
-			if err != nil {
-				d.notice.Set(locales.BoardResultUnknown())
+	a.CallOp(nil, "mobile-chat-check", 10*time.Second, protocol.OpChannelMessageList, protocol.ChannelMessageListInput{
+		Id: dest.channel,
+	}, func(list []protocol.ChatMessage, err error) {
+		d.sending.Set(false)
+		if err != nil {
+			d.notice.Set(locales.BoardResultUnknown())
+			return
+		}
+		for _, msg := range list {
+			if msg.SendKey != nil && *msg.SendKey == d.sendKey && (msg.Channel == "" || msg.Channel == dest.channel) {
+				d.confirm(a, dest)
 				return
 			}
-			for _, msg := range list {
-				if msg.SendKey != nil && *msg.SendKey == d.sendKey && (msg.Channel == "" || msg.Channel == dest.channel) {
-					d.confirm(a, dest)
-					return
-				}
-			}
-			d.uncertain.Set(false)
-			d.notice.Set(locales.BoardResultUnknown())
-		})
+		}
+		d.uncertain.Set(false)
+		d.notice.Set(locales.BoardResultUnknown())
 	})
 }
 
@@ -290,7 +288,7 @@ func (d *composer) confirm(a *App, dest destination) {
 	d.notice.Set(locales.MobileMessageSent())
 	d.reload.Update(func(n uint64) uint64 { return n + 1 })
 	active, _ := resolveActiveChannel(a, a.activeChannelParam())
-	if a.ActiveTabIndex() == TabChat && active == dest.channel && dest.server == a.Store.Bridge.RemoteURL() {
+	if a.ActiveTabIndex() == TabChat && active == dest.channel && dest.server == a.Bridge.RemoteURL() {
 		device.HapticSuccess()
 	}
 }
