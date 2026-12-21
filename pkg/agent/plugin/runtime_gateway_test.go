@@ -11,6 +11,7 @@ import (
 
 	"vibevalley.dev/vibevalley/pkg/agent"
 	"vibevalley.dev/vibevalley/pkg/agent/ai"
+	"vibevalley.dev/vibevalley/pkg/agent/durable"
 	"vibevalley.dev/vibevalley/pkg/agent/plugin"
 	oarcore "vibevalley.dev/vibevalley/pkg/oar/core"
 )
@@ -90,7 +91,16 @@ func TestVibeValleyRuntime_GatewayUnwrapsToolEvents(t *testing.T) {
 		Arguments: `{"namespace":"plugin:demo","tool":"echo","args":{"msg":"hi"}}`,
 	}
 
-	rt := agent.NewVibeValleyRuntime(nil, t.TempDir()).
+	store, err := durable.OpenSQLiteMemoryStore(ctx)
+	if err != nil {
+		t.Fatalf("open durable store: %v", err)
+	}
+	exec, err := agent.NewSharedExecution(ctx, store, gwExt)
+	if err != nil {
+		_ = store.Close(ctx)
+		t.Fatalf("new shared execution: %v", err)
+	}
+	rt := agent.NewVibeValleyRuntime(exec, nil).
 		WithGateway(gwExt).
 		WithClient(&scriptedAnswersClient{
 			queue: []ai.Completion{

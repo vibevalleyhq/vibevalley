@@ -56,8 +56,6 @@ type Options struct {
 	// ScriptedScript optionally overrides the default Script used by ScriptedRuntime
 	// when FakeMode is true (defaults to oar.EchoScript()).
 	ScriptedScript *oar.Script
-	// KeySource supplies an API key for the built-in Vivian (kit/agent/runtime) runtime.
-	KeySource agent.KeySource
 	// ChatRouting optionally supplies live multi-provider routing and model discovery for Vivian.
 	ChatRouting *agent.ChatRouting
 	// SearchResolver optionally overrides Vivian's web search settings resolver (settings > env).
@@ -127,9 +125,9 @@ type Bridge struct {
 	Machines        *MachineService
 	MachineRegistry *pool.MachineRegistry
 
-	vivian    *agent.VibeValleyRuntime
-	keySource agent.KeySource
-	gateway   *plugin.GatewayExtension
+	vivian      *agent.VibeValleyRuntime
+	chatRouting *agent.ChatRouting
+	gateway     *plugin.GatewayExtension
 	clock     kitcore.Clock
 	tasks     *kitcore.TaskGroup
 	ownsTasks bool
@@ -238,14 +236,7 @@ func OpenBridge(ctx context.Context, opts Options) (*Bridge, error) {
 
 	// Build OAR Registry: external runtimes + built-in Vivian + optional scripted fake runtimes.
 	reg := oar.DefaultRuntimes()
-	keySrc := opts.KeySource
-	if keySrc == nil {
-		keySrc = func() string { return "" }
-	}
-	vivian := agent.NewVibeValleyRuntime(keySrc, opts.Home).WithExecution(exec)
-	if opts.ChatRouting != nil {
-		vivian.WithChatRouting(opts.ChatRouting)
-	}
+	vivian := agent.NewVibeValleyRuntime(exec, opts.ChatRouting)
 	if opts.SearchResolver != nil {
 		vivian.WithSearch(opts.SearchResolver)
 	}
@@ -279,7 +270,7 @@ func OpenBridge(ctx context.Context, opts Options) (*Bridge, error) {
 		Machines:          machines,
 		MachineRegistry:   machines.Registry(),
 		vivian:            vivian,
-		keySource:         keySrc,
+		chatRouting:       opts.ChatRouting,
 		gateway:           opts.Gateway,
 		mcpServerProvider: opts.MCPServerProvider,
 		clock:             clock,
@@ -361,6 +352,14 @@ func (b *Bridge) Gateway() *plugin.GatewayExtension { return b.gateway }
 
 // Vivian returns the built-in in-process Vivian OAR runtime.
 func (b *Bridge) Vivian() *agent.VibeValleyRuntime { return b.vivian }
+
+func (b *Bridge) deepSeekAPIKey() string {
+	_, key, ok := b.chatRouting.DeepSeekEndpoint()
+	if !ok {
+		return ""
+	}
+	return key
+}
 
 // SetMCPServerProvider replaces the dynamic VibeValley MCP server factory used when
 // opening external OAR agent sessions (Claude Code, Codex, Pi, Antigravity, etc.).

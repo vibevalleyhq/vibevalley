@@ -88,10 +88,8 @@ func (b *Bridge) getOrCreateCrewHandler(sessionID, fallbackCwd string) *oar.OarM
 	}
 
 	var envVars []oarcore.EnvVar
-	if b.keySource != nil {
-		if k := strings.TrimSpace(b.keySource()); k != "" {
-			envVars = append(envVars, oarcore.EnvVar{Key: "DEEPSEEK_API_KEY", Value: k})
-		}
+	if k := b.deepSeekAPIKey(); k != "" {
+		envVars = append(envVars, oarcore.EnvVar{Key: "DEEPSEEK_API_KEY", Value: k})
 	}
 
 	h := oar.NewOarMcpHandler(oar.OarMcpOptions{

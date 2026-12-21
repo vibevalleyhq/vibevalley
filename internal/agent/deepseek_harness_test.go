@@ -10,6 +10,8 @@ import (
 
 	"vibevalley.dev/vibevalley/internal/agent"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	pkgagent "vibevalley.dev/vibevalley/pkg/agent"
+	"vibevalley.dev/vibevalley/pkg/agent/ai"
 	oarcore "vibevalley.dev/vibevalley/pkg/oar/core"
 )
 
@@ -107,8 +109,18 @@ func TestBridgeDeepSeekHarnessEnvSystemPromptAndPermissionFallback(t *testing.T)
 	t.Setenv("DEEPSEEK_API_KEY", "")
 	ctx := context.Background()
 	br, err := agent.OpenBridge(ctx, agent.Options{
-		Home:      t.TempDir(),
-		KeySource: func() string { return "sk-from-settings" },
+		Home: t.TempDir(),
+		ChatRouting: &pkgagent.ChatRouting{
+			Resolve: func(model string) ai.RoutedPlan {
+				return ai.RoutedPlan{
+					Targets: []ai.ResolvedTarget{{
+						Endpoint: ai.OpenAiCompatEndpoint("https://api.deepseek.com", ai.DialectDeepSeek, "sk-from-settings"),
+						Model:    model,
+					}},
+				}
+			},
+			HasReadyKey: func() bool { return true },
+		},
 	})
 	if err != nil {
 		t.Fatalf("OpenBridge: %v", err)
@@ -166,7 +178,7 @@ func TestBridgeDeepSeekHarnessEnvSystemPromptAndPermissionFallback(t *testing.T)
 		}
 	}
 	if !foundKey {
-		t.Fatalf("expected DEEPSEEK_API_KEY injected from KeySource, got env=%+v", fakeDSH.openOpts[0].Env)
+		t.Fatalf("expected DEEPSEEK_API_KEY injected from ChatRouting, got env=%+v", fakeDSH.openOpts[0].Env)
 	}
 	if len(fakeDSH.prompts) != 1 || !strings.Contains(fakeDSH.prompts[0], sysPrompt) || !strings.HasSuffix(fakeDSH.prompts[0], "check issue #42") {
 		t.Fatalf("expected AppendSystemPrompt inlined once into opening prompt, got %+v", fakeDSH.prompts)

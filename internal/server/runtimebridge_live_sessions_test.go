@@ -725,8 +725,7 @@ func TestBridgeVivianDurableSchedulerExecutesTurnsAndFailsFastWithoutKey(t *test
 	// 2. Without an API key, Vivian must fail fast (not hang forever in prepare).
 	home2 := t.TempDir()
 	b2, err := agent.OpenBridge(ctx, agent.Options{
-		Home:      home2,
-		KeySource: func() string { return "" },
+		Home: home2,
 	})
 	if err != nil {
 		t.Fatalf("OpenBridge #2: %v", err)

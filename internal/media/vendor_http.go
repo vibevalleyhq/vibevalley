@@ -92,7 +92,7 @@ func (m Moss) send(ctx context.Context, req vendorCall, accept string) (*HTTPRes
 		return nil, newVendorError(ReasonNetwork, OutcomeUnknown)
 	}
 	headers := [][2]string{
-		{"authorization", "Bearer " + req.key},
+		{"authorization", mossBearerAuth(req.key)},
 		{"accept", accept},
 	}
 	if req.contentType != "" {

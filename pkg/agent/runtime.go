@@ -4,8 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -23,13 +21,10 @@ const ID = "vivian"
 
 const defaultSystemPrompt = "You are a careful software engineer working in the user's repository through tools. Read before you change; keep changes small and focused; run the project's tests when they exist; say plainly what you did and what you could not do."
 
-// KeySource resolves the API key used by the built-in DeepSeek model client.
-type KeySource func() string
-
 // DefaultRegistry returns an OAR Registry containing every external runtime plus `vivian`.
 func DefaultRegistry() *oar.Registry {
 	reg := oar.DefaultRuntimes()
-	reg.Register(NewUnconfiguredRuntime())
+	reg.Register(NewVibeValleyRuntime(nil, nil))
 	return reg
 }
 
@@ -43,10 +38,28 @@ type ChatRouting struct {
 	DeepSeekBase func() string
 }
 
+// DeepSeekEndpoint resolves the active DeepSeek base URL and API key from routing, if configured.
+func (c *ChatRouting) DeepSeekEndpoint() (baseURL, key string, ok bool) {
+	if c == nil || c.Resolve == nil {
+		return "", "", false
+	}
+	plan := c.Resolve("deepseek-chat")
+	for _, target := range plan.Targets {
+		if target.Endpoint.Kind == ai.EndpointOpenAiCompat &&
+			target.Endpoint.Dialect == ai.DialectDeepSeek &&
+			strings.TrimSpace(target.Endpoint.Key) != "" {
+			base := strings.TrimSpace(target.Endpoint.BaseURL)
+			if base == "" && c.DeepSeekBase != nil {
+				base = strings.TrimSpace(c.DeepSeekBase())
+			}
+			return base, strings.TrimSpace(target.Endpoint.Key), true
+		}
+	}
+	return "", "", false
+}
+
 // VibeValleyRuntime implements oar.Runtime for the built-in durable `vivian` agent.
 type VibeValleyRuntime struct {
-	key     KeySource
-	dir     string
 	client  ai.ModelClient
 	routing *ChatRouting
 	search  tools.SearchResolver
@@ -56,21 +69,13 @@ type VibeValleyRuntime struct {
 	gateway   Extension
 }
 
-// NewUnconfiguredRuntime constructs a standalone runtime storing conversations under
-// `<os.TempDir()>/v-agent-conversations` with no configured API key.
-func NewUnconfiguredRuntime() *VibeValleyRuntime {
-	return NewVibeValleyRuntime(func() string { return "" }, filepath.Join(os.TempDir(), "v-agent-conversations"))
-}
-
-// NewVibeValleyRuntime constructs a `vivian` OAR runtime backed by SQLite storage under dir.
-func NewVibeValleyRuntime(key KeySource, dir string) *VibeValleyRuntime {
-	if key == nil {
-		key = func() string { return "" }
-	}
+// NewVibeValleyRuntime constructs a `vivian` OAR runtime backed by an explicit
+// SharedExecution harness and live ChatRouting. Open fails fast if exec is nil.
+func NewVibeValleyRuntime(exec *SharedExecution, routing *ChatRouting) *VibeValleyRuntime {
 	return &VibeValleyRuntime{
-		key:    key,
-		dir:    dir,
-		search: tools.SearchSettingsFromEnv,
+		execution: exec,
+		routing:   routing,
+		search:    tools.SearchSettingsFromEnv,
 	}
 }
 
@@ -79,17 +84,6 @@ func (r *VibeValleyRuntime) WithSearch(resolver tools.SearchResolver) *VibeValle
 	if resolver != nil {
 		r.search = resolver
 	}
-	return r
-}
-
-// WithExecution binds a pre-initialized SharedExecution harness and returns r.
-func (r *VibeValleyRuntime) WithExecution(exec *SharedExecution) *VibeValleyRuntime {
-	r.execMu.Lock()
-	r.execution = exec
-	if exec != nil && exec.Harness != nil && r.gateway != nil {
-		exec.Harness.RegisterExtension(r.gateway)
-	}
-	r.execMu.Unlock()
 	return r
 }
 
@@ -118,21 +112,15 @@ func (r *VibeValleyRuntime) WithClient(client ai.ModelClient) *VibeValleyRuntime
 	return r
 }
 
-// WithChatRouting binds live multi-provider routing and model discovery from ProviderService.
-func (r *VibeValleyRuntime) WithChatRouting(routing *ChatRouting) *VibeValleyRuntime {
-	r.routing = routing
-	return r
-}
-
 func (r *VibeValleyRuntime) resolveClient() ai.ModelClient {
 	if r.client != nil {
 		return r.client
 	}
-	if r.routing != nil && r.routing.Resolve != nil {
-		return ai.NewRoutedModelClient(r.routing.Resolve)
+	var resolver func(model string) ai.RoutedPlan
+	if r.routing != nil {
+		resolver = r.routing.Resolve
 	}
-	key := r.key
-	return ai.NewDeepSeekClient(func() string { return key() })
+	return ai.NewRoutedModelClient(resolver)
 }
 
 // NewSharedExecution builds Vivian's durable worker harness over store, registers
@@ -158,33 +146,17 @@ func NewSharedExecution(ctx context.Context, store *durable.Store, extra ...Exte
 	return WrapSharedExecution(h), nil
 }
 
-func (r *VibeValleyRuntime) ensureExecution(ctx context.Context) (*SharedExecution, error) {
+func (r *VibeValleyRuntime) requireExecution() (*SharedExecution, error) {
 	r.execMu.Lock()
-	defer r.execMu.Unlock()
-	if r.execution != nil {
-		return r.execution, nil
+	exec := r.execution
+	r.execMu.Unlock()
+	if exec == nil {
+		return nil, oarcore.IoError("vivian runtime requires SharedExecution")
 	}
-	if err := os.MkdirAll(r.dir, 0o755); err != nil {
-		return nil, oarcore.IoError(err.Error())
-	}
-	store, err := durable.OpenSQLiteFileStore(ctx, filepath.Join(r.dir, "execution.db"))
-	if err != nil {
-		return nil, oarcore.IoError(err.Error())
-	}
-	var extra []Extension
-	if r.gateway != nil {
-		extra = append(extra, r.gateway)
-	}
-	exec, err := NewSharedExecution(ctx, store, extra...)
-	if err != nil {
-		_ = store.Close(ctx)
-		return nil, oarcore.IoError(err.Error())
-	}
-	r.execution = exec
-	return r.execution, nil
+	return exec, nil
 }
 
-// Close shuts down the lazily initialized harness and durable store, if opened.
+// Close shuts down the bound execution harness and durable store, if present.
 func (r *VibeValleyRuntime) Close(ctx context.Context) {
 	r.execMu.Lock()
 	exec := r.execution
@@ -221,10 +193,7 @@ func (r *VibeValleyRuntime) RefusedOptions() []oarcore.RefusableOption {
 func (r *VibeValleyRuntime) ProbesStartAgent() bool { return false }
 
 func (r *VibeValleyRuntime) Installation(_ context.Context) oarcore.Installation {
-	ready := r.client != nil || strings.TrimSpace(r.key()) != ""
-	if !ready && r.routing != nil && r.routing.HasReadyKey != nil {
-		ready = r.routing.HasReadyKey()
-	}
+	ready := r.client != nil || (r.routing != nil && r.routing.HasReadyKey != nil && r.routing.HasReadyKey())
 	if ready {
 		ver := "0.1.0"
 		return oarcore.Installation{
@@ -262,8 +231,8 @@ func (r *VibeValleyRuntime) AccountUsage(ctx context.Context) (oarcore.AccountUs
 			Reason: "capability_unavailable",
 		}, nil
 	}
-	key := strings.TrimSpace(r.key())
-	if key == "" {
+	base, key, hasDeepSeek := r.routing.DeepSeekEndpoint()
+	if !hasDeepSeek {
 		if r.routing != nil && r.routing.HasReadyKey != nil && r.routing.HasReadyKey() {
 			return oarcore.AccountUsage{
 				Kind:   oarcore.AccountUsageUnsupported,
@@ -275,14 +244,11 @@ func (r *VibeValleyRuntime) AccountUsage(ctx context.Context) (oarcore.AccountUs
 			Reason: "credentials_missing",
 		}, nil
 	}
-	var client *ai.OpenAiClient
-	if r.routing != nil && r.routing.DeepSeekBase != nil {
-		if base := strings.TrimSpace(r.routing.DeepSeekBase()); base != "" {
-			client = ai.NewOpenAiClient(base, func() string { return key })
-		}
-	}
-	if client == nil {
-		client = ai.NewDeepSeekClient(func() string { return key })
+	var client *ai.OpenAiCompatClient
+	if base != "" {
+		client = ai.NewOpenAiCompatClient(base, ai.DialectDeepSeek, ai.StaticKey(key))
+	} else {
+		client = ai.NewDeepSeekClient(ai.StaticKey(key))
 	}
 	balance, err := client.FetchBalance(ctx)
 	if err != nil {
@@ -360,7 +326,7 @@ func (r *VibeValleyRuntime) Open(ctx context.Context, opts oarcore.SessionOption
 		model = requestedRaw
 	}
 
-	shared, err := r.ensureExecution(ctx)
+	shared, err := r.requireExecution()
 	if err != nil {
 		return nil, err
 	}

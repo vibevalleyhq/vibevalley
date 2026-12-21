@@ -121,7 +121,7 @@ func Connect(ctx context.Context, rawURL string, apiKey string) (*LiveWriter, *L
 	defer cancel()
 
 	hdr := make(http.Header)
-	hdr.Set("Authorization", "Bearer "+apiKey)
+	hdr.Set("Authorization", mossBearerAuth(apiKey))
 	conn, resp, err := websocket.Dial(dialCtx, rawURL, &websocket.DialOptions{
 		HTTPHeader: hdr,
 	})

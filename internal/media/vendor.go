@@ -369,20 +369,12 @@ func ReadMax(r io.Reader, max int, stop *Stop) ([]byte, *VendorError) {
 	}
 }
 
-type wireErrorBody struct {
-	Error *struct {
-		Code    string `json:"code"`
-		Message string `json:"message"`
-	} `json:"error"`
-}
-
 func classifyHTTPStatus(status int, raw []byte, rejectedNotFoundCodes []string, includeCode bool) *VendorError {
 	var parsedCode, parsedMsg string
 	if includeCode || (status == 404 && len(rejectedNotFoundCodes) > 0) {
-		var wb wireErrorBody
-		if json.Unmarshal(raw, &wb) == nil && wb.Error != nil {
-			parsedCode = wb.Error.Code
-			parsedMsg = wb.Error.Message
+		if code, _, msg, _, ok := parseMossErrorEnvelope(raw); ok {
+			parsedCode = code
+			parsedMsg = msg
 		}
 	}
 	missing := status == 404 && slices.Contains(rejectedNotFoundCodes, parsedCode)

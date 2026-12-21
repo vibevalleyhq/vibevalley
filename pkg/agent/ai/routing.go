@@ -7,7 +7,6 @@ import (
 
 var (
 	_ ModelClient = (*OpenAiCompatClient)(nil)
-	_ ModelClient = (*OpenAiClient)(nil)
 	_ ModelClient = (*AnthropicClient)(nil)
 	_ ModelClient = (*GeminiClient)(nil)
 	_ ModelClient = (*RoutedModelClient)(nil)

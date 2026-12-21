@@ -145,7 +145,7 @@ func TestRequestBodySerializesResponseFormatMaxTokensTemperatureAndEffort(t *tes
 		Temperature:    &temp,
 	}
 
-	raw := RequestBody(&req)
+	raw := CompatRequestBody(DialectDeepSeek, &req)
 	var parsed struct {
 		Model           string `json:"model"`
 		ReasoningEffort string `json:"reasoning_effort"`
@@ -200,7 +200,7 @@ func TestRequestBodySerializesResponseFormatMaxTokensTemperatureAndEffort(t *tes
 	}
 
 	rfText := ResponseFormatText
-	textRaw := RequestBody(&ChatRequest{ResponseFormat: &rfText})
+	textRaw := CompatRequestBody(DialectDeepSeek, &ChatRequest{ResponseFormat: &rfText})
 	var parsedText struct {
 		Thinking struct {
 			Type string `json:"type"`
@@ -293,7 +293,7 @@ func TestCatalogModelsPricingAndStreamCancel(t *testing.T) {
 	}
 
 	// Missing API key
-	_, noKeyErr := NewOpenAiClient("http://127.0.0.1:1", StaticKey("")).Complete(context.Background(), &ChatRequest{}, nil)
+	_, noKeyErr := NewOpenAiCompatClient("http://127.0.0.1:1", DialectDeepSeek, StaticKey("")).Complete(context.Background(), &ChatRequest{}, nil)
 	if !IsKind(noKeyErr, ErrNoKey) {
 		t.Fatalf("expected ErrNoKey, got %v", noKeyErr)
 	}
@@ -403,7 +403,7 @@ func TestRetryPolicyRetries429WithRetryAfterHeaderAndSucceeds(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	client := NewOpenAiClient(srv.URL, StaticKey("sk-test")).
+	client := NewOpenAiCompatClient(srv.URL, DialectDeepSeek, StaticKey("sk-test")).
 		WithRetry(NewRetryPolicy(2, 10*time.Millisecond, 2*time.Second))
 	req := &ChatRequest{
 		Model:    DefaultModel,
@@ -445,9 +445,9 @@ func TestCompleteHonorsLongRetryAfterWithoutRealWait(t *testing.T) {
 	defer srv.Close()
 
 	var recordedDelays []time.Duration
-	client := NewOpenAiClient(srv.URL, StaticKey("sk-test")).
+	client := NewOpenAiCompatClient(srv.URL, DialectDeepSeek, StaticKey("sk-test")).
 		WithRetry(NewRetryPolicy(2, time.Second, 10*time.Second))
-	client.compat.base.sleepFn = func(ctx context.Context, d time.Duration) error {
+	client.base.sleepFn = func(ctx context.Context, d time.Duration) error {
 		recordedDelays = append(recordedDelays, d)
 		return nil
 	}
@@ -489,7 +489,7 @@ func TestMidStreamCancellationReturnsUnder500ms(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	client := NewOpenAiClient(srv.URL, StaticKey("sk-test")).WithRetry(NoRetryPolicy())
+	client := NewOpenAiCompatClient(srv.URL, DialectDeepSeek, StaticKey("sk-test")).WithRetry(NoRetryPolicy())
 	handle := NewCancelHandle()
 	req := &ChatRequest{
 		Model:    DefaultModel,
@@ -524,7 +524,7 @@ func TestCancelAbortsRetryBackoffImmediately(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	client := NewOpenAiClient(srv.URL, StaticKey("sk-test")).
+	client := NewOpenAiCompatClient(srv.URL, DialectDeepSeek, StaticKey("sk-test")).
 		WithRetry(NewRetryPolicy(3, 10*time.Second, 10*time.Second))
 
 	start := time.Now()
@@ -553,7 +553,10 @@ func TestFetchBalanceParsesUserBalanceEndpoint(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	client := NewOpenAiClient(srv.URL, StaticKey("sk-bal")).WithRetry(NoRetryPolicy())
+	if ds := NewDeepSeekClient(StaticKey("sk-ds")); ds.Dialect != DialectDeepSeek || ds.base.BaseURL != deepSeekDefaultBaseURL {
+		t.Fatalf("unexpected NewDeepSeekClient defaults: dialect=%v base=%q", ds.Dialect, ds.base.BaseURL)
+	}
+	client := NewOpenAiCompatClient(srv.URL, DialectDeepSeek, StaticKey("sk-bal")).WithRetry(NoRetryPolicy())
 	bal, err := client.FetchBalance(context.Background())
 	if err != nil {
 		t.Fatalf("FetchBalance failed: %v", err)
@@ -620,7 +623,7 @@ func TestDeepSeekSSEPreservesMultibyteUTF8SplitAcrossChunks(t *testing.T) {
 		_, _ = conn.Write([]byte("\r\n0\r\n\r\n"))
 	})
 
-	client := NewOpenAiClient("http://"+ln.Addr().String(), StaticKey("sk-test")).WithRetry(NoRetryPolicy())
+	client := NewOpenAiCompatClient("http://"+ln.Addr().String(), DialectDeepSeek, StaticKey("sk-test")).WithRetry(NoRetryPolicy())
 	var streamed strings.Builder
 	comp, err := client.Complete(context.Background(), &ChatRequest{
 		Model:    "deepseek-chat",
@@ -1165,7 +1168,7 @@ func TestSseDecoderAndProviderEdgeCases(t *testing.T) {
 		}
 		_ = ln.Close()
 	}()
-	_, tlsErr := NewOpenAiClient("https://"+addr, StaticKey("sk-tls")).
+	_, tlsErr := NewOpenAiCompatClient("https://"+addr, DialectDeepSeek, StaticKey("sk-tls")).
 		WithRetry(NoRetryPolicy()).
 		FetchBalance(context.Background())
 	if !IsKind(tlsErr, ErrNetwork) {

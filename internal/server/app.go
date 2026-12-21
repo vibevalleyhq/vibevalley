@@ -497,7 +497,6 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 		Tasks:            tasks,
 		ServerVersion:    cfg.Version,
 		FakeMode:         cfg.FakeMode,
-		KeySource:        settingSvc.EffectiveDeepSeekKey,
 		ChatRouting:      providerSvc.EffectiveChatRouting(),
 		SearchResolver:   providerSvc.EffectiveWebSearch,
 		AttachmentReader: mediaSvc.AttachmentReadBytes,

@@ -105,8 +105,8 @@ func (b *Bridge) resolveSessionEnvAndPromptFallback(
 ) (envVars []oarcore.EnvVar, appendSys *string, inlineSysPrefix string) {
 	envMap := make(map[string]string, len(req.Env)+1)
 	maps.Copy(envMap, req.Env)
-	if normRT == "dsh" && strings.TrimSpace(envMap["DEEPSEEK_API_KEY"]) == "" && b.keySource != nil {
-		if k := strings.TrimSpace(b.keySource()); k != "" {
+	if normRT == "dsh" && strings.TrimSpace(envMap["DEEPSEEK_API_KEY"]) == "" {
+		if k := b.deepSeekAPIKey(); k != "" {
 			envMap["DEEPSEEK_API_KEY"] = k
 		}
 	}

@@ -4,7 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -108,6 +111,26 @@ func makeMsg(content *string, calls ...ai.ToolCall) ai.Completion {
 //go:fix inline
 func strPtr(s string) *string { return new(s) }
 
+func newTestRuntime(t *testing.T, routing *agent.ChatRouting, client ai.ModelClient) *agent.VibeValleyRuntime {
+	t.Helper()
+	ctx := context.Background()
+	store, err := durable.OpenSQLiteMemoryStore(ctx)
+	if err != nil {
+		t.Fatalf("open memory durable store: %v", err)
+	}
+	exec, err := agent.NewSharedExecution(ctx, store)
+	if err != nil {
+		_ = store.Close(ctx)
+		t.Fatalf("new shared execution: %v", err)
+	}
+	rt := agent.NewVibeValleyRuntime(exec, routing)
+	if client != nil {
+		rt.WithClient(client)
+	}
+	t.Cleanup(func() { rt.Close(context.Background()) })
+	return rt
+}
+
 func TestDefaultRegistryIncludesVibeValleyAndExternalRuntimes(t *testing.T) {
 	reg := agent.DefaultRegistry()
 	for _, id := range []string{"claude", "codex", "antigravity", "grok", "kimi", "codebuddy", "opencode", "vivian", "scripted"} {
@@ -117,10 +140,56 @@ func TestDefaultRegistryIncludesVibeValleyAndExternalRuntimes(t *testing.T) {
 	}
 }
 
+func TestVibeValleyRuntimeFailsFastWithoutExecution(t *testing.T) {
+	ctx := context.Background()
+	rt := agent.NewVibeValleyRuntime(nil, nil)
+	_, err := rt.Open(ctx, oarcore.SessionOptions{Cwd: t.TempDir()})
+	ae, ok := err.(*oarcore.AgentError)
+	if !ok || ae.Kind != oarcore.ErrIo || !strings.Contains(ae.Message, "SharedExecution") {
+		t.Fatalf("expected fail-fast SharedExecution ErrIo, got %v", err)
+	}
+}
+
+func TestAccountUsageResolvesDeepSeekBalanceViaChatRouting(t *testing.T) {
+	var seenAuth string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/user/balance" {
+			http.NotFound(w, r)
+			return
+		}
+		seenAuth = r.Header.Get("Authorization")
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"is_available":true,"balance_infos":[{"currency":"CNY","total_balance":"12.34"}]}`)
+	}))
+	defer srv.Close()
+
+	rt := agent.NewVibeValleyRuntime(nil, &agent.ChatRouting{
+		Resolve: func(model string) ai.RoutedPlan {
+			return ai.RoutedPlan{
+				Targets: []ai.ResolvedTarget{{
+					Endpoint: ai.OpenAiCompatEndpoint(srv.URL, ai.DialectDeepSeek, "sk-routed-ds"),
+					Model:    model,
+				}},
+			}
+		},
+		HasReadyKey: func() bool { return true },
+	})
+
+	usage, err := rt.AccountUsage(context.Background())
+	if err != nil {
+		t.Fatalf("AccountUsage: %v", err)
+	}
+	if seenAuth != "Bearer sk-routed-ds" {
+		t.Fatalf("unexpected Authorization header: %q", seenAuth)
+	}
+	if usage.Kind != oarcore.AccountUsageAvailable || usage.Plan == nil || !strings.Contains(*usage.Plan, "12.34 CNY") {
+		t.Fatalf("unexpected AccountUsage: %+v", usage)
+	}
+}
+
 func TestListModelsAndCapabilitiesReflectUnifiedRuntime(t *testing.T) {
 	ctx := context.Background()
-	rt := agent.NewVibeValleyRuntime(nil, t.TempDir())
-	defer rt.Close(ctx)
+	rt := newTestRuntime(t, nil, nil)
 
 	caps := rt.Capabilities()
 	if !caps.Resume || !caps.Steer || !caps.Queue || !caps.PermissionRequests || !caps.ModelSelection || !caps.Subagents || !caps.Usage {
@@ -159,11 +228,10 @@ func TestDisallowedToolIsRemovedAndReplacingPromptUsed(t *testing.T) {
 		Name:      "write",
 		Arguments: `{"path":"x.txt","content":"no"}`,
 	}
-	rt := agent.NewVibeValleyRuntime(nil, t.TempDir()).WithClient(newAnswers(
+	rt := newTestRuntime(t, nil, newAnswers(
 		makeMsg(nil, writeCall),
 		makeMsg(new("ok")),
 	))
-	defer rt.Close(ctx)
 
 	sess, err := rt.Open(ctx, oarcore.SessionOptions{
 		Cwd:             work,
@@ -195,11 +263,10 @@ func TestWritesFileAndReportsCost(t *testing.T) {
 		Name:      "write",
 		Arguments: `{"path":"hello.txt","content":"hi"}`,
 	}
-	rt := agent.NewVibeValleyRuntime(nil, t.TempDir()).WithClient(newAnswers(
+	rt := newTestRuntime(t, nil, newAnswers(
 		makeMsg(nil, writeCall),
 		makeMsg(new("Wrote it.")),
 	))
-	defer rt.Close(ctx)
 
 	if inst := rt.Installation(ctx); inst.Kind != oarcore.InstallAvailable {
 		t.Fatalf("installation = %+v, want Available", inst)
@@ -245,8 +312,7 @@ func TestWritesFileAndReportsCost(t *testing.T) {
 
 func TestWithoutKeyUnusableAndResumeNeedsKnownSession(t *testing.T) {
 	ctx := context.Background()
-	rt := agent.NewVibeValleyRuntime(nil, t.TempDir())
-	defer rt.Close(ctx)
+	rt := newTestRuntime(t, nil, nil)
 
 	if inst := rt.Installation(ctx); inst.Kind != oarcore.InstallMissingApiKey {
 		t.Fatalf("installation = %+v, want MissingApiKey", inst)
@@ -314,7 +380,16 @@ func TestTurnCutOffByCrashFinishesWhenSessionResumed(t *testing.T) {
 	}
 	_ = store.Close(ctx)
 
-	rt := agent.NewVibeValleyRuntime(nil, dir).WithClient(newAnswers(makeMsg(new("finished"))))
+	reopened, err := durable.OpenSQLiteFileStore(ctx, filepath.Join(dir, "execution.db"))
+	if err != nil {
+		t.Fatalf("reopen sqlite: %v", err)
+	}
+	exec, err := agent.NewSharedExecution(ctx, reopened)
+	if err != nil {
+		_ = reopened.Close(ctx)
+		t.Fatalf("new shared execution: %v", err)
+	}
+	rt := agent.NewVibeValleyRuntime(exec, nil).WithClient(newAnswers(makeMsg(new("finished"))))
 	defer rt.Close(ctx)
 
 	sess, err := rt.Open(ctx, oarcore.SessionOptions{
@@ -367,8 +442,7 @@ func TestPlanModeGetsReadOnlyTools(t *testing.T) {
 	_ = os.WriteFile(filepath.Join(work, "hello.rs"), []byte("pub fn marker_token() {}\n"), 0o644)
 
 	spy := &spyToolsClient{}
-	rt := agent.NewVibeValleyRuntime(nil, t.TempDir()).WithClient(spy)
-	defer rt.Close(ctx)
+	rt := newTestRuntime(t, nil, spy)
 
 	sess, err := rt.Open(ctx, oarcore.SessionOptions{
 		Cwd:            work,
@@ -406,13 +480,12 @@ func TestPermissionModeAskForwardsAndHonorsAllowAndDeny(t *testing.T) {
 	allowCall := ai.ToolCall{ID: "perm-1", Name: "write", Arguments: `{"path":"ok.txt","content":"yes"}`}
 	denyCall := ai.ToolCall{ID: "perm-2", Name: "write", Arguments: `{"path":"no.txt","content":"no"}`}
 
-	rt := agent.NewVibeValleyRuntime(nil, t.TempDir()).WithClient(newAnswers(
+	rt := newTestRuntime(t, nil, newAnswers(
 		makeMsg(nil, allowCall),
 		makeMsg(new("wrote ok")),
 		makeMsg(nil, denyCall),
 		makeMsg(new("skipped no")),
 	))
-	defer rt.Close(ctx)
 
 	sess, err := rt.Open(ctx, oarcore.SessionOptions{
 		Cwd:            work,
@@ -489,8 +562,7 @@ func TestSteerInterruptsRemainingQueuedToolCalls(t *testing.T) {
 		makeMsg(new("steered ok")),
 	)
 
-	rt := agent.NewVibeValleyRuntime(nil, t.TempDir()).WithClient(client)
-	defer rt.Close(ctx)
+	rt := newTestRuntime(t, nil, client)
 
 	sess, err := rt.Open(ctx, oarcore.SessionOptions{
 		Cwd:            work,
@@ -554,12 +626,11 @@ func TestSubagentEventsForwardThroughOarSession(t *testing.T) {
 		Name:      "spawn_agent",
 		Arguments: `{"brief":"check repo","label":"scout"}`,
 	}
-	rt := agent.NewVibeValleyRuntime(nil, t.TempDir()).WithClient(newAnswers(
+	rt := newTestRuntime(t, nil, newAnswers(
 		makeMsg(nil, spawnCall),
 		makeMsg(new("child checked")),
 		makeMsg(new("parent complete")),
 	))
-	defer rt.Close(ctx)
 
 	sess, err := rt.Open(ctx, oarcore.SessionOptions{
 		Cwd:            work,
@@ -604,14 +675,13 @@ func TestSubagentEventsForwardThroughOarSession(t *testing.T) {
 func TestVibeValleyRuntimeSupportsManualCompact(t *testing.T) {
 	ctx := context.Background()
 	work := t.TempDir()
-	rt := agent.NewVibeValleyRuntime(nil, t.TempDir()).WithClient(newAnswers(
+	rt := newTestRuntime(t, nil, newAnswers(
 		makeMsg(new("turn one")),
 		makeMsg(new("turn two")),
 		makeMsg(new("turn three")),
 		makeMsg(new("## Goal\ncompacted summary")),
 		makeMsg(new("turn four")),
 	))
-	defer rt.Close(ctx)
 
 	sess, err := rt.Open(ctx, oarcore.SessionOptions{
 		Cwd:            work,

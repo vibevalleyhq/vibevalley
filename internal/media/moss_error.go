@@ -173,34 +173,42 @@ type apiErrorDetail struct {
 	Param   *string `json:"param"`
 }
 
+func parseMossErrorEnvelope(raw []byte) (code, kind, message string, param *string, ok bool) {
+	var env apiErrorEnvelope
+	if err := json.Unmarshal(raw, &env); err != nil || env.Error == nil {
+		return "", "", "", nil, false
+	}
+	if env.Error.Code != nil {
+		code = *env.Error.Code
+	}
+	if env.Error.Kind != nil {
+		kind = *env.Error.Kind
+	}
+	if env.Error.Message != nil {
+		message = *env.Error.Message
+	}
+	return code, kind, message, env.Error.Param, true
+}
+
+func mossBearerAuth(apiKey string) string {
+	return "Bearer " + apiKey
+}
+
 // MossApiErrorFromResponse parses an HTTP error envelope, falling back from error.code
 // to error.type to HTTP status code, and truncating the message to 500 Unicode runes.
 func MossApiErrorFromResponse(status int, body []byte) *MossApiError {
-	var env apiErrorEnvelope
-	var detail *apiErrorDetail
-	if err := json.Unmarshal(body, &env); err == nil {
-		detail = env.Error
-	}
-
 	var code ErrorCode
-	var message string
-	var param *string
-	if detail != nil {
-		rawCode := ""
-		if detail.Code != nil && *detail.Code != "" {
-			rawCode = *detail.Code
-		} else if detail.Kind != nil && *detail.Kind != "" {
-			rawCode = *detail.Kind
+	rawCode, rawKind, message, param, ok := parseMossErrorEnvelope(body)
+	if ok {
+		chosen := rawCode
+		if chosen == "" {
+			chosen = rawKind
 		}
-		if rawCode != "" {
-			code = ParseErrorCode(rawCode)
+		if chosen != "" {
+			code = ParseErrorCode(chosen)
 		} else {
 			code = errorCodeOfStatus(status)
 		}
-		if detail.Message != nil {
-			message = *detail.Message
-		}
-		param = detail.Param
 	} else {
 		code = errorCodeOfStatus(status)
 	}
