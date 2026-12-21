@@ -59,16 +59,16 @@ func TestDomainStampsMultiActorInvalidationPropagatesToOpsSlice(t *testing.T) {
 
 	// 1. Settings write via Router (e.g. Desktop UI / CLI).
 	loc := protocol.LocaleEn
-	_ = callServerTyped[protocol.SettingsStatus](t, app, protocol.EndpointSettingUpdate, protocol.SettingsUpdate{Locale: &loc})
+	_ = callServerTyped[protocol.SettingsStatus](t, app, protocol.OpSettingUpdate.ID(), protocol.SettingsUpdate{Locale: &loc})
 
 	// 2. Provider write via Router.
-	prov := callServerTyped[protocol.ProviderStatus](t, app, protocol.EndpointProviderGet, nil)
-	_ = callServerTyped[protocol.ProviderStatus](t, app, protocol.EndpointProviderUpdate, protocol.ProviderUpdate{
+	prov := callServerTyped[protocol.ProviderStatus](t, app, protocol.OpProviderGet.ID(), nil)
+	_ = callServerTyped[protocol.ProviderStatus](t, app, protocol.OpProviderUpdate.ID(), protocol.ProviderUpdate{
 		Revision: prov.Revision,
 	})
 
 	// 3. Agent, Skill, Runtime, Memory writes via Router.
-	ag := callServerTyped[protocol.Agent](t, app, protocol.EndpointAgentCreate, protocol.Agent{
+	ag := callServerTyped[protocol.Agent](t, app, protocol.OpAgentCreate.ID(), protocol.Agent{
 		Name:        "Stamp Tester",
 		Code:        "stamptester",
 		Role:        protocol.AgentRoleWorker,
@@ -76,34 +76,34 @@ func TestDomainStampsMultiActorInvalidationPropagatesToOpsSlice(t *testing.T) {
 		PersonaMode: protocol.PersonaModeAppend,
 		Look:        protocol.Look{Build: protocol.BuildBiped, Head: protocol.HeadRounded},
 	})
-	_ = callServerTyped[protocol.Skill](t, app, protocol.EndpointSkillCreate, protocol.Skill{Name: "stamp-skill", Body: "body"})
-	_ = callServerTyped[protocol.RuntimeInfo](t, app, protocol.EndpointRuntimeRefresh, protocol.RuntimeRefreshInput{Id: "vivian"})
-	_ = callServerTyped[protocol.Memory](t, app, protocol.EndpointMemoryCreate, protocol.MemoryCreateInput{Agent: ag.Id, Text: "remember stamps"})
+	_ = callServerTyped[protocol.Skill](t, app, protocol.OpSkillCreate.ID(), protocol.Skill{Name: "stamp-skill", Body: "body"})
+	_ = callServerTyped[protocol.RuntimeInfo](t, app, protocol.OpRuntimeRefresh.ID(), protocol.RuntimeRefreshInput{Id: "vivian"})
+	_ = callServerTyped[protocol.Memory](t, app, protocol.OpMemoryCreate.ID(), protocol.MemoryCreateInput{Agent: ag.Id, Text: "remember stamps"})
 
 	// 4. Repo & Project writes.
-	_ = callServerTyped[protocol.RepoSummary](t, app, protocol.EndpointRepoCreate, protocol.NewRepo{Name: "stamp-repo"})
-	_ = callServerTyped[protocol.Project](t, app, protocol.EndpointProjectCreate, protocol.ProjectCreateInput{Name: "Stamp Project"})
+	_ = callServerTyped[protocol.RepoSummary](t, app, protocol.OpRepoCreate.ID(), protocol.NewRepo{Name: "stamp-repo"})
+	_ = callServerTyped[protocol.Project](t, app, protocol.OpProjectCreate.ID(), protocol.ProjectCreateInput{Name: "Stamp Project"})
 
 	// 5. Note write (e.g. MCP / Session actor).
-	_ = callServerTyped[protocol.Note](t, app, protocol.EndpointNoteCreate, protocol.NoteRequest{Title: "Stamp Note", NoteType: protocol.NoteTypeDoc})
+	_ = callServerTyped[protocol.Note](t, app, protocol.OpNoteCreate.ID(), protocol.NoteRequest{Title: "Stamp Note", NoteType: protocol.NoteTypeDoc})
 
 	// 6. Issue write (orchestrator actor).
 	rawIss, err := json.Marshal(protocol.IssueRequest{Title: "Stamp Issue"})
 	if err != nil {
 		t.Fatalf("marshal issue request: %v", err)
 	}
-	if env := app.Router().Call(ctx, gateway.CallerContext{Caller: protocol.CallerOrchestrator}, protocol.EndpointIssueCreate.Op(), rawIss); env.BizCode != 0 {
+	if env := app.Router().Call(ctx, gateway.CallerContext{Caller: protocol.CallerOrchestrator}, protocol.OpIssueCreate.Op(), rawIss); env.BizCode != 0 {
 		t.Fatalf("orchestrator issue.create failed: %+v", env)
 	}
 
 	// 7. Channel write.
-	chID := callServerTyped[string](t, app, protocol.EndpointChannelCreate, protocol.ChannelRequest{Name: "stamp-chan"})
+	chID := callServerTyped[string](t, app, protocol.OpChannelCreate.ID(), protocol.ChannelRequest{Name: "stamp-chan"})
 
 	// 8. Connector write.
-	_ = callServerTyped[protocol.ConnectorStatus](t, app, protocol.EndpointConnectorChannelSet, protocol.ConnectorChannelSetInput{Id: "weixin", Channel: chID})
+	_ = callServerTyped[protocol.ConnectorStatus](t, app, protocol.OpConnectorChannelSet.ID(), protocol.ConnectorChannelSetInput{Id: "weixin", Channel: chID})
 
 	// 9. Media input write.
-	_ = callServerTyped[protocol.MediaInput](t, app, protocol.EndpointMediaInputCreate, protocol.MediaInputRequest{
+	_ = callServerTyped[protocol.MediaInput](t, app, protocol.OpMediaInputCreate.ID(), protocol.MediaInputRequest{
 		Kind: protocol.MediaInputKindImage,
 		Name: "stamp.png",
 		Mime: "image/png",

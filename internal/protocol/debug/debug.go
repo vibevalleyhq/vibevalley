@@ -6,22 +6,13 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
-func init() {
-	protocol.RegisterResultChecker(protocol.EndpointDebugSnapshot, protocol.DecodeRelayPayload[DebugSnapshot])
-	protocol.RegisterResultChecker(protocol.EndpointDebugTrajectoryList, protocol.DecodeRelayPayload[[]DebugTrajectorySummary])
-	protocol.RegisterResultChecker(protocol.EndpointDebugTrajectoryGet, protocol.DecodeRelayPayload[DebugTrajectoryDetail])
-	protocol.RegisterResultChecker(protocol.EndpointDebugTrajectoryExport, protocol.DecodeRelayPayload[DebugTrajectoryExportResult])
-	protocol.RegisterResultChecker(protocol.EndpointDebugOverrideSet, protocol.DecodeRelayPayload[DebugOverrideConfig])
-	protocol.RegisterResultChecker(protocol.EndpointDebugBundleExport, protocol.DecodeRelayPayload[DebugBundleResult])
-}
-
 var (
-	OpDebugSnapshot         = protocol.Define[protocol.NoInput, DebugSnapshot](protocol.EndpointDebugSnapshot, protocol.EndpointDebugSnapshot.Spec())
-	OpDebugTrajectoryList   = protocol.Define[protocol.NoInput, []DebugTrajectorySummary](protocol.EndpointDebugTrajectoryList, protocol.EndpointDebugTrajectoryList.Spec())
-	OpDebugTrajectoryGet    = protocol.Define[DebugTrajectoryGetRequest, DebugTrajectoryDetail](protocol.EndpointDebugTrajectoryGet, protocol.EndpointDebugTrajectoryGet.Spec())
-	OpDebugTrajectoryExport = protocol.Define[DebugTrajectoryExportRequest, DebugTrajectoryExportResult](protocol.EndpointDebugTrajectoryExport, protocol.EndpointDebugTrajectoryExport.Spec())
-	OpDebugOverrideSet      = protocol.Define[DebugOverrideConfig, DebugOverrideConfig](protocol.EndpointDebugOverrideSet, protocol.EndpointDebugOverrideSet.Spec())
-	OpDebugBundleExport     = protocol.Define[protocol.NoInput, DebugBundleResult](protocol.EndpointDebugBundleExport, protocol.EndpointDebugBundleExport.Spec())
+	OpDebugSnapshot         = protocol.BindExternal[protocol.NoInput, DebugSnapshot](protocol.OpDebugSnapshot)
+	OpDebugTrajectoryList   = protocol.BindExternal[protocol.NoInput, []DebugTrajectorySummary](protocol.OpDebugTrajectoryList)
+	OpDebugTrajectoryGet    = protocol.BindExternal[DebugTrajectoryGetRequest, DebugTrajectoryDetail](protocol.OpDebugTrajectoryGet)
+	OpDebugTrajectoryExport = protocol.BindExternal[DebugTrajectoryExportRequest, DebugTrajectoryExportResult](protocol.OpDebugTrajectoryExport)
+	OpDebugOverrideSet      = protocol.BindExternal[DebugOverrideConfig, DebugOverrideConfig](protocol.OpDebugOverrideSet)
+	OpDebugBundleExport     = protocol.BindExternal[protocol.NoInput, DebugBundleResult](protocol.OpDebugBundleExport)
 )
 
 type DebugTimelineLane string

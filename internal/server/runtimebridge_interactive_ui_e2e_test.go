@@ -80,13 +80,13 @@ func TestInteractiveUISessionCapabilityReconciliationAndStreamPersistence(t *tes
 	)
 
 	inproc := app.InProc()
-	ws := invokeRPC[protocol.SessionWorkspace](t, ctx, inproc, protocol.EndpointSessionOpenWorkspace.Op(), protocol.SessionOpenWorkspaceInput{
+	ws := invokeRPC[protocol.SessionWorkspace](t, ctx, inproc, protocol.OpSessionOpenWorkspace.Op(), protocol.SessionOpenWorkspaceInput{
 		Runtime: "rt-interactive",
 		Cwd:     &home,
 	})
 
 	// Turn 1: non-interactive client (InteractiveUI=false) -> must NOT receive interactive instructions.
-	_ = invokeRPC[protocol.Session](t, ctx, inproc, protocol.EndpointSessionSend.Op(), protocol.SessionSendInput{
+	_ = invokeRPC[protocol.Session](t, ctx, inproc, protocol.OpSessionSend.Op(), protocol.SessionSendInput{
 		Id:            ws.Id,
 		Text:          "Turn 1 from CLI",
 		InteractiveUI: false,
@@ -94,7 +94,7 @@ func TestInteractiveUISessionCapabilityReconciliationAndStreamPersistence(t *tes
 	waitForSessionRestingRPC(t, ctx, inproc, ws.Id)
 
 	// Turn 2: desktop client on SAME session (InteractiveUI=true) -> must reconcile & deliver interactiveInstructions.
-	_ = invokeRPC[protocol.Session](t, ctx, inproc, protocol.EndpointSessionSend.Op(), protocol.SessionSendInput{
+	_ = invokeRPC[protocol.Session](t, ctx, inproc, protocol.OpSessionSend.Op(), protocol.SessionSendInput{
 		Id:            ws.Id,
 		Text:          "Compare parallel CI plans",
 		InteractiveUI: true,
@@ -102,7 +102,7 @@ func TestInteractiveUISessionCapabilityReconciliationAndStreamPersistence(t *tes
 	waitForSessionRestingRPC(t, ctx, inproc, ws.Id)
 
 	// Turn 3: non-interactive client on SAME session (InteractiveUI=false) -> must drop interactiveInstructions.
-	_ = invokeRPC[protocol.Session](t, ctx, inproc, protocol.EndpointSessionSend.Op(), protocol.SessionSendInput{
+	_ = invokeRPC[protocol.Session](t, ctx, inproc, protocol.OpSessionSend.Op(), protocol.SessionSendInput{
 		Id:            ws.Id,
 		Text:          "Turn 3 from Mobile",
 		InteractiveUI: false,
@@ -127,7 +127,7 @@ func TestInteractiveUISessionCapabilityReconciliationAndStreamPersistence(t *tes
 	}
 
 	// Verify persisted Turn 2 assistant event compiles cleanly through pkg/genui.ComponentStream.
-	page := invokeRPC[protocol.SessionEventPage](t, ctx, inproc, protocol.EndpointSessionEventList.Op(), protocol.SessionEventListInput{
+	page := invokeRPC[protocol.SessionEventPage](t, ctx, inproc, protocol.OpSessionEventList.Op(), protocol.SessionEventListInput{
 		Id: ws.Id,
 	})
 	var foundUI string
@@ -195,13 +195,13 @@ func TestInteractiveUIRefusedSystemPromptFallbackOnCapabilitySwitch(t *testing.T
 	})
 
 	inproc := app.InProc()
-	ws := invokeRPC[protocol.SessionWorkspace](t, ctx, inproc, protocol.EndpointSessionOpenWorkspace.Op(), protocol.SessionOpenWorkspaceInput{
+	ws := invokeRPC[protocol.SessionWorkspace](t, ctx, inproc, protocol.OpSessionOpenWorkspace.Op(), protocol.SessionOpenWorkspaceInput{
 		Runtime: "rt-refuse-sys",
 		Cwd:     &home,
 	})
 
 	// Turn 1: non-interactive.
-	_ = invokeRPC[protocol.Session](t, ctx, inproc, protocol.EndpointSessionSend.Op(), protocol.SessionSendInput{
+	_ = invokeRPC[protocol.Session](t, ctx, inproc, protocol.OpSessionSend.Op(), protocol.SessionSendInput{
 		Id:            ws.Id,
 		Text:          "first plain turn",
 		InteractiveUI: false,
@@ -209,7 +209,7 @@ func TestInteractiveUIRefusedSystemPromptFallbackOnCapabilitySwitch(t *testing.T
 	waitForSessionRestingRPC(t, ctx, inproc, ws.Id)
 
 	// Turn 2: desktop InteractiveUI=true on resumed session -> must inline <system_context> with ui instructions.
-	_ = invokeRPC[protocol.Session](t, ctx, inproc, protocol.EndpointSessionSend.Op(), protocol.SessionSendInput{
+	_ = invokeRPC[protocol.Session](t, ctx, inproc, protocol.OpSessionSend.Op(), protocol.SessionSendInput{
 		Id:            ws.Id,
 		Text:          "second interactive turn",
 		InteractiveUI: true,

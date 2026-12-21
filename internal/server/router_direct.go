@@ -102,20 +102,20 @@ func (r *Router) CallDirect(ctx context.Context, caller gateway.CallerContext, o
 
 func isDirectEndpoint(id protocol.EndpointId) bool {
 	switch id {
-	case protocol.EndpointSessionEventList,
-		protocol.EndpointSessionList,
-		protocol.EndpointSessionGet,
-		protocol.EndpointIssueList,
-		protocol.EndpointIssueGet,
-		protocol.EndpointChannelList,
-		protocol.EndpointChannelUnreadList,
-		protocol.EndpointChannelMessageList,
-		protocol.EndpointNoteList,
-		protocol.EndpointNoteGet,
-		protocol.EndpointAgentList,
-		protocol.EndpointRuntimeList,
-		protocol.EndpointRepoList,
-		protocol.EndpointProjectList:
+	case protocol.OpSessionEventList.ID(),
+		protocol.OpSessionList.ID(),
+		protocol.OpSessionGet.ID(),
+		protocol.OpIssueList.ID(),
+		protocol.OpIssueGet.ID(),
+		protocol.OpChannelList.ID(),
+		protocol.OpChannelUnreadList.ID(),
+		protocol.OpChannelMessageList.ID(),
+		protocol.OpNoteList.ID(),
+		protocol.OpNoteGet.ID(),
+		protocol.OpAgentList.ID(),
+		protocol.OpRuntimeList.ID(),
+		protocol.OpRepoList.ID(),
+		protocol.OpProjectList.ID():
 		return true
 	default:
 		return false

@@ -59,7 +59,7 @@ func runMachineExec(ctx context.Context, client *Client, cmd MachineExecCmd) *Fa
 		TimeoutMs: cmd.TimeoutMs,
 	}
 	var res protocol.MachineExecResult
-	if fail := client.Ask(ctx, protocol.EndpointMachineExec.Op(), req, &res); fail != nil {
+	if fail := client.Ask(ctx, protocol.OpMachineExec.Op(), req, &res); fail != nil {
 		return fail
 	}
 	client.Output.Show(res, func() string {

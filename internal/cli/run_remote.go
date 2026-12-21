@@ -403,7 +403,7 @@ func runAuthLogout(ctx context.Context, client *Client, cmd AuthLogoutCmd) *Fail
 		rawTok := stored.Token.Expose()
 		var f *Failure
 		if strings.HasPrefix(rawTok, "vv_ses_") || strings.HasPrefix(rawTok, "vv_pat_") {
-			f = revokeClient.Ask(ctx, protocol.EndpointAuthLogout.Op(), nil, nil)
+			f = revokeClient.Ask(ctx, protocol.OpAuthLogout.Op(), nil, nil)
 		} else {
 			f = revokeClient.Ask(ctx, "remote.device.revoke", remoteDeviceRevokeReq{ID: devID}, nil)
 		}

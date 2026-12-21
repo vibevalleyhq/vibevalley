@@ -54,7 +54,7 @@ func TestChannelBotAttachmentForwarding(t *testing.T) {
 	t.Cleanup(func() { _ = app.Close(context.Background()) })
 	app.router.d.orch.SetChannelDebounce(0)
 
-	bot := callServerTyped[protocol.Agent](t, app, protocol.EndpointAgentCreate, protocol.Agent{
+	bot := callServerTyped[protocol.Agent](t, app, protocol.OpAgentCreate.ID(), protocol.Agent{
 		Name:        "视觉排查助手",
 		Code:        "visionbot",
 		Role:        protocol.AgentRoleWorker,
@@ -64,13 +64,13 @@ func TestChannelBotAttachmentForwarding(t *testing.T) {
 		Enabled:     true,
 		Runtime:     "codex",
 	})
-	chID := callServerTyped[string](t, app, protocol.EndpointChannelCreate, protocol.ChannelRequest{
+	chID := callServerTyped[string](t, app, protocol.OpChannelCreate.ID(), protocol.ChannelRequest{
 		Name:         "attach-room",
 		Orchestrator: &bot.Id,
 	})
 
 	rawImg := []byte{0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x01, 0x02}
-	uploaded := callServerTyped[protocol.Attachment](t, app, protocol.EndpointAttachmentCreate, protocol.AttachmentUpload{
+	uploaded := callServerTyped[protocol.Attachment](t, app, protocol.OpAttachmentCreate.ID(), protocol.AttachmentUpload{
 		Name: "crash.png",
 		Type: "image/png",
 		Data: base64.StdEncoding.EncodeToString(rawImg),
@@ -81,7 +81,7 @@ func TestChannelBotAttachmentForwarding(t *testing.T) {
 
 	// Send an attachment-only message (empty text) and confirm it dispatches and forwards LiveAttachment.
 	attIDs := []string{uploaded.Id}
-	_ = callServerTyped[protocol.ChatMessage](t, app, protocol.EndpointChannelMessageSend, protocol.SayRequest{
+	_ = callServerTyped[protocol.ChatMessage](t, app, protocol.OpChannelMessageSend.ID(), protocol.SayRequest{
 		Id:          chID,
 		Text:        "",
 		Attachments: &attIDs,
@@ -140,7 +140,7 @@ func TestChannelBotIndependentThreadSessions(t *testing.T) {
 	t.Cleanup(func() { _ = app.Close(context.Background()) })
 	app.router.d.orch.SetChannelDebounce(0)
 
-	bot := callServerTyped[protocol.Agent](t, app, protocol.EndpointAgentCreate, protocol.Agent{
+	bot := callServerTyped[protocol.Agent](t, app, protocol.OpAgentCreate.ID(), protocol.Agent{
 		Name:        "后端助手",
 		Code:        "be",
 		Role:        protocol.AgentRoleWorker,
@@ -150,13 +150,13 @@ func TestChannelBotIndependentThreadSessions(t *testing.T) {
 		Enabled:     true,
 		Runtime:     "codex",
 	})
-	parentID := callServerTyped[string](t, app, protocol.EndpointChannelCreate, protocol.ChannelRequest{
+	parentID := callServerTyped[string](t, app, protocol.OpChannelCreate.ID(), protocol.ChannelRequest{
 		Name:         "backend-threads",
 		Orchestrator: &bot.Id,
 	})
 
 	// 1. Post root message in parent channel.
-	_ = callServerTyped[protocol.ChatMessage](t, app, protocol.EndpointChannelMessageSend, protocol.SayRequest{
+	_ = callServerTyped[protocol.ChatMessage](t, app, protocol.OpChannelMessageSend.ID(), protocol.SayRequest{
 		Id:   parentID,
 		Text: "主频道讨论：缓存击穿根因排查",
 	})
@@ -170,10 +170,10 @@ func TestChannelBotIndependentThreadSessions(t *testing.T) {
 	parentSessID := *parentRow.ResidentSessionID
 
 	// 2. Open a thread off rootMsg and chat inside it.
-	threadID := callServerTyped[string](t, app, protocol.EndpointChannelThreadCreate, protocol.ChannelThreadCreateInput{
+	threadID := callServerTyped[string](t, app, protocol.OpChannelThreadCreate.ID(), protocol.ChannelThreadCreateInput{
 		Id: rootMsg.Id,
 	})
-	_ = callServerTyped[protocol.ChatMessage](t, app, protocol.EndpointChannelMessageSend, protocol.SayRequest{
+	_ = callServerTyped[protocol.ChatMessage](t, app, protocol.OpChannelMessageSend.ID(), protocol.SayRequest{
 		Id:   threadID,
 		Text: "在话题里展开 singleflight 方案",
 	})

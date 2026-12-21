@@ -79,7 +79,7 @@ func bootMediaEngineTestApp(t *testing.T, homeDir string, clk core.Clock, httpFe
 func bindOfflineMossProviderScenes(t *testing.T, app *App) protocol.ProviderStatus {
 	t.Helper()
 	fakeKey := "offline-test-moss-token"
-	return callServerTyped[protocol.ProviderStatus](t, app, protocol.EndpointProviderUpdate, protocol.ProviderUpdate{
+	return callServerTyped[protocol.ProviderStatus](t, app, protocol.OpProviderUpdate.ID(), protocol.ProviderUpdate{
 		Providers: []protocol.ProviderItemUpdate{{
 			Id:      "moss",
 			Name:    "Offline MOSS Stub",
@@ -100,13 +100,13 @@ func waitImagePhase(t *testing.T, app *App, jobID string, want protocol.MediaPha
 	t.Helper()
 	deadline := time.Now().Add(4 * time.Second)
 	for time.Now().Before(deadline) {
-		got := callServerTyped[protocol.MediaJob](t, app, protocol.EndpointMediaJobGet, protocol.MediaJobRequest{Id: jobID})
+		got := callServerTyped[protocol.MediaJob](t, app, protocol.OpMediaJobGet.ID(), protocol.MediaJobRequest{Id: jobID})
 		if got.Image != nil && got.Image.Phase == want {
 			return *got.Image
 		}
 		time.Sleep(15 * time.Millisecond)
 	}
-	got := callServerTyped[protocol.MediaJob](t, app, protocol.EndpointMediaJobGet, protocol.MediaJobRequest{Id: jobID})
+	got := callServerTyped[protocol.MediaJob](t, app, protocol.OpMediaJobGet.ID(), protocol.MediaJobRequest{Id: jobID})
 	t.Fatalf("timed out waiting for image job %s phase=%s, last=%+v", jobID, want, got.Image)
 	return protocol.MediaImageJob{}
 }
@@ -135,7 +135,7 @@ func TestM0MediaImageLifecycleFromRouterEntrypoint(t *testing.T) {
 		t.Cleanup(func() { _ = app.Close(context.Background()) })
 
 		raw, _ := json.Marshal(baseReq("mjob-unbound", "unconfigured"))
-		env := app.Server().Call(context.Background(), gateway.LocalOwnerContext(), protocol.EndpointMediaImageCreate.Op(), raw)
+		env := app.Server().Call(context.Background(), gateway.LocalOwnerContext(), protocol.OpMediaImageCreate.Op(), raw)
 		if env.BizCode != uint32(protocol.BizCodeProviderRefused) {
 			t.Fatalf("expected BizCodeProviderRefused when image scene unbound, got %+v", env)
 		}
@@ -162,7 +162,7 @@ func TestM0MediaImageLifecycleFromRouterEntrypoint(t *testing.T) {
 		orchCaller := gateway.LocalOwnerContext()
 		orchCaller.Caller = protocol.CallerOrchestrator
 		rawReq, _ := json.Marshal(baseReq("mjob-m1-ready", "ink wash mountain server rack"))
-		env := app.Server().Call(context.Background(), orchCaller, protocol.EndpointMediaImageCreate.Op(), rawReq)
+		env := app.Server().Call(context.Background(), orchCaller, protocol.OpMediaImageCreate.Op(), rawReq)
 		if env.BizCode != uint32(protocol.BizCodeOk) {
 			t.Fatalf("EndpointMediaImageCreate failed: %+v", env)
 		}
@@ -179,7 +179,7 @@ func TestM0MediaImageLifecycleFromRouterEntrypoint(t *testing.T) {
 		}
 
 		// Atomic generated library entry committed in same transaction as ready transition.
-		libItems := callServerTyped[protocol.LibraryItems](t, app, protocol.EndpointLibraryItemList, protocol.LibraryListRequest{})
+		libItems := callServerTyped[protocol.LibraryItems](t, app, protocol.OpLibraryItemList.ID(), protocol.LibraryListRequest{})
 		if len(libItems) != 1 || libItems[0].Attachment.Id != ready.Attachment.Id || libItems[0].Origin.Job != "mjob-m1-ready" {
 			t.Fatalf("expected generated library item for mjob-m1-ready, got %+v", libItems)
 		}
@@ -188,7 +188,7 @@ func TestM0MediaImageLifecycleFromRouterEntrypoint(t *testing.T) {
 		deadline := time.Now().Add(3 * time.Second)
 		var announced bool
 		for time.Now().Before(deadline) {
-			msgs := callServerTyped[[]protocol.ChatMessage](t, app, protocol.EndpointChannelMessageList, protocol.ChannelMessageListInput{Id: "general"})
+			msgs := callServerTyped[[]protocol.ChatMessage](t, app, protocol.OpChannelMessageList.ID(), protocol.ChannelMessageListInput{Id: "general"})
 			for _, msg := range msgs {
 				if len(msg.Attachments) == 1 && msg.Attachments[0].Id == ready.Attachment.Id {
 					announced = true
@@ -239,15 +239,15 @@ func TestM0MediaImageLifecycleFromRouterEntrypoint(t *testing.T) {
 		})
 		bindOfflineMossProviderScenes(t, app)
 
-		first := callServerTyped[protocol.MediaImageJob](t, app, protocol.EndpointMediaImageCreate, baseReq("mjob-m1-dup", "cyber jiangnan"))
-		second := callServerTyped[protocol.MediaImageJob](t, app, protocol.EndpointMediaImageCreate, baseReq("mjob-m1-dup", "cyber jiangnan"))
+		first := callServerTyped[protocol.MediaImageJob](t, app, protocol.OpMediaImageCreate.ID(), baseReq("mjob-m1-dup", "cyber jiangnan"))
+		second := callServerTyped[protocol.MediaImageJob](t, app, protocol.OpMediaImageCreate.ID(), baseReq("mjob-m1-dup", "cyber jiangnan"))
 		if second.CreatedAt != first.CreatedAt || second.Prompt != "cyber jiangnan" {
 			t.Fatalf("expected idempotent return of existing job, got first=%+v second=%+v", first, second)
 		}
 
 		// Same ID with different prompt must be refused with BizCodeMediaRefused.
 		diffRaw, _ := json.Marshal(baseReq("mjob-m1-dup", "tampered prompt v2"))
-		diffEnv := app.Server().Call(context.Background(), gateway.LocalOwnerContext(), protocol.EndpointMediaImageCreate.Op(), diffRaw)
+		diffEnv := app.Server().Call(context.Background(), gateway.LocalOwnerContext(), protocol.OpMediaImageCreate.Op(), diffRaw)
 		if diffEnv.BizCode != uint32(protocol.BizCodeMediaRefused) {
 			t.Fatalf("expected BizCodeMediaRefused on reused ID with different prompt, got %+v", diffEnv)
 		}
@@ -285,27 +285,27 @@ func TestM0MediaImageLifecycleFromRouterEntrypoint(t *testing.T) {
 		bindOfflineMossProviderScenes(t, app)
 
 		// 1. Cancel while vendor POST is in flight; late response must be discarded.
-		_ = callServerTyped[protocol.MediaImageJob](t, app, protocol.EndpointMediaImageCreate, baseReq("mjob-m1-cancel", "bamboo bridge"))
+		_ = callServerTyped[protocol.MediaImageJob](t, app, protocol.OpMediaImageCreate.ID(), baseReq("mjob-m1-cancel", "bamboo bridge"))
 		<-startedPost
-		canceled := callServerTyped[protocol.MediaJob](t, app, protocol.EndpointMediaJobCancel, protocol.MediaJobRequest{Id: "mjob-m1-cancel"})
+		canceled := callServerTyped[protocol.MediaJob](t, app, protocol.OpMediaJobCancel.ID(), protocol.MediaJobRequest{Id: "mjob-m1-cancel"})
 		if canceled.Image == nil || canceled.Image.Phase != protocol.MediaPhaseCanceled || canceled.Image.CanCancel {
 			t.Fatalf("expected canceled phase, got %+v", canceled.Image)
 		}
 		close(releasePost)
 		time.Sleep(50 * time.Millisecond)
-		afterLate := callServerTyped[protocol.MediaJob](t, app, protocol.EndpointMediaJobGet, protocol.MediaJobRequest{Id: "mjob-m1-cancel"})
+		afterLate := callServerTyped[protocol.MediaJob](t, app, protocol.OpMediaJobGet.ID(), protocol.MediaJobRequest{Id: "mjob-m1-cancel"})
 		if afterLate.Image == nil || afterLate.Image.Phase != protocol.MediaPhaseCanceled || afterLate.Image.Attachment != nil {
 			t.Fatalf("late vendor response must not overwrite canceled job: %+v", afterLate.Image)
 		}
 
 		// 2. Download failure transitions to download_failed, then EndpointMediaJobDownload recovers without re-POSTing.
-		_ = callServerTyped[protocol.MediaImageJob](t, app, protocol.EndpointMediaImageCreate, baseReq("mjob-m1-dl", "lotus pond"))
+		_ = callServerTyped[protocol.MediaImageJob](t, app, protocol.OpMediaImageCreate.ID(), baseReq("mjob-m1-dl", "lotus pond"))
 		dlFailed := waitImagePhase(t, app, "mjob-m1-dl", protocol.MediaPhaseDownloadFailed)
 		if !dlFailed.CanRetryDownload {
 			t.Fatalf("expected CanRetryDownload=true on download_failed, got %+v", dlFailed)
 		}
 		failDownload.Store(false)
-		_ = callServerTyped[protocol.MediaJob](t, app, protocol.EndpointMediaJobDownload, protocol.MediaJobRequest{Id: "mjob-m1-dl"})
+		_ = callServerTyped[protocol.MediaJob](t, app, protocol.OpMediaJobDownload.ID(), protocol.MediaJobRequest{Id: "mjob-m1-dl"})
 		recovered := waitImagePhase(t, app, "mjob-m1-dl", protocol.MediaPhaseReady)
 		if recovered.Attachment == nil {
 			t.Fatalf("expected attachment after RetryDownload, got %+v", recovered)
@@ -372,11 +372,11 @@ func TestM0MediaImageLifecycleFromRouterEntrypoint(t *testing.T) {
 		app2 := bootMediaEngineTestApp(t, home, clk2, httpStub2, dlStub2)
 		t.Cleanup(func() { _ = app2.Close(context.Background()) })
 
-		gotQ := callServerTyped[protocol.MediaJob](t, app2, protocol.EndpointMediaJobGet, protocol.MediaJobRequest{Id: "mjob-rst-queued"})
+		gotQ := callServerTyped[protocol.MediaJob](t, app2, protocol.OpMediaJobGet.ID(), protocol.MediaJobRequest{Id: "mjob-rst-queued"})
 		if gotQ.Image == nil || gotQ.Image.Phase != protocol.MediaPhaseCanceled {
 			t.Fatalf("expected queued job canceled on restart, got %+v", gotQ.Image)
 		}
-		gotG := callServerTyped[protocol.MediaJob](t, app2, protocol.EndpointMediaJobGet, protocol.MediaJobRequest{Id: "mjob-rst-gen"})
+		gotG := callServerTyped[protocol.MediaJob](t, app2, protocol.OpMediaJobGet.ID(), protocol.MediaJobRequest{Id: "mjob-rst-gen"})
 		if gotG.Image == nil || gotG.Image.Phase != protocol.MediaPhaseUnknown {
 			t.Fatalf("expected in-flight generating job marked unknown without re-POST, got %+v", gotG.Image)
 		}

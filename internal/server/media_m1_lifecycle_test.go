@@ -66,13 +66,13 @@ func waitJobSettled(t *testing.T, app *App, jobID string, check func(protocol.Me
 	t.Helper()
 	deadline := time.Now().Add(4 * time.Second)
 	for time.Now().Before(deadline) {
-		got := callServerTyped[protocol.MediaJob](t, app, protocol.EndpointMediaJobGet, protocol.MediaJobRequest{Id: jobID})
+		got := callServerTyped[protocol.MediaJob](t, app, protocol.OpMediaJobGet.ID(), protocol.MediaJobRequest{Id: jobID})
 		if check(got) {
 			return got
 		}
 		time.Sleep(15 * time.Millisecond)
 	}
-	got := callServerTyped[protocol.MediaJob](t, app, protocol.EndpointMediaJobGet, protocol.MediaJobRequest{Id: jobID})
+	got := callServerTyped[protocol.MediaJob](t, app, protocol.OpMediaJobGet.ID(), protocol.MediaJobRequest{Id: jobID})
 	t.Fatalf("timed out waiting for media job %s condition, last=%+v", jobID, got)
 	return protocol.MediaJob{}
 }
@@ -154,7 +154,7 @@ func TestM1AllKindsClosedLoopOfflineAndRestartRecovery(t *testing.T) {
 		prov := bindOfflineMossProviderScenes(t, app)
 
 		// 1. Synchronous speech -> ready + generated library item + release.
-		_ = callServerTyped[protocol.MediaSpeechJob](t, app, protocol.EndpointMediaSpeechCreate, protocol.MediaSpeechRequest{
+		_ = callServerTyped[protocol.MediaSpeechJob](t, app, protocol.OpMediaSpeechCreate.ID(), protocol.MediaSpeechRequest{
 			Id:         "mjob-sp-sync",
 			Text:       "Synchronous speech test",
 			Voice:      "narrator",
@@ -168,7 +168,7 @@ func TestM1AllKindsClosedLoopOfflineAndRestartRecovery(t *testing.T) {
 		if syncDone.Speech.Attachment == nil || !syncDone.Speech.CanRelease {
 			t.Fatalf("expected sync speech attachment and CanRelease=true, got %+v", syncDone.Speech)
 		}
-		released := callServerTyped[protocol.MediaJob](t, app, protocol.EndpointMediaJobRelease, protocol.MediaJobRequest{Id: "mjob-sp-sync"})
+		released := callServerTyped[protocol.MediaJob](t, app, protocol.OpMediaJobRelease.ID(), protocol.MediaJobRequest{Id: "mjob-sp-sync"})
 		if released.Speech == nil || released.Speech.CanRelease {
 			t.Fatalf("expected CanRelease=false after JobRelease, got %+v", released.Speech)
 		}
@@ -176,7 +176,7 @@ func TestM1AllKindsClosedLoopOfflineAndRestartRecovery(t *testing.T) {
 		// 2. Async speech task -> cancel while polling or resume from canceled/unknown without re-POSTing.
 		isAsync := true
 		failTaskPoll.Store(true)
-		_ = callServerTyped[protocol.MediaSpeechJob](t, app, protocol.EndpointMediaSpeechCreate, protocol.MediaSpeechRequest{
+		_ = callServerTyped[protocol.MediaSpeechJob](t, app, protocol.OpMediaSpeechCreate.ID(), protocol.MediaSpeechRequest{
 			Id:           "mjob-sp-async",
 			Text:         "Async speech test",
 			Voice:        "narrator",
@@ -203,7 +203,7 @@ func TestM1AllKindsClosedLoopOfflineAndRestartRecovery(t *testing.T) {
 			row.Data = string(raw)
 			return protocol.MediaJobMutateDecision{Updated: &row}, nil
 		})
-		_ = callServerTyped[protocol.MediaSpeechJob](t, app, protocol.EndpointMediaSpeechResume, protocol.MediaJobRequest{Id: "mjob-sp-async"})
+		_ = callServerTyped[protocol.MediaSpeechJob](t, app, protocol.OpMediaSpeechResume.ID(), protocol.MediaJobRequest{Id: "mjob-sp-async"})
 		asyncReady := waitJobSettled(t, app, "mjob-sp-async", func(j protocol.MediaJob) bool {
 			return j.Speech != nil && j.Speech.Phase == protocol.MediaPhaseReady
 		})
@@ -213,7 +213,7 @@ func TestM1AllKindsClosedLoopOfflineAndRestartRecovery(t *testing.T) {
 
 		// 3. Streaming PCM speech claimed via SpeechStreams().
 		isStream := true
-		_ = callServerTyped[protocol.MediaSpeechJob](t, app, protocol.EndpointMediaSpeechCreate, protocol.MediaSpeechRequest{
+		_ = callServerTyped[protocol.MediaSpeechJob](t, app, protocol.OpMediaSpeechCreate.ID(), protocol.MediaSpeechRequest{
 			Id:         "mjob-sp-stream",
 			Text:       "Streaming PCM",
 			Voice:      "narrator",
@@ -318,7 +318,7 @@ func TestM1AllKindsClosedLoopOfflineAndRestartRecovery(t *testing.T) {
 
 		// Stage one WAV audio input and two PNG image inputs.
 		uploadInput := func(kind protocol.MediaInputKind, name, mimeType string, body []byte) protocol.MediaInput {
-			inp := callServerTyped[protocol.MediaInput](t, app, protocol.EndpointMediaInputCreate, protocol.MediaInputRequest{
+			inp := callServerTyped[protocol.MediaInput](t, app, protocol.OpMediaInputCreate.ID(), protocol.MediaInputRequest{
 				Kind: kind,
 				Name: name,
 				Mime: mimeType,
@@ -334,7 +334,7 @@ func TestM1AllKindsClosedLoopOfflineAndRestartRecovery(t *testing.T) {
 		imgIn2 := uploadInput(protocol.MediaInputKindImage, "scene2.png", "image/png", pngBytes)
 
 		// 1. Speakers (dialogue)
-		_ = callServerTyped[protocol.MediaAudioJob](t, app, protocol.EndpointMediaDialogueCreate, protocol.MediaSpeakersRequest{
+		_ = callServerTyped[protocol.MediaAudioJob](t, app, protocol.OpMediaDialogueCreate.ID(), protocol.MediaSpeakersRequest{
 			Id:         "mjob-au-speakers",
 			Connection: "moss",
 			Revision:   prov.Revision,
@@ -350,7 +350,7 @@ func TestM1AllKindsClosedLoopOfflineAndRestartRecovery(t *testing.T) {
 		}
 
 		// 2. VoiceDesign (creates adopted preview input + generated library item)
-		_ = callServerTyped[protocol.MediaAudioJob](t, app, protocol.EndpointMediaVoiceDesignCreate, protocol.MediaVoiceDesignRequest{
+		_ = callServerTyped[protocol.MediaAudioJob](t, app, protocol.OpMediaVoiceDesignCreate.ID(), protocol.MediaVoiceDesignRequest{
 			Id:          "mjob-au-vd",
 			Connection:  "moss",
 			Revision:    prov.Revision,
@@ -367,7 +367,7 @@ func TestM1AllKindsClosedLoopOfflineAndRestartRecovery(t *testing.T) {
 
 		// 3. Clone
 		cloneName := "Narrator Clone"
-		_ = callServerTyped[protocol.MediaAudioJob](t, app, protocol.EndpointMediaCloneCreate, protocol.MediaCloneRequest{
+		_ = callServerTyped[protocol.MediaAudioJob](t, app, protocol.OpMediaCloneCreate.ID(), protocol.MediaCloneRequest{
 			Id:         "mjob-au-clone",
 			Connection: "moss",
 			Revision:   prov.Revision,
@@ -383,7 +383,7 @@ func TestM1AllKindsClosedLoopOfflineAndRestartRecovery(t *testing.T) {
 		}
 
 		// 4. Transcription
-		_ = callServerTyped[protocol.MediaAudioJob](t, app, protocol.EndpointMediaTranscriptionCreate, protocol.MediaTranscriptionRequest{
+		_ = callServerTyped[protocol.MediaAudioJob](t, app, protocol.OpMediaTranscriptionCreate.ID(), protocol.MediaTranscriptionRequest{
 			Id:          "mjob-au-tr",
 			Connection:  "moss",
 			Revision:    prov.Revision,
@@ -396,11 +396,11 @@ func TestM1AllKindsClosedLoopOfflineAndRestartRecovery(t *testing.T) {
 		if trDone.Audio.Result == nil || trDone.Audio.Result.Text != "Cyber Jiangnan server farm" {
 			t.Fatalf("unexpected transcription result: %+v", trDone.Audio.Result)
 		}
-		_ = callServerTyped[protocol.Preview](t, app, protocol.EndpointMediaAudioPreviewCleanup, protocol.MediaJobRequest{Id: "mjob-au-tr"})
-		_ = callServerTyped[protocol.MediaAudioJob](t, app, protocol.EndpointMediaAudioCleanup, protocol.MediaJobRequest{Id: "mjob-au-tr"})
+		_ = callServerTyped[protocol.Preview](t, app, protocol.OpMediaAudioPreviewCleanup.ID(), protocol.MediaJobRequest{Id: "mjob-au-tr"})
+		_ = callServerTyped[protocol.MediaAudioJob](t, app, protocol.OpMediaAudioCleanup.ID(), protocol.MediaJobRequest{Id: "mjob-au-tr"})
 
 		// 5. Direct Understanding
-		_ = callServerTyped[protocol.MediaUnderstandingJob](t, app, protocol.EndpointMediaUnderstandingCreate, protocol.MediaUnderstandingRequest{
+		_ = callServerTyped[protocol.MediaUnderstandingJob](t, app, protocol.OpMediaUnderstandingCreate.ID(), protocol.MediaUnderstandingRequest{
 			Id:              "mjob-und-direct",
 			Prompt:          "Describe scene",
 			Inputs:          []string{imgIn1.Id},
@@ -417,12 +417,12 @@ func TestM1AllKindsClosedLoopOfflineAndRestartRecovery(t *testing.T) {
 		}
 		// Input pin released after completion, so InputDelete succeeds.
 		delRaw, _ := json.Marshal(protocol.MediaJobRequest{Id: imgIn1.Id})
-		if delEnv := app.Server().Call(context.Background(), gateway.LocalOwnerContext(), protocol.EndpointMediaInputDelete.Op(), delRaw); delEnv.BizCode != uint32(protocol.BizCodeOk) {
+		if delEnv := app.Server().Call(context.Background(), gateway.LocalOwnerContext(), protocol.OpMediaInputDelete.Op(), delRaw); delEnv.BizCode != uint32(protocol.BizCodeOk) {
 			t.Fatalf("expected imgIn1 deletable after understanding cleanup, got %+v", delEnv)
 		}
 
 		// 6. Orchestrator Authorized Understanding (pin held while authorized -> Start as CallerOrchestrator -> ready & unpinned)
-		authJob := callServerTyped[protocol.MediaUnderstandingJob](t, app, protocol.EndpointMediaUnderstandingAuthorize, protocol.MediaUnderstandingAuthorizationRequest{
+		authJob := callServerTyped[protocol.MediaUnderstandingJob](t, app, protocol.OpMediaUnderstandingAuthorize.ID(), protocol.MediaUnderstandingAuthorizationRequest{
 			Id:              "mjob-und-auth",
 			Prompt:          "Inspect authorized frame",
 			Inputs:          []string{imgIn2.Id},
@@ -437,14 +437,14 @@ func TestM1AllKindsClosedLoopOfflineAndRestartRecovery(t *testing.T) {
 		}
 		// Deleting pinned imgIn2 while authorized MUST be refused!
 		delPinnedRaw, _ := json.Marshal(protocol.MediaJobRequest{Id: imgIn2.Id})
-		if pinnedEnv := app.Server().Call(context.Background(), gateway.LocalOwnerContext(), protocol.EndpointMediaInputDelete.Op(), delPinnedRaw); pinnedEnv.BizCode != uint32(protocol.BizCodeMediaRefused) {
+		if pinnedEnv := app.Server().Call(context.Background(), gateway.LocalOwnerContext(), protocol.OpMediaInputDelete.Op(), delPinnedRaw); pinnedEnv.BizCode != uint32(protocol.BizCodeMediaRefused) {
 			t.Fatalf("expected BizCodeMediaRefused deleting pinned input while authorized, got %+v", pinnedEnv)
 		}
 
 		orchCaller := gateway.LocalOwnerContext()
 		orchCaller.Caller = protocol.CallerOrchestrator
 		startRaw, _ := json.Marshal(protocol.MediaJobRequest{Id: "mjob-und-auth"})
-		startEnv := app.Server().Call(context.Background(), orchCaller, protocol.EndpointMediaUnderstandingStart.Op(), startRaw)
+		startEnv := app.Server().Call(context.Background(), orchCaller, protocol.OpMediaUnderstandingStart.Op(), startRaw)
 		if startEnv.BizCode != uint32(protocol.BizCodeOk) {
 			t.Fatalf("EndpointMediaUnderstandingStart failed: %+v", startEnv)
 		}
@@ -514,7 +514,7 @@ func TestM1AllKindsClosedLoopOfflineAndRestartRecovery(t *testing.T) {
 		}
 
 		// Stage an image input for authorized understanding jobs.
-		imgIn := callServerTyped[protocol.MediaInput](t, app1, protocol.EndpointMediaInputCreate, protocol.MediaInputRequest{
+		imgIn := callServerTyped[protocol.MediaInput](t, app1, protocol.OpMediaInputCreate.ID(), protocol.MediaInputRequest{
 			Kind: protocol.MediaInputKindImage,
 			Name: "cap.png",
 			Mime: "image/png",
@@ -526,7 +526,7 @@ func TestM1AllKindsClosedLoopOfflineAndRestartRecovery(t *testing.T) {
 
 		// Admit 8 active jobs across mixed kinds (6 authorized understanding + 1 image + 1 speech).
 		for i := range 6 {
-			_ = callServerTyped[protocol.MediaUnderstandingJob](t, app1, protocol.EndpointMediaUnderstandingAuthorize, protocol.MediaUnderstandingAuthorizationRequest{
+			_ = callServerTyped[protocol.MediaUnderstandingJob](t, app1, protocol.OpMediaUnderstandingAuthorize.ID(), protocol.MediaUnderstandingAuthorizationRequest{
 				Id:              fmt.Sprintf("mjob-cap-und-%d", i),
 				Prompt:          fmt.Sprintf("Authorized %d", i),
 				Inputs:          []string{imgIn.Id},
@@ -537,14 +537,14 @@ func TestM1AllKindsClosedLoopOfflineAndRestartRecovery(t *testing.T) {
 				Channel:         "general",
 			})
 		}
-		_ = callServerTyped[protocol.MediaImageJob](t, app1, protocol.EndpointMediaImageCreate, protocol.MediaImageRequest{
+		_ = callServerTyped[protocol.MediaImageJob](t, app1, protocol.OpMediaImageCreate.ID(), protocol.MediaImageRequest{
 			Id:     "mjob-cap-img",
 			Prompt: "Cap image",
 			Format: protocol.MediaImageFormatText,
 			Width:  256,
 			Height: 256,
 		})
-		_ = callServerTyped[protocol.MediaSpeechJob](t, app1, protocol.EndpointMediaSpeechCreate, protocol.MediaSpeechRequest{
+		_ = callServerTyped[protocol.MediaSpeechJob](t, app1, protocol.OpMediaSpeechCreate.ID(), protocol.MediaSpeechRequest{
 			Id:         "mjob-cap-sp",
 			Text:       "Cap speech",
 			Voice:      "narrator",
@@ -580,7 +580,7 @@ func TestM1AllKindsClosedLoopOfflineAndRestartRecovery(t *testing.T) {
 			Width:  256,
 			Height: 256,
 		})
-		ninthEnv := app1.Server().Call(context.Background(), gateway.LocalOwnerContext(), protocol.EndpointMediaImageCreate.Op(), ninthRaw)
+		ninthEnv := app1.Server().Call(context.Background(), gateway.LocalOwnerContext(), protocol.OpMediaImageCreate.Op(), ninthRaw)
 		if ninthEnv.BizCode != uint32(protocol.BizCodeMediaRefused) {
 			t.Fatalf("expected 9th job rejected with BizCodeMediaRefused, got %+v", ninthEnv)
 		}
@@ -665,12 +665,12 @@ func TestM1AllKindsClosedLoopOfflineAndRestartRecovery(t *testing.T) {
 		}
 
 		// Authorized understanding jobs were canceled on restart and released imgIn pins, so imgIn can now be deleted!
-		gotUnd0 := callServerTyped[protocol.MediaJob](t, app2, protocol.EndpointMediaJobGet, protocol.MediaJobRequest{Id: "mjob-cap-und-0"})
+		gotUnd0 := callServerTyped[protocol.MediaJob](t, app2, protocol.OpMediaJobGet.ID(), protocol.MediaJobRequest{Id: "mjob-cap-und-0"})
 		if gotUnd0.Understanding == nil || gotUnd0.Understanding.Phase != protocol.MediaUnderstandingPhaseCanceled {
 			t.Fatalf("expected authorized understanding canceled on restart, got %+v", gotUnd0.Understanding)
 		}
 		delImgRaw, _ := json.Marshal(protocol.MediaJobRequest{Id: imgIn.Id})
-		if delEnv := app2.Server().Call(context.Background(), gateway.LocalOwnerContext(), protocol.EndpointMediaInputDelete.Op(), delImgRaw); delEnv.BizCode != uint32(protocol.BizCodeOk) {
+		if delEnv := app2.Server().Call(context.Background(), gateway.LocalOwnerContext(), protocol.OpMediaInputDelete.Op(), delImgRaw); delEnv.BizCode != uint32(protocol.BizCodeOk) {
 			t.Fatalf("expected imgIn unpinned and deletable after restart recovery, got %+v", delEnv)
 		}
 	})

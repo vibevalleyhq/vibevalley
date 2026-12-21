@@ -510,7 +510,7 @@ func TestIntegrationMCPToolsCallCreateAndListEndToEnd(t *testing.T) {
 	}
 
 	// Verify runtime.mcp.list reflects the actual bound loopback listener URL.
-	env := app.InProc().Call(ctx, protocol.EndpointRuntimeMcpList.Op(), json.RawMessage("{}"))
+	env := app.InProc().Call(ctx, protocol.OpRuntimeMcpList.Op(), json.RawMessage("{}"))
 	if env.BizCode != 0 {
 		t.Fatalf("runtime.mcp.list failed: %+v", env)
 	}

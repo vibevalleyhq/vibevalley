@@ -56,13 +56,13 @@ func TestInSessionRuntimeSwitchEndToEndHandoff(t *testing.T) {
 	app.RuntimeBridge().RegisterRuntime(oar.NewScriptedRuntime("rt-beta", betaScript).WithCapabilities(oarcore.Capabilities{Resume: true}))
 
 	inproc := app.InProc()
-	ws := invokeRPC[protocol.SessionWorkspace](t, ctx, inproc, protocol.EndpointSessionOpenWorkspace.Op(), protocol.SessionOpenWorkspaceInput{
+	ws := invokeRPC[protocol.SessionWorkspace](t, ctx, inproc, protocol.OpSessionOpenWorkspace.Op(), protocol.SessionOpenWorkspaceInput{
 		Runtime: "rt-alpha",
 		Cwd:     &home,
 	})
 
 	// 1. Send Turn 1 on rt-alpha.
-	_ = invokeRPC[protocol.Session](t, ctx, inproc, protocol.EndpointSessionSend.Op(), protocol.SessionSendInput{
+	_ = invokeRPC[protocol.Session](t, ctx, inproc, protocol.OpSessionSend.Op(), protocol.SessionSendInput{
 		Id:   ws.Id,
 		Text: "Diagnose the crash in handler.go",
 	})
@@ -70,7 +70,7 @@ func TestInSessionRuntimeSwitchEndToEndHandoff(t *testing.T) {
 
 	// 2. Switch runtime in-place on the SAME session to rt-beta via session.setConfig.
 	betaID := "rt-beta"
-	switchedWS := invokeRPC[protocol.SessionWorkspace](t, ctx, inproc, protocol.EndpointSessionSetConfig.Op(), protocol.SessionSetConfigInput{
+	switchedWS := invokeRPC[protocol.SessionWorkspace](t, ctx, inproc, protocol.OpSessionSetConfig.Op(), protocol.SessionSetConfigInput{
 		Id:      ws.Id,
 		Runtime: &betaID,
 	})
@@ -80,14 +80,14 @@ func TestInSessionRuntimeSwitchEndToEndHandoff(t *testing.T) {
 
 	// 3. Send Turn 2 on rt-beta: must receive <session_handoff> containing Turn 1's diagnosis,
 	//    while persisted user/message event stays clean.
-	_ = invokeRPC[protocol.Session](t, ctx, inproc, protocol.EndpointSessionSend.Op(), protocol.SessionSendInput{
+	_ = invokeRPC[protocol.Session](t, ctx, inproc, protocol.OpSessionSend.Op(), protocol.SessionSendInput{
 		Id:   ws.Id,
 		Text: "Apply the fix now",
 	})
 	waitForSessionRestingRPC(t, ctx, inproc, ws.Id)
 
 	// 4. Send Turn 3 on rt-beta: same epoch resumes natively, so <session_handoff> must NOT be repeated.
-	_ = invokeRPC[protocol.Session](t, ctx, inproc, protocol.EndpointSessionSend.Op(), protocol.SessionSendInput{
+	_ = invokeRPC[protocol.Session](t, ctx, inproc, protocol.OpSessionSend.Op(), protocol.SessionSendInput{
 		Id:   ws.Id,
 		Text: "Verify nothing else broke",
 	})
@@ -115,7 +115,7 @@ func TestInSessionRuntimeSwitchEndToEndHandoff(t *testing.T) {
 	}
 
 	// 5. Verify canonical timeline events in SQLite: clean user messages + switch notice + both assistant replies.
-	page := invokeRPC[protocol.SessionEventPage](t, ctx, inproc, protocol.EndpointSessionEventList.Op(), protocol.SessionEventListInput{
+	page := invokeRPC[protocol.SessionEventPage](t, ctx, inproc, protocol.OpSessionEventList.Op(), protocol.SessionEventListInput{
 		Id: ws.Id,
 	})
 	var userTexts []string
@@ -141,7 +141,7 @@ func waitForSessionRestingRPC(t *testing.T, ctx context.Context, inproc *gateway
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
 		raw := json.RawMessage(`{"id":"` + sessionID + `"}`)
-		env := inproc.Call(ctx, protocol.EndpointSessionGet.Op(), raw)
+		env := inproc.Call(ctx, protocol.OpSessionGet.Op(), raw)
 		if env.BizCode == uint32(protocol.BizCodeOk) && strings.Contains(string(env.Data), `"resting"`) {
 			return
 		}

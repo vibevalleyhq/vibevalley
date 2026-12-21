@@ -243,7 +243,7 @@ func checkNoUntypedBridgeCall(pkg *packages.Package, file *ast.File, rel string,
 			File:    rel,
 			Line:    pkg.Fset.Position(call.Pos()).Line,
 			Message: fmt.Sprintf("untyped bridge/RPC helper call %s(...) is forbidden under gui/...", name),
-			Fix:     "Call typed s.Bridge.Call(ctx, protocol.EndpointXxx, req) / CallVoid directly (inside s.RunAsync for async UI handlers).",
+			Fix:     "Call typed s.Bridge.Call(ctx, protocol.OpXxx, req) / CallVoid directly (inside s.RunAsync for async UI handlers).",
 		})
 		return true
 	})

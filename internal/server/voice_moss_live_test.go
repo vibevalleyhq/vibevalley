@@ -231,8 +231,8 @@ func TestMossLiveDualBrainFastToolsImageCaptureDelegationAndEmergencyStop(t *tes
 
 	// Configure loopback MOSS provider connection via provider.update.
 	fakeKey := "sk-loopback-test"
-	prevProv := callServerTyped[protocol.ProviderStatus](t, app, protocol.EndpointProviderGet, nil)
-	_ = callServerTyped[protocol.ProviderStatus](t, app, protocol.EndpointProviderUpdate, protocol.ProviderUpdate{
+	prevProv := callServerTyped[protocol.ProviderStatus](t, app, protocol.OpProviderGet.ID(), nil)
+	_ = callServerTyped[protocol.ProviderStatus](t, app, protocol.OpProviderUpdate.ID(), protocol.ProviderUpdate{
 		Revision: prevProv.Revision,
 		Providers: []protocol.ProviderItemUpdate{{
 			Id:      "moss",
@@ -249,7 +249,7 @@ func TestMossLiveDualBrainFastToolsImageCaptureDelegationAndEmergencyStop(t *tes
 	})
 
 	// Start full-duplex call with whiteboard context!
-	startSt := callServerTyped[protocol.VoiceCallStatus](t, app, protocol.EndpointVoiceCallStart, protocol.VoiceCallStartInput{
+	startSt := callServerTyped[protocol.VoiceCallStatus](t, app, protocol.OpVoiceCallStart.ID(), protocol.VoiceCallStartInput{
 		AgentId: "orchestrator",
 		Context: "白板：MOSS Live 架构评审",
 	})
@@ -294,11 +294,11 @@ func TestMossLiveDualBrainFastToolsImageCaptureDelegationAndEmergencyStop(t *tes
 	}
 
 	// Mute and then cleanly stop call -> verify session.close sent!
-	muteSt := callServerTyped[protocol.VoiceCallStatus](t, app, protocol.EndpointVoiceCallMute, protocol.VoiceCallMuteInput{Muted: true})
+	muteSt := callServerTyped[protocol.VoiceCallStatus](t, app, protocol.OpVoiceCallMute.ID(), protocol.VoiceCallMuteInput{Muted: true})
 	if !muteSt.Muted {
 		t.Fatalf("expected muted=true, got %+v", muteSt)
 	}
-	stopSt := callServerTyped[protocol.VoiceCallStatus](t, app, protocol.EndpointVoiceCallStop, protocol.VoiceCallStopInput{Reason: "user hangup"})
+	stopSt := callServerTyped[protocol.VoiceCallStatus](t, app, protocol.OpVoiceCallStop.ID(), protocol.VoiceCallStopInput{Reason: "user hangup"})
 	if stopSt.State != protocol.CallStateIdle {
 		t.Fatalf("expected idle state after stop, got %+v", stopSt)
 	}

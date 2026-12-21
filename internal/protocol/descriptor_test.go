@@ -7,8 +7,9 @@ import (
 )
 
 func TestDescriptorMethodsAndNoInputNoOutput(t *testing.T) {
-	if OpSettingGet.ID() != EndpointSettingGet {
-		t.Fatalf("OpSettingGet.ID() = %v, want %v", OpSettingGet.ID(), EndpointSettingGet)
+	id, ok := EndpointIdFromOp("setting.get")
+	if !ok || OpSettingGet.ID() != id {
+		t.Fatalf("OpSettingGet.ID() = %v, want %v (ok=%v)", OpSettingGet.ID(), id, ok)
 	}
 	if OpSettingGet.Op() != "setting.get" {
 		t.Fatalf("OpSettingGet.Op() = %q, want setting.get", OpSettingGet.Op())
@@ -17,14 +18,47 @@ func TestDescriptorMethodsAndNoInputNoOutput(t *testing.T) {
 		t.Fatalf("OpSettingGet.Spec().Module = %q, want setting", OpSettingGet.Spec().Module)
 	}
 
-	custom := Define[NoInput, NoOutput](EndpointAuthLogout, Endpoint{Op: "auth.logout", Module: "auth"})
-	if custom.ID() != EndpointAuthLogout || custom.Op() != "auth.logout" || custom.Spec().Module != "auth" {
-		t.Fatalf("unexpected custom descriptor: %+v", custom)
+	// Verify sequential ID assignment and single-point registry consistency.
+	if len(AllEndpointIds) != len(Endpoints) || len(Endpoints) != 235 {
+		t.Fatalf("expected 235 endpoints, got AllEndpointIds=%d Endpoints=%d", len(AllEndpointIds), len(Endpoints))
+	}
+	for i, epID := range AllEndpointIds {
+		if epID != EndpointId(i) {
+			t.Fatalf("AllEndpointIds[%d] = %d, want %d", i, epID, i)
+		}
 	}
 
-	fallback := Define[NoInput, Health](EndpointServerHealthGet, Endpoint{})
+	// Verify void result checker auto-derived from NoOutput accepts null/empty and rejects non-null.
+	if err := OpAuthLogout.ID().CheckResult(nil); err != nil {
+		t.Fatalf("expected void CheckResult(nil) to succeed, got %v", err)
+	}
+	if err := OpAuthLogout.ID().CheckResult(json.RawMessage("null")); err != nil {
+		t.Fatalf("expected void CheckResult(null) to succeed, got %v", err)
+	}
+	if err := OpAuthLogout.ID().CheckResult(json.RawMessage(`{"unexpected":true}`)); err == nil {
+		t.Fatal("expected void CheckResult on object payload to fail")
+	}
+
+	// Verify typed non-void result checker auto-derived from Resp.
+	if err := OpServerHealthGet.ID().CheckResult(json.RawMessage(`{"ok":true,"version":"test"}`)); err != nil {
+		t.Fatalf("expected valid Health payload to succeed, got %v", err)
+	}
+	if err := OpServerHealthGet.ID().CheckResult(json.RawMessage(`{"ok":"nope"}`)); err == nil {
+		t.Fatal("expected invalid Health payload to fail")
+	}
+
+	// Verify standalone NewDescriptor does not mutate global Endpoints.
+	before := len(Endpoints)
+	custom := NewDescriptor[NoInput, NoOutput](OpAuthLogout.ID(), Endpoint{Op: "auth.logout", Module: "auth"})
+	if custom.ID() != OpAuthLogout.ID() || custom.Op() != "auth.logout" || custom.Spec().Module != "auth" {
+		t.Fatalf("unexpected custom descriptor: %+v", custom)
+	}
+	fallback := NewDescriptor[NoInput, Health](OpServerHealthGet.ID(), Endpoint{})
 	if fallback.Op() != "server.health.get" || fallback.Spec().Op != "server.health.get" {
 		t.Fatalf("expected fallback Op/Spec from EndpointId, got op=%q spec=%+v", fallback.Op(), fallback.Spec())
+	}
+	if len(Endpoints) != before {
+		t.Fatalf("NewDescriptor mutated Endpoints len: %d -> %d", before, len(Endpoints))
 	}
 }
 

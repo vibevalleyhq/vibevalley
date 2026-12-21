@@ -281,7 +281,7 @@ func TestTeamModeUsersRBACPrivateChannelsDMsAndPerUserCollab(t *testing.T) {
 
 	// 7. Per-user CollabSlice projection: private channels, DMs, Users roster, and independent unread counts.
 	_, _ = httpCallRPC(t, ts, aliceLogin.Token, "channel.message.send", protocol.SayRequest{Id: "general", Text: "announcement"})
-	_, _ = httpCallRPC(t, ts, bobLogin.Token, protocol.EndpointChannelMarkRead.Op(), protocol.ChannelMarkReadInput{Id: "general", Number: 2})
+	_, _ = httpCallRPC(t, ts, bobLogin.Token, protocol.OpChannelMarkRead.Op(), protocol.ChannelMarkReadInput{Id: "general", Number: 2})
 
 	bobCollab := httpGetSlice[protocol.CollabSlice](t, ts, bobLogin.Token, "collab")
 	charlieCollab := httpGetSlice[protocol.CollabSlice](t, ts, charlieLogin.Token, "collab")

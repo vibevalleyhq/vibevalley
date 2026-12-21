@@ -63,3 +63,10 @@ func (id NativeEndpointId) Op() string {
 func (id NativeEndpointId) Spec() Endpoint {
 	return NativeEndpoints[id]
 }
+
+// Typed descriptors for native endpoints (outside the RPC Endpoints table).
+var (
+	OpNativeMediaInputFile       = NewDescriptor[MediaInputFileInput, AttachmentFile](EndpointId(NativeEndpointMediaInputFile), NativeEndpointMediaInputFile.Spec())
+	OpNativeMediaInputUploadFile = NewDescriptor[MediaInputUploadFileInput, MediaInput](EndpointId(NativeEndpointMediaInputUploadFile), NativeEndpointMediaInputUploadFile.Spec())
+	OpNativeAttachmentFile       = NewDescriptor[AttachmentFileInput, AttachmentFile](EndpointId(NativeEndpointAttachmentFile), NativeEndpointAttachmentFile.Spec())
+)

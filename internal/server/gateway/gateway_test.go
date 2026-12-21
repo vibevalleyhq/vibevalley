@@ -65,11 +65,11 @@ func (m *mockServer) Call(ctx context.Context, caller CallerContext, op string, 
 		payload,
 		func(ctx context.Context, caller CallerContext, id protocol.EndpointId, norm json.RawMessage) (json.RawMessage, *protocol.ApiError) {
 			switch id {
-			case protocol.EndpointServerHealthGet:
+			case protocol.OpServerHealthGet.ID():
 				return EncodeResult(protocol.Health{Ok: true, Version: "0.9.0-test"})
-			case protocol.EndpointIssueList:
+			case protocol.OpIssueList.ID():
 				return EncodeResult([]protocol.Issue{})
-			case protocol.EndpointIssueDelete:
+			case protocol.OpIssueDelete.ID():
 				var req struct {
 					ID string `json:"id"`
 				}
@@ -80,9 +80,9 @@ func (m *mockServer) Call(ctx context.Context, caller CallerContext, op string, 
 				}
 				_ = req
 				return nil, nil
-			case protocol.EndpointDebugSnapshot:
+			case protocol.OpDebugSnapshot.ID():
 				return EncodeResult(debugproto.DebugSnapshot{})
-			case protocol.EndpointRemotePairExchange:
+			case protocol.OpRemotePairExchange.ID():
 				if rm == nil {
 					return nil, protocol.NewApiError(protocol.BizCodeServiceUnavailable, "no remote manager")
 				}
@@ -95,7 +95,7 @@ func (m *mockServer) Call(ctx context.Context, caller CallerContext, op string, 
 					return nil, apiErr
 				}
 				return EncodeResult(res)
-			case protocol.EndpointRemoteWhoami:
+			case protocol.OpRemoteWhoami.ID():
 				if rm == nil {
 					return nil, protocol.NewApiError(protocol.BizCodeServiceUnavailable, "no remote manager")
 				}
@@ -104,7 +104,7 @@ func (m *mockServer) Call(ctx context.Context, caller CallerContext, op string, 
 					return nil, apiErr
 				}
 				return EncodeResult(res)
-			case protocol.EndpointSettingGet:
+			case protocol.OpSettingGet.ID():
 				return nil, protocol.NewApiError(protocol.BizCodeInternalError, "sqlite secret path /Users/leak/db")
 			default:
 				return EncodeResult(struct{ OK bool }{OK: true})
@@ -366,11 +366,11 @@ func TestRBACPolicyMatrix(t *testing.T) {
 	}
 
 	// Endpoint & subscription matrix
-	issueList := protocol.EndpointIssueList.Spec()
-	settingUpdate := protocol.EndpointSettingUpdate.Spec()
-	whoami := protocol.EndpointRemoteWhoami.Spec()
-	health := protocol.EndpointServerHealthGet.Spec()
-	pairExchange := protocol.EndpointRemotePairExchange.Spec()
+	issueList := protocol.OpIssueList.Spec()
+	settingUpdate := protocol.OpSettingUpdate.Spec()
+	whoami := protocol.OpRemoteWhoami.Spec()
+	health := protocol.OpServerHealthGet.Spec()
+	pairExchange := protocol.OpRemotePairExchange.Spec()
 	subReports := protocol.SubscriptionChannelReports.Spec()
 
 	epCases := []struct {
@@ -521,14 +521,14 @@ func TestRunRPCKernel(t *testing.T) {
 	}
 
 	// NormalizePayload & FinishOutcome unit checks
-	inputSpec := protocol.EndpointIssueList.Spec()
+	inputSpec := protocol.OpIssueList.Spec()
 	if string(NormalizePayload(inputSpec, nil)) != "{}" {
 		t.Fatalf("expected empty input normalized to {}, got %s", NormalizePayload(inputSpec, nil))
 	}
 	if string(NormalizePayload(inputSpec, json.RawMessage("null"))) != "{}" {
 		t.Fatalf("expected null input normalized to {}, got %s", NormalizePayload(inputSpec, json.RawMessage("null")))
 	}
-	voidSpec := protocol.EndpointIssueDelete.Spec()
+	voidSpec := protocol.OpIssueDelete.Spec()
 	if fin := FinishOutcome(voidSpec, json.RawMessage(`{"ignored":1}`), nil); fin.BizCode != 0 || len(fin.Data) != 0 {
 		t.Fatalf("expected void FinishOutcome with empty Data, got %+v", fin)
 	}

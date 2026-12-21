@@ -105,12 +105,12 @@ func TestLiveSessionStreamingMultiTurnPersistence(t *testing.T) {
 	app.RuntimeBridge().RegisterRuntime(oar.NewScriptedRuntime("scripted-live", script))
 
 	inproc := app.InProc()
-	ws := invokeRPC[protocol.SessionWorkspace](t, ctx, inproc, protocol.EndpointSessionOpenWorkspace.Op(), protocol.SessionOpenWorkspaceInput{
+	ws := invokeRPC[protocol.SessionWorkspace](t, ctx, inproc, protocol.OpSessionOpenWorkspace.Op(), protocol.SessionOpenWorkspaceInput{
 		Runtime: "scripted-live",
 		Cwd:     &home,
 	})
 
-	_ = invokeRPC[any](t, ctx, inproc, protocol.EndpointSessionSend.Op(), protocol.SessionSendInput{
+	_ = invokeRPC[any](t, ctx, inproc, protocol.OpSessionSend.Op(), protocol.SessionSendInput{
 		Id:   ws.Id,
 		Text: "run turn 1",
 	})
@@ -122,9 +122,9 @@ func TestLiveSessionStreamingMultiTurnPersistence(t *testing.T) {
 		t.Helper()
 		deadline := time.Now().Add(5 * time.Second)
 		for time.Now().Before(deadline) {
-			sess := invokeRPC[protocol.Session](t, ctx, inproc, protocol.EndpointSessionGet.Op(), idReq{ID: ws.Id})
+			sess := invokeRPC[protocol.Session](t, ctx, inproc, protocol.OpSessionGet.Op(), idReq{ID: ws.Id})
 			if sess.Phase.Tag == protocol.PhaseKindResting {
-				page := invokeRPC[protocol.SessionEventPage](t, ctx, inproc, protocol.EndpointSessionEventList.Op(), protocol.SessionEventListInput{Id: ws.Id})
+				page := invokeRPC[protocol.SessionEventPage](t, ctx, inproc, protocol.OpSessionEventList.Op(), protocol.SessionEventListInput{Id: ws.Id})
 				for _, ev := range page.Events {
 					if ev.Type == protocol.SessionEventTypeAssistantMessage && strings.Contains(ev.Text, wantSubstr) {
 						return page.Events
@@ -133,7 +133,7 @@ func TestLiveSessionStreamingMultiTurnPersistence(t *testing.T) {
 			}
 			time.Sleep(20 * time.Millisecond)
 		}
-		page := invokeRPC[protocol.SessionEventPage](t, ctx, inproc, protocol.EndpointSessionEventList.Op(), protocol.SessionEventListInput{Id: ws.Id})
+		page := invokeRPC[protocol.SessionEventPage](t, ctx, inproc, protocol.OpSessionEventList.Op(), protocol.SessionEventListInput{Id: ws.Id})
 		t.Fatalf("timed out waiting for resting + %q; events=%+v", wantSubstr, page.Events)
 		return nil
 	}
@@ -158,13 +158,13 @@ func TestLiveSessionStreamingMultiTurnPersistence(t *testing.T) {
 	}
 
 	// Second turn reuses the same persistent live session.
-	_ = invokeRPC[any](t, ctx, inproc, protocol.EndpointSessionSend.Op(), protocol.SessionSendInput{
+	_ = invokeRPC[any](t, ctx, inproc, protocol.OpSessionSend.Op(), protocol.SessionSendInput{
 		Id:   ws.Id,
 		Text: "run turn 2",
 	})
 	_ = waitResting("SECOND_TURN_OK")
 
-	_ = invokeRPC[any](t, ctx, inproc, protocol.EndpointSessionCloseWorkspace.Op(), idReq{ID: ws.Id})
+	_ = invokeRPC[any](t, ctx, inproc, protocol.OpSessionCloseWorkspace.Op(), idReq{ID: ws.Id})
 }
 
 type gatedSession struct {
@@ -539,9 +539,9 @@ func TestLiveSessionPersistsResumeIDAndTitleAcrossServerRestart(t *testing.T) {
 		t.Helper()
 		deadline := time.Now().Add(5 * time.Second)
 		for time.Now().Before(deadline) {
-			sess := invokeRPC[protocol.Session](t, ctx, inproc, protocol.EndpointSessionGet.Op(), idReq{ID: sid})
+			sess := invokeRPC[protocol.Session](t, ctx, inproc, protocol.OpSessionGet.Op(), idReq{ID: sid})
 			if sess.Phase.Tag == protocol.PhaseKindResting {
-				page := invokeRPC[protocol.SessionEventPage](t, ctx, inproc, protocol.EndpointSessionEventList.Op(), protocol.SessionEventListInput{Id: sid})
+				page := invokeRPC[protocol.SessionEventPage](t, ctx, inproc, protocol.OpSessionEventList.Op(), protocol.SessionEventListInput{Id: sid})
 				for _, ev := range page.Events {
 					if ev.Type == protocol.SessionEventTypeAssistantMessage && strings.Contains(ev.Text, wantSubstr) {
 						return
@@ -565,17 +565,17 @@ func TestLiveSessionPersistsResumeIDAndTitleAcrossServerRestart(t *testing.T) {
 	}
 	app1.RuntimeBridge().RegisterRuntime(rt1)
 
-	ws := invokeRPC[protocol.SessionWorkspace](t, ctx, app1.InProc(), protocol.EndpointSessionOpenWorkspace.Op(), protocol.SessionOpenWorkspaceInput{
+	ws := invokeRPC[protocol.SessionWorkspace](t, ctx, app1.InProc(), protocol.OpSessionOpenWorkspace.Op(), protocol.SessionOpenWorkspaceInput{
 		Runtime: "resumable-live",
 		Cwd:     &home,
 	})
-	_ = invokeRPC[any](t, ctx, app1.InProc(), protocol.EndpointSessionSend.Op(), protocol.SessionSendInput{
+	_ = invokeRPC[any](t, ctx, app1.InProc(), protocol.OpSessionSend.Op(), protocol.SessionSendInput{
 		Id:   ws.Id,
 		Text: "排查一下重启 chatui 之后为什么没有沿着上次继续聊天",
 	})
 
 	// Immediately after SessionSend, session name must already reflect the first prompt fallback.
-	afterSend := invokeRPC[protocol.Session](t, ctx, app1.InProc(), protocol.EndpointSessionGet.Op(), idReq{ID: ws.Id})
+	afterSend := invokeRPC[protocol.Session](t, ctx, app1.InProc(), protocol.OpSessionGet.Op(), idReq{ID: ws.Id})
 	if !strings.Contains(afterSend.Name, "排查一下重启") {
 		t.Fatalf("expected prompt-derived fallback title immediately after send, got %q", afterSend.Name)
 	}
@@ -585,13 +585,13 @@ func TestLiveSessionPersistsResumeIDAndTitleAcrossServerRestart(t *testing.T) {
 	// Wait for post-turn async runtime title to upgrade session.Name + SessionConfig.Title.
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
-		cur := invokeRPC[protocol.Session](t, ctx, app1.InProc(), protocol.EndpointSessionGet.Op(), idReq{ID: ws.Id})
+		cur := invokeRPC[protocol.Session](t, ctx, app1.InProc(), protocol.OpSessionGet.Op(), idReq{ID: ws.Id})
 		if cur.Name == "Fix ChatUI Restart Continuity" {
 			break
 		}
 		time.Sleep(30 * time.Millisecond)
 	}
-	cur := invokeRPC[protocol.Session](t, ctx, app1.InProc(), protocol.EndpointSessionGet.Op(), idReq{ID: ws.Id})
+	cur := invokeRPC[protocol.Session](t, ctx, app1.InProc(), protocol.OpSessionGet.Op(), idReq{ID: ws.Id})
 	if cur.Name != "Fix ChatUI Restart Continuity" {
 		t.Fatalf("expected runtime title to upgrade session name, got %q", cur.Name)
 	}
@@ -614,7 +614,7 @@ func TestLiveSessionPersistsResumeIDAndTitleAcrossServerRestart(t *testing.T) {
 	}
 	app2.RuntimeBridge().RegisterRuntime(rt2)
 
-	_ = invokeRPC[any](t, ctx, app2.InProc(), protocol.EndpointSessionSend.Op(), protocol.SessionSendInput{
+	_ = invokeRPC[any](t, ctx, app2.InProc(), protocol.OpSessionSend.Op(), protocol.SessionSendInput{
 		Id:   ws.Id,
 		Text: "继续刚才的话题",
 	})
@@ -644,7 +644,7 @@ func TestLiveSessionPersistsResumeIDAndTitleAcrossServerRestart(t *testing.T) {
 	}
 	app3.RuntimeBridge().RegisterRuntime(rt3)
 
-	_ = invokeRPC[any](t, ctx, app3.InProc(), protocol.EndpointSessionSend.Op(), protocol.SessionSendInput{
+	_ = invokeRPC[any](t, ctx, app3.InProc(), protocol.OpSessionSend.Op(), protocol.SessionSendInput{
 		Id:   ws.Id,
 		Text: "fallback when upstream conversation disappeared",
 	})
@@ -774,7 +774,7 @@ func TestProviderUpdateDeepSeekKeyRefreshesVivianRuntimeAvailability(t *testing.
 
 	findVivian := func() protocol.RuntimeInfo {
 		t.Helper()
-		list := invokeRPC[[]protocol.RuntimeInfo](t, ctx, app.InProc(), protocol.EndpointRuntimeList.Op(), nil)
+		list := invokeRPC[[]protocol.RuntimeInfo](t, ctx, app.InProc(), protocol.OpRuntimeList.Op(), nil)
 		for _, rt := range list {
 			if rt.Id == "vivian" {
 				return rt
@@ -785,7 +785,7 @@ func TestProviderUpdateDeepSeekKeyRefreshesVivianRuntimeAvailability(t *testing.
 	}
 
 	// Probe vivian with no DeepSeek key configured -> unsupported.
-	refreshed := invokeRPC[protocol.RuntimeInfo](t, ctx, app.InProc(), protocol.EndpointRuntimeRefresh.Op(), protocol.RuntimeRefreshInput{Id: "vivian"})
+	refreshed := invokeRPC[protocol.RuntimeInfo](t, ctx, app.InProc(), protocol.OpRuntimeRefresh.Op(), protocol.RuntimeRefreshInput{Id: "vivian"})
 	if refreshed.Installation.Status != protocol.InstallationStatusUnsupported {
 		t.Fatalf("expected initial vivian status unsupported, got %q", refreshed.Installation.Status)
 	}
@@ -794,9 +794,9 @@ func TestProviderUpdateDeepSeekKeyRefreshesVivianRuntimeAvailability(t *testing.
 	}
 
 	// Updating DeepSeek connection via provider.update must immediately flip vivian to available.
-	ps := invokeRPC[protocol.ProviderStatus](t, ctx, app.InProc(), protocol.EndpointProviderGet.Op(), nil)
+	ps := invokeRPC[protocol.ProviderStatus](t, ctx, app.InProc(), protocol.OpProviderGet.Op(), nil)
 	dsKey := "sk-deepseek-from-provider-ui-7890"
-	_ = invokeRPC[protocol.ProviderStatus](t, ctx, app.InProc(), protocol.EndpointProviderUpdate.Op(), protocol.ProviderUpdate{
+	_ = invokeRPC[protocol.ProviderStatus](t, ctx, app.InProc(), protocol.OpProviderUpdate.Op(), protocol.ProviderUpdate{
 		Revision: ps.Revision,
 		Providers: []protocol.ProviderItemUpdate{
 			{Id: "deepseek", Name: "DeepSeek", Kind: protocol.ProviderKindDeepSeek, Enabled: true, Key: protocol.OptionalNullableString{Set: true, Value: &dsKey}},

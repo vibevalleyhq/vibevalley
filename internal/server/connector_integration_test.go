@@ -114,7 +114,7 @@ func TestWeixinConnectorServerIntegration(t *testing.T) {
 
 	// Trigger connector.login via RPC.
 	if _, apiErr := gateway.InvokeTyped[protocol.ConnectorLoginInput, protocol.ConnectorStatus](
-		ctx, app.InProc(), protocol.EndpointConnectorLogin.Op(), protocol.ConnectorLoginInput{Id: string(protocol.ConnectorIDWeixin)},
+		ctx, app.InProc(), protocol.OpConnectorLogin.Op(), protocol.ConnectorLoginInput{Id: string(protocol.ConnectorIDWeixin)},
 	); apiErr != nil {
 		t.Fatalf("connector.login: %v", apiErr)
 	}
@@ -123,7 +123,7 @@ func TestWeixinConnectorServerIntegration(t *testing.T) {
 	deadline := time.Now().Add(4 * time.Second)
 	for time.Now().Before(deadline) {
 		msgs, _ := gateway.InvokeTyped[protocol.ChannelMessageListInput, []protocol.ChatMessage](
-			ctx, app.InProc(), protocol.EndpointChannelMessageList.Op(), protocol.ChannelMessageListInput{Id: "general"},
+			ctx, app.InProc(), protocol.OpChannelMessageList.Op(), protocol.ChannelMessageListInput{Id: "general"},
 		)
 		col := app.Feed().Bundle().Collab
 		connected := false
@@ -138,7 +138,7 @@ func TestWeixinConnectorServerIntegration(t *testing.T) {
 				t.Fatalf("expected conn:weixin SendKey on inbound message, got %+v", msgs[0].SendKey)
 			}
 			if _, apiErr := gateway.InvokeTyped[protocol.SayRequest, struct{}](
-				ctx, app.InProc(), protocol.EndpointChannelMessageSend.Op(), protocol.SayRequest{
+				ctx, app.InProc(), protocol.OpChannelMessageSend.Op(), protocol.SayRequest{
 					Id:      "general",
 					Text:    "来自微信的消息",
 					SendKey: msgs[0].SendKey,
@@ -147,7 +147,7 @@ func TestWeixinConnectorServerIntegration(t *testing.T) {
 				t.Fatalf("idempotent channel.message.send replay: %v", apiErr)
 			}
 			msgsAfter, _ := gateway.InvokeTyped[protocol.ChannelMessageListInput, []protocol.ChatMessage](
-				ctx, app.InProc(), protocol.EndpointChannelMessageList.Op(), protocol.ChannelMessageListInput{Id: "general"},
+				ctx, app.InProc(), protocol.OpChannelMessageList.Op(), protocol.ChannelMessageListInput{Id: "general"},
 			)
 			if len(msgsAfter) != 1 || msgsAfter[0].Id != msgs[0].Id {
 				t.Fatalf("expected idempotent replay to keep single message %q, got %+v", msgs[0].Id, msgsAfter)
@@ -166,7 +166,7 @@ func TestWeixinConnectorServerIntegration(t *testing.T) {
 
 	// Send a message in #general and verify it pushes out to WeChat.
 	if _, apiErr := gateway.InvokeTyped[protocol.SayRequest, protocol.ChatMessage](
-		ctx, app.InProc(), protocol.EndpointChannelMessageSend.Op(), protocol.SayRequest{Id: "general", Text: "来自桌面端的回复"},
+		ctx, app.InProc(), protocol.OpChannelMessageSend.Op(), protocol.SayRequest{Id: "general", Text: "来自桌面端的回复"},
 	); apiErr != nil {
 		t.Fatalf("channel.message.send: %v", apiErr)
 	}
@@ -190,7 +190,7 @@ func TestWeixinConnectorServerIntegration(t *testing.T) {
 
 	// Logout disconnects cleanly.
 	outSt, apiErr := gateway.InvokeTyped[protocol.ConnectorLogoutInput, protocol.ConnectorStatus](
-		ctx, app.InProc(), protocol.EndpointConnectorLogout.Op(), protocol.ConnectorLogoutInput{Id: string(protocol.ConnectorIDWeixin)},
+		ctx, app.InProc(), protocol.OpConnectorLogout.Op(), protocol.ConnectorLogoutInput{Id: string(protocol.ConnectorIDWeixin)},
 	)
 	if apiErr != nil || outSt.State != protocol.ConnectorStateOff {
 		t.Fatalf("expected Off after logout, got %+v (err=%v)", outSt, apiErr)
@@ -221,7 +221,7 @@ func TestConnectorOutboxClearAndAutoDropSetting(t *testing.T) {
 		MaxAgeHours:    24,
 	}
 	updated, apiErr := gateway.InvokeTyped[protocol.SettingsUpdate, protocol.SettingsStatus](
-		ctx, app.InProc(), protocol.EndpointSettingUpdate.Op(), protocol.SettingsUpdate{
+		ctx, app.InProc(), protocol.OpSettingUpdate.Op(), protocol.SettingsUpdate{
 			ConnectorOutbox: &cfg,
 		},
 	)
@@ -238,7 +238,7 @@ func TestConnectorOutboxClearAndAutoDropSetting(t *testing.T) {
 
 	// Explicit connector.outbox.clear drops the remaining 2 rows.
 	cleared, apiErr := gateway.InvokeTyped[protocol.ConnectorOutboxClearInput, protocol.ConnectorOutboxClearResult](
-		ctx, app.InProc(), protocol.EndpointConnectorOutboxClear.Op(), protocol.ConnectorOutboxClearInput{
+		ctx, app.InProc(), protocol.OpConnectorOutboxClear.Op(), protocol.ConnectorOutboxClearInput{
 			Id: string(protocol.ConnectorIDWeixin),
 		},
 	)

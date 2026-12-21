@@ -132,7 +132,7 @@ func runAuthPasswordLogin(ctx context.Context, client *Client, cmd AuthLoginCmd)
 	}
 	plat := protocol.RemotePlatformCli
 	var res protocol.AuthLoginResult
-	if f := client.ForTarget(server, nil).Ask(ctx, protocol.EndpointAuthLogin.Op(), protocol.AuthLoginRequest{
+	if f := client.ForTarget(server, nil).Ask(ctx, protocol.OpAuthLogin.Op(), protocol.AuthLoginRequest{
 		User:       strings.TrimSpace(*cmd.User),
 		Password:   pw,
 		DeviceName: &devName,
@@ -165,7 +165,7 @@ func runAuthBootstrap(ctx context.Context, client *Client, cmd AuthBootstrapCmd)
 	}
 	plat := protocol.RemotePlatformCli
 	var res protocol.AuthLoginResult
-	if f := client.ForTarget(server, nil).Ask(ctx, protocol.EndpointAuthBootstrap.Op(), protocol.AuthBootstrapRequest{
+	if f := client.ForTarget(server, nil).Ask(ctx, protocol.OpAuthBootstrap.Op(), protocol.AuthBootstrapRequest{
 		Handle:      cmd.Handle,
 		DisplayName: display,
 		Email:       cmd.Email,
@@ -200,7 +200,7 @@ func runAuthRegister(ctx context.Context, client *Client, cmd AuthRegisterCmd) *
 	}
 	plat := protocol.RemotePlatformCli
 	var res protocol.AuthLoginResult
-	if f := client.ForTarget(server, nil).Ask(ctx, protocol.EndpointAuthRegister.Op(), protocol.AuthRegisterRequest{
+	if f := client.ForTarget(server, nil).Ask(ctx, protocol.OpAuthRegister.Op(), protocol.AuthRegisterRequest{
 		InviteCode:  cmd.Invite,
 		Handle:      cmd.Handle,
 		DisplayName: display,
@@ -216,7 +216,7 @@ func runAuthRegister(ctx context.Context, client *Client, cmd AuthRegisterCmd) *
 
 func runAuthTokenList(ctx context.Context, client *Client) *Failure {
 	var rows []protocol.UserTokenSummary
-	if f := client.Ask(ctx, protocol.EndpointAuthTokenList.Op(), nil, &rows); f != nil {
+	if f := client.Ask(ctx, protocol.OpAuthTokenList.Op(), nil, &rows); f != nil {
 		return f
 	}
 	return emitOut(client, rows, func() string {
@@ -240,7 +240,7 @@ func runAuthTokenCreate(ctx context.Context, client *Client, cmd AuthTokenCreate
 		return NoDryRun("auth token create")
 	}
 	var res protocol.UserTokenCreateResult
-	if f := client.Ask(ctx, protocol.EndpointAuthTokenCreate.Op(), protocol.UserTokenCreateRequest{
+	if f := client.Ask(ctx, protocol.OpAuthTokenCreate.Op(), protocol.UserTokenCreateRequest{
 		Name:          cmd.Name,
 		ExpiresInDays: cmd.Days,
 		Scope:         cmd.Scope,
@@ -256,12 +256,12 @@ func runAuthTokenCreate(ctx context.Context, client *Client, cmd AuthTokenCreate
 }
 
 func runAuthTokenRevoke(ctx context.Context, client *Client, id string) *Failure {
-	return mutateRawPrint(ctx, client, "auth token revoke", protocol.EndpointAuthTokenRevoke.Op(), "", protocol.UserTokenRevokeRequest{Id: id})
+	return mutateRawPrint(ctx, client, "auth token revoke", protocol.OpAuthTokenRevoke.Op(), "", protocol.UserTokenRevokeRequest{Id: id})
 }
 
 func runUserMe(ctx context.Context, client *Client) *Failure {
 	var me protocol.UserSummary
-	if f := client.Ask(ctx, protocol.EndpointUserMe.Op(), nil, &me); f != nil {
+	if f := client.Ask(ctx, protocol.OpUserMe.Op(), nil, &me); f != nil {
 		return f
 	}
 	return emitOut(client, me, func() string {
@@ -271,7 +271,7 @@ func runUserMe(ctx context.Context, client *Client) *Failure {
 
 func runUserList(ctx context.Context, client *Client) *Failure {
 	var users []protocol.UserSummary
-	if f := client.Ask(ctx, protocol.EndpointUserList.Op(), nil, &users); f != nil {
+	if f := client.Ask(ctx, protocol.OpUserList.Op(), nil, &users); f != nil {
 		return f
 	}
 	return emitOut(client, users, func() string {
@@ -308,7 +308,7 @@ func runUserCreate(ctx context.Context, client *Client, cmd UserCreateCmd) *Fail
 		rolePtr = &r
 	}
 	var created protocol.UserSummary
-	if f := client.Ask(ctx, protocol.EndpointUserCreate.Op(), protocol.UserCreateRequest{
+	if f := client.Ask(ctx, protocol.OpUserCreate.Op(), protocol.UserCreateRequest{
 		Handle:      cmd.Handle,
 		DisplayName: display,
 		Email:       cmd.Email,
@@ -340,7 +340,7 @@ func runUserUpdate(ctx context.Context, client *Client, cmd UserUpdateCmd) *Fail
 		req.Status = &st
 	}
 	var updated protocol.UserSummary
-	if f := client.Ask(ctx, protocol.EndpointUserUpdate.Op(), req, &updated); f != nil {
+	if f := client.Ask(ctx, protocol.OpUserUpdate.Op(), req, &updated); f != nil {
 		return f
 	}
 	return emitOut(client, updated, func() string {
@@ -353,7 +353,7 @@ func runUserProfile(ctx context.Context, client *Client, cmd UserProfileCmd) *Fa
 		return NoDryRun("user profile")
 	}
 	var updated protocol.UserSummary
-	if f := client.Ask(ctx, protocol.EndpointUserProfileUpdate.Op(), protocol.UserProfileUpdateRequest{
+	if f := client.Ask(ctx, protocol.OpUserProfileUpdate.Op(), protocol.UserProfileUpdateRequest{
 		DisplayName: cmd.Name,
 		Email:       cmd.Email,
 		AvatarUrl:   cmd.Avatar,
@@ -378,7 +378,7 @@ func runUserInviteCreate(ctx context.Context, client *Client, cmd UserInviteCrea
 		req.Role = &r
 	}
 	var inv protocol.UserInviteSummary
-	if f := client.Ask(ctx, protocol.EndpointUserInviteCreate.Op(), req, &inv); f != nil {
+	if f := client.Ask(ctx, protocol.OpUserInviteCreate.Op(), req, &inv); f != nil {
 		return f
 	}
 	return emitOut(client, inv, func() string {
@@ -388,7 +388,7 @@ func runUserInviteCreate(ctx context.Context, client *Client, cmd UserInviteCrea
 
 func runUserInviteList(ctx context.Context, client *Client) *Failure {
 	var rows []protocol.UserInviteSummary
-	if f := client.Ask(ctx, protocol.EndpointUserInviteList.Op(), nil, &rows); f != nil {
+	if f := client.Ask(ctx, protocol.OpUserInviteList.Op(), nil, &rows); f != nil {
 		return f
 	}
 	return emitOut(client, rows, func() string {
@@ -404,7 +404,7 @@ func runUserInviteList(ctx context.Context, client *Client) *Failure {
 }
 
 func runUserInviteRevoke(ctx context.Context, client *Client, code string) *Failure {
-	return mutateRawPrint(ctx, client, "user invite revoke", protocol.EndpointUserInviteRevoke.Op(), "", protocol.UserInviteRevokeRequest{Code: code})
+	return mutateRawPrint(ctx, client, "user invite revoke", protocol.OpUserInviteRevoke.Op(), "", protocol.UserInviteRevokeRequest{Code: code})
 }
 
 func dispatchUserCommand(ctx context.Context, client *Client, cmdPath string, root *RootCLI) (*Failure, bool) {

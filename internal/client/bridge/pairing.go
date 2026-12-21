@@ -73,7 +73,7 @@ func ExchangePairCode(
 	if err != nil {
 		return protocol.RemotePairExchangeResult{}, err
 	}
-	rep, err := rt.Call(ctx, protocol.EndpointRemotePairExchange.Op(), body)
+	rep, err := rt.Call(ctx, protocol.OpRemotePairExchange.Op(), body)
 	if err != nil {
 		return protocol.RemotePairExchangeResult{}, err
 	}
@@ -93,7 +93,7 @@ func FetchWhoami(ctx context.Context, serverURL, bearerToken string) (protocol.R
 	if err != nil {
 		return protocol.RemoteWhoami{}, err
 	}
-	rep, err := rt.Call(ctx, protocol.EndpointRemoteWhoami.Op(), nil)
+	rep, err := rt.Call(ctx, protocol.OpRemoteWhoami.Op(), nil)
 	if err != nil {
 		return protocol.RemoteWhoami{}, err
 	}

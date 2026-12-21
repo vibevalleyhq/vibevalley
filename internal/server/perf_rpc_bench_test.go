@@ -72,7 +72,7 @@ func BenchmarkInProcRPC_SessionEventList200(b *testing.B) {
 			if err != nil {
 				b.Fatal(err)
 			}
-			env := inproc.Call(ctx, protocol.EndpointSessionEventList.Op(), raw)
+			env := inproc.Call(ctx, protocol.OpSessionEventList.Op(), raw)
 			if env.BizCode != 0 {
 				b.Fatalf("rpc failed: %s", env.Message)
 			}
@@ -90,7 +90,7 @@ func BenchmarkInProcRPC_SessionEventList200(b *testing.B) {
 		b.ReportAllocs()
 		for b.Loop() {
 			page, apiErr := gateway.InvokeTyped[protocol.SessionEventListInput, protocol.SessionEventPage](
-				ctx, inproc, protocol.EndpointSessionEventList.Op(), req,
+				ctx, inproc, protocol.OpSessionEventList.Op(), req,
 			)
 			if apiErr != nil {
 				b.Fatalf("direct rpc failed: %v", apiErr)

@@ -40,7 +40,7 @@ func TestRouterFiveInputBinderSignaturesAndVoidNullSemantics(t *testing.T) {
 			name:   "BindPure",
 			hasOut: true,
 			install: func(r *Router, id protocol.EndpointId, calls *int, _ *string, seenReq *testBindReq) {
-				desc := protocol.Define[testBindReq, testBindResp](id, protocol.Endpoint{Op: "test.bindPure"})
+				desc := protocol.NewDescriptor[testBindReq, testBindResp](id, protocol.Endpoint{Op: "test.bindPure"})
 				BindPure(r, desc, func(_ context.Context, req testBindReq) testBindResp {
 					*calls++
 					*seenReq = req
@@ -52,7 +52,7 @@ func TestRouterFiveInputBinderSignaturesAndVoidNullSemantics(t *testing.T) {
 			name:   "Bind_ok",
 			hasOut: true,
 			install: func(r *Router, id protocol.EndpointId, calls *int, _ *string, seenReq *testBindReq) {
-				desc := protocol.Define[testBindReq, testBindResp](id, protocol.Endpoint{Op: "test.bindOk"})
+				desc := protocol.NewDescriptor[testBindReq, testBindResp](id, protocol.Endpoint{Op: "test.bindOk"})
 				Bind(r, desc, func(_ context.Context, req testBindReq) (testBindResp, *protocol.ApiError) {
 					*calls++
 					*seenReq = req
@@ -65,7 +65,7 @@ func TestRouterFiveInputBinderSignaturesAndVoidNullSemantics(t *testing.T) {
 			hasOut:  true,
 			wantErr: true,
 			install: func(r *Router, id protocol.EndpointId, calls *int, _ *string, seenReq *testBindReq) {
-				desc := protocol.Define[testBindReq, testBindResp](id, protocol.Endpoint{Op: "test.bindErr"})
+				desc := protocol.NewDescriptor[testBindReq, testBindResp](id, protocol.Endpoint{Op: "test.bindErr"})
 				Bind(r, desc, func(_ context.Context, req testBindReq) (testBindResp, *protocol.ApiError) {
 					*calls++
 					*seenReq = req
@@ -77,7 +77,7 @@ func TestRouterFiveInputBinderSignaturesAndVoidNullSemantics(t *testing.T) {
 			name:   "BindInVoid",
 			hasOut: false,
 			install: func(r *Router, id protocol.EndpointId, calls *int, _ *string, seenReq *testBindReq) {
-				desc := protocol.Define[testBindReq, protocol.NoOutput](id, protocol.Endpoint{Op: "test.bindInVoid"})
+				desc := protocol.NewDescriptor[testBindReq, protocol.NoOutput](id, protocol.Endpoint{Op: "test.bindInVoid"})
 				BindInVoid(r, desc, func(_ context.Context, req testBindReq) *protocol.ApiError {
 					*calls++
 					*seenReq = req
@@ -90,7 +90,7 @@ func TestRouterFiveInputBinderSignaturesAndVoidNullSemantics(t *testing.T) {
 			hasOut:     true,
 			usesCaller: true,
 			install: func(r *Router, id protocol.EndpointId, calls *int, seenCaller *string, seenReq *testBindReq) {
-				desc := protocol.Define[testBindReq, testBindResp](id, protocol.Endpoint{Op: "test.bindCaller"})
+				desc := protocol.NewDescriptor[testBindReq, testBindResp](id, protocol.Endpoint{Op: "test.bindCaller"})
 				BindCaller(r, desc, func(_ context.Context, c gateway.CallerContext, req testBindReq) (testBindResp, *protocol.ApiError) {
 					*calls++
 					*seenCaller = c.TraceID
@@ -104,7 +104,7 @@ func TestRouterFiveInputBinderSignaturesAndVoidNullSemantics(t *testing.T) {
 			hasOut:     false,
 			usesCaller: true,
 			install: func(r *Router, id protocol.EndpointId, calls *int, seenCaller *string, seenReq *testBindReq) {
-				desc := protocol.Define[testBindReq, protocol.NoOutput](id, protocol.Endpoint{Op: "test.bindCallerVoid"})
+				desc := protocol.NewDescriptor[testBindReq, protocol.NoOutput](id, protocol.Endpoint{Op: "test.bindCallerVoid"})
 				BindCallerVoid(r, desc, func(_ context.Context, c gateway.CallerContext, req testBindReq) *protocol.ApiError {
 					*calls++
 					*seenCaller = c.TraceID
@@ -221,14 +221,14 @@ func TestAll14DirectEndpointsMatchJSONCallAndRejectNonWhitelisted(t *testing.T) 
 	owner := gateway.LocalOwnerContext()
 
 	// Seed 1 issue, 1 note, and 1 workspace session so get/list endpoints return populated payloads.
-	appliedIss := callServerTyped[protocol.AppliedIssue](t, app, protocol.EndpointIssueCreate, protocol.IssueRequest{
+	appliedIss := callServerTyped[protocol.AppliedIssue](t, app, protocol.OpIssueCreate.ID(), protocol.IssueRequest{
 		Title: "Direct vs JSON Parity Issue",
 	})
-	createdNote := callServerTyped[protocol.Note](t, app, protocol.EndpointNoteCreate, protocol.NoteRequest{
+	createdNote := callServerTyped[protocol.Note](t, app, protocol.OpNoteCreate.ID(), protocol.NoteRequest{
 		Title:    "Direct vs JSON Parity Note",
 		NoteType: protocol.NoteTypeDoc,
 	})
-	ws := callServerTyped[protocol.SessionWorkspace](t, app, protocol.EndpointSessionOpenWorkspace, protocol.SessionOpenWorkspaceInput{
+	ws := callServerTyped[protocol.SessionWorkspace](t, app, protocol.OpSessionOpenWorkspace.ID(), protocol.SessionOpenWorkspaceInput{
 		Runtime: "vivian",
 	})
 
@@ -237,20 +237,20 @@ func TestAll14DirectEndpointsMatchJSONCallAndRejectNonWhitelisted(t *testing.T) 
 		req any
 	}
 	directCases := []directCase{
-		{protocol.EndpointSessionEventList, protocol.SessionEventListInput{Id: ws.Id}},
-		{protocol.EndpointSessionList, protocol.SessionListInput{}},
-		{protocol.EndpointSessionGet, protocol.SessionGetInput{Id: ws.Id}},
-		{protocol.EndpointIssueList, protocol.IssueFilter{}},
-		{protocol.EndpointIssueGet, protocol.IssueGetInput{Id: appliedIss.Issue.Id}},
-		{protocol.EndpointChannelList, nil},
-		{protocol.EndpointChannelUnreadList, nil},
-		{protocol.EndpointChannelMessageList, protocol.ChannelMessageListInput{Id: "general"}},
-		{protocol.EndpointNoteList, protocol.NoteListRequest{}},
-		{protocol.EndpointNoteGet, protocol.NoteGetInput{ID: createdNote.ID}},
-		{protocol.EndpointAgentList, nil},
-		{protocol.EndpointRuntimeList, nil},
-		{protocol.EndpointRepoList, nil},
-		{protocol.EndpointProjectList, nil},
+		{protocol.OpSessionEventList.ID(), protocol.SessionEventListInput{Id: ws.Id}},
+		{protocol.OpSessionList.ID(), protocol.SessionListInput{}},
+		{protocol.OpSessionGet.ID(), protocol.SessionGetInput{Id: ws.Id}},
+		{protocol.OpIssueList.ID(), protocol.IssueFilter{}},
+		{protocol.OpIssueGet.ID(), protocol.IssueGetInput{Id: appliedIss.Issue.Id}},
+		{protocol.OpChannelList.ID(), nil},
+		{protocol.OpChannelUnreadList.ID(), nil},
+		{protocol.OpChannelMessageList.ID(), protocol.ChannelMessageListInput{Id: "general"}},
+		{protocol.OpNoteList.ID(), protocol.NoteListRequest{}},
+		{protocol.OpNoteGet.ID(), protocol.NoteGetInput{ID: createdNote.ID}},
+		{protocol.OpAgentList.ID(), nil},
+		{protocol.OpRuntimeList.ID(), nil},
+		{protocol.OpRepoList.ID(), nil},
+		{protocol.OpProjectList.ID(), nil},
 	}
 	if len(directCases) != 14 {
 		t.Fatalf("expected 14 direct cases, got %d", len(directCases))
@@ -293,17 +293,17 @@ func TestAll14DirectEndpointsMatchJSONCallAndRejectNonWhitelisted(t *testing.T) 
 	}
 
 	// Verify non-whitelisted endpoints return handled=false without mutating state (no double/unintended execution).
-	issuesBefore := len(callServerTyped[[]protocol.Issue](t, app, protocol.EndpointIssueList, protocol.IssueFilter{}))
-	if res, apiErr, handled := app.Router().CallDirect(ctx, owner, protocol.EndpointIssueCreate.Op(), protocol.IssueRequest{Title: "Should Not Run"}); handled || res != nil || apiErr != nil {
+	issuesBefore := len(callServerTyped[[]protocol.Issue](t, app, protocol.OpIssueList.ID(), protocol.IssueFilter{}))
+	if res, apiErr, handled := app.Router().CallDirect(ctx, owner, protocol.OpIssueCreate.Op(), protocol.IssueRequest{Title: "Should Not Run"}); handled || res != nil || apiErr != nil {
 		t.Fatalf("expected non-whitelisted EndpointIssueCreate handled=false, got handled=%v res=%v err=%v", handled, res, apiErr)
 	}
-	issuesAfter := len(callServerTyped[[]protocol.Issue](t, app, protocol.EndpointIssueList, protocol.IssueFilter{}))
+	issuesAfter := len(callServerTyped[[]protocol.Issue](t, app, protocol.OpIssueList.ID(), protocol.IssueFilter{}))
 	if issuesAfter != issuesBefore {
 		t.Fatalf("non-whitelisted CallDirect executed mutation: issues %d -> %d", issuesBefore, issuesAfter)
 	}
 
 	// Verify wrong argument type on whitelisted endpoint returns handled=false cleanly.
-	if res, apiErr, handled := app.Router().CallDirect(ctx, owner, protocol.EndpointIssueGet.Op(), 12345); handled || res != nil || apiErr != nil {
+	if res, apiErr, handled := app.Router().CallDirect(ctx, owner, protocol.OpIssueGet.Op(), 12345); handled || res != nil || apiErr != nil {
 		t.Fatalf("expected wrong-type CallDirect handled=false, got handled=%v res=%v err=%v", handled, res, apiErr)
 	}
 
