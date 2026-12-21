@@ -103,7 +103,7 @@ func renderFarmWorkerCallout(s *shell.Shell, p design.Palette, view *protocol.Fa
 	if bed, ok := view.Plots[w.IssueId]; ok {
 		label += fmt.Sprintf(" · #%d", bed.Number)
 	}
-	farmIssueCalloutChip(p, p.Water, label, func() { s.OpenTarget(shell.RouteSessions, w.SessionId) })
+	farmIssueCalloutChip(p, p.Water, label, func() { s.OpenSession(w.SessionId) })
 }
 
 func renderFarmBoardCallouts(s *shell.Shell, p design.Palette, board *protocol.BoardSlice, focus string) {

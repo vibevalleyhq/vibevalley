@@ -164,16 +164,16 @@ func (pg *Page) navigateTarget(s *shell.Shell, item protocol.InboxItem) {
 		s.Navigate("/channels")
 	case protocol.InboxTargetKindSession:
 		if item.Target.Session != nil {
-			s.OpenTarget(shell.RouteSessions, item.Target.Session.Id)
+			s.OpenSession(item.Target.Session.Id)
 			return
 		}
-		s.Navigate("/sessions")
+		s.Navigate("/projects")
 	case protocol.InboxTargetKindRuntime:
 		if item.Target.Runtime != nil && item.Target.Runtime.SessionId != nil && *item.Target.Runtime.SessionId != "" {
-			s.OpenTarget(shell.RouteSessions, *item.Target.Runtime.SessionId)
+			s.OpenSession(*item.Target.Runtime.SessionId)
 			return
 		}
-		s.Navigate("/sessions")
+		s.Navigate("/runtimes")
 	default:
 		s.Navigate("/board")
 	}

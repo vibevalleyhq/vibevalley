@@ -1,6 +1,6 @@
 # 第三篇：会话核心流、工单板与运行轨迹引擎
 
-工作台三条核心业务线：田头群聊流（`gui/pages/channels/`、`gui/pages/projects/chat_*.go`）、运行中心与轨迹（`gui/pages/sessions/`）、工单看板与档案（`gui/pages/{board,agents,runtimes,projects}/`）。
+工作台核心业务线：田头群聊流（`gui/pages/channels/`、`gui/pages/projects/chat_*.go`）、在上下文内嵌的轨迹引擎（`gui/components/trajectory/`、`gui/pages/{projects,board}/`）与工单看板档案（`gui/pages/{board,agents,runtimes,projects}/`）。
 
 ## 3.1 会话消息流与 Composer
 
@@ -11,10 +11,10 @@
   - 行首 `/` 展开指令浮层（`z-20`）；`@` 提及规则与服务端 `internal/core/channel.go` 一致，邮箱不误触发、中文后直连 `@` 可触发。
   - 拖拽/粘贴附件经 SHA-256 去重挂载；`Enter` 发送、`Shift+Enter` 换行、空栏 `Up` 编辑上条、`Esc` 退出引用。
 
-## 3.2 运行中心（`/runs`）与瀑布轨迹
+## 3.2 上下文内嵌轨迹与瀑布引擎
 
 - **顶栏运行胶囊（`gui/shell/desktop/shell.go`）**：三态指示：`working`（活跃 `> 0`）用浅绿底绿环点加粗计数；`idle`（在线且为 `0`）用 `side` 底配实心绿点；`offline` 配 `idle` 灰点。
-- **运行中心（`gui/pages/sessions/`、`gui/pages/projects/chat_swarm.go`）**：支持按会话/范围/档案/工单筛选；左侧搜索框与分段筛选（`all`/`active` 配 `water` 计数/`orchestrator`/`worker`）；详情区限宽展示七态运行徽标（`working`/`listening`/`resting`/`done`/`failed`/`interrupted`/`closed`）、活跃时间与待批审批栏。
+- **按宿主上下文直达（`Shell.OpenSession`）**：不设独立 Runs 一级页；点击工单/频道/项目中的运行或轨迹入口时直接路由回真实宿主（工单→Board、频道→Channels、工作区对话→Projects 右侧轨迹与伴随终端）。
 - **瀑布时间线与工作日志（`internal/core/{chat_watch,trajectory_fold,tool_preview}.go`）**：按轮次横排，纵分 `asked` (`wheat`) / `model` (`leaf`) / `tool` 泳道（空泳道折叠）；长耗时差采用平方根阻尼分配宽度并设最小点击宽；服务端保留最近 `240` 步，重连按序号缝合历史与增量，连续 3 个及以上同类工具自动折叠，右侧下钻参数/输出/Diff。
 
 ## 3.3 工单看板、详情与档案额度

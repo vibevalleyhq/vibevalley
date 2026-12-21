@@ -215,7 +215,6 @@ func TestPapertrailsDefaultLightShellAndRailNavigation(t *testing.T) {
 		{click: locales.WebBasePlaceChatLabel(), wantRoute: shell.RouteChannels},
 		{click: locales.WebBasePlaceIssuesLabel(), wantRoute: shell.RouteBoard},
 		{click: locales.WebBasePlaceWorkspaceName(), wantRoute: shell.RouteProjects},
-		{click: locales.WebBasePlaceRunsLabel(), wantRoute: shell.RouteSessions},
 		{click: locales.WebBasePlaceContentLabel(), wantRoute: shell.RouteNotes},
 		{click: locales.WebBasePlaceMediaLabel(), wantRoute: shell.RouteMedia},
 		{click: locales.WebBasePlaceFarmLabel(), wantRoute: shell.RouteFarm},
@@ -234,13 +233,12 @@ func TestPapertrailsDefaultLightShellAndRailNavigation(t *testing.T) {
 		}
 	}
 
-	// Verify legacy route aliases (/inbox, /sessions, /media, /devtools) stay valid.
+	// Verify route aliases (/inbox, /media, /devtools) stay valid.
 	for _, alias := range []struct {
 		path      string
 		wantRoute shell.RouteID
 	}{
 		{"/inbox", shell.RouteInbox},
-		{"/sessions", shell.RouteSessions},
 		{"/media", shell.RouteMedia},
 		{"/devtools", shell.RouteDevTools},
 	} {

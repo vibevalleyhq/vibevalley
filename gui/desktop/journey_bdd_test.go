@@ -194,7 +194,6 @@ func TestJourneyRailNavigationAcrossCoreRoutes(t *testing.T) {
 		shell.RouteBoard,
 		shell.RouteChannels,
 		shell.RouteProjects,
-		shell.RouteSessions,
 		shell.RouteNotes,
 		shell.RouteMedia,
 		shell.RouteFarm,

@@ -92,6 +92,42 @@ func (s *Shell) OpenTarget(route RouteID, id string) {
 	s.unavailable(route)
 }
 
+// OpenSession routes a session ID directly to its real host context:
+// issue-bound sessions open on Board, channel-bound sessions open on Channels,
+// and workspace/project sessions open in Projects.
+func (s *Shell) OpenSession(sessionID string) {
+	if s == nil {
+		return
+	}
+	sid := strings.TrimSpace(sessionID)
+	if sid == "" {
+		s.NavigateFrom(string(RouteProjects))
+		return
+	}
+	if s.OnOpenSession != nil && s.OnOpenSession(sid) {
+		return
+	}
+	if s.Bridge != nil {
+		if ss := s.Bridge.Sessions(); ss != nil {
+			for _, sess := range ss.Sessions {
+				if string(sess.Id) != sid {
+					continue
+				}
+				if sess.Issue != nil && strings.TrimSpace(*sess.Issue) != "" {
+					s.OpenTarget(RouteBoard, strings.TrimSpace(*sess.Issue))
+					return
+				}
+				if sess.Channel != nil && strings.TrimSpace(*sess.Channel) != "" {
+					s.OpenTarget(RouteChannels, strings.TrimSpace(*sess.Channel))
+					return
+				}
+				break
+			}
+		}
+	}
+	s.NavigateFrom(string(RouteProjects) + "/" + sid)
+}
+
 func (s *Shell) OpenIssueNumber(number uint32) {
 	if s.Bridge != nil {
 		if board := s.Bridge.Board(); board != nil {
@@ -150,8 +186,6 @@ func (s *Shell) destinationName(route RouteID) string {
 		return locales.InboxInbox()
 	case RouteDashboard:
 		return locales.WebBasePlaceDashboardLabel()
-	case RouteSessions:
-		return locales.DashboardRuns()
 	case RouteBoard:
 		return locales.WebBasePlaceIssuesLabel()
 	case RouteProjects:

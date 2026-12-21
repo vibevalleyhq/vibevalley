@@ -97,9 +97,6 @@ func newAgentMemoryHarness(t *testing.T, callFn func(op string, payload json.Raw
 		t.Fatalf("AttachEmbedded: %v", err)
 	}
 	sh := shell.NewShell(b, platform.NewHost(), true)
-	sh.OnSelectTarget = func(route shell.RouteID, id string) bool {
-		return route == shell.RouteSessions && id == string(bundle.Sessions.Sessions[0].Id)
-	}
 	pg := New()
 	sh.ReactiveMainView = true
 	sh.RenderMainView = func(s *shell.Shell) { pg.Render(s) }
@@ -338,10 +335,10 @@ func TestAgentMemoryListScopeFilterSearchRecallCreateDelete(t *testing.T) {
 		t.Fatalf("expected memory-mem-global to be removed after delete")
 	}
 
-	// 7. Open Trajectory button navigates to /sessions/sess-42
+	// 7. Open Trajectory button routes to session host context (/projects/sess-42).
 	mustClick(t, tt, "agent-open-trajectory")
-	if sh.Route != shell.RouteSessions || sh.SubRoute != "/sess-42" {
-		t.Fatalf("expected navigation to /sessions/sess-42, got route=%q sub=%q", sh.Route, sh.SubRoute)
+	if sh.Route != shell.RouteProjects || sh.SubRoute != "/sess-42" {
+		t.Fatalf("expected navigation to /projects/sess-42, got route=%q sub=%q", sh.Route, sh.SubRoute)
 	}
 
 	ops := stub.CallOps()

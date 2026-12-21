@@ -202,11 +202,11 @@ func TestDynamicIslandClickRoutingAcrossAllTargets(t *testing.T) {
 		t.Fatalf("expected channel session 'w16' click to route to /channels (general), got route=%s ch=%q", sh.Route, wb.Channels.SelectedChannel())
 	}
 
-	// Opening a run activates the exact session on /sessions. Existing DMs require no write.
+	// Opening a standalone run routes directly to its Projects context. Existing DMs require no write.
 	sh.OpenIslandTarget("w17")
 	tester.Frame()
-	if sh.Route != shell.RouteSessions || wb.Sessions.SelectedSession() != "w17" {
-		t.Fatalf("island did not activate the exact run: %s %s", sh.Route, wb.Sessions.SelectedSession())
+	if sh.Route != shell.RouteProjects || sh.SubRoute != "/w17" {
+		t.Fatalf("island did not route standalone run to projects: %s %s", sh.Route, sh.SubRoute)
 	}
 	sh.OpenIslandTarget("w18")
 	tester.Frame()

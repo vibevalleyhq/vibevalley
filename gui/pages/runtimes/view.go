@@ -668,23 +668,7 @@ func renderRuntimeRunStatsCard(s *shell.Shell, p design.Palette, st *Page, rt pr
 		}
 	}
 
-	headerAction := func() {
-		myui.ButtonBase().
-			Label("View All Runtime Runs").
-			Style(style.Direction(style.Horizontal), style.Align(style.Center), style.Gap(3), style.Cursor(style.CursorPointer)).
-			OnClick(func() {
-				if st.OnOpenDashboardTab != nil {
-					st.OnOpenDashboardTab("runs")
-				}
-				s.Navigate("/dashboard")
-			}).
-			Children(func() {
-				design.Text(locales.RuntimesViewAllRuns(), design.RoleMuted, p, style.SingleLine(true))
-				design.Icon("next", 11, p.Faint)
-			})
-	}
-
-	renderRuntimeGroup(locales.RuntimesRecentRunStats(), "", headerAction, p, func() {
+	renderRuntimeGroup(locales.RuntimesRecentRunStats(), "", nil, p, func() {
 		if len(matching) == 0 {
 			myui.Box().Style(style.Padding(14, 16, 14, 16)).Children(func() {
 				design.Text(locales.RuntimesNoRecentRunsOn(), design.RoleBody, p, style.TextColor(p.Muted))
