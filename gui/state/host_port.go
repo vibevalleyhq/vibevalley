@@ -134,11 +134,12 @@ type HostPort struct {
 	CanPickFiles            func() bool
 	PickFolder              func(title string) (string, error)
 	SaveExportFile          func(srcPath, defaultName string) (string, error)
-	SetTheme                func(choice string)
-	SetLocale               func(loc protocol.Locale)
+	ResolveSystemDark       func() bool
+	OnLocaleChanged         func(loc protocol.Locale)
 	ToggleCommandPalette    func()
 	TriggerQuickSwitcher    func()
 	OpenShortcutsModal      func()
+	SetSidebarOpen          func(open bool)
 	SetSplitPaneOpen        func(open bool)
 	RequestClearOutbox      func(id string, onCleared func(protocol.ConnectorOutboxClearResult))
 	UpdateSnapshot          func() UpdateInfo
@@ -151,7 +152,6 @@ type HostPort struct {
 	OnRouteNavigated        func(prev, next RouteID)
 	OnLocationChanged       func(loc string)
 	OnConnStatusChanged     func(bridge.ConnectionStatus)
-	DestinationName         func(RouteID) string
 }
 
 // NotifyError pushes a danger toast to the ToastStack and triggers a chrome refresh.
@@ -275,21 +275,6 @@ func (a *App) OpenShortcutsModal() {
 	}
 }
 
-// SetSplitPaneOpen toggles split-pane visibility.
-func (a *App) SetSplitPaneOpen(open bool) {
-	if a == nil {
-		return
-	}
-	if a.Port.SetSplitPaneOpen != nil {
-		a.Port.SetSplitPaneOpen(open)
-		return
-	}
-	a.mu.Lock()
-	a.SplitPaneOpen = open
-	a.mu.Unlock()
-	a.BumpChrome()
-}
-
 // UpdateSnapshot returns the latest self-updater info snapshot.
 func (a *App) UpdateSnapshot() UpdateInfo {
 	if a != nil && a.Port.UpdateSnapshot != nil {
@@ -363,14 +348,26 @@ func (a *App) View() {
 	}, func(reduce, _ bool) {
 		design.SetSystemReduceMotion(reduce)
 	})
+	if a.Store != nil && a.Store.Router != nil {
+		myui.Watch(a.Store.Router.Location, func(loc, _ string) {
+			a.SyncLocationFromRouter(loc)
+		})
+	}
 	type outerKey struct {
 		dark   bool
 		locale protocol.Locale
 	}
 	myui.DynamicOn(func() outerKey {
 		_ = a.ChromeRev.Get()
+		dark := a.Env != nil && a.Env.Palette.Dark
+		if a.Store != nil && a.Store.Dark != nil {
+			dark = a.Store.Dark.Get()
+		}
+		if a.Store != nil && a.Store.Locale != nil {
+			_ = a.Store.Locale.Get()
+		}
 		return outerKey{
-			dark:   a.Env != nil && a.Env.Palette.Dark,
+			dark:   dark,
 			locale: a.Locale,
 		}
 	}, func(_ outerKey) {
@@ -397,11 +394,13 @@ func (a *App) View() {
 				return false
 			}).
 			Children(func() {
-				myui.DynamicOn(a.CurrentRouteReactive, func(_ RouteID) {
-					if a.RenderView != nil {
-						a.RenderView(a)
-					}
-				})
+				if a.Store != nil && a.Store.Router != nil {
+					a.Store.Router.View(func(r *myui.Route) {
+						if a.RouteView != nil {
+							a.RouteView(r)
+						}
+					})
+				}
 				a.RenderClearOutbox(p)
 				if a.ExtraOverlay != nil {
 					a.ExtraOverlay(p)

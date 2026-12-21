@@ -104,7 +104,7 @@ func TestSettingsUpdatesPanelCheckAndRestart(t *testing.T) {
 	}
 
 	wb := New()
-	sh.RenderView = func(s *state.App) { wb.Render(s) }
+	sh.RouteView = func(*myui.Route) { wb.Render(sh) }
 	sh.Navigate("/settings/updates")
 
 	tt := myui.NewTester(sh.View, 1280, 800)

@@ -100,7 +100,7 @@ func newAgentMemoryHarness(t *testing.T, callFn func(op string, payload json.Raw
 		return route == state.RouteSessions && id == string(bundle.Sessions.Sessions[0].Id)
 	}
 	pg := New()
-	sh.RenderView = func(s *state.App) { pg.Render(s) }
+	sh.RouteView = func(*myui.Route) { pg.Render(sh) }
 	sh.Navigate(string(state.RouteAgents))
 	selectAgentItem(pg, protocol.Agent{
 		Id:      "worker-claude",
@@ -335,8 +335,8 @@ func TestAgentMemoryListScopeFilterSearchRecallCreateDelete(t *testing.T) {
 
 	// 7. Open Trajectory button navigates to /sessions/sess-42
 	mustClick(t, tt, "agent-open-trajectory")
-	if sh.Route != state.RouteSessions || sh.SubRoute != "/sess-42" {
-		t.Fatalf("expected navigation to /sessions/sess-42, got route=%q sub=%q", sh.Route, sh.SubRoute)
+	if sh.CurrentRoute() != state.RouteSessions || sh.CurrentSubRoute() != "/sess-42" {
+		t.Fatalf("expected navigation to /sessions/sess-42, got route=%q sub=%q", sh.CurrentRoute(), sh.CurrentSubRoute())
 	}
 
 	ops := stub.CallOps()

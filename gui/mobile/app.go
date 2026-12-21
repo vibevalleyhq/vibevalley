@@ -48,7 +48,6 @@ type Options struct {
 type App struct {
 	Store      *state.Store
 	Tasks      *kitcore.TaskGroup
-	Router     *myui.Router
 	ConfigDir  string
 	AppVersion string
 	FarmStage  *rich.FarmStage
@@ -64,15 +63,12 @@ type App struct {
 	DirectToken            *myui.Signal[string]
 	pairedURL, pairedToken string
 
-	SelectedChannel *myui.Signal[string]
-
 	inbox *inboxScreen
 	chat  *chatScreen
 	board *boardScreen
 	notes *notesScreen
 	farm  *farmScreen
 
-	issueSource  int
 	mainWin      atomic.Pointer[mygo.Window]
 	onQuit       atomic.Pointer[func()]
 	scrollStates map[string]*myui.ScrollState
@@ -90,13 +86,12 @@ func NewApp(opts Options) *App {
 	}
 	st := state.NewStore(opts.Dark, opts.PostUI)
 	defaultURL := strings.TrimSpace(opts.RemoteURL)
-	router := myui.NewRouter("/inbox")
-	router.SystemStack = true
+	st.Router.SystemStack = true
+	st.Router.Replace("/inbox")
 
 	return &App{
 		Store:            st,
 		Tasks:            kitcore.NewTaskGroup(context.Background()),
-		Router:           router,
 		ConfigDir:        opts.ConfigDir,
 		AppVersion:       opts.AppVersion,
 		FarmStage:        rich.NewFarmStage(),
@@ -108,7 +103,6 @@ func NewApp(opts Options) *App {
 		PairCode:         myui.NewSignal(""),
 		PairDeviceName:   myui.NewSignal(device.DefaultDeviceName()),
 		DirectToken:      myui.NewSignal(""),
-		SelectedChannel:  myui.NewSignal(""),
 		inbox:            newInboxScreen(),
 		chat:             newChatScreen(),
 		board:            newBoardScreen(),
@@ -259,8 +253,8 @@ func (a *App) RedeemPairCodeAsync(serverURL, code, deviceName string) {
 
 			a.PairingNotice.Set("")
 			a.PairingSheetOpen.Set(false)
-			if myui.Untrack(a.Router.Path) == "/pairing" {
-				a.Router.Replace("/inbox")
+			if myui.Untrack(a.Store.Router.Path) == "/pairing" {
+				a.Store.Router.Replace("/inbox")
 			}
 			device.HapticSuccess()
 		})
@@ -298,8 +292,8 @@ func (a *App) ConnectWithTokenAsync(serverURL, token, serverName string) {
 			}
 			a.rememberPair(serverURL, token, whoName)
 			a.PairingSheetOpen.Set(false)
-			if myui.Untrack(a.Router.Path) == "/pairing" {
-				a.Router.Replace("/inbox")
+			if myui.Untrack(a.Store.Router.Path) == "/pairing" {
+				a.Store.Router.Replace("/inbox")
 			}
 		})
 	})
@@ -329,11 +323,10 @@ func (a *App) Disconnect() {
 	a.Store.Bridge.SetStatus(bridge.ConnFailed, locales.MobilePairTitle())
 	a.pairedURL, a.pairedToken = "", ""
 	a.ServerName.Set("")
-	a.SelectedChannel.Set("")
 	a.PairCode.Set("")
 	a.DirectToken.Set("")
 	a.PairingSheetOpen.Set(false)
-	a.Router.Replace("/pairing")
+	a.Store.Router.Replace("/pairing")
 }
 
 func (a *App) needsPairing(conn bridge.ConnectionStatus) bool {
@@ -349,7 +342,6 @@ type mobileViewTheme struct {
 // View renders the root mobile GPU interface backed by native ui.Router (SystemStack = true).
 func (a *App) View() {
 	myui.DynamicOn(func() mobileViewTheme {
-		_ = a.Store.Rev.Get()
 		return mobileViewTheme{
 			dark:      a.Store.Dark.Get(),
 			locale:    a.Store.Locale.Get(),
@@ -365,32 +357,32 @@ func (a *App) View() {
 			_ = a.PairingBusy.Get()
 			return a.needsPairing(conn)
 		}, func(unpaired, _ bool) {
-			path := myui.Untrack(a.Router.Path)
+			path := myui.Untrack(a.Store.Router.Path)
 			if unpaired && path != "/pairing" {
-				a.Router.Replace("/pairing")
+				a.Store.Router.Replace("/pairing")
 			} else if !unpaired && path == "/pairing" {
-				a.Router.Replace("/inbox")
+				a.Store.Router.Replace("/inbox")
 			}
 		})
 
-		tabSel := myui.NewSignal(tabForPathOrDefault(myui.Untrack(a.Router.Path)))
-		myui.Watch(a.Router.Path, func(path, _ string) {
+		tabSel := myui.NewSignal(tabForPathOrDefault(myui.Untrack(a.Store.Router.Path)))
+		myui.Watch(a.Store.Router.Path, func(path, _ string) {
 			if tab, ok := tabForPath(path); ok {
 				tabSel.Set(tab)
 			}
 		})
 		myui.Watch(tabSel.Get, func(tab, _ int) {
-			if cur, ok := tabForPath(myui.Untrack(a.Router.Path)); ok && cur != tab {
-				a.Router.Replace(tabPath(tab))
+			if cur, ok := tabForPath(myui.Untrack(a.Store.Router.Path)); ok && cur != tab {
+				a.Store.Router.Replace(tabPath(tab))
 				device.HapticSelection()
 			}
 		})
 
 		showChrome := myui.NewMemo(func() bool {
-			return a.Router.Path() != "/pairing"
+			return a.Store.Router.Path() != "/pairing"
 		})
 		showTabs := myui.NewMemo(func() bool {
-			path := a.Router.Path()
+			path := a.Store.Router.Path()
 			return path != "/pairing" && !isDetailPath(path)
 		})
 
@@ -402,14 +394,14 @@ func (a *App) View() {
 				style.Background(p.Page),
 			).
 			Children(func() {
-				if !a.Router.InSystemStack() {
+				if !a.Store.Router.InSystemStack() {
 					myui.Show(showChrome, func() {
 						myui.Dynamic(func() {
 							conn := a.Store.ConnStatus.Get()
 							srvName := a.ServerName.Get()
-							title := a.Router.Title()
+							title := a.Store.Router.Title()
 							if title == "" {
-								title = a.tabTitle(tabForPathOrDefault(a.Router.Path()))
+								title = a.tabTitle(tabForPathOrDefault(a.Store.Router.Path()))
 							}
 							if srvName != "" && conn == bridge.ConnReady {
 								title = title + " · " + srvName
@@ -455,7 +447,7 @@ func (a *App) View() {
 					})
 				})
 
-				a.Router.View(func(rt *myui.Route) {
+				a.Store.Router.View(func(rt *myui.Route) {
 					a.renderRoute(rt, p)
 				}).Label("mobile-content")
 

@@ -346,8 +346,8 @@ func TestSkeletonEmptyStatesPromoteToProjectsAndBacklogBanner(t *testing.T) {
 	})
 	gotRepo := sh.Store.Router.Query("repo")
 	gotPrompt := sh.Store.Router.Query("draft")
-	if sh.Route != state.RouteProjects || gotRepo != "vibevalley" || !strings.Contains(gotPrompt, "需要加 429 退避单测") {
-		t.Fatalf("unexpected project handoff: route=%s repo=%q prompt=%q", sh.Route, gotRepo, gotPrompt)
+	if sh.CurrentRoute() != state.RouteProjects || gotRepo != "vibevalley" || !strings.Contains(gotPrompt, "需要加 429 退避单测") {
+		t.Fatalf("unexpected project handoff: route=%s repo=%q prompt=%q", sh.CurrentRoute(), gotRepo, gotPrompt)
 	}
 
 	// Connector backlog banner > 100 pending: Clear & Auto-Clean.

@@ -187,7 +187,7 @@ func (sc *notesScreen) renderDetail(a *App, noteID protocol.NoteId, p design.Pal
 		Label("mobile-notes-screen").
 		Style(style.Grow(1), style.Width(style.Fill), style.MinHeight(0)).
 		Children(func() {
-			if !a.Router.InSystemStack() {
+			if !a.Store.Router.InSystemStack() {
 				ActionButton(locales.MobileBack(), design.ButtonGhost, p).OnClick(a.CloseNote)
 			}
 			Notice(sc.notice, p)

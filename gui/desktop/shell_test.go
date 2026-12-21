@@ -49,8 +49,8 @@ func TestShellOpeningToWorkbenchNavigationAndShortcuts(t *testing.T) {
 	if err := tester.Click(locales.WebBasePlaceContentLabel()); err != nil {
 		t.Fatalf("click Notes rail button: %v", err)
 	}
-	if sh.Route != state.RouteNotes {
-		t.Fatalf("expected RouteNotes, got %s", sh.Route)
+	if sh.CurrentRoute() != state.RouteNotes {
+		t.Fatalf("expected RouteNotes, got %s", sh.CurrentRoute())
 	}
 
 	sh.ToggleCommandPalette()
@@ -102,9 +102,9 @@ func TestShellFineGrainedSliceSignalsDoNotRebuildUnrelatedViews(t *testing.T) {
 	sh.Navigate(string(state.RouteProjects))
 
 	var projectsRenders atomic.Int32
-	sh.RenderMainView = func(s *desktop.Shell) {
+	sh.RouteView = func(_ *myui.Route) {
 		myui.Dynamic(func() {
-			_ = s.Store.Sessions.Get()
+			_ = sh.Store.Sessions.Get()
 			projectsRenders.Add(1)
 		})
 	}
@@ -228,9 +228,9 @@ func TestPapertrailsDefaultLightShellAndRailNavigation(t *testing.T) {
 		if err := tester.Click(tc.click); err != nil {
 			t.Fatalf("click %q rail button: %v", tc.click, err)
 		}
-		if sh.Route != tc.wantRoute || sh.SubRoute != tc.wantSub {
+		if sh.CurrentRoute() != tc.wantRoute || sh.CurrentSubRoute() != tc.wantSub {
 			t.Fatalf("after clicking %q: got route=%s sub=%q, want route=%s sub=%q",
-				tc.click, sh.Route, sh.SubRoute, tc.wantRoute, tc.wantSub)
+				tc.click, sh.CurrentRoute(), sh.CurrentSubRoute(), tc.wantRoute, tc.wantSub)
 		}
 	}
 
@@ -245,8 +245,8 @@ func TestPapertrailsDefaultLightShellAndRailNavigation(t *testing.T) {
 		{"/dev", state.RouteDev},
 	} {
 		sh.Navigate(alias.path)
-		if sh.Route != alias.wantRoute {
-			t.Fatalf("Navigate(%q): got route=%s, want %s", alias.path, sh.Route, alias.wantRoute)
+		if sh.CurrentRoute() != alias.wantRoute {
+			t.Fatalf("Navigate(%q): got route=%s, want %s", alias.path, sh.CurrentRoute(), alias.wantRoute)
 		}
 	}
 
@@ -281,8 +281,8 @@ func TestPapertrailsDefaultLightShellAndRailNavigation(t *testing.T) {
 		sh.SetLocale(protocol.LocaleZh)
 		sh.Navigate(string(state.RouteBoard))
 		query := myui.NewSignal("")
-		sh.RenderMainView = func(s *desktop.Shell) {
-			p := s.Env.Palette
+		sh.RouteView = func(_ *myui.Route) {
+			p := sh.Env.Palette
 			design.Toolbar(p, func() {
 				design.SearchField(query, "搜索工单", p)
 				design.ActionButtonWithIcon("filter", "筛选", design.ButtonSecondary, p)
@@ -553,5 +553,57 @@ func TestShellRailUpdateReadyOneClickInstall(t *testing.T) {
 	}
 	if got := sh.UpdateSnapshot().Phase; got != updater.UpdateInstalling {
 		t.Fatalf("expected UpdateInstalling phase after click, got %q", got)
+	}
+}
+
+func TestShellSingleLocationHookFireAndVDPResolvedThemeDark(t *testing.T) {
+	b := bridge.NewBridge(nil)
+	b.SetStatus(bridge.ConnReady, "")
+	sh := desktop.NewDefaultShell(b, platform.NewHost())
+	defer sh.Close()
+	sh.OpeningVisible = false
+
+	var locations []string
+	sh.OnRouterLocation = func(loc string) {
+		locations = append(locations, loc)
+	}
+
+	tt := myui.NewTester(sh.View, 1280, 800)
+	defer tt.Close()
+	tt.Frame()
+
+	// Navigate must fire OnRouterLocation exactly ONCE (no duplicate Watch fire).
+	sh.Navigate("/notes/doc-1")
+	tt.Frame()
+	if len(locations) != 1 || locations[0] != "/notes/doc-1" {
+		t.Fatalf("expected OnRouterLocation fired once with /notes/doc-1, got %v", locations)
+	}
+
+	// Direct Router.Push must also fire OnRouterLocation once and sync CurrentRoute/CurrentSubRoute.
+	sh.Store.Router.Push("/board/iss-7")
+	tt.Frame()
+	if len(locations) != 2 || locations[1] != "/board/iss-7" {
+		t.Fatalf("expected second OnRouterLocation /board/iss-7, got %v", locations)
+	}
+	if sh.CurrentRoute() != state.RouteBoard || sh.CurrentSubRoute() != "/iss-7" {
+		t.Fatalf("expected route=/board sub=/iss-7, got %s %q", sh.CurrentRoute(), sh.CurrentSubRoute())
+	}
+
+	// VDP metrics ThemeDark must report actual resolved dark mode (Store.Dark), even when ThemeChoice == "system".
+	sh.Port.ResolveSystemDark = func() bool { return true }
+	sh.SetTheme("system")
+	raw, err := json.Marshal(sh.VDPMetricsJSON(1280, 800))
+	if err != nil {
+		t.Fatalf("marshal VDPMetricsJSON: %v", err)
+	}
+	var parsed struct {
+		ThemeDark bool   `json:"themeDark"`
+		Route     string `json:"route"`
+	}
+	if err := json.Unmarshal(raw, &parsed); err != nil {
+		t.Fatalf("unmarshal VDPMetricsJSON: %v", err)
+	}
+	if !parsed.ThemeDark || parsed.Route != "/board" {
+		t.Fatalf("expected ThemeDark=true Route=/board for system dark theme, got %+v", parsed)
 	}
 }

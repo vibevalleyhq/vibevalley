@@ -562,9 +562,9 @@ func (pg *Page) renderBody(s *state.App) {
 				w -= state.ResponsiveLayoutForWidth(w).RailWidth
 			}
 			if s != nil && s.SplitSig != nil && s.SplitSig.Get() {
-				ratio := float32(0.5)
-				if s.SplitRatioSig != nil && s.SplitRatioSig.Get() > 0 {
-					ratio = s.SplitRatioSig.Get()
+				ratio := s.SplitRatioReactive()
+				if ratio <= 0 {
+					ratio = 0.5
 				}
 				w *= ratio
 			}
@@ -589,15 +589,10 @@ func (pg *Page) renderBody(s *state.App) {
 		}, func(req protocol.SayRequest, done func(error)) { pg.ShareUpdateToChannel(s, req, done) })
 		chooseRepo := pg.templatePicker(s, s.Env.Palette)
 		myui.Dynamic(func() {
-			if s != nil && s.Store != nil {
-				if s.Store.Farm != nil {
-					_ = s.Store.Farm.Get()
-				}
-				if s.Store.Board != nil {
-					_ = s.Store.Board.Get()
-				}
-			}
 			s.TrackSlices(protocol.SliceMaskFarm | protocol.SliceMaskBoard)
+			if s != nil && s.Store != nil && s.Store.Rev != nil {
+				_ = s.Store.Rev.Get()
+			}
 			state.TrackLocal(pg.hudRev)
 			shopOpen := pg.ShopOpen.Get()
 			curLayout := layout.Get()

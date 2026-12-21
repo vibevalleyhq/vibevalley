@@ -17,6 +17,7 @@ import (
 )
 
 type farmScreen struct {
+	stageRev  *myui.Signal[uint64]
 	shopOpen  *myui.Signal[bool]
 	plotsOpen *myui.Signal[bool]
 	busy      *myui.Signal[bool]
@@ -27,6 +28,7 @@ type farmScreen struct {
 
 func newFarmScreen() *farmScreen {
 	return &farmScreen{
+		stageRev:  myui.NewSignal[uint64](0),
 		shopOpen:  myui.NewSignal(false),
 		plotsOpen: myui.NewSignal(false),
 		busy:      myui.NewSignal(false),
@@ -43,7 +45,7 @@ func newFarmScreen() *farmScreen {
 func (sc *farmScreen) render(a *App, p design.Palette) {
 	myui.Dynamic(func() {
 		frame := a.Store.Farm.Get()
-		_ = a.Store.Rev.Get()
+		_ = sc.stageRev.Get()
 
 		a.FarmStage.Render(
 			&frame,
@@ -51,7 +53,7 @@ func (sc *farmScreen) render(a *App, p design.Palette) {
 			func() {
 				a.FarmStage.CycleTimeOfDay()
 				device.HapticSelection()
-				a.Store.Bump()
+				sc.stageRev.Update(func(v uint64) uint64 { return v + 1 })
 			},
 			func() {
 				sc.shopOpen.Set(true)

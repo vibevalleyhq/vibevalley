@@ -41,7 +41,7 @@ func (pg *Page) snapshotSessions(s *state.App) sessionsSnapshot {
 	slice := &sliceVal
 	allSessions := slice.Sessions
 	selID := pg.SelectedSessionID
-	if subID := strings.TrimPrefix(strings.TrimSpace(s.SubRoute), "/"); subID != "" {
+	if subID := strings.TrimPrefix(strings.TrimSpace(s.CurrentSubRoute()), "/"); subID != "" {
 		selID = subID
 	}
 	activeTab := pg.SessionTab
@@ -107,7 +107,7 @@ func (pg *Page) snapshotSessions(s *state.App) sessionsSnapshot {
 	if selected == nil && (scope != "all" || query != "") {
 		selID = ""
 	}
-	if selected == nil && len(sessions) > 0 && (s.SubRoute == "" || scope != "all" || query != "") {
+	if selected == nil && len(sessions) > 0 && (s.CurrentSubRoute() == "" || scope != "all" || query != "") {
 		selected = &sessions[0]
 		selID = string(selected.Id)
 	}
@@ -130,13 +130,20 @@ func (pg *Page) snapshotSessions(s *state.App) sessionsSnapshot {
 	}
 }
 
+func trackSessions(s *state.App) {
+	s.TrackSlices(protocol.SliceMaskSessions)
+	if s != nil && s.Store != nil && s.Store.Rev != nil {
+		_ = s.Store.Rev.Get()
+	}
+}
+
 // Render mounts the Sessions route inside the Shell main content pane.
 func (pg *Page) Render(s *state.App) {
 	p := s.Env.Palette
 	snapFn := func() sessionsSnapshot { return pg.snapshotSessions(s) }
 
 	myui.Watch(func() string {
-		s.TrackSlices(protocol.SliceMaskSessions)
+		trackSessions(s)
 		return snapFn().SelectedID
 	}, func(sid, _ string) {
 		if sid != "" {
@@ -149,7 +156,7 @@ func (pg *Page) Render(s *state.App) {
 		Style(style.Grow(1), style.MinHeight(0), style.Height(style.Percent(100)), style.Background(p.Page)).
 		Children(func() {
 			myui.Dynamic(func() {
-				s.TrackSlices(protocol.SliceMaskSessions)
+				trackSessions(s)
 				snap := snapFn()
 				design.Toolbar(p, func() {
 					design.Text(locales.SessionsSessions(), design.RoleHeading, p, style.SingleLine(true))
@@ -172,7 +179,7 @@ func (pg *Page) Render(s *state.App) {
 						s.Bump()
 					}, p)
 
-					design.IconButton("sidebarRight", locales.SessionsSplitTerminal(), s.SplitPaneOpen, p).OnClick(func() {
+					design.IconButton("sidebarRight", locales.SessionsSplitTerminal(), s.SplitPaneOpen(), p).OnClick(func() {
 						if s.OnOpenTerminal != nil {
 							s.OnOpenTerminal("")
 						}
@@ -190,7 +197,7 @@ func (pg *Page) Render(s *state.App) {
 						Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0), style.Height(style.Percent(100))).
 						Children(func() {
 							s.PersistentScroll(p, "sessions:detail", func() {
-								s.TrackSlices(protocol.SliceMaskSessions)
+								trackSessions(s)
 								snap := snapFn()
 								myui.Column().Style(style.Width(style.Percent(100)), style.Padding(16), style.Gap(12)).Children(func() {
 									switch snap.ActiveTab {

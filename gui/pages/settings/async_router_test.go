@@ -77,7 +77,7 @@ func newGatedHarness(t *testing.T) (*Page, *state.App, *gatedSettingsTransport) 
 	sh := state.NewApp(b, false)
 	sh.Locale = protocol.LocaleZh
 	pg := New()
-	sh.RenderView = func(s *state.App) { pg.Render(s) }
+	sh.RouteView = func(*myui.Route) { pg.Render(sh) }
 	t.Cleanup(func() {
 		pg.Close()
 		sh.Close()

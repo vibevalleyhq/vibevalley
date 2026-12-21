@@ -19,9 +19,10 @@ import (
 func (st *Page) Render(s *state.App) {
 	p := s.Env.Palette
 	readTab := func() string {
-		if strings.HasPrefix(s.SubRoute, "/retro") {
+		sub := s.CurrentSubRoute()
+		if strings.HasPrefix(sub, "/retro") {
 			st.tab = "retro"
-		} else if strings.HasPrefix(s.SubRoute, "/runs") {
+		} else if strings.HasPrefix(sub, "/runs") {
 			st.tab = "runs"
 		}
 		if st.tab == "" {
@@ -106,7 +107,7 @@ func renderDashboardHeader(s *state.App, p design.Palette, st *Page, tab string,
 						{ID: "runs", Label: locales.DashboardRuns(), TestLabel: "Runs", Count: activeCount},
 					}, tab, func(next string) {
 						st.tab = next
-						s.SubRoute = ""
+						s.RecordSelection(state.RouteDashboard, "")
 						s.Bump()
 					}, p)
 
@@ -129,8 +130,8 @@ func renderDashboardHeader(s *state.App, p design.Palette, st *Page, tab string,
 							style.Cursor(style.CursorPointer),
 						).
 						OnClick(func() {
-							if s != nil && s.Store != nil && s.Store.Router != nil {
-								s.Store.Router.Push("/channels?dm=" + url.QueryEscape("orchestrator"))
+							if s != nil {
+								s.Navigate("/channels?dm=" + url.QueryEscape("orchestrator"))
 							}
 						}).
 						Children(func() {

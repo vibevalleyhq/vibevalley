@@ -113,7 +113,6 @@ func (sc *boardScreen) renderList(a *App, p design.Palette) {
 			mymobile.PageView(sc.lanePage, len(boardLanes), func(pageIdx int) {
 				laneStatus := boardLanes[pageIdx]
 				laneIssuesMemo := myui.NewMemoFunc(func() []protocol.Issue {
-					_ = a.Store.Rev.Get()
 					boardSlice := a.Store.Board.Get()
 					var laneIssues []protocol.Issue
 					for _, iss := range boardSlice.Issues {
@@ -197,7 +196,7 @@ func (sc *boardScreen) renderDetail(a *App, issueID string, p design.Palette) {
 		Label("mobile-board-screen").
 		Style(style.Grow(1), style.Width(style.Fill), style.MinHeight(0)).
 		Children(func() {
-			if !a.Router.InSystemStack() {
+			if !a.Store.Router.InSystemStack() {
 				ActionButton(a.IssueBackLabel(), design.ButtonGhost, p).Key("mobile-issue-back").Style(style.AlignSelf(style.Start)).OnClick(a.CloseIssue)
 			}
 			design.ScrollContainer(p, func() {

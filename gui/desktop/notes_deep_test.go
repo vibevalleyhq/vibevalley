@@ -14,8 +14,8 @@ func TestBoardAndNotesDeepShellRoutesStayPanicFree(t *testing.T) {
 	for _, route := range []state.RouteID{state.RouteBoard, state.RouteNotes} {
 		sh.Navigate(string(route))
 		tester.Frame()
-		if sh.Route != route {
-			t.Fatalf("expected route %s, got %s", route, sh.Route)
+		if sh.CurrentRoute() != route {
+			t.Fatalf("expected route %s, got %s", route, sh.CurrentRoute())
 		}
 	}
 	_ = wb

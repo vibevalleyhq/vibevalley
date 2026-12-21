@@ -93,8 +93,8 @@ func newSeededSessionsHarness(t *testing.T, sessions []protocol.SessionView, cal
 
 	s := state.NewApp(b, true)
 	pg := New()
-	s.RenderView = func(sh *state.App) {
-		pg.Render(sh)
+	s.RouteView = func(*myui.Route) {
+		pg.Render(s)
 	}
 	s.Navigate(string(state.RouteSessions))
 

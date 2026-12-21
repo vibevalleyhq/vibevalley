@@ -44,45 +44,49 @@ func (s *Shell) computerSnapshot() (*protocol.InboxSlice, computerPanel, bool) {
 		status, _ := s.Bridge.Status()
 		connected = status == bridge.ConnReady
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	var inboxVal protocol.InboxSlice
-	if s.Store != nil && s.Store.Inbox != nil {
-		inboxVal = s.Store.Inbox.Peek()
-	}
-	inbox := &inboxVal
-	panel := &s.computer
-	stopped := inbox.ComputerTakeover != nil && inbox.ComputerTakeover.Tripped
-	staleReset := panel.awaitingSlice && stopped && panel.minUpdatedAt > 0 && inbox.ComputerTakeover.UpdatedAt <= panel.minUpdatedAt
-	if !panel.busy() && connected && inbox.Seq >= panel.minSeq && !staleReset && (panel.awaitingSlice || stopped) {
-		panel.feedback = island.ComputerIdle
-		panel.awaitingSlice = false
-		panel.minUpdatedAt = 0
-	}
-	if !connected || !stopped || panel.confirmSeq != inbox.Seq {
-		panel.confirm = false
-	}
-	if panel.feedback == island.ComputerIdle && inbox.ComputerTakeover == nil {
-		panel.details = false
-	}
-	return inbox, *panel, connected
+	var inbox *protocol.InboxSlice
+	var snap computerPanel
+	s.WithLock(func() {
+		var inboxVal protocol.InboxSlice
+		if s.Store != nil && s.Store.Inbox != nil {
+			inboxVal = s.Store.Inbox.Peek()
+		}
+		inbox = &inboxVal
+		panel := &s.computer
+		stopped := inbox.ComputerTakeover != nil && inbox.ComputerTakeover.Tripped
+		staleReset := panel.awaitingSlice && stopped && panel.minUpdatedAt > 0 && inbox.ComputerTakeover.UpdatedAt <= panel.minUpdatedAt
+		if !panel.busy() && connected && inbox.Seq >= panel.minSeq && !staleReset && (panel.awaitingSlice || stopped) {
+			panel.feedback = island.ComputerIdle
+			panel.awaitingSlice = false
+			panel.minUpdatedAt = 0
+		}
+		if !connected || !stopped || panel.confirmSeq != inbox.Seq {
+			panel.confirm = false
+		}
+		if panel.feedback == island.ComputerIdle && inbox.ComputerTakeover == nil {
+			panel.details = false
+		}
+		snap = *panel
+	})
+	return inbox, snap, connected
 }
 
 func (s *Shell) showComputerDetails(confirm bool) {
 	inbox, panel, connected := s.computerSnapshot()
-	s.mu.Lock()
-	s.computer.details = true
-	s.computer.confirm = confirm && connected && panel.feedback == island.ComputerIdle && inbox.ComputerTakeover != nil && inbox.ComputerTakeover.Tripped
-	s.computer.confirmSeq = inbox.Seq
-	s.mu.Unlock()
+	s.WithLock(func() {
+		s.computer.details = true
+		s.computer.confirm = confirm && connected && panel.feedback == island.ComputerIdle && inbox.ComputerTakeover != nil && inbox.ComputerTakeover.Tripped
+		s.computer.confirmSeq = inbox.Seq
+	})
 	s.BumpChrome()
 }
 
 func (s *Shell) closeComputerDetails() bool {
-	s.mu.Lock()
-	open := s.computer.details
-	s.computer.details, s.computer.confirm = false, false
-	s.mu.Unlock()
+	open := false
+	s.WithLock(func() {
+		open = s.computer.details
+		s.computer.details, s.computer.confirm = false, false
+	})
 	if open {
 		s.BumpChrome()
 	}
@@ -110,9 +114,9 @@ func (s *Shell) requestComputerAction(action string) {
 	default:
 		return
 	}
-	s.mu.Lock()
-	s.computer = computerPanel{feedback: pending, minSeq: inbox.Seq + 1}
-	s.mu.Unlock()
+	s.WithLock(func() {
+		s.computer = computerPanel{feedback: pending, minSeq: inbox.Seq + 1}
+	})
 	s.BumpChrome()
 	s.SyncIsland()
 	s.RunAsync("desktop-input-"+action, func(parentCtx context.Context) {
@@ -127,17 +131,17 @@ func (s *Shell) requestComputerAction(action string) {
 			if action == "reset" {
 				valid = valid && !result.Tripped
 			}
-			s.mu.Lock()
-			s.computer.feedback = island.ComputerStateUnknown
-			if action == "trip" {
-				s.computer.feedback = island.ComputerStopUnknown
-			}
-			// A new inbox update can still predate the request on the server.
-			if valid {
-				s.computer.minUpdatedAt = max(s.computer.minUpdatedAt, result.UpdatedAt)
-			}
-			s.computer.awaitingSlice = valid && !result.Tripped
-			s.mu.Unlock()
+			s.WithLock(func() {
+				s.computer.feedback = island.ComputerStateUnknown
+				if action == "trip" {
+					s.computer.feedback = island.ComputerStopUnknown
+				}
+				// A new inbox update can still predate the request on the server.
+				if valid {
+					s.computer.minUpdatedAt = max(s.computer.minUpdatedAt, result.UpdatedAt)
+				}
+				s.computer.awaitingSlice = valid && !result.Tripped
+			})
 			now, current, online := s.computerSnapshot()
 			s.BumpChrome()
 			s.SyncIsland()

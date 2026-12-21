@@ -33,7 +33,7 @@ func (w *Workbench) bindTargets(s *Shell) {
 				if c := s.Store.Collab.Peek(); c.Chat != nil {
 					for _, channel := range c.Chat.Channels {
 						if channel.Id == id && channel.Archived == nil {
-							if w.Channels.SelectedChannel() != id || s.Route == state.RouteChannels {
+							if w.Channels.SelectedChannel() != id || s.CurrentRoute() == state.RouteChannels {
 								w.Channels.LocateChannel(s.App, id)
 							}
 							return true

@@ -433,8 +433,13 @@ func (pg *Page) isConnectorBusy(id string) bool {
 
 func trackSignals(s *state.App) {
 	s.TrackSlices(protocol.SliceMaskOps)
-	if s != nil && s.Store.ConnStatus != nil {
-		_ = s.Store.ConnStatus.Get()
+	if s != nil && s.Store != nil {
+		if s.Store.Rev != nil {
+			_ = s.Store.Rev.Get()
+		}
+		if s.Store.ConnStatus != nil {
+			_ = s.Store.ConnStatus.Get()
+		}
 	}
 }
 

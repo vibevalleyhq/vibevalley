@@ -7,6 +7,7 @@ import (
 	"maps"
 	"slices"
 	"sync"
+	"sync/atomic"
 
 	myi18n "github.com/egoist/mygo/i18n"
 	myui "github.com/egoist/mygo/ui"
@@ -83,6 +84,7 @@ func NewStoreWithBridge(b *bridge.Bridge, dark bool, postUI func(func())) *Store
 		Locale:     myui.NewSignal(protocol.LocaleZh),
 		postUI:     postUI,
 	}
+	s.ApplyLocale(protocol.LocaleZh)
 	if ownedBridge {
 		s.Bridge.SetOnWakeSlice(s.onBridgeWake)
 	}
@@ -295,22 +297,77 @@ func (s *Store) Bump() {
 	s.Rev.Update(func(v uint64) uint64 { return v + 1 })
 }
 
-// SetDark updates the Paper palette mode on the UI thread.
+var (
+	localeBridgeOnce sync.Once
+	localeBridgeTag  atomic.Pointer[string]
+)
+
+// LocaleToBCP47 maps VibeValley's protocol.Locale to a BCP 47 tag ("zh-Hans" or "en").
+func LocaleToBCP47(loc protocol.Locale) string {
+	if loc == protocol.LocaleEn {
+		return "en"
+	}
+	return "zh-Hans"
+}
+
+// InstallLocaleBridge updates the active locale tag used by MyGo's i18n package
+// through a single process-wide sync.Once hook.
+func InstallLocaleBridge(tag string) {
+	t := tag
+	localeBridgeTag.Store(&t)
+	localeBridgeOnce.Do(func() {
+		myi18n.SetLocaleFunc(func() string {
+			if p := localeBridgeTag.Load(); p != nil {
+				return *p
+			}
+			return "zh-Hans"
+		})
+	})
+}
+
+// ApplyDark updates the Paper palette mode and Dark signal on the UI thread without bumping Rev.
+func (s *Store) ApplyDark(dark bool) {
+	if s == nil {
+		return
+	}
+	if s.Env != nil {
+		s.Env.SetDark(dark)
+	}
+	if s.Dark != nil {
+		s.Dark.Set(dark)
+	}
+}
+
+// SetDark updates the Paper palette mode on the UI thread and bumps Rev.
 func (s *Store) SetDark(dark bool) {
-	s.Env.SetDark(dark)
-	s.Dark.Set(dark)
+	if s == nil {
+		return
+	}
+	s.ApplyDark(dark)
 	s.Bump()
 }
 
-// SetLocale switches active locale ("zh" or "en") across core projections and MyGo i18n.
-func (s *Store) SetLocale(loc protocol.Locale) {
-	tag := "zh-Hans"
-	if loc == protocol.LocaleEn {
-		tag = "en"
+// ApplyLocale switches active locale ("zh" or "en") across core projections, the single
+// MyGo i18n bridge, and Store.Locale without bumping Rev. Returns the normalized locale.
+func (s *Store) ApplyLocale(loc protocol.Locale) protocol.Locale {
+	if loc != protocol.LocaleEn {
+		loc = protocol.LocaleZh
 	}
+	tag := LocaleToBCP47(loc)
+	InstallLocaleBridge(tag)
 	core.SetLocale(tag)
-	myi18n.SetLocaleFunc(func() string { return tag })
-	s.Locale.Set(loc)
+	if s != nil && s.Locale != nil {
+		s.Locale.Set(loc)
+	}
+	return loc
+}
+
+// SetLocale switches active locale ("zh" or "en") across core projections, MyGo i18n, and bumps Rev.
+func (s *Store) SetLocale(loc protocol.Locale) {
+	if s == nil {
+		return
+	}
+	s.ApplyLocale(loc)
 	s.Bump()
 }
 

@@ -527,7 +527,7 @@ func settingsTabDesc(tab string, zh bool) string {
 func (pg *Page) snapshotSettingsTab(s *state.App) (string, string, string) {
 	tab := pg.Tab
 	if s != nil {
-		if routed := resolveSettingsSubRoute(s.SubRoute); routed != "" {
+		if routed := resolveSettingsSubRoute(s.CurrentSubRoute()); routed != "" {
 			tab = routed
 		}
 	}

@@ -86,7 +86,7 @@ func TestSettingsConnectorsWeixinQRAndCanonicalIDs(t *testing.T) {
 	sh := state.NewApp(b, false)
 	sh.Locale = protocol.LocaleZh
 	wb := New()
-	sh.RenderView = func(s *state.App) { wb.Render(s) }
+	sh.RouteView = func(*myui.Route) { wb.Render(sh) }
 	sh.Navigate("/settings/connectors")
 
 	tester := myui.NewTester(sh.View, 1280, 800)
@@ -234,7 +234,7 @@ func TestSettingsConnectorOutboxClearAndAutoDropToggle(t *testing.T) {
 
 	sh := state.NewApp(b, false)
 	wb := New()
-	sh.RenderView = func(s *state.App) { wb.Render(s) }
+	sh.RouteView = func(*myui.Route) { wb.Render(sh) }
 	wb.Tab = "connectors"
 	sh.Navigate(string(state.RouteSettings))
 

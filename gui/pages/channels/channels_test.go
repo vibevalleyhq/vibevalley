@@ -150,7 +150,7 @@ func newSeededChannelsHarness(t *testing.T) (*Page, *state.App, *stubTransport) 
 		sh.Store.SyncSignalsFromBridge(mask)
 	})
 	pg := New()
-	sh.RenderView = func(s *state.App) { pg.Render(s) }
+	sh.RouteView = func(*myui.Route) { pg.Render(sh) }
 	sh.ExtraOverlay = func(p design.Palette) { pg.RenderQuickSwitcher(sh, p, nil, nil) }
 	sh.OnSelectTarget = func(route state.RouteID, id string) bool {
 		if route == state.RouteChannels {
@@ -337,8 +337,8 @@ func TestQuickSwitcherFuzzyJumpRankingAndLayerStack(t *testing.T) {
 		t.Fatalf("click switcher-item-session-sess-1: %v", err)
 	}
 	tester.Frame()
-	if sh.Route != state.RouteSessions || sh.SubRoute != "/sess-1" || slices.Contains(stub.CallOps(), protocol.OpChannelDirectCreate.Op()) {
-		t.Fatalf("expected existing run without DM creation, got %s %s %v", sh.Route, sh.SubRoute, stub.CallOps())
+	if sh.CurrentRoute() != state.RouteSessions || sh.CurrentSubRoute() != "/sess-1" || slices.Contains(stub.CallOps(), protocol.OpChannelDirectCreate.Op()) {
+		t.Fatalf("expected existing run without DM creation, got %s %s %v", sh.CurrentRoute(), sh.CurrentSubRoute(), stub.CallOps())
 	}
 }
 
@@ -426,8 +426,8 @@ func TestRightPanelsComposerAutocompleteAndShikiCard(t *testing.T) {
 		t.Fatalf("click NoteCard: %v", err)
 	}
 	tester.Frame()
-	if sh.Route != state.RouteNotes {
-		t.Fatalf("expected RouteNotes after clicking NoteCard, got %s", sh.Route)
+	if sh.CurrentRoute() != state.RouteNotes {
+		t.Fatalf("expected RouteNotes after clicking NoteCard, got %s", sh.CurrentRoute())
 	}
 
 	// 4. Shiki code card wrap + copy.
@@ -468,8 +468,8 @@ func TestInlineIssueChipCallbackAndAll24RPCsWired(t *testing.T) {
 	if err := chipTester.Click("channel-issue-chip-#1"); err != nil {
 		t.Fatalf("click channel-issue-chip-#1: %v", err)
 	}
-	if sh.Route != state.RouteBoard || selectedIssue != "iss-1" {
-		t.Fatalf("expected RouteBoard + selectedIssue=iss-1, got route=%s issue=%q", sh.Route, selectedIssue)
+	if sh.CurrentRoute() != state.RouteBoard || selectedIssue != "iss-1" {
+		t.Fatalf("expected RouteBoard + selectedIssue=iss-1, got route=%s issue=%q", sh.CurrentRoute(), selectedIssue)
 	}
 
 	// All 24 channel RPC endpoints.

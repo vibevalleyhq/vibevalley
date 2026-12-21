@@ -5,8 +5,6 @@ import (
 	"errors"
 	"sync"
 	"time"
-
-	"vibevalley.dev/vibevalley/gui/host/platform"
 )
 
 // TerminalGridSnapshot captures the visible character grid of an active embedded PTY terminal.
@@ -107,9 +105,9 @@ func (s *Shell) RunOnUI(ctx context.Context, fn func()) error {
 	if fn == nil {
 		return nil
 	}
-	if s != nil && s.Host != nil && s.Host.MainWindow() != nil && platform.IsAppRunning() {
+	if s != nil && s.IsLiveUI() {
 		done := make(chan struct{})
-		s.Host.Update(func() {
+		s.UpdateOnMain(func() {
 			defer close(done)
 			fn()
 		})

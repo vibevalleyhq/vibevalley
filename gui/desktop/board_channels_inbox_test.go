@@ -349,8 +349,8 @@ func TestChannelsComposerOptimisticSendAndNoteCardNav(t *testing.T) {
 		t.Fatalf("click NoteCard: %v", err)
 	}
 	tester.Frame()
-	if sh.Route != state.RouteNotes || wb.Notes.SelectedNoteID.Peek() != "note-oauth" {
-		t.Fatalf("expected RouteNotes after clicking NoteCard, got %s", sh.Route)
+	if sh.CurrentRoute() != state.RouteNotes || wb.Notes.SelectedNoteID.Peek() != "note-oauth" {
+		t.Fatalf("expected RouteNotes after clicking NoteCard, got %s", sh.CurrentRoute())
 	}
 }
 
@@ -403,8 +403,8 @@ func TestInboxFiltersBatchActionsVoiceBarAndNavigation(t *testing.T) {
 		t.Fatalf("click inbox item inb-2: %v", err)
 	}
 	tester.Frame()
-	if sh.Route != state.RouteBoard || wb.Board.SelectedIssue() != "iss-1" {
-		t.Fatalf("expected RouteBoard + SelectedIssueID=iss-1, got route=%s issue=%q", sh.Route, wb.Board.SelectedIssue())
+	if sh.CurrentRoute() != state.RouteBoard || wb.Board.SelectedIssue() != "iss-1" {
+		t.Fatalf("expected RouteBoard + SelectedIssueID=iss-1, got route=%s issue=%q", sh.CurrentRoute(), wb.Board.SelectedIssue())
 	}
 
 	// Navigate back to Inbox and run batch Mark All Read + Archive All.
@@ -579,8 +579,8 @@ func TestBoardAllModesAndChannelsRichTimelineVisualParity(t *testing.T) {
 		t.Fatalf("click rich NoteCard: %v", err)
 	}
 	tester.Frame()
-	if sh.Route != state.RouteNotes || wb.Notes.SelectedNoteID.Peek() != "note-weekly-rec" {
-		t.Fatalf("expected RouteNotes, got %s", sh.Route)
+	if sh.CurrentRoute() != state.RouteNotes || wb.Notes.SelectedNoteID.Peek() != "note-weekly-rec" {
+		t.Fatalf("expected RouteNotes, got %s", sh.CurrentRoute())
 	}
 
 	if outDir := os.Getenv("VV_ACCEPT_SHOTS_DIR"); outDir != "" {

@@ -183,7 +183,7 @@ func TestSettingsMcpPanelHostInstallAndCustomServers(t *testing.T) {
 	sh := state.NewApp(b, false)
 	sh.Locale = protocol.LocaleEn
 	wb := New()
-	sh.RenderView = func(s *state.App) { wb.Render(s) }
+	sh.RouteView = func(*myui.Route) { wb.Render(sh) }
 	sh.Navigate("/settings/mcp")
 
 	tester := myui.NewTester(sh.View, 1280, 1400)
@@ -284,7 +284,7 @@ func TestSettingsMcpAsyncLoadNoDeadlock(t *testing.T) {
 	sh := state.NewApp(b, false)
 	sh.Locale = protocol.LocaleZh
 	wb := New()
-	sh.RenderView = func(s *state.App) { wb.Render(s) }
+	sh.RouteView = func(*myui.Route) { wb.Render(sh) }
 	defer wb.Close()
 
 	sh.Navigate("/settings/general")

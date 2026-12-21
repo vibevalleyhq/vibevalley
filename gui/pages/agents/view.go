@@ -15,6 +15,13 @@ import (
 	"vibevalley.dev/vibevalley/locales"
 )
 
+func trackAgents(s *state.App) {
+	s.TrackSlices(protocol.SliceMaskSessions | protocol.SliceMaskBoard | protocol.SliceMaskOps)
+	if s != nil && s.Store != nil && s.Store.Rev != nil {
+		_ = s.Store.Rev.Get()
+	}
+}
+
 // Render mounts the AI Teammates management route inside the desktop Shell.
 func (st *Page) Render(s *state.App) {
 	p := s.Env.Palette
@@ -30,7 +37,7 @@ func (st *Page) Render(s *state.App) {
 		Style(style.Grow(1), style.MinHeight(0), style.Height(style.Percent(100)), style.Background(p.Page)).
 		Children(func() {
 			myui.Dynamic(func() {
-				s.TrackSlices(protocol.SliceMaskSessions | protocol.SliceMaskBoard | protocol.SliceMaskOps)
+				trackAgents(s)
 				allAgents := slices.Clone(st.agents)
 				roleFilter := st.roleFilter
 				if roleFilter == "" {
@@ -49,7 +56,7 @@ func (st *Page) Render(s *state.App) {
 			})
 			myui.Box().Style(style.Grow(1), style.Width(style.Percent(100)), style.MinHeight(0)).Children(func() {
 				s.PersistentScroll(p, "agents:main", func() {
-					s.TrackSlices(protocol.SliceMaskSessions | protocol.SliceMaskBoard | protocol.SliceMaskOps)
+					trackAgents(s)
 					renderAgentsScrollBody(s, p, st)
 				})
 			})
@@ -423,8 +430,8 @@ func renderOrchestratorRow(s *state.App, p design.Palette, st *Page, ag protocol
 			// Right actions: chat + lock + chevron
 			myui.Row().Style(style.NoShrink(true), style.Align(style.Center), style.Gap(6)).Children(func() {
 				design.IconButton("chat", locales.AgentsChatWithOrchestrator(), false, p).OnClick(func() {
-					if s != nil && s.Store != nil && s.Store.Router != nil {
-						s.Store.Router.Push("/channels?dm=" + url.QueryEscape(ag.Id))
+					if s != nil {
+						s.Navigate("/channels?dm=" + url.QueryEscape(ag.Id))
 					}
 				})
 				myui.Box().Style(style.Width(24), style.Height(24), style.Align(style.Center), style.Justify(style.Center)).Children(func() {

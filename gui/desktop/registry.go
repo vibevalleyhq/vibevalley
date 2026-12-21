@@ -62,8 +62,6 @@ type Workbench struct {
 	// Optional per-instance overrides for Notes & Media routes.
 	NotesOverride RouteRenderer
 	MediaOverride RouteRenderer
-
-	lastAppliedLoc string
 }
 
 // NewWorkbench initializes a Workbench with defaults matching VibeValley's native desktop shell.
@@ -193,18 +191,10 @@ func (w *Workbench) Bind(s *Shell) {
 		Locale: func() string {
 			return string(s.Locale)
 		},
-		HasLiveWindow: func() bool {
-			return platform.IsAppRunning() && s.Host != nil && s.Host.MainWindow() != nil
-		},
-		PostUI: func(fn func()) {
-			if s.Host != nil {
-				s.Host.Update(fn)
-				return
-			}
-			fn()
-		},
+		HasLiveWindow: s.IsLiveUI,
+		PostUI:        s.UpdateOnMain,
 		Bump: func() {
-			if platform.IsAppRunning() && s.Host != nil {
+			if s.IsLiveUI() {
 				s.WakeFromBackground()
 				return
 			}
@@ -248,7 +238,7 @@ func (w *Workbench) Bind(s *Shell) {
 	w.Lightbox.SetHooks(hooks)
 
 	w.Projects.BindShellWidths(s.SidebarWidthSig, s.RightPaneWidthSig)
-	s.RenderRouter = func(r *myui.Route) { w.RenderRouterPage(s, r) }
+	s.RouteView = func(r *myui.Route) { w.RenderRouterPage(s, r) }
 	s.OnRouterLocation = func(loc string) { w.applyRouterLocation(s, loc) }
 	s.RenderSplitPane = func(sh *Shell) { w.RenderSplitPane(sh) }
 	providerSyncNeeded := myui.NewSignal(false)
@@ -281,7 +271,7 @@ func (w *Workbench) Bind(s *Shell) {
 	}
 	s.OnCreateShareCard = func() {
 		selSession := ""
-		if s.Route == state.RouteSessions {
+		if s.CurrentRoute() == state.RouteSessions {
 			selSession = w.Sessions.SelectedSession()
 		}
 		text, source, model := w.Projects.ActiveShareContext(selSession)
@@ -323,10 +313,6 @@ func (w *Workbench) applyRouterLocation(s *Shell, loc string) {
 	if w == nil || s == nil || strings.TrimSpace(loc) == "" {
 		return
 	}
-	if w.lastAppliedLoc == loc {
-		return
-	}
-	w.lastAppliedLoc = loc
 
 	u, err := url.Parse(loc)
 	if err != nil {
@@ -477,7 +463,12 @@ func (w *Workbench) RenderRouterPage(s *Shell, r *myui.Route) {
 		})
 	case r.Match("/dev/{rest...}"):
 		r.Title(locales.DevtoolsDevtoolsInspector)
-		w.Dev.Render(s.App)
+		myui.Dynamic(func() {
+			if s.Store != nil && s.Store.Rev != nil {
+				_ = s.Store.Rev.Get()
+			}
+			w.Dev.Render(s.App)
+		})
 		mountOutlet()
 	default:
 		r.Title(locales.WebBasePlaceIssuesLabel)

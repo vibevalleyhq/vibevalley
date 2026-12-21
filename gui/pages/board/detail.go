@@ -27,7 +27,7 @@ func (pg *Page) renderIssueDetailModal(s *state.App, p design.Palette) {
 		if s != nil && s.Env != nil && s.Env.Layers != nil {
 			s.Env.Layers.Remove("board-issue-detail")
 		}
-		if s.Route == state.RouteBoard && !s.ReturnToSource() {
+		if s.CurrentRoute() == state.RouteBoard && !s.ReturnToSource() {
 			s.RecordSelection(state.RouteBoard, "")
 		}
 		ex.bumpModal(s)
@@ -145,7 +145,7 @@ func (pg *Page) LocateIssue(s *state.App, id protocol.IssueId) bool {
 		if pg.FullPageIssue() != id {
 			pg.ExpandIssueToFullPage(s, id)
 		}
-	} else if pg.SelectedIssue() != id || s.Route == state.RouteBoard {
+	} else if pg.SelectedIssue() != id || s.CurrentRoute() == state.RouteBoard {
 		pg.SelectIssue(s, id)
 	}
 	return true

@@ -32,7 +32,7 @@ func (pg *Page) appendDraft(text string) {
 
 func (pg *Page) renderTransfer(p design.Palette, s *state.App) {
 	myui.OnCleanup(func() {
-		if s.Route != state.RouteProjects {
+		if s.CurrentRoute() != state.RouteProjects {
 			pg.transfer.Set(draftTransfer{})
 		}
 	})

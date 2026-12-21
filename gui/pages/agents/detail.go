@@ -47,8 +47,8 @@ func renderAgentQuickDetailCard(s *state.App, p design.Palette, st *Page, ag pro
 				})
 				myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
 					design.ActionButtonWithIcon("chat", locales.AgentsChat(), design.ButtonSecondary, p).OnClick(func() {
-						if s != nil && s.Store != nil && s.Store.Router != nil {
-							s.Store.Router.Push("/channels?dm=" + url.QueryEscape(ag.Id))
+						if s != nil {
+							s.Navigate("/channels?dm=" + url.QueryEscape(ag.Id))
 						}
 					})
 					rtRefreshing := st.isRuntimeRefreshing(ag.Runtime)
@@ -328,9 +328,7 @@ func renderAgentSessionAndIssueOps(s *state.App, p design.Palette, st *Page, ag 
 				})
 				design.ActionButton(locales.AgentsMoveToReview(), design.ButtonSecondary, p).OnClick(func() {
 					if s.Bridge == nil {
-						if s.Store != nil && s.Store.Router != nil {
-							s.Store.Router.Push("/board/" + url.PathEscape(string(targetIssueID)))
-						}
+						s.Navigate("/board/" + url.PathEscape(string(targetIssueID)))
 						st.lastActionNotice = locales.AgentsIssueStatusUpdated()
 						st.lastActionIsErr = false
 						s.Bump()
@@ -348,9 +346,7 @@ func renderAgentSessionAndIssueOps(s *state.App, p design.Palette, st *Page, ag 
 							s.Bump()
 							return
 						}
-						if s.Store != nil && s.Store.Router != nil {
-							s.Store.Router.Push("/board/" + url.PathEscape(string(targetIssueID)))
-						}
+						s.Navigate("/board/" + url.PathEscape(string(targetIssueID)))
 						st.lastActionNotice = locales.AgentsIssueStatusUpdated()
 						st.lastActionIsErr = false
 						s.Bump()

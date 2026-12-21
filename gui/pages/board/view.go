@@ -93,7 +93,7 @@ func (pg *Page) Render(s *state.App) {
 		s.TrackRev()
 		_ = ex.chromeRev.Get()
 		helpOpen := ex.helpOpenSig.Get()
-		overlay := EffectiveIssueOverlay(ex.kb.Overlay, s.SubRoute, pg.RepoFilter, pg.SelectedIssueID)
+		overlay := EffectiveIssueOverlay(ex.kb.Overlay, s.CurrentSubRoute(), pg.RepoFilter, pg.SelectedIssueID)
 		peekID := ""
 		if overlay.Kind == OverlayPeeking && pg.SelectedIssueID == "" {
 			peekID = string(overlay.IssueID)
@@ -457,8 +457,8 @@ func (pg *Page) renderBoardMainContent(
 				myui.Dynamic(func() {
 					s.TrackRev()
 					_ = ex.chromeRev.Get()
-					design.IconButton("sidebarRight", locales.BoardToggleSplitPane(), s.SplitPaneOpen, p).OnClick(func() {
-						s.SplitPaneOpen = !s.SplitPaneOpen
+					design.IconButton("sidebarRight", locales.BoardToggleSplitPane(), s.SplitPaneOpen(), p).OnClick(func() {
+						s.SetSplitPaneOpen(!s.SplitPaneOpen())
 						ex.bumpChrome(s)
 					})
 				})
@@ -520,7 +520,7 @@ func (pg *Page) renderBoardMainContent(
 			// Quick-Peek modal (Space/Enter) & Keyboard Shortcuts help (?)
 			myui.Dynamic(func() {
 				_ = overlayMemo.Get()
-				overlay := EffectiveIssueOverlay(ex.kb.Overlay, s.SubRoute, pg.RepoFilter, pg.SelectedIssueID)
+				overlay := EffectiveIssueOverlay(ex.kb.Overlay, s.CurrentSubRoute(), pg.RepoFilter, pg.SelectedIssueID)
 				if overlay.Kind == OverlayPeeking && pg.SelectedIssueID == "" {
 					if board := boardSlicePeek(s); board != nil {
 						if peekIss := FindIssueByID(board.Issues, overlay.IssueID); peekIss != nil {

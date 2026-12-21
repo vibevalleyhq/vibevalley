@@ -434,8 +434,8 @@ func TestNotesUX095BacklinksPillAndDirectNavigation(t *testing.T) {
 		t.Fatalf("click notes-backlink-item-0: %v", err)
 	}
 	tester.Frame()
-	if sh.Route != state.RouteBoard || selectedIssue != "iss-1" {
-		t.Fatalf("expected navigation to /board with OnSelectIssue=iss-1, got route=%s issue=%q", sh.Route, selectedIssue)
+	if sh.CurrentRoute() != state.RouteBoard || selectedIssue != "iss-1" {
+		t.Fatalf("expected navigation to /board with OnSelectIssue=iss-1, got route=%s issue=%q", sh.CurrentRoute(), selectedIssue)
 	}
 }
 
@@ -484,8 +484,8 @@ func TestNotesUX107ParagraphDispatchToProjectAgentAndShareCard(t *testing.T) {
 		t.Fatalf("click notes-block-send-agent-blk_req: %v", err)
 	}
 	tester.Frame()
-	if sh.Route != state.RouteProjects {
-		t.Fatalf("expected route /projects after dispatching note paragraph, got %s", sh.Route)
+	if sh.CurrentRoute() != state.RouteProjects {
+		t.Fatalf("expected route /projects after dispatching note paragraph, got %s", sh.CurrentRoute())
 	}
 	dispatchedPrompt := sh.Store.Router.Query("draft")
 	if !strings.Contains(dispatchedPrompt, "OAuth2 Refresh Token 并发防重放锁") {

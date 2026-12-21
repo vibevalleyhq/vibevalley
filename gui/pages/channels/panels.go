@@ -121,8 +121,8 @@ func (pg *Page) RenderQuickSwitcher(s *state.App, p design.Palette, channels []p
 		case "profile":
 			pg.OpenDirectChannel(s, cur.AgentID)
 		case "workspace":
-			if s.Store != nil && s.Store.Router != nil {
-				s.Store.Router.Push("/projects?session=" + url.QueryEscape(cur.ID))
+			if s != nil && s.Store != nil && s.Store.Router != nil {
+				s.Navigate("/projects?session=" + url.QueryEscape(cur.ID))
 			} else {
 				s.NotifyInfo(locales.ChannelsQuickSwitcherJ(), uxSwitchLabel(s, "请先打开对应项目", "Open the associated project first"))
 			}

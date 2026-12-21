@@ -19,7 +19,7 @@ func newTestSettingsHarness(t *testing.T) (*Page, *state.App, *connectorRecordin
 	}
 	sh := state.NewApp(b, false)
 	pg := New()
-	sh.RenderView = func(s *state.App) { pg.Render(s) }
+	sh.RouteView = func(*myui.Route) { pg.Render(sh) }
 	t.Cleanup(func() {
 		pg.Close()
 		sh.Close()
@@ -59,8 +59,8 @@ func TestSetupUXProviderSourceAndOnboarding(t *testing.T) {
 		t.Fatalf("click onboarding-go-runtimes: %v", err)
 	}
 	tester.Frame()
-	if sh.Route != state.RouteRuntimes {
-		t.Fatalf("expected route /runtimes after clicking onboarding-go-runtimes, got %s", sh.Route)
+	if sh.CurrentRoute() != state.RouteRuntimes {
+		t.Fatalf("expected route /runtimes after clicking onboarding-go-runtimes, got %s", sh.CurrentRoute())
 	}
 	if untracked := tester.Untracked(); len(untracked) != 0 {
 		t.Fatalf("unexpected untracked signals: %+v", untracked)

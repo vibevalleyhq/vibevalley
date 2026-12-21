@@ -80,7 +80,7 @@ func TestRuntimesStampsDriveSelectiveReloadWithoutMutexes(t *testing.T) {
 		sh.Close()
 		b.Close()
 	})
-	sh.RenderView = func(s *state.App) { pg.Render(s) }
+	sh.RouteView = func(*myui.Route) { pg.Render(sh) }
 	sh.Navigate(string(state.RouteRuntimes))
 
 	tt := myui.NewTester(sh.View, 1280, 900)

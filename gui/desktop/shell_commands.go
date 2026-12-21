@@ -7,11 +7,9 @@ import (
 	"time"
 
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/host/updater"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/locales"
-	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
 
 // SetUpdater installs the active self-updater and wires state transitions to UI redraws.
@@ -19,15 +17,10 @@ func (s *Shell) SetUpdater(u *updater.Updater) {
 	if s == nil || u == nil {
 		return
 	}
-	snap := u.Snapshot()
-	s.mu.Lock()
-	s.Updater = u
-	s.UpdateState = snap
-	s.mu.Unlock()
-	u.OnChange(func(next updater.UpdateSnapshot) {
-		s.mu.Lock()
-		s.UpdateState = next
-		s.mu.Unlock()
+	s.WithLock(func() {
+		s.Updater = u
+	})
+	u.OnChange(func(_ updater.UpdateSnapshot) {
 		s.WakeFromBackground()
 	})
 }
@@ -37,14 +30,14 @@ func (s *Shell) UpdateSnapshot() updater.UpdateSnapshot {
 	if s == nil {
 		return updater.UpdateSnapshot{Phase: updater.UpdateDisabled, CurrentVersion: "0.0.0"}
 	}
-	s.mu.RLock()
-	u := s.Updater
-	st := s.UpdateState
-	s.mu.RUnlock()
+	var u *updater.Updater
+	s.WithRLock(func() {
+		u = s.Updater
+	})
 	if u != nil {
 		return u.Snapshot()
 	}
-	return st
+	return updater.UpdateSnapshot{Phase: updater.UpdateDisabled, CurrentVersion: "0.0.0"}
 }
 
 // CheckForUpdates starts a non-blocking update check and returns the immediate snapshot.
@@ -52,18 +45,15 @@ func (s *Shell) CheckForUpdates() updater.UpdateSnapshot {
 	if s == nil {
 		return updater.UpdateSnapshot{Phase: updater.UpdateDisabled, CurrentVersion: "0.0.0"}
 	}
-	s.mu.Lock()
-	u := s.Updater
-	if s.tasks == nil {
-		s.tasks = kitcore.NewTaskGroup(context.Background())
-	}
-	tg := s.tasks
-	s.mu.Unlock()
+	var u *updater.Updater
+	s.WithRLock(func() {
+		u = s.Updater
+	})
 	if u == nil || !u.HasFeed() {
 		return s.UpdateSnapshot()
 	}
 	if u.BeginCheck() {
-		tg.Go("update-check", func(ctx context.Context) {
+		s.Tasks().Go("update-check", func(ctx context.Context) {
 			_, _ = u.RunCheck(ctx)
 		})
 	}
@@ -76,10 +66,12 @@ func (s *Shell) InstallUpdateAndRestart() error {
 	if s == nil {
 		return fmt.Errorf("updater unavailable")
 	}
-	s.mu.RLock()
-	u := s.Updater
-	onQuit := s.OnQuit
-	s.mu.RUnlock()
+	var u *updater.Updater
+	var onQuit func()
+	s.WithRLock(func() {
+		u = s.Updater
+		onQuit = s.OnQuit
+	})
 	if u == nil {
 		return fmt.Errorf("updater unavailable")
 	}
@@ -97,10 +89,11 @@ func (s *Shell) StartAutoUpdateLoop(ctx context.Context, initialDelay, interval 
 	if s == nil {
 		return
 	}
-	s.mu.RLock()
-	u := s.Updater
-	tg := s.tasks
-	s.mu.RUnlock()
+	var u *updater.Updater
+	s.WithRLock(func() {
+		u = s.Updater
+	})
+	tg := s.Tasks()
 	if u == nil || !u.HasFeed() || tg == nil {
 		return
 	}
@@ -137,31 +130,6 @@ func (s *Shell) StartAutoUpdateLoop(ctx context.Context, initialDelay, interval 
 			}
 		}
 	})
-}
-
-// SetTheme switches light/dark/system palette immediately.
-func (s *Shell) SetTheme(choice string) {
-	s.mu.Lock()
-	s.ThemeChoice = choice
-	dark := choice == "dark"
-	if choice == "system" {
-		dark = platform.DetectCapabilities().SystemDark
-	}
-	s.Env.SetDark(dark)
-	if s.Store != nil && s.Store.Dark != nil {
-		s.Store.Dark.Set(dark)
-	}
-	s.mu.Unlock()
-	s.BumpChrome()
-}
-
-// ToggleTheme flips between dark and light palettes.
-func (s *Shell) ToggleTheme() {
-	if s.Env.Palette.Dark {
-		s.SetTheme("light")
-	} else {
-		s.SetTheme("dark")
-	}
 }
 
 // ToggleCommandPalette opens or closes the global Cmd+K command palette.
@@ -209,7 +177,7 @@ func (s *Shell) Commands() []design.CommandItem {
 		{ID: "toggle-theme", Title: titleTheme, Category: catAppearance, Icon: "appearance", Keywords: []string{"theme", "dark", "light", "深色", "浅色", "深浅色", "主题"}, Action: func() { s.ToggleTheme() }},
 		{ID: "toggle-sidebar", Title: titleSidebar, Category: catView, Icon: "sidebar", Shortcut: FormatShortcut("Cmd+B"), Action: func() { s.ToggleSidebar() }},
 		{ID: "toggle-split", Title: locales.ShellSplitPane(), Category: catView, Icon: "sidebarRight", Shortcut: FormatShortcut("Cmd+\\"), Action: func() { s.ToggleSplitPane() }},
-		{ID: "toggle-voice-call", Title: titleVoiceCall, Category: catApp, Icon: "call", Shortcut: FormatShortcut("Cmd+Shift+V"), Keywords: []string{"voice", "moss", "live", "call", "语音", "通话"}, Action: func() { s.ToggleVoiceCall(string(s.Route)) }},
+		{ID: "toggle-voice-call", Title: titleVoiceCall, Category: catApp, Icon: "call", Shortcut: FormatShortcut("Cmd+Shift+V"), Keywords: []string{"voice", "moss", "live", "call", "语音", "通话"}, Action: func() { s.ToggleVoiceCall(string(s.CurrentRoute())) }},
 		{ID: "toggle-voice-mute", Title: titleVoiceMute, Category: catApp, Icon: "audio", Shortcut: FormatShortcut("Cmd+Shift+M"), Keywords: []string{"mute", "mic", "静音", "麦克风"}, Action: func() { s.ToggleVoiceMute() }},
 		{ID: "computer-emergency-stop", Title: titleKillSwitch, Category: catApp, Icon: "cross", Shortcut: FormatShortcut("Cmd+Shift+."), Keywords: []string{"stop", "kill", "computer", "紧急停止", "急停", "接管"}, Action: func() { s.EmergencyStopComputerAndVoiceTask() }},
 	}
@@ -281,7 +249,7 @@ func (s *Shell) workbenchActionCommands() []design.CommandItem {
 	catAction, catApp := pick("动作", "Actions"), pick("应用", "App")
 	newID := "action-new-chat"
 	newKeywords := []string{"new", "chat", "session", "conversation", "新建", "对话", "会话"}
-	if s.Route == state.RouteNotes {
+	if s.CurrentRoute() == state.RouteNotes {
 		newID = "action-new-note"
 		newKeywords = []string{"new", "note", "新建", "笔记"}
 	}

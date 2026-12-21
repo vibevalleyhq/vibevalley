@@ -16,11 +16,11 @@ func (s *Shell) VDPShellState() vdp.ShellStateSnapshot {
 		layers = s.Env.Layers.Len()
 	}
 	return vdp.ShellStateSnapshot{
-		Route:         string(s.Route),
-		SubRoute:      s.SubRoute,
+		Route:         string(s.CurrentRoute()),
+		SubRoute:      s.CurrentSubRoute(),
 		Theme:         s.ThemeChoice,
-		SidebarOpen:   s.SidebarOpen,
-		SplitPaneOpen: s.SplitPaneOpen,
+		SidebarOpen:   s.SidebarOpen(),
+		SplitPaneOpen: s.SplitPaneOpen(),
 		Opening:       s.OpeningVisible,
 		LayerCount:    layers,
 	}
@@ -74,11 +74,11 @@ func (s *Shell) VDPMetricsJSON(w, h float32) any {
 		Width:             w,
 		Height:            h,
 		ScaleFactor:       1.0,
-		ThemeDark:         s.ThemeChoice == "dark",
+		ThemeDark:         s.IsDark(),
 		LastFrameMs:       lastFrame,
 		Epoch:             epoch,
 		LayerCount:        layers,
-		Route:             string(s.Route),
+		Route:             string(s.CurrentRoute()),
 		PerfTrace:         perfSnap,
 		HitchCount:        perfSnap.HitchCount,
 		FootprintBytes:    perfSnap.Memory.PhysFootprintBytes,

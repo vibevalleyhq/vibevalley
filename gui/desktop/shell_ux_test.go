@@ -120,8 +120,8 @@ func TestShellNotifyErrorQuickSwitcherAndShortcutsModal(t *testing.T) {
 	sh.OnOpenQuickSwitcher = func() { called = true }
 	sh.Navigate(string(state.RouteNotes))
 	sh.TriggerQuickSwitcher()
-	if sh.Route != state.RouteNotes || !called {
-		t.Fatalf("TriggerQuickSwitcher: route=%q called=%v, want /notes & true", sh.Route, called)
+	if sh.CurrentRoute() != state.RouteNotes || !called {
+		t.Fatalf("TriggerQuickSwitcher: route=%q called=%v, want /notes & true", sh.CurrentRoute(), called)
 	}
 
 	// Shortcuts modal registers in LayerStack and closes on HandleEscape.
@@ -148,8 +148,8 @@ func TestShellLayoutPrefsPersistenceAndSplitWidthClamp(t *testing.T) {
 	// Restarting with the same PrefsDir always launches with the left rail visible
 	// while restoring split pane state and ratio.
 	sh2 := NewShellWithOptions(nil, nil, false, Options{PrefsDir: prefsDir})
-	if sh2.SidebarOpen != true || sh2.SplitPaneOpen != true || sh2.SplitRatio != 0.72 {
-		t.Fatalf("restored layout mismatch: sidebar=%v split=%v ratio=%v", sh2.SidebarOpen, sh2.SplitPaneOpen, sh2.SplitRatio)
+	if sh2.SidebarOpen() != true || sh2.SplitPaneOpen() != true || sh2.SplitRatio() != 0.72 {
+		t.Fatalf("restored layout mismatch: sidebar=%v split=%v ratio=%v", sh2.SidebarOpen(), sh2.SplitPaneOpen(), sh2.SplitRatio())
 	}
 
 	// Split width respects clamps across narrow and wide windows.
@@ -181,10 +181,9 @@ func TestShellConstrainedLabelsAndBoundedScrollViewport(t *testing.T) {
 
 	sh := NewShell(b, nil, false)
 	sh.OpeningVisible = false
-	sh.SplitPaneOpen = true
-	sh.SplitSig.Set(true)
+	sh.SetSplitPaneOpen(true)
 	var scrollEl myui.Element
-	sh.RenderMainView = func(_ *Shell) {
+	sh.RouteView = func(_ *myui.Route) {
 		myui.ScrollView().Label("shell-test-scroll").Ref(&scrollEl).Style(style.Grow(1), style.MinHeight(0)).Children(func() {
 			myui.Column().Style(style.Height(2400)).Children(func() {
 				myui.Text("tall content")
@@ -228,8 +227,7 @@ func TestShellConstrainedLabelsAndBoundedScrollViewport(t *testing.T) {
 func TestShellSplitPercentDividerDragWidensRightPane(t *testing.T) {
 	sh := NewShell(nil, nil, false)
 	sh.OpeningVisible = false
-	sh.SplitPaneOpen = true
-	sh.SplitSig.Set(true)
+	sh.SetSplitPaneOpen(true)
 
 	const winW, winH = 1200, 640
 	tt := myui.NewTester(func() { sh.View() }, winW, winH)
@@ -239,7 +237,7 @@ func TestShellSplitPercentDividerDragWidensRightPane(t *testing.T) {
 	if !ok {
 		t.Fatalf("expected shell-right-split-pane")
 	}
-	beforeRatio := sh.SplitRatioSig.Peek()
+	beforeRatio := sh.SplitRatio()
 	dividerX := beforePane.Bounds.X - 2
 	dividerY := beforePane.Bounds.Y + beforePane.Bounds.H/2
 
@@ -253,8 +251,8 @@ func TestShellSplitPercentDividerDragWidensRightPane(t *testing.T) {
 	if afterPane.Bounds.W <= beforePane.Bounds.W+80 {
 		t.Fatalf("expected dragging split divider left to widen right pane: before=%.1f after=%.1f", beforePane.Bounds.W, afterPane.Bounds.W)
 	}
-	if afterRatio := sh.SplitRatioSig.Peek(); afterRatio >= beforeRatio-0.05 {
-		t.Fatalf("expected SplitRatioSig to decrease when widening right pane: before=%.3f after=%.3f", beforeRatio, afterRatio)
+	if afterRatio := sh.SplitRatio(); afterRatio >= beforeRatio-0.05 {
+		t.Fatalf("expected SplitRatio to decrease when widening right pane: before=%.3f after=%.3f", beforeRatio, afterRatio)
 	}
 }
 
@@ -277,8 +275,8 @@ func TestShellNotifyUndoAndLayoutWidthPersistence(t *testing.T) {
 	if sh2.RightPaneWidth() != 440 || sh2.RightPaneWidthSig.Peek() != 440 {
 		t.Fatalf("restored RightPaneWidth = %.1f (sig=%.1f), want 440", sh2.RightPaneWidth(), sh2.RightPaneWidthSig.Peek())
 	}
-	if sh2.SplitRatio != 0.58 || sh2.SplitPercentSig.Peek() != 58 {
-		t.Fatalf("restored SplitRatio = %.2f (pct=%.1f), want 0.58 / 58", sh2.SplitRatio, sh2.SplitPercentSig.Peek())
+	if sh2.SplitRatio() != 0.58 || sh2.SplitRatioSig.Peek() != 58 {
+		t.Fatalf("restored SplitRatio = %.2f (pct=%.1f), want 0.58 / 58", sh2.SplitRatio(), sh2.SplitRatioSig.Peek())
 	}
 
 	// Step 0: NotifyUndo defaults localized label and invokes onUndo once.
@@ -500,8 +498,8 @@ func TestShellReconnectBannerCountdownAndResponsiveBreakpoints(t *testing.T) {
 	if err := ttNarrow.Click(locales.WebBasePlaceWorkspaceName()); err != nil {
 		t.Fatalf("expected icon-only rail buttons to remain clickable at 800px: %v", err)
 	}
-	if sh.Route != state.RouteProjects {
-		t.Fatalf("expected navigation to RouteProjects from compact rail, got %s", sh.Route)
+	if sh.CurrentRoute() != state.RouteProjects {
+		t.Fatalf("expected navigation to RouteProjects from compact rail, got %s", sh.CurrentRoute())
 	}
 	ttNarrow.Close()
 }
@@ -512,7 +510,7 @@ func TestShellDoesNotSwallowQuestionMarkWhileEditingText(t *testing.T) {
 	defer sh.Close()
 	sh.OpeningVisible = false
 	inputSig := myui.NewSignal("")
-	sh.RenderMainView = func(*Shell) {
+	sh.RouteView = func(*myui.Route) {
 		myui.Column().Style(style.Gap(8)).Children(func() {
 			myui.TextInput(inputSig).Label("shell-test-input")
 			myui.ButtonBase().Label("shell-test-button").Children(func() {
@@ -598,8 +596,8 @@ func TestRailDirectRunsAndMediaWithoutMoreMenu(t *testing.T) {
 		t.Fatalf("click Runs rail button: %v", err)
 	}
 	tt.Frame()
-	if sh.Route != state.RouteSessions {
-		t.Fatalf("expected RouteSessions after clicking Runs, got %s", sh.Route)
+	if sh.CurrentRoute() != state.RouteSessions {
+		t.Fatalf("expected RouteSessions after clicking Runs, got %s", sh.CurrentRoute())
 	}
 	if len(tt.Untracked()) != 0 || len(tt.StaticEffects()) != 0 {
 		t.Errorf("untracked %v, static effects %v", tt.Untracked(), tt.StaticEffects())
@@ -669,7 +667,7 @@ func TestCollapsedRailShowsReopenTriggerAndRestoresRail(t *testing.T) {
 		t.Fatalf("click reopen sidebar button: %v", err)
 	}
 	tt.Frame()
-	if !sh.SidebarOpen {
+	if !sh.SidebarOpen() {
 		t.Fatal("expected SidebarOpen true after clicking reopen trigger")
 	}
 	if _, ok := tt.Find("nav-rail"); !ok {

@@ -2,14 +2,14 @@ package state
 
 import (
 	"context"
+	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
-	myi18n "github.com/egoist/mygo/i18n"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
-	"vibevalley.dev/vibevalley/internal/core"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
@@ -27,6 +27,7 @@ type App struct {
 	Port   HostPort
 
 	// Reactive chrome signals (the 8 slice/conn/rev signals and Router live exclusively on Store).
+	// SplitRatioSig holds the main pane split percentage in [25, 85] (bound directly to myui.SplitPercent).
 	SidebarSig        *myui.Signal[bool]
 	SplitSig          *myui.Signal[bool]
 	SplitRatioSig     *myui.Signal[float32]
@@ -35,13 +36,8 @@ type App struct {
 	FocusTargetSig    *myui.Signal[string]
 	ChromeRev         *myui.Signal[uint64]
 
-	Route          RouteID
-	SubRoute       string
 	ThemeChoice    string // "light" | "dark" | "system"
 	Locale         protocol.Locale
-	SidebarOpen    bool
-	SplitPaneOpen  bool
-	SplitRatio     float32
 	DioramaClockMS *int64
 
 	OnSelectTarget func(RouteID, string) bool
@@ -49,9 +45,14 @@ type App struct {
 	CurrentObject  func(RouteID) string
 	OnOpenTerminal func(cwd string)
 	OnOpenFile     func(path string, line int)
-	RenderView     func(*App)
+	RouteView      func(*myui.Route)
 	ExtraOverlay   func(design.Palette)
 
+	// Single-direction location snapshot synchronized from Store.Router for race-free
+	// background goroutine reads (CurrentRoute/CurrentSubRoute) and deduping Watch callbacks.
+	lastLocation    string
+	lastRoute       RouteID
+	lastSubRoute    string
 	sources         []returnPoint
 	navigationEpoch atomic.Uint64
 	outbox          outboxConfirmation
@@ -78,6 +79,7 @@ func NewAppWithStore(st *Store, dark bool) *App {
 		st.Router.Transition = myui.PageNone
 		st.Router.Replace(string(RouteBoard))
 	}
+	st.ApplyLocale(protocol.LocaleZh)
 	a := &App{
 		Store:             st,
 		Bridge:            st.Bridge,
@@ -86,41 +88,114 @@ func NewAppWithStore(st *Store, dark bool) *App {
 		Toasts:            design.NewToastStack(),
 		SidebarSig:        myui.NewSignal[bool](true),
 		SplitSig:          myui.NewSignal[bool](false),
-		SplitRatioSig:     myui.NewSignal[float32](0.65),
+		SplitRatioSig:     myui.NewSignal[float32](65),
 		SidebarWidthSig:   myui.NewSignal[float32](256),
 		RightPaneWidthSig: myui.NewSignal[float32](376),
 		FocusTargetSig:    myui.NewSignal[string](""),
 		ChromeRev:         myui.NewSignal[uint64](1),
-		Route:             RouteBoard,
 		ThemeChoice:       themeChoice,
 		Locale:            protocol.LocaleZh,
-		SidebarOpen:       true,
-		SplitPaneOpen:     false,
-		SplitRatio:        0.65,
+		lastLocation:      string(RouteBoard),
+		lastRoute:         RouteBoard,
 		outbox:            outboxConfirmation{open: myui.NewSignal(false)},
 		tasks:             kitcore.NewTaskGroup(context.Background()),
 	}
-	initLocaleBridge("zh-Hans")
-	core.SetLocale("zh-Hans")
 	return a
 }
 
-var (
-	appLocaleBridgeOnce sync.Once
-	appLocaleBridgeTag  atomic.Pointer[string]
-)
+// WithLock executes fn while holding App's write lock (shared by embedding desktop.Shell).
+func (a *App) WithLock(fn func()) {
+	if a == nil || fn == nil {
+		return
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	fn()
+}
 
-func initLocaleBridge(tag string) {
-	t := tag
-	appLocaleBridgeTag.Store(&t)
-	appLocaleBridgeOnce.Do(func() {
-		myi18n.SetLocaleFunc(func() string {
-			if p := appLocaleBridgeTag.Load(); p != nil {
-				return *p
-			}
-			return "zh-Hans"
-		})
-	})
+// WithRLock executes fn while holding App's read lock (shared by embedding desktop.Shell).
+func (a *App) WithRLock(fn func()) {
+	if a == nil || fn == nil {
+		return
+	}
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	fn()
+}
+
+// Tasks returns App's managed background TaskGroup, allocating one lazily if needed.
+func (a *App) Tasks() *kitcore.TaskGroup {
+	if a == nil {
+		return nil
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.tasks == nil {
+		a.tasks = kitcore.NewTaskGroup(context.Background())
+	}
+	return a.tasks
+}
+
+// SidebarOpen reports whether the left navigation rail is expanded (non-reactive peek).
+func (a *App) SidebarOpen() bool {
+	if a == nil || a.SidebarSig == nil {
+		return true
+	}
+	return a.SidebarSig.Peek()
+}
+
+// SetSidebarOpen updates left navigation rail visibility.
+func (a *App) SetSidebarOpen(open bool) {
+	if a == nil {
+		return
+	}
+	if a.Port.SetSidebarOpen != nil {
+		a.Port.SetSidebarOpen(open)
+		return
+	}
+	if a.SidebarSig != nil && a.SidebarSig.Peek() != open {
+		a.SidebarSig.Set(open)
+	}
+	a.BumpChrome()
+}
+
+// SplitPaneOpen reports whether the right split pane is currently open (non-reactive peek).
+func (a *App) SplitPaneOpen() bool {
+	if a == nil || a.SplitSig == nil {
+		return false
+	}
+	return a.SplitSig.Peek()
+}
+
+// SetSplitPaneOpen updates right split-pane visibility.
+func (a *App) SetSplitPaneOpen(open bool) {
+	if a == nil {
+		return
+	}
+	if a.Port.SetSplitPaneOpen != nil {
+		a.Port.SetSplitPaneOpen(open)
+		return
+	}
+	if a.SplitSig != nil && a.SplitSig.Peek() != open {
+		a.SplitSig.Set(open)
+	}
+	a.BumpChrome()
+}
+
+// SplitRatio returns the main/split ratio in [0.25, 0.85] (non-reactive peek).
+func (a *App) SplitRatio() float32 {
+	if a == nil || a.SplitRatioSig == nil {
+		return 0.65
+	}
+	return a.SplitRatioSig.Peek() / 100
+}
+
+// SplitRatioReactive returns the main/split ratio in [0.25, 0.85] and subscribes to SplitRatioSig.
+func (a *App) SplitRatioReactive() float32 {
+	if a == nil || a.SplitRatioSig == nil {
+		return 0.65
+	}
+	return a.SplitRatioSig.Get() / 100
 }
 
 // LocaleCode returns "en" when the active locale is English, otherwise "zh".
@@ -153,51 +228,73 @@ func (a *App) Text(zh, en string) string {
 	return zh
 }
 
-// SetLocale switches active locale, delegating to HostPort.SetLocale when mounted in desktop Shell.
+// SetLocale switches active locale across Store, core projections, the single i18n bridge,
+// and notifies HostPort.OnLocaleChanged when mounted in desktop Shell.
 func (a *App) SetLocale(loc protocol.Locale) {
 	if a == nil {
 		return
 	}
-	if a.Port.SetLocale != nil {
-		a.Port.SetLocale(loc)
-		return
-	}
-	if loc != protocol.LocaleEn {
+	if a.Store != nil {
+		loc = a.Store.ApplyLocale(loc)
+	} else if loc != protocol.LocaleEn {
 		loc = protocol.LocaleZh
-	}
-	tag := "zh-Hans"
-	if loc == protocol.LocaleEn {
-		tag = "en"
 	}
 	a.mu.Lock()
 	a.Locale = loc
 	a.mu.Unlock()
-	initLocaleBridge(tag)
-	core.SetLocale(tag)
-	if a.Store != nil && a.Store.Locale != nil {
-		a.Store.Locale.Set(loc)
+	if a.Port.OnLocaleChanged != nil {
+		a.Port.OnLocaleChanged(loc)
 	}
 	a.BumpChrome()
 }
 
-// SetTheme switches theme choice ("light" | "dark" | "system").
+// SyncExternalLocale reconciles Store, i18n bridge, core, and App.Locale from an external BCP 47 tag.
+// Returns true if the active locale changed.
+func (a *App) SyncExternalLocale(tag string) bool {
+	if a == nil {
+		return false
+	}
+	loc := protocol.LocaleZh
+	if strings.HasPrefix(strings.ToLower(strings.TrimSpace(tag)), "en") {
+		loc = protocol.LocaleEn
+	}
+	if a.Store != nil {
+		loc = a.Store.ApplyLocale(loc)
+	}
+	a.mu.Lock()
+	changed := a.Locale != loc
+	a.Locale = loc
+	a.mu.Unlock()
+	return changed
+}
+
+// IsDark reports the actual resolved dark mode (even when ThemeChoice is "system").
+func (a *App) IsDark() bool {
+	if a == nil {
+		return false
+	}
+	if a.Store != nil && a.Store.Dark != nil {
+		return a.Store.Dark.Peek()
+	}
+	return a.Env != nil && a.Env.Palette.Dark
+}
+
+// SetTheme switches theme choice ("light" | "dark" | "system") and updates Store.Dark + Env.Palette.
 func (a *App) SetTheme(choice string) {
 	if a == nil {
 		return
 	}
-	if a.Port.SetTheme != nil {
-		a.Port.SetTheme(choice)
-		return
-	}
 	dark := choice == "dark"
+	if choice == "system" && a.Port.ResolveSystemDark != nil {
+		dark = a.Port.ResolveSystemDark()
+	}
 	a.mu.Lock()
 	a.ThemeChoice = choice
 	a.mu.Unlock()
-	if a.Env != nil {
+	if a.Store != nil {
+		a.Store.ApplyDark(dark)
+	} else if a.Env != nil {
 		a.Env.SetDark(dark)
-	}
-	if a.Store != nil && a.Store.Dark != nil {
-		a.Store.Dark.Set(dark)
 	}
 	a.BumpChrome()
 }
@@ -207,7 +304,7 @@ func (a *App) ToggleTheme() {
 	if a == nil {
 		return
 	}
-	if a.Env != nil && a.Env.Palette.Dark {
+	if a.IsDark() {
 		a.SetTheme("light")
 	} else {
 		a.SetTheme("dark")
@@ -237,7 +334,7 @@ func (a *App) PersistentScroll(p design.Palette, name string, body func()) myui.
 	return design.PersistentScroll(p, a.ScrollState(name), body)
 }
 
-// TrackRev reads Store.Rev and ChromeRev so a Dynamic block subscribes to refreshes.
+// TrackRev reads Store.Rev and ChromeRev so a Dynamic block subscribes to coarse refreshes.
 func (a *App) TrackRev() {
 	if a == nil {
 		return
@@ -259,13 +356,10 @@ func TrackLocal(sigs ...*myui.Signal[uint64]) {
 	}
 }
 
-// TrackSlices reads Rev, ChromeRev, and the native Solid-2 slice stores selected by mask.
+// TrackSlices subscribes strictly to the native Solid-2 slice store(s) selected by mask
+// without subscribing to coarse Store.Rev or ChromeRev signals.
 func (a *App) TrackSlices(mask protocol.SliceMask) {
-	if a == nil {
-		return
-	}
-	a.TrackRev()
-	if a.Store == nil {
+	if a == nil || a.Store == nil {
 		return
 	}
 	if mask&protocol.SliceMaskBoard != 0 && a.Store.Board != nil {
@@ -303,24 +397,6 @@ func (a *App) SyncConnSignal() {
 			a.Port.OnConnStatusChanged(status)
 		}
 	}
-}
-
-// SyncChromeSignals reconciles SidebarSig, SplitSig, and ConnStatus on the UI thread.
-func (a *App) SyncChromeSignals() {
-	if a == nil {
-		return
-	}
-	a.mu.RLock()
-	sidebar := a.SidebarOpen
-	split := a.SplitPaneOpen
-	a.mu.RUnlock()
-	if a.SidebarSig != nil && a.SidebarSig.Peek() != sidebar {
-		a.SidebarSig.Set(sidebar)
-	}
-	if a.SplitSig != nil && a.SplitSig.Peek() != split {
-		a.SplitSig.Set(split)
-	}
-	a.SyncConnSignal()
 }
 
 // Invalidate requests a repaint from the host window when mounted.
@@ -363,7 +439,7 @@ func (a *App) BumpChrome() {
 	if a == nil {
 		return
 	}
-	a.SyncChromeSignals()
+	a.SyncConnSignal()
 	if a.ChromeRev != nil {
 		a.ChromeRev.Update(func(v uint64) uint64 { return v + 1 })
 	}
@@ -375,7 +451,7 @@ func (a *App) Bump() {
 	if a == nil {
 		return
 	}
-	a.SyncChromeSignals()
+	a.SyncConnSignal()
 	if a.ChromeRev != nil {
 		a.ChromeRev.Update(func(v uint64) uint64 { return v + 1 })
 	}
@@ -404,12 +480,18 @@ func (a *App) HasLiveWindow() bool {
 	return a != nil && a.Port.HasLiveWindow != nil && a.Port.HasLiveWindow()
 }
 
-// UpdateOnMain runs fn on the UI main thread when a live window is active, or synchronously in headless mode.
+// IsLiveUI reports whether both the native event loop and a live main window are active.
+// Use IsLiveUI to choose between off-thread TaskGroup execution (live) and synchronous execution (headless tests).
+func (a *App) IsLiveUI() bool {
+	return a.IsAppRunning() && a.HasLiveWindow()
+}
+
+// UpdateOnMain runs fn on the UI main thread via Store.DispatchUI (or synchronously in headless mode).
 func (a *App) UpdateOnMain(fn func()) {
 	if fn == nil {
 		return
 	}
-	if a != nil && a.Store != nil && a.HasLiveWindow() {
+	if a != nil && a.Store != nil {
 		a.Store.DispatchUI(fn)
 		return
 	}
@@ -440,26 +522,74 @@ func (a *App) WakeSliceFromBackground(mask protocol.SliceMask) {
 	a.UpdateOnMain(func() { a.BumpSlice(mask) })
 }
 
-func (a *App) ensureTasks() *kitcore.TaskGroup {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if a.tasks == nil {
-		a.tasks = kitcore.NewTaskGroup(context.Background())
-	}
-	return a.tasks
-}
-
 // RunAsync runs work synchronously in headless test mode and on App's TaskGroup in live desktop mode.
 func (a *App) RunAsync(name string, work func(context.Context)) {
 	if work == nil {
 		return
 	}
-	if a == nil || !a.IsAppRunning() {
+	if a == nil || !a.IsLiveUI() {
 		work(context.Background())
 		return
 	}
-	a.ensureTasks().Go(name, func(ctx context.Context) {
+	a.Tasks().Go(name, func(ctx context.Context) {
 		work(ctx)
 		a.WakeFromBackground()
+	})
+}
+
+// CallOp executes a typed Bridge RPC off the UI thread (on tasks when provided, or App.Tasks())
+// and invokes onDone on the UI main thread. In headless/test mode (!IsLiveUI()), it executes synchronously.
+func (a *App) CallOp[Req, Resp any](
+	tasks *kitcore.TaskGroup,
+	name string,
+	timeout time.Duration,
+	op protocol.Descriptor[Req, Resp],
+	req Req,
+	onDone func(Resp, error),
+) {
+	if a == nil || a.Bridge == nil {
+		return
+	}
+	if timeout <= 0 {
+		timeout = 10 * time.Second
+	}
+	if !a.IsLiveUI() {
+		ctx, cancel := context.WithTimeout(context.Background(), timeout)
+		resp, err := a.Bridge.Call(ctx, op, req) //ward:allow sync-ui-rpc headless test mode only; live app dispatches off-thread below
+		cancel()
+		if onDone != nil {
+			onDone(resp, err)
+		}
+		return
+	}
+	tg := tasks
+	if tg == nil {
+		tg = a.Tasks()
+	}
+	tg.Go(name, func(parentCtx context.Context) {
+		ctx, cancel := context.WithTimeout(parentCtx, timeout)
+		resp, err := a.Bridge.Call(ctx, op, req) //ward:allow sync-ui-rpc executed on background TaskGroup goroutine
+		cancel()
+		if onDone != nil {
+			a.UpdateOnMain(func() {
+				onDone(resp, err)
+			})
+		}
+	})
+}
+
+// CallOpVoid executes a typed Bridge RPC returning protocol.NoOutput and invokes onDone on the UI thread.
+func (a *App) CallOpVoid[Req any](
+	tasks *kitcore.TaskGroup,
+	name string,
+	timeout time.Duration,
+	op protocol.Descriptor[Req, protocol.NoOutput],
+	req Req,
+	onDone func(error),
+) {
+	a.CallOp(tasks, name, timeout, op, req, func(_ protocol.NoOutput, err error) {
+		if onDone != nil {
+			onDone(err)
+		}
 	})
 }

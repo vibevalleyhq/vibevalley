@@ -331,8 +331,8 @@ func TestRuntimeSetupActions(t *testing.T) {
 	wb.Projects.Repos = []*projects.RepoEntry{{ID: "sandbox", Name: "fixture", Path: t.TempDir()}}
 	wb.Projects.ActiveRepoID = "sandbox"
 	tc.click("runtime-start-chat-codex")
-	if sh.Route != state.RouteProjects || opened.Runtime != "codex" || opened.Cwd == nil || *opened.Cwd == "" {
-		t.Fatalf("did not open Codex in workspace: %q %q", sh.Route, opened.Runtime)
+	if sh.CurrentRoute() != state.RouteProjects || opened.Runtime != "codex" || opened.Cwd == nil || *opened.Cwd == "" {
+		t.Fatalf("did not open Codex in workspace: %q %q", sh.CurrentRoute(), opened.Runtime)
 	}
 }
 

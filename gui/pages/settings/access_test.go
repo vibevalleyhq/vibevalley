@@ -58,7 +58,7 @@ func accessPage(t *testing.T, tab string) (*Page, *state.App, *remoteFixture, *m
 	s := state.NewApp(b, false)
 	s.Locale = protocol.LocaleZh
 	pg := New()
-	s.RenderView = func(sh *state.App) { pg.Render(sh) }
+	s.RouteView = func(*myui.Route) { pg.Render(s) }
 	s.Navigate("/settings/" + tab)
 	tt := myui.NewTester(s.View, 1440, 900)
 	t.Cleanup(func() { tt.Close(); pg.Close(); s.Close(); b.Close() })

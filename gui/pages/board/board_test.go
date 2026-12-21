@@ -130,7 +130,7 @@ func newTestBoardHarness(t *testing.T) (*Page, *state.App, *stubBoardTransport) 
 		sh.Store.SyncSignalsFromBridge(mask)
 	})
 	pg := New()
-	sh.RenderView = func(s *state.App) { pg.Render(s) }
+	sh.RouteView = func(*myui.Route) { pg.Render(sh) }
 	sh.Navigate(string(state.RouteBoard))
 	t.Cleanup(func() {
 		pg.Close()
@@ -367,8 +367,8 @@ func TestConflictRollbackUndoAndStartInProjectsCallback(t *testing.T) {
 		t.Fatalf("expected BuildStartInProjectsPrompt to include issue number")
 	}
 	pg.StartIssueInProjects(sh, iss)
-	if sh.Route != state.RouteProjects {
-		t.Fatalf("expected navigation to /projects, got %s", sh.Route)
+	if sh.CurrentRoute() != state.RouteProjects {
+		t.Fatalf("expected navigation to /projects, got %s", sh.CurrentRoute())
 	}
 	if !strings.Contains(sh.Store.Router.Query("draft"), "#101") {
 		t.Fatalf("expected /projects?draft=... to include #101, got %q", sh.Store.Router.Query("draft"))

@@ -370,7 +370,7 @@ func (pg *Page) renderSessionDialogs(p design.Palette, s *state.App, snapFn func
 		Width:      460,
 		Body: func() {
 			myui.Dynamic(func() {
-				s.TrackSlices(protocol.SliceMaskSessions)
+				trackSessions(s)
 				snap := snapFn()
 				sid := snap.SelectedID
 				curAgent, curRuntime := "", ""

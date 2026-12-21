@@ -296,7 +296,7 @@ func newMigrationHarness(t *testing.T) (*Page, *state.App, *settingsMockTranspor
 		}
 	}
 	pg := New()
-	sh.RenderView = func(s *state.App) { pg.Render(s) }
+	sh.RouteView = func(*myui.Route) { pg.Render(sh) }
 	t.Cleanup(func() {
 		pg.Close()
 		sh.Close()

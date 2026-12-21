@@ -179,7 +179,7 @@ func (pg *Page) verifyProvider(s *state.App, id string) {
 		if err == nil {
 			pg.refreshAfterProviderMutation(s)
 		}
-		if picker != "" && s.Route == state.RouteSettings && s.SubRoute == "/providers" {
+		if picker != "" && s.CurrentRoute() == state.RouteSettings && s.CurrentSubRoute() == "/providers" {
 			pg.fieldSig(picker).Set("")
 			pg.extra.pendingModelsPicker = picker
 			pg.requestSelectTab(s, "models")

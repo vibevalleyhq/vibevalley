@@ -196,7 +196,7 @@ func (pg *Page) renderRunsSidebar(p design.Palette, s *state.App, snapFn func() 
 			design.SearchField(pg.SessionSearch, locales.SessionsFilterSessions(), p)
 
 			myui.Dynamic(func() {
-				s.TrackSlices(protocol.SliceMaskSessions)
+				trackSessions(s)
 				snap := snapFn()
 				design.SegmentedControlBlock([]design.SegmentedOption{
 					{ID: "all", Label: locales.CommonAll(), Count: len(snap.AllSessions)},
@@ -249,7 +249,7 @@ func (pg *Page) renderRunsSidebar(p design.Palette, s *state.App, snapFn func() 
 			})
 
 			s.PersistentScroll(p, "sessions:sidebar", func() {
-				s.TrackSlices(protocol.SliceMaskSessions)
+				trackSessions(s)
 				snap := snapFn()
 				collapsed := pg.CollapsedProjects
 

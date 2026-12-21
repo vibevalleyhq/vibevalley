@@ -27,7 +27,6 @@ func newInboxScreen() *inboxScreen {
 func (sc *inboxScreen) render(a *App, p design.Palette) {
 	Notice(sc.notice, p)
 	itemsMemo := myui.NewMemoFunc(func() []protocol.InboxItem {
-		_ = a.Store.Rev.Get()
 		return a.Store.Inbox.Get().Items
 	}, nil)
 	hasItems := myui.NewMemo(func() bool {

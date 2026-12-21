@@ -21,7 +21,7 @@ import (
 func (s *Shell) View() {
 	// Replay any ConnReady / slice notifications that completed before MainWindow existed.
 	s.FlushPendingWake()
-	s.SyncChromeSignals()
+	s.SyncConnSignal()
 	myui.Watch(func() bool {
 		return myui.Current().Preferences().ReduceMotion
 	}, func(reduce, _ bool) {
@@ -30,9 +30,6 @@ func (s *Shell) View() {
 	if s.Store != nil && s.Store.Router != nil {
 		myui.Watch(s.Store.Router.Location, func(loc, _ string) {
 			s.SyncLocationFromRouter(loc)
-			if s.OnRouterLocation != nil {
-				s.OnRouterLocation(loc)
-			}
 		})
 	}
 
@@ -48,9 +45,16 @@ func (s *Shell) View() {
 		if connStatus == bridge.ConnReady && s.OpeningVisible {
 			s.OpeningVisible = false
 		}
+		dark := s.Env.Palette.Dark
+		if s.Store != nil && s.Store.Dark != nil {
+			dark = s.Store.Dark.Get()
+		}
+		if s.Store != nil && s.Store.Locale != nil {
+			_ = s.Store.Locale.Get()
+		}
 		return shellOuterKey{
 			opening: s.OpeningVisible && connStatus == bridge.ConnBooting,
-			dark:    s.Env.Palette.Dark,
+			dark:    dark,
 			locale:  s.Locale,
 		}
 	}, func(ok shellOuterKey) {
@@ -83,7 +87,7 @@ func (s *Shell) View() {
 			OnShortcut(myui.Cmd, myui.Key7, func() { s.Navigate(string(state.RouteFarm)) }).
 			OnShortcut(myui.Cmd, myui.Key8, func() { s.Navigate(string(state.RouteRuntimes)) }).
 			OnShortcut(myui.Cmd, myui.Key9, func() { s.Navigate(string(state.RouteAgents)) }).
-			OnShortcut(myui.Cmd|myui.Shift, myui.KeyV, func() { s.ToggleVoiceCall(string(s.Route)) }).
+			OnShortcut(myui.Cmd|myui.Shift, myui.KeyV, func() { s.ToggleVoiceCall(string(s.CurrentRoute())) }).
 			OnShortcut(myui.Cmd|myui.Shift, myui.KeyM, func() { s.ToggleVoiceMute() }).
 			OnShortcut(myui.Cmd|myui.Shift, myui.KeyPeriod, func() { s.EmergencyStopComputerAndVoiceTask() }).
 			OnKey(s.handleEscapeKey)
@@ -134,14 +138,8 @@ func (s *Shell) View() {
 								style.Height(style.Percent(100)),
 								style.Overflow(style.Clip),
 							).Children(func() {
-								if s.RenderMainView != nil {
-									s.Store.Router.View(func(_ *myui.Route) {
-										s.RenderMainView(s)
-									})
-									return
-								}
-								if s.RenderRouter != nil {
-									s.Store.Router.View(s.RenderRouter)
+								if s.RouteView != nil {
+									s.Store.Router.View(s.RouteView)
 									return
 								}
 								s.Store.Router.View(func(_ *myui.Route) {
@@ -169,14 +167,24 @@ func (s *Shell) View() {
 								}
 							})
 						}
-						myui.Watch(s.SplitPercentSig.Get, func(pct, _ float32) {
-							s.syncSplitRatioFromPercent(pct)
+						myui.Watch(s.SplitRatioSig.Get, func(pct, prev float32) {
+							if pct != prev {
+								s.scheduleLayoutPrefsSave()
+							}
 						})
 						if s.SidebarWidthSig != nil {
-							myui.Watch(s.SidebarWidthSig.Get, func(w, _ float32) { s.syncSidebarWidth(w) })
+							myui.Watch(s.SidebarWidthSig.Get, func(w, prev float32) {
+								if w != prev {
+									s.scheduleLayoutPrefsSave()
+								}
+							})
 						}
 						if s.RightPaneWidthSig != nil {
-							myui.Watch(s.RightPaneWidthSig.Get, func(w, _ float32) { s.syncRightPaneWidth(w) })
+							myui.Watch(s.RightPaneWidthSig.Get, func(w, prev float32) {
+								if w != prev {
+									s.scheduleLayoutPrefsSave()
+								}
+							})
 						}
 						myui.DynamicOn(func() bool {
 							return s.SplitSig.Get() && !shouldAutoCollapseRightPane(readWindowWidth(winSize))
@@ -185,7 +193,7 @@ func (s *Shell) View() {
 								renderMainPane()
 								return
 							}
-							design.SplitPercent(s.SplitPercentSig, renderMainPane, renderRightSplit).
+							design.SplitPercent(s.SplitRatioSig, renderMainPane, renderRightSplit).
 								Limits(myui.SplitLimits{FirstMin: ResponsiveMinMainReadingWidth, SecondMin: 240}).
 								Reset(defaultSplitRatio * 100).
 								Label("shell-split-pane")
@@ -237,9 +245,9 @@ func (s *Shell) View() {
 // SetOpeningStep updates the pending boot stage without touching UI signals
 // on the server goroutine. The locale is resolved at render time.
 func (s *Shell) SetOpeningStep(label func() string) {
-	s.mu.Lock()
-	s.openingStep = label
-	s.mu.Unlock()
+	s.WithLock(func() {
+		s.openingStep = label
+	})
 	s.WakeFromBackground()
 }
 
@@ -265,9 +273,10 @@ func (s *Shell) renderOpeningView(p design.Palette) {
 			)
 			myui.Dynamic(func() {
 				_ = s.ChromeRev.Get()
-				s.mu.RLock()
-				step := s.openingStep
-				s.mu.RUnlock()
+				var step func() string
+				s.WithRLock(func() {
+					step = s.openingStep
+				})
 				if step == nil {
 					step = locales.ShellConnectingService
 				}
@@ -710,42 +719,11 @@ func (s *Shell) renderRailUpdateSlot(p design.Palette, compact bool) {
 
 func (s *Shell) renderDefaultPlaceholder(p design.Palette) {
 	myui.Box().Style(style.Grow(1), style.Padding(24)).Children(func() {
-		myui.Text(routeDisplayName(s.Route)).Style(
+		myui.Text(state.RouteDisplayName(s.CurrentRoute())).Style(
 			design.FontSans(),
 			style.FontSize(design.DefaultTypography.SizeXL.Size),
 			style.FontWeight(design.FontWeightMedium),
 			style.TextColor(p.Ink),
 		)
 	})
-}
-
-func routeDisplayName(r state.RouteID) string {
-	switch r {
-	case state.RouteDashboard, state.RouteInbox:
-		return "总览"
-	case state.RouteBoard:
-		return "工单"
-	case state.RouteProjects, state.RouteSessions:
-		return "项目"
-	case state.RouteChannels:
-		return "频道"
-	case state.RouteNotes:
-		return "笔记"
-	case state.RouteMedia:
-		return "媒体"
-	case state.RouteFarm:
-		return "农场"
-	case state.RouteRuntimes:
-		return "环境"
-	case state.RouteAgents:
-		return "队友"
-	case state.RouteStory:
-		return "组件"
-	case state.RouteSettings:
-		return "设置"
-	case state.RouteDev:
-		return "调试"
-	default:
-		return "VibeValley"
-	}
 }

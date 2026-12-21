@@ -6,14 +6,11 @@
 package desktop
 
 import (
-	"context"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo"
-	myi18n "github.com/egoist/mygo/i18n"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/island"
@@ -21,11 +18,9 @@ import (
 	"vibevalley.dev/vibevalley/gui/host/updater"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
-	"vibevalley.dev/vibevalley/internal/core"
 	"vibevalley.dev/vibevalley/internal/env"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
-	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
 
 // Type aliases for pure-Go state types used across desktop tests and callers.
@@ -72,31 +67,24 @@ var DefaultNavItems = []NavItem{
 }
 
 // Shell owns desktop window chrome, native host integrations, and embeds *state.App
-// (which holds Store, Bridge, Env, Voice, Toasts, and chrome signals without duplicating Store's 8 slice/conn/rev signals).
+// (which holds Store, Bridge, Env, Voice, Toasts, chrome signals, tasks, and lock without duplication).
 type Shell struct {
 	*state.App
 
 	InboxUnread func() int
 
-	mu sync.RWMutex
-
-	Host        *platform.Host
-	Applets     *platform.AppletRegistry
-	Updater     *updater.Updater
-	UpdateState updater.UpdateSnapshot
-	Island      *island.IslandController
-	tasks       *kitcore.TaskGroup
+	Host    *platform.Host
+	Applets *platform.AppletRegistry
+	Updater *updater.Updater
+	Island  *island.IslandController
 
 	// Desktop-only reactive signals.
-	SplitPercentSig       *myui.Signal[float32]
 	ReconnectCountdownSig *myui.Signal[int]
 	ShortcutsOpen         *myui.Signal[bool]
 
 	nativeLocale        bool
 	prefsDir            string
 	prefsSaveTimer      *time.Timer
-	sidebarWidth        float32
-	rightPaneWidth      float32
 	lastFocusByRoute    map[state.RouteID]string
 	pendingFocusRoute   state.RouteID
 	pendingFocusTarget  string
@@ -111,10 +99,8 @@ type Shell struct {
 	DebugEnabled        bool
 	PaletteState        *design.CommandPaletteState
 
-	// View & router hooks wired by Workbench or tests.
-	RenderRouter        func(r *myui.Route)
+	// Router & workbench hooks wired by Workbench or tests.
 	OnRouterLocation    func(loc string)
-	RenderMainView      func(s *Shell)
 	RenderSplitPane     func(s *Shell)
 	OnOpenQuickSwitcher func()
 	OnReconnect         func()
@@ -169,25 +155,20 @@ func NewShellWithOptions(b *bridge.Bridge, host *platform.Host, dark bool, opts 
 		fn()
 	})
 	app := state.NewAppWithStore(st, dark)
-	app.SidebarOpen = sidebarOpen
-	app.SplitPaneOpen = splitPaneOpen
-	app.SplitRatio = splitRatio
 	app.SidebarSig.Set(sidebarOpen)
 	app.SplitSig.Set(splitPaneOpen)
-	app.SplitRatioSig.Set(splitRatio)
+	app.SplitRatioSig.Set(splitRatio * 100)
 
 	sh := &Shell{
-		App:             app,
-		Host:            host,
-		Applets:         platform.NewAppletRegistry(),
-		tasks:           kitcore.NewTaskGroup(context.Background()),
-		SplitPercentSig: myui.NewSignal[float32](splitRatio * 100),
-		ShortcutsOpen:   myui.NewSignal[bool](false),
-		nativeLocale:    opts.NativeLocale,
-		prefsDir:        prefsDir,
-		OpeningVisible:  true,
-		DebugEnabled:    env.VarFlag("VIBEVALLEY_DEBUG"),
-		PaletteState:    design.NewCommandPaletteState(),
+		App:            app,
+		Host:           host,
+		Applets:        platform.NewAppletRegistry(),
+		ShortcutsOpen:  myui.NewSignal[bool](false),
+		nativeLocale:   opts.NativeLocale,
+		prefsDir:       prefsDir,
+		OpeningVisible: true,
+		DebugEnabled:   env.VarFlag("VIBEVALLEY_DEBUG"),
+		PaletteState:   design.NewCommandPaletteState(),
 	}
 	sh.bindHostPort()
 	sh.initUXState(loadedPrefs, loadedPrefsOK)
@@ -204,17 +185,7 @@ func NewShellWithOptions(b *bridge.Bridge, host *platform.Host, dark bool, opts 
 		sh.WakeFromBackground()
 	})
 	if opts.NativeLocale {
-		initialTag := mygo.App.Locale()
-		if strings.HasPrefix(strings.ToLower(initialTag), "en") {
-			sh.Locale = protocol.LocaleEn
-			core.SetLocale("en")
-		} else {
-			sh.Locale = protocol.LocaleZh
-			core.SetLocale("zh-Hans")
-		}
-	} else {
-		initLocaleBridge("zh-Hans")
-		core.SetLocale("zh-Hans")
+		sh.SyncExternalLocale(mygo.App.Locale())
 	}
 	return sh
 }
@@ -233,7 +204,7 @@ func (s *Shell) bindHostPort() {
 		WakeFromBackground:      s.WakeFromBackground,
 		WakeSliceFromBackground: s.WakeSliceFromBackground,
 		OpenLocalPath: func(path string) error {
-			if platform.AppRunning() {
+			if platform.IsAppRunning() {
 				return platform.OpenInEditor("", path, 0)
 			}
 			return nil
@@ -249,12 +220,22 @@ func (s *Shell) bindHostPort() {
 			}
 			return s.Host.PickFolder(title)
 		},
-		SaveExportFile:          s.SaveExportFile,
-		SetTheme:                s.SetTheme,
-		SetLocale:               s.SetLocale,
+		SaveExportFile: s.SaveExportFile,
+		ResolveSystemDark: func() bool {
+			return platform.DetectCapabilities().SystemDark
+		},
+		OnLocaleChanged: func(loc protocol.Locale) {
+			if s.OnNewLabel != nil {
+				s.OnNewLabel(s.NewLabel())
+			}
+			if s.nativeLocale && platform.IsAppRunning() {
+				mygo.App.SetLocale(state.LocaleToBCP47(loc))
+			}
+		},
 		ToggleCommandPalette:    s.ToggleCommandPalette,
 		TriggerQuickSwitcher:    s.TriggerQuickSwitcher,
 		OpenShortcutsModal:      s.OpenShortcutsModal,
+		SetSidebarOpen:          s.SetSidebarOpen,
 		SetSplitPaneOpen:        s.SetSplitPaneOpen,
 		UpdateSnapshot:          func() state.UpdateInfo { return updateSnapshotToInfo(s.UpdateSnapshot()) },
 		CheckForUpdates:         func() state.UpdateInfo { return updateSnapshotToInfo(s.CheckForUpdates()) },
@@ -275,33 +256,7 @@ func (s *Shell) bindHostPort() {
 			}
 		},
 		OnConnStatusChanged: s.onConnStatusChanged,
-		DestinationName:     s.destinationName,
 	}
-}
-
-var (
-	localeBridgeOnce sync.Once
-	localeBridgeTag  atomic.Pointer[string]
-)
-
-func initLocaleBridge(tag string) {
-	t := tag
-	localeBridgeTag.Store(&t)
-	localeBridgeOnce.Do(func() {
-		myi18n.SetLocaleFunc(func() string {
-			if p := localeBridgeTag.Load(); p != nil {
-				return *p
-			}
-			return "zh-Hans"
-		})
-	})
-}
-
-func localeToBCP47(loc protocol.Locale) string {
-	if loc == protocol.LocaleEn {
-		return "en"
-	}
-	return "zh-Hans"
 }
 
 // NewDefaultShell constructs a Shell with VibeValley's canonical Papertrails Warm Light theme
@@ -318,52 +273,12 @@ func (s *Shell) PickFilesAsync(title string, multiple bool, onPicked func(paths 
 	return s.Host.PickFilesAsync(title, multiple, onPicked)
 }
 
-// SetLocale switches the shell's active locale ("zh" or "en"), syncs MyGo's native app
-// locale, and triggers a chrome rebuild.
-func (s *Shell) SetLocale(loc protocol.Locale) {
-	if s == nil {
-		return
-	}
-	if loc != protocol.LocaleEn {
-		loc = protocol.LocaleZh
-	}
-	tag := localeToBCP47(loc)
-	s.mu.Lock()
-	s.Locale = loc
-	s.mu.Unlock()
-	if s.Store != nil && s.Store.Locale != nil {
-		s.Store.Locale.Set(loc)
-	}
-	core.SetLocale(tag)
-	if s.OnNewLabel != nil {
-		s.OnNewLabel(s.NewLabel())
-	}
-	if !s.nativeLocale {
-		initLocaleBridge(tag)
-	} else if platform.IsAppRunning() {
-		mygo.App.SetLocale(tag)
-	}
-	s.BumpChrome()
-}
-
-// SyncFromAppLocale updates Shell and core state when MyGo's OS/app locale changes externally.
+// SyncFromAppLocale updates Shell, Store, i18n bridge, and core state when MyGo's OS/app locale changes externally.
 func (s *Shell) SyncFromAppLocale(tag string) {
 	if s == nil {
 		return
 	}
-	loc := protocol.LocaleZh
-	if strings.HasPrefix(strings.ToLower(strings.TrimSpace(tag)), "en") {
-		loc = protocol.LocaleEn
-	}
-	s.mu.Lock()
-	changed := s.Locale != loc
-	s.Locale = loc
-	s.mu.Unlock()
-	if s.Store != nil && s.Store.Locale != nil {
-		s.Store.Locale.Set(loc)
-	}
-	core.SetLocale(localeToBCP47(loc))
-	if changed {
+	if s.SyncExternalLocale(tag) {
 		if s.OnNewLabel != nil {
 			s.OnNewLabel(s.NewLabel())
 		}
@@ -377,8 +292,8 @@ func (s *Shell) WakeFromBackground() {
 	if s == nil {
 		return
 	}
-	if s.Host != nil && s.Host.MainWindow() != nil {
-		s.Host.Update(func() {
+	if s.HasLiveWindow() {
+		s.UpdateOnMain(func() {
 			s.BumpChrome()
 		})
 		return
@@ -391,8 +306,8 @@ func (s *Shell) WakeSliceFromBackground(mask protocol.SliceMask) {
 	if s == nil {
 		return
 	}
-	if s.Host != nil && s.Host.MainWindow() != nil {
-		s.Host.Update(func() {
+	if s.HasLiveWindow() {
+		s.UpdateOnMain(func() {
 			s.BumpSlice(mask)
 		})
 		return
@@ -434,17 +349,15 @@ func (s *Shell) Close() {
 		return
 	}
 	s.flushLayoutPrefs()
-	s.mu.Lock()
-	tg := s.tasks
-	u := s.Updater
-	isl := s.Island
-	s.mu.Unlock()
+	var u *updater.Updater
+	var isl *island.IslandController
+	s.WithRLock(func() {
+		u = s.Updater
+		isl = s.Island
+	})
 
 	if s.App != nil {
 		s.App.Close()
-	}
-	if tg != nil {
-		_ = tg.Shutdown(2 * time.Second)
 	}
 	if u != nil && u.HasReadyUpdate() {
 		_ = u.InstallUpdate(false)

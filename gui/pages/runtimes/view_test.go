@@ -107,8 +107,8 @@ func TestVivianSettingsCardConvergesWithPrimaryChat(t *testing.T) {
 	if err := tt.Click("vivian-open-models-settings"); err != nil {
 		t.Fatalf("click vivian-open-models-settings: %v", err)
 	}
-	if sh.Route != state.RouteSettings || sh.SubRoute != "/models" {
-		t.Fatalf("expected navigation to /settings/models, got route=%q sub=%q", sh.Route, sh.SubRoute)
+	if sh.CurrentRoute() != state.RouteSettings || sh.CurrentSubRoute() != "/models" {
+		t.Fatalf("expected navigation to /settings/models, got route=%q sub=%q", sh.CurrentRoute(), sh.CurrentSubRoute())
 	}
 	if len(tt.Untracked()) != 0 || len(tt.StaticEffects()) != 0 {
 		t.Fatalf("untracked %v static %v", tt.Untracked(), tt.StaticEffects())

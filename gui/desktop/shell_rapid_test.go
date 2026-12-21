@@ -34,16 +34,16 @@ func (m *shellLayoutMachine) cleanup() {
 func (m *shellLayoutMachine) SetSidebarOpen(t *rapid.T) {
 	open := rapid.Bool().Draw(t, "open")
 	m.sh.SetSidebarOpen(open)
-	if m.sh.SidebarOpen != open || m.sh.SidebarSig.Peek() != open {
-		t.Fatalf("SetSidebarOpen(%v): field=%v sig=%v", open, m.sh.SidebarOpen, m.sh.SidebarSig.Peek())
+	if m.sh.SidebarOpen() != open || m.sh.SidebarSig.Peek() != open {
+		t.Fatalf("SetSidebarOpen(%v): open=%v sig=%v", open, m.sh.SidebarOpen(), m.sh.SidebarSig.Peek())
 	}
 }
 
 func (m *shellLayoutMachine) SetSplitPaneOpen(t *rapid.T) {
 	open := rapid.Bool().Draw(t, "splitOpen")
 	m.sh.SetSplitPaneOpen(open)
-	if m.sh.SplitPaneOpen != open || m.sh.SplitSig.Peek() != open {
-		t.Fatalf("SetSplitPaneOpen(%v): field=%v sig=%v", open, m.sh.SplitPaneOpen, m.sh.SplitSig.Peek())
+	if m.sh.SplitPaneOpen() != open || m.sh.SplitSig.Peek() != open {
+		t.Fatalf("SetSplitPaneOpen(%v): open=%v sig=%v", open, m.sh.SplitPaneOpen(), m.sh.SplitSig.Peek())
 	}
 }
 
@@ -58,32 +58,32 @@ func (m *shellLayoutMachine) ResizeWindow(t *rapid.T) {
 }
 
 func (m *shellLayoutMachine) Restart(t *rapid.T) {
-	wantSplit := m.sh.SplitPaneOpen
+	wantSplit := m.sh.SplitPaneOpen()
 	m.sh.Close()
 	m.sh = NewShellWithOptions(nil, nil, false, Options{PrefsDir: m.prefsDir})
 	m.sh.OpeningVisible = false
 	m.restarts++
-	if !m.sh.SidebarOpen || !m.sh.SidebarSig.Peek() {
-		t.Fatalf("restart #%d failed invariant: SidebarOpen=%v sig=%v, want true", m.restarts, m.sh.SidebarOpen, m.sh.SidebarSig.Peek())
+	if !m.sh.SidebarOpen() || !m.sh.SidebarSig.Peek() {
+		t.Fatalf("restart #%d failed invariant: SidebarOpen=%v sig=%v, want true", m.restarts, m.sh.SidebarOpen(), m.sh.SidebarSig.Peek())
 	}
-	if m.sh.SplitPaneOpen != wantSplit {
-		t.Fatalf("restart #%d lost SplitPaneOpen: got %v, want %v", m.restarts, m.sh.SplitPaneOpen, wantSplit)
+	if m.sh.SplitPaneOpen() != wantSplit {
+		t.Fatalf("restart #%d lost SplitPaneOpen: got %v, want %v", m.restarts, m.sh.SplitPaneOpen(), wantSplit)
 	}
 }
 
 func (m *shellLayoutMachine) Check(t *rapid.T) {
-	w := splitPaneWidthForWindow(m.winW, m.sh.SplitRatio, m.sh.SidebarOpen)
+	w := splitPaneWidthForWindow(m.winW, m.sh.SplitRatio(), m.sh.SidebarOpen())
 	if math.IsNaN(float64(w)) || math.IsInf(float64(w), 0) || w < 240 {
-		t.Fatalf("invalid splitPaneWidthForWindow(%v, %v, %v) = %v", m.winW, m.sh.SplitRatio, m.sh.SidebarOpen, w)
+		t.Fatalf("invalid splitPaneWidthForWindow(%v, %v, %v) = %v", m.winW, m.sh.SplitRatio(), m.sh.SidebarOpen(), w)
 	}
 	if m.winW >= 1200 {
 		railW := float32(0)
-		if m.sh.SidebarOpen {
+		if m.sh.SidebarOpen() {
 			railW = fullRailWidth
 		}
 		maxW := (m.winW-railW)*0.65 + 0.5
 		if w > maxW {
-			t.Fatalf("splitPaneWidthForWindow(%v, %v, %v) = %v exceeds 65%% cap %v", m.winW, m.sh.SplitRatio, m.sh.SidebarOpen, w, maxW)
+			t.Fatalf("splitPaneWidthForWindow(%v, %v, %v) = %v exceeds 65%% cap %v", m.winW, m.sh.SplitRatio(), m.sh.SidebarOpen(), w, maxW)
 		}
 	}
 }
@@ -100,7 +100,7 @@ func TestShellLayoutStateMachineRapidInvariants(t *testing.T) {
 		tt := testkit.NewTester(t, m.sh.View, m.winW, m.winH)
 		defer tt.Close()
 		tt.Frame()
-		if m.sh.SidebarOpen {
+		if m.sh.SidebarOpen() {
 			testkit.AssertVisibleBounds(t, tt, m.winW, m.winH, "nav-rail")
 		} else {
 			testkit.AssertVisibleBounds(t, tt, m.winW, m.winH, "nav-rail-reopen")

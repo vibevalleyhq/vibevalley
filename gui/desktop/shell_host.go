@@ -107,9 +107,7 @@ func (s *Shell) SyncIsland() island.GlancePulse {
 	if s == nil || s.Island == nil || s.Store == nil {
 		return island.GlancePulse{Kind: island.PulseNone}
 	}
-	s.mu.RLock()
-	isEn := s.Locale == protocol.LocaleEn
-	s.mu.RUnlock()
+	isEn := s.LocaleCode() == "en"
 	inbox, panel, connected := s.computerSnapshot()
 	var board *protocol.BoardSlice
 	if s.Store.Board != nil {

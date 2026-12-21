@@ -513,7 +513,7 @@ func bootDesktopApp(ctx context.Context, opts DesktopOptions) (*DesktopApp, erro
 		OnNewItem:        sh.NewItem,
 		OnNewTerminal:    func() { sh.Navigate(string(state.RouteSessions)) },
 		OnCommandPalette: func() { sh.ToggleCommandPalette() },
-		OnToggleSidebar:  func() { sh.SidebarOpen = !sh.SidebarOpen; sh.BumpChrome() },
+		OnToggleSidebar:  func() { sh.ToggleSidebar() },
 		OnToggleIsland: func() {
 			if sh.Island != nil {
 				next := !sh.Island.Settings().IslandEnabled

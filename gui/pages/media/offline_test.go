@@ -18,7 +18,7 @@ func TestEmptyMediaConnectionChanges(t *testing.T) {
 	sh := state.NewApp(b, false)
 	defer sh.Close()
 	pg := New()
-	sh.RenderView = pg.Render
+	sh.RouteView = func(*myui.Route) { pg.Render(sh) }
 	sh.Navigate("/media")
 	tt := myui.NewTester(sh.View, 1100, 720)
 	defer tt.Close()

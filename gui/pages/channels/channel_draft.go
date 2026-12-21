@@ -72,12 +72,12 @@ func (pg *Page) SendChannelMessage(s *state.App, channelID, body, noteCardID str
 	ex := pg.getExtra()
 	active := pg.SelectedChannel()
 	text := strings.TrimSpace(body)
-	if text == "/" && s.Route != state.RouteInbox {
+	if text == "/" && s.CurrentRoute() != state.RouteInbox {
 		return
 	}
 	note := strings.TrimSpace(noteCardID)
 	// Inbox replies have a separate editor. They must not borrow an open channel's context.
-	fromComposer := active == channelID && s.Route != state.RouteInbox
+	fromComposer := active == channelID && s.CurrentRoute() != state.RouteInbox
 	d := &channelDraft{}
 	if fromComposer {
 		d = ex.channelDraft

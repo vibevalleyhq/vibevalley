@@ -201,10 +201,10 @@ func TestFarmLinksRealIssueAndReturns(t *testing.T) {
 		t.Fatal(err)
 	}
 	tester.Frame()
-	if sh.Route != state.RouteBoard || wb.Board.SelectedIssue() != issue.Id {
-		t.Fatalf("wrong issue %s %s", sh.Route, wb.Board.SelectedIssue())
+	if sh.CurrentRoute() != state.RouteBoard || wb.Board.SelectedIssue() != issue.Id {
+		t.Fatalf("wrong issue %s %s", sh.CurrentRoute(), wb.Board.SelectedIssue())
 	}
-	if !sh.ReturnToSource() || sh.Route != state.RouteFarm {
+	if !sh.ReturnToSource() || sh.CurrentRoute() != state.RouteFarm {
 		t.Fatal("farm return missing")
 	}
 }

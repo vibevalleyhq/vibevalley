@@ -9,6 +9,7 @@ import (
 	"sync"
 	"testing"
 
+	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
@@ -69,8 +70,8 @@ func newSeededProjectsHarness(t *testing.T) (*Page, *state.App, *stubProjectsTra
 	})
 	pg := New()
 	pg.BindShellWidths(s.SidebarWidthSig, s.RightPaneWidthSig)
-	s.RenderView = func(sh *state.App) {
-		pg.Render(sh)
+	s.RouteView = func(*myui.Route) {
+		pg.Render(s)
 	}
 	t.Cleanup(func() {
 		pg.Close()

@@ -201,7 +201,7 @@ func TestMobileRouterSystemStackAndDetailHideTabs(t *testing.T) {
 		Seq:   1,
 		Board: protocol.BoardSlice{Seq: 1, Issues: []protocol.Issue{iss}},
 	})
-	if !h.s.Router.SystemStack {
+	if !h.s.Store.Router.SystemStack {
 		t.Fatal("expected Router.SystemStack to be enabled")
 	}
 	if _, ok := h.Find("mobile-bottom-tabs"); !ok {

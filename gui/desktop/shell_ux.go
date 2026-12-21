@@ -55,24 +55,18 @@ func clampRightPaneWidth(w float32) float32 {
 
 // SidebarWidth returns the persisted workspace sidebar width in DIPs.
 func (s *Shell) SidebarWidth() float32 {
-	if s == nil {
+	if s == nil || s.SidebarWidthSig == nil {
 		return defaultSidebarWidth
 	}
-	s.mu.RLock()
-	w := s.sidebarWidth
-	s.mu.RUnlock()
-	return clampSidebarWidth(w)
+	return clampSidebarWidth(s.SidebarWidthSig.Peek())
 }
 
 // RightPaneWidth returns the persisted right companion pane width in DIPs.
 func (s *Shell) RightPaneWidth() float32 {
-	if s == nil {
+	if s == nil || s.RightPaneWidthSig == nil {
 		return defaultRightPaneWidth
 	}
-	s.mu.RLock()
-	w := s.rightPaneWidth
-	s.mu.RUnlock()
-	return clampRightPaneWidth(w)
+	return clampRightPaneWidth(s.RightPaneWidthSig.Peek())
 }
 
 // SetSidebarWidth updates the workspace sidebar width (clamped to [180, 420]) and persists it.
@@ -81,9 +75,6 @@ func (s *Shell) SetSidebarWidth(width float32) {
 		return
 	}
 	w := clampSidebarWidth(width)
-	s.mu.Lock()
-	s.sidebarWidth = w
-	s.mu.Unlock()
 	if s.SidebarWidthSig != nil && s.SidebarWidthSig.Peek() != w {
 		s.SidebarWidthSig.Set(w)
 	}
@@ -96,9 +87,6 @@ func (s *Shell) SetRightPaneWidth(width float32) {
 		return
 	}
 	w := clampRightPaneWidth(width)
-	s.mu.Lock()
-	s.rightPaneWidth = w
-	s.mu.Unlock()
 	if s.RightPaneWidthSig != nil && s.RightPaneWidthSig.Peek() != w {
 		s.RightPaneWidthSig.Set(w)
 	}
@@ -170,18 +158,19 @@ func (s *Shell) saveLayoutPrefs() {
 	if s == nil {
 		return
 	}
-	s.mu.RLock()
-	dir := s.prefsDir
-	prefs := shellLayoutPrefs{
-		SidebarOpen:    s.SidebarOpen,
-		SplitPaneOpen:  s.SplitPaneOpen,
-		SplitRatio:     clampSplitRatio(s.SplitRatio),
-		SidebarWidth:   clampSidebarWidth(s.sidebarWidth),
-		RightPaneWidth: clampRightPaneWidth(s.rightPaneWidth),
-	}
-	s.mu.RUnlock()
+	var dir string
+	s.WithRLock(func() {
+		dir = s.prefsDir
+	})
 	if strings.TrimSpace(dir) == "" {
 		return
+	}
+	prefs := shellLayoutPrefs{
+		SidebarOpen:    s.SidebarOpen(),
+		SplitPaneOpen:  s.SplitPaneOpen(),
+		SplitRatio:     clampSplitRatio(s.SplitRatio()),
+		SidebarWidth:   s.SidebarWidth(),
+		RightPaneWidth: s.RightPaneWidth(),
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return
@@ -198,14 +187,14 @@ func (s *Shell) saveLayoutPrefs() {
 	_ = os.Rename(tmp, dst)
 }
 
-// SetSidebarOpen updates sidebar visibility, signals, and persisted layout prefs.
+// SetSidebarOpen updates sidebar visibility signal and persisted layout prefs.
 func (s *Shell) SetSidebarOpen(open bool) {
 	if s == nil {
 		return
 	}
-	s.mu.Lock()
-	s.SidebarOpen = open
-	s.mu.Unlock()
+	if s.SidebarSig != nil && s.SidebarSig.Peek() != open {
+		s.SidebarSig.Set(open)
+	}
 	s.saveLayoutPrefs()
 	s.BumpChrome()
 }
@@ -215,20 +204,17 @@ func (s *Shell) ToggleSidebar() {
 	if s == nil {
 		return
 	}
-	s.mu.RLock()
-	next := !s.SidebarOpen
-	s.mu.RUnlock()
-	s.SetSidebarOpen(next)
+	s.SetSidebarOpen(!s.SidebarOpen())
 }
 
-// SetSplitPaneOpen updates split-pane visibility, signals, and persisted layout prefs.
+// SetSplitPaneOpen updates split-pane visibility signal and persisted layout prefs.
 func (s *Shell) SetSplitPaneOpen(open bool) {
 	if s == nil {
 		return
 	}
-	s.mu.Lock()
-	s.SplitPaneOpen = open
-	s.mu.Unlock()
+	if s.SplitSig != nil && s.SplitSig.Peek() != open {
+		s.SplitSig.Set(open)
+	}
 	s.saveLayoutPrefs()
 	s.BumpChrome()
 }
@@ -238,10 +224,7 @@ func (s *Shell) ToggleSplitPane() {
 	if s == nil {
 		return
 	}
-	s.mu.RLock()
-	next := !s.SplitPaneOpen
-	s.mu.RUnlock()
-	s.SetSplitPaneOpen(next)
+	s.SetSplitPaneOpen(!s.SplitPaneOpen())
 }
 
 // SetSplitRatio updates the main/split ratio (clamped to [0.25, 0.85]) and persists it.
@@ -250,39 +233,10 @@ func (s *Shell) SetSplitRatio(ratio float32) {
 		return
 	}
 	r := clampSplitRatio(ratio)
-	s.mu.Lock()
-	s.SplitRatio = r
-	s.mu.Unlock()
 	if s.SplitRatioSig != nil {
-		s.SplitRatioSig.Set(r)
-	}
-	if s.SplitPercentSig != nil {
-		s.SplitPercentSig.Set(r * 100)
+		s.SplitRatioSig.Set(r * 100)
 	}
 	s.saveLayoutPrefs()
-}
-
-func (s *Shell) syncSplitRatioFromPercent(pct float32) {
-	if s == nil {
-		return
-	}
-	r := clampSplitRatio(pct / 100)
-	s.mu.Lock()
-	changed := s.SplitRatio != r
-	s.SplitRatio = r
-	hasPrefsDir := strings.TrimSpace(s.prefsDir) != ""
-	if changed && hasPrefsDir {
-		if s.prefsSaveTimer != nil {
-			s.prefsSaveTimer.Stop()
-		}
-		s.prefsSaveTimer = time.AfterFunc(250*time.Millisecond, func() {
-			s.saveLayoutPrefs()
-		})
-	}
-	s.mu.Unlock()
-	if s.SplitRatioSig != nil && s.SplitRatioSig.Peek() != r {
-		s.SplitRatioSig.Set(r)
-	}
 }
 
 // TriggerQuickSwitcher opens a window-level dialog without changing the underlying page.
@@ -290,9 +244,10 @@ func (s *Shell) TriggerQuickSwitcher() {
 	if s == nil {
 		return
 	}
-	s.mu.RLock()
-	hook := s.OnOpenQuickSwitcher
-	s.mu.RUnlock()
+	var hook func()
+	s.WithRLock(func() {
+		hook = s.OnOpenQuickSwitcher
+	})
 	if hook != nil {
 		hook()
 	}
@@ -342,9 +297,9 @@ func (s *Shell) ToggleShortcutsModal() {
 
 // SetReconnectHook allows the desktop host to retry startup until a transport exists.
 func (s *Shell) SetReconnectHook(fn func()) {
-	s.mu.Lock()
-	s.OnReconnect = fn
-	s.mu.Unlock()
+	s.WithLock(func() {
+		s.OnReconnect = fn
+	})
 }
 
 // Reconnect attempts to recover a failed Bridge connection, invoking OnReconnect if set.
@@ -352,11 +307,12 @@ func (s *Shell) Reconnect() {
 	if s == nil {
 		return
 	}
-	s.mu.RLock()
-	hook := s.OnReconnect
-	b := s.Bridge
-	tg := s.tasks
-	s.mu.RUnlock()
+	var hook func()
+	var b *bridge.Bridge
+	s.WithRLock(func() {
+		hook = s.OnReconnect
+		b = s.Bridge
+	})
 	if hook != nil {
 		hook()
 		return
@@ -367,6 +323,7 @@ func (s *Shell) Reconnect() {
 	b.SetStatus(bridge.ConnBooting, "")
 	s.SyncConnSignal()
 	s.BumpChrome()
+	tg := s.Tasks()
 	if tg == nil {
 		return
 	}

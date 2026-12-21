@@ -10,12 +10,10 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
-	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
 
 const (
@@ -44,10 +42,12 @@ func (s *Shell) initUXState(loaded shellLayoutPrefs, ok bool) {
 	if ok {
 		sw, rw = clampSidebarWidth(loaded.SidebarWidth), clampRightPaneWidth(loaded.RightPaneWidth)
 	}
-	s.sidebarWidth, s.rightPaneWidth = sw, rw
-	s.SidebarWidthSig = myui.NewSignal[float32](sw)
-	s.RightPaneWidthSig = myui.NewSignal[float32](rw)
-	s.FocusTargetSig = myui.NewSignal[string]("")
+	if s.SidebarWidthSig != nil {
+		s.SidebarWidthSig.Set(sw)
+	}
+	if s.RightPaneWidthSig != nil {
+		s.RightPaneWidthSig.Set(rw)
+	}
 	s.ReconnectCountdownSig = myui.NewSignal[int](0)
 	s.lastFocusByRoute = map[state.RouteID]string{
 		state.RouteProjects: "chat-composer-input",
@@ -55,45 +55,33 @@ func (s *Shell) initUXState(loaded shellLayoutPrefs, ok bool) {
 	}
 }
 
-func (s *Shell) scheduleLayoutPrefsSaveLocked() {
-	if strings.TrimSpace(s.prefsDir) == "" {
-		return
-	}
-	if s.prefsSaveTimer != nil {
-		s.prefsSaveTimer.Stop()
-	}
-	s.prefsSaveTimer = time.AfterFunc(250*time.Millisecond, func() { s.saveLayoutPrefs() })
-}
-
-func (s *Shell) syncSidebarWidth(width float32) {
-	s.syncWidthField(&s.sidebarWidth, clampSidebarWidth(width))
-}
-func (s *Shell) syncRightPaneWidth(width float32) {
-	s.syncWidthField(&s.rightPaneWidth, clampRightPaneWidth(width))
-}
-func (s *Shell) syncWidthField(dst *float32, w float32) {
+func (s *Shell) scheduleLayoutPrefsSave() {
 	if s == nil {
 		return
 	}
-	s.mu.Lock()
-	if *dst != w {
-		*dst = w
-		s.scheduleLayoutPrefsSaveLocked()
-	}
-	s.mu.Unlock()
+	s.WithLock(func() {
+		if strings.TrimSpace(s.prefsDir) == "" {
+			return
+		}
+		if s.prefsSaveTimer != nil {
+			s.prefsSaveTimer.Stop()
+		}
+		s.prefsSaveTimer = time.AfterFunc(250*time.Millisecond, func() { s.saveLayoutPrefs() })
+	})
 }
 
 func (s *Shell) flushLayoutPrefs() {
 	if s == nil {
 		return
 	}
-	s.mu.Lock()
-	pending := s.prefsSaveTimer != nil
-	if s.prefsSaveTimer != nil {
-		s.prefsSaveTimer.Stop()
-		s.prefsSaveTimer = nil
-	}
-	s.mu.Unlock()
+	pending := false
+	s.WithLock(func() {
+		pending = s.prefsSaveTimer != nil
+		if s.prefsSaveTimer != nil {
+			s.prefsSaveTimer.Stop()
+			s.prefsSaveTimer = nil
+		}
+	})
 	if pending {
 		s.saveLayoutPrefs()
 	}
@@ -118,12 +106,12 @@ func (s *Shell) RecordRouteFocus(route state.RouteID, controlID string) {
 	if s == nil || controlID == "" {
 		return
 	}
-	s.mu.Lock()
-	if s.lastFocusByRoute == nil {
-		s.lastFocusByRoute = make(map[state.RouteID]string)
-	}
-	s.lastFocusByRoute[route] = controlID
-	s.mu.Unlock()
+	s.WithLock(func() {
+		if s.lastFocusByRoute == nil {
+			s.lastFocusByRoute = make(map[state.RouteID]string)
+		}
+		s.lastFocusByRoute[route] = controlID
+	})
 }
 
 // LastRouteFocus returns the remembered control label for route (falling back to the route's default composer).
@@ -131,9 +119,10 @@ func (s *Shell) LastRouteFocus(route state.RouteID) string {
 	if s == nil {
 		return defaultFocusControlForRoute(route)
 	}
-	s.mu.RLock()
-	lbl := s.lastFocusByRoute[route]
-	s.mu.RUnlock()
+	var lbl string
+	s.WithRLock(func() {
+		lbl = s.lastFocusByRoute[route]
+	})
 	if lbl == "" {
 		return defaultFocusControlForRoute(route)
 	}
@@ -158,10 +147,12 @@ func (s *Shell) PendingFocusRestore(route state.RouteID) (string, bool) {
 	if s == nil {
 		return "", false
 	}
-	s.mu.RLock()
-	ok := s.pendingFocusRoute == route && s.pendingFocusTarget != ""
-	target := s.pendingFocusTarget
-	s.mu.RUnlock()
+	var target string
+	var ok bool
+	s.WithRLock(func() {
+		ok = s.pendingFocusRoute == route && s.pendingFocusTarget != ""
+		target = s.pendingFocusTarget
+	})
 	return target, ok
 }
 
@@ -170,13 +161,13 @@ func (s *Shell) ConsumeFocusRestore(route state.RouteID) string {
 	if s == nil {
 		return ""
 	}
-	s.mu.Lock()
 	target := ""
-	if s.pendingFocusRoute == route && s.pendingFocusTarget != "" {
-		target = s.pendingFocusTarget
-		s.pendingFocusRoute, s.pendingFocusTarget = "", ""
-	}
-	s.mu.Unlock()
+	s.WithLock(func() {
+		if s.pendingFocusRoute == route && s.pendingFocusTarget != "" {
+			target = s.pendingFocusTarget
+			s.pendingFocusRoute, s.pendingFocusTarget = "", ""
+		}
+	})
 	return target
 }
 
@@ -184,26 +175,28 @@ func (s *Shell) onRouteNavigated(prevRoute, nextRoute state.RouteID) {
 	if s == nil || prevRoute == nextRoute {
 		return
 	}
-	s.mu.Lock()
-	if s.lastFocusByRoute == nil {
-		s.lastFocusByRoute = make(map[state.RouteID]string)
-	}
-	if prevDef := defaultFocusControlForRoute(prevRoute); prevDef != "" && s.lastFocusByRoute[prevRoute] == "" {
-		s.lastFocusByRoute[prevRoute] = prevDef
-	}
-	target := ""
-	if nextRoute == state.RouteProjects || nextRoute == state.RouteChannels {
-		target = s.lastFocusByRoute[nextRoute]
-		if target == "" {
-			target = defaultFocusControlForRoute(nextRoute)
+	var target string
+	var hook func(state.RouteID, string)
+	var focusSig *myui.Signal[string]
+	s.WithLock(func() {
+		if s.lastFocusByRoute == nil {
+			s.lastFocusByRoute = make(map[state.RouteID]string)
 		}
-		s.pendingFocusRoute, s.pendingFocusTarget = nextRoute, target
-	} else {
-		s.pendingFocusRoute, s.pendingFocusTarget = "", ""
-	}
-	hook := s.OnRouteFocusRestore
-	focusSig := s.FocusTargetSig
-	s.mu.Unlock()
+		if prevDef := defaultFocusControlForRoute(prevRoute); prevDef != "" && s.lastFocusByRoute[prevRoute] == "" {
+			s.lastFocusByRoute[prevRoute] = prevDef
+		}
+		if nextRoute == state.RouteProjects || nextRoute == state.RouteChannels {
+			target = s.lastFocusByRoute[nextRoute]
+			if target == "" {
+				target = defaultFocusControlForRoute(nextRoute)
+			}
+			s.pendingFocusRoute, s.pendingFocusTarget = nextRoute, target
+		} else {
+			s.pendingFocusRoute, s.pendingFocusTarget = "", ""
+		}
+		hook = s.OnRouteFocusRestore
+		focusSig = s.FocusTargetSig
+	})
 
 	if focusSig != nil {
 		focusSig.Set(target)
@@ -541,9 +534,10 @@ func (s *Shell) ReconnectCountdownSeconds() int {
 }
 
 func (s *Shell) invokeHook(get func() func(), fallback func()) {
-	s.mu.RLock()
-	fn := get()
-	s.mu.RUnlock()
+	var fn func()
+	s.WithRLock(func() {
+		fn = get()
+	})
 	if fn != nil {
 		fn()
 	} else if fallback != nil {
@@ -557,38 +551,36 @@ func (s *Shell) onConnStatusChanged(status bridge.ConnectionStatus) {
 	}
 	switch status {
 	case bridge.ConnReady:
-		s.mu.Lock()
-		s.reconnectAttempt = 0
-		s.reconnectNextAt = time.Time{}
-		s.mu.Unlock()
+		s.WithLock(func() {
+			s.reconnectAttempt = 0
+			s.reconnectNextAt = time.Time{}
+		})
 		if s.ReconnectCountdownSig != nil && s.ReconnectCountdownSig.Peek() != 0 {
 			s.ReconnectCountdownSig.Set(0)
 		}
 	case bridge.ConnFailed:
-		s.mu.Lock()
 		secs := 0
-		if s.reconnectNextAt.IsZero() || !time.Now().Before(s.reconnectNextAt) {
-			s.reconnectAttempt++
-			secs = reconnectBackoffSeconds(s.reconnectAttempt)
-			s.reconnectNextAt = time.Now().Add(time.Duration(secs) * time.Second)
-		} else {
-			secs = max(1, int(time.Until(s.reconnectNextAt).Seconds()+0.5))
-		}
-		startLoop := !s.reconnectLoopActive && platform.IsAppRunning() && s.Host != nil && s.Host.MainWindow() != nil
-		if startLoop {
-			s.reconnectLoopActive = true
-			if s.tasks == nil {
-				s.tasks = kitcore.NewTaskGroup(context.Background())
+		startLoop := false
+		liveUI := s.IsLiveUI()
+		s.WithLock(func() {
+			if s.reconnectNextAt.IsZero() || !time.Now().Before(s.reconnectNextAt) {
+				s.reconnectAttempt++
+				secs = reconnectBackoffSeconds(s.reconnectAttempt)
+				s.reconnectNextAt = time.Now().Add(time.Duration(secs) * time.Second)
+			} else {
+				secs = max(1, int(time.Until(s.reconnectNextAt).Seconds()+0.5))
 			}
-		}
-		tg := s.tasks
-		s.mu.Unlock()
+			if !s.reconnectLoopActive && liveUI {
+				s.reconnectLoopActive = true
+				startLoop = true
+			}
+		})
 
 		if s.ReconnectCountdownSig != nil {
 			s.ReconnectCountdownSig.Set(secs)
 		}
-		if startLoop && tg != nil {
-			tg.Go("shell-reconnect-countdown", s.runReconnectCountdownLoop)
+		if startLoop {
+			s.Tasks().Go("shell-reconnect-countdown", s.runReconnectCountdownLoop)
 		}
 	case bridge.ConnReconnecting:
 		if s.ReconnectCountdownSig != nil && s.ReconnectCountdownSig.Peek() != 0 {
@@ -599,9 +591,9 @@ func (s *Shell) onConnStatusChanged(status bridge.ConnectionStatus) {
 
 func (s *Shell) runReconnectCountdownLoop(ctx context.Context) {
 	defer func() {
-		s.mu.Lock()
-		s.reconnectLoopActive = false
-		s.mu.Unlock()
+		s.WithLock(func() {
+			s.reconnectLoopActive = false
+		})
 	}()
 	ticker := time.NewTicker(1 * time.Second)
 	defer ticker.Stop()
@@ -615,7 +607,7 @@ func (s *Shell) runReconnectCountdownLoop(ctx context.Context) {
 			}
 			st, _ := s.Bridge.Status()
 			if st == bridge.ConnReady {
-				s.Host.Update(func() {
+				s.UpdateOnMain(func() {
 					if s.ReconnectCountdownSig != nil {
 						s.ReconnectCountdownSig.Set(0)
 					}
@@ -625,11 +617,12 @@ func (s *Shell) runReconnectCountdownLoop(ctx context.Context) {
 			if st != bridge.ConnFailed {
 				continue
 			}
-			s.mu.RLock()
-			nextAt := s.reconnectNextAt
-			s.mu.RUnlock()
+			var nextAt time.Time
+			s.WithRLock(func() {
+				nextAt = s.reconnectNextAt
+			})
 			rem := int(time.Until(nextAt).Seconds() + 0.5)
-			s.Host.Update(func() {
+			s.UpdateOnMain(func() {
 				if s.ReconnectCountdownSig != nil {
 					s.ReconnectCountdownSig.Set(max(0, rem))
 				}

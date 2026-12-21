@@ -315,7 +315,7 @@ func (pg *Page) ensureSplitTerminal(s *state.App, pal design.TerminalPalette) *w
 	cwd := pg.SplitTermCWD
 	selID := pg.SelectedSessionID
 	if selID == "" && s != nil {
-		if subID := strings.TrimPrefix(strings.TrimSpace(s.SubRoute), "/"); subID != "" {
+		if subID := strings.TrimPrefix(strings.TrimSpace(s.CurrentSubRoute()), "/"); subID != "" {
 			selID = subID
 		}
 	}

@@ -209,7 +209,7 @@ func (st *Page) scheduleNotesBootstrap(s *state.App) {
 	if s == nil || s.Bridge == nil || !platform.IsAppRunning() {
 		return
 	}
-	sub := strings.TrimPrefix(strings.TrimSpace(s.SubRoute), "/")
+	sub := strings.TrimPrefix(strings.TrimSpace(s.CurrentSubRoute()), "/")
 	if st.loading {
 		return
 	}

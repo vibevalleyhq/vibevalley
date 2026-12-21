@@ -100,8 +100,8 @@ func (d *testerDesktopDriver) Shortcut(t testing.TB, mods myui.Modifiers, key my
 
 func (d *testerDesktopDriver) ExpectRoute(t testing.TB, route state.RouteID) {
 	t.Helper()
-	if d.sh.Route != route {
-		t.Fatalf("route = %q, want %q", d.sh.Route, route)
+	if d.sh.CurrentRoute() != route {
+		t.Fatalf("route = %q, want %q", d.sh.CurrentRoute(), route)
 	}
 }
 

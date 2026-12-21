@@ -23,7 +23,7 @@ func (s *Shell) OpenLocalPath(path string) error {
 		s.OnOpenFile(path, 0)
 		return nil
 	}
-	if platform.AppRunning() {
+	if platform.IsAppRunning() {
 		return platform.OpenInEditor("", path, 0)
 	}
 	return nil

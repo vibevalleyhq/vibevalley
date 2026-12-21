@@ -2,11 +2,13 @@ package state_test
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	myi18n "github.com/egoist/mygo/i18n"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
@@ -362,4 +364,112 @@ func TestStoreStampsWakesNewAsyncOnOpsUpdate(t *testing.T) {
 	if s := tt.StaticEffects(); len(s) != 0 {
 		t.Fatalf("expected empty StaticEffects(), got %v", s)
 	}
+}
+
+func TestAppTrackSlicesIsolatesChromeRevAndCoarseRev(t *testing.T) {
+	app := state.NewApp(nil, false)
+	defer app.Close()
+
+	var boardRenders atomic.Int32
+	tt := myui.NewTester(func() {
+		myui.Dynamic(func() {
+			app.TrackSlices(protocol.SliceMaskBoard)
+			boardRenders.Add(1)
+			myui.Text(fmt.Sprintf("board-%d", app.Store.Board.Peek().Seq))
+		})
+	}, 400, 300)
+	defer tt.Close()
+	tt.Frame()
+
+	if got := boardRenders.Load(); got != 1 {
+		t.Fatalf("expected 1 initial render, got %d", got)
+	}
+
+	// ChromeRev, coarse Store.Rev (Bump), and unrelated Farm slice must NOT wake TrackSlices(Board).
+	app.BumpChrome()
+	app.Bump()
+	app.BumpSlice(protocol.SliceMaskFarm)
+	tt.Frame()
+	if got := boardRenders.Load(); got != 1 {
+		t.Fatalf("TrackSlices(Board) woke on ChromeRev/Rev/Farm: renders=%d, want 1", got)
+	}
+
+	// Advancing Board slice MUST wake TrackSlices(Board).
+	app.BumpSlice(protocol.SliceMaskBoard)
+	tt.Frame()
+	if got := boardRenders.Load(); got != 2 {
+		t.Fatalf("TrackSlices(Board) did not wake on Board slice advance: renders=%d, want 2", got)
+	}
+	if u := tt.Untracked(); len(u) != 0 {
+		t.Fatalf("expected empty Untracked(), got %v", u)
+	}
+}
+
+func TestAppUnifiedThemeLocaleAndCallOp(t *testing.T) {
+	app := state.NewApp(nil, false)
+	defer app.Close()
+
+	// Single locale bridge updates Store.Locale, App.Locale, and myi18n together.
+	app.SetLocale(protocol.LocaleEn)
+	if app.Store.Locale.Peek() != protocol.LocaleEn || app.LocaleCode() != "en" || myi18n.Locale() != "en" {
+		t.Fatalf("SetLocale(en) drifted: store=%q app=%q i18n=%q", app.Store.Locale.Peek(), app.LocaleCode(), myi18n.Locale())
+	}
+	if !app.SyncExternalLocale("zh-Hans") {
+		t.Fatal("expected SyncExternalLocale(zh-Hans) to report changed")
+	}
+	if app.Store.Locale.Peek() != protocol.LocaleZh || app.LocaleCode() != "zh" || myi18n.Locale() != "zh-Hans" {
+		t.Fatalf("SyncExternalLocale(zh-Hans) drifted: store=%q app=%q i18n=%q", app.Store.Locale.Peek(), app.LocaleCode(), myi18n.Locale())
+	}
+
+	// Theme unification: system theme resolves via Port.ResolveSystemDark into Store.Dark & Env.Palette.Dark.
+	app.Port.ResolveSystemDark = func() bool { return true }
+	app.SetTheme("system")
+	if app.ThemeChoice != "system" || !app.IsDark() || !app.Store.Dark.Peek() || !app.Env.Palette.Dark {
+		t.Fatalf("SetTheme(system) failed: choice=%q isDark=%v storeDark=%v envDark=%v",
+			app.ThemeChoice, app.IsDark(), app.Store.Dark.Peek(), app.Env.Palette.Dark)
+	}
+
+	// CallOp / CallOpVoid run synchronously in headless mode (!IsLiveUI()).
+	if app.IsLiveUI() {
+		t.Fatal("expected IsLiveUI() == false in headless test")
+	}
+	stub := &rpcStubTransport{}
+	if err := app.Bridge.AttachEmbedded(stub); err != nil {
+		t.Fatal(err)
+	}
+	var gotResp protocol.RemoteWhoami
+	var gotErr error
+	called := false
+	app.CallOp(nil, "whoami", time.Second, protocol.OpRemoteWhoami, protocol.NoInput{}, func(resp protocol.RemoteWhoami, err error) {
+		called = true
+		gotResp = resp
+		gotErr = err
+	})
+	if !called || gotErr != nil || gotResp.ServerName != "test-host" {
+		t.Fatalf("CallOp headless result: called=%v err=%v resp=%+v", called, gotErr, gotResp)
+	}
+	voidCalled := false
+	app.CallOpVoid(nil, "void-op", time.Second, protocol.OpSessionStop, protocol.SessionStopInput{Id: "sess-1"}, func(err error) {
+		voidCalled = true
+		if err != nil {
+			t.Errorf("CallOpVoid unexpected err: %v", err)
+		}
+	})
+	if !voidCalled {
+		t.Fatal("expected CallOpVoid callback in headless mode")
+	}
+}
+
+type rpcStubTransport struct{}
+
+func (rpcStubTransport) SnapshotBundle() protocol.SliceBundle { return protocol.SliceBundle{} }
+func (rpcStubTransport) SubscribeSlices(func(protocol.SliceMask, protocol.SliceBundle)) func() {
+	return func() {}
+}
+func (rpcStubTransport) Call(_ context.Context, op string, _ json.RawMessage) (bridge.CallReply, error) {
+	if op == protocol.OpRemoteWhoami.Op() {
+		raw, _ := json.Marshal(protocol.RemoteWhoami{ServerName: "test-host"})
+		return bridge.CallReply{Payload: raw}, nil
+	}
+	return bridge.CallReply{Payload: json.RawMessage(`{}`)}, nil
 }

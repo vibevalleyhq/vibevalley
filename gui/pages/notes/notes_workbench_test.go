@@ -245,7 +245,7 @@ func newTestNotesShell(t *testing.T) (*Page, *state.App, *bridge.Bridge) {
 	sh := state.NewApp(b, false)
 	pg := New()
 	t.Cleanup(func() { pg.Close() })
-	sh.RenderView = func(s *state.App) { pg.Render(s) }
+	sh.RouteView = func(*myui.Route) { pg.Render(sh) }
 	return pg, sh, b
 }
 

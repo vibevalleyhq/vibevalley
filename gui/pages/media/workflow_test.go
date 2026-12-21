@@ -83,7 +83,7 @@ func workflowPage(t *testing.T, withJobs bool) (*Page, *state.App, *mediaFixture
 	s := state.NewApp(b, false)
 	s.Locale = protocol.LocaleZh
 	pg := New()
-	s.RenderView = pg.Render
+	s.RouteView = func(*myui.Route) { pg.Render(s) }
 	s.Navigate("/media")
 	tt := myui.NewTester(s.View, 1440, 900)
 	t.Cleanup(func() { tt.Close(); s.Close(); b.Close() })

@@ -343,8 +343,8 @@ func TestBoardUX102StartIssueInProjects(t *testing.T) {
 		t.Fatal(err)
 	}
 	tester.Frame()
-	if sh.Route != state.RouteProjects {
-		t.Fatalf("expected project preview, got %s", sh.Route)
+	if sh.CurrentRoute() != state.RouteProjects {
+		t.Fatalf("expected project preview, got %s", sh.CurrentRoute())
 	}
 	if got := wb.Projects.ChatDraft.Peek(); got != "Keep me" {
 		t.Fatalf("preview overwrote draft: %q", got)
@@ -358,7 +358,7 @@ func TestBoardUX102StartIssueInProjects(t *testing.T) {
 		t.Fatal(err)
 	}
 	tester.Frame()
-	if sh.Route != state.RouteBoard {
+	if sh.CurrentRoute() != state.RouteBoard {
 		t.Fatal("cancel did not restore board")
 	}
 }

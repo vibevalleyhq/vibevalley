@@ -3,6 +3,7 @@ package mobile
 import (
 	"context"
 	"errors"
+	"net/url"
 	"strings"
 	"time"
 
@@ -59,7 +60,7 @@ func (sc *chatScreen) render(a *App, routeChannelID string, p design.Palette) {
 		if isDetail {
 			return routeChannelID
 		}
-		return a.SelectedChannel.Get()
+		return a.Store.Router.Query("channel")
 	}
 
 	myui.Column().Label("mobile-chat-screen").Style(style.Grow(1), style.Width(style.Fill), style.MinHeight(0)).Children(func() {
@@ -77,7 +78,7 @@ func (sc *chatScreen) render(a *App, routeChannelID string, p design.Palette) {
 				}
 			}
 			myui.Row().Style(style.Width(style.Fill), style.PaddingX(10), style.PaddingTop(8), style.Gap(6), style.Align(style.Center), style.NoShrink(true)).Children(func() {
-				if isDetail && !a.Router.InSystemStack() && a.Router.CanGoBack() {
+				if isDetail && !a.Store.Router.InSystemStack() && a.Store.Router.CanGoBack() {
 					ActionButton(locales.MobileBack(), design.ButtonGhost, p).OnClick(a.CloseChannel)
 				}
 				myui.ButtonBase().Key("mobile-channel-picker").Label(locales.MobileChannelsHeader()+" · "+title).Style(style.Direction(style.Horizontal), style.Height(48), style.Grow(1), style.MinWidth(0), style.PaddingX(12), style.Gap(8), style.Align(style.Center), style.Background(p.Selected), style.Radius(design.DefaultRadii.MD)).Children(func() {
@@ -100,7 +101,7 @@ func (sc *chatScreen) render(a *App, routeChannelID string, p design.Palette) {
 									a.OpenChannel(ch.Id)
 									return
 								}
-								a.SelectedChannel.Set(ch.Id)
+								a.Store.Router.Replace("/chat?channel=" + url.QueryEscape(ch.Id))
 								device.HapticSelection()
 							})
 						}

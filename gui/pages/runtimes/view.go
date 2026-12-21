@@ -15,6 +15,13 @@ import (
 	"vibevalley.dev/vibevalley/locales"
 )
 
+func trackRuntimes(s *state.App) {
+	s.TrackSlices(protocol.SliceMaskSessions | protocol.SliceMaskOps)
+	if s != nil && s.Store != nil && s.Store.Rev != nil {
+		_ = s.Store.Rev.Get()
+	}
+}
+
 // Render mounts the Runtimes management route inside the desktop Shell.
 func (st *Page) Render(s *state.App) {
 	p := s.Env.Palette
@@ -53,7 +60,7 @@ func (st *Page) Render(s *state.App) {
 		Style(style.Grow(1), style.MinHeight(0), style.Height(style.Percent(100)), style.Background(p.Page)).
 		Children(func() {
 			myui.DynamicOn(func() bool {
-				s.TrackSlices(protocol.SliceMaskSessions | protocol.SliceMaskOps)
+				trackRuntimes(s)
 				_, _, _, open, _, _ := snapSelected()
 				return open
 			}, func(open bool) {
@@ -73,13 +80,13 @@ func (st *Page) Render(s *state.App) {
 					).
 					Children(func() {
 						myui.Dynamic(func() {
-							s.TrackSlices(protocol.SliceMaskSessions | protocol.SliceMaskOps)
+							trackRuntimes(s)
 							list, _, _, _, _, _ := snapSelected()
 							renderRuntimesSidebarHeader(s, p, st, len(list))
 						})
 						myui.Box().Style(style.Grow(1), style.Width(style.Percent(100)), style.MinHeight(0)).Children(func() {
 							s.PersistentScroll(p, "runtimes:sidebar", func() {
-								s.TrackSlices(protocol.SliceMaskSessions | protocol.SliceMaskOps)
+								trackRuntimes(s)
 								list, selID, _, _, _, _ := snapSelected()
 								renderRuntimesSidebarList(s, p, st, list, selID)
 							})
@@ -91,20 +98,20 @@ func (st *Page) Render(s *state.App) {
 				Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0), style.Height(style.Percent(100)), style.Background(p.Page)).
 				Children(func() {
 					myui.Dynamic(func() {
-						s.TrackSlices(protocol.SliceMaskSessions | protocol.SliceMaskOps)
+						trackRuntimes(s)
 						_, _, selected, sidebarOpen, inspectorOpen, _ := snapSelected()
 						renderRuntimesDetailTopBar(s, p, st, selected, sidebarOpen, inspectorOpen)
 					})
 					myui.Box().Style(style.Grow(1), style.Width(style.Percent(100)), style.MinHeight(0)).Children(func() {
 						s.PersistentScroll(p, "runtimes:main", func() {
-							s.TrackSlices(protocol.SliceMaskSessions | protocol.SliceMaskOps)
+							trackRuntimes(s)
 							_, _, selected, _, _, modelPickerOpen := snapSelected()
 							renderRuntimesMainBody(s, p, st, selected, modelPickerOpen)
 						})
 					})
 				})
 			myui.Dynamic(func() {
-				s.TrackSlices(protocol.SliceMaskSessions | protocol.SliceMaskOps)
+				trackRuntimes(s)
 				_, _, selected, _, inspectorOpen, _ := snapSelected()
 				if inspectorOpen && selected != nil {
 					renderRuntimeInspector(s, p, st, *selected)

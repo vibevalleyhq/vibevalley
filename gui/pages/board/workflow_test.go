@@ -51,8 +51,8 @@ func TestBoardEmptyStartActions(t *testing.T) {
 	}
 	tt, click := boardWorkflowScreen(t, sh)
 	click(locales.BoardOpenProject())
-	if opened != 1 || sh.Route != state.RouteBoard {
-		t.Fatalf("expected open project request without leaving the board, got %d, %s", opened, sh.Route)
+	if opened != 1 || sh.CurrentRoute() != state.RouteBoard {
+		t.Fatalf("expected open project request without leaving the board, got %d, %s", opened, sh.CurrentRoute())
 	}
 	click(locales.BoardWriteFirstIssue())
 	if _, ok := tt.Find("board-start"); ok {

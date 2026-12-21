@@ -82,14 +82,67 @@ func ParseRoutePath(raw string) (route RouteID, sub string, canonical string) {
 	return route, sub, canonical
 }
 
-// CurrentRoute reads the route safely from background tasks without touching UI signals.
+// RouteDisplayName returns the canonical localized display name for a top-level RouteID.
+func RouteDisplayName(route RouteID) string {
+	switch route {
+	case RouteInbox:
+		return locales.InboxInbox()
+	case RouteDashboard:
+		return locales.WebBasePlaceDashboardLabel()
+	case RouteSessions:
+		return locales.DashboardRuns()
+	case RouteBoard:
+		return locales.WebBasePlaceIssuesLabel()
+	case RouteProjects:
+		return locales.WebBasePlaceWorkspaceName()
+	case RouteChannels:
+		return locales.WebBasePlaceChatLabel()
+	case RouteNotes:
+		return locales.WebBasePlaceContentLabel()
+	case RouteMedia:
+		return locales.WebBasePlaceMediaLabel()
+	case RouteFarm:
+		return locales.WebBasePlaceFarmLabel()
+	case RouteRuntimes:
+		return locales.RuntimesRuntimes()
+	case RouteAgents:
+		return locales.WebBasePlaceTeamLabel()
+	case RouteStory:
+		return "Story"
+	case RouteSettings:
+		return locales.WebBasePlaceSettingsLabel()
+	case RouteDev:
+		return "Dev"
+	default:
+		return strings.TrimPrefix(string(route), "/")
+	}
+}
+
+// CurrentRoute reads the active top-level RouteID safely from any goroutine or handler
+// without subscribing to UI signals.
 func (a *App) CurrentRoute() RouteID {
 	if a == nil {
 		return RouteBoard
 	}
 	a.mu.RLock()
-	defer a.mu.RUnlock()
-	return a.Route
+	r := a.lastRoute
+	a.mu.RUnlock()
+	if r == "" {
+		return RouteBoard
+	}
+	return r
+}
+
+// CurrentSubRoute reads the active sub-route (without query string) safely without subscribing
+// to UI signals.
+func (a *App) CurrentSubRoute() string {
+	if a == nil {
+		return ""
+	}
+	a.mu.RLock()
+	sub := a.lastSubRoute
+	a.mu.RUnlock()
+	return sub
 }
 
 // CurrentRouteReactive derives the active top-level RouteID reactively from Store.Router.Path().
@@ -115,7 +168,7 @@ func (a *App) CurrentRoutePath() (RouteID, string) {
 	}
 	a.mu.RLock()
 	defer a.mu.RUnlock()
-	return a.Route, a.SubRoute
+	return a.lastRoute, a.lastSubRoute
 }
 
 // Navigate switches the active route and optional sub-route / query string, clearing any return trail.
@@ -129,7 +182,7 @@ func (a *App) NavigateFrom(path string) {
 		return
 	}
 	a.mu.RLock()
-	prev := returnPoint{route: a.Route, sub: a.SubRoute}
+	prev := returnPoint{route: a.lastRoute, sub: a.lastSubRoute}
 	a.mu.RUnlock()
 	pathNoQuery, _, _ := strings.Cut(strings.TrimSpace(path), "?")
 	if pathNoQuery != string(prev.route) && !strings.HasPrefix(pathNoQuery, string(prev.route)+"/") {
@@ -151,20 +204,41 @@ func (a *App) navigate(path string, retainSource bool) {
 	if p == "" {
 		return
 	}
-	nextRoute, nextSub, canonical := ParseRoutePath(p)
-	a.navigationEpoch.Add(1)
-	a.mu.Lock()
+	_, _, canonical := ParseRoutePath(p)
+	hadSources := false
 	if !retainSource {
+		a.mu.Lock()
+		hadSources = len(a.sources) > 0
 		a.sources = nil
+		a.mu.Unlock()
 	}
-	prevRoute := a.Route
-	a.Route = nextRoute
-	a.SubRoute = nextSub
-	a.mu.Unlock()
-
 	if a.Store != nil && a.Store.Router != nil {
 		a.Store.Router.Push(canonical)
 	}
+	if !a.applyLocation(canonical) && hadSources {
+		a.BumpChrome()
+	}
+}
+
+// applyLocation synchronizes App's single-direction location snapshot from Store.Router
+// and fires navigation hooks at most once per distinct location transition.
+func (a *App) applyLocation(loc string) bool {
+	if a == nil || strings.TrimSpace(loc) == "" {
+		return false
+	}
+	nextRoute, nextSub, canonical := ParseRoutePath(loc)
+	a.mu.Lock()
+	if a.lastLocation == canonical {
+		a.mu.Unlock()
+		return false
+	}
+	prevRoute := a.lastRoute
+	a.lastLocation = canonical
+	a.lastRoute = nextRoute
+	a.lastSubRoute = nextSub
+	a.mu.Unlock()
+
+	a.navigationEpoch.Add(1)
 	if a.Port.OnRouteNavigated != nil {
 		a.Port.OnRouteNavigated(prevRoute, nextRoute)
 	}
@@ -172,88 +246,37 @@ func (a *App) navigate(path string, retainSource bool) {
 		a.Port.OnLocationChanged(canonical)
 	}
 	a.BumpChrome()
+	return true
 }
 
-// SyncLocationFromRouter reconciles App.Route and App.SubRoute when ui.Router changes via Back/Forward/Push.
+// SyncLocationFromRouter reconciles App state when ui.Router changes via Back/Forward/Push.
 func (a *App) SyncLocationFromRouter(loc string) {
-	if a == nil || strings.TrimSpace(loc) == "" {
-		return
-	}
-	nextRoute, nextSub, _ := ParseRoutePath(loc)
-	a.mu.Lock()
-	prevRoute := a.Route
-	changed := a.Route != nextRoute || a.SubRoute != nextSub
-	a.Route = nextRoute
-	a.SubRoute = nextSub
-	a.mu.Unlock()
-	if !changed {
-		return
-	}
-	a.navigationEpoch.Add(1)
-	if a.Port.OnRouteNavigated != nil {
-		a.Port.OnRouteNavigated(prevRoute, nextRoute)
-	}
-	a.BumpChrome()
+	a.applyLocation(loc)
 }
 
-// RecordSelection follows in-page selection changes without creating a new return point.
+// RecordSelection follows in-page selection changes without creating a new return point
+// or firing external URL location handlers.
 func (a *App) RecordSelection(route RouteID, id string) {
 	if a == nil {
 		return
 	}
 	a.mu.Lock()
-	if a.Route != route {
+	if a.lastRoute != route {
 		a.mu.Unlock()
 		return
 	}
-	a.navigationEpoch.Add(1)
-	a.SubRoute = ""
+	nextSub := ""
 	if id != "" {
-		a.SubRoute = "/" + id
+		nextSub = "/" + id
 	}
-	canonical := string(a.Route) + a.SubRoute
+	canonical := string(route) + nextSub
+	a.lastSubRoute = nextSub
+	a.lastLocation = canonical
 	a.mu.Unlock()
 
+	a.navigationEpoch.Add(1)
 	if a.Store != nil && a.Store.Router != nil {
 		a.Store.Router.Replace(canonical)
-	}
-}
-
-func (a *App) destinationName(route RouteID) string {
-	if a != nil && a.Port.DestinationName != nil {
-		if name := a.Port.DestinationName(route); name != "" {
-			return name
-		}
-	}
-	switch route {
-	case RouteInbox:
-		return locales.InboxInbox()
-	case RouteDashboard:
-		return locales.WebBasePlaceDashboardLabel()
-	case RouteSessions:
-		return locales.DashboardRuns()
-	case RouteBoard:
-		return locales.WebBasePlaceIssuesLabel()
-	case RouteProjects:
-		return locales.WebBasePlaceWorkspaceName()
-	case RouteChannels:
-		return locales.WebBasePlaceChatLabel()
-	case RouteNotes:
-		return locales.WebBasePlaceContentLabel()
-	case RouteMedia:
-		return locales.WebBasePlaceMediaLabel()
-	case RouteFarm:
-		return locales.WebBasePlaceFarmLabel()
-	case RouteRuntimes:
-		return locales.RuntimesRuntimes()
-	case RouteAgents:
-		return locales.WebBasePlaceTeamLabel()
-	case RouteSettings:
-		return locales.WebBasePlaceSettingsLabel()
-	case RouteDev:
-		return "Dev"
-	default:
-		return strings.TrimPrefix(string(route), "/")
 	}
 }
 
@@ -262,7 +285,7 @@ func (a *App) unavailable(route RouteID) {
 	if a.LocaleCode() == "en" {
 		title, body = "Unable to open", "This item was removed or has not synced yet. Refresh and try again."
 	}
-	a.NotifyInfo(title+" · "+a.destinationName(route), body)
+	a.NotifyInfo(title+" · "+RouteDisplayName(route), body)
 }
 
 // BeginTarget guards asynchronous link resolution against later navigation.
@@ -352,23 +375,13 @@ func (a *App) ReturnToSource() bool {
 	}
 	target := string(prev.route) + prev.sub
 	if a.Store != nil && a.Store.Router != nil && myui.Untrack(a.Store.Router.CanGoBack) {
-		a.navigationEpoch.Add(1)
 		a.Store.Router.Back()
 		if myui.Untrack(a.Store.Router.Path) != target {
 			a.Store.Router.Replace(target)
 		}
-		a.mu.Lock()
-		prevRoute := a.Route
-		a.Route = prev.route
-		a.SubRoute = prev.sub
-		a.mu.Unlock()
-		if a.Port.OnRouteNavigated != nil {
-			a.Port.OnRouteNavigated(prevRoute, prev.route)
+		if !a.applyLocation(target) {
+			a.BumpChrome()
 		}
-		if a.Port.OnLocationChanged != nil {
-			a.Port.OnLocationChanged(target)
-		}
-		a.BumpChrome()
 		return true
 	}
 	a.navigate(target, true)
@@ -387,7 +400,7 @@ func (a *App) ReturnLabel() string {
 	}
 	prev := a.sources[len(a.sources)-1]
 	a.mu.RUnlock()
-	name := a.destinationName(prev.route)
+	name := RouteDisplayName(prev.route)
 	if prev.route == RouteBoard && a.Store != nil && a.Store.Board != nil && prev.object != "" {
 		board := a.Store.Board.Peek()
 		for _, issue := range board.Issues {

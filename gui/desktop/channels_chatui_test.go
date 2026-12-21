@@ -308,8 +308,8 @@ func TestChannelChatUIInlineIssueChipNavigation(t *testing.T) {
 		t.Fatalf("click channel-issue-chip-#101: %v", err)
 	}
 	tester.Frame()
-	if sh.Route != state.RouteBoard || wb.Board.SelectedIssue() != "iss-1" {
-		t.Fatalf("expected clicking #101 issue chip to navigate to /board, got %s", sh.Route)
+	if sh.CurrentRoute() != state.RouteBoard || wb.Board.SelectedIssue() != "iss-1" {
+		t.Fatalf("expected clicking #101 issue chip to navigate to /board, got %s", sh.CurrentRoute())
 	}
 }
 
@@ -955,7 +955,7 @@ func TestChannelUXContextPlaceholderPromoteAndBacklogBanner(t *testing.T) {
 	wb.Channels.ContinueMessageInProjects(sh.App, pageschannels.MessageView{
 		ID: "m-ctx", ChannelID: "general", Author: "沈括", Repo: repo, Text: "请修复重试策略",
 	})
-	if sh.Route != state.RouteProjects {
+	if sh.CurrentRoute() != state.RouteProjects {
 		t.Fatalf("expected RouteProjects after continueChannelMessageInProjects (#099)")
 	}
 	if got := wb.Projects.ChatDraft.Peek(); got != "" {
