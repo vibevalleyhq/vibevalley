@@ -149,24 +149,3 @@ func (s *cronService) Delete(ctx context.Context, id string) *protocol.ApiError 
 	s.notifyOps(ctx)
 	return nil
 }
-
-// cronView projects a protocol.Cron into an OpsSlice CronView.
-func cronView(c protocol.Cron, nowMS int64) protocol.CronView {
-	return protocol.CronView{
-		Id:       c.Id,
-		Name:     c.Name,
-		Text:     c.Text,
-		Channel:  c.Channel,
-		Agent:    c.Agent,
-		Repo:     c.Repo,
-		When:     c.When,
-		Tz:       c.Tz,
-		Enabled:  c.Enabled,
-		Created:  c.Created,
-		LastRun:  c.LastRun,
-		By:       c.By,
-		Pending:  c.Pending,
-		WhenText: core.CronWhenText(c.When),
-		NextText: core.CronNextText(c, nowMS),
-	}
-}

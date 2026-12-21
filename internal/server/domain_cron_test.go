@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	"vibevalley.dev/vibevalley/internal/core"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/store"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
@@ -61,7 +62,7 @@ func TestCronServiceLifecycleIsolated(t *testing.T) {
 	}
 
 	// View projection helper.
-	v := cronView(created, 1_735_000_000_000)
+	v := core.CronViewOf(created, 1_735_000_000_000)
 	if v.Id != created.Id || v.WhenText == "" {
 		t.Fatalf("unexpected CronView: %+v", v)
 	}
