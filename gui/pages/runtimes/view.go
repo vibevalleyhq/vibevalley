@@ -15,24 +15,24 @@ import (
 	"vibevalley.dev/vibevalley/locales"
 )
 
-func trackRuntimes(s *state.App) {
+func (st *Page) track(s *state.App) {
 	s.TrackSlices(protocol.SliceMaskSessions | protocol.SliceMaskOps)
-	if s != nil && s.Store != nil && s.Store.Rev != nil {
-		_ = s.Store.Rev.Get()
-	}
+	state.TrackLocal(st.ensureRev())
 }
 
 // Render mounts the Runtimes management route inside the desktop Shell.
 func (st *Page) Render(s *state.App) {
 	p := s.Env.Palette
-	myui.Watch(func() uint64 {
-		s.TrackSlices(protocol.SliceMaskSessions | protocol.SliceMaskOps)
-		return s.Store.Rev.Get()
-	}, func(_, _ uint64) {
+	myui.Watch(func() int64 {
+		if s == nil || s.Store == nil || s.Store.Sessions == nil {
+			return 0
+		}
+		return s.Store.Sessions.Get().Seq
+	}, func(_, _ int64) {
 		ensureRuntimesLoaded(s, st, false)
 	})
 	st.mountStampWatchers(s)
-	snapSelected := func() ([]protocol.RuntimeInfo, string, *protocol.RuntimeInfo, bool, bool, bool) {
+	snapSelected := func() ([]protocol.RuntimeInfo, string, *protocol.RuntimeInfo, bool, bool) {
 		list := slices.Clone(st.runtimes)
 		selID := st.selectedID
 		if selID == "" && len(list) > 0 {
@@ -52,7 +52,7 @@ func (st *Page) Render(s *state.App) {
 			selected = &cp
 			st.selectedID = cp.Id
 		}
-		return list, selID, selected, st.sidebarOpen, st.inspectorOpen, st.modelPickerOpen
+		return list, selID, selected, st.sidebarOpen, st.inspectorOpen
 	}
 
 	myui.Row().
@@ -60,8 +60,8 @@ func (st *Page) Render(s *state.App) {
 		Style(style.Grow(1), style.MinHeight(0), style.Height(style.Percent(100)), style.Background(p.Page)).
 		Children(func() {
 			myui.DynamicOn(func() bool {
-				trackRuntimes(s)
-				_, _, _, open, _, _ := snapSelected()
+				st.track(s)
+				_, _, _, open, _ := snapSelected()
 				return open
 			}, func(open bool) {
 				if !open {
@@ -80,14 +80,14 @@ func (st *Page) Render(s *state.App) {
 					).
 					Children(func() {
 						myui.Dynamic(func() {
-							trackRuntimes(s)
-							list, _, _, _, _, _ := snapSelected()
+							st.track(s)
+							list, _, _, _, _ := snapSelected()
 							renderRuntimesSidebarHeader(s, p, st, len(list))
 						})
 						myui.Box().Style(style.Grow(1), style.Width(style.Percent(100)), style.MinHeight(0)).Children(func() {
 							s.PersistentScroll(p, "runtimes:sidebar", func() {
-								trackRuntimes(s)
-								list, selID, _, _, _, _ := snapSelected()
+								st.track(s)
+								list, selID, _, _, _ := snapSelected()
 								renderRuntimesSidebarList(s, p, st, list, selID)
 							})
 						})
@@ -98,21 +98,21 @@ func (st *Page) Render(s *state.App) {
 				Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0), style.Height(style.Percent(100)), style.Background(p.Page)).
 				Children(func() {
 					myui.Dynamic(func() {
-						trackRuntimes(s)
-						_, _, selected, sidebarOpen, inspectorOpen, _ := snapSelected()
+						st.track(s)
+						_, _, selected, sidebarOpen, inspectorOpen := snapSelected()
 						renderRuntimesDetailTopBar(s, p, st, selected, sidebarOpen, inspectorOpen)
 					})
 					myui.Box().Style(style.Grow(1), style.Width(style.Percent(100)), style.MinHeight(0)).Children(func() {
 						s.PersistentScroll(p, "runtimes:main", func() {
-							trackRuntimes(s)
-							_, _, selected, _, _, modelPickerOpen := snapSelected()
-							renderRuntimesMainBody(s, p, st, selected, modelPickerOpen)
+							st.track(s)
+							_, _, selected, _, _ := snapSelected()
+							renderRuntimesMainBody(s, p, st, selected)
 						})
 					})
 				})
 			myui.Dynamic(func() {
-				trackRuntimes(s)
-				_, _, selected, _, inspectorOpen, _ := snapSelected()
+				st.track(s)
+				_, _, selected, _, inspectorOpen := snapSelected()
 				if inspectorOpen && selected != nil {
 					renderRuntimeInspector(s, p, st, *selected)
 				}
@@ -120,7 +120,7 @@ func (st *Page) Render(s *state.App) {
 		})
 }
 
-func renderRuntimesMainBody(s *state.App, p design.Palette, st *Page, selected *protocol.RuntimeInfo, modelPickerOpen bool) {
+func renderRuntimesMainBody(s *state.App, p design.Palette, st *Page, selected *protocol.RuntimeInfo) {
 	if selected == nil {
 		myui.Box().Style(style.Grow(1), style.Padding(32)).Children(func() {
 			design.EmptyCard(
@@ -130,7 +130,7 @@ func renderRuntimesMainBody(s *state.App, p design.Palette, st *Page, selected *
 				"",
 				func() {
 					ensureRuntimesLoaded(s, st, true)
-					s.Bump()
+					st.bump(s)
 				},
 				p,
 			)
@@ -149,7 +149,7 @@ func renderRuntimesMainBody(s *state.App, p design.Palette, st *Page, selected *
 					renderRuntimeUnavailableDiagnostic(s, p, *selected)
 					renderRuntimeAccountCard(s, p, *selected)
 					renderRuntimeRunStatsCard(s, p, st, *selected)
-					renderRuntimeSettingsCard(s, p, st, *selected, modelPickerOpen)
+					renderRuntimeSettingsCard(s, p, st, *selected)
 					renderRuntimeModelsCard(s, p, *selected)
 					renderRuntimeOarSections(s, p, st, *selected)
 				})
@@ -172,13 +172,13 @@ func renderRuntimesSidebarHeader(s *state.App, p design.Palette, st *Page, count
 		Children(func() {
 			design.IconButton("sidebar", locales.RuntimesToggleSidebar(), true, p).OnClick(func() {
 				st.sidebarOpen = false
-				s.Bump()
+				st.bump(s)
 			})
 			design.Text(locales.RuntimesRuntimes(), design.RoleHeading, p, style.Grow(1), style.MinWidth(0), style.SingleLine(true))
 			design.CountPill(fmt.Sprintf("%d", count), false, p)
 			design.IconButton("refresh", locales.RuntimesRefreshAllRuntimes(), false, p).OnClick(func() {
 				ensureRuntimesLoaded(s, st, true)
-				s.Bump()
+				st.bump(s)
 			})
 		})
 }
@@ -249,7 +249,7 @@ func renderRuntimesSidebarList(s *state.App, p design.Palette, st *Page, list []
 				Style(rowAttrs...).
 				OnClick(func() {
 					selectRuntimeItem(st, cur)
-					s.Bump()
+					st.bump(s)
 				}).
 				Children(func() {
 					if active {
@@ -329,7 +329,7 @@ func renderRuntimesDetailTopBar(s *state.App, p design.Palette, st *Page, select
 				if !sidebarOpen {
 					design.IconButton("sidebar", locales.RuntimesShowSidebar(), false, p).OnClick(func() {
 						st.sidebarOpen = true
-						s.Bump()
+						st.bump(s)
 					})
 				}
 				if selected != nil {
@@ -366,11 +366,11 @@ func renderRuntimesDetailTopBar(s *state.App, p design.Palette, st *Page, select
 					} else {
 						ensureRuntimesLoaded(s, st, true)
 					}
-					s.Bump()
+					st.bump(s)
 				})
 				design.IconButton("sidebarRight", locales.RuntimesToggleInspector(), inspectorOpen, p).OnClick(func() {
 					st.inspectorOpen = !st.inspectorOpen
-					s.Bump()
+					st.bump(s)
 				})
 			})
 		})
@@ -427,7 +427,7 @@ func renderRuntimeHero(s *state.App, p design.Palette, st *Page, rt protocol.Run
 					next := rt.Settings
 					next.Enabled = !next.Enabled
 					saveRuntimeSettings(s, st, rt.Id, next)
-					s.Bump()
+					st.bump(s)
 				}, p)
 			})
 		})
@@ -449,7 +449,7 @@ func renderRuntimeSetup(s *state.App, p design.Palette, st *Page, rt protocol.Ru
 			design.Text(msg, design.RoleBody, p, style.TextColor(p.Berry)).Label("runtime-save-error-" + rt.Id)
 			design.ActionButton(locales.ChatRetry(), design.ButtonSecondary, p).Label("runtime-save-retry-" + rt.Id).OnClick(func() {
 				saveRuntimeSettings(s, st, rt.Id, next)
-				s.Bump()
+				st.bump(s)
 			})
 		})
 	}
@@ -628,7 +628,7 @@ func (st *Page) mountStampWatchers(s *state.App) {
 	myui.Watch(skillsStamp.Get, func(cur, prev int64) {
 		if cur > 0 && cur != prev {
 			clear(st.oarInventory)
-			s.Bump()
+			st.bump(s)
 		}
 	})
 }

@@ -36,7 +36,9 @@ type childTranscriptState struct {
 // Page owns reactive UI state for the Sessions route and global split pane.
 // All UI state lives on the MyGo main thread with zero mutexes.
 type Page struct {
-	tasks *kitcore.TaskGroup
+	rev      *myui.Signal[uint64]
+	splitRev *myui.Signal[uint64]
+	tasks    *kitcore.TaskGroup
 
 	SelectedSessionID  string
 	SessionTab         string // "trajectory" | "terminal" | "files" | "diff"
@@ -87,6 +89,8 @@ type Page struct {
 // New constructs a Sessions page initialized with default workspace viewer state.
 func New() *Page {
 	return &Page{
+		rev:               myui.NewSignal(uint64(0)),
+		splitRev:          myui.NewSignal(uint64(0)),
 		tasks:             kitcore.NewTaskGroup(context.Background()),
 		SessionTab:        "trajectory",
 		SessionScope:      "all",
@@ -118,65 +122,33 @@ func New() *Page {
 	}
 }
 
+func (pg *Page) ensureRev() *myui.Signal[uint64] {
+	if pg.rev == nil {
+		pg.rev = myui.NewSignal(uint64(0))
+	}
+	return pg.rev
+}
+
+func (pg *Page) ensureSplitRev() *myui.Signal[uint64] {
+	if pg.splitRev == nil {
+		pg.splitRev = myui.NewSignal(uint64(0))
+	}
+	return pg.splitRev
+}
+
+func (pg *Page) bump(s *state.App) {
+	s.BumpLocal(pg.ensureRev())
+}
+
+func (pg *Page) bumpSplit(s *state.App) {
+	s.BumpLocal(pg.ensureSplitRev())
+}
+
 func (pg *Page) ensureTasks() *kitcore.TaskGroup {
 	if pg.tasks == nil {
 		pg.tasks = kitcore.NewTaskGroup(context.Background())
 	}
 	return pg.tasks
-}
-
-// callRPC executes a compile-time typed protocol.Descriptor[Req, Resp] over s.Bridge.
-// In live app mode it runs off-thread on pg.tasks and delivers onDone on the UI thread via
-// s.UpdateOnMain; in headless test mode it executes synchronously for deterministic frames.
-func (pg *Page) callRPC[Req, Resp any](
-	s *state.App,
-	name string,
-	timeout time.Duration,
-	op protocol.Descriptor[Req, Resp],
-	req Req,
-	onDone func(Resp, error),
-) {
-	if pg == nil || s == nil || s.Bridge == nil {
-		return
-	}
-	if timeout <= 0 {
-		timeout = defaultRPCTimeout
-	}
-	if !s.IsAppRunning() || !s.HasLiveWindow() {
-		ctx, cancel := context.WithTimeout(context.Background(), timeout)
-		resp, err := s.Bridge.Call(ctx, op, req)
-		cancel()
-		if onDone != nil {
-			onDone(resp, err)
-		}
-		return
-	}
-	pg.ensureTasks().Go("sessions-"+name, func(parentCtx context.Context) {
-		ctx, cancel := context.WithTimeout(parentCtx, timeout)
-		resp, err := s.Bridge.Call(ctx, op, req)
-		cancel()
-		if onDone != nil {
-			s.UpdateOnMain(func() {
-				onDone(resp, err)
-			})
-		}
-	})
-}
-
-// callRPCVoid executes a compile-time typed void protocol.Descriptor[Req, protocol.NoOutput].
-func (pg *Page) callRPCVoid[Req any](
-	s *state.App,
-	name string,
-	timeout time.Duration,
-	op protocol.Descriptor[Req, protocol.NoOutput],
-	req Req,
-	onDone func(error),
-) {
-	pg.callRPC(s, name, timeout, op, req, func(_ protocol.NoOutput, err error) {
-		if onDone != nil {
-			onDone(err)
-		}
-	})
 }
 
 func (pg *Page) viewStateFor(sid string) *biztrajectory.ViewState {
@@ -205,6 +177,8 @@ func (pg *Page) SetSelectedSession(sessionID string) {
 		return
 	}
 	pg.SelectedSessionID = sessionID
+	sig := pg.ensureRev()
+	sig.Set(sig.Peek() + 1)
 }
 
 // OpenTerminal switches the split pane to terminal mode in cwd (resetting PTY if cwd/session changed).
@@ -227,7 +201,7 @@ func (pg *Page) OpenTerminal(s *state.App, cwd string) {
 	}
 	if s != nil {
 		s.SetSplitPaneOpen(true)
-		s.Bump()
+		pg.bumpSplit(s)
 	}
 }
 
@@ -257,7 +231,7 @@ func (pg *Page) OpenFileInViewer(s *state.App, path, content string, loadedOK bo
 	}
 	if s != nil {
 		s.SetSplitPaneOpen(true)
-		s.Bump()
+		pg.bumpSplit(s)
 	}
 }
 
@@ -289,9 +263,7 @@ func (pg *Page) openFileFromTrajectory(s *state.App, path string, asDiff bool) {
 			viewerState.Mode.Set(design.ViewerSource)
 		}
 	}
-	if s != nil {
-		s.Bump()
-	}
+	pg.bump(s)
 }
 
 // Close terminates the live split-pane PTY handle and cancels background RPC tasks.
@@ -402,4 +374,6 @@ func sampleFileSource(path string) string {
 func (pg *Page) OpenTrajectory(sess protocol.SessionView) {
 	pg.setActiveSession(sess)
 	pg.SessionTab = "trajectory"
+	sig := pg.ensureRev()
+	sig.Set(sig.Peek() + 1)
 }

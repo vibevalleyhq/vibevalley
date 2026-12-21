@@ -89,7 +89,7 @@ func TestVivianSettingsCardConvergesWithPrimaryChat(t *testing.T) {
 	t.Cleanup(sh.Close)
 	tt := myui.NewTester(func() {
 		myui.Column().Style(style.Width(760)).Children(func() {
-			renderRuntimeSettingsCard(sh, design.LightPalette, st, item, false)
+			renderRuntimeSettingsCard(sh, design.LightPalette, st, item)
 		})
 	}, 760, 720)
 	t.Cleanup(tt.Close)

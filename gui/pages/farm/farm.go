@@ -101,55 +101,9 @@ func (pg *Page) Close() {
 	}
 }
 
-func (pg *Page) callRPC[Req, Resp any](
-	s *state.App,
-	name string,
-	timeout time.Duration,
-	op protocol.Descriptor[Req, Resp],
-	req Req,
-	onDone func(Resp, error),
-) {
-	if s == nil || s.Bridge == nil {
-		return
-	}
-	if timeout <= 0 {
-		timeout = 10 * time.Second
-	}
-	if !s.IsAppRunning() || !s.HasLiveWindow() {
-		ctx, cancel := context.WithTimeout(context.Background(), timeout)
-		resp, err := s.Bridge.Call(ctx, op, req)
-		cancel()
-		if onDone != nil {
-			onDone(resp, err)
-		}
-		return
-	}
+func (pg *Page) ensureTasks() *kitcore.TaskGroup {
 	pg.ensureSignals()
-	pg.tasks.Go("farm-"+name, func(parentCtx context.Context) {
-		ctx, cancel := context.WithTimeout(parentCtx, timeout)
-		resp, err := s.Bridge.Call(ctx, op, req)
-		cancel()
-		if onDone != nil {
-			s.UpdateOnMain(func() {
-				onDone(resp, err)
-			})
-		}
-	})
-}
-
-func (pg *Page) callRPCVoid[Req any](
-	s *state.App,
-	name string,
-	timeout time.Duration,
-	op protocol.Descriptor[Req, protocol.NoOutput],
-	req Req,
-	onDone func(error),
-) {
-	pg.callRPC(s, name, timeout, op, req, func(_ protocol.NoOutput, err error) {
-		if onDone != nil {
-			onDone(err)
-		}
-	})
+	return pg.tasks
 }
 
 // Only one shop action owns the catalog and notice at a time. A late
@@ -166,7 +120,7 @@ func runShopAction[Req, Resp any](pg *Page, s *state.App, op protocol.Descriptor
 	pg.lastMsg = ""
 	s.BumpLocal(pg.hudRev)
 
-	pg.callRPC(s, op.Op(), 10*time.Second, op, req, func(reply Resp, err error) {
+	s.CallOp(pg.ensureTasks(), "farm-"+op.Op(), 10*time.Second, op, req, func(reply Resp, err error) {
 		pg.shopBusy = false
 		pg.lastMsg = apply(reply, err)
 		s.BumpLocal(pg.hudRev)
@@ -211,7 +165,7 @@ func (pg *Page) ShareUpdateToChannel(s *state.App, req protocol.SayRequest, done
 		done(errors.New("missing channel, report or send key"))
 		return
 	}
-	pg.callRPCVoid(s, "farm-share", 10*time.Second, protocol.OpChannelMessageSend, req, func(err error) {
+	s.CallOpVoid(pg.ensureTasks(), "farm-share", 10*time.Second, protocol.OpChannelMessageSend, req, func(err error) {
 		done(err)
 		if err == nil {
 			pg.lastMsg = locales.FarmSharedToChannel(req.Id)
@@ -590,9 +544,6 @@ func (pg *Page) renderBody(s *state.App) {
 		chooseRepo := pg.templatePicker(s, s.Env.Palette)
 		myui.Dynamic(func() {
 			s.TrackSlices(protocol.SliceMaskFarm | protocol.SliceMaskBoard)
-			if s != nil && s.Store != nil && s.Store.Rev != nil {
-				_ = s.Store.Rev.Get()
-			}
 			state.TrackLocal(pg.hudRev)
 			shopOpen := pg.ShopOpen.Get()
 			curLayout := layout.Get()

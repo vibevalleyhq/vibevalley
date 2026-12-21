@@ -1,7 +1,6 @@
 package agents
 
 import (
-	"maps"
 	"slices"
 	"strings"
 
@@ -24,15 +23,14 @@ func renderAgentConfigForm(
 ) {
 	zh := s != nil && s.LocaleCode() == "zh"
 
-	if st.editSyncedID != ag.Id {
+	if st.editDraft.Base().AgentID != ag.Id {
 		syncAgentEditor(st, ag)
 	}
-	curRuntime := st.editRuntime
-	curEffort := st.editEffort
-	curPersonaMode := st.editPersonaMode
-	curEnabled := st.editEnabled
-	toolsetMap := make(map[protocol.Toolset]bool, len(st.editToolsets))
-	maps.Copy(toolsetMap, st.editToolsets)
+	cur := st.editDraft.Value()
+	curRuntime := cur.Runtime
+	curEffort := cur.Effort
+	curPersonaMode := cur.PersonaMode
+	curEnabled := cur.Enabled
 
 	if curRuntime == "" {
 		curRuntime = ag.Runtime
@@ -84,8 +82,8 @@ func renderAgentConfigForm(
 					Label("agent-edit-enabled").
 					Style(style.Height(30), style.PaddingX(10)).
 					OnClick(func() {
-						st.editEnabled = !st.editEnabled
-						s.Bump()
+						st.editDraft.Update(func(d *agentEditDraft) { d.Enabled = !d.Enabled })
+						st.bump(s)
 					})
 			})
 
@@ -126,8 +124,8 @@ func renderAgentConfigForm(
 								style.Cursor(style.CursorPointer),
 							).
 							OnClick(func() {
-								st.editRuntime = id
-								s.Bump()
+								st.editDraft.Update(func(d *agentEditDraft) { d.Runtime = id })
+								st.bump(s)
 							}).
 							Children(func() {
 								dot := p.Leaf
@@ -152,8 +150,8 @@ func renderAgentConfigForm(
 					{ID: "medium", Label: "medium", TestLabel: "agent-edit-effort-medium"},
 					{ID: "high", Label: "high", TestLabel: "agent-edit-effort-high"},
 				}, curEffort, func(next string) {
-					st.editEffort = next
-					s.Bump()
+					st.editDraft.Update(func(d *agentEditDraft) { d.Effort = next })
+					st.bump(s)
 				}, p)
 
 				wInp := design.TextField(st.editWorkdir, design.PickLocale(zh, "默认工作目录 (可选)", "Default workdir (optional)"), p)
@@ -190,7 +188,7 @@ func renderAgentConfigForm(
 							).
 							OnClick(func() {
 								st.editModel.Set(modID)
-								s.Bump()
+								st.bump(s)
 							}).
 							Children(func() {
 								design.Text(lbl, design.RoleCaption, p, style.TextColor(p.Ink), style.SingleLine(true))
@@ -209,8 +207,8 @@ func renderAgentConfigForm(
 						{ID: string(protocol.PersonaModePrompt), Label: "prompt", TestLabel: "agent-edit-pmode-prompt"},
 					}, string(curPersonaMode), func(next string) {
 						if pm, ok := protocol.ParsePersonaMode(next); ok {
-							st.editPersonaMode = pm
-							s.Bump()
+							st.editDraft.Update(func(d *agentEditDraft) { d.PersonaMode = pm })
+							st.bump(s)
 						}
 					}, p)
 				})
@@ -248,7 +246,7 @@ func renderAgentConfigForm(
 				myui.Row().Style(style.Width(style.Percent(100)), style.Wrap(true), style.Gap(6)).Children(func() {
 					for _, ts := range protocol.AllToolsets {
 						curTS := ts
-						on := toolsetMap[curTS]
+						on := slices.Contains(cur.Toolsets, curTS)
 						bg := p.Page
 						fg := p.Muted
 						border := p.Line
@@ -273,11 +271,20 @@ func renderAgentConfigForm(
 								style.Cursor(style.CursorPointer),
 							).
 							OnClick(func() {
-								if st.editToolsets == nil {
-									st.editToolsets = make(map[protocol.Toolset]bool)
-								}
-								st.editToolsets[curTS] = !st.editToolsets[curTS]
-								s.Bump()
+								st.editDraft.Update(func(d *agentEditDraft) {
+									if slices.Contains(d.Toolsets, curTS) {
+										d.Toolsets = slices.DeleteFunc(slices.Clone(d.Toolsets), func(t protocol.Toolset) bool { return t == curTS })
+									} else {
+										next := make([]protocol.Toolset, 0, len(d.Toolsets)+1)
+										for _, cand := range protocol.AllToolsets {
+											if cand == curTS || slices.Contains(d.Toolsets, cand) {
+												next = append(next, cand)
+											}
+										}
+										d.Toolsets = next
+									}
+								})
+								st.bump(s)
 							}).
 							Children(func() {
 								if on {
@@ -294,38 +301,33 @@ func renderAgentConfigForm(
 				design.ActionButtonWithIcon("check", locales.CommonSave2(), design.ButtonPrimary, p).
 					Label("agent-edit-save").
 					OnClick(func() {
+						draft := st.editDraft.Value()
 						updated := ag
-						if nm := strings.TrimSpace(st.editName.Peek()); nm != "" {
+						if nm := strings.TrimSpace(draft.Name); nm != "" {
 							updated.Name = nm
 						}
-						if code := strings.TrimSpace(strings.TrimPrefix(st.editCode.Peek(), "@")); code != "" {
+						if code := strings.TrimSpace(strings.TrimPrefix(draft.Code, "@")); code != "" {
 							updated.Code = code
 						}
-						updated.Duty = strings.TrimSpace(st.editDuty.Peek())
-						updated.Model = strings.TrimSpace(st.editModel.Peek())
-						updated.Workdir = strings.TrimSpace(st.editWorkdir.Peek())
-						updated.Persona = strings.TrimSpace(st.editPersona.Peek())
+						updated.Duty = strings.TrimSpace(draft.Duty)
+						updated.Model = strings.TrimSpace(draft.Model)
+						updated.Workdir = strings.TrimSpace(draft.Workdir)
+						updated.Persona = strings.TrimSpace(draft.Persona)
 
-						if strings.TrimSpace(st.editRuntime) != "" {
-							updated.Runtime = strings.TrimSpace(st.editRuntime)
+						if strings.TrimSpace(draft.Runtime) != "" {
+							updated.Runtime = strings.TrimSpace(draft.Runtime)
 						}
-						updated.Effort = strings.TrimSpace(st.editEffort)
-						if st.editPersonaMode != "" {
-							updated.PersonaMode = st.editPersonaMode
+						updated.Effort = strings.TrimSpace(draft.Effort)
+						if draft.PersonaMode != "" {
+							updated.PersonaMode = draft.PersonaMode
 						}
-						updated.Enabled = st.editEnabled
-						var nextToolsets []protocol.Toolset
-						for _, ts := range protocol.AllToolsets {
-							if st.editToolsets[ts] {
-								nextToolsets = append(nextToolsets, ts)
-							}
-						}
-						updated.Toolsets = slices.Clone(nextToolsets)
+						updated.Enabled = draft.Enabled
+						updated.Toolsets = slices.Clone(draft.Toolsets)
 						st.lastActionNotice = design.PickLocale(zh, "已保存 Agent 配置", "Agent configuration saved")
 						st.lastActionIsErr = false
 
 						updateAgentProfile(s, st, updated)
-						s.Bump()
+						st.bump(s)
 					})
 			})
 		})

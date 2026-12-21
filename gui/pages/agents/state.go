@@ -11,15 +11,77 @@ import (
 
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/assets"
-	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
 
+// agentEditDraft holds the unified editable copy of a selected agent profile.
+type agentEditDraft struct {
+	AgentID     string
+	Name        string
+	Code        string
+	Duty        string
+	Model       string
+	Workdir     string
+	Persona     string
+	Runtime     string
+	Effort      string
+	PersonaMode protocol.PersonaMode
+	Enabled     bool
+	Toolsets    []protocol.Toolset
+}
+
+func agentEditDraftEqual(a, b agentEditDraft) bool {
+	return a.AgentID == b.AgentID &&
+		a.Name == b.Name &&
+		a.Code == b.Code &&
+		a.Duty == b.Duty &&
+		a.Model == b.Model &&
+		a.Workdir == b.Workdir &&
+		a.Persona == b.Persona &&
+		a.Runtime == b.Runtime &&
+		a.Effort == b.Effort &&
+		a.PersonaMode == b.PersonaMode &&
+		a.Enabled == b.Enabled &&
+		slices.Equal(a.Toolsets, b.Toolsets)
+}
+
+func agentEditDraftFrom(ag protocol.Agent) agentEditDraft {
+	pm := ag.PersonaMode
+	if pm == "" {
+		pm = protocol.PersonaModeAppend
+	}
+	srcToolsets := ag.Toolsets
+	if len(srcToolsets) == 0 {
+		srcToolsets = protocol.ToolsetDefaultsFor(ag.Role)
+	}
+	toolsets := make([]protocol.Toolset, 0, len(srcToolsets))
+	for _, ts := range protocol.AllToolsets {
+		if slices.Contains(srcToolsets, ts) {
+			toolsets = append(toolsets, ts)
+		}
+	}
+	return agentEditDraft{
+		AgentID:     ag.Id,
+		Name:        ag.Name,
+		Code:        ag.Code,
+		Duty:        ag.Duty,
+		Model:       ag.Model,
+		Workdir:     ag.Workdir,
+		Persona:     ag.Persona,
+		Runtime:     ag.Runtime,
+		Effort:      ag.Effort,
+		PersonaMode: pm,
+		Enabled:     ag.Enabled,
+		Toolsets:    toolsets,
+	}
+}
+
 // Page owns UI state, editors, and template adoption state for `/agents` on the main UI thread.
 type Page struct {
+	rev                  *myui.Signal[uint64]
 	loadStatus           state.AsyncStatus
 	hasProbedModels      bool
 	lastSessionsSeq      int64
@@ -33,18 +95,13 @@ type Page struct {
 	templatesOpen        bool
 	templateCategory     string // "all" | "engineering" | "product" | "research" | "orchestration"
 	selectedAgentID      string
-	editSyncedID         string
+	editDraft            *state.Draft[agentEditDraft]
 	editName             *myui.Signal[string]
 	editCode             *myui.Signal[string]
 	editDuty             *myui.Signal[string]
 	editModel            *myui.Signal[string]
 	editWorkdir          *myui.Signal[string]
 	editPersona          *myui.Signal[string]
-	editRuntime          string
-	editEffort           string
-	editPersonaMode      protocol.PersonaMode
-	editEnabled          bool
-	editToolsets         map[protocol.Toolset]bool
 	EvalWantInput        *myui.Signal[string]
 	IssueCommentInput    *myui.Signal[string]
 	activeSessionByAgent map[string]string
@@ -65,18 +122,20 @@ type Page struct {
 
 // New constructs an Agents page with initialized filter and editor signals.
 func New() *Page {
+	editDraft := state.NewDraftFunc(nil, agentEditDraftEqual)
 	return &Page{
+		rev:                  myui.NewSignal(uint64(0)),
 		roleFilter:           "all",
 		Search:               myui.NewSignal(""),
 		templateCategory:     "all",
 		refreshingRuntimes:   make(map[string]bool),
-		editName:             myui.NewSignal(""),
-		editCode:             myui.NewSignal(""),
-		editDuty:             myui.NewSignal(""),
-		editModel:            myui.NewSignal(""),
-		editWorkdir:          myui.NewSignal(""),
-		editPersona:          myui.NewSignal(""),
-		editToolsets:         make(map[protocol.Toolset]bool),
+		editDraft:            editDraft,
+		editName:             editDraft.Field(func(d *agentEditDraft) *string { return &d.Name }),
+		editCode:             editDraft.Field(func(d *agentEditDraft) *string { return &d.Code }),
+		editDuty:             editDraft.Field(func(d *agentEditDraft) *string { return &d.Duty }),
+		editModel:            editDraft.Field(func(d *agentEditDraft) *string { return &d.Model }),
+		editWorkdir:          editDraft.Field(func(d *agentEditDraft) *string { return &d.Workdir }),
+		editPersona:          editDraft.Field(func(d *agentEditDraft) *string { return &d.Persona }),
 		EvalWantInput:        myui.NewSignal(""),
 		IssueCommentInput:    myui.NewSignal(""),
 		createName:           myui.NewSignal(""),
@@ -98,65 +157,22 @@ func (st *Page) Close() {
 	_ = st.tasks.Shutdown(time.Second)
 }
 
+func (st *Page) ensureRev() *myui.Signal[uint64] {
+	if st.rev == nil {
+		st.rev = myui.NewSignal(uint64(0))
+	}
+	return st.rev
+}
+
+func (st *Page) bump(s *state.App) {
+	s.BumpLocal(st.ensureRev())
+}
+
 func (st *Page) ensureTasks() *kitcore.TaskGroup {
 	if st.tasks == nil {
 		st.tasks = kitcore.NewTaskGroup(context.Background())
 	}
 	return st.tasks
-}
-
-// callRPC executes a compile-time typed protocol.Descriptor[Req, Resp] over s.Bridge.
-// In live desktop mode it runs off-thread on st.tasks and delivers onDone on the MyGo
-// main thread via s.UpdateOnMain. In headless tests it runs synchronously.
-func (st *Page) callRPC[Req, Resp any](
-	s *state.App,
-	name string,
-	timeout time.Duration,
-	op protocol.Descriptor[Req, Resp],
-	req Req,
-	onDone func(Resp, error),
-) {
-	if s == nil || s.Bridge == nil {
-		return
-	}
-	if timeout <= 0 {
-		timeout = 10 * time.Second
-	}
-	if !s.IsAppRunning() || !s.HasLiveWindow() {
-		ctx, cancel := context.WithTimeout(context.Background(), timeout)
-		resp, err := s.Bridge.Call(ctx, op, req) //ward:allow sync-ui-rpc headless test mode only; live app dispatches off-thread below
-		cancel()
-		if onDone != nil {
-			onDone(resp, err)
-		}
-		return
-	}
-	st.ensureTasks().Go("agents-"+name, func(parentCtx context.Context) {
-		ctx, cancel := context.WithTimeout(parentCtx, timeout)
-		resp, err := s.Bridge.Call(ctx, op, req) //ward:allow sync-ui-rpc executed on background TaskGroup goroutine
-		cancel()
-		if onDone != nil {
-			s.UpdateOnMain(func() {
-				onDone(resp, err)
-			})
-		}
-	})
-}
-
-// callRPCVoid executes a compile-time typed void protocol.Descriptor[Req, protocol.NoOutput].
-func (st *Page) callRPCVoid[Req any](
-	s *state.App,
-	name string,
-	timeout time.Duration,
-	op protocol.Descriptor[Req, protocol.NoOutput],
-	req Req,
-	onDone func(error),
-) {
-	st.callRPC(s, name, timeout, op, req, func(_ protocol.NoOutput, err error) {
-		if onDone != nil {
-			onDone(err)
-		}
-	})
 }
 
 func (st *Page) isRuntimeRefreshing(id string) bool {
@@ -212,28 +228,8 @@ func (st *Page) DeleteByID(s *state.App, id string) {
 }
 
 func syncAgentEditor(st *Page, ag protocol.Agent) {
-	st.editSyncedID = ag.Id
-	st.editName.Set(ag.Name)
-	st.editCode.Set(ag.Code)
-	st.editDuty.Set(ag.Duty)
-	st.editModel.Set(ag.Model)
-	st.editWorkdir.Set(ag.Workdir)
-	st.editPersona.Set(ag.Persona)
-	st.editRuntime = ag.Runtime
-	st.editEffort = ag.Effort
-	if ag.PersonaMode != "" {
-		st.editPersonaMode = ag.PersonaMode
-	} else {
-		st.editPersonaMode = protocol.PersonaModeAppend
-	}
-	st.editEnabled = ag.Enabled
-	st.editToolsets = make(map[protocol.Toolset]bool, len(protocol.AllToolsets))
-	toolsets := ag.Toolsets
-	if len(toolsets) == 0 {
-		toolsets = protocol.ToolsetDefaultsFor(ag.Role)
-	}
-	for _, ts := range toolsets {
-		st.editToolsets[ts] = true
+	if st.editDraft != nil {
+		st.editDraft.Commit(agentEditDraftFrom(ag))
 	}
 }
 
@@ -255,11 +251,11 @@ func (st *Page) LocateAgent(s *state.App, agentID string) bool {
 	}
 	if !found {
 		st.selectedAgentID = target
-		st.editSyncedID = ""
+		if st.editDraft != nil {
+			st.editDraft.Commit(agentEditDraft{})
+		}
 	}
-	if s != nil {
-		s.Bump()
-	}
+	st.bump(s)
 	return true
 }
 
@@ -268,7 +264,7 @@ func selectAgentItem(st *Page, ag protocol.Agent) {
 		st.confirmDeleteAgentID = ""
 	}
 	st.selectedAgentID = ag.Id
-	if st.editSyncedID != ag.Id {
+	if st.editDraft == nil || st.editDraft.Base().AgentID != ag.Id {
 		syncAgentEditor(st, ag)
 	}
 }
@@ -278,7 +274,7 @@ func toggleSelectAgent(st *Page, ag protocol.Agent) {
 		st.selectedAgentID = ""
 	} else {
 		st.selectedAgentID = ag.Id
-		if st.editSyncedID != ag.Id {
+		if st.editDraft == nil || st.editDraft.Base().AgentID != ag.Id {
 			syncAgentEditor(st, ag)
 		}
 	}
@@ -289,12 +285,12 @@ func ensureAgentsLoaded(s *state.App, st *Page, force bool) {
 	if s != nil && s.Store != nil && s.Store.Sessions != nil {
 		sessSeq = s.Store.Sessions.Peek().Seq
 	}
-	shouldRefreshForProbe := platform.IsAppRunning() && st.loadStatus.Loaded && !st.hasProbedModels && sessSeq != st.lastSessionsSeq
+	shouldRefreshForProbe := s != nil && s.IsLiveUI() && st.loadStatus.Loaded && !st.hasProbedModels && sessSeq != st.lastSessionsSeq
 	if (st.loadStatus.Loaded && !force && !shouldRefreshForProbe) || !st.loadStatus.BeginLoad() {
 		return
 	}
 	st.lastSessionsSeq = sessSeq
-	if platform.IsAppRunning() {
+	if s != nil && s.IsLiveUI() {
 		if len(st.agents) == 0 {
 			st.agents = defaultSeededAgents()
 		}
@@ -331,12 +327,12 @@ func ensureAgentsLoaded(s *state.App, st *Page, force bool) {
 		return loadedAgents, loadedRuntimes, loadedTemplates
 	}
 
-	if s.IsAppRunning() && s.HasLiveWindow() {
+	if s.IsLiveUI() {
 		st.ensureTasks().Go("agents-load", func(ctx context.Context) {
 			ag, rt, tpl := loadAll(ctx)
 			s.UpdateOnMain(func() {
 				applyLoaded(ag, rt, tpl)
-				s.Bump()
+				st.bump(s)
 			})
 		})
 		return
@@ -364,7 +360,7 @@ func toggleAgentEnabled(s *state.App, st *Page, id string) {
 	if s == nil || s.Bridge == nil {
 		return
 	}
-	st.callRPC(s, "agent-toggle-"+id, 10*time.Second, protocol.OpAgentUpdate, updated, func(got protocol.Agent, err error) {
+	s.CallOp(st.ensureTasks(), "agents-toggle-"+id, 10*time.Second, protocol.OpAgentUpdate, updated, func(got protocol.Agent, err error) {
 		if err != nil || got.Id == "" {
 			return
 		}
@@ -374,7 +370,7 @@ func toggleAgentEnabled(s *state.App, st *Page, id string) {
 				break
 			}
 		}
-		s.Bump()
+		st.bump(s)
 	})
 }
 
@@ -402,7 +398,7 @@ func createNewAgent(s *state.App, st *Page, roleStr, name, duty, runtimeID strin
 	if s == nil || s.Bridge == nil {
 		return
 	}
-	st.callRPC(s, "agent-create-"+name, 10*time.Second, protocol.OpAgentCreate, draft, func(got protocol.Agent, err error) {
+	s.CallOp(st.ensureTasks(), "agents-create-"+name, 10*time.Second, protocol.OpAgentCreate, draft, func(got protocol.Agent, err error) {
 		if err != nil || got.Id == "" {
 			s.NotifyError(locales.AgentsCreateFailed(), err)
 			return
@@ -412,7 +408,7 @@ func createNewAgent(s *state.App, st *Page, roleStr, name, duty, runtimeID strin
 		st.createRole = ""
 		st.createName.Set("")
 		st.createDuty.Set("")
-		s.Bump()
+		st.bump(s)
 	})
 }
 

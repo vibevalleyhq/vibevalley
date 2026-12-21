@@ -19,16 +19,18 @@ import (
 func (st *Page) Render(s *state.App) {
 	p := s.Env.Palette
 	readTab := func() string {
-		sub := s.CurrentSubRoute()
+		_, sub := s.CurrentRoutePath()
 		if strings.HasPrefix(sub, "/retro") {
-			st.tab = "retro"
-		} else if strings.HasPrefix(sub, "/runs") {
-			st.tab = "runs"
+			return "retro"
 		}
-		if st.tab == "" {
-			st.tab = "overview"
+		if strings.HasPrefix(sub, "/runs") {
+			return "runs"
 		}
-		return st.tab
+		tab := st.ensureTabSig().Get()
+		if tab == "" {
+			return "overview"
+		}
+		return tab
 	}
 
 	myui.Column().
@@ -36,14 +38,10 @@ func (st *Page) Render(s *state.App) {
 		Style(style.Grow(1), style.MinHeight(0), style.Height(style.Percent(100)), style.Background(p.Page)).
 		Children(func() {
 			myui.Dynamic(func() {
-				s.TrackRev()
 				sessionsSlice := sessionsSliceGet(s)
 				renderDashboardHeader(s, p, st, readTab(), countWorkingSessions(sessionsSlice.Sessions))
 			})
-			myui.DynamicOn(func() string {
-				s.TrackRev()
-				return readTab()
-			}, func(tab string) {
+			myui.DynamicOn(readTab, func(tab string) {
 				var digestAsync *myui.Async[protocol.MorningDigest]
 				var retroAsync *myui.Async[protocol.IssueRetroReport]
 				switch tab {
@@ -55,7 +53,6 @@ func (st *Page) Render(s *state.App) {
 				}
 				myui.Box().Style(style.Grow(1), style.Width(style.Percent(100)), style.MinHeight(0)).Children(func() {
 					s.PersistentScroll(p, "dashboard:"+tab, func() {
-						s.TrackRev()
 						switch tab {
 						case "retro":
 							renderDashboardRetro(s, p, st, retroAsync)
@@ -106,9 +103,9 @@ func renderDashboardHeader(s *state.App, p design.Palette, st *Page, tab string,
 						{ID: "retro", Label: locales.DashboardRetro(), TestLabel: "Retro"},
 						{ID: "runs", Label: locales.DashboardRuns(), TestLabel: "Runs", Count: activeCount},
 					}, tab, func(next string) {
-						st.tab = next
+						st.SetTab(next)
 						s.RecordSelection(state.RouteDashboard, "")
-						s.Bump()
+						s.Invalidate()
 					}, p)
 
 					// "问助手" pill button matching dashboard-light.png top-right.
@@ -240,8 +237,9 @@ func renderDashboardPulseCard(
 				})
 				if len(working) > 0 {
 					myui.ButtonBase().Label("Open Runs").Style(style.Cursor(style.CursorPointer)).OnClick(func() {
-						st.tab = "runs"
-						s.Bump()
+						st.SetTab("runs")
+						s.RecordSelection(state.RouteDashboard, "")
+						s.Invalidate()
 					}).Children(func() {
 						design.Text(locales.DashboardRuns(), design.RoleMuted, p, style.SingleLine(true))
 					})
@@ -353,8 +351,10 @@ func renderDashboardOverviewUX(s *state.App, p design.Palette, st *Page, digestA
 		ctaHeadline = uxText(s, fmt.Sprintf("当前有 %d 个 Agent 会话正在执行中。", len(working)), fmt.Sprintf("%d active agent session(s) running.", len(working)))
 		ctaLabel, ctaIcon = uxText(s, "查看运行脉冲", "View Active Runs"), "play"
 		ctaAction = func() {
-			st.tab, st.runsFilter = "runs", "active"
-			s.Bump()
+			st.ensureRunsFilterSig().Set("active")
+			st.SetTab("runs")
+			s.RecordSelection(state.RouteDashboard, "")
+			s.Invalidate()
 		}
 	} else {
 		var latest int64
@@ -409,7 +409,7 @@ func renderDashboardOverviewUX(s *state.App, p design.Palette, st *Page, digestA
 				case "secondary":
 					renderDashboardSecondaryCollapsible(s, p, st, ux, working, board, waitingCount, openIssues, reviewIssues)
 				case "digest":
-					if len(board.RepoHealth) > 0 || !firstRun || ux.secondaryOpen.Peek() {
+					if len(board.RepoHealth) > 0 || !firstRun || ux.secondaryOpen.Get() {
 						renderMorningDigestCard(s, p, st, digestAsync)
 					}
 				}
@@ -501,7 +501,7 @@ func renderDashboardSecondaryCollapsible(
 	s *state.App, p design.Palette, st *Page, ux *dashboardUXState,
 	working []protocol.SessionView, board *protocol.BoardSlice, waitingCount, openIssues, reviewIssues int,
 ) {
-	open := ux.secondaryOpen.Peek()
+	open := ux.secondaryOpen.Get()
 	summary := fmt.Sprintf("%s %d · %s %d · %s %d · %s %d",
 		locales.DashboardRunningSessions(), len(working), locales.DashboardWaitingOnYou(), waitingCount,
 		locales.DashboardTodoInProgress(), openIssues, locales.DashboardInReview(), reviewIssues,
@@ -514,7 +514,7 @@ func renderDashboardSecondaryCollapsible(
 				style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line), style.Hover(style.Background(p.Hover)), style.Cursor(style.CursorPointer)).
 			OnClick(func() {
 				ux.secondaryOpen.Set(!open)
-				s.Bump()
+				s.Invalidate()
 			}).
 			Children(func() {
 				myui.Row().Style(style.Align(style.Center), style.Gap(8), style.MinWidth(0), style.Grow(1)).Children(func() {
@@ -539,8 +539,10 @@ func renderDashboardSecondaryCollapsible(
 		}
 		myui.Row().Label("dashboard-kpi-row").Style(style.Width(style.Percent(100)), style.Gap(12)).Children(func() {
 			renderDashboardKpiCard("dashboard-kpi-working", "log", locales.DashboardRunningSessions(), fmt.Sprintf("%d", len(working)), "", false, func() {
-				st.tab, st.runsFilter = "runs", "active"
-				s.Bump()
+				st.ensureRunsFilterSig().Set("active")
+				st.SetTab("runs")
+				s.RecordSelection(state.RouteDashboard, "")
+				s.Invalidate()
 			}, p)
 			renderDashboardKpiCard("dashboard-kpi-waiting", "chat", locales.DashboardWaitingOnYou(), fmt.Sprintf("%d", waitingCount), "", waitingCount > 0, func() {
 				if waitingCount > 0 {

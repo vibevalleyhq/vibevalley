@@ -212,7 +212,7 @@ func (pg *Page) renderRunHeaderCard(
 					Result: *compactRes,
 					OnDismiss: func() {
 						delete(pg.CompactResult, sid)
-						s.Bump()
+						pg.bump(s)
 					},
 				})
 			}
@@ -370,7 +370,7 @@ func (pg *Page) renderSessionDialogs(p design.Palette, s *state.App, snapFn func
 		Width:      460,
 		Body: func() {
 			myui.Dynamic(func() {
-				trackSessions(s)
+				pg.track(s)
 				snap := snapFn()
 				sid := snap.SelectedID
 				curAgent, curRuntime := "", ""

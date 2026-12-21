@@ -7,7 +7,6 @@ import (
 
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
@@ -82,16 +81,16 @@ func runOarInstallAsync(s *state.App, st *Page, rtID string, zh bool) {
 		l.message = design.PickLocale(zh, "正在执行官方安装…", "Running vendor installer…")
 		l.isError = false
 	})
-	s.Bump()
+	st.bump(s)
 
-	st.callRPC(s, "runtime-install-"+rtID, 3*time.Minute, protocol.OpRuntimeInstall, protocol.RuntimeLifecycleInput{Id: rtID}, func(res protocol.RuntimeInstallResult, err error) {
+	s.CallOp(st.ensureTasks(), "runtimes-install-"+rtID, 3*time.Minute, protocol.OpRuntimeInstall, protocol.RuntimeLifecycleInput{Id: rtID}, func(res protocol.RuntimeInstallResult, err error) {
 		if err != nil {
 			updateOarLifecycle(st, rtID, func(l *runtimeOarLifecycle) {
 				l.busyAction = ""
 				l.message = err.Error()
 				l.isError = true
 			})
-			s.Bump()
+			st.bump(s)
 			return
 		}
 		applyRuntimeUpdate(st, res.Runtime)
@@ -116,7 +115,7 @@ func runOarInstallAsync(s *state.App, st *Page, rtID string, zh bool) {
 				l.isError = true
 			}
 		})
-		s.Bump()
+		st.bump(s)
 	})
 }
 
@@ -129,16 +128,16 @@ func runOarUpgradeAsync(s *state.App, st *Page, rtID string, zh bool) {
 		l.message = design.PickLocale(zh, "正在升级 CLI…", "Upgrading runtime CLI…")
 		l.isError = false
 	})
-	s.Bump()
+	st.bump(s)
 
-	st.callRPC(s, "runtime-upgrade-"+rtID, 3*time.Minute, protocol.OpRuntimeUpgrade, protocol.RuntimeLifecycleInput{Id: rtID}, func(res protocol.RuntimeUpgradeResult, err error) {
+	s.CallOp(st.ensureTasks(), "runtimes-upgrade-"+rtID, 3*time.Minute, protocol.OpRuntimeUpgrade, protocol.RuntimeLifecycleInput{Id: rtID}, func(res protocol.RuntimeUpgradeResult, err error) {
 		if err != nil {
 			updateOarLifecycle(st, rtID, func(l *runtimeOarLifecycle) {
 				l.busyAction = ""
 				l.message = err.Error()
 				l.isError = true
 			})
-			s.Bump()
+			st.bump(s)
 			return
 		}
 		applyRuntimeUpdate(st, res.Runtime)
@@ -168,7 +167,7 @@ func runOarUpgradeAsync(s *state.App, st *Page, rtID string, zh bool) {
 				l.isError = true
 			}
 		})
-		s.Bump()
+		st.bump(s)
 	})
 }
 
@@ -181,13 +180,13 @@ func startOarLoginAsync(s *state.App, st *Page, rtID string, zh bool) {
 		l.message = design.PickLocale(zh, "正在拉起登录流程…", "Starting sign-in flow…")
 		l.isError = false
 	})
-	s.Bump()
+	st.bump(s)
 
 	openBrowser := true
 	req := protocol.RuntimeAuthLoginInput{Id: rtID, Action: "start", OpenBrowser: &openBrowser}
-	st.callRPC(s, "runtime-login-start-"+rtID, 15*time.Second, protocol.OpRuntimeAuthLogin, req, func(res protocol.RuntimeAuthLoginResult, err error) {
+	s.CallOp(st.ensureTasks(), "runtimes-login-start-"+rtID, 15*time.Second, protocol.OpRuntimeAuthLogin, req, func(res protocol.RuntimeAuthLoginResult, err error) {
 		applyOarLoginResult(s, st, rtID, res, err, zh)
-		if err == nil && res.Kind == "pending" && platform.IsAppRunning() {
+		if err == nil && res.Kind == "pending" && s.IsLiveUI() {
 			pollOarLoginUntilSettled(s, st, rtID, zh)
 		}
 	})
@@ -202,10 +201,10 @@ func submitOarLoginCodeAsync(s *state.App, st *Page, rtID, code string, zh bool)
 		l.message = design.PickLocale(zh, "正在提交授权码…", "Submitting authorization code…")
 		l.isError = false
 	})
-	s.Bump()
+	st.bump(s)
 
 	req := protocol.RuntimeAuthLoginInput{Id: rtID, Action: "submit_code", Code: strings.TrimSpace(code)}
-	st.callRPC(s, "runtime-login-code-"+rtID, 20*time.Second, protocol.OpRuntimeAuthLogin, req, func(res protocol.RuntimeAuthLoginResult, err error) {
+	s.CallOp(st.ensureTasks(), "runtimes-login-code-"+rtID, 20*time.Second, protocol.OpRuntimeAuthLogin, req, func(res protocol.RuntimeAuthLoginResult, err error) {
 		if sig := oarAuthCodeSignalForRuntime(st, rtID); sig != nil && err == nil {
 			sig.Set("")
 		}
@@ -219,7 +218,7 @@ func cancelOarLoginAsync(s *state.App, st *Page, rtID string, zh bool) {
 	}
 	stopOarLoginPoll(st, rtID)
 	req := protocol.RuntimeAuthLoginInput{Id: rtID, Action: "cancel"}
-	st.callRPC(s, "runtime-login-cancel-"+rtID, 10*time.Second, protocol.OpRuntimeAuthLogin, req, func(_ protocol.RuntimeAuthLoginResult, _ error) {
+	s.CallOp(st.ensureTasks(), "runtimes-login-cancel-"+rtID, 10*time.Second, protocol.OpRuntimeAuthLogin, req, func(_ protocol.RuntimeAuthLoginResult, _ error) {
 		updateOarLifecycle(st, rtID, func(l *runtimeOarLifecycle) {
 			l.busyAction = ""
 			l.pendingAuth = false
@@ -229,7 +228,7 @@ func cancelOarLoginAsync(s *state.App, st *Page, rtID string, zh bool) {
 			l.message = design.PickLocale(zh, "已取消登录", "Sign-in cancelled")
 			l.isError = false
 		})
-		s.Bump()
+		st.bump(s)
 	})
 }
 
@@ -243,16 +242,16 @@ func runOarLogoutAsync(s *state.App, st *Page, rtID string, zh bool) {
 		l.message = design.PickLocale(zh, "正在退出登录…", "Signing out…")
 		l.isError = false
 	})
-	s.Bump()
+	st.bump(s)
 
-	st.callRPC(s, "runtime-logout-"+rtID, 20*time.Second, protocol.OpRuntimeAuthLogout, protocol.RuntimeLifecycleInput{Id: rtID}, func(res protocol.RuntimeAuthLogoutResult, err error) {
+	s.CallOp(st.ensureTasks(), "runtimes-logout-"+rtID, 20*time.Second, protocol.OpRuntimeAuthLogout, protocol.RuntimeLifecycleInput{Id: rtID}, func(res protocol.RuntimeAuthLogoutResult, err error) {
 		if err != nil {
 			updateOarLifecycle(st, rtID, func(l *runtimeOarLifecycle) {
 				l.busyAction = ""
 				l.message = err.Error()
 				l.isError = true
 			})
-			s.Bump()
+			st.bump(s)
 			return
 		}
 		applyRuntimeUpdate(st, res.Runtime)
@@ -274,7 +273,7 @@ func runOarLogoutAsync(s *state.App, st *Page, rtID string, zh bool) {
 				l.isError = true
 			}
 		})
-		s.Bump()
+		st.bump(s)
 	})
 }
 
@@ -287,7 +286,7 @@ func applyOarLoginResult(s *state.App, st *Page, rtID string, res protocol.Runti
 			l.message = err.Error()
 			l.isError = true
 		})
-		s.Bump()
+		st.bump(s)
 		return
 	}
 	applyRuntimeUpdate(st, res.Runtime)
@@ -332,7 +331,7 @@ func applyOarLoginResult(s *state.App, st *Page, rtID string, res protocol.Runti
 			l.isError = true
 		}
 	})
-	s.Bump()
+	st.bump(s)
 }
 
 func pollOarLoginUntilSettled(s *state.App, st *Page, rtID string, zh bool) {

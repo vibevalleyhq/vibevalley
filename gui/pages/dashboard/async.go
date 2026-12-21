@@ -83,6 +83,51 @@ type retroAsyncInput struct {
 	board *protocol.BoardSlice
 }
 
+func fetchMorningDigest(parentCtx context.Context, b *bridge.Bridge, board *protocol.BoardSlice, sessions *protocol.SessionsSlice) (protocol.MorningDigest, error) {
+	if b == nil {
+		return deriveMorningDigestFromSlices(board, sessions), nil
+	}
+	ctx, cancel := context.WithTimeout(parentCtx, 3*time.Second)
+	defer cancel()
+	got, err := b.Call(ctx, protocol.OpIssueDigestGet, protocol.IssueDigestGetInput{})
+	if err != nil {
+		if isBridgeUnattachedErr(err) {
+			return deriveMorningDigestFromSlices(board, sessions), nil
+		}
+		return protocol.MorningDigest{}, err
+	}
+	if got.GeneratedAt == 0 && len(got.RepoHealth) == 0 && len(got.Triage) == 0 &&
+		len(got.Progress.CompletedRecent) == 0 && got.Progress.RunsTotal == 0 {
+		return deriveMorningDigestFromSlices(board, sessions), nil
+	}
+	return got, nil
+}
+
+func fetchRetroReport(parentCtx context.Context, b *bridge.Bridge, board *protocol.BoardSlice, win protocol.RetroWindow) (protocol.IssueRetroReport, error) {
+	var issues []protocol.Issue
+	if board != nil {
+		issues = board.Issues
+	}
+	if b == nil {
+		return core.IssueRetro(issues, win, time.Now().UnixMilli()), nil
+	}
+	wCopy := win
+	ctx, cancel := context.WithTimeout(parentCtx, 3*time.Second)
+	defer cancel()
+	got, err := b.Call(ctx, protocol.OpIssueRetroGet, protocol.IssueRetroGetInput{Window: &wCopy})
+	if err != nil {
+		if isBridgeUnattachedErr(err) {
+			return core.IssueRetro(issues, win, time.Now().UnixMilli()), nil
+		}
+		return protocol.IssueRetroReport{}, err
+	}
+	if got.Window == "" && got.CompletedCount == 0 && len(got.ByRepo) == 0 && len(got.ByAgent) == 0 &&
+		got.CompletionRatePct == nil && got.CycleTime.MedianMs == nil && got.ReworkRatePct == nil {
+		return core.IssueRetro(issues, win, time.Now().UnixMilli()), nil
+	}
+	return got, nil
+}
+
 func (st *Page) newDigestAsync(s *state.App) *myui.Async[protocol.MorningDigest] {
 	boardSeq := boardSeqGetter(s)
 	issuesStamp := issuesStampGetter(s)
@@ -99,23 +144,7 @@ func (st *Page) newDigestAsync(s *state.App) *myui.Async[protocol.MorningDigest]
 			sessions: sessionsSlicePeek(s),
 		}
 	}, func(parentCtx context.Context, in digestAsyncInput) (protocol.MorningDigest, error) {
-		if b == nil {
-			return deriveMorningDigestFromSlices(in.board, in.sessions), nil
-		}
-		ctx, cancel := context.WithTimeout(parentCtx, 3*time.Second)
-		defer cancel()
-		got, err := b.Call(ctx, protocol.OpIssueDigestGet, protocol.IssueDigestGetInput{})
-		if err != nil {
-			if isBridgeUnattachedErr(err) {
-				return deriveMorningDigestFromSlices(in.board, in.sessions), nil
-			}
-			return protocol.MorningDigest{}, err
-		}
-		if got.GeneratedAt == 0 && len(got.RepoHealth) == 0 && len(got.Triage) == 0 &&
-			len(got.Progress.CompletedRecent) == 0 && got.Progress.RunsTotal == 0 {
-			return deriveMorningDigestFromSlices(in.board, in.sessions), nil
-		}
-		return got, nil
+		return fetchMorningDigest(parentCtx, b, in.board, in.sessions)
 	}, func(a, b digestAsyncInput) bool { return a.key == b.key })
 }
 
@@ -140,24 +169,7 @@ func (st *Page) newRetroAsync(s *state.App) *myui.Async[protocol.IssueRetroRepor
 			board: boardSlicePeek(s),
 		}
 	}, func(parentCtx context.Context, in retroAsyncInput) (protocol.IssueRetroReport, error) {
-		if b == nil {
-			return core.IssueRetro(nil, in.key.window, time.Now().UnixMilli()), nil
-		}
-		wCopy := in.key.window
-		ctx, cancel := context.WithTimeout(parentCtx, 3*time.Second)
-		defer cancel()
-		got, err := b.Call(ctx, protocol.OpIssueRetroGet, protocol.IssueRetroGetInput{Window: &wCopy})
-		if err != nil {
-			if isBridgeUnattachedErr(err) {
-				return core.IssueRetro(in.board.Issues, in.key.window, time.Now().UnixMilli()), nil
-			}
-			return protocol.IssueRetroReport{}, err
-		}
-		if got.Window == "" && got.CompletedCount == 0 && len(got.ByRepo) == 0 && len(got.ByAgent) == 0 &&
-			got.CompletionRatePct == nil && got.CycleTime.MedianMs == nil && got.ReworkRatePct == nil {
-			return core.IssueRetro(in.board.Issues, in.key.window, time.Now().UnixMilli()), nil
-		}
-		return got, nil
+		return fetchRetroReport(parentCtx, b, in.board, in.key.window)
 	}, func(a, b retroAsyncInput) bool { return a.key == b.key })
 }
 

@@ -94,7 +94,7 @@ func renderAgentMemoryPanel(s *state.App, p design.Palette, st *Page, ag protoco
 					})
 			}
 
-			renderMemoryScopePills(s, p, m, zh, scopeFilter, repos)
+			renderMemoryScopePills(s, p, st, m, zh, scopeFilter, repos)
 			renderMemoryQueryBar(s, p, st, m, ag.Id, zh, queryMode, searchRes, recallRes, queryErr)
 			renderMemoryComposer(s, p, st, m, ag.Id, zh, noteKind, createErr)
 
@@ -124,7 +124,7 @@ func renderAgentMemoryPanel(s *state.App, p design.Palette, st *Page, ag protoco
 		})
 }
 
-func renderMemoryScopePills(s *state.App, p design.Palette, m *agentMemoryState, zh bool, active string, repos []string) {
+func renderMemoryScopePills(s *state.App, p design.Palette, st *Page, m *agentMemoryState, zh bool, active string, repos []string) {
 	renderPill := func(id, label, value string) {
 		on := active == value
 		bg := p.Hover
@@ -147,7 +147,7 @@ func renderMemoryScopePills(s *state.App, p design.Palette, m *agentMemoryState,
 			).
 			OnClick(func() {
 				m.scopeFilter = value
-				s.Bump()
+				st.bump(s)
 			}).
 			Children(func() {
 				design.Text(label, design.RoleCaption, p, style.TextColor(fg))
@@ -187,13 +187,13 @@ func renderMemoryQueryBar(
 				Label("memory-mode-search").
 				OnClick(func() {
 					m.queryMode = "search"
-					s.Bump()
+					st.bump(s)
 				})
 			design.ActionButton(design.PickLocale(zh, "语义召回", "Recall"), recallTone, p).
 				Label("memory-mode-recall").
 				OnClick(func() {
 					m.queryMode = "recall"
-					s.Bump()
+					st.bump(s)
 				})
 			ph := design.PickLocale(zh, "检索记忆内容…", "Search memories...")
 			if mode == "recall" {
@@ -217,7 +217,7 @@ func renderMemoryQueryBar(
 						m.searchResult = nil
 						m.recallResult = nil
 						m.queryErr = ""
-						s.Bump()
+						st.bump(s)
 					})
 			}
 		})
@@ -283,7 +283,7 @@ func renderMemoryComposer(s *state.App, p design.Palette, st *Page, m *agentMemo
 						Label("memory-kind-" + string(kind)).
 						OnClick(func() {
 							m.noteKind = kind
-							s.Bump()
+							st.bump(s)
 						})
 				}
 			})
@@ -372,7 +372,7 @@ func renderMemoryCard(
 									m.confirmDeleteID = ""
 									m.confirmDeletePreview = nil
 									m.deleteErr = ""
-									s.Bump()
+									st.bump(s)
 								})
 						})
 					})

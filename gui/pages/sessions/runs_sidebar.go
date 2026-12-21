@@ -196,7 +196,7 @@ func (pg *Page) renderRunsSidebar(p design.Palette, s *state.App, snapFn func() 
 			design.SearchField(pg.SessionSearch, locales.SessionsFilterSessions(), p)
 
 			myui.Dynamic(func() {
-				trackSessions(s)
+				pg.track(s)
 				snap := snapFn()
 				design.SegmentedControlBlock([]design.SegmentedOption{
 					{ID: "all", Label: locales.CommonAll(), Count: len(snap.AllSessions)},
@@ -205,7 +205,7 @@ func (pg *Page) renderRunsSidebar(p design.Palette, s *state.App, snapFn func() 
 					{ID: "attention", Label: locales.SessionsNeedsAction(), Count: snap.AttentionCount},
 				}, snap.Scope, func(next string) {
 					pg.SessionScope = next
-					s.Bump()
+					pg.bump(s)
 				}, p)
 
 				myui.Row().Label("runs-sort-bar").Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Gap(4)).Children(func() {
@@ -239,7 +239,7 @@ func (pg *Page) renderRunsSidebar(p design.Palette, s *state.App, snapFn func() 
 							).
 							OnClick(func() {
 								pg.SessionSort = id
-								s.Bump()
+								pg.bump(s)
 							}).
 							Children(func() {
 								design.Text(opt.label, design.RoleCaption, p, style.TextColor(fg), style.SingleLine(true))
@@ -249,7 +249,7 @@ func (pg *Page) renderRunsSidebar(p design.Palette, s *state.App, snapFn func() 
 			})
 
 			s.PersistentScroll(p, "sessions:sidebar", func() {
-				trackSessions(s)
+				pg.track(s)
 				snap := snapFn()
 				collapsed := pg.CollapsedProjects
 
@@ -281,7 +281,7 @@ func (pg *Page) renderRunsSidebar(p design.Palette, s *state.App, snapFn func() 
 							).
 							OnClick(func() {
 								pg.CollapsedProjects[gKey] = !pg.CollapsedProjects[gKey]
-								s.Bump()
+								pg.bump(s)
 							}).
 							Children(func() {
 								myui.Row().Style(style.Align(style.Center), style.Gap(5), style.Grow(1), style.MinWidth(0)).Children(func() {
@@ -404,7 +404,7 @@ func (pg *Page) renderSidebarSessionRow(p design.Palette, s *state.App, sess pro
 func (pg *Page) selectSession(s *state.App, sess protocol.SessionView) {
 	pg.setActiveSession(sess)
 	s.RecordSelection(state.RouteSessions, sess.Id)
-	s.Bump()
+	pg.bump(s)
 }
 
 func (pg *Page) setActiveSession(sess protocol.SessionView) {

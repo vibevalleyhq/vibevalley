@@ -79,7 +79,6 @@ func (pg *Page) Render(s *state.App) {
 	})
 	queue := myui.NewMemo(func() *inboxQueue {
 		inbox := inboxSliceGet(s)
-		s.TrackRev()
 		state.TrackLocal(pg.localRev)
 		return pg.queueFrom(inbox, pg.Filter.Get())
 	})

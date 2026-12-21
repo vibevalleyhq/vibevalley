@@ -15,20 +15,20 @@ import (
 	"vibevalley.dev/vibevalley/locales"
 )
 
-func trackAgents(s *state.App) {
+func (st *Page) track(s *state.App) {
 	s.TrackSlices(protocol.SliceMaskSessions | protocol.SliceMaskBoard | protocol.SliceMaskOps)
-	if s != nil && s.Store != nil && s.Store.Rev != nil {
-		_ = s.Store.Rev.Get()
-	}
+	state.TrackLocal(st.ensureRev())
 }
 
 // Render mounts the AI Teammates management route inside the desktop Shell.
 func (st *Page) Render(s *state.App) {
 	p := s.Env.Palette
-	myui.Watch(func() uint64 {
-		s.TrackSlices(protocol.SliceMaskSessions | protocol.SliceMaskBoard | protocol.SliceMaskOps)
-		return s.Store.Rev.Get()
-	}, func(_, _ uint64) {
+	myui.Watch(func() int64 {
+		if s == nil || s.Store == nil || s.Store.Sessions == nil {
+			return 0
+		}
+		return s.Store.Sessions.Get().Seq
+	}, func(_, _ int64) {
 		ensureAgentsLoaded(s, st, false)
 	})
 	st.mountStampWatchers(s)
@@ -37,7 +37,7 @@ func (st *Page) Render(s *state.App) {
 		Style(style.Grow(1), style.MinHeight(0), style.Height(style.Percent(100)), style.Background(p.Page)).
 		Children(func() {
 			myui.Dynamic(func() {
-				trackAgents(s)
+				st.track(s)
 				allAgents := slices.Clone(st.agents)
 				roleFilter := st.roleFilter
 				if roleFilter == "" {
@@ -56,7 +56,7 @@ func (st *Page) Render(s *state.App) {
 			})
 			myui.Box().Style(style.Grow(1), style.Width(style.Percent(100)), style.MinHeight(0)).Children(func() {
 				s.PersistentScroll(p, "agents:main", func() {
-					trackAgents(s)
+					st.track(s)
 					renderAgentsScrollBody(s, p, st)
 				})
 			})
@@ -88,7 +88,7 @@ func (st *Page) mountStampWatchers(s *state.App) {
 	skillsStamp := s.Store.Stamps.Select(func(d *protocol.DomainStamps) int64 { return d.Skills })
 	myui.Watch(skillsStamp.Get, func(cur, prev int64) {
 		if cur > 0 && cur != prev {
-			s.Bump()
+			st.bump(s)
 		}
 	})
 }
@@ -190,7 +190,7 @@ func renderAgentsScrollBody(s *state.App, p design.Palette, st *Page) {
 								st.roleFilter = "all"
 								st.templateCategory = "all"
 								st.Search.Set("")
-								s.Bump()
+								st.bump(s)
 							},
 							p,
 						)
@@ -227,7 +227,7 @@ func renderAgentsScrollBody(s *state.App, p design.Palette, st *Page) {
 									}
 									design.ActionButton(text+" "+strconv.Itoa(count), variant, p).Label(label).Disabled(count == 0).OnClick(func() {
 										st.showUnavailable = !isReady
-										s.Bump()
+										st.bump(s)
 									})
 								}
 								group(locales.AgentsWorkersReady(), "Show Ready Runtimes", len(readyWorkers), true)
@@ -282,7 +282,7 @@ func renderAgentsToolbar(s *state.App, p design.Palette, st *Page, roleFilter st
 				}, roleFilter, func(next string) {
 					st.roleFilter = next
 					st.showUnavailable = false
-					s.Bump()
+					st.bump(s)
 				}, p)
 			})
 
@@ -299,13 +299,13 @@ func renderAgentsToolbar(s *state.App, p design.Palette, st *Page, roleFilter st
 				menu.Popup(220, func() {
 					menu.Item("folder", locales.AgentsTemplates(), "", false, func() {
 						st.templatesOpen = !st.templatesOpen
-						s.Bump()
+						st.bump(s)
 					})
 					create := func(role string) {
 						st.createRole = role
 						st.createName.Set("")
 						st.createDuty.Set("")
-						s.Bump()
+						st.bump(s)
 					}
 					menu.Item("add", locales.AgentsNewOrchestrator(), "", false, func() { create("orchestrator") })
 					menu.Item("add", locales.AgentsNewWorker(), "", false, func() { create("worker") })
@@ -384,7 +384,7 @@ func renderOrchestratorRow(s *state.App, p design.Palette, st *Page, ag protocol
 				).
 				OnClick(func() {
 					toggleSelectAgent(st, ag)
-					s.Bump()
+					st.bump(s)
 				}).
 				Children(func() {
 					design.AgentAvatar(ag.Code+" "+ag.Name, "avatar-orchestrator", 34, p)
@@ -439,7 +439,7 @@ func renderOrchestratorRow(s *state.App, p design.Palette, st *Page, ag protocol
 				})
 				design.IconButton("next", locales.AgentsInspectOrchestrator(), false, p).OnClick(func() {
 					selectAgentItem(st, ag)
-					s.Bump()
+					st.bump(s)
 				})
 			})
 		})
@@ -488,7 +488,7 @@ func renderWorkerRow(s *state.App, p design.Palette, st *Page, ag protocol.Agent
 				).
 				OnClick(func() {
 					toggleSelectAgent(st, ag)
-					s.Bump()
+					st.bump(s)
 				}).
 				Children(func() {
 					design.AgentAvatar(ag.Name, avatarHint, 34, p)
@@ -537,11 +537,11 @@ func renderWorkerRow(s *state.App, p design.Palette, st *Page, ag protocol.Agent
 			myui.Row().Style(style.NoShrink(true), style.Align(style.Center), style.Gap(8)).Children(func() {
 				design.ToggleSwitch(ag.Enabled, "Toggle Agent "+ag.Id, func() {
 					toggleAgentEnabled(s, st, ag.Id)
-					s.Bump()
+					st.bump(s)
 				}, p)
 				design.IconButton("next", locales.AgentsInspectAgent(), false, p).OnClick(func() {
 					selectAgentItem(st, ag)
-					s.Bump()
+					st.bump(s)
 				})
 			})
 		})

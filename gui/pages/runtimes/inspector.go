@@ -35,7 +35,7 @@ func renderRuntimeInspector(s *state.App, p design.Palette, st *Page, rt protoco
 				design.Text(locales.RuntimesRuntimeInspector(), design.RoleMuted, p, style.TextColor(p.Ink))
 				design.IconButton("close", locales.RuntimesCloseInspector(), false, p).OnClick(func() {
 					st.inspectorOpen = false
-					s.Bump()
+					st.bump(s)
 				})
 			})
 			myui.Column().Style(style.Padding(14), style.Gap(12)).Children(func() {
@@ -86,11 +86,11 @@ func renderRuntimeInspector(s *state.App, p design.Palette, st *Page, rt protoco
 								})
 								design.ToggleSwitch(curSrv.Enabled, "Toggle MCP "+curSrv.Name, func() {
 									toggleRuntimeMcpServer(s, st, rt.Id, host, curSrv.Name, !curSrv.Enabled)
-									s.Bump()
+									st.bump(s)
 								}, p)
 								design.IconButton("delete", "Remove MCP "+curSrv.Name, false, p).OnClick(func() {
 									removeRuntimeMcpServer(s, st, rt.Id, host, curSrv.Name)
-									s.Bump()
+									st.bump(s)
 								})
 							})
 						}
@@ -102,15 +102,15 @@ func renderRuntimeInspector(s *state.App, p design.Palette, st *Page, rt protoco
 							cInp := design.TextField(st.MCPCmdInput, locales.RuntimesCommandOrUrl(), p)
 							cInp.Style(style.Width(style.Percent(100)), style.Height(28), design.FontMono(), style.FontSize(11.5))
 							design.ActionButton(locales.RuntimesSaveMcpServer(), design.ButtonSecondary, p).OnClick(func() {
-								name := strings.TrimSpace(st.MCPNameInput.Get())
-								cmdOrURL := strings.TrimSpace(st.MCPCmdInput.Get())
+								name := strings.TrimSpace(st.MCPNameInput.Peek())
+								cmdOrURL := strings.TrimSpace(st.MCPCmdInput.Peek())
 								if name == "" || cmdOrURL == "" {
 									return
 								}
 								saveRuntimeMcpServer(s, st, rt.Id, host, name, cmdOrURL)
 								st.MCPNameInput.Set("")
 								st.MCPCmdInput.Set("")
-								s.Bump()
+								st.bump(s)
 							})
 						})
 					})

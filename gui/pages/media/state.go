@@ -96,56 +96,6 @@ func (pg *Page) ensureTasks() *kitcore.TaskGroup {
 	return pg.tasks
 }
 
-func (pg *Page) callRPC[Req, Resp any](
-	s *state.App,
-	name string,
-	timeout time.Duration,
-	op protocol.Descriptor[Req, Resp],
-	req Req,
-	onDone func(Resp, error),
-) {
-	if s == nil || s.Bridge == nil {
-		return
-	}
-	if timeout <= 0 {
-		timeout = 10 * time.Second
-	}
-	if !s.IsAppRunning() || !s.HasLiveWindow() {
-		ctx, cancel := context.WithTimeout(context.Background(), timeout)
-		resp, err := s.Bridge.Call(ctx, op, req)
-		cancel()
-		if onDone != nil {
-			onDone(resp, err)
-		}
-		return
-	}
-	pg.ensureTasks().Go("media-"+name, func(parentCtx context.Context) {
-		ctx, cancel := context.WithTimeout(parentCtx, timeout)
-		resp, err := s.Bridge.Call(ctx, op, req)
-		cancel()
-		if onDone != nil {
-			s.UpdateOnMain(func() {
-				onDone(resp, err)
-			})
-		}
-	})
-}
-
-func (pg *Page) callRPCVoid[Req any](
-	s *state.App,
-	name string,
-	timeout time.Duration,
-	op protocol.Descriptor[Req, protocol.NoOutput],
-	req Req,
-	onDone func(error),
-) {
-	pg.callRPC(s, name, timeout, op, req, func(_ protocol.NoOutput, err error) {
-		if onDone != nil {
-			onDone(err)
-		}
-	})
-}
-
 func (pg *Page) currentOps(s *state.App) protocol.OpsSlice {
 	if s != nil && s.Store != nil && s.Store.Ops != nil {
 		return s.Store.Ops.Get()
@@ -163,12 +113,10 @@ func (pg *Page) currentChannels(s *state.App) []protocol.Channel {
 }
 
 func (pg *Page) bump(s *state.App) {
-	if pg.rev != nil {
-		pg.rev.Set(pg.rev.Peek() + 1)
+	if pg.rev == nil {
+		pg.rev = myui.NewSignal(uint64(0))
 	}
-	if s != nil {
-		s.Bump()
-	}
+	s.BumpLocal(pg.rev)
 }
 
 func (pg *Page) nextID(prefix string) string {

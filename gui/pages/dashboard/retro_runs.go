@@ -13,27 +13,27 @@ import (
 )
 
 func renderDashboardRetro(s *state.App, p design.Palette, st *Page, retroAsync *myui.Async[protocol.IssueRetroReport]) {
-	win := st.retroWindow
-	if win == "" {
-		win = protocol.RetroWindowDays7
-	}
-
 	myui.Column().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Padding(20, 24, 32, 24)).Children(func() {
 		myui.Column().Label("dashboard-retro-view").Style(style.Width(style.Percent(100)), style.MaxWidth(1024), style.Gap(16)).Children(func() {
 			// Window Selector Bar (kept mounted across async loading/error states)
 			myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
 				design.Text(locales.DashboardDeliveryRetrospectiveCycleMetrics(), design.RoleHeading, p)
-				design.SegmentedControl([]design.SegmentedOption{
-					{ID: string(protocol.RetroWindowDays7), Label: locales.Dashboard7d(), TestLabel: "Retro 7d"},
-					{ID: string(protocol.RetroWindowDays14), Label: locales.Dashboard14d(), TestLabel: "Retro 14d"},
-					{ID: string(protocol.RetroWindowDays30), Label: locales.Dashboard30d(), TestLabel: "Retro 30d"},
-					{ID: string(protocol.RetroWindowAll), Label: locales.CommonAll(), TestLabel: "Retro All"},
-				}, string(win), func(next string) {
-					st.retroWindow = protocol.RetroWindow(next)
-					st.ensureRetroWindowSig().Set(st.retroWindow)
-					st.retro = nil
-					s.Bump()
-				}, p)
+				myui.Dynamic(func() {
+					win := st.ensureRetroWindowSig().Get()
+					if win == "" {
+						win = protocol.RetroWindowDays7
+					}
+					design.SegmentedControl([]design.SegmentedOption{
+						{ID: string(protocol.RetroWindowDays7), Label: locales.Dashboard7d(), TestLabel: "Retro 7d"},
+						{ID: string(protocol.RetroWindowDays14), Label: locales.Dashboard14d(), TestLabel: "Retro 14d"},
+						{ID: string(protocol.RetroWindowDays30), Label: locales.Dashboard30d(), TestLabel: "Retro 30d"},
+						{ID: string(protocol.RetroWindowAll), Label: locales.CommonAll(), TestLabel: "Retro All"},
+					}, string(win), func(next string) {
+						st.ensureRetroWindowSig().Set(protocol.RetroWindow(next))
+						st.retro = nil
+						s.Invalidate()
+					}, p)
+				})
 			})
 
 			renderDashboardAsyncSection(s, p, "retro", retroAsync, func(report protocol.IssueRetroReport) {
@@ -143,8 +143,7 @@ type runRowEntry struct {
 func renderDashboardRuns(s *state.App, p design.Palette, st *Page) {
 	rowsMemo := myui.NewMemoFunc(func() []runRowEntry {
 		sessionsSlice := sessionsSliceGet(s)
-		s.TrackRev()
-		filter := st.runsFilter
+		filter := st.ensureRunsFilterSig().Get()
 		if filter == "" {
 			filter = "all"
 		}
@@ -167,10 +166,6 @@ func renderDashboardRuns(s *state.App, p design.Palette, st *Page) {
 		}
 		return out
 	}, nil)
-	filter := st.runsFilter
-	if filter == "" {
-		filter = "all"
-	}
 
 	myui.Column().Label("dashboard-runs-view").Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Padding(20, 24, 32, 24)).Children(func() {
 		myui.Column().Style(style.Width(style.Percent(100)), style.MaxWidth(1024), style.Gap(14)).Children(func() {
@@ -181,14 +176,20 @@ func renderDashboardRuns(s *state.App, p design.Palette, st *Page) {
 						design.CountPill(fmt.Sprintf("%d", len(rowsMemo.Get())), false, p)
 					})
 				})
-				design.SegmentedControl([]design.SegmentedOption{
-					{ID: "all", Label: locales.CommonAll(), TestLabel: "Runs All"},
-					{ID: "active", Label: locales.CommonActive(), TestLabel: "Runs Active"},
-					{ID: "ended", Label: locales.DashboardEnded(), TestLabel: "Runs Ended"},
-				}, filter, func(next string) {
-					st.runsFilter = next
-					s.Bump()
-				}, p)
+				myui.Dynamic(func() {
+					filter := st.ensureRunsFilterSig().Get()
+					if filter == "" {
+						filter = "all"
+					}
+					design.SegmentedControl([]design.SegmentedOption{
+						{ID: "all", Label: locales.CommonAll(), TestLabel: "Runs All"},
+						{ID: "active", Label: locales.CommonActive(), TestLabel: "Runs Active"},
+						{ID: "ended", Label: locales.DashboardEnded(), TestLabel: "Runs Ended"},
+					}, filter, func(next string) {
+						st.ensureRunsFilterSig().Set(next)
+						s.Invalidate()
+					}, p)
+				})
 			})
 
 			myui.Column().Style(

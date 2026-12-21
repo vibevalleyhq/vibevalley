@@ -34,7 +34,7 @@ func (pg *Page) templatePicker(s *state.App, p design.Palette) func() {
 		notice.Set("")
 		clean := filepath.Clean(raw)
 		req := protocol.MountRepo{Path: clean, Name: new(filepath.Base(clean))}
-		pg.callRPC(s, "farm-mount", 10*time.Second, protocol.OpRepoMount, req, func(repo protocol.RepoSummary, err error) {
+		s.CallOp(pg.ensureTasks(), "farm-mount", 10*time.Second, protocol.OpRepoMount, req, func(repo protocol.RepoSummary, err error) {
 			busy.Set(false)
 			if err != nil || repo.Name == "" {
 				notice.Set(locales.MobileActionFailed())
@@ -98,7 +98,7 @@ func (pg *Page) templatePicker(s *state.App, p design.Palette) func() {
 		repos.Set(nil)
 		open.Set(true)
 		busy.Set(true)
-		pg.callRPC(s, "farm-repos", 10*time.Second, protocol.OpRepoList, protocol.NoInput{}, func(list []protocol.RepoSummary, err error) {
+		s.CallOp(pg.ensureTasks(), "farm-repos", 10*time.Second, protocol.OpRepoList, protocol.NoInput{}, func(list []protocol.RepoSummary, err error) {
 			busy.Set(false)
 			if err != nil {
 				notice.Set(locales.MobileActionFailed())

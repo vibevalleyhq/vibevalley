@@ -21,7 +21,7 @@ import (
 	"vibevalley.dev/vibevalley/pkg/oar/core"
 )
 
-func renderRuntimeSettingsCard(s *state.App, p design.Palette, st *Page, rt protocol.RuntimeInfo, modelPickerOpen bool) {
+func renderRuntimeSettingsCard(s *state.App, p design.Palette, st *Page, rt protocol.RuntimeInfo) {
 	resolvedCmd := ""
 	if rt.Installation.Status == protocol.InstallationStatusAvailable && rt.Installation.Available != nil {
 		resolvedCmd = rt.Installation.Available.Command
@@ -68,9 +68,9 @@ func renderRuntimeSettingsCard(s *state.App, p design.Palette, st *Page, rt prot
 						inp.Style(style.Width(216), style.Height(30), design.FontMono(), style.FontSize(12))
 						inp.OnSubmit(func() {
 							next := rt.Settings
-							next.BinPath = strings.TrimSpace(st.binPathInput.Get())
+							next.BinPath = strings.TrimSpace(st.binPathInput.Peek())
 							saveRuntimeSettings(s, st, rt.Id, next)
-							s.Bump()
+							st.bump(s)
 						})
 						if resolvedCmd != "" {
 							design.IconButton("terminal", locales.RuntimesOpenTerminalInFolder(), false, p).OnClick(func() {
@@ -149,7 +149,7 @@ func renderRuntimeSettingsCard(s *state.App, p design.Palette, st *Page, rt prot
 								next.DefaultModel = ""
 								next.DefaultEffort = ""
 								saveRuntimeSettings(s, st, rt.Id, next)
-								s.Bump()
+								st.bump(s)
 							})
 							design.ScrollContainer(p, func() {
 								for _, m := range models {
@@ -162,7 +162,7 @@ func renderRuntimeSettingsCard(s *state.App, p design.Palette, st *Page, rt prot
 										next.DefaultModel = m.Id
 										next.DefaultEffort = ""
 										saveRuntimeSettings(s, st, rt.Id, next)
-										s.Bump()
+										st.bump(s)
 									})
 								}
 							}).Label("runtime-model-list").Style(style.Width(style.Percent(100)), style.Height(min(264, len(models)*32)))
@@ -196,7 +196,7 @@ func renderRuntimeSettingsCard(s *state.App, p design.Palette, st *Page, rt prot
 					next := rt.Settings
 					next.DefaultEffort = nextEff
 					saveRuntimeSettings(s, st, rt.Id, next)
-					s.Bump()
+					st.bump(s)
 				}, p)
 			},
 		)
@@ -212,14 +212,14 @@ func renderRuntimeSettingsCard(s *state.App, p design.Palette, st *Page, rt prot
 				inp.Style(style.Width(148), style.Height(30), design.FontMono(), style.FontSize(12))
 				inp.OnSubmit(func() {
 					next := rt.Settings
-					trimmed := strings.TrimSpace(st.maxWorkingInput.Get())
+					trimmed := strings.TrimSpace(st.maxWorkingInput.Peek())
 					if n, err := strconv.ParseInt(trimmed, 10, 64); err == nil && n > 0 {
 						next.MaxWorking = &n
 					} else {
 						next.MaxWorking = nil
 					}
 					saveRuntimeSettings(s, st, rt.Id, next)
-					s.Bump()
+					st.bump(s)
 				})
 			},
 		)
@@ -434,16 +434,16 @@ func renderRuntimeEnvSection(s *state.App, p design.Palette, st *Page, rt protoc
 						}
 						design.ActionButtonWithIcon(revIcon, revLbl, design.ButtonGhost, p).Label("runtime-env-reveal-"+rt.Id).Style(style.Height(26), style.PaddingX(8)).OnClick(func() {
 							st.envReveal[rt.Id] = !st.envReveal[rt.Id]
-							s.Bump()
+							st.bump(s)
 						})
 						design.ActionButtonWithIcon("collapse", design.PickLocale(zh, "收起", "Collapse"), design.ButtonSecondary, p).Label("runtime-env-collapse-"+rt.Id).Style(style.Height(26), style.PaddingX(8)).OnClick(func() {
 							st.envExpanded[rt.Id], st.envReveal[rt.Id] = false, false
-							s.Bump()
+							st.bump(s)
 						})
 					} else {
 						design.ActionButtonWithIcon("expand", design.PickLocale(zh, "展开并管理环境变量", "Expand & Manage Env Vars"), design.ButtonSecondary, p).Label("runtime-env-expand-"+rt.Id).Style(style.Height(26), style.PaddingX(10)).OnClick(func() {
 							st.envExpanded[rt.Id] = true
-							s.Bump()
+							st.bump(s)
 						})
 					}
 				})
@@ -477,7 +477,7 @@ func renderRuntimeEnvSection(s *state.App, p design.Palette, st *Page, rt protoc
 											design.PickLocale(zh, "撤销", "Undo"), 6*time.Second,
 											func() { restoreRuntimeEnvVar(s, st, rt.Id, envKey, envVal) },
 										)
-										s.Bump()
+										st.bump(s)
 									}
 								}).Children(func() { design.Icon("close", 10, p.Faint) })
 							}
@@ -497,20 +497,20 @@ func renderRuntimeEnvSection(s *state.App, p design.Palette, st *Page, rt protoc
 						style.Radius(design.DefaultRadii.MD), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line),
 						style.Hover(style.Background(p.Hover)), style.Cursor(style.CursorPointer)).
 					OnClick(func() {
-						k := strings.TrimSpace(st.EnvKeyInput.Get())
+						k := strings.TrimSpace(st.EnvKeyInput.Peek())
 						if k == "" {
 							return
 						}
 						next := rt.Settings
 						nextEnv := map[string]string{}
 						maps.Copy(nextEnv, rt.Settings.Env)
-						nextEnv[k] = strings.TrimSpace(st.EnvValInput.Get())
+						nextEnv[k] = strings.TrimSpace(st.EnvValInput.Peek())
 						next.Env = nextEnv
 						saveRuntimeSettings(s, st, rt.Id, next)
 						st.envExpanded[rt.Id] = true
 						st.EnvKeyInput.Set("")
 						st.EnvValInput.Set("")
-						s.Bump()
+						st.bump(s)
 					}).Children(func() {
 					design.Text(locales.RuntimesAdd(), design.RoleBody, p, style.SingleLine(true))
 				})

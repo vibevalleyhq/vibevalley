@@ -28,10 +28,10 @@ type dashboardUXState struct {
 // Page owns UI state, digest/retro caches, and navigation callbacks for `/dashboard`
 // on the MyGo main thread with zero mutexes.
 type Page struct {
-	tab               string // "overview" | "retro" | "runs"
-	retroWindow       protocol.RetroWindow
+	rev               *myui.Signal[uint64]
+	tabSig            *myui.Signal[string] // "overview" | "retro" | "runs"
 	retroWindowSig    *myui.Signal[protocol.RetroWindow]
-	runsFilter        string // "all" | "active" | "ended"
+	runsFilterSig     *myui.Signal[string] // "all" | "active" | "ended"
 	digest            *protocol.MorningDigest
 	digestBoardSeq    int64
 	digestReloadRev   *myui.Signal[uint64]
@@ -49,10 +49,10 @@ type Page struct {
 // New constructs a Dashboard page defaulted to Overview and a 7-day Retro window.
 func New() *Page {
 	return &Page{
-		tab:             "overview",
-		retroWindow:     protocol.RetroWindowDays7,
+		rev:             myui.NewSignal[uint64](0),
+		tabSig:          myui.NewSignal("overview"),
 		retroWindowSig:  myui.NewSignal(protocol.RetroWindowDays7),
-		runsFilter:      "all",
+		runsFilterSig:   myui.NewSignal("all"),
 		digestReloadRev: myui.NewSignal[uint64](0),
 		retroReloadRev:  myui.NewSignal[uint64](0),
 		triageConfirmed: map[string]bool{},
@@ -66,6 +66,31 @@ func New() *Page {
 
 // Close releases resources owned by the Dashboard page.
 func (st *Page) Close() {}
+
+func (st *Page) ensureRev() *myui.Signal[uint64] {
+	if st.rev == nil {
+		st.rev = myui.NewSignal[uint64](0)
+	}
+	return st.rev
+}
+
+func (st *Page) bump(s *state.App) {
+	s.BumpLocal(st.ensureRev())
+}
+
+func (st *Page) ensureTabSig() *myui.Signal[string] {
+	if st.tabSig == nil {
+		st.tabSig = myui.NewSignal("overview")
+	}
+	return st.tabSig
+}
+
+func (st *Page) ensureRunsFilterSig() *myui.Signal[string] {
+	if st.runsFilterSig == nil {
+		st.runsFilterSig = myui.NewSignal("all")
+	}
+	return st.runsFilterSig
+}
 
 func (st *Page) ensureDigestReloadRev() *myui.Signal[uint64] {
 	if st.digestReloadRev == nil {
@@ -83,11 +108,7 @@ func (st *Page) ensureRetroReloadRev() *myui.Signal[uint64] {
 
 func (st *Page) ensureRetroWindowSig() *myui.Signal[protocol.RetroWindow] {
 	if st.retroWindowSig == nil {
-		win := st.retroWindow
-		if win == "" {
-			win = protocol.RetroWindowDays7
-		}
-		st.retroWindowSig = myui.NewSignal(win)
+		st.retroWindowSig = myui.NewSignal(protocol.RetroWindowDays7)
 	}
 	return st.retroWindowSig
 }
@@ -122,15 +143,18 @@ func inboxSliceGet(s *state.App) *protocol.InboxSlice {
 }
 
 func (st *Page) Tab() string {
-	return st.tab
+	return st.ensureTabSig().Peek()
 }
 
 func (st *Page) SetTab(tab string) {
-	st.tab = tab
+	if tab == "" {
+		tab = "overview"
+	}
+	st.ensureTabSig().Set(tab)
 }
 
 func (st *Page) RetroWindow() protocol.RetroWindow {
-	return st.retroWindow
+	return st.ensureRetroWindowSig().Peek()
 }
 
 func (st *Page) SecondaryOpen() bool {
@@ -346,28 +370,19 @@ func (st *Page) openDecisionTarget(s *state.App, item dashboardAttentionItem) {
 }
 
 // ResolveMorningDigest returns the cached or freshly-loaded morning digest for board
-// in headless / non-reactive call sites.
+// via the unified digest loader.
 func (st *Page) ResolveMorningDigest(s *state.App, board *protocol.BoardSlice, sessions *protocol.SessionsSlice) protocol.MorningDigest {
 	boardSeq := board.Seq
 	if st.digest != nil && st.digestBoardSeq == boardSeq {
 		return *st.digest
 	}
-
-	if s != nil && s.Bridge != nil {
-		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-		got, err := s.Bridge.Call(ctx, protocol.OpIssueDigestGet, protocol.IssueDigestGetInput{})
-		cancel()
-		if err == nil {
-			st.digest = &got
-			st.digestBoardSeq = boardSeq
-			return got
-		}
+	got, err := fetchMorningDigest(context.Background(), appBridge(s), board, sessions)
+	if err != nil {
+		got = deriveMorningDigestFromSlices(board, sessions)
 	}
-
-	derived := deriveMorningDigestFromSlices(board, sessions)
-	st.digest = &derived
+	st.digest = &got
 	st.digestBoardSeq = boardSeq
-	return derived
+	return got
 }
 
 func deriveMorningDigestFromSlices(board *protocol.BoardSlice, sessions *protocol.SessionsSlice) protocol.MorningDigest {
@@ -443,31 +458,20 @@ func deriveMorningDigestFromSlices(board *protocol.BoardSlice, sessions *protoco
 }
 
 // ResolveRetroReport returns the cached or freshly-loaded retro report for board/win
-// in headless / non-reactive call sites.
+// via the unified retro loader.
 func (st *Page) ResolveRetroReport(s *state.App, board *protocol.BoardSlice, win protocol.RetroWindow) protocol.IssueRetroReport {
 	boardSeq := board.Seq
 	if st.retro != nil && st.retroWindowLoaded == win && st.retroBoardSeq == boardSeq {
 		return *st.retro
 	}
-
-	if s != nil && s.Bridge != nil {
-		wCopy := win
-		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-		got, err := s.Bridge.Call(ctx, protocol.OpIssueRetroGet, protocol.IssueRetroGetInput{Window: &wCopy})
-		cancel()
-		if err == nil {
-			st.retro = &got
-			st.retroWindowLoaded = win
-			st.retroBoardSeq = boardSeq
-			return got
-		}
+	got, err := fetchRetroReport(context.Background(), appBridge(s), board, win)
+	if err != nil {
+		got = core.IssueRetro(board.Issues, win, time.Now().UnixMilli())
 	}
-
-	computed := core.IssueRetro(board.Issues, win, time.Now().UnixMilli())
-	st.retro = &computed
+	st.retro = &got
 	st.retroWindowLoaded = win
 	st.retroBoardSeq = boardSeq
-	return computed
+	return got
 }
 
 func countWorkingSessions(sessions []protocol.SessionView) int {

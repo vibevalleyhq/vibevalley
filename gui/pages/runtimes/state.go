@@ -14,16 +14,35 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
 
+// runtimeEditorDraft holds the editable command path and concurrency settings for a selected runtime.
+type runtimeEditorDraft struct {
+	RuntimeID  string
+	BinPath    string
+	MaxWorking string
+}
+
+func runtimeEditorDraftFrom(rt protocol.RuntimeInfo) runtimeEditorDraft {
+	maxWork := ""
+	if rt.Settings.MaxWorking != nil && *rt.Settings.MaxWorking > 0 {
+		maxWork = strconv.FormatInt(*rt.Settings.MaxWorking, 10)
+	}
+	return runtimeEditorDraft{
+		RuntimeID:  rt.Id,
+		BinPath:    rt.Settings.BinPath,
+		MaxWorking: maxWork,
+	}
+}
+
 // Page owns UI state and env/MCP editors for the `/runtimes` route on the main UI thread.
 type Page struct {
 	HasConfiguredProvider func(*state.App) bool
+	rev                   *myui.Signal[uint64]
 	pendingSettings       map[string]bool
 	failedSettings        map[string]protocol.RuntimeSettings
 	refreshingRuntimes    map[string]bool
@@ -34,9 +53,8 @@ type Page struct {
 	selectedID            string
 	sidebarOpen           bool
 	inspectorOpen         bool
-	modelPickerOpen       bool
 	modelPickerSig        *myui.Signal[bool]
-	syncedSelectedID      string
+	editorDraft           *state.Draft[runtimeEditorDraft]
 	binPathInput          *myui.Signal[string]
 	maxWorkingInput       *myui.Signal[string]
 	EnvKeyInput           *myui.Signal[string]
@@ -56,14 +74,17 @@ type Page struct {
 
 // New constructs a Runtimes page with initialized editor signals.
 func New() *Page {
+	editorDraft := state.NewDraft[runtimeEditorDraft](nil)
 	return &Page{
+		rev:                myui.NewSignal(uint64(0)),
 		sidebarOpen:        true,
 		pendingSettings:    make(map[string]bool),
 		failedSettings:     make(map[string]protocol.RuntimeSettings),
 		refreshingRuntimes: make(map[string]bool),
 		modelPickerSig:     myui.NewSignal(false),
-		binPathInput:       myui.NewSignal(""),
-		maxWorkingInput:    myui.NewSignal(""),
+		editorDraft:        editorDraft,
+		binPathInput:       editorDraft.Field(func(d *runtimeEditorDraft) *string { return &d.BinPath }),
+		maxWorkingInput:    editorDraft.Field(func(d *runtimeEditorDraft) *string { return &d.MaxWorking }),
 		EnvKeyInput:        myui.NewSignal(""),
 		EnvValInput:        myui.NewSignal(""),
 		MCPNameInput:       myui.NewSignal(""),
@@ -95,49 +116,22 @@ func (st *Page) Close() {
 	}
 }
 
+func (st *Page) ensureRev() *myui.Signal[uint64] {
+	if st.rev == nil {
+		st.rev = myui.NewSignal(uint64(0))
+	}
+	return st.rev
+}
+
+func (st *Page) bump(s *state.App) {
+	s.BumpLocal(st.ensureRev())
+}
+
 func (st *Page) ensureTasks() *kitcore.TaskGroup {
 	if st.tasks == nil {
 		st.tasks = kitcore.NewTaskGroup(context.Background())
 	}
 	return st.tasks
-}
-
-// callRPC executes a compile-time typed protocol.Descriptor[Req, Resp] over s.Bridge.
-// In native app mode it runs off-thread on st.tasks and always delivers onDone on
-// the MyGo UI main thread via s.UpdateOnMain. In headless tests it runs synchronously.
-func (st *Page) callRPC[Req, Resp any](
-	s *state.App,
-	name string,
-	timeout time.Duration,
-	op protocol.Descriptor[Req, Resp],
-	req Req,
-	onDone func(Resp, error),
-) {
-	if s == nil || s.Bridge == nil {
-		return
-	}
-	if timeout <= 0 {
-		timeout = 10 * time.Second
-	}
-	if !s.IsAppRunning() || !s.HasLiveWindow() {
-		ctx, cancel := context.WithTimeout(context.Background(), timeout)
-		resp, err := s.Bridge.Call(ctx, op, req) //ward:allow sync-ui-rpc headless test mode only; live app dispatches off-thread below
-		cancel()
-		if onDone != nil {
-			onDone(resp, err)
-		}
-		return
-	}
-	st.ensureTasks().Go("runtimes-"+name, func(parentCtx context.Context) {
-		ctx, cancel := context.WithTimeout(parentCtx, timeout)
-		resp, err := s.Bridge.Call(ctx, op, req) //ward:allow sync-ui-rpc executed on background TaskGroup goroutine
-		cancel()
-		if onDone != nil {
-			s.UpdateOnMain(func() {
-				onDone(resp, err)
-			})
-		}
-	})
 }
 
 func (st *Page) SelectedID() string {
@@ -163,6 +157,14 @@ func (st *Page) SeedRuntimes(list []protocol.RuntimeInfo, selectedID string) {
 	st.loadStatus.Succeed("")
 	st.runtimes = slices.Clone(list)
 	st.selectedID = selectedID
+	for _, rt := range list {
+		if rt.Id == selectedID {
+			syncRuntimeEditorSignals(st, rt)
+			break
+		}
+	}
+	sig := st.ensureRev()
+	sig.Set(sig.Peek() + 1)
 }
 
 func (st *Page) isRuntimeRefreshing(id string) bool {
@@ -214,11 +216,11 @@ func saveRuntimeMcpServer(s *state.App, st *Page, runtimeID string, host protoco
 		}
 	}
 	if s != nil && s.Bridge != nil {
-		st.callRPC(s, "runtime-mcp-save-"+name, 10*time.Second, protocol.OpRuntimeMcpServerSave, req, func(_ protocol.McpServerListResult, err error) {
+		s.CallOp(st.ensureTasks(), "runtimes-mcp-save-"+name, 10*time.Second, protocol.OpRuntimeMcpServerSave, req, func(_ protocol.McpServerListResult, err error) {
 			if err != nil {
 				s.NotifyError(locales.ChannelsError(), err)
 			}
-			s.Bump()
+			st.bump(s)
 		})
 	}
 	for i := range st.runtimes {
@@ -247,7 +249,7 @@ func saveRuntimeMcpServer(s *state.App, st *Page, runtimeID string, host protoco
 
 func toggleRuntimeMcpServer(s *state.App, st *Page, runtimeID string, host protocol.McpHostId, name string, enabled bool) {
 	if s != nil && s.Bridge != nil {
-		st.callRPC(s, "runtime-mcp-toggle-"+name, 10*time.Second, protocol.OpRuntimeMcpServerToggle, protocol.McpServerToggleInput{
+		s.CallOp(st.ensureTasks(), "runtimes-mcp-toggle-"+name, 10*time.Second, protocol.OpRuntimeMcpServerToggle, protocol.McpServerToggleInput{
 			Host:    host,
 			Name:    name,
 			Enabled: enabled,
@@ -255,7 +257,7 @@ func toggleRuntimeMcpServer(s *state.App, st *Page, runtimeID string, host proto
 			if err != nil {
 				s.NotifyError(locales.ChannelsError(), err)
 			}
-			s.Bump()
+			st.bump(s)
 		})
 	}
 	for i := range st.runtimes {
@@ -274,14 +276,14 @@ func toggleRuntimeMcpServer(s *state.App, st *Page, runtimeID string, host proto
 
 func removeRuntimeMcpServer(s *state.App, st *Page, runtimeID string, host protocol.McpHostId, name string) {
 	if s != nil && s.Bridge != nil {
-		st.callRPC(s, "runtime-mcp-remove-"+name, 10*time.Second, protocol.OpRuntimeMcpServerRemove, protocol.McpServerRemoveInput{
+		s.CallOp(st.ensureTasks(), "runtimes-mcp-remove-"+name, 10*time.Second, protocol.OpRuntimeMcpServerRemove, protocol.McpServerRemoveInput{
 			Host: host,
 			Name: name,
 		}, func(_ protocol.McpServerListResult, err error) {
 			if err != nil {
 				s.NotifyError(locales.ChannelsError(), err)
 			}
-			s.Bump()
+			st.bump(s)
 		})
 	}
 	for i := range st.runtimes {
@@ -300,14 +302,9 @@ func removeRuntimeMcpServer(s *state.App, st *Page, runtimeID string, host proto
 }
 
 func syncRuntimeEditorSignals(st *Page, rt protocol.RuntimeInfo) {
-	st.syncedSelectedID = rt.Id
-	st.binPathInput.Set(rt.Settings.BinPath)
-	if rt.Settings.MaxWorking != nil && *rt.Settings.MaxWorking > 0 {
-		st.maxWorkingInput.Set(strconv.FormatInt(*rt.Settings.MaxWorking, 10))
-	} else {
-		st.maxWorkingInput.Set("")
+	if st.editorDraft != nil {
+		st.editorDraft.Commit(runtimeEditorDraftFrom(rt))
 	}
-	st.modelPickerOpen = false
 	if st.modelPickerSig != nil {
 		st.modelPickerSig.Set(false)
 	}
@@ -323,7 +320,7 @@ func ensureRuntimesLoaded(s *state.App, st *Page, force bool) {
 	if s != nil && s.Store != nil && s.Store.Sessions != nil {
 		sessSeq = s.Store.Sessions.Peek().Seq
 	}
-	shouldRefreshForProbe := platform.IsAppRunning() && st.loadStatus.Loaded && !st.hasProbedModels && sessSeq != st.lastSessionsSeq
+	shouldRefreshForProbe := s != nil && s.IsLiveUI() && st.loadStatus.Loaded && !st.hasProbedModels && sessSeq != st.lastSessionsSeq
 	if (st.loadStatus.Loaded && !force && !shouldRefreshForProbe) || !st.loadStatus.BeginLoad() {
 		return
 	}
@@ -357,11 +354,11 @@ func ensureRuntimesLoaded(s *state.App, st *Page, force bool) {
 				st.selectedID = cp.Id
 			}
 		}
-		if toSync != nil && st.syncedSelectedID != toSync.Id {
+		if toSync != nil && (st.editorDraft == nil || st.editorDraft.Base().RuntimeID != toSync.Id) {
 			syncRuntimeEditorSignals(st, *toSync)
 		}
-		if s != nil && s.IsAppRunning() && s.HasLiveWindow() {
-			s.Bump()
+		if s != nil && s.IsLiveUI() {
+			st.bump(s)
 		}
 	}
 
@@ -369,7 +366,7 @@ func ensureRuntimesLoaded(s *state.App, st *Page, force bool) {
 		applyLoaded(nil)
 		return
 	}
-	st.callRPC(s, "runtimes-load", 30*time.Second, protocol.OpRuntimeList, protocol.NoInput{}, func(loaded []protocol.RuntimeInfo, _ error) {
+	s.CallOp(st.ensureTasks(), "runtimes-load", 30*time.Second, protocol.OpRuntimeList, protocol.NoInput{}, func(loaded []protocol.RuntimeInfo, _ error) {
 		applyLoaded(loaded)
 	})
 }
@@ -388,7 +385,7 @@ func refreshSingleRuntime(s *state.App, st *Page, id string) {
 		return
 	}
 	st.refreshingRuntimes[key] = true
-	st.callRPC(s, "runtime-refresh-"+rtID, 35*time.Second, protocol.OpRuntimeRefresh, protocol.RuntimeRefreshInput{Id: rtID}, func(updated protocol.RuntimeInfo, err error) {
+	s.CallOp(st.ensureTasks(), "runtimes-refresh-"+rtID, 35*time.Second, protocol.OpRuntimeRefresh, protocol.RuntimeRefreshInput{Id: rtID}, func(updated protocol.RuntimeInfo, err error) {
 		delete(st.refreshingRuntimes, key)
 		if err == nil && updated.Id != "" {
 			replaced := false
@@ -405,10 +402,14 @@ func refreshSingleRuntime(s *state.App, st *Page, id string) {
 			st.hasProbedModels = state.RuntimesHaveLiveModels(st.runtimes)
 			st.refreshCount++
 			delete(st.failedSettings, rtID)
-			s.Bump()
+			if st.selectedID == updated.Id && st.editorDraft != nil {
+				st.editorDraft.Sync(runtimeEditorDraftFrom(updated))
+			}
+			st.bump(s)
 			return
 		}
 		ensureRuntimesLoaded(s, st, true)
+		st.bump(s)
 	})
 }
 
@@ -425,7 +426,7 @@ func saveRuntimeSettings(s *state.App, st *Page, id string, next protocol.Runtim
 	}
 	st.pendingSettings[id] = true
 	delete(st.failedSettings, id)
-	st.callRPC(s, "save-runtime-"+id, 10*time.Second, protocol.OpRuntimeSettingUpdate, protocol.RuntimeSettingUpdateInput{
+	s.CallOp(st.ensureTasks(), "runtimes-save-"+id, 10*time.Second, protocol.OpRuntimeSettingUpdate, protocol.RuntimeSettingUpdateInput{
 		Id:            id,
 		Enabled:       next.Enabled,
 		BinPath:       next.BinPath,
@@ -446,8 +447,11 @@ func saveRuntimeSettings(s *state.App, st *Page, id string, next protocol.Runtim
 					break
 				}
 			}
+			if st.selectedID == got.Id && st.editorDraft != nil {
+				st.editorDraft.Commit(runtimeEditorDraftFrom(got))
+			}
 		}
-		s.Bump()
+		st.bump(s)
 	})
 }
 
@@ -521,7 +525,5 @@ func restoreRuntimeEnvVar(s *state.App, st *Page, runtimeID, key, val string) {
 	nextEnv[key] = val
 	current.Env = nextEnv
 	saveRuntimeSettings(s, st, runtimeID, *current)
-	if s != nil {
-		s.Bump()
-	}
+	st.bump(s)
 }

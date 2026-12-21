@@ -41,7 +41,8 @@ func (pg *Page) snapshotSessions(s *state.App) sessionsSnapshot {
 	slice := &sliceVal
 	allSessions := slice.Sessions
 	selID := pg.SelectedSessionID
-	if subID := strings.TrimPrefix(strings.TrimSpace(s.CurrentSubRoute()), "/"); subID != "" {
+	_, subRoute := s.CurrentRoutePath()
+	if subID := strings.TrimPrefix(strings.TrimSpace(subRoute), "/"); subID != "" {
 		selID = subID
 	}
 	activeTab := pg.SessionTab
@@ -107,7 +108,7 @@ func (pg *Page) snapshotSessions(s *state.App) sessionsSnapshot {
 	if selected == nil && (scope != "all" || query != "") {
 		selID = ""
 	}
-	if selected == nil && len(sessions) > 0 && (s.CurrentSubRoute() == "" || scope != "all" || query != "") {
+	if selected == nil && len(sessions) > 0 && (subRoute == "" || scope != "all" || query != "") {
 		selected = &sessions[0]
 		selID = string(selected.Id)
 	}
@@ -130,11 +131,9 @@ func (pg *Page) snapshotSessions(s *state.App) sessionsSnapshot {
 	}
 }
 
-func trackSessions(s *state.App) {
+func (pg *Page) track(s *state.App) {
 	s.TrackSlices(protocol.SliceMaskSessions)
-	if s != nil && s.Store != nil && s.Store.Rev != nil {
-		_ = s.Store.Rev.Get()
-	}
+	state.TrackLocal(pg.ensureRev())
 }
 
 // Render mounts the Sessions route inside the Shell main content pane.
@@ -143,7 +142,7 @@ func (pg *Page) Render(s *state.App) {
 	snapFn := func() sessionsSnapshot { return pg.snapshotSessions(s) }
 
 	myui.Watch(func() string {
-		trackSessions(s)
+		pg.track(s)
 		return snapFn().SelectedID
 	}, func(sid, _ string) {
 		if sid != "" {
@@ -156,7 +155,7 @@ func (pg *Page) Render(s *state.App) {
 		Style(style.Grow(1), style.MinHeight(0), style.Height(style.Percent(100)), style.Background(p.Page)).
 		Children(func() {
 			myui.Dynamic(func() {
-				trackSessions(s)
+				pg.track(s)
 				snap := snapFn()
 				design.Toolbar(p, func() {
 					design.Text(locales.SessionsSessions(), design.RoleHeading, p, style.SingleLine(true))
@@ -176,7 +175,7 @@ func (pg *Page) Render(s *state.App) {
 						{ID: "diff", Label: locales.SessionsDiffReview(), TestLabel: "Diff Review"},
 					}, snap.ActiveTab, func(next string) {
 						pg.SessionTab = next
-						s.Bump()
+						pg.bump(s)
 					}, p)
 
 					design.IconButton("sidebarRight", locales.SessionsSplitTerminal(), s.SplitPaneOpen(), p).OnClick(func() {
@@ -197,7 +196,7 @@ func (pg *Page) Render(s *state.App) {
 						Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0), style.Height(style.Percent(100))).
 						Children(func() {
 							s.PersistentScroll(p, "sessions:detail", func() {
-								trackSessions(s)
+								pg.track(s)
 								snap := snapFn()
 								myui.Column().Style(style.Width(style.Percent(100)), style.Padding(16), style.Gap(12)).Children(func() {
 									switch snap.ActiveTab {
@@ -217,7 +216,7 @@ func (pg *Page) Render(s *state.App) {
 												design.TreeView(p, snap.Files, pg.SelectedFileID, func(id string) {
 													pg.ViewerFilePath = id
 													pg.ViewerContent = sampleFileSource(id)
-													s.Bump()
+													pg.bump(s)
 												})
 											})
 											design.ViewerSurface(p, pg.ViewerState, design.ViewerSurfaceOptions{
@@ -256,7 +255,7 @@ func (pg *Page) Render(s *state.App) {
 
 // RenderSplitPane renders the right-hand split pane (GPU Terminal or File/Diff Viewer).
 // Uses DynamicOn for the terminal mode so the interactive Ghostty terminal view stays
-// mounted across unrelated s.Bump() ticks.
+// mounted across unrelated page updates.
 func (pg *Page) RenderSplitPane(s *state.App) {
 	p := s.Env.Palette
 
@@ -265,7 +264,7 @@ func (pg *Page) RenderSplitPane(s *state.App) {
 		Style(style.Grow(1), style.Height(style.Percent(100)), style.Background(p.Page)).
 		Children(func() {
 			myui.Dynamic(func() {
-				_ = s.Store.Rev.Get()
+				state.TrackLocal(pg.ensureSplitRev())
 				mode := pg.SplitMode
 				design.Toolbar(p, func() {
 					design.SegmentedControl([]design.SegmentedOption{
@@ -273,19 +272,18 @@ func (pg *Page) RenderSplitPane(s *state.App) {
 						{ID: "viewer", Label: locales.RegistryViewer(), TestLabel: "Viewer", Icon: "diff"},
 					}, mode, func(next string) {
 						pg.SplitMode = next
-						s.Bump()
+						pg.bumpSplit(s)
 					}, p)
 				}, func() {
 					design.IconButton("close", locales.RegistryCloseSplitPane(), false, p).OnClick(func() {
 						s.SetSplitPaneOpen(false)
-						s.Bump()
 					})
 				})
 			})
 
 			myui.Column().Style(style.Grow(1), style.MinHeight(0), style.Padding(10)).Children(func() {
 				myui.DynamicOn(func() bool {
-					_ = s.Store.Rev.Get()
+					state.TrackLocal(pg.ensureSplitRev())
 					return pg.SplitMode == "terminal"
 				}, func(isTerm bool) {
 					if isTerm {
@@ -293,7 +291,7 @@ func (pg *Page) RenderSplitPane(s *state.App) {
 						return
 					}
 					myui.Dynamic(func() {
-						_ = s.Store.Rev.Get()
+						state.TrackLocal(pg.ensureSplitRev())
 						filePath := pg.ViewerFilePath
 						content := pg.ViewerContent
 						oldContent := pg.ViewerOldContent
@@ -363,7 +361,7 @@ func sessionPhaseTone(tag protocol.PhaseKind) design.TagTone {
 
 func (pg *Page) renderSplitTerminalView(s *state.App, p design.Palette) {
 	myui.DynamicOn(func() *workspace.PTYHandle {
-		_ = s.Store.Rev.Get()
+		state.TrackLocal(pg.ensureRev(), pg.ensureSplitRev())
 		h := pg.ensureSplitTerminal(s, p.Terminal)
 		if h == nil || h.Terminal() == nil {
 			return nil
@@ -395,7 +393,7 @@ func (pg *Page) renderSplitTerminalView(s *state.App, p design.Palette) {
 			return
 		}
 		myui.Dynamic(func() {
-			_ = s.Store.Rev.Get()
+			state.TrackLocal(pg.ensureRev(), pg.ensureSplitRev())
 			cur := pg.ensureSplitTerminal(s, p.Terminal)
 			msg := locales.ProjectsStartingTerminal()
 			if cur != nil && cur.ErrMsg() != "" {

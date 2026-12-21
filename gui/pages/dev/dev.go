@@ -4,11 +4,11 @@
 package dev
 
 import (
-	"context"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
@@ -29,6 +29,7 @@ var (
 
 // Page owns UI state for the DevTools inspector route on the MyGo main thread.
 type Page struct {
+	rev         *myui.Signal[uint64]
 	Tab         string // "slices" | "layers" | "cache" | "vdp" | "optimistic" | "rpc"
 	targetID    *myui.Signal[string]
 	pathInput   *myui.Signal[string]
@@ -40,16 +41,32 @@ type Page struct {
 // New constructs a DevTools page defaulted to the 6-slice tab.
 func New() *Page {
 	return &Page{
+		rev:       myui.NewSignal(uint64(0)),
 		Tab:       "slices",
 		targetID:  myui.NewSignal(""),
 		pathInput: myui.NewSignal(""),
 	}
 }
 
+func (pg *Page) ensureRev() *myui.Signal[uint64] {
+	if pg.rev == nil {
+		pg.rev = myui.NewSignal(uint64(0))
+	}
+	return pg.rev
+}
+
+func (pg *Page) bump(s *state.App) {
+	s.BumpLocal(pg.ensureRev())
+}
+
 func (pg *Page) runRPC[Req, Resp any](s *state.App, op protocol.Descriptor[Req, Resp], req Req) {
-	msg := op.Op() + ": ok"
-	if s != nil && s.Bridge != nil {
-		resp, err := s.Bridge.Call(context.Background(), op, req)
+	if s == nil || s.Bridge == nil {
+		pg.lastOutput = op.Op() + ": ok"
+		pg.bump(s)
+		return
+	}
+	s.CallOp(nil, "dev-"+op.Op(), 10*time.Second, op, req, func(resp Resp, err error) {
+		msg := op.Op() + ": ok"
 		if err != nil {
 			msg = op.Op() + ": " + err.Error()
 		} else if _, isVoid := any(resp).(protocol.NoOutput); !isVoid {
@@ -61,11 +78,9 @@ func (pg *Page) runRPC[Req, Resp any](s *state.App, op protocol.Descriptor[Req, 
 				msg = fmt.Sprintf("%s: %s", op.Op(), snippet)
 			}
 		}
-	}
-	pg.lastOutput = msg
-	if s != nil {
-		s.Bump()
-	}
+		pg.lastOutput = msg
+		pg.bump(s)
+	})
 }
 
 func snapshotSlices(s *state.App) (
@@ -120,6 +135,7 @@ func (pg *Page) Render(s *state.App) {
 		Children(func() {
 			myui.Dynamic(func() {
 				s.TrackSlices(protocol.SliceMaskAll)
+				state.TrackLocal(pg.ensureRev())
 				tab := pg.Tab
 				myui.Row().
 					DragWindow().
@@ -150,7 +166,7 @@ func (pg *Page) Render(s *state.App) {
 							{ID: "rpc", TestLabel: "RPC Diagnostics", Label: locales.DevtoolsRpcDiagnostics()},
 						}, tab, func(id string) {
 							pg.Tab = id
-							s.Bump()
+							pg.bump(s)
 						}, p)
 					})
 			})
@@ -158,6 +174,7 @@ func (pg *Page) Render(s *state.App) {
 			myui.Box().Style(style.Grow(1), style.Width(style.Percent(100)), style.MinHeight(0)).Children(func() {
 				s.PersistentScroll(p, "devtools:main", func() {
 					s.TrackSlices(protocol.SliceMaskAll)
+					state.TrackLocal(pg.ensureRev())
 					tab := pg.Tab
 					design.PageBody(design.PageWidthManage, p, func() {
 						myui.Column().
@@ -172,7 +189,7 @@ func (pg *Page) Render(s *state.App) {
 												design.FontMono(), style.FontSize(12), style.TextColor(p.Ink))
 											design.ActionButton("Dismiss Top Layer (Esc)", design.ButtonSecondary, p).OnClick(func() {
 												s.Env.Layers.HandleEscape()
-												s.Bump()
+												pg.bump(s)
 											})
 										})
 									})
@@ -186,7 +203,7 @@ func (pg *Page) Render(s *state.App) {
 												design.FontMono(), style.FontSize(12), style.TextColor(p.Ink))
 											design.ActionButton("Clear LayoutCache", design.ButtonSecondary, p).OnClick(func() {
 												s.Env.LayoutCache.Clear()
-												s.Bump()
+												pg.bump(s)
 											})
 										})
 									})

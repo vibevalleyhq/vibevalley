@@ -37,7 +37,7 @@ func renderAgentCreateCard(s *state.App, p design.Palette, st *Page, role string
 				design.Text(title, design.RoleHeading, p)
 				design.IconButton("close", locales.AgentsCancelCreate(), false, p).OnClick(func() {
 					st.createRole = ""
-					s.Bump()
+					st.bump(s)
 				})
 			})
 			myui.Row().Style(style.Width(style.Percent(100)), style.Gap(10)).Children(func() {
@@ -59,7 +59,7 @@ func renderAgentCreateCard(s *state.App, p design.Palette, st *Page, role string
 					}
 					design.SegmentedControl(opts, chosenRuntime, func(next string) {
 						st.createRuntime = next
-						s.Bump()
+						st.bump(s)
 					}, p)
 				} else {
 					myui.Box()
@@ -71,7 +71,7 @@ func renderAgentCreateCard(s *state.App, p design.Palette, st *Page, role string
 					}
 					duty := strings.TrimSpace(st.createDuty.Peek())
 					createNewAgent(s, st, role, name, duty, chosenRuntime)
-					s.Bump()
+					st.bump(s)
 				})
 			})
 		})
@@ -128,7 +128,7 @@ func renderTemplatesGallerySection(
 					).
 					OnClick(func() {
 						st.templatesOpen = !st.templatesOpen
-						s.Bump()
+						st.bump(s)
 					}).
 					Children(func() {
 						design.Icon(toggleIcon, 11.5, p.Muted)
@@ -153,7 +153,7 @@ func renderTemplatesGallerySection(
 				{ID: string(protocol.TemplateCategoryOrchestration), Label: locales.AgentsOrchestration(), TestLabel: "Tpl Orchestration", Count: counts[protocol.TemplateCategoryOrchestration]},
 			}, category, func(next string) {
 				st.templateCategory = next
-				s.Bump()
+				st.bump(s)
 			}, p)
 
 			// 3-column template card rows
@@ -246,7 +246,7 @@ func renderTemplateCard(s *state.App, p design.Palette, st *Page, tpl protocol.A
 					).
 					OnClick(func() {
 						adoptAgentTemplate(s, st, tplCopy, targetRuntime)
-						s.Bump()
+						st.bump(s)
 					}).
 					Children(func() {
 						design.Text(locales.AgentsCreateDirect(), design.RoleMuted, p, style.TextColor(p.Ink), style.SingleLine(true))
@@ -410,8 +410,8 @@ func (st *Page) adoptTemplateOptimistic(s *state.App, tpl protocol.AgentTemplate
 		rtCopy := runtimeID
 		req.Runtime = &rtCopy
 	}
-	if s != nil && s.IsAppRunning() && s.HasLiveWindow() {
-		s.Bump()
+	if s != nil && s.IsLiveUI() {
+		st.bump(s)
 	}
 	if s == nil || s.Bridge == nil {
 		delete(st.installingAgentIDs, tempID)
@@ -425,7 +425,7 @@ func (st *Page) adoptTemplateOptimistic(s *state.App, tpl protocol.AgentTemplate
 		}
 		return
 	}
-	st.callRPC(s, "agent-template-adopt-"+tpl.Id, 30*time.Second, protocol.OpAgentTemplateInstall, req, func(final protocol.Agent, err error) {
+	s.CallOp(st.ensureTasks(), "agents-template-adopt-"+tpl.Id, 30*time.Second, protocol.OpAgentTemplateInstall, req, func(final protocol.Agent, err error) {
 		delete(st.installingAgentIDs, tempID)
 		delete(st.installingTemplates, tpl.Id)
 		if err != nil || final.Id == "" {
@@ -434,7 +434,7 @@ func (st *Page) adoptTemplateOptimistic(s *state.App, tpl protocol.AgentTemplate
 				st.highlightedAgentID = ""
 			}
 			s.NotifyError(locales.AgentsCreateFailed(), err)
-			s.Bump()
+			st.bump(s)
 			return
 		}
 		replaced := false
@@ -449,7 +449,7 @@ func (st *Page) adoptTemplateOptimistic(s *state.App, tpl protocol.AgentTemplate
 		}
 		st.adoptedCount++
 		st.highlightedAgentID = final.Id
-		s.Bump()
+		st.bump(s)
 	})
 }
 
@@ -483,15 +483,13 @@ func restoreDeletedAgentFromJSON(s *state.App, st *Page, cachedJSON []byte) {
 			st.agents = append(st.agents, restored)
 		}
 		st.highlightedAgentID = restored.Id
-		if s != nil {
-			s.Bump()
-		}
+		st.bump(s)
 	}
 	if s == nil || s.Bridge == nil {
 		applyRestore(ag)
 		return
 	}
-	st.callRPC(s, "agent-restore-"+ag.Id, 10*time.Second, protocol.OpAgentCreate, ag, func(got protocol.Agent, err error) {
+	s.CallOp(st.ensureTasks(), "agents-restore-"+ag.Id, 10*time.Second, protocol.OpAgentCreate, ag, func(got protocol.Agent, err error) {
 		if err == nil && got.Id != "" {
 			ag = got
 		}

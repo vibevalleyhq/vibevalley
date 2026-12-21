@@ -101,56 +101,6 @@ func (pg *Page) ensureMaps() {
 	}
 }
 
-func (pg *Page) callAsync[Req, Resp any](
-	s *state.App,
-	name string,
-	timeout time.Duration,
-	op protocol.Descriptor[Req, Resp],
-	req Req,
-	onDone func(Resp, error),
-) {
-	if s == nil || s.Bridge == nil {
-		return
-	}
-	if timeout <= 0 {
-		timeout = 10 * time.Second
-	}
-	if !s.IsAppRunning() || !s.HasLiveWindow() {
-		ctx, cancel := context.WithTimeout(context.Background(), timeout)
-		resp, err := s.Bridge.Call(ctx, op, req)
-		cancel()
-		if onDone != nil {
-			onDone(resp, err)
-		}
-		return
-	}
-	pg.ensureTasks().Go("inbox-"+name, func(parentCtx context.Context) {
-		ctx, cancel := context.WithTimeout(parentCtx, timeout)
-		resp, err := s.Bridge.Call(ctx, op, req)
-		cancel()
-		if onDone != nil {
-			s.UpdateOnMain(func() {
-				onDone(resp, err)
-			})
-		}
-	})
-}
-
-func (pg *Page) callAsyncVoid[Req any](
-	s *state.App,
-	name string,
-	timeout time.Duration,
-	op protocol.Descriptor[Req, protocol.NoOutput],
-	req Req,
-	onDone func(error),
-) {
-	pg.callAsync(s, name, timeout, op, req, func(_ protocol.NoOutput, err error) {
-		if onDone != nil {
-			onDone(err)
-		}
-	})
-}
-
 func inboxSliceGet(s *state.App) *protocol.InboxSlice {
 	if s != nil && s.Store != nil && s.Store.Inbox != nil {
 		snap := s.Store.Inbox.Get()
@@ -498,13 +448,13 @@ func (pg *Page) SendInlineReply(s *state.App, item protocol.InboxItem, text stri
 		pg.bumpLocalAndBadge(s)
 	}
 	if chat {
-		pg.callAsyncVoid(s, "reply", 10*time.Second, protocol.OpChannelMessageSend, protocol.SayRequest{
+		s.CallOpVoid(pg.ensureTasks(), "inbox-reply", 10*time.Second, protocol.OpChannelMessageSend, protocol.SayRequest{
 			Id:      item.Target.Chat.Channel,
 			Text:    trimmed,
 			SendKey: &key,
 		}, done)
 	} else {
-		pg.callAsync(s, "comment", 10*time.Second, protocol.OpIssueCommentCreate, protocol.IssueCommentCreateInput{
+		s.CallOp(pg.ensureTasks(), "inbox-comment", 10*time.Second, protocol.OpIssueCommentCreate, protocol.IssueCommentCreateInput{
 			Id:      item.Target.Issue.Id,
 			Text:    trimmed,
 			SendKey: &key,

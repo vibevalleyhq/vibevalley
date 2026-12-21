@@ -64,7 +64,7 @@ func (pg *Page) loadSessionEventsRPC(s *state.App, sid string, older bool) {
 		BeforeSeq:  beforeSeq,
 		RecentRuns: &recent,
 	}
-	pg.callRPC(s, "events-"+sid, defaultRPCTimeout, protocol.OpSessionEventList, req, func(page protocol.SessionEventPage, err error) {
+	s.CallOp(pg.ensureTasks(), "sessions-events-"+sid, defaultRPCTimeout, protocol.OpSessionEventList, req, func(page protocol.SessionEventPage, err error) {
 		cur := pg.EventPages[sid]
 		if cur == nil {
 			cur = &sessionEventsState{}
@@ -87,7 +87,7 @@ func (pg *Page) loadSessionEventsRPC(s *state.App, sid string, older bool) {
 		} else {
 			cur.Status.Fail(err.Error())
 		}
-		s.Bump()
+		pg.bump(s)
 	})
 }
 
@@ -135,7 +135,7 @@ func (pg *Page) loadSessionApprovalsRPC(s *state.App, sid string) {
 
 	idCopy := sid
 	req := protocol.SessionApprovalListInput{Id: &idCopy}
-	pg.callRPC(s, "approvals-"+sid, defaultRPCTimeout, protocol.OpSessionApprovalList, req, func(list []protocol.SessionApproval, err error) {
+	s.CallOp(pg.ensureTasks(), "sessions-approvals-"+sid, defaultRPCTimeout, protocol.OpSessionApprovalList, req, func(list []protocol.SessionApproval, err error) {
 		if pg.ApprovalsStatus == nil {
 			pg.ApprovalsStatus = map[string]state.AsyncStatus{}
 		}
@@ -147,7 +147,7 @@ func (pg *Page) loadSessionApprovalsRPC(s *state.App, sid string) {
 			cur.Fail(err.Error())
 		}
 		pg.ApprovalsStatus[sid] = cur
-		s.Bump()
+		pg.bump(s)
 	})
 }
 
@@ -160,7 +160,7 @@ func (pg *Page) resolveSessionApprovalRPC(s *state.App, sid string, appr protoco
 		return
 	}
 	pg.ResolvingApproval[key] = true
-	s.Bump()
+	pg.bump(s)
 
 	req := protocol.SessionApprovalResolveInput{
 		Id:         sid,
@@ -168,7 +168,7 @@ func (pg *Page) resolveSessionApprovalRPC(s *state.App, sid string, appr protoco
 		ToolCallId: appr.ToolCallId,
 		Approved:   approved,
 	}
-	pg.callRPCVoid(s, "approval-resolve-"+appr.ToolCallId, defaultRPCTimeout, protocol.OpSessionApprovalResolve, req, func(err error) {
+	s.CallOpVoid(pg.ensureTasks(), "sessions-approval-resolve-"+appr.ToolCallId, defaultRPCTimeout, protocol.OpSessionApprovalResolve, req, func(err error) {
 		delete(pg.ResolvingApproval, key)
 		if err == nil {
 			cur := pg.Approvals[sid]
@@ -183,7 +183,7 @@ func (pg *Page) resolveSessionApprovalRPC(s *state.App, sid string, appr protoco
 		if err != nil {
 			s.NotifyError("Approval failed", err)
 		}
-		s.Bump()
+		pg.bump(s)
 	})
 }
 
@@ -195,14 +195,14 @@ func (pg *Page) stopSessionRPC(s *state.App, sid string) {
 		return
 	}
 	pg.StopBusy[sid] = true
-	s.Bump()
+	pg.bump(s)
 
-	pg.callRPCVoid(s, "stop-"+sid, defaultRPCTimeout, protocol.OpSessionStop, protocol.SessionStopInput{Id: sid}, func(err error) {
+	s.CallOpVoid(pg.ensureTasks(), "sessions-stop-"+sid, defaultRPCTimeout, protocol.OpSessionStop, protocol.SessionStopInput{Id: sid}, func(err error) {
 		delete(pg.StopBusy, sid)
 		if err != nil {
 			s.NotifyError("Stop session failed", err)
 		}
-		s.Bump()
+		pg.bump(s)
 	})
 }
 
@@ -214,9 +214,9 @@ func (pg *Page) compactSessionRPC(s *state.App, sid string) {
 		return
 	}
 	pg.CompactBusy[sid] = true
-	s.Bump()
+	pg.bump(s)
 
-	pg.callRPC(s, "compact-"+sid, 30*time.Second, protocol.OpSessionCompact, protocol.SessionCompactInput{Id: sid}, func(res protocol.SessionCompactResult, err error) {
+	s.CallOp(pg.ensureTasks(), "sessions-compact-"+sid, 30*time.Second, protocol.OpSessionCompact, protocol.SessionCompactInput{Id: sid}, func(res protocol.SessionCompactResult, err error) {
 		delete(pg.CompactBusy, sid)
 		if err == nil {
 			r := res
@@ -225,7 +225,7 @@ func (pg *Page) compactSessionRPC(s *state.App, sid string) {
 		if err != nil {
 			s.NotifyError("Compact context failed", err)
 		}
-		s.Bump()
+		pg.bump(s)
 	})
 }
 
@@ -237,7 +237,7 @@ func (pg *Page) rerunSessionRPC(s *state.App, sid string, target biztrajectory.R
 		return
 	}
 	pg.RerunBusy[sid] = true
-	s.Bump()
+	pg.bump(s)
 
 	text := strings.TrimSpace(note)
 	if text == "" {
@@ -251,7 +251,7 @@ func (pg *Page) rerunSessionRPC(s *state.App, sid string, target biztrajectory.R
 		Id:   sid,
 		Text: text,
 	}
-	pg.callRPC(s, "rerun-"+sid, defaultRPCTimeout, protocol.OpSessionSend, req, func(_ protocol.Session, err error) {
+	s.CallOp(pg.ensureTasks(), "sessions-rerun-"+sid, defaultRPCTimeout, protocol.OpSessionSend, req, func(_ protocol.Session, err error) {
 		delete(pg.RerunBusy, sid)
 		if err != nil {
 			s.NotifyError("Rerun failed", err)
@@ -261,7 +261,7 @@ func (pg *Page) rerunSessionRPC(s *state.App, sid string, target biztrajectory.R
 				pg.RerunNote.Set("")
 			}
 		}
-		s.Bump()
+		pg.bump(s)
 	})
 }
 
@@ -277,14 +277,14 @@ func (pg *Page) markWrongSessionRPC(s *state.App, sid string, req protocol.Sessi
 		return
 	}
 	pg.EvalBusy[sid] = true
-	s.Bump()
+	pg.bump(s)
 
-	pg.callRPC(s, "eval-"+sid, defaultRPCTimeout, protocol.OpSessionEvalCreate, req, func(_ protocol.SessionEval, err error) {
+	s.CallOp(pg.ensureTasks(), "sessions-eval-"+sid, defaultRPCTimeout, protocol.OpSessionEvalCreate, req, func(_ protocol.SessionEval, err error) {
 		delete(pg.EvalBusy, sid)
 		if err != nil {
 			s.NotifyError("Save eval failed", err)
 		}
-		s.Bump()
+		pg.bump(s)
 	})
 }
 
@@ -303,13 +303,13 @@ func (pg *Page) loadChildTranscriptRPC(s *state.App, sid, threadID string) {
 	st = &childTranscriptState{}
 	st.Status.BeginLoad()
 	pg.ChildTranscripts[key] = st
-	s.Bump()
+	pg.bump(s)
 
 	req := protocol.SessionChildTranscriptInput{
 		Id:             sid,
 		ConversationId: threadID,
 	}
-	pg.callRPC(s, "child-"+threadID, defaultRPCTimeout, protocol.OpSessionChildTranscript, req, func(tr protocol.SessionChildTranscript, err error) {
+	s.CallOp(pg.ensureTasks(), "sessions-child-"+threadID, defaultRPCTimeout, protocol.OpSessionChildTranscript, req, func(tr protocol.SessionChildTranscript, err error) {
 		cur := pg.ChildTranscripts[key]
 		if cur == nil {
 			cur = &childTranscriptState{}
@@ -321,7 +321,7 @@ func (pg *Page) loadChildTranscriptRPC(s *state.App, sid, threadID string) {
 			cur.Steps = tr.Steps
 			cur.Status.Succeed("")
 		}
-		s.Bump()
+		pg.bump(s)
 	})
 }
 

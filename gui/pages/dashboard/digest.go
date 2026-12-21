@@ -1,7 +1,6 @@
 package dashboard
 
 import (
-	"context"
 	"fmt"
 	"net/url"
 	"time"
@@ -78,6 +77,7 @@ func renderMorningDigestCard(s *state.App, p design.Palette, st *Page, digestAsy
 }
 
 func renderMorningDigestBody(s *state.App, p design.Palette, st *Page, digest protocol.MorningDigest) {
+	state.TrackLocal(st.ensureRev())
 	pendingTriage := make([]protocol.BacklogTriageSuggestion, 0, len(digest.Triage))
 	for _, t := range digest.Triage {
 		if st.triageConfirmed[t.Id] || st.triageDismissed[t.Id] {
@@ -229,18 +229,14 @@ func renderMorningDigestBody(s *state.App, p design.Palette, st *Page, digest pr
 								})
 								myui.Row().Style(style.NoShrink(true), style.Gap(6)).Children(func() {
 									design.ActionButton(locales.DashboardApply(), design.ButtonSecondary, p).OnClick(func() {
-										if s.Bridge != nil {
-											_, _ = s.Bridge.Call(context.Background(), protocol.OpIssueTriageConfirm, protocol.BacklogTriageConfirmInput{Id: sug.Id})
-										}
 										st.triageConfirmed[sug.Id] = true
-										s.Bump()
+										st.bump(s)
+										s.CallOp(nil, "dashboard-triage-confirm-"+sug.Id, 10*time.Second, protocol.OpIssueTriageConfirm, protocol.BacklogTriageConfirmInput{Id: sug.Id}, nil)
 									})
 									design.ActionButton(locales.DashboardDismiss(), design.ButtonGhost, p).OnClick(func() {
-										if s.Bridge != nil {
-											_ = s.Bridge.CallVoid(context.Background(), protocol.OpIssueTriageDismiss, protocol.BacklogTriageDismissInput{Id: sug.Id})
-										}
 										st.triageDismissed[sug.Id] = true
-										s.Bump()
+										st.bump(s)
+										s.CallOpVoid(nil, "dashboard-triage-dismiss-"+sug.Id, 10*time.Second, protocol.OpIssueTriageDismiss, protocol.BacklogTriageDismissInput{Id: sug.Id}, nil)
 									})
 								})
 							})

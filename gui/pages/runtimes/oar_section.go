@@ -93,12 +93,12 @@ func ensureOarInventoryLoaded(s *state.App, st *Page, rt protocol.RuntimeInfo, f
 		return next
 	}
 
-	if s != nil && s.IsAppRunning() && s.HasLiveWindow() {
+	if s != nil && s.IsLiveUI() {
 		st.ensureTasks().Go("runtimes-oar-inv-"+rtID, func(ctx context.Context) {
 			next := discover(ctx)
 			s.UpdateOnMain(func() {
 				st.oarInventory[rtID] = next
-				s.Bump()
+				st.bump(s)
 			})
 		})
 		return cur
@@ -349,6 +349,7 @@ func renderRuntimeOarSections(s *state.App, p design.Palette, st *Page, rt proto
 			Zh:           zh,
 			OnRefresh: func() {
 				ensureOarInventoryLoaded(s, st, rt, true)
+				st.bump(s)
 			},
 		})
 	})
