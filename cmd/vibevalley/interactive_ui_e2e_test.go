@@ -65,6 +65,9 @@ type gatedSession struct {
 }
 
 func newGatedSession(base oarcore.Session, rt *gatedScriptedRuntime) *gatedSession {
+	// Subscribe synchronously before Open returns so Turn 1 events emitted
+	// immediately after Open cannot be dropped before the forwarder goroutine runs.
+	baseEvents := base.Events()
 	gs := &gatedSession{
 		Session: base,
 		rt:      rt,
@@ -73,7 +76,7 @@ func newGatedSession(base oarcore.Session, rt *gatedScriptedRuntime) *gatedSessi
 	go func() {
 		defer close(gs.out)
 		gated := false
-		for ev := range base.Events() {
+		for ev := range baseEvents {
 			gs.out <- ev
 			if !gated && ev.Kind.Type == oarcore.EventTextDelta && strings.Contains(ev.Kind.Text, rt.gateSubstring) {
 				gated = true
@@ -218,7 +221,10 @@ func TestIntelligentUIFullChainEndToEnd(t *testing.T) {
 	select {
 	case <-midReached:
 	case <-time.After(15 * time.Second):
-		t.Fatal("timed out waiting for Turn 1 mid-stream gate")
+		mu.Lock()
+		pCount := len(prompts)
+		mu.Unlock()
+		t.Fatalf("timed out waiting for Turn 1 mid-stream gate (draft=%q notice=%q prompts=%d events=%d)", pg.ChatDraft.Peek(), pg.SessionStatusNotice, pCount, len(pg.SessionEvents[ws.Id]))
 	}
 
 	// Verify server delivered interactiveInstructions via AppendSystemPrompt.

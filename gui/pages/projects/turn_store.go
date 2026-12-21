@@ -147,7 +147,11 @@ func (pg *Page) runTurnEffects(
 		case TurnEffDropOptimistic:
 			if sessionID != "" && eff.OptID != "" {
 				removeOptimisticUserMessage(pg, sessionID, eff.OptID)
-				pg.bumpDomains(s, DomainFeed)
+				if asyncSend {
+					pg.wakeDomainsFromBackground(s, DomainFeed)
+				} else {
+					pg.bumpDomains(s, DomainFeed)
+				}
 			}
 
 		case TurnEffFailOptimistic:
@@ -155,7 +159,11 @@ func (pg *Page) runTurnEffects(
 				markOptimisticUserMessageFailed(pg, sessionID, eff.OptID, eff.ErrText)
 			}
 			pg.SessionStatusNotice = eff.ErrText
-			pg.bumpDomains(s, DomainFeed|DomainNav)
+			if asyncSend {
+				pg.wakeDomainsFromBackground(s, DomainFeed|DomainNav)
+			} else {
+				pg.bumpDomains(s, DomainFeed|DomainNav)
+			}
 
 		case TurnEffStopRPC:
 			if sessionID != "" {

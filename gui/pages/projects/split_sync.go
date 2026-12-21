@@ -88,7 +88,7 @@ func (pg *Page) fetchSessionEventsDeltaAndWake(s *state.App, sessionID string, a
 		if drainedQueue {
 			mask |= DomainComposer
 		}
-		pg.bumpDomains(s, mask)
+		pg.wakeDomainsFromBackground(s, mask)
 	})
 }
 
