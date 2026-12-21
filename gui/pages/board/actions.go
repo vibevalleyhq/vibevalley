@@ -167,7 +167,7 @@ func (pg *Page) SelectIssue(s *state.App, issID protocol.IssueId) {
 	ex.bumpModal(s)
 }
 
-// MoveIssueStatus dispatches an optimistic issue status transition via Bridge.CallOptimistic.
+// MoveIssueStatus dispatches an optimistic issue status transition via Bridge.Call.
 func (pg *Page) MoveIssueStatus(s *state.App, issueID protocol.IssueId, to protocol.IssueStatus) {
 	pg.moveIssueOptimistic(s, issueID, "", to, "", true)
 }

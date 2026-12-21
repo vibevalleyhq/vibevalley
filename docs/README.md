@@ -77,13 +77,13 @@ VibeValley 是纯 Go 1.27 + MyGo 原生 AI 编码工作台，外层穿着像素�
 | 工单 | ticket | issue（`Issue`） | job、ticket（中文界面）、任务（中文界面，指工单时） |
 | 笔记 | note | note（`Note`，原语 `doc`、`base`、`canvas`、`media`） | 作品、稿子、草稿（指笔记时）、产出、Artifact（中文界面） |
 | 项目 | project | repo（`RepoSummary`） | 一块地（指农场皮肤外）、工作区（指项目导航时） |
-| 空间 | space | `SpaceState`；目录是 `work_root`（`VIBEVALLEY_WORK_ROOT`） | 世界、全图 |
+| 空间 | space | 6 路切片 `SliceBundle`；目录是 `work_root`（`VIBEVALLEY_WORK_ROOT`） | 世界、全图 |
 | 宿主 | host | `Config.home`（`$VIBEVALLEY_HOME`） |  |
 | 并发上限 | spot | `Config`（配置 `repo.max_sessions`）、`Session.room`；每个环境另有 `maxWorking` | 并发位、空地、空位（中文界面） |
 | 角色模板 | profile template | `AgentTemplate`（`agent.template.*`） | 种子、预设 |
 | 工单模板 | ticket template | issue template（`IssueTemplate`、`repo.template.list`） | seed |
 | 阶段 | what it is doing | phase（`Session.phase`） | 状态（指阶段时） |
-| 核心状态 | core state | `SpaceState` |  |
+| 核心状态 | core state | `SliceBundle`（6 路不可变切片） |  |
 | VibeValley | VibeValley | 服务端、整个系统 | 农场（指系统时） |
 | 事实 | fact | `Fact` | patch |
 | 改动 | changes | `Changes`（`issue.diff.get`） | 差异、PR 详情、收成清单 |

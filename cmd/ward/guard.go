@@ -88,6 +88,7 @@ func RunGuardWithPackages(absRoot string, resolvedPatterns []string, pkgs []*pac
 		checkPackageAST(pkg, absRoot, modPrefix, &report)
 		checkDesktopUIAST(pkg, absRoot, modPrefix, &report)
 		checkArchV2Guards(pkg, absRoot, modPrefix, &report)
+		checkArchV3Guards(pkg, absRoot, modPrefix, &report)
 	}
 
 	// Always run disk scan for build-tagged files so zero-CGO and purego bulkhead rules hold even on files excluded by default build tags.

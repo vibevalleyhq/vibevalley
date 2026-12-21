@@ -11,7 +11,7 @@
 | 概念 | 农场里 | 桌面页面（`gui/pages/`） | 协议（`internal/protocol/`） | HTTP |
 |---|---|---|---|---|
 | Host | — | — | `internal/env`（`$VIBEVALLEY_HOME`，不进协议） | — |
-| 空间 | 3D Low-Poly 农场（`pages/farm/` + `gui/engine`） | `/projects` | `SpaceState`、6 路切片（`SliceKind`） | `/api/v1/slice/{name}`、`/api/v1/live` |
+| 空间 | 3D Low-Poly 农场（`pages/farm/` + `gui/engine`） | `/projects` | 6 路切片（`SliceKind` / `SliceBundle`） | `/api/v1/slice/{name}`、`/api/v1/live` |
 | 仓库 | 仓库院落 | `pages/projects/` | `RepoSummary`、`RepoActivity`、`RepoLanguages` | `/api/v1/repo/…` |
 | 主助手 | 田头的助手 | `pages/channels/` / `pages/agents/` | `SessionsSlice`（`role: "orchestrator"`） | `/api/v1/channel/message/send` |
 | 队友、技能 | 小动物、技能书 | `pages/agents/` / `pages/settings/` | `Agent`、`AgentTemplate`、`Skill` | `/api/v1/agent/…`、`/api/v1/skill/…` |
