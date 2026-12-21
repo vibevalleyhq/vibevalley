@@ -138,3 +138,63 @@ func TestAgentConfigFormUpdatesFullProfile(t *testing.T) {
 		t.Fatalf("expected quick style chip to append style rule to persona")
 	}
 }
+
+func TestTemplateCardPreventsDuplicateInstallAndLocatesExisting(t *testing.T) {
+	installCalls := 0
+	pg, sh, _ := newAgentMemoryHarness(t, func(op string, payload json.RawMessage) (bridge.CallReply, error) {
+		switch op {
+		case protocol.EndpointAgentList.Op():
+			return bridge.CallReply{Payload: mustJSON(t, []protocol.Agent{{
+				Id:      "architect",
+				Code:    "architect",
+				Name:    "系统架构师",
+				Role:    protocol.AgentRoleWorker,
+				Mode:    protocol.AgentExecutionModeManaged,
+				Enabled: true,
+				Runtime: "antigravity",
+				From:    &protocol.AgentFrom{Template: "architect", Version: 1},
+			}})}, nil
+		case protocol.EndpointAgentTemplateList.Op():
+			return bridge.CallReply{Payload: mustJSON(t, []protocol.AgentTemplate{{
+				Id:      "architect",
+				Name:    "系统架构师",
+				Role:    protocol.AgentRoleWorker,
+				Runtime: "antigravity",
+				Duty:    "Architecture review",
+			}})}, nil
+		case protocol.EndpointAgentTemplateInstall.Op():
+			installCalls++
+			return bridge.CallReply{Payload: mustJSON(t, protocol.Agent{Id: "architect_dup"})}, nil
+		default:
+			return bridge.CallReply{}, nil
+		}
+	})
+
+	pg.mu.Lock()
+	pg.templatesOpen = true
+	pg.mu.Unlock()
+
+	tester := myui.NewTester(sh.View, 1440, 900)
+	defer tester.Close()
+	tester.Frame()
+
+	if _, ok := tester.Find("Adopt Template architect"); ok {
+		t.Fatalf("already-installed template should not show Adopt Template button")
+	}
+	if err := tester.Click("Inspect Template architect"); err != nil {
+		t.Fatalf("expected Inspect Template architect button: %v", err)
+	}
+	tester.Frame()
+	if installCalls != 0 {
+		t.Fatalf("expected 0 duplicate template install calls, got %d", installCalls)
+	}
+	if pg.TemplatesOpen() || pg.SelectedAgentID() != "architect" {
+		t.Fatalf("expected clicking Added·View to close gallery and focus architect, open=%v selected=%q", pg.TemplatesOpen(), pg.SelectedAgentID())
+	}
+
+	// Direct AdoptTemplate call on an already-installed template also locates instead of cloning.
+	pg.AdoptTemplate(sh, protocol.AgentTemplate{Id: "architect", Name: "系统架构师"}, "antigravity")
+	if installCalls != 0 {
+		t.Fatalf("expected AdoptTemplate guard to avoid duplicate install, got %d", installCalls)
+	}
+}
