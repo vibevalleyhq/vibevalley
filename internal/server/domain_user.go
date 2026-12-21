@@ -1,5 +1,3 @@
-// Package user implements the isolated solo/team user account, auth, and invite service.
-// It explicitly depends only on store.UserRepo, kit/core.Clock, and a slice-invalidation hook.
 package server
 
 import (
@@ -46,8 +44,8 @@ var reservedHandles = map[string]struct{}{
 	"root":     {},
 }
 
-// VerifiedUserToken is returned by UserService.AuthenticateBearerToken for gateway auth.
-type VerifiedUserToken struct {
+// verifiedUserToken is returned by userService.AuthenticateBearerToken for gateway auth.
+type verifiedUserToken struct {
 	TokenID     string
 	UserID      string
 	Handle      string
@@ -71,7 +69,7 @@ type userService struct {
 	lastTouch map[string]int64
 }
 
-// Open initializes User userService and idempotently seeds the solo local owner ("self")
+// openUserService initializes userService and idempotently seeds the solo local owner ("self")
 // so solo mode always works out of the box with zero setup.
 func openUserService(ctx context.Context, deps userDeps) (*userService, error) {
 	clk := deps.Clock
@@ -736,14 +734,14 @@ func (u *userService) InviteRevoke(ctx context.Context, code string) *protocol.A
 }
 
 // AuthenticateBearerToken verifies a vv_ses_ or vv_pat_ bearer token and throttles last_used_at updates.
-func (u *userService) AuthenticateBearerToken(ctx context.Context, rawToken string) (VerifiedUserToken, bool) {
+func (u *userService) AuthenticateBearerToken(ctx context.Context, rawToken string) (verifiedUserToken, bool) {
 	if !strings.HasPrefix(rawToken, store.SessionTokenPrefix) && !strings.HasPrefix(rawToken, store.PATTokenPrefix) {
-		return VerifiedUserToken{}, false
+		return verifiedUserToken{}, false
 	}
 	now := u.nowMS()
 	authed, err := u.repo.AuthenticateTokenHash(ctx, store.HashBearerToken(rawToken), now)
 	if err != nil || authed == nil {
-		return VerifiedUserToken{}, false
+		return verifiedUserToken{}, false
 	}
 	shouldTouch := false
 	u.mu.Lock()
@@ -755,7 +753,7 @@ func (u *userService) AuthenticateBearerToken(ctx context.Context, rawToken stri
 	if shouldTouch {
 		_ = u.repo.TouchTokenLastUsed(ctx, authed.TokenID, now)
 	}
-	return VerifiedUserToken{
+	return verifiedUserToken{
 		TokenID:     authed.TokenID,
 		UserID:      authed.UserID,
 		Handle:      authed.Handle,

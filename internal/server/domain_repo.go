@@ -1,6 +1,3 @@
-// Package repo implements the isolated Git repository & GitHub status service.
-// It explicitly depends only on store.KVRepo, WorkRoot, kit/core.Clock, and a
-// GitHub token provider — zero cross-service imports.
 package server
 
 import (
@@ -55,7 +52,7 @@ type repoService struct {
 	summaryCacheAt int64
 }
 
-// Open initializes Repo repoService, ensures <workRoot>/repos exists, and loads mounted repos from KV.
+// openRepoService initializes repoService, ensures <workRoot>/repos exists, and loads mounted repos from KV.
 func openRepoService(ctx context.Context, deps repoDeps) *repoService {
 	clk := deps.Clock
 	if clk == nil {

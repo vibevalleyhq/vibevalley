@@ -1,6 +1,3 @@
-// Package cron implements the isolated single-domain scheduled job service.
-// It explicitly depends only on store.CronRepo, kit/core.Clock, and an optional
-// slice-invalidation hook — zero cross-service references, zero filesystem/network I/O.
 package server
 
 import (
@@ -28,7 +25,7 @@ type cronService struct {
 	syncSlices feed.SyncFunc
 }
 
-// New creates a Cron cronService with explicit narrow dependencies.
+// newCronService creates a cronService with explicit narrow dependencies.
 func newCronService(deps cronDeps) *cronService {
 	clk := deps.Clock
 	if clk == nil {
@@ -153,8 +150,8 @@ func (s *cronService) Delete(ctx context.Context, id string) *protocol.ApiError 
 	return nil
 }
 
-// View projects a protocol.Cron into an OpsSlice CronView.
-func View(c protocol.Cron, nowMS int64) protocol.CronView {
+// cronView projects a protocol.Cron into an OpsSlice CronView.
+func cronView(c protocol.Cron, nowMS int64) protocol.CronView {
 	return protocol.CronView{
 		Id:       c.Id,
 		Name:     c.Name,

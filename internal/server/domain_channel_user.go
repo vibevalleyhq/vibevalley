@@ -250,10 +250,12 @@ func (c *channelService) DirectCreate(ctx context.Context, req protocol.ChannelD
 		return "", protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
 	defer func() { _ = tx.Rollback() }()
+	created := false
 	if existing, _ := c.findChannel(ctx, dmID); existing == nil {
 		if err := c.chRepo.CreateDirectInTx(ctx, tx, dmID, now); err != nil {
 			return "", protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 		}
+		created = true
 		if peerKind == protocol.ActorKindAgent {
 			agentCopy := strings.TrimPrefix(peerPID, "agent:")
 			_ = c.chRepo.UpdateChannelInTx(ctx, tx, dmID, nil, nil, &agentCopy, now)
@@ -267,6 +269,9 @@ func (c *channelService) DirectCreate(ctx context.Context, req protocol.ChannelD
 	})
 	if _, err := tx.Commit(); err != nil {
 		return "", protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
+	}
+	if !created {
+		c.bumpDomain.Bump(protocol.StampChannels)
 	}
 	c.notifySlices(ctx, protocol.SliceMaskCollab)
 	return dmID, nil
@@ -309,6 +314,7 @@ func (c *channelService) MemberAdd(ctx context.Context, req protocol.ChannelMemb
 	if _, err := tx.Commit(); err != nil {
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
+	c.bumpDomain.Bump(protocol.StampChannels)
 	c.notifySlices(ctx, protocol.SliceMaskCollab|protocol.SliceMaskInbox)
 	return nil
 }
@@ -334,6 +340,7 @@ func (c *channelService) MemberRemove(ctx context.Context, req protocol.ChannelM
 	if _, err := c.userRepo.RemoveChannelMember(ctx, ch.ID, pid, c.nowMS()); err != nil {
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
+	c.bumpDomain.Bump(protocol.StampChannels)
 	c.notifySlices(ctx, protocol.SliceMaskCollab|protocol.SliceMaskInbox)
 	return nil
 }

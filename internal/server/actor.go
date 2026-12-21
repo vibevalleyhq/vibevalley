@@ -1,6 +1,3 @@
-// Package actor carries the authenticated human caller's identity through request contexts.
-// It depends solely on standard library context and internal/protocol so L3 services and
-// L4 server adapters share caller identity without cross-service coupling.
 package server
 
 import (
@@ -10,9 +7,9 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
-// Context carries the authenticated human caller's identity (and optional
+// ActorContext carries the authenticated human caller's identity (and optional
 // session/agent provenance for MCP or runtime-driven calls) inside request contexts.
-// When absent (solo embedded calls or direct unit tests), From defaults to the solo
+// When absent (solo embedded calls or direct unit tests), ActorFrom defaults to the solo
 // local owner ("self" / "You" / owner) so solo mode has zero setup friction.
 type ActorContext struct {
 	UserID      string
@@ -27,7 +24,7 @@ type ActorContext struct {
 
 type actorContextKey struct{}
 
-// SoloOwner returns the default solo local owner actor ("user:self").
+// SoloOwnerActor returns the default solo local owner actor ("user:self").
 func SoloOwnerActor() ActorContext {
 	return ActorContext{
 		UserID:      "self",
@@ -38,7 +35,7 @@ func SoloOwnerActor() ActorContext {
 	}
 }
 
-// With attaches a to ctx.
+// WithActor attaches a to ctx.
 func WithActor(ctx context.Context, a ActorContext) context.Context {
 	if a.UserID == "" {
 		a.UserID = "self"
@@ -55,7 +52,7 @@ func WithActor(ctx context.Context, a ActorContext) context.Context {
 	return context.WithValue(ctx, actorContextKey{}, a)
 }
 
-// From extracts actor.Context from ctx, defaulting cleanly to SoloOwner().
+// ActorFrom extracts ActorContext from ctx, defaulting cleanly to SoloOwnerActor().
 func ActorFrom(ctx context.Context) ActorContext {
 	if ctx != nil {
 		if a, ok := ctx.Value(actorContextKey{}).(ActorContext); ok && a.UserID != "" {

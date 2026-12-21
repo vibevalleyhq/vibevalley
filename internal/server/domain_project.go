@@ -1,7 +1,3 @@
-// Package project implements the isolated single-domain logical Project service.
-// It explicitly depends only on store.ProjectRepo, kit/core.Clock, an optional repo-listing
-// seed provider, and a slice-invalidation hook — zero in-memory shadow map, zero KV blob,
-// zero disk/git I/O, zero cross-service imports.
 package server
 
 import (
@@ -22,7 +18,6 @@ type projectDeps struct {
 	Clock      kitcore.Clock
 	ListRepos  func(ctx context.Context) []protocol.RepoSummary
 	SyncSlices feed.SyncFunc
-	BumpDomain feed.BumpFunc
 }
 
 // projectService manages first-class logical Projects decoupled from local Git repositories.
@@ -33,11 +28,10 @@ type projectService struct {
 	clock      kitcore.Clock
 	listRepos  func(ctx context.Context) []protocol.RepoSummary
 	syncSlices feed.SyncFunc
-	bumpDomain feed.BumpFunc
 	seeded     bool
 }
 
-// Open constructs a Project service backed directly by store.ProjectRepo.
+// openProjectService constructs a projectService backed directly by store.ProjectRepo.
 func openProjectService(_ context.Context, deps projectDeps) *projectService {
 	clk := deps.Clock
 	if clk == nil {
@@ -48,7 +42,6 @@ func openProjectService(_ context.Context, deps projectDeps) *projectService {
 		clock:      clk,
 		listRepos:  deps.ListRepos,
 		syncSlices: deps.SyncSlices,
-		bumpDomain: deps.BumpDomain,
 	}
 }
 
@@ -57,7 +50,6 @@ func (p *projectService) nowMS() int64 {
 }
 
 func (p *projectService) notifySessions(ctx context.Context) {
-	p.bumpDomain.Bump(protocol.StampProjects)
 	p.syncSlices.Sync(ctx, protocol.SliceMaskSessions)
 }
 

@@ -1,6 +1,3 @@
-// Package game implements the isolated single-domain farm/ledger/shop service.
-// It explicitly depends only on store.KVRepo, kit/core.Clock, and feed.StateFeed —
-// zero cross-service imports, zero filesystem/network I/O.
 package server
 
 import (
@@ -48,7 +45,7 @@ type gameService struct {
 	savedRev   uint64
 }
 
-// Open initializes the farm ledger from store.KVRepo (or defaults).
+// openGameService initializes the farm ledger from store.KVRepo (or defaults).
 func openGameService(ctx context.Context, deps gameDeps) *gameService {
 	clk := deps.Clock
 	if clk == nil {

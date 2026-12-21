@@ -205,7 +205,7 @@ func (p *Projector) publishOps(ctx context.Context) {
 		views = make([]protocol.CronView, 0, len(items))
 		now := p.env.NowMS()
 		for _, it := range items {
-			views = append(views, View(it, now))
+			views = append(views, cronView(it, now))
 		}
 	} else {
 		views = []protocol.CronView{}

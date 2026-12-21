@@ -1,4 +1,3 @@
-// Package channel implements the isolated collaboration channel, thread, message, reaction, and pin service.
 package server
 
 import (
@@ -53,7 +52,7 @@ type channelService struct {
 	onNewMessage    func(ctx context.Context, msg protocol.ChatMessage)
 }
 
-// Open ensures the default "general" channel exists in store.ChannelRepo.
+// openChannelService ensures the default "general" channel exists in store.ChannelRepo.
 func openChannelService(ctx context.Context, deps channelDeps) *channelService {
 	clk := deps.Clock
 	if clk == nil {
@@ -90,7 +89,6 @@ func (c *channelService) nowMS() int64 {
 }
 
 func (c *channelService) notifySlices(ctx context.Context, mask protocol.SliceMask) {
-	c.bumpDomain.Bump(protocol.StampChannels)
 	c.syncSlices.Sync(ctx, mask)
 }
 
@@ -317,11 +315,13 @@ func (c *channelService) Update(ctx context.Context, req protocol.ChannelUpdateI
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
 	defer func() { _ = tx.Rollback() }()
+	sqlStamped := false
 	if req.Name != nil && strings.TrimSpace(*req.Name) != "" {
 		n := strings.TrimSpace(*req.Name)
 		if err := c.chRepo.RenameChannelInTx(ctx, tx, req.Id, &n); err != nil {
 			return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 		}
+		sqlStamped = true
 	}
 	if req.Description != nil || req.Repo != nil || req.Orchestrator != nil {
 		desc := existing.Description
@@ -344,6 +344,7 @@ func (c *channelService) Update(ctx context.Context, req protocol.ChannelUpdateI
 		if err := c.chRepo.UpdateChannelInTx(ctx, tx, req.Id, desc, repo, orch, now); err != nil {
 			return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 		}
+		sqlStamped = true
 		// Reset resident session when bound agent, repository, or machine changes so the next message opens a fresh session with the new profile/cwd/machine.
 		if (orchChanged || repoChanged) && orch != nil {
 			if err := c.chRepo.SetResidentSessionInTx(ctx, tx, req.Id, nil, now); err != nil {
@@ -367,12 +368,13 @@ func (c *channelService) Update(ctx context.Context, req protocol.ChannelUpdateI
 		if err := c.chRepo.SetCategoryInTx(ctx, tx, req.Id, req.Category); err != nil {
 			return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 		}
+		sqlStamped = true
 	}
 	if _, err := tx.Commit(); err != nil {
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
 	if req.MachineId != nil {
-		if err := c.SetChannelMachine(ctx, req.Id, *req.MachineId); err != nil {
+		if err := c.setChannelMachine(ctx, req.Id, *req.MachineId, !sqlStamped); err != nil {
 			return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 		}
 		return nil

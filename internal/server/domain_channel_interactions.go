@@ -214,6 +214,7 @@ func (c *channelService) MarkRead(ctx context.Context, req protocol.ChannelMarkR
 	if err := c.chRepo.SetReadCursor(ctx, who, req.Id, req.Number, c.nowMS()); err != nil {
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
+	c.bumpDomain.Bump(protocol.StampChannels)
 	c.notifySlices(ctx, protocol.SliceMaskCollab|protocol.SliceMaskInbox)
 	return nil
 }
@@ -237,6 +238,7 @@ func (c *channelService) MarkUnread(ctx context.Context, req protocol.ChannelMar
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
 	_, _ = tx.Commit()
+	c.bumpDomain.Bump(protocol.StampChannels)
 	c.notifySlices(ctx, protocol.SliceMaskCollab|protocol.SliceMaskInbox)
 	return nil
 }

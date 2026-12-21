@@ -309,9 +309,6 @@ type Envelope struct {
 	TraceId *string         `json:"traceId,omitempty"`
 }
 
-// ApiEnvelope is an alias for Envelope matching the task terminology.
-type ApiEnvelope = Envelope
-
 func EnvelopeOK(data any) (Envelope, error) {
 	raw, err := json.Marshal(data)
 	if err != nil {

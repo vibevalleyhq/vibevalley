@@ -1,5 +1,3 @@
-// Package issue implements the isolated board issue, comment, review, split, triage, and git-diff service.
-// It explicitly depends only on store.IssueRepo, store.SessionRepo, db.Pool, WorkRoot, and callbacks.
 package server
 
 import (
@@ -32,7 +30,6 @@ type issueDeps struct {
 	SyncBodyNote      func(ctx context.Context, issueID, title, existingBodyNoteID, markdown string) (string, error)
 	NextSeq           func(ctx context.Context) int64
 	SyncSlices        feed.SyncFunc
-	BumpDomain        feed.BumpFunc
 }
 
 // issueService manages board issues, comments, reviews, splits, and triage
@@ -51,13 +48,12 @@ type issueService struct {
 	syncBodyNote      func(ctx context.Context, issueID, title, existingBodyNoteID, markdown string) (string, error)
 	nextSeqFn         func(ctx context.Context) int64
 	syncSlices        feed.SyncFunc
-	bumpDomain        feed.BumpFunc
 	nextNum           atomic.Int64
 	triage            map[string]protocol.BacklogTriageSuggestion
 	dismissedTriage   map[string]bool
 }
 
-// Open initializes Issue issueService from store.IssueRepo with explicit immutable dependencies.
+// openIssueService initializes issueService from store.IssueRepo with explicit immutable dependencies.
 func openIssueService(ctx context.Context, deps issueDeps) *issueService {
 	clk := deps.Clock
 	if clk == nil {
@@ -76,7 +72,6 @@ func openIssueService(ctx context.Context, deps issueDeps) *issueService {
 		syncBodyNote:      deps.SyncBodyNote,
 		nextSeqFn:         deps.NextSeq,
 		syncSlices:        deps.SyncSlices,
-		bumpDomain:        deps.BumpDomain,
 		triage:            make(map[string]protocol.BacklogTriageSuggestion),
 		dismissedTriage:   make(map[string]bool),
 	}
@@ -97,7 +92,6 @@ func (s *issueService) nextSeq(ctx context.Context) int64 {
 }
 
 func (s *issueService) notifySlices(ctx context.Context, mask protocol.SliceMask) {
-	s.bumpDomain.Bump(protocol.StampIssues)
 	s.syncSlices.Sync(ctx, mask)
 }
 

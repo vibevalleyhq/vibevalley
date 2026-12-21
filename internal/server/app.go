@@ -289,7 +289,6 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 		Clock:      clock,
 		ListRepos:  repoSvc.List,
 		SyncSlices: store.SyncSlices,
-		BumpDomain: stateFeed.BumpDomain,
 	})
 	userSvc, err := openUserService(ctx, userDeps{
 		Repo:       sqlSvc.User,
@@ -328,7 +327,6 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 		SyncBodyNote:      coord.SyncIssueBodyNote,
 		NextSeq:           store.NextSeq,
 		SyncSlices:        store.SyncSlices,
-		BumpDomain:        stateFeed.BumpDomain,
 	})
 	svcs.issue = issueSvc
 	channelSvc := openChannelService(ctx, channelDeps{

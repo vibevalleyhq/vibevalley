@@ -43,6 +43,10 @@ func (c *channelService) ChannelMachine(ctx context.Context, channelID string) s
 
 // SetChannelMachine persists or clears (when empty or "local") the machine binding for channelID.
 func (c *channelService) SetChannelMachine(ctx context.Context, channelID, machineID string) error {
+	return c.setChannelMachine(ctx, channelID, machineID, true)
+}
+
+func (c *channelService) setChannelMachine(ctx context.Context, channelID, machineID string, bumpStamp bool) error {
 	if c == nil || strings.TrimSpace(channelID) == "" {
 		return nil
 	}
@@ -66,6 +70,9 @@ func (c *channelService) SetChannelMachine(ctx context.Context, channelID, machi
 		if err := c.kv.Put(ctx, kvChannelNamespace, kvChannelMachineKey, string(raw), c.nowMS()); err != nil {
 			return err
 		}
+	}
+	if bumpStamp {
+		c.bumpDomain.Bump(protocol.StampChannels)
 	}
 	c.notifySlices(ctx, protocol.SliceMaskCollab)
 	return nil

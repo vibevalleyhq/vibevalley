@@ -138,3 +138,120 @@ func TestDomainStampsMultiActorInvalidationPropagatesToOpsSlice(t *testing.T) {
 		}
 	}
 }
+
+func TestDomainStampsSingleIncrement(t *testing.T) {
+	ctx := context.Background()
+	cfg := ConfigForTest(t.TempDir())
+	cfg.FakeMode = true
+	app, err := CreateAppWithOverrides(ctx, cfg, TestOverrides{
+		Clock:        kitcore.NewManualClock(1765503000000),
+		SkipHomeLock: true,
+	})
+	if err != nil {
+		t.Fatalf("CreateAppWithOverrides: %v", err)
+	}
+	t.Cleanup(func() {
+		closeCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = app.Close(closeCtx)
+	})
+
+	assertDelta := func(label string, before, after int64, want int64) {
+		t.Helper()
+		if got := after - before; got != want {
+			t.Fatalf("%s: stamp delta = %d, want %d (before=%d after=%d)", label, got, want, before, after)
+		}
+	}
+
+	// Project CRUD: store.ProjectRepo emits StampProjects once per commit; no double-bump.
+	s0 := app.Feed().Stamps()
+	proj := callServerTyped[protocol.Project](t, app, protocol.OpProjectCreate.ID(), protocol.ProjectCreateInput{Name: "Single Bump Project"})
+	s1 := app.Feed().Stamps()
+	assertDelta("project.create", s0.Projects, s1.Projects, 1)
+
+	newProjName := "Renamed Project"
+	_ = callServerTyped[protocol.Project](t, app, protocol.OpProjectUpdate.ID(), protocol.ProjectUpdateInput{Id: proj.Id, Name: &newProjName})
+	s2 := app.Feed().Stamps()
+	assertDelta("project.update", s1.Projects, s2.Projects, 1)
+
+	_ = callServerTyped[struct{}](t, app, protocol.OpProjectDelete.ID(), protocol.ProjectDeleteInput{Id: proj.Id})
+	s3 := app.Feed().Stamps()
+	assertDelta("project.delete", s2.Projects, s3.Projects, 1)
+
+	// Issue CRUD: store.IssueRepo emits StampIssues once per commit; no double-bump.
+	bodyNote := "existing-body-note"
+	i0 := app.Feed().Stamps()
+	created := callServerTyped[protocol.AppliedIssue](t, app, protocol.OpIssueCreate.ID(), protocol.IssueRequest{
+		Title:      "Single Bump Issue",
+		BodyNoteId: &bodyNote,
+	})
+	i1 := app.Feed().Stamps()
+	assertDelta("issue.create", i0.Issues, i1.Issues, 1)
+
+	newTitle := "Updated Issue"
+	_ = callServerTyped[protocol.AppliedIssue](t, app, protocol.OpIssueUpdate.ID(), protocol.IssueUpdateInput{
+		Id:    created.Issue.Id,
+		Title: &newTitle,
+	})
+	i2 := app.Feed().Stamps()
+	assertDelta("issue.update", i1.Issues, i2.Issues, 1)
+
+	_ = callServerTyped[protocol.AppliedIssue](t, app, protocol.OpIssueStatusUpdate.ID(), protocol.IssueStatusUpdateInput{
+		Id:     created.Issue.Id,
+		Status: protocol.IssueStatusTodo,
+	})
+	i3 := app.Feed().Stamps()
+	assertDelta("issue.statusUpdate", i2.Issues, i3.Issues, 1)
+
+	_ = callServerTyped[struct{}](t, app, protocol.OpIssueDelete.ID(), protocol.IssueDeleteInput{Id: created.Issue.Id})
+	i4 := app.Feed().Stamps()
+	assertDelta("issue.delete", i3.Issues, i4.Issues, 1)
+
+	// Channel CRUD + KV machine binding + read cursor: exact single-increment per op.
+	c0 := app.Feed().Stamps()
+	chID := callServerTyped[string](t, app, protocol.OpChannelCreate.ID(), protocol.ChannelRequest{Name: "single-bump-ch"})
+	c1 := app.Feed().Stamps()
+	assertDelta("channel.create", c0.Channels, c1.Channels, 1)
+
+	_ = callServerTyped[struct{}](t, app, protocol.OpChannelMessageSend.ID(), protocol.SayRequest{Id: chID, Text: "hello"})
+	c2 := app.Feed().Stamps()
+	assertDelta("channel.messageSend", c1.Channels, c2.Channels, 1)
+
+	msgs := callServerTyped[[]protocol.ChatMessage](t, app, protocol.OpChannelMessageList.ID(), protocol.ChannelMessageListInput{Id: chID})
+	if len(msgs) != 1 {
+		t.Fatalf("expected 1 message in channel, got %d", len(msgs))
+	}
+	msg := msgs[0]
+
+	_ = callServerTyped[protocol.ChatMessage](t, app, protocol.OpChannelMessageUpdate.ID(), protocol.MessageEdit{Id: msg.Id, Text: "hello edited"})
+	c3 := app.Feed().Stamps()
+	assertDelta("channel.messageUpdate", c2.Channels, c3.Channels, 1)
+
+	// Machine-only update persists in KVRepo (no SQL stamp) so domain service bumps once.
+	mid := "mac-remote-1"
+	_ = callServerTyped[struct{}](t, app, protocol.OpChannelUpdate.ID(), protocol.ChannelUpdateInput{Id: chID, MachineId: &mid})
+	c4 := app.Feed().Stamps()
+	assertDelta("channel.update(machine-only)", c3.Channels, c4.Channels, 1)
+
+	// Name + machine update: SQL rename stamps once, machine KV write does not double-bump.
+	renamedCh := "renamed-single-bump-ch"
+	mid2 := "mac-remote-2"
+	_ = callServerTyped[struct{}](t, app, protocol.OpChannelUpdate.ID(), protocol.ChannelUpdateInput{Id: chID, Name: &renamedCh, MachineId: &mid2})
+	c5 := app.Feed().Stamps()
+	assertDelta("channel.update(name+machine)", c4.Channels, c5.Channels, 1)
+
+	// MarkRead writes read cursor (non-stamped store method) so domain service bumps once.
+	_ = callServerTyped[struct{}](t, app, protocol.OpChannelMarkRead.ID(), protocol.ChannelMarkReadInput{Id: chID, Number: msg.Number})
+	c6 := app.Feed().Stamps()
+	assertDelta("channel.markRead", c5.Channels, c6.Channels, 1)
+
+	_ = callServerTyped[struct{}](t, app, protocol.OpChannelDelete.ID(), protocol.ChannelPinListInput{Id: chID})
+	c7 := app.Feed().Stamps()
+	assertDelta("channel.delete", c6.Channels, c7.Channels, 1)
+
+	// Repo create (filesystem + KVRepo): bumps StampRepos once.
+	r0 := app.Feed().Stamps()
+	_ = callServerTyped[protocol.RepoSummary](t, app, protocol.OpRepoCreate.ID(), protocol.NewRepo{Name: "single-bump-repo"})
+	r1 := app.Feed().Stamps()
+	assertDelta("repo.create", r0.Repos, r1.Repos, 1)
+}

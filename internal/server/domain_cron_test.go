@@ -61,7 +61,7 @@ func TestCronServiceLifecycleIsolated(t *testing.T) {
 	}
 
 	// View projection helper.
-	v := View(created, 1_735_000_000_000)
+	v := cronView(created, 1_735_000_000_000)
 	if v.Id != created.Id || v.WhenText == "" {
 		t.Fatalf("unexpected CronView: %+v", v)
 	}
