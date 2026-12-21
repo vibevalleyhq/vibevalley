@@ -17,7 +17,7 @@ import (
 func TestProjectFolderChoiceRequiresConfirmation(t *testing.T) {
 	pg, sh, stub := newSeededProjectsHarness(t)
 	sh.Navigate("/board")
-	pg.SidebarVisible = false
+	pg.setSidebarVisible(false)
 	pg.MountError = "old mount error"
 	pg.bumpDomains(sh, DomainNav)
 
@@ -47,7 +47,7 @@ func TestProjectFolderChoiceRequiresConfirmation(t *testing.T) {
 		t.Fatalf("missing prefilled mount form: %s %q %q", sh.CurrentRoute(), pg.MountPathInput.Peek(), pg.MountError)
 	}
 	// Simulate a collapsed sidebar preference arriving after the folder choice.
-	pg.SidebarVisible = false
+	pg.setSidebarVisible(false)
 	pg.bumpDomains(sh, DomainNav)
 	tt := myui.NewTester(sh.View, 1060, 720)
 	defer tt.Close()

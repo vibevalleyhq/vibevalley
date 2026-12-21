@@ -11,17 +11,17 @@ func TestLogicalProjectZeroRepositoryAndLazyDiskRefreshGate(t *testing.T) {
 	defer pg.Close()
 
 	// 1. rightHubNeedsDiskLocked stays false while right pane is closed or on non-disk tabs.
-	pg.RightPaneOpen = false
-	pg.ActiveRightTab = RightTabFiles
+	pg.setRightPaneOpen(false)
+	pg.setActiveRightTab(RightTabFiles)
 	if pg.rightHubNeedsDiskLocked() {
 		t.Fatal("expected rightHubNeedsDiskLocked=false when RightPaneOpen=false")
 	}
-	pg.RightPaneOpen = true
-	pg.ActiveRightTab = RightTabTrajectory
+	pg.setRightPaneOpen(true)
+	pg.setActiveRightTab(RightTabTrajectory)
 	if pg.rightHubNeedsDiskLocked() {
 		t.Fatal("expected rightHubNeedsDiskLocked=false on RightTabTrajectory")
 	}
-	pg.ActiveRightTab = RightTabChanges
+	pg.setActiveRightTab(RightTabChanges)
 	if !pg.rightHubNeedsDiskLocked() {
 		t.Fatal("expected rightHubNeedsDiskLocked=true on RightTabChanges with RightPaneOpen=true")
 	}

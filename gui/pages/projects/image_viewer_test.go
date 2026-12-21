@@ -47,8 +47,8 @@ func TestOpenImageInRightCompanionPaneFromTerminalAndMemoryAttachment(t *testing
 	}
 	pg.Repos = []*RepoEntry{repo}
 	pg.ActiveRepoID = repo.ID
-	pg.RightPaneOpen = true
-	pg.ActiveRightTab = RightTabTerminal
+	pg.setRightPaneOpen(true)
+	pg.setActiveRightTab(RightTabTerminal)
 
 	// 1. Terminal link click (outside repo root) switches from Terminal tab to Files image viewer.
 	res, ok := workspace.ResolveTerminalFileLink(termImg, repoDir, repoDir)

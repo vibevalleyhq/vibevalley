@@ -409,7 +409,7 @@ func TestBlockLayoutSharesListGutterUntilInvalidated(t *testing.T) {
 		t.Fatal("inconsistent list gutters")
 	}
 	st.DocBlocks[98].Kind.Type = protocol.BlockKindTypeProse
-	st.syncBlockOrder()
+	st.bumpBlock(nil)
 	next := st.docBlockLayoutLocked()
 	if first == next || next.ordinals[99] != 1 || next.widths[100] != 24 || first.blocks[98].Kind.Type != protocol.BlockKindTypeNumbered {
 		t.Fatal("same IDs hid a changed list boundary")

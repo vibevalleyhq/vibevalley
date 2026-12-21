@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
@@ -15,8 +14,8 @@ func (pg *Page) openDiffInRightHub(s *state.App, repo *RepoEntry, fp string) {
 		return
 	}
 	repo.Layout.EnsureSession(repo.Path)
-	pg.RightPaneOpen = true
-	pg.ActiveRightTab = RightTabChanges
+	pg.setRightPaneOpen(true)
+	pg.setActiveRightTab(RightTabChanges)
 	pg.SelectedDiffPath = fp
 	staged := false
 	var matched *GitChange
@@ -40,7 +39,7 @@ func (pg *Page) openDiffInRightHub(s *state.App, repo *RepoEntry, fp string) {
 		ch = *matched
 	}
 	pending := &pendingDiffLoad{repoID: repo.ID, wt: wt, change: ch}
-	if !platform.IsAppRunning() || s == nil || !s.HasLiveWindow() {
+	if s == nil || !s.IsLiveUI() {
 		pg.applyPendingDiffLoad(pending)
 		pg.bumpDomains(s, DomainRightHub)
 		return
@@ -101,12 +100,12 @@ func (pg *Page) hydrateRestoredSessionFilesAsync(s *state.App, repo *RepoEntry) 
 			if pendingDiff != nil {
 				pg.commitPendingDiffLoad(pendingDiff, diffOld, diffNew)
 			}
-			if platform.IsAppRunning() && s != nil && s.HasLiveWindow() {
+			if s != nil && s.IsLiveUI() {
 				pg.bumpDomains(s, DomainRightHub)
 			}
 		})
 	}
-	if !platform.IsAppRunning() || s == nil || !s.HasLiveWindow() {
+	if s == nil || !s.IsLiveUI() {
 		loadAndCommit()
 		return
 	}
@@ -173,7 +172,7 @@ func (pg *Page) notifySessionEventsSettled(s *state.App, sessionID string, event
 	expectedSeq := maxCompletedMutationSeq
 	tg := pg.ensureTasksLocked()
 
-	if !platform.IsAppRunning() || s == nil || !s.HasLiveWindow() {
+	if s == nil || !s.IsLiveUI() {
 		pg.scheduleRepoDiskRefresh(s, repo)
 		return
 	}

@@ -53,17 +53,9 @@ func (pg *Page) Render(s *state.App) {
 	}
 
 	syncAndHydrate := func() *RepoEntry {
-		if s.Store != nil {
-			if s.Store.Sessions != nil {
-				_ = s.Store.Sessions.Get()
-			}
-			if s.Store.Board != nil {
-				_ = s.Store.Board.Get()
-			}
-		}
-		s.TrackRev()
-		if pg.domains != nil && pg.domains.NavRev != nil {
-			_ = pg.domains.NavRev.Get()
+		s.TrackSlices(protocol.SliceMaskSessions | protocol.SliceMaskBoard | protocol.SliceMaskOps)
+		if pg.domains != nil {
+			state.TrackLocal(pg.domains.NavRev)
 		}
 		pendingDiff := pg.syncReposFromBridgeLocked(s)
 		activeRepo := pg.activeRepoLocked()
@@ -89,7 +81,7 @@ func (pg *Page) Render(s *state.App) {
 							_ = pg.domains.RightPaneOpen.Get()
 						}
 					}
-					rightPaneOpen := pg.RightPaneOpen
+					rightPaneOpen := pg.rightPaneOpen()
 					if narrow() {
 						rightPaneOpen = drawer.Get()
 					}
@@ -214,7 +206,7 @@ func renderProjectsTopBar(
 					design.IconToggleButton("sidebar", 14, locales.ProjectsShowSidebar(), false, p).
 						Label("expand-left-sidebar").
 						OnClick(func() {
-							pg.SidebarVisible = true
+							pg.setSidebarVisible(true)
 							pg.bumpDomains(s, DomainNav)
 						})
 				}
@@ -228,9 +220,9 @@ func renderProjectsTopBar(
 						compact := design.WindowWidthOf(myui.Current()) < 1100
 						if compact {
 							drawer.Set(true)
-							pg.RightPaneOpen = true
+							pg.setRightPaneOpen(true)
 						} else {
-							pg.RightPaneOpen = !pg.RightPaneOpen
+							pg.setRightPaneOpen(!pg.rightPaneOpen())
 						}
 						pg.focusWorkspaceRepo(s, activeRepo)
 						pg.bumpDomains(s, DomainRightHub)
@@ -251,11 +243,9 @@ func renderProjectSessionPane(p design.Palette, s *state.App, pg *Page) {
 		Children(func() {
 			// Real ChatPane.tsx has NO sub-toolbar above ChatFeed — feed sits directly under the primary tab strip.
 			myui.Dynamic(func() {
-				if s != nil && s.Store.Rev != nil {
-					_ = s.Store.Rev.Get()
-				}
-				if pg.domains != nil && pg.domains.FeedRev != nil {
-					_ = pg.domains.FeedRev.Get()
+				s.TrackSlices(protocol.SliceMaskSessions)
+				if pg.domains != nil {
+					state.TrackLocal(pg.domains.FeedRev)
 				}
 				snap := pg.snapshotSessionPane(s)
 				if snap.Notice == locales.ProjectSessionNotOpened() {
@@ -283,16 +273,9 @@ func renderProjectSessionPane(p design.Palette, s *state.App, pg *Page) {
 					ChatFeed(p, s, pg)
 
 					myui.Dynamic(func() {
-						if s != nil && s.Store.Rev != nil {
-							_ = s.Store.Rev.Get()
-						}
+						s.TrackSlices(protocol.SliceMaskSessions | protocol.SliceMaskBoard)
 						if pg.domains != nil {
-							if pg.domains.FeedRev != nil {
-								_ = pg.domains.FeedRev.Get()
-							}
-							if pg.domains.ComposerRev != nil {
-								_ = pg.domains.ComposerRev.Get()
-							}
+							state.TrackLocal(pg.domains.FeedRev, pg.domains.ComposerRev)
 						}
 						snap := pg.snapshotSessionPane(s)
 						FloatingTaskHud(p, s, pg, snap.ComposerOpts)

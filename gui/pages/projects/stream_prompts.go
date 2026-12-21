@@ -12,7 +12,6 @@ import (
 
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/components/chat"
-	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
@@ -259,7 +258,7 @@ func (pg *Page) flashCopied(s *state.App, key string) {
 	}
 	pg.CopiedKeys[key] = true
 	pg.bumpDomains(s, DomainFeed)
-	if !platform.IsAppRunning() || s == nil || !s.HasLiveWindow() {
+	if s == nil || !s.IsLiveUI() {
 		return
 	}
 	pg.runBackgroundTask("chat-copy-reset-"+key, func(ctx context.Context) {
@@ -344,7 +343,7 @@ func (pg *Page) respondPermissionBatchAsync(s *state.App, sessionID string, perm
 			pg.bumpDomains(s, DomainFeed)
 		})
 	}
-	if !platform.IsAppRunning() || !s.HasLiveWindow() {
+	if !s.IsLiveUI() {
 		run(context.Background())
 		return
 	}

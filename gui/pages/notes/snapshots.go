@@ -143,18 +143,23 @@ type notesDocSnap struct {
 	pendingSugs    []noteSuggestionItem
 }
 
-func (st *Page) snapshotNotesChrome() notesChromeSnap {
-	collapsed := make(map[string]bool, len(st.TreeCollapsed))
-	maps.Copy(collapsed, st.TreeCollapsed)
+func (st *Page) pendingSuggestionsLocked(noteID string) []noteSuggestionItem {
 	var pending []noteSuggestionItem
 	for _, sug := range st.Suggestions {
-		if sug.NoteID != st.SelectedNoteID.Peek() || st.ServerSynced && sug.ID == "sug-1" {
+		if sug.NoteID != noteID || (st.ServerSynced && !sug.Server && sug.ID == "sug-1") {
 			continue
 		}
 		if sug.Status == "pending" {
 			pending = append(pending, sug)
 		}
 	}
+	return pending
+}
+
+func (st *Page) snapshotNotesChrome() notesChromeSnap {
+	collapsed := make(map[string]bool, len(st.TreeCollapsed))
+	maps.Copy(collapsed, st.TreeCollapsed)
+	pending := st.pendingSuggestionsLocked(st.SelectedNoteID.Peek())
 	return notesChromeSnap{
 		activeEntry:     st.selectedEntryLocked(),
 		activeTab:       st.ActiveTab,
@@ -180,15 +185,7 @@ func (st *Page) snapshotNotesDoc() notesDocSnap {
 	b0Text, _ := st.CRDT.TextGet("b0")
 	b1Text, _ := st.CRDT.TextGet("b1")
 	b2Text, _ := st.CRDT.TextGet("b2")
-	var pending []noteSuggestionItem
-	for _, sug := range st.Suggestions {
-		if sug.NoteID != st.SelectedNoteID.Peek() || st.ServerSynced && sug.ID == "sug-1" {
-			continue
-		}
-		if sug.Status == "pending" {
-			pending = append(pending, sug)
-		}
-	}
+	pending := st.pendingSuggestionsLocked(st.SelectedNoteID.Peek())
 	md := ""
 	if st.ActiveTab == notesTabMarkdown {
 		md = st.currentMarkdownLocked()

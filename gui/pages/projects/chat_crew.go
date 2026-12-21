@@ -360,11 +360,9 @@ func (pg *Page) crewExpandedSig(sessionID string, members []sessionmodel.CrewMem
 
 func renderSessionCrewDock(p design.Palette, s *state.App, pg *Page) {
 	myui.Dynamic(func() {
-		if s != nil && s.Store.Rev != nil {
-			_ = s.Store.Rev.Get()
-		}
-		if pg.domains != nil && pg.domains.FeedRev != nil {
-			_ = pg.domains.FeedRev.Get()
+		s.TrackSlices(protocol.SliceMaskSessions)
+		if pg.domains != nil {
+			state.TrackLocal(pg.domains.FeedRev)
 		}
 		snap := pg.snapshotSessionPane(s)
 		sid := snap.ActiveSessionID

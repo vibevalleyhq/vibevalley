@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/host/workspace"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
@@ -44,7 +43,7 @@ func (pg *Page) ensureRepoServiceLocked(s *state.App) *workspace.RepoWatchServic
 		return pg.repoSvc
 	}
 	pg.repoSvc = workspace.NewRepoWatchService(workspace.RepoWatchOptions[repoDiskSnapshot]{
-		SyncMode: !platform.IsAppRunning(),
+		SyncMode: s == nil || !s.IsLiveUI(),
 		Inspect: func(_ context.Context, canonicalDir string) repoDiskSnapshot {
 			return pg.inspectWorkspaceDir(canonicalDir)
 		},
@@ -100,11 +99,11 @@ func (pg *Page) applyRepoDiskSnapshot(canonicalDir string, snap repoDiskSnapshot
 			matched = true
 			applySnapshotToRepoLocked(repo, snap.Git, tree, loadedDirs)
 			if repo.ID == pg.ActiveRepoID {
-				pendingDiff = pg.syncActiveRepoSelectionLocked(repo)
+				pendingDiff = pg.syncActiveRepoSelectionLocked(sh, repo)
 			}
 		}
 		if pendingDiff != nil {
-			if !platform.IsAppRunning() || sh == nil || !sh.HasLiveWindow() {
+			if sh == nil || !sh.IsLiveUI() {
 				pg.applyPendingDiffLoad(pendingDiff)
 			} else {
 				pg.loadPendingDiffAsync(sh, pendingDiff)
@@ -165,7 +164,7 @@ func (pg *Page) focusWorkspaceRepo(s *state.App, repo *RepoEntry) {
 	if repo != nil && workspace.CanonicalRepoDir(repoTargetDirLocked(repo)) == canonical && !repo.DiskReady() {
 		applySnapshotToRepoLocked(repo, snap.Git, snap.Tree, snap.LoadedDirs)
 		if repo.ID == pg.ActiveRepoID {
-			pendingDiff = pg.syncActiveRepoSelectionLocked(repo)
+			pendingDiff = pg.syncActiveRepoSelectionLocked(s, repo)
 		}
 	}
 	pg.applyPendingDiffLoad(pendingDiff)
@@ -216,7 +215,7 @@ type pendingDiffLoad struct {
 // gitFileDiffLoader is a package-private hook so tests can verify lock-free execution.
 var gitFileDiffLoader = loadRealGitFileDiff
 
-func (pg *Page) syncActiveRepoSelectionLocked(repo *RepoEntry) *pendingDiffLoad {
+func (pg *Page) syncActiveRepoSelectionLocked(s *state.App, repo *RepoEntry) *pendingDiffLoad {
 	if repo == nil {
 		return nil
 	}
@@ -234,7 +233,7 @@ func (pg *Page) syncActiveRepoSelectionLocked(repo *RepoEntry) *pendingDiffLoad 
 		pg.SelectedDiffStaged = found.Staged
 	}
 	if found != nil {
-		if pg.ActiveRightTab == RightTabChanges || !platform.IsAppRunning() {
+		if pg.activeRightTab() == RightTabChanges || s == nil || !s.IsLiveUI() {
 			wt := repo.ActiveWorktree
 			if wt == "" {
 				wt = repo.Path
@@ -541,14 +540,14 @@ func (pg *Page) mountRepoPath(s *state.App, rawPath string) {
 	}
 
 	sessions := sessionsSliceOf(s).Sessions
-	entry := BuildRepoEntry(name, clean, nil, sessions)
+	entry := buildRepoEntry(name, clean, nil, sessions, s != nil && s.IsLiveUI())
 	if !pg.attachRepositoryLocked(entry) {
 		pg.Repos = append(pg.Repos, entry)
 	}
 	pg.ActiveRepoID = entry.ID
 	pg.ExpandedRepos[entry.ID] = true
 	pg.MountError = ""
-	pendingDiff := pg.syncActiveRepoSelectionLocked(entry)
+	pendingDiff := pg.syncActiveRepoSelectionLocked(s, entry)
 	pg.applyPendingDiffLoad(pendingDiff)
 	pg.focusWorkspaceRepo(s, entry)
 	pg.finishMount(s)

@@ -168,7 +168,7 @@ func renderNotesCoverPicker(p design.Palette, s *state.App, st *Page, activeEntr
 				} else {
 					ux.CoverFocalY = min(1.0, max(0.0, ux.CoverFocalY+delta))
 				}
-				bumpSignal(st.coverRev)
+				st.bumpChrome(s)
 			}
 			myui.Row().Style(style.Width(style.Percent(100)), style.Gap(5), style.Align(style.Center)).Children(func() {
 				design.ActionButton(locales.NotesFocalUp(), design.ButtonGhost, p).

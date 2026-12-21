@@ -30,10 +30,8 @@ func (pg *Page) snapshotSessionPane(s *state.App) projectSessionPaneSnapshot {
 			curComposerRev = pg.domains.ComposerRev.Peek()
 		}
 	}
-	shellRev := uint64(0)
-	if s != nil && s.Store.Rev != nil {
-		shellRev = s.Store.Rev.Peek()
-	}
+	sessionsSeq := sessionsSliceOf(s).Seq
+	boardSeq := boardSliceOf(s).Seq
 	repo := pg.activeRepoLocked()
 	var activeSessionID string
 	var tabRuntime string
@@ -63,7 +61,7 @@ func (pg *Page) snapshotSessionPane(s *state.App) projectSessionPaneSnapshot {
 		}
 	}
 	if shouldApplyRestored {
-		if s.IsAppRunning() && s.HasLiveWindow() {
+		if s != nil && s.IsLiveUI() {
 			d, f := restoredDraft, restoredFile
 			pg.restoreOnUI(s, paneKey, func() {
 				pg.applyRestoredSessionSignals(d, f)
@@ -72,7 +70,7 @@ func (pg *Page) snapshotSessionPane(s *state.App) projectSessionPaneSnapshot {
 			pg.applyRestoredSessionSignals(restoredDraft, restoredFile)
 		}
 	}
-	if pg.cachedPaneHas && pg.cachedPaneFeedRev == curFeedRev && pg.cachedPaneComposerRev == curComposerRev && pg.cachedShellRev == shellRev && pg.cachedPaneSessionID == activeSessionID && pg.cachedPaneKey == paneKey {
+	if pg.cachedPaneHas && pg.cachedPaneFeedRev == curFeedRev && pg.cachedPaneComposerRev == curComposerRev && pg.cachedSessionsSeq == sessionsSeq && pg.cachedBoardSeq == boardSeq && pg.cachedPaneSessionID == activeSessionID && pg.cachedPaneKey == paneKey {
 		cached := pg.cachedPaneSnap
 		return cached
 	}
@@ -325,7 +323,8 @@ func (pg *Page) snapshotSessionPane(s *state.App) projectSessionPaneSnapshot {
 	pg.cachedPaneHas = true
 	pg.cachedPaneFeedRev = curFeedRev
 	pg.cachedPaneComposerRev = curComposerRev
-	pg.cachedShellRev = shellRev
+	pg.cachedSessionsSeq = sessionsSeq
+	pg.cachedBoardSeq = boardSeq
 	pg.cachedPaneSessionID = activeSessionID
 	pg.cachedPaneKey = paneKey
 	pg.cachedPaneSnap = out

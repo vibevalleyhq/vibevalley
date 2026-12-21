@@ -50,14 +50,10 @@ func renderNotesWorkbench(p design.Palette, s *state.App, st *Page) {
 				Label("notes-main-pane").
 				Style(style.Grow(1), style.MinWidth(0), style.Height(style.Percent(100)), style.Background(p.Page)).
 				Children(func() {
-					// Top bar + popovers subscribe to chromeRev only.
+					// Top bar + popovers subscribe to chromeRev and Collab slice only.
 					myui.Dynamic(func() {
-						if st.chromeRev != nil {
-							_ = st.chromeRev.Get()
-						}
-						if s != nil && s.Store.Rev != nil {
-							_ = s.Store.Rev.Get()
-						}
+						state.TrackLocal(st.chromeRev)
+						s.TrackSlices(protocol.SliceMaskCollab)
 						snap := st.snapshotNotesChrome()
 						if snap.activeEntry.ID == "" && snap.activeTab == notesTabEditor {
 							return
@@ -200,9 +196,7 @@ func (st *Page) notesPanels(size myui.Reader[myui.Size]) myui.Reader[notesPanelL
 		if w == 0 {
 			w = window.Get().Width
 		}
-		_ = st.chromeRev.Get()
-		_ = st.outlineRev.Get()
-		_ = st.docRev.Get()
+		state.TrackLocal(st.chromeRev, st.overlayRev, st.docRev)
 		var drawer float32
 		if st.FilesDrawerOpen {
 			drawer = notesFilesWidth
@@ -243,12 +237,8 @@ func renderNotesNavigation(p design.Palette, s *state.App, st *Page, panels myui
 
 func renderNotesSidebar(p design.Palette, s *state.App, st *Page, collapse func()) {
 	trackChrome := func() {
-		if st.chromeRev != nil {
-			_ = st.chromeRev.Get()
-		}
-		if s != nil && s.Store.Rev != nil {
-			_ = s.Store.Rev.Get()
-		}
+		state.TrackLocal(st.chromeRev)
+		s.TrackSlices(protocol.SliceMaskCollab)
 	}
 
 	myui.Column().
@@ -538,9 +528,7 @@ func renderNotesTopBar(p design.Palette, s *state.App, st *Page, activeEntry not
 		}
 		ux := st.uxLocked()
 		ux.OutlineHidden, ux.RailTab = hide, tab
-		bumpSignal(st.outlineRev)
-		bumpSignal(st.overlayRev)
-		st.bumpChrome(s)
+		s.BumpLocal(st.overlayRev, st.chromeRev)
 	}
 
 	myui.Row().Label("notes-doc-topbar").DragWindow().Style(style.Width(style.Percent(100)), style.Height(44), style.PaddingX(12), style.Gap(8), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Background(p.Page), style.BorderWidth(0, 0, 1, 0), style.BorderColor(p.Line), style.NoShrink(true)).Children(func() {

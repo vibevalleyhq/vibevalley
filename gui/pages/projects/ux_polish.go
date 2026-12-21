@@ -10,7 +10,6 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/components/chat"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
@@ -227,10 +226,16 @@ func (pg *Page) handleComposerHistoryKey(inp *myui.TextAreaElement, ev myui.Text
 		changed = true
 	}
 	if changed {
-		if pg.DraftBySessionID == nil {
-			pg.DraftBySessionID = make(map[RepoSessionKey]string)
+		activeKey := pg.ActiveSessionUIKey
+		if activeKey.IsEmpty() {
+			activeKey = pg.sessionKeyForRepoSessionLocked(opts.Repo, opts.SessionID)
 		}
-		pg.DraftBySessionID[sessionDraftKey(opts.Repo, opts.SessionID)] = val
+		if !activeKey.IsEmpty() {
+			pg.ensureSessionUIMapLocked()
+			if ui := pg.SessionUI[activeKey]; ui != nil {
+				ui.Draft = val
+			}
+		}
 		pg.ChatDraft.Set(val)
 		return true
 	}
@@ -269,7 +274,7 @@ func (pg *Page) handleComposerEscapeStop(s *state.App) bool {
 	pg.ux.EscStopArmedUntil = now.Add(1500 * time.Millisecond)
 	tg := pg.ensureTasksLocked()
 	pg.bump(s)
-	if platform.IsAppRunning() && s != nil && s.HasLiveWindow() {
+	if s != nil && s.IsLiveUI() {
 		tg.Go("esc-stop-disarm", func(ctx context.Context) {
 			timer := time.NewTimer(1600 * time.Millisecond)
 			defer timer.Stop()
@@ -395,15 +400,6 @@ func (pg *Page) clearDraftWithUndo(s *state.App, _ *RepoEntry) {
 	_ = pg.stepTurnLocked(activeKey, TurnEvent{Kind: TurnEvClearQueue})
 	pg.EditingSeq, pg.EditingPreview, pg.ux.LastNonSlashDraft = 0, "", ""
 	delete(pg.ux.PastedSnippets, activeKey)
-	if pg.DraftBySessionID != nil {
-		if r := pg.activeRepoLocked(); r != nil {
-			var sid string
-			if sw := r.Layout.ActiveSessionPtr(); sw != nil {
-				sid = sw.SessionID()
-			}
-			delete(pg.DraftBySessionID, sessionDraftKey(r, sid))
-		}
-	}
 	if ui := pg.SessionUI[activeKey]; ui != nil {
 		ui.Draft, ui.PendingAttachments, ui.PendingAttachNames = "", nil, nil
 		ui.EditingSeq, ui.EditingPreview = 0, ""

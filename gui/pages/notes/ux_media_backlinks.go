@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
@@ -68,7 +69,7 @@ func (st *Page) lookupImageHealth(s *state.App, src, localPath string) localImag
 	if cached, ok := st.uxLocked().ImageHealthCache[key]; ok && cached.Checked {
 		return cached
 	}
-	if !platform.IsAppRunning() {
+	if s == nil || !s.IsLiveUI() {
 		res := inspectLocalImageFile(src, localPath)
 		st.uxLocked().ImageHealthCache[key] = res
 		return res
@@ -130,7 +131,7 @@ func (st *Page) revealBrokenImageInFinder(s *state.App, rawPath string) string {
 	target := nearestExistingPath(rawPath)
 	st.uxLocked().LastRevealedPath = target
 	st.LastStatusMsg = "已在 Finder 中定位: " + target
-	if platform.IsAppRunning() && target != "" {
+	if s != nil && s.IsLiveUI() && target != "" {
 		_ = platform.RevealInFileManager(target)
 	}
 	st.bumpChrome(s)
@@ -235,9 +236,7 @@ func (st *Page) scheduleNoteBacklinksLoad(s *state.App, noteID string) {
 		return
 	}
 	ux.BacklinksRequested[noteID] = true
-	tg := st.ensureTasksLocked()
-	load := func() {
-		res, err := s.Bridge.Call(context.Background(), protocol.OpNoteLinkList, protocol.EntityLinkListRequest{EntityKind: protocol.EntityKindNote, EntityId: noteID})
+	s.CallOp(st.ensureTasksLocked(), "notes-backlinks-"+noteID, 10*time.Second, protocol.OpNoteLinkList, protocol.EntityLinkListRequest{EntityKind: protocol.EntityKindNote, EntityId: noteID}, func(res protocol.EntityLinkListResult, err error) {
 		if err != nil {
 			return
 		}
@@ -267,18 +266,11 @@ func (st *Page) scheduleNoteBacklinksLoad(s *state.App, noteID string) {
 		for _, ln := range res.Outgoing {
 			addLink(ln.TargetKind, ln.TargetId, ln.Title)
 		}
-		st.runOnMain(s, func() {
-			st.uxLocked().BacklinksByNoteID[noteID] = items
-			if platform.IsAppRunning() {
-				st.bump(s)
-			}
-		})
-	}
-	if platform.IsAppRunning() {
-		tg.Go("notes-backlinks-"+noteID, func(_ context.Context) { load() })
-	} else {
-		load()
-	}
+		st.uxLocked().BacklinksByNoteID[noteID] = items
+		if s.IsLiveUI() {
+			st.bump(s)
+		}
+	})
 }
 
 func (st *Page) resolveNoteBacklinks(s *state.App, noteID, noteTitle string) []noteBacklinkItem {

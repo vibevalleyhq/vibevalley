@@ -12,6 +12,69 @@ func (pg *Page) initDomainSignals() {
 	pg.MountOpenSig = myui.NewSignal(false)
 }
 
+func (pg *Page) sessionMenuOpen() string {
+	if pg.domains != nil && pg.domains.SessionMenuOpen != nil {
+		return pg.domains.SessionMenuOpen.Peek()
+	}
+	return ""
+}
+
+func (pg *Page) setSessionMenuOpen(id string) {
+	if pg.domains != nil && pg.domains.SessionMenuOpen != nil && pg.domains.SessionMenuOpen.Peek() != id {
+		pg.domains.SessionMenuOpen.Set(id)
+	}
+}
+
+func (pg *Page) sidebarVisible() bool {
+	if pg.domains != nil && pg.domains.SidebarVisible != nil {
+		return pg.domains.SidebarVisible.Peek()
+	}
+	return pg.SidebarVisible
+}
+
+func (pg *Page) setSidebarVisible(visible bool) {
+	pg.SidebarVisible = visible
+	if pg.domains != nil && pg.domains.SidebarVisible != nil && pg.domains.SidebarVisible.Peek() != visible {
+		pg.domains.SidebarVisible.Set(visible)
+	}
+}
+
+func (pg *Page) rightPaneOpen() bool {
+	if pg.domains != nil && pg.domains.RightPaneOpen != nil {
+		return pg.domains.RightPaneOpen.Peek()
+	}
+	return pg.RightPaneOpen
+}
+
+func (pg *Page) setRightPaneOpen(open bool) {
+	pg.RightPaneOpen = open
+	if pg.domains != nil && pg.domains.RightPaneOpen != nil && pg.domains.RightPaneOpen.Peek() != open {
+		pg.domains.RightPaneOpen.Set(open)
+	}
+}
+
+func (pg *Page) activeRightTab() RightHubTab {
+	if pg.domains != nil && pg.domains.ActiveRightTab != nil {
+		if tab := RightHubTab(pg.domains.ActiveRightTab.Peek()); tab != "" {
+			return tab
+		}
+	}
+	if pg.ActiveRightTab != "" {
+		return pg.ActiveRightTab
+	}
+	return RightTabFiles
+}
+
+func (pg *Page) setActiveRightTab(tab RightHubTab) {
+	if tab == "" {
+		tab = RightTabFiles
+	}
+	pg.ActiveRightTab = tab
+	if pg.domains != nil && pg.domains.ActiveRightTab != nil && pg.domains.ActiveRightTab.Peek() != string(tab) {
+		pg.domains.ActiveRightTab.Set(string(tab))
+	}
+}
+
 func (pg *Page) activeSelectionKeyLocked() string {
 	repo := pg.activeRepoLocked()
 	if repo == nil {
@@ -38,10 +101,11 @@ func (pg *Page) rightHubFingerprintLocked() RightHubFingerprint {
 	for i, t := range pg.RightTerminals {
 		termIDs[i] = t.TermID
 	}
+	tab := pg.activeRightTab()
 	var activeWT, trajSess string
 	if repo := pg.activeRepoLocked(); repo != nil {
 		activeWT = repo.ActiveWorktree
-		if pg.ActiveRightTab == RightTabTrajectory {
+		if tab == RightTabTrajectory {
 			if sw := repo.Layout.ActiveSessionPtr(); sw != nil {
 				trajSess = sw.SessionID()
 			}
@@ -50,8 +114,8 @@ func (pg *Page) rightHubFingerprintLocked() RightHubFingerprint {
 	return ComputeRightHubFingerprint(RightHubFingerprintInput{
 		ActiveRepoID:       pg.ActiveRepoID,
 		ActiveWorktree:     activeWT,
-		RightPaneOpen:      pg.RightPaneOpen,
-		ActiveRightTab:     string(pg.ActiveRightTab),
+		RightPaneOpen:      pg.rightPaneOpen(),
+		ActiveRightTab:     string(tab),
 		ActiveOpenFile:     pg.ActiveOpenFile,
 		OpenFilePaths:      openPaths,
 		ActiveRightTermID:  pg.ActiveRightTermID,
@@ -65,23 +129,16 @@ func (pg *Page) rightHubFingerprintLocked() RightHubFingerprint {
 	})
 }
 
-func (pg *Page) applyAtomicSignals(
-	activeSelKey, menuOpenID string,
-	sidebarVis, rightOpen bool,
-	rightTab RightHubTab,
-) {
-	if pg.domains != nil {
-		pg.domains.ApplyAtomic(activeSelKey, menuOpenID, sidebarVis, rightOpen, string(rightTab))
-	}
-}
-
 func (pg *Page) syncAtomicSignals() {
-	pg.applyAtomicSignals(
+	if pg.domains == nil {
+		return
+	}
+	pg.domains.ApplyAtomic(
 		pg.activeSelectionKeyLocked(),
-		pg.SessionMenuOpenID,
+		pg.sessionMenuOpen(),
 		pg.SidebarVisible,
 		pg.RightPaneOpen,
-		pg.ActiveRightTab,
+		string(pg.ActiveRightTab),
 	)
 }
 
@@ -95,7 +152,7 @@ func (pg *Page) bumpDomains(s *state.App, mask DomainMask) {
 }
 
 func (pg *Page) wakeDomainsFromBackground(s *state.App, mask DomainMask) {
-	if s.HasLiveWindow() {
+	if s != nil && s.IsLiveUI() {
 		s.UpdateOnMain(func() {
 			pg.bumpDomains(s, mask)
 		})

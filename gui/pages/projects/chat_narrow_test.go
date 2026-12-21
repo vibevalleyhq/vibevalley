@@ -47,7 +47,7 @@ func TestNarrowChatFeedNoMessageOverlapAndNoDraftBadges(t *testing.T) {
 			Time: 1730000060000,
 		},
 	}
-	pg.DraftBySessionID[sessionDraftKey(repo, "sess-b")] = "saved background draft"
+	pg.SessionUI[SessionKey("sess-b")] = &SessionUIState{Draft: "saved background draft"}
 
 	tester := myui.NewTester(func() {
 		myui.Column().

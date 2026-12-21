@@ -1,13 +1,12 @@
 package notes
 
 import (
-	"context"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	myui "github.com/egoist/mygo/ui"
 	bizblock "vibevalley.dev/vibevalley/gui/components/blockeditor"
-	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/note"
 	"vibevalley.dev/vibevalley/internal/protocol"
@@ -180,7 +179,7 @@ func (st *Page) mergeBackwardDocBlockRPC(s *state.App, noteID, blockID, curVal s
 			caretRune = utf16ToRuneOffset(focusTxt, int(mergeRes.Focus.Caret.Offset))
 		}
 	}
-	st.commitDocBlocksMutationRPC(s, noteID, prev, mergeRes.Blocks, "merge block "+blockID, platform.IsAppRunning())
+	st.commitDocBlocksMutationRPC(s, noteID, prev, mergeRes.Blocks, "merge block "+blockID, true)
 	st.EditingBlockID, st.pendingCaret, st.SlashMenuOpen, st.MentionMenuOpen = mergeRes.Focus.BlockID, caretRune, false, false
 	st.EditDraft.Set(focusTxt)
 	st.bumpDoc(s)
@@ -219,7 +218,7 @@ func (st *Page) NewDocument(s *state.App) {
 // OpenLinkedNote reuses the verified note.get result, even before the first tree load.
 func (st *Page) OpenLinkedNote(s *state.App, n protocol.Note) {
 	entry := noteEntryFromProtocol(n)
-	refresh := !st.bootstrapped && platform.IsAppRunning()
+	refresh := !st.bootstrapped && s != nil && s.IsLiveUI()
 	if refresh {
 		st.Entries = nil
 		st.bootstrapped = true
@@ -236,25 +235,21 @@ func (st *Page) OpenLinkedNote(s *state.App, n protocol.Note) {
 	if !found {
 		st.Entries = append(st.Entries, entry)
 	}
-	tg := st.ensureTasksLocked()
 	st.selectAndLoadNote(s, entry, &n)
-	if refresh && s != nil && s.Bridge != nil {
-		tg.Go("linked-note-tree", func(ctx context.Context) {
-			notes, err := s.Bridge.Call(ctx, protocol.OpNoteList, protocol.NoteListRequest{})
+	if refresh && s.Bridge != nil {
+		s.CallOp(st.ensureTasksLocked(), "notes-linked-note-tree", 10*time.Second, protocol.OpNoteList, protocol.NoteListRequest{}, func(notes []protocol.Note, err error) {
 			if err != nil {
 				return
 			}
-			st.runOnMain(s, func() {
-				st.mergeNoteTree(notes)
-				st.bump(s)
-			})
+			st.mergeNoteTree(notes)
+			st.bump(s)
 		})
 	}
 }
 
 // LocateNote restores the insertion position on return to the active document.
 func (st *Page) LocateNote(s *state.App, id string) bool {
-	if !st.ServerSynced && platform.IsAppRunning() {
+	if !st.ServerSynced && s != nil && s.IsLiveUI() {
 		return false
 	}
 	if st.SelectedNoteID.Peek() == id {

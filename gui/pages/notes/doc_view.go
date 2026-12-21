@@ -9,7 +9,6 @@ import (
 	bizblock "vibevalley.dev/vibevalley/gui/components/blockeditor"
 	"vibevalley.dev/vibevalley/gui/components/rich"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/note"
 	"vibevalley.dev/vibevalley/internal/protocol"
@@ -107,7 +106,7 @@ func renderNotesDocWithOutline(
 			st.docSave.ResetClean(false)
 			st.EditDraft.Set("")
 			_ = afterPtr
-			st.commitDocBlocksMutationRPC(s, activeEntry.ID, prev, next, "append prose block", platform.IsAppRunning())
+			st.commitDocBlocksMutationRPC(s, activeEntry.ID, prev, next, "append prose block", true)
 			st.bumpDoc(s)
 		}
 	}
@@ -147,15 +146,34 @@ func renderNotesDocWithOutline(
 						myui.Column().Label("notes-doc-body").
 							Style(style.Width(style.Percent(100)), style.MaxWidth(720), style.Gap(12)).
 							Children(func() {
-								// Cover banner subscribes ONLY to coverRev (never rebuilt on block edits or checkbox clicks).
-								myui.Dynamic(func() {
-									if st.coverRev != nil {
-										_ = st.coverRev.Get()
+								// Cover banner rebuilds only when cover metadata actually changes.
+								type coverBannerKey struct {
+									preset  string
+									cleared bool
+									custom  string
+									focalY  float32
+									path    string
+								}
+								myui.DynamicOn(func() coverBannerKey {
+									state.TrackLocal(st.docRev, st.chromeRev)
+									var coverPath string
+									if st.CoverCustom != "" {
+										for _, a := range st.Attachments {
+											if a.AssetPath == st.CoverCustom && strings.HasPrefix(a.Mime, "image/") {
+												coverPath = a.LocalPath
+												break
+											}
+										}
 									}
-									coverPreset := st.CoverPreset
-									coverCleared := st.CoverCleared
-									coverCustom := st.CoverCustom
-									renderNotesDocCoverBanner(p, s, st, coverPreset, coverCleared, coverCustom)
+									return coverBannerKey{
+										preset:  st.CoverPreset,
+										cleared: st.CoverCleared,
+										custom:  st.CoverCustom,
+										focalY:  st.uxLocked().CoverFocalY,
+										path:    coverPath,
+									}
+								}, func(k coverBannerKey) {
+									renderNotesDocCoverBanner(p, s, st, k.preset, k.cleared, k.custom)
 								})
 
 								// Document body switches structurally only when note/mode/empty/present changes.
@@ -219,7 +237,7 @@ func renderNotesDocWithOutline(
 
 									// Keyed per-block mounting: toggling a checkbox or editing one block
 									// refreshes ONLY that block's Dynamic slot without touching siblings.
-									st.syncBlockOrder()
+									st.blockLayout = nil
 									renderNotesKeyedDocBlocks(p, s, st, makeBeginEdit, makeFocusOrAppendTail)
 								})
 							})
@@ -267,9 +285,7 @@ func renderNotesDocWithOutline(
 				if panels.Get().drawerReplacesRail {
 					return
 				}
-				if st.outlineRev != nil {
-					_ = st.outlineRev.Get()
-				}
+				state.TrackLocal(st.overlayRev)
 				snap := st.snapshotNotesDoc()
 				loadedCustomDoc := st.LoadedCustomDoc
 				serverSynced := st.ServerSynced
@@ -345,9 +361,7 @@ func renderNotesKeyedDocBlocks(
 		}).
 		Children(func() {
 			myui.For(func() []string {
-				if st.blockOrderRev != nil {
-					_ = st.blockOrderRev.Get()
-				}
+				state.TrackLocal(st.docRev)
 				ids := make([]string, len(st.DocBlocks))
 				for i := range st.DocBlocks {
 					ids[i] = st.DocBlocks[i].ID

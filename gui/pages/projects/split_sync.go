@@ -3,7 +3,6 @@ package projects
 import (
 	"context"
 
-	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
@@ -159,7 +158,7 @@ func (pg *Page) syncLiveSessionStreaming(s *state.App, sessionID string) bool {
 		pg.runTurnEffects(s, targetRepo, sessionID, sessKey, settleEffs, true)
 	}
 
-	liveAsync := platform.IsAppRunning() && s.HasLiveWindow()
+	liveAsync := s.IsLiveUI()
 	if !liveAsync && needInitialLoad {
 		pg.loadSessionEventsRPC(s, sessionID)
 		pg.clearSessionEventsLoadingLocked(sessionID)

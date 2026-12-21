@@ -178,7 +178,7 @@ func (pg *Page) drainPendingPolledEvents(s *state.App) {
 func (pg *Page) fetchSessionEventsAndWake(s *state.App, sessionID string, anchorSeq int64, fromBG bool) (ended bool, callErr bool, nextAnchor int64) {
 	nextAnchor = anchorSeq
 	if s == nil || s.Bridge == nil || sessionID == "" {
-		if !fromBG || (s != nil && s.HasLiveWindow()) {
+		if !fromBG || (s != nil && s.IsLiveUI()) {
 			pg.onMain(s, func() { pg.clearSessionEventsLoadingLocked(sessionID) })
 		}
 		return false, true, nextAnchor
@@ -197,7 +197,7 @@ func (pg *Page) fetchSessionEventsAndWake(s *state.App, sessionID string, anchor
 	}
 	page, err := s.Bridge.Call(ctx, protocol.OpSessionEventList, req)
 	if err != nil {
-		if !fromBG || s.HasLiveWindow() {
+		if !fromBG || s.IsLiveUI() {
 			pg.onMain(s, func() { pg.clearSessionEventsLoadingLocked(sessionID) })
 		}
 		return false, true, nextAnchor
@@ -208,7 +208,7 @@ func (pg *Page) fetchSessionEventsAndWake(s *state.App, sessionID string, anchor
 		}
 	}
 	ended = len(page.Events) > 0 && sessionEndedByEvents(page.Events) && !crewHasRunningMembers(page.Crew)
-	if fromBG && !s.HasLiveWindow() {
+	if fromBG && !s.IsLiveUI() {
 		pg.pendingPolledEvents.Store(sessionID, &polledEventBatch{
 			hasPage:      true,
 			page:         page,
@@ -383,7 +383,7 @@ func (pg *Page) ensureStreamPoller(s *state.App, sessionID string) {
 			if callErr {
 				consecutiveErrors++
 				if consecutiveErrors >= 5 {
-					if !s.HasLiveWindow() {
+					if !s.IsLiveUI() {
 						pg.pendingPolledEvents.Store(sessionID, &polledEventBatch{failed: true})
 					} else {
 						pg.onMain(s, func() {
@@ -404,7 +404,7 @@ func (pg *Page) ensureStreamPoller(s *state.App, sessionID string) {
 			// Stop polling cleanly once Store delivers a fresh snapshot reporting Resting/Closed.
 			if pg.isPolledSessionSettled(ctx, pollCtx, s, sessionID, startSeq) {
 				_, _, anchorSeq = pg.fetchSessionEventsAndWake(s, sessionID, anchorSeq, true)
-				if !s.HasLiveWindow() {
+				if !s.IsLiveUI() {
 					if raw, ok := pg.pendingPolledEvents.Load(sessionID); ok {
 						if prev, ok := raw.(*polledEventBatch); ok && prev != nil {
 							cp := *prev
@@ -461,7 +461,7 @@ func (pg *Page) isPolledSessionSettled(ctx, pollCtx context.Context, s *state.Ap
 	if s == nil || sessionID == "" {
 		return false
 	}
-	if s.HasLiveWindow() {
+	if s.IsLiveUI() {
 		settledCh := make(chan bool, 1)
 		s.UpdateOnMain(func() {
 			sl := sessionsSliceOf(s)

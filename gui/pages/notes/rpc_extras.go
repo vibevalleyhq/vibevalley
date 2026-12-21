@@ -12,7 +12,6 @@ import (
 
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/engine"
-	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/note"
 	"vibevalley.dev/vibevalley/internal/protocol"
@@ -171,13 +170,10 @@ func (st *Page) finishExport(s *state.App, noteID string, res protocol.NoteExpor
 	st.showNotice(s, noteID, locales.NotesExportFailure(), func() { st.exportHTMLRPC(s, noteID) })
 }
 
-func sendPresenceRPC(s *state.App, noteID, blockID, status string) {
-	if s == nil || s.Bridge == nil {
-		return
-	}
+func buildPresenceReq(noteID, blockID, status string) protocol.NotePresenceUpdateRequest {
 	now := time.Now().UnixMilli()
 	color := "#4D7A2A"
-	req := protocol.NotePresenceUpdateRequest{
+	return protocol.NotePresenceUpdateRequest{
 		ID: protocol.NoteId(noteID),
 		Presence: &protocol.NotePresence{
 			ID:        "human-1",
@@ -189,7 +185,13 @@ func sendPresenceRPC(s *state.App, noteID, blockID, status string) {
 			UpdatedAt: now,
 		},
 	}
-	_ = s.Bridge.CallVoid(context.Background(), protocol.OpNotePresenceUpdate, req)
+}
+
+func sendPresenceRPC(s *state.App, noteID, blockID, status string) {
+	if s == nil || s.Bridge == nil {
+		return
+	}
+	_ = s.Bridge.CallVoid(context.Background(), protocol.OpNotePresenceUpdate, buildPresenceReq(noteID, blockID, status))
 }
 
 func (st *Page) recordPresence(blockID string) {
@@ -198,14 +200,11 @@ func (st *Page) recordPresence(blockID string) {
 }
 
 func (st *Page) emitPresenceAsync(s *state.App, noteID, blockID, status string) {
-	if !platform.IsAppRunning() {
-		st.emitPresenceRPC(s, noteID, blockID, status)
+	st.recordPresence(blockID)
+	if s == nil || s.Bridge == nil {
 		return
 	}
-	st.recordPresence(blockID)
-	st.ensureTasksLocked().Go("notes-presence-"+noteID, func(_ context.Context) {
-		sendPresenceRPC(s, noteID, blockID, status)
-	})
+	s.CallOpVoid(st.ensureTasksLocked(), "notes-presence-"+noteID, 10*time.Second, protocol.OpNotePresenceUpdate, buildPresenceReq(noteID, blockID, status), nil)
 }
 
 func (st *Page) emitPresenceRPC(s *state.App, noteID, blockID, status string) {
@@ -507,18 +506,6 @@ func (st *Page) resolveSuggestionRPC(s *state.App, noteID, sugID string, accept 
 
 	st.notice = noteNotice{}
 	st.applySuggestionLocked(sugID, accept)
-	if sugs, ok := st.uxLocked().ServerSuggestions[noteID]; ok {
-		for i := range sugs {
-			if string(sugs[i].ID) == sugID {
-				if accept {
-					sugs[i].Status = protocol.SuggestionStatusAccepted
-				} else {
-					sugs[i].Status = protocol.SuggestionStatusRejected
-				}
-			}
-		}
-		st.uxLocked().ServerSuggestions[noteID] = sugs
-	}
 	entry := st.selectedEntryLocked()
 
 	if accept && entry.ID == noteID {

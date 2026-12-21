@@ -11,7 +11,6 @@ import (
 
 	"vibevalley.dev/vibevalley/gui/components/chat"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/host/workspace"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/env"
@@ -93,7 +92,7 @@ func (pg *Page) installOwnedPersistenceStore(opened workspace.Persistence) {
 	}
 }
 
-func (pg *Page) preparePersistLoad() (workspace.Persistence, bool) {
+func (pg *Page) preparePersistLoad(s *state.App) (workspace.Persistence, bool) {
 	if pg.persistLoaded {
 		return nil, false
 	}
@@ -101,18 +100,18 @@ func (pg *Page) preparePersistLoad() (workspace.Persistence, bool) {
 	if pg.persistStore != nil {
 		return pg.persistStore, true
 	}
-	if !platform.IsAppRunning() || pg.persistInitTried {
+	if s == nil || !s.IsLiveUI() || pg.persistInitTried {
 		return nil, false
 	}
 	pg.persistInitTried = true
 	return nil, true
 }
 
-func (pg *Page) ensureLivePersistenceStore() workspace.Persistence {
+func (pg *Page) ensureLivePersistenceStore(s *state.App) workspace.Persistence {
 	if pg.persistStore != nil {
 		return pg.persistStore
 	}
-	if !platform.IsAppRunning() || pg.persistInitTried {
+	if s == nil || !s.IsLiveUI() || pg.persistInitTried {
 		return nil
 	}
 	pg.persistInitTried = true
@@ -152,7 +151,7 @@ func (pg *Page) buildPersistedWritePayload() persistedWritePayload {
 	if !pg.ActiveSessionUIKey.IsEmpty() {
 		pg.saveActiveSessionUILocked(curDraft)
 	}
-	vis := pg.SidebarVisible
+	vis := pg.sidebarVisible()
 	envSnap := persistedProjectsStateEnvelope{
 		SidebarVisible: &vis,
 		SidebarWidth:   sideW,
@@ -238,11 +237,11 @@ func writePersistedStatePayload(ctx context.Context, store workspace.Persistence
 }
 
 func (pg *Page) schedulePersistProjectsState(s *state.App) {
-	store := pg.ensureLivePersistenceStore()
+	store := pg.ensureLivePersistenceStore(s)
 	if store == nil {
 		return
 	}
-	if !platform.IsAppRunning() || !s.HasLiveWindow() {
+	if s == nil || !s.IsLiveUI() {
 		_ = pg.FlushPersistedState(context.Background())
 		return
 	}
@@ -277,7 +276,7 @@ func (pg *Page) schedulePersistProjectsState(s *state.App) {
 
 // FlushPersistedState synchronously writes per-project layouts and per-session composer drafts/layouts to state.db.
 func (pg *Page) FlushPersistedState(ctx context.Context) error {
-	store := pg.ensureLivePersistenceStore()
+	store := pg.ensureLivePersistenceStore(pg.repoSvcShell)
 	if store == nil {
 		return nil
 	}
@@ -317,7 +316,7 @@ func readPersistedProjectsState(ctx context.Context, store workspace.Persistence
 }
 
 func (pg *Page) loadPersistedProjectsState(ctx context.Context, s *state.App) {
-	store := pg.ensureLivePersistenceStore()
+	store := pg.ensureLivePersistenceStore(s)
 	if store == nil || pg.persistLoaded {
 		return
 	}
@@ -373,7 +372,7 @@ func (pg *Page) applyLoadedPersistedState(s *state.App, loaded persistedLoadResu
 	}
 	if hasEnv {
 		if envSnap.SidebarVisible != nil {
-			pg.SidebarVisible = *envSnap.SidebarVisible
+			pg.setSidebarVisible(*envSnap.SidebarVisible)
 		}
 		if envSnap.SidebarWidth > 0 {
 			sideW = envSnap.SidebarWidth
@@ -477,7 +476,7 @@ func (pg *Page) applyLoadedPersistedState(s *state.App, loaded persistedLoadResu
 // restoreOnUI defers signal writes onto the next UI tick when running inside a render pass,
 // guarding against session switch or user typing before the deferred callback runs.
 func (pg *Page) restoreOnUI(s *state.App, key SessionUIKey, apply func()) {
-	if s == nil || !s.HasLiveWindow() {
+	if s == nil || !s.IsLiveUI() {
 		apply()
 		return
 	}

@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
@@ -44,21 +43,6 @@ func (pg *Page) defaultSessionUILocked(fallbackRuntime string) *SessionUIState {
 	}
 }
 
-func (pg *Page) syncDraftIndexLocked(repo *RepoEntry, sid, draft string) {
-	if repo == nil {
-		return
-	}
-	if pg.DraftBySessionID == nil {
-		pg.DraftBySessionID = make(map[RepoSessionKey]string)
-	}
-	dk := sessionDraftKey(repo, sid)
-	if strings.TrimSpace(draft) == "" {
-		delete(pg.DraftBySessionID, dk)
-	} else {
-		pg.DraftBySessionID[dk] = draft
-	}
-}
-
 func (pg *Page) saveActiveSessionUILocked(draft string) {
 	key := pg.ActiveSessionUIKey
 	if key.IsEmpty() {
@@ -68,33 +52,20 @@ func (pg *Page) saveActiveSessionUILocked(draft string) {
 		return
 	}
 	pg.ensureSessionUIMapLocked()
-	if repo := pg.activeRepoLocked(); repo != nil {
-		var sid string
-		if sw := repo.Layout.ActiveSessionPtr(); sw != nil {
-			sid = sw.SessionID()
-		}
-		// Only mirror onto activeRepo's draft index when ActiveSessionUIKey still belongs to activeRepo.
-		if key == pg.sessionKeyForRepoSessionLocked(repo, sid) {
-			pg.syncDraftIndexLocked(repo, sid, draft)
-		}
-	}
 	rightW := float32(376)
 	if pg.RightPaneWidth != nil {
 		if w := pg.RightPaneWidth.Peek(); w > 0 {
 			rightW = w
 		}
 	}
-	activeTab := pg.ActiveRightTab
-	if activeTab == "" {
-		activeTab = RightTabFiles
-	}
+	activeTab := pg.activeRightTab()
 	swarmTab := pg.SwarmTab
 	if swarmTab == "" {
 		swarmTab = "overview"
 	}
 	pg.SessionUI[key] = &SessionUIState{
 		LayoutInitialized:    true,
-		RightPaneOpen:        pg.RightPaneOpen,
+		RightPaneOpen:        pg.rightPaneOpen(),
 		ActiveRightTab:       activeTab,
 		RightPaneWidth:       rightW,
 		DiffMode:             pg.DiffMode,
@@ -169,12 +140,8 @@ func (pg *Page) restoreSessionUILocked(key SessionUIKey, fallbackRuntime string)
 		pg.SessionStatusNotice = ""
 	}
 	pg.ActiveSessionUIKey = key
-	pg.RightPaneOpen = ui.RightPaneOpen
-	if ui.ActiveRightTab != "" {
-		pg.ActiveRightTab = ui.ActiveRightTab
-	} else {
-		pg.ActiveRightTab = RightTabFiles
-	}
+	pg.setRightPaneOpen(ui.RightPaneOpen)
+	pg.setActiveRightTab(ui.ActiveRightTab)
 	if ui.RightPaneWidth > 0 {
 		pg.pendingRightPaneWidth = ui.RightPaneWidth
 	} else {
@@ -232,16 +199,6 @@ func (pg *Page) restoreSessionUILocked(key SessionUIKey, fallbackRuntime string)
 	pg.SelectedFileError = ui.SelectedFileError
 	pg.SelectedDiffPath = ui.SelectedDiffPath
 	pg.SelectedDiffStaged = ui.SelectedDiffStaged
-
-	if repo := pg.activeRepoLocked(); repo != nil {
-		var sid string
-		if sw := repo.Layout.ActiveSessionPtr(); sw != nil {
-			sid = sw.SessionID()
-		}
-		dk := sessionDraftKey(repo, sid)
-		pg.lastDraftSessionKey = dk
-		pg.syncDraftIndexLocked(repo, sid, ui.Draft)
-	}
 	pg.markProjectsPersistDirtyLocked()
 	return ui.Draft, ui.SelectedFilePath
 }
@@ -275,15 +232,6 @@ func (pg *Page) migratePendingSessionUILocked(oldKey SessionUIKey, newSessionID 
 		if snips, ok := pg.ux.PastedSnippets[oldKey]; ok && len(snips) > 0 {
 			pg.ux.PastedSnippets[newKey] = snips
 			delete(pg.ux.PastedSnippets, oldKey)
-		}
-	}
-	if repo := pg.activeRepoLocked(); repo != nil && pg.DraftBySessionID != nil {
-		emptyDK := sessionDraftKey(repo, "")
-		if d, ok := pg.DraftBySessionID[emptyDK]; ok {
-			delete(pg.DraftBySessionID, emptyDK)
-			if strings.TrimSpace(d) != "" {
-				pg.DraftBySessionID[sessionDraftKey(repo, newSessionID)] = d
-			}
 		}
 	}
 	if pg.ActiveSessionUIKey == oldKey {
@@ -357,7 +305,7 @@ func (pg *Page) activateSession(
 
 	pg.saveActiveSessionUILocked(curDraft)
 	pg.ActiveRepoID = repo.ID
-	pg.SessionMenuOpenID = ""
+	pg.setSessionMenuOpen("")
 	if sid != "" {
 		repo.Layout.Activate(sid)
 	} else if sessionKey != "" {
@@ -374,7 +322,7 @@ func (pg *Page) activateSession(
 				pg.DiffNewText = ""
 				clear(pg.ExpandedTreeDirs)
 				wtChanged = true
-			} else if !platform.IsAppRunning() {
+			} else if s == nil || !s.IsLiveUI() {
 				if info, err := os.Stat(cleanCwd); err == nil && info.IsDir() {
 					repo.ActiveWorktree = cleanCwd
 					pg.SelectedCommitHash = ""
@@ -425,7 +373,7 @@ func (pg *Page) activateSession(
 	} else {
 		pg.focusWorkspaceRepo(s, nil)
 	}
-	liveAsync := platform.IsAppRunning() && s != nil && s.HasLiveWindow()
+	liveAsync := s != nil && s.IsLiveUI()
 	if verifyWorktree != "" && liveAsync && hasRepoDir {
 		targetRepo := repo
 		targetCwd := verifyWorktree
@@ -525,8 +473,6 @@ func (pg *Page) recordActiveDraftChanged(s *state.App, val string) {
 		}
 		ui.Draft = val
 	}
-	pg.syncDraftIndexLocked(repo, sid, val)
-	pg.lastDraftSessionKey = sessionDraftKey(repo, sid)
 	if trimmed := strings.TrimSpace(val); trimmed != "" && !strings.HasPrefix(trimmed, "/") {
 		pg.ux.LastNonSlashDraft = val
 	}
@@ -545,7 +491,6 @@ func (pg *Page) clearComposerForTargetLocked(repo *RepoEntry, sid string, target
 	if pg.ActiveSessionUIKey.IsEmpty() || pg.ActiveSessionUIKey == targetKey {
 		pg.PendingAttachments, pg.PendingAttachNames, pg.EditingSeq, pg.EditingPreview = nil, nil, 0, ""
 	}
-	pg.syncDraftIndexLocked(repo, sid, "")
 	if pg.ux.PastedSnippets != nil {
 		delete(pg.ux.PastedSnippets, targetKey)
 	}

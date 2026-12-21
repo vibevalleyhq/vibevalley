@@ -8,8 +8,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
-	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/host/workspace"
 	"vibevalley.dev/vibevalley/gui/state"
 
@@ -22,7 +22,7 @@ func (pg *Page) scheduleBootstrap(s *state.App) {
 		return
 	}
 	if pg.RPCBootstrapped {
-		if len(pg.Repos) == 0 && platform.IsAppRunning() {
+		if len(pg.Repos) == 0 && s.IsLiveUI() {
 			pg.refreshRepos(s)
 		}
 		return
@@ -30,14 +30,14 @@ func (pg *Page) scheduleBootstrap(s *state.App) {
 	pg.RPCBootstrapped = true
 	tg := pg.ensureTasksLocked()
 
-	if !platform.IsAppRunning() || !s.HasLiveWindow() {
+	if !s.IsLiveUI() {
 		pg.loadPersistedProjectsState(context.Background(), s)
 		pg.fetchRepoListRPC(s)
 		pg.fetchCatalogMetadataRPCs(s)
 		return
 	}
 
-	store, needPersist := pg.preparePersistLoad()
+	store, needPersist := pg.preparePersistLoad(s)
 	tg.Go("projects-bootstrap", func(ctx context.Context) {
 		var loaded persistedLoadResult
 		var openedStore workspace.Persistence
@@ -108,7 +108,7 @@ func (pg *Page) applyRepoSummaries(s *state.App, summaries []protocol.RepoSummar
 			}
 			continue
 		}
-		entry := BuildRepoEntry(sum.Name, sum.Path, sum.Branch, sessions)
+		entry := buildRepoEntry(sum.Name, sum.Path, sum.Branch, sessions, s != nil && s.IsLiveUI())
 		pg.applySavedLayoutLocked(entry, sessions)
 		if pg.attachRepositoryLocked(entry) {
 			continue
@@ -149,7 +149,7 @@ func (pg *Page) applyRepoSummaries(s *state.App, summaries []protocol.RepoSummar
 				}
 			}
 		}
-		pendingDiff = pg.syncActiveRepoSelectionLocked(active)
+		pendingDiff = pg.syncActiveRepoSelectionLocked(s, active)
 	}
 	if hasInitialRestore {
 		pg.applyRestoredSessionSignals(nextDraft, nextFile)
@@ -253,14 +253,13 @@ func (pg *Page) reloadRuntimesRPC(s *state.App) {
 	if s == nil || s.Bridge == nil {
 		return
 	}
-	if !platform.IsAppRunning() || !s.HasLiveWindow() {
-		ctx, cancel := rpcTimeoutCtx()
-		runtimes, err := s.Bridge.Call(ctx, protocol.OpRuntimeList, protocol.NoInput{})
-		cancel()
-		if err == nil && len(runtimes) > 0 {
-			pg.applyRuntimesLocked(runtimes)
-			pg.bumpDomains(s, DomainComposer)
-		}
+	if !s.IsLiveUI() {
+		s.CallOp(pg.ensureTasksLocked(), "projects-runtimes-reload", 2*time.Second, protocol.OpRuntimeList, protocol.NoInput{}, func(runtimes []protocol.RuntimeInfo, err error) {
+			if err == nil && len(runtimes) > 0 {
+				pg.applyRuntimesLocked(runtimes)
+				pg.bumpDomains(s, DomainComposer)
+			}
+		})
 		return
 	}
 	pg.scheduleRuntimesSync(s, true)
@@ -270,23 +269,13 @@ func (pg *Page) reloadAgentsRPC(s *state.App) {
 	if s == nil || s.Bridge == nil {
 		return
 	}
-	run := func(_ context.Context) {
-		ctx, cancel := rpcTimeoutCtx()
-		agents, err := s.Bridge.Call(ctx, protocol.OpAgentList, protocol.NoInput{})
-		cancel()
+	s.CallOp(pg.ensureTasksLocked(), "projects-agents-sync", 2*time.Second, protocol.OpAgentList, protocol.NoInput{}, func(agents []protocol.Agent, err error) {
 		if err != nil {
 			return
 		}
-		pg.onMain(s, func() {
-			pg.Agents = agents
-			pg.bumpDomains(s, DomainComposer)
-		})
-	}
-	if !platform.IsAppRunning() || !s.HasLiveWindow() {
-		run(context.Background())
-		return
-	}
-	pg.ensureTasksLocked().Go("projects-agents-sync", run)
+		pg.Agents = agents
+		pg.bumpDomains(s, DomainComposer)
+	})
 }
 
 func (pg *Page) applyRuntimesLocked(runtimes []protocol.RuntimeInfo) {
@@ -308,7 +297,7 @@ func (pg *Page) applyRuntimesLocked(runtimes []protocol.RuntimeInfo) {
 // scheduleRuntimesSync asynchronously refreshes runtime.list when server background probing
 // completes (signaled by SessionsSlice.Seq advancing) or when the model picker opens before models arrive.
 func (pg *Page) scheduleRuntimesSync(s *state.App, force bool) {
-	if s == nil || s.Bridge == nil || !platform.IsAppRunning() {
+	if s == nil || s.Bridge == nil || !s.IsLiveUI() {
 		return
 	}
 	sessSeq := sessionsSliceOf(s).Seq
@@ -320,20 +309,13 @@ func (pg *Page) scheduleRuntimesSync(s *state.App, force bool) {
 	}
 	pg.RuntimesRefreshing = true
 	pg.LastRuntimeSyncSeq = sessSeq
-	tg := pg.ensureTasksLocked()
-
-	tg.Go("projects-runtimes-sync", func(_ context.Context) {
-		ctx, cancel := rpcTimeoutCtx()
-		runtimes, err := s.Bridge.Call(ctx, protocol.OpRuntimeList, protocol.NoInput{})
-		cancel()
-		pg.onMain(s, func() {
-			pg.RuntimesRefreshing = false
-			if err != nil || len(runtimes) == 0 {
-				return
-			}
-			pg.applyRuntimesLocked(runtimes)
-			pg.bumpDomains(s, DomainAll)
-		})
+	s.CallOp(pg.ensureTasksLocked(), "projects-runtimes-sync", 2*time.Second, protocol.OpRuntimeList, protocol.NoInput{}, func(runtimes []protocol.RuntimeInfo, err error) {
+		pg.RuntimesRefreshing = false
+		if err != nil || len(runtimes) == 0 {
+			return
+		}
+		pg.applyRuntimesLocked(runtimes)
+		pg.bumpDomains(s, DomainAll)
 	})
 }
 
@@ -490,7 +472,7 @@ func (pg *Page) syncReposFromBridgeLocked(s *state.App) *pendingDiffLoad {
 			continue
 		}
 		cwd := filepath.Clean(strings.TrimSpace(*sess.Cwd))
-		if !platform.IsAppRunning() {
+		if s == nil || !s.IsLiveUI() {
 			if info, err := os.Stat(cwd); err != nil || !info.IsDir() {
 				continue
 			}
@@ -501,7 +483,7 @@ func (pg *Page) syncReposFromBridgeLocked(s *state.App) *pendingDiffLoad {
 			}
 			continue
 		}
-		entry := BuildRepoEntry(filepath.Base(cwd), cwd, nil, sessions)
+		entry := buildRepoEntry(filepath.Base(cwd), cwd, nil, sessions, s != nil && s.IsLiveUI())
 		pg.applySavedLayoutLocked(entry, sessions)
 		if pg.attachRepositoryLocked(entry) {
 			continue
@@ -523,8 +505,8 @@ func (pg *Page) syncReposFromBridgeLocked(s *state.App) *pendingDiffLoad {
 		pg.ActiveRepoID = pg.Repos[0].ID
 	}
 	if active := pg.activeRepoLocked(); active != nil {
-		if !platform.IsAppRunning() {
-			return pg.syncActiveRepoSelectionLocked(active)
+		if s == nil || !s.IsLiveUI() {
+			return pg.syncActiveRepoSelectionLocked(s, active)
 		}
 	}
 	return nil
@@ -706,6 +688,10 @@ func attachSessionToRepoLayout(entry *RepoEntry, sess protocol.SessionView) bool
 
 // BuildRepoEntry constructs a RepoEntry for a local repository directory and merges live sessions.
 func BuildRepoEntry(name, repoPath string, branchHint *string, sessions []protocol.SessionView) *RepoEntry {
+	return buildRepoEntry(name, repoPath, branchHint, sessions, false)
+}
+
+func buildRepoEntry(name, repoPath string, branchHint *string, sessions []protocol.SessionView, deferDisk bool) *RepoEntry {
 	clean := filepath.Clean(strings.TrimSpace(repoPath))
 	if name == "" {
 		name = filepath.Base(clean)
@@ -746,7 +732,7 @@ func BuildRepoEntry(name, repoPath string, branchHint *string, sessions []protoc
 
 	// In live GUI mode, construct a lightweight entry immediately and hydrate
 	// git status / file tree asynchronously so clicking Projects never blocks the UI thread.
-	if platform.IsAppRunning() {
+	if deferDisk {
 		return &RepoEntry{
 			ID:             id,
 			Name:           name,

@@ -129,23 +129,18 @@ func inspectRealGitRepo(repoPath string) projectGitSnapshot {
 	}
 
 	var wg sync.WaitGroup
-	wg.Add(4)
-	go func() { //ward:allow bare-go
-		defer wg.Done()
+	wg.Go(func() {
 		snap.Commits = cachedRevListCount(repoPath, headOID)
-	}()
-	go func() { //ward:allow bare-go
-		defer wg.Done()
+	})
+	wg.Go(func() {
 		snap.Branches = parseRealGitBranches(repoPath, snap.Branch)
-	}()
-	go func() { //ward:allow bare-go
-		defer wg.Done()
+	})
+	wg.Go(func() {
 		snap.CommitsList = parseRealGitCommits(repoPath, 40)
-	}()
-	go func() { //ward:allow bare-go
-		defer wg.Done()
+	})
+	wg.Go(func() {
 		snap.Worktrees = parseRealGitWorktrees(repoPath, snap.Branch, len(snap.Changes), snap.Ahead, snap.Behind)
-	}()
+	})
 	wg.Wait()
 	return snap
 }

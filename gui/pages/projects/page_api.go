@@ -272,7 +272,7 @@ func (pg *Page) FocusWorkspaceSession(s *state.App, sessionID, repoHint, cwd, ru
 		if name == "" {
 			name = filepath.Base(cleanCwd)
 		}
-		matchedRepo = BuildRepoEntry(name, cleanCwd, nil, liveSessions)
+		matchedRepo = buildRepoEntry(name, cleanCwd, nil, liveSessions, s != nil && s.IsLiveUI())
 		if pg.ExpandedRepos == nil {
 			pg.ExpandedRepos = make(map[string]bool)
 		}
@@ -442,7 +442,7 @@ func (pg *Page) SwitchActiveSessionWithDraft(s *state.App, repo *RepoEntry, sid,
 
 // SyncActiveRepoSelection reconciles diff selection for repo without holding pg.mu during disk I/O.
 func (pg *Page) SyncActiveRepoSelection(repo *RepoEntry) {
-	pending := pg.syncActiveRepoSelectionLocked(repo)
+	pending := pg.syncActiveRepoSelectionLocked(pg.repoSvcShell, repo)
 	pg.applyPendingDiffLoad(pending)
 }
 

@@ -5,7 +5,6 @@
 package notes
 
 import (
-	"context"
 	"fmt"
 	"time"
 
@@ -53,6 +52,8 @@ type noteSuggestionItem struct {
 	AfterText   string
 	Status      string // "pending" | "accepted" | "rejected"
 	AnchorRange *crdt.TextRangeAnchor
+	Server      bool
+	Raw         *protocol.Suggestion
 }
 
 // noteEntry represents one item in the Notes workbench PageTree.
@@ -166,7 +167,6 @@ type notesUXState struct {
 	RailTab            bizblock.CommentRailTab
 	CommentsByNote     map[string][]protocol.NoteCommentThread
 	RemotePresences    map[string][]protocol.NotePresence
-	ServerSuggestions  map[string][]protocol.Suggestion
 	ActiveCommentID    string
 	ActiveSuggestionID string
 	CommentDraft       *bizblock.PendingCommentDraft
@@ -183,17 +183,12 @@ type notesUXState struct {
 // Page owns all desktop Notes workbench UI state, async RPC tasks, and cross-page callbacks
 // on the MyGo main thread with zero mutexes.
 type Page struct {
-	rev            *myui.Signal[uint64]
-	chromeRev      *myui.Signal[uint64]
-	docRev         *myui.Signal[uint64]
-	coverRev       *myui.Signal[uint64]
-	outlineRev     *myui.Signal[uint64]
-	overlayRev     *myui.Signal[uint64]
-	blockOrderRev  *myui.Signal[uint64]
-	lastBlockOrder []string
-	blockLayout    *docBlockLayout
-	blockRevs      map[string]*myui.Signal[uint64]
-	docScroll      *myui.ScrollState
+	chromeRev   *myui.Signal[uint64]
+	docRev      *myui.Signal[uint64]
+	overlayRev  *myui.Signal[uint64]
+	blockLayout *docBlockLayout
+	blockRevs   map[string]*myui.Signal[uint64]
+	docScroll   *myui.ScrollState
 
 	// Cross-page callbacks wired by Workbench (never import sibling gui/pages/*).
 
@@ -369,15 +364,11 @@ func New() *Page {
 	}
 
 	st := &Page{
-		rev:           myui.NewSignal(uint64(0)),
-		chromeRev:     myui.NewSignal(uint64(0)),
-		docRev:        myui.NewSignal(uint64(0)),
-		coverRev:      myui.NewSignal(uint64(0)),
-		outlineRev:    myui.NewSignal(uint64(0)),
-		overlayRev:    myui.NewSignal(uint64(0)),
-		blockOrderRev: myui.NewSignal(uint64(0)),
-		blockRevs:     make(map[string]*myui.Signal[uint64]),
-		docScroll:     myui.NewScrollState(),
+		chromeRev:  myui.NewSignal(uint64(0)),
+		docRev:     myui.NewSignal(uint64(0)),
+		overlayRev: myui.NewSignal(uint64(0)),
+		blockRevs:  make(map[string]*myui.Signal[uint64]),
+		docScroll:  myui.NewScrollState(),
 		Entries: []noteEntry{
 			{ID: "note-arch", Title: "研发与人事协同总纲：网关高可用与 Q4 入职", NoteType: protocol.NoteTypeDoc, Icon: "notes", Favorite: true, Default: notesTabEditor},
 			{ID: "note-oauth", ParentID: "note-arch", Title: "OAuth2 令牌轮换与接口限流设计规范", NoteType: protocol.NoteTypeDoc, Icon: "notes", Favorite: true, Default: notesTabEditor},
@@ -498,41 +489,6 @@ func (st *Page) runOnMain(s *state.App, fn func()) {
 	fn()
 }
 
-func (st *Page) callRPC[Req, Resp any](
-	s *state.App,
-	name string,
-	timeout time.Duration,
-	op protocol.Descriptor[Req, Resp],
-	req Req,
-	onDone func(Resp, error),
-) {
-	if s == nil || s.Bridge == nil {
-		return
-	}
-	if timeout <= 0 {
-		timeout = 10 * time.Second
-	}
-	if !s.IsAppRunning() || !s.HasLiveWindow() {
-		ctx, cancel := context.WithTimeout(context.Background(), timeout)
-		resp, err := s.Bridge.Call(ctx, op, req)
-		cancel()
-		if onDone != nil {
-			onDone(resp, err)
-		}
-		return
-	}
-	st.ensureTasksLocked().Go("notes-"+name, func(parentCtx context.Context) {
-		ctx, cancel := context.WithTimeout(parentCtx, timeout)
-		resp, err := s.Bridge.Call(ctx, op, req)
-		cancel()
-		if onDone != nil {
-			s.UpdateOnMain(func() {
-				onDone(resp, err)
-			})
-		}
-	})
-}
-
 func currentBoardSlice(s *state.App) *protocol.BoardSlice {
 	if s != nil && s.Store != nil && s.Store.Board != nil {
 		cp := s.Store.Board.Peek()
@@ -617,9 +573,6 @@ func (st *Page) FilesDrawerSnapshot() (fileCount int, selectedPath, opErr, draft
 }
 
 func (st *Page) ensureSignalsInitialized() {
-	if st.rev == nil {
-		st.rev = myui.NewSignal(uint64(0))
-	}
 	if st.chromeRev == nil {
 		st.chromeRev = myui.NewSignal(uint64(0))
 	}
@@ -682,9 +635,6 @@ func (st *Page) uxLocked() *notesUXState {
 	}
 	if st.ux.RemotePresences == nil {
 		st.ux.RemotePresences = make(map[string][]protocol.NotePresence)
-	}
-	if st.ux.ServerSuggestions == nil {
-		st.ux.ServerSuggestions = make(map[string][]protocol.Suggestion)
 	}
 	if st.ux.CommentDraftText == nil {
 		st.ux.CommentDraftText = myui.NewSignal("")

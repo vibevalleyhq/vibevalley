@@ -6,7 +6,6 @@ import (
 
 	bizblock "vibevalley.dev/vibevalley/gui/components/blockeditor"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/note"
 	"vibevalley.dev/vibevalley/internal/protocol"
@@ -388,7 +387,7 @@ func (st *Page) applyInlineFormat(s *state.App, blockID, format string) {
 	}
 	noteID := st.SelectedNoteID.Get()
 	st.updateLocalBlockDraftAndScheduleSave(s, noteID, blockID, st.EditDraft.Get())
-	if !platform.IsAppRunning() && s != nil {
+	if s != nil && !s.IsLiveUI() {
 		st.bumpDoc(s)
 	}
 }

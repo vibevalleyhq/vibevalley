@@ -14,7 +14,6 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/components/ide"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/host/workspace"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
@@ -101,7 +100,7 @@ func (pg *Page) openSessionWithRuntime(s *state.App, repo *RepoEntry, runtimeID 
 	pg.focusComposerInput()
 	pg.bump(s)
 
-	if platform.IsAppRunning() && s != nil && s.HasLiveWindow() {
+	if s != nil && s.IsLiveUI() {
 		plan, ok := pg.prepareOpenWorkspacePlan(repo, newKey)
 		if !ok {
 			return ""
@@ -190,7 +189,7 @@ func (pg *Page) archiveSessionWithUndo(s *state.App, repo *RepoEntry, sessionKey
 			pg.restoreArchivedSession(s, captured)
 		})
 	}
-	if sessionID != "" && s != nil && s.Bridge != nil && platform.IsAppRunning() {
+	if sessionID != "" && s != nil && s.Bridge != nil && s.IsLiveUI() {
 		tg.Go("archive-session-commit-"+sessionID, func(ctx context.Context) {
 			timer := time.NewTimer(5200 * time.Millisecond)
 			defer timer.Stop()
@@ -366,7 +365,7 @@ func (pg *Page) toggleStageFileOptimistic(s *state.App, repo *RepoEntry, wt stri
 		}
 		pg.refreshRepoDiskState(repo)
 	}
-	if platform.IsAppRunning() {
+	if s != nil && s.IsLiveUI() {
 		pg.runBackgroundTask("git-stage-"+cur.Path, func(context.Context) {
 			runGit()
 			pg.wakeDomainsFromBackground(s, DomainRightHub)

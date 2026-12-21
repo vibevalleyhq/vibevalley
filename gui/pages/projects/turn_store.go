@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"vibevalley.dev/vibevalley/gui/components/chat"
-	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
@@ -172,7 +171,7 @@ func (pg *Page) runTurnEffects(
 
 		case TurnEffSendRPC:
 			prompt := eff.Prompt
-			if asyncSend && sessionID != "" && platform.IsAppRunning() && s != nil && s.HasLiveWindow() {
+			if asyncSend && sessionID != "" && s != nil && s.IsLiveUI() {
 				pg.execSendPromptAsync(s, repo, sessionID, targetKey, prompt)
 			} else {
 				pg.execSendPromptRPC(s, repo, sessionID, targetKey, prompt)

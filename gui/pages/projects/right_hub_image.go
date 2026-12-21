@@ -151,7 +151,7 @@ func (pg *Page) loadOrGetRightImage(s *state.App, cacheKey ImageSourceKey, absPa
 		}
 	}
 
-	if !platform.IsAppRunning() || sz <= rightImageSyncDecodeLimit {
+	if s == nil || !s.IsLiveUI() || sz <= rightImageSyncDecodeLimit {
 		entry := decodeSync()
 		if pg.imagePreviewCache == nil {
 			pg.imagePreviewCache = make(map[ImageSourceKey]*rightImageCacheEntry)
@@ -234,8 +234,8 @@ func (pg *Page) openMemoryImageInPrimarySource(s *state.App, repo *RepoEntry, id
 	pg.SelectedFileLang = "image"
 	pg.SelectedFileContent = ""
 	pg.SelectedFileError = openEntry.ErrMsg
-	pg.RightPaneOpen = true
-	pg.ActiveRightTab = RightTabFiles
+	pg.setRightPaneOpen(true)
+	pg.setActiveRightTab(RightTabFiles)
 	pg.ActiveOpenFile = tabPath
 
 	found := false

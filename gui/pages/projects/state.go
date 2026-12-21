@@ -16,7 +16,6 @@ import (
 	"vibevalley.dev/vibevalley/gui/components/chat"
 	"vibevalley.dev/vibevalley/gui/components/rich"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/host/workspace"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
@@ -206,10 +205,11 @@ type Page struct {
 	ModelSearch           *myui.Signal[string]
 	FileFilter            *myui.Signal[string]
 	SelectedFileID        *myui.Signal[string]
+	// Exported layout mirrors retained only for external gui/desktop tests;
+	// internal reads/writes go through pg.domains via setSidebarVisible/setRightPaneOpen/setActiveRightTab.
 	SidebarVisible        bool
 	RightPaneOpen         bool
 	ActiveRightTab        RightHubTab
-	SessionMenuOpenID     string
 	Repos                 []*RepoEntry
 	ActiveRepoID          string
 	ExpandedRepos         map[string]bool
@@ -260,7 +260,8 @@ type Page struct {
 	SessionUI                                                                                   map[SessionUIKey]*SessionUIState
 	knownBridgeSessions                                                                         map[string]bool
 	cachedPaneHas                                                                               bool
-	cachedPaneFeedRev, cachedPaneComposerRev, cachedShellRev                                    uint64
+	cachedPaneFeedRev, cachedPaneComposerRev                                                    uint64
+	cachedSessionsSeq, cachedBoardSeq                                                           int64
 	cachedPaneKey                                                                               SessionUIKey
 	cachedPaneSessionID, cachedFeedSig                                                          string
 	cachedPaneSnap                                                                              projectSessionPaneSnapshot
@@ -302,8 +303,6 @@ type Page struct {
 	VerboseProcess                                                                              bool
 	AutocompleteIdx                                                                             int
 	AutocompleteDismissed, HistoryRecalled, HistorySavedDraft                                   string
-	DraftBySessionID                                                                            map[RepoSessionKey]string
-	lastDraftSessionKey                                                                         RepoSessionKey
 	HistoryIdx                                                                                  int
 	ChatExpandedKeys                                                                            map[string]bool
 	InteractionChoices                                                                          map[string]map[string]bool
@@ -334,14 +333,10 @@ type Page struct {
 // rightHubNeedsDiskLocked reports whether the right-hand workspace hub is currently
 // displaying a disk or Git tab that requires local filesystem / git inspection.
 func (pg *Page) rightHubNeedsDiskLocked() bool {
-	if !pg.RightPaneOpen {
+	if !pg.rightPaneOpen() {
 		return false
 	}
-	tab := pg.ActiveRightTab
-	if tab == "" {
-		tab = RightTabFiles
-	}
-	switch tab {
+	switch pg.activeRightTab() {
 	case RightTabFiles, RightTabChanges, RightTabBranches, RightTabCommits:
 		return true
 	default:
@@ -415,7 +410,6 @@ func New() *Page {
 		PromptErrors:          make(map[string]string),
 		CopiedKeys:            make(map[string]bool),
 		ChatExpandedKeys:      make(map[string]bool),
-		DraftBySessionID:      make(map[RepoSessionKey]string),
 		InteractionChoices:    make(map[string]map[string]bool),
 		ChatFollowTail:        true,
 		ChatScroll:            myui.NewScrollState(),
@@ -592,12 +586,11 @@ func (pg *Page) ensurePTYLocked(s *state.App, termID, cwd string, pal design.Ter
 		h.SetTheme(pal)
 		return h
 	}
-	if !platform.IsAppRunning() {
-		h, _ := workspace.SpawnTerminal(cwd, pal, func() {
-			if s != nil {
-				s.WakeFromBackground()
-			}
-		})
+	onOutput := func() {
+		pg.wakeDomainsFromBackground(s, DomainRightHub)
+	}
+	if s == nil || !s.IsLiveUI() {
+		h, _ := workspace.SpawnTerminal(cwd, pal, onOutput)
 		pg.PTYs[termID] = h
 		return h
 	}
@@ -610,11 +603,7 @@ func (pg *Page) ensurePTYLocked(s *state.App, termID, cwd string, pal design.Ter
 	pg.PTYSpawning[termID] = true
 	tg := pg.ensureTasksLocked()
 	tg.Go("projects-pty-"+termID, func(_ context.Context) {
-		h, _ := workspace.SpawnTerminal(cwd, pal, func() {
-			if s != nil {
-				s.WakeFromBackground()
-			}
-		})
+		h, _ := workspace.SpawnTerminal(cwd, pal, onOutput)
 		pg.onMain(s, func() {
 			delete(pg.PTYSpawning, termID)
 			pg.PTYs[termID] = h

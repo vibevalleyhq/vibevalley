@@ -303,7 +303,7 @@ func (st *Page) buildDocContext(
 			st.ActiveOutline = blockID
 			st.scrollToDocBlock(blockID)
 			st.emitPresenceAsync(s, noteID, blockID, "reading")
-			bumpSignal(st.outlineRev)
+			st.bumpOverlay(s)
 		},
 		OnOpenURL: func(url string) {
 			if st.OnOpenMarkdownLink != nil {
@@ -347,11 +347,10 @@ func (st *Page) updateDocBlockRPC(s *state.App, noteID string, updated protocol.
 		return updated
 	})
 	isHeading := updated.Kind.Type == protocol.BlockKindTypeHeading
-	st.commitDocBlocksMutationRPC(s, noteID, prev, next, "update block "+updated.ID, platform.IsAppRunning())
+	st.commitDocBlocksMutationRPC(s, noteID, prev, next, "update block "+updated.ID, true)
 	st.bumpBlock(s, updated.ID)
 	if isHeading {
-		bumpSignal(st.outlineRev)
-		st.bumpChrome(s)
+		s.BumpLocal(st.overlayRev, st.chromeRev)
 	}
 }
 
@@ -382,7 +381,7 @@ func (st *Page) insertDocBlockAtRPC(s *state.App, noteID, anchorID string, blk p
 			next = append([]protocol.DocBlock{blk}, next...)
 		}
 	}
-	st.commitDocBlocksMutationRPC(s, noteID, prev, next, "insert block "+blk.ID, platform.IsAppRunning())
+	st.commitDocBlocksMutationRPC(s, noteID, prev, next, "insert block "+blk.ID, true)
 	st.bumpDoc(s)
 }
 
@@ -401,7 +400,7 @@ func (st *Page) deleteDocBlocksBatchRPC(s *state.App, noteID string, blockIDs []
 	ux := st.uxLocked()
 	ux.SelectedBlockIDs = nil
 	ux.SelectionAnchorID = ""
-	st.commitDocBlocksMutationRPC(s, noteID, prev, next, "batch delete blocks", platform.IsAppRunning())
+	st.commitDocBlocksMutationRPC(s, noteID, prev, next, "batch delete blocks", true)
 	st.bumpDoc(s)
 }
 
@@ -426,7 +425,7 @@ func (st *Page) turnIntoDocBlockRPC(s *state.App, noteID, blockID string, target
 	next := note.ReplaceBlockByID(st.DocBlocks, blockID, func(_ *protocol.DocBlock) protocol.DocBlock {
 		return nextBlk
 	})
-	st.commitDocBlocksMutationRPC(s, noteID, prev, next, "turn into "+string(targetKind), platform.IsAppRunning())
+	st.commitDocBlocksMutationRPC(s, noteID, prev, next, "turn into "+string(targetKind), true)
 	st.bumpDoc(s)
 }
 
@@ -436,7 +435,7 @@ func (st *Page) indentDocBlockRPC(s *state.App, noteID, blockID string) bool {
 	if !ok {
 		return false
 	}
-	st.commitDocBlocksMutationRPC(s, noteID, prev, next, "indent block "+blockID, platform.IsAppRunning())
+	st.commitDocBlocksMutationRPC(s, noteID, prev, next, "indent block "+blockID, true)
 	st.bumpDoc(s)
 	return true
 }
@@ -447,7 +446,7 @@ func (st *Page) outdentDocBlockRPC(s *state.App, noteID, blockID string) bool {
 	if !ok {
 		return false
 	}
-	st.commitDocBlocksMutationRPC(s, noteID, prev, next, "outdent block "+blockID, platform.IsAppRunning())
+	st.commitDocBlocksMutationRPC(s, noteID, prev, next, "outdent block "+blockID, true)
 	st.bumpDoc(s)
 	return true
 }
@@ -458,7 +457,7 @@ func (st *Page) splitDocBlockRPC(s *state.App, noteID, blockID, beforeText, afte
 	newID := fmt.Sprintf("blk_%d", st.NextBlockSeq)
 
 	if res, ok := bizblock.SplitListItem(prev, blockID, beforeText, afterText, &newID); ok && res != nil {
-		st.commitDocBlocksMutationRPC(s, noteID, prev, res.Blocks, "split block "+blockID, platform.IsAppRunning())
+		st.commitDocBlocksMutationRPC(s, noteID, prev, res.Blocks, "split block "+blockID, true)
 		st.EditingBlockID = res.Focus.BlockID
 		st.pendingCaret = 0
 		st.EditDraft.Set(afterText)
@@ -476,7 +475,7 @@ func (st *Page) splitDocBlockRPC(s *state.App, noteID, blockID, beforeText, afte
 	}
 	afterPtr := blockID
 	next = note.InsertBlockAfter(next, &afterPtr, newBlk)
-	st.commitDocBlocksMutationRPC(s, noteID, prev, next, "split block "+blockID, platform.IsAppRunning())
+	st.commitDocBlocksMutationRPC(s, noteID, prev, next, "split block "+blockID, true)
 	st.EditingBlockID = newID
 	st.pendingCaret = 0
 	st.EditDraft.Set(afterText)
@@ -490,7 +489,7 @@ func (st *Page) dropDocBlockRPC(s *state.App, noteID, draggedID, targetID string
 	ux.DropTargetID = ""
 	ux.DropTargetEdge = ""
 	next := bizblock.ApplyDropEdge(prev, draggedID, targetID, edge)
-	st.commitDocBlocksMutationRPC(s, noteID, prev, next, "drop block "+draggedID, platform.IsAppRunning())
+	st.commitDocBlocksMutationRPC(s, noteID, prev, next, "drop block "+draggedID, true)
 	st.bumpDoc(s)
 }
 
@@ -511,6 +510,6 @@ func (st *Page) mutateDocTableRPC(s *state.App, noteID, blockID, op string, a, b
 	next := note.ReplaceBlockByID(st.DocBlocks, blockID, func(blk *protocol.DocBlock) protocol.DocBlock {
 		return note.MutateTableBlock(blk, op, a, b, text)
 	})
-	st.commitDocBlocksMutationRPC(s, noteID, prev, next, "table "+op, platform.IsAppRunning())
+	st.commitDocBlocksMutationRPC(s, noteID, prev, next, "table "+op, true)
 	st.bumpDoc(s)
 }

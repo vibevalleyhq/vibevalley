@@ -28,9 +28,6 @@ func (pg *Page) submitChatComposer(s *state.App, repo *RepoEntry, sessionID stri
 	pg.HistoryIdx = 0
 	pg.HistorySavedDraft = ""
 	pg.HistoryRecalled = ""
-	if pg.DraftBySessionID != nil {
-		delete(pg.DraftBySessionID, sessionDraftKey(repo, sessionID))
-	}
 	targetKey := pg.sessionKeyForRepoSessionLocked(repo, sessionID)
 	attIDs, attNames := pg.readComposerAttachmentsForKeyLocked(targetKey)
 	if draft == "" && len(attIDs) == 0 {

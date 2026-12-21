@@ -13,6 +13,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/host/workspace"
 	"vibevalley.dev/vibevalley/gui/state"
+	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
 func renderRightHubPane(
@@ -34,22 +35,15 @@ func renderRightHubPane(
 		).
 		Children(func() {
 			myui.Dynamic(func() {
-				if s != nil && s.Store.Rev != nil {
-					_ = s.Store.Rev.Get()
-				}
+				s.TrackSlices(protocol.SliceMaskSessions)
 				if pg.domains != nil {
-					if pg.domains.RightHubRev != nil {
-						_ = pg.domains.RightHubRev.Get()
-					}
+					state.TrackLocal(pg.domains.RightHubRev)
 					if pg.domains.ActiveRightTab != nil {
 						_ = pg.domains.ActiveRightTab.Get()
 					}
 				}
 				repo := pg.activeRepoLocked()
-				activeTab := pg.ActiveRightTab
-				if activeTab == "" {
-					activeTab = RightTabFiles
-				}
+				activeTab := pg.activeRightTab()
 				changedCount := 0
 				if repo != nil {
 					changedCount = len(repo.Changes)
@@ -61,9 +55,6 @@ func renderRightHubPane(
 			})
 
 			myui.DynamicOn(func() RightHubTab {
-				if s != nil && s.Store.Rev != nil {
-					_ = s.Store.Rev.Get()
-				}
 				var tab RightHubTab
 				if pg.domains != nil && pg.domains.ActiveRightTab != nil {
 					tab = RightHubTab(pg.domains.ActiveRightTab.Get())
@@ -80,14 +71,12 @@ func renderRightHubPane(
 					return
 				}
 				renderTabBody := func() {
-					if s != nil && s.Store.Rev != nil {
-						_ = s.Store.Rev.Get()
-					}
-					if pg.domains != nil && pg.domains.RightHubRev != nil {
-						_ = pg.domains.RightHubRev.Get()
-					}
-					if tab == RightTabTrajectory && pg.domains != nil && pg.domains.FeedRev != nil {
-						_ = pg.domains.FeedRev.Get()
+					s.TrackSlices(protocol.SliceMaskSessions | protocol.SliceMaskBoard)
+					if pg.domains != nil {
+						state.TrackLocal(pg.domains.RightHubRev)
+						if tab == RightTabTrajectory {
+							state.TrackLocal(pg.domains.FeedRev)
+						}
 					}
 					repo := pg.activeRepoLocked()
 					diffMode := pg.DiffMode
@@ -169,22 +158,22 @@ func renderRightHubTabBar(
 			}
 		},
 		OnCollapse: func() {
-			pg.RightPaneOpen = false
+			pg.setRightPaneOpen(false)
 			pg.bumpDomains(s, DomainRightHub)
 		},
 	})
 }
 
 func (pg *Page) switchRightHubTab(s *state.App, tab RightHubTab, toggleIfSame bool) {
-	if toggleIfSame && pg.RightPaneOpen && pg.ActiveRightTab == tab {
-		pg.RightPaneOpen = false
+	if toggleIfSame && pg.rightPaneOpen() && pg.activeRightTab() == tab {
+		pg.setRightPaneOpen(false)
 	} else {
-		pg.RightPaneOpen = true
-		pg.ActiveRightTab = tab
+		pg.setRightPaneOpen(true)
+		pg.setActiveRightTab(tab)
 	}
 	pg.markProjectsPersistDirtyLocked()
 	var hydrate *RepoEntry
-	if pg.RightPaneOpen && tab == RightTabChanges {
+	if pg.rightPaneOpen() && tab == RightTabChanges {
 		hydrate = pg.activeRepoLocked()
 	}
 	if hydrate != nil {
@@ -202,8 +191,8 @@ func (pg *Page) openOrFocusRightTerminal(p design.Palette, s *state.App, repo *R
 	if wt == "" {
 		wt = repo.Path
 	}
-	pg.RightPaneOpen = true
-	pg.ActiveRightTab = RightTabTerminal
+	pg.setRightPaneOpen(true)
+	pg.setActiveRightTab(RightTabTerminal)
 	if len(pg.RightTerminals) == 0 {
 		seq := pg.NextTabSeq
 		pg.NextTabSeq++
@@ -221,7 +210,7 @@ func (pg *Page) openOrFocusRightTerminal(p design.Palette, s *state.App, repo *R
 }
 
 func (pg *Page) openNewRightTerminal(p design.Palette, s *state.App, repo *RepoEntry) {
-	pg.SessionMenuOpenID = ""
+	pg.setSessionMenuOpen("")
 	pg.openOrFocusRightTerminal(p, s, repo)
 }
 
@@ -289,8 +278,8 @@ func (pg *Page) openFileInPrimarySource(s *state.App, repo *RepoEntry, relPath s
 		pg.SelectedFileLang = "image"
 		pg.SelectedFileContent = ""
 		pg.SelectedFileError = errMsg
-		pg.RightPaneOpen = true
-		pg.ActiveRightTab = RightTabFiles
+		pg.setRightPaneOpen(true)
+		pg.setActiveRightTab(RightTabFiles)
 		pg.ActiveOpenFile = displayPath
 
 		found := false
@@ -336,8 +325,8 @@ func (pg *Page) openFileInPrimarySource(s *state.App, repo *RepoEntry, relPath s
 	pg.SelectedFileLang = lang
 	pg.SelectedFileContent = entry.Content
 	pg.SelectedFileError = entry.ErrMsg
-	pg.RightPaneOpen = true
-	pg.ActiveRightTab = RightTabFiles
+	pg.setRightPaneOpen(true)
+	pg.setActiveRightTab(RightTabFiles)
 	pg.ActiveOpenFile = displayPath
 
 	found := false

@@ -1,15 +1,14 @@
 package projects
 
 import (
-	"context"
 	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"vibevalley.dev/vibevalley/gui/components/chat"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
@@ -288,29 +287,19 @@ func (pg *Page) loadEarlierSessionEventsAsync(s *state.App, sessionID string) {
 	pg.SessionLoadingEarlier[sessionID] = true
 	pg.bumpDomains(s, DomainFeed)
 
-	run := func(context.Context) {
-		ctx, cancel := rpcTimeoutCtx()
-		limit := int64(500)
-		o := oldest
-		page, err := s.Bridge.Call(ctx, protocol.OpSessionEventList, protocol.SessionEventListInput{
-			Id:        sessionID,
-			BeforeSeq: &o,
-			Limit:     &limit,
-		})
-		cancel()
-		pg.onMain(s, func() {
-			delete(pg.SessionLoadingEarlier, sessionID)
-			if err == nil {
-				pg.applyEarlierSessionEventsOnMain(sessionID, page)
-			}
-			pg.bumpDomains(s, DomainFeed|DomainRightHub)
-		})
-	}
-	if !platform.IsAppRunning() || !s.HasLiveWindow() {
-		run(context.Background())
-		return
-	}
-	pg.runBackgroundTask("chat-load-earlier-"+sessionID, run)
+	limit := int64(500)
+	o := oldest
+	s.CallOp(pg.ensureTasksLocked(), "chat-load-earlier-"+sessionID, 2*time.Second, protocol.OpSessionEventList, protocol.SessionEventListInput{
+		Id:        sessionID,
+		BeforeSeq: &o,
+		Limit:     &limit,
+	}, func(page protocol.SessionEventPage, err error) {
+		delete(pg.SessionLoadingEarlier, sessionID)
+		if err == nil {
+			pg.applyEarlierSessionEventsOnMain(sessionID, page)
+		}
+		pg.bumpDomains(s, DomainFeed|DomainRightHub)
+	})
 }
 
 func (pg *Page) loadEarlierSessionEventsRPC(s *state.App, sessionID string) {

@@ -5,13 +5,13 @@ import (
 	"fmt"
 	"maps"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	bizblock "vibevalley.dev/vibevalley/gui/components/blockeditor"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/note"
 	"vibevalley.dev/vibevalley/internal/protocol"
@@ -102,31 +102,28 @@ func (st *Page) generateAIImageRPC(s *state.App, noteID, blockID, prompt string)
 		st.bumpDoc(s)
 	}
 
-	run := func() {
-		src := fmt.Sprintf("asset/generated/%s.png", reqID)
-		if s != nil && s.Bridge != nil {
-			if job, err := s.Bridge.Call(context.Background(), protocol.OpMediaImageCreate, protocol.MediaImageRequest{
-				Id:     reqID,
-				Prompt: prompt,
-				Format: protocol.MediaImageFormatText,
-				Width:  1024,
-				Height: 1024,
-			}); err == nil {
-				if job.Attachment != nil && strings.TrimSpace(job.Attachment.Id) != "" {
-					src = fmt.Sprintf("attachment://%s/%s", strings.TrimSpace(job.Attachment.Id), strings.TrimSpace(job.Attachment.Name))
-				} else if strings.TrimSpace(job.Id) != "" {
-					src = fmt.Sprintf("asset/generated/%s.png", strings.TrimSpace(job.Id))
-				}
-			}
-		}
-		st.runOnMain(s, func() { applyGenerated(src) })
-	}
-
-	if platform.IsAppRunning() {
-		st.ensureTasksLocked().Go("notes-ai-image-"+blockID, func(_ context.Context) { run() })
+	defaultSrc := fmt.Sprintf("asset/generated/%s.png", reqID)
+	if s == nil || s.Bridge == nil {
+		applyGenerated(defaultSrc)
 		return
 	}
-	run()
+	s.CallOp(st.ensureTasksLocked(), "notes-ai-image-"+blockID, 30*time.Second, protocol.OpMediaImageCreate, protocol.MediaImageRequest{
+		Id:     reqID,
+		Prompt: prompt,
+		Format: protocol.MediaImageFormatText,
+		Width:  1024,
+		Height: 1024,
+	}, func(job protocol.MediaImageJob, err error) {
+		src := defaultSrc
+		if err == nil {
+			if job.Attachment != nil && strings.TrimSpace(job.Attachment.Id) != "" {
+				src = fmt.Sprintf("attachment://%s/%s", strings.TrimSpace(job.Attachment.Id), strings.TrimSpace(job.Attachment.Name))
+			} else if strings.TrimSpace(job.Id) != "" {
+				src = fmt.Sprintf("asset/generated/%s.png", strings.TrimSpace(job.Id))
+			}
+		}
+		applyGenerated(src)
+	})
 }
 
 func (st *Page) insertWikilinkSelection(s *state.App, noteID, wikilinkText string) {
@@ -181,14 +178,10 @@ func splitDocBlocksIntoSlides(blocks []protocol.DocBlock) [][]protocol.DocBlock 
 }
 
 func renderNotesDocOverlays(p design.Palette, s *state.App, st *Page, activeEntry noteEntry, ctx *bizblock.DocContext) {
-	myui.Dynamic(func() {
-		if st.overlayRev != nil {
-			_ = st.overlayRev.Get()
-		}
-		ux := st.uxLocked()
-		if ux.PresentMode {
-			return
-		}
+	ux := st.uxLocked()
+	if ux.PresentMode {
+		return
+	}
 		selCount := len(ux.SelectedBlockIDs)
 		selMap := maps.Clone(ux.SelectedBlockIDs)
 		wikiOpen := ux.WikilinkMenuOpen
@@ -344,7 +337,6 @@ func renderNotesDocOverlays(p design.Palette, s *state.App, st *Page, activeEntr
 						}
 					})
 			})
-	})
 }
 
 func renderNotesPresentView(p design.Palette, s *state.App, st *Page, activeEntry noteEntry, blocks []protocol.DocBlock) bool {

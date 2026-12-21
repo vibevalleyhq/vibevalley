@@ -360,7 +360,7 @@ func renderCompanionGitDiff(
 			pg.SelectedDiffStaged = cur.Staged
 			repoID := repo.ID
 			pending := &pendingDiffLoad{repoID: repoID, wt: wt, change: cur}
-			if platform.IsAppRunning() {
+			if s != nil && s.IsLiveUI() {
 				pg.bumpDomains(s, DomainRightHub)
 				pg.runBackgroundTask("git-diff-"+cur.Path, func(context.Context) {
 					pg.applyPendingDiffLoad(pending)

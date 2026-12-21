@@ -38,9 +38,9 @@ func TestVV019ProjectsDiffLoadRunsLockFreeAndDropsStaleSelection(t *testing.T) {
 
 	st.Repos = []*RepoEntry{repo}
 	st.ActiveRepoID = repo.ID
-	st.ActiveRightTab = RightTabChanges
+	st.setActiveRightTab(RightTabChanges)
 	st.SelectedDiffPath = "a.go"
-	pending := st.syncActiveRepoSelectionLocked(repo)
+	pending := st.syncActiveRepoSelectionLocked(nil, repo)
 	if pending == nil {
 		t.Fatalf("expected pendingDiffLoad for a.go")
 	}

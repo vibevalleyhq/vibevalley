@@ -1,19 +1,11 @@
 package notes
 
 import (
-	"slices"
-
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/note"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
-
-func bumpSignal(sig *myui.Signal[uint64]) {
-	if sig != nil {
-		sig.Set(sig.Peek() + 1)
-	}
-}
 
 func (st *Page) blockRevSignal(blockID string) *myui.Signal[uint64] {
 	if st.blockRevs == nil {
@@ -42,57 +34,40 @@ func findTopLevelBlockID(blocks []protocol.DocBlock, targetID string) string {
 	return targetID
 }
 
-func (st *Page) syncBlockOrder() {
-	if st.blockOrderRev == nil {
+func (st *Page) bumpAllMountedBlocks(s *state.App) {
+	if len(st.blockRevs) == 0 {
 		return
 	}
-	st.blockLayout = nil
-	ids := make([]string, len(st.DocBlocks))
-	for i := range st.DocBlocks {
-		ids[i] = st.DocBlocks[i].ID
-	}
-	changed := !slices.Equal(st.lastBlockOrder, ids)
-	if changed {
-		st.lastBlockOrder = ids
-	}
-	if changed {
-		bumpSignal(st.blockOrderRev)
-	}
-}
-
-func (st *Page) bumpAllMountedBlocks() {
 	sigs := make([]*myui.Signal[uint64], 0, len(st.blockRevs))
 	for _, sig := range st.blockRevs {
 		sigs = append(sigs, sig)
 	}
-	for _, sig := range sigs {
-		bumpSignal(sig)
-	}
+	s.BumpLocal(sigs...)
 }
 
 func (st *Page) bump(s *state.App) {
 	st.ensureSignalsInitialized()
-	st.syncBlockOrder()
-	st.bumpAllMountedBlocks()
-	s.BumpLocal(st.rev, st.chromeRev, st.docRev, st.coverRev, st.outlineRev, st.overlayRev)
+	st.blockLayout = nil
+	st.bumpAllMountedBlocks(s)
+	s.BumpLocal(st.chromeRev, st.docRev, st.overlayRev)
 }
 
 func (st *Page) bumpChrome(s *state.App) {
 	st.ensureSignalsInitialized()
-	s.BumpLocal(st.chromeRev, st.rev)
+	s.BumpLocal(st.chromeRev)
 }
 
 func (st *Page) bumpDoc(s *state.App) {
 	st.ensureSignalsInitialized()
-	st.syncBlockOrder()
-	st.bumpAllMountedBlocks()
-	s.BumpLocal(st.docRev, st.outlineRev, st.overlayRev)
+	st.blockLayout = nil
+	st.bumpAllMountedBlocks(s)
+	s.BumpLocal(st.docRev, st.overlayRev)
 }
 
 // bumpBlock refreshes only the specified block(s) without rebuilding the scroll
-// container, 3D cover banner, outline rail, overlays, or sidebar/topbar chrome.
+// container, 3D cover banner, collab rail, overlays, or sidebar/topbar chrome.
 func (st *Page) bumpBlock(s *state.App, blockIDs ...string) {
-	st.syncBlockOrder()
+	st.blockLayout = nil
 	seen := make(map[string]struct{}, len(blockIDs))
 	sigs := make([]*myui.Signal[uint64], 0, len(blockIDs))
 	if st.blockRevs == nil {
@@ -114,17 +89,10 @@ func (st *Page) bumpBlock(s *state.App, blockIDs ...string) {
 		}
 		sigs = append(sigs, sig)
 	}
-	for _, sig := range sigs {
-		bumpSignal(sig)
-	}
-	if s != nil {
-		s.Invalidate()
-	}
+	s.BumpLocal(sigs...)
 }
 
 func (st *Page) bumpOverlay(s *state.App) {
-	bumpSignal(st.overlayRev)
-	if s != nil {
-		s.Invalidate()
-	}
+	st.ensureSignalsInitialized()
+	s.BumpLocal(st.overlayRev)
 }

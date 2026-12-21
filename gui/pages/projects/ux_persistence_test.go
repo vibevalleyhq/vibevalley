@@ -60,9 +60,9 @@ func TestPerSessionLayoutComposerDraftIsolationAndPersistence(t *testing.T) {
 	if got := pg.ChatDraft.Peek(); got != "" {
 		t.Fatalf("expected empty draft in sess-b, got %q", got)
 	}
-	bTab := pg.ActiveRightTab
+	bTab := pg.activeRightTab()
 	bOpenFiles := len(pg.OpenFiles)
-	pg.RightPaneOpen = false
+	pg.setRightPaneOpen(false)
 	if bTab != RightTabFiles || bOpenFiles != 0 {
 		t.Fatalf("expected fresh default layout on sess-b, got tab=%q openFiles=%d", bTab, bOpenFiles)
 	}
@@ -102,7 +102,7 @@ func TestPerSessionLayoutComposerDraftIsolationAndPersistence(t *testing.T) {
 		t.Fatalf("expected sess-a layout restored from state.db after restart, got open=%v tab=%q mode=%v files=%d width=%v", rOpen, rTab, rMode, rFiles, pg2.RightPaneWidth.Peek())
 	}
 
-	// Sending a prompt in Session A clears both SessionUI.Draft and DraftBySessionID so no ghost draft resurrects.
+	// Sending a prompt in Session A clears SessionUI.Draft so no ghost draft resurrects.
 	pg2.sendSessionPromptRPC(s, repo2, pg2.ChatDraft.Peek())
 	if got := pg2.ChatDraft.Peek(); got != "" {
 		t.Fatalf("expected empty draft after sending prompt, got %q", got)
@@ -166,11 +166,11 @@ func TestFileToolVerbsAndCollapsedSingleColumnDiffUI(t *testing.T) {
 
 	pg.Repos = []*RepoEntry{repo}
 	pg.ActiveRepoID = repo.ID
-	pg.RightPaneOpen = true
-	pg.ActiveRightTab = RightTabChanges
+	pg.setRightPaneOpen(true)
+	pg.setActiveRightTab(RightTabChanges)
 	pg.SelectedDiffPath = filepath.ToSlash(relFile)
 	pg.VerboseProcess = true
-	pending := pg.syncActiveRepoSelectionLocked(repo)
+	pending := pg.syncActiveRepoSelectionLocked(sh, repo)
 	pg.SessionEvents["sess-ui-1"] = []protocol.SessionEvent{
 		{Seq: 1, Time: 1000, Type: protocol.SessionEventTypeUserMessage, Text: "收敛工具卡片与 Diff 预览"},
 		{Seq: 2, Time: 1200, Type: protocol.SessionEventTypeToolCall, Tool: new("Read gui/components/biz/rich/file_link.go"), Input: new(`{"filePath":"gui/components/biz/rich/file_link.go","StartLine":1,"EndLine":80}`), Ok: new(true)},

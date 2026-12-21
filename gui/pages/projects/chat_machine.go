@@ -6,7 +6,6 @@ import (
 
 	"vibevalley.dev/vibevalley/gui/components/chat"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
@@ -211,8 +210,8 @@ func extractDirectBashCommand(draft string) (string, bool) {
 func (pg *Page) runMachineBashRPC(s *state.App, repo *RepoEntry, sessionID, command string) {
 	machineID := pg.activeMachineIDLocked()
 	expectedKey := pg.activeSessionKeyLocked()
-	if pg.DraftBySessionID != nil {
-		delete(pg.DraftBySessionID, sessionDraftKey(repo, sessionID))
+	if ui := pg.SessionUI[expectedKey]; ui != nil {
+		ui.Draft = ""
 	}
 	var localCwd string
 	if machineID == "" || machineID == protocol.LocalMachineId {
@@ -273,13 +272,13 @@ func (pg *Page) runMachineBashRPC(s *state.App, repo *RepoEntry, sessionID, comm
 			return
 		}
 		if curSID != "" {
-			_, _, _ = pg.fetchSessionEventsAndWake(s, curSID, anchorSeq, platform.IsAppRunning() && s.HasLiveWindow())
+			_, _, _ = pg.fetchSessionEventsAndWake(s, curSID, anchorSeq, s.IsLiveUI())
 		}
 		pg.onMain(s, func() {
 			pg.bumpDomains(s, DomainFeed|DomainComposer)
 		})
 	}
-	if platform.IsAppRunning() && s.HasLiveWindow() {
+	if s.IsLiveUI() {
 		tg.Go("machine-exec-"+machineID, run)
 	} else {
 		run(context.Background())

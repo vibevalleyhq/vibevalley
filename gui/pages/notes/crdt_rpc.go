@@ -7,7 +7,6 @@ import (
 	"time"
 
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/note"
 	"vibevalley.dev/vibevalley/internal/protocol"
@@ -25,7 +24,18 @@ func (st *Page) applySuggestionLocked(id string, accept bool) bool {
 		}
 		if !accept {
 			sug.Status = "rejected"
+			if sug.Raw != nil {
+				sug.Raw.Status = protocol.SuggestionStatusRejected
+			}
 			st.LastStatusMsg = "已忽略建议 " + sug.ID
+			return true
+		}
+		if sug.Server {
+			sug.Status = "accepted"
+			if sug.Raw != nil {
+				sug.Raw.Status = protocol.SuggestionStatusAccepted
+			}
+			st.LastStatusMsg = "已接受建议"
 			return true
 		}
 		if sug.AnchorRange != nil {
@@ -134,14 +144,6 @@ func (st *Page) ensureTasksLocked() *kitcore.TaskGroup {
 	return st.tasks
 }
 
-func (st *Page) wakeFromBackground(s *state.App) {
-	if s != nil && s.HasLiveWindow() {
-		s.UpdateOnMain(func() {
-			st.bump(s)
-		})
-	}
-}
-
 func (st *Page) mountStampWatchers(s *state.App) {
 	if s == nil || s.Store == nil || s.Store.Stamps == nil {
 		return
@@ -176,7 +178,7 @@ func (st *Page) refreshFromStamp(s *state.App, includeTree bool) {
 	}
 	dirty := st.docSave.Dirty() || st.EditingBlockID != ""
 	if includeTree {
-		st.callRPC(s, "stamp-note-list", 10*time.Second, protocol.OpNoteList, protocol.NoteListRequest{}, func(notes []protocol.Note, err error) {
+		s.CallOp(st.ensureTasksLocked(), "notes-stamp-note-list", 10*time.Second, protocol.OpNoteList, protocol.NoteListRequest{}, func(notes []protocol.Note, err error) {
 			if err == nil {
 				st.mergeNoteTree(notes)
 			}
@@ -189,7 +191,7 @@ func (st *Page) refreshFromStamp(s *state.App, includeTree bool) {
 		return
 	}
 	if active.ID != "" && st.ServerSynced {
-		if platform.IsAppRunning() && s.HasLiveWindow() {
+		if s.IsLiveUI() {
 			noteID := active.ID
 			st.ensureTasksLocked().Go("notes-stamp-collab-"+noteID, func(_ context.Context) {
 				bundle := fetchNoteCollabBundle(s, noteID)
@@ -206,7 +208,7 @@ func (st *Page) refreshFromStamp(s *state.App, includeTree bool) {
 }
 
 func (st *Page) scheduleNotesBootstrap(s *state.App) {
-	if s == nil || s.Bridge == nil || !platform.IsAppRunning() {
+	if s == nil || s.Bridge == nil || !s.IsLiveUI() {
 		return
 	}
 	sub := strings.TrimPrefix(strings.TrimSpace(s.CurrentSubRoute()), "/")
@@ -220,24 +222,19 @@ func (st *Page) scheduleNotesBootstrap(s *state.App) {
 	st.loading = true
 	st.lastSubRoute = sub
 	st.noteLoadID = ""
-	tg := st.ensureTasksLocked()
-
-	tg.Go("notes-bootstrap", func(ctx context.Context) {
-		notes, err := s.Bridge.Call(ctx, protocol.OpNoteList, protocol.NoteListRequest{})
-		st.runOnMain(s, func() {
-			selected, ok := st.applyNoteTreeFromServer(notes, err, sub)
-			if !ok {
-				st.loading = false
-				st.bump(s)
-				return
-			}
-			st.loadNoteDetail(s, selected, nil, true)
-		})
+	s.CallOp(st.ensureTasksLocked(), "notes-bootstrap", 15*time.Second, protocol.OpNoteList, protocol.NoteListRequest{}, func(notes []protocol.Note, err error) {
+		selected, ok := st.applyNoteTreeFromServer(notes, err, sub)
+		if !ok {
+			st.loading = false
+			st.bump(s)
+			return
+		}
+		st.loadNoteDetail(s, selected, nil, true)
 	})
 }
 
 func (st *Page) loadNoteDetail(s *state.App, entry noteEntry, verified *protocol.Note, selectAfter bool) {
-	if platform.IsAppRunning() && s != nil && s.HasLiveWindow() {
+	if s != nil && s.IsLiveUI() {
 		st.ensureTasksLocked().Go("notes-detail-"+entry.ID, func(_ context.Context) {
 			bundle := fetchNoteDetailBundle(s, entry, verified)
 			s.UpdateOnMain(func() {
@@ -481,7 +478,7 @@ func (st *Page) createNoteRPC(s *state.App, title string, ty protocol.NoteType, 
 		s.RecordSelection(state.RouteNotes, createdEntry.ID)
 		st.resetBaseView()
 		st.SelectedNoteID.Set(createdEntry.ID)
-		if platform.IsAppRunning() {
+		if s != nil && s.IsLiveUI() {
 			createdID := createdEntry.ID
 			tg.Go("notes-post-create-"+createdID, func(ctx context.Context) {
 				var notes []protocol.Note
@@ -595,7 +592,7 @@ func (st *Page) selectAndLoadNote(s *state.App, entry noteEntry, verified *proto
 	}
 	tg := st.ensureTasksLocked()
 
-	if platform.IsAppRunning() {
+	if s != nil && s.IsLiveUI() {
 		st.bump(s)
 		tg.Go("notes-load-"+entry.ID, func(_ context.Context) {
 			bundle := fetchNoteDetailBundle(s, entry, verified)

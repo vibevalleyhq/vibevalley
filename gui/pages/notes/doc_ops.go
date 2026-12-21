@@ -5,7 +5,6 @@ import (
 	"strings"
 	"time"
 
-	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/note"
 	"vibevalley.dev/vibevalley/internal/protocol"
@@ -98,7 +97,7 @@ func (st *Page) undoDocBlocks(s *state.App, noteID string) bool {
 	if editID != "" {
 		st.EditDraft.Set(editText)
 	}
-	st.commitDocBlocksMutationRPC(s, noteID, prev, cloneDocBlocksSlice(target), "undo", platform.IsAppRunning())
+	st.commitDocBlocksMutationRPC(s, noteID, prev, cloneDocBlocksSlice(target), "undo", true)
 	st.bumpDoc(s)
 	return true
 }
@@ -129,7 +128,7 @@ func (st *Page) redoDocBlocks(s *state.App, noteID string) bool {
 	if editID != "" {
 		st.EditDraft.Set(editText)
 	}
-	st.commitDocBlocksMutationRPC(s, noteID, prev, cloneDocBlocksSlice(target), "redo", platform.IsAppRunning())
+	st.commitDocBlocksMutationRPC(s, noteID, prev, cloneDocBlocksSlice(target), "redo", true)
 	st.bumpDoc(s)
 	return true
 }
@@ -172,11 +171,11 @@ func (st *Page) commitDocBlocksMutationRPC(s *state.App, noteID string, prevBloc
 	write := st.queueDocWriteLocked(s, noteID, summary, mySeq, base, nextBlocks, newTitle)
 	tg := st.ensureTasksLocked()
 
-	if async && platform.IsAppRunning() {
+	if async && s != nil && s.IsLiveUI() {
 		tg.Go("notes-save-"+noteID, func(_ context.Context) {
 			write()
 			st.runOnMain(s, func() {
-				if s != nil && s.HasLiveWindow() {
+				if s.IsLiveUI() {
 					st.bumpChrome(s)
 				}
 			})
@@ -200,7 +199,7 @@ func (st *Page) updateLocalBlockDraftAndScheduleSave(s *state.App, noteID, block
 	mySeq := st.docSave.MarkDraftEdited()
 	tg := st.ensureTasksLocked()
 
-	if !platform.IsAppRunning() || s == nil || s.Bridge == nil || !inDoc {
+	if s == nil || s.Bridge == nil || !s.IsLiveUI() || !inDoc {
 		return
 	}
 
@@ -223,7 +222,7 @@ func (st *Page) updateLocalBlockDraftAndScheduleSave(s *state.App, noteID, block
 			st.ensureTasksLocked().Go("notes-autosave-write-"+noteID, func(_ context.Context) {
 				write()
 				st.runOnMain(s, func() {
-					if s.HasLiveWindow() {
+					if s.IsLiveUI() {
 						st.bumpChrome(s)
 					}
 				})
@@ -272,13 +271,13 @@ func (st *Page) commitInlineBlockEditWithExitRPC(s *state.App, noteID, blockID, 
 			mySeq := st.docSave.BeginImmediateSave()
 			write := st.queueDocWriteLocked(s, noteID, "update block "+blockID, mySeq, prev, curr, st.syncPrimaryHeadingTitleLocked(noteID, curr))
 			tg := st.ensureTasksLocked()
-			if platform.IsAppRunning() {
+			if s != nil && s.IsLiveUI() {
 				tg.Go("notes-commit-"+noteID, func(_ context.Context) {
 					write()
 					sendPresenceRPC(s, noteID, blockID, "edited")
 					st.runOnMain(s, func() {
 						st.recordPresence(blockID)
-						if s != nil && s.HasLiveWindow() {
+						if s.IsLiveUI() {
 							st.bumpChrome(s)
 						}
 					})

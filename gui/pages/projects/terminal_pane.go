@@ -13,6 +13,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/host/workspace"
 	"vibevalley.dev/vibevalley/gui/state"
+	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
 func renderProjectTerminalPane(
@@ -21,19 +22,9 @@ func renderProjectTerminalPane(
 	pg *Page,
 ) {
 	resolveActiveTerm := func() (*RepoEntry, string, *workspace.PTYHandle) {
-		if s != nil {
-			if s.Store != nil {
-				if s.Store.Sessions != nil {
-					_ = s.Store.Sessions.Get()
-				}
-				if s.Store.Board != nil {
-					_ = s.Store.Board.Get()
-				}
-			}
-			s.TrackRev()
-		}
-		if pg.domains != nil && pg.domains.RightHubRev != nil {
-			_ = pg.domains.RightHubRev.Get()
+		s.TrackSlices(protocol.SliceMaskSessions | protocol.SliceMaskBoard)
+		if pg.domains != nil {
+			state.TrackLocal(pg.domains.RightHubRev)
 		}
 		repo := pg.activeRepoLocked()
 		var wt string
@@ -120,8 +111,8 @@ func renderProjectTerminalPane(
 				ide.TerminalSearchBar(p, ide.TerminalSearchBarProps{
 					Query: searchSig,
 					ReadMatchStatus: func(q string) (int, int) {
-						if s != nil {
-							s.TrackRev()
+						if pg.domains != nil {
+							state.TrackLocal(pg.domains.RightHubRev)
 						}
 						searchSt := ptyHandle.SearchStatus()
 						if q != searchSt.Text {
@@ -141,7 +132,7 @@ func renderProjectTerminalPane(
 			})
 
 			// Mount the official Ghostty terminal view via DynamicOn keyed strictly on *myterm.Terminal
-			// so unrelated s.Bump() ticks NEVER rebuild the view, drop focus, or clear its draw hook.
+			// so unrelated coarse ticks NEVER rebuild the view, drop focus, or clear its draw hook.
 			myui.DynamicOn(func() *workspace.PTYHandle {
 				_, _, ptyHandle := resolveActiveTerm()
 				if ptyHandle == nil || ptyHandle.Terminal() == nil {
@@ -169,9 +160,6 @@ func renderProjectTerminalPane(
 							workspace.RenderTerminalHoverPill(p, ptyHandle)
 						})
 					myui.Dynamic(func() {
-						if s != nil {
-							s.TrackRev()
-						}
 						repo, _, curHandle := resolveActiveTerm()
 						if repo == nil || curHandle == nil {
 							return

@@ -8,7 +8,6 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	bizblock "vibevalley.dev/vibevalley/gui/components/blockeditor"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
@@ -282,7 +281,7 @@ func renderNotesSeededDocBody(
 							},
 						},
 					}
-					if platform.IsAppRunning() {
+					if s != nil && s.IsLiveUI() {
 						noteID, blockID := activeEntry.ID, cur.ID
 						st.ensureTasksLocked().Go("notes-seed-todo-"+blockID, func(_ context.Context) {
 							dv, err := sendDocOpsRPC(s, noteID, []protocol.DocMutationOp{op}, "toggle todo "+blockID)

@@ -9,7 +9,6 @@ import (
 	bizblock "vibevalley.dev/vibevalley/gui/components/blockeditor"
 
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/note"
 	"vibevalley.dev/vibevalley/internal/protocol"
@@ -173,54 +172,45 @@ func (st *Page) optimisticRenameNoteRPC(s *state.App, noteID, rawTitle string) b
 	}
 	ux.RenamingNoteID = ""
 	st.LastStatusMsg = "已重命名为 " + newTitle
-	tg := st.ensureTasksLocked()
 	st.bump(s)
 	if s == nil || s.Bridge == nil {
 		return true
 	}
-	commit := func() bool {
-		_, err := s.Bridge.Call(context.Background(), protocol.OpNoteUpdate, protocol.NoteUpdateRequest{ID: protocol.NoteId(noteID), Title: &newTitle})
+	ok := true
+	s.CallOp(st.ensureTasksLocked(), "notes-rename-"+noteID, 10*time.Second, protocol.OpNoteUpdate, protocol.NoteUpdateRequest{ID: protocol.NoteId(noteID), Title: &newTitle}, func(_ protocol.Note, err error) {
 		if err == nil {
 			// A page rename follows the active title only while the first H1 still mirrors it.
-			st.runOnMain(s, func() {
-				if st.SelectedNoteID.Peek() != noteID || st.ActiveTab != notesTabEditor || len(st.DocBlocks) == 0 {
-					return
-				}
-				first := st.DocBlocks[0]
-				h := first.Kind.Heading
-				if h != nil && h.Level == 1 && h.Text == oldTitle {
-					first.Kind.Heading = &protocol.BlockHeading{Level: 1, Text: newTitle}
-					st.updateDocBlockRPC(s, noteID, first)
-				}
-			})
-			return true
+			if st.SelectedNoteID.Peek() != noteID || st.ActiveTab != notesTabEditor || len(st.DocBlocks) == 0 {
+				return
+			}
+			first := st.DocBlocks[0]
+			h := first.Kind.Heading
+			if h != nil && h.Level == 1 && h.Text == oldTitle {
+				first.Kind.Heading = &protocol.BlockHeading{Level: 1, Text: newTitle}
+				st.updateDocBlockRPC(s, noteID, first)
+			}
+			return
 		}
-		st.runOnMain(s, func() {
-			for i := range st.Entries {
-				if st.Entries[i].ID == noteID {
-					st.Entries[i].Title = oldTitle
-					break
-				}
+		ok = false
+		for i := range st.Entries {
+			if st.Entries[i].ID == noteID {
+				st.Entries[i].Title = oldTitle
+				break
 			}
-			if st.ActiveNote != nil && string(st.ActiveNote.ID) == noteID {
-				st.ActiveNote.Title = oldTitle
-			}
-			ux := st.uxLocked()
-			ux.RenamingNoteID = noteID
-			ux.RenameDraft.Set(newTitle)
-			st.LastStatusMsg = "重命名失败，已回滚: " + err.Error()
-			if s.Toasts != nil {
-				s.Toasts.Push(time.Now(), "重命名失败", err.Error(), design.TagToneBad, 4*time.Second)
-			}
-			st.bump(s)
-		})
-		return false
-	}
-	if platform.IsAppRunning() {
-		tg.Go("notes-rename-"+noteID, func(_ context.Context) { _ = commit() })
-		return true
-	}
-	return commit()
+		}
+		if st.ActiveNote != nil && string(st.ActiveNote.ID) == noteID {
+			st.ActiveNote.Title = oldTitle
+		}
+		ux := st.uxLocked()
+		ux.RenamingNoteID = noteID
+		ux.RenameDraft.Set(newTitle)
+		st.LastStatusMsg = "重命名失败，已回滚: " + err.Error()
+		if s.Toasts != nil {
+			s.Toasts.Push(time.Now(), "重命名失败", err.Error(), design.TagToneBad, 4*time.Second)
+		}
+		st.bump(s)
+	})
+	return ok
 }
 
 func (st *Page) isNoteDescendantLocked(candidateID, ancestorID string) bool {
@@ -270,7 +260,6 @@ func (st *Page) optimisticMoveNoteRPC(s *state.App, noteID, newParentID string) 
 	}
 	ux.MovingNoteID = ""
 	st.LastStatusMsg = "已移动笔记目录"
-	tg := st.ensureTasksLocked()
 	st.bump(s)
 	if s == nil || s.Bridge == nil {
 		return true
@@ -280,32 +269,26 @@ func (st *Page) optimisticMoveNoteRPC(s *state.App, noteID, newParentID string) 
 		pid := protocol.NoteId(newParentID)
 		parentPtr = &pid
 	}
-	commit := func() bool {
-		_, err := s.Bridge.Call(context.Background(), protocol.OpNoteTreeMove, protocol.NoteTreeMoveRequest{ID: protocol.NoteId(noteID), ParentId: parentPtr, SortOrder: int64(idx)})
+	ok := true
+	s.CallOp(st.ensureTasksLocked(), "notes-move-"+noteID, 10*time.Second, protocol.OpNoteTreeMove, protocol.NoteTreeMoveRequest{ID: protocol.NoteId(noteID), ParentId: parentPtr, SortOrder: int64(idx)}, func(_ protocol.Note, err error) {
 		if err == nil {
-			return true
+			return
 		}
-		st.runOnMain(s, func() {
-			for i := range st.Entries {
-				if st.Entries[i].ID == noteID {
-					st.Entries[i].ParentID = oldParentID
-					break
-				}
+		ok = false
+		for i := range st.Entries {
+			if st.Entries[i].ID == noteID {
+				st.Entries[i].ParentID = oldParentID
+				break
 			}
-			st.uxLocked().MovingNoteID = noteID
-			st.LastStatusMsg = "移动目录失败，已回滚: " + err.Error()
-			if s.Toasts != nil {
-				s.Toasts.Push(time.Now(), "移动目录失败", err.Error(), design.TagToneBad, 4*time.Second)
-			}
-			st.bump(s)
-		})
-		return false
-	}
-	if platform.IsAppRunning() {
-		tg.Go("notes-move-"+noteID, func(_ context.Context) { _ = commit() })
-		return true
-	}
-	return commit()
+		}
+		st.uxLocked().MovingNoteID = noteID
+		st.LastStatusMsg = "移动目录失败，已回滚: " + err.Error()
+		if s.Toasts != nil {
+			s.Toasts.Push(time.Now(), "移动目录失败", err.Error(), design.TagToneBad, 4*time.Second)
+		}
+		st.bump(s)
+	})
+	return ok
 }
 
 // --- #070: Undo-Over-Confirmation Soft-Delete (8s Trash Staging + NotifyUndo) ---
@@ -357,7 +340,7 @@ func (st *Page) softDeleteNoteRPC(s *state.App, target noteEntry) string {
 		}
 		s.NotifyUndo(title, target.Title, "", notesSoftDeleteTTL, func() { st.restoreSoftDeletedNote(s, trashID) })
 	}
-	if platform.IsAppRunning() {
+	if s != nil && s.IsLiveUI() {
 		tg.Go("notes-soft-delete-"+trashID, func(ctx context.Context) {
 			timer := time.NewTimer(notesSoftDeleteTTL)
 			defer timer.Stop()
@@ -408,13 +391,7 @@ func (st *Page) commitSoftDeletedNote(s *state.App, trashID string) {
 		return
 	}
 	req := protocol.NoteDeleteInput{ID: protocol.NoteId(rec.Entry.ID)}
-	if platform.IsAppRunning() {
-		st.ensureTasksLocked().Go("notes-delete-rpc-"+trashID, func(ctx context.Context) {
-			_ = s.Bridge.CallVoid(ctx, protocol.OpNoteDelete, req)
-		})
-		return
-	}
-	_ = s.Bridge.CallVoid(context.Background(), protocol.OpNoteDelete, req)
+	s.CallOpVoid(st.ensureTasksLocked(), "notes-delete-rpc-"+trashID, 10*time.Second, protocol.OpNoteDelete, req, nil)
 }
 
 func (st *Page) softDeleteNoteFileRPC(s *state.App, noteID string, meta protocol.NoteFileMeta) string {
@@ -452,7 +429,7 @@ func (st *Page) softDeleteNoteFileRPC(s *state.App, noteID string, meta protocol
 		}
 		s.NotifyUndo(title, meta.Path, "", notesSoftDeleteTTL, func() { st.restoreSoftDeletedNoteFile(s, trashID) })
 	}
-	if platform.IsAppRunning() {
+	if s != nil && s.IsLiveUI() {
 		tg.Go("notes-soft-delete-file-"+trashID, func(ctx context.Context) {
 			timer := time.NewTimer(notesSoftDeleteTTL)
 			defer timer.Stop()
