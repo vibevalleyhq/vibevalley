@@ -464,7 +464,7 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 				RequirePermissions:   true,
 				YieldOnPhysicalInput: true,
 				BeforeActionGate: func(gateCtx context.Context, _ string) error {
-					return media.WaitForSpeechHoldClear(gateCtx)
+					return voiceSvc.Runtime().WaitForSpeechHoldClear(gateCtx)
 				},
 			},
 		})

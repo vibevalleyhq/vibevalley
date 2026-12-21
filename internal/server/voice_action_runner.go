@@ -448,7 +448,8 @@ func (l *mossLiveLine) runDelegatedAction(ctx context.Context, created media.Del
 			stepCount++
 			stepN := stepCount
 			now := time.Now()
-			shouldSpeak := now.Sub(lastMilestoneAt) >= 4500*time.Millisecond && !media.IsSpeechHoldActive()
+			rt := l.port.voiceRuntime()
+			shouldSpeak := now.Sub(lastMilestoneAt) >= 4500*time.Millisecond && (rt == nil || !rt.IsSpeechHoldActive())
 			if shouldSpeak {
 				lastMilestoneAt = now
 			}

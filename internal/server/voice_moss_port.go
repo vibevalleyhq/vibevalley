@@ -51,12 +51,21 @@ type mossLivePort struct {
 
 func newMossLivePort(deps mossLivePortDeps) *mossLivePort {
 	p := &mossLivePort{deps: deps}
-	media.SetLiveStateObserver(func(ms media.LiveVoiceState) {
-		if p.deps.Voice != nil {
-			p.deps.Voice.SyncFromMediaState(ms)
-		}
-	})
+	if rt := p.voiceRuntime(); rt != nil {
+		rt.SetLiveStateObserver(func(ms media.LiveVoiceState) {
+			if p.deps.Voice != nil {
+				p.deps.Voice.SyncFromMediaState(ms)
+			}
+		})
+	}
 	return p
+}
+
+func (p *mossLivePort) voiceRuntime() *media.VoiceRuntime {
+	if p == nil || p.deps.Voice == nil {
+		return nil
+	}
+	return p.deps.Voice.Runtime()
 }
 
 // OnPhysicalYield notifies the active MOSS-Live-1.1 call when the human moves the physical mouse or presses Esc.
@@ -116,7 +125,11 @@ func (p *mossLivePort) StartCall(_ context.Context, _ string) error {
 	if !ok || strings.TrimSpace(apiKey) == "" {
 		return fmt.Errorf("MOSS API key not configured")
 	}
-	_, err := media.StartLive(p, liveVoiceOwnerID)
+	rt := p.voiceRuntime()
+	if rt == nil {
+		return fmt.Errorf("voice runtime unavailable")
+	}
+	_, err := rt.StartLive(p, liveVoiceOwnerID)
 	return err
 }
 
@@ -135,13 +148,19 @@ func (p *mossLivePort) StopCall(ctx context.Context, _ string) error {
 	if actionSess != "" && p.deps.Runtime != nil {
 		_ = p.deps.Runtime.CloseSession(ctx, actionSess)
 	}
-	owner := liveVoiceOwnerID
-	_ = media.StopLive(&owner)
+	if rt := p.voiceRuntime(); rt != nil {
+		owner := liveVoiceOwnerID
+		_ = rt.StopLive(&owner)
+	}
 	return nil
 }
 
 func (p *mossLivePort) State() protocol.CallState {
-	ms := media.LiveState("")
+	rt := p.voiceRuntime()
+	if rt == nil {
+		return protocol.CallStateIdle
+	}
+	ms := rt.LiveState("")
 	switch ms.Phase {
 	case media.LiveVoicePhaseConnecting, media.LiveVoicePhaseReconnecting:
 		return protocol.CallStateConnecting
@@ -158,12 +177,18 @@ func (p *mossLivePort) State() protocol.CallState {
 }
 
 func (p *mossLivePort) MuteCall(muted bool) error {
-	_ = media.MuteLive(liveVoiceOwnerID, muted)
+	if rt := p.voiceRuntime(); rt != nil {
+		_ = rt.MuteLive(liveVoiceOwnerID, muted)
+	}
 	return nil
 }
 
 func (p *mossLivePort) SayCall(text string) error {
-	_, err := media.SayLive(liveVoiceOwnerID, text)
+	rt := p.voiceRuntime()
+	if rt == nil {
+		return fmt.Errorf("voice runtime unavailable")
+	}
+	_, err := rt.SayLive(liveVoiceOwnerID, text)
 	return err
 }
 
