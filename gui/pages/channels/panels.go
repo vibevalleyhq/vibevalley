@@ -179,7 +179,7 @@ func pickQuickSwitchTarget(pg *Page, s *shell.Shell, cur QuickSwitchTarget) {
 			s.NotifyInfo(locales.ChannelsQuickSwitcherJ(), uxSwitchLabel(s, "请先打开对应项目", "Open the associated project first"))
 		}
 	case "session":
-		s.OpenTarget(shell.RouteSessions, cur.ID)
+		s.OpenSession(cur.ID)
 	default:
 		s.OpenTarget(shell.RouteChannels, cur.ID)
 	}

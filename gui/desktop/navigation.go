@@ -1,6 +1,8 @@
 package desktop
 
 import (
+	"strings"
+
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
@@ -8,6 +10,7 @@ import (
 // Keep all page-to-page resolution here. The shell only owns the return path.
 func (w *Workbench) bindTargets(s *shell.Shell) {
 	s.OnLinkedNote = func(n protocol.Note) { w.Notes.OpenLinkedNote(s, n) }
+	s.OnOpenSession = func(id string) bool { return w.openSessionInContext(s, id) }
 	s.CurrentObject = func(route shell.RouteID) string {
 		switch route {
 		case shell.RouteBoard:
@@ -16,8 +19,6 @@ func (w *Workbench) bindTargets(s *shell.Shell) {
 			return w.Notes.SelectedNoteID.Peek()
 		case shell.RouteChannels:
 			return w.Channels.SelectedChannel()
-		case shell.RouteSessions:
-			return w.Sessions.SelectedSession()
 		}
 		return ""
 	}
@@ -39,15 +40,6 @@ func (w *Workbench) bindTargets(s *shell.Shell) {
 					}
 				}
 			}
-		case shell.RouteSessions:
-			if ss := s.Bridge.Sessions(); ss != nil {
-				for _, session := range ss.Sessions {
-					if string(session.Id) == id {
-						w.Sessions.OpenTrajectory(session)
-						return true
-					}
-				}
-			}
 		case shell.RouteProjects:
 			return w.Projects.LocateRepo(s, id)
 		case shell.RouteNotes:
@@ -57,4 +49,51 @@ func (w *Workbench) bindTargets(s *shell.Shell) {
 		}
 		return false
 	}
+}
+
+func (w *Workbench) openSessionInContext(s *shell.Shell, sessionID string) bool {
+	sid := strings.TrimSpace(sessionID)
+	if sid == "" || s == nil {
+		return false
+	}
+	var found *protocol.SessionView
+	if s.Bridge != nil {
+		if ss := s.Bridge.Sessions(); ss != nil {
+			for i := range ss.Sessions {
+				if string(ss.Sessions[i].Id) == sid {
+					sess := ss.Sessions[i]
+					found = &sess
+					break
+				}
+			}
+		}
+	}
+	if found != nil {
+		if found.Issue != nil && strings.TrimSpace(*found.Issue) != "" {
+			s.OpenTarget(shell.RouteBoard, strings.TrimSpace(*found.Issue))
+			return true
+		}
+		if found.Channel != nil && strings.TrimSpace(*found.Channel) != "" {
+			s.OpenTarget(shell.RouteChannels, strings.TrimSpace(*found.Channel))
+			return true
+		}
+		var repo, cwd string
+		if found.Repo != nil {
+			repo = strings.TrimSpace(*found.Repo)
+		}
+		if found.Cwd != nil {
+			cwd = strings.TrimSpace(*found.Cwd)
+		}
+		if w.Projects.FocusWorkspaceSession(s, sid, repo, cwd, found.Runtime) {
+			return true
+		}
+	}
+	if w.Projects.FocusExistingSession(s, sid) {
+		return true
+	}
+	if found != nil {
+		s.NavigateFrom(string(shell.RouteProjects) + "/" + sid)
+		return true
+	}
+	return false
 }

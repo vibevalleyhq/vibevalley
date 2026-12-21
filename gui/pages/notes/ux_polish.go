@@ -919,7 +919,7 @@ func (st *Page) navigateToNoteBacklink(s *shell.Shell, item noteBacklinkItem) {
 		s.OpenTarget(shell.RouteBoard, item.ID)
 		return
 	}
-	s.OpenTarget(shell.RouteSessions, item.ID)
+	s.OpenSession(item.ID)
 }
 
 func renderNotesBacklinksPill(p design.Palette, s *shell.Shell, st *Page, links []noteBacklinkItem) {

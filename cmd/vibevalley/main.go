@@ -511,7 +511,11 @@ func bootDesktopApp(ctx context.Context, opts DesktopOptions) (*DesktopApp, erro
 	app.Menu = platform.BuildAppMenu(platform.MenuActions{
 		NewLabel:         sh.NewLabel(),
 		OnNewItem:        sh.NewItem,
-		OnNewTerminal:    func() { sh.Navigate(string(shell.RouteSessions)) },
+		OnNewTerminal: func() {
+			if sh.OnOpenTerminal != nil {
+				sh.OnOpenTerminal("")
+			}
+		},
 		OnCommandPalette: func() { sh.ToggleCommandPalette() },
 		OnToggleSidebar:  func() { sh.SidebarOpen = !sh.SidebarOpen; sh.BumpChrome() },
 		OnToggleIsland: func() {

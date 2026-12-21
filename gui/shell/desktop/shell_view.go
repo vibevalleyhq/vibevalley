@@ -91,12 +91,11 @@ func buildShellRootRow(s *Shell, p design.Palette) myui.Element {
 		OnShortcut(myui.Cmd, myui.Key1, func() { s.Navigate(string(RouteChannels)) }).
 		OnShortcut(myui.Cmd, myui.Key2, func() { s.Navigate(string(RouteBoard)) }).
 		OnShortcut(myui.Cmd, myui.Key3, func() { s.Navigate(string(RouteProjects)) }).
-		OnShortcut(myui.Cmd, myui.Key4, func() { s.Navigate(string(RouteSessions)) }).
-		OnShortcut(myui.Cmd, myui.Key5, func() { s.Navigate(string(RouteNotes)) }).
-		OnShortcut(myui.Cmd, myui.Key6, func() { s.Navigate(string(RouteMedia)) }).
-		OnShortcut(myui.Cmd, myui.Key7, func() { s.Navigate(string(RouteFarm)) }).
-		OnShortcut(myui.Cmd, myui.Key8, func() { s.Navigate(string(RouteRuntimes)) }).
-		OnShortcut(myui.Cmd, myui.Key9, func() { s.Navigate(string(RouteAgents)) }).
+		OnShortcut(myui.Cmd, myui.Key4, func() { s.Navigate(string(RouteNotes)) }).
+		OnShortcut(myui.Cmd, myui.Key5, func() { s.Navigate(string(RouteMedia)) }).
+		OnShortcut(myui.Cmd, myui.Key6, func() { s.Navigate(string(RouteFarm)) }).
+		OnShortcut(myui.Cmd, myui.Key7, func() { s.Navigate(string(RouteRuntimes)) }).
+		OnShortcut(myui.Cmd, myui.Key8, func() { s.Navigate(string(RouteAgents)) }).
 		OnShortcut(myui.Cmd|myui.Shift, myui.KeyV, func() { s.ToggleVoiceCall(string(s.Route)) }).
 		OnShortcut(myui.Cmd|myui.Shift, myui.KeyM, func() { s.ToggleVoiceMute() }).
 		OnShortcut(myui.Cmd|myui.Shift, myui.KeyPeriod, func() { s.EmergencyStopComputerAndVoiceTask() }).
@@ -645,7 +644,7 @@ func routeDisplayName(r RouteID) string {
 		return "总览"
 	case RouteBoard:
 		return "工单"
-	case RouteProjects, RouteSessions:
+	case RouteProjects:
 		return "项目"
 	case RouteChannels:
 		return "频道"

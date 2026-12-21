@@ -27,7 +27,6 @@ import (
 	pagesnotes "vibevalley.dev/vibevalley/gui/pages/notes"
 	pagesprojects "vibevalley.dev/vibevalley/gui/pages/projects"
 	pagesruntimes "vibevalley.dev/vibevalley/gui/pages/runtimes"
-	pagessessions "vibevalley.dev/vibevalley/gui/pages/sessions"
 	pagessettings "vibevalley.dev/vibevalley/gui/pages/settings"
 	pagesstory "vibevalley.dev/vibevalley/gui/pages/story"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
@@ -70,11 +69,12 @@ type Workbench struct {
 	Dashboard *pagesdashboard.Page
 	Settings  *pagessettings.Page
 	Story     *pagesstory.Page
-	Sessions  *pagessessions.Page
 	Board     *pagesboard.Page
 	Notes     *pagesnotes.Page
 	Channels  *pageschannels.Page
 	Projects  *pagesprojects.Page
+
+	split *splitPane
 
 	// Standalone modal components
 	ShareStudio *sharecard.Studio
@@ -143,11 +143,11 @@ func NewWorkbench() *Workbench {
 		Dashboard:   pagesdashboard.New(),
 		Settings:    pagessettings.New(),
 		Story:       pagesstory.New(),
-		Sessions:    pagessessions.New(),
 		Board:       pagesboard.New(),
 		Notes:       pagesnotes.New(),
 		Channels:    pageschannels.New(),
 		Projects:    pagesprojects.New(),
+		split:       newSplitPane(),
 		ShareStudio: sharecard.NewStudio(sharecard.HostHooks{}),
 		Lightbox:    sharecard.NewLightbox(sharecard.HostHooks{}),
 	}
@@ -162,9 +162,6 @@ func NewWorkbench() *Workbench {
 	selectIssue := func(issueID protocol.IssueId) {
 		w.Board.SetSelectedIssue(issueID)
 	}
-	selectSession := func(sessionID string) {
-		w.Sessions.SetSelectedSession(sessionID)
-	}
 	hasProvider := func(s *shell.Shell) bool {
 		return w.Settings.HasConfiguredAIProvider(s)
 	}
@@ -172,12 +169,8 @@ func NewWorkbench() *Workbench {
 		w.Settings.RenderNoProviderOnboardingBanner(s, p)
 	}
 
-	w.Sessions.OnOpenMarkdownLink = openMarkdownLink
 	w.Runtimes.OnStartChat = w.Projects.OpenRuntimeChat
 	w.Runtimes.HasConfiguredProvider = hasProvider
-	w.Runtimes.OnOpenDashboardTab = func(tab string) {
-		w.Dashboard.SetTab(tab)
-	}
 	w.Agents.OnOpenChat = w.Channels.OpenDirectChannel
 	w.Agents.OnSelectIssue = selectIssue
 
@@ -198,14 +191,7 @@ func NewWorkbench() *Workbench {
 	w.Board.OnOpenMarkdownLink = openMarkdownLink
 	w.Board.OnOpenProject = w.Projects.OpenLocalProject
 	w.Board.OnOpenSession = func(s *shell.Shell, sessionID string) {
-		sid := strings.TrimSpace(sessionID)
-		if sid == "" {
-			return
-		}
-		if w.Projects.FocusExistingSession(s, sid) {
-			return
-		}
-		s.OpenTarget(shell.RouteSessions, sid)
+		s.OpenSession(sessionID)
 	}
 	w.Board.OnStartIssueInProjects = func(s *shell.Shell, iss protocol.Issue) {
 		if sid := w.Board.ActiveSessionIDForIssue(s, iss.Id); sid != "" {
@@ -261,7 +247,6 @@ func NewWorkbench() *Workbench {
 		_ = w.Settings.UpdateConnectorOutboxSettings(s, cfg)
 	}
 
-	w.Projects.OnSelectSession = selectSession
 	w.Projects.OnOpenMarkdownLink = openMarkdownLink
 	w.Projects.OnOpenImageLightbox = func(_ *shell.Shell, filePath, title string) {
 		w.Lightbox.Open(filePath, title)
@@ -391,7 +376,7 @@ func (w *Workbench) Bind(s *shell.Shell) {
 		w.Projects.OpenNewSession(s)
 	}
 	s.OnCreateShareCard = func() {
-		text, source, model := w.Projects.ActiveShareContext(w.Sessions.SelectedSession())
+		text, source, model := w.Projects.ActiveShareContext("")
 		if source == "" {
 			source = "VibeValley"
 		}
@@ -414,10 +399,10 @@ func (w *Workbench) Bind(s *shell.Shell) {
 		}
 	}
 	s.OnOpenTerminal = func(cwd string) {
-		w.Sessions.OpenTerminal(s, cwd)
+		w.split.OpenTerminal(s, cwd)
 	}
 	s.OnOpenFile = func(path string, _ int) {
-		openPathInSplitViewer(w, s, path)
+		w.split.OpenFile(s, path)
 	}
 	s.OnOpenIslandTarget = func(target island.IslandClickTarget) {
 		w.openIslandTarget(s, target)
@@ -433,11 +418,7 @@ func (w *Workbench) openIslandTarget(s *shell.Shell, target island.IslandClickTa
 		s.Navigate(string(shell.RouteInbox))
 	case island.IslandTargetWorkspaceSession:
 		if !w.Projects.FocusWorkspaceSession(s, target.SessionID, target.Repo, target.Cwd, target.Runtime) {
-			if target.SessionID != "" {
-				s.OpenTarget(shell.RouteSessions, target.SessionID)
-			} else {
-				s.Navigate(string(shell.RouteProjects))
-			}
+			s.OpenSession(target.SessionID)
 		}
 	case island.IslandTargetChannel:
 		if target.ChannelID != "" {
@@ -475,9 +456,7 @@ func (w *Workbench) openIslandTarget(s *shell.Shell, target island.IslandClickTa
 			s.Navigate(string(shell.RouteChannels))
 		}
 	case island.IslandTargetSessionRun:
-		if !w.Projects.FocusExistingSession(s, target.SessionID) {
-			s.OpenTarget(shell.RouteSessions, target.SessionID)
-		}
+		s.OpenSession(target.SessionID)
 	default:
 		if target.IssueID != "" {
 			s.OpenTarget(shell.RouteBoard, target.IssueID)
@@ -497,7 +476,7 @@ func (w *Workbench) Close() {
 	w.mu.Lock()
 	rpcTG := w.rpcTasks
 	w.rpcTasks = nil
-	sessionsPg := w.Sessions
+	sp := w.split
 	projectsPg := w.Projects
 	notesPg := w.Notes
 	boardPg := w.Board
@@ -516,8 +495,8 @@ func (w *Workbench) Close() {
 		lightbox.Close()
 	}
 
-	if sessionsPg != nil {
-		sessionsPg.Close()
+	if sp != nil {
+		sp.Close()
 	}
 	if rpcTG != nil {
 		_ = rpcTG.Shutdown(time.Second)
@@ -583,8 +562,6 @@ func (w *Workbench) RenderRoute(s *shell.Shell) {
 		w.Board.Render(s)
 	case shell.RouteDashboard:
 		w.Dashboard.Render(s)
-	case shell.RouteSessions:
-		w.Sessions.Render(s)
 	case shell.RouteInbox:
 		w.Inbox.Render(s)
 	case shell.RouteMedia:
@@ -612,7 +589,7 @@ func (w *Workbench) RenderRoute(s *shell.Shell) {
 
 // RenderSplitPane renders the right-hand split pane (GPU Terminal or File/Diff Viewer).
 func (w *Workbench) RenderSplitPane(s *shell.Shell) {
-	w.Sessions.RenderSplitPane(s)
+	w.split.Render(s)
 }
 
 // OpenNotesLibrary opens the Notes library view.
@@ -679,20 +656,4 @@ func (w *Workbench) handleDesktopMarkdownLink(s *shell.Shell, rawURL string) {
 		}
 		_ = platform.OpenExternalURL(trimmed)
 	}
-}
-
-func openPathInSplitViewer(w *Workbench, s *shell.Shell, path string) {
-	var loaded string
-	var loadedOK bool
-	if path != "" {
-		if data, err := os.ReadFile(path); err == nil {
-			if len(data) > 64*1024 {
-				loaded = string(data[:64*1024]) + "\n// ... truncated at 64 KiB ..."
-			} else {
-				loaded = string(data)
-			}
-			loadedOK = true
-		}
-	}
-	w.Sessions.OpenFileInViewer(s, path, loaded, loadedOK)
 }

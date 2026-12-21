@@ -66,24 +66,21 @@ func TestShellCommandsLocalizedAndDynamicEntities(t *testing.T) {
 		return false, "", ""
 	}
 
-	// Verify monotonic Cmd+1..9 matching DefaultNavItems visual order + dedicated Inbox shortcut.
+	// Verify monotonic Cmd+1..8 matching DefaultNavItems visual order + dedicated Inbox shortcut.
 	if ok, _, sc := findCmd("nav-channels"); !ok || sc != FormatShortcut("Cmd+1") {
 		t.Fatalf("nav-channels shortcut = %q (ok=%v), want %q", sc, ok, FormatShortcut("Cmd+1"))
 	}
 	if ok, _, sc := findCmd("nav-board"); !ok || sc != FormatShortcut("Cmd+2") {
 		t.Fatalf("nav-board shortcut = %q (ok=%v), want %q", sc, ok, FormatShortcut("Cmd+2"))
 	}
-	if ok, _, sc := findCmd("nav-sessions"); !ok || sc != FormatShortcut("Cmd+4") {
-		t.Fatalf("nav-sessions shortcut = %q (ok=%v), want %q", sc, ok, FormatShortcut("Cmd+4"))
+	if ok, _, sc := findCmd("nav-notes"); !ok || sc != FormatShortcut("Cmd+4") {
+		t.Fatalf("nav-notes shortcut = %q (ok=%v), want %q", sc, ok, FormatShortcut("Cmd+4"))
 	}
-	if ok, _, sc := findCmd("nav-notes"); !ok || sc != FormatShortcut("Cmd+5") {
-		t.Fatalf("nav-notes shortcut = %q (ok=%v), want %q", sc, ok, FormatShortcut("Cmd+5"))
+	if ok, _, sc := findCmd("nav-media"); !ok || sc != FormatShortcut("Cmd+5") {
+		t.Fatalf("nav-media shortcut = %q (ok=%v), want %q", sc, ok, FormatShortcut("Cmd+5"))
 	}
-	if ok, _, sc := findCmd("nav-media"); !ok || sc != FormatShortcut("Cmd+6") {
-		t.Fatalf("nav-media shortcut = %q (ok=%v), want %q", sc, ok, FormatShortcut("Cmd+6"))
-	}
-	if ok, _, sc := findCmd("nav-agents"); !ok || sc != FormatShortcut("Cmd+9") {
-		t.Fatalf("nav-agents shortcut = %q (ok=%v), want %q", sc, ok, FormatShortcut("Cmd+9"))
+	if ok, _, sc := findCmd("nav-agents"); !ok || sc != FormatShortcut("Cmd+8") {
+		t.Fatalf("nav-agents shortcut = %q (ok=%v), want %q", sc, ok, FormatShortcut("Cmd+8"))
 	}
 	if ok, _, sc := findCmd("nav-inbox"); !ok || sc != FormatShortcut("Cmd+I") {
 		t.Fatalf("nav-inbox shortcut = %q (ok=%v), want %q", sc, ok, FormatShortcut("Cmd+I"))
@@ -588,17 +585,19 @@ func TestRailDirectRunsAndMediaWithoutMoreMenu(t *testing.T) {
 	if _, ok := tt.Find(locales.RailMore()); ok {
 		t.Fatal("expected More button removed from left rail")
 	}
-	runsSlot, okRuns := tt.Find(locales.WebBasePlaceRunsLabel())
-	mediaSlot, okMedia := tt.Find(locales.WebBasePlaceMediaLabel())
-	if !okRuns || runsSlot.Empty() || !okMedia || mediaSlot.Empty() {
-		t.Fatalf("expected Runs and Media directly visible in left rail, got runs=%+v (%v) media=%+v (%v)", runsSlot, okRuns, mediaSlot, okMedia)
+	if _, ok := tt.Find(locales.WebBasePlaceRunsLabel()); ok {
+		t.Fatal("expected standalone Runs button removed from left rail")
 	}
-	if err := tt.Click(locales.WebBasePlaceRunsLabel()); err != nil {
-		t.Fatalf("click Runs rail button: %v", err)
+	mediaSlot, okMedia := tt.Find(locales.WebBasePlaceMediaLabel())
+	if !okMedia || mediaSlot.Empty() {
+		t.Fatalf("expected Media directly visible in left rail, got media=%+v (%v)", mediaSlot, okMedia)
+	}
+	if err := tt.Click(locales.WebBasePlaceMediaLabel()); err != nil {
+		t.Fatalf("click Media rail button: %v", err)
 	}
 	tt.Frame()
-	if sh.Route != RouteSessions {
-		t.Fatalf("expected RouteSessions after clicking Runs, got %s", sh.Route)
+	if sh.Route != RouteMedia {
+		t.Fatalf("expected RouteMedia after clicking Media, got %s", sh.Route)
 	}
 	if len(tt.Untracked()) != 0 || len(tt.StaticEffects()) != 0 {
 		t.Errorf("untracked %v, static effects %v", tt.Untracked(), tt.StaticEffects())

@@ -168,9 +168,6 @@ func (s *Shell) navigate(path string, retainSource bool) {
 	case strings.HasPrefix(p, "/projects"), strings.HasPrefix(p, "/repos"), strings.HasPrefix(p, "/workspace"):
 		s.Route = RouteProjects
 		s.SubRoute = strings.TrimPrefix(strings.TrimPrefix(strings.TrimPrefix(p, "/projects"), "/repos"), "/workspace")
-	case strings.HasPrefix(p, "/sessions"), strings.HasPrefix(p, "/terminal"):
-		s.Route = RouteSessions
-		s.SubRoute = strings.TrimPrefix(strings.TrimPrefix(p, "/sessions"), "/terminal")
 	case strings.HasPrefix(p, "/channels"), strings.HasPrefix(p, "/chat"):
 		s.Route = RouteChannels
 		s.SubRoute = strings.TrimPrefix(strings.TrimPrefix(p, "/channels"), "/chat")
@@ -270,12 +267,11 @@ func (s *Shell) Commands() []widgets.CommandItem {
 		{ID: "nav-channels", Title: locales.WebBasePlaceChatLabel(), Category: catNav, Icon: "chat", Shortcut: FormatShortcut("Cmd+1"), Action: func() { s.Navigate(string(RouteChannels)) }},
 		{ID: "nav-board", Title: locales.WebBasePlaceIssuesLabel(), Category: catNav, Icon: "issues", Shortcut: FormatShortcut("Cmd+2"), Action: func() { s.Navigate(string(RouteBoard)) }},
 		{ID: "nav-projects", Title: locales.WebBasePlaceWorkspaceName(), Category: catNav, Icon: "terminal", Shortcut: FormatShortcut("Cmd+3"), Action: func() { s.Navigate(string(RouteProjects)) }},
-		{ID: "nav-sessions", Title: locales.DashboardRuns(), Category: catNav, Icon: "clock", Shortcut: FormatShortcut("Cmd+4"), Action: func() { s.Navigate(string(RouteSessions)) }},
-		{ID: "nav-notes", Title: locales.WebBasePlaceContentLabel(), Category: catNav, Icon: "notes", Shortcut: FormatShortcut("Cmd+5"), Action: func() { s.Navigate(string(RouteNotes)) }},
-		{ID: "nav-media", Title: locales.MediaMediaLibrary(), Category: catNav, Icon: "media", Shortcut: FormatShortcut("Cmd+6"), Action: func() { s.Navigate(string(RouteMedia)) }},
-		{ID: "nav-farm", Title: locales.WebBasePlaceFarmLabel(), Category: catNav, Icon: "farm", Shortcut: FormatShortcut("Cmd+7"), Action: func() { s.Navigate(string(RouteFarm)) }},
-		{ID: "nav-runtimes", Title: locales.WebBasePlaceRuntimesLabel(), Category: catNav, Icon: "runtimes", Shortcut: FormatShortcut("Cmd+8"), Action: func() { s.Navigate(string(RouteRuntimes)) }},
-		{ID: "nav-agents", Title: locales.WebBasePlaceTeamLabel(), Category: catNav, Icon: "agents", Shortcut: FormatShortcut("Cmd+9"), Action: func() { s.Navigate(string(RouteAgents)) }},
+		{ID: "nav-notes", Title: locales.WebBasePlaceContentLabel(), Category: catNav, Icon: "notes", Shortcut: FormatShortcut("Cmd+4"), Action: func() { s.Navigate(string(RouteNotes)) }},
+		{ID: "nav-media", Title: locales.MediaMediaLibrary(), Category: catNav, Icon: "media", Shortcut: FormatShortcut("Cmd+5"), Action: func() { s.Navigate(string(RouteMedia)) }},
+		{ID: "nav-farm", Title: locales.WebBasePlaceFarmLabel(), Category: catNav, Icon: "farm", Shortcut: FormatShortcut("Cmd+6"), Action: func() { s.Navigate(string(RouteFarm)) }},
+		{ID: "nav-runtimes", Title: locales.WebBasePlaceRuntimesLabel(), Category: catNav, Icon: "runtimes", Shortcut: FormatShortcut("Cmd+7"), Action: func() { s.Navigate(string(RouteRuntimes)) }},
+		{ID: "nav-agents", Title: locales.WebBasePlaceTeamLabel(), Category: catNav, Icon: "agents", Shortcut: FormatShortcut("Cmd+8"), Action: func() { s.Navigate(string(RouteAgents)) }},
 		{ID: "nav-story", Title: titleStory, Category: catNav, Icon: "catalog", Keywords: []string{"story", "storybook", "components", "组件", "设计系统"}, Action: func() { s.Navigate(string(RouteStory)) }},
 		{ID: "nav-inbox", Title: titleInbox, Category: catNav, Icon: "inbox", Shortcut: FormatShortcut("Cmd+I"), Action: func() { s.Navigate(string(RouteInbox)) }},
 		{ID: "nav-settings", Title: locales.WebBasePlaceSettingsLabel(), Category: catApp, Icon: "settings", Shortcut: FormatShortcut("Cmd+,"), Action: func() { s.Navigate(string(RouteSettings)) }},

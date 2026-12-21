@@ -168,7 +168,7 @@ func renderAgentHeroActions(
 				Tooltip(design.PickLocale(zh, "查看最近轨迹", "Open Trajectory")).
 				OnClick(func() {
 					if s != nil {
-						s.OpenTarget(shell.RouteSessions, activeSess)
+						s.OpenSession(activeSess)
 					}
 				})
 		}
@@ -368,7 +368,7 @@ func renderAgentWorkspaceSessionSection(s *shell.Shell, p design.Palette, st *Pa
 			if sessID != "" {
 				design.ActionButtonWithIcon("clock", design.PickLocale(zh, "查看轨迹", "Open Trajectory"), design.ButtonSecondary, p).
 					Label("agent-open-trajectory-ops").
-					OnClick(func() { s.OpenTarget(shell.RouteSessions, sessID) })
+					OnClick(func() { s.OpenSession(sessID) })
 			}
 			design.ActionButtonWithIcon("stop", locales.AgentsStopSession(), design.ButtonSecondary, p).OnClick(func() {
 				stopAgentWorkspaceSession(s, st, sessID)

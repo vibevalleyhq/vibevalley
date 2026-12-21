@@ -233,7 +233,7 @@ func (s *Shell) openIslandTargetOnMain(id string) {
 	case island.IslandTargetOrchestrator:
 		s.Navigate(string(RouteChannels))
 	case island.IslandTargetSessionRun:
-		s.Navigate(string(RouteSessions) + "/" + target.SessionID)
+		s.OpenSession(target.SessionID)
 	default:
 		s.Navigate(string(RouteBoard) + "/" + target.IssueID)
 	}

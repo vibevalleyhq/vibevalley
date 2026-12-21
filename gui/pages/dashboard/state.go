@@ -1,4 +1,4 @@
-// Package dashboard implements the desktop Workbench Overview, Retro, and Runs dashboard page.
+// Package dashboard implements the desktop Workbench Overview and Retro dashboard page.
 package dashboard
 
 import (
@@ -27,9 +27,8 @@ type dashboardUXState struct {
 // Page owns UI state, digest/retro caches, and navigation callbacks for `/dashboard`.
 type Page struct {
 	mu                sync.Mutex
-	tab               string // "overview" | "retro" | "runs"
+	tab               string // "overview" | "retro"
 	retroWindow       protocol.RetroWindow
-	runsFilter        string // "all" | "active" | "ended"
 	digest            *protocol.MorningDigest
 	digestLoaded      bool
 	digestBoardSeq    int64
@@ -56,7 +55,6 @@ func New() *Page {
 	return &Page{
 		tab:             "overview",
 		retroWindow:     protocol.RetroWindowDays7,
-		runsFilter:      "all",
 		triageConfirmed: map[string]bool{},
 		triageDismissed: map[string]bool{},
 		ux: &dashboardUXState{
@@ -286,7 +284,7 @@ func (st *Page) openDecisionTarget(s *shell.Shell, item dashboardAttentionItem) 
 	case "issue":
 		s.OpenTarget(shell.RouteBoard, item.IssueID)
 	case "session":
-		s.OpenTarget(shell.RouteSessions, item.SessionID)
+		s.OpenSession(item.SessionID)
 	case "channel":
 		s.OpenTarget(shell.RouteChannels, item.ChannelID)
 	default:

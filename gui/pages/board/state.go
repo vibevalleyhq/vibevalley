@@ -200,7 +200,7 @@ func (pg *Page) openSession(s *shell.Shell, sessionID string) {
 		pg.OnOpenSession(s, sid)
 		return
 	}
-	s.OpenTarget(shell.RouteSessions, sid)
+	s.OpenSession(sid)
 }
 
 // ActiveSessionIDForIssue returns the active working session ID for an issue when one exists.

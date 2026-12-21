@@ -855,7 +855,7 @@ func (pg *Page) renderChannelLiveActivityBar(s *shell.Shell, p design.Palette, c
 									Style(style.Height(22), style.PaddingX(6)).
 									OnClick(func() {
 										if s != nil {
-											s.OpenTarget(shell.RouteSessions, cur.SessionID)
+											s.OpenSession(cur.SessionID)
 										}
 									})
 								if cur.Active {

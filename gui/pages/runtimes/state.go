@@ -25,7 +25,6 @@ import (
 // Page owns UI state and env/MCP editors for the `/runtimes` route.
 type Page struct {
 	mu                    sync.Mutex
-	OnOpenDashboardTab    func(tab string)
 	OnStartChat           func(*shell.Shell, string)
 	HasConfiguredProvider func(*shell.Shell) bool
 	pendingSettings       map[string]bool

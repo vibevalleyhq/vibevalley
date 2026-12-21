@@ -35,7 +35,6 @@ const (
 	RouteDashboard RouteID = "/dashboard"
 	RouteBoard     RouteID = "/board"
 	RouteProjects  RouteID = "/projects"
-	RouteSessions  RouteID = "/sessions"
 	RouteChannels  RouteID = "/channels"
 	RouteInbox     RouteID = "/inbox"
 	RouteNotes     RouteID = "/notes"
@@ -64,7 +63,6 @@ var DefaultNavItems = []NavItem{
 	{Route: RouteChannels, Path: "/channels", Icon: "chat", Label: "Channels", LabelFn: locales.WebBasePlaceChatLabel, Group: "work"},
 	{Route: RouteBoard, Path: "/board", Icon: "issues", Label: "Board", LabelFn: locales.WebBasePlaceIssuesLabel, Group: "work"},
 	{Route: RouteProjects, Path: "/projects", Icon: "terminal", Label: "Projects", LabelFn: locales.WebBasePlaceWorkspaceName, Group: "work"},
-	{Route: RouteSessions, Path: "/sessions", Icon: "clock", Label: "Sessions", LabelFn: locales.WebBasePlaceRunsLabel, Group: "work"},
 	{Route: RouteNotes, Path: "/notes", Icon: "notes", Label: "Notes", LabelFn: locales.WebBasePlaceContentLabel, Group: "work"},
 	{Route: RouteMedia, Path: "/media", Icon: "media", Label: "Media", LabelFn: locales.WebBasePlaceMediaLabel, Group: "work"},
 	{Route: RouteFarm, Path: "/farm", Icon: "farm", Label: "Farm", LabelFn: locales.WebBasePlaceFarmLabel, Group: "work"},
@@ -119,6 +117,7 @@ type Shell struct {
 	sources             []returnPoint
 	navigationEpoch     atomic.Uint64
 	OnSelectTarget      func(RouteID, string) bool
+	OnOpenSession       func(string) bool
 	OnLinkedNote        func(protocol.Note)
 	CurrentObject       func(RouteID) string
 	OnNewNote           func()
