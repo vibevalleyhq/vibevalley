@@ -2,6 +2,7 @@ package inbox
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -169,14 +170,16 @@ func (pg *Page) Render(s *state.App) {
 func (pg *Page) renderToolbar(s *state.App, p design.Palette, q *inboxQueue, layout inboxLayout) {
 	idle := !s.Voice.Snapshot().Active && (q.inbox.Call == protocol.CallStateIdle || q.inbox.Call == "")
 	tabs := func() {
-		design.SegmentedControl([]design.SegmentedOption{
+		opts := []design.SegmentedOption{
 			{ID: "all", Label: locales.CommonAll(), TestLabel: "All"},
 			{ID: "unread", Label: locales.InboxUnread(), TestLabel: "Unread", Count: q.unread},
 			{ID: "mentions", Label: locales.InboxMentions(), TestLabel: "Mentions", Count: q.mentions},
-		}, q.filter, func(next string) {
-			pg.Filter.Set(next)
+		}
+		sel := myui.NewSignal(max(0, slices.IndexFunc(opts, func(o design.SegmentedOption) bool { return o.ID == q.filter })))
+		design.Segmented(sel, opts, false, p).OnChange(func() {
+			pg.Filter.Set(opts[sel.Peek()].ID)
 			s.ScrollState("inbox:main").ScrollTo(0, 0)
-		}, p)
+		})
 	}
 
 	design.Toolbar(p, func() {

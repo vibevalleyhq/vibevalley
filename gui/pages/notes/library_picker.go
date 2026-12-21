@@ -20,7 +20,7 @@ func (st *Page) renderLibraryPicker(p design.Palette, s *state.App, id string, c
 	design.Popover(trigger, open, design.PopoverOptions{Width: 312}, func() {
 		items := myui.NewSignal[*[]protocol.LibraryItem](nil)
 		failed := myui.NewSignal(false)
-		s.CallOp(st.ensureTasksLocked(), "notes-library-assets", 10*time.Second, protocol.OpLibraryItemList, protocol.LibraryListRequest{}, func(files protocol.LibraryItems, err error) {
+		s.CallOp("notes-library-assets", 10*time.Second, protocol.OpLibraryItemList, protocol.LibraryListRequest{}, func(files protocol.LibraryItems, err error) {
 			if err != nil {
 				failed.Set(true)
 				return

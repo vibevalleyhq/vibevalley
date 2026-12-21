@@ -15,7 +15,6 @@ import (
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
-	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
 
 func (pg *Page) cachedAttachmentImage(id string) *cachedAttachmentImage {
@@ -230,13 +229,6 @@ func (pg *Page) clearPromptStateLocked(requestID string) {
 	}
 }
 
-func (pg *Page) runBackgroundTask(name string, fn func(context.Context)) {
-	if pg.StreamTasks == nil {
-		pg.StreamTasks = kitcore.NewTaskGroup(context.Background())
-	}
-	pg.StreamTasks.Go(name, fn)
-}
-
 func (pg *Page) flashCopied(s *state.App, key string) {
 	if key == "" {
 		return
@@ -247,7 +239,7 @@ func (pg *Page) flashCopied(s *state.App, key string) {
 	if s == nil || !s.IsLiveUI() {
 		return
 	}
-	pg.runBackgroundTask("chat-copy-reset-"+key, func(ctx context.Context) {
+	s.Tasks().Go("chat-copy-reset-"+key, func(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 			return
@@ -333,7 +325,7 @@ func (pg *Page) respondPermissionBatchAsync(s *state.App, sessionID string, perm
 		run(context.Background())
 		return
 	}
-	pg.runBackgroundTask("chat-perm-batch-"+sessionID, run)
+	s.Tasks().Go("chat-perm-batch-"+sessionID, run)
 }
 
 func (pg *Page) respondInteractionRPC(s *state.App, sessionID, requestID, text string, cancelled bool) bool {

@@ -143,7 +143,7 @@ func renderAgentSessionAndIssueOps(s *state.App, p design.Palette, st *Page, ag 
 					Profile: &prof,
 					Title:   &title,
 				}
-				s.CallOp(st.ensureTasks(), "agents-open-workspace-"+ag.Id, 15*time.Second, protocol.OpSessionOpenWorkspace, req, func(ws protocol.SessionWorkspace, err error) {
+				s.CallOp("agents-open-workspace-"+ag.Id, 15*time.Second, protocol.OpSessionOpenWorkspace, req, func(ws protocol.SessionWorkspace, err error) {
 					if err != nil {
 						st.lastActionNotice = locales.ChannelsError() + ": " + err.Error()
 						st.lastActionIsErr = true
@@ -178,7 +178,7 @@ func renderAgentSessionAndIssueOps(s *state.App, p design.Palette, st *Page, ag 
 					st.bump(s)
 					return
 				}
-				s.CallOpVoid(st.ensureTasks(), "agents-stop-session-"+sessID, 10*time.Second, protocol.OpSessionStop, protocol.SessionStopInput{Id: sessID}, func(callErr error) {
+				s.CallOpVoid("agents-stop-session-"+sessID, 10*time.Second, protocol.OpSessionStop, protocol.SessionStopInput{Id: sessID}, func(callErr error) {
 					if callErr != nil {
 						st.lastActionNotice = locales.ChannelsError() + ": " + callErr.Error()
 						st.lastActionIsErr = true
@@ -201,7 +201,7 @@ func renderAgentSessionAndIssueOps(s *state.App, p design.Palette, st *Page, ag 
 					st.bump(s)
 					return
 				}
-				s.CallOpVoid(st.ensureTasks(), "agents-close-workspace-"+sessID, 10*time.Second, protocol.OpSessionCloseWorkspace, protocol.SessionCloseWorkspaceInput{Id: sessID}, func(callErr error) {
+				s.CallOpVoid("agents-close-workspace-"+sessID, 10*time.Second, protocol.OpSessionCloseWorkspace, protocol.SessionCloseWorkspaceInput{Id: sessID}, func(callErr error) {
 					if callErr != nil {
 						st.lastActionNotice = locales.ChannelsError() + ": " + callErr.Error()
 						st.lastActionIsErr = true
@@ -218,7 +218,7 @@ func renderAgentSessionAndIssueOps(s *state.App, p design.Palette, st *Page, ag 
 				if sessID == "" || s.Bridge == nil {
 					return
 				}
-				s.CallOp(st.ensureTasks(), "agents-approval-list-"+sessID, 10*time.Second, protocol.OpSessionApprovalList, protocol.SessionApprovalListInput{Id: &sessID}, func(approvals []protocol.SessionApproval, listErr error) {
+				s.CallOp("agents-approval-list-"+sessID, 10*time.Second, protocol.OpSessionApprovalList, protocol.SessionApprovalListInput{Id: &sessID}, func(approvals []protocol.SessionApproval, listErr error) {
 					if listErr != nil {
 						st.lastActionNotice = locales.ChannelsError() + ": " + listErr.Error()
 						st.lastActionIsErr = true
@@ -236,7 +236,7 @@ func renderAgentSessionAndIssueOps(s *state.App, p design.Palette, st *Page, ag 
 					if ap.Id != "" {
 						targetSessID = ap.Id
 					}
-					s.CallOpVoid(st.ensureTasks(), "agents-approval-resolve-"+targetSessID, 10*time.Second, protocol.OpSessionApprovalResolve, protocol.SessionApprovalResolveInput{
+					s.CallOpVoid("agents-approval-resolve-"+targetSessID, 10*time.Second, protocol.OpSessionApprovalResolve, protocol.SessionApprovalResolveInput{
 						Id:         targetSessID,
 						TaskId:     ap.TaskId,
 						ToolCallId: ap.ToolCallId,
@@ -274,7 +274,7 @@ func renderAgentSessionAndIssueOps(s *state.App, p design.Palette, st *Page, ag 
 					st.bump(s)
 					return
 				}
-				s.CallOp(st.ensureTasks(), "agents-create-eval-"+sessID, 10*time.Second, protocol.OpSessionEvalCreate, protocol.SessionEvalRequest{
+				s.CallOp("agents-create-eval-"+sessID, 10*time.Second, protocol.OpSessionEvalCreate, protocol.SessionEvalRequest{
 					Id:   &sessID,
 					On:   protocol.JsNumber(1),
 					Want: want,
@@ -310,7 +310,7 @@ func renderAgentSessionAndIssueOps(s *state.App, p design.Palette, st *Page, ag 
 						st.bump(s)
 						return
 					}
-					s.CallOp(st.ensureTasks(), "agents-issue-comment-"+string(targetIssueID), 10*time.Second, protocol.OpIssueCommentCreate, protocol.IssueCommentCreateInput{
+					s.CallOp("agents-issue-comment-"+string(targetIssueID), 10*time.Second, protocol.OpIssueCommentCreate, protocol.IssueCommentCreateInput{
 						Id:   targetIssueID,
 						Text: txt,
 					}, func(_ protocol.Applied, callErr error) {
@@ -335,7 +335,7 @@ func renderAgentSessionAndIssueOps(s *state.App, p design.Palette, st *Page, ag 
 						return
 					}
 					agID := ag.Id
-					s.CallOp(st.ensureTasks(), "agents-issue-review-"+string(targetIssueID), 10*time.Second, protocol.OpIssueStatusUpdate, protocol.IssueStatusUpdateInput{
+					s.CallOp("agents-issue-review-"+string(targetIssueID), 10*time.Second, protocol.OpIssueStatusUpdate, protocol.IssueStatusUpdateInput{
 						Id:     targetIssueID,
 						Status: protocol.IssueStatusInReview,
 						Agent:  &agID,
@@ -390,7 +390,7 @@ func refreshAgentRuntimeAsync(s *state.App, st *Page, runtimeID string) {
 		return
 	}
 	st.refreshingRuntimes[key] = true
-	s.CallOp(st.ensureTasks(), "agents-refresh-runtime-"+rtID, 35*time.Second, protocol.OpRuntimeRefresh, protocol.RuntimeRefreshInput{Id: rtID}, func(updated protocol.RuntimeInfo, callErr error) {
+	s.CallOp("agents-refresh-runtime-"+rtID, 35*time.Second, protocol.OpRuntimeRefresh, protocol.RuntimeRefreshInput{Id: rtID}, func(updated protocol.RuntimeInfo, callErr error) {
 		delete(st.refreshingRuntimes, key)
 		if callErr != nil {
 			st.lastActionNotice = locales.ChannelsError() + ": " + callErr.Error()
@@ -434,7 +434,7 @@ func updateAgentProfile(s *state.App, st *Page, updated protocol.Agent) {
 		applyLocal(updated)
 		return
 	}
-	s.CallOp(st.ensureTasks(), "agents-update-"+updated.Id, 10*time.Second, protocol.OpAgentUpdate, updated, func(got protocol.Agent, err error) {
+	s.CallOp("agents-update-"+updated.Id, 10*time.Second, protocol.OpAgentUpdate, updated, func(got protocol.Agent, err error) {
 		if err != nil {
 			st.lastActionNotice = locales.BoardUpdateFailed() + err.Error()
 			st.lastActionIsErr = true
@@ -500,7 +500,7 @@ func deleteAgentByID(s *state.App, st *Page, id string) {
 		applyDelete()
 		return
 	}
-	s.CallOpVoid(st.ensureTasks(), "agents-delete-"+id, 10*time.Second, protocol.OpAgentDelete, protocol.AgentDeleteInput{Id: id}, func(err error) {
+	s.CallOpVoid("agents-delete-"+id, 10*time.Second, protocol.OpAgentDelete, protocol.AgentDeleteInput{Id: id}, func(err error) {
 		if err != nil {
 			st.confirmDeleteAgentID = ""
 			st.lastActionNotice = locales.BoardDeleteFailed() + err.Error()

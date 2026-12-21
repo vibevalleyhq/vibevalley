@@ -34,7 +34,7 @@ func (pg *Page) ensureBoardCommentsLoaded(s *state.App, issueID protocol.IssueId
 		return
 	}
 	ex.commentsLoading[issueID] = true
-	s.CallOp(pg.ensureTasks(), "board-comments-"+string(issueID), 5*time.Second, protocol.OpIssueCommentList, protocol.IssueCommentListInput{Id: string(issueID)}, func(items []protocol.IssueComment, err error) {
+	s.CallOp("board-comments-"+string(issueID), 5*time.Second, protocol.OpIssueCommentList, protocol.IssueCommentListInput{Id: string(issueID)}, func(items []protocol.IssueComment, err error) {
 		delete(ex.commentsLoading, issueID)
 		ex.commentsLoaded[issueID] = true
 		if err == nil && len(items) > 0 {
@@ -80,7 +80,7 @@ func (pg *Page) loadIssueDetails(s *state.App, issueID protocol.IssueId) {
 		return
 	}
 	ex.loadingMeta[issueID] = true
-	pg.ensureTasks().Go("board-issue-meta-"+string(issueID), func(ctx context.Context) {
+	s.Tasks().Go("board-issue-meta-"+string(issueID), func(ctx context.Context) {
 		callCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
 		tl, ch := fetchIssueMetaData(callCtx, s, issueID)
 		cancel()

@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"time"
 
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/components/chat"
@@ -25,8 +24,6 @@ func (pg *Page) Close() {
 		return
 	}
 	_ = pg.FlushPersistedState(context.Background())
-	streamTG := pg.StreamTasks
-	pg.StreamTasks = nil
 	repoSvc := pg.repoSvc
 	pg.repoSvc = nil
 	pg.repoSvcShell = nil
@@ -53,9 +50,6 @@ func (pg *Page) Close() {
 	}
 	if repoSvc != nil {
 		repoSvc.Close()
-	}
-	if streamTG != nil {
-		_ = streamTG.Shutdown(time.Second)
 	}
 	if ownedStore != nil {
 		_ = ownedStore.Close()

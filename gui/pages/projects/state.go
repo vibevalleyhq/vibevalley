@@ -18,7 +18,6 @@ import (
 	"vibevalley.dev/vibevalley/gui/host/workspace"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
 
 // RightHubTab identifies the active tab inside the right-hand workspace hub.
@@ -232,7 +231,6 @@ type Page struct {
 	cachedFeedEntries                                                                           []ChatFeedEntry
 	composerCache                                                                               composerMemoCache
 	LastSessionsSeq                                                                             int64
-	StreamTasks                                                                                 *kitcore.TaskGroup
 	StreamSessionID                                                                             string
 	StreamCancel                                                                                context.CancelFunc
 	streamEnded                                                                                 *atomic.Bool
@@ -333,7 +331,6 @@ func New() *Page {
 		PTYSpawning:           make(map[string]bool),
 		SessionUI:             make(map[SessionUIKey]*SessionUIState),
 		knownBridgeSessions:   make(map[string]bool),
-		StreamTasks:           kitcore.NewTaskGroup(context.Background()),
 		StreamPollInterval:    200 * time.Millisecond,
 		TurnFacts:             make(map[SessionUIKey]SessionTurnFacts),
 		SessionEvents:         make(map[string][]protocol.SessionEvent),
@@ -501,13 +498,6 @@ func (pg *Page) jumpChatFeedToLatest() {
 	}
 }
 
-func (pg *Page) ensureTasksLocked() *kitcore.TaskGroup {
-	if pg.StreamTasks == nil {
-		pg.StreamTasks = kitcore.NewTaskGroup(context.Background())
-	}
-	return pg.StreamTasks
-}
-
 func rpcTimeoutCtx() (context.Context, context.CancelFunc) {
 	return context.WithTimeout(context.Background(), 2*time.Second)
 }
@@ -532,8 +522,7 @@ func (pg *Page) ensurePTYLocked(s *state.App, termID, cwd string, pal design.Ter
 		return nil
 	}
 	pg.PTYSpawning[termID] = true
-	tg := pg.ensureTasksLocked()
-	tg.Go("projects-pty-"+termID, func(_ context.Context) {
+	s.Tasks().Go("projects-pty-"+termID, func(_ context.Context) {
 		h, _ := workspace.SpawnTerminal(cwd, pal, onOutput)
 		pg.onMain(s, func() {
 			delete(pg.PTYSpawning, termID)

@@ -6,7 +6,6 @@ package notes
 
 import (
 	"fmt"
-	"time"
 
 	myui "github.com/egoist/mygo/ui"
 	bizblock "vibevalley.dev/vibevalley/gui/components/blockeditor"
@@ -16,7 +15,6 @@ import (
 	"vibevalley.dev/vibevalley/internal/note"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/pkg/chart"
-	kitcore "vibevalley.dev/vibevalley/pkg/core"
 	"vibevalley.dev/vibevalley/pkg/crdt"
 	"vibevalley.dev/vibevalley/pkg/motion"
 
@@ -210,7 +208,6 @@ type Page struct {
 	CoverCustom    string
 
 	// Server-synced metadata, version & real editable doc blocks
-	tasks                             *kitcore.TaskGroup
 	bootstrapped                      bool
 	loading                           bool
 	lastSubRoute                      string
@@ -448,13 +445,11 @@ func New() *Page {
 	return st
 }
 
-// Close shuts down background RPC tasks and releases GPU cover surfaces owned by the Notes page.
+// Close releases GPU cover surfaces and playback resources owned by the Notes page.
 func (st *Page) Close() {
 	if st == nil {
 		return
 	}
-	tg := st.tasks
-	st.tasks = nil
 	if st.CoverSurface != nil {
 		st.CoverSurface.Release()
 		st.CoverSurface = nil
@@ -466,9 +461,6 @@ func (st *Page) Close() {
 	if st.MotionProject != nil {
 		st.MotionProject.Close()
 		st.MotionProject = nil
-	}
-	if tg != nil {
-		_ = tg.Shutdown(time.Second)
 	}
 }
 

@@ -5,7 +5,6 @@ import (
 
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
 
 func (pg *Page) fetchSessionEventsDeltaAndWake(s *state.App, sessionID string, afterSeq int64) {
@@ -150,10 +149,6 @@ func (pg *Page) syncLiveSessionStreaming(s *state.App, sessionID string) bool {
 		pg.beginSessionEventsLoadingLocked(sessionID)
 	}
 	working := bridgeWorking || pg.isSessionBusyLocked(sessionID)
-	if pg.StreamTasks == nil {
-		pg.StreamTasks = kitcore.NewTaskGroup(context.Background())
-	}
-	tg := pg.StreamTasks
 	if len(settleEffs) > 0 {
 		pg.runTurnEffects(s, targetRepo, sessionID, sessKey, settleEffs, true)
 	}
@@ -169,16 +164,16 @@ func (pg *Page) syncLiveSessionStreaming(s *state.App, sessionID string) bool {
 			_, _, _ = pg.fetchSessionEventsAndWake(s, sessionID, anchorSeq, false)
 		}
 	} else if needInitialLoad {
-		tg.Go("projects-sse-sync-"+sessionID, func(_ context.Context) {
+		s.Tasks().Go("projects-sse-sync-"+sessionID, func(_ context.Context) {
 			_, _, _ = pg.fetchSessionEventsAndWake(s, sessionID, anchorSeq, true)
 		})
 	} else if needDeltaSync {
 		if afterSeq > 0 {
-			tg.Go("projects-sse-delta-"+sessionID, func(_ context.Context) {
+			s.Tasks().Go("projects-sse-delta-"+sessionID, func(_ context.Context) {
 				pg.fetchSessionEventsDeltaAndWake(s, sessionID, afterSeq)
 			})
 		} else {
-			tg.Go("projects-sse-sync-"+sessionID, func(_ context.Context) {
+			s.Tasks().Go("projects-sse-sync-"+sessionID, func(_ context.Context) {
 				_, _, _ = pg.fetchSessionEventsAndWake(s, sessionID, anchorSeq, true)
 			})
 		}

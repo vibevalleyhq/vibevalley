@@ -49,7 +49,7 @@ func (pg *Page) runConnectorOp[Req any](
 		pg.bump(s)
 	}
 	var retErr error
-	s.CallOp(pg.ensureTasks(), "settings-connector-"+connectorID, 15*time.Second, op, req, func(_ protocol.ConnectorStatus, err error) {
+	s.CallOp("settings-connector-"+connectorID, 15*time.Second, op, req, func(_ protocol.ConnectorStatus, err error) {
 		delete(ex.busyConnector, connectorID)
 		retErr = err
 		pg.setConnectorNotice(s, err, okMsg)

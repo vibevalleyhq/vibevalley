@@ -112,7 +112,7 @@ func (pg *Page) hydrateRestoredSessionFilesAsync(s *state.App, repo *RepoEntry) 
 		loadAndCommit()
 		return
 	}
-	pg.runBackgroundTask("projects-hydrate-session-files", func(context.Context) {
+	s.Tasks().Go("projects-hydrate-session-files", func(context.Context) {
 		loadAndCommit()
 	})
 }
@@ -173,13 +173,12 @@ func (pg *Page) notifySessionEventsSettled(s *state.App, sessionID string, event
 	}
 	repo.LastSettledEditSeq = maxCompletedMutationSeq
 	expectedSeq := maxCompletedMutationSeq
-	tg := pg.ensureTasksLocked()
 
 	if s == nil || !s.IsLiveUI() {
 		pg.scheduleRepoDiskRefresh(s, repo)
 		return
 	}
-	tg.Go("projects-settled-diff-"+sessionID, func(ctx context.Context) {
+	s.Tasks().Go("projects-settled-diff-"+sessionID, func(ctx context.Context) {
 		timer := time.NewTimer(260 * time.Millisecond)
 		defer timer.Stop()
 		select {

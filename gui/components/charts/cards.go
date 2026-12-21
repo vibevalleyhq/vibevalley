@@ -5,6 +5,7 @@ package charts
 import (
 	"fmt"
 	"math"
+	"slices"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
@@ -149,7 +150,12 @@ func chartCardShell(label string, opts ChartCardOptions, p design.Palette, body 
 					if active == "" {
 						active = opts.Ranges[0]
 					}
-					design.SegmentedControl(segOpts, active, opts.OnRange, p)
+					rangeSel := myui.NewSignal(max(0, slices.IndexFunc(segOpts, func(o design.SegmentedOption) bool { return o.ID == active })))
+					design.Segmented(rangeSel, segOpts, false, p).OnChange(func() {
+						if opts.OnRange != nil {
+							opts.OnRange(segOpts[rangeSel.Peek()].ID)
+						}
+					})
 				}
 			})
 		}

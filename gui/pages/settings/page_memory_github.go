@@ -182,7 +182,7 @@ func (pg *Page) RefreshGitHubStatus(s *state.App) {
 	ex.ghDraft.Err.Set("")
 	ex.ghDraft.Notice.Set("")
 	pg.bump(s)
-	s.CallOp(pg.ensureTasks(), "settings-github-refresh", 10*time.Second, protocol.OpGithubRefresh, protocol.NoInput{}, func(_ protocol.GitHubStatus, err error) {
+	s.CallOp("settings-github-refresh", 10*time.Second, protocol.OpGithubRefresh, protocol.NoInput{}, func(_ protocol.GitHubStatus, err error) {
 		ex.ghRefreshing = false
 		if err != nil {
 			ex.ghDraft.Err.Set(tr(isZhLocale(s), "Refresh failed. Try again.", "刷新失败，请重试。"))

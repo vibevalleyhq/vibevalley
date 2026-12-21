@@ -2,6 +2,7 @@ package sessions
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	myterm "github.com/egoist/mygo/plugins/terminal"
@@ -168,15 +169,17 @@ func (pg *Page) Render(s *state.App) {
 				}, func() {
 					// Preserve exact TestLabels ("Trajectory", "Terminal", "Files", "Diff Review")
 					// so views_test.go passes seamlessly in both Chinese and English locales.
-					design.SegmentedControl([]design.SegmentedOption{
+					tabOpts := []design.SegmentedOption{
 						{ID: "trajectory", Label: locales.SessionsTrajectory(), TestLabel: "Trajectory"},
 						{ID: "terminal", Label: locales.CommonTerminal(), TestLabel: "Terminal"},
 						{ID: "files", Label: locales.CommonFiles(), TestLabel: "Files"},
 						{ID: "diff", Label: locales.SessionsDiffReview(), TestLabel: "Diff Review"},
-					}, snap.ActiveTab, func(next string) {
-						pg.SessionTab = next
+					}
+					tabSel := myui.NewSignal(max(0, slices.IndexFunc(tabOpts, func(o design.SegmentedOption) bool { return o.ID == snap.ActiveTab })))
+					design.Segmented(tabSel, tabOpts, false, p).OnChange(func() {
+						pg.SessionTab = tabOpts[tabSel.Peek()].ID
 						pg.bump(s)
-					}, p)
+					})
 
 					design.IconButton("sidebarRight", locales.SessionsSplitTerminal(), s.SplitPaneOpen(), p).OnClick(func() {
 						if s.OnOpenTerminal != nil {
@@ -282,13 +285,15 @@ func (pg *Page) RenderSplitPane(s *state.App) {
 				state.TrackLocal(pg.ensureSplitRev())
 				mode := pg.SplitMode
 				design.Toolbar(p, func() {
-					design.SegmentedControl([]design.SegmentedOption{
+					modeOpts := []design.SegmentedOption{
 						{ID: "terminal", Label: locales.CommonTerminal(), TestLabel: "Terminal", Icon: "terminal"},
 						{ID: "viewer", Label: locales.RegistryViewer(), TestLabel: "Viewer", Icon: "diff"},
-					}, mode, func(next string) {
-						pg.SplitMode = next
+					}
+					modeSel := myui.NewSignal(max(0, slices.IndexFunc(modeOpts, func(o design.SegmentedOption) bool { return o.ID == mode })))
+					design.Segmented(modeSel, modeOpts, false, p).OnChange(func() {
+						pg.SplitMode = modeOpts[modeSel.Peek()].ID
 						pg.bumpSplit(s)
-					}, p)
+					})
 				}, func() {
 					design.IconButton("close", locales.RegistryCloseSplitPane(), false, p).OnClick(func() {
 						s.SetSplitPaneOpen(false)

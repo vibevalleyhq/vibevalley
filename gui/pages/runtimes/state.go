@@ -17,7 +17,6 @@ import (
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
-	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
 
 // runtimeEditorDraft holds the editable command path and concurrency settings for a selected runtime.
@@ -68,7 +67,6 @@ type Page struct {
 	oarLifecycle          map[string]runtimeOarLifecycle
 	oarAuthCodeSigs       map[string]*myui.Signal[string]
 	oarLoginCancels       map[string]context.CancelFunc
-	tasks                 *kitcore.TaskGroup
 }
 
 // New constructs a Runtimes page with initialized editor signals.
@@ -95,11 +93,10 @@ func New() *Page {
 		oarLifecycle:       make(map[string]runtimeOarLifecycle),
 		oarAuthCodeSigs:    make(map[string]*myui.Signal[string]),
 		oarLoginCancels:    make(map[string]context.CancelFunc),
-		tasks:              kitcore.NewTaskGroup(context.Background()),
 	}
 }
 
-// Close cancels any in-flight background tasks owned by the Runtimes page.
+// Close cancels any in-flight OAR login pollers owned by the Runtimes page.
 func (st *Page) Close() {
 	if st == nil {
 		return
@@ -109,9 +106,6 @@ func (st *Page) Close() {
 			cancel()
 		}
 		delete(st.oarLoginCancels, id)
-	}
-	if st.tasks != nil {
-		_ = st.tasks.Shutdown(time.Second)
 	}
 }
 
@@ -124,13 +118,6 @@ func (st *Page) ensureRev() *myui.Signal[uint64] {
 
 func (st *Page) bump(s *state.App) {
 	s.BumpLocal(st.ensureRev())
-}
-
-func (st *Page) ensureTasks() *kitcore.TaskGroup {
-	if st.tasks == nil {
-		st.tasks = kitcore.NewTaskGroup(context.Background())
-	}
-	return st.tasks
 }
 
 func (st *Page) SelectedID() string {
@@ -215,7 +202,7 @@ func saveRuntimeMcpServer(s *state.App, st *Page, runtimeID string, host protoco
 		}
 	}
 	if s != nil && s.Bridge != nil {
-		s.CallOp(st.ensureTasks(), "runtimes-mcp-save-"+name, 10*time.Second, protocol.OpRuntimeMcpServerSave, req, func(_ protocol.McpServerListResult, err error) {
+		s.CallOp("runtimes-mcp-save-"+name, 10*time.Second, protocol.OpRuntimeMcpServerSave, req, func(_ protocol.McpServerListResult, err error) {
 			if err != nil {
 				s.NotifyError(locales.ChannelsError(), err)
 			}
@@ -248,7 +235,7 @@ func saveRuntimeMcpServer(s *state.App, st *Page, runtimeID string, host protoco
 
 func toggleRuntimeMcpServer(s *state.App, st *Page, runtimeID string, host protocol.McpHostId, name string, enabled bool) {
 	if s != nil && s.Bridge != nil {
-		s.CallOp(st.ensureTasks(), "runtimes-mcp-toggle-"+name, 10*time.Second, protocol.OpRuntimeMcpServerToggle, protocol.McpServerToggleInput{
+		s.CallOp("runtimes-mcp-toggle-"+name, 10*time.Second, protocol.OpRuntimeMcpServerToggle, protocol.McpServerToggleInput{
 			Host:    host,
 			Name:    name,
 			Enabled: enabled,
@@ -275,7 +262,7 @@ func toggleRuntimeMcpServer(s *state.App, st *Page, runtimeID string, host proto
 
 func removeRuntimeMcpServer(s *state.App, st *Page, runtimeID string, host protocol.McpHostId, name string) {
 	if s != nil && s.Bridge != nil {
-		s.CallOp(st.ensureTasks(), "runtimes-mcp-remove-"+name, 10*time.Second, protocol.OpRuntimeMcpServerRemove, protocol.McpServerRemoveInput{
+		s.CallOp("runtimes-mcp-remove-"+name, 10*time.Second, protocol.OpRuntimeMcpServerRemove, protocol.McpServerRemoveInput{
 			Host: host,
 			Name: name,
 		}, func(_ protocol.McpServerListResult, err error) {
@@ -365,7 +352,7 @@ func ensureRuntimesLoaded(s *state.App, st *Page, force bool) {
 		applyLoaded(nil)
 		return
 	}
-	s.CallOp(st.ensureTasks(), "runtimes-load", 30*time.Second, protocol.OpRuntimeList, protocol.NoInput{}, func(loaded []protocol.RuntimeInfo, _ error) {
+	s.CallOp("runtimes-load", 30*time.Second, protocol.OpRuntimeList, protocol.NoInput{}, func(loaded []protocol.RuntimeInfo, _ error) {
 		applyLoaded(loaded)
 	})
 }
@@ -384,7 +371,7 @@ func refreshSingleRuntime(s *state.App, st *Page, id string) {
 		return
 	}
 	st.refreshingRuntimes[key] = true
-	s.CallOp(st.ensureTasks(), "runtimes-refresh-"+rtID, 35*time.Second, protocol.OpRuntimeRefresh, protocol.RuntimeRefreshInput{Id: rtID}, func(updated protocol.RuntimeInfo, err error) {
+	s.CallOp("runtimes-refresh-"+rtID, 35*time.Second, protocol.OpRuntimeRefresh, protocol.RuntimeRefreshInput{Id: rtID}, func(updated protocol.RuntimeInfo, err error) {
 		delete(st.refreshingRuntimes, key)
 		if err == nil && updated.Id != "" {
 			replaced := false
@@ -425,7 +412,7 @@ func saveRuntimeSettings(s *state.App, st *Page, id string, next protocol.Runtim
 	}
 	st.pendingSettings[id] = true
 	delete(st.failedSettings, id)
-	s.CallOp(st.ensureTasks(), "runtimes-save-"+id, 10*time.Second, protocol.OpRuntimeSettingUpdate, protocol.RuntimeSettingUpdateInput{
+	s.CallOp("runtimes-save-"+id, 10*time.Second, protocol.OpRuntimeSettingUpdate, protocol.RuntimeSettingUpdateInput{
 		Id:            id,
 		Enabled:       next.Enabled,
 		BinPath:       next.BinPath,

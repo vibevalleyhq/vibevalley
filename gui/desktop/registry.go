@@ -488,8 +488,8 @@ func (w *Workbench) openIslandTarget(s *Shell, target island.IslandClickTarget) 
 	s.Bump()
 }
 
-// Close closes all live PTY sessions, releases transient pixel buffers, and cancels all
-// background TaskGroups owned by the Workbench.
+// Close closes all live PTY sessions, releases transient pixel/GPU buffers, and cancels
+// page-owned timers and stream pollers.
 func (w *Workbench) Close() {
 	if w == nil {
 		return
@@ -509,14 +509,11 @@ func (w *Workbench) Close() {
 	if w.Notes != nil {
 		w.Notes.Close()
 	}
-	if w.Board != nil {
-		w.Board.Close()
-	}
 	if w.Channels != nil {
 		w.Channels.Close()
 	}
-	if w.Settings != nil {
-		w.Settings.Close()
+	if w.Runtimes != nil {
+		w.Runtimes.Close()
 	}
 	if w.Farm != nil {
 		w.Farm.Close()

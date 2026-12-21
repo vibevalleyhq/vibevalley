@@ -57,10 +57,11 @@ func renderAgentCreateCard(s *state.App, p design.Palette, st *Page, role string
 						rt := runtimes[i]
 						opts = append(opts, design.SegmentedOption{ID: rt.Id, Label: rt.Preset.Label, TestLabel: "Create Runtime " + rt.Id})
 					}
-					design.SegmentedControl(opts, chosenRuntime, func(next string) {
-						st.createRuntime = next
+					rtSel := myui.NewSignal(max(0, slices.IndexFunc(opts, func(o design.SegmentedOption) bool { return o.ID == chosenRuntime })))
+					design.Segmented(rtSel, opts, false, p).OnChange(func() {
+						st.createRuntime = opts[rtSel.Peek()].ID
 						st.bump(s)
-					}, p)
+					})
 				} else {
 					myui.Box()
 				}
@@ -145,16 +146,18 @@ func renderTemplatesGallerySection(
 			for _, tpl := range matched {
 				counts[templateCategoryOf(tpl)]++
 			}
-			design.SegmentedControl([]design.SegmentedOption{
+			catOpts := []design.SegmentedOption{
 				{ID: "all", Label: locales.CommonAll(), TestLabel: "Tpl All", Count: len(matched)},
 				{ID: string(protocol.TemplateCategoryEngineering), Label: locales.AgentsEngineering(), TestLabel: "Tpl Engineering", Count: counts[protocol.TemplateCategoryEngineering]},
 				{ID: string(protocol.TemplateCategoryProduct), Label: locales.AgentsProduct(), TestLabel: "Tpl Product", Count: counts[protocol.TemplateCategoryProduct]},
 				{ID: string(protocol.TemplateCategoryResearch), Label: locales.AgentsResearch(), TestLabel: "Tpl Research", Count: counts[protocol.TemplateCategoryResearch]},
 				{ID: string(protocol.TemplateCategoryOrchestration), Label: locales.AgentsOrchestration(), TestLabel: "Tpl Orchestration", Count: counts[protocol.TemplateCategoryOrchestration]},
-			}, category, func(next string) {
-				st.templateCategory = next
+			}
+			catSel := myui.NewSignal(max(0, slices.IndexFunc(catOpts, func(o design.SegmentedOption) bool { return o.ID == category })))
+			design.Segmented(catSel, catOpts, false, p).OnChange(func() {
+				st.templateCategory = catOpts[catSel.Peek()].ID
 				st.bump(s)
-			}, p)
+			})
 
 			// 3-column template card rows
 			for idx := 0; idx < len(visible); idx += 3 {
@@ -425,7 +428,7 @@ func (st *Page) adoptTemplateOptimistic(s *state.App, tpl protocol.AgentTemplate
 		}
 		return
 	}
-	s.CallOp(st.ensureTasks(), "agents-template-adopt-"+tpl.Id, 30*time.Second, protocol.OpAgentTemplateInstall, req, func(final protocol.Agent, err error) {
+	s.CallOp("agents-template-adopt-"+tpl.Id, 30*time.Second, protocol.OpAgentTemplateInstall, req, func(final protocol.Agent, err error) {
 		delete(st.installingAgentIDs, tempID)
 		delete(st.installingTemplates, tpl.Id)
 		if err != nil || final.Id == "" {
@@ -489,7 +492,7 @@ func restoreDeletedAgentFromJSON(s *state.App, st *Page, cachedJSON []byte) {
 		applyRestore(ag)
 		return
 	}
-	s.CallOp(st.ensureTasks(), "agents-restore-"+ag.Id, 10*time.Second, protocol.OpAgentCreate, ag, func(got protocol.Agent, err error) {
+	s.CallOp("agents-restore-"+ag.Id, 10*time.Second, protocol.OpAgentCreate, ag, func(got protocol.Agent, err error) {
 		if err == nil && got.Id != "" {
 			ag = got
 		}

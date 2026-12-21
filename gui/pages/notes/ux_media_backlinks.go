@@ -74,7 +74,7 @@ func (st *Page) lookupImageHealth(s *state.App, src, localPath string) localImag
 		st.uxLocked().ImageHealthCache[key] = res
 		return res
 	}
-	st.ensureTasksLocked().Go("notes-img-probe-"+key, func(_ context.Context) {
+	s.Tasks().Go("notes-img-probe-"+key, func(_ context.Context) {
 		res := inspectLocalImageFile(src, localPath)
 		st.runOnMain(s, func() {
 			st.uxLocked().ImageHealthCache[key] = res
@@ -236,7 +236,7 @@ func (st *Page) scheduleNoteBacklinksLoad(s *state.App, noteID string) {
 		return
 	}
 	ux.BacklinksRequested[noteID] = true
-	s.CallOp(st.ensureTasksLocked(), "notes-backlinks-"+noteID, 10*time.Second, protocol.OpNoteLinkList, protocol.EntityLinkListRequest{EntityKind: protocol.EntityKindNote, EntityId: noteID}, func(res protocol.EntityLinkListResult, err error) {
+	s.CallOp("notes-backlinks-"+noteID, 10*time.Second, protocol.OpNoteLinkList, protocol.EntityLinkListRequest{EntityKind: protocol.EntityKindNote, EntityId: noteID}, func(res protocol.EntityLinkListResult, err error) {
 		if err != nil {
 			return
 		}

@@ -161,7 +161,6 @@ func newDashboardTestHarness(t *testing.T) (*Page, *state.App, *stubDashboardTra
 	s := state.NewApp(b, false)
 	pg := New()
 	t.Cleanup(func() {
-		pg.Close()
 		s.Close()
 		b.Close()
 	})

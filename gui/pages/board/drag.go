@@ -297,7 +297,7 @@ func (pg *Page) moveIssueOptimistic(s *state.App, id protocol.IssueId, from, to 
 	if fromNorm == toNorm {
 		beforeStr := string(before)
 		req := protocol.IssueUpdateInput{Id: string(id), Before: &beforeStr}
-		s.CallOp(pg.ensureTasks(), "board-move-"+string(id), 8*time.Second, protocol.OpIssueUpdate, req, func(_ protocol.AppliedIssue, err error) {
+		s.CallOp("board-move-"+string(id), 8*time.Second, protocol.OpIssueUpdate, req, func(_ protocol.AppliedIssue, err error) {
 			onDone(err)
 		})
 	} else {
@@ -306,7 +306,7 @@ func (pg *Page) moveIssueOptimistic(s *state.App, id protocol.IssueId, from, to 
 			beforeStr := string(before)
 			inp.Edit = &protocol.IssueUpdate{Before: &beforeStr}
 		}
-		s.CallOp(pg.ensureTasks(), "board-move-"+string(id), 8*time.Second, protocol.OpIssueStatusUpdate, inp, func(_ protocol.AppliedIssue, err error) {
+		s.CallOp("board-move-"+string(id), 8*time.Second, protocol.OpIssueStatusUpdate, inp, func(_ protocol.AppliedIssue, err error) {
 			onDone(err)
 		})
 	}

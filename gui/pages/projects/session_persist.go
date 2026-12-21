@@ -9,7 +9,6 @@ import (
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
 
 func (pg *Page) defaultSessionUILocked(fallbackRuntime string) *SessionUIState {
@@ -290,7 +289,6 @@ func (pg *Page) activateSession(
 		fetchMode       int
 		afterSeq        int64
 		anchorSeq       int64
-		tg              *kitcore.TaskGroup
 	)
 
 	prevRightFP := pg.rightHubFingerprintLocked()
@@ -342,7 +340,6 @@ func (pg *Page) activateSession(
 			}
 		}
 	}
-	tg = pg.ensureTasksLocked()
 	hasRepoDir := repoTargetDirLocked(repo) != ""
 
 	pg.applyRestoredSessionSignals(nextDraft, nextFile)
@@ -360,7 +357,7 @@ func (pg *Page) activateSession(
 	if verifyWorktree != "" && liveAsync && hasRepoDir {
 		targetRepo := repo
 		targetCwd := verifyWorktree
-		tg.Go("projects-verify-worktree-"+repo.ID, func(_ context.Context) {
+		s.Tasks().Go("projects-verify-worktree-"+repo.ID, func(_ context.Context) {
 			if info, err := os.Stat(targetCwd); err != nil || !info.IsDir() {
 				return
 			}
@@ -387,12 +384,12 @@ func (pg *Page) activateSession(
 			switch fetchMode {
 			case fetchFull:
 				aSeq := anchorSeq
-				tg.Go("projects-session-events-"+sid, func(_ context.Context) {
+				s.Tasks().Go("projects-session-events-"+sid, func(_ context.Context) {
 					_, _, _ = pg.fetchSessionEventsAndWake(s, sid, aSeq, true)
 				})
 			case fetchDelta:
 				seq := afterSeq
-				tg.Go("projects-session-delta-"+sid, func(_ context.Context) {
+				s.Tasks().Go("projects-session-delta-"+sid, func(_ context.Context) {
 					pg.fetchSessionEventsDeltaAndWake(s, sid, seq)
 				})
 			}

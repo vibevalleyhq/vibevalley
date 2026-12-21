@@ -107,7 +107,7 @@ func (st *Page) generateAIImageRPC(s *state.App, noteID, blockID, prompt string)
 		applyGenerated(defaultSrc)
 		return
 	}
-	s.CallOp(st.ensureTasksLocked(), "notes-ai-image-"+blockID, 30*time.Second, protocol.OpMediaImageCreate, protocol.MediaImageRequest{
+	s.CallOp("notes-ai-image-"+blockID, 30*time.Second, protocol.OpMediaImageCreate, protocol.MediaImageRequest{
 		Id:     reqID,
 		Prompt: prompt,
 		Format: protocol.MediaImageFormatText,

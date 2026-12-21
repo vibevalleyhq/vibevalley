@@ -283,7 +283,7 @@ func renderNotesSeededDocBody(
 					}
 					if s != nil && s.IsLiveUI() {
 						noteID, blockID := activeEntry.ID, cur.ID
-						st.ensureTasksLocked().Go("notes-seed-todo-"+blockID, func(_ context.Context) {
+						s.Tasks().Go("notes-seed-todo-"+blockID, func(_ context.Context) {
 							dv, err := sendDocOpsRPC(s, noteID, []protocol.DocMutationOp{op}, "toggle todo "+blockID)
 							sendPresenceRPC(s, noteID, blockID, "toggled todo")
 							st.runOnMain(s, func() {

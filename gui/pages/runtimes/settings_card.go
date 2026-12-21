@@ -192,12 +192,13 @@ func renderRuntimeSettingsCard(s *state.App, p design.Palette, st *Page, rt prot
 				for _, lv := range selectedModel.EffortLevels {
 					opts = append(opts, design.SegmentedOption{ID: lv, Label: lv, TestLabel: "Effort " + lv})
 				}
-				design.SegmentedControl(opts, rt.Settings.DefaultEffort, func(nextEff string) {
+				effSel := myui.NewSignal(max(0, slices.IndexFunc(opts, func(o design.SegmentedOption) bool { return o.ID == rt.Settings.DefaultEffort })))
+				design.Segmented(effSel, opts, false, p).OnChange(func() {
 					next := rt.Settings
-					next.DefaultEffort = nextEff
+					next.DefaultEffort = opts[effSel.Peek()].ID
 					saveRuntimeSettings(s, st, rt.Id, next)
 					st.bump(s)
-				}, p)
+				})
 			},
 		)
 

@@ -21,7 +21,6 @@ func newTestSettingsHarness(t *testing.T) (*Page, *state.App, *connectorRecordin
 	pg := New()
 	sh.RouteView = func(*myui.Route) { pg.Render(sh) }
 	t.Cleanup(func() {
-		pg.Close()
 		sh.Close()
 		b.Close()
 	})

@@ -5,7 +5,6 @@
 package inbox
 
 import (
-	"context"
 	"fmt"
 	"strings"
 	"time"
@@ -36,25 +35,15 @@ type Page struct {
 	Filter   *myui.Signal[string] // "all" | "unread" | "mentions"
 	readSet  map[string]bool
 	ux       *inboxUXState
-	tasks    *core.TaskGroup
 }
 
 func New() *Page {
 	pg := &Page{
 		localRev: myui.NewSignal(uint64(0)),
 		Filter:   myui.NewSignal("all"),
-		tasks:    core.NewTaskGroup(context.Background()),
 	}
 	pg.ensureMaps()
 	return pg
-}
-
-// Close shuts down background RPC tasks owned by the Inbox page.
-func (pg *Page) Close() {
-	if pg == nil || pg.tasks == nil {
-		return
-	}
-	_ = pg.tasks.Shutdown(time.Second)
 }
 
 func (pg *Page) ensureSignals() {
@@ -65,13 +54,6 @@ func (pg *Page) ensureSignals() {
 		pg.Filter = myui.NewSignal("all")
 	}
 	pg.ensureMaps()
-}
-
-func (pg *Page) ensureTasks() *core.TaskGroup {
-	if pg.tasks == nil {
-		pg.tasks = core.NewTaskGroup(context.Background())
-	}
-	return pg.tasks
 }
 
 func (pg *Page) bumpLocal(s *state.App) {
@@ -429,13 +411,13 @@ func (pg *Page) SendInlineReply(s *state.App, item protocol.InboxItem, text stri
 		pg.bumpLocalAndBadge(s)
 	}
 	if chat {
-		s.CallOpVoid(pg.ensureTasks(), "inbox-reply", 10*time.Second, protocol.OpChannelMessageSend, protocol.SayRequest{
+		s.CallOpVoid("inbox-reply", 10*time.Second, protocol.OpChannelMessageSend, protocol.SayRequest{
 			Id:      item.Target.Chat.Channel,
 			Text:    trimmed,
 			SendKey: &key,
 		}, done)
 	} else {
-		s.CallOp(pg.ensureTasks(), "inbox-comment", 10*time.Second, protocol.OpIssueCommentCreate, protocol.IssueCommentCreateInput{
+		s.CallOp("inbox-comment", 10*time.Second, protocol.OpIssueCommentCreate, protocol.IssueCommentCreateInput{
 			Id:      item.Target.Issue.Id,
 			Text:    trimmed,
 			SendKey: &key,

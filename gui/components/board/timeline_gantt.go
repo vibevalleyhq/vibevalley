@@ -2,6 +2,7 @@ package board
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/egoist/mygo/style"
@@ -170,29 +171,31 @@ func (c *tgCtx) header() {
 			style.Background(p.Side), style.BorderWidth(0, 0, 1, 0), style.BorderColor(p.Line)).
 		Children(func() {
 			myui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
-				design.SegmentedControl(scaleOpts, string(props.Scale), func(id string) {
+				scaleSel := myui.NewSignal(max(0, slices.IndexFunc(scaleOpts, func(o design.SegmentedOption) bool { return o.ID == string(props.Scale) })))
+				design.Segmented(scaleSel, scaleOpts, false, p).OnChange(func() {
 					if props.OnChangeScale != nil {
-						props.OnChangeScale(NormalizeTimelineScale(TimelineScale(id)))
+						props.OnChangeScale(NormalizeTimelineScale(TimelineScale(scaleOpts[scaleSel.Peek()].ID)))
 					}
-				}, p)
+				})
 				design.ActionButtonWithIcon("calendar", strings.TrimSpace(locales.BoardToday()), design.ButtonSecondary, p).Label("timeline-today-jump").OnClick(c.jumpToday)
 			})
 			if len(props.Unscheduled) == 0 {
 				tgText(fmt.Sprintf("%d %s", len(props.Rows), locales.BoardScheduled()), 11, 400, p.Faint, false).Label("timeline-scheduled-count")
 				return
 			}
-			active := "scheduled"
+			filterIdx := 0
 			if props.ShowUnscheduled || len(props.Rows) == 0 {
-				active = "unscheduled"
+				filterIdx = 1
 			}
-			design.SegmentedControl([]design.SegmentedOption{
+			filterSel := myui.NewSignal(filterIdx)
+			design.Segmented(filterSel, []design.SegmentedOption{
 				{ID: "scheduled", Label: locales.BoardScheduled(), TestLabel: "timeline-filter-scheduled", Count: len(props.Rows)},
 				{ID: "unscheduled", Label: locales.BoardUnscheduled(), TestLabel: "timeline-filter-unscheduled", Count: len(props.Unscheduled)},
-			}, active, func(id string) {
+			}, false, p).OnChange(func() {
 				if props.OnChangeFilter != nil {
-					props.OnChangeFilter(id == "unscheduled")
+					props.OnChangeFilter(filterSel.Peek() == 1)
 				}
-			}, p)
+			})
 		})
 }
 

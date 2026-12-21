@@ -3,6 +3,7 @@ package dashboard
 import (
 	"fmt"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -98,15 +99,17 @@ func renderDashboardHeader(s *state.App, p design.Palette, st *Page, tab string,
 				design.Text(locales.DashboardOverview(), design.RoleHeading, p, style.SingleLine(true))
 
 				myui.Row().Style(style.NoShrink(true), style.Gap(8), style.Align(style.Center)).Children(func() {
-					design.SegmentedControl([]design.SegmentedOption{
+					tabOpts := []design.SegmentedOption{
 						{ID: "overview", Label: locales.CommonOverview(), TestLabel: "Overview"},
 						{ID: "retro", Label: locales.DashboardRetro(), TestLabel: "Retro"},
 						{ID: "runs", Label: locales.DashboardRuns(), TestLabel: "Runs", Count: activeCount},
-					}, tab, func(next string) {
-						st.SetTab(next)
+					}
+					tabSel := myui.NewSignal(max(0, slices.IndexFunc(tabOpts, func(o design.SegmentedOption) bool { return o.ID == tab })))
+					design.Segmented(tabSel, tabOpts, false, p).OnChange(func() {
+						st.SetTab(tabOpts[tabSel.Peek()].ID)
 						s.RecordSelection(state.RouteDashboard, "")
 						s.Invalidate()
-					}, p)
+					})
 
 					// "问助手" pill button matching dashboard-light.png top-right.
 					myui.ButtonBase().

@@ -223,7 +223,7 @@ func (pg *Page) execSendPromptAsync(
 	_ = pg.stepTurnLocked(targetKey, TurnEvent{Kind: TurnEvBindOptimisticID, OptID: optID})
 	pg.bump(s)
 
-	pg.runBackgroundTask("chat-queue-drain-"+sid, func(context.Context) {
+	s.Tasks().Go("chat-queue-drain-"+sid, func(context.Context) {
 		ctx, cancel := rpcTimeoutCtx()
 		_, err := s.Bridge.Call(ctx, protocol.OpSessionSend, req)
 		cancel()

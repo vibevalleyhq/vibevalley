@@ -258,13 +258,22 @@ func renderNotesMediaView(p design.Palette, s *state.App, st *Page, entry noteEn
 		Children(func() {
 			// The transcript is a sample, even when the user pairs it with a local recording.
 			myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
-				design.SegmentedControl([]design.SegmentedOption{
+				subTabIdx := 0
+				if subTab == "files" {
+					subTabIdx = 1
+				}
+				subTabSel := myui.NewSignal(subTabIdx)
+				design.Segmented(subTabSel, []design.SegmentedOption{
 					{ID: "records", TestLabel: "media-subtab-records", Label: locales.NotesMedia3()},
 					{ID: "files", TestLabel: "media-subtab-files", Label: locales.NotesFiles0()},
-				}, subTab, func(id string) {
-					st.MediaSubTab = id
+				}, false, p).OnChange(func() {
+					if subTabSel.Peek() == 1 {
+						st.MediaSubTab = "files"
+					} else {
+						st.MediaSubTab = "records"
+					}
 					st.bump(s)
-				}, p)
+				})
 				design.Tag(locales.NotesDemo(), design.TagToneNeutral, p)
 			})
 

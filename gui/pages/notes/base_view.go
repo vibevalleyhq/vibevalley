@@ -2,6 +2,7 @@ package notes
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -159,18 +160,20 @@ func renderNotesBaseView(p design.Palette, s *state.App, st *Page, noteID string
 					Label("base-view-toolbar").
 					Style(style.Gap(8), style.Wrap(true), style.NoShrink(true), style.Align(style.Center), style.Justify(style.SpaceBetween)).
 					Children(func() {
-						design.SegmentedControl([]design.SegmentedOption{
+						viewOpts := []design.SegmentedOption{
 							{ID: string(protocol.BaseViewKindTable), TestLabel: "base-view-btn-table", Label: locales.NotesGridView()},
 							{ID: string(protocol.BaseViewKindBoard), TestLabel: "base-view-btn-board", Label: locales.CommonBoard()},
 							{ID: string(protocol.BaseViewKindGallery), TestLabel: "base-view-btn-gallery", Label: locales.NotesGallery()},
 							{ID: string(protocol.BaseViewKindTimeline), TestLabel: "base-view-btn-timeline", Label: locales.CommonCalendar()},
-						}, string(b.viewKind), func(id string) {
+						}
+						viewSel := myui.NewSignal(max(0, slices.IndexFunc(viewOpts, func(o design.SegmentedOption) bool { return o.ID == string(b.viewKind) })))
+						design.Segmented(viewSel, viewOpts, false, p).OnChange(func() {
 							if !st.finishBaseEdit(s, noteID) {
 								return
 							}
-							st.BaseViewKind = protocol.BaseViewKind(id)
+							st.BaseViewKind = protocol.BaseViewKind(viewOpts[viewSel.Peek()].ID)
 							st.bump(s)
-						}, p)
+						})
 
 						myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 							if !b.isAcceptance {

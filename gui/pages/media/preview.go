@@ -37,7 +37,7 @@ func (pg *Page) preview(s *state.App, r jobViewRow, p design.Palette, w, h float
 	if path == nil {
 		path = myui.NewSignal("")
 		pg.previewPaths[a.Id] = path
-		s.CallOp(pg.ensureTasks(), "media-preview-"+a.Id, 15*time.Second, opAttachmentFile, protocol.AttachmentFileInput{Id: a.Id}, func(file protocol.AttachmentFile, err error) {
+		s.CallOp("media-preview-"+a.Id, 15*time.Second, opAttachmentFile, protocol.AttachmentFileInput{Id: a.Id}, func(file protocol.AttachmentFile, err error) {
 			if err == nil && file.Path != "" {
 				path.Set(file.Path)
 			} else {

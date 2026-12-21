@@ -145,7 +145,7 @@ func stories03Selection() []StorySpec {
 		},
 		{
 			ID: "segmented-control", Title: "Segmented Control", Group: GroupSelection, Ring: 0,
-			GoPath: "gui/design.Segmented / SegmentedControl",
+			GoPath: "gui/design.Segmented",
 			Status: StatusReady, Summary: "Mutually exclusive inline and block segmented view switchers.",
 			Keywords: []string{"分段控制", "切换器", "segmented", "tabs", "switch"},
 			Snippet:  "design.Segmented(selectedSig, opts, block, p)",
@@ -327,7 +327,7 @@ func stories03Selection() []StorySpec {
 			GoPath: "gui/design.LightPalette / DarkPalette",
 			Status: StatusConverge, Summary: "Papertrails Warm Light vs Warm Dark appearance preview toggle.",
 			Keywords: []string{"主题切换", "深色", "浅色", "theme", "dark", "light"},
-			Snippet:  "design.SegmentedControl(themeOpts, activeTheme, onThemeChange, p)",
+			Snippet:  "design.Segmented(themeIdxSig, themeOpts, false, p)",
 			Knobs: func(k *Knobs) {
 				k.Enum("mode", "Theme Mode", "light", "light", "dark", "system")
 			},
@@ -339,7 +339,11 @@ func stories03Selection() []StorySpec {
 					{ID: "system", Label: "System"},
 				}
 				myui.Dynamic(func() {
-					design.SegmentedControl(opts, modeSig.Get(), func(id string) { modeSig.Set(id) }, p)
+					active := modeSig.Get()
+					sel := myui.NewSignal(max(0, slices.IndexFunc(opts, func(o design.SegmentedOption) bool { return o.ID == active })))
+					design.Segmented(sel, opts, false, p).OnChange(func() {
+						modeSig.Set(opts[sel.Peek()].ID)
+					})
 				})
 			},
 		},

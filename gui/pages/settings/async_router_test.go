@@ -79,7 +79,6 @@ func newGatedHarness(t *testing.T) (*Page, *state.App, *gatedSettingsTransport) 
 	pg := New()
 	sh.RouteView = func(*myui.Route) { pg.Render(sh) }
 	t.Cleanup(func() {
-		pg.Close()
 		sh.Close()
 		b.Close()
 	})

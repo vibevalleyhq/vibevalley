@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -65,7 +66,7 @@ func (pg *Page) runRPC[Req, Resp any](s *state.App, op protocol.Descriptor[Req, 
 		pg.bump(s)
 		return
 	}
-	s.CallOp(nil, "dev-"+op.Op(), 10*time.Second, op, req, func(resp Resp, err error) {
+	s.CallOp("dev-"+op.Op(), 10*time.Second, op, req, func(resp Resp, err error) {
 		msg := op.Op() + ": ok"
 		if err != nil {
 			msg = op.Op() + ": " + err.Error()
@@ -157,16 +158,18 @@ func (pg *Page) Render(s *state.App) {
 							design.Tag(fmt.Sprintf("epoch %d", s.Bridge.Epoch()), design.TagToneNeutral, p)
 						})
 
-						design.SegmentedControl([]design.SegmentedOption{
+						tabOpts := []design.SegmentedOption{
 							{ID: "slices", TestLabel: "6 Slices", Label: locales.Devtools6Slices()},
 							{ID: "layers", TestLabel: "LayerStack", Label: "LayerStack"},
 							{ID: "cache", TestLabel: "LayoutCache", Label: "LayoutCache"},
 							{ID: "vdp", TestLabel: "VDP Gates", Label: "VDP Gates"},
 							{ID: "rpc", TestLabel: "RPC Diagnostics", Label: locales.DevtoolsRpcDiagnostics()},
-						}, tab, func(id string) {
-							pg.Tab = id
+						}
+						tabSel := myui.NewSignal(max(0, slices.IndexFunc(tabOpts, func(o design.SegmentedOption) bool { return o.ID == tab })))
+						design.Segmented(tabSel, tabOpts, false, p).OnChange(func() {
+							pg.Tab = tabOpts[tabSel.Peek()].ID
 							pg.bump(s)
-						}, p)
+						})
 					})
 			})
 

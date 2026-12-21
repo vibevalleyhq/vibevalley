@@ -4,7 +4,6 @@
 package media
 
 import (
-	"context"
 	"fmt"
 	"strings"
 	"time"
@@ -15,7 +14,6 @@ import (
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
-	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
 
 var opAttachmentFile = protocol.OpNativeAttachmentFile
@@ -61,7 +59,6 @@ type Page struct {
 	PathInput      *myui.Signal[string]
 	LastStatus     string
 	LastJobSeq     int64
-	tasks          *kitcore.TaskGroup
 }
 
 // New constructs a Media Library page with default grid view and empty filters.
@@ -77,23 +74,7 @@ func New() *Page {
 		PromptInput: myui.NewSignal(""),
 		VoiceInput:  myui.NewSignal("6c3152b1-1d4f-4e49-ade3-09f447712fec"),
 		PathInput:   myui.NewSignal(""),
-		tasks:       kitcore.NewTaskGroup(context.Background()),
 	}
-}
-
-// Close shuts down background RPC tasks owned by the Media page.
-func (pg *Page) Close() {
-	if pg == nil || pg.tasks == nil {
-		return
-	}
-	_ = pg.tasks.Shutdown(time.Second)
-}
-
-func (pg *Page) ensureTasks() *kitcore.TaskGroup {
-	if pg.tasks == nil {
-		pg.tasks = kitcore.NewTaskGroup(context.Background())
-	}
-	return pg.tasks
 }
 
 func (pg *Page) currentOps(s *state.App) protocol.OpsSlice {

@@ -16,7 +16,6 @@ import (
 
 func TestI1BodyEditorSuggestionsAcceptanceAndUnmaterialized(t *testing.T) {
 	pg, s, tr := newTestBoardHarness(t)
-	defer pg.Close()
 
 	// Prepare materialized body note + acceptance base note on iss-1
 	accNoteID := protocol.NoteId("note-acc-1")
@@ -162,7 +161,6 @@ func TestI1BodyEditorSuggestionsAcceptanceAndUnmaterialized(t *testing.T) {
 
 func TestI2MetaControlsAndRichNewIssue(t *testing.T) {
 	pg, s, tr := newTestBoardHarness(t)
-	defer pg.Close()
 
 	iss1 := s.Bridge.Board().Issues[0]
 	pg.SelectIssue(s, iss1.Id)
@@ -232,7 +230,6 @@ func TestI2MetaControlsAndRichNewIssue(t *testing.T) {
 
 func TestI3IssueHistoryAndCommentEndpoints(t *testing.T) {
 	pg, s, tr := newTestBoardHarness(t)
-	defer pg.Close()
 
 	tr.callFn = func(op string, _ json.RawMessage) (bridge.CallReply, error) {
 		switch op {
@@ -286,7 +283,6 @@ func TestI3IssueHistoryAndCommentEndpoints(t *testing.T) {
 
 func TestI4PulseDisplayCalendarReopenAndPreviewGuards(t *testing.T) {
 	pg, s, tr := newTestBoardHarness(t)
-	defer pg.Close()
 
 	// Add a backlog issue (for triage suggest) and a done issue (for ReopenDialog)
 	issBacklog := protocol.NewIssue("iss-3", 103, "Backlog candidate", 1_700_000_020_000)

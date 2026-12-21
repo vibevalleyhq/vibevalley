@@ -252,7 +252,7 @@ func (pg *Page) OpenDirectChannel(s *state.App, agentID string) {
 		return
 	}
 	current := s.BeginTarget()
-	s.CallOp(pg.ensureTasks(), "channels-open-direct-channel", 5*time.Second, protocol.OpChannelDirectCreate, protocol.ChannelDirectCreateInput{Agent: strings.TrimSpace(agentID)}, func(directID string, err error) {
+	s.CallOp("channels-open-direct-channel", 5*time.Second, protocol.OpChannelDirectCreate, protocol.ChannelDirectCreateInput{Agent: strings.TrimSpace(agentID)}, func(directID string, err error) {
 		if !current() {
 			return
 		}
@@ -408,7 +408,7 @@ func (pg *Page) uploadChannelAttachmentFor(s *state.App, channelID, name, mimeTy
 		Data: base64.StdEncoding.EncodeToString(data),
 	}
 	var uploadErr error
-	s.CallOp(pg.ensureTasks(), "channels-attachment-upload", 15*time.Second, protocol.OpAttachmentCreate, req, func(up protocol.Attachment, err error) {
+	s.CallOp("channels-attachment-upload", 15*time.Second, protocol.OpAttachmentCreate, req, func(up protocol.Attachment, err error) {
 		if generation != d.uploadGeneration {
 			return
 		}

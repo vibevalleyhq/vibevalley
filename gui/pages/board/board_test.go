@@ -133,7 +133,6 @@ func newTestBoardHarness(t *testing.T) (*Page, *state.App, *stubBoardTransport) 
 	sh.RouteView = func(*myui.Route) { pg.Render(sh) }
 	sh.Navigate(string(state.RouteBoard))
 	t.Cleanup(func() {
-		pg.Close()
 		sh.Close()
 		b.Close()
 	})

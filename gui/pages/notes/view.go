@@ -2,6 +2,7 @@ package notes
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/egoist/mygo/style"
@@ -594,17 +595,19 @@ func renderNotesTopBar(p design.Palette, s *state.App, st *Page, activeEntry not
 				design.ActionButton(locales.NotesDoc(), design.ButtonSecondary, p).Label("notes-tab-editor").OnClick(func() { st.ActiveTab = notesTabEditor; st.bump(s) })
 			}
 			if !live && activeTab != notesTabEditor && activeTab != notesTabWhiteboard {
-				design.SegmentedControl([]design.SegmentedOption{
+				tabOpts := []design.SegmentedOption{
 					{ID: string(notesTabEditor), TestLabel: "notes-tab-editor", Label: locales.NotesDoc()},
 					{ID: string(notesTabBase), TestLabel: "notes-tab-base", Label: "Base"},
 					{ID: string(notesTabWhiteboard), TestLabel: "notes-tab-whiteboard", Label: locales.NotesCanvas()},
 					{ID: string(notesTabChart), TestLabel: "notes-tab-chart", Label: locales.NotesChart()},
 					{ID: string(notesTabMarkdown), TestLabel: "notes-tab-markdown", Label: "MD"},
 					{ID: string(notesTabMotion), TestLabel: "notes-tab-motion", Label: "Motion"},
-				}, string(activeTab), func(id string) {
-					st.ActiveTab = notesTab(id)
+				}
+				tabSel := myui.NewSignal(max(0, slices.IndexFunc(tabOpts, func(o design.SegmentedOption) bool { return o.ID == string(activeTab) })))
+				design.Segmented(tabSel, tabOpts, false, p).OnChange(func() {
+					st.ActiveTab = notesTab(tabOpts[tabSel.Peek()].ID)
 					st.bump(s)
-				}, p)
+				})
 			}
 			if len(peers) > 0 && activeTab == notesTabEditor {
 				bizblock.PresenceStrip(p, peers, func(peer bizblock.BlockPresence) {

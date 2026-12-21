@@ -70,7 +70,7 @@ func (pg *Page) RefreshRemoteStatus(s *state.App) {
 	if !pg.beginRemote(s) {
 		return
 	}
-	s.CallOp(pg.ensureTasks(), "settings-remote-status", 10*time.Second, protocol.OpRemoteStatus, protocol.NoInput{}, func(status protocol.RemoteStatus, err error) {
+	s.CallOp("settings-remote-status", 10*time.Second, protocol.OpRemoteStatus, protocol.NoInput{}, func(status protocol.RemoteStatus, err error) {
 		pg.applyRemoteStatusReply(s, false, false, status, err)
 	})
 }
@@ -79,7 +79,7 @@ func (pg *Page) EnableRemotePairing(s *state.App, allowLAN bool) {
 	if !pg.beginRemote(s) {
 		return
 	}
-	s.CallOp(pg.ensureTasks(), "settings-remote-enable", 10*time.Second, protocol.OpRemoteEnable, protocol.RemoteEnableRequest{AllowLan: &allowLAN}, func(status protocol.RemoteStatus, err error) {
+	s.CallOp("settings-remote-enable", 10*time.Second, protocol.OpRemoteEnable, protocol.RemoteEnableRequest{AllowLan: &allowLAN}, func(status protocol.RemoteStatus, err error) {
 		pg.applyRemoteStatusReply(s, true, true, status, err)
 	})
 }
@@ -88,7 +88,7 @@ func (pg *Page) DisableRemotePairing(s *state.App) {
 	if !pg.beginRemote(s) {
 		return
 	}
-	s.CallOp(pg.ensureTasks(), "settings-remote-disable", 10*time.Second, protocol.OpRemoteDisable, protocol.NoInput{}, func(status protocol.RemoteStatus, err error) {
+	s.CallOp("settings-remote-disable", 10*time.Second, protocol.OpRemoteDisable, protocol.NoInput{}, func(status protocol.RemoteStatus, err error) {
 		pg.applyRemoteStatusReply(s, true, false, status, err)
 	})
 }
@@ -97,7 +97,7 @@ func (pg *Page) CreateRemotePairCode(s *state.App) {
 	if !pg.beginRemote(s) {
 		return
 	}
-	s.CallOp(pg.ensureTasks(), "settings-remote-pair", 10*time.Second, protocol.OpRemotePairCreate, protocol.NoInput{}, func(code protocol.RemotePairCode, err error) {
+	s.CallOp("settings-remote-pair", 10*time.Second, protocol.OpRemotePairCreate, protocol.NoInput{}, func(code protocol.RemotePairCode, err error) {
 		if strings.TrimSpace(code.Code) == "" || code.ExpiresAt <= time.Now().UnixMilli() {
 			err = errors.New("invalid pairing code")
 		}
@@ -109,7 +109,7 @@ func (pg *Page) RevokeRemoteDevice(s *state.App, deviceID string) {
 	if strings.TrimSpace(deviceID) == "" || !pg.beginRemote(s) {
 		return
 	}
-	s.CallOpVoid(pg.ensureTasks(), "settings-remote-revoke", 10*time.Second, protocol.OpRemoteDeviceRevoke, protocol.RemoteDeviceRevokeRequest{Id: deviceID}, func(err error) {
+	s.CallOpVoid("settings-remote-revoke", 10*time.Second, protocol.OpRemoteDeviceRevoke, protocol.RemoteDeviceRevokeRequest{Id: deviceID}, func(err error) {
 		pg.finishRemote(s, err, func(r *remoteAccess) {
 			r.status.Devices = slices.DeleteFunc(r.status.Devices, func(device protocol.RemoteDeviceSummary) bool { return device.Id == deviceID })
 		}, tr(isZhLocale(s), "Device revoked.", "已吊销设备。"))

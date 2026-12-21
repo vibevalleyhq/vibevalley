@@ -245,7 +245,7 @@ func TestPapertrailsComponentsAndAvatars(t *testing.T) {
 		t.Fatalf("expected LightPalette.Dark=false")
 	}
 	query := myui.NewSignal("")
-	activeTab := "kanban"
+	activeTab := myui.NewSignal(0)
 	emptyClicks := 0
 	toggled := myui.NewSignal(false)
 
@@ -260,11 +260,11 @@ func TestPapertrailsComponentsAndAvatars(t *testing.T) {
 				design.SearchFieldWithHint(query, "搜索工单", "⌘J", p)
 				design.ActionButtonWithIcon("filter", "筛选", design.ButtonSecondary, p)
 			}, func() {
-				design.SegmentedControl([]design.SegmentedOption{
+				design.Segmented(activeTab, []design.SegmentedOption{
 					{ID: "kanban", Label: "看板"},
 					{ID: "list", Label: "列表"},
 					{ID: "gantt", Label: "甘特图"},
-				}, activeTab, func(id string) { activeTab = id }, p)
+				}, false, p)
 				design.ActionButtonWithIcon("add", "新工单", design.ButtonPrimary, p)
 			})
 
@@ -322,8 +322,8 @@ func TestPapertrailsComponentsAndAvatars(t *testing.T) {
 	if err := tester.Click("列表"); err != nil {
 		t.Fatalf("click segmented option 列表 failed: %v", err)
 	}
-	if activeTab != "list" {
-		t.Fatalf("expected activeTab=list, got %q", activeTab)
+	if activeTab.Get() != 1 {
+		t.Fatalf("expected activeTab=1, got %d", activeTab.Get())
 	}
 	if err := tester.Click("Enable Island"); err != nil {
 		t.Fatalf("click Switch failed: %v", err)

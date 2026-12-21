@@ -50,7 +50,7 @@ func renderNotesBaseEmbedDocBlock(p design.Palette, s *state.App, st *Page, cur 
 	baseDoc := st.activeBaseDocLocked(target.ID)
 	source := st.SelectedNoteID.Peek()
 	if target.ID != "" && baseDoc == nil {
-		s.CallOp(st.ensureTasksLocked(), "notes-embed-"+cur.ID, 10*time.Second, protocol.OpNoteContentGet, protocol.NoteReadRequest{ID: protocol.NoteId(target.ID)}, func(content protocol.NoteContent, err error) {
+		s.CallOp("notes-embed-"+cur.ID, 10*time.Second, protocol.OpNoteContentGet, protocol.NoteReadRequest{ID: protocol.NoteId(target.ID)}, func(content protocol.NoteContent, err error) {
 			if err != nil || source != st.SelectedNoteID.Peek() {
 				return
 			}

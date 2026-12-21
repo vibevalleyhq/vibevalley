@@ -116,7 +116,7 @@ func (pg *Page) SendChannelMessage(s *state.App, channelID, body, noteCardID str
 	}
 	bumpIntSignal(ex.timelineRev)
 	pg.bump(s)
-	s.CallOpVoid(pg.ensureTasks(), "channels-send-channel-message", 15*time.Second, protocol.OpChannelMessageSend, req, func(err error) {
+	s.CallOpVoid("channels-send-channel-message", 15*time.Second, protocol.OpChannelMessageSend, req, func(err error) {
 		if err != nil {
 			pg.LocalMessages[channelID] = slices.DeleteFunc(pg.LocalMessages[channelID], func(m LocalChatMessage) bool { return m.ID == key })
 		}

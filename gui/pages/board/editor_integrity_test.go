@@ -29,7 +29,6 @@ func TestChangingPriorityNeverResubmitsIssueBody(t *testing.T) {
 
 func TestIssueBodyWriteRevisionAndRecovery(t *testing.T) {
 	pg, s, tr := newTestBoardHarness(t)
-	defer pg.Close()
 	ex := pg.ensureExtra()
 	ext := ensureBoardExt(ex)
 	const id = "note-1"
@@ -84,7 +83,6 @@ func TestIssueBodyWriteRevisionAndRecovery(t *testing.T) {
 
 func TestIssueBodyKeyboardEditingAndIsolation(t *testing.T) {
 	pg, s, tr := newTestBoardHarness(t)
-	defer pg.Close()
 	ex := pg.ensureExtra()
 	ext := ensureBoardExt(ex)
 	const id = "note-1"
@@ -124,7 +122,6 @@ func TestIssueBodyKeyboardEditingAndIsolation(t *testing.T) {
 
 func TestIssueCommentRetryIdentity(t *testing.T) {
 	pg, s, tr := newTestBoardHarness(t)
-	defer pg.Close()
 	var keys []string
 	tr.callFn = func(op string, payload json.RawMessage) (bridge.CallReply, error) {
 		var r protocol.IssueCommentCreateInput

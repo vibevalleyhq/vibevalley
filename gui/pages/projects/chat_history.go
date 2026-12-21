@@ -289,7 +289,7 @@ func (pg *Page) loadEarlierSessionEventsAsync(s *state.App, sessionID string) {
 
 	limit := int64(500)
 	o := oldest
-	s.CallOp(pg.ensureTasksLocked(), "chat-load-earlier-"+sessionID, 2*time.Second, protocol.OpSessionEventList, protocol.SessionEventListInput{
+	s.CallOp("chat-load-earlier-"+sessionID, 2*time.Second, protocol.OpSessionEventList, protocol.SessionEventListInput{
 		Id:        sessionID,
 		BeforeSeq: &o,
 		Limit:     &limit,

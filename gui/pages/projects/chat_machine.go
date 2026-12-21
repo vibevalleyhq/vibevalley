@@ -189,8 +189,6 @@ func (pg *Page) runMachineBashRPC(s *state.App, repo *RepoEntry, sessionID, comm
 			}
 		}
 	}
-	tg := pg.ensureTasksLocked()
-
 	if pg.ChatDraft != nil {
 		pg.ChatDraft.Set("")
 	}
@@ -246,7 +244,7 @@ func (pg *Page) runMachineBashRPC(s *state.App, repo *RepoEntry, sessionID, comm
 		})
 	}
 	if s.IsLiveUI() {
-		tg.Go("machine-exec-"+machineID, run)
+		s.Tasks().Go("machine-exec-"+machineID, run)
 	} else {
 		run(context.Background())
 	}

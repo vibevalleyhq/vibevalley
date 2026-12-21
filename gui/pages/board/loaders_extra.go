@@ -312,7 +312,7 @@ func (pg *Page) loadIssueBodyDoc(s *state.App, iss protocol.Issue) {
 		ext.bodyDocLoading[bodyID] = true
 	}
 	issCopy := iss
-	pg.ensureTasks().Go("board-body-doc-"+string(iss.Id), func(ctx context.Context) {
+	s.Tasks().Go("board-body-doc-"+string(iss.Id), func(ctx context.Context) {
 		callCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
 		res := fetchIssueBodyDocData(callCtx, s, issCopy)
 		cancel()
@@ -400,7 +400,7 @@ func (pg *Page) loadIssueExtra(s *state.App, issueID protocol.IssueId) {
 		return
 	}
 	ext.extraLoading[issueID] = true
-	pg.ensureTasks().Go("board-issue-extra-"+string(issueID), func(ctx context.Context) {
+	s.Tasks().Go("board-issue-extra-"+string(issueID), func(ctx context.Context) {
 		callCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
 		res := fetchIssueExtraData(callCtx, s, issueID)
 		cancel()

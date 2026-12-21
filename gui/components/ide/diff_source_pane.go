@@ -96,23 +96,24 @@ func DiffHeader(p design.Palette, props DiffHeaderProps) {
 					style.NoWrap(true),
 				)
 			}
-			modeID := "unified"
+			modeIdx := 0
 			if props.DiffMode == design.DiffSplit {
-				modeID = "split"
+				modeIdx = 1
 			}
-			design.SegmentedControl([]design.SegmentedOption{
+			modeSel := myui.NewSignal(modeIdx)
+			design.Segmented(modeSel, []design.SegmentedOption{
 				{ID: "unified", Label: locales.ProjectsUnified(), TestLabel: "Unified Diff"},
 				{ID: "split", Label: locales.ProjectsSplit(), TestLabel: "Split Diff"},
-			}, modeID, func(next string) {
+			}, false, p).OnChange(func() {
 				if props.OnSetDiffMode == nil {
 					return
 				}
-				if next == "split" {
+				if modeSel.Peek() == 1 {
 					props.OnSetDiffMode(design.DiffSplit)
 				} else {
 					props.OnSetDiffMode(design.DiffUnified)
 				}
-			}, p)
+			})
 		})
 }
 

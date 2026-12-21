@@ -68,7 +68,7 @@ func (pg *Page) syncChannelMessages(s *state.App, activeID string, activeCh *pro
 		before := *activeCh.LastNumber + 1
 		req.Before = &before
 	}
-	s.CallOp(pg.ensureTasks(), "channels-msg-list-"+activeID, 5*time.Second, protocol.OpChannelMessageList, req, func(fetched []protocol.ChatMessage, err error) {
+	s.CallOp("channels-msg-list-"+activeID, 5*time.Second, protocol.OpChannelMessageList, req, func(fetched []protocol.ChatMessage, err error) {
 		if err != nil {
 			fetched = nil
 		}
@@ -147,7 +147,7 @@ func (pg *Page) loadEarlierChannelMessages(s *state.App, channelID string, befor
 		Before: &before,
 		Limit:  &limit,
 	}
-	s.CallOp(pg.ensureTasks(), "channels-msg-earlier-"+channelID, 5*time.Second, protocol.OpChannelMessageList, req, func(older []protocol.ChatMessage, err error) {
+	s.CallOp("channels-msg-earlier-"+channelID, 5*time.Second, protocol.OpChannelMessageList, req, func(older []protocol.ChatMessage, err error) {
 		if err != nil {
 			older = nil
 		}
@@ -378,7 +378,7 @@ func (pg *Page) toggleMessageReactionOptimistic(s *state.App, msgID protocol.Mes
 	bumpChannelUI(s, ex)
 
 	var retErr error
-	s.CallOp(pg.ensureTasks(), "channels-reaction-"+string(msgID), 5*time.Second, protocol.OpChannelReactionSet, protocol.ReactionSet{
+	s.CallOp("channels-reaction-"+string(msgID), 5*time.Second, protocol.OpChannelReactionSet, protocol.ReactionSet{
 		Id: msgID, Emoji: emoji, On: on,
 	}, func(_ protocol.ChatMessage, err error) {
 		retErr = err
@@ -435,7 +435,7 @@ func (pg *Page) setMessagePinnedOptimistic(s *state.App, msgID protocol.MessageI
 	bumpChannelUI(s, ex)
 
 	var retErr error
-	s.CallOp(pg.ensureTasks(), "channels-pin-"+string(msgID), 5*time.Second, protocol.OpChannelPinSet, protocol.ChannelPinSetInput{
+	s.CallOp("channels-pin-"+string(msgID), 5*time.Second, protocol.OpChannelPinSet, protocol.ChannelPinSetInput{
 		Id: msgID, On: pinned,
 	}, func(_ protocol.ChatMessage, err error) {
 		retErr = err
@@ -470,7 +470,7 @@ func (pg *Page) updateChannelMessageOptimistic(s *state.App, msgID protocol.Mess
 	bumpChannelUI(s, ex)
 
 	var retErr error
-	s.CallOp(pg.ensureTasks(), "channels-edit-"+string(msgID), 5*time.Second, protocol.OpChannelMessageUpdate, protocol.MessageEdit{
+	s.CallOp("channels-edit-"+string(msgID), 5*time.Second, protocol.OpChannelMessageUpdate, protocol.MessageEdit{
 		Id: msgID, Text: trimmed,
 	}, func(_ protocol.ChatMessage, err error) {
 		retErr = err
@@ -501,7 +501,7 @@ func (pg *Page) deleteChannelMessageOptimistic(s *state.App, msgID protocol.Mess
 	bumpChannelUI(s, ex)
 
 	var retErr error
-	s.CallOpVoid(pg.ensureTasks(), "channels-del-"+string(msgID), 5*time.Second, protocol.OpChannelMessageDelete, protocol.ChannelMessageDeleteInput{
+	s.CallOpVoid("channels-del-"+string(msgID), 5*time.Second, protocol.OpChannelMessageDelete, protocol.ChannelMessageDeleteInput{
 		Id: msgID,
 	}, func(err error) {
 		retErr = err

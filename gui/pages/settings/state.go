@@ -5,19 +5,16 @@
 package settings
 
 import (
-	"context"
 	"maps"
 	"slices"
 	"strings"
 	"sync"
-	"time"
 
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/assets"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
 
 type profileDraftData struct {
@@ -194,7 +191,6 @@ type settingsExtraState struct {
 	connectorChannelID  *myui.Signal[string]
 	connectorNotice     string
 	mcpNotice           string
-	tasks               *kitcore.TaskGroup
 	busyConnector       map[string]bool
 	qrCacheText         string
 	qrCacheBmp          *myui.Bitmap
@@ -377,7 +373,6 @@ func New() *Page {
 			},
 			connectorVerifyCode: myui.NewSignal(""),
 			connectorChannelID:  myui.NewSignal("general"),
-			tasks:               kitcore.NewTaskGroup(context.Background()),
 
 			busyConnector:      make(map[string]bool),
 			mcpReloadRev:       myui.NewSignal[uint64](0),
@@ -457,18 +452,6 @@ func New() *Page {
 			searchIdx:      myui.NewSignal(0),
 		},
 	}
-}
-
-// Close shuts down background RPC tasks owned by the Settings page.
-func (pg *Page) Close() {
-	if pg == nil || pg.extra == nil || pg.extra.tasks == nil {
-		return
-	}
-	_ = pg.extra.tasks.Shutdown(time.Second)
-}
-
-func (pg *Page) ensureTasks() *kitcore.TaskGroup {
-	return pg.extra.tasks
 }
 
 // bump increments only the Settings page-local revision signal without touching global shell revisions.

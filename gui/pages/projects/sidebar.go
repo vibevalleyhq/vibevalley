@@ -340,7 +340,7 @@ func (pg *Page) refreshRepos(s *state.App) {
 		pg.bumpDomains(s, DomainNav|DomainRightHub)
 		return
 	}
-	s.CallOp(pg.ensureTasksLocked(), "projects-refresh-repos", 2*time.Second, protocol.OpRepoList, protocol.NoInput{}, func(summaries []protocol.RepoSummary, err error) {
+	s.CallOp("projects-refresh-repos", 2*time.Second, protocol.OpRepoList, protocol.NoInput{}, func(summaries []protocol.RepoSummary, err error) {
 		if err == nil {
 			pg.applyRepoSummaries(s, summaries)
 		}

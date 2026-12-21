@@ -245,9 +245,8 @@ func (pg *Page) schedulePersistProjectsState(s *state.App) {
 		return
 	}
 	pg.persistScheduled = true
-	tg := pg.ensureTasksLocked()
 
-	tg.Go("projects-persist-state", func(ctx context.Context) {
+	s.Tasks().Go("projects-persist-state", func(ctx context.Context) {
 		timer := time.NewTimer(320 * time.Millisecond)
 		defer timer.Stop()
 		select {

@@ -2,6 +2,7 @@ package dashboard
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
@@ -23,16 +24,18 @@ func renderDashboardRetro(s *state.App, p design.Palette, st *Page, retroAsync *
 					if win == "" {
 						win = protocol.RetroWindowDays7
 					}
-					design.SegmentedControl([]design.SegmentedOption{
+					winOpts := []design.SegmentedOption{
 						{ID: string(protocol.RetroWindowDays7), Label: locales.Dashboard7d(), TestLabel: "Retro 7d"},
 						{ID: string(protocol.RetroWindowDays14), Label: locales.Dashboard14d(), TestLabel: "Retro 14d"},
 						{ID: string(protocol.RetroWindowDays30), Label: locales.Dashboard30d(), TestLabel: "Retro 30d"},
 						{ID: string(protocol.RetroWindowAll), Label: locales.CommonAll(), TestLabel: "Retro All"},
-					}, string(win), func(next string) {
-						st.ensureRetroWindowSig().Set(protocol.RetroWindow(next))
+					}
+					winSel := myui.NewSignal(max(0, slices.IndexFunc(winOpts, func(o design.SegmentedOption) bool { return o.ID == string(win) })))
+					design.Segmented(winSel, winOpts, false, p).OnChange(func() {
+						st.ensureRetroWindowSig().Set(protocol.RetroWindow(winOpts[winSel.Peek()].ID))
 						st.retro = nil
 						s.Invalidate()
-					}, p)
+					})
 				})
 			})
 
@@ -181,14 +184,16 @@ func renderDashboardRuns(s *state.App, p design.Palette, st *Page) {
 					if filter == "" {
 						filter = "all"
 					}
-					design.SegmentedControl([]design.SegmentedOption{
+					filterOpts := []design.SegmentedOption{
 						{ID: "all", Label: locales.CommonAll(), TestLabel: "Runs All"},
 						{ID: "active", Label: locales.CommonActive(), TestLabel: "Runs Active"},
 						{ID: "ended", Label: locales.DashboardEnded(), TestLabel: "Runs Ended"},
-					}, filter, func(next string) {
-						st.ensureRunsFilterSig().Set(next)
+					}
+					filterSel := myui.NewSignal(max(0, slices.IndexFunc(filterOpts, func(o design.SegmentedOption) bool { return o.ID == filter })))
+					design.Segmented(filterSel, filterOpts, false, p).OnChange(func() {
+						st.ensureRunsFilterSig().Set(filterOpts[filterSel.Peek()].ID)
 						s.Invalidate()
-					}, p)
+					})
 				})
 			})
 

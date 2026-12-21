@@ -3,7 +3,6 @@
 package farm
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -18,7 +17,6 @@ import (
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
-	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
 
 // Page partitions the 3D Low-Poly Farm page into Three Tracks on the MyGo main thread:
@@ -45,7 +43,6 @@ type Page struct {
 	shopView      protocol.FarmShopView
 	shopBusy      bool
 	repoTemplates []string
-	tasks         *kitcore.TaskGroup
 }
 
 // New constructs a Farm page initialized with an empty courtyard and GPU surface.
@@ -57,7 +54,6 @@ func New() *Page {
 		world:        engine.NewWorld(),
 		shopScroll:   myui.NewScrollState(),
 		surface:      engine.NewValleySurface(),
-		tasks:        kitcore.NewTaskGroup(context.Background()),
 	}
 }
 
@@ -70,9 +66,6 @@ func (pg *Page) ensureSignals() {
 	}
 	if pg.shopScroll == nil {
 		pg.shopScroll = myui.NewScrollState()
-	}
-	if pg.tasks == nil {
-		pg.tasks = kitcore.NewTaskGroup(context.Background())
 	}
 }
 
@@ -88,22 +81,14 @@ func (pg *Page) bumpHUD(s *state.App) {
 	pg.repaintStage()
 }
 
-// Close releases GPU surface and background task resources owned by the Farm page.
+// Close releases GPU surface resources owned by the Farm page.
 func (pg *Page) Close() {
 	if pg == nil {
 		return
 	}
-	if pg.tasks != nil {
-		_ = pg.tasks.Shutdown(time.Second)
-	}
 	if pg.surface != nil {
 		pg.surface.Release()
 	}
-}
-
-func (pg *Page) ensureTasks() *kitcore.TaskGroup {
-	pg.ensureSignals()
-	return pg.tasks
 }
 
 // Only one shop action owns the catalog and notice at a time. A late
@@ -120,7 +105,7 @@ func runShopAction[Req, Resp any](pg *Page, s *state.App, op protocol.Descriptor
 	pg.lastMsg = ""
 	s.BumpLocal(pg.hudRev)
 
-	s.CallOp(pg.ensureTasks(), "farm-"+op.Op(), 10*time.Second, op, req, func(reply Resp, err error) {
+	s.CallOp("farm-"+op.Op(), 10*time.Second, op, req, func(reply Resp, err error) {
 		pg.shopBusy = false
 		pg.lastMsg = apply(reply, err)
 		s.BumpLocal(pg.hudRev)
@@ -165,7 +150,7 @@ func (pg *Page) ShareUpdateToChannel(s *state.App, req protocol.SayRequest, done
 		done(errors.New("missing channel, report or send key"))
 		return
 	}
-	s.CallOpVoid(pg.ensureTasks(), "farm-share", 10*time.Second, protocol.OpChannelMessageSend, req, func(err error) {
+	s.CallOpVoid("farm-share", 10*time.Second, protocol.OpChannelMessageSend, req, func(err error) {
 		done(err)
 		if err == nil {
 			pg.lastMsg = locales.FarmSharedToChannel(req.Id)

@@ -54,7 +54,7 @@ func includeLibrary(jobs []jobViewRow, items []protocol.LibraryItem) []jobViewRo
 func (pg *Page) loadLibrary(s *state.App) {
 	pg.libraryRequest++
 	id := pg.libraryRequest
-	s.CallOp(pg.ensureTasks(), "media-library-list", 10*time.Second, protocol.OpLibraryItemList, protocol.LibraryListRequest{}, func(items protocol.LibraryItems, err error) {
+	s.CallOp("media-library-list", 10*time.Second, protocol.OpLibraryItemList, protocol.LibraryListRequest{}, func(items protocol.LibraryItems, err error) {
 		if id != pg.libraryRequest {
 			return
 		}
@@ -85,7 +85,7 @@ func callOp[Req, Resp any](pg *Page, s *state.App, op protocol.Descriptor[Req, R
 		return
 	}
 	pg.busy.Set(true)
-	s.CallOp(pg.ensureTasks(), "media-action", 30*time.Second, op, req, func(_ Resp, err error) { pg.finish(s, err, msg) })
+	s.CallOp("media-action", 30*time.Second, op, req, func(_ Resp, err error) { pg.finish(s, err, msg) })
 }
 
 func (pg *Page) restoreItem(s *state.App, a protocol.Attachment) {
@@ -93,7 +93,7 @@ func (pg *Page) restoreItem(s *state.App, a protocol.Attachment) {
 		return
 	}
 	pg.busy.Set(true)
-	s.CallOp(pg.ensureTasks(), "media-library-restore", 10*time.Second, protocol.OpLibraryItemAdd, protocol.LibraryAddRequest{Attachment: &a.Id}, func(_ protocol.LibraryItem, err error) {
+	s.CallOp("media-library-restore", 10*time.Second, protocol.OpLibraryItemAdd, protocol.LibraryAddRequest{Attachment: &a.Id}, func(_ protocol.LibraryItem, err error) {
 		if err == nil {
 			pg.removed = nil
 			pg.loadLibrary(s)
@@ -117,7 +117,7 @@ func (pg *Page) renderRemove(s *state.App, p design.Palette, a protocol.Attachme
 					return
 				}
 				pg.busy.Set(true)
-				s.CallOpVoid(pg.ensureTasks(), "media-library-delete", 10*time.Second, protocol.OpLibraryItemDelete, protocol.LibraryItemDeleteInput{Id: a.Id}, func(err error) {
+				s.CallOpVoid("media-library-delete", 10*time.Second, protocol.OpLibraryItemDelete, protocol.LibraryItemDeleteInput{Id: a.Id}, func(err error) {
 					open.Set(false)
 					if err == nil {
 						pg.removed = &a
@@ -179,7 +179,7 @@ func (pg *Page) renderJobActions(s *state.App, p design.Palette, j jobViewRow) {
 		}
 		if j.Attachment != nil && j.Attachment.Id != "" {
 			design.ActionButton(locales.MediaLocalFile(), design.ButtonSecondary, p).OnClick(func() {
-				s.CallOp(pg.ensureTasks(), "media-file", 15*time.Second, opAttachmentFile, protocol.AttachmentFileInput{Id: j.Attachment.Id}, func(file protocol.AttachmentFile, err error) {
+				s.CallOp("media-file", 15*time.Second, opAttachmentFile, protocol.AttachmentFileInput{Id: j.Attachment.Id}, func(file protocol.AttachmentFile, err error) {
 					if err == nil {
 						err = s.OpenLocalPath(file.Path)
 					}
@@ -195,7 +195,7 @@ func (pg *Page) renderJobActions(s *state.App, p design.Palette, j jobViewRow) {
 			if j.Attachment != nil && j.Attachment.Id != "" {
 				req.Attachments = &[]string{j.Attachment.Id}
 			}
-			s.CallOpVoid(pg.ensureTasks(), "media-share", 20*time.Second, protocol.OpChannelMessageSend, req, func(err error) {
+			s.CallOpVoid("media-share", 20*time.Second, protocol.OpChannelMessageSend, req, func(err error) {
 				done(err)
 				if err == nil {
 					s.NotifyInfo(locales.MediaMediaLibrary(), locales.MediaSharedItem())

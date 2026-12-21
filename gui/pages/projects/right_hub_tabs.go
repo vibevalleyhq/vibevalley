@@ -367,7 +367,7 @@ func renderCompanionGitDiff(
 			pending := &pendingDiffLoad{repoID: repoID, wt: wt, change: cur}
 			if s != nil && s.IsLiveUI() {
 				pg.bumpDomains(s, DomainRightHub)
-				pg.runBackgroundTask("git-diff-"+cur.Path, func(context.Context) {
+				s.Tasks().Go("git-diff-"+cur.Path, func(context.Context) {
 					pg.applyPendingDiffLoad(pending)
 					pg.wakeDomainsFromBackground(s, DomainRightHub)
 				})

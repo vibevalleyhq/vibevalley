@@ -144,7 +144,7 @@ func (pg *Page) saveProviderDraft(s *state.App, enableID string, onSaved func())
 		}
 		return
 	}
-	s.CallOp(pg.ensureTasks(), "settings-provider-save", 10*time.Second, protocol.OpProviderUpdate, upd, func(ps protocol.ProviderStatus, err error) {
+	s.CallOp("settings-provider-save", 10*time.Second, protocol.OpProviderUpdate, upd, func(ps protocol.ProviderStatus, err error) {
 		ex.providerBusy = false
 		if err != nil {
 			ex.providerErr = err.Error()
@@ -187,7 +187,7 @@ func (pg *Page) verifyProvider(s *state.App, id string) {
 	ex.providerErr = ""
 	pg.bump(s)
 
-	s.CallOp(pg.ensureTasks(), "settings-provider-verify-"+id, 15*time.Second, protocol.OpProviderVerify, protocol.ProviderVerifyRequest{
+	s.CallOp("settings-provider-verify-"+id, 15*time.Second, protocol.OpProviderVerify, protocol.ProviderVerifyRequest{
 		Provider: id,
 		Revision: rev,
 	}, func(ps protocol.ProviderStatus, err error) {

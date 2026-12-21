@@ -144,15 +144,17 @@ func renderAgentConfigForm(
 				mInp := design.TextField(st.editModel, design.PickLocale(zh, "默认模型 (留空跟随引擎)", "Model (blank = runtime default)"), p)
 				mInp.Label("agent-edit-model").Style(style.Width(220), style.Height(28))
 
-				design.SegmentedControl([]design.SegmentedOption{
+				effortOpts := []design.SegmentedOption{
 					{ID: "", Label: design.PickLocale(zh, "默认强度", "Auto"), TestLabel: "agent-edit-effort-auto"},
 					{ID: "low", Label: "low", TestLabel: "agent-edit-effort-low"},
 					{ID: "medium", Label: "medium", TestLabel: "agent-edit-effort-medium"},
 					{ID: "high", Label: "high", TestLabel: "agent-edit-effort-high"},
-				}, curEffort, func(next string) {
-					st.editDraft.Update(func(d *agentEditDraft) { d.Effort = next })
+				}
+				effortSel := myui.NewSignal(max(0, slices.IndexFunc(effortOpts, func(o design.SegmentedOption) bool { return o.ID == curEffort })))
+				design.Segmented(effortSel, effortOpts, false, p).OnChange(func() {
+					st.editDraft.Update(func(d *agentEditDraft) { d.Effort = effortOpts[effortSel.Peek()].ID })
 					st.bump(s)
-				}, p)
+				})
 
 				wInp := design.TextField(st.editWorkdir, design.PickLocale(zh, "默认工作目录 (可选)", "Default workdir (optional)"), p)
 				wInp.Label("agent-edit-workdir").Style(style.Grow(1), style.MinWidth(180), style.Height(28))
@@ -201,16 +203,18 @@ func renderAgentConfigForm(
 			myui.Column().Style(style.Width(style.Percent(100)), style.Gap(5)).Children(func() {
 				myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
 					design.Text(design.PickLocale(zh, "人设与系统提示词 (Persona)", "Persona / System Prompt"), design.RoleCaption, p, style.TextColor(p.Muted), style.FontWeight(design.FontWeightMedium))
-					design.SegmentedControl([]design.SegmentedOption{
+					pmodeOpts := []design.SegmentedOption{
 						{ID: string(protocol.PersonaModeAppend), Label: "append", TestLabel: "agent-edit-pmode-append"},
 						{ID: string(protocol.PersonaModeReplace), Label: "replace", TestLabel: "agent-edit-pmode-replace"},
 						{ID: string(protocol.PersonaModePrompt), Label: "prompt", TestLabel: "agent-edit-pmode-prompt"},
-					}, string(curPersonaMode), func(next string) {
-						if pm, ok := protocol.ParsePersonaMode(next); ok {
+					}
+					pmodeSel := myui.NewSignal(max(0, slices.IndexFunc(pmodeOpts, func(o design.SegmentedOption) bool { return o.ID == string(curPersonaMode) })))
+					design.Segmented(pmodeSel, pmodeOpts, false, p).OnChange(func() {
+						if pm, ok := protocol.ParsePersonaMode(pmodeOpts[pmodeSel.Peek()].ID); ok {
 							st.editDraft.Update(func(d *agentEditDraft) { d.PersonaMode = pm })
 							st.bump(s)
 						}
-					}, p)
+					})
 				})
 				myui.Box().Style(
 					style.Width(style.Percent(100)),

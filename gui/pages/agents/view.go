@@ -409,15 +409,17 @@ func renderAgentsToolbar(s *state.App, p design.Palette, st *Page, roleFilter st
 			myui.Row().Style(style.NoShrink(true), style.Align(style.Center), style.Gap(10)).Children(func() {
 				design.Text(locales.AgentsTeammates(), design.RoleHeading, p, style.SingleLine(true))
 				myui.Box().Style(style.Width(1), style.Height(16), style.Background(p.Line))
-				design.SegmentedControl([]design.SegmentedOption{
+				roleOpts := []design.SegmentedOption{
 					{ID: "all", Label: locales.CommonAll(), TestLabel: "Role All", Count: total},
 					{ID: "orchestrator", Label: locales.AgentsOrchestrators(), TestLabel: "Role Orchestrators", Count: orchCount},
 					{ID: "worker", Label: locales.AgentsWorkers(), TestLabel: "Role Workers", Count: workerCount},
-				}, roleFilter, func(next string) {
-					st.roleFilter = next
+				}
+				roleSel := myui.NewSignal(max(0, slices.IndexFunc(roleOpts, func(o design.SegmentedOption) bool { return o.ID == roleFilter })))
+				design.Segmented(roleSel, roleOpts, false, p).OnChange(func() {
+					st.roleFilter = roleOpts[roleSel.Peek()].ID
 					st.showUnavailable = false
 					st.bump(s)
-				}, p)
+				})
 			})
 
 			// One entry for adding a teammate from a template or a role.

@@ -231,12 +231,12 @@ func renderMorningDigestBody(s *state.App, p design.Palette, st *Page, digest pr
 									design.ActionButton(locales.DashboardApply(), design.ButtonSecondary, p).OnClick(func() {
 										st.triageConfirmed[sug.Id] = true
 										st.bump(s)
-										s.CallOp(nil, "dashboard-triage-confirm-"+sug.Id, 10*time.Second, protocol.OpIssueTriageConfirm, protocol.BacklogTriageConfirmInput{Id: sug.Id}, nil)
+										s.CallOp("dashboard-triage-confirm-"+sug.Id, 10*time.Second, protocol.OpIssueTriageConfirm, protocol.BacklogTriageConfirmInput{Id: sug.Id}, nil)
 									})
 									design.ActionButton(locales.DashboardDismiss(), design.ButtonGhost, p).OnClick(func() {
 										st.triageDismissed[sug.Id] = true
 										st.bump(s)
-										s.CallOpVoid(nil, "dashboard-triage-dismiss-"+sug.Id, 10*time.Second, protocol.OpIssueTriageDismiss, protocol.BacklogTriageDismissInput{Id: sug.Id}, nil)
+										s.CallOpVoid("dashboard-triage-dismiss-"+sug.Id, 10*time.Second, protocol.OpIssueTriageDismiss, protocol.BacklogTriageDismissInput{Id: sug.Id}, nil)
 									})
 								})
 							})

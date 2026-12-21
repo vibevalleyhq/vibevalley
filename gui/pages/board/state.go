@@ -6,7 +6,6 @@
 package board
 
 import (
-	"context"
 	"fmt"
 	"net/url"
 	"slices"
@@ -20,7 +19,6 @@ import (
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
-	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
 
 // DragPhase models the explicit finite-state machine for Kanban card drag-and-drop.
@@ -158,7 +156,6 @@ type boardExtraState struct {
 	statusNotice      string
 	reviews           map[protocol.IssueId]*reviewSubmission
 	kb                BoardKeyboardState
-	tasks             *kitcore.TaskGroup
 	commentsLoaded    map[protocol.IssueId]bool
 	commentsLoading   map[protocol.IssueId]bool
 	localComments     map[protocol.IssueId][]boardCommentItem
@@ -237,7 +234,6 @@ func newBoardExtraState() *boardExtraState {
 		commentPending:    make(map[protocol.IssueId]pendingComment),
 		commentDrafts:     make(map[protocol.IssueId]*bizboard.CommentDraft),
 		kb:                BoardKeyboardState{Overlay: InitialIssueOverlay()},
-		tasks:             kitcore.NewTaskGroup(context.Background()),
 		commentsLoaded:    make(map[protocol.IssueId]bool),
 		commentsLoading:   make(map[protocol.IssueId]bool),
 		localComments:     make(map[protocol.IssueId][]boardCommentItem),
@@ -249,31 +245,11 @@ func newBoardExtraState() *boardExtraState {
 	}
 }
 
-// Close shuts down background RPC tasks owned by the Board page.
-func (pg *Page) Close() {
-	if pg == nil || pg.extra == nil {
-		return
-	}
-	tg := pg.extra.tasks
-	pg.extra.tasks = nil
-	if tg != nil {
-		_ = tg.Shutdown(time.Second)
-	}
-}
-
 func (pg *Page) ensureExtra() *boardExtraState {
 	if pg.extra == nil {
 		pg.extra = newBoardExtraState()
 	}
 	return pg.extra
-}
-
-func (pg *Page) ensureTasks() *kitcore.TaskGroup {
-	ex := pg.ensureExtra()
-	if ex.tasks == nil {
-		ex.tasks = kitcore.NewTaskGroup(context.Background())
-	}
-	return ex.tasks
 }
 
 func boardSliceGet(s *state.App) *protocol.BoardSlice {

@@ -53,7 +53,6 @@ func TestAgentsStampsDriveSelectiveReloadWithoutMutexes(t *testing.T) {
 			return bridge.CallReply{}, nil
 		}
 	})
-	t.Cleanup(pg.Close)
 
 	tt := myui.NewTester(sh.View, 1440, 960)
 	defer tt.Close()

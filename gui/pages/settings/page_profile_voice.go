@@ -80,7 +80,7 @@ func (pg *Page) validateAndUpdateSettings(
 		}
 		return
 	}
-	s.CallOp(pg.ensureTasks(), "settings-"+opName+"-validate", 5*time.Second, protocol.OpSettingValidate, upd, func(v protocol.Validation, vErr error) {
+	s.CallOp("settings-"+opName+"-validate", 5*time.Second, protocol.OpSettingValidate, upd, func(v protocol.Validation, vErr error) {
 		if vErr != nil {
 			if onErr != nil {
 				onErr(vErr.Error())
@@ -93,7 +93,7 @@ func (pg *Page) validateAndUpdateSettings(
 			}
 			return
 		}
-		s.CallOp(pg.ensureTasks(), "settings-"+opName+"-update", 10*time.Second, protocol.OpSettingUpdate, upd, func(parsed protocol.SettingsStatus, uErr error) {
+		s.CallOp("settings-"+opName+"-update", 10*time.Second, protocol.OpSettingUpdate, upd, func(parsed protocol.SettingsStatus, uErr error) {
 			if uErr != nil {
 				if onErr != nil {
 					onErr(uErr.Error())
@@ -208,7 +208,7 @@ func (pg *Page) uploadProfileAvatarBytes(s *state.App, name, mimeType string, ra
 		Type: mimeType,
 		Data: base64.StdEncoding.EncodeToString(raw),
 	}
-	s.CallOp(pg.ensureTasks(), "settings-profile-avatar-upload", 15*time.Second, protocol.OpAttachmentCreate, req, func(att protocol.Attachment, err error) {
+	s.CallOp("settings-profile-avatar-upload", 15*time.Second, protocol.OpAttachmentCreate, req, func(att protocol.Attachment, err error) {
 		ex.profileUploading = false
 		if err != nil {
 			ex.profileDraft.Err.Set(err.Error())
@@ -331,7 +331,7 @@ func (pg *Page) verifyVoiceMoss(s *state.App) {
 	pg.extra.voiceMoss = MossVerifyState{Busy: true}
 	pg.bump(s)
 
-	s.CallOp(pg.ensureTasks(), "settings-voice-moss-verify", 15*time.Second, protocol.OpVoiceMossVerify, protocol.NoInput{}, func(v protocol.Validation, err error) {
+	s.CallOp("settings-voice-moss-verify", 15*time.Second, protocol.OpVoiceMossVerify, protocol.NoInput{}, func(v protocol.Validation, err error) {
 		if err != nil {
 			pg.extra.voiceMoss = MossVerifyState{Checked: true, OK: false, Error: err.Error()}
 		} else if strings.TrimSpace(v.Problem) != "" {

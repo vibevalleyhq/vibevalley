@@ -1,6 +1,7 @@
 package settings
 
 import (
+	"slices"
 	"sort"
 	"strconv"
 
@@ -218,11 +219,12 @@ func AgentPolicyRow(p design.Palette, props AgentPolicyRowProps) {
 				Label:     visibilityLabel(v),
 			})
 		}
-		design.SegmentedControl(opts, vis, func(id string) {
+		visSel := myui.NewSignal(max(0, slices.IndexFunc(opts, func(o design.SegmentedOption) bool { return o.ID == vis })))
+		design.Segmented(visSel, opts, false, p).OnChange(func() {
 			if props.OnVis != nil {
-				props.OnVis(a.ID, id)
+				props.OnVis(a.ID, opts[visSel.Peek()].ID)
 			}
-		}, p)
+		})
 		myui.Row().Style(style.Width(112), style.Gap(6), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
 			for _, t := range RingTones {
 				tone := t
@@ -384,26 +386,30 @@ func IslandPanel(p design.Palette, props IslandPanelProps) {
 					}
 				})
 				Row(p, tr(props.Zh, "Trigger", "出现时机"), tr(props.Zh, "Auto-hide when idle to reduce distraction", "空闲时自动收起，减少视觉打扰"), false, func() {
-					design.SegmentedControl([]design.SegmentedOption{
+					triggerOpts := []design.SegmentedOption{
 						{ID: "active", TestLabel: "settings-island-trigger-active", Label: tr(props.Zh, "Active", "活跃时")},
 						{ID: "alerts", TestLabel: "settings-island-trigger-alerts", Label: tr(props.Zh, "Alerts", "仅告警")},
 						{ID: "always", TestLabel: "settings-island-trigger-always", Label: tr(props.Zh, "Always", "常驻")},
-					}, triggerMode, func(id string) {
+					}
+					triggerSel := myui.NewSignal(max(0, slices.IndexFunc(triggerOpts, func(o design.SegmentedOption) bool { return o.ID == triggerMode })))
+					design.Segmented(triggerSel, triggerOpts, false, p).OnChange(func() {
 						if props.OnSelectTriggerMode != nil {
-							props.OnSelectTriggerMode(id)
+							props.OnSelectTriggerMode(triggerOpts[triggerSel.Peek()].ID)
 						}
-					}, p)
+					})
 				})
 				Row(p, tr(props.Zh, "Style", "收起样式"), "", false, func() {
-					design.SegmentedControl([]design.SegmentedOption{
+					styleOpts := []design.SegmentedOption{
 						{ID: "full", TestLabel: "settings-island-style-full", Label: tr(props.Zh, "Avatars", "头像动作")},
 						{ID: "compact", TestLabel: "settings-island-style-compact", Label: tr(props.Zh, "Dots", "计数点")},
 						{ID: "minimal", TestLabel: "settings-island-style-minimal", Label: tr(props.Zh, "Minimal", "极简条")},
-					}, compactStyle, func(id string) {
+					}
+					styleSel := myui.NewSignal(max(0, slices.IndexFunc(styleOpts, func(o design.SegmentedOption) bool { return o.ID == compactStyle })))
+					design.Segmented(styleSel, styleOpts, false, p).OnChange(func() {
 						if props.OnSelectCompactStyle != nil {
-							props.OnSelectCompactStyle(id)
+							props.OnSelectCompactStyle(styleOpts[styleSel.Peek()].ID)
 						}
-					}, p)
+					})
 				})
 				Row(p, tr(props.Zh, "Screen Privacy", "录屏脱敏"), locales.SettingsShowOnlyActivityCategories(), !showTable && props.RenderAgentPolicies == nil, func() {
 					if props.IslandHidePaths != nil {

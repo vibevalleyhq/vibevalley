@@ -1,13 +1,11 @@
 package design
 
 import (
-	"slices"
-
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 )
 
-// SegmentedOption describes one choice in Segmented or SegmentedControl.
+// SegmentedOption describes one choice in Segmented.
 type SegmentedOption struct {
 	ID        string
 	Label     string
@@ -160,22 +158,6 @@ func Segmented(selected *myui.Signal[int], options []SegmentedOption, block bool
 			})
 		}
 	})
-}
-
-// SegmentedControl is a string-ID convenience adapter over Segmented (inline width).
-// For full-width block layout or signal-owned selection, call Segmented directly.
-func SegmentedControl(options []SegmentedOption, activeID string, onChange func(id string), p Palette) myui.Element {
-	activeIdx := max(0, slices.IndexFunc(options, func(o SegmentedOption) bool { return o.ID == activeID }))
-	sel := myui.NewSignal(activeIdx)
-	el := Segmented(sel, options, false, p)
-	if onChange != nil {
-		el.OnChange(func() {
-			if idx := sel.Peek(); idx >= 0 && idx < len(options) {
-				onChange(options[idx].ID)
-			}
-		})
-	}
-	return el
 }
 
 // Tabs renders a reactive `paper` tab bar backed by MyGo's headless myui.TabsBase

@@ -176,7 +176,7 @@ func (pg *Page) renderGeneralSettingsPanel(s *state.App, p design.Palette) {
 						loc = protocol.LocaleEn
 					}
 					s.SetLocale(loc)
-					s.CallOp(pg.ensureTasks(), "settings-locale", 5*time.Second, protocol.OpSettingUpdate, protocol.SettingsUpdate{
+					s.CallOp("settings-locale", 5*time.Second, protocol.OpSettingUpdate, protocol.SettingsUpdate{
 						Locale: &loc,
 					}, nil)
 					pg.flashAutosave(s, "")

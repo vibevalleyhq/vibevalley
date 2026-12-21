@@ -204,7 +204,7 @@ func (st *Page) emitPresenceAsync(s *state.App, noteID, blockID, status string) 
 	if s == nil || s.Bridge == nil {
 		return
 	}
-	s.CallOpVoid(st.ensureTasksLocked(), "notes-presence-"+noteID, 10*time.Second, protocol.OpNotePresenceUpdate, buildPresenceReq(noteID, blockID, status), nil)
+	s.CallOpVoid("notes-presence-"+noteID, 10*time.Second, protocol.OpNotePresenceUpdate, buildPresenceReq(noteID, blockID, status), nil)
 }
 
 func (st *Page) emitPresenceRPC(s *state.App, noteID, blockID, status string) {

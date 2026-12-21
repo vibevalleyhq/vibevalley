@@ -11,7 +11,6 @@ import (
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
-	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
 
 func (pg *Page) sendSessionPromptRPC(s *state.App, repo *RepoEntry, text string) {
@@ -332,21 +331,17 @@ func (pg *Page) ensureStreamPoller(s *state.App, sessionID string) {
 		pg.StreamCancel()
 		pg.StreamCancel = nil
 	}
-	if pg.StreamTasks == nil {
-		pg.StreamTasks = kitcore.NewTaskGroup(context.Background())
-	}
 	interval := pg.StreamPollInterval
 	pollCtx, cancel := context.WithCancel(context.Background())
 	endedFlag := new(atomic.Bool)
 	pg.StreamSessionID = sessionID
 	pg.StreamCancel = cancel
 	pg.streamEnded = endedFlag
-	tg := pg.StreamTasks
 	anchorSeq := pg.anchorSeqForSession(sessionID)
 
 	startSeq := sessionsSliceOf(s).Seq
 	wakeCh, unsubWake, hasPush := s.Bridge.SubscribeSessionEvents(sessionID)
-	tg.Go("projects-stream-poll-"+sessionID, func(ctx context.Context) {
+	s.Tasks().Go("projects-stream-poll-"+sessionID, func(ctx context.Context) {
 		defer endedFlag.Store(true)
 		if unsubWake != nil {
 			defer unsubWake()

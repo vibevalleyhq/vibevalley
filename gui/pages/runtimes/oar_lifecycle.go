@@ -83,7 +83,7 @@ func runOarInstallAsync(s *state.App, st *Page, rtID string, zh bool) {
 	})
 	st.bump(s)
 
-	s.CallOp(st.ensureTasks(), "runtimes-install-"+rtID, 3*time.Minute, protocol.OpRuntimeInstall, protocol.RuntimeLifecycleInput{Id: rtID}, func(res protocol.RuntimeInstallResult, err error) {
+	s.CallOp("runtimes-install-"+rtID, 3*time.Minute, protocol.OpRuntimeInstall, protocol.RuntimeLifecycleInput{Id: rtID}, func(res protocol.RuntimeInstallResult, err error) {
 		if err != nil {
 			updateOarLifecycle(st, rtID, func(l *runtimeOarLifecycle) {
 				l.busyAction = ""
@@ -130,7 +130,7 @@ func runOarUpgradeAsync(s *state.App, st *Page, rtID string, zh bool) {
 	})
 	st.bump(s)
 
-	s.CallOp(st.ensureTasks(), "runtimes-upgrade-"+rtID, 3*time.Minute, protocol.OpRuntimeUpgrade, protocol.RuntimeLifecycleInput{Id: rtID}, func(res protocol.RuntimeUpgradeResult, err error) {
+	s.CallOp("runtimes-upgrade-"+rtID, 3*time.Minute, protocol.OpRuntimeUpgrade, protocol.RuntimeLifecycleInput{Id: rtID}, func(res protocol.RuntimeUpgradeResult, err error) {
 		if err != nil {
 			updateOarLifecycle(st, rtID, func(l *runtimeOarLifecycle) {
 				l.busyAction = ""
@@ -184,7 +184,7 @@ func startOarLoginAsync(s *state.App, st *Page, rtID string, zh bool) {
 
 	openBrowser := true
 	req := protocol.RuntimeAuthLoginInput{Id: rtID, Action: "start", OpenBrowser: &openBrowser}
-	s.CallOp(st.ensureTasks(), "runtimes-login-start-"+rtID, 15*time.Second, protocol.OpRuntimeAuthLogin, req, func(res protocol.RuntimeAuthLoginResult, err error) {
+	s.CallOp("runtimes-login-start-"+rtID, 15*time.Second, protocol.OpRuntimeAuthLogin, req, func(res protocol.RuntimeAuthLoginResult, err error) {
 		applyOarLoginResult(s, st, rtID, res, err, zh)
 		if err == nil && res.Kind == "pending" && s.IsLiveUI() {
 			pollOarLoginUntilSettled(s, st, rtID, zh)
@@ -204,7 +204,7 @@ func submitOarLoginCodeAsync(s *state.App, st *Page, rtID, code string, zh bool)
 	st.bump(s)
 
 	req := protocol.RuntimeAuthLoginInput{Id: rtID, Action: "submit_code", Code: strings.TrimSpace(code)}
-	s.CallOp(st.ensureTasks(), "runtimes-login-code-"+rtID, 20*time.Second, protocol.OpRuntimeAuthLogin, req, func(res protocol.RuntimeAuthLoginResult, err error) {
+	s.CallOp("runtimes-login-code-"+rtID, 20*time.Second, protocol.OpRuntimeAuthLogin, req, func(res protocol.RuntimeAuthLoginResult, err error) {
 		if sig := oarAuthCodeSignalForRuntime(st, rtID); sig != nil && err == nil {
 			sig.Set("")
 		}
@@ -218,7 +218,7 @@ func cancelOarLoginAsync(s *state.App, st *Page, rtID string, zh bool) {
 	}
 	stopOarLoginPoll(st, rtID)
 	req := protocol.RuntimeAuthLoginInput{Id: rtID, Action: "cancel"}
-	s.CallOp(st.ensureTasks(), "runtimes-login-cancel-"+rtID, 10*time.Second, protocol.OpRuntimeAuthLogin, req, func(_ protocol.RuntimeAuthLoginResult, _ error) {
+	s.CallOp("runtimes-login-cancel-"+rtID, 10*time.Second, protocol.OpRuntimeAuthLogin, req, func(_ protocol.RuntimeAuthLoginResult, _ error) {
 		updateOarLifecycle(st, rtID, func(l *runtimeOarLifecycle) {
 			l.busyAction = ""
 			l.pendingAuth = false
@@ -244,7 +244,7 @@ func runOarLogoutAsync(s *state.App, st *Page, rtID string, zh bool) {
 	})
 	st.bump(s)
 
-	s.CallOp(st.ensureTasks(), "runtimes-logout-"+rtID, 20*time.Second, protocol.OpRuntimeAuthLogout, protocol.RuntimeLifecycleInput{Id: rtID}, func(res protocol.RuntimeAuthLogoutResult, err error) {
+	s.CallOp("runtimes-logout-"+rtID, 20*time.Second, protocol.OpRuntimeAuthLogout, protocol.RuntimeLifecycleInput{Id: rtID}, func(res protocol.RuntimeAuthLogoutResult, err error) {
 		if err != nil {
 			updateOarLifecycle(st, rtID, func(l *runtimeOarLifecycle) {
 				l.busyAction = ""
@@ -345,7 +345,7 @@ func pollOarLoginUntilSettled(s *state.App, st *Page, rtID string, zh bool) {
 	pollCtx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	st.oarLoginCancels[rtID] = cancel
 
-	st.ensureTasks().Go("runtime-login-poll-"+rtID, func(parentCtx context.Context) {
+	s.Tasks().Go("runtime-login-poll-"+rtID, func(parentCtx context.Context) {
 		defer cancel()
 		ticker := time.NewTicker(1500 * time.Millisecond)
 		defer ticker.Stop()

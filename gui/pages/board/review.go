@@ -61,7 +61,7 @@ func (pg *Page) submitReview(s *state.App, iss protocol.Issue, pass bool, reason
 	submission.busy = true
 	ex.reviews[iss.Id] = submission
 	ex.bumpModalMeta(s)
-	s.CallOp(pg.ensureTasks(), "board-issue-review", 10*time.Second, protocol.OpIssueReview, req, func(result protocol.Issue, err error) {
+	s.CallOp("board-issue-review", 10*time.Second, protocol.OpIssueReview, req, func(result protocol.Issue, err error) {
 		selected := pg.SelectedIssue() == iss.Id || pg.FullPageIssue() == iss.Id
 		if err != nil || !bizboard.ReviewConfirmed(req, result) {
 			msg := locales.BoardResultUnknown()

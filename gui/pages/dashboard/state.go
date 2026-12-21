@@ -62,9 +62,6 @@ func New() *Page {
 	}
 }
 
-// Close releases resources owned by the Dashboard page.
-func (st *Page) Close() {}
-
 func (st *Page) ensureRev() *myui.Signal[uint64] {
 	if st.rev == nil {
 		st.rev = myui.NewSignal[uint64](0)

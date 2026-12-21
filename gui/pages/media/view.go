@@ -2,6 +2,7 @@ package media
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -184,7 +185,12 @@ func renderSegmented(p design.Palette, activeID string, opts []segOption, onPick
 			TestLabel: o.Label,
 		}
 	}
-	design.SegmentedControl(segOpts, activeID, onPick, p)
+	sel := myui.NewSignal(max(0, slices.IndexFunc(segOpts, func(o design.SegmentedOption) bool { return o.ID == activeID })))
+	design.Segmented(sel, segOpts, false, p).OnChange(func() {
+		if onPick != nil {
+			onPick(segOpts[sel.Peek()].ID)
+		}
+	})
 }
 
 func (pg *Page) renderHeaderAndBanners(p design.Palette, s *state.App) {

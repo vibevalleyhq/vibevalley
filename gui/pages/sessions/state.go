@@ -3,12 +3,10 @@
 package sessions
 
 import (
-	"context"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
 	myui "github.com/egoist/mygo/ui"
 	biztrajectory "vibevalley.dev/vibevalley/gui/components/trajectory"
@@ -17,7 +15,6 @@ import (
 	"vibevalley.dev/vibevalley/gui/host/workspace"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
 
 type sessionEventsState struct {
@@ -38,7 +35,6 @@ type childTranscriptState struct {
 type Page struct {
 	rev      *myui.Signal[uint64]
 	splitRev *myui.Signal[uint64]
-	tasks    *kitcore.TaskGroup
 
 	SelectedSessionID  string
 	SessionTab         string // "trajectory" | "terminal" | "files" | "diff"
@@ -88,7 +84,6 @@ func New() *Page {
 	return &Page{
 		rev:               myui.NewSignal(uint64(0)),
 		splitRev:          myui.NewSignal(uint64(0)),
-		tasks:             kitcore.NewTaskGroup(context.Background()),
 		SessionTab:        "trajectory",
 		SessionScope:      "all",
 		SessionSort:       "recent",
@@ -139,13 +134,6 @@ func (pg *Page) bump(s *state.App) {
 
 func (pg *Page) bumpSplit(s *state.App) {
 	s.BumpLocal(pg.ensureSplitRev())
-}
-
-func (pg *Page) ensureTasks() *kitcore.TaskGroup {
-	if pg.tasks == nil {
-		pg.tasks = kitcore.NewTaskGroup(context.Background())
-	}
-	return pg.tasks
 }
 
 func (pg *Page) viewStateFor(sid string) *biztrajectory.ViewState {
@@ -263,7 +251,7 @@ func (pg *Page) openFileFromTrajectory(s *state.App, path string, asDiff bool) {
 	pg.bump(s)
 }
 
-// Close terminates the live split-pane PTY handle and cancels background RPC tasks.
+// Close terminates the live split-pane PTY handle owned by the Sessions page.
 func (pg *Page) Close() {
 	if pg == nil {
 		return
@@ -273,9 +261,6 @@ func (pg *Page) Close() {
 	pg.SplitTermSessionID = ""
 	if splitTerm != nil {
 		splitTerm.Close()
-	}
-	if pg.tasks != nil {
-		_ = pg.tasks.Shutdown(time.Second)
 	}
 }
 

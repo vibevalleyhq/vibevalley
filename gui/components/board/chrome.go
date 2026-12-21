@@ -2,6 +2,7 @@ package board
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
@@ -147,16 +148,18 @@ func FilterPanel(p design.Palette, props FilterPanelProps) {
 					style.FontSize(11),
 					style.TextColor(p.Muted),
 				)
-				design.SegmentedControl([]design.SegmentedOption{
+				scopeOpts := []design.SegmentedOption{
 					{ID: "all", Label: locales.CommonAll(), TestLabel: "Scope All"},
 					{ID: "active", Label: locales.BoardActive(), TestLabel: "Scope Active"},
 					{ID: "backlog", Label: locales.BoardBacklog(), TestLabel: "Scope Backlog"},
 					{ID: "closed", Label: locales.BoardClosed(), TestLabel: "Scope Closed"},
-				}, props.Scope, func(next string) {
+				}
+				scopeSel := myui.NewSignal(max(0, slices.IndexFunc(scopeOpts, func(o design.SegmentedOption) bool { return o.ID == props.Scope })))
+				design.Segmented(scopeSel, scopeOpts, false, p).OnChange(func() {
 					if props.OnChangeScope != nil {
-						props.OnChangeScope(next)
+						props.OnChangeScope(scopeOpts[scopeSel.Peek()].ID)
 					}
-				}, p)
+				})
 			})
 
 			myui.Column().Style(style.Width(style.Percent(100)), style.Gap(5)).Children(func() {

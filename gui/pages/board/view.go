@@ -2,6 +2,7 @@ package board
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -359,14 +360,16 @@ func (pg *Page) renderBoardMainContent(
 					if curMode == "" {
 						curMode = "kanban"
 					}
-					design.SegmentedControl([]design.SegmentedOption{
+					modeOpts := []design.SegmentedOption{
 						{ID: "kanban", Label: locales.CommonBoard()},
 						{ID: "list", Label: locales.CommonList()},
 						{ID: "schedule", Label: locales.BoardSchedule()},
 						{ID: "calendar", Label: locales.CommonCalendar()},
-					}, curMode, func(next string) {
-						pg.SwitchBoardMode(s, next)
-					}, p)
+					}
+					modeSel := myui.NewSignal(max(0, slices.IndexFunc(modeOpts, func(o design.SegmentedOption) bool { return o.ID == curMode })))
+					design.Segmented(modeSel, modeOpts, false, p).OnChange(func() {
+						pg.SwitchBoardMode(s, modeOpts[modeSel.Peek()].ID)
+					})
 				})
 
 				// Display button + anchored Popover stays mounted permanently so clicks inside do not close it.

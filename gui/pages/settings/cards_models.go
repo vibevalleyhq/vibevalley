@@ -597,11 +597,12 @@ func modelsSearchGroup(p design.Palette, props ModelsPolicyPanelProps) {
 			for _, e := range protocol.AllWebSearchEngines {
 				opts = append(opts, design.SegmentedOption{ID: string(e), TestLabel: "models-search-engine-" + string(e), Label: modelsEngineLabel(props.Zh, e)})
 			}
-			design.SegmentedControl(opts, string(engine), func(id string) {
+			sel := myui.NewSignal(max(0, slices.IndexFunc(opts, func(o design.SegmentedOption) bool { return o.ID == string(engine) })))
+			design.Segmented(sel, opts, false, p).OnChange(func() {
 				if props.OnSelectEngine != nil {
-					props.OnSelectEngine(protocol.WebSearchEngine(id))
+					props.OnSelectEngine(protocol.WebSearchEngine(opts[sel.Peek()].ID))
 				}
-			}, p)
+			})
 		})
 		if showKey {
 			KeyRow(p, KeyRowProps{

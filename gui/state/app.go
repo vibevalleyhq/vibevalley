@@ -629,10 +629,9 @@ func (a *App) RunAsync(name string, work func(context.Context)) {
 	})
 }
 
-// CallOp executes a typed Bridge RPC off the UI thread (on tasks when provided, or App.Tasks())
+// CallOp executes a typed Bridge RPC off the UI thread on App.Tasks()
 // and invokes onDone on the UI main thread. In headless/test mode (!IsLiveUI()), it executes synchronously.
 func (a *App) CallOp[Req, Resp any](
-	tasks *kitcore.TaskGroup,
 	name string,
 	timeout time.Duration,
 	op protocol.Descriptor[Req, Resp],
@@ -654,11 +653,7 @@ func (a *App) CallOp[Req, Resp any](
 		}
 		return
 	}
-	tg := tasks
-	if tg == nil {
-		tg = a.Tasks()
-	}
-	tg.Go(name, func(parentCtx context.Context) {
+	a.Tasks().Go(name, func(parentCtx context.Context) {
 		ctx, cancel := context.WithTimeout(parentCtx, timeout)
 		resp, err := a.Bridge.Call(ctx, op, req) //ward:allow sync-ui-rpc executed on background TaskGroup goroutine
 		cancel()
@@ -672,14 +667,13 @@ func (a *App) CallOp[Req, Resp any](
 
 // CallOpVoid executes a typed Bridge RPC returning protocol.NoOutput and invokes onDone on the UI thread.
 func (a *App) CallOpVoid[Req any](
-	tasks *kitcore.TaskGroup,
 	name string,
 	timeout time.Duration,
 	op protocol.Descriptor[Req, protocol.NoOutput],
 	req Req,
 	onDone func(error),
 ) {
-	a.CallOp(tasks, name, timeout, op, req, func(_ protocol.NoOutput, err error) {
+	a.CallOp(name, timeout, op, req, func(_ protocol.NoOutput, err error) {
 		if onDone != nil {
 			onDone(err)
 		}

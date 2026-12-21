@@ -12,7 +12,6 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 	wb "vibevalley.dev/vibevalley/pkg/canvas"
-	kitcore "vibevalley.dev/vibevalley/pkg/core"
 	"vibevalley.dev/vibevalley/pkg/crdt"
 )
 
@@ -137,13 +136,6 @@ type noteDetailBundle struct {
 	collab      noteCollabBundle
 }
 
-func (st *Page) ensureTasksLocked() *kitcore.TaskGroup {
-	if st.tasks == nil {
-		st.tasks = kitcore.NewTaskGroup(context.Background())
-	}
-	return st.tasks
-}
-
 func (st *Page) mountStampWatchers(s *state.App) {
 	if s == nil || s.Store == nil || s.Store.Stamps == nil {
 		return
@@ -178,7 +170,7 @@ func (st *Page) refreshFromStamp(s *state.App, includeTree bool) {
 	}
 	dirty := st.docSave.Dirty() || st.EditingBlockID != ""
 	if includeTree {
-		s.CallOp(st.ensureTasksLocked(), "notes-stamp-note-list", 10*time.Second, protocol.OpNoteList, protocol.NoteListRequest{}, func(notes []protocol.Note, err error) {
+		s.CallOp("notes-stamp-note-list", 10*time.Second, protocol.OpNoteList, protocol.NoteListRequest{}, func(notes []protocol.Note, err error) {
 			if err == nil {
 				st.mergeNoteTree(notes)
 			}
@@ -193,7 +185,7 @@ func (st *Page) refreshFromStamp(s *state.App, includeTree bool) {
 	if active.ID != "" && st.ServerSynced {
 		if s.IsLiveUI() {
 			noteID := active.ID
-			st.ensureTasksLocked().Go("notes-stamp-collab-"+noteID, func(_ context.Context) {
+			s.Tasks().Go("notes-stamp-collab-"+noteID, func(_ context.Context) {
 				bundle := fetchNoteCollabBundle(s, noteID)
 				s.UpdateOnMain(func() {
 					st.applyNoteCollabBundle(noteID, bundle)
@@ -222,7 +214,7 @@ func (st *Page) scheduleNotesBootstrap(s *state.App) {
 	st.loading = true
 	st.lastSubRoute = sub
 	st.noteLoadID = ""
-	s.CallOp(st.ensureTasksLocked(), "notes-bootstrap", 15*time.Second, protocol.OpNoteList, protocol.NoteListRequest{}, func(notes []protocol.Note, err error) {
+	s.CallOp("notes-bootstrap", 15*time.Second, protocol.OpNoteList, protocol.NoteListRequest{}, func(notes []protocol.Note, err error) {
 		selected, ok := st.applyNoteTreeFromServer(notes, err, sub)
 		if !ok {
 			st.loading = false
@@ -235,7 +227,7 @@ func (st *Page) scheduleNotesBootstrap(s *state.App) {
 
 func (st *Page) loadNoteDetail(s *state.App, entry noteEntry, verified *protocol.Note, selectAfter bool) {
 	if s != nil && s.IsLiveUI() {
-		st.ensureTasksLocked().Go("notes-detail-"+entry.ID, func(_ context.Context) {
+		s.Tasks().Go("notes-detail-"+entry.ID, func(_ context.Context) {
 			bundle := fetchNoteDetailBundle(s, entry, verified)
 			s.UpdateOnMain(func() {
 				st.loading = false
@@ -373,7 +365,6 @@ func (st *Page) createNoteRPC(s *state.App, title string, ty protocol.NoteType, 
 			}
 		}
 	}
-	tg := st.ensureTasksLocked()
 	if st.newMenuSig != nil {
 		st.newMenuSig.Set(false)
 	}
@@ -472,7 +463,7 @@ func (st *Page) createNoteRPC(s *state.App, title string, ty protocol.NoteType, 
 		st.SelectedNoteID.Set(createdEntry.ID)
 		if s != nil && s.IsLiveUI() {
 			createdID := createdEntry.ID
-			tg.Go("notes-post-create-"+createdID, func(ctx context.Context) {
+			s.Tasks().Go("notes-post-create-"+createdID, func(ctx context.Context) {
 				var notes []protocol.Note
 				if s != nil && s.Bridge != nil {
 					notes, _ = s.Bridge.Call(ctx, protocol.OpNoteList, protocol.NoteListRequest{})
@@ -582,11 +573,9 @@ func (st *Page) selectAndLoadNote(s *state.App, entry noteEntry, verified *proto
 		st.DocBlocks = nil
 		st.lastPersistedBlocks = nil
 	}
-	tg := st.ensureTasksLocked()
-
 	if s != nil && s.IsLiveUI() {
 		st.bump(s)
-		tg.Go("notes-load-"+entry.ID, func(_ context.Context) {
+		s.Tasks().Go("notes-load-"+entry.ID, func(_ context.Context) {
 			bundle := fetchNoteDetailBundle(s, entry, verified)
 			sendPresenceRPC(s, entry.ID, "b1", "viewing")
 			st.runOnMain(s, func() {

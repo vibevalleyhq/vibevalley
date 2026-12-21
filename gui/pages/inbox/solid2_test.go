@@ -87,7 +87,6 @@ func TestInboxSolid2ForStoreAndTypedInlineReply(t *testing.T) {
 	s := state.NewApp(b, false)
 	pg := New()
 	defer func() {
-		pg.Close()
 		s.Close()
 		b.Close()
 	}()

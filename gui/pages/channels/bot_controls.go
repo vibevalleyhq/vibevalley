@@ -27,7 +27,7 @@ func (pg *Page) SendChannelBotCommand(s *state.App, channelID, cmd string) error
 		SendKey: &sk,
 	}
 	var callErr error
-	s.CallOpVoid(pg.ensureTasks(), "channels-bot-cmd-"+channelID, 10*time.Second, protocol.OpChannelMessageSend, req, func(err error) {
+	s.CallOpVoid("channels-bot-cmd-"+channelID, 10*time.Second, protocol.OpChannelMessageSend, req, func(err error) {
 		callErr = err
 		if err != nil {
 			pg.setChannelNotice(s, err, "")

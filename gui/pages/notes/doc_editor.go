@@ -237,7 +237,7 @@ func (st *Page) OpenLinkedNote(s *state.App, n protocol.Note) {
 	}
 	st.selectAndLoadNote(s, entry, &n)
 	if refresh && s.Bridge != nil {
-		s.CallOp(st.ensureTasksLocked(), "notes-linked-note-tree", 10*time.Second, protocol.OpNoteList, protocol.NoteListRequest{}, func(notes []protocol.Note, err error) {
+		s.CallOp("notes-linked-note-tree", 10*time.Second, protocol.OpNoteList, protocol.NoteListRequest{}, func(notes []protocol.Note, err error) {
 			if err != nil {
 				return
 			}

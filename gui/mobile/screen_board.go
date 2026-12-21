@@ -387,7 +387,7 @@ func (sc *boardScreen) createIssue(a *App) {
 	}
 	sc.creating.Set(true)
 	key := kitcore.PrefixedID("mobile")
-	a.CallOp(nil, "mobile-issue-create", 10*time.Second, protocol.OpIssueCreate, protocol.IssueRequest{
+	a.CallOp("mobile-issue-create", 10*time.Second, protocol.OpIssueCreate, protocol.IssueRequest{
 		Title: title, RequestKey: &key,
 	}, func(_ protocol.AppliedIssue, err error) {
 		sc.creating.Set(false)

@@ -29,7 +29,7 @@ func (pg *Page) RefreshMcpSettings(s *state.App, repoPath string) error {
 		in.RepoPath = &rp
 	}
 	var retErr error
-	s.CallOp(pg.ensureTasks(), "settings-mcp-refresh", 10*time.Second, protocol.OpRuntimeMcpList, in, func(_ protocol.McpListResult, err error) {
+	s.CallOp("settings-mcp-refresh", 10*time.Second, protocol.OpRuntimeMcpList, in, func(_ protocol.McpListResult, err error) {
 		retErr = err
 		if err == nil {
 			bumpRev(ex.mcpReloadRev)
@@ -54,7 +54,7 @@ func (pg *Page) InstallMcpHost(s *state.App, host protocol.McpHostId, repoPath s
 		in.RepoPath = &rp
 	}
 	var retErr error
-	s.CallOp(pg.ensureTasks(), "settings-mcp-install-"+string(host), 10*time.Second, protocol.OpRuntimeMcpInstall, in, func(_ protocol.McpListResult, err error) {
+	s.CallOp("settings-mcp-install-"+string(host), 10*time.Second, protocol.OpRuntimeMcpInstall, in, func(_ protocol.McpListResult, err error) {
 		retErr = err
 		if err == nil {
 			bumpRev(ex.mcpReloadRev)
@@ -80,7 +80,7 @@ func (pg *Page) UninstallMcpHost(s *state.App, host protocol.McpHostId) error {
 		in.RepoPath = &rp
 	}
 	var retErr error
-	s.CallOp(pg.ensureTasks(), "settings-mcp-uninstall-"+string(host), 10*time.Second, protocol.OpRuntimeMcpUninstall, in, func(_ protocol.McpListResult, err error) {
+	s.CallOp("settings-mcp-uninstall-"+string(host), 10*time.Second, protocol.OpRuntimeMcpUninstall, in, func(_ protocol.McpListResult, err error) {
 		retErr = err
 		if err == nil {
 			bumpRev(ex.mcpReloadRev)
@@ -132,7 +132,7 @@ func (pg *Page) SaveHostMcpServer(s *state.App, host protocol.McpHostId) error {
 		}
 	}
 	var retErr error
-	s.CallOp(pg.ensureTasks(), "settings-mcp-server-save", 10*time.Second, protocol.OpRuntimeMcpServerSave, in, func(_ protocol.McpServerListResult, err error) {
+	s.CallOp("settings-mcp-server-save", 10*time.Second, protocol.OpRuntimeMcpServerSave, in, func(_ protocol.McpServerListResult, err error) {
 		retErr = err
 		if err == nil {
 			ex.mcpFormOpen = false
@@ -154,7 +154,7 @@ func (pg *Page) ToggleHostMcpServer(s *state.App, host protocol.McpHostId, name 
 	}
 	ex := pg.extra
 	var retErr error
-	s.CallOp(pg.ensureTasks(), "settings-mcp-server-toggle", 10*time.Second, protocol.OpRuntimeMcpServerToggle, protocol.McpServerToggleInput{
+	s.CallOp("settings-mcp-server-toggle", 10*time.Second, protocol.OpRuntimeMcpServerToggle, protocol.McpServerToggleInput{
 		Host:    host,
 		Name:    name,
 		Enabled: enabled,
@@ -180,7 +180,7 @@ func (pg *Page) removeHostMcpServerEntry(s *state.App, host protocol.McpHostId, 
 	}
 	ex := pg.extra
 	var retErr error
-	s.CallOp(pg.ensureTasks(), "settings-mcp-server-remove", 10*time.Second, protocol.OpRuntimeMcpServerRemove, protocol.McpServerRemoveInput{
+	s.CallOp("settings-mcp-server-remove", 10*time.Second, protocol.OpRuntimeMcpServerRemove, protocol.McpServerRemoveInput{
 		Host: host,
 		Name: name,
 	}, func(_ protocol.McpServerListResult, err error) {
@@ -568,7 +568,7 @@ func (pg *Page) restoreHostMcpServer(s *state.App, host protocol.McpHostId, entr
 		in.Transport = protocol.McpServerTransportKindStdio
 	}
 	var retErr error
-	s.CallOp(pg.ensureTasks(), "settings-mcp-server-restore", 10*time.Second, protocol.OpRuntimeMcpServerSave, in, func(_ protocol.McpServerListResult, err error) {
+	s.CallOp("settings-mcp-server-restore", 10*time.Second, protocol.OpRuntimeMcpServerSave, in, func(_ protocol.McpServerListResult, err error) {
 		retErr = err
 		if err == nil {
 			bumpRev(pg.extra.mcpReloadRev)

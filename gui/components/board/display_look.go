@@ -2,6 +2,7 @@ package board
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
@@ -190,7 +191,12 @@ func lookSegmentRow(p design.Palette, title, testPrefix string, opts []lookOpt, 
 	// Keep the radio group intact when its translated labels need the full row.
 	myui.Row().Style(style.Width(style.Percent(100)), style.Wrap(true), style.Align(style.Center), style.GapX(10), style.GapY(4)).Children(func() {
 		lookRowLabel(p, title)
-		design.SegmentedControl(segs, active, pick, p)
+		sel := myui.NewSignal(max(0, slices.IndexFunc(segs, func(o design.SegmentedOption) bool { return o.ID == active })))
+		design.Segmented(sel, segs, false, p).OnChange(func() {
+			if pick != nil {
+				pick(segs[sel.Peek()].ID)
+			}
+		})
 	})
 }
 

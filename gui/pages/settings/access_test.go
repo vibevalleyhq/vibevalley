@@ -61,7 +61,7 @@ func accessPage(t *testing.T, tab string) (*Page, *state.App, *remoteFixture, *m
 	s.RouteView = func(*myui.Route) { pg.Render(s) }
 	s.Navigate("/settings/" + tab)
 	tt := myui.NewTester(s.View, 1440, 900)
-	t.Cleanup(func() { tt.Close(); pg.Close(); s.Close(); b.Close() })
+	t.Cleanup(func() { tt.Close(); s.Close(); b.Close() })
 	if tab == "github" {
 		waitForSettingsAsync(t, tt, func() bool {
 			_, ok := tt.Find("settings-github-panel")

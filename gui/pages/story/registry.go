@@ -106,7 +106,7 @@ type StorySpec struct {
 	Title    string
 	Group    Group
 	Ring     int    // 0=design, 1=widgets, 2=components/chart, 3=shell/page
-	GoPath   string // e.g. "gui/design.SegmentedControl"
+	GoPath   string // e.g. "gui/design.Segmented"
 	Status   Status
 	Summary  string
 	Snippet  string

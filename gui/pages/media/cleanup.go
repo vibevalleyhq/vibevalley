@@ -31,7 +31,7 @@ func (pg *Page) renderJobPreview(s *state.App, p design.Palette, id, label strin
 			return
 		}
 		pg.busy.Set(true)
-		s.CallOp(pg.ensureTasks(), "media-preview", 30*time.Second, op, protocol.MediaJobRequest{Id: id}, func(preview protocol.Preview, err error) {
+		s.CallOp("media-preview", 30*time.Second, op, protocol.MediaJobRequest{Id: id}, func(preview protocol.Preview, err error) {
 			if err != nil || preview.Does == nil {
 				pg.setActionStatus(s, true, locales.MediaActionFailed())
 				return
@@ -62,13 +62,13 @@ func (pg *Page) cleanupJob(s *state.App, j jobViewRow) {
 	switch j.Category {
 	case FilterAudio:
 		pg.busy.Set(true)
-		s.CallOp(pg.ensureTasks(), "media-cleanup", 30*time.Second, protocol.OpMediaAudioCleanup, req, func(job protocol.MediaAudioJob, err error) {
+		s.CallOp("media-cleanup", 30*time.Second, protocol.OpMediaAudioCleanup, req, func(job protocol.MediaAudioJob, err error) {
 			settled := job.Phase == protocol.MediaPhaseReady || job.Phase == protocol.MediaPhaseFailed
 			finish(err, job.Id == j.ID && settled && !job.CanCleanup && job.Problem == "", locales.MediaAudioCleanedUp())
 		})
 	case FilterUnderstanding:
 		pg.busy.Set(true)
-		s.CallOp(pg.ensureTasks(), "media-cleanup", 30*time.Second, protocol.OpMediaUnderstandingCleanup, req, func(job protocol.MediaUnderstandingJob, err error) {
+		s.CallOp("media-cleanup", 30*time.Second, protocol.OpMediaUnderstandingCleanup, req, func(job protocol.MediaUnderstandingJob, err error) {
 			finish(err, job.Id == j.ID && job.Cleanup == protocol.MediaCleanupDone && !job.CanCleanup, locales.MediaUnderstandingCleanedUp())
 		})
 	}

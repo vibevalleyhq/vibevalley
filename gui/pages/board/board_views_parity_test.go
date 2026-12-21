@@ -13,7 +13,6 @@ import (
 
 func TestBoardFullPageIssueViewExpandAndBack(t *testing.T) {
 	pg, s, _ := newTestBoardHarness(t)
-	defer pg.Close()
 
 	pg.SelectIssue(s, "iss-1")
 	tt := myui.NewTester(func() { pg.Render(s) }, 1440, 900)
@@ -56,7 +55,6 @@ func TestBoardFullPageIssueViewExpandAndBack(t *testing.T) {
 
 func TestBoardThreeDetailModesActiveTodoAndOrchestrator(t *testing.T) {
 	pg, s, tr := newTestBoardHarness(t)
-	defer pg.Close()
 
 	// 1. Active/Worked issue with LiveHero, IssueAskCard, DeliveryReceipt, AnswerView, UnifiedIssueActivity.
 	nowMs := int64(1_700_000_100_000)
@@ -228,7 +226,6 @@ func TestBoardThreeDetailModesActiveTodoAndOrchestrator(t *testing.T) {
 
 func TestBoardTimelineGanttAndBoardLookToggles(t *testing.T) {
 	pg, s, tr := newTestBoardHarness(t)
-	defer pg.Close()
 
 	today := int64(1_700_000_000_000)
 	start := protocol.JsNumber(today)
@@ -309,7 +306,6 @@ func assertNoSignalLeaks(t *testing.T, tt *myui.Tester) {
 
 func TestBoardRealStatusTotalsHintAndStableLaneRows(t *testing.T) {
 	pg, s, tr := newTestBoardHarness(t)
-	defer pg.Close()
 
 	today := int64(1_700_000_000_000)
 	tr.mu.Lock()

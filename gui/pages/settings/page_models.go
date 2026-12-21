@@ -197,7 +197,7 @@ func (pg *Page) saveModels(s *state.App, onSaved func()) {
 		}
 		return
 	}
-	s.CallOp(pg.ensureTasks(), "settings-models-save", 10*time.Second, protocol.OpProviderUpdate, upd, func(ps protocol.ProviderStatus, err error) {
+	s.CallOp("settings-models-save", 10*time.Second, protocol.OpProviderUpdate, upd, func(ps protocol.ProviderStatus, err error) {
 		if err != nil {
 			ex.modelsDraft.Saving.Set(false)
 			ex.modelsDraft.Err.Set(err.Error())

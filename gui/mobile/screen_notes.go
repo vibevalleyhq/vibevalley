@@ -249,7 +249,7 @@ func (sc *notesScreen) createNote(a *App) {
 		return
 	}
 	sc.creating.Set(true)
-	a.CallOp(nil, "mobile-note-create", 10*time.Second, protocol.OpNoteCreate, protocol.NoteRequest{
+	a.CallOp("mobile-note-create", 10*time.Second, protocol.OpNoteCreate, protocol.NoteRequest{
 		Title:    title,
 		NoteType: protocol.NoteTypeDoc,
 	}, func(_ protocol.Note, err error) {

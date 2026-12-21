@@ -93,7 +93,7 @@ func ensureAgentMemoryLoaded(s *state.App, st *Page, agentID string, force, from
 	m.listErr = ""
 
 	inSyncCall := true
-	s.CallOp(st.ensureTasks(), "agents-memory-list-"+agentID, 10*time.Second, protocol.OpMemoryList, protocol.MemoryListInput{Agent: agentID}, func(res protocol.MemoryList, err error) {
+	s.CallOp("agents-memory-list-"+agentID, 10*time.Second, protocol.OpMemoryList, protocol.MemoryListInput{Agent: agentID}, func(res protocol.MemoryList, err error) {
 		if m.agentID != agentID {
 			return
 		}
@@ -140,7 +140,7 @@ func runAgentMemoryQuery(s *state.App, st *Page, agentID string) {
 
 	if mode == "recall" {
 		req := protocol.MemoryRecallInput{Agent: agentID, Repo: repoPtr, Text: textPtr}
-		s.CallOp(st.ensureTasks(), "agents-memory-recall-"+agentID, 10*time.Second, protocol.OpMemoryRecall, req, func(res protocol.RecallPreview, err error) {
+		s.CallOp("agents-memory-recall-"+agentID, 10*time.Second, protocol.OpMemoryRecall, req, func(res protocol.RecallPreview, err error) {
 			m.queryBusy = false
 			if err != nil {
 				m.queryErr = err.Error()
@@ -157,7 +157,7 @@ func runAgentMemoryQuery(s *state.App, st *Page, agentID string) {
 
 	ag := agentID
 	req := protocol.MemorySearchInput{Agent: &ag, Repo: repoPtr, Text: textPtr}
-	s.CallOp(st.ensureTasks(), "agents-memory-search-"+agentID, 10*time.Second, protocol.OpMemorySearch, req, func(res protocol.MemorySearch, err error) {
+	s.CallOp("agents-memory-search-"+agentID, 10*time.Second, protocol.OpMemorySearch, req, func(res protocol.MemorySearch, err error) {
 		m.queryBusy = false
 		if err != nil {
 			m.queryErr = err.Error()
@@ -200,7 +200,7 @@ func createAgentMemory(s *state.App, st *Page, agentID string) {
 		req.Repo = &repo
 	}
 
-	s.CallOp(st.ensureTasks(), "agents-memory-create-"+agentID, 10*time.Second, protocol.OpMemoryCreate, req, func(created protocol.Memory, err error) {
+	s.CallOp("agents-memory-create-"+agentID, 10*time.Second, protocol.OpMemoryCreate, req, func(created protocol.Memory, err error) {
 		m.createBusy = false
 		if err != nil {
 			m.createErr = err.Error()
@@ -228,7 +228,7 @@ func previewDeleteAgentMemory(s *state.App, st *Page, agentID, memID string) {
 	m.deleteBusy = true
 
 	req := protocol.MemoryDeleteInput{Agent: agentID, Memory: memID}
-	s.CallOp(st.ensureTasks(), "agents-memory-preview-delete-"+memID, 10*time.Second, protocol.OpMemoryPreviewDelete, req, func(prev protocol.Preview, err error) {
+	s.CallOp("agents-memory-preview-delete-"+memID, 10*time.Second, protocol.OpMemoryPreviewDelete, req, func(prev protocol.Preview, err error) {
 		m.deleteBusy = false
 		if err != nil {
 			m.deleteErr = err.Error()
@@ -249,7 +249,7 @@ func confirmDeleteAgentMemory(s *state.App, st *Page, agentID, memID string) {
 	m.deleteErr = ""
 
 	req := protocol.MemoryDeleteInput{Agent: agentID, Memory: memID}
-	s.CallOpVoid(st.ensureTasks(), "agents-memory-delete-"+memID, 10*time.Second, protocol.OpMemoryDelete, req, func(err error) {
+	s.CallOpVoid("agents-memory-delete-"+memID, 10*time.Second, protocol.OpMemoryDelete, req, func(err error) {
 		m.deleteBusy = false
 		if err != nil {
 			m.deleteErr = err.Error()

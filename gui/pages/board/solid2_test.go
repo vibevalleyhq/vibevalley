@@ -29,7 +29,6 @@ func waitForBoardAsync(t *testing.T, tt *myui.Tester, cond func() bool) {
 
 func TestBoardStampsDriveRepoReloadWithoutCatalog(t *testing.T) {
 	pg, s, tr := newTestBoardHarness(t)
-	defer pg.Close()
 
 	var repoCalls atomic.Int32
 	var triageCalls atomic.Int32
@@ -107,7 +106,6 @@ func TestBoardStampsDriveRepoReloadWithoutCatalog(t *testing.T) {
 
 func TestBoardAsyncErrorBannerAndRetry(t *testing.T) {
 	pg, s, tr := newTestBoardHarness(t)
-	defer pg.Close()
 
 	var attempts atomic.Int32
 	tr.callFn = func(op string, _ json.RawMessage) (bridge.CallReply, error) {
@@ -158,8 +156,7 @@ func TestBoardAsyncErrorBannerAndRetry(t *testing.T) {
 }
 
 func TestBoardStartFallbackNavigatesToProjects(t *testing.T) {
-	pg, sh, _ := newTestBoardHarness(t)
-	defer pg.Close()
+	_, sh, _ := newTestBoardHarness(t)
 	sh.Port.OpenLocalProject = nil
 	sh.Bridge.ApplyBundle(protocol.SliceMaskBoard, protocol.SliceBundle{Seq: 2, Board: protocol.BoardSlice{Seq: 2}})
 

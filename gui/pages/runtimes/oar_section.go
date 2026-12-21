@@ -94,7 +94,7 @@ func ensureOarInventoryLoaded(s *state.App, st *Page, rt protocol.RuntimeInfo, f
 	}
 
 	if s != nil && s.IsLiveUI() {
-		st.ensureTasks().Go("runtimes-oar-inv-"+rtID, func(ctx context.Context) {
+		s.Tasks().Go("runtimes-oar-inv-"+rtID, func(ctx context.Context) {
 			next := discover(ctx)
 			s.UpdateOnMain(func() {
 				st.oarInventory[rtID] = next

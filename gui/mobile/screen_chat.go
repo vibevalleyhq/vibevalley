@@ -232,7 +232,7 @@ func (d *composer) send(a *App, dest destination) {
 	key := d.sendKey
 	d.notice.Set(locales.ChannelsSending())
 	d.sending.Set(true)
-	a.CallOpVoid(nil, "mobile-chat-send", 15*time.Second, protocol.OpChannelMessageSend, protocol.SayRequest{
+	a.CallOpVoid("mobile-chat-send", 15*time.Second, protocol.OpChannelMessageSend, protocol.SayRequest{
 		Id: dest.channel, Text: text, SendKey: &key,
 	}, func(err error) {
 		d.sending.Set(false)
@@ -260,7 +260,7 @@ func (d *composer) check(a *App, dest destination) {
 		return
 	}
 	d.sending.Set(true)
-	a.CallOp(nil, "mobile-chat-check", 10*time.Second, protocol.OpChannelMessageList, protocol.ChannelMessageListInput{
+	a.CallOp("mobile-chat-check", 10*time.Second, protocol.OpChannelMessageList, protocol.ChannelMessageListInput{
 		Id: dest.channel,
 	}, func(list []protocol.ChatMessage, err error) {
 		d.sending.Set(false)

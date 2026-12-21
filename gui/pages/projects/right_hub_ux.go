@@ -85,7 +85,6 @@ func (pg *Page) openSessionWithRuntime(s *state.App, repo *RepoEntry, runtimeID 
 	if runtimeID != "" {
 		pg.activeUI().UserPickedRuntime = true
 	}
-	tg := pg.ensureTasksLocked()
 
 	pg.applyRestoredSessionSignals(nextDraft, nextFile)
 	pg.schedulePersistProjectsState(s)
@@ -97,7 +96,7 @@ func (pg *Page) openSessionWithRuntime(s *state.App, repo *RepoEntry, runtimeID 
 		if !ok {
 			return ""
 		}
-		tg.Go("projects-open-session-"+repo.ID, func(_ context.Context) {
+		s.Tasks().Go("projects-open-session-"+repo.ID, func(_ context.Context) {
 			openedSW := callOpenWorkspaceRPC(s, plan.req)
 			pg.onMain(s, func() {
 				pg.commitOpenedWorkspace(s, repo, newKey, plan, openedSW)
@@ -163,7 +162,6 @@ func (pg *Page) archiveSessionWithUndo(s *state.App, repo *RepoEntry, sessionKey
 		nextSID, nextRT = sw.SessionID(), sw.Runtime
 	}
 	nextDraft, nextFile := pg.restoreSessionUILocked(pg.sessionKeyForRepoSessionLocked(repo, nextSID), nextRT)
-	tg := pg.ensureTasksLocked()
 
 	pg.applyRestoredSessionSignals(nextDraft, nextFile)
 	pg.hydrateRestoredSessionFilesAsync(s, repo)
@@ -183,7 +181,7 @@ func (pg *Page) archiveSessionWithUndo(s *state.App, repo *RepoEntry, sessionKey
 		})
 	}
 	if sessionID != "" && s != nil && s.Bridge != nil && s.IsLiveUI() {
-		tg.Go("archive-session-commit-"+sessionID, func(ctx context.Context) {
+		s.Tasks().Go("archive-session-commit-"+sessionID, func(ctx context.Context) {
 			timer := time.NewTimer(5200 * time.Millisecond)
 			defer timer.Stop()
 			select {
@@ -341,7 +339,7 @@ func (pg *Page) toggleStageFileOptimistic(s *state.App, repo *RepoEntry, wt stri
 		pg.refreshRepoDiskState(repo)
 	}
 	if s != nil && s.IsLiveUI() {
-		pg.runBackgroundTask("git-stage-"+cur.Path, func(context.Context) {
+		s.Tasks().Go("git-stage-"+cur.Path, func(context.Context) {
 			runGit()
 			pg.wakeDomainsFromBackground(s, DomainRightHub)
 		})

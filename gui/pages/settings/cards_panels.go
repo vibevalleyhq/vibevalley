@@ -25,15 +25,17 @@ func AppearancePanel(p design.Palette, props AppearancePanelProps) {
 				hasMore := props.OnSelectMotion != nil || props.OnSelectUIScale != nil ||
 					props.FontPickerOpen != nil || props.OnSelectTerminalFontSize != nil
 				Row(p, tr(props.Zh, "Theme", "外观主题"), locales.SettingsSwitchBetweenPapertrailsWarm(), !hasMore, func() {
-					design.SegmentedControl([]design.SegmentedOption{
+					themeOpts := []design.SegmentedOption{
 						{ID: "light", TestLabel: "Light", Label: tr(props.Zh, "Light", "浅色")},
 						{ID: "dark", TestLabel: "Dark", Label: tr(props.Zh, "Dark", "深色")},
 						{ID: "system", TestLabel: "System", Label: tr(props.Zh, "System", "系统")},
-					}, props.ThemeChoice, func(id string) {
+					}
+					themeSel := myui.NewSignal(max(0, slices.IndexFunc(themeOpts, func(o design.SegmentedOption) bool { return o.ID == props.ThemeChoice })))
+					design.Segmented(themeSel, themeOpts, false, p).OnChange(func() {
 						if props.OnSelectTheme != nil {
-							props.OnSelectTheme(id)
+							props.OnSelectTheme(themeOpts[themeSel.Peek()].ID)
 						}
-					}, p)
+					})
 				})
 				if props.OnSelectUIScale != nil {
 					Row(p, tr(props.Zh, "UI scale", "界面缩放"), tr(props.Zh, "Scales text and controls in this window", "缩放当前窗口的文字与控件"), props.OnSelectMotion == nil && props.FontPickerOpen == nil && props.OnSelectTerminalFontSize == nil, func() {
@@ -45,11 +47,13 @@ func AppearancePanel(p design.Palette, props AppearancePanelProps) {
 						for _, v := range UIScales {
 							opts = append(opts, design.SegmentedOption{ID: strconv.Itoa(v), TestLabel: "settings-scale-" + strconv.Itoa(v), Label: strconv.Itoa(v) + "%"})
 						}
-						design.SegmentedControl(opts, strconv.Itoa(scale), func(id string) {
-							if n, err := strconv.Atoi(id); err == nil {
+						scaleID := strconv.Itoa(scale)
+						scaleSel := myui.NewSignal(max(0, slices.IndexFunc(opts, func(o design.SegmentedOption) bool { return o.ID == scaleID })))
+						design.Segmented(scaleSel, opts, false, p).OnChange(func() {
+							if n, err := strconv.Atoi(opts[scaleSel.Peek()].ID); err == nil {
 								props.OnSelectUIScale(n)
 							}
-						}, p)
+						})
 					})
 				}
 				if props.OnSelectMotion != nil {
@@ -58,11 +62,15 @@ func AppearancePanel(p design.Palette, props AppearancePanelProps) {
 						if motion == "" {
 							motion = "system"
 						}
-						design.SegmentedControl([]design.SegmentedOption{
+						motionOpts := []design.SegmentedOption{
 							{ID: "on", TestLabel: "settings-motion-on", Label: tr(props.Zh, "On", "开启")},
 							{ID: "off", TestLabel: "settings-motion-off", Label: tr(props.Zh, "Off", "关闭")},
 							{ID: "system", TestLabel: "settings-motion-system", Label: tr(props.Zh, "System", "系统")},
-						}, motion, props.OnSelectMotion, p)
+						}
+						motionSel := myui.NewSignal(max(0, slices.IndexFunc(motionOpts, func(o design.SegmentedOption) bool { return o.ID == motion })))
+						design.Segmented(motionSel, motionOpts, false, p).OnChange(func() {
+							props.OnSelectMotion(motionOpts[motionSel.Peek()].ID)
+						})
 					})
 				}
 				if props.FontPickerOpen != nil {
@@ -115,24 +123,28 @@ func GeneralPanel(p design.Palette, props GeneralPanelProps) {
 		Children(func() {
 			Group(p, tr(props.Zh, "Language & Launch", "语言启动"), "", func() {
 				Row(p, tr(props.Zh, "Language", "界面语言"), locales.SettingsAppliedAcrossUiOrchestrator(), false, func() {
-					design.SegmentedControl([]design.SegmentedOption{
+					langOpts := []design.SegmentedOption{
 						{ID: "zh", TestLabel: "简体中文", Label: "中文"},
 						{ID: "en", TestLabel: "English", Label: "English"},
-					}, activeLang, func(id string) {
+					}
+					langSel := myui.NewSignal(max(0, slices.IndexFunc(langOpts, func(o design.SegmentedOption) bool { return o.ID == activeLang })))
+					design.Segmented(langSel, langOpts, false, p).OnChange(func() {
 						if props.OnSelectLocale != nil {
-							props.OnSelectLocale(id)
+							props.OnSelectLocale(langOpts[langSel.Peek()].ID)
 						}
-					}, p)
+					})
 				})
 				Row(p, tr(props.Zh, "Default view", "默认启动"), locales.SettingsWhereToLandWhen(), true, func() {
-					design.SegmentedControl([]design.SegmentedOption{
+					startupOpts := []design.SegmentedOption{
 						{ID: "workbench", TestLabel: "settings-startup-workbench", Label: tr(props.Zh, "Workbench", "工作台")},
 						{ID: "farm", TestLabel: "settings-startup-farm", Label: tr(props.Zh, "Cyber Farm", "赛博农场")},
-					}, startup, func(id string) {
+					}
+					startupSel := myui.NewSignal(max(0, slices.IndexFunc(startupOpts, func(o design.SegmentedOption) bool { return o.ID == startup })))
+					design.Segmented(startupSel, startupOpts, false, p).OnChange(func() {
 						if props.OnSelectStartup != nil {
-							props.OnSelectStartup(id)
+							props.OnSelectStartup(startupOpts[startupSel.Peek()].ID)
 						}
-					}, p)
+					})
 				})
 			})
 		})

@@ -33,7 +33,7 @@ func (pg *Page) UpdateConnectorOutboxSettings(s *state.App, cfg protocol.Connect
 	zh := s.Locale != protocol.LocaleEn
 	var retErr error
 	cp := cfg
-	s.CallOp(pg.ensureTasks(), "settings-connector-outbox-settings-save", 5*time.Second, protocol.OpSettingUpdate, protocol.SettingsUpdate{
+	s.CallOp("settings-connector-outbox-settings-save", 5*time.Second, protocol.OpSettingUpdate, protocol.SettingsUpdate{
 		ConnectorOutbox: &cp,
 	}, func(status protocol.SettingsStatus, err error) {
 		st.saving = false

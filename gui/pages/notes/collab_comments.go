@@ -450,7 +450,7 @@ func (st *Page) handleEditorSelectionChange(s *state.App, noteID, blockID string
 	if eOff > sOff {
 		kind = protocol.NotePresenceKindSelection
 	}
-	s.CallOpVoid(st.ensureTasksLocked(), "notes-sel-presence-"+noteID, 10*time.Second, protocol.OpNotePresenceUpdate, protocol.NotePresenceUpdateRequest{
+	s.CallOpVoid("notes-sel-presence-"+noteID, 10*time.Second, protocol.OpNotePresenceUpdate, protocol.NotePresenceUpdateRequest{
 		ID: protocol.NoteId(noteID),
 		Presence: &protocol.NotePresence{
 			ID:        "human-1",

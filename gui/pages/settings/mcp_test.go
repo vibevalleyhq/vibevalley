@@ -294,10 +294,10 @@ func TestSettingsMcpAsyncLoadNoDeadlock(t *testing.T) {
 	b.SetStatus(bridge.ConnReady, "")
 
 	sh := state.NewApp(b, false)
+	defer sh.Close()
 	sh.Locale = protocol.LocaleZh
 	wb := New()
 	sh.RouteView = func(*myui.Route) { wb.Render(sh) }
-	defer wb.Close()
 
 	sh.Navigate("/settings/general")
 	tester := myui.NewTester(sh.View, 1280, 1000)

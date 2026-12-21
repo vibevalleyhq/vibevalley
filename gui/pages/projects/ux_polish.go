@@ -264,10 +264,9 @@ func (pg *Page) handleComposerEscapeStop(s *state.App) bool {
 		return true
 	}
 	pg.ux.EscStopArmedUntil = now.Add(1500 * time.Millisecond)
-	tg := pg.ensureTasksLocked()
 	pg.bump(s)
 	if s != nil && s.IsLiveUI() {
-		tg.Go("esc-stop-disarm", func(ctx context.Context) {
+		s.Tasks().Go("esc-stop-disarm", func(ctx context.Context) {
 			timer := time.NewTimer(1600 * time.Millisecond)
 			defer timer.Stop()
 			select {

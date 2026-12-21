@@ -47,7 +47,7 @@ func (sc *inboxScreen) render(a *App, p design.Palette) {
 			TrackScroll(a.ScrollState("mobile:inbox")).
 			Style(style.Width(style.Fill)).
 			PullToRefresh(sc.refreshing, func() {
-				a.CallOp(nil, "mobile-inbox-refresh", 10*time.Second, protocol.OpRemoteWhoami, protocol.NoInput{}, func(_ protocol.RemoteWhoami, err error) {
+				a.CallOp("mobile-inbox-refresh", 10*time.Second, protocol.OpRemoteWhoami, protocol.NoInput{}, func(_ protocol.RemoteWhoami, err error) {
 					sc.refreshing.Set(false)
 					if err != nil {
 						a.NotifyError(locales.MobileActionFailed(), nil)

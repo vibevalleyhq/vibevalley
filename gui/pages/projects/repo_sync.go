@@ -13,7 +13,6 @@ import (
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
-	kitcore "vibevalley.dev/vibevalley/pkg/core"
 	"vibevalley.dev/vibevalley/pkg/vfs"
 )
 
@@ -280,7 +279,7 @@ func (pg *Page) loadPendingDiffAsync(s *state.App, pending *pendingDiffLoad) {
 	if pending == nil {
 		return
 	}
-	pg.runBackgroundTask("projects-diff-"+pending.change.Path, func(context.Context) {
+	s.Tasks().Go("projects-diff-"+pending.change.Path, func(context.Context) {
 		oldText, newText := gitFileDiffLoader(pending.wt, pending.change)
 		pg.onMain(s, func() {
 			pg.commitPendingDiffLoad(pending, oldText, newText)
@@ -653,8 +652,7 @@ func (pg *Page) commitOpenedWorkspace(s *state.App, repo *RepoEntry, expectedKey
 	staleRuntime := curUI.UserPickedRuntime && curUI.ActiveRuntime != "" && plan.requestedRT != "" && !sameRuntimeID(curUI.ActiveRuntime, plan.requestedRT)
 	if pg.activeSessionKeyLocked() != expectedKey || pg.activeRepoLocked() != repo || staleRuntime {
 		if staleRuntime && strings.TrimSpace(openedID) != "" && s != nil && s.Bridge != nil {
-			var tg *kitcore.TaskGroup = pg.ensureTasksLocked()
-			tg.Go("close-stale-open-"+openedID, func(_ context.Context) {
+			s.Tasks().Go("close-stale-open-"+openedID, func(_ context.Context) {
 				rpcCtx, cancel := rpcTimeoutCtx()
 				defer cancel()
 				_ = s.Bridge.CallVoid(rpcCtx, protocol.OpSessionCloseWorkspace, protocol.SessionCloseWorkspaceInput{Id: openedID})

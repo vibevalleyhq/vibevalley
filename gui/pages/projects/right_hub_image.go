@@ -168,7 +168,7 @@ func (pg *Page) loadOrGetRightImage(s *state.App, cacheKey ImageSourceKey, absPa
 	cp := pending
 	pg.imagePreviewCache[cacheKey] = &cp
 
-	pg.runBackgroundTask("right-image-decode-"+cacheKey.TabID(), func(_ context.Context) {
+	s.Tasks().Go("right-image-decode-"+cacheKey.TabID(), func(_ context.Context) {
 		decoded := decodeSync()
 		if pg.imagePreviewCache == nil {
 			pg.imagePreviewCache = make(map[ImageSourceKey]*rightImageCacheEntry)

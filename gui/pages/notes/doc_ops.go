@@ -169,10 +169,9 @@ func (st *Page) commitDocBlocksMutationRPC(s *state.App, noteID string, prevBloc
 	}
 	mySeq := st.docSave.BeginImmediateSave()
 	write := st.queueDocWriteLocked(s, noteID, summary, mySeq, base, nextBlocks, newTitle)
-	tg := st.ensureTasksLocked()
 
 	if async && s != nil && s.IsLiveUI() {
-		tg.Go("notes-save-"+noteID, func(_ context.Context) {
+		s.Tasks().Go("notes-save-"+noteID, func(_ context.Context) {
 			write()
 			st.runOnMain(s, func() {
 				if s.IsLiveUI() {
@@ -197,13 +196,12 @@ func (st *Page) updateLocalBlockDraftAndScheduleSave(s *state.App, noteID, block
 		_ = st.CRDT.TextUpdateDiff(blockID, text)
 	}
 	mySeq := st.docSave.MarkDraftEdited()
-	tg := st.ensureTasksLocked()
 
 	if s == nil || s.Bridge == nil || !s.IsLiveUI() || !inDoc {
 		return
 	}
 
-	tg.Go("notes-autosave-"+noteID, func(bgCtx context.Context) {
+	s.Tasks().Go("notes-autosave-"+noteID, func(bgCtx context.Context) {
 		timer := time.NewTimer(450 * time.Millisecond)
 		defer timer.Stop()
 		select {
@@ -219,7 +217,7 @@ func (st *Page) updateLocalBlockDraftAndScheduleSave(s *state.App, noteID, block
 			base := cloneDocBlocksSlice(st.lastPersistedBlocks)
 			title := st.syncPrimaryHeadingTitleLocked(noteID, curr)
 			write := st.queueDocWriteLocked(s, noteID, "autosave "+blockID, mySeq, base, curr, title)
-			st.ensureTasksLocked().Go("notes-autosave-write-"+noteID, func(_ context.Context) {
+			s.Tasks().Go("notes-autosave-write-"+noteID, func(_ context.Context) {
 				write()
 				st.runOnMain(s, func() {
 					if s.IsLiveUI() {
@@ -270,9 +268,8 @@ func (st *Page) commitInlineBlockEditWithExitRPC(s *state.App, noteID, blockID, 
 			st.LastStatusMsg = "已更新块 " + blockID
 			mySeq := st.docSave.BeginImmediateSave()
 			write := st.queueDocWriteLocked(s, noteID, "update block "+blockID, mySeq, prev, curr, st.syncPrimaryHeadingTitleLocked(noteID, curr))
-			tg := st.ensureTasksLocked()
 			if s != nil && s.IsLiveUI() {
-				tg.Go("notes-commit-"+noteID, func(_ context.Context) {
+				s.Tasks().Go("notes-commit-"+noteID, func(_ context.Context) {
 					write()
 					sendPresenceRPC(s, noteID, blockID, "edited")
 					st.runOnMain(s, func() {

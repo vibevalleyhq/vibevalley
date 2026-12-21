@@ -28,7 +28,6 @@ func (pg *Page) scheduleBootstrap(s *state.App) {
 		return
 	}
 	pg.RPCBootstrapped = true
-	tg := pg.ensureTasksLocked()
 
 	if !s.IsLiveUI() {
 		pg.loadPersistedProjectsState(context.Background(), s)
@@ -38,7 +37,7 @@ func (pg *Page) scheduleBootstrap(s *state.App) {
 	}
 
 	store, needPersist := pg.preparePersistLoad(s)
-	tg.Go("projects-bootstrap", func(ctx context.Context) {
+	s.Tasks().Go("projects-bootstrap", func(ctx context.Context) {
 		var loaded persistedLoadResult
 		var openedStore workspace.Persistence
 		if needPersist {
@@ -250,7 +249,7 @@ func (pg *Page) reloadRuntimesRPC(s *state.App) {
 		return
 	}
 	if !s.IsLiveUI() {
-		s.CallOp(pg.ensureTasksLocked(), "projects-runtimes-reload", 2*time.Second, protocol.OpRuntimeList, protocol.NoInput{}, func(runtimes []protocol.RuntimeInfo, err error) {
+		s.CallOp("projects-runtimes-reload", 2*time.Second, protocol.OpRuntimeList, protocol.NoInput{}, func(runtimes []protocol.RuntimeInfo, err error) {
 			if err == nil && len(runtimes) > 0 {
 				pg.applyRuntimesLocked(runtimes)
 				pg.bumpDomains(s, DomainComposer)
@@ -265,7 +264,7 @@ func (pg *Page) reloadAgentsRPC(s *state.App) {
 	if s == nil || s.Bridge == nil {
 		return
 	}
-	s.CallOp(pg.ensureTasksLocked(), "projects-agents-sync", 2*time.Second, protocol.OpAgentList, protocol.NoInput{}, func(agents []protocol.Agent, err error) {
+	s.CallOp("projects-agents-sync", 2*time.Second, protocol.OpAgentList, protocol.NoInput{}, func(agents []protocol.Agent, err error) {
 		if err != nil {
 			return
 		}
@@ -307,7 +306,7 @@ func (pg *Page) scheduleRuntimesSync(s *state.App, force bool) {
 	}
 	pg.RuntimesRefreshing = true
 	pg.LastRuntimeSyncSeq = sessSeq
-	s.CallOp(pg.ensureTasksLocked(), "projects-runtimes-sync", 2*time.Second, protocol.OpRuntimeList, protocol.NoInput{}, func(runtimes []protocol.RuntimeInfo, err error) {
+	s.CallOp("projects-runtimes-sync", 2*time.Second, protocol.OpRuntimeList, protocol.NoInput{}, func(runtimes []protocol.RuntimeInfo, err error) {
 		pg.RuntimesRefreshing = false
 		if err != nil || len(runtimes) == 0 {
 			return

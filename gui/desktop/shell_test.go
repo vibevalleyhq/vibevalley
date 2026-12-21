@@ -287,12 +287,12 @@ func TestPapertrailsDefaultLightShellAndRailNavigation(t *testing.T) {
 				design.SearchField(query, "搜索工单", p)
 				design.ActionButtonWithIcon("filter", "筛选", design.ButtonSecondary, p)
 			}, func() {
-				design.SegmentedControl([]design.SegmentedOption{
+				design.Segmented(myui.NewSignal(0), []design.SegmentedOption{
 					{ID: "kanban", Label: "看板"},
 					{ID: "list", Label: "列表"},
 					{ID: "gantt", Label: "甘特图"},
 					{ID: "cal", Label: "日历"},
-				}, "kanban", nil, p)
+				}, false, p)
 				design.ActionButtonWithIcon("settings", "显示", design.ButtonSecondary, p)
 				design.IconButton("refresh", "刷新", false, p)
 				design.ActionButtonWithIcon("add", "新工单", design.ButtonPrimary, p)

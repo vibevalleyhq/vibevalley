@@ -32,7 +32,6 @@ func TestPaperSegmentedTabsSwitchAndCheckbox(t *testing.T) {
 	tabIdx := myui.NewSignal(0)
 	swOn := myui.NewSignal(false)
 	cbChecked := myui.NewSignal(false)
-	legacyTab := "board"
 
 	tester := myui.NewTester(func() {
 		design.ApplyTheme(p)
@@ -42,11 +41,6 @@ func TestPaperSegmentedTabsSwitchAndCheckbox(t *testing.T) {
 				{ID: "b", Label: "Beta", Count: 3},
 				{ID: "c", Label: "Gamma"},
 			}, false, p)
-
-			design.SegmentedControl([]design.SegmentedOption{
-				{ID: "board", Label: "Board"},
-				{ID: "list", Label: "List"},
-			}, legacyTab, func(id string) { legacyTab = id }, p)
 
 			design.Tabs(tabIdx, []design.TabItem{
 				{ID: "overview", Label: "Overview"},
@@ -74,17 +68,6 @@ func TestPaperSegmentedTabsSwitchAndCheckbox(t *testing.T) {
 	tester.Key(0, myui.KeyRight)
 	if segIdx.Get() != 2 {
 		t.Fatalf("segIdx after KeyRight = %d, want 2", segIdx.Get())
-	}
-
-	// Legacy SegmentedControl callback (must not fire on mount, must fire on click).
-	if legacyTab != "board" {
-		t.Fatalf("legacyTab mutated on mount: %q", legacyTab)
-	}
-	if err := tester.Click("List"); err != nil {
-		t.Fatalf("click List: %v", err)
-	}
-	if legacyTab != "list" {
-		t.Fatalf("legacyTab after click List = %q, want list", legacyTab)
 	}
 
 	// Tabs click + Left arrow navigation.

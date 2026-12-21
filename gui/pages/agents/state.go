@@ -14,7 +14,6 @@ import (
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
-	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
 
 // agentEditDraft holds the unified editable copy of a selected agent profile.
@@ -117,7 +116,6 @@ type Page struct {
 	installingTemplates  map[string]bool
 	highlightedAgentID   string
 	memory               *agentMemoryState
-	tasks                *kitcore.TaskGroup
 }
 
 // New constructs an Agents page with initialized filter and editor signals.
@@ -145,16 +143,7 @@ func New() *Page {
 		installingAgentIDs:   make(map[string]bool),
 		installingTemplates:  make(map[string]bool),
 		memory:               newAgentMemoryState(),
-		tasks:                kitcore.NewTaskGroup(context.Background()),
 	}
-}
-
-// Close shuts down background RPC tasks owned by the Agents page.
-func (st *Page) Close() {
-	if st == nil || st.tasks == nil {
-		return
-	}
-	_ = st.tasks.Shutdown(time.Second)
 }
 
 func (st *Page) ensureRev() *myui.Signal[uint64] {
@@ -166,13 +155,6 @@ func (st *Page) ensureRev() *myui.Signal[uint64] {
 
 func (st *Page) bump(s *state.App) {
 	s.BumpLocal(st.ensureRev())
-}
-
-func (st *Page) ensureTasks() *kitcore.TaskGroup {
-	if st.tasks == nil {
-		st.tasks = kitcore.NewTaskGroup(context.Background())
-	}
-	return st.tasks
 }
 
 func (st *Page) isRuntimeRefreshing(id string) bool {
@@ -328,7 +310,7 @@ func ensureAgentsLoaded(s *state.App, st *Page, force bool) {
 	}
 
 	if s.IsLiveUI() {
-		st.ensureTasks().Go("agents-load", func(ctx context.Context) {
+		s.Tasks().Go("agents-load", func(ctx context.Context) {
 			ag, rt, tpl := loadAll(ctx)
 			s.UpdateOnMain(func() {
 				applyLoaded(ag, rt, tpl)
@@ -360,7 +342,7 @@ func toggleAgentEnabled(s *state.App, st *Page, id string) {
 	if s == nil || s.Bridge == nil {
 		return
 	}
-	s.CallOp(st.ensureTasks(), "agents-toggle-"+id, 10*time.Second, protocol.OpAgentUpdate, updated, func(got protocol.Agent, err error) {
+	s.CallOp("agents-toggle-"+id, 10*time.Second, protocol.OpAgentUpdate, updated, func(got protocol.Agent, err error) {
 		if err != nil || got.Id == "" {
 			return
 		}
@@ -398,7 +380,7 @@ func createNewAgent(s *state.App, st *Page, roleStr, name, duty, runtimeID strin
 	if s == nil || s.Bridge == nil {
 		return
 	}
-	s.CallOp(st.ensureTasks(), "agents-create-"+name, 10*time.Second, protocol.OpAgentCreate, draft, func(got protocol.Agent, err error) {
+	s.CallOp("agents-create-"+name, 10*time.Second, protocol.OpAgentCreate, draft, func(got protocol.Agent, err error) {
 		if err != nil || got.Id == "" {
 			s.NotifyError(locales.AgentsCreateFailed(), err)
 			return

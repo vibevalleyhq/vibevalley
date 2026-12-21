@@ -82,7 +82,7 @@ func (pg *Page) saveSkill(s *state.App) {
 		op = protocol.OpSkillCreate
 		req.Id = ""
 	}
-	s.CallOp(pg.ensureTasks(), "settings-skill-save", 10*time.Second, op, req, func(saved protocol.Skill, err error) {
+	s.CallOp("settings-skill-save", 10*time.Second, op, req, func(saved protocol.Skill, err error) {
 		ex.skillsBusy = false
 		if err != nil {
 			ex.skillsErr = err.Error()
@@ -110,7 +110,7 @@ func (pg *Page) deleteSkill(s *state.App, id string) {
 	ex.skillsNotice = ""
 	pg.bump(s)
 
-	s.CallOpVoid(pg.ensureTasks(), "settings-skill-delete-"+id, 10*time.Second, protocol.OpSkillDelete, protocol.SkillDeleteInput{Id: id}, func(err error) {
+	s.CallOpVoid("settings-skill-delete-"+id, 10*time.Second, protocol.OpSkillDelete, protocol.SkillDeleteInput{Id: id}, func(err error) {
 		ex.skillsBusy = false
 		if err != nil {
 			ex.skillsErr = err.Error()

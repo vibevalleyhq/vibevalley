@@ -2,6 +2,7 @@ package ide
 
 import (
 	"path/filepath"
+	"slices"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
@@ -132,15 +133,17 @@ func GitSubBar(p design.Palette, props GitSubBarProps) {
 			style.BorderColor(p.Line),
 		).
 		Children(func() {
-			design.SegmentedControl([]design.SegmentedOption{
+			opts := []design.SegmentedOption{
 				{ID: HubTabChanges, TestLabel: "right-tab-git-changes", Label: locales.ProjectsChanges()},
 				{ID: HubTabBranches, TestLabel: "right-tab-branches", Label: locales.ProjectsBranches()},
 				{ID: HubTabCommits, TestLabel: "right-tab-commits", Label: locales.ProjectsCommits()},
-			}, props.ActiveTab, func(id string) {
+			}
+			sel := myui.NewSignal(max(0, slices.IndexFunc(opts, func(o design.SegmentedOption) bool { return o.ID == props.ActiveTab })))
+			design.Segmented(sel, opts, false, p).OnChange(func() {
 				if props.OnSelectTab != nil {
-					props.OnSelectTab(id)
+					props.OnSelectTab(opts[sel.Peek()].ID)
 				}
-			}, p)
+			})
 		})
 }
 

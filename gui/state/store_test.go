@@ -524,7 +524,7 @@ func TestAppUnifiedThemeLocaleAndCallOp(t *testing.T) {
 	var gotResp protocol.RemoteWhoami
 	var gotErr error
 	called := false
-	app.CallOp(nil, "whoami", time.Second, protocol.OpRemoteWhoami, protocol.NoInput{}, func(resp protocol.RemoteWhoami, err error) {
+	app.CallOp("whoami", time.Second, protocol.OpRemoteWhoami, protocol.NoInput{}, func(resp protocol.RemoteWhoami, err error) {
 		called = true
 		gotResp = resp
 		gotErr = err
@@ -533,7 +533,7 @@ func TestAppUnifiedThemeLocaleAndCallOp(t *testing.T) {
 		t.Fatalf("CallOp headless result: called=%v err=%v resp=%+v", called, gotErr, gotResp)
 	}
 	voidCalled := false
-	app.CallOpVoid(nil, "void-op", time.Second, protocol.OpSessionStop, protocol.SessionStopInput{Id: "sess-1"}, func(err error) {
+	app.CallOpVoid("void-op", time.Second, protocol.OpSessionStop, protocol.SessionStopInput{Id: "sess-1"}, func(err error) {
 		voidCalled = true
 		if err != nil {
 			t.Errorf("CallOpVoid unexpected err: %v", err)
