@@ -14,7 +14,6 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/store"
 	"vibevalley.dev/vibevalley/pkg/core"
-	"vibevalley.dev/vibevalley/pkg/crdt"
 )
 
 func (n *Service) CoverSet(ctx context.Context, req protocol.NoteCoverSetRequest) (*protocol.NoteCover, *protocol.ApiError) {
@@ -22,6 +21,7 @@ func (n *Service) CoverSet(ctx context.Context, req protocol.NoteCoverSetRequest
 	if err != nil {
 		return nil, note.AsApiError(err)
 	}
+	n.notifyChange(string(req.ID))
 	return res, nil
 }
 
@@ -273,9 +273,6 @@ func (n *Service) notifyChange(noteID string) {
 	if noteID == "" {
 		noteID = "*"
 	}
-	if n.host != nil && n.host.bumpDomain != nil {
-		n.host.bumpDomain(protocol.StampNotes)
-	}
 	n.mu.Lock()
 	for ch := range n.subs {
 		select {
@@ -287,13 +284,9 @@ func (n *Service) notifyChange(noteID string) {
 }
 
 type storesqlNoteHost struct {
-	sql        *store.Store
-	storage    storage.Backend
-	clock      core.Clock
-	tasks      *core.TaskGroup
-	bumpDomain func(...protocol.DomainStampKind)
-	markDirty  func(protocol.SliceMask)
-	onNotify   func(noteID string)
+	sql   *store.Store
+	clock core.Clock
+	tasks *core.TaskGroup
 }
 
 func (h *storesqlNoteHost) nowMS() int64 {
@@ -306,14 +299,6 @@ func (h *storesqlNoteHost) Now() int64                  { return h.nowMS() }
 func (h *storesqlNoteHost) Clock() core.Clock           { return h.clock }
 func (h *storesqlNoteHost) Tasks() *core.TaskGroup      { return h.tasks }
 func (h *storesqlNoteHost) Fetcher() note.UnfurlFetcher { return nil }
-func (h *storesqlNoteHost) MarkDirty(mask protocol.SliceMask) {
-	if h.markDirty != nil && mask != 0 {
-		h.markDirty(mask)
-	}
-	if h.onNotify != nil {
-		h.onNotify("*")
-	}
-}
 
 func toNoteRow(r *store.NoteRow) *note.NoteRow {
 	if r == nil {
@@ -438,24 +423,6 @@ func (h *storesqlNoteHost) CollabSnapshot(ctx context.Context, noteID protocol.N
 
 func (h *storesqlNoteHost) UpsertCollabSnapshot(ctx context.Context, noteID protocol.NoteId, snapshot []byte, at int64) error {
 	return h.sql.Note.UpsertCollabSnapshot(ctx, noteID, snapshot, at)
-}
-
-func (h *storesqlNoteHost) FileChangesAfter(ctx context.Context, noteID protocol.NoteId, afterSeq int64, limit int64) ([]note.FileChangeRow, error) {
-	rows, err := h.sql.Note.FileChangesAfter(ctx, noteID, afterSeq, int(limit))
-	if err != nil {
-		return nil, err
-	}
-	out := make([]note.FileChangeRow, 0, len(rows))
-	for _, r := range rows {
-		out = append(out, note.FileChangeRow{
-			Seq:       r.Seq,
-			Frontiers: r.Frontiers,
-			Actor:     r.Actor,
-			Paths:     r.Paths,
-			Deleted:   r.Deleted,
-		})
-	}
-	return out, nil
 }
 
 func (h *storesqlNoteHost) StoredSuggestions(ctx context.Context, noteID protocol.NoteId, limit int64) ([]note.StoredSuggestion, error) {
@@ -607,17 +574,6 @@ func (h *storesqlNoteHost) ResolveIssueRef(ctx context.Context, issueRef string)
 	return *found, true, nil
 }
 
-func (h *storesqlNoteHost) IssueAcceptanceNote(ctx context.Context, issueRef string) (*note.IssueAcceptanceNote, error) {
-	iss, err := h.sql.Issue.GetByRef(ctx, issueRef)
-	if err != nil || iss == nil {
-		return nil, err
-	}
-	return &note.IssueAcceptanceNote{
-		IssueNumber: iss.Number,
-		NoteID:      iss.AcceptanceNoteId,
-	}, nil
-}
-
 func (h *storesqlNoteHost) IsAcceptanceNoteDispatched(ctx context.Context, noteID protocol.NoteId) (bool, error) {
 	iss, err := h.sql.Issue.FindByAcceptanceNoteID(ctx, noteID)
 	if err != nil || iss == nil {
@@ -625,28 +581,3 @@ func (h *storesqlNoteHost) IsAcceptanceNoteDispatched(ctx context.Context, noteI
 	}
 	return iss.Status == protocol.IssueStatusInProgress || iss.Status == protocol.IssueStatusInReview || iss.Status == protocol.IssueStatusDone, nil
 }
-
-func (h *storesqlNoteHost) IssueRepo(ctx context.Context, issueID string) (*string, bool, error) {
-	iss, err := h.sql.Issue.Get(ctx, issueID)
-	if err != nil {
-		return nil, false, err
-	}
-	if iss == nil {
-		return nil, false, nil
-	}
-	return iss.Repo, true, nil
-}
-
-func (h *storesqlNoteHost) ReadAttachmentForImport(ctx context.Context, attachmentID string) (*note.ImportedAttachment, error) {
-	att, err := h.sql.Storage.FindAttachment(ctx, attachmentID)
-	if err != nil || att == nil {
-		return nil, err
-	}
-	data, _, ok, err := h.storage.Get(ctx, storage.AttachmentKey(attachmentID))
-	if err != nil || !ok {
-		return nil, err
-	}
-	return &note.ImportedAttachment{Filename: att.Name, Bytes: data}, nil
-}
-
-var _ = crdt.CommitMeta{}

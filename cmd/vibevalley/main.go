@@ -247,26 +247,9 @@ func shouldRouteToCLI(args []string) bool {
 	if len(args) == 0 {
 		return false
 	}
-	first := args[0]
-	desktopFlags := map[string]bool{
-		"--desktop":      true,
-		"--channel":      true,
-		"--remote-url":   true,
-		"--remote-token": true,
-		"--route":        true,
-		"--dark":         true,
-		"--fake":         true,
-		"--port":         true,
-		"--vdp-port":     true,
-		"--home":         true,
-	}
-	if desktopFlags[first] {
-		return false
-	}
-	for prefix := range desktopFlags {
-		if strings.HasPrefix(first, prefix+"=") {
-			return false
-		}
+	if rest, ok := strings.CutPrefix(args[0], "--"); ok {
+		name, _, _ := strings.Cut(rest, "=")
+		return !desktopFlags[name]
 	}
 	return true
 }
@@ -284,7 +267,7 @@ type desktopCLI struct {
 	VDPPort     string `name:"vdp-port" help:"Enable loopback VDP debug gate on this port (0 for ephemeral)."`
 }
 
-var desktopLegacyFlags = map[string]bool{
+var desktopFlags = map[string]bool{
 	"desktop":      true,
 	"channel":      true,
 	"home":         true,
@@ -312,7 +295,7 @@ func normalizeDesktopArgs(args []string) []string {
 		}
 		if strings.HasPrefix(arg, "-") && !strings.HasPrefix(arg, "--") && len(arg) > 2 {
 			name, rest, hasEq := strings.Cut(arg[1:], "=")
-			if desktopLegacyFlags[name] {
+			if desktopFlags[name] {
 				if hasEq {
 					norm = append(norm, "--"+name+"="+rest)
 				} else {

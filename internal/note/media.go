@@ -123,14 +123,6 @@ var mediaDocKnownKeys = map[string]struct{}{
 	"durationSec": {}, "posterAsset": {}, "items": {}, "annotations": {},
 }
 
-// DefaultMediaDocument constructs an empty MediaDocument with default version and mediaKind.
-func DefaultMediaDocument() MediaDocument {
-	return MediaDocument{
-		Version:   MediaSchemaVersion,
-		MediaKind: "audio",
-	}
-}
-
 func (doc MediaDocument) MarshalJSON() ([]byte, error) {
 	m := make(map[string]json.RawMessage, len(doc.Extra)+8)
 	for k, v := range doc.Extra {
@@ -211,15 +203,6 @@ func ParseMediaDocument(raw string) (MediaDocument, error) {
 		doc.MediaKind = "audio"
 	}
 	return doc, nil
-}
-
-// SerializeMediaDocument serializes a MediaDocument to canonical pretty JSON with trailing newline.
-func SerializeMediaDocument(doc *MediaDocument) (string, error) {
-	b, err := json.MarshalIndent(doc, "", "  ")
-	if err != nil {
-		return "", internalErr("serialize media.json failed", err)
-	}
-	return string(b) + "\n", nil
 }
 
 // CollectMediaAnnotations collects all root and per-item MediaAnnotation entries from a MediaDocument.

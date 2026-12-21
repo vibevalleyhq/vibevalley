@@ -3,7 +3,6 @@ package protocol
 import (
 	"encoding/json"
 	"fmt"
-	"strings"
 )
 
 // LocalMachineId is the machine id for the execution host co-located in the control plane process.
@@ -89,27 +88,6 @@ func NewRuntimeRef(machineId, runtimeId string) RuntimeRef {
 	return RuntimeRef{MachineId: machineId, RuntimeId: runtimeId}
 }
 
-func LocalRuntimeRef(runtimeId string) RuntimeRef {
-	return NewRuntimeRef(LocalMachineId, runtimeId)
-}
-
-func ParseRuntimeRef(raw string) (RuntimeRef, error) {
-	machineId, runtimeId, ok := strings.Cut(raw, "/")
-	if !ok || strings.Contains(runtimeId, "/") {
-		return RuntimeRef{}, &RuntimeRefParseError{Kind: RuntimeRefParseErrorInvalidFormat, Raw: raw}
-	}
-	machineId = strings.TrimSpace(machineId)
-	runtimeId = strings.TrimSpace(runtimeId)
-	if machineId == "" {
-		return RuntimeRef{}, &RuntimeRefParseError{Kind: RuntimeRefParseErrorEmptyMachineId, Raw: raw}
-	}
-	if runtimeId == "" {
-		return RuntimeRef{}, &RuntimeRefParseError{Kind: RuntimeRefParseErrorEmptyRuntimeId, Raw: raw}
-	}
-	return RuntimeRef{MachineId: machineId, RuntimeId: runtimeId}, nil
-}
-
-func (r RuntimeRef) IsLocal() bool  { return r.MachineId == LocalMachineId }
 func (r RuntimeRef) String() string { return r.MachineId + "/" + r.RuntimeId }
 
 type MachineRuntimeSummary struct {

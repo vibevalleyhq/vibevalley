@@ -279,17 +279,6 @@ func (m *NoteManager) executeWriteFilesNow(
 		}
 	}
 
-	if len(diverted) > 0 {
-		stored, err := m.host.StoredSuggestions(ctx, row.ID, 1000)
-		if err == nil {
-			all := make([]protocol.Suggestion, len(stored))
-			for i, s := range stored {
-				all[i] = s.Wire
-			}
-			m.emitSuggestions(row.ID, all)
-		}
-	}
-
 	if len(directItems) == 0 {
 		return protocol.NoteFileWriteResult{
 			NoteId:      row.ID,

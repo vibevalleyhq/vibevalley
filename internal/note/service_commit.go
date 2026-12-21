@@ -20,7 +20,6 @@ type noteTxCommit struct {
 	commitMeta         *crdt.CommitMeta // non-nil when Commit() should be called
 	alreadyFrontiers   string
 	alreadyActor       string
-	alreadyOrigin      string
 	newTitle           *string
 	recordHumanTouched bool
 	writtenFiles       []protocol.NoteFileMeta
@@ -185,18 +184,16 @@ func (m *NoteManager) cacheCreatedDoc(noteID protocol.NoteId, doc *CollabDoc, no
 
 func (m *NoteManager) finalizeNoteCommit(ctx context.Context, row *NoteRow, commit noteTxCommit) (committedEdit, error) {
 	ty := row.NoteType
-	var frontiersB64, actor, origin string
+	var frontiersB64, actor string
 	if commit.commitMeta != nil {
 		if err := commit.doc.Commit(*commit.commitMeta); err != nil {
 			return committedEdit{}, internalErr("collab commit", err)
 		}
 		frontiersB64 = crdt.EncodeFrontiers(commit.doc.Frontiers())
 		actor = commit.commitMeta.Author
-		origin = commit.commitMeta.Origin
 	} else {
 		frontiersB64 = commit.alreadyFrontiers
 		actor = commit.alreadyActor
-		origin = commit.alreadyOrigin
 	}
 
 	m.collabCache.MarkDirty(string(row.ID), commit.at)
@@ -270,19 +267,6 @@ func (m *NoteManager) finalizeNoteCommit(ctx context.Context, row *NoteRow, comm
 			m.collabCache.MarkFlushed(string(row.ID), *flushedVV, false, commit.at)
 		}
 	}
-
-	originCopy := origin
-	fCopy := frontiersB64
-	m.emitChange(row.ID, protocol.NoteEvent{
-		Tag: protocol.NoteEventTagFiles,
-		Files: &protocol.NoteEventFiles{
-			Seq:       newSeq,
-			Files:     commit.writtenFiles,
-			Deleted:   commit.deletedPaths,
-			Origin:    &originCopy,
-			Frontiers: &fCopy,
-		},
-	})
 
 	return committedEdit{
 		seq:       newSeq,

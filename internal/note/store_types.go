@@ -58,15 +58,6 @@ type VersionRow struct {
 	CreatedAt int64
 }
 
-// FileChangeRow is one note_change journal row.
-type FileChangeRow struct {
-	Seq       int64
-	Frontiers *string
-	Actor     string
-	Paths     []string
-	Deleted   []string
-}
-
 // StoredSuggestion wraps a wire Suggestion with its commit origin metadata.
 type StoredSuggestion struct {
 	Wire   protocol.Suggestion

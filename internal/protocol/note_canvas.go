@@ -141,14 +141,6 @@ type NoteCanvasAllocateFrameRequest struct {
 	Summary       *string               `json:"summary,omitempty"`
 }
 
-type NoteCanvasFrameResult struct {
-	NoteId  NoteId     `json:"noteId"`
-	Seq     int64      `json:"seq"`
-	FrameId string     `json:"frameId"`
-	Title   string     `json:"title"`
-	Bounds  CanvasRect `json:"bounds"`
-}
-
 type CanvasFlowNodeInput struct {
 	ID    string    `json:"id"`
 	Title string    `json:"title"`
@@ -207,23 +199,6 @@ type NoteCanvasAddStickyRequest struct {
 	Summary       *string              `json:"summary,omitempty"`
 }
 
-type NoteCanvasPinImageRequest struct {
-	ID            NoteId               `json:"id"`
-	Uri           string               `json:"uri"`
-	AttachmentId  *string              `json:"attachmentId,omitempty"`
-	Alt           *string              `json:"alt,omitempty"`
-	ElementId     *string              `json:"elementId,omitempty"`
-	FrameId       *string              `json:"frameId,omitempty"`
-	NearElementId *string              `json:"nearElementId,omitempty"`
-	X             *JsNumber            `json:"x,omitempty"`
-	Y             *JsNumber            `json:"y,omitempty"`
-	W             *JsNumber            `json:"w,omitempty"`
-	H             *JsNumber            `json:"h,omitempty"`
-	Agent         *CanvasAgentPresence `json:"agent,omitempty"`
-	Origin        *string              `json:"origin,omitempty"`
-	Summary       *string              `json:"summary,omitempty"`
-}
-
 type NoteCanvasMutationResult struct {
 	NoteId     NoteId     `json:"noteId"`
 	Seq        int64      `json:"seq"`
@@ -237,14 +212,6 @@ func (r NoteCanvasMutationResult) MarshalJSON() ([]byte, error) {
 	cp := alias(r)
 	cp.CreatedIds = NonNilSlice(cp.CreatedIds)
 	return json.Marshal(cp)
-}
-
-type NoteCanvasMeetingWrapUpRequest struct {
-	ID           NoteId  `json:"id"`
-	DocTitle     *string `json:"docTitle,omitempty"`
-	CreateIssues *bool   `json:"createIssues,omitempty"`
-	Repo         *string `json:"repo,omitempty"`
-	Channel      *string `json:"channel,omitempty"`
 }
 
 type NoteCanvasWrapUpIssue struct {

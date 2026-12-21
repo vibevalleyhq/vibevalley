@@ -7,18 +7,6 @@ import (
 	"vibevalley.dev/vibevalley/pkg/core"
 )
 
-// IssueAcceptanceNote links an issue's numeric number to its optional acceptance note ID.
-type IssueAcceptanceNote struct {
-	IssueNumber int64
-	NoteID      *protocol.NoteId
-}
-
-// ImportedAttachment holds the filename and raw bytes returned when importing a chat attachment.
-type ImportedAttachment struct {
-	Filename string
-	Bytes    []byte
-}
-
 // NoteHost is the narrow dependency-inversion port decoupling NoteManager from SQLite,
 // media jobs, attachments, and server state slices.
 type NoteHost interface {
@@ -26,7 +14,6 @@ type NoteHost interface {
 	Clock() core.Clock
 	Tasks() *core.TaskGroup
 	Fetcher() UnfurlFetcher
-	MarkDirty(mask protocol.SliceMask)
 
 	GetNote(ctx context.Context, id protocol.NoteId) (*NoteRow, error)
 	ListNotes(ctx context.Context, filter NoteListFilter) ([]NoteRow, error)
@@ -37,7 +24,6 @@ type NoteHost interface {
 
 	CollabSnapshot(ctx context.Context, noteID protocol.NoteId) ([]byte, bool, error)
 	UpsertCollabSnapshot(ctx context.Context, noteID protocol.NoteId, snapshot []byte, at int64) error
-	FileChangesAfter(ctx context.Context, noteID protocol.NoteId, afterSeq int64, limit int64) ([]FileChangeRow, error)
 
 	StoredSuggestions(ctx context.Context, noteID protocol.NoteId, limit int64) ([]StoredSuggestion, error)
 	StoredSuggestion(ctx context.Context, suggestionID string) (*StoredSuggestion, error)
@@ -50,9 +36,5 @@ type NoteHost interface {
 	UpdateNoteMeta(ctx context.Context, update NoteMetaUpdate) error
 
 	ResolveIssueRef(ctx context.Context, issueRef string) (string, bool, error)
-	IssueAcceptanceNote(ctx context.Context, issueRef string) (*IssueAcceptanceNote, error)
 	IsAcceptanceNoteDispatched(ctx context.Context, noteID protocol.NoteId) (bool, error)
-	IssueRepo(ctx context.Context, issueID string) (repo *string, exists bool, err error)
-
-	ReadAttachmentForImport(ctx context.Context, attachmentID string) (*ImportedAttachment, error)
 }

@@ -256,18 +256,6 @@ func InferEncoding(path string) protocol.NoteFileEncoding {
 	return protocol.NoteFileEncodingBase64
 }
 
-// CanonicalJSON validates and re-serializes JSON into compact canonical text.
-func CanonicalJSON(raw string) (string, error) {
-	if !json.Valid([]byte(raw)) {
-		return "", invalidInputErr("invalid JSON", nil)
-	}
-	var buf bytes.Buffer
-	if err := json.Compact(&buf, []byte(raw)); err != nil {
-		return "", invalidInputErr("invalid JSON", err)
-	}
-	return buf.String(), nil
-}
-
 // ApplyJSONMergePatch applies an RFC 7396 JSON Merge Patch to an optional existing JSON string.
 func ApplyJSONMergePatch(currentRaw *string, patchRaw string) (string, error) {
 	if !json.Valid([]byte(patchRaw)) {

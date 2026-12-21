@@ -2,7 +2,6 @@ package protocol
 
 import (
 	"encoding/json"
-	"strings"
 )
 
 type ChartKind string
@@ -69,60 +68,6 @@ func ParseMediaKind(s string) (MediaKind, bool) {
 
 func (k *MediaKind) UnmarshalJSON(data []byte) error {
 	return unmarshalWireEnum(data, "MediaKind", ParseMediaKind, k)
-}
-
-// DocVocabularyMarkdown returns the closed vocabularies of doc block fields as a Markdown table.
-func DocVocabularyMarkdown() string {
-	var b strings.Builder
-	b.WriteString("| Field | Allowed values |\n|---|---|\n")
-	writeRow := func(field string, values []string) {
-		b.WriteString("| ")
-		b.WriteString(field)
-		b.WriteString(" | ")
-		for i, v := range values {
-			if i > 0 {
-				b.WriteString(", ")
-			}
-			b.WriteByte('`')
-			b.WriteString(v)
-			b.WriteByte('`')
-		}
-		b.WriteString(" |\n")
-	}
-	toStrings := func(in []CalloutTone) []string {
-		out := make([]string, len(in))
-		for i, v := range in {
-			out[i] = string(v)
-		}
-		return out
-	}
-	writeRow("`callout.tone`", toStrings(AllCalloutTones))
-	kpiVals := make([]string, len(AllKpiTones))
-	for i, v := range AllKpiTones {
-		kpiVals[i] = string(v)
-	}
-	writeRow("`kpi.items[].tone`", kpiVals)
-	chartVals := make([]string, len(AllChartKinds))
-	for i, v := range AllChartKinds {
-		chartVals[i] = string(v)
-	}
-	writeRow("`chart.kind`", chartVals)
-	alignVals := make([]string, len(AllColumnAligns))
-	for i, v := range AllColumnAligns {
-		alignVals[i] = string(v)
-	}
-	writeRow("`table.alignments[]`", alignVals)
-	mediaVals := make([]string, len(AllMediaKinds))
-	for i, v := range AllMediaKinds {
-		mediaVals[i] = string(v)
-	}
-	writeRow("`media.mediaKind`", mediaVals)
-	issueVals := make([]string, len(AllIssueStatuses))
-	for i, v := range AllIssueStatuses {
-		issueVals[i] = string(v)
-	}
-	writeRow("`issueList.status`", issueVals)
-	return b.String()
 }
 
 type DocKpiItem struct {

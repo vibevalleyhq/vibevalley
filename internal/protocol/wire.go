@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"io"
 	"math"
 	"slices"
 	"strconv"
@@ -164,11 +163,6 @@ func ParseCaller(s string) (Caller, bool) {
 	return ParseWireEnum(s, AllCallers)
 }
 
-func (c Caller) Valid() bool {
-	_, ok := ParseCaller(string(c))
-	return ok
-}
-
 func (c *Caller) UnmarshalJSON(data []byte) error {
 	return unmarshalWireEnum(data, "Caller", ParseCaller, c)
 }
@@ -188,11 +182,6 @@ type Endpoint struct {
 	NoOutput  bool   // derived from Define[_, NoOutput] / BindExternal[_, NoOutput]
 }
 
-// Allows reports whether caller is permitted to invoke this endpoint.
-func (e Endpoint) Allows(caller Caller) bool {
-	return slices.Contains(e.Can, caller)
-}
-
 // SubscriptionSpec describes one row of the subscription table.
 type SubscriptionSpec struct {
 	Name    string
@@ -201,42 +190,6 @@ type SubscriptionSpec struct {
 	Can     []Caller
 	Payload string
 	Event   string
-}
-
-// Allows reports whether caller is permitted to subscribe.
-func (s SubscriptionSpec) Allows(caller Caller) bool {
-	return slices.Contains(s.Can, caller)
-}
-
-// UnmarshalStrictObject decodes data into dst disallowing unknown JSON fields and trailing data.
-func UnmarshalStrictObject(data []byte, dst any) error {
-	dec := json.NewDecoder(bytes.NewReader(data))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(dst); err != nil {
-		return err
-	}
-	if err := dec.Decode(&struct{}{}); err != io.EOF {
-		return fmt.Errorf("unexpected trailing JSON data")
-	}
-	return nil
-}
-
-// IsEmptyOrNullJSONObject reports whether raw is empty, null, or `{}`.
-func IsEmptyOrNullJSONObject(raw []byte) bool {
-	if IsNullJSON(raw) {
-		return true
-	}
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	tok, err := dec.Token()
-	if err != nil || tok != json.Delim('{') {
-		return false
-	}
-	tok, err = dec.Token()
-	if err != nil || tok != json.Delim('}') {
-		return false
-	}
-	_, err = dec.Token()
-	return err == io.EOF
 }
 
 // MergeJSONObjects concatenates the top-level fields of two JSON object byte slices.
@@ -349,13 +302,6 @@ func UnmarshalOpTag[T ~string](data []byte) (T, error) {
 		Op T `json:"op"`
 	}
 	return h.Op, json.Unmarshal(data, &h)
-}
-
-func UnmarshalTagKey[T ~string](data []byte) (T, error) {
-	var h struct {
-		Tag T `json:"tag"`
-	}
-	return h.Tag, json.Unmarshal(data, &h)
 }
 
 func UnmarshalUnderscoreTag[T ~string](data []byte) (T, error) {

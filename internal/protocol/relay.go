@@ -5,11 +5,6 @@ import (
 	"fmt"
 )
 
-// DecodeRelayPayload validates that raw JSON decodes cleanly into T.
-func DecodeRelayPayload[T any](what string, raw json.RawMessage) error {
-	return decodeRelayPayload[T](what, raw)
-}
-
 type RelayDecodeErrorKind int
 
 const (

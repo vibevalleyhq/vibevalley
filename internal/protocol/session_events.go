@@ -169,7 +169,6 @@ func ParseToolAction(s string) (ToolAction, bool) {
 	return ParseWireEnum(s, AllToolActions)
 }
 
-func (a ToolAction) I18nKey() string              { return "shared.action." + string(a) }
 func (a ToolAction) SessionAction() SessionAction { return SessionAction(a) }
 
 func (a *ToolAction) UnmarshalJSON(data []byte) error {
@@ -325,61 +324,6 @@ func (e SessionEvent) Summary() string {
 		return "run/end: failed"
 	}
 	return e.Text
-}
-
-func (e *SessionEvent) RedactStrings(f func(string) string) {
-	redactPtr := func(p **string) {
-		if *p != nil {
-			v := f(**p)
-			*p = &v
-		}
-	}
-	e.Text = f(e.Text)
-	switch e.Type {
-	case SessionEventTypeToolCall:
-		redactPtr(&e.Input)
-		redactPtr(&e.Output)
-		if e.ToolMeta != nil {
-			e.ToolMeta.Command = f(e.ToolMeta.Command)
-			e.ToolMeta.Query = f(e.ToolMeta.Query)
-			e.ToolMeta.URL = f(e.ToolMeta.URL)
-			e.ToolMeta.Summary = f(e.ToolMeta.Summary)
-		}
-	case SessionEventTypeToolResult:
-		redactPtr(&e.Output)
-	case SessionEventTypePermissionRequest, SessionEventTypePermissionResolved:
-		if e.Type == SessionEventTypePermissionRequest {
-			redactPtr(&e.Input)
-		}
-		if e.Permission != nil {
-			e.Permission.Summary = f(e.Permission.Summary)
-			redactPtr(&e.Permission.Input)
-		}
-	case SessionEventTypeInteractionRequest:
-		if e.Interaction != nil {
-			for i := range e.Interaction.Questions {
-				e.Interaction.Questions[i].Question = f(e.Interaction.Questions[i].Question)
-				redactPtr(&e.Interaction.Questions[i].Header)
-				for j := range e.Interaction.Questions[i].Options {
-					e.Interaction.Questions[i].Options[j].Label = f(e.Interaction.Questions[i].Options[j].Label)
-					redactPtr(&e.Interaction.Questions[i].Options[j].Description)
-				}
-			}
-		}
-	case SessionEventTypeInteractionResolved:
-		if e.InteractionResolution != nil {
-			redactPtr(&e.InteractionResolution.Choice)
-		}
-	case SessionEventTypeSubagentReport:
-		if e.SubagentReport != nil {
-			e.SubagentReport.Body = f(e.SubagentReport.Body)
-			redactPtr(&e.SubagentReport.Reason)
-		}
-	case SessionEventTypeSubagentActivity:
-		if e.SubagentActivity != nil {
-			e.SubagentActivity.Detail = f(e.SubagentActivity.Detail)
-		}
-	}
 }
 
 func (e SessionEvent) MarshalJSON() ([]byte, error) {

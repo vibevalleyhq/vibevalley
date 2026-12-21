@@ -322,14 +322,6 @@ type SessionCompactResult struct {
 	Reason    *string `json:"reason,omitempty"`
 }
 
-type SessionRunCodeInput struct {
-	Id        string    `json:"id"`
-	Script    string    `json:"script"`
-	Seed      *JsNumber `json:"seed,omitempty"`
-	TimeoutMs *int64    `json:"timeoutMs,omitempty"`
-	MaxSteps  *int64    `json:"maxSteps,omitempty"`
-}
-
 type SessionRunCodeResult struct {
 	Id             string `json:"id"`
 	TaskId         string `json:"taskId"`

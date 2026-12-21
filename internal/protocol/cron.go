@@ -135,10 +135,6 @@ type CronRequest struct {
 	Tz      *string  `json:"tz,omitempty"`
 }
 
-type CronUpdate struct {
-	Enabled *bool `json:"enabled,omitempty"`
-}
-
 type FactCronChanged struct {
 	At   int64 `json:"at"`
 	Cron Cron  `json:"cron"`

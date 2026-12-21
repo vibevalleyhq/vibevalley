@@ -232,18 +232,6 @@ type ChannelEvent struct {
 	Chunk     string          `json:"chunk,omitempty"`
 }
 
-func NewChannelEventMessage(msg ChatMessage) ChannelEvent {
-	return ChannelEvent{Tag: ChannelEventTagMessage, Message: &msg}
-}
-
-func NewChannelEventDelta(messageId, chunk string) ChannelEvent {
-	return ChannelEvent{Tag: ChannelEventTagDelta, MessageId: messageId, Chunk: chunk}
-}
-
-func NewChannelEventReset() ChannelEvent {
-	return ChannelEvent{Tag: ChannelEventTagReset}
-}
-
 func (e ChannelEvent) MarshalJSON() ([]byte, error) {
 	switch e.Tag {
 	case ChannelEventTagMessage:
@@ -310,17 +298,6 @@ type SayRequest struct {
 	Command     *ChannelCommand  `json:"command,omitempty"`
 }
 
-type ChannelUpdate struct {
-	Description  *string   `json:"description,omitempty"`
-	Repo         *string   `json:"repo,omitempty"`
-	MachineId    *string   `json:"machineId,omitempty"`
-	Orchestrator *string   `json:"orchestrator,omitempty"`
-	Name         *string   `json:"name,omitempty"`
-	Category     *string   `json:"category,omitempty"`
-	Before       *string   `json:"before,omitempty"`
-	Members      *[]string `json:"members,omitempty"`
-}
-
 type ChannelRequest struct {
 	Name         string             `json:"name"`
 	Description  *string            `json:"description,omitempty"`
@@ -328,10 +305,6 @@ type ChannelRequest struct {
 	Orchestrator *string            `json:"orchestrator,omitempty"`
 	Visibility   *ChannelVisibility `json:"visibility,omitempty"`
 	Members      []string           `json:"members,omitempty"`
-}
-
-type ChatReadRequest struct {
-	Number int64 `json:"number"`
 }
 
 type MessageEdit struct {
@@ -415,10 +388,6 @@ type ChannelUpdateInput struct {
 	Category     *string   `json:"category,omitempty"`
 	Before       *string   `json:"before,omitempty"`
 	Members      *[]string `json:"members,omitempty"`
-}
-
-type ChannelDefaultSetInput struct {
-	Id string `json:"id"`
 }
 
 type ChannelMessageListInput struct {

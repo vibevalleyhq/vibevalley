@@ -20,17 +20,6 @@ const (
 	TextBlockOther    TextBlock = "other"
 )
 
-// AllTextBlocks lists every TextBlock variant in canonical order.
-var AllTextBlocks = []TextBlock{
-	TextBlockProse,
-	TextBlockHeading,
-	TextBlockTodo,
-	TextBlockQuote,
-	TextBlockBulleted,
-	TextBlockNumbered,
-	TextBlockOther,
-}
-
 func (b TextBlock) holdsText() bool {
 	return b != TextBlockOther
 }

@@ -13,8 +13,6 @@ const (
 	ManifestSchemaVersion uint32 = 1
 	// TitleMaxLen is the maximum UTF-16 code-unit length for a note title.
 	TitleMaxLen = 200
-	// ManifestKind is the reserved manifest identifier documenting canonical relative zones.
-	ManifestKind = "vibevalley.note"
 )
 
 // NoteManifest is the on-disk `<storage>/note/<id>/manifest.json`.
@@ -119,22 +117,4 @@ func SerializeManifest(m *NoteManifest) (string, error) {
 		return "", internalErr("serialize manifest.json failed", err)
 	}
 	return string(b) + "\n", nil
-}
-
-// FormatDirectorySummary formats a concise Markdown directory summary for agent/CLI inspection.
-func FormatDirectorySummary(title string, noteType protocol.NoteType, seq int64, files []protocol.NoteFileMeta) string {
-	header := fmt.Sprintf("# %s\n\ntype: %s · seq: %d · files: %d", title, noteType, seq, len(files))
-	if len(files) == 0 {
-		return header + "\n\n(empty directory)"
-	}
-	var b strings.Builder
-	b.WriteString(header)
-	b.WriteString("\n\n## Files\n\n")
-	for i, f := range files {
-		if i > 0 {
-			b.WriteByte('\n')
-		}
-		fmt.Fprintf(&b, "- `%s` (%s, %d B)", f.Path, f.Mime, f.Size)
-	}
-	return b.String()
 }

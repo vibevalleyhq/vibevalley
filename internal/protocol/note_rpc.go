@@ -319,26 +319,11 @@ type Suggestion struct {
 	EndOffset   *uint32          `json:"endOffset,omitempty"`
 }
 
-type SuggestionCreate struct {
-	Path        string           `json:"path"`
-	BaseRev     int64            `json:"baseRev"`
-	BaseHash    *string          `json:"baseHash,omitempty"`
-	Change      SuggestionChange `json:"change"`
-	CursorStart *string          `json:"cursorStart,omitempty"`
-	CursorEnd   *string          `json:"cursorEnd,omitempty"`
-	StartOffset *uint32          `json:"startOffset,omitempty"`
-	EndOffset   *uint32          `json:"endOffset,omitempty"`
-}
-
 type SuggestionEventKind string
 
 const (
 	SuggestionEventKindSuggestions SuggestionEventKind = "Suggestions"
 )
-
-var AllSuggestionEventKinds = []SuggestionEventKind{
-	SuggestionEventKindSuggestions,
-}
 
 func ParseSuggestionEventKind(s string) (SuggestionEventKind, bool) {
 	if SuggestionEventKind(s) == SuggestionEventKindSuggestions {

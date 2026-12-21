@@ -245,7 +245,6 @@ func (m *NoteManager) HistoryRestore(ctx context.Context, maker Maker, req proto
 		finalFiles:       nextFiles,
 		alreadyFrontiers: crdt.EncodeFrontiers(doc.Frontiers()),
 		alreadyActor:     meta.Author,
-		alreadyOrigin:    meta.Origin,
 		writtenFiles:     written,
 		deletedPaths:     deleted,
 		at:               at,
@@ -302,7 +301,6 @@ func (m *NoteManager) HistoryUndoOrigin(ctx context.Context, maker Maker, req pr
 		finalFiles:       nextFiles,
 		alreadyFrontiers: crdt.EncodeFrontiers(doc.Frontiers()),
 		alreadyActor:     meta.Author,
-		alreadyOrigin:    meta.Origin,
 		writtenFiles:     written,
 		deletedPaths:     deleted,
 		at:               at,
@@ -390,9 +388,6 @@ func (m *NoteManager) CreateSuggestion(ctx context.Context, maker Maker, req pro
 	origin := CommitMetaForMaker(maker, req.Change.Summary, at).Origin
 	if err := m.host.AddSuggestion(ctx, StoredSuggestion{Wire: sug, Origin: &origin}); err != nil {
 		return protocol.Suggestion{}, err
-	}
-	if all, err := m.ListSuggestions(ctx, row.ID); err == nil {
-		m.emitSuggestions(row.ID, all)
 	}
 	return sug, nil
 }
@@ -499,9 +494,6 @@ func (m *NoteManager) AcceptSuggestion(ctx context.Context, maker Maker, req pro
 	wire.ResolvedAt = &at
 	resolvedBy := maker.By
 	wire.ResolvedBy = &resolvedBy
-	if all, err := m.ListSuggestions(ctx, row.ID); err == nil {
-		m.emitSuggestions(row.ID, all)
-	}
 	return wire, nil
 }
 
@@ -526,9 +518,6 @@ func (m *NoteManager) RejectSuggestion(ctx context.Context, maker Maker, req pro
 	wire.ResolvedAt = &at
 	resolvedBy := maker.By
 	wire.ResolvedBy = &resolvedBy
-	if all, err := m.ListSuggestions(ctx, req.ID); err == nil {
-		m.emitSuggestions(req.ID, all)
-	}
 	return wire, nil
 }
 

@@ -229,18 +229,6 @@ func (b *OriginWriteBatcher) takeAllBuckets() []struct {
 	return out
 }
 
-// NoteChangeNotification pairs a note ID with its emitted NoteEvent.
-type NoteChangeNotification struct {
-	NoteID protocol.NoteId
-	Event  protocol.NoteEvent
-}
-
-// NoteSuggestionNotification pairs a note ID with its emitted SuggestionEvent.
-type NoteSuggestionNotification struct {
-	NoteID protocol.NoteId
-	Event  protocol.SuggestionEvent
-}
-
 // NotePresenceNotification pairs a note ID with its emitted NotePresenceEvent.
 type NotePresenceNotification struct {
 	NoteID protocol.NoteId
@@ -302,9 +290,7 @@ type NoteManager struct {
 	Storage *NoteStorage
 	Embed   *Unfurler
 
-	changes          *eventBroadcaster[NoteChangeNotification]
-	suggestionEvents *eventBroadcaster[NoteSuggestionNotification]
-	presenceEvents   *eventBroadcaster[NotePresenceNotification]
+	presenceEvents *eventBroadcaster[NotePresenceNotification]
 
 	presenceMu    sync.Mutex
 	presenceRooms map[protocol.NoteId]*PresenceHub
@@ -322,16 +308,14 @@ func OpenNoteManager(host NoteHost, storage *NoteStorage) *NoteManager {
 // OpenNoteManagerWithConfig creates a NoteManager with explicit CollabCacheConfig.
 func OpenNoteManagerWithConfig(host NoteHost, storage *NoteStorage, cacheCfg CollabCacheConfig) *NoteManager {
 	return &NoteManager{
-		host:             host,
-		Storage:          storage,
-		Embed:            NewUnfurler(host.Clock(), host.Fetcher(), true),
-		changes:          newEventBroadcaster[NoteChangeNotification](512),
-		suggestionEvents: newEventBroadcaster[NoteSuggestionNotification](512),
-		presenceEvents:   newEventBroadcaster[NotePresenceNotification](512),
-		presenceRooms:    make(map[protocol.NoteId]*PresenceHub),
-		writeBatcher:     NewOriginWriteBatcher(),
-		collabCache:      NewCollabRoomCache(cacheCfg),
-		docLocks:         core.NewKeyLock[protocol.NoteId](),
+		host:           host,
+		Storage:        storage,
+		Embed:          NewUnfurler(host.Clock(), host.Fetcher(), true),
+		presenceEvents: newEventBroadcaster[NotePresenceNotification](512),
+		presenceRooms:  make(map[protocol.NoteId]*PresenceHub),
+		writeBatcher:   NewOriginWriteBatcher(),
+		collabCache:    NewCollabRoomCache(cacheCfg),
+		docLocks:       core.NewKeyLock[protocol.NoteId](),
 	}
 }
 
@@ -343,20 +327,6 @@ func (m *NoteManager) SetStreamBatchWindow(d time.Duration) {
 // SubscribePresence subscribes to live NotePresenceEvent broadcasts.
 func (m *NoteManager) SubscribePresence() (<-chan NotePresenceNotification, func()) {
 	return m.presenceEvents.Subscribe()
-}
-
-func (m *NoteManager) emitChange(noteID protocol.NoteId, ev protocol.NoteEvent) {
-	m.changes.Publish(NoteChangeNotification{NoteID: noteID, Event: ev})
-}
-
-func (m *NoteManager) emitSuggestions(noteID protocol.NoteId, list []protocol.Suggestion) {
-	m.suggestionEvents.Publish(NoteSuggestionNotification{
-		NoteID: noteID,
-		Event: protocol.SuggestionEvent{
-			Tag:         protocol.SuggestionEventKindSuggestions,
-			Suggestions: list,
-		},
-	})
 }
 
 func (m *NoteManager) emitPresence(noteID protocol.NoteId, ev protocol.NotePresenceEvent) {

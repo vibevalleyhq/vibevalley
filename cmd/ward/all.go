@@ -115,7 +115,7 @@ func runAllCLI(root string, patterns []string, cfg GuardConfig, strict bool) int
 		code = 2
 	} else {
 		for _, v := range docViolations {
-			fmt.Fprintf(os.Stderr, "[doctor-ratchet] %s: %s (lines=%d, allowed=%d)\n", v.Path, v.Message, v.Lines, v.Allowed)
+			fmt.Fprintln(os.Stderr, v.String())
 		}
 		fmt.Printf("ward doctor: %d Go files, %d total lines, %d hotspots (>%d lines), %d ratchet violations\n",
 			docReport.TotalFiles, docReport.TotalLines, len(docReport.Hotspots), cfg.MaxFileLines, len(docViolations),

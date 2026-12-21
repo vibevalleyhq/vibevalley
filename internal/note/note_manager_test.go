@@ -55,11 +55,9 @@ type fakeNoteHost struct {
 	notes          map[protocol.NoteId]NoteRow
 	versions       map[protocol.NoteId][]VersionRow
 	snapshots      map[protocol.NoteId][]byte
-	changes        map[protocol.NoteId][]FileChangeRow
 	suggestions    map[protocol.NoteId][]StoredSuggestion
 	links          map[protocol.NoteId][]protocol.NoteLinkRef
 	dispatchedAcc  map[protocol.NoteId]bool
-	dirtyMask      protocol.SliceMask
 	lastAcceptance map[protocol.NoteId]*protocol.AcceptanceProgress
 }
 
@@ -71,7 +69,6 @@ func newFakeNoteHost() *fakeNoteHost {
 		notes:          make(map[protocol.NoteId]NoteRow),
 		versions:       make(map[protocol.NoteId][]VersionRow),
 		snapshots:      make(map[protocol.NoteId][]byte),
-		changes:        make(map[protocol.NoteId][]FileChangeRow),
 		suggestions:    make(map[protocol.NoteId][]StoredSuggestion),
 		links:          make(map[protocol.NoteId][]protocol.NoteLinkRef),
 		dispatchedAcc:  make(map[protocol.NoteId]bool),
@@ -83,11 +80,6 @@ func (h *fakeNoteHost) Now() int64             { return h.clock.NowMS() }
 func (h *fakeNoteHost) Clock() core.Clock      { return h.clock }
 func (h *fakeNoteHost) Tasks() *core.TaskGroup { return h.tasks }
 func (h *fakeNoteHost) Fetcher() UnfurlFetcher { return h.fetcher }
-func (h *fakeNoteHost) MarkDirty(mask protocol.SliceMask) {
-	h.mu.Lock()
-	h.dirtyMask = h.dirtyMask.Union(mask)
-	h.mu.Unlock()
-}
 
 func (h *fakeNoteHost) GetNote(_ context.Context, id protocol.NoteId) (*NoteRow, error) {
 	h.mu.Lock()
@@ -161,7 +153,6 @@ func (h *fakeNoteHost) DeleteNote(_ context.Context, id protocol.NoteId) error {
 	delete(h.notes, id)
 	delete(h.versions, id)
 	delete(h.snapshots, id)
-	delete(h.changes, id)
 	delete(h.suggestions, id)
 	delete(h.links, id)
 	return nil
@@ -182,18 +173,6 @@ func (h *fakeNoteHost) UpsertCollabSnapshot(_ context.Context, noteID protocol.N
 	defer h.mu.Unlock()
 	h.snapshots[noteID] = append([]byte(nil), snapshot...)
 	return nil
-}
-
-func (h *fakeNoteHost) FileChangesAfter(_ context.Context, noteID protocol.NoteId, afterSeq int64, _ int64) ([]FileChangeRow, error) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	var out []FileChangeRow
-	for _, c := range h.changes[noteID] {
-		if c.Seq > afterSeq {
-			out = append(out, c)
-		}
-	}
-	return out, nil
 }
 
 func (h *fakeNoteHost) StoredSuggestions(_ context.Context, noteID protocol.NoteId, _ int64) ([]StoredSuggestion, error) {
@@ -273,12 +252,6 @@ func (h *fakeNoteHost) CreateNote(_ context.Context, commit NoteCreateCommit) er
 		CreatedAt: commit.Version.CreatedAt,
 	}}
 	h.snapshots[commit.Note.ID] = append([]byte(nil), commit.DocSnapshot...)
-	h.changes[commit.Note.ID] = []FileChangeRow{{
-		Seq:       1,
-		Frontiers: commit.Frontiers,
-		Actor:     commit.Actor,
-		Paths:     commit.Paths,
-	}}
 	h.links[commit.Note.ID] = commit.ParsedLinks
 	return nil
 }
@@ -313,13 +286,6 @@ func (h *fakeNoteHost) CommitNoteEdit(_ context.Context, commit NoteCommitInput)
 	}
 	h.notes[commit.NoteID] = row
 	h.snapshots[commit.NoteID] = append([]byte(nil), commit.DocSnapshot...)
-	h.changes[commit.NoteID] = append(h.changes[commit.NoteID], FileChangeRow{
-		Seq:       commit.NewSeq,
-		Frontiers: commit.Frontiers,
-		Actor:     commit.Actor,
-		Paths:     commit.WrittenPaths,
-		Deleted:   commit.DeletedPaths,
-	})
 	if commit.HasParsedLinks {
 		h.links[commit.NoteID] = commit.ParsedLinks
 	}
@@ -373,19 +339,10 @@ func (h *fakeNoteHost) UpdateNoteMeta(_ context.Context, update NoteMetaUpdate) 
 func (h *fakeNoteHost) ResolveIssueRef(_ context.Context, ref string) (string, bool, error) {
 	return ref, true, nil
 }
-func (h *fakeNoteHost) IssueAcceptanceNote(_ context.Context, _ string) (*IssueAcceptanceNote, error) {
-	return nil, nil
-}
 func (h *fakeNoteHost) IsAcceptanceNoteDispatched(_ context.Context, noteID protocol.NoteId) (bool, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	return h.dispatchedAcc[noteID], nil
-}
-func (h *fakeNoteHost) IssueRepo(_ context.Context, _ string) (*string, bool, error) {
-	return nil, false, nil
-}
-func (h *fakeNoteHost) ReadAttachmentForImport(_ context.Context, _ string) (*ImportedAttachment, error) {
-	return nil, nil
 }
 
 func makeTestPNG(w, h int) []byte {

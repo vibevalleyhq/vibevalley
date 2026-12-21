@@ -35,14 +35,6 @@ type DocDocument struct {
 	Blocks  []protocol.DocBlock `json:"blocks"`
 }
 
-// DefaultDocDocument returns an empty DocDocument at DocSchemaVersion.
-func DefaultDocDocument() DocDocument {
-	return DocDocument{
-		Version: DocSchemaVersion,
-		Blocks:  []protocol.DocBlock{},
-	}
-}
-
 // ParseDocDocument decodes structure/doc.json UTF-8 JSON into a DocDocument.
 func ParseDocDocument(raw string) (DocDocument, error) {
 	var doc DocDocument

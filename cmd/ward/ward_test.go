@@ -127,7 +127,10 @@ func DecodeBoundary() map[string]any { //ward:allow map-any
 	if err != nil {
 		t.Fatal(err)
 	}
-	realCfg := LoadGuardConfig(repoRoot)
+	realCfg, err := LoadGuardConfigStrict(repoRoot)
+	if err != nil {
+		t.Fatalf("LoadGuardConfigStrict failed: %v", err)
+	}
 	realReport, err := RunGuard(repoRoot, []string{
 		"./pkg/audio",
 		"./pkg/cache",

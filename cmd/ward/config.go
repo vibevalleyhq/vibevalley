@@ -119,12 +119,3 @@ func LoadGuardConfigStrict(root string) (GuardConfig, error) {
 	}
 	return cfg, nil
 }
-
-// LoadGuardConfig merges optional [go_guard] overrides from <root>/ward.toml with DefaultGuardConfig.
-func LoadGuardConfig(root string) GuardConfig {
-	cfg, err := LoadGuardConfigStrict(root)
-	if err != nil {
-		return DefaultGuardConfig()
-	}
-	return cfg
-}

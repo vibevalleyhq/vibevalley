@@ -323,10 +323,6 @@ func ParseProviderScene(s string) (ProviderScene, bool) {
 	return ParseWireEnum(s, AllProviderScenes)
 }
 
-func (s ProviderScene) I18nKey() string {
-	return "server.provider.use." + string(s)
-}
-
 func (s ProviderScene) RequiredCapability() ModelCapability {
 	switch s {
 	case ProviderSceneOrchestrator, ProviderScenePolish:

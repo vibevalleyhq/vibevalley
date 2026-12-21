@@ -7,7 +7,6 @@ import (
 	"go/token"
 	"io/fs"
 	"path/filepath"
-	"strconv"
 	"strings"
 
 	"golang.org/x/tools/go/packages"
@@ -95,19 +94,7 @@ func scanDiskBuildTaggedPurego(absRoot string, patterns []string, loadedFiles ma
 			if parseErr != nil {
 				return nil
 			}
-			aliases := make(map[string]string, len(file.Imports))
-			for _, impSpec := range file.Imports {
-				impPath, uErr := strconv.Unquote(impSpec.Path.Value)
-				if uErr != nil {
-					continue
-				}
-				alias := filepath.Base(impPath)
-				if impSpec.Name != nil {
-					alias = impSpec.Name.Name
-				}
-				aliases[alias] = impPath
-			}
-			checkFilePuregoRegisterCalls(fset, file, filepath.ToSlash(filepath.Dir(rel)), rel, aliases, report)
+			checkFilePuregoRegisterCalls(fset, file, filepath.ToSlash(filepath.Dir(rel)), rel, collectImportAliases(file), report)
 			return nil
 		})
 		if err != nil {

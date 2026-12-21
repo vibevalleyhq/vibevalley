@@ -36,11 +36,6 @@ type VoiceCall struct {
 	AgentId string `json:"agentId"`
 }
 
-type VoiceGrant struct {
-	Channel string `json:"channel"`
-	Uid     string `json:"uid"`
-}
-
 // VoiceCallStatus projects live full-duplex MOSS Live call state onto InboxSlice and voice.call.* RPCs.
 type VoiceCallStatus struct {
 	State            CallState `json:"state"`

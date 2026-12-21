@@ -163,18 +163,6 @@ func MachineRespondInteractionSelect(optionId string) MachineRespondPayload {
 	return MachineRespondPayload{Kind: MachineRespondPayloadKindInteractionSelect, OptionId: optionId}
 }
 
-func MachineRespondInteractionSelectMany(optionIds []string) MachineRespondPayload {
-	return MachineRespondPayload{Kind: MachineRespondPayloadKindInteractionSelectMany, OptionIds: optionIds}
-}
-
-func MachineRespondInteractionCustom(text string) MachineRespondPayload {
-	return MachineRespondPayload{Kind: MachineRespondPayloadKindInteractionCustom, Text: text}
-}
-
-func MachineRespondInteractionCancel() MachineRespondPayload {
-	return MachineRespondPayload{Kind: MachineRespondPayloadKindInteractionCancel}
-}
-
 func (p MachineRespondPayload) MarshalJSON() ([]byte, error) {
 	switch p.Kind {
 	case MachineRespondPayloadKindPermissionAllowOnce,

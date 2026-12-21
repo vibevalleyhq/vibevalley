@@ -14,7 +14,6 @@ import (
 
 const (
 	DefaultTableColWidth  int32  = 180
-	MinTableColWidth      int32  = 96
 	DefaultTableRowHeight uint32 = 34
 	MinTableRowHeight     uint32 = 28
 )

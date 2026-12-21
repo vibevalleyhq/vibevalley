@@ -204,7 +204,6 @@ func ParseIssueStatus(s string) (IssueStatus, bool) {
 	return ParseWireEnum(s, AllIssueStatuses)
 }
 
-func (s IssueStatus) I18nKey() string { return "shared.status." + string(s) }
 func (s IssueStatus) IsClosed() bool  { return s == IssueStatusDone || s == IssueStatusCanceled }
 func (s IssueStatus) Lane() IssueLane { return IssueLane(s) }
 
@@ -239,17 +238,6 @@ type IssueMoveOption struct {
 	Does IssueMove   `json:"does"`
 }
 
-var IssueClosedStatuses = [2]IssueStatus{IssueStatusDone, IssueStatusCanceled}
-
-var IssueStatusOrder = [6]IssueStatus{
-	IssueStatusInProgress,
-	IssueStatusInReview,
-	IssueStatusTodo,
-	IssueStatusBacklog,
-	IssueStatusDone,
-	IssueStatusCanceled,
-}
-
 type IssueRef struct {
 	Id     string `json:"id"`
 	Number *int64 `json:"number,omitempty"`
@@ -265,10 +253,6 @@ func ParseIssueRef(raw string) (IssueRef, bool) {
 		num = &n
 	}
 	return IssueRef{Id: id, Number: num}, true
-}
-
-func (r IssueRef) Matches(issue Issue) bool {
-	return issue.Id == r.Id || (r.Number != nil && *r.Number == issue.Number)
 }
 
 type PullRequestState string
@@ -397,13 +381,6 @@ const (
 	AcceptanceResultNotApplicable AcceptanceResult = "na"
 )
 
-var AllAcceptanceResults = []AcceptanceResult{
-	AcceptanceResultPending,
-	AcceptanceResultPass,
-	AcceptanceResultFail,
-	AcceptanceResultNotApplicable,
-}
-
 func ParseAcceptanceResult(s string) (AcceptanceResult, bool) {
 	switch AcceptanceResult(strings.TrimSpace(s)) {
 	case AcceptanceResultPending, AcceptanceResultPass, AcceptanceResultFail, AcceptanceResultNotApplicable:
@@ -453,15 +430,6 @@ func ParseEvidenceSide(s string) (EvidenceSide, bool) {
 
 func (e *EvidenceSide) UnmarshalJSON(data []byte) error {
 	return unmarshalWireEnum(data, "EvidenceSide", ParseEvidenceSide, e)
-}
-
-type IssueEvidenceInput struct {
-	Id           string       `json:"id"`
-	Row          string       `json:"row"`
-	Side         EvidenceSide `json:"side"`
-	Label        *string      `json:"label,omitempty"`
-	SourcePath   *string      `json:"sourcePath,omitempty"`
-	AttachmentId *string      `json:"attachmentId,omitempty"`
 }
 
 type IssueStageKind string

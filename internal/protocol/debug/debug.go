@@ -57,13 +57,6 @@ type DebugTimelineEvent struct {
 	Slow       *bool                `json:"slow,omitempty"`
 }
 
-type DebugTimelineQuery struct {
-	Lane    *DebugTimelineLane `json:"lane,omitempty"`
-	AfterId *int64             `json:"afterId,omitempty"`
-	Limit   *uint32            `json:"limit,omitempty"`
-	Search  *string            `json:"search,omitempty"`
-}
-
 type DebugTimelinePage struct {
 	Events   []DebugTimelineEvent `json:"events"`
 	LatestId int64                `json:"latestId"`

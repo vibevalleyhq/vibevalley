@@ -191,23 +191,6 @@ func (o *BaseMutateOp) UnmarshalJSON(data []byte) error {
 	return unmarshalWireEnum(data, "BaseMutateOp", ParseBaseMutateOp, o)
 }
 
-type BaseCreateRequest struct {
-	Title      string            `json:"title"`
-	Template   *BaseTemplateKind `json:"template,omitempty"`
-	Decoration *BaseDecoration   `json:"decoration,omitempty"`
-	Sheets     *[]BaseSheet      `json:"sheets,omitempty"`
-	ParentId   *NoteId           `json:"parentId,omitempty"`
-	InTree     *bool             `json:"inTree,omitempty"`
-	Channel    *string           `json:"channel,omitempty"`
-	Issue      *string           `json:"issue,omitempty"`
-	Announce   *bool             `json:"announce,omitempty"`
-}
-
-type BaseCreateResult struct {
-	Note     Note             `json:"note"`
-	Snapshot BaseViewSnapshot `json:"snapshot"`
-}
-
 type BaseColumnMutateRequest struct {
 	ID        NoteId       `json:"id"`
 	SheetId   *string      `json:"sheetId,omitempty"`
@@ -250,14 +233,6 @@ type BaseRowMutateRequest struct {
 	Rows    *[]BaseRowMutateItem `json:"rows,omitempty"`
 	RowIds  *[]string            `json:"rowIds,omitempty"`
 	Origin  *string              `json:"origin,omitempty"`
-}
-
-type BaseRunAgentColumnRequest struct {
-	ID       NoteId    `json:"id"`
-	SheetId  *string   `json:"sheetId,omitempty"`
-	ColumnId string    `json:"columnId"`
-	RowIds   *[]string `json:"rowIds,omitempty"`
-	Origin   *string   `json:"origin,omitempty"`
 }
 
 type BaseRunAgentColumnResult struct {

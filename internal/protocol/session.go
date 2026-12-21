@@ -51,66 +51,8 @@ func ParsePhaseKind(s string) (PhaseKind, bool) {
 	return ParseWireEnum(s, AllPhaseKinds)
 }
 
-func (k PhaseKind) I18nKey() string { return "web.session.hub.status." + string(k) }
-
 func (k *PhaseKind) UnmarshalJSON(data []byte) error {
 	return unmarshalWireEnum(data, "PhaseKind", ParsePhaseKind, k)
-}
-
-type PhaseTone string
-
-const (
-	PhaseToneWater PhaseTone = "water"
-	PhaseToneWheat PhaseTone = "wheat"
-	PhaseToneLeaf  PhaseTone = "leaf"
-	PhaseToneBerry PhaseTone = "berry"
-	PhaseToneMuted PhaseTone = "muted"
-)
-
-func ParsePhaseTone(s string) (PhaseTone, bool) {
-	return parseEnum(s, PhaseToneWater, PhaseToneWheat, PhaseToneLeaf, PhaseToneBerry, PhaseToneMuted)
-}
-
-func (t *PhaseTone) UnmarshalJSON(data []byte) error {
-	return unmarshalWireEnum(data, "PhaseTone", ParsePhaseTone, t)
-}
-
-type PhaseSpec struct {
-	Kind    PhaseKind `json:"kind"`
-	Tone    PhaseTone `json:"tone"`
-	Icon    string    `json:"icon"`
-	I18nKey string    `json:"i18nKey"`
-}
-
-var phaseSpecs = [5]PhaseSpec{
-	{Kind: PhaseKindWorking, Tone: PhaseToneWater, Icon: "bolt", I18nKey: PhaseKindWorking.I18nKey()},
-	{Kind: PhaseKindResting, Tone: PhaseToneWheat, Icon: "wait", I18nKey: PhaseKindResting.I18nKey()},
-	{Kind: PhaseKindDone, Tone: PhaseToneLeaf, Icon: "check", I18nKey: PhaseKindDone.I18nKey()},
-	{Kind: PhaseKindFailed, Tone: PhaseToneBerry, Icon: "cross", I18nKey: PhaseKindFailed.I18nKey()},
-	{Kind: PhaseKindClosed, Tone: PhaseToneMuted, Icon: "wait", I18nKey: PhaseKindClosed.I18nKey()},
-}
-
-func AllPhaseSpecs() []PhaseSpec {
-	out := make([]PhaseSpec, len(phaseSpecs))
-	copy(out, phaseSpecs[:])
-	return out
-}
-
-func (k PhaseKind) Spec() PhaseSpec {
-	switch k {
-	case PhaseKindWorking:
-		return phaseSpecs[0]
-	case PhaseKindResting:
-		return phaseSpecs[1]
-	case PhaseKindDone:
-		return phaseSpecs[2]
-	case PhaseKindFailed:
-		return phaseSpecs[3]
-	case PhaseKindClosed:
-		return phaseSpecs[4]
-	default:
-		return phaseSpecs[1]
-	}
 }
 
 type Doing struct {

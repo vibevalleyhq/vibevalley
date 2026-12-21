@@ -71,10 +71,6 @@ func NewInboxFromOrchestrator() InboxFrom {
 	return InboxFrom{Kind: InboxFromKindOrchestrator, Orchestrator: &InboxFromOrchestrator{}}
 }
 
-func NewInboxFromRuntime() InboxFrom {
-	return InboxFrom{Kind: InboxFromKindRuntime, Runtime: &InboxFromRuntime{}}
-}
-
 func (f InboxFrom) MarshalJSON() ([]byte, error) {
 	switch f.Kind {
 	case InboxFromKindSession:
@@ -149,10 +145,6 @@ func NewInboxTargetIssue(id IssueId) InboxTarget {
 
 func NewInboxTargetChat(channel string) InboxTarget {
 	return InboxTarget{Kind: InboxTargetKindChat, Chat: &InboxTargetChat{Channel: channel}}
-}
-
-func NewInboxTargetRuntime(taskId string, sessionId *SessionId) InboxTarget {
-	return InboxTarget{Kind: InboxTargetKindRuntime, Runtime: &InboxTargetRuntime{TaskId: taskId, SessionId: sessionId}}
 }
 
 func (t InboxTarget) MarshalJSON() ([]byte, error) {

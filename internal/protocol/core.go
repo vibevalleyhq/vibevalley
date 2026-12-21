@@ -66,8 +66,7 @@ func SliceMaskFor(kind SliceKind) SliceMask {
 	}
 }
 
-func (m SliceMask) IsEmpty() bool               { return m == 0 }
-func (m SliceMask) Union(o SliceMask) SliceMask { return m | o }
+func (m SliceMask) IsEmpty() bool { return m == 0 }
 func (m SliceMask) Contains(kind SliceKind) bool {
 	bit := SliceMaskFor(kind)
 	return bit != 0 && (m&bit) == bit

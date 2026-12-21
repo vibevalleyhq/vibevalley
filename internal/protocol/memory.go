@@ -61,16 +61,6 @@ type Memory struct {
 	ReplacedBy *string    `json:"replacedBy,omitempty"`
 }
 
-type MemoryRequest struct {
-	Text       string      `json:"text"`
-	Repo       *string     `json:"repo,omitempty"`
-	RequestKey *string     `json:"requestKey,omitempty"`
-	Kind       *MemoryKind `json:"kind,omitempty"`
-	Scope      *string     `json:"scope,omitempty"`
-	Title      *string     `json:"title,omitempty"`
-	Importance *int64      `json:"importance,omitempty"`
-}
-
 type MemoryScopeKind string
 
 const (
@@ -90,8 +80,6 @@ func MemoryScopeGlobal() MemoryScope { return MemoryScope{Kind: MemoryScopeKindG
 func MemoryScopeRepo(repo string) MemoryScope {
 	return MemoryScope{Kind: MemoryScopeKindRepo, Repo: repo}
 }
-func MemoryScopeFarm() MemoryScope    { return MemoryScope{Kind: MemoryScopeKindFarm} }
-func MemoryScopeUnknown() MemoryScope { return MemoryScope{Kind: MemoryScopeKindUnknown} }
 
 func (s MemoryScope) MarshalJSON() ([]byte, error) {
 	switch s.Kind {

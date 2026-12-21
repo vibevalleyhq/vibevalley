@@ -83,11 +83,6 @@ func (a AppliedIssue) MarshalJSON() ([]byte, error) {
 	}{cp, a.Seq})
 }
 
-func AppliedIssueFrom(issue Issue, seq int64) AppliedIssue {
-	issue.FillAssignmentFields()
-	return AppliedIssue{Issue: issue, Seq: seq}
-}
-
 type IssueUpdate struct {
 	Title           *string          `json:"title,omitempty"`
 	Description     *string          `json:"description,omitempty"`
@@ -124,11 +119,6 @@ func (h IssueHistory) MarshalJSON() ([]byte, error) {
 	return json.Marshal(cp)
 }
 
-type IssueRefineRequest struct {
-	Text *string      `json:"text,omitempty"`
-	Edit *IssueUpdate `json:"edit,omitempty"`
-}
-
 type IssueRequest struct {
 	Constraints      *IssueConstraints `json:"constraints,omitempty"`
 	Title            string            `json:"title"`
@@ -151,18 +141,6 @@ type IssueRequest struct {
 	Relations        *[]IssueRelation  `json:"relations,omitempty"`
 	BodyNoteId       *NoteId           `json:"bodyNoteId,omitempty"`
 	RequestKey       *string           `json:"requestKey,omitempty"`
-}
-
-type CommentRequest struct {
-	Text    string  `json:"text"`
-	SendKey *string `json:"sendKey,omitempty"`
-}
-
-type IssueReviewRequest struct {
-	Revision *ReviewRevision `json:"revision,omitempty"`
-	Pass     bool            `json:"pass"`
-	Findings *[]string       `json:"findings,omitempty"`
-	Text     *string         `json:"text,omitempty"`
 }
 
 type IssueFilter struct {
@@ -332,14 +310,6 @@ func (w *IssueWatch) UnmarshalJSON(data []byte) error {
 	}
 }
 
-type IssueConversationGetInput struct {
-	Id string `json:"id"`
-}
-
-type IssueGithubListInput struct {
-	Id string `json:"id"`
-}
-
 type IssueComment struct {
 	Id          string       `json:"id"`
 	IssueId     IssueId      `json:"issueId"`
@@ -408,10 +378,6 @@ type IssueGetInput struct {
 	Id string `json:"id"`
 }
 
-type IssueRunListInput struct {
-	Id string `json:"id"`
-}
-
 type IssueTimelineGetInput struct {
 	Id string `json:"id"`
 }
@@ -451,12 +417,6 @@ type IssueStatusUpdateInput struct {
 	Edit            *IssueUpdate     `json:"edit,omitempty"`
 	DeliveryReceipt *DeliveryReceipt `json:"deliveryReceipt,omitempty"`
 	RequestKey      *string          `json:"requestKey,omitempty"`
-}
-
-type IssueRefineInput struct {
-	Id   string       `json:"id"`
-	Text *string      `json:"text,omitempty"`
-	Edit *IssueUpdate `json:"edit,omitempty"`
 }
 
 type IssueLane string

@@ -162,15 +162,6 @@ type NoteAnnotationUpsertRequest struct {
 	Origin      *string         `json:"origin,omitempty"`
 }
 
-type NoteAnnotationDeleteRequest struct {
-	ID           NoteId  `json:"id"`
-	BlockId      *string `json:"blockId,omitempty"`
-	AnnotationId string  `json:"annotationId"`
-	BaseNoteId   *NoteId `json:"baseNoteId,omitempty"`
-	BaseSheetId  *string `json:"baseSheetId,omitempty"`
-	Origin       *string `json:"origin,omitempty"`
-}
-
 type NoteAnnotationMutationResult struct {
 	NoteId           NoteId                 `json:"noteId"`
 	BlockId          *string                `json:"blockId,omitempty"`
@@ -185,27 +176,6 @@ func (r NoteAnnotationMutationResult) MarshalJSON() ([]byte, error) {
 	cp := alias(r)
 	cp.Annotations = NonNilSlice(cp.Annotations)
 	return json.Marshal(cp)
-}
-
-type NoteReviewSyncRequest struct {
-	ID             NoteId               `json:"id"`
-	BaseNoteId     *NoteId              `json:"baseNoteId,omitempty"`
-	SheetId        *string              `json:"sheetId,omitempty"`
-	SpawnIssueRepo *string              `json:"spawnIssueRepo,omitempty"`
-	Direction      *ReviewSyncDirection `json:"direction,omitempty"`
-	Origin         *string              `json:"origin,omitempty"`
-}
-
-type NoteReviewSyncResult struct {
-	DocNoteId          NoteId                 `json:"docNoteId"`
-	BaseNoteId         NoteId                 `json:"baseNoteId"`
-	SheetId            string                 `json:"sheetId"`
-	CreatedBase        bool                   `json:"createdBase"`
-	LinkedCount        uint32                 `json:"linkedCount"`
-	UpdatedAnnotations uint32                 `json:"updatedAnnotations"`
-	UpdatedRows        uint32                 `json:"updatedRows"`
-	Summary            MediaAnnotationSummary `json:"summary"`
-	BaseSnapshot       BaseViewSnapshot       `json:"baseSnapshot"`
 }
 
 type SvgArtifactStep struct {

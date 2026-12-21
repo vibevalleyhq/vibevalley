@@ -140,9 +140,6 @@ func NewCollabRoomCache(config CollabCacheConfig) *CollabRoomCache {
 	}
 }
 
-// Config returns the active cache configuration.
-func (c *CollabRoomCache) Config() CollabCacheConfig { return c.config }
-
 // Get returns a hot CollabDoc handle, promoting it to MRU.
 func (c *CollabRoomCache) Get(noteID string, nowMS int64) (*CollabDoc, bool) {
 	c.mu.Lock()
@@ -159,20 +156,6 @@ func (c *CollabRoomCache) Get(noteID string, nowMS int64) (*CollabDoc, bool) {
 		room.meta.lastAccessedMS = nowMS
 		room.mu.Unlock()
 		c.lru.Insert(noteID, room)
-		return room.doc, true
-	}
-	return nil, false
-}
-
-// Peek performs a non-promoting lookup for diagnostics or read-only inspection.
-func (c *CollabRoomCache) Peek(noteID string) (*CollabDoc, bool) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-
-	if room, ok := c.lru.Peek(noteID); ok {
-		return room.doc, true
-	}
-	if room, ok := c.dirty[noteID]; ok {
 		return room.doc, true
 	}
 	return nil, false

@@ -3,7 +3,6 @@ package protocol
 import (
 	"encoding/json"
 	"math"
-	"runtime"
 	"slices"
 	"strings"
 )
@@ -13,19 +12,12 @@ type Millis = int64
 const (
 	DefaultOrchestrator           = "orchestrator"
 	OrchestratorRuntime           = "vivian"
-	Everyone                      = "everyone"
-	LocalUserParticipant          = "user:self"
-	MemoryKeep                    = 300
-	QuotaLow                      = 15.0
 	MaxRunning                    = 6
 	DayMs                  Millis = 86_400_000
-	StateEveryMs           uint64 = 200
 	DefaultBotReviewRounds        = int64(3)
 	AttachmentMax                 = 25 * 1024 * 1024
 	MossBaseURL                   = "https://api.mosi.cn/v1"
 )
-
-var DefaultEffortLevels = [3]EffortLevel{EffortLevelLow, EffortLevelMedium, EffortLevelHigh}
 
 var (
 	ImageModels = []string{
@@ -34,7 +26,6 @@ var (
 		"moss-image-base-1.0-2026-10-09",
 		"moss-image-sft-1.0-2026-10-09",
 	}
-	LiveModels     = []string{"moss-live-1.1", "moss-live-1.0", "moss-live-1.0-2026-11-02"}
 	SpeakersModels = []string{"moss-ttsd-1.0", "moss-ttsd-1.0-2026-03-20"}
 	SpeechModels   = []string{
 		"moss-tts-2.0-flash-preview",
@@ -55,39 +46,6 @@ var (
 )
 
 func (a Actor) IsHuman() bool { return a.Kind == ActorKindUser }
-
-func (a Actor) ParticipantId() (ParticipantId, bool) {
-	switch a.Kind {
-	case ActorKindUser:
-		if p, ok := ParseParticipantId(a.ID); ok {
-			return p, true
-		}
-		return ParticipantUser(a.ID), true
-	case ActorKindAgent:
-		if p, ok := ParseParticipantId(a.ID); ok {
-			return p, true
-		}
-		return ParticipantAgent(a.ID), true
-	default:
-		return ParticipantId{}, false
-	}
-}
-
-// PathOf returns the HTTP POST path for an endpoint op ("/api/v1/" + dots replaced with slashes).
-func PathOf(op string) string {
-	return "/api/v1/" + strings.ReplaceAll(op, ".", "/")
-}
-
-func CurrentMachinePlatform() MachinePlatform {
-	switch runtime.GOOS {
-	case "darwin":
-		return MachinePlatformMacos
-	case "linux":
-		return MachinePlatformLinux
-	default:
-		return MachinePlatformOther
-	}
-}
 
 func (i *Issue) AllExecutions() []Execution {
 	var out []Execution
@@ -167,73 +125,12 @@ func NewIssue(id IssueId, number int64, title string, createdAt Millis) Issue {
 	}
 }
 
-func SessionIssue(issues []Issue, sessionId string) *Issue {
-	for idx := range issues {
-		iss := &issues[idx]
-		if latest, ok := iss.LatestSessionId(); ok && latest == sessionId {
-			return iss
-		}
-		for _, a := range iss.Assignments {
-			for _, e := range a.Executions {
-				if e.Session == sessionId {
-					return iss
-				}
-			}
-		}
-	}
-	return nil
-}
-
-func FindIssueByRef(issues []Issue, reference string) *Issue {
-	ref, ok := ParseIssueRef(reference)
-	if !ok {
-		return nil
-	}
-	for idx := range issues {
-		if ref.Matches(issues[idx]) {
-			return &issues[idx]
-		}
-	}
-	return nil
-}
-
-func SessionIssueId(issues []Issue, sessionId string) (IssueId, bool) {
-	iss := SessionIssue(issues, sessionId)
-	if iss == nil {
-		return "", false
-	}
-	return iss.Id, true
-}
-
 func channelBinding(bindings []ContextRef) (string, bool) {
 	if len(bindings) == 0 {
 		return "", false
 	}
 	return bindings[0].Id, true
 }
-
-func policyRepo(policy ExecutionPolicy) (string, bool) {
-	if policy.Kind == ExecutionPolicyKindDirectCwd && policy.Repo != nil {
-		return *policy.Repo, true
-	}
-	return "", false
-}
-
-func (s *Session) IssueId() (string, bool) {
-	if s.Subject != nil && s.Subject.Kind == SessionSubjectKindIssue {
-		return s.Subject.Id, true
-	}
-	return "", false
-}
-
-func (s *Session) ChannelId() (string, bool) {
-	if s.Subject != nil && s.Subject.Kind == SessionSubjectKindChannel {
-		return s.Subject.Id, true
-	}
-	return channelBinding(s.Bindings)
-}
-
-func (s *Session) RepoName() (string, bool) { return policyRepo(s.Policy) }
 
 func (s *Session) IsReadonlyIssueHelper() bool {
 	if s.Mode != nil && (*s.Mode == SessionModeReview || *s.Mode == SessionModeCollaborate) {
@@ -248,27 +145,8 @@ func (s *Session) IsBoardWorker() bool {
 	return s.Controller == SessionControllerIssueBoard && !s.IsReadonlyIssueHelper()
 }
 func (s *Session) IsDirectTalker() bool { return s.Controller == SessionControllerChannel }
-func (s *Session) IsDaemon() bool       { return s.Controller == SessionControllerDaemon }
 func (s *Session) IsOrchestrator() bool {
 	return s.Controller == SessionControllerDaemon && s.Role != nil && *s.Role == AgentRoleOrchestrator
-}
-func (s *Session) IsFreeUser() bool {
-	return s.Controller == SessionControllerUser && len(s.Bindings) == 0
-}
-
-func (s *Session) AttachBinding(binding ContextRef) bool {
-	if slices.Contains(s.Bindings, binding) {
-		return false
-	}
-	filtered := make([]ContextRef, 0, len(s.Bindings)+1)
-	for _, existing := range s.Bindings {
-		if existing.Kind == binding.Kind && existing.Id == binding.Id {
-			continue
-		}
-		filtered = append(filtered, existing)
-	}
-	s.Bindings = append(filtered, binding)
-	return true
 }
 
 func NewSession(id SessionId, controller SessionController, name, runtimeName string, policy ExecutionPolicy, hiredAt Millis) Session {
@@ -318,8 +196,6 @@ func (s *SessionView) ChannelId() (string, bool) {
 	return channelBinding(s.Bindings)
 }
 
-func (s *SessionView) RepoName() (string, bool) { return policyRepo(s.Policy) }
-
 func (s *SessionView) IsReadonlyIssueHelper() bool {
 	if s.Mode != nil && (*s.Mode == SessionModeReview || *s.Mode == SessionModeCollaborate) {
 		return true
@@ -327,111 +203,6 @@ func (s *SessionView) IsReadonlyIssueHelper() bool {
 	return s.Controller == SessionControllerIssueBoard &&
 		s.Policy.Kind == ExecutionPolicyKindDirectCwd &&
 		s.Policy.PermissionMode == SessionPermissionModePlan
-}
-func (s *SessionView) IsBoardWorker() bool {
-	return s.Controller == SessionControllerIssueBoard && !s.IsReadonlyIssueHelper()
-}
-func (s *SessionView) IsDirectTalker() bool { return s.Controller == SessionControllerChannel }
-func (s *SessionView) IsDaemon() bool       { return s.Controller == SessionControllerDaemon }
-func (s *SessionView) IsOrchestrator() bool {
-	return s.Controller == SessionControllerDaemon && s.Role != nil && *s.Role == AgentRoleOrchestrator
-}
-func (s *SessionView) IsFreeUser() bool {
-	return s.Controller == SessionControllerUser && len(s.Bindings) == 0
-}
-
-func (f Fact) At() Millis {
-	switch f.Type {
-	case FactTypeCallChanged:
-		if f.CallChanged != nil {
-			return f.CallChanged.At
-		}
-	case FactTypeSessionToolChanged:
-		if f.SessionToolChanged != nil {
-			return f.SessionToolChanged.At
-		}
-	case FactTypeSessionToolsReset:
-		if f.SessionToolsReset != nil {
-			return f.SessionToolsReset.At
-		}
-	case FactTypeSessionSubagentsChanged:
-		if f.SessionSubagentsChanged != nil {
-			return f.SessionSubagentsChanged.At
-		}
-	case FactTypeSessionPhaseChanged:
-		if f.SessionPhaseChanged != nil {
-			return f.SessionPhaseChanged.At
-		}
-	case FactTypeMessageChanged:
-		if f.MessageChanged != nil {
-			return f.MessageChanged.At
-		}
-	case FactTypeChannelChanged:
-		if f.ChannelChanged != nil {
-			return f.ChannelChanged.At
-		}
-	case FactTypeUserMentionsChanged:
-		if f.UserMentionsChanged != nil {
-			return f.UserMentionsChanged.At
-		}
-	case FactTypeSessionChanged:
-		if f.SessionChanged != nil {
-			return f.SessionChanged.At
-		}
-	case FactTypeSessionReported:
-		if f.SessionReported != nil {
-			return f.SessionReported.At
-		}
-	case FactTypeSessionLeft:
-		if f.SessionLeft != nil {
-			return f.SessionLeft.At
-		}
-	case FactTypeProgressChanged:
-		if f.ProgressChanged != nil {
-			return f.ProgressChanged.At
-		}
-	case FactTypeIssueChanged:
-		if f.IssueChanged != nil {
-			return f.IssueChanged.At
-		}
-	case FactTypeIssueRemoved:
-		if f.IssueRemoved != nil {
-			return f.IssueRemoved.At
-		}
-	case FactTypeChannelRemoved:
-		if f.ChannelRemoved != nil {
-			return f.ChannelRemoved.At
-		}
-	case FactTypeCronChanged:
-		if f.CronChanged != nil {
-			return f.CronChanged.At
-		}
-	case FactTypeCronRemoved:
-		if f.CronRemoved != nil {
-			return f.CronRemoved.At
-		}
-	case FactTypeConnectorChanged:
-		if f.ConnectorChanged != nil {
-			return f.ConnectorChanged.At
-		}
-	case FactTypeMachineChanged:
-		if f.MachineChanged != nil {
-			return f.MachineChanged.At
-		}
-	case FactTypeMachineRemoved:
-		if f.MachineRemoved != nil {
-			return f.MachineRemoved.At
-		}
-	case FactTypeMediaChanged:
-		if f.MediaChanged != nil {
-			return f.MediaChanged.At
-		}
-	case FactTypeRuntimeInboxChanged:
-		if f.RuntimeInboxChanged != nil {
-			return f.RuntimeInboxChanged.At
-		}
-	}
-	return 0
 }
 
 type AcceptanceRowKind string

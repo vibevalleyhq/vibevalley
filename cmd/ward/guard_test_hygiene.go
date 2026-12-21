@@ -8,7 +8,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 )
 
@@ -102,17 +101,9 @@ func existingDirs(absRoot string, relDirs []string) []string {
 
 func collectMyGoUIAliases(file *ast.File) map[string]bool {
 	aliases := make(map[string]bool)
-	for _, imp := range file.Imports {
-		val, err := strconv.Unquote(imp.Path.Value)
-		if err != nil || val != mygoUIImportPath {
-			continue
-		}
-		if imp.Name != nil {
-			if imp.Name.Name != "_" && imp.Name.Name != "." {
-				aliases[imp.Name.Name] = true
-			}
-		} else {
-			aliases["ui"] = true
+	for alias, impPath := range collectImportAliases(file) {
+		if impPath == mygoUIImportPath && alias != "_" && alias != "." {
+			aliases[alias] = true
 		}
 	}
 	return aliases

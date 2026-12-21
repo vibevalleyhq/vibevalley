@@ -25,14 +25,6 @@ func (s Secret) IsEmpty() bool {
 	return strings.TrimSpace(s.raw) == ""
 }
 
-func (s Secret) Trimmed() (Secret, bool) {
-	trimmed := strings.TrimSpace(s.raw)
-	if trimmed == "" {
-		return Secret{}, false
-	}
-	return Secret{raw: trimmed}, true
-}
-
 // Hint returns a safe redacted suffix hint: "none" when blank, "[redacted]" for <= 8 runes,
 // otherwise "…<last 4 runes>".
 func (s Secret) Hint() string {
@@ -45,17 +37,6 @@ func (s Secret) Hint() string {
 		return "[redacted]"
 	}
 	return "…" + string(runes[len(runes)-4:])
-}
-
-func (s Secret) Status(source KeySource) KeyStatus {
-	if s.IsEmpty() {
-		return KeyStatus{}
-	}
-	hint := s.Hint()
-	return KeyStatus{
-		Source: &source,
-		Hint:   &hint,
-	}
 }
 
 func (s Secret) String() string {

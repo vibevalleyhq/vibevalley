@@ -34,12 +34,6 @@ func ParticipantUser(id string) ParticipantId {
 func ParticipantAgent(p string) ParticipantId {
 	return ParticipantId{Kind: ParticipantKindAgent, ID: p}
 }
-func ParticipantSession(id string) ParticipantId {
-	return ParticipantId{Kind: ParticipantKindSession, ID: id}
-}
-func ParticipantLocalUser() ParticipantId {
-	return ParticipantId{Kind: ParticipantKindUser, ID: "self"}
-}
 
 func ParticipantFromParts(kind, id string) (ParticipantId, bool) {
 	if id == "" {
@@ -61,9 +55,7 @@ func ParseParticipantId(s string) (ParticipantId, bool) {
 	return ParticipantFromParts(kind, id)
 }
 
-func (p ParticipantId) KindStr() string { return string(p.Kind) }
-func (p ParticipantId) RawId() string   { return p.ID }
-func (p ParticipantId) IsHuman() bool   { return p.Kind == ParticipantKindUser }
+func (p ParticipantId) IsHuman() bool { return p.Kind == ParticipantKindUser }
 func (p ParticipantId) IsAgent() bool {
 	return p.Kind == ParticipantKindAgent || p.Kind == ParticipantKindSession
 }

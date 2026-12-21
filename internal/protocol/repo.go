@@ -275,16 +275,6 @@ type UncommittedItem struct {
 	Status string `json:"status"`
 }
 
-type SubmitBranch struct {
-	Cwd    string `json:"cwd"`
-	Branch string `json:"branch"`
-	Sha    string `json:"sha"`
-	Base   string `json:"base"`
-	Title  string `json:"title"`
-	Body   string `json:"body"`
-	DryRun *bool  `json:"dryRun,omitempty"`
-}
-
 type PublishPlatform string
 
 const (
@@ -303,60 +293,6 @@ func ParsePublishPlatform(s string) (PublishPlatform, bool) {
 
 func (p *PublishPlatform) UnmarshalJSON(data []byte) error {
 	return unmarshalWireEnum(data, "PublishPlatform", ParsePublishPlatform, p)
-}
-
-type BranchCheck string
-
-const (
-	BranchCheckPreview BranchCheck = "preview"
-	BranchCheckPassed  BranchCheck = "passed"
-	BranchCheckNotRun  BranchCheck = "not-run"
-)
-
-var AllBranchChecks = []BranchCheck{
-	BranchCheckPreview,
-	BranchCheckPassed,
-	BranchCheckNotRun,
-}
-
-func ParseBranchCheck(s string) (BranchCheck, bool) {
-	return ParseWireEnum(s, AllBranchChecks)
-}
-
-func (c *BranchCheck) UnmarshalJSON(data []byte) error {
-	return unmarshalWireEnum(data, "BranchCheck", ParseBranchCheck, c)
-}
-
-type BranchPublicationState string
-
-const (
-	BranchPublicationStateOpen BranchPublicationState = "open"
-)
-
-var AllBranchPublicationStates = []BranchPublicationState{
-	BranchPublicationStateOpen,
-}
-
-func ParseBranchPublicationState(s string) (BranchPublicationState, bool) {
-	return ParseWireEnum(s, AllBranchPublicationStates)
-}
-
-func (s *BranchPublicationState) UnmarshalJSON(data []byte) error {
-	return unmarshalWireEnum(data, "BranchPublicationState", ParseBranchPublicationState, s)
-}
-
-type BranchPublication struct {
-	Platform   PublishPlatform         `json:"platform"`
-	Repository string                  `json:"repository"`
-	Branch     string                  `json:"branch"`
-	Sha        string                  `json:"sha"`
-	Base       string                  `json:"base"`
-	Check      BranchCheck             `json:"check"`
-	Pushed     bool                    `json:"pushed"`
-	Url        *string                 `json:"url,omitempty"`
-	Number     *int64                  `json:"number,omitempty"`
-	Reused     *bool                   `json:"reused,omitempty"`
-	State      *BranchPublicationState `json:"state,omitempty"`
 }
 
 // Repo is a repo the farm works in, and how many commits helpers made in it.
@@ -413,14 +349,6 @@ func (c Changes) MarshalJSON() ([]byte, error) {
 	return json.Marshal(cp)
 }
 
-type RepoLanguageListInput struct {
-	Id string `json:"id"`
-}
-
 type RepoTemplateListInput struct {
-	Id string `json:"id"`
-}
-
-type RepoActivityGetInput struct {
 	Id string `json:"id"`
 }

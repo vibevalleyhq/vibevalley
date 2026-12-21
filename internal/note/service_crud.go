@@ -391,7 +391,6 @@ func (m *NoteManager) Delete(ctx context.Context, id protocol.NoteId) error {
 	if err := m.Storage.DeleteDirectory(string(id)); err != nil {
 		return err
 	}
-	m.emitChange(id, protocol.NoteEvent{Tag: protocol.NoteEventTagReset})
 	return nil
 }
 
@@ -422,7 +421,6 @@ func (m *NoteManager) SetCover(ctx context.Context, req protocol.NoteCoverSetReq
 		return nil, err
 	}
 	if !mutation.TouchedDirectory {
-		m.host.MarkDirty(protocol.SliceMaskCollab)
 		return mutation.Cover, nil
 	}
 

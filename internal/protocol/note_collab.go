@@ -218,14 +218,6 @@ type NoteCollabExportResult struct {
 	Update        string `json:"update"`
 }
 
-type NoteCollabImportRequest struct {
-	ID                  NoteId  `json:"id"`
-	Update              string  `json:"update"`
-	ClientVersionVector *string `json:"clientVersionVector,omitempty"`
-	Origin              *string `json:"origin,omitempty"`
-	Summary             *string `json:"summary,omitempty"`
-}
-
 type NoteCollabImportResult struct {
 	NoteId         NoteId         `json:"noteId"`
 	Seq            int64          `json:"seq"`
@@ -353,12 +345,6 @@ type EntityRef struct {
 	ID   string     `json:"id"`
 }
 
-func EntityRefFromParts(kind EntityKind, id string) EntityRef {
-	return EntityRef{Kind: kind, ID: id}
-}
-
-func (r EntityRef) EntityKind() EntityKind { return r.Kind }
-
 func (r EntityRef) MarshalJSON() ([]byte, error) {
 	if _, ok := ParseEntityKind(string(r.Kind)); !ok {
 		return nil, fmt.Errorf("EntityRef: invalid kind %q", r.Kind)
@@ -389,64 +375,6 @@ type NoteLinkRef struct {
 	ID       string       `json:"id"`
 	Relation RelationKind `json:"relation"`
 	Title    *string      `json:"title,omitempty"`
-}
-
-type WikiSegmentKind string
-
-const (
-	WikiSegmentKindText WikiSegmentKind = "text"
-	WikiSegmentKindWiki WikiSegmentKind = "wiki"
-)
-
-type WikiSegmentWiki struct {
-	Raw    string       `json:"raw"`
-	Target string       `json:"target"`
-	Alias  *string      `json:"alias,omitempty"`
-	Embed  bool         `json:"embed"`
-	Link   *NoteLinkRef `json:"link,omitempty"`
-}
-
-// WikiSegment is internally tagged by "kind" (text | wiki).
-type WikiSegment struct {
-	Kind WikiSegmentKind
-	Text string
-	Wiki *WikiSegmentWiki
-}
-
-func (s WikiSegment) MarshalJSON() ([]byte, error) {
-	switch s.Kind {
-	case WikiSegmentKindText:
-		return MarshalTaggedValue("kind", s.Kind, struct {
-			Text string `json:"text"`
-		}{s.Text})
-	case WikiSegmentKindWiki:
-		return MarshalTagged("WikiSegment", "kind", s.Kind, s.Wiki)
-	default:
-		return nil, fmt.Errorf("WikiSegment: invalid kind %q", s.Kind)
-	}
-}
-
-func (s *WikiSegment) UnmarshalJSON(data []byte) error {
-	kind, err := UnmarshalKindTag[WikiSegmentKind](data)
-	if err != nil {
-		return err
-	}
-	*s = WikiSegment{Kind: kind}
-	switch kind {
-	case WikiSegmentKindText:
-		var v struct {
-			Text string `json:"text"`
-		}
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		s.Text = v.Text
-		return nil
-	case WikiSegmentKindWiki:
-		return UnmarshalTagged(data, &s.Wiki)
-	default:
-		return fmt.Errorf("WikiSegment: invalid kind %q", kind)
-	}
 }
 
 type NoteTreeMoveRequest struct {
@@ -487,20 +415,6 @@ func (r EntityLinkListResult) MarshalJSON() ([]byte, error) {
 	r.Outgoing = NonNilSlice(r.Outgoing)
 	r.Backlinks = NonNilSlice(r.Backlinks)
 	return json.Marshal(alias(r))
-}
-
-type EntityLinkUpsertRequest struct {
-	Source EntityRef    `json:"source"`
-	Kind   RelationKind `json:"kind"`
-	Target EntityRef    `json:"target"`
-	Origin *LinkOrigin  `json:"origin,omitempty"`
-	Reason *string      `json:"reason,omitempty"`
-}
-
-type EntityLinkDeleteRequest struct {
-	Source EntityRef    `json:"source"`
-	Kind   RelationKind `json:"kind"`
-	Target EntityRef    `json:"target"`
 }
 
 // ============================================================================

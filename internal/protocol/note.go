@@ -233,17 +233,6 @@ type NotePreviewOutlineItem struct {
 	Checked *bool  `json:"checked,omitempty"`
 }
 
-type NotePreviewSwatch struct {
-	Name  string  `json:"name"`
-	Light string  `json:"light"`
-	Dark  *string `json:"dark,omitempty"`
-}
-
-type NotePreviewKpi struct {
-	Label string `json:"label"`
-	Value string `json:"value"`
-}
-
 type NotePreviewMinimapShape struct {
 	X     JsNumber `json:"x"`
 	Y     JsNumber `json:"y"`

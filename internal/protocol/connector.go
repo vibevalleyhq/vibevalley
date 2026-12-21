@@ -66,20 +66,6 @@ type ConnectorStatus struct {
 	Error       string         `json:"error"`
 }
 
-type ConnectorLogin struct {
-	Force  *bool   `json:"force,omitempty"`
-	AppId  *string `json:"appId,omitempty"`
-	Secret *string `json:"secret,omitempty"`
-}
-
-type VerifyRequest struct {
-	Code string `json:"code"`
-}
-
-type ConnectorsChannelRequest struct {
-	Channel string `json:"channel"`
-}
-
 type FactConnectorChanged struct {
 	At     int64           `json:"at"`
 	Status ConnectorStatus `json:"status"`

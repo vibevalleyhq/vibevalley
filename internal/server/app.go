@@ -365,13 +365,11 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 	})
 
 	noteSvc := noteengine.Open(ctx, noteengine.Deps{
-		SQL:        sqlSvc,
-		Storage:    backend,
-		Clock:      clock,
-		Home:       cfg.Home,
-		Tasks:      tasks,
-		BumpDomain: stateFeed.BumpDomain,
-		MarkDirty:  stateFeed.MarkDirty,
+		SQL:     sqlSvc,
+		Storage: backend,
+		Clock:   clock,
+		Home:    cfg.Home,
+		Tasks:   tasks,
 		ActorOf: func(ctx context.Context) noteengine.Actor {
 			act := ActorFrom(ctx)
 			return noteengine.Actor{

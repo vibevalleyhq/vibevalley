@@ -3,7 +3,6 @@ package protocol
 import (
 	"encoding/json"
 	"fmt"
-	"slices"
 )
 
 // BizCode represents the six-digit business error codes (0 is success).
@@ -280,22 +279,6 @@ func NewApiError(code BizCode, message string) *ApiError {
 	return &ApiError{BizCode: code, Message: message}
 }
 
-func (e *ApiError) WithNext(next []Next) *ApiError {
-	cp := slices.Clone(next)
-	e.Detail.Next = &cp
-	return e
-}
-
-func (e *ApiError) WithFix(fix Missing) *ApiError {
-	e.Detail.Fix = &fix
-	return e
-}
-
-func (e *ApiError) WithSettings(fix VoiceFix) *ApiError {
-	e.Detail.Settings = &fix
-	return e
-}
-
 func (e *ApiError) Error() string {
 	return fmt.Sprintf("%s (%d): %s", e.BizCode.Name(), e.BizCode.Code(), e.Message)
 }
@@ -307,21 +290,6 @@ type Envelope struct {
 	Data    json.RawMessage `json:"data,omitempty"`
 	Error   *ApiErrorDetail `json:"error,omitempty"`
 	TraceId *string         `json:"traceId,omitempty"`
-}
-
-func EnvelopeOK(data any) (Envelope, error) {
-	raw, err := json.Marshal(data)
-	if err != nil {
-		return Envelope{}, err
-	}
-	if isNullJSON(raw) {
-		return EnvelopeVoid(), nil
-	}
-	return Envelope{
-		BizCode: 0,
-		Message: "ok",
-		Data:    raw,
-	}, nil
 }
 
 func EnvelopeRawOK(raw json.RawMessage) Envelope {

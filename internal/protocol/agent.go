@@ -152,14 +152,6 @@ type MCPServer struct {
 	Http  *MCPServerHTTP  `json:"-"`
 }
 
-func NewMCPServerStdio(s MCPServerStdio) MCPServer {
-	return MCPServer{Type: MCPServerTypeStdio, Stdio: &s}
-}
-
-func NewMCPServerHTTP(h MCPServerHTTP) MCPServer {
-	return MCPServer{Type: MCPServerTypeHttp, Http: &h}
-}
-
 func (m MCPServer) MarshalJSON() ([]byte, error) {
 	switch m.Type {
 	case MCPServerTypeStdio:
@@ -530,24 +522,6 @@ type AgentTemplateInstallInput struct {
 	Runtime *string `json:"runtime,omitempty"`
 }
 
-type AgentTemplateUpdateInput struct {
-	Agent string `json:"agent"`
-}
-
-type AgentTemplateAddInput struct {
-	Path string `json:"path"`
-}
-
 type SkillDeleteInput struct {
 	Id string `json:"id"`
-}
-
-type AgentRegisterInput struct {
-	Id      *string   `json:"id,omitempty"`
-	Name    string    `json:"name"`
-	Runtime *string   `json:"runtime,omitempty"`
-	Duty    *string   `json:"duty,omitempty"`
-	Avatar  *string   `json:"avatar,omitempty"`
-	Code    *string   `json:"code,omitempty"`
-	Tags    *[]string `json:"tags,omitempty"`
 }

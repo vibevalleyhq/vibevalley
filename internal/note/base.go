@@ -179,15 +179,6 @@ func cellTitle(row *protocol.BaseRow, columnID string) (string, bool) {
 	return text, true
 }
 
-// RowPrimaryTitle extracts the non-empty primary column title of row, if present.
-func RowPrimaryTitle(sheet *protocol.BaseSheet, row *protocol.BaseRow) (string, bool) {
-	col := PrimaryColumn(sheet)
-	if col == nil {
-		return "", false
-	}
-	return cellTitle(row, col.ID)
-}
-
 // RowTitle returns a row's name in a view: its cell in the title column (BaseViewSnapshot.PrimaryColumnId), else its id.
 func RowTitle(row *protocol.BaseRow, titleColumnID *string) string {
 	if row == nil {

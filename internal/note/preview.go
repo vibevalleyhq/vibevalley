@@ -50,53 +50,6 @@ func SetPreviewFramePath(preview *protocol.NotePreview, path *string) {
 	}
 }
 
-// SummaryFromNotePreview derives a lightweight single-string summary from a cached NotePreview.
-func SummaryFromNotePreview(preview protocol.NotePreview) string {
-	switch preview.Tag {
-	case protocol.NotePreviewTagDoc:
-		if preview.Doc == nil {
-			return ""
-		}
-		h := ""
-		if preview.Doc.Heading != nil {
-			h = strings.TrimSpace(*preview.Doc.Heading)
-		}
-		e := strings.TrimSpace(preview.Doc.Excerpt)
-		if h != "" && e != "" {
-			return h + "\n" + e
-		}
-		if h != "" {
-			return h
-		}
-		return preview.Doc.Excerpt
-	case protocol.NotePreviewTagBase:
-		if preview.Base != nil && preview.Base.SheetName != nil {
-			return *preview.Base.SheetName
-		}
-		return ""
-	case protocol.NotePreviewTagCanvas:
-		if preview.Canvas == nil {
-			return ""
-		}
-		var labels []string
-		for _, s := range preview.Canvas.Shapes {
-			if s.Label != nil {
-				if l := strings.TrimSpace(*s.Label); l != "" {
-					labels = append(labels, l)
-				}
-			}
-		}
-		return strings.Join(labels, " · ")
-	case protocol.NotePreviewTagMedia:
-		if preview.Media != nil && preview.Media.Caption != nil {
-			return *preview.Media.Caption
-		}
-		return ""
-	default:
-		return ""
-	}
-}
-
 func readPreviewText(files map[string][]byte, path string) (string, bool) {
 	if files == nil {
 		return "", false

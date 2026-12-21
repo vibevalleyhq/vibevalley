@@ -31,8 +31,6 @@ type Deps struct {
 	Clock             core.Clock
 	Home              string
 	Tasks             *core.TaskGroup
-	BumpDomain        func(...protocol.DomainStampKind)
-	MarkDirty         func(protocol.SliceMask)
 	ActorOf           func(context.Context) Actor
 	IssueBodyNoteID   func(ctx context.Context, issueRef string) (canonicalIssueID string, bodyNoteID string, ok bool)
 	CreateWrapUpIssue func(ctx context.Context, title string, repo *string) (id string, number int64, ok bool)
@@ -46,7 +44,6 @@ type Service struct {
 	storage           storage.Backend
 	clock             core.Clock
 	mgr               *note.NoteManager
-	host              *storesqlNoteHost
 	actorOf           func(context.Context) Actor
 	issueBodyNoteID   func(ctx context.Context, issueRef string) (string, string, bool)
 	createWrapUpIssue func(ctx context.Context, title string, repo *string) (string, int64, bool)
@@ -61,29 +58,23 @@ func Open(_ context.Context, deps Deps) *Service {
 		clk = core.SystemClock{}
 	}
 	host := &storesqlNoteHost{
-		sql:        deps.SQL,
-		storage:    deps.Storage,
-		clock:      clk,
-		tasks:      deps.Tasks,
-		bumpDomain: deps.BumpDomain,
-		markDirty:  deps.MarkDirty,
+		sql:   deps.SQL,
+		clock: clk,
+		tasks: deps.Tasks,
 	}
 	ns := note.OpenNoteStorage(deps.Home, clk)
 	mgr := note.OpenNoteManager(host, ns)
-	svc := &Service{
+	return &Service{
 		sql:               deps.SQL,
 		storage:           deps.Storage,
 		clock:             clk,
 		mgr:               mgr,
-		host:              host,
 		actorOf:           deps.ActorOf,
 		issueBodyNoteID:   deps.IssueBodyNoteID,
 		createWrapUpIssue: deps.CreateWrapUpIssue,
 		setIssueBodyNote:  deps.SetIssueBodyNote,
 		subs:              make(map[chan string]struct{}),
 	}
-	host.onNotify = svc.notifyChange
-	return svc
 }
 
 func (n *Service) actorFrom(ctx context.Context) Actor {

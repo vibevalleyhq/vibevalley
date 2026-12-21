@@ -33,12 +33,6 @@ func (f *MediaAudioFormat) UnmarshalJSON(data []byte) error {
 	return unmarshalWireEnum(data, "MediaAudioFormat", ParseMediaAudioFormat, f)
 }
 
-type MediaAudioAccountRequest struct {
-	Id         Id     `json:"id"`
-	Connection string `json:"connection"`
-	Revision   int64  `json:"revision"`
-}
-
 type MediaSpeakersRequestSpeakers struct {
 	Id    SpeakerId `json:"id"`
 	Voice VoiceId   `json:"voice"`
@@ -111,22 +105,6 @@ type MediaAudioRequest struct {
 	VoiceDesign   *MediaVoiceDesignRequest   `json:"-"`
 	Clone         *MediaCloneRequest         `json:"-"`
 	Transcription *MediaTranscriptionRequest `json:"-"`
-}
-
-func NewMediaAudioRequestSpeakers(r MediaSpeakersRequest) MediaAudioRequest {
-	return MediaAudioRequest{Kind: MediaAudioRequestKindSpeakers, Speakers: &r}
-}
-
-func NewMediaAudioRequestVoiceDesign(r MediaVoiceDesignRequest) MediaAudioRequest {
-	return MediaAudioRequest{Kind: MediaAudioRequestKindVoiceDesign, VoiceDesign: &r}
-}
-
-func NewMediaAudioRequestClone(r MediaCloneRequest) MediaAudioRequest {
-	return MediaAudioRequest{Kind: MediaAudioRequestKindClone, Clone: &r}
-}
-
-func NewMediaAudioRequestTranscription(r MediaTranscriptionRequest) MediaAudioRequest {
-	return MediaAudioRequest{Kind: MediaAudioRequestKindTranscription, Transcription: &r}
 }
 
 func (r MediaAudioRequest) MarshalJSON() ([]byte, error) {

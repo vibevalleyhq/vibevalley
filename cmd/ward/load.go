@@ -70,6 +70,24 @@ func resolveGoToolchainRoot(absRoot string, cleanEnv []string) string {
 	return goroot
 }
 
+func cleanGoToolchainEnv() (env []string, pathIdx int) {
+	env = make([]string, 0, len(os.Environ())+3)
+	pathIdx = -1
+	for _, kv := range os.Environ() {
+		if strings.HasPrefix(kv, "GOROOT=") ||
+			strings.HasPrefix(kv, "GOTOOLDIR=") ||
+			strings.HasPrefix(kv, "CGO_ENABLED=") {
+			continue
+		}
+		if strings.HasPrefix(kv, "PATH=") {
+			pathIdx = len(env)
+		}
+		env = append(env, kv)
+	}
+	env = append(env, "CGO_ENABLED=0")
+	return env, pathIdx
+}
+
 // normalizeGoToolchainEnv updates the CLI process environment so x/tools/go/packages
 // invokes the exact toolchain resolved for root's go.mod.
 func normalizeGoToolchainEnv(root string) {
@@ -77,17 +95,7 @@ func normalizeGoToolchainEnv(root string) {
 	if err != nil {
 		return
 	}
-	cleanEnv := make([]string, 0, len(os.Environ())+1)
-	for _, kv := range os.Environ() {
-		if strings.HasPrefix(kv, "GOROOT=") ||
-			strings.HasPrefix(kv, "GOTOOLDIR=") ||
-			strings.HasPrefix(kv, "CGO_ENABLED=") {
-			continue
-		}
-		cleanEnv = append(cleanEnv, kv)
-	}
-	cleanEnv = append(cleanEnv, "CGO_ENABLED=0")
-
+	cleanEnv, _ := cleanGoToolchainEnv()
 	goroot := resolveGoToolchainRoot(absRoot, cleanEnv)
 	if goroot == "" {
 		return
@@ -104,21 +112,7 @@ func normalizeGoToolchainEnv(root string) {
 
 // goPackagesEnv constructs a clean environment for x/tools/go/packages.Load.
 func goPackagesEnv(absRoot string) []string {
-	base := make([]string, 0, len(os.Environ())+3)
-	pathIdx := -1
-	for _, kv := range os.Environ() {
-		if strings.HasPrefix(kv, "GOROOT=") ||
-			strings.HasPrefix(kv, "GOTOOLDIR=") ||
-			strings.HasPrefix(kv, "CGO_ENABLED=") {
-			continue
-		}
-		if strings.HasPrefix(kv, "PATH=") {
-			pathIdx = len(base)
-		}
-		base = append(base, kv)
-	}
-	base = append(base, "CGO_ENABLED=0")
-
+	base, pathIdx := cleanGoToolchainEnv()
 	if goroot := resolveGoToolchainRoot(absRoot, base); goroot != "" {
 		binDir := filepath.Join(goroot, "bin")
 		if pathIdx >= 0 {

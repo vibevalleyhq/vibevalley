@@ -424,63 +424,6 @@ func DrawFlowchart(doc *canvas.BoardDoc, req protocol.NoteCanvasDrawFlowchartReq
 	}, nil
 }
 
-// PinImage places an image card on doc inside an optional frame without overlapping.
-func PinImage(doc *canvas.BoardDoc, req protocol.NoteCanvasPinImageRequest, resolvedURI, generatedID string) (CanvasMutation, error) {
-	uri := strings.TrimSpace(resolvedURI)
-	if uri == "" {
-		return CanvasMutation{}, invalidInputErr("pinImage requires a non-empty 'uri' or 'attachmentId'", nil)
-	}
-	w := canvas.AutoImageW
-	if req.W != nil {
-		w = math.Max(120, math.Min(1200, float64(*req.W)))
-	}
-	h := canvas.AutoImageH
-	if req.H != nil {
-		h = math.Max(90, math.Min(1000, float64(*req.H)))
-	}
-	var parentID *string
-	var rect canvas.Rect2
-	if req.FrameId != nil && strings.TrimSpace(*req.FrameId) != "" {
-		fid := strings.TrimSpace(*req.FrameId)
-		fr, ok := doc.ElementRect(fid)
-		if !ok {
-			return CanvasMutation{}, noteNotFoundErr(fmt.Sprintf("target frame '%s' not found on board", fid))
-		}
-		parentID = &fid
-		kids := doc.ChildRects(fid)
-		startX := canvas.Round1(fr.X + canvas.AutoFramePad)
-		startY := canvas.Round1(fr.Y + canvas.AutoFrameHeaderH + canvas.AutoFramePad)
-		cand := canvas.Rect2{X: startX, Y: startY, W: w, H: h}
-		rect = canvas.ResolveNonOverlapping(cand, kids, canvas.AutoItemGap, math.Max(fr.Right()-canvas.AutoFramePad, startX+w))
-	} else {
-		top := doc.TopLevelRects()
-		obstacles := make([]canvas.Rect2, len(top))
-		for i, t := range top {
-			obstacles[i] = t.Rect
-		}
-		cand := canvas.Rect2{X: canvas.AutoOriginX, Y: canvas.AutoOriginY, W: w, H: h}
-		rect = canvas.ResolveNonOverlapping(cand, obstacles, canvas.AutoItemGap, canvas.AutoMaxRowWidth)
-	}
-	el := canvas.NewElementRecord(canvas.ElementID(generatedID), &canvas.ImageElement{
-		X:   rect.X,
-		Y:   rect.Y,
-		W:   rect.W,
-		H:   rect.H,
-		URI: uri,
-		Alt: req.Alt,
-	})
-	el.Z = 8
-	el.ParentID = optElementID(parentID)
-	var changed []ElementPatch
-	upsertCanvasAndPatch(doc, el, &changed)
-	return CanvasMutation{
-		FrameID:    parentID,
-		CreatedIDs: []string{generatedID},
-		Bounds:     rect,
-		Changed:    changed,
-	}, nil
-}
-
 // SyncCanvasPatchesIntoDoc seeds all board elements into CollabDoc entries (`board/meta` + `elements/<id>`)
 // and applies changed elements as property-level LWWMap patches.
 func SyncCanvasPatchesIntoDoc(collab *CollabDoc, doc *canvas.BoardDoc, changed []ElementPatch) error {

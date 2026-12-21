@@ -481,8 +481,6 @@ func IssueMandateInferred(originTriggerId string) IssueMandate {
 	return m
 }
 
-func (m IssueMandate) IsPaused() bool { return m.Pause != nil }
-
 type IssueReportMemoryScope string
 
 const (

@@ -97,10 +97,6 @@ func DefaultReadiness() Readiness {
 	return ReadinessNotReady(MissingDeepseekKey)
 }
 
-func (r Readiness) IsReady() bool {
-	return r.Ready
-}
-
 func (r Readiness) MarshalJSON() ([]byte, error) {
 	if r.Ready {
 		return json.Marshal(struct {

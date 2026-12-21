@@ -158,10 +158,6 @@ func NewInstallationNotFound() Installation {
 	return Installation{Status: InstallationStatusNotFound, NotFound: &InstallationNotFound{}}
 }
 
-func NewInstallationChecking() Installation {
-	return Installation{Status: InstallationStatusChecking, Checking: &InstallationChecking{}}
-}
-
 func NewInstallationUnsupported(v InstallationUnsupported) Installation {
 	return Installation{Status: InstallationStatusUnsupported, Unsupported: &v}
 }
@@ -307,10 +303,6 @@ type AccountUsage struct {
 
 func NewAccountUsageOk(v AccountUsageOk) AccountUsage {
 	return AccountUsage{Status: AccountUsageStatusOk, Ok: &v}
-}
-
-func NewAccountUsageBalance(v AccountUsageBalance) AccountUsage {
-	return AccountUsage{Status: AccountUsageStatusBalance, Balance: &v}
 }
 
 func NewAccountUsageLoginRequired() AccountUsage {
