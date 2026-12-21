@@ -78,9 +78,11 @@ func (sc *chatScreen) render(a *App, routeChannelID string, p design.Palette) {
 				}
 			}
 			myui.Row().Style(style.Width(style.Fill), style.PaddingX(10), style.PaddingTop(8), style.Gap(6), style.Align(style.Center), style.NoShrink(true)).Children(func() {
-				if isDetail && !a.Store.Router.InSystemStack() && a.Store.Router.CanGoBack() {
+				myui.Show(func() bool {
+					return isDetail && !a.Store.Router.InSystemStack() && a.Store.Router.CanGoBack()
+				}, func() {
 					ActionButton(locales.MobileBack(), design.ButtonGhost, p).OnClick(a.CloseChannel)
-				}
+				})
 				myui.ButtonBase().Key("mobile-channel-picker").Label(locales.MobileChannelsHeader()+" · "+title).Style(style.Direction(style.Horizontal), style.Height(48), style.Grow(1), style.MinWidth(0), style.PaddingX(12), style.Gap(8), style.Align(style.Center), style.Background(p.Selected), style.Radius(design.DefaultRadii.MD)).Children(func() {
 					design.Ellipsis(title, design.RoleHeading, p, style.Grow(1), style.MinWidth(0))
 					design.Icon("choose", 16, p.Ink)

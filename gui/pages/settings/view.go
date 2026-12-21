@@ -236,7 +236,7 @@ func (pg *Page) RenderSection(s *state.App, section string) {
 							}
 							if pending := pg.extra.pendingModelsPicker; pending != "" {
 								pg.extra.pendingModelsPicker = ""
-								pickerOpen(pending).Set(true)
+								localPickers[pending] = myui.NewSignal(true)
 							}
 							myui.Dynamic(func() {
 								pg.trackSignals(s)
