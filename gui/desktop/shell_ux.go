@@ -547,7 +547,7 @@ func (s *Shell) renderShortcutsModal(p design.Palette) {
 				Children(func() {
 					myui.ScrollView().TrackScroll(s.ScrollState("shell:shortcuts")).Style(style.Grow(1), style.MinHeight(0), style.MinWidth(0)).Children(func() {
 						myui.Dynamic(func() {
-							activeRoute := s.RouteSig.Get()
+							activeRoute := s.CurrentRouteReactive()
 							pageTitle, pageRows := s.routeShortcutSection(activeRoute)
 							rows := s.shortcutCatalog()
 							myui.Column().Style(style.Gap(6), style.MinWidth(0)).Children(func() {

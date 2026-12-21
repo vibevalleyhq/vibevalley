@@ -122,8 +122,8 @@ func (sc *inboxScreen) activateTarget(a *App, item protocol.InboxItem) {
 	sc.notice.Set("")
 	switch {
 	case item.Target.Issue != nil:
-		if b := a.Store.Bridge.Board(); b != nil {
-			for _, iss := range b.Issues {
+		if a.Store != nil && a.Store.Board != nil {
+			for _, iss := range a.Store.Board.Peek().Issues {
 				if iss.Id != "" && iss.Id == item.Target.Issue.Id {
 					a.OpenIssue(iss.Id)
 					return
@@ -131,11 +131,13 @@ func (sc *inboxScreen) activateTarget(a *App, item protocol.InboxItem) {
 			}
 		}
 	case item.Target.Chat != nil:
-		if c := a.Store.Bridge.Collab(); c != nil && c.Chat != nil {
-			for _, ch := range c.Chat.Channels {
-				if ch.Id != "" && ch.Id == item.Target.Chat.Channel {
-					a.OpenChannel(ch.Id)
-					return
+		if a.Store != nil && a.Store.Collab != nil {
+			if c := a.Store.Collab.Peek(); c.Chat != nil {
+				for _, ch := range c.Chat.Channels {
+					if ch.Id != "" && ch.Id == item.Target.Chat.Channel {
+						a.OpenChannel(ch.Id)
+						return
+					}
 				}
 			}
 		}

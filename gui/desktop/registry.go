@@ -171,12 +171,12 @@ func (w *Workbench) Bind(s *Shell) {
 		return
 	}
 	s.InboxUnread = func() int {
-		if s.Bridge == nil || s.Bridge.Inbox() == nil {
+		if s.Store == nil || s.Store.Inbox == nil {
 			return 0
 		}
 		count := 0
 		archived := w.Inbox.ArchivedSnapshot()
-		for _, item := range s.Bridge.Inbox().Items {
+		for _, item := range s.Store.Inbox.Peek().Items {
 			if !archived[item.Id] && !w.Inbox.IsItemRead(item.Id) {
 				count++
 			}
@@ -248,13 +248,12 @@ func (w *Workbench) Bind(s *Shell) {
 	w.Lightbox.SetHooks(hooks)
 
 	w.Projects.BindShellWidths(s.SidebarWidthSig, s.RightPaneWidthSig)
-	s.ReactiveMainView = true
 	s.RenderRouter = func(r *myui.Route) { w.RenderRouterPage(s, r) }
 	s.OnRouterLocation = func(loc string) { w.applyRouterLocation(s, loc) }
 	s.RenderSplitPane = func(sh *Shell) { w.RenderSplitPane(sh) }
 	providerSyncNeeded := myui.NewSignal(false)
 	s.ExtraOverlay = func(p design.Palette) {
-		myui.Watch(s.RouteSig.Get, func(r, _ state.RouteID) {
+		myui.Watch(s.CurrentRouteReactive, func(r, _ state.RouteID) {
 			switch r {
 			case state.RouteSettings, state.RouteProjects, state.RouteChannels, state.RouteRuntimes:
 				if !providerSyncNeeded.Peek() {
@@ -513,8 +512,8 @@ func (w *Workbench) openIslandTarget(s *Shell, target island.IslandClickTarget) 
 			agentID = "orchestrator"
 		}
 		directCh := ""
-		if s.Bridge != nil {
-			if collab := s.Bridge.Collab(); collab != nil && collab.Chat != nil {
+		if s.Store != nil && s.Store.Collab != nil {
+			if collab := s.Store.Collab.Peek(); collab.Chat != nil {
 				for _, ch := range collab.Chat.Channels {
 					peerMatch := ch.Peer != nil && (*ch.Peer == agentID || *ch.Peer == "agent:"+agentID)
 					orchMatch := ch.Orchestrator != nil && *ch.Orchestrator == agentID
@@ -599,50 +598,6 @@ func (w *Workbench) SendActiveTerminalInput(data []byte) error {
 		return os.ErrNotExist
 	}
 	return w.Projects.SendActiveTerminalInput(data)
-}
-
-// RenderRoute dispatches the active RouteID directly (used by legacy/direct route render helpers).
-func (w *Workbench) RenderRoute(s *Shell) {
-	switch s.Route {
-	case state.RouteProjects:
-		w.Projects.Render(s.App)
-	case state.RouteChannels:
-		w.Channels.Render(s.App)
-	case state.RouteNotes:
-		if w.NotesOverride != nil {
-			w.NotesOverride(w, s)
-			return
-		}
-		w.Notes.Render(s.App)
-	case state.RouteBoard:
-		w.Board.Render(s.App)
-	case state.RouteDashboard:
-		w.Dashboard.Render(s.App)
-	case state.RouteSessions:
-		w.Sessions.Render(s.App)
-	case state.RouteInbox:
-		w.Inbox.Render(s.App)
-	case state.RouteMedia:
-		if w.MediaOverride != nil {
-			w.MediaOverride(w, s)
-			return
-		}
-		w.Media.Render(s.App)
-	case state.RouteFarm:
-		w.Farm.Render(s.App)
-	case state.RouteRuntimes:
-		w.Runtimes.Render(s.App)
-	case state.RouteAgents:
-		w.Agents.Render(s.App)
-	case state.RouteStory:
-		w.Story.Render(s.App)
-	case state.RouteSettings:
-		w.Settings.Render(s.App)
-	case state.RouteDev:
-		w.Dev.Render(s.App)
-	default:
-		w.Board.Render(s.App)
-	}
 }
 
 // RenderSplitPane renders the right-hand split pane (GPU Terminal or File/Diff Viewer).

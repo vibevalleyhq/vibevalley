@@ -323,11 +323,25 @@ func formatChannelUnreadLines(collab *protocol.CollabSlice, limit int) []string 
 }
 
 func (s *Shell) navBadgeForRoute(route state.RouteID) navBadgeInfo {
-	if s == nil || s.Bridge == nil {
+	if s == nil || s.Store == nil {
 		return navBadgeInfo{}
 	}
 	isEn := s.LocaleCode() == "en"
-	inbox, collab, sessions := s.Bridge.Inbox(), s.Bridge.Collab(), s.Bridge.Sessions()
+	var inbox *protocol.InboxSlice
+	if s.Store.Inbox != nil {
+		v := s.Store.Inbox.Peek()
+		inbox = &v
+	}
+	var collab *protocol.CollabSlice
+	if s.Store.Collab != nil {
+		v := s.Store.Collab.Peek()
+		collab = &v
+	}
+	var sessions *protocol.SessionsSlice
+	if s.Store.Sessions != nil {
+		v := s.Store.Sessions.Peek()
+		sessions = &v
+	}
 
 	switch route {
 	case state.RouteInbox:

@@ -105,6 +105,7 @@ func newDashboardFixtureWorkbench(t *testing.T, dark bool) (*Workbench, *Shell, 
 		t.Fatalf("AttachEmbedded: %v", err)
 	}
 	sh := NewShell(b, platform.NewHost(), dark)
+	b.SetOnWakeSlice(sh.Store.SyncSignalsFromBridge)
 	sh.OpeningVisible = false
 	wb := NewWorkbench()
 	wb.Bind(sh)
@@ -113,7 +114,7 @@ func newDashboardFixtureWorkbench(t *testing.T, dark bool) (*Workbench, *Shell, 
 
 func TestDashboardViewTabsAndIssueJump(t *testing.T) {
 	wb, sh, stub := newDashboardFixtureWorkbench(t, false)
-	sh.Route = state.RouteID("/dashboard")
+	sh.Navigate("/dashboard")
 
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
@@ -171,7 +172,7 @@ func TestDashboardViewTabsAndIssueJump(t *testing.T) {
 func TestRuntimesViewSelectionToggleAndEnvAdd(t *testing.T) {
 	wb, sh, stub := newDashboardFixtureWorkbench(t, false)
 	seedSetupRuntimes(t, wb, stub)
-	sh.Route = state.RouteID("/runtimes")
+	sh.Navigate("/runtimes")
 
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
@@ -273,7 +274,7 @@ func TestAgentsMediaDevToolsRPCWiring(t *testing.T) {
 	defer tester.Close()
 
 	// 1. Agents detail panel RPCs: runtime.refresh, session.openWorkspace, session.stop, session.approval.resolve, session.eval.create
-	sh.Route = state.RouteID("/agents")
+	sh.Navigate("/agents")
 	sh.Bump()
 	tester.Frame()
 	if err := tester.Click("Select Agent worker-claude"); err != nil {
@@ -301,7 +302,7 @@ func TestAgentsMediaDevToolsRPCWiring(t *testing.T) {
 	}
 
 	// 2. Media view RPCs: voice.moss.verify, media.image.create, media.speech.create, library.item.add
-	sh.Route = state.RouteMedia
+	sh.Navigate(string(state.RouteMedia))
 	sh.Bump()
 	tester.Frame()
 	clickMedia := func(btn string) {
@@ -343,7 +344,7 @@ func TestAgentsMediaDevToolsRPCWiring(t *testing.T) {
 	}
 
 	// 3. DevTools RPC Diagnostics tab: debug.snapshot, debug.bundle.export, agent.validate, attachment.create, attachment.file, media.input.create
-	sh.Route = state.RouteDev
+	sh.Navigate(string(state.RouteDev))
 	sh.Bump()
 	tester.Frame()
 	if err := tester.Click("RPC Diagnostics"); err != nil {
@@ -380,7 +381,7 @@ func TestAgentsViewFilterToggleAndTemplateExpand(t *testing.T) {
 		}
 		return bridge.CallReply{}, nil
 	}
-	sh.Route = state.RouteID("/agents")
+	sh.Navigate("/agents")
 
 	tester := myui.NewTester(sh.View, 1440, 1080)
 	defer tester.Close()
@@ -463,7 +464,7 @@ func TestRenderDashboardRuntimesAgentsShots1440x900(t *testing.T) {
 	}
 
 	for _, pg := range pages {
-		sh.Route = pg.route
+		sh.Navigate(string(pg.route))
 		sh.Bump()
 		tester.Frame()
 		img := tester.Image()
@@ -487,7 +488,7 @@ func TestRenderDashboardRuntimesAgentsShots1440x900(t *testing.T) {
 	// Also verify Dark mode renders cleanly for all 3 routes without panic.
 	sh.SetTheme("dark")
 	for _, pg := range pages {
-		sh.Route = pg.route
+		sh.Navigate(string(pg.route))
 		sh.Bump()
 		tester.Frame()
 		if tester.Image() == nil {

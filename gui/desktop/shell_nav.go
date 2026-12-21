@@ -38,7 +38,7 @@ func (s *Shell) destinationName(route state.RouteID) string {
 func (s *Shell) renderReturn(p design.Palette) {
 	myui.Dynamic(func() {
 		_ = s.ChromeRev.Get()
-		if s.RouteSig.Get() == state.RouteBoard && s.CurrentObject != nil && s.CurrentObject(state.RouteBoard) != "" {
+		if s.CurrentRouteReactive() == state.RouteBoard && s.CurrentObject != nil && s.CurrentObject(state.RouteBoard) != "" {
 			return
 		}
 		if label := s.ReturnLabel(); label != "" {

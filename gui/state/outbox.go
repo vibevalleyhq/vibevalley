@@ -29,16 +29,13 @@ type outboxConfirmation struct {
 
 func (s *App) outboxPreview(id string) (outboxPreview, bool) {
 	preview := outboxPreview{id: id}
-	if s.Bridge == nil {
+	if s.Bridge == nil || s.Store == nil || s.Store.Collab == nil {
 		return preview, false
 	}
 	if status, _ := s.Bridge.Status(); status != bridge.ConnReady {
 		return preview, false
 	}
-	c := s.Bridge.Collab()
-	if c == nil {
-		return preview, false
-	}
+	c := s.Store.Collab.Peek()
 	var counts []string
 	for _, cs := range c.Connectors {
 		if id != "all" && id != string(cs.Id) {

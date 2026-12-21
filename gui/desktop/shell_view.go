@@ -96,7 +96,7 @@ func (s *Shell) View() {
 
 				myui.Dynamic(func() {
 					_ = s.ChromeRev.Get()
-					_ = s.RouteSig.Get()
+					_ = s.CurrentRouteReactive()
 					if s.Store.Inbox != nil {
 						_ = s.Store.Inbox.Get()
 					}
@@ -135,18 +135,9 @@ func (s *Shell) View() {
 								style.Overflow(style.Clip),
 							).Children(func() {
 								if s.RenderMainView != nil {
-									if s.ReactiveMainView {
-										s.Store.Router.View(func(_ *myui.Route) {
-											s.RenderMainView(s)
-										})
-									} else {
-										myui.Dynamic(func() {
-											_ = s.RouteSig.Get()
-											_ = s.ChromeRev.Get()
-											_ = s.Store.Rev.Get()
-											s.RenderMainView(s)
-										})
-									}
+									s.Store.Router.View(func(_ *myui.Route) {
+										s.RenderMainView(s)
+									})
 									return
 								}
 								if s.RenderRouter != nil {
@@ -169,19 +160,11 @@ func (s *Shell) View() {
 									style.Background(p.Side),
 									style.Overflow(style.Clip),
 								).Children(func() {
-								if s.ReactiveMainView && s.RenderSplitPane != nil {
+								if s.RenderSplitPane != nil {
 									s.RenderSplitPane(s)
 								} else {
-									myui.Dynamic(func() {
-										_ = s.ChromeRev.Get()
-										_ = s.Store.Rev.Get()
-										if s.RenderSplitPane != nil {
-											s.RenderSplitPane(s)
-										} else {
-											myui.Box().Style(style.Padding(16), style.MinWidth(0)).Children(func() {
-												design.EllipsisText(locales.ShellSplitPane(), style.TextColor(p.Muted))
-											})
-										}
+									myui.Box().Style(style.Padding(16), style.MinWidth(0)).Children(func() {
+										design.EllipsisText(locales.ShellSplitPane(), style.TextColor(p.Muted))
 									})
 								}
 							})
@@ -235,7 +218,7 @@ func (s *Shell) View() {
 					if s.Store.Collab != nil {
 						_ = s.Store.Collab.Get()
 					}
-					_ = s.RouteSig.Get()
+					_ = s.CurrentRouteReactive()
 					return s.Commands()
 				}, paletteLabels)
 				s.renderShortcutsModal(p)
@@ -298,10 +281,7 @@ func (s *Shell) renderOpeningView(p design.Palette) {
 }
 
 func (s *Shell) navItemActive(it NavItem) bool {
-	s.mu.RLock()
-	route := s.Route
-	sub := s.SubRoute
-	s.mu.RUnlock()
+	route, sub := s.CurrentRoutePath()
 
 	switch it.Route {
 	case state.RouteProjects:
@@ -482,7 +462,7 @@ func (s *Shell) renderRailDivider(p design.Palette, marginTop, marginBottom floa
 }
 
 func (s *Shell) renderRailHeroSlot(p design.Palette, connStatus bridge.ConnectionStatus, compact bool) {
-	active := s.Route == state.RouteDashboard
+	active := s.CurrentRouteReactive() == state.RouteDashboard
 	title := locales.WebBasePlaceDashboardLabel()
 	if title == "" {
 		title = locales.ShellOverview()

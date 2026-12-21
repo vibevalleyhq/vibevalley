@@ -26,8 +26,7 @@ type App struct {
 	Toasts *design.ToastStack
 	Port   HostPort
 
-	// Reactive chrome signals (the 8 slice/conn/rev signals live exclusively on Store).
-	RouteSig          *myui.Signal[RouteID]
+	// Reactive chrome signals (the 8 slice/conn/rev signals and Router live exclusively on Store).
 	SidebarSig        *myui.Signal[bool]
 	SplitSig          *myui.Signal[bool]
 	SplitRatioSig     *myui.Signal[float32]
@@ -85,7 +84,6 @@ func NewAppWithStore(st *Store, dark bool) *App {
 		Env:               st.Env,
 		Voice:             NewVoiceController(),
 		Toasts:            design.NewToastStack(),
-		RouteSig:          myui.NewSignal[RouteID](RouteBoard),
 		SidebarSig:        myui.NewSignal[bool](true),
 		SplitSig:          myui.NewSignal[bool](false),
 		SplitRatioSig:     myui.NewSignal[float32](0.65),
@@ -307,26 +305,15 @@ func (a *App) SyncConnSignal() {
 	}
 }
 
-// SyncChromeSignals reconciles RouteSig, SidebarSig, SplitSig, Router path, and ConnStatus on the UI thread.
+// SyncChromeSignals reconciles SidebarSig, SplitSig, and ConnStatus on the UI thread.
 func (a *App) SyncChromeSignals() {
 	if a == nil {
 		return
 	}
 	a.mu.RLock()
-	route := a.Route
-	sub := a.SubRoute
 	sidebar := a.SidebarOpen
 	split := a.SplitPaneOpen
 	a.mu.RUnlock()
-	if a.RouteSig != nil && a.RouteSig.Peek() != route {
-		a.RouteSig.Set(route)
-	}
-	if a.Store != nil && a.Store.Router != nil && route != "" {
-		wantPath := string(route) + sub
-		if myui.Untrack(a.Store.Router.Path) != wantPath {
-			a.Store.Router.Replace(wantPath)
-		}
-	}
 	if a.SidebarSig != nil && a.SidebarSig.Peek() != sidebar {
 		a.SidebarSig.Set(sidebar)
 	}
@@ -358,11 +345,11 @@ func (a *App) BumpSlice(mask protocol.SliceMask) {
 	if a == nil {
 		return
 	}
-	if mask == protocol.SliceMaskEmpty || mask.Contains(protocol.SliceKindInbox) {
-		a.SyncVoiceFromInbox()
-	}
 	if a.Store != nil {
 		a.Store.AdvanceSlice(mask)
+	}
+	if mask == protocol.SliceMaskEmpty || mask.Contains(protocol.SliceKindInbox) {
+		a.SyncVoiceFromInbox()
 	}
 	a.SyncConnSignal()
 	if mask == protocol.SliceMaskEmpty && a.ChromeRev != nil {

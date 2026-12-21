@@ -99,7 +99,6 @@ func TestShellFineGrainedSliceSignalsDoNotRebuildUnrelatedViews(t *testing.T) {
 	b := bridge.NewBridge(nil)
 	b.SetStatus(bridge.ConnReady, "")
 	sh := desktop.NewDefaultShell(b, platform.NewHost())
-	sh.ReactiveMainView = true
 	sh.Navigate(string(state.RouteProjects))
 
 	var projectsRenders atomic.Int32

@@ -136,8 +136,8 @@ func (sc *boardScreen) renderIssueActions(app *App, iss protocol.Issue, p design
 
 // A gesture may outlive the slice from which it was rendered.
 func currentAction(app *App, iss protocol.Issue, act protocol.IssueAct) (protocol.IssueAction, bool) {
-	if b := app.Store.Bridge.Board(); b != nil && app.ActiveIssueID() == iss.Id {
-		for _, current := range b.Issues {
+	if app != nil && app.Store != nil && app.Store.Board != nil && app.ActiveIssueID() == iss.Id {
+		for _, current := range app.Store.Board.Peek().Issues {
 			if current.Id != iss.Id || current.Status != iss.Status || current.Stage.State != iss.Stage.State {
 				continue
 			}
@@ -167,10 +167,14 @@ func (d *actionDraft) submit(app *App, iss protocol.Issue, act protocol.IssueAct
 	}
 	d.busy.Set(true)
 	d.notice.Set(locales.BoardSubmitting())
+	var sessions []protocol.SessionView
+	if app != nil && app.Store != nil && app.Store.Sessions != nil {
+		sessions = slices.Clone(app.Store.Sessions.Peek().Sessions)
+	}
 	_ = app.Tasks.Go("mobile-issue-action", func(ctx context.Context) {
 		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()
-		err := runAction(ctx, app.Store.Bridge, iss, a, text)
+		err := runAction(ctx, app.Store.Bridge, sessions, iss, a, text)
 		//ward:allow off-thread-signal dispatched onto UI loop via Store.DispatchUI
 		app.Store.DispatchUI(func() {
 			d.busy.Set(false)
@@ -202,7 +206,7 @@ func (d *actionDraft) submit(app *App, iss protocol.Issue, act protocol.IssueAct
 
 var errUnknown = errors.New("unconfirmed issue result")
 
-func runAction(ctx context.Context, b *bridge.Bridge, iss protocol.Issue, a protocol.IssueAction, words string) error {
+func runAction(ctx context.Context, b *bridge.Bridge, sessions []protocol.SessionView, iss protocol.Issue, a protocol.IssueAction, words string) error {
 	if !bizboard.StageHasAct(iss.Stage, a.Act) {
 		return errUnknown
 	}
@@ -236,15 +240,13 @@ func runAction(ctx context.Context, b *bridge.Bridge, iss protocol.Issue, a prot
 		return nil
 	}
 	var sid string
-	if sessions := b.Sessions(); sessions != nil {
-		for _, session := range sessions.Sessions {
-			id, _ := session.IssueId()
-			if (id == iss.Id || session.Issue != nil && *session.Issue == iss.Id) && session.Phase.Tag == protocol.PhaseKindWorking {
-				if sid != "" {
-					return errors.New("ambiguous issue session")
-				}
-				sid = string(session.Id)
+	for _, session := range sessions {
+		id, _ := session.IssueId()
+		if (id == iss.Id || session.Issue != nil && *session.Issue == iss.Id) && session.Phase.Tag == protocol.PhaseKindWorking {
+			if sid != "" {
+				return errors.New("ambiguous issue session")
 			}
+			sid = string(session.Id)
 		}
 	}
 	var err error

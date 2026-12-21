@@ -295,8 +295,11 @@ func (d *composer) confirm(a *App, dest destination) {
 }
 
 func resolveActiveChannel(a *App, requested string) (string, []protocol.Channel) {
-	c := a.Store.Bridge.Collab()
-	if c == nil || c.Chat == nil || len(c.Chat.Channels) == 0 {
+	if a == nil || a.Store == nil || a.Store.Collab == nil {
+		return "", nil
+	}
+	c := a.Store.Collab.Peek()
+	if c.Chat == nil || len(c.Chat.Channels) == 0 {
 		return "", nil
 	}
 	channels := c.Chat.Channels

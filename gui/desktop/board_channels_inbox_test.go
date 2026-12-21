@@ -209,6 +209,7 @@ func newSeededWorkbench(t *testing.T) (*Workbench, *Shell, *stubInProc) {
 		t.Fatalf("AttachEmbedded: %v", err)
 	}
 	sh := NewShell(b, platform.NewHost(), true)
+	b.SetOnWakeSlice(sh.Store.SyncSignalsFromBridge)
 	wb := NewWorkbench()
 	wb.Bind(sh)
 	return wb, sh, stub

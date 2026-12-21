@@ -221,8 +221,9 @@ func (s *Shell) Commands() []design.CommandItem {
 		})
 	}
 
-	if s.Bridge != nil {
-		if board := s.Bridge.Board(); board != nil {
+	if s.Store != nil {
+		if s.Store.Board != nil {
+			board := s.Store.Board.Peek()
 			for _, iss := range board.Issues {
 				id := string(iss.Id)
 				title := fmt.Sprintf("#%d %s", iss.Number, iss.Title)
@@ -242,23 +243,25 @@ func (s *Shell) Commands() []design.CommandItem {
 				})
 			}
 		}
-		if collab := s.Bridge.Collab(); collab != nil && collab.Chat != nil {
-			for _, ch := range collab.Chat.Channels {
-				if ch.Archived != nil {
-					continue
+		if s.Store.Collab != nil {
+			if collab := s.Store.Collab.Peek(); collab.Chat != nil {
+				for _, ch := range collab.Chat.Channels {
+					if ch.Archived != nil {
+						continue
+					}
+					chID := ch.Id
+					label := strings.TrimSpace(ch.Title)
+					if label == "" && ch.Name != nil {
+						label = strings.TrimSpace(*ch.Name)
+					}
+					if label == "" {
+						label = chID
+					}
+					items = append(items, design.CommandItem{
+						ID: "channel-" + chID, Title: "#" + label, Category: catChannel, Icon: "chat", Shortcut: chID,
+						Action: func() { s.OpenTarget(state.RouteChannels, chID) },
+					})
 				}
-				chID := ch.Id
-				label := strings.TrimSpace(ch.Title)
-				if label == "" && ch.Name != nil {
-					label = strings.TrimSpace(*ch.Name)
-				}
-				if label == "" {
-					label = chID
-				}
-				items = append(items, design.CommandItem{
-					ID: "channel-" + chID, Title: "#" + label, Category: catChannel, Icon: "chat", Shortcut: chID,
-					Action: func() { s.OpenTarget(state.RouteChannels, chID) },
-				})
 			}
 		}
 	}

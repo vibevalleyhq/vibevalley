@@ -39,11 +39,18 @@ func (panel computerPanel) presentation(inbox *protocol.InboxSlice, connected bo
 // Called by both island and window refreshes. Wire data may arrive before
 // the RPC callback, after a timeout, or with a reconnect.
 func (s *Shell) computerSnapshot() (*protocol.InboxSlice, computerPanel, bool) {
-	status, _ := s.Bridge.Status()
-	connected := status == bridge.ConnReady
+	connected := false
+	if s.Bridge != nil {
+		status, _ := s.Bridge.Status()
+		connected = status == bridge.ConnReady
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	inbox := s.Bridge.Inbox()
+	var inboxVal protocol.InboxSlice
+	if s.Store != nil && s.Store.Inbox != nil {
+		inboxVal = s.Store.Inbox.Peek()
+	}
+	inbox := &inboxVal
 	panel := &s.computer
 	stopped := inbox.ComputerTakeover != nil && inbox.ComputerTakeover.Tripped
 	staleReset := panel.awaitingSlice && stopped && panel.minUpdatedAt > 0 && inbox.ComputerTakeover.UpdatedAt <= panel.minUpdatedAt

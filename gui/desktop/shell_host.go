@@ -80,16 +80,16 @@ func (s *Shell) resolveIslandClickTarget(id string) island.IslandClickTarget {
 			return cached
 		}
 	}
-	if s.Bridge != nil {
-		if sessions := s.Bridge.Sessions(); sessions != nil {
-			for _, sess := range sessions.Sessions {
+	if s.Store != nil {
+		if s.Store.Sessions != nil {
+			for _, sess := range s.Store.Sessions.Peek().Sessions {
 				if string(sess.Id) == id {
 					return island.ClickTargetForSession(sess)
 				}
 			}
 		}
-		if board := s.Bridge.Board(); board != nil {
-			for _, iss := range board.Issues {
+		if s.Store.Board != nil {
+			for _, iss := range s.Store.Board.Peek().Issues {
 				if string(iss.Id) == id || fmt.Sprintf("%d", iss.Number) == id || fmt.Sprintf("i%d", iss.Number) == id {
 					return island.IslandClickTarget{Kind: island.IslandTargetIssue, IssueID: string(iss.Id)}
 				}
@@ -104,16 +104,26 @@ func (s *Shell) resolveIslandClickTarget(id string) island.IslandClickTarget {
 
 // SyncIsland projects the latest StateFeed slices and Voice state into the Dynamic Island controller.
 func (s *Shell) SyncIsland() island.GlancePulse {
-	if s == nil || s.Island == nil || s.Bridge == nil {
+	if s == nil || s.Island == nil || s.Store == nil {
 		return island.GlancePulse{Kind: island.PulseNone}
 	}
 	s.mu.RLock()
 	isEn := s.Locale == protocol.LocaleEn
 	s.mu.RUnlock()
 	inbox, panel, connected := s.computerSnapshot()
+	var board *protocol.BoardSlice
+	if s.Store.Board != nil {
+		v := s.Store.Board.Peek()
+		board = &v
+	}
+	var sessions *protocol.SessionsSlice
+	if s.Store.Sessions != nil {
+		v := s.Store.Sessions.Peek()
+		sessions = &v
+	}
 	glance, targets := island.BuildGlanceAndTargetsFromSlices(
-		s.Bridge.Board(),
-		s.Bridge.Sessions(),
+		board,
+		sessions,
 		inbox,
 		s.Voice != nil && s.Voice.Snapshot().Active,
 		s.Island.Settings(),

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
@@ -91,9 +92,35 @@ func (a *App) CurrentRoute() RouteID {
 	return a.Route
 }
 
+// CurrentRouteReactive derives the active top-level RouteID reactively from Store.Router.Path().
+func (a *App) CurrentRouteReactive() RouteID {
+	if a == nil {
+		return RouteBoard
+	}
+	if a.Store != nil && a.Store.Router != nil {
+		route, _, _ := ParseRoutePath(a.Store.Router.Path())
+		return route
+	}
+	return a.CurrentRoute()
+}
+
+// CurrentRoutePath derives the active (RouteID, subRoute) reactively from Store.Router.Path().
+func (a *App) CurrentRoutePath() (RouteID, string) {
+	if a == nil {
+		return RouteBoard, ""
+	}
+	if a.Store != nil && a.Store.Router != nil {
+		route, sub, _ := ParseRoutePath(a.Store.Router.Path())
+		return route, sub
+	}
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	return a.Route, a.SubRoute
+}
+
 // Navigate switches the active route and optional sub-route / query string, clearing any return trail.
 func (a *App) Navigate(path string) {
-	a.navigate(path, false, true)
+	a.navigate(path, false)
 }
 
 // NavigateFrom navigates while recording the previous route on the return stack.
@@ -113,10 +140,10 @@ func (a *App) NavigateFrom(path string) {
 		a.sources = append(a.sources, prev)
 		a.mu.Unlock()
 	}
-	a.navigate(path, true, true)
+	a.navigate(path, true)
 }
 
-func (a *App) navigate(path string, retainSource bool, pushRouter bool) {
+func (a *App) navigate(path string, retainSource bool) {
 	if a == nil {
 		return
 	}
@@ -135,7 +162,7 @@ func (a *App) navigate(path string, retainSource bool, pushRouter bool) {
 	a.SubRoute = nextSub
 	a.mu.Unlock()
 
-	if pushRouter && a.Store != nil && a.Store.Router != nil {
+	if a.Store != nil && a.Store.Router != nil {
 		a.Store.Router.Push(canonical)
 	}
 	if a.Port.OnRouteNavigated != nil {
@@ -162,6 +189,7 @@ func (a *App) SyncLocationFromRouter(loc string) {
 	if !changed {
 		return
 	}
+	a.navigationEpoch.Add(1)
 	if a.Port.OnRouteNavigated != nil {
 		a.Port.OnRouteNavigated(prevRoute, nextRoute)
 	}
@@ -292,13 +320,12 @@ func (a *App) OpenIssueNumber(number uint32) {
 	if a == nil {
 		return
 	}
-	if a.Bridge != nil {
-		if board := a.Bridge.Board(); board != nil {
-			for _, issue := range board.Issues {
-				if issue.Number == int64(number) {
-					a.OpenTarget(RouteBoard, string(issue.Id))
-					return
-				}
+	if a.Store != nil && a.Store.Board != nil {
+		board := a.Store.Board.Peek()
+		for _, issue := range board.Issues {
+			if issue.Number == int64(number) {
+				a.OpenTarget(RouteBoard, string(issue.Id))
+				return
 			}
 		}
 	}
@@ -323,7 +350,28 @@ func (a *App) ReturnToSource() bool {
 		a.unavailable(prev.route)
 		prev.sub = ""
 	}
-	a.navigate(string(prev.route)+prev.sub, true, true)
+	target := string(prev.route) + prev.sub
+	if a.Store != nil && a.Store.Router != nil && myui.Untrack(a.Store.Router.CanGoBack) {
+		a.navigationEpoch.Add(1)
+		a.Store.Router.Back()
+		if myui.Untrack(a.Store.Router.Path) != target {
+			a.Store.Router.Replace(target)
+		}
+		a.mu.Lock()
+		prevRoute := a.Route
+		a.Route = prev.route
+		a.SubRoute = prev.sub
+		a.mu.Unlock()
+		if a.Port.OnRouteNavigated != nil {
+			a.Port.OnRouteNavigated(prevRoute, prev.route)
+		}
+		if a.Port.OnLocationChanged != nil {
+			a.Port.OnLocationChanged(target)
+		}
+		a.BumpChrome()
+		return true
+	}
+	a.navigate(target, true)
 	return true
 }
 
@@ -340,13 +388,12 @@ func (a *App) ReturnLabel() string {
 	prev := a.sources[len(a.sources)-1]
 	a.mu.RUnlock()
 	name := a.destinationName(prev.route)
-	if prev.route == RouteBoard && a.Bridge != nil && prev.object != "" {
-		if b := a.Bridge.Board(); b != nil {
-			for _, issue := range b.Issues {
-				if string(issue.Id) == prev.object {
-					name = fmt.Sprintf("%s #%d", name, issue.Number)
-					break
-				}
+	if prev.route == RouteBoard && a.Store != nil && a.Store.Board != nil && prev.object != "" {
+		board := a.Store.Board.Peek()
+		for _, issue := range board.Issues {
+			if string(issue.Id) == prev.object {
+				name = fmt.Sprintf("%s #%d", name, issue.Number)
+				break
 			}
 		}
 	}

@@ -112,7 +112,6 @@ type Shell struct {
 	PaletteState        *design.CommandPaletteState
 
 	// View & router hooks wired by Workbench or tests.
-	ReactiveMainView    bool
 	RenderRouter        func(r *myui.Route)
 	OnRouterLocation    func(loc string)
 	RenderMainView      func(s *Shell)

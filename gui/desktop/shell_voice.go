@@ -22,17 +22,15 @@ func (s *Shell) EmergencyStopComputerAndVoiceTask() {
 func (s *Shell) renderLiveVoiceStrip(p design.Palette) {
 	myui.Dynamic(func() {
 		_ = s.ChromeRev.Get()
-		if s.Store.Inbox != nil {
-			_ = s.Store.Inbox.Get()
-		}
-		route := s.RouteSig.Get()
+		route := s.CurrentRouteReactive()
 		if route == state.RouteInbox {
 			return
 		}
 		snap := s.Voice.Snapshot()
 		var inbox *protocol.InboxSlice
-		if s.Bridge != nil {
-			inbox = s.Bridge.Inbox()
+		if s.Store != nil && s.Store.Inbox != nil {
+			v := s.Store.Inbox.Get()
+			inbox = &v
 		}
 		inboxActive := inbox != nil && (inbox.Call == protocol.CallStateConnecting || inbox.Call == protocol.CallStateLive)
 		if !snap.Active && !inboxActive {

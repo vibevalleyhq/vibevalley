@@ -200,14 +200,12 @@ func (sc *notesScreen) renderDetail(a *App, noteID protocol.NoteId, p design.Pal
 					title := sc.titleOf(noteID)
 					bodyWidth := max(1, myui.Current().Size().Get().Width-32)
 					var issues []protocol.Issue
-					if a.Store != nil && a.Store.Bridge != nil {
-						if brd := a.Store.Bridge.Board(); brd != nil {
-							issues = brd.Issues
-						}
+					if a.Store != nil && a.Store.Board != nil {
+						issues = a.Store.Board.Get().Issues
 					}
 					openIssue := func(number uint32) {
-						if board := a.Store.Bridge.Board(); board != nil {
-							for _, issue := range board.Issues {
+						if a.Store != nil && a.Store.Board != nil {
+							for _, issue := range a.Store.Board.Peek().Issues {
 								if issue.Number == int64(number) && issue.Id != "" {
 									sc.notice.Set("")
 									a.OpenIssue(issue.Id)

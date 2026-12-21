@@ -22,26 +22,28 @@ func (w *Workbench) bindTargets(s *Shell) {
 		return ""
 	}
 	s.OnSelectTarget = func(route state.RouteID, id string) bool {
-		if s.Bridge == nil {
+		if s.Store == nil {
 			return false
 		}
 		switch route {
 		case state.RouteBoard:
 			return w.Board.LocateIssue(s.App, protocol.IssueId(id))
 		case state.RouteChannels:
-			if c := s.Bridge.Collab(); c != nil && c.Chat != nil {
-				for _, channel := range c.Chat.Channels {
-					if channel.Id == id && channel.Archived == nil {
-						if w.Channels.SelectedChannel() != id || s.Route == state.RouteChannels {
-							w.Channels.LocateChannel(s.App, id)
+			if s.Store.Collab != nil {
+				if c := s.Store.Collab.Peek(); c.Chat != nil {
+					for _, channel := range c.Chat.Channels {
+						if channel.Id == id && channel.Archived == nil {
+							if w.Channels.SelectedChannel() != id || s.Route == state.RouteChannels {
+								w.Channels.LocateChannel(s.App, id)
+							}
+							return true
 						}
-						return true
 					}
 				}
 			}
 		case state.RouteSessions:
-			if ss := s.Bridge.Sessions(); ss != nil {
-				for _, session := range ss.Sessions {
+			if s.Store.Sessions != nil {
+				for _, session := range s.Store.Sessions.Peek().Sessions {
 					if string(session.Id) == id {
 						w.Sessions.OpenTrajectory(session)
 						return true

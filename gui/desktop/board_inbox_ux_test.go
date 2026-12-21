@@ -449,7 +449,8 @@ func TestDashboardUX022_094ProgressiveDisclosureAndWorkStatePriority(t *testing.
 		Words:  protocol.InboxWords{Title: "Approve shell.exec", Body: "Needs approval"},
 	})
 	sh.Bridge.ApplyBundle(protocol.SliceMaskInbox, protocol.SliceBundle{Seq: 2, Inbox: inbox})
-	sh.Route = state.RouteID("/dashboard")
+	sh.BumpSlice(protocol.SliceMaskInbox)
+	sh.Navigate("/dashboard")
 
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()

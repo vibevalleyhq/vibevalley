@@ -47,7 +47,7 @@ func TestVV073AgentsDeleteTwoStepAndRPCErrorHandling(t *testing.T) {
 
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
-	sh.Route = state.RouteID("/agents")
+	sh.Navigate("/agents")
 	sh.Bump()
 	tester.Frame()
 
@@ -181,7 +181,7 @@ func TestVV073AgentsApproveToolResolvesRealPendingApproval(t *testing.T) {
 
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
-	sh.Route = state.RouteID("/agents")
+	sh.Navigate("/agents")
 	sh.Bump()
 	tester.Frame()
 	if err := tester.Click("Select Agent worker-claude"); err != nil {

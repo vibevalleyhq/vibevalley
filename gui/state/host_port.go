@@ -397,9 +397,7 @@ func (a *App) View() {
 				return false
 			}).
 			Children(func() {
-				myui.DynamicOn(func() RouteID {
-					return a.RouteSig.Get()
-				}, func(_ RouteID) {
+				myui.DynamicOn(a.CurrentRouteReactive, func(_ RouteID) {
 					if a.RenderView != nil {
 						a.RenderView(a)
 					}

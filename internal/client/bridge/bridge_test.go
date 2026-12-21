@@ -31,7 +31,7 @@ func (f *fakeInProc) SubscribeSlices(onUpdate func(protocol.SliceMask, protocol.
 
 func TestEmbeddedBridgeZeroCopyAndOptimisticSettlement(t *testing.T) {
 	var wakes atomic.Int32
-	b := bridge.NewBridge(func() { wakes.Add(1) })
+	b := bridge.NewBridge(func(protocol.SliceMask) { wakes.Add(1) })
 	defer b.Close()
 
 	inproc := &fakeInProc{

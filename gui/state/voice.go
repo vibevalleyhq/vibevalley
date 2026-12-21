@@ -279,10 +279,11 @@ func (a *App) VoiceState() VoiceSnapshot {
 
 // SyncVoiceFromInbox synchronizes App.Voice with the latest InboxSlice projection.
 func (a *App) SyncVoiceFromInbox() bool {
-	if a == nil || a.Voice == nil || a.Bridge == nil {
+	if a == nil || a.Voice == nil || a.Store == nil || a.Store.Inbox == nil {
 		return false
 	}
-	return a.Voice.SyncFromInbox(a.Bridge.Inbox())
+	inbox := a.Store.Inbox.Peek()
+	return a.Voice.SyncFromInbox(&inbox)
 }
 
 // StartVoiceCall initiates a full-duplex MOSS Live voice session and syncs RPC status.
@@ -315,8 +316,8 @@ func (a *App) StartVoiceCall(contextLabel string) {
 			}
 			if st.State != "" {
 				var seq int64
-				if inbox := a.Bridge.Inbox(); inbox != nil {
-					seq = inbox.Seq
+				if a.Store != nil && a.Store.Inbox != nil {
+					seq = a.Store.Inbox.Peek().Seq
 				}
 				a.Voice.ApplyRemoteStatus(st, seq)
 				a.BumpChrome()
@@ -349,8 +350,8 @@ func (a *App) StopVoiceCall(reason string) {
 		a.UpdateOnMain(func() {
 			if err == nil && st.State != "" {
 				var seq int64
-				if inbox := a.Bridge.Inbox(); inbox != nil {
-					seq = inbox.Seq
+				if a.Store != nil && a.Store.Inbox != nil {
+					seq = a.Store.Inbox.Peek().Seq
 				}
 				a.Voice.ApplyRemoteStatus(st, seq)
 				a.BumpChrome()
@@ -395,8 +396,8 @@ func (a *App) SetVoiceMuted(muted bool) {
 		a.UpdateOnMain(func() {
 			if err == nil && st.State != "" {
 				var seq int64
-				if inbox := a.Bridge.Inbox(); inbox != nil {
-					seq = inbox.Seq
+				if a.Store != nil && a.Store.Inbox != nil {
+					seq = a.Store.Inbox.Peek().Seq
 				}
 				a.Voice.ApplyRemoteStatus(st, seq)
 				a.BumpChrome()

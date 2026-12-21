@@ -154,6 +154,7 @@ func newSeededWorkbenchWithPrefs(t *testing.T, prefsDir string) (*Workbench, *Sh
 		t.Fatalf("AttachEmbedded: %v", err)
 	}
 	sh := NewShellWithOptions(b, platform.NewHost(), false, Options{PrefsDir: prefsDir})
+	b.SetOnWakeSlice(sh.Store.SyncSignalsFromBridge)
 	sh.OpeningVisible = false
 	wb := NewWorkbench()
 	wb.Bind(sh)

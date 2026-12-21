@@ -74,6 +74,7 @@ func controlShell(t *testing.T) (*desktop.Shell, *controlTransport, *myui.Tester
 	}
 	t.Cleanup(b.Close)
 	sh := desktop.NewShell(b, platform.NewHost(), false)
+	b.SetOnWakeSlice(sh.Store.SyncSignalsFromBridge)
 	t.Cleanup(sh.Close)
 	sh.ToggleSidebar()
 	sh.Island.UpdateSettings(&hostproto.HostIslandPayload{Enabled: new(false)})

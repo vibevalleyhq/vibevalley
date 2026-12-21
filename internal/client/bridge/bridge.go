@@ -66,14 +66,12 @@ type Bridge struct {
 	inproc      InProcTransport
 	unsub       func()
 	remote      *RemoteTransport
-	onWake      func()
 	onWakeSlice func(mask protocol.SliceMask)
 	epoch       atomic.Uint64
 }
 
 // SetOnWakeSlice registers a slice-aware wakeup callback that receives the exact SliceMask
 // updated on each ApplyBundle/CallOptimistic (or SliceMaskEmpty on status/connection changes).
-// When set, it takes precedence over the legacy zero-arg onWake callback.
 func (b *Bridge) SetOnWakeSlice(fn func(mask protocol.SliceMask)) {
 	b.mu.Lock()
 	b.onWakeSlice = fn
@@ -81,12 +79,12 @@ func (b *Bridge) SetOnWakeSlice(fn func(mask protocol.SliceMask)) {
 }
 
 // NewBridge initializes a Bridge in booting state with empty initialized slices.
-func NewBridge(onWake func()) *Bridge {
+func NewBridge(onWakeSlice func(protocol.SliceMask)) *Bridge {
 	b := &Bridge{
-		optimistic: NewOptimisticTracker(),
-		mode:       ModeEmbedded,
-		status:     ConnBooting,
-		onWake:     onWake,
+		optimistic:  NewOptimisticTracker(),
+		mode:        ModeEmbedded,
+		status:      ConnBooting,
+		onWakeSlice: onWakeSlice,
 	}
 	b.board.Store(&protocol.BoardSlice{})
 	b.sessions.Store(&protocol.SessionsSlice{})
@@ -335,13 +333,8 @@ func (b *Bridge) bumpAndWake(mask protocol.SliceMask) {
 	b.epoch.Add(1)
 	b.mu.RLock()
 	wakeSlice := b.onWakeSlice
-	wake := b.onWake
 	b.mu.RUnlock()
 	if wakeSlice != nil {
 		wakeSlice(mask)
-		return
-	}
-	if wake != nil {
-		wake()
 	}
 }
