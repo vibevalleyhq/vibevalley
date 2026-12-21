@@ -45,7 +45,7 @@ func (pg *Page) replyInThread(s *state.App, key string, root *protocol.ChatMessa
 	sendKey := d.sendKey
 	send := func(id string) {
 		req := protocol.SayRequest{Id: id, Text: body, SendKey: &sendKey}
-		pg.callRPCVoid(s, "reply-in-thread-"+key, 10*time.Second, protocol.OpChannelMessageSend, req, func(err error) {
+		s.CallOpVoid(pg.ensureTasks(), "channels-reply-in-thread-"+key, 10*time.Second, protocol.OpChannelMessageSend, req, func(err error) {
 			d.sending.Set(false)
 			if err != nil {
 				s.NotifyError(locales.ChannelReplyNotSent(), err)
@@ -64,7 +64,7 @@ func (pg *Page) replyInThread(s *state.App, key string, root *protocol.ChatMessa
 		send(d.threadID)
 		return
 	}
-	pg.callRPC(s, "open-thread-"+key, 10*time.Second, protocol.OpChannelThreadCreate, protocol.ChannelThreadCreateInput{Id: root.Id}, func(id string, err error) {
+	s.CallOp(pg.ensureTasks(), "channels-open-thread-"+key, 10*time.Second, protocol.OpChannelThreadCreate, protocol.ChannelThreadCreateInput{Id: root.Id}, func(id string, err error) {
 		if err != nil || strings.TrimSpace(id) == "" {
 			d.sending.Set(false)
 			s.NotifyError(locales.ChannelThreadNotReady(), err)

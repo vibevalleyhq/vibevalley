@@ -42,7 +42,15 @@ func (pg *Page) renderBoardStart(s *state.App, p design.Palette) {
 			design.Text(locales.BoardStartHint(), design.RoleBody, p, style.TextColor(p.Muted), style.TextAlign(style.Center), style.MaxWidth(style.Fill))
 			myui.Row().Style(style.MaxWidth(style.Fill), style.PaddingTop(10), style.Gap(10), style.Wrap(true), style.Justify(style.Center)).Children(func() {
 				design.Button(locales.BoardOpenProject(), design.ButtonOptions{LeadingIcon: "folder", Tone: design.ButtonPrimary, Size: design.ControlSizeLG}, p).
-					Key("board-open-project").Disabled(pg.OnOpenProject == nil).OnClick(func() { pg.OnOpenProject(s) })
+					Key("board-open-project").OnClick(func() {
+					if pg.OnOpenProject != nil {
+						pg.OnOpenProject(s)
+						return
+					}
+					if s != nil {
+						s.NavigateFrom(string(state.RouteProjects))
+					}
+				})
 				design.Button(locales.BoardWriteFirstIssue(), design.ButtonOptions{LeadingIcon: "add", Tone: design.ButtonSecondary, Size: design.ControlSizeLG}, p).
 					Key("board-first-issue").OnClick(func() { pg.triggerNewIssue(s) })
 			})

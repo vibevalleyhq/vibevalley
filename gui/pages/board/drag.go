@@ -297,28 +297,18 @@ func (pg *Page) moveIssueOptimistic(s *state.App, id protocol.IssueId, from, to 
 	if fromNorm == toNorm {
 		beforeStr := string(before)
 		req := protocol.IssueUpdateInput{Id: string(id), Before: &beforeStr}
-		if !s.HasLiveWindow() {
-			_, err := s.Bridge.Call(context.Background(), protocol.OpIssueUpdate, req)
+		s.CallOp(pg.ensureTasks(), "board-move-"+string(id), 8*time.Second, protocol.OpIssueUpdate, req, func(_ protocol.AppliedIssue, err error) {
 			onDone(err)
-		} else {
-			pg.callAsync(s, "move-"+string(id), 8*time.Second, protocol.OpIssueUpdate, req, func(_ protocol.AppliedIssue, err error) {
-				onDone(err)
-			})
-		}
+		})
 	} else {
 		inp := protocol.IssueStatusUpdateInput{Id: string(id), Status: toNorm, RequestKey: &reqKey}
 		if before != "" && before != id {
 			beforeStr := string(before)
 			inp.Edit = &protocol.IssueUpdate{Before: &beforeStr}
 		}
-		if !s.HasLiveWindow() {
-			_, err := s.Bridge.Call(context.Background(), protocol.OpIssueStatusUpdate, inp)
+		s.CallOp(pg.ensureTasks(), "board-move-"+string(id), 8*time.Second, protocol.OpIssueStatusUpdate, inp, func(_ protocol.AppliedIssue, err error) {
 			onDone(err)
-		} else {
-			pg.callAsync(s, "move-"+string(id), 8*time.Second, protocol.OpIssueStatusUpdate, inp, func(_ protocol.AppliedIssue, err error) {
-				onDone(err)
-			})
-		}
+		})
 	}
 	if recordUndo && undoID > 0 {
 		title := uxText(s,

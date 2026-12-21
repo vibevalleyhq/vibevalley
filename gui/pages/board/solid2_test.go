@@ -2,13 +2,16 @@ package board
 
 import (
 	"encoding/json"
+	"errors"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/locales"
 )
 
 func waitForBoardAsync(t *testing.T, tt *myui.Tester, cond func() bool) {
@@ -42,7 +45,7 @@ func TestBoardStampsDriveRepoReloadWithoutCatalog(t *testing.T) {
 		case protocol.OpIssueTriageList.Op():
 			triageCalls.Add(1)
 			raw, _ := json.Marshal([]protocol.BacklogTriageSuggestion{
-				{Id: "tri-1", IssueId: "iss-1", IssueNumber: 101, IssueTitle: "Implement native Kanban", Summary: "Ready for todo"},
+				{Id: "tri-1", IssueId: "iss-1", IssueNumber: 101, IssueTitle: "Implement native Kanban", Summary: "Ready for todo", Source: protocol.ActorKindAgent},
 			})
 			return bridge.CallReply{Payload: raw}, nil
 		}
@@ -99,5 +102,73 @@ func TestBoardStampsDriveRepoReloadWithoutCatalog(t *testing.T) {
 	if len(tt.Untracked()) != 0 || len(tt.StaticEffects()) != 0 || len(tt.StoreWrites()) != 0 || len(tt.OwnedWrites()) != 0 {
 		t.Fatalf("reactive issues: untracked=%v static=%v storeWrites=%v ownedWrites=%v",
 			tt.Untracked(), tt.StaticEffects(), tt.StoreWrites(), tt.OwnedWrites())
+	}
+}
+
+func TestBoardAsyncErrorBannerAndRetry(t *testing.T) {
+	pg, s, tr := newTestBoardHarness(t)
+	defer pg.Close()
+
+	var attempts atomic.Int32
+	tr.callFn = func(op string, _ json.RawMessage) (bridge.CallReply, error) {
+		if op == protocol.OpIssueTriageList.Op() {
+			if attempts.Add(1) == 1 {
+				return bridge.CallReply{}, errors.New("triage backend unavailable")
+			}
+			raw, _ := json.Marshal([]protocol.BacklogTriageSuggestion{
+				{Id: "tri-retry", IssueId: "iss-1", IssueNumber: 101, IssueTitle: "Recovered", Summary: "OK", Source: protocol.ActorKindAgent},
+			})
+			return bridge.CallReply{Payload: raw}, nil
+		}
+		return bridge.CallReply{}, nil
+	}
+
+	tt := myui.NewTester(func() { pg.Render(s) }, 1400, 900)
+	defer tt.Close()
+	tt.Frame()
+
+	var bundle protocol.SliceBundle
+	bundle.Ops.Seq = 2
+	bundle.Ops.Stamps = protocol.DomainStamps{Issues: 1}
+	s.Bridge.ApplyBundle(protocol.SliceMaskOps, bundle)
+	s.BumpSlice(protocol.SliceMaskOps)
+
+	waitForBoardAsync(t, tt, func() bool {
+		_, ok := tt.Find("board-async-error-triage")
+		return ok
+	})
+	if _, ok := tt.Find("board-async-error-triage"); !ok {
+		t.Fatal("expected board-async-error-triage banner on triage RPC error")
+	}
+
+	if err := tt.Click("board-async-retry-triage"); err != nil {
+		t.Fatalf("click board-async-retry-triage: %v", err)
+	}
+	waitForBoardAsync(t, tt, func() bool {
+		_, errVisible := tt.Find("board-async-error-triage")
+		return !errVisible && len(pg.ensureExtra().triageItems) == 1
+	})
+	if got := len(pg.ensureExtra().triageItems); got != 1 {
+		t.Fatalf("expected 1 triage item after retry, got %d", got)
+	}
+	if len(tt.Untracked()) != 0 || len(tt.StaticEffects()) != 0 || len(tt.StoreWrites()) != 0 || len(tt.OwnedWrites()) != 0 {
+		t.Fatalf("reactive issues: untracked=%v static=%v storeWrites=%v ownedWrites=%v",
+			tt.Untracked(), tt.StaticEffects(), tt.StoreWrites(), tt.OwnedWrites())
+	}
+}
+
+func TestBoardStartFallbackNavigatesToProjects(t *testing.T) {
+	pg, sh, _ := newTestBoardHarness(t)
+	defer pg.Close()
+	pg.OnOpenProject = nil
+	sh.Bridge.ApplyBundle(protocol.SliceMaskBoard, protocol.SliceBundle{Seq: 2, Board: protocol.BoardSlice{Seq: 2}})
+
+	tt, click := boardWorkflowScreen(t, sh)
+	click(locales.BoardOpenProject())
+	if sh.CurrentRoute() != state.RouteProjects {
+		t.Fatalf("expected fallback navigation to RouteProjects, got %s", sh.CurrentRoute())
+	}
+	if len(tt.Untracked()) != 0 || len(tt.StaticEffects()) != 0 || len(tt.OwnedWrites()) != 0 {
+		t.Fatalf("reactive issues: untracked=%v static=%v ownedWrites=%v", tt.Untracked(), tt.StaticEffects(), tt.OwnedWrites())
 	}
 }

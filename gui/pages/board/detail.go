@@ -20,7 +20,6 @@ func (pg *Page) renderIssueDetailModal(s *state.App, p design.Palette) {
 		pg.leaveBody(s)
 		pg.SelectedIssueID = ""
 		ps := ensureBoardParity(ex)
-		ps.chatDrawerOpen = false
 		if ps.chatOpenSig != nil {
 			ps.chatOpenSig.Set(false)
 		}
@@ -71,8 +70,7 @@ func (pg *Page) renderIssueMetaBlock(
 ) {
 	myui.Dynamic(func() {
 		_ = boardSliceGet(s)
-		s.TrackRev()
-		_ = ex.modalMetaRev.Get()
+		state.TrackLocal(ex.modalMetaRev)
 		iss, _, _, _ := lookupIssue()
 		if iss == nil {
 			return

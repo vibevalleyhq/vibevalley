@@ -74,8 +74,15 @@ func (pg *Page) BindChannelMachine(s *state.App, channelID, machineID string) er
 	return err
 }
 
+func (pg *Page) bindingMeta(ex *channelComposerExtra) bindingMetaAsyncResult {
+	if ex == nil || ex.bindingAsync == nil {
+		return bindingMetaAsyncResult{}
+	}
+	return ex.bindingAsync.Peek()
+}
+
 func (pg *Page) availableChannelAgents(ex *channelComposerExtra) []protocol.Agent {
-	cached := append([]protocol.Agent(nil), getChannelUX(ex).cachedAgents...)
+	cached := pg.bindingMeta(ex).agents
 
 	hasOrch := false
 	out := make([]protocol.Agent, 0, len(cached)+1)
@@ -97,6 +104,10 @@ func (pg *Page) availableChannelAgents(ex *channelComposerExtra) []protocol.Agen
 		}}, out...)
 	}
 	return out
+}
+
+func (pg *Page) availableChannelRepos(ex *channelComposerExtra) []protocol.RepoSummary {
+	return append([]protocol.RepoSummary(nil), pg.bindingMeta(ex).repos...)
 }
 
 func (pg *Page) resolveBoundAgentDisplay(ex *channelComposerExtra, agentID string) string {
@@ -193,7 +204,7 @@ func (pg *Page) renderChannelResidentBindingMenu(
 	popSig *myui.Signal[bool],
 ) {
 	agents := pg.availableChannelAgents(ex)
-	repos := append([]protocol.RepoSummary(nil), getChannelUX(ex).cachedRepos...)
+	repos := pg.availableChannelRepos(ex)
 
 	curAgent := ""
 	curRepo := ""

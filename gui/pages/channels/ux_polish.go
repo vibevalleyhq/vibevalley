@@ -514,7 +514,7 @@ func (pg *Page) renderChannelConnectorBacklogBanner(s *state.App, p design.Palet
 						u.dismissedBacklog[string(cs.Id)] = cs.Pending
 					}
 					cfg := protocol.ConnectorOutboxSettings{AutoDropExcess: true, MaxPending: 50, MaxAgeHours: 24}
-					pg.callRPC(s, "connector-outbox-settings-save", 5*time.Second, protocol.OpSettingUpdate, protocol.SettingsUpdate{ConnectorOutbox: &cfg}, nil)
+					s.CallOp(pg.ensureTasks(), "channels-connector-outbox-settings-save", 5*time.Second, protocol.OpSettingUpdate, protocol.SettingsUpdate{ConnectorOutbox: &cfg}, nil)
 					if zh {
 						s.NotifyInfo("已开启自动清理", "超过上限的未投递消息将自动丢弃")
 					} else {

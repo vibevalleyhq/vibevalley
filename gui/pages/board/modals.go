@@ -94,9 +94,6 @@ func (pg *Page) renderBoardShortcutsModal(s *state.App, p design.Palette) {
 		Title:      locales.BoardBoardShortcuts(),
 		CloseLabel: locales.CommonClose(),
 		Width:      360,
-		OnClose: func() {
-			ex.kb.HelpOpen = false
-		},
 		Body: func() {
 			myui.Column().Label("shortcuts").Style(style.Gap(8), style.Width(style.Percent(100)), style.MinWidth(0)).Children(func() {
 				for _, pair := range [][2]string{

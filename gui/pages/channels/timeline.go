@@ -215,7 +215,7 @@ func (pg *Page) renderChannelTimelinePane(s *state.App, p design.Palette) {
 					myui.Column().Style(style.Grow(1), style.Height(style.Percent(100)), style.MinWidth(0)).Children(func() {
 						// Virtualized timeline myui.List centered to the composer width with FollowEnd and scroll anchor compensation.
 						myui.Box().Style(style.Position(style.Relative), style.Grow(1), style.Width(style.Percent(100)), style.MinHeight(0)).Children(func() {
-							panelOpenSig := getChannelUX(ex).rightPanelOpenSig
+							panelSig := ex.rightPanelSig
 
 							rowsMemo := myui.NewMemoFunc(func() []chanTimelineRow {
 								trackChannelTimeline(s, ex.timelineRev)
@@ -371,7 +371,7 @@ func (pg *Page) renderChannelTimelinePane(s *state.App, p design.Palette) {
 											return 3
 										}),
 										style.PaddingX(func() float32 {
-											if panelOpenSig != nil && panelOpenSig.Get() {
+											if panelSig != nil && panelSig.Get() != ChannelPanelNone {
 												return 12
 											}
 											return 20

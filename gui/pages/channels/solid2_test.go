@@ -2,7 +2,9 @@ package channels
 
 import (
 	"encoding/json"
+	"errors"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -149,5 +151,53 @@ func TestChannelsStampsDriveSelectiveReloadWithoutMutexes(t *testing.T) {
 	}
 	if ow := tt.OwnedWrites(); len(ow) != 0 {
 		t.Fatalf("expected 0 owned writes, got %v", ow)
+	}
+}
+
+func TestChannelsBindingAsyncErrorBannerAndRetry(t *testing.T) {
+	pg, s, tr := newSeededChannelsHarness(t)
+
+	var agentAttempts atomic.Int32
+	tr.callFn = func(op string, _ json.RawMessage) (bridge.CallReply, error) {
+		switch op {
+		case protocol.OpAgentList.Op():
+			if agentAttempts.Add(1) == 1 {
+				return bridge.CallReply{}, errors.New("agent catalog offline")
+			}
+			raw, _ := json.Marshal([]protocol.Agent{{
+				Id: "he", Name: "小何", Enabled: true,
+				Role: protocol.AgentRoleWorker, Mode: protocol.AgentExecutionModeManaged,
+				PersonaMode: protocol.PersonaModeAppend,
+				Look:        protocol.Look{Build: protocol.BuildBiped, Head: protocol.HeadRounded},
+			}})
+			return bridge.CallReply{Payload: raw}, nil
+		case protocol.OpRepoList.Op():
+			raw, _ := json.Marshal([]protocol.RepoSummary{{Name: "core-gateway"}})
+			return bridge.CallReply{Payload: raw}, nil
+		default:
+			return bridge.CallReply{}, nil
+		}
+	}
+
+	tt, click := testChannelUI(t, s)
+	waitForChannelsAsync(t, tt, func() bool {
+		_, ok := tt.Find("channel-binding-async-error")
+		return ok
+	})
+	if _, ok := tt.Find("channel-binding-async-error"); !ok {
+		t.Fatal("expected channel-binding-async-error banner on agent.list error")
+	}
+
+	click("channel-binding-async-retry")
+	waitForChannelsAsync(t, tt, func() bool {
+		_, errVisible := tt.Find("channel-binding-async-error")
+		return !errVisible && len(pg.availableChannelAgents(pg.getExtra())) >= 2
+	})
+	if got := len(pg.availableChannelAgents(pg.getExtra())); got < 2 {
+		t.Fatalf("expected recovered agents after retry, got %d", got)
+	}
+	if len(tt.Untracked()) != 0 || len(tt.StaticEffects()) != 0 || len(tt.StoreWrites()) != 0 || len(tt.OwnedWrites()) != 0 {
+		t.Fatalf("reactive issues: untracked=%v static=%v storeWrites=%v ownedWrites=%v",
+			tt.Untracked(), tt.StaticEffects(), tt.StoreWrites(), tt.OwnedWrites())
 	}
 }

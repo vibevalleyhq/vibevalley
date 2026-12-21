@@ -91,7 +91,6 @@ type boardExtState struct {
 	extraLoading        map[protocol.IssueId]bool
 
 	// I2 / I4: UI chrome & dialog state.
-	displayConfig bizboard.DisplayConfig
 	pulseFilter   bizboard.PulseFilter
 	calendarYear  int
 	calendarMonth time.Month
@@ -130,12 +129,7 @@ func ensureBoardExt(ex *boardExtraState) *boardExtState {
 			rawCommentsByIssue:  make(map[protocol.IssueId][]protocol.IssueComment),
 			extraLoaded:         make(map[protocol.IssueId]bool),
 			extraLoading:        make(map[protocol.IssueId]bool),
-			displayConfig: bizboard.DisplayConfig{
-				GroupBy:    "status",
-				Hierarchy:  "all",
-				ShowClosed: true,
-			},
-			pulseFilter: bizboard.PulseAll,
+			pulseFilter:         bizboard.PulseAll,
 			richCreate: boardRichCreateState{
 				Priority: protocol.PriorityMedium,
 				Status:   protocol.IssueStatusTodo,
@@ -149,21 +143,45 @@ func (pg *Page) getExt() *boardExtState {
 	return ensureBoardExt(pg.ensureExtra())
 }
 
-// DisplayConfig returns the current Board/List display preferences.
+// DisplayConfig derives Board/List display preferences from the canonical BoardLook and HideClosed.
 func (pg *Page) DisplayConfig() bizboard.DisplayConfig {
-	return ensureBoardExt(pg.ensureExtra()).displayConfig
+	look := ensureBoardParity(pg.ensureExtra()).look
+	groupBy := "status"
+	if look.GroupBy != "" && look.GroupBy != "none" {
+		if look.GroupBy == "owner" || look.GroupBy == "agent" {
+			groupBy = "assignee"
+		} else {
+			groupBy = look.GroupBy
+		}
+	}
+	hierarchy := "all"
+	if look.Hierarchy == "top_level" {
+		hierarchy = "root"
+	}
+	return bizboard.DisplayConfig{
+		GroupBy:    groupBy,
+		Hierarchy:  hierarchy,
+		ShowClosed: !pg.HideClosed,
+	}
 }
 
-// SetDisplayConfig updates Board/List display preferences (GroupBy, Hierarchy, ShowClosed).
+// SetDisplayConfig updates the canonical BoardLook and HideClosed from DisplayConfig preferences.
 func (pg *Page) SetDisplayConfig(s *state.App, cfg bizboard.DisplayConfig) {
-	if cfg.GroupBy == "" {
-		cfg.GroupBy = "status"
-	}
-	if cfg.Hierarchy == "" {
-		cfg.Hierarchy = "all"
-	}
 	ex := pg.ensureExtra()
-	ensureBoardExt(ex).displayConfig = cfg
+	ps := ensureBoardParity(ex)
+	switch cfg.GroupBy {
+	case "", "status":
+		ps.look.GroupBy = "none"
+	case "assignee":
+		ps.look.GroupBy = "agent"
+	default:
+		ps.look.GroupBy = cfg.GroupBy
+	}
+	if cfg.Hierarchy == "root" {
+		ps.look.Hierarchy = "top_level"
+	} else {
+		ps.look.Hierarchy = "all"
+	}
 	pg.HideClosed = !cfg.ShowClosed
 	ex.bumpChrome(s)
 }
@@ -272,40 +290,27 @@ func applyIssueBodyDocResult(ex *boardExtraState, iss protocol.Issue, res bodyDo
 	}
 }
 
-// LoadIssueBodyDoc synchronously fetches structure/doc.json, open suggestions, and acceptance rows for iss.
-func (pg *Page) LoadIssueBodyDoc(s *state.App, iss protocol.Issue) {
+func (pg *Page) loadIssueBodyDoc(s *state.App, iss protocol.Issue) {
 	if s == nil || s.Bridge == nil || iss.Id == "" {
 		return
 	}
 	ex := pg.ensureExtra()
-	res := fetchIssueBodyDocData(context.Background(), s, iss)
-	applyIssueBodyDocResult(ex, iss, res)
-	ex.bumpModalMeta(s)
-}
-
-func (pg *Page) ensureIssueBodyDocLoaded(s *state.App, iss protocol.Issue) {
-	if s == nil || s.Bridge == nil || iss.Id == "" || !s.IsAppRunning() || !s.HasLiveWindow() {
-		return
-	}
 	bodyID := iss.BodyNoteId
 	hasBody := !isSyntheticBodyNoteID(iss.Id, bodyID)
-	hasAcc := iss.AcceptanceNoteId != nil && *iss.AcceptanceNoteId != ""
-	if !hasBody && !hasAcc {
+	if !s.IsLiveUI() {
+		res := fetchIssueBodyDocData(context.Background(), s, iss)
+		applyIssueBodyDocResult(ex, iss, res)
+		ex.bumpModalMeta(s)
 		return
 	}
-	ex := pg.ensureExtra()
 	ext := ensureBoardExt(ex)
 	if hasBody {
-		ext.bodyVisibleNote = bodyID
-	}
-	if hasBody && (ext.bodyDocLoaded[bodyID] || ext.bodyDocLoading[bodyID]) {
-		return
-	}
-	if hasBody {
+		if ext.bodyDocLoading[bodyID] {
+			return
+		}
 		delete(ext.bodyLoadFailed, bodyID)
 		ext.bodyDocLoading[bodyID] = true
 	}
-
 	issCopy := iss
 	pg.ensureTasks().Go("board-body-doc-"+string(iss.Id), func(ctx context.Context) {
 		callCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
@@ -319,6 +324,31 @@ func (pg *Page) ensureIssueBodyDocLoaded(s *state.App, iss protocol.Issue) {
 			ex.bumpModalMeta(s)
 		})
 	})
+}
+
+// LoadIssueBodyDoc fetches structure/doc.json, open suggestions, and acceptance rows via the shared loader.
+func (pg *Page) LoadIssueBodyDoc(s *state.App, iss protocol.Issue) {
+	pg.loadIssueBodyDoc(s, iss)
+}
+
+func (pg *Page) ensureIssueBodyDocLoaded(s *state.App, iss protocol.Issue) {
+	if s == nil || s.Bridge == nil || iss.Id == "" || !s.IsLiveUI() {
+		return
+	}
+	bodyID := iss.BodyNoteId
+	hasBody := !isSyntheticBodyNoteID(iss.Id, bodyID)
+	hasAcc := iss.AcceptanceNoteId != nil && *iss.AcceptanceNoteId != ""
+	if !hasBody && !hasAcc {
+		return
+	}
+	ext := ensureBoardExt(pg.ensureExtra())
+	if hasBody {
+		ext.bodyVisibleNote = bodyID
+		if ext.bodyDocLoaded[bodyID] || ext.bodyDocLoading[bodyID] {
+			return
+		}
+	}
+	pg.loadIssueBodyDoc(s, iss)
 }
 
 type issueExtraFetchResult struct {
@@ -354,28 +384,22 @@ func applyIssueExtraResult(ex *boardExtraState, issueID protocol.IssueId, res is
 	ext.extraLoaded[issueID] = true
 }
 
-// LoadIssueExtra synchronously loads GitHub refs, history, runs, linked conversation, and raw comments for issueID.
-func (pg *Page) LoadIssueExtra(s *state.App, issueID protocol.IssueId) {
+func (pg *Page) loadIssueExtra(s *state.App, issueID protocol.IssueId) {
 	if s == nil || s.Bridge == nil || issueID == "" {
 		return
 	}
 	ex := pg.ensureExtra()
-	res := fetchIssueExtraData(context.Background(), s, issueID)
-	applyIssueExtraResult(ex, issueID, res)
-	ex.bumpModalMeta(s)
-}
-
-func (pg *Page) ensureIssueExtraLoaded(s *state.App, issueID protocol.IssueId) {
-	if s == nil || s.Bridge == nil || issueID == "" || !s.IsAppRunning() || !s.HasLiveWindow() {
+	if !s.IsLiveUI() {
+		res := fetchIssueExtraData(context.Background(), s, issueID)
+		applyIssueExtraResult(ex, issueID, res)
+		ex.bumpModalMeta(s)
 		return
 	}
-	ex := pg.ensureExtra()
 	ext := ensureBoardExt(ex)
-	if ext.extraLoaded[issueID] || ext.extraLoading[issueID] {
+	if ext.extraLoading[issueID] {
 		return
 	}
 	ext.extraLoading[issueID] = true
-
 	pg.ensureTasks().Go("board-issue-extra-"+string(issueID), func(ctx context.Context) {
 		callCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
 		res := fetchIssueExtraData(callCtx, s, issueID)
@@ -386,6 +410,22 @@ func (pg *Page) ensureIssueExtraLoaded(s *state.App, issueID protocol.IssueId) {
 			ex.bumpModalMeta(s)
 		})
 	})
+}
+
+// LoadIssueExtra loads GitHub refs, history, runs, linked conversation, and raw comments via the shared loader.
+func (pg *Page) LoadIssueExtra(s *state.App, issueID protocol.IssueId) {
+	pg.loadIssueExtra(s, issueID)
+}
+
+func (pg *Page) ensureIssueExtraLoaded(s *state.App, issueID protocol.IssueId) {
+	if s == nil || s.Bridge == nil || issueID == "" || !s.IsLiveUI() {
+		return
+	}
+	ext := ensureBoardExt(pg.ensureExtra())
+	if ext.extraLoaded[issueID] || ext.extraLoading[issueID] {
+		return
+	}
+	pg.loadIssueExtra(s, issueID)
 }
 
 func extractAcceptanceRowsFromBase(doc note.BaseDocument) []bizboard.AcceptanceRow {

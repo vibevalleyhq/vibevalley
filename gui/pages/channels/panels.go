@@ -274,7 +274,7 @@ func (pg *Page) RenderChannelPanels(
 	chanMsgs []protocol.ChatMessage,
 ) {
 	ex := pg.getExtra()
-	kind := ex.rightPanel
+	kind := ex.rightPanelSig.Get()
 	threadRoot := ex.threadRootMsg
 	threadKey := activeID
 	if threadRoot != nil && threadRoot.Id != "" {

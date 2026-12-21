@@ -21,7 +21,7 @@ import (
 
 func (pg *Page) renderChannelComposer(s *state.App, p design.Palette, ex *channelComposerExtra) {
 	// Persistent TextAreaBase survives draft edits & background pg.bump(s) refreshes.
-	composerPanelSig := getChannelUX(ex).rightPanelOpenSig
+	composerPanelSig := ex.rightPanelSig
 	ready := func(tl TimelineSnapshot) bool {
 		// An unavailable orchestrator still permits messages between people.
 		if s.Bridge == nil || tl.ActiveID == "" || tl.ActiveCh == nil || tl.ActiveCh.Id != tl.ActiveID || tl.ActiveCh.Archived != nil {
@@ -38,7 +38,7 @@ func (pg *Page) renderChannelComposer(s *state.App, p design.Palette, ex *channe
 			style.PaddingTop(8),
 			style.PaddingBottom(18),
 			style.PaddingX(func() float32 {
-				if composerPanelSig != nil && composerPanelSig.Get() {
+				if composerPanelSig != nil && composerPanelSig.Get() != ChannelPanelNone {
 					return 12
 				}
 				return 20
@@ -198,109 +198,111 @@ func (pg *Page) renderChannelComposer(s *state.App, p design.Palette, ex *channe
 					}
 
 					myui.Box().Style(style.Width(style.Percent(100)), style.Padding(12, 14, 4, 14)).Children(func() {
-						inp := design.HeadlessTextArea(pg.ChannelDraft)
-						ex.composerInput = inp
-						inp.Lines(1, 6)
-						inp.Label("channel-composer-input")
-						inp.OnPaste(func(pastedText string) bool {
-							if !ready(pg.snapshotChannelTimeline(s)) {
-								return false
-							}
-							imgs := platform.ClipboardReadPastedImages(pastedText)
-							if len(imgs) == 0 {
-								return false
-							}
-							for _, img := range imgs {
-								_ = pg.UploadChannelAttachment(s, img.Name, img.Mime, img.Data)
-							}
-							return true
-						})
-						inp.OnChange(func() {
-							draft := pg.ChannelDraft.Peek()
-							_, end := inp.TextSelection()
-							caret := channelCaretBytes(draft, end)
-							ex.composerCaret = caret
-							if ex.autocompleteDismissed != "" && ex.autocompleteDismissed != draft {
-								ex.autocompleteDismissed = ""
-							}
-						})
-						inp.OnFocus(func(in bool) {
-							if ex.composerFocusedSig != nil {
-								ex.composerFocusedSig.Set(in)
-							}
-						})
-						inp.OnSubmit(func() {
-							if inp.Composing() {
-								return
-							}
-							sendCurrentChannelDraft()
-						})
-						inp.OnTextKey(func(ev myui.TextKey) bool {
-							if inp.Composing() {
-								return false
-							}
-							draft := pg.ChannelDraft.Peek()
-							startSel, endSel := inp.TextSelection()
-							caret := channelCaretBytes(draft, endSel)
-							savedCaret := ex.composerCaret
-							dismissed := ex.autocompleteDismissed
-							acIdx := ex.autocompleteIdx
-							if startSel == 0 && endSel == 0 && len(draft) > 0 {
-								if savedCaret > 0 && savedCaret <= len(draft) {
-									caret = savedCaret
-								} else {
-									caret = len(draft)
+						myui.DynamicOn(ex.draftSwitchRev.Get, func(_ uint64) {
+							inp := design.HeadlessTextArea(pg.ChannelDraft)
+							ex.composerInput = inp
+							inp.Lines(1, 6)
+							inp.Label("channel-composer-input")
+							inp.OnPaste(func(pastedText string) bool {
+								if !ready(pg.snapshotChannelTimeline(s)) {
+									return false
 								}
-							}
-							caret = max(0, min(caret, len(draft)))
+								imgs := platform.ClipboardReadPastedImages(pastedText)
+								if len(imgs) == 0 {
+									return false
+								}
+								for _, img := range imgs {
+									_ = pg.UploadChannelAttachment(s, img.Name, img.Mime, img.Data)
+								}
+								return true
+							})
+							inp.OnChange(func() {
+								draft := pg.ChannelDraft.Peek()
+								_, end := inp.TextSelection()
+								caret := channelCaretBytes(draft, end)
+								ex.composerCaret = caret
+								if ex.autocompleteDismissed != "" && ex.autocompleteDismissed != draft {
+									ex.autocompleteDismissed = ""
+								}
+							})
+							inp.OnFocus(func(in bool) {
+								if ex.composerFocusedSig != nil {
+									ex.composerFocusedSig.Set(in)
+								}
+							})
+							inp.OnSubmit(func() {
+								if inp.Composing() {
+									return
+								}
+								sendCurrentChannelDraft()
+							})
+							inp.OnTextKey(func(ev myui.TextKey) bool {
+								if inp.Composing() {
+									return false
+								}
+								draft := pg.ChannelDraft.Peek()
+								startSel, endSel := inp.TextSelection()
+								caret := channelCaretBytes(draft, endSel)
+								savedCaret := ex.composerCaret
+								dismissed := ex.autocompleteDismissed
+								acIdx := ex.autocompleteIdx
+								if startSel == 0 && endSel == 0 && len(draft) > 0 {
+									if savedCaret > 0 && savedCaret <= len(draft) {
+										caret = savedCaret
+									} else {
+										caret = len(draft)
+									}
+								}
+								caret = max(0, min(caret, len(draft)))
 
-							if dismissed != draft {
-								if match, ok := ParseTypedChannelTrigger(draft, caret); ok {
-									cands := pg.channelAutocompleteCandidates(s, match)
-									if len(cands) > 0 {
-										switch ev.Key {
-										case myui.KeyDown:
-											ex.autocompleteIdx = (acIdx + 1) % len(cands)
-											pg.bump(s)
-											return true
-										case myui.KeyUp:
-											ex.autocompleteIdx = (acIdx - 1 + len(cands)) % len(cands)
-											pg.bump(s)
-											return true
-										case myui.KeyTab, myui.KeyEnter:
-											if ev.Mods == 0 {
-												chosen := cands[acIdx%len(cands)]
-												pg.applyChannelAutocompleteCandidate(s, draft, caret, match.Start, chosen)
+								if dismissed != draft {
+									if match, ok := ParseTypedChannelTrigger(draft, caret); ok {
+										cands := pg.channelAutocompleteCandidates(s, match)
+										if len(cands) > 0 {
+											switch ev.Key {
+											case myui.KeyDown:
+												ex.autocompleteIdx = (acIdx + 1) % len(cands)
+												pg.bump(s)
+												return true
+											case myui.KeyUp:
+												ex.autocompleteIdx = (acIdx - 1 + len(cands)) % len(cands)
+												pg.bump(s)
+												return true
+											case myui.KeyTab, myui.KeyEnter:
+												if ev.Mods == 0 {
+													chosen := cands[acIdx%len(cands)]
+													pg.applyChannelAutocompleteCandidate(s, draft, caret, match.Start, chosen)
+													return true
+												}
+											case myui.KeyEscape:
+												ex.autocompleteDismissed = draft
+												pg.bump(s)
 												return true
 											}
-										case myui.KeyEscape:
-											ex.autocompleteDismissed = draft
-											pg.bump(s)
-											return true
 										}
 									}
 								}
-							}
-							if ev.Key == myui.KeyEnter && ev.Mods == 0 {
-								sendCurrentChannelDraft()
-								return true
-							}
-							return false
-						})
-						inp.Style(
-							style.Width(style.Percent(100)),
-							style.MinHeight(36),
-							style.Padding(0),
-							style.Background(style.Transparent),
-							style.BorderWidth(0),
-							style.TextColor(p.Ink),
-							design.FontSans(),
-							style.FontSize(13.5),
-							style.LineHeight(1.45),
-						)
-						inp.Placeholder(func() string {
-							pg.track(s)
-							return buildChannelComposerPlaceholder(s, pg.snapshotChannelTimeline(s))
+								if ev.Key == myui.KeyEnter && ev.Mods == 0 {
+									sendCurrentChannelDraft()
+									return true
+								}
+								return false
+							})
+							inp.Style(
+								style.Width(style.Percent(100)),
+								style.MinHeight(36),
+								style.Padding(0),
+								style.Background(style.Transparent),
+								style.BorderWidth(0),
+								style.TextColor(p.Ink),
+								design.FontSans(),
+								style.FontSize(13.5),
+								style.LineHeight(1.45),
+							)
+							inp.Placeholder(func() string {
+								pg.track(s)
+								return buildChannelComposerPlaceholder(s, pg.snapshotChannelTimeline(s))
+							})
 						})
 					})
 

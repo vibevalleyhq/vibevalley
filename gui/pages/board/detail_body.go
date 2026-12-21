@@ -31,8 +31,7 @@ func (pg *Page) renderIssueBodySection(
 ) {
 	myui.DynamicOn(func() string {
 		_ = boardSliceGet(s)
-		s.TrackRev()
-		_ = ex.modalMetaRev.Get()
+		state.TrackLocal(ex.modalMetaRev)
 		iss, _, _, _ := lookupIssue()
 		if iss == nil {
 			return ""
@@ -71,7 +70,7 @@ func (pg *Page) renderMaterializedBodyEditor(
 	ext := ensureBoardExt(ex)
 	if !ext.bodyDocLoaded[bodyID] {
 		if ext.bodyLoadFailed[bodyID] {
-			design.ActionButtonWithIcon("refresh", uxText(s, "无法读取正文，重试", "Unable to load description · Retry"), design.ButtonSecondary, p).Label("issue-body-retry-load").OnClick(func() { pg.ensureIssueBodyDocLoaded(s, iss) })
+			design.ActionButtonWithIcon("refresh", uxText(s, "无法读取正文，重试", "Unable to load description · Retry"), design.ButtonSecondary, p).Label("issue-body-retry-load").OnClick(func() { pg.loadIssueBodyDoc(s, iss) })
 		} else {
 			myui.Text(uxText(s, "正在读取正文…", "Loading description…")).Style(style.TextColor(p.Muted))
 		}
@@ -560,7 +559,7 @@ func (pg *Page) renderIssueChecklistBlock(
 ) {
 	myui.Dynamic(func() {
 		_ = boardSliceGet(s)
-		s.TrackRev()
+		state.TrackLocal(ex.modalMetaRev)
 		checklist := ParseMarkdownChecklist(ex.editDesc.Get())
 		iss, _, _, _ := lookupIssue()
 		if len(checklist) == 0 || iss == nil || !isSyntheticBodyNoteID(iss.Id, iss.BodyNoteId) {

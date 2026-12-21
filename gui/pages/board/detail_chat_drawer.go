@@ -15,16 +15,14 @@ import (
 	"vibevalley.dev/vibevalley/locales"
 )
 
-// LoadIssueChatMessages fetches channel messages for channelID via OpChannelMessageList.
+// LoadIssueChatMessages fetches channel messages for channelID via the shared chat fetcher.
 func (pg *Page) LoadIssueChatMessages(s *state.App, channelID string) {
 	if s == nil || s.Bridge == nil || strings.TrimSpace(channelID) == "" {
 		return
 	}
 	ex := pg.ensureExtra()
 	ps := ensureBoardParity(ex)
-	msgs, err := s.Bridge.Call(context.Background(), protocol.OpChannelMessageList, protocol.ChannelMessageListInput{
-		Id: channelID,
-	})
+	msgs, err := fetchIssueChatMessages(context.Background(), s.Bridge, channelID)
 	if err == nil {
 		ps.chatMessages[channelID] = msgs
 	}
@@ -70,7 +68,7 @@ func (pg *Page) SendIssueChatMessage(s *state.App, channelID, text string) error
 
 func (pg *Page) renderIssueChatDrawer(s *state.App, p design.Palette, ex *boardExtraState, iss protocol.Issue) {
 	ps := ensureBoardParity(ex)
-	if !ps.chatDrawerOpen {
+	if ps.chatOpenSig == nil || !ps.chatOpenSig.Get() {
 		return
 	}
 	sending := ps.chatSending
@@ -110,14 +108,16 @@ func (pg *Page) renderIssueChatDrawer(s *state.App, p design.Palette, ex *boardE
 
 			chatSV := design.ScrollContainer(p, func() {
 				myui.Column().Label("issue-chat-messages").Style(style.Width(style.Percent(100)), style.Padding(12), style.Gap(8)).Children(func() {
-					if len(msgs) == 0 && chatAsync != nil && myui.IsPending(func() { _ = chatAsync.Get() }) {
-						myui.Text(uxText(s, "加载消息中…", "Loading messages…")).Style(
-							design.FontSans(), style.FontSize(12), style.TextColor(p.Muted))
-						return
-					}
 					if len(msgs) == 0 {
-						myui.Text(uxText(s, "向编排器发送指令或询问此工单进度。", "Message the orchestrator about this issue.")).Style(
-							design.FontSans(), style.FontSize(12), style.TextColor(p.Faint))
+						myui.Show(func() bool {
+							return chatAsync != nil && myui.IsPending(func() { _ = chatAsync.Get() })
+						}, func() {
+							myui.Text(uxText(s, "加载消息中…", "Loading messages…")).Style(
+								design.FontSans(), style.FontSize(12), style.TextColor(p.Muted))
+						}, func() {
+							myui.Text(uxText(s, "向编排器发送指令或询问此工单进度。", "Message the orchestrator about this issue.")).Style(
+								design.FontSans(), style.FontSize(12), style.TextColor(p.Faint))
+						})
 						return
 					}
 					for _, m := range msgs {

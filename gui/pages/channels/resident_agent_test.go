@@ -53,7 +53,7 @@ func TestChannelResidentAgentAndRepoBindingPopover(t *testing.T) {
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
 	waitForChannelsAsync(t, tester, func() bool {
-		return len(getChannelUX(pg.getExtra()).cachedAgents) > 0 && len(getChannelUX(pg.getExtra()).cachedRepos) > 0
+		return len(pg.availableChannelAgents(pg.getExtra())) >= 2 && len(pg.availableChannelRepos(pg.getExtra())) > 0
 	})
 
 	// 1. Open resident agent binding menu on unbound channel #release-ops.

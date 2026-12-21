@@ -237,7 +237,7 @@ func (pg *Page) renderBoardKanbanLaneHeader(s *state.App, p design.Palette, col 
 	ex := pg.ensureExtra()
 	ext := ensureBoardExt(ex)
 	ps := ensureBoardParity(ex)
-	cfg := ext.displayConfig
+	cfg := pg.DisplayConfig()
 	pulse := ext.pulseFilter
 	look := ps.look
 	filtered = applyDisplayFilters(filtered, cfg, pulse, time.Now().UnixMilli())
@@ -298,7 +298,7 @@ func (pg *Page) buildBoardKanbanLaneRows(
 	effectiveFiltered, effectiveByID := pg.effectiveBoardSnap(s, snap.board)
 	ext := ensureBoardExt(ex)
 	ps := ensureBoardParity(ex)
-	cfg := ext.displayConfig
+	cfg := pg.DisplayConfig()
 	pulse := ext.pulseFilter
 	look := ps.look
 	showOlder := ps.showOlderClosed[colStatus]
@@ -657,7 +657,7 @@ func (pg *Page) renderBoardKanbanGrouped(s *state.App, p design.Palette, ex *boa
 		effectiveFiltered, effectiveByID := pg.effectiveBoardSnap(s, snap.board)
 		ext := ensureBoardExt(ex)
 		ps := ensureBoardParity(ex)
-		effectiveFiltered = applyDisplayFilters(effectiveFiltered, ext.displayConfig, ext.pulseFilter, time.Now().UnixMilli())
+		effectiveFiltered = applyDisplayFilters(effectiveFiltered, pg.DisplayConfig(), ext.pulseFilter, time.Now().UnixMilli())
 		effectiveFiltered = applyBoardLookFiltersAndOrder(effectiveFiltered, ps.look)
 		return snap, effectiveByID, groupBoardIssues(s, effectiveFiltered, groupBy)
 	}
@@ -700,9 +700,11 @@ func (pg *Page) renderBoardKanbanGrouped(s *state.App, p design.Palette, ex *boa
 							).
 							Children(func() {
 								myui.Dynamic(func() {
+									title := titleSig.Get()
+									count := countSig.Get()
 									myui.Row().Style(style.Height(24), style.PaddingX(4), style.Align(style.Center), style.Gap(6)).Children(func() {
-										design.EllipsisText(titleSig.Get(), design.FontSans(), style.FontSize(12), style.FontWeight(design.FontWeightMedium), style.TextColor(p.Ink))
-										design.CountPill(fmt.Sprintf("%d", countSig.Get()), false, p)
+										design.EllipsisText(title, design.FontSans(), style.FontSize(12), style.FontWeight(design.FontWeightMedium), style.TextColor(p.Ink))
+										design.CountPill(fmt.Sprintf("%d", count), false, p)
 									})
 								})
 								groupSV := design.ScrollContainer(p, func() {

@@ -78,9 +78,8 @@ func (pg *Page) renderIssueTopBarParity(
 ) {
 	myui.Row().Style(style.Width(style.Percent(100)), style.Height(40), style.NoShrink(true), style.Align(style.Center)).Children(func() {
 		myui.Dynamic(func() {
-			_ = boardSliceGet(s)
-			s.TrackRev()
-			_ = ex.modalMetaRev.Get()
+			s.TrackSlices(protocol.SliceMaskBoard | protocol.SliceMaskSessions)
+			state.TrackLocal(ex.modalMetaRev)
 			iss, board, filtered, posIdx := lookupIssue()
 			if iss == nil {
 				label := s.ReturnLabel()
@@ -96,7 +95,7 @@ func (pg *Page) renderIssueTopBarParity(
 			if !ps.sheetWide {
 				inspectorVis = ps.inspectorDrawerOpen
 			}
-			chatOpen := ps.chatDrawerOpen
+			chatOpen := ps.chatOpenSig != nil && ps.chatOpenSig.Get()
 
 			var parentCrumb *bizboard.IssueParentCrumb
 			if iss.Parent != nil && *iss.Parent != "" {
@@ -232,8 +231,7 @@ func (pg *Page) renderIssueSheetAndDrawer(
 ) {
 	previewMemo := myui.NewMemo(func() bool {
 		_ = boardSliceGet(s)
-		s.TrackRev()
-		_ = ex.modalMetaRev.Get()
+		state.TrackLocal(ex.modalMetaRev)
 		return ex.bodyPreviewMode
 	})
 	splitMemo := myui.NewMemo(func() bool {
@@ -312,9 +310,8 @@ func (pg *Page) renderIssueSheetAndDrawer(
 			})
 
 			myui.Dynamic(func() {
-				_ = boardSliceGet(s)
-				s.TrackRev()
-				_ = ex.modalMetaRev.Get()
+				s.TrackSlices(protocol.SliceMaskBoard | protocol.SliceMaskCollab)
+				state.TrackLocal(ex.modalMetaRev)
 				iss, _, _, _ := lookupIssue()
 				if iss == nil {
 					return
@@ -428,7 +425,7 @@ func (pg *Page) renderIssueSheetMain(
 	autoSaveIssue func(),
 ) {
 	myui.Column().Style(style.Gap(10), style.Width(style.Percent(100))).Children(func() {
-		// Persistent Body Editor (focus-preserved across s.Bump()!) + Checklist + Toolbar.
+		// Persistent Body Editor (focus-preserved across reactive refreshes) + Checklist + Toolbar.
 		pg.renderIssueBodySection(s, p, ex, lookupIssue, previewMemo, autoSaveIssue)
 		pg.renderIssueChecklistBlock(s, p, ex, lookupIssue)
 
@@ -459,9 +456,8 @@ func (pg *Page) renderIssueSheetMain(
 				ex.splitOpenSig.Set(!ex.splitOpenSig.Peek())
 			})
 			myui.Dynamic(func() {
-				_ = boardSliceGet(s)
-				s.TrackRev()
-				_ = ex.modalMetaRev.Get()
+				s.TrackSlices(protocol.SliceMaskBoard | protocol.SliceMaskInbox)
+				state.TrackLocal(ex.modalMetaRev)
 				if s.Voice == nil {
 					return
 				}
@@ -481,9 +477,8 @@ func (pg *Page) renderIssueSheetMain(
 
 		// Mode-specific stage/todo banner (Reactive).
 		myui.Dynamic(func() {
-			_ = boardSliceGet(s)
-			s.TrackRev()
-			_ = ex.modalMetaRev.Get()
+			s.TrackSlices(protocol.SliceMaskBoard | protocol.SliceMaskSessions)
+			state.TrackLocal(ex.modalMetaRev)
 			iss, _, _, _ := lookupIssue()
 			if iss == nil {
 				return
@@ -500,8 +495,7 @@ func (pg *Page) renderIssueSheetMain(
 		// Both entry points show the same pending and server-confirmed files.
 		myui.Dynamic(func() {
 			_ = boardSliceGet(s)
-			s.TrackRev()
-			_ = ex.modalMetaRev.Get()
+			state.TrackLocal(ex.modalMetaRev)
 			if iss, _, _, _ := lookupIssue(); iss != nil {
 				attachments := pg.issueAttachmentProps(s, ex, *iss)
 				if len(attachments.Files) > 0 {
@@ -522,9 +516,8 @@ func (pg *Page) renderIssueSheetMain(
 
 		// 5. Mode-specific lower sections: Orchestrator Runs OR Active Made + ActLines + UnifiedIssueActivity.
 		myui.Dynamic(func() {
-			_ = boardSliceGet(s)
-			s.TrackRev()
-			_ = ex.modalMetaRev.Get()
+			s.TrackSlices(protocol.SliceMaskBoard | protocol.SliceMaskSessions)
+			state.TrackLocal(ex.modalMetaRev)
 			iss, board, _, _ := lookupIssue()
 			if iss == nil {
 				return

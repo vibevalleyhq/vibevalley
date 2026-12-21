@@ -61,7 +61,7 @@ func TestChannelDirectOrGroupCreation(t *testing.T) {
 			}
 			tt, click := testChannelUI(t, s)
 			waitForChannelsAsync(t, tt, func() bool {
-				return len(getChannelUX(pg.getExtra()).cachedAgents) >= 2
+				return len(pg.availableChannelAgents(pg.getExtra())) >= 3
 			})
 			click("channel-new-toggle")
 			click("channel-create-member-he")

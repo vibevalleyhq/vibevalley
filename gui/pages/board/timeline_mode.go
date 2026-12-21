@@ -25,7 +25,7 @@ func (pg *Page) renderBoardTimelineGantt(
 
 	ext := ensureBoardExt(ex)
 	ps := ensureBoardParity(ex)
-	cfg := ext.displayConfig
+	cfg := pg.DisplayConfig()
 	pulse := ext.pulseFilter
 	look := ps.look
 	scale := ps.timelineScale

@@ -12,7 +12,7 @@ import (
 
 func (pg *Page) renderChannelHeaderBar(s *state.App, p design.Palette, ex *channelComposerExtra, tl TimelineSnapshot) {
 	ch, id := tl.ActiveCh, tl.ActiveID
-	panel := pg.RightPanel()
+	panel := ex.rightPanelSig.Get()
 	design.Toolbar(p, func() {
 		if ch != nil && ch.Type == protocol.ChannelTypeDirect {
 			design.AgentAvatar(tl.DisplayName, "orchestrator", 34, p)

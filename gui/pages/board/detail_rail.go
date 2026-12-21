@@ -20,9 +20,8 @@ func (pg *Page) renderIssueInspectorSide(
 	closeModal func(),
 ) {
 	myui.Dynamic(func() {
-		_ = boardSliceGet(s)
-		s.TrackRev()
-		_ = ex.modalMetaRev.Get()
+		s.TrackSlices(protocol.SliceMaskBoard | protocol.SliceMaskSessions)
+		state.TrackLocal(ex.modalMetaRev)
 		iss, board, _, _ := lookupIssue()
 		if iss == nil {
 			return

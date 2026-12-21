@@ -70,7 +70,7 @@ func (pg *Page) buildBoardListRows(s *state.App, ex *boardExtraState) []boardLis
 	issues, issueByID := pg.effectiveBoardSnap(s, snap.board)
 	ext := ensureBoardExt(ex)
 	ps := ensureBoardParity(ex)
-	cfg := ext.displayConfig
+	cfg := pg.DisplayConfig()
 	pulse := ext.pulseFilter
 	look := ps.look
 	showOlder := make(map[protocol.IssueStatus]bool, len(ps.showOlderClosed))

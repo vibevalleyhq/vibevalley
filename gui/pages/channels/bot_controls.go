@@ -1,7 +1,6 @@
 package channels
 
 import (
-	"context"
 	"fmt"
 	"strings"
 	"time"
@@ -9,7 +8,6 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
@@ -28,19 +26,14 @@ func (pg *Page) SendChannelBotCommand(s *state.App, channelID, cmd string) error
 		Text:    trimmed,
 		SendKey: &sk,
 	}
-	if !platform.IsAppRunning() {
-		err := s.Bridge.CallVoid(context.Background(), protocol.OpChannelMessageSend, req)
-		if err != nil {
-			pg.setChannelNotice(s, err, "")
-		}
-		return err
-	}
-	pg.callRPCVoid(s, "channel-bot-cmd-"+channelID, 10*time.Second, protocol.OpChannelMessageSend, req, func(err error) {
+	var callErr error
+	s.CallOpVoid(pg.ensureTasks(), "channels-bot-cmd-"+channelID, 10*time.Second, protocol.OpChannelMessageSend, req, func(err error) {
+		callErr = err
 		if err != nil {
 			pg.setChannelNotice(s, err, "")
 		}
 	})
-	return nil
+	return callErr
 }
 
 func formatElapsedShort(sinceMS int64) string {

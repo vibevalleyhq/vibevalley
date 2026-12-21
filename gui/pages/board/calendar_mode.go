@@ -183,7 +183,7 @@ func (pg *Page) renderBoardCalendarGrid(
 	}
 	year := ext.calendarYear
 	month := ext.calendarMonth
-	cfg := ext.displayConfig
+	cfg := pg.DisplayConfig()
 	pulse := ext.pulseFilter
 
 	issues = applyDisplayFilters(issues, cfg, pulse, now.UnixMilli())

@@ -14,24 +14,28 @@ func (pg *Page) Render(s *state.App) {
 	}
 	p := s.Env.Palette
 
-	// Mounted once per visit so the composer TextArea and timeline ScrollView survive s.Bump() refreshes.
+	// Mounted once per visit so the composer TextArea and timeline ScrollView survive reactive refreshes.
 	ex := pg.getExtra()
-	pg.mountChannelsAsync(s, ex)
-	open := pg.RightPanelOpenSig()
+	panelSig := ex.rightPanelSig
 	window := myui.Current().Size()
 	myui.Box().
 		Label("channels-view").
 		Style(style.Grow(1), style.Width(style.Percent(100)), style.Height(style.Percent(100)), style.Background(p.Page)).
 		Children(func() {
-			myui.Row().
-				Style(style.Width(style.Percent(100)), style.Height(style.Percent(100))).
+			myui.Column().
+				Style(style.Width(style.Percent(100)), style.Height(style.Percent(100)), style.MinHeight(0)).
 				Children(func() {
-					myui.Show(func() bool {
-						return !open.Get() || window.Get().Width >= 1040
-					}, func() {
-						pg.renderChannelSidebar(s, p)
-					})
-					pg.renderChannelTimelinePane(s, p)
+					pg.mountChannelsAsync(s, ex)
+					myui.Row().
+						Style(style.Grow(1), style.Width(style.Percent(100)), style.MinHeight(0)).
+						Children(func() {
+							myui.Show(func() bool {
+								return panelSig.Get() == ChannelPanelNone || window.Get().Width >= 1040
+							}, func() {
+								pg.renderChannelSidebar(s, p)
+							})
+							pg.renderChannelTimelinePane(s, p)
+						})
 				})
 
 			pg.renderChannelPromoteIssueDialog(s, p)

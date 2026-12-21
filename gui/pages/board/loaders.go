@@ -56,7 +56,7 @@ func fetchIssueMetaData(ctx context.Context, s *state.App, issueID protocol.Issu
 }
 
 func (pg *Page) ensureBoardCommentsLoaded(s *state.App, issueID protocol.IssueId) {
-	if s == nil || s.Bridge == nil || issueID == "" || !s.IsAppRunning() || !s.HasLiveWindow() {
+	if s == nil || s.Bridge == nil || issueID == "" || !s.IsLiveUI() {
 		return
 	}
 	ex := pg.ensureExtra()
@@ -64,7 +64,7 @@ func (pg *Page) ensureBoardCommentsLoaded(s *state.App, issueID protocol.IssueId
 		return
 	}
 	ex.commentsLoading[issueID] = true
-	pg.callAsync(s, "comments-"+string(issueID), 5*time.Second, protocol.OpIssueCommentList, protocol.IssueCommentListInput{Id: string(issueID)}, func(items []protocol.IssueComment, err error) {
+	s.CallOp(pg.ensureTasks(), "board-comments-"+string(issueID), 5*time.Second, protocol.OpIssueCommentList, protocol.IssueCommentListInput{Id: string(issueID)}, func(items []protocol.IssueComment, err error) {
 		delete(ex.commentsLoading, issueID)
 		ex.commentsLoaded[issueID] = true
 		if err == nil && len(items) > 0 {
@@ -86,44 +86,7 @@ func (pg *Page) ensureBoardCommentsLoaded(s *state.App, issueID protocol.IssueId
 	})
 }
 
-func (pg *Page) ensureBoardIssueDetailsLoaded(s *state.App, issueID protocol.IssueId) {
-	if s == nil || s.Bridge == nil || issueID == "" || !s.IsAppRunning() || !s.HasLiveWindow() {
-		return
-	}
-	ex := pg.ensureExtra()
-	if ex.loadingMeta[issueID] {
-		return
-	}
-	_, hasTL := ex.timelineByIssue[issueID]
-	_, hasDiff := ex.diffByIssue[issueID]
-	if hasTL && hasDiff {
-		return
-	}
-	ex.loadingMeta[issueID] = true
-	pg.ensureTasks().Go("board-issue-meta-"+string(issueID), func(ctx context.Context) {
-		callCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
-		tl, ch := fetchIssueMetaData(callCtx, s, issueID)
-		cancel()
-		s.UpdateOnMain(func() {
-			delete(ex.loadingMeta, issueID)
-			if tl != nil {
-				ex.timelineByIssue[issueID] = tl
-			}
-			if ch != nil {
-				ex.diffByIssue[issueID] = ch
-			}
-			ex.bumpModalMeta(s)
-		})
-	})
-}
-
-// LoadIssueDetails synchronously refreshes issue timeline and diff metadata for an issue.
-func (pg *Page) LoadIssueDetails(s *state.App, issueID protocol.IssueId) {
-	if s == nil || s.Bridge == nil || issueID == "" {
-		return
-	}
-	ex := pg.ensureExtra()
-	tl, ch := fetchIssueMetaData(context.Background(), s, issueID)
+func (pg *Page) applyIssueDetails(s *state.App, ex *boardExtraState, issueID protocol.IssueId, tl *protocol.IssueTimeline, ch *protocol.Changes) {
 	if tl != nil {
 		ex.timelineByIssue[issueID] = tl
 	}
@@ -133,13 +96,56 @@ func (pg *Page) LoadIssueDetails(s *state.App, issueID protocol.IssueId) {
 	ex.bumpModalMeta(s)
 }
 
-// LoadBoardTriage refreshes pending backlog triage suggestions via issue.triage.list.
+func (pg *Page) loadIssueDetails(s *state.App, issueID protocol.IssueId) {
+	if s == nil || s.Bridge == nil || issueID == "" {
+		return
+	}
+	ex := pg.ensureExtra()
+	if !s.IsLiveUI() {
+		tl, ch := fetchIssueMetaData(context.Background(), s, issueID)
+		pg.applyIssueDetails(s, ex, issueID, tl, ch)
+		return
+	}
+	if ex.loadingMeta[issueID] {
+		return
+	}
+	ex.loadingMeta[issueID] = true
+	pg.ensureTasks().Go("board-issue-meta-"+string(issueID), func(ctx context.Context) {
+		callCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
+		tl, ch := fetchIssueMetaData(callCtx, s, issueID)
+		cancel()
+		s.UpdateOnMain(func() {
+			delete(ex.loadingMeta, issueID)
+			pg.applyIssueDetails(s, ex, issueID, tl, ch)
+		})
+	})
+}
+
+func (pg *Page) ensureBoardIssueDetailsLoaded(s *state.App, issueID protocol.IssueId) {
+	if s == nil || s.Bridge == nil || issueID == "" || !s.IsLiveUI() {
+		return
+	}
+	ex := pg.ensureExtra()
+	_, hasTL := ex.timelineByIssue[issueID]
+	_, hasDiff := ex.diffByIssue[issueID]
+	if hasTL && hasDiff {
+		return
+	}
+	pg.loadIssueDetails(s, issueID)
+}
+
+// LoadIssueDetails refreshes issue timeline and diff metadata for an issue via the shared loader.
+func (pg *Page) LoadIssueDetails(s *state.App, issueID protocol.IssueId) {
+	pg.loadIssueDetails(s, issueID)
+}
+
+// LoadBoardTriage refreshes pending backlog triage suggestions via the shared triage fetcher.
 func (pg *Page) LoadBoardTriage(s *state.App) {
 	if s == nil || s.Bridge == nil {
 		return
 	}
 	ex := pg.ensureExtra()
-	if items, err := s.Bridge.Call(context.Background(), protocol.OpIssueTriageList, protocol.NoInput{}); err == nil {
+	if items, err := fetchBoardTriage(context.Background(), s.Bridge); err == nil {
 		ex.triageItems = items
 		ex.bumpChrome(s)
 	}

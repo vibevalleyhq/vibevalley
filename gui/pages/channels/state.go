@@ -142,9 +142,6 @@ type channelUXState struct {
 	pendingAnchorKey     string
 	pendingAnchorChannel string
 
-	// #031 reactive right-panel state so reading column padding compresses without rebuilding rows
-	rightPanelOpenSig *myui.Signal[bool]
-
 	// #044 recently visited channels order (most-recent first)
 	recentChannels []string
 
@@ -170,8 +167,6 @@ type channelUXState struct {
 	// Channel resident agent & repository binding popover state
 	bindPopoverSig   *myui.Signal[bool]
 	createMembers    []string
-	cachedAgents     []protocol.Agent
-	cachedRepos      []protocol.RepoSummary
 	resolvedPermMsgs map[protocol.MessageId]string
 	tasks            *kitcore.TaskGroup
 }
@@ -197,7 +192,10 @@ type channelComposerExtra struct {
 
 	// Deep Channel ChatUI state (ChannelPanels, EmojiPicker, QuickSwitcher, Thread, Mentions, Shiki wrap)
 	pageRev              *myui.Signal[uint64]
-	rightPanel           ChannelPanelKind
+	draftSwitchRev       *myui.Signal[uint64]
+	rightPanelSig        *myui.Signal[ChannelPanelKind]
+	rightPanelOpenMemo   *myui.Memo[bool]
+	bindingAsync         *myui.Async[bindingMetaAsyncResult]
 	threadRootMsg        *protocol.ChatMessage
 	threadDrafts         map[string]*threadDraft
 	threadReplies        map[string][]LocalChatMessage
@@ -263,17 +261,19 @@ type Page struct {
 
 // New constructs a Channels page initialized with default filters, signals, and isolated state.
 func New() *Page {
+	ex := newChannelExtra()
 	return &Page{
 		ChannelSearch: myui.NewSignal(""),
 		ChannelFilter: "all",
 		ChannelTab:    "chat",
-		ChannelDraft:  myui.NewSignal(""),
+		ChannelDraft:  ex.channelDraft.text,
 		LocalMessages: make(map[string][]LocalChatMessage),
-		extra:         newChannelExtra(),
+		extra:         ex,
 	}
 }
 
 func newChannelExtra() *channelComposerExtra {
+	rightPanelSig := myui.NewSignal(ChannelPanelNone)
 	return &channelComposerExtra{
 		createOpenSig:          myui.NewSignal(false),
 		createName:             myui.NewSignal(""),
@@ -284,6 +284,9 @@ func newChannelExtra() *channelComposerExtra {
 		editMsgDraft:           myui.NewSignal(""),
 		issueTitleDraft:        myui.NewSignal(""),
 		pageRev:                myui.NewSignal(uint64(0)),
+		draftSwitchRev:         myui.NewSignal(uint64(0)),
+		rightPanelSig:          rightPanelSig,
+		rightPanelOpenMemo:     myui.NewMemo(func() bool { return rightPanelSig.Get() != ChannelPanelNone }),
 		threadDrafts:           make(map[string]*threadDraft),
 		threadReplies:          make(map[string][]LocalChatMessage),
 		emojiPickerSig:         myui.NewSignal(false),
@@ -295,7 +298,7 @@ func newChannelExtra() *channelComposerExtra {
 		timelineRev:            myui.NewSignal(0),
 		composerFocusedSig:     myui.NewSignal(false),
 		scrollState:            myui.NewScrollState(),
-		channelDraft:           &channelDraft{},
+		channelDraft:           newChannelDraft(),
 		draftByChannel:         make(map[string]*channelDraft),
 		channelMessages:        make(map[string][]protocol.ChatMessage),
 		channelMessagesSeq:     make(map[string]int64),
@@ -315,6 +318,11 @@ func (pg *Page) getExtra() *channelComposerExtra {
 	}
 	if pg.extra == nil {
 		pg.extra = newChannelExtra()
+		if pg.ChannelDraft != nil {
+			pg.extra.channelDraft.text = pg.ChannelDraft
+		} else {
+			pg.ChannelDraft = pg.extra.channelDraft.text
+		}
 	}
 	return pg.extra
 }
@@ -324,7 +332,6 @@ func getChannelUX(ex *channelComposerExtra) *channelUXState {
 		return ex.ux
 	}
 	ux := &channelUXState{
-		rightPanelOpenSig:   myui.NewSignal(ex.rightPanel != ChannelPanelNone),
 		optimisticMsgs:      make(map[protocol.MessageId]channelMsgOptimistic),
 		pendingDeleteMsgs:   make(map[protocol.MessageId]*pendingUndoDelete),
 		pendingDeleteCrons:  make(map[string]*pendingUndoCron),
@@ -347,60 +354,6 @@ func (pg *Page) ensureTasks() *kitcore.TaskGroup {
 		ux.tasks = kitcore.NewTaskGroup(context.Background())
 	}
 	return ux.tasks
-}
-
-// callRPC executes a compile-time typed protocol.Descriptor[Req, Resp] over s.Bridge.
-// In native app mode it runs off-thread on the page's TaskGroup and always delivers onDone
-// on the MyGo UI main thread via s.UpdateOnMain. In headless tests it runs synchronously.
-func (pg *Page) callRPC[Req, Resp any](
-	s *state.App,
-	name string,
-	timeout time.Duration,
-	op protocol.Descriptor[Req, Resp],
-	req Req,
-	onDone func(Resp, error),
-) {
-	if s == nil || s.Bridge == nil {
-		return
-	}
-	if timeout <= 0 {
-		timeout = 10 * time.Second
-	}
-	if !s.IsAppRunning() || !s.HasLiveWindow() {
-		ctx, cancel := context.WithTimeout(context.Background(), timeout)
-		resp, err := s.Bridge.Call(ctx, op, req)
-		cancel()
-		if onDone != nil {
-			onDone(resp, err)
-		}
-		return
-	}
-	pg.ensureTasks().Go("channels-"+name, func(parentCtx context.Context) {
-		ctx, cancel := context.WithTimeout(parentCtx, timeout)
-		resp, err := s.Bridge.Call(ctx, op, req)
-		cancel()
-		if onDone != nil {
-			s.UpdateOnMain(func() {
-				onDone(resp, err)
-			})
-		}
-	})
-}
-
-// callRPCVoid executes a compile-time typed void protocol.Descriptor[Req, protocol.NoOutput].
-func (pg *Page) callRPCVoid[Req any](
-	s *state.App,
-	name string,
-	timeout time.Duration,
-	op protocol.Descriptor[Req, protocol.NoOutput],
-	req Req,
-	onDone func(error),
-) {
-	pg.callRPC(s, name, timeout, op, req, func(_ protocol.NoOutput, err error) {
-		if onDone != nil {
-			onDone(err)
-		}
-	})
 }
 
 // Close cancels pending delayed undo-delete timers owned by this Channels page.
@@ -473,7 +426,10 @@ func (pg *Page) SetTab(tab string) {
 	if pg == nil {
 		return
 	}
-	pg.ChannelTab = tab
+	if pg.ChannelTab != tab {
+		pg.ChannelTab = tab
+		pg.bump(nil)
+	}
 }
 
 // Filter returns the sidebar channel filter ("all" | "channel" | "direct").
@@ -492,7 +448,10 @@ func (pg *Page) SetFilter(filter string) {
 	if pg == nil {
 		return
 	}
-	pg.ChannelFilter = filter
+	if pg.ChannelFilter != filter {
+		pg.ChannelFilter = filter
+		pg.bump(nil)
+	}
 }
 
 // LocalMessagesFor returns a copy of optimistic/local messages appended to channelID.
@@ -521,12 +480,12 @@ func (pg *Page) QuickSwitcherOpenSig() *myui.Signal[bool] {
 
 // RightPanel returns the active right-hand ChannelPanels drawer tab.
 func (pg *Page) RightPanel() ChannelPanelKind {
-	return pg.getExtra().rightPanel
+	return pg.getExtra().rightPanelSig.Peek()
 }
 
-// RightPanelOpenSig returns the reactive signal tracking whether any right panel is open.
-func (pg *Page) RightPanelOpenSig() *myui.Signal[bool] {
-	return getChannelUX(pg.getExtra()).rightPanelOpenSig
+// RightPanelOpenSig returns the derived reactive memo tracking whether any right panel is open.
+func (pg *Page) RightPanelOpenSig() *myui.Memo[bool] {
+	return pg.getExtra().rightPanelOpenMemo
 }
 
 // ReplyingMessage returns a copy of the active quote-reply target message, or nil.
@@ -592,7 +551,7 @@ func (pg *Page) codeWrapSignal(blockKey string) *myui.Signal[bool] {
 
 func (pg *Page) track(s *state.App) {
 	if s != nil {
-		s.TrackRev()
+		s.TrackSlices(protocol.SliceMaskCollab)
 	}
 	state.TrackLocal(pg.getExtra().pageRev)
 }

@@ -28,8 +28,7 @@ type boardRenderSnap struct {
 
 func (pg *Page) snapshotBoardRender(s *state.App, ex *boardExtraState) boardRenderSnap {
 	board := boardSliceGet(s)
-	s.TrackRev()
-	_ = ex.chromeRev.Get()
+	state.TrackLocal(ex.chromeRev)
 	mode := pg.Mode
 	scope := pg.Scope
 	repoFilter := pg.RepoFilter
@@ -63,17 +62,10 @@ func (pg *Page) snapshotBoardRender(s *state.App, ex *boardExtraState) boardRend
 func (pg *Page) Render(s *state.App) {
 	p := s.Env.Palette
 	ex := pg.ensureExtra()
-	pg.mountBoardAsync(s)
-
-	myui.Watch(ex.helpOpenSig.Get, func(open, _ bool) {
-		ex.kb.HelpOpen = open
-	})
 
 	fullPageMemo := myui.NewMemo(func() protocol.IssueId {
 		_ = boardSliceGet(s)
-		s.TrackRev()
-		_ = ex.chromeRev.Get()
-		_ = ex.modalRev.Get()
+		state.TrackLocal(ex.chromeRev, ex.modalRev)
 		return pg.FullPageIssue()
 	})
 	createBarMemo := myui.NewMemo(func() bool {
@@ -81,8 +73,7 @@ func (pg *Page) Render(s *state.App) {
 	})
 	modalOpenMemo := myui.NewMemo(func() bool {
 		board := boardSliceGet(s)
-		s.TrackRev()
-		_ = ex.modalRev.Get()
+		state.TrackLocal(ex.modalRev)
 		if pg.SelectedIssueID == "" || pg.Drag.Phase != DragIdle {
 			return false
 		}
@@ -90,8 +81,7 @@ func (pg *Page) Render(s *state.App) {
 	})
 	overlayMemo := myui.NewMemo(func() string {
 		_ = boardSliceGet(s)
-		s.TrackRev()
-		_ = ex.chromeRev.Get()
+		state.TrackLocal(ex.chromeRev)
 		helpOpen := ex.helpOpenSig.Get()
 		overlay := EffectiveIssueOverlay(ex.kb.Overlay, s.CurrentSubRoute(), pg.RepoFilter, pg.SelectedIssueID)
 		peekID := ""
@@ -101,14 +91,17 @@ func (pg *Page) Render(s *state.App) {
 		return fmt.Sprintf("%s|%v", peekID, helpOpen)
 	})
 
-	myui.DynamicOn(func() bool {
-		return fullPageMemo.Get() != ""
-	}, func(isFullPage bool) {
-		if isFullPage {
-			pg.renderFullPageIssueView(s, p, ex)
-			return
-		}
-		pg.renderBoardMainContent(s, p, ex, createBarMemo, modalOpenMemo, overlayMemo)
+	myui.Column().Style(style.Grow(1), style.Width(style.Percent(100)), style.Height(style.Percent(100)), style.MinHeight(0)).Children(func() {
+		pg.mountBoardAsync(s)
+		myui.DynamicOn(func() bool {
+			return fullPageMemo.Get() != ""
+		}, func(isFullPage bool) {
+			if isFullPage {
+				pg.renderFullPageIssueView(s, p, ex)
+				return
+			}
+			pg.renderBoardMainContent(s, p, ex, createBarMemo, modalOpenMemo, overlayMemo)
+		})
 	})
 }
 
@@ -136,7 +129,7 @@ func (pg *Page) renderBoardMainContent(
 	myui.Column().
 		Label("board-view").
 		Focusable().
-		Style(style.Grow(1), style.Height(style.Percent(100)), style.Background(p.Page)).
+		Style(style.Grow(1), style.Width(style.Percent(100)), style.MinHeight(0), style.Background(p.Page)).
 		OnKey(func(ev myui.KeyEvent) bool {
 			if ev.Key == myui.KeyPeriod && ev.Mods&(myui.Cmd|myui.Ctrl) != 0 {
 				if pg.activeDetailIssueID() != "" {
@@ -167,8 +160,7 @@ func (pg *Page) renderBoardMainContent(
 		Children(func() {
 			hasTriageMemo := myui.NewMemo(func() bool {
 				board := boardSliceGet(s)
-				s.TrackRev()
-				_ = ex.chromeRev.Get()
+				state.TrackLocal(ex.chromeRev)
 				if len(ex.triageItems) > 0 {
 					return true
 				}
@@ -184,8 +176,7 @@ func (pg *Page) renderBoardMainContent(
 				// Filter button + anchored Popover (Scope + Pulse + Repository unified).
 				filterActiveCount := func() int {
 					_ = boardSliceGet(s)
-					s.TrackRev()
-					_ = ex.chromeRev.Get()
+					state.TrackLocal(ex.chromeRev)
 					pulse := ensureBoardExt(ex).pulseFilter
 					n := 0
 					if pg.Scope != "" && pg.Scope != "all" {
@@ -247,8 +238,7 @@ func (pg *Page) renderBoardMainContent(
 				design.Popover(filterTrigger, ex.filterOpenSig, design.PopoverOptions{Width: 360}, func() {
 					myui.Dynamic(func() {
 						board := boardSliceGet(s)
-						s.TrackRev()
-						_ = ex.chromeRev.Get()
+						state.TrackLocal(ex.chromeRev)
 						scope := pg.Scope
 						if scope == "" {
 							scope = "all"
@@ -318,8 +308,7 @@ func (pg *Page) renderBoardMainContent(
 						Children(func() {
 							myui.Dynamic(func() {
 								_ = boardSliceGet(s)
-								s.TrackRev()
-								_ = ex.chromeRev.Get()
+								state.TrackLocal(ex.chromeRev)
 								itemCount := len(ex.triageItems)
 								iconCol := p.Muted
 								if itemCount > 0 || ex.triageOpenSig.Get() {
@@ -341,8 +330,7 @@ func (pg *Page) renderBoardMainContent(
 					design.Popover(triageTrigger, ex.triageOpenSig, design.PopoverOptions{Width: 420}, func() {
 						myui.Dynamic(func() {
 							board := boardSliceGet(s)
-							s.TrackRev()
-							_ = ex.chromeRev.Get()
+							state.TrackLocal(ex.chromeRev)
 							counts := computePulseCounts(pg.effectiveBoardIssues(board), time.Now().UnixMilli())
 							triageItems := make([]bizboard.TriageItem, len(ex.triageItems))
 							for i, it := range ex.triageItems {
@@ -366,8 +354,7 @@ func (pg *Page) renderBoardMainContent(
 			}, func() {
 				myui.Dynamic(func() {
 					_ = boardSliceGet(s)
-					s.TrackRev()
-					_ = ex.chromeRev.Get()
+					state.TrackLocal(ex.chromeRev)
 					curMode := pg.Mode
 					if curMode == "" {
 						curMode = "kanban"
@@ -385,8 +372,7 @@ func (pg *Page) renderBoardMainContent(
 				// Display button + anchored Popover stays mounted permanently so clicks inside do not close it.
 				currentBoardLook := func() bizboard.BoardLook {
 					_ = boardSliceGet(s)
-					s.TrackRev()
-					_ = ex.chromeRev.Get()
+					state.TrackLocal(ex.chromeRev)
 					curMode := pg.Mode
 					if curMode == "" {
 						curMode = "kanban"
@@ -455,9 +441,9 @@ func (pg *Page) renderBoardMainContent(
 					ex.bumpChrome(s)
 				})
 				myui.Dynamic(func() {
-					s.TrackRev()
-					_ = ex.chromeRev.Get()
-					design.IconButton("sidebarRight", locales.BoardToggleSplitPane(), s.SplitPaneOpen(), p).OnClick(func() {
+					state.TrackLocal(ex.chromeRev)
+					splitOpen := s.SplitSig != nil && s.SplitSig.Get()
+					design.IconButton("sidebarRight", locales.BoardToggleSplitPane(), splitOpen, p).OnClick(func() {
 						s.SetSplitPaneOpen(!s.SplitPaneOpen())
 						ex.bumpChrome(s)
 					})
@@ -472,8 +458,7 @@ func (pg *Page) renderBoardMainContent(
 
 			filters := myui.NewMemo(func() boardFilterSummary {
 				board := boardSliceGet(s)
-				s.TrackRev()
-				_ = ex.chromeRev.Get()
+				state.TrackLocal(ex.chromeRev)
 				_ = pg.Filter.Get()
 				tags := pg.activeBoardFilterTags(s)
 				if len(tags) == 0 {
@@ -550,8 +535,7 @@ func (pg *Page) renderBoardDragBanner(s *state.App, p design.Palette, drag Board
 func (pg *Page) renderBoardPriorityMenuBanner(s *state.App, p design.Palette, ex *boardExtraState) {
 	myui.Dynamic(func() {
 		_ = boardSliceGet(s)
-		s.TrackRev()
-		_ = ex.chromeRev.Get()
+		state.TrackLocal(ex.chromeRev)
 		open, focusedID := ex.kb.PriorityMenuOpen, ex.kb.FocusedID
 		if !open || focusedID == "" {
 			return
@@ -642,8 +626,7 @@ type boardMode struct {
 
 func (pg *Page) currentBoardMode(s *state.App, ex *boardExtraState) boardMode {
 	_ = boardSliceGet(s)
-	s.TrackRev()
-	_ = ex.chromeRev.Get()
+	state.TrackLocal(ex.chromeRev)
 	view := boardMode{name: pg.Mode, hideClosed: pg.HideClosed}
 	if view.name == "" {
 		view.name = "kanban"

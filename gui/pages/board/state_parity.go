@@ -45,8 +45,7 @@ type boardParityState struct {
 	runEventsByKey map[string][]protocol.SessionEvent
 	subagentOpened map[string]bool
 
-	// Right-side Chat with Orchestrator drawer.
-	chatDrawerOpen bool
+	// Right-side Chat with Orchestrator drawer (chatOpenSig is the single canonical open signal).
 	chatOpenSig    *myui.Signal[bool]
 	chatChannelSig *myui.Signal[string]
 	chatReloadRev  *myui.Signal[uint64]
@@ -127,7 +126,6 @@ func (pg *Page) ExitFullPageIssue(s *state.App) {
 	ex := pg.ensureExtra()
 	ps := ensureBoardParity(ex)
 	ps.fullPageIssueID = ""
-	ps.chatDrawerOpen = false
 	if ps.chatOpenSig != nil {
 		ps.chatOpenSig.Set(false)
 	}
@@ -141,27 +139,10 @@ func (pg *Page) BoardLook() bizboard.BoardLook {
 	return ensureBoardParity(pg.ensureExtra()).look
 }
 
-// SetBoardLook updates BoardLook and keeps legacy DisplayConfig in sync.
+// SetBoardLook updates the canonical BoardLook presentation settings.
 func (pg *Page) SetBoardLook(s *state.App, next bizboard.BoardLook) {
 	ex := pg.ensureExtra()
-	ext := ensureBoardExt(ex)
-	ps := ensureBoardParity(ex)
-	ps.look = next
-	// Keep legacy DisplayConfig synchronized for existing tests/helpers.
-	if next.GroupBy != "" && next.GroupBy != "none" {
-		if next.GroupBy == "owner" || next.GroupBy == "agent" {
-			ext.displayConfig.GroupBy = "assignee"
-		} else {
-			ext.displayConfig.GroupBy = next.GroupBy
-		}
-	} else {
-		ext.displayConfig.GroupBy = "status"
-	}
-	if next.Hierarchy == "top_level" {
-		ext.displayConfig.Hierarchy = "root"
-	} else {
-		ext.displayConfig.Hierarchy = "all"
-	}
+	ensureBoardParity(ex).look = next
 	ex.bumpChrome(s)
 }
 
@@ -188,18 +169,19 @@ func (pg *Page) ToggleInspector(s *state.App) {
 
 // ChatDrawerOpen reports whether the right-side Orchestrator chat drawer is open.
 func (pg *Page) ChatDrawerOpen() bool {
-	return ensureBoardParity(pg.ensureExtra()).chatDrawerOpen
+	ps := ensureBoardParity(pg.ensureExtra())
+	return ps.chatOpenSig != nil && ps.chatOpenSig.Peek()
 }
 
 // ToggleChatDrawer toggles the right-side Orchestrator chat drawer (Cmd+.).
 func (pg *Page) ToggleChatDrawer(s *state.App) {
 	ex := pg.ensureExtra()
 	ps := ensureBoardParity(ex)
-	ps.chatDrawerOpen = !ps.chatDrawerOpen
+	next := !(ps.chatOpenSig != nil && ps.chatOpenSig.Peek())
 	if ps.chatOpenSig != nil {
-		ps.chatOpenSig.Set(ps.chatDrawerOpen)
+		ps.chatOpenSig.Set(next)
 	}
-	if ps.chatDrawerOpen {
+	if next {
 		if issID := pg.activeDetailIssueID(); issID != "" {
 			chID := pg.issueChannelID(issID)
 			if ps.chatChannelSig != nil {

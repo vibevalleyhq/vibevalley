@@ -15,10 +15,10 @@ import (
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
 
-// Each channel owns a draft. Only the active draft's text is bound to the shared
-// editor. Async completions retain the original draft even while it is parked.
+// Each channel owns a draft with its own canonical reactive text signal.
+// pg.ChannelDraft always aliases the active channel's text signal with zero shadow copies.
 type channelDraft struct {
-	text              string
+	text              *myui.Signal[string]
 	composerCaret     int
 	pendingNoteCardID string
 	pendingAttachment string
@@ -36,14 +36,17 @@ type channelDraft struct {
 	deliveryError     string
 }
 
-// draftFor is called with extraMu held, including when a file picker returns late.
+func newChannelDraft() *channelDraft {
+	return &channelDraft{text: myui.NewSignal("")}
+}
+
 func (ex *channelComposerExtra) draftFor(activeID, targetID string) *channelDraft {
 	if activeID == targetID {
 		return ex.channelDraft
 	}
 	d := ex.draftByChannel[targetID]
 	if d == nil {
-		d = &channelDraft{}
+		d = newChannelDraft()
 		ex.draftByChannel[targetID] = d
 	}
 	return d
@@ -78,7 +81,7 @@ func (pg *Page) SendChannelMessage(s *state.App, channelID, body, noteCardID str
 	note := strings.TrimSpace(noteCardID)
 	// Inbox replies have a separate editor. They must not borrow an open channel's context.
 	fromComposer := active == channelID && s.CurrentRoute() != state.RouteInbox
-	d := &channelDraft{}
+	d := newChannelDraft()
 	if fromComposer {
 		d = ex.channelDraft
 		if note == "" {
@@ -116,16 +119,12 @@ func (pg *Page) SendChannelMessage(s *state.App, channelID, body, noteCardID str
 	}
 	bumpIntSignal(ex.timelineRev)
 	pg.bump(s)
-	pg.callRPCVoid(s, "send-channel-message", 15*time.Second, protocol.OpChannelMessageSend, req, func(err error) {
+	s.CallOpVoid(pg.ensureTasks(), "channels-send-channel-message", 15*time.Second, protocol.OpChannelMessageSend, req, func(err error) {
 		if err != nil {
 			pg.LocalMessages[channelID] = slices.DeleteFunc(pg.LocalMessages[channelID], func(m LocalChatMessage) bool { return m.ID == key })
 		}
 		activeNow := ex.channelDraft == d
 		d.sending = false
-		if activeNow {
-			d.text = pg.ChannelDraft.Peek()
-		}
-		clearText := false
 		if err != nil {
 			d.statusNotice, d.statusNoticeIsErr = locales.MobileMessageFailed(), true
 			if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
@@ -134,13 +133,10 @@ func (pg *Page) SendChannelMessage(s *state.App, channelID, body, noteCardID str
 			d.deliveryError = d.statusNotice
 		} else {
 			d.statusNotice, d.statusNoticeIsErr = "", false
-			clearText = d.acknowledge(body) && activeNow
+			d.acknowledge(body)
 		}
 		message := d.statusNotice
 		ex.timelineCacheValid = false
-		if clearText {
-			pg.ChannelDraft.Set("")
-		}
 		if err != nil && !activeNow {
 			s.NotifyError(channelID+" · "+message, nil)
 		}
@@ -150,18 +146,23 @@ func (pg *Page) SendChannelMessage(s *state.App, channelID, body, noteCardID str
 }
 
 // acknowledge settles the originally submitted intent. Later edits belong to a new message.
-func (d *channelDraft) acknowledge(body string) bool {
+func (d *channelDraft) acknowledge(body string) {
 	intent := d.retry
-	clearText := false
 	d.deliveryError = ""
 	d.retry, d.sendKey = channelIntent{}, ""
 	// Settle the pieces that were sent without discarding newer edits
 	// or carrying an already-sent attachment into the next message.
-	current := d.intent(d.text, d.pendingNoteCardID)
-	if d.text == body && current.wireText == intent.wireText {
-		d.text, d.pickedNames = "", nil
+	curText := ""
+	if d.text != nil {
+		curText = d.text.Peek()
+	}
+	current := d.intent(curText, d.pendingNoteCardID)
+	if curText == body && current.wireText == intent.wireText {
+		if d.text != nil {
+			d.text.Set("")
+		}
+		d.pickedNames = nil
 		d.composerCaret = 0
-		clearText = true
 	}
 	if current.noteID == intent.noteID {
 		d.pendingNoteCardID = ""
@@ -172,7 +173,6 @@ func (d *channelDraft) acknowledge(body string) bool {
 	if current.reply == intent.reply {
 		d.replyingMsg = nil
 	}
-	return clearText
 }
 
 func (pg *Page) confirmDelivery(s *state.App, channelID string, delivered map[string]bool) {
@@ -188,15 +188,13 @@ func (pg *Page) confirmDelivery(s *state.App, channelID string, delivered map[st
 	if d == nil || d.deliveryError == "" || !delivered[d.sendKey] {
 		return
 	}
-	if selected == channelID {
-		d.text = pg.ChannelDraft.Peek()
-	}
 	if d.statusNotice == d.deliveryError {
 		d.statusNotice, d.statusNoticeIsErr = "", false
 	}
-	clearText := d.acknowledge(d.text) && selected == channelID
-	if clearText {
-		pg.ChannelDraft.Set("")
+	curText := ""
+	if d.text != nil {
+		curText = d.text.Peek()
 	}
+	d.acknowledge(curText)
 	pg.bump(s)
 }

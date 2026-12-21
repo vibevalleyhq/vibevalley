@@ -204,17 +204,17 @@ func (pg *Page) switchSelectedChannel(s *state.App, nextID string) {
 	recordChannelVisit(ex, nextID)
 	clearChannelScrollAnchor(ex)
 	if prevID != "" {
-		if pg.ChannelDraft != nil {
-			ex.text = pg.ChannelDraft.Peek()
-		}
 		ex.draftByChannel[prevID] = ex.channelDraft
 	}
 	ex.channelDraft = ex.draftByChannel[nextID]
 	if ex.channelDraft == nil {
-		ex.channelDraft = &channelDraft{}
+		ex.channelDraft = newChannelDraft()
 	}
 	delete(ex.draftByChannel, nextID)
-	nextDraft := ex.text
+	pg.ChannelDraft = ex.channelDraft.text
+	if ex.draftSwitchRev != nil {
+		ex.draftSwitchRev.Set(ex.draftSwitchRev.Peek() + 1)
+	}
 	ex.autocompleteDismissed = ""
 	ex.autocompleteIdx = 0
 	ex.editingMsgID = ""
@@ -222,8 +222,7 @@ func (pg *Page) switchSelectedChannel(s *state.App, nextID string) {
 	ex.threadRootMsg = nil
 	ex.confirmDeleteMsgID = ""
 	ex.confirmDeleteCronID = ""
-	ex.rightPanel = ChannelPanelNone
-	getChannelUX(ex).rightPanelOpenSig.Set(false)
+	ex.rightPanelSig.Set(ChannelPanelNone)
 	ex.searchQuery.Set("")
 	ex.searchResults = nil
 	ex.pinnedMessages = nil
@@ -245,12 +244,7 @@ func (pg *Page) switchSelectedChannel(s *state.App, nextID string) {
 		ex.channelVisibleLimit[nextID] = defaultChannelVisibleLimit
 	}
 	ex.timelineCacheValid = false
-	if pg.ChannelDraft != nil {
-		pg.ChannelDraft.Set(nextDraft)
-	}
-	if s != nil {
-		pg.bump(s)
-	}
+	pg.bump(s)
 }
 
 // OpenDirectChannel dispatches channel.direct.create for an agent or teammate.
@@ -259,7 +253,7 @@ func (pg *Page) OpenDirectChannel(s *state.App, agentID string) {
 		return
 	}
 	current := s.BeginTarget()
-	pg.callRPC(s, "open-direct-channel", 5*time.Second, protocol.OpChannelDirectCreate, protocol.ChannelDirectCreateInput{Agent: strings.TrimSpace(agentID)}, func(directID string, err error) {
+	s.CallOp(pg.ensureTasks(), "channels-open-direct-channel", 5*time.Second, protocol.OpChannelDirectCreate, protocol.ChannelDirectCreateInput{Agent: strings.TrimSpace(agentID)}, func(directID string, err error) {
 		if !current() {
 			return
 		}
@@ -380,7 +374,7 @@ func (pg *Page) CreateMessageThread(s *state.App, msgID protocol.MessageId) erro
 	return err
 }
 
-// UploadChannelAttachment dispatches attachment.create from the channel composer via pg.callRPC (VV-023).
+// UploadChannelAttachment dispatches attachment.create from the channel composer via s.CallOp (VV-023).
 func (pg *Page) UploadChannelAttachment(s *state.App, name, mimeType string, data []byte) error {
 	return pg.uploadChannelAttachmentFor(s, pg.SelectedChannel(), name, mimeType, data)
 }
@@ -415,7 +409,7 @@ func (pg *Page) uploadChannelAttachmentFor(s *state.App, channelID, name, mimeTy
 		Data: base64.StdEncoding.EncodeToString(data),
 	}
 	var uploadErr error
-	pg.callRPC(s, "channel-attachment-upload", 15*time.Second, protocol.OpAttachmentCreate, req, func(up protocol.Attachment, err error) {
+	s.CallOp(pg.ensureTasks(), "channels-attachment-upload", 15*time.Second, protocol.OpAttachmentCreate, req, func(up protocol.Attachment, err error) {
 		if generation != d.uploadGeneration {
 			return
 		}
@@ -597,26 +591,19 @@ func (pg *Page) OpenQuickSwitcher(s *state.App, open bool) {
 func (pg *Page) OpenChannelPanel(s *state.App, kind ChannelPanelKind, threadRoot *protocol.ChatMessage) {
 	ex := pg.getExtra()
 	ex.statusNotice, ex.statusNoticeIsErr = "", false
-	if ex.rightPanel == kind && threadRoot == nil {
-		ex.rightPanel = ChannelPanelNone
-	} else {
-		ex.rightPanel = kind
+	next := kind
+	if ex.rightPanelSig.Peek() == kind && threadRoot == nil {
+		next = ChannelPanelNone
 	}
+	ex.rightPanelSig.Set(next)
 	if threadRoot != nil {
 		cp := *threadRoot
 		ex.threadRootMsg = &cp
 	}
-	ux := getChannelUX(ex)
-	openNow := ex.rightPanel != ChannelPanelNone
-	if openNow {
+	if next != ChannelPanelNone {
 		pg.SetTab("chat")
 	}
-	if ux.rightPanelOpenSig != nil {
-		ux.rightPanelOpenSig.Set(openNow)
-	}
-	if s != nil {
-		pg.bump(s)
-	}
+	pg.bump(s)
 }
 
 // OpenEmojiPicker opens the EmojiPicker popover anchored to the composer emoji trigger (or message target).

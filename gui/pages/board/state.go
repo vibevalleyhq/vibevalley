@@ -280,41 +280,6 @@ func (pg *Page) ensureTasks() *kitcore.TaskGroup {
 	return ex.tasks
 }
 
-func (pg *Page) callAsync[Req, Resp any](
-	s *state.App,
-	name string,
-	timeout time.Duration,
-	op protocol.Descriptor[Req, Resp],
-	req Req,
-	onDone func(Resp, error),
-) {
-	if s == nil || s.Bridge == nil {
-		return
-	}
-	if timeout <= 0 {
-		timeout = 10 * time.Second
-	}
-	if !s.IsAppRunning() || !s.HasLiveWindow() {
-		ctx, cancel := context.WithTimeout(context.Background(), timeout)
-		resp, err := s.Bridge.Call(ctx, op, req)
-		cancel()
-		if onDone != nil {
-			onDone(resp, err)
-		}
-		return
-	}
-	pg.ensureTasks().Go("board-"+name, func(parentCtx context.Context) {
-		ctx, cancel := context.WithTimeout(parentCtx, timeout)
-		resp, err := s.Bridge.Call(ctx, op, req)
-		cancel()
-		if onDone != nil {
-			s.UpdateOnMain(func() {
-				onDone(resp, err)
-			})
-		}
-	})
-}
-
 func boardSliceGet(s *state.App) *protocol.BoardSlice {
 	if s != nil && s.Store != nil && s.Store.Board != nil {
 		snap := s.Store.Board.Get()
@@ -395,7 +360,10 @@ func (pg *Page) SetRepoFilter(repo string) {
 	if pg == nil {
 		return
 	}
-	pg.RepoFilter = repo
+	if pg.RepoFilter != repo {
+		pg.RepoFilter = repo
+		pg.ensureExtra().bumpChrome(nil)
+	}
 }
 
 // SetScope opens a dashboard queue independently of earlier board filters.
@@ -406,7 +374,7 @@ func (pg *Page) SetScope(scope string) {
 	pg.ClearBoardFilters(nil)
 	if scope == "review" {
 		// Match the KPI count even if the board previously hid child issues.
-		if look := pg.BoardLook(); look.Hierarchy != "all" || pg.DisplayConfig().Hierarchy == "root" {
+		if look := pg.BoardLook(); look.Hierarchy != "all" {
 			look.Hierarchy = "all"
 			pg.SetBoardLook(nil, look)
 		}
@@ -414,6 +382,7 @@ func (pg *Page) SetScope(scope string) {
 		return
 	}
 	pg.Scope = scope
+	pg.ensureExtra().bumpChrome(nil)
 }
 
 // SetDisplayOptions updates the filter popover and hide-closed toggles.
@@ -421,9 +390,14 @@ func (pg *Page) SetDisplayOptions(filterOpen, hideClosed bool) {
 	if pg == nil {
 		return
 	}
+	changed := pg.HideClosed != hideClosed
 	pg.HideClosed = hideClosed
-	if ex := pg.ensureExtra(); ex.filterOpenSig != nil {
+	ex := pg.ensureExtra()
+	if ex.filterOpenSig != nil {
 		ex.filterOpenSig.Set(filterOpen)
+	}
+	if changed {
+		ex.bumpChrome(nil)
 	}
 }
 
@@ -472,10 +446,9 @@ func (pg *Page) DepsOpen(id protocol.IssueId, defaultOpen bool) bool {
 	return pg.issueDepsSignal(id, defaultOpen).Peek()
 }
 
-// SetHelpOpen opens or closes the Board shortcuts dialog and syncs its reactive signal.
+// SetHelpOpen opens or closes the Board shortcuts dialog via its canonical reactive signal.
 func (pg *Page) SetHelpOpen(open bool) {
 	ex := pg.ensureExtra()
-	ex.kb.HelpOpen = open
 	if ex.helpOpenSig != nil {
 		ex.helpOpenSig.Set(open)
 	}

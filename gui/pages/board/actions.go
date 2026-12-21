@@ -28,6 +28,21 @@ func (pg *Page) HandleBoardKeyInput(s *state.App, key string) BoardKeyResult {
 	board := boardSlicePeek(s)
 	issues := pg.effectiveBoardIssues(board)
 	ex := pg.ensureExtra()
+	trimmedKey := strings.TrimSpace(key)
+	lowKey := strings.ToLower(trimmedKey)
+	if (lowKey == "escape" || lowKey == "esc") && ex.helpOpenSig != nil && ex.helpOpenSig.Peek() {
+		ex.helpOpenSig.Set(false)
+		ex.bumpAll(s)
+		return BoardKeyResult{Handled: true}
+	}
+	if trimmedKey == "?" {
+		next := !(ex.helpOpenSig != nil && ex.helpOpenSig.Peek())
+		if ex.helpOpenSig != nil {
+			ex.helpOpenSig.Set(next)
+		}
+		ex.bumpAll(s)
+		return BoardKeyResult{Handled: true, ShowHelp: next}
+	}
 
 	if ex.kb.FocusedID == "" {
 		ex.kb.FocusedID = pg.SelectedIssueID
@@ -41,12 +56,11 @@ func (pg *Page) HandleBoardKeyInput(s *state.App, key string) BoardKeyResult {
 	setCreate := 0
 	if res.OpenCreate {
 		setCreate = 1
-	} else if ex.kb.Overlay.Kind == OverlayNone && strings.EqualFold(strings.TrimSpace(key), "escape") {
+	} else if ex.kb.Overlay.Kind == OverlayNone && lowKey == "escape" {
 		setCreate = -1
 		clearSelected = true
 	}
 	focusedID := ex.kb.FocusedID
-	helpOpen := ex.kb.HelpOpen
 	statusOpen := ex.kb.StatusMenuOpen
 
 	if setCreate > 0 && ex.createOpenSig != nil {
@@ -61,9 +75,6 @@ func (pg *Page) HandleBoardKeyInput(s *state.App, key string) BoardKeyResult {
 			pg.SelectedIssueID = ""
 			res.Handled = true
 		}
-	}
-	if ex.helpOpenSig != nil {
-		ex.helpOpenSig.Set(helpOpen)
 	}
 	if ex.statusMenuOpenSig != nil {
 		ex.statusMenuOpenSig.Set(statusOpen)
