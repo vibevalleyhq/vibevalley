@@ -42,7 +42,7 @@ flowchart LR
 - **Ring 0 单向内聚**：`pkg/agent` 零 `internal/*` 依赖，`pkg/oar` 零反向依赖 `pkg/agent`。域能力与插件经 `core.Extension`（如 `GatewayExtension`）正交挂载，不改六阶段循环。
 - **三协议族与联网解耦**：`RoutedModelClient` 按「档案显式模型 → 场景覆盖 → 场景主选 + fallback 链 + DeepSeek 兜底」故障转移，保留 `reasoning_content`。联网检索经 `pkg/net` 拦私网 SSRF，独立于对话模型厂商。
 - **确定性恢复**：外呼前先落盘 `nextPhase` 防重启重复扣费生成。`Safe` 工具受重启次数保护并复用 `memo["output"]`；`Unsafe` 工具写 `memo["started"]` 后不自动重放，恢复时附 `git status --short` 交模型决策。取消按先子任务、后父任务收敛。
-- **直出加网关渐进**：高频原语（`read`/`edit`/`write`/`bash`）直出保编码吞吐；低频域、浏览器、桌面操控与插件收口至两工具网关（[插件](plugin.md)）稳住前缀缓存。
+- **直出加网关渐进与分级审批**：高频原语（`read`/`edit`/`write`/`bash`）直出保编码吞吐；低频域、浏览器、桌面操控与插件收口至两工具网关（[插件](plugin.md)）稳住前缀缓存。`DefaultClassifier` 在频道默认模式（`plan`/`acceptEdits`）下自动放行只读工具、联网检索、`todo_write`、`vv_list_tools`、常规 `vv_call_tool` 业务工具及无副作用只读 `bash` 命令，仅在破坏性工具（`*_delete`/`*_remove`/`*_destroy`/`*_drop`）、主动桌面操控（`computer_click`/`type`/`key` 等）或变更型 shell 命令时请求人工审批。
 - **事务压缩与批编排**：触及 `soft_tokens`/`hard_tokens` 或 `ContextOverflow` 时，`compaction` 单事务归档历史、生成摘要并调 `OnBeforeCompact` 清空动态 Schema 披露缓存。`codemode` 基于 `pkg/js`（[地基](foundation.md)）在限步限内存内合并多步调用。
 - **独立验收（`Grader`）**：带验收条件的工单在轮末开无工具只读会话输出 JSON 判定。未达标自动打回续做（默认 ≤ 3 次）；触及预算上限则落盘证据暂停，提额后续评。
 
