@@ -42,8 +42,6 @@ type Page struct {
 	triageConfirmed   map[string]bool
 	triageDismissed   map[string]bool
 	ux                *dashboardUXState
-
-	ArchivedInbox func() map[string]bool
 }
 
 // New constructs a Dashboard page defaulted to Overview and a 7-day Retro window.
@@ -166,7 +164,7 @@ func (st *Page) SecondaryOpen() bool {
 
 // BuildDecisionQueue constructs the prioritized decision queue for tests and overview rendering.
 func (st *Page) BuildDecisionQueue(s *state.App, board *protocol.BoardSlice, sessions *protocol.SessionsSlice, inbox *protocol.InboxSlice) []DecisionItem {
-	return st.buildDecisionQueue(s, board, sessions, inbox)
+	return st.buildDecisionQueue(s, board, sessions, inbox, s.ArchivedInboxSnapshot())
 }
 
 func uxText(s *state.App, zh, en string) string { return s.Text(zh, en) }
@@ -211,14 +209,10 @@ func (st *Page) buildDecisionQueue(
 	board *protocol.BoardSlice,
 	sessions *protocol.SessionsSlice,
 	inbox *protocol.InboxSlice,
+	archived map[string]bool,
 ) []DecisionItem {
 	out := make([]DecisionItem, 0, 10)
 	seenIssue := make(map[string]bool)
-
-	var archived map[string]bool
-	if st.ArchivedInbox != nil {
-		archived = st.ArchivedInbox()
-	}
 
 	for _, sess := range sessions.Sessions {
 		if sess.Phase.Tag == protocol.PhaseKindFailed {

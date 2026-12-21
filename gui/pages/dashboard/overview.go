@@ -309,7 +309,11 @@ func renderDashboardOverviewUX(s *state.App, p design.Palette, st *Page, digestA
 	working := workingSessionsOf(sessionsSlice.Sessions)
 	waitingCount := countWaitingInbox(inbox.Items)
 	openIssues, reviewIssues := countDashboardIssues(board)
-	decisions := st.buildDecisionQueue(s, board, sessionsSlice, inbox)
+	var archived map[string]bool
+	if s != nil && s.ArchivedInbox != nil {
+		archived = s.ArchivedInbox.Get()
+	}
+	decisions := st.buildDecisionQueue(s, board, sessionsSlice, inbox, archived)
 	order := ComputeSectionOrder(decisions, working)
 	ux := st.ux
 

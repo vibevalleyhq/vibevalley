@@ -181,13 +181,6 @@ type SessionUIState struct {
 type Page struct {
 	answers *rich.StreamDocEngineCache
 
-	// Cross-page callbacks wired by Workbench (never import sibling gui/pages/*).
-	OnOpenShareCard        func(s *state.App, req ShareCardRequest)
-	OnOpenImageLightbox    func(s *state.App, filePath, title string)
-	OnOpenMarkdownLink     func(s *state.App, url string)
-	HasConfiguredProvider  func(s *state.App) bool
-	RenderNoProviderBanner func(s *state.App, p design.Palette)
-
 	rev                   *myui.Signal[uint64]
 	domains               *DomainSignals
 	pickingFolder         bool
@@ -204,12 +197,6 @@ type Page struct {
 	ModelSearch           *myui.Signal[string]
 	FileFilter            *myui.Signal[string]
 	SelectedFileID        *myui.Signal[string]
-	// Exported mirrors retained only for external gui/desktop & cmd/vibevalley tests (migrated in Wave 13B);
-	// internal reads/writes go through pg.domains and pg.activeUI().
-	SidebarVisible        bool
-	RightPaneOpen         bool
-	ActiveRightTab        RightHubTab
-	ActiveRuntime         string
 	Repos                 []*RepoEntry
 	ActiveRepoID          string
 	ExpandedRepos         map[string]bool
@@ -330,8 +317,6 @@ func New() *Page {
 		ModelSearch:           myui.NewSignal(""),
 		FileFilter:            myui.NewSignal(""),
 		SelectedFileID:        myui.NewSignal(""),
-		SidebarVisible:        true,
-		RightPaneOpen:         false,
 		SidebarWidth:          myui.NewSignal[float32](256),
 		RightPaneWidth:        myui.NewSignal[float32](376),
 		ChangesListWidth:      myui.NewSignal[float32](240),
@@ -342,7 +327,6 @@ func New() *Page {
 		ModeMenuSig:           myui.NewSignal(false),
 		TelemetryOpenSig:      myui.NewSignal(false),
 		QuotaOpenSig:          myui.NewSignal(false),
-		ActiveRightTab:        RightTabFiles,
 		ExpandedRepos:         make(map[string]bool),
 		NextTabSeq:            1,
 		PTYs:                  make(map[string]*workspace.PTYHandle),

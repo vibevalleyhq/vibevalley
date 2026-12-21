@@ -35,9 +35,9 @@ func boardWorkflowScreen(t *testing.T, sh *state.App) (*myui.Tester, func(string
 }
 
 func TestBoardEmptyStartActions(t *testing.T) {
-	pg, sh, stub := newTestBoardHarness(t)
+	_, sh, stub := newTestBoardHarness(t)
 	opened := 0
-	pg.OnOpenProject = func(*state.App) { opened++ }
+	sh.Port.OpenLocalProject = func() { opened++ }
 	sh.Bridge.ApplyBundle(protocol.SliceMaskBoard, protocol.SliceBundle{Seq: 2, Board: protocol.BoardSlice{Seq: 2}})
 	var draft protocol.IssueRequest
 	stub.callFn = func(op string, payload json.RawMessage) (bridge.CallReply, error) {
@@ -226,7 +226,7 @@ func TestDetailStatusMenuNumberAndAttachmentDestination(t *testing.T) {
 }
 
 func TestReviewSummaryDistinguishesProgressAndEvidence(t *testing.T) {
-	pg, sh, _ := newTestBoardHarness(t)
+	_, sh, _ := newTestBoardHarness(t)
 	defer sh.SetLocale(sh.Locale)
 	sh.SetLocale(protocol.LocaleZh)
 	iss := protocol.NewIssue("iss-4", 104, "Review", 100)
@@ -248,7 +248,7 @@ func TestReviewSummaryDistinguishesProgressAndEvidence(t *testing.T) {
 	iss.Stage.Lead = protocol.Ptr(protocol.IssueActComplete)
 	iss.PullRequest.Url = "https://example.test/pr/12"
 	var opened string
-	pg.OnOpenMarkdownLink = func(_ *state.App, url string) { opened = url }
+	sh.Port.OpenMarkdownLink = func(url string) { opened = url }
 	sh.Bridge.ApplyBundle(protocol.SliceMaskBoard, protocol.SliceBundle{Seq: 2, Board: protocol.BoardSlice{Seq: 2, Issues: []protocol.Issue{iss}}})
 	tt, click := boardWorkflowScreen(t, sh)
 	click("#104 Review")

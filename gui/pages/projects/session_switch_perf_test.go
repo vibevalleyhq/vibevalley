@@ -118,7 +118,7 @@ func TestProjectsSessionSwitchNoRedundantRebuildOrGitStorm(t *testing.T) {
 	pg.Repos = []*RepoEntry{repo}
 	pg.ActiveRepoID = repo.ID
 	pg.ExpandedRepos[repo.ID] = true
-	pg.RightPaneOpen = true
+	pg.SetRightPaneOpen(true)
 	pg.SessionEvents["sess-1"] = ev1
 	pg.SessionEvents["sess-2"] = ev2
 	pg.markSessionEventsLoadedLocked("sess-1")
@@ -153,7 +153,7 @@ func TestProjectsSessionSwitchNoRedundantRebuildOrGitStorm(t *testing.T) {
 	tester.Frame()
 
 	composerRefAfter := pg.ux.ComposerInputRef
-	rightOpen := pg.RightPaneOpen
+	rightOpen := pg.RightPaneOpen()
 	gitLoaded := repo.DiskReady()
 
 	if rightOpen {
@@ -240,9 +240,9 @@ func TestProjectsPhase2DomainIsolationAndSidebarForReuse(t *testing.T) {
 	pg.Repos = []*RepoEntry{repo}
 	pg.ActiveRepoID = repo.ID
 	pg.ExpandedRepos[repo.ID] = true
-	pg.SidebarVisible = true
-	pg.RightPaneOpen = false
-	pg.ActiveRightTab = RightTabFiles
+	pg.SetSidebarVisible(true)
+	pg.SetRightPaneOpen(false)
+	pg.SetActiveRightTab(RightTabFiles)
 	pg.SessionEvents["sess-1"] = buildBulkSessionEvents("One", 12)
 	pg.SessionEvents["sess-2"] = buildBulkSessionEvents("Two", 12)
 	pg.markSessionEventsLoadedLocked("sess-1")

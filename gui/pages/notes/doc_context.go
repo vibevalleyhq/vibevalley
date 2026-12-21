@@ -306,9 +306,7 @@ func (st *Page) buildDocContext(
 			st.bumpOverlay(s)
 		},
 		OnOpenURL: func(url string) {
-			if st.OnOpenMarkdownLink != nil {
-				st.OnOpenMarkdownLink(s, url)
-			}
+			s.OpenMarkdownLink(url)
 		},
 		OnOpenLightbox: func(blockID, src, caption string) {
 			ux := st.uxLocked()

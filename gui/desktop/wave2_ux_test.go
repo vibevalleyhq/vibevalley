@@ -93,7 +93,7 @@ func TestVV075CompactWindowAutoCollapsesRightPane(t *testing.T) {
 	st := wb.Projects
 	st.Repos = []*pagesprojects.RepoEntry{{ID: "r1", Name: "demo", Path: t.TempDir()}}
 	st.ActiveRepoID = "r1"
-	st.RightPaneOpen = true
+	st.SetRightPaneOpen(true)
 
 	sh.Navigate(string(state.RouteProjects))
 	// At 1024x768 (< 1100px), secondary right hub pane auto-collapses.

@@ -185,10 +185,6 @@ type Page struct {
 
 	nextOpSeq int64
 	extra     *boardExtraState
-
-	// Cross-page callbacks wired by Workbench.
-	OnOpenProject      func(*state.App)
-	OnOpenMarkdownLink func(s *state.App, url string)
 }
 
 func (pg *Page) openSession(s *state.App, sessionID string) {

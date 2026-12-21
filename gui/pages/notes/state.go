@@ -190,12 +190,6 @@ type Page struct {
 	blockRevs   map[string]*myui.Signal[uint64]
 	docScroll   *myui.ScrollState
 
-	// Cross-page callbacks wired by Workbench (never import sibling gui/pages/*).
-
-	OnOpenShareCard     func(s *state.App, title, text string)
-	OnOpenMarkdownLink  func(s *state.App, url string)
-	OnOpenImageLightbox func(s *state.App, filePath, title string)
-
 	// PageTree hierarchy & filtering
 	Entries        []noteEntry
 	SelectedNoteID *myui.Signal[string]

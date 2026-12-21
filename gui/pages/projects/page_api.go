@@ -486,7 +486,7 @@ func (pg *Page) SetChatSelectionForTest(s *state.App, sessionID, text string) {
 	ux := chatUXFor(pg)
 	ux.selectionText = strings.TrimSpace(text)
 	ux.selectionSessionID = sessionID
-	ux.selectionShareReq = ShareCardRequest{Text: strings.TrimSpace(text)}
+	ux.selectionShareReq = state.ShareCardRequest{Text: strings.TrimSpace(text)}
 	pg.bumpDomains(s, DomainFeed)
 }
 

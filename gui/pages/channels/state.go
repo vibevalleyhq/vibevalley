@@ -9,7 +9,6 @@ import (
 	"time"
 
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
@@ -250,13 +249,6 @@ type Page struct {
 	LocalMessages     map[string][]LocalChatMessage
 
 	extra *channelComposerExtra
-
-	// Cross-page callbacks wired by Workbench (channels never imports sibling gui/pages/*).
-	OnOpenShareCard        func(s *state.App, text, sourceLabel, authorLabel, timestamp string)
-	OnOpenImageShare       func(s *state.App, raw []byte, alt, source, model string)
-	OnOpenMarkdownLink     func(s *state.App, url string)
-	HasConfiguredProvider  func(s *state.App) bool
-	RenderNoProviderBanner func(s *state.App, p design.Palette)
 }
 
 // New constructs a Channels page initialized with default filters, signals, and isolated state.
@@ -551,7 +543,7 @@ func (pg *Page) codeWrapSignal(blockKey string) *myui.Signal[bool] {
 
 func (pg *Page) track(s *state.App) {
 	if s != nil {
-		s.TrackSlices(protocol.SliceMaskCollab)
+		s.TrackSlices(protocol.SliceMaskCollab | protocol.SliceMaskOps)
 	}
 	state.TrackLocal(pg.getExtra().pageRev)
 }
@@ -661,8 +653,8 @@ func (pg *Page) SnapshotTimeline(s *state.App) TimelineSnapshot {
 }
 
 func (pg *Page) hasConfiguredAIProvider(s *state.App) bool {
-	if pg != nil && pg.HasConfiguredProvider != nil {
-		return pg.HasConfiguredProvider(s)
+	if s != nil && s.Store != nil && s.Store.Ops != nil {
+		return s.Store.Ops.Peek().ChatProviderReady
 	}
-	return true
+	return false
 }

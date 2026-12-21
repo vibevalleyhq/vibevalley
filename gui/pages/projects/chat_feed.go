@@ -243,7 +243,7 @@ func renderChatFeedEmptyState(p design.Palette, s *state.App, pg *Page, repo *Re
 		repoName = repo.Name
 		branch = repo.Branch
 	}
-	hasProvider := pg.HasConfiguredProvider != nil && pg.HasConfiguredProvider(s)
+	hasProvider := s != nil && s.Store != nil && s.Store.Ops != nil && s.Store.Ops.Get().ChatProviderReady
 	ready := usableProjectRuntime(runtimes, activeRuntime, hasProvider)
 	starters := BuildContextStarterPrompts(repo, issues, zh)
 	chat.WelcomePrompts(p, chat.WelcomePromptsProps{
@@ -258,8 +258,21 @@ func renderChatFeedEmptyState(p design.Palette, s *state.App, pg *Page, repo *Re
 			pg.bumpDomains(s, DomainComposer)
 		},
 		RenderExtra: func() {
-			if !ready && !hasProvider && pg.RenderNoProviderBanner != nil {
-				pg.RenderNoProviderBanner(s, p)
+			if !ready && !hasProvider {
+				myui.Box().Label("no-provider-onboarding-banner").Style(style.Width(style.Percent(100))).Children(func() {
+					design.NoticeStrip(
+						"key",
+						design.PickLocale(zh, "尚无可用于对话的模型服务，请配置 API Key 或启用本机 CLI。", "No chat provider is ready. Configure an API key or enable a local CLI."),
+						design.PickLocale(zh, "配置 API Key", "Configure API Key"),
+						design.TagToneWarn,
+						func() {
+							if s != nil {
+								s.Navigate("/settings/providers")
+							}
+						},
+						p,
+					)
+				})
 			}
 		},
 	})

@@ -29,10 +29,7 @@ func renderNotesMarkdownPane(p design.Palette, s *state.App, st *Page, source st
 				props.Highlight = design.ShikiHighlight
 				if s != nil {
 					props.Cache = s.Env.LayoutCache
-				}
-				if st != nil && st.OnOpenMarkdownLink != nil {
-					cb := st.OnOpenMarkdownLink
-					props.OnLinkPress = func(ev rich.VvLinkPressEvent) { cb(s, ev.URL) }
+					props.OnLinkPress = func(ev rich.VvLinkPressEvent) { s.OpenMarkdownLink(ev.URL) }
 				}
 				if st != nil {
 					props.OnNotePress = func(ev rich.VvNotePressEvent) {

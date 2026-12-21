@@ -280,9 +280,9 @@ func TestWave5ProjectsRightHubDividerDragResizesTerminalPane(t *testing.T) {
 		},
 	}
 	st.ActiveRepoID = "repo-split-test"
-	st.SidebarVisible = true
-	st.RightPaneOpen = true
-	st.ActiveRightTab = pagesprojects.RightTabFiles
+	st.SetSidebarVisible(true)
+	st.SetRightPaneOpen(true)
+	st.SetActiveRightTab(pagesprojects.RightTabFiles)
 	sh.Navigate(string(state.RouteProjects))
 
 	tester := myui.NewTester(sh.View, 1440, 800)
@@ -349,9 +349,9 @@ func TestPaperDesignSystemAdoptionInViews(t *testing.T) {
 		},
 	}
 	st.ActiveRepoID = "repo-paper"
-	st.SidebarVisible = true
-	st.RightPaneOpen = true
-	st.ActiveRightTab = pagesprojects.RightTabFiles
+	st.SetSidebarVisible(true)
+	st.SetRightPaneOpen(true)
+	st.SetActiveRightTab(pagesprojects.RightTabFiles)
 	sh.Navigate(string(state.RouteProjects))
 
 	tester := myui.NewTester(sh.View, 1440, 800)
@@ -372,7 +372,7 @@ func TestPaperDesignSystemAdoptionInViews(t *testing.T) {
 		t.Fatalf("click right-tab-commits: %v", err)
 	}
 	tester.Frame()
-	gotTab := st.ActiveRightTab
+	gotTab := st.ActiveRightTab()
 	if gotTab != pagesprojects.RightTabCommits {
 		t.Fatalf("expected ActiveRightTab=%q after clicking Git sub-bar commits, got %q", pagesprojects.RightTabCommits, gotTab)
 	}

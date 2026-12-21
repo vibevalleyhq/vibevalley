@@ -277,9 +277,7 @@ func (pg *Page) renderActiveMadeAndActivity(
 				Receipt: iss.DeliveryReceipt,
 				Answer:  iss.Answer,
 				OnOpenURL: func(rawURL string) {
-					if pg.OnOpenMarkdownLink != nil {
-						pg.OnOpenMarkdownLink(s, rawURL)
-					}
+					s.OpenMarkdownLink(rawURL)
 				},
 				OnCopy: func(text string) {
 					pg.copyBoardText(s, text)
@@ -379,9 +377,7 @@ func (pg *Page) renderActiveMadeAndActivity(
 		MarkdownCache:     s.Env.LayoutCache,
 		Highlight:         design.ShikiHighlight,
 		OnLinkPress: func(ev rich.VvLinkPressEvent) {
-			if pg.OnOpenMarkdownLink != nil {
-				pg.OnOpenMarkdownLink(s, ev.URL)
-			}
+			s.OpenMarkdownLink(ev.URL)
 		},
 		OnNotePress: func(ev rich.VvNotePressEvent) {
 			if ev.ID != "" {

@@ -296,8 +296,8 @@ func renderNotesAssetDrawer(p design.Palette, s *state.App, st *Page, activeEntr
 								design.ActionButton(locales.NotesOpen(), design.ButtonGhost, p).
 									Label(fmt.Sprintf("notes-asset-open-%d", i)).
 									OnClick(func() {
-										if st.OnOpenImageLightbox != nil && strings.HasPrefix(cur.Mime, "image/") {
-											st.OnOpenImageLightbox(s, cur.LocalPath, cur.Name)
+										if s != nil && s.CanOpenImageLightbox() && strings.HasPrefix(cur.Mime, "image/") {
+											s.OpenImageLightbox(cur.LocalPath, cur.Name)
 											return
 										}
 										if s != nil {

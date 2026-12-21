@@ -245,9 +245,7 @@ func (pg *Page) issueAttachmentProps(s *state.App, ex *boardExtraState, iss prot
 			ex.bumpModalMeta(s)
 		},
 		OnOpenFile: func(att protocol.Attachment) {
-			if pg.OnOpenMarkdownLink != nil {
-				pg.OnOpenMarkdownLink(s, "/api/v1/attachment/"+att.Id)
-			}
+			s.OpenMarkdownLink("/api/v1/attachment/" + att.Id)
 		},
 		OnRemove: func(attID string) {
 			_ = pg.RemoveIssueAttachment(s, iss, attID)
@@ -278,9 +276,7 @@ func (pg *Page) renderIssueGitHubAndRunsSection(
 					Item:   cur,
 					TestID: fmt.Sprintf("issue-github-card-%d", i),
 					OnOpenURL: func(rawURL string) {
-						if pg.OnOpenMarkdownLink != nil {
-							pg.OnOpenMarkdownLink(s, rawURL)
-						}
+						s.OpenMarkdownLink(rawURL)
 					},
 				})
 			}

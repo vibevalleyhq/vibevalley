@@ -117,9 +117,7 @@ func (pg *Page) renderOrchestratorDetailMain(
 			bizboard.DeliveryReceiptCard(p, bizboard.DeliveryReceiptCardProps{
 				Receipt: *iss.DeliveryReceipt,
 				OnOpenURL: func(rawURL string) {
-					if pg.OnOpenMarkdownLink != nil {
-						pg.OnOpenMarkdownLink(s, rawURL)
-					}
+					s.OpenMarkdownLink(rawURL)
 				},
 				OnCopy: func(text string) { pg.copyBoardText(s, text) },
 				OnOpenNote: func(noteID string) {

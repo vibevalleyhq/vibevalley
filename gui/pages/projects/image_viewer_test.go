@@ -58,9 +58,9 @@ func TestOpenImageInRightCompanionPaneFromTerminalAndMemoryAttachment(t *testing
 	pg.openFileInPrimarySource(s, repo, res.TargetWithLine())
 
 	ui := pg.activeUI()
-	gotTab := pg.ActiveRightTab
+	gotTab := pg.ActiveRightTab()
 	gotActive := ui.ActiveOpenFile
-	gotOpen := pg.RightPaneOpen
+	gotOpen := pg.RightPaneOpen()
 	var curFile *RightOpenFile
 	for i := range ui.OpenFiles {
 		if ui.OpenFiles[i].Path == gotActive {

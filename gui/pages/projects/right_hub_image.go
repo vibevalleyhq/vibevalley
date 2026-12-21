@@ -325,7 +325,7 @@ func renderProjectImagePane(p design.Palette, s *state.App, pg *Page, open *Righ
 		ErrMsg:      errMsg,
 		ScrollState: pg.rightHubScrollState(s, "projects:image:"+open.Path),
 		CanCopy:     len(rawCopy) > 0,
-		CanLightbox: absPath != "" && pg.OnOpenImageLightbox != nil,
+		CanLightbox: absPath != "" && s != nil && s.CanOpenImageLightbox(),
 		CanReveal:   absPath != "",
 		OnZoomOut:   func() { stepZoom(-0.25) },
 		OnToggleZoom: func() {
@@ -338,9 +338,7 @@ func renderProjectImagePane(p design.Palette, s *state.App, pg *Page, open *Righ
 		OnZoomIn:    func() { stepZoom(0.25) },
 		OnCopyImage: func() { _ = platform.ClipboardWriteImage(rawCopy) },
 		OnOpenLightbox: func() {
-			if pg.OnOpenImageLightbox != nil {
-				pg.OnOpenImageLightbox(s, lbPath, lbTitle)
-			}
+			s.OpenImageLightbox(lbPath, lbTitle)
 		},
 		OnRevealInFinder: func() { _ = platform.RevealInFileManager(revPath) },
 	})

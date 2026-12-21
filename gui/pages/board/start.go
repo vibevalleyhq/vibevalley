@@ -43,11 +43,11 @@ func (pg *Page) renderBoardStart(s *state.App, p design.Palette) {
 			myui.Row().Style(style.MaxWidth(style.Fill), style.PaddingTop(10), style.Gap(10), style.Wrap(true), style.Justify(style.Center)).Children(func() {
 				design.Button(locales.BoardOpenProject(), design.ButtonOptions{LeadingIcon: "folder", Tone: design.ButtonPrimary, Size: design.ControlSizeLG}, p).
 					Key("board-open-project").OnClick(func() {
-					if pg.OnOpenProject != nil {
-						pg.OnOpenProject(s)
-						return
-					}
 					if s != nil {
+						if s.Port.OpenLocalProject != nil {
+							s.OpenLocalProject()
+							return
+						}
 						s.NavigateFrom(string(state.RouteProjects))
 					}
 				})

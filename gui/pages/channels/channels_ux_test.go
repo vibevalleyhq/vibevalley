@@ -18,7 +18,7 @@ import (
 func TestFloatingToolbarInlineEditAndSoftDeleteUndo(t *testing.T) {
 	pg, sh, stub := newSeededChannelsHarness(t)
 	var sharedText string
-	pg.OnOpenShareCard = func(_ *state.App, text, _, _, _ string) { sharedText = text }
+	sh.Port.OpenShareCard = func(req state.ShareCardRequest) { sharedText = req.Text }
 
 	sh.Navigate(string(state.RouteChannels))
 	tester := myui.NewTester(sh.View, 1440, 900)

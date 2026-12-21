@@ -162,9 +162,8 @@ func renderNotesRichInlineTextPlaceholder(p design.Palette, s *state.App, st *Pa
 	}
 	if strings.ContainsAny(txt, "*`[") || strings.Contains(txt, "\n") {
 		opts := design.PapertrailsMarkdownOptions(p)
-		if st != nil && st.OnOpenMarkdownLink != nil {
-			cb := st.OnOpenMarkdownLink
-			opts.OnLink = func(url string) { cb(s, url) }
+		if s != nil {
+			opts.OnLink = s.OpenMarkdownLink
 		}
 		mymd.View(txt, opts).
 			IgnoreInput(true).

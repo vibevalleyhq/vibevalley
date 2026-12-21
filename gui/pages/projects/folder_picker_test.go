@@ -43,7 +43,7 @@ func TestProjectFolderChoiceRequiresConfirmation(t *testing.T) {
 		})
 		return dir, nil
 	})
-	if sh.CurrentRoute() != state.RouteProjects || pg.MountPathInput.Peek() != dir || !pg.MountOpenSig.Peek() || !pg.SidebarVisible || pg.MountError != "" {
+	if sh.CurrentRoute() != state.RouteProjects || pg.MountPathInput.Peek() != dir || !pg.MountOpenSig.Peek() || !pg.SidebarVisible() || pg.MountError != "" {
 		t.Fatalf("missing prefilled mount form: %s %q %q", sh.CurrentRoute(), pg.MountPathInput.Peek(), pg.MountError)
 	}
 	// Simulate a collapsed sidebar preference arriving after the folder choice.

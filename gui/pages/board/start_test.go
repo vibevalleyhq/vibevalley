@@ -4,15 +4,14 @@ import (
 	"testing"
 
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
 
 func TestBoardStartFitsAndFocuses(t *testing.T) {
-	pg, sh, _ := newTestBoardHarness(t)
-	pg.OnOpenProject = func(*state.App) {}
+	_, sh, _ := newTestBoardHarness(t)
+	sh.Port.OpenLocalProject = func() {}
 	sh.Bridge.ApplyBundle(protocol.SliceMaskBoard, protocol.SliceBundle{Seq: 2, Board: protocol.BoardSlice{Seq: 2}})
 	tt, click := boardWorkflowScreen(t, sh)
 	for _, lang := range []protocol.Locale{protocol.LocaleZh, protocol.LocaleEn} {

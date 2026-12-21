@@ -7,7 +7,6 @@ package inbox
 import (
 	"context"
 	"fmt"
-	"maps"
 	"strings"
 	"time"
 
@@ -35,7 +34,6 @@ type inboxUXState struct {
 type Page struct {
 	localRev *myui.Signal[uint64]
 	Filter   *myui.Signal[string] // "all" | "unread" | "mentions"
-	Archived map[string]bool
 	readSet  map[string]bool
 	ux       *inboxUXState
 	tasks    *core.TaskGroup
@@ -90,9 +88,6 @@ func (pg *Page) bumpLocalAndBadge(s *state.App) {
 }
 
 func (pg *Page) ensureMaps() {
-	if pg.Archived == nil {
-		pg.Archived = make(map[string]bool)
-	}
 	if pg.readSet == nil {
 		pg.readSet = make(map[string]bool)
 	}
@@ -133,16 +128,6 @@ func boardSliceGet(s *state.App) *protocol.BoardSlice {
 	return nil
 }
 
-// ArchivedSnapshot returns a copy of archived inbox item IDs.
-func (pg *Page) ArchivedSnapshot() map[string]bool {
-	if pg == nil {
-		return nil
-	}
-	out := make(map[string]bool, len(pg.Archived))
-	maps.Copy(out, pg.Archived)
-	return out
-}
-
 // IsItemRead reports whether an inbox item has been marked read locally.
 func (pg *Page) IsItemRead(id string) bool {
 	return pg.isItemRead(id)
@@ -159,7 +144,7 @@ func (pg *Page) markRead(s *state.App, items []protocol.InboxItem) {
 	pg.ensureMaps()
 	var changed []string
 	for _, item := range items {
-		if item.Id != "" && !pg.Archived[item.Id] && !pg.readSet[item.Id] {
+		if item.Id != "" && !s.IsInboxArchived(item.Id) && !pg.readSet[item.Id] {
 			pg.readSet[item.Id] = true
 			changed = append(changed, item.Id)
 		}
@@ -170,7 +155,7 @@ func (pg *Page) markRead(s *state.App, items []protocol.InboxItem) {
 	title := fmt.Sprintf(uxText(s, "已将 %d 条通知标为已读", "Marked %d notifications as read"), len(changed))
 	s.NotifyUndo(title, "", "", 6*time.Second, func() {
 		for _, id := range changed {
-			if !pg.Archived[id] {
+			if !s.IsInboxArchived(id) {
 				delete(pg.readSet, id)
 			}
 		}
@@ -239,9 +224,10 @@ func (pg *Page) ArchiveAll(s *state.App) {
 func (pg *Page) archive(s *state.App, items []protocol.InboxItem, nextFocus string, all bool) {
 	pg.ensureMaps()
 	prevRead := make(map[string]bool)
+	archivedIDs := make([]string, 0, len(items))
 	firstID, detail := "", ""
 	for _, item := range items {
-		if item.Id == "" || pg.Archived[item.Id] {
+		if item.Id == "" || s.IsInboxArchived(item.Id) {
 			continue
 		}
 		if firstID == "" {
@@ -252,7 +238,7 @@ func (pg *Page) archive(s *state.App, items []protocol.InboxItem, nextFocus stri
 			}
 		}
 		prevRead[item.Id] = pg.readSet[item.Id]
-		pg.Archived[item.Id] = true
+		archivedIDs = append(archivedIDs, item.Id)
 		pg.readSet[item.Id] = true
 		if pg.ux.replyingID == item.Id {
 			pg.ux.replyingID = ""
@@ -261,6 +247,7 @@ func (pg *Page) archive(s *state.App, items []protocol.InboxItem, nextFocus stri
 	if len(prevRead) == 0 {
 		return
 	}
+	s.ArchiveInboxItems(archivedIDs...)
 	pg.ux.focusedID = nextFocus
 
 	timeout := 5 * time.Second
@@ -271,8 +258,8 @@ func (pg *Page) archive(s *state.App, items []protocol.InboxItem, nextFocus stri
 		detail = uxText(s, "撤销可恢复本次归档的通知", "Undo to restore these notifications")
 	}
 	s.NotifyUndo(title, detail, "", timeout, func() {
+		s.UnarchiveInboxItems(archivedIDs...)
 		for id, read := range prevRead {
-			delete(pg.Archived, id)
 			if read {
 				pg.readSet[id] = true
 			} else {
@@ -418,7 +405,7 @@ func (pg *Page) SendInlineReply(s *state.App, item protocol.InboxItem, text stri
 	pg.ensureMaps()
 	ux := pg.ux
 	reply := ux.replies[item.Id]
-	if ux.replyingID != item.Id || reply == nil || reply.sending || pg.Archived[item.Id] {
+	if ux.replyingID != item.Id || reply == nil || reply.sending || s.IsInboxArchived(item.Id) {
 		return false
 	}
 	if reply.text != trimmed || reply.destination != destination {
@@ -474,10 +461,10 @@ type inboxQueue struct {
 
 func (pg *Page) queue(s *state.App) *inboxQueue {
 	pg.ensureSignals()
-	return pg.queueFrom(inboxSlicePeek(s), pg.Filter.Peek())
+	return pg.queueFrom(inboxSlicePeek(s), pg.Filter.Peek(), s.ArchivedInboxSnapshot())
 }
 
-func (pg *Page) queueFrom(inbox *protocol.InboxSlice, filter string) *inboxQueue {
+func (pg *Page) queueFrom(inbox *protocol.InboxSlice, filter string, archived map[string]bool) *inboxQueue {
 	if inbox == nil {
 		inbox = &protocol.InboxSlice{Call: protocol.CallStateIdle}
 	}
@@ -487,7 +474,7 @@ func (pg *Page) queueFrom(inbox *protocol.InboxSlice, filter string) *inboxQueue
 	}
 	q := &inboxQueue{inbox: inbox, filter: filter, items: make([]protocol.InboxItem, 0, len(inbox.Items))}
 	for _, item := range inbox.Items {
-		if pg.Archived[item.Id] {
+		if archived[item.Id] {
 			continue
 		}
 		read := pg.readSet[item.Id]

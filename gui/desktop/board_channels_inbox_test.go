@@ -421,8 +421,8 @@ func TestInboxFiltersBatchActionsVoiceBarAndNavigation(t *testing.T) {
 		t.Fatalf("click Archive All: %v", err)
 	}
 	tester.Frame()
-	if !wb.Inbox.Archived["inb-1"] || !wb.Inbox.Archived["inb-2"] {
-		t.Fatalf("expected all inbox items archived, got %+v", wb.Inbox.Archived)
+	if !sh.IsInboxArchived("inb-1") || !sh.IsInboxArchived("inb-2") {
+		t.Fatalf("expected all inbox items archived, got %+v", sh.ArchivedInboxSnapshot())
 	}
 	if slices.Contains(stub.CallOps(), "inbox.markRead") {
 		t.Fatal("local inbox triage attempted an unsupported RPC")

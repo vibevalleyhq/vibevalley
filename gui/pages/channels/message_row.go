@@ -308,14 +308,10 @@ func (pg *Page) renderChannelRichBody(s *state.App, p design.Palette, cacheKey, 
 			_ = platform.ClipboardWriteImage(raw)
 		},
 		OnImageShare: func(raw []byte, alt string) {
-			if pg.OnOpenImageShare != nil {
-				pg.OnOpenImageShare(s, raw, alt, "Channels", "")
-			}
+			s.OpenImageShare(raw, alt, "Channels", "")
 		},
 		OnLinkPress: func(linkEv rich.VvLinkPressEvent) {
-			if pg.OnOpenMarkdownLink != nil {
-				pg.OnOpenMarkdownLink(s, linkEv.URL)
-			}
+			s.OpenMarkdownLink(linkEv.URL)
 		},
 		OnIssuePress: func(ev rich.VvIssuePressEvent) {
 			if s != nil {
@@ -354,9 +350,12 @@ func (pg *Page) attachChannelMessageShare(el myui.Element, s *state.App, msg Mes
 			if msg.ChannelID == "" {
 				src = "Channels"
 			}
-			if pg.OnOpenShareCard != nil {
-				pg.OnOpenShareCard(s, text, src, msg.Author, ts)
-			}
+			s.OpenShareCard(state.ShareCardRequest{
+				Text:        text,
+				SourceLabel: src,
+				AuthorLabel: msg.Author,
+				Timestamp:   ts,
+			})
 		})
 	})
 }

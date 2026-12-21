@@ -83,17 +83,25 @@ func (pg *Page) activeUI() *SessionUIState {
 	}
 	if key.IsEmpty() {
 		if pg.emptySessionUI == nil {
-			pg.emptySessionUI = pg.defaultSessionUILocked(pg.ActiveRuntime)
+			pg.emptySessionUI = pg.defaultSessionUILocked("")
 		}
 		return pg.ensureSessionUIMaps(pg.emptySessionUI)
 	}
 	pg.ensureSessionUIMapLocked()
 	ui := pg.SessionUI[key]
 	if ui == nil {
-		ui = pg.defaultSessionUILocked(pg.ActiveRuntime)
-		ui.RightPaneOpen = pg.RightPaneOpen
-		if pg.ActiveRightTab != "" {
-			ui.ActiveRightTab = pg.ActiveRightTab
+		fallbackRT := ""
+		if pg.emptySessionUI != nil {
+			fallbackRT = pg.emptySessionUI.ActiveRuntime
+		}
+		ui = pg.defaultSessionUILocked(fallbackRT)
+		if pg.domains != nil && pg.domains.RightPaneOpen != nil {
+			ui.RightPaneOpen = pg.domains.RightPaneOpen.Peek()
+		}
+		if pg.domains != nil && pg.domains.ActiveRightTab != nil {
+			if tab := RightHubTab(pg.domains.ActiveRightTab.Peek()); tab != "" {
+				ui.ActiveRightTab = tab
+			}
 		}
 		if pg.RightPaneWidth != nil {
 			if w := pg.RightPaneWidth.Peek(); w > 0 {
@@ -130,7 +138,11 @@ func (pg *Page) flushActiveSignalsLocked() {
 	pg.ensureSessionUIMapLocked()
 	ui := pg.SessionUI[key]
 	if ui == nil {
-		ui = pg.defaultSessionUILocked(pg.ActiveRuntime)
+		fallbackRT := ""
+		if pg.emptySessionUI != nil {
+			fallbackRT = pg.emptySessionUI.ActiveRuntime
+		}
+		ui = pg.defaultSessionUILocked(fallbackRT)
 		pg.SessionUI[key] = ui
 	}
 	pg.ensureSessionUIMaps(ui)

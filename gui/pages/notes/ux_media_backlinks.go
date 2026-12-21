@@ -443,9 +443,12 @@ func (st *Page) openNotesShareCardStudio(s *state.App, noteTitle, text string) {
 	if body == "" {
 		body = strings.TrimSpace(noteTitle)
 	}
-	if st != nil && st.OnOpenShareCard != nil {
-		st.OnOpenShareCard(s, strings.TrimSpace(noteTitle), body)
-	}
+	s.OpenShareCard(state.ShareCardRequest{
+		Text:        body,
+		SourceLabel: strings.TrimSpace(noteTitle),
+		AuthorLabel: "Notes",
+		Timestamp:   time.Now().Format("2006.01.02 15:04"),
+	})
 }
 
 func (st *Page) dispatchNoteParagraphToProjectAgent(s *state.App, noteTitle, paragraph string) string {

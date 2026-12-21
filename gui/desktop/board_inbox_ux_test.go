@@ -426,14 +426,14 @@ func TestInboxUX034_042_054_063_106(t *testing.T) {
 	if !sh.Toasts.TriggerAction(last.ID) {
 		t.Fatalf("expected ArchiveAll Undo action to execute")
 	}
-	if wb.Inbox.Archived["inb-2"] {
+	if sh.IsInboxArchived("inb-2") {
 		t.Fatalf("expected inb-2 restored from archive after Undo")
 	}
 	if wb.Inbox.IsItemRead("inb-2") {
 		t.Fatalf("expected inb-2 unread status restored after Undo")
 	}
 	tester.Frame()
-	if _, ok := tester.Find("inbox-item-inb-2"); !ok || sh.InboxUnread() != 1 || !wb.Inbox.Archived["inb-1"] {
+	if _, ok := tester.Find("inbox-item-inb-2"); !ok || sh.InboxUnread() != 1 || !sh.IsInboxArchived("inb-1") {
 		t.Fatal("undo did not restore exactly the visible and unread state before archive all")
 	}
 }

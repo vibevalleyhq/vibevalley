@@ -49,7 +49,7 @@ func TestWorkspaceRepoServiceHydratesOnFocusAndSharesAcrossSessions(t *testing.T
 	repo.Layout.OpenChatSession("sess-2", "vivian", dir, new("Second"))
 	pg.Repos = []*RepoEntry{repo}
 	pg.ActiveRepoID = repo.ID
-	pg.RightPaneOpen = false // Even with the right pane closed, focusing the workspace hydrates changes.
+	pg.SetRightPaneOpen(false) // Even with the right pane closed, focusing the workspace hydrates changes.
 
 	pg.focusWorkspaceRepo(nil, repo)
 

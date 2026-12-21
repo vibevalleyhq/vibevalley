@@ -81,9 +81,6 @@ type Page struct {
 	RerunOpen   *myui.Signal[bool]
 	RerunTarget *myui.Signal[string]
 	RerunNote   *myui.Signal[string]
-
-	// Cross-page callback wired by Workbench.
-	OnOpenMarkdownLink func(s *state.App, url string)
 }
 
 // New constructs a Sessions page initialized with default workspace viewer state.

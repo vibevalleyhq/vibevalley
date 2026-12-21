@@ -343,8 +343,8 @@ func (pg *Page) renderIssueEvidenceCollapsible(s *state.App, p design.Palette, i
 					if iss.PullRequest != nil {
 						pr := iss.PullRequest
 						title := fmt.Sprintf("PR #%d (%s)", pr.Number, pr.State)
-						if pr.Url != "" && pg.OnOpenMarkdownLink != nil {
-							design.ActionButtonWithIcon("link", title, design.ButtonSecondary, p).Label("issue-open-evidence-pr").OnClick(func() { pg.OnOpenMarkdownLink(s, pr.Url) })
+						if pr.Url != "" && s != nil && s.Port.OpenMarkdownLink != nil {
+							design.ActionButtonWithIcon("link", title, design.ButtonSecondary, p).Label("issue-open-evidence-pr").OnClick(func() { s.OpenMarkdownLink(pr.Url) })
 						} else {
 							design.Tag(title, design.TagToneNeutral, p)
 						}

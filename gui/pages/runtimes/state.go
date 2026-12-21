@@ -41,8 +41,7 @@ func runtimeEditorDraftFrom(rt protocol.RuntimeInfo) runtimeEditorDraft {
 
 // Page owns UI state and env/MCP editors for the `/runtimes` route on the main UI thread.
 type Page struct {
-	HasConfiguredProvider func(*state.App) bool
-	rev                   *myui.Signal[uint64]
+	rev                *myui.Signal[uint64]
 	pendingSettings       map[string]bool
 	failedSettings        map[string]protocol.RuntimeSettings
 	refreshingRuntimes    map[string]bool

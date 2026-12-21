@@ -59,7 +59,7 @@ func renderRightHubPane(
 				if pg.domains != nil && pg.domains.ActiveRightTab != nil {
 					tab = RightHubTab(pg.domains.ActiveRightTab.Get())
 				} else {
-					tab = pg.ActiveRightTab
+					tab = pg.activeRightTab()
 				}
 				if tab == "" {
 					tab = RightTabFiles

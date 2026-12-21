@@ -461,7 +461,8 @@ func renderRuntimeSetup(s *state.App, p design.Palette, st *Page, rt protocol.Ru
 		design.Text(locales.SetupEnableRuntime(), design.RoleMuted, p).Label("runtime-enable-hint-" + rt.Id)
 		return
 	}
-	if (rt.Installation.Available == nil || rt.Installation.Available.Via != protocol.ViaExecutable) && (st.HasConfiguredProvider == nil || !st.HasConfiguredProvider(s)) {
+	chatReady := s != nil && s.Store != nil && s.Store.Ops != nil && s.Store.Ops.Get().ChatProviderReady
+	if (rt.Installation.Available == nil || rt.Installation.Available.Via != protocol.ViaExecutable) && !chatReady {
 		design.ActionButton(locales.SetupRuntimeNeedsKey(), design.ButtonSecondary, p).Label("runtime-needs-key-" + rt.Id).OnClick(func() { s.Navigate("/settings/providers") })
 		return
 	}

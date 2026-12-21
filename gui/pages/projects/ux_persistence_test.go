@@ -80,7 +80,7 @@ func TestPerSessionLayoutComposerDraftIsolationAndPersistence(t *testing.T) {
 		t.Fatalf("expected sess-a draft intact after round-trip, got %q", got)
 	}
 	aUI := pg.activeUI()
-	aOpen, aTab, aMode, aFiles := pg.RightPaneOpen, pg.ActiveRightTab, aUI.DiffMode, len(aUI.OpenFiles)
+	aOpen, aTab, aMode, aFiles := pg.RightPaneOpen(), pg.ActiveRightTab(), aUI.DiffMode, len(aUI.OpenFiles)
 	if !aOpen || aTab != RightTabChanges || aMode != design.DiffSplit || aFiles != 1 || pg.RightPaneWidth.Peek() != 460 {
 		t.Fatalf("expected sess-a layout restored, got open=%v tab=%q mode=%v files=%d width=%v", aOpen, aTab, aMode, aFiles, pg.RightPaneWidth.Peek())
 	}
@@ -99,7 +99,7 @@ func TestPerSessionLayoutComposerDraftIsolationAndPersistence(t *testing.T) {
 		t.Fatalf("expected sess-a draft restored from state.db after restart, got %q", got)
 	}
 	rUI := pg2.activeUI()
-	rOpen, rTab, rMode, rFiles := pg2.RightPaneOpen, pg2.ActiveRightTab, rUI.DiffMode, len(rUI.OpenFiles)
+	rOpen, rTab, rMode, rFiles := pg2.RightPaneOpen(), pg2.ActiveRightTab(), rUI.DiffMode, len(rUI.OpenFiles)
 	if !rOpen || rTab != RightTabChanges || rMode != design.DiffSplit || rFiles != 1 || pg2.RightPaneWidth.Peek() != 460 {
 		t.Fatalf("expected sess-a layout restored from state.db after restart, got open=%v tab=%q mode=%v files=%d width=%v", rOpen, rTab, rMode, rFiles, pg2.RightPaneWidth.Peek())
 	}
@@ -388,7 +388,7 @@ func TestSidebarClickBottomSessionSelectsExactSessionAfterFileOpensAndReload(t *
 	pg.Repos = []*RepoEntry{repo}
 	pg.ActiveRepoID = repo.ID
 	pg.ExpandedRepos[repo.ID] = true
-	pg.SidebarVisible = true
+	pg.SetSidebarVisible(true)
 	for _, r := range rows {
 		pg.markSessionEventsLoadedLocked(r.id)
 	}

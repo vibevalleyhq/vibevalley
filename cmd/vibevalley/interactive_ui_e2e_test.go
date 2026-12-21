@@ -200,7 +200,7 @@ func TestIntelligentUIFullChainEndToEnd(t *testing.T) {
 	pg.Repos = []*projects.RepoEntry{repo}
 	pg.ActiveRepoID = repo.ID
 	pg.ExpandedRepos[repo.ID] = true
-	pg.ActiveRuntime = "rt-e2e-ui"
+	pg.SetActiveRuntime("rt-e2e-ui")
 
 	tt := myui.NewTester(func() {
 		myui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {

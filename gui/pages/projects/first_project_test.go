@@ -7,7 +7,6 @@ import (
 
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
@@ -63,11 +62,13 @@ func TestBlankProjectFromEmptyStateAndDraftOnly(t *testing.T) {
 
 func TestWelcomeReadinessRequiresProviderOrAvailableCLI(t *testing.T) {
 	pg, sh, _ := newSeededProjectsHarness(t)
-	provider := myui.NewSignal(false)
 	rt := protocol.RuntimeInfo{Id: "codex", Installation: protocol.NewInstallationNotFound(), Settings: protocol.RuntimeSettings{Enabled: true}}
 	runtime := myui.NewSignal(new(rt))
-	pg.HasConfiguredProvider = func(*state.App) bool { return provider.Get() }
-	pg.RenderNoProviderBanner = func(*state.App, design.Palette) { myui.Text("setup-required") }
+	sh.Bridge.ApplyBundle(protocol.SliceMaskOps, protocol.SliceBundle{
+		Seq: 1,
+		Ops: protocol.OpsSlice{Seq: 1, ChatProviderReady: false},
+	})
+	sh.Store.SyncSignalsFromBridge(protocol.SliceMaskOps)
 	tt := myui.NewTester(func() {
 		myui.Dynamic(func() {
 			pg.Runtimes = []protocol.RuntimeInfo{*runtime.Get()}
@@ -78,8 +79,9 @@ func TestWelcomeReadinessRequiresProviderOrAvailableCLI(t *testing.T) {
 	check := func(want bool) {
 		t.Helper()
 		tt.Frame()
-		if tt.HasText("setup-required") != want {
-			t.Fatalf("expected onboarding=%v, saw %v", want, tt.Texts())
+		_, hasBanner := tt.Find("no-provider-onboarding-banner")
+		if hasBanner != want {
+			t.Fatalf("expected onboarding=%v, saw hasBanner=%v texts=%v", want, hasBanner, tt.Texts())
 		}
 	}
 	check(true)
@@ -94,7 +96,11 @@ func TestWelcomeReadinessRequiresProviderOrAvailableCLI(t *testing.T) {
 	rt.Installation = protocol.NewInstallationAvailable(protocol.InstallationAvailable{Via: protocol.ViaBundled})
 	runtime.Set(new(rt))
 	check(true)
-	provider.Set(true)
+	sh.Bridge.ApplyBundle(protocol.SliceMaskOps, protocol.SliceBundle{
+		Seq: 2,
+		Ops: protocol.OpsSlice{Seq: 2, ChatProviderReady: true},
+	})
+	sh.Store.SyncSignalsFromBridge(protocol.SliceMaskOps)
 	check(false)
 }
 

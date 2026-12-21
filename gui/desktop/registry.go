@@ -5,7 +5,6 @@ import (
 	"net/url"
 	"os"
 	"strings"
-	"time"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
@@ -89,59 +88,18 @@ func NewWorkbench() *Workbench {
 		w.ShareStudio.OpenImage(raw, alt, source, model)
 	}
 
-	openMarkdownLink := func(s *state.App, rawURL string) {
-		w.handleDesktopMarkdownLink(s, rawURL)
-	}
-	hasProvider := func(s *state.App) bool {
-		return w.Settings.HasConfiguredAIProvider(s)
-	}
-	renderNoProvider := func(s *state.App, p design.Palette) {
-		w.Settings.RenderNoProviderOnboardingBanner(s, p)
-	}
+	return w
+}
 
-	w.Sessions.OnOpenMarkdownLink = openMarkdownLink
-	w.Runtimes.HasConfiguredProvider = hasProvider
-
-	w.Dashboard.ArchivedInbox = func() map[string]bool {
-		return w.Inbox.ArchivedSnapshot()
+// Bind wires this Workbench into a Shell's native ui.Router, split pane, and desktop hooks.
+func (w *Workbench) Bind(s *Shell) {
+	if s == nil {
+		return
 	}
-
-	w.Board.OnOpenMarkdownLink = openMarkdownLink
-	w.Board.OnOpenProject = w.Projects.OpenLocalProject
-
-	w.Notes.OnOpenMarkdownLink = openMarkdownLink
-	w.Notes.OnOpenImageLightbox = func(_ *state.App, filePath, title string) {
-		w.Lightbox.Open(filePath, title)
+	s.Port.OpenMarkdownLink = func(rawURL string) {
+		w.handleDesktopMarkdownLink(s.App, rawURL)
 	}
-	w.Notes.OnOpenShareCard = func(_ *state.App, title, text string) {
-		w.ShareStudio.Open(sharecard.ShareCardConfig{
-			Text:        text,
-			SourceLabel: strings.TrimSpace(title),
-			AuthorLabel: "Notes",
-			Timestamp:   time.Now().Format("2006.01.02 15:04"),
-		})
-	}
-
-	w.Channels.OnOpenMarkdownLink = openMarkdownLink
-	w.Channels.OnOpenShareCard = func(_ *state.App, text, sourceLabel, authorLabel, timestamp string) {
-		w.ShareStudio.Open(sharecard.ShareCardConfig{
-			Text:        text,
-			SourceLabel: sourceLabel,
-			AuthorLabel: authorLabel,
-			Timestamp:   timestamp,
-		})
-	}
-	w.Channels.OnOpenImageShare = func(_ *state.App, raw []byte, alt, source, model string) {
-		w.ShareStudio.OpenImage(raw, alt, source, model)
-	}
-	w.Channels.HasConfiguredProvider = hasProvider
-	w.Channels.RenderNoProviderBanner = renderNoProvider
-
-	w.Projects.OnOpenMarkdownLink = openMarkdownLink
-	w.Projects.OnOpenImageLightbox = func(_ *state.App, filePath, title string) {
-		w.Lightbox.Open(filePath, title)
-	}
-	w.Projects.OnOpenShareCard = func(_ *state.App, req pagesprojects.ShareCardRequest) {
+	s.Port.OpenShareCard = func(req state.ShareCardRequest) {
 		cfg := sharecard.ShareCardConfig{
 			Text:          req.Text,
 			SourceLabel:   req.SourceLabel,
@@ -157,23 +115,21 @@ func NewWorkbench() *Workbench {
 		}
 		w.ShareStudio.Open(sharecard.InferShareCardContext(cfg, "", "", ""))
 	}
-	w.Projects.HasConfiguredProvider = hasProvider
-	w.Projects.RenderNoProviderBanner = renderNoProvider
-
-	return w
-}
-
-// Bind wires this Workbench into a Shell's native ui.Router, split pane, and desktop hooks.
-func (w *Workbench) Bind(s *Shell) {
-	if s == nil {
-		return
+	s.Port.OpenImageLightbox = func(filePath, title string) {
+		w.Lightbox.Open(filePath, title)
+	}
+	s.Port.OpenImageShare = func(raw []byte, alt, source, model string) {
+		w.ShareStudio.OpenImage(raw, alt, source, model)
+	}
+	s.Port.OpenLocalProject = func() {
+		w.Projects.OpenLocalProject(s.App)
 	}
 	s.InboxUnread = func() int {
 		if s.Store == nil || s.Store.Inbox == nil {
 			return 0
 		}
 		count := 0
-		archived := w.Inbox.ArchivedSnapshot()
+		archived := s.ArchivedInboxSnapshot()
 		for _, item := range s.Store.Inbox.Peek().Items {
 			if !archived[item.Id] && !w.Inbox.IsItemRead(item.Id) {
 				count++
@@ -244,11 +200,8 @@ func (w *Workbench) Bind(s *Shell) {
 	providerSyncNeeded := myui.NewSignal(false)
 	s.ExtraOverlay = func(p design.Palette) {
 		myui.Watch(s.CurrentRouteReactive, func(r, _ state.RouteID) {
-			switch r {
-			case state.RouteSettings, state.RouteProjects, state.RouteChannels, state.RouteRuntimes:
-				if !providerSyncNeeded.Peek() {
-					providerSyncNeeded.Set(true)
-				}
+			if r == state.RouteSettings && !providerSyncNeeded.Peek() {
+				providerSyncNeeded.Set(true)
 			}
 		})
 		myui.Show(providerSyncNeeded.Get, func() {

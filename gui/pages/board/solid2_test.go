@@ -160,7 +160,7 @@ func TestBoardAsyncErrorBannerAndRetry(t *testing.T) {
 func TestBoardStartFallbackNavigatesToProjects(t *testing.T) {
 	pg, sh, _ := newTestBoardHarness(t)
 	defer pg.Close()
-	pg.OnOpenProject = nil
+	sh.Port.OpenLocalProject = nil
 	sh.Bridge.ApplyBundle(protocol.SliceMaskBoard, protocol.SliceBundle{Seq: 2, Board: protocol.BoardSlice{Seq: 2}})
 
 	tt, click := boardWorkflowScreen(t, sh)

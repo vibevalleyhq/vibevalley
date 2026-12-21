@@ -18,7 +18,7 @@ import (
 
 const connectorBacklogAlertThreshold int64 = 100
 
-// #019: open Share Card Studio for a channel message via the OnOpenShareCard callback.
+// #019: open Share Card Studio for a channel message via HostPort.
 func (pg *Page) openChannelMessageShareCard(s *state.App, msg MessageView) {
 	ts := ""
 	if msg.At > 0 {
@@ -28,9 +28,12 @@ func (pg *Page) openChannelMessageShareCard(s *state.App, msg MessageView) {
 	if msg.ChannelID == "" {
 		src = "Channels"
 	}
-	if pg.OnOpenShareCard != nil {
-		pg.OnOpenShareCard(s, strings.TrimSpace(msg.Text), src, msg.Author, ts)
-	}
+	s.OpenShareCard(state.ShareCardRequest{
+		Text:        strings.TrimSpace(msg.Text),
+		SourceLabel: src,
+		AuthorLabel: msg.Author,
+		Timestamp:   ts,
+	})
 }
 
 // #075: soft 3-row skeleton shown while initial channel.message.list is still loading.

@@ -30,7 +30,7 @@ func (f *failingNotesOpTransport) Call(ctx context.Context, op string, body json
 func TestNotesUX018TopBarProgressiveDisclosureAndOutlineToggle(t *testing.T) {
 	st, sh, _ := newTestNotesShell(t)
 	var shareOpened bool
-	st.OnOpenShareCard = func(_ *state.App, _, _ string) {
+	sh.Port.OpenShareCard = func(state.ShareCardRequest) {
 		shareOpened = true
 	}
 
@@ -151,7 +151,7 @@ func TestNotesUX033PerNoteIndependentScrollRestoration(t *testing.T) {
 func TestNotesUX046SlashCommandFilteringAndKeyboardInsert(t *testing.T) {
 	st, sh, b := newTestNotesShell(t)
 	var shareOpened bool
-	st.OnOpenShareCard = func(_ *state.App, _, _ string) {
+	sh.Port.OpenShareCard = func(state.ShareCardRequest) {
 		shareOpened = true
 	}
 	tr := newStatefulEditorTransport()
@@ -442,8 +442,8 @@ func TestNotesUX095BacklinksPillAndDirectNavigation(t *testing.T) {
 func TestNotesUX107ParagraphDispatchToProjectAgentAndShareCard(t *testing.T) {
 	st, sh, _ := newTestNotesShell(t)
 	var shareTitle, shareText string
-	st.OnOpenShareCard = func(_ *state.App, title, text string) {
-		shareTitle, shareText = title, text
+	sh.Port.OpenShareCard = func(req state.ShareCardRequest) {
+		shareTitle, shareText = req.SourceLabel, req.Text
 	}
 	st.LoadedCustomDoc = true
 	st.DocBlocks = []protocol.DocBlock{
@@ -497,7 +497,7 @@ func TestNotesShareCardUsesOnlyCurrentNote(t *testing.T) {
 	st, sh, _ := newTestNotesShell(t)
 	st.ServerSynced = true
 	var shared string
-	st.OnOpenShareCard = func(_ *state.App, _, body string) { shared = body }
+	sh.Port.OpenShareCard = func(req state.ShareCardRequest) { shared = req.Text }
 	for _, tc := range []struct {
 		kind   protocol.NoteType
 		blocks []protocol.DocBlock

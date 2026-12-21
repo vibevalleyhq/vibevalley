@@ -218,9 +218,7 @@ func (pg *Page) renderMaterializedBodyEditor(
 				}
 			},
 			OnOpenURL: func(rawURL string) {
-				if pg.OnOpenMarkdownLink != nil {
-					pg.OnOpenMarkdownLink(s, rawURL)
-				}
+				s.OpenMarkdownLink(rawURL)
 			},
 			OnOpenLightbox: func(blockID, src, caption string) {
 				ensureBoardExt(ex).lightbox = boardLightboxState{
@@ -383,9 +381,7 @@ func (pg *Page) renderUnmaterializedBodyEditor(
 						Cache:     s.Env.LayoutCache,
 						Highlight: design.ShikiHighlight,
 						OnLinkPress: func(ev rich.VvLinkPressEvent) {
-							if pg.OnOpenMarkdownLink != nil {
-								pg.OnOpenMarkdownLink(s, ev.URL)
-							}
+							s.OpenMarkdownLink(ev.URL)
 						},
 						OnNotePress: func(ev rich.VvNotePressEvent) {
 							if ev.ID != "" {

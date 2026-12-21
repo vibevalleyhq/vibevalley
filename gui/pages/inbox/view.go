@@ -80,7 +80,11 @@ func (pg *Page) Render(s *state.App) {
 	queue := myui.NewMemo(func() *inboxQueue {
 		inbox := inboxSliceGet(s)
 		state.TrackLocal(pg.localRev)
-		return pg.queueFrom(inbox, pg.Filter.Get())
+		var archived map[string]bool
+		if s != nil && s.ArchivedInbox != nil {
+			archived = s.ArchivedInbox.Get()
+		}
+		return pg.queueFrom(inbox, pg.Filter.Get(), archived)
 	})
 	sourcesMemo := myui.NewMemoFunc(func() inboxSources {
 		return sourcesForCollab(collabSliceGet(s))

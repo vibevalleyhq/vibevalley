@@ -8,7 +8,7 @@ import (
 )
 
 func (pg *Page) initDomainSignals() {
-	pg.domains = NewDomainSignals(pg.SidebarVisible, pg.RightPaneOpen, string(pg.ActiveRightTab))
+	pg.domains = NewDomainSignals(true, false, string(RightTabFiles))
 	pg.MountOpenSig = myui.NewSignal(false)
 }
 
@@ -29,12 +29,14 @@ func (pg *Page) sidebarVisible() bool {
 	if pg.domains != nil && pg.domains.SidebarVisible != nil {
 		return pg.domains.SidebarVisible.Peek()
 	}
-	return pg.SidebarVisible
+	return true
 }
 
 func (pg *Page) setSidebarVisible(visible bool) {
-	pg.SidebarVisible = visible
-	if pg.domains != nil && pg.domains.SidebarVisible != nil && pg.domains.SidebarVisible.Peek() != visible {
+	if pg.domains == nil {
+		pg.initDomainSignals()
+	}
+	if pg.domains.SidebarVisible != nil && pg.domains.SidebarVisible.Peek() != visible {
 		pg.domains.SidebarVisible.Set(visible)
 	}
 }
@@ -43,13 +45,15 @@ func (pg *Page) rightPaneOpen() bool {
 	if pg.domains != nil && pg.domains.RightPaneOpen != nil {
 		return pg.domains.RightPaneOpen.Peek()
 	}
-	return pg.RightPaneOpen
+	return pg.activeUI().RightPaneOpen
 }
 
 func (pg *Page) setRightPaneOpen(open bool) {
-	pg.RightPaneOpen = open
+	if pg.domains == nil {
+		pg.initDomainSignals()
+	}
 	pg.activeUI().RightPaneOpen = open
-	if pg.domains != nil && pg.domains.RightPaneOpen != nil && pg.domains.RightPaneOpen.Peek() != open {
+	if pg.domains.RightPaneOpen != nil && pg.domains.RightPaneOpen.Peek() != open {
 		pg.domains.RightPaneOpen.Set(open)
 	}
 }
@@ -60,8 +64,8 @@ func (pg *Page) activeRightTab() RightHubTab {
 			return tab
 		}
 	}
-	if pg.ActiveRightTab != "" {
-		return pg.ActiveRightTab
+	if tab := pg.activeUI().ActiveRightTab; tab != "" {
+		return tab
 	}
 	return RightTabFiles
 }
@@ -70,11 +74,39 @@ func (pg *Page) setActiveRightTab(tab RightHubTab) {
 	if tab == "" {
 		tab = RightTabFiles
 	}
-	pg.ActiveRightTab = tab
+	if pg.domains == nil {
+		pg.initDomainSignals()
+	}
 	pg.activeUI().ActiveRightTab = tab
-	if pg.domains != nil && pg.domains.ActiveRightTab != nil && pg.domains.ActiveRightTab.Peek() != string(tab) {
+	if pg.domains.ActiveRightTab != nil && pg.domains.ActiveRightTab.Peek() != string(tab) {
 		pg.domains.ActiveRightTab.Set(string(tab))
 	}
+}
+
+// SidebarVisible reports whether the left repository sidebar is visible.
+func (pg *Page) SidebarVisible() bool { return pg.sidebarVisible() }
+
+// SetSidebarVisible sets whether the left repository sidebar is visible.
+func (pg *Page) SetSidebarVisible(visible bool) { pg.setSidebarVisible(visible) }
+
+// RightPaneOpen reports whether the right workspace hub pane is open.
+func (pg *Page) RightPaneOpen() bool { return pg.rightPaneOpen() }
+
+// SetRightPaneOpen sets whether the right workspace hub pane is open.
+func (pg *Page) SetRightPaneOpen(open bool) { pg.setRightPaneOpen(open) }
+
+// ActiveRightTab returns the active tab inside the right workspace hub pane.
+func (pg *Page) ActiveRightTab() RightHubTab { return pg.activeRightTab() }
+
+// SetActiveRightTab selects the active tab inside the right workspace hub pane.
+func (pg *Page) SetActiveRightTab(tab RightHubTab) { pg.setActiveRightTab(tab) }
+
+// ActiveRuntime returns the active runtime ID for the current session.
+func (pg *Page) ActiveRuntime() string { return pg.activeUI().ActiveRuntime }
+
+// SetActiveRuntime overrides the active runtime ID for the current session.
+func (pg *Page) SetActiveRuntime(runtimeID string) {
+	pg.activeUI().ActiveRuntime = runtimeID
 }
 
 func (pg *Page) activeSelectionKeyLocked() string {
@@ -139,9 +171,9 @@ func (pg *Page) syncAtomicSignals() {
 	pg.domains.ApplyAtomic(
 		pg.activeSelectionKeyLocked(),
 		pg.sessionMenuOpen(),
-		pg.SidebarVisible,
-		pg.RightPaneOpen,
-		string(pg.ActiveRightTab),
+		pg.sidebarVisible(),
+		pg.rightPaneOpen(),
+		string(pg.activeRightTab()),
 	)
 }
 

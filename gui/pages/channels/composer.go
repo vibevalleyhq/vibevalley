@@ -106,11 +106,14 @@ func (pg *Page) renderChannelComposer(s *state.App, p design.Palette, ex *channe
 						tl := pg.snapshotChannelTimeline(s)
 						if tl.Unavailable {
 							myui.Box().Label("channel-readiness-alert").Style(style.Width(style.Fill)).Children(func() {
-								if pg.RenderNoProviderBanner != nil {
-									pg.RenderNoProviderBanner(s, p)
-									return
-								}
-								design.ActionButton(locales.ChannelsCanTReplyYet(), design.ButtonSecondary, p).OnClick(func() { s.Navigate("/settings/providers") })
+								design.NoticeStrip(
+									"key",
+									locales.ChannelsCanTReplyYet(),
+									s.Text("配置 API Key", "Configure API Key"),
+									design.TagToneWarn,
+									func() { s.Navigate("/settings/providers") },
+									p,
+								)
 							})
 						}
 

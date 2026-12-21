@@ -113,7 +113,7 @@ type chatUXState struct {
 	selectionText      string
 	selectionSource    string
 	selectionSessionID string
-	selectionShareReq  ShareCardRequest
+	selectionShareReq  state.ShareCardRequest
 	quoteText          string
 	quoteSource        string
 	quoteSessionID     string
