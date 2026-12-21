@@ -18,6 +18,11 @@ type settingsAsyncKey struct {
 	rev   uint64
 }
 
+type providerAsyncKey struct {
+	stamp int64
+	rev   uint64
+}
+
 type ghAsyncKey struct {
 	stamp int64
 	rev   uint64
@@ -98,6 +103,75 @@ func (pg *Page) newSettingsAsync(s *state.App) *myui.Async[protocol.SettingsStat
 			return protocol.SettingsStatus{}, err
 		}
 		return st, nil
+	})
+}
+
+func (pg *Page) newProvidersAsync(s *state.App) *myui.Async[protocol.ProviderStatus] {
+	providersStamp := stampGetter(s, func(d *protocol.DomainStamps) int64 { return d.Providers })
+	reloadRev := pg.extra.providerReloadRev
+	b := appBridge(s)
+	return myui.NewAsync(func() providerAsyncKey {
+		return providerAsyncKey{
+			stamp: providersStamp(),
+			rev:   reloadRev.Get(),
+		}
+	}, func(parentCtx context.Context, _ providerAsyncKey) (protocol.ProviderStatus, error) {
+		if b == nil {
+			return protocol.ProviderStatus{}, nil
+		}
+		ctx, cancel := context.WithTimeout(parentCtx, 5*time.Second)
+		defer cancel()
+		ps, err := b.Call(ctx, protocol.OpProviderGet, protocol.NoInput{})
+		if err != nil {
+			if isBridgeUnattachedErr(err) {
+				return protocol.ProviderStatus{}, nil
+			}
+			return protocol.ProviderStatus{}, err
+		}
+		return ps, nil
+	})
+}
+
+func (pg *Page) newInstalledFontsAsync() *myui.Async[[]string] {
+	return myui.NewAsync(nil, func(_ context.Context, _ struct{}) ([]string, error) {
+		families := myui.FontFamilies()
+		mono := make([]string, 0, len(families))
+		for _, f := range families {
+			if f.Monospaced && f.Name != "" {
+				mono = append(mono, f.Name)
+			}
+		}
+		return mono, nil
+	})
+}
+
+func (pg *Page) applyLoadedProviderStatus(s *state.App, ps protocol.ProviderStatus) {
+	if ps.Revision != 0 || len(ps.Providers) > 0 {
+		pg.applyProviderStatus(&ps, false)
+	}
+	if s != nil {
+		s.Bump()
+	}
+}
+
+// MountProviderSync mounts a single reactive myui.NewAsync subscription for ProviderStatus
+// keyed on (DomainStamps.Providers, providerReloadRev) so workbench routes (/projects,
+// /channels, /runtimes, /settings) share one live provider readiness source.
+func (pg *Page) MountProviderSync(s *state.App) {
+	if pg == nil || s == nil {
+		return
+	}
+	providersAsync := pg.newProvidersAsync(s)
+	pg.extra.shellProvidersAsync = providersAsync
+	myui.OnCleanup(func() {
+		if pg.extra.shellProvidersAsync == providersAsync {
+			pg.extra.shellProvidersAsync = nil
+		}
+	})
+	myui.Errored(func(error, func()) {}, func() {
+		myui.WatchFunc(providersAsync.Get, func(ps, _ protocol.ProviderStatus) {
+			pg.applyLoadedProviderStatus(s, ps)
+		}, nil)
 	})
 }
 
@@ -358,6 +432,44 @@ func (pg *Page) mountSettingsStatusAsync(s *state.App, p design.Palette, data *m
 					Children(func() {
 						design.Spinner(12, p.Muted)
 						design.Text(tr(zh, "Syncing settings…", "正在同步设置…"), design.RoleCaption, p, style.TextColor(p.Muted))
+					})
+			})
+		})
+	})
+}
+
+func (pg *Page) mountProviderStatusAsync(s *state.App, p design.Palette, data *myui.Async[protocol.ProviderStatus], owned bool) {
+	zh := isZhLocale(s)
+	myui.Errored(func(err error, reset func()) {
+		myui.Box().Style(style.Width(style.Percent(100)), style.PaddingTop(10), settingsGutter()).Children(func() {
+			myui.Box().Style(style.Width(style.Percent(100)), style.MaxWidth(float32(design.PageWidthProse))).Children(func() {
+				renderAsyncErrorCard(p, zh, "providers", err, reset)
+			})
+		})
+	}, func() {
+		myui.Loading(func() {
+			myui.Row().
+				Label("settings-async-loading-providers").
+				Style(style.Width(style.Percent(100)), style.PaddingTop(8), settingsGutter(), style.Gap(6), style.Align(style.Center)).
+				Children(func() {
+					design.Spinner(12, p.Muted)
+					design.Text(tr(zh, "Loading providers…", "正在加载服务商…"), design.RoleCaption, p, style.TextColor(p.Muted))
+				})
+		}, func() {
+			myui.WatchFunc(data.Get, func(ps, _ protocol.ProviderStatus) {
+				if owned {
+					pg.applyLoadedProviderStatus(s, ps)
+				}
+			}, nil)
+			myui.Show(func() bool {
+				return myui.IsPending(func() { _ = data.Get() })
+			}, func() {
+				myui.Row().
+					Label("settings-async-pending-providers").
+					Style(style.Width(style.Percent(100)), style.PaddingTop(6), settingsGutter(), style.Gap(6), style.Align(style.Center)).
+					Children(func() {
+						design.Spinner(12, p.Muted)
+						design.Text(tr(zh, "Syncing providers…", "正在同步服务商…"), design.RoleCaption, p, style.TextColor(p.Muted))
 					})
 			})
 		})

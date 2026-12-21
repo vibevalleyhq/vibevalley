@@ -257,8 +257,6 @@ type Page struct {
 	OnOpenMarkdownLink     func(s *state.App, url string)
 	HasConfiguredProvider  func(s *state.App) bool
 	RenderNoProviderBanner func(s *state.App, p design.Palette)
-
-	OnUpdateConnectorOutbox func(s *state.App, cfg protocol.ConnectorOutboxSettings)
 }
 
 // New constructs a Channels page initialized with default filters, signals, and isolated state.

@@ -267,6 +267,66 @@ func TestSettingsNativeAsyncLoadingErroredRetryAndPending(t *testing.T) {
 		})
 		assertNoReactiveIssues(t, tt)
 	})
+
+	// Shell-level ProviderStatus (provider.get) myui.Loading -> myui.Errored -> Retry -> myui.IsPending.
+	t.Run("providers-status", func(t *testing.T) {
+		pg, sh, tr := newGatedHarness(t)
+		op := protocol.OpProviderGet.Op()
+		gate1 := tr.blockOp(op)
+		tr.setFail(op, errors.New("providers rpc failed"))
+
+		sh.Navigate("/settings/providers")
+		tt := myui.NewTester(sh.View, 1280, 900)
+		defer tt.Close()
+		tt.Frame()
+
+		if _, ok := tt.Find("settings-async-loading-providers"); !ok {
+			t.Fatal("expected settings-async-loading-providers while provider.get is blocked")
+		}
+
+		close(gate1)
+		waitForSettingsAsync(t, tt, func() bool {
+			_, ok := tt.Find("settings-async-error-providers")
+			return ok
+		})
+		if _, ok := tt.Find("settings-async-error-providers"); !ok {
+			t.Fatal("expected settings-async-error-providers after failed provider.get")
+		}
+
+		tr.setFail(op, nil)
+		tr.gateMu.Lock()
+		delete(tr.gates, op)
+		tr.gateMu.Unlock()
+		if err := tt.Click("settings-async-retry-providers"); err != nil {
+			t.Fatalf("click settings-async-retry-providers: %v", err)
+		}
+		waitForSettingsAsync(t, tt, func() bool {
+			return len(pg.extra.providers) > 0
+		})
+		if len(pg.extra.providers) == 0 {
+			t.Fatal("expected providers hydrated after retry")
+		}
+
+		gate2 := tr.blockOp(op)
+		var bundle protocol.SliceBundle
+		bundle.Ops.Seq = 2
+		bundle.Ops.Stamps = protocol.DomainStamps{Providers: 1}
+		sh.Bridge.ApplyBundle(protocol.SliceMaskOps, bundle)
+		sh.BumpSlice(protocol.SliceMaskOps)
+		waitForSettingsAsync(t, tt, func() bool {
+			_, ok := tt.Find("settings-async-pending-providers")
+			return ok
+		})
+		if _, ok := tt.Find("settings-async-pending-providers"); !ok {
+			t.Fatal("expected settings-async-pending-providers during stamp refresh")
+		}
+		close(gate2)
+		waitForSettingsAsync(t, tt, func() bool {
+			_, pending := tt.Find("settings-async-pending-providers")
+			return !pending
+		})
+		assertNoReactiveIssues(t, tt)
+	})
 }
 
 func TestSettingsNestedRouterShellMountsSidebarOnce(t *testing.T) {

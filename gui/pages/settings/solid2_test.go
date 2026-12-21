@@ -1,7 +1,6 @@
 package settings
 
 import (
-	"slices"
 	"testing"
 
 	myui "github.com/egoist/mygo/ui"
@@ -14,7 +13,10 @@ func TestSettingsStampsDriveSelectiveReloadWithoutMutexes(t *testing.T) {
 	tt := myui.NewTester(sh.View, 1280, 900)
 	defer tt.Close()
 	waitForSettingsAsync(t, tt, func() bool {
-		return countOp(tr.ops(), protocol.OpSettingGet.Op()) > 0 && pg.extra.profileDisplayName.Peek() == "Alice"
+		return countOp(tr.ops(), protocol.OpSettingGet.Op()) > 0 &&
+			pg.extra.profileDisplayName.Peek() == "Alice" &&
+			countOp(tr.ops(), protocol.OpProviderGet.Op()) > 0 &&
+			len(pg.extra.providers) > 0
 	})
 
 	initialSettingGets := countOp(tr.ops(), protocol.OpSettingGet.Op())
@@ -89,9 +91,11 @@ func TestSettingsStampsDriveSelectiveReloadWithoutMutexes(t *testing.T) {
 	bundle.Ops.Stamps = protocol.DomainStamps{Settings: 2, Providers: 1}
 	sh.Bridge.ApplyBundle(protocol.SliceMaskOps, bundle)
 	sh.BumpSlice(protocol.SliceMaskOps)
-	tt.Frame()
-	if !slices.Contains(tr.ops(), protocol.OpProviderGet.Op()) {
-		t.Fatalf("expected Providers stamp bump to trigger provider.get, got %v", tr.ops())
+	waitForSettingsAsync(t, tt, func() bool {
+		return countOp(tr.ops(), protocol.OpProviderGet.Op()) == initialProviderGets+1
+	})
+	if got := countOp(tr.ops(), protocol.OpProviderGet.Op()); got != initialProviderGets+1 {
+		t.Fatalf("expected Providers stamp bump to trigger provider.get (%d -> %d), ops=%v", initialProviderGets, got, tr.ops())
 	}
 
 	assertNoReactiveIssues(t, tt)

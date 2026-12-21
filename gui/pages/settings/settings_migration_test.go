@@ -435,6 +435,10 @@ func TestSettingsMigrationAutoSaveAndProviderAccordionLogos(t *testing.T) {
 	}
 
 	// Provider logos render on every summary row, while drawer fields stay collapsed until clicked.
+	waitForSettingsAsync(t, tt, func() bool {
+		_, ok := tt.Find("provider-logo-deepseek")
+		return ok
+	})
 	if _, ok := tt.Find("provider-logo-deepseek"); !ok {
 		t.Fatalf("expected embedded provider-logo-deepseek on provider summary row")
 	}
@@ -560,7 +564,10 @@ func TestSettingsMigrationRPCRoundTrips(t *testing.T) {
 	if err := tt.Click("Providers (13)"); err != nil {
 		t.Fatalf("click Providers (13): %v", err)
 	}
-	tt.Frame()
+	waitForSettingsAsync(t, tt, func() bool {
+		_, ok := tt.Find("provider-summary-deepseek")
+		return ok
+	})
 	if err := tt.Click("provider-summary-deepseek"); err != nil {
 		t.Fatalf("click provider-summary-deepseek: %v", err)
 	}

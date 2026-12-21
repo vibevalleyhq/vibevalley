@@ -43,6 +43,18 @@ func (tc setupTester) settle() {
 	tc.Advance(180 * time.Millisecond)
 	tc.Frame()
 }
+func (tc setupTester) waitFor(label string) {
+	tc.t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		tc.Frame()
+		if _, ok := tc.Find(label); ok {
+			return
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	tc.Frame()
+}
 func (tc setupTester) click(label string) {
 	tc.t.Helper()
 	if err := tc.Click(label); err != nil {
@@ -117,6 +129,7 @@ func TestSettingsFirstProviderFlow(t *testing.T) {
 	}
 	tc := startSetup(t, sh, "/settings/providers")
 	defer tc.Close()
+	tc.waitFor("provider-summary-deepseek")
 	tc.click("onboarding-go-providers")
 	tc.expect("onboarding-provider-openai", true)
 	tc.click("onboarding-provider-deepseek")
@@ -173,6 +186,7 @@ func TestSettingsSingleProviderSkipsChoice(t *testing.T) {
 	}
 	tc := startSetup(t, sh, "/settings/providers")
 	defer tc.Close()
+	tc.waitFor("provider-summary-deepseek")
 	tc.click("onboarding-go-providers")
 	if !tc.Focused("provider-key-deepseek") {
 		t.Fatal("single connection should focus immediately")

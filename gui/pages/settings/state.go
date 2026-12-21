@@ -92,13 +92,12 @@ type settingsExtraState struct {
 	// Appearance (device-local preferences).
 	motionChoice string // "on" | "off" | "system"
 
-	monoFont             string
-	terminalFontSize     int
-	installedFonts       []string
-	installedFontsLoaded bool
-	fontPickerOpen       *myui.Signal[bool]
-	fontQuery            *myui.Signal[string]
-	previewFont          *myui.Signal[string]
+	monoFont         string
+	terminalFontSize int
+	installedFonts   []string
+	fontPickerOpen   *myui.Signal[bool]
+	fontQuery        *myui.Signal[string]
+	previewFont      *myui.Signal[string]
 
 	// Shared SettingsStatus (setting.get) backed by native myui.NewAsync + Solid-2 Store.
 	settingsReloadRev *myui.Signal[uint64]
@@ -138,7 +137,9 @@ type settingsExtraState struct {
 	ghTokenDraft    *myui.Signal[string]
 	ghTokenRemoving *myui.Signal[bool]
 
-	// Full ProviderStatus & Models Policy state backed by Solid-2 Store.
+	// Full ProviderStatus & Models Policy state backed by native myui.NewAsync + Solid-2 Store.
+	providerReloadRev          *myui.Signal[uint64]
+	shellProvidersAsync        *myui.Async[protocol.ProviderStatus]
 	providerStore              *myui.Store[protocol.ProviderStatus]
 	providerStatus             *protocol.ProviderStatus
 	providerRevision           int64
@@ -218,8 +219,6 @@ type setupUXState struct {
 	searchIdx              *myui.Signal[int]
 	highlightSection       string
 	highlightTitle         string
-	providerLoaded         bool
-	providerLoading        bool
 	providerChatReady      bool
 	updateNotesHighlighted bool
 }
@@ -320,6 +319,7 @@ func New() *Page {
 			ghDraft:                    ghDraft,
 			ghTokenDraft:               ghDraft.Field(func(d *githubDraftData) *string { return &d.Token }),
 			ghTokenRemoving:            ghDraft.Field(func(d *githubDraftData) *bool { return &d.Removing }),
+			providerReloadRev:          myui.NewSignal[uint64](0),
 			providerStore:              myui.NewStore(protocol.ProviderStatus{}),
 			providerRevision:           1,
 			providerRevSig:             myui.NewSignal[int64](1),

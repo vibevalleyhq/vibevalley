@@ -11,25 +11,22 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
-func (pg *Page) ensureInstalledFontsLoaded() []string {
-	if pg.extra.installedFontsLoaded {
-		return append([]string(nil), pg.extra.installedFonts...)
-	}
-	families := myui.FontFamilies()
-	var mono []string
-	for _, f := range families {
-		if f.Monospaced && f.Name != "" {
-			mono = append(mono, f.Name)
+func (pg *Page) renderAppearanceSettingsPanelAsync(s *state.App, p design.Palette, fontsAsync *myui.Async[[]string]) {
+	myui.WatchFunc(fontsAsync.Get, func(fonts, _ []string) {
+		pg.extra.installedFonts = append([]string(nil), fonts...)
+		if s != nil {
+			s.Bump()
 		}
-	}
-	pg.extra.installedFonts = mono
-	pg.extra.installedFontsLoaded = true
-	return mono
+	}, nil)
+	myui.Dynamic(func() {
+		trackSignals(s)
+		pg.renderAppearanceSettingsPanel(s, p)
+	})
 }
 
 func (pg *Page) renderAppearanceSettingsPanel(s *state.App, p design.Palette) {
-	fonts := pg.ensureInstalledFontsLoaded()
 	ex := pg.extra
+	fonts := append([]string(nil), ex.installedFonts...)
 	uiScale := int(myui.Untrack(myui.Current().Zoom)*100 + 0.5)
 
 	AppearancePanel(p, AppearancePanelProps{

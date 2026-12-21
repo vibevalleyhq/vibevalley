@@ -52,8 +52,12 @@ func (pg *Page) RenderShell(s *state.App, renderSection func()) {
 	}, func(tab, _ string) {
 		pg.ensureSectionSideLoads(s, tab)
 	})
-	pg.mountProviderStampWatcher(s)
 	settingsAsync := pg.newSettingsAsync(s)
+	providersAsync := pg.extra.shellProvidersAsync
+	ownedProvidersAsync := providersAsync == nil
+	if ownedProvidersAsync {
+		providersAsync = pg.newProvidersAsync(s)
+	}
 
 	p := s.Env.Palette
 	myui.Row().
@@ -101,6 +105,7 @@ func (pg *Page) RenderShell(s *state.App, renderSection func()) {
 							})
 					})
 					pg.mountSettingsStatusAsync(s, p, settingsAsync)
+					pg.mountProviderStatusAsync(s, p, providersAsync, ownedProvidersAsync)
 					myui.Box().Style(style.Grow(1), style.Width(style.Percent(100)), style.MinHeight(0)).Children(func() {
 						if renderSection != nil {
 							renderSection()
@@ -120,12 +125,15 @@ func (pg *Page) RenderSection(s *state.App, section string) {
 
 	p := s.Env.Palette
 	var (
+		fontsAsync        *myui.Async[[]string]
 		ghAsync           *myui.Async[protocol.GitHubStatus]
 		skillsAsync       *myui.Async[skillsAsyncData]
 		agentsAsync       *myui.Async[[]protocol.Agent]
 		voiceCatalogAsync *myui.Async[[]string]
 	)
 	switch tab {
+	case "appearance":
+		fontsAsync = pg.newInstalledFontsAsync()
 	case "github":
 		ghAsync = pg.newGitHubAsync(s)
 	case "skills":
@@ -149,6 +157,8 @@ func (pg *Page) RenderSection(s *state.App, section string) {
 							pg.renderSettingsHighlightBanner(s, p, tab)
 						})
 						switch tab {
+						case "appearance":
+							pg.renderAppearanceSettingsPanelAsync(s, p, fontsAsync)
 						case "github":
 							pg.renderGitHubSettingsPanelAsync(s, p, ghAsync)
 						case "skills":
@@ -212,24 +222,8 @@ func (pg *Page) resolveSection(s *state.App, section string) string {
 	return tab
 }
 
-func (pg *Page) mountProviderStampWatcher(s *state.App) {
-	if s == nil || s.Store == nil || s.Store.Stamps == nil {
-		return
-	}
-	providersStamp := s.Store.Stamps.Select(func(d *protocol.DomainStamps) int64 { return d.Providers })
-	myui.Watch(providersStamp.Get, func(cur, prev int64) {
-		if cur > 0 && cur != prev {
-			pg.ux.providerLoaded = false
-			pg.ensureProviderStatusLoaded(s)
-			bumpRev(pg.extra.voiceCatalogReloadRev)
-		}
-	})
-}
-
 func (pg *Page) ensureSectionSideLoads(s *state.App, tab string) {
 	switch tab {
-	case "providers", "models", "voice":
-		pg.ensureProviderStatusLoaded(s)
 	case "mcp":
 		pg.scheduleMcpSettingsLoad(s)
 	case "remote":
@@ -486,8 +480,6 @@ func (pg *Page) snapshotSettingsTab(s *state.App) (string, string, string) {
 
 func (pg *Page) renderStaticSectionPanel(s *state.App, p design.Palette, tab string) {
 	switch tab {
-	case "appearance":
-		pg.renderAppearanceSettingsPanel(s, p)
 	case "providers":
 		pg.renderProvidersPanel(s, p)
 	case "models":

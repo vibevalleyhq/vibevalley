@@ -21,26 +21,6 @@ func (pg *Page) SaveProviders(s *state.App) { pg.saveProviders(s, nil) }
 // VerifyProvider dispatches provider.verify for the named provider ID.
 func (pg *Page) VerifyProvider(s *state.App, id string) { pg.verifyProvider(s, id) }
 
-func (pg *Page) ensureProviderStatusLoaded(s *state.App) {
-	if s == nil || s.Bridge == nil {
-		return
-	}
-	ux := pg.ux
-	if ux.providerLoaded || ux.providerLoading {
-		return
-	}
-	ux.providerLoading = true
-
-	pg.callRPC(s, "provider-source-load", 5*time.Second, protocol.OpProviderGet, protocol.NoInput{}, func(ps protocol.ProviderStatus, err error) {
-		ux.providerLoading = false
-		ux.providerLoaded = true
-		if err == nil && (ps.Revision != 0 || len(ps.Providers) > 0) {
-			pg.applyProviderStatus(&ps, false)
-		}
-		s.Bump()
-	})
-}
-
 func (pg *Page) isProvidersDirty(reactive bool) bool {
 	ex := pg.extra
 	dirty := false
@@ -382,10 +362,10 @@ func (pg *Page) renderProvidersPanel(s *state.App, p design.Palette) {
 
 // HasConfiguredAIProvider reports whether at least one verified chat AI provider is ready (#082).
 func (pg *Page) HasConfiguredAIProvider(_ *state.App) bool {
-	if pg == nil || pg.ux == nil {
+	if pg == nil || pg.ux == nil || pg.extra == nil {
 		return false
 	}
-	return pg.ux.providerLoaded && pg.ux.providerChatReady
+	return pg.extra.providerStatus != nil && pg.ux.providerChatReady
 }
 
 func (pg *Page) openProviderKey(s *state.App, id, picker string) {
@@ -404,15 +384,6 @@ func (pg *Page) openProviderKey(s *state.App, id, picker string) {
 func (pg *Page) RenderNoProviderOnboardingBanner(s *state.App, p design.Palette) {
 	if pg == nil || s == nil {
 		return
-	}
-	if s.Store != nil && s.Store.Stamps != nil {
-		providersStamp := s.Store.Stamps.Select(func(d *protocol.DomainStamps) int64 { return d.Providers })
-		myui.Watch(providersStamp.Get, func(cur, prev int64) {
-			if cur > 0 && cur != prev {
-				pg.ux.providerLoaded = false
-			}
-			pg.ensureProviderStatusLoaded(s)
-		})
 	}
 	if pg.HasConfiguredAIProvider(s) {
 		return

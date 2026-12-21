@@ -5,7 +5,6 @@ import (
 	"net/url"
 	"os"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/egoist/mygo/style"
@@ -38,10 +37,8 @@ import (
 type RouteRenderer func(w *Workbench, s *Shell)
 
 // Workbench assembles standalone page instances and URL-driven cross-page navigation
-// without mutating server truth.
+// without mutating server truth. All fields live on the MyGo UI main thread.
 type Workbench struct {
-	mu sync.RWMutex
-
 	// Standalone pages (zero gui/desktop imports!)
 	Farm      *pagesfarm.Page
 	Dev       *pagesdev.Page
@@ -141,9 +138,6 @@ func NewWorkbench() *Workbench {
 	}
 	w.Channels.HasConfiguredProvider = hasProvider
 	w.Channels.RenderNoProviderBanner = renderNoProvider
-	w.Channels.OnUpdateConnectorOutbox = func(s *state.App, cfg protocol.ConnectorOutboxSettings) {
-		_ = w.Settings.UpdateConnectorOutboxSettings(s, cfg)
-	}
 
 	w.Projects.OnOpenMarkdownLink = openMarkdownLink
 	w.Projects.OnOpenImageLightbox = func(_ *state.App, filePath, title string) {
@@ -258,7 +252,19 @@ func (w *Workbench) Bind(s *Shell) {
 	s.RenderRouter = func(r *myui.Route) { w.RenderRouterPage(s, r) }
 	s.OnRouterLocation = func(loc string) { w.applyRouterLocation(s, loc) }
 	s.RenderSplitPane = func(sh *Shell) { w.RenderSplitPane(sh) }
+	providerSyncNeeded := myui.NewSignal(false)
 	s.ExtraOverlay = func(p design.Palette) {
+		myui.Watch(s.RouteSig.Get, func(r, _ state.RouteID) {
+			switch r {
+			case state.RouteSettings, state.RouteProjects, state.RouteChannels, state.RouteRuntimes:
+				if !providerSyncNeeded.Peek() {
+					providerSyncNeeded.Set(true)
+				}
+			}
+		})
+		myui.Show(providerSyncNeeded.Get, func() {
+			w.Settings.MountProviderSync(s.App)
+		})
 		w.Channels.RenderQuickSwitcher(s.App, p, nil, nil)
 		w.ShareStudio.RenderModal(p)
 		w.Lightbox.RenderModal(p)
@@ -318,13 +324,10 @@ func (w *Workbench) applyRouterLocation(s *Shell, loc string) {
 	if w == nil || s == nil || strings.TrimSpace(loc) == "" {
 		return
 	}
-	w.mu.Lock()
 	if w.lastAppliedLoc == loc {
-		w.mu.Unlock()
 		return
 	}
 	w.lastAppliedLoc = loc
-	w.mu.Unlock()
 
 	u, err := url.Parse(loc)
 	if err != nil {
@@ -548,44 +551,32 @@ func (w *Workbench) Close() {
 	if w == nil {
 		return
 	}
-	w.mu.Lock()
-	sessionsPg := w.Sessions
-	projectsPg := w.Projects
-	notesPg := w.Notes
-	boardPg := w.Board
-	channelsPg := w.Channels
-	settingsPg := w.Settings
-	farmPg := w.Farm
-	shareStudio := w.ShareStudio
-	lightbox := w.Lightbox
-	w.mu.Unlock()
-
-	if shareStudio != nil {
-		shareStudio.Close()
+	if w.ShareStudio != nil {
+		w.ShareStudio.Close()
 	}
-	if lightbox != nil {
-		lightbox.Close()
+	if w.Lightbox != nil {
+		w.Lightbox.Close()
 	}
-	if sessionsPg != nil {
-		sessionsPg.Close()
+	if w.Sessions != nil {
+		w.Sessions.Close()
 	}
-	if projectsPg != nil {
-		projectsPg.Close()
+	if w.Projects != nil {
+		w.Projects.Close()
 	}
-	if notesPg != nil {
-		notesPg.Close()
+	if w.Notes != nil {
+		w.Notes.Close()
 	}
-	if boardPg != nil {
-		boardPg.Close()
+	if w.Board != nil {
+		w.Board.Close()
 	}
-	if channelsPg != nil {
-		channelsPg.Close()
+	if w.Channels != nil {
+		w.Channels.Close()
 	}
-	if settingsPg != nil {
-		settingsPg.Close()
+	if w.Settings != nil {
+		w.Settings.Close()
 	}
-	if farmPg != nil {
-		farmPg.Close()
+	if w.Farm != nil {
+		w.Farm.Close()
 	}
 }
 
