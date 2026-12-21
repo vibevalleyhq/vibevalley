@@ -3,7 +3,6 @@ package dashboard
 import (
 	"context"
 	"fmt"
-	"maps"
 	"net/url"
 	"time"
 
@@ -17,16 +16,9 @@ import (
 )
 
 func renderMorningDigestCard(s *state.App, p design.Palette, st *Page, digest protocol.MorningDigest) {
-	st.mu.Lock()
-	confirmed := make(map[string]bool, len(st.triageConfirmed))
-	dismissed := make(map[string]bool, len(st.triageDismissed))
-	maps.Copy(confirmed, st.triageConfirmed)
-	maps.Copy(dismissed, st.triageDismissed)
-	st.mu.Unlock()
-
 	pendingTriage := make([]protocol.BacklogTriageSuggestion, 0, len(digest.Triage))
 	for _, t := range digest.Triage {
-		if confirmed[t.Id] || dismissed[t.Id] {
+		if st.triageConfirmed[t.Id] || st.triageDismissed[t.Id] {
 			continue
 		}
 		pendingTriage = append(pendingTriage, t)
@@ -75,10 +67,8 @@ func renderMorningDigestCard(s *state.App, p design.Palette, st *Page, digest pr
 						style.Cursor(style.CursorPointer),
 					).
 					OnClick(func() {
-						st.mu.Lock()
 						st.digestLoaded = false
 						st.refreshCount++
-						st.mu.Unlock()
 						s.Bump()
 					}).
 					Children(func() {
@@ -232,20 +222,16 @@ func renderMorningDigestCard(s *state.App, p design.Palette, st *Page, digest pr
 								myui.Row().Style(style.NoShrink(true), style.Gap(6)).Children(func() {
 									design.ActionButton(locales.DashboardApply(), design.ButtonSecondary, p).OnClick(func() {
 										if s.Bridge != nil {
-											_, _ = s.Bridge.CallRaw(context.Background(), "issue.triage.confirm", protocol.BacklogTriageConfirmInput{Id: sug.Id})
+											_, _ = s.Bridge.Call(context.Background(), protocol.OpIssueTriageConfirm, protocol.BacklogTriageConfirmInput{Id: sug.Id})
 										}
-										st.mu.Lock()
 										st.triageConfirmed[sug.Id] = true
-										st.mu.Unlock()
 										s.Bump()
 									})
 									design.ActionButton(locales.DashboardDismiss(), design.ButtonGhost, p).OnClick(func() {
 										if s.Bridge != nil {
-											_, _ = s.Bridge.CallRaw(context.Background(), "issue.triage.dismiss", protocol.BacklogTriageDismissInput{Id: sug.Id})
+											_ = s.Bridge.CallVoid(context.Background(), protocol.OpIssueTriageDismiss, protocol.BacklogTriageDismissInput{Id: sug.Id})
 										}
-										st.mu.Lock()
 										st.triageDismissed[sug.Id] = true
-										st.mu.Unlock()
 										s.Bump()
 									})
 								})

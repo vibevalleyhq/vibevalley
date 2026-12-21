@@ -27,21 +27,15 @@ type boardRenderSnap struct {
 }
 
 func (pg *Page) snapshotBoardRender(s *state.App, ex *boardExtraState) boardRenderSnap {
-	state.TrackSeqSig(s.Store.BoardSeq)
+	board := boardSliceGet(s)
 	s.TrackRev()
 	_ = ex.chromeRev.Get()
-	board := s.Bridge.Board()
-	if board == nil {
-		board = &protocol.BoardSlice{}
-	}
-	pg.mu.RLock()
 	mode := pg.Mode
 	scope := pg.Scope
 	repoFilter := pg.RepoFilter
 	hideClosed := pg.HideClosed
 	selectedID := pg.SelectedIssueID
 	drag := pg.Drag
-	pg.mu.RUnlock()
 	if mode == "" {
 		mode = "kanban"
 	}
@@ -70,15 +64,14 @@ func (pg *Page) Render(s *state.App) {
 	p := s.Env.Palette
 	ex := pg.ensureExtra()
 	pg.scheduleBoardTriageLoad(s)
+	pg.mountStampWatchers(s)
 
 	myui.Watch(ex.helpOpenSig.Get, func(open, _ bool) {
-		pg.extraMu.Lock()
 		ex.kb.HelpOpen = open
-		pg.extraMu.Unlock()
 	})
 
 	fullPageMemo := myui.NewMemo(func() protocol.IssueId {
-		state.TrackSeqSig(s.Store.BoardSeq)
+		_ = boardSliceGet(s)
 		s.TrackRev()
 		_ = ex.chromeRev.Get()
 		_ = ex.modalRev.Get()
@@ -88,35 +81,22 @@ func (pg *Page) Render(s *state.App) {
 		return ex.createOpenSig.Get()
 	})
 	modalOpenMemo := myui.NewMemo(func() bool {
-		state.TrackSeqSig(s.Store.BoardSeq)
+		board := boardSliceGet(s)
 		s.TrackRev()
 		_ = ex.modalRev.Get()
-		pg.mu.RLock()
-		sel := pg.SelectedIssueID
-		dragPhase := pg.Drag.Phase
-		pg.mu.RUnlock()
-		if sel == "" || dragPhase != DragIdle {
+		if pg.SelectedIssueID == "" || pg.Drag.Phase != DragIdle {
 			return false
 		}
-		if board := s.Bridge.Board(); board != nil {
-			return FindIssueByID(pg.effectiveBoardIssues(board), sel) != nil
-		}
-		return false
+		return FindIssueByID(pg.effectiveBoardIssues(board), pg.SelectedIssueID) != nil
 	})
 	overlayMemo := myui.NewMemo(func() string {
-		state.TrackSeqSig(s.Store.BoardSeq)
+		_ = boardSliceGet(s)
 		s.TrackRev()
 		_ = ex.chromeRev.Get()
-		pg.mu.RLock()
-		repoFilter := pg.RepoFilter
-		selID := pg.SelectedIssueID
-		pg.mu.RUnlock()
 		helpOpen := ex.helpOpenSig.Get()
-		pg.extraMu.Lock()
-		overlay := EffectiveIssueOverlay(ex.kb.Overlay, s.SubRoute, repoFilter, selID)
-		pg.extraMu.Unlock()
+		overlay := EffectiveIssueOverlay(ex.kb.Overlay, s.SubRoute, pg.RepoFilter, pg.SelectedIssueID)
 		peekID := ""
-		if overlay.Kind == OverlayPeeking && selID == "" {
+		if overlay.Kind == OverlayPeeking && pg.SelectedIssueID == "" {
 			peekID = string(overlay.IssueID)
 		}
 		return fmt.Sprintf("%s|%v", peekID, helpOpen)
@@ -130,6 +110,28 @@ func (pg *Page) Render(s *state.App) {
 			return
 		}
 		pg.renderBoardMainContent(s, p, ex, createBarMemo, modalOpenMemo, overlayMemo)
+	})
+}
+
+func (pg *Page) mountStampWatchers(s *state.App) {
+	if s == nil || s.Store == nil || s.Store.Stamps == nil {
+		return
+	}
+	ex := pg.ensureExtra()
+	reposStamp := s.Store.Stamps.Select(func(d *protocol.DomainStamps) int64 { return d.Repos })
+	myui.Watch(reposStamp.Get, func(cur, prev int64) {
+		if cur > 0 && cur != prev {
+			ps := ensureBoardParity(ex)
+			ps.reposLoaded = false
+			pg.LoadBoardRepos(s)
+		}
+	})
+	issuesStamp := s.Store.Stamps.Select(func(d *protocol.DomainStamps) int64 { return d.Issues })
+	myui.Watch(issuesStamp.Get, func(cur, prev int64) {
+		if cur > 0 && cur != prev && ex.triageLoaded {
+			ex.triageLoaded = false
+			pg.scheduleBoardTriageLoad(s)
+		}
 	})
 }
 
@@ -173,12 +175,8 @@ func (pg *Page) renderBoardMainContent(
 				return false
 			}
 			if key == "e" || key == "E" {
-				pg.extraMu.Lock()
-				peekID := ex.kb.Overlay.IssueID
-				isPeeking := ex.kb.Overlay.Kind == OverlayPeeking
-				pg.extraMu.Unlock()
-				if isPeeking && peekID != "" {
-					pg.ExpandIssueToFullPage(s, peekID)
+				if ex.kb.Overlay.Kind == OverlayPeeking && ex.kb.Overlay.IssueID != "" {
+					pg.ExpandIssueToFullPage(s, ex.kb.Overlay.IssueID)
 					return true
 				}
 				if selID := pg.SelectedIssue(); selID != "" {
@@ -191,21 +189,13 @@ func (pg *Page) renderBoardMainContent(
 		}).
 		Children(func() {
 			hasTriageMemo := myui.NewMemo(func() bool {
-				state.TrackSeqSig(s.Store.BoardSeq)
+				board := boardSliceGet(s)
 				s.TrackRev()
 				_ = ex.chromeRev.Get()
-				pg.extraMu.Lock()
-				hasItems := len(ex.triageItems) > 0
-				pg.extraMu.Unlock()
-				if hasItems {
+				if len(ex.triageItems) > 0 {
 					return true
 				}
-				if s.Bridge != nil {
-					if b := s.Bridge.Board(); b != nil {
-						return computePulseCounts(pg.effectiveBoardIssues(b), time.Now().UnixMilli()).Triage > 0
-					}
-				}
-				return false
+				return computePulseCounts(pg.effectiveBoardIssues(board), time.Now().UnixMilli()).Triage > 0
 			})
 
 			mode := myui.NewMemo(func() boardMode { return pg.currentBoardMode(s, ex) })
@@ -216,24 +206,18 @@ func (pg *Page) renderBoardMainContent(
 
 				// Filter button + anchored Popover (Scope + Pulse + Repository unified).
 				filterActiveCount := func() int {
-					state.TrackSeqSig(s.Store.BoardSeq)
+					_ = boardSliceGet(s)
 					s.TrackRev()
 					_ = ex.chromeRev.Get()
-					pg.mu.RLock()
-					scope := pg.Scope
-					repoFilter := pg.RepoFilter
-					pg.mu.RUnlock()
-					pg.extraMu.Lock()
-					pulse := ensureBoardExtLocked(ex).pulseFilter
-					pg.extraMu.Unlock()
+					pulse := ensureBoardExt(ex).pulseFilter
 					n := 0
-					if scope != "" && scope != "all" {
+					if pg.Scope != "" && pg.Scope != "all" {
 						n++
 					}
 					if pulse != "" && pulse != bizboard.PulseAll {
 						n++
 					}
-					if repoFilter != "" {
+					if pg.RepoFilter != "" {
 						n++
 					}
 					return n
@@ -285,23 +269,15 @@ func (pg *Page) renderBoardMainContent(
 					})
 				design.Popover(filterTrigger, ex.filterOpenSig, design.PopoverOptions{Width: 360}, func() {
 					myui.Dynamic(func() {
-						state.TrackSeqSig(s.Store.BoardSeq)
+						board := boardSliceGet(s)
 						s.TrackRev()
 						_ = ex.chromeRev.Get()
-						pg.mu.RLock()
 						scope := pg.Scope
-						repoFilter := pg.RepoFilter
-						pg.mu.RUnlock()
 						if scope == "" {
 							scope = "all"
 						}
-						pg.extraMu.Lock()
-						activePulse := ensureBoardExtLocked(ex).pulseFilter
-						pg.extraMu.Unlock()
-						board := s.Bridge.Board()
-						if board == nil {
-							board = &protocol.BoardSlice{}
-						}
+						repoFilter := pg.RepoFilter
+						activePulse := ensureBoardExt(ex).pulseFilter
 						allIssues := pg.effectiveBoardIssues(board)
 						scoped := filterBoardIssuesScoped(allIssues, strings.ToLower(strings.TrimSpace(pg.Filter.Get())), scope, repoFilter)
 						counts := computePulseCounts(scoped, time.Now().UnixMilli())
@@ -314,22 +290,18 @@ func (pg *Page) renderBoardMainContent(
 							Repos:       collectBoardRepos(board.Issues),
 							HasActive:   hasActive,
 							OnChangeScope: func(next string) {
-								pg.mu.Lock()
 								pg.Scope = next
-								pg.mu.Unlock()
 								ex.bumpChrome(s)
 							},
 							OnSelectPulse: func(next bizboard.PulseFilter) {
 								pg.SetPulseFilter(s, next)
 							},
 							OnToggleRepo: func(repoName string) {
-								pg.mu.Lock()
 								if pg.RepoFilter == repoName {
 									pg.RepoFilter = ""
 								} else {
 									pg.RepoFilter = repoName
 								}
-								pg.mu.Unlock()
 								ex.bumpChrome(s)
 							},
 							OnClear: func() {
@@ -368,12 +340,10 @@ func (pg *Page) renderBoardMainContent(
 						}).
 						Children(func() {
 							myui.Dynamic(func() {
-								state.TrackSeqSig(s.Store.BoardSeq)
+								_ = boardSliceGet(s)
 								s.TrackRev()
 								_ = ex.chromeRev.Get()
-								pg.extraMu.Lock()
 								itemCount := len(ex.triageItems)
-								pg.extraMu.Unlock()
 								iconCol := p.Muted
 								if itemCount > 0 || ex.triageOpenSig.Get() {
 									iconCol = p.Accent
@@ -393,20 +363,12 @@ func (pg *Page) renderBoardMainContent(
 						})
 					design.Popover(triageTrigger, ex.triageOpenSig, design.PopoverOptions{Width: 420}, func() {
 						myui.Dynamic(func() {
-							state.TrackSeqSig(s.Store.BoardSeq)
+							board := boardSliceGet(s)
 							s.TrackRev()
 							_ = ex.chromeRev.Get()
-							pg.extraMu.Lock()
-							rawItems := append([]protocol.BacklogTriageSuggestion(nil), ex.triageItems...)
-							pg.extraMu.Unlock()
-							var counts bizboard.PulseCounts
-							if s.Bridge != nil {
-								if b := s.Bridge.Board(); b != nil {
-									counts = computePulseCounts(pg.effectiveBoardIssues(b), time.Now().UnixMilli())
-								}
-							}
-							triageItems := make([]bizboard.TriageItem, len(rawItems))
-							for i, it := range rawItems {
+							counts := computePulseCounts(pg.effectiveBoardIssues(board), time.Now().UnixMilli())
+							triageItems := make([]bizboard.TriageItem, len(ex.triageItems))
+							for i, it := range ex.triageItems {
 								triageItems[i] = bizboard.TriageItem{
 									ID:          it.Id,
 									IssueNumber: it.IssueNumber,
@@ -426,43 +388,37 @@ func (pg *Page) renderBoardMainContent(
 				})
 			}, func() {
 				myui.Dynamic(func() {
-					state.TrackSeqSig(s.Store.BoardSeq)
+					_ = boardSliceGet(s)
 					s.TrackRev()
 					_ = ex.chromeRev.Get()
-					pg.mu.RLock()
-					mode := pg.Mode
-					pg.mu.RUnlock()
-					if mode == "" {
-						mode = "kanban"
+					curMode := pg.Mode
+					if curMode == "" {
+						curMode = "kanban"
 					}
 					design.SegmentedControl([]design.SegmentedOption{
 						{ID: "kanban", Label: locales.CommonBoard()},
 						{ID: "list", Label: locales.CommonList()},
 						{ID: "schedule", Label: locales.BoardSchedule()},
 						{ID: "calendar", Label: locales.CommonCalendar()},
-					}, mode, func(next string) {
+					}, curMode, func(next string) {
 						pg.SwitchBoardMode(s, next)
 					}, p)
 				})
 
 				// Display button + anchored Popover stays mounted permanently so clicks inside do not close it.
 				currentBoardLook := func() bizboard.BoardLook {
-					state.TrackSeqSig(s.Store.BoardSeq)
+					_ = boardSliceGet(s)
 					s.TrackRev()
 					_ = ex.chromeRev.Get()
-					pg.mu.RLock()
-					mode := pg.Mode
-					pg.mu.RUnlock()
-					if mode == "" {
-						mode = "kanban"
+					curMode := pg.Mode
+					if curMode == "" {
+						curMode = "kanban"
 					}
-					pg.extraMu.Lock()
-					curLook := ensureBoardParityLocked(ex).look
-					pg.extraMu.Unlock()
-					curLook.View = mode
-					if mode == "kanban" {
+					curLook := ensureBoardParity(ex).look
+					curLook.View = curMode
+					if curMode == "kanban" {
 						curLook.View = "board"
-					} else if mode == "schedule" {
+					} else if curMode == "schedule" {
 						curLook.View = "timeline"
 					}
 					return curLook
@@ -537,7 +493,7 @@ func (pg *Page) renderBoardMainContent(
 			})
 
 			filters := myui.NewMemo(func() boardFilterSummary {
-				state.TrackSeqSig(s.Store.BoardSeq)
+				board := boardSliceGet(s)
 				s.TrackRev()
 				_ = ex.chromeRev.Get()
 				_ = pg.Filter.Get()
@@ -545,7 +501,7 @@ func (pg *Page) renderBoardMainContent(
 				if len(tags) == 0 {
 					return boardFilterSummary{}
 				}
-				filtered, all := pg.effectiveBoardSnap(s, s.Bridge.Board())
+				filtered, all := pg.effectiveBoardSnap(s, board)
 				filtered = applyDisplayFilters(filtered, pg.DisplayConfig(), pg.PulseFilter(), time.Now().UnixMilli())
 				look := pg.BoardLook()
 				if look.Hierarchy == "top_level" || look.Hierarchy == "parents_only" {
@@ -565,10 +521,7 @@ func (pg *Page) renderBoardMainContent(
 				})
 			})
 			myui.Show(createBarMemo, func() {
-				pg.mu.RLock()
-				repoFilter := pg.RepoFilter
-				pg.mu.RUnlock()
-				pg.renderBoardCreateBar(s, p, repoFilter)
+				pg.renderBoardCreateBar(s, p, pg.RepoFilter)
 			})
 
 			pg.renderBoardPriorityMenuBanner(s, p, ex)
@@ -589,15 +542,9 @@ func (pg *Page) renderBoardMainContent(
 			// Quick-Peek modal (Space/Enter) & Keyboard Shortcuts help (?)
 			myui.Dynamic(func() {
 				_ = overlayMemo.Get()
-				pg.mu.RLock()
-				repoFilter := pg.RepoFilter
-				selID := pg.SelectedIssueID
-				pg.mu.RUnlock()
-				pg.extraMu.Lock()
-				overlay := EffectiveIssueOverlay(ex.kb.Overlay, s.SubRoute, repoFilter, selID)
-				pg.extraMu.Unlock()
-				if overlay.Kind == OverlayPeeking && selID == "" {
-					if board := s.Bridge.Board(); board != nil {
+				overlay := EffectiveIssueOverlay(ex.kb.Overlay, s.SubRoute, pg.RepoFilter, pg.SelectedIssueID)
+				if overlay.Kind == OverlayPeeking && pg.SelectedIssueID == "" {
+					if board := boardSlicePeek(s); board != nil {
 						if peekIss := FindIssueByID(board.Issues, overlay.IssueID); peekIss != nil {
 							pg.renderIssuePeekModal(s, p, peekIss)
 						}
@@ -624,12 +571,10 @@ func (pg *Page) renderBoardDragBanner(s *state.App, p design.Palette, drag Board
 // #041: Floating priority quick-picker overlay toggled by 'P' key (does not shift layout).
 func (pg *Page) renderBoardPriorityMenuBanner(s *state.App, p design.Palette, ex *boardExtraState) {
 	myui.Dynamic(func() {
-		state.TrackSeqSig(s.Store.BoardSeq)
+		_ = boardSliceGet(s)
 		s.TrackRev()
 		_ = ex.chromeRev.Get()
-		pg.extraMu.Lock()
 		open, focusedID := ex.kb.PriorityMenuOpen, ex.kb.FocusedID
-		pg.extraMu.Unlock()
 		if !open || focusedID == "" {
 			return
 		}
@@ -667,9 +612,7 @@ func (pg *Page) renderBoardPriorityMenuBanner(s *state.App, p design.Palette, ex
 					design.ActionButton(opt.lbl, design.ButtonSecondary, p).
 						Label("board-prio-opt-" + opt.key).
 						OnClick(func() {
-							pg.extraMu.Lock()
 							ex.kb.PriorityMenuOpen = false
-							pg.extraMu.Unlock()
 							pg.SetIssuePriorityOptimistic(s, focusedID, pr)
 						})
 				}
@@ -720,12 +663,10 @@ type boardMode struct {
 }
 
 func (pg *Page) currentBoardMode(s *state.App, ex *boardExtraState) boardMode {
-	state.TrackSeqSig(s.Store.BoardSeq)
+	_ = boardSliceGet(s)
 	s.TrackRev()
 	_ = ex.chromeRev.Get()
-	pg.mu.RLock()
 	view := boardMode{name: pg.Mode, hideClosed: pg.HideClosed}
-	pg.mu.RUnlock()
 	if view.name == "" {
 		view.name = "kanban"
 	}

@@ -25,20 +25,15 @@ func (pg *Page) HandleBoardKeyInput(s *state.App, key string) BoardKeyResult {
 	if strings.EqualFold(strings.TrimSpace(key), "cmd+z") {
 		return BoardKeyResult{Handled: pg.UndoLastBoardAction(s)}
 	}
-	board := s.Bridge.Board()
+	board := boardSlicePeek(s)
 	issues := pg.effectiveBoardIssues(board)
 	ex := pg.ensureExtra()
 
-	pg.mu.RLock()
-	selID := pg.SelectedIssueID
-	pg.mu.RUnlock()
-
-	pg.extraMu.Lock()
 	if ex.kb.FocusedID == "" {
-		ex.kb.FocusedID = selID
+		ex.kb.FocusedID = pg.SelectedIssueID
 	}
 	res := HandleBoardKey(&ex.kb, issues, key)
-	ux := ensureBoardUXLocked(ex)
+	ux := ensureBoardUX(ex)
 	if ex.kb.FocusedID != "" {
 		ux.lastActiveIssueID = ex.kb.FocusedID
 	}
@@ -53,7 +48,6 @@ func (pg *Page) HandleBoardKeyInput(s *state.App, key string) BoardKeyResult {
 	focusedID := ex.kb.FocusedID
 	helpOpen := ex.kb.HelpOpen
 	statusOpen := ex.kb.StatusMenuOpen
-	pg.extraMu.Unlock()
 
 	if setCreate > 0 && ex.createOpenSig != nil {
 		ex.createOpenSig.Set(true)
@@ -63,12 +57,10 @@ func (pg *Page) HandleBoardKeyInput(s *state.App, key string) BoardKeyResult {
 
 	if clearSelected {
 		pg.leaveBody(s)
-		pg.mu.Lock()
 		if pg.SelectedIssueID != "" {
 			pg.SelectedIssueID = ""
 			res.Handled = true
 		}
-		pg.mu.Unlock()
 	}
 	if ex.helpOpenSig != nil {
 		ex.helpOpenSig.Set(helpOpen)
@@ -99,18 +91,14 @@ func (pg *Page) ToggleIssueChecklistItem(s *state.App, iss protocol.Issue, idx i
 	}
 	ex := pg.ensureExtra()
 	curBody := ex.editDesc.Peek()
-	pg.extraMu.Lock()
 	if ex.editIssueID != iss.Id || curBody == "" {
 		curBody = iss.Description
 	}
 	updated, ok := ToggleMarkdownChecklistLine(curBody, idx)
-	if ok {
-		ex.editIssueID = iss.Id
-	}
-	pg.extraMu.Unlock()
 	if !ok {
 		return false
 	}
+	ex.editIssueID = iss.Id
 	ex.editDesc.Set(updated)
 	return pg.UpdateBoardIssue(s, protocol.IssueUpdateInput{Id: iss.Id, Description: &updated}) == nil
 }
@@ -125,23 +113,19 @@ func (pg *Page) DispatchIssueToAgent(s *state.App, iss protocol.Issue) {
 
 // SelectIssue selects an issue on the Board, populates edit buffers, resets modal scroll, and loads details/comments.
 func (pg *Page) SelectIssue(s *state.App, issID protocol.IssueId) {
-	pg.mu.Lock()
 	prevID := pg.SelectedIssueID
 	pg.SelectedIssueID = issID
-	pg.mu.Unlock()
 	if prevID != issID {
 		pg.leaveBody(s)
 	}
 	s.RecordSelection(state.RouteBoard, string(issID))
 	ex := pg.ensureExtra()
-	pg.extraMu.Lock()
-	ux := ensureBoardUXLocked(ex)
+	ux := ensureBoardUX(ex)
 	ex.statusNotice = ""
 	if issID != "" {
 		ex.kb.FocusedID = issID
 		ux.lastActiveIssueID = issID
 	}
-	pg.extraMu.Unlock()
 	if ex.splitOpenSig != nil {
 		ex.splitOpenSig.Set(false)
 	}
@@ -150,19 +134,13 @@ func (pg *Page) SelectIssue(s *state.App, issID protocol.IssueId) {
 		s.ScrollState("board:modal:right").ScrollTo(0, 0)
 	}
 	if s != nil && s.Bridge != nil && issID != "" {
-		if board := s.Bridge.Board(); board != nil {
+		if board := boardSlicePeek(s); board != nil {
 			for _, cand := range pg.effectiveBoardIssues(board) {
 				if cand.Id == issID {
-					syncDrafts := false
-					pg.extraMu.Lock()
 					if ex.editIssueID != cand.Id || prevID != issID {
 						ex.editIssueID = cand.Id
 						ex.bodyPreviewMode = false
 						ex.confirmDeleteID = ""
-						syncDrafts = true
-					}
-					pg.extraMu.Unlock()
-					if syncDrafts {
 						ex.editTitle.Set(cand.Title)
 						ex.editDesc.Set(cand.Description)
 					}
@@ -210,22 +188,20 @@ func (pg *Page) CommentOnBoardIssue(s *state.App, id protocol.IssueId, text stri
 		return nil
 	}
 	ex := pg.ensureExtra()
-	pg.extraMu.Lock()
 	pending := ex.commentPending[id]
 	if pending.text != text {
 		pending = pendingComment{text, "board:comment:" + rand.Text()}
 		ex.commentPending[id] = pending
 	}
-	pg.extraMu.Unlock()
 	sendKey := pending.key
-	_, err := s.Bridge.CallRaw(context.Background(), protocol.EndpointIssueCommentCreate.Op(), protocol.IssueCommentCreateInput{
+	_, err := s.Bridge.Call(context.Background(), protocol.OpIssueCommentCreate, protocol.IssueCommentCreateInput{
 		Id:      string(id),
 		Text:    text,
 		SendKey: &sendKey,
 	})
-	pg.extraMu.Lock()
 	if err != nil {
 		ex.statusNotice = locales.BoardCommentFailed() + err.Error()
+		s.NotifyError(locales.BoardCommentFailed(), err)
 	} else {
 		delete(ex.commentPending, id)
 		ex.localComments[id] = append(ex.localComments[id], boardCommentItem{
@@ -234,10 +210,6 @@ func (pg *Page) CommentOnBoardIssue(s *state.App, id protocol.IssueId, text stri
 			At:     time.Now(),
 		})
 		ex.statusNotice = ""
-	}
-	pg.extraMu.Unlock()
-	if err != nil {
-		s.NotifyError(locales.BoardCommentFailed(), err)
 	}
 	ex.bumpAll(s)
 	return err
@@ -252,10 +224,7 @@ func (pg *Page) AppendIssueContext(s *state.App, iss protocol.Issue, words strin
 	ex := pg.ensureExtra()
 	if !isSyntheticBodyNoteID(iss.Id, iss.BodyNoteId) {
 		pg.flushBody(s, ex, true)
-		pg.extraMu.Lock()
-		ready := ensureBoardExtLocked(ex).bodyDocLoaded[iss.BodyNoteId]
-		pg.extraMu.Unlock()
-		if !ready {
+		if !ensureBoardExt(ex).bodyDocLoaded[iss.BodyNoteId] {
 			return fmt.Errorf("description unavailable")
 		}
 		blocks := pg.bodyBlocks(ex, iss.BodyNoteId)
@@ -279,25 +248,20 @@ func (pg *Page) AttachIssueFile(s *state.App, id protocol.IssueId, name, mimeTyp
 	if s == nil || s.Bridge == nil || id == "" {
 		return nil
 	}
-	type uploadResp struct {
-		Id string `json:"id"`
-	}
-	uploaded, err := state.CallRPC[uploadResp](context.Background(), s, protocol.EndpointAttachmentCreate, protocol.AttachmentUpload{
+	uploaded, err := s.Bridge.Call(context.Background(), protocol.OpAttachmentCreate, protocol.AttachmentUpload{
 		Name: name,
 		Type: mimeType,
 		Data: base64.StdEncoding.EncodeToString(data),
 	})
 	ex := pg.ensureExtra()
 	if err != nil {
-		pg.extraMu.Lock()
 		ex.statusNotice = locales.BoardUploadFailed() + err.Error()
-		pg.extraMu.Unlock()
 		ex.bumpAll(s)
 		return err
 	}
 	if uploaded.Id != "" {
 		var existing []string
-		if board := s.Bridge.Board(); board != nil {
+		if board := boardSlicePeek(s); board != nil {
 			for _, iss := range board.Issues {
 				if iss.Id == id {
 					for _, att := range iss.Attachments {
@@ -308,19 +272,17 @@ func (pg *Page) AttachIssueFile(s *state.App, id protocol.IssueId, name, mimeTyp
 			}
 		}
 		atts := append(existing, uploaded.Id)
-		_, _ = s.Bridge.CallRaw(context.Background(), protocol.EndpointIssueUpdate.Op(), protocol.IssueUpdateInput{
+		_, _ = s.Bridge.Call(context.Background(), protocol.OpIssueUpdate, protocol.IssueUpdateInput{
 			Id:          string(id),
 			Attachments: &atts,
 		})
 	}
-	pg.extraMu.Lock()
 	ex.localAttachments[id] = append(ex.localAttachments[id], boardAttachmentItem{
 		ID:   uploaded.Id,
 		Name: name,
 		Mime: mimeType,
 	})
 	ex.statusNotice = locales.BoardAttachmentUploaded()
-	pg.extraMu.Unlock()
 	ex.bumpAll(s)
 	return nil
 }
@@ -352,21 +314,15 @@ func (pg *Page) TriggerNewIssueInLane(s *state.App, status protocol.IssueStatus)
 		return
 	}
 	if status == "" {
-		pg.mu.RLock()
-		scope := pg.Scope
-		pg.mu.RUnlock()
-		if scope == "backlog" {
+		if pg.Scope == "backlog" {
 			status = protocol.IssueStatusBacklog
 		} else {
 			status = protocol.IssueStatusTodo
 		}
 	}
 	ex := pg.ensureExtra()
-	pg.extraMu.Lock()
-	ux := ensureBoardUXLocked(ex)
-	ux.createStatus = status
-	ensureBoardExtLocked(ex).richCreate.Status = status
-	pg.extraMu.Unlock()
+	ensureBoardUX(ex).createStatus = status
+	ensureBoardExt(ex).richCreate.Status = status
 	if ex.createOpenSig != nil {
 		ex.createOpenSig.Set(true)
 	}
@@ -374,17 +330,10 @@ func (pg *Page) TriggerNewIssueInLane(s *state.App, status protocol.IssueStatus)
 }
 
 func (pg *Page) currentCreateStatus() protocol.IssueStatus {
-	ex := pg.ensureExtra()
-	pg.extraMu.Lock()
-	status := ensureBoardUXLocked(ex).createStatus
-	pg.extraMu.Unlock()
-	if status != "" {
+	if status := ensureBoardUX(pg.ensureExtra()).createStatus; status != "" {
 		return status
 	}
-	pg.mu.RLock()
-	scope := pg.Scope
-	pg.mu.RUnlock()
-	if scope == "backlog" {
+	if pg.Scope == "backlog" {
 		return protocol.IssueStatusBacklog
 	}
 	return protocol.IssueStatusTodo
@@ -411,7 +360,7 @@ func (pg *Page) SplitBoardIssue(s *state.App, parentID protocol.IssueId, rawTask
 		return nil
 	}
 	var repo *string
-	if board := s.Bridge.Board(); board != nil {
+	if board := boardSlicePeek(s); board != nil {
 		for _, iss := range pg.effectiveBoardIssues(board) {
 			if iss.Id == parentID {
 				repo = iss.Repo
@@ -423,7 +372,7 @@ func (pg *Page) SplitBoardIssue(s *state.App, parentID protocol.IssueId, rawTask
 	var err error
 	for _, title := range titles {
 		desc := title
-		if _, err = s.Bridge.CallRaw(context.Background(), protocol.EndpointIssueCreate.Op(), protocol.IssueRequest{
+		if _, err = s.Bridge.Call(context.Background(), protocol.OpIssueCreate, protocol.IssueRequest{
 			Title:       title,
 			Description: &desc,
 			Repo:        repo,
@@ -433,15 +382,11 @@ func (pg *Page) SplitBoardIssue(s *state.App, parentID protocol.IssueId, rawTask
 		}
 	}
 	ex := pg.ensureExtra()
-	pg.extraMu.Lock()
 	if err != nil {
 		ex.statusNotice = locales.BoardUpdateFailed() + err.Error()
 	} else {
 		ex.statusNotice = locales.BoardSplitCreatedNotice()
 		delete(ex.timelineByIssue, parentID)
-	}
-	pg.extraMu.Unlock()
-	if err == nil {
 		ex.splitOpenSig.Set(false)
 		ex.splitDraft.Set("")
 	}
@@ -470,11 +415,9 @@ func (pg *Page) OpenOrCreateIssueBodyNote(s *state.App, iss protocol.Issue) erro
 		if d := strings.TrimSpace(iss.Description); d != "" {
 			req.Markdown = &d
 		}
-		created, err := state.CallRPC[protocol.Note](context.Background(), s, protocol.EndpointNoteCreate, req)
+		created, err := s.Bridge.Call(context.Background(), protocol.OpNoteCreate, req)
 		if err != nil {
-			pg.extraMu.Lock()
 			ex.statusNotice = locales.BoardUpdateFailed() + err.Error()
-			pg.extraMu.Unlock()
 			ex.bumpModalMeta(s)
 			return err
 		}

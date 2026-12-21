@@ -17,10 +17,7 @@ import (
 func (pg *Page) buildIssueLookup(s *state.App, currentIssID func() protocol.IssueId) issueLookupFn {
 	return func() (*protocol.Issue, *protocol.BoardSlice, []protocol.Issue, int) {
 		issID := currentIssID()
-		board := s.Bridge.Board()
-		if board == nil {
-			board = &protocol.BoardSlice{}
-		}
+		board := boardSlicePeek(s)
 		effectiveAll := pg.effectiveBoardIssues(board)
 		filtered, _ := pg.effectiveBoardSnap(s, board)
 		filtered = applyDisplayFilters(filtered, pg.DisplayConfig(), pg.PulseFilter(), time.Now().UnixMilli())
@@ -81,7 +78,7 @@ func (pg *Page) renderIssueTopBarParity(
 ) {
 	myui.Row().Style(style.Width(style.Percent(100)), style.Height(40), style.NoShrink(true), style.Align(style.Center)).Children(func() {
 		myui.Dynamic(func() {
-			state.TrackSeqSig(s.Store.BoardSeq)
+			_ = boardSliceGet(s)
 			s.TrackRev()
 			_ = ex.modalMetaRev.Get()
 			iss, board, filtered, posIdx := lookupIssue()
@@ -94,14 +91,12 @@ func (pg *Page) renderIssueTopBarParity(
 				design.Text(uxText(s, "工单已移除或尚未同步", "Issue removed or not yet synced"), design.RoleMuted, p)
 				return
 			}
-			pg.extraMu.Lock()
-			ps := ensureBoardParityLocked(ex)
+			ps := ensureBoardParity(ex)
 			inspectorVis := ps.inspectorOpen
 			if !ps.sheetWide {
 				inspectorVis = ps.inspectorDrawerOpen
 			}
 			chatOpen := ps.chatDrawerOpen
-			pg.extraMu.Unlock()
 
 			var parentCrumb *bizboard.IssueParentCrumb
 			if iss.Parent != nil && *iss.Parent != "" {
@@ -236,24 +231,18 @@ func (pg *Page) renderIssueSheetAndDrawer(
 	closeOrBack func(),
 ) {
 	previewMemo := myui.NewMemo(func() bool {
-		state.TrackSeqSig(s.Store.BoardSeq)
+		_ = boardSliceGet(s)
 		s.TrackRev()
 		_ = ex.modalMetaRev.Get()
-		pg.extraMu.Lock()
-		v := ex.bodyPreviewMode
-		pg.extraMu.Unlock()
-		return v
+		return ex.bodyPreviewMode
 	})
 	splitMemo := myui.NewMemo(func() bool {
 		return ex.splitOpenSig.Get()
 	})
 	inspectorLayoutMemo := myui.NewMemo(func() string {
 		_ = ex.modalMetaRev.Get()
-		pg.extraMu.Lock()
-		ps := ensureBoardParityLocked(ex)
-		key := fmt.Sprintf("%v|%v", ps.inspectorOpen, ps.inspectorDrawerOpen)
-		pg.extraMu.Unlock()
-		return key
+		ps := ensureBoardParity(ex)
+		return fmt.Sprintf("%v|%v", ps.inspectorOpen, ps.inspectorDrawerOpen)
 	})
 
 	saveTitle := func() {
@@ -291,11 +280,9 @@ func (pg *Page) renderIssueSheetAndDrawer(
 				myui.DynamicOn(func() string {
 					return inspectorLayoutMemo.Get()
 				}, func(_ string) {
-					pg.extraMu.Lock()
-					ps := ensureBoardParityLocked(ex)
+					ps := ensureBoardParity(ex)
 					desktopOpen := ps.inspectorOpen
 					drawerOpen := ps.inspectorDrawerOpen
-					pg.extraMu.Unlock()
 
 					issIDKey := string(currentIssID())
 					bizboard.IssueSheet(p, bizboard.IssueSheetProps{
@@ -305,14 +292,10 @@ func (pg *Page) renderIssueSheetAndDrawer(
 						MainScroll:  s.ScrollState("board:issue:main:" + issIDKey),
 						SideScroll:  s.ScrollState("board:issue:side:" + issIDKey),
 						OnWideChange: func(wide bool) {
-							pg.extraMu.Lock()
-							ensureBoardParityLocked(ex).sheetWide = wide
-							pg.extraMu.Unlock()
+							ensureBoardParity(ex).sheetWide = wide
 						},
 						OnCloseDrawer: func() {
-							pg.extraMu.Lock()
-							ensureBoardParityLocked(ex).inspectorDrawerOpen = false
-							pg.extraMu.Unlock()
+							ensureBoardParity(ex).inspectorDrawerOpen = false
 							ex.bumpModalMeta(s)
 						},
 						Heading: func() {
@@ -329,7 +312,7 @@ func (pg *Page) renderIssueSheetAndDrawer(
 			})
 
 			myui.Dynamic(func() {
-				state.TrackSeqSig(s.Store.BoardSeq)
+				_ = boardSliceGet(s)
 				s.TrackRev()
 				_ = ex.modalMetaRev.Get()
 				iss, _, _, _ := lookupIssue()
@@ -462,9 +445,7 @@ func (pg *Page) renderIssueSheetMain(
 					modeIcon = "edit"
 				}
 				design.ActionButtonWithIcon(modeIcon, modeLbl, design.ButtonGhost, p).Label("issue-body-mode-toggle").OnClick(func() {
-					pg.extraMu.Lock()
 					ex.bodyPreviewMode = !ex.bodyPreviewMode
-					pg.extraMu.Unlock()
 					ex.bumpModalMeta(s)
 				})
 			})
@@ -478,7 +459,7 @@ func (pg *Page) renderIssueSheetMain(
 				ex.splitOpenSig.Set(!ex.splitOpenSig.Peek())
 			})
 			myui.Dynamic(func() {
-				state.TrackSeqSig(s.Store.BoardSeq)
+				_ = boardSliceGet(s)
 				s.TrackRev()
 				_ = ex.modalMetaRev.Get()
 				if s.Voice == nil {
@@ -500,7 +481,7 @@ func (pg *Page) renderIssueSheetMain(
 
 		// Mode-specific stage/todo banner (Reactive).
 		myui.Dynamic(func() {
-			state.TrackSeqSig(s.Store.BoardSeq)
+			_ = boardSliceGet(s)
 			s.TrackRev()
 			_ = ex.modalMetaRev.Get()
 			iss, _, _, _ := lookupIssue()
@@ -518,7 +499,7 @@ func (pg *Page) renderIssueSheetMain(
 
 		// Both entry points show the same pending and server-confirmed files.
 		myui.Dynamic(func() {
-			state.TrackSeqSig(s.Store.BoardSeq)
+			_ = boardSliceGet(s)
 			s.TrackRev()
 			_ = ex.modalMetaRev.Get()
 			if iss, _, _, _ := lookupIssue(); iss != nil {
@@ -541,7 +522,7 @@ func (pg *Page) renderIssueSheetMain(
 
 		// 5. Mode-specific lower sections: Orchestrator Runs OR Active Made + ActLines + UnifiedIssueActivity.
 		myui.Dynamic(func() {
-			state.TrackSeqSig(s.Store.BoardSeq)
+			_ = boardSliceGet(s)
 			s.TrackRev()
 			_ = ex.modalMetaRev.Get()
 			iss, board, _, _ := lookupIssue()
@@ -587,12 +568,10 @@ func (pg *Page) renderIssueSplitForm(s *state.App, p design.Palette, ex *boardEx
 }
 
 func (pg *Page) renderIssueActLinesOnly(s *state.App, p design.Palette, ex *boardExtraState, iss protocol.Issue) {
-	pg.extraMu.Lock()
-	ext := ensureBoardExtLocked(ex)
-	runs := append([]protocol.Run(nil), ext.runsByIssue[iss.Id]...)
+	ext := ensureBoardExt(ex)
+	runs := ext.runsByIssue[iss.Id]
 	hist := ext.historyByIssue[iss.Id]
 	convID := ext.conversationByIssue[iss.Id]
-	pg.extraMu.Unlock()
 
 	actRuns := pg.buildActRunRows(s, iss, runs, hist, convID)
 	if len(actRuns) > 0 || convID != "" {

@@ -38,10 +38,8 @@ func (pg *Page) submitReview(s *state.App, iss protocol.Issue, pass bool, reason
 		s.NotifyError(locales.ServerIssueReviewChanged(), nil)
 		return
 	}
-	pg.extraMu.Lock()
 	prev := ex.reviews[iss.Id]
 	if prev != nil && prev.busy {
-		pg.extraMu.Unlock()
 		return
 	}
 	req := protocol.IssueReviewInput{Id: iss.Id, Pass: pass}
@@ -55,7 +53,6 @@ func (pg *Page) submitReview(s *state.App, iss protocol.Issue, pass bool, reason
 		}
 		if words == "" {
 			ex.reviews[iss.Id] = submission
-			pg.extraMu.Unlock()
 			ex.bumpModalMeta(s)
 			return
 		}
@@ -63,11 +60,9 @@ func (pg *Page) submitReview(s *state.App, iss protocol.Issue, pass bool, reason
 	}
 	submission.busy = true
 	ex.reviews[iss.Id] = submission
-	pg.extraMu.Unlock()
 	ex.bumpModalMeta(s)
-	state.CallRPCAsync[protocol.Issue](s, "issue-review", 10*time.Second, protocol.EndpointIssueReview, req, func(result protocol.Issue, err error) {
+	pg.callAsync(s, "issue-review", 10*time.Second, protocol.OpIssueReview, req, func(result protocol.Issue, err error) {
 		selected := pg.SelectedIssue() == iss.Id || pg.FullPageIssue() == iss.Id
-		pg.extraMu.Lock()
 		if err != nil || !bizboard.ReviewConfirmed(req, result) {
 			msg := locales.BoardResultUnknown()
 			if err != nil && !errors.Is(err, context.DeadlineExceeded) {
@@ -75,7 +70,6 @@ func (pg *Page) submitReview(s *state.App, iss protocol.Issue, pass bool, reason
 			}
 			submission.busy = false
 			submission.err = msg
-			pg.extraMu.Unlock()
 			if !selected {
 				s.NotifyError(msg, nil)
 			}
@@ -85,7 +79,6 @@ func (pg *Page) submitReview(s *state.App, iss protocol.Issue, pass bool, reason
 		delete(ex.reviews, iss.Id)
 		delete(ex.timelineByIssue, iss.Id)
 		delete(ex.commentsLoaded, iss.Id)
-		pg.extraMu.Unlock()
 		// issue.review already records findings and posts the comment.
 		msg := locales.BoardIssueAccepted()
 		if !pass {

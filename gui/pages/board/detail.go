@@ -14,19 +14,12 @@ type issueLookupFn func() (*protocol.Issue, *protocol.BoardSlice, []protocol.Iss
 func (pg *Page) renderIssueDetailModal(s *state.App, p design.Palette) {
 	ex := pg.ensureExtra()
 	currentIssID := func() protocol.IssueId {
-		pg.mu.RLock()
-		id := pg.SelectedIssueID
-		pg.mu.RUnlock()
-		return id
+		return pg.SelectedIssueID
 	}
 	closeModal := func() {
 		pg.leaveBody(s)
-		pg.mu.Lock()
 		pg.SelectedIssueID = ""
-		pg.mu.Unlock()
-		pg.extraMu.Lock()
-		ensureBoardParityLocked(ex).chatDrawerOpen = false
-		pg.extraMu.Unlock()
+		ensureBoardParity(ex).chatDrawerOpen = false
 		if s != nil && s.Env != nil && s.Env.Layers != nil {
 			s.Env.Layers.Remove("board-issue-detail")
 		}
@@ -73,16 +66,14 @@ func (pg *Page) renderIssueMetaBlock(
 	lookupIssue issueLookupFn,
 ) {
 	myui.Dynamic(func() {
-		state.TrackSeqSig(s.Store.BoardSeq)
+		_ = boardSliceGet(s)
 		s.TrackRev()
 		_ = ex.modalMetaRev.Get()
 		iss, _, _, _ := lookupIssue()
 		if iss == nil {
 			return
 		}
-		pg.extraMu.Lock()
 		notice := ex.statusNotice
-		pg.extraMu.Unlock()
 
 		showEvidence := (iss.PullRequest != nil || hasDeliveryRecord(iss.DeliveryEvidence)) &&
 			(iss.Stage.State != protocol.IssueStageKindReviewing || resolveIssueDetailMode(*iss) != detailModeActive)
@@ -139,7 +130,7 @@ func (pg *Page) renderIssueMetaBlock(
 
 // LocateIssue opens an exact match without changing the board filters.
 func (pg *Page) LocateIssue(s *state.App, id protocol.IssueId) bool {
-	b := s.Bridge.Board()
+	b := boardSlicePeek(s)
 	if b == nil || FindIssueByID(pg.effectiveBoardIssues(b), id) == nil {
 		if pg.SelectedIssue() == id {
 			pg.ExitFullPageIssue(s)

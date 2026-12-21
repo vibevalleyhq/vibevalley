@@ -53,11 +53,9 @@ func (pg *Page) collectOwnerOptions(s *state.App, board *protocol.BoardSlice) []
 			}
 		}
 	}
-	if s != nil && s.Bridge != nil {
-		if sessSlice := s.Bridge.Sessions(); sessSlice != nil {
-			for _, sess := range sessSlice.Sessions {
-				addAgent(sess.Name, true, string(sess.Runtime))
-			}
+	if sessSlice := sessionsSlicePeek(s); sessSlice != nil {
+		for _, sess := range sessSlice.Sessions {
+			addAgent(sess.Name, true, string(sess.Runtime))
 		}
 	}
 	return opts
@@ -210,15 +208,15 @@ func (pg *Page) pickIssueFiles(s *state.App, id protocol.IssueId) {
 	if id == "" {
 		return
 	}
-	if !s.PickFilesAsync(locales.BoardAttachFiles(), true, func(paths []string) { pg.attachPickedIssueFiles(s, id, paths) }) {
+	if !s.PickFilesAsync(locales.BoardAttachFiles(), true, func(paths []string) {
+		s.UpdateOnMain(func() { pg.attachPickedIssueFiles(s, id, paths) })
+	}) {
 		s.NotifyError(uxText(s, "无法打开文件选择器", "Unable to open the file picker"), nil)
 	}
 }
 
 func (pg *Page) issueAttachmentProps(s *state.App, ex *boardExtraState, iss protocol.Issue) bizboard.AttachmentStripProps {
-	pg.extraMu.Lock()
-	locals := append([]boardAttachmentItem(nil), ex.localAttachments[iss.Id]...)
-	pg.extraMu.Unlock()
+	locals := ex.localAttachments[iss.Id]
 
 	files := append([]protocol.Attachment(nil), iss.Attachments...)
 	seen := make(map[string]struct{}, len(files))
@@ -238,14 +236,12 @@ func (pg *Page) issueAttachmentProps(s *state.App, ex *boardExtraState, iss prot
 	return bizboard.AttachmentStripProps{
 		Files: files,
 		OnPreviewImage: func(att protocol.Attachment) {
-			pg.extraMu.Lock()
-			ensureBoardExtLocked(ex).lightbox = boardLightboxState{
+			ensureBoardExt(ex).lightbox = boardLightboxState{
 				Open:    true,
 				BlockID: att.Id,
 				Src:     "/api/v1/attachment/" + att.Id,
 				Caption: att.Name,
 			}
-			pg.extraMu.Unlock()
 			ex.bumpModalMeta(s)
 		},
 		OnOpenFile: func(att protocol.Attachment) {
@@ -266,13 +262,11 @@ func (pg *Page) renderIssueGitHubAndRunsSection(
 	ex *boardExtraState,
 	iss protocol.Issue,
 ) {
-	pg.extraMu.Lock()
-	ext := ensureBoardExtLocked(ex)
-	ghRefs := append([]protocol.GitHubRef(nil), ext.githubByIssue[iss.Id]...)
-	runs := append([]protocol.Run(nil), ext.runsByIssue[iss.Id]...)
+	ext := ensureBoardExt(ex)
+	ghRefs := ext.githubByIssue[iss.Id]
+	runs := ext.runsByIssue[iss.Id]
 	hist := ext.historyByIssue[iss.Id]
 	convID := ext.conversationByIssue[iss.Id]
-	pg.extraMu.Unlock()
 
 	if len(ghRefs) > 0 {
 		myui.Column().Label("issue-github-cards").Style(style.Gap(6), style.Width(style.Percent(100))).Children(func() {
@@ -318,27 +312,25 @@ func (pg *Page) buildActRunRows(
 ) []bizboard.ActRunRow {
 	var rows []bizboard.ActRunRow
 	seenSess := make(map[string]struct{})
-	if s != nil && s.Bridge != nil {
-		if sessSlice := s.Bridge.Sessions(); sessSlice != nil {
-			for i := range sessSlice.Sessions {
-				sess := sessSlice.Sessions[i]
-				if sid, ok := sess.IssueId(); ok && protocol.IssueId(sid) == iss.Id {
-					sCopy := protocol.Session{
-						Id:      sess.Id,
-						Name:    sess.Name,
-						Runtime: sess.Runtime,
-						Brief:   sess.Brief,
-						HiredAt: sess.HiredAt,
-						Runs:    sess.Runs,
-					}
-					seenSess[string(sess.Id)] = struct{}{}
-					rows = append(rows, bizboard.ActRunRow{
-						Session:   &sCopy,
-						ChannelID: convID,
-						Label:     sess.Name,
-						Live:      sess.Phase.Tag == "working" || sess.Phase.Tag == "starting",
-					})
+	if sessSlice := sessionsSlicePeek(s); sessSlice != nil {
+		for i := range sessSlice.Sessions {
+			sess := sessSlice.Sessions[i]
+			if sid, ok := sess.IssueId(); ok && protocol.IssueId(sid) == iss.Id {
+				sCopy := protocol.Session{
+					Id:      sess.Id,
+					Name:    sess.Name,
+					Runtime: sess.Runtime,
+					Brief:   sess.Brief,
+					HiredAt: sess.HiredAt,
+					Runs:    sess.Runs,
 				}
+				seenSess[string(sess.Id)] = struct{}{}
+				rows = append(rows, bizboard.ActRunRow{
+					Session:   &sCopy,
+					ChannelID: convID,
+					Label:     sess.Name,
+					Live:      sess.Phase.Tag == "working" || sess.Phase.Tag == "starting",
+				})
 			}
 		}
 	}
@@ -393,10 +385,7 @@ func (pg *Page) renderIssueActivityFeedPanel(
 	issID protocol.IssueId,
 	localComments []boardCommentItem,
 ) {
-	pg.extraMu.Lock()
-	ext := ensureBoardExtLocked(ex)
-	rawComments := append([]protocol.IssueComment(nil), ext.rawCommentsByIssue[issID]...)
-	pg.extraMu.Unlock()
+	rawComments := ensureBoardExt(ex).rawCommentsByIssue[issID]
 
 	comments := rawComments
 	if len(comments) == 0 && len(localComments) > 0 {
@@ -424,9 +413,7 @@ func (pg *Page) renderIssueActivityFeedPanel(
 }
 
 func (pg *Page) renderIssueLightboxOverlay(s *state.App, p design.Palette, ex *boardExtraState) {
-	pg.extraMu.Lock()
-	lb := ensureBoardExtLocked(ex).lightbox
-	pg.extraMu.Unlock()
+	lb := ensureBoardExt(ex).lightbox
 	if !lb.Open {
 		return
 	}
@@ -435,9 +422,7 @@ func (pg *Page) renderIssueLightboxOverlay(s *state.App, p design.Palette, ex *b
 		Src:     lb.Src,
 		Caption: lb.Caption,
 		OnClose: func() {
-			pg.extraMu.Lock()
-			ensureBoardExtLocked(ex).lightbox = boardLightboxState{}
-			pg.extraMu.Unlock()
+			ensureBoardExt(ex).lightbox = boardLightboxState{}
 			ex.bumpModalMeta(s)
 		},
 	})

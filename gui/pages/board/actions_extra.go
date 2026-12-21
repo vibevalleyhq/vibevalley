@@ -21,6 +21,7 @@ func (pg *Page) SaveIssueBodyBlocks(s *state.App, noteID protocol.NoteId, blocks
 	}
 	return pg.writeIssueBody(s, noteID, blocks, true)
 }
+
 func (pg *Page) writeIssueBody(s *state.App, noteID protocol.NoteId, blocks []protocol.DocBlock, refresh bool) error {
 	doc := note.DocDocument{
 		Version: note.DocSchemaVersion,
@@ -31,22 +32,19 @@ func (pg *Page) writeIssueBody(s *state.App, noteID protocol.NoteId, blocks []pr
 		return err
 	}
 	ex := pg.ensureExtra()
-	pg.extraMu.Lock()
-	ext := ensureBoardExtLocked(ex)
+	ext := ensureBoardExt(ex)
 	hash := ext.bodyDocHash[noteID]
-	pg.extraMu.Unlock()
 	mime, origin := "application/json", note.NoteUserOrigin
 	item := protocol.NoteFileWriteItem{Path: note.DocFilePath, Content: string(rawBytes), Mime: &mime}
 	if hash != "" {
 		item.ExpectedHash = &hash
 	}
-	result, err := state.CallRPC[protocol.NoteFileWriteResult](context.Background(), s, protocol.EndpointNoteFileWrite, protocol.NoteFileWriteRequest{
+	result, err := s.Bridge.Call(context.Background(), protocol.OpNoteFileWrite, protocol.NoteFileWriteRequest{
 		ID: noteID, Origin: &origin, Files: []protocol.NoteFileWriteItem{item},
 	})
 	if err == nil && result.Suggestions != nil && len(*result.Suggestions) > 0 {
 		err = fmt.Errorf("body write returned a suggestion")
 	}
-	pg.extraMu.Lock()
 	// Failed writes stay editable locally, but never advance the server revision.
 	ext.bodyDocBlocks[noteID] = blocks
 	firstFailure := err != nil && !ext.bodyFailed[noteID]
@@ -61,7 +59,6 @@ func (pg *Page) writeIssueBody(s *state.App, noteID protocol.NoteId, blocks []pr
 			}
 		}
 	}
-	pg.extraMu.Unlock()
 	if firstFailure {
 		s.NotifyError(uxText(s, "正文未保存，草稿保留在本窗口", "Body not saved. Draft kept in this window"), err)
 	}
@@ -77,16 +74,14 @@ func (pg *Page) ApplyIssueBodyOps(s *state.App, noteID protocol.NoteId, ops []pr
 		return nil
 	}
 	origin := note.NoteUserOrigin
-	dv, err := state.CallRPC[protocol.DocView](context.Background(), s, protocol.EndpointNoteDocApplyOps, protocol.NoteDocApplyOpsRequest{
+	dv, err := s.Bridge.Call(context.Background(), protocol.OpNoteDocApplyOps, protocol.NoteDocApplyOpsRequest{
 		ID:     noteID,
 		Ops:    ops,
 		Origin: &origin,
 	})
 	ex := pg.ensureExtra()
 	if err == nil && len(dv.Blocks) > 0 {
-		pg.extraMu.Lock()
-		ensureBoardExtLocked(ex).bodyDocBlocks[noteID] = dv.Blocks
-		pg.extraMu.Unlock()
+		ensureBoardExt(ex).bodyDocBlocks[noteID] = dv.Blocks
 	}
 	ex.bumpModalMeta(s)
 	return err
@@ -97,7 +92,7 @@ func (pg *Page) AcceptBodySuggestion(s *state.App, iss protocol.Issue, sugID pro
 	if s == nil || s.Bridge == nil || iss.BodyNoteId == "" || sugID == "" {
 		return nil
 	}
-	_, err := s.Bridge.CallRaw(context.Background(), protocol.EndpointNoteSuggestionAccept.Op(), protocol.NoteSuggestionAcceptInput{
+	_, err := s.Bridge.Call(context.Background(), protocol.OpNoteSuggestionAccept, protocol.NoteSuggestionAcceptInput{
 		ID:         iss.BodyNoteId,
 		Suggestion: sugID,
 	})
@@ -113,7 +108,7 @@ func (pg *Page) RejectBodySuggestion(s *state.App, noteID protocol.NoteId, sugID
 	if s == nil || s.Bridge == nil || noteID == "" || sugID == "" {
 		return nil
 	}
-	_, err := s.Bridge.CallRaw(context.Background(), protocol.EndpointNoteSuggestionReject.Op(), protocol.NoteSuggestionAcceptInput{
+	_, err := s.Bridge.Call(context.Background(), protocol.OpNoteSuggestionReject, protocol.NoteSuggestionAcceptInput{
 		ID:         noteID,
 		Suggestion: sugID,
 	})
@@ -125,10 +120,7 @@ func (pg *Page) RejectBodySuggestion(s *state.App, noteID protocol.NoteId, sugID
 }
 
 func (pg *Page) removeCachedSuggestion(noteID protocol.NoteId, sugID protocol.SuggestionId) {
-	ex := pg.ensureExtra()
-	pg.extraMu.Lock()
-	defer pg.extraMu.Unlock()
-	ext := ensureBoardExtLocked(ex)
+	ext := ensureBoardExt(pg.ensureExtra())
 	cur := ext.bodySuggestions[noteID]
 	next := make([]protocol.Suggestion, 0, len(cur))
 	for _, sg := range cur {
@@ -153,12 +145,10 @@ func (pg *Page) MaterializeIssueBodyNote(s *state.App, iss protocol.Issue) (prot
 	if d := strings.TrimSpace(iss.Description); d != "" {
 		req.Markdown = &d
 	}
-	created, err := state.CallRPC[protocol.Note](context.Background(), s, protocol.EndpointNoteCreate, req)
+	created, err := s.Bridge.Call(context.Background(), protocol.OpNoteCreate, req)
 	ex := pg.ensureExtra()
 	if err != nil {
-		pg.extraMu.Lock()
 		ex.statusNotice = locales.BoardUpdateFailed() + err.Error()
-		pg.extraMu.Unlock()
 		ex.bumpModalMeta(s)
 		return "", err
 	}
@@ -180,8 +170,7 @@ func (pg *Page) UpdateAcceptanceRowResult(s *state.App, iss protocol.Issue, rowI
 	}
 	accID := *iss.AcceptanceNoteId
 	ex := pg.ensureExtra()
-	pg.extraMu.Lock()
-	ext := ensureBoardExtLocked(ex)
+	ext := ensureBoardExt(ex)
 	rows := append([]bizboard.AcceptanceRow(nil), ext.acceptanceRows[accID]...)
 	for i := range rows {
 		if rows[i].ID == rowID {
@@ -217,12 +206,11 @@ func (pg *Page) UpdateAcceptanceRowResult(s *state.App, iss protocol.Issue, rowI
 		}
 		ext.acceptanceDocRaw[accID] = baseDoc
 	}
-	pg.extraMu.Unlock()
 
 	if hasDoc {
 		if rawBytes, err := json.Marshal(baseDoc); err == nil {
 			mime := "application/json"
-			_, err = s.Bridge.CallRaw(context.Background(), protocol.EndpointNoteFileWrite.Op(), protocol.NoteFileWriteRequest{
+			_, err = s.Bridge.Call(context.Background(), protocol.OpNoteFileWrite, protocol.NoteFileWriteRequest{
 				ID: accID,
 				Files: []protocol.NoteFileWriteItem{{
 					Path:    note.BaseFilePath,
@@ -251,7 +239,7 @@ func (pg *Page) UpdateIssueOwner(s *state.App, id protocol.IssueId, owner *proto
 		empty := ""
 		req.Agent = &empty
 	}
-	_, err := s.Bridge.CallRaw(context.Background(), protocol.EndpointIssueUpdate.Op(), req)
+	_, err := s.Bridge.Call(context.Background(), protocol.OpIssueUpdate, req)
 	pg.ensureExtra().bumpAll(s)
 	return err
 }
@@ -266,7 +254,7 @@ func (pg *Page) AddIssueTag(s *state.App, iss protocol.Issue, tag string) error 
 		return nil
 	}
 	next := append(append([]string(nil), iss.Tags...), tag)
-	_, err := s.Bridge.CallRaw(context.Background(), protocol.EndpointIssueUpdate.Op(), protocol.IssueUpdateInput{
+	_, err := s.Bridge.Call(context.Background(), protocol.OpIssueUpdate, protocol.IssueUpdateInput{
 		Id:   string(iss.Id),
 		Tags: &next,
 	})
@@ -285,7 +273,7 @@ func (pg *Page) RemoveIssueTag(s *state.App, iss protocol.Issue, tag string) err
 			next = append(next, t)
 		}
 	}
-	_, err := s.Bridge.CallRaw(context.Background(), protocol.EndpointIssueUpdate.Op(), protocol.IssueUpdateInput{
+	_, err := s.Bridge.Call(context.Background(), protocol.OpIssueUpdate, protocol.IssueUpdateInput{
 		Id:   string(iss.Id),
 		Tags: &next,
 	})
@@ -313,7 +301,7 @@ func (pg *Page) UpdateIssueDates(s *state.App, id protocol.IssueId, startAt, due
 		}
 		req.DueAt = &v
 	}
-	_, err := s.Bridge.CallRaw(context.Background(), protocol.EndpointIssueUpdate.Op(), req)
+	_, err := s.Bridge.Call(context.Background(), protocol.OpIssueUpdate, req)
 	pg.ensureExtra().bumpAll(s)
 	return err
 }
@@ -324,7 +312,7 @@ func (pg *Page) SetIssueParent(s *state.App, id protocol.IssueId, parentID strin
 		return nil
 	}
 	pVal := strings.TrimSpace(parentID)
-	_, err := s.Bridge.CallRaw(context.Background(), protocol.EndpointIssueUpdate.Op(), protocol.IssueUpdateInput{
+	_, err := s.Bridge.Call(context.Background(), protocol.OpIssueUpdate, protocol.IssueUpdateInput{
 		Id:     string(id),
 		Parent: &pVal,
 	})
@@ -349,7 +337,7 @@ func (pg *Page) ToggleIssueBlockedBy(s *state.App, iss protocol.Issue, blockerID
 	if !found {
 		next = append(next, blockerID)
 	}
-	_, err := s.Bridge.CallRaw(context.Background(), protocol.EndpointIssueUpdate.Op(), protocol.IssueUpdateInput{
+	_, err := s.Bridge.Call(context.Background(), protocol.OpIssueUpdate, protocol.IssueUpdateInput{
 		Id:        string(iss.Id),
 		BlockedBy: &next,
 	})
@@ -373,7 +361,7 @@ func (pg *Page) AddIssueRelation(s *state.App, iss protocol.Issue, kindStr, targ
 		}
 	}
 	next = append(next, protocol.IssueRelation{Kind: kind, Issue: protocol.IssueId(targetID)})
-	_, err := s.Bridge.CallRaw(context.Background(), protocol.EndpointIssueUpdate.Op(), protocol.IssueUpdateInput{
+	_, err := s.Bridge.Call(context.Background(), protocol.OpIssueUpdate, protocol.IssueUpdateInput{
 		Id:        string(iss.Id),
 		Relations: &next,
 	})
@@ -393,7 +381,7 @@ func (pg *Page) RemoveIssueRelation(s *state.App, iss protocol.Issue, kindStr, t
 		}
 		next = append(next, r)
 	}
-	_, err := s.Bridge.CallRaw(context.Background(), protocol.EndpointIssueUpdate.Op(), protocol.IssueUpdateInput{
+	_, err := s.Bridge.Call(context.Background(), protocol.OpIssueUpdate, protocol.IssueUpdateInput{
 		Id:        string(iss.Id),
 		Relations: &next,
 	})
@@ -412,12 +400,11 @@ func (pg *Page) RemoveIssueAttachment(s *state.App, iss protocol.Issue, attID st
 			next = append(next, a.Id)
 		}
 	}
-	_, err := s.Bridge.CallRaw(context.Background(), protocol.EndpointIssueUpdate.Op(), protocol.IssueUpdateInput{
+	_, err := s.Bridge.Call(context.Background(), protocol.OpIssueUpdate, protocol.IssueUpdateInput{
 		Id:          string(iss.Id),
 		Attachments: &next,
 	})
 	ex := pg.ensureExtra()
-	pg.extraMu.Lock()
 	locals := ex.localAttachments[iss.Id]
 	filtered := make([]boardAttachmentItem, 0, len(locals))
 	for _, la := range locals {
@@ -426,7 +413,6 @@ func (pg *Page) RemoveIssueAttachment(s *state.App, iss protocol.Issue, attID st
 		}
 	}
 	ex.localAttachments[iss.Id] = filtered
-	pg.extraMu.Unlock()
 	ex.bumpAll(s)
 	return err
 }
@@ -436,14 +422,13 @@ func (pg *Page) DeleteIssueComment(s *state.App, issueID protocol.IssueId, comme
 	if s == nil || s.Bridge == nil || issueID == "" || commentID == "" {
 		return nil
 	}
-	_, err := s.Bridge.CallRaw(context.Background(), protocol.EndpointIssueCommentDelete.Op(), protocol.IssueCommentDeleteInput{
+	err := s.Bridge.CallVoid(context.Background(), protocol.OpIssueCommentDelete, protocol.IssueCommentDeleteInput{
 		Id:        string(issueID),
 		CommentId: commentID,
 	})
 	if err == nil {
 		ex := pg.ensureExtra()
-		pg.extraMu.Lock()
-		ext := ensureBoardExtLocked(ex)
+		ext := ensureBoardExt(ex)
 		cur := ext.rawCommentsByIssue[issueID]
 		next := make([]protocol.IssueComment, 0, len(cur))
 		for _, c := range cur {
@@ -452,7 +437,6 @@ func (pg *Page) DeleteIssueComment(s *state.App, issueID protocol.IssueId, comme
 			}
 		}
 		ext.rawCommentsByIssue[issueID] = next
-		pg.extraMu.Unlock()
 		ex.bumpModalMeta(s)
 	}
 	return err
@@ -464,7 +448,7 @@ func (pg *Page) SuggestBoardTriage(s *state.App, issueID protocol.IssueId) error
 		return nil
 	}
 	if issueID == "" {
-		if board := s.Bridge.Board(); board != nil {
+		if board := boardSlicePeek(s); board != nil {
 			for _, iss := range pg.effectiveBoardIssues(board) {
 				if normalizeBoardStatus(iss.Status) == protocol.IssueStatusBacklog {
 					issueID = iss.Id
@@ -478,7 +462,7 @@ func (pg *Page) SuggestBoardTriage(s *state.App, issueID protocol.IssueId) error
 	}
 	summary := uxText(s, "建议排期并进入待办", "Suggest moving from Backlog to Todo")
 	todoStatus := protocol.IssueStatusTodo
-	raw, err := s.Bridge.CallRaw(context.Background(), protocol.EndpointIssueTriageSuggest.Op(), protocol.BacklogTriageSuggestInput{
+	item, err := s.Bridge.Call(context.Background(), protocol.OpIssueTriageSuggest, protocol.BacklogTriageSuggestInput{
 		IssueId: string(issueID),
 		Reason:  "board-pulse-triage",
 		Summary: &summary,
@@ -486,11 +470,8 @@ func (pg *Page) SuggestBoardTriage(s *state.App, issueID protocol.IssueId) error
 	})
 	if err == nil {
 		ex := pg.ensureExtra()
-		var item protocol.BacklogTriageSuggestion
-		if len(raw.Payload) > 0 && json.Unmarshal(raw.Payload, &item) == nil && item.Id != "" {
-			pg.extraMu.Lock()
+		if item.Id != "" {
 			ex.triageItems = append(ex.triageItems, item)
-			pg.extraMu.Unlock()
 		}
 		ex.bumpChrome(s)
 	}
@@ -502,14 +483,12 @@ func (pg *Page) PreviewDeleteIssue(s *state.App, iss protocol.Issue) error {
 	if s == nil || s.Bridge == nil || iss.Id == "" {
 		return nil
 	}
-	if prev, err := state.CallRPC[protocol.Preview](context.Background(), s, protocol.EndpointIssuePreviewDelete, protocol.IssueDeleteInput{
+	if prev, err := s.Bridge.Call(context.Background(), protocol.OpIssuePreviewDelete, protocol.IssueDeleteInput{
 		Id: string(iss.Id),
 	}); err == nil && len(prev.Does) > 0 {
 		ex := pg.ensureExtra()
 		issID := iss.Id
-		pg.extraMu.Lock()
-		ext := ensureBoardExtLocked(ex)
-		ext.impactPreview = boardImpactPreviewState{
+		ensureBoardExt(ex).impactPreview = boardImpactPreviewState{
 			Open:         true,
 			Title:        fmt.Sprintf("%s #%d", locales.BoardDeleteIssue(), iss.Number),
 			Danger:       true,
@@ -519,7 +498,6 @@ func (pg *Page) PreviewDeleteIssue(s *state.App, iss protocol.Issue) error {
 				_ = pg.DeleteBoardIssue(s, issID)
 			},
 		}
-		pg.extraMu.Unlock()
 		ex.bumpChrome(s)
 		return nil
 	}
@@ -536,25 +514,22 @@ func (pg *Page) RequestMoveIssueStatus(s *state.App, iss protocol.Issue, to prot
 	if (from == protocol.IssueStatusDone || from == protocol.IssueStatusCanceled) &&
 		toNorm != protocol.IssueStatusDone && toNorm != protocol.IssueStatusCanceled {
 		ex := pg.ensureExtra()
-		pg.extraMu.Lock()
-		ensureBoardExtLocked(ex).reopen = boardReopenState{
+		ensureBoardExt(ex).reopen = boardReopenState{
 			Open:         true,
 			IssueID:      iss.Id,
 			IssueTitle:   iss.Title,
 			TargetStatus: toNorm,
 		}
-		pg.extraMu.Unlock()
 		ex.bumpChrome(s)
 		return
 	}
-	if prev, err := state.CallRPC[protocol.Preview](context.Background(), s, protocol.EndpointIssueStatusPreviewUpdate, protocol.IssueStatusUpdateInput{
+	if prev, err := s.Bridge.Call(context.Background(), protocol.OpIssueStatusPreviewUpdate, protocol.IssueStatusUpdateInput{
 		Id:     string(iss.Id),
 		Status: toNorm,
 	}); err == nil && len(prev.Does) > 0 {
 		ex := pg.ensureExtra()
 		issID := iss.Id
-		pg.extraMu.Lock()
-		ensureBoardExtLocked(ex).impactPreview = boardImpactPreviewState{
+		ensureBoardExt(ex).impactPreview = boardImpactPreviewState{
 			Open:         true,
 			Title:        fmt.Sprintf("#%d → %s", iss.Number, issueStatusLabel(s, toNorm)),
 			Danger:       toNorm == protocol.IssueStatusCanceled,
@@ -564,7 +539,6 @@ func (pg *Page) RequestMoveIssueStatus(s *state.App, iss protocol.Issue, to prot
 				pg.MoveIssueStatus(s, issID, toNorm)
 			},
 		}
-		pg.extraMu.Unlock()
 		ex.bumpChrome(s)
 		return
 	}
@@ -574,11 +548,9 @@ func (pg *Page) RequestMoveIssueStatus(s *state.App, iss protocol.Issue, to prot
 // ConfirmReopenIssue confirms reopening a closed issue with an optional reason via issue.status.update.
 func (pg *Page) ConfirmReopenIssue(s *state.App, reason string) {
 	ex := pg.ensureExtra()
-	pg.extraMu.Lock()
-	ext := ensureBoardExtLocked(ex)
+	ext := ensureBoardExt(ex)
 	reopen := ext.reopen
 	ext.reopen = boardReopenState{}
-	pg.extraMu.Unlock()
 	if !reopen.Open || reopen.IssueID == "" {
 		ex.bumpChrome(s)
 		return
@@ -595,7 +567,7 @@ func (pg *Page) ConfirmReopenIssue(s *state.App, reason string) {
 		if r := strings.TrimSpace(reason); r != "" {
 			req.Text = &r
 		}
-		_, _ = s.Bridge.CallRaw(context.Background(), protocol.EndpointIssueStatusUpdate.Op(), req)
+		_, _ = s.Bridge.Call(context.Background(), protocol.OpIssueStatusUpdate, req)
 	}
 	ex.bumpAll(s)
 }

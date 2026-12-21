@@ -1,4 +1,6 @@
 // Package dashboard implements the desktop Workbench Overview, Retro, and Runs dashboard page.
+// All UI state lives on the MyGo main thread using Solid-2 Stores, Signals, and Memos
+// with zero mutexes.
 package dashboard
 
 import (
@@ -6,18 +8,17 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/components/rich"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/core"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
+	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
 
 type dashboardUXState struct {
@@ -25,9 +26,9 @@ type dashboardUXState struct {
 	digestOpen    *myui.Signal[bool]
 }
 
-// Page owns UI state, digest/retro caches, and navigation callbacks for `/dashboard`.
+// Page owns UI state, digest/retro caches, and navigation callbacks for `/dashboard`
+// on the MyGo main thread with zero mutexes.
 type Page struct {
-	mu                sync.Mutex
 	tab               string // "overview" | "retro" | "runs"
 	retroWindow       protocol.RetroWindow
 	runsFilter        string // "all" | "active" | "ended"
@@ -43,6 +44,7 @@ type Page struct {
 	triageDismissed   map[string]bool
 	refreshCount      int
 	ux                *dashboardUXState
+	tasks             *kitcore.TaskGroup
 
 	OnOpenChat    func(s *state.App, agentID string)
 	ArchivedInbox func() map[string]bool
@@ -60,24 +62,132 @@ func New() *Page {
 			secondaryOpen: myui.NewSignal(false),
 			digestOpen:    myui.NewSignal(true),
 		},
+		tasks: kitcore.NewTaskGroup(context.Background()),
 	}
 }
 
+// Close shuts down background RPC tasks owned by the Dashboard page.
+func (st *Page) Close() {
+	if st == nil || st.tasks == nil {
+		return
+	}
+	_ = st.tasks.Shutdown(time.Second)
+}
+
+func (st *Page) ensureTasks() *kitcore.TaskGroup {
+	if st.tasks == nil {
+		st.tasks = kitcore.NewTaskGroup(context.Background())
+	}
+	return st.tasks
+}
+
+func (st *Page) callAsync[Req, Resp any](
+	s *state.App,
+	name string,
+	timeout time.Duration,
+	op protocol.Descriptor[Req, Resp],
+	req Req,
+	onDone func(Resp, error),
+) {
+	if s == nil || s.Bridge == nil {
+		return
+	}
+	if timeout <= 0 {
+		timeout = 10 * time.Second
+	}
+	if !s.IsAppRunning() || !s.HasLiveWindow() {
+		ctx, cancel := context.WithTimeout(context.Background(), timeout)
+		resp, err := s.Bridge.Call(ctx, op, req)
+		cancel()
+		if onDone != nil {
+			onDone(resp, err)
+		}
+		return
+	}
+	st.ensureTasks().Go("dashboard-"+name, func(parentCtx context.Context) {
+		ctx, cancel := context.WithTimeout(parentCtx, timeout)
+		resp, err := s.Bridge.Call(ctx, op, req)
+		cancel()
+		if onDone != nil {
+			s.UpdateOnMain(func() {
+				onDone(resp, err)
+			})
+		}
+	})
+}
+
+func boardSliceGet(s *state.App) *protocol.BoardSlice {
+	if s == nil {
+		return &protocol.BoardSlice{}
+	}
+	if s.Store != nil && s.Store.Board != nil {
+		snap := s.Store.Board.Get()
+		if s.Bridge != nil {
+			if fresh := s.Bridge.Board(); fresh != nil && fresh.Seq >= snap.Seq {
+				return fresh
+			}
+		}
+		return &snap
+	}
+	if s.Bridge != nil {
+		if b := s.Bridge.Board(); b != nil {
+			return b
+		}
+	}
+	return &protocol.BoardSlice{}
+}
+
+func sessionsSliceGet(s *state.App) *protocol.SessionsSlice {
+	if s == nil {
+		return &protocol.SessionsSlice{}
+	}
+	if s.Store != nil && s.Store.Sessions != nil {
+		snap := s.Store.Sessions.Get()
+		if s.Bridge != nil {
+			if fresh := s.Bridge.Sessions(); fresh != nil && fresh.Seq >= snap.Seq {
+				return fresh
+			}
+		}
+		return &snap
+	}
+	if s.Bridge != nil {
+		if ss := s.Bridge.Sessions(); ss != nil {
+			return ss
+		}
+	}
+	return &protocol.SessionsSlice{}
+}
+
+func inboxSliceGet(s *state.App) *protocol.InboxSlice {
+	if s == nil {
+		return &protocol.InboxSlice{}
+	}
+	if s.Store != nil && s.Store.Inbox != nil {
+		snap := s.Store.Inbox.Get()
+		if s.Bridge != nil {
+			if fresh := s.Bridge.Inbox(); fresh != nil && fresh.Seq >= snap.Seq {
+				return fresh
+			}
+		}
+		return &snap
+	}
+	if s.Bridge != nil {
+		if in := s.Bridge.Inbox(); in != nil {
+			return in
+		}
+	}
+	return &protocol.InboxSlice{}
+}
+
 func (st *Page) Tab() string {
-	st.mu.Lock()
-	defer st.mu.Unlock()
 	return st.tab
 }
 
 func (st *Page) SetTab(tab string) {
-	st.mu.Lock()
 	st.tab = tab
-	st.mu.Unlock()
 }
 
 func (st *Page) RetroWindow() protocol.RetroWindow {
-	st.mu.Lock()
-	defer st.mu.Unlock()
 	return st.retroWindow
 }
 
@@ -296,22 +406,17 @@ func (st *Page) openDecisionTarget(s *state.App, item dashboardAttentionItem) {
 // ResolveMorningDigest returns the cached or freshly-loaded morning digest for board.
 func (st *Page) ResolveMorningDigest(s *state.App, board *protocol.BoardSlice, sessions *protocol.SessionsSlice) protocol.MorningDigest {
 	boardSeq := board.Seq
-	st.mu.Lock()
 	cached := st.digest
 	loaded := st.digestLoaded && st.digestBoardSeq == boardSeq
-	alreadyLoading := st.digestLoading
-	if !loaded && !alreadyLoading && platform.IsAppRunning() && s.Bridge != nil {
+	if !loaded && !st.digestLoading && s != nil && s.IsAppRunning() && s.HasLiveWindow() && s.Bridge != nil {
 		st.digestLoading = true
-		st.mu.Unlock()
-		state.CallRPCAsync[protocol.MorningDigest](s, "dashboard-digest", 3*time.Second, protocol.EndpointIssueDigestGet, protocol.IssueDigestGetInput{}, func(got protocol.MorningDigest, err error) {
-			st.mu.Lock()
+		st.callAsync(s, "digest", 3*time.Second, protocol.OpIssueDigestGet, protocol.IssueDigestGetInput{}, func(got protocol.MorningDigest, err error) {
 			st.digestLoading = false
 			if err == nil {
 				st.digest = &got
 				st.digestLoaded = true
 				st.digestBoardSeq = boardSeq
 			}
-			st.mu.Unlock()
 			s.BumpSlice(protocol.SliceMaskBoard)
 		})
 		if cached != nil {
@@ -319,32 +424,27 @@ func (st *Page) ResolveMorningDigest(s *state.App, board *protocol.BoardSlice, s
 		}
 		return deriveMorningDigestFromSlices(board, sessions)
 	}
-	st.mu.Unlock()
 
 	if loaded && cached != nil {
 		return *cached
 	}
 
-	if s.Bridge != nil && !platform.IsAppRunning() {
+	if s != nil && s.Bridge != nil && (!s.IsAppRunning() || !s.HasLiveWindow()) {
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-		got, err := state.CallRPC[protocol.MorningDigest](ctx, s, protocol.EndpointIssueDigestGet, protocol.IssueDigestGetInput{})
+		got, err := s.Bridge.Call(ctx, protocol.OpIssueDigestGet, protocol.IssueDigestGetInput{})
 		cancel()
 		if err == nil {
-			st.mu.Lock()
 			st.digest = &got
 			st.digestLoaded = true
 			st.digestBoardSeq = boardSeq
-			st.mu.Unlock()
 			return got
 		}
 	}
 
 	derived := deriveMorningDigestFromSlices(board, sessions)
-	st.mu.Lock()
 	st.digest = &derived
 	st.digestLoaded = true
 	st.digestBoardSeq = boardSeq
-	st.mu.Unlock()
 	return derived
 }
 
@@ -423,27 +523,20 @@ func deriveMorningDigestFromSlices(board *protocol.BoardSlice, sessions *protoco
 // ResolveRetroReport returns the cached or freshly-loaded retro report for board/win.
 func (st *Page) ResolveRetroReport(s *state.App, board *protocol.BoardSlice, win protocol.RetroWindow) protocol.IssueRetroReport {
 	boardSeq := board.Seq
-	st.mu.Lock()
 	if st.retro != nil && st.retroWindowLoaded == win && st.retroBoardSeq == boardSeq {
-		out := *st.retro
-		st.mu.Unlock()
-		return out
+		return *st.retro
 	}
 	cached := st.retro
-	alreadyLoading := st.retroLoading
-	if !alreadyLoading && platform.IsAppRunning() && s.Bridge != nil {
+	if !st.retroLoading && s != nil && s.IsAppRunning() && s.HasLiveWindow() && s.Bridge != nil {
 		st.retroLoading = true
-		st.mu.Unlock()
 		wCopy := win
-		state.CallRPCAsync[protocol.IssueRetroReport](s, "dashboard-retro", 3*time.Second, protocol.EndpointIssueRetroGet, protocol.IssueRetroGetInput{Window: &wCopy}, func(got protocol.IssueRetroReport, err error) {
-			st.mu.Lock()
+		st.callAsync(s, "retro", 3*time.Second, protocol.OpIssueRetroGet, protocol.IssueRetroGetInput{Window: &wCopy}, func(got protocol.IssueRetroReport, err error) {
 			st.retroLoading = false
 			if err == nil {
 				st.retro = &got
 				st.retroWindowLoaded = win
 				st.retroBoardSeq = boardSeq
 			}
-			st.mu.Unlock()
 			s.BumpSlice(protocol.SliceMaskBoard)
 		})
 		if cached != nil && st.retroWindowLoaded == win {
@@ -451,29 +544,24 @@ func (st *Page) ResolveRetroReport(s *state.App, board *protocol.BoardSlice, win
 		}
 		return core.IssueRetro(board.Issues, win, time.Now().UnixMilli())
 	}
-	st.mu.Unlock()
 
-	if s.Bridge != nil && !platform.IsAppRunning() {
+	if s != nil && s.Bridge != nil && (!s.IsAppRunning() || !s.HasLiveWindow()) {
 		wCopy := win
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-		got, err := state.CallRPC[protocol.IssueRetroReport](ctx, s, protocol.EndpointIssueRetroGet, protocol.IssueRetroGetInput{Window: &wCopy})
+		got, err := s.Bridge.Call(ctx, protocol.OpIssueRetroGet, protocol.IssueRetroGetInput{Window: &wCopy})
 		cancel()
 		if err == nil {
-			st.mu.Lock()
 			st.retro = &got
 			st.retroWindowLoaded = win
 			st.retroBoardSeq = boardSeq
-			st.mu.Unlock()
 			return got
 		}
 	}
 
 	computed := core.IssueRetro(board.Issues, win, time.Now().UnixMilli())
-	st.mu.Lock()
 	st.retro = &computed
 	st.retroWindowLoaded = win
 	st.retroBoardSeq = boardSeq
-	st.mu.Unlock()
 	return computed
 }
 

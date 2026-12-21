@@ -68,15 +68,13 @@ func boardListRowEqual(a, b boardListRow) bool {
 func (pg *Page) buildBoardListRows(s *state.App, ex *boardExtraState) []boardListRow {
 	snap := pg.snapshotBoardRender(s, ex)
 	issues, issueByID := pg.effectiveBoardSnap(s, snap.board)
-	pg.extraMu.Lock()
-	ext := ensureBoardExtLocked(ex)
-	ps := ensureBoardParityLocked(ex)
+	ext := ensureBoardExt(ex)
+	ps := ensureBoardParity(ex)
 	cfg := ext.displayConfig
 	pulse := ext.pulseFilter
 	look := ps.look
 	showOlder := make(map[protocol.IssueStatus]bool, len(ps.showOlderClosed))
 	maps.Copy(showOlder, ps.showOlderClosed)
-	pg.extraMu.Unlock()
 
 	unfiltered := pg.isBoardUnfiltered(cfg, pulse, look)
 	issues = applyDisplayFilters(issues, cfg, pulse, time.Now().UnixMilli())
@@ -325,10 +323,8 @@ func (pg *Page) renderBoardListPersistent(s *state.App, p design.Palette, ex *bo
 			var onClick func()
 			if r.canToggle {
 				onClick = func() {
-					pg.extraMu.Lock()
-					pSt := ensureBoardParityLocked(ex)
+					pSt := ensureBoardParity(ex)
 					pSt.showOlderClosed[grpStatus] = !pSt.showOlderClosed[grpStatus]
-					pg.extraMu.Unlock()
 					ex.bumpChrome(s)
 				}
 			}

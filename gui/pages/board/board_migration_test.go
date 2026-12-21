@@ -125,9 +125,7 @@ func TestI1BodyEditorSuggestionsAcceptanceAndUnmaterialized(t *testing.T) {
 	iss2 := s.Bridge.Board().Issues[1]
 	pg.SelectIssue(s, iss2.Id)
 	ex := pg.ensureExtra()
-	pg.extraMu.Lock()
 	ex.bodyPreviewMode = true
-	pg.extraMu.Unlock()
 	ex.bumpModalMeta(s)
 	tt.Frame()
 
@@ -186,9 +184,7 @@ func TestI2MetaControlsAndRichNewIssue(t *testing.T) {
 	// Render expanded rich NewIssue composer and create rich issue
 	pg.SetSelectedIssue("")
 	ex := pg.ensureExtra()
-	pg.extraMu.Lock()
-	ensureBoardExtLocked(ex).richCreate.Expanded = true
-	pg.extraMu.Unlock()
+	ensureBoardExt(ex).richCreate.Expanded = true
 	ex.createOpenSig.Set(true)
 	ex.bumpChrome(s)
 
@@ -311,6 +307,7 @@ func TestI4PulseDisplayCalendarReopenAndPreviewGuards(t *testing.T) {
 				IssueNumber: 103,
 				IssueTitle:  "Backlog candidate",
 				Summary:     "Move to Todo",
+				Source:      protocol.ActorKindUser,
 			})
 			return bridge.CallReply{Payload: raw}, nil
 		case protocol.EndpointIssuePreviewDelete.Op():
@@ -398,9 +395,7 @@ func TestI4PulseDisplayCalendarReopenAndPreviewGuards(t *testing.T) {
 		t.Fatal("expected impact preview dialog on PreviewDeleteIssue")
 	}
 	// Dismiss and trigger status preview update
-	pg.extraMu.Lock()
-	ensureBoardExtLocked(ex).impactPreview = boardImpactPreviewState{}
-	pg.extraMu.Unlock()
+	ensureBoardExt(ex).impactPreview = boardImpactPreviewState{}
 	pg.RequestMoveIssueStatus(s, s.Bridge.Board().Issues[0], protocol.IssueStatusCanceled)
 	tt.Frame()
 	if _, ok := tt.Find("board-impact-preview-dialog"); !ok {

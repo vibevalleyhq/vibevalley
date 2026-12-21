@@ -13,18 +13,11 @@ import (
 )
 
 func renderDashboardRetro(s *state.App, p design.Palette, st *Page) {
-	board := s.Bridge.Board()
-	if board == nil {
-		board = &protocol.BoardSlice{}
-	}
-
-	st.mu.Lock()
+	board := boardSliceGet(s)
 	win := st.retroWindow
 	if win == "" {
 		win = protocol.RetroWindowDays7
 	}
-	st.mu.Unlock()
-
 	report := st.ResolveRetroReport(s, board, win)
 
 	myui.Column().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Padding(20, 24, 32, 24)).Children(func() {
@@ -38,10 +31,8 @@ func renderDashboardRetro(s *state.App, p design.Palette, st *Page) {
 					{ID: string(protocol.RetroWindowDays30), Label: locales.Dashboard30d(), TestLabel: "Retro 30d"},
 					{ID: string(protocol.RetroWindowAll), Label: locales.CommonAll(), TestLabel: "Retro All"},
 				}, string(win), func(next string) {
-					st.mu.Lock()
 					st.retroWindow = protocol.RetroWindow(next)
 					st.retro = nil
-					st.mu.Unlock()
 					s.Bump()
 				}, p)
 			})
@@ -137,27 +128,41 @@ func renderRetroBreakdownCard(s *state.App, p design.Palette, title string, buck
 	})
 }
 
-func renderDashboardRuns(s *state.App, p design.Palette, st *Page, sessionsSlice *protocol.SessionsSlice) {
-	st.mu.Lock()
+type runRowEntry struct {
+	session     protocol.SessionView
+	showDivider bool
+}
+
+func renderDashboardRuns(s *state.App, p design.Palette, st *Page) {
+	rowsMemo := myui.NewMemoFunc(func() []runRowEntry {
+		sessionsSlice := sessionsSliceGet(s)
+		s.TrackRev()
+		filter := st.runsFilter
+		if filter == "" {
+			filter = "all"
+		}
+		out := make([]runRowEntry, 0, len(sessionsSlice.Sessions))
+		for _, sess := range sessionsSlice.Sessions {
+			if sess.FreeUser {
+				continue
+			}
+			isWorking := sess.Phase.Tag == protocol.PhaseKindWorking
+			if filter == "active" && !isWorking {
+				continue
+			}
+			if filter == "ended" && isWorking {
+				continue
+			}
+			out = append(out, runRowEntry{
+				session:     sess,
+				showDivider: len(out) > 0,
+			})
+		}
+		return out
+	}, nil)
 	filter := st.runsFilter
 	if filter == "" {
 		filter = "all"
-	}
-	st.mu.Unlock()
-
-	filtered := make([]protocol.SessionView, 0, len(sessionsSlice.Sessions))
-	for _, sess := range sessionsSlice.Sessions {
-		if sess.FreeUser {
-			continue
-		}
-		isWorking := sess.Phase.Tag == protocol.PhaseKindWorking
-		if filter == "active" && !isWorking {
-			continue
-		}
-		if filter == "ended" && isWorking {
-			continue
-		}
-		filtered = append(filtered, sess)
 	}
 
 	myui.Column().Label("dashboard-runs-view").Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Padding(20, 24, 32, 24)).Children(func() {
@@ -165,16 +170,16 @@ func renderDashboardRuns(s *state.App, p design.Palette, st *Page, sessionsSlice
 			myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
 				myui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
 					design.Text(locales.DashboardSessionRunHistory(), design.RoleHeading, p)
-					design.CountPill(fmt.Sprintf("%d", len(filtered)), false, p)
+					myui.Dynamic(func() {
+						design.CountPill(fmt.Sprintf("%d", len(rowsMemo.Get())), false, p)
+					})
 				})
 				design.SegmentedControl([]design.SegmentedOption{
 					{ID: "all", Label: locales.CommonAll(), TestLabel: "Runs All"},
 					{ID: "active", Label: locales.CommonActive(), TestLabel: "Runs Active"},
 					{ID: "ended", Label: locales.DashboardEnded(), TestLabel: "Runs Ended"},
 				}, filter, func(next string) {
-					st.mu.Lock()
 					st.runsFilter = next
-					st.mu.Unlock()
 					s.Bump()
 				}, p)
 			})
@@ -187,63 +192,65 @@ func renderDashboardRuns(s *state.App, p design.Palette, st *Page, sessionsSlice
 				style.BorderColor(p.Line),
 				style.Overflow(style.Clip),
 			).Children(func() {
-				if len(filtered) == 0 {
+				myui.Show(func() bool { return len(rowsMemo.Get()) > 0 }, func() {
+					myui.ForStore(rowsMemo, func(r runRowEntry) string { return r.session.Id }, func(row *myui.Store[runRowEntry]) {
+						showDiv := row.Select(func(r *runRowEntry) bool { return r.showDivider })
+						myui.Show(showDiv.Get, func() { design.Divider(p) })
+						myui.Dynamic(func() {
+							cur := row.Get().session
+							dotCol := p.Leaf
+							statusText := locales.DashboardIdle()
+							switch cur.Phase.Tag {
+							case protocol.PhaseKindWorking:
+								dotCol = p.Water
+								statusText = locales.DashboardWorking()
+							case protocol.PhaseKindFailed:
+								dotCol = p.Berry
+								statusText = locales.DashboardFailed()
+							}
+							role := "worker"
+							if cur.Orchestrator {
+								role = "orchestrator"
+							}
+							sessID := cur.Id
+							myui.ButtonBase().
+								Label("Run Row "+sessID).
+								Style(
+									style.Direction(style.Horizontal),
+									style.Width(style.Percent(100)),
+									style.Padding(12, 16, 12, 16),
+									style.Gap(12),
+									style.Align(style.Center),
+									style.Hover(style.Background(p.Hover)),
+									style.Cursor(style.CursorPointer),
+								).
+								OnClick(func() {
+									s.OpenTarget(state.RouteSessions, sessID)
+								}).
+								Children(func() {
+									design.StatusDot(7, dotCol)
+									design.AgentAvatar(cur.Name, role, 28, p)
+									myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
+										myui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
+											design.Text(cur.Name, design.RoleBody, p)
+											design.Tag(cur.Runtime, design.TagToneNeutral, p)
+										})
+										detail := cur.PhaseText
+										if detail == "" {
+											detail = fmt.Sprintf(locales.DashboardDRunsS(), cur.Runs, statusText)
+										}
+										design.Text(detail, design.RoleMuted, p)
+									})
+									design.Text(statusText, design.RoleMuted, p, style.SingleLine(true))
+									design.Icon("next", 13, p.Faint)
+								})
+						})
+					})
+				}, func() {
 					myui.Box().Style(style.Padding(20)).Children(func() {
 						design.Text(locales.DashboardNoMatchingRunRecords(), design.RoleBody, p, style.TextColor(p.Muted))
 					})
-					return
-				}
-				for i, sess := range filtered {
-					cur := sess
-					if i > 0 {
-						design.Divider(p)
-					}
-					dotCol := p.Leaf
-					statusText := locales.DashboardIdle()
-					switch cur.Phase.Tag {
-					case protocol.PhaseKindWorking:
-						dotCol = p.Water
-						statusText = locales.DashboardWorking()
-					case protocol.PhaseKindFailed:
-						dotCol = p.Berry
-						statusText = locales.DashboardFailed()
-					}
-					role := "worker"
-					if cur.Orchestrator {
-						role = "orchestrator"
-					}
-					myui.ButtonBase().
-						Label("Run Row "+cur.Id).
-						Style(
-							style.Direction(style.Horizontal),
-							style.Width(style.Percent(100)),
-							style.Padding(12, 16, 12, 16),
-							style.Gap(12),
-							style.Align(style.Center),
-							style.Hover(style.Background(p.Hover)),
-							style.Cursor(style.CursorPointer),
-						).
-						OnClick(func() {
-							s.OpenTarget(state.RouteSessions, cur.Id)
-						}).
-						Children(func() {
-							design.StatusDot(7, dotCol)
-							design.AgentAvatar(cur.Name, role, 28, p)
-							myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
-								myui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
-									design.Text(cur.Name, design.RoleBody, p)
-									design.Tag(cur.Runtime, design.TagToneNeutral, p)
-								})
-								detail := cur.PhaseText
-								if detail == "" {
-									detail = fmt.Sprintf(locales.DashboardDRunsS(), cur.Runs, statusText)
-								}
-								design.Text(detail, design.RoleMuted, p)
-							})
-							design.Text(statusText, design.RoleMuted, p, style.SingleLine(true))
-							design.Icon("next", 13, p.Faint)
-						})
-				}
+				})
 			})
 		})
 	})

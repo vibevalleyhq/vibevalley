@@ -15,52 +15,43 @@ import (
 	"vibevalley.dev/vibevalley/locales"
 )
 
-// LoadIssueChatMessages fetches channel messages for channelID via EndpointChannelMessageList.
+// LoadIssueChatMessages fetches channel messages for channelID via OpChannelMessageList.
 func (pg *Page) LoadIssueChatMessages(s *state.App, channelID string) {
 	if s == nil || s.Bridge == nil || strings.TrimSpace(channelID) == "" {
 		return
 	}
 	ex := pg.ensureExtra()
-	pg.extraMu.Lock()
-	ensureBoardParityLocked(ex).chatLoading = true
-	pg.extraMu.Unlock()
+	ps := ensureBoardParity(ex)
+	ps.chatLoading = true
 
-	msgs, err := state.CallRPC[[]protocol.ChatMessage](context.Background(), s, protocol.EndpointChannelMessageList, protocol.ChannelMessageListInput{
+	msgs, err := s.Bridge.Call(context.Background(), protocol.OpChannelMessageList, protocol.ChannelMessageListInput{
 		Id: channelID,
 	})
-	pg.extraMu.Lock()
-	ps := ensureBoardParityLocked(ex)
 	ps.chatLoading = false
 	if err == nil {
 		ps.chatMessages[channelID] = msgs
 	}
-	pg.extraMu.Unlock()
 	ex.bumpModalMeta(s)
 }
 
-// SendIssueChatMessage sends a message to the issue's orchestrator channel via EndpointChannelMessageSend.
+// SendIssueChatMessage sends a message to the issue's orchestrator channel via OpChannelMessageSend.
 func (pg *Page) SendIssueChatMessage(s *state.App, channelID, text string) error {
 	text = strings.TrimSpace(text)
 	if s == nil || s.Bridge == nil || strings.TrimSpace(channelID) == "" || text == "" {
 		return nil
 	}
 	ex := pg.ensureExtra()
-	pg.extraMu.Lock()
-	ps := ensureBoardParityLocked(ex)
+	ps := ensureBoardParity(ex)
 	if ps.chatSending {
-		pg.extraMu.Unlock()
 		return nil
 	}
 	ps.chatSending = true
-	pg.extraMu.Unlock()
 	ex.bumpModalMeta(s)
 
-	_, err := s.Bridge.CallRaw(context.Background(), protocol.EndpointChannelMessageSend.Op(), protocol.SayRequest{
+	err := s.Bridge.CallVoid(context.Background(), protocol.OpChannelMessageSend, protocol.SayRequest{
 		Id:   channelID,
 		Text: text,
 	})
-	pg.extraMu.Lock()
-	ps = ensureBoardParityLocked(ex)
 	ps.chatSending = false
 	if err == nil {
 		if strings.TrimSpace(ps.chatDraft.Peek()) == text {
@@ -73,9 +64,7 @@ func (pg *Page) SendIssueChatMessage(s *state.App, channelID, text string) error
 			Text:    text,
 			At:      time.Now().UnixMilli(),
 		})
-	}
-	pg.extraMu.Unlock()
-	if err != nil {
+	} else {
 		s.NotifyError(locales.MobileMessageFailed(), err)
 	}
 	ex.bumpModalMeta(s)
@@ -83,19 +72,15 @@ func (pg *Page) SendIssueChatMessage(s *state.App, channelID, text string) error
 }
 
 func (pg *Page) renderIssueChatDrawer(s *state.App, p design.Palette, ex *boardExtraState, iss protocol.Issue) {
-	pg.extraMu.Lock()
-	ps := ensureBoardParityLocked(ex)
-	open := ps.chatDrawerOpen
+	ps := ensureBoardParity(ex)
+	if !ps.chatDrawerOpen {
+		return
+	}
 	loading := ps.chatLoading
 	sending := ps.chatSending
 	draft := ps.chatDraft
-	chID := pg.issueChannelIDLocked(ex, iss.Id)
-	msgs := append([]protocol.ChatMessage(nil), ps.chatMessages[chID]...)
-	pg.extraMu.Unlock()
-
-	if !open {
-		return
-	}
+	chID := pg.issueChannelID(iss.Id)
+	msgs := ps.chatMessages[chID]
 
 	nowMs := time.Now().UnixMilli()
 	myui.Column().
@@ -138,7 +123,7 @@ func (pg *Page) renderIssueChatDrawer(s *state.App, p design.Palette, ex *boardE
 							design.FontSans(), style.FontSize(12), style.TextColor(p.Faint))
 						return
 					}
-					for i, m := range msgs {
+					for _, m := range msgs {
 						who := m.Name
 						if strings.TrimSpace(who) == "" {
 							who = m.From
@@ -159,7 +144,6 @@ func (pg *Page) renderIssueChatDrawer(s *state.App, p design.Palette, ex *boardE
 								}
 							})
 							rich.VvMarkdown(p, rich.VvMarkdownProps{Source: m.Text, Size: rich.MarkdownSizeSm})
-							_ = i
 						})
 					}
 				})
@@ -188,12 +172,4 @@ func (pg *Page) renderIssueChatDrawer(s *state.App, p design.Palette, ex *boardE
 					OnClick(send)
 			})
 		})
-}
-
-func (pg *Page) issueChannelIDLocked(ex *boardExtraState, issueID protocol.IssueId) string {
-	convID := ensureBoardExtLocked(ex).conversationByIssue[issueID]
-	if strings.TrimSpace(convID) != "" {
-		return strings.TrimSpace(convID)
-	}
-	return "issue-" + string(issueID)
 }

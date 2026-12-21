@@ -23,13 +23,11 @@ func (pg *Page) renderIssueInspectorExtendedFacts(
 	closeModal func(),
 ) {
 	nowMs := time.Now().UnixMilli()
-	pg.extraMu.Lock()
-	ext := ensureBoardExtLocked(ex)
-	ps := ensureBoardParityLocked(ex)
-	repos := append([]protocol.RepoSummary(nil), ps.repos...)
-	backlinks := append([]protocol.EntityLink(nil), ps.backlinksByIssue[iss.Id]...)
-	runs := append([]protocol.Run(nil), ext.runsByIssue[iss.Id]...)
-	pg.extraMu.Unlock()
+	ext := ensureBoardExt(ex)
+	ps := ensureBoardParity(ex)
+	repos := ps.repos
+	backlinks := ps.backlinksByIssue[iss.Id]
+	runs := ext.runsByIssue[iss.Id]
 
 	sess := pg.activeSessionForIssue(s, iss.Id)
 	cwd := pg.resolveIssueCwd(iss, sess, repos)
@@ -93,7 +91,7 @@ func (pg *Page) renderIssueInspectorExtendedFacts(
 				})
 			}
 
-			// 4. Discusses (channel/note backlinks via EndpointNoteLinkList).
+			// 4. Discusses (channel/note backlinks via OpNoteLinkList).
 			if len(backlinks) > 0 {
 				bizboard.Property(p, bizboard.PropertyProps{
 					Label:      uxText(s, "讨论", "Discusses"),
@@ -383,13 +381,13 @@ func formatIssueTook(runs []protocol.Run, sess *protocol.SessionView, nowMs int6
 	return strings.Join(parts, " · ")
 }
 
-// UpdateIssueDeliverable persists iss.Deliver via EndpointIssueUpdate.
+// UpdateIssueDeliverable persists iss.Deliver via OpIssueUpdate.
 func (pg *Page) UpdateIssueDeliverable(s *state.App, id protocol.IssueId, next protocol.Deliverable) error {
 	if s == nil || s.Bridge == nil || id == "" {
 		return nil
 	}
 	d := next
-	_, err := s.Bridge.CallRaw(context.Background(), protocol.EndpointIssueUpdate.Op(), protocol.IssueUpdateInput{
+	_, err := s.Bridge.Call(context.Background(), protocol.OpIssueUpdate, protocol.IssueUpdateInput{
 		Id:      string(id),
 		Deliver: &d,
 	})
@@ -397,13 +395,13 @@ func (pg *Page) UpdateIssueDeliverable(s *state.App, id protocol.IssueId, next p
 	return err
 }
 
-// UpdateIssueRepo persists iss.Repo via EndpointIssueUpdate.
+// UpdateIssueRepo persists iss.Repo via OpIssueUpdate.
 func (pg *Page) UpdateIssueRepo(s *state.App, id protocol.IssueId, repo string) error {
 	if s == nil || s.Bridge == nil || id == "" {
 		return nil
 	}
 	r := strings.TrimSpace(repo)
-	_, err := s.Bridge.CallRaw(context.Background(), protocol.EndpointIssueUpdate.Op(), protocol.IssueUpdateInput{
+	_, err := s.Bridge.Call(context.Background(), protocol.OpIssueUpdate, protocol.IssueUpdateInput{
 		Id:   string(id),
 		Repo: &r,
 	})
@@ -411,63 +409,54 @@ func (pg *Page) UpdateIssueRepo(s *state.App, id protocol.IssueId, repo string) 
 	return err
 }
 
-// LoadBoardRepos fetches available repos via EndpointRepoList.
+// LoadBoardRepos fetches available repos directly via typed OpRepoList (driven by DomainStamps.Repos).
 func (pg *Page) LoadBoardRepos(s *state.App) {
 	if s == nil || s.Bridge == nil {
 		return
 	}
-	var repos []protocol.RepoSummary
-	var err error
-	if s.Store != nil && s.Store.Catalog != nil {
-		repos, err = s.Store.Catalog.LoadRepos(context.Background())
-	} else {
-		repos, err = state.CallRPC[[]protocol.RepoSummary](context.Background(), s, protocol.EndpointRepoList, struct{}{})
-	}
-	if err != nil {
-		return
-	}
 	ex := pg.ensureExtra()
-	pg.extraMu.Lock()
-	ps := ensureBoardParityLocked(ex)
-	ps.repos = repos
-	ps.reposLoaded = true
-	pg.extraMu.Unlock()
-	ex.bumpModalMeta(s)
+	pg.callAsync(s, "repos-list", 5*time.Second, protocol.OpRepoList, protocol.NoInput{}, func(repos []protocol.RepoSummary, err error) {
+		if err != nil {
+			return
+		}
+		ps := ensureBoardParity(ex)
+		ps.repos = repos
+		ps.reposLoaded = true
+		ex.bumpModalMeta(s)
+		ex.bumpChrome(s)
+	})
 }
 
-// CreateBoardRepo creates a new repo via EndpointRepoCreate and reloads the repo list.
+// CreateBoardRepo creates a new repo via OpRepoCreate and reloads the repo list.
 func (pg *Page) CreateBoardRepo(s *state.App, name string) error {
 	if s == nil || s.Bridge == nil || strings.TrimSpace(name) == "" {
 		return nil
 	}
-	_, err := s.Bridge.CallRaw(context.Background(), protocol.EndpointRepoCreate.Op(), protocol.NewRepo{Name: strings.TrimSpace(name)})
+	_, err := s.Bridge.Call(context.Background(), protocol.OpRepoCreate, protocol.NewRepo{Name: strings.TrimSpace(name)})
 	if err == nil {
-		if s.Store != nil && s.Store.Catalog != nil {
-			s.Store.Catalog.Invalidate(state.CatalogRepos)
-		}
 		pg.LoadBoardRepos(s)
 	}
 	return err
 }
 
-// MountBoardRepo mounts an existing local repo path via EndpointRepoMount and reloads the repo list.
+// MountBoardRepo mounts an existing local repo path via OpRepoMount and reloads the repo list.
 func (pg *Page) MountBoardRepo(s *state.App, path string) error {
 	if s == nil || s.Bridge == nil || strings.TrimSpace(path) == "" {
 		return nil
 	}
-	_, err := s.Bridge.CallRaw(context.Background(), protocol.EndpointRepoMount.Op(), protocol.MountRepo{Path: strings.TrimSpace(path)})
+	_, err := s.Bridge.Call(context.Background(), protocol.OpRepoMount, protocol.MountRepo{Path: strings.TrimSpace(path)})
 	if err == nil {
 		pg.LoadBoardRepos(s)
 	}
 	return err
 }
 
-// LoadIssueBacklinks fetches channel/note backlinks for issueID via EndpointNoteLinkList.
+// LoadIssueBacklinks fetches channel/note backlinks for issueID via OpNoteLinkList.
 func (pg *Page) LoadIssueBacklinks(s *state.App, issueID protocol.IssueId) {
 	if s == nil || s.Bridge == nil || issueID == "" {
 		return
 	}
-	res, err := state.CallRPC[protocol.EntityLinkListResult](context.Background(), s, protocol.EndpointNoteLinkList, protocol.EntityLinkListRequest{
+	res, err := s.Bridge.Call(context.Background(), protocol.OpNoteLinkList, protocol.EntityLinkListRequest{
 		EntityKind: protocol.EntityKindIssue,
 		EntityId:   string(issueID),
 	})
@@ -475,8 +464,6 @@ func (pg *Page) LoadIssueBacklinks(s *state.App, issueID protocol.IssueId) {
 		return
 	}
 	ex := pg.ensureExtra()
-	pg.extraMu.Lock()
-	ensureBoardParityLocked(ex).backlinksByIssue[issueID] = res.Backlinks
-	pg.extraMu.Unlock()
+	ensureBoardParity(ex).backlinksByIssue[issueID] = res.Backlinks
 	ex.bumpModalMeta(s)
 }

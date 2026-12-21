@@ -31,7 +31,7 @@ func TestIssueBodyWriteRevisionAndRecovery(t *testing.T) {
 	pg, s, tr := newTestBoardHarness(t)
 	defer pg.Close()
 	ex := pg.ensureExtra()
-	ext := ensureBoardExtLocked(ex)
+	ext := ensureBoardExt(ex)
 	const id = "note-1"
 	ext.bodyDocHash[id] = "base"
 	b := newBodyBlock(protocol.BlockKindTypeProse, 0)
@@ -86,7 +86,7 @@ func TestIssueBodyKeyboardEditingAndIsolation(t *testing.T) {
 	pg, s, tr := newTestBoardHarness(t)
 	defer pg.Close()
 	ex := pg.ensureExtra()
-	ext := ensureBoardExtLocked(ex)
+	ext := ensureBoardExt(ex)
 	const id = "note-1"
 	b := newBodyBlock(protocol.BlockKindTypeTodo, 0)
 	b.Kind.Todo.Checked = true

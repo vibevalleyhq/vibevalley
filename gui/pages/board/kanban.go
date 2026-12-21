@@ -117,11 +117,7 @@ func (pg *Page) isBoardIssueFocused(id protocol.IssueId) bool {
 	if id == "" {
 		return false
 	}
-	ex := pg.ensureExtra()
-	pg.extraMu.Lock()
-	focused := ex.kb.FocusedID
-	pg.extraMu.Unlock()
-	return focused == id
+	return pg.ensureExtra().kb.FocusedID == id
 }
 
 func renderBoardDropGhost(s *state.App, p design.Palette, col boardStatusColumn, dragged protocol.Issue) {
@@ -239,13 +235,11 @@ func (pg *Page) renderBoardKanbanLaneHeader(s *state.App, p design.Palette, col 
 	colStatus := col.Status
 	filtered, _ := pg.effectiveBoardSnap(s, snap.board)
 	ex := pg.ensureExtra()
-	pg.extraMu.Lock()
-	ext := ensureBoardExtLocked(ex)
-	ps := ensureBoardParityLocked(ex)
+	ext := ensureBoardExt(ex)
+	ps := ensureBoardParity(ex)
 	cfg := ext.displayConfig
 	pulse := ext.pulseFilter
 	look := ps.look
-	pg.extraMu.Unlock()
 	filtered = applyDisplayFilters(filtered, cfg, pulse, time.Now().UnixMilli())
 	filtered = applyBoardLookFiltersAndOrder(filtered, look)
 	total, blocked := LaneStats(filtered, colStatus)
@@ -302,14 +296,12 @@ func (pg *Page) buildBoardKanbanLaneRows(
 	snap := pg.snapshotBoardRender(s, ex)
 	colStatus := col.Status
 	effectiveFiltered, effectiveByID := pg.effectiveBoardSnap(s, snap.board)
-	pg.extraMu.Lock()
-	ext := ensureBoardExtLocked(ex)
-	ps := ensureBoardParityLocked(ex)
+	ext := ensureBoardExt(ex)
+	ps := ensureBoardParity(ex)
 	cfg := ext.displayConfig
 	pulse := ext.pulseFilter
 	look := ps.look
 	showOlder := ps.showOlderClosed[colStatus]
-	pg.extraMu.Unlock()
 
 	pointerDragActive := snap.drag.Pointer && snap.drag.Phase != DragIdle
 	pointerDragID := snap.drag.IssueID
@@ -491,10 +483,8 @@ func (pg *Page) renderBoardKanbanLaneList(
 				var onClick func()
 				if r.canToggle {
 					onClick = func() {
-						pg.extraMu.Lock()
-						pSt := ensureBoardParityLocked(ex)
+						pSt := ensureBoardParity(ex)
 						pSt.showOlderClosed[colStatus] = !pSt.showOlderClosed[colStatus]
-						pg.extraMu.Unlock()
 						ex.bumpChrome(s)
 					}
 				}
@@ -590,10 +580,7 @@ func (pg *Page) renderBoardIssueCard(
 		cardLane == protocol.IssueStatusTodo ||
 		cardLane == protocol.IssueStatusInProgress
 	issCopy := iss
-	ex := pg.ensureExtra()
-	pg.extraMu.Lock()
-	look := ensureBoardParityLocked(ex).look
-	pg.extraMu.Unlock()
+	look := ensureBoardParity(pg.ensureExtra()).look
 
 	cardNum := iss.Number
 	if !look.Fields.Shown("number") {
@@ -668,25 +655,16 @@ func (pg *Page) renderBoardKanbanGrouped(s *state.App, p design.Palette, ex *boa
 	computeGroups := func() (boardRenderSnap, map[protocol.IssueId]protocol.Issue, []boardIssueGroup) {
 		snap := pg.snapshotBoardRender(s, ex)
 		effectiveFiltered, effectiveByID := pg.effectiveBoardSnap(s, snap.board)
-		pg.extraMu.Lock()
-		ext := ensureBoardExtLocked(ex)
-		ps := ensureBoardParityLocked(ex)
-		cfg := ext.displayConfig
-		pulse := ext.pulseFilter
-		look := ps.look
-		pg.extraMu.Unlock()
-		effectiveFiltered = applyDisplayFilters(effectiveFiltered, cfg, pulse, time.Now().UnixMilli())
-		effectiveFiltered = applyBoardLookFiltersAndOrder(effectiveFiltered, look)
+		ext := ensureBoardExt(ex)
+		ps := ensureBoardParity(ex)
+		effectiveFiltered = applyDisplayFilters(effectiveFiltered, ext.displayConfig, ext.pulseFilter, time.Now().UnixMilli())
+		effectiveFiltered = applyBoardLookFiltersAndOrder(effectiveFiltered, ps.look)
 		return snap, effectiveByID, groupBoardIssues(s, effectiveFiltered, groupBy)
 	}
-	groupKeysMemo := myui.NewMemoFunc(func() []string {
+	groupsMemo := myui.NewMemoFunc(func() []boardIssueGroup {
 		_, _, groups := computeGroups()
-		keys := make([]string, len(groups))
-		for i, grp := range groups {
-			keys[i] = grp.Key
-		}
-		return keys
-	}, slices.Equal)
+		return groups
+	}, nil)
 
 	myui.Box().
 		Label("board-kanban-grouped").
@@ -703,7 +681,10 @@ func (pg *Page) renderBoardKanbanGrouped(s *state.App, p design.Palette, ex *boa
 			myui.Row().
 				Style(style.Height(style.Percent(100)), style.MinHeight(0), style.Gap(boardLaneGap), style.Align(style.Stretch)).
 				Children(func() {
-					myui.For(groupKeysMemo, func(k string) string { return k }, func(groupKey string) {
+					myui.ForStore(groupsMemo, func(g boardIssueGroup) string { return g.Key }, func(grpStore *myui.Store[boardIssueGroup]) {
+						groupKey := grpStore.Peek().Key
+						titleSig := grpStore.Select(func(g *boardIssueGroup) string { return g.Title })
+						countSig := grpStore.Select(func(g *boardIssueGroup) int { return len(g.Issues) })
 						myui.Column().
 							Label("board-group-col-"+groupKey).
 							Style(
@@ -719,31 +700,15 @@ func (pg *Page) renderBoardKanbanGrouped(s *state.App, p design.Palette, ex *boa
 							).
 							Children(func() {
 								myui.Dynamic(func() {
-									_, _, groups := computeGroups()
-									var title string
-									var count int
-									for _, grp := range groups {
-										if grp.Key == groupKey {
-											title = grp.Title
-											count = len(grp.Issues)
-											break
-										}
-									}
 									myui.Row().Style(style.Height(24), style.PaddingX(4), style.Align(style.Center), style.Gap(6)).Children(func() {
-										design.EllipsisText(title, design.FontSans(), style.FontSize(12), style.FontWeight(design.FontWeightMedium), style.TextColor(p.Ink))
-										design.CountPill(fmt.Sprintf("%d", count), false, p)
+										design.EllipsisText(titleSig.Get(), design.FontSans(), style.FontSize(12), style.FontWeight(design.FontWeightMedium), style.TextColor(p.Ink))
+										design.CountPill(fmt.Sprintf("%d", countSig.Get()), false, p)
 									})
 								})
 								groupSV := design.ScrollContainer(p, func() {
 									myui.Dynamic(func() {
-										snap, effectiveByID, groups := computeGroups()
-										var issues []protocol.Issue
-										for _, grp := range groups {
-											if grp.Key == groupKey {
-												issues = grp.Issues
-												break
-											}
-										}
+										snap, effectiveByID, _ := computeGroups()
+										issues := grpStore.Get().Issues
 										myui.Column().Style(style.Gap(8), style.Width(style.Percent(100))).Children(func() {
 											for _, iss := range issues {
 												pg.renderBoardIssueCard(

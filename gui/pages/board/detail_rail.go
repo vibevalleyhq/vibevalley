@@ -20,7 +20,7 @@ func (pg *Page) renderIssueInspectorSide(
 	closeModal func(),
 ) {
 	myui.Dynamic(func() {
-		state.TrackSeqSig(s.Store.BoardSeq)
+		_ = boardSliceGet(s)
 		s.TrackRev()
 		_ = ex.modalMetaRev.Get()
 		iss, board, _, _ := lookupIssue()
@@ -28,10 +28,7 @@ func (pg *Page) renderIssueInspectorSide(
 			return
 		}
 		curID := iss.Id
-		pg.extraMu.Lock()
-		ps := ensureBoardParityLocked(ex)
-		repos := append([]protocol.RepoSummary(nil), ps.repos...)
-		pg.extraMu.Unlock()
+		repos := ensureBoardParity(ex).repos
 
 		normStatus := normalizeBoardStatus(iss.Status)
 		issCopy := *iss
@@ -69,9 +66,7 @@ func (pg *Page) renderInspectorPrimaryAction(
 	normStatus protocol.IssueStatus,
 	closeModal func(),
 ) {
-	pg.extraMu.Lock()
 	review := ex.reviews[iss.Id]
-	pg.extraMu.Unlock()
 
 	moreOpen := myui.NewSignal(false)
 	myui.Row().Label("issue-review-dispatch-bar").Style(style.Width(style.Percent(100)), style.Gap(4), style.Align(style.Center)).Children(func() {
@@ -130,9 +125,7 @@ func (pg *Page) renderInspectorPrimaryAction(
 					pg.MoveIssueStatus(s, iss.Id, protocol.IssueStatusTodo)
 				}).Label("todo-mark-ready")
 				menu.Item("add", uxText(s, "补充描述", "Add context"), "", false, func() {
-					pg.extraMu.Lock()
-					ensureBoardParityLocked(ex).refineOpen = true
-					pg.extraMu.Unlock()
+					ensureBoardParity(ex).refineOpen = true
 					ex.bumpModalMeta(s)
 				}).Label("issue-draft-toggle")
 			}
@@ -186,10 +179,8 @@ func (pg *Page) renderInspectorStatusProperty(
 				).
 				OnClick(func() {
 					next := !ex.statusMenuOpenSig.Peek()
-					pg.extraMu.Lock()
 					ex.kb.FocusedID = iss.Id
 					ex.kb.StatusMenuOpen = next
-					pg.extraMu.Unlock()
 					ex.statusMenuOpenSig.Set(next)
 				}).
 				Children(func() {
@@ -205,9 +196,7 @@ func (pg *Page) renderInspectorStatusProperty(
 					if !ex.statusMenuOpenSig.Peek() {
 						return
 					}
-					pg.extraMu.Lock()
 					ex.kb.StatusMenuOpen = false
-					pg.extraMu.Unlock()
 					ex.statusMenuOpenSig.Set(false)
 					pg.RequestMoveIssueStatus(s, iss, target)
 				}
@@ -380,10 +369,7 @@ func (pg *Page) renderIssueEvidenceCollapsible(s *state.App, p design.Palette, i
 }
 
 func (pg *Page) issueDepsSignal(id protocol.IssueId, defaultOpen bool) *myui.Signal[bool] {
-	ex := pg.ensureExtra()
-	pg.extraMu.Lock()
-	defer pg.extraMu.Unlock()
-	ux := ensureBoardUXLocked(ex)
+	ux := ensureBoardUX(pg.ensureExtra())
 	if ux.depsSignals == nil {
 		ux.depsSignals = make(map[protocol.IssueId]*myui.Signal[bool])
 	}
@@ -452,7 +438,7 @@ func (pg *Page) renderIssueActivityCollapsible(
 					}
 				})
 			}
-			if sessSlice := s.Bridge.Sessions(); sessSlice != nil {
+			if sessSlice := sessionsSliceGet(s); sessSlice != nil {
 				for _, sess := range sessSlice.Sessions {
 					if sid, ok := sess.IssueId(); ok && protocol.IssueId(sid) == issID {
 						myui.Row().Style(style.Width(style.Percent(100)), style.Padding(6, 8, 6, 8), style.Gap(6),

@@ -1,6 +1,8 @@
 // Package board implements the desktop Board & Issues page (Kanban, List,
 // Schedule, and Calendar modes, pointer & keyboard drag-and-drop, optimistic
 // mutations with undo, backlog triage, and the centered issue detail modal).
+// All UI state lives on the MyGo main thread using Solid-2 Stores, Signals, and Memos
+// with zero mutexes.
 package board
 
 import (
@@ -9,7 +11,6 @@ import (
 	"net/url"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/egoist/mygo/style"
@@ -172,10 +173,9 @@ type boardExtraState struct {
 	ext               *boardExtState
 }
 
-// Page owns all desktop Board & Issues UI state, optimistic caches, and async RPC tasks.
+// Page owns all desktop Board & Issues UI state, optimistic caches, and async RPC tasks
+// on the MyGo main thread with zero mutexes.
 type Page struct {
-	mu sync.RWMutex
-
 	Filter          *myui.Signal[string]
 	Mode            string // "kanban" | "list" | "schedule" | "calendar"
 	Scope           string // "all" | "active" | "backlog" | "closed"
@@ -185,7 +185,6 @@ type Page struct {
 	Drag            BoardDragState
 
 	nextOpSeq int64
-	extraMu   sync.Mutex
 	extra     *boardExtraState
 
 	// Cross-page callbacks wired by Workbench.
@@ -256,31 +255,147 @@ func newBoardExtraState() *boardExtraState {
 
 // Close shuts down background RPC tasks owned by the Board page.
 func (pg *Page) Close() {
-	if pg == nil {
+	if pg == nil || pg.extra == nil {
 		return
 	}
-	pg.extraMu.Lock()
-	var tg *kitcore.TaskGroup
-	if pg.extra != nil {
-		tg = pg.extra.tasks
-		pg.extra.tasks = nil
-	}
-	pg.extraMu.Unlock()
+	tg := pg.extra.tasks
+	pg.extra.tasks = nil
 	if tg != nil {
 		_ = tg.Shutdown(time.Second)
 	}
 }
 
 func (pg *Page) ensureExtra() *boardExtraState {
-	pg.extraMu.Lock()
-	defer pg.extraMu.Unlock()
 	if pg.extra == nil {
 		pg.extra = newBoardExtraState()
 	}
 	return pg.extra
 }
 
-func ensureBoardUXLocked(ex *boardExtraState) *boardUXState {
+func (pg *Page) ensureTasks() *kitcore.TaskGroup {
+	ex := pg.ensureExtra()
+	if ex.tasks == nil {
+		ex.tasks = kitcore.NewTaskGroup(context.Background())
+	}
+	return ex.tasks
+}
+
+func (pg *Page) callAsync[Req, Resp any](
+	s *state.App,
+	name string,
+	timeout time.Duration,
+	op protocol.Descriptor[Req, Resp],
+	req Req,
+	onDone func(Resp, error),
+) {
+	if s == nil || s.Bridge == nil {
+		return
+	}
+	if timeout <= 0 {
+		timeout = 10 * time.Second
+	}
+	if !s.IsAppRunning() || !s.HasLiveWindow() {
+		ctx, cancel := context.WithTimeout(context.Background(), timeout)
+		resp, err := s.Bridge.Call(ctx, op, req)
+		cancel()
+		if onDone != nil {
+			onDone(resp, err)
+		}
+		return
+	}
+	pg.ensureTasks().Go("board-"+name, func(parentCtx context.Context) {
+		ctx, cancel := context.WithTimeout(parentCtx, timeout)
+		resp, err := s.Bridge.Call(ctx, op, req)
+		cancel()
+		if onDone != nil {
+			s.UpdateOnMain(func() {
+				onDone(resp, err)
+			})
+		}
+	})
+}
+
+func boardSliceGet(s *state.App) *protocol.BoardSlice {
+	if s == nil {
+		return &protocol.BoardSlice{}
+	}
+	if s.Store != nil && s.Store.Board != nil {
+		snap := s.Store.Board.Get()
+		if s.Bridge != nil {
+			if fresh := s.Bridge.Board(); fresh != nil && fresh.Seq >= snap.Seq {
+				return fresh
+			}
+		}
+		return &snap
+	}
+	if s.Bridge != nil {
+		if b := s.Bridge.Board(); b != nil {
+			return b
+		}
+	}
+	return &protocol.BoardSlice{}
+}
+
+func boardSlicePeek(s *state.App) *protocol.BoardSlice {
+	if s == nil {
+		return &protocol.BoardSlice{}
+	}
+	if s.Store != nil && s.Store.Board != nil {
+		snap := s.Store.Board.Peek()
+		if s.Bridge != nil {
+			if fresh := s.Bridge.Board(); fresh != nil && fresh.Seq >= snap.Seq {
+				return fresh
+			}
+		}
+		return &snap
+	}
+	if s.Bridge != nil {
+		if b := s.Bridge.Board(); b != nil {
+			return b
+		}
+	}
+	return &protocol.BoardSlice{}
+}
+
+func sessionsSliceGet(s *state.App) *protocol.SessionsSlice {
+	if s == nil {
+		return nil
+	}
+	if s.Store != nil && s.Store.Sessions != nil {
+		snap := s.Store.Sessions.Get()
+		if s.Bridge != nil {
+			if fresh := s.Bridge.Sessions(); fresh != nil && fresh.Seq >= snap.Seq {
+				return fresh
+			}
+		}
+		return &snap
+	}
+	if s.Bridge != nil {
+		return s.Bridge.Sessions()
+	}
+	return nil
+}
+
+func sessionsSlicePeek(s *state.App) *protocol.SessionsSlice {
+	if s == nil {
+		return nil
+	}
+	if s.Store != nil && s.Store.Sessions != nil {
+		snap := s.Store.Sessions.Peek()
+		if s.Bridge != nil {
+			if fresh := s.Bridge.Sessions(); fresh != nil && fresh.Seq >= snap.Seq {
+				return fresh
+			}
+		}
+		return &snap
+	}
+	if s.Bridge != nil {
+		return s.Bridge.Sessions()
+	}
+	return nil
+}
+
+func ensureBoardUX(ex *boardExtraState) *boardUXState {
 	if ex.ux == nil {
 		ex.ux = &boardUXState{
 			optimisticMoves:   make(map[protocol.IssueId]boardOptimisticMove),
@@ -295,18 +410,12 @@ func ensureBoardUXLocked(ex *boardExtraState) *boardUXState {
 }
 
 func (pg *Page) getUX() *boardUXState {
-	ex := pg.ensureExtra()
-	pg.extraMu.Lock()
-	defer pg.extraMu.Unlock()
-	return ensureBoardUXLocked(ex)
+	return ensureBoardUX(pg.ensureExtra())
 }
 
 func (pg *Page) nextSeq() int64 {
-	pg.mu.Lock()
 	pg.nextOpSeq++
-	seq := pg.nextOpSeq
-	pg.mu.Unlock()
-	return seq
+	return pg.nextOpSeq
 }
 
 // SelectedIssue returns the currently selected issue ID.
@@ -314,8 +423,6 @@ func (pg *Page) SelectedIssue() protocol.IssueId {
 	if pg == nil {
 		return ""
 	}
-	pg.mu.RLock()
-	defer pg.mu.RUnlock()
 	return pg.SelectedIssueID
 }
 
@@ -324,10 +431,8 @@ func (pg *Page) SetSelectedIssue(id protocol.IssueId) {
 	if pg == nil {
 		return
 	}
-	pg.mu.Lock()
 	changed := pg.SelectedIssueID != id
 	pg.SelectedIssueID = id
-	pg.mu.Unlock()
 	if changed {
 		pg.ensureExtra().bumpModal(nil)
 	}
@@ -338,9 +443,7 @@ func (pg *Page) SetRepoFilter(repo string) {
 	if pg == nil {
 		return
 	}
-	pg.mu.Lock()
 	pg.RepoFilter = repo
-	pg.mu.Unlock()
 }
 
 // SetScope opens a dashboard queue independently of earlier board filters.
@@ -358,9 +461,7 @@ func (pg *Page) SetScope(scope string) {
 		pg.SetPulseFilter(nil, bizboard.PulseInReview)
 		return
 	}
-	pg.mu.Lock()
 	pg.Scope = scope
-	pg.mu.Unlock()
 }
 
 // SetDisplayOptions updates the filter popover and hide-closed toggles.
@@ -368,20 +469,15 @@ func (pg *Page) SetDisplayOptions(filterOpen, hideClosed bool) {
 	if pg == nil {
 		return
 	}
-	pg.mu.Lock()
 	pg.HideClosed = hideClosed
-	pg.mu.Unlock()
 	if ex := pg.ensureExtra(); ex.filterOpenSig != nil {
 		ex.filterOpenSig.Set(filterOpen)
 	}
 }
 
-// KeyboardState returns a thread-safe snapshot of the board keyboard FSM state.
+// KeyboardState returns a snapshot of the board keyboard FSM state.
 func (pg *Page) KeyboardState() BoardKeyboardState {
-	ex := pg.ensureExtra()
-	pg.extraMu.Lock()
-	defer pg.extraMu.Unlock()
-	return ex.kb
+	return pg.ensureExtra().kb
 }
 
 // FocusedIssue returns the currently keyboard-focused issue ID.
@@ -396,18 +492,12 @@ func (pg *Page) CreateOpen() bool {
 
 // BodyPreviewMode reports whether the issue detail modal body is in Markdown preview mode.
 func (pg *Page) BodyPreviewMode() bool {
-	ex := pg.ensureExtra()
-	pg.extraMu.Lock()
-	defer pg.extraMu.Unlock()
-	return ex.bodyPreviewMode
+	return pg.ensureExtra().bodyPreviewMode
 }
 
 // LocalAttachmentCount returns the number of locally recorded attachments for issueID.
 func (pg *Page) LocalAttachmentCount(issueID protocol.IssueId) int {
-	ex := pg.ensureExtra()
-	pg.extraMu.Lock()
-	defer pg.extraMu.Unlock()
-	return len(ex.localAttachments[issueID])
+	return len(pg.ensureExtra().localAttachments[issueID])
 }
 
 // SetSplitDraft sets the sub-issue split composer draft text.
@@ -433,9 +523,7 @@ func (pg *Page) DepsOpen(id protocol.IssueId, defaultOpen bool) bool {
 // SetHelpOpen opens or closes the Board shortcuts dialog and syncs its reactive signal.
 func (pg *Page) SetHelpOpen(open bool) {
 	ex := pg.ensureExtra()
-	pg.extraMu.Lock()
 	ex.kb.HelpOpen = open
-	pg.extraMu.Unlock()
 	if ex.helpOpenSig != nil {
 		ex.helpOpenSig.Set(open)
 	}

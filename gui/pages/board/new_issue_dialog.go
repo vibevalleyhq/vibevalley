@@ -52,9 +52,7 @@ func (pg *Page) CreateRichBoardIssue(s *state.App, draft RichIssueDraft) error {
 	}
 	repo := strings.TrimSpace(draft.Repo)
 	if repo == "" {
-		pg.mu.RLock()
 		repo = pg.RepoFilter
-		pg.mu.RUnlock()
 	}
 	status := draft.Status
 	if status == "" {
@@ -112,39 +110,30 @@ func (pg *Page) CreateRichBoardIssue(s *state.App, draft RichIssueDraft) error {
 		req.Attachments = &atts
 	}
 
-	type createdIssueResp struct {
-		Id     protocol.IssueId     `json:"id"`
-		Status protocol.IssueStatus `json:"status"`
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	created, err := state.CallRPC[createdIssueResp](ctx, s, protocol.EndpointIssueCreate, req)
+	created, err := s.Bridge.Call(ctx, protocol.OpIssueCreate, req)
 	if err == nil && created.Id == "" {
 		err = errors.New(locales.BoardResultUnknown())
 	}
 	ex := pg.ensureExtra()
-	pg.extraMu.Lock()
 	if err != nil {
 		ex.statusNotice = locales.BoardCreateFailed() + err.Error()
+		if !ex.createOpenSig.Peek() {
+			s.NotifyError(locales.BoardCreateFailed(), err)
+		}
 	} else {
 		ex.statusNotice = locales.BoardIssueCreated()
-		ext := ensureBoardExtLocked(ex)
-		ext.richCreate = boardRichCreateState{
+		ensureBoardExt(ex).richCreate = boardRichCreateState{
 			Priority: protocol.PriorityMedium,
 			Status:   protocol.IssueStatusTodo,
 		}
-	}
-	pg.extraMu.Unlock()
-	if err != nil && !ex.createOpenSig.Peek() {
-		s.NotifyError(locales.BoardCreateFailed(), err)
-	}
-	if err == nil {
 		ex.createOpenSig.Set(false)
 		ex.createTitle.Set("")
 		ex.createDesc.Set("")
-	}
-	if err == nil && status != "" && status != protocol.IssueStatusBacklog && created.Id != "" && created.Status != status {
-		pg.moveIssueOptimistic(s, created.Id, created.Status, status, "", false)
+		if status != "" && status != protocol.IssueStatusBacklog && created.Id != "" && created.Status != status {
+			pg.moveIssueOptimistic(s, created.Id, created.Status, status, "", false)
+		}
 	}
 	ex.bumpChrome(s)
 	return err
@@ -154,10 +143,7 @@ func (pg *Page) uploadDraftAttachment(s *state.App, name, mimeType string, data 
 	if s == nil || s.Bridge == nil {
 		return
 	}
-	type uploadResp struct {
-		Id string `json:"id"`
-	}
-	uploaded, err := state.CallRPC[uploadResp](context.Background(), s, protocol.EndpointAttachmentCreate, protocol.AttachmentUpload{
+	uploaded, err := s.Bridge.Call(context.Background(), protocol.OpAttachmentCreate, protocol.AttachmentUpload{
 		Name: name,
 		Type: mimeType,
 		Data: base64.StdEncoding.EncodeToString(data),
@@ -166,11 +152,9 @@ func (pg *Page) uploadDraftAttachment(s *state.App, name, mimeType string, data 
 		return
 	}
 	ex := pg.ensureExtra()
-	pg.extraMu.Lock()
-	ext := ensureBoardExtLocked(ex)
+	ext := ensureBoardExt(ex)
 	ext.richCreate.AttachmentIDs = append(ext.richCreate.AttachmentIDs, uploaded.Id)
 	ext.richCreate.AttachmentNames = append(ext.richCreate.AttachmentNames, name)
-	pg.extraMu.Unlock()
 	ex.bumpChrome(s)
 }
 
@@ -207,9 +191,7 @@ func (pg *Page) renderRichNewIssueComposer(s *state.App, p design.Palette, repoF
 			return
 		}
 		problem.Set("")
-		pg.extraMu.Lock()
-		cur := ensureBoardExtLocked(ex).richCreate
-		pg.extraMu.Unlock()
+		cur := ensureBoardExt(ex).richCreate
 		if cur.StartAt != nil && cur.DueAt != nil && *cur.StartAt > *cur.DueAt {
 			problem.Set(locales.BoardInvalidRange())
 			return
@@ -262,9 +244,7 @@ func (pg *Page) renderRichNewIssueComposer(s *state.App, p design.Palette, repoF
 		Children(func() {
 			properties := func() boardRichCreateState {
 				_ = ex.chromeRev.Get()
-				pg.extraMu.Lock()
-				rc := ensureBoardExtLocked(ex).richCreate
-				pg.extraMu.Unlock()
+				rc := ensureBoardExt(ex).richCreate
 				if rc.Repo == "" {
 					rc.Repo = repoFilter
 				}
@@ -310,17 +290,13 @@ func (pg *Page) renderRichNewIssueComposer(s *state.App, p design.Palette, repoF
 				myui.Row().Style(style.Width(style.Fill), style.Gap(6), style.Align(style.Center), style.Wrap(true)).Children(func() {
 					myui.Dynamic(func() {
 						_ = ex.chromeRev.Get()
-						pg.extraMu.Lock()
-						expanded := ensureBoardExtLocked(ex).richCreate.Expanded
-						pg.extraMu.Unlock()
+						expanded := ensureBoardExt(ex).richCreate.Expanded
 						label := locales.BoardMoreProperties()
 						if expanded {
 							label = locales.BoardFewerProperties()
 						}
 						design.ActionButton(label, design.ButtonGhost, p).Key("board-create-more-toggle").OnClick(func() {
-							pg.extraMu.Lock()
-							ensureBoardExtLocked(ex).richCreate.Expanded = !expanded
-							pg.extraMu.Unlock()
+							ensureBoardExt(ex).richCreate.Expanded = !expanded
 							if !expanded {
 								pg.LoadBoardRepos(s)
 							}
@@ -334,9 +310,7 @@ func (pg *Page) renderRichNewIssueComposer(s *state.App, p design.Palette, repoF
 						}
 						myui.Row().Style(style.MinWidth(0), style.Gap(8), style.Align(style.Center)).Children(func() {
 							expand := func() {
-								pg.extraMu.Lock()
-								ensureBoardExtLocked(ex).richCreate.Expanded = true
-								pg.extraMu.Unlock()
+								ensureBoardExt(ex).richCreate.Expanded = true
 								pg.LoadBoardRepos(s)
 								ex.bumpChrome(s)
 							}
@@ -351,7 +325,6 @@ func (pg *Page) renderRichNewIssueComposer(s *state.App, p design.Palette, repoF
 					design.ActionButton(locales.CommonCancel(), design.ButtonGhost, p).OnClick(cancelCreate)
 					design.ActionButton(locales.BoardCreate()+"   ⌘↵", design.ButtonPrimary, p).Label(locales.BoardCreate()).Key("board-create-submit").
 						Disabled(func() bool { return strings.TrimSpace(ex.createTitle.Get()) == "" }).OnClick(submitCreate)
-
 				})
 			})
 			myui.DynamicOn(problem.Get, func(message string) {
@@ -367,16 +340,14 @@ func (pg *Page) renderRichNewIssueComposer(s *state.App, p design.Palette, repoF
 				myui.ScrollView().Style(style.Width(style.Fill), style.MaxHeight(240)).Children(func() {
 					myui.Dynamic(func() {
 						rc := properties()
-						board := s.Bridge.Board()
+						board := boardSliceGet(s)
 						allIssues := pg.effectiveBoardIssues(board)
 						repos := collectBoardRepos(allIssues)
-						pg.extraMu.Lock()
-						for _, repo := range ensureBoardParityLocked(ex).repos {
+						for _, repo := range ensureBoardParity(ex).repos {
 							if repo.Name != "" && !slices.Contains(repos, repo.Name) {
 								repos = append(repos, repo.Name)
 							}
 						}
-						pg.extraMu.Unlock()
 						slices.Sort(repos)
 						group := func(title string, body func()) {
 							myui.Row().Style(style.MaxWidth(style.Percent(100)), style.Gap(3), style.Wrap(true), style.Padding(3, 6), style.Align(style.Center), style.Background(p.Page), style.Radius(design.DefaultRadii.MD)).Children(func() {
@@ -390,9 +361,7 @@ func (pg *Page) renderRichNewIssueComposer(s *state.App, p design.Palette, repoF
 								icon = "check"
 							}
 							design.Button(label, design.ButtonOptions{Size: design.ControlSizeSM, Tone: design.ButtonGhost, Active: selected, LeadingIcon: icon}, p).Key(key).OnClick(func() {
-								pg.extraMu.Lock()
-								update(&ensureBoardExtLocked(ex).richCreate)
-								pg.extraMu.Unlock()
+								update(&ensureBoardExt(ex).richCreate)
 								ex.bumpChrome(s)
 							})
 						}
@@ -464,9 +433,7 @@ func (pg *Page) renderRichNewIssueExpanded(
 				Current: rc.Owner,
 				Options: pg.collectOwnerOptions(s, board),
 				OnSelect: func(next *protocol.ActorRef) {
-					pg.extraMu.Lock()
-					ensureBoardExtLocked(ex).richCreate.Owner = next
-					pg.extraMu.Unlock()
+					ensureBoardExt(ex).richCreate.Owner = next
 					ex.bumpChrome(s)
 				},
 			})
@@ -481,17 +448,14 @@ func (pg *Page) renderRichNewIssueExpanded(
 					if tag == "" {
 						return
 					}
-					pg.extraMu.Lock()
-					e := ensureBoardExtLocked(ex)
+					e := ensureBoardExt(ex)
 					if !slices.Contains(e.richCreate.Tags, tag) {
 						e.richCreate.Tags = append(e.richCreate.Tags, tag)
 					}
-					pg.extraMu.Unlock()
 					ex.bumpChrome(s)
 				},
 				OnRemove: func(tag string) {
-					pg.extraMu.Lock()
-					e := ensureBoardExtLocked(ex)
+					e := ensureBoardExt(ex)
 					next := make([]string, 0, len(e.richCreate.Tags))
 					for _, t := range e.richCreate.Tags {
 						if t != tag {
@@ -499,7 +463,6 @@ func (pg *Page) renderRichNewIssueExpanded(
 						}
 					}
 					e.richCreate.Tags = next
-					pg.extraMu.Unlock()
 					ex.bumpChrome(s)
 				},
 			})
@@ -511,9 +474,7 @@ func (pg *Page) renderRichNewIssueExpanded(
 				Value:        rc.StartAt,
 				TestIDPrefix: "create-start",
 				OnChange: func(next *int64) {
-					pg.extraMu.Lock()
-					ensureBoardExtLocked(ex).richCreate.StartAt = next
-					pg.extraMu.Unlock()
+					ensureBoardExt(ex).richCreate.StartAt = next
 					ex.bumpChrome(s)
 				},
 			})
@@ -525,9 +486,7 @@ func (pg *Page) renderRichNewIssueExpanded(
 				Value:        rc.DueAt,
 				TestIDPrefix: "create-due",
 				OnChange: func(next *int64) {
-					pg.extraMu.Lock()
-					ensureBoardExtLocked(ex).richCreate.DueAt = next
-					pg.extraMu.Unlock()
+					ensureBoardExt(ex).richCreate.DueAt = next
 					ex.bumpChrome(s)
 				},
 			})
@@ -548,14 +507,12 @@ func (pg *Page) renderRichNewIssueExpanded(
 						design.ActionButton(fmt.Sprintf("#%d", cand.Number), variant, p).
 							Key("create-parent-" + string(cand.Id)).
 							OnClick(func() {
-								pg.extraMu.Lock()
-								e := ensureBoardExtLocked(ex)
+								e := ensureBoardExt(ex)
 								if e.richCreate.Parent == cand.Id {
 									e.richCreate.Parent = ""
 								} else {
 									e.richCreate.Parent = cand.Id
 								}
-								pg.extraMu.Unlock()
 								ex.bumpChrome(s)
 							})
 					}
@@ -567,12 +524,14 @@ func (pg *Page) renderRichNewIssueExpanded(
 					Key("create-attach-btn").
 					OnClick(func() {
 						if s.PickFilesAsync(locales.BoardAttachFiles(), true, func(paths []string) {
-							for _, fp := range paths {
-								if raw, err := os.ReadFile(fp); err == nil {
-									mime := http.DetectContentType(raw)
-									pg.uploadDraftAttachment(s, filepath.Base(fp), mime, raw)
+							s.UpdateOnMain(func() {
+								for _, fp := range paths {
+									if raw, err := os.ReadFile(fp); err == nil {
+										mime := http.DetectContentType(raw)
+										pg.uploadDraftAttachment(s, filepath.Base(fp), mime, raw)
+									}
 								}
-							}
+							})
 						}) {
 							return
 						}

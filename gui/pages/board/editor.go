@@ -29,9 +29,7 @@ func newBodyBlock(kind protocol.BlockKindType, level uint8) protocol.DocBlock {
 }
 
 func (pg *Page) bodyBlocks(ex *boardExtraState, id protocol.NoteId) []protocol.DocBlock {
-	pg.extraMu.Lock()
-	defer pg.extraMu.Unlock()
-	return ensureBoardExtLocked(ex).bodyDocBlocks[id]
+	return ensureBoardExt(ex).bodyDocBlocks[id]
 }
 
 func (ext *boardExtState) stopSave() {
@@ -42,12 +40,10 @@ func (ext *boardExtState) stopSave() {
 }
 
 func (pg *Page) focusBody(ex *boardExtraState, id protocol.NoteId, bid, text string, caret int) {
-	pg.extraMu.Lock()
-	ext := ensureBoardExtLocked(ex)
+	ext := ensureBoardExt(ex)
 	ext.stopSave()
 	ext.bodyEditNoteID, ext.bodyEditBlockID, ext.bodyPendingCaret = id, bid, caret
 	ext.bodySlash = nil
-	pg.extraMu.Unlock()
 	ext.bodyEditDraft.Set(text)
 }
 
@@ -72,8 +68,7 @@ func bodyWithText(blocks []protocol.DocBlock, bid, text string) []protocol.DocBl
 // Read the latest tree when committing. A split, property change or autosave may
 // have advanced the revision since this editor was mounted.
 func (pg *Page) flushBody(s *state.App, ex *boardExtraState, done bool) {
-	pg.extraMu.Lock()
-	ext := ensureBoardExtLocked(ex)
+	ext := ensureBoardExt(ex)
 	ext.stopSave()
 	id, bid := ext.bodyEditNoteID, ext.bodyEditBlockID
 	blocks := ext.bodyDocBlocks[id]
@@ -82,7 +77,6 @@ func (pg *Page) flushBody(s *state.App, ex *boardExtraState, done bool) {
 		ext.bodyEditBlockID = ""
 		ext.bodyEditNoteID = ""
 	}
-	pg.extraMu.Unlock()
 	if bid == "" || s == nil || s.Bridge == nil {
 		return
 	}
@@ -100,8 +94,7 @@ func (pg *Page) flushBody(s *state.App, ex *boardExtraState, done bool) {
 func (pg *Page) leaveBody(s *state.App) {
 	ex := pg.ensureExtra()
 	pg.flushBody(s, ex, true)
-	pg.extraMu.Lock()
-	ext := ensureBoardExtLocked(ex)
+	ext := ensureBoardExt(ex)
 	if id := ext.bodyVisibleNote; id != "" && !ext.bodyFailed[id] {
 		delete(ext.bodyDocLoaded, id)
 		delete(ext.bodyDocBlocks, id)
@@ -118,7 +111,7 @@ func (pg *Page) leaveBody(s *state.App) {
 	ext.bodyEditDraft = myui.NewSignal("")
 	clear(ext.bodySelectedIDs)
 	ext.acceptanceFilter = ""
-	ps := ensureBoardParityLocked(ex)
+	ps := ensureBoardParity(ex)
 	ps.refineOpen = false
 	ps.refineText = myui.NewSignal("")
 	ps.activityFilter = "all"
@@ -127,13 +120,10 @@ func (pg *Page) leaveBody(s *state.App) {
 			delete(ex.commentDrafts, id)
 		}
 	}
-	pg.extraMu.Unlock()
 }
 
 func (pg *Page) bindBodyEditor(s *state.App, ex *boardExtraState, id protocol.NoteId, ctx *blockeditor.DocContext) {
-	pg.extraMu.Lock()
-	ext := ensureBoardExtLocked(ex)
-	pg.extraMu.Unlock()
+	ext := ensureBoardExt(ex)
 	active := func(bid string) bool {
 		return ext.bodyEditNoteID == id && ext.bodyEditBlockID == bid && ext.bodyEditDraft == ctx.EditDraft
 	}

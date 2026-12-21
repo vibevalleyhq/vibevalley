@@ -30,7 +30,7 @@ func (pg *Page) renderIssueBodySection(
 	autoSaveIssue func(),
 ) {
 	myui.DynamicOn(func() string {
-		state.TrackSeqSig(s.Store.BoardSeq)
+		_ = boardSliceGet(s)
 		s.TrackRev()
 		_ = ex.modalMetaRev.Get()
 		iss, _, _, _ := lookupIssue()
@@ -68,12 +68,9 @@ func (pg *Page) renderMaterializedBodyEditor(
 	board *protocol.BoardSlice,
 ) {
 	bodyID := iss.BodyNoteId
-	pg.extraMu.Lock()
-	ext := ensureBoardExtLocked(ex)
+	ext := ensureBoardExt(ex)
 	if !ext.bodyDocLoaded[bodyID] {
-		failed := ext.bodyLoadFailed[bodyID]
-		pg.extraMu.Unlock()
-		if failed {
+		if ext.bodyLoadFailed[bodyID] {
 			design.ActionButtonWithIcon("refresh", uxText(s, "无法读取正文，重试", "Unable to load description · Retry"), design.ButtonSecondary, p).Label("issue-body-retry-load").OnClick(func() { pg.ensureIssueBodyDocLoaded(s, iss) })
 		} else {
 			myui.Text(uxText(s, "正在读取正文…", "Loading description…")).Style(style.TextColor(p.Muted))
@@ -85,7 +82,7 @@ func (pg *Page) renderMaterializedBodyEditor(
 	slash := ext.bodySlash
 	sugs := append([]protocol.Suggestion(nil), ext.bodySuggestions[bodyID]...)
 	comments := append([]protocol.NoteCommentThread(nil), ext.bodyComments[bodyID]...)
-	rawPeers := append([]protocol.NotePresence(nil), ext.bodyPresences[bodyID]...)
+	rawPeers := ext.bodyPresences[bodyID]
 	railOpen := ext.bodyCommentRailOpen
 	railTab := ext.bodyCommentRailTab
 	activeCommentID := ext.bodyActiveCommentID
@@ -107,7 +104,6 @@ func (pg *Page) renderMaterializedBodyEditor(
 	editDraft := ext.bodyEditDraft
 	selMap := make(map[string]bool, len(ext.bodySelectedIDs))
 	maps.Copy(selMap, ext.bodySelectedIDs)
-	pg.extraMu.Unlock()
 
 	var peers []blockeditor.BlockPresence
 	for _, pr := range rawPeers {
@@ -191,12 +187,10 @@ func (pg *Page) renderMaterializedBodyEditor(
 				pg.beginBodyCommentDraft(s, ex, blockID, startOffset, endOffset, quote)
 			},
 			OnSelectComment: func(commentID string) {
-				pg.extraMu.Lock()
-				ext := ensureBoardExtLocked(ex)
-				ext.bodyActiveCommentID = commentID
-				ext.bodyCommentRailOpen = true
-				ext.bodyCommentRailTab = blockeditor.CommentRailTabComments
-				pg.extraMu.Unlock()
+				e := ensureBoardExt(ex)
+				e.bodyActiveCommentID = commentID
+				e.bodyCommentRailOpen = true
+				e.bodyCommentRailTab = blockeditor.CommentRailTabComments
 				ex.bumpModalMeta(s)
 			},
 			OnAcceptSuggestion: func(sugID string) {
@@ -230,14 +224,12 @@ func (pg *Page) renderMaterializedBodyEditor(
 				}
 			},
 			OnOpenLightbox: func(blockID, src, caption string) {
-				pg.extraMu.Lock()
-				ensureBoardExtLocked(ex).lightbox = boardLightboxState{
+				ensureBoardExt(ex).lightbox = boardLightboxState{
 					Open:    true,
 					BlockID: blockID,
 					Src:     src,
 					Caption: caption,
 				}
-				pg.extraMu.Unlock()
 				ex.bumpModalMeta(s)
 			},
 		}
@@ -270,24 +262,18 @@ func (pg *Page) renderMaterializedBodyEditor(
 						ScrollState:     s.ScrollState("board:comment-rail:" + bodyID + ":" + string(railTab)),
 						NowMs:           time.Now().UnixMilli(),
 						OnTabChange: func(next blockeditor.CommentRailTab) {
-							pg.extraMu.Lock()
-							ensureBoardExtLocked(ex).bodyCommentRailTab = next
-							pg.extraMu.Unlock()
+							ensureBoardExt(ex).bodyCommentRailTab = next
 							ex.bumpModalMeta(s)
 						},
 						OnSubmitDraft: func(draft blockeditor.PendingCommentDraft, body string) {
 							pg.submitBodyCommentDraft(s, ex, bodyID, draft, body)
 						},
 						OnCancelDraft: func() {
-							pg.extraMu.Lock()
-							ensureBoardExtLocked(ex).bodyCommentDraft = nil
-							pg.extraMu.Unlock()
+							ensureBoardExt(ex).bodyCommentDraft = nil
 							ex.bumpModalMeta(s)
 						},
 						OnSelectComment: func(cid string) {
-							pg.extraMu.Lock()
-							ensureBoardExtLocked(ex).bodyActiveCommentID = cid
-							pg.extraMu.Unlock()
+							ensureBoardExt(ex).bodyActiveCommentID = cid
 							ex.bumpModalMeta(s)
 						},
 						OnReplyComment: func(cid, body string) {
@@ -408,8 +394,8 @@ func (pg *Page) renderUnmaterializedBodyEditor(
 							}
 						},
 						OnIssuePress: func(ev rich.VvIssuePressEvent) {
-							if ev.Number > 0 && s.Bridge != nil {
-								if b := s.Bridge.Board(); b != nil {
+							if ev.Number > 0 {
+								if b := boardSlicePeek(s); b != nil {
 									for _, cand := range b.Issues {
 										if cand.Number == int64(ev.Number) {
 											pg.SelectIssue(s, cand.Id)
@@ -497,8 +483,8 @@ func (pg *Page) renderNoteLinkPills(s *state.App, p design.Palette, markdown str
 				OnClick(func() {
 					if cur.Kind == rich.InlineEntityNote && cur.NoteID != "" {
 						s.OpenTarget(state.RouteNotes, cur.NoteID)
-					} else if cur.Kind == rich.InlineEntityIssue && cur.IssueNumber > 0 && s.Bridge != nil {
-						if b := s.Bridge.Board(); b != nil {
+					} else if cur.Kind == rich.InlineEntityIssue && cur.IssueNumber > 0 {
+						if b := boardSlicePeek(s); b != nil {
 							for _, cand := range b.Issues {
 								if cand.Number == int64(cur.IssueNumber) {
 									pg.SelectIssue(s, cand.Id)
@@ -526,11 +512,9 @@ func (pg *Page) renderIssueAcceptanceCard(
 	if accID == "" && iss.AcceptanceNoteId != nil {
 		accID = *iss.AcceptanceNoteId
 	}
-	pg.extraMu.Lock()
-	ext := ensureBoardExtLocked(ex)
-	rows := append([]bizboard.AcceptanceRow(nil), ext.acceptanceRows[accID]...)
+	ext := ensureBoardExt(ex)
+	rows := ext.acceptanceRows[accID]
 	filter := ext.acceptanceFilter
-	pg.extraMu.Unlock()
 
 	if len(rows) == 0 && iss.Acceptance != nil && iss.Acceptance.Total > 0 {
 		myui.Column().Label("issue-acceptance-progress").Style(
@@ -557,9 +541,7 @@ func (pg *Page) renderIssueAcceptanceCard(
 			Progress: &prog,
 			Filter:   filter,
 			OnChangeFilter: func(next string) {
-				pg.extraMu.Lock()
-				ensureBoardExtLocked(ex).acceptanceFilter = next
-				pg.extraMu.Unlock()
+				ensureBoardExt(ex).acceptanceFilter = next
 				ex.bumpModalMeta(s)
 			},
 			OnSetResult: func(rowID string, next protocol.AcceptanceResult) {
@@ -577,7 +559,7 @@ func (pg *Page) renderIssueChecklistBlock(
 	lookupIssue issueLookupFn,
 ) {
 	myui.Dynamic(func() {
-		state.TrackSeqSig(s.Store.BoardSeq)
+		_ = boardSliceGet(s)
 		s.TrackRev()
 		checklist := ParseMarkdownChecklist(ex.editDesc.Get())
 		iss, _, _, _ := lookupIssue()

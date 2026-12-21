@@ -48,7 +48,6 @@ func (pg *Page) renderTodoDetailBannerAndTalk(
 	ex *boardExtraState,
 	iss protocol.Issue,
 ) {
-
 	norm := normalizeBoardStatus(iss.Status)
 	isBacklog := norm == protocol.IssueStatusBacklog
 	drafting := iss.Refining != nil
@@ -57,42 +56,31 @@ func (pg *Page) renderTodoDetailBannerAndTalk(
 		drafterName = iss.Refining.Name
 	}
 
-	pg.extraMu.Lock()
-	ps := ensureBoardParityLocked(ex)
-	refineOpen := ps.refineOpen
-	refineText := ps.refineText
-	pg.extraMu.Unlock()
-
+	ps := ensureBoardParity(ex)
 	talkProps := bizboard.TodoTalkCardProps{
 		Drafting:    drafting,
 		DrafterName: drafterName,
 		Questions:   iss.Questions,
 		Refined:     strings.TrimSpace(iss.Description) != "",
 		CanRefine:   !drafting,
-		RefineOpen:  refineOpen,
-		Text:        refineText,
+		RefineOpen:  ps.refineOpen,
+		Text:        ps.refineText,
 		OnDraft: func(words string) {
 			if err := pg.AppendIssueContext(s, iss, words); err != nil {
 				s.NotifyError(locales.BoardRefineFailed(), err)
 				return
 			}
-			pg.extraMu.Lock()
-			pSt := ensureBoardParityLocked(ex)
+			pSt := ensureBoardParity(ex)
 			pSt.refineOpen = false
 			pSt.refineText.Set("")
-			pg.extraMu.Unlock()
 			ex.bumpModalMeta(s)
 		},
 		OnCancelDraft: func() {
-			pg.extraMu.Lock()
-			ensureBoardParityLocked(ex).refineOpen = false
-			pg.extraMu.Unlock()
+			ensureBoardParity(ex).refineOpen = false
 			ex.bumpModalMeta(s)
 		},
 	}
-	talkVisible := bizboard.TodoTalkVisible(isBacklog, talkProps)
-
-	if talkVisible {
+	if bizboard.TodoTalkVisible(isBacklog, talkProps) {
 		bizboard.TodoTalkCard(p, talkProps)
 	}
 }
@@ -104,10 +92,8 @@ func (pg *Page) renderOrchestratorDetailMain(
 	iss protocol.Issue,
 ) {
 	nowMs := time.Now().UnixMilli()
-	pg.extraMu.Lock()
-	ext := ensureBoardExtLocked(ex)
+	ext := ensureBoardExt(ex)
 	runs := append([]protocol.Run(nil), ext.runsByIssue[iss.Id]...)
-	pg.extraMu.Unlock()
 
 	// Reverse-chronological order (newest first) for Orchestrator runs.
 	slices.SortStableFunc(runs, func(a, b protocol.Run) int {
@@ -157,9 +143,7 @@ func (pg *Page) renderOrchestratorDetailMain(
 				runCopy := r
 				sessID := string(runCopy.Session)
 				key := sessID + ":" + runCopy.Id
-				pg.extraMu.Lock()
-				steps := append([]protocol.SessionEvent(nil), ensureBoardParityLocked(ex).runEventsByKey[key]...)
-				pg.extraMu.Unlock()
+				steps := ensureBoardParity(ex).runEventsByKey[key]
 
 				myui.Column().Label("orchestrator-run-"+runCopy.Id).Style(
 					style.Width(style.Percent(100)), style.Padding(12), style.Gap(8),

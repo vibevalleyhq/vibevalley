@@ -23,9 +23,8 @@ func (pg *Page) renderBoardTimelineGantt(
 	now := myui.Current().Now()
 	todayMs := bizboard.CalendarDayMs(now)
 
-	pg.extraMu.Lock()
-	ext := ensureBoardExtLocked(ex)
-	ps := ensureBoardParityLocked(ex)
+	ext := ensureBoardExt(ex)
+	ps := ensureBoardParity(ex)
 	cfg := ext.displayConfig
 	pulse := ext.pulseFilter
 	look := ps.look
@@ -38,7 +37,6 @@ func (pg *Page) renderBoardTimelineGantt(
 			collapsed[k] = true
 		}
 	}
-	pg.extraMu.Unlock()
 
 	issues = applyDisplayFilters(issues, cfg, pulse, now.UnixMilli())
 	issues = applyBoardLookFiltersAndOrder(issues, look)

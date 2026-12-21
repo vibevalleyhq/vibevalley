@@ -78,8 +78,8 @@ func newBoardParityState() *boardParityState {
 	}
 }
 
-func ensureBoardParityLocked(ex *boardExtraState) *boardParityState {
-	ext := ensureBoardExtLocked(ex)
+func ensureBoardParity(ex *boardExtraState) *boardParityState {
+	ext := ensureBoardExt(ex)
 	if ext.parity == nil {
 		ext.parity = newBoardParityState()
 	}
@@ -91,10 +91,7 @@ func (pg *Page) FullPageIssue() protocol.IssueId {
 	if pg == nil {
 		return ""
 	}
-	ex := pg.ensureExtra()
-	pg.extraMu.Lock()
-	defer pg.extraMu.Unlock()
-	return ensureBoardParityLocked(ex).fullPageIssueID
+	return ensureBoardParity(pg.ensureExtra()).fullPageIssueID
 }
 
 // ExpandIssueToFullPage switches the Board into Full-Page IssueView for id.
@@ -104,10 +101,8 @@ func (pg *Page) ExpandIssueToFullPage(s *state.App, id protocol.IssueId) {
 	}
 	pg.SelectIssue(s, id)
 	ex := pg.ensureExtra()
-	pg.extraMu.Lock()
-	ensureBoardParityLocked(ex).fullPageIssueID = id
+	ensureBoardParity(ex).fullPageIssueID = id
 	ex.kb.Overlay = InitialIssueOverlay()
-	pg.extraMu.Unlock()
 	if s != nil && s.Env != nil && s.Env.Layers != nil {
 		s.Env.Layers.Remove("board-issue-detail")
 		s.Env.Layers.Remove("board-issue-peek")
@@ -123,32 +118,24 @@ func (pg *Page) ExitFullPageIssue(s *state.App) {
 	}
 	pg.leaveBody(s)
 	ex := pg.ensureExtra()
-	pg.extraMu.Lock()
-	ps := ensureBoardParityLocked(ex)
+	ps := ensureBoardParity(ex)
 	ps.fullPageIssueID = ""
 	ps.chatDrawerOpen = false
-	pg.extraMu.Unlock()
-	pg.mu.Lock()
 	pg.SelectedIssueID = ""
-	pg.mu.Unlock()
 	ex.bumpChrome(s)
 	ex.bumpModal(s)
 }
 
 // BoardLook returns the current BoardLook presentation settings.
 func (pg *Page) BoardLook() bizboard.BoardLook {
-	ex := pg.ensureExtra()
-	pg.extraMu.Lock()
-	defer pg.extraMu.Unlock()
-	return ensureBoardParityLocked(ex).look
+	return ensureBoardParity(pg.ensureExtra()).look
 }
 
 // SetBoardLook updates BoardLook and keeps legacy DisplayConfig in sync.
 func (pg *Page) SetBoardLook(s *state.App, next bizboard.BoardLook) {
 	ex := pg.ensureExtra()
-	pg.extraMu.Lock()
-	ext := ensureBoardExtLocked(ex)
-	ps := ensureBoardParityLocked(ex)
+	ext := ensureBoardExt(ex)
+	ps := ensureBoardParity(ex)
 	ps.look = next
 	// Keep legacy DisplayConfig synchronized for existing tests/helpers.
 	if next.GroupBy != "" && next.GroupBy != "none" {
@@ -165,16 +152,12 @@ func (pg *Page) SetBoardLook(s *state.App, next bizboard.BoardLook) {
 	} else {
 		ext.displayConfig.Hierarchy = "all"
 	}
-	pg.extraMu.Unlock()
 	ex.bumpChrome(s)
 }
 
 // InspectorOpen reports whether the IssueSheet right inspector is open.
 func (pg *Page) InspectorOpen() bool {
-	ex := pg.ensureExtra()
-	pg.extraMu.Lock()
-	defer pg.extraMu.Unlock()
-	ps := ensureBoardParityLocked(ex)
+	ps := ensureBoardParity(pg.ensureExtra())
 	if ps.sheetWide {
 		return ps.inspectorOpen
 	}
@@ -184,34 +167,26 @@ func (pg *Page) InspectorOpen() bool {
 // ToggleInspector toggles the IssueSheet right inspector (or drawer when narrow).
 func (pg *Page) ToggleInspector(s *state.App) {
 	ex := pg.ensureExtra()
-	pg.extraMu.Lock()
-	ps := ensureBoardParityLocked(ex)
+	ps := ensureBoardParity(ex)
 	if ps.sheetWide {
 		ps.inspectorOpen = !ps.inspectorOpen
 	} else {
 		ps.inspectorDrawerOpen = !ps.inspectorDrawerOpen
 	}
-	pg.extraMu.Unlock()
 	ex.bumpModalMeta(s)
 }
 
 // ChatDrawerOpen reports whether the right-side Orchestrator chat drawer is open.
 func (pg *Page) ChatDrawerOpen() bool {
-	ex := pg.ensureExtra()
-	pg.extraMu.Lock()
-	defer pg.extraMu.Unlock()
-	return ensureBoardParityLocked(ex).chatDrawerOpen
+	return ensureBoardParity(pg.ensureExtra()).chatDrawerOpen
 }
 
 // ToggleChatDrawer toggles the right-side Orchestrator chat drawer (Cmd+.).
 func (pg *Page) ToggleChatDrawer(s *state.App) {
 	ex := pg.ensureExtra()
-	pg.extraMu.Lock()
-	ps := ensureBoardParityLocked(ex)
+	ps := ensureBoardParity(ex)
 	ps.chatDrawerOpen = !ps.chatDrawerOpen
-	open := ps.chatDrawerOpen
-	pg.extraMu.Unlock()
-	if open {
+	if ps.chatDrawerOpen {
 		if issID := pg.activeDetailIssueID(); issID != "" {
 			pg.LoadIssueChatMessages(s, pg.issueChannelID(issID))
 		}
@@ -221,58 +196,43 @@ func (pg *Page) ToggleChatDrawer(s *state.App) {
 
 // TimelineScale returns the current Gantt timeline zoom scale.
 func (pg *Page) TimelineScale() bizboard.TimelineScale {
-	ex := pg.ensureExtra()
-	pg.extraMu.Lock()
-	defer pg.extraMu.Unlock()
-	return ensureBoardParityLocked(ex).timelineScale
+	return ensureBoardParity(pg.ensureExtra()).timelineScale
 }
 
 // SetTimelineScale changes the Gantt timeline zoom scale.
 func (pg *Page) SetTimelineScale(s *state.App, next bizboard.TimelineScale) {
 	ex := pg.ensureExtra()
-	pg.extraMu.Lock()
-	ensureBoardParityLocked(ex).timelineScale = bizboard.NormalizeTimelineScale(next)
-	pg.extraMu.Unlock()
+	ensureBoardParity(ex).timelineScale = bizboard.NormalizeTimelineScale(next)
 	ex.bumpChrome(s)
 }
 
 // TimelineShowUnscheduled reports whether the Gantt unscheduled drawer is open.
 func (pg *Page) TimelineShowUnscheduled() bool {
-	ex := pg.ensureExtra()
-	pg.extraMu.Lock()
-	defer pg.extraMu.Unlock()
-	return ensureBoardParityLocked(ex).timelineShowUnscheduled
+	return ensureBoardParity(pg.ensureExtra()).timelineShowUnscheduled
 }
 
 // SetTimelineShowUnscheduled toggles the Gantt unscheduled drawer.
 func (pg *Page) SetTimelineShowUnscheduled(s *state.App, show bool) {
 	ex := pg.ensureExtra()
-	pg.extraMu.Lock()
-	ensureBoardParityLocked(ex).timelineShowUnscheduled = show
-	pg.extraMu.Unlock()
+	ensureBoardParity(ex).timelineShowUnscheduled = show
 	ex.bumpChrome(s)
 }
 
 // ToggleTimelineCollapse toggles a parent row's collapsed state in the Gantt tree.
 func (pg *Page) ToggleTimelineCollapse(s *state.App, id string) {
 	ex := pg.ensureExtra()
-	pg.extraMu.Lock()
-	ps := ensureBoardParityLocked(ex)
+	ps := ensureBoardParity(ex)
 	if ps.timelineCollapsed[id] {
 		delete(ps.timelineCollapsed, id)
 	} else {
 		ps.timelineCollapsed[id] = true
 	}
-	pg.extraMu.Unlock()
 	ex.bumpChrome(s)
 }
 
 // ActivityFilter returns the current UnifiedIssueActivity filter ("all" | "comments").
 func (pg *Page) ActivityFilter() string {
-	ex := pg.ensureExtra()
-	pg.extraMu.Lock()
-	defer pg.extraMu.Unlock()
-	return ensureBoardParityLocked(ex).activityFilter
+	return ensureBoardParity(pg.ensureExtra()).activityFilter
 }
 
 // SetActivityFilter switches the UnifiedIssueActivity filter.
@@ -281,9 +241,7 @@ func (pg *Page) SetActivityFilter(s *state.App, next string) {
 		next = bizboard.UnifiedFilterAll
 	}
 	ex := pg.ensureExtra()
-	pg.extraMu.Lock()
-	ensureBoardParityLocked(ex).activityFilter = next
-	pg.extraMu.Unlock()
+	ensureBoardParity(ex).activityFilter = next
 	ex.bumpModalMeta(s)
 }
 
@@ -295,10 +253,7 @@ func (pg *Page) activeDetailIssueID() protocol.IssueId {
 }
 
 func (pg *Page) issueChannelID(issueID protocol.IssueId) string {
-	ex := pg.ensureExtra()
-	pg.extraMu.Lock()
-	convID := ensureBoardExtLocked(ex).conversationByIssue[issueID]
-	pg.extraMu.Unlock()
+	convID := ensureBoardExt(pg.ensureExtra()).conversationByIssue[issueID]
 	if strings.TrimSpace(convID) != "" {
 		return strings.TrimSpace(convID)
 	}

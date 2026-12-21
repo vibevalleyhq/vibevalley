@@ -23,6 +23,19 @@ const (
 	wide
 )
 
+type inboxRowEntry struct {
+	item         protocol.InboxItem
+	showDay      bool
+	showDivider  bool
+	read         bool
+	focused      bool
+	replyOpen    bool
+	replySending bool
+	replyProblem string
+	author       inboxAuthor
+	channel      string
+}
+
 // Render keeps the toolbar and keyboard guide outside the scrolling queue.
 func (pg *Page) Render(s *state.App) {
 	pg.ensureSignals()
@@ -65,11 +78,62 @@ func (pg *Page) Render(s *state.App) {
 		}
 	})
 	queue := myui.NewMemo(func() *inboxQueue {
-		s.TrackSlices(protocol.SliceMaskInbox)
+		inbox := inboxSliceGet(s)
+		s.TrackRev()
 		state.TrackLocal(pg.localRev)
-		_ = pg.Filter.Get()
-		return pg.queue(s)
+		return pg.queueFrom(inbox, pg.Filter.Get())
 	})
+	sourcesMemo := myui.NewMemoFunc(func() inboxSources {
+		return sourcesForCollab(collabSliceGet(s))
+	}, nil)
+	rowsMemo := myui.NewMemoFunc(func() []inboxRowEntry {
+		q := queue.Get()
+		sources := sourcesMemo.Get()
+		rows := make([]inboxRowEntry, 0, len(q.items))
+		var day string
+		for i, item := range q.items {
+			next := ""
+			if item.At > 0 {
+				next = board.UnifiedDayKey(item.At, time.Local)
+			}
+			showDay := next != "" && next != day
+			showDivider := !showDay && i > 0
+			day = next
+
+			author := inboxAuthor{name: item.Who, role: "worker"}
+			if item.Kind == protocol.InboxKindMention {
+				if sender, ok := sources.authors[item.Id]; ok {
+					author.role = sender.role
+					if sender.name != "" {
+						author.name = sender.name
+					}
+				}
+			}
+			var sending bool
+			var problem string
+			if reply := pg.ux.replies[item.Id]; reply != nil {
+				sending = reply.sending
+				problem = reply.problem
+			}
+			rows = append(rows, inboxRowEntry{
+				item:         item,
+				showDay:      showDay,
+				showDivider:  showDivider,
+				read:         pg.isItemRead(item.Id),
+				focused:      pg.ux.focusedID == item.Id,
+				replyOpen:    pg.ux.replyingID == item.Id,
+				replySending: sending,
+				replyProblem: problem,
+				author:       author,
+				channel:      sources.channel(item),
+			})
+		}
+		return rows
+	}, nil)
+	hasItems := myui.NewMemo(func() bool {
+		return len(queue.Get().items) > 0
+	})
+
 	page.Children(func() {
 		myui.Dynamic(func() { pg.renderToolbar(s, p, queue.Get(), layout.Get()) })
 
@@ -77,36 +141,24 @@ func (pg *Page) Render(s *state.App) {
 		viewport := pane.Size()
 		pane.Children(func() {
 			s.PersistentScroll(p, "inbox:main", func() {
-				state.TrackSeqSig(s.Store.CollabSeq)
-				q := queue.Get()
-				if len(q.items) == 0 {
-					emptyQueue(s, p, q.filter, viewport)
-					return
-				}
-				sources := sourcesFor(s)
-				now := queueClock()
-				myui.Column().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Padding(12, 14, 26, 14)).Children(func() {
-					myui.Column().Label("inbox-items-list").Style(style.Width(style.Percent(100)), style.MaxWidth(920)).Children(func() {
-						var day string
-						for i, item := range q.items {
-							next := ""
-							if item.At > 0 {
-								next = board.UnifiedDayKey(item.At, time.Local)
-							}
-							if next != "" && next != day {
-								renderDay(p, item.At, now)
-							} else if i > 0 {
-								myui.Box().Style(style.PaddingX(12)).Children(func() { design.Divider(p) })
-							}
-							day = next
-							pg.renderItemRow(s, p, item, sources, now)
-						}
+				myui.Show(hasItems.Get, func() {
+					now := queueClock()
+					myui.Column().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Padding(12, 14, 26, 14)).Children(func() {
+						myui.Column().Label("inbox-items-list").Style(style.Width(style.Percent(100)), style.MaxWidth(920)).Children(func() {
+							myui.ForStore(rowsMemo, func(r inboxRowEntry) string { return r.item.Id }, func(row *myui.Store[inboxRowEntry]) {
+								pg.renderItemRowStore(s, p, row, now)
+							})
+						})
+					})
+				}, func() {
+					myui.Dynamic(func() {
+						emptyQueue(s, p, queue.Get().filter, viewport)
 					})
 				})
 			})
 		})
 		myui.Show(func() bool {
-			return len(queue.Get().items) > 0 && layout.Get() != stacked
+			return hasItems.Get() && layout.Get() != stacked
 		}, func() { pg.renderShortcutHints(s, p) })
 	})
 }
@@ -222,11 +274,7 @@ type inboxSources struct {
 }
 
 // Resolve against the same collaboration slice as the channel timeline.
-func sourcesFor(s *state.App) inboxSources {
-	if s.Bridge == nil {
-		return inboxSources{}
-	}
-	collab := s.Bridge.Collab()
+func sourcesForCollab(collab *protocol.CollabSlice) inboxSources {
 	if collab == nil || collab.Chat == nil {
 		return inboxSources{}
 	}
@@ -360,76 +408,97 @@ func (pg *Page) renderVoiceCallStatusBar(s *state.App, p design.Palette, inbox *
 		})
 }
 
-func (pg *Page) renderItemRow(s *state.App, p design.Palette, item protocol.InboxItem, sources inboxSources, now myui.Reader[int64]) {
-	author := inboxAuthor{name: item.Who, role: "worker"}
-	if item.Kind == protocol.InboxKindMention {
-		if sender, ok := sources.authors[item.Id]; ok {
-			author.role = sender.role
-			if sender.name != "" {
-				author.name = sender.name
-			}
+func (pg *Page) renderItemRowStore(s *state.App, p design.Palette, row *myui.Store[inboxRowEntry], now myui.Reader[int64]) {
+	sepSig := row.Select(func(r *inboxRowEntry) int64 {
+		if r.showDay {
+			return r.item.At
 		}
-	}
-	channel := sources.channel(item)
-	read := pg.isItemRead(item.Id)
-	pg.mu.RLock()
-	focused, replyOpen := pg.ux.focusedID == item.Id, pg.ux.replyingID == item.Id
-	pg.mu.RUnlock()
-	background := style.Transparent
-	if focused || replyOpen {
-		background = p.Accent.Alpha(.10)
-	}
-	myui.Column().Style(style.Width(style.Percent(100)), style.Background(background), style.Radius(9)).Children(func() {
-		myui.Row().Group().Label("inbox-item-"+item.Id).Style(
-			style.Width(style.Percent(100)), style.Align(style.Center), style.Radius(9),
-			style.Padding(13, 12), style.Gap(10), style.Hover(style.Background(p.Hover)),
-		).Children(func() {
-			dot := style.Transparent
-			if !read {
-				dot = p.Accent
+		if r.showDivider {
+			return -1
+		}
+		return 0
+	})
+	highlighted := row.Select(func(r *inboxRowEntry) bool { return r.focused || r.replyOpen })
+	replyOpen := row.Select(func(r *inboxRowEntry) bool { return r.replyOpen })
+	itemID := row.Peek().item.Id
+
+	myui.DynamicOn(sepSig.Get, func(sep int64) {
+		switch {
+		case sep > 0:
+			renderDay(p, sep, now)
+		case sep == -1:
+			myui.Box().Style(style.PaddingX(12)).Children(func() { design.Divider(p) })
+		}
+	})
+
+	myui.Column().Style(
+		style.Width(style.Percent(100)),
+		style.Radius(9),
+		style.Dynamic(func() style.Attr {
+			if highlighted.Get() {
+				return style.Background(p.Accent.Alpha(.10))
 			}
-			design.StatusDot(7, dot)
-			myui.ButtonBase().Label("Open Inbox "+item.Id).Style(
-				style.Grow(1), style.MinWidth(0), style.Direction(style.Horizontal),
-				style.Align(style.Center), style.Gap(12), style.Cursor(style.CursorPointer),
-			).OnClick(func() {
-				pg.SetFocusedID(item.Id)
-				pg.navigateTarget(s, item)
-			}).Children(func() {
-				design.AgentAvatar(author.name, author.role, 38, p)
-				renderPreview(p, item, author.name, channel, read)
-			})
-			myui.Box().Style(style.Width(92), style.Height(38), style.NoShrink(true), style.Align(style.End), style.Justify(style.Center)).Children(func() {
-				if !focused && !replyOpen && item.At > 0 {
-					myui.Text(func() string {
-						ms := now.Get()
-						if ms-item.At < time.Hour.Milliseconds() {
-							return board.UnifiedShortMoment(item.At, ms, time.Local)
-						}
-						return time.UnixMilli(item.At).Format("15:04")
-					}).Style(design.TextAttrs(design.RoleMuted, p)...).Style(
-						style.TextColor(p.Faint), style.FontFeatures("tnum"),
-						style.Position(style.Absolute), style.Right(0), style.Top(0),
-						style.GroupHover(style.Opacity(0)), style.GroupFocusWithin(style.Opacity(0)),
-					)
+			return style.Background(style.Transparent)
+		}),
+	).Children(func() {
+		myui.Dynamic(func() {
+			cur := row.Get()
+			item := cur.item
+			myui.Row().Group().Label("inbox-item-"+itemID).Style(
+				style.Width(style.Percent(100)), style.Align(style.Center), style.Radius(9),
+				style.Padding(13, 12), style.Gap(10), style.Hover(style.Background(p.Hover)),
+			).Children(func() {
+				dot := style.Transparent
+				if !cur.read {
+					dot = p.Accent
 				}
-				actions := myui.Row().Style(style.Align(style.Center), style.Gap(2))
-				if !focused && !replyOpen {
-					actions.Style(style.Opacity(0), style.GroupHover(style.Opacity(1)), style.GroupFocusWithin(style.Opacity(1)))
-				}
-				actions.Children(func() {
-					if inboxCanInlineReply(item) {
-						design.IconButton("reply", uxText(s, "快速回复 (R)", "Quick Reply (R)"), replyOpen, p).
-							Label("inbox-reply-toggle-" + item.Id).OnClick(func() { pg.ToggleInlineReply(s, item.Id) })
+				design.StatusDot(7, dot)
+				myui.ButtonBase().Label("Open Inbox "+itemID).Style(
+					style.Grow(1), style.MinWidth(0), style.Direction(style.Horizontal),
+					style.Align(style.Center), style.Gap(12), style.Cursor(style.CursorPointer),
+				).OnClick(func() {
+					pg.SetFocusedID(itemID)
+					pg.navigateTarget(s, row.Peek().item)
+				}).Children(func() {
+					design.AgentAvatar(cur.author.name, cur.author.role, 38, p)
+					renderPreview(p, item, cur.author.name, cur.channel, cur.read)
+				})
+				myui.Box().Style(style.Width(92), style.Height(38), style.NoShrink(true), style.Align(style.End), style.Justify(style.Center)).Children(func() {
+					if !cur.focused && !cur.replyOpen && item.At > 0 {
+						itemAt := item.At
+						myui.Text(func() string {
+							ms := now.Get()
+							if ms-itemAt < time.Hour.Milliseconds() {
+								return board.UnifiedShortMoment(itemAt, ms, time.Local)
+							}
+							return time.UnixMilli(itemAt).Format("15:04")
+						}).Style(design.TextAttrs(design.RoleMuted, p)...).Style(
+							style.TextColor(p.Faint), style.FontFeatures("tnum"),
+							style.Position(style.Absolute), style.Right(0), style.Top(0),
+							style.GroupHover(style.Opacity(0)), style.GroupFocusWithin(style.Opacity(0)),
+						)
 					}
-					design.IconButton("open", locales.InboxOpenTarget(), false, p).OnClick(func() { pg.navigateTarget(s, item) })
-					design.IconButton("archive", uxText(s, "归档 (E)", "Archive (E)"), false, p).Label("Archive " + item.Id).OnClick(func() { pg.ArchiveItem(s, item) })
+					actions := myui.Row().Style(style.Align(style.Center), style.Gap(2))
+					if !cur.focused && !cur.replyOpen {
+						actions.Style(style.Opacity(0), style.GroupHover(style.Opacity(1)), style.GroupFocusWithin(style.Opacity(1)))
+					}
+					actions.Children(func() {
+						if inboxCanInlineReply(item) {
+							design.IconButton("reply", uxText(s, "快速回复 (R)", "Quick Reply (R)"), cur.replyOpen, p).
+								Label("inbox-reply-toggle-" + itemID).OnClick(func() { pg.ToggleInlineReply(s, itemID) })
+						}
+						design.IconButton("open", locales.InboxOpenTarget(), false, p).OnClick(func() { pg.navigateTarget(s, row.Peek().item) })
+						design.IconButton("archive", uxText(s, "归档 (E)", "Archive (E)"), false, p).Label("Archive " + itemID).OnClick(func() { pg.ArchiveItem(s, row.Peek().item) })
+					})
 				})
 			})
 		})
-		if replyOpen {
-			pg.renderInlineReplyBar(s, p, item, channel)
-		}
+		myui.Show(replyOpen.Get, func() {
+			myui.Dynamic(func() {
+				cur := row.Get()
+				pg.renderInlineReplyBar(s, p, cur.item, cur.channel)
+			})
+		})
 	})
 }
 
@@ -488,21 +557,17 @@ func (pg *Page) renderShortcutHints(s *state.App, p design.Palette) {
 }
 
 func (pg *Page) renderInlineReplyBar(s *state.App, p design.Palette, item protocol.InboxItem, channel string) {
-	pg.mu.RLock()
 	reply := pg.ux.replies[item.Id]
 	if reply == nil {
-		pg.mu.RUnlock()
 		return
 	}
 	draft, busy, problem := reply.draft, reply.sending, reply.problem
-	pg.mu.RUnlock()
 	label := uxText(s, "发送", "Send")
 	if item.Target.Kind == protocol.InboxTargetKindIssue && item.Target.Issue != nil {
 		label = uxText(s, "发评论", "Comment")
 		myui.Dynamic(func() {
-			state.TrackSeqSig(s.Store.BoardSeq)
 			target := uxText(s, "回复至工单", "Reply to issue")
-			if board := s.Bridge.Board(); board != nil {
+			if board := boardSliceGet(s); board != nil {
 				for _, iss := range board.Issues {
 					if iss.Id == item.Target.Issue.Id {
 						target = fmt.Sprintf("%s #%d", target, iss.Number)

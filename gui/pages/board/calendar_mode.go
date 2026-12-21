@@ -177,8 +177,7 @@ func (pg *Page) renderBoardCalendarGrid(
 ) {
 	issues, _ = pg.effectiveBoardSnap(s, board)
 	now := myui.Current().Now()
-	pg.extraMu.Lock()
-	ext := ensureBoardExtLocked(ex)
+	ext := ensureBoardExt(ex)
 	if ext.calendarYear == 0 || ext.calendarMonth == 0 {
 		ext.calendarYear, ext.calendarMonth = now.Year(), now.Month()
 	}
@@ -186,7 +185,6 @@ func (pg *Page) renderBoardCalendarGrid(
 	month := ext.calendarMonth
 	cfg := ext.displayConfig
 	pulse := ext.pulseFilter
-	pg.extraMu.Unlock()
 
 	issues = applyDisplayFilters(issues, cfg, pulse, now.UnixMilli())
 
@@ -235,10 +233,8 @@ func (pg *Page) renderBoardCalendarGrid(
 		},
 		OnToday: func() {
 			today := myui.Current().Now()
-			pg.extraMu.Lock()
-			e := ensureBoardExtLocked(ex)
+			e := ensureBoardExt(ex)
 			e.calendarYear, e.calendarMonth = today.Year(), today.Month()
-			pg.extraMu.Unlock()
 			ex.bumpChrome(s)
 		},
 		OnNextMonth: func() {
@@ -252,8 +248,7 @@ func (pg *Page) renderBoardCalendarGrid(
 
 func (pg *Page) shiftCalendarMonth(s *state.App, delta int) {
 	ex := pg.ensureExtra()
-	pg.extraMu.Lock()
-	e := ensureBoardExtLocked(ex)
+	e := ensureBoardExt(ex)
 	if e.calendarYear == 0 || e.calendarMonth == 0 {
 		now := time.Now()
 		e.calendarYear = now.Year()
@@ -262,18 +257,15 @@ func (pg *Page) shiftCalendarMonth(s *state.App, delta int) {
 	t := time.Date(e.calendarYear, e.calendarMonth, 1, 0, 0, 0, 0, time.UTC).AddDate(0, delta, 0)
 	e.calendarYear = t.Year()
 	e.calendarMonth = t.Month()
-	pg.extraMu.Unlock()
 	ex.bumpChrome(s)
 }
 
 func (pg *Page) renderBoardGuardModals(s *state.App, p design.Palette, ex *boardExtraState) {
 	myui.Dynamic(func() {
 		_ = ex.chromeRev.Get()
-		pg.extraMu.Lock()
-		ext := ensureBoardExtLocked(ex)
+		ext := ensureBoardExt(ex)
 		reopen := ext.reopen
 		impact := ext.impactPreview
-		pg.extraMu.Unlock()
 
 		if reopen.Open {
 			myui.Box().Label("board-reopen-dialog").Style(
@@ -290,9 +282,7 @@ func (pg *Page) renderBoardGuardModals(s *state.App, p design.Palette, ex *board
 							pg.ConfirmReopenIssue(s, reason)
 						},
 						OnCancel: func() {
-							pg.extraMu.Lock()
-							ensureBoardExtLocked(ex).reopen = boardReopenState{}
-							pg.extraMu.Unlock()
+							ensureBoardExt(ex).reopen = boardReopenState{}
 							ex.bumpChrome(s)
 						},
 					})
@@ -317,18 +307,14 @@ func (pg *Page) renderBoardGuardModals(s *state.App, p design.Palette, ex *board
 						ConfirmLabel: confirmLabel,
 						OnConfirm: func() {
 							fn := impact.OnConfirm
-							pg.extraMu.Lock()
-							ensureBoardExtLocked(ex).impactPreview = boardImpactPreviewState{}
-							pg.extraMu.Unlock()
+							ensureBoardExt(ex).impactPreview = boardImpactPreviewState{}
 							ex.bumpChrome(s)
 							if fn != nil {
 								fn()
 							}
 						},
 						OnCancel: func() {
-							pg.extraMu.Lock()
-							ensureBoardExtLocked(ex).impactPreview = boardImpactPreviewState{}
-							pg.extraMu.Unlock()
+							ensureBoardExt(ex).impactPreview = boardImpactPreviewState{}
 							ex.bumpChrome(s)
 						},
 					})

@@ -22,8 +22,7 @@ func (pg *Page) beginBodyCommentDraft(
 	startOffset, endOffset uint32,
 	quote string,
 ) {
-	pg.extraMu.Lock()
-	ext := ensureBoardExtLocked(ex)
+	ext := ensureBoardExt(ex)
 	ext.bodyCommentDraft = &blockeditor.PendingCommentDraft{
 		BlockID:     blockID,
 		StartOffset: startOffset,
@@ -33,7 +32,6 @@ func (pg *Page) beginBodyCommentDraft(
 	ext.bodyCommentRailOpen = true
 	ext.bodyCommentRailTab = blockeditor.CommentRailTabComments
 	ext.bodyCommentDraftSig.Set("")
-	pg.extraMu.Unlock()
 	ex.bumpModalMeta(s)
 }
 
@@ -45,13 +43,10 @@ func (pg *Page) submitBodyCommentDraft(
 	body string,
 ) {
 	body = strings.TrimSpace(body)
-	if body == "" {
+	if body == "" || s == nil || s.Bridge == nil || bodyID == "" {
 		return
 	}
-	if s == nil || s.Bridge == nil || bodyID == "" {
-		return
-	}
-	created, err := state.CallRPC[protocol.NoteCommentThread](context.Background(), s, protocol.EndpointNoteCommentCreate, protocol.NoteCommentCreateInput{
+	created, err := s.Bridge.Call(context.Background(), protocol.OpNoteCommentCreate, protocol.NoteCommentCreateInput{
 		ID:          bodyID,
 		BlockId:     draft.BlockID,
 		StartOffset: draft.StartOffset,
@@ -59,10 +54,8 @@ func (pg *Page) submitBodyCommentDraft(
 		Quote:       draft.Quote,
 		Body:        body,
 	})
-	pg.extraMu.Lock()
-	ext := ensureBoardExtLocked(ex)
+	ext := ensureBoardExt(ex)
 	if err != nil || created.ID == "" {
-		pg.extraMu.Unlock()
 		ext.bodyCommentDraftSig.Set(body)
 		s.NotifyError(locales.BoardCommentFailed(), err)
 		return
@@ -72,7 +65,6 @@ func (pg *Page) submitBodyCommentDraft(
 	ext.bodyActiveCommentID = string(created.ID)
 	ext.bodyCommentRailOpen = true
 	ext.bodyCommentRailTab = blockeditor.CommentRailTabComments
-	pg.extraMu.Unlock()
 	ex.bumpModalMeta(s)
 }
 
@@ -83,21 +75,16 @@ func (pg *Page) replyBodyComment(
 	commentID, body string,
 ) {
 	body = strings.TrimSpace(body)
-	if body == "" || commentID == "" {
+	if body == "" || commentID == "" || s == nil || s.Bridge == nil || bodyID == "" {
 		return
 	}
-	if s == nil || s.Bridge == nil || bodyID == "" {
-		return
-	}
-	updated, err := state.CallRPC[protocol.NoteCommentThread](context.Background(), s, protocol.EndpointNoteCommentReply, protocol.NoteCommentReplyInput{
+	updated, err := s.Bridge.Call(context.Background(), protocol.OpNoteCommentReply, protocol.NoteCommentReplyInput{
 		ID:        bodyID,
 		CommentId: protocol.NoteCommentId(commentID),
 		Body:      body,
 	})
-	pg.extraMu.Lock()
-	ext := ensureBoardExtLocked(ex)
+	ext := ensureBoardExt(ex)
 	if err != nil || updated.ID == "" {
-		pg.extraMu.Unlock()
 		ext.bodyCommentReplySig.Set(body)
 		s.NotifyError(locales.BoardCommentFailed(), err)
 		return
@@ -110,7 +97,6 @@ func (pg *Page) replyBodyComment(
 		}
 	}
 	ext.bodyComments[bodyID] = list
-	pg.extraMu.Unlock()
 	ex.bumpModalMeta(s)
 }
 
@@ -121,22 +107,16 @@ func (pg *Page) resolveBodyComment(
 	commentID string,
 	resolved bool,
 ) {
-	if commentID == "" {
+	if commentID == "" || s == nil || s.Bridge == nil || bodyID == "" {
 		return
 	}
-	if s == nil || s.Bridge == nil || bodyID == "" {
-		return
-	}
-	updated, err := state.CallRPC[protocol.NoteCommentThread](context.Background(), s, protocol.EndpointNoteCommentResolve, protocol.NoteCommentResolveInput{
+	updated, err := s.Bridge.Call(context.Background(), protocol.OpNoteCommentResolve, protocol.NoteCommentResolveInput{
 		ID:        bodyID,
 		CommentId: protocol.NoteCommentId(commentID),
 		Resolved:  resolved,
 	})
-	pg.extraMu.Lock()
-	ext := ensureBoardExtLocked(ex)
+	ext := ensureBoardExt(ex)
 	if err != nil || updated.ID == "" {
-		pg.extraMu.Unlock()
-
 		s.NotifyError(locales.BoardCommentFailed(), err)
 		return
 	}
@@ -148,7 +128,6 @@ func (pg *Page) resolveBodyComment(
 		}
 	}
 	ext.bodyComments[bodyID] = list
-	pg.extraMu.Unlock()
 	ex.bumpModalMeta(s)
 }
 
@@ -162,7 +141,7 @@ func (pg *Page) deleteBodyComment(
 		return
 	}
 	if s != nil && s.Bridge != nil && bodyID != "" {
-		_, err := s.Bridge.CallRaw(context.Background(), protocol.EndpointNoteCommentDelete.Op(), protocol.NoteCommentDeleteInput{
+		err := s.Bridge.CallVoid(context.Background(), protocol.OpNoteCommentDelete, protocol.NoteCommentDeleteInput{
 			ID:        bodyID,
 			CommentId: protocol.NoteCommentId(commentID),
 		})
@@ -171,8 +150,7 @@ func (pg *Page) deleteBodyComment(
 			return
 		}
 	}
-	pg.extraMu.Lock()
-	ext := ensureBoardExtLocked(ex)
+	ext := ensureBoardExt(ex)
 	list := ext.bodyComments[bodyID]
 	kept := make([]protocol.NoteCommentThread, 0, len(list))
 	for _, th := range list {
@@ -184,7 +162,6 @@ func (pg *Page) deleteBodyComment(
 	if ext.bodyActiveCommentID == commentID {
 		ext.bodyActiveCommentID = ""
 	}
-	pg.extraMu.Unlock()
 	ex.bumpModalMeta(s)
 }
 
@@ -274,10 +251,8 @@ func (pg *Page) renderBodyCollabToolbar(
 					style.Cursor(style.CursorPointer),
 				).
 				OnClick(func() {
-					pg.extraMu.Lock()
-					e := ensureBoardExtLocked(ex)
+					e := ensureBoardExt(ex)
 					e.bodyCommentRailOpen = !e.bodyCommentRailOpen
-					pg.extraMu.Unlock()
 					ex.bumpModalMeta(s)
 				}).
 				Children(func() {

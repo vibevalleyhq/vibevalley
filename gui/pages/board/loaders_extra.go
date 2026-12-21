@@ -8,11 +8,9 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/components/blockeditor"
 	bizboard "vibevalley.dev/vibevalley/gui/components/board"
-	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/note"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
 
 type boardLightboxState struct {
@@ -104,7 +102,7 @@ type boardExtState struct {
 	parity        *boardParityState
 }
 
-func ensureBoardExtLocked(ex *boardExtraState) *boardExtState {
+func ensureBoardExt(ex *boardExtraState) *boardExtState {
 	if ex.ext == nil {
 		ex.ext = &boardExtState{
 			bodyDocBlocks:       make(map[protocol.NoteId][]protocol.DocBlock),
@@ -148,18 +146,12 @@ func ensureBoardExtLocked(ex *boardExtraState) *boardExtState {
 }
 
 func (pg *Page) getExt() *boardExtState {
-	ex := pg.ensureExtra()
-	pg.extraMu.Lock()
-	defer pg.extraMu.Unlock()
-	return ensureBoardExtLocked(ex)
+	return ensureBoardExt(pg.ensureExtra())
 }
 
 // DisplayConfig returns the current Board/List display preferences.
 func (pg *Page) DisplayConfig() bizboard.DisplayConfig {
-	ex := pg.ensureExtra()
-	pg.extraMu.Lock()
-	defer pg.extraMu.Unlock()
-	return ensureBoardExtLocked(ex).displayConfig
+	return ensureBoardExt(pg.ensureExtra()).displayConfig
 }
 
 // SetDisplayConfig updates Board/List display preferences (GroupBy, Hierarchy, ShowClosed).
@@ -171,22 +163,14 @@ func (pg *Page) SetDisplayConfig(s *state.App, cfg bizboard.DisplayConfig) {
 		cfg.Hierarchy = "all"
 	}
 	ex := pg.ensureExtra()
-	pg.extraMu.Lock()
-	ext := ensureBoardExtLocked(ex)
-	ext.displayConfig = cfg
-	pg.extraMu.Unlock()
-	pg.mu.Lock()
+	ensureBoardExt(ex).displayConfig = cfg
 	pg.HideClosed = !cfg.ShowClosed
-	pg.mu.Unlock()
 	ex.bumpChrome(s)
 }
 
 // PulseFilter returns the active PulseBar filter preset.
 func (pg *Page) PulseFilter() bizboard.PulseFilter {
-	ex := pg.ensureExtra()
-	pg.extraMu.Lock()
-	defer pg.extraMu.Unlock()
-	return ensureBoardExtLocked(ex).pulseFilter
+	return ensureBoardExt(pg.ensureExtra()).pulseFilter
 }
 
 // SetPulseFilter switches the active PulseBar filter preset.
@@ -195,10 +179,97 @@ func (pg *Page) SetPulseFilter(s *state.App, next bizboard.PulseFilter) {
 		next = bizboard.PulseAll
 	}
 	ex := pg.ensureExtra()
-	pg.extraMu.Lock()
-	ensureBoardExtLocked(ex).pulseFilter = next
-	pg.extraMu.Unlock()
+	ensureBoardExt(ex).pulseFilter = next
 	ex.bumpChrome(s)
+}
+
+type bodyDocFetchResult struct {
+	hasBody    bool
+	bodyFailed bool
+	blocks     []protocol.DocBlock
+	hash       string
+	sugs       []protocol.Suggestion
+	comments   []protocol.NoteCommentThread
+	presences  []protocol.NotePresence
+
+	hasAcc  bool
+	baseDoc note.BaseDocument
+	accRows []bizboard.AcceptanceRow
+}
+
+func fetchIssueBodyDocData(ctx context.Context, s *state.App, iss protocol.Issue) bodyDocFetchResult {
+	var res bodyDocFetchResult
+	bodyID := iss.BodyNoteId
+	if !isSyntheticBodyNoteID(iss.Id, bodyID) {
+		res.hasBody = true
+		fc, err := s.Bridge.Call(ctx, protocol.OpNoteFileGet, protocol.NoteFileGetRequest{ID: bodyID, Path: note.DocFilePath})
+		doc, parseErr := note.ParseDocDocument(fc.Content)
+		if err != nil || parseErr != nil {
+			res.bodyFailed = true
+			return res
+		}
+		res.blocks = doc.Blocks
+		res.hash = fc.Hash
+		if all, err := s.Bridge.Call(ctx, protocol.OpNoteSuggestionList, protocol.NoteSuggestionListInput{
+			ID: bodyID,
+		}); err == nil {
+			for _, sg := range all {
+				if sg.Status == protocol.SuggestionStatusOpen {
+					res.sugs = append(res.sugs, sg)
+				}
+			}
+		}
+		if list, err := s.Bridge.Call(ctx, protocol.OpNoteCommentList, protocol.NoteCommentListInput{
+			ID: bodyID,
+		}); err == nil {
+			res.comments = list
+		}
+		if peers, err := s.Bridge.Call(ctx, protocol.OpNotePresenceList, protocol.NotePresenceFollowRequest{
+			ID: bodyID,
+		}); err == nil {
+			res.presences = peers
+		}
+	}
+
+	if iss.AcceptanceNoteId != nil && *iss.AcceptanceNoteId != "" {
+		accID := *iss.AcceptanceNoteId
+		if fc, err := s.Bridge.Call(ctx, protocol.OpNoteFileGet, protocol.NoteFileGetRequest{
+			ID:   accID,
+			Path: note.BaseFilePath,
+		}); err == nil {
+			if baseDoc, parseErr := note.ParseBaseDocument(fc.Content); parseErr == nil {
+				res.hasAcc = true
+				res.baseDoc = baseDoc
+				res.accRows = extractAcceptanceRowsFromBase(baseDoc)
+			}
+		}
+	}
+	return res
+}
+
+func applyIssueBodyDocResult(ex *boardExtraState, iss protocol.Issue, res bodyDocFetchResult) {
+	ext := ensureBoardExt(ex)
+	if res.hasBody {
+		bodyID := iss.BodyNoteId
+		if res.bodyFailed {
+			ext.bodyLoadFailed[bodyID] = true
+			return
+		}
+		delete(ext.bodyLoadFailed, bodyID)
+		if !ext.bodyFailed[bodyID] {
+			ext.bodyDocBlocks[bodyID] = res.blocks
+			ext.bodyDocHash[bodyID] = res.hash
+			ext.bodyDocLoaded[bodyID] = true
+		}
+		ext.bodySuggestions[bodyID] = res.sugs
+		ext.bodyComments[bodyID] = res.comments
+		ext.bodyPresences[bodyID] = res.presences
+	}
+	if res.hasAcc && iss.AcceptanceNoteId != nil && *iss.AcceptanceNoteId != "" {
+		accID := *iss.AcceptanceNoteId
+		ext.acceptanceDocRaw[accID] = res.baseDoc
+		ext.acceptanceRows[accID] = res.accRows
+	}
 }
 
 // LoadIssueBodyDoc synchronously fetches structure/doc.json, open suggestions, and acceptance rows for iss.
@@ -206,78 +277,14 @@ func (pg *Page) LoadIssueBodyDoc(s *state.App, iss protocol.Issue) {
 	if s == nil || s.Bridge == nil || iss.Id == "" {
 		return
 	}
-	pg.fetchIssueBodyDoc(s, iss)
-	pg.ensureExtra().bumpModalMeta(s)
-}
-
-func (pg *Page) fetchIssueBodyDoc(s *state.App, iss protocol.Issue) {
 	ex := pg.ensureExtra()
-	bodyID := iss.BodyNoteId
-	if !isSyntheticBodyNoteID(iss.Id, bodyID) {
-		fc, err := state.CallRPC[protocol.NoteFileContent](context.Background(), s, protocol.EndpointNoteFileGet, protocol.NoteFileGetRequest{ID: bodyID, Path: note.DocFilePath})
-		doc, parseErr := note.ParseDocDocument(fc.Content)
-		if err != nil || parseErr != nil {
-			pg.extraMu.Lock()
-			ensureBoardExtLocked(ex).bodyLoadFailed[bodyID] = true
-			pg.extraMu.Unlock()
-			return
-		}
-		var sugs []protocol.Suggestion
-		if all, err := state.CallRPC[[]protocol.Suggestion](context.Background(), s, protocol.EndpointNoteSuggestionList, protocol.NoteSuggestionListInput{
-			ID: bodyID,
-		}); err == nil {
-			for _, sg := range all {
-				if sg.Status == protocol.SuggestionStatusOpen {
-					sugs = append(sugs, sg)
-				}
-			}
-		}
-		var comments []protocol.NoteCommentThread
-		if list, err := state.CallRPC[[]protocol.NoteCommentThread](context.Background(), s, protocol.EndpointNoteCommentList, protocol.NoteCommentListInput{
-			ID: bodyID,
-		}); err == nil {
-			comments = list
-		}
-		var presences []protocol.NotePresence
-		if peers, err := state.CallRPC[[]protocol.NotePresence](context.Background(), s, protocol.EndpointNotePresenceList, protocol.NotePresenceFollowRequest{
-			ID: bodyID,
-		}); err == nil {
-			presences = peers
-		}
-		pg.extraMu.Lock()
-		ext := ensureBoardExtLocked(ex)
-		delete(ext.bodyLoadFailed, bodyID)
-		if !ext.bodyFailed[bodyID] {
-			ext.bodyDocBlocks[bodyID] = doc.Blocks
-			ext.bodyDocHash[bodyID] = fc.Hash
-			ext.bodyDocLoaded[bodyID] = true
-		}
-		ext.bodySuggestions[bodyID] = sugs
-		ext.bodyComments[bodyID] = comments
-		ext.bodyPresences[bodyID] = presences
-		pg.extraMu.Unlock()
-	}
-
-	if iss.AcceptanceNoteId != nil && *iss.AcceptanceNoteId != "" {
-		accID := *iss.AcceptanceNoteId
-		if fc, err := state.CallRPC[protocol.NoteFileContent](context.Background(), s, protocol.EndpointNoteFileGet, protocol.NoteFileGetRequest{
-			ID:   accID,
-			Path: note.BaseFilePath,
-		}); err == nil {
-			if baseDoc, parseErr := note.ParseBaseDocument(fc.Content); parseErr == nil {
-				rows := extractAcceptanceRowsFromBase(baseDoc)
-				pg.extraMu.Lock()
-				ext := ensureBoardExtLocked(ex)
-				ext.acceptanceDocRaw[accID] = baseDoc
-				ext.acceptanceRows[accID] = rows
-				pg.extraMu.Unlock()
-			}
-		}
-	}
+	res := fetchIssueBodyDocData(context.Background(), s, iss)
+	applyIssueBodyDocResult(ex, iss, res)
+	ex.bumpModalMeta(s)
 }
 
 func (pg *Page) ensureIssueBodyDocLoaded(s *state.App, iss protocol.Issue) {
-	if s == nil || s.Bridge == nil || iss.Id == "" || !platform.IsAppRunning() {
+	if s == nil || s.Bridge == nil || iss.Id == "" || !s.IsAppRunning() || !s.HasLiveWindow() {
 		return
 	}
 	bodyID := iss.BodyNoteId
@@ -287,39 +294,64 @@ func (pg *Page) ensureIssueBodyDocLoaded(s *state.App, iss protocol.Issue) {
 		return
 	}
 	ex := pg.ensureExtra()
-	pg.extraMu.Lock()
-	ext := ensureBoardExtLocked(ex)
+	ext := ensureBoardExt(ex)
 	if hasBody {
 		ext.bodyVisibleNote = bodyID
 	}
 	if hasBody && (ext.bodyDocLoaded[bodyID] || ext.bodyDocLoading[bodyID]) {
-		pg.extraMu.Unlock()
 		return
 	}
 	if hasBody {
 		delete(ext.bodyLoadFailed, bodyID)
 		ext.bodyDocLoading[bodyID] = true
 	}
-	if ex.tasks == nil {
-		ex.tasks = kitcore.NewTaskGroup(context.Background())
-	}
-	tg := ex.tasks
-	pg.extraMu.Unlock()
 
 	issCopy := iss
-	tg.Go("board-body-doc-"+string(iss.Id), func(_ context.Context) {
-		pg.fetchIssueBodyDoc(s, issCopy)
-		pg.extraMu.Lock()
-		if hasBody {
-			delete(ensureBoardExtLocked(ex).bodyDocLoading, bodyID)
-		}
-		pg.extraMu.Unlock()
-		if s.HasLiveWindow() {
-			s.UpdateOnMain(func() { ex.bumpModalMeta(s) })
-		} else {
-			s.WakeFromBackground()
-		}
+	pg.ensureTasks().Go("board-body-doc-"+string(iss.Id), func(ctx context.Context) {
+		callCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
+		res := fetchIssueBodyDocData(callCtx, s, issCopy)
+		cancel()
+		s.UpdateOnMain(func() {
+			applyIssueBodyDocResult(ex, issCopy, res)
+			if hasBody {
+				delete(ensureBoardExt(ex).bodyDocLoading, bodyID)
+			}
+			ex.bumpModalMeta(s)
+		})
 	})
+}
+
+type issueExtraFetchResult struct {
+	history     *protocol.IssueHistory
+	rawComments []protocol.IssueComment
+}
+
+func fetchIssueExtraData(ctx context.Context, s *state.App, issueID protocol.IssueId) issueExtraFetchResult {
+	var res issueExtraFetchResult
+	if list, err := s.Bridge.Call(ctx, protocol.OpIssueHistoryList, protocol.NoInput{}); err == nil {
+		for i := range list {
+			if list[i].Issue.Id == issueID {
+				h := list[i]
+				res.history = &h
+				break
+			}
+		}
+	}
+	if comments, err := s.Bridge.Call(ctx, protocol.OpIssueCommentList, protocol.IssueCommentListInput{Id: string(issueID)}); err == nil {
+		res.rawComments = comments
+	}
+	return res
+}
+
+func applyIssueExtraResult(ex *boardExtraState, issueID protocol.IssueId, res issueExtraFetchResult) {
+	ext := ensureBoardExt(ex)
+	if res.history != nil {
+		ext.historyByIssue[issueID] = res.history
+	}
+	if len(res.rawComments) > 0 {
+		ext.rawCommentsByIssue[issueID] = res.rawComments
+	}
+	ext.extraLoaded[issueID] = true
 }
 
 // LoadIssueExtra synchronously loads GitHub refs, history, runs, linked conversation, and raw comments for issueID.
@@ -327,66 +359,32 @@ func (pg *Page) LoadIssueExtra(s *state.App, issueID protocol.IssueId) {
 	if s == nil || s.Bridge == nil || issueID == "" {
 		return
 	}
-	pg.fetchIssueExtra(s, issueID)
-	pg.ensureExtra().bumpModalMeta(s)
-}
-
-func (pg *Page) fetchIssueExtra(s *state.App, issueID protocol.IssueId) {
 	ex := pg.ensureExtra()
-
-	var matchedHistory *protocol.IssueHistory
-	if list, err := state.CallRPC[[]protocol.IssueHistory](context.Background(), s, protocol.EndpointIssueHistoryList, struct{}{}); err == nil {
-		for i := range list {
-			if list[i].Issue.Id == issueID {
-				h := list[i]
-				matchedHistory = &h
-				break
-			}
-		}
-	}
-
-	rawComments, _ := state.CallRPC[[]protocol.IssueComment](context.Background(), s, protocol.EndpointIssueCommentList, protocol.IssueCommentListInput{Id: string(issueID)})
-
-	pg.extraMu.Lock()
-	ext := ensureBoardExtLocked(ex)
-	if matchedHistory != nil {
-		ext.historyByIssue[issueID] = matchedHistory
-	}
-	if len(rawComments) > 0 {
-		ext.rawCommentsByIssue[issueID] = rawComments
-	}
-	ext.extraLoaded[issueID] = true
-	pg.extraMu.Unlock()
+	res := fetchIssueExtraData(context.Background(), s, issueID)
+	applyIssueExtraResult(ex, issueID, res)
+	ex.bumpModalMeta(s)
 }
 
 func (pg *Page) ensureIssueExtraLoaded(s *state.App, issueID protocol.IssueId) {
-	if s == nil || s.Bridge == nil || issueID == "" || !platform.IsAppRunning() {
+	if s == nil || s.Bridge == nil || issueID == "" || !s.IsAppRunning() || !s.HasLiveWindow() {
 		return
 	}
 	ex := pg.ensureExtra()
-	pg.extraMu.Lock()
-	ext := ensureBoardExtLocked(ex)
+	ext := ensureBoardExt(ex)
 	if ext.extraLoaded[issueID] || ext.extraLoading[issueID] {
-		pg.extraMu.Unlock()
 		return
 	}
 	ext.extraLoading[issueID] = true
-	if ex.tasks == nil {
-		ex.tasks = kitcore.NewTaskGroup(context.Background())
-	}
-	tg := ex.tasks
-	pg.extraMu.Unlock()
 
-	tg.Go("board-issue-extra-"+string(issueID), func(_ context.Context) {
-		pg.fetchIssueExtra(s, issueID)
-		pg.extraMu.Lock()
-		delete(ensureBoardExtLocked(ex).extraLoading, issueID)
-		pg.extraMu.Unlock()
-		if s.HasLiveWindow() {
-			s.UpdateOnMain(func() { ex.bumpModalMeta(s) })
-		} else {
-			s.WakeFromBackground()
-		}
+	pg.ensureTasks().Go("board-issue-extra-"+string(issueID), func(ctx context.Context) {
+		callCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
+		res := fetchIssueExtraData(callCtx, s, issueID)
+		cancel()
+		s.UpdateOnMain(func() {
+			applyIssueExtraResult(ex, issueID, res)
+			delete(ensureBoardExt(ex).extraLoading, issueID)
+			ex.bumpModalMeta(s)
+		})
 	})
 }
 

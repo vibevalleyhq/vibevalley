@@ -12,7 +12,7 @@ import (
 
 // An empty page of results, a pending deletion and a new workspace are distinct.
 func (pg *Page) showBoardStart(s *state.App, ex *boardExtraState) bool {
-	b := s.Bridge.Board()
+	b := boardSliceGet(s)
 	if b == nil || b.Seq == 0 || len(b.Issues) != 0 || b.TotalIssues != 0 || b.BoardSummary.LaneCounts != (protocol.BoardLaneCounts{}) {
 		return false
 	}

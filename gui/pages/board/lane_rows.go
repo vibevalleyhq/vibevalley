@@ -117,10 +117,8 @@ func boardLaneRowEqual(a, b boardLaneRow) bool {
 }
 
 func (pg *Page) isBoardUnfiltered(cfg bizboard.DisplayConfig, pulse bizboard.PulseFilter, look bizboard.BoardLook) bool {
-	pg.mu.RLock()
 	scope := pg.Scope
 	repoFilter := pg.RepoFilter
-	pg.mu.RUnlock()
 	if strings.TrimSpace(pg.Filter.Peek()) != "" {
 		return false
 	}

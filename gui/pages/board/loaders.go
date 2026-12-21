@@ -9,11 +9,9 @@ import (
 	"time"
 
 	bizboard "vibevalley.dev/vibevalley/gui/components/board"
-	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
-	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
 
 func (pg *Page) shiftIssueScheduleDays(s *state.App, iss protocol.Issue, deltaDays int64) {
@@ -39,7 +37,7 @@ func (pg *Page) shiftIssueScheduleDays(s *state.App, iss protocol.Issue, deltaDa
 		protocol.SliceKindBoard,
 		fmt.Sprintf("board:sched:%s:%d", iss.Id, int64(nextStart)),
 		fmt.Sprintf("Reschedule %s (%+dd)", iss.Id, deltaDays),
-		protocol.EndpointIssueUpdate.Op(),
+		protocol.OpIssueUpdate.Op(),
 		protocol.IssueUpdateInput{
 			Id:      string(iss.Id),
 			StartAt: &nextStart,
@@ -49,40 +47,28 @@ func (pg *Page) shiftIssueScheduleDays(s *state.App, iss protocol.Issue, deltaDa
 	pg.ensureExtra().bumpAll(s)
 }
 
-func (pg *Page) fetchIssueMeta(s *state.App, issueID protocol.IssueId) (*protocol.IssueTimeline, *protocol.Changes) {
+func fetchIssueMetaData(ctx context.Context, s *state.App, issueID protocol.IssueId) (*protocol.IssueTimeline, *protocol.Changes) {
 	var tlPtr *protocol.IssueTimeline
-	if tl, err := state.CallRPC[protocol.IssueTimeline](context.Background(), s, protocol.EndpointIssueTimelineGet, protocol.IssueTimelineGetInput{Id: string(issueID)}); err == nil {
+	if tl, err := s.Bridge.Call(ctx, protocol.OpIssueTimelineGet, protocol.IssueTimelineGetInput{Id: string(issueID)}); err == nil {
 		tlPtr = &tl
 	}
 	var chPtr *protocol.Changes
-	if ch, err := state.CallRPC[protocol.Changes](context.Background(), s, protocol.EndpointIssueDiffGet, protocol.IssueDiffGetInput{Id: string(issueID)}); err == nil {
+	if ch, err := s.Bridge.Call(ctx, protocol.OpIssueDiffGet, protocol.IssueDiffGetInput{Id: string(issueID)}); err == nil {
 		chPtr = &ch
 	}
 	return tlPtr, chPtr
 }
 
 func (pg *Page) ensureBoardCommentsLoaded(s *state.App, issueID protocol.IssueId) {
-	if s == nil || s.Bridge == nil || issueID == "" || !platform.IsAppRunning() {
+	if s == nil || s.Bridge == nil || issueID == "" || !s.IsAppRunning() || !s.HasLiveWindow() {
 		return
 	}
 	ex := pg.ensureExtra()
-	pg.extraMu.Lock()
 	if ex.commentsLoaded[issueID] || ex.commentsLoading[issueID] {
-		pg.extraMu.Unlock()
 		return
 	}
-	if ex.tasks == nil {
-		ex.tasks = kitcore.NewTaskGroup(context.Background())
-	}
 	ex.commentsLoading[issueID] = true
-	tg := ex.tasks
-	pg.extraMu.Unlock()
-
-	tg.Go("board-comments-"+string(issueID), func(ctx context.Context) {
-		callCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-		defer cancel()
-		items, err := state.CallRPC[[]protocol.IssueComment](callCtx, s, protocol.EndpointIssueCommentList, protocol.IssueCommentListInput{Id: string(issueID)})
-		pg.extraMu.Lock()
+	pg.callAsync(s, "comments-"+string(issueID), 5*time.Second, protocol.OpIssueCommentList, protocol.IssueCommentListInput{Id: string(issueID)}, func(items []protocol.IssueComment, err error) {
 		delete(ex.commentsLoading, issueID)
 		ex.commentsLoaded[issueID] = true
 		if err == nil && len(items) > 0 {
@@ -100,50 +86,38 @@ func (pg *Page) ensureBoardCommentsLoaded(s *state.App, issueID protocol.IssueId
 			}
 			ex.localComments[issueID] = merged
 		}
-		pg.extraMu.Unlock()
-		s.WakeFromBackground()
+		ex.bumpModalMeta(s)
 	})
 }
 
 func (pg *Page) ensureBoardIssueDetailsLoaded(s *state.App, issueID protocol.IssueId) {
-	if s == nil || s.Bridge == nil || issueID == "" || !platform.IsAppRunning() {
+	if s == nil || s.Bridge == nil || issueID == "" || !s.IsAppRunning() || !s.HasLiveWindow() {
 		return
 	}
 	ex := pg.ensureExtra()
-	pg.extraMu.Lock()
 	if ex.loadingMeta[issueID] {
-		pg.extraMu.Unlock()
 		return
 	}
 	_, hasTL := ex.timelineByIssue[issueID]
 	_, hasDiff := ex.diffByIssue[issueID]
 	if hasTL && hasDiff {
-		pg.extraMu.Unlock()
 		return
 	}
-	if ex.tasks == nil {
-		ex.tasks = kitcore.NewTaskGroup(context.Background())
-	}
 	ex.loadingMeta[issueID] = true
-	tg := ex.tasks
-	pg.extraMu.Unlock()
-
-	tg.Go("board-issue-meta-"+string(issueID), func(_ context.Context) {
-		tl, ch := pg.fetchIssueMeta(s, issueID)
-		pg.extraMu.Lock()
-		delete(ex.loadingMeta, issueID)
-		if tl != nil {
-			ex.timelineByIssue[issueID] = tl
-		}
-		if ch != nil {
-			ex.diffByIssue[issueID] = ch
-		}
-		pg.extraMu.Unlock()
-		if s.HasLiveWindow() {
-			s.UpdateOnMain(func() { ex.bumpModalMeta(s) })
-		} else {
-			s.WakeFromBackground()
-		}
+	pg.ensureTasks().Go("board-issue-meta-"+string(issueID), func(ctx context.Context) {
+		callCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
+		tl, ch := fetchIssueMetaData(callCtx, s, issueID)
+		cancel()
+		s.UpdateOnMain(func() {
+			delete(ex.loadingMeta, issueID)
+			if tl != nil {
+				ex.timelineByIssue[issueID] = tl
+			}
+			if ch != nil {
+				ex.diffByIssue[issueID] = ch
+			}
+			ex.bumpModalMeta(s)
+		})
 	})
 }
 
@@ -153,15 +127,13 @@ func (pg *Page) LoadIssueDetails(s *state.App, issueID protocol.IssueId) {
 		return
 	}
 	ex := pg.ensureExtra()
-	tl, ch := pg.fetchIssueMeta(s, issueID)
-	pg.extraMu.Lock()
+	tl, ch := fetchIssueMetaData(context.Background(), s, issueID)
 	if tl != nil {
 		ex.timelineByIssue[issueID] = tl
 	}
 	if ch != nil {
 		ex.diffByIssue[issueID] = ch
 	}
-	pg.extraMu.Unlock()
 	ex.bumpModalMeta(s)
 }
 
@@ -171,46 +143,29 @@ func (pg *Page) LoadBoardTriage(s *state.App) {
 		return
 	}
 	ex := pg.ensureExtra()
-	if items, err := state.CallRPC[[]protocol.BacklogTriageSuggestion](context.Background(), s, protocol.EndpointIssueTriageList, struct{}{}); err == nil {
-		pg.extraMu.Lock()
+	if items, err := s.Bridge.Call(context.Background(), protocol.OpIssueTriageList, protocol.NoInput{}); err == nil {
 		ex.triageItems = items
 		ex.triageLoaded = true
-		pg.extraMu.Unlock()
 		ex.bumpChrome(s)
 	}
 }
 
 func (pg *Page) scheduleBoardTriageLoad(s *state.App) {
-	if s == nil || s.Bridge == nil || !platform.IsAppRunning() {
+	if s == nil || s.Bridge == nil || !s.IsAppRunning() || !s.HasLiveWindow() {
 		return
 	}
 	ex := pg.ensureExtra()
-	pg.extraMu.Lock()
 	if ex.triageLoaded || ex.triageLoading {
-		pg.extraMu.Unlock()
 		return
 	}
 	ex.triageLoading = true
-	if ex.tasks == nil {
-		ex.tasks = kitcore.NewTaskGroup(context.Background())
-	}
-	tg := ex.tasks
-	pg.extraMu.Unlock()
-
-	tg.Go("board-triage-list", func(_ context.Context) {
-		items, err := state.CallRPC[[]protocol.BacklogTriageSuggestion](context.Background(), s, protocol.EndpointIssueTriageList, struct{}{})
-		pg.extraMu.Lock()
+	pg.callAsync(s, "triage-list", 5*time.Second, protocol.OpIssueTriageList, protocol.NoInput{}, func(items []protocol.BacklogTriageSuggestion, err error) {
 		ex.triageLoading = false
 		ex.triageLoaded = true
 		if err == nil {
 			ex.triageItems = items
 		}
-		pg.extraMu.Unlock()
-		if s.HasLiveWindow() {
-			s.UpdateOnMain(func() { ex.bumpChrome(s) })
-		} else {
-			s.WakeFromBackground()
-		}
+		ex.bumpChrome(s)
 	})
 }
 
@@ -219,12 +174,10 @@ func (pg *Page) ConfirmBoardTriage(s *state.App, id string) {
 	if s == nil || s.Bridge == nil || id == "" {
 		return
 	}
-	_, err := s.Bridge.CallRaw(context.Background(), protocol.EndpointIssueTriageConfirm.Op(), protocol.BacklogTriageConfirmInput{Id: id})
+	_, err := s.Bridge.Call(context.Background(), protocol.OpIssueTriageConfirm, protocol.BacklogTriageConfirmInput{Id: id})
 	if err == nil {
 		ex := pg.ensureExtra()
-		pg.extraMu.Lock()
 		ex.triageItems = filterOutTriage(ex.triageItems, id)
-		pg.extraMu.Unlock()
 		ex.bumpChrome(s)
 	}
 }
@@ -234,12 +187,10 @@ func (pg *Page) DismissBoardTriage(s *state.App, id string) {
 	if s == nil || s.Bridge == nil || id == "" {
 		return
 	}
-	_, err := s.Bridge.CallRaw(context.Background(), protocol.EndpointIssueTriageDismiss.Op(), protocol.BacklogTriageDismissInput{Id: id})
+	err := s.Bridge.CallVoid(context.Background(), protocol.OpIssueTriageDismiss, protocol.BacklogTriageDismissInput{Id: id})
 	if err == nil {
 		ex := pg.ensureExtra()
-		pg.extraMu.Lock()
 		ex.triageItems = filterOutTriage(ex.triageItems, id)
-		pg.extraMu.Unlock()
 		ex.bumpChrome(s)
 	}
 }
@@ -250,13 +201,10 @@ func (pg *Page) SwitchBoardMode(s *state.App, nextMode string) {
 		nextMode = "kanban"
 	}
 	ex := pg.ensureExtra()
-	pg.mu.Lock()
 	pg.Mode = nextMode
 	sel := pg.SelectedIssueID
-	pg.mu.Unlock()
 
-	pg.extraMu.Lock()
-	ux := ensureBoardUXLocked(ex)
+	ux := ensureBoardUX(ex)
 	targetID := sel
 	if targetID == "" {
 		targetID = ex.kb.FocusedID
@@ -268,10 +216,9 @@ func (pg *Page) SwitchBoardMode(s *state.App, nextMode string) {
 		ex.kb.FocusedID = targetID
 		ux.lastActiveIssueID = targetID
 	}
-	pg.extraMu.Unlock()
 
 	if s != nil && targetID != "" && s.Bridge != nil {
-		if board := s.Bridge.Board(); board != nil {
+		if board := boardSlicePeek(s); board != nil {
 			filtered, _ := pg.effectiveBoardSnap(s, board)
 			pg.scrollBoardModeToIssue(s, nextMode, board, filtered, targetID)
 		}
@@ -368,9 +315,7 @@ func (pg *Page) activeBoardFilterTags(s *state.App) []string {
 			tags = append(tags, uxText(s, "搜索: "+q, "Search: "+q))
 		}
 	}
-	pg.mu.RLock()
 	scope, repo := pg.Scope, pg.RepoFilter
-	pg.mu.RUnlock()
 	switch scope {
 	case "active":
 		tags = append(tags, locales.BoardActive())
@@ -393,14 +338,10 @@ func (pg *Page) ClearBoardFilters(s *state.App) {
 	if pg.Filter != nil {
 		pg.Filter.Set("")
 	}
-	pg.mu.Lock()
 	pg.Scope = "all"
 	pg.RepoFilter = ""
-	pg.mu.Unlock()
 	ex := pg.ensureExtra()
-	pg.extraMu.Lock()
-	ensureBoardExtLocked(ex).pulseFilter = bizboard.PulseAll
-	pg.extraMu.Unlock()
+	ensureBoardExt(ex).pulseFilter = bizboard.PulseAll
 	ex.bumpChrome(s)
 }
 

@@ -16,9 +16,7 @@ func (pg *Page) renderBoardCreateBar(s *state.App, p design.Palette, repoFilter 
 func (pg *Page) renderIssuePeekModal(s *state.App, p design.Palette, iss *protocol.Issue) {
 	ex := pg.ensureExtra()
 	dismissPeek := func() {
-		pg.extraMu.Lock()
 		ex.kb.Overlay = IssueOverlayTransition(ex.kb.Overlay, IssueOverlayEvent{Kind: "dismiss"})
-		pg.extraMu.Unlock()
 		if s != nil && s.Env != nil && s.Env.Layers != nil {
 			s.Env.Layers.Remove("board-issue-peek")
 		}
@@ -97,9 +95,7 @@ func (pg *Page) renderBoardShortcutsModal(s *state.App, p design.Palette) {
 		CloseLabel: locales.CommonClose(),
 		Width:      360,
 		OnClose: func() {
-			pg.extraMu.Lock()
 			ex.kb.HelpOpen = false
-			pg.extraMu.Unlock()
 		},
 		Body: func() {
 			myui.Column().Label("shortcuts").Style(style.Gap(8), style.Width(style.Percent(100)), style.MinWidth(0)).Children(func() {

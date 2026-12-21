@@ -17,10 +17,9 @@ import (
 
 // Render mounts the Dashboard Overview/Retro/Runs route inside the desktop Shell.
 func (st *Page) Render(s *state.App) {
+	st.mountStampWatchers(s)
 	p := s.Env.Palette
 	readTab := func() string {
-		st.mu.Lock()
-		defer st.mu.Unlock()
 		if strings.HasPrefix(s.SubRoute, "/retro") {
 			st.tab = "retro"
 		} else if strings.HasPrefix(s.SubRoute, "/runs") {
@@ -37,29 +36,22 @@ func (st *Page) Render(s *state.App) {
 		Style(style.Grow(1), style.MinHeight(0), style.Height(style.Percent(100)), style.Background(p.Page)).
 		Children(func() {
 			myui.Dynamic(func() {
-				s.TrackSlices(protocol.SliceMaskBoard | protocol.SliceMaskSessions | protocol.SliceMaskCollab | protocol.SliceMaskInbox)
-				sessionsSlice := s.Bridge.Sessions()
-				if sessionsSlice == nil {
-					sessionsSlice = &protocol.SessionsSlice{}
-				}
+				s.TrackRev()
+				sessionsSlice := sessionsSliceGet(s)
 				renderDashboardHeader(s, p, st, readTab(), countWorkingSessions(sessionsSlice.Sessions))
 			})
 			myui.DynamicOn(func() string {
-				s.TrackSlices(protocol.SliceMaskBoard | protocol.SliceMaskSessions | protocol.SliceMaskCollab | protocol.SliceMaskInbox)
+				s.TrackRev()
 				return readTab()
 			}, func(tab string) {
 				myui.Box().Style(style.Grow(1), style.Width(style.Percent(100)), style.MinHeight(0)).Children(func() {
 					s.PersistentScroll(p, "dashboard:"+tab, func() {
-						s.TrackSlices(protocol.SliceMaskBoard | protocol.SliceMaskSessions | protocol.SliceMaskCollab | protocol.SliceMaskInbox)
+						s.TrackRev()
 						switch tab {
 						case "retro":
 							renderDashboardRetro(s, p, st)
 						case "runs":
-							sessionsSlice := s.Bridge.Sessions()
-							if sessionsSlice == nil {
-								sessionsSlice = &protocol.SessionsSlice{}
-							}
-							renderDashboardRuns(s, p, st, sessionsSlice)
+							renderDashboardRuns(s, p, st)
 						default:
 							renderDashboardOverview(s, p, st)
 						}
@@ -67,6 +59,20 @@ func (st *Page) Render(s *state.App) {
 				})
 			})
 		})
+}
+
+func (st *Page) mountStampWatchers(s *state.App) {
+	if s == nil || s.Store == nil || s.Store.Stamps == nil {
+		return
+	}
+	issuesStamp := s.Store.Stamps.Select(func(d *protocol.DomainStamps) int64 { return d.Issues })
+	myui.Watch(issuesStamp.Get, func(cur, prev int64) {
+		if cur > 0 && cur != prev {
+			st.digestLoaded = false
+			st.retro = nil
+			s.Bump()
+		}
+	})
 }
 
 func renderDashboardHeader(s *state.App, p design.Palette, st *Page, tab string, activeCount int) {
@@ -105,9 +111,7 @@ func renderDashboardHeader(s *state.App, p design.Palette, st *Page, tab string,
 						{ID: "retro", Label: locales.DashboardRetro(), TestLabel: "Retro"},
 						{ID: "runs", Label: locales.DashboardRuns(), TestLabel: "Runs", Count: activeCount},
 					}, tab, func(next string) {
-						st.mu.Lock()
 						st.tab = next
-						st.mu.Unlock()
 						s.SubRoute = ""
 						s.Bump()
 					}, p)
@@ -241,9 +245,7 @@ func renderDashboardPulseCard(
 				})
 				if len(working) > 0 {
 					myui.ButtonBase().Label("Open Runs").Style(style.Cursor(style.CursorPointer)).OnClick(func() {
-						st.mu.Lock()
 						st.tab = "runs"
-						st.mu.Unlock()
 						s.Bump()
 					}).Children(func() {
 						design.Text(locales.DashboardRuns(), design.RoleMuted, p, style.SingleLine(true))
@@ -307,18 +309,9 @@ func renderDashboardPulseCard(
 }
 
 func renderDashboardOverviewUX(s *state.App, p design.Palette, st *Page) {
-	board := s.Bridge.Board()
-	if board == nil {
-		board = &protocol.BoardSlice{}
-	}
-	sessionsSlice := s.Bridge.Sessions()
-	if sessionsSlice == nil {
-		sessionsSlice = &protocol.SessionsSlice{}
-	}
-	inbox := s.Bridge.Inbox()
-	if inbox == nil {
-		inbox = &protocol.InboxSlice{}
-	}
+	board := boardSliceGet(s)
+	sessionsSlice := sessionsSliceGet(s)
+	inbox := inboxSliceGet(s)
 
 	working := workingSessionsOf(sessionsSlice.Sessions)
 	waitingCount := countWaitingInbox(inbox.Items)
@@ -366,9 +359,7 @@ func renderDashboardOverviewUX(s *state.App, p design.Palette, st *Page) {
 		ctaHeadline = uxText(s, fmt.Sprintf("当前有 %d 个 Agent 会话正在执行中。", len(working)), fmt.Sprintf("%d active agent session(s) running.", len(working)))
 		ctaLabel, ctaIcon = uxText(s, "查看运行脉冲", "View Active Runs"), "play"
 		ctaAction = func() {
-			st.mu.Lock()
 			st.tab, st.runsFilter = "runs", "active"
-			st.mu.Unlock()
 			s.Bump()
 		}
 	} else {
@@ -554,9 +545,7 @@ func renderDashboardSecondaryCollapsible(
 		}
 		myui.Row().Label("dashboard-kpi-row").Style(style.Width(style.Percent(100)), style.Gap(12)).Children(func() {
 			renderDashboardKpiCard("dashboard-kpi-working", "log", locales.DashboardRunningSessions(), fmt.Sprintf("%d", len(working)), "", false, func() {
-				st.mu.Lock()
 				st.tab, st.runsFilter = "runs", "active"
-				st.mu.Unlock()
 				s.Bump()
 			}, p)
 			renderDashboardKpiCard("dashboard-kpi-waiting", "chat", locales.DashboardWaitingOnYou(), fmt.Sprintf("%d", waitingCount), "", waitingCount > 0, func() {
