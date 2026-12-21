@@ -25,7 +25,6 @@ func TestSidebarPreviewsRespectVisibilityAndOrder(t *testing.T) {
 	st.SetOnDomainDirty(func(mask protocol.SliceMask, _ []protocol.DomainStampKind) { synced |= mask })
 	svc := openChannelService(ctx, channelDeps{
 		ChannelRepo: st.Channel, UserRepo: st.User, Clock: clock,
-		MarkDirty: func(mask protocol.SliceMask) { synced |= mask },
 	})
 
 	for _, id := range []string{"manual", "alpha", "beta", "archive"} {

@@ -11,31 +11,6 @@ import (
 	"vibevalley.dev/vibevalley/pkg/db"
 )
 
-// MessageLocation holds (ChannelID, Number) for a channel_message.
-type MessageLocation struct {
-	ChannelID string
-	Number    int64
-}
-
-// MessageReceipt holds notification read receipt status for a message.
-type MessageReceipt struct {
-	UpdatedAt  *int64
-	Superseded bool
-}
-
-// AgentWakeRecord holds an agent->agent waking delivery record after the last user message.
-type AgentWakeRecord struct {
-	ChannelID string
-	Recipient protocol.ParticipantId
-	CreatedAt int64
-}
-
-// ChannelNumberKey addresses a message by (ChannelID, Number).
-type ChannelNumberKey struct {
-	ChannelID string
-	Number    int64
-}
-
 // ChannelRepo provides SQLite persistence for channels, threads, direct messages,
 // unified room participants/cursors, messages, mentions, and deliveries.
 type ChannelRepo struct {
@@ -147,14 +122,6 @@ func (s *ChannelRepo) CreateDirectInTx(ctx context.Context, tx *db.Tx, id string
 	}
 	s.db.markTxDirty(tx, protocol.SliceMaskCollab, protocol.StampChannels)
 	return nil
-}
-
-func (s *ChannelRepo) ClearDefaultInTx(ctx context.Context, tx *db.Tx) error {
-	return wrapErr("channel.clear_default", sqliteQ(tx).ChannelClearDefault(ctx))
-}
-
-func (s *ChannelRepo) MakeDefaultInTx(ctx context.Context, tx *db.Tx, id string) error {
-	return wrapErr("channel.make_default", sqliteQ(tx).ChannelMakeDefault(ctx, id))
 }
 
 func (s *ChannelRepo) UpdateChannelInTx(ctx context.Context, tx *db.Tx, id string, description, repo, orchestrator *string, at int64) error {
@@ -310,25 +277,6 @@ func (s *ChannelRepo) AllChannelsWithReadCursor(ctx context.Context, participant
 	return out, nil
 }
 
-func (s *ChannelRepo) RecentChannels(ctx context.Context, n int64) ([]ChannelRow, error) {
-	if n <= 0 {
-		return nil, nil
-	}
-	rows, err := sqliteQ(s.db.reader()).ChannelListRecent(ctx, n)
-	if err != nil {
-		return nil, wrapErr("channel.recent", err)
-	}
-	out := make([]ChannelRow, 0, len(rows))
-	for _, r := range rows {
-		ch, err := decodeChannelRow(sqlitegen.ChannelGetByIDRow(r))
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, ch)
-	}
-	return out, nil
-}
-
 func (s *ChannelRepo) TouchChannelInTx(ctx context.Context, tx *db.Tx, id string, number int64) error {
 	err := sqliteQ(tx).ChannelTouch(ctx, sqlitegen.ChannelTouchParams{
 		Number: sql.NullInt64{Int64: number, Valid: true},
@@ -414,37 +362,6 @@ func (s *ChannelRepo) DeleteChannelInTx(ctx context.Context, tx *db.Tx, id strin
 	}
 	s.db.markTxDirty(tx, protocol.SliceMaskCollab, protocol.StampChannels)
 	return nil
-}
-
-func (s *ChannelRepo) TopicThreadsIn(ctx context.Context, id string) (int64, error) {
-	n, err := sqliteQ(s.db.reader()).ChannelCountTopicThreads(ctx, sql.NullString{String: id, Valid: true})
-	return n, wrapErr("channel.topic_threads_in", err)
-}
-
-func (s *ChannelRepo) UnreadOf(ctx context.Context, participant, channelID string) ([]UnreadRow, error) {
-	rows, err := sqliteQ(s.db.reader()).ChannelListUnreadOf(ctx, sqlitegen.ChannelListUnreadOfParams{
-		Participant: participant,
-		ChannelID:   channelID,
-	})
-	if err != nil {
-		return nil, wrapErr("channel.unread_of", err)
-	}
-	var out []UnreadRow
-	for _, r := range rows {
-		ty, err := parseEnum("channel.type", r.ChannelType, protocol.ParseChannelType)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, UnreadRow{
-			Type:             ty,
-			RootNumber:       optInt64Ptr(r.RootNumber),
-			ChannelName:      r.ChannelName,
-			Unread:           r.Unread,
-			MentionsYou:      r.MentionsYou != 0,
-			LatestSenderName: optStringPtr(r.LatestSenderName),
-		})
-	}
-	return out, nil
 }
 
 // --- Participants, mentions, and read cursors ---
@@ -534,25 +451,6 @@ func upsertDirectoryAndOptionalRoomOn(ctx context.Context, exec db.Executor, p P
 	return nil
 }
 
-func addMemberOn(ctx context.Context, exec db.Executor, channelID, participant string, from int64, isHome bool) error {
-	dir, err := directoryParticipantRow(ctx, exec, participant)
-	if err != nil {
-		return err
-	}
-	kind, name, agentID, joinedAt := inferParticipantIdentity(participant, dir, 0)
-	err = sqliteQ(exec).ChannelAddMember(ctx, sqlitegen.ChannelAddMemberParams{
-		ChannelID:     channelID,
-		ParticipantID: participant,
-		Kind:          string(kind),
-		Name:          name,
-		AgentID:       nullString(agentID),
-		IsHome:        isHome,
-		FromNumber:    sql.NullInt64{Int64: from, Valid: true},
-		JoinedAt:      joinedAt,
-	})
-	return wrapErr("channel.upsert_room_participant", err)
-}
-
 func setReadCursorOn(ctx context.Context, exec db.Executor, participant, channelID string, upto, at int64) error {
 	dir, err := directoryParticipantRow(ctx, exec, participant)
 	if err != nil {
@@ -570,12 +468,6 @@ func setReadCursorOn(ctx context.Context, exec db.Executor, participant, channel
 		JoinedAt:      joinedAt,
 	})
 	return wrapErr("channel.upsert_room_participant", err)
-}
-
-func (s *ChannelRepo) UpsertParticipant(ctx context.Context, p ParticipantRow) error {
-	return s.db.WriteTx(ctx, protocol.SliceMaskCollab, []protocol.DomainStampKind{protocol.StampChannels}, func(tx *db.Tx) error {
-		return upsertDirectoryAndOptionalRoomOn(ctx, tx, p)
-	})
 }
 
 func (s *ChannelRepo) UpsertParticipantInTx(ctx context.Context, tx *db.Tx, p ParticipantRow) error {
@@ -610,41 +502,6 @@ func (s *ChannelRepo) Participants(ctx context.Context) ([]ParticipantRow, error
 	return out, nil
 }
 
-func (s *ChannelRepo) ParticipantLeftInTx(ctx context.Context, tx *db.Tx, id string, at int64) error {
-	err := sqliteQ(tx).ChannelMarkParticipantLeft(ctx, sqlitegen.ChannelMarkParticipantLeftParams{
-		LeftAt:        sql.NullInt64{Int64: at, Valid: true},
-		ParticipantID: id,
-	})
-	return wrapErr("channel.participant_left", err)
-}
-
-func (s *ChannelRepo) AddMember(ctx context.Context, channelID, participant string, from int64) error {
-	return s.db.WriteTx(ctx, protocol.SliceMaskCollab, []protocol.DomainStampKind{protocol.StampChannels}, func(tx *db.Tx) error {
-		return addMemberOn(ctx, tx, channelID, participant, from, false)
-	})
-}
-
-func (s *ChannelRepo) AddMemberInTx(ctx context.Context, tx *db.Tx, channelID, participant string, from int64, isHome bool) error {
-	return addMemberOn(ctx, tx, channelID, participant, from, isHome)
-}
-
-func (s *ChannelRepo) RemoveMemberInTx(ctx context.Context, tx *db.Tx, channelID, participant string, at int64) error {
-	err := sqliteQ(tx).ChannelRemoveMember(ctx, sqlitegen.ChannelRemoveMemberParams{
-		LeftAt:        sql.NullInt64{Int64: at, Valid: true},
-		ParticipantID: participant,
-		ChannelID:     channelID,
-	})
-	return wrapErr("channel.remove_member", err)
-}
-
-func (s *ChannelRepo) RemoveFromAllInTx(ctx context.Context, tx *db.Tx, participant string, at int64) error {
-	err := sqliteQ(tx).ChannelRemoveMemberFromAll(ctx, sqlitegen.ChannelRemoveMemberFromAllParams{
-		LeftAt:        sql.NullInt64{Int64: at, Valid: true},
-		ParticipantID: participant,
-	})
-	return wrapErr("channel.remove_from_all", err)
-}
-
 func (s *ChannelRepo) InsertMentionInTx(ctx context.Context, tx *db.Tx, message, target string) error {
 	err := sqliteQ(tx).ChannelInsertMention(ctx, sqlitegen.ChannelInsertMentionParams{
 		MessageID: message, TargetID: target,
@@ -664,19 +521,6 @@ func (s *ChannelRepo) SetReadCursor(ctx context.Context, participant, channelID 
 
 func (s *ChannelRepo) SetReadCursorInTx(ctx context.Context, tx *db.Tx, participant, channelID string, upto, at int64) error {
 	return setReadCursorOn(ctx, tx, participant, channelID, upto, at)
-}
-
-func (s *ChannelRepo) ReadCursor(ctx context.Context, participant, channelID string) (*int64, error) {
-	n, err := sqliteQ(s.db.reader()).ChannelGetReadCursor(ctx, sqlitegen.ChannelGetReadCursorParams{
-		ChannelID: channelID, ParticipantID: participant,
-	})
-	if db.IsNotFound(err) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, wrapErr("channel.read_cursor", err)
-	}
-	return &n, nil
 }
 
 func (s *ChannelRepo) MarkUnreadInTx(ctx context.Context, tx *db.Tx, participant, channelID string, upto, at int64) error {

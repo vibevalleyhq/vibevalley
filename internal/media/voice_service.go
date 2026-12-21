@@ -4,8 +4,6 @@ package media
 
 import (
 	"context"
-	"encoding/json"
-	"fmt"
 	"strings"
 	"sync"
 
@@ -24,23 +22,6 @@ type VoiceDeps struct {
 	MarkDirty   func(protocol.SliceMask)
 }
 
-// VoiceFastTool describes one of the low-latency fast tools available during a live voice call.
-type VoiceFastTool struct {
-	Name        string `json:"name"`
-	Description string `json:"description"`
-}
-
-// VoiceFastTools lists the canonical fast tools exposed to live voice workflows.
-var VoiceFastTools = []VoiceFastTool{
-	{Name: "status_summary", Description: "Summarize active issues, sessions, and unread messages."},
-	{Name: "list_issues", Description: "List open issues on the board."},
-	{Name: "create_issue", Description: "Create a new issue on the board."},
-	{Name: "send_message", Description: "Post a message into a collaboration channel."},
-	{Name: "list_notes", Description: "List recent notes."},
-	{Name: "read_note", Description: "Read a note summary by id."},
-	{Name: "stop_session", Description: "Stop a running coding session."},
-}
-
 // VoiceCallPort abstracts the active live voice transport (MOSS Live or fake test port).
 type VoiceCallPort interface {
 	StartCall(ctx context.Context, agentID string) error
@@ -57,13 +38,8 @@ type VoiceCallControls interface {
 	ActiveTask() string
 }
 
-// VoiceDelegationRunner executes delegated voice tool calls asynchronously against server domains.
-type VoiceDelegationRunner interface {
-	ExecuteTool(ctx context.Context, toolName string, args json.RawMessage) (string, error)
-}
-
-// VoiceService coordinates live voice call state transitions and fast-tool delegation
-// directly over its owned VoiceRuntime without maintaining a shadow LiveVoiceState mirror.
+// VoiceService coordinates live voice call state transitions directly over its owned VoiceRuntime
+// without maintaining a shadow LiveVoiceState mirror.
 type VoiceService struct {
 	mu          sync.Mutex
 	readiness   func() map[protocol.Feature]protocol.Readiness
@@ -73,7 +49,6 @@ type VoiceService struct {
 	port        VoiceCallPort
 	nextSeq     func(ctx context.Context) int64
 	markDirty   func(protocol.SliceMask)
-	runner      VoiceDelegationRunner
 
 	agentID    string
 	stopReason string
@@ -138,13 +113,6 @@ func callStateFromLive(ms LiveVoiceState, stopReason string) (protocol.CallState
 func (v *VoiceService) SetPort(port VoiceCallPort) {
 	v.mu.Lock()
 	v.port = port
-	v.mu.Unlock()
-}
-
-// SetRunner attaches the VoiceDelegationRunner for fast workspace tools.
-func (v *VoiceService) SetRunner(r VoiceDelegationRunner) {
-	v.mu.Lock()
-	v.runner = r
 	v.mu.Unlock()
 }
 
@@ -244,13 +212,6 @@ func (v *VoiceService) NotifyTaskUpdate(ctx context.Context) {
 	v.mu.Unlock()
 	st, rs := callStateFromLive(v.rt.LiveState(""), stopReason)
 	v.emit(ctx, st, rs)
-}
-
-// FastTools returns the canonical VoiceFastTools.
-func (v *VoiceService) FastTools() []VoiceFastTool {
-	cp := make([]VoiceFastTool, len(VoiceFastTools))
-	copy(cp, VoiceFastTools)
-	return cp
 }
 
 // Start transitions the call into Connecting -> Live via VoiceCallPort (if configured).
@@ -425,25 +386,9 @@ func (v *VoiceService) SayCall(ctx context.Context, req protocol.VoiceCallSayInp
 	return v.CallStatus(), nil
 }
 
-// DelegateTool invokes one of the fast workspace tools through VoiceDelegationRunner.
-func (v *VoiceService) DelegateTool(ctx context.Context, toolName string, args json.RawMessage) (string, error) {
-	v.mu.Lock()
-	runner := v.runner
-	v.mu.Unlock()
-	if runner == nil {
-		return "", fmt.Errorf("voice delegation runner not attached")
-	}
-	return runner.ExecuteTool(ctx, toolName, args)
-}
-
 // LiveSnapshot returns the current MOSS Live voice call state snapshot for owner.
 func (v *VoiceService) LiveSnapshot(owner string) LiveVoiceState {
 	return v.rt.LiveState(owner)
-}
-
-// TranscribeSnapshot returns the current voice ASR transcription state snapshot for owner.
-func (v *VoiceService) TranscribeSnapshot(owner string) ASRState {
-	return v.rt.ASRStateOf(owner)
 }
 
 // VerifyMoss checks MOSS voice credentials and performs a real attach_session -> session.close probe

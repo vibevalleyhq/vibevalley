@@ -187,50 +187,6 @@ func setExplicitNoteOwner(ctx context.Context, exec db.Executor, ownerKind proto
 	return nil
 }
 
-func setPrimaryThreadConn(ctx context.Context, exec db.Executor, issueID, channelID string, at int64) error {
-	canon, err := newStoreCanonicalLink(
-		protocol.EntityRef{Kind: protocol.EntityKindIssue, ID: issueID},
-		protocol.RelationKindPrimaryThread,
-		protocol.EntityRef{Kind: protocol.EntityKindChannel, ID: channelID},
-		protocol.LinkOriginExplicit, nil, "system", at,
-	)
-	if err != nil {
-		return err
-	}
-	_, err = upsertLinkExec(ctx, exec, canon)
-	return err
-}
-
-func syncPrimaryProjectConn(ctx context.Context, exec db.Executor, subject protocol.EntityRef, project *string, createdBy string, at int64) error {
-	trimmed := ""
-	if project != nil {
-		trimmed = strings.TrimSpace(*project)
-	}
-	if trimmed != "" {
-		if primary, err := newStoreCanonicalLink(
-			subject, protocol.RelationKindPrimaryProject,
-			protocol.EntityRef{Kind: protocol.EntityKindProject, ID: trimmed},
-			protocol.LinkOriginExplicit, nil, createdBy, at,
-		); err == nil {
-			if _, err := upsertLinkExec(ctx, exec, primary); err != nil {
-				return err
-			}
-		}
-		if member, err := newStoreCanonicalLink(
-			subject, protocol.RelationKindInProject,
-			protocol.EntityRef{Kind: protocol.EntityKindProject, ID: trimmed},
-			protocol.LinkOriginExplicit, nil, createdBy, at,
-		); err == nil {
-			if _, err := upsertLinkExec(ctx, exec, member); err != nil {
-				return err
-			}
-		}
-		return nil
-	}
-	return wrapErr("entity_link.sync_primary_project.delete",
-		clearPrimarySlotExec(ctx, exec, string(subject.Kind), subject.ID, string(protocol.RelationKindPrimaryProject)))
-}
-
 func replaceIssueRelationsConn(ctx context.Context, exec db.Executor, issueID string, relations []protocol.IssueRelation, createdBy string, at int64) error {
 	if err := sqliteQ(exec).LinkDeleteExplicitIssueRelations(ctx, issueID); err != nil {
 		return wrapErr("entity_link.replace_issue_relations.delete", err)
@@ -292,40 +248,14 @@ func (s *EntityLinkRepo) Delete(ctx context.Context, source protocol.EntityRef, 
 	})
 }
 
-func (s *EntityLinkRepo) DeleteForEntity(ctx context.Context, kind protocol.EntityKind, id string) error {
-	return s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
-		return deleteForEntityExec(ctx, tx, kind, id)
-	})
-}
-
-func (s *EntityLinkRepo) DeleteForEntityInTx(ctx context.Context, tx *db.Tx, kind protocol.EntityKind, id string) error {
-	return deleteForEntityExec(ctx, tx, kind, id)
-}
-
-func (s *EntityLinkRepo) SetPrimaryThreadInTx(ctx context.Context, tx *db.Tx, issueID, channelID string, at int64) error {
-	return setPrimaryThreadConn(ctx, tx, issueID, channelID, at)
-}
-
 func (s *EntityLinkRepo) ReplaceParsedLinks(ctx context.Context, source protocol.EntityRef, links []protocol.NoteLinkRef, createdBy string, createdAt int64) error {
 	return s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
 		return replaceParsedLinksConn(ctx, tx, source, links, createdBy, createdAt)
 	})
 }
 
-func (s *EntityLinkRepo) ReplaceParsedLinksInTx(ctx context.Context, tx *db.Tx, source protocol.EntityRef, links []protocol.NoteLinkRef, createdBy string, createdAt int64) error {
-	return replaceParsedLinksConn(ctx, tx, source, links, createdBy, createdAt)
-}
-
-func (s *EntityLinkRepo) SyncPrimaryProjectInTx(ctx context.Context, tx *db.Tx, subject protocol.EntityRef, project *string, createdBy string, at int64) error {
-	return syncPrimaryProjectConn(ctx, tx, subject, project, createdBy, at)
-}
-
 func (s *EntityLinkRepo) ReplaceIssueRelations(ctx context.Context, issueID string, relations []protocol.IssueRelation, createdBy string, at int64) error {
 	return s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
 		return replaceIssueRelationsConn(ctx, tx, issueID, relations, createdBy, at)
 	})
-}
-
-func (s *EntityLinkRepo) ReplaceIssueRelationsInTx(ctx context.Context, tx *db.Tx, issueID string, relations []protocol.IssueRelation, createdBy string, at int64) error {
-	return replaceIssueRelationsConn(ctx, tx, issueID, relations, createdBy, at)
 }

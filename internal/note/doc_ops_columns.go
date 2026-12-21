@@ -1,8 +1,6 @@
 package note
 
 import (
-	"math"
-
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
@@ -183,24 +181,6 @@ func ResetColumnsRatio(block *protocol.DocBlock) protocol.DocBlock {
 	nextCols := make([]protocol.DocBlock, len(cols))
 	for i, c := range cols {
 		nextCols[i] = setColumnRatio(c, nil)
-	}
-	return withColumns(block, nextCols)
-}
-
-// UpdateColumnWidthRatios updates positive finite ratios (rounded to 2 decimal places) on block's columns.
-func UpdateColumnWidthRatios(block *protocol.DocBlock, ratios []float64) protocol.DocBlock {
-	if block == nil {
-		return protocol.DocBlock{}
-	}
-	cols := columnsOf(block)
-	nextCols := make([]protocol.DocBlock, len(cols))
-	for i, c := range cols {
-		if i < len(ratios) && !math.IsNaN(ratios[i]) && !math.IsInf(ratios[i], 0) && ratios[i] > 0 {
-			r := math.Round(ratios[i]*100.0) / 100.0
-			nextCols[i] = setColumnRatio(c, &r)
-		} else {
-			nextCols[i] = c
-		}
 	}
 	return withColumns(block, nextCols)
 }

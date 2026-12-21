@@ -73,13 +73,6 @@ type StoredSuggestion struct {
 	Origin *string
 }
 
-// CollabSnapshotRow holds the persisted binary CRDT snapshot for a note.
-type CollabSnapshotRow struct {
-	NoteID    protocol.NoteId
-	Snapshot  []byte
-	UpdatedAt int64
-}
-
 // NoteListFilterKind discriminates NoteListFilter variants.
 type NoteListFilterKind int
 

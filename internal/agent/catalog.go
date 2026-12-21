@@ -313,14 +313,6 @@ func (a *Service) runtimeInfoFor(id string, settings protocol.RuntimeSettings, r
 	}
 }
 
-func (a *Service) runtimeInfo(id string) protocol.RuntimeInfo {
-	a.mu.Lock()
-	rt := a.runtime
-	settings := a.runtimeSettingsForLocked(id)
-	a.mu.Unlock()
-	return a.runtimeInfoFor(id, settings, rt)
-}
-
 func (a *Service) snapshotRuntimeSettingsLocked() map[string]protocol.RuntimeSettings {
 	out := make(map[string]protocol.RuntimeSettings, len(a.runtimeSettings))
 	maps.Copy(out, a.runtimeSettings)
@@ -405,8 +397,6 @@ func (a *Service) RuntimeSettingUpdate(ctx context.Context, req protocol.Runtime
 		_, _ = rt.ProbeRuntime(ctx, normID, nextSettings, true)
 	}
 
-	a.bumpDomain(protocol.StampRuntimes)
-	a.markDirty(protocol.SliceMaskSessions)
 	return a.runtimeInfoFor(normID, nextSettings, rt), nil
 }
 

@@ -23,15 +23,14 @@ func openTestGameService(t *testing.T) (*gameService, *feed.StateFeed) {
 
 	stateFeed := feed.NewStateFeed()
 	t.Cleanup(stateFeed.Close)
-	var svc *gameService
-	svc = openGameService(ctx, gameDeps{
+	svc := openGameService(ctx, gameDeps{
 		KV:    sqlSvc.KV,
 		Clock: kitcore.SystemClock{},
-		MarkDirty: func(mask protocol.SliceMask) {
-			if mask&protocol.SliceMaskFarm != 0 && svc != nil {
-				stateFeed.PublishFarm(svc.SnapshotFrame())
-			}
-		},
+	})
+	sqlSvc.SetOnDomainDirty(func(mask protocol.SliceMask, _ []protocol.DomainStampKind) {
+		if mask&protocol.SliceMaskFarm != 0 {
+			stateFeed.PublishFarm(svc.SnapshotFrame())
+		}
 	})
 	stateFeed.PublishFarm(svc.SnapshotFrame())
 	return svc, stateFeed

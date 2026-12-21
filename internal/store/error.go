@@ -104,9 +104,6 @@ func SchemaMismatch(err error) *db.SchemaMismatchReport {
 	return nil
 }
 
-// IsSchemaMismatch reports whether err is a startup schema verification failure.
-func IsSchemaMismatch(err error) bool { return SchemaMismatch(err) != nil }
-
 // IsRevisionConflict reports whether err is an optimistic-locking CAS revision conflict.
 func IsRevisionConflict(err error) bool {
 	var de *DbError
@@ -130,9 +127,3 @@ func IsRefused(err error) bool {
 	var de *DbError
 	return errors.As(err, &de) && de.Kind == DbErrRefused
 }
-
-// IsUniqueViolation reports whether err is a SQL unique/PK violation.
-func IsUniqueViolation(err error) bool { return db.IsUniqueViolation(err) }
-
-// IsFKViolation reports whether err is a SQL foreign key constraint violation.
-func IsFKViolation(err error) bool { return db.IsForeignKeyViolation(err) }

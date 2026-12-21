@@ -17,14 +17,6 @@ const (
 	IssueScopeClosed  IssueScope = "closed"
 )
 
-var AllIssueScopes = []IssueScope{
-	IssueScopeAll,
-	IssueScopeActive,
-	IssueScopeBacklog,
-	IssueScopeReview,
-	IssueScopeClosed,
-}
-
 func ParseIssueScope(s string) (IssueScope, bool) {
 	switch IssueScope(s) {
 	case IssueScopeAll, IssueScopeActive, IssueScopeBacklog, IssueScopeReview, IssueScopeClosed:
@@ -36,33 +28,6 @@ func ParseIssueScope(s string) (IssueScope, bool) {
 
 func (s *IssueScope) UnmarshalJSON(data []byte) error {
 	return protocol.UnmarshalWireEnum(data, "IssueScope", ParseIssueScope, s)
-}
-
-func (s IssueScope) Contains(status protocol.IssueStatus) bool {
-	switch s {
-	case IssueScopeAll:
-		return true
-	case IssueScopeActive:
-		return !status.IsClosed()
-	case IssueScopeBacklog:
-		return status == protocol.IssueStatusBacklog
-	case IssueScopeReview:
-		return status == protocol.IssueStatusInReview
-	case IssueScopeClosed:
-		return status.IsClosed()
-	default:
-		return false
-	}
-}
-
-func (s IssueScope) Statuses() []protocol.IssueStatus {
-	out := make([]protocol.IssueStatus, 0, len(protocol.AllIssueStatuses))
-	for _, st := range protocol.AllIssueStatuses {
-		if s.Contains(st) {
-			out = append(out, st)
-		}
-	}
-	return out
 }
 
 type ActivityFoldEntry struct {
@@ -185,13 +150,6 @@ const (
 	SwitchTargetKindThread  SwitchTargetKind = "thread"
 	SwitchTargetKindProfile SwitchTargetKind = "profile"
 )
-
-var AllSwitchTargetKinds = []SwitchTargetKind{
-	SwitchTargetKindChannel,
-	SwitchTargetKindDirect,
-	SwitchTargetKindThread,
-	SwitchTargetKindProfile,
-}
 
 func ParseSwitchTargetKind(s string) (SwitchTargetKind, bool) {
 	switch SwitchTargetKind(s) {

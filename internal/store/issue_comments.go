@@ -246,16 +246,6 @@ func (s *IssueRepo) DeleteCommentsForIssue(ctx context.Context, issueID string) 
 	return n, err
 }
 
-func (s *IssueRepo) CountComments(ctx context.Context, issueID string) (int64, error) {
-	exec := s.db.reader()
-	var (
-		n   int64
-		err error
-	)
-	n, err = sqliteQ(exec).IssueCountComments(ctx, issueID)
-	return n, wrapErr("issue.count_comments", err)
-}
-
 // --- Activities ---
 
 type storedActivityMeta struct {
@@ -330,17 +320,4 @@ func (s *IssueRepo) AppendActivities(ctx context.Context, records []protocol.Iss
 		}
 		return nil
 	})
-}
-
-func (s *IssueRepo) DeleteActivitiesForIssue(ctx context.Context, issueID string) (int64, error) {
-	var n int64
-	err := s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
-		cnt, err := sqliteQ(tx).IssueDeleteActivitiesForIssue(ctx, issueID)
-		if err != nil {
-			return wrapErr("issue.delete_activities_for_issue", err)
-		}
-		n = cnt
-		return nil
-	})
-	return n, err
 }

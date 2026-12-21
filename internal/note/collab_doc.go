@@ -22,15 +22,6 @@ func NewCollabDoc() *CollabDoc {
 	return &CollabDoc{doc: crdt.NewDoc()}
 }
 
-// NewCollabDocWithPeer creates a new empty CollabDoc with a deterministic PeerID.
-func NewCollabDocWithPeer(peerID crdt.PeerID) (*CollabDoc, error) {
-	d, err := crdt.NewDocWithPeer(peerID)
-	if err != nil {
-		return nil, err
-	}
-	return &CollabDoc{doc: d}, nil
-}
-
 // CollabDocFromSnapshot hydrates a CollabDoc from binary snapshot bytes.
 func CollabDocFromSnapshot(bytes []byte) (*CollabDoc, error) {
 	d, err := crdt.DocFromSnapshot(bytes)
@@ -42,9 +33,6 @@ func CollabDocFromSnapshot(bytes []byte) (*CollabDoc, error) {
 
 // Raw returns the underlying *crdt.Doc.
 func (c *CollabDoc) Raw() *crdt.Doc { return c.doc }
-
-// PeerID returns the peer ID of this replica.
-func (c *CollabDoc) PeerID() crdt.PeerID { return c.doc.PeerID() }
 
 // VersionVector returns the current VersionVector.
 func (c *CollabDoc) VersionVector() crdt.VersionVector { return c.doc.VersionVector() }
@@ -61,11 +49,6 @@ func (c *CollabDoc) Commit(meta crdt.CommitMeta) error {
 // ExportSnapshot exports the full binary CRDT snapshot.
 func (c *CollabDoc) ExportSnapshot() ([]byte, error) { return c.doc.ExportSnapshot() }
 
-// ExportUpdatesSince exports incremental binary updates since from.
-func (c *CollabDoc) ExportUpdatesSince(from crdt.VersionVector) ([]byte, error) {
-	return c.doc.ExportUpdatesSince(from)
-}
-
 // ExportSyncSince exports an incremental update or falls back to a snapshot.
 func (c *CollabDoc) ExportSyncSince(from *crdt.VersionVector) (crdt.SyncExport, error) {
 	return c.doc.ExportSyncSince(from)
@@ -76,32 +59,12 @@ func (c *CollabDoc) CompactShallowSnapshot() ([]byte, error) {
 	return c.doc.CompactShallowSnapshot()
 }
 
-// ImportBytes merges binary snapshot or update bytes into this document.
-func (c *CollabDoc) ImportBytes(data []byte) error {
-	_, err := c.doc.ImportBytesWithStatus(data)
-	return err
-}
-
-// ImportBytesWithStatus merges binary snapshot or update bytes and returns whether state changed.
-func (c *CollabDoc) ImportBytesWithStatus(data []byte) (bool, error) {
-	return c.doc.ImportBytesWithStatus(data)
-}
-
 // ProjectSnapshot materializes the current CRDT state.
 func (c *CollabDoc) ProjectSnapshot() crdt.DocSnapshot { return c.doc.ProjectSnapshot() }
 
 // CheckoutSnapshot materializes the historical CRDT state at target Frontiers.
 func (c *CollabDoc) CheckoutSnapshot(target crdt.Frontiers) (crdt.DocSnapshot, error) {
 	return c.doc.CheckoutSnapshot(target)
-}
-
-// ForkAt creates a standalone forked CollabDoc at target Frontiers.
-func (c *CollabDoc) ForkAt(target crdt.Frontiers) (*CollabDoc, error) {
-	d, err := c.doc.ForkAt(target)
-	if err != nil {
-		return nil, err
-	}
-	return &CollabDoc{doc: d}, nil
 }
 
 // RestoreTo restores the document to target Frontiers as a forward commit.

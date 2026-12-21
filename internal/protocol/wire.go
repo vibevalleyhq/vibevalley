@@ -266,9 +266,7 @@ func MergeJSONObjects(a, b []byte) ([]byte, error) {
 	return out, nil
 }
 
-func unmarshalStrictObject(data []byte, dst any) error { return UnmarshalStrictObject(data, dst) }
-func isEmptyOrNullJSONObject(raw []byte) bool          { return IsEmptyOrNullJSONObject(raw) }
-func mergeJSONObjects(a, b []byte) ([]byte, error)     { return MergeJSONObjects(a, b) }
+func mergeJSONObjects(a, b []byte) ([]byte, error) { return MergeJSONObjects(a, b) }
 
 // Generic tagged-union JSON helpers (replaces per-variant anonymous struct switches).
 

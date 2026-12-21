@@ -548,11 +548,6 @@ func CronWhenText(when protocol.CronWhen) string {
 	return WhenText(when, "")
 }
 
-// CronWhenTextIn renders a CronWhen schedule into localized human text in time zone tz.
-func CronWhenTextIn(when protocol.CronWhen, tz string) string {
-	return WhenText(when, tz)
-}
-
 func cronExprText(expr string) string {
 	plain := func() string {
 		return coreMsgs().ServerCronWhenCron(expr)

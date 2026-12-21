@@ -122,20 +122,6 @@ func sharedActionText(action string) string {
 	return game.SharedActionText(action)
 }
 
-func sharedOutcomeText(outcome string) string {
-	m := coreMsgs()
-	switch outcome {
-	case "completed":
-		return m.SharedOutcomeCompleted()
-	case "failed":
-		return m.SharedOutcomeFailed()
-	case "interrupted":
-		return m.SharedOutcomeInterrupted()
-	default:
-		return outcome
-	}
-}
-
 func sharedDeliveredText(delivered string) string {
 	m := coreMsgs()
 	switch delivered {

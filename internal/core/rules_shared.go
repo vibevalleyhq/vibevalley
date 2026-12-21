@@ -1,9 +1,7 @@
 package core
 
 import (
-	"math"
 	"regexp"
-	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf16"
@@ -192,17 +190,6 @@ func ClosedTextParts(status protocol.IssueStatus, delivered *protocol.Landing, c
 	return sharedStatusText(string(status))
 }
 
-func spanText(ms int64) string {
-	if ms < 60_000 {
-		n := math.Round(float64(ms) / 1000.0)
-		if n < 1.0 {
-			n = 1.0
-		}
-		return coreMsgs().SharedSeconds(strconv.FormatInt(int64(n), 10))
-	}
-	return coreMsgs().SharedMinutes(strconv.FormatInt(int64(math.Round(float64(ms)/60_000.0)), 10))
-}
-
 func isBusy(s protocol.Session) bool {
 	return s.Phase.IsWorking()
 }
@@ -251,61 +238,6 @@ func needOf(h protocol.Session, conflict *protocol.Conflict) sessionNeed {
 	return sessionNeed{kind: needNone}
 }
 
-const phaseSpanToken = "{span}"
-
-func PhaseText(h protocol.Session, now int64, conflict *protocol.Conflict) string {
-	said := phaseWords(h, conflict)
-	need := needOf(h, conflict)
-	if need.kind == needQuiet {
-		return strings.ReplaceAll(said, phaseSpanToken, spanText(now-need.since))
-	}
-	return said
-}
-
-func phaseWords(h protocol.Session, conflict *protocol.Conflict) string {
-	need := needOf(h, conflict)
-	conflictWords := ""
-	if need.kind == needConflict {
-		conflictWords = coreMsgs().SharedPhaseConflict(need.conflict.Base, I18nList(need.conflict.Files))
-	}
-	switch h.Phase.Tag {
-	case protocol.PhaseKindWorking:
-		if h.Phase.Working == nil {
-			return ""
-		}
-		p := h.Phase.Working
-		action := sharedActionText(string(p.Doing.Action))
-		what := ""
-		if p.Doing.Label != "" {
-			what = coreMsgs().SharedPhaseWorkingOn(action, p.Doing.Label)
-		} else {
-			what = coreMsgs().SharedPhaseWorking(action)
-		}
-		switch need.kind {
-		case needQuiet:
-			return coreMsgs().SharedPhaseQuiet(what, phaseSpanToken)
-		case needRetrying:
-			if need.retry.Of != nil && *need.retry.Of != 0 {
-				return coreMsgs().SharedPhaseRetryingOf(what, strconv.FormatInt(int64(need.retry.Attempt), 10), strconv.FormatInt(int64(*need.retry.Of), 10))
-			}
-			return coreMsgs().SharedPhaseRetrying(what, strconv.FormatInt(int64(need.retry.Attempt), 10))
-		default:
-			return what
-		}
-	case protocol.PhaseKindDone:
-		return coreMsgs().SharedPhaseDone(conflictWords)
-	case protocol.PhaseKindFailed:
-		return coreMsgs().SharedPhaseFailed()
-	case protocol.PhaseKindResting:
-		if h.LastRun == nil {
-			return coreMsgs().SharedPhaseRested(conflictWords)
-		}
-		return coreMsgs().SharedPhaseResting(sharedOutcomeText(string(h.LastRun.Outcome)), conflictWords)
-	default:
-		return ""
-	}
-}
-
 func sessionIssuesMap(issues []protocol.Issue) map[string]*protocol.Issue {
 	m := make(map[string]*protocol.Issue, len(issues))
 	for i := range issues {
@@ -319,95 +251,6 @@ func sessionIssuesMap(issues []protocol.Issue) map[string]*protocol.Issue {
 		}
 	}
 	return m
-}
-
-func ExtractIssueNumberFromText(text string) (int64, bool) {
-	for i := 0; i < len(text); i++ {
-		if text[i] != '#' {
-			continue
-		}
-		validPrev := true
-		if i > 0 {
-			prev, _ := utf8.DecodeLastRuneInString(text[:i])
-			if (prev >= 'a' && prev <= 'z') || (prev >= 'A' && prev <= 'Z') || (prev >= '0' && prev <= '9') || prev == '_' || prev == '#' || prev == '&' {
-				validPrev = false
-			}
-		}
-		if !validPrev {
-			continue
-		}
-		start := i + 1
-		end := start
-		for end < len(text) && text[end] >= '0' && text[end] <= '9' {
-			end++
-		}
-		if end > start {
-			validNext := true
-			if end < len(text) {
-				next, _ := utf8.DecodeRuneInString(text[end:])
-				if (next >= 'a' && next <= 'z') || (next >= 'A' && next <= 'Z') || (next >= '0' && next <= '9') || next == '_' {
-					validNext = false
-				}
-			}
-			if validNext {
-				if num, err := strconv.ParseInt(text[start:end], 10, 64); err == nil && num > 0 {
-					return num, true
-				}
-			}
-		}
-	}
-	return 0, false
-}
-
-func ExtractIssueNumberFromBranch(raw string) (int64, bool) {
-	if n, ok := ExtractIssueNumberFromText(raw); ok {
-		return n, true
-	}
-	lower := strings.ToLower(raw)
-	prefixes := []string{"issue-", "issue_", "issues-", "issues_", "gh-", "vv-"}
-	for seg := range strings.SplitSeq(lower, "/") {
-		if seg == "" {
-			continue
-		}
-		for _, pfx := range prefixes {
-			if strings.HasPrefix(seg, pfx) {
-				if n, ok := leadingPositiveNumber(seg[len(pfx):]); ok {
-					return n, true
-				}
-			}
-		}
-		if len(seg) > 1 && seg[0] == 'i' && seg[1] >= '0' && seg[1] <= '9' {
-			if n, ok := leadingPositiveNumber(seg[1:]); ok {
-				return n, true
-			}
-		}
-		if n, ok := leadingPositiveNumber(seg); ok {
-			return n, true
-		}
-	}
-	return 0, false
-}
-
-func leadingPositiveNumber(s string) (int64, bool) {
-	end := 0
-	for end < len(s) && s[end] >= '0' && s[end] <= '9' {
-		end++
-	}
-	if end == 0 {
-		return 0, false
-	}
-	if end < len(s) {
-		switch s[end] {
-		case '-', '_', '.', '/':
-		default:
-			return 0, false
-		}
-	}
-	n, err := strconv.ParseInt(s[:end], 10, 64)
-	if err != nil || n <= 0 {
-		return 0, false
-	}
-	return n, true
 }
 
 func ActorRoleOf(actor protocol.Actor) *protocol.AgentRole {

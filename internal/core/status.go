@@ -3,7 +3,6 @@ package core
 import (
 	"cmp"
 	"slices"
-	"strings"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
@@ -470,70 +469,6 @@ func retainRecentClosedAndSort(all *[]protocol.Issue) {
 		*all = filtered
 	}
 	slices.SortStableFunc(*all, IssueOrder)
-}
-
-func PickIssues(all []protocol.Issue, f protocol.IssueFilter, now int64) []protocol.Issue {
-	var words []string
-	if f.Text != nil {
-		words = strings.Fields(*f.Text)
-	}
-	repo := ""
-	if f.Repo != nil {
-		repo = strings.TrimSpace(*f.Repo)
-	}
-	tag := ""
-	if f.Tag != nil {
-		tag = strings.TrimSpace(*f.Tag)
-	}
-	found := make([]protocol.Issue, 0)
-	for _, item := range all {
-		if f.Status != nil {
-			if item.Status != *f.Status {
-				continue
-			}
-		} else if (f.Closed == nil || !*f.Closed) && !IssueScopeActive.Contains(item.Status) {
-			continue
-		}
-		if f.WantsUser != nil && *f.WantsUser && !item.Stage.State.WantsUser() {
-			continue
-		}
-		if repo != "" && (item.Repo == nil || *item.Repo != repo) {
-			continue
-		}
-		if tag != "" && !slices.Contains(item.Tags, tag) {
-			continue
-		}
-		if len(words) > 0 {
-			hay := item.Title + "\n" + item.Description
-			matched := true
-			for _, w := range words {
-				if !strings.Contains(hay, w) {
-					matched = false
-					break
-				}
-			}
-			if !matched {
-				continue
-			}
-		}
-		found = append(found, item)
-	}
-	if f.WantsUser != nil && *f.WantsUser {
-		slices.SortStableFunc(found, func(a, b protocol.Issue) int {
-			sa, sb := now, now
-			if a.Stage.Since != nil {
-				sa = *a.Stage.Since
-			}
-			if b.Stage.Since != nil {
-				sb = *b.Stage.Since
-			}
-			return cmp.Compare(sa, sb)
-		})
-	}
-	if f.Limit != nil && *f.Limit > 0 && int(*f.Limit) < len(found) {
-		found = found[:int(*f.Limit)]
-	}
-	return found
 }
 
 func BoardSummaryOf(issues []protocol.Issue, sessions []protocol.Session, channels []protocol.Channel, evaluatedAt *int64) protocol.BoardSummary {

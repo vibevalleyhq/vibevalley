@@ -68,13 +68,6 @@ type StoredSuggestion struct {
 	Origin *string
 }
 
-// CollabSnapshotRow represents a row from `note_collab`.
-type CollabSnapshotRow struct {
-	NoteID    string
-	Snapshot  []byte
-	UpdatedAt int64
-}
-
 // FileChangeRow represents a `files` row from `note_change`.
 type FileChangeRow struct {
 	Seq       int64

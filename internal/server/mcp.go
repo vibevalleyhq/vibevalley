@@ -17,6 +17,7 @@ import (
 	"vibevalley.dev/vibevalley/pkg/agent/plugin"
 	"vibevalley.dev/vibevalley/pkg/browser"
 	"vibevalley.dev/vibevalley/pkg/computer"
+	kitcore "vibevalley.dev/vibevalley/pkg/core"
 	oarmcp "vibevalley.dev/vibevalley/pkg/oar/mcp"
 )
 
@@ -353,7 +354,7 @@ func buildMcpDocBlock(in mcpNoteAppendBlockArgs) (protocol.DocBlock, error) {
 	if strings.TrimSpace(string(in.ID)) == "" {
 		return protocol.DocBlock{}, fmt.Errorf("note id is required")
 	}
-	blk := protocol.DocBlock{ID: newServerID("blk")}
+	blk := protocol.DocBlock{ID: kitcore.PrefixedID("blk")}
 	switch strings.TrimSpace(in.Kind) {
 	case "", "prose", "paragraph":
 		blk.Kind = protocol.BlockKind{

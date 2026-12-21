@@ -208,28 +208,11 @@ func (s *MemoryRepo) List(ctx context.Context, agent string) ([]protocol.Memory,
 	return listMemoryImpl(ctx, s.db.reader(), agent, true)
 }
 
-func (s *MemoryRepo) ListAll(ctx context.Context, agent string) ([]protocol.Memory, error) {
-	return listMemoryImpl(ctx, s.db.reader(), agent, false)
-}
-
-func (s *MemoryRepo) ListInTx(ctx context.Context, tx *db.Tx, agent string) ([]protocol.Memory, error) {
-	return listMemoryImpl(ctx, tx, agent, true)
-}
-
 func (s *MemoryRepo) ListAllActive(ctx context.Context) ([]protocol.Memory, error) {
 	exec := s.db.reader()
 	rows, err := sqliteQ(exec).MemoryListAllActive(ctx)
 	if err != nil {
 		return nil, wrapErr("memory.list_all_active", err)
-	}
-	return sqliteMemoriesToProtocol(rows)
-}
-
-func (s *MemoryRepo) ListFarmProfiles(ctx context.Context) ([]protocol.Memory, error) {
-	exec := s.db.reader()
-	rows, err := sqliteQ(exec).MemoryListFarmProfiles(ctx)
-	if err != nil {
-		return nil, wrapErr("memory.list_farm_profiles", err)
 	}
 	return sqliteMemoriesToProtocol(rows)
 }
@@ -355,47 +338,4 @@ func (s *MemoryRepo) Delete(ctx context.Context, agent, id string) (int64, error
 		return nil
 	})
 	return n, err
-}
-
-func (s *MemoryRepo) DeleteManyInTx(ctx context.Context, tx *db.Tx, agent string, ids []string) (int64, error) {
-	if len(ids) == 0 {
-		return 0, nil
-	}
-	var total int64
-	for start := 0; start < len(ids); start += defaultInChunkSize {
-		end := min(start+defaultInChunkSize, len(ids))
-		n, err := sqliteQ(tx).MemoryDeleteMany(ctx, sqlitegen.MemoryDeleteManyParams{
-			Agent: agent,
-			Ids:   ids[start:end],
-		})
-		if err != nil {
-			return total, wrapErr("delete scoped chunked memory", err)
-		}
-		total += n
-	}
-	if total > 0 {
-		s.db.markTxDirty(tx, protocol.SliceMaskOps, protocol.StampMemory)
-	}
-	return total, nil
-}
-
-func (s *MemoryRepo) UpsertIssueMemoryInTx(ctx context.Context, tx *db.Tx, entry NewMemory) error {
-	err := sqliteQ(tx).MemoryUpsertIssue(ctx, sqlitegen.MemoryUpsertIssueParams{
-		ID:         entry.ID,
-		Agent:      entry.Agent,
-		Scope:      entry.Scope,
-		Title:      nullString(entry.Title),
-		Body:       entry.Body,
-		Repo:       nullString(entry.Repo),
-		Session:    nullString(entry.Session),
-		Author:     string(entry.Author),
-		Importance: entry.Importance,
-		CreatedAt:  entry.CreatedAt,
-		UpdatedAt:  entry.CreatedAt,
-	})
-	if err != nil {
-		return wrapErr("memory.upsert_issue_memory", err)
-	}
-	s.db.markTxDirty(tx, protocol.SliceMaskOps, protocol.StampMemory)
-	return nil
 }

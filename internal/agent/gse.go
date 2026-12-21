@@ -1,16 +1,12 @@
 package agent
 
 import (
-	"bytes"
-	"compress/gzip"
 	_ "embed"
-	"io"
 	"math"
 	"regexp"
 	"sort"
 	"strings"
 	"sync"
-	"unicode"
 )
 
 //go:embed data/zh_s.txt.gz
@@ -22,33 +18,6 @@ var hmmEmitGz []byte
 // GoLower mirrors Go's strings.ToLower where Turkish dotted İ becomes plain i.
 func GoLower(s string) string {
 	return strings.ToLower(strings.ReplaceAll(s, "İ", "i"))
-}
-
-func lowerable(r rune) bool {
-	return (r >= 'A' && r <= 'Z') || (r >= 'a' && r <= 'z') || (r >= 0xaa && r <= 0x7ff)
-}
-
-func keyOf(text string) string {
-	hasLowerable := false
-	for _, r := range text {
-		if lowerable(r) {
-			hasLowerable = true
-			break
-		}
-	}
-	if !hasLowerable {
-		return text
-	}
-	var b strings.Builder
-	b.Grow(len(text))
-	for _, r := range text {
-		if r < 0x800 && (unicode.IsLetter(r) || unicode.IsDigit(r)) {
-			b.WriteString(GoLower(string(r)))
-		} else {
-			b.WriteRune(r)
-		}
-	}
-	return b.String()
 }
 
 type dictEntry struct {
@@ -66,19 +35,6 @@ type dictionary struct {
 	blob    string
 	entries []dictEntry
 	total   float64
-}
-
-func gunzipText(data []byte) string {
-	gr, err := gzip.NewReader(bytes.NewReader(data))
-	if err != nil {
-		panic("memory: invalid gzip data: " + err.Error())
-	}
-	defer gr.Close()
-	raw, err := io.ReadAll(gr)
-	if err != nil {
-		panic("memory: gzip read failed: " + err.Error())
-	}
-	return string(raw)
 }
 
 var (

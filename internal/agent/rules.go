@@ -10,7 +10,6 @@ import (
 	"sort"
 	"strings"
 	"sync"
-	"unicode/utf16"
 )
 
 //go:embed data/stopwords.json
@@ -26,9 +25,6 @@ const (
 	recallMatchMost   = 5.0
 	recallMatchWeight = 0.3
 	recallSharedWt    = 0.5
-	NoteMaxChars      = 300
-	ProfileMaxChars   = 800
-	EpisodeMaxChars   = 1000
 	SearchLimit       = 10
 	FromUser          = "用户交代："
 	LocalSource       = "local"
@@ -49,9 +45,8 @@ const (
 type ActorKind string
 
 const (
-	ActorKindUser   ActorKind = "user"
-	ActorKindAgent  ActorKind = "agent"
-	ActorKindSystem ActorKind = "system"
+	ActorKindUser  ActorKind = "user"
+	ActorKindAgent ActorKind = "agent"
 )
 
 // MemoryRow matches VibeValley's wire Memory shape.
@@ -164,11 +159,6 @@ func IsSimilar(a, b string) bool {
 	return strings.TrimSpace(a) == strings.TrimSpace(b) || Likeness(TermsOf(a), TermsOf(b)) >= 0.8
 }
 
-// IsSimilarWithTerms avoids re-segmenting candidate across batch scans.
-func IsSimilarWithTerms(existing, candidate string, candidateTerms map[string]struct{}) bool {
-	return strings.TrimSpace(existing) == strings.TrimSpace(candidate) || Likeness(TermsOf(existing), candidateTerms) >= 0.8
-}
-
 // IsNewNote reports whether no existing note in the same repo scope is similar to text.
 func IsNewNote(memories []MemoryRow, text string, repo *string) bool {
 	for _, m := range memories {
@@ -274,21 +264,6 @@ func IssueMemoryText(brief, summary string, failed bool) string {
 		prefix = "没做成："
 	}
 	return fmt.Sprintf("%s → %s%s", Clip(brief, 100), prefix, Clip(summary, 200))
-}
-
-// CarriedMemory formats carried note lines, trimming oldest UTF-16 units past 8000.
-func CarriedMemory(lines []string) string {
-	prefixed := make([]string, len(lines))
-	for i, l := range lines {
-		prefixed[i] = "- " + l
-	}
-	text := strings.Join(prefixed, "\n")
-	units := utf16.Encode([]rune(text))
-	if len(units) > 8000 {
-		tail := string(utf16.Decode(units[len(units)-8000:]))
-		return "较早的记性未放入上下文，需要时用 memory_search 查询。\n" + tail
-	}
-	return text
 }
 
 // Cue describes the context used to score and recall memories for a turn.
@@ -551,20 +526,6 @@ func SplitSourceID(sources []string, id string) (string, string) {
 		return sources[0], id
 	}
 	return LocalSource, id
-}
-
-// SkipFor extracts IDs from skip belonging to source in source's own id space.
-func SkipFor(source string, skip map[string]struct{}) map[string]struct{} {
-	out := make(map[string]struct{})
-	for id := range skip {
-		name, rest, ok := strings.Cut(id, ":")
-		if !ok && source == LocalSource {
-			out[id] = struct{}{}
-		} else if ok && name == source {
-			out[rest] = struct{}{}
-		}
-	}
-	return out
 }
 
 // Interleave merges ranked groups round-robin, dropping exact/near-duplicates (>= 0.8 likeness).

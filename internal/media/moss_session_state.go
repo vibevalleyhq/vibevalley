@@ -317,9 +317,6 @@ func (s *Session) Resume() Setup {
 	return cp
 }
 
-// URL returns the WebSocket URL for this Session.
-func (s *Session) URL() string { return s.setup.endpoint.url() }
-
 // IsLive reports whether setup handshake completed and the session is live.
 func (s *Session) IsLive() bool { return s.phase == phaseLive }
 

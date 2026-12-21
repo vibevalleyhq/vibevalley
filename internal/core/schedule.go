@@ -19,11 +19,6 @@ func UtcDayStart(ms int64) int64 {
 	return ms - rem
 }
 
-// AddUtcDays shifts a UTC day-start timestamp by days.
-func AddUtcDays(dayMs, days int64) int64 {
-	return dayMs + days*int64(protocol.DayMs)
-}
-
 // UtcDayDiff returns the signed integer day distance from startMs to endMs on UTC day boundaries.
 func UtcDayDiff(startMs, endMs int64) int64 {
 	return (UtcDayStart(endMs) - UtcDayStart(startMs)) / int64(protocol.DayMs)

@@ -469,13 +469,6 @@ func (rt *RemoteTransport) runSSEOnce(ctx context.Context, target *Bridge) error
 	return err
 }
 
-// LastEventID returns the most recent SSE Last-Event-ID watermark observed.
-func (rt *RemoteTransport) LastEventID() string {
-	rt.mu.Lock()
-	defer rt.mu.Unlock()
-	return rt.lastEventID
-}
-
 // Close cancels the SSE stream and drains the managed TaskGroup.
 func (rt *RemoteTransport) Close() {
 	rt.mu.Lock()

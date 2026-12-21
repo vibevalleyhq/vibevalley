@@ -52,11 +52,6 @@ func strPtr(s string) *string {
 	return &v
 }
 
-func int64Ptr(v int64) *int64 {
-	x := v
-	return &x
-}
-
 // parseEnum fails loudly on any corrupt enum string read from SQLite.
 func parseEnum[T any](kind, raw string, parse func(string) (T, bool)) (T, error) {
 	v, ok := parse(raw)

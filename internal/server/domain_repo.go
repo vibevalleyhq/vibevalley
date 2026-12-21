@@ -104,7 +104,7 @@ func (r *repoService) saveMountedLocked() {
 		list = append(list, m)
 	}
 	if raw, err := json.Marshal(list); err == nil {
-		_ = r.kv.Put(context.Background(), "repo", "mounted", string(raw), r.nowMS())
+		_ = r.kv.PutDirty(context.Background(), "repo", "mounted", string(raw), r.nowMS(), 0, protocol.StampRepos)
 	}
 }
 
@@ -304,7 +304,6 @@ func (r *repoService) Mount(ctx context.Context, req protocol.MountRepo) (protoc
 	r.saveMountedLocked()
 	r.invalidateSummaryCacheLocked()
 	r.mu.Unlock()
-	r.bumpDomain.Bump(protocol.StampRepos)
 	return r.summarize(name, cleanPath, true, 4), nil
 }
 
@@ -322,7 +321,6 @@ func (r *repoService) Unmount(_ context.Context, id string) *protocol.ApiError {
 	if !ok {
 		return protocol.NewApiError(protocol.BizCodeRepoNotFound, "repository not found")
 	}
-	r.bumpDomain.Bump(protocol.StampRepos)
 	return nil
 }
 

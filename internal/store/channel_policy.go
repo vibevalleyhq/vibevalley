@@ -84,17 +84,6 @@ func (s *UserRepo) IsChannelMember(ctx context.Context, channelID, participantID
 	return true, nil
 }
 
-// ActiveChannelMembers returns active participant_ids in channelID.
-func (s *UserRepo) ActiveChannelMembers(ctx context.Context, channelID string) ([]string, error) {
-	exec := s.db.reader()
-	var (
-		ids []string
-		err error
-	)
-	ids, err = sqliteQ(exec).ChannelParticipantListActiveByChannel(ctx, channelID)
-	return ids, wrapErr("channel.list_members", err)
-}
-
 // ActiveChannelsForParticipant returns the set of channel_ids where participantID is an active member.
 func (s *UserRepo) ActiveChannelsForParticipant(ctx context.Context, participantID string) (map[string]struct{}, error) {
 	exec := s.db.reader()

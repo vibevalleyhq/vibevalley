@@ -24,42 +24,6 @@ func (s *SessionRepo) Exists(ctx context.Context, id string) (bool, error) {
 	return true, nil
 }
 
-// telemetryDirtySessionIDs filters batches to only those session IDs whose events
-// affect session telemetry (llm/usage, llm/retry, run/error).
-func telemetryDirtySessionIDs(batches []SessionEventBatch) []string {
-	var dirty []string
-	var seen map[string]struct{}
-	for _, b := range batches {
-		affects := false
-		for i := range b.Events {
-			switch b.Events[i].Type {
-			case protocol.SessionEventTypeLlmUsage,
-				protocol.SessionEventTypeLlmRetry,
-				protocol.SessionEventTypeRunError:
-				affects = true
-			}
-			if affects {
-				break
-			}
-		}
-		if !affects {
-			continue
-		}
-		if len(dirty) == 0 {
-			dirty = append(dirty, b.SessionID)
-			continue
-		}
-		if seen == nil {
-			seen = map[string]struct{}{dirty[0]: {}}
-		}
-		if _, ok := seen[b.SessionID]; !ok {
-			seen[b.SessionID] = struct{}{}
-			dirty = append(dirty, b.SessionID)
-		}
-	}
-	return dirty
-}
-
 const subagentCacheCap = 1024
 
 // subagentSummaryCache caches the latest SessionSubagents summary per session ID
@@ -75,24 +39,6 @@ func newSubagentSummaryCache() *subagentSummaryCache {
 	return &subagentSummaryCache{
 		known: make(map[string]*protocol.SessionSubagents, 64),
 	}
-}
-
-func (c *subagentSummaryCache) invalidate(sessionID string) {
-	if c == nil || sessionID == "" {
-		return
-	}
-	c.mu.Lock()
-	delete(c.known, sessionID)
-	c.mu.Unlock()
-}
-
-func (c *subagentSummaryCache) clearAll() {
-	if c == nil {
-		return
-	}
-	c.mu.Lock()
-	clear(c.known)
-	c.mu.Unlock()
 }
 
 func (c *subagentSummaryCache) lookup(ids []string) (hits map[string]*protocol.SessionSubagents, missing []string) {

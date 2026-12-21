@@ -15,21 +15,6 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
-//go:fix inline
-func strP(s string) *string { return new(s) }
-
-//go:fix inline
-func i64P(n int64) *int64 { return new(n) }
-
-//go:fix inline
-func boolP(b bool) *bool { return new(b) }
-
-//go:fix inline
-func intP(n int) *int { return new(n) }
-
-//go:fix inline
-func actP(a protocol.ToolAction) *protocol.ToolAction { return new(a) }
-
 func mkStep(seq int64, typ protocol.SessionEventType) protocol.SessionEvent {
 	return protocol.NewSessionEvent(seq, 1, 1_700_000_000_000+seq*1_000, typ, "")
 }

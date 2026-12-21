@@ -106,63 +106,6 @@ func Achievements() []AchievementDef {
 	return seedsZh
 }
 
-func tierTitle(a AchievementDef, tier int) string {
-	if tier >= 1 && tier-1 < len(a.TierTitles) {
-		return a.TierTitles[tier-1]
-	}
-	switch tier {
-	case 2:
-		return coreMsgs().ServerGameTierSilver(a.Title)
-	case 3:
-		return coreMsgs().ServerGameTierGold(a.Title)
-	default:
-		return a.Title
-	}
-}
-
-func reachedText(a AchievementDef, tier int) string {
-	switch a.Category {
-	case AchievementCategoryStarter:
-		return coreMsgs().ServerGameReachedStarter()
-	case AchievementCategorySecret:
-		return coreMsgs().ServerGameReachedSecret()
-	default:
-		switch tier {
-		case 3:
-			return coreMsgs().ServerGameReachedGold()
-		case 2:
-			return coreMsgs().ServerGameReachedSilver()
-		default:
-			return coreMsgs().ServerGameReachedUnlocked()
-		}
-	}
-}
-
-func AchievementInWords(a AchievementDef) Achievement {
-	tiers := make([]AchievementTier, len(a.Tiers))
-	for i, need := range a.Tiers {
-		var coins int64
-		if i < len(a.Coins) {
-			coins = a.Coins[i]
-		}
-		tiers[i] = AchievementTier{
-			Need:    need,
-			Title:   tierTitle(a, i+1),
-			Coins:   coins,
-			Reached: reachedText(a, i+1),
-		}
-	}
-	return Achievement{
-		Id:       a.Id,
-		Category: a.Category,
-		Title:    a.Title,
-		Detail:   a.Detail,
-		Unit:     a.Unit,
-		Wearable: a.Category != AchievementCategoryStarter,
-		Tiers:    tiers,
-	}
-}
-
 func StandingsOf(p *protocol.Progress) []AchievementStanding {
 	defs := Achievements()
 	out := make([]AchievementStanding, len(defs))

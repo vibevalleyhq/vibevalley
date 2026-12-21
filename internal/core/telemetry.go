@@ -73,35 +73,3 @@ func FoldSessionTelemetry(events []protocol.SessionEvent) *protocol.SessionTelem
 	}
 	return &dst
 }
-
-// SettledSessionTelemetry returns a session's folded telemetry raised to what its phase already indicates.
-func SettledSessionTelemetry(session protocol.Session) *protocol.SessionTelemetry {
-	var retryFloor int64
-	if session.Phase.Tag == protocol.PhaseKindWorking && session.Phase.Working != nil && session.Phase.Working.Retry != nil {
-		retryFloor = max(session.Phase.Working.Retry.Attempt, 1)
-	}
-	failed := session.Phase.Tag == protocol.PhaseKindFailed ||
-		(session.LastRun != nil && session.LastRun.Outcome == protocol.OutcomeFailed)
-	var errorFloor int64
-	if failed {
-		errorFloor = 1
-	}
-	if retryFloor == 0 && errorFloor == 0 {
-		if session.Telemetry == nil {
-			return nil
-		}
-		cp := *session.Telemetry
-		return &cp
-	}
-	var tel protocol.SessionTelemetry
-	if session.Telemetry != nil {
-		tel = *session.Telemetry
-	}
-	if retryFloor > tel.LlmRetries {
-		tel.LlmRetries = retryFloor
-	}
-	if errorFloor > tel.RunErrors {
-		tel.RunErrors = errorFloor
-	}
-	return &tel
-}

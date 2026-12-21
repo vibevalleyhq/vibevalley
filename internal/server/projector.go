@@ -12,8 +12,8 @@ import (
 )
 
 // Projector is the L4 single-source-of-truth read-model projector for all 6 StateFeed slices.
-// All 13 L3 services remain horizontally isolated and invoke SyncSlices(ctx, mask), which
-// dispatches synchronously into Projector.Flush.
+// Store WriteTx commit hooks and non-SQL mutations mark dirty slice bits on StateFeed, which
+// are flushed synchronously at the RPC boundary (or debounced for background events) via Flush.
 type Projector struct {
 	env    *serverEnv
 	svcs   *serverServices

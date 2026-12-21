@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 
+	"vibevalley.dev/vibevalley/internal/protocol"
 	sqlitegen "vibevalley.dev/vibevalley/internal/store/sqlite/generated"
 	"vibevalley.dev/vibevalley/pkg/db"
 )
@@ -36,9 +37,14 @@ func (s *KVRepo) Get(ctx context.Context, namespace, key string) (string, bool, 
 	return val, true, nil
 }
 
-// Put upserts (namespace, key) with valueJSON and updatedAt.
+// Put upserts (namespace, key) with valueJSON and updatedAt without emitting dirty signals.
 func (s *KVRepo) Put(ctx context.Context, namespace, key, valueJSON string, updatedAt int64) error {
-	return s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
+	return s.PutDirty(ctx, namespace, key, valueJSON, updatedAt, 0)
+}
+
+// PutDirty upserts (namespace, key) and emits mask/stamps via OnDomainDirty after commit.
+func (s *KVRepo) PutDirty(ctx context.Context, namespace, key, valueJSON string, updatedAt int64, mask protocol.SliceMask, stamps ...protocol.DomainStampKind) error {
+	return s.db.WriteTx(ctx, mask, stamps, func(tx *db.Tx) error {
 		err := sqliteQ(tx).UpsertDomainKV(ctx, sqlitegen.UpsertDomainKVParams{
 			Namespace: namespace,
 			Key:       key,
@@ -49,9 +55,14 @@ func (s *KVRepo) Put(ctx context.Context, namespace, key, valueJSON string, upda
 	})
 }
 
-// Delete removes (namespace, key) if present.
+// Delete removes (namespace, key) if present without emitting dirty signals.
 func (s *KVRepo) Delete(ctx context.Context, namespace, key string) error {
-	return s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
+	return s.DeleteDirty(ctx, namespace, key, 0)
+}
+
+// DeleteDirty removes (namespace, key) and emits mask/stamps via OnDomainDirty after commit.
+func (s *KVRepo) DeleteDirty(ctx context.Context, namespace, key string, mask protocol.SliceMask, stamps ...protocol.DomainStampKind) error {
+	return s.db.WriteTx(ctx, mask, stamps, func(tx *db.Tx) error {
 		err := sqliteQ(tx).DeleteDomainKV(ctx, sqlitegen.DeleteDomainKVParams{
 			Namespace: namespace,
 			Key:       key,

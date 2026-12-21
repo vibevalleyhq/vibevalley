@@ -166,6 +166,7 @@ type StateFeed struct {
 	stamps        domainStampCounters
 	dirty         atomic.Uint32
 	dirtyCh       chan struct{}
+	flushMu       sync.Mutex
 	flusher       atomic.Pointer[func(context.Context, protocol.SliceMask)]
 	sessionEvents sessionEventBus
 }
@@ -186,9 +187,6 @@ func NewStateFeed() *StateFeed {
 // Seq returns the highest published monotonic sequence number across all slices.
 func (f *StateFeed) Seq() int64 { return f.seq.Load() }
 
-// NextSeq atomically allocates the next monotonic feed sequence number.
-func (f *StateFeed) NextSeq() int64 { return f.seq.Add(1) }
-
 func (f *StateFeed) advanceSeq(seq int64) int64 {
 	if seq <= 0 {
 		return f.seq.Add(1)
@@ -198,17 +196,6 @@ func (f *StateFeed) advanceSeq(seq int64) int64 {
 		if seq <= cur || f.seq.CompareAndSwap(cur, seq) {
 			return seq
 		}
-	}
-}
-
-// DirtyFunc is a nil-safe asynchronous slice invalidation callback passed to L3 services
-// for non-DB / KV / in-memory mutations that do not emit WriteTx dirty masks.
-type DirtyFunc func(mask protocol.SliceMask)
-
-// Mark invokes fn when non-nil and mask is non-empty.
-func (fn DirtyFunc) Mark(mask protocol.SliceMask) {
-	if fn != nil && !mask.IsEmpty() {
-		fn(mask)
 	}
 }
 
@@ -326,15 +313,18 @@ func (f *StateFeed) FlushSync(ctx context.Context, mask protocol.SliceMask) {
 
 // FlushPendingSync atomically drains any pending dirty slice bits and projects them
 // synchronously through the bound L4 projector at the RPC boundary (read-your-own-writes),
-// preserving any concurrent background dirty bits set while projection runs.
+// serializing with background debounced flushes so callers never observe pre-commit snapshots
+// while preserving any concurrent background dirty bits set while projection runs.
 func (f *StateFeed) FlushPendingSync(ctx context.Context) {
-	if f == nil || f.dirty.Load() == 0 {
+	if f == nil {
 		return
 	}
 	fn := f.flusher.Load()
 	if fn == nil || *fn == nil {
 		return
 	}
+	f.flushMu.Lock()
+	defer f.flushMu.Unlock()
 	if mask := f.TakeDirty(); !mask.IsEmpty() {
 		(*fn)(ctx, mask)
 	}
@@ -406,45 +396,6 @@ func (f *StateFeed) PublishOps(slice protocol.OpsSlice) *SliceSnapshot[protocol.
 func (f *StateFeed) PublishFarm(slice protocol.FarmSlice) *SliceSnapshot[protocol.FarmSlice] {
 	slice.Seq = f.advanceSeq(slice.Seq)
 	return f.farm.Publish(slice.Seq, slice)
-}
-
-// PublishBundle atomically publishes all slices marked in mask (or all 6 when mask == SliceMaskAll).
-func (f *StateFeed) PublishBundle(bundle protocol.SliceBundle, mask protocol.SliceMask) int64 {
-	seq := f.advanceSeq(bundle.Seq)
-	if mask == 0 {
-		mask = protocol.SliceMaskAll
-	}
-	if mask.Contains(protocol.SliceKindBoard) {
-		b := bundle.Board
-		b.Seq = seq
-		f.board.Publish(seq, b)
-	}
-	if mask.Contains(protocol.SliceKindSessions) {
-		s := bundle.Sessions
-		s.Seq = seq
-		f.sessions.Publish(seq, s)
-	}
-	if mask.Contains(protocol.SliceKindCollab) {
-		c := bundle.Collab
-		c.Seq = seq
-		f.collab.Publish(seq, c)
-	}
-	if mask.Contains(protocol.SliceKindInbox) {
-		i := bundle.Inbox
-		i.Seq = seq
-		f.inbox.Publish(seq, i)
-	}
-	if mask.Contains(protocol.SliceKindOps) {
-		o := bundle.Ops
-		o.Seq = seq
-		f.ops.Publish(seq, o)
-	}
-	if mask.Contains(protocol.SliceKindFarm) {
-		fm := bundle.Farm
-		fm.Seq = seq
-		f.farm.Publish(seq, fm)
-	}
-	return seq
 }
 
 // Bundle returns a consistent assembled SliceBundle snapshot of all 6 slices.

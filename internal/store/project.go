@@ -96,15 +96,6 @@ func (r *ProjectRepo) Upsert(ctx context.Context, proj protocol.Project) error {
 	})
 }
 
-// UpsertInTx inserts or updates a logical Project inside tx and marks post-commit dirty stamps.
-func (r *ProjectRepo) UpsertInTx(ctx context.Context, tx *db.Tx, proj protocol.Project) error {
-	if err := projectUpsertOn(ctx, tx, proj); err != nil {
-		return err
-	}
-	r.db.markTxDirty(tx, projectDirtyMask, projectDirtyStamps...)
-	return nil
-}
-
 // UpsertBatch atomically upserts multiple logical Projects in one WriteTx.
 func (r *ProjectRepo) UpsertBatch(ctx context.Context, projects []protocol.Project) error {
 	if len(projects) == 0 {

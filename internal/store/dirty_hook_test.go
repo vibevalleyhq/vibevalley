@@ -151,4 +151,27 @@ func TestStoreOnDomainDirtyFiresOnCommitAndSkipsRollback(t *testing.T) {
 	if m, s := reset(); m&protocol.SliceMaskCollab == 0 || len(s) != 1 || s[0] != protocol.StampChannels {
 		t.Fatalf("expected deduplicated single StampChannels, got mask=%v stamps=%v", m, s)
 	}
+
+	// KV.Put / KV.Delete without dirty args emit nothing; PutDirty / DeleteDirty fire on commit.
+	if err := st.KV.Put(ctx, "silent", "k1", `{}`, 1000); err != nil {
+		t.Fatalf("KV.Put: %v", err)
+	}
+	if err := st.KV.Delete(ctx, "silent", "k1"); err != nil {
+		t.Fatalf("KV.Delete: %v", err)
+	}
+	if m, s := reset(); m != 0 || len(s) != 0 {
+		t.Fatalf("expected silent KV.Put/Delete, got mask=%v stamps=%v", m, s)
+	}
+	if err := st.KV.PutDirty(ctx, "game", "ledger", `{"coins":1}`, 1000, protocol.SliceMaskFarm, protocol.StampRepos); err != nil {
+		t.Fatalf("KV.PutDirty: %v", err)
+	}
+	if m, s := reset(); m != protocol.SliceMaskFarm || len(s) != 1 || s[0] != protocol.StampRepos {
+		t.Fatalf("expected (SliceMaskFarm, [StampRepos]) after KV.PutDirty, got mask=%v stamps=%v", m, s)
+	}
+	if err := st.KV.DeleteDirty(ctx, "game", "ledger", 0, protocol.StampAgents); err != nil {
+		t.Fatalf("KV.DeleteDirty: %v", err)
+	}
+	if m, s := reset(); m != 0 || len(s) != 1 || s[0] != protocol.StampAgents {
+		t.Fatalf("expected (0, [StampAgents]) after KV.DeleteDirty, got mask=%v stamps=%v", m, s)
+	}
 }

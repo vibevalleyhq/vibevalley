@@ -186,13 +186,6 @@ func (s Setup) WithBaseURL(rawURL string) Setup {
 	return s
 }
 
-// WithUser sets the stable end-user identifier carried in the connection URL.
-func (s Setup) WithUser(user string) Setup {
-	s = s.clone()
-	s.endpoint.user = user
-	return s
-}
-
 // WithMemoryScope sets MemoryScopeSession or MemoryScopeUser.
 func (s Setup) WithMemoryScope(scope MemoryScope) Setup {
 	s = s.clone()
@@ -204,13 +197,6 @@ func (s Setup) WithMemoryScope(scope MemoryScope) Setup {
 func (s Setup) WithClientDelegation() Setup {
 	s = s.clone()
 	s.attach.Delegation = delegationClient
-	return s
-}
-
-// WithServerDelegation enables delegation: {"type":"server"} on attach_session.
-func (s Setup) WithServerDelegation() Setup {
-	s = s.clone()
-	s.attach.Delegation = delegationServer
 	return s
 }
 

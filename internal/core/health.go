@@ -48,13 +48,6 @@ func healthRepoMatches(issueRepo *string, repoName string) bool {
 	return false
 }
 
-// AssessRepoHealth evaluates deterministic health (on_track / at_risk / off_track) for one repo
-// from already-derived issues and repo commit recency.
-func AssessRepoHealth(repo RepoHealthInput, issues []protocol.Issue, evaluatedAt int64) protocol.RepoHealth {
-	settled := buildSettledIssueSet(issues)
-	return assessRepoHealthWithSettled(repo, issues, settled, evaluatedAt)
-}
-
 func buildSettledIssueSet(issues []protocol.Issue) map[protocol.IssueId]struct{} {
 	settled := make(map[protocol.IssueId]struct{}, len(issues))
 	for i := range issues {

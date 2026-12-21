@@ -5,11 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
-	"sync"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
 	vdpproto "vibevalley.dev/vibevalley/internal/protocol/vdp"
@@ -312,12 +310,6 @@ func WorkRootFrom(envWorkRoot, userHome string) string {
 	return filepath.Join(userHome, "vibevalley-dev")
 }
 
-// WorkRoot resolves $VIBEVALLEY_WORK_ROOT, defaulting to ~/vibevalley-dev.
-func WorkRoot() string {
-	envRoot, _ := os.LookupEnv("VIBEVALLEY_WORK_ROOT")
-	return WorkRootFrom(envRoot, userHomeDir())
-}
-
 // DesktopStateDBPathForOS resolves the desktop shell state.db path for a given OS, home, and channel.
 // - Explicit override ($VIBEVALLEY_STORE): if it ends with state.db use as-is, else join state.db.
 // - Default channel path under home: <home>/<channel.HomeDirName()>/shell/state.db (matches crates/workspace).
@@ -439,8 +431,6 @@ type DebugEndpointGuard struct {
 	path string
 	pid  uint32
 }
-
-func (g *DebugEndpointGuard) Path() string { return g.path }
 
 func (g *DebugEndpointGuard) Close() error {
 	if g == nil || g.path == "" {
@@ -573,51 +563,6 @@ func SavedDeepSeekKey(home string) (string, bool) {
 		}
 	}
 	return "", false
-}
-
-var (
-	computerNameOnce sync.Once
-	computerNameVal  string
-)
-
-// ComputerName resolves this machine's display name (cached per process).
-func ComputerName() string {
-	computerNameOnce.Do(func() {
-		if name, ok := VarTrimmed("VIBEVALLEY_SERVER_NAME"); ok {
-			computerNameVal = name
-			return
-		}
-		readCmd := func(bin string, args ...string) (string, bool) {
-			out, err := exec.Command(bin, args...).Output()
-			if err != nil {
-				return "", false
-			}
-			s := strings.TrimSpace(string(out))
-			return s, s != ""
-		}
-		if runtime.GOOS == "darwin" {
-			if name, ok := readCmd("scutil", "--get", "ComputerName"); ok {
-				computerNameVal = name
-				return
-			}
-		}
-		if name, ok := readCmd("hostname", "-s"); ok {
-			computerNameVal = name
-			return
-		}
-		if name, err := os.Hostname(); err == nil && strings.TrimSpace(name) != "" {
-			computerNameVal = strings.TrimSpace(name)
-			return
-		}
-		for _, k := range []string{"HOSTNAME", "COMPUTERNAME"} {
-			if v := strings.TrimSpace(os.Getenv(k)); v != "" {
-				computerNameVal = v
-				return
-			}
-		}
-		computerNameVal = "VibeValley"
-	})
-	return computerNameVal
 }
 
 // HomeLockError is returned by AcquireLock when the lock is held or an I/O error occurs.

@@ -25,19 +25,9 @@ const (
 )
 
 type (
-	RuntimeMachine       = pool.Machine
-	LocalMachine         = pool.LocalMachine
-	RemoteMachine        = pool.RemoteMachine
-	RemoteRuntime        = pool.RemoteRuntime
-	RemoteSession        = pool.RemoteSession
-	MachineDescriptor    = pool.MachineDescriptor
-	MachinePlatform      = pool.MachinePlatform
-	MachineRegistry      = pool.MachineRegistry
-	MachineRegistryEvent = pool.MachineRegistryEvent
-	MachineStatus        = pool.MachineStatus
-	RemoteDispatchMeta   = pool.RemoteDispatchMeta
-	RuntimeRef           = pool.RuntimeRef
-	RuntimeRefParseError = pool.RuntimeRefParseError
+	RuntimeMachine  = pool.Machine
+	RemoteMachine   = pool.RemoteMachine
+	MachineRegistry = pool.MachineRegistry
 )
 
 // MachineHost decouples Machine from server Context, LiveState, and Storage.

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -310,10 +309,9 @@ type NoteManager struct {
 	presenceMu    sync.Mutex
 	presenceRooms map[protocol.NoteId]*PresenceHub
 
-	writeBatcher         *OriginWriteBatcher
-	collabCache          *CollabRoomCache
-	collabFlushScheduled atomic.Bool
-	docLocks             *core.KeyLock[protocol.NoteId]
+	writeBatcher *OriginWriteBatcher
+	collabCache  *CollabRoomCache
+	docLocks     *core.KeyLock[protocol.NoteId]
 }
 
 // OpenNoteManager creates a NoteManager using default CollabCacheConfig.
@@ -342,16 +340,6 @@ func (m *NoteManager) SetStreamBatchWindow(d time.Duration) {
 	m.writeBatcher.SetWindow(d)
 }
 
-// SubscribeChanges subscribes to live NoteEvent broadcasts.
-func (m *NoteManager) SubscribeChanges() (<-chan NoteChangeNotification, func()) {
-	return m.changes.Subscribe()
-}
-
-// SubscribeSuggestions subscribes to live SuggestionEvent broadcasts.
-func (m *NoteManager) SubscribeSuggestions() (<-chan NoteSuggestionNotification, func()) {
-	return m.suggestionEvents.Subscribe()
-}
-
 // SubscribePresence subscribes to live NotePresenceEvent broadcasts.
 func (m *NoteManager) SubscribePresence() (<-chan NotePresenceNotification, func()) {
 	return m.presenceEvents.Subscribe()
@@ -373,11 +361,6 @@ func (m *NoteManager) emitSuggestions(noteID protocol.NoteId, list []protocol.Su
 
 func (m *NoteManager) emitPresence(noteID protocol.NoteId, ev protocol.NotePresenceEvent) {
 	m.presenceEvents.Publish(NotePresenceNotification{NoteID: noteID, Event: ev})
-}
-
-// CollabCacheStats returns current LRU & dirty-flush diagnostics.
-func (m *NoteManager) CollabCacheStats() CollabCacheStats {
-	return m.collabCache.Stats()
 }
 
 func (m *NoteManager) row(ctx context.Context, id protocol.NoteId) (*NoteRow, error) {

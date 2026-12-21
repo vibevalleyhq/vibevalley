@@ -20,13 +20,6 @@ func newStorageRepo(d *Database) *StorageRepo {
 	return &StorageRepo{db: d}
 }
 
-// AttachmentAgeRecord holds (ID, Size, CreatedAt) for retention sweeps.
-type AttachmentAgeRecord struct {
-	ID        string
-	Size      int64
-	CreatedAt int64
-}
-
 type mediaInputRow struct {
 	id        string
 	metadata  string
@@ -208,16 +201,8 @@ func (s *StorageRepo) FindMediaInputWrite(ctx context.Context, id string) (*prot
 	return findMediaInputImpl(ctx, s.db.Pool().Writer(), id)
 }
 
-func (s *StorageRepo) FindMediaInputInTx(ctx context.Context, tx *db.Tx, id string) (*protocol.MediaInput, error) {
-	return findMediaInputImpl(ctx, tx, id)
-}
-
 func (s *StorageRepo) ListMediaInputs(ctx context.Context) ([]protocol.MediaInput, error) {
 	return listMediaInputsImpl(ctx, s.db.reader())
-}
-
-func (s *StorageRepo) ListMediaInputsWrite(ctx context.Context) ([]protocol.MediaInput, error) {
-	return listMediaInputsImpl(ctx, s.db.Pool().Writer())
 }
 
 // ReserveMediaInput atomically checks quota (entries < maxEntries && bytes + req.Size <= maxBytes)
@@ -352,19 +337,6 @@ func (s *StorageRepo) ReleaseMediaInputPins(ctx context.Context, holder string) 
 		return nil
 	})
 	return n, err
-}
-
-func (s *StorageRepo) ListAttachmentsOlderThan(ctx context.Context, beforeMs int64) ([]AttachmentAgeRecord, error) {
-	exec := s.db.reader()
-	rows, err := sqliteQ(exec).StorageListAttachmentsOlderThan(ctx, beforeMs)
-	if err != nil {
-		return nil, wrapErr("storage.list_attachments_older_than", err)
-	}
-	out := make([]AttachmentAgeRecord, len(rows))
-	for i, r := range rows {
-		out[i] = AttachmentAgeRecord{ID: r.ID, Size: r.Size, CreatedAt: r.CreatedAt}
-	}
-	return out, nil
 }
 
 func (s *StorageRepo) ListAllAttachmentIDs(ctx context.Context) (map[string]struct{}, error) {

@@ -94,16 +94,6 @@ func (a *Service) ResolveChannelAgent(ctx context.Context, raw string) (protocol
 	return protocol.Agent{}, false
 }
 
-// ExtractExplicitAgentMention checks if text explicitly @mentions an enabled Agent profile
-// (or @agent:<id>), returning the first matched agent.
-func (a *Service) ExtractExplicitAgentMention(ctx context.Context, text string) (protocol.Agent, bool) {
-	all := a.ExtractExplicitAgentMentions(ctx, text)
-	if len(all) == 0 {
-		return protocol.Agent{}, false
-	}
-	return all[0], true
-}
-
 // ExtractExplicitAgentMentions returns all distinct enabled Agent profiles explicitly
 // @mentioned in text, preserving order of appearance.
 func (a *Service) ExtractExplicitAgentMentions(ctx context.Context, text string) []protocol.Agent {

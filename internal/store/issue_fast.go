@@ -3,8 +3,6 @@ package store
 import (
 	"context"
 	"fmt"
-
-	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
 // MaxNumber returns COALESCE(MAX(number), 0) from the issue table in O(1) via the UNIQUE(number) index.
@@ -19,24 +17,6 @@ func (s *IssueRepo) MaxNumber(ctx context.Context) (int64, error) {
 		return 0, wrapErr("issue.max_number", err)
 	}
 	return maxN, nil
-}
-
-// ListOpen returns all non-closed issues (closed_at IS NULL) ordered by number ASC,
-// leveraging the issue_open_number partial index without loading historical closed issues.
-func (s *IssueRepo) ListOpen(ctx context.Context) ([]protocol.Issue, error) {
-	exec := s.db.reader()
-	raw, err := listOpenIssuesRawImpl(ctx, exec, "issue.list_open")
-	if err != nil {
-		return nil, err
-	}
-	out := make([]protocol.Issue, len(raw))
-	for i := range raw {
-		out[i] = raw[i].issue
-	}
-	if err := hydrateIssueLinks(ctx, exec, out); err != nil {
-		return nil, err
-	}
-	return out, nil
 }
 
 // TableCount returns SELECT COUNT(*) for an allowlisted table name without decoding row structs.

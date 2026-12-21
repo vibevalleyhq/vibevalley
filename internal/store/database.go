@@ -342,7 +342,6 @@ func (d *Database) Pool() *db.SqlPool         { return d.pool }
 func (d *Database) Backend() db.Backend       { return d.pool.Backend() }
 func (d *Database) Config() db.DatabaseConfig { return d.config }
 func (d *Database) Path() string              { return d.pool.Path() }
-func (d *Database) Metrics() *db.QueryMetrics { return d.pool.Metrics() }
 
 func (d *Database) reader() db.Executor { return d.pool.Reader() }
 
@@ -425,12 +424,6 @@ func (d *Database) WriteTxRetry(ctx context.Context, mask protocol.SliceMask, st
 	return err
 }
 
-// EnqueueOutboxInTx enqueues a transactional outbox item inside an active WriteTx.
-func (d *Database) EnqueueOutboxInTx(ctx context.Context, tx *db.Tx, topic, payloadJSON string, nowMs int64) (int64, error) {
-	id, err := d.outbox.EnqueueInTx(ctx, tx, topic, payloadJSON, nowMs, nowMs)
-	return id, wrapErr("database.enqueue_outbox_in_tx", err)
-}
-
 // BeginReadTx starts a consistent read-only snapshot transaction on the read pool.
 func (d *Database) BeginReadTx(ctx context.Context) (*db.Tx, error) {
 	tx, err := d.pool.BeginRead(ctx)
@@ -447,20 +440,6 @@ func (d *Database) NextSeq(ctx context.Context, name string, atLeast int64) (int
 		return 0, wrapErr("next seq", err)
 	}
 	return n, nil
-}
-
-// NextSeqInTx atomically allocates the next monotonic counter value strictly above atLeast inside tx.
-func (d *Database) NextSeqInTx(ctx context.Context, tx *db.Tx, name string, atLeast int64) (int64, error) {
-	n, err := d.seq.NextSeqInTx(ctx, tx, name, atLeast)
-	if err != nil {
-		return 0, wrapErr("next seq in tx", err)
-	}
-	return n, nil
-}
-
-// RunPragmaOptimize executes PRAGMA optimize on SQLite.
-func (d *Database) RunPragmaOptimize(ctx context.Context) error {
-	return wrapErr("pragma optimize", d.pool.ExecScript(ctx, "PRAGMA optimize;"))
 }
 
 // Close stops background optimization and cleanly closes read and write pools.

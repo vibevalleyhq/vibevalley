@@ -349,34 +349,9 @@ func NewTimeoutError() *Error {
 	return &Error{Kind: ErrorKindTimeout}
 }
 
-// NewDecodeError constructs a decode Error.
-func NewDecodeError(detail string, cause error) *Error {
-	return &Error{Kind: ErrorKindDecode, Detail: detail, Cause: cause}
-}
-
-// NewLimitError wraps a local Limit violation.
-func NewLimitError(lim *Limit) *Error {
-	return &Error{Kind: ErrorKindLimit, LimitErr: lim, Cause: lim}
-}
-
 // NewCancelledError constructs a cancelled Error.
 func NewCancelledError() *Error {
 	return &Error{Kind: ErrorKindCancelled}
-}
-
-// Retryable reports whether the failure is transient and worth retrying.
-func (e *Error) Retryable() bool {
-	if e == nil {
-		return false
-	}
-	switch e.Kind {
-	case ErrorKindAPI:
-		return e.API.Retryable()
-	case ErrorKindNetwork, ErrorKindTimeout:
-		return true
-	default:
-		return false
-	}
 }
 
 func (e *Error) Error() string {
@@ -473,14 +448,6 @@ func NewLiveError(code LiveErrorCode) *LiveError {
 // NewLiveErrorWithDetail creates a LiveError with a descriptive detail string.
 func NewLiveErrorWithDetail(code LiveErrorCode, detail string) *LiveError {
 	return &LiveError{Code: code, Detail: detail}
-}
-
-// CodeStr returns the string representation of the error code.
-func (e *LiveError) CodeStr() string {
-	if e == nil {
-		return ""
-	}
-	return string(e.Code)
 }
 
 func (e *LiveError) Error() string {

@@ -205,7 +205,7 @@ func TestM0MediaImageLifecycleFromRouterEntrypoint(t *testing.T) {
 		}
 
 		// OpsSlice active count returns to 0 once settled.
-		app.store.SyncSlices(context.Background(), protocol.SliceMaskOps)
+		app.Feed().FlushSync(context.Background(), protocol.SliceMaskOps)
 		ops := app.Feed().Ops().Load().Data
 		if ops.MediaSummary.ActiveCount != 0 || len(ops.MediaSummary.ActiveIds) != 0 {
 			t.Fatalf("expected 0 active jobs in OpsSlice after ready, got %+v", ops.MediaSummary)

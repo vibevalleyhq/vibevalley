@@ -220,25 +220,6 @@ func (s *Session) CreateInstructedResponse(eventID, instructions string, interru
 	return LiveFrame{event: ce}, nil
 }
 
-// CancelResponse encodes a `response.cancel` frame to abort the active or queued reply.
-func (s *Session) CancelResponse(runID, eventID string) (LiveFrame, error) {
-	if s.phase != phaseLive {
-		return LiveFrame{}, &SessionError{Kind: SessionErrNotLive}
-	}
-	var rc responseCancel
-	if r := strings.TrimSpace(runID); r != "" {
-		rc.RunID = &r
-	}
-	if e := strings.TrimSpace(eventID); e != "" {
-		rc.EventID = &e
-	}
-	ce := clientEvent{action: "response.cancel", responseCancel: &rc}
-	if err := ce.check(); err != nil {
-		return LiveFrame{}, &SessionError{Kind: SessionErrLimit, Detail: err.Error(), Cause: err}
-	}
-	return LiveFrame{event: ce}, nil
-}
-
 // AppendInstructions encodes a validated session.instructions.append frame for hot context updates.
 func (s *Session) AppendInstructions(eventID, content string) (LiveFrame, error) {
 	if s.phase != phaseLive {

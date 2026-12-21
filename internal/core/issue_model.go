@@ -10,30 +10,6 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
-func compareTextCaseFold(a, b string) int {
-	if c := strings.Compare(strings.ToLower(a), strings.ToLower(b)); c != 0 {
-		return c
-	}
-	return strings.Compare(a, b)
-}
-
-// IssueRowSortKey is one lightweight issue-card grouping/sorting key passed from the board view.
-type IssueRowSortKey struct {
-	Priority  *protocol.Priority
-	CreatedAt int64
-	UpdatedAt int64
-	Repo      *string
-	Owner     *string
-	Agent     *string
-	Parent    *string
-}
-
-// IssueGroupBucket is one grouped bucket of indices into the caller's card slice.
-type IssueGroupBucket struct {
-	Key     string
-	Indices []uint32
-}
-
 // TimelineTickData is one tick along the timeline horizontal axis.
 type TimelineTickData struct {
 	DayMs          int64
@@ -95,45 +71,6 @@ type TimelineDragOutcome struct {
 	StartAt      *int64
 	DueAt        *int64
 	Span         protocol.IssueScheduleSpan
-}
-
-func issuePriorityRank(p *protocol.Priority) uint8 {
-	if p == nil {
-		return 4
-	}
-	switch *p {
-	case protocol.PriorityUrgent:
-		return 0
-	case protocol.PriorityHigh:
-		return 1
-	case protocol.PriorityMedium:
-		return 2
-	case protocol.PriorityLow:
-		return 3
-	default:
-		return 4
-	}
-}
-
-func parsePriorityKey(k string) *protocol.Priority {
-	p, ok := protocol.ParsePriority(k)
-	if !ok {
-		return nil
-	}
-	return &p
-}
-
-func ownerGroupRank(key string) uint8 {
-	switch {
-	case key == "":
-		return 3
-	case key == protocol.LocalUserParticipant:
-		return 0
-	case strings.HasPrefix(key, "user:"):
-		return 1
-	default:
-		return 2
-	}
 }
 
 // EligibleParentIDs returns eligible parent issue IDs for issueID: excludes self and all
@@ -223,143 +160,8 @@ func EligibleBlockerIDs(issueID string, allIssues []protocol.Issue) []string {
 	return out
 }
 
-// EligibleRelationIDs returns eligible non-blocking relation issue IDs for issueID:
-// excludes self, sorted by number ascending.
-func EligibleRelationIDs(issueID string, allIssues []protocol.Issue) []string {
-	kept := make([]*protocol.Issue, 0, len(allIssues))
-	for i := range allIssues {
-		if allIssues[i].Id != issueID {
-			kept = append(kept, &allIssues[i])
-		}
-	}
-	slices.SortStableFunc(kept, func(a, b *protocol.Issue) int {
-		return cmp.Compare(a.Number, b.Number)
-	})
-	out := make([]string, len(kept))
-	for i, iss := range kept {
-		out[i] = iss.Id
-	}
-	return out
-}
-
-func derefStr(p *string) string {
-	if p == nil {
-		return ""
-	}
-	return *p
-}
-
-// GroupCardIndices groups card indices by groupBy (`none`, `repo`, `owner`, `agent`,
-// `priority`, `parent`) in canonical display order.
-func GroupCardIndices(entries []IssueRowSortKey, groupBy string, parentNumbers map[string]int64) []IssueGroupBucket {
-	if groupBy == "none" {
-		indices := make([]uint32, len(entries))
-		for i := range entries {
-			indices[i] = uint32(i)
-		}
-		return []IssueGroupBucket{{Key: "", Indices: indices}}
-	}
-	byKey := make(map[string][]uint32)
-	for idx, row := range entries {
-		key := ""
-		switch groupBy {
-		case "repo":
-			key = derefStr(row.Repo)
-		case "owner":
-			key = derefStr(row.Owner)
-		case "agent":
-			key = derefStr(row.Agent)
-		case "priority":
-			if row.Priority != nil {
-				key = string(*row.Priority)
-			}
-		case "parent":
-			key = derefStr(row.Parent)
-		}
-		byKey[key] = append(byKey[key], uint32(idx))
-	}
-	buckets := make([]IssueGroupBucket, 0, len(byKey))
-	for k, indices := range byKey {
-		buckets = append(buckets, IssueGroupBucket{Key: k, Indices: indices})
-	}
-	slices.SortFunc(buckets, func(a, b IssueGroupBucket) int {
-		switch groupBy {
-		case "priority":
-			return cmp.Compare(issuePriorityRank(parsePriorityKey(a.Key)), issuePriorityRank(parsePriorityKey(b.Key)))
-		case "owner":
-			if c := cmp.Compare(ownerGroupRank(a.Key), ownerGroupRank(b.Key)); c != 0 {
-				return c
-			}
-			return compareTextCaseFold(a.Key, b.Key)
-		case "parent":
-			aEmpty := a.Key == ""
-			bEmpty := b.Key == ""
-			if aEmpty != bEmpty {
-				if !aEmpty {
-					return -1
-				}
-				return 1
-			}
-			na, okA := parentNumbers[a.Key]
-			nb, okB := parentNumbers[b.Key]
-			if okA && okB {
-				return cmp.Compare(na, nb)
-			}
-			return compareTextCaseFold(a.Key, b.Key)
-		default:
-			aEmpty := a.Key == ""
-			bEmpty := b.Key == ""
-			if aEmpty != bEmpty {
-				if !aEmpty {
-					return -1
-				}
-				return 1
-			}
-			return compareTextCaseFold(a.Key, b.Key)
-		}
-	})
-	return buckets
-}
-
-// OrderRowIndices returns a stable ordering of row indices by ordering (`manual`, `priority`, `updated`, `created`).
-func OrderRowIndices(entries []IssueRowSortKey, ordering string) []uint32 {
-	indices := make([]uint32, len(entries))
-	for i := range entries {
-		indices[i] = uint32(i)
-	}
-	if ordering == "manual" {
-		return indices
-	}
-	slices.SortFunc(indices, func(ai, bi uint32) int {
-		a := entries[ai]
-		b := entries[bi]
-		ord := 0
-		switch ordering {
-		case "priority":
-			ord = cmp.Compare(issuePriorityRank(a.Priority), issuePriorityRank(b.Priority))
-		case "updated":
-			ord = cmp.Compare(b.UpdatedAt, a.UpdatedAt)
-		case "created":
-			ord = cmp.Compare(b.CreatedAt, a.CreatedAt)
-		}
-		if ord != 0 {
-			return ord
-		}
-		return cmp.Compare(ai, bi)
-	})
-	return indices
-}
-
 func formatUTCDate(t time.Time) string {
 	return fmt.Sprintf("%04d-%02d-%02d", t.Year(), int(t.Month()), t.Day())
-}
-
-// FormatISODate formats UTC milliseconds as `YYYY-MM-DD`, or `""` when ms <= 0.
-func FormatISODate(ms int64) string {
-	if ms <= 0 {
-		return ""
-	}
-	return formatUTCDate(time.UnixMilli(ms).UTC())
 }
 
 func monSunIndex(t time.Time) uint32 {

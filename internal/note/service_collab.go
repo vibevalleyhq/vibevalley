@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
-	"maps"
 	"strings"
 	"unicode/utf8"
 
@@ -104,92 +103,6 @@ func (m *NoteManager) CollabExport(ctx context.Context, req protocol.NoteCollabE
 		Frontiers:     crdt.EncodeFrontiers(exp.Frontiers),
 		Snapshot:      exp.IsSnapshot,
 		Update:        base64.StdEncoding.EncodeToString(exp.Bytes),
-	}, nil
-}
-
-// CollabImport merges client CRDT update/snapshot bytes, reconciles disk files, and commits atomically.
-func (m *NoteManager) CollabImport(ctx context.Context, maker Maker, req protocol.NoteCollabImportRequest) (protocol.NoteCollabImportResult, error) {
-	m.FlushPendingWrites(ctx, req.ID)
-	rawUpdate, err := base64.StdEncoding.DecodeString(strings.TrimSpace(req.Update))
-	if err != nil {
-		return protocol.NoteCollabImportResult{}, noteRefusedErr(fmt.Sprintf("invalid base64 update: %v", err))
-	}
-
-	unlock, err := m.docLocks.Lock(ctx, req.ID)
-	if err != nil {
-		return protocol.NoteCollabImportResult{}, err
-	}
-	defer unlock()
-
-	row, err := m.row(ctx, req.ID)
-	if err != nil {
-		return protocol.NoteCollabImportResult{}, err
-	}
-	diskFiles, err := m.Storage.ReadAllRaw(string(row.ID), nil)
-	if err != nil {
-		return protocol.NoteCollabImportResult{}, err
-	}
-	doc, _, err := m.loadOrBootstrapDoc(ctx, row, diskFiles)
-	if err != nil {
-		return protocol.NoteCollabImportResult{}, err
-	}
-
-	if _, err := doc.ImportBytesWithStatus(rawUpdate); err != nil {
-		return protocol.NoteCollabImportResult{}, noteRefusedErr(fmt.Sprintf("collab import failed: %v", err))
-	}
-	snap := doc.ProjectSnapshot()
-	nextFiles := projectSnapshotToFiles(row.NoteType, snap, diskFiles)
-
-	written, deleted, err := m.Storage.MaterializeDirectory(string(row.ID), row.NoteType, row.Title, nextFiles)
-	if err != nil {
-		m.invalidateCollabRoom(row.ID)
-		return protocol.NoteCollabImportResult{}, err
-	}
-
-	origin := NoteUserOrigin
-	if req.Origin != nil && strings.TrimSpace(*req.Origin) != "" {
-		origin = strings.TrimSpace(*req.Origin)
-	}
-	at := m.host.Now()
-	frontiersB64 := crdt.EncodeFrontiers(doc.Frontiers())
-	edited, err := m.finalizeNoteCommit(ctx, row, noteTxCommit{
-		doc:                doc,
-		finalFiles:         nextFiles,
-		alreadyFrontiers:   frontiersB64,
-		alreadyActor:       maker.By,
-		alreadyOrigin:      origin,
-		recordHumanTouched: IsUserActor(maker.By),
-		writtenFiles:       written,
-		deletedPaths:       deleted,
-		at:                 at,
-	})
-	if err != nil {
-		m.invalidateCollabRoom(row.ID)
-		return protocol.NoteCollabImportResult{}, err
-	}
-
-	var serverUpdate *string
-	var serverSnapshot *bool
-	if req.ClientVersionVector != nil && strings.TrimSpace(*req.ClientVersionVector) != "" {
-		if cvv, err := crdt.DecodeVersionVectorBase64(strings.TrimSpace(*req.ClientVersionVector)); err == nil {
-			if exp, err := doc.ExportSyncSince(&cvv); err == nil && len(exp.Bytes) > 0 {
-				enc := base64.StdEncoding.EncodeToString(exp.Bytes)
-				serverUpdate = &enc
-				isSnap := exp.IsSnapshot
-				serverSnapshot = &isSnap
-			}
-		}
-	}
-
-	return protocol.NoteCollabImportResult{
-		NoteId:         row.ID,
-		Seq:            edited.seq,
-		VersionVector:  crdt.EncodeVersionVector(doc.VersionVector()),
-		Frontiers:      edited.frontiers,
-		Files:          edited.files,
-		Deleted:        edited.deleted,
-		ServerUpdate:   serverUpdate,
-		ServerSnapshot: serverSnapshot,
 	}, nil
 }
 
@@ -657,41 +570,6 @@ func (m *NoteManager) UpdatePresence(req protocol.NotePresenceUpdateRequest) err
 // PresenceSnapshot returns all active non-expired presence payloads for noteID.
 func (m *NoteManager) PresenceSnapshot(noteID protocol.NoteId) []protocol.NotePresence {
 	return m.presenceHubFor(noteID).Snapshot()
-}
-
-// EvictStalePresence evicts expired participants across all active presence rooms.
-func (m *NoteManager) EvictStalePresence() int {
-	now := m.host.Now()
-	m.presenceMu.Lock()
-	rooms := make(map[protocol.NoteId]*PresenceHub, len(m.presenceRooms))
-	maps.Copy(rooms, m.presenceRooms)
-	m.presenceMu.Unlock()
-
-	total := 0
-	for id, hub := range rooms {
-		evicted := hub.EvictStale(now)
-		for _, peerID := range evicted {
-			m.emitPresence(id, protocol.NotePresenceEvent{
-				Tag:    protocol.NotePresenceEventTagRemove,
-				PeerId: peerID,
-			})
-			total++
-		}
-	}
-	return total
-}
-
-// FlushDueCollabRooms persists dirty hot CRDT rooms that exceeded flush thresholds.
-func (m *NoteManager) FlushDueCollabRooms(ctx context.Context) int {
-	now := m.host.Now()
-	due := m.collabCache.DirtyRoomsDue(now)
-	flushed := 0
-	for _, id := range due {
-		if m.flushOneCollabRoom(ctx, protocol.NoteId(id), FlushModeFullOrCompact) {
-			flushed++
-		}
-	}
-	return flushed
 }
 
 // FlushAllCollabRooms flushes all dirty hot CRDT rooms (for graceful shutdown).

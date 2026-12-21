@@ -54,7 +54,6 @@ type MaintenanceReport struct {
 type Orchestration struct {
 	*serverServices
 	store             *serverEnv
-	projector         *Projector
 	lastPruneAtMS     atomic.Int64
 	lastHeartbeatAtMS atomic.Int64
 	heartbeatMu       sync.Mutex
@@ -72,11 +71,9 @@ func newOrchestration(store *serverEnv, svcs *serverServices) *Orchestration {
 	}
 }
 
-// Start wires runtime cross-domain hooks (connector <-> channel, voice runner, media outbox)
-// and launches background maintenance tasks once all L3 services and projector are constructed.
-func (o *Orchestration) Start(projector *Projector, tickCrons bool) {
-	o.projector = projector
-
+// Start wires runtime cross-domain hooks (connector <-> channel, media outbox)
+// and launches background maintenance tasks once all L3 services are constructed.
+func (o *Orchestration) Start(tickCrons bool) {
 	// Cross-domain workflow wiring:
 	// 1. Bidirectional channel <-> connector bridge + channel resident agent routing.
 	o.connector.SetHost(o)
@@ -86,10 +83,7 @@ func (o *Orchestration) Start(projector *Projector, tickCrons bool) {
 	})
 	o.connector.Start(context.Background())
 
-	// 2. Voice fast-tool delegation runner across all 7 canonical fast tools.
-	o.voice.SetRunner(o)
-
-	// 3. Transactional media.announcement outbox relay into collaboration channels.
+	// 2. Transactional media.announcement outbox relay into collaboration channels.
 	if o.store != nil && o.store.SQL != nil && o.store.SQL.Outbox != nil && o.media != nil && o.channel != nil {
 		_, _ = o.store.SQL.Outbox.RecoverProcessingByTopic(context.Background(), mediaAnnouncementOutboxTopic, o.store.NowMS())
 		o.drainMediaOutbox(context.Background())
@@ -236,13 +230,7 @@ func (o *Orchestration) runFeedFlusher(ctx context.Context) {
 			return
 		case <-timer.C:
 		}
-		o.flushDirtySlices(ctx, o.store.Feed.TakeDirty())
-	}
-}
-
-func (o *Orchestration) flushDirtySlices(ctx context.Context, mask protocol.SliceMask) {
-	if o.projector != nil {
-		o.projector.Flush(ctx, mask)
+		o.store.Feed.FlushPendingSync(ctx)
 	}
 }
 

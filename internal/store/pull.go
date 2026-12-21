@@ -46,29 +46,6 @@ type UpsertPullInput struct {
 	At       int64
 }
 
-// PrefersPullForIssue implements the ranking rule choosing the primary pull request for an issue
-// (Open > newest updated_at > highest number).
-func PrefersPullForIssue(candidate, current PullRecord) bool {
-	candOpen := candidate.State == protocol.PullRequestStateOpen
-	currOpen := current.State == protocol.PullRequestStateOpen
-	if candOpen != currOpen {
-		return candOpen
-	}
-	if candidate.UpdatedAt != current.UpdatedAt {
-		return candidate.UpdatedAt > current.UpdatedAt
-	}
-	return candidate.Number >= current.Number
-}
-
-// PullRecordToSummary projects a PullRecord onto its protocol PullRequest summary.
-func PullRecordToSummary(row PullRecord) protocol.PullRequest {
-	return protocol.PullRequest{
-		Url:    row.URL,
-		Number: row.Number,
-		State:  row.State,
-	}
-}
-
 // PullRepo provides dual-backend persistence for tracked pull requests (`pull`).
 type PullRepo struct {
 	db *Database
@@ -207,30 +184,6 @@ func (s *PullRepo) SetState(ctx context.Context, id string, state protocol.PullR
 	return row.toRecord()
 }
 
-func (s *PullRepo) ObserveChecks(ctx context.Context, id, fingerprint string, revision, at int64) (PullRecord, error) {
-	var row pullRow
-	err := s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
-		r, err := sqliteQ(tx).PullObserveChecks(ctx, sqlitegen.PullObserveChecksParams{
-			CheckFingerprint: fingerprint,
-			CheckRevision:    revision,
-			UpdatedAt:        at,
-			ID:               id,
-		})
-		if db.IsNotFound(err) {
-			return errNotFound("pull " + id + " not found")
-		}
-		if err != nil {
-			return wrapErr("pull.observe_checks", err)
-		}
-		row = pullRowFromSQLite(r)
-		return nil
-	})
-	if err != nil {
-		return PullRecord{}, err
-	}
-	return row.toRecord()
-}
-
 func (s *PullRepo) Find(ctx context.Context, repo string, number int64) (*PullRecord, error) {
 	exec := s.db.reader()
 	var (
@@ -270,76 +223,6 @@ func (s *PullRepo) Open(ctx context.Context) ([]PullRecord, error) {
 		raw[i] = pullRowFromSQLite(r)
 	}
 	return pullRowsToRecords(raw)
-}
-
-func (s *PullRepo) ForIssue(ctx context.Context, issueID string) (*protocol.PullRequest, error) {
-	exec := s.db.reader()
-	ns := sql.NullString{String: issueID, Valid: true}
-	var raw []pullRow
-	rows, err := sqliteQ(exec).PullListByIssue(ctx, ns)
-	if err != nil {
-		return nil, wrapErr("pull.for_issue", err)
-	}
-	raw = make([]pullRow, len(rows))
-	for i, r := range rows {
-		raw[i] = pullRowFromSQLite(r)
-	}
-	recs, err := pullRowsToRecords(raw)
-	if err != nil || len(recs) == 0 {
-		return nil, err
-	}
-	best := recs[0]
-	for _, cand := range recs[1:] {
-		if PrefersPullForIssue(cand, best) {
-			best = cand
-		}
-	}
-	summary := PullRecordToSummary(best)
-	return &summary, nil
-}
-
-func (s *PullRepo) ByIssueMap(ctx context.Context, issueIDs []string) (map[string]protocol.PullRequest, error) {
-	best := make(map[string]PullRecord)
-	if len(issueIDs) == 0 {
-		return make(map[string]protocol.PullRequest), nil
-	}
-	exec := s.db.reader()
-	var (
-		recs []PullRecord
-		err  error
-	)
-	recs, err = queryChunked(issueIDs, func(chunk []string) ([]PullRecord, error) {
-		ns := make([]sql.NullString, len(chunk))
-		for i, id := range chunk {
-			ns[i] = sql.NullString{String: id, Valid: true}
-		}
-		rows, e := sqliteQ(exec).PullListByIssueIDs(ctx, ns)
-		if e != nil {
-			return nil, wrapErr("pull.by_issue_map", e)
-		}
-		raw := make([]pullRow, len(rows))
-		for i, r := range rows {
-			raw[i] = pullRowFromSQLite(r)
-		}
-		return pullRowsToRecords(raw)
-	})
-	if err != nil {
-		return nil, err
-	}
-	for _, r := range recs {
-		if r.IssueID == nil {
-			continue
-		}
-		iid := *r.IssueID
-		if curr, ok := best[iid]; !ok || PrefersPullForIssue(r, curr) {
-			best[iid] = r
-		}
-	}
-	out := make(map[string]protocol.PullRequest, len(best))
-	for iid, r := range best {
-		out[iid] = PullRecordToSummary(r)
-	}
-	return out, nil
 }
 
 func (s *PullRepo) List(ctx context.Context) ([]PullRecord, error) {

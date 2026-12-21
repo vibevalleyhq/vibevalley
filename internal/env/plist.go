@@ -6,13 +6,6 @@ import (
 	"strings"
 )
 
-// XMLEscape escapes special XML characters.
-func XMLEscape(raw string) string {
-	var b strings.Builder
-	_ = xml.EscapeText(&b, []byte(raw))
-	return b.String()
-}
-
 type PlistValue struct {
 	IsBool bool
 	Str    string
@@ -88,11 +81,6 @@ func (d PlistDict) String(key string) (string, bool) {
 		return "", false
 	}
 	return v.Str, true
-}
-
-func (d PlistDict) Bool(key string) bool {
-	v, ok := d.fields[key]
-	return ok && v.IsBool && v.Bool
 }
 
 func PlistString(xmlText, key string) (string, bool) {

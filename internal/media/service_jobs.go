@@ -69,11 +69,6 @@ func (m *Service) AudioCleanup(ctx context.Context, id string) (protocol.MediaAu
 	return m.engine.AudioCleanup(ctx, id)
 }
 
-// ImageCreate admits and executes an image generation job through the single Media job engine.
-func (m *Service) ImageCreate(ctx context.Context, req protocol.MediaImageRequest) (protocol.MediaImageJob, *protocol.ApiError) {
-	return m.ImageCreateWithSource(ctx, req, protocol.MediaSourceUser())
-}
-
 // ImageCreateWithSource admits and executes an image generation job for a user or orchestrator source.
 func (m *Service) ImageCreateWithSource(ctx context.Context, req protocol.MediaImageRequest, source protocol.MediaSource) (protocol.MediaImageJob, *protocol.ApiError) {
 	req.Id = ensureMediaJobID(req.Id)

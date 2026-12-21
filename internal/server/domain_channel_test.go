@@ -101,9 +101,6 @@ func TestChannelServiceIsolatedLifecycle(t *testing.T) {
 		ChannelRepo: sqlSvc.Channel,
 		UserRepo:    sqlSvc.User,
 		Clock:       kitcore.NewManualClock(1_735_000_000_000),
-		MarkDirty: func(mask protocol.SliceMask) {
-			synced |= mask
-		},
 	})
 
 	// Default "general" channel exists.

@@ -74,11 +74,6 @@ type ToolCall struct {
 	Arguments string `json:"arguments"`
 }
 
-// NewToolCall constructs a ToolCall.
-func NewToolCall(callID, name, arguments string) ToolCall {
-	return ToolCall{CallID: callID, Name: name, Arguments: arguments}
-}
-
 // DecodeArguments unmarshals the JSON arguments text into dst.
 func (tc ToolCall) DecodeArguments(dst any) error {
 	return json.Unmarshal([]byte(tc.Arguments), dst)

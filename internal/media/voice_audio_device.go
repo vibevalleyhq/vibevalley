@@ -4,7 +4,6 @@ package media
 
 import (
 	"errors"
-	"fmt"
 	"sync"
 
 	"vibevalley.dev/vibevalley/pkg/voiceio"
@@ -206,12 +205,4 @@ func captureReserved() bool {
 	h := audioHost
 	audioHostMu.RUnlock()
 	return h != nil && h.CaptureReserved()
-}
-
-// FormatDeviceError formats any error as a string without panicking on nil.
-func FormatDeviceError(err error) string {
-	if err == nil {
-		return ""
-	}
-	return fmt.Sprint(err)
 }

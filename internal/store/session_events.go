@@ -16,69 +16,6 @@ type SessionEventBatch struct {
 	Events    []protocol.SessionEvent
 }
 
-func applySessionTelemetry(dst *protocol.SessionTelemetry, event *protocol.SessionEvent) bool {
-	touched := false
-	switch event.Type {
-	case protocol.SessionEventTypeLlmRetry:
-		dst.LlmRetries++
-		touched = true
-	case protocol.SessionEventTypeRunError:
-		dst.RunErrors++
-		touched = true
-	}
-	if tok := event.Tokens; tok != nil {
-		in := max(tok.Input, 0)
-		cr := max(tok.CacheRead, 0)
-		out := max(tok.Output, 0)
-		dst.InputTokens += in
-		dst.CacheReadTokens += cr
-		dst.OutputTokens += out
-		if tok.CacheWrite != nil && *tok.CacheWrite > 0 {
-			prev := int64(0)
-			if dst.CacheWriteTokens != nil {
-				prev = *dst.CacheWriteTokens
-			}
-			v := prev + *tok.CacheWrite
-			dst.CacheWriteTokens = &v
-		}
-		if tok.Reasoning != nil && *tok.Reasoning > 0 {
-			prev := int64(0)
-			if dst.ReasoningTokens != nil {
-				prev = *dst.ReasoningTokens
-			}
-			v := prev + *tok.Reasoning
-			dst.ReasoningTokens = &v
-		}
-		if tok.ContextUsed != nil && *tok.ContextUsed > 0 {
-			v := *tok.ContextUsed
-			dst.ContextUsed = &v
-		} else if fb := max(in, cr); fb > 0 {
-			v := fb
-			dst.ContextUsed = &v
-		}
-		if tok.ContextWindow != nil && *tok.ContextWindow > 0 {
-			v := *tok.ContextWindow
-			dst.ContextWindow = &v
-		}
-		touched = true
-	}
-	return touched
-}
-
-func foldSessionTelemetry(events []protocol.SessionEvent) *protocol.SessionTelemetry {
-	var dst protocol.SessionTelemetry
-	any := false
-	for i := range events {
-		if applySessionTelemetry(&dst, &events[i]) {
-			any = true
-		}
-	}
-	if !any {
-		return nil
-	}
-	return &dst
-}
-
 // AppendTurn checks the durable user event before allocating a sequence or
 // preparing a reply. The write transaction serializes senders across clients.
 // A nil session and nil error means this send was already accepted.
@@ -179,7 +116,7 @@ func (s *SessionRepo) UpsertEventsBatch(ctx context.Context, writes []SessionEve
 		}
 	}
 
-	err := s.db.WriteTx(ctx, protocol.SliceMaskSessions, nil, func(tx *db.Tx) error {
+	return s.db.WriteTx(ctx, protocol.SliceMaskSessions, nil, func(tx *db.Tx) error {
 		q := sqliteQ(tx)
 		for _, r := range rows {
 			if err := q.SessionUpsertEvent(ctx, r); err != nil {
@@ -188,24 +125,6 @@ func (s *SessionRepo) UpsertEventsBatch(ctx context.Context, writes []SessionEve
 		}
 		return nil
 	})
-	if err != nil {
-		return err
-	}
-	if telDirty := telemetryDirtySessionIDs(writes); len(telDirty) > 0 {
-		s.telemetryCache.invalidateMany(telDirty)
-	}
-	return nil
-}
-
-func (s *SessionRepo) DeleteEvents(ctx context.Context, sessionID string) error {
-	err := s.db.WriteTx(ctx, protocol.SliceMaskSessions, nil, func(tx *db.Tx) error {
-		return wrapErr("session.delete_events", sqliteQ(tx).SessionDeleteEvents(ctx, sessionID))
-	})
-	if err != nil {
-		return err
-	}
-	s.telemetryCache.invalidate(sessionID)
-	return nil
 }
 
 func (s *SessionRepo) MaxEventSeq(ctx context.Context, sessionID string) (int64, error) {
@@ -396,116 +315,6 @@ func (s *SessionRepo) ListEventsRecentRuns(ctx context.Context, sessionID string
 	return events, hasMore, nil
 }
 
-func (s *SessionRepo) TelemetryForSession(ctx context.Context, sessionID string) (*protocol.SessionTelemetry, error) {
-	s.telemetryCache.mu.Lock()
-	if hit, ok := s.telemetryCache.entries.Get(sessionID); ok {
-		s.telemetryCache.mu.Unlock()
-		if hit == nil {
-			return nil, nil
-		}
-		cp := *hit
-		return &cp, nil
-	}
-	readGen := s.telemetryCache.generation
-	s.telemetryCache.mu.Unlock()
-
-	payloads, err := sqliteQ(s.db.reader()).SessionListTelemetryEvents(ctx, sessionID)
-	if err != nil {
-		return nil, wrapErr("session.telemetry_for_session", err)
-	}
-	events, err := decodeSessionEventPayloads(payloads)
-	if err != nil {
-		return nil, err
-	}
-	folded := foldSessionTelemetry(events)
-
-	s.telemetryCache.mu.Lock()
-	if s.telemetryCache.generation == readGen {
-		var stored *protocol.SessionTelemetry
-		if folded != nil {
-			cp := *folded
-			stored = &cp
-		}
-		s.telemetryCache.entries.Insert(sessionID, stored)
-	}
-	s.telemetryCache.mu.Unlock()
-	return folded, nil
-}
-
-func (s *SessionRepo) TelemetryBySessionFor(ctx context.Context, sessionIDs []string) (map[string]protocol.SessionTelemetry, error) {
-	out := make(map[string]protocol.SessionTelemetry)
-	if len(sessionIDs) == 0 {
-		return out, nil
-	}
-	var missing []string
-	s.telemetryCache.mu.Lock()
-	for _, id := range sessionIDs {
-		if hit, ok := s.telemetryCache.entries.Get(id); ok {
-			if hit != nil {
-				out[id] = *hit
-			}
-		} else {
-			missing = append(missing, id)
-		}
-	}
-	readGen := s.telemetryCache.generation
-	s.telemetryCache.mu.Unlock()
-
-	if len(missing) == 0 {
-		return out, nil
-	}
-
-	q := sqliteQ(s.db.reader())
-	fetched := make(map[string]*protocol.SessionTelemetry)
-	for start := 0; start < len(missing); start += MaxSQLBindParams {
-		chunk := missing[start:min(start+MaxSQLBindParams, len(missing))]
-		rows, err := q.SessionListTelemetryEventsForSessions(ctx, chunk)
-		if err != nil {
-			return nil, wrapErr("session.telemetry_by_session", err)
-		}
-		for _, r := range rows {
-			ev, err := db.DecodeJSON[protocol.SessionEvent](r.Payload)
-			if err != nil {
-				return nil, errCustom("corrupt session_event.payload JSON: " + err.Error())
-			}
-			if acc, ok := fetched[r.SessionID]; ok {
-				applySessionTelemetry(acc, &ev)
-			} else {
-				var cand protocol.SessionTelemetry
-				if applySessionTelemetry(&cand, &ev) {
-					fetched[r.SessionID] = &cand
-				}
-			}
-		}
-	}
-
-	s.telemetryCache.mu.Lock()
-	if s.telemetryCache.generation == readGen {
-		for _, id := range missing {
-			if tel, ok := fetched[id]; ok {
-				cp := *tel
-				s.telemetryCache.entries.Insert(id, &cp)
-			} else {
-				s.telemetryCache.entries.Insert(id, nil)
-			}
-		}
-	}
-	s.telemetryCache.mu.Unlock()
-
-	for sid, tel := range fetched {
-		out[sid] = *tel
-	}
-	return out, nil
-}
-
-func (s *SessionRepo) TelemetryBySession(ctx context.Context) (map[string]protocol.SessionTelemetry, error) {
-	activeIDs, err := sqliteQ(s.db.reader()).SessionListActiveIDs(ctx)
-	if err != nil {
-		return nil, wrapErr("session.telemetry_by_session.ids", err)
-	}
-	return s.TelemetryBySessionFor(ctx, activeIDs)
-}
-
 func deleteEventsBySeqsChunked(ctx context.Context, tx *db.Tx, sid string, seqs []int64, errOp string) (int64, error) {
 	q := sqliteQ(tx)
 	var total int64
@@ -526,10 +335,7 @@ func (s *SessionRepo) PruneDepartedEventsBatch(ctx context.Context, beforeMs, li
 	if limit <= 0 {
 		return 0, nil
 	}
-	var (
-		deleted        int64
-		prunedSessions []string
-	)
+	var deleted int64
 	err := s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
 		q := sqliteQ(tx)
 		departed, err := q.SessionListDepartedHiredAt(ctx)
@@ -581,25 +387,19 @@ func (s *SessionRepo) PruneDepartedEventsBatch(ctx context.Context, beforeMs, li
 			return nil
 		}
 		var total int64
-		var pruned []string
 		for sid, seqs := range bySession {
 			sidDel, err := deleteEventsBySeqsChunked(ctx, tx, sid, seqs, "session.prune_departed.delete")
 			if err != nil {
 				return err
 			}
-			if sidDel > 0 {
-				total += sidDel
-				pruned = append(pruned, sid)
-			}
+			total += sidDel
 		}
 		deleted = total
-		prunedSessions = pruned
 		return nil
 	})
 	if err != nil {
 		return 0, err
 	}
-	s.telemetryCache.invalidateMany(prunedSessions)
 	return deleted, nil
 }
 
@@ -607,10 +407,7 @@ func (s *SessionRepo) PruneExcessActiveEventsBatch(ctx context.Context, keepPerS
 	if keepPerSession < 0 || limit <= 0 {
 		return 0, nil
 	}
-	var (
-		deleted        int64
-		prunedSessions []string
-	)
+	var deleted int64
 	err := s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
 		bySession := make(map[string][]int64)
 		rows, err := sqliteQ(tx).SessionListExcessEventKeys(ctx, sqlitegen.SessionListExcessEventKeysParams{
@@ -623,22 +420,18 @@ func (s *SessionRepo) PruneExcessActiveEventsBatch(ctx context.Context, keepPerS
 			bySession[r.SessionID] = append(bySession[r.SessionID], r.Seq)
 		}
 		var total int64
-		var pruned []string
 		for sid, seqs := range bySession {
 			n, err := deleteEventsBySeqsChunked(ctx, tx, sid, seqs, "session.prune_excess.delete")
 			if err != nil {
 				return err
 			}
 			total += n
-			pruned = append(pruned, sid)
 		}
 		deleted = total
-		prunedSessions = pruned
 		return nil
 	})
 	if err != nil {
 		return 0, err
 	}
-	s.telemetryCache.invalidateMany(prunedSessions)
 	return deleted, nil
 }

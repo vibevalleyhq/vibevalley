@@ -248,7 +248,7 @@ func (a *Service) saveRuntimeSettingsLocked(snapshot map[string]protocol.Runtime
 	if err != nil {
 		return err
 	}
-	return a.kvRepo.Put(context.Background(), "agent", "runtime-settings", string(b), a.nowMS())
+	return a.kvRepo.PutDirty(context.Background(), "agent", "runtime-settings", string(b), a.nowMS(), protocol.SliceMaskSessions, protocol.StampRuntimes)
 }
 
 func (a *Service) loadAddedTemplates() {
@@ -331,7 +331,7 @@ func (a *Service) saveAgentLocked(ag protocol.Agent) error {
 	if err != nil {
 		return err
 	}
-	return a.kvRepo.Put(context.Background(), "agent_profile", ag.Id, string(b), a.nowMS())
+	return a.kvRepo.PutDirty(context.Background(), "agent_profile", ag.Id, string(b), a.nowMS(), 0, protocol.StampAgents)
 }
 
 func normalizeAgentDefaults(ag *protocol.Agent) {
@@ -422,7 +422,6 @@ func (a *Service) Create(ctx context.Context, req protocol.Agent) (protocol.Agen
 	if err := a.saveAgentLocked(req); err != nil {
 		return protocol.Agent{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
-	a.bumpDomain(protocol.StampAgents)
 	return req, nil
 }
 
@@ -444,7 +443,6 @@ func (a *Service) Update(ctx context.Context, req protocol.Agent) (protocol.Agen
 	if err := a.saveAgentLocked(req); err != nil {
 		return protocol.Agent{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
-	a.bumpDomain(protocol.StampAgents)
 	return req, nil
 }
 
@@ -460,11 +458,10 @@ func (a *Service) Delete(ctx context.Context, id string) *protocol.ApiError {
 		return protocol.NewApiError(protocol.BizCodeAgentNotFound, "agent not found")
 	}
 	if a.kvRepo != nil {
-		if err := a.kvRepo.Delete(ctx, "agent_profile", id); err != nil {
+		if err := a.kvRepo.DeleteDirty(ctx, "agent_profile", id, 0, protocol.StampAgents); err != nil {
 			return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 		}
 	}
-	a.bumpDomain(protocol.StampAgents)
 	return nil
 }
 

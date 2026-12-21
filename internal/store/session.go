@@ -4,20 +4,15 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"math"
 	"strings"
-	"sync"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
 	sqlitegen "vibevalley.dev/vibevalley/internal/store/sqlite/generated"
-	"vibevalley.dev/vibevalley/pkg/cache"
 	"vibevalley.dev/vibevalley/pkg/db"
 )
 
 // DefaultMailboxLeaseMs is the default crash-recovery lease duration for claimed session_inbox rows (5 minutes).
 const DefaultMailboxLeaseMs = 5 * 60 * 1000
-
-const telemetryCacheCap = 512
 
 // SessionOwnerRef identifies a session's canonical (OwnerType, OwnerID) spine anchor.
 type SessionOwnerRef struct {
@@ -25,54 +20,17 @@ type SessionOwnerRef struct {
 	OwnerID   string
 }
 
-// SessionIssueOwner pairs (SessionID, IssueID) for issue-owned sessions.
-type SessionIssueOwner struct {
-	SessionID string
-	IssueID   string
-}
-
-type telemetryCache struct {
-	mu         sync.Mutex
-	generation uint64
-	entries    *cache.LRU[string, *protocol.SessionTelemetry]
-}
-
-func newTelemetryCache() *telemetryCache {
-	return &telemetryCache{entries: cache.NewLRU[string, *protocol.SessionTelemetry](telemetryCacheCap)}
-}
-
-func (c *telemetryCache) invalidate(sessionID string) {
-	c.mu.Lock()
-	c.generation++
-	c.entries.Remove(sessionID)
-	c.mu.Unlock()
-}
-
-func (c *telemetryCache) invalidateMany(ids []string) {
-	if len(ids) == 0 {
-		return
-	}
-	c.mu.Lock()
-	for _, id := range ids {
-		c.entries.Remove(id)
-	}
-	c.generation++
-	c.mu.Unlock()
-}
-
-// SessionRepo provides SQLite persistence for sessions, runs, trajectories, telemetry,
+// SessionRepo provides SQLite persistence for sessions, runs, trajectories,
 // and unified session_inbox mailboxes.
 type SessionRepo struct {
-	db             *Database
-	telemetryCache *telemetryCache
-	subagentCache  *subagentSummaryCache
+	db            *Database
+	subagentCache *subagentSummaryCache
 }
 
 func newSessionRepo(d *Database) *SessionRepo {
 	return &SessionRepo{
-		db:             d,
-		telemetryCache: newTelemetryCache(),
-		subagentCache:  newSubagentSummaryCache(),
+		db:            d,
+		subagentCache: newSubagentSummaryCache(),
 	}
 }
 
@@ -93,16 +51,6 @@ func encodeOptJSONNullString[T any](p *T) (sql.NullString, error) {
 		return sql.NullString{}, err
 	}
 	return sql.NullString{String: s, Valid: true}, nil
-}
-
-func clampInt64ToInt32(n int64) int32 {
-	if n > math.MaxInt32 {
-		return math.MaxInt32
-	}
-	if n < math.MinInt32 {
-		return math.MinInt32
-	}
-	return int32(n)
 }
 
 func sessionRowToProtocol(r sqlitegen.Session, subagents *protocol.SessionSubagents) (protocol.Session, error) {
@@ -338,16 +286,8 @@ func (s *SessionRepo) GetInTx(ctx context.Context, tx *db.Tx, id string) (*proto
 	return findSessionByDepartedImpl(ctx, tx, id, false, nil)
 }
 
-func (s *SessionRepo) Past(ctx context.Context, id string) (*protocol.Session, error) {
-	return findSessionByDepartedImpl(ctx, s.db.reader(), id, true, s.subagentCache)
-}
-
 func (s *SessionRepo) GetMany(ctx context.Context, ids []string) ([]protocol.Session, error) {
 	return getManySessionsImpl(ctx, s.db.reader(), ids, false)
-}
-
-func (s *SessionRepo) PastMany(ctx context.Context, ids []string) ([]protocol.Session, error) {
-	return getManySessionsImpl(ctx, s.db.reader(), ids, true)
 }
 
 func (s *SessionRepo) Put(ctx context.Context, sess *protocol.Session, departed bool) error {
@@ -364,16 +304,6 @@ func (s *SessionRepo) PutInTx(ctx context.Context, tx *db.Tx, sess *protocol.Ses
 	return nil
 }
 
-func (s *SessionRepo) SetOwner(ctx context.Context, sessionID, ownerType, ownerID string) error {
-	return s.db.WriteTx(ctx, protocol.SliceMaskSessions, nil, func(tx *db.Tx) error {
-		return setSessionOwnerImpl(ctx, tx, sessionID, ownerType, ownerID)
-	})
-}
-
-func (s *SessionRepo) SetOwnerInTx(ctx context.Context, tx *db.Tx, sessionID, ownerType, ownerID string) error {
-	return setSessionOwnerImpl(ctx, tx, sessionID, ownerType, ownerID)
-}
-
 func (s *SessionRepo) OwnerOf(ctx context.Context, sessionID string) (*SessionOwnerRef, error) {
 	r, err := sqliteQ(s.db.reader()).SessionGetOwner(ctx, sessionID)
 	if db.IsNotFound(err) {
@@ -386,21 +316,6 @@ func (s *SessionRepo) OwnerOf(ctx context.Context, sessionID string) (*SessionOw
 		return nil, nil
 	}
 	return &SessionOwnerRef{OwnerType: r.OwnerType.String, OwnerID: r.OwnerID.String}, nil
-}
-
-func (s *SessionRepo) ListIssueOwnedSessionIDs(ctx context.Context) ([]SessionIssueOwner, error) {
-	rows, err := sqliteQ(s.db.reader()).SessionListIssueOwnedIDs(ctx)
-	if err != nil {
-		return nil, wrapErr("session.list_issue_owned_session_ids", err)
-	}
-	if len(rows) == 0 {
-		return nil, nil
-	}
-	out := make([]SessionIssueOwner, len(rows))
-	for i, r := range rows {
-		out[i] = SessionIssueOwner{SessionID: r.ID, IssueID: r.OwnerID.String}
-	}
-	return out, nil
 }
 
 func (s *SessionRepo) IDsForIssueOwners(ctx context.Context, issueIDs []string) ([]string, error) {
@@ -416,34 +331,6 @@ func (s *SessionRepo) IDsForIssueOwners(ctx context.Context, issueIDs []string) 
 		part, err := q.SessionIDsForIssueOwners(ctx, nullIDs)
 		return part, wrapErr("session.ids_for_issue_owners", err)
 	})
-}
-
-func (s *SessionRepo) ListByOwner(ctx context.Context, ownerType, ownerID string) ([]protocol.Session, error) {
-	exec := s.db.reader()
-	raw, err := sqliteQ(exec).SessionListByOwner(ctx, sqlitegen.SessionListByOwnerParams{
-		OwnerType: sql.NullString{String: ownerType, Valid: true},
-		OwnerID:   sql.NullString{String: ownerID, Valid: true},
-	})
-	if err != nil {
-		return nil, wrapErr("session.list_by_owner", err)
-	}
-	return hydrateSessionRowsCached(ctx, exec, raw, s.subagentCache)
-}
-
-func (s *SessionRepo) PutSubagentsInTx(ctx context.Context, tx *db.Tx, summary protocol.SessionSubagents) error {
-	encoded, err := encodeJSONString(summary)
-	if err != nil {
-		return wrapErr("session.put_subagents.encode", err)
-	}
-	err = sqliteQ(tx).SessionPutSubagents(ctx, sqlitegen.SessionPutSubagentsParams{
-		SubagentSummary: sql.NullString{String: encoded, Valid: true},
-		ID:              summary.Run,
-	})
-	if err == nil {
-		s.subagentCache.clearAll()
-		tx.OnCommit(func() { s.subagentCache.clearAll() })
-	}
-	return wrapErr("session.put_subagents", err)
 }
 
 func decodeSessionConfig(title, model, effort, permStr sql.NullString, questions sql.NullBool) (SessionConfig, error) {
@@ -550,26 +437,6 @@ func (s *SessionRepo) PutCrew(ctx context.Context, id string, snap *protocol.Ses
 	})
 }
 
-func extrasImpl(ctx context.Context, exec db.Executor) (map[string]SessionExtra, error) {
-	rows, err := sqliteQ(exec).SessionListExtras(ctx)
-	if err != nil {
-		return nil, wrapErr("session.extras", err)
-	}
-	out := make(map[string]SessionExtra, len(rows))
-	for _, r := range rows {
-		out[r.ID] = SessionExtra{AgentSession: optStringPtr(r.AgentSession), Run: optStringPtr(r.Run)}
-	}
-	return out, nil
-}
-
-func (s *SessionRepo) Extras(ctx context.Context) (map[string]SessionExtra, error) {
-	return extrasImpl(ctx, s.db.reader())
-}
-
-func (s *SessionRepo) ExtrasInTx(ctx context.Context, tx *db.Tx) (map[string]SessionExtra, error) {
-	return extrasImpl(ctx, tx)
-}
-
 func putExtraImpl(ctx context.Context, exec db.Executor, sessionID string, extra SessionExtra) error {
 	err := sqliteQ(exec).SessionPutExtra(ctx, sqlitegen.SessionPutExtraParams{
 		AgentSession: nullString(extra.AgentSession), Run: nullString(extra.Run), ID: sessionID,
@@ -583,10 +450,6 @@ func (s *SessionRepo) PutExtra(ctx context.Context, sessionID string, extra Sess
 	})
 }
 
-func (s *SessionRepo) PutExtraInTx(ctx context.Context, tx *db.Tx, sessionID string, extra SessionExtra) error {
-	return putExtraImpl(ctx, tx, sessionID, extra)
-}
-
 func removeExtraImpl(ctx context.Context, exec db.Executor, sessionID string) error {
 	return wrapErr("session.remove_extra", sqliteQ(exec).SessionRemoveExtra(ctx, sessionID))
 }
@@ -595,44 +458,4 @@ func (s *SessionRepo) RemoveExtra(ctx context.Context, sessionID string) error {
 	return s.db.WriteTx(ctx, protocol.SliceMaskSessions, nil, func(tx *db.Tx) error {
 		return removeExtraImpl(ctx, tx, sessionID)
 	})
-}
-
-func (s *SessionRepo) RemoveExtraInTx(ctx context.Context, tx *db.Tx, sessionID string) error {
-	return removeExtraImpl(ctx, tx, sessionID)
-}
-
-func (s *SessionRepo) ListLiveOrRecentSessionIDs(ctx context.Context, cutoffMs int64) (map[string]struct{}, error) {
-	exec := s.db.reader()
-	rows, err := sqliteQ(exec).SessionListAllDepartedHiredAt(ctx)
-	if err != nil {
-		return nil, wrapErr("session.list_live_or_recent", err)
-	}
-	protected := make(map[string]struct{})
-	var departed []sqlitegen.SessionListAllDepartedHiredAtRow
-	var depIDs []string
-	for _, r := range rows {
-		if !r.Departed {
-			protected[r.ID] = struct{}{}
-		} else {
-			departed = append(departed, r)
-			depIDs = append(depIDs, r.ID)
-		}
-	}
-	if len(departed) == 0 {
-		return protected, nil
-	}
-	latestEnded, err := latestRunEndedBySession(ctx, exec, depIDs)
-	if err != nil {
-		return nil, err
-	}
-	for _, d := range departed {
-		ts := d.HiredAt
-		if end, ok := latestEnded[d.ID]; ok {
-			ts = end
-		}
-		if ts >= cutoffMs {
-			protected[d.ID] = struct{}{}
-		}
-	}
-	return protected, nil
 }

@@ -184,10 +184,6 @@ func (s *NoteRepo) AddInTx(ctx context.Context, tx *db.Tx, params NewNote) error
 	return addNoteImpl(ctx, tx, params)
 }
 
-func (s *NoteRepo) AddVersionInTx(ctx context.Context, tx *db.Tx, params NewVersion) error {
-	return addNoteVersionImpl(ctx, tx, params)
-}
-
 func (s *NoteRepo) Versions(ctx context.Context, noteID string) ([]VersionRow, error) {
 	exec := s.db.reader()
 	var (
@@ -334,30 +330,10 @@ func (s *NoteRepo) CollabSnapshot(ctx context.Context, noteID string) ([]byte, e
 	return snap, nil
 }
 
-func (s *NoteRepo) ListCollabSnapshots(ctx context.Context, limit int) ([]CollabSnapshotRow, error) {
-	if limit < 1 {
-		limit = 1
-	}
-	exec := s.db.reader()
-	rows, err := sqliteQ(exec).NoteListCollabSnapshots(ctx, int64(limit))
-	if err != nil {
-		return nil, wrapErr("note.list_collab_snapshots", err)
-	}
-	var out []CollabSnapshotRow
-	for _, r := range rows {
-		out = append(out, CollabSnapshotRow{NoteID: r.NoteID, Snapshot: r.Snapshot, UpdatedAt: r.UpdatedAt})
-	}
-	return out, nil
-}
-
 func (s *NoteRepo) UpsertCollabSnapshot(ctx context.Context, noteID string, snapshot []byte, updatedAt int64) error {
 	return s.db.WriteTx(ctx, protocol.SliceMaskCollab, []protocol.DomainStampKind{protocol.StampNotes}, func(tx *db.Tx) error {
 		return upsertCollabSnapshotImpl(ctx, tx, noteID, snapshot, updatedAt)
 	})
-}
-
-func (s *NoteRepo) UpsertCollabSnapshotInTx(ctx context.Context, tx *db.Tx, noteID string, snapshot []byte, updatedAt int64) error {
-	return upsertCollabSnapshotImpl(ctx, tx, noteID, snapshot, updatedAt)
 }
 
 func (s *NoteRepo) AddFileChangeInTx(ctx context.Context, tx *db.Tx, noteID string, seq int64, actor string, frontiers *string, paths, deleted []string, createdAt int64) error {
@@ -442,22 +418,6 @@ func (s *NoteRepo) List(ctx context.Context, noteType *protocol.NoteType, limit 
 	return noteRowsFromSQLite(rows)
 }
 
-func (s *NoteRepo) SetVersionInTx(ctx context.Context, tx *db.Tx, id string, version, at int64) error {
-	return setNoteVersionExec(ctx, tx, id, version, at)
-}
-
-func (s *NoteRepo) SetSeqInTx(ctx context.Context, tx *db.Tx, id string, seq, at int64) error {
-	return setNoteSeqExec(ctx, tx, id, seq, at)
-}
-
-func (s *NoteRepo) RenameInTx(ctx context.Context, tx *db.Tx, id, title string, at int64) error {
-	if err := setNoteTitleExec(ctx, tx, id, title, at); err != nil {
-		return err
-	}
-	s.db.markTxDirty(tx, protocol.SliceMaskCollab, protocol.StampNotes)
-	return nil
-}
-
 func (s *NoteRepo) SetPreviewInTx(ctx context.Context, tx *db.Tx, id string, preview *protocol.NotePreview, at int64) error {
 	if err := setNotePreviewExec(ctx, tx, id, preview, at); err != nil {
 		return err
@@ -481,23 +441,6 @@ func (s *NoteRepo) Delete(ctx context.Context, id string) error {
 		}
 		return nil
 	})
-}
-
-func (s *NoteRepo) ListAllNoteIDs(ctx context.Context) (map[string]struct{}, error) {
-	exec := s.db.reader()
-	var (
-		ids []string
-		err error
-	)
-	ids, err = sqliteQ(exec).NoteListAllIDs(ctx)
-	if err != nil {
-		return nil, wrapErr("note.list_all_note_ids", err)
-	}
-	out := make(map[string]struct{}, len(ids))
-	for _, id := range ids {
-		out[id] = struct{}{}
-	}
-	return out, nil
 }
 
 func (s *NoteRepo) PruneExcessNoteChangesBatch(ctx context.Context, keepPerNote, limit int64) (int64, error) {

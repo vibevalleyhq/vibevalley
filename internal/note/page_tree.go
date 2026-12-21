@@ -15,13 +15,6 @@ type PageTreeNode struct {
 	InTree    *bool
 }
 
-// PageTreeReparentPlan describes the validated target parent and sort order for a move.
-type PageTreeReparentPlan struct {
-	NoteID    protocol.NoteId
-	ParentID  *protocol.NoteId
-	SortOrder int64
-}
-
 // PageTreeDeletePlan describes child promotions required when deleting a parent note.
 type PageTreeDeletePlan struct {
 	DeletedNoteID   protocol.NoteId
@@ -107,42 +100,4 @@ func PlanPageTreeDelete(
 		NewChildParent:  newParent,
 		PromotedChildID: promoted,
 	}, nil
-}
-
-// PageTreeDescendants returns all transitive descendant note IDs under rootID in deterministic BFS order.
-func PageTreeDescendants(nodes map[protocol.NoteId]PageTreeNode, rootID protocol.NoteId) []protocol.NoteId {
-	childrenByParent := make(map[protocol.NoteId][]protocol.NoteId)
-	for id, n := range nodes {
-		if n.ParentID != nil && *n.ParentID != "" {
-			childrenByParent[*n.ParentID] = append(childrenByParent[*n.ParentID], id)
-		}
-	}
-	for p := range childrenByParent {
-		sort.Slice(childrenByParent[p], func(i, j int) bool {
-			a, b := nodes[childrenByParent[p][i]], nodes[childrenByParent[p][j]]
-			if a.SortOrder != b.SortOrder {
-				return a.SortOrder < b.SortOrder
-			}
-			return a.ID < b.ID
-		})
-	}
-	visited := map[protocol.NoteId]struct{}{rootID: {}}
-	queue := append([]protocol.NoteId(nil), childrenByParent[rootID]...)
-	var out []protocol.NoteId
-	for len(queue) > 0 {
-		cur := queue[0]
-		queue = queue[1:]
-		if _, seen := visited[cur]; seen {
-			continue
-		}
-		visited[cur] = struct{}{}
-		out = append(out, cur)
-		queue = append(queue, childrenByParent[cur]...)
-	}
-	return out
-}
-
-// IsInPageTree returns true when a note should appear in the sidebar PageTree (defaults to true when InTree is nil).
-func IsInPageTree(inTree *bool) bool {
-	return inTree == nil || *inTree
 }

@@ -8,62 +8,8 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
-// KeepChannels is the maximum number of channels retained in live CollabSlice; the DB keeps all.
-const KeepChannels = 100
-
 // feedRunMs is the maximum gap between messages by the same sender that share one header.
 const feedRunMs int64 = 5 * 60_000
-
-func trimChannelSlice(channels []protocol.Channel) []protocol.Channel {
-	if len(channels) <= KeepChannels {
-		return channels
-	}
-	ranked := make([]int, len(channels))
-	for i := range ranked {
-		ranked[i] = i
-	}
-	top := func(c protocol.Channel) int {
-		if c.Type != protocol.ChannelTypeThread {
-			return 1
-		}
-		return 0
-	}
-	lastNum := func(c protocol.Channel) int64 {
-		if c.LastNumber != nil {
-			return *c.LastNumber
-		}
-		return 0
-	}
-	slices.SortStableFunc(ranked, func(ai, bi int) int {
-		a, b := channels[ai], channels[bi]
-		if c := cmp.Compare(top(b), top(a)); c != 0 {
-			return c
-		}
-		return cmp.Compare(lastNum(b), lastNum(a))
-	})
-	keep := make(map[string]struct{}, KeepChannels)
-	for _, idx := range ranked[:KeepChannels] {
-		keep[channels[idx].Id] = struct{}{}
-	}
-	out := make([]protocol.Channel, 0, KeepChannels)
-	for _, ch := range channels {
-		if _, ok := keep[ch.Id]; ok {
-			out = append(out, ch)
-		}
-	}
-	return out
-}
-
-// TrimChannels keeps at most KeepChannels channels, dropping the quietest threads.
-func TrimChannels(chat protocol.Chat) protocol.Chat {
-	cp := make([]protocol.Channel, len(chat.Channels))
-	copy(cp, chat.Channels)
-	chat.Channels = trimChannelSlice(cp)
-	if chat.UserMentions == nil {
-		chat.UserMentions = []protocol.UserMention{}
-	}
-	return chat
-}
 
 // ChannelSummaryOf computes total unread count across all channels plus per-channel
 // unread rolled up with direct child threads.
@@ -167,40 +113,6 @@ func MergeChannelMessages(held *[]protocol.ChatMessage, more []protocol.ChatMess
 		} else {
 			*held = slices.Insert(*held, idx, m)
 		}
-	}
-}
-
-// ForUser reports whether message m should notify the user under notify setting.
-func ForUser(m protocol.ChatMessage, notify protocol.Notify) bool {
-	mentionsUser := false
-	for _, x := range m.Mentions {
-		if x == protocol.Everyone {
-			mentionsUser = true
-			break
-		}
-		if p, ok := protocol.ParseParticipantId(x); ok && p.IsHuman() {
-			mentionsUser = true
-			break
-		}
-	}
-	if m.Actor.IsHuman() || notify == protocol.NotifyNone {
-		return false
-	}
-	if notify == protocol.NotifyMentions {
-		return mentionsUser
-	}
-	switch m.Kind {
-	case protocol.MessageKindReport, protocol.MessageKindDispatch:
-		return true
-	case protocol.MessageKindChat:
-		isOrch := m.Actor.Kind == protocol.ActorKindAgent &&
-			m.Actor.Role != nil &&
-			*m.Actor.Role == protocol.AgentRoleOrchestrator
-		return isOrch || mentionsUser
-	case protocol.MessageKindNotice:
-		return false
-	default:
-		return false
 	}
 }
 

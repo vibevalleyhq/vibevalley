@@ -39,11 +39,6 @@ var ServerMigrations = buildSQLiteMigrations(sqlitedb.ServerMigrations())
 // DurableMigrations delegates directly to pkg/agent/durable (the sole DDL owner of the 6 durable_* tables).
 var DurableMigrations = durable.Migrations()
 
-// PendingServerMigrations returns unapplied server migration versions without mutating the database.
-func PendingServerMigrations(ctx context.Context, pool *db.SqlPool) ([]string, error) {
-	return db.PendingMigrations(ctx, pool, ServerMigrationsTable, ServerMigrations)
-}
-
 // HasPendingServerMigrations reports whether any server migration is pending.
 func HasPendingServerMigrations(ctx context.Context, pool *db.SqlPool) (bool, error) {
 	return db.HasPendingMigrations(ctx, pool, ServerMigrationsTable, ServerMigrations)

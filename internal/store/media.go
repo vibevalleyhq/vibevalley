@@ -276,10 +276,6 @@ func (s *MediaRepo) FindJob(ctx context.Context, id string) (*protocol.MediaJobR
 	return findMediaJobImpl(ctx, s.db.reader(), id)
 }
 
-func (s *MediaRepo) FindJobInTx(ctx context.Context, tx *db.Tx, id string) (*protocol.MediaJobRow, error) {
-	return findMediaJobImpl(ctx, tx, id)
-}
-
 func (s *MediaRepo) CountJobsInPhasesInTx(ctx context.Context, tx *db.Tx, phases []string) (int64, error) {
 	if len(phases) == 0 {
 		return 0, nil
@@ -329,14 +325,6 @@ func (s *MediaRepo) SaveJob(ctx context.Context, row protocol.MediaJobRow) error
 	return s.db.WriteTx(ctx, protocol.SliceMaskOps, mediaDirtyStamps, func(tx *db.Tx) error {
 		return saveMediaJobImpl(ctx, tx, row)
 	})
-}
-
-func (s *MediaRepo) SaveJobInTx(ctx context.Context, tx *db.Tx, row protocol.MediaJobRow) error {
-	if err := saveMediaJobImpl(ctx, tx, row); err != nil {
-		return err
-	}
-	s.db.markTxDirty(tx, protocol.SliceMaskOps, protocol.StampMedia)
-	return nil
 }
 
 // AdmitJob atomically deduplicates by ID, enforces active capacity across all media jobs,

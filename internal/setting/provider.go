@@ -62,12 +62,6 @@ func (p *ProviderService) WithLiveDiscovery(client *http.Client) *ProviderServic
 	return p
 }
 
-// WithModelDiscoverer overrides the upstream model discovery hook (primarily for tests).
-func (p *ProviderService) WithModelDiscoverer(fn ModelDiscoverer) *ProviderService {
-	p.discover = fn
-	return p
-}
-
 func defaultPersistedProviders() *persistedProviders {
 	return &persistedProviders{
 		Revision: 1,

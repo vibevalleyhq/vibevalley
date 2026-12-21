@@ -64,15 +64,6 @@ type ChannelRow struct {
 	ResidentSessionID *string
 }
 
-func EmptyChannelRow(id string, kind protocol.ChannelType, createdAt int64) ChannelRow {
-	return ChannelRow{
-		ID:        id,
-		Type:      kind,
-		CreatedAt: createdAt,
-		Notify:    protocol.NotifyAll,
-	}
-}
-
 type NewChannel struct {
 	ID           string
 	IsDefault    bool
@@ -105,16 +96,6 @@ type ParticipantRow struct {
 	LeftAt     *int64
 }
 
-func DirectoryParticipant(id string, kind protocol.ActorKind, name string, agentID *string, at int64) ParticipantRow {
-	return ParticipantRow{
-		ID:       id,
-		Kind:     kind,
-		Name:     name,
-		AgentID:  agentID,
-		JoinedAt: at,
-	}
-}
-
 type MsgRow struct {
 	ID          string
 	ChannelID   string
@@ -142,15 +123,6 @@ type PlacedRow struct {
 	RootNumber  *int64
 	TopID       string
 	ChannelName string
-}
-
-type UnreadRow struct {
-	Type             protocol.ChannelType
-	RootNumber       *int64
-	ChannelName      string
-	Unread           int64
-	MentionsYou      bool
-	LatestSenderName *string
 }
 
 type SearchParams struct {

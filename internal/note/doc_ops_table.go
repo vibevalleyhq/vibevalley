@@ -353,39 +353,6 @@ func ComputeTableColumnWidths(
 	return distributeProportionalWidths(weights, avail, minColWidth)
 }
 
-// ComputeTableDraggedColumnWidths computes updated column widths after dragging column colIdx by deltaX.
-func ComputeTableDraggedColumnWidths(displayedWidths []float64, colIdx int, deltaX, containerWidth float64, minColWidth int32) []int32 {
-	count := len(displayedWidths)
-	if colIdx < 0 || colIdx >= count {
-		out := make([]int32, count)
-		for i, w := range displayedWidths {
-			out[i] = int32(math.Round(w))
-		}
-		return out
-	}
-	rounded := make([]int32, count)
-	var currentTotal int32
-	for i, w := range displayedWidths {
-		r := max(int32(math.Round(w)), minColWidth)
-		rounded[i] = r
-		currentTotal += r
-	}
-	avail := int32(math.Round(containerWidth))
-	leftBase := rounded[colIdx]
-	nextLeft := max(int32(math.Round(float64(leftBase)+deltaX)), minColWidth)
-
-	if avail > 0 && currentTotal <= avail+1 && colIdx+1 < count {
-		rightBase := rounded[colIdx+1]
-		actualDelta := nextLeft - leftBase
-		nextRight := max(rightBase-actualDelta, minColWidth)
-		rounded[colIdx] = nextLeft
-		rounded[colIdx+1] = nextRight
-		return rounded
-	}
-	rounded[colIdx] = nextLeft
-	return rounded
-}
-
 func naturalCmpCI(a, b string) int {
 	ar := []rune(a)
 	br := []rune(b)

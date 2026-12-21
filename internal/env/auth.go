@@ -13,8 +13,7 @@ import (
 )
 
 const (
-	AuthFile        = "auth.json"
-	MachineAuthFile = "machine-auth.json"
+	AuthFile = "auth.json"
 )
 
 // AuthConfig is the persisted remote authentication record stored at $VIBEVALLEY_HOME/auth.json (0600 on Unix).
@@ -108,12 +107,6 @@ func NormalizeServerURLLossy(raw string) string {
 		return s
 	}
 	return strings.TrimRight(strings.TrimSpace(raw), "/")
-}
-
-func SameServer(a, b string) bool {
-	left, errA := NormalizeServerURL(a)
-	right, errB := NormalizeServerURL(b)
-	return errA == nil && errB == nil && left == right
 }
 
 func ParsePairURL(raw string) (ParsedPairURL, error) {

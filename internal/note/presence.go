@@ -55,11 +55,6 @@ func NewDefaultPresenceHub(clock core.Clock) *PresenceHub {
 	return NewPresenceHub(DefaultPresenceTTLMS, clock)
 }
 
-// TTLMS returns the configured inactivity TTL in milliseconds.
-func (h *PresenceHub) TTLMS() int64 {
-	return h.ttlMS
-}
-
 // Upsert inserts or updates a participant's presence (including CanvasGuidance) and returns
 // the incremental binary payload to broadcast to peers.
 func (h *PresenceHub) Upsert(payload protocol.NotePresence) ([]byte, error) {
@@ -102,41 +97,6 @@ func (h *PresenceHub) Remove(id string) []byte {
 	return encodePresenceRecords([]namedPresenceRecord{{key: id, rec: rec}})
 }
 
-// EncodeKey encodes the latest state for a single participant (empty if missing or expired).
-func (h *PresenceHub) EncodeKey(id string) []byte {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-
-	h.evictExpiredLocked(h.clock.NowMS())
-	rec, ok := h.records[id]
-	if !ok {
-		return nil
-	}
-	return encodePresenceRecords([]namedPresenceRecord{{key: id, rec: rec}})
-}
-
-// EncodeAll evicts expired entries and encodes all active participants.
-func (h *PresenceHub) EncodeAll() []byte {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-
-	h.evictExpiredLocked(h.clock.NowMS())
-	if len(h.records) == 0 {
-		return nil
-	}
-	items := make([]namedPresenceRecord, 0, len(h.records))
-	for k, rec := range h.records {
-		if !rec.deleted {
-			items = append(items, namedPresenceRecord{key: k, rec: rec})
-		}
-	}
-	sort.Slice(items, func(i, j int) bool { return items[i].key < items[j].key })
-	if len(items) == 0 {
-		return nil
-	}
-	return encodePresenceRecords(items)
-}
-
 // Apply merges a binary delta produced by Upsert, Remove, or EncodeAll using per-key LWW timestamps.
 func (h *PresenceHub) Apply(data []byte) error {
 	if len(data) == 0 {
@@ -160,13 +120,6 @@ func (h *PresenceHub) Apply(data []byte) error {
 		h.records[item.key] = item.rec
 	}
 	return nil
-}
-
-// EvictExpired evicts entries past the configured wall-clock TTL and returns removed peer IDs.
-func (h *PresenceHub) EvictExpired() []string {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	return h.evictExpiredLocked(h.clock.NowMS())
 }
 
 // EvictStale evicts entries past wall-clock TTL AND entries whose payload UpdatedAt is older

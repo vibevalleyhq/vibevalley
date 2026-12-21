@@ -49,16 +49,6 @@ func (u UserRow) Summary() protocol.UserSummary {
 	}
 }
 
-// UserIdentityRow is an external SSO/OAuth/connector identity binding for an app_user.
-type UserIdentityRow struct {
-	Provider    string
-	Subject     string
-	UserID      string
-	Email       *string
-	ProfileJSON string
-	CreatedAt   int64
-}
-
 // UserTokenRow is a persisted user_token record (never exposes raw secret).
 type UserTokenRow struct {
 	ID          string
@@ -543,23 +533,6 @@ func (s *UserRepo) RevokeToken(ctx context.Context, userID, tokenID string, nowM
 	return revoked, err
 }
 
-// RevokeTokenByHash revokes a token by its SHA-256 hash.
-func (s *UserRepo) RevokeTokenByHash(ctx context.Context, tokenHash string, nowMS int64) (bool, error) {
-	var revoked bool
-	err := s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
-		n, err := sqliteQ(tx).UserRevokeTokenByHash(ctx, sqlitegen.UserRevokeTokenByHashParams{
-			RevokedAt: sql.NullInt64{Int64: nowMS, Valid: true},
-			TokenHash: tokenHash,
-		})
-		if err != nil {
-			return wrapErr("user.revoke_token_hash", err)
-		}
-		revoked = n > 0
-		return nil
-	})
-	return revoked, err
-}
-
 // CreateInvite inserts a new user_invite record.
 func (s *UserRepo) CreateInvite(ctx context.Context, inv UserInviteRow) error {
 	arg := sqlitegen.UserInsertInviteParams{
@@ -641,22 +614,4 @@ func (s *UserRepo) RedeemInviteAndCreateUser(ctx context.Context, code string, u
 		return nil
 	})
 	return created, err
-}
-
-// UpsertIdentity links an external identity provider subject to a user_id.
-func (s *UserRepo) UpsertIdentity(ctx context.Context, id UserIdentityRow) error {
-	arg := sqlitegen.UserUpsertIdentityParams{
-		Provider:    id.Provider,
-		Subject:     id.Subject,
-		UserID:      id.UserID,
-		Email:       nullString(id.Email),
-		ProfileJson: id.ProfileJSON,
-		CreatedAt:   id.CreatedAt,
-	}
-	if arg.ProfileJson == "" {
-		arg.ProfileJson = "{}"
-	}
-	return s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
-		return wrapErr("user.upsert_identity", sqliteQ(tx).UserUpsertIdentity(ctx, arg))
-	})
 }

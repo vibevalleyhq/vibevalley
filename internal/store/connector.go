@@ -105,23 +105,6 @@ func (s *ConnectorRepo) Pause(ctx context.Context, id protocol.ConnectorID, unti
 	})
 }
 
-func (s *ConnectorRepo) Paired(ctx context.Context, id protocol.ConnectorID, from, extID, reply string, at int64) error {
-	return s.db.WriteTx(ctx, connectorDirtyMask, connectorDirtyStamps, func(tx *db.Tx) error {
-		acctArg := sqlitegen.ConnectorMarkPairedAccountParams{
-			UserID:       sql.NullString{String: from, Valid: true},
-			ReplyContext: nullString(nonemptyPtr(reply)),
-			LastInbound:  sql.NullInt64{Int64: at, Valid: true},
-			Connector:    string(id),
-		}
-		inArg := sqlitegen.ConnectorMarkPairedInboundParams{Connector: string(id), ExtID: extID}
-		q := sqliteQ(tx)
-		if err := q.ConnectorMarkPairedAccount(ctx, acctArg); err != nil {
-			return wrapErr("connector.paired.account", err)
-		}
-		return wrapErr("connector.paired.inbound", q.ConnectorMarkPairedInbound(ctx, inArg))
-	})
-}
-
 func (s *ConnectorRepo) Replied(ctx context.Context, id protocol.ConnectorID, reply string, at int64) error {
 	arg := sqlitegen.ConnectorMarkRepliedParams{
 		ReplyContext: nullString(nonemptyPtr(reply)),
@@ -138,17 +121,6 @@ func (s *ConnectorRepo) SetChannel(ctx context.Context, id protocol.ConnectorID,
 	return s.db.WriteTx(ctx, connectorDirtyMask, connectorDirtyStamps, func(tx *db.Tx) error {
 		return wrapErr("connector.set_channel", sqliteQ(tx).ConnectorSetChannel(ctx, arg))
 	})
-}
-
-func (s *ConnectorRepo) AccountsIn(ctx context.Context, channel string) (int64, error) {
-	exec := s.db.reader()
-	chNS := sql.NullString{String: channel, Valid: true}
-	var (
-		n   int64
-		err error
-	)
-	n, err = sqliteQ(exec).ConnectorCountAccountsInChannel(ctx, chNS)
-	return n, wrapErr("connector.accounts_in", err)
 }
 
 // Accept stores a batch of inbound messages and advances cursor atomically only if the account still exists.
@@ -248,10 +220,6 @@ func (s *ConnectorRepo) AddOutgoing(ctx context.Context, id protocol.ConnectorID
 
 func (s *ConnectorRepo) AddOutgoingOnce(ctx context.Context, id protocol.ConnectorID, message string, pieces []string, at int64) (bool, error) {
 	return s.enqueueOutgoing(ctx, id, message, pieces, nil, at, at, true)
-}
-
-func (s *ConnectorRepo) AddOutgoingOnceAt(ctx context.Context, id protocol.ConnectorID, message string, pieces []string, meta *string, at, availableAt int64) (bool, error) {
-	return s.enqueueOutgoing(ctx, id, message, pieces, meta, at, availableAt, true)
 }
 
 func mapOutgoingRows(rows []sqlitegen.ConnectorListPendingOutgoingRow) []ConnectorOutgoingRow {
@@ -364,32 +332,6 @@ func (s *ConnectorRepo) RecoverProcessingOutbox(ctx context.Context) (int64, err
 		cnt, err := sqliteQ(tx).ConnectorRecoverProcessingOutbox(ctx)
 		if err != nil {
 			return wrapErr("connector.recover_processing_outbox", err)
-		}
-		n = cnt
-		return nil
-	})
-	return n, err
-}
-
-func (s *ConnectorRepo) Withdraw(ctx context.Context, message string) error {
-	return s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
-		return wrapErr("connector.withdraw", sqliteQ(tx).ConnectorWithdrawOutgoing(ctx, message))
-	})
-}
-
-func (s *ConnectorRepo) WithdrawByPrefix(ctx context.Context, id protocol.ConnectorID, prefix string) (int64, error) {
-	if prefix == "" {
-		return 0, nil
-	}
-	var n int64
-	err := s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
-		cnt, err := sqliteQ(tx).ConnectorWithdrawOutgoingByPrefix(ctx, sqlitegen.ConnectorWithdrawOutgoingByPrefixParams{
-			Connector: string(id),
-			LENGTH:    prefix,
-			MessageID: prefix,
-		})
-		if err != nil {
-			return wrapErr("connector.withdraw_by_prefix", err)
 		}
 		n = cnt
 		return nil

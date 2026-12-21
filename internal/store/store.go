@@ -81,15 +81,6 @@ func OpenStoreURL(ctx context.Context, rawURL string) (*Store, error) {
 	return NewStore(d), nil
 }
 
-// OpenStoreConfig opens a Store from an explicit kit/db.DatabaseConfig.
-func OpenStoreConfig(ctx context.Context, cfg db.DatabaseConfig) (*Store, error) {
-	d, err := OpenConfig(ctx, cfg)
-	if err != nil {
-		return nil, err
-	}
-	return NewStore(d), nil
-}
-
 func (s *Store) Close() error { return s.Database.Close() }
 func (s *Store) SetOnDomainDirty(fn func(protocol.SliceMask, []protocol.DomainStampKind)) {
 	s.Database.SetOnDomainDirty(fn)
@@ -100,17 +91,12 @@ func (s *Store) WriteTx(ctx context.Context, mask protocol.SliceMask, stamps []p
 func (s *Store) WriteTxRetry(ctx context.Context, mask protocol.SliceMask, stamps []protocol.DomainStampKind, fn func(tx *db.Tx) error) error {
 	return s.Database.WriteTxRetry(ctx, mask, stamps, fn)
 }
-func (s *Store) Pool() *db.SqlPool         { return s.Database.Pool() }
-func (s *Store) Backend() db.Backend       { return s.Database.Backend() }
-func (s *Store) Path() string              { return s.Database.Path() }
-func (s *Store) Metrics() *db.QueryMetrics { return s.Database.Metrics() }
+func (s *Store) Pool() *db.SqlPool   { return s.Database.Pool() }
+func (s *Store) Backend() db.Backend { return s.Database.Backend() }
+func (s *Store) Path() string        { return s.Database.Path() }
 
 func (s *Store) NextSeq(ctx context.Context, name string, atLeast int64) (int64, error) {
 	return s.Database.NextSeq(ctx, name, atLeast)
-}
-
-func (s *Store) BeginReadTx(ctx context.Context) (*db.Tx, error) {
-	return s.Database.BeginReadTx(ctx)
 }
 
 // --- Cross-service atomic transactions ---
@@ -334,42 +320,4 @@ func (s *Store) SessionsForIssues(ctx context.Context, sessionIDs, issueIDs []st
 		}
 	}
 	return s.Session.GetMany(ctx, mapKeys(needed))
-}
-
-// SeedSession pairs a Session with its departed flag for SeedForTest.
-type SeedSession struct {
-	Session  protocol.Session
-	Departed bool
-}
-
-// SeedForTest seeds issue and session fixtures directly into persistence for integration tests.
-func (s *Store) SeedForTest(ctx context.Context, issues []protocol.Issue, sessions []SeedSession) error {
-	if len(issues) > 0 {
-		if err := s.Issue.PutBatch(ctx, issues); err != nil {
-			return err
-		}
-		if err := s.Database.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
-			for _, iss := range issues {
-				if len(iss.Relations) > 0 {
-					if err := replaceIssueRelationsConn(ctx, tx, iss.Id, iss.Relations, "user:self", iss.CreatedAt); err != nil {
-						return err
-					}
-				}
-				if iss.Repo != nil {
-					if err := syncPrimaryProjectConn(ctx, tx, protocol.EntityRef{Kind: protocol.EntityKindIssue, ID: iss.Id}, iss.Repo, "user:self", iss.CreatedAt); err != nil {
-						return err
-					}
-				}
-			}
-			return nil
-		}); err != nil {
-			return err
-		}
-	}
-	for i := range sessions {
-		if err := s.Session.Put(ctx, &sessions[i].Session, sessions[i].Departed); err != nil {
-			return err
-		}
-	}
-	return nil
 }

@@ -273,18 +273,6 @@ func UpsertAnnotationInList(
 	return normalized, nil
 }
 
-// DeleteAnnotationInList removes an annotation by annotationID from list.
-func DeleteAnnotationInList(list *[]protocol.MediaAnnotation, annotationID string) (*protocol.MediaAnnotation, bool) {
-	for i := range *list {
-		if (*list)[i].ID == annotationID {
-			removed := (*list)[i]
-			*list = append((*list)[:i], (*list)[i+1:]...)
-			return &removed, true
-		}
-	}
-	return nil, false
-}
-
 func collectDocAnnotationsRec(blocks []protocol.DocBlock, out *[]DocAnnotationEntry) {
 	for _, block := range blocks {
 		switch block.Kind.Type {
@@ -405,29 +393,6 @@ func UpsertDocBlockAnnotation(
 	return saved, cp, nil
 }
 
-// DeleteDocBlockAnnotation deletes a MediaAnnotation from a Media or Compare block.
-func DeleteDocBlockAnnotation(
-	blocks []protocol.DocBlock,
-	blockID string,
-	annotationID string,
-) (*protocol.MediaAnnotation, []protocol.MediaAnnotation, error) {
-	slot := findBlockAnnotationsSlot(blocks, blockID)
-	if slot == nil {
-		return nil, nil, noteNotFoundErr(fmt.Sprintf("media or compare block `%s` not found", blockID))
-	}
-	var removed *protocol.MediaAnnotation
-	if *slot != nil {
-		removed, _ = DeleteAnnotationInList(*slot, annotationID)
-	}
-	var remaining []protocol.MediaAnnotation
-	if *slot != nil && len(**slot) > 0 {
-		remaining = append([]protocol.MediaAnnotation(nil), (**slot)...)
-	} else {
-		*slot = nil
-	}
-	return removed, remaining, nil
-}
-
 // MutateDocAnnotationByID mutates a specific annotation inside blockID in place; returns true when found and modified.
 func MutateDocAnnotationByID(
 	blocks []protocol.DocBlock,
@@ -446,15 +411,6 @@ func MutateDocAnnotationByID(
 		}
 	}
 	return false
-}
-
-// ExtractMediaDocAnnotations extracts all valid MediaAnnotation entries from `structure/media.json`.
-func ExtractMediaDocAnnotations(raw string) []protocol.MediaAnnotation {
-	doc, err := ParseMediaDocument(raw)
-	if err != nil {
-		return nil
-	}
-	return CollectMediaAnnotations(&doc)
 }
 
 func mutateMediaDocAnnotations(
@@ -572,16 +528,4 @@ func UpsertMediaDocAnnotation(
 		return "", protocol.MediaAnnotation{}, nil, err
 	}
 	return enc, *saved, list, nil
-}
-
-// DeleteMediaDocAnnotation deletes a MediaAnnotation from `structure/media.json`.
-func DeleteMediaDocAnnotation(
-	raw string,
-	itemID *string,
-	annotationID string,
-) (string, *protocol.MediaAnnotation, []protocol.MediaAnnotation, error) {
-	return mutateMediaDocAnnotations(raw, itemID, func(l *[]protocol.MediaAnnotation) (*protocol.MediaAnnotation, error) {
-		removed, _ := DeleteAnnotationInList(l, annotationID)
-		return removed, nil
-	})
 }

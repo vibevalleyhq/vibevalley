@@ -209,11 +209,6 @@ func (b MossBody) Clone() MossBody {
 	return MossBody{raw: cp, model: b.model, fmt: b.fmt}
 }
 
-// Bytes returns the serialized JSON payload.
-func (b MossBody) Bytes() []byte {
-	return b.raw
-}
-
 // MultipartPart represents one form-data field or file part.
 type MultipartPart struct {
 	Name     string

@@ -67,27 +67,6 @@ func NewUnfurler(clock core.Clock, fetcher UnfurlFetcher, enabled bool) *Unfurle
 	}
 }
 
-// SetFetcher swaps the outbound fetcher (primarily for tests or proxy reconfiguration).
-func (u *Unfurler) SetFetcher(f UnfurlFetcher) {
-	u.mu.Lock()
-	defer u.mu.Unlock()
-	u.fetcher = f
-}
-
-// CacheLen returns the current number of cached entries.
-func (u *Unfurler) CacheLen() int {
-	u.mu.Lock()
-	defer u.mu.Unlock()
-	return u.cache.Len()
-}
-
-// ClearCache flushes all cached unfurl entries.
-func (u *Unfurler) ClearCache() {
-	u.mu.Lock()
-	defer u.mu.Unlock()
-	u.cache.Clear()
-}
-
 // ValidateUnfurlURL verifies that raw uses http(s), has no embedded credentials, and does not
 // target localhost, loopback, RFC1918 private networks, CGNAT, or link-local/cloud metadata IPs.
 func ValidateUnfurlURL(parsed *url.URL) error {

@@ -226,66 +226,10 @@ func (s *CronRepo) GetWithRevision(ctx context.Context, id string) (*protocol.Cr
 	return &c, r.revision, nil
 }
 
-func (s *CronRepo) IssueOfCron(ctx context.Context, cronID string) (*string, error) {
-	exec := s.db.reader()
-	var (
-		ns  sql.NullString
-		err error
-	)
-	ns, err = sqliteQ(exec).CronIssueOfCron(ctx, cronID)
-	if db.IsNotFound(err) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, wrapErr("cron.issue_of_cron", err)
-	}
-	return optStringPtr(ns), nil
-}
-
-func (s *CronRepo) CronOfIssue(ctx context.Context, issueID string) (*string, error) {
-	exec := s.db.reader()
-	ns := sql.NullString{String: issueID, Valid: true}
-	var (
-		id  string
-		err error
-	)
-	id, err = sqliteQ(exec).CronOfIssue(ctx, ns)
-	if db.IsNotFound(err) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, wrapErr("cron.cron_of_issue", err)
-	}
-	return &id, nil
-}
-
-func (s *CronRepo) CronByIssueMap(ctx context.Context) (map[string]string, error) {
-	exec := s.db.reader()
-	out := make(map[string]string)
-	rows, err := sqliteQ(exec).CronByIssueMap(ctx)
-	if err != nil {
-		return nil, wrapErr("cron.by_issue_map", err)
-	}
-	for _, r := range rows {
-		if r.IssueID.Valid {
-			out[r.IssueID.String] = r.ID
-		}
-	}
-	return out, nil
-}
-
 func (s *CronRepo) Upsert(ctx context.Context, c *protocol.Cron, issueID *string) error {
 	return s.db.WriteTx(ctx, protocol.SliceMaskOps, nil, func(tx *db.Tx) error {
 		return cronUpsertImpl(ctx, tx, c, issueID)
 	})
-}
-
-func (s *CronRepo) UpsertInTx(ctx context.Context, tx *db.Tx, c *protocol.Cron, issueID *string) error {
-	if err := cronUpsertImpl(ctx, tx, c, issueID); err != nil {
-		return err
-	}
-	s.db.markTxDirty(tx, protocol.SliceMaskOps)
-	return nil
 }
 
 func (s *CronRepo) UpsertChecked(ctx context.Context, c *protocol.Cron, issueID *string, expectedRevision *int64) (int64, error) {
@@ -328,24 +272,6 @@ func (s *CronRepo) MutateCAS(ctx context.Context, id string, mutate func(*protoc
 		return nil
 	})
 	return res, err
-}
-
-func (s *CronRepo) SetIssue(ctx context.Context, id string, issueID *string) error {
-	return s.db.WriteTx(ctx, protocol.SliceMaskOps, nil, func(tx *db.Tx) error {
-		if issueID != nil {
-			if err := sqliteQ(tx).CronClearIssueOther(ctx, sqlitegen.CronClearIssueOtherParams{
-				IssueID: nullString(issueID),
-				ID:      id,
-			}); err != nil {
-				return wrapErr("cron.set_issue.clear", err)
-			}
-		}
-		err := sqliteQ(tx).CronSetIssue(ctx, sqlitegen.CronSetIssueParams{
-			IssueID: nullString(issueID),
-			ID:      id,
-		})
-		return wrapErr("update cron.issue_id", err)
-	})
 }
 
 func (s *CronRepo) Remove(ctx context.Context, id string) error {

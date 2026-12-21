@@ -18,10 +18,7 @@ import (
 // HomeLock is an exclusive advisory flock guard on $VIBEVALLEY_HOME/server.lock.
 type HomeLock struct {
 	file *os.File
-	path string
 }
-
-func (l *HomeLock) Path() string { return l.path }
 
 func (l *HomeLock) Close() error {
 	if l == nil || l.file == nil {
@@ -62,7 +59,7 @@ func AcquireLock(home string) (*HomeLock, error) {
 	_, _ = f.Seek(0, io.SeekStart)
 	_, _ = fmt.Fprintf(f, "%d\n", os.Getpid())
 	_ = f.Sync()
-	return &HomeLock{file: f, path: path}, nil
+	return &HomeLock{file: f}, nil
 }
 
 // IsPIDAlive reports whether pid refers to a live process on Unix (kill(pid, 0)).

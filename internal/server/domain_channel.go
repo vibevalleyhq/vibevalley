@@ -12,7 +12,6 @@ import (
 
 	"vibevalley.dev/vibevalley/internal/media/storage"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/internal/server/feed"
 	"vibevalley.dev/vibevalley/internal/store"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
 	"vibevalley.dev/vibevalley/pkg/db"
@@ -29,8 +28,6 @@ type channelDeps struct {
 	Storage       storage.Backend
 	Clock         kitcore.Clock
 	ResolveHandle func(ctx context.Context, raw string) (*store.UserRow, error)
-	MarkDirty     feed.DirtyFunc
-	BumpDomain    feed.BumpFunc
 }
 
 // channelService owns collaboration channels, threads, messages, reactions, pins,
@@ -45,8 +42,6 @@ type channelService struct {
 	storage         storage.Backend
 	clock           kitcore.Clock
 	resolveHandle   func(ctx context.Context, raw string) (*store.UserRow, error)
-	markDirty       feed.DirtyFunc
-	bumpDomain      feed.BumpFunc
 	onNewMessage    func(ctx context.Context, msg protocol.ChatMessage)
 }
 
@@ -64,8 +59,6 @@ func openChannelService(ctx context.Context, deps channelDeps) *channelService {
 		storage:       deps.Storage,
 		clock:         clk,
 		resolveHandle: deps.ResolveHandle,
-		markDirty:     deps.MarkDirty,
-		bumpDomain:    deps.BumpDomain,
 	}
 	now := svc.nowMS()
 	_ = svc.chRepo.AddParticipant(ctx, localUserParticipant, protocol.ActorKindUser, "You", now)
@@ -90,13 +83,6 @@ func (c *channelService) SetOnNewMessage(fn func(ctx context.Context, msg protoc
 	c.mu.Lock()
 	c.onNewMessage = fn
 	c.mu.Unlock()
-}
-
-func (c *channelService) rowToChannel(ctx context.Context, r store.ChannelRow) protocol.Channel {
-	read, _ := c.chRepo.ReadCursor(ctx, localUserParticipant, r.ID)
-	ch := rowToChannelWithRead(r, read)
-	c.applyChannelMachine(ctx, &ch)
-	return ch
 }
 
 func rowToChannelWithRead(r store.ChannelRow, read *int64) protocol.Channel {
@@ -513,7 +499,6 @@ func (c *channelService) Send(ctx context.Context, req protocol.SayRequest) (pro
 	if row != nil {
 		msg = msgRowToChatMessage(*row)
 	}
-	c.markDirty.Mark(protocol.SliceMaskInbox)
 	c.mu.Lock()
 	cb := c.onNewMessage
 	c.mu.Unlock()

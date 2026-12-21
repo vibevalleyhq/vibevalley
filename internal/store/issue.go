@@ -14,13 +14,6 @@ import (
 	"vibevalley.dev/vibevalley/pkg/db"
 )
 
-// IssueAutoReviewState holds per-issue auto-reviewer bookkeeping stored in `issue.auto_review`.
-type IssueAutoReviewState struct {
-	Rounds          int64   `json:"rounds"`
-	LastSessionID   *string `json:"lastSessionId,omitempty"`
-	LastSessionRuns int64   `json:"lastSessionRuns"`
-}
-
 type storedDeliveryEvidence struct {
 	Reviews      []protocol.CodeReview         `json:"reviews"`
 	Check        *protocol.ProjectCheckReceipt `json:"check,omitempty"`
@@ -543,17 +536,8 @@ func (s *IssueRepo) Get(ctx context.Context, id string) (*protocol.Issue, error)
 	return iss, err
 }
 
-func (s *IssueRepo) GetInTx(ctx context.Context, tx *db.Tx, id string) (*protocol.Issue, error) {
-	iss, _, err := getIssueWithRevisionImpl(ctx, tx, id)
-	return iss, err
-}
-
 func (s *IssueRepo) GetWithRevision(ctx context.Context, id string) (*protocol.Issue, int64, error) {
 	return getIssueWithRevisionImpl(ctx, s.db.reader(), id)
-}
-
-func (s *IssueRepo) GetWithRevisionInTx(ctx context.Context, tx *db.Tx, id string) (*protocol.Issue, int64, error) {
-	return getIssueWithRevisionImpl(ctx, tx, id)
 }
 
 func (s *IssueRepo) GetByRef(ctx context.Context, ref string) (*protocol.Issue, error) {
@@ -588,40 +572,6 @@ func (s *IssueRepo) GetByRef(ctx context.Context, ref string) (*protocol.Issue, 
 		return findIssueByNumberImpl(ctx, s.db.reader(), num)
 	}
 	return nil, nil
-}
-
-func (s *IssueRepo) ListDescendants(ctx context.Context, rootID string) ([]protocol.Issue, error) {
-	exec := s.db.reader()
-	q := sqliteQ(exec)
-	var out []protocol.Issue
-	visited := map[string]struct{}{rootID: {}}
-	frontier := []string{rootID}
-	for len(frontier) > 0 {
-		var next []string
-		for start := 0; start < len(frontier); start += MaxSQLBindParams {
-			chunk := frontier[start:min(start+MaxSQLBindParams, len(frontier))]
-			rows, err := q.IssueListByParents(ctx, issueNullStrings(chunk))
-			if err != nil {
-				return nil, wrapErr("issue.list_descendants", err)
-			}
-			raw, err := decodeIssueRows(rows, func(r sqlitegen.IssueListByParentsRow) issueRow { return issueRow(r) })
-			if err != nil {
-				return nil, err
-			}
-			for _, r := range raw {
-				if _, seen := visited[r.issue.Id]; !seen {
-					visited[r.issue.Id] = struct{}{}
-					next = append(next, r.issue.Id)
-					out = append(out, r.issue)
-				}
-			}
-		}
-		frontier = next
-	}
-	if err := hydrateIssueLinks(ctx, exec, out); err != nil {
-		return nil, err
-	}
-	return out, nil
 }
 
 func (s *IssueRepo) ListBoardWindow(ctx context.Context, keepClosed int, includeIDs []string) ([]protocol.Issue, error) {
@@ -703,11 +653,6 @@ func (s *IssueRepo) FindByAcceptanceNoteID(ctx context.Context, noteID string) (
 		return nil, err
 	}
 	return &dec.issue, nil
-}
-
-func (s *IssueRepo) CountReferencingBodyNote(ctx context.Context, noteID string) (int64, error) {
-	n, err := sqliteQ(s.db.reader()).IssueCountReferencingBodyNote(ctx, noteID)
-	return n, wrapErr("issue.count_referencing_body_note", err)
 }
 
 // CountByEffectiveStatus returns exact DB row counts grouped by effective issue status

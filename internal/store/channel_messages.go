@@ -188,7 +188,7 @@ func (s *ChannelRepo) InsertMessageInTx(ctx context.Context, tx *db.Tx, msg NewM
 	if err != nil {
 		return 0, wrapErr("channel.insert_message", err)
 	}
-	s.db.markTxDirty(tx, protocol.SliceMaskCollab, protocol.StampChannels)
+	s.db.markTxDirty(tx, protocol.SliceMaskCollab|protocol.SliceMaskInbox, protocol.StampChannels)
 	return num, nil
 }
 
@@ -277,22 +277,6 @@ func (s *ChannelRepo) SetPinnedInTx(ctx context.Context, tx *db.Tx, id string, a
 	return nil
 }
 
-func (s *ChannelRepo) SetMetaInTx(ctx context.Context, tx *db.Tx, id string, meta *string, revision int64) error {
-	hasFile, hasImage := metaAttachmentFlags(meta)
-	err := sqliteQ(tx).ChannelSetMessageMeta(ctx, sqlitegen.ChannelSetMessageMetaParams{
-		Meta:     nullString(meta),
-		HasFile:  hasFile,
-		HasImage: hasImage,
-		Revision: revision,
-		ID:       id,
-	})
-	if err != nil {
-		return wrapErr("channel.set_meta", err)
-	}
-	s.db.markTxDirty(tx, protocol.SliceMaskCollab, protocol.StampChannels)
-	return nil
-}
-
 func (s *ChannelRepo) MessageByID(ctx context.Context, id string) (*MsgRow, error) {
 	row, err := sqliteQ(s.db.reader()).ChannelGetMessageByID(ctx, id)
 	if db.IsNotFound(err) {
@@ -300,23 +284,6 @@ func (s *ChannelRepo) MessageByID(ctx context.Context, id string) (*MsgRow, erro
 	}
 	if err != nil {
 		return nil, wrapErr("channel.message_by_id", err)
-	}
-	m, err := decodeMsgRow(row)
-	if err != nil {
-		return nil, err
-	}
-	return &m, nil
-}
-
-func (s *ChannelRepo) MessageByNumber(ctx context.Context, channelID string, number int64) (*MsgRow, error) {
-	row, err := sqliteQ(s.db.reader()).ChannelGetMessageByNumber(ctx, sqlitegen.ChannelGetMessageByNumberParams{
-		ChannelID: channelID, Number: number,
-	})
-	if db.IsNotFound(err) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, wrapErr("channel.message_by_number", err)
 	}
 	m, err := decodeMsgRow(row)
 	if err != nil {
@@ -361,170 +328,6 @@ func (s *ChannelRepo) MessagesAfter(ctx context.Context, channelID string, numbe
 		return nil, wrapErr("channel.messages_cursor", err)
 	}
 	return decodeMsgRows(rows)
-}
-
-func (s *ChannelRepo) MessagesChangedAfter(ctx context.Context, channelID string, revision int64, n int) ([]MsgRow, error) {
-	if n <= 0 {
-		return nil, nil
-	}
-	rows, err := sqliteQ(s.db.reader()).ChannelListMessagesChangedAfter(ctx, sqlitegen.ChannelListMessagesChangedAfterParams{
-		ChannelID: channelID,
-		Revision:  revision,
-		Limit:     int64(n),
-	})
-	if err != nil {
-		return nil, wrapErr("channel.messages_cursor", err)
-	}
-	return decodeMsgRows(rows)
-}
-
-func (s *ChannelRepo) RecentReports(ctx context.Context, n int) ([]MsgRow, error) {
-	if n <= 0 {
-		return nil, nil
-	}
-	rows, err := sqliteQ(s.db.reader()).ChannelListRecentReports(ctx, int64(n))
-	if err != nil {
-		return nil, wrapErr("channel.recent_reports", err)
-	}
-	return decodeMsgRows(rows)
-}
-
-func (s *ChannelRepo) ReportsAfter(ctx context.Context, after string, n int) ([]MsgRow, error) {
-	if n <= 0 {
-		return nil, nil
-	}
-	rows, err := sqliteQ(s.db.reader()).ChannelListReportsAfter(ctx, sqlitegen.ChannelListReportsAfterParams{
-		ID:    after,
-		Limit: int64(n),
-	})
-	if err != nil {
-		return nil, wrapErr("channel.reports_after", err)
-	}
-	return decodeMsgRows(rows)
-}
-
-func (s *ChannelRepo) RecentDuplicate(ctx context.Context, sender, channelID, body string, since int64) (*string, error) {
-	id, err := sqliteQ(s.db.reader()).ChannelFindRecentDuplicate(ctx, sqlitegen.ChannelFindRecentDuplicateParams{
-		ChannelID: channelID,
-		SenderID:  sender,
-		Body:      body,
-		CreatedAt: since,
-	})
-	if db.IsNotFound(err) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, wrapErr("channel.recent_duplicate", err)
-	}
-	return &id, nil
-}
-
-func (s *ChannelRepo) UserUnread(ctx context.Context, channelID, viewer string, read int64) (int64, error) {
-	n, err := sqliteQ(s.db.reader()).ChannelCountUserUnread(ctx, sqlitegen.ChannelCountUserUnreadParams{
-		ChannelID: channelID,
-		Number:    read,
-		SenderID:  viewer,
-	})
-	return n, wrapErr("channel.user_unread", err)
-}
-
-func (s *ChannelRepo) UserUnreadBatch(ctx context.Context, channelIDs []string, viewer string) (map[string]int64, error) {
-	out := make(map[string]int64)
-	if len(channelIDs) == 0 {
-		return out, nil
-	}
-	q := sqliteQ(s.db.reader())
-	chunkSize := MaxSQLBindParams - 2
-	for start := 0; start < len(channelIDs); start += chunkSize {
-		chunk := channelIDs[start:min(start+chunkSize, len(channelIDs))]
-		rows, err := q.ChannelListUserUnreadBatch(ctx, sqlitegen.ChannelListUserUnreadBatchParams{
-			Viewer:     viewer,
-			ChannelIds: chunk,
-		})
-		if err != nil {
-			return nil, wrapErr("channel.user_unread_batch", err)
-		}
-		for _, r := range rows {
-			out[r.ChannelID] = r.UnreadCount
-		}
-	}
-	return out, nil
-}
-
-func (s *ChannelRepo) MessageBodiesByIDs(ctx context.Context, ids []string) (map[string]string, error) {
-	out := make(map[string]string)
-	if len(ids) == 0 {
-		return out, nil
-	}
-	q := sqliteQ(s.db.reader())
-	_, err := queryChunked(ids, func(chunk []string) ([]struct{}, error) {
-		rows, err := q.ChannelListMessageBodiesByIDs(ctx, chunk)
-		if err != nil {
-			return nil, wrapErr("channel.message_bodies_by_ids", err)
-		}
-		for _, r := range rows {
-			out[r.ID] = r.Body
-		}
-		return nil, nil
-	})
-	return out, err
-}
-
-func (s *ChannelRepo) MessagesByChannelNumbers(ctx context.Context, pairs []ChannelNumberKey) (map[string]MsgRow, error) {
-	out := make(map[string]MsgRow, len(pairs))
-	if len(pairs) == 0 {
-		return out, nil
-	}
-	q := sqliteQ(s.db.reader())
-	for _, p := range pairs {
-		row, err := q.ChannelGetMessageByNumber(ctx, sqlitegen.ChannelGetMessageByNumberParams{
-			ChannelID: p.ChannelID,
-			Number:    p.Number,
-		})
-		if db.IsNotFound(err) {
-			continue
-		}
-		if err != nil {
-			return nil, wrapErr("channel.messages_by_channel_numbers", err)
-		}
-		m, err := decodeMsgRow(row)
-		if err != nil {
-			return nil, err
-		}
-		out[m.ChannelID] = m
-	}
-	return out, nil
-}
-
-func (s *ChannelRepo) CallersOf(ctx context.Context, speaker, channelID, before string, n int64) ([]string, error) {
-	if n <= 0 {
-		return nil, nil
-	}
-	out, err := sqliteQ(s.db.reader()).ChannelListCallersOf(ctx, sqlitegen.ChannelListCallersOfParams{
-		Speaker:   speaker,
-		ChannelID: channelID,
-		BeforeID:  before,
-		LimitN:    n,
-	})
-	return out, wrapErr("channel.callers_of", err)
-}
-
-func (s *ChannelRepo) UnseenIn(ctx context.Context, channelID, participant string) ([]string, error) {
-	out, err := sqliteQ(s.db.reader()).ChannelListUnseenIn(ctx, sqlitegen.ChannelListUnseenInParams{
-		ChannelID: channelID, Participant: participant,
-	})
-	return out, wrapErr("channel.unseen_in", err)
-}
-
-func (s *ChannelRepo) NoticeSinceUser(ctx context.Context, channelID, code string) (int64, error) {
-	count, err := sqliteQ(s.db.reader()).ChannelCountNoticeSinceUser(ctx, sqlitegen.ChannelCountNoticeSinceUserParams{
-		ChannelID: channelID,
-		Code:      sql.NullString{String: code, Valid: true},
-	})
-	if err != nil {
-		return 0, wrapErr("channel.notice_since_user", err)
-	}
-	return count, nil
 }
 
 func (s *ChannelRepo) PinnedIn(ctx context.Context, channelID string) ([]MsgRow, error) {
@@ -585,39 +388,4 @@ func (s *ChannelRepo) SearchMessages(ctx context.Context, q SearchParams) ([]Pla
 		return nil, wrapErr("channel.search_messages", err)
 	}
 	return decodePlacedRows(rows, func(r sqlitegen.ChannelSearchMessagesLikeRow) channelPlacedRow { return channelPlacedRow(r) })
-}
-
-func (s *ChannelRepo) NotificationReceipt(ctx context.Context, id, viewer string) (*MessageReceipt, error) {
-	row, err := sqliteQ(s.db.reader()).ChannelGetNotificationReceipt(ctx, sqlitegen.ChannelGetNotificationReceiptParams{
-		Viewer: viewer, MessageID: id,
-	})
-	if db.IsNotFound(err) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, wrapErr("channel.notification_receipt", err)
-	}
-	return &MessageReceipt{
-		UpdatedAt:  optInt64Ptr(row.UpdatedAt),
-		Superseded: row.Superseded != 0,
-	}, nil
-}
-
-func (s *ChannelRepo) MessageLocations(ctx context.Context, ids []string) (map[string]MessageLocation, error) {
-	out := make(map[string]MessageLocation)
-	if len(ids) == 0 {
-		return out, nil
-	}
-	q := sqliteQ(s.db.reader())
-	_, err := queryChunked(ids, func(chunk []string) ([]struct{}, error) {
-		rows, err := q.ChannelListMessageLocations(ctx, chunk)
-		if err != nil {
-			return nil, wrapErr("channel.message_locations", err)
-		}
-		for _, r := range rows {
-			out[r.ID] = MessageLocation{ChannelID: r.ChannelID, Number: r.Number}
-		}
-		return nil, nil
-	})
-	return out, err
 }

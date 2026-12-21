@@ -579,9 +579,3 @@ func (m *RemoteMachine) Exec(ctx context.Context, req ExecRequest) (ExecResult, 
 		Truncated:  reply.execResult.Truncated,
 	}, nil
 }
-
-// IsMachineLinkError checks if err is a *MachineLinkError with kind.
-func IsMachineLinkError(err error, kind MachineLinkErrorKind) bool {
-	var mle *MachineLinkError
-	return errors.As(err, &mle) && mle.Kind == kind
-}

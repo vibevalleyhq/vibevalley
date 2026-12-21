@@ -1,7 +1,6 @@
 package note
 
 import (
-	"bytes"
 	"sort"
 	"sync"
 
@@ -68,44 +67,6 @@ type RoomDirtyState struct {
 	EditsSinceCompact uint64
 	ShouldFlush       bool
 	ShouldCompact     bool
-}
-
-// CollabCacheStats combines LRU stats with dirty-flush and compaction metrics.
-type CollabCacheStats struct {
-	LRU               cache.CacheStats
-	DirtyRooms        int
-	EvictedDirtyRooms int
-	TotalFlushes      uint64
-	TotalCompactions  uint64
-}
-
-// FileSyncDelta is the minimal set of file writes/deletes required to sync projected note files to disk.
-type FileSyncDelta struct {
-	Upsert           map[string][]byte
-	Delete           []string
-	SkippedUnchanged int
-}
-
-// ComputeFileSyncDelta computes the exact subset of files that changed or were removed between
-// previous and next, skipping byte-identical files to avoid redundant write + fsync I/O.
-func ComputeFileSyncDelta(previous, next map[string][]byte) FileSyncDelta {
-	delta := FileSyncDelta{
-		Upsert: make(map[string][]byte),
-	}
-	for path, nextBytes := range next {
-		if oldBytes, ok := previous[path]; ok && bytes.Equal(oldBytes, nextBytes) {
-			delta.SkippedUnchanged++
-			continue
-		}
-		delta.Upsert[path] = append([]byte(nil), nextBytes...)
-	}
-	for path := range previous {
-		if _, exists := next[path]; !exists {
-			delta.Delete = append(delta.Delete, path)
-		}
-	}
-	sort.Strings(delta.Delete)
-	return delta
 }
 
 type roomMeta struct {
@@ -519,32 +480,4 @@ func (c *CollabRoomCache) Invalidate(noteID string) bool {
 	_, remDirty := c.dirty[noteID]
 	delete(c.dirty, noteID)
 	return remLRU || remDirty
-}
-
-// Clear drops all hot and dirty rooms from memory.
-func (c *CollabRoomCache) Clear() {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.lru.Clear()
-	clear(c.dirty)
-}
-
-// Stats returns current LRU and dirty-flush metrics.
-func (c *CollabRoomCache) Stats() CollabCacheStats {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-
-	evictedDirty := 0
-	for id := range c.dirty {
-		if _, inLRU := c.lru.Peek(id); !inLRU {
-			evictedDirty++
-		}
-	}
-	return CollabCacheStats{
-		LRU:               c.lru.Stats(),
-		DirtyRooms:        len(c.dirty),
-		EvictedDirtyRooms: evictedDirty,
-		TotalFlushes:      c.totalFlushes,
-		TotalCompactions:  c.totalCompactions,
-	}
 }

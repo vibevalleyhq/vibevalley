@@ -3,7 +3,6 @@ package note
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -14,14 +13,6 @@ import (
 )
 
 const assetSentinelPrefix = "__vvAssetSha256:"
-
-type noteTxContext struct {
-	row          NoteRow
-	diskFiles    map[string][]byte
-	doc          *CollabDoc
-	bootstrapped bool
-	at           int64
-}
 
 type noteTxCommit struct {
 	doc                *CollabDoc
@@ -345,23 +336,6 @@ func ExtractNoteParsedLinks(noteID protocol.NoteId, title string, ty protocol.No
 	return out
 }
 
-func syncManifestTitleRaw(existing []byte, ty protocol.NoteType, title string) ([]byte, error) {
-	if !utf8.Valid(existing) {
-		return existing, nil
-	}
-	manifest, err := ParseManifest(string(existing))
-	if err != nil {
-		return existing, nil
-	}
-	manifest.Title = title
-	manifest.NoteType = ty
-	encoded, err := SerializeManifest(&manifest)
-	if err != nil {
-		return nil, err
-	}
-	return []byte(encoded), nil
-}
-
 // projectSnapshotToFiles converts a crdt.DocSnapshot into a complete file map (path -> bytes),
 // hydrating projected structure/doc.json and structure/board.json cleanly.
 func projectSnapshotToFiles(noteType protocol.NoteType, snap crdt.DocSnapshot, existingDisk map[string][]byte) map[string][]byte {
@@ -406,12 +380,4 @@ func projectSnapshotToFiles(noteType protocol.NoteType, snap crdt.DocSnapshot, e
 		}
 	}
 	return files
-}
-
-func formatSnapshotJSON(v any) ([]byte, error) {
-	b, err := json.MarshalIndent(v, "", "  ")
-	if err != nil {
-		return nil, fmt.Errorf("marshal json: %w", err)
-	}
-	return append(b, '\n'), nil
 }

@@ -45,23 +45,6 @@ type DelegatedTask struct {
 	Context      []ContextLine `json:"context"`
 }
 
-// Equal reports deep equality between two Tasks.
-func (t DelegatedTask) Equal(other DelegatedTask) bool {
-	if t.SessionID != other.SessionID ||
-		t.DelegationID != other.DelegationID ||
-		t.Objective != other.Objective ||
-		t.Purpose != other.Purpose ||
-		len(t.Context) != len(other.Context) {
-		return false
-	}
-	for i := range t.Context {
-		if t.Context[i] != other.Context[i] {
-			return false
-		}
-	}
-	return true
-}
-
 // Clone returns a deep copy of Task.
 func (t DelegatedTask) Clone() DelegatedTask {
 	cp := t
@@ -126,26 +109,6 @@ func NewCommentaryAppendFrame(eventID, delegationID, content string, status Appe
 		DelegationID: &did,
 		Content:      content,
 		Status:       &st,
-	}
-}
-
-// NewInstructionsAppendFrame builds a session.instructions.append frame.
-func NewInstructionsAppendFrame(eventID string, delegationID *string, content string, status *AppendStatus) OutboundFrame {
-	return OutboundFrame{
-		Kind:         OutboundInstructionsAppend,
-		EventID:      eventID,
-		DelegationID: delegationID,
-		Content:      content,
-		Status:       status,
-	}
-}
-
-// NewDelegationCancelOutboundFrame builds a session.delegation.cancel frame.
-func NewDelegationCancelOutboundFrame(delegationID string) OutboundFrame {
-	did := delegationID
-	return OutboundFrame{
-		Kind:         OutboundDelegationCancel,
-		DelegationID: &did,
 	}
 }
 
@@ -221,16 +184,6 @@ func (f OutboundFrame) ToJSON() string {
 		panic(fmt.Sprintf("MOSS delegation outbound frame serializes: %v", err))
 	}
 	return string(b)
-}
-
-// EventID returns the event_id for append frames tracked against server acknowledgements.
-func (f OutboundFrame) GetEventID() (string, bool) {
-	switch f.Kind {
-	case OutboundThinkingAppend, OutboundCommentaryAppend, OutboundInstructionsAppend:
-		return f.EventID, true
-	default:
-		return "", false
-	}
 }
 
 // DelegationCreated is a validated session.delegation.created payload before binding to session_id.

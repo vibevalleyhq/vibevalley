@@ -379,15 +379,6 @@ func (s *IssueRepo) PutChecked(ctx context.Context, iss *protocol.Issue, expecte
 	return rev, err
 }
 
-func (s *IssueRepo) PutCheckedInTx(ctx context.Context, tx *db.Tx, iss *protocol.Issue, expectedRevision int64) (int64, error) {
-	rev, err := putIssueCheckedImpl(ctx, tx, iss, expectedRevision)
-	if err != nil {
-		return 0, err
-	}
-	s.db.markTxDirty(tx, protocol.SliceMaskBoard, protocol.StampIssues)
-	return rev, nil
-}
-
 func (s *IssueRepo) PutBatch(ctx context.Context, issues []protocol.Issue) error {
 	if len(issues) == 0 {
 		return nil
@@ -425,37 +416,5 @@ func (s *IssueRepo) PutBatch(ctx context.Context, issues []protocol.Issue) error
 func (s *IssueRepo) Remove(ctx context.Context, id string) error {
 	return s.db.WriteTx(ctx, protocol.SliceMaskBoard, issueDirtyStamps, func(tx *db.Tx) error {
 		return wrapErr("delete issue", sqliteQ(tx).IssueDelete(ctx, id))
-	})
-}
-
-func (s *IssueRepo) GetAutoReview(ctx context.Context, issueID string) (*IssueAutoReviewState, error) {
-	raw, err := sqliteQ(s.db.reader()).IssueGetAutoReview(ctx, issueID)
-	if db.IsNotFound(err) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, wrapErr("issue.get_auto_review", err)
-	}
-	if !raw.Valid {
-		return nil, nil
-	}
-	st, err := db.DecodeJSON[IssueAutoReviewState](raw.String)
-	if err != nil {
-		return nil, errCustom("corrupt issue.auto_review JSON: " + err.Error())
-	}
-	return &st, nil
-}
-
-func (s *IssueRepo) SetAutoReview(ctx context.Context, issueID string, state *IssueAutoReviewState) error {
-	raw, err := issueEncodeOptJSON(state)
-	if err != nil {
-		return wrapErr("issue.set_auto_review.encode", err)
-	}
-	return s.db.WriteTx(ctx, protocol.SliceMaskBoard, issueDirtyStamps, func(tx *db.Tx) error {
-		err := sqliteQ(tx).IssueSetAutoReview(ctx, sqlitegen.IssueSetAutoReviewParams{
-			AutoReview: raw,
-			ID:         issueID,
-		})
-		return wrapErr("update issue.auto_review", err)
 	})
 }

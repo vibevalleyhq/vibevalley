@@ -390,11 +390,6 @@ func (m *McpService) ResolveInstructions(ctx context.Context, _ *oarmcp.RequestC
 	return strings.TrimSpace(b.String())
 }
 
-// Gateway returns the underlying progressive 2-tool Gateway (useful for inspection and compaction resets).
-func (m *McpService) Gateway() *plugin.Gateway {
-	return m.gateway
-}
-
 // NativeGatewaySource returns a GatewaySource exposing all RBAC-filtered native
 // VibeValley MCP tools in-process (zero HTTP overhead for Vivian's GatewayExtension).
 func (m *McpService) NativeGatewaySource() plugin.GatewaySource {

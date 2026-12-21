@@ -293,14 +293,6 @@ func OpenBridge(ctx context.Context, opts Options) (*Bridge, error) {
 // IsFake reports that Bridge executes real OAR runtimes rather than scripted replies.
 func (b *Bridge) IsFake() bool { return false }
 
-// MachineList returns local + connected remote machines sorted with "local" first.
-func (b *Bridge) MachineList() []protocol.MachineInfo {
-	if b.Machines == nil {
-		return nil
-	}
-	return b.Machines.List()
-}
-
 // ProtocolMachines returns local + connected remote machines in wire protocol.Machine format.
 func (b *Bridge) ProtocolMachines() []protocol.Machine {
 	if b.Machines == nil {
@@ -347,9 +339,6 @@ func (b *Bridge) ExecMachine(ctx context.Context, machineID string, req protocol
 	}, nil
 }
 
-// Gateway returns the in-process 2-tool progressive GatewayExtension attached to Vivian, if any.
-func (b *Bridge) Gateway() *plugin.GatewayExtension { return b.gateway }
-
 // Vivian returns the built-in in-process Vivian OAR runtime.
 func (b *Bridge) Vivian() *agent.VibeValleyRuntime { return b.vivian }
 
@@ -359,14 +348,6 @@ func (b *Bridge) deepSeekAPIKey() string {
 		return ""
 	}
 	return key
-}
-
-// SetMCPServerProvider replaces the dynamic VibeValley MCP server factory used when
-// opening external OAR agent sessions (Claude Code, Codex, Pi, Antigravity, etc.).
-func (b *Bridge) SetMCPServerProvider(fn func(sessionID, runtimeID string) *oarcore.McpServer) {
-	b.mcpProvMu.Lock()
-	b.mcpServerProvider = fn
-	b.mcpProvMu.Unlock()
 }
 
 func (b *Bridge) mcpServerForSession(sessionID, runtimeID string) *oarcore.McpServer {

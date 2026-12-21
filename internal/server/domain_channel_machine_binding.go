@@ -67,14 +67,14 @@ func (c *channelService) setChannelMachine(ctx context.Context, channelID, machi
 		if err != nil {
 			return err
 		}
-		if err := c.kv.Put(ctx, kvChannelNamespace, kvChannelMachineKey, string(raw), c.nowMS()); err != nil {
+		var stamps []protocol.DomainStampKind
+		if bumpStamp {
+			stamps = []protocol.DomainStampKind{protocol.StampChannels}
+		}
+		if err := c.kv.PutDirty(ctx, kvChannelNamespace, kvChannelMachineKey, string(raw), c.nowMS(), protocol.SliceMaskCollab, stamps...); err != nil {
 			return err
 		}
 	}
-	if bumpStamp {
-		c.bumpDomain.Bump(protocol.StampChannels)
-	}
-	c.markDirty.Mark(protocol.SliceMaskCollab)
 	return nil
 }
 

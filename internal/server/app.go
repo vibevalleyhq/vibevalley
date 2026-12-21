@@ -73,7 +73,6 @@ type App struct {
 	plugins       *plugin.Manager
 	gatewayExt    *plugin.GatewayExtension
 	browser       *browser.Engine
-	computer      *computer.Engine
 	remote        *gateway.RemoteManager
 	tasks         *core.TaskGroup
 	ports         gateway.GatewayPorts
@@ -102,17 +101,8 @@ func (a *App) Ports() gateway.GatewayPorts { return a.ports }
 // RuntimeBridge returns the integrated OAR / Vivian / Durable / MachineBus bridge.
 func (a *App) RuntimeBridge() *agent.Bridge { return a.runtimeBridge }
 
-// Plugins returns the Vivian JS/TS plugin manager bound to <home>/plugins and exposed via MCP.
-func (a *App) Plugins() *plugin.Manager { return a.plugins }
-
 // Gateway returns the in-process 2-tool progressive GatewayExtension attached to Vivian.
 func (a *App) Gateway() *plugin.GatewayExtension { return a.gatewayExt }
-
-// Browser returns the pure-Go CDP Browser Use engine attached to the gateway and plugin host.
-func (a *App) Browser() *browser.Engine { return a.browser }
-
-// Computer returns the pure-Go desktop Computer Use engine attached to the gateway and plugin host.
-func (a *App) Computer() *computer.Engine { return a.computer }
 
 // ServeLoopback starts the authenticated 127.0.0.1 HTTP/SSE/MCP listener.
 func (a *App) ServeLoopback(addr string) (*gateway.Listener, error) {
@@ -306,9 +296,8 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 		return nil, &StartError{Kind: StartErrorKindDatabase, Message: err.Error(), Cause: err}
 	}
 	gameSvc := openGameService(ctx, gameDeps{
-		KV:        sqlSvc.KV,
-		Clock:     clock,
-		MarkDirty: stateFeed.MarkDirty,
+		KV:    sqlSvc.KV,
+		Clock: clock,
 	})
 	svcs := &serverServices{}
 	orch := newOrchestration(store, svcs)
@@ -333,8 +322,6 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 		Storage:       backend,
 		Clock:         clock,
 		ResolveHandle: userSvc.ResolveHandle,
-		MarkDirty:     stateFeed.MarkDirty,
-		BumpDomain:    stateFeed.BumpDomain,
 	})
 	connOpts := connector.DefaultConnectorOptions()
 	if cfg.WeixinBaseURL != "" {
@@ -466,7 +453,7 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 		})
 	}
 
-	computerTracker := newComputerTakeoverTracker(computerEng, clock, store.SyncSlices)
+	computerTracker := newComputerTakeoverTracker(computerEng, clock, stateFeed.FlushSync)
 	tasks.Go("computer-activity-expiry", computerTracker.runExpiry)
 
 	pluginDirs := []string{filepath.Join(cfg.Home, "plugins")}
@@ -577,7 +564,7 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 
 	projector := newProjector(store, svcs)
 	stateFeed.BindFlusher(projector.Flush)
-	orch.Start(projector, cfg.TickCrons)
+	orch.Start(cfg.TickCrons)
 	if overrides.VoicePort == nil && !cfg.FakeMode {
 		if _, hostErr := media.InstalledAudioHost(); hostErr != nil {
 			media.InstallAudioHost(media.NewEngineAudioHost(nil))
@@ -675,7 +662,6 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 		plugins:       pluginMgr,
 		gatewayExt:    gatewayExt,
 		browser:       browserEng,
-		computer:      computerEng,
 		remote:        remoteMgr,
 		tasks:         tasks,
 		ports:         ports,

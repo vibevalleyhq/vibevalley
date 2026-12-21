@@ -2,12 +2,9 @@ package server
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"sync/atomic"
 
 	"vibevalley.dev/vibevalley/internal/media/storage"
-	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/server/feed"
 	"vibevalley.dev/vibevalley/internal/store"
 	"vibevalley.dev/vibevalley/pkg/core"
@@ -89,20 +86,4 @@ func (e *serverEnv) NextSliceSeq() int64 {
 
 func (e *serverEnv) CurrentSeq() int64 {
 	return e.fallbackSeq.Load()
-}
-
-func (e *serverEnv) SyncSlices(ctx context.Context, mask protocol.SliceMask) {
-	if e == nil || e.Feed == nil || mask.IsEmpty() {
-		return
-	}
-	e.Feed.FlushSync(ctx, mask)
-}
-
-func newServerID(prefix string) string {
-	var buf [8]byte
-	_, _ = rand.Read(buf[:])
-	if prefix == "" {
-		return hex.EncodeToString(buf[:])
-	}
-	return prefix + "_" + hex.EncodeToString(buf[:])
 }

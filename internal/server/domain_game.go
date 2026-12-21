@@ -8,16 +8,14 @@ import (
 	"sync"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/internal/server/feed"
 	"vibevalley.dev/vibevalley/internal/store"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
 
 // gameDeps declares the explicit, immutable dependencies of the Game service.
 type gameDeps struct {
-	KV        *store.KVRepo
-	Clock     kitcore.Clock
-	MarkDirty feed.DirtyFunc
+	KV    *store.KVRepo
+	Clock kitcore.Clock
 }
 
 type gameLedger struct {
@@ -34,15 +32,14 @@ type gameLedger struct {
 // gameService manages farm plays, coin ledger, and shop purchases.
 // Persists its ledger transactionally in `domain_kv` (namespace "game", key "ledger").
 type gameService struct {
-	mu        sync.Mutex
-	kv        *store.KVRepo
-	clock     kitcore.Clock
-	markDirty feed.DirtyFunc
-	ledger    gameLedger
-	rev       uint64
-	catalog   []protocol.ShopItem
-	saveMu    sync.Mutex
-	savedRev  uint64
+	mu       sync.Mutex
+	kv       *store.KVRepo
+	clock    kitcore.Clock
+	ledger   gameLedger
+	rev      uint64
+	catalog  []protocol.ShopItem
+	saveMu   sync.Mutex
+	savedRev uint64
 }
 
 // openGameService initializes the farm ledger from store.KVRepo (or defaults).
@@ -52,9 +49,8 @@ func openGameService(ctx context.Context, deps gameDeps) *gameService {
 		clk = kitcore.SystemClock{}
 	}
 	g := &gameService{
-		kv:        deps.KV,
-		clock:     clk,
-		markDirty: deps.MarkDirty,
+		kv:    deps.KV,
+		clock: clk,
 		ledger: gameLedger{
 			Coins:  100,
 			Counts: map[string]int64{},
@@ -126,7 +122,7 @@ func (g *gameService) saveSnapshot(rev uint64, snap gameLedger) {
 	}
 	if g.kv != nil {
 		if raw, err := json.Marshal(snap); err == nil {
-			_ = g.kv.Put(context.Background(), "game", "ledger", string(raw), g.nowMS())
+			_ = g.kv.PutDirty(context.Background(), "game", "ledger", string(raw), g.nowMS(), protocol.SliceMaskFarm)
 		}
 	}
 	g.savedRev = rev
@@ -215,7 +211,6 @@ func (g *gameService) ShopBuy(ctx context.Context, req protocol.ShopPurchaseRequ
 	g.mu.Unlock()
 
 	g.saveSnapshot(rev, snap)
-	g.markDirty.Mark(protocol.SliceMaskFarm)
 	return view, nil
 }
 
@@ -233,7 +228,6 @@ func (g *gameService) AwardCoins(ctx context.Context, coins, xp int64, counterKe
 	g.mu.Unlock()
 
 	g.saveSnapshot(rev, snap)
-	g.markDirty.Mark(protocol.SliceMaskFarm)
 }
 
 // RecordPlay updates a session's farm play state and notifies FarmSlice.
@@ -260,7 +254,6 @@ func (g *gameService) RecordPlay(ctx context.Context, sessionID string, action p
 	g.mu.Unlock()
 
 	g.saveSnapshot(rev, snap)
-	g.markDirty.Mark(protocol.SliceMaskFarm)
 }
 
 func (g *gameService) shopViewLocked() protocol.FarmShopView {

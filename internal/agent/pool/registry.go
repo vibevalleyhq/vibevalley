@@ -16,12 +16,6 @@ type machineTable struct {
 	machines map[string]Machine
 }
 
-// MachineRuntimePair pairs a MachineDescriptor with one of its OAR runtimes.
-type MachineRuntimePair struct {
-	Descriptor MachineDescriptor
-	Runtime    oarcore.Runtime
-}
-
 // MachineRegistry is a dynamic routing table of active Machines with lock-free
 // snapshot reads and serialized copy-on-write mutations.
 type MachineRegistry struct {
@@ -47,13 +41,6 @@ func NewMachineRegistryWithCapacity(capacity int) *MachineRegistry {
 		eventCap: capacity,
 	}
 	r.table.Store(&machineTable{machines: make(map[string]Machine)})
-	return r
-}
-
-// NewMachineRegistryWithLocal creates a MachineRegistry pre-populated with a LocalMachine.
-func NewMachineRegistryWithLocal(provider LocalRuntimeProvider) *MachineRegistry {
-	r := NewMachineRegistry()
-	r.Register(NewLocalMachine(provider))
 	return r
 }
 
@@ -152,11 +139,6 @@ func (r *MachineRegistry) Len() int {
 	return len(r.table.Load().machines)
 }
 
-// IsEmpty reports whether no machines are registered.
-func (r *MachineRegistry) IsEmpty() bool {
-	return r.Len() == 0
-}
-
 // List returns descriptors for all registered machines, local machines first then sorted by machineId.
 func (r *MachineRegistry) List() []MachineDescriptor {
 	tbl := r.table.Load()
@@ -213,31 +195,4 @@ func (r *MachineRegistry) ResolveLocalOrAny(runtimeID string) (Machine, oarcore.
 		}
 	}
 	return nil, nil
-}
-
-// AllRuntimes flattens every (MachineDescriptor, Runtime) pair across all machines,
-// local machines first then sorted by machineId.
-func (r *MachineRegistry) AllRuntimes() []MachineRuntimePair {
-	tbl := r.table.Load()
-	type entry struct {
-		desc     MachineDescriptor
-		runtimes []oarcore.Runtime
-	}
-	entries := make([]entry, 0, len(tbl.machines))
-	for _, m := range tbl.machines {
-		entries = append(entries, entry{desc: m.Descriptor(), runtimes: m.Runtimes()})
-	}
-	sort.Slice(entries, func(i, j int) bool {
-		if entries[i].desc.Local != entries[j].desc.Local {
-			return entries[i].desc.Local
-		}
-		return entries[i].desc.MachineID < entries[j].desc.MachineID
-	})
-	var out []MachineRuntimePair
-	for _, e := range entries {
-		for _, rt := range e.runtimes {
-			out = append(out, MachineRuntimePair{Descriptor: e.desc, Runtime: rt})
-		}
-	}
-	return out
 }
