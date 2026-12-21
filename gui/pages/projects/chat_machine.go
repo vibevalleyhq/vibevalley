@@ -85,17 +85,8 @@ func activeMachineLabel(machines []chat.MachineOption, activeID string, zh bool)
 }
 
 func (pg *Page) activeMachineIDLocked() string {
-	key := pg.ActiveSessionUIKey
-	if key.IsEmpty() {
-		key = pg.activeSessionKeyLocked()
-	}
-	if !key.IsEmpty() && pg.SessionUI != nil {
-		if ui := pg.SessionUI[key]; ui != nil && strings.TrimSpace(ui.ActiveMachineID) != "" {
-			return strings.TrimSpace(ui.ActiveMachineID)
-		}
-	}
-	if strings.TrimSpace(pg.ActiveMachineID) != "" {
-		return strings.TrimSpace(pg.ActiveMachineID)
+	if id := strings.TrimSpace(pg.activeUI().ActiveMachineID); id != "" {
+		return id
 	}
 	return protocol.LocalMachineId
 }
@@ -141,25 +132,8 @@ func (pg *Page) selectChatMachine(s *state.App, machineID string) {
 	if prevMachine != id && activeSID != "" && pg.isSessionBusyLocked(activeSID) {
 		return
 	}
-	pg.ActiveMachineID = id
-	activeKey := pg.ActiveSessionUIKey
-	if activeKey.IsEmpty() {
-		activeKey = pg.activeSessionKeyLocked()
-	}
-	var prevUIMachine string
-	var hasUI bool
-	if !activeKey.IsEmpty() {
-		pg.ensureSessionUIMapLocked()
-		ui := pg.SessionUI[activeKey]
-		if ui == nil {
-			ui = pg.defaultSessionUILocked(pg.ActiveRuntime)
-			pg.SessionUI[activeKey] = ui
-		} else {
-			prevUIMachine = ui.ActiveMachineID
-			hasUI = true
-		}
-		ui.ActiveMachineID = id
-	}
+	ui := pg.activeUI()
+	ui.ActiveMachineID = id
 	var lastSeq int64
 	if activeSID != "" && len(pg.SessionEvents[activeSID]) > 0 {
 		lastSeq = pg.SessionEvents[activeSID][len(pg.SessionEvents[activeSID])-1].Seq
@@ -172,14 +146,7 @@ func (pg *Page) selectChatMachine(s *state.App, machineID string) {
 			Id:        activeSID,
 			MachineId: &id,
 		}); err != nil {
-			pg.ActiveMachineID = prevMachine
-			if !activeKey.IsEmpty() && pg.SessionUI[activeKey] != nil {
-				if hasUI {
-					pg.SessionUI[activeKey].ActiveMachineID = prevUIMachine
-				} else {
-					delete(pg.SessionUI, activeKey)
-				}
-			}
+			ui.ActiveMachineID = prevMachine
 			s.NotifyError("machine", err)
 			pg.bumpDomains(s, DomainComposer)
 			return

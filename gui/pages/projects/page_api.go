@@ -149,7 +149,7 @@ func (pg *Page) ActiveShareContext(selectedSessionID string) (text, sourceLabel,
 			break
 		}
 	}
-	modelLabel = pg.ActiveModel
+	modelLabel = pg.activeUI().ActiveModel
 	return text, sourceLabel, modelLabel
 }
 
@@ -337,12 +337,13 @@ func (pg *Page) activePTYHandle() *workspace.PTYHandle {
 	if pg == nil {
 		return nil
 	}
-	if pg.ActiveRightTermID != "" {
-		if h := pg.PTYs[pg.ActiveRightTermID]; h != nil {
+	ui := pg.activeUI()
+	if ui.ActiveRightTermID != "" {
+		if h := pg.PTYs[ui.ActiveRightTermID]; h != nil {
 			return h
 		}
 	}
-	for _, rt := range pg.RightTerminals {
+	for _, rt := range ui.RightTerminals {
 		if h := pg.PTYs[rt.TermID]; h != nil && h.IsAlive() {
 			return h
 		}

@@ -65,17 +65,13 @@ func (pg *Page) openSessionWithRuntime(s *state.App, repo *RepoEntry, runtimeID 
 	if s != nil && s.Locale == protocol.LocaleZh {
 		placeholderTitle = "新对话"
 	}
-	curDraft := ""
-	if pg.ChatDraft != nil {
-		curDraft = pg.ChatDraft.Peek()
-	}
-	pg.saveActiveSessionUILocked(curDraft)
-	pg.ActiveRepoID = repo.ID
-	pg.ExpandedRepos[repo.ID] = true
+	pg.flushActiveSignalsLocked()
 	rt := runtimeID
 	if rt == "" {
-		rt = pg.ActiveRuntime
+		rt = pg.activeUI().ActiveRuntime
 	}
+	pg.ActiveRepoID = repo.ID
+	pg.ExpandedRepos[repo.ID] = true
 	if rt == "" {
 		rt, _ = PickPreferredRuntime(pg.Runtimes, "", false)
 	}
@@ -88,10 +84,7 @@ func (pg *Page) openSessionWithRuntime(s *state.App, repo *RepoEntry, runtimeID 
 	newKey := pg.sessionKeyForRepoSessionLocked(repo, "")
 	nextDraft, nextFile := pg.restoreSessionUILocked(newKey, rt)
 	if runtimeID != "" {
-		pg.UserPickedRuntime = true
-		if ui := pg.SessionUI[newKey]; ui != nil {
-			ui.UserPickedRuntime = true
-		}
+		pg.activeUI().UserPickedRuntime = true
 	}
 	tg := pg.ensureTasksLocked()
 
@@ -134,6 +127,7 @@ func (pg *Page) archiveSessionWithUndo(s *state.App, repo *RepoEntry, sessionKey
 	if repo == nil {
 		return
 	}
+	pg.flushActiveSignalsLocked()
 	targetKey := firstNonEmpty(sessionID, sessionKey)
 	tabIdx := -1
 	var snap archivedSessionSnapshot
@@ -346,8 +340,9 @@ func (pg *Page) toggleStageFileOptimistic(s *state.App, repo *RepoEntry, wt stri
 			break
 		}
 	}
-	if pg.SelectedDiffPath == cur.Path && pg.SelectedDiffStaged == cur.Staged {
-		pg.SelectedDiffStaged = nextStaged
+	ui := pg.activeUI()
+	if ui.SelectedDiffPath == cur.Path && ui.SelectedDiffStaged == cur.Staged {
+		ui.SelectedDiffStaged = nextStaged
 	}
 	pg.bumpDomains(s, DomainRightHub)
 

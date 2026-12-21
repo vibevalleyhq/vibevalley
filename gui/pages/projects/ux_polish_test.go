@@ -228,8 +228,8 @@ func TestProjectsUXClearDraftUndo(t *testing.T) {
 	// #065: Clearing a draft via /clear or clear button provides one-step Undo toast
 	s, pg := newUXTestShellAndPage(t)
 	pg.ChatDraft.Set("a very long prompt that should not be lost forever")
-	pg.PendingAttachments = []string{"att-1"}
-	pg.PendingAttachNames = []string{"spec.md"}
+	pg.activeUI().PendingAttachments = []string{"att-1"}
+	pg.activeUI().PendingAttachNames = []string{"spec.md"}
 
 	pg.clearDraftWithUndo(s, nil)
 	if got := pg.ChatDraft.Peek(); got != "" {
@@ -245,7 +245,7 @@ func TestProjectsUXClearDraftUndo(t *testing.T) {
 	if got := pg.ChatDraft.Peek(); got != "a very long prompt that should not be lost forever" {
 		t.Fatalf("expected draft restored by Undo, got %q", got)
 	}
-	attLen := len(pg.PendingAttachments)
+	attLen := len(pg.activeUI().PendingAttachments)
 	if attLen != 1 {
 		t.Fatalf("expected pending attachments restored by Undo, got %d", attLen)
 	}
@@ -371,9 +371,9 @@ func TestProjectsUXFileLineHighlightAndTerminalErrorExtract(t *testing.T) {
 	}
 	focusPath, focusLine := pg.ux.FileFocusPath, pg.ux.FileFocusLine
 	var opened *RightOpenFile
-	for i := range pg.OpenFiles {
-		if pg.OpenFiles[i].Path == "big.go" {
-			cp := pg.OpenFiles[i]
+	for i := range pg.activeUI().OpenFiles {
+		if pg.activeUI().OpenFiles[i].Path == "big.go" {
+			cp := pg.activeUI().OpenFiles[i]
 			opened = &cp
 			break
 		}

@@ -18,12 +18,13 @@ import (
 )
 
 func renderRightFilesTab(p design.Palette, s *state.App, pg *Page, repo *RepoEntry) {
+	ui := pg.activeUI()
 	tree := repo.Tree
 	changes := append([]GitChange(nil), repo.Changes...)
-	expandedDirs := make(map[string]bool, len(pg.ExpandedTreeDirs))
-	maps.Copy(expandedDirs, pg.ExpandedTreeDirs)
-	openFiles := append([]RightOpenFile(nil), pg.OpenFiles...)
-	activeFile := pg.ActiveOpenFile
+	expandedDirs := make(map[string]bool, len(ui.ExpandedTreeDirs))
+	maps.Copy(expandedDirs, ui.ExpandedTreeDirs)
+	openFiles := append([]RightOpenFile(nil), ui.OpenFiles...)
+	activeFile := ui.ActiveOpenFile
 
 	gitStatus := computeGitTreeStatus(changes)
 	openByPath := make(map[string]*RightOpenFile, len(openFiles))
@@ -53,18 +54,18 @@ func renderRightFilesTab(p design.Palette, s *state.App, pg *Page, repo *RepoEnt
 			}
 		},
 		OnBackToTree: func() {
-			pg.ActiveOpenFile = ""
+			pg.activeUI().ActiveOpenFile = ""
 			pg.bumpDomains(s, DomainRightHub)
 		},
 		OnSelectOpenFile: func(path string) {
-			pg.ActiveOpenFile = path
+			pg.activeUI().ActiveOpenFile = path
 			pg.bumpDomains(s, DomainRightHub)
 		},
 		OnCloseOpenFile: func(path string) {
 			pg.closeOpenRightFile(s, path)
 		},
 		OnCollapseAll: func() {
-			clear(pg.ExpandedTreeDirs)
+			clear(pg.activeUI().ExpandedTreeDirs)
 			pg.bumpDomains(s, DomainRightHub)
 		},
 		OnToggleDir: func(id string) {
@@ -165,8 +166,9 @@ func renderRightCommitsTab(p design.Palette, s *state.App, pg *Page, repo *RepoE
 		wt = repo.Path
 	}
 	commits := append([]GitCommit(nil), repo.CommitsList...)
-	selHash := pg.SelectedCommitHash
-	selDiff := pg.SelectedCommitDiff
+	ui := pg.activeUI()
+	selHash := ui.SelectedCommitHash
+	selDiff := ui.SelectedCommitDiff
 	isGit := repo.IsGit
 
 	if !isGit {
@@ -192,8 +194,9 @@ func renderRightCommitsTab(p design.Palette, s *state.App, pg *Page, repo *RepoE
 		SelectedHash: selHash,
 		SelectedDiff: selDiff,
 		OnBack: func() {
-			pg.SelectedCommitHash = ""
-			pg.SelectedCommitDiff = ""
+			curUI := pg.activeUI()
+			curUI.SelectedCommitHash = ""
+			curUI.SelectedCommitDiff = ""
 			pg.bumpDomains(s, DomainRightHub)
 		},
 		OnRefresh: func() {
@@ -202,8 +205,9 @@ func renderRightCommitsTab(p design.Palette, s *state.App, pg *Page, repo *RepoE
 		},
 		OnSelectCommit: func(c ide.CommitItem) {
 			diffText := loadRealGitCommitDiff(wt, c.Hash)
-			pg.SelectedCommitHash = c.Hash
-			pg.SelectedCommitDiff = diffText
+			curUI := pg.activeUI()
+			curUI.SelectedCommitHash = c.Hash
+			curUI.SelectedCommitDiff = diffText
 			pg.bumpDomains(s, DomainRightHub)
 		},
 		OnCopyDiff: func(code string) {
@@ -352,12 +356,13 @@ func renderCompanionGitDiff(
 		},
 		OnSelectFile: func(it ide.ChangeItem) {
 			cur := toProjectChange(it)
-			if pg.SelectedDiffPath == cur.Path && pg.SelectedDiffStaged == cur.Staged && (pg.DiffOldText != "" || pg.DiffNewText != "") {
+			ui := pg.activeUI()
+			if ui.SelectedDiffPath == cur.Path && ui.SelectedDiffStaged == cur.Staged && (ui.DiffOldText != "" || ui.DiffNewText != "") {
 				return
 			}
-			pg.DiffOldText, pg.DiffNewText = "", ""
-			pg.SelectedDiffPath = cur.Path
-			pg.SelectedDiffStaged = cur.Staged
+			ui.DiffOldText, ui.DiffNewText = "", ""
+			ui.SelectedDiffPath = cur.Path
+			ui.SelectedDiffStaged = cur.Staged
 			repoID := repo.ID
 			pending := &pendingDiffLoad{repoID: repoID, wt: wt, change: cur}
 			if s != nil && s.IsLiveUI() {
@@ -378,7 +383,7 @@ func renderCompanionGitDiff(
 			pg.toggleStageFileOptimistic(s, repo, wt, toProjectChange(it))
 		},
 		OnSetDiffMode: func(mode design.DiffMode) {
-			pg.DiffMode = mode
+			pg.activeUI().DiffMode = mode
 			pg.bumpDomains(s, DomainRightHub)
 		},
 	})

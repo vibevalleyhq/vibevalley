@@ -148,12 +148,7 @@ func renderSubagentTranscriptCard(
 		Steps:          toChatChildSteps(steps),
 		Zh:             s != nil && s.Locale == protocol.LocaleZh,
 		OnClose: func() {
-			pg.ActiveChildConvID = ""
-			if activeKey := pg.ActiveSessionUIKey; !activeKey.IsEmpty() {
-				if ui := pg.SessionUI[activeKey]; ui != nil {
-					ui.ActiveChildConvID = ""
-				}
-			}
+			pg.activeUI().ActiveChildConvID = ""
 			pg.bumpDomains(s, DomainFeed)
 		},
 	})
@@ -254,10 +249,10 @@ func ChatPromptDock(p design.Palette, s *state.App, pg *Page) {
 				return pg.PromptErrors[requestID]
 			},
 			IsDetailExpanded: func(requestID string) bool {
-				return pg.ChatExpandedKeys["perm-detail:"+requestID]
+				return pg.activeUI().ChatExpandedKeys["perm-detail:"+requestID]
 			},
 			IsDetailCopied: func(requestID string) bool {
-				return pg.CopiedKeys["perm-copy:"+requestID]
+				return pg.activeUI().CopiedKeys["perm-copy:"+requestID]
 			},
 			OnToggleDetailExpand: func(requestID string) {
 				pg.toggleChatExpandedKey(s, "perm-detail:"+requestID)

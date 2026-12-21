@@ -443,9 +443,10 @@ func renderChatUserBubble(p design.Palette, s *state.App, pg *Page, opts ChatFee
 			pg.sendSessionPromptToSessionRPC(s, repo, opts.SessionID, ev.Text, atts, false)
 		},
 		OnEdit: func() {
-			pg.EditingSeq = ev.Seq
+			ui := pg.activeUI()
+			ui.EditingSeq = ev.Seq
 			input := pg.ux.ComposerInputRef
-			pg.EditingPreview = design.TruncateRunes(strings.ReplaceAll(strings.TrimSpace(ev.Text), "\n", " "), 56)
+			ui.EditingPreview = design.TruncateRunes(strings.ReplaceAll(strings.TrimSpace(ev.Text), "\n", " "), 56)
 			chat.SetComposerText(input, ev.Text)
 			pg.bumpDomains(s, DomainComposer)
 		},
@@ -587,7 +588,7 @@ func renderChatAssistantMessage(
 				return
 			}
 			pg.openOrFocusRightTerminal(p, s, repo)
-			pty := pg.PTYs[pg.ActiveRightTermID]
+			pty := pg.PTYs[pg.activeUI().ActiveRightTermID]
 			if pty != nil {
 				_ = pty.WriteInput([]byte(strings.TrimSpace(code) + "\r"))
 			}

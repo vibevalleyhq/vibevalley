@@ -416,20 +416,20 @@ func (pg *Page) applyDroppedResultsOnMain(
 	isCurrentTarget := targetKey.IsEmpty() || activeKey.IsEmpty() || activeKey == targetKey
 	pg.ensureSessionUIMapLocked()
 
+	var targetUI *SessionUIState
+	if !targetKey.IsEmpty() {
+		targetUI = pg.SessionUI[targetKey]
+		if targetUI == nil {
+			targetUI = pg.defaultSessionUILocked("")
+			pg.SessionUI[targetKey] = targetUI
+		}
+	} else {
+		targetUI = pg.activeUI()
+	}
+
 	for _, up := range uploaded {
-		if isCurrentTarget {
-			pg.PendingAttachments = append(pg.PendingAttachments, up.id)
-			pg.PendingAttachNames = append(pg.PendingAttachNames, up.name)
-		}
-		if !targetKey.IsEmpty() {
-			ui := pg.SessionUI[targetKey]
-			if ui == nil {
-				ui = pg.defaultSessionUILocked("")
-				pg.SessionUI[targetKey] = ui
-			}
-			ui.PendingAttachments = append(ui.PendingAttachments, up.id)
-			ui.PendingAttachNames = append(ui.PendingAttachNames, up.name)
-		}
+		targetUI.PendingAttachments = append(targetUI.PendingAttachments, up.id)
+		targetUI.PendingAttachNames = append(targetUI.PendingAttachNames, up.name)
 		pg.cacheAttachmentImageLocked(up.id, up.name, up.mimeType, up.raw)
 	}
 

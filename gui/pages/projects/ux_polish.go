@@ -196,9 +196,10 @@ func (pg *Page) handleComposerHistoryKey(inp *myui.TextAreaElement, ev myui.Text
 	onFirstLine := !strings.Contains(draft[:caret], "\n")
 	onLastLine := !strings.Contains(draft[caret:], "\n")
 
-	histActive := pg.HistoryIdx > 0 && draft == pg.HistoryRecalled
-	if pg.HistoryIdx > 0 && draft != pg.HistoryRecalled {
-		pg.HistoryIdx, pg.HistoryRecalled = 0, ""
+	ui := pg.activeUI()
+	histActive := ui.HistoryIdx > 0 && draft == pg.HistoryRecalled
+	if ui.HistoryIdx > 0 && draft != pg.HistoryRecalled {
+		ui.HistoryIdx, pg.HistoryRecalled = 0, ""
 	}
 	userMsgs := pg.collectSessionPromptHistoryLocked(opts.Repo, opts.SessionID)
 	if len(userMsgs) == 0 || (strings.TrimSpace(draft) != "" && !histActive) {
@@ -207,35 +208,26 @@ func (pg *Page) handleComposerHistoryKey(inp *myui.TextAreaElement, ev myui.Text
 	var val string
 	changed := false
 	if ev.Key == myui.KeyUp && (onFirstLine || histActive) {
-		if pg.HistoryIdx == 0 {
-			pg.HistorySavedDraft = draft
+		if ui.HistoryIdx == 0 {
+			ui.HistorySavedDraft = draft
 		}
-		if pg.HistoryIdx < len(userMsgs) {
-			pg.HistoryIdx++
-			val = userMsgs[len(userMsgs)-pg.HistoryIdx]
+		if ui.HistoryIdx < len(userMsgs) {
+			ui.HistoryIdx++
+			val = userMsgs[len(userMsgs)-ui.HistoryIdx]
 			pg.HistoryRecalled, changed = val, true
 		}
-	} else if ev.Key == myui.KeyDown && pg.HistoryIdx > 0 && (onLastLine || histActive) {
-		pg.HistoryIdx--
-		if pg.HistoryIdx == 0 {
-			val, pg.HistorySavedDraft, pg.HistoryRecalled = pg.HistorySavedDraft, "", ""
+	} else if ev.Key == myui.KeyDown && ui.HistoryIdx > 0 && (onLastLine || histActive) {
+		ui.HistoryIdx--
+		if ui.HistoryIdx == 0 {
+			val, ui.HistorySavedDraft, pg.HistoryRecalled = ui.HistorySavedDraft, "", ""
 		} else {
-			val = userMsgs[len(userMsgs)-pg.HistoryIdx]
+			val = userMsgs[len(userMsgs)-ui.HistoryIdx]
 			pg.HistoryRecalled = val
 		}
 		changed = true
 	}
 	if changed {
-		activeKey := pg.ActiveSessionUIKey
-		if activeKey.IsEmpty() {
-			activeKey = pg.sessionKeyForRepoSessionLocked(opts.Repo, opts.SessionID)
-		}
-		if !activeKey.IsEmpty() {
-			pg.ensureSessionUIMapLocked()
-			if ui := pg.SessionUI[activeKey]; ui != nil {
-				ui.Draft = val
-			}
-		}
+		ui.Draft = val
 		pg.ChatDraft.Set(val)
 		return true
 	}
@@ -384,11 +376,12 @@ func (pg *Page) clearDraftWithUndo(s *state.App, _ *RepoEntry) {
 		savedDraft = pg.ux.LastNonSlashDraft
 	}
 	activeKey := pg.activeSnippetKeyLocked()
+	ui := pg.activeUI()
 	snap := clearedDraftSnapshot{
 		SessionKey:  activeKey,
 		Draft:       savedDraft,
-		AttachIDs:   append([]string(nil), pg.PendingAttachments...),
-		AttachNames: append([]string(nil), pg.PendingAttachNames...),
+		AttachIDs:   append([]string(nil), ui.PendingAttachments...),
+		AttachNames: append([]string(nil), ui.PendingAttachNames...),
 		Queued:      pg.queuedPromptsForKeyLocked(activeKey),
 		Snippets:    append([]chat.PastedSnippet(nil), pg.ux.PastedSnippets[activeKey]...),
 	}
@@ -396,14 +389,11 @@ func (pg *Page) clearDraftWithUndo(s *state.App, _ *RepoEntry) {
 	if hasContent {
 		pg.ux.LastClearedDraft = &snap
 	}
-	pg.PendingAttachments, pg.PendingAttachNames = nil, nil
 	_ = pg.stepTurnLocked(activeKey, TurnEvent{Kind: TurnEvClearQueue})
-	pg.EditingSeq, pg.EditingPreview, pg.ux.LastNonSlashDraft = 0, "", ""
+	pg.ux.LastNonSlashDraft = ""
 	delete(pg.ux.PastedSnippets, activeKey)
-	if ui := pg.SessionUI[activeKey]; ui != nil {
-		ui.Draft, ui.PendingAttachments, ui.PendingAttachNames = "", nil, nil
-		ui.EditingSeq, ui.EditingPreview = 0, ""
-	}
+	ui.Draft, ui.PendingAttachments, ui.PendingAttachNames = "", nil, nil
+	ui.EditingSeq, ui.EditingPreview = 0, ""
 	pg.SessionStatusNotice = locales.ChatClearedDraft()
 	clearComposerQuote(pg)
 
@@ -421,8 +411,15 @@ func (pg *Page) clearDraftWithUndo(s *state.App, _ *RepoEntry) {
 }
 
 func (pg *Page) restoreClearedDraft(s *state.App, snap clearedDraftSnapshot) {
-	pg.PendingAttachments = append([]string(nil), snap.AttachIDs...)
-	pg.PendingAttachNames = append([]string(nil), snap.AttachNames...)
+	var ui *SessionUIState
+	if !snap.SessionKey.IsEmpty() && pg.SessionUI != nil && pg.SessionUI[snap.SessionKey] != nil {
+		ui = pg.SessionUI[snap.SessionKey]
+	} else {
+		ui = pg.activeUI()
+	}
+	ui.Draft = snap.Draft
+	ui.PendingAttachments = append([]string(nil), snap.AttachIDs...)
+	ui.PendingAttachNames = append([]string(nil), snap.AttachNames...)
 	if !snap.SessionKey.IsEmpty() {
 		pg.ensureTurnFactsMapLocked()
 		f := pg.TurnFacts[snap.SessionKey]
@@ -434,11 +431,6 @@ func (pg *Page) restoreClearedDraft(s *state.App, snap clearedDraftSnapshot) {
 			pg.ux.PastedSnippets = make(map[SessionUIKey][]chat.PastedSnippet)
 		}
 		pg.ux.PastedSnippets[snap.SessionKey] = append([]chat.PastedSnippet(nil), snap.Snippets...)
-	}
-	if ui := pg.SessionUI[snap.SessionKey]; ui != nil {
-		ui.Draft = snap.Draft
-		ui.PendingAttachments = append([]string(nil), snap.AttachIDs...)
-		ui.PendingAttachNames = append([]string(nil), snap.AttachNames...)
 	}
 	pg.SessionStatusNotice = ""
 	if pg.ChatDraft != nil {

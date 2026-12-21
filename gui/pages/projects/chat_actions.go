@@ -25,8 +25,9 @@ func (pg *Page) submitChatComposer(s *state.App, repo *RepoEntry, sessionID stri
 			return
 		}
 	}
-	pg.HistoryIdx = 0
-	pg.HistorySavedDraft = ""
+	ui := pg.activeUI()
+	ui.HistoryIdx = 0
+	ui.HistorySavedDraft = ""
 	pg.HistoryRecalled = ""
 	targetKey := pg.sessionKeyForRepoSessionLocked(repo, sessionID)
 	attIDs, attNames := pg.readComposerAttachmentsForKeyLocked(targetKey)
@@ -54,24 +55,25 @@ func (pg *Page) selectChatAgent(s *state.App, agentID, runtimeID string) {
 			prevTabRuntime = sw.Runtime
 		}
 	}
-	prevAgentID := pg.ActiveAgentID
-	prevRuntime := pg.ActiveRuntime
-	prevUserPicked := pg.UserPickedRuntime
-	prevModel := pg.ActiveModel
-	prevEffort := pg.ActiveEffort
-	prevPerm := pg.ActivePermissionMode
+	ui := pg.activeUI()
+	prevAgentID := ui.ActiveAgentID
+	prevRuntime := ui.ActiveRuntime
+	prevUserPicked := ui.UserPickedRuntime
+	prevModel := ui.ActiveModel
+	prevEffort := ui.ActiveEffort
+	prevPerm := ui.ActivePermissionMode
 
 	runtimeChanged := runtimeID != "" && !sameRuntimeID(prevRuntime, runtimeID)
 	if runtimeChanged && activeSID != "" && pg.isSessionBusyLocked(activeSID) {
 		return
 	}
 
-	pg.ActiveAgentID = agentID
+	ui.ActiveAgentID = agentID
 	if runtimeID != "" {
-		pg.ActiveRuntime = runtimeID
-		pg.UserPickedRuntime = true
-		if pg.ActivePermissionMode == "" || pg.ActivePermissionMode == defaultPermissionModeForRuntime(prevRuntime) {
-			pg.ActivePermissionMode = defaultPermissionModeForRuntime(runtimeID)
+		ui.ActiveRuntime = runtimeID
+		ui.UserPickedRuntime = true
+		if ui.ActivePermissionMode == "" || ui.ActivePermissionMode == defaultPermissionModeForRuntime(prevRuntime) {
+			ui.ActivePermissionMode = defaultPermissionModeForRuntime(runtimeID)
 		}
 
 		var dm, defEffort string
@@ -82,9 +84,9 @@ func (pg *Page) selectChatAgent(s *state.App, agentID, runtimeID string) {
 				break
 			}
 		}
-		if runtimeChanged || pg.ActiveModel == "" {
-			pg.ActiveModel = dm
-			pg.ActiveEffort = defEffort
+		if runtimeChanged || ui.ActiveModel == "" {
+			ui.ActiveModel = dm
+			ui.ActiveEffort = defEffort
 		}
 		if repo := pg.activeRepoLocked(); repo != nil {
 			if sw := repo.Layout.ActiveSessionPtr(); sw != nil {
@@ -93,36 +95,10 @@ func (pg *Page) selectChatAgent(s *state.App, agentID, runtimeID string) {
 		}
 	}
 
-	activeKey := pg.ActiveSessionUIKey
-	if activeKey.IsEmpty() {
-		activeKey = pg.activeSessionKeyLocked()
-	}
-	var prevUI SessionUIState
-	var hadUI bool
-	if !activeKey.IsEmpty() {
-		pg.ensureSessionUIMapLocked()
-		ui := pg.SessionUI[activeKey]
-		if ui != nil {
-			prevUI = *ui
-			hadUI = true
-		} else {
-			ui = pg.defaultSessionUILocked(runtimeID)
-			pg.SessionUI[activeKey] = ui
-		}
-		ui.ActiveAgentID = pg.ActiveAgentID
-		if runtimeID != "" {
-			ui.ActiveRuntime = pg.ActiveRuntime
-			ui.UserPickedRuntime = true
-			ui.ActiveModel = pg.ActiveModel
-			ui.ActiveEffort = pg.ActiveEffort
-			ui.ActivePermissionMode = pg.ActivePermissionMode
-		}
-	}
-
-	nextRuntime := pg.ActiveRuntime
-	nextModel := pg.ActiveModel
-	nextEffort := pg.ActiveEffort
-	nextPerm := pg.ActivePermissionMode
+	nextRuntime := ui.ActiveRuntime
+	nextModel := ui.ActiveModel
+	nextEffort := ui.ActiveEffort
+	nextPerm := ui.ActivePermissionMode
 	var lastSeq int64
 	if activeSID != "" && len(pg.SessionEvents[activeSID]) > 0 {
 		lastSeq = pg.SessionEvents[activeSID][len(pg.SessionEvents[activeSID])-1].Seq
@@ -145,22 +121,15 @@ func (pg *Page) selectChatAgent(s *state.App, agentID, runtimeID string) {
 			req.PermissionMode = &nextPerm
 		}
 		if _, err := s.Bridge.Call(ctx, protocol.OpSessionSetConfig, req); err != nil {
-			pg.ActiveAgentID = prevAgentID
-			pg.ActiveRuntime = prevRuntime
-			pg.UserPickedRuntime = prevUserPicked
-			pg.ActiveModel = prevModel
-			pg.ActiveEffort = prevEffort
-			pg.ActivePermissionMode = prevPerm
+			ui.ActiveAgentID = prevAgentID
+			ui.ActiveRuntime = prevRuntime
+			ui.UserPickedRuntime = prevUserPicked
+			ui.ActiveModel = prevModel
+			ui.ActiveEffort = prevEffort
+			ui.ActivePermissionMode = prevPerm
 			if repo := pg.activeRepoLocked(); repo != nil {
 				if sw := repo.Layout.ActiveSessionPtr(); sw != nil && sw.SessionID() == activeSID {
 					sw.Runtime = prevTabRuntime
-				}
-			}
-			if !activeKey.IsEmpty() {
-				if hadUI && pg.SessionUI[activeKey] != nil {
-					*pg.SessionUI[activeKey] = prevUI
-				} else {
-					delete(pg.SessionUI, activeKey)
 				}
 			}
 			s.NotifyError(locales.ChatAgent(), err)
@@ -182,30 +151,12 @@ func (pg *Page) selectChatModelRPC(s *state.App, sessionID, modelID string) {
 	if pg.ModelMenuSig != nil {
 		pg.ModelMenuSig.Set(false)
 	}
-	prevModel, prevEffort := pg.ActiveModel, pg.ActiveEffort
-	_, levels := runtimeModelsFor(pg.Runtimes, pg.ActiveRuntime, modelID)
-	nextEffort := modelEffort(pg.Runtimes, pg.ActiveRuntime, modelID, prevEffort, levels)
-	pg.ActiveEffort = nextEffort
-	pg.ActiveModel = modelID
-	targetKey := SessionKey(sessionID)
-	if sessionID == "" {
-		targetKey = pg.ActiveSessionUIKey
-		if targetKey.IsEmpty() {
-			targetKey = pg.activeSessionKeyLocked()
-		}
-	}
-	var prevUIModel, prevUIEffort string
-	var hasUI bool
-	if !targetKey.IsEmpty() {
-		pg.ensureSessionUIMapLocked()
-		if ui := pg.SessionUI[targetKey]; ui != nil {
-			prevUIModel = ui.ActiveModel
-			prevUIEffort = ui.ActiveEffort
-			ui.ActiveEffort = nextEffort
-			hasUI = true
-			ui.ActiveModel = modelID
-		}
-	}
+	ui := pg.sessionUIOrActiveLocked(sessionID)
+	prevModel, prevEffort := ui.ActiveModel, ui.ActiveEffort
+	_, levels := runtimeModelsFor(pg.Runtimes, ui.ActiveRuntime, modelID)
+	nextEffort := modelEffort(pg.Runtimes, ui.ActiveRuntime, modelID, prevEffort, levels)
+	ui.ActiveEffort = nextEffort
+	ui.ActiveModel = modelID
 
 	if s != nil && s.Bridge != nil && sessionID != "" {
 		var effort *string
@@ -218,12 +169,8 @@ func (pg *Page) selectChatModelRPC(s *state.App, sessionID, modelID string) {
 			Id:    sessionID,
 			Model: new(modelID), Effort: effort,
 		}); err != nil {
-			pg.ActiveModel = prevModel
-			pg.ActiveEffort = prevEffort
-			if hasUI && pg.SessionUI[targetKey] != nil {
-				pg.SessionUI[targetKey].ActiveModel = prevUIModel
-				pg.SessionUI[targetKey].ActiveEffort = prevUIEffort
-			}
+			ui.ActiveModel = prevModel
+			ui.ActiveEffort = prevEffort
 			s.NotifyError(locales.CommonModel(), err)
 			pg.bump(s)
 			return
@@ -236,25 +183,9 @@ func (pg *Page) selectChatEffortRPC(s *state.App, sessionID, effort string) {
 	if pg.ModelMenuSig != nil {
 		pg.ModelMenuSig.Set(false)
 	}
-	prevEffort := pg.ActiveEffort
-	pg.ActiveEffort = effort
-	targetKey := SessionKey(sessionID)
-	if sessionID == "" {
-		targetKey = pg.ActiveSessionUIKey
-		if targetKey.IsEmpty() {
-			targetKey = pg.activeSessionKeyLocked()
-		}
-	}
-	var prevUIEffort string
-	var hasUI bool
-	if !targetKey.IsEmpty() {
-		pg.ensureSessionUIMapLocked()
-		if ui := pg.SessionUI[targetKey]; ui != nil {
-			prevUIEffort = ui.ActiveEffort
-			hasUI = true
-			ui.ActiveEffort = effort
-		}
-	}
+	ui := pg.sessionUIOrActiveLocked(sessionID)
+	prevEffort := ui.ActiveEffort
+	ui.ActiveEffort = effort
 
 	if s != nil && s.Bridge != nil && sessionID != "" {
 		ctx, cancel := rpcTimeoutCtx()
@@ -263,10 +194,7 @@ func (pg *Page) selectChatEffortRPC(s *state.App, sessionID, effort string) {
 			Id:     sessionID,
 			Effort: new(effort),
 		}); err != nil {
-			pg.ActiveEffort = prevEffort
-			if hasUI && pg.SessionUI[targetKey] != nil {
-				pg.SessionUI[targetKey].ActiveEffort = prevUIEffort
-			}
+			ui.ActiveEffort = prevEffort
 			s.NotifyError(locales.ChatThoughtLevel(), err)
 			pg.bump(s)
 			return
@@ -279,25 +207,9 @@ func (pg *Page) selectPermissionModeRPC(s *state.App, sessionID string, mode pro
 	if pg.ModeMenuSig != nil {
 		pg.ModeMenuSig.Set(false)
 	}
-	prevMode := pg.ActivePermissionMode
-	pg.ActivePermissionMode = mode
-	targetKey := SessionKey(sessionID)
-	if sessionID == "" {
-		targetKey = pg.ActiveSessionUIKey
-		if targetKey.IsEmpty() {
-			targetKey = pg.activeSessionKeyLocked()
-		}
-	}
-	var prevUIMode protocol.SessionPermissionMode
-	var hasUI bool
-	if !targetKey.IsEmpty() {
-		pg.ensureSessionUIMapLocked()
-		if ui := pg.SessionUI[targetKey]; ui != nil {
-			prevUIMode = ui.ActivePermissionMode
-			hasUI = true
-			ui.ActivePermissionMode = mode
-		}
-	}
+	ui := pg.sessionUIOrActiveLocked(sessionID)
+	prevMode := ui.ActivePermissionMode
+	ui.ActivePermissionMode = mode
 
 	if s != nil && s.Bridge != nil && sessionID != "" {
 		ctx, cancel := rpcTimeoutCtx()
@@ -306,10 +218,7 @@ func (pg *Page) selectPermissionModeRPC(s *state.App, sessionID string, mode pro
 			Id:             sessionID,
 			PermissionMode: new(mode),
 		}); err != nil {
-			pg.ActivePermissionMode = prevMode
-			if hasUI && pg.SessionUI[targetKey] != nil {
-				pg.SessionUI[targetKey].ActivePermissionMode = prevUIMode
-			}
+			ui.ActivePermissionMode = prevMode
 			s.NotifyError(locales.ChannelsError(), err)
 			pg.bump(s)
 			return
@@ -319,26 +228,10 @@ func (pg *Page) selectPermissionModeRPC(s *state.App, sessionID string, mode pro
 }
 
 func (pg *Page) toggleUserQuestionsRPC(s *state.App, sessionID string) {
-	prevOff := pg.DisableUserQuestions
+	ui := pg.sessionUIOrActiveLocked(sessionID)
+	prevOff := ui.DisableUserQuestions
 	nextOff := !prevOff
-	pg.DisableUserQuestions = nextOff
-	targetKey := SessionKey(sessionID)
-	if sessionID == "" {
-		targetKey = pg.ActiveSessionUIKey
-		if targetKey.IsEmpty() {
-			targetKey = pg.activeSessionKeyLocked()
-		}
-	}
-	var prevUIOff bool
-	var hasUI bool
-	if !targetKey.IsEmpty() {
-		pg.ensureSessionUIMapLocked()
-		if ui := pg.SessionUI[targetKey]; ui != nil {
-			prevUIOff = ui.DisableUserQuestions
-			hasUI = true
-			ui.DisableUserQuestions = nextOff
-		}
-	}
+	ui.DisableUserQuestions = nextOff
 
 	if s != nil && s.Bridge != nil && sessionID != "" {
 		ctx, cancel := rpcTimeoutCtx()
@@ -348,10 +241,7 @@ func (pg *Page) toggleUserQuestionsRPC(s *state.App, sessionID string) {
 			Id:            sessionID,
 			UserQuestions: &nextOn,
 		}); err != nil {
-			pg.DisableUserQuestions = prevOff
-			if hasUI && pg.SessionUI[targetKey] != nil {
-				pg.SessionUI[targetKey].DisableUserQuestions = prevUIOff
-			}
+			ui.DisableUserQuestions = prevOff
 			s.NotifyError(locales.ChannelsError(), err)
 			pg.bump(s)
 			return
@@ -380,7 +270,8 @@ func (pg *Page) forwardAssistantMessageRPC(s *state.App, text string) {
 }
 
 func (pg *Page) cycleChatModelRPC(s *state.App, sessionID string) {
-	modelOpts, _ := runtimeModelsFor(pg.Runtimes, pg.ActiveRuntime, pg.ActiveModel)
+	ui := pg.sessionUIOrActiveLocked(sessionID)
+	modelOpts, _ := runtimeModelsFor(pg.Runtimes, ui.ActiveRuntime, ui.ActiveModel)
 	models := make([]string, 0, len(modelOpts))
 	for _, m := range modelOpts {
 		if m.ID != "" {
@@ -392,7 +283,7 @@ func (pg *Page) cycleChatModelRPC(s *state.App, sessionID string) {
 	}
 	next := models[0]
 	for i, m := range models {
-		if m == pg.ActiveModel {
+		if m == ui.ActiveModel {
 			next = models[(i+1)%len(models)]
 			break
 		}
@@ -401,19 +292,20 @@ func (pg *Page) cycleChatModelRPC(s *state.App, sessionID string) {
 }
 
 func (pg *Page) cycleChatEffortRPC(s *state.App, sessionID string) {
-	_, levels := runtimeModelsFor(pg.Runtimes, pg.ActiveRuntime, pg.ActiveModel)
+	ui := pg.sessionUIOrActiveLocked(sessionID)
+	_, levels := runtimeModelsFor(pg.Runtimes, ui.ActiveRuntime, ui.ActiveModel)
 	if len(levels) == 0 {
 		return
 	}
 	next := levels[0]
 	for i, lv := range levels {
-		if lv == pg.ActiveEffort {
+		if lv == ui.ActiveEffort {
 			next = levels[(i+1)%len(levels)]
 			break
 		}
 	}
-	prevEffort := pg.ActiveEffort
-	pg.ActiveEffort = next
+	prevEffort := ui.ActiveEffort
+	ui.ActiveEffort = next
 	pg.SessionStatusNotice = fmt.Sprintf("%s: %s", locales.ChatThoughtLevel(), next)
 
 	if s != nil && s.Bridge != nil && sessionID != "" {
@@ -423,7 +315,7 @@ func (pg *Page) cycleChatEffortRPC(s *state.App, sessionID string) {
 			Id:     sessionID,
 			Effort: new(next),
 		}); err != nil {
-			pg.ActiveEffort = prevEffort
+			ui.ActiveEffort = prevEffort
 			pg.SessionStatusNotice = ""
 			s.NotifyError(locales.ChatThoughtLevel(), err)
 			pg.bump(s)
@@ -477,23 +369,24 @@ func (pg *Page) SnapshotChatUI() ProjectsChatSnapshot {
 			sid = sw.SessionID()
 		}
 	}
-	exp := make(map[string]bool, len(pg.ChatExpandedKeys))
-	maps.Copy(exp, pg.ChatExpandedKeys)
+	ui := pg.activeUI()
+	exp := make(map[string]bool, len(ui.ChatExpandedKeys))
+	maps.Copy(exp, ui.ChatExpandedKeys)
 	return ProjectsChatSnapshot{
 		ActiveSessionID: sid,
-		ActiveRuntime:   pg.ActiveRuntime,
-		ActiveModel:     pg.ActiveModel,
-		ActiveEffort:    pg.ActiveEffort,
-		PermissionMode:  pg.ActivePermissionMode,
+		ActiveRuntime:   ui.ActiveRuntime,
+		ActiveModel:     ui.ActiveModel,
+		ActiveEffort:    ui.ActiveEffort,
+		PermissionMode:  ui.ActivePermissionMode,
 		Draft:           pg.ChatDraft.Get(),
 		EventCount:      len(pg.SessionEvents[sid]),
-		AttachCount:     len(pg.PendingAttachments),
-		AttachIDs:       append([]string(nil), pg.PendingAttachments...),
+		AttachCount:     len(ui.PendingAttachments),
+		AttachIDs:       append([]string(nil), ui.PendingAttachments...),
 		TelemetryOpen:   pg.TelemetryOpenSig != nil && pg.TelemetryOpenSig.Peek(),
-		TaskHudOpen:     pg.TaskHudOpen,
-		SwarmOpen:       pg.SwarmOpen,
-		SwarmTab:        pg.SwarmTab,
-		SwarmMember:     pg.SwarmSelectedMember,
+		TaskHudOpen:     ui.TaskHudOpen,
+		SwarmOpen:       ui.SwarmOpen,
+		SwarmTab:        ui.SwarmTab,
+		SwarmMember:     ui.SwarmSelectedMember,
 		VoiceRecording:  pg.VoiceRecording,
 		StatusNotice:    pg.SessionStatusNotice,
 		ExpandedKeys:    exp,

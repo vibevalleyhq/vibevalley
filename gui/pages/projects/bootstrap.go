@@ -141,11 +141,7 @@ func (pg *Page) applyRepoSummaries(s *state.App, summaries []protocol.RepoSummar
 					hasInitialRestore = true
 				} else {
 					pg.ActiveSessionUIKey = key
-					curDraft := ""
-					if pg.ChatDraft != nil {
-						curDraft = pg.ChatDraft.Peek()
-					}
-					pg.saveActiveSessionUILocked(curDraft)
+					pg.flushActiveSignalsLocked()
 				}
 			}
 		}
@@ -281,16 +277,17 @@ func (pg *Page) reloadAgentsRPC(s *state.App) {
 func (pg *Page) applyRuntimesLocked(runtimes []protocol.RuntimeInfo) {
 	pg.Runtimes = mergeRuntimeCatalog(pg.Runtimes, runtimes)
 	runtimes = pg.Runtimes
-	prevRT := pg.ActiveRuntime
-	rtID, defModel := PickPreferredRuntime(runtimes, pg.ActiveRuntime, pg.UserPickedRuntime)
+	ui := pg.activeUI()
+	prevRT := ui.ActiveRuntime
+	rtID, defModel := PickPreferredRuntime(runtimes, ui.ActiveRuntime, ui.UserPickedRuntime)
 	if rtID != "" {
-		pg.ActiveRuntime = rtID
-		if !pg.UserPickedRuntime && (pg.ActivePermissionMode == "" || pg.ActivePermissionMode == defaultPermissionModeForRuntime(prevRT)) {
-			pg.ActivePermissionMode = defaultPermissionModeForRuntime(rtID)
+		ui.ActiveRuntime = rtID
+		if !ui.UserPickedRuntime && (ui.ActivePermissionMode == "" || ui.ActivePermissionMode == defaultPermissionModeForRuntime(prevRT)) {
+			ui.ActivePermissionMode = defaultPermissionModeForRuntime(rtID)
 		}
 	}
-	if defModel != "" && (pg.ActiveModel == "" || (!pg.UserPickedRuntime && !RuntimeHasModel(runtimes, pg.ActiveRuntime, pg.ActiveModel))) {
-		pg.ActiveModel = defModel
+	if defModel != "" && (ui.ActiveModel == "" || (!ui.UserPickedRuntime && !RuntimeHasModel(runtimes, ui.ActiveRuntime, ui.ActiveModel))) {
+		ui.ActiveModel = defModel
 	}
 }
 
@@ -304,7 +301,8 @@ func (pg *Page) scheduleRuntimesSync(s *state.App, force bool) {
 	if pg.RuntimesRefreshing {
 		return
 	}
-	if !force && (RuntimeHasModel(pg.Runtimes, pg.ActiveRuntime, pg.ActiveModel) || sessSeq == pg.LastRuntimeSyncSeq) {
+	ui := pg.activeUI()
+	if !force && (RuntimeHasModel(pg.Runtimes, ui.ActiveRuntime, ui.ActiveModel) || sessSeq == pg.LastRuntimeSyncSeq) {
 		return
 	}
 	pg.RuntimesRefreshing = true

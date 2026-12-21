@@ -43,7 +43,83 @@ func (pg *Page) defaultSessionUILocked(fallbackRuntime string) *SessionUIState {
 	}
 }
 
-func (pg *Page) saveActiveSessionUILocked(draft string) {
+func (pg *Page) ensureSessionUIMaps(ui *SessionUIState) *SessionUIState {
+	if ui.ExpandedTreeDirs == nil {
+		ui.ExpandedTreeDirs = make(map[string]bool)
+	}
+	if ui.CopiedKeys == nil {
+		ui.CopiedKeys = make(map[string]bool)
+	}
+	if ui.ChatExpandedKeys == nil {
+		ui.ChatExpandedKeys = make(map[string]bool)
+	}
+	if ui.SwarmTab == "" {
+		ui.SwarmTab = "overview"
+	}
+	if ui.ActiveMachineID == "" {
+		ui.ActiveMachineID = protocol.LocalMachineId
+	}
+	if ui.ActiveRightTab == "" {
+		ui.ActiveRightTab = RightTabFiles
+	}
+	if ui.RightPaneWidth <= 0 {
+		ui.RightPaneWidth = 376
+	}
+	if ui.ActivePermissionMode == "" {
+		ui.ActivePermissionMode = defaultPermissionModeForRuntime(ui.ActiveRuntime)
+	}
+	return ui
+}
+
+// activeUI returns the single canonical *SessionUIState pointer for the active session
+// (lazily initialized in pg.SessionUI[activeKey], or pg.emptySessionUI when no session is selected).
+func (pg *Page) activeUI() *SessionUIState {
+	key := pg.ActiveSessionUIKey
+	if key.IsEmpty() {
+		key = pg.activeSessionKeyLocked()
+		if !key.IsEmpty() {
+			pg.ActiveSessionUIKey = key
+		}
+	}
+	if key.IsEmpty() {
+		if pg.emptySessionUI == nil {
+			pg.emptySessionUI = pg.defaultSessionUILocked(pg.ActiveRuntime)
+		}
+		return pg.ensureSessionUIMaps(pg.emptySessionUI)
+	}
+	pg.ensureSessionUIMapLocked()
+	ui := pg.SessionUI[key]
+	if ui == nil {
+		ui = pg.defaultSessionUILocked(pg.ActiveRuntime)
+		ui.RightPaneOpen = pg.RightPaneOpen
+		if pg.ActiveRightTab != "" {
+			ui.ActiveRightTab = pg.ActiveRightTab
+		}
+		if pg.RightPaneWidth != nil {
+			if w := pg.RightPaneWidth.Peek(); w > 0 {
+				ui.RightPaneWidth = w
+			}
+		}
+		pg.SessionUI[key] = ui
+	}
+	return pg.ensureSessionUIMaps(ui)
+}
+
+func (pg *Page) sessionUIOrActiveLocked(sessionID string) *SessionUIState {
+	if sessionID != "" {
+		key := SessionKey(sessionID)
+		if key != pg.ActiveSessionUIKey && pg.SessionUI != nil {
+			if target := pg.SessionUI[key]; target != nil {
+				return pg.ensureSessionUIMaps(target)
+			}
+		}
+	}
+	return pg.activeUI()
+}
+
+// flushActiveSignalsLocked captures live MyGo signal values (ChatDraft, RightPaneWidth)
+// and layout mirrors onto the active *SessionUIState pointer before switching or persisting.
+func (pg *Page) flushActiveSignalsLocked() {
 	key := pg.ActiveSessionUIKey
 	if key.IsEmpty() {
 		key = pg.activeSessionKeyLocked()
@@ -52,61 +128,22 @@ func (pg *Page) saveActiveSessionUILocked(draft string) {
 		return
 	}
 	pg.ensureSessionUIMapLocked()
-	rightW := float32(376)
+	ui := pg.SessionUI[key]
+	if ui == nil {
+		ui = pg.defaultSessionUILocked(pg.ActiveRuntime)
+		pg.SessionUI[key] = ui
+	}
+	pg.ensureSessionUIMaps(ui)
+	ui.LayoutInitialized = true
+	ui.RightPaneOpen = pg.rightPaneOpen()
+	ui.ActiveRightTab = pg.activeRightTab()
 	if pg.RightPaneWidth != nil {
 		if w := pg.RightPaneWidth.Peek(); w > 0 {
-			rightW = w
+			ui.RightPaneWidth = w
 		}
 	}
-	activeTab := pg.activeRightTab()
-	swarmTab := pg.SwarmTab
-	if swarmTab == "" {
-		swarmTab = "overview"
-	}
-	pg.SessionUI[key] = &SessionUIState{
-		LayoutInitialized:    true,
-		RightPaneOpen:        pg.rightPaneOpen(),
-		ActiveRightTab:       activeTab,
-		RightPaneWidth:       rightW,
-		DiffMode:             pg.DiffMode,
-		DiffOldText:          pg.DiffOldText,
-		DiffNewText:          pg.DiffNewText,
-		SelectedCommitHash:   pg.SelectedCommitHash,
-		SelectedCommitDiff:   pg.SelectedCommitDiff,
-		ExpandedTreeDirs:     cloneBoolMap(pg.ExpandedTreeDirs),
-		TaskHudOpen:          pg.TaskHudOpen,
-		TaskHudPinned:        pg.TaskHudPinned,
-		SwarmOpen:            pg.SwarmOpen,
-		SwarmTab:             swarmTab,
-		SwarmSelectedMember:  pg.SwarmSelectedMember,
-		Draft:                draft,
-		PendingAttachments:   append([]string(nil), pg.PendingAttachments...),
-		PendingAttachNames:   append([]string(nil), pg.PendingAttachNames...),
-		ActiveRuntime:        pg.ActiveRuntime,
-		ActiveAgentID:        pg.ActiveAgentID,
-		ActiveModel:          pg.ActiveModel,
-		ActiveEffort:         pg.ActiveEffort,
-		ActiveMachineID:      pg.ActiveMachineID,
-		ActivePermissionMode: pg.ActivePermissionMode,
-		DisableUserQuestions: pg.DisableUserQuestions,
-		UserPickedRuntime:    pg.UserPickedRuntime,
-		ActiveChildConvID:    pg.ActiveChildConvID,
-		CopiedKeys:           cloneBoolMap(pg.CopiedKeys),
-		ChatExpandedKeys:     cloneBoolMap(pg.ChatExpandedKeys),
-		EditingSeq:           pg.EditingSeq,
-		EditingPreview:       pg.EditingPreview,
-		HistoryIdx:           pg.HistoryIdx,
-		HistorySavedDraft:    pg.HistorySavedDraft,
-		RightTerminals:       append([]RightTerminalTab(nil), pg.RightTerminals...),
-		ActiveRightTermID:    pg.ActiveRightTermID,
-		OpenFiles:            append([]RightOpenFile(nil), pg.OpenFiles...),
-		ActiveOpenFile:       pg.ActiveOpenFile,
-		SelectedFilePath:     pg.SelectedFilePath,
-		SelectedFileLang:     pg.SelectedFileLang,
-		SelectedFileContent:  pg.SelectedFileContent,
-		SelectedFileError:    pg.SelectedFileError,
-		SelectedDiffPath:     pg.SelectedDiffPath,
-		SelectedDiffStaged:   pg.SelectedDiffStaged,
+	if pg.ChatDraft != nil {
+		ui.Draft = pg.ChatDraft.Peek()
 	}
 	pg.markProjectsPersistDirtyLocked()
 }
@@ -133,6 +170,7 @@ func (pg *Page) restoreSessionUILocked(key SessionUIKey, fallbackRuntime string)
 			ui.SwarmTab = "overview"
 		}
 	}
+	pg.ensureSessionUIMaps(ui)
 	if fallbackRuntime != "" && ui.ActiveRuntime == "" && !ui.UserPickedRuntime {
 		ui.ActiveRuntime = fallbackRuntime
 	}
@@ -140,78 +178,25 @@ func (pg *Page) restoreSessionUILocked(key SessionUIKey, fallbackRuntime string)
 		pg.SessionStatusNotice = ""
 	}
 	pg.ActiveSessionUIKey = key
+	pg.HistoryRecalled = ""
 	pg.setRightPaneOpen(ui.RightPaneOpen)
 	pg.setActiveRightTab(ui.ActiveRightTab)
-	if ui.RightPaneWidth > 0 {
-		pg.pendingRightPaneWidth = ui.RightPaneWidth
-	} else {
-		pg.pendingRightPaneWidth = 376
-	}
-	pg.DiffMode = ui.DiffMode
-	pg.DiffOldText = ui.DiffOldText
-	pg.DiffNewText = ui.DiffNewText
-	pg.SelectedCommitHash = ui.SelectedCommitHash
-	pg.SelectedCommitDiff = ui.SelectedCommitDiff
-	pg.ExpandedTreeDirs = cloneBoolMap(ui.ExpandedTreeDirs)
-	pg.TaskHudOpen = ui.TaskHudOpen
-	pg.TaskHudPinned = ui.TaskHudPinned
-	pg.SwarmOpen = ui.SwarmOpen
-	if ui.SwarmTab != "" {
-		pg.SwarmTab = ui.SwarmTab
-	} else {
-		pg.SwarmTab = "overview"
-	}
-	pg.SwarmSelectedMember = ui.SwarmSelectedMember
-
-	pg.PendingAttachments = append([]string(nil), ui.PendingAttachments...)
-	pg.PendingAttachNames = append([]string(nil), ui.PendingAttachNames...)
-	pg.ActiveRuntime = ui.ActiveRuntime
-	pg.ActiveAgentID = ui.ActiveAgentID
-	pg.ActiveModel = ui.ActiveModel
-	pg.ActiveEffort = ui.ActiveEffort
-	if ui.ActiveMachineID != "" {
-		pg.ActiveMachineID = ui.ActiveMachineID
-	} else {
-		pg.ActiveMachineID = protocol.LocalMachineId
-	}
-	pg.DisableUserQuestions = ui.DisableUserQuestions
-	if ui.ActivePermissionMode != "" {
-		pg.ActivePermissionMode = ui.ActivePermissionMode
-	} else {
-		pg.ActivePermissionMode = defaultPermissionModeForRuntime(pg.ActiveRuntime)
-	}
-	pg.UserPickedRuntime = ui.UserPickedRuntime
-	pg.ActiveChildConvID = ui.ActiveChildConvID
-	pg.CopiedKeys = cloneBoolMap(ui.CopiedKeys)
-	pg.ChatExpandedKeys = cloneBoolMap(ui.ChatExpandedKeys)
-	pg.EditingSeq = ui.EditingSeq
-	pg.EditingPreview = ui.EditingPreview
-	pg.HistoryIdx = ui.HistoryIdx
-	pg.HistoryRecalled = ""
-	pg.HistorySavedDraft = ui.HistorySavedDraft
-	pg.RightTerminals = append([]RightTerminalTab(nil), ui.RightTerminals...)
-	pg.ActiveRightTermID = ui.ActiveRightTermID
-	pg.OpenFiles = append([]RightOpenFile(nil), ui.OpenFiles...)
-	pg.ActiveOpenFile = ui.ActiveOpenFile
-	pg.SelectedFilePath = ui.SelectedFilePath
-	pg.SelectedFileLang = ui.SelectedFileLang
-	pg.SelectedFileContent = ui.SelectedFileContent
-	pg.SelectedFileError = ui.SelectedFileError
-	pg.SelectedDiffPath = ui.SelectedDiffPath
-	pg.SelectedDiffStaged = ui.SelectedDiffStaged
 	pg.markProjectsPersistDirtyLocked()
 	return ui.Draft, ui.SelectedFilePath
 }
 
 func (pg *Page) applyRestoredSessionSignals(nextDraft, nextFile string) {
-	rightW := pg.pendingRightPaneWidth
+	rightW := pg.activeUI().RightPaneWidth
+	if rightW <= 0 {
+		rightW = 376
+	}
 	if pg.ChatDraft != nil && pg.ChatDraft.Peek() != nextDraft {
 		pg.ChatDraft.Set(nextDraft)
 	}
 	if pg.SelectedFileID != nil && pg.SelectedFileID.Peek() != nextFile {
 		pg.SelectedFileID.Set(nextFile)
 	}
-	if pg.RightPaneWidth != nil && rightW > 0 && pg.RightPaneWidth.Peek() != rightW {
+	if pg.RightPaneWidth != nil && pg.RightPaneWidth.Peek() != rightW {
 		pg.RightPaneWidth.Set(rightW)
 	}
 }
@@ -275,10 +260,6 @@ func (pg *Page) activateSession(
 	if repo == nil {
 		return
 	}
-	curDraft := ""
-	if pg.ChatDraft != nil {
-		curDraft = pg.ChatDraft.Peek()
-	}
 	saveSessionScrollMemo(pg, pg.lastFeedScrollSession)
 
 	const (
@@ -303,7 +284,7 @@ func (pg *Page) activateSession(
 	prevRightFP := pg.rightHubFingerprintLocked()
 	repoChanged = pg.ActiveRepoID != repo.ID
 
-	pg.saveActiveSessionUILocked(curDraft)
+	pg.flushActiveSignalsLocked()
 	pg.ActiveRepoID = repo.ID
 	pg.setSessionMenuOpen("")
 	if sid != "" {
@@ -316,20 +297,10 @@ func (pg *Page) activateSession(
 		if filepath.Clean(repo.ActiveWorktree) != cleanCwd {
 			if repoKnowsWorktreePathLocked(repo, cleanCwd) {
 				repo.ActiveWorktree = cleanCwd
-				pg.SelectedCommitHash = ""
-				pg.SelectedCommitDiff = ""
-				pg.DiffOldText = ""
-				pg.DiffNewText = ""
-				clear(pg.ExpandedTreeDirs)
 				wtChanged = true
 			} else if s == nil || !s.IsLiveUI() {
 				if info, err := os.Stat(cleanCwd); err == nil && info.IsDir() {
 					repo.ActiveWorktree = cleanCwd
-					pg.SelectedCommitHash = ""
-					pg.SelectedCommitDiff = ""
-					pg.DiffOldText = ""
-					pg.DiffNewText = ""
-					clear(pg.ExpandedTreeDirs)
 					wtChanged = true
 				}
 			} else {
@@ -386,11 +357,12 @@ func (pg *Page) activateSession(
 				if changed {
 					targetRepo.ActiveWorktree = targetCwd
 					if pg.ActiveRepoID == targetRepo.ID {
-						pg.SelectedCommitHash = ""
-						pg.SelectedCommitDiff = ""
-						pg.DiffOldText = ""
-						pg.DiffNewText = ""
-						clear(pg.ExpandedTreeDirs)
+						ui := pg.activeUI()
+						ui.SelectedCommitHash = ""
+						ui.SelectedCommitDiff = ""
+						ui.DiffOldText = ""
+						ui.DiffNewText = ""
+						clear(ui.ExpandedTreeDirs)
 						pg.syncExpandedDirsCacheForRepo(targetRepo)
 					}
 					pg.focusWorkspaceRepo(s, targetRepo)
@@ -432,11 +404,7 @@ func (pg *Page) activateSession(
 }
 
 func (pg *Page) switchActiveSessionWithDraft(s *state.App, repo *RepoEntry, sid, fallbackRuntime string) {
-	curDraft := ""
-	if pg.ChatDraft != nil {
-		curDraft = pg.ChatDraft.Peek()
-	}
-	pg.saveActiveSessionUILocked(curDraft)
+	pg.flushActiveSignalsLocked()
 	if repo != nil {
 		pg.ActiveRepoID = repo.ID
 		if sid != "" {
@@ -452,44 +420,27 @@ func (pg *Page) switchActiveSessionWithDraft(s *state.App, repo *RepoEntry, sid,
 }
 
 func (pg *Page) recordActiveDraftChanged(s *state.App, val string) {
-	repo := pg.activeRepoLocked()
-	var sid string
-	if repo != nil {
-		if sw := repo.Layout.ActiveSessionPtr(); sw != nil {
-			sid = sw.SessionID()
-		}
-	}
-	activeKey := pg.ActiveSessionUIKey
-	if activeKey.IsEmpty() {
-		activeKey = pg.sessionKeyForRepoSessionLocked(repo, sid)
-		pg.ActiveSessionUIKey = activeKey
-	}
-	pg.ensureSessionUIMapLocked()
-	if !activeKey.IsEmpty() {
-		ui := pg.SessionUI[activeKey]
-		if ui == nil {
-			ui = pg.defaultSessionUILocked(pg.ActiveRuntime)
-			pg.SessionUI[activeKey] = ui
-		}
-		ui.Draft = val
-	}
+	ui := pg.activeUI()
+	ui.Draft = val
 	if trimmed := strings.TrimSpace(val); trimmed != "" && !strings.HasPrefix(trimmed, "/") {
 		pg.ux.LastNonSlashDraft = val
 	}
-	if pg.HistoryIdx > 0 && val != pg.HistoryRecalled {
-		pg.HistoryIdx = 0
+	if ui.HistoryIdx > 0 && val != pg.HistoryRecalled {
+		ui.HistoryIdx = 0
 		pg.HistoryRecalled = ""
 	}
 	pg.markProjectsPersistDirtyLocked()
 	pg.schedulePersistProjectsState(s)
 }
 
-func (pg *Page) clearComposerForTargetLocked(repo *RepoEntry, sid string, targetKey SessionUIKey) {
-	if ui := pg.SessionUI[targetKey]; ui != nil {
+func (pg *Page) clearComposerForTargetLocked(_ *RepoEntry, _ string, targetKey SessionUIKey) {
+	if !targetKey.IsEmpty() {
+		if ui := pg.SessionUI[targetKey]; ui != nil {
+			ui.PendingAttachments, ui.PendingAttachNames, ui.EditingSeq, ui.EditingPreview, ui.Draft = nil, nil, 0, "", ""
+		}
+	} else if pg.ActiveSessionUIKey.IsEmpty() {
+		ui := pg.activeUI()
 		ui.PendingAttachments, ui.PendingAttachNames, ui.EditingSeq, ui.EditingPreview, ui.Draft = nil, nil, 0, "", ""
-	}
-	if pg.ActiveSessionUIKey.IsEmpty() || pg.ActiveSessionUIKey == targetKey {
-		pg.PendingAttachments, pg.PendingAttachNames, pg.EditingSeq, pg.EditingPreview = nil, nil, 0, ""
 	}
 	if pg.ux.PastedSnippets != nil {
 		delete(pg.ux.PastedSnippets, targetKey)

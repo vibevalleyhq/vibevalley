@@ -45,7 +45,7 @@ func TestPerSessionLayoutComposerDraftIsolationAndPersistence(t *testing.T) {
 	// Configure Session A layout + composer draft.
 	pg.openFileInPrimarySource(s, repo, "alpha.go")
 	pg.switchRightHubTab(s, RightTabChanges, false)
-	pg.DiffMode = design.DiffSplit
+	pg.activeUI().DiffMode = design.DiffSplit
 	pg.RightPaneWidth.Set(460)
 	pg.ChatDraft.Set("draft only for session A")
 	pg.recordActiveDraftChanged(s, "draft only for session A")
@@ -61,7 +61,7 @@ func TestPerSessionLayoutComposerDraftIsolationAndPersistence(t *testing.T) {
 		t.Fatalf("expected empty draft in sess-b, got %q", got)
 	}
 	bTab := pg.activeRightTab()
-	bOpenFiles := len(pg.OpenFiles)
+	bOpenFiles := len(pg.activeUI().OpenFiles)
 	pg.setRightPaneOpen(false)
 	if bTab != RightTabFiles || bOpenFiles != 0 {
 		t.Fatalf("expected fresh default layout on sess-b, got tab=%q openFiles=%d", bTab, bOpenFiles)
@@ -79,7 +79,8 @@ func TestPerSessionLayoutComposerDraftIsolationAndPersistence(t *testing.T) {
 	if got := pg.ChatDraft.Peek(); got != "draft only for session A" {
 		t.Fatalf("expected sess-a draft intact after round-trip, got %q", got)
 	}
-	aOpen, aTab, aMode, aFiles := pg.RightPaneOpen, pg.ActiveRightTab, pg.DiffMode, len(pg.OpenFiles)
+	aUI := pg.activeUI()
+	aOpen, aTab, aMode, aFiles := pg.RightPaneOpen, pg.ActiveRightTab, aUI.DiffMode, len(aUI.OpenFiles)
 	if !aOpen || aTab != RightTabChanges || aMode != design.DiffSplit || aFiles != 1 || pg.RightPaneWidth.Peek() != 460 {
 		t.Fatalf("expected sess-a layout restored, got open=%v tab=%q mode=%v files=%d width=%v", aOpen, aTab, aMode, aFiles, pg.RightPaneWidth.Peek())
 	}
@@ -97,7 +98,8 @@ func TestPerSessionLayoutComposerDraftIsolationAndPersistence(t *testing.T) {
 	if got := pg2.ChatDraft.Peek(); got != "draft only for session A" {
 		t.Fatalf("expected sess-a draft restored from state.db after restart, got %q", got)
 	}
-	rOpen, rTab, rMode, rFiles := pg2.RightPaneOpen, pg2.ActiveRightTab, pg2.DiffMode, len(pg2.OpenFiles)
+	rUI := pg2.activeUI()
+	rOpen, rTab, rMode, rFiles := pg2.RightPaneOpen, pg2.ActiveRightTab, rUI.DiffMode, len(rUI.OpenFiles)
 	if !rOpen || rTab != RightTabChanges || rMode != design.DiffSplit || rFiles != 1 || pg2.RightPaneWidth.Peek() != 460 {
 		t.Fatalf("expected sess-a layout restored from state.db after restart, got open=%v tab=%q mode=%v files=%d width=%v", rOpen, rTab, rMode, rFiles, pg2.RightPaneWidth.Peek())
 	}
@@ -168,7 +170,7 @@ func TestFileToolVerbsAndCollapsedSingleColumnDiffUI(t *testing.T) {
 	pg.ActiveRepoID = repo.ID
 	pg.setRightPaneOpen(true)
 	pg.setActiveRightTab(RightTabChanges)
-	pg.SelectedDiffPath = filepath.ToSlash(relFile)
+	pg.activeUI().SelectedDiffPath = filepath.ToSlash(relFile)
 	pg.VerboseProcess = true
 	pending := pg.syncActiveRepoSelectionLocked(sh, repo)
 	pg.SessionEvents["sess-ui-1"] = []protocol.SessionEvent{
@@ -419,5 +421,51 @@ func TestSidebarClickBottomSessionSelectsExactSessionAfterFileOpensAndReload(t *
 	}
 	if sel := pg.domains.ActiveSession.Peek(); sel != "sess_5c4aee24517e1363" {
 		t.Fatalf("expected highlighted ActiveSession signal sess_5c4aee24517e1363, got %q", sel)
+	}
+}
+
+func TestActiveUISinglePointerIdentityAcrossSessionSwitch(t *testing.T) {
+	s, pg := newUXTestShellAndPage(t)
+	dir := initTempGitRepoUX(t)
+	repo := BuildRepoEntry("demo", dir, nil, nil)
+	repo.Layout.Sessions = nil
+	repo.Layout.OpenChatSession("sess-a", "antigravity", dir, new("Alpha"))
+	repo.Layout.OpenChatSession("sess-b", "codex", dir, new("Beta"))
+
+	pg.Repos = []*RepoEntry{repo}
+	pg.ActiveRepoID = repo.ID
+	repo.Layout.Activate("sess-a")
+	pg.restoreSessionUILocked(SessionKey("sess-a"), "antigravity")
+
+	ptrA := pg.activeUI()
+	if ptrA != pg.SessionUI[SessionKey("sess-a")] {
+		t.Fatalf("expected activeUI() to return canonical SessionUI[sess-a] pointer")
+	}
+	ptrA.DiffMode = design.DiffSplit
+	ptrA.ExpandedTreeDirs["internal"] = true
+	ptrA.ChatExpandedKeys["tool:1"] = true
+	ptrA.TaskHudOpen = true
+	ptrA.SwarmOpen = true
+	ptrA.ActiveModel = "gemini-2.5-pro"
+
+	if !pg.cycleActiveRepoSession(s, 1) {
+		t.Fatalf("expected switch to sess-b")
+	}
+	ptrB := pg.activeUI()
+	if ptrB != pg.SessionUI[SessionKey("sess-b")] || ptrB == ptrA {
+		t.Fatalf("expected distinct canonical SessionUI[sess-b] pointer")
+	}
+	if ptrB.DiffMode != design.DiffUnified || ptrB.ExpandedTreeDirs["internal"] || ptrB.ChatExpandedKeys["tool:1"] || ptrB.TaskHudOpen || ptrB.SwarmOpen || ptrB.ActiveModel == "gemini-2.5-pro" {
+		t.Fatalf("unexpected cross-session state bleed into sess-b: %+v", ptrB)
+	}
+
+	if !pg.cycleActiveRepoSession(s, -1) {
+		t.Fatalf("expected switch back to sess-a")
+	}
+	if got := pg.activeUI(); got != ptrA {
+		t.Fatalf("expected zero-copy pointer identity on return to sess-a (want %p, got %p)", ptrA, got)
+	}
+	if !ptrA.ExpandedTreeDirs["internal"] || !ptrA.ChatExpandedKeys["tool:1"] || !ptrA.TaskHudOpen || !ptrA.SwarmOpen || ptrA.ActiveModel != "gemini-2.5-pro" {
+		t.Fatalf("expected sess-a state preserved intact on same pointer: %+v", ptrA)
 	}
 }

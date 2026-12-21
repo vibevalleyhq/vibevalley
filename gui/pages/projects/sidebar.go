@@ -255,8 +255,7 @@ func renderProjectsSidebar(
 			if repo == nil {
 				return
 			}
-			curDraft := pg.ChatDraft.Peek()
-			pg.saveActiveSessionUILocked(curDraft)
+			pg.flushActiveSignalsLocked()
 			pg.ActiveRepoID = repo.ID
 			pg.ExpandedRepos[repo.ID] = true
 			pg.openNewSessionOptimistic(s, repo)

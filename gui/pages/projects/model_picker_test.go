@@ -25,8 +25,8 @@ func TestModelPickerUsesActiveRuntimeAndEfforts(t *testing.T) {
 }
 func TestPickerProbeIsScopedAndKeepsSelection(t *testing.T) {
 	pg := New()
-	pg.ActiveRuntime = "codex"
-	pg.ActiveModel = "chosen"
+	pg.activeUI().ActiveRuntime = "codex"
+	pg.activeUI().ActiveModel = "chosen"
 	small := protocol.RuntimeInfo{Id: "codex", CheckedAt: 1, Models: &[]protocol.ModelEntry{{Id: "chosen"}}}
 	full := small
 	full.CheckedAt = 2
@@ -41,7 +41,7 @@ func TestPickerProbeIsScopedAndKeepsSelection(t *testing.T) {
 		t.Fatal("freshness and retry")
 	}
 	pg.finishModelProbeLocked("codex", nil, protocol.RuntimeInfo{}, false)
-	if !RuntimeHasModel(pg.Runtimes, "codex", "new") || pg.ActiveModel != "chosen" || !pg.modelProbes["codex"].failed {
+	if !RuntimeHasModel(pg.Runtimes, "codex", "new") || pg.activeUI().ActiveModel != "chosen" || !pg.modelProbes["codex"].failed {
 		t.Fatal("late or failed probe discarded selection or models")
 	}
 }

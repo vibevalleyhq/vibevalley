@@ -102,15 +102,16 @@ func (pg *Page) migrateTurnFactsLocked(oldKey SessionUIKey, newSessionID string)
 }
 
 func (pg *Page) readComposerAttachmentsForKeyLocked(targetKey SessionUIKey) (ids, names []string) {
-	srcA, srcN := pg.PendingAttachments, pg.PendingAttachNames
-	if !pg.ActiveSessionUIKey.IsEmpty() && !targetKey.IsEmpty() && pg.ActiveSessionUIKey != targetKey {
-		if ui := pg.SessionUI[targetKey]; ui != nil {
-			srcA, srcN = ui.PendingAttachments, ui.PendingAttachNames
-		} else {
-			srcA, srcN = nil, nil
-		}
+	var ui *SessionUIState
+	if !targetKey.IsEmpty() && targetKey != pg.ActiveSessionUIKey {
+		ui = pg.SessionUI[targetKey]
+	} else {
+		ui = pg.activeUI()
 	}
-	return append([]string(nil), srcA...), append([]string(nil), srcN...)
+	if ui == nil {
+		return nil, nil
+	}
+	return append([]string(nil), ui.PendingAttachments...), append([]string(nil), ui.PendingAttachNames...)
 }
 
 func (pg *Page) runTurnEffects(

@@ -48,6 +48,7 @@ func (pg *Page) rightPaneOpen() bool {
 
 func (pg *Page) setRightPaneOpen(open bool) {
 	pg.RightPaneOpen = open
+	pg.activeUI().RightPaneOpen = open
 	if pg.domains != nil && pg.domains.RightPaneOpen != nil && pg.domains.RightPaneOpen.Peek() != open {
 		pg.domains.RightPaneOpen.Set(open)
 	}
@@ -70,6 +71,7 @@ func (pg *Page) setActiveRightTab(tab RightHubTab) {
 		tab = RightTabFiles
 	}
 	pg.ActiveRightTab = tab
+	pg.activeUI().ActiveRightTab = tab
 	if pg.domains != nil && pg.domains.ActiveRightTab != nil && pg.domains.ActiveRightTab.Peek() != string(tab) {
 		pg.domains.ActiveRightTab.Set(string(tab))
 	}
@@ -93,12 +95,13 @@ func (pg *Page) activeSelectionKeyLocked() string {
 }
 
 func (pg *Page) rightHubFingerprintLocked() RightHubFingerprint {
-	openPaths := make([]string, len(pg.OpenFiles))
-	for i, f := range pg.OpenFiles {
+	ui := pg.activeUI()
+	openPaths := make([]string, len(ui.OpenFiles))
+	for i, f := range ui.OpenFiles {
 		openPaths[i] = f.Path
 	}
-	termIDs := make([]string, len(pg.RightTerminals))
-	for i, t := range pg.RightTerminals {
+	termIDs := make([]string, len(ui.RightTerminals))
+	for i, t := range ui.RightTerminals {
 		termIDs[i] = t.TermID
 	}
 	tab := pg.activeRightTab()
@@ -116,15 +119,15 @@ func (pg *Page) rightHubFingerprintLocked() RightHubFingerprint {
 		ActiveWorktree:     activeWT,
 		RightPaneOpen:      pg.rightPaneOpen(),
 		ActiveRightTab:     string(tab),
-		ActiveOpenFile:     pg.ActiveOpenFile,
+		ActiveOpenFile:     ui.ActiveOpenFile,
 		OpenFilePaths:      openPaths,
-		ActiveRightTermID:  pg.ActiveRightTermID,
+		ActiveRightTermID:  ui.ActiveRightTermID,
 		RightTermIDs:       termIDs,
-		SelectedDiffPath:   pg.SelectedDiffPath,
-		SelectedDiffStaged: pg.SelectedDiffStaged,
-		SelectedFilePath:   pg.SelectedFilePath,
-		SelectedCommitHash: pg.SelectedCommitHash,
-		DiffMode:           pg.DiffMode,
+		SelectedDiffPath:   ui.SelectedDiffPath,
+		SelectedDiffStaged: ui.SelectedDiffStaged,
+		SelectedFilePath:   ui.SelectedFilePath,
+		SelectedCommitHash: ui.SelectedCommitHash,
+		DiffMode:           ui.DiffMode,
 		TrajectorySession:  trajSess,
 	})
 }

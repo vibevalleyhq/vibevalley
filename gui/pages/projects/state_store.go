@@ -136,10 +136,6 @@ type persistedWritePayload struct {
 }
 
 func (pg *Page) buildPersistedWritePayload() persistedWritePayload {
-	curDraft := ""
-	if pg.ChatDraft != nil {
-		curDraft = pg.ChatDraft.Peek()
-	}
 	sideW := float32(256)
 	if pg.SidebarWidth != nil {
 		if w := pg.SidebarWidth.Peek(); w > 0 {
@@ -149,7 +145,7 @@ func (pg *Page) buildPersistedWritePayload() persistedWritePayload {
 
 	var layoutWrites []repoLayoutWrite
 	if !pg.ActiveSessionUIKey.IsEmpty() {
-		pg.saveActiveSessionUILocked(curDraft)
+		pg.flushActiveSignalsLocked()
 	}
 	vis := pg.sidebarVisible()
 	envSnap := persistedProjectsStateEnvelope{

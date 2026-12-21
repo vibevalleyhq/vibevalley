@@ -79,11 +79,12 @@ func renderRightHubPane(
 						}
 					}
 					repo := pg.activeRepoLocked()
-					diffMode := pg.DiffMode
-					selectedDiffPath := pg.SelectedDiffPath
-					selectedDiffStaged := pg.SelectedDiffStaged
-					diffOldText := pg.DiffOldText
-					diffNewText := pg.DiffNewText
+					ui := pg.activeUI()
+					diffMode := ui.DiffMode
+					selectedDiffPath := ui.SelectedDiffPath
+					selectedDiffStaged := ui.SelectedDiffStaged
+					diffOldText := ui.DiffOldText
+					diffNewText := ui.DiffNewText
 					commitNotice := pg.CommitNotice
 					prNotice := pg.PRNotice
 					branchNotice := pg.BranchNotice
@@ -193,18 +194,19 @@ func (pg *Page) openOrFocusRightTerminal(p design.Palette, s *state.App, repo *R
 	}
 	pg.setRightPaneOpen(true)
 	pg.setActiveRightTab(RightTabTerminal)
-	if len(pg.RightTerminals) == 0 {
+	ui := pg.activeUI()
+	if len(ui.RightTerminals) == 0 {
 		seq := pg.NextTabSeq
 		pg.NextTabSeq++
 		tid := fmt.Sprintf("term-%d", seq)
-		pg.RightTerminals = append(pg.RightTerminals, RightTerminalTab{
+		ui.RightTerminals = append(ui.RightTerminals, RightTerminalTab{
 			TermID: tid,
 			Title:  fmt.Sprintf("%s %d", workspace.ShellDisplayTitle(workspace.ResolveLoginShell()), seq),
 		})
-		pg.ActiveRightTermID = tid
+		ui.ActiveRightTermID = tid
 		pg.ensurePTYLocked(s, tid, wt, p.Terminal)
-	} else if pg.ActiveRightTermID == "" {
-		pg.ActiveRightTermID = pg.RightTerminals[0].TermID
+	} else if ui.ActiveRightTermID == "" {
+		ui.ActiveRightTermID = ui.RightTerminals[0].TermID
 	}
 	pg.bumpDomains(s, DomainRightHub)
 }
@@ -215,18 +217,19 @@ func (pg *Page) openNewRightTerminal(p design.Palette, s *state.App, repo *RepoE
 }
 
 func (pg *Page) closeOpenRightFile(s *state.App, path string) {
-	next := make([]RightOpenFile, 0, len(pg.OpenFiles))
-	for _, f := range pg.OpenFiles {
+	ui := pg.activeUI()
+	next := make([]RightOpenFile, 0, len(ui.OpenFiles))
+	for _, f := range ui.OpenFiles {
 		if f.Path != path {
 			next = append(next, f)
 		}
 	}
-	pg.OpenFiles = next
-	if pg.ActiveOpenFile == path {
+	ui.OpenFiles = next
+	if ui.ActiveOpenFile == path {
 		if len(next) > 0 {
-			pg.ActiveOpenFile = next[len(next)-1].Path
+			ui.ActiveOpenFile = next[len(next)-1].Path
 		} else {
-			pg.ActiveOpenFile = ""
+			ui.ActiveOpenFile = ""
 		}
 	}
 	pg.schedulePersistProjectsState(s)
@@ -274,24 +277,25 @@ func (pg *Page) openFileInPrimarySource(s *state.App, repo *RepoEntry, relPath s
 			ErrMsg:  errMsg,
 			IsImage: true,
 		}
-		pg.SelectedFilePath = displayPath
-		pg.SelectedFileLang = "image"
-		pg.SelectedFileContent = ""
-		pg.SelectedFileError = errMsg
+		ui := pg.activeUI()
+		ui.SelectedFilePath = displayPath
+		ui.SelectedFileLang = "image"
+		ui.SelectedFileContent = ""
+		ui.SelectedFileError = errMsg
 		pg.setRightPaneOpen(true)
 		pg.setActiveRightTab(RightTabFiles)
-		pg.ActiveOpenFile = displayPath
+		ui.ActiveOpenFile = displayPath
 
 		found := false
-		for i := range pg.OpenFiles {
-			if pg.OpenFiles[i].Path == displayPath {
-				pg.OpenFiles[i] = entry
+		for i := range ui.OpenFiles {
+			if ui.OpenFiles[i].Path == displayPath {
+				ui.OpenFiles[i] = entry
 				found = true
 				break
 			}
 		}
 		if !found {
-			pg.OpenFiles = append(pg.OpenFiles, entry)
+			ui.OpenFiles = append(ui.OpenFiles, entry)
 		}
 		pg.markProjectsPersistDirtyLocked()
 
@@ -321,24 +325,25 @@ func (pg *Page) openFileInPrimarySource(s *state.App, repo *RepoEntry, relPath s
 		entry.Content = content
 	}
 
-	pg.SelectedFilePath = displayPath
-	pg.SelectedFileLang = lang
-	pg.SelectedFileContent = entry.Content
-	pg.SelectedFileError = entry.ErrMsg
+	ui := pg.activeUI()
+	ui.SelectedFilePath = displayPath
+	ui.SelectedFileLang = lang
+	ui.SelectedFileContent = entry.Content
+	ui.SelectedFileError = entry.ErrMsg
 	pg.setRightPaneOpen(true)
 	pg.setActiveRightTab(RightTabFiles)
-	pg.ActiveOpenFile = displayPath
+	ui.ActiveOpenFile = displayPath
 
 	found := false
-	for i := range pg.OpenFiles {
-		if pg.OpenFiles[i].Path == displayPath {
-			pg.OpenFiles[i] = entry
+	for i := range ui.OpenFiles {
+		if ui.OpenFiles[i].Path == displayPath {
+			ui.OpenFiles[i] = entry
 			found = true
 			break
 		}
 	}
 	if !found {
-		pg.OpenFiles = append(pg.OpenFiles, entry)
+		ui.OpenFiles = append(ui.OpenFiles, entry)
 	}
 	pg.markProjectsPersistDirtyLocked()
 	pg.setFileFocusTarget(displayPath, focusLine)

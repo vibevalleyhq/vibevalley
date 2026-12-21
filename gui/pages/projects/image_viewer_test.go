@@ -57,13 +57,14 @@ func TestOpenImageInRightCompanionPaneFromTerminalAndMemoryAttachment(t *testing
 	}
 	pg.openFileInPrimarySource(s, repo, res.TargetWithLine())
 
+	ui := pg.activeUI()
 	gotTab := pg.ActiveRightTab
-	gotActive := pg.ActiveOpenFile
+	gotActive := ui.ActiveOpenFile
 	gotOpen := pg.RightPaneOpen
 	var curFile *RightOpenFile
-	for i := range pg.OpenFiles {
-		if pg.OpenFiles[i].Path == gotActive {
-			cp := pg.OpenFiles[i]
+	for i := range ui.OpenFiles {
+		if ui.OpenFiles[i].Path == gotActive {
+			cp := ui.OpenFiles[i]
 			curFile = &cp
 		}
 	}
@@ -77,7 +78,7 @@ func TestOpenImageInRightCompanionPaneFromTerminalAndMemoryAttachment(t *testing
 
 	// 2. Memory image attachment (user bubble thumbnail click) opens in the right companion pane.
 	pg.openMemoryImageInPrimarySource(s, repo, "att-42", "pasted.png", raw)
-	memActive := pg.ActiveOpenFile
+	memActive := pg.activeUI().ActiveOpenFile
 	imgKey := AttachmentImageKey("att-42")
 	if memActive != imgKey.TabID() {
 		t.Fatalf("expected ActiveOpenFile=%s, got %q", imgKey.TabID(), memActive)

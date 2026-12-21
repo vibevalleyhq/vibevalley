@@ -81,7 +81,7 @@ func (pg *Page) applyRepoDiskSnapshot(canonicalDir string, snap repoDiskSnapshot
 		loadedDirs := snap.LoadedDirs
 		var missing []string
 		if active := pg.activeRepoLocked(); active != nil && workspace.CanonicalRepoDir(repoTargetDirLocked(active)) == canonicalDir {
-			for dir, isExp := range pg.ExpandedTreeDirs {
+			for dir, isExp := range pg.activeUI().ExpandedTreeDirs {
 				if isExp && !loadedDirs[dir] {
 					missing = append(missing, dir)
 				}
@@ -219,18 +219,19 @@ func (pg *Page) syncActiveRepoSelectionLocked(s *state.App, repo *RepoEntry) *pe
 	if repo == nil {
 		return nil
 	}
+	ui := pg.activeUI()
 	// Keep selected diff synced to a real changed file.
 	var found *GitChange
 	for i := range repo.Changes {
-		if repo.Changes[i].Path == pg.SelectedDiffPath && repo.Changes[i].Staged == pg.SelectedDiffStaged {
+		if repo.Changes[i].Path == ui.SelectedDiffPath && repo.Changes[i].Staged == ui.SelectedDiffStaged {
 			found = &repo.Changes[i]
 			break
 		}
 	}
 	if found == nil && len(repo.Changes) > 0 {
 		found = &repo.Changes[0]
-		pg.SelectedDiffPath = found.Path
-		pg.SelectedDiffStaged = found.Staged
+		ui.SelectedDiffPath = found.Path
+		ui.SelectedDiffStaged = found.Staged
 	}
 	if found != nil {
 		if pg.activeRightTab() == RightTabChanges || s == nil || !s.IsLiveUI() {
@@ -246,9 +247,9 @@ func (pg *Page) syncActiveRepoSelectionLocked(s *state.App, repo *RepoEntry) *pe
 		}
 		return nil
 	}
-	pg.SelectedDiffPath = ""
-	pg.DiffOldText = ""
-	pg.DiffNewText = ""
+	ui.SelectedDiffPath = ""
+	ui.DiffOldText = ""
+	ui.DiffNewText = ""
 	return nil
 }
 
@@ -266,11 +267,12 @@ func (pg *Page) commitPendingDiffLoad(pending *pendingDiffLoad, oldText, newText
 	if pending == nil {
 		return
 	}
+	ui := pg.activeUI()
 	if pg.ActiveRepoID == pending.repoID &&
-		pg.SelectedDiffPath == pending.change.Path &&
-		pg.SelectedDiffStaged == pending.change.Staged {
-		pg.DiffOldText = oldText
-		pg.DiffNewText = newText
+		ui.SelectedDiffPath == pending.change.Path &&
+		ui.SelectedDiffStaged == pending.change.Staged {
+		ui.DiffOldText = oldText
+		ui.DiffNewText = newText
 	}
 }
 
@@ -412,13 +414,14 @@ func (pg *Page) toggleTreeDir(s *state.App, repo *RepoEntry, dirID string) {
 	if repo == nil || dirID == "" {
 		return
 	}
-	if pg.ExpandedTreeDirs[dirID] {
-		delete(pg.ExpandedTreeDirs, dirID)
+	ui := pg.activeUI()
+	if ui.ExpandedTreeDirs[dirID] {
+		delete(ui.ExpandedTreeDirs, dirID)
 		pg.syncExpandedDirsCacheForRepo(repo)
 		pg.bump(s)
 		return
 	}
-	pg.ExpandedTreeDirs[dirID] = true
+	ui.ExpandedTreeDirs[dirID] = true
 	pg.syncExpandedDirsCacheForRepo(repo)
 	needLoad := !repo.TreeLoadedDirs[dirID]
 	wt := repo.ActiveWorktree
@@ -449,15 +452,9 @@ func (pg *Page) selectRepo(s *state.App, repo *RepoEntry) {
 	}
 	var sessionKey, sid, rt, cwd string
 	pg.ExpandedRepos[repo.ID] = true
-	pg.SelectedCommitHash = ""
-	pg.SelectedCommitDiff = ""
-	pg.DiffOldText = ""
-	pg.DiffNewText = ""
 	pg.CommitNotice = ""
 	pg.PRNotice = ""
 	pg.BranchNotice = ""
-	clear(pg.ExpandedTreeDirs)
-	pg.syncExpandedDirsCacheForRepo(repo)
 	if sess := repo.Layout.ActiveSessionPtr(); sess != nil {
 		sessionKey = sess.Key()
 		sid = sess.SessionID()
@@ -572,34 +569,19 @@ func (pg *Page) prepareOpenWorkspacePlan(repo *RepoEntry, expectedKey SessionUIK
 	if repo == nil || pg.activeSessionKeyLocked() != expectedKey || pg.activeRepoLocked() != repo {
 		return openWorkspacePlan{}, false
 	}
-	curDraft := ""
-	if pg.ChatDraft != nil {
-		curDraft = pg.ChatDraft.Peek()
-	}
-	pg.saveActiveSessionUILocked(curDraft)
+	pg.flushActiveSignalsLocked()
 	pendingKey := expectedKey
-	rt := pg.ActiveRuntime
-	model := pg.ActiveModel
-	effort := pg.ActiveEffort
-	permMode := pg.ActivePermissionMode
-	questions := !pg.DisableUserQuestions
+	ui := pg.activeUI()
 	if !pendingKey.IsEmpty() {
 		if pui := pg.SessionUI[pendingKey]; pui != nil {
-			if pui.ActiveRuntime != "" {
-				rt = pui.ActiveRuntime
-			}
-			if pui.ActiveModel != "" {
-				model = pui.ActiveModel
-			}
-			if pui.ActiveEffort != "" {
-				effort = pui.ActiveEffort
-			}
-			questions = !pui.DisableUserQuestions
-			if pui.ActivePermissionMode != "" {
-				permMode = pui.ActivePermissionMode
-			}
+			ui = pui
 		}
 	}
+	rt := ui.ActiveRuntime
+	model := ui.ActiveModel
+	effort := ui.ActiveEffort
+	permMode := ui.ActivePermissionMode
+	questions := !ui.DisableUserQuestions
 	if rt == "" {
 		rt, model = PickPreferredRuntime(pg.Runtimes, "", false)
 	}
@@ -667,7 +649,8 @@ func (pg *Page) commitOpenedWorkspace(s *state.App, repo *RepoEntry, expectedKey
 			openedTitle = *openedSW.Title
 		}
 	}
-	staleRuntime := pg.UserPickedRuntime && pg.ActiveRuntime != "" && plan.requestedRT != "" && !sameRuntimeID(pg.ActiveRuntime, plan.requestedRT)
+	curUI := pg.activeUI()
+	staleRuntime := curUI.UserPickedRuntime && curUI.ActiveRuntime != "" && plan.requestedRT != "" && !sameRuntimeID(curUI.ActiveRuntime, plan.requestedRT)
 	if pg.activeSessionKeyLocked() != expectedKey || pg.activeRepoLocked() != repo || staleRuntime {
 		if staleRuntime && strings.TrimSpace(openedID) != "" && s != nil && s.Bridge != nil {
 			var tg *kitcore.TaskGroup = pg.ensureTasksLocked()
@@ -684,7 +667,7 @@ func (pg *Page) commitOpenedWorkspace(s *state.App, repo *RepoEntry, expectedKey
 		pg.bump(s)
 		return ""
 	}
-	pg.saveActiveSessionUILocked(pg.ChatDraft.Peek())
+	pg.flushActiveSignalsLocked()
 	rt := plan.requestedRT
 	if openedTitle == "" {
 		if rt == "antigravity" || rt == "agy" {

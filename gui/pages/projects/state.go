@@ -5,7 +5,6 @@ package projects
 
 import (
 	"context"
-	"maps"
 	"math"
 	"strings"
 	"sync"
@@ -205,35 +204,20 @@ type Page struct {
 	ModelSearch           *myui.Signal[string]
 	FileFilter            *myui.Signal[string]
 	SelectedFileID        *myui.Signal[string]
-	// Exported layout mirrors retained only for external gui/desktop tests;
-	// internal reads/writes go through pg.domains via setSidebarVisible/setRightPaneOpen/setActiveRightTab.
+	// Exported mirrors retained only for external gui/desktop & cmd/vibevalley tests (migrated in Wave 13B);
+	// internal reads/writes go through pg.domains and pg.activeUI().
 	SidebarVisible        bool
 	RightPaneOpen         bool
 	ActiveRightTab        RightHubTab
+	ActiveRuntime         string
 	Repos                 []*RepoEntry
 	ActiveRepoID          string
 	ExpandedRepos         map[string]bool
-	ExpandedTreeDirs      map[string]bool
-	OpenFiles             []RightOpenFile
-	ActiveOpenFile        string
 	imagePreviewCache     map[ImageSourceKey]*rightImageCacheEntry
 	imageZoom             map[ImageSourceKey]float32
-	RightTerminals        []RightTerminalTab
-	ActiveRightTermID     string
 	NextTabSeq            int
 
-	DiffMode                                                                                    design.DiffMode
-	SelectedDiffPath                                                                            string
-	SelectedDiffStaged                                                                          bool
-	DiffOldText                                                                                 string
-	DiffNewText                                                                                 string
-	SelectedCommitHash                                                                          string
-	SelectedCommitDiff                                                                          string
 	BranchNotice                                                                                string
-	SelectedFilePath                                                                            string
-	SelectedFileContent                                                                         string
-	SelectedFileLang                                                                            string
-	SelectedFileError                                                                           string
 	PTYs                                                                                        map[string]*workspace.PTYHandle
 	PTYSpawning                                                                                 map[string]bool
 	CommitNotice                                                                                string
@@ -248,16 +232,9 @@ type Page struct {
 	refreshingRuntimes                                                                          map[string]bool
 	RuntimesRefreshing                                                                          bool
 	LastRuntimeSyncSeq                                                                          int64
-	ActiveRuntime                                                                               string
-	UserPickedRuntime                                                                           bool
-	ActiveAgentID                                                                               string
-	ActiveModel                                                                                 string
-	ActiveEffort                                                                                string
-	ActiveMachineID                                                                             string
-	ActivePermissionMode                                                                        protocol.SessionPermissionMode
-	DisableUserQuestions                                                                        bool
 	ActiveSessionUIKey                                                                          SessionUIKey
 	SessionUI                                                                                   map[SessionUIKey]*SessionUIState
+	emptySessionUI                                                                              *SessionUIState
 	knownBridgeSessions                                                                         map[string]bool
 	cachedPaneHas                                                                               bool
 	cachedPaneFeedRev, cachedPaneComposerRev                                                    uint64
@@ -276,7 +253,6 @@ type Page struct {
 	TurnFacts                                                                                   map[SessionUIKey]SessionTurnFacts
 	RepoIssues                                                                                  []protocol.Issue
 	RepoNotes                                                                                   []protocol.Note
-	PendingAttachments, PendingAttachNames                                                      []string
 	AttachmentCache                                                                             map[string]*cachedAttachmentImage
 	SlashCommands                                                                               []SessionSlashCommand
 	SessionEvents                                                                               map[string][]protocol.SessionEvent
@@ -292,19 +268,13 @@ type Page struct {
 	CrewExpandedSigs                                                                            map[string]*myui.Signal[string]
 	CrewInspectMember                                                                           map[string]string
 	CrewSteerMember                                                                             map[string]string
-	ActiveChildConvID                                                                           string
 	ResolvedRequests                                                                            map[string]bool
 	PromptInputs                                                                                map[chat.PromptSignalKey]*myui.Signal[string]
 	PromptErrors                                                                                map[string]string
 	ActivePromptIndex                                                                           int
-	CopiedKeys                                                                                  map[string]bool
-	EditingSeq                                                                                  int64
-	EditingPreview                                                                              string
 	VerboseProcess                                                                              bool
 	AutocompleteIdx                                                                             int
-	AutocompleteDismissed, HistoryRecalled, HistorySavedDraft                                   string
-	HistoryIdx                                                                                  int
-	ChatExpandedKeys                                                                            map[string]bool
+	AutocompleteDismissed, HistoryRecalled                                                      string
 	InteractionChoices                                                                          map[string]map[string]bool
 	ChatFollowTail                                                                              bool
 	ChatScroll                                                                                  *myui.ScrollState
@@ -312,9 +282,8 @@ type Page struct {
 	lastFeedScrollSession, lastFeedScrollSig                                                    string
 	RightPaneWidth, SidebarWidth, ChangesListWidth, FilesTreeWidth                              *myui.Signal[float32]
 	ModelMenuSig, MachineMenuSig, ModeMenuSig, TelemetryOpenSig, QuotaOpenSig, FilesTreeVisible *myui.Signal[bool]
-	TaskHudOpen, TaskHudPinned, SwarmOpen, SwarmBoardReversed, VoiceRecording                   bool
-	SwarmTab, SwarmSelectedMember, SwarmAgentFilter                                             string
-	pendingRightPaneWidth                                                                       float32
+	SwarmBoardReversed, VoiceRecording                                                          bool
+	SwarmAgentFilter                                                                            string
 	persistStore                                                                                workspace.Persistence
 	persistInitTried, persistLoaded, persistScheduled, persistOwned                             bool
 	persistSeq                                                                                  uint64
@@ -375,17 +344,9 @@ func New() *Page {
 		QuotaOpenSig:          myui.NewSignal(false),
 		ActiveRightTab:        RightTabFiles,
 		ExpandedRepos:         make(map[string]bool),
-		ExpandedTreeDirs:      make(map[string]bool),
 		NextTabSeq:            1,
-
-		DiffMode:              design.DiffUnified,
 		PTYs:                  make(map[string]*workspace.PTYHandle),
 		PTYSpawning:           make(map[string]bool),
-		ActiveRuntime:         "antigravity",
-		ActiveModel:           "",
-		ActiveEffort:          "medium",
-		ActiveMachineID:       protocol.LocalMachineId,
-		ActivePermissionMode:  defaultPermissionModeForRuntime("antigravity"),
 		SessionUI:             make(map[SessionUIKey]*SessionUIState),
 		knownBridgeSessions:   make(map[string]bool),
 		StreamTasks:           kitcore.NewTaskGroup(context.Background()),
@@ -408,13 +369,10 @@ func New() *Page {
 		ResolvedRequests:      make(map[string]bool),
 		PromptInputs:          make(map[chat.PromptSignalKey]*myui.Signal[string]),
 		PromptErrors:          make(map[string]string),
-		CopiedKeys:            make(map[string]bool),
-		ChatExpandedKeys:      make(map[string]bool),
 		InteractionChoices:    make(map[string]map[string]bool),
 		ChatFollowTail:        true,
 		ChatScroll:            myui.NewScrollState(),
 		ComposerFocusedSig:    myui.NewSignal(false),
-		SwarmTab:              "overview",
 		chatUX:                newChatUXState(),
 	}
 	pg.initDomainSignals()
@@ -483,12 +441,13 @@ func (pg *Page) syncExpandedDirsCacheForRepo(repo *RepoEntry) {
 	if dir == "" {
 		return
 	}
-	if len(pg.ExpandedTreeDirs) == 0 {
+	expandedDirs := pg.activeUI().ExpandedTreeDirs
+	if len(expandedDirs) == 0 {
 		pg.expandedDirsByDir.Delete(dir)
 		return
 	}
-	dirs := make([]string, 0, len(pg.ExpandedTreeDirs))
-	for d, on := range pg.ExpandedTreeDirs {
+	dirs := make([]string, 0, len(expandedDirs))
+	for d, on := range expandedDirs {
 		if on && d != "" {
 			dirs = append(dirs, d)
 		}
@@ -548,12 +507,6 @@ func (pg *Page) activeRepoLocked() *RepoEntry {
 		return pg.Repos[0]
 	}
 	return nil
-}
-
-func cloneBoolMap(src map[string]bool) map[string]bool {
-	out := make(map[string]bool, len(src))
-	maps.Copy(out, src)
-	return out
 }
 
 func (pg *Page) jumpChatFeedToLatest() {

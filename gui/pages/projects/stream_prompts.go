@@ -96,20 +96,19 @@ func (pg *Page) attachBytesRPC(s *state.App, name, mimeType string, raw []byte) 
 		pg.SessionStatusNotice = callErr.Error()
 	} else {
 		if att.Id != "" {
-			pg.ensureSessionUIMapLocked()
-			if pg.ActiveSessionUIKey.IsEmpty() || pg.ActiveSessionUIKey == targetKey {
-				pg.PendingAttachments = append(pg.PendingAttachments, att.Id)
-				pg.PendingAttachNames = append(pg.PendingAttachNames, name)
-			}
+			var targetUI *SessionUIState
 			if !targetKey.IsEmpty() {
-				ui := pg.SessionUI[targetKey]
-				if ui == nil {
-					ui = pg.defaultSessionUILocked("")
-					pg.SessionUI[targetKey] = ui
+				pg.ensureSessionUIMapLocked()
+				targetUI = pg.SessionUI[targetKey]
+				if targetUI == nil {
+					targetUI = pg.defaultSessionUILocked("")
+					pg.SessionUI[targetKey] = targetUI
 				}
-				ui.PendingAttachments = append(ui.PendingAttachments, att.Id)
-				ui.PendingAttachNames = append(ui.PendingAttachNames, name)
+			} else {
+				targetUI = pg.activeUI()
 			}
+			targetUI.PendingAttachments = append(targetUI.PendingAttachments, att.Id)
+			targetUI.PendingAttachNames = append(targetUI.PendingAttachNames, name)
 			pg.cacheAttachmentImageLocked(att.Id, name, mimeType, raw)
 		}
 		pg.SessionStatusNotice = fmt.Sprintf("%s: %s", locales.ProjectsAttached(), name)
@@ -150,8 +149,9 @@ func (pg *Page) attachCurrentFileRPC(s *state.App, repo *RepoEntry) {
 	if targetKey.IsEmpty() {
 		targetKey = pg.activeSessionKeyLocked()
 	}
-	fp := pg.SelectedFilePath
-	content := pg.SelectedFileContent
+	curUI := pg.activeUI()
+	fp := curUI.SelectedFilePath
+	content := curUI.SelectedFileContent
 
 	name := "workspace-context.txt"
 	if fp != "" {
@@ -171,20 +171,19 @@ func (pg *Page) attachCurrentFileRPC(s *state.App, repo *RepoEntry) {
 		pg.SessionStatusNotice = err.Error()
 	} else {
 		if att.Id != "" {
-			pg.ensureSessionUIMapLocked()
-			if pg.ActiveSessionUIKey.IsEmpty() || pg.ActiveSessionUIKey == targetKey {
-				pg.PendingAttachments = append(pg.PendingAttachments, att.Id)
-				pg.PendingAttachNames = append(pg.PendingAttachNames, name)
-			}
+			var targetUI *SessionUIState
 			if !targetKey.IsEmpty() {
-				ui := pg.SessionUI[targetKey]
-				if ui == nil {
-					ui = pg.defaultSessionUILocked("")
-					pg.SessionUI[targetKey] = ui
+				pg.ensureSessionUIMapLocked()
+				targetUI = pg.SessionUI[targetKey]
+				if targetUI == nil {
+					targetUI = pg.defaultSessionUILocked("")
+					pg.SessionUI[targetKey] = targetUI
 				}
-				ui.PendingAttachments = append(ui.PendingAttachments, att.Id)
-				ui.PendingAttachNames = append(ui.PendingAttachNames, name)
+			} else {
+				targetUI = pg.activeUI()
 			}
+			targetUI.PendingAttachments = append(targetUI.PendingAttachments, att.Id)
+			targetUI.PendingAttachNames = append(targetUI.PendingAttachNames, name)
 		}
 		pg.SessionStatusNotice = fmt.Sprintf("%s: %s", locales.ProjectsAttached(), name)
 	}
@@ -204,18 +203,7 @@ func (pg *Page) loadChildTranscriptRPC(s *state.App, sessionID, convID string) {
 		Limit:          &limit,
 	}); err == nil {
 		pg.SessionChildSteps[convID] = tr.Steps
-		pg.ensureSessionUIMapLocked()
-		sessKey := SessionKey(sessionID)
-		if ui := pg.SessionUI[sessKey]; ui != nil {
-			ui.ActiveChildConvID = convID
-		}
-		activeKey := pg.ActiveSessionUIKey
-		if activeKey.IsEmpty() {
-			activeKey = pg.activeSessionKeyLocked()
-		}
-		if activeKey == sessKey {
-			pg.ActiveChildConvID = convID
-		}
+		pg.sessionUIOrActiveLocked(sessionID).ActiveChildConvID = convID
 		pg.bumpDomains(s, DomainFeed)
 	}
 }
@@ -253,10 +241,8 @@ func (pg *Page) flashCopied(s *state.App, key string) {
 	if key == "" {
 		return
 	}
-	if pg.CopiedKeys == nil {
-		pg.CopiedKeys = make(map[string]bool)
-	}
-	pg.CopiedKeys[key] = true
+	ui := pg.activeUI()
+	ui.CopiedKeys[key] = true
 	pg.bumpDomains(s, DomainFeed)
 	if s == nil || !s.IsLiveUI() {
 		return
@@ -268,7 +254,7 @@ func (pg *Page) flashCopied(s *state.App, key string) {
 		case <-time.After(1500 * time.Millisecond):
 		}
 		pg.onMain(s, func() {
-			delete(pg.CopiedKeys, key)
+			delete(ui.CopiedKeys, key)
 			pg.bumpDomains(s, DomainFeed)
 		})
 	})

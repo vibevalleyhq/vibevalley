@@ -230,24 +230,25 @@ func (pg *Page) openMemoryImageInPrimarySource(s *state.App, repo *RepoEntry, id
 	}
 	cp := entryCache
 	pg.imagePreviewCache[imgKey] = &cp
-	pg.SelectedFilePath = tabPath
-	pg.SelectedFileLang = "image"
-	pg.SelectedFileContent = ""
-	pg.SelectedFileError = openEntry.ErrMsg
+	ui := pg.activeUI()
+	ui.SelectedFilePath = tabPath
+	ui.SelectedFileLang = "image"
+	ui.SelectedFileContent = ""
+	ui.SelectedFileError = openEntry.ErrMsg
 	pg.setRightPaneOpen(true)
 	pg.setActiveRightTab(RightTabFiles)
-	pg.ActiveOpenFile = tabPath
+	ui.ActiveOpenFile = tabPath
 
 	found := false
-	for i := range pg.OpenFiles {
-		if pg.OpenFiles[i].Path == tabPath {
-			pg.OpenFiles[i] = openEntry
+	for i := range ui.OpenFiles {
+		if ui.OpenFiles[i].Path == tabPath {
+			ui.OpenFiles[i] = openEntry
 			found = true
 			break
 		}
 	}
 	if !found {
-		pg.OpenFiles = append(pg.OpenFiles, openEntry)
+		ui.OpenFiles = append(ui.OpenFiles, openEntry)
 	}
 	pg.markProjectsPersistDirtyLocked()
 

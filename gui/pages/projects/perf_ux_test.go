@@ -39,7 +39,7 @@ func TestVV019ProjectsDiffLoadRunsLockFreeAndDropsStaleSelection(t *testing.T) {
 	st.Repos = []*RepoEntry{repo}
 	st.ActiveRepoID = repo.ID
 	st.setActiveRightTab(RightTabChanges)
-	st.SelectedDiffPath = "a.go"
+	st.activeUI().SelectedDiffPath = "a.go"
 	pending := st.syncActiveRepoSelectionLocked(nil, repo)
 	if pending == nil {
 		t.Fatalf("expected pendingDiffLoad for a.go")
@@ -56,7 +56,7 @@ func TestVV019ProjectsDiffLoadRunsLockFreeAndDropsStaleSelection(t *testing.T) {
 	// Verify st.mu is NOT held while gitFileDiffLoader is running, and change selection mid-flight.
 	locked := make(chan struct{})
 	go func() {
-		st.SelectedDiffPath = "b.go"
+		st.activeUI().SelectedDiffPath = "b.go"
 		close(locked)
 	}()
 	select {
@@ -69,7 +69,7 @@ func TestVV019ProjectsDiffLoadRunsLockFreeAndDropsStaleSelection(t *testing.T) {
 	<-done
 
 	// Because selection moved to b.go mid-flight, stale diff for a.go must NOT overwrite DiffNewText.
-	gotNew := st.DiffNewText
+	gotNew := st.activeUI().DiffNewText
 	if gotNew != "" {
 		t.Fatalf("expected stale diff to be discarded after selection changed, got %q", gotNew)
 	}
@@ -145,9 +145,10 @@ func TestVV074SessionSetConfigAndRepoMountRollbackOnError(t *testing.T) {
 		return bridge.CallReply{}, nil
 	}
 
-	st.ActiveModel = "claude-sonnet-4-6"
-	st.ActiveEffort = "medium"
-	st.ActivePermissionMode = protocol.SessionPermissionModeAsk
+	ui := st.activeUI()
+	ui.ActiveModel = "claude-sonnet-4-6"
+	ui.ActiveEffort = "medium"
+	ui.ActivePermissionMode = protocol.SessionPermissionModeAsk
 	initialRepos := len(st.Repos)
 
 	toastsBefore := len(sh.Toasts.Items())
@@ -155,9 +156,9 @@ func TestVV074SessionSetConfigAndRepoMountRollbackOnError(t *testing.T) {
 	st.selectChatEffortRPC(sh, "sess-1", "high")
 	st.selectPermissionModeRPC(sh, "sess-1", protocol.SessionPermissionModeBypass)
 
-	gotModel := st.ActiveModel
-	gotEffort := st.ActiveEffort
-	gotMode := st.ActivePermissionMode
+	gotModel := ui.ActiveModel
+	gotEffort := ui.ActiveEffort
+	gotMode := ui.ActivePermissionMode
 	if gotModel != "claude-sonnet-4-6" || gotEffort != "medium" || gotMode != protocol.SessionPermissionModeAsk {
 		t.Fatalf("expected failed SessionSetConfig to roll back optimistic values, got model=%q effort=%q mode=%q", gotModel, gotEffort, gotMode)
 	}

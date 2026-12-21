@@ -170,7 +170,7 @@ func renderEnhancedChatErrorBanner(p design.Palette, s *state.App, pg *Page, rep
 	}
 	summary, rawDetail := chat.HumanizeRuntimeError(kind, ev.Summary(), zh)
 	detailKey := fmt.Sprintf("err-detail:%d", ev.Seq)
-	detailOpen := pg.ChatExpandedKeys[detailKey]
+	detailOpen := pg.activeUI().ChatExpandedKeys[detailKey]
 
 	chat.RunStatusAlert(p, chat.RunStatusAlertProps{
 		Seq:            ev.Seq,

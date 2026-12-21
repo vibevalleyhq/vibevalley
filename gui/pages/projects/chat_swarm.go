@@ -93,11 +93,12 @@ func SwarmPanel(
 	if swarm == nil {
 		return
 	}
-	activeTab := pg.SwarmTab
+	ui := pg.activeUI()
+	activeTab := ui.SwarmTab
 	if activeTab == "" {
 		activeTab = "overview"
 	}
-	selectedMember := pg.SwarmSelectedMember
+	selectedMember := ui.SwarmSelectedMember
 	agentFilter := pg.SwarmAgentFilter
 	if agentFilter == "" {
 		agentFilter = "all"
@@ -126,11 +127,11 @@ func SwarmPanel(
 		RosterStepsScroll: pg.rightHubScrollState(s, "projects:swarm:steps:"+sessionID+":"+selectedMember),
 		BoardScroll:       pg.rightHubScrollState(s, "projects:swarm:board:"+sessionID),
 		OnSelectTab: func(next string) {
-			pg.SwarmTab = next
+			pg.activeUI().SwarmTab = next
 			pg.bump(s)
 		},
 		OnClose: func() {
-			pg.SwarmOpen = false
+			pg.activeUI().SwarmOpen = false
 			pg.bump(s)
 		},
 		OnInspectMember: func(mv chat.SwarmMemberView) {
@@ -155,8 +156,9 @@ func SwarmPanel(
 }
 
 func (pg *Page) inspectSwarmMember(s *state.App, sessionID string, member SessionSwarmMember) {
-	pg.SwarmTab = "roster"
-	pg.SwarmSelectedMember = member.Name
+	ui := pg.activeUI()
+	ui.SwarmTab = "roster"
+	ui.SwarmSelectedMember = member.Name
 	if sessionID != "" && member.ConversationId != "" {
 		pg.loadChildTranscriptRPC(s, sessionID, member.ConversationId)
 	}
@@ -164,10 +166,8 @@ func (pg *Page) inspectSwarmMember(s *state.App, sessionID string, member Sessio
 }
 
 func (pg *Page) toggleChatExpandedKey(s *state.App, key string) {
-	if pg.ChatExpandedKeys == nil {
-		pg.ChatExpandedKeys = make(map[string]bool)
-	}
-	pg.ChatExpandedKeys[key] = !pg.ChatExpandedKeys[key]
+	ui := pg.activeUI()
+	ui.ChatExpandedKeys[key] = !ui.ChatExpandedKeys[key]
 	pg.bumpDomains(s, DomainFeed)
 }
 
@@ -265,19 +265,12 @@ func (pg *Page) submitMultiQuestionResponse(
 }
 
 func (pg *Page) removePendingAttachment(s *state.App, idx int) {
-	if idx >= 0 && idx < len(pg.PendingAttachments) {
-		pg.PendingAttachments = append(pg.PendingAttachments[:idx], pg.PendingAttachments[idx+1:]...)
+	ui := pg.activeUI()
+	if idx >= 0 && idx < len(ui.PendingAttachments) {
+		ui.PendingAttachments = append(ui.PendingAttachments[:idx], ui.PendingAttachments[idx+1:]...)
 	}
-	if idx >= 0 && idx < len(pg.PendingAttachNames) {
-		pg.PendingAttachNames = append(pg.PendingAttachNames[:idx], pg.PendingAttachNames[idx+1:]...)
-	}
-	activeKey := pg.ActiveSessionUIKey
-	if activeKey.IsEmpty() {
-		activeKey = pg.activeSessionKeyLocked()
-	}
-	if ui := pg.SessionUI[activeKey]; ui != nil {
-		ui.PendingAttachments = append([]string(nil), pg.PendingAttachments...)
-		ui.PendingAttachNames = append([]string(nil), pg.PendingAttachNames...)
+	if idx >= 0 && idx < len(ui.PendingAttachNames) {
+		ui.PendingAttachNames = append(ui.PendingAttachNames[:idx], ui.PendingAttachNames[idx+1:]...)
 	}
 	pg.bump(s)
 }
@@ -292,22 +285,17 @@ func (pg *Page) executeSlashItem(s *state.App, repo *RepoEntry, sessionID string
 		pg.compactSessionRPC(s, sessionID)
 	case SlashActionClear:
 		pg.ChatDraft.Set("")
-		pg.PendingAttachments = nil
-		pg.PendingAttachNames = nil
-		pg.EditingSeq = 0
-		pg.EditingPreview = ""
+		ui := pg.activeUI()
+		ui.Draft = ""
+		ui.PendingAttachments = nil
+		ui.PendingAttachNames = nil
+		ui.EditingSeq = 0
+		ui.EditingPreview = ""
 		activeKey := pg.ActiveSessionUIKey
 		if activeKey.IsEmpty() {
 			activeKey = pg.activeSessionKeyLocked()
 		}
 		_ = pg.stepTurnLocked(activeKey, TurnEvent{Kind: TurnEvClearQueue})
-		if ui := pg.SessionUI[activeKey]; ui != nil {
-			ui.Draft = ""
-			ui.PendingAttachments = nil
-			ui.PendingAttachNames = nil
-			ui.EditingSeq = 0
-			ui.EditingPreview = ""
-		}
 		pg.SessionStatusNotice = locales.ChatClearedDraft()
 		if repo != nil {
 			pg.openNewSessionOptimistic(s, repo)
@@ -324,19 +312,13 @@ func (pg *Page) executeSlashItem(s *state.App, repo *RepoEntry, sessionID string
 		pg.cycleChatEffortRPC(s, sessionID)
 	case SlashActionPlan:
 		pg.ChatDraft.Set("")
-		if pg.ActivePermissionMode == protocol.SessionPermissionModePlan {
-			pg.ActivePermissionMode = protocol.SessionPermissionModeAsk
+		ui := pg.activeUI()
+		if ui.ActivePermissionMode == protocol.SessionPermissionModePlan {
+			ui.ActivePermissionMode = protocol.SessionPermissionModeAsk
 		} else {
-			pg.ActivePermissionMode = protocol.SessionPermissionModePlan
+			ui.ActivePermissionMode = protocol.SessionPermissionModePlan
 		}
-		mode := pg.ActivePermissionMode
-		activeKey := pg.ActiveSessionUIKey
-		if activeKey.IsEmpty() {
-			activeKey = pg.activeSessionKeyLocked()
-		}
-		if ui := pg.SessionUI[activeKey]; ui != nil {
-			ui.ActivePermissionMode = mode
-		}
+		mode := ui.ActivePermissionMode
 		if s != nil && s.Bridge != nil && sessionID != "" {
 			ctx, cancel := rpcTimeoutCtx()
 			defer cancel()

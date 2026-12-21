@@ -49,10 +49,10 @@ func TestChatHarnessPriorityAntigravityFirstPiSecond(t *testing.T) {
 
 	// Case 5: All runtimes default to OAR YOLO (bypass) permission mode with host userQuestions enabled.
 	pg := New()
-	if pg.ActivePermissionMode != protocol.SessionPermissionModeBypass {
-		t.Fatalf("default Page.ActivePermissionMode = %q, want %q", pg.ActivePermissionMode, protocol.SessionPermissionModeBypass)
+	if pg.activeUI().ActivePermissionMode != protocol.SessionPermissionModeBypass {
+		t.Fatalf("default Page.ActivePermissionMode = %q, want %q", pg.activeUI().ActivePermissionMode, protocol.SessionPermissionModeBypass)
 	}
-	if pg.DisableUserQuestions {
+	if pg.activeUI().DisableUserQuestions {
 		t.Fatalf("expected userQuestions: host enabled by default on Page")
 	}
 	for _, rtID := range []string{"antigravity", "agy", "claude", "codex", "kimi", "minimax-code", "opencode"} {
@@ -61,12 +61,12 @@ func TestChatHarnessPriorityAntigravityFirstPiSecond(t *testing.T) {
 		}
 	}
 	pg.selectChatAgent(nil, "claude", "claude")
-	if pg.ActivePermissionMode != protocol.SessionPermissionModeBypass {
-		t.Fatalf("after switching to claude, ActivePermissionMode = %q, want %q", pg.ActivePermissionMode, protocol.SessionPermissionModeBypass)
+	if pg.activeUI().ActivePermissionMode != protocol.SessionPermissionModeBypass {
+		t.Fatalf("after switching to claude, ActivePermissionMode = %q, want %q", pg.activeUI().ActivePermissionMode, protocol.SessionPermissionModeBypass)
 	}
 	pg.selectChatAgent(nil, "antigravity", "antigravity")
-	if pg.ActivePermissionMode != protocol.SessionPermissionModeBypass {
-		t.Fatalf("after switching back to antigravity, ActivePermissionMode = %q, want %q", pg.ActivePermissionMode, protocol.SessionPermissionModeBypass)
+	if pg.activeUI().ActivePermissionMode != protocol.SessionPermissionModeBypass {
+		t.Fatalf("after switching back to antigravity, ActivePermissionMode = %q, want %q", pg.activeUI().ActivePermissionMode, protocol.SessionPermissionModeBypass)
 	}
 }
 
@@ -85,8 +85,8 @@ func TestSelectChatAgentClearsCrossRuntimeModelAndSwitchesSessionInPlace(t *test
 	st.Repos = []*RepoEntry{repo}
 	st.ActiveRepoID = repo.ID
 	st.ActiveSessionUIKey = SessionKey("sess-agy-history")
-	st.ActiveRuntime = "antigravity"
-	st.ActiveModel = "gemini-2.5-pro"
+	st.activeUI().ActiveRuntime = "antigravity"
+	st.activeUI().ActiveModel = "gemini-2.5-pro"
 	st.SessionEvents["sess-agy-history"] = []protocol.SessionEvent{
 		protocol.NewSessionEvent(1, 1, 1000, protocol.SessionEventTypeUserMessage, "hello"),
 	}
@@ -108,11 +108,11 @@ func TestSelectChatAgentClearsCrossRuntimeModelAndSwitchesSessionInPlace(t *test
 	//    - keep the SAME single tab ("sess-agy-history") and update its runtime in-place
 	//    - persist the switch immediately via session.setConfig
 	st.selectChatAgent(sh, "codex", "codex")
-	if st.ActiveRuntime != "codex" {
-		t.Fatalf("ActiveRuntime = %q, want codex", st.ActiveRuntime)
+	if st.activeUI().ActiveRuntime != "codex" {
+		t.Fatalf("ActiveRuntime = %q, want codex", st.activeUI().ActiveRuntime)
 	}
-	if st.ActiveModel != "" {
-		t.Fatalf("ActiveModel leaked previous runtime model: got %q, want empty", st.ActiveModel)
+	if st.activeUI().ActiveModel != "" {
+		t.Fatalf("ActiveModel leaked previous runtime model: got %q, want empty", st.activeUI().ActiveModel)
 	}
 	if len(repo.Layout.Sessions) != 1 || repo.Layout.Sessions[0].SessionID() != "sess-agy-history" || repo.Layout.Sessions[0].Runtime != "codex" {
 		t.Fatalf("expected in-place runtime switch on sess-agy-history without opening a second tab, got %+v", repo.Layout.Sessions)
@@ -124,13 +124,13 @@ func TestSelectChatAgentClearsCrossRuntimeModelAndSwitchesSessionInPlace(t *test
 	// 2. While a turn is actively running, runtime switch attempts must be ignored cleanly.
 	codexModels := []protocol.ModelEntry{{Id: "gpt-6.3-astra", Name: "GPT-6.3 Astra", IsDefault: true}}
 	st.Runtimes[1].Models = &codexModels
-	st.ActiveModel = "gpt-6.3-astra"
+	st.activeUI().ActiveModel = "gpt-6.3-astra"
 	st.ensureTurnFactsMapLocked()
 	st.TurnFacts[SessionKey("sess-agy-history")] = SessionTurnFacts{EventWorking: true}
 
 	st.selectChatAgent(sh, "antigravity", "antigravity")
-	if st.ActiveRuntime != "codex" || repo.Layout.Sessions[0].Runtime != "codex" {
-		t.Fatalf("expected runtime switch blocked while turn is running, got ActiveRuntime=%q tab=%q", st.ActiveRuntime, repo.Layout.Sessions[0].Runtime)
+	if st.activeUI().ActiveRuntime != "codex" || repo.Layout.Sessions[0].Runtime != "codex" {
+		t.Fatalf("expected runtime switch blocked while turn is running, got ActiveRuntime=%q tab=%q", st.activeUI().ActiveRuntime, repo.Layout.Sessions[0].Runtime)
 	}
 	if len(recordedConfigs) != 1 {
 		t.Fatalf("expected no session.setConfig RPC while busy, got %d calls", len(recordedConfigs))
@@ -146,8 +146,8 @@ func TestSelectChatAgentClearsCrossRuntimeModelAndSwitchesSessionInPlace(t *test
 	}
 
 	st.selectChatAgent(sh, "antigravity", "antigravity")
-	if st.ActiveRuntime != "codex" || st.ActiveModel != "gpt-6.3-astra" || repo.Layout.Sessions[0].Runtime != "codex" {
-		t.Fatalf("expected rollback on failed runtime switch, got rt=%q model=%q tab=%q", st.ActiveRuntime, st.ActiveModel, repo.Layout.Sessions[0].Runtime)
+	if st.activeUI().ActiveRuntime != "codex" || st.activeUI().ActiveModel != "gpt-6.3-astra" || repo.Layout.Sessions[0].Runtime != "codex" {
+		t.Fatalf("expected rollback on failed runtime switch, got rt=%q model=%q tab=%q", st.activeUI().ActiveRuntime, st.activeUI().ActiveModel, repo.Layout.Sessions[0].Runtime)
 	}
 }
 

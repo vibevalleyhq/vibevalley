@@ -16,7 +16,8 @@ func (pg *Page) openDiffInRightHub(s *state.App, repo *RepoEntry, fp string) {
 	repo.Layout.EnsureSession(repo.Path)
 	pg.setRightPaneOpen(true)
 	pg.setActiveRightTab(RightTabChanges)
-	pg.SelectedDiffPath = fp
+	ui := pg.activeUI()
+	ui.SelectedDiffPath = fp
 	staged := false
 	var matched *GitChange
 	for i := range repo.Changes {
@@ -27,7 +28,7 @@ func (pg *Page) openDiffInRightHub(s *state.App, repo *RepoEntry, fp string) {
 			break
 		}
 	}
-	pg.SelectedDiffStaged = staged
+	ui.SelectedDiffStaged = staged
 	wt := repo.ActiveWorktree
 	if wt == "" {
 		wt = repo.Path
@@ -56,14 +57,15 @@ func (pg *Page) hydrateRestoredSessionFilesAsync(s *state.App, repo *RepoEntry) 
 	if wt == "" {
 		wt = repo.Path
 	}
-	selFile := pg.SelectedFilePath
-	needFile := selFile != "" && !IsImageFilePath(selFile) && pg.SelectedFileContent == "" && pg.SelectedFileError == ""
+	ui := pg.activeUI()
+	selFile := ui.SelectedFilePath
+	needFile := selFile != "" && !IsImageFilePath(selFile) && ui.SelectedFileContent == "" && ui.SelectedFileError == ""
 	var pendingDiff *pendingDiffLoad
-	if pg.SelectedDiffPath != "" && pg.DiffOldText == "" && pg.DiffNewText == "" {
+	if ui.SelectedDiffPath != "" && ui.DiffOldText == "" && ui.DiffNewText == "" {
 		pendingDiff = &pendingDiffLoad{
 			repoID: repo.ID,
 			wt:     wt,
-			change: GitChange{Path: pg.SelectedDiffPath, Status: "M", Staged: pg.SelectedDiffStaged},
+			change: GitChange{Path: ui.SelectedDiffPath, Status: "M", Staged: ui.SelectedDiffStaged},
 		}
 	}
 	if !needFile && pendingDiff == nil {
@@ -85,15 +87,16 @@ func (pg *Page) hydrateRestoredSessionFilesAsync(s *state.App, repo *RepoEntry) 
 			diffOld, diffNew = gitFileDiffLoader(pendingDiff.wt, pendingDiff.change)
 		}
 		pg.onMain(s, func() {
-			if needFile && pg.ActiveRepoID == repoID && pg.SelectedFilePath == selFile {
-				pg.SelectedFileContent = content
-				pg.SelectedFileError = errMsg
-				pg.SelectedFileLang = lang
-				for i := range pg.OpenFiles {
-					if pg.OpenFiles[i].Path == selFile && pg.OpenFiles[i].Content == "" {
-						pg.OpenFiles[i].Content = content
-						pg.OpenFiles[i].ErrMsg = errMsg
-						pg.OpenFiles[i].Lang = lang
+			curUI := pg.activeUI()
+			if needFile && pg.ActiveRepoID == repoID && curUI.SelectedFilePath == selFile {
+				curUI.SelectedFileContent = content
+				curUI.SelectedFileError = errMsg
+				curUI.SelectedFileLang = lang
+				for i := range curUI.OpenFiles {
+					if curUI.OpenFiles[i].Path == selFile && curUI.OpenFiles[i].Content == "" {
+						curUI.OpenFiles[i].Content = content
+						curUI.OpenFiles[i].ErrMsg = errMsg
+						curUI.OpenFiles[i].Lang = lang
 					}
 				}
 			}

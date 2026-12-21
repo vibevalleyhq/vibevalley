@@ -224,7 +224,7 @@ func FloatingTaskHud(p design.Palette, s *state.App, pg *Page, opts ChatComposer
 		return
 	}
 	syncComposerPopoverLayer(s, "chat-task-hud-popover", opts.TaskHudOpen && !opts.TaskHudPinned, func() {
-		pg.TaskHudOpen = false
+		pg.activeUI().TaskHudOpen = false
 		pg.bumpDomains(s, DomainComposer|DomainFeed)
 	})
 	chat.AgentTaskList(p, chat.AgentTaskListProps{
@@ -242,19 +242,21 @@ func FloatingTaskHud(p design.Palette, s *state.App, pg *Page, opts ChatComposer
 		Zh:          s != nil && s.Locale == protocol.LocaleZh,
 		ScrollState: pg.rightHubScrollState(s, "projects:task-hud:"+opts.SessionID),
 		OnExpand: func() {
-			pg.TaskHudOpen = true
+			pg.activeUI().TaskHudOpen = true
 			pg.bumpDomains(s, DomainComposer|DomainFeed)
 		},
 		OnTogglePin: func() {
-			pg.TaskHudPinned = !pg.TaskHudPinned
-			if pg.TaskHudPinned {
-				pg.TaskHudOpen = true
+			ui := pg.activeUI()
+			ui.TaskHudPinned = !ui.TaskHudPinned
+			if ui.TaskHudPinned {
+				ui.TaskHudOpen = true
 			}
 			pg.bumpDomains(s, DomainComposer|DomainFeed)
 		},
 		OnCollapse: func() {
-			pg.TaskHudOpen = false
-			pg.TaskHudPinned = false
+			ui := pg.activeUI()
+			ui.TaskHudOpen = false
+			ui.TaskHudPinned = false
 			pg.bumpDomains(s, DomainComposer|DomainFeed)
 		},
 		OnJumpToPending: func() {
@@ -269,9 +271,10 @@ func FloatingTaskHud(p design.Palette, s *state.App, pg *Page, opts ChatComposer
 			pg.loadChildTranscriptRPC(s, opts.SessionID, convID)
 		},
 		OnInspectSwarm: func(memberName string) {
-			pg.SwarmOpen = true
-			pg.SwarmSelectedMember = memberName
-			pg.SwarmTab = "roster"
+			ui := pg.activeUI()
+			ui.SwarmOpen = true
+			ui.SwarmSelectedMember = memberName
+			ui.SwarmTab = "roster"
 			pg.bumpDomains(s, DomainComposer|DomainFeed)
 		},
 		OnOpenFile: func(fp string) {
@@ -495,8 +498,9 @@ func ChatComposer(p design.Palette, s *state.App, pg *Page) {
 			pg.runTurnEffects(s, repo, sid, key, effs, false)
 		},
 		OnCancelEditing: func() {
-			pg.EditingSeq = 0
-			pg.EditingPreview = ""
+			ui := pg.activeUI()
+			ui.EditingSeq = 0
+			ui.EditingPreview = ""
 			pg.ChatDraft.Set("")
 			pg.bumpDomains(s, DomainComposer)
 		},
@@ -602,7 +606,8 @@ func ChatComposer(p design.Palette, s *state.App, pg *Page) {
 			pg.clearDraftWithUndo(s, opts.Repo)
 		},
 		OnToggleSwarm: func() {
-			pg.SwarmOpen = !pg.SwarmOpen
+			ui := pg.activeUI()
+			ui.SwarmOpen = !ui.SwarmOpen
 			pg.bumpDomains(s, DomainComposer|DomainFeed)
 		},
 		OnToggleVoice: func() {
@@ -695,8 +700,9 @@ func ChatComposer(p design.Palette, s *state.App, pg *Page) {
 			if quotaWas {
 				pg.QuotaOpenSig.Set(false)
 			}
-			closed := modelWas || machineWas || modeWas || telWas || quotaWas || pg.TaskHudOpen
-			pg.TaskHudOpen = false
+			ui := pg.activeUI()
+			closed := modelWas || machineWas || modeWas || telWas || quotaWas || ui.TaskHudOpen
+			ui.TaskHudOpen = false
 			if closed {
 				pg.bumpDomains(s, DomainComposer)
 			}

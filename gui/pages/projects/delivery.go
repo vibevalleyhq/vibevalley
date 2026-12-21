@@ -10,9 +10,10 @@ import (
 func (pg *Page) restoreUnsent(s *state.App, key SessionUIKey, prompt chat.QueuedPrompt) {
 	pg.stepTurnLocked(key, TurnEvent{Kind: TurnEvSendFailed, ErrText: locales.ProjectSessionNotOpened()})
 	active := pg.activeSessionKeyLocked() == key
-	if active && pg.ChatDraft.Peek() == "" && len(pg.PendingAttachments) == 0 {
-		pg.PendingAttachments = prompt.Attachments
-		pg.PendingAttachNames = prompt.AttachNames
+	ui := pg.activeUI()
+	if active && pg.ChatDraft.Peek() == "" && len(ui.PendingAttachments) == 0 {
+		ui.PendingAttachments = prompt.Attachments
+		ui.PendingAttachNames = prompt.AttachNames
 		pg.ChatDraft.Set(prompt.Text)
 		pg.recordActiveDraftChanged(s, prompt.Text)
 	} else {

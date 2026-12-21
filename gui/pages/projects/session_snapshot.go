@@ -47,14 +47,10 @@ func (pg *Page) snapshotSessionPane(s *state.App) projectSessionPaneSnapshot {
 	if !paneKey.IsEmpty() && pg.ActiveSessionUIKey != paneKey {
 		if pg.ActiveSessionUIKey.IsEmpty() && pg.SessionUI[paneKey] == nil {
 			pg.ActiveSessionUIKey = paneKey
-			curDraft := ""
-			if pg.ChatDraft != nil {
-				curDraft = pg.ChatDraft.Peek()
-			}
-			pg.saveActiveSessionUILocked(curDraft)
+			pg.flushActiveSignalsLocked()
 		} else {
-			if !pg.ActiveSessionUIKey.IsEmpty() && pg.ChatDraft != nil {
-				pg.saveActiveSessionUILocked(pg.ChatDraft.Peek())
+			if !pg.ActiveSessionUIKey.IsEmpty() {
+				pg.flushActiveSignalsLocked()
 			}
 			restoredDraft, restoredFile = pg.restoreSessionUILocked(paneKey, tabRuntime)
 			shouldApplyRestored = true
@@ -75,81 +71,34 @@ func (pg *Page) snapshotSessionPane(s *state.App) projectSessionPaneSnapshot {
 		return cached
 	}
 
-	var ui *SessionUIState
-	useAltUI := !paneKey.IsEmpty() && !pg.ActiveSessionUIKey.IsEmpty() && paneKey != pg.ActiveSessionUIKey
-	if useAltUI {
-		ui = pg.SessionUI[paneKey]
-	}
+	ui := pg.activeUI()
 	activeRuntime := tabRuntime
-	uiRuntime := pg.ActiveRuntime
-	uiUserPicked := pg.UserPickedRuntime
-	activeAgentID := pg.ActiveAgentID
-	activeModel := pg.ActiveModel
-	activeEffort := pg.ActiveEffort
-	permMode := pg.ActivePermissionMode
-	userQuestionsOff := pg.DisableUserQuestions
-	pendingAttIDs := append([]string(nil), pg.PendingAttachments...)
-	pendingAttNames := append([]string(nil), pg.PendingAttachNames...)
-	expanded := cloneBoolMap(pg.ChatExpandedKeys)
-	activeChildID := pg.ActiveChildConvID
-	editingSeq := pg.EditingSeq
-	editingPreview := pg.EditingPreview
+	uiRuntime := ui.ActiveRuntime
+	uiUserPicked := ui.UserPickedRuntime
+	activeAgentID := ui.ActiveAgentID
+	activeModel := ui.ActiveModel
+	activeEffort := ui.ActiveEffort
+	permMode := ui.ActivePermissionMode
+	userQuestionsOff := ui.DisableUserQuestions
+	pendingAttIDs := append([]string(nil), ui.PendingAttachments...)
+	pendingAttNames := append([]string(nil), ui.PendingAttachNames...)
+	expanded := ui.ChatExpandedKeys
+	activeChildID := ui.ActiveChildConvID
+	editingSeq := ui.EditingSeq
+	editingPreview := ui.EditingPreview
 	queueKey := paneKey
 	if queueKey.IsEmpty() {
 		queueKey = pg.ActiveSessionUIKey
 	}
 	queuedPrompts := pg.queuedPromptsForKeyLocked(queueKey)
-	copiedKeys := cloneBoolMap(pg.CopiedKeys)
-	openFileHints := make([]chat.MentionTabHint, 0, len(pg.OpenFiles))
-	if useAltUI {
-		if ui != nil {
-			uiRuntime = ui.ActiveRuntime
-			uiUserPicked = ui.UserPickedRuntime
-			activeAgentID = ui.ActiveAgentID
-			activeModel = ui.ActiveModel
-			activeEffort = ui.ActiveEffort
-			permMode = ui.ActivePermissionMode
-			userQuestionsOff = ui.DisableUserQuestions
-			pendingAttIDs = append([]string(nil), ui.PendingAttachments...)
-			pendingAttNames = append([]string(nil), ui.PendingAttachNames...)
-			expanded = cloneBoolMap(ui.ChatExpandedKeys)
-			activeChildID = ui.ActiveChildConvID
-			editingSeq = ui.EditingSeq
-			editingPreview = ui.EditingPreview
-			copiedKeys = cloneBoolMap(ui.CopiedKeys)
-			openFileHints = make([]chat.MentionTabHint, 0, len(ui.OpenFiles))
-			for _, f := range ui.OpenFiles {
-				openFileHints = append(openFileHints, chat.MentionTabHint{
-					Title:  f.Path,
-					Active: f.Path == ui.ActiveOpenFile,
-					Kind:   "file",
-				})
-			}
-		} else {
-			def := pg.defaultSessionUILocked(tabRuntime)
-			uiRuntime = def.ActiveRuntime
-			uiUserPicked = false
-			activeAgentID = ""
-			activeModel = def.ActiveModel
-			activeEffort = def.ActiveEffort
-			permMode = def.ActivePermissionMode
-			pendingAttIDs = nil
-			pendingAttNames = nil
-			expanded = map[string]bool{}
-			activeChildID = ""
-			editingSeq = 0
-			editingPreview = ""
-			queuedPrompts = nil
-			copiedKeys = map[string]bool{}
-		}
-	} else {
-		for _, f := range pg.OpenFiles {
-			openFileHints = append(openFileHints, chat.MentionTabHint{
-				Title:  f.Path,
-				Active: f.Path == pg.ActiveOpenFile,
-				Kind:   "file",
-			})
-		}
+	copiedKeys := ui.CopiedKeys
+	openFileHints := make([]chat.MentionTabHint, 0, len(ui.OpenFiles))
+	for _, f := range ui.OpenFiles {
+		openFileHints = append(openFileHints, chat.MentionTabHint{
+			Title:  f.Path,
+			Active: f.Path == ui.ActiveOpenFile,
+			Kind:   "file",
+		})
 	}
 	if activeRuntime == "" {
 		if uiUserPicked && uiRuntime != "" {
@@ -157,7 +106,7 @@ func (pg *Page) snapshotSessionPane(s *state.App) projectSessionPaneSnapshot {
 		} else {
 			activeRuntime, _ = PickPreferredRuntime(pg.Runtimes, uiRuntime, uiUserPicked)
 		}
-	} else if uiUserPicked && uiRuntime != "" && !useAltUI {
+	} else if uiUserPicked && uiRuntime != "" {
 		activeRuntime = uiRuntime
 	}
 	events := append([]protocol.SessionEvent(nil), pg.SessionEvents[activeSessionID]...)
@@ -176,14 +125,14 @@ func (pg *Page) snapshotSessionPane(s *state.App) projectSessionPaneSnapshot {
 	childSteps := append([]protocol.SessionChildStep(nil), pg.SessionChildSteps[activeChildID]...)
 	swarm := pg.SessionSwarms[activeSessionID]
 	crew := cloneSessionCrewSnapshot(pg.SessionCrews[activeSessionID])
-	swarmOpen := pg.SwarmOpen
+	swarmOpen := ui.SwarmOpen
 	telemetryOpen := pg.TelemetryOpenSig != nil && pg.TelemetryOpenSig.Peek()
 	quotaOpen := pg.QuotaOpenSig != nil && pg.QuotaOpenSig.Peek()
 	modelMenuOpen := pg.ModelMenuSig != nil && pg.ModelMenuSig.Peek()
 	modeMenuOpen := pg.ModeMenuSig != nil && pg.ModeMenuSig.Peek()
 	composerFocused := pg.ComposerFocusedSig != nil && pg.ComposerFocusedSig.Peek()
-	taskHudOpen := pg.TaskHudOpen
-	taskHudPinned := pg.TaskHudPinned
+	taskHudOpen := ui.TaskHudOpen
+	taskHudPinned := ui.TaskHudPinned
 	followTail := pg.ChatFollowTail
 	voiceRec := pg.VoiceRecording
 	verboseProcess := pg.VerboseProcess

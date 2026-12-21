@@ -34,21 +34,22 @@ func renderProjectTerminalPane(
 				wt = repo.Path
 			}
 		}
-		if len(pg.RightTerminals) == 0 && repo != nil {
+		ui := pg.activeUI()
+		if len(ui.RightTerminals) == 0 && repo != nil {
 			seq := pg.NextTabSeq
 			pg.NextTabSeq++
 			tid := fmt.Sprintf("term-%d", seq)
-			pg.RightTerminals = append(pg.RightTerminals, RightTerminalTab{
+			ui.RightTerminals = append(ui.RightTerminals, RightTerminalTab{
 				TermID: tid,
 				Title:  fmt.Sprintf("%s %d", workspace.ShellDisplayTitle(workspace.ResolveLoginShell()), seq),
 			})
-			pg.ActiveRightTermID = tid
+			ui.ActiveRightTermID = tid
 			pg.ensurePTYLocked(s, tid, wt, p.Terminal)
 		}
-		activeID := pg.ActiveRightTermID
-		if activeID == "" && len(pg.RightTerminals) > 0 {
-			activeID = pg.RightTerminals[0].TermID
-			pg.ActiveRightTermID = activeID
+		activeID := ui.ActiveRightTermID
+		if activeID == "" && len(ui.RightTerminals) > 0 {
+			activeID = ui.RightTerminals[0].TermID
+			ui.ActiveRightTermID = activeID
 		}
 		var ptyHandle *workspace.PTYHandle
 		if activeID != "" && repo != nil {
