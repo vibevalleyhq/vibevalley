@@ -86,7 +86,6 @@ type TimelineSnapshot struct {
 	Desc                  string
 	RepoName              string
 	AboutLine             string
-	HasConfiguredProvider bool
 	Unavailable           bool
 	MessagesFetched       bool
 	PendingNote           string

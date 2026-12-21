@@ -159,7 +159,6 @@ func (pg *Page) snapshotChannelTimeline(s *state.App) TimelineSnapshot {
 		Desc:                  desc,
 		RepoName:              repoName,
 		AboutLine:             aboutLine,
-		HasConfiguredProvider: hasConfiguredProvider,
 		Unavailable:           unavailable,
 		MessagesFetched:       fetchedNow,
 		PendingNote:           pendingNote,

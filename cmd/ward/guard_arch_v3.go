@@ -34,6 +34,30 @@ var forbiddenDualTrackIdents = map[string]bool{
 	"LiveRuntimePort":        true,
 	"domainCoordinator":      true,
 	"defaultVoiceRuntime":    true,
+	"AdvanceSlice":           true,
+	"ProtocolLegacy":         true,
+	"PillTabs":               true,
+	"CardBox":                true,
+	"SegmentedControlBlock":  true,
+	"ToggleSwitch":           true,
+	"SwitchControl":          true,
+	"PopoverSurface":         true,
+	"TooltipBox":             true,
+	"ModalDialog":            true,
+	"ProgressDial":           true,
+	"RunTxWithEvents":        true,
+	"OpenAiClient":           true,
+	"SyncSlices":             true,
+	"HasConfiguredProvider":  true,
+	"RenderNoProviderBanner": true,
+}
+
+var forbiddenPageCallbackFields = map[string]bool{
+	"OnOpenShareCard":     true,
+	"OnOpenImageLightbox": true,
+	"OnOpenMarkdownLink":  true,
+	"OnOpenImageShare":    true,
+	"OnOpenProject":       true,
 }
 
 // checkArchV3Guards enforces single-track architectural invariants eliminated in Waves 8-10:
@@ -48,7 +72,7 @@ func checkArchV3Guards(pkg *packages.Package, root, modPrefix string, report *Gu
 
 	checkPage := isPkgOrSub(rp, "gui/pages")
 	checkStoreTx := isPkgOrSub(rp, "internal/store") || isPkgOrSub(rp, "internal/server")
-	checkDualTrack := isPkgOrSub(rp, "internal") || isPkgOrSub(rp, "gui")
+	checkDualTrack := isPkgOrSub(rp, "internal") || isPkgOrSub(rp, "gui") || isPkgOrSub(rp, "pkg")
 
 	if !checkPage && !checkStoreTx && !checkDualTrack {
 		return
@@ -76,6 +100,19 @@ func checkArchV3Guards(pkg *packages.Package, root, modPrefix string, report *Gu
 func checkNoPageGlobalBumpOrDualTrack(pkg *packages.Package, file *ast.File, rel string, report *GuardReport) {
 	ast.Inspect(file, func(n ast.Node) bool {
 		switch node := n.(type) {
+		case *ast.Field:
+			for _, name := range node.Names {
+				if forbiddenPageCallbackFields[name.Name] {
+					report.Violations = append(report.Violations, Violation{
+						Rule:    "no-page-global-bump",
+						Package: pkg.PkgPath,
+						File:    rel,
+						Line:    pkg.Fset.Position(name.Pos()).Line,
+						Message: fmt.Sprintf("cross-page callback field %q is forbidden in gui/pages/...", name.Name),
+						Fix:     "Invoke canonical host commands on gui/state.App (OpenMarkdownLink, OpenShareCard, OpenImageLightbox, OpenImageShare, OpenLocalProject).",
+					})
+				}
+			}
 		case *ast.FuncDecl:
 			if node.Name != nil && (node.Name.Name == "callRPC" || node.Name.Name == "callAsync" || node.Name.Name == "callConnectorRPC") {
 				report.Violations = append(report.Violations, Violation{
