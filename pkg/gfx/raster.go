@@ -38,11 +38,6 @@ func RenderSVGToRGBAWithBg(svgText string, width, height int, bg color.Color) (*
 	return img, nil
 }
 
-// RenderSVGToPNG rasterizes an SVG document string into PNG bytes using oksvg + rasterx.
-func RenderSVGToPNG(svgText string, width, height int) ([]byte, error) {
-	return RenderSVGToPNGWithBg(svgText, width, height, nil)
-}
-
 // RenderSVGToPNGWithBg rasterizes an SVG document string into PNG bytes, optionally pre-filling bg.
 func RenderSVGToPNGWithBg(svgText string, width, height int, bg color.Color) ([]byte, error) {
 	img, err := RenderSVGToRGBAWithBg(svgText, width, height, bg)

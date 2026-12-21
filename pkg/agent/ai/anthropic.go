@@ -40,14 +40,6 @@ func (c *AnthropicClient) WithRetry(policy RetryPolicy) *AnthropicClient {
 	return c
 }
 
-// WithHTTPClient overrides the HTTP client and returns c for chaining.
-func (c *AnthropicClient) WithHTTPClient(client *http.Client) *AnthropicClient {
-	if client != nil {
-		c.base.Client = client
-	}
-	return c
-}
-
 func (c *AnthropicClient) messagesURL() string {
 	if c.base.BaseURL == anthropicOfficialBase {
 		return c.base.BaseURL + "/v1/messages"

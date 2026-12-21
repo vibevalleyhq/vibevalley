@@ -1,10 +1,8 @@
 package canvas
 
 import (
-	"encoding/json"
 	"math"
 	"sort"
-	"strings"
 )
 
 func (el *ElementRecord) Translate(dx, dy float64) {
@@ -201,16 +199,6 @@ func (d *BoardDoc) Element(id ElementID) *ElementRecord {
 	return nil
 }
 
-// ElementStr returns a pointer to the element with string id, or nil if absent.
-func (d *BoardDoc) ElementStr(id string) *ElementRecord {
-	return d.Element(ElementID(id))
-}
-
-// ContainsID reports whether an element with id exists on the board.
-func (d *BoardDoc) ContainsID(id string) bool {
-	return d.Element(ElementID(id)) != nil
-}
-
 // UpsertElement inserts el or replaces an existing element with the same ID.
 func (d *BoardDoc) UpsertElement(el ElementRecord) {
 	for i := range d.Elements {
@@ -220,19 +208,6 @@ func (d *BoardDoc) UpsertElement(el ElementRecord) {
 		}
 	}
 	d.Elements = append(d.Elements, el)
-}
-
-// RemoveElement deletes and returns the element with id, if present.
-func (d *BoardDoc) RemoveElement(id string) (ElementRecord, bool) {
-	eid := ElementID(id)
-	for i := range d.Elements {
-		if d.Elements[i].ID == eid {
-			removed := d.Elements[i]
-			d.Elements = append(d.Elements[:i], d.Elements[i+1:]...)
-			return removed, true
-		}
-	}
-	return ElementRecord{}, false
 }
 
 // ElementRect returns the explicit rect of the named element.
@@ -295,44 +270,6 @@ func (d *BoardDoc) ContainerCount() int {
 		}
 	}
 	return n
-}
-
-// MatchElementIDs returns element IDs whose id, title, body, uri, sticker, or extra.name matches query.
-func (d *BoardDoc) MatchElementIDs(query string) []string {
-	needle := strings.ToLower(strings.TrimSpace(query))
-	if needle == "" {
-		return nil
-	}
-	var out []string
-	for i := range d.Elements {
-		el := &d.Elements[i]
-		if strings.Contains(strings.ToLower(string(el.ID)), needle) ||
-			strings.Contains(strings.ToLower(el.DisplayTitle()), needle) {
-			out = append(out, string(el.ID))
-			continue
-		}
-		extraHit := false
-		switch k := el.Kind.(type) {
-		case *ShapeElement:
-			extraHit = strings.Contains(strings.ToLower(k.Body), needle)
-		case *ImageElement:
-			extraHit = strings.Contains(strings.ToLower(k.URI), needle)
-		case *StickerElement:
-			extraHit = strings.Contains(strings.ToLower(k.Sticker), needle)
-		}
-		if !extraHit && el.Extra != nil {
-			if rawName, ok := el.Extra["name"]; ok {
-				var nameStr string
-				if json.Unmarshal(rawName, &nameStr) == nil && strings.Contains(strings.ToLower(nameStr), needle) {
-					extraHit = true
-				}
-			}
-		}
-		if extraHit {
-			out = append(out, string(el.ID))
-		}
-	}
-	return out
 }
 
 // SortByZ sorts elements stably by (z, id).
@@ -411,15 +348,6 @@ func f64Ptr(v float64) *float64 { return new(v) }
 
 //go:fix inline
 func f32Ptr(v float32) *float32 { return new(v) }
-
-//go:fix inline
-func boolPtr(v bool) *bool { return new(v) }
-
-//go:fix inline
-func i32Ptr(v int32) *int32 { return new(v) }
-
-//go:fix inline
-func i64Ptr(v int64) *int64 { return new(v) }
 
 //go:fix inline
 func fillPtr(f WbFill) *WbFill { return new(f) }

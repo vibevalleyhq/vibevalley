@@ -40,21 +40,6 @@ type RetryPolicy struct {
 	Jitter         bool
 }
 
-// DefaultRetryPolicy returns the standard policy (3 retries, 250ms..4s, no jitter).
-func DefaultRetryPolicy() RetryPolicy {
-	return RetryPolicy{
-		MaxRetries:     3,
-		InitialBackoff: 250 * time.Millisecond,
-		MaxBackoff:     4 * time.Second,
-		Jitter:         false,
-	}
-}
-
-// NoRetryPolicy returns a policy with zero retries.
-func NoRetryPolicy() RetryPolicy {
-	return RetryPolicy{MaxRetries: 0}
-}
-
 // IsRetryableHTTPStatus reports whether an HTTP status code is transiently retryable.
 func IsRetryableHTTPStatus(status int) bool {
 	switch status {

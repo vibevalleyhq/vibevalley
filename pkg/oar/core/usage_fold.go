@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strings"
 )
 
 // InputID returns the current active turn's input correlation ID, if set.
@@ -245,50 +244,4 @@ func UsageOfRecords(records []VoyageRecord, sessionID string, graph *SessionGrap
 		}
 	}
 	return own
-}
-
-// ReadSessionUsage computes the per-agent SessionUsage breakdown for sess without widening Session.
-// It prefers live SessionCore meters when available and falls back to folding sess.Records().
-func ReadSessionUsage(sess Session) SessionUsage {
-	if sess == nil {
-		return SessionUsage{}
-	}
-	records := sess.Records()
-	folded := UsageOfRecords(records, sess.ID(), nil)
-	if folded.Total != nil {
-		return folded
-	}
-	if cs, ok := sess.(*CoreSession); ok {
-		cs.core.mu.Lock()
-		defer cs.core.mu.Unlock()
-		var entries []AgentTokenTotal
-		if cs.core.state.Billing.Meter.Totals != nil {
-			entries = append(entries, AgentTokenTotal{
-				AgentPath: []string{},
-				Tokens:    *cs.core.state.Billing.Meter.Totals,
-			})
-		}
-		keys := make([]string, 0, len(cs.core.state.Billing.ChildMeters))
-		for k := range cs.core.state.Billing.ChildMeters {
-			keys = append(keys, k)
-		}
-		slices.Sort(keys)
-		for _, k := range keys {
-			m := cs.core.state.Billing.ChildMeters[k]
-			if m != nil && m.Totals != nil {
-				entries = append(entries, AgentTokenTotal{
-					AgentPath: strings.Split(k, "\x00"),
-					Tokens:    *m.Totals,
-				})
-			}
-		}
-		if len(entries) > 0 {
-			return buildSessionUsage(entries, nil)
-		}
-	}
-	if u := sess.Usage(); u != nil {
-		cp := *u
-		return SessionUsage{Total: &cp}
-	}
-	return SessionUsage{}
 }

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"sort"
 	"strings"
 )
 
@@ -39,48 +38,6 @@ type WhiteboardEntry struct {
 	Updated      int64               `json:"updated"`
 	Value        *string             `json:"value,omitempty"`
 	AttachmentID *string             `json:"attachmentId,omitempty"`
-}
-
-// UnmarshalJSON supports canonical noteId as well as legacy artifactId and artifact_id aliases.
-func (e *WhiteboardEntry) UnmarshalJSON(data []byte) error {
-	type alias struct {
-		NoteID       string              `json:"noteId"`
-		ArtifactID   string              `json:"artifactId"`
-		ArtifactIDSn string              `json:"artifact_id"`
-		Path         string              `json:"path"`
-		Kind         WhiteboardEntryKind `json:"kind"`
-		Mime         string              `json:"mime"`
-		Size         int64               `json:"size"`
-		Rev          int64               `json:"rev"`
-		UpdatedBy    string              `json:"updatedBy"`
-		Updated      int64               `json:"updated"`
-		Value        *string             `json:"value,omitempty"`
-		AttachmentID *string             `json:"attachmentId,omitempty"`
-	}
-	var a alias
-	if err := json.Unmarshal(data, &a); err != nil {
-		return err
-	}
-	noteID := a.NoteID
-	if noteID == "" {
-		noteID = a.ArtifactID
-	}
-	if noteID == "" {
-		noteID = a.ArtifactIDSn
-	}
-	*e = WhiteboardEntry{
-		NoteID:       noteID,
-		Path:         a.Path,
-		Kind:         a.Kind,
-		Mime:         a.Mime,
-		Size:         a.Size,
-		Rev:          a.Rev,
-		UpdatedBy:    a.UpdatedBy,
-		Updated:      a.Updated,
-		Value:        a.Value,
-		AttachmentID: a.AttachmentID,
-	}
-	return nil
 }
 
 // WhiteboardWriteInput is a single batch write instruction emitted by whiteboard operations.
@@ -511,13 +468,4 @@ func jsonRawEqual(a, b json.RawMessage) bool {
 	ca := compactJSONRaw(a)
 	cb := compactJSONRaw(b)
 	return bytes.Equal(ca, cb)
-}
-
-func sortedMapKeys(m map[string]json.RawMessage) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	return keys
 }

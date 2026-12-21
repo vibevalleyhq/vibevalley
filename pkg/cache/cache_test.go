@@ -1,10 +1,6 @@
 package cache
 
-import (
-	"fmt"
-	"sync"
-	"testing"
-)
+import "testing"
 
 func TestLRUEvictionAndStats(t *testing.T) {
 	c := NewLRU[string, int](2)
@@ -41,27 +37,6 @@ func TestLRUEvictionAndStats(t *testing.T) {
 	}
 	if v, ok := c.Peek("delta"); !ok || v != 4 {
 		t.Fatalf("expected delta=4")
-	}
-}
-
-func TestShardedLRUConcurrent(t *testing.T) {
-	c := NewShardedLRU[string, int](16, 4)
-	var wg sync.WaitGroup
-	for g := range 4 {
-		wg.Add(1)
-		go func(id int) {
-			defer wg.Done()
-			for i := range 64 {
-				k := fmt.Sprintf("g%d-k%d", id, i)
-				c.Insert(k, i)
-				c.Get(k)
-			}
-		}(g)
-	}
-	wg.Wait()
-	st := c.Stats()
-	if st.Capacity != 16 || st.Entries > 16 || st.Evictions == 0 {
-		t.Fatalf("unexpected sharded stats: %+v", st)
 	}
 }
 
@@ -124,20 +99,5 @@ func TestByteWeightedLRU(t *testing.T) {
 	c.Clear()
 	if !c.IsEmpty() || c.CurrentBytes() != 0 || c.ByteStats().PeakBytes != 0 {
 		t.Fatalf("clear did not reset state: %+v", c.ByteStats())
-	}
-}
-
-func TestWeakCache(t *testing.T) {
-	wc := NewWeakCache[string, string]()
-	val := new(string)
-	*val = "hello-weak"
-	wc.Put("k1", val)
-	got, ok := wc.Get("k1")
-	if !ok || *got != "hello-weak" {
-		t.Fatalf("expected weak cache hit, got %v %v", got, ok)
-	}
-	wc.Remove("k1")
-	if _, ok := wc.Get("k1"); ok {
-		t.Fatalf("expected removed key to miss")
 	}
 }

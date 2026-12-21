@@ -203,15 +203,6 @@ func normalizeJSON(raw json.RawMessage, fallback string) (json.RawMessage, error
 	return json.RawMessage(buf.Bytes()), nil
 }
 
-// mustCompactJSON compacts a known-valid JSON literal or returns fallback.
-func mustCompactJSON(raw json.RawMessage, fallback string) json.RawMessage {
-	out, err := normalizeJSON(raw, fallback)
-	if err != nil {
-		return json.RawMessage(fallback)
-	}
-	return out
-}
-
 func cloneJSON(raw json.RawMessage) json.RawMessage {
 	if raw == nil {
 		return nil
@@ -243,12 +234,4 @@ func encodeJSONObject(obj map[string]json.RawMessage) (json.RawMessage, error) {
 		return nil, WrapError(ErrJSON, "marshal JSON object", err)
 	}
 	return json.RawMessage(b), nil
-}
-
-func jsonString(raw json.RawMessage, fallback string) string {
-	trimmed := bytes.TrimSpace(raw)
-	if len(trimmed) == 0 {
-		return fallback
-	}
-	return string(trimmed)
 }

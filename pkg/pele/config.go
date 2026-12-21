@@ -487,25 +487,3 @@ func (c *DiagramConfig) SectionFloatPos(section, key string, fallback, maxVal fl
 	}
 	return fallback
 }
-
-func (c *DiagramConfig) SectionFloatIn(section, key string, fallback, minVal, maxVal float64) float64 {
-	sec := c.Section(section)
-	if sec == nil {
-		return fallback
-	}
-	if v, ok := getMapFloat(sec, key); ok && !math.IsNaN(v) && !math.IsInf(v, 0) && v >= minVal && v <= maxVal {
-		return v
-	}
-	return fallback
-}
-
-func (c *DiagramConfig) SectionFloatClamped(section, key string, fallback, minVal, maxVal float64) float64 {
-	sec := c.Section(section)
-	if sec == nil {
-		return fallback
-	}
-	if v, ok := getMapFloat(sec, key); ok && !math.IsNaN(v) && !math.IsInf(v, 0) {
-		return math.Max(minVal, math.Min(maxVal, v))
-	}
-	return fallback
-}

@@ -5,9 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"hash/fnv"
 	"strings"
-	"time"
 	"vibevalley.dev/vibevalley/pkg/agent/ai"
 	"vibevalley.dev/vibevalley/pkg/agent/durable"
 	"vibevalley.dev/vibevalley/pkg/agent/tools"
@@ -353,103 +351,6 @@ func (e *Engine) CompactManual(ctx context.Context, conv, fallbackModel string) 
 		Summary: p.Summary,
 	})
 	return &p.Summary, nil
-}
-
-// RunCodeModeScript runs a standalone deterministic CodeMode JavaScript task within conv and awaits its output.
-func (e *Engine) RunCodeModeScript(ctx context.Context, conv, script string, seed *uint64, timeoutMS, maxSteps *int64) (string, CodeModeResult, error) {
-	if strings.TrimSpace(script) == "" {
-		return "", CodeModeResult{}, durable.NewError(durable.ErrInvalid, "script must not be empty")
-	}
-	scheduler := e.Scheduler()
-	if scheduler == nil {
-		return "", CodeModeResult{}, durable.NewError(durable.ErrClosed, "")
-	}
-	tMS := int64(10_000)
-	if timeoutMS != nil {
-		tMS = *timeoutMS
-	}
-	if tMS < 100 {
-		tMS = 100
-	}
-	if tMS > 60_000 {
-		tMS = 60_000
-	}
-	steps := int64(10_000)
-	if maxSteps != nil {
-		steps = *maxSteps
-	}
-	if steps < 1 {
-		steps = 1
-	}
-	if steps > 100_000 {
-		steps = 100_000
-	}
-
-	task := durable.NewTask(Kind, Exec)
-	task.ConversationID = conv
-	var effectiveSeed uint64
-	if seed != nil {
-		effectiveSeed = *seed
-	} else {
-		h := fnv.New64a()
-		_, _ = h.Write([]byte(task.ID))
-		effectiveSeed = h.Sum64()
-		if effectiveSeed == 0 {
-			effectiveSeed = 1
-		}
-	}
-	spec := CodeModeSpec{
-		Script:         script,
-		Seed:           effectiveSeed,
-		StartTimeMs:    e.store.NowMS(),
-		MaxSteps:       steps,
-		MaxVars:        256,
-		MaxOutputBytes: 65_536,
-		MaxMemoryBytes: 16 * 1024 * 1024,
-		MaxStringBytes: 32_768,
-		TimeoutMs:      tMS,
-	}
-	specBytes, err := json.Marshal(spec)
-	if err != nil {
-		return "", CodeModeResult{}, durable.WrapError(durable.ErrJSON, "marshal codemode spec", err)
-	}
-	task.Checkpoint = specBytes
-
-	var spawned durable.Task
-	if err := e.store.Write(ctx, func(tx *durable.Tx) error {
-		if _, err := tx.Conversation(conv); err != nil {
-			if durable.IsKind(err, durable.ErrMissing) {
-				if _, err := tx.CreateConversation(conv, ""); err != nil {
-					return err
-				}
-			} else {
-				return err
-			}
-		}
-		var err error
-		spawned, _, err = tx.CreateTask(task)
-		return err
-	}); err != nil {
-		return "", CodeModeResult{}, err
-	}
-	scheduler.Wake()
-
-	done, err := scheduler.Wait(ctx, spawned.ID, time.Duration(tMS+5000)*time.Millisecond)
-	if err != nil {
-		return "", CodeModeResult{}, err
-	}
-	if done.TerminalReason == "completed" {
-		var res CodeModeResult
-		if err := json.Unmarshal(done.Result, &res); err != nil {
-			return "", CodeModeResult{}, durable.WrapError(durable.ErrJSON, "decode codemode result", err)
-		}
-		return done.ID, res, nil
-	}
-	msg := done.ErrorText
-	if msg == "" {
-		msg = fmt.Sprintf("codemode task failed (%s)", done.TerminalReason)
-	}
-	return "", CodeModeResult{}, durable.NewError(durable.ErrInvalid, msg)
 }
 
 func findGenerationTaskForSubmission(r *durable.Read, conv string, sub *durable.Submission) (durable.Task, error) {

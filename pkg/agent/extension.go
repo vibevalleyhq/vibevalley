@@ -274,19 +274,6 @@ func (r *ExtensionRunner) Clone() *ExtensionRunner {
 	return NewExtensionRunner(r.extensions)
 }
 
-// Push appends ext to the runner.
-func (r *ExtensionRunner) Push(ext Extension) {
-	r.extensions = append(r.extensions, ext)
-}
-
-// Extensions returns the registered extensions.
-func (r *ExtensionRunner) Extensions() []Extension {
-	if r == nil {
-		return nil
-	}
-	return r.extensions
-}
-
 // Tools collects all tools from registered extensions.
 func (r *ExtensionRunner) Tools() []tools.Tool {
 	if r == nil {
@@ -295,30 +282,6 @@ func (r *ExtensionRunner) Tools() []tools.Tool {
 	var out []tools.Tool
 	for _, ext := range r.extensions {
 		out = append(out, ext.Tools()...)
-	}
-	return out
-}
-
-// Sections collects all prompt sections from registered extensions.
-func (r *ExtensionRunner) Sections() []PromptSection {
-	if r == nil {
-		return nil
-	}
-	var out []PromptSection
-	for _, ext := range r.extensions {
-		out = append(out, ext.Sections()...)
-	}
-	return out
-}
-
-// Commands collects all slash commands exposed by registered extensions.
-func (r *ExtensionRunner) Commands() []SlashCommand {
-	if r == nil {
-		return nil
-	}
-	var out []SlashCommand
-	for _, ext := range r.extensions {
-		out = append(out, ext.Commands()...)
 	}
 	return out
 }

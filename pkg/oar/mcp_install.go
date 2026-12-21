@@ -50,24 +50,12 @@ func (t HostMcpTransport) Equal(other HostMcpTransport) bool {
 	}
 	switch t.Type {
 	case HostTransportStdio:
-		return t.Command == other.Command && slices.Equal(t.Args, other.Args) && mapsEqual(t.Env, other.Env)
+		return t.Command == other.Command && slices.Equal(t.Args, other.Args) && maps.Equal(t.Env, other.Env)
 	case HostTransportStreamableHTTP:
-		return t.URL == other.URL && t.Stateless == other.Stateless && mapsEqual(t.Headers, other.Headers)
+		return t.URL == other.URL && t.Stateless == other.Stateless && maps.Equal(t.Headers, other.Headers)
 	default:
 		return true
 	}
-}
-
-func mapsEqual(a, b map[string]string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for k, v := range a {
-		if bv, ok := b[k]; !ok || bv != v {
-			return false
-		}
-	}
-	return true
 }
 
 // HostMcpConfig is a named host MCP entry (supports both stdio and HTTP).
@@ -94,7 +82,6 @@ func (h McpHostId) spec() *hostSpec {
 
 func (h McpHostId) String() string               { return h.spec().slug }
 func (h McpHostId) Label() string                { return h.spec().label }
-func (h McpHostId) RuntimeID() (string, bool)    { s := h.spec().runtimeID; return s, s != "" }
 func (h McpHostId) ProjectConfigRelPath() string { return h.spec().projConfigRel }
 func (h McpHostId) ProjectConfigPath(repoRoot string) string {
 	return filepath.Join(repoRoot, filepath.FromSlash(h.spec().projConfigRel))
@@ -310,7 +297,7 @@ func compareHostTransport(current HostMcpTransport, desired *HostMcpTransport) M
 				Reason:  fmt.Sprintf("args differ: configured `%v`, expected `%v`", current.Args, desired.Args),
 			}
 		}
-		if !mapsEqual(current.Env, desired.Env) {
+		if !maps.Equal(current.Env, desired.Env) {
 			return McpInstallState{
 				Kind:    McpStateOutdated,
 				Current: &cur,
@@ -424,15 +411,6 @@ func (s mcpConfigStore) probeReport(host McpHostId, desired *HostMcpConfig) McpH
 	return buildMcpHostReport(host, installed, &p, compareHostTransport(cur, &desired.Transport))
 }
 
-func (s mcpConfigStore) listReports(desired *mcp.McpServerConfig) []McpHostReport {
-	d := HostMcpConfigFromServerConfig(desired)
-	out := make([]McpHostReport, 0, len(AllMcpHostIds))
-	for _, h := range AllMcpHostIds {
-		out = append(out, s.probeReport(h, &d))
-	}
-	return out
-}
-
 func (s mcpConfigStore) install(host McpHostId, cfg *mcp.McpServerConfig, gitExclude bool) (McpHostReport, error) {
 	hostCfg := HostMcpConfigFromServerConfig(cfg)
 	cfgPath, ok := s.configPath(host)
@@ -543,59 +521,6 @@ func removeServerAt(configPath string, host McpHostId, serverName string) error 
 
 // ---- Public User-Scope API --------------------------------------------------
 
-func ListMcpHosts(desired *mcp.McpServerConfig) []McpHostReport {
-	out := make([]McpHostReport, 0, len(AllMcpHostIds))
-	for _, h := range AllMcpHostIds {
-		out = append(out, McpStatus(h, desired))
-	}
-	return out
-}
-
-func McpStatus(host McpHostId, desired *mcp.McpServerConfig) McpHostReport {
-	home, ok := currentHomeDir()
-	if !ok {
-		return buildMcpHostReport(host, false, nil, McpInstallState{
-			Kind:   McpStateUnsupported,
-			Reason: "HOME directory is not set",
-		})
-	}
-	d := HostMcpConfigFromServerConfig(desired)
-	return userMcpStore(home, true).probeReport(host, &d)
-}
-
-func ListMcpHostsIn(homeDir string, desired *mcp.McpServerConfig) []McpHostReport {
-	return userMcpStore(homeDir, false).listReports(desired)
-}
-
-func McpStatusIn(homeDir string, host McpHostId, desired *mcp.McpServerConfig) McpHostReport {
-	d := HostMcpConfigFromServerConfig(desired)
-	return userMcpStore(homeDir, false).probeReport(host, &d)
-}
-
-func InstallMcpHost(host McpHostId, cfg *mcp.McpServerConfig) (McpHostReport, error) {
-	home, err := requireHomeDir(host)
-	if err != nil {
-		return McpHostReport{}, err
-	}
-	return userMcpStore(home, true).install(host, cfg, false)
-}
-
-func InstallMcpHostIn(homeDir string, host McpHostId, cfg *mcp.McpServerConfig) (McpHostReport, error) {
-	return userMcpStore(homeDir, false).install(host, cfg, false)
-}
-
-func UninstallMcpHost(host McpHostId, serverName string) (McpHostReport, error) {
-	home, err := requireHomeDir(host)
-	if err != nil {
-		return McpHostReport{}, err
-	}
-	return userMcpStore(home, true).uninstall(host, serverName)
-}
-
-func UninstallMcpHostIn(homeDir string, host McpHostId, serverName string) (McpHostReport, error) {
-	return userMcpStore(homeDir, false).uninstall(host, serverName)
-}
-
 func ListHostMcpServers(host McpHostId) ([]HostMcpServer, error) {
 	home, err := requireHomeDir(host)
 	if err != nil {
@@ -614,16 +539,6 @@ func HostMcpConfigPath(host McpHostId) (string, bool) {
 
 func ListHostMcpServersIn(homeDir string, host McpHostId) ([]HostMcpServer, error) {
 	return userMcpStore(homeDir, false).listServers(host)
-}
-
-func UpsertHostMcpServer(host McpHostId, previousName *string, cfg *mcp.McpServerConfig, enabled bool) (HostMcpServer, error) {
-	hc := HostMcpConfigFromServerConfig(cfg)
-	return UpsertHostMcpEntry(host, previousName, &hc, enabled)
-}
-
-func UpsertHostMcpServerIn(homeDir string, host McpHostId, previousName *string, cfg *mcp.McpServerConfig, enabled bool) (HostMcpServer, error) {
-	hc := HostMcpConfigFromServerConfig(cfg)
-	return userMcpStore(homeDir, false).upsert(host, previousName, &hc, enabled)
 }
 
 func UpsertHostMcpEntry(host McpHostId, previousName *string, cfg *HostMcpConfig, enabled bool) (HostMcpServer, error) {

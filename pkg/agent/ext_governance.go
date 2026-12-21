@@ -12,8 +12,6 @@ import (
 const (
 	// Scope is the durable document scope holding GovernanceDoc records.
 	Scope = ConversationScope
-	// GovernanceDocKind is the durable document kind for GovernanceDoc.
-	GovernanceDocKind = "pi.governance"
 )
 
 // Policy controls how a tool category or named tool is governed.
@@ -466,15 +464,6 @@ func NewGovernanceExtension(permissions Permissions) *GovernanceExtension {
 // DefaultGovernanceExtension returns a GovernanceExtension with DefaultPermissions and DefaultClassifier.
 func DefaultGovernanceExtension() *GovernanceExtension {
 	return NewGovernanceExtension(DefaultPermissions())
-}
-
-// WithClassifier replaces the extension's Classifier and returns g.
-func (g *GovernanceExtension) WithClassifier(classifier Classifier) *GovernanceExtension {
-	if classifier == nil {
-		classifier = DefaultClassifier{}
-	}
-	g.Classifier = classifier
-	return g
 }
 
 func (g *GovernanceExtension) effectivePermissions(ctx context.Context, store *durable.Store, conv string) (Permissions, error) {

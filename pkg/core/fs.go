@@ -1,7 +1,6 @@
 package core
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -80,16 +79,6 @@ func writeAtomic(path string, data []byte, ownerOnly bool) error {
 		return err
 	}
 	return nil
-}
-
-// WriteJSONAtomic marshals v as indented JSON (with trailing newline) and writes it atomically.
-func WriteJSONAtomic(path string, v any, ownerOnly bool) error {
-	data, err := json.MarshalIndent(v, "", "  ")
-	if err != nil {
-		return err
-	}
-	data = append(data, '\n')
-	return writeAtomic(path, data, ownerOnly)
 }
 
 // ErrPathEscape is returned when a relative path attempts to escape a RootedPath base directory.

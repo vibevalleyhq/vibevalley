@@ -161,22 +161,6 @@ func (f *StatusFold) TurnActive() bool {
 	return f.turnActive
 }
 
-func (f *StatusFold) PendingPermissions() []string {
-	out := make([]string, len(f.pendingPermissions))
-	for i, r := range f.pendingPermissions {
-		out[i] = r.id
-	}
-	return out
-}
-
-func (f *StatusFold) PendingInteractions() []string {
-	out := make([]string, len(f.pendingInteractions))
-	for i, r := range f.pendingInteractions {
-		out[i] = r.id
-	}
-	return out
-}
-
 func (f *StatusFold) permissionPath(requestID string) ([]string, bool) {
 	for _, r := range f.pendingPermissions {
 		if r.id == requestID {
@@ -371,8 +355,6 @@ func (g *FrameGuard) Emit(agentPath []string, kind EventKind) {
 		g.core.emitWithToken(g.token, agentPath, kind)
 	}
 }
-
-func (g *FrameGuard) EmitRoot(kind EventKind) { g.Emit(nil, kind) }
 
 func (g *FrameGuard) Close() {
 	if g != nil && g.core != nil {

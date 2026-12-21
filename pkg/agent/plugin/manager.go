@@ -158,14 +158,6 @@ func (m *Manager) Plugins() []*Plugin {
 	return out
 }
 
-// Get returns the active plugin with the given manifest name, if loaded.
-func (m *Manager) Get(name string) (*Plugin, bool) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	p, ok := m.active[name]
-	return p, ok
-}
-
 // Close unregisters and shuts down all active plugins.
 func (m *Manager) Close() {
 	m.mu.Lock()

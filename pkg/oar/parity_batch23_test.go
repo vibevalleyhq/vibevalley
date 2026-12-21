@@ -822,8 +822,8 @@ exit 1
 	}
 }
 
-func TestMachineLifecycleBrandsAndConfigForms(t *testing.T) {
-	// 1. Install plans: OpenCode resolves directly to the v2 installer; MiniMax Code has official npm plan.
+func TestMachineLifecycleInstallPlans(t *testing.T) {
+	// Install plans: OpenCode resolves directly to the v2 installer; MiniMax Code has official npm plan.
 	v2Plan := PlanRuntimeInstall("opencode", InstallOptions{
 		LookPath: func(name string) (string, error) { return "/usr/bin/" + name, nil },
 	})
@@ -835,62 +835,6 @@ func TestMachineLifecycleBrandsAndConfigForms(t *testing.T) {
 	})
 	if mmPlan.Kind != "plan" || len(mmPlan.Steps) != 1 || !strings.Contains(mmPlan.Steps[0].Display, "@minimax-ai/code") {
 		t.Fatalf("unexpected minimax-code plan: %+v", mmPlan)
-	}
-
-	// 2. Offline RuntimeBrands including minimax-code, excluding devin/factory/bottega/muse.
-	mmBrand, ok := BrandForRuntime("minimax-code")
-	if !ok || mmBrand.Name != "MiniMax Code" || !strings.HasPrefix(RuntimeBrandIcon(mmBrand, "dark"), "data:image/svg+xml,") {
-		t.Fatalf("unexpected minimax-code brand: %+v ok=%v", mmBrand, ok)
-	}
-	codexBrand, ok := BrandForRuntime("codex")
-	if !ok || RuntimeBrandIcon(codexBrand, "light") == RuntimeBrandIcon(codexBrand, "dark") {
-		t.Fatalf("expected distinct light/dark SVG data URIs for codex")
-	}
-	for _, excluded := range []string{"devin", "factory", "bottega", "muse"} {
-		if _, exists := BrandForRuntime(excluded); exists {
-			t.Fatalf("expected brand %s to be excluded", excluded)
-		}
-	}
-
-	// 3. Declarative RuntimeConfigForm validation & launch mapping (`grok`).
-	form := GrokConfigForm()
-	models := []core.ModelInfo{
-		{
-			ID:           "grok-4",
-			DisplayName:  "Grok 4",
-			EffortLevels: []string{"low", "high"},
-			IsDefault:    true,
-		},
-	}
-	listing := ToModelListing(models, "", nil)
-	issues := ValidateConfigForm(form, FormValues{
-		"model":           FormModelPreset("grok-4"),
-		"reasoningEffort": FormText("high"),
-	}, ValidationContext{Mode: ValidationCreate, Models: listing})
-	if len(issues) != 0 {
-		t.Fatalf("expected valid grok create values, got %+v", issues)
-	}
-
-	// Edit preservation: stored unlisted model + effort remains valid when listing is unavailable.
-	stored := FormValues{
-		"model":           FormModelPreset("grok-legacy"),
-		"reasoningEffort": FormText("max"),
-	}
-	editIssues := ValidateConfigForm(form, stored, ValidationContext{
-		Mode:   ValidationEdit,
-		Stored: stored,
-		Models: ToModelListing(nil, ListingMachineOffline, nil),
-	})
-	if len(editIssues) != 0 {
-		t.Fatalf("expected edit preservation on unavailable listing, got %+v", editIssues)
-	}
-
-	sOpts, lIssues := FormValuesToSessionOptions(form, LaunchValues{
-		"model":           LaunchModelPreset("grok-4"),
-		"reasoningEffort": LaunchText("high"),
-	})
-	if len(lIssues) != 0 || sOpts.Model == nil || *sOpts.Model != "grok-4" || sOpts.Effort == nil || *sOpts.Effort != "high" {
-		t.Fatalf("FormValuesToSessionOptions = %+v, issues=%+v", sOpts, lIssues)
 	}
 }
 

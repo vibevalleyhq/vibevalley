@@ -105,9 +105,6 @@ type TurnMachine struct {
 	state atomic.Uint64
 }
 
-// AcpTurnMachine aliases TurnMachine to mirror Rust's `AcpTurnMachine` name.
-type AcpTurnMachine = TurnMachine
-
 // NewTurnMachine constructs an idle TurnMachine.
 func NewTurnMachine() *TurnMachine {
 	return &TurnMachine{}

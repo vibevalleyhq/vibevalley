@@ -33,9 +33,6 @@ func (g *motionGPUHost) UploadRGBA(targetID int, img *image.RGBA, decodeSRGB, un
 func (g *motionGPUHost) UploadFloats(targetID int, data []float32) error {
 	return nil
 }
-func (g *motionGPUHost) ReadbackBitmap(targetID int) *ui.Bitmap {
-	return nil
-}
 func (g *motionGPUHost) ReadbackBitmapScaled(targetID, maxW, maxH int) *ui.Bitmap {
 	return nil
 }

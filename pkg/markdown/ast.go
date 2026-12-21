@@ -209,13 +209,6 @@ type Inline struct {
 	Children []Inline   `json:"children,omitempty"`
 }
 
-// PlainText extracts the visible plain text of this inline node and its descendants.
-func (in Inline) PlainText() string {
-	var b strings.Builder
-	in.writePlainText(&b)
-	return b.String()
-}
-
 func (in Inline) writePlainText(b *strings.Builder) {
 	switch in.Kind {
 	case InlineText, InlineCode, InlineMath, InlineRawHTML:

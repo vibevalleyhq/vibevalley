@@ -274,17 +274,6 @@ func (tx *Tx) Compact(conv string, req Compaction) (*Entry, error) {
 	return &entry, nil
 }
 
-func (tx *Tx) Reset(conv string, payload json.RawMessage) (Entry, error) {
-	entry, err := tx.AppendEntry(conv, "pi.reset", payload)
-	if err != nil {
-		return Entry{}, err
-	}
-	if err := tx.execSP(sqlResetConversationHead, conv); err != nil {
-		return Entry{}, err
-	}
-	return entry, nil
-}
-
 func (tx *Tx) Submit(conv, requestID, kind string, payload json.RawMessage, notifyTaskID string) (Submission, bool, error) {
 	if conv == "" || requestID == "" {
 		return Submission{}, false, NewError(ErrInvalid, "submission needs a conversation and request ID")

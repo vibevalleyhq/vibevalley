@@ -62,15 +62,6 @@ func WithHTTPClient(client *http.Client) *WebFetchTool {
 	}
 }
 
-// WithHTTPClient returns a WebFetchTool sharing the same TTL cache but dispatching through client.
-func (f *WebFetchTool) WithHTTPClient(client *http.Client) *WebFetchTool {
-	return &WebFetchTool{
-		cache:         f.cache,
-		defaultClient: f.defaultClient,
-		customClient:  client,
-	}
-}
-
 func newSSRFGuardedHTTPClient() *http.Client {
 	dialer := kitnet.NewSSRFSafeDialer(fetchHTTPTimeout)
 	transport := &http.Transport{

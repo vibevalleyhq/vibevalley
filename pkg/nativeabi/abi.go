@@ -42,52 +42,12 @@ func Open(path string) (*Library, error) {
 	return &Library{path: path, handle: h}, nil
 }
 
-// Path returns the path passed to Open.
-func (l *Library) Path() string {
-	if l == nil {
-		return ""
-	}
-	return l.path
-}
-
-// Handle returns the underlying dynamic loader handle.
-func (l *Library) Handle() uintptr {
-	if l == nil {
-		return 0
-	}
-	return l.handle
-}
-
-// Bound returns the count of successfully bound symbols.
-func (l *Library) Bound() int {
-	if l == nil {
-		return 0
-	}
-	return l.bound
-}
-
-// Total returns the total count of required and optional symbol binding attempts.
-func (l *Library) Total() int {
-	if l == nil {
-		return 0
-	}
-	return l.total
-}
-
 // Missing returns a copy of all required symbols that failed to resolve or bind.
 func (l *Library) Missing() []string {
 	if l == nil || len(l.missing) == 0 {
 		return nil
 	}
 	return slices.Clone(l.missing)
-}
-
-// OptionalMissing returns a copy of optional symbols that were absent at runtime.
-func (l *Library) OptionalMissing() []string {
-	if l == nil || len(l.optionalMissing) == 0 {
-		return nil
-	}
-	return slices.Clone(l.optionalMissing)
 }
 
 // Degraded reports whether at least one optional symbol was unavailable.

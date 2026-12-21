@@ -108,10 +108,6 @@ func ThemeModeDark() ThemeMode {
 	return ThemeMode{Kind: ThemeModeResolved, Palette: DarkPalette()}
 }
 
-func ThemeModeResolvedPalette(p ThemePalette) ThemeMode {
-	return ThemeMode{Kind: ThemeModeResolved, Palette: p}
-}
-
 func ThemeModeCSSVars() ThemeMode {
 	return ThemeMode{Kind: ThemeModeCSSVariables, Palette: LightPalette()}
 }
@@ -143,10 +139,9 @@ func NewSvgTheme(mode ThemeMode, optFontFamily, optFontMono string) *SvgTheme {
 	}
 }
 
-func (t *SvgTheme) IsResolved() bool          { return t.mode.Kind == ThemeModeResolved }
-func (t *SvgTheme) Palette() ThemePalette     { return t.mode.Palette }
-func (t *SvgTheme) FontFamily() string        { return t.fontFamily }
-func (t *SvgTheme) FontFamilyMonoRaw() string { return t.fontFamilyMono }
+func (t *SvgTheme) IsResolved() bool      { return t.mode.Kind == ThemeModeResolved }
+func (t *SvgTheme) Palette() ThemePalette { return t.mode.Palette }
+func (t *SvgTheme) FontFamily() string    { return t.fontFamily }
 
 func (t *SvgTheme) Bg() string {
 	if t.IsResolved() {

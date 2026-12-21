@@ -1320,51 +1320,15 @@ func TestTaskGraphAndExportAndPrune(t *testing.T) {
 		t.Fatalf("expected 3 graph nodes, got %d: %+v", len(graph.Nodes), graph.Nodes)
 	}
 
-	// Full closure export to MemoryStore with document filter skipping pi.skip.
-	destMem := NewMemoryStore()
-	defer func() { _ = destMem.Close(ctx) }()
-	manifest, err := src.ExportConversationFiltered(ctx, "root-conv", destMem, DefaultExportOptions(), func(doc Document, _ bool) (*Document, error) {
-		if doc.DocKind == "pi.skip" {
-			return nil, nil
-		}
-		return &doc, nil
-	})
+	// PruneExpiredBatch on SQLite.
+	future := NowMS() + 60_000
+	report, err := src.PruneExpiredBatch(ctx, future, 100)
 	if err != nil {
-		t.Fatalf("ExportConversationFiltered: %v", err)
+		t.Fatalf("%s PruneExpiredBatch: %v", src.BackendKind(), err)
 	}
-	if manifest.ConversationsExported != 2 || manifest.EntriesExported != 5 || manifest.DocumentsExported != 1 || manifest.TasksExported != 3 || manifest.SignalsExported != 1 || manifest.SubmissionsExported != 1 {
-		t.Fatalf("unexpected full export manifest: %+v", manifest)
+	if report.Signals != 1 || report.Submissions != 1 || report.Tasks < 2 {
+		t.Fatalf("%s unexpected prune report: %+v", src.BackendKind(), report)
 	}
-
-	// Sliced export at_seq = 2 to another in-memory SQLite store.
-	cut := int64(2)
-	sliceDest := NewMemoryStore()
-	defer func() { _ = sliceDest.Close(ctx) }()
-	sliceManifest, err := src.ExportConversationFiltered(ctx, "root-conv", sliceDest, ExportOptions{
-		AtSeq:           &cut,
-		IncludeChildren: true,
-	}, nil)
-	if err != nil {
-		t.Fatalf("ExportConversationFiltered(sliced): %v", err)
-	}
-	if sliceManifest.ConversationsExported != 1 || sliceManifest.EntriesExported != 2 || sliceManifest.TasksExported != 0 {
-		t.Fatalf("unexpected slice manifest: %+v", sliceManifest)
-	}
-
-	// PruneExpiredBatch on SQLite and MemoryStore.
-	for _, s := range []*Store{src, destMem} {
-		// Force stale timestamps by pruning with future cutoff.
-		future := NowMS() + 60_000
-		report, err := s.PruneExpiredBatch(ctx, future, 100)
-		if err != nil {
-			t.Fatalf("%s PruneExpiredBatch: %v", s.BackendKind(), err)
-		}
-		if report.Signals != 1 || report.Submissions != 1 || report.Tasks < 2 {
-			t.Fatalf("%s unexpected prune report: %+v", s.BackendKind(), report)
-		}
-	}
-
-
 }
 
 func TestParityEarlyAndLateSignalsSingleWorkerReuse(t *testing.T) {

@@ -105,26 +105,6 @@ func (r *HitchRecorder) Since(afterSeq uint64) []HitchRecord {
 	return out
 }
 
-// LatestSeq returns the highest sequence number recorded so far.
-func (r *HitchRecorder) LatestSeq() uint64 {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return r.seq
-}
-
-var (
-	globalHitchesOnce sync.Once
-	globalHitchesInst *HitchRecorder
-)
-
-// GlobalHitches returns the process-wide L0 HitchRecorder.
-func GlobalHitches() *HitchRecorder {
-	globalHitchesOnce.Do(func() {
-		globalHitchesInst = NewHitchRecorder(DefaultHitchCapacity, core.DefaultClock())
-	})
-	return globalHitchesInst
-}
-
 // StatSummary holds percentile and hitch-rate statistics for millisecond latency samples.
 type StatSummary struct {
 	Count      int     `json:"count"`

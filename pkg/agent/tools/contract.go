@@ -224,19 +224,9 @@ type TypedToolOutput[D any] struct {
 	IsError bool
 }
 
-// TypedOK constructs a successful TypedToolOutput without details.
-func TypedOK[D any](text string) TypedToolOutput[D] {
-	return TypedToolOutput[D]{Text: text, IsError: false}
-}
-
 // TypedOKWith constructs a successful TypedToolOutput carrying details.
 func TypedOKWith[D any](text string, details D) TypedToolOutput[D] {
 	return TypedToolOutput[D]{Text: text, Details: &details, IsError: false}
-}
-
-// TypedErr constructs an error TypedToolOutput.
-func TypedErr[D any](text string) TypedToolOutput[D] {
-	return TypedToolOutput[D]{Text: text, IsError: true}
 }
 
 // Tool is the type-erased tool interface dispatched by the durable Engine.

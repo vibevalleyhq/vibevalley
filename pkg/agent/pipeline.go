@@ -182,39 +182,6 @@ func (t *Transcript) AgentMessages() []AgentMessage {
 	return out
 }
 
-// Messages converts the transcript directly into LLM wire messages.
-func (t *Transcript) Messages() []ai.Message {
-	return ConvertToLLM(t.AgentMessages())
-}
-
-type systemDeltaEntryPayload struct {
-	Text  string        `json:"text"`
-	Delta bool          `json:"delta"`
-	Tools []ai.ToolSpec `json:"tools"`
-}
-
-// SystemDelta appends a pi.system delta entry to conversation.
-func SystemDelta(ctx context.Context, store *durable.Store, conversation, text string, tools []ai.ToolSpec) (durable.Entry, error) {
-	if tools == nil {
-		tools = []ai.ToolSpec{}
-	}
-	raw, err := json.Marshal(systemDeltaEntryPayload{
-		Text:  text,
-		Delta: true,
-		Tools: tools,
-	})
-	if err != nil {
-		return durable.Entry{}, durable.WrapError(durable.ErrJSON, "marshal system delta", err)
-	}
-	var entry durable.Entry
-	err = store.Write(ctx, func(tx *durable.Tx) error {
-		var e error
-		entry, e = tx.AppendEntry(conversation, "pi.system", raw)
-		return e
-	})
-	return entry, err
-}
-
 // ModelPayload encodes an assistant ai.Message into a durable pi.assistant entry payload.
 func ModelPayload(message *ai.Message, generationTask string) (json.RawMessage, error) {
 	calls := make([]assistantToolCallWire, 0, len(message.ToolCalls))

@@ -14,20 +14,6 @@ type PaletteOverrides struct {
 	Inks   [paletteSlots]InkTone
 }
 
-func (p *PaletteOverrides) SeriesInkFill(index int, theme *SvgTheme) string {
-	if p == nil {
-		return ""
-	}
-	k := index % paletteSlots
-	if k < 0 {
-		k += paletteSlots
-	}
-	if p.Inks[k] == InkNone {
-		return ""
-	}
-	return fmt.Sprintf(` fill="%s"`, p.Inks[k].Paint(theme))
-}
-
 func isAllowedColorFn(name string) bool {
 	switch name {
 	case "rgb", "rgba", "hsl", "hsla", "hwb", "lab", "lch", "oklab", "oklch", "color", "color-mix", "light-dark", "var":

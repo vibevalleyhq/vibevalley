@@ -677,11 +677,6 @@ func (ps *platformVideoStream) pullNextTimeout(timeout time.Duration) (avDecoded
 	}
 }
 
-func readPlatformStreamFrame(ps *platformVideoStream, targetFrame int, dst *image.RGBA) bool {
-	ok, _ := readPlatformStreamFrameTimeout(ps, targetFrame, dst, 0)
-	return ok
-}
-
 func readPlatformStreamFrameTimeout(ps *platformVideoStream, targetFrame int, dst *image.RGBA, timeout time.Duration) (ok bool, timedOut bool) {
 	if ps == nil || dst == nil {
 		return false, false

@@ -32,10 +32,6 @@ func startPlatformVideoStream(_ *platformVideoAsset, _ string, _, _, _ int, _ fl
 	return nil
 }
 
-func readPlatformStreamFrame(_ *platformVideoStream, _ int, _ *image.RGBA) bool {
-	return false
-}
-
 func readPlatformStreamFrameTimeout(_ *platformVideoStream, _ int, _ *image.RGBA, _ time.Duration) (bool, bool) {
 	return false, false
 }

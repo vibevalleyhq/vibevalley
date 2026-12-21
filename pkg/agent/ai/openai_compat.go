@@ -95,14 +95,6 @@ func (c *OpenAiCompatClient) WithRetry(policy RetryPolicy) *OpenAiCompatClient {
 	return c
 }
 
-// WithHTTPClient overrides the HTTP client and returns c for chaining.
-func (c *OpenAiCompatClient) WithHTTPClient(client *http.Client) *OpenAiCompatClient {
-	if client != nil {
-		c.base.Client = client
-	}
-	return c
-}
-
 // BalanceEntry describes a single currency balance reported by DeepSeek's /user/balance endpoint.
 type BalanceEntry struct {
 	Currency        string  `json:"currency"`

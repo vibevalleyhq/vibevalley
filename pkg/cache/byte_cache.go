@@ -92,9 +92,6 @@ func (c *ByteWeightedLRU[K, V]) IsEmpty() bool { return len(c.index) == 0 }
 // CurrentBytes returns the current sum of cached entry byte weights.
 func (c *ByteWeightedLRU[K, V]) CurrentBytes() int { return c.currentBytes }
 
-// MaxBytes returns the configured byte budget.
-func (c *ByteWeightedLRU[K, V]) MaxBytes() int { return c.maxBytes }
-
 // Clear removes all entries and resets all statistics.
 func (c *ByteWeightedLRU[K, V]) Clear() {
 	clear(c.index)
@@ -233,12 +230,6 @@ func (s *SyncByteWeightedLRU[K, V]) Insert(key K, value V, weightBytes int) bool
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.inner.Insert(key, value, weightBytes)
-}
-
-func (s *SyncByteWeightedLRU[K, V]) Remove(key K) (V, bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.inner.Remove(key)
 }
 
 func (s *SyncByteWeightedLRU[K, V]) Clear() {

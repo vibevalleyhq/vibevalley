@@ -1,8 +1,6 @@
 package motion
 
 import (
-	"fmt"
-	"image/color"
 	"math"
 	"os"
 	"path/filepath"
@@ -368,23 +366,6 @@ func (c RGBAf) StyleColor(alphaMul float64) style.Color {
 		uint8(math.Round(clamp01(c.G)*255)),
 		uint8(math.Round(clamp01(c.B)*255)),
 		float32(a),
-	)
-}
-
-func (c RGBAf) NRGBA() color.NRGBA {
-	return color.NRGBA{
-		R: uint8(math.Round(clamp01(c.R) * 255)),
-		G: uint8(math.Round(clamp01(c.G) * 255)),
-		B: uint8(math.Round(clamp01(c.B) * 255)),
-		A: uint8(math.Round(clamp01(c.A) * 255)),
-	}
-}
-
-func (c RGBAf) Hex() string {
-	return fmt.Sprintf("#%02x%02x%02x",
-		uint8(math.Round(clamp01(c.R)*255)),
-		uint8(math.Round(clamp01(c.G)*255)),
-		uint8(math.Round(clamp01(c.B)*255)),
 	)
 }
 

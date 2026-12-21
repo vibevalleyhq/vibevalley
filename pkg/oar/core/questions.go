@@ -1,7 +1,6 @@
 package core
 
 import (
-	"context"
 	"fmt"
 	"log/slog"
 	"maps"
@@ -43,14 +42,6 @@ func CloneQuestionPrompt(p UserQuestionPrompt) UserQuestionPrompt {
 // RedactQuestionAnswer returns a copy of ans with any Secret question's free-text value replaced by "[REDACTED]".
 func RedactQuestionAnswer(prompt *UserQuestionPrompt, ans UserQuestionAnswer) UserQuestionAnswer {
 	return sessionmodel.RedactQuestionAnswer(prompt, ans)
-}
-
-// AnswerQuestion forwards an answer for a pending UserQuestionPrompt on sess.
-func AnswerQuestion(ctx context.Context, sess Session, requestID string, answer UserQuestionAnswer) error {
-	if sess == nil {
-		return Rejected(RejectionDisposed, "session is nil")
-	}
-	return sess.AnswerQuestion(ctx, requestID, answer)
 }
 
 // NewQuestionRequestedEvent builds an EventInteractionRequested carrying both the full multi-question

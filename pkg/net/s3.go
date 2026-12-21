@@ -369,14 +369,6 @@ func (c *S3Client) WithClock(clk core.Clock) *S3Client {
 	return c
 }
 
-// WithHTTPClient overrides the underlying *http.Client.
-func (c *S3Client) WithHTTPClient(hc *http.Client) *S3Client {
-	if hc != nil {
-		c.httpClient = hc
-	}
-	return c
-}
-
 func normalizeS3Key(key string) (string, error) {
 	trimmed := strings.Trim(strings.TrimSpace(key), "/")
 	if trimmed == "" || strings.Contains(trimmed, "..") {

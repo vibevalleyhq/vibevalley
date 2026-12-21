@@ -1077,26 +1077,7 @@ func TestRoutedModelClientFailover(t *testing.T) {
 }
 
 func TestSseDecoderAndProviderEdgeCases(t *testing.T) {
-	// 1. SSE decoder: UTF-8 BOM, comments, trailing lone \r across chunks, multiline data, max line size
-	dec := NewSseDecoder()
-	ev1, err := dec.PushChunk([]byte("\uFEFF: ping\r\nevent: custom\r"))
-	if err != nil || len(ev1) != 0 {
-		t.Fatalf("unexpected chunk 1: ev=%v err=%v", ev1, err)
-	}
-	ev2, err := dec.PushChunk([]byte("\ndata: line1\ndata: line2\nid: 7\nretry: 1500\n\n"))
-	if err != nil || len(ev2) != 1 {
-		t.Fatalf("unexpected chunk 2: ev=%v err=%v", ev2, err)
-	}
-	if ev2[0].Event != "custom" || ev2[0].Data != "line1\nline2" || ev2[0].ID != "7" || ev2[0].Retry == nil || *ev2[0].Retry != 1500 {
-		t.Fatalf("unexpected decoded SSE event: %+v", ev2[0])
-	}
-
-	smallDec := NewSseDecoderWithMaxLineBytes(8)
-	if _, err := smallDec.PushChunk([]byte("data: 123456789\n")); err == nil {
-		t.Fatal("expected line size limit error")
-	}
-
-	// 2. OpenAI tool call streaming assembly (split args, late id, synthetic fallback id)
+	// OpenAI tool call streaming assembly (split args, late id, synthetic fallback id)
 	stream := strings.Join([]string{
 		`data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"name":"read","arguments":"{\"p\":"}}]}}]}`,
 		``,

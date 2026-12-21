@@ -374,15 +374,9 @@ func (s *Sandbox) installAllocationGuards() error {
 	return nil
 }
 
-// Limits returns the normalized resource limits configured for this Sandbox.
-func (s *Sandbox) Limits() Limits { return s.limits }
-
 // Runtime returns the underlying moejs.Runtime for advanced integrations.
 // Callers executing scripts directly on Runtime should execute inside Sandbox.Run.
 func (s *Sandbox) Runtime() *moejs.Runtime { return s.rt }
-
-// MemoryCharged returns the cumulative allocation bytes charged by JS guards.
-func (s *Sandbox) MemoryCharged() int64 { return s.memoryCharged.Load() }
 
 // Steps returns the step counter incremented via Tick().
 func (s *Sandbox) Steps() int64 { return s.steps.Load() }
@@ -423,15 +417,6 @@ func (s *Sandbox) SetGlobal(name string, value any) error {
 		return classifyError(err)
 	}
 	return nil
-}
-
-// SetGlobalJSON parses raw JSON inside the JS realm and binds it to global name.
-func (s *Sandbox) SetGlobalJSON(name string, raw json.RawMessage) error {
-	val, err := s.parseJSON(raw)
-	if err != nil {
-		return err
-	}
-	return s.SetGlobal(name, val)
 }
 
 // BindFunc binds a Go function (moejs.NativeFunc or standard Go func) to a global JS identifier.
@@ -586,16 +571,8 @@ func (b *ObjectBuilder) SetString(key, val string) *ObjectBuilder {
 	b.props = append(b.props, propEntry{key: key, val: moejs.String(val)})
 	return b
 }
-func (b *ObjectBuilder) SetFloat(key string, val float64) *ObjectBuilder {
-	b.props = append(b.props, propEntry{key: key, val: moejs.Number(val)})
-	return b
-}
 func (b *ObjectBuilder) SetInt(key string, val int64) *ObjectBuilder {
 	b.props = append(b.props, propEntry{key: key, val: moejs.Int(val)})
-	return b
-}
-func (b *ObjectBuilder) SetBool(key string, val bool) *ObjectBuilder {
-	b.props = append(b.props, propEntry{key: key, val: moejs.Bool(val)})
 	return b
 }
 func (b *ObjectBuilder) SetFunc(key string, fn any) *ObjectBuilder {
@@ -608,17 +585,6 @@ func (b *ObjectBuilder) SetFunc(key string, fn any) *ObjectBuilder {
 }
 func (b *ObjectBuilder) SetTool(key string, handler ToolHandler) *ObjectBuilder {
 	b.props = append(b.props, propEntry{key: key, val: b.sb.wrapToolHandler(key, handler)})
-	return b
-}
-func (b *ObjectBuilder) SetJSON(key string, raw json.RawMessage) *ObjectBuilder {
-	if b.firstE != nil {
-		return b
-	}
-	val, err := b.sb.parseJSON(raw)
-	if err != nil {
-		return b.recordErr(err)
-	}
-	b.props = append(b.props, propEntry{key: key, val: val})
 	return b
 }
 func (b *ObjectBuilder) SetObject(key string, child *ObjectBuilder) *ObjectBuilder {

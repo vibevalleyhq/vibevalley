@@ -183,14 +183,3 @@ func ResolveStickerSVG(sticker, customSVG *string) (string, bool) {
 	}
 	return "", false
 }
-
-// StickerCacheStats reports byte-weighted LRU hit/miss/eviction metrics for parsed sticker SVGs.
-type StickerCacheStats struct {
-	Hits       uint64
-	Misses     uint64
-	Evictions  uint64
-	Entries    int
-	Bytes      int
-	MaxEntries int
-	MaxBytes   int
-}

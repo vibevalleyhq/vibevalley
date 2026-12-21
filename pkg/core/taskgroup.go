@@ -107,36 +107,10 @@ type Ticker struct {
 	done   chan struct{}
 }
 
-// Cancel signals the ticker to stop without waiting for an in-flight tick.
-func (t *Ticker) Cancel() {
-	if t != nil && t.cancel != nil {
-		t.cancel()
-	}
-}
-
-// Stop cancels the ticker and waits for its goroutine to exit.
-func (t *Ticker) Stop() {
-	if t == nil {
-		return
-	}
-	if t.cancel != nil {
-		t.cancel()
-	}
-	if t.done != nil {
-		<-t.done
-	}
-}
-
 // Every spawns a periodic task waiting interval before the first tick.
 // Returning false from tick stops the ticker.
 func (g *TaskGroup) Every(name string, interval time.Duration, tick func(ctx context.Context) bool) *Ticker {
 	return g.spawnTicker(name, interval, false, tick)
-}
-
-// EveryImmediate spawns a periodic task that fires immediately and then every interval.
-// Returning false from tick stops the ticker.
-func (g *TaskGroup) EveryImmediate(name string, interval time.Duration, tick func(ctx context.Context) bool) *Ticker {
-	return g.spawnTicker(name, interval, true, tick)
 }
 
 func (g *TaskGroup) spawnTicker(name string, interval time.Duration, immediate bool, tick func(ctx context.Context) bool) *Ticker {
@@ -193,11 +167,6 @@ func (g *TaskGroup) NotifyWake() uint64 {
 	}
 	g.wakeMu.Unlock()
 	return seq
-}
-
-// WakeCount returns the current monotonic wake sequence number.
-func (g *TaskGroup) WakeCount() uint64 {
-	return g.wakeSeq.Load()
 }
 
 // SubscribeWake returns a buffered channel receiving wake sequences and an unsubscribe function.

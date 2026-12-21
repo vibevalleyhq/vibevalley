@@ -39,9 +39,6 @@ func NewGatewayExtension(manager *Manager, extraSources ...GatewaySource) *Gatew
 // Gateway returns the underlying progressive Gateway.
 func (e *GatewayExtension) Gateway() *Gateway { return e.gateway }
 
-// Manager returns the underlying plugin Manager, if any.
-func (e *GatewayExtension) Manager() *Manager { return e.manager }
-
 // Name implements agent.Extension.
 func (e *GatewayExtension) Name() string { return "vivian.gateway" }
 

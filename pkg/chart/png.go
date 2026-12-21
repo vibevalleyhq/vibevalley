@@ -61,24 +61,6 @@ func RenderPNGWithOptions(spec *ChartSpec, opts *PNGOptions) ([]byte, error) {
 	return rasterizeSVGToPNG(rendered.SVG, imgW, imgH, bg)
 }
 
-// RenderJSONPNG parses a JSON/JSONC chart specification and renders it to PNG bytes.
-func RenderJSONPNG(input string, opts *RenderOptions) ([]byte, error) {
-	spec, err := ParseSpec(input)
-	if err != nil {
-		return nil, err
-	}
-	return RenderPNG(spec, opts)
-}
-
-// RenderPNGFromSVG rasterizes an SVG document into PNG bytes of size width x height.
-// Pass bg == nil for a transparent background.
-func RenderPNGFromSVG(svg string, width, height int, bg *color.RGBA) ([]byte, error) {
-	if width <= 0 || height <= 0 {
-		return nil, errInvalidDimension("png", "width and height must be positive")
-	}
-	return rasterizeSVGToPNG(svg, width, height, bg)
-}
-
 func rasterizeSVGToPNG(svg string, width, height int, bg *color.RGBA) ([]byte, error) {
 	var bgColor color.Color
 	if bg != nil {

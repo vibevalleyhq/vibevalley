@@ -339,27 +339,6 @@ func TestWhiteboardEntryNoteIDAndArtifactIDAliases(t *testing.T) {
 	if len(doc.Elements) != 1 || doc.Elements[0].ID != "t1" {
 		t.Fatalf("unexpected decoded doc: %+v", doc.Elements)
 	}
-
-	legacyJSON := `[
-		{
-			"artifactId": "art_01",
-			"path": "elements/t2",
-			"kind": "json",
-			"mime": "application/json",
-			"size": 42,
-			"rev": 1,
-			"updatedBy": "user",
-			"updated": 0,
-			"value": "{\"id\":\"t2\",\"type\":\"text\",\"label\":\"Legacy\",\"x\":10,\"y\":20}"
-		}
-	]`
-	var legacyEntries []WhiteboardEntry
-	if err := json.Unmarshal([]byte(legacyJSON), &legacyEntries); err != nil {
-		t.Fatalf("unmarshal artifactId alias: %v", err)
-	}
-	if legacyEntries[0].NoteID != "art_01" {
-		t.Fatalf("expected artifactId -> NoteID art_01, got %q", legacyEntries[0].NoteID)
-	}
 }
 
 func TestBoardFileRoundtripPreservesOrderAndSkipsMalformed(t *testing.T) {

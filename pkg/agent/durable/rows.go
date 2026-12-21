@@ -159,11 +159,6 @@ type Entry struct {
 	CreatedAtMS    int64           `json:"createdAtMs"`
 }
 
-func (e Entry) clone() Entry {
-	e.Payload = cloneJSON(e.Payload)
-	return e
-}
-
 // Document is a versioned JSON state document keyed by (ScopeKind, ScopeID, DocKind).
 type Document struct {
 	ScopeKind   string          `json:"scopeKind"`
@@ -200,12 +195,6 @@ type Submission struct {
 	UpdatedAtMS    int64            `json:"updatedAtMs"`
 }
 
-func (s Submission) clone() Submission {
-	s.Payload = cloneJSON(s.Payload)
-	s.Result = cloneJSON(s.Result)
-	return s
-}
-
 // Signal is a durable FIFO wakeup signal addressed to a task.
 type Signal struct {
 	ID           string          `json:"id"`
@@ -216,11 +205,6 @@ type Signal struct {
 	Consumed     bool            `json:"consumed"`
 	ConsumedAtMS int64           `json:"consumedAtMs"`
 	CreatedAtMS  int64           `json:"createdAtMs"`
-}
-
-func (s Signal) clone() Signal {
-	s.Payload = cloneJSON(s.Payload)
-	return s
 }
 
 // Task is a durable state-machine task executed by Scheduler.
@@ -307,19 +291,4 @@ type PruneReport struct {
 	Entries       uint64 `json:"entries"`
 	Documents     uint64 `json:"documents"`
 	Conversations uint64 `json:"conversations"`
-}
-
-// Total returns the total number of rows removed across all tables.
-func (r PruneReport) Total() uint64 {
-	return r.Tasks + r.Submissions + r.Signals + r.Entries + r.Documents + r.Conversations
-}
-
-// Add accumulates counts from other into r.
-func (r *PruneReport) Add(other PruneReport) {
-	r.Tasks += other.Tasks
-	r.Submissions += other.Submissions
-	r.Signals += other.Signals
-	r.Entries += other.Entries
-	r.Documents += other.Documents
-	r.Conversations += other.Conversations
 }

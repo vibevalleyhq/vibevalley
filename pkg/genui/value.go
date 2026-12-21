@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"io"
 	"maps"
 	"math"
 	"slices"
@@ -778,14 +777,4 @@ func formatDuration(seconds float64) string {
 		return fmt.Sprintf("%s%dm %ds", sign, minutes, secs)
 	}
 	return fmt.Sprintf("%s%dm", sign, minutes)
-}
-
-func ensureEOF(dec *json.Decoder) error {
-	if _, err := dec.Token(); err != io.EOF {
-		if err == nil {
-			return fmt.Errorf("unexpected trailing JSON token")
-		}
-		return err
-	}
-	return nil
 }

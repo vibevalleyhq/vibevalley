@@ -25,7 +25,6 @@ const (
 	s3dPFRGBA16Float  uintptr = 115
 	s3dPFDepth32Float uintptr = 252
 
-	s3dTexType2D   uintptr = 2
 	s3dTexType2DMS uintptr = 4
 
 	s3dUsageShaderRead  uintptr = 1

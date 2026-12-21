@@ -96,15 +96,3 @@ func ReapProcessGroup(ctx context.Context, cmd *exec.Cmd, waitDone <-chan *os.Pr
 		return nil
 	}
 }
-
-// ReapOrphanProcessGroup terminates a surviving orphan process by PID on Windows.
-func ReapOrphanProcessGroup(_ context.Context, pgid uint32, _ time.Duration) bool {
-	if pgid == 0 || int(pgid) == os.Getpid() {
-		return false
-	}
-	p, err := os.FindProcess(int(pgid))
-	if err != nil {
-		return false
-	}
-	return p.Kill() == nil
-}

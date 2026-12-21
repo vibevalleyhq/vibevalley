@@ -375,21 +375,6 @@ func waitUntilIdle(ctx context.Context, sess Session, rx <-chan Event) error {
 	}
 }
 
-// Withdraw removes a previously queued input identified by inputID before it starts a turn.
-func Withdraw(ctx context.Context, sess Session, inputID string) (ControlOutcome, error) {
-	return sess.Control(ctx, ActionWithdraw, inputID, inputID, "")
-}
-
-// Compact triggers native manual context compaction on sess.
-func Compact(ctx context.Context, sess Session) (ControlOutcome, error) {
-	return sess.Control(ctx, ActionCompact, "", "", "")
-}
-
-// StopTask stops a single native background task without aborting the parent turn.
-func StopTask(ctx context.Context, sess Session, taskID string) (ControlOutcome, error) {
-	return sess.Control(ctx, ActionStopTask, taskID, "", "")
-}
-
 // TurnResult captures the settled outcome, root assistant text, usage, and structured failure of one turn.
 type TurnResult struct {
 	SessionID string         `json:"sessionId"`

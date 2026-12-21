@@ -6,8 +6,6 @@ import (
 	"sync"
 
 	"github.com/egoist/mygo/ui"
-
-	"vibevalley.dev/vibevalley/pkg/canvas"
 )
 
 const (
@@ -105,37 +103,4 @@ func CachedSVGDrawing(svgMarkup string) *ui.SVG {
 		globalSVGCache.evictions++
 	}
 	return parsed
-}
-
-// StickerDrawing looks up a built-in sticker by ID and returns its cached *ui.SVG.
-func StickerDrawing(id string) *ui.SVG {
-	src, ok := canvas.StickerSVG(id)
-	if !ok {
-		return nil
-	}
-	return CachedSVGDrawing(src)
-}
-
-// GetStickerCacheStats returns a snapshot of the SVG drawing cache statistics.
-func GetStickerCacheStats() StickerCacheStats {
-	globalSVGCache.mu.Lock()
-	defer globalSVGCache.mu.Unlock()
-	return StickerCacheStats{
-		Hits:       globalSVGCache.hits,
-		Misses:     globalSVGCache.misses,
-		Evictions:  globalSVGCache.evictions,
-		Entries:    globalSVGCache.order.Len(),
-		Bytes:      globalSVGCache.curBytes,
-		MaxEntries: globalSVGCache.maxEntries,
-		MaxBytes:   globalSVGCache.maxBytes,
-	}
-}
-
-// ClearStickerCache clears all cached parsed sticker SVGs.
-func ClearStickerCache() {
-	globalSVGCache.mu.Lock()
-	defer globalSVGCache.mu.Unlock()
-	globalSVGCache.order.Init()
-	clear(globalSVGCache.items)
-	globalSVGCache.curBytes = 0
 }

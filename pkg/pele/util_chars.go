@@ -17,10 +17,6 @@ func IsSpace(c rune) bool {
 		c == 0x3000 || c == 0xfeff
 }
 
-func IsBlank(c rune) bool {
-	return c == 32 || c == 9
-}
-
 func IsLineEnd(c rune) bool {
 	return c == 10 || c == 13 || c == 0x2028 || c == 0x2029
 }

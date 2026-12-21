@@ -342,9 +342,3 @@ func ReadRecordWithHeader(path string) (*RecordHeader, []Event, error) {
 	}
 	return hdr, events, nil
 }
-
-// ReadRecord reads only the native events from a JSONL record file.
-func ReadRecord(path string) ([]Event, error) {
-	_, events, err := ReadRecordWithHeader(path)
-	return events, err
-}

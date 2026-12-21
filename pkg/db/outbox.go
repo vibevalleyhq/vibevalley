@@ -90,15 +90,6 @@ func NewSqlOutbox(pool *SqlPool) *SqlOutbox {
 	return &SqlOutbox{pool: pool, table: DefaultOutboxTable}
 }
 
-// NewSqlOutboxTable creates a SqlOutbox targeting a validated custom table name.
-func NewSqlOutboxTable(pool *SqlPool, table string) (*SqlOutbox, error) {
-	if err := validateOutboxTable(table); err != nil {
-		return nil, err
-	}
-	return &SqlOutbox{pool: pool, table: table}, nil
-}
-
-func (o *SqlOutbox) Table() string    { return o.table }
 func (o *SqlOutbox) Backend() Backend { return o.pool.Backend() }
 
 // EnsureSchema creates the outbox table and indexes if they do not exist.

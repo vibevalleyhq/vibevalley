@@ -366,10 +366,6 @@ func (o RefusableOption) SnakeName() string {
 	}
 }
 
-func (o RefusableOption) CamelName() string {
-	return string(o)
-}
-
 func (o RefusableOption) Supplied(opts *SessionOptions) bool {
 	if opts == nil {
 		return false

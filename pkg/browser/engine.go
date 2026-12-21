@@ -89,11 +89,6 @@ func NewEngine(opts Options) *Engine {
 	}
 }
 
-// Policy returns a copy of the engine's navigation Policy.
-func (e *Engine) Policy() Policy {
-	return e.opts.Policy
-}
-
 // IsOpen reports whether an active CDP browser session is already attached (without launching Chromium).
 func (e *Engine) IsOpen() bool {
 	if e == nil {

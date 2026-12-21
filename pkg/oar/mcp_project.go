@@ -116,17 +116,9 @@ func optHomeDir() *string {
 	return nil
 }
 
-func ListProjectMcpHosts(repoRoot *string, desired *mcp.McpServerConfig) []McpHostReport {
-	return ListProjectMcpHostsIn(optHomeDir(), repoRoot, desired, true)
-}
-
 func ProjectMcpStatus(repoRoot *string, host McpHostId, desired *mcp.McpServerConfig) McpHostReport {
 	hc := HostMcpConfigFromServerConfig(desired)
 	return projectMcpStore(optHomeDir(), repoRoot, true).probeReport(host, &hc)
-}
-
-func ListProjectMcpHostsIn(homeDir *string, repoRoot *string, desired *mcp.McpServerConfig, probeSystem bool) []McpHostReport {
-	return projectMcpStore(homeDir, repoRoot, probeSystem).listReports(desired)
 }
 
 func InstallProjectMcpHost(repoRoot string, host McpHostId, cfg *mcp.McpServerConfig, gitExclude bool) (McpHostReport, error) {
@@ -171,10 +163,6 @@ func DetectLegacyGlobalMcpHostsIn(homeDir string, serverName string) []McpHostId
 
 func CleanupLegacyGlobalMcpHost(host McpHostId, serverName string) error {
 	return RemoveHostMcpServer(host, serverName)
-}
-
-func CleanupLegacyGlobalMcpHostIn(homeDir string, host McpHostId, serverName string) error {
-	return RemoveHostMcpServerIn(homeDir, host, serverName)
 }
 
 func resolveGitDir(repoRoot string) (string, bool) {

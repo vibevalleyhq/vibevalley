@@ -86,30 +86,6 @@ func StringID(v string) RpcId { return RpcId{kind: rpcIDString, str: v} }
 // IsNull reports whether id is null.
 func (id RpcId) IsNull() bool { return id.kind == rpcIDNull }
 
-// IntValue returns the int64 value and true if id holds a signed integer.
-func (id RpcId) IntValue() (int64, bool) {
-	if id.kind == rpcIDInt {
-		return id.i64, true
-	}
-	return 0, false
-}
-
-// UintValue returns the uint64 value and true if id holds an unsigned integer.
-func (id RpcId) UintValue() (uint64, bool) {
-	if id.kind == rpcIDUint {
-		return id.u64, true
-	}
-	return 0, false
-}
-
-// StringValue returns the string value and true if id holds a string.
-func (id RpcId) StringValue() (string, bool) {
-	if id.kind == rpcIDString {
-		return id.str, true
-	}
-	return "", false
-}
-
 // MarshalJSON encodes RpcId as a JSON integer, string, or null.
 func (id RpcId) MarshalJSON() ([]byte, error) {
 	switch id.kind {
@@ -382,11 +358,6 @@ func InternalError(message string) *RpcError {
 	return NewRpcError(ErrInternal, message)
 }
 
-// Unauthorized constructs an MCP -32001 unauthorized error.
-func Unauthorized(message string) *RpcError {
-	return NewRpcError(ErrUnauthorized, message)
-}
-
 // ResourceNotFound constructs an MCP -32002 resource not found error.
 func ResourceNotFound(message string) *RpcError {
 	return NewRpcError(ErrResourceNotFound, message)
@@ -505,14 +476,7 @@ func (c ServerCapabilities) WithSkillsExtension(directoryRead bool) ServerCapabi
 	return c
 }
 
-// InitializeParams carries legacy `initialize` request parameters.
-type InitializeParams struct {
-	ProtocolVersion string          `json:"protocolVersion,omitempty"`
-	Capabilities    json.RawMessage `json:"capabilities,omitempty"`
-	ClientInfo      json.RawMessage `json:"clientInfo,omitempty"`
-}
-
-// InitializeResult is the legacy `initialize` response payload.
+// InitializeResult is the `initialize` response payload.
 type InitializeResult struct {
 	ProtocolVersion string             `json:"protocolVersion"`
 	Capabilities    ServerCapabilities `json:"capabilities"`

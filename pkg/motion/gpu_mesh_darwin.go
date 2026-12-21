@@ -16,7 +16,6 @@ import (
 const (
 	gpuFmtDepth32Float  uintptr = 252
 	gpuCmpLess          uintptr = 1
-	gpuCmpAlways        uintptr = 7
 	gpuResStorageShared uintptr = 0
 	gpuIndexTypeUInt32  uintptr = 1
 )

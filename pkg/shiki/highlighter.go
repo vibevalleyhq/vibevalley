@@ -91,37 +91,6 @@ func NewHighlighter(opts ...Option) *Highlighter {
 	return h
 }
 
-// RegisterAlias maps alias -> target (case-insensitive) and clears the highlight cache.
-func (h *Highlighter) RegisterAlias(alias, target string) {
-	a := strings.ToLower(strings.TrimSpace(alias))
-	t := strings.ToLower(strings.TrimSpace(target))
-	if a == "" || t == "" {
-		return
-	}
-	h.mu.Lock()
-	h.aliases[a] = t
-	h.mu.Unlock()
-	h.cache.Clear()
-}
-
-// RegisterLexer registers a custom chroma.Lexer under canonical name and optional aliases.
-func (h *Highlighter) RegisterLexer(canonical string, lexer chroma.Lexer, aliases ...string) {
-	name := strings.ToLower(strings.TrimSpace(canonical))
-	if name == "" || lexer == nil {
-		return
-	}
-	h.mu.Lock()
-	h.customLexer[name] = lexer
-	for _, alias := range aliases {
-		a := strings.ToLower(strings.TrimSpace(alias))
-		if a != "" {
-			h.aliases[a] = name
-		}
-	}
-	h.mu.Unlock()
-	h.cache.Clear()
-}
-
 // RegisterTheme registers or replaces a custom Theme and clears the highlight cache.
 func (h *Highlighter) RegisterTheme(theme *Theme) error {
 	if theme == nil || strings.TrimSpace(theme.Name) == "" || theme.style == nil {
@@ -160,15 +129,6 @@ func (h *Highlighter) Theme(name string) (*Theme, bool) {
 		return t, true
 	}
 	return ResolveBuiltinTheme(name)
-}
-
-// LoadedThemes returns the names of explicitly registered themes in insertion order.
-func (h *Highlighter) LoadedThemes() []string {
-	h.mu.RLock()
-	defer h.mu.RUnlock()
-	out := make([]string, len(h.themeOrder))
-	copy(out, h.themeOrder)
-	return out
 }
 
 // ResolveLanguage resolves a language name or alias to its canonical name and reports whether
@@ -216,11 +176,6 @@ func (h *Highlighter) lookupLexer(resolved string) chroma.Lexer {
 	return resolveChromaLexer(resolved, custom)
 }
 
-// ClearCache evicts all cached highlight results.
-func (h *Highlighter) ClearCache() {
-	h.cache.Clear()
-}
-
 // CacheStats returns bounded LRU cache statistics.
 func (h *Highlighter) CacheStats() cache.ByteCacheStats {
 	return h.cache.ByteStats()
@@ -250,15 +205,6 @@ func (h *Highlighter) Highlight(code, language, themeName string) (*HighlightedC
 	return result, nil
 }
 
-// HighlightLines is a convenience helper returning just the highlighted lines.
-func (h *Highlighter) HighlightLines(code, language, themeName string) ([]HighlightedLine, error) {
-	res, err := h.Highlight(code, language, themeName)
-	if err != nil {
-		return nil, err
-	}
-	return res.Lines, nil
-}
-
 // HighlightMode highlights code using VibeValley's built-in warm dark (dark=true) or
 // warm light (dark=false) theme. Never returns an error and never panics.
 func (h *Highlighter) HighlightMode(code, language string, dark bool) *HighlightedCode {
@@ -271,11 +217,6 @@ func (h *Highlighter) HighlightMode(code, language string, dark bool) *Highlight
 		return plainHighlightedCode(code, language, ThemeForMode(dark))
 	}
 	return res
-}
-
-// Highlight is a package-level convenience using DefaultHighlighter().
-func Highlight(code, language, themeName string) (*HighlightedCode, error) {
-	return DefaultHighlighter().Highlight(code, language, themeName)
 }
 
 // HighlightMode is a package-level convenience using DefaultHighlighter().
@@ -383,16 +324,6 @@ func (s *StreamHighlighter) Reset() {
 	s.hasTrailingCache = false
 	s.trailingText = ""
 	s.trailingLine = HighlightedLine{}
-}
-
-// Reconfigure updates language or theme, resetting cached lines only when they actually change.
-func (s *StreamHighlighter) Reconfigure(language, themeName string) {
-	normLang := strings.TrimSpace(language)
-	normTheme := strings.TrimSpace(themeName)
-	if s.language == normLang && s.themeName == normTheme {
-		return
-	}
-	s.initState(normLang, normTheme)
 }
 
 // TotalLinesTokenized returns the cumulative number of lines tokenized across all streaming updates.

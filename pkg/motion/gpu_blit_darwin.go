@@ -274,10 +274,6 @@ func (g *motionGPUHost) UploadRGBA(targetID int, img *image.RGBA, decodeSRGB, un
 	return nil
 }
 
-func (g *motionGPUHost) ReadbackBitmap(targetID int) *ui.Bitmap {
-	return g.ReadbackBitmapScaled(targetID, 0, 0)
-}
-
 func (g *motionGPUHost) ReadbackBitmapScaled(targetID, maxW, maxH int) *ui.Bitmap {
 	if g == nil {
 		return nil

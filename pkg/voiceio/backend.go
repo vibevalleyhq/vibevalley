@@ -44,11 +44,6 @@ func NewEngine(backend Backend) *Engine {
 	return e
 }
 
-// Backend returns the underlying platform or test backend.
-func (e *Engine) Backend() Backend {
-	return e.backend
-}
-
 // AECMode reports the echo-cancellation mode supported by the backend.
 func (e *Engine) AECMode() AECMode {
 	return e.backend.AECMode()
@@ -100,11 +95,6 @@ func (e *Engine) AppendBytes(pcm []byte) error {
 	return e.backend.AppendBytes(pcm)
 }
 
-// PlaybackState returns the current playback state snapshot.
-func (e *Engine) PlaybackState() PlaybackState {
-	return e.backend.PlaybackState()
-}
-
 // QueuedSeconds returns seconds of audio currently queued in the output driver.
 func (e *Engine) QueuedSeconds() float64 {
 	return e.backend.PlaybackState().QueuedSeconds
@@ -133,11 +123,6 @@ func (e *Engine) CaptureRead() ([]byte, error) {
 		return nil, err
 	}
 	return buf[:n], nil
-}
-
-// CaptureReadInto reads available complete 20 ms frames into dst.
-func (e *Engine) CaptureReadInto(dst []byte) (int, error) {
-	return e.backend.CaptureRead(dst)
 }
 
 // CaptureStop halts microphone capture and clears buffered capture audio.

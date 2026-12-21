@@ -221,10 +221,6 @@ const (
 func (r *Read) Document(scope, id, kind string) (*Document, error) {
 	return queryOptRow(r.ctx, r.exec, sqlGetDocument, scanDocument, scope, id, kind)
 }
-func (r *Read) DocumentsByKind(scope, kind string) ([]Document, error) {
-	p, err := r.QueryDocuments(specDocumentsByKind(scope, kind))
-	return p.Items, err
-}
 func (r *Read) DocumentsByScope(scope, id string) ([]Document, error) {
 	p, err := r.QueryDocuments(specDocumentsByScope(scope, id))
 	return p.Items, err

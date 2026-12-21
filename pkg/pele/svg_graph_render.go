@@ -26,15 +26,6 @@ func ClampPositiveOpt(value *float64, fallback float64) float64 {
 	return fallback
 }
 
-func HollowOn(markers, fillShape, bg string) string {
-	color, ok := ExtractCSSProp(fillShape, "fill")
-	color = strings.TrimSpace(color)
-	if !ok || color == "" {
-		return markers
-	}
-	return strings.ReplaceAll(markers, fmt.Sprintf(` fill="%s"`, bg), fmt.Sprintf(` fill="%s"`, color))
-}
-
 func GroupCNode(dir *layout.Dir, padX, padTop, padBottom, minW float64) layout.CNode {
 	c := layout.NewCNode(0, 0, -1)
 	c.IsGroup = true

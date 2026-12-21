@@ -22,9 +22,6 @@ type Point2 struct {
 	Y float64 `json:"y"`
 }
 
-// Pt2 is an alias for Point2.
-type Pt2 = Point2
-
 // ZeroPoint is the origin (0, 0).
 var ZeroPoint = Point2{}
 

@@ -100,15 +100,6 @@ func WithLLM(store *durable.Store, client ai.ModelClient, model string) *Compact
 	return NewCompactor(store, &LlmSummarizer{Client: client, Model: model})
 }
 
-// WithSummarizer returns a new Compactor sharing the same store and thresholds with a custom Summarizer.
-func (c *Compactor) WithSummarizer(summarizer Summarizer) *Compactor {
-	out := NewCompactor(c.store, summarizer)
-	out.SoftTokens = c.SoftTokens
-	out.HardTokens = c.HardTokens
-	out.KeepRecent = c.KeepRecent
-	return out
-}
-
 // Compact compacts visible entries in conv up to explicit (or len-keep-1 when nil).
 func (c *Compactor) Compact(ctx context.Context, conv string, level Level, explicit *int64) (*durable.Entry, error) {
 	var current durable.Conversation
@@ -235,13 +226,4 @@ func (c *Compactor) BeforeRequest(ctx context.Context, conv string) error {
 		}
 	}
 	return nil
-}
-
-// Wait blocks until all background soft compaction tasks have completed.
-func (c *Compactor) Wait() {
-	c.mu.Lock()
-	for len(c.active) > 0 {
-		c.idleCond.Wait()
-	}
-	c.mu.Unlock()
 }

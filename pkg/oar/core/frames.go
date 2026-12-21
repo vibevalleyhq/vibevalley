@@ -167,11 +167,6 @@ func (f *Frames) Extras(kind string, path []string, raw json.RawMessage) []json.
 	return events
 }
 
-// ClassifyFailure maps an error/failure reason string into a coarse failure class.
-func ClassifyFailure(reason string) string {
-	return string(ParseFailure(reason).Class)
-}
-
 func mustJSON(v any) json.RawMessage {
 	b, _ := json.Marshal(v)
 	return b

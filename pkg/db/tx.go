@@ -12,8 +12,6 @@ import (
 // accumulated inside a transaction and returned only after commit succeeds.
 type DirtyMask uint64
 
-const DirtyMaskNone DirtyMask = 0
-
 // DirtyBit returns a DirtyMask with bit n set (0 <= n < 64).
 func DirtyBit(n uint) DirtyMask {
 	if n >= 64 {
@@ -22,17 +20,11 @@ func DirtyBit(n uint) DirtyMask {
 	return DirtyMask(1) << n
 }
 
-// IsEmpty reports whether no dirty bits are set.
-func (m DirtyMask) IsEmpty() bool { return m == 0 }
-
 // Has reports whether all bits in other are set in m.
 func (m DirtyMask) Has(other DirtyMask) bool { return (m & other) == other }
 
 // Or returns the bitwise union of m and other.
 func (m DirtyMask) Or(other DirtyMask) DirtyMask { return m | other }
-
-// SliceMask is an ergonomic alias for DirtyMask used by StateFeed projection callers.
-type SliceMask = DirtyMask
 
 // PostCommitHooks collects dirty bitmasks and FIFO callbacks during a write transaction.
 // Side effects MUST NOT run while a transaction is uncommitted or after rollback:
@@ -68,36 +60,6 @@ func (h *PostCommitHooks) OnCommit(fn func()) {
 	h.mu.Lock()
 	h.callbacks = append(h.callbacks, fn)
 	h.mu.Unlock()
-}
-
-// DirtyMask returns the accumulated dirty mask recorded so far.
-func (h *PostCommitHooks) DirtyMask() DirtyMask {
-	if h == nil {
-		return 0
-	}
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	return h.dirty
-}
-
-// CallbackCount returns the number of queued post-commit callbacks.
-func (h *PostCommitHooks) CallbackCount() int {
-	if h == nil {
-		return 0
-	}
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	return len(h.callbacks)
-}
-
-// IsEmpty reports whether no dirty bits or callbacks have been recorded.
-func (h *PostCommitHooks) IsEmpty() bool {
-	if h == nil {
-		return true
-	}
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	return h.dirty == 0 && len(h.callbacks) == 0
 }
 
 // Fire executes all queued callbacks in FIFO registration order and returns the accumulated DirtyMask.
@@ -149,9 +111,6 @@ func (t *Tx) Backend() Backend { return t.backend }
 
 // SQLTx returns the underlying *sql.Tx.
 func (t *Tx) SQLTx() *sql.Tx { return t.tx }
-
-// Hooks returns the transaction's PostCommitHooks collector.
-func (t *Tx) Hooks() *PostCommitHooks { return t.hooks }
 
 // MarkDirty accumulates mask into the transaction's post-commit dirty set.
 func (t *Tx) MarkDirty(mask DirtyMask) { t.hooks.MarkDirty(mask) }
@@ -279,9 +238,6 @@ func (kl *KeyLock[K]) Lock(key K) func() {
 	}
 }
 
-// DefaultCASAttempts matches crates/store-sql's default bounded CAS retry budget.
-const DefaultCASAttempts = 5
-
 const (
 	retryBackoffBase = 2 * time.Millisecond
 	retryBackoffMax  = 50 * time.Millisecond
@@ -387,47 +343,4 @@ func RunTxRetry[T any](ctx context.Context, pool *SqlPool, opts TxOptions, fn fu
 	}
 
 	return zero, 0, nil
-}
-
-// EventCollector stages strongly typed domain events of type E inside a transaction,
-// returning them ONLY if the transaction commits. Retried or rolled-back attempts discard staged events.
-type EventCollector[E any] struct {
-	events []E
-}
-
-// Emit stages a typed domain event for post-commit delivery.
-func (c *EventCollector[E]) Emit(ev E) {
-	c.events = append(c.events, ev)
-}
-
-// EmitAll stages multiple typed domain events in order for post-commit delivery.
-func (c *EventCollector[E]) EmitAll(evs []E) {
-	c.events = append(c.events, evs...)
-}
-
-// RunTxWithEvents executes fn inside a bounded CAS retry transaction and returns
-// (value, dirtyMask, committedEvents, err). Events staged during rolled-back or retried
-// attempts are discarded and never leak.
-func RunTxWithEvents[T any, E any](
-	ctx context.Context,
-	pool *SqlPool,
-	opts TxOptions,
-	fn func(tx *Tx, events *EventCollector[E]) (T, error),
-) (T, DirtyMask, []E, error) {
-	var committed []E
-	val, dirty, err := RunTxRetry(ctx, pool, opts, func(tx *Tx) (T, error) {
-		collector := &EventCollector[E]{}
-		res, err := fn(tx, collector)
-		if err != nil {
-			return res, err
-		}
-		tx.OnCommit(func() {
-			committed = collector.events
-		})
-		return res, nil
-	})
-	if err != nil {
-		return val, 0, nil, err
-	}
-	return val, dirty, committed, nil
 }

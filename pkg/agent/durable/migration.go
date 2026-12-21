@@ -2,8 +2,6 @@ package durable
 
 import (
 	"context"
-	"database/sql"
-	"fmt"
 
 	"vibevalley.dev/vibevalley/pkg/db"
 )
@@ -264,52 +262,4 @@ func HasPendingMigrations(ctx context.Context, pool *db.SqlPool) (bool, error) {
 		return false, WrapError(ErrSQL, "check pending durable migrations", err)
 	}
 	return pending, nil
-}
-
-// MigrateDB applies durable migrations directly to a raw *sql.DB (SQLite dialect).
-func MigrateDB(ctx context.Context, sqlDB *sql.DB) error {
-	if sqlDB == nil {
-		return NewError(ErrInvalid, "sql.DB is nil")
-	}
-	createHistory := fmt.Sprintf(
-		`CREATE TABLE IF NOT EXISTS "%s" ("version" TEXT NOT NULL PRIMARY KEY, "applied_at" BIGINT NOT NULL)`,
-		MigrationHistoryTable,
-	)
-	if _, err := sqlDB.ExecContext(ctx, createHistory); err != nil {
-		return WrapError(ErrSQL, "create migration history table", err)
-	}
-	var existing string
-	err := sqlDB.QueryRowContext(
-		ctx,
-		fmt.Sprintf(`SELECT "version" FROM "%s" WHERE "version" = ?`, MigrationHistoryTable),
-		MigrationVersion,
-	).Scan(&existing)
-	if err == nil {
-		return nil
-	}
-	if err != sql.ErrNoRows {
-		return WrapError(ErrSQL, "check migration history", err)
-	}
-
-	tx, err := sqlDB.BeginTx(ctx, nil)
-	if err != nil {
-		return WrapError(ErrSQL, "begin durable migration tx", err)
-	}
-	if _, err := tx.ExecContext(ctx, DurableTablesDDL); err != nil {
-		_ = tx.Rollback()
-		return WrapError(ErrSQL, "execute durable DDL", err)
-	}
-	if _, err := tx.ExecContext(
-		ctx,
-		fmt.Sprintf(`INSERT INTO "%s" ("version", "applied_at") VALUES (?, ?)`, MigrationHistoryTable),
-		MigrationVersion,
-		NowMS()/1000,
-	); err != nil {
-		_ = tx.Rollback()
-		return WrapError(ErrSQL, "record durable migration version", err)
-	}
-	if err := tx.Commit(); err != nil {
-		return WrapError(ErrSQL, "commit durable migration", err)
-	}
-	return nil
 }

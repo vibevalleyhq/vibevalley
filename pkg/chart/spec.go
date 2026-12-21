@@ -13,16 +13,7 @@ import (
 func FloatPtr(v float64) *float64 { return new(v) }
 
 //go:fix inline
-func BoolPtr(v bool) *bool { return new(v) }
-
-//go:fix inline
 func StringPtr(s string) *string { return new(s) }
-
-//go:fix inline
-func IntPtr(v int) *int { return new(v) }
-
-//go:fix inline
-func Uint8Ptr(v uint8) *uint8 { return new(v) }
 
 func unmarshalEnum[T ~string](data []byte, dst *T, name string, valid ...T) error {
 	var s string

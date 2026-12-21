@@ -3,10 +3,9 @@ package oar
 import (
 	"vibevalley.dev/vibevalley/pkg/oar/acp"
 	"vibevalley.dev/vibevalley/pkg/oar/core"
-	"vibevalley.dev/vibevalley/pkg/oar/mcp"
 )
 
-// Registry holds registered coding-agent Runtime implementations and MCP host helpers.
+// Registry holds registered coding-agent Runtime implementations.
 type Registry struct {
 	runtimes []core.Runtime
 }
@@ -38,38 +37,6 @@ func (r *Registry) Require(id string) (core.Runtime, error) {
 		return rt, nil
 	}
 	return nil, core.UnknownRuntimeError(id)
-}
-
-func (r *Registry) ListMcpHosts(desired *mcp.McpServerConfig) []McpHostReport {
-	return ListMcpHosts(desired)
-}
-
-func (r *Registry) McpStatus(host McpHostId, desired *mcp.McpServerConfig) McpHostReport {
-	return McpStatus(host, desired)
-}
-
-func (r *Registry) InstallMcpHost(host McpHostId, cfg *mcp.McpServerConfig) (McpHostReport, error) {
-	return InstallMcpHost(host, cfg)
-}
-
-func (r *Registry) UninstallMcpHost(host McpHostId, serverName string) (McpHostReport, error) {
-	return UninstallMcpHost(host, serverName)
-}
-
-func (r *Registry) ListHostMcpServers(host McpHostId) ([]HostMcpServer, error) {
-	return ListHostMcpServers(host)
-}
-
-func (r *Registry) UpsertHostMcpServer(host McpHostId, previousName *string, cfg *mcp.McpServerConfig, enabled bool) (HostMcpServer, error) {
-	return UpsertHostMcpServer(host, previousName, cfg, enabled)
-}
-
-func (r *Registry) SetHostMcpServerEnabled(host McpHostId, serverName string, enabled bool) (HostMcpServer, error) {
-	return SetHostMcpServerEnabled(host, serverName, enabled)
-}
-
-func (r *Registry) RemoveHostMcpServer(host McpHostId, serverName string) error {
-	return RemoveHostMcpServer(host, serverName)
 }
 
 // DefaultRuntimes returns a Registry populated with every built-in runtime:

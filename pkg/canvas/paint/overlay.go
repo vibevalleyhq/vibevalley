@@ -368,24 +368,6 @@ func paintOverlayWorldContents(
 	}
 }
 
-// PaintPresencesIntoPainter draws all static collaborator viewports, regions, and cursors in world space.
-func PaintPresencesIntoPainter(p *ui.Painter, doc *canvas.BoardDoc, pal *WhiteboardPalette, zoom float32, dismissedNotes map[string]struct{}) {
-	for i := range doc.Presences {
-		pr := &doc.Presences[i]
-		col := pal.ResolvePresenceColor(pr)
-		pose := canvas.AnimatedPresencePoseFromPresence(pr)
-		if pose.Viewport != nil {
-			if r, ok := pose.Viewport.Rect(); ok {
-				paintPresenceViewportUI(p, r, pr, col, zoom, false, pal)
-			}
-		}
-		if r, ok := pose.RegionRect(pr.Kind); ok {
-			paintPresenceRegionUI(p, r, pr, col, zoom, pal, false)
-		}
-		paintPresenceCursorUI(p, pr, pose, pal, zoom, dismissedNotes, false)
-	}
-}
-
 func paintPresenceViewportUI(p *ui.Painter, rect canvas.Rect2, pr *canvas.Presence, color style.Color, zoom float32, isFollowed bool, pal *WhiteboardPalette) {
 	inv := float32(1.0) / float32(math.Max(float64(zoom), 0.25))
 	fillAlpha := float32(0.018)

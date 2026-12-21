@@ -2,7 +2,6 @@ package oar
 
 import (
 	"path/filepath"
-	"slices"
 	"strings"
 )
 
@@ -227,9 +226,4 @@ func LookupRuntimeDescriptor(runtimeID string) (*RuntimeDescriptor, bool) {
 		}
 	}
 	return nil, false
-}
-
-// AllRuntimeDescriptors returns a copy of all registered RuntimeDescriptors.
-func AllRuntimeDescriptors() []RuntimeDescriptor {
-	return slices.Clone(builtinRuntimeDescriptors)
 }

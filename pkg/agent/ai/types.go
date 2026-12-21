@@ -43,13 +43,6 @@ type Message struct {
 	Parts      []ContentPart `json:"parts,omitempty"`
 }
 
-// StringPtr returns a pointer to s.
-//
-//go:fix inline
-func StringPtr(s string) *string {
-	return new(s)
-}
-
 // SystemMessage constructs a system-role message.
 func SystemMessage(text string) Message {
 	return Message{

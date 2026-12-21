@@ -14,7 +14,6 @@ type TurnOutcome string
 
 const (
 	TurnCompleted TurnOutcome = "completed"
-	TurnAborted   TurnOutcome = "aborted"
 	TurnFailed    TurnOutcome = "failed"
 	TurnTooLong   TurnOutcome = "too_long"
 )
@@ -61,22 +60,6 @@ func AssistantAgentMessage(msg ai.Message) AgentMessage {
 // ToolResultAgentMessage creates a pi.tool_result AgentMessage.
 func ToolResultAgentMessage(callID, text string) AgentMessage {
 	return NewAgentMessage("pi.tool_result", ai.ToolMessage(callID, text))
-}
-
-// AgentMessageFromMessage converts an ai.Message to an AgentMessage by role.
-func AgentMessageFromMessage(msg ai.Message) AgentMessage {
-	kind := "pi.user"
-	switch msg.Role {
-	case ai.RoleSystem:
-		kind = "pi.system"
-	case ai.RoleUser:
-		kind = "pi.user"
-	case ai.RoleAssistant:
-		kind = "pi.assistant"
-	case ai.RoleTool:
-		kind = "pi.tool_result"
-	}
-	return NewAgentMessage(kind, msg)
 }
 
 // AgentEventKind discriminates live events emitted by the durable agent Engine.
@@ -161,17 +144,4 @@ func NewBrain(client ai.ModelClient, model, system string) *Brain {
 		System:   system,
 		MaxSteps: 200,
 	}
-}
-
-// Tool looks up a registered tool by name.
-func (b *Brain) Tool(name string) tools.Tool {
-	if b == nil {
-		return nil
-	}
-	for _, t := range b.Tools {
-		if t.Spec().Name == name {
-			return t
-		}
-	}
-	return nil
 }

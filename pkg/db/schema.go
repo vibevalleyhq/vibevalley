@@ -12,18 +12,6 @@ import (
 // default ceiling as well as PostgreSQL's 65,535 limit.
 const MaxSQLBindParams = 900
 
-// BatchChunkRows returns the maximum rows per batch statement given colsPerRow parameters.
-func BatchChunkRows(colsPerRow int) int {
-	if colsPerRow <= 0 {
-		return MaxSQLBindParams
-	}
-	rows := MaxSQLBindParams / colsPerRow
-	if rows < 1 {
-		return 1
-	}
-	return rows
-}
-
 // EncodeJSON marshals value as compact JSON text for a TEXT/JSON column.
 func EncodeJSON[T any](value T) (string, error) {
 	b, err := json.Marshal(value)

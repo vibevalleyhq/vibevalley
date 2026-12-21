@@ -45,11 +45,6 @@ func TestConfigURLParsingAndRedaction(t *testing.T) {
 	if _, err := db.ParseDatabaseURL("mysql://localhost/db"); err == nil {
 		t.Fatalf("expected error for mysql url")
 	}
-
-	encoded := db.SQLiteFileURL("/tmp/My App/state #1.db")
-	if encoded != "sqlite:///tmp/My%20App/state%20%231.db?mode=rwc" {
-		t.Fatalf("unexpected encoded url: %s", encoded)
-	}
 }
 
 func TestSQLiteSplitPoolsWALConcurrencyAndPragmas(t *testing.T) {
@@ -177,29 +172,27 @@ func TestPostCommitHooksFIFOAndCASRetry(t *testing.T) {
 		t.Fatalf("schema: %v", err)
 	}
 
-	// Rolled-back tx must NOT fire hooks or return staged events.
+	// Rolled-back tx must NOT fire hooks.
 	var fired int
-	_, _, _, err = db.RunTxWithEvents[int, string](ctx, pool, db.TxOptions{MaxAttempts: 1}, func(tx *db.Tx, evs *db.EventCollector[string]) (int, error) {
+	_, _, err = db.RunTxRetry[int](ctx, pool, db.TxOptions{MaxAttempts: 1}, func(tx *db.Tx) (int, error) {
 		tx.MarkDirty(db.DirtyBit(1))
 		tx.OnCommit(func() { fired++ })
-		evs.Emit("should-not-leak")
 		return 0, errors.New("abort")
 	})
 	if err == nil || fired != 0 {
 		t.Fatalf("expected rollback error and 0 fired hooks, got err=%v fired=%d", err, fired)
 	}
 
-	// Retried CAS tx discards hooks & events from failed attempt and fires FIFO on winning attempt.
+	// Retried CAS tx discards hooks from failed attempt and fires FIFO on winning attempt.
 	locks := db.NewKeyLock[string]()
 	var attempts atomic.Int32
 	var order []string
-	val, dirty, events, err := db.RunTxWithEvents[int64, string](ctx, pool, db.TxOptions{
+	val, dirty, err := db.RunTxRetry[int64](ctx, pool, db.TxOptions{
 		MaxAttempts: 4,
 		LockFn:      func() func() { return locks.Lock("c1") },
-	}, func(tx *db.Tx, evs *db.EventCollector[string]) (int64, error) {
+	}, func(tx *db.Tx) (int64, error) {
 		n := attempts.Add(1)
 		tx.MarkDirty(db.DirtyBit(2))
-		evs.Emit(fmt.Sprintf("attempt-%d", n))
 		tx.OnCommit(func() { order = append(order, fmt.Sprintf("first-%d", n)) })
 		tx.OnCommit(func() { order = append(order, fmt.Sprintf("second-%d", n)) })
 
@@ -216,11 +209,10 @@ func TestPostCommitHooksFIFOAndCASRetry(t *testing.T) {
 			actual := int64(1)
 			return 0, &db.RevisionConflictError{Table: "counters", ID: "c1", Expected: expectedRev, Actual: &actual}
 		}
-		evs.Emit("committed")
 		return expectedRev + 1, nil
 	})
 	if err != nil {
-		t.Fatalf("RunTxWithEvents retry failed: %v", err)
+		t.Fatalf("RunTxRetry failed: %v", err)
 	}
 	if val != 2 || attempts.Load() != 2 {
 		t.Fatalf("expected rev=2 after 2 attempts, got rev=%d attempts=%d", val, attempts.Load())
@@ -230,9 +222,6 @@ func TestPostCommitHooksFIFOAndCASRetry(t *testing.T) {
 	}
 	if len(order) != 2 || order[0] != "first-2" || order[1] != "second-2" {
 		t.Fatalf("expected FIFO hooks from winning attempt 2 only, got %v", order)
-	}
-	if len(events) != 2 || events[0] != "attempt-2" || events[1] != "committed" {
-		t.Fatalf("expected events from winning attempt 2 only, got %v", events)
 	}
 }
 

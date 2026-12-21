@@ -43,17 +43,6 @@ func EmptyLabel() Label {
 	return Label{}
 }
 
-func (l *Label) LineMiddle(i int) float64 {
-	if len(l.Heights) == 0 {
-		return (float64(i) + 0.5) * l.LineHeight
-	}
-	top := 0.0
-	for k := 0; k < i && k < len(l.Heights); k++ {
-		top += l.Heights[k]
-	}
-	return top + l.Heights[i]/2.0
-}
-
 func (l *Label) SingleLine(i int) Label {
 	w := l.Widths[i]
 	h := l.LineHeight

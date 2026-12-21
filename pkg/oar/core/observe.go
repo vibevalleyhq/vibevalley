@@ -1,11 +1,6 @@
 package core
 
 import (
-	"context"
-	"encoding/json"
-	"os/exec"
-	"runtime"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -193,83 +188,6 @@ func GraphOfRecords(rootID string, records []VoyageRecord) SessionGraph {
 	return g
 }
 
-// SessionResources reports live host memory (RSS in bytes) and process count for a runtime session's process tree.
-type SessionResources struct {
-	RSSBytes  uint64 `json:"rss"`
-	Processes int    `json:"processes"`
-}
-
-// ReadSessionResources inspects the OS process table (zero CGO) for sess.ProcessGroupID() and its descendants.
-// Returns (nil, nil) when the session runs in-process, has already exited, or runs on an unsupported OS.
-func ReadSessionResources(ctx context.Context, sess Session) (*SessionResources, error) {
-	if sess == nil || runtime.GOOS == "windows" {
-		return nil, nil
-	}
-	pgidPtr := sess.ProcessGroupID()
-	if pgidPtr == nil || *pgidPtr == 0 {
-		return nil, nil
-	}
-	target := int(*pgidPtr)
-
-	out, err := exec.CommandContext(ctx, "ps", "-axo", "pid=,ppid=,pgid=,rss=").Output()
-	if err != nil {
-		return nil, nil
-	}
-	type procRow struct {
-		pid  int
-		ppid int
-		pgid int
-		rssK uint64
-	}
-	var rows []procRow
-	inTree := map[int]bool{}
-	for line := range strings.SplitSeq(string(out), "\n") {
-		fields := strings.Fields(line)
-		if len(fields) < 4 {
-			continue
-		}
-		pid, err1 := strconv.Atoi(fields[0])
-		ppid, err2 := strconv.Atoi(fields[1])
-		pgid, err3 := strconv.Atoi(fields[2])
-		rssK, err4 := strconv.ParseUint(fields[3], 10, 64)
-		if err1 != nil || err2 != nil || err3 != nil || err4 != nil {
-			continue
-		}
-		rows = append(rows, procRow{pid: pid, ppid: ppid, pgid: pgid, rssK: rssK})
-		if pid == target || pgid == target {
-			inTree[pid] = true
-		}
-	}
-	if len(inTree) == 0 {
-		return nil, nil
-	}
-	// Propagate descendant membership across child process groups.
-	for changed := true; changed; {
-		changed = false
-		for _, r := range rows {
-			if !inTree[r.pid] && inTree[r.ppid] {
-				inTree[r.pid] = true
-				changed = true
-			}
-		}
-	}
-	var totalRSS uint64
-	count := 0
-	for _, r := range rows {
-		if inTree[r.pid] {
-			count++
-			totalRSS = satAdd(totalRSS, r.rssK*1024)
-		}
-	}
-	if count == 0 {
-		return nil, nil
-	}
-	return &SessionResources{
-		RSSBytes:  totalRSS,
-		Processes: count,
-	}, nil
-}
-
 // SuggestedVersionEntry records the recommended minimum CLI version for current flagship models.
 type SuggestedVersionEntry struct {
 	RuntimeID  string `json:"runtimeId"`
@@ -296,34 +214,6 @@ var builtinSuggestedVersions = []SuggestedVersionEntry{
 	{RuntimeID: "minimax-code", MinVersion: "0.8.8", Reason: "ACP session handshake, per-model thinking effort options, and quota endpoint"},
 	{RuntimeID: "pi", MinVersion: "1.9.0", Reason: "RPC thinking levels, extension command dispositions, and compaction"},
 	{RuntimeID: "qwen", MinVersion: "0.27.0", Reason: "SDK stream-json channel and context usage readback"},
-}
-
-// SuggestedVersions returns a copy of the built-in per-runtime recommended minimum versions.
-func SuggestedVersions() []SuggestedVersionEntry {
-	return slices.Clone(builtinSuggestedVersions)
-}
-
-// ParseSuggestedVersions decodes a JSON map or array of suggested minimum versions.
-func ParseSuggestedVersions(data []byte) ([]SuggestedVersionEntry, error) {
-	var arr []SuggestedVersionEntry
-	if err := json.Unmarshal(data, &arr); err == nil {
-		return arr, nil
-	}
-	var m map[string]struct {
-		MinVersion string `json:"minVersion"`
-		Reason     string `json:"reason"`
-	}
-	if err := json.Unmarshal(data, &m); err != nil {
-		return nil, err
-	}
-	out := make([]SuggestedVersionEntry, 0, len(m))
-	for k, v := range m {
-		out = append(out, SuggestedVersionEntry{RuntimeID: k, MinVersion: v.MinVersion, Reason: v.Reason})
-	}
-	slices.SortFunc(out, func(a, b SuggestedVersionEntry) int {
-		return strings.Compare(a.RuntimeID, b.RuntimeID)
-	})
-	return out, nil
 }
 
 // CheckSuggestedVersion compares an Installation against the built-in suggested version floor.

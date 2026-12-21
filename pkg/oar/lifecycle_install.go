@@ -13,9 +13,8 @@ import (
 )
 
 const (
-	defaultInstallTimeout     = 5 * time.Minute
-	defaultUpdateCheckTimeout = 20 * time.Second
-	defaultUpgradeTimeout     = 10 * time.Minute
+	defaultInstallTimeout = 5 * time.Minute
+	defaultUpgradeTimeout = 10 * time.Minute
 )
 
 // InstallUnsupportedReason explains why OAR cannot execute a vendor installer on this machine.
@@ -346,96 +345,21 @@ func InstallRuntime(ctx context.Context, rt core.Runtime, opts InstallOptions) I
 	}
 }
 
-// UpdateCheck describes whether a newer version is available from the runtime's own update channel.
-type UpdateCheck struct {
-	Kind            string `json:"kind"` // "ok" or "unavailable"
-	Installed       string `json:"installed,omitempty"`
-	Latest          string `json:"latest,omitempty"`
-	UpdateAvailable bool   `json:"updateAvailable,omitempty"`
-	Source          string `json:"source,omitempty"`
-	Reason          string `json:"reason,omitempty"`
-	Detail          string `json:"detail,omitempty"`
-}
-
-// UpgradeOptions bounds a CheckRuntimeUpdate or UpgradeRuntime call.
+// UpgradeOptions bounds an UpgradeRuntime call.
 type UpgradeOptions struct {
 	Timeout time.Duration
 }
 
 // UpgradeResult reports the outcome of UpgradeRuntime, judged by before/after executable versions.
 type UpgradeResult struct {
-	Kind     string       `json:"kind"` // "upgraded", "current", "unchanged", "failed", or "unsupported"
-	From     string       `json:"from,omitempty"`
-	To       string       `json:"to,omitempty"`
-	Version  string       `json:"version,omitempty"`
-	Output   string       `json:"output,omitempty"`
-	ExitCode *int         `json:"exitCode,omitempty"`
-	Reason   string       `json:"reason,omitempty"`
-	Detail   string       `json:"detail,omitempty"`
-	Check    *UpdateCheck `json:"check,omitempty"`
-}
-
-func isPackageManagerPath(binPath string) bool {
-	lower := strings.ToLower(filepath.ToSlash(binPath))
-	return strings.Contains(lower, "/cellar/") ||
-		strings.Contains(lower, "/homebrew/") ||
-		strings.Contains(lower, "linuxbrew") ||
-		strings.Contains(lower, "/nix/store/") ||
-		strings.Contains(lower, "winget")
-}
-
-// CheckRuntimeUpdate inspects the installed runtime and reports whether it is managed by a package manager
-// or queries its npm / native version source when non-mutating check commands exist.
-func CheckRuntimeUpdate(ctx context.Context, rt core.Runtime, opts UpgradeOptions) UpdateCheck {
-	if rt == nil {
-		return UpdateCheck{Kind: "unavailable", Reason: "unsupported_installation", Detail: "runtime is nil"}
-	}
-	inst := rt.Installation(ctx)
-	if inst.Kind != core.InstallAvailable || inst.Path == "" || inst.Path == "(built in)" {
-		return UpdateCheck{Kind: "unavailable", Reason: "unsupported_installation", Detail: rt.ID() + " is not an installed executable"}
-	}
-	if inst.Version == nil || strings.TrimSpace(*inst.Version) == "" {
-		return UpdateCheck{Kind: "unavailable", Reason: "version_unreadable", Detail: "installed executable reported no version"}
-	}
-	installed := strings.TrimSpace(*inst.Version)
-	if isPackageManagerPath(inst.Path) {
-		return UpdateCheck{
-			Kind:      "unavailable",
-			Reason:    "package_manager",
-			Detail:    "installation is owned by a system package manager: " + inst.Path,
-			Installed: installed,
-		}
-	}
-
-	leaf, _ := resolveLeafInstallSpec(rt.ID())
-	if leaf != nil && leaf.kind == "npm" {
-		timeout := opts.Timeout
-		if timeout <= 0 {
-			timeout = defaultUpdateCheckTimeout
-		}
-		cCtx, cancel := context.WithTimeout(ctx, timeout)
-		defer cancel()
-		out, err := exec.CommandContext(cCtx, "npm", "view", leaf.npmPackage, "version").Output()
-		if err != nil {
-			return UpdateCheck{Kind: "unavailable", Reason: "lookup_failed", Detail: err.Error(), Source: "npm view " + leaf.npmPackage}
-		}
-		latest := strings.TrimSpace(string(out))
-		if latest == "" {
-			return UpdateCheck{Kind: "unavailable", Reason: "version_unreadable", Source: "npm view " + leaf.npmPackage}
-		}
-		return UpdateCheck{
-			Kind:            "ok",
-			Installed:       installed,
-			Latest:          latest,
-			UpdateAvailable: latest != installed,
-			Source:          "npm view " + leaf.npmPackage,
-		}
-	}
-	return UpdateCheck{
-		Kind:   "unavailable",
-		Reason: "lookup_failed",
-		Detail: "use UpgradeRuntime to invoke " + rt.ID() + "'s native updater directly",
-	}
+	Kind     string `json:"kind"` // "upgraded", "current", "unchanged", "failed", or "unsupported"
+	From     string `json:"from,omitempty"`
+	To       string `json:"to,omitempty"`
+	Version  string `json:"version,omitempty"`
+	Output   string `json:"output,omitempty"`
+	ExitCode *int   `json:"exitCode,omitempty"`
+	Reason   string `json:"reason,omitempty"`
+	Detail   string `json:"detail,omitempty"`
 }
 
 func nativeUpgradeCommand(runtimeID string, inst core.Installation) ([]string, string) {

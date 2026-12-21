@@ -3,7 +3,6 @@ package pele
 import (
 	"fmt"
 	"math"
-	"sort"
 	"strings"
 
 	"vibevalley.dev/vibevalley/pkg/pele/layout"
@@ -388,87 +387,4 @@ func LoopPath(cx, cy, w, h float64, k int, sideways bool, base, trim, labelW, la
 		ep.EDX, ep.EDY = -reach/l, -spread/l
 	}
 	return ep
-}
-
-type routeEndEntry struct {
-	ei     int
-	at     int
-	toward float64
-}
-
-func SpreadRouteEnds(cnodes []layout.CNode, cedges []layout.CEdge, nodeSize func(int) (float64, float64), endMargin, endStep float64) {
-	sides := make(map[int][]routeEndEntry)
-	for ei := range cedges {
-		edge := &cedges[ei]
-		route := edge.Route
-		if edge.Src == edge.Dst || len(route) < 6 {
-			continue
-		}
-		for _, at := range [2]int{0, len(route) - 3} {
-			node := edge.Dst
-			if at == 0 {
-				node = edge.Src
-			}
-			c := &cnodes[node]
-			dx := route[at] - c.X
-			dy := route[at+1] - c.Y
-			next := at - 3
-			if at == 0 {
-				next = 3
-			}
-			side := -1
-			if math.Abs(math.Abs(dy)-c.H/2.0) < 0.5 {
-				if dy < 0 {
-					side = 0
-				} else {
-					side = 2
-				}
-			} else if math.Abs(math.Abs(dx)-c.W/2.0) < 0.5 {
-				if dx < 0 {
-					side = 3
-				} else {
-					side = 1
-				}
-			} else {
-				continue
-			}
-			toward := route[next+1]
-			if side%2 == 0 {
-				toward = route[next]
-			}
-			key := node*4 + side
-			sides[key] = append(sides[key], routeEndEntry{ei, at, toward})
-		}
-	}
-	keys := make([]int, 0, len(sides))
-	for k := range sides {
-		keys = append(keys, k)
-	}
-	sort.Ints(keys)
-	for _, key := range keys {
-		list := sides[key]
-		if len(list) < 2 {
-			continue
-		}
-		node := key >> 2
-		vertical := key%2 == 1
-		w, h := nodeSize(node)
-		dim := w
-		if vertical {
-			dim = h
-		}
-		span := dim - 2.0*endMargin
-		step := math.Max(0, math.Min(endStep, span/float64(len(list)-1)))
-		sort.Slice(list, func(i, j int) bool {
-			return list[i].toward < list[j].toward
-		})
-		for j, entry := range list {
-			offset := (float64(j) - float64(len(list)-1)/2.0) * step
-			if vertical {
-				cedges[entry.ei].Route[entry.at+1] = cnodes[node].Y + offset
-			} else {
-				cedges[entry.ei].Route[entry.at] = cnodes[node].X + offset
-			}
-		}
-	}
 }

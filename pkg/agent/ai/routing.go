@@ -91,14 +91,6 @@ func (c *RoutedModelClient) WithRetry(policy RetryPolicy) *RoutedModelClient {
 	return c
 }
 
-// WithHTTPClient overrides the shared HTTP client across targets and returns c for chaining.
-func (c *RoutedModelClient) WithHTTPClient(client *http.Client) *RoutedModelClient {
-	if client != nil {
-		c.client = client
-	}
-	return c
-}
-
 func (c *RoutedModelClient) completeTarget(ctx context.Context, target ResolvedTarget, req *ChatRequest, on func(Delta)) (*Completion, error) {
 	keyFn := StaticKey(target.Endpoint.Key)
 	switch target.Endpoint.Kind {

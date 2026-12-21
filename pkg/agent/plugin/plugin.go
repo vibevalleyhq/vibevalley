@@ -253,20 +253,6 @@ func (p *Plugin) Close() {
 	<-p.done
 }
 
-// Manifest returns the plugin's parsed manifest.
-func (p *Plugin) Manifest() Manifest { return p.manifest }
-
-// GrantedCapabilities returns a sorted copy of capabilities granted by the host.
-func (p *Plugin) GrantedCapabilities() []Capability {
-	out := make([]Capability, 0, len(p.caps))
-	for _, c := range AllCapabilities {
-		if p.caps[c] {
-			out = append(out, c)
-		}
-	}
-	return out
-}
-
 // Name implements agent.Extension.
 func (p *Plugin) Name() string {
 	return "vivian.plugin." + p.manifest.Name

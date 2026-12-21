@@ -43,28 +43,6 @@ func FromStore(store *durable.Store, provider BrainProvider) *Harness {
 	}
 }
 
-// WithCompactor configures a custom Compactor on the harness engine and returns h.
-func (h *Harness) WithCompactor(c *Compactor) *Harness {
-	h.engine.SetCompactor(c)
-	return h
-}
-
-// WithTelemetry attaches a durable TelemetrySink to the harness store and returns h.
-func (h *Harness) WithTelemetry(sink durable.TelemetrySink) *Harness {
-	h.store.SetTelemetry(sink)
-	return h
-}
-
-// SetTelemetry attaches a durable TelemetrySink to the harness store.
-func (h *Harness) SetTelemetry(sink durable.TelemetrySink) {
-	h.store.SetTelemetry(sink)
-}
-
-// TaskGraph builds a task graph snapshot rooted at rootConversationID (or global if empty).
-func (h *Harness) TaskGraph(ctx context.Context, rootConversationID string) (durable.TaskGraph, error) {
-	return h.store.TaskGraph(ctx, rootConversationID)
-}
-
 // Recover reconciles interrupted active tasks and activates the scheduler.
 func (h *Harness) Recover(ctx context.Context) error {
 	return h.scheduler.Recover(ctx)
@@ -354,11 +332,3 @@ func WrapSharedExecution(h *Harness) *SharedExecution {
 
 func (s *SharedExecution) Store() *durable.Store { return s.Harness.Store() }
 func (s *SharedExecution) Workers() *Workers     { return s.Harness.Workers() }
-
-func (s *SharedExecution) Entries(ctx context.Context, conv string) ([]durable.Entry, error) {
-	return s.Harness.Entries(ctx, conv)
-}
-
-func (s *SharedExecution) Recover(ctx context.Context) error {
-	return s.Harness.Recover(ctx)
-}
