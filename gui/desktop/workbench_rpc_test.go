@@ -89,9 +89,8 @@ func TestSettingsAllRPCsWired(t *testing.T) {
 	defer tester.Close()
 	tester.Frame()
 
-	prov := wb.Settings.ProviderConfigs[0]
-	_ = wb.Settings.UpdateProviderConfig(sh, prov, "sk-test-key")
-	_ = wb.Settings.VerifyProviderConfig(sh, prov)
+	wb.Settings.SaveProviders(sh)
+	wb.Settings.VerifyProvider(sh, "deepseek")
 	_ = wb.Settings.ConnectorLogin(sh, "feishu", "app-1", "sec-1")
 	_ = wb.Settings.ConnectorVerify(sh, "feishu", "123456")
 	_ = wb.Settings.ConnectorSetChannel(sh, "feishu", "general")

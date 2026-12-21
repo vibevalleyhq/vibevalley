@@ -80,19 +80,19 @@ func bindOfflineMossProviderScenes(t *testing.T, app *App) protocol.ProviderStat
 	t.Helper()
 	fakeKey := "offline-test-moss-token"
 	return callServerTyped[protocol.ProviderStatus](t, app, protocol.EndpointProviderUpdate, protocol.ProviderUpdate{
-		Connections: []protocol.ProviderConnectionUpdate{{
+		Providers: []protocol.ProviderItemUpdate{{
 			Id:      "moss",
 			Name:    "Offline MOSS Stub",
-			Adapter: protocol.ProviderConnectionAdapterMoss,
+			Kind:    protocol.ProviderKindMoss,
 			Enabled: true,
 			Key:     protocol.OptionalNullableString{Set: true, Value: &fakeKey},
 		}},
-		Image:         &protocol.ProviderBinding{Connection: "moss", Model: protocol.ImageModels[0]},
-		Speech:        &protocol.ProviderBinding{Connection: "moss", Model: protocol.SpeechModels[0]},
-		Speakers:      &protocol.ProviderBinding{Connection: "moss", Model: protocol.SpeakersModels[0]},
-		VoiceDesign:   &protocol.ProviderBinding{Connection: "moss", Model: protocol.VoiceDesignModels[0]},
-		Transcription: &protocol.ProviderBinding{Connection: "moss", Model: protocol.TranscriptionModels[0]},
-		Understanding: &protocol.ProviderBinding{Connection: "moss", Model: protocol.UnderstandingModels[0]},
+		Image:         &protocol.ProviderBinding{Provider: "moss", Model: protocol.ImageModels[0]},
+		Speech:        &protocol.ProviderBinding{Provider: "moss", Model: protocol.SpeechModels[0]},
+		Speakers:      &protocol.ProviderBinding{Provider: "moss", Model: protocol.SpeakersModels[0]},
+		VoiceDesign:   &protocol.ProviderBinding{Provider: "moss", Model: protocol.VoiceDesignModels[0]},
+		Transcription: &protocol.ProviderBinding{Provider: "moss", Model: protocol.TranscriptionModels[0]},
+		Understanding: &protocol.ProviderBinding{Provider: "moss", Model: protocol.UnderstandingModels[0]},
 	})
 }
 

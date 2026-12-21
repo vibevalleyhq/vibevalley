@@ -207,17 +207,17 @@ func TestMossLiveDualBrainFastToolsImageCaptureDelegationAndEmergencyStop(t *tes
 	prevProv := callServerTyped[protocol.ProviderStatus](t, app, protocol.EndpointProviderGet, nil)
 	_ = callServerTyped[protocol.ProviderStatus](t, app, protocol.EndpointProviderUpdate, protocol.ProviderUpdate{
 		Revision: prevProv.Revision,
-		Connections: []protocol.ProviderConnectionUpdate{{
+		Providers: []protocol.ProviderItemUpdate{{
 			Id:      "moss",
 			Name:    "MOSS",
-			Adapter: protocol.ProviderConnectionAdapterMoss,
+			Kind:    protocol.ProviderKindMoss,
 			Enabled: true,
 			Key:     protocol.SetString(fakeKey),
 			BaseUrl: protocol.SetString(wsBase),
 		}},
 		Live: &protocol.ProviderBinding{
-			Connection: "moss",
-			Model:      "moss-live-1.1",
+			Provider: "moss",
+			Model:    "moss-live-1.1",
 		},
 	})
 

@@ -880,7 +880,7 @@ func scanDiskBuildTaggedPurego(absRoot string, patterns []string, loadedFiles ma
 
 // checkSSOTInvariants enforces repository-wide SSOT boundaries across non-test Go files:
 //  1. no-raw-vibevalley-env: forbid os.Getenv/os.LookupEnv("VIBEVALLEY_*"|"DEEPSEEK_*") outside internal/env, pkg/*, and gui/design.
-//  2. no-raw-settings-secret: forbid reading protocol.Settings.DeepseekApiKey or ProviderConnection/MediaAccount.ApiKey outside svc/setting and protocol.
+//  2. no-raw-settings-secret: forbid reading protocol.Settings.DeepseekApiKey or Provider/MediaAccount.ApiKey outside svc/setting and protocol.
 //  3. no-assigned-agent-ui: forbid reading or writing protocol.Issue.AssignedAgent inside gui/* and internal/server/svc/* (Owner-only model).
 //  4. no-sync-ui-rpc: forbid synchronous Bridge.Call(...) and unbounded CallServer(context.Background(), ...) in migrated UI packages (agents/runtimes) and OnClick closures in gui/components.
 func checkSSOTInvariants(pkg *packages.Package, file *ast.File, rp, rel string, importAliases map[string]string, allowLines allowSet, report *GuardReport) {
@@ -1000,7 +1000,7 @@ func isProtocolSecretField(typeName, field string) bool {
 	if typeName == "Settings" && field == "DeepseekApiKey" {
 		return true
 	}
-	return (typeName == "ProviderConnection" || typeName == "MediaAccount") && field == "ApiKey"
+	return (typeName == "Provider" || typeName == "MediaAccount") && field == "ApiKey"
 }
 
 func checkNoSyncUIRPCCall(pkg *packages.Package, call *ast.CallExpr, rel string, allowLines allowSet, report *GuardReport) {

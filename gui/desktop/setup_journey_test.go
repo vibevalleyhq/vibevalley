@@ -62,9 +62,9 @@ func TestSettingsFirstProviderFlow(t *testing.T) {
 	wb, sh, stub := newDashboardFixtureWorkbench(t, false)
 	defer wb.Close()
 	defer sh.Close()
-	ps := protocol.ProviderStatus{Revision: 1, Connections: []protocol.ProviderConnection{
-		{Id: "deepseek", Name: "DeepSeek", Adapter: protocol.ProviderConnectionAdapterDeepSeek},
-		{Id: "openai", Name: "OpenAI", Adapter: protocol.ProviderConnectionAdapterOpenAi},
+	ps := protocol.ProviderStatus{Revision: 1, Providers: []protocol.Provider{
+		{Id: "deepseek", Name: "DeepSeek", Kind: protocol.ProviderKindDeepSeek},
+		{Id: "openai", Name: "OpenAI", Kind: protocol.ProviderKindOpenAi},
 	}}
 	attempts, updates := 0, 0
 	stub.callFn = func(op string, raw json.RawMessage) (bridge.CallReply, error) {
@@ -77,16 +77,16 @@ func TestSettingsFirstProviderFlow(t *testing.T) {
 				t.Fatal(err)
 			}
 			updates++
-			if u.Revision != ps.Revision || !u.Connections[0].Enabled {
+			if u.Revision != ps.Revision || !u.Providers[0].Enabled {
 				t.Fatal("stale or disabled provider update")
 			}
 			if updates == 1 {
-				if u.Connections[0].Key.Value == nil || *u.Connections[0].Key.Value != "演示文字" {
+				if u.Providers[0].Key.Value == nil || *u.Providers[0].Key.Value != "演示文字" {
 					t.Fatal("first save lost the draft")
 				}
-				ps.Connections[0].Enabled = true
-				ps.Connections[0].Key.Source = new(protocol.KeySourceSettings)
-			} else if u.Connections[0].Key.Set {
+				ps.Providers[0].Enabled = true
+				ps.Providers[0].Key.Source = new(protocol.KeySourceSettings)
+			} else if u.Providers[0].Key.Set {
 				t.Fatal("model switch resent a key")
 			}
 			ps.Revision++
@@ -95,21 +95,21 @@ func TestSettingsFirstProviderFlow(t *testing.T) {
 			return setupReply(t, ps)
 		case protocol.EndpointProviderVerify.Op():
 			var req protocol.ProviderVerifyRequest
-			if err := json.Unmarshal(raw, &req); err != nil || req.Connection != "deepseek" || req.Revision != ps.Revision {
+			if err := json.Unmarshal(raw, &req); err != nil || req.Provider != "deepseek" || req.Revision != ps.Revision {
 				t.Fatal("wrong verification target or revision")
 			}
 			attempts++
-			c := &ps.Connections[0]
+			item := &ps.Providers[0]
 			// A stale catalog and a coarse Chat.Ready flag cannot override a failed check.
-			c.Models = []protocol.ProviderModel{
-				{Id: "deepseek-chat", Owner: c.Id, Capabilities: []protocol.ModelCapability{protocol.ModelCapabilityChat}},
-				{Id: "deepseek-reasoner", Owner: c.Id, Capabilities: []protocol.ModelCapability{protocol.ModelCapabilityChat}},
+			item.Models = []protocol.ProviderModel{
+				{Id: "deepseek-chat", Owner: item.Id, Capabilities: []protocol.ModelCapability{protocol.ModelCapabilityChat}},
+				{Id: "deepseek-reasoner", Owner: item.Id, Capabilities: []protocol.ModelCapability{protocol.ModelCapabilityChat}},
 			}
 			ps.Chat = protocol.ReadinessReady()
-			c.Verification = &protocol.ProviderVerification{Status: protocol.ProviderVerificationStatusFailed, Error: new("401 Unauthorized")}
+			item.Verification = &protocol.ProviderVerification{Status: protocol.ProviderVerificationStatusFailed, Error: new("401 Unauthorized")}
 			if attempts > 1 {
-				c.Verification = &protocol.ProviderVerification{Status: protocol.ProviderVerificationStatusVerified}
-				ps.Orchestrator = &protocol.ProviderBinding{Connection: c.Id, Model: c.Models[0].Id}
+				item.Verification = &protocol.ProviderVerification{Status: protocol.ProviderVerificationStatusVerified}
+				ps.Orchestrator = &protocol.ProviderBinding{Provider: item.Id, Model: item.Models[0].Id}
 			}
 			ps.Revision++
 			return setupReply(t, ps)
@@ -168,7 +168,7 @@ func TestSettingsSingleProviderSkipsChoice(t *testing.T) {
 	defer sh.Close()
 	stub.callFn = func(op string, _ json.RawMessage) (bridge.CallReply, error) {
 		if op == protocol.EndpointProviderGet.Op() {
-			return setupReply(t, protocol.ProviderStatus{Revision: 1, Connections: []protocol.ProviderConnection{{Id: "deepseek", Name: "DeepSeek", Adapter: protocol.ProviderConnectionAdapterDeepSeek}}})
+			return setupReply(t, protocol.ProviderStatus{Revision: 1, Providers: []protocol.Provider{{Id: "deepseek", Name: "DeepSeek", Kind: protocol.ProviderKindDeepSeek}}})
 		}
 		return bridge.CallReply{}, nil
 	}

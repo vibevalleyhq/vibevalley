@@ -444,10 +444,10 @@ func (pg *Page) renderSettingsPageBody(s *shell.Shell, p design.Palette) {
 
 func (pg *Page) readyProviderCountBadge() string {
 	pg.extraMu.Lock()
-	conns := pg.extra.providerConns
+	items := pg.extra.providers
 	n := 0
-	for _, c := range conns {
-		if pmConnActive(c) {
+	for _, item := range items {
+		if pmProviderActive(item) {
 			n++
 		}
 	}
@@ -770,19 +770,7 @@ func (pg *Page) renderSettingsHighlightBanner(s *shell.Shell, p design.Palette, 
 		})
 }
 
-// ProviderConfig holds desktop UI state for one of VibeValley's 13 supported AI providers.
-type ProviderConfig struct {
-	ID         string
-	Name       string
-	Family     string // "anthropic" | "openai" | "gemini"
-	BaseURL    string
-	Model      string
-	Configured bool
-	StatusText string
-}
-
 type settingsExtraState struct {
-	providerKeyInput    *myui.Signal[string]
 	bots                map[protocol.ConnectorID]botInputs
 	connectorVerifyCode *myui.Signal[string]
 	connectorChannelID  *myui.Signal[string]
@@ -891,7 +879,7 @@ type settingsExtraState struct {
 	// Full ProviderStatus & Models Policy state.
 	providerStatus             *protocol.ProviderStatus
 	providerRevision           int64
-	providerConns              []protocol.ProviderConnection
+	providers                  []protocol.Provider
 	providerBindings           map[protocol.ProviderScene]protocol.ProviderBinding
 	providerPolicies           []protocol.ProviderScenePolicy
 	providerWebSearchOn        *myui.Signal[bool]
@@ -901,6 +889,7 @@ type settingsExtraState struct {
 	providerSearchBaseURLDraft *myui.Signal[string]
 	providerAddOpen            *myui.Signal[bool]
 	providerRemovingKeys       map[string]bool
+	providerModelsEdited       map[string]bool
 	providerVerifyingID        string
 	providerChoosing           bool
 	providerFocusID            string
@@ -917,7 +906,6 @@ type settingsExtraState struct {
 	modelsBusy                 bool
 	modelsErr                  string
 	modelsNotice               string
-	providerDraftsSeeded       bool
 
 	// Skills catalog state.
 	skillsLoaded     bool
@@ -971,19 +959,16 @@ type setupUXState struct {
 	providerLoaded         bool
 	providerLoading        bool
 	providerChatReady      bool
-	providerSources        map[string]string // "settings" | "env" | ""
 	updateNotesHighlighted bool
 }
 
 // Page owns all desktop Settings UI state, sub-panel caches, and async RPC tasks.
 type Page struct {
-	mu                 sync.RWMutex
-	Tab                string // one of the 13 settings section IDs
-	RemoteURLInput     *myui.Signal[string]
-	RemoteTokenInput   *myui.Signal[string]
-	remote             remoteAccess
-	ProviderConfigs    []ProviderConfig
-	SelectedProviderID string
+	mu               sync.RWMutex
+	Tab              string // one of the 13 settings section IDs
+	RemoteURLInput   *myui.Signal[string]
+	RemoteTokenInput *myui.Signal[string]
+	remote           remoteAccess
 
 	extraMu  sync.Mutex
 	extra    *settingsExtraState
@@ -995,26 +980,17 @@ type Page struct {
 
 var settingsLogoOnce sync.Once
 
-// New constructs a Settings page initialized with defaults and 13 provider templates.
+// New constructs a Settings page initialized with defaults.
 func New() *Page {
 	settingsLogoOnce.Do(func() {
 		design.SetProviderLogoResolver(assets.ProviderIconPNG)
 		design.SetEngineLogoResolver(assets.EngineLogoPNG)
 	})
-	provs := DefaultProviderConfigs()
-	selID := ""
-	if len(provs) > 0 {
-		selID = provs[0].ID
-	}
 	return &Page{
 		Tab:              "general",
 		RemoteURLInput:   myui.NewSignal("http://127.0.0.1:4193"),
 		RemoteTokenInput: myui.NewSignal(""),
-
-		ProviderConfigs:    provs,
-		SelectedProviderID: selID,
 		extra: &settingsExtraState{
-			providerKeyInput: myui.NewSignal(""),
 			bots: map[protocol.ConnectorID]botInputs{
 				protocol.ConnectorIDFeishu: newBotInputs(),
 				protocol.ConnectorIDQq:     newBotInputs(),
@@ -1088,8 +1064,8 @@ func New() *Page {
 			expandedMemoryKind:         myui.NewSignal(""),
 			modelsAdvancedOpen:         myui.NewSignal(false),
 			collapsedDomains:           make(map[string]bool),
-			strFields:                  initStrFields(provs),
-			boolFlags:                  initBoolFlags(provs),
+			strFields:                  initStrFields(),
+			boolFlags:                  initBoolFlags(),
 		},
 		outbox: &connectorOutboxUIState{
 			cfg: protocol.ConnectorOutboxSettings{
@@ -1100,9 +1076,8 @@ func New() *Page {
 			pendingOverrides: make(map[string]connectorPendingOverride),
 		},
 		ux: &setupUXState{
-			settingsSearch:  myui.NewSignal(""),
-			searchIdx:       myui.NewSignal(0),
-			providerSources: make(map[string]string),
+			settingsSearch: myui.NewSignal(""),
+			searchIdx:      myui.NewSignal(0),
 		},
 	}
 }
@@ -1172,37 +1147,6 @@ func (pg *Page) cachedQRBitmap(text string) *myui.Bitmap {
 	return bmp
 }
 
-func providerAdapterForID(id string) protocol.ProviderConnectionAdapter {
-	switch id {
-	case "deepseek":
-		return protocol.ProviderConnectionAdapterDeepSeek
-	case "minimax":
-		return protocol.ProviderConnectionAdapterMiniMax
-	case "moonshot":
-		return protocol.ProviderConnectionAdapterKimi
-	case "openrouter":
-		return protocol.ProviderConnectionAdapterOpenRouter
-	case "qwen":
-		return protocol.ProviderConnectionAdapterQwen
-	case "zhipu":
-		return protocol.ProviderConnectionAdapterZhipu
-	case "volcengine":
-		return protocol.ProviderConnectionAdapterDoubao
-	case "openai":
-		return protocol.ProviderConnectionAdapterOpenAi
-	case "anthropic":
-		return protocol.ProviderConnectionAdapterAnthropic
-	case "gemini":
-		return protocol.ProviderConnectionAdapterGemini
-	case "xai":
-		return protocol.ProviderConnectionAdapterGrok
-	default:
-		return protocol.ProviderConnectionAdapterCustomOpenAi
-	}
-}
-
-// UpdateProviderConfig dispatches provider.update with API key/base URL for a provider connection.
-
 func (pg *Page) setMcpNotice(s *shell.Shell, err error, okMsg string) {
 	ex := pg.extra
 	pg.extraMu.Lock()
@@ -1217,25 +1161,6 @@ func (pg *Page) setMcpNotice(s *shell.Shell, err error, okMsg string) {
 	}
 }
 
-func DefaultProviderConfigs() []ProviderConfig {
-	// All 13 VibeValley providers spanning the 3 protocol families (anthropic / openai / gemini).
-	return []ProviderConfig{
-		{ID: "deepseek", Name: "DeepSeek", Family: "openai", BaseURL: "https://api.deepseek.com/v1", Model: "deepseek-reasoner"},
-		{ID: "minimax", Name: "MiniMax", Family: "anthropic", BaseURL: "https://api.minimax.chat/anthropic", Model: "MiniMax-M1"},
-		{ID: "moonshot", Name: "Kimi (Moonshot)", Family: "openai", BaseURL: "https://api.moonshot.cn/v1", Model: "kimi-k2"},
-		{ID: "openrouter", Name: "OpenRouter", Family: "openai", BaseURL: "https://openrouter.ai/api/v1", Model: "anthropic/claude-sonnet-4-5"},
-		{ID: "qwen", Name: "Qwen (阿里云百炼)", Family: "openai", BaseURL: "https://dashscope.aliyuncs.com/compatible-mode/v1", Model: "qwen3-coder-plus"},
-		{ID: "zhipu", Name: "Zhipu GLM", Family: "openai", BaseURL: "https://open.bigmodel.cn/api/paas/v4", Model: "glm-4.5"},
-		{ID: "volcengine", Name: "Doubao (火山方舟)", Family: "openai", BaseURL: "https://ark.cn-beijing.volces.com/api/v3", Model: "doubao-seed-code"},
-		{ID: "openai", Name: "OpenAI", Family: "openai", BaseURL: "https://api.openai.com/v1", Model: "gpt-5"},
-		{ID: "anthropic", Name: "Anthropic Claude", Family: "anthropic", BaseURL: "https://api.anthropic.com", Model: "claude-sonnet-4-5"},
-		{ID: "gemini", Name: "Google Gemini", Family: "gemini", BaseURL: "https://generativelanguage.googleapis.com", Model: "gemini-2.5-pro"},
-		{ID: "xai", Name: "xAI Grok", Family: "openai", BaseURL: "https://api.x.ai/v1", Model: "grok-3"},
-		{ID: "ollama", Name: "Ollama (本机)", Family: "openai", BaseURL: "http://127.0.0.1:11434/v1", Model: "qwen3:32b"},
-		{ID: "custom", Name: "Custom OpenAI/Anthropic", Family: "openai", BaseURL: "http://127.0.0.1:8080/v1", Model: "custom-model"},
-	}
-}
-
 func defaultIslandAgents() []IslandAgent {
 	return []IslandAgent{
 		{ID: "W-01", Name: "Vivian", Code: "W-01", Role: "vivian"},
@@ -1244,8 +1169,8 @@ func defaultIslandAgents() []IslandAgent {
 	}
 }
 
-func initStrFields(provs []ProviderConfig) map[string]*myui.Signal[string] {
-	m := make(map[string]*myui.Signal[string], 64)
+func initStrFields() map[string]*myui.Signal[string] {
+	m := make(map[string]*myui.Signal[string], 48)
 	for _, k := range protocol.AllMemorySourceKinds {
 		m[MemorySourceKey(k, "url")] = myui.NewSignal("")
 		m[MemorySourceKey(k, "user")] = myui.NewSignal("")
@@ -1258,16 +1183,11 @@ func initStrFields(provs []ProviderConfig) map[string]*myui.Signal[string] {
 	for _, f := range []string{"skill:name", "skill:desc", "skill:body"} {
 		m[f] = myui.NewSignal("")
 	}
-	for _, prov := range provs {
-		m["prov:key:"+prov.ID] = myui.NewSignal("")
-		m["prov:url:"+prov.ID] = myui.NewSignal(prov.BaseURL)
-		m["prov:name:"+prov.ID] = myui.NewSignal(prov.Name)
-	}
 	return m
 }
 
-func initBoolFlags(provs []ProviderConfig) map[string]*myui.Signal[bool] {
-	m := make(map[string]*myui.Signal[bool], 48)
+func initBoolFlags() map[string]*myui.Signal[bool] {
+	m := make(map[string]*myui.Signal[bool], 36)
 	for _, k := range protocol.AllMemorySourceKinds {
 		m[MemorySourceKey(k, "enabled")] = myui.NewSignal(false)
 		m[MemorySourceKey(k, "read")] = myui.NewSignal(true)
@@ -1279,9 +1199,6 @@ func initBoolFlags(provs []ProviderConfig) map[string]*myui.Signal[bool] {
 	for _, s := range protocol.AllProviderScenes {
 		m[string(s)+":bind"] = myui.NewSignal(false)
 		m[string(s)+":fallback"] = myui.NewSignal(false)
-	}
-	for _, prov := range provs {
-		m["prov:en:"+prov.ID] = myui.NewSignal(prov.Configured)
 	}
 	return m
 }
@@ -1322,37 +1239,37 @@ func flushWrites(writes []func()) {
 	}
 }
 
-func (pg *Page) ensureConnDraftSignalsLocked(c protocol.ProviderConnection) []func() {
+func (pg *Page) ensureProviderDraftSignalsLocked(item protocol.Provider) []func() {
 	if pg.extra.strFields == nil {
 		pg.extra.strFields = make(map[string]*myui.Signal[string])
 	}
 	if pg.extra.boolFlags == nil {
 		pg.extra.boolFlags = make(map[string]*myui.Signal[bool])
 	}
-	if _, ok := pg.extra.strFields["prov:key:"+c.Id]; !ok {
-		pg.extra.strFields["prov:key:"+c.Id] = myui.NewSignal("")
+	if _, ok := pg.extra.strFields["prov:key:"+item.Id]; !ok {
+		pg.extra.strFields["prov:key:"+item.Id] = myui.NewSignal("")
 	}
 	var writes []func()
 	baseURL := ""
-	if c.BaseUrl != nil {
-		baseURL = *c.BaseUrl
+	if item.BaseUrl != nil {
+		baseURL = *item.BaseUrl
 	}
-	if sig, ok := pg.extra.strFields["prov:url:"+c.Id]; !ok {
-		pg.extra.strFields["prov:url:"+c.Id] = myui.NewSignal(baseURL)
+	if sig, ok := pg.extra.strFields["prov:url:"+item.Id]; !ok {
+		pg.extra.strFields["prov:url:"+item.Id] = myui.NewSignal(baseURL)
 	} else if !pg.extra.providerDirtySig.Peek() && sig.Peek() != baseURL {
 		s, v := sig, baseURL
 		writes = append(writes, func() { s.Set(v) })
 	}
-	if sig, ok := pg.extra.strFields["prov:name:"+c.Id]; !ok {
-		pg.extra.strFields["prov:name:"+c.Id] = myui.NewSignal(c.Name)
-	} else if !pg.extra.providerDirtySig.Peek() && sig.Peek() != c.Name {
-		s, v := sig, c.Name
+	if sig, ok := pg.extra.strFields["prov:name:"+item.Id]; !ok {
+		pg.extra.strFields["prov:name:"+item.Id] = myui.NewSignal(item.Name)
+	} else if !pg.extra.providerDirtySig.Peek() && sig.Peek() != item.Name {
+		s, v := sig, item.Name
 		writes = append(writes, func() { s.Set(v) })
 	}
-	if sig, ok := pg.extra.boolFlags["prov:en:"+c.Id]; !ok {
-		pg.extra.boolFlags["prov:en:"+c.Id] = myui.NewSignal(c.Enabled)
-	} else if !pg.extra.providerDirtySig.Peek() && sig.Peek() != c.Enabled {
-		s, v := sig, c.Enabled
+	if sig, ok := pg.extra.boolFlags["prov:en:"+item.Id]; !ok {
+		pg.extra.boolFlags["prov:en:"+item.Id] = myui.NewSignal(item.Enabled)
+	} else if !pg.extra.providerDirtySig.Peek() && sig.Peek() != item.Enabled {
+		s, v := sig, item.Enabled
 		writes = append(writes, func() { s.Set(v) })
 	}
 	return writes

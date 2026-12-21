@@ -117,7 +117,7 @@ func (a Account) String() string {
 func keyedAccount(a protocol.SceneAccount) Account {
 	rawKey := a.Key.Expose()
 	return Account{
-		Connection:  a.Connection,
+		Connection:  a.Provider,
 		Revision:    a.Revision,
 		Model:       a.Model,
 		BaseURL:     strings.TrimRight(strings.TrimSpace(a.BaseURL), "/"),

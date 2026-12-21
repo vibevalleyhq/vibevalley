@@ -837,48 +837,48 @@ func (m ProviderModel) MarshalJSON() ([]byte, error) {
 	return MarshalNonNilSlices(alias(m))
 }
 
-type ProviderConnectionAdapter string
+type ProviderKind string
 
 const (
-	ProviderConnectionAdapterDeepSeek     ProviderConnectionAdapter = "deepseek"
-	ProviderConnectionAdapterMiniMax      ProviderConnectionAdapter = "minimax"
-	ProviderConnectionAdapterMoss         ProviderConnectionAdapter = "moss"
-	ProviderConnectionAdapterKimi         ProviderConnectionAdapter = "kimi"
-	ProviderConnectionAdapterOpenRouter   ProviderConnectionAdapter = "openrouter"
-	ProviderConnectionAdapterQwen         ProviderConnectionAdapter = "qwen"
-	ProviderConnectionAdapterZhipu        ProviderConnectionAdapter = "zhipu"
-	ProviderConnectionAdapterSiliconFlow  ProviderConnectionAdapter = "siliconflow"
-	ProviderConnectionAdapterDoubao       ProviderConnectionAdapter = "doubao"
-	ProviderConnectionAdapterOpenAi       ProviderConnectionAdapter = "openai"
-	ProviderConnectionAdapterAnthropic    ProviderConnectionAdapter = "anthropic"
-	ProviderConnectionAdapterGemini       ProviderConnectionAdapter = "gemini"
-	ProviderConnectionAdapterGrok         ProviderConnectionAdapter = "grok"
-	ProviderConnectionAdapterCustomOpenAi ProviderConnectionAdapter = "custom"
+	ProviderKindDeepSeek     ProviderKind = "deepseek"
+	ProviderKindMiniMax      ProviderKind = "minimax"
+	ProviderKindMoss         ProviderKind = "moss"
+	ProviderKindKimi         ProviderKind = "kimi"
+	ProviderKindOpenRouter   ProviderKind = "openrouter"
+	ProviderKindQwen         ProviderKind = "qwen"
+	ProviderKindZhipu        ProviderKind = "zhipu"
+	ProviderKindSiliconFlow  ProviderKind = "siliconflow"
+	ProviderKindDoubao       ProviderKind = "doubao"
+	ProviderKindOpenAi       ProviderKind = "openai"
+	ProviderKindAnthropic    ProviderKind = "anthropic"
+	ProviderKindGemini       ProviderKind = "gemini"
+	ProviderKindGrok         ProviderKind = "grok"
+	ProviderKindCustomOpenAi ProviderKind = "custom"
 )
 
-var AllProviderConnectionAdapters = []ProviderConnectionAdapter{
-	ProviderConnectionAdapterDeepSeek,
-	ProviderConnectionAdapterMiniMax,
-	ProviderConnectionAdapterMoss,
-	ProviderConnectionAdapterKimi,
-	ProviderConnectionAdapterOpenRouter,
-	ProviderConnectionAdapterQwen,
-	ProviderConnectionAdapterZhipu,
-	ProviderConnectionAdapterSiliconFlow,
-	ProviderConnectionAdapterDoubao,
-	ProviderConnectionAdapterOpenAi,
-	ProviderConnectionAdapterAnthropic,
-	ProviderConnectionAdapterGemini,
-	ProviderConnectionAdapterGrok,
-	ProviderConnectionAdapterCustomOpenAi,
+var AllProviderKinds = []ProviderKind{
+	ProviderKindDeepSeek,
+	ProviderKindMiniMax,
+	ProviderKindMoss,
+	ProviderKindKimi,
+	ProviderKindOpenRouter,
+	ProviderKindQwen,
+	ProviderKindZhipu,
+	ProviderKindSiliconFlow,
+	ProviderKindDoubao,
+	ProviderKindOpenAi,
+	ProviderKindAnthropic,
+	ProviderKindGemini,
+	ProviderKindGrok,
+	ProviderKindCustomOpenAi,
 }
 
-func ParseProviderConnectionAdapter(s string) (ProviderConnectionAdapter, bool) {
-	return ParseWireEnum(s, AllProviderConnectionAdapters)
+func ParseProviderKind(s string) (ProviderKind, bool) {
+	return ParseWireEnum(s, AllProviderKinds)
 }
 
-func (a *ProviderConnectionAdapter) UnmarshalJSON(data []byte) error {
-	return unmarshalWireEnum(data, "ProviderConnectionAdapter", ParseProviderConnectionAdapter, a)
+func (k *ProviderKind) UnmarshalJSON(data []byte) error {
+	return unmarshalWireEnum(data, "ProviderKind", ParseProviderKind, k)
 }
 
 type WebSearchEngine string
@@ -1015,25 +1015,25 @@ func (v *ProviderVerification) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-type ProviderConnection struct {
-	Id           string                    `json:"id"`
-	Name         string                    `json:"name"`
-	Adapter      ProviderConnectionAdapter `json:"adapter"`
-	Enabled      bool                      `json:"enabled"`
-	Key          KeyStatus                 `json:"key"`
-	BaseUrl      *string                   `json:"baseUrl,omitempty"`
-	Models       []ProviderModel           `json:"models"`
-	Verification *ProviderVerification     `json:"verification,omitempty"`
+type Provider struct {
+	Id           string                `json:"id"`
+	Name         string                `json:"name"`
+	Kind         ProviderKind          `json:"kind"`
+	Enabled      bool                  `json:"enabled"`
+	Key          KeyStatus             `json:"key"`
+	BaseUrl      *string               `json:"baseUrl,omitempty"`
+	Models       []ProviderModel       `json:"models"`
+	Verification *ProviderVerification `json:"verification,omitempty"`
 }
 
-func (c ProviderConnection) MarshalJSON() ([]byte, error) {
-	type alias ProviderConnection
-	return MarshalNonNilSlices(alias(c))
+func (p Provider) MarshalJSON() ([]byte, error) {
+	type alias Provider
+	return MarshalNonNilSlices(alias(p))
 }
 
 type ProviderBinding struct {
-	Connection string `json:"connection"`
-	Model      string `json:"model"`
+	Provider string `json:"provider"`
+	Model    string `json:"model"`
 }
 
 type ProviderScene string
@@ -1108,7 +1108,7 @@ func (p ProviderScenePolicy) MarshalJSON() ([]byte, error) {
 
 type ProviderStatus struct {
 	Revision      int64                 `json:"revision"`
-	Connections   []ProviderConnection  `json:"connections"`
+	Providers     []Provider            `json:"providers"`
 	Orchestrator  *ProviderBinding      `json:"orchestrator"`
 	Polish        *ProviderBinding      `json:"polish"`
 	Image         *ProviderBinding      `json:"image"`
@@ -1147,30 +1147,31 @@ func (s *ProviderStatus) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-type ProviderConnectionUpdate struct {
-	Id      string                    `json:"id"`
-	Name    string                    `json:"name"`
-	Adapter ProviderConnectionAdapter `json:"adapter"`
-	Enabled bool                      `json:"enabled"`
-	Key     OptionalNullableString    `json:"key,omitzero"`
-	BaseUrl OptionalNullableString    `json:"baseUrl,omitzero"`
+type ProviderItemUpdate struct {
+	Id      string                 `json:"id"`
+	Name    string                 `json:"name"`
+	Kind    ProviderKind           `json:"kind"`
+	Enabled bool                   `json:"enabled"`
+	Key     OptionalNullableString `json:"key,omitzero"`
+	BaseUrl OptionalNullableString `json:"baseUrl,omitzero"`
+	Models  *[]ProviderModel       `json:"models,omitempty"`
 }
 
 type ProviderUpdate struct {
-	Revision      int64                      `json:"revision"`
-	Connections   []ProviderConnectionUpdate `json:"connections"`
-	Orchestrator  *ProviderBinding           `json:"orchestrator"`
-	Polish        *ProviderBinding           `json:"polish"`
-	Speech        *ProviderBinding           `json:"speech"`
-	Understanding *ProviderBinding           `json:"understanding"`
-	Image         *ProviderBinding           `json:"image"`
-	Live          *ProviderBinding           `json:"live"`
-	Speakers      *ProviderBinding           `json:"speakers"`
-	VoiceDesign   *ProviderBinding           `json:"voiceDesign"`
-	Transcription *ProviderBinding           `json:"transcription"`
-	Vision        *ProviderBinding           `json:"vision"`
-	ScenePolicies []ProviderScenePolicy      `json:"scenePolicies"`
-	WebSearch     *WebSearchUpdate           `json:"webSearch,omitempty"`
+	Revision      int64                 `json:"revision"`
+	Providers     []ProviderItemUpdate  `json:"providers"`
+	Orchestrator  *ProviderBinding      `json:"orchestrator"`
+	Polish        *ProviderBinding      `json:"polish"`
+	Speech        *ProviderBinding      `json:"speech"`
+	Understanding *ProviderBinding      `json:"understanding"`
+	Image         *ProviderBinding      `json:"image"`
+	Live          *ProviderBinding      `json:"live"`
+	Speakers      *ProviderBinding      `json:"speakers"`
+	VoiceDesign   *ProviderBinding      `json:"voiceDesign"`
+	Transcription *ProviderBinding      `json:"transcription"`
+	Vision        *ProviderBinding      `json:"vision"`
+	ScenePolicies []ProviderScenePolicy `json:"scenePolicies"`
+	WebSearch     *WebSearchUpdate      `json:"webSearch,omitempty"`
 }
 
 func (u ProviderUpdate) MarshalJSON() ([]byte, error) {
@@ -1179,17 +1180,17 @@ func (u ProviderUpdate) MarshalJSON() ([]byte, error) {
 }
 
 type ProviderVerifyRequest struct {
-	Connection string `json:"connection"`
-	Revision   int64  `json:"revision"`
+	Provider string `json:"provider"`
+	Revision int64  `json:"revision"`
 }
 
 type ProviderVoiceRequest struct {
-	Connection string  `json:"connection"`
-	Revision   int64   `json:"revision"`
-	Limit      *int64  `json:"limit,omitempty"`
-	Offset     *int64  `json:"offset,omitempty"`
-	After      *string `json:"after,omitempty"`
-	Status     *string `json:"status,omitempty"`
+	Provider string  `json:"provider"`
+	Revision int64   `json:"revision"`
+	Limit    *int64  `json:"limit,omitempty"`
+	Offset   *int64  `json:"offset,omitempty"`
+	After    *string `json:"after,omitempty"`
+	Status   *string `json:"status,omitempty"`
 }
 
 type ProviderVoiceListingVoices struct {
@@ -1199,7 +1200,7 @@ type ProviderVoiceListingVoices struct {
 }
 
 type ProviderVoiceListing struct {
-	Connection string                       `json:"connection"`
+	Provider   string                       `json:"provider"`
 	Revision   int64                        `json:"revision"`
 	Voices     []ProviderVoiceListingVoices `json:"voices"`
 	HasMore    bool                         `json:"hasMore"`

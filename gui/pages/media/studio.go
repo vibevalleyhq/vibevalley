@@ -244,7 +244,7 @@ func (pg *Page) submitDraft(ctx context.Context, s *shell.Shell, d studioDraft) 
 		case "understand", "authorize":
 			binding = status.Understanding
 		}
-		if binding == nil || binding.Connection == "" {
+		if binding == nil || binding.Provider == "" {
 			return locales.MediaMissingBinding(), errMediaSetup
 		}
 		revision = status.Revision
@@ -278,7 +278,7 @@ func (pg *Page) submitDraft(ctx context.Context, s *shell.Shell, d studioDraft) 
 		}
 		id = input.Id
 	}
-	conn := binding.Connection
+	conn := binding.Provider
 	switch d.kind {
 	case "speech":
 		return run(protocol.EndpointMediaSpeechCreate, protocol.MediaSpeechRequest{Id: pg.nextID("tts"), Connection: conn, Revision: revision, Text: d.prompt, Voice: d.voice, Format: protocol.MediaAudioFormatMp3}, locales.MediaSpeechJobSubmitted())

@@ -520,47 +520,47 @@ func ParseCompareSpec(raw string) (CompareSpec, bool) {
 	return spec, true
 }
 
-func (a ProviderConnectionAdapter) DefaultBaseURL() string {
-	switch a {
-	case ProviderConnectionAdapterDeepSeek:
+func (k ProviderKind) DefaultBaseURL() string {
+	switch k {
+	case ProviderKindDeepSeek:
 		return "https://api.deepseek.com"
-	case ProviderConnectionAdapterMiniMax:
+	case ProviderKindMiniMax:
 		return "https://api.minimaxi.com/v1"
-	case ProviderConnectionAdapterMoss:
+	case ProviderKindMoss:
 		return MossBaseURL
-	case ProviderConnectionAdapterKimi:
+	case ProviderKindKimi:
 		return "https://api.moonshot.cn/v1"
-	case ProviderConnectionAdapterOpenRouter:
+	case ProviderKindOpenRouter:
 		return "https://openrouter.ai/api/v1"
-	case ProviderConnectionAdapterQwen:
+	case ProviderKindQwen:
 		return "https://dashscope.aliyuncs.com/compatible-mode/v1"
-	case ProviderConnectionAdapterZhipu:
+	case ProviderKindZhipu:
 		return "https://open.bigmodel.cn/api/paas/v4"
-	case ProviderConnectionAdapterSiliconFlow:
+	case ProviderKindSiliconFlow:
 		return "https://api.siliconflow.cn/v1"
-	case ProviderConnectionAdapterDoubao:
+	case ProviderKindDoubao:
 		return "https://ark.cn-beijing.volces.com/api/v3"
-	case ProviderConnectionAdapterOpenAi:
+	case ProviderKindOpenAi:
 		return "https://api.openai.com/v1"
-	case ProviderConnectionAdapterAnthropic:
+	case ProviderKindAnthropic:
 		return "https://api.anthropic.com/v1"
-	case ProviderConnectionAdapterGemini:
+	case ProviderKindGemini:
 		return "https://generativelanguage.googleapis.com/v1beta"
-	case ProviderConnectionAdapterGrok:
+	case ProviderKindGrok:
 		return "https://api.x.ai/v1"
-	case ProviderConnectionAdapterCustomOpenAi:
-		return "https://api.openai.com/v1"
+	case ProviderKindCustomOpenAi:
+		return ""
 	default:
-		return "https://api.openai.com/v1"
+		return ""
 	}
 }
 
 type SceneAccount struct {
-	Connection string
-	Revision   int64
-	Model      string
-	BaseURL    string
-	Key        Secret
+	Provider string
+	Revision int64
+	Model    string
+	BaseURL  string
+	Key      Secret
 }
 
 type MediaJobRow struct {

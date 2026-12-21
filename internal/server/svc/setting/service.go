@@ -198,11 +198,11 @@ func (s *Service) Update(upd protocol.SettingsUpdate) (protocol.SettingsStatus, 
 		key := strings.TrimSpace(*upd.DeepseekApiKey)
 		s.data.DeepSeekAPIKey = key
 		if s.data.Providers != nil {
-			for i := range s.data.Providers.Connections {
-				if s.data.Providers.Connections[i].Adapter == protocol.ProviderConnectionAdapterDeepSeek {
-					if s.data.Providers.Connections[i].Key != key {
-						s.data.Providers.Connections[i].Key = key
-						s.data.Providers.Connections[i].Verification = nil
+			for i := range s.data.Providers.Items {
+				if s.data.Providers.Items[i].Kind == protocol.ProviderKindDeepSeek {
+					if s.data.Providers.Items[i].Key != key {
+						s.data.Providers.Items[i].Key = key
+						s.data.Providers.Items[i].Verification = nil
 					}
 					break
 				}
@@ -282,18 +282,18 @@ func (s *Service) EffectiveGitHubToken() string {
 
 func (s *Service) effectiveDeepSeekSettingsKeyLocked() string {
 	if s.data.Providers != nil {
-		if b := s.data.Providers.Orchestrator; b != nil && strings.TrimSpace(b.Connection) != "" {
-			for _, c := range s.data.Providers.Connections {
-				if c.ID == b.Connection && c.Enabled && c.Adapter == protocol.ProviderConnectionAdapterDeepSeek {
-					if k := strings.TrimSpace(c.Key); k != "" {
+		if b := s.data.Providers.Orchestrator; b != nil && strings.TrimSpace(b.Provider) != "" {
+			for _, item := range s.data.Providers.Items {
+				if item.ID == b.Provider && item.Enabled && item.Kind == protocol.ProviderKindDeepSeek {
+					if k := strings.TrimSpace(item.Key); k != "" {
 						return k
 					}
 				}
 			}
 		}
-		for _, c := range s.data.Providers.Connections {
-			if c.Enabled && c.Adapter == protocol.ProviderConnectionAdapterDeepSeek {
-				if k := strings.TrimSpace(c.Key); k != "" {
+		for _, item := range s.data.Providers.Items {
+			if item.Enabled && item.Kind == protocol.ProviderKindDeepSeek {
+				if k := strings.TrimSpace(item.Key); k != "" {
 					return k
 				}
 			}
@@ -302,7 +302,7 @@ func (s *Service) effectiveDeepSeekSettingsKeyLocked() string {
 	return strings.TrimSpace(s.data.DeepSeekAPIKey)
 }
 
-// EffectiveDeepSeekKey returns the active DeepSeek key (provider connection > legacy settings > env).
+// EffectiveDeepSeekKey returns the active DeepSeek key (provider > legacy settings > env).
 func (s *Service) EffectiveDeepSeekKey() string {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -314,18 +314,18 @@ func (s *Service) EffectiveDeepSeekKey() string {
 
 func (s *Service) effectiveDeepSeekBaseURLLocked() string {
 	if s.data.Providers != nil {
-		if b := s.data.Providers.Orchestrator; b != nil && strings.TrimSpace(b.Connection) != "" {
-			for _, c := range s.data.Providers.Connections {
-				if c.ID == b.Connection && c.Enabled && c.Adapter == protocol.ProviderConnectionAdapterDeepSeek && c.BaseURL != nil {
-					if u := strings.TrimRight(strings.TrimSpace(*c.BaseURL), "/"); u != "" {
+		if b := s.data.Providers.Orchestrator; b != nil && strings.TrimSpace(b.Provider) != "" {
+			for _, item := range s.data.Providers.Items {
+				if item.ID == b.Provider && item.Enabled && item.Kind == protocol.ProviderKindDeepSeek && item.BaseURL != nil {
+					if u := strings.TrimRight(strings.TrimSpace(*item.BaseURL), "/"); u != "" {
 						return u
 					}
 				}
 			}
 		}
-		for _, c := range s.data.Providers.Connections {
-			if c.Enabled && c.Adapter == protocol.ProviderConnectionAdapterDeepSeek && c.BaseURL != nil {
-				if u := strings.TrimRight(strings.TrimSpace(*c.BaseURL), "/"); u != "" {
+		for _, item := range s.data.Providers.Items {
+			if item.Enabled && item.Kind == protocol.ProviderKindDeepSeek && item.BaseURL != nil {
+				if u := strings.TrimRight(strings.TrimSpace(*item.BaseURL), "/"); u != "" {
 					return u
 				}
 			}
@@ -334,7 +334,7 @@ func (s *Service) effectiveDeepSeekBaseURLLocked() string {
 	if s.envDeepSeekBaseURL != "" {
 		return s.envDeepSeekBaseURL
 	}
-	return protocol.ProviderConnectionAdapterDeepSeek.DefaultBaseURL()
+	return protocol.ProviderKindDeepSeek.DefaultBaseURL()
 }
 
 // EffectiveDeepSeekBaseURL returns the configured DeepSeek base URL (provider connection > env > default).
@@ -374,8 +374,8 @@ func (s *Service) ActiveSecrets() []string {
 	add(s.data.GitHubToken)
 	add(s.envGitHubToken)
 	if s.data.Providers != nil {
-		for _, c := range s.data.Providers.Connections {
-			add(c.Key)
+		for _, item := range s.data.Providers.Items {
+			add(item.Key)
 		}
 		if s.data.Providers.WebSearch != nil {
 			add(s.data.Providers.WebSearch.Key)
@@ -399,11 +399,11 @@ func (s *Service) hasChatKeyLocked() bool {
 		return true
 	}
 	if s.data.Providers != nil {
-		for _, c := range s.data.Providers.Connections {
-			if c.Adapter == protocol.ProviderConnectionAdapterMoss {
+		for _, item := range s.data.Providers.Items {
+			if item.Kind == protocol.ProviderKindMoss {
 				continue
 			}
-			if c.Enabled && strings.TrimSpace(c.Key) != "" {
+			if item.Enabled && strings.TrimSpace(item.Key) != "" {
 				return true
 			}
 		}
@@ -416,8 +416,8 @@ func (s *Service) hasMossKeyLocked() bool {
 		return true
 	}
 	if s.data.Providers != nil {
-		for _, c := range s.data.Providers.Connections {
-			if c.Adapter == protocol.ProviderConnectionAdapterMoss && c.Enabled && strings.TrimSpace(c.Key) != "" {
+		for _, item := range s.data.Providers.Items {
+			if item.Kind == protocol.ProviderKindMoss && item.Enabled && strings.TrimSpace(item.Key) != "" {
 				return true
 			}
 		}

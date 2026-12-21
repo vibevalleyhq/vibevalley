@@ -36,7 +36,7 @@ func DefaultLocalRuntimes() []protocol.RuntimeInfo {
 	}
 	openModels := []protocol.ModelEntry{{Id: "opencode/default", Name: "opencode default", IsDefault: true}}
 	dshModels := []protocol.ModelEntry{{Id: `["deepseek-official","deepseek-chat"]`, Name: "deepseek-chat", IsDefault: true}}
-	vivianModels := []protocol.ModelEntry{{Id: "deepseek-reasoner", Name: "DeepSeek Reasoner", IsDefault: true}}
+	vivianModels := []protocol.ModelEntry{{Id: "deepseek/deepseek-chat", Name: "DeepSeek · DeepSeek Chat", IsDefault: true}}
 	grokModels := []protocol.ModelEntry{{Id: "grok-3", Name: "Grok 3", IsDefault: true}}
 	kimiModels := []protocol.ModelEntry{{Id: "kimi-k2.5", Name: "Kimi K2.5", IsDefault: true}}
 	agyModels := []protocol.ModelEntry{{Id: "gemini-2.5-pro", Name: "Gemini 2.5 Pro", IsDefault: true}}
@@ -106,7 +106,7 @@ func DefaultLocalRuntimes() []protocol.RuntimeInfo {
 		},
 		{
 			Id:     "vivian",
-			Preset: protocol.RuntimePreset{Id: "vivian", Label: "Vivian", Blurb: "Vivian 是 VibeValley 内置的自研编码队友（DeepSeek），跑在 server 进程里。"},
+			Preset: protocol.RuntimePreset{Id: "vivian", Label: "Vivian", Blurb: "Vivian 是 VibeValley 内置编码队友，默认使用「主力对话（Primary Chat）」配置的模型商与模型。"},
 			Support: protocol.RuntimeSupport{
 				Steer:        true,
 				InProcess:    true,

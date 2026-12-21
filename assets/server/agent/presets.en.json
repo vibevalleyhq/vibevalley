@@ -90,7 +90,7 @@
     {
       "id": "vivian",
       "label": "Vivian",
-      "blurb": "Vivian is VibeValley's built-in agent (DeepSeek), running inside the server process.",
+      "blurb": "Vivian is VibeValley's built-in agent, using the provider and model configured in Primary Chat.",
       "look": {
         "species": null,
         "outfit": null,

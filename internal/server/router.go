@@ -1002,7 +1002,7 @@ func (r *Router) registerEndpoints() {
 	// ── Provider / Setting / Health / Debug / Remote / Game / Auth / User ───
 	bindOut(r, protocol.EndpointProviderGet, func(context.Context) protocol.ProviderStatus { return r.d.provider.Get() })
 	bindInOutErr(r, protocol.EndpointProviderUpdate, r.d.coord.UpdateProvider)
-	bindInOutErr(r, protocol.EndpointProviderVerify, r.d.provider.Verify)
+	bindInOutErr(r, protocol.EndpointProviderVerify, r.d.coord.VerifyProvider)
 	bindInOutErr(r, protocol.EndpointProviderVoiceList, r.d.provider.ListVoices)
 	bindOut(r, protocol.EndpointSettingGet, func(context.Context) protocol.SettingsStatus { return r.d.setting.Get() })
 	bindInOut(r, protocol.EndpointSettingValidate, func(_ context.Context, req protocol.SettingsUpdate) protocol.Validation {
