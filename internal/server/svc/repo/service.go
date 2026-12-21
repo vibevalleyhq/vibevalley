@@ -1,5 +1,5 @@
 // Package repo implements the isolated Git repository & GitHub status service.
-// It explicitly depends only on store.KVService, WorkRoot, kit/core.Clock, and a
+// It explicitly depends only on store.KVRepo, WorkRoot, kit/core.Clock, and a
 // GitHub token provider — zero cross-service imports.
 package repo
 
@@ -20,7 +20,7 @@ import (
 
 // Deps declares the explicit, immutable dependencies of the Repo service.
 type Deps struct {
-	KV          *store.KVService
+	KV          *store.KVRepo
 	Clock       core.Clock
 	WorkRoot    string
 	GitHubToken func() string
@@ -44,7 +44,7 @@ type mountedRepo struct {
 // External mounts persist transactionally in `domain_kv` (namespace "repo", key "mounted").
 type Service struct {
 	mu             sync.RWMutex
-	kv             *store.KVService
+	kv             *store.KVRepo
 	clock          core.Clock
 	workRoot       string
 	githubToken    func() string

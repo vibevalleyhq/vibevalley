@@ -330,7 +330,9 @@ func putIssueCheckedImpl(ctx context.Context, exec db.Executor, t *protocol.Issu
 	return nextRev, nil
 }
 
-func (s *IssueService) SetAcceptanceProgressInTx(ctx context.Context, tx *db.Tx, noteID string, progress protocol.AcceptanceProgress) (bool, error) {
+var issueDirtyStamps = []protocol.DomainStampKind{protocol.StampIssues}
+
+func (s *IssueRepo) SetAcceptanceProgressInTx(ctx context.Context, tx *db.Tx, noteID string, progress protocol.AcceptanceProgress) (bool, error) {
 	raw, err := db.EncodeJSON(progress)
 	if err != nil {
 		return false, wrapErr("issue.set_acceptance_progress.encode", err)
@@ -340,48 +342,52 @@ func (s *IssueService) SetAcceptanceProgressInTx(ctx context.Context, tx *db.Tx,
 		AcceptanceNoteID: sql.NullString{String: noteID, Valid: true},
 	})
 	if err == nil && n > 0 {
-		s.db.markTxDirty(tx, protocol.SliceMaskBoard)
+		s.db.markTxDirty(tx, protocol.SliceMaskBoard, protocol.StampIssues)
 	}
 	return n > 0, wrapErr("issue.set_acceptance_progress", err)
 }
 
-func (s *IssueService) Put(ctx context.Context, iss *protocol.Issue) error {
-	if err := putIssueImpl(ctx, s.db.writer(), iss); err != nil {
-		return err
-	}
-	s.db.notifyDirty(protocol.SliceMaskBoard)
-	return nil
+func (s *IssueRepo) Put(ctx context.Context, iss *protocol.Issue) error {
+	return s.db.WriteTx(ctx, protocol.SliceMaskBoard, issueDirtyStamps, func(tx *db.Tx) error {
+		return putIssueImpl(ctx, tx, iss)
+	})
 }
 
-func (s *IssueService) PutInTx(ctx context.Context, tx *db.Tx, iss *protocol.Issue) error {
+func (s *IssueRepo) PutInTx(ctx context.Context, tx *db.Tx, iss *protocol.Issue) error {
 	if err := putIssueImpl(ctx, tx, iss); err != nil {
 		return err
 	}
-	s.db.markTxDirty(tx, protocol.SliceMaskBoard)
+	s.db.markTxDirty(tx, protocol.SliceMaskBoard, protocol.StampIssues)
 	return nil
 }
 
-func (s *IssueService) PutChecked(ctx context.Context, iss *protocol.Issue, expectedRevision int64) (int64, error) {
-	rev, _, err := db.RunTx(ctx, s.db.Pool(), func(tx *db.Tx) (int64, error) {
-		return s.PutCheckedInTx(ctx, tx, iss, expectedRevision)
+func (s *IssueRepo) PutChecked(ctx context.Context, iss *protocol.Issue, expectedRevision int64) (int64, error) {
+	var rev int64
+	err := s.db.WriteTx(ctx, protocol.SliceMaskBoard, issueDirtyStamps, func(tx *db.Tx) error {
+		r, err := putIssueCheckedImpl(ctx, tx, iss, expectedRevision)
+		if err != nil {
+			return err
+		}
+		rev = r
+		return nil
 	})
 	return rev, err
 }
 
-func (s *IssueService) PutCheckedInTx(ctx context.Context, tx *db.Tx, iss *protocol.Issue, expectedRevision int64) (int64, error) {
+func (s *IssueRepo) PutCheckedInTx(ctx context.Context, tx *db.Tx, iss *protocol.Issue, expectedRevision int64) (int64, error) {
 	rev, err := putIssueCheckedImpl(ctx, tx, iss, expectedRevision)
 	if err != nil {
 		return 0, err
 	}
-	s.db.markTxDirty(tx, protocol.SliceMaskBoard)
+	s.db.markTxDirty(tx, protocol.SliceMaskBoard, protocol.StampIssues)
 	return rev, nil
 }
 
-func (s *IssueService) PutBatch(ctx context.Context, issues []protocol.Issue) error {
+func (s *IssueRepo) PutBatch(ctx context.Context, issues []protocol.Issue) error {
 	if len(issues) == 0 {
 		return nil
 	}
-	_, _, err := db.RunTx(ctx, s.db.Pool(), func(tx *db.Tx) (struct{}, error) {
+	return s.db.WriteTx(ctx, protocol.SliceMaskBoard, issueDirtyStamps, func(tx *db.Tx) error {
 		// Deduplicate by id (last-write-wins) so each issue is upserted once per batch.
 		indexByID := make(map[string]int, len(issues))
 		deduped := make([]*protocol.Issue, 0, len(issues))
@@ -395,33 +401,29 @@ func (s *IssueService) PutBatch(ctx context.Context, issues []protocol.Issue) er
 			}
 		}
 		if err := ensureIssueBodyNotesImpl(ctx, tx, deduped); err != nil {
-			return struct{}{}, err
+			return err
 		}
 		q := sqliteQ(tx)
 		for _, item := range deduped {
 			params, err := issueBuildUpsertParams(item)
 			if err != nil {
-				return struct{}{}, wrapErr("issue.put_batch", err)
+				return wrapErr("issue.put_batch", err)
 			}
 			if err := q.IssueUpsert(ctx, params); err != nil {
-				return struct{}{}, wrapErr("issue.put_batch", err)
+				return wrapErr("issue.put_batch", err)
 			}
 		}
-		s.db.markTxDirty(tx, protocol.SliceMaskBoard)
-		return struct{}{}, nil
+		return nil
 	})
-	return err
 }
 
-func (s *IssueService) Remove(ctx context.Context, id string) error {
-	if err := wrapErr("delete issue", sqliteQ(s.db.writer()).IssueDelete(ctx, id)); err != nil {
-		return err
-	}
-	s.db.notifyDirty(protocol.SliceMaskBoard)
-	return nil
+func (s *IssueRepo) Remove(ctx context.Context, id string) error {
+	return s.db.WriteTx(ctx, protocol.SliceMaskBoard, issueDirtyStamps, func(tx *db.Tx) error {
+		return wrapErr("delete issue", sqliteQ(tx).IssueDelete(ctx, id))
+	})
 }
 
-func (s *IssueService) GetAutoReview(ctx context.Context, issueID string) (*IssueAutoReviewState, error) {
+func (s *IssueRepo) GetAutoReview(ctx context.Context, issueID string) (*IssueAutoReviewState, error) {
 	raw, err := sqliteQ(s.db.reader()).IssueGetAutoReview(ctx, issueID)
 	if db.IsNotFound(err) {
 		return nil, nil
@@ -439,18 +441,16 @@ func (s *IssueService) GetAutoReview(ctx context.Context, issueID string) (*Issu
 	return &st, nil
 }
 
-func (s *IssueService) SetAutoReview(ctx context.Context, issueID string, state *IssueAutoReviewState) error {
+func (s *IssueRepo) SetAutoReview(ctx context.Context, issueID string, state *IssueAutoReviewState) error {
 	raw, err := issueEncodeOptJSON(state)
 	if err != nil {
 		return wrapErr("issue.set_auto_review.encode", err)
 	}
-	err = sqliteQ(s.db.writer()).IssueSetAutoReview(ctx, sqlitegen.IssueSetAutoReviewParams{
-		AutoReview: raw,
-		ID:         issueID,
-	})
-	if err != nil {
+	return s.db.WriteTx(ctx, protocol.SliceMaskBoard, issueDirtyStamps, func(tx *db.Tx) error {
+		err := sqliteQ(tx).IssueSetAutoReview(ctx, sqlitegen.IssueSetAutoReviewParams{
+			AutoReview: raw,
+			ID:         issueID,
+		})
 		return wrapErr("update issue.auto_review", err)
-	}
-	s.db.notifyDirty(protocol.SliceMaskBoard)
-	return nil
+	})
 }

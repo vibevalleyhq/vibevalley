@@ -11,7 +11,7 @@ import (
 
 func TestNoteServicePruneExcessNoteChangesBatch(t *testing.T) {
 	ctx := context.Background()
-	svc := openTestService(t)
+	svc := openTestStore(t)
 
 	_, _, err := db.RunTx(ctx, svc.Pool(), func(tx *db.Tx) (struct{}, error) {
 		for _, id := range []string{"note-a", "note-b"} {

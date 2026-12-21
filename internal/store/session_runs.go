@@ -66,14 +66,14 @@ func decodeSessionRunRow(r sqlitegen.SessionRun) (protocol.Run, error) {
 	}, nil
 }
 
-func (s *SessionService) ClearRunInTx(ctx context.Context, tx *db.Tx, sessionID, runID string) error {
+func (s *SessionRepo) ClearRunInTx(ctx context.Context, tx *db.Tx, sessionID, runID string) error {
 	err := sqliteQ(tx).SessionClearRun(ctx, sqlitegen.SessionClearRunParams{
 		ID: sessionID, Run: sql.NullString{String: runID, Valid: true},
 	})
 	return wrapErr("session.clear_run", err)
 }
 
-func (s *SessionService) ActiveRunInTx(ctx context.Context, tx *db.Tx, sessionID, runID, root string) (bool, error) {
+func (s *SessionRepo) ActiveRunInTx(ctx context.Context, tx *db.Tx, sessionID, runID, root string) (bool, error) {
 	_, err := sqliteQ(tx).SessionHasActiveRun(ctx, sqlitegen.SessionHasActiveRunParams{
 		ID: sessionID, Run: sql.NullString{String: runID, Valid: true},
 		AgentSession: sql.NullString{String: root, Valid: true},
@@ -102,15 +102,15 @@ func findRunImpl(ctx context.Context, exec db.Executor, id string) (*protocol.Ru
 	return &run, nil
 }
 
-func (s *SessionService) Run(ctx context.Context, id string) (*protocol.Run, error) {
+func (s *SessionRepo) Run(ctx context.Context, id string) (*protocol.Run, error) {
 	return findRunImpl(ctx, s.db.reader(), id)
 }
 
-func (s *SessionService) RunInTx(ctx context.Context, tx *db.Tx, id string) (*protocol.Run, error) {
+func (s *SessionRepo) RunInTx(ctx context.Context, tx *db.Tx, id string) (*protocol.Run, error) {
 	return findRunImpl(ctx, tx, id)
 }
 
-func (s *SessionService) RunsForSessions(ctx context.Context, sessionIDs []string) ([]protocol.Run, error) {
+func (s *SessionRepo) RunsForSessions(ctx context.Context, sessionIDs []string) ([]protocol.Run, error) {
 	if len(sessionIDs) == 0 {
 		return nil, nil
 	}
@@ -145,7 +145,7 @@ func (s *SessionService) RunsForSessions(ctx context.Context, sessionIDs []strin
 	return all, nil
 }
 
-func (s *SessionService) PutRunInTx(ctx context.Context, tx *db.Tx, r protocol.Run) error {
+func (s *SessionRepo) PutRunInTx(ctx context.Context, tx *db.Tx, r protocol.Run) error {
 	heard := r.Heard
 	if heard == nil {
 		heard = []string{}
@@ -185,7 +185,7 @@ func (s *SessionService) PutRunInTx(ctx context.Context, tx *db.Tx, r protocol.R
 	return wrapErr("session.put_run", err)
 }
 
-func (s *SessionService) SetRunPgid(ctx context.Context, runID string, pgid *uint32) error {
+func (s *SessionRepo) SetRunPgid(ctx context.Context, runID string, pgid *uint32) error {
 	var val sql.NullInt64
 	if pgid != nil {
 		val = sql.NullInt64{Int64: int64(*pgid), Valid: true}
@@ -194,7 +194,7 @@ func (s *SessionService) SetRunPgid(ctx context.Context, runID string, pgid *uin
 	return wrapErr("update session_run.pgid", err)
 }
 
-func (s *SessionService) ActiveRunPgids(ctx context.Context) ([]RunPgid, error) {
+func (s *SessionRepo) ActiveRunPgids(ctx context.Context) ([]RunPgid, error) {
 	rows, err := sqliteQ(s.db.reader()).SessionListActiveRunPgids(ctx)
 	if err != nil {
 		return nil, wrapErr("session.active_run_pgids", err)

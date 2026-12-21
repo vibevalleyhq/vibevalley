@@ -30,7 +30,7 @@ func extraImpl(ctx context.Context, exec db.Executor, sessionID string) (*Sessio
 }
 
 // Extra returns the persisted agent_session and run pointers for a single session.
-func (s *SessionService) Extra(ctx context.Context, sessionID string) (*SessionExtra, error) {
+func (s *SessionRepo) Extra(ctx context.Context, sessionID string) (*SessionExtra, error) {
 	return extraImpl(ctx, s.db.reader(), sessionID)
 }
 
@@ -68,7 +68,7 @@ func decodeMailboxRows(rows []sqlitegen.SessionInbox) ([]MailboxEntry, error) {
 	return out, nil
 }
 
-func (s *SessionService) EnqueueMailbox(ctx context.Context, sessionID, idempotencyKey string, source MailboxSource, sourceMessageID *string, payload string, at int64) (MailboxEntry, error) {
+func (s *SessionRepo) EnqueueMailbox(ctx context.Context, sessionID, idempotencyKey string, source MailboxSource, sourceMessageID *string, payload string, at int64) (MailboxEntry, error) {
 	p := sqlitegen.SessionInsertMailboxDoNothingParams{
 		RecipientID: sessionID, IdempotencyKey: idempotencyKey, Source: string(source),
 		SourceMessageID: nullString(sourceMessageID), Wakes: source != MailboxSourcePassiveContext,
@@ -93,7 +93,7 @@ func (s *SessionService) EnqueueMailbox(ctx context.Context, sessionID, idempote
 	return decodeMailboxRow(r)
 }
 
-func (s *SessionService) WithdrawMailbox(ctx context.Context, idempotencyKey string, at int64) (bool, error) {
+func (s *SessionRepo) WithdrawMailbox(ctx context.Context, idempotencyKey string, at int64) (bool, error) {
 	p := sqlitegen.SessionWithdrawMailboxParams{UpdatedAt: at, IdempotencyKey: idempotencyKey}
 	exec := s.db.writer()
 	var (
@@ -104,7 +104,7 @@ func (s *SessionService) WithdrawMailbox(ctx context.Context, idempotencyKey str
 	return n > 0, wrapErr("session.withdraw_mailbox", err)
 }
 
-func (s *SessionService) WithdrawMailboxByMessage(ctx context.Context, messageID string, at int64) (int64, error) {
+func (s *SessionRepo) WithdrawMailboxByMessage(ctx context.Context, messageID string, at int64) (int64, error) {
 	p := sqlitegen.SessionWithdrawMailboxByMessageParams{UpdatedAt: at, SourceMessageID: sql.NullString{String: messageID, Valid: true}}
 	exec := s.db.writer()
 	var (
@@ -115,7 +115,7 @@ func (s *SessionService) WithdrawMailboxByMessage(ctx context.Context, messageID
 	return n, wrapErr("session.withdraw_mailbox_by_message", err)
 }
 
-func (s *SessionService) ClaimMailboxByKey(ctx context.Context, idempotencyKey string, at int64) (bool, error) {
+func (s *SessionRepo) ClaimMailboxByKey(ctx context.Context, idempotencyKey string, at int64) (bool, error) {
 	p := sqlitegen.SessionClaimMailboxByKeyParams{
 		At: at, LockedUntil: sql.NullInt64{Int64: at + DefaultMailboxLeaseMs, Valid: true}, IdempotencyKey: idempotencyKey,
 	}
@@ -128,7 +128,7 @@ func (s *SessionService) ClaimMailboxByKey(ctx context.Context, idempotencyKey s
 	return n > 0, wrapErr("session.claim_mailbox_by_key", err)
 }
 
-func (s *SessionService) ClaimNextMailbox(ctx context.Context, sessionID string, at int64) (*MailboxEntry, error) {
+func (s *SessionRepo) ClaimNextMailbox(ctx context.Context, sessionID string, at int64) (*MailboxEntry, error) {
 	p := sqlitegen.SessionClaimNextMailboxParams{
 		At: at, LockedUntil: sql.NullInt64{Int64: at + DefaultMailboxLeaseMs, Valid: true}, RecipientID: sessionID,
 	}
@@ -151,7 +151,7 @@ func (s *SessionService) ClaimNextMailbox(ctx context.Context, sessionID string,
 	return &entry, nil
 }
 
-func (s *SessionService) SettleMailbox(ctx context.Context, id int64, ok bool, result *string, at int64) error {
+func (s *SessionRepo) SettleMailbox(ctx context.Context, id int64, ok bool, result *string, at int64) error {
 	status := MailboxStatusFailed
 	if ok {
 		status = MailboxStatusDone
@@ -163,7 +163,7 @@ func (s *SessionService) SettleMailbox(ctx context.Context, id int64, ok bool, r
 	return wrapErr("session.settle_mailbox", err)
 }
 
-func (s *SessionService) ListMailbox(ctx context.Context, sessionID string) ([]MailboxEntry, error) {
+func (s *SessionRepo) ListMailbox(ctx context.Context, sessionID string) ([]MailboxEntry, error) {
 	exec := s.db.reader()
 	var (
 		rows []sqlitegen.SessionInbox
@@ -176,7 +176,7 @@ func (s *SessionService) ListMailbox(ctx context.Context, sessionID string) ([]M
 	return decodeMailboxRows(rows)
 }
 
-func (s *SessionService) DrainPassiveContext(ctx context.Context, sessionID string, at int64) ([]MailboxEntry, error) {
+func (s *SessionRepo) DrainPassiveContext(ctx context.Context, sessionID string, at int64) ([]MailboxEntry, error) {
 	p := sqlitegen.SessionDrainPassiveContextParams{UpdatedAt: at, RecipientID: sessionID}
 	exec := s.db.writer()
 	var (
@@ -195,7 +195,7 @@ func (s *SessionService) DrainPassiveContext(ctx context.Context, sessionID stri
 	return items, nil
 }
 
-func (s *SessionService) HasPendingIssueComments(ctx context.Context, sessionID string) (bool, error) {
+func (s *SessionRepo) HasPendingIssueComments(ctx context.Context, sessionID string) (bool, error) {
 	exec := s.db.reader()
 	var err error
 	_, err = sqliteQ(exec).SessionHasPendingIssueComments(ctx, sessionID)
@@ -208,7 +208,7 @@ func (s *SessionService) HasPendingIssueComments(ctx context.Context, sessionID 
 	return true, nil
 }
 
-func (s *SessionService) ClaimPendingIssueComments(ctx context.Context, sessionID string, at int64) ([]MailboxEntry, error) {
+func (s *SessionRepo) ClaimPendingIssueComments(ctx context.Context, sessionID string, at int64) ([]MailboxEntry, error) {
 	p := sqlitegen.SessionClaimPendingIssueCommentsParams{
 		At: at, LockedUntil: sql.NullInt64{Int64: at + DefaultMailboxLeaseMs, Valid: true}, RecipientID: sessionID,
 	}
@@ -229,7 +229,7 @@ func (s *SessionService) ClaimPendingIssueComments(ctx context.Context, sessionI
 	return items, nil
 }
 
-func (s *SessionService) RequeueClaimedMailboxes(ctx context.Context, ids []int64, at int64) error {
+func (s *SessionRepo) RequeueClaimedMailboxes(ctx context.Context, ids []int64, at int64) error {
 	if len(ids) == 0 {
 		return nil
 	}
@@ -248,7 +248,7 @@ func (s *SessionService) RequeueClaimedMailboxes(ctx context.Context, ids []int6
 	return nil
 }
 
-func (s *SessionService) RecoverClaimedMailboxes(ctx context.Context, at int64) (int64, error) {
+func (s *SessionRepo) RecoverClaimedMailboxes(ctx context.Context, at int64) (int64, error) {
 	exec := s.db.writer()
 	var (
 		n   int64
@@ -258,7 +258,7 @@ func (s *SessionService) RecoverClaimedMailboxes(ctx context.Context, at int64) 
 	return n, wrapErr("session.recover_claimed_mailboxes", err)
 }
 
-func (s *SessionService) PruneSettledInboxBatch(ctx context.Context, beforeMs, limit int64) (int64, error) {
+func (s *SessionRepo) PruneSettledInboxBatch(ctx context.Context, beforeMs, limit int64) (int64, error) {
 	if limit <= 0 {
 		return 0, nil
 	}

@@ -15,7 +15,7 @@ import (
 
 func TestSidebarPreviewsRespectVisibilityAndOrder(t *testing.T) {
 	ctx := t.Context()
-	st, err := store.OpenService(ctx, t.TempDir())
+	st, err := store.OpenStore(ctx, t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -120,7 +120,7 @@ func TestSidebarPreviewsRespectVisibilityAndOrder(t *testing.T) {
 
 func TestTeamMessageChangesPreserveMentionAccess(t *testing.T) {
 	ctx := t.Context()
-	st, err := store.OpenService(ctx, t.TempDir())
+	st, err := store.OpenStore(ctx, t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -8,109 +8,120 @@ import (
 	"vibevalley.dev/vibevalley/pkg/db"
 )
 
-// Service is the single pure-persistence root bundling Database and all 14 domain services
+// Store is the single pure-persistence root bundling Database and all domain repos
 // plus the 6-table DurableStore.
-type Service struct {
+type Store struct {
 	Database  *Database
-	Outbox    *OutboxService
-	Storage   *StorageService
-	Media     *MediaService
-	Channel   *ChannelService
-	Connector *ConnectorService
-	Note      *NoteService
-	Session   *SessionService
-	Issue     *IssueService
-	Pull      *PullService
-	Link      *EntityLinkService
-	Memory    *MemoryService
-	Cron      *CronService
-	Remote    *RemoteService
-	KV        *KVService
-	User      *UserService
+	Outbox    *OutboxRepo
+	Storage   *StorageRepo
+	Media     *MediaRepo
+	Channel   *ChannelRepo
+	Connector *ConnectorRepo
+	Note      *NoteRepo
+	Session   *SessionRepo
+	Issue     *IssueRepo
+	Project   *ProjectRepo
+	Pull      *PullRepo
+	Link      *EntityLinkRepo
+	Memory    *MemoryRepo
+	Cron      *CronRepo
+	Remote    *RemoteRepo
+	KV        *KVRepo
+	User      *UserRepo
 	Durable   *DurableStore
 }
 
-func newServiceFromDB(d *Database) *Service {
-	return &Service{
+// NewStore builds a Store over an existing Database.
+func NewStore(d *Database) *Store {
+	return &Store{
 		Database:  d,
-		Outbox:    newOutboxService(d),
-		Storage:   newStorageService(d),
-		Media:     newMediaService(d),
-		Channel:   newChannelService(d),
-		Connector: newConnectorService(d),
-		Note:      newNoteService(d),
-		Session:   newSessionService(d),
-		Issue:     newIssueService(d),
-		Pull:      newPullService(d),
-		Link:      newEntityLinkService(d),
-		Memory:    newMemoryService(d),
-		Cron:      newCronService(d),
-		Remote:    newRemoteService(d),
-		KV:        newKVService(d),
-		User:      newUserService(d),
+		Outbox:    newOutboxRepo(d),
+		Storage:   newStorageRepo(d),
+		Media:     newMediaRepo(d),
+		Channel:   newChannelRepo(d),
+		Connector: newConnectorRepo(d),
+		Note:      newNoteRepo(d),
+		Session:   newSessionRepo(d),
+		Issue:     newIssueRepo(d),
+		Project:   newProjectRepo(d),
+		Pull:      newPullRepo(d),
+		Link:      newEntityLinkRepo(d),
+		Memory:    newMemoryRepo(d),
+		Cron:      newCronRepo(d),
+		Remote:    newRemoteRepo(d),
+		KV:        newKVRepo(d),
+		User:      newUserRepo(d),
 		Durable:   d.Durable(),
 	}
 }
 
-// OpenService opens the default SQLite database at `<home>/server.db`, runs forward migrations,
-// verifies all 38 tables/columns, and returns the ready Service.
-func OpenService(ctx context.Context, home string) (*Service, error) {
+// OpenStore opens the default SQLite database at `<home>/server.db`, runs forward migrations,
+// verifies all 38 tables/columns, and returns the ready Store.
+func OpenStore(ctx context.Context, home string) (*Store, error) {
 	d, err := Open(ctx, home)
 	if err != nil {
 		return nil, err
 	}
-	return newServiceFromDB(d), nil
+	return NewStore(d), nil
 }
 
-// OpenServiceAt opens a SQLite database at an explicit file path.
-func OpenServiceAt(ctx context.Context, path string) (*Service, error) {
+// OpenStoreAt opens a SQLite database at an explicit file path.
+func OpenStoreAt(ctx context.Context, path string) (*Store, error) {
 	d, err := OpenAt(ctx, path)
 	if err != nil {
 		return nil, err
 	}
-	return newServiceFromDB(d), nil
+	return NewStore(d), nil
 }
 
-// OpenServiceURL opens a SQLite database from a URL.
-func OpenServiceURL(ctx context.Context, rawURL string) (*Service, error) {
+// OpenStoreURL opens a SQLite database from a URL.
+func OpenStoreURL(ctx context.Context, rawURL string) (*Store, error) {
 	d, err := OpenURL(ctx, rawURL)
 	if err != nil {
 		return nil, err
 	}
-	return newServiceFromDB(d), nil
+	return NewStore(d), nil
 }
 
-// OpenServiceConfig opens a Service from an explicit kit/db.DatabaseConfig.
-func OpenServiceConfig(ctx context.Context, cfg db.DatabaseConfig) (*Service, error) {
+// OpenStoreConfig opens a Store from an explicit kit/db.DatabaseConfig.
+func OpenStoreConfig(ctx context.Context, cfg db.DatabaseConfig) (*Store, error) {
 	d, err := OpenConfig(ctx, cfg)
 	if err != nil {
 		return nil, err
 	}
-	return newServiceFromDB(d), nil
+	return NewStore(d), nil
 }
 
-func (s *Service) Close() error                               { return s.Database.Close() }
-func (s *Service) SetOnDirty(fn func(protocol.SliceMask))     { s.Database.SetOnDirty(fn) }
-func (s *Service) Pool() *db.SqlPool         { return s.Database.Pool() }
-func (s *Service) Backend() db.Backend       { return s.Database.Backend() }
-func (s *Service) Path() string              { return s.Database.Path() }
-func (s *Service) Metrics() *db.QueryMetrics { return s.Database.Metrics() }
+func (s *Store) Close() error { return s.Database.Close() }
+func (s *Store) SetOnDomainDirty(fn func(protocol.SliceMask, []protocol.DomainStampKind)) {
+	s.Database.SetOnDomainDirty(fn)
+}
+func (s *Store) WriteTx(ctx context.Context, mask protocol.SliceMask, stamps []protocol.DomainStampKind, fn func(tx *db.Tx) error) error {
+	return s.Database.WriteTx(ctx, mask, stamps, fn)
+}
+func (s *Store) WriteTxRetry(ctx context.Context, mask protocol.SliceMask, stamps []protocol.DomainStampKind, fn func(tx *db.Tx) error) error {
+	return s.Database.WriteTxRetry(ctx, mask, stamps, fn)
+}
+func (s *Store) Pool() *db.SqlPool         { return s.Database.Pool() }
+func (s *Store) Backend() db.Backend       { return s.Database.Backend() }
+func (s *Store) Path() string              { return s.Database.Path() }
+func (s *Store) Metrics() *db.QueryMetrics { return s.Database.Metrics() }
 
-func (s *Service) NextSeq(ctx context.Context, name string, atLeast int64) (int64, error) {
+func (s *Store) NextSeq(ctx context.Context, name string, atLeast int64) (int64, error) {
 	return s.Database.NextSeq(ctx, name, atLeast)
 }
 
-func (s *Service) BeginTx(ctx context.Context) (*db.Tx, error) {
+func (s *Store) BeginTx(ctx context.Context) (*db.Tx, error) {
 	return s.Database.BeginTx(ctx)
 }
 
-func (s *Service) BeginReadTx(ctx context.Context) (*db.Tx, error) {
+func (s *Store) BeginReadTx(ctx context.Context) (*db.Tx, error) {
 	return s.Database.BeginReadTx(ctx)
 }
 
 // --- Cross-service atomic transactions ---
 
-func (s *Service) syncNoteLinksInTx(ctx context.Context, tx *db.Tx, noteID string, ty protocol.NoteType, links []protocol.NoteLinkRef, preview *protocol.NotePreview, acceptance *protocol.AcceptanceProgress, actor string, at int64) (bool, error) {
+func (s *Store) syncNoteLinksInTx(ctx context.Context, tx *db.Tx, noteID string, ty protocol.NoteType, links []protocol.NoteLinkRef, preview *protocol.NotePreview, acceptance *protocol.AcceptanceProgress, actor string, at int64) (bool, error) {
 	if err := replaceParsedLinksConn(ctx, tx, protocol.EntityRef{Kind: protocol.EntityKindNote, ID: noteID}, links, actor, at); err != nil {
 		return false, err
 	}
@@ -145,134 +156,136 @@ func (s *Service) syncNoteLinksInTx(ctx context.Context, tx *db.Tx, noteID strin
 
 // CreateNoteCommit atomically creates a note, initial version, collab snapshot, seq=1 change log,
 // explicit issue/channel links, and parsed links.
-func (s *Service) CreateNoteCommit(ctx context.Context, commit NoteCreateCommit) error {
-	_, _, err := db.RunTx(ctx, s.Database.Pool(), func(tx *db.Tx) (struct{}, error) {
+func (s *Store) CreateNoteCommit(ctx context.Context, commit NoteCreateCommit) error {
+	return s.Database.WriteTx(ctx, protocol.SliceMaskCollab, []protocol.DomainStampKind{protocol.StampNotes}, func(tx *db.Tx) error {
 		noteID := commit.Note.ID
 		ty := commit.Note.NoteType
 		if err := addNoteImpl(ctx, tx, commit.Note); err != nil {
-			return struct{}{}, err
+			return err
 		}
 		if err := addNoteVersionImpl(ctx, tx, commit.Version); err != nil {
-			return struct{}{}, err
+			return err
 		}
 		if err := upsertCollabSnapshotImpl(ctx, tx, noteID, commit.DocSnapshot, commit.At); err != nil {
-			return struct{}{}, err
+			return err
 		}
 		if err := setNoteSeqExec(ctx, tx, noteID, 1, commit.At); err != nil {
-			return struct{}{}, err
+			return err
 		}
 		if commit.IssueID != nil {
 			if err := setExplicitNoteOwner(ctx, tx, protocol.EntityKindIssue, commit.IssueID, noteID, commit.Actor, commit.At); err != nil {
-				return struct{}{}, err
+				return err
 			}
 		}
 		if commit.ChannelID != nil && *commit.ChannelID != "" {
 			if err := setExplicitNoteOwner(ctx, tx, protocol.EntityKindChannel, commit.ChannelID, noteID, commit.Actor, commit.At); err != nil {
-				return struct{}{}, err
+				return err
 			}
 		}
 		if err := addFileChangeImpl(ctx, tx, noteID, 1, commit.Actor, commit.Frontiers, commit.Paths, nil, commit.At); err != nil {
-			return struct{}{}, err
+			return err
 		}
 		if _, err := s.syncNoteLinksInTx(ctx, tx, noteID, ty, commit.ParsedLinks, commit.SyncPreview, nil, commit.Actor, commit.At); err != nil {
-			return struct{}{}, err
+			return err
 		}
-		s.Database.markTxDirty(tx, protocol.SliceMaskCollab)
-		return struct{}{}, nil
+		return nil
 	})
-	return err
 }
 
 // CommitNoteEdit atomically commits a note edit (snapshot, optional title, seq, human touched paths,
 // file change log, optional accepted suggestion, parsed links, preview, and acceptance progress).
-func (s *Service) CommitNoteEdit(ctx context.Context, commit NoteCommitInput) (bool, error) {
-	res, _, err := db.RunTx(ctx, s.Database.Pool(), func(tx *db.Tx) (bool, error) {
+func (s *Store) CommitNoteEdit(ctx context.Context, commit NoteCommitInput) (bool, error) {
+	var issueTouched bool
+	err := s.Database.WriteTx(ctx, protocol.SliceMaskCollab, []protocol.DomainStampKind{protocol.StampNotes}, func(tx *db.Tx) error {
 		if err := upsertCollabSnapshotImpl(ctx, tx, commit.NoteID, commit.DocSnapshot, commit.At); err != nil {
-			return false, err
+			return err
 		}
 		if commit.NewTitle != nil {
 			if err := setNoteTitleExec(ctx, tx, commit.NoteID, *commit.NewTitle, commit.At); err != nil {
-				return false, err
+				return err
 			}
 		}
 		if err := setNoteSeqExec(ctx, tx, commit.NoteID, commit.NewSeq, commit.At); err != nil {
-			return false, err
+			return err
 		}
 		if commit.RecordHumanTouched {
 			if err := recordHumanTouchedPathsConn(ctx, tx, commit.NoteID, commit.WrittenPaths); err != nil {
-				return false, err
+				return err
 			}
 		}
 		if err := addFileChangeImpl(ctx, tx, commit.NoteID, commit.NewSeq, commit.Actor, commit.Frontiers, commit.WrittenPaths, commit.DeletedPaths, commit.At); err != nil {
-			return false, err
+			return err
 		}
 		if commit.AcceptedSuggestion != nil {
 			if err := resolveSuggestionImpl(ctx, tx, commit.AcceptedSuggestion.SuggestionID, protocol.SuggestionStatusAccepted, commit.At, commit.AcceptedSuggestion.Resolver); err != nil {
-				return false, err
+				return err
 			}
 		}
 		if commit.ParsedLinks != nil {
-			return s.syncNoteLinksInTx(ctx, tx, commit.NoteID, commit.NoteType, *commit.ParsedLinks, commit.Preview, commit.Acceptance, commit.Actor, commit.At)
+			touched, err := s.syncNoteLinksInTx(ctx, tx, commit.NoteID, commit.NoteType, *commit.ParsedLinks, commit.Preview, commit.Acceptance, commit.Actor, commit.At)
+			if err != nil {
+				return err
+			}
+			issueTouched = touched
+			if touched {
+				s.Database.markTxDirty(tx, protocol.SliceMaskBoard, protocol.StampIssues)
+			}
+			return nil
 		}
 		if commit.Preview != nil {
 			if err := s.Note.SetPreviewInTx(ctx, tx, commit.NoteID, commit.Preview, commit.At); err != nil {
-				return false, err
+				return err
 			}
 		}
-		return false, nil
+		return nil
 	})
-	return res, err
+	return issueTouched, err
 }
 
 // AddNoteVersion atomically inserts a note_version row and advances note.version.
-func (s *Service) AddNoteVersion(ctx context.Context, ver NewVersion) error {
-	_, _, err := db.RunTx(ctx, s.Database.Pool(), func(tx *db.Tx) (struct{}, error) {
+func (s *Store) AddNoteVersion(ctx context.Context, ver NewVersion) error {
+	return s.Database.WriteTx(ctx, protocol.SliceMaskCollab, []protocol.DomainStampKind{protocol.StampNotes}, func(tx *db.Tx) error {
 		if err := addNoteVersionImpl(ctx, tx, ver); err != nil {
-			return struct{}{}, err
+			return err
 		}
-		return struct{}{}, setNoteVersionExec(ctx, tx, ver.NoteID, ver.Version, ver.CreatedAt)
+		return setNoteVersionExec(ctx, tx, ver.NoteID, ver.Version, ver.CreatedAt)
 	})
-	return err
 }
 
 // UpdateNoteMeta atomically updates note metadata (title, in_tree, tree parent/order with cycle check,
 // explicit issue owner) under per-note lock with CAS conflict retry.
-func (s *Service) UpdateNoteMeta(ctx context.Context, update NoteMetaUpdate) error {
+func (s *Store) UpdateNoteMeta(ctx context.Context, update NoteMetaUpdate) error {
 	unlock := s.Note.locks.Lock(update.NoteID)
 	defer unlock()
-	_, _, err := db.RunTxRetry(ctx, s.Database.Pool(), db.TxOptions{
-		MaxAttempts: DefaultCASAttempts,
-		IsRetryable: IsRevisionConflict,
-	}, func(tx *db.Tx) (struct{}, error) {
+	return s.Database.WriteTxRetry(ctx, protocol.SliceMaskCollab, []protocol.DomainStampKind{protocol.StampNotes}, func(tx *db.Tx) error {
 		if update.NewTitle != nil {
 			if err := setNoteTitleExec(ctx, tx, update.NoteID, *update.NewTitle, update.At); err != nil {
-				return struct{}{}, err
+				return err
 			}
 		}
 		if update.InTree != nil {
 			if err := setNoteInTreeExec(ctx, tx, update.NoteID, *update.InTree, update.At); err != nil {
-				return struct{}{}, err
+				return err
 			}
 		}
 		if update.TreeOrder != nil {
 			if err := setNoteParentOrderConn(ctx, tx, update.NoteID, update.TreeOrder.ParentID, update.TreeOrder.SortOrder, update.At); err != nil {
-				return struct{}{}, err
+				return err
 			}
 		}
 		if update.ExplicitIssue != nil {
 			if err := setExplicitNoteOwner(ctx, tx, protocol.EntityKindIssue, *update.ExplicitIssue, update.NoteID, "user:self", update.At); err != nil {
-				return struct{}{}, err
+				return err
 			}
 		}
-		return struct{}{}, nil
+		return nil
 	})
-	return err
 }
 
 // IssueForSession resolves the Issue owned by a worker, drafting, or readonly helper session:
 // 1. O(1) PK lookup on session.(owner_type, owner_id) (canonical spine)
 // 2. Fallback narrow SQL prefilter for unbackfilled fixture rows.
-func (s *Service) IssueForSession(ctx context.Context, sessionID string) (*protocol.Issue, error) {
+func (s *Store) IssueForSession(ctx context.Context, sessionID string) (*protocol.Issue, error) {
 	owner, err := s.Session.OwnerOf(ctx, sessionID)
 	if err != nil {
 		return nil, err
@@ -319,7 +332,7 @@ func (s *Service) IssueForSession(ctx context.Context, sessionID string) (*proto
 
 // SessionsForIssues loads only the sessions needed to derive a single issue (and its descendants):
 // targeted batched PK lookup for sessionIDs plus any refining or issue-owned sessions attached to issueIDs.
-func (s *Service) SessionsForIssues(ctx context.Context, sessionIDs, issueIDs []string) ([]protocol.Session, error) {
+func (s *Store) SessionsForIssues(ctx context.Context, sessionIDs, issueIDs []string) ([]protocol.Session, error) {
 	needed := make(map[string]struct{}, len(sessionIDs))
 	for _, sid := range sessionIDs {
 		needed[sid] = struct{}{}
@@ -371,7 +384,7 @@ type SeedSession struct {
 }
 
 // SeedForTest seeds issue and session fixtures directly into persistence for integration tests.
-func (s *Service) SeedForTest(ctx context.Context, issues []protocol.Issue, sessions []SeedSession) error {
+func (s *Store) SeedForTest(ctx context.Context, issues []protocol.Issue, sessions []SeedSession) error {
 	if len(issues) > 0 {
 		if err := s.Issue.PutBatch(ctx, issues); err != nil {
 			return err

@@ -15,11 +15,11 @@ import (
 	"vibevalley.dev/vibevalley/pkg/db"
 )
 
-func openTestService(t *testing.T) *Service {
+func openTestStore(t *testing.T) *Store {
 	t.Helper()
-	svc, err := OpenService(context.Background(), t.TempDir())
+	svc, err := OpenStore(context.Background(), t.TempDir())
 	if err != nil {
-		t.Fatalf("OpenService: %v", err)
+		t.Fatalf("OpenStore: %v", err)
 	}
 	t.Cleanup(func() {
 		if err := svc.Close(); err != nil {
@@ -68,7 +68,7 @@ func makeTestSession(id string, controller protocol.SessionController, role *pro
 func TestBatchChunkingExceedsSQLBindParamLimit(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	svc := openTestService(t)
+	svc := openTestStore(t)
 
 	// 1. >500 session events upsert + COALESCE preserves existing run_id.
 	roleWorker := protocol.AgentRoleWorker
@@ -214,7 +214,7 @@ func TestBatchChunkingExceedsSQLBindParamLimit(t *testing.T) {
 func TestOptimisticLockingCASAndHooksRollback(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	svc := openTestService(t)
+	svc := openTestStore(t)
 
 	// 1. Issue optimistic locking.
 	iss := makeTestIssue("iss-rev-1", 1, "Initial title", 1000)
@@ -310,7 +310,7 @@ func TestOptimisticLockingCASAndHooksRollback(t *testing.T) {
 func TestCorruptCheckAndJSONFailLoudly(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	svc := openTestService(t)
+	svc := openTestStore(t)
 
 	// CHECK constraint rejects invalid enum value at write time.
 	_, err := svc.Pool().Writer().ExecVal(ctx, `INSERT INTO "remote_device" ("id","name","platform","token_hash","scope","created_at") VALUES ('d1','bad','invalid_os','h1','client',1)`)
@@ -331,7 +331,7 @@ func TestCorruptCheckAndJSONFailLoudly(t *testing.T) {
 func TestIssueCommentsActivitiesAndSessionOwnerSpine(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	svc := openTestService(t)
+	svc := openTestStore(t)
 
 	iss1 := makeTestIssue("i1", 1, "Issue 1", 10)
 	iss2 := makeTestIssue("i2", 2, "Issue 2", 20)
@@ -474,7 +474,7 @@ func TestIssueCommentsActivitiesAndSessionOwnerSpine(t *testing.T) {
 func TestChannelFTSDeliveriesAndNoteLifecycle(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	svc := openTestService(t)
+	svc := openTestStore(t)
 
 	// metaAttachmentFlags parity.
 	if f, img := metaAttachmentFlags(nil); f || img {
@@ -569,7 +569,7 @@ func TestChannelFTSDeliveriesAndNoteLifecycle(t *testing.T) {
 func TestDomainsRemotePullMediaStorageMemoryOutboxMailbox(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	svc := openTestService(t)
+	svc := openTestStore(t)
 
 	// Remote.
 	dev := protocol.RemoteDeviceSummary{Id: "dev-1", Name: "iPhone", Platform: protocol.RemotePlatformIos, Scope: "client", CreatedAt: 100}
@@ -728,9 +728,9 @@ func TestServiceReadsFrozenRustSeededDatabase(t *testing.T) {
 		t.Fatalf("close raw sqlite: %v", err)
 	}
 
-	svc, err := OpenServiceAt(ctx, dbPath)
+	svc, err := OpenStoreAt(ctx, dbPath)
 	if err != nil {
-		t.Fatalf("OpenServiceAt(rust-seeded.db): %v", err)
+		t.Fatalf("OpenStoreAt(rust-seeded.db): %v", err)
 	}
 	defer func() { _ = svc.Close() }()
 

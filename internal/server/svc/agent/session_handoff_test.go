@@ -281,7 +281,7 @@ func waitForTurnCount(t *testing.T, rt *handoffTestRuntime, want int) {
 	t.Fatalf("timed out waiting for %d turns", want)
 }
 
-func waitForSessionPhaseResting(t *testing.T, ctx context.Context, db *store.Service, id string) {
+func waitForSessionPhaseResting(t *testing.T, ctx context.Context, db *store.Store, id string) {
 	t.Helper()
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {

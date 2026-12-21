@@ -13,7 +13,7 @@ import (
 
 func TestSendPreservesUploadedAttachmentsAndViewContext(t *testing.T) {
 	ctx := t.Context()
-	sqlSvc, err := store.OpenService(ctx, t.TempDir())
+	sqlSvc, err := store.OpenStore(ctx, t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +87,7 @@ func TestSendPreservesUploadedAttachmentsAndViewContext(t *testing.T) {
 
 func TestChannelServiceIsolatedLifecycle(t *testing.T) {
 	ctx := context.Background()
-	sqlSvc, err := store.OpenService(ctx, t.TempDir())
+	sqlSvc, err := store.OpenStore(ctx, t.TempDir())
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}

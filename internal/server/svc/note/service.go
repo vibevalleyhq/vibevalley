@@ -1,5 +1,5 @@
 // Package note implements the isolated directory-backed collaborative note service.
-// It explicitly depends on store.Service (for cross-table note commits), storage.Backend,
+// It explicitly depends on store.Store (for cross-table note commits), storage.Backend,
 // internal/note.NoteManager, and optional issue-link callbacks — zero sibling svc imports.
 package note
 
@@ -20,7 +20,7 @@ import (
 
 // Deps declares the explicit, immutable dependencies of the Note service.
 type Deps struct {
-	SQL               *store.Service
+	SQL               *store.Store
 	Storage           storage.Backend
 	Clock             core.Clock
 	Home              string
@@ -34,7 +34,7 @@ type Deps struct {
 // Service owns directory-backed collaborative notes, CRDT history, Doc/Base/Canvas ops, links, and exports.
 type Service struct {
 	mu                sync.Mutex
-	sql               *store.Service
+	sql               *store.Store
 	storage           storage.Backend
 	clock             core.Clock
 	mgr               *note.NoteManager
@@ -45,7 +45,7 @@ type Service struct {
 	subs              map[chan string]struct{}
 }
 
-// Open initializes Note Service backed by internal/note.NoteManager and store.Service.
+// Open initializes Note Service backed by internal/note.NoteManager and store.Store.
 func Open(_ context.Context, deps Deps) *Service {
 	clk := deps.Clock
 	if clk == nil {

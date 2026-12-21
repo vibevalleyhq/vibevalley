@@ -54,7 +54,7 @@ func decodeIssueCommentRows[T any](rows []T, conv func(T) sqlitegen.IssueComment
 	return out, nil
 }
 
-func (s *IssueService) ListComments(ctx context.Context, issueID string, limit *int, before *int64) ([]protocol.IssueComment, error) {
+func (s *IssueRepo) ListComments(ctx context.Context, issueID string, limit *int, before *int64) ([]protocol.IssueComment, error) {
 	exec := s.db.reader()
 	hasBefore := before != nil
 	var beforeTs int64
@@ -101,7 +101,7 @@ func (s *IssueService) ListComments(ctx context.Context, issueID string, limit *
 	return decodeIssueCommentRows(rows, func(r sqlitegen.IssueComment) sqlitegen.IssueComment { return r })
 }
 
-func (s *IssueService) GetComment(ctx context.Context, issueID, commentID string) (*protocol.IssueComment, error) {
+func (s *IssueRepo) GetComment(ctx context.Context, issueID, commentID string) (*protocol.IssueComment, error) {
 	exec := s.db.reader()
 	var (
 		row sqlitegen.IssueComment
@@ -124,7 +124,7 @@ func (s *IssueService) GetComment(ctx context.Context, issueID, commentID string
 	return &c, nil
 }
 
-func (s *IssueService) CreateCommentInTx(ctx context.Context, tx *db.Tx, input NewIssueComment) (protocol.IssueComment, bool, error) {
+func (s *IssueRepo) CreateCommentInTx(ctx context.Context, tx *db.Tx, input NewIssueComment) (protocol.IssueComment, bool, error) {
 	var sendKey *string
 	if input.SendKey != nil {
 		t := strings.TrimSpace(*input.SendKey)
@@ -181,6 +181,7 @@ func (s *IssueService) CreateCommentInTx(ctx context.Context, tx *db.Tx, input N
 	if err != nil {
 		return protocol.IssueComment{}, false, wrapErr("issue.create_comment.insert", err)
 	}
+	s.db.markTxDirty(tx, protocol.SliceMaskBoard, protocol.StampIssues)
 	return protocol.IssueComment{
 		Id:          input.ID,
 		IssueId:     input.IssueID,
@@ -193,32 +194,43 @@ func (s *IssueService) CreateCommentInTx(ctx context.Context, tx *db.Tx, input N
 	}, true, nil
 }
 
-func (s *IssueService) CreateComment(ctx context.Context, input NewIssueComment) (protocol.IssueComment, bool, error) {
-	type res struct {
+func (s *IssueRepo) CreateComment(ctx context.Context, input NewIssueComment) (protocol.IssueComment, bool, error) {
+	var (
 		comment  protocol.IssueComment
 		inserted bool
-	}
-	r, _, err := db.RunTx(ctx, s.db.Pool(), func(tx *db.Tx) (res, error) {
-		c, ins, err := s.CreateCommentInTx(ctx, tx, input)
-		return res{comment: c, inserted: ins}, err
-	})
-	return r.comment, r.inserted, err
-}
-
-func (s *IssueService) DeleteComment(ctx context.Context, issueID, commentID string) (bool, error) {
-	exec := s.db.writer()
-	var (
-		n   int64
-		err error
 	)
-	n, err = sqliteQ(exec).IssueDeleteComment(ctx, sqlitegen.IssueDeleteCommentParams{
-		ID:      commentID,
-		IssueID: issueID,
+	err := s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
+		c, ins, err := s.CreateCommentInTx(ctx, tx, input)
+		if err != nil {
+			return err
+		}
+		comment = c
+		inserted = ins
+		return nil
 	})
-	return n > 0, wrapErr("issue.delete_comment", err)
+	return comment, inserted, err
 }
 
-func (s *IssueService) DeleteCommentsForIssue(ctx context.Context, issueID string) (int64, error) {
+func (s *IssueRepo) DeleteComment(ctx context.Context, issueID, commentID string) (bool, error) {
+	var deleted bool
+	err := s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
+		n, err := sqliteQ(tx).IssueDeleteComment(ctx, sqlitegen.IssueDeleteCommentParams{
+			ID:      commentID,
+			IssueID: issueID,
+		})
+		if err != nil {
+			return wrapErr("issue.delete_comment", err)
+		}
+		if n > 0 {
+			deleted = true
+			s.db.markTxDirty(tx, protocol.SliceMaskBoard, protocol.StampIssues)
+		}
+		return nil
+	})
+	return deleted, err
+}
+
+func (s *IssueRepo) DeleteCommentsForIssue(ctx context.Context, issueID string) (int64, error) {
 	exec := s.db.writer()
 	var (
 		n   int64
@@ -228,7 +240,7 @@ func (s *IssueService) DeleteCommentsForIssue(ctx context.Context, issueID strin
 	return n, wrapErr("issue.delete_comments_for_issue", err)
 }
 
-func (s *IssueService) CountComments(ctx context.Context, issueID string) (int64, error) {
+func (s *IssueRepo) CountComments(ctx context.Context, issueID string) (int64, error) {
 	exec := s.db.reader()
 	var (
 		n   int64
@@ -244,7 +256,7 @@ type storedActivityMeta struct {
 	SessionId *string `json:"sessionId,omitempty"`
 }
 
-func (s *IssueService) ListActivities(ctx context.Context, issueID string) ([]protocol.IssueActivityRecord, error) {
+func (s *IssueRepo) ListActivities(ctx context.Context, issueID string) ([]protocol.IssueActivityRecord, error) {
 	exec := s.db.reader()
 	var rows []sqlitegen.IssueListActivitiesRow
 	var err error
@@ -275,7 +287,7 @@ func (s *IssueService) ListActivities(ctx context.Context, issueID string) ([]pr
 	return out, nil
 }
 
-func (s *IssueService) AppendActivities(ctx context.Context, records []protocol.IssueActivityRecord) error {
+func (s *IssueRepo) AppendActivities(ctx context.Context, records []protocol.IssueActivityRecord) error {
 	if len(records) == 0 {
 		return nil
 	}
@@ -316,7 +328,7 @@ func (s *IssueService) AppendActivities(ctx context.Context, records []protocol.
 	return err
 }
 
-func (s *IssueService) DeleteActivitiesForIssue(ctx context.Context, issueID string) (int64, error) {
+func (s *IssueRepo) DeleteActivitiesForIssue(ctx context.Context, issueID string) (int64, error) {
 	exec := s.db.writer()
 	var (
 		n   int64

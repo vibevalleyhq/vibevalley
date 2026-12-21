@@ -78,7 +78,7 @@ type App struct {
 	orch          *Orchestration
 	inproc        *gateway.InProcBridge
 	homeLock      *env.HomeLock
-	sql           *store.Service
+	sql           *store.Store
 	store         *serverEnv
 	runtimeBridge *runtimebridge.Bridge
 	plugins       *plugin.Manager
@@ -104,8 +104,8 @@ func (a *App) InProc() *gateway.InProcBridge { return a.inproc }
 // Feed returns the lock-free 6-slice StateFeed.
 func (a *App) Feed() *feed.StateFeed { return a.store.Feed }
 
-// SQL returns the verified 37-table store.Service.
-func (a *App) SQL() *store.Service { return a.sql }
+// SQL returns the verified 37-table store.Store.
+func (a *App) SQL() *store.Store { return a.sql }
 
 // Ports returns the assembled non-RPC gateway ports (MCP, RemoteAuth, Media, Storage).
 func (a *App) Ports() gateway.GatewayPorts { return a.ports }
@@ -257,10 +257,12 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 	}
 
 	stateFeed := feed.NewStateFeed()
-	sqlSvc.SetOnDirty(func(mask protocol.SliceMask) {
-		stateFeed.MarkDirty(mask)
-		if mask&protocol.SliceMaskBoard != 0 {
-			stateFeed.BumpDomain(protocol.StampIssues)
+	sqlSvc.SetOnDomainDirty(func(mask protocol.SliceMask, stamps []protocol.DomainStampKind) {
+		if mask != 0 {
+			stateFeed.MarkDirty(mask)
+		}
+		if len(stamps) > 0 {
+			stateFeed.BumpDomain(stamps...)
 		}
 	})
 	tasks := core.NewTaskGroup(context.Background())
@@ -294,7 +296,7 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 		BumpDomain:  stateFeed.BumpDomain,
 	})
 	projectSvc := svcproject.Open(ctx, svcproject.Deps{
-		KV:         sqlSvc.KV,
+		Repo:       sqlSvc.Project,
 		Clock:      clock,
 		ListRepos:  repoSvc.List,
 		SyncSlices: store.SyncSlices,

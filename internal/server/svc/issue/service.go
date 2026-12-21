@@ -1,5 +1,5 @@
 // Package issue implements the isolated board issue, comment, review, split, triage, and git-diff service.
-// It explicitly depends only on store.IssueService, store.SessionService, db.Pool, WorkRoot, and callbacks.
+// It explicitly depends only on store.IssueRepo, store.SessionRepo, db.Pool, WorkRoot, and callbacks.
 package issue
 
 import (
@@ -21,9 +21,9 @@ import (
 
 // Deps declares the explicit, immutable dependencies of the Issue service.
 type Deps struct {
-	IssueRepo         *store.IssueService
-	LinkRepo          *store.EntityLinkService
-	SessionRepo       *store.SessionService
+	IssueRepo         *store.IssueRepo
+	LinkRepo          *store.EntityLinkRepo
+	SessionRepo       *store.SessionRepo
 	Pool              *db.SqlPool
 	SessionsForIssues func(ctx context.Context, hintIDs, issueIDs []string) ([]protocol.Session, error)
 	Clock             kitcore.Clock
@@ -37,12 +37,12 @@ type Deps struct {
 }
 
 // Service manages board issues, comments, reviews, splits, and triage
-// persisted directly through store.IssueService.
+// persisted directly through store.IssueRepo.
 type Service struct {
 	mu                sync.Mutex
-	issueRepo         *store.IssueService
-	linkRepo          *store.EntityLinkService
-	sessionRepo       *store.SessionService
+	issueRepo         *store.IssueRepo
+	linkRepo          *store.EntityLinkRepo
+	sessionRepo       *store.SessionRepo
 	pool              *db.SqlPool
 	sessionsForIssues func(ctx context.Context, hintIDs, issueIDs []string) ([]protocol.Session, error)
 	clock             kitcore.Clock
@@ -58,7 +58,7 @@ type Service struct {
 	dismissedTriage   map[string]bool
 }
 
-// Open initializes Issue Service from store.IssueService with explicit immutable dependencies.
+// Open initializes Issue Service from store.IssueRepo with explicit immutable dependencies.
 func Open(ctx context.Context, deps Deps) *Service {
 	clk := deps.Clock
 	if clk == nil {
@@ -102,50 +102,16 @@ func (s *Service) notifySlices(ctx context.Context, mask protocol.SliceMask) {
 	s.syncSlices.Sync(ctx, mask)
 }
 
-// List returns issues filtered by IssueFilter, newest first.
+// List returns issues filtered by IssueFilter in SQL, newest first.
 func (s *Service) List(ctx context.Context, filter protocol.IssueFilter) []protocol.Issue {
-	includeClosed := (filter.Closed != nil && *filter.Closed) ||
-		(filter.Status != nil && (*filter.Status == protocol.IssueStatusDone || *filter.Status == protocol.IssueStatusCanceled))
-	var all []protocol.Issue
-	var err error
-	if includeClosed {
-		all, err = s.issueRepo.All(ctx)
-	} else {
-		all, err = s.issueRepo.ListOpen(ctx)
-	}
-	if err != nil {
+	items, err := s.issueRepo.ListFiltered(ctx, filter)
+	if err != nil || items == nil {
 		return []protocol.Issue{}
 	}
-	query := ""
-	if filter.Text != nil {
-		query = strings.ToLower(strings.TrimSpace(*filter.Text))
-	}
-	out := make([]protocol.Issue, 0, len(all))
-	for _, iss := range slices.Backward(all) {
-		if !includeClosed && filter.Status == nil && (iss.Status == protocol.IssueStatusDone || iss.Status == protocol.IssueStatusCanceled) {
-			continue
-		}
-		if filter.Status != nil && iss.Status != *filter.Status {
-			continue
-		}
-		if filter.Repo != nil && (iss.Repo == nil || *iss.Repo != *filter.Repo) {
-			continue
-		}
-		if filter.Tag != nil && !containsString(iss.Tags, *filter.Tag) {
-			continue
-		}
-		if query != "" && !strings.Contains(strings.ToLower(iss.Title), query) && !strings.Contains(strings.ToLower(iss.Description), query) {
-			continue
-		}
-		out = append(out, iss)
-		if filter.Limit != nil && int64(len(out)) >= *filter.Limit {
-			break
-		}
-	}
-	return out
+	return items
 }
 
-// Get loads a single issue by id (or numeric ref) from store.IssueService.
+// Get loads a single issue by id (or numeric ref) from store.IssueRepo.
 func (s *Service) Get(ctx context.Context, id string) (protocol.Issue, *protocol.ApiError) {
 	iss, err := s.issueRepo.GetByRef(ctx, id)
 	if err != nil {
@@ -157,7 +123,7 @@ func (s *Service) Get(ctx context.Context, id string) (protocol.Issue, *protocol
 	return *iss, nil
 }
 
-// Create inserts a new issue into store.IssueService and publishes BoardSlice.
+// Create inserts a new issue into store.IssueRepo and publishes BoardSlice.
 func (s *Service) Create(ctx context.Context, req protocol.IssueRequest) (protocol.AppliedIssue, *protocol.ApiError) {
 	title := strings.TrimSpace(req.Title)
 	if title == "" {
@@ -233,7 +199,7 @@ func (s *Service) Create(ctx context.Context, req protocol.IssueRequest) (protoc
 	return protocol.AppliedIssue{Issue: iss, Seq: seq}, nil
 }
 
-// Update patches an existing issue in store.IssueService.
+// Update patches an existing issue in store.IssueRepo.
 func (s *Service) Update(ctx context.Context, req protocol.IssueUpdateInput) (protocol.AppliedIssue, *protocol.ApiError) {
 	iss, apiErr := s.Get(ctx, req.Id)
 	if apiErr != nil {
@@ -561,7 +527,7 @@ func (s *Service) PreviewStatusUpdate(ctx context.Context, req protocol.IssueSta
 	}, nil
 }
 
-// Delete removes an issue from store.IssueService and publishes BoardSlice.
+// Delete removes an issue from store.IssueRepo and publishes BoardSlice.
 func (s *Service) Delete(ctx context.Context, id string) *protocol.ApiError {
 	iss, apiErr := s.Get(ctx, id)
 	if apiErr != nil {
@@ -662,4 +628,4 @@ func (s *Service) SetBodyNote(ctx context.Context, id, noteID string) (protocol.
 	return iss, nil
 }
 
-// CommentList lists standalone comments on an issue via store.IssueService.
+// CommentList lists standalone comments on an issue via store.IssueRepo.

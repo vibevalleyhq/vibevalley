@@ -18,7 +18,7 @@ import (
 // L3 services under internal/server/svc/* NEVER receive serverEnv; they receive only their
 // narrow explicit Deps fields.
 type serverEnv struct {
-	SQL      *store.Service
+	SQL      *store.Store
 	Clock    core.Clock
 	Home     string
 	WorkRoot string
@@ -30,7 +30,7 @@ type serverEnv struct {
 	fallbackSeq atomic.Int64
 }
 
-func newServerEnv(sqlSvc *store.Service, clock core.Clock, home, workRoot, version string, stateFeed *feed.StateFeed, backend storage.Backend, tasks *core.TaskGroup) *serverEnv {
+func newServerEnv(sqlSvc *store.Store, clock core.Clock, home, workRoot, version string, stateFeed *feed.StateFeed, backend storage.Backend, tasks *core.TaskGroup) *serverEnv {
 	if clock == nil {
 		clock = core.SystemClock{}
 	}

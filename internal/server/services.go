@@ -74,7 +74,7 @@ func remoteMachinesProvider(rtBridge *runtimebridge.Bridge) func() []protocol.Ma
 	}
 }
 
-func buildDebugSources(ctx context.Context, sqlSvc *store.Service, agentSvc *svcagent.Service) DebugSources {
+func buildDebugSources(ctx context.Context, sqlSvc *store.Store, agentSvc *svcagent.Service) DebugSources {
 	return DebugSources{
 		Counts: func(c context.Context) debugproto.DebugStateCounts {
 			cnt := func(tbl string) uint32 {

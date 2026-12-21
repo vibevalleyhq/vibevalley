@@ -495,6 +495,17 @@ type OutboxItem struct {
 	LockedUntil sql.NullInt64
 }
 
+type Project struct {
+	ID                string
+	Name              string
+	Description       string
+	RepositoriesJson  string
+	DefaultRepository sql.NullString
+	Archived          bool
+	CreatedAt         int64
+	UpdatedAt         int64
+}
+
 type Pull struct {
 	ID               string
 	Platform         string

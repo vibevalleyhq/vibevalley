@@ -24,10 +24,10 @@ const localUserParticipant = "user:self"
 
 // Deps declares the explicit, immutable dependencies of the Channel service.
 type Deps struct {
-	ChannelRepo   *store.ChannelService
-	UserRepo      *store.UserService
-	StorageRepo   *store.StorageService
-	KV            *store.KVService
+	ChannelRepo   *store.ChannelRepo
+	UserRepo      *store.UserRepo
+	StorageRepo   *store.StorageRepo
+	KV            *store.KVRepo
 	Storage       storage.Backend
 	BeginTx       func(ctx context.Context) (*db.Tx, error)
 	Clock         kitcore.Clock
@@ -37,24 +37,24 @@ type Deps struct {
 }
 
 // Service owns collaboration channels, threads, messages, reactions, pins,
-// and unread tracking backed by store.ChannelService.
+// and unread tracking backed by store.ChannelRepo.
 type Service struct {
 	mu              sync.Mutex
-	chRepo          *store.ChannelService
-	userRepo        *store.UserService
-	storageRepo     *store.StorageService
-	kv              *store.KVService
+	chRepo          *store.ChannelRepo
+	userRepo        *store.UserRepo
+	storageRepo     *store.StorageRepo
+	kv              *store.KVRepo
 	machineBindings map[string]string
 	storage         storage.Backend
-	beginTx       func(ctx context.Context) (*db.Tx, error)
-	clock         kitcore.Clock
-	resolveHandle func(ctx context.Context, raw string) (*store.UserRow, error)
-	syncSlices    feed.SyncFunc
-	bumpDomain    feed.BumpFunc
-	onNewMessage  func(ctx context.Context, msg protocol.ChatMessage)
+	beginTx         func(ctx context.Context) (*db.Tx, error)
+	clock           kitcore.Clock
+	resolveHandle   func(ctx context.Context, raw string) (*store.UserRow, error)
+	syncSlices      feed.SyncFunc
+	bumpDomain      feed.BumpFunc
+	onNewMessage    func(ctx context.Context, msg protocol.ChatMessage)
 }
 
-// Open ensures the default "general" channel exists in store.ChannelService.
+// Open ensures the default "general" channel exists in store.ChannelRepo.
 func Open(ctx context.Context, deps Deps) *Service {
 	clk := deps.Clock
 	if clk == nil {
@@ -252,7 +252,7 @@ func (c *Service) DefaultChannelID(ctx context.Context) string {
 	return "general"
 }
 
-// Create makes a new collaboration channel in store.ChannelService and returns its id.
+// Create makes a new collaboration channel in store.ChannelRepo and returns its id.
 func (c *Service) Create(ctx context.Context, req protocol.ChannelRequest) (string, *protocol.ApiError) {
 	name := strings.TrimSpace(req.Name)
 	if name == "" {
@@ -304,7 +304,7 @@ func (c *Service) Create(ctx context.Context, req protocol.ChannelRequest) (stri
 	return id, nil
 }
 
-// Update modifies channel metadata in store.ChannelService.
+// Update modifies channel metadata in store.ChannelRepo.
 func (c *Service) Update(ctx context.Context, req protocol.ChannelUpdateInput) *protocol.ApiError {
 	existing, err := c.findChannel(ctx, req.Id)
 	if err != nil {
@@ -428,7 +428,7 @@ func (c *Service) messageMeta(ctx context.Context, req protocol.SayRequest) (*st
 	return new(string(raw)), nil
 }
 
-// Send appends a new message into a channel via store.ChannelService.
+// Send appends a new message into a channel via store.ChannelRepo.
 func (c *Service) Send(ctx context.Context, req protocol.SayRequest) (protocol.ChatMessage, *protocol.ApiError) {
 	if _, apiErr := c.requireChannelAccess(ctx, req.Id); apiErr != nil {
 		return protocol.ChatMessage{}, apiErr
@@ -573,7 +573,7 @@ func (c *Service) requireMessageAccess(ctx context.Context, id string) (*store.M
 	return row, nil
 }
 
-// MessageUpdate edits a message's text in store.ChannelService.
+// MessageUpdate edits a message's text in store.ChannelRepo.
 func (c *Service) MessageUpdate(ctx context.Context, req protocol.MessageEdit) (protocol.ChatMessage, *protocol.ApiError) {
 	row, apiErr := c.requireMessageAccess(ctx, req.Id)
 	if apiErr != nil {
@@ -635,7 +635,7 @@ func (c *Service) MessageDelete(ctx context.Context, id string) *protocol.ApiErr
 	return nil
 }
 
-// MessageSearch searches messages via store.ChannelService (FTS5/SQL).
+// MessageSearch searches messages via store.ChannelRepo (FTS5/SQL).
 func (c *Service) MessageSearch(ctx context.Context, req protocol.MessageSearch) []protocol.MessageHit {
 	q := strings.TrimSpace(req.Text)
 	if q == "" {

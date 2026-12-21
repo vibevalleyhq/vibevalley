@@ -3,6 +3,8 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -44,13 +46,13 @@ type BoardProjectionSnapshot struct {
 	Issues   []protocol.Issue
 }
 
-// IssueService provides SQLite persistence for board issues (`issue`, `issue_comment`, `issue_activity`).
-type IssueService struct {
+// IssueRepo provides SQLite persistence for board issues (`issue`, `issue_comment`, `issue_activity`).
+type IssueRepo struct {
 	db *Database
 }
 
-func newIssueService(d *Database) *IssueService {
-	return &IssueService{db: d}
+func newIssueRepo(d *Database) *IssueRepo {
+	return &IssueRepo{db: d}
 }
 
 func issueNullStrings(items []string) []sql.NullString {
@@ -449,7 +451,7 @@ func listBoardWindowImpl(ctx context.Context, exec db.Executor, keepClosed int, 
 	return out, nil
 }
 
-func (s *IssueService) All(ctx context.Context) ([]protocol.Issue, error) {
+func (s *IssueRepo) All(ctx context.Context) ([]protocol.Issue, error) {
 	exec := s.db.reader()
 	rows, err := sqliteQ(exec).IssueListAll(ctx)
 	if err != nil {
@@ -469,25 +471,92 @@ func (s *IssueService) All(ctx context.Context) ([]protocol.Issue, error) {
 	return items, nil
 }
 
-func (s *IssueService) Get(ctx context.Context, id string) (*protocol.Issue, error) {
+// ListFiltered queries issues matching filter directly in SQL (closed exclusion, status,
+// repo, tag token, case-insensitive title/description match, ORDER BY created_at DESC, id DESC, LIMIT).
+func (s *IssueRepo) ListFiltered(ctx context.Context, filter protocol.IssueFilter) ([]protocol.Issue, error) {
+	includeClosed := (filter.Closed != nil && *filter.Closed) ||
+		(filter.Status != nil && (*filter.Status == protocol.IssueStatusDone || *filter.Status == protocol.IssueStatusCanceled))
+	params := sqlitegen.IssueListFilteredParams{
+		IncludeClosed: int64(0),
+		HasStatus:     int64(0),
+		HasRepo:       int64(0),
+		HasTag:        int64(0),
+		HasText:       int64(0),
+		LimitN:        -1,
+	}
+	if includeClosed {
+		params.IncludeClosed = int64(1)
+	}
+	if filter.Status != nil {
+		params.HasStatus = int64(1)
+		params.Status = string(*filter.Status)
+	}
+	if filter.Repo != nil {
+		params.HasRepo = int64(1)
+		params.Repo = sql.NullString{String: *filter.Repo, Valid: true}
+	}
+	if filter.Tag != nil {
+		tok, err := json.Marshal(*filter.Tag)
+		if err != nil {
+			return nil, wrapErr("issue.list_filtered.encode_tag", err)
+		}
+		params.HasTag = int64(1)
+		params.TagToken = string(tok)
+	}
+	if filter.Text != nil {
+		if q := strings.ToLower(strings.TrimSpace(*filter.Text)); q != "" {
+			params.HasText = int64(1)
+			params.TextLower = q
+		}
+	}
+	if filter.Limit != nil && filter.Tag == nil {
+		params.LimitN = max(*filter.Limit, 0)
+	}
+
+	exec := s.db.reader()
+	rows, err := sqliteQ(exec).IssueListFiltered(ctx, params)
+	if err != nil {
+		return nil, wrapErr("issue.list_filtered", err)
+	}
+	raw, err := decodeIssueRows(rows, func(r sqlitegen.IssueListFilteredRow) issueRow { return issueRow(r) })
+	if err != nil {
+		return nil, err
+	}
+	items := make([]protocol.Issue, 0, len(raw))
+	for _, r := range raw {
+		if filter.Tag != nil && !slices.Contains(r.issue.Tags, *filter.Tag) {
+			continue
+		}
+		items = append(items, r.issue)
+		if filter.Limit != nil && int64(len(items)) >= max(*filter.Limit, 0) {
+			break
+		}
+	}
+	if err := hydrateIssueLinks(ctx, exec, items); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+func (s *IssueRepo) Get(ctx context.Context, id string) (*protocol.Issue, error) {
 	iss, _, err := getIssueWithRevisionImpl(ctx, s.db.reader(), id)
 	return iss, err
 }
 
-func (s *IssueService) GetInTx(ctx context.Context, tx *db.Tx, id string) (*protocol.Issue, error) {
+func (s *IssueRepo) GetInTx(ctx context.Context, tx *db.Tx, id string) (*protocol.Issue, error) {
 	iss, _, err := getIssueWithRevisionImpl(ctx, tx, id)
 	return iss, err
 }
 
-func (s *IssueService) GetWithRevision(ctx context.Context, id string) (*protocol.Issue, int64, error) {
+func (s *IssueRepo) GetWithRevision(ctx context.Context, id string) (*protocol.Issue, int64, error) {
 	return getIssueWithRevisionImpl(ctx, s.db.reader(), id)
 }
 
-func (s *IssueService) GetWithRevisionInTx(ctx context.Context, tx *db.Tx, id string) (*protocol.Issue, int64, error) {
+func (s *IssueRepo) GetWithRevisionInTx(ctx context.Context, tx *db.Tx, id string) (*protocol.Issue, int64, error) {
 	return getIssueWithRevisionImpl(ctx, tx, id)
 }
 
-func (s *IssueService) GetByRef(ctx context.Context, ref string) (*protocol.Issue, error) {
+func (s *IssueRepo) GetByRef(ctx context.Context, ref string) (*protocol.Issue, error) {
 	trimmed := strings.TrimSpace(ref)
 	stripped := strings.TrimPrefix(trimmed, "#")
 	if stripped == "" {
@@ -521,7 +590,7 @@ func (s *IssueService) GetByRef(ctx context.Context, ref string) (*protocol.Issu
 	return nil, nil
 }
 
-func (s *IssueService) ListDescendants(ctx context.Context, rootID string) ([]protocol.Issue, error) {
+func (s *IssueRepo) ListDescendants(ctx context.Context, rootID string) ([]protocol.Issue, error) {
 	exec := s.db.reader()
 	q := sqliteQ(exec)
 	var out []protocol.Issue
@@ -555,12 +624,12 @@ func (s *IssueService) ListDescendants(ctx context.Context, rootID string) ([]pr
 	return out, nil
 }
 
-func (s *IssueService) ListBoardWindow(ctx context.Context, keepClosed int, includeIDs []string) ([]protocol.Issue, error) {
+func (s *IssueRepo) ListBoardWindow(ctx context.Context, keepClosed int, includeIDs []string) ([]protocol.Issue, error) {
 	return listBoardWindowImpl(ctx, s.db.reader(), keepClosed, includeIDs)
 }
 
 // BoardProjectionSnapshot reads active sessions and the board issue window inside one consistent read transaction.
-func (s *IssueService) BoardProjectionSnapshot(ctx context.Context, sessions *SessionService, keepClosed int) (BoardProjectionSnapshot, error) {
+func (s *IssueRepo) BoardProjectionSnapshot(ctx context.Context, sessions *SessionRepo, keepClosed int) (BoardProjectionSnapshot, error) {
 	tx, err := s.db.BeginReadTx(ctx)
 	if err != nil {
 		return BoardProjectionSnapshot{}, err
@@ -578,7 +647,7 @@ func (s *IssueService) BoardProjectionSnapshot(ctx context.Context, sessions *Se
 	return BoardProjectionSnapshot{Sessions: sessList, Issues: issList}, nil
 }
 
-func (s *IssueService) ResolveIDOrNumber(ctx context.Context, rawRef string) (*string, error) {
+func (s *IssueRepo) ResolveIDOrNumber(ctx context.Context, rawRef string) (*string, error) {
 	trimmed := strings.TrimSpace(rawRef)
 	if trimmed == "" {
 		return nil, nil
@@ -606,7 +675,7 @@ func (s *IssueService) ResolveIDOrNumber(ctx context.Context, rawRef string) (*s
 	return &id, nil
 }
 
-func (s *IssueService) FindByBodyNoteIDInTx(ctx context.Context, tx *db.Tx, noteID string) (*protocol.Issue, error) {
+func (s *IssueRepo) FindByBodyNoteIDInTx(ctx context.Context, tx *db.Tx, noteID string) (*protocol.Issue, error) {
 	r, err := sqliteQ(tx).IssueFindByBodyNoteID(ctx, noteID)
 	if db.IsNotFound(err) {
 		return nil, nil
@@ -621,7 +690,7 @@ func (s *IssueService) FindByBodyNoteIDInTx(ctx context.Context, tx *db.Tx, note
 	return &dec.issue, nil
 }
 
-func (s *IssueService) FindByAcceptanceNoteID(ctx context.Context, noteID string) (*protocol.Issue, error) {
+func (s *IssueRepo) FindByAcceptanceNoteID(ctx context.Context, noteID string) (*protocol.Issue, error) {
 	r, err := sqliteQ(s.db.reader()).IssueFindByAcceptanceNoteID(ctx, sql.NullString{String: noteID, Valid: true})
 	if db.IsNotFound(err) {
 		return nil, nil
@@ -636,14 +705,14 @@ func (s *IssueService) FindByAcceptanceNoteID(ctx context.Context, noteID string
 	return &dec.issue, nil
 }
 
-func (s *IssueService) CountReferencingBodyNote(ctx context.Context, noteID string) (int64, error) {
+func (s *IssueRepo) CountReferencingBodyNote(ctx context.Context, noteID string) (int64, error) {
 	n, err := sqliteQ(s.db.reader()).IssueCountReferencingBodyNote(ctx, noteID)
 	return n, wrapErr("issue.count_referencing_body_note", err)
 }
 
 // CountByEffectiveStatus returns exact DB row counts grouped by effective issue status
 // (delivered -> done, canceled/closed_at -> canceled, else status) plus total count.
-func (s *IssueService) CountByEffectiveStatus(ctx context.Context) (map[protocol.IssueStatus]int64, int64, error) {
+func (s *IssueRepo) CountByEffectiveStatus(ctx context.Context) (map[protocol.IssueStatus]int64, int64, error) {
 	rows, err := sqliteQ(s.db.reader()).IssueCountByEffectiveStatus(ctx)
 	if err != nil {
 		return nil, 0, wrapErr("issue.count_by_effective_status", err)
@@ -663,7 +732,7 @@ func (s *IssueService) CountByEffectiveStatus(ctx context.Context) (map[protocol
 
 // RepairDriftedStatus reconciles persisted status columns on closed rows whose
 // delivered/canceled/closed_at metadata drifted from status.
-func (s *IssueService) RepairDriftedStatus(ctx context.Context) (int64, error) {
+func (s *IssueRepo) RepairDriftedStatus(ctx context.Context) (int64, error) {
 	n, err := sqliteQ(s.db.writer()).IssueRepairDriftedStatus(ctx)
 	return n, wrapErr("issue.repair_drifted_status", err)
 }

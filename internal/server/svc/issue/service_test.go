@@ -19,7 +19,7 @@ func openTestIssueService(t *testing.T, onDone func(context.Context, string)) (*
 	ctx := context.Background()
 	home := t.TempDir()
 	workRoot := filepath.Join(home, "work")
-	sqlSvc, err := store.OpenService(ctx, home)
+	sqlSvc, err := store.OpenStore(ctx, home)
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}

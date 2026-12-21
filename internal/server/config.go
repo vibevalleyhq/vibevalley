@@ -104,14 +104,14 @@ func ConfigFromEnv(home, version string) (Config, error) {
 	return cfg, nil
 }
 
-func openSQLService(ctx context.Context, cfg Config) (*store.Service, string, error) {
+func openSQLService(ctx context.Context, cfg Config) (*store.Store, string, error) {
 	rawURL := strings.TrimSpace(cfg.DatabaseURL)
 	if rawURL != "" {
-		svc, err := store.OpenServiceURL(ctx, rawURL)
+		svc, err := store.OpenStoreURL(ctx, rawURL)
 		return svc, rawURL, err
 	}
 	dbPath := filepath.Join(cfg.Home, "server.db")
-	svc, err := store.OpenService(ctx, cfg.Home)
+	svc, err := store.OpenStore(ctx, cfg.Home)
 	return svc, dbPath, err
 }
 

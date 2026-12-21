@@ -9,7 +9,7 @@ import (
 
 func TestIssueStatusCountsAndDriftRepair(t *testing.T) {
 	ctx := context.Background()
-	svc := openTestService(t)
+	svc := openTestStore(t)
 
 	// 1. Put enforces effective status on write (delivered -> done even if caller left status=backlog).
 	now := int64(1_700_000_000_000)

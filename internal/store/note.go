@@ -10,15 +10,15 @@ import (
 	"vibevalley.dev/vibevalley/pkg/db"
 )
 
-// NoteService provides dual-backend persistence for all 5 note tables
+// NoteRepo provides dual-backend persistence for all 5 note tables
 // (`note`, `note_version`, `note_change`, `note_suggestion`, `note_collab`).
-type NoteService struct {
+type NoteRepo struct {
 	db    *Database
 	locks *db.KeyLock[string]
 }
 
-func newNoteService(d *Database) *NoteService {
-	return &NoteService{db: d, locks: db.NewKeyLock[string]()}
+func newNoteRepo(d *Database) *NoteRepo {
+	return &NoteRepo{db: d, locks: db.NewKeyLock[string]()}
 }
 
 func getNoteImpl(ctx context.Context, exec db.Executor, id string) (*NoteRow, error) {
@@ -176,19 +176,19 @@ func listLinkedNotesImpl(ctx context.Context, exec db.Executor, sourceKind proto
 	return out, nil
 }
 
-func (s *NoteService) Get(ctx context.Context, id string) (*NoteRow, error) {
+func (s *NoteRepo) Get(ctx context.Context, id string) (*NoteRow, error) {
 	return getNoteImpl(ctx, s.db.reader(), id)
 }
 
-func (s *NoteService) AddInTx(ctx context.Context, tx *db.Tx, params NewNote) error {
+func (s *NoteRepo) AddInTx(ctx context.Context, tx *db.Tx, params NewNote) error {
 	return addNoteImpl(ctx, tx, params)
 }
 
-func (s *NoteService) AddVersionInTx(ctx context.Context, tx *db.Tx, params NewVersion) error {
+func (s *NoteRepo) AddVersionInTx(ctx context.Context, tx *db.Tx, params NewVersion) error {
 	return addNoteVersionImpl(ctx, tx, params)
 }
 
-func (s *NoteService) Versions(ctx context.Context, noteID string) ([]VersionRow, error) {
+func (s *NoteRepo) Versions(ctx context.Context, noteID string) ([]VersionRow, error) {
 	exec := s.db.reader()
 	var (
 		rows []sqlitegen.NoteVersion
@@ -205,7 +205,7 @@ func (s *NoteService) Versions(ctx context.Context, noteID string) ([]VersionRow
 	return out, nil
 }
 
-func (s *NoteService) Version(ctx context.Context, noteID string, version int64) (*VersionRow, error) {
+func (s *NoteRepo) Version(ctx context.Context, noteID string, version int64) (*VersionRow, error) {
 	exec := s.db.reader()
 	arg := sqlitegen.NoteGetVersionParams{NoteID: noteID, Version: version}
 	var (
@@ -223,7 +223,7 @@ func (s *NoteService) Version(ctx context.Context, noteID string, version int64)
 	return &v, nil
 }
 
-func (s *NoteService) VersionsByNoteIDs(ctx context.Context, noteIDs []string) (map[string][]VersionRow, error) {
+func (s *NoteRepo) VersionsByNoteIDs(ctx context.Context, noteIDs []string) (map[string][]VersionRow, error) {
 	exec := s.db.reader()
 	out := make(map[string][]VersionRow)
 	_, err := queryChunked(noteIDs, func(chunk []string) ([]struct{}, error) {
@@ -246,7 +246,7 @@ func (s *NoteService) VersionsByNoteIDs(ctx context.Context, noteIDs []string) (
 	return out, nil
 }
 
-func (s *NoteService) AddSuggestion(ctx context.Context, sug StoredSuggestion) error {
+func (s *NoteRepo) AddSuggestion(ctx context.Context, sug StoredSuggestion) error {
 	changeStr, err := db.EncodeJSON(sug.Wire.Change)
 	if err != nil {
 		return wrapErr("note.add_suggestion.change", err)
@@ -268,11 +268,11 @@ func (s *NoteService) AddSuggestion(ctx context.Context, sug StoredSuggestion) e
 	return wrapErr("note.add_suggestion", sqliteQ(exec).NoteInsertSuggestion(ctx, arg))
 }
 
-func (s *NoteService) ResolveSuggestion(ctx context.Context, id string, status protocol.SuggestionStatus, at int64, by string) error {
+func (s *NoteRepo) ResolveSuggestion(ctx context.Context, id string, status protocol.SuggestionStatus, at int64, by string) error {
 	return resolveSuggestionImpl(ctx, s.db.writer(), id, status, at, by)
 }
 
-func (s *NoteService) StoredSuggestion(ctx context.Context, id string) (*StoredSuggestion, error) {
+func (s *NoteRepo) StoredSuggestion(ctx context.Context, id string) (*StoredSuggestion, error) {
 	exec := s.db.reader()
 	var (
 		row sqlitegen.NoteSuggestion
@@ -292,7 +292,7 @@ func (s *NoteService) StoredSuggestion(ctx context.Context, id string) (*StoredS
 	return &item, nil
 }
 
-func (s *NoteService) StoredSuggestions(ctx context.Context, noteID string, limit int) ([]StoredSuggestion, error) {
+func (s *NoteRepo) StoredSuggestions(ctx context.Context, noteID string, limit int) ([]StoredSuggestion, error) {
 	exec := s.db.reader()
 	var (
 		rows []sqlitegen.NoteSuggestion
@@ -315,7 +315,7 @@ func (s *NoteService) StoredSuggestions(ctx context.Context, noteID string, limi
 	return out, nil
 }
 
-func (s *NoteService) CollabSnapshot(ctx context.Context, noteID string) ([]byte, error) {
+func (s *NoteRepo) CollabSnapshot(ctx context.Context, noteID string) ([]byte, error) {
 	exec := s.db.reader()
 	var (
 		snap []byte
@@ -331,7 +331,7 @@ func (s *NoteService) CollabSnapshot(ctx context.Context, noteID string) ([]byte
 	return snap, nil
 }
 
-func (s *NoteService) ListCollabSnapshots(ctx context.Context, limit int) ([]CollabSnapshotRow, error) {
+func (s *NoteRepo) ListCollabSnapshots(ctx context.Context, limit int) ([]CollabSnapshotRow, error) {
 	if limit < 1 {
 		limit = 1
 	}
@@ -347,19 +347,19 @@ func (s *NoteService) ListCollabSnapshots(ctx context.Context, limit int) ([]Col
 	return out, nil
 }
 
-func (s *NoteService) UpsertCollabSnapshot(ctx context.Context, noteID string, snapshot []byte, updatedAt int64) error {
+func (s *NoteRepo) UpsertCollabSnapshot(ctx context.Context, noteID string, snapshot []byte, updatedAt int64) error {
 	return upsertCollabSnapshotImpl(ctx, s.db.writer(), noteID, snapshot, updatedAt)
 }
 
-func (s *NoteService) UpsertCollabSnapshotInTx(ctx context.Context, tx *db.Tx, noteID string, snapshot []byte, updatedAt int64) error {
+func (s *NoteRepo) UpsertCollabSnapshotInTx(ctx context.Context, tx *db.Tx, noteID string, snapshot []byte, updatedAt int64) error {
 	return upsertCollabSnapshotImpl(ctx, tx, noteID, snapshot, updatedAt)
 }
 
-func (s *NoteService) AddFileChangeInTx(ctx context.Context, tx *db.Tx, noteID string, seq int64, actor string, frontiers *string, paths, deleted []string, createdAt int64) error {
+func (s *NoteRepo) AddFileChangeInTx(ctx context.Context, tx *db.Tx, noteID string, seq int64, actor string, frontiers *string, paths, deleted []string, createdAt int64) error {
 	return addFileChangeImpl(ctx, tx, noteID, seq, actor, frontiers, paths, deleted, createdAt)
 }
 
-func (s *NoteService) FileChangesAfter(ctx context.Context, noteID string, seq int64, limit int) ([]FileChangeRow, error) {
+func (s *NoteRepo) FileChangesAfter(ctx context.Context, noteID string, seq int64, limit int) ([]FileChangeRow, error) {
 	exec := s.db.reader()
 	var (
 		rows []sqlitegen.NoteListFileChangesAfterRow
@@ -388,15 +388,15 @@ func (s *NoteService) FileChangesAfter(ctx context.Context, noteID string, seq i
 	return out, nil
 }
 
-func (s *NoteService) ListInChannel(ctx context.Context, channelID string, noteType *protocol.NoteType) ([]NoteRow, error) {
+func (s *NoteRepo) ListInChannel(ctx context.Context, channelID string, noteType *protocol.NoteType) ([]NoteRow, error) {
 	return listLinkedNotesImpl(ctx, s.db.reader(), protocol.EntityKindChannel, channelID, noteType)
 }
 
-func (s *NoteService) ListForIssue(ctx context.Context, issueID string, noteType *protocol.NoteType) ([]NoteRow, error) {
+func (s *NoteRepo) ListForIssue(ctx context.Context, issueID string, noteType *protocol.NoteType) ([]NoteRow, error) {
 	return listLinkedNotesImpl(ctx, s.db.reader(), protocol.EntityKindIssue, issueID, noteType)
 }
 
-func (s *NoteService) ListChildren(ctx context.Context, parentID *string, noteType *protocol.NoteType) ([]NoteRow, error) {
+func (s *NoteRepo) ListChildren(ctx context.Context, parentID *string, noteType *protocol.NoteType) ([]NoteRow, error) {
 	exec := s.db.reader()
 	q := sqliteQ(exec)
 	var (
@@ -417,7 +417,7 @@ func (s *NoteService) ListChildren(ctx context.Context, parentID *string, noteTy
 	return noteRowsFromSQLite(rows)
 }
 
-func (s *NoteService) List(ctx context.Context, noteType *protocol.NoteType, limit int) ([]NoteRow, error) {
+func (s *NoteRepo) List(ctx context.Context, noteType *protocol.NoteType, limit int) ([]NoteRow, error) {
 	exec := s.db.reader()
 	q := sqliteQ(exec)
 	var (
@@ -437,50 +437,48 @@ func (s *NoteService) List(ctx context.Context, noteType *protocol.NoteType, lim
 	return noteRowsFromSQLite(rows)
 }
 
-func (s *NoteService) SetVersionInTx(ctx context.Context, tx *db.Tx, id string, version, at int64) error {
+func (s *NoteRepo) SetVersionInTx(ctx context.Context, tx *db.Tx, id string, version, at int64) error {
 	return setNoteVersionExec(ctx, tx, id, version, at)
 }
 
-func (s *NoteService) SetSeqInTx(ctx context.Context, tx *db.Tx, id string, seq, at int64) error {
+func (s *NoteRepo) SetSeqInTx(ctx context.Context, tx *db.Tx, id string, seq, at int64) error {
 	return setNoteSeqExec(ctx, tx, id, seq, at)
 }
 
-func (s *NoteService) RenameInTx(ctx context.Context, tx *db.Tx, id, title string, at int64) error {
+func (s *NoteRepo) RenameInTx(ctx context.Context, tx *db.Tx, id, title string, at int64) error {
 	if err := setNoteTitleExec(ctx, tx, id, title, at); err != nil {
 		return err
 	}
-	s.db.markTxDirty(tx, protocol.SliceMaskCollab)
+	s.db.markTxDirty(tx, protocol.SliceMaskCollab, protocol.StampNotes)
 	return nil
 }
 
-func (s *NoteService) SetPreviewInTx(ctx context.Context, tx *db.Tx, id string, preview *protocol.NotePreview, at int64) error {
+func (s *NoteRepo) SetPreviewInTx(ctx context.Context, tx *db.Tx, id string, preview *protocol.NotePreview, at int64) error {
 	if err := setNotePreviewExec(ctx, tx, id, preview, at); err != nil {
 		return err
 	}
-	s.db.markTxDirty(tx, protocol.SliceMaskCollab)
+	s.db.markTxDirty(tx, protocol.SliceMaskCollab, protocol.StampNotes)
 	return nil
 }
 
 // Delete re-parents direct children to root, removes all entity links touching id, and deletes the note.
-func (s *NoteService) Delete(ctx context.Context, id string) error {
-	_, _, err := db.RunTx(ctx, s.db.Pool(), func(tx *db.Tx) (struct{}, error) {
+func (s *NoteRepo) Delete(ctx context.Context, id string) error {
+	return s.db.WriteTx(ctx, protocol.SliceMaskCollab, []protocol.DomainStampKind{protocol.StampNotes}, func(tx *db.Tx) error {
 		parentNS := sql.NullString{String: id, Valid: true}
 		if err := sqliteQ(tx).NoteReparentChildrenToRoot(ctx, parentNS); err != nil {
-			return struct{}{}, wrapErr("note.delete.reparent", err)
+			return wrapErr("note.delete.reparent", err)
 		}
 		if err := deleteForEntityExec(ctx, tx, protocol.EntityKindNote, id); err != nil {
-			return struct{}{}, err
+			return err
 		}
 		if err := sqliteQ(tx).NoteDelete(ctx, id); err != nil {
-			return struct{}{}, wrapErr("note.delete", err)
+			return wrapErr("note.delete", err)
 		}
-		s.db.markTxDirty(tx, protocol.SliceMaskCollab)
-		return struct{}{}, nil
+		return nil
 	})
-	return err
 }
 
-func (s *NoteService) ListAllNoteIDs(ctx context.Context) (map[string]struct{}, error) {
+func (s *NoteRepo) ListAllNoteIDs(ctx context.Context) (map[string]struct{}, error) {
 	exec := s.db.reader()
 	var (
 		ids []string
@@ -497,7 +495,7 @@ func (s *NoteService) ListAllNoteIDs(ctx context.Context) (map[string]struct{}, 
 	return out, nil
 }
 
-func (s *NoteService) PruneExcessNoteChangesBatch(ctx context.Context, keepPerNote, limit int64) (int64, error) {
+func (s *NoteRepo) PruneExcessNoteChangesBatch(ctx context.Context, keepPerNote, limit int64) (int64, error) {
 	if keepPerNote < 0 || limit <= 0 {
 		return 0, nil
 	}

@@ -1,13 +1,12 @@
 // Package project implements the isolated single-domain logical Project service.
-// It explicitly depends only on store.KVService, kit/core.Clock, an optional repo-listing
-// seed provider, and a slice-invalidation hook — zero disk/git I/O, zero cross-service imports.
+// It explicitly depends only on store.ProjectRepo, kit/core.Clock, an optional repo-listing
+// seed provider, and a slice-invalidation hook — zero in-memory shadow map, zero KV blob,
+// zero disk/git I/O, zero cross-service imports.
 package project
 
 import (
 	"context"
-	"encoding/json"
 	"slices"
-	"sort"
 	"strings"
 	"sync"
 
@@ -17,14 +16,9 @@ import (
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
 
-const (
-	kvNamespace = "project"
-	kvKey       = "registry"
-)
-
 // Deps declares the explicit, immutable dependencies of the Project service.
 type Deps struct {
-	KV         *store.KVService
+	Repo       *store.ProjectRepo
 	Clock      kitcore.Clock
 	ListRepos  func(ctx context.Context) []protocol.RepoSummary
 	SyncSlices feed.SyncFunc
@@ -32,47 +26,30 @@ type Deps struct {
 }
 
 // Service manages first-class logical Projects decoupled from local Git repositories.
-// A Project holds 0..N attached Repository names and performs zero disk or git I/O on reads.
+// All reads and writes go directly to SQLite through store.ProjectRepo.
 type Service struct {
-	mu         sync.RWMutex
-	kv         *store.KVService
+	seedMu     sync.Mutex
+	repo       *store.ProjectRepo
 	clock      kitcore.Clock
 	listRepos  func(ctx context.Context) []protocol.RepoSummary
 	syncSlices feed.SyncFunc
 	bumpDomain feed.BumpFunc
-	projects   map[protocol.ProjectId]protocol.Project
 	seeded     bool
 }
 
-// Open loads persisted logical Projects from store.KVService using ctx.
-func Open(ctx context.Context, deps Deps) *Service {
+// Open constructs a Project service backed directly by store.ProjectRepo.
+func Open(_ context.Context, deps Deps) *Service {
 	clk := deps.Clock
 	if clk == nil {
 		clk = kitcore.SystemClock{}
 	}
-	svc := &Service{
-		kv:         deps.KV,
+	return &Service{
+		repo:       deps.Repo,
 		clock:      clk,
 		listRepos:  deps.ListRepos,
 		syncSlices: deps.SyncSlices,
 		bumpDomain: deps.BumpDomain,
-		projects:   make(map[protocol.ProjectId]protocol.Project),
 	}
-	if svc.kv != nil {
-		if raw, ok, err := svc.kv.Get(ctx, kvNamespace, kvKey); err == nil && ok {
-			var list []protocol.Project
-			if json.Unmarshal([]byte(raw), &list) == nil {
-				for _, proj := range list {
-					if strings.TrimSpace(proj.Id) == "" {
-						continue
-					}
-					proj.Repositories = normalizeRepositoryNames(proj.Repositories)
-					svc.projects[proj.Id] = proj
-				}
-			}
-		}
-	}
-	return svc
 }
 
 func (p *Service) nowMS() int64 {
@@ -82,33 +59,6 @@ func (p *Service) nowMS() int64 {
 func (p *Service) notifySessions(ctx context.Context) {
 	p.bumpDomain.Bump(protocol.StampProjects)
 	p.syncSlices.Sync(ctx, protocol.SliceMaskSessions)
-}
-
-func (p *Service) persistLocked(ctx context.Context) {
-	if p.kv == nil {
-		return
-	}
-	list := p.sortedListLocked()
-	raw, err := json.Marshal(list)
-	if err != nil {
-		return
-	}
-	_ = p.kv.Put(ctx, kvNamespace, kvKey, string(raw), p.nowMS())
-}
-
-func (p *Service) sortedListLocked() []protocol.Project {
-	out := make([]protocol.Project, 0, len(p.projects))
-	for _, proj := range p.projects {
-		proj.Repositories = append([]string(nil), proj.Repositories...)
-		out = append(out, proj)
-	}
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].CreatedAt != out[j].CreatedAt {
-			return out[i].CreatedAt < out[j].CreatedAt
-		}
-		return out[i].Name < out[j].Name
-	})
-	return out
 }
 
 func normalizeRepositoryNames(raw []string) []string {
@@ -134,28 +84,36 @@ func normalizeRepositoryNames(raw []string) []string {
 // EnsureRepositoryProjects lazily seeds a logical Project for any existing local Repository
 // that is not yet attached to any Project (idempotent, runs at most once per startup).
 func (p *Service) EnsureRepositoryProjects(ctx context.Context) {
-	p.mu.RLock()
-	alreadySeeded := p.seeded
-	p.mu.RUnlock()
-	if alreadySeeded || p.listRepos == nil {
+	if p.repo == nil || p.listRepos == nil {
 		return
 	}
-	repos := p.listRepos(ctx)
-	now := p.nowMS()
-
-	p.mu.Lock()
+	p.seedMu.Lock()
 	if p.seeded {
-		p.mu.Unlock()
+		p.seedMu.Unlock()
 		return
 	}
 	p.seeded = true
-	attached := make(map[string]struct{}, len(p.projects))
-	for _, proj := range p.projects {
+	p.seedMu.Unlock()
+
+	repos := p.listRepos(ctx)
+	if len(repos) == 0 {
+		return
+	}
+	existing, err := p.repo.List(ctx)
+	if err != nil {
+		return
+	}
+	attached := make(map[string]struct{}, len(existing))
+	existingIDs := make(map[string]struct{}, len(existing))
+	for _, proj := range existing {
+		existingIDs[proj.Id] = struct{}{}
 		for _, r := range proj.Repositories {
 			attached[r] = struct{}{}
 		}
 	}
-	changed := false
+
+	now := p.nowMS()
+	var toInsert []protocol.Project
 	for _, r := range repos {
 		name := strings.TrimSpace(r.Name)
 		if name == "" {
@@ -165,49 +123,56 @@ func (p *Service) EnsureRepositoryProjects(ctx context.Context) {
 			continue
 		}
 		id := "proj_" + name
-		if _, exists := p.projects[id]; exists {
+		if _, exists := existingIDs[id]; exists {
 			continue
 		}
 		def := name
-		p.projects[id] = protocol.Project{
+		toInsert = append(toInsert, protocol.Project{
 			Id:                id,
 			Name:              name,
 			Repositories:      []string{name},
 			DefaultRepository: &def,
 			CreatedAt:         now,
 			UpdatedAt:         now,
-		}
+		})
 		attached[name] = struct{}{}
-		changed = true
+		existingIDs[id] = struct{}{}
 	}
-	if changed {
-		p.persistLocked(ctx)
+	if len(toInsert) > 0 {
+		_ = p.repo.UpsertBatch(ctx, toInsert)
 	}
-	p.mu.Unlock()
 }
 
-// List returns all logical Projects in deterministic order with zero disk/git I/O once seeded.
+// List returns all logical Projects in deterministic order directly from SQLite.
 func (p *Service) List(ctx context.Context) []protocol.Project {
 	p.EnsureRepositoryProjects(ctx)
-	p.mu.RLock()
-	defer p.mu.RUnlock()
-	return p.sortedListLocked()
+	if p.repo == nil {
+		return []protocol.Project{}
+	}
+	list, err := p.repo.List(ctx)
+	if err != nil {
+		return []protocol.Project{}
+	}
+	return list
 }
 
-// Get returns one logical Project by ID.
-func (p *Service) Get(id protocol.ProjectId) (protocol.Project, bool) {
-	p.mu.RLock()
-	defer p.mu.RUnlock()
-	proj, ok := p.projects[id]
-	if !ok {
+// Get returns one logical Project by ID directly from SQLite.
+func (p *Service) Get(ctx context.Context, id protocol.ProjectId) (protocol.Project, bool) {
+	if p.repo == nil {
 		return protocol.Project{}, false
 	}
-	proj.Repositories = append([]string(nil), proj.Repositories...)
-	return proj, true
+	proj, err := p.repo.Get(ctx, id)
+	if err != nil || proj == nil {
+		return protocol.Project{}, false
+	}
+	return *proj, true
 }
 
 // Create creates a new logical Project (may have 0, 1, or N attached Repositories).
 func (p *Service) Create(ctx context.Context, req protocol.ProjectCreateInput) (protocol.Project, *protocol.ApiError) {
+	if p.repo == nil {
+		return protocol.Project{}, protocol.NewApiError(protocol.BizCodeInternalError, "project repository not configured")
+	}
 	name := strings.TrimSpace(req.Name)
 	if name == "" {
 		return protocol.Project{}, protocol.NewApiError(protocol.BizCodeInvalidInput, "project name is required")
@@ -216,6 +181,14 @@ func (p *Service) Create(ctx context.Context, req protocol.ProjectCreateInput) (
 	if req.Id != nil && strings.TrimSpace(*req.Id) != "" {
 		id = strings.TrimSpace(*req.Id)
 	}
+	existing, err := p.repo.Get(ctx, id)
+	if err != nil {
+		return protocol.Project{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
+	}
+	if existing != nil {
+		return protocol.Project{}, protocol.NewApiError(protocol.BizCodeRefused, "project already exists: "+id)
+	}
+
 	repos := normalizeRepositoryNames(req.Repositories)
 	var defRepo *string
 	if req.DefaultRepository != nil && strings.TrimSpace(*req.DefaultRepository) != "" {
@@ -243,35 +216,33 @@ func (p *Service) Create(ctx context.Context, req protocol.ProjectCreateInput) (
 		UpdatedAt:         now,
 	}
 
-	p.mu.Lock()
-	if _, exists := p.projects[id]; exists {
-		p.mu.Unlock()
-		return protocol.Project{}, protocol.NewApiError(protocol.BizCodeRefused, "project already exists: "+id)
+	if err := p.repo.Upsert(ctx, proj); err != nil {
+		return protocol.Project{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
-	p.projects[id] = proj
-	p.persistLocked(ctx)
-	p.mu.Unlock()
-
 	p.notifySessions(ctx)
 	return proj, nil
 }
 
 // Update updates a logical Project's metadata or attached Repositories.
 func (p *Service) Update(ctx context.Context, req protocol.ProjectUpdateInput) (protocol.Project, *protocol.ApiError) {
+	if p.repo == nil {
+		return protocol.Project{}, protocol.NewApiError(protocol.BizCodeInternalError, "project repository not configured")
+	}
 	id := strings.TrimSpace(req.Id)
 	if id == "" {
 		return protocol.Project{}, protocol.NewApiError(protocol.BizCodeInvalidInput, "project id is required")
 	}
-	p.mu.Lock()
-	proj, ok := p.projects[id]
-	if !ok {
-		p.mu.Unlock()
+	existing, err := p.repo.Get(ctx, id)
+	if err != nil {
+		return protocol.Project{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
+	}
+	if existing == nil {
 		return protocol.Project{}, protocol.NewApiError(protocol.BizCodeNotFound, "project not found: "+id)
 	}
+	proj := *existing
 	if req.Name != nil {
 		name := strings.TrimSpace(*req.Name)
 		if name == "" {
-			p.mu.Unlock()
 			return protocol.Project{}, protocol.NewApiError(protocol.BizCodeInvalidInput, "project name cannot be empty")
 		}
 		proj.Name = name
@@ -305,29 +276,30 @@ func (p *Service) Update(ctx context.Context, req protocol.ProjectUpdateInput) (
 		proj.Archived = *req.Archived
 	}
 	proj.UpdatedAt = p.nowMS()
-	p.projects[id] = proj
-	p.persistLocked(ctx)
-	p.mu.Unlock()
 
+	if err := p.repo.Upsert(ctx, proj); err != nil {
+		return protocol.Project{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
+	}
 	p.notifySessions(ctx)
 	return proj, nil
 }
 
 // Delete removes a logical Project without deleting any Repository files on disk.
 func (p *Service) Delete(ctx context.Context, id protocol.ProjectId) *protocol.ApiError {
+	if p.repo == nil {
+		return protocol.NewApiError(protocol.BizCodeInternalError, "project repository not configured")
+	}
 	id = strings.TrimSpace(id)
 	if id == "" {
 		return protocol.NewApiError(protocol.BizCodeInvalidInput, "project id is required")
 	}
-	p.mu.Lock()
-	if _, ok := p.projects[id]; !ok {
-		p.mu.Unlock()
+	deleted, err := p.repo.Delete(ctx, id)
+	if err != nil {
+		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
+	}
+	if !deleted {
 		return protocol.NewApiError(protocol.BizCodeNotFound, "project not found: "+id)
 	}
-	delete(p.projects, id)
-	p.persistLocked(ctx)
-	p.mu.Unlock()
-
 	p.notifySessions(ctx)
 	return nil
 }

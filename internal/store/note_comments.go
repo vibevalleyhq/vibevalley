@@ -81,7 +81,7 @@ func noteCommentRowFromSQLite(r sqlitegen.NoteComment) (NoteCommentRow, error) {
 }
 
 // AddComment inserts a root inline comment thread or a reply row into `note_comment`.
-func (s *NoteService) AddComment(ctx context.Context, row NoteCommentRow) error {
+func (s *NoteRepo) AddComment(ctx context.Context, row NoteCommentRow) error {
 	mentions := row.Mentions
 	if mentions == nil {
 		mentions = []protocol.ActorRef{}
@@ -123,9 +123,9 @@ func (s *NoteService) AddComment(ctx context.Context, row NoteCommentRow) error 
 		ResolvedAt:   resAt,
 		ResolvedBy:   nullString(row.ResolvedBy),
 	}
-	_, _, txErr := db.RunTx(ctx, s.db.Pool(), func(tx *db.Tx) (struct{}, error) {
+	return s.db.WriteTx(ctx, protocol.SliceMaskCollab, []protocol.DomainStampKind{protocol.StampNotes}, func(tx *db.Tx) error {
 		if err := sqliteQ(tx).NoteInsertComment(ctx, arg); err != nil {
-			return struct{}{}, wrapErr("note.comment.insert", err)
+			return wrapErr("note.comment.insert", err)
 		}
 		if row.ParentID != nil && *row.ParentID != "" {
 			if err := sqliteQ(tx).NoteTouchCommentUpdated(ctx, sqlitegen.NoteTouchCommentUpdatedParams{
@@ -133,16 +133,15 @@ func (s *NoteService) AddComment(ctx context.Context, row NoteCommentRow) error 
 				ID:        *row.ParentID,
 				NoteID:    row.NoteID,
 			}); err != nil {
-				return struct{}{}, wrapErr("note.comment.touch_parent", err)
+				return wrapErr("note.comment.touch_parent", err)
 			}
 		}
-		return struct{}{}, nil
+		return nil
 	})
-	return txErr
 }
 
 // GetComment fetches a single comment row by ID.
-func (s *NoteService) GetComment(ctx context.Context, id string) (*NoteCommentRow, error) {
+func (s *NoteRepo) GetComment(ctx context.Context, id string) (*NoteCommentRow, error) {
 	raw, err := sqliteQ(s.db.reader()).NoteGetComment(ctx, id)
 	if db.IsNotFound(err) {
 		return nil, nil
@@ -158,7 +157,7 @@ func (s *NoteService) GetComment(ctx context.Context, id string) (*NoteCommentRo
 }
 
 // ListComments returns all root and reply comment rows for noteID ordered chronologically.
-func (s *NoteService) ListComments(ctx context.Context, noteID string, limit int64) ([]NoteCommentRow, error) {
+func (s *NoteRepo) ListComments(ctx context.Context, noteID string, limit int64) ([]NoteCommentRow, error) {
 	if limit <= 0 {
 		limit = 2000
 	}
@@ -181,7 +180,7 @@ func (s *NoteService) ListComments(ctx context.Context, noteID string, limit int
 }
 
 // SetCommentStatus resolves or reopens an inline comment thread.
-func (s *NoteService) SetCommentStatus(ctx context.Context, noteID, commentID string, status protocol.NoteCommentStatus, at int64, resolvedBy *string) error {
+func (s *NoteRepo) SetCommentStatus(ctx context.Context, noteID, commentID string, status protocol.NoteCommentStatus, at int64, resolvedBy *string) error {
 	var resAt sql.NullInt64
 	var resBy sql.NullString
 	if status == protocol.NoteCommentStatusResolved {
@@ -190,20 +189,24 @@ func (s *NoteService) SetCommentStatus(ctx context.Context, noteID, commentID st
 			resBy = sql.NullString{String: *resolvedBy, Valid: true}
 		}
 	}
-	return wrapErr("note.comment.set_status", sqliteQ(s.db.writer()).NoteSetCommentStatus(ctx, sqlitegen.NoteSetCommentStatusParams{
-		Status:     string(status),
-		UpdatedAt:  at,
-		ResolvedAt: resAt,
-		ResolvedBy: resBy,
-		ID:         commentID,
-		NoteID:     noteID,
-	}))
+	return s.db.WriteTx(ctx, protocol.SliceMaskCollab, []protocol.DomainStampKind{protocol.StampNotes}, func(tx *db.Tx) error {
+		return wrapErr("note.comment.set_status", sqliteQ(tx).NoteSetCommentStatus(ctx, sqlitegen.NoteSetCommentStatusParams{
+			Status:     string(status),
+			UpdatedAt:  at,
+			ResolvedAt: resAt,
+			ResolvedBy: resBy,
+			ID:         commentID,
+			NoteID:     noteID,
+		}))
+	})
 }
 
 // DeleteCommentThread deletes a root inline comment and all of its replies.
-func (s *NoteService) DeleteCommentThread(ctx context.Context, noteID, commentID string) error {
-	return wrapErr("note.comment.delete", sqliteQ(s.db.writer()).NoteDeleteCommentThread(ctx, sqlitegen.NoteDeleteCommentThreadParams{
-		NoteID:    noteID,
-		CommentID: commentID,
-	}))
+func (s *NoteRepo) DeleteCommentThread(ctx context.Context, noteID, commentID string) error {
+	return s.db.WriteTx(ctx, protocol.SliceMaskCollab, []protocol.DomainStampKind{protocol.StampNotes}, func(tx *db.Tx) error {
+		return wrapErr("note.comment.delete", sqliteQ(tx).NoteDeleteCommentThread(ctx, sqlitegen.NoteDeleteCommentThreadParams{
+			NoteID:    noteID,
+			CommentID: commentID,
+		}))
+	})
 }

@@ -12,7 +12,7 @@ import (
 
 func TestUserServiceIsolatedTeamBootstrapAndAuth(t *testing.T) {
 	ctx := context.Background()
-	sqlSvc, err := store.OpenService(ctx, t.TempDir())
+	sqlSvc, err := store.OpenStore(ctx, t.TempDir())
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}

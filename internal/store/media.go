@@ -14,14 +14,14 @@ import (
 // ErrMediaCapacityExceeded indicates the active media job admission cap has been reached.
 var ErrMediaCapacityExceeded = errors.New("media job capacity exceeded")
 
-// MediaService provides dual-backend persistence for media library items (`media_library_item`)
+// MediaRepo provides dual-backend persistence for media library items (`media_library_item`)
 // and asynchronous media generation jobs (`media_job`).
-type MediaService struct {
+type MediaRepo struct {
 	db *Database
 }
 
-func newMediaService(d *Database) *MediaService {
-	return &MediaService{db: d}
+func newMediaRepo(d *Database) *MediaRepo {
+	return &MediaRepo{db: d}
 }
 
 func libraryItemFromFields(attID, originJSON string, addedAt, lastAt int64, name, contentType string, size int64) (protocol.LibraryItem, error) {
@@ -84,7 +84,7 @@ func saveMediaJobImpl(ctx context.Context, exec db.Executor, row protocol.MediaJ
 	return wrapErr("media.save_job", err)
 }
 
-func (s *MediaService) FindLibraryItem(ctx context.Context, attachmentID string) (*protocol.LibraryItem, error) {
+func (s *MediaRepo) FindLibraryItem(ctx context.Context, attachmentID string) (*protocol.LibraryItem, error) {
 	exec := s.db.reader()
 	r, err := sqliteQ(exec).MediaFindLibraryItem(ctx, attachmentID)
 	if db.IsNotFound(err) {
@@ -100,44 +100,46 @@ func (s *MediaService) FindLibraryItem(ctx context.Context, attachmentID string)
 	return &item, nil
 }
 
+var mediaDirtyStamps = []protocol.DomainStampKind{protocol.StampMedia}
+
 // KeepLibraryItem advances last_at. Adding an existing attachment back to the
 // library restores its original provenance, including job and channel references.
-func (s *MediaService) KeepLibraryItem(ctx context.Context, attachmentID string, origin protocol.LibraryOrigin, at int64) error {
+func (s *MediaRepo) KeepLibraryItem(ctx context.Context, attachmentID string, origin protocol.LibraryOrigin, at int64) error {
 	originJSON, err := db.EncodeJSON(origin)
 	if err != nil {
 		return wrapErr("media.keep_library_item", err)
 	}
-	exec := s.db.writer()
-	err = sqliteQ(exec).MediaKeepLibraryItem(ctx, sqlitegen.MediaKeepLibraryItemParams{
-		AttachmentID: attachmentID,
-		Kind:         string(origin.Kind),
-		Origin:       originJSON,
-		AddedAt:      at,
-		LastAt:       at,
+	return s.db.WriteTx(ctx, protocol.SliceMaskOps, mediaDirtyStamps, func(tx *db.Tx) error {
+		return wrapErr("media.keep_library_item", sqliteQ(tx).MediaKeepLibraryItem(ctx, sqlitegen.MediaKeepLibraryItemParams{
+			AttachmentID: attachmentID,
+			Kind:         string(origin.Kind),
+			Origin:       originJSON,
+			AddedAt:      at,
+			LastAt:       at,
+		}))
 	})
-	return wrapErr("media.keep_library_item", err)
 }
 
 // RecordGeneratedLibraryItem records a media job's output attachment once per (attachment_id, source_job_id).
-func (s *MediaService) RecordGeneratedLibraryItem(ctx context.Context, attachmentID, sourceJobID string, origin protocol.LibraryOrigin, at int64) error {
+func (s *MediaRepo) RecordGeneratedLibraryItem(ctx context.Context, attachmentID, sourceJobID string, origin protocol.LibraryOrigin, at int64) error {
 	originJSON, err := db.EncodeJSON(origin)
 	if err != nil {
 		return wrapErr("media.record_generated_library_item", err)
 	}
-	exec := s.db.writer()
 	srcJob := sql.NullString{String: sourceJobID, Valid: true}
-	err = sqliteQ(exec).MediaRecordGeneratedLibraryItem(ctx, sqlitegen.MediaRecordGeneratedLibraryItemParams{
-		AttachmentID: attachmentID,
-		Kind:         string(origin.Kind),
-		Origin:       originJSON,
-		AddedAt:      at,
-		LastAt:       at,
-		SourceJobID:  srcJob,
+	return s.db.WriteTx(ctx, protocol.SliceMaskOps, mediaDirtyStamps, func(tx *db.Tx) error {
+		return wrapErr("media.record_generated_library_item", sqliteQ(tx).MediaRecordGeneratedLibraryItem(ctx, sqlitegen.MediaRecordGeneratedLibraryItemParams{
+			AttachmentID: attachmentID,
+			Kind:         string(origin.Kind),
+			Origin:       originJSON,
+			AddedAt:      at,
+			LastAt:       at,
+			SourceJobID:  srcJob,
+		}))
 	})
-	return wrapErr("media.record_generated_library_item", err)
 }
 
-func (s *MediaService) ListLibraryItems(ctx context.Context, req protocol.LibraryListRequest, limit int64) ([]protocol.LibraryItem, error) {
+func (s *MediaRepo) ListLibraryItems(ctx context.Context, req protocol.LibraryListRequest, limit int64) ([]protocol.LibraryItem, error) {
 	exec := s.db.reader()
 	text := ""
 	if req.Text != nil {
@@ -261,23 +263,24 @@ func (s *MediaService) ListLibraryItems(ctx context.Context, req protocol.Librar
 
 // RemoveLibraryItem hides the item without discarding the origin needed by undo.
 // Removed entries do not count as references during attachment garbage collection.
-func (s *MediaService) RemoveLibraryItem(ctx context.Context, attachmentID string, at int64) error {
-	err := sqliteQ(s.db.writer()).MediaSoftRemoveLibraryItem(ctx, sqlitegen.MediaSoftRemoveLibraryItemParams{
-		RemovedAt:    sql.NullInt64{Int64: at, Valid: true},
-		AttachmentID: attachmentID,
+func (s *MediaRepo) RemoveLibraryItem(ctx context.Context, attachmentID string, at int64) error {
+	return s.db.WriteTx(ctx, protocol.SliceMaskOps, mediaDirtyStamps, func(tx *db.Tx) error {
+		return wrapErr("media.remove_library_item", sqliteQ(tx).MediaSoftRemoveLibraryItem(ctx, sqlitegen.MediaSoftRemoveLibraryItemParams{
+			RemovedAt:    sql.NullInt64{Int64: at, Valid: true},
+			AttachmentID: attachmentID,
+		}))
 	})
-	return wrapErr("media.remove_library_item", err)
 }
 
-func (s *MediaService) FindJob(ctx context.Context, id string) (*protocol.MediaJobRow, error) {
+func (s *MediaRepo) FindJob(ctx context.Context, id string) (*protocol.MediaJobRow, error) {
 	return findMediaJobImpl(ctx, s.db.reader(), id)
 }
 
-func (s *MediaService) FindJobInTx(ctx context.Context, tx *db.Tx, id string) (*protocol.MediaJobRow, error) {
+func (s *MediaRepo) FindJobInTx(ctx context.Context, tx *db.Tx, id string) (*protocol.MediaJobRow, error) {
 	return findMediaJobImpl(ctx, tx, id)
 }
 
-func (s *MediaService) CountJobsInPhasesInTx(ctx context.Context, tx *db.Tx, phases []string) (int64, error) {
+func (s *MediaRepo) CountJobsInPhasesInTx(ctx context.Context, tx *db.Tx, phases []string) (int64, error) {
 	if len(phases) == 0 {
 		return 0, nil
 	}
@@ -285,7 +288,7 @@ func (s *MediaService) CountJobsInPhasesInTx(ctx context.Context, tx *db.Tx, pha
 	return n, wrapErr("media.count_jobs_in_phases", err)
 }
 
-func (s *MediaService) ListRecentJobs(ctx context.Context, limit int) ([]protocol.MediaJobRow, error) {
+func (s *MediaRepo) ListRecentJobs(ctx context.Context, limit int) ([]protocol.MediaJobRow, error) {
 	exec := s.db.reader()
 	rows, err := sqliteQ(exec).MediaListRecentJobs(ctx, int64(limit))
 	if err != nil {
@@ -298,7 +301,7 @@ func (s *MediaService) ListRecentJobs(ctx context.Context, limit int) ([]protoco
 	return out, nil
 }
 
-func (s *MediaService) ListJobsByPhases(ctx context.Context, phases []string, ascending bool) ([]protocol.MediaJobRow, error) {
+func (s *MediaRepo) ListJobsByPhases(ctx context.Context, phases []string, ascending bool) ([]protocol.MediaJobRow, error) {
 	if len(phases) == 0 {
 		return nil, nil
 	}
@@ -322,115 +325,126 @@ func (s *MediaService) ListJobsByPhases(ctx context.Context, phases []string, as
 	return out, nil
 }
 
-func (s *MediaService) SaveJob(ctx context.Context, row protocol.MediaJobRow) error {
-	return saveMediaJobImpl(ctx, s.db.writer(), row)
+func (s *MediaRepo) SaveJob(ctx context.Context, row protocol.MediaJobRow) error {
+	return s.db.WriteTx(ctx, protocol.SliceMaskOps, mediaDirtyStamps, func(tx *db.Tx) error {
+		return saveMediaJobImpl(ctx, tx, row)
+	})
 }
 
-func (s *MediaService) SaveJobInTx(ctx context.Context, tx *db.Tx, row protocol.MediaJobRow) error {
-	return saveMediaJobImpl(ctx, tx, row)
+func (s *MediaRepo) SaveJobInTx(ctx context.Context, tx *db.Tx, row protocol.MediaJobRow) error {
+	if err := saveMediaJobImpl(ctx, tx, row); err != nil {
+		return err
+	}
+	s.db.markTxDirty(tx, protocol.SliceMaskOps, protocol.StampMedia)
+	return nil
 }
 
 // AdmitJob atomically deduplicates by ID, enforces active capacity across all media jobs,
 // persists the new media_job row, pins staged media_input IDs, and enqueues outbox messages
 // within a single SQLite write transaction.
-func (s *MediaService) AdmitJob(
+func (s *MediaRepo) AdmitJob(
 	ctx context.Context,
 	id string,
 	activePhases []string,
 	maxAdmitted int,
 	decide func(existing *protocol.MediaJobRow) (protocol.MediaJobAdmitDecision, error),
 ) (protocol.MediaJobRow, bool, error) {
-	type txRes struct {
+	var (
 		row      protocol.MediaJobRow
 		admitted bool
-	}
-	res, _, err := db.RunTx(ctx, s.db.Pool(), func(tx *db.Tx) (txRes, error) {
+	)
+	err := s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
 		existing, err := findMediaJobImpl(ctx, tx, id)
 		if err != nil {
-			return txRes{}, err
+			return err
 		}
 		dec, err := decide(existing)
 		if err != nil {
-			return txRes{}, err
+			return err
 		}
 		if dec.Existing != nil {
-			return txRes{row: *dec.Existing, admitted: false}, nil
+			row = *dec.Existing
+			return nil
 		}
 		if dec.AdmitRow == nil {
-			return txRes{}, errCustom("media.admit_job: empty admit decision")
+			return errCustom("media.admit_job: empty admit decision")
 		}
 		if maxAdmitted > 0 && len(activePhases) > 0 {
 			n, err := s.CountJobsInPhasesInTx(ctx, tx, activePhases)
 			if err != nil {
-				return txRes{}, err
+				return err
 			}
 			if n >= int64(maxAdmitted) {
-				return txRes{}, ErrMediaCapacityExceeded
+				return ErrMediaCapacityExceeded
 			}
 		}
 		if err := saveMediaJobImpl(ctx, tx, *dec.AdmitRow); err != nil {
-			return txRes{}, err
+			return err
 		}
 		for _, pinID := range dec.PinInputIDs {
 			if err := sqliteQ(tx).StoragePinMediaInput(ctx, sqlitegen.StoragePinMediaInputParams{
 				InputID: pinID,
 				Holder:  id,
 			}); err != nil {
-				return txRes{}, wrapErr("media.admit_job.pin_input", err)
+				return wrapErr("media.admit_job.pin_input", err)
 			}
 		}
 		for _, ob := range dec.Outbox {
 			if _, err := s.db.outbox.EnqueueInTx(ctx, tx, ob.Topic, ob.PayloadJSON, dec.AdmitRow.UpdatedAt, dec.AdmitRow.UpdatedAt); err != nil {
-				return txRes{}, wrapErr("media.admit_job.outbox", err)
+				return wrapErr("media.admit_job.outbox", err)
 			}
 		}
-		return txRes{row: *dec.AdmitRow, admitted: true}, nil
+		s.db.markTxDirty(tx, protocol.SliceMaskOps, protocol.StampMedia)
+		row = *dec.AdmitRow
+		admitted = true
+		return nil
 	})
 	if err != nil {
 		return protocol.MediaJobRow{}, false, err
 	}
-	return res.row, res.admitted, nil
+	return row, admitted, nil
 }
 
 // MutateJob atomically loads, validates, capacity-checks (on reactivation), updates media_job,
 // releases input pins, records generated library items, and enqueues outbox messages in one transaction.
-func (s *MediaService) MutateJob(
+func (s *MediaRepo) MutateJob(
 	ctx context.Context,
 	id string,
 	activePhases []string,
 	maxAdmitted int,
 	patch func(row protocol.MediaJobRow) (protocol.MediaJobMutateDecision, error),
 ) (bool, error) {
-	changed, _, err := db.RunTx(ctx, s.db.Pool(), func(tx *db.Tx) (bool, error) {
+	var changed bool
+	err := s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
 		existing, err := findMediaJobImpl(ctx, tx, id)
 		if err != nil || existing == nil {
-			return false, err
+			return err
 		}
 		dec, err := patch(*existing)
 		if err != nil || dec.Updated == nil {
-			return false, err
+			return err
 		}
 		if dec.NeedsCapacityCheck && maxAdmitted > 0 && len(activePhases) > 0 {
 			n, err := s.CountJobsInPhasesInTx(ctx, tx, activePhases)
 			if err != nil {
-				return false, err
+				return err
 			}
 			if n >= int64(maxAdmitted) {
-				return false, ErrMediaCapacityExceeded
+				return ErrMediaCapacityExceeded
 			}
 		}
 		if err := saveMediaJobImpl(ctx, tx, *dec.Updated); err != nil {
-			return false, err
+			return err
 		}
 		if dec.ReleaseInputPins {
 			if _, err := sqliteQ(tx).StorageReleaseMediaInputPins(ctx, id); err != nil {
-				return false, wrapErr("media.mutate_job.release_pins", err)
+				return wrapErr("media.mutate_job.release_pins", err)
 			}
 		}
 		if dec.GeneratedLibrary != nil {
 			originJSON, err := db.EncodeJSON(dec.GeneratedLibrary.Origin)
 			if err != nil {
-				return false, wrapErr("media.mutate_job.library_origin", err)
+				return wrapErr("media.mutate_job.library_origin", err)
 			}
 			if err := sqliteQ(tx).MediaRecordGeneratedLibraryItem(ctx, sqlitegen.MediaRecordGeneratedLibraryItemParams{
 				AttachmentID: dec.GeneratedLibrary.AttachmentID,
@@ -440,15 +454,17 @@ func (s *MediaService) MutateJob(
 				LastAt:       dec.Updated.UpdatedAt,
 				SourceJobID:  sql.NullString{String: id, Valid: true},
 			}); err != nil {
-				return false, wrapErr("media.mutate_job.record_library", err)
+				return wrapErr("media.mutate_job.record_library", err)
 			}
 		}
 		for _, ob := range dec.Outbox {
 			if _, err := s.db.outbox.EnqueueInTx(ctx, tx, ob.Topic, ob.PayloadJSON, dec.Updated.UpdatedAt, dec.Updated.UpdatedAt); err != nil {
-				return false, wrapErr("media.mutate_job.outbox", err)
+				return wrapErr("media.mutate_job.outbox", err)
 			}
 		}
-		return true, nil
+		s.db.markTxDirty(tx, protocol.SliceMaskOps, protocol.StampMedia)
+		changed = true
+		return nil
 	})
 	return changed, err
 }

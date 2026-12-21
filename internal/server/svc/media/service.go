@@ -1,5 +1,5 @@
 // Package media implements the isolated CAS attachment, media input, async media job, and library service.
-// It explicitly depends only on store.MediaService, store.StorageService, storage.Backend, and kit/core.Clock.
+// It explicitly depends only on store.MediaRepo, store.StorageRepo, storage.Backend, and kit/core.Clock.
 package media
 
 import (
@@ -35,8 +35,8 @@ const (
 
 // Deps declares the explicit, immutable dependencies of the Media service.
 type Deps struct {
-	MediaRepo           *store.MediaService
-	StorageRepo         *store.StorageService
+	MediaRepo           *store.MediaRepo
+	StorageRepo         *store.StorageRepo
 	Storage             storage.Backend
 	Clock               kitcore.Clock
 	Home                string
@@ -51,8 +51,8 @@ type Deps struct {
 
 // Service owns CAS attachments, media inputs, SQL-backed async media jobs, and media library items.
 type Service struct {
-	mediaRepo           *store.MediaService
-	storageRepo         *store.StorageService
+	mediaRepo           *store.MediaRepo
+	storageRepo         *store.StorageRepo
 	storage             storage.Backend
 	clock               kitcore.Clock
 	home                string

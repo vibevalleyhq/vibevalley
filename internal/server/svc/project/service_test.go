@@ -11,7 +11,7 @@ import (
 
 func TestProjectServiceIsolatedCRUDAndPersistence(t *testing.T) {
 	ctx := context.Background()
-	sqlSvc, err := store.OpenService(ctx, t.TempDir())
+	sqlSvc, err := store.OpenStore(ctx, t.TempDir())
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
@@ -20,7 +20,7 @@ func TestProjectServiceIsolatedCRUDAndPersistence(t *testing.T) {
 	var synced protocol.SliceMask
 	clk := kitcore.NewManualClock(1_735_000_000_000)
 	svc := Open(ctx, Deps{
-		KV:    sqlSvc.KV,
+		Repo:  sqlSvc.Project,
 		Clock: clk,
 		ListRepos: func(_ context.Context) []protocol.RepoSummary {
 			return []protocol.RepoSummary{{Name: "seeded-repo"}}
@@ -63,9 +63,9 @@ func TestProjectServiceIsolatedCRUDAndPersistence(t *testing.T) {
 	if len(list) != 3 {
 		t.Fatalf("expected 3 projects (2 created + 1 seeded), got %d", len(list))
 	}
-	reloaded := Open(ctx, Deps{KV: sqlSvc.KV, Clock: clk})
-	if got, ok := reloaded.Get(multi.Id); !ok || got.Name != multi.Name {
-		t.Fatalf("expected KV persistence round-trip for %s, got ok=%v proj=%+v", multi.Id, ok, got)
+	reloaded := Open(ctx, Deps{Repo: sqlSvc.Project, Clock: clk})
+	if got, ok := reloaded.Get(ctx, multi.Id); !ok || got.Name != multi.Name {
+		t.Fatalf("expected SQLite persistence round-trip for %s, got ok=%v proj=%+v", multi.Id, ok, got)
 	}
 
 	// 4. Update & Delete.
@@ -79,7 +79,7 @@ func TestProjectServiceIsolatedCRUDAndPersistence(t *testing.T) {
 	if apiErr := svc.Delete(ctx, research.Id); apiErr != nil || synced&protocol.SliceMaskSessions == 0 {
 		t.Fatalf("delete failed: err=%v synced=%v", apiErr, synced)
 	}
-	if _, ok := svc.Get(research.Id); ok {
+	if _, ok := svc.Get(ctx, research.Id); ok {
 		t.Fatalf("expected deleted project to be absent")
 	}
 }

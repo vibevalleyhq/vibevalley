@@ -12,11 +12,11 @@ import (
 const pluginKVNamespacePrefix = "vivian.plugin."
 
 type sqlPluginKVStore struct {
-	kv    *store.KVService
+	kv    *store.KVRepo
 	clock kitcore.Clock
 }
 
-func newSQLPluginKVStore(kv *store.KVService, clock kitcore.Clock) plugin.KVStore {
+func newSQLPluginKVStore(kv *store.KVRepo, clock kitcore.Clock) plugin.KVStore {
 	if kv == nil {
 		return plugin.NewMemoryKVStore()
 	}

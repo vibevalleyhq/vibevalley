@@ -69,13 +69,13 @@ func PullRecordToSummary(row PullRecord) protocol.PullRequest {
 	}
 }
 
-// PullService provides dual-backend persistence for tracked pull requests (`pull`).
-type PullService struct {
+// PullRepo provides dual-backend persistence for tracked pull requests (`pull`).
+type PullRepo struct {
 	db *Database
 }
 
-func newPullService(d *Database) *PullService {
-	return &PullService{db: d}
+func newPullRepo(d *Database) *PullRepo {
+	return &PullRepo{db: d}
 }
 
 type pullRow struct {
@@ -152,7 +152,7 @@ func pullRowsToRecords(rows []pullRow) ([]PullRecord, error) {
 	return out, nil
 }
 
-func (s *PullService) Upsert(ctx context.Context, input UpsertPullInput) (PullRecord, error) {
+func (s *PullRepo) Upsert(ctx context.Context, input UpsertPullInput) (PullRecord, error) {
 	exec := s.db.writer()
 	id := newUUIDv7()
 	var (
@@ -182,11 +182,11 @@ func (s *PullService) Upsert(ctx context.Context, input UpsertPullInput) (PullRe
 	if err != nil {
 		return PullRecord{}, wrapErr("pull.upsert", err)
 	}
-	s.db.notifyDirty(protocol.SliceMaskBoard)
+	s.db.notifyDomainDirty(protocol.SliceMaskBoard, protocol.StampIssues)
 	return row.toRecord()
 }
 
-func (s *PullService) SetState(ctx context.Context, id string, state protocol.PullRequestState, at int64) (PullRecord, error) {
+func (s *PullRepo) SetState(ctx context.Context, id string, state protocol.PullRequestState, at int64) (PullRecord, error) {
 	exec := s.db.writer()
 	var (
 		row pullRow
@@ -207,11 +207,11 @@ func (s *PullService) SetState(ctx context.Context, id string, state protocol.Pu
 	if err != nil {
 		return PullRecord{}, wrapErr("pull.set_state", err)
 	}
-	s.db.notifyDirty(protocol.SliceMaskBoard)
+	s.db.notifyDomainDirty(protocol.SliceMaskBoard, protocol.StampIssues)
 	return row.toRecord()
 }
 
-func (s *PullService) ObserveChecks(ctx context.Context, id, fingerprint string, revision, at int64) (PullRecord, error) {
+func (s *PullRepo) ObserveChecks(ctx context.Context, id, fingerprint string, revision, at int64) (PullRecord, error) {
 	exec := s.db.writer()
 	var (
 		row pullRow
@@ -236,7 +236,7 @@ func (s *PullService) ObserveChecks(ctx context.Context, id, fingerprint string,
 	return row.toRecord()
 }
 
-func (s *PullService) Find(ctx context.Context, repo string, number int64) (*PullRecord, error) {
+func (s *PullRepo) Find(ctx context.Context, repo string, number int64) (*PullRecord, error) {
 	exec := s.db.reader()
 	var (
 		row pullRow
@@ -263,7 +263,7 @@ func (s *PullService) Find(ctx context.Context, repo string, number int64) (*Pul
 	return &rec, nil
 }
 
-func (s *PullService) Open(ctx context.Context) ([]PullRecord, error) {
+func (s *PullRepo) Open(ctx context.Context) ([]PullRecord, error) {
 	exec := s.db.reader()
 	var raw []pullRow
 	rows, err := sqliteQ(exec).PullListOpen(ctx)
@@ -277,7 +277,7 @@ func (s *PullService) Open(ctx context.Context) ([]PullRecord, error) {
 	return pullRowsToRecords(raw)
 }
 
-func (s *PullService) ForIssue(ctx context.Context, issueID string) (*protocol.PullRequest, error) {
+func (s *PullRepo) ForIssue(ctx context.Context, issueID string) (*protocol.PullRequest, error) {
 	exec := s.db.reader()
 	ns := sql.NullString{String: issueID, Valid: true}
 	var raw []pullRow
@@ -303,7 +303,7 @@ func (s *PullService) ForIssue(ctx context.Context, issueID string) (*protocol.P
 	return &summary, nil
 }
 
-func (s *PullService) ByIssueMap(ctx context.Context, issueIDs []string) (map[string]protocol.PullRequest, error) {
+func (s *PullRepo) ByIssueMap(ctx context.Context, issueIDs []string) (map[string]protocol.PullRequest, error) {
 	best := make(map[string]PullRecord)
 	if len(issueIDs) == 0 {
 		return make(map[string]protocol.PullRequest), nil
@@ -347,7 +347,7 @@ func (s *PullService) ByIssueMap(ctx context.Context, issueIDs []string) (map[st
 	return out, nil
 }
 
-func (s *PullService) List(ctx context.Context) ([]PullRecord, error) {
+func (s *PullRepo) List(ctx context.Context) ([]PullRecord, error) {
 	exec := s.db.reader()
 	var raw []pullRow
 	rows, err := sqliteQ(exec).PullList(ctx)
@@ -361,7 +361,7 @@ func (s *PullService) List(ctx context.Context) ([]PullRecord, error) {
 	return pullRowsToRecords(raw)
 }
 
-func (s *PullService) KnownEvents(ctx context.Context, pullID string) ([]KnownPullEvent, error) {
+func (s *PullRepo) KnownEvents(ctx context.Context, pullID string) ([]KnownPullEvent, error) {
 	exec := s.db.reader()
 	var (
 		raw string
@@ -381,7 +381,7 @@ func (s *PullService) KnownEvents(ctx context.Context, pullID string) ([]KnownPu
 	return events, nil
 }
 
-func (s *PullService) KeepEvent(ctx context.Context, pullID, key string, botRoundKey *string, botRound *int64) error {
+func (s *PullRepo) KeepEvent(ctx context.Context, pullID, key string, botRoundKey *string, botRound *int64) error {
 	_, _, err := db.RunTx(ctx, s.db.Pool(), func(tx *db.Tx) (struct{}, error) {
 		var (
 			raw string

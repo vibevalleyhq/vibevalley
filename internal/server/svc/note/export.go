@@ -254,7 +254,7 @@ func (n *Service) FlushCollab(ctx context.Context) int {
 	return n.mgr.FlushAllCollabRooms(ctx)
 }
 
-// --- storesqlNoteHost: clean 1:1 bridge from internal/note.NoteHost to *store.Service ---
+// --- storesqlNoteHost: clean 1:1 bridge from internal/note.NoteHost to *store.Store ---
 
 // SubscribeChanges registers a non-blocking listener notified when notes change (noteID or "*").
 func (n *Service) SubscribeChanges() (<-chan string, func()) {
@@ -290,7 +290,7 @@ func (n *Service) notifyChange(noteID string) {
 }
 
 type storesqlNoteHost struct {
-	sql      *store.Service
+	sql      *store.Store
 	storage  storage.Backend
 	clock    core.Clock
 	tasks    *core.TaskGroup

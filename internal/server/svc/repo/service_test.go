@@ -14,7 +14,7 @@ func openTestRepoService(t *testing.T) *Service {
 	t.Helper()
 	ctx := context.Background()
 	home := t.TempDir()
-	sqlSvc, err := store.OpenService(ctx, home)
+	sqlSvc, err := store.OpenStore(ctx, home)
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}

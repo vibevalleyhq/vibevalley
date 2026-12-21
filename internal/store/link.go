@@ -256,23 +256,23 @@ func replaceIssueRelationsConn(ctx context.Context, exec db.Executor, issueID st
 	return nil
 }
 
-// EntityLinkService provides unified single-direction cross-system association persistence (`entity_link`).
-type EntityLinkService struct {
+// EntityLinkRepo provides unified single-direction cross-system association persistence (`entity_link`).
+type EntityLinkRepo struct {
 	db *Database
 }
 
-func newEntityLinkService(d *Database) *EntityLinkService {
-	return &EntityLinkService{db: d}
+func newEntityLinkRepo(d *Database) *EntityLinkRepo {
+	return &EntityLinkRepo{db: d}
 }
 
-func (s *EntityLinkService) Upsert(ctx context.Context, link domaincore.CanonicalLink) (protocol.EntityLink, error) {
+func (s *EntityLinkRepo) Upsert(ctx context.Context, link domaincore.CanonicalLink) (protocol.EntityLink, error) {
 	res, _, err := db.RunTx(ctx, s.db.Pool(), func(tx *db.Tx) (protocol.EntityLink, error) {
 		return upsertLinkExec(ctx, tx, link)
 	})
 	return res, err
 }
 
-func (s *EntityLinkService) Delete(ctx context.Context, source protocol.EntityRef, kind protocol.RelationKind, target protocol.EntityRef) error {
+func (s *EntityLinkRepo) Delete(ctx context.Context, source protocol.EntityRef, kind protocol.RelationKind, target protocol.EntityRef) error {
 	src, dst := source, target
 	if kind.IsSymmetric() {
 		src, dst = domaincore.NormalizeEntityPair(src, dst)
@@ -284,40 +284,40 @@ func (s *EntityLinkService) Delete(ctx context.Context, source protocol.EntityRe
 	return wrapErr("entity_link.delete", err)
 }
 
-func (s *EntityLinkService) DeleteForEntity(ctx context.Context, kind protocol.EntityKind, id string) error {
+func (s *EntityLinkRepo) DeleteForEntity(ctx context.Context, kind protocol.EntityKind, id string) error {
 	return deleteForEntityExec(ctx, s.db.writer(), kind, id)
 }
 
-func (s *EntityLinkService) DeleteForEntityInTx(ctx context.Context, tx *db.Tx, kind protocol.EntityKind, id string) error {
+func (s *EntityLinkRepo) DeleteForEntityInTx(ctx context.Context, tx *db.Tx, kind protocol.EntityKind, id string) error {
 	return deleteForEntityExec(ctx, tx, kind, id)
 }
 
-func (s *EntityLinkService) SetPrimaryThreadInTx(ctx context.Context, tx *db.Tx, issueID, channelID string, at int64) error {
+func (s *EntityLinkRepo) SetPrimaryThreadInTx(ctx context.Context, tx *db.Tx, issueID, channelID string, at int64) error {
 	return setPrimaryThreadConn(ctx, tx, issueID, channelID, at)
 }
 
-func (s *EntityLinkService) ReplaceParsedLinks(ctx context.Context, source protocol.EntityRef, links []protocol.NoteLinkRef, createdBy string, createdAt int64) error {
+func (s *EntityLinkRepo) ReplaceParsedLinks(ctx context.Context, source protocol.EntityRef, links []protocol.NoteLinkRef, createdBy string, createdAt int64) error {
 	_, _, err := db.RunTx(ctx, s.db.Pool(), func(tx *db.Tx) (struct{}, error) {
 		return struct{}{}, replaceParsedLinksConn(ctx, tx, source, links, createdBy, createdAt)
 	})
 	return err
 }
 
-func (s *EntityLinkService) ReplaceParsedLinksInTx(ctx context.Context, tx *db.Tx, source protocol.EntityRef, links []protocol.NoteLinkRef, createdBy string, createdAt int64) error {
+func (s *EntityLinkRepo) ReplaceParsedLinksInTx(ctx context.Context, tx *db.Tx, source protocol.EntityRef, links []protocol.NoteLinkRef, createdBy string, createdAt int64) error {
 	return replaceParsedLinksConn(ctx, tx, source, links, createdBy, createdAt)
 }
 
-func (s *EntityLinkService) SyncPrimaryProjectInTx(ctx context.Context, tx *db.Tx, subject protocol.EntityRef, project *string, createdBy string, at int64) error {
+func (s *EntityLinkRepo) SyncPrimaryProjectInTx(ctx context.Context, tx *db.Tx, subject protocol.EntityRef, project *string, createdBy string, at int64) error {
 	return syncPrimaryProjectConn(ctx, tx, subject, project, createdBy, at)
 }
 
-func (s *EntityLinkService) ReplaceIssueRelations(ctx context.Context, issueID string, relations []protocol.IssueRelation, createdBy string, at int64) error {
+func (s *EntityLinkRepo) ReplaceIssueRelations(ctx context.Context, issueID string, relations []protocol.IssueRelation, createdBy string, at int64) error {
 	_, _, err := db.RunTx(ctx, s.db.Pool(), func(tx *db.Tx) (struct{}, error) {
 		return struct{}{}, replaceIssueRelationsConn(ctx, tx, issueID, relations, createdBy, at)
 	})
 	return err
 }
 
-func (s *EntityLinkService) ReplaceIssueRelationsInTx(ctx context.Context, tx *db.Tx, issueID string, relations []protocol.IssueRelation, createdBy string, at int64) error {
+func (s *EntityLinkRepo) ReplaceIssueRelationsInTx(ctx context.Context, tx *db.Tx, issueID string, relations []protocol.IssueRelation, createdBy string, at int64) error {
 	return replaceIssueRelationsConn(ctx, tx, issueID, relations, createdBy, at)
 }

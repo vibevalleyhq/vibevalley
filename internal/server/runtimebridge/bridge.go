@@ -44,9 +44,9 @@ const (
 type Options struct {
 	// Home is the server home directory used when Store is nil.
 	Home string
-	// Store optionally supplies an already-open store.Service. When non-nil,
+	// Store optionally supplies an already-open store.Store. When non-nil,
 	// Bridge shares its SQL pool and does not close Store on Bridge.Close.
-	Store *store.Service
+	Store *store.Store
 	// Clock supplies wall timestamps (defaults to kitcore.SystemClock).
 	Clock kitcore.Clock
 	// Tasks optionally supplies a parent TaskGroup. When nil, Bridge creates
@@ -135,7 +135,7 @@ func (h *bridgeMachineHost) ReadAttachmentBytes(ctx context.Context, id string) 
 // memory recall for M3 Server.
 type Bridge struct {
 	Registry        *oar.Registry
-	Store           *store.Service
+	Store           *store.Store
 	DurableStore    *durable.Store
 	Execution       *agent.SharedExecution
 	Machines        *machine.Service
@@ -155,20 +155,20 @@ type Bridge struct {
 	mcpProvMu         sync.RWMutex
 	mcpServerProvider func(sessionID, runtimeID string) *oarcore.McpServer
 
-	liveMu         sync.Mutex
-	liveSessions   map[string]*managedLiveSession
-	crewMu         sync.Mutex
-	sessionCrews   map[string]*oar.OarMcpHandler
+	liveMu           sync.Mutex
+	liveSessions     map[string]*managedLiveSession
+	crewMu           sync.Mutex
+	sessionCrews     map[string]*oar.OarMcpHandler
 	onCrewChange     func(sessionID string)
 	onIdleCrewReport func(sessionID string, reports []sessionmodel.SubagentReport)
 	homeDir          string
-	loginMu        sync.Mutex
-	loginFlows     map[string]*runtimeLoginFlow
-	registryMu     sync.RWMutex
-	probeMu        sync.RWMutex
-	modelsCache    map[string][]protocol.ModelEntry
-	diskProbeCache map[string]persistedRuntimeProbe
-	credentialGen  atomic.Uint64
+	loginMu          sync.Mutex
+	loginFlows       map[string]*runtimeLoginFlow
+	registryMu       sync.RWMutex
+	probeMu          sync.RWMutex
+	modelsCache      map[string][]protocol.ModelEntry
+	diskProbeCache   map[string]persistedRuntimeProbe
+	credentialGen    atomic.Uint64
 
 	egressMu            sync.Mutex
 	egressCheckedAt     time.Time
@@ -177,7 +177,7 @@ type Bridge struct {
 	DetectEgressCountry func(ctx context.Context) string
 }
 
-// OpenBridge constructs and wires a live runtime Bridge backed by store.Service.
+// OpenBridge constructs and wires a live runtime Bridge backed by store.Store.
 func OpenBridge(ctx context.Context, opts Options) (*Bridge, error) {
 	clock := opts.Clock
 	if clock == nil {
@@ -207,7 +207,7 @@ func OpenBridge(ctx context.Context, opts Options) (*Bridge, error) {
 			}
 			return nil, errors.New("runtimebridge: either Options.Store or Options.Home is required")
 		}
-		opened, err := store.OpenService(ctx, opts.Home)
+		opened, err := store.OpenStore(ctx, opts.Home)
 		if err != nil {
 			if ownsTasks {
 				_ = tasks.Shutdown(time.Second)
@@ -227,7 +227,7 @@ func OpenBridge(ctx context.Context, opts Options) (*Bridge, error) {
 		}
 	}
 
-	// Share the real 6 durable_* tables in server.db via store.Service.Pool().
+	// Share the real 6 durable_* tables in server.db via store.Store.Pool().
 	durStore, err := durable.OpenPoolStoreWithClock(ctx, storeSvc.Pool(), func() int64 {
 		return clock.Now().UnixMilli()
 	})
@@ -696,7 +696,7 @@ func (b *Bridge) MachineWSHandler(auth gateway.RemoteAuth) http.Handler {
 }
 
 // Close shuts down the machine service, execution harness, built-in runtime,
-// durable storage, and any owned TaskGroup or store.Service.
+// durable storage, and any owned TaskGroup or store.Store.
 func (b *Bridge) Close(ctx context.Context) error {
 	var firstErr error
 	b.closeOnce.Do(func() {

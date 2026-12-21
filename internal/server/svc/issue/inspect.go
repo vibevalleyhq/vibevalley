@@ -7,7 +7,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -30,7 +29,7 @@ func (s *Service) CommentList(ctx context.Context, issueID string) ([]protocol.I
 	return items, nil
 }
 
-// CommentCreate attaches a comment to an open issue via store.IssueService.
+// CommentCreate attaches a comment to an open issue via store.IssueRepo.
 func (s *Service) CommentCreate(ctx context.Context, req protocol.IssueCommentCreateInput) (protocol.Applied, *protocol.ApiError) {
 	iss, apiErr := s.Get(ctx, req.Id)
 	if apiErr != nil {
@@ -548,8 +547,4 @@ func stageForStatus(st protocol.IssueStatus) protocol.IssueStageKind {
 	default:
 		return protocol.IssueStageKindDraft
 	}
-}
-
-func containsString(list []string, target string) bool {
-	return slices.Contains(list, target)
 }

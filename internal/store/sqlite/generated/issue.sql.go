@@ -1528,6 +1528,162 @@ func (q *Queries) IssueListCommentsLimited(ctx context.Context, arg IssueListCom
 	return items, nil
 }
 
+const issueListFiltered = `-- name: IssueListFiltered :many
+SELECT
+    i.id, i.number, i.title, i.repo, i.machine_id, i.priority, i.status, i.rank, i.deliver, i.parent,
+    i.created_at, i.queued_at, i.closed_at, i.reviewed_at, i.canceled, i.delivered,
+    i.mandate, i.constraints, i.conflict, i.last_run, i.answer, i.delivery_evidence,
+    i.blocked_by, i.findings, i.questions, i.assignments, i.attachments, i.tags_json,
+    i.start_at, i.due_at, i.owner, i.body_note_id, i.auto_review, i.refining,
+    i.acceptance_note_id, i.acceptance, i.revision,
+    n.preview_json AS note_preview
+FROM issue AS i
+LEFT JOIN note AS n ON n.id = i.body_note_id
+WHERE (?1 <> 0 OR (i.closed_at IS NULL AND i.status NOT IN ('done', 'canceled')))
+  AND (?2 = 0 OR i.status = ?3)
+  AND (?4 = 0 OR i.repo = ?5)
+  AND (?6 = 0 OR INSTR(i.tags_json, ?7) > 0)
+  AND (?8 = 0 OR (
+      INSTR(LOWER(i.title), ?9) > 0
+      OR INSTR(LOWER(
+          CASE json_extract(n.preview_json, '$._tag')
+              WHEN 'doc' THEN COALESCE(NULLIF(json_extract(n.preview_json, '$.excerpt'), ''), json_extract(n.preview_json, '$.heading'), '')
+              WHEN 'media' THEN COALESCE(json_extract(n.preview_json, '$.caption'), '')
+              ELSE ''
+          END
+      ), ?9) > 0
+  ))
+ORDER BY i.created_at DESC, i.id DESC
+LIMIT ?10
+`
+
+type IssueListFilteredParams struct {
+	IncludeClosed interface{}
+	HasStatus     interface{}
+	Status        string
+	HasRepo       interface{}
+	Repo          sql.NullString
+	HasTag        interface{}
+	TagToken      string
+	HasText       interface{}
+	TextLower     string
+	LimitN        int64
+}
+
+type IssueListFilteredRow struct {
+	ID               string
+	Number           int64
+	Title            string
+	Repo             sql.NullString
+	MachineID        sql.NullString
+	Priority         string
+	Status           string
+	Rank             sql.NullInt64
+	Deliver          string
+	Parent           sql.NullString
+	CreatedAt        int64
+	QueuedAt         sql.NullInt64
+	ClosedAt         sql.NullInt64
+	ReviewedAt       sql.NullInt64
+	Canceled         sql.NullString
+	Delivered        sql.NullString
+	Mandate          string
+	Constraints      sql.NullString
+	Conflict         sql.NullString
+	LastRun          sql.NullString
+	Answer           sql.NullString
+	DeliveryEvidence sql.NullString
+	BlockedBy        string
+	Findings         string
+	Questions        string
+	Assignments      string
+	Attachments      string
+	TagsJson         string
+	StartAt          sql.NullInt64
+	DueAt            sql.NullInt64
+	Owner            sql.NullString
+	BodyNoteID       string
+	AutoReview       sql.NullString
+	Refining         sql.NullString
+	AcceptanceNoteID sql.NullString
+	Acceptance       sql.NullString
+	Revision         int64
+	NotePreview      sql.NullString
+}
+
+func (q *Queries) IssueListFiltered(ctx context.Context, arg IssueListFilteredParams) ([]IssueListFilteredRow, error) {
+	rows, err := q.db.QueryContext(ctx, issueListFiltered,
+		arg.IncludeClosed,
+		arg.HasStatus,
+		arg.Status,
+		arg.HasRepo,
+		arg.Repo,
+		arg.HasTag,
+		arg.TagToken,
+		arg.HasText,
+		arg.TextLower,
+		arg.LimitN,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []IssueListFilteredRow{}
+	for rows.Next() {
+		var i IssueListFilteredRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Number,
+			&i.Title,
+			&i.Repo,
+			&i.MachineID,
+			&i.Priority,
+			&i.Status,
+			&i.Rank,
+			&i.Deliver,
+			&i.Parent,
+			&i.CreatedAt,
+			&i.QueuedAt,
+			&i.ClosedAt,
+			&i.ReviewedAt,
+			&i.Canceled,
+			&i.Delivered,
+			&i.Mandate,
+			&i.Constraints,
+			&i.Conflict,
+			&i.LastRun,
+			&i.Answer,
+			&i.DeliveryEvidence,
+			&i.BlockedBy,
+			&i.Findings,
+			&i.Questions,
+			&i.Assignments,
+			&i.Attachments,
+			&i.TagsJson,
+			&i.StartAt,
+			&i.DueAt,
+			&i.Owner,
+			&i.BodyNoteID,
+			&i.AutoReview,
+			&i.Refining,
+			&i.AcceptanceNoteID,
+			&i.Acceptance,
+			&i.Revision,
+			&i.NotePreview,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const issueListNoteSeqByIDs = `-- name: IssueListNoteSeqByIDs :many
 
 SELECT id, seq

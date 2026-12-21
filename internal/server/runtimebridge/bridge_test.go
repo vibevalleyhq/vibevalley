@@ -34,9 +34,9 @@ func TestOpenBridgeSchemaScriptedTurnProbeAndRecall(t *testing.T) {
 	ctx := context.Background()
 	home := t.TempDir()
 
-	storeSvc, err := store.OpenService(ctx, home)
+	storeSvc, err := store.OpenStore(ctx, home)
 	if err != nil {
-		t.Fatalf("store.OpenService: %v", err)
+		t.Fatalf("store.OpenStore: %v", err)
 	}
 	defer func() { _ = storeSvc.Close() }()
 

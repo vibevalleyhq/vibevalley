@@ -58,10 +58,10 @@ func TestFreshMigrationsMatchRustSchemaManifestExactly(t *testing.T) {
 	}
 	defer func() { _ = database.Close() }()
 
-	// Verify exact table count in ExpectedFullSchema (37 business + 2 kit + 6 durable = 45).
+	// Verify exact table count in ExpectedFullSchema (38 business + 2 kit + 6 durable = 46).
 	expected := store.ExpectedFullSchema()
-	if len(expected) != 45 {
-		t.Fatalf("expected 45 tables in ExpectedFullSchema, got %d", len(expected))
+	if len(expected) != 46 {
+		t.Fatalf("expected 46 tables in ExpectedFullSchema, got %d", len(expected))
 	}
 
 	// Cross-check against frozen Rust schema_manifest.json from tests/compat/fixtures/.
@@ -145,8 +145,8 @@ func TestFreshMigrationsMatchRustSchemaManifestExactly(t *testing.T) {
 			}
 		}
 	}
-	// Go adds 15 secondary/partial indexes beyond the frozen Rust baseline manifest (VV-031 + perf + team users + note_comment).
-	const extraGoIndexes = 15
+	// Go adds 16 secondary/partial indexes beyond the frozen Rust baseline manifest (VV-031 + perf + team users + note_comment + project).
+	const extraGoIndexes = 16
 	if len(gotIndexes) != manifest.TotalIndexes+extraGoIndexes {
 		t.Errorf("total named index count mismatch: Go=%d expected=%d (Rust=%d + %d)", len(gotIndexes), manifest.TotalIndexes+extraGoIndexes, manifest.TotalIndexes, extraGoIndexes)
 	}
@@ -639,9 +639,9 @@ func TestMigration0013UpgradesPermissionsInteractionsSubagentReportsAndCrewState
 	ctx := context.Background()
 	dbPath := filepath.Join(t.TempDir(), "upgrade0013.db")
 
-	initSvc, err := store.OpenServiceAt(ctx, dbPath)
+	initSvc, err := store.OpenStoreAt(ctx, dbPath)
 	if err != nil {
-		t.Fatalf("initial OpenServiceAt: %v", err)
+		t.Fatalf("initial OpenStoreAt: %v", err)
 	}
 	_ = initSvc.Close()
 
@@ -671,9 +671,9 @@ func TestMigration0013UpgradesPermissionsInteractionsSubagentReportsAndCrewState
 	}
 	_ = raw.Close()
 
-	svc, err := store.OpenServiceAt(ctx, dbPath)
+	svc, err := store.OpenStoreAt(ctx, dbPath)
 	if err != nil {
-		t.Fatalf("OpenServiceAt (runs 0013): %v", err)
+		t.Fatalf("OpenStoreAt (runs 0013): %v", err)
 	}
 	defer func() { _ = svc.Close() }()
 

@@ -82,7 +82,7 @@ func foldSessionTelemetry(events []protocol.SessionEvent) *protocol.SessionTelem
 // AppendTurn checks the durable user event before allocating a sequence or
 // preparing a reply. The write transaction serializes senders across clients.
 // A nil session and nil error means this send was already accepted.
-func (s *SessionService) AppendTurn(ctx context.Context, id, sendKey string, prepare func(*protocol.Session, int64) ([]protocol.SessionEvent, error)) (*protocol.Session, error) {
+func (s *SessionRepo) AppendTurn(ctx context.Context, id, sendKey string, prepare func(*protocol.Session, int64) ([]protocol.SessionEvent, error)) (*protocol.Session, error) {
 	session, _, err := db.RunTx(ctx, s.db.Pool(), func(tx *db.Tx) (*protocol.Session, error) {
 		sess, err := s.GetInTx(ctx, tx, id)
 		if err != nil {
@@ -133,7 +133,7 @@ func (s *SessionService) AppendTurn(ctx context.Context, id, sendKey string, pre
 	return session, err
 }
 
-func (s *SessionService) UpsertEventsBatch(ctx context.Context, writes []SessionEventBatch) error {
+func (s *SessionRepo) UpsertEventsBatch(ctx context.Context, writes []SessionEventBatch) error {
 	total := 0
 	for _, w := range writes {
 		total += len(w.Events)
@@ -174,26 +174,25 @@ func (s *SessionService) UpsertEventsBatch(ctx context.Context, writes []Session
 		}
 	}
 
-	_, _, err := db.RunTx(ctx, s.db.Pool(), func(tx *db.Tx) (struct{}, error) {
+	err := s.db.WriteTx(ctx, protocol.SliceMaskSessions, nil, func(tx *db.Tx) error {
 		q := sqliteQ(tx)
 		for _, r := range rows {
 			if err := q.SessionUpsertEvent(ctx, r); err != nil {
-				return struct{}{}, wrapErr("session.upsert_events", err)
+				return wrapErr("session.upsert_events", err)
 			}
 		}
-		return struct{}{}, nil
+		return nil
 	})
 	if err != nil {
 		return err
 	}
-	s.db.notifyDirty(protocol.SliceMaskSessions)
 	if telDirty := telemetryDirtySessionIDs(writes); len(telDirty) > 0 {
 		s.telemetryCache.invalidateMany(telDirty)
 	}
 	return nil
 }
 
-func (s *SessionService) DeleteEvents(ctx context.Context, sessionID string) error {
+func (s *SessionRepo) DeleteEvents(ctx context.Context, sessionID string) error {
 	if err := sqliteQ(s.db.writer()).SessionDeleteEvents(ctx, sessionID); err != nil {
 		return wrapErr("session.delete_events", err)
 	}
@@ -201,7 +200,7 @@ func (s *SessionService) DeleteEvents(ctx context.Context, sessionID string) err
 	return nil
 }
 
-func (s *SessionService) MaxEventSeq(ctx context.Context, sessionID string) (int64, error) {
+func (s *SessionRepo) MaxEventSeq(ctx context.Context, sessionID string) (int64, error) {
 	maxSeq, err := sqliteQ(s.db.reader()).SessionMaxEventSeq(ctx, sessionID)
 	if err != nil {
 		return 0, wrapErr("session.max_event_seq", err)
@@ -224,7 +223,7 @@ func decodeSessionEventPayloads(payloads []string) ([]protocol.SessionEvent, err
 	return out, nil
 }
 
-func (s *SessionService) listEventsDesc(ctx context.Context, sessionID, runID string, beforeSeq *int64, limit int) ([]protocol.SessionEvent, error) {
+func (s *SessionRepo) listEventsDesc(ctx context.Context, sessionID, runID string, beforeSeq *int64, limit int) ([]protocol.SessionEvent, error) {
 	if limit <= 0 {
 		return nil, nil
 	}
@@ -263,15 +262,15 @@ func (s *SessionService) listEventsDesc(ctx context.Context, sessionID, runID st
 	return events, nil
 }
 
-func (s *SessionService) ListEventsTail(ctx context.Context, sessionID, runID string, limit int) ([]protocol.SessionEvent, error) {
+func (s *SessionRepo) ListEventsTail(ctx context.Context, sessionID, runID string, limit int) ([]protocol.SessionEvent, error) {
 	return s.listEventsDesc(ctx, sessionID, runID, nil, limit)
 }
 
-func (s *SessionService) ListEventsBefore(ctx context.Context, sessionID, runID string, beforeSeq int64, limit int) ([]protocol.SessionEvent, error) {
+func (s *SessionRepo) ListEventsBefore(ctx context.Context, sessionID, runID string, beforeSeq int64, limit int) ([]protocol.SessionEvent, error) {
 	return s.listEventsDesc(ctx, sessionID, runID, &beforeSeq, limit)
 }
 
-func (s *SessionService) ListEventsAfter(ctx context.Context, sessionID, runID string, afterSeq int64, limit int) ([]protocol.SessionEvent, error) {
+func (s *SessionRepo) ListEventsAfter(ctx context.Context, sessionID, runID string, afterSeq int64, limit int) ([]protocol.SessionEvent, error) {
 	if limit <= 0 {
 		return nil, nil
 	}
@@ -298,7 +297,7 @@ func (s *SessionService) ListEventsAfter(ctx context.Context, sessionID, runID s
 
 // ListEventsRecentRuns returns all events covering the most recent recentRuns distinct non-empty turns
 // (optionally strictly before beforeSeq), bounded by maxEvents, together with whether earlier events exist.
-func (s *SessionService) ListEventsRecentRuns(ctx context.Context, sessionID string, beforeSeq *int64, recentRuns, maxEvents int) ([]protocol.SessionEvent, bool, error) {
+func (s *SessionRepo) ListEventsRecentRuns(ctx context.Context, sessionID string, beforeSeq *int64, recentRuns, maxEvents int) ([]protocol.SessionEvent, bool, error) {
 	q := sqliteQ(s.db.reader())
 	runCap := min(max(recentRuns, 1), 50)
 	eventCap := min(max(maxEvents, 1), 2000)
@@ -389,7 +388,7 @@ func (s *SessionService) ListEventsRecentRuns(ctx context.Context, sessionID str
 	return events, hasMore, nil
 }
 
-func (s *SessionService) TelemetryForSession(ctx context.Context, sessionID string) (*protocol.SessionTelemetry, error) {
+func (s *SessionRepo) TelemetryForSession(ctx context.Context, sessionID string) (*protocol.SessionTelemetry, error) {
 	s.telemetryCache.mu.Lock()
 	if hit, ok := s.telemetryCache.entries.Get(sessionID); ok {
 		s.telemetryCache.mu.Unlock()
@@ -425,7 +424,7 @@ func (s *SessionService) TelemetryForSession(ctx context.Context, sessionID stri
 	return folded, nil
 }
 
-func (s *SessionService) TelemetryBySessionFor(ctx context.Context, sessionIDs []string) (map[string]protocol.SessionTelemetry, error) {
+func (s *SessionRepo) TelemetryBySessionFor(ctx context.Context, sessionIDs []string) (map[string]protocol.SessionTelemetry, error) {
 	out := make(map[string]protocol.SessionTelemetry)
 	if len(sessionIDs) == 0 {
 		return out, nil
@@ -491,7 +490,7 @@ func (s *SessionService) TelemetryBySessionFor(ctx context.Context, sessionIDs [
 	return out, nil
 }
 
-func (s *SessionService) TelemetryBySession(ctx context.Context) (map[string]protocol.SessionTelemetry, error) {
+func (s *SessionRepo) TelemetryBySession(ctx context.Context) (map[string]protocol.SessionTelemetry, error) {
 	activeIDs, err := sqliteQ(s.db.reader()).SessionListActiveIDs(ctx)
 	if err != nil {
 		return nil, wrapErr("session.telemetry_by_session.ids", err)
@@ -515,7 +514,7 @@ func deleteEventsBySeqsChunked(ctx context.Context, tx *db.Tx, sid string, seqs 
 	return total, nil
 }
 
-func (s *SessionService) PruneDepartedEventsBatch(ctx context.Context, beforeMs, limit int64) (int64, error) {
+func (s *SessionRepo) PruneDepartedEventsBatch(ctx context.Context, beforeMs, limit int64) (int64, error) {
 	if limit <= 0 {
 		return 0, nil
 	}
@@ -594,7 +593,7 @@ func (s *SessionService) PruneDepartedEventsBatch(ctx context.Context, beforeMs,
 	return res.deleted, nil
 }
 
-func (s *SessionService) PruneExcessActiveEventsBatch(ctx context.Context, keepPerSession, limit int64) (int64, error) {
+func (s *SessionRepo) PruneExcessActiveEventsBatch(ctx context.Context, keepPerSession, limit int64) (int64, error) {
 	if keepPerSession < 0 || limit <= 0 {
 		return 0, nil
 	}

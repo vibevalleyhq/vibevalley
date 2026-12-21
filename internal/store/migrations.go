@@ -27,6 +27,7 @@ const (
 	migPerfPartialIndexes       = "m20261209_000001_perf_partial_indexes"
 	migStructuredSessionUpgrade = "m20261216_000001_structured_session_upgrade"
 	migFullStructuralUpgrade    = "m20261216_000002_full_structural_upgrade"
+	migProjectsTable            = "m20261221_000001_projects_table"
 	migCreateDurableTables      = "m20261124_000001_create_durable_tables"
 )
 
@@ -193,6 +194,11 @@ func MigrationUp(ctx context.Context, pool *db.SqlPool) ([]string, error) {
 	if slices.Contains(more, migFullStructuralUpgrade) {
 		if err := upgradeMigration0014Data(ctx, pool, nowSec*1000); err != nil {
 			return applied, wrapErr("upgrade migration 0014 structured data", err)
+		}
+	}
+	if slices.Contains(more, migProjectsTable) {
+		if err := upgradeMigration0015ProjectsFromKV(ctx, pool); err != nil {
+			return applied, wrapErr("upgrade migration 0015 projects from kv", err)
 		}
 	}
 
@@ -454,6 +460,63 @@ func upgradeMigration0014Data(ctx context.Context, pool *db.SqlPool, nowMs int64
 			); err != nil {
 				return struct{}{}, err
 			}
+		}
+		return struct{}{}, nil
+	})
+	return err
+}
+
+func upgradeMigration0015ProjectsFromKV(ctx context.Context, pool *db.SqlPool) error {
+	var raw string
+	err := pool.Writer().QueryRowVal(
+		ctx,
+		`SELECT value_json FROM domain_kv WHERE namespace = 'project' AND key = 'registry' LIMIT 1`,
+	).Scan(&raw)
+	if db.IsNotFound(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	list, err := db.DecodeJSON[[]protocol.Project](raw)
+	if err != nil {
+		return nil
+	}
+	_, _, err = db.RunTx(ctx, pool, func(tx *db.Tx) (struct{}, error) {
+		for _, proj := range list {
+			id := strings.TrimSpace(proj.Id)
+			if id == "" {
+				continue
+			}
+			reposJSON, encErr := db.EncodeJSON(protocol.NonNilSlice(proj.Repositories))
+			if encErr != nil {
+				return struct{}{}, encErr
+			}
+			defRepo := db.NullVal()
+			if proj.DefaultRepository != nil {
+				defRepo = db.TextVal(*proj.DefaultRepository)
+			}
+			archived := int64(0)
+			if proj.Archived {
+				archived = 1
+			}
+			if _, execErr := tx.ExecVal(
+				ctx,
+				`INSERT OR IGNORE INTO project (id, name, description, repositories_json, default_repository, archived, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)`,
+				db.TextVal(id),
+				db.TextVal(proj.Name),
+				db.TextVal(proj.Description),
+				db.TextVal(reposJSON),
+				defRepo,
+				db.IntVal(archived),
+				db.IntVal(proj.CreatedAt),
+				db.IntVal(proj.UpdatedAt),
+			); execErr != nil {
+				return struct{}{}, execErr
+			}
+		}
+		if _, delErr := tx.ExecVal(ctx, `DELETE FROM domain_kv WHERE namespace = 'project' AND key = 'registry'`); delErr != nil {
+			return struct{}{}, delErr
 		}
 		return struct{}{}, nil
 	})

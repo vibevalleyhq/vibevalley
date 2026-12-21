@@ -430,7 +430,7 @@ func (a *Service) RuntimeSettingUpdate(ctx context.Context, req protocol.Runtime
 
 // --- Memories (SQL-backed via store.SQL.Memory) ---
 
-// MemoryList returns active memories for an agent from store.MemoryService.
+// MemoryList returns active memories for an agent from store.MemoryRepo.
 func (a *Service) MemoryList(ctx context.Context, req protocol.MemoryListInput) (protocol.MemoryList, *protocol.ApiError) {
 	items, err := a.memoryRepo.List(ctx, req.Agent)
 	if err != nil {
@@ -481,7 +481,7 @@ func (a *Service) MemoryRecall(ctx context.Context, req protocol.MemoryRecallInp
 	}, nil
 }
 
-// MemoryCreate inserts a new memory into store.MemoryService.
+// MemoryCreate inserts a new memory into store.MemoryRepo.
 func (a *Service) MemoryCreate(ctx context.Context, req protocol.MemoryCreateInput) (protocol.Memory, *protocol.ApiError) {
 	text := strings.TrimSpace(req.Text)
 	if strings.TrimSpace(req.Agent) == "" || text == "" {

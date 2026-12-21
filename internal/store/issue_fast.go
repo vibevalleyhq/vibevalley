@@ -8,7 +8,7 @@ import (
 )
 
 // MaxNumber returns COALESCE(MAX(number), 0) from the issue table in O(1) via the UNIQUE(number) index.
-func (s *IssueService) MaxNumber(ctx context.Context) (int64, error) {
+func (s *IssueRepo) MaxNumber(ctx context.Context) (int64, error) {
 	exec := s.db.reader()
 	var (
 		maxN int64
@@ -23,7 +23,7 @@ func (s *IssueService) MaxNumber(ctx context.Context) (int64, error) {
 
 // ListOpen returns all non-closed issues (closed_at IS NULL) ordered by number ASC,
 // leveraging the issue_open_number partial index without loading historical closed issues.
-func (s *IssueService) ListOpen(ctx context.Context) ([]protocol.Issue, error) {
+func (s *IssueRepo) ListOpen(ctx context.Context) ([]protocol.Issue, error) {
 	exec := s.db.reader()
 	raw, err := listOpenIssuesRawImpl(ctx, exec, "issue.list_open")
 	if err != nil {

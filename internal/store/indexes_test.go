@@ -16,9 +16,9 @@ import (
 func TestSecondaryIndexesUsedByQueryPlanner(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	svc, err := store.OpenService(ctx, t.TempDir())
+	svc, err := store.OpenStore(ctx, t.TempDir())
 	if err != nil {
-		t.Fatalf("OpenService: %v", err)
+		t.Fatalf("OpenStore: %v", err)
 	}
 	defer func() { _ = svc.Close() }()
 
@@ -109,9 +109,9 @@ func TestSecondaryIndexesUsedByQueryPlanner(t *testing.T) {
 func TestInsertMessageInTxConcurrentContiguousNumbers(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	svc, err := store.OpenService(ctx, t.TempDir())
+	svc, err := store.OpenStore(ctx, t.TempDir())
 	if err != nil {
-		t.Fatalf("OpenService: %v", err)
+		t.Fatalf("OpenStore: %v", err)
 	}
 	defer func() { _ = svc.Close() }()
 

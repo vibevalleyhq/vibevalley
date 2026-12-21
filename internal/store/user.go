@@ -144,14 +144,14 @@ type ChannelPolicyRow struct {
 	UpdatedAt  int64
 }
 
-// UserService provides dual-backend persistence for app_user, user_identity, user_token,
+// UserRepo provides dual-backend persistence for app_user, user_identity, user_token,
 // user_invite, and channel_policy.
-type UserService struct {
+type UserRepo struct {
 	db *Database
 }
 
-func newUserService(d *Database) *UserService {
-	return &UserService{db: d}
+func newUserRepo(d *Database) *UserRepo {
+	return &UserRepo{db: d}
 }
 
 func userFromSQLite(r sqlitegen.AppUser) UserRow {
@@ -210,7 +210,7 @@ func policyFromSQLite(r sqlitegen.ChannelPolicy) ChannelPolicyRow {
 }
 
 // EnsureSelfOwner idempotently seeds the solo local owner row (`id = "self"`).
-func (s *UserService) EnsureSelfOwner(ctx context.Context, nowMS int64) error {
+func (s *UserRepo) EnsureSelfOwner(ctx context.Context, nowMS int64) error {
 	exec := s.db.writer()
 	return wrapErr("user.ensure_self", sqliteQ(exec).UserEnsureSelf(ctx, sqlitegen.UserEnsureSelfParams{
 		CreatedAt: nowMS,
@@ -219,14 +219,14 @@ func (s *UserService) EnsureSelfOwner(ctx context.Context, nowMS int64) error {
 }
 
 // CountActiveTeamOwners returns the count of active owner accounts excluding solo `"self"`.
-func (s *UserService) CountActiveTeamOwners(ctx context.Context) (int64, error) {
+func (s *UserRepo) CountActiveTeamOwners(ctx context.Context) (int64, error) {
 	exec := s.db.reader()
 	n, err := sqliteQ(exec).UserCountActiveTeamOwners(ctx)
 	return n, wrapErr("user.count_team_owners", err)
 }
 
 // BootstrapOwner atomically creates the first team owner + initial session token when no team owner exists.
-func (s *UserService) BootstrapOwner(ctx context.Context, u UserRow, tok UserTokenRow) error {
+func (s *UserRepo) BootstrapOwner(ctx context.Context, u UserRow, tok UserTokenRow) error {
 	_, _, err := db.RunTx(ctx, s.db.Pool(), func(tx *db.Tx) (struct{}, error) {
 		var (
 			cnt int64
@@ -285,12 +285,12 @@ func insertTokenExec(ctx context.Context, exec db.Executor, t UserTokenRow) erro
 }
 
 // CreateUser inserts a new app_user row.
-func (s *UserService) CreateUser(ctx context.Context, u UserRow) error {
+func (s *UserRepo) CreateUser(ctx context.Context, u UserRow) error {
 	return insertUserExec(ctx, s.db.writer(), u)
 }
 
 // GetUser fetches a user by primary key ID, returning (nil, nil) if not found.
-func (s *UserService) GetUser(ctx context.Context, id string) (*UserRow, error) {
+func (s *UserRepo) GetUser(ctx context.Context, id string) (*UserRow, error) {
 	exec := s.db.reader()
 	var (
 		r   sqlitegen.AppUser
@@ -308,7 +308,7 @@ func (s *UserService) GetUser(ctx context.Context, id string) (*UserRow, error) 
 }
 
 // GetByHandle fetches a user by case-insensitive handle, returning (nil, nil) if not found.
-func (s *UserService) GetByHandle(ctx context.Context, handle string) (*UserRow, error) {
+func (s *UserRepo) GetByHandle(ctx context.Context, handle string) (*UserRow, error) {
 	exec := s.db.reader()
 	var (
 		r   sqlitegen.AppUser
@@ -326,7 +326,7 @@ func (s *UserService) GetByHandle(ctx context.Context, handle string) (*UserRow,
 }
 
 // GetByHandleOrEmail looks up a user by case-insensitive handle or email.
-func (s *UserService) GetByHandleOrEmail(ctx context.Context, login string) (*UserRow, error) {
+func (s *UserRepo) GetByHandleOrEmail(ctx context.Context, login string) (*UserRow, error) {
 	exec := s.db.reader()
 	var (
 		r   sqlitegen.AppUser
@@ -344,7 +344,7 @@ func (s *UserService) GetByHandleOrEmail(ctx context.Context, login string) (*Us
 }
 
 // ListUsers returns all users ordered by created_at ASC, id ASC.
-func (s *UserService) ListUsers(ctx context.Context) ([]UserRow, error) {
+func (s *UserRepo) ListUsers(ctx context.Context) ([]UserRow, error) {
 	exec := s.db.reader()
 	var (
 		rows []sqlitegen.AppUser
@@ -362,7 +362,7 @@ func (s *UserService) ListUsers(ctx context.Context) ([]UserRow, error) {
 }
 
 // UpdateProfile updates display_name, email, and avatar_url for id.
-func (s *UserService) UpdateProfile(ctx context.Context, id, displayName string, email, avatarURL *string, nowMS int64) (bool, error) {
+func (s *UserRepo) UpdateProfile(ctx context.Context, id, displayName string, email, avatarURL *string, nowMS int64) (bool, error) {
 	arg := sqlitegen.UserUpdateProfileParams{
 		DisplayName: displayName,
 		Email:       nullString(email),
@@ -381,7 +381,7 @@ func (s *UserService) UpdateProfile(ctx context.Context, id, displayName string,
 
 // UpdateRoleStatus atomically updates role/status/profile while preventing demoting/disabling
 // the last active team owner, and revoking all tokens when disabling a user.
-func (s *UserService) UpdateRoleStatus(ctx context.Context, id string, role protocol.UserRole, status protocol.UserStatus, displayName string, email *string, nowMS int64) (bool, error) {
+func (s *UserRepo) UpdateRoleStatus(ctx context.Context, id string, role protocol.UserRole, status protocol.UserStatus, displayName string, email *string, nowMS int64) (bool, error) {
 	updated, _, err := db.RunTx(ctx, s.db.Pool(), func(tx *db.Tx) (bool, error) {
 		var (
 			cur sqlitegen.AppUser
@@ -435,7 +435,7 @@ func (s *UserService) UpdateRoleStatus(ctx context.Context, id string, role prot
 }
 
 // UpdatePasswordHash updates password_hash and optionally revokes all other session tokens.
-func (s *UserService) UpdatePasswordHash(ctx context.Context, userID, passwordHash, keepTokenID string, revokeOtherSessions bool, nowMS int64) error {
+func (s *UserRepo) UpdatePasswordHash(ctx context.Context, userID, passwordHash, keepTokenID string, revokeOtherSessions bool, nowMS int64) error {
 	_, _, err := db.RunTx(ctx, s.db.Pool(), func(tx *db.Tx) (struct{}, error) {
 		var err error
 		_, err = sqliteQ(tx).UserUpdatePasswordHash(ctx, sqlitegen.UserUpdatePasswordHashParams{
@@ -462,12 +462,12 @@ func (s *UserService) UpdatePasswordHash(ctx context.Context, userID, passwordHa
 }
 
 // CreateToken inserts a new session or PAT record.
-func (s *UserService) CreateToken(ctx context.Context, t UserTokenRow) error {
+func (s *UserRepo) CreateToken(ctx context.Context, t UserTokenRow) error {
 	return insertTokenExec(ctx, s.db.writer(), t)
 }
 
 // AuthenticateTokenHash verifies a SHA-256 token hash against active tokens + active users.
-func (s *UserService) AuthenticateTokenHash(ctx context.Context, tokenHash string, nowMS int64) (*AuthenticatedUserToken, error) {
+func (s *UserRepo) AuthenticateTokenHash(ctx context.Context, tokenHash string, nowMS int64) (*AuthenticatedUserToken, error) {
 	exec := s.db.reader()
 	var (
 		r   sqlitegen.UserGetTokenAuthByHashRow
@@ -505,7 +505,7 @@ func (s *UserService) AuthenticateTokenHash(ctx context.Context, tokenHash strin
 }
 
 // TouchTokenLastUsed updates last_used_at for tokenID.
-func (s *UserService) TouchTokenLastUsed(ctx context.Context, tokenID string, nowMS int64) error {
+func (s *UserRepo) TouchTokenLastUsed(ctx context.Context, tokenID string, nowMS int64) error {
 	exec := s.db.writer()
 	return wrapErr("user.touch_token", sqliteQ(exec).UserTouchTokenLastUsed(ctx, sqlitegen.UserTouchTokenLastUsedParams{
 		LastUsedAt: sql.NullInt64{Int64: nowMS, Valid: true},
@@ -514,7 +514,7 @@ func (s *UserService) TouchTokenLastUsed(ctx context.Context, tokenID string, no
 }
 
 // ListTokens lists all tokens owned by userID.
-func (s *UserService) ListTokens(ctx context.Context, userID string) ([]UserTokenRow, error) {
+func (s *UserRepo) ListTokens(ctx context.Context, userID string) ([]UserTokenRow, error) {
 	exec := s.db.reader()
 	var (
 		rows []sqlitegen.UserToken
@@ -532,7 +532,7 @@ func (s *UserService) ListTokens(ctx context.Context, userID string) ([]UserToke
 }
 
 // RevokeToken revokes one token owned by userID.
-func (s *UserService) RevokeToken(ctx context.Context, userID, tokenID string, nowMS int64) (bool, error) {
+func (s *UserRepo) RevokeToken(ctx context.Context, userID, tokenID string, nowMS int64) (bool, error) {
 	exec := s.db.writer()
 	var (
 		n   int64
@@ -547,7 +547,7 @@ func (s *UserService) RevokeToken(ctx context.Context, userID, tokenID string, n
 }
 
 // RevokeTokenByHash revokes a token by its SHA-256 hash.
-func (s *UserService) RevokeTokenByHash(ctx context.Context, tokenHash string, nowMS int64) (bool, error) {
+func (s *UserRepo) RevokeTokenByHash(ctx context.Context, tokenHash string, nowMS int64) (bool, error) {
 	exec := s.db.writer()
 	var (
 		n   int64
@@ -561,7 +561,7 @@ func (s *UserService) RevokeTokenByHash(ctx context.Context, tokenHash string, n
 }
 
 // CreateInvite inserts a new user_invite record.
-func (s *UserService) CreateInvite(ctx context.Context, inv UserInviteRow) error {
+func (s *UserRepo) CreateInvite(ctx context.Context, inv UserInviteRow) error {
 	arg := sqlitegen.UserInsertInviteParams{
 		Code:      inv.Code,
 		Role:      string(inv.Role),
@@ -575,7 +575,7 @@ func (s *UserService) CreateInvite(ctx context.Context, inv UserInviteRow) error
 }
 
 // ListInvites returns all invites ordered by created_at DESC.
-func (s *UserService) ListInvites(ctx context.Context) ([]UserInviteRow, error) {
+func (s *UserRepo) ListInvites(ctx context.Context) ([]UserInviteRow, error) {
 	exec := s.db.reader()
 	var (
 		rows []sqlitegen.UserInvite
@@ -593,7 +593,7 @@ func (s *UserService) ListInvites(ctx context.Context) ([]UserInviteRow, error) 
 }
 
 // RevokeInvite revokes an invite code.
-func (s *UserService) RevokeInvite(ctx context.Context, code string, nowMS int64) (bool, error) {
+func (s *UserRepo) RevokeInvite(ctx context.Context, code string, nowMS int64) (bool, error) {
 	exec := s.db.writer()
 	var (
 		n   int64
@@ -608,7 +608,7 @@ func (s *UserService) RevokeInvite(ctx context.Context, code string, nowMS int64
 
 // RedeemInviteAndCreateUser atomically validates & consumes an invite code, inserts the new user
 // with the invite's bound role, and mints their initial session token.
-func (s *UserService) RedeemInviteAndCreateUser(ctx context.Context, code string, u UserRow, tok UserTokenRow, nowMS int64) (UserRow, error) {
+func (s *UserRepo) RedeemInviteAndCreateUser(ctx context.Context, code string, u UserRow, tok UserTokenRow, nowMS int64) (UserRow, error) {
 	created, _, err := db.RunTx(ctx, s.db.Pool(), func(tx *db.Tx) (UserRow, error) {
 		var (
 			inv sqlitegen.UserInvite
@@ -647,7 +647,7 @@ func (s *UserService) RedeemInviteAndCreateUser(ctx context.Context, code string
 }
 
 // UpsertIdentity links an external identity provider subject to a user_id.
-func (s *UserService) UpsertIdentity(ctx context.Context, id UserIdentityRow) error {
+func (s *UserRepo) UpsertIdentity(ctx context.Context, id UserIdentityRow) error {
 	arg := sqlitegen.UserUpsertIdentityParams{
 		Provider:    id.Provider,
 		Subject:     id.Subject,

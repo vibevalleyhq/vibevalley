@@ -164,7 +164,7 @@ func decodePlacedRows[T any](rows []T, conv func(T) channelPlacedRow) ([]PlacedR
 	return out, nil
 }
 
-func (s *ChannelService) InsertMessageInTx(ctx context.Context, tx *db.Tx, msg NewMessage) (int64, error) {
+func (s *ChannelRepo) InsertMessageInTx(ctx context.Context, tx *db.Tx, msg NewMessage) (int64, error) {
 	hasFile, hasImage := metaAttachmentFlags(msg.Meta)
 	num, err := sqliteQ(tx).ChannelInsertMessage(ctx, sqlitegen.ChannelInsertMessageParams{
 		ID:          msg.ID,
@@ -188,11 +188,11 @@ func (s *ChannelService) InsertMessageInTx(ctx context.Context, tx *db.Tx, msg N
 	if err != nil {
 		return 0, wrapErr("channel.insert_message", err)
 	}
-	s.db.markTxDirty(tx, protocol.SliceMaskCollab)
+	s.db.markTxDirty(tx, protocol.SliceMaskCollab, protocol.StampChannels)
 	return num, nil
 }
 
-func (s *ChannelService) MessageBySendKeyInTx(ctx context.Context, tx *db.Tx, sender, key string) (*MsgRow, error) {
+func (s *ChannelRepo) MessageBySendKeyInTx(ctx context.Context, tx *db.Tx, sender, key string) (*MsgRow, error) {
 	row, err := sqliteQ(tx).ChannelGetMessageBySendKey(ctx, sqlitegen.ChannelGetMessageBySendKeyParams{
 		SenderID: sender,
 		SendKey:  sql.NullString{String: key, Valid: true},
@@ -210,7 +210,7 @@ func (s *ChannelService) MessageBySendKeyInTx(ctx context.Context, tx *db.Tx, se
 	return &m, nil
 }
 
-func (s *ChannelService) EditMessageInTx(ctx context.Context, tx *db.Tx, id, body string, at, revision int64) error {
+func (s *ChannelRepo) EditMessageInTx(ctx context.Context, tx *db.Tx, id, body string, at, revision int64) error {
 	err := sqliteQ(tx).ChannelEditMessage(ctx, sqlitegen.ChannelEditMessageParams{
 		Body:     body,
 		HasLink:  bodyHasLink(body),
@@ -221,11 +221,11 @@ func (s *ChannelService) EditMessageInTx(ctx context.Context, tx *db.Tx, id, bod
 	if err != nil {
 		return wrapErr("channel.edit_message", err)
 	}
-	s.db.markTxDirty(tx, protocol.SliceMaskCollab)
+	s.db.markTxDirty(tx, protocol.SliceMaskCollab, protocol.StampChannels)
 	return nil
 }
 
-func (s *ChannelService) DeleteMessageInTx(ctx context.Context, tx *db.Tx, id string, at, revision int64) error {
+func (s *ChannelRepo) DeleteMessageInTx(ctx context.Context, tx *db.Tx, id string, at, revision int64) error {
 	q := sqliteQ(tx)
 	chID, err := q.ChannelGetActiveMessageChannelID(ctx, id)
 	hasCh := false
@@ -247,11 +247,11 @@ func (s *ChannelService) DeleteMessageInTx(ctx context.Context, tx *db.Tx, id st
 			return wrapErr("channel.delete_message.dec_reply", err)
 		}
 	}
-	s.db.markTxDirty(tx, protocol.SliceMaskCollab)
+	s.db.markTxDirty(tx, protocol.SliceMaskCollab, protocol.StampChannels)
 	return nil
 }
 
-func (s *ChannelService) SetReactionsInTx(ctx context.Context, tx *db.Tx, id string, reactions *string, revision int64) error {
+func (s *ChannelRepo) SetReactionsInTx(ctx context.Context, tx *db.Tx, id string, reactions *string, revision int64) error {
 	err := sqliteQ(tx).ChannelSetMessageReactions(ctx, sqlitegen.ChannelSetMessageReactionsParams{
 		Reactions: nullString(reactions),
 		Revision:  revision,
@@ -260,11 +260,11 @@ func (s *ChannelService) SetReactionsInTx(ctx context.Context, tx *db.Tx, id str
 	if err != nil {
 		return wrapErr("channel.set_reactions", err)
 	}
-	s.db.markTxDirty(tx, protocol.SliceMaskCollab)
+	s.db.markTxDirty(tx, protocol.SliceMaskCollab, protocol.StampChannels)
 	return nil
 }
 
-func (s *ChannelService) SetPinnedInTx(ctx context.Context, tx *db.Tx, id string, at *int64, revision int64) error {
+func (s *ChannelRepo) SetPinnedInTx(ctx context.Context, tx *db.Tx, id string, at *int64, revision int64) error {
 	err := sqliteQ(tx).ChannelSetMessagePinned(ctx, sqlitegen.ChannelSetMessagePinnedParams{
 		PinnedAt: nullInt64(at),
 		Revision: revision,
@@ -273,11 +273,11 @@ func (s *ChannelService) SetPinnedInTx(ctx context.Context, tx *db.Tx, id string
 	if err != nil {
 		return wrapErr("channel.set_pinned", err)
 	}
-	s.db.markTxDirty(tx, protocol.SliceMaskCollab)
+	s.db.markTxDirty(tx, protocol.SliceMaskCollab, protocol.StampChannels)
 	return nil
 }
 
-func (s *ChannelService) SetMetaInTx(ctx context.Context, tx *db.Tx, id string, meta *string, revision int64) error {
+func (s *ChannelRepo) SetMetaInTx(ctx context.Context, tx *db.Tx, id string, meta *string, revision int64) error {
 	hasFile, hasImage := metaAttachmentFlags(meta)
 	err := sqliteQ(tx).ChannelSetMessageMeta(ctx, sqlitegen.ChannelSetMessageMetaParams{
 		Meta:     nullString(meta),
@@ -289,11 +289,11 @@ func (s *ChannelService) SetMetaInTx(ctx context.Context, tx *db.Tx, id string, 
 	if err != nil {
 		return wrapErr("channel.set_meta", err)
 	}
-	s.db.markTxDirty(tx, protocol.SliceMaskCollab)
+	s.db.markTxDirty(tx, protocol.SliceMaskCollab, protocol.StampChannels)
 	return nil
 }
 
-func (s *ChannelService) MessageByID(ctx context.Context, id string) (*MsgRow, error) {
+func (s *ChannelRepo) MessageByID(ctx context.Context, id string) (*MsgRow, error) {
 	row, err := sqliteQ(s.db.reader()).ChannelGetMessageByID(ctx, id)
 	if db.IsNotFound(err) {
 		return nil, nil
@@ -308,7 +308,7 @@ func (s *ChannelService) MessageByID(ctx context.Context, id string) (*MsgRow, e
 	return &m, nil
 }
 
-func (s *ChannelService) MessageByNumber(ctx context.Context, channelID string, number int64) (*MsgRow, error) {
+func (s *ChannelRepo) MessageByNumber(ctx context.Context, channelID string, number int64) (*MsgRow, error) {
 	row, err := sqliteQ(s.db.reader()).ChannelGetMessageByNumber(ctx, sqlitegen.ChannelGetMessageByNumberParams{
 		ChannelID: channelID, Number: number,
 	})
@@ -325,7 +325,7 @@ func (s *ChannelService) MessageByNumber(ctx context.Context, channelID string, 
 	return &m, nil
 }
 
-func (s *ChannelService) UserMentions(ctx context.Context, viewer string) ([]PlacedRow, error) {
+func (s *ChannelRepo) UserMentions(ctx context.Context, viewer string) ([]PlacedRow, error) {
 	rows, err := sqliteQ(s.db.reader()).ChannelListUserMentions(ctx, viewer)
 	if err != nil {
 		return nil, wrapErr("channel.user_mentions", err)
@@ -333,7 +333,7 @@ func (s *ChannelService) UserMentions(ctx context.Context, viewer string) ([]Pla
 	return decodePlacedRows(rows, func(r sqlitegen.ChannelListUserMentionsRow) channelPlacedRow { return channelPlacedRow(r) })
 }
 
-func (s *ChannelService) MessagesBefore(ctx context.Context, channelID string, number int64, n int) ([]MsgRow, error) {
+func (s *ChannelRepo) MessagesBefore(ctx context.Context, channelID string, number int64, n int) ([]MsgRow, error) {
 	if n <= 0 {
 		return nil, nil
 	}
@@ -348,7 +348,7 @@ func (s *ChannelService) MessagesBefore(ctx context.Context, channelID string, n
 	return decodeMsgRows(rows)
 }
 
-func (s *ChannelService) MessagesAfter(ctx context.Context, channelID string, number int64, n int) ([]MsgRow, error) {
+func (s *ChannelRepo) MessagesAfter(ctx context.Context, channelID string, number int64, n int) ([]MsgRow, error) {
 	if n <= 0 {
 		return nil, nil
 	}
@@ -363,7 +363,7 @@ func (s *ChannelService) MessagesAfter(ctx context.Context, channelID string, nu
 	return decodeMsgRows(rows)
 }
 
-func (s *ChannelService) MessagesChangedAfter(ctx context.Context, channelID string, revision int64, n int) ([]MsgRow, error) {
+func (s *ChannelRepo) MessagesChangedAfter(ctx context.Context, channelID string, revision int64, n int) ([]MsgRow, error) {
 	if n <= 0 {
 		return nil, nil
 	}
@@ -378,7 +378,7 @@ func (s *ChannelService) MessagesChangedAfter(ctx context.Context, channelID str
 	return decodeMsgRows(rows)
 }
 
-func (s *ChannelService) RecentReports(ctx context.Context, n int) ([]MsgRow, error) {
+func (s *ChannelRepo) RecentReports(ctx context.Context, n int) ([]MsgRow, error) {
 	if n <= 0 {
 		return nil, nil
 	}
@@ -389,7 +389,7 @@ func (s *ChannelService) RecentReports(ctx context.Context, n int) ([]MsgRow, er
 	return decodeMsgRows(rows)
 }
 
-func (s *ChannelService) ReportsAfter(ctx context.Context, after string, n int) ([]MsgRow, error) {
+func (s *ChannelRepo) ReportsAfter(ctx context.Context, after string, n int) ([]MsgRow, error) {
 	if n <= 0 {
 		return nil, nil
 	}
@@ -403,7 +403,7 @@ func (s *ChannelService) ReportsAfter(ctx context.Context, after string, n int) 
 	return decodeMsgRows(rows)
 }
 
-func (s *ChannelService) RecentDuplicate(ctx context.Context, sender, channelID, body string, since int64) (*string, error) {
+func (s *ChannelRepo) RecentDuplicate(ctx context.Context, sender, channelID, body string, since int64) (*string, error) {
 	id, err := sqliteQ(s.db.reader()).ChannelFindRecentDuplicate(ctx, sqlitegen.ChannelFindRecentDuplicateParams{
 		ChannelID: channelID,
 		SenderID:  sender,
@@ -419,7 +419,7 @@ func (s *ChannelService) RecentDuplicate(ctx context.Context, sender, channelID,
 	return &id, nil
 }
 
-func (s *ChannelService) UserUnread(ctx context.Context, channelID, viewer string, read int64) (int64, error) {
+func (s *ChannelRepo) UserUnread(ctx context.Context, channelID, viewer string, read int64) (int64, error) {
 	n, err := sqliteQ(s.db.reader()).ChannelCountUserUnread(ctx, sqlitegen.ChannelCountUserUnreadParams{
 		ChannelID: channelID,
 		Number:    read,
@@ -428,7 +428,7 @@ func (s *ChannelService) UserUnread(ctx context.Context, channelID, viewer strin
 	return n, wrapErr("channel.user_unread", err)
 }
 
-func (s *ChannelService) UserUnreadBatch(ctx context.Context, channelIDs []string, viewer string) (map[string]int64, error) {
+func (s *ChannelRepo) UserUnreadBatch(ctx context.Context, channelIDs []string, viewer string) (map[string]int64, error) {
 	out := make(map[string]int64)
 	if len(channelIDs) == 0 {
 		return out, nil
@@ -451,7 +451,7 @@ func (s *ChannelService) UserUnreadBatch(ctx context.Context, channelIDs []strin
 	return out, nil
 }
 
-func (s *ChannelService) MessageBodiesByIDs(ctx context.Context, ids []string) (map[string]string, error) {
+func (s *ChannelRepo) MessageBodiesByIDs(ctx context.Context, ids []string) (map[string]string, error) {
 	out := make(map[string]string)
 	if len(ids) == 0 {
 		return out, nil
@@ -470,7 +470,7 @@ func (s *ChannelService) MessageBodiesByIDs(ctx context.Context, ids []string) (
 	return out, err
 }
 
-func (s *ChannelService) MessagesByChannelNumbers(ctx context.Context, pairs []ChannelNumberKey) (map[string]MsgRow, error) {
+func (s *ChannelRepo) MessagesByChannelNumbers(ctx context.Context, pairs []ChannelNumberKey) (map[string]MsgRow, error) {
 	out := make(map[string]MsgRow, len(pairs))
 	if len(pairs) == 0 {
 		return out, nil
@@ -496,7 +496,7 @@ func (s *ChannelService) MessagesByChannelNumbers(ctx context.Context, pairs []C
 	return out, nil
 }
 
-func (s *ChannelService) CallersOf(ctx context.Context, speaker, channelID, before string, n int64) ([]string, error) {
+func (s *ChannelRepo) CallersOf(ctx context.Context, speaker, channelID, before string, n int64) ([]string, error) {
 	if n <= 0 {
 		return nil, nil
 	}
@@ -509,14 +509,14 @@ func (s *ChannelService) CallersOf(ctx context.Context, speaker, channelID, befo
 	return out, wrapErr("channel.callers_of", err)
 }
 
-func (s *ChannelService) UnseenIn(ctx context.Context, channelID, participant string) ([]string, error) {
+func (s *ChannelRepo) UnseenIn(ctx context.Context, channelID, participant string) ([]string, error) {
 	out, err := sqliteQ(s.db.reader()).ChannelListUnseenIn(ctx, sqlitegen.ChannelListUnseenInParams{
 		ChannelID: channelID, Participant: participant,
 	})
 	return out, wrapErr("channel.unseen_in", err)
 }
 
-func (s *ChannelService) NoticeSinceUser(ctx context.Context, channelID, code string) (int64, error) {
+func (s *ChannelRepo) NoticeSinceUser(ctx context.Context, channelID, code string) (int64, error) {
 	count, err := sqliteQ(s.db.reader()).ChannelCountNoticeSinceUser(ctx, sqlitegen.ChannelCountNoticeSinceUserParams{
 		ChannelID: channelID,
 		Code:      sql.NullString{String: code, Valid: true},
@@ -527,7 +527,7 @@ func (s *ChannelService) NoticeSinceUser(ctx context.Context, channelID, code st
 	return count, nil
 }
 
-func (s *ChannelService) PinnedIn(ctx context.Context, channelID string) ([]MsgRow, error) {
+func (s *ChannelRepo) PinnedIn(ctx context.Context, channelID string) ([]MsgRow, error) {
 	rows, err := sqliteQ(s.db.reader()).ChannelListPinnedIn(ctx, channelID)
 	if err != nil {
 		return nil, wrapErr("channel.pinned_in", err)
@@ -535,7 +535,7 @@ func (s *ChannelService) PinnedIn(ctx context.Context, channelID string) ([]MsgR
 	return decodeMsgRows(rows)
 }
 
-func (s *ChannelService) SearchMessages(ctx context.Context, q SearchParams) ([]PlacedRow, error) {
+func (s *ChannelRepo) SearchMessages(ctx context.Context, q SearchParams) ([]PlacedRow, error) {
 	if q.N <= 0 {
 		return nil, nil
 	}
@@ -587,7 +587,7 @@ func (s *ChannelService) SearchMessages(ctx context.Context, q SearchParams) ([]
 	return decodePlacedRows(rows, func(r sqlitegen.ChannelSearchMessagesLikeRow) channelPlacedRow { return channelPlacedRow(r) })
 }
 
-func (s *ChannelService) NotificationReceipt(ctx context.Context, id, viewer string) (*MessageReceipt, error) {
+func (s *ChannelRepo) NotificationReceipt(ctx context.Context, id, viewer string) (*MessageReceipt, error) {
 	row, err := sqliteQ(s.db.reader()).ChannelGetNotificationReceipt(ctx, sqlitegen.ChannelGetNotificationReceiptParams{
 		Viewer: viewer, MessageID: id,
 	})
@@ -603,7 +603,7 @@ func (s *ChannelService) NotificationReceipt(ctx context.Context, id, viewer str
 	}, nil
 }
 
-func (s *ChannelService) MessageLocations(ctx context.Context, ids []string) (map[string]MessageLocation, error) {
+func (s *ChannelRepo) MessageLocations(ctx context.Context, ids []string) (map[string]MessageLocation, error) {
 	out := make(map[string]MessageLocation)
 	if len(ids) == 0 {
 		return out, nil

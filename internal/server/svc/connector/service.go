@@ -1,5 +1,5 @@
 // Package connector implements the isolated external IM bridge service (Weixin iLink + outbox).
-// It explicitly depends only on store.ConnectorService, kit/core.Clock, TaskGroup, and callbacks.
+// It explicitly depends only on store.ConnectorRepo, kit/core.Clock, TaskGroup, and callbacks.
 package connector
 
 import (
@@ -93,7 +93,7 @@ type connectorSigningIn struct {
 
 // Deps declares the explicit, immutable dependencies of the Connector service.
 type Deps struct {
-	Repo           *store.ConnectorService
+	Repo           *store.ConnectorRepo
 	Clock          core.Clock
 	Tasks          *core.TaskGroup
 	Options        ConnectorOptions
@@ -103,11 +103,11 @@ type Deps struct {
 	BumpDomain     feed.BumpFunc
 }
 
-// Service manages external IM bridges (Feishu, QQ, Weixin) persisted via store.ConnectorService.
+// Service manages external IM bridges (Feishu, QQ, Weixin) persisted via store.ConnectorRepo.
 type Service struct {
 	opMu           sync.Mutex
 	mu             sync.Mutex
-	repo           *store.ConnectorService
+	repo           *store.ConnectorRepo
 	clock          core.Clock
 	tasks          *core.TaskGroup
 	syncSlices     feed.SyncFunc
@@ -253,7 +253,7 @@ func (c *Service) Close() {
 	}
 }
 
-// Statuses returns all connector statuses from store.ConnectorService in deterministic order.
+// Statuses returns all connector statuses from store.ConnectorRepo in deterministic order.
 func (c *Service) Statuses(ctx context.Context) []protocol.ConnectorStatus {
 	out := make([]protocol.ConnectorStatus, 0, len(protocol.AllConnectorIDs))
 	for _, id := range protocol.AllConnectorIDs {
@@ -376,7 +376,7 @@ func (c *Service) weixinStatusOf(ctx context.Context) protocol.ConnectorStatus {
 	return st
 }
 
-// Login starts connector pairing or connects with app credentials via store.ConnectorService.
+// Login starts connector pairing or connects with app credentials via store.ConnectorRepo.
 func (c *Service) Login(ctx context.Context, req protocol.ConnectorLoginInput) (protocol.ConnectorStatus, *protocol.ApiError) {
 	id, ok := protocol.ParseConnectorID(req.Id)
 	if !ok {

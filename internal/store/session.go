@@ -60,16 +60,16 @@ func (c *telemetryCache) invalidateMany(ids []string) {
 	c.mu.Unlock()
 }
 
-// SessionService provides SQLite persistence for sessions, runs, trajectories, telemetry,
+// SessionRepo provides SQLite persistence for sessions, runs, trajectories, telemetry,
 // and unified session_inbox mailboxes.
-type SessionService struct {
+type SessionRepo struct {
 	db             *Database
 	telemetryCache *telemetryCache
 	subagentCache  *subagentSummaryCache
 }
 
-func newSessionService(d *Database) *SessionService {
-	return &SessionService{
+func newSessionRepo(d *Database) *SessionRepo {
+	return &SessionRepo{
 		db:             d,
 		telemetryCache: newTelemetryCache(),
 		subagentCache:  newSubagentSummaryCache(),
@@ -322,43 +322,41 @@ func getManySessionsImpl(ctx context.Context, exec db.Executor, ids []string, de
 	return hydrateSessionRows(ctx, exec, raw)
 }
 
-func (s *SessionService) All(ctx context.Context) ([]protocol.Session, error) {
+func (s *SessionRepo) All(ctx context.Context) ([]protocol.Session, error) {
 	return allSessionsImpl(ctx, s.db.reader(), s.subagentCache)
 }
 
-func (s *SessionService) AllInTx(ctx context.Context, tx *db.Tx) ([]protocol.Session, error) {
+func (s *SessionRepo) AllInTx(ctx context.Context, tx *db.Tx) ([]protocol.Session, error) {
 	return allSessionsImpl(ctx, tx, nil)
 }
 
-func (s *SessionService) Get(ctx context.Context, id string) (*protocol.Session, error) {
+func (s *SessionRepo) Get(ctx context.Context, id string) (*protocol.Session, error) {
 	return findSessionByDepartedImpl(ctx, s.db.reader(), id, false, s.subagentCache)
 }
 
-func (s *SessionService) GetInTx(ctx context.Context, tx *db.Tx, id string) (*protocol.Session, error) {
+func (s *SessionRepo) GetInTx(ctx context.Context, tx *db.Tx, id string) (*protocol.Session, error) {
 	return findSessionByDepartedImpl(ctx, tx, id, false, nil)
 }
 
-func (s *SessionService) Past(ctx context.Context, id string) (*protocol.Session, error) {
+func (s *SessionRepo) Past(ctx context.Context, id string) (*protocol.Session, error) {
 	return findSessionByDepartedImpl(ctx, s.db.reader(), id, true, s.subagentCache)
 }
 
-func (s *SessionService) GetMany(ctx context.Context, ids []string) ([]protocol.Session, error) {
+func (s *SessionRepo) GetMany(ctx context.Context, ids []string) ([]protocol.Session, error) {
 	return getManySessionsImpl(ctx, s.db.reader(), ids, false)
 }
 
-func (s *SessionService) PastMany(ctx context.Context, ids []string) ([]protocol.Session, error) {
+func (s *SessionRepo) PastMany(ctx context.Context, ids []string) ([]protocol.Session, error) {
 	return getManySessionsImpl(ctx, s.db.reader(), ids, true)
 }
 
-func (s *SessionService) Put(ctx context.Context, sess *protocol.Session, departed bool) error {
-	if err := putSessionImpl(ctx, s.db.writer(), sess, departed); err != nil {
-		return err
-	}
-	s.db.notifyDirty(protocol.SliceMaskSessions)
-	return nil
+func (s *SessionRepo) Put(ctx context.Context, sess *protocol.Session, departed bool) error {
+	return s.db.WriteTx(ctx, protocol.SliceMaskSessions, nil, func(tx *db.Tx) error {
+		return putSessionImpl(ctx, tx, sess, departed)
+	})
 }
 
-func (s *SessionService) PutInTx(ctx context.Context, tx *db.Tx, sess *protocol.Session, departed bool) error {
+func (s *SessionRepo) PutInTx(ctx context.Context, tx *db.Tx, sess *protocol.Session, departed bool) error {
 	if err := putSessionImpl(ctx, tx, sess, departed); err != nil {
 		return err
 	}
@@ -366,15 +364,15 @@ func (s *SessionService) PutInTx(ctx context.Context, tx *db.Tx, sess *protocol.
 	return nil
 }
 
-func (s *SessionService) SetOwner(ctx context.Context, sessionID, ownerType, ownerID string) error {
+func (s *SessionRepo) SetOwner(ctx context.Context, sessionID, ownerType, ownerID string) error {
 	return setSessionOwnerImpl(ctx, s.db.writer(), sessionID, ownerType, ownerID)
 }
 
-func (s *SessionService) SetOwnerInTx(ctx context.Context, tx *db.Tx, sessionID, ownerType, ownerID string) error {
+func (s *SessionRepo) SetOwnerInTx(ctx context.Context, tx *db.Tx, sessionID, ownerType, ownerID string) error {
 	return setSessionOwnerImpl(ctx, tx, sessionID, ownerType, ownerID)
 }
 
-func (s *SessionService) OwnerOf(ctx context.Context, sessionID string) (*SessionOwnerRef, error) {
+func (s *SessionRepo) OwnerOf(ctx context.Context, sessionID string) (*SessionOwnerRef, error) {
 	r, err := sqliteQ(s.db.reader()).SessionGetOwner(ctx, sessionID)
 	if db.IsNotFound(err) {
 		return nil, nil
@@ -388,7 +386,7 @@ func (s *SessionService) OwnerOf(ctx context.Context, sessionID string) (*Sessio
 	return &SessionOwnerRef{OwnerType: r.OwnerType.String, OwnerID: r.OwnerID.String}, nil
 }
 
-func (s *SessionService) ListIssueOwnedSessionIDs(ctx context.Context) ([]SessionIssueOwner, error) {
+func (s *SessionRepo) ListIssueOwnedSessionIDs(ctx context.Context) ([]SessionIssueOwner, error) {
 	rows, err := sqliteQ(s.db.reader()).SessionListIssueOwnedIDs(ctx)
 	if err != nil {
 		return nil, wrapErr("session.list_issue_owned_session_ids", err)
@@ -403,7 +401,7 @@ func (s *SessionService) ListIssueOwnedSessionIDs(ctx context.Context) ([]Sessio
 	return out, nil
 }
 
-func (s *SessionService) IDsForIssueOwners(ctx context.Context, issueIDs []string) ([]string, error) {
+func (s *SessionRepo) IDsForIssueOwners(ctx context.Context, issueIDs []string) ([]string, error) {
 	if len(issueIDs) == 0 {
 		return nil, nil
 	}
@@ -418,7 +416,7 @@ func (s *SessionService) IDsForIssueOwners(ctx context.Context, issueIDs []strin
 	})
 }
 
-func (s *SessionService) ListByOwner(ctx context.Context, ownerType, ownerID string) ([]protocol.Session, error) {
+func (s *SessionRepo) ListByOwner(ctx context.Context, ownerType, ownerID string) ([]protocol.Session, error) {
 	exec := s.db.reader()
 	raw, err := sqliteQ(exec).SessionListByOwner(ctx, sqlitegen.SessionListByOwnerParams{
 		OwnerType: sql.NullString{String: ownerType, Valid: true},
@@ -430,7 +428,7 @@ func (s *SessionService) ListByOwner(ctx context.Context, ownerType, ownerID str
 	return hydrateSessionRowsCached(ctx, exec, raw, s.subagentCache)
 }
 
-func (s *SessionService) PutSubagentsInTx(ctx context.Context, tx *db.Tx, summary protocol.SessionSubagents) error {
+func (s *SessionRepo) PutSubagentsInTx(ctx context.Context, tx *db.Tx, summary protocol.SessionSubagents) error {
 	encoded, err := encodeJSONString(summary)
 	if err != nil {
 		return wrapErr("session.put_subagents.encode", err)
@@ -465,7 +463,7 @@ func decodeSessionConfig(title, model, effort, permStr sql.NullString, questions
 	}, nil
 }
 
-func (s *SessionService) Config(ctx context.Context, id string) (*SessionConfig, error) {
+func (s *SessionRepo) Config(ctx context.Context, id string) (*SessionConfig, error) {
 	r, err := sqliteQ(s.db.reader()).SessionGetConfig(ctx, id)
 	if db.IsNotFound(err) {
 		return nil, nil
@@ -480,7 +478,7 @@ func (s *SessionService) Config(ctx context.Context, id string) (*SessionConfig,
 	return &cfg, nil
 }
 
-func (s *SessionService) Configs(ctx context.Context) (map[string]SessionConfig, error) {
+func (s *SessionRepo) Configs(ctx context.Context) (map[string]SessionConfig, error) {
 	rows, err := sqliteQ(s.db.reader()).SessionListConfigs(ctx)
 	if err != nil {
 		return nil, wrapErr("session.configs", err)
@@ -498,25 +496,23 @@ func (s *SessionService) Configs(ctx context.Context) (map[string]SessionConfig,
 	return out, nil
 }
 
-func (s *SessionService) PutConfig(ctx context.Context, id string, cfg SessionConfig) error {
+func (s *SessionRepo) PutConfig(ctx context.Context, id string, cfg SessionConfig) error {
 	var pmStr *string
 	if cfg.PermissionMode != nil {
 		v := string(*cfg.PermissionMode)
 		pmStr = &v
 	}
-	err := sqliteQ(s.db.writer()).SessionPutConfig(ctx, sqlitegen.SessionPutConfigParams{
-		Title: nullString(cfg.Title), Model: nullString(cfg.Model),
-		Effort: nullString(cfg.Effort), PermissionMode: nullString(pmStr), UserQuestions: nullBool(cfg.UserQuestions), ID: id,
-	})
-	if err != nil {
+	return s.db.WriteTx(ctx, protocol.SliceMaskSessions, nil, func(tx *db.Tx) error {
+		err := sqliteQ(tx).SessionPutConfig(ctx, sqlitegen.SessionPutConfigParams{
+			Title: nullString(cfg.Title), Model: nullString(cfg.Model),
+			Effort: nullString(cfg.Effort), PermissionMode: nullString(pmStr), UserQuestions: nullBool(cfg.UserQuestions), ID: id,
+		})
 		return wrapErr("session.put_config", err)
-	}
-	s.db.notifyDirty(protocol.SliceMaskSessions)
-	return nil
+	})
 }
 
 // GetCrew returns the persisted OAR Crew snapshot for session id, or nil when none is stored.
-func (s *SessionService) GetCrew(ctx context.Context, id string) (*protocol.SessionCrewSnapshot, error) {
+func (s *SessionRepo) GetCrew(ctx context.Context, id string) (*protocol.SessionCrewSnapshot, error) {
 	raw, err := sqliteQ(s.db.reader()).SessionGetCrewState(ctx, id)
 	if db.IsNotFound(err) || !raw.Valid || strings.TrimSpace(raw.String) == "" {
 		return nil, nil
@@ -532,7 +528,7 @@ func (s *SessionService) GetCrew(ctx context.Context, id string) (*protocol.Sess
 }
 
 // PutCrew persists the heterogeneous OAR Crew snapshot onto session.crew_state.
-func (s *SessionService) PutCrew(ctx context.Context, id string, snap *protocol.SessionCrewSnapshot) error {
+func (s *SessionRepo) PutCrew(ctx context.Context, id string, snap *protocol.SessionCrewSnapshot) error {
 	var raw sql.NullString
 	if snap != nil && len(snap.Members) > 0 {
 		encoded, err := encodeJSONString(*snap)
@@ -562,11 +558,11 @@ func extrasImpl(ctx context.Context, exec db.Executor) (map[string]SessionExtra,
 	return out, nil
 }
 
-func (s *SessionService) Extras(ctx context.Context) (map[string]SessionExtra, error) {
+func (s *SessionRepo) Extras(ctx context.Context) (map[string]SessionExtra, error) {
 	return extrasImpl(ctx, s.db.reader())
 }
 
-func (s *SessionService) ExtrasInTx(ctx context.Context, tx *db.Tx) (map[string]SessionExtra, error) {
+func (s *SessionRepo) ExtrasInTx(ctx context.Context, tx *db.Tx) (map[string]SessionExtra, error) {
 	return extrasImpl(ctx, tx)
 }
 
@@ -577,11 +573,11 @@ func putExtraImpl(ctx context.Context, exec db.Executor, sessionID string, extra
 	return wrapErr("session.put_extra", err)
 }
 
-func (s *SessionService) PutExtra(ctx context.Context, sessionID string, extra SessionExtra) error {
+func (s *SessionRepo) PutExtra(ctx context.Context, sessionID string, extra SessionExtra) error {
 	return putExtraImpl(ctx, s.db.writer(), sessionID, extra)
 }
 
-func (s *SessionService) PutExtraInTx(ctx context.Context, tx *db.Tx, sessionID string, extra SessionExtra) error {
+func (s *SessionRepo) PutExtraInTx(ctx context.Context, tx *db.Tx, sessionID string, extra SessionExtra) error {
 	return putExtraImpl(ctx, tx, sessionID, extra)
 }
 
@@ -589,15 +585,15 @@ func removeExtraImpl(ctx context.Context, exec db.Executor, sessionID string) er
 	return wrapErr("session.remove_extra", sqliteQ(exec).SessionRemoveExtra(ctx, sessionID))
 }
 
-func (s *SessionService) RemoveExtra(ctx context.Context, sessionID string) error {
+func (s *SessionRepo) RemoveExtra(ctx context.Context, sessionID string) error {
 	return removeExtraImpl(ctx, s.db.writer(), sessionID)
 }
 
-func (s *SessionService) RemoveExtraInTx(ctx context.Context, tx *db.Tx, sessionID string) error {
+func (s *SessionRepo) RemoveExtraInTx(ctx context.Context, tx *db.Tx, sessionID string) error {
 	return removeExtraImpl(ctx, tx, sessionID)
 }
 
-func (s *SessionService) ListLiveOrRecentSessionIDs(ctx context.Context, cutoffMs int64) (map[string]struct{}, error) {
+func (s *SessionRepo) ListLiveOrRecentSessionIDs(ctx context.Context, cutoffMs int64) (map[string]struct{}, error) {
 	exec := s.db.reader()
 	rows, err := sqliteQ(exec).SessionListAllDepartedHiredAt(ctx)
 	if err != nil {

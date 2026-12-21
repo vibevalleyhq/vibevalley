@@ -20,7 +20,7 @@ type LinkTriple struct {
 	TargetID   string
 }
 
-func (s *EntityLinkService) FindPrimarySource(ctx context.Context, targetKind protocol.EntityKind, targetID string, kind protocol.RelationKind) (*string, error) {
+func (s *EntityLinkRepo) FindPrimarySource(ctx context.Context, targetKind protocol.EntityKind, targetID string, kind protocol.RelationKind) (*string, error) {
 	srcID, err := sqliteQ(s.db.reader()).LinkFindPrimarySource(ctx, sqlitegen.LinkFindPrimarySourceParams{
 		TargetKind: string(targetKind), TargetID: targetID, Kind: string(kind),
 	})
@@ -33,7 +33,7 @@ func (s *EntityLinkService) FindPrimarySource(ctx context.Context, targetKind pr
 	return &srcID, nil
 }
 
-func (s *EntityLinkService) ListLinksByKind(ctx context.Context, kind protocol.RelationKind) ([]LinkTriple, error) {
+func (s *EntityLinkRepo) ListLinksByKind(ctx context.Context, kind protocol.RelationKind) ([]LinkTriple, error) {
 	rows, err := sqliteQ(s.db.reader()).LinkListByKind(ctx, string(kind))
 	if err != nil {
 		return nil, wrapErr("entity_link.list_by_kind", err)
@@ -54,7 +54,7 @@ func listLinkSourceIDsExec(ctx context.Context, exec db.Executor, sourceKind, ta
 	})
 }
 
-func (s *EntityLinkService) LinkedChannelIDsForNote(ctx context.Context, noteID string) ([]string, error) {
+func (s *EntityLinkRepo) LinkedChannelIDsForNote(ctx context.Context, noteID string) ([]string, error) {
 	exec := s.db.reader()
 	seen := make(map[string]struct{})
 
@@ -88,7 +88,7 @@ func (s *EntityLinkService) LinkedChannelIDsForNote(ctx context.Context, noteID 
 	return out, nil
 }
 
-func (s *EntityLinkService) ListForEntity(ctx context.Context, req protocol.EntityLinkListRequest) (protocol.EntityLinkListResult, error) {
+func (s *EntityLinkRepo) ListForEntity(ctx context.Context, req protocol.EntityLinkListRequest) (protocol.EntityLinkListResult, error) {
 	exec := s.db.reader()
 	var kindAny, originAny any
 	if req.Kind != nil {

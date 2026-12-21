@@ -7,17 +7,17 @@ import (
 	"vibevalley.dev/vibevalley/pkg/db"
 )
 
-// KVService provides namespaced JSON key-value persistence backed by the domain_kv table.
-type KVService struct {
+// KVRepo provides namespaced JSON key-value persistence backed by the domain_kv table.
+type KVRepo struct {
 	db *Database
 }
 
-func newKVService(d *Database) *KVService {
-	return &KVService{db: d}
+func newKVRepo(d *Database) *KVRepo {
+	return &KVRepo{db: d}
 }
 
 // Get returns the stored valueJSON for (namespace, key) and whether a row existed.
-func (s *KVService) Get(ctx context.Context, namespace, key string) (string, bool, error) {
+func (s *KVRepo) Get(ctx context.Context, namespace, key string) (string, bool, error) {
 	exec := s.db.reader()
 	var (
 		val string
@@ -37,7 +37,7 @@ func (s *KVService) Get(ctx context.Context, namespace, key string) (string, boo
 }
 
 // Put upserts (namespace, key) with valueJSON and updatedAt.
-func (s *KVService) Put(ctx context.Context, namespace, key, valueJSON string, updatedAt int64) error {
+func (s *KVRepo) Put(ctx context.Context, namespace, key, valueJSON string, updatedAt int64) error {
 	exec := s.db.writer()
 	var err error
 	err = sqliteQ(exec).UpsertDomainKV(ctx, sqlitegen.UpsertDomainKVParams{
@@ -50,7 +50,7 @@ func (s *KVService) Put(ctx context.Context, namespace, key, valueJSON string, u
 }
 
 // Delete removes (namespace, key) if present.
-func (s *KVService) Delete(ctx context.Context, namespace, key string) error {
+func (s *KVRepo) Delete(ctx context.Context, namespace, key string) error {
 	exec := s.db.writer()
 	var err error
 	err = sqliteQ(exec).DeleteDomainKV(ctx, sqlitegen.DeleteDomainKVParams{
@@ -61,7 +61,7 @@ func (s *KVService) Delete(ctx context.Context, namespace, key string) error {
 }
 
 // ListNamespace returns all key -> valueJSON entries in namespace.
-func (s *KVService) ListNamespace(ctx context.Context, namespace string) (map[string]string, error) {
+func (s *KVRepo) ListNamespace(ctx context.Context, namespace string) (map[string]string, error) {
 	exec := s.db.reader()
 	out := make(map[string]string)
 	rows, err := sqliteQ(exec).ListDomainKVNamespace(ctx, namespace)

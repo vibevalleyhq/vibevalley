@@ -33,14 +33,14 @@ const (
 //   - Mechanism tables (`seq_counter`, `outbox_item`) run on kit/db SeqAllocator and SqlOutbox.
 //   - Durable execution tables (6 `durable_*` tables) run on DurableStore.
 type Database struct {
-	config    db.DatabaseConfig
-	pool      *db.SqlPool
-	seq       *db.SeqAllocator
-	outbox    *db.SqlOutbox
-	durable   *DurableStore
-	tasks     *core.TaskGroup
-	onDirty   atomic.Pointer[func(protocol.SliceMask)]
-	closeOnce sync.Once
+	config        db.DatabaseConfig
+	pool          *db.SqlPool
+	seq           *db.SeqAllocator
+	outbox        *db.SqlOutbox
+	durable       *DurableStore
+	tasks         *core.TaskGroup
+	onDomainDirty atomic.Pointer[func(protocol.SliceMask, []protocol.DomainStampKind)]
+	closeOnce     sync.Once
 }
 
 func hasPreSquashServerMigrations(ctx context.Context, pool *db.SqlPool) (bool, error) {
@@ -381,29 +381,65 @@ func (d *Database) Durable() *DurableStore    { return d.durable }
 func (d *Database) writer() db.Executor { return d.pool.Writer() }
 func (d *Database) reader() db.Executor { return d.pool.Reader() }
 
-// SetOnDirty registers a post-commit callback fired whenever a repository writes domain state.
-func (d *Database) SetOnDirty(fn func(protocol.SliceMask)) {
+// SetOnDomainDirty registers a post-commit callback fired whenever a repository writes domain state.
+func (d *Database) SetOnDomainDirty(fn func(protocol.SliceMask, []protocol.DomainStampKind)) {
 	if fn == nil {
-		d.onDirty.Store(nil)
+		d.onDomainDirty.Store(nil)
 		return
 	}
-	d.onDirty.Store(&fn)
+	d.onDomainDirty.Store(&fn)
 }
 
-func (d *Database) notifyDirty(mask protocol.SliceMask) {
-	if mask == 0 {
+func (d *Database) notifyDomainDirty(mask protocol.SliceMask, stamps ...protocol.DomainStampKind) {
+	if mask == 0 && len(stamps) == 0 {
 		return
 	}
-	if fn := d.onDirty.Load(); fn != nil && *fn != nil {
-		(*fn)(mask)
+	if fn := d.onDomainDirty.Load(); fn != nil && *fn != nil {
+		(*fn)(mask, stamps)
 	}
 }
 
-func (d *Database) markTxDirty(tx *db.Tx, mask protocol.SliceMask) {
-	if tx == nil || mask == 0 {
+func (d *Database) markTxDirty(tx *db.Tx, mask protocol.SliceMask, stamps ...protocol.DomainStampKind) {
+	if tx == nil || (mask == 0 && len(stamps) == 0) {
 		return
 	}
-	tx.OnCommit(func() { d.notifyDirty(mask) })
+	cp := append([]protocol.DomainStampKind(nil), stamps...)
+	tx.OnCommit(func() { d.notifyDomainDirty(mask, cp...) })
+}
+
+// WriteTx executes fn inside a write transaction and emits (mask, stamps) via OnDomainDirty
+// strictly after Commit succeeds. Rolled-back transactions never fire the dirty hook.
+func (d *Database) WriteTx(ctx context.Context, mask protocol.SliceMask, stamps []protocol.DomainStampKind, fn func(tx *db.Tx) error) error {
+	_, _, err := db.RunTx(ctx, d.pool, func(tx *db.Tx) (struct{}, error) {
+		if err := fn(tx); err != nil {
+			return struct{}{}, err
+		}
+		d.markTxDirty(tx, mask, stamps...)
+		return struct{}{}, nil
+	})
+	return err
+}
+
+// WriteTxRetry executes fn inside a CAS revision-retry write transaction and emits (mask, stamps)
+// via OnDomainDirty strictly once after the winning attempt commits.
+func (d *Database) WriteTxRetry(ctx context.Context, mask protocol.SliceMask, stamps []protocol.DomainStampKind, fn func(tx *db.Tx) error) error {
+	_, _, err := db.RunTxRetry(ctx, d.pool, db.TxOptions{
+		MaxAttempts: DefaultCASAttempts,
+		IsRetryable: IsRevisionConflict,
+	}, func(tx *db.Tx) (struct{}, error) {
+		if err := fn(tx); err != nil {
+			return struct{}{}, err
+		}
+		d.markTxDirty(tx, mask, stamps...)
+		return struct{}{}, nil
+	})
+	return err
+}
+
+// EnqueueOutboxInTx enqueues a transactional outbox item inside an active WriteTx.
+func (d *Database) EnqueueOutboxInTx(ctx context.Context, tx *db.Tx, topic, payloadJSON string, nowMs int64) (int64, error) {
+	id, err := d.outbox.EnqueueInTx(ctx, tx, topic, payloadJSON, nowMs, nowMs)
+	return id, wrapErr("database.enqueue_outbox_in_tx", err)
 }
 
 // BeginTx starts an explicit write transaction (`BEGIN IMMEDIATE` on SQLite).

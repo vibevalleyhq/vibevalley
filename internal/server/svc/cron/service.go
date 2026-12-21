@@ -1,5 +1,5 @@
 // Package cron implements the isolated single-domain scheduled job service.
-// It explicitly depends only on store.CronService, kit/core.Clock, and an optional
+// It explicitly depends only on store.CronRepo, kit/core.Clock, and an optional
 // slice-invalidation hook — zero cross-service references, zero filesystem/network I/O.
 package cron
 
@@ -16,14 +16,14 @@ import (
 
 // Deps declares the explicit, immutable dependencies of the Cron service.
 type Deps struct {
-	Repo       *store.CronService
+	Repo       *store.CronRepo
 	Clock      kitcore.Clock
 	SyncSlices feed.SyncFunc
 }
 
-// Service manages scheduled jobs persisted via store.CronService.
+// Service manages scheduled jobs persisted via store.CronRepo.
 type Service struct {
-	repo       *store.CronService
+	repo       *store.CronRepo
 	clock      kitcore.Clock
 	syncSlices feed.SyncFunc
 }
@@ -49,7 +49,7 @@ func (s *Service) notifyOps(ctx context.Context) {
 	s.syncSlices.Sync(ctx, protocol.SliceMaskOps)
 }
 
-// Create validates and persists a new cron schedule via store.CronService.
+// Create validates and persists a new cron schedule via store.CronRepo.
 func (s *Service) Create(ctx context.Context, req protocol.CronRequest) (protocol.Cron, *protocol.ApiError) {
 	if strings.TrimSpace(req.Name) == "" {
 		return protocol.Cron{}, protocol.NewApiError(protocol.BizCodeCronRefused, "cron name is required")
@@ -88,7 +88,7 @@ func (s *Service) Create(ctx context.Context, req protocol.CronRequest) (protoco
 	return cron, nil
 }
 
-// List returns all persisted crons from store.CronService.
+// List returns all persisted crons from store.CronRepo.
 func (s *Service) List(ctx context.Context) []protocol.Cron {
 	items, err := s.repo.List(ctx)
 	if err != nil {
@@ -137,7 +137,7 @@ func (s *Service) MarkRan(ctx context.Context, id string, now int64) (protocol.C
 	return *updated, true, nil
 }
 
-// Delete removes a cron schedule from store.CronService.
+// Delete removes a cron schedule from store.CronRepo.
 func (s *Service) Delete(ctx context.Context, id string) *protocol.ApiError {
 	existing, _, err := s.repo.GetWithRevision(ctx, id)
 	if err != nil {

@@ -124,7 +124,7 @@ func (a *Service) SessionEventList(ctx context.Context, req protocol.SessionEven
 	return page, nil
 }
 
-// SessionOpenWorkspace opens or resumes a user workspace session persisted in store.SessionService.
+// SessionOpenWorkspace opens or resumes a user workspace session persisted in store.SessionRepo.
 func (a *Service) SessionOpenWorkspace(ctx context.Context, req protocol.SessionOpenWorkspaceInput) (protocol.SessionWorkspace, *protocol.ApiError) {
 	rt := NormalizeRuntimeAlias(req.Runtime)
 	if rt == "" {

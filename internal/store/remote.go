@@ -9,13 +9,13 @@ import (
 	"vibevalley.dev/vibevalley/pkg/db"
 )
 
-// RemoteService provides dual-backend persistence for paired remote device tokens (`remote_device`).
-type RemoteService struct {
+// RemoteRepo provides dual-backend persistence for paired remote device tokens (`remote_device`).
+type RemoteRepo struct {
 	db *Database
 }
 
-func newRemoteService(d *Database) *RemoteService {
-	return &RemoteService{db: d}
+func newRemoteRepo(d *Database) *RemoteRepo {
+	return &RemoteRepo{db: d}
 }
 
 type remoteDeviceRow struct {
@@ -61,7 +61,7 @@ func (r remoteDeviceRow) toSummary() (protocol.RemoteDeviceSummary, error) {
 	}, nil
 }
 
-func (s *RemoteService) InsertDevice(ctx context.Context, device protocol.RemoteDeviceSummary, tokenHash string) error {
+func (s *RemoteRepo) InsertDevice(ctx context.Context, device protocol.RemoteDeviceSummary, tokenHash string) error {
 	exec := s.db.writer()
 	var err error
 	err = sqliteQ(exec).RemoteInsertDevice(ctx, sqlitegen.RemoteInsertDeviceParams{
@@ -78,7 +78,7 @@ func (s *RemoteService) InsertDevice(ctx context.Context, device protocol.Remote
 	return wrapErr("remote.insert_device", err)
 }
 
-func (s *RemoteService) FindDeviceByTokenHash(ctx context.Context, tokenHash string) (*protocol.RemoteDeviceSummary, error) {
+func (s *RemoteRepo) FindDeviceByTokenHash(ctx context.Context, tokenHash string) (*protocol.RemoteDeviceSummary, error) {
 	exec := s.db.reader()
 	var (
 		row remoteDeviceRow
@@ -102,7 +102,7 @@ func (s *RemoteService) FindDeviceByTokenHash(ctx context.Context, tokenHash str
 	return &summary, nil
 }
 
-func (s *RemoteService) FindDeviceByID(ctx context.Context, id string) (*protocol.RemoteDeviceSummary, error) {
+func (s *RemoteRepo) FindDeviceByID(ctx context.Context, id string) (*protocol.RemoteDeviceSummary, error) {
 	return findRemoteDeviceByID(ctx, s.db.reader(), id)
 }
 
@@ -129,7 +129,7 @@ func findRemoteDeviceByID(ctx context.Context, exec db.Executor, id string) (*pr
 	return &summary, nil
 }
 
-func (s *RemoteService) ListDevices(ctx context.Context) ([]protocol.RemoteDeviceSummary, error) {
+func (s *RemoteRepo) ListDevices(ctx context.Context) ([]protocol.RemoteDeviceSummary, error) {
 	exec := s.db.reader()
 	var raw []remoteDeviceRow
 	rows, err := sqliteQ(exec).RemoteListDevices(ctx)
@@ -151,7 +151,7 @@ func (s *RemoteService) ListDevices(ctx context.Context) ([]protocol.RemoteDevic
 	return out, nil
 }
 
-func (s *RemoteService) TouchDeviceLastSeen(ctx context.Context, id string, at int64) error {
+func (s *RemoteRepo) TouchDeviceLastSeen(ctx context.Context, id string, at int64) error {
 	exec := s.db.writer()
 	ts := sql.NullInt64{Int64: at, Valid: true}
 	var err error
@@ -162,7 +162,7 @@ func (s *RemoteService) TouchDeviceLastSeen(ctx context.Context, id string, at i
 	return wrapErr("remote.touch_last_seen", err)
 }
 
-func (s *RemoteService) RotateDeviceToken(ctx context.Context, id, newTokenHash string, newExpiresAt, at int64) (*protocol.RemoteDeviceSummary, error) {
+func (s *RemoteRepo) RotateDeviceToken(ctx context.Context, id, newTokenHash string, newExpiresAt, at int64) (*protocol.RemoteDeviceSummary, error) {
 	res, _, err := db.RunTx(ctx, s.db.Pool(), func(tx *db.Tx) (*protocol.RemoteDeviceSummary, error) {
 		device, err := findRemoteDeviceByID(ctx, tx, id)
 		if err != nil || device == nil || device.RevokedAt != nil {
@@ -184,7 +184,7 @@ func (s *RemoteService) RotateDeviceToken(ctx context.Context, id, newTokenHash 
 	return res, err
 }
 
-func (s *RemoteService) RevokeDevice(ctx context.Context, id string, at int64) (bool, error) {
+func (s *RemoteRepo) RevokeDevice(ctx context.Context, id string, at int64) (bool, error) {
 	res, _, err := db.RunTx(ctx, s.db.Pool(), func(tx *db.Tx) (bool, error) {
 		device, err := findRemoteDeviceByID(ctx, tx, id)
 		if err != nil || device == nil {

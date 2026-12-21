@@ -1,5 +1,5 @@
 // Package user implements the isolated solo/team user account, auth, and invite service.
-// It explicitly depends only on store.UserService, kit/core.Clock, and a slice-invalidation hook.
+// It explicitly depends only on store.UserRepo, kit/core.Clock, and a slice-invalidation hook.
 package user
 
 import (
@@ -19,7 +19,7 @@ import (
 
 // Deps declares the explicit, immutable dependencies of the User service.
 type Deps struct {
-	Repo       *store.UserService
+	Repo       *store.UserRepo
 	Clock      kitcore.Clock
 	Version    string
 	Channel    string
@@ -61,7 +61,7 @@ type VerifiedUserToken struct {
 // Service owns solo/team user accounts, self-hosted password + invite auth,
 // session/PAT bearer tokens, and active user directory lookups.
 type Service struct {
-	repo       *store.UserService
+	repo       *store.UserRepo
 	clock      kitcore.Clock
 	version    string
 	channel    string

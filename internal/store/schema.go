@@ -36,6 +36,7 @@ const (
 	TableNoteComment
 	TableNoteSuggestion
 	TableNoteVersion
+	TableProject
 	TablePull
 	TableRemoteDevice
 	TableSession
@@ -73,6 +74,7 @@ var AllSchemaTables = []SchemaTable{
 	TableNoteComment,
 	TableNoteSuggestion,
 	TableNoteVersion,
+	TableProject,
 	TablePull,
 	TableRemoteDevice,
 	TableSession,
@@ -136,6 +138,8 @@ func (t SchemaTable) TableName() string {
 		return "note_suggestion"
 	case TableNoteVersion:
 		return "note_version"
+	case TableProject:
+		return "project"
 	case TablePull:
 		return "pull"
 	case TableRemoteDevice:
@@ -357,6 +361,13 @@ var (
 		Name:    "note_version",
 		Columns: []string{"note_id", "version", "storage_id", "size", "note", "by_id", "by_name", "created_at"},
 	}
+	tblProject = db.ExpectedTable{
+		Name: "project",
+		Columns: []string{
+			"id", "name", "description", "repositories_json", "default_repository",
+			"archived", "created_at", "updated_at",
+		},
+	}
 	tblPull = db.ExpectedTable{
 		Name: "pull",
 		Columns: []string{
@@ -511,6 +522,7 @@ var businessTableDefs = []db.ExpectedTable{
 	tblNoteComment,
 	tblNoteSuggestion,
 	tblNoteVersion,
+	tblProject,
 	tblPull,
 	tblRemoteDevice,
 	tblSession,

@@ -552,7 +552,7 @@ func (c *Service) Verify(ctx context.Context, req protocol.ConnectorVerifyInput)
 	return c.statusOf(ctx, id), nil
 }
 
-// Logout disconnects a connector via store.ConnectorService.
+// Logout disconnects a connector via store.ConnectorRepo.
 func (c *Service) Logout(ctx context.Context, req protocol.ConnectorLogoutInput) (protocol.ConnectorStatus, *protocol.ApiError) {
 	id, ok := protocol.ParseConnectorID(req.Id)
 	if !ok {
@@ -592,7 +592,7 @@ func (c *Service) Logout(ctx context.Context, req protocol.ConnectorLogoutInput)
 	return c.statusOf(ctx, id), nil
 }
 
-// SetChannel binds a connector's routing to a VibeValley channel via store.ConnectorService.
+// SetChannel binds a connector's routing to a VibeValley channel via store.ConnectorRepo.
 func (c *Service) SetChannel(ctx context.Context, req protocol.ConnectorChannelSetInput) (protocol.ConnectorStatus, *protocol.ApiError) {
 	id, ok := protocol.ParseConnectorID(req.Id)
 	if !ok {

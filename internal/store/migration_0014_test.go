@@ -17,9 +17,9 @@ func TestMigration0014UpgradesEntityLinksNoteSeedsToolMetaAndSubagentActivity(t 
 	ctx := context.Background()
 	dbPath := filepath.Join(t.TempDir(), "upgrade0014.db")
 
-	initSvc, err := store.OpenServiceAt(ctx, dbPath)
+	initSvc, err := store.OpenStoreAt(ctx, dbPath)
 	if err != nil {
-		t.Fatalf("initial OpenServiceAt: %v", err)
+		t.Fatalf("initial OpenStoreAt: %v", err)
 	}
 	_ = initSvc.Close()
 
@@ -77,9 +77,9 @@ Migrated paragraph body.', 1000);
 	}
 	_ = raw.Close()
 
-	svc, err := store.OpenServiceAt(ctx, dbPath)
+	svc, err := store.OpenStoreAt(ctx, dbPath)
 	if err != nil {
-		t.Fatalf("OpenServiceAt (runs 0014): %v", err)
+		t.Fatalf("OpenStoreAt (runs 0014): %v", err)
 	}
 	defer func() { _ = svc.Close() }()
 

@@ -10,7 +10,7 @@ import (
 
 func TestConnectorDropPendingAndStaleOutgoing(t *testing.T) {
 	ctx := context.Background()
-	svc := openTestService(t)
+	svc := openTestStore(t)
 	id := protocol.ConnectorIDWeixin
 
 	base := int64(1_700_000_000_000)

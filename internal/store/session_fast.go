@@ -11,7 +11,7 @@ import (
 
 // Exists checks whether a session row exists via a lightweight 1-column PK lookup
 // without decoding JSON blobs or running the session_run subagent window scan.
-func (s *SessionService) Exists(ctx context.Context, id string) (bool, error) {
+func (s *SessionRepo) Exists(ctx context.Context, id string) (bool, error) {
 	exec := s.db.reader()
 	var err error
 	_, err = sqliteQ(exec).SessionExists(ctx, id)

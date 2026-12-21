@@ -9,11 +9,11 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
-func openBenchService(b *testing.B) *Service {
+func openBenchService(b *testing.B) *Store {
 	b.Helper()
-	svc, err := OpenService(context.Background(), b.TempDir())
+	svc, err := OpenStore(context.Background(), b.TempDir())
 	if err != nil {
-		b.Fatalf("OpenService: %v", err)
+		b.Fatalf("OpenStore: %v", err)
 	}
 	b.Cleanup(func() {
 		if err := svc.Close(); err != nil {

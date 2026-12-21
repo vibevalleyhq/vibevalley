@@ -10,7 +10,7 @@ import (
 )
 
 // SetChannelVisibility persists public/private visibility for a channel.
-func (s *UserService) SetChannelVisibility(ctx context.Context, channelID string, vis protocol.ChannelVisibility, createdBy string, nowMS int64) error {
+func (s *UserRepo) SetChannelVisibility(ctx context.Context, channelID string, vis protocol.ChannelVisibility, createdBy string, nowMS int64) error {
 	arg := sqlitegen.ChannelPolicyUpsertParams{
 		ChannelID:  channelID,
 		Visibility: string(vis),
@@ -23,7 +23,7 @@ func (s *UserService) SetChannelVisibility(ctx context.Context, channelID string
 }
 
 // GetChannelVisibility returns the visibility policy for channelID (defaults to public if absent).
-func (s *UserService) GetChannelVisibility(ctx context.Context, channelID string) (protocol.ChannelVisibility, error) {
+func (s *UserRepo) GetChannelVisibility(ctx context.Context, channelID string) (protocol.ChannelVisibility, error) {
 	exec := s.db.reader()
 	var (
 		r   sqlitegen.ChannelPolicy
@@ -40,7 +40,7 @@ func (s *UserService) GetChannelVisibility(ctx context.Context, channelID string
 }
 
 // ChannelPolicies returns all channel_policy rows keyed by channel_id.
-func (s *UserService) ChannelPolicies(ctx context.Context) (map[string]ChannelPolicyRow, error) {
+func (s *UserRepo) ChannelPolicies(ctx context.Context) (map[string]ChannelPolicyRow, error) {
 	exec := s.db.reader()
 	var (
 		rows []sqlitegen.ChannelPolicy
@@ -58,7 +58,7 @@ func (s *UserService) ChannelPolicies(ctx context.Context) (map[string]ChannelPo
 }
 
 // IsChannelMember reports whether participantID is an active member (left_at IS NULL) of channelID.
-func (s *UserService) IsChannelMember(ctx context.Context, channelID, participantID string) (bool, error) {
+func (s *UserRepo) IsChannelMember(ctx context.Context, channelID, participantID string) (bool, error) {
 	exec := s.db.reader()
 	var err error
 	_, err = sqliteQ(exec).ChannelParticipantIsActive(ctx, sqlitegen.ChannelParticipantIsActiveParams{
@@ -75,7 +75,7 @@ func (s *UserService) IsChannelMember(ctx context.Context, channelID, participan
 }
 
 // ActiveChannelMembers returns active participant_ids in channelID.
-func (s *UserService) ActiveChannelMembers(ctx context.Context, channelID string) ([]string, error) {
+func (s *UserRepo) ActiveChannelMembers(ctx context.Context, channelID string) ([]string, error) {
 	exec := s.db.reader()
 	var (
 		ids []string
@@ -86,7 +86,7 @@ func (s *UserService) ActiveChannelMembers(ctx context.Context, channelID string
 }
 
 // ActiveChannelsForParticipant returns the set of channel_ids where participantID is an active member.
-func (s *UserService) ActiveChannelsForParticipant(ctx context.Context, participantID string) (map[string]struct{}, error) {
+func (s *UserRepo) ActiveChannelsForParticipant(ctx context.Context, participantID string) (map[string]struct{}, error) {
 	exec := s.db.reader()
 	var (
 		ids []string
@@ -104,7 +104,7 @@ func (s *UserService) ActiveChannelsForParticipant(ctx context.Context, particip
 }
 
 // RemoveChannelMember sets left_at on an active channel_participant row.
-func (s *UserService) RemoveChannelMember(ctx context.Context, channelID, participantID string, nowMS int64) (bool, error) {
+func (s *UserRepo) RemoveChannelMember(ctx context.Context, channelID, participantID string, nowMS int64) (bool, error) {
 	exec := s.db.writer()
 	var (
 		n   int64

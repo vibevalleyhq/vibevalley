@@ -55,10 +55,10 @@ type persistedMcpHostState struct {
 
 // Deps declares the explicit, immutable dependencies of the Agent service.
 type Deps struct {
-	SessionRepo    *store.SessionService
-	MemoryRepo     *store.MemoryService
-	KVRepo         *store.KVService
-	StorageRepo    *store.StorageService
+	SessionRepo    *store.SessionRepo
+	MemoryRepo     *store.MemoryRepo
+	KVRepo         *store.KVRepo
+	StorageRepo    *store.StorageRepo
 	Storage        storage.Backend
 	Clock          core.Clock
 	Home           string
@@ -76,10 +76,10 @@ type Deps struct {
 // SQL-backed memories, SQL-backed sessions/events, approvals, and evals.
 type Service struct {
 	mu          sync.Mutex
-	sessionRepo *store.SessionService
-	memoryRepo  *store.MemoryService
-	kvRepo      *store.KVService
-	storageRepo *store.StorageService
+	sessionRepo *store.SessionRepo
+	memoryRepo  *store.MemoryRepo
+	kvRepo      *store.KVRepo
+	storageRepo *store.StorageRepo
 	storage     storage.Backend
 	clock       core.Clock
 	home        string

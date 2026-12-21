@@ -19,7 +19,7 @@ import (
 func TestMediaServiceIsolatedCASInputsJobsAndLibrary(t *testing.T) {
 	ctx := context.Background()
 	home := t.TempDir()
-	sqlSvc, err := store.OpenService(ctx, home)
+	sqlSvc, err := store.OpenStore(ctx, home)
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}

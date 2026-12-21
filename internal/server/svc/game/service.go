@@ -1,5 +1,5 @@
 // Package game implements the isolated single-domain farm/ledger/shop service.
-// It explicitly depends only on store.KVService, kit/core.Clock, and feed.StateFeed —
+// It explicitly depends only on store.KVRepo, kit/core.Clock, and feed.StateFeed —
 // zero cross-service imports, zero filesystem/network I/O.
 package game
 
@@ -18,7 +18,7 @@ import (
 
 // Deps declares the explicit, immutable dependencies of the Game service.
 type Deps struct {
-	KV         *store.KVService
+	KV         *store.KVRepo
 	Clock      kitcore.Clock
 	SyncSlices feed.SyncFunc
 }
@@ -38,7 +38,7 @@ type gameLedger struct {
 // Persists its ledger transactionally in `domain_kv` (namespace "game", key "ledger").
 type Service struct {
 	mu         sync.Mutex
-	kv         *store.KVService
+	kv         *store.KVRepo
 	clock      kitcore.Clock
 	syncSlices feed.SyncFunc
 	ledger     gameLedger
@@ -48,7 +48,7 @@ type Service struct {
 	savedRev   uint64
 }
 
-// Open initializes the farm ledger from store.KVService (or defaults).
+// Open initializes the farm ledger from store.KVRepo (or defaults).
 func Open(ctx context.Context, deps Deps) *Service {
 	clk := deps.Clock
 	if clk == nil {

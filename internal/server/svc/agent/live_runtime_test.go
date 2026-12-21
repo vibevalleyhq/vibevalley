@@ -17,12 +17,12 @@ import (
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
 
-func openTestAgentService(t *testing.T) (*Service, *store.Service, kitcore.Clock, *feed.StateFeed, string) {
+func openTestAgentService(t *testing.T) (*Service, *store.Store, kitcore.Clock, *feed.StateFeed, string) {
 	t.Helper()
 	ctx := context.Background()
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	sqlSvc, err := store.OpenService(ctx, home)
+	sqlSvc, err := store.OpenStore(ctx, home)
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
@@ -292,9 +292,9 @@ func TestSessionStreamWriterPreservesSinceAndRichToolLabel(t *testing.T) {
 	ctx := context.Background()
 	clk := kitcore.NewManualClock(1700000000000)
 	home := t.TempDir()
-	sqlSvc, err := store.OpenService(ctx, home)
+	sqlSvc, err := store.OpenStore(ctx, home)
 	if err != nil {
-		t.Fatalf("store.OpenService: %v", err)
+		t.Fatalf("store.OpenStore: %v", err)
 	}
 	t.Cleanup(func() { _ = sqlSvc.Close() })
 
