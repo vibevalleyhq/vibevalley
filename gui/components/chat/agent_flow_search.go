@@ -13,9 +13,6 @@ import (
 	"vibevalley.dev/vibevalley/locales"
 )
 
-// SearchSourceItem is the canonical alias for one retrieved source in SearchSourceList.
-type SearchSourceItem = WebSearchSource
-
 // SearchSourceListProps configures SearchSourceList: clickable web source cards (with domain pill,
 // title, and snippet) and/or grouped workspace code-match cards.
 type SearchSourceListProps struct {

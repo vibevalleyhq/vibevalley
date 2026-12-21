@@ -11,21 +11,12 @@ import (
 // ThinkingMode selects the visual indicator style for AgentLoading.
 type ThinkingMode string
 
-// AgentLoadingMode is the canonical alias for ThinkingMode.
-type AgentLoadingMode = ThinkingMode
-
 const (
 	ThinkingWave     ThinkingMode = "wave"
 	ThinkingSpin     ThinkingMode = "spin"
 	ThinkingStars    ThinkingMode = "stars"
 	ThinkingInfinity ThinkingMode = "infinity"
 	ThinkingTimer    ThinkingMode = "timer"
-
-	AgentLoadingWave     AgentLoadingMode = ThinkingWave
-	AgentLoadingSpin     AgentLoadingMode = ThinkingSpin
-	AgentLoadingStars    AgentLoadingMode = ThinkingStars
-	AgentLoadingInfinity AgentLoadingMode = ThinkingInfinity
-	AgentLoadingTimer    AgentLoadingMode = ThinkingTimer
 )
 
 // AgentLoadingProps configures the canonical AgentLoading live indicator.

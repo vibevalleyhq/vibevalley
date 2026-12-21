@@ -223,7 +223,7 @@ func stories07Agentic() []StorySpec {
 			GoPath: "gui/components/chat.AgentLoading",
 			Status: StatusReady, Summary: "Live agent status indicator with p.Water motion glyphs (wave, spin, stars, infinity, timer), stage badge, tabular clock, and cancel action.",
 			Keywords: []string{"思考中", "加载", "loading", "thinking", "wave", "spin", "stars", "timer"},
-			Snippet:  "chat.AgentLoading(chat.AgentLoadingProps{Mode: chat.AgentLoadingWave, Label: \"Streaming patch...\", Stage: \"Step 2/4\", Active: true}, p)",
+			Snippet:  "chat.AgentLoading(chat.AgentLoadingProps{Mode: chat.ThinkingWave, Label: \"Streaming patch...\", Stage: \"Step 2/4\", Active: true}, p)",
 			Knobs: func(k *Knobs) {
 				k.Enum("mode", "Mode", "wave", "wave", "spin", "stars", "infinity", "timer")
 				k.Bool("active", "Active Motion", true)
@@ -233,7 +233,7 @@ func stories07Agentic() []StorySpec {
 				actSig := k.Bool("active", "Active Motion", true)
 				myui.Dynamic(func() {
 					chat.AgentLoading(chat.AgentLoadingProps{
-						Mode:       chat.AgentLoadingMode(modeSig.Get()),
+						Mode:       chat.ThinkingMode(modeSig.Get()),
 						Label:      "Inspecting contract invariants",
 						Stage:      "Tool Call",
 						Detail:     FixtureSubtitle(d),
@@ -245,16 +245,16 @@ func stories07Agentic() []StorySpec {
 			},
 			Variants: []Variant{
 				{Name: "Wave", Render: func(p design.Palette, _ *Knobs, _ Dataset) {
-					chat.AgentLoading(chat.AgentLoadingProps{Mode: chat.AgentLoadingWave, Label: "Wave reasoning", Active: true}, p)
+					chat.AgentLoading(chat.AgentLoadingProps{Mode: chat.ThinkingWave, Label: "Wave reasoning", Active: true}, p)
 				}},
 				{Name: "Spin", Render: func(p design.Palette, _ *Knobs, _ Dataset) {
-					chat.AgentLoading(chat.AgentLoadingProps{Mode: chat.AgentLoadingSpin, Label: "Spin reasoning", Active: true}, p)
+					chat.AgentLoading(chat.AgentLoadingProps{Mode: chat.ThinkingSpin, Label: "Spin reasoning", Active: true}, p)
 				}},
 				{Name: "Stars", Render: func(p design.Palette, _ *Knobs, _ Dataset) {
-					chat.AgentLoading(chat.AgentLoadingProps{Mode: chat.AgentLoadingStars, Label: "Stars synthesis", Active: true}, p)
+					chat.AgentLoading(chat.AgentLoadingProps{Mode: chat.ThinkingStars, Label: "Stars synthesis", Active: true}, p)
 				}},
 				{Name: "Timer", Render: func(p design.Palette, _ *Knobs, _ Dataset) {
-					chat.AgentLoading(chat.AgentLoadingProps{Mode: chat.AgentLoadingTimer, Label: "Elapsed run", ElapsedSec: 42, Active: true}, p)
+					chat.AgentLoading(chat.AgentLoadingProps{Mode: chat.ThinkingTimer, Label: "Elapsed run", ElapsedSec: 42, Active: true}, p)
 				}},
 			},
 		},
@@ -407,7 +407,7 @@ func stories07Agentic() []StorySpec {
 			},
 			Render: func(p design.Palette, k *Knobs, d Dataset) {
 				modeSig := k.Enum("mode", "Source Mode", "both", "both", "web", "code")
-				sources := []chat.SearchSourceItem{
+				sources := []chat.WebSearchSource{
 					{Title: "Papertrails Design Tokens", Domain: "vibevalley.dev", Snippet: FixtureSubtitle(d), URL: "https://vibevalley.dev/docs"},
 					{Title: "MyGo Run-Once Reactivity", Domain: "github.com", Snippet: "Fine-grained signals with zero-rebuild layout passes.", URL: "https://github.com/egoist/mygo"},
 				}
@@ -423,7 +423,7 @@ func stories07Agentic() []StorySpec {
 						Glob:         "*.go",
 						HasWorkspace: true,
 						OnOpenURL:    func(string) {},
-						OnOpenSource: func(chat.SearchSourceItem) {},
+						OnOpenSource: func(chat.WebSearchSource) {},
 						OnOpenFile:   func(string) {},
 					}
 					if m == "both" || m == "web" {
