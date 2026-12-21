@@ -347,16 +347,6 @@ func (pg *Page) renderBoardListPersistent(s *state.App, p design.Palette, ex *bo
 	listEl.Element.TrackScroll(s.ScrollState("board:list"))
 }
 
-func (pg *Page) renderBoardSchedule(
-	s *state.App,
-	p design.Palette,
-	board *protocol.BoardSlice,
-	_ []protocol.Issue,
-	selectedID protocol.IssueId,
-) {
-	pg.renderBoardTimelineGantt(s, p, board, selectedID)
-}
-
 func (pg *Page) renderBoardCalendar(
 	s *state.App,
 	p design.Palette,

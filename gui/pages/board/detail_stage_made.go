@@ -486,28 +486,6 @@ func (pg *Page) renderInlineRunSteps(
 	})
 }
 
-// LoadRunEvents fetches session events for a specific run via OpSessionEventList.
-func (pg *Page) LoadRunEvents(s *state.App, sessionID, runID string) {
-	if s == nil || s.Bridge == nil || sessionID == "" {
-		return
-	}
-	var runPtr *string
-	if runID != "" {
-		r := runID
-		runPtr = &r
-	}
-	page, err := s.Bridge.Call(context.Background(), protocol.OpSessionEventList, protocol.SessionEventListInput{
-		Id:  sessionID,
-		Run: runPtr,
-	})
-	if err != nil {
-		return
-	}
-	ex := pg.ensureExtra()
-	ensureBoardParity(ex).runEventsByKey[sessionID+":"+runID] = page.Events
-	ex.bumpModalMeta(s)
-}
-
 func (pg *Page) collectMentionActors(s *state.App, board *protocol.BoardSlice) (map[string]string, []bizboard.UnifiedMentionAgent) {
 	names := make(map[string]string)
 	var agents []bizboard.UnifiedMentionAgent

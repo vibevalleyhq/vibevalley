@@ -234,7 +234,6 @@ func (pg *Page) renderChannelTimelinePane(s *state.App, p design.Palette) {
 								hasServerHistory := len(ex.channelMessages[activeID]) > 0
 								if activeID != ex.lastScrollChannel {
 									ex.lastScrollChannel = activeID
-									clearChannelScrollAnchor(ex)
 									ux := getChannelUX(ex)
 									ux.pendingAnchorKey = ""
 									ux.pendingAnchorChannel = ""
@@ -458,7 +457,6 @@ func (pg *Page) renderChannelTimelinePane(s *state.App, p design.Palette) {
 								}
 								return chat.ShouldShowJumpToLatest(ex.scrollState.MaxY(), ex.scrollState.Y())
 							}, s != nil && s.Locale == protocol.LocaleZh, func() {
-								clearChannelScrollAnchor(ex)
 								ux := getChannelUX(ex)
 								ux.pendingAnchorKey = ""
 								ux.pendingAnchorChannel = ""

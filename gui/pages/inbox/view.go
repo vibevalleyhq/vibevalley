@@ -357,58 +357,46 @@ func (pg *Page) renderVoiceCallStatusBar(s *state.App, p design.Palette, inbox *
 		subtitle = strings.TrimSpace(voiceSnap.Heard)
 	}
 
-	myui.Row().
-		Label("inbox-voice-call-bar").
-		Style(
-			style.Width(style.Percent(100)),
-			style.Padding(10, 14, 10, 14),
-			style.Gap(10),
-			style.Align(style.Center),
-			style.Justify(style.SpaceBetween),
-			style.NoShrink(true),
-			style.Background(bg),
-			style.BorderWidth(0, 0, 1, 0),
-			style.BorderColor(border),
-		).
-		Children(func() {
-			myui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(8), style.Align(style.Center)).Children(func() {
-				design.StatusDot(8, dotColor)
-				design.Icon("call", 14, p.Ink)
-				design.Ellipsis(statusLabel, design.RoleBody, p, style.MinWidth(0))
-				if phaseSummary != "" {
-					design.Tag(phaseSummary, design.TagToneInfo, p)
-				}
+	warnTag := ""
+	if voiceSnap.Muted {
+		warnTag = locales.InboxMuted()
+	}
+	barSubtitle := inbox.CallReason
+	if barSubtitle == "" {
+		barSubtitle = subtitle
+	}
+
+	design.LiveVoiceBar(p, design.LiveVoiceBarProps{
+		Label:       "inbox-voice-call-bar",
+		DotColor:    dotColor,
+		Background:  bg,
+		BorderColor: border,
+		Title:       statusLabel,
+		PhaseTag:    phaseSummary,
+		WarningTag:  warnTag,
+		Subtitle:    barSubtitle,
+		Actions: func() {
+			if live {
+				muteDisplay := locales.CommonMute()
+				muteTestLabel := "Mute"
 				if voiceSnap.Muted {
-					design.Tag(locales.InboxMuted(), design.TagToneWait, p)
+					muteDisplay = locales.InboxUnmute()
+					muteTestLabel = "Unmute"
 				}
-				if inbox.CallReason != "" {
-					design.Ellipsis(inbox.CallReason, design.RoleMuted, p, style.MinWidth(0))
-				} else if subtitle != "" {
-					design.Ellipsis(subtitle, design.RoleMuted, p, style.MinWidth(0))
-				}
-			})
-			myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-				if live {
-					muteDisplay := locales.CommonMute()
-					muteTestLabel := "Mute"
-					if voiceSnap.Muted {
-						muteDisplay = locales.InboxUnmute()
-						muteTestLabel = "Unmute"
-					}
-					design.ActionButton(muteDisplay, design.ButtonSecondary, p).Label(muteTestLabel).OnClick(func() {
-						s.SetVoiceMuted(!voiceSnap.Muted)
-						pg.bumpLocalAndBadge(s)
-					})
-					design.ActionButton(locales.InboxEndCall(), design.ButtonDanger, p).Label("End Call").OnClick(func() {
-						s.StopVoiceCall("inbox hangup")
-						pg.bumpLocalAndBadge(s)
-					})
-				} else {
-					design.ActionButtonWithIcon("call", locales.InboxStartCall(), design.ButtonPrimary, p).
-						Label("Start Call").OnClick(func() { s.StartVoiceCall("inbox"); pg.bumpLocalAndBadge(s) })
-				}
-			})
-		})
+				design.ActionButton(muteDisplay, design.ButtonSecondary, p).Label(muteTestLabel).OnClick(func() {
+					s.SetVoiceMuted(!voiceSnap.Muted)
+					pg.bumpLocalAndBadge(s)
+				})
+				design.ActionButton(locales.InboxEndCall(), design.ButtonDanger, p).Label("End Call").OnClick(func() {
+					s.StopVoiceCall("inbox hangup")
+					pg.bumpLocalAndBadge(s)
+				})
+			} else {
+				design.ActionButtonWithIcon("call", locales.InboxStartCall(), design.ButtonPrimary, p).
+					Label("Start Call").OnClick(func() { s.StartVoiceCall("inbox"); pg.bumpLocalAndBadge(s) })
+			}
+		},
+	}).Style(style.Padding(10, 14))
 }
 
 func (pg *Page) renderItemRowStore(s *state.App, p design.Palette, row *myui.Store[inboxRowEntry], now myui.Reader[int64]) {

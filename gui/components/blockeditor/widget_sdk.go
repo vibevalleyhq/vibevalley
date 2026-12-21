@@ -138,14 +138,6 @@ type ContextInfo struct {
 	Props json.RawMessage `json:"props"`
 }
 
-// DefaultContextInfo returns a default light-mode ContextInfo with empty props.
-func DefaultContextInfo() ContextInfo {
-	return ContextInfo{
-		Theme: ThemeForMode(false, false),
-		Props: json.RawMessage("{}"),
-	}
-}
-
 // BuildContext constructs ContextInfo from optional props JSON, context JSON, and mode flags.
 func BuildContext(propsJSON, contextJSON string, dark, reduceMotion bool) ContextInfo {
 	info := ContextInfo{
@@ -187,12 +179,6 @@ type StateOp struct {
 	Op    string          `json:"op"` // "set" or "delete"
 	Key   string          `json:"key"`
 	Value json.RawMessage `json:"value,omitempty"`
-}
-
-// StatePatch is a batch of state changes produced by a widget event handler.
-type StatePatch struct {
-	Ops       []StateOp                  `json:"ops"`
-	NextState map[string]json.RawMessage `json:"nextState"`
 }
 
 // Align aligns children inside Row/Col containers.

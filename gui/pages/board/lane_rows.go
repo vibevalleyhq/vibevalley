@@ -29,7 +29,6 @@ type boardLaneRowSig struct {
 	parentNum     int64
 	blockerLabel  string
 	blockerCount  int
-	assignedAgent string
 	ownerID       string
 	ownerKind     string
 	dateLabel     string

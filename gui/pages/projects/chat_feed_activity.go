@@ -132,10 +132,6 @@ func ActivityWidgets(
 	})
 }
 
-func renderToolHeaderChips(p design.Palette, pv chat.ToolPreviewData, zh bool) {
-	chat.RenderToolHeaderChips(p, pv, zh)
-}
-
 func renderSubagentTranscriptCard(
 	p design.Palette,
 	s *state.App,

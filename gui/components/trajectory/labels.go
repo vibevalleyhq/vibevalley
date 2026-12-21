@@ -14,9 +14,7 @@ func lblCancel() string  { return locales.CommonCancel() }
 func lblClose() string   { return locales.CommonClose() }
 func lblSave() string    { return locales.CommonSave() }
 func lblCopy() string    { return locales.ChatCopy() }
-func lblCopied() string  { return locales.WebBaseRichCopied() }
 func lblRunning() string { return locales.ChatRunning() }
-func lblRetry() string   { return locales.ChatRetry() }
 func lblInput() string   { return locales.ChatInput() }
 func lblOutput() string  { return locales.ChatOutput() }
 

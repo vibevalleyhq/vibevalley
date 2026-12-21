@@ -191,14 +191,16 @@ func (pg *Page) renderChannelSidebar(s *state.App, p design.Palette) {
 					if chFilter == "" {
 						chFilter = "all"
 					}
-					design.SegmentedControlBlock([]design.SegmentedOption{
+					chFilterOpts := []design.SegmentedOption{
 						{ID: "all", Label: locales.CommonAll()},
 						{ID: "channel", Label: locales.ChannelsChannels()},
 						{ID: "direct", Label: locales.ChannelsDirect()},
-					}, chFilter, func(next string) {
-						pg.ChannelFilter = next
+					}
+					chFilterSel := myui.NewSignal(max(0, slices.IndexFunc(chFilterOpts, func(o design.SegmentedOption) bool { return o.ID == chFilter })))
+					design.Segmented(chFilterSel, chFilterOpts, true, p).OnChange(func() {
+						pg.ChannelFilter = chFilterOpts[chFilterSel.Peek()].ID
 						pg.bump(s)
-					}, p)
+					})
 				})
 			})
 

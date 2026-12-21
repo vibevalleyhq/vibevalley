@@ -452,13 +452,15 @@ func (pg *Page) RenderChannelPanels(
 					if activeCh != nil && activeCh.Notify != "" {
 						notify = activeCh.Notify
 					}
-					design.SegmentedControlBlock([]design.SegmentedOption{
+					notifyOpts := []design.SegmentedOption{
 						{ID: string(protocol.NotifyAll), Label: locales.ChannelsAll(), TestLabel: "panel-notify-all"},
 						{ID: string(protocol.NotifyMentions), Label: locales.ChannelsMentions(), TestLabel: "panel-notify-mentions"},
 						{ID: string(protocol.NotifyNone), Label: locales.CommonMute(), TestLabel: "panel-notify-none"},
-					}, string(notify), func(next string) {
-						_ = pg.SetChannelNotify(s, activeID, protocol.Notify(next))
-					}, p)
+					}
+					notifySel := myui.NewSignal(max(0, slices.IndexFunc(notifyOpts, func(o design.SegmentedOption) bool { return o.ID == string(notify) })))
+					design.Segmented(notifySel, notifyOpts, true, p).OnChange(func() {
+						_ = pg.SetChannelNotify(s, activeID, protocol.Notify(notifyOpts[notifySel.Peek()].ID))
+					})
 					design.Divider(p)
 					pg.renderChannelResidentBindingMenu(s, p, ex, activeCh, activeID, nil)
 					if activeCh != nil && activeCh.Type == protocol.ChannelTypeChannel {

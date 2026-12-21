@@ -202,7 +202,6 @@ func (pg *Page) switchSelectedChannel(s *state.App, nextID string) {
 	ex := pg.getExtra()
 	bumpIntSignal(ex.timelineRev)
 	recordChannelVisit(ex, nextID)
-	clearChannelScrollAnchor(ex)
 	if prevID != "" {
 		ex.draftByChannel[prevID] = ex.channelDraft
 	}

@@ -250,45 +250,49 @@ func renderNode(
 
 	case "card":
 		innerW := max(float32(120), width-24)
-		design.CardBox(node.Title, node.Subtitle, p, func() {
+		design.Card(p, func() {
+			if node.Title != "" {
+				design.SectionTitle(p, node.Title, node.Subtitle).Style(style.Grow(0))
+			} else if node.Subtitle != "" {
+				design.Text(node.Subtitle, design.RoleMuted, p)
+			}
 			for _, ch := range node.Children {
 				renderNode(p, ch, sess, dispatch, renderMD, innerW)
 			}
-		})
+		}).Style(style.Gap(8), style.Padding(12), style.Background(p.Side))
 
 	case "tabs":
 		activeID := node.Active
 		if activeID == "" {
 			activeID = sess.activeTab
 		}
-		if activeID == "" && len(node.Tabs) > 0 {
-			activeID = node.Tabs[0].ID
-		}
-		choices := make([]design.PillChoice, len(node.Tabs))
-		var activeTab *TabItem
-		tabByID := make(map[string]TabItem, len(node.Tabs))
+		items := make([]design.TabItem, len(node.Tabs))
+		activeIdx := 0
 		for i, tab := range node.Tabs {
-			choices[i] = design.PillChoice{ID: tab.ID, Label: tab.Label}
-			tabByID[tab.ID] = tab
-			if activeTab == nil && tab.ID == activeID {
-				activeTab = &node.Tabs[i]
+			items[i] = design.TabItem{ID: tab.ID, Label: tab.Label}
+			if tab.ID == activeID {
+				activeIdx = i
 			}
 		}
-		if activeTab == nil && len(node.Tabs) > 0 {
-			activeTab = &node.Tabs[0]
-			activeID = activeTab.ID
-		}
-		design.PillTabs(choices, activeID, func(tabID string) {
-			sess.activeTab = tabID
-			sess.bumpRev()
-			if t, ok := tabByID[tabID]; ok && t.OnSelect != "" {
-				raw, _ := json.Marshal(tabID)
-				dispatch(t.OnSelect, raw)
-			}
-		}, p, func() {
-			if activeTab != nil {
+		sel := myui.NewSignal(activeIdx)
+		myui.Column().Style(style.Gap(8)).Children(func() {
+			design.Tabs(sel, items, design.TabVariantPill, p).OnChange(func() {
+				idx := sel.Peek()
+				if idx < 0 || idx >= len(node.Tabs) {
+					return
+				}
+				t := node.Tabs[idx]
+				sess.activeTab = t.ID
+				sess.bumpRev()
+				if t.OnSelect != "" {
+					raw, _ := json.Marshal(t.ID)
+					dispatch(t.OnSelect, raw)
+				}
+			})
+			design.Divider(p)
+			if activeIdx < len(node.Tabs) {
 				myui.Column().Style(style.Gap(8)).Children(func() {
-					for _, ch := range activeTab.Children {
+					for _, ch := range node.Tabs[activeIdx].Children {
 						renderNode(p, ch, sess, dispatch, renderMD, width)
 					}
 				})

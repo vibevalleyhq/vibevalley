@@ -255,14 +255,6 @@ func (st *Page) loadNoteDetail(s *state.App, entry noteEntry, verified *protocol
 	st.bump(s)
 }
 
-func (st *Page) refreshNoteTreeFromServer(s *state.App, subRouteID string) (noteEntry, bool) {
-	if s == nil || s.Bridge == nil {
-		return noteEntry{}, false
-	}
-	notes, err := s.Bridge.Call(context.Background(), protocol.OpNoteList, protocol.NoteListRequest{})
-	return st.applyNoteTreeFromServer(notes, err, subRouteID)
-}
-
 func (st *Page) applyNoteTreeFromServer(notes []protocol.Note, err error, subRouteID string) (noteEntry, bool) {
 	if err != nil {
 		return noteEntry{}, false

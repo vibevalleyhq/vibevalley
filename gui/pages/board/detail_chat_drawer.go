@@ -15,20 +15,6 @@ import (
 	"vibevalley.dev/vibevalley/locales"
 )
 
-// LoadIssueChatMessages fetches channel messages for channelID via the shared chat fetcher.
-func (pg *Page) LoadIssueChatMessages(s *state.App, channelID string) {
-	if s == nil || s.Bridge == nil || strings.TrimSpace(channelID) == "" {
-		return
-	}
-	ex := pg.ensureExtra()
-	ps := ensureBoardParity(ex)
-	msgs, err := fetchIssueChatMessages(context.Background(), s.Bridge, channelID)
-	if err == nil {
-		ps.chatMessages[channelID] = msgs
-	}
-	ex.bumpModalMeta(s)
-}
-
 // SendIssueChatMessage sends a message to the issue's orchestrator channel via OpChannelMessageSend.
 func (pg *Page) SendIssueChatMessage(s *state.App, channelID, text string) error {
 	text = strings.TrimSpace(text)

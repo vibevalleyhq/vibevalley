@@ -13,36 +13,6 @@ import (
 	"vibevalley.dev/vibevalley/locales"
 )
 
-func (pg *Page) shiftIssueScheduleDays(s *state.App, iss protocol.Issue, deltaDays int64) {
-	if s == nil || s.Bridge == nil || iss.Id == "" || deltaDays == 0 {
-		return
-	}
-	const dayMs int64 = 86_400_000
-	now := time.Now().UnixMilli()
-	start := now
-	if iss.StartAt != nil {
-		start = int64(*iss.StartAt)
-	} else if iss.CreatedAt > 0 {
-		start = iss.CreatedAt
-	}
-	due := start + 2*dayMs
-	if iss.DueAt != nil {
-		due = int64(*iss.DueAt)
-	}
-	nextStart := protocol.JsNumber(start + deltaDays*dayMs)
-	nextDue := protocol.JsNumber(due + deltaDays*dayMs)
-	_, _ = s.Bridge.Call(
-		context.Background(),
-		protocol.OpIssueUpdate,
-		protocol.IssueUpdateInput{
-			Id:      string(iss.Id),
-			StartAt: &nextStart,
-			DueAt:   &nextDue,
-		},
-	)
-	pg.ensureExtra().bumpAll(s)
-}
-
 func fetchIssueMetaData(ctx context.Context, s *state.App, issueID protocol.IssueId) (*protocol.IssueTimeline, *protocol.Changes) {
 	var tlPtr *protocol.IssueTimeline
 	if tl, err := s.Bridge.Call(ctx, protocol.OpIssueTimelineGet, protocol.IssueTimelineGetInput{Id: string(issueID)}); err == nil {

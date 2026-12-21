@@ -29,14 +29,6 @@ var (
 		style.Radius(design.DefaultRadii.LG),
 		style.BorderWidth(1),
 	)
-	agentPillBase = style.Of(
-		style.Direction(style.Horizontal),
-		style.Padding(6, 10),
-		style.Gap(8),
-		style.Align(style.Center),
-		style.Radius(design.DefaultRadii.MD),
-		style.BorderWidth(1),
-	)
 	agentTitleAttrs = style.Of(
 		design.FontSans(),
 		style.FontSize(design.DefaultTypography.SizeSM.Size),
@@ -156,13 +148,6 @@ func agentShimmerText(label string, attrs style.Attr, base, hi style.Color, acti
 	})
 }
 
-// agentStepNode draws a 14px lifecycle glyph: hollow dot, pulsing ring, check or cross.
-func agentStepNode(state AgentStepState, p design.Palette) myui.Element {
-	return myui.Box().Style(style.Width(14), style.Height(14), style.NoShrink(true)).Draw(func(pt *myui.Painter, r myui.Rect) {
-		agentDrawStepNode(pt, state, r, p)
-	})
-}
-
 func agentDrawStepNode(pt *myui.Painter, state AgentStepState, r myui.Rect, p design.Palette) {
 	cx, cy := r.X+r.W*0.5, r.Y+r.H*0.5
 	var ring myui.Path
@@ -215,23 +200,4 @@ func agentDiffStats(added, removed int, p design.Palette) myui.Element {
 		myui.Text(fmt.Sprintf("+%d", added)).Style(agentMonoAttrs, style.TextColor(p.OkInk))
 		myui.Text(fmt.Sprintf("−%d", removed)).Style(agentMonoAttrs, style.TextColor(p.Berry))
 	})
-}
-
-// agentFmtTokens shortens a token count: 842, 12.4k, 1.2M.
-func agentFmtTokens(n int) string {
-	switch {
-	case n >= 1_000_000:
-		return fmt.Sprintf("%.1fM", float64(n)/1e6)
-	case n >= 10_000:
-		return fmt.Sprintf("%.1fk", float64(n)/1e3)
-	case n >= 1_000:
-		return fmt.Sprintf("%.1fk", float64(n)/1e3)
-	default:
-		return fmt.Sprintf("%d", n)
-	}
-}
-
-// agentFmtDuration formats elapsed time as compact h / m / s (<1s returns "").
-func agentFmtDuration(d time.Duration) string {
-	return FormatDuration(d.Milliseconds())
 }

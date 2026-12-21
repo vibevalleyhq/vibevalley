@@ -164,26 +164,6 @@ func (vc *VoiceController) SyncFromInbox(inbox *protocol.InboxSlice) bool {
 	return vc.snap != prev
 }
 
-// SetSpeechActive records TTS playback status.
-func (vc *VoiceController) SetSpeechActive(active bool) {
-	if vc == nil {
-		return
-	}
-	vc.mu.Lock()
-	vc.snap.SpeechActive = active
-	vc.mu.Unlock()
-}
-
-// SetASRActive records push-to-talk dictation status.
-func (vc *VoiceController) SetASRActive(active bool) {
-	if vc == nil {
-		return
-	}
-	vc.mu.Lock()
-	vc.snap.ASRActive = active
-	vc.mu.Unlock()
-}
-
 // Say records and dispatches a spoken utterance.
 func (vc *VoiceController) Say(text string) {
 	if vc == nil {
@@ -192,26 +172,6 @@ func (vc *VoiceController) Say(text string) {
 	vc.mu.Lock()
 	vc.snap.LastSpoken = text
 	vc.snap.SpeechActive = text != ""
-	vc.mu.Unlock()
-}
-
-// PlayUISound triggers a named audio UI synth cue.
-func (vc *VoiceController) PlayUISound(cue string) {
-	if vc == nil {
-		return
-	}
-	vc.mu.Lock()
-	vc.snap.LastCue = cue
-	vc.mu.Unlock()
-}
-
-// StopAllAudio halts active speech/sound playback.
-func (vc *VoiceController) StopAllAudio() {
-	if vc == nil {
-		return
-	}
-	vc.mu.Lock()
-	vc.snap.SpeechActive = false
 	vc.mu.Unlock()
 }
 

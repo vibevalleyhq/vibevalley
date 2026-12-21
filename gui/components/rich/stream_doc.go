@@ -10,12 +10,6 @@ import (
 // streaming document while a fenced code/rich block is still open.
 const LiveFenceNodeName = "vv_live_fence"
 
-// ChannelMarkdownBlockLanguages is the single source of truth for rich fenced-block
-// languages recognized in VibeValley Markdown.
-var ChannelMarkdownBlockLanguages = []string{
-	"mermaid", "canvas", "chart", "ui", "kpi", "callout",
-}
-
 // CustomNodeKind enumerates VibeValley's closed set of custom Markdown extensions.
 type CustomNodeKind uint8
 

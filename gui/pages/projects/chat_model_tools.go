@@ -296,7 +296,7 @@ func SummarizeActiveWork(events []protocol.SessionEvent, zh bool, nowMs int64) s
 		if ev.Time > 0 && nowMs > ev.Time {
 			elapsed = nowMs - ev.Time
 		}
-		dur := chat.FormatDurationLocale(elapsed, zh)
+		dur := chat.FormatDuration(elapsed)
 		if ev.Type == protocol.SessionEventTypeToolCall && ev.Ok == nil {
 			pv := BuildToolPreview(ev)
 			verb := ToolOperationVerb(ev, pv, zh)

@@ -118,6 +118,3 @@ func FontSans() style.Attr { return style.Font(DefaultTypography.Sans) }
 
 // FontMono returns the canonical monospace font-family style attribute from DefaultTypography.
 func FontMono() style.Attr { return style.Font(DefaultTypography.Mono) }
-
-// FontTerminalMono returns the canonical terminal monospace font-family style attribute.
-func FontTerminalMono() style.Attr { return style.Font(DefaultTypography.TerminalMono) }

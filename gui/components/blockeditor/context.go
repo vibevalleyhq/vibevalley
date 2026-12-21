@@ -256,18 +256,6 @@ func (c *DocContext) findIssueByID(id protocol.IssueId) (*protocol.Issue, bool) 
 	return nil, false
 }
 
-func (c *DocContext) findIssueByNumber(num uint32) (*protocol.Issue, bool) {
-	if c == nil {
-		return nil, false
-	}
-	for i := range c.Issues {
-		if uint32(c.Issues[i].Number) == num {
-			return &c.Issues[i], true
-		}
-	}
-	return nil, false
-}
-
 func (c *DocContext) resolveSrc(src string) string {
 	if c != nil && c.ResolveMediaPath != nil {
 		if resolved := strings.TrimSpace(c.ResolveMediaPath(src)); resolved != "" {

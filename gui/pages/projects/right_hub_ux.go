@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -248,25 +247,6 @@ func (pg *Page) restoreArchivedSession(s *state.App, snap archivedSessionSnapsho
 }
 
 // ── #029: File Open 1.2s Highlight & Center Scroll ──────────────────────────
-
-func parseFilePathAndLine(raw string) (string, int) {
-	s := strings.TrimSpace(raw)
-	if s == "" {
-		return "", 0
-	}
-	parts := strings.Split(s, ":")
-	if len(parts) >= 2 {
-		if n, err := strconv.Atoi(parts[len(parts)-1]); err == nil && n > 0 {
-			if len(parts) >= 3 {
-				if ln, err2 := strconv.Atoi(parts[len(parts)-2]); err2 == nil && ln > 0 {
-					return strings.Join(parts[:len(parts)-2], ":"), ln
-				}
-			}
-			return strings.Join(parts[:len(parts)-1], ":"), n
-		}
-	}
-	return s, 0
-}
 
 func (pg *Page) setFileFocusTarget(cleanPath string, line int) {
 	pg.ux.FileFocusPath = cleanPath

@@ -6,7 +6,6 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
-	mymd "github.com/egoist/mygo/ui/markdown"
 	bizblock "vibevalley.dev/vibevalley/gui/components/blockeditor"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/state"
@@ -153,22 +152,4 @@ func renderNotesBaseEmbedDocBlock(p design.Palette, s *state.App, st *Page, cur 
 			})
 		}
 	})
-}
-
-func renderNotesRichInlineTextPlaceholder(p design.Palette, s *state.App, st *Page, txt, placeholder string) {
-	if strings.TrimSpace(txt) == "" && placeholder != "" {
-		design.Text(placeholder, design.RoleBody, p, style.TextColor(p.Faint), style.LineHeight(1.6))
-		return
-	}
-	if strings.ContainsAny(txt, "*`[") || strings.Contains(txt, "\n") {
-		opts := design.PapertrailsMarkdownOptions(p)
-		if s != nil {
-			opts.OnLink = s.OpenMarkdownLink
-		}
-		mymd.View(txt, opts).
-			IgnoreInput(true).
-			Style(style.Width(style.Percent(100)))
-		return
-	}
-	design.Text(txt, design.RoleBody, p, style.LineHeight(1.6))
 }

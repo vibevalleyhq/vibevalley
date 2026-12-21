@@ -415,22 +415,6 @@ func (pg *Page) activateSession(
 	pg.bumpDomains(s, mask)
 }
 
-func (pg *Page) switchActiveSessionWithDraft(s *state.App, repo *RepoEntry, sid, fallbackRuntime string) {
-	pg.flushActiveSignalsLocked()
-	if repo != nil {
-		pg.ActiveRepoID = repo.ID
-		if sid != "" {
-			repo.Layout.Activate(sid)
-		}
-	}
-	targetKey := pg.sessionKeyForRepoSessionLocked(repo, sid)
-	nextDraft, nextFile := pg.restoreSessionUILocked(targetKey, fallbackRuntime)
-
-	pg.applyRestoredSessionSignals(nextDraft, nextFile)
-	pg.hydrateRestoredSessionFilesAsync(s, repo)
-	pg.schedulePersistProjectsState(s)
-}
-
 func (pg *Page) recordActiveDraftChanged(s *state.App, val string) {
 	ui := pg.activeUI()
 	ui.Draft = val

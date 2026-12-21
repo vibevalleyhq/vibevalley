@@ -173,18 +173,6 @@ func ByID(id string) (StorySpec, bool) {
 	return spec, ok
 }
 
-// ByGroup returns all stories belonging to a specific category.
-func ByGroup(g Group) []StorySpec {
-	initRegistry()
-	var out []StorySpec
-	for _, s := range registryAll {
-		if s.Group == g {
-			out = append(out, s)
-		}
-	}
-	return out
-}
-
 // Filter returns stories matching query (substring, fuzzy subsequence, or pinyin.Match)
 // and ringFilter (-1 for all rings, or 0/1/2/3).
 func Filter(query string, ringFilter int) []StorySpec {

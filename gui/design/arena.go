@@ -16,11 +16,8 @@ import (
 // (rects, styled spans, polylines, float32 instance data) that resets in O(1) at frame end
 // to avoid GC churn during 120fps rendering.
 type FrameArena struct {
-	rects    []myui.Rect
-	spans    []myui.Span
-	points   [][2]float32
-	floats   []float32
-	bytesBuf []byte
+	rects []myui.Rect
+	spans []myui.Span
 }
 
 // NewFrameArena creates a lightweight FrameArena whose backing slices allocate lazily on first use.
@@ -33,9 +30,6 @@ func (a *FrameArena) Reset() {
 	clear(a.spans)
 	a.rects = a.rects[:0]
 	a.spans = a.spans[:0]
-	a.points = a.points[:0]
-	a.floats = a.floats[:0]
-	a.bytesBuf = a.bytesBuf[:0]
 }
 
 // AllocRects reserves a contiguous slice of n Rects in the current frame.
@@ -70,57 +64,6 @@ func (a *FrameArena) AllocSpans(n int) []myui.Span {
 		clear(a.spans[start:])
 	}
 	return a.spans[start : start+n : start+n]
-}
-
-// AllocPoints reserves a contiguous slice of n 2D polyline points in the current frame.
-func (a *FrameArena) AllocPoints(n int) [][2]float32 {
-	if n <= 0 {
-		return nil
-	}
-	start := len(a.points)
-	if cap(a.points)-start < n {
-		next := make([][2]float32, start+n, max(cap(a.points)*2, start+n))
-		copy(next, a.points)
-		a.points = next
-	} else {
-		a.points = a.points[:start+n]
-		clear(a.points[start:])
-	}
-	return a.points[start : start+n : start+n]
-}
-
-// AllocFloats reserves a contiguous slice of n float32 values (e.g. shader instance data).
-func (a *FrameArena) AllocFloats(n int) []float32 {
-	if n <= 0 {
-		return nil
-	}
-	start := len(a.floats)
-	if cap(a.floats)-start < n {
-		next := make([]float32, start+n, max(cap(a.floats)*2, start+n))
-		copy(next, a.floats)
-		a.floats = next
-	} else {
-		a.floats = a.floats[:start+n]
-		clear(a.floats[start:])
-	}
-	return a.floats[start : start+n : start+n]
-}
-
-// AllocBytes reserves a contiguous scratch byte slice of length n in the current frame.
-func (a *FrameArena) AllocBytes(n int) []byte {
-	if n <= 0 {
-		return nil
-	}
-	start := len(a.bytesBuf)
-	if cap(a.bytesBuf)-start < n {
-		next := make([]byte, start+n, max(cap(a.bytesBuf)*2, start+n))
-		copy(next, a.bytesBuf)
-		a.bytesBuf = next
-	} else {
-		a.bytesBuf = a.bytesBuf[:start+n]
-		clear(a.bytesBuf[start:])
-	}
-	return a.bytesBuf[start : start+n : start+n]
 }
 
 // TextFont describes typography parameters for retained text shaping.

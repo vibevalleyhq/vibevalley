@@ -296,11 +296,11 @@ func TestPapertrailsComponentsAndAvatars(t *testing.T) {
 							design.Switch(toggled, "Enable Island", p)
 						})
 					})
-					design.SegmentedControlBlock([]design.SegmentedOption{
+					design.Segmented(myui.NewSignal(0), []design.SegmentedOption{
 						{ID: "all", Label: "全部"},
 						{ID: "chan", Label: "频道"},
 						{ID: "dm", Label: "私聊"},
-					}, "all", nil, p)
+					}, true, p)
 				})
 
 				design.ColumnWell(p, func() {

@@ -195,7 +195,7 @@ func renderNode(
 			// Tab bar pills react to newly streamed tabs and active selection without
 			// tearing down controls mounted inside the active tab body.
 			myui.Dynamic(func() {
-				sel := activeTabID()
+				selID := activeTabID()
 				cur := k
 				if live, ok := sess.resolveNodeByID(nodeID); ok {
 					cur = live.Kind
@@ -203,13 +203,23 @@ func renderNode(
 				if len(cur.Tabs) == 0 {
 					return
 				}
-				choices := make([]design.PillChoice, len(cur.Tabs))
+				items := make([]design.TabItem, len(cur.Tabs))
+				activeIdx := 0
 				for i, tab := range cur.Tabs {
-					choices[i] = design.PillChoice{ID: tab.ID, Label: tab.Label}
+					items[i] = design.TabItem{ID: tab.ID, Label: tab.Label}
+					if tab.ID == selID {
+						activeIdx = i
+					}
 				}
-				design.PillTabs(choices, sel, func(tabID string) {
-					updater(bindKey, kit.TextValue(tabID))
-				}, p, nil)
+				sel := myui.NewSignal(activeIdx)
+				myui.Column().Style(style.Gap(8)).Children(func() {
+					design.Tabs(sel, items, design.TabVariantPill, p).OnChange(func() {
+						if idx := sel.Peek(); idx >= 0 && idx < len(items) {
+							updater(bindKey, kit.TextValue(items[idx].ID))
+						}
+					})
+					design.Divider(p)
+				})
 			})
 			myui.DynamicOn(activeTabID, func(selectedID string) {
 				if selectedID == "" {

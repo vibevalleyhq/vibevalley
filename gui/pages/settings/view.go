@@ -507,10 +507,6 @@ func settingsTabTitleLocale(tab string, zh bool) string {
 	return tr(zh, "General", "通用偏好")
 }
 
-func settingsTabTitle(tab string) string {
-	return settingsTabTitleLocale(tab, true)
-}
-
 func settingsTabDesc(tab string, zh bool) string {
 	switch tab {
 	case "appearance":
@@ -646,15 +642,6 @@ func settingsCardRow(p design.Palette, last bool, fn func()) {
 		attrs = append(attrs, style.BorderWidth(0, 0, 1, 0), style.BorderColor(p.Line))
 	}
 	myui.Row().Style(attrs...).Children(fn)
-}
-
-func settingsGroupHeader(p design.Palette, left, right string) {
-	myui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween), style.PaddingX(2)).Children(func() {
-		design.Text(left, design.RoleMuted, p)
-		if right != "" {
-			design.Text(right, design.RoleCaption, p)
-		}
-	})
 }
 
 func settingsSectionTitle(p design.Palette, title, hint string) {

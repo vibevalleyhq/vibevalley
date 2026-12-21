@@ -135,16 +135,6 @@ func HasIcon(name string) bool {
 	return ok
 }
 
-// LookupIcon returns the raw shapes for a registered icon name.
-func LookupIcon(name string) ([]IconShape, bool) {
-	initIconRegistry()
-	idx, ok := iconIndexMap[name]
-	if !ok {
-		return nil, false
-	}
-	return iconShapes[idx], true
-}
-
 // CompileIcon returns the lazily parsed *myui.Path vector representation for name.
 func CompileIcon(name string) (*CompiledIcon, error) {
 	initIconRegistry()

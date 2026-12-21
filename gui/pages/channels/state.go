@@ -133,11 +133,6 @@ type pendingUndoCron struct {
 }
 
 type channelUXState struct {
-	// #026 scroll anchor compensation when prepending earlier messages
-	scrollAnchorActive   bool
-	scrollAnchorChannel  string
-	scrollAnchorOldY     float32
-	scrollAnchorOldMaxY  float32
 	pendingAnchorKey     string
 	pendingAnchorChannel string
 
@@ -217,7 +212,6 @@ type channelComposerExtra struct {
 	composerInput         *myui.TextAreaElement
 	scrollState           *myui.ScrollState
 	lastScrollChannel     string
-	lastScrollSig         string
 	draftByChannel        map[string]*channelDraft
 	autocompleteIdx       int
 	autocompleteDismissed string
@@ -433,17 +427,6 @@ func (pg *Page) Filter() string {
 		return "all"
 	}
 	return pg.ChannelFilter
-}
-
-// SetFilter updates the sidebar channel filter ("all" | "channel" | "direct").
-func (pg *Page) SetFilter(filter string) {
-	if pg == nil {
-		return
-	}
-	if pg.ChannelFilter != filter {
-		pg.ChannelFilter = filter
-		pg.bump(nil)
-	}
 }
 
 // LocalMessagesFor returns a copy of optimistic/local messages appended to channelID.

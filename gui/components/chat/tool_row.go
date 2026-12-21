@@ -189,7 +189,7 @@ func ToolUseBar(p design.Palette, props ToolUseBarProps) {
 								myui.Row().Style(style.Align(style.Center), style.Gap(5), style.NoShrink(true)).Children(func() {
 									RenderToolHeaderChips(p, pv, props.Zh)
 									if props.DurationMs >= 2000 {
-										if dur := FormatDurationLocale(props.DurationMs, props.Zh); dur != "" {
+										if dur := FormatDuration(props.DurationMs); dur != "" {
 											design.Text(dur, design.RoleCaption, p, style.SingleLine(true))
 										}
 									}

@@ -115,7 +115,7 @@ func TestResultCard(props TestResultCardProps, p design.Palette) myui.Element {
 				design.Tag(props.Framework, design.TagToneNeutral, p)
 			}
 			agentSpacer()
-			if dur := agentFmtDuration(props.Duration); dur != "" {
+			if dur := FormatDuration(props.Duration.Milliseconds()); dur != "" {
 				agentCaption(dur, p.Faint)
 			}
 		})

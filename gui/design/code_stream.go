@@ -5,19 +5,6 @@ import (
 	"vibevalley.dev/vibevalley/pkg/shiki"
 )
 
-// ConvertShikiHighlightedCode converts a kit/shiki HighlightedCode into widget CodeLines.
-func ConvertShikiHighlightedCode(hc *shiki.HighlightedCode) []CodeLine {
-	if hc == nil || len(hc.Lines) == 0 {
-		return nil
-	}
-	defaultFG := style.RGBA(hc.Foreground.R, hc.Foreground.G, hc.Foreground.B, float32(hc.Foreground.A)/255.0)
-	lines := make([]CodeLine, len(hc.Lines))
-	for i, hl := range hc.Lines {
-		lines[i] = convertShikiLine(i+1, hl, defaultFG)
-	}
-	return lines
-}
-
 func convertShikiLine(num int, hl shiki.HighlightedLine, defaultFG style.Color) CodeLine {
 	tokens := make([]CodeToken, len(hl.Tokens))
 	for j, tok := range hl.Tokens {

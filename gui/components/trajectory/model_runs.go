@@ -105,11 +105,6 @@ type GroupOptions struct {
 	NowMs   int64
 }
 
-// HasActiveFilter reports whether a query or non-default filter is applied.
-func (o GroupOptions) HasActiveFilter() bool {
-	return strings.TrimSpace(o.Query) != "" || (o.Filter != "" && o.Filter != StepFilterAll)
-}
-
 func metaIndex(proj protocol.SessionTrajectoryProjection) map[int64]protocol.TrajectoryStepMeta {
 	m := make(map[int64]protocol.TrajectoryStepMeta, len(proj.StepMeta))
 	for _, v := range proj.StepMeta {

@@ -760,8 +760,8 @@ func TestChatToolPreviewClassificationMatrix(t *testing.T) {
 	if chat.FormatDuration(1_000) != "1s" || chat.FormatDuration(3_500) != "3s" || chat.FormatDuration(125_000) != "2m 5s" || chat.FormatDuration(120_000) != "2m" || chat.FormatDuration(783_000) != "13m 3s" || chat.FormatDuration(3_661_000) != "1h 1m 1s" || chat.FormatDuration(3_600_000) != "1h" {
 		t.Fatalf("unexpected FormatDuration formatting: 3.5s=%q 125s=%q 120s=%q 783s=%q 3661s=%q", chat.FormatDuration(3_500), chat.FormatDuration(125_000), chat.FormatDuration(120_000), chat.FormatDuration(783_000), chat.FormatDuration(3_661_000))
 	}
-	if chat.FormatDurationLocale(800, true) != "" || chat.FormatDurationLocale(12_800, true) != "12s" || chat.FormatDurationLocale(125_000, true) != "2m 5s" {
-		t.Fatalf("unexpected FormatDurationLocale(zh): %q / %q", chat.FormatDurationLocale(12_800, true), chat.FormatDurationLocale(125_000, true))
+	if chat.FormatDuration(12_800) != "12s" {
+		t.Fatalf("unexpected FormatDuration(12.8s): %q", chat.FormatDuration(12_800))
 	}
 
 	// Parameter-aware tool preview parsing: Read line ranges, multi-edit & write, Search groups, Web sources, Todo, MCP KV.
@@ -1766,10 +1766,7 @@ func TestChatUXPolishModelHelpers(t *testing.T) {
 		t.Fatalf("expected 删 + clean path, got verb=%q head=%q", dv, dh)
 	}
 
-	if d := chat.FormatThinkingDuration(400, false); d != "" {
-		t.Fatalf("expected sub-second thinking duration hidden, got %q", d)
-	}
-	if d := chat.FormatThinkingDuration(6300, true); d != "6s" {
+	if d := chat.FormatDuration(6300); d != "6s" {
 		t.Fatalf("expected 6s, got %q", d)
 	}
 

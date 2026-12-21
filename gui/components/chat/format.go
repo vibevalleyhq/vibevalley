@@ -190,16 +190,6 @@ func FormatDuration(ms int64) string {
 	}
 }
 
-// FormatDurationLocale formats milliseconds as compact h / m / s duration text (<1s returns "").
-func FormatDurationLocale(ms int64, _ bool) string {
-	return FormatDuration(ms)
-}
-
-// FormatThinkingDuration formats reasoning duration as compact h / m / s text (<1s returns "").
-func FormatThinkingDuration(ms int64, _ bool) string {
-	return FormatDuration(ms)
-}
-
 // FormatByteSize formats a positive byte count compactly (`512 B`, `3.2 KB`, `1.4 MB`), returning "" for <= 0.
 func FormatByteSize(n int) string {
 	if n <= 0 {

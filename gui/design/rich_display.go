@@ -29,36 +29,10 @@ const (
 	CalloutSuccess CalloutTone = "success"
 )
 
-// PillChoice describes one selectable pill tab or option.
+// PillChoice describes one selectable pill option in PillSelect.
 type PillChoice struct {
 	ID    string
 	Label string
-}
-
-// CardBox renders a bordered surface card with optional title and subtitle header.
-func CardBox(title, subtitle string, p Palette, children func()) myui.Element {
-	return myui.Column().Style(
-		style.Gap(8),
-		style.Padding(12),
-		style.Radius(DefaultRadii.LG),
-		style.Background(p.Side),
-		style.BorderWidth(1),
-		style.BorderColor(p.Line),
-	).Children(func() {
-		if title != "" || subtitle != "" {
-			myui.Column().Style(style.Gap(2)).Children(func() {
-				if title != "" {
-					Text(title, RoleHeading, p)
-				}
-				if subtitle != "" {
-					Text(subtitle, RoleMuted, p)
-				}
-			})
-		}
-		if children != nil {
-			children()
-		}
-	})
 }
 
 // MetricCard renders a bordered KPI metric card with label, prominent value, and optional delta.
@@ -143,13 +117,6 @@ func CalloutBox(tone CalloutTone, title string, p Palette, body func()) myui.Ele
 	})
 }
 
-// CalloutCard renders a left-accented tinted callout with an optional title and plain text body.
-func CalloutCard(tone CalloutTone, title, body string, p Palette) myui.Element {
-	return CalloutBox(tone, title, p, func() {
-		Text(body, RoleBody, p)
-	})
-}
-
 // LabeledDivider renders a horizontal rule with an optional centered muted label.
 func LabeledDivider(label string, p Palette) myui.Element {
 	return myui.Row().Style(style.Gap(8), style.Align(style.Center), style.MarginY(4)).Children(func() {
@@ -186,30 +153,6 @@ func PillButton(label string, bg, border, fg style.Color, onClick func()) myui.E
 			style.TextColor(fg),
 			style.NoWrap(true),
 		)
-	})
-}
-
-// PillTabs renders a horizontal row of selectable pill tabs separated by a divider from body.
-func PillTabs(tabs []PillChoice, activeID string, onSelect func(string), p Palette, body func()) myui.Element {
-	return myui.Column().Style(style.Gap(8)).Children(func() {
-		myui.Row().Style(style.Gap(4), style.Wrap(true)).Children(func() {
-			for _, tab := range tabs {
-				t := tab
-				bg, border, fg := p.Page, p.Line, p.Muted
-				if t.ID == activeID {
-					bg, border, fg = p.Selected, p.Accent, p.Ink
-				}
-				PillButton(t.Label, bg, border, fg, func() {
-					if onSelect != nil {
-						onSelect(t.ID)
-					}
-				})
-			}
-		})
-		Divider(p)
-		if body != nil {
-			body()
-		}
 	})
 }
 

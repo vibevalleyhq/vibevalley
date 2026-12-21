@@ -287,7 +287,7 @@ func StreamingReply(p design.Palette, props StreamingReplyProps) myui.Element {
 						Label(fmt.Sprintf("chat-retry-%d", cur.Seq)).
 						OnClick(cur.OnRetry)
 				}
-				if dur := FormatDurationLocale(cur.TurnDurationMs, cur.Zh); dur != "" {
+				if dur := FormatDuration(cur.TurnDurationMs); dur != "" {
 					design.Text(dur, design.RoleCaption, p)
 				}
 				if ts != "" {
@@ -349,7 +349,7 @@ func ThinkingBlock(p design.Palette, props ThinkingBlockProps) {
 	if props.Streaming {
 		heading = design.PickLocale(props.Zh, "正在深度思考...", "Thinking...")
 	} else {
-		dur := FormatThinkingDuration(props.DurationMs, props.Zh)
+		dur := FormatDuration(props.DurationMs)
 		if dur != "" {
 			heading = design.PickLocale(props.Zh, fmt.Sprintf("已深度思考（%s）", dur), fmt.Sprintf("Thought for %s", dur))
 		} else {

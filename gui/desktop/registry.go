@@ -554,11 +554,6 @@ func (w *Workbench) OpenNotesLibrary(s *Shell) {
 	w.Notes.OpenLibrary(s.App)
 }
 
-// OpenNotesMediaRecord opens the Notes media record view.
-func (w *Workbench) OpenNotesMediaRecord(s *Shell) {
-	w.Notes.OpenMediaRecord(s.App)
-}
-
 // SendChannelMessage forwards a channel message send to the Channels page.
 func (w *Workbench) SendChannelMessage(s *Shell, channelID, text, noteCardID string) {
 	w.Channels.SendChannelMessage(s.App, channelID, text, noteCardID)

@@ -112,21 +112,3 @@ func (pg *Page) sessionDerivedForEvents(sessionID string, events []protocol.Sess
 	}
 	return derived
 }
-
-func (pg *Page) sessionDerivedByID(sessionID string) *sessionDerivedSnapshot {
-	if pg == nil || sessionID == "" {
-		return computeSessionDerivedSnapshot(nil, "0")
-	}
-	raw := pg.SessionEvents[sessionID]
-	sig := sessionEventsSignature(raw)
-	if cached := pg.SessionDerived[sessionID]; cached != nil && cached.sig == sig {
-		return cached
-	}
-	events := append([]protocol.SessionEvent(nil), raw...)
-
-	derived := computeSessionDerivedSnapshot(events, sig)
-	if sessionEventsSignature(pg.SessionEvents[sessionID]) == sig {
-		pg.storeSessionDerivedLocked(sessionID, derived)
-	}
-	return derived
-}

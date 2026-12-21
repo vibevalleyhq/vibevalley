@@ -371,28 +371,6 @@ func (s *Store) UnreadInboxCount() int {
 	return len(in.Items)
 }
 
-// RunningSessionsCount returns the number of currently working agent sessions.
-func (s *Store) RunningSessionsCount() int {
-	if s == nil {
-		return 0
-	}
-	var sessions []protocol.SessionView
-	if s.Sessions != nil {
-		sessions = s.Sessions.Get().Sessions
-	} else if s.Bridge != nil {
-		if ss := s.Bridge.Sessions(); ss != nil {
-			sessions = ss.Sessions
-		}
-	}
-	n := 0
-	for _, sv := range sessions {
-		if sv.Phase.Tag == protocol.PhaseKindWorking {
-			n++
-		}
-	}
-	return n
-}
-
 // Close shuts down the underlying Bridge transport cleanly.
 func (s *Store) Close() {
 	if s.Bridge != nil {

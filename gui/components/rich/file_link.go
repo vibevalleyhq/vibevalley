@@ -520,7 +520,7 @@ func readTextSnippet(filePath string, lineStart, lineEnd *uint32) []SnippetLine 
 		highlighted := lineStart != nil && int(lineNo) >= targetStart && int(lineNo) <= max(targetEnd, targetStart)
 		out = append(out, SnippetLine{
 			Number:      lineNo,
-			Text:        truncateLine(rawLine, maxSnippetCharsLine),
+			Text:        design.TruncateRunes(strings.ReplaceAll(rawLine, "\t", "  "), maxSnippetCharsLine),
 			Highlighted: highlighted,
 		})
 	}
@@ -547,18 +547,6 @@ func clampFloat32(v, lo, hi float32) float32 {
 		return hi
 	}
 	return v
-}
-
-func truncateLine(line string, maxChars int) string {
-	expanded := strings.ReplaceAll(line, "\t", "  ")
-	runes := []rune(expanded)
-	if len(runes) <= maxChars {
-		return expanded
-	}
-	if maxChars <= 1 {
-		return "…"
-	}
-	return string(runes[:maxChars-1]) + "…"
 }
 
 func truncateMiddle(s string, maxChars int) string {

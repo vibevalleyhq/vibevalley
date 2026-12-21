@@ -100,9 +100,6 @@ func (pg *Page) SendChannelMessage(s *state.App, channelID, body, noteCardID str
 	d.sending = true
 	d.deliveryError = ""
 	d.statusNotice, d.statusNoticeIsErr = locales.ChannelsSending(), false
-	if fromComposer {
-		clearChannelScrollAnchor(ex)
-	}
 	req := protocol.SayRequest{Id: channelID, Text: intent.wireText, SendKey: &key}
 	if intent.reply > 0 {
 		req.ReplyTo = &intent.reply

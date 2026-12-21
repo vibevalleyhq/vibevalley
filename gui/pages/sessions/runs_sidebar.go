@@ -16,8 +16,6 @@ import (
 	"vibevalley.dev/vibevalley/locales"
 )
 
-const maxRecentSessionsBeforeFold = 8
-
 type projectSessionGroup struct {
 	Key      string
 	Name     string
@@ -160,24 +158,6 @@ func groupSessionsByProject(list []protocol.SessionView) []projectSessionGroup {
 	return groups
 }
 
-func (pg *Page) splitOlderSessions(list []protocol.SessionView, showOlder bool) (visible []protocol.SessionView, olderCount int) {
-	if len(list) <= maxRecentSessionsBeforeFold {
-		return list, 0
-	}
-	var recent, older []protocol.SessionView
-	for i, sess := range list {
-		if i < maxRecentSessionsBeforeFold || isSessionActive(sess) || pg.isSessionAttention(sess) {
-			recent = append(recent, sess)
-		} else {
-			older = append(older, sess)
-		}
-	}
-	if showOlder || len(older) == 0 {
-		return list, len(older)
-	}
-	return recent, len(older)
-}
-
 func (pg *Page) renderRunsSidebar(p design.Palette, s *state.App, snapFn func() sessionsSnapshot) {
 	myui.Column().
 		Label("sessions-sidebar").
@@ -198,15 +178,17 @@ func (pg *Page) renderRunsSidebar(p design.Palette, s *state.App, snapFn func() 
 			myui.Dynamic(func() {
 				pg.track(s)
 				snap := snapFn()
-				design.SegmentedControlBlock([]design.SegmentedOption{
+				scopeOpts := []design.SegmentedOption{
 					{ID: "all", Label: locales.CommonAll(), Count: len(snap.AllSessions)},
 					{ID: "active", Label: locales.CommonActive(), Count: snap.ActiveCount},
 					{ID: "resting", Label: locales.SessionsResting(), Count: snap.RestingCount},
 					{ID: "attention", Label: locales.SessionsNeedsAction(), Count: snap.AttentionCount},
-				}, snap.Scope, func(next string) {
-					pg.SessionScope = next
+				}
+				scopeSel := myui.NewSignal(max(0, slices.IndexFunc(scopeOpts, func(o design.SegmentedOption) bool { return o.ID == snap.Scope })))
+				design.Segmented(scopeSel, scopeOpts, true, p).OnChange(func() {
+					pg.SessionScope = scopeOpts[scopeSel.Peek()].ID
 					pg.bump(s)
-				}, p)
+				})
 
 				myui.Row().Label("runs-sort-bar").Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Gap(4)).Children(func() {
 					for _, opt := range []struct {

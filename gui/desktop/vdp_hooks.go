@@ -89,16 +89,6 @@ func (s *Shell) SendTerminalInput(text string, enter bool) (bool, error) {
 	return true, fn(text, enter)
 }
 
-// ClearVDPHooks removes all VDP hook registrations associated with s.
-func (s *Shell) ClearVDPHooks() {
-	if s == nil {
-		return
-	}
-	vdpHooksMu.Lock()
-	delete(vdpHooksByShell, s)
-	vdpHooksMu.Unlock()
-}
-
 // RunOnUI executes fn on the main UI thread when a live Cocoa/MyGo application loop is active,
 // or serialized on a per-shell UI mutex in headless/test environments.
 func (s *Shell) RunOnUI(ctx context.Context, fn func()) error {

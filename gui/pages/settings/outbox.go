@@ -20,14 +20,6 @@ func (pg *Page) RequestClearOutbox(s *state.App, connectorID string) {
 	})
 }
 
-// LoadConnectorOutboxSettings ensures settings (including ConnectorOutboxSettings) are hydrated.
-func (pg *Page) LoadConnectorOutboxSettings(s *state.App) {
-	if s == nil || s.Bridge == nil || pg.extra.settingsHasData {
-		return
-	}
-	bumpRev(pg.extra.settingsReloadRev)
-}
-
 // UpdateConnectorOutboxSettings persists ConnectorOutboxSettings via setting.update.
 func (pg *Page) UpdateConnectorOutboxSettings(s *state.App, cfg protocol.ConnectorOutboxSettings) error {
 	if s == nil || s.Bridge == nil {

@@ -112,10 +112,6 @@ func (st *Page) mergeServerSuggestionsLocked(noteID string, sugs []protocol.Sugg
 	st.Suggestions = merged
 }
 
-func (st *Page) fetchNoteCollabData(s *state.App, noteID string) {
-	st.applyNoteCollabBundle(noteID, fetchNoteCollabBundle(s, noteID))
-}
-
 func (st *Page) commentsForNoteLocked(noteID string) []protocol.NoteCommentThread {
 	if noteID == "" {
 		return nil

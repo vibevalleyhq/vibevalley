@@ -99,34 +99,6 @@ func (s *Shell) RecordRouteFocus(route state.RouteID, controlID string) {
 	})
 }
 
-// LastRouteFocus returns the remembered control label for route (falling back to the route's default composer).
-func (s *Shell) LastRouteFocus(route state.RouteID) string {
-	if s == nil {
-		return defaultFocusControlForRoute(route)
-	}
-	var lbl string
-	s.WithRLock(func() {
-		lbl = s.lastFocusByRoute[route]
-	})
-	if lbl == "" {
-		return defaultFocusControlForRoute(route)
-	}
-	return lbl
-}
-
-// BindRouteFocus binds an input/control element to the shell's route-focus restoration signal
-// and records its controlID whenever it gains focus.
-func (s *Shell) BindRouteFocus(route state.RouteID, controlID string, el myui.Element) myui.Element {
-	if s == nil || s.FocusTargetSig == nil || controlID == "" {
-		return el
-	}
-	return el.FocusBind(s.FocusTargetSig, controlID).OnFocus(func(focused bool) {
-		if focused {
-			s.RecordRouteFocus(route, controlID)
-		}
-	})
-}
-
 // PendingFocusRestore reports whether a focus restore target is waiting for route.
 func (s *Shell) PendingFocusRestore(route state.RouteID) (string, bool) {
 	if s == nil {

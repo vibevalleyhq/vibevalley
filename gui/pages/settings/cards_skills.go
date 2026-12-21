@@ -1,6 +1,7 @@
 package settings
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/egoist/mygo/style"
@@ -144,15 +145,17 @@ func vmsSkillsBook(p design.Palette, props SkillsCatalogPanelProps, filter strin
 			style.BorderColor(p.Line),
 		).
 		Children(func() {
-			design.SegmentedControlBlock([]design.SegmentedOption{
+			filterOpts := []design.SegmentedOption{
 				{ID: "installed", TestLabel: "skills-filter-installed", Label: tr(zh, "Installed", "已安装"), Count: counts[SkillSourceInstalled]},
 				{ID: "builtin", TestLabel: "skills-filter-builtin", Label: tr(zh, "Built-in", "内置"), Count: counts[SkillSourceBuiltIn]},
 				{ID: "custom", TestLabel: "skills-filter-custom", Label: tr(zh, "Custom", "自定义"), Count: counts[SkillSourceCustom]},
-			}, filter, func(id string) {
+			}
+			filterSel := myui.NewSignal(max(0, slices.IndexFunc(filterOpts, func(o design.SegmentedOption) bool { return o.ID == filter })))
+			design.Segmented(filterSel, filterOpts, true, p).OnChange(func() {
 				if props.OnFilter != nil {
-					props.OnFilter(id)
+					props.OnFilter(filterOpts[filterSel.Peek()].ID)
 				}
-			}, p)
+			})
 			if props.Search != nil {
 				design.SearchField(props.Search, tr(zh, "Search skills", "搜索技能"), p)
 			}

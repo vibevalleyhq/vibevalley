@@ -36,8 +36,6 @@ func vmsHas(t *testing.T, tt *myui.Tester, label string, want bool) {
 	}
 }
 
-func vmsStr(s string) *string { return &s }
-
 // --- Voice ---
 
 func voiceFixture() (map[protocol.Feature]protocol.Readiness, protocol.VoiceSettings) {

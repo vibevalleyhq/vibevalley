@@ -9,50 +9,6 @@ import (
 	myui "github.com/egoist/mygo/ui"
 )
 
-// SegmentedOption describes one choice in SegmentedControl or SegmentedControlBlock.
-type SegmentedOption struct {
-	ID        string
-	Label     string
-	TestLabel string // optional stable accessibility/test label (defaults to Label)
-	Icon      string
-	Count     int
-}
-
-// SegmentedControl renders a `paper` segmented pill switcher backed by myui.SegmentedBase.
-func SegmentedControl(options []SegmentedOption, activeID string, onChange func(id string), p Palette) myui.Element {
-	return renderSegmented(options, activeID, onChange, false, p)
-}
-
-// SegmentedControlBlock renders a full-width equal-column `paper` segmented switcher
-// backed by myui.SegmentedBase.
-func SegmentedControlBlock(options []SegmentedOption, activeID string, onChange func(id string), p Palette) myui.Element {
-	return renderSegmented(options, activeID, onChange, true, p)
-}
-
-func renderSegmented(options []SegmentedOption, activeID string, onChange func(id string), block bool, p Palette) myui.Element {
-	activeIdx := 0
-	for i, o := range options {
-		if o.ID == activeID {
-			activeIdx = i
-			break
-		}
-	}
-	sel := myui.NewSignal(activeIdx)
-	if onChange != nil {
-		first := true
-		myui.Watch(func() int { return sel.Get() }, func(v, _ int) {
-			if first {
-				first = false
-				return
-			}
-			if v >= 0 && v < len(options) {
-				onChange(options[v].ID)
-			}
-		})
-	}
-	return Segmented(sel, options, block, p)
-}
-
 var keyCapBase = style.Of(
 	style.Height(20),
 	style.MinWidth(24),

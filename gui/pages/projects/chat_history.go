@@ -302,36 +302,6 @@ func (pg *Page) loadEarlierSessionEventsAsync(s *state.App, sessionID string) {
 	})
 }
 
-func (pg *Page) loadEarlierSessionEventsRPC(s *state.App, sessionID string) {
-	if pg.fetchEarlierSessionEventsLocked(s, sessionID) {
-		pg.bump(s)
-	}
-}
-
-func (pg *Page) fetchEarlierSessionEventsLocked(s *state.App, sessionID string) bool {
-	if s == nil || s.Bridge == nil || sessionID == "" {
-		return false
-	}
-	oldest := pg.oldestSeqForSession(sessionID)
-	if oldest <= 1 {
-		pg.SessionHasMore[sessionID] = false
-		return true
-	}
-	ctx, cancel := rpcTimeoutCtx()
-	defer cancel()
-	limit := int64(500)
-	page, err := s.Bridge.Call(ctx, protocol.OpSessionEventList, protocol.SessionEventListInput{
-		Id:        sessionID,
-		BeforeSeq: &oldest,
-		Limit:     &limit,
-	})
-	if err != nil {
-		return false
-	}
-	pg.applyEarlierSessionEventsOnMain(sessionID, page)
-	return true
-}
-
 // FormatToolNaturalSummary formats a single-line verb (`读`/`写`/`改`/`删`) + target path/summary for collapsed tool rows.
 func FormatToolNaturalSummary(ev protocol.SessionEvent, pv chat.ToolPreviewData, zh bool) (string, string) {
 	actText := ""

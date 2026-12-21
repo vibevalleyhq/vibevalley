@@ -266,7 +266,7 @@ type Page struct {
 	ChatFollowTail                                                                              bool
 	ChatScroll                                                                                  *myui.ScrollState
 	ComposerFocusedSig                                                                          *myui.Signal[bool]
-	lastFeedScrollSession, lastFeedScrollSig                                                    string
+	lastFeedScrollSession                                                                       string
 	RightPaneWidth, SidebarWidth, ChangesListWidth, FilesTreeWidth                              *myui.Signal[float32]
 	ModelMenuSig, MachineMenuSig, ModeMenuSig, TelemetryOpenSig, QuotaOpenSig, FilesTreeVisible *myui.Signal[bool]
 	SwarmBoardReversed, VoiceRecording                                                          bool
@@ -506,12 +506,6 @@ func (pg *Page) ensureTasksLocked() *kitcore.TaskGroup {
 		pg.StreamTasks = kitcore.NewTaskGroup(context.Background())
 	}
 	return pg.StreamTasks
-}
-
-// wakeFromBackground safely triggers a projects UI rebuild from any non-UI goroutine
-// without mutating MyGo reactive signals off the UI thread.
-func (pg *Page) wakeFromBackground(s *state.App) {
-	pg.wakeDomainsFromBackground(s, DomainAll)
 }
 
 func rpcTimeoutCtx() (context.Context, context.CancelFunc) {

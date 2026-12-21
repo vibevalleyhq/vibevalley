@@ -614,27 +614,6 @@ func (pg *Page) RenderComposerAutocomplete(s *state.App, p design.Palette) {
 	})
 }
 
-// RenderChannelPresenceStrip renders the live typing / agent-working presence bar above the composer.
-func RenderChannelPresenceStrip(p design.Palette, sessions []protocol.SessionView) {
-	presences := ActiveChannelPresences(sessions)
-	if len(presences) == 0 {
-		return
-	}
-	myui.Row().
-		Label("channel-presence-strip").
-		Style(style.Width(style.Percent(100)), style.MinWidth(0), style.PaddingBottom(4), style.Gap(8), style.Align(style.Center)).
-		Children(func() {
-			for _, pr := range presences {
-				dot := p.Leaf
-				if !pr.Active {
-					dot = p.Wheat
-				}
-				design.StatusDot(6, dot)
-				design.Text(pr.Name+" "+pr.Status, design.RoleMuted, p, style.SingleLine(true))
-			}
-		})
-}
-
 // RenderChannelReplyingBanner renders the quote-reply strip above the composer card matching Composer.tsx:471-491.
 func (pg *Page) RenderChannelReplyingBanner(s *state.App, p design.Palette) {
 	rep := pg.getExtra().replyingMsg

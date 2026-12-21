@@ -56,7 +56,7 @@ func buildComponentRows(nodes []kit.ResolvedNode, width float32) []componentRowI
 	return out
 }
 
-// Traverse the same active branch as PillTabs. Page navigation stays local.
+// Traverse the same active branch as Tabs. Page navigation stays local.
 func visibleFields(out []Selection, k kit.ResolvedNodeKind) []Selection {
 	var children []kit.ResolvedNode
 	switch k.Kind {

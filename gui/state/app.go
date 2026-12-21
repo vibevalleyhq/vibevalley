@@ -215,14 +215,6 @@ func (a *App) LocaleCode() string {
 	return "zh"
 }
 
-// LocaleTag returns the active BCP 47 locale tag ("zh-Hans" or "en").
-func (a *App) LocaleTag() string {
-	if a.LocaleCode() == "en" {
-		return "en"
-	}
-	return "zh-Hans"
-}
-
 // Text returns en when the active locale is English, otherwise zh.
 func (a *App) Text(zh, en string) string {
 	if a != nil && a.LocaleCode() == "en" {
@@ -467,14 +459,6 @@ func (a *App) ArchiveInboxItem(id string) {
 		return
 	}
 	a.ArchiveInboxItems(id)
-}
-
-// UnarchiveInboxItem restores a single locally archived inbox item ID.
-func (a *App) UnarchiveInboxItem(id string) {
-	if id == "" {
-		return
-	}
-	a.UnarchiveInboxItems(id)
 }
 
 // ArchiveInboxItems marks one or more inbox item IDs as locally archived in a single store update.

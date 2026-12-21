@@ -370,15 +370,6 @@ func parseRealGitStatusV2(repoPath, out string) (branch, headOID string, ahead, 
 	return branch, headOID, ahead, behind, changes
 }
 
-func parseRealGitStatus(repoPath string) []GitChange {
-	out, err := runGitCommand(repoPath, "status", "--porcelain=v2", "--branch", "-unormal")
-	if err != nil || strings.TrimSpace(out) == "" {
-		return nil
-	}
-	_, _, _, _, changes := parseRealGitStatusV2(repoPath, out)
-	return changes
-}
-
 func parseGitNumstat(repoPath string, staged bool) map[string][2]int {
 	args := []string{"diff", "--numstat"}
 	if staged {

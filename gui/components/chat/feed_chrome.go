@@ -150,11 +150,6 @@ func ShouldShowJumpToLatest(maxY, curY float32) bool {
 	return maxY > JumpToLatestThresholdPx && (maxY-curY) >= JumpToLatestThresholdPx
 }
 
-// JumpToLatestPill renders a subtle floating bottom-right circular icon button to jump back to latest.
-func JumpToLatestPill(p design.Palette, shouldShow func() bool, zh bool, onJump func()) {
-	JumpToLatestButtonAt(p, "chat-jump-latest", 14, shouldShow, zh, onJump)
-}
-
 // JumpToLatestButton renders the subtle circular icon-only "Jump to latest" affordance with a custom accessibility label.
 func JumpToLatestButton(p design.Palette, label string, shouldShow func() bool, zh bool, onJump func()) {
 	JumpToLatestButtonAt(p, label, 14, shouldShow, zh, onJump)

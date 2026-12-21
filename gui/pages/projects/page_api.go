@@ -401,11 +401,6 @@ func (pg *Page) Bump(s *state.App) {
 	pg.bump(s)
 }
 
-// BumpDomains invalidates only the Projects domains enabled in mask.
-func (pg *Page) BumpDomains(s *state.App, mask DomainMask) {
-	pg.bumpDomains(s, mask)
-}
-
 // RenderChatFeed renders the standalone virtualized ChatFeed component bound to this Page.
 func (pg *Page) RenderChatFeed(p design.Palette, s *state.App) {
 	ChatFeed(p, s, pg)
@@ -421,30 +416,9 @@ func (pg *Page) RenderSidebar(p design.Palette, s *state.App, syncAndHydrate fun
 	renderProjectsSidebar(p, s, pg, syncAndHydrate)
 }
 
-// SwitchRightHubTab switches or toggles the right-hand workspace hub tab.
-func (pg *Page) SwitchRightHubTab(s *state.App, tab RightHubTab, toggleIfSame bool) {
-	pg.switchRightHubTab(s, tab, toggleIfSame)
-}
-
 // EnsureStreamPoller ensures the background event poller is active for sessionID.
 func (pg *Page) EnsureStreamPoller(s *state.App, sessionID string) {
 	pg.ensureStreamPoller(s, sessionID)
-}
-
-// StopStreamPoller stops any active background event poller.
-func (pg *Page) StopStreamPoller() {
-	pg.stopStreamPoller()
-}
-
-// SwitchActiveSessionWithDraft switches active session while preserving/restoring drafts and UI state.
-func (pg *Page) SwitchActiveSessionWithDraft(s *state.App, repo *RepoEntry, sid, fallbackRuntime string) {
-	pg.switchActiveSessionWithDraft(s, repo, sid, fallbackRuntime)
-}
-
-// SyncActiveRepoSelection reconciles diff selection for repo without holding pg.mu during disk I/O.
-func (pg *Page) SyncActiveRepoSelection(repo *RepoEntry) {
-	pending := pg.syncActiveRepoSelectionLocked(pg.repoSvcShell, repo)
-	pg.applyPendingDiffLoad(pending)
 }
 
 // InjectChatStateForTest seeds session events, swarm state, and slash commands for headless tests.

@@ -1,6 +1,8 @@
 package story
 
 import (
+	"slices"
+
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
@@ -143,10 +145,10 @@ func stories03Selection() []StorySpec {
 		},
 		{
 			ID: "segmented-control", Title: "Segmented Control", Group: GroupSelection, Ring: 0,
-			GoPath: "gui/design.Segmented / SegmentedControl / SegmentedControlBlock",
-			Status: StatusConverge, Summary: "Mutually exclusive inline and block segmented view switchers.",
+			GoPath: "gui/design.Segmented / SegmentedControl",
+			Status: StatusReady, Summary: "Mutually exclusive inline and block segmented view switchers.",
 			Keywords: []string{"分段控制", "切换器", "segmented", "tabs", "switch"},
-			Snippet:  "design.SegmentedControl(opts, activeID, onChange, p)",
+			Snippet:  "design.Segmented(selectedSig, opts, block, p)",
 			Knobs: func(k *Knobs) {
 				k.Enum("active", "Active Option", "kanban", "kanban", "list", "gantt", "cal")
 				k.Bool("block", "Full Width Block", false)
@@ -166,11 +168,10 @@ func stories03Selection() []StorySpec {
 				}
 				myui.Dynamic(func() {
 					active := actSig.Get()
-					if blkSig.Get() {
-						design.SegmentedControlBlock(opts, active, func(id string) { actSig.Set(id) }, p)
-					} else {
-						design.SegmentedControl(opts, active, func(id string) { actSig.Set(id) }, p)
-					}
+					sel := myui.NewSignal(max(0, slices.IndexFunc(opts, func(o design.SegmentedOption) bool { return o.ID == active })))
+					design.Segmented(sel, opts, blkSig.Get(), p).OnChange(func() {
+						actSig.Set(opts[sel.Peek()].ID)
+					})
 				})
 			},
 		},

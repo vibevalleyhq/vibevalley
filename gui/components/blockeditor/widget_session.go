@@ -36,21 +36,9 @@ func (s *Session) bumpRev() {
 	}
 }
 
-// StateSnapshot returns a copy of the current widget state map.
-func (s *Session) StateSnapshot() map[string]json.RawMessage {
-	cp := make(map[string]json.RawMessage, len(s.state))
-	maps.Copy(cp, s.state)
-	return cp
-}
-
 // StateJSON returns the serialized JSON object of s's current state.
 func (s *Session) StateJSON() string {
 	return string(marshalStateMap(s.state))
-}
-
-// ActiveFault returns the current fault boundary error, if any.
-func (s *Session) ActiveFault() *Fault {
-	return s.activeFault
 }
 
 // ResetState clears widget state and clears any active fault.

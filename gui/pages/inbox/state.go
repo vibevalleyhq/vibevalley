@@ -164,12 +164,6 @@ func (pg *Page) markRead(s *state.App, items []protocol.InboxItem) {
 	pg.bumpLocalAndBadge(s)
 }
 
-func (pg *Page) MarkAllRead(s *state.App) {
-	if s != nil && s.Bridge != nil {
-		pg.markRead(s, pg.queue(s).items)
-	}
-}
-
 func (pg *Page) navigateTarget(s *state.App, item protocol.InboxItem) {
 	pg.ensureMaps()
 	pg.readSet[item.Id] = true

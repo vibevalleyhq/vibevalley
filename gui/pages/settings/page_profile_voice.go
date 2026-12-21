@@ -270,10 +270,6 @@ func (pg *Page) renderCompactProfileGroup(s *state.App, p design.Palette) {
 	CompactProfileCard(p, props, pg.extra.profileAvatarOpen)
 }
 
-func (pg *Page) renderProfilePanel(s *state.App, p design.Palette) {
-	ProfilePanel(p, pg.buildProfilePanelProps(s))
-}
-
 // --- Voice ---
 
 func (pg *Page) isVoiceDirty(reactive bool) bool {

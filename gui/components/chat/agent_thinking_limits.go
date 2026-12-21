@@ -219,7 +219,7 @@ func agentContextLegend(segs []AgentContextSegment, limit int, exp *myui.Signal[
 					pt.Fill(r, col, 2)
 				})
 				agentLabel(seg.Label, p.Ink)
-				agentCaption(agentFmtTokens(seg.Tokens), p.Muted)
+				agentCaption(design.FormatCompactTokens(int64(seg.Tokens)), p.Muted)
 			})
 		}
 	})
@@ -242,7 +242,7 @@ func agentContextBreakdown(seg AgentContextSegment, id string, limit int, p desi
 				if limit > 0 {
 					agentCaption(fmt.Sprintf("%.1f%%", 100*float64(it.Tokens)/float64(limit)), p.Faint)
 				}
-				agentCaption(agentFmtTokens(it.Tokens), p.Ink)
+				agentCaption(design.FormatCompactTokens(int64(it.Tokens)), p.Ink)
 			})
 		}
 	})

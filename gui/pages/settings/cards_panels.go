@@ -1,6 +1,7 @@
 package settings
 
 import (
+	"slices"
 	"strconv"
 
 	"github.com/egoist/mygo/style"
@@ -79,11 +80,13 @@ func AppearancePanel(p design.Palette, props AppearancePanelProps) {
 						for _, v := range TerminalFontSizes {
 							opts = append(opts, design.SegmentedOption{ID: strconv.Itoa(v), TestLabel: "settings-terminal-size-" + strconv.Itoa(v), Label: strconv.Itoa(v)})
 						}
-						design.SegmentedControlBlock(opts, strconv.Itoa(size), func(id string) {
-							if n, err := strconv.Atoi(id); err == nil {
+						sizeID := strconv.Itoa(size)
+						sizeSel := myui.NewSignal(max(0, slices.IndexFunc(opts, func(o design.SegmentedOption) bool { return o.ID == sizeID })))
+						design.Segmented(sizeSel, opts, true, p).OnChange(func() {
+							if n, err := strconv.Atoi(opts[sizeSel.Peek()].ID); err == nil {
 								props.OnSelectTerminalFontSize(n)
 							}
-						}, p)
+						})
 					})
 				}
 			})

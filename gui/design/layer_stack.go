@@ -59,18 +59,6 @@ func (s *LayerStack) Push(entry LayerEntry) {
 	s.entries = append(s.entries, entry)
 }
 
-// UpdateBounds updates the recorded surface bounds for an active layer without changing z-order.
-func (s *LayerStack) UpdateBounds(id string, bounds myui.Rect) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	for i := range s.entries {
-		if s.entries[i].ID == id {
-			s.entries[i].Bounds = bounds
-			return
-		}
-	}
-}
-
 // Remove removes a layer by ID without invoking its OnDismiss callback.
 func (s *LayerStack) Remove(id string) bool {
 	s.mu.Lock()
@@ -129,46 +117,6 @@ func (s *LayerStack) ZIndexFor(id string) int {
 		}
 	}
 	return 1000
-}
-
-// DismissTop pops and invokes OnDismiss for the topmost layer only.
-func (s *LayerStack) DismissTop() bool {
-	s.mu.Lock()
-	if len(s.entries) == 0 {
-		s.mu.Unlock()
-		return false
-	}
-	top := s.entries[len(s.entries)-1]
-	s.entries = s.entries[:len(s.entries)-1]
-	s.mu.Unlock()
-
-	if top.OnDismiss != nil {
-		top.OnDismiss()
-	}
-	return true
-}
-
-// DismissByID removes a specific layer and invokes its OnDismiss callback.
-func (s *LayerStack) DismissByID(id string) bool {
-	s.mu.Lock()
-	var found *LayerEntry
-	for i := range s.entries {
-		if s.entries[i].ID == id {
-			e := s.entries[i]
-			found = &e
-			s.entries = append(s.entries[:i], s.entries[i+1:]...)
-			break
-		}
-	}
-	s.mu.Unlock()
-
-	if found == nil {
-		return false
-	}
-	if found.OnDismiss != nil {
-		found.OnDismiss()
-	}
-	return true
 }
 
 // DismissAll pops all layers from top to bottom, invoking each OnDismiss callback.

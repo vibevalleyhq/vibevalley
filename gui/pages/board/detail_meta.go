@@ -4,10 +4,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"time"
 
-	"github.com/egoist/mygo/style"
-	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/components/blockeditor"
 	bizboard "vibevalley.dev/vibevalley/gui/components/board"
 	"vibevalley.dev/vibevalley/gui/design"
@@ -254,51 +251,6 @@ func (pg *Page) issueAttachmentProps(s *state.App, ex *boardExtraState, iss prot
 	}
 }
 
-func (pg *Page) renderIssueGitHubAndRunsSection(
-	s *state.App,
-	p design.Palette,
-	ex *boardExtraState,
-	iss protocol.Issue,
-) {
-	ext := ensureBoardExt(ex)
-	ghRefs := ext.githubByIssue[iss.Id]
-	runs := ext.runsByIssue[iss.Id]
-	hist := ext.historyByIssue[iss.Id]
-	convID := ext.conversationByIssue[iss.Id]
-
-	if len(ghRefs) > 0 {
-		myui.Column().Label("issue-github-cards").Style(style.Gap(6), style.Width(style.Percent(100))).Children(func() {
-			myui.Textf("GitHub (%d)", len(ghRefs)).Style(
-				design.FontSans(), style.FontSize(11), style.FontWeight(design.FontWeightMedium), style.TextColor(p.Muted))
-			for i, ref := range ghRefs {
-				cur := ref
-				bizboard.GitHubCard(p, bizboard.GitHubCardProps{
-					Item:   cur,
-					TestID: fmt.Sprintf("issue-github-card-%d", i),
-					OnOpenURL: func(rawURL string) {
-						s.OpenMarkdownLink(rawURL)
-					},
-				})
-			}
-		})
-	}
-
-	actRuns := pg.buildActRunRows(s, iss, runs, hist, convID)
-	if len(actRuns) > 0 || convID != "" {
-		myui.Column().Label("issue-act-lines").Style(style.Gap(6), style.Width(style.Percent(100))).Children(func() {
-			bizboard.ActLines(p, bizboard.ActLinesProps{
-				Runs: actRuns,
-				OnOpenSession: func(sessionID string) {
-					pg.openSession(s, sessionID)
-				},
-				OnOpenChannel: func(channelID string) {
-					s.OpenTarget(state.RouteChannels, channelID)
-				},
-			})
-		})
-	}
-}
-
 func (pg *Page) buildActRunRows(
 	s *state.App,
 	iss protocol.Issue,
@@ -372,40 +324,6 @@ func (pg *Page) buildActRunRows(
 		})
 	}
 	return rows
-}
-
-func (pg *Page) renderIssueActivityFeedPanel(
-	s *state.App,
-	p design.Palette,
-	ex *boardExtraState,
-	issID protocol.IssueId,
-	localComments []boardCommentItem,
-) {
-	rawComments := ensureBoardExt(ex).rawCommentsByIssue[issID]
-
-	comments := rawComments
-	if len(comments) == 0 && len(localComments) > 0 {
-		for i, cm := range localComments {
-			comments = append(comments, protocol.IssueComment{
-				Id:        fmt.Sprintf("local-%d", i),
-				IssueId:   issID,
-				Author:    protocol.ActorRef{Kind: protocol.ActorRefKindUser, Id: cm.Author},
-				Body:      cm.Text,
-				CreatedAt: cm.At.UnixMilli(),
-			})
-		}
-	}
-
-	if len(comments) == 0 {
-		return
-	}
-	bizboard.IssueActivityFeed(p, bizboard.IssueActivityFeedProps{
-		Comments: comments,
-		NowMs:    time.Now().UnixMilli(),
-		OnDeleteComment: func(commentID string) {
-			_ = pg.DeleteIssueComment(s, issID, commentID)
-		},
-	})
 }
 
 func (pg *Page) renderIssueLightboxOverlay(s *state.App, p design.Palette, ex *boardExtraState) {

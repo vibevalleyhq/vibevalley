@@ -167,12 +167,6 @@ func (pg *Page) ToggleInspector(s *state.App) {
 	ex.bumpModalMeta(s)
 }
 
-// ChatDrawerOpen reports whether the right-side Orchestrator chat drawer is open.
-func (pg *Page) ChatDrawerOpen() bool {
-	ps := ensureBoardParity(pg.ensureExtra())
-	return ps.chatOpenSig != nil && ps.chatOpenSig.Peek()
-}
-
 // ToggleChatDrawer toggles the right-side Orchestrator chat drawer (Cmd+.).
 func (pg *Page) ToggleChatDrawer(s *state.App) {
 	ex := pg.ensureExtra()
@@ -205,11 +199,6 @@ func (pg *Page) SetTimelineScale(s *state.App, next bizboard.TimelineScale) {
 	ex.bumpChrome(s)
 }
 
-// TimelineShowUnscheduled reports whether the Gantt unscheduled drawer is open.
-func (pg *Page) TimelineShowUnscheduled() bool {
-	return ensureBoardParity(pg.ensureExtra()).timelineShowUnscheduled
-}
-
 // SetTimelineShowUnscheduled toggles the Gantt unscheduled drawer.
 func (pg *Page) SetTimelineShowUnscheduled(s *state.App, show bool) {
 	ex := pg.ensureExtra()
@@ -227,11 +216,6 @@ func (pg *Page) ToggleTimelineCollapse(s *state.App, id string) {
 		ps.timelineCollapsed[id] = true
 	}
 	ex.bumpChrome(s)
-}
-
-// ActivityFilter returns the current UnifiedIssueActivity filter ("all" | "comments").
-func (pg *Page) ActivityFilter() string {
-	return ensureBoardParity(pg.ensureExtra()).activityFilter
 }
 
 // SetActivityFilter switches the UnifiedIssueActivity filter.

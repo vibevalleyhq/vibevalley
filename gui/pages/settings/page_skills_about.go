@@ -357,7 +357,3 @@ func (pg *Page) renderVersionCLIExtras(s *state.App, p design.Palette) {
 func (pg *Page) renderStoragePanel(s *state.App, p design.Palette) {
 	StoragePanel(p, pg.buildDataAboutProps(s))
 }
-
-func (pg *Page) renderDataAboutExtras(s *state.App, p design.Palette) {
-	DataAboutExtras(p, pg.buildDataAboutProps(s))
-}
