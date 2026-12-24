@@ -329,8 +329,8 @@ var zeroHeightRouteOutlet = style.Of(
 	style.Overflow(style.Clip),
 )
 
-// RenderRouterPage mounts the active route inside myui.Router with 10-page LRU keep-alive
-// and shared nested layouts so sub-route transitions never remount outer page chrome.
+// RenderRouterPage mounts the active route inside myui.Router with shared nested layouts
+// so sub-route transitions never remount outer page chrome.
 func (w *Workbench) RenderRouterPage(s *Shell, r *myui.Route) {
 	mountOutlet := func() {
 		r.View(func(*myui.Route) {}).Style(zeroHeightRouteOutlet)

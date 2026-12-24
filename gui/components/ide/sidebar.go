@@ -287,7 +287,7 @@ func renderSidebarRepoGroupRow(p design.Palette, props SidebarProps, item RepoIt
 		}
 		rowTip := strings.Join(tipParts, " · ")
 
-		myui.Row().
+		repoRow := myui.Row().
 			Label("workspace-repo-"+item.Name).
 			Style(
 				style.Width(style.Percent(100)),
@@ -357,6 +357,18 @@ func renderSidebarRepoGroupRow(p design.Palette, props SidebarProps, item RepoIt
 						design.Icon("add", 12, p.Muted)
 					})
 			})
+		repoRow.ContextMenu(func(m *myui.Menu) {
+			if props.OnNewSession != nil {
+				m.Item(locales.ProjectsNewSession()).OnClick(func() {
+					props.OnNewSession(item.ID)
+				})
+			}
+			if props.OnRefreshRepos != nil {
+				m.Item(locales.ProjectsManageRefreshRepos()).OnClick(func() {
+					props.OnRefreshRepos()
+				})
+			}
+		})
 
 		if item.Expanded {
 			repoID := item.ID
@@ -406,10 +418,14 @@ func renderSidebarSessionRow(p design.Palette, props SidebarProps, item SessionI
 				props.OnSessionMenuChange(rowKey)
 			}
 		} else {
-			if props.MenuOpenSig != nil && props.MenuOpenSig.Peek() == rowKey {
-				props.MenuOpenSig.Set("")
-			}
-			if props.OnSessionMenuChange != nil {
+			if props.MenuOpenSig != nil {
+				if props.MenuOpenSig.Peek() == rowKey {
+					props.MenuOpenSig.Set("")
+					if props.OnSessionMenuChange != nil {
+						props.OnSessionMenuChange("")
+					}
+				}
+			} else if props.OnSessionMenuChange != nil {
 				props.OnSessionMenuChange("")
 			}
 		}
@@ -430,7 +446,7 @@ func renderSidebarSessionRow(p design.Palette, props SidebarProps, item SessionI
 
 	var menu *design.PaperMenu
 
-	myui.Row().
+	rowEl := myui.Row().
 		Label("sidebar-session-row-"+rowKey).
 		Style(
 			style.Width(style.Percent(100)),
@@ -523,6 +539,45 @@ func renderSidebarSessionRow(p design.Palette, props SidebarProps, item SessionI
 					design.Icon("more", 12, p.Faint)
 				})
 		})
+	rowEl.ContextMenu(func(m *myui.Menu) {
+		m.Item(locales.ProjectsOpenTrajectory()).OnClick(func() {
+			if props.OnOpenTrajectory != nil {
+				props.OnOpenTrajectory(item)
+			}
+		})
+		m.Item(locales.ProjectsNewTerminalHere()).OnClick(func() {
+			if props.OnNewTerminal != nil {
+				props.OnNewTerminal(item)
+			}
+		})
+		m.Item(locales.ProjectsRevealInFinder()).OnClick(func() {
+			if props.OnRevealInFinder != nil {
+				props.OnRevealInFinder(item)
+			}
+		})
+		m.Item(locales.ProjectsCopyPath()).OnClick(func() {
+			if props.OnCopyPath != nil {
+				props.OnCopyPath(item)
+			}
+		})
+		m.Separator()
+		if item.Archived {
+			if props.OnUnarchiveSession != nil {
+				m.Item(locales.ProjectsUnarchiveSession()).OnClick(func() {
+					props.OnUnarchiveSession(item)
+				})
+			}
+		} else if props.OnArchiveSession != nil {
+			m.Item(locales.ProjectsArchiveSession()).OnClick(func() {
+				props.OnArchiveSession(item)
+			})
+		}
+		m.Item(locales.ProjectsCloseSession()).OnClick(func() {
+			if props.OnCloseSession != nil {
+				props.OnCloseSession(item)
+			}
+		})
+	})
 
 	menu.Parts.Popup(func(panel myui.Element) {
 		panel.Label("sidebar-session-menu-"+rowKey).Style(

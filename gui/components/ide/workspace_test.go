@@ -575,3 +575,47 @@ func TestSidebarArchivedSectionAndArchiveUnarchiveMenu(t *testing.T) {
 		t.Fatalf("unexpected static effects: %v", s)
 	}
 }
+
+func TestSidebarSessionMenuSwitchDoesNotClobberActiveMenu(t *testing.T) {
+	menuSig := myui.NewSignal("")
+	var menuEvents []string
+
+	tt := myui.NewTester(func() {
+		ide.Sidebar(design.LightPalette, ide.SidebarProps{
+			MenuOpenSig: menuSig,
+			ReadRepos: func() []ide.RepoItem {
+				return []ide.RepoItem{{ID: "r1", Name: "alpha", Path: "/tmp/alpha", Expanded: true, IsActiveRepo: true}}
+			},
+			ReadSessions: func(string) []ide.SessionItem {
+				return []ide.SessionItem{
+					{RowKey: "sess-1", RepoID: "r1", RepoName: "alpha", SessionIdx: 0, SessionID: "sess-1", Title: "First"},
+					{RowKey: "sess-2", RepoID: "r1", RepoName: "alpha", SessionIdx: 1, SessionID: "sess-2", Title: "Second"},
+				}
+			},
+			OnSessionMenuChange: func(rowKey string) {
+				menuEvents = append(menuEvents, rowKey)
+				if menuSig.Peek() != rowKey {
+					menuSig.Set(rowKey)
+				}
+			},
+		})
+	}, 320, 480)
+	defer tt.Close()
+	tt.Frame()
+
+	// Open sess-1 menu, then switch shared MenuOpenSig directly to sess-2.
+	// Closing sess-1's local signal must NOT emit OnSessionMenuChange("") and clobber sess-2.
+	menuSig.Set("sess-1")
+	tt.Frame()
+	if _, ok := tt.Find("sidebar-session-menu-sess-1"); !ok {
+		t.Fatalf("expected sess-1 menu open")
+	}
+	menuSig.Set("sess-2")
+	tt.Frame()
+	if got := menuSig.Peek(); got != "sess-2" {
+		t.Fatalf("expected MenuOpenSig to stay sess-2 after switch, got %q (events=%v)", got, menuEvents)
+	}
+	if _, ok := tt.Find("sidebar-session-menu-sess-2"); !ok {
+		t.Fatalf("expected sess-2 menu open after switching from sess-1")
+	}
+}
