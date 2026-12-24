@@ -244,9 +244,9 @@ func renderProjectsSidebar(
 			repoChanged := pg.ActiveRepoID != repo.ID
 			pg.ActiveRepoID = repo.ID
 			pg.setSessionMenuOpen("")
+			repo.Layout.Activate(firstNonEmpty(item.SessionID, item.RowKey))
 			pg.setRightPaneOpen(true)
 			pg.setActiveRightTab(RightTabTrajectory)
-			repo.Layout.Activate(firstNonEmpty(item.SessionID, item.RowKey))
 			if item.SessionID != "" {
 				pg.loadSessionEventsRPC(s, item.SessionID)
 			}

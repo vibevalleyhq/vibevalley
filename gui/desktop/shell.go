@@ -1,8 +1,8 @@
 // Package desktop is VibeValley's unified native desktop client workbench.
 // It owns reactive window chrome on github.com/egoist/mygo, navigation rail, native ui.Router
-// (10-page LRU keep-alive + nested layouts), 2-pane split layout, command palette, shortcuts,
-// single dismissible LayerStack, OpeningView boot curtain, self-updater, Dynamic Island bridge,
-// and Workbench assembly of all gui/pages/* views.
+// (nested layouts with single-active-page lifecycle for singleton workbench pages), 2-pane split layout,
+// command palette, shortcuts, single dismissible LayerStack, OpeningView boot curtain, self-updater,
+// Dynamic Island bridge, and Workbench assembly of all gui/pages/* views.
 package desktop
 
 import (
@@ -154,6 +154,14 @@ func NewShellWithOptions(b *bridge.Bridge, host *platform.Host, dark bool, opts 
 		fn()
 	})
 	app := state.NewAppWithStore(st, dark)
+	if st.Router != nil {
+		// Desktop routes render singleton Workbench page structs whose reactive signals
+		// (menus, popovers, drawers, watchers) are shared across visits. Keeping hidden
+		// duplicate history pages alive causes hidden anchors to dismiss active popups
+		// and multiplies background reactive work. Shared layouts still stay mounted
+		// across sub-route changes, and history Back/Forward stays intact.
+		st.Router.MaxKeepAlive = -1
+	}
 	app.SidebarSig.Set(sidebarOpen)
 	app.SplitSig.Set(splitPaneOpen)
 	app.SplitRatioSig.Set(splitRatio * 100)
