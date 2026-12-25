@@ -86,7 +86,9 @@ func buildAll30BlocksFixture() ([]protocol.DocBlock, []string) {
 			Title: strPtr("Intro"), Source: `{"fps":30,"duration":2,"width":320,"height":180}`, DurationSecs: jsNumPtr(2.0),
 		}}},
 		{ID: "k-widget", Kind: protocol.BlockKind{Type: protocol.BlockKindTypeWidget, Widget: &protocol.BlockWidget{
-			WidgetId: "w1", Title: strPtr("Counter"),
+			WidgetId: "w1",
+			Title:    strPtr("Counter"),
+			Source:   strPtr(`export default function Counter() { const [n, setN] = useState(42); return <Card><Metric label="WidgetVal" value={String(n)} /><Button label="IncWidget" onPress={() => setN(n + 1)} /></Card>; }`),
 		}}},
 		{ID: "k-preview", Kind: protocol.BlockKind{Type: protocol.BlockKindTypePreview, Preview: &protocol.BlockPreview{
 			Entry: "dist/index.html", Title: strPtr("App Preview"), Height: u32Ptr(240),
@@ -187,6 +189,16 @@ func TestRenderAll30BlockKindsZeroFallback(t *testing.T) {
 	}
 	if _, ok := tt.Find("media-pins-k-media"); !ok {
 		t.Fatalf("expected media annotation overlay on k-media")
+	}
+	if !tt.HasExactText("42") {
+		t.Fatalf("expected BlockWidget to render initial TSX state 42 via pkg/genui")
+	}
+	if err := tt.Click("IncWidget"); err != nil {
+		t.Fatalf("click IncWidget inside BlockWidget: %v", err)
+	}
+	tt.Frame()
+	if !tt.HasExactText("43") {
+		t.Fatalf("expected BlockWidget click to update TSX state to 43 via pkg/genui")
 	}
 	assertCleanTester(t, tt)
 }

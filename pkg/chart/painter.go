@@ -189,7 +189,41 @@ func (m painterTextMeasurer) Measure(text string, fontSize float64, bold bool) T
 	return TextMetrics{Width: float64(layout.Width), Height: float64(layout.Height)}
 }
 
-// PaintSpec validates, compiles, and paints a Spec directly onto a mygo/ui *ui.Painter,
+func computeSceneTransform(sceneW, sceneH float64, vp ui.Rect, fit bool, rawScale float32) (ox, oy, scale float32) {
+	ox = vp.X
+	oy = vp.Y
+	scale = rawScale
+	if scale <= 0 {
+		scale = 1.0
+	}
+	if fit && vp.W > 0 && vp.H > 0 && sceneW > 0 && sceneH > 0 {
+		sx := vp.W / float32(sceneW)
+		sy := vp.H / float32(sceneH)
+		scale = min(sx, sy)
+		ox = vp.X + (vp.W-float32(sceneW)*scale)*0.5
+		oy = vp.Y + (vp.H-float32(sceneH)*scale)*0.5
+	}
+	return ox, oy, scale
+}
+
+// HitTestLocal maps element-local DIP coordinates `(localX, localY)` inside a host box `(boxW, boxH)`
+// into normalized chart coordinates using the same Fit/Scale transform as PaintScene, returning any hit target.
+func (s *Scene) HitTestLocal(boxW, boxH float32, fit bool, scale float32, localX, localY float32, hiddenSeries map[int]struct{}) *HoverTarget {
+	if s == nil || s.Width <= 0 || s.Height <= 0 || boxW <= 0 || boxH <= 0 {
+		return nil
+	}
+	ox, oy, effScale := computeSceneTransform(s.Width, s.Height, ui.Rect{W: boxW, H: boxH}, fit, scale)
+	denomW := s.Width * float64(effScale)
+	denomH := s.Height * float64(effScale)
+	if denomW <= 0 || denomH <= 0 {
+		return nil
+	}
+	nx := float64(localX-ox) / denomW
+	ny := float64(localY-oy) / denomH
+	return s.HitMap.HitTest(nx, ny, hiddenSeries)
+}
+
+// paintSpecImpl validates, compiles, and paints a Spec directly onto a mygo/ui *ui.Painter,
 // returning its HitMap for interactive pointer hit testing.
 func paintSpecImpl(p *ui.Painter, spec *Spec, opts *PainterOptions) (HitMap, error) {
 	var renderOpts RenderOptions
@@ -228,27 +262,16 @@ func paintSceneImpl(p *ui.Painter, scene *Scene, opts *PainterOptions) {
 		for i := range scene.ops {
 			paintDrawOp(p, &scene.ops[i], scene.paths[i])
 		}
+		if po.Selected != nil {
+			showBadge := po.Hover == nil || po.Hover.Index != po.Selected.Index
+			paintSelectedOverlay(p, scene, po.Selected, showBadge)
+		}
 		if po.Hover != nil {
 			paintHoverOverlay(p, scene, po.Hover)
 		}
 	}
 
-	ox := po.Viewport.X
-	oy := po.Viewport.Y
-	scale := po.Scale
-	if scale <= 0 {
-		scale = 1.0
-	}
-	if po.Fit && po.Viewport.W > 0 && po.Viewport.H > 0 && scene.Width > 0 && scene.Height > 0 {
-		sx := po.Viewport.W / float32(scene.Width)
-		sy := po.Viewport.H / float32(scene.Height)
-		scale = sx
-		if sy < scale {
-			scale = sy
-		}
-		ox = po.Viewport.X + (po.Viewport.W-float32(scene.Width)*scale)*0.5
-		oy = po.Viewport.Y + (po.Viewport.H-float32(scene.Height)*scale)*0.5
-	}
+	ox, oy, scale := computeSceneTransform(scene.Width, scene.Height, po.Viewport, po.Fit, po.Scale)
 
 	runTransformed := func() {
 		needsTransform := ox != 0 || oy != 0 || scale != 1.0
@@ -400,6 +423,57 @@ func paintTextOp(p *ui.Painter, op *drawOp) {
 	}
 }
 
+func paintSelectedOverlay(p *ui.Painter, scene *Scene, sel *HoverTarget, showBadge bool) {
+	w := float32(scene.Width)
+	h := float32(scene.Height)
+	plot := scene.HitMap.Plot
+	plotY0 := float32(plot.Y) * h
+	plotY1 := float32(plot.Y+plot.Height) * h
+	if plot.Height <= 0 {
+		plotY0, plotY1 = 0, h
+	}
+	bgColor := parseUIColor(scene.tokens.background, 1.0)
+
+	if sel.CrosshairXNorm != nil && len(sel.Entries) > 0 {
+		cx := float32(*sel.CrosshairXNorm) * w
+		guideCol := parseUIColor(sel.Entries[0].Color, 0.35)
+		path := (&ui.Path{}).MoveTo(cx, plotY0).LineTo(cx, plotY1).Dash(0, 4, 3)
+		p.StrokePath(path, 1.25, guideCol)
+	}
+
+	for i, entry := range sel.Entries {
+		seriesColor := parseUIColor(entry.Color, 1.0)
+		if entry.RectNorm != nil {
+			nr := entry.RectNorm
+			r := ui.Rect{X: float32(nr.X) * w, Y: float32(nr.Y) * h, W: float32(nr.Width) * w, H: float32(nr.Height) * h}
+			p.Fill(r, seriesColor.Alpha(0.18), 3)
+			p.Border(r, seriesColor, 2.0, 3)
+		}
+		px, py := float32(entry.XNorm)*w, float32(entry.YNorm)*h
+		p.FillPath((&ui.Path{}).Circle(px, py, 9.0), seriesColor.Alpha(0.20))
+		ring := (&ui.Path{}).Circle(px, py, 6.5)
+		p.FillPath(ring, bgColor)
+		p.StrokePath(ring, 2.0, seriesColor)
+		p.FillPath((&ui.Path{}).Circle(px, py, 3.6), seriesColor)
+
+		if showBadge && i == 0 && entry.FormattedValue != "" {
+			paintDatumReadoutPill(p, scene, px, py, plotY0, plotY1, entry.XNorm, sel.Title, entry.FormattedValue, seriesColor)
+		}
+	}
+}
+
+func paintDatumReadoutPill(p *ui.Painter, scene *Scene, px, py, plotY0, plotY1 float32, xNorm float64, title, formatted string, accent style.Color) {
+	label := formatted
+	if title != "" {
+		label = title + " · " + formatted
+	}
+	pillY := max(plotY0+14, py-20)
+	if xNorm > 0.72 && py+24 < plotY1 {
+		pillY = py + 20
+	}
+	paintOverlayReadoutPill(p, scene, px, pillY, label, accent)
+}
+
 func paintHoverOverlay(p *ui.Painter, scene *Scene, hover *HoverTarget) {
 	w := float32(scene.Width)
 	h := float32(scene.Height)
@@ -419,7 +493,7 @@ func paintHoverOverlay(p *ui.Painter, scene *Scene, hover *HoverTarget) {
 	}
 
 	bgColor := parseUIColor(scene.tokens.background, 1.0)
-	for _, entry := range hover.Entries {
+	for i, entry := range hover.Entries {
 		seriesColor := parseUIColor(entry.Color, 1.0)
 		if entry.RectNorm != nil {
 			nr := entry.RectNorm
@@ -439,7 +513,46 @@ func paintHoverOverlay(p *ui.Painter, scene *Scene, hover *HoverTarget) {
 		dot := (&ui.Path{}).Circle(px, py, 4.0)
 		p.FillPath(dot, seriesColor)
 		p.StrokePath(dot, 1.5, bgColor)
+
+		if i == 0 && entry.FormattedValue != "" {
+			label := entry.FormattedValue
+			if hover.Title != "" {
+				label = hover.Title + " · " + entry.FormattedValue
+			}
+			pillY := max(plotY0+14, py-20)
+			if entry.XNorm > 0.72 && py+24 < plotY1 {
+				pillY = py + 20
+			}
+			paintOverlayReadoutPill(p, scene, px, pillY, label, seriesColor)
+		}
 	}
+}
+
+func paintOverlayReadoutPill(p *ui.Painter, scene *Scene, cx, cy float32, label string, accent style.Color) {
+	layout := p.ShapeText(label, style.Of(style.FontSize(11), style.FontWeight(style.Semibold)), 0)
+	if layout == nil {
+		return
+	}
+	padX, padY := float32(7), float32(3.5)
+	boxW := layout.Width + padX*2
+	boxH := layout.Height + padY*2
+	w := float32(scene.Width)
+	x := cx - boxW*0.5
+	if x < 6 {
+		x = 6
+	} else if x+boxW > w-6 {
+		x = max(6, w-6-boxW)
+	}
+	y := cy - boxH*0.5
+	if y < 4 {
+		y = cy + 12
+	}
+	r := ui.Rect{X: x, Y: y, W: boxW, H: boxH}
+	bg := parseUIColor(scene.tokens.background, 0.96)
+	fg := parseUIColor(scene.tokens.text, 1.0)
+	p.Fill(r, bg, 6)
+	p.Border(r, accent.Alpha(0.75), 1.0, 6)
+	p.Text(layout, x+padX, y+padY, fg)
 }
 
 func applyPathStyle(path *ui.Path, paint svgPaint) {

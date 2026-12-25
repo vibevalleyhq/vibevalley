@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"context"
 	"strings"
 	"testing"
 
@@ -20,15 +21,10 @@ func TestInteractiveInstructions(t *testing.T) {
 	_, tail, ok := strings.Cut(prompt, "```ui\n")
 	example, _, closed := strings.Cut(tail, "```")
 	if !ok || !closed {
-		t.Fatal("missing example")
+		t.Fatal("missing ```ui TSX example")
 	}
-	var stream genui.ComponentStream
-	rt := genui.NewRuntime()
-	if err := stream.Push(rt, example, true); err != nil {
-		t.Fatal(err)
-	}
-	doc := rt.ResolveTree()
-	if !doc.IsComplete || len(doc.Diagnostics) > 0 || len(doc.Root.Kind.Children) != 3 || doc.Root.Kind.Children[1].Kind.ValueText != "10" {
-		t.Fatal(doc)
+	out, fault := genui.Eval(context.Background(), example, nil, genui.Context{}, genui.DefaultLimits())
+	if fault != nil || out == nil || out.Tree.Kind != "card" {
+		t.Fatalf("example failed TSX evaluation: out=%+v fault=%v", out, fault)
 	}
 }

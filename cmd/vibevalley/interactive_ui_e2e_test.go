@@ -116,19 +116,29 @@ func TestIntelligentUIFullChainEndToEnd(t *testing.T) {
 	defer func() { _ = app.Close(ctx) }()
 
 	const chunk1 = "CI estimate ready.\n\n```ui\n" +
-		`<Slider label="Workers" bind="n" min="1" max="6" step="1" initial="3" unit="cores"/>` + "\n" +
-		`<Metric label="Minutes" value="=2+2*ceil(12/n)"/>` + "\n"
-	const chunk2 = `<Tabs>` + "\n" +
-		`<Tab label="Compare">` + "\n" +
-		`<Chart label="Plan" bind="plan" categories="Serial|Parallel" values="26|=2+2*ceil(12/n)"/>` + "\n" +
-		`<Table columns="Choice|Workers">` + "\n" +
-		`<Row cells="=plan|=n"/>` + "\n" +
-		`</Table>` + "\n" +
-		`</Tab>` + "\n" +
-		`<Tab label="Review">` + "\n" +
-		`<Diff label="Cache deps" bind="cache" before="cache: false" after="cache: true"/>` + "\n" +
-		`</Tab>` + "\n" +
-		`</Tabs>` + "\n```\n\nPick a plan above."
+		`import { useState, Card, Slider, Metric, Tabs, Tab, Select, Table, Diff } from "vv:ui";` + "\n" +
+		`export default function CIPlan() {` + "\n" +
+		`  const [n, setN] = useState(3);` + "\n" +
+		`  const [plan, setPlan] = useState("Serial");` + "\n" +
+		`  const [tab, setTab] = useState("compare");` + "\n" +
+		`  const [cache, setCache] = useState(false);` + "\n" +
+		`  const mins = 2 + 2 * Math.ceil(12 / n);` + "\n" +
+		`  return (` + "\n" +
+		`    <Card title="CI Workers">` + "\n" +
+		`      <Slider label="Workers" value={n} min={1} max={6} step={1} unit="cores" onChange={setN} />` + "\n" +
+		`      <Metric label="Minutes" value={String(mins)} />` + "\n"
+	const chunk2 = `      <Tabs active={tab} onChange={setTab}>` + "\n" +
+		`        <Tab id="compare" label="Compare">` + "\n" +
+		`          <Select label="Plan" options={["Serial", "Parallel"]} value={plan} onChange={setPlan} />` + "\n" +
+		`          <Table columns={["Choice", "Workers"]} rows={[[plan, String(n)]]} />` + "\n" +
+		`        </Tab>` + "\n" +
+		`        <Tab id="review" label="Review">` + "\n" +
+		`          <Diff label="Cache deps" before="cache: false" after="cache: true" checked={cache} onChange={setCache} />` + "\n" +
+		`        </Tab>` + "\n" +
+		`      </Tabs>` + "\n" +
+		`    </Card>` + "\n" +
+		`  );` + "\n" +
+		`}` + "\n```\n\nPick a plan above."
 
 	var mu sync.Mutex
 	var appendSys []string
