@@ -7,15 +7,8 @@ import (
 	"strings"
 )
 
-// RGB represents a concrete sRGB color with 8-bit channels.
-type RGB struct {
-	R uint8
-	G uint8
-	B uint8
-}
-
 // NewRGB constructs an RGB color.
-func NewRGB(r, g, b uint8) RGB {
+func newRGB(r, g, b uint8) RGB {
 	return RGB{R: r, G: g, B: b}
 }
 
@@ -49,13 +42,13 @@ func (c RGB) ContrastRatio(other RGB) float64 {
 
 // ContrastInk picks whichever of darkInk or lightInk yields higher WCAG contrast on c.
 func (c RGB) ContrastInk(darkInk, lightInk string) string {
-	dark, ok := ParseRGB(darkInk)
+	dark, ok := parseRGB(darkInk)
 	if !ok {
-		dark = NewRGB(0x1c, 0x19, 0x17)
+		dark = newRGB(0x1c, 0x19, 0x17)
 	}
-	light, ok := ParseRGB(lightInk)
+	light, ok := parseRGB(lightInk)
 	if !ok {
-		light = NewRGB(0xfc, 0xfc, 0xfb)
+		light = newRGB(0xfc, 0xfc, 0xfb)
 	}
 	if c.ContrastRatio(dark) >= c.ContrastRatio(light) {
 		return darkInk
@@ -70,13 +63,13 @@ func (c RGB) Lerp(other RGB, t float64) RGB {
 		v := math.Round(float64(a) + (float64(b)-float64(a))*t)
 		return uint8(clampFloat(v, 0.0, 255.0))
 	}
-	return NewRGB(mix(c.R, other.R), mix(c.G, other.G), mix(c.B, other.B))
+	return newRGB(mix(c.R, other.R), mix(c.G, other.G), mix(c.B, other.B))
 }
 
 // InterpolateRamp interpolates across an ordered multi-stop palette for t in `[0.0, 1.0]`.
-func InterpolateRamp(stops []RGB, t float64) RGB {
+func interpolateRamp(stops []RGB, t float64) RGB {
 	if len(stops) == 0 {
-		return NewRGB(0x74, 0xa0, 0x46)
+		return newRGB(0x74, 0xa0, 0x46)
 	}
 	if len(stops) == 1 {
 		return stops[0]
@@ -89,7 +82,7 @@ func InterpolateRamp(stops []RGB, t float64) RGB {
 }
 
 // ParseRGB parses `#rgb`, `#rrggbb`, `rgb(r, g, b)`, `rgba(r, g, b, a)`, or common SVG named colors.
-func ParseRGB(input string) (RGB, bool) {
+func parseRGB(input string) (RGB, bool) {
 	s := strings.TrimSpace(input)
 	if hex, ok := strings.CutPrefix(s, "#"); ok {
 		switch len(hex) {
@@ -98,7 +91,7 @@ func ParseRGB(input string) (RGB, bool) {
 			g, okG := parseHexNibble(hex[1])
 			b, okB := parseHexNibble(hex[2])
 			if okR && okG && okB {
-				return NewRGB(r*17, g*17, b*17), true
+				return newRGB(r*17, g*17, b*17), true
 			}
 			return RGB{}, false
 		case 6:
@@ -106,7 +99,7 @@ func ParseRGB(input string) (RGB, bool) {
 			g, errG := strconv.ParseUint(hex[2:4], 16, 8)
 			b, errB := strconv.ParseUint(hex[4:6], 16, 8)
 			if errR == nil && errG == nil && errB == nil {
-				return NewRGB(uint8(r), uint8(g), uint8(b)), true
+				return newRGB(uint8(r), uint8(g), uint8(b)), true
 			}
 			return RGB{}, false
 		default:
@@ -123,7 +116,7 @@ func ParseRGB(input string) (RGB, bool) {
 				g, errG := strconv.ParseUint(strings.TrimSpace(parts[1]), 10, 8)
 				b, errB := strconv.ParseUint(strings.TrimSpace(parts[2]), 10, 8)
 				if errR == nil && errG == nil && errB == nil {
-					return NewRGB(uint8(r), uint8(g), uint8(b)), true
+					return newRGB(uint8(r), uint8(g), uint8(b)), true
 				}
 			}
 			return RGB{}, false
@@ -139,7 +132,7 @@ func ParseRGB(input string) (RGB, bool) {
 				b, errB := strconv.ParseUint(strings.TrimSpace(parts[2]), 10, 8)
 				a, errA := strconv.ParseFloat(strings.TrimSpace(parts[3]), 64)
 				if errR == nil && errG == nil && errB == nil && errA == nil && isFinite(a) && a >= 0.0 && a <= 1.0 {
-					return NewRGB(uint8(r), uint8(g), uint8(b)), true
+					return newRGB(uint8(r), uint8(g), uint8(b)), true
 				}
 			}
 			return RGB{}, false
@@ -151,7 +144,7 @@ func ParseRGB(input string) (RGB, bool) {
 
 // ValidateColor validates a user-supplied color string against a strict safe SVG color subset.
 // Rejects CSS variables, `url(...)`, `color-mix(...)`, quotes, semicolons, and script payloads.
-func ValidateColor(field, value string) error {
+func validateColor(field, value string) error {
 	trimmed := strings.TrimSpace(value)
 	if trimmed == "" {
 		return errInvalidColor(field, value, "color cannot be empty")
@@ -159,15 +152,15 @@ func ValidateColor(field, value string) error {
 	if len(trimmed) > 64 {
 		return errInvalidColor(field, value, "color exceeds maximum length of 64 characters")
 	}
-	if _, ok := ParseRGB(trimmed); ok {
+	if _, ok := parseRGB(trimmed); ok {
 		return nil
 	}
 	return errInvalidColor(field, value, "expected #rgb, #rrggbb, rgb(r,g,b), rgba(r,g,b,a), or a standard SVG color name")
 }
 
 // CanonicalHex canonicalizes a validated color into `#rrggbb`.
-func CanonicalHex(value string) (string, bool) {
-	rgb, ok := ParseRGB(value)
+func canonicalHex(value string) (string, bool) {
+	rgb, ok := parseRGB(value)
 	if !ok {
 		return "", false
 	}
@@ -190,109 +183,109 @@ func parseHexNibble(b byte) (uint8, bool) {
 func namedColorRGB(name string) (RGB, bool) {
 	switch name {
 	case "black":
-		return NewRGB(0x00, 0x00, 0x00), true
+		return newRGB(0x00, 0x00, 0x00), true
 	case "white":
-		return NewRGB(0xff, 0xff, 0xff), true
+		return newRGB(0xff, 0xff, 0xff), true
 	case "red":
-		return NewRGB(0xff, 0x00, 0x00), true
+		return newRGB(0xff, 0x00, 0x00), true
 	case "green":
-		return NewRGB(0x00, 0x80, 0x00), true
+		return newRGB(0x00, 0x80, 0x00), true
 	case "blue":
-		return NewRGB(0x00, 0x00, 0xff), true
+		return newRGB(0x00, 0x00, 0xff), true
 	case "yellow":
-		return NewRGB(0xff, 0xff, 0x00), true
+		return newRGB(0xff, 0xff, 0x00), true
 	case "orange":
-		return NewRGB(0xff, 0xa5, 0x00), true
+		return newRGB(0xff, 0xa5, 0x00), true
 	case "purple":
-		return NewRGB(0x80, 0x00, 0x80), true
+		return newRGB(0x80, 0x00, 0x80), true
 	case "pink":
-		return NewRGB(0xff, 0xc0, 0xcb), true
+		return newRGB(0xff, 0xc0, 0xcb), true
 	case "cyan", "aqua":
-		return NewRGB(0x00, 0xff, 0xff), true
+		return newRGB(0x00, 0xff, 0xff), true
 	case "magenta", "fuchsia":
-		return NewRGB(0xff, 0x00, 0xff), true
+		return newRGB(0xff, 0x00, 0xff), true
 	case "gray", "grey":
-		return NewRGB(0x80, 0x80, 0x80), true
+		return newRGB(0x80, 0x80, 0x80), true
 	case "darkgray", "darkgrey":
-		return NewRGB(0xa9, 0xa9, 0xa9), true
+		return newRGB(0xa9, 0xa9, 0xa9), true
 	case "lightgray", "lightgrey":
-		return NewRGB(0xd3, 0xd3, 0xd3), true
+		return newRGB(0xd3, 0xd3, 0xd3), true
 	case "silver":
-		return NewRGB(0xc0, 0xc0, 0xc0), true
+		return newRGB(0xc0, 0xc0, 0xc0), true
 	case "maroon":
-		return NewRGB(0x80, 0x00, 0x00), true
+		return newRGB(0x80, 0x00, 0x00), true
 	case "olive":
-		return NewRGB(0x80, 0x80, 0x00), true
+		return newRGB(0x80, 0x80, 0x00), true
 	case "lime":
-		return NewRGB(0x00, 0xff, 0x00), true
+		return newRGB(0x00, 0xff, 0x00), true
 	case "teal":
-		return NewRGB(0x00, 0x80, 0x80), true
+		return newRGB(0x00, 0x80, 0x80), true
 	case "navy":
-		return NewRGB(0x00, 0x00, 0x80), true
+		return newRGB(0x00, 0x00, 0x80), true
 	case "indigo":
-		return NewRGB(0x4b, 0x00, 0x82), true
+		return newRGB(0x4b, 0x00, 0x82), true
 	case "violet":
-		return NewRGB(0xee, 0x82, 0xee), true
+		return newRGB(0xee, 0x82, 0xee), true
 	case "gold":
-		return NewRGB(0xff, 0xd7, 0x00), true
+		return newRGB(0xff, 0xd7, 0x00), true
 	case "coral":
-		return NewRGB(0xff, 0x7f, 0x50), true
+		return newRGB(0xff, 0x7f, 0x50), true
 	case "crimson":
-		return NewRGB(0xdc, 0x14, 0x3c), true
+		return newRGB(0xdc, 0x14, 0x3c), true
 	case "tomato":
-		return NewRGB(0xff, 0x63, 0x47), true
+		return newRGB(0xff, 0x63, 0x47), true
 	case "salmon":
-		return NewRGB(0xfa, 0x80, 0x72), true
+		return newRGB(0xfa, 0x80, 0x72), true
 	case "brown":
-		return NewRGB(0xa5, 0x2a, 0x2a), true
+		return newRGB(0xa5, 0x2a, 0x2a), true
 	case "chocolate":
-		return NewRGB(0xd2, 0x69, 0x1e), true
+		return newRGB(0xd2, 0x69, 0x1e), true
 	case "sienna":
-		return NewRGB(0xa0, 0x52, 0x2d), true
+		return newRGB(0xa0, 0x52, 0x2d), true
 	case "tan":
-		return NewRGB(0xd2, 0xb4, 0x8c), true
+		return newRGB(0xd2, 0xb4, 0x8c), true
 	case "wheat":
-		return NewRGB(0xf5, 0xde, 0xb3), true
+		return newRGB(0xf5, 0xde, 0xb3), true
 	case "beige":
-		return NewRGB(0xf5, 0xf5, 0xdc), true
+		return newRGB(0xf5, 0xf5, 0xdc), true
 	case "ivory":
-		return NewRGB(0xff, 0xff, 0xf0), true
+		return newRGB(0xff, 0xff, 0xf0), true
 	case "khaki":
-		return NewRGB(0xf0, 0xe6, 0x8c), true
+		return newRGB(0xf0, 0xe6, 0x8c), true
 	case "steelblue":
-		return NewRGB(0x46, 0x82, 0xb4), true
+		return newRGB(0x46, 0x82, 0xb4), true
 	case "royalblue":
-		return NewRGB(0x41, 0x69, 0xe1), true
+		return newRGB(0x41, 0x69, 0xe1), true
 	case "dodgerblue":
-		return NewRGB(0x1e, 0x90, 0xff), true
+		return newRGB(0x1e, 0x90, 0xff), true
 	case "skyblue":
-		return NewRGB(0x87, 0xce, 0xeb), true
+		return newRGB(0x87, 0xce, 0xeb), true
 	case "slateblue":
-		return NewRGB(0x6a, 0x5a, 0xcd), true
+		return newRGB(0x6a, 0x5a, 0xcd), true
 	case "slategray", "slategrey":
-		return NewRGB(0x70, 0x80, 0x90), true
+		return newRGB(0x70, 0x80, 0x90), true
 	case "forestgreen":
-		return NewRGB(0x22, 0x8b, 0x22), true
+		return newRGB(0x22, 0x8b, 0x22), true
 	case "seagreen":
-		return NewRGB(0x2e, 0x8b, 0x57), true
+		return newRGB(0x2e, 0x8b, 0x57), true
 	case "mediumseagreen":
-		return NewRGB(0x3c, 0xb3, 0x71), true
+		return newRGB(0x3c, 0xb3, 0x71), true
 	case "darkgreen":
-		return NewRGB(0x00, 0x64, 0x00), true
+		return newRGB(0x00, 0x64, 0x00), true
 	case "darkblue":
-		return NewRGB(0x00, 0x00, 0x8b), true
+		return newRGB(0x00, 0x00, 0x8b), true
 	case "darkred":
-		return NewRGB(0x8b, 0x00, 0x00), true
+		return newRGB(0x8b, 0x00, 0x00), true
 	case "darkorange":
-		return NewRGB(0xff, 0x8c, 0x00), true
+		return newRGB(0xff, 0x8c, 0x00), true
 	case "turquoise":
-		return NewRGB(0x40, 0xe0, 0xd0), true
+		return newRGB(0x40, 0xe0, 0xd0), true
 	case "plum":
-		return NewRGB(0xdd, 0xa0, 0xdd), true
+		return newRGB(0xdd, 0xa0, 0xdd), true
 	case "orchid":
-		return NewRGB(0xda, 0x70, 0xd6), true
+		return newRGB(0xda, 0x70, 0xd6), true
 	case "amber":
-		return NewRGB(0xff, 0xbf, 0x00), true
+		return newRGB(0xff, 0xbf, 0x00), true
 	default:
 		return RGB{}, false
 	}

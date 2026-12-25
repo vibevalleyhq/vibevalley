@@ -6,66 +6,66 @@ import (
 )
 
 // ValidationIssueKind classifies a JSON Canvas semantic validation error.
-type ValidationIssueKind string
+type validationIssueKind string
 
 const (
-	IssueEmptyNodeID              ValidationIssueKind = "empty_node_id"
-	IssueDuplicateNodeID          ValidationIssueKind = "duplicate_node_id"
-	IssueNonPositiveNodeDimension ValidationIssueKind = "non_positive_node_dimensions"
-	IssueInvalidNodeColor         ValidationIssueKind = "invalid_node_color"
-	IssueEmptyFilePath            ValidationIssueKind = "empty_file_path"
-	IssueInvalidFileSubpath       ValidationIssueKind = "invalid_file_subpath"
-	IssueInvalidLinkURL           ValidationIssueKind = "invalid_link_url"
-	IssueEmptyGroupBackground     ValidationIssueKind = "empty_group_background"
-	IssueEmptyEdgeID              ValidationIssueKind = "empty_edge_id"
-	IssueDuplicateEdgeID          ValidationIssueKind = "duplicate_edge_id"
-	IssueDanglingEdgeSource       ValidationIssueKind = "dangling_edge_source"
-	IssueDanglingEdgeTarget       ValidationIssueKind = "dangling_edge_target"
-	IssueInvalidEdgeColor         ValidationIssueKind = "invalid_edge_color"
+	issueEmptyNodeID              validationIssueKind = "empty_node_id"
+	issueDuplicateNodeID          validationIssueKind = "duplicate_node_id"
+	issueNonPositiveNodeDimension validationIssueKind = "non_positive_node_dimensions"
+	issueInvalidNodeColor         validationIssueKind = "invalid_node_color"
+	issueEmptyFilePath            validationIssueKind = "empty_file_path"
+	issueInvalidFileSubpath       validationIssueKind = "invalid_file_subpath"
+	issueInvalidLinkURL           validationIssueKind = "invalid_link_url"
+	issueEmptyGroupBackground     validationIssueKind = "empty_group_background"
+	issueEmptyEdgeID              validationIssueKind = "empty_edge_id"
+	issueDuplicateEdgeID          validationIssueKind = "duplicate_edge_id"
+	issueDanglingEdgeSource       validationIssueKind = "dangling_edge_source"
+	issueDanglingEdgeTarget       validationIssueKind = "dangling_edge_target"
+	issueInvalidEdgeColor         validationIssueKind = "invalid_edge_color"
 )
 
 // ValidationIssue describes a single specification violation in a Canvas document.
-type ValidationIssue struct {
-	Kind           ValidationIssueKind
+type validationIssue struct {
+	Kind           validationIssueKind
 	Index          int
 	FirstIndex     int
 	DuplicateIndex int
-	NodeID         NodeID
-	EdgeID         EdgeID
-	MissingNode    NodeID
+	NodeID         intNodeID
+	EdgeID         edgeID
+	MissingNode    intNodeID
 	Width          int64
 	Height         int64
 	Value          string
 }
 
 // Error formats the validation issue as a human-readable message.
-func (i ValidationIssue) Error() string {
+func (i validationIssue) Error() string {
 	switch i.Kind {
-	case IssueEmptyNodeID:
+	case issueEmptyNodeID:
 		return fmt.Sprintf("node at index %d has an empty id", i.Index)
-	case IssueDuplicateNodeID:
+	case issueDuplicateNodeID:
 		return fmt.Sprintf("duplicate node id %q at index %d (first seen at %d)", i.NodeID, i.DuplicateIndex, i.FirstIndex)
-	case IssueNonPositiveNodeDimension:
+	case issueNonPositiveNodeDimension:
 		return fmt.Sprintf("node %q has non-positive dimensions (%dx%d)", i.NodeID, i.Width, i.Height)
-	case IssueInvalidNodeColor:
+	case issueInvalidNodeColor:
 		return fmt.Sprintf("node %q has invalid color %q", i.NodeID, i.Value)
-	case IssueEmptyFilePath:
+	case issueEmptyFilePath:
 		return fmt.Sprintf("file node %q has an empty file path", i.NodeID)
-	case IssueInvalidFileSubpath:
+	case issueInvalidFileSubpath:
 		return fmt.Sprintf("file node %q has invalid subpath %q: must start with '#' followed by a heading or block target", i.NodeID, i.Value)
-	case IssueInvalidLinkURL:
+	case issueInvalidLinkURL:
 		return fmt.Sprintf("link node %q has invalid url %q", i.NodeID, i.Value)
-	case IssueEmptyGroupBackground:
+	case issueEmptyGroupBackground:
 		return fmt.Sprintf("group node %q has an empty background path", i.NodeID)
-	case IssueEmptyEdgeID:
+	case issueEmptyEdgeID:
 		return fmt.Sprintf("edge at index %d has an empty id", i.Index)
-	case IssueDuplicateEdgeID:
+	case issueDuplicateEdgeID:
 		return fmt.Sprintf("duplicate edge id %q at index %d (first seen at %d)", i.EdgeID, i.DuplicateIndex, i.FirstIndex)
-	case IssueDanglingEdgeSource:
+	case issueDanglingEdgeSource:
 		return fmt.Sprintf("edge %q references missing fromNode %q", i.EdgeID, i.MissingNode)
-	case IssueDanglingEdgeTarget:
+	case issueDanglingEdgeTarget:
 		return fmt.Sprintf("edge %q references missing toNode %q", i.EdgeID, i.MissingNode)
-	case IssueInvalidEdgeColor:
+	case issueInvalidEdgeColor:
 		return fmt.Sprintf("edge %q has invalid color %q", i.EdgeID, i.Value)
 	default:
 		return fmt.Sprintf("unknown validation issue (%s)", i.Kind)
@@ -73,12 +73,12 @@ func (i ValidationIssue) Error() string {
 }
 
 // ValidationReport collects all validation issues discovered in a Canvas document.
-type ValidationReport struct {
-	Issues []ValidationIssue
+type validationReport struct {
+	Issues []validationIssue
 }
 
 // Len returns the number of validation issues.
-func (r *ValidationReport) Len() int {
+func (r *validationReport) Len() int {
 	if r == nil {
 		return 0
 	}
@@ -86,7 +86,7 @@ func (r *ValidationReport) Len() int {
 }
 
 // Error joins all validation issues into a single error message.
-func (r *ValidationReport) Error() string {
+func (r *validationReport) Error() string {
 	if r == nil || len(r.Issues) == 0 {
 		return ""
 	}
@@ -101,12 +101,12 @@ func (r *ValidationReport) Error() string {
 }
 
 // IsValidSubpath reports whether subpath starts with '#' and has a non-empty target.
-func IsValidSubpath(subpath string) bool {
+func isValidSubpath(subpath string) bool {
 	return strings.HasPrefix(subpath, "#") && len(subpath) > 1
 }
 
 // IsValidURL validates RFC 3986 URI scheme syntax (scheme:rest with no ASCII whitespace or control chars).
-func IsValidURL(raw string) bool {
+func isValidURL(raw string) bool {
 	if raw == "" {
 		return false
 	}
@@ -138,80 +138,80 @@ func IsValidURL(raw string) bool {
 }
 
 // ValidateNode appends any semantic issues on node to out.
-func ValidateNode(node *Node, index int, out *[]ValidationIssue) {
+func validateNode(node *intNode, index int, out *[]validationIssue) {
 	if node.ID().IsEmpty() {
-		*out = append(*out, ValidationIssue{Kind: IssueEmptyNodeID, Index: index})
+		*out = append(*out, validationIssue{Kind: issueEmptyNodeID, Index: index})
 	}
 	if !node.Bounds().IsPositive() {
-		*out = append(*out, ValidationIssue{
-			Kind:   IssueNonPositiveNodeDimension,
+		*out = append(*out, validationIssue{
+			Kind:   issueNonPositiveNodeDimension,
 			NodeID: node.ID(),
 			Width:  node.Width(),
 			Height: node.Height(),
 		})
 	}
 	if c := node.Color(); c != nil && !c.IsValid() {
-		*out = append(*out, ValidationIssue{
-			Kind:   IssueInvalidNodeColor,
+		*out = append(*out, validationIssue{
+			Kind:   issueInvalidNodeColor,
 			NodeID: node.ID(),
 			Value:  c.String(),
 		})
 	}
 	switch node.Type {
-	case NodeTypeFile:
+	case nodeTypeFile:
 		if f := node.AsFile(); f != nil {
 			if f.File == "" {
-				*out = append(*out, ValidationIssue{Kind: IssueEmptyFilePath, NodeID: f.ID})
+				*out = append(*out, validationIssue{Kind: issueEmptyFilePath, NodeID: f.ID})
 			}
-			if f.Subpath != nil && !IsValidSubpath(*f.Subpath) {
-				*out = append(*out, ValidationIssue{
-					Kind:   IssueInvalidFileSubpath,
+			if f.Subpath != nil && !isValidSubpath(*f.Subpath) {
+				*out = append(*out, validationIssue{
+					Kind:   issueInvalidFileSubpath,
 					NodeID: f.ID,
 					Value:  *f.Subpath,
 				})
 			}
 		}
-	case NodeTypeLink:
+	case nodeTypeLink:
 		if l := node.AsLink(); l != nil {
-			if !IsValidURL(l.URL) {
-				*out = append(*out, ValidationIssue{
-					Kind:   IssueInvalidLinkURL,
+			if !isValidURL(l.URL) {
+				*out = append(*out, validationIssue{
+					Kind:   issueInvalidLinkURL,
 					NodeID: l.ID,
 					Value:  l.URL,
 				})
 			}
 		}
-	case NodeTypeGroup:
+	case nodeTypeGroup:
 		if g := node.AsGroup(); g != nil {
 			if g.Background != nil && *g.Background == "" {
-				*out = append(*out, ValidationIssue{Kind: IssueEmptyGroupBackground, NodeID: g.ID})
+				*out = append(*out, validationIssue{Kind: issueEmptyGroupBackground, NodeID: g.ID})
 			}
 		}
 	}
 }
 
 // ValidateEdge appends any semantic issues on edge to out.
-func ValidateEdge(edge *Edge, index int, nodeIDs map[NodeID]struct{}, out *[]ValidationIssue) {
+func validateEdge(edge *intEdge, index int, nodeIDs map[intNodeID]struct{}, out *[]validationIssue) {
 	if edge.ID.IsEmpty() {
-		*out = append(*out, ValidationIssue{Kind: IssueEmptyEdgeID, Index: index})
+		*out = append(*out, validationIssue{Kind: issueEmptyEdgeID, Index: index})
 	}
 	if _, ok := nodeIDs[edge.FromNode]; !ok {
-		*out = append(*out, ValidationIssue{
-			Kind:        IssueDanglingEdgeSource,
+		*out = append(*out, validationIssue{
+			Kind:        issueDanglingEdgeSource,
 			EdgeID:      edge.ID,
 			MissingNode: edge.FromNode,
 		})
 	}
 	if _, ok := nodeIDs[edge.ToNode]; !ok {
-		*out = append(*out, ValidationIssue{
-			Kind:        IssueDanglingEdgeTarget,
+		*out = append(*out, validationIssue{
+			Kind:        issueDanglingEdgeTarget,
 			EdgeID:      edge.ID,
 			MissingNode: edge.ToNode,
 		})
 	}
 	if edge.Color != nil && !edge.Color.IsValid() {
-		*out = append(*out, ValidationIssue{
-			Kind:   IssueInvalidEdgeColor,
+		*out = append(*out, validationIssue{
+			Kind:   issueInvalidEdgeColor,
 			EdgeID: edge.ID,
 			Value:  edge.Color.String(),
 		})
@@ -219,21 +219,21 @@ func ValidateEdge(edge *Edge, index int, nodeIDs map[NodeID]struct{}, out *[]Val
 }
 
 // Validate checks all nodes and edges in canvas and returns *ValidationReport on failure.
-func Validate(canvas *Canvas) error {
+func validate(canvas *intCanvas) error {
 	if canvas == nil {
 		return nil
 	}
-	var issues []ValidationIssue
-	seenNodes := make(map[NodeID]int, len(canvas.Nodes))
+	var issues []validationIssue
+	seenNodes := make(map[intNodeID]int, len(canvas.Nodes))
 
 	for i := range canvas.Nodes {
 		node := &canvas.Nodes[i]
-		ValidateNode(node, i, &issues)
+		validateNode(node, i, &issues)
 		id := node.ID()
 		if !id.IsEmpty() {
 			if first, dup := seenNodes[id]; dup {
-				issues = append(issues, ValidationIssue{
-					Kind:           IssueDuplicateNodeID,
+				issues = append(issues, validationIssue{
+					Kind:           issueDuplicateNodeID,
 					NodeID:         id,
 					FirstIndex:     first,
 					DuplicateIndex: i,
@@ -244,19 +244,19 @@ func Validate(canvas *Canvas) error {
 		}
 	}
 
-	nodeIDs := make(map[NodeID]struct{}, len(seenNodes))
+	nodeIDs := make(map[intNodeID]struct{}, len(seenNodes))
 	for id := range seenNodes {
 		nodeIDs[id] = struct{}{}
 	}
 
-	seenEdges := make(map[EdgeID]int, len(canvas.Edges))
+	seenEdges := make(map[edgeID]int, len(canvas.Edges))
 	for i := range canvas.Edges {
 		edge := &canvas.Edges[i]
-		ValidateEdge(edge, i, nodeIDs, &issues)
+		validateEdge(edge, i, nodeIDs, &issues)
 		if !edge.ID.IsEmpty() {
 			if first, dup := seenEdges[edge.ID]; dup {
-				issues = append(issues, ValidationIssue{
-					Kind:           IssueDuplicateEdgeID,
+				issues = append(issues, validationIssue{
+					Kind:           issueDuplicateEdgeID,
 					EdgeID:         edge.ID,
 					FirstIndex:     first,
 					DuplicateIndex: i,
@@ -270,5 +270,5 @@ func Validate(canvas *Canvas) error {
 	if len(issues) == 0 {
 		return nil
 	}
-	return &ValidationReport{Issues: issues}
+	return &validationReport{Issues: issues}
 }

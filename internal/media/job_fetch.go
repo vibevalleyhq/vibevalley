@@ -13,7 +13,7 @@ import (
 	kitnet "vibevalley.dev/vibevalley/pkg/net"
 )
 
-func (m *Media) failed(ctx context.Context, id string, outcome Outcome) {
+func (m *Media) failed(ctx context.Context, id string, outcome intOutcome) {
 	r, err := m.found(ctx, id)
 	if err != nil {
 		return
@@ -21,7 +21,7 @@ func (m *Media) failed(ctx context.Context, id string, outcome Outcome) {
 	words := r.Ask.words()
 	phase := PhaseUnknown
 	key := words.unknown
-	if outcome == OutcomeRejected || outcome == OutcomeNotSubmitted {
+	if outcome == outcomeRejected || outcome == outcomeNotSubmitted {
 		phase = PhaseFailed
 		key = words.rejected
 	}
@@ -31,7 +31,7 @@ func (m *Media) failed(ctx context.Context, id string, outcome Outcome) {
 	})
 }
 
-func (m *Media) follow(ctx context.Context, id string, account Account, path string, body MossBody, stop *Stop) {
+func (m *Media) follow(ctx context.Context, id string, account intAccount, path string, body mossBody, stop *intStop) {
 	taskID, verr := m.moss.forAccount(account).Submit(ctx, account.Key, path, body, stop)
 	if verr != nil {
 		if !stop.Aborted() {
@@ -45,7 +45,7 @@ func (m *Media) follow(ctx context.Context, id string, account Account, path str
 	m.poll(ctx, id, stop)
 }
 
-func (m *Media) recordGenerated(ctx context.Context, id string, g Generated) bool {
+func (m *Media) recordGenerated(ctx context.Context, id string, g generated) bool {
 	moved, err := m.change(ctx, id, []Phase{PhaseGenerating}, func(rec *Record) {
 		u := g.URL
 		rec.URL = &u
@@ -63,7 +63,7 @@ func (m *Media) recordGenerated(ctx context.Context, id string, g Generated) boo
 	return err == nil && moved
 }
 
-func (m *Media) poll(ctx context.Context, id string, stop *Stop) {
+func (m *Media) poll(ctx context.Context, id string, stop *intStop) {
 	for range maxPolls {
 		if stop.Aborted() {
 			return
@@ -84,21 +84,21 @@ func (m *Media) poll(ctx context.Context, id string, stop *Stop) {
 		} else {
 			wantKind, hasKind := r.Ask.taskKind()
 			switch task.State {
-			case TaskStateWaiting:
-			case TaskStateFailed:
-				m.failed(ctx, id, OutcomeRejected)
+			case taskStateWaiting:
+			case taskStateFailed:
+				m.failed(ctx, id, outcomeRejected)
 				return
-			case TaskStateAudio:
+			case taskStateAudio:
 				if hasKind && task.Kind == wantKind && task.Audio != nil {
 					if m.recordGenerated(ctx, id, *task.Audio) {
 						m.downloadAsset(ctx, id, stop)
 					}
 					return
 				}
-				m.failed(ctx, id, OutcomeUnknown)
+				m.failed(ctx, id, outcomeUnknown)
 				return
-			case TaskStateTranscription:
-				if hasKind && wantKind == TaskKindTranscription {
+			case taskStateTranscription:
+				if hasKind && wantKind == taskKindTranscription {
 					_, _ = m.change(ctx, id, []Phase{PhaseGenerating}, func(rec *Record) {
 						res := protocol.NewMediaAudioResultTranscription(task.Text, task.Segments)
 						rec.Made = &res
@@ -110,10 +110,10 @@ func (m *Media) poll(ctx context.Context, id string, stop *Stop) {
 					})
 					return
 				}
-				m.failed(ctx, id, OutcomeUnknown)
+				m.failed(ctx, id, outcomeUnknown)
 				return
 			default:
-				m.failed(ctx, id, OutcomeUnknown)
+				m.failed(ctx, id, outcomeUnknown)
 				return
 			}
 		}
@@ -127,7 +127,7 @@ func (m *Media) poll(ctx context.Context, id string, stop *Stop) {
 	})
 }
 
-func (m *Media) downloadAsset(ctx context.Context, id string, stop *Stop) {
+func (m *Media) downloadAsset(ctx context.Context, id string, stop *intStop) {
 	r, err := m.found(ctx, id)
 	if err != nil || r.URL == nil || r.Phase != PhaseDownloading {
 		return
@@ -205,7 +205,7 @@ func isPermanentSSRFError(err error) bool {
 	return errors.Is(err, kitnet.ErrSSRFBadURL) ||
 		errors.Is(err, kitnet.ErrSSRFRejectedTarget) ||
 		errors.Is(err, kitnet.ErrSSRFDisallowedIP) ||
-		errors.Is(err, ErrRedirectDisallowed)
+		errors.Is(err, errRedirectDisallowed)
 }
 
 func (m *Media) fetchPublicBytes(
@@ -215,8 +215,7 @@ func (m *Media) fetchPublicBytes(
 	timeout time.Duration,
 	maxBytes int,
 	requireExactSize bool,
-	stop *Stop,
-) ([]byte, string, error) {
+	stop *intStop) ([]byte, string, error) {
 	if _, err := kitnet.ValidatePublicHTTPSURL(rawURL); err != nil {
 		return nil, "", err
 	}
@@ -238,8 +237,7 @@ func (m *Media) fetchPublicBytesOnce(
 	timeout time.Duration,
 	maxBytes int,
 	requireExactSize bool,
-	stop *Stop,
-) ([]byte, string, bool, error) {
+	stop *intStop) ([]byte, string, bool, error) {
 	reqCtx := ctx
 	if stop != nil {
 		reqCtx = stop.Context()
@@ -272,9 +270,9 @@ func (m *Media) fetchPublicBytesOnce(
 			}
 		}
 	}
-	data, verr := ReadMax(resp.Body, maxBytes, stop)
+	data, verr := readMax(resp.Body, maxBytes, stop)
 	if verr != nil {
-		return nil, "", verr.Reason == ReasonNetwork || verr.Reason == ReasonTimeout, verr
+		return nil, "", verr.Reason == reasonNetwork || verr.Reason == reasonTimeout, verr
 	}
 	if requireExactSize && (len(data) == 0 || (hasDeclared && len(data) != declared)) {
 		return nil, "", true, errors.New("downloaded size mismatch")
@@ -282,7 +280,7 @@ func (m *Media) fetchPublicBytesOnce(
 	return data, kind, false, nil
 }
 
-func (m *Media) fetchImage(ctx context.Context, rawURL string, width, height int64, id string, stop *Stop) (*protocol.Attachment, error) {
+func (m *Media) fetchImage(ctx context.Context, rawURL string, width, height int64, id string, stop *intStop) (*protocol.Attachment, error) {
 	data, _, err := m.fetchPublicBytes(ctx, rawURL, []string{"image/png"}, 60*time.Second, protocol.AttachmentMax, false, stop)
 	if err != nil {
 		return nil, err
@@ -290,7 +288,7 @@ func (m *Media) fetchImage(ctx context.Context, rawURL string, width, height int
 	if stop != nil && stop.Aborted() {
 		return nil, context.Canceled
 	}
-	if !ValidPNG(data, width, height) {
+	if !validPNG(data, width, height) {
 		return nil, errors.New("invalid PNG payload")
 	}
 	att, err := m.host.KeepAttachment(ctx, data, fmt.Sprintf("moss-%s.png", id), "image/png")
@@ -300,8 +298,8 @@ func (m *Media) fetchImage(ctx context.Context, rawURL string, width, height int
 	return &att, nil
 }
 
-func (m *Media) fetchAudio(ctx context.Context, rawURL string, format protocol.MediaAudioFormat, id string, stop *Stop) (*protocol.Attachment, *protocol.MediaInputReference, *protocol.MediaAudioMetadata, error) {
-	types := AudioMimes(string(format))
+func (m *Media) fetchAudio(ctx context.Context, rawURL string, format protocol.MediaAudioFormat, id string, stop *intStop) (*protocol.Attachment, *protocol.MediaInputReference, *protocol.MediaAudioMetadata, error) {
+	types := audioMimes(string(format))
 	data, kind, err := m.fetchPublicBytes(ctx, rawURL, types, downloadTimeout, resultMaxBytes, true, stop)
 	if err != nil {
 		return nil, nil, nil, err
@@ -309,7 +307,7 @@ func (m *Media) fetchAudio(ctx context.Context, rawURL string, format protocol.M
 	if stop != nil && stop.Aborted() {
 		return nil, nil, nil, context.Canceled
 	}
-	facts, err := ProbeAudioFacts(data, kind)
+	facts, err := probeAudioFacts(data, kind)
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -452,9 +450,9 @@ func (m *Media) Cancel(ctx context.Context, id string) (protocol.MediaJob, *prot
 	if err != nil {
 		return protocol.MediaJob{}, err
 	}
-	if IsActive(r.Phase) {
+	if isActive(r.Phase) {
 		var wasQueued bool
-		if _, err := m.changeWithEffects(ctx, id, ActivePhases, false, func(rec *Record) {
+		if _, err := m.changeWithEffects(ctx, id, intActivePhases, false, func(rec *Record) {
 			wasQueued = rec.Phase == PhaseQueued
 			if rec.Ask.Kind == "understanding" && (rec.Phase == PhaseAuthorized || rec.Phase == PhaseQueued) {
 				done := protocol.MediaCleanupDone
@@ -502,7 +500,7 @@ func (m *Media) RetryDownload(ctx context.Context, id string) (protocol.MediaJob
 }
 
 func (m *Media) resumed(ctx context.Context, r Record) (Record, *protocol.ApiError) {
-	if r.Phase == PhaseReady || IsActive(r.Phase) {
+	if r.Phase == PhaseReady || isActive(r.Phase) {
 		return r, nil
 	}
 	if !r.canResume() {
@@ -535,7 +533,7 @@ func (m *Media) PreviewRelease(ctx context.Context, id string) (protocol.Preview
 	if err != nil {
 		return protocol.Preview{}, err
 	}
-	if IsActive(r.Phase) || !r.releasable() {
+	if isActive(r.Phase) || !r.releasable() {
 		return protocol.Preview{}, refusedErr("releaseUnavailable")
 	}
 	if !r.canRelease() {
@@ -554,7 +552,7 @@ func (m *Media) Release(ctx context.Context, id string) (protocol.MediaJob, *pro
 	if err != nil {
 		return protocol.MediaJob{}, err
 	}
-	if IsActive(r.Phase) || !r.releasable() {
+	if isActive(r.Phase) || !r.releasable() {
 		return protocol.MediaJob{}, refusedErr("releaseUnavailable")
 	}
 	if !r.Released {
@@ -564,7 +562,7 @@ func (m *Media) Release(ctx context.Context, id string) (protocol.MediaJob, *pro
 		if r.PreviewInput != nil {
 			_ = m.host.DeleteInput(ctx, *r.PreviewInput)
 		}
-		if _, err := m.changeWithEffects(ctx, id, EndedPhases, true, func(rec *Record) {
+		if _, err := m.changeWithEffects(ctx, id, endedPhases, true, func(rec *Record) {
 			rec.Released = true
 			rec.Attachment = nil
 			rec.ResultInput = nil

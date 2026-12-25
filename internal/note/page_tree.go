@@ -9,7 +9,7 @@ import (
 )
 
 // PageTreeNode is the minimal tree-topology projection for a note in the PageTree.
-type PageTreeNode struct {
+type pageTreeNode struct {
 	ID        protocol.NoteId
 	ParentID  *protocol.NoteId
 	SortOrder int64
@@ -17,7 +17,7 @@ type PageTreeNode struct {
 }
 
 // PageTreeDeletePlan describes child promotions required when deleting a parent note.
-type PageTreeDeletePlan struct {
+type pageTreeDeletePlan struct {
 	DeletedNoteID   protocol.NoteId
 	NewChildParent  *protocol.NoteId
 	PromotedChildID []protocol.NoteId
@@ -25,8 +25,8 @@ type PageTreeDeletePlan struct {
 
 // ValidatePageTreeMove verifies that moving noteID under newParentID will not create a
 // self-parenting or ancestor cycle and that newParentID exists (if non-nil).
-func ValidatePageTreeMove(
-	nodes map[protocol.NoteId]PageTreeNode,
+func validatePageTreeMove(
+	nodes map[protocol.NoteId]pageTreeNode,
 	noteID protocol.NoteId,
 	newParentID *protocol.NoteId,
 ) error {
@@ -65,13 +65,13 @@ func ValidatePageTreeMove(
 
 // PlanPageTreeDelete computes child promotion updates so deleting noteID never orphans its
 // direct children: children are promoted to noteID's parent (or root if noteID is top-level).
-func PlanPageTreeDelete(
-	nodes map[protocol.NoteId]PageTreeNode,
+func planPageTreeDelete(
+	nodes map[protocol.NoteId]pageTreeNode,
 	noteID protocol.NoteId,
-) (PageTreeDeletePlan, error) {
+) (pageTreeDeletePlan, error) {
 	node, ok := nodes[noteID]
 	if !ok {
-		return PageTreeDeletePlan{}, noteNotFoundErr(fmt.Sprintf("note %q not found", noteID))
+		return pageTreeDeletePlan{}, noteNotFoundErr(fmt.Sprintf("note %q not found", noteID))
 	}
 
 	var promoted []protocol.NoteId
@@ -93,7 +93,7 @@ func PlanPageTreeDelete(
 		p := *node.ParentID
 		newParent = &p
 	}
-	return PageTreeDeletePlan{
+	return pageTreeDeletePlan{
 		DeletedNoteID:   noteID,
 		NewChildParent:  newParent,
 		PromotedChildID: promoted,

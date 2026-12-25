@@ -30,19 +30,8 @@ var (
 	tokenRedactRE   = regexp.MustCompile(`(?i)(?:sk-[A-Za-z0-9_-]{12,}|Bearer\s+\S+|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})`)
 )
 
-// LoginAccount summarizes non-secret account metadata reported by a runtime's auth status.
-type LoginAccount struct {
-	Credential string `json:"credential,omitempty"` // "account" or "api_key"
-	Metering   string `json:"metering,omitempty"`   // "plan" or "usage"
-	Email      string `json:"email,omitempty"`
-	AccountID  string `json:"accountId,omitempty"`
-	Plan       string `json:"plan,omitempty"`
-	Method     string `json:"method,omitempty"`
-	ExpiresAt  string `json:"expiresAt,omitempty"`
-}
-
 // AuthStatus describes whether a runtime is signed in without returning any credential secret.
-type AuthStatus struct {
+type authStatus struct {
 	Kind       string        `json:"kind"` // "logged_in", "logged_out", or "unknown"
 	Account    *LoginAccount `json:"account,omitempty"`
 	Source     string        `json:"source,omitempty"`
@@ -51,54 +40,10 @@ type AuthStatus struct {
 }
 
 // AuthStatusOptions configures ReadAuthStatus.
-type AuthStatusOptions struct {
+type authStatusOptions struct {
 	Env     []core.EnvVar
 	Timeout time.Duration
 	HomeDir string
-}
-
-// LoginEvent is emitted during a headless native login flow (`auth_url`, `device_code`, or `info`).
-type LoginEvent struct {
-	Kind            string `json:"kind"` // "auth_url", "device_code", or "info"
-	URL             string `json:"url,omitempty"`
-	VerificationURI string `json:"verificationUri,omitempty"`
-	UserCode        string `json:"userCode,omitempty"`
-	Message         string `json:"message,omitempty"`
-}
-
-// LoginInteraction bridges headless runtime login challenges and paste-code prompts to the host UI.
-type LoginInteraction struct {
-	OnEvent          func(LoginEvent) error
-	PromptManualCode func(ctx context.Context) (string, error)
-}
-
-// LoginOptions configures LoginRuntime.
-type LoginOptions struct {
-	Env         []core.EnvVar
-	OpenBrowser *bool
-	Timeout     time.Duration
-	Region      string // optional "cn" | "global" for MiniMax Code
-}
-
-// LoginResult reports how a LoginRuntime flow settled.
-type LoginResult struct {
-	Kind    string        `json:"kind"` // "logged_in", "failed", "cancelled", or "unsupported"
-	Account *LoginAccount `json:"account,omitempty"`
-	Reason  string        `json:"reason,omitempty"`
-	Detail  string        `json:"detail,omitempty"`
-}
-
-// LogoutOptions configures LogoutRuntime.
-type LogoutOptions struct {
-	Env     []core.EnvVar
-	Timeout time.Duration
-}
-
-// LogoutResult reports how a LogoutRuntime flow settled.
-type LogoutResult struct {
-	Kind   string `json:"kind"` // "logged_out", "failed", or "unsupported"
-	Reason string `json:"reason,omitempty"`
-	Detail string `json:"detail,omitempty"`
 }
 
 func redactSecrets(text string) string {
@@ -124,9 +69,9 @@ func mergeAuthEnv(overlay []core.EnvVar) ([]string, func(string) string) {
 }
 
 // ReadAuthStatus queries the runtime's native authentication status without exposing secrets.
-func ReadAuthStatus(ctx context.Context, rt core.Runtime, opts AuthStatusOptions) AuthStatus {
+func readAuthStatus(ctx context.Context, rt core.Runtime, opts authStatusOptions) authStatus {
 	if rt == nil {
-		return AuthStatus{Kind: "unknown", Detail: "runtime is nil"}
+		return authStatus{Kind: "unknown", Detail: "runtime is nil"}
 	}
 	bare := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(rt.ID())), "acp:")
 	envList, getenv := mergeAuthEnv(opts.Env)
@@ -148,7 +93,7 @@ func ReadAuthStatus(ctx context.Context, rt core.Runtime, opts AuthStatusOptions
 	switch bare {
 	case "claude":
 		if strings.TrimSpace(getenv("ANTHROPIC_API_KEY")) != "" {
-			return AuthStatus{
+			return authStatus{
 				Kind:    "logged_in",
 				Source:  "env:ANTHROPIC_API_KEY",
 				Account: &LoginAccount{Credential: "api_key", Method: "apiKey"},
@@ -156,7 +101,7 @@ func ReadAuthStatus(ctx context.Context, rt core.Runtime, opts AuthStatusOptions
 		}
 	case "codex":
 		if strings.TrimSpace(getenv("OPENAI_API_KEY")) != "" {
-			return AuthStatus{
+			return authStatus{
 				Kind:    "logged_in",
 				Source:  "env:OPENAI_API_KEY",
 				Account: &LoginAccount{Credential: "api_key", Method: "apiKey"},
@@ -164,7 +109,7 @@ func ReadAuthStatus(ctx context.Context, rt core.Runtime, opts AuthStatusOptions
 		}
 	case "antigravity":
 		if strings.TrimSpace(getenv("GEMINI_API_KEY")) != "" {
-			return AuthStatus{
+			return authStatus{
 				Kind:    "logged_in",
 				Source:  "env:GEMINI_API_KEY",
 				Account: &LoginAccount{Credential: "api_key", Method: "apiKey"},
@@ -172,7 +117,7 @@ func ReadAuthStatus(ctx context.Context, rt core.Runtime, opts AuthStatusOptions
 		}
 	case "dsh":
 		if strings.TrimSpace(getenv("DEEPSEEK_API_KEY")) != "" {
-			return AuthStatus{
+			return authStatus{
 				Kind:    "logged_in",
 				Source:  "env:DEEPSEEK_API_KEY",
 				Account: &LoginAccount{Credential: "api_key", Method: "apiKey"},
@@ -180,7 +125,7 @@ func ReadAuthStatus(ctx context.Context, rt core.Runtime, opts AuthStatusOptions
 		}
 	case "grok":
 		if strings.TrimSpace(getenv("XAI_API_KEY")) != "" {
-			return AuthStatus{
+			return authStatus{
 				Kind:    "logged_in",
 				Source:  "env:XAI_API_KEY",
 				Account: &LoginAccount{Credential: "api_key", Method: "apiKey"},
@@ -189,21 +134,21 @@ func ReadAuthStatus(ctx context.Context, rt core.Runtime, opts AuthStatusOptions
 	case "minimax-code":
 		_, _, snap := readMiniMaxCredential(getenv, home, time.Now().UnixMilli())
 		if snap == nil {
-			return AuthStatus{
+			return authStatus{
 				Kind:    "logged_in",
 				Source:  "mcode:auth.json",
 				Account: &LoginAccount{Credential: "account", Method: "oauth"},
 			}
 		}
 		if snap.Kind == core.AccountUsageReauthRequired {
-			return AuthStatus{Kind: "logged_out", Source: "mcode:auth-state.json", Detail: snap.Reason}
+			return authStatus{Kind: "logged_out", Source: "mcode:auth-state.json", Detail: snap.Reason}
 		}
-		return AuthStatus{Kind: "unknown", Source: "mcode:auth-state.json", Detail: snap.Reason}
+		return authStatus{Kind: "unknown", Source: "mcode:auth-state.json", Detail: snap.Reason}
 	}
 
 	inst := rt.Installation(sCtx)
 	if inst.Kind != core.InstallAvailable || inst.Path == "" || inst.Path == "(built in)" {
-		return AuthStatus{Kind: "unknown", Detail: rt.ID() + " is not installed"}
+		return authStatus{Kind: "unknown", Detail: rt.ID() + " is not installed"}
 	}
 
 	switch bare {
@@ -220,7 +165,7 @@ func ReadAuthStatus(ctx context.Context, rt core.Runtime, opts AuthStatusOptions
 			}
 			if json.Unmarshal(out, &parsed) == nil && parsed.LoggedIn != nil {
 				if *parsed.LoggedIn {
-					return AuthStatus{
+					return authStatus{
 						Kind:   "logged_in",
 						Source: "claude auth status --json",
 						Account: &LoginAccount{
@@ -231,7 +176,7 @@ func ReadAuthStatus(ctx context.Context, rt core.Runtime, opts AuthStatusOptions
 						},
 					}
 				}
-				return AuthStatus{Kind: "logged_out", Source: "claude auth status --json"}
+				return authStatus{Kind: "logged_out", Source: "claude auth status --json"}
 			}
 		}
 	case "codex":
@@ -241,24 +186,24 @@ func ReadAuthStatus(ctx context.Context, rt core.Runtime, opts AuthStatusOptions
 		text := redactSecrets(string(out))
 		lower := strings.ToLower(text)
 		if strings.Contains(lower, "logged in") && !strings.Contains(lower, "not logged in") {
-			return AuthStatus{
+			return authStatus{
 				Kind:    "logged_in",
 				Source:  "codex login status",
 				Account: &LoginAccount{Credential: "account"},
 			}
 		}
 		if err != nil || strings.Contains(lower, "not logged in") || strings.Contains(lower, "logged out") {
-			return AuthStatus{Kind: "logged_out", Source: "codex login status", Detail: text}
+			return authStatus{Kind: "logged_out", Source: "codex login status", Detail: text}
 		}
 	case "kimi":
 		kimiShare := filepath.Join(home, ".kimi", "credentials")
 		if entries, err := os.ReadDir(kimiShare); err == nil && len(entries) > 0 {
-			return AuthStatus{Kind: "logged_in", Source: "~/.kimi/credentials", Account: &LoginAccount{Credential: "account"}}
+			return authStatus{Kind: "logged_in", Source: "~/.kimi/credentials", Account: &LoginAccount{Credential: "account"}}
 		}
-		return AuthStatus{Kind: "logged_out", Source: "~/.kimi/credentials"}
+		return authStatus{Kind: "logged_out", Source: "~/.kimi/credentials"}
 	}
 
-	return AuthStatus{Kind: "unknown", Source: rt.ID(), Detail: "runtime does not expose a non-interactive auth status check"}
+	return authStatus{Kind: "unknown", Source: rt.ID(), Detail: "runtime does not expose a non-interactive auth status check"}
 }
 
 func runtimeLoginArgs(bare string, opts LoginOptions) ([]string, bool) {
@@ -308,7 +253,7 @@ func runtimeLogoutArgs(bare string) ([]string, bool) {
 
 // LoginRuntime drives a runtime's native headless login process without a pseudo-terminal,
 // streaming `auth_url` and `device_code` events to interaction.OnEvent and never logging secrets.
-func LoginRuntime(ctx context.Context, rt core.Runtime, interaction LoginInteraction, opts LoginOptions) LoginResult {
+func loginRuntimeImpl(ctx context.Context, rt core.Runtime, interaction LoginInteraction, opts LoginOptions) LoginResult {
 	if rt == nil {
 		return LoginResult{Kind: "unsupported", Reason: "unsupported_installation", Detail: "runtime is nil"}
 	}
@@ -456,7 +401,7 @@ func LoginRuntime(ctx context.Context, rt core.Runtime, interaction LoginInterac
 		return LoginResult{Kind: "failed", Reason: "timed_out", Detail: "login timed out"}
 	}
 
-	status := ReadAuthStatus(context.Background(), rt, AuthStatusOptions{Env: opts.Env})
+	status := readAuthStatus(context.Background(), rt, authStatusOptions{Env: opts.Env})
 	if status.Kind == "logged_in" {
 		return LoginResult{Kind: "logged_in", Account: status.Account}
 	}
@@ -471,7 +416,7 @@ func LoginRuntime(ctx context.Context, rt core.Runtime, interaction LoginInterac
 
 // LogoutRuntime invokes the runtime's native logout command (never deleting credential files directly)
 // and verifies logged-out state with ReadAuthStatus.
-func LogoutRuntime(ctx context.Context, rt core.Runtime, opts LogoutOptions) LogoutResult {
+func logoutRuntimeImpl(ctx context.Context, rt core.Runtime, opts LogoutOptions) LogoutResult {
 	if rt == nil {
 		return LogoutResult{Kind: "unsupported", Reason: "unsupported_installation", Detail: "runtime is nil"}
 	}
@@ -499,7 +444,7 @@ func LogoutRuntime(ctx context.Context, rt core.Runtime, opts LogoutOptions) Log
 		return LogoutResult{Kind: "failed", Reason: "timed_out", Detail: "logout timed out"}
 	}
 
-	status := ReadAuthStatus(context.Background(), rt, AuthStatusOptions{Env: opts.Env})
+	status := readAuthStatus(context.Background(), rt, authStatusOptions{Env: opts.Env})
 	if status.Kind == "logged_out" {
 		return LogoutResult{Kind: "logged_out"}
 	}

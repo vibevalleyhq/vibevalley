@@ -8,64 +8,8 @@ import (
 	"vibevalley.dev/vibevalley/pkg/sessionmodel"
 )
 
-// SubagentState describes the live execution state of a ManagedSubagent.
-type SubagentState string
-
-const (
-	SubagentStateRunning SubagentState = "running"
-	SubagentStateIdle    SubagentState = "idle"
-	SubagentStateClosed  SubagentState = "closed"
-)
-
-// TurnOutcomeKind discriminates how a subagent turn ended.
-type TurnOutcomeKind string
-
-const (
-	OutcomeCompleted TurnOutcomeKind = "completed"
-	OutcomeAborted   TurnOutcomeKind = "aborted"
-	OutcomeFailed    TurnOutcomeKind = "failed"
-)
-
-// TurnOutcome summarizes the terminal disposition of one subagent turn.
-type TurnOutcome struct {
-	Kind    TurnOutcomeKind     `json:"kind"`
-	Reason  string              `json:"reason,omitempty"`
-	Failure *core.FailureDetail `json:"failure,omitempty"`
-}
-
-// SubagentReport captures one finished root turn of a child runtime session.
-type SubagentReport struct {
-	ID        string      `json:"id"`
-	Name      string      `json:"name,omitempty"`
-	Runtime   string      `json:"runtime"`
-	SessionID string      `json:"sessionId"`
-	Turn      int         `json:"turn"`
-	Outcome   TurnOutcome `json:"outcome"`
-	Text      string      `json:"text"`
-	Usage     core.Usage  `json:"usage"`
-	Log       string      `json:"log,omitempty"`
-	EndedAt   uint64      `json:"endedAt"`
-}
-
-// SubagentInfo summarizes the current state of a spawned subagent.
-type SubagentInfo struct {
-	ID        string        `json:"id"`
-	Name      string        `json:"name,omitempty"`
-	Runtime   string        `json:"runtime"`
-	SessionID string        `json:"sessionId"`
-	State     SubagentState `json:"state"`
-	Turns     int           `json:"turns"`
-	Log       string        `json:"log,omitempty"`
-}
-
-// UnreadReportRef identifies an unconsumed SubagentReport waiting in a Crew mailbox.
-type UnreadReportRef struct {
-	ID   string `json:"id"`
-	Turn int    `json:"turn"`
-}
-
 // ParsedReport holds the structured fields decoded by ParseReport.
-type ParsedReport struct {
+type parsedReport struct {
 	ID        string
 	Name      string
 	Runtime   string
@@ -113,12 +57,12 @@ func (r SubagentReport) ToSessionModel() sessionmodel.SubagentReport {
 
 // FormatReport renders a SubagentReport into the canonical 1-line header + body handoff format
 // suitable for delivering straight into a parent session.
-func FormatReport(r SubagentReport) string {
+func formatReport(r SubagentReport) string {
 	return r.ToSessionModel().FormatWakeupPrompt()
 }
 
 // ParseReport parses a string produced by FormatReport back into its structured components.
-func ParseReport(text string) (*ParsedReport, bool) {
+func parseReport(text string) (*parsedReport, bool) {
 	rep, ok := sessionmodel.ParseSubagentReportPrompt(text)
 	if !ok {
 		return nil, false
@@ -129,7 +73,7 @@ func ParseReport(text string) (*ParsedReport, bool) {
 		outcome.Reason = *rep.Reason
 		outcome.Failure = &fd
 	}
-	return &ParsedReport{
+	return &parsedReport{
 		ID:        rep.MemberID,
 		Name:      rep.Name,
 		Runtime:   rep.Runtime,
@@ -141,7 +85,7 @@ func ParseReport(text string) (*ParsedReport, bool) {
 }
 
 // ReportOrigin builds the InputOrigin tagging a parent wakeup from report r.
-func ReportOrigin(r SubagentReport) core.InputOrigin {
+func reportOrigin(r SubagentReport) core.InputOrigin {
 	return core.InputOrigin{
 		Kind:   core.OriginSubagent,
 		Source: r.ID,
@@ -149,9 +93,9 @@ func ReportOrigin(r SubagentReport) core.InputOrigin {
 }
 
 // DeliverReportToParent formats r and delivers it into parent (prompting if idle, steering or queueing if busy).
-func DeliverReportToParent(ctx context.Context, parent core.Session, r SubagentReport) (core.DeliverResult, error) {
-	origin := ReportOrigin(r)
-	return core.Deliver(ctx, parent, []core.ContentBlock{core.TextBlock(FormatReport(r))}, core.DeliverOptions{
+func deliverReportToParent(ctx context.Context, parent core.Session, r SubagentReport) (core.DeliverResult, error) {
+	origin := reportOrigin(r)
+	return core.Deliver(ctx, parent, []core.ContentBlock{core.TextBlock(formatReport(r))}, core.DeliverOptions{
 		Origin: &origin,
 	})
 }

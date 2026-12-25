@@ -66,7 +66,7 @@ func (m *Media) Speech(ctx context.Context, req protocol.MediaSpeechRequest, sou
 	if req.Connection != account.Connection || req.Revision != account.Revision {
 		return protocol.MediaSpeechJob{}, refusedErr("speechChanged")
 	}
-	body, verr := PrepareSpeech(account.Model, req.Text, req.Voice, string(req.Format))
+	body, verr := prepareSpeech(account.Model, req.Text, req.Voice, string(req.Format))
 	if verr != nil {
 		return protocol.MediaSpeechJob{}, refusedErr("speechInvalid")
 	}
@@ -134,7 +134,7 @@ func (m *Media) closeSpeechStream(id string) {
 	slot.close()
 }
 
-func (m *Media) emitSpeechEvent(id string, ev SpeechStreamEventPayload, stop *Stop) bool {
+func (m *Media) emitSpeechEvent(id string, ev SpeechStreamEventPayload, stop *intStop) bool {
 	m.streamsMu.Lock()
 	slot := m.streams[id]
 	m.streamsMu.Unlock()
@@ -161,7 +161,7 @@ func (m *Media) recordRemoteTask(ctx context.Context, id, taskID string) {
 	})
 }
 
-func (m *Media) receiveSpeech(ctx context.Context, id string, account Account, body MossBody, stop *Stop) {
+func (m *Media) receiveSpeech(ctx context.Context, id string, account intAccount, body mossBody, stop *intStop) {
 	defer m.closeSpeechStream(id)
 	var (
 		pcm      []byte
@@ -174,7 +174,7 @@ func (m *Media) receiveSpeech(ctx context.Context, id string, account Account, b
 		duration *float64
 		complete bool
 	)
-	serr := m.moss.forAccount(account).SpeechStream(ctx, account.Key, body, stop, func(ev SpeechVendorEvent) error {
+	serr := m.moss.forAccount(account).SpeechStream(ctx, account.Key, body, stop, func(ev speechVendorEvent) error {
 		switch ev.Kind {
 		case "task_created":
 			m.recordRemoteTask(ctx, id, ev.TaskID)

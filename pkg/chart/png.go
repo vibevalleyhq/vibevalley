@@ -8,7 +8,7 @@ import (
 )
 
 // PNGOptions configures PNG rasterization of a chart.
-type PNGOptions struct {
+type pngOptions struct {
 	// Render overrides the chart RenderOptions (theme, measurer).
 	Render *RenderOptions
 	// Scale multiplies pixel dimensions (e.g. 2.0 for retina output). Values <= 0 default to 1.0.
@@ -17,13 +17,13 @@ type PNGOptions struct {
 	Transparent bool
 }
 
-// RenderPNG validates, renders, and rasterizes a ChartSpec into PNG bytes using pure Go.
-func RenderPNG(spec *ChartSpec, opts *RenderOptions) ([]byte, error) {
-	return RenderPNGWithOptions(spec, &PNGOptions{Render: opts})
+// RenderPNG validates, renders, and rasterizes a Spec into PNG bytes using pure Go.
+func renderPNG(spec *Spec, opts *RenderOptions) ([]byte, error) {
+	return renderPNGWithOptions(spec, &pngOptions{Render: opts})
 }
 
-// RenderPNGWithOptions validates, renders, and rasterizes a ChartSpec into PNG bytes with full options.
-func RenderPNGWithOptions(spec *ChartSpec, opts *PNGOptions) ([]byte, error) {
+// RenderPNGWithOptions validates, renders, and rasterizes a Spec into PNG bytes with full options.
+func renderPNGWithOptions(spec *Spec, opts *pngOptions) ([]byte, error) {
 	var renderOpts RenderOptions
 	scale := 1.0
 	transparent := false
@@ -34,15 +34,15 @@ func RenderPNGWithOptions(spec *ChartSpec, opts *PNGOptions) ([]byte, error) {
 		}
 		transparent = opts.Transparent
 	} else {
-		renderOpts = DefaultRenderOptions()
+		renderOpts = defaultRenderOptions()
 	}
 
 	// oksvg requires concrete colors rather than CSS var(...) expressions.
 	if renderOpts.Theme.CSSVariables {
-		renderOpts.Theme = ThemeLight()
+		renderOpts.Theme = themeLight()
 	}
 
-	rendered, err := Render(spec, &renderOpts)
+	rendered, err := render(spec, &renderOpts)
 	if err != nil {
 		return nil, err
 	}
@@ -50,7 +50,7 @@ func RenderPNGWithOptions(spec *ChartSpec, opts *PNGOptions) ([]byte, error) {
 	var bg *color.RGBA
 	if !transparent {
 		tokens := paintTokensFromMode(renderOpts.Theme)
-		if rgb, ok := ParseRGB(tokens.background); ok {
+		if rgb, ok := parseRGB(tokens.background); ok {
 			c := color.RGBA{R: rgb.R, G: rgb.G, B: rgb.B, A: 255}
 			bg = &c
 		}

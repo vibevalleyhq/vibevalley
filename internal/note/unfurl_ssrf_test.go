@@ -16,7 +16,7 @@ import (
 
 func TestNewUnfurlerUsesSSRFSafeClientAndBlocksResolvedLoopback(t *testing.T) {
 	clock := core.NewManualClock(1_700_000_000_000)
-	u := NewUnfurler(clock, nil, true)
+	u := newUnfurler(clock, nil, true)
 
 	client, ok := u.fetcher.(*http.Client)
 	if !ok {
@@ -118,7 +118,7 @@ func TestNewUnfurlerUsesSSRFSafeClientAndBlocksResolvedLoopback(t *testing.T) {
 		},
 	}
 
-	unfurler := NewUnfurler(clock, rebindClient, true)
+	unfurler := newUnfurler(clock, rebindClient, true)
 	meta, err := unfurler.Unfurl(context.Background(), "http://rebind.example.test:"+port+"/secret")
 	if err != nil {
 		// If rejected as error, that's also fine; ensure zero hits to local server.

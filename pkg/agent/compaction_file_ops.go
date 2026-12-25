@@ -9,13 +9,13 @@ import (
 )
 
 // FileOps tracks deduplicated sorted read and modified file paths across a conversation.
-type FileOps struct {
+type intFileOps struct {
 	Read     []string `json:"read"`
 	Modified []string `json:"modified"`
 }
 
 // AddRead records a read path in sorted deduplicated order.
-func (f *FileOps) AddRead(path string) {
+func (f *intFileOps) AddRead(path string) {
 	path = strings.TrimSpace(path)
 	if path == "" {
 		return
@@ -24,7 +24,7 @@ func (f *FileOps) AddRead(path string) {
 }
 
 // AddModified records a modified path in sorted deduplicated order.
-func (f *FileOps) AddModified(path string) {
+func (f *intFileOps) AddModified(path string) {
 	path = strings.TrimSpace(path)
 	if path == "" {
 		return
@@ -33,7 +33,7 @@ func (f *FileOps) AddModified(path string) {
 }
 
 // Merge merges another FileOps into f while keeping slices sorted and deduplicated.
-func (f *FileOps) Merge(other FileOps) {
+func (f *intFileOps) Merge(other intFileOps) {
 	for _, p := range other.Read {
 		f.AddRead(p)
 	}
@@ -52,8 +52,8 @@ func insertSortedUnique(list []string, item string) []string {
 }
 
 type compactionEntryPayload struct {
-	FileOps *FileOps `json:"fileOps"`
-	Summary string   `json:"summary"`
+	FileOps *intFileOps `json:"fileOps"`
+	Summary string      `json:"summary"`
 }
 
 type assistantEntryPayload struct {
@@ -91,7 +91,7 @@ func extractPathFromCall(call assistantToolCallPayload) string {
 	return ""
 }
 
-func parseRenderedFileOps(summary string, ops *FileOps) {
+func parseRenderedFileOps(summary string, ops *intFileOps) {
 	const openTag = "<file_ops>"
 	const closeTag = "</file_ops>"
 	_, after, ok := strings.Cut(summary, openTag)
@@ -133,8 +133,8 @@ func parseRenderedFileOps(summary string, ops *FileOps) {
 
 // ExtractFileOps extracts tracked read (read, grep, find) and modified (write, edit)
 // file paths from durable entries, merging prior pi.compaction records.
-func ExtractFileOps(entries []durable.Entry) FileOps {
-	var ops FileOps
+func extractFileOps(entries []durable.Entry) intFileOps {
+	var ops intFileOps
 	for _, entry := range entries {
 		switch entry.Kind {
 		case "pi.compaction":
@@ -173,7 +173,7 @@ func ExtractFileOps(entries []durable.Entry) FileOps {
 }
 
 // RenderFileOps renders tracked read and modified paths as a <file_ops> XML block.
-func RenderFileOps(ops *FileOps) string {
+func renderFileOps(ops *intFileOps) string {
 	if ops == nil || (len(ops.Read) == 0 && len(ops.Modified) == 0) {
 		return ""
 	}

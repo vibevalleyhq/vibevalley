@@ -42,7 +42,7 @@ func setColumnRatio(column protocol.DocBlock, ratio *float64) protocol.DocBlock 
 
 // SetColumnsCount adjusts a Columns container to have between 2 and 4 columns, merging overflow
 // children into the last retained column when shrinking.
-func SetColumnsCount(block *protocol.DocBlock, count int) protocol.DocBlock {
+func setColumnsCount(block *protocol.DocBlock, count int) protocol.DocBlock {
 	if block == nil {
 		return protocol.DocBlock{}
 	}
@@ -79,7 +79,7 @@ func SetColumnsCount(block *protocol.DocBlock, count int) protocol.DocBlock {
 }
 
 // InsertColumnAt inserts a new Column into block at index (no-op when already at 4 columns).
-func InsertColumnAt(block *protocol.DocBlock, index int) protocol.DocBlock {
+func insertColumnAtImpl(block *protocol.DocBlock, index int) protocol.DocBlock {
 	if block == nil {
 		return protocol.DocBlock{}
 	}
@@ -101,7 +101,7 @@ func InsertColumnAt(block *protocol.DocBlock, index int) protocol.DocBlock {
 }
 
 // RemoveColumnAt removes colIndex from columnsBlockID; dissolves the Columns container when <= 2 columns remain.
-func RemoveColumnAt(blocks []protocol.DocBlock, columnsBlockID string, colIndex int) []protocol.DocBlock {
+func removeColumnAt(blocks []protocol.DocBlock, columnsBlockID string, colIndex int) []protocol.DocBlock {
 	out := make([]protocol.DocBlock, 0, len(blocks))
 	for i := range blocks {
 		b := &blocks[i]
@@ -147,7 +147,7 @@ func RemoveColumnAt(blocks []protocol.DocBlock, columnsBlockID string, colIndex 
 		}
 		next := deepCloneDocBlock(*b)
 		if next.Children != nil {
-			kids := RemoveColumnAt(*next.Children, columnsBlockID, colIndex)
+			kids := removeColumnAt(*next.Children, columnsBlockID, colIndex)
 			next.Children = &kids
 		}
 		out = append(out, next)
@@ -156,7 +156,7 @@ func RemoveColumnAt(blocks []protocol.DocBlock, columnsBlockID string, colIndex 
 }
 
 // SetColumnsRatioPreset assigns explicit width ratios from ratios (defaulting to 1.0) across columns.
-func SetColumnsRatioPreset(block *protocol.DocBlock, ratios []float64) protocol.DocBlock {
+func setColumnsRatioPreset(block *protocol.DocBlock, ratios []float64) protocol.DocBlock {
 	if block == nil {
 		return protocol.DocBlock{}
 	}
@@ -173,7 +173,7 @@ func SetColumnsRatioPreset(block *protocol.DocBlock, ratios []float64) protocol.
 }
 
 // ResetColumnsRatio clears explicit widthRatio overrides on every column in block.
-func ResetColumnsRatio(block *protocol.DocBlock) protocol.DocBlock {
+func resetColumnsRatio(block *protocol.DocBlock) protocol.DocBlock {
 	if block == nil {
 		return protocol.DocBlock{}
 	}
@@ -186,7 +186,7 @@ func ResetColumnsRatio(block *protocol.DocBlock) protocol.DocBlock {
 }
 
 // UnstackColumnsByID dissolves a Columns block into its flattened children in place.
-func UnstackColumnsByID(blocks []protocol.DocBlock, columnsBlockID string) []protocol.DocBlock {
+func unstackColumnsByID(blocks []protocol.DocBlock, columnsBlockID string) []protocol.DocBlock {
 	out := make([]protocol.DocBlock, 0, len(blocks))
 	for i := range blocks {
 		b := &blocks[i]
@@ -200,7 +200,7 @@ func UnstackColumnsByID(blocks []protocol.DocBlock, columnsBlockID string) []pro
 		}
 		next := deepCloneDocBlock(*b)
 		if next.Children != nil {
-			kids := UnstackColumnsByID(*next.Children, columnsBlockID)
+			kids := unstackColumnsByID(*next.Children, columnsBlockID)
 			next.Children = &kids
 		}
 		out = append(out, next)
@@ -217,7 +217,7 @@ func isDescendantBlock(container *protocol.DocBlock, targetID string) bool {
 
 // MoveBlockToDropTarget moves draggedID onto target, synthesizing 2-column layouts on ColumnLeft/ColumnRight
 // and preventing nested Columns containers.
-func MoveBlockToDropTarget(blocks []protocol.DocBlock, draggedID string, target BlockDropTarget) []protocol.DocBlock {
+func moveBlockToDropTargetImpl(blocks []protocol.DocBlock, draggedID string, target BlockDropTarget) []protocol.DocBlock {
 	draggedRef := FindBlock(blocks, draggedID)
 	if draggedRef == nil {
 		return deepCloneDocBlocks(blocks)
@@ -229,7 +229,7 @@ func MoveBlockToDropTarget(blocks []protocol.DocBlock, draggedID string, target 
 		if draggedID == target.TargetID || isDescendantBlock(&dragged, target.TargetID) {
 			return deepCloneDocBlocks(blocks)
 		}
-		res := FindAndRemoveBlock(blocks, draggedID)
+		res := findAndRemoveBlock(blocks, draggedID)
 		if res.Removed == nil {
 			return deepCloneDocBlocks(blocks)
 		}
@@ -245,7 +245,7 @@ func MoveBlockToDropTarget(blocks []protocol.DocBlock, draggedID string, target 
 		if dragged.Kind.Type == protocol.BlockKindTypeColumns || dragged.Kind.Type == protocol.BlockKindTypeColumn {
 			return deepCloneDocBlocks(blocks)
 		}
-		res := FindAndRemoveBlock(blocks, draggedID)
+		res := findAndRemoveBlock(blocks, draggedID)
 		if res.Removed == nil {
 			return deepCloneDocBlocks(blocks)
 		}
@@ -274,13 +274,13 @@ func MoveBlockToDropTarget(blocks []protocol.DocBlock, draggedID string, target 
 			return deepCloneDocBlocks(blocks)
 		}
 		isLeft := target.Kind == BlockDropTargetColumnLeft
-		hostCol := FindParent(blocks, target.TargetID, nil)
+		hostCol := findParent(blocks, target.TargetID, nil)
 		if hostCol != nil && hostCol.Kind.Type != protocol.BlockKindTypeColumn {
 			hostCol = nil
 		}
 		var hostCols *protocol.DocBlock
 		if hostCol != nil {
-			p := FindParent(blocks, hostCol.ID, nil)
+			p := findParent(blocks, hostCol.ID, nil)
 			if p != nil && p.Kind.Type == protocol.BlockKindTypeColumns {
 				hostCols = p
 			}
@@ -302,7 +302,7 @@ func MoveBlockToDropTarget(blocks []protocol.DocBlock, draggedID string, target 
 				insertColIdx = targetColIdx
 			}
 			colsID := hostCols.ID
-			res := FindAndRemoveBlock(blocks, draggedID)
+			res := findAndRemoveBlock(blocks, draggedID)
 			if res.Removed == nil {
 				return deepCloneDocBlocks(blocks)
 			}
@@ -324,7 +324,7 @@ func MoveBlockToDropTarget(blocks []protocol.DocBlock, draggedID string, target 
 			return PruneEmptyColumnsContainers(updated)
 		}
 
-		res := FindAndRemoveBlock(blocks, draggedID)
+		res := findAndRemoveBlock(blocks, draggedID)
 		if res.Removed == nil {
 			return deepCloneDocBlocks(blocks)
 		}

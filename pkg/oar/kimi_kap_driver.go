@@ -17,10 +17,10 @@ import (
 	"vibevalley.dev/vibevalley/pkg/oar/core"
 )
 
-func bootKimiKapProcess(ctx context.Context, binary string, opts core.SessionOptions) (KapBootInfo, *core.ChildProcess, *core.LineChild, error) {
+func bootKimiKapProcess(ctx context.Context, binary string, opts core.SessionOptions) (kapBootInfo, *core.ChildProcess, *core.LineChild, error) {
 	args := append([]string{"web", "--json", "--host", "127.0.0.1", "--port", "0"}, opts.LaunchArgs...)
 	type bootOutcome struct {
-		info KapBootInfo
+		info kapBootInfo
 		err  error
 	}
 	bootCh := make(chan bootOutcome, 1)
@@ -35,7 +35,7 @@ func bootKimiKapProcess(ctx context.Context, binary string, opts core.SessionOpt
 		Env:     opts.Env,
 		Options: &opts,
 	}, func(line string) {
-		if info, ok := ParseKimiKapBootLine(line); ok {
+		if info, ok := parseKimiKapBootLine(line); ok {
 			bootOnce.Do(func() {
 				bootCh <- bootOutcome{info: info}
 			})
@@ -46,7 +46,7 @@ func bootKimiKapProcess(ctx context.Context, binary string, opts core.SessionOpt
 		})
 	})
 	if err != nil {
-		return KapBootInfo{}, nil, nil, err
+		return kapBootInfo{}, nil, nil, err
 	}
 	proc.Attach(child)
 
@@ -56,15 +56,15 @@ func bootKimiKapProcess(ctx context.Context, binary string, opts core.SessionOpt
 	case out := <-bootCh:
 		if out.err != nil {
 			child.Kill(context.Background())
-			return KapBootInfo{}, nil, nil, out.err
+			return kapBootInfo{}, nil, nil, out.err
 		}
 		return out.info, proc, child, nil
 	case <-bTimer.C:
 		child.Kill(context.Background())
-		return KapBootInfo{}, nil, nil, core.ProtocolError("Kimi KAP server did not become ready in time")
+		return kapBootInfo{}, nil, nil, core.ProtocolError("Kimi KAP server did not become ready in time")
 	case <-ctx.Done():
 		child.Kill(context.Background())
-		return KapBootInfo{}, nil, nil, core.IoError(ctx.Err().Error())
+		return kapBootInfo{}, nil, nil, core.IoError(ctx.Err().Error())
 	}
 }
 
@@ -145,7 +145,7 @@ func openKimiKapSession(ctx context.Context, binary string, opts core.SessionOpt
 		cleanupOnFail(nil, "")
 		return nil, err
 	}
-	if !HasRequiredKapCapabilities(metaData) {
+	if !hasRequiredKapCapabilities(metaData) {
 		cleanupOnFail(nil, "")
 		return nil, core.NotAvailableError("requires kimi >= 2.7.3 with full KAP WebSocket capabilities")
 	}
@@ -284,7 +284,7 @@ func openKimiKapSession(ctx context.Context, binary string, opts core.SessionOpt
 		permissionMode:     opts.PermissionMode.Effective(),
 		inheritPermissions: opts.InheritsNativePermissions(),
 		hostQuestions:      opts.HostsUserQuestions(),
-		projector:          NewKapProjector(),
+		projector:          newKapProjector(),
 		interactions:       make(map[string]kapPendingInteraction),
 	}
 
@@ -394,20 +394,20 @@ func openKimiKapSession(ctx context.Context, binary string, opts core.SessionOpt
 type kapDriver struct {
 	core.BaseDriver
 
-	core           *core.SessionCore
-	proc           *core.ChildProcess
-	socket         *kapSocket
-	origin         string
-	token          string
-	sessionID      string
-	workspaceID    string
+	core               *core.SessionCore
+	proc               *core.ChildProcess
+	socket             *kapSocket
+	origin             string
+	token              string
+	sessionID          string
+	workspaceID        string
 	cwd                string
 	permissionMode     core.PermissionMode
 	inheritPermissions bool
 	hostQuestions      bool
 
 	projMu       sync.Mutex
-	projector    *KapProjector
+	projector    *kapProjector
 	interMu      sync.Mutex
 	interactions map[string]kapPendingInteraction
 

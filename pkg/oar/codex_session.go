@@ -41,7 +41,7 @@ type codexEarlyNotification struct {
 type codexSessionState struct {
 	core               *core.SessionCore
 	projMu             sync.Mutex
-	projector          *CodexProjector
+	projector          *codexProjector
 	threadID           string
 	titleMu            sync.Mutex
 	sessionTitle       *string
@@ -96,7 +96,7 @@ func (s *codexSessionState) buildTurnStartWire(input []json.RawMessage) codexTur
 		ServiceTier: curTier,
 	}
 	if curPerm != nil {
-		approval, sandboxType := CodexTurnPolicy(*curPerm)
+		approval, sandboxType := codexTurnPolicy(*curPerm)
 		params.ApprovalPolicy = &approval
 		params.SandboxPolicy = &codexSandboxPolicy{Type: sandboxType}
 	}
@@ -393,9 +393,9 @@ func (s *codexShared) onServerRequest(method string, id json.RawMessage, params 
 	req := sess.projector.ServerRequest(method, params)
 	sess.projMu.Unlock()
 	switch req.Kind {
-	case CodexReqPermission:
+	case codexReqPermission:
 		if sess.inheritPermissions {
-			s.replyOK(id, CodexDecisionReply(method, params, core.Deny(nil)))
+			s.replyOK(id, codexDecisionReply(method, params, core.Deny(nil)))
 			return
 		}
 		reqID := jsonIDToString(id)
@@ -411,7 +411,7 @@ func (s *codexShared) onServerRequest(method string, id json.RawMessage, params 
 			Input:     req.Input,
 			Summary:   req.Summary,
 		})
-	case CodexReqQuestion:
+	case codexReqQuestion:
 		if len(req.Questions) == 0 || !sess.hostQuestions {
 			type emptyAnswerItem struct {
 				Answers []string `json:"answers"`
@@ -502,7 +502,7 @@ func (d *codexDriver) ReadSubagent(ctx context.Context, threadID string, turnID 
 	if err != nil {
 		return core.SubagentSnapshot{}, err
 	}
-	return CodexReadSubagentSnapshot(reply, threadID, turnID)
+	return codexReadSubagentSnapshot(reply, threadID, turnID)
 }
 
 func (d *codexDriver) SessionTitle() *string {
@@ -604,7 +604,7 @@ func (d *codexDriver) RespondPermission(_ context.Context, requestID string, dec
 	if err != nil {
 		return err
 	}
-	d.shared.replyOK(pending.nativeID, CodexDecisionReply(pending.method, pending.params, decision))
+	d.shared.replyOK(pending.nativeID, codexDecisionReply(pending.method, pending.params, decision))
 	return nil
 }
 

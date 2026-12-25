@@ -157,7 +157,7 @@ type Page struct {
 	// Embedded whiteboard state
 	WBCtrl          *wb.WhiteboardController
 	WBCamera        design.CameraState
-	WBGuidance      wb.CanvasGuidance
+	WBGuidance      wb.Guidance
 	WBFollowActive  bool
 	WBInteracting   bool
 	wbHideMap       bool
@@ -167,7 +167,7 @@ type Page struct {
 	WBLastTemplate  protocol.WhiteboardMeetingTemplateId
 
 	// Inline Chart & Motion preview specs
-	ChartSpec      chart.ChartSpec
+	ChartSpec      chart.Spec
 	MotionProject  *motion.Project
 	MotionTimeSecs float64
 	MotionPlaying  bool

@@ -8,24 +8,24 @@ import (
 )
 
 // ErrorClass mirrors the Rust Reportable error taxonomy for note domain errors.
-type ErrorClass string
+type errorClass string
 
 const (
-	ErrorClassInvalidInput ErrorClass = "InvalidInput"
-	ErrorClassNotFound     ErrorClass = "NotFound"
-	ErrorClassRefused      ErrorClass = "Refused"
-	ErrorClassInternal     ErrorClass = "Internal"
+	errorClassInvalidInput errorClass = "InvalidInput"
+	errorClassNotFound     errorClass = "NotFound"
+	errorClassRefused      errorClass = "Refused"
+	errorClassInternal     errorClass = "Internal"
 )
 
 // DomainError is a typed domain error that maps cleanly to protocol.BizCode / protocol.ApiError.
-type DomainError struct {
-	Class   ErrorClass
+type domainError struct {
+	Class   errorClass
 	BizCode protocol.BizCode
 	Message string
 	Cause   error
 }
 
-func (e *DomainError) Error() string {
+func (e *domainError) Error() string {
 	if e == nil {
 		return ""
 	}
@@ -41,7 +41,7 @@ func (e *DomainError) Error() string {
 	return string(e.Class)
 }
 
-func (e *DomainError) Unwrap() error {
+func (e *domainError) Unwrap() error {
 	if e == nil {
 		return nil
 	}
@@ -49,18 +49,18 @@ func (e *DomainError) Unwrap() error {
 }
 
 // ToApiError converts a DomainError to a protocol.ApiError.
-func (e *DomainError) ToApiError() *protocol.ApiError {
+func (e *domainError) ToApiError() *protocol.ApiError {
 	if e == nil {
 		return nil
 	}
 	code := e.BizCode
 	if code == protocol.BizCodeOk {
 		switch e.Class {
-		case ErrorClassNotFound:
+		case errorClassNotFound:
 			code = protocol.BizCodeNoteNotFound
-		case ErrorClassRefused:
+		case errorClassRefused:
 			code = protocol.BizCodeNoteRefused
-		case ErrorClassInternal:
+		case errorClassInternal:
 			code = protocol.BizCodeInternalError
 		default:
 			code = protocol.BizCodeInvalidInput
@@ -69,48 +69,48 @@ func (e *DomainError) ToApiError() *protocol.ApiError {
 	return protocol.NewApiError(code, e.Error())
 }
 
-// AsApiError converts any error from internal/note into a *protocol.ApiError.
-func AsApiError(err error) *protocol.ApiError {
+// AsAPIError converts any error from internal/note into a *protocol.ApiError.
+func asApiErrorImpl(err error) *protocol.ApiError {
 	if err == nil {
 		return nil
 	}
 	if apiErr, ok := errors.AsType[*protocol.ApiError](err); ok {
 		return apiErr
 	}
-	if domErr, ok := errors.AsType[*DomainError](err); ok {
+	if domErr, ok := errors.AsType[*domainError](err); ok {
 		return domErr.ToApiError()
 	}
 	return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 }
 
-func invalidInputErr(msg string, cause error) *DomainError {
-	return &DomainError{
-		Class:   ErrorClassInvalidInput,
+func invalidInputErr(msg string, cause error) *domainError {
+	return &domainError{
+		Class:   errorClassInvalidInput,
 		BizCode: protocol.BizCodeInvalidInput,
 		Message: msg,
 		Cause:   cause,
 	}
 }
 
-func noteNotFoundErr(msg string) *DomainError {
-	return &DomainError{
-		Class:   ErrorClassNotFound,
+func noteNotFoundErr(msg string) *domainError {
+	return &domainError{
+		Class:   errorClassNotFound,
 		BizCode: protocol.BizCodeNoteNotFound,
 		Message: msg,
 	}
 }
 
-func noteRefusedErr(msg string) *DomainError {
-	return &DomainError{
-		Class:   ErrorClassRefused,
+func noteRefusedErr(msg string) *domainError {
+	return &domainError{
+		Class:   errorClassRefused,
 		BizCode: protocol.BizCodeNoteRefused,
 		Message: msg,
 	}
 }
 
-func internalErr(msg string, cause error) *DomainError {
-	return &DomainError{
-		Class:   ErrorClassInternal,
+func internalErr(msg string, cause error) *domainError {
+	return &domainError{
+		Class:   errorClassInternal,
 		BizCode: protocol.BizCodeInternalError,
 		Message: msg,
 		Cause:   cause,

@@ -11,23 +11,23 @@ import (
 )
 
 const (
-	Kind      = "pi.codemode"
-	Exec      = "codemode_exec"
+	intKind   = "pi.codemode"
+	intExec   = "codemode_exec"
 	toolKind  = "pi.codemode.tool"
-	Run       = "codemode_tool_run"
+	run       = "codemode_tool_run"
 	wakePhase = "codemode_sleep_wake"
 )
 
 // ToolFunc executes a tool invocation from codemode and returns its JSON result.
-type ToolFunc func(ctx context.Context, tc *durable.TaskContext, name string, args json.RawMessage) (json.RawMessage, error)
+type toolFunc func(ctx context.Context, tc *durable.TaskContext, name string, args json.RawMessage) (json.RawMessage, error)
 
 // ToolTransitionFunc executes a tool invocation from codemode and may return any durable Transition
 // (including parking on a permission or budget signal).
-type ToolTransitionFunc func(ctx context.Context, tc *durable.TaskContext, name string, args json.RawMessage) (durable.Transition, error)
+type toolTransitionFunc func(ctx context.Context, tc *durable.TaskContext, name string, args json.RawMessage) (durable.Transition, error)
 
 // Register registers codemode phases on scheduler using a simple JSON-returning tool handler.
-func Register(scheduler *durable.Scheduler, tool ToolFunc) {
-	RegisterWith(scheduler, func(ctx context.Context, tc *durable.TaskContext, name string, args json.RawMessage) (durable.Transition, error) {
+func register(scheduler *durable.Scheduler, tool toolFunc) {
+	registerWith(scheduler, func(ctx context.Context, tc *durable.TaskContext, name string, args json.RawMessage) (durable.Transition, error) {
 		res, err := tool(ctx, tc, name, args)
 		if err != nil {
 			return durable.Transition{}, err
@@ -38,9 +38,9 @@ func Register(scheduler *durable.Scheduler, tool ToolFunc) {
 
 // RegisterWith registers codemode phases on scheduler, allowing the tool handler to park
 // on the same permission or budget signals as generation tasks.
-func RegisterWith(scheduler *durable.Scheduler, tool ToolTransitionFunc) {
-	scheduler.Register(Kind, Exec, execPhase)
-	scheduler.Register(Kind, wakePhase, func(ctx context.Context, tc *durable.TaskContext) (durable.Transition, error) {
+func registerWith(scheduler *durable.Scheduler, tool toolTransitionFunc) {
+	scheduler.Register(intKind, intExec, execPhase)
+	scheduler.Register(intKind, wakePhase, func(ctx context.Context, tc *durable.TaskContext) (durable.Transition, error) {
 		var sleep sleepCheckpoint
 		if err := json.Unmarshal(tc.Task.Checkpoint, &sleep); err != nil {
 			return durable.Transition{}, durable.WrapError(durable.ErrJSON, "decode codemode sleep checkpoint", err)
@@ -54,9 +54,9 @@ func RegisterWith(scheduler *durable.Scheduler, tool ToolTransitionFunc) {
 		if err != nil {
 			return durable.Transition{}, durable.WrapError(durable.ErrJSON, "encode codemode spec", err)
 		}
-		return durable.NextPhase(Exec, specBytes), nil
+		return durable.NextPhase(intExec, specBytes), nil
 	})
-	scheduler.Register(toolKind, Run, func(ctx context.Context, tc *durable.TaskContext) (durable.Transition, error) {
+	scheduler.Register(toolKind, run, func(ctx context.Context, tc *durable.TaskContext) (durable.Transition, error) {
 		var call toolCallCheckpoint
 		if err := json.Unmarshal(tc.Task.Checkpoint, &call); err != nil {
 			return durable.Transition{}, durable.WrapError(durable.ErrJSON, "decode codemode tool checkpoint", err)
@@ -66,7 +66,7 @@ func RegisterWith(scheduler *durable.Scheduler, tool ToolTransitionFunc) {
 }
 
 func execPhase(ctx context.Context, tc *durable.TaskContext) (durable.Transition, error) {
-	var spec CodeModeSpec
+	var spec codeModeSpec
 	if err := json.Unmarshal(tc.Task.Checkpoint, &spec); err != nil {
 		return durable.Transition{}, durable.WrapError(durable.ErrJSON, "decode codemode spec", err)
 	}
@@ -155,7 +155,7 @@ func execPhase(ctx context.Context, tc *durable.TaskContext) (durable.Transition
 		return durable.Complete(resBytes), nil
 
 	case outcomeTool:
-		child := durable.NewTask(toolKind, Run)
+		child := durable.NewTask(toolKind, run)
 		child.DedupKey = outcome.toolKey
 		cpBytes, err := json.Marshal(outcome.toolCall)
 		if err != nil {
@@ -166,7 +166,7 @@ func execPhase(ctx context.Context, tc *durable.TaskContext) (durable.Transition
 		if err != nil {
 			return durable.Transition{}, err
 		}
-		return durable.WaitChildren(Exec, nil, durable.WaitModeFailFast, []string{spawned.ID}), nil
+		return durable.WaitChildren(intExec, nil, durable.WaitModeFailFast, []string{spawned.ID}), nil
 
 	case outcomeSleep:
 		now := tc.Store.NowMS()

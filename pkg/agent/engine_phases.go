@@ -35,7 +35,7 @@ func (e *Engine) phasePrepare(ctx context.Context, tc *durable.TaskContext, cp *
 		return durable.Transition{}, err
 	}
 	runner := e.ExtensionsSnapshot()
-	obs := func(ev AgentEvent) { e.Emit(conv, tc.Task.ID, ev) }
+	obs := func(ev Event) { e.Emit(conv, tc.Task.ID, ev) }
 	hctx := e.makeHookCtx(tc, cp, brain, obs)
 
 	outcome, err := runner.RunBeforeTurn(ctx, hctx)
@@ -57,7 +57,7 @@ func (e *Engine) phasePrepare(ctx context.Context, tc *durable.TaskContext, cp *
 		if err != nil {
 			return err
 		}
-		estTokens = EstimateTokens(entries)
+		estTokens = estimateTokens(entries)
 		for _, entrie := range slices.Backward(entries) {
 			if entrie.Kind == "pi.compaction" {
 				seq := entrie.Seq
@@ -115,7 +115,7 @@ func (e *Engine) phasePrepare(ctx context.Context, tc *durable.TaskContext, cp *
 				if p.Level == "" {
 					p.Level = "soft"
 				}
-				e.Emit(conv, tc.Task.ID, AgentEvent{
+				e.Emit(conv, tc.Task.ID, Event{
 					Kind:    EventCompacted,
 					Level:   p.Level,
 					Summary: p.Summary,
@@ -126,12 +126,12 @@ func (e *Engine) phasePrepare(ctx context.Context, tc *durable.TaskContext, cp *
 		}
 	}
 
-	return nextPhaseTransition(cp, PhaseGenerate)
+	return nextPhaseTransition(cp, intPhaseGenerate)
 }
 
 func (e *Engine) phaseGenerate(ctx context.Context, tc *durable.TaskContext, cp *checkpoint) (durable.Transition, error) {
 	conv := tc.Task.ConversationID
-	tr, err := LoadTranscript(ctx, e.store, conv)
+	tr, err := loadTranscript(ctx, e.store, conv)
 	if err != nil {
 		return durable.Transition{}, err
 	}
@@ -147,17 +147,17 @@ func (e *Engine) phaseGenerate(ctx context.Context, tc *durable.TaskContext, cp 
 		return durable.Transition{}, durable.NewError(durable.ErrInvalid, "model step limit reached")
 	}
 
-	e.Emit(conv, tc.Task.ID, AgentEvent{Kind: EventTurnStart, Step: cp.Step + 1})
+	e.Emit(conv, tc.Task.ID, Event{Kind: EventTurnStart, Step: cp.Step + 1})
 
 	runner := e.ExtensionsSnapshot()
-	obs := func(ev AgentEvent) { e.Emit(conv, tc.Task.ID, ev) }
+	obs := func(ev Event) { e.Emit(conv, tc.Task.ID, ev) }
 	hctx := e.makeHookCtx(tc, cp, brain, obs)
 
-	agentMsgs, err := TransformContext(ctx, tr.AgentMessages(), runner, hctx)
+	agentMsgs, err := transformContext(ctx, tr.AgentMessages(), runner, hctx)
 	if err != nil {
 		return durable.Transition{}, err
 	}
-	messages := ConvertToLLM(agentMsgs)
+	messages := convertToLLM(agentMsgs)
 	tools, err := e.collectToolSpecs(ctx, conv, brain, runner)
 	if err != nil {
 		return durable.Transition{}, err
@@ -176,9 +176,9 @@ func (e *Engine) phaseGenerate(ctx context.Context, tc *durable.TaskContext, cp 
 		emittedAnyDelta = true
 		switch delta.Kind {
 		case ai.DeltaText:
-			e.Emit(conv, tc.Task.ID, AgentEvent{Kind: EventTextDelta, Delta: delta.Text})
+			e.Emit(conv, tc.Task.ID, Event{Kind: EventTextDelta, Delta: delta.Text})
 		case ai.DeltaReasoning:
-			e.Emit(conv, tc.Task.ID, AgentEvent{Kind: EventReasoningDelta, Delta: delta.Text})
+			e.Emit(conv, tc.Task.ID, Event{Kind: EventReasoningDelta, Delta: delta.Text})
 		}
 	})
 
@@ -191,27 +191,27 @@ func (e *Engine) phaseGenerate(ctx context.Context, tc *durable.TaskContext, cp 
 		if entry != nil {
 			var p compactionEventPayload
 			_ = json.Unmarshal(entry.Payload, &p)
-			e.Emit(conv, tc.Task.ID, AgentEvent{
+			e.Emit(conv, tc.Task.ID, Event{
 				Kind:    EventCompacted,
 				Level:   "overflow",
 				Summary: p.Summary,
 			})
 		}
-		tr2, err := LoadTranscript(ctx, e.store, conv)
+		tr2, err := loadTranscript(ctx, e.store, conv)
 		if err != nil {
 			return durable.Transition{}, err
 		}
-		agentMsgs2, err := TransformContext(ctx, tr2.AgentMessages(), runner, hctx)
+		agentMsgs2, err := transformContext(ctx, tr2.AgentMessages(), runner, hctx)
 		if err != nil {
 			return durable.Transition{}, err
 		}
-		req.Messages = ConvertToLLM(agentMsgs2)
+		req.Messages = convertToLLM(agentMsgs2)
 		resp, callErr = brain.Client.Complete(callCtx, req, func(delta ai.Delta) {
 			switch delta.Kind {
 			case ai.DeltaText:
-				e.Emit(conv, tc.Task.ID, AgentEvent{Kind: EventTextDelta, Delta: delta.Text})
+				e.Emit(conv, tc.Task.ID, Event{Kind: EventTextDelta, Delta: delta.Text})
 			case ai.DeltaReasoning:
-				e.Emit(conv, tc.Task.ID, AgentEvent{Kind: EventReasoningDelta, Delta: delta.Text})
+				e.Emit(conv, tc.Task.ID, Event{Kind: EventReasoningDelta, Delta: delta.Text})
 			}
 		})
 	}
@@ -223,8 +223,8 @@ func (e *Engine) phaseGenerate(ctx context.Context, tc *durable.TaskContext, cp 
 		return durable.Transition{}, durable.NewError(durable.ErrInvalid, callErr.Error())
 	}
 
-	usageTotals := UsageTotalsFromUsage(brain.Model, resp.Usage)
-	payload, err := ModelPayload(&resp.Message, tc.Task.ID)
+	usageTotals := usageTotalsFromUsage(brain.Model, resp.Usage)
+	payload, err := modelPayload(&resp.Message, tc.Task.ID)
 	if err != nil {
 		return durable.Transition{}, err
 	}
@@ -241,9 +241,9 @@ func (e *Engine) phaseGenerate(ctx context.Context, tc *durable.TaskContext, cp 
 	cp.Approved = nil
 	cp.PreDenied = nil
 
-	next := PhaseToolDispatch
+	next := intPhaseToolDispatch
 	if len(cp.Calls) == 0 {
-		next = PhaseYieldCheck
+		next = intPhaseYieldCheck
 	}
 
 	if err := e.store.Write(ctx, func(tx *durable.Tx) error {
@@ -262,7 +262,7 @@ func (e *Engine) phaseGenerate(ctx context.Context, tc *durable.TaskContext, cp 
 		return durable.Transition{}, err
 	}
 
-	e.Emit(conv, tc.Task.ID, AgentEvent{
+	e.Emit(conv, tc.Task.ID, Event{
 		Kind:  EventTurnEnd,
 		Step:  cp.Step,
 		Usage: resp.Usage,
@@ -272,7 +272,7 @@ func (e *Engine) phaseGenerate(ctx context.Context, tc *durable.TaskContext, cp 
 
 func (e *Engine) phaseToolDispatch(ctx context.Context, tc *durable.TaskContext, cp *checkpoint) (durable.Transition, error) {
 	conv := tc.Task.ConversationID
-	tr, err := LoadTranscript(ctx, e.store, conv)
+	tr, err := loadTranscript(ctx, e.store, conv)
 	if err != nil {
 		return durable.Transition{}, err
 	}
@@ -282,7 +282,7 @@ func (e *Engine) phaseToolDispatch(ctx context.Context, tc *durable.TaskContext,
 	}
 	runner := e.ExtensionsSnapshot()
 	extTools := runner.Tools()
-	obs := func(ev AgentEvent) { e.Emit(conv, tc.Task.ID, ev) }
+	obs := func(ev Event) { e.Emit(conv, tc.Task.ID, ev) }
 
 	for cp.Index < len(cp.Calls) {
 		call := cp.Calls[cp.Index]
@@ -300,18 +300,18 @@ func (e *Engine) phaseToolDispatch(ctx context.Context, tc *durable.TaskContext,
 
 		if cp.Parked != nil {
 			parkedID := *cp.Parked
-			signalName := PermissionSignal
+			signalName := permissionSignal
 			if cp.ParkSignal != nil && *cp.ParkSignal != "" {
 				signalName = *cp.ParkSignal
 			}
 			untilMS := cp.ParkUntilMS
-			if tc.Signal != nil && tc.Signal.SignalName == PermissionSignal {
+			if tc.Signal != nil && tc.Signal.SignalName == permissionSignal {
 				var dec permissionDecisionPayload
 				if err := json.Unmarshal(tc.Signal.Payload, &dec); err != nil {
 					return durable.Transition{}, durable.WrapError(durable.ErrJSON, "decode permission decision", err)
 				}
 				if dec.ToolCallID != parkedID {
-					return sleepTransition(PhaseToolDispatch, cp, signalName, untilMS)
+					return sleepTransition(intPhaseToolDispatch, cp, signalName, untilMS)
 				}
 				cp.Parked = nil
 				cp.ParkSignal = nil
@@ -334,7 +334,7 @@ func (e *Engine) phaseToolDispatch(ctx context.Context, tc *durable.TaskContext,
 				cp.ParkSignal = nil
 				cp.ParkUntilMS = nil
 			} else {
-				return sleepTransition(PhaseToolDispatch, cp, signalName, untilMS)
+				return sleepTransition(intPhaseToolDispatch, cp, signalName, untilMS)
 			}
 		}
 
@@ -380,7 +380,7 @@ func (e *Engine) phaseToolDispatch(ctx context.Context, tc *durable.TaskContext,
 				if err := tc.Checkpoint(ctx, cpBytes); err != nil {
 					return durable.Transition{}, err
 				}
-				return sleepTransition(PhaseToolDispatch, cp, out.Signal, out.UntilMS)
+				return sleepTransition(intPhaseToolDispatch, cp, out.Signal, out.UntilMS)
 			case HookDeny:
 				if err := e.recordDeniedTool(ctx, tc, cp, &call, out.Reason, out.Overridable); err != nil {
 					return durable.Transition{}, err
@@ -447,7 +447,7 @@ func (e *Engine) phaseToolDispatch(ctx context.Context, tc *durable.TaskContext,
 		childIDs := make([]string, 0, len(batch))
 		for _, item := range batch {
 			dedup := fmt.Sprintf("%s:s%d:c%s", tc.Task.ID, cp.Step, item.call.ID)
-			child := durable.NewTask(ToolKind, ToolRun)
+			child := durable.NewTask(intToolKind, toolRun)
 			child.DedupKey = dedup
 			childCP, err := json.Marshal(toolTaskCheckpoint{
 				ParentTaskID: tc.Task.ID,
@@ -474,7 +474,7 @@ func (e *Engine) phaseToolDispatch(ctx context.Context, tc *durable.TaskContext,
 		if err != nil {
 			return durable.Transition{}, durable.WrapError(durable.ErrJSON, "marshal wait checkpoint", err)
 		}
-		return durable.WaitChildren(PhaseToolJoin, cpBytes, durable.WaitModeAllSettled, childIDs), nil
+		return durable.WaitChildren(intPhaseToolJoin, cpBytes, durable.WaitModeAllSettled, childIDs), nil
 	}
 
 	cp.Calls = nil
@@ -516,7 +516,7 @@ func (e *Engine) recordDeniedTool(ctx context.Context, tc *durable.TaskContext, 
 	}); err != nil {
 		return err
 	}
-	e.Emit(conv, tc.Task.ID, AgentEvent{
+	e.Emit(conv, tc.Task.ID, Event{
 		Kind:   EventToolEnd,
 		ID:     call.ID,
 		Name:   call.Name,
@@ -568,7 +568,7 @@ func (e *Engine) phaseToolRun(ctx context.Context, tc *durable.TaskContext) (dur
 		return durable.Transition{}, err
 	}
 	if brain == nil {
-		return durable.WaitSignal(ToolRun, nil, AttachedSignal), nil
+		return durable.WaitSignal(toolRun, nil, attachedSignal), nil
 	}
 	if strings.HasPrefix(conv, "worker:") {
 		if err := e.clearAttachedSignals(ctx, tc.Task.ID); err != nil {
@@ -594,7 +594,7 @@ func (e *Engine) phaseToolRun(ctx context.Context, tc *durable.TaskContext) (dur
 
 	if memoBool(tc.Task.Memo, "started") && !replaySafe {
 		msg := "interrupted: tool execution started before crash; inspect workspace before retrying"
-		if status := GitStatusSummary(ctx, brain.Cwd); status != "" {
+		if status := gitStatusSummary(ctx, brain.Cwd); status != "" {
 			msg += "\nworkspace git status:\n" + status
 		}
 		recBytes, err := json.Marshal(toolOutputRecord{
@@ -621,7 +621,7 @@ func (e *Engine) phaseToolRun(ctx context.Context, tc *durable.TaskContext) (dur
 		return durable.Transition{}, err
 	}
 
-	e.Emit(conv, tc.Task.ID, AgentEvent{
+	e.Emit(conv, tc.Task.ID, Event{
 		Kind:      EventToolStart,
 		ID:        tCP.Call.ID,
 		Name:      tCP.Call.Name,
@@ -631,7 +631,7 @@ func (e *Engine) phaseToolRun(ctx context.Context, tc *durable.TaskContext) (dur
 	tctx := &tools.ToolContext{
 		Cancel: ai.CancelTokenFromContext(tc.Context()),
 		OnUpdate: func(upd tools.ToolUpdate) {
-			e.Emit(conv, tCP.ParentTaskID, AgentEvent{
+			e.Emit(conv, tCP.ParentTaskID, Event{
 				Kind: EventToolUpdate,
 				ID:   tCP.Call.ID,
 				Name: tCP.Call.Name,

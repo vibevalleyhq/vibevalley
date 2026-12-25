@@ -41,9 +41,9 @@ func matchesFilter(row *protocol.BaseRow, rule *protocol.BaseFilterRule) bool {
 
 	switch rule.Op {
 	case protocol.BaseFilterOpEmpty:
-		return CellIsEmpty(cellPtr)
+		return cellIsEmpty(cellPtr)
 	case protocol.BaseFilterOpNotEmpty:
-		return !CellIsEmpty(cellPtr)
+		return !cellIsEmpty(cellPtr)
 	case protocol.BaseFilterOpEq, protocol.BaseFilterOpNeq:
 		eq := eqIgnoreASCIICase(text, needle)
 		if !eq && cellPtr != nil && cellPtr.Tag == protocol.BaseCellValueTagStrings {
@@ -64,7 +64,7 @@ func matchesFilter(row *protocol.BaseRow, rule *protocol.BaseFilterRule) bool {
 		if cellPtr == nil {
 			return false
 		}
-		a, okA := CellAsNumber(*cellPtr)
+		a, okA := cellAsNumber(*cellPtr)
 		b, errB := strconv.ParseFloat(strings.TrimSpace(needle), 64)
 		if !okA || errB != nil {
 			return false
@@ -120,7 +120,7 @@ func matchesFilter(row *protocol.BaseRow, rule *protocol.BaseFilterRule) bool {
 		}
 		lo, hi := (*rule.Values)[0], (*rule.Values)[1]
 		if cellPtr != nil {
-			a, okA := CellAsNumber(*cellPtr)
+			a, okA := cellAsNumber(*cellPtr)
 			nLo, errLo := strconv.ParseFloat(strings.TrimSpace(lo), 64)
 			nHi, errHi := strconv.ParseFloat(strings.TrimSpace(hi), 64)
 			if okA && errLo == nil && errHi == nil {
@@ -180,10 +180,10 @@ func compareRows(a, b *protocol.BaseRow, sorts []protocol.BaseSortRule) int {
 		var na, nb float64
 		var okA, okB bool
 		if hasA {
-			na, okA = CellAsNumber(ca)
+			na, okA = cellAsNumber(ca)
 		}
 		if hasB {
-			nb, okB = CellAsNumber(cb)
+			nb, okB = cellAsNumber(cb)
 		}
 		if okA && okB {
 			ord = compareFloat(na, nb)
@@ -265,7 +265,7 @@ func laneCell(kind *protocol.BaseColumnKind, key string) *protocol.BaseCellValue
 
 // BuildBaseGroups partitions rows into lanes grouped by groupColID: one per option in option order,
 // then values encountered in rows, then rows without a value (uncategorized, kept only when non-empty).
-func BuildBaseGroups(
+func buildBaseGroups(
 	columns []protocol.BaseColumn,
 	rows []protocol.BaseRow,
 	groupColID *string,
@@ -352,13 +352,13 @@ func BuildBaseGroups(
 }
 
 // ComputeBaseSummaries computes canonical column summary aggregations.
-func ComputeBaseSummaries(rows []protocol.BaseRow, summaries []protocol.BaseSummaryConfig) []protocol.BaseSummaryResult {
+func computeBaseSummaries(rows []protocol.BaseRow, summaries []protocol.BaseSummaryConfig) []protocol.BaseSummaryResult {
 	out := make([]protocol.BaseSummaryResult, 0, len(summaries))
 	for _, cfg := range summaries {
 		filled := func() int {
 			cnt := 0
 			for i := range rows {
-				if !CellIsEmpty(rowCell(&rows[i], cfg.ColumnId)) {
+				if !cellIsEmpty(rowCell(&rows[i], cfg.ColumnId)) {
 					cnt++
 				}
 			}
@@ -391,7 +391,7 @@ func ComputeBaseSummaries(rows []protocol.BaseRow, summaries []protocol.BaseSumm
 			var nums []float64
 			for i := range rows {
 				if c := rowCell(&rows[i], cfg.ColumnId); c != nil {
-					if n, ok := CellAsNumber(*c); ok {
+					if n, ok := cellAsNumber(*c); ok {
 						nums = append(nums, n)
 					}
 				}
@@ -487,7 +487,7 @@ func cloneBaseColumn(col protocol.BaseColumn) protocol.BaseColumn {
 }
 
 // ProjectBaseView projects structure/base.json from files into a BaseViewSnapshot.
-func ProjectBaseView(
+func projectBaseView(
 	noteID protocol.NoteId,
 	files map[string][]byte,
 	req protocol.BaseViewRequest,
@@ -507,7 +507,7 @@ func ProjectBaseView(
 }
 
 // ProjectBaseViewDoc projects an already-parsed BaseDocument into a BaseViewSnapshot.
-func ProjectBaseViewDoc(
+func projectBaseViewDocImpl(
 	noteID protocol.NoteId,
 	doc *BaseDocument,
 	req protocol.BaseViewRequest,
@@ -638,7 +638,7 @@ func ProjectBaseViewDoc(
 		if columns[i].Kind != protocol.BaseColumnKindRating {
 			continue
 		}
-		rr := RatingRange(columns[i].Constraints)
+		rr := ratingRange(columns[i].Constraints)
 		if columns[i].Constraints == nil {
 			columns[i].Constraints = &protocol.BaseColumnConstraints{}
 		}
@@ -699,25 +699,25 @@ func ProjectBaseViewDoc(
 	}
 
 	hideEmpty := view.HideEmptyGroups != nil && *view.HideEmptyGroups
-	groups := BuildBaseGroups(sheet.Columns, rows, groupColID, hideEmpty)
+	groups := buildBaseGroups(sheet.Columns, rows, groupColID, hideEmpty)
 
 	var summaryCfgs []protocol.BaseSummaryConfig
 	if view.Summaries != nil {
 		summaryCfgs = *view.Summaries
 	}
-	summaries := ComputeBaseSummaries(rows, summaryCfgs)
+	summaries := computeBaseSummaries(rows, summaryCfgs)
 
 	var timeline *protocol.BaseTimeline
 	if view.Kind == protocol.BaseViewKindTimeline {
 		tl := protocol.BaseTimeline{
-			Week:  ProjectBaseTimeline(rows, columns, BaseTimelineScaleWeek),
-			Month: ProjectBaseTimeline(rows, columns, BaseTimelineScaleMonth),
+			Week:  projectBaseTimeline(rows, columns, baseTimelineScaleWeek),
+			Month: projectBaseTimeline(rows, columns, baseTimelineScaleMonth),
 		}
 		timeline = &tl
 	}
 
 	var primaryColID *string
-	if pcol := PrimaryColumn(sheet); pcol != nil {
+	if pcol := primaryColumn(sheet); pcol != nil {
 		primaryColID = new(pcol.ID)
 	}
 

@@ -15,7 +15,7 @@ type kapPendingInteraction struct {
 }
 
 // KapProjector folds Kimi Agent Protocol (KAP) WebSocket frames into OAR events and subagent subscriptions.
-type KapProjector struct {
+type kapProjector struct {
 	AbortRequested bool
 
 	agentPaths         map[string][]string
@@ -37,7 +37,7 @@ type KapProjector struct {
 }
 
 // KapProjectedResult holds the folded output of one KAP WebSocket frame.
-type KapProjectedResult struct {
+type kapProjectedResult struct {
 	FrameType             string
 	AgentPath             []string
 	Events                []core.EventKind
@@ -51,8 +51,8 @@ type KapProjectedResult struct {
 }
 
 // NewKapProjector constructs a fresh KapProjector.
-func NewKapProjector() *KapProjector {
-	return &KapProjector{
+func newKapProjector() *kapProjector {
+	return &kapProjector{
 		agentPaths:         make(map[string][]string),
 		subscribedAgents:   map[string]bool{"main": true},
 		taskAgentByID:      make(map[string]string),
@@ -73,14 +73,14 @@ func NewKapProjector() *KapProjector {
 }
 
 // TaskAgent returns the owning agent_id for taskID (defaulting to "main").
-func (p *KapProjector) TaskAgent(taskID string) string {
+func (p *kapProjector) TaskAgent(taskID string) string {
 	if ag, ok := p.taskAgentByID[taskID]; ok && ag != "" {
 		return ag
 	}
 	return "main"
 }
 
-func (p *KapProjector) recordChildAgent(parentPath []string, callID, childAgentID string, subs *[]string) {
+func (p *kapProjector) recordChildAgent(parentPath []string, callID, childAgentID string, subs *[]string) {
 	if childAgentID == "" || childAgentID == "main" {
 		return
 	}
@@ -95,12 +95,12 @@ func (p *KapProjector) recordChildAgent(parentPath []string, callID, childAgentI
 }
 
 // Feed projects one decoded KAP WebSocket JSON object into KapProjectedResult.
-func (p *KapProjector) Feed(frame map[string]json.RawMessage, mode core.PermissionMode) KapProjectedResult {
+func (p *kapProjector) Feed(frame map[string]json.RawMessage, mode core.PermissionMode) kapProjectedResult {
 	return p.FeedWithPolicy(frame, mode, false, true)
 }
 
 // FeedWithPolicy projects one decoded KAP WebSocket JSON object under explicit permission and question policies.
-func (p *KapProjector) FeedWithPolicy(frame map[string]json.RawMessage, mode core.PermissionMode, inheritPermissions, hostQuestions bool) KapProjectedResult {
+func (p *kapProjector) FeedWithPolicy(frame map[string]json.RawMessage, mode core.PermissionMode, inheritPermissions, hostQuestions bool) kapProjectedResult {
 	frameType, _ := kapStr(frame["type"])
 	if frameType == "" {
 		frameType = "unknown"
@@ -117,7 +117,7 @@ func (p *KapProjector) FeedWithPolicy(frame map[string]json.RawMessage, mode cor
 			agentPath = []string{agentID}
 		}
 	}
-	out := KapProjectedResult{
+	out := kapProjectedResult{
 		FrameType: frameType,
 		AgentPath: agentPath,
 	}
@@ -371,7 +371,7 @@ func (p *KapProjector) FeedWithPolicy(frame map[string]json.RawMessage, mode cor
 	return out
 }
 
-func (p *KapProjector) projectTask(agentID string, agentPath []string, frame map[string]json.RawMessage, out *KapProjectedResult) {
+func (p *kapProjector) projectTask(agentID string, agentPath []string, frame map[string]json.RawMessage, out *kapProjectedResult) {
 	taskID, _ := kapStr(frame["task_id"])
 	if taskID == "" {
 		return
@@ -416,7 +416,7 @@ func (p *KapProjector) projectTask(agentID string, agentPath []string, frame map
 	}
 }
 
-func (p *KapProjector) registerRefs(parentPath []string, callID string, raw json.RawMessage, subs *[]string) {
+func (p *kapProjector) registerRefs(parentPath []string, callID string, raw json.RawMessage, subs *[]string) {
 	if len(bytes.TrimSpace(raw)) == 0 {
 		return
 	}
@@ -430,7 +430,7 @@ func (p *KapProjector) registerRefs(parentPath []string, callID string, raw json
 	}
 }
 
-func (p *KapProjector) projectTurnStart(agentID string, turn map[string]json.RawMessage) {
+func (p *kapProjector) projectTurnStart(agentID string, turn map[string]json.RawMessage) {
 	turnID, _ := kapStr(turn["turn_id"])
 	if turnID == "" {
 		return
@@ -446,7 +446,7 @@ func (p *KapProjector) projectTurnStart(agentID string, turn map[string]json.Raw
 	_ = agentID
 }
 
-func (p *KapProjector) projectTurnEnd(agentID string, turn map[string]json.RawMessage, out *KapProjectedResult) {
+func (p *kapProjector) projectTurnEnd(agentID string, turn map[string]json.RawMessage, out *kapProjectedResult) {
 	turnID, _ := kapStr(turn["turn_id"])
 	if turnID == "" {
 		return
@@ -531,7 +531,7 @@ func (p *KapProjector) projectTurnEnd(agentID string, turn map[string]json.RawMe
 	})
 }
 
-func (p *KapProjector) projectItem(evType string, parentPath []string, turnID string, item map[string]json.RawMessage, out *KapProjectedResult) {
+func (p *kapProjector) projectItem(evType string, parentPath []string, turnID string, item map[string]json.RawMessage, out *kapProjectedResult) {
 	itemID, _ := kapStr(item["item_id"])
 	itemType, _ := kapStr(item["type"])
 	if itemID == "" || itemType == "" {

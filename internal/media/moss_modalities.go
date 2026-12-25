@@ -1,70 +1,9 @@
 package media
 
-// AudioProfile is the negotiated audio/video bitrate preset on media.configure / media.configured.
-type AudioProfile string
-
-const (
-	AudioProfileStandard AudioProfile = "standard"
-	AudioProfileLow      AudioProfile = "low"
-	AudioProfileCustom   AudioProfile = "custom"
-)
-
-// ScenarioPreset controls turn-taking sensitivity in MOSS-Live-1.1 session.scenario.
-type ScenarioPreset string
-
-const (
-	ScenarioEager    ScenarioPreset = "eager"
-	ScenarioNormal   ScenarioPreset = "normal"
-	ScenarioCautious ScenarioPreset = "cautious"
-)
-
 // ScenarioConfig configures turn-taking responsiveness and environment description.
-type ScenarioConfig struct {
+type scenarioConfig struct {
 	Preset      ScenarioPreset `json:"preset,omitempty"`
 	Description string         `json:"description,omitempty"`
-}
-
-// WakePolicyType selects how a paused MOSS-Live-1.1 session wakes from standby.
-type WakePolicyType string
-
-const (
-	WakePolicySpeech          WakePolicyType = "speech"
-	WakePolicySpeechAndVision WakePolicyType = "speech_and_vision"
-	WakePolicyNone            WakePolicyType = "none"
-)
-
-// WakePolicy configures server-side standby wake behavior when idle_timeout_s is enabled.
-type WakePolicy struct {
-	Type         WakePolicyType `json:"type"`
-	VADThreshold *float64       `json:"vad_threshold,omitempty"`
-}
-
-// VideoCodec is a supported realtime video codec negotiated via media.configure / media.configured.
-type VideoCodec string
-
-const (
-	VideoCodecVP8  VideoCodec = "vp8"
-	VideoCodecVP9  VideoCodec = "vp9"
-	VideoCodecH264 VideoCodec = "h264"
-)
-
-// VideoStreamSpec specifies MOSS-Live-1.1 video.stream parameters requested in media.configure
-// (`codecs`) and echoed in media.configured (`codec`).
-type VideoStreamSpec struct {
-	Codecs             []VideoCodec `json:"codecs,omitempty"`
-	Codec              VideoCodec   `json:"codec,omitempty"`
-	FPS                *uint32      `json:"fps,omitempty"`
-	BitrateKbps        *uint32      `json:"bitrate_kbps,omitempty"`
-	KeyframeIntervalMs *uint32      `json:"keyframe_interval_ms,omitempty"`
-	MaxLongSide        *uint32      `json:"max_long_side,omitempty"`
-}
-
-// VideoConfig specifies MOSS-Live-1.1 `video` negotiation and server frame-sampling options.
-type VideoConfig struct {
-	Stream      *VideoStreamSpec `json:"stream,omitempty"`
-	MaxLongSide *uint32          `json:"max_long_side,omitempty"`
-	JPEGQuality *float64         `json:"jpeg_quality,omitempty"`
-	IntervalMs  *uint32          `json:"interval_ms,omitempty"`
 }
 
 // Clone returns a deep copy of VideoConfig.
@@ -149,25 +88,25 @@ func (c VideoConfig) Check() error {
 }
 
 // SessionUsage reports final billing metrics delivered in session.closed.data.usage.
-type SessionUsage struct {
+type sessionUsage struct {
 	AudioDurationMs uint64 `json:"audio_duration_ms"`
 	VideoDurationMs uint64 `json:"video_duration_ms"`
 	WebSearchCount  uint64 `json:"web_search_count"`
 }
 
 // MessageContentPart is one content block in a conversation.item.create message (`input_text` or `input_image`).
-type MessageContentPart struct {
+type messageContentPart struct {
 	Type     string `json:"type"`
 	Text     string `json:"text,omitempty"`
 	ImageURL string `json:"image_url,omitempty"`
 }
 
 // InputTextPart constructs an `input_text` content block.
-func InputTextPart(text string) MessageContentPart {
-	return MessageContentPart{Type: "input_text", Text: text}
+func inputTextPart(text string) messageContentPart {
+	return messageContentPart{Type: "input_text", Text: text}
 }
 
 // InputImagePart constructs an `input_image` content block from a `data:image/<fmt>;base64,...` URL.
-func InputImagePart(dataURL string) MessageContentPart {
-	return MessageContentPart{Type: "input_image", ImageURL: dataURL}
+func inputImagePart(dataURL string) messageContentPart {
+	return messageContentPart{Type: "input_image", ImageURL: dataURL}
 }

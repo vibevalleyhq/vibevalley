@@ -9,27 +9,27 @@ import (
 	"vibevalley.dev/vibevalley/pkg/oar/core"
 )
 
-type ClaudeControlResult struct {
+type claudeControlResult struct {
 	OK    bool
 	Value json.RawMessage
 	Err   string
 }
 
 // ClaudeOutKind classifies a decoded Claude stream-json output.
-type ClaudeOutKind uint8
+type claudeOutKind uint8
 
 const (
-	ClaudeOutEvent ClaudeOutKind = iota + 1
-	ClaudeOutRootActivity
-	ClaudeOutControlResponse
-	ClaudeOutPermission
-	ClaudeOutAsk
-	ClaudeOutPlan
-	ClaudeOutPermissionCancelled
+	claudeOutEvent claudeOutKind = iota + 1
+	claudeOutRootActivity
+	claudeOutControlResponse
+	claudeOutPermission
+	claudeOutAsk
+	claudeOutPlan
+	claudeOutPermissionCancelled
 )
 
 // ClaudeAnsweredInput validates answer against prompt and injects the "answers" object into an AskUserQuestion input JSON.
-func ClaudeAnsweredInput(input json.RawMessage, prompt core.UserQuestionPrompt, answer core.UserQuestionAnswer) (json.RawMessage, error) {
+func claudeAnsweredInput(input json.RawMessage, prompt core.UserQuestionPrompt, answer core.UserQuestionAnswer) (json.RawMessage, error) {
 	obj := map[string]json.RawMessage{}
 	if len(input) > 0 {
 		_ = json.Unmarshal(input, &obj)
@@ -54,12 +54,12 @@ func ClaudeAnsweredInput(input json.RawMessage, prompt core.UserQuestionPrompt, 
 }
 
 // ClaudeOut is one projected item emitted by ClaudeProjector.Feed.
-type ClaudeOut struct {
-	Kind          ClaudeOutKind
+type claudeOut struct {
+	Kind          claudeOutKind
 	AgentPath     []string
 	Event         core.EventKind
 	RequestID     string
-	ControlResult ClaudeControlResult
+	ControlResult claudeControlResult
 	Tool          string
 	Input         json.RawMessage
 	Summary       string
@@ -75,7 +75,7 @@ type claudeToolInfo struct {
 }
 
 // ClaudeProjector folds Claude stream-json stdout lines into OAR events.
-type ClaudeProjector struct {
+type claudeProjector struct {
 	streamedMessages map[string]struct{}
 	streamTools      map[string]string
 	startedTools     map[string]struct{}
@@ -84,8 +84,8 @@ type ClaudeProjector struct {
 	AbortRequested   bool
 }
 
-func NewClaudeProjector() *ClaudeProjector {
-	return &ClaudeProjector{
+func newClaudeProjector() *claudeProjector {
+	return &claudeProjector{
 		streamedMessages: make(map[string]struct{}),
 		streamTools:      make(map[string]string),
 		startedTools:     make(map[string]struct{}),
@@ -93,7 +93,7 @@ func NewClaudeProjector() *ClaudeProjector {
 	}
 }
 
-func (p *ClaudeProjector) agentPath(parentToolUseID *string) []string {
+func (p *claudeProjector) agentPath(parentToolUseID *string) []string {
 	if parentToolUseID == nil || *parentToolUseID == "" {
 		return nil
 	}
@@ -236,7 +236,7 @@ func claudeToolResultParts(raw json.RawMessage) (string, []core.ImageData) {
 }
 
 // Feed projects one Claude stream-json frame into ClaudeOut items.
-func (p *ClaudeProjector) Feed(raw json.RawMessage) []ClaudeOut {
+func (p *claudeProjector) Feed(raw json.RawMessage) []claudeOut {
 	var head struct {
 		Type            string  `json:"type"`
 		ParentToolUseID *string `json:"parent_tool_use_id"`
@@ -244,15 +244,17 @@ func (p *ClaudeProjector) Feed(raw json.RawMessage) []ClaudeOut {
 	if json.Unmarshal(raw, &head) != nil {
 		return nil
 	}
-	var out []ClaudeOut
+	var out []claudeOut
 	switch head.Type {
 	case "stream_event":
 		var msg struct {
 			ParentToolUseID *string `json:"parent_tool_use_id"`
 			Event           *struct {
-				Type         string `json:"type"`
-				Index        *int   `json:"index"`
-				Message      *struct{ ID string `json:"id"` } `json:"message"`
+				Type    string `json:"type"`
+				Index   *int   `json:"index"`
+				Message *struct {
+					ID string `json:"id"`
+				} `json:"message"`
 				ContentBlock *struct {
 					Type string `json:"type"`
 					ID   string `json:"id"`
@@ -282,7 +284,7 @@ func (p *ClaudeProjector) Feed(raw json.RawMessage) []ClaudeOut {
 				p.streamedMessages[msg.Event.Message.ID] = struct{}{}
 			}
 			if len(path) == 0 {
-				out = append(out, ClaudeOut{Kind: ClaudeOutRootActivity})
+				out = append(out, claudeOut{Kind: claudeOutRootActivity})
 			}
 		case "content_block_start":
 			cb := msg.Event.ContentBlock
@@ -291,8 +293,8 @@ func (p *ClaudeProjector) Feed(raw json.RawMessage) []ClaudeOut {
 				p.tools[cb.ID] = claudeToolInfo{name: cb.Name, input: json.RawMessage("null"), agentPath: append([]string(nil), path...)}
 				if _, seen := p.startedTools[cb.ID]; !seen {
 					p.startedTools[cb.ID] = struct{}{}
-					out = append(out, ClaudeOut{
-						Kind:      ClaudeOutEvent,
+					out = append(out, claudeOut{
+						Kind:      claudeOutEvent,
 						AgentPath: append([]string(nil), path...),
 						Event:     core.EventKind{Type: core.EventToolCallStarted, ID: cb.ID, Name: cb.Name, Input: json.RawMessage("null")},
 					})
@@ -303,16 +305,16 @@ func (p *ClaudeProjector) Feed(raw json.RawMessage) []ClaudeOut {
 				switch msg.Event.Delta.Type {
 				case "text_delta":
 					if msg.Event.Delta.Text != "" {
-						out = append(out, ClaudeOut{
-							Kind:      ClaudeOutEvent,
+						out = append(out, claudeOut{
+							Kind:      claudeOutEvent,
 							AgentPath: path,
 							Event:     core.EventKind{Type: core.EventTextDelta, Text: msg.Event.Delta.Text},
 						})
 					}
 				case "thinking_delta":
 					if msg.Event.Delta.Thinking != "" {
-						out = append(out, ClaudeOut{
-							Kind:      ClaudeOutEvent,
+						out = append(out, claudeOut{
+							Kind:      claudeOutEvent,
 							AgentPath: path,
 							Event:     core.EventKind{Type: core.EventThinkingDelta, Text: msg.Event.Delta.Thinking},
 						})
@@ -320,8 +322,8 @@ func (p *ClaudeProjector) Feed(raw json.RawMessage) []ClaudeOut {
 				case "input_json_delta":
 					if msg.Event.Index != nil && msg.Event.Delta.PartialJSON != "" {
 						if callID, ok := p.streamTools[fmt.Sprintf("%s#%d", lane, *msg.Event.Index)]; ok && callID != "" {
-							out = append(out, ClaudeOut{
-								Kind:      ClaudeOutEvent,
+							out = append(out, claudeOut{
+								Kind:      claudeOutEvent,
 								AgentPath: append([]string(nil), path...),
 								Event:     core.EventKind{Type: core.EventToolCallInputDelta, ID: callID, Delta: msg.Event.Delta.PartialJSON},
 							})
@@ -351,7 +353,7 @@ func (p *ClaudeProjector) Feed(raw json.RawMessage) []ClaudeOut {
 		}
 		path := p.agentPath(msg.ParentToolUseID)
 		if len(path) == 0 {
-			out = append(out, ClaudeOut{Kind: ClaudeOutRootActivity})
+			out = append(out, claudeOut{Kind: claudeOutRootActivity})
 		}
 		if msg.Message == nil {
 			return out
@@ -361,16 +363,16 @@ func (p *ClaudeProjector) Feed(raw json.RawMessage) []ClaudeOut {
 			switch blk.Type {
 			case "text":
 				if !streamed && blk.Text != "" {
-					out = append(out, ClaudeOut{
-						Kind:      ClaudeOutEvent,
+					out = append(out, claudeOut{
+						Kind:      claudeOutEvent,
 						AgentPath: append([]string(nil), path...),
 						Event:     core.EventKind{Type: core.EventTextDelta, Text: blk.Text},
 					})
 				}
 			case "thinking":
 				if !streamed && blk.Thinking != "" {
-					out = append(out, ClaudeOut{
-						Kind:      ClaudeOutEvent,
+					out = append(out, claudeOut{
+						Kind:      claudeOutEvent,
 						AgentPath: append([]string(nil), path...),
 						Event:     core.EventKind{Type: core.EventThinkingDelta, Text: blk.Thinking},
 					})
@@ -386,14 +388,14 @@ func (p *ClaudeProjector) Feed(raw json.RawMessage) []ClaudeOut {
 					agentPath: append([]string(nil), path...),
 				}
 				if _, alreadyStarted := p.startedTools[blk.ID]; alreadyStarted {
-					out = append(out, ClaudeOut{
-						Kind:      ClaudeOutEvent,
+					out = append(out, claudeOut{
+						Kind:      claudeOutEvent,
 						AgentPath: append([]string(nil), path...),
 						Event:     core.EventKind{Type: core.EventToolCallInput, ID: blk.ID, Input: in},
 					})
 				} else {
-					out = append(out, ClaudeOut{
-						Kind:      ClaudeOutEvent,
+					out = append(out, claudeOut{
+						Kind:      claudeOutEvent,
 						AgentPath: append([]string(nil), path...),
 						Event:     core.EventKind{Type: core.EventToolCallStarted, ID: blk.ID, Name: blk.Name, Input: in},
 					})
@@ -435,8 +437,8 @@ func (p *ClaudeProjector) Feed(raw json.RawMessage) []ClaudeOut {
 			}
 			ok := !blk.IsError
 			output, images := claudeToolResultParts(blk.Content)
-			out = append(out, ClaudeOut{
-				Kind:      ClaudeOutEvent,
+			out = append(out, claudeOut{
+				Kind:      claudeOutEvent,
 				AgentPath: append([]string(nil), path...),
 				Event: core.EventKind{
 					Type:   core.EventToolCallFinished,
@@ -446,8 +448,8 @@ func (p *ClaudeProjector) Feed(raw json.RawMessage) []ClaudeOut {
 				},
 			})
 			if len(images) > 0 {
-				out = append(out, ClaudeOut{
-					Kind:      ClaudeOutEvent,
+				out = append(out, claudeOut{
+					Kind:      claudeOutEvent,
 					AgentPath: append([]string(nil), path...),
 					Event: core.EventKind{
 						Type:   core.EventToolImages,
@@ -477,8 +479,8 @@ func (p *ClaudeProjector) Feed(raw json.RawMessage) []ClaudeOut {
 				if tur.Type == "create" {
 					change = core.FileCreated
 				}
-				out = append(out, ClaudeOut{
-					Kind:      ClaudeOutEvent,
+				out = append(out, claudeOut{
+					Kind:      claudeOutEvent,
 					AgentPath: append([]string(nil), path...),
 					Event: core.EventKind{
 						Type:   core.EventFileChanged,
@@ -529,8 +531,8 @@ func (p *ClaudeProjector) Feed(raw json.RawMessage) []ClaudeOut {
 			} else {
 				detail = msg.Subtype
 			}
-			out = append(out, ClaudeOut{
-				Kind:  ClaudeOutEvent,
+			out = append(out, claudeOut{
+				Kind:  claudeOutEvent,
 				Event: core.EventKind{Type: core.EventError, Message: detail},
 			})
 		}
@@ -550,8 +552,8 @@ func (p *ClaudeProjector) Feed(raw json.RawMessage) []ClaudeOut {
 			p.lastTotalCost = *msg.TotalCostUSD
 			u.CostUSD = &turn
 		}
-		out = append(out, ClaudeOut{
-			Kind:  ClaudeOutEvent,
+		out = append(out, claudeOut{
+			Kind:  claudeOutEvent,
 			Event: core.EventKind{Type: core.EventTurnFinished, Reason: reason, Usage: u},
 		})
 
@@ -568,29 +570,29 @@ func (p *ClaudeProjector) Feed(raw json.RawMessage) []ClaudeOut {
 			return nil
 		}
 		if msg.Response == nil {
-			out = append(out, ClaudeOut{
-				Kind:          ClaudeOutControlResponse,
-				ControlResult: ClaudeControlResult{Err: "control request failed"},
+			out = append(out, claudeOut{
+				Kind:          claudeOutControlResponse,
+				ControlResult: claudeControlResult{Err: "control request failed"},
 			})
 		} else if msg.Response.Subtype == "success" {
 			val := msg.Response.Response
 			if len(val) == 0 {
 				val = json.RawMessage("null")
 			}
-			out = append(out, ClaudeOut{
-				Kind:          ClaudeOutControlResponse,
+			out = append(out, claudeOut{
+				Kind:          claudeOutControlResponse,
 				RequestID:     msg.Response.RequestID,
-				ControlResult: ClaudeControlResult{OK: true, Value: val},
+				ControlResult: claudeControlResult{OK: true, Value: val},
 			})
 		} else {
 			errMsg := msg.Response.Error
 			if errMsg == "" {
 				errMsg = "control request failed"
 			}
-			out = append(out, ClaudeOut{
-				Kind:          ClaudeOutControlResponse,
+			out = append(out, claudeOut{
+				Kind:          claudeOutControlResponse,
 				RequestID:     msg.Response.RequestID,
-				ControlResult: ClaudeControlResult{Err: errMsg},
+				ControlResult: claudeControlResult{Err: errMsg},
 			})
 		}
 
@@ -623,8 +625,8 @@ func (p *ClaudeProjector) Feed(raw json.RawMessage) []ClaudeOut {
 		}
 		switch req.ToolName {
 		case "AskUserQuestion":
-			out = append(out, ClaudeOut{
-				Kind:      ClaudeOutAsk,
+			out = append(out, claudeOut{
+				Kind:      claudeOutAsk,
 				RequestID: msg.RequestID,
 				AgentPath: path,
 				Input:     in,
@@ -635,8 +637,8 @@ func (p *ClaudeProjector) Feed(raw json.RawMessage) []ClaudeOut {
 				Plan string `json:"plan"`
 			}
 			_ = json.Unmarshal(in, &planIn)
-			out = append(out, ClaudeOut{
-				Kind:      ClaudeOutPlan,
+			out = append(out, claudeOut{
+				Kind:      claudeOutPlan,
 				RequestID: msg.RequestID,
 				AgentPath: path,
 				Input:     in,
@@ -644,8 +646,8 @@ func (p *ClaudeProjector) Feed(raw json.RawMessage) []ClaudeOut {
 			})
 		default:
 			summary := claudePermissionSummary(req.DisplayName, req.ToolName, req.Description, in)
-			out = append(out, ClaudeOut{
-				Kind:        ClaudeOutPermission,
+			out = append(out, claudeOut{
+				Kind:        claudeOutPermission,
 				RequestID:   msg.RequestID,
 				AgentPath:   path,
 				Tool:        req.ToolName,
@@ -660,8 +662,8 @@ func (p *ClaudeProjector) Feed(raw json.RawMessage) []ClaudeOut {
 			RequestID string `json:"request_id"`
 		}
 		if json.Unmarshal(raw, &msg) == nil {
-			out = append(out, ClaudeOut{
-				Kind:      ClaudeOutPermissionCancelled,
+			out = append(out, claudeOut{
+				Kind:      claudeOutPermissionCancelled,
 				RequestID: msg.RequestID,
 			})
 		}
@@ -692,8 +694,8 @@ func (p *ClaudeProjector) Feed(raw json.RawMessage) []ClaudeOut {
 					text = strings.TrimSpace(msg.Stdout)
 				}
 				blocked := msg.Outcome == "blocked" || (msg.ExitCode != nil && *msg.ExitCode == 2)
-				out = append(out, ClaudeOut{
-					Kind: ClaudeOutEvent,
+				out = append(out, claudeOut{
+					Kind: claudeOutEvent,
 					Event: core.EventKind{
 						Type:    core.EventHookNotice,
 						Hook:    msg.HookName,
@@ -704,8 +706,8 @@ func (p *ClaudeProjector) Feed(raw json.RawMessage) []ClaudeOut {
 			}
 		case "status":
 			if mode, ok := claudePermissionModeOf(msg.PermissionMode); ok {
-				out = append(out, ClaudeOut{
-					Kind:  ClaudeOutEvent,
+				out = append(out, claudeOut{
+					Kind:  claudeOutEvent,
 					Event: core.EventKind{Type: core.EventPermissionModeChanged, Mode: mode},
 				})
 			}
@@ -719,8 +721,8 @@ func (p *ClaudeProjector) Feed(raw json.RawMessage) []ClaudeOut {
 				pre = msg.CompactMetadata.PreTokens
 				post = msg.CompactMetadata.PostTokens
 			}
-			out = append(out, ClaudeOut{
-				Kind: ClaudeOutEvent,
+			out = append(out, claudeOut{
+				Kind: claudeOutEvent,
 				Event: core.EventKind{
 					Type:         core.EventContextCompacted,
 					Trigger:      trigger,

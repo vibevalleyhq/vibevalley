@@ -12,7 +12,7 @@ type heatmapCellLabel struct {
 	ink string
 }
 
-func renderHeatmap(spec *ChartSpec, hm *HeatmapSpec, ctx drawCtx, sink drawSink) ChartHitMap {
+func renderHeatmap(spec *Spec, hm *HeatmapSpec, ctx drawCtx, sink drawSink) HitMap {
 	chrome := computeChromeLayout(spec, ctx, nil, resolvedLegendNone)
 	chrome.drawHeader(sink, ctx.tokens)
 
@@ -64,7 +64,7 @@ func renderHeatmap(spec *ChartSpec, hm *HeatmapSpec, ctx drawCtx, sink drawSink)
 	const rightMargin = 10.0
 	gridW := math.Max(chrome.content.Width-leftMargin-rightMargin, 60.0)
 
-	xPlan := ComputeCategoryXPlan(hm.XLabels, gridW, ctx.measurer)
+	xPlan := computeCategoryXPlan(hm.XLabels, gridW, ctx.measurer)
 	xTitleH := 0.0
 	if spec.XAxis.Label != nil && *spec.XAxis.Label != "" {
 		xTitleH = axisTitleFont * 1.6
@@ -113,7 +113,7 @@ func renderHeatmap(spec *ChartSpec, hm *HeatmapSpec, ctx drawCtx, sink drawSink)
 		midpoint = *hm.Midpoint
 	}
 
-	hitMap := NewChartHitMap(ctx.width, ctx.height)
+	hitMap := newChartHitMap(ctx.width, ctx.height)
 	hitMap.SetPlot(grid)
 	hitMap.Categories = append([]string(nil), hm.XLabels...)
 
@@ -129,11 +129,11 @@ func renderHeatmap(spec *ChartSpec, hm *HeatmapSpec, ctx drawCtx, sink drawSink)
 			if valOpt != nil {
 				v := *valOpt
 				t := normalizeHeatmap(v, minV, maxV, isDiverging, midpoint)
-				rgb := InterpolateRamp(ramp, t)
+				rgb := interpolateRamp(ramp, t)
 				hex := rgb.ToHex()
 				sink.rect(x, y, w, h, radius, true, paintFill(hex))
 
-				txt := FormatValue(v, hm.ValueFormat, spec.YAxis.CurrencySymbol, spec.YAxis.Decimals)
+				txt := formatValue(v, hm.ValueFormat, spec.YAxis.CurrencySymbol, spec.YAxis.Decimals)
 				xLbl := ""
 				if cIdx < len(hm.XLabels) {
 					xLbl = hm.XLabels[cIdx]
@@ -147,7 +147,7 @@ func renderHeatmap(spec *ChartSpec, hm *HeatmapSpec, ctx drawCtx, sink drawSink)
 					cat = fmt.Sprintf("%s · %s", xLbl, yLbl)
 				}
 				nr := hitMap.NormRect(x, y, w, h)
-				hitMap.Points = append(hitMap.Points, ChartPointHit{
+				hitMap.Points = append(hitMap.Points, PointHit{
 					SeriesIndex:    rIdx,
 					SeriesName:     yLbl,
 					Category:       cat,
@@ -189,7 +189,7 @@ func renderHeatmap(spec *ChartSpec, hm *HeatmapSpec, ctx drawCtx, sink drawSink)
 	sink.openGroup("y-axis")
 	for rIdx, lbl := range hm.YLabels {
 		cy := grid.Y + (float64(rIdx)+0.5)*cellH
-		text := TruncateText(lbl, maxRowCap, tickFont, false, ctx.measurer)
+		text := truncateText(lbl, maxRowCap, tickFont, false, ctx.measurer)
 		sink.text(grid.X-7.0, cy, text, newTextStyle(ctx.tokens.textFaint, tickFont).withAnchor(textAnchorEnd).withBaseline(baselineCentral))
 	}
 	if spec.YAxis.Label != nil && *spec.YAxis.Label != "" {
@@ -208,7 +208,7 @@ func renderHeatmap(spec *ChartSpec, hm *HeatmapSpec, ctx drawCtx, sink drawSink)
 			continue
 		}
 		cx := grid.X + (float64(cIdx)+0.5)*cellW
-		text := TruncateText(lbl, xPlan.MaxLabelPx, tickFont, false, ctx.measurer)
+		text := truncateText(lbl, xPlan.MaxLabelPx, tickFont, false, ctx.measurer)
 		if xPlan.RotationDeg != nil {
 			sink.text(
 				cx+2.0,
@@ -247,16 +247,16 @@ func renderHeatmap(spec *ChartSpec, hm *HeatmapSpec, ctx drawCtx, sink drawSink)
 		sink.openGroup("color-bar")
 		for i := range steps {
 			t := float64(i) / float64(steps-1)
-			hex := InterpolateRamp(ramp, t).ToHex()
+			hex := interpolateRamp(ramp, t).ToHex()
 			sink.rect(cbX+float64(i)*stepW, cbY, stepW+0.4, cbH, 0, false, paintFill(hex))
 		}
 		sink.rect(cbX, cbY, cbW, cbH, 2.0, true, paintStroke(ctx.tokens.border, 0.8))
 
-		minLbl := FormatValue(minV, hm.ValueFormat, spec.YAxis.CurrencySymbol, spec.YAxis.Decimals)
-		maxLbl := FormatValue(maxV, hm.ValueFormat, spec.YAxis.CurrencySymbol, spec.YAxis.Decimals)
+		minLbl := formatValue(minV, hm.ValueFormat, spec.YAxis.CurrencySymbol, spec.YAxis.Decimals)
+		maxLbl := formatValue(maxV, hm.ValueFormat, spec.YAxis.CurrencySymbol, spec.YAxis.Decimals)
 		sink.text(cbX, cbY+cbH+4.0, minLbl, newTextStyle(ctx.tokens.textFaint, dataLabelFont).withBaseline(baselineHanging))
 		if isDiverging {
-			midLbl := FormatValue(midpoint, hm.ValueFormat, spec.YAxis.CurrencySymbol, spec.YAxis.Decimals)
+			midLbl := formatValue(midpoint, hm.ValueFormat, spec.YAxis.CurrencySymbol, spec.YAxis.Decimals)
 			sink.text(
 				cbX+cbW*0.5,
 				cbY+cbH+4.0,
@@ -282,16 +282,16 @@ func resolveHeatmapRamp(scale HeatmapScale, tokens *paintTokens) []RGB {
 		stops := tokens.palette.DivergingStops()
 		return stops[:]
 	case HeatmapScaleCustom:
-		lo, okLo := ParseRGB(scale.Low)
+		lo, okLo := parseRGB(scale.Low)
 		if !okLo {
-			lo = NewRGB(0xf6, 0xf5, 0xf3)
+			lo = newRGB(0xf6, 0xf5, 0xf3)
 		}
-		hi, okHi := ParseRGB(scale.High)
+		hi, okHi := parseRGB(scale.High)
 		if !okHi {
-			hi = NewRGB(0x4d, 0x7a, 0x2a)
+			hi = newRGB(0x4d, 0x7a, 0x2a)
 		}
 		if scale.Mid != nil {
-			if m, okM := ParseRGB(*scale.Mid); okM {
+			if m, okM := parseRGB(*scale.Mid); okM {
 				return []RGB{lo, m, hi}
 			}
 		}

@@ -14,35 +14,35 @@ import (
 const defaultGraderIterations uint32 = 3
 
 func graderSystemPrompt() string {
-	return Prompts().Grader.ExtensionSystem
+	return prompts().Grader.ExtensionSystem
 }
 
 // ReviewProvider assembles acceptance criteria and deterministic check evidence for GraderExtension.
-type ReviewProvider interface {
-	Review(ctx context.Context, request ReviewRequest) (*OutcomeReview, error)
-	ReviewDetailed(ctx context.Context, request ReviewRequest) (*DetailedOutcomeReview, error)
+type reviewProvider interface {
+	Review(ctx context.Context, request reviewRequest) (*outcomeReview, error)
+	ReviewDetailed(ctx context.Context, request reviewRequest) (*detailedOutcomeReview, error)
 }
 
 // ExplicitReviewProvider grades only turns carrying an explicit Rubric.
-type ExplicitReviewProvider struct{}
+type explicitReviewProvider struct{}
 
-func (ExplicitReviewProvider) Review(_ context.Context, request ReviewRequest) (*OutcomeReview, error) {
+func (explicitReviewProvider) Review(_ context.Context, request reviewRequest) (*outcomeReview, error) {
 	return request.Explicit(), nil
 }
 
-func (p ExplicitReviewProvider) ReviewDetailed(ctx context.Context, request ReviewRequest) (*DetailedOutcomeReview, error) {
+func (p explicitReviewProvider) ReviewDetailed(ctx context.Context, request reviewRequest) (*detailedOutcomeReview, error) {
 	rev, err := p.Review(ctx, request)
 	if err != nil || rev == nil {
 		return nil, err
 	}
-	return &DetailedOutcomeReview{Review: *rev}, nil
+	return &detailedOutcomeReview{Review: *rev}, nil
 }
 
 type preparedReview struct {
 	system                       string
 	input                        json.RawMessage
 	limit                        uint32
-	deterministicChecks          []DeterministicCheckEvidence
+	deterministicChecks          []deterministicCheckEvidence
 	requireDeterministicEvidence bool
 }
 
@@ -55,7 +55,7 @@ type graderInputPayload struct {
 	RubricMarkdown               string                       `json:"rubricMarkdown"`
 	Deliverables                 string                       `json:"deliverables"`
 	EvidenceTruncated            bool                         `json:"evidenceTruncated"`
-	DeterministicChecks          []DeterministicCheckEvidence `json:"deterministicChecks"`
+	DeterministicChecks          []deterministicCheckEvidence `json:"deterministicChecks"`
 	RequireDeterministicEvidence *bool                        `json:"requireDeterministicEvidence,omitempty"`
 	CandidateOutput              string                       `json:"candidateOutput"`
 	Iteration                    uint32                       `json:"iteration"`
@@ -74,7 +74,7 @@ type graderFeedbackEntry struct {
 }
 
 func savedReview(r *durable.Read, reference string, fallback uint32, defaultRequireDeterministic bool) (*preparedReview, error) {
-	agent, err := ReadDocOpt(r, AgentDoc, ConversationScope, reference)
+	agent, err := readDocOpt(r, agentDoc, conversationScope, reference)
 	if err != nil {
 		return nil, err
 	}
@@ -130,7 +130,7 @@ func savedReview(r *durable.Read, reference string, fallback uint32, defaultRequ
 }
 
 // StripJSONFences strips optional surrounding markdown code fences (```json ... ```) from raw model output.
-func StripJSONFences(raw string) string {
+func stripJSONFences(raw string) string {
 	trimmed := strings.TrimSpace(raw)
 	if !strings.HasPrefix(trimmed, "```") {
 		return trimmed
@@ -149,7 +149,7 @@ func StripJSONFences(raw string) string {
 
 // ApplyDeterministicGate overrides verdict.Satisfied to false with explicit unmet items
 // whenever any deterministic check fails or when passing deterministic evidence is required but absent.
-func ApplyDeterministicGate(verdict *RubricVerdict, deterministicChecks []DeterministicCheckEvidence, requireDeterministicEvidence bool) {
+func applyDeterministicGate(verdict *RubricVerdict, deterministicChecks []deterministicCheckEvidence, requireDeterministicEvidence bool) {
 	wasSatisfied := verdict.Satisfied
 	pushUnmet := func(item string) {
 		if !slices.Contains(verdict.UnmetItems, item) {
@@ -195,39 +195,39 @@ func ApplyDeterministicGate(verdict *RubricVerdict, deterministicChecks []Determ
 
 // GraderExtension runs an independent tool-less JSON grading session after each agent run
 // and drives durable retries when the rubric verdict is unsatisfied.
-type GraderExtension struct {
+type graderExtension struct {
 	BaseExtension
-	provider                     ReviewProvider
+	provider                     reviewProvider
 	requireDeterministicEvidence bool
 }
 
 // NewGraderExtension creates a GraderExtension backed by provider.
-func NewGraderExtension(provider ReviewProvider) *GraderExtension {
+func newGraderExtension(provider reviewProvider) *graderExtension {
 	if provider == nil {
-		provider = ExplicitReviewProvider{}
+		provider = explicitReviewProvider{}
 	}
-	return &GraderExtension{
+	return &graderExtension{
 		provider:                     provider,
 		requireDeterministicEvidence: false,
 	}
 }
 
 // DefaultGraderExtension returns a GraderExtension using ExplicitReviewProvider.
-func DefaultGraderExtension() *GraderExtension {
-	return NewGraderExtension(ExplicitReviewProvider{})
+func defaultGraderExtension() *graderExtension {
+	return newGraderExtension(explicitReviewProvider{})
 }
 
 // WithRequireDeterministicEvidence configures whether passing deterministic check evidence is mandatory.
-func (g *GraderExtension) WithRequireDeterministicEvidence(required bool) *GraderExtension {
+func (g *graderExtension) WithRequireDeterministicEvidence(required bool) *graderExtension {
 	g.requireDeterministicEvidence = required
 	return g
 }
 
-func (*GraderExtension) Name() string {
+func (*graderExtension) Name() string {
 	return "grader"
 }
 
-func (g *GraderExtension) prepareReview(ctx context.Context, hctx *DurableHookCtx, reference string, n uint32) (*preparedReview, error) {
+func (g *graderExtension) prepareReview(ctx context.Context, hctx *DurableHookCtx, reference string, n uint32) (*preparedReview, error) {
 	conv := hctx.ConversationID
 	if hctx.Rubric == nil && !strings.HasPrefix(conv, "worker:") {
 		return nil, nil
@@ -249,7 +249,7 @@ func (g *GraderExtension) prepareReview(ctx context.Context, hctx *DurableHookCt
 		return saved, nil
 	}
 
-	detailed, err := g.provider.ReviewDetailed(ctx, ReviewRequest{
+	detailed, err := g.provider.ReviewDetailed(ctx, reviewRequest{
 		Conversation: conv,
 		RequestID:    hctx.RequestID,
 		Prompt:       hctx.Prompt,
@@ -263,7 +263,7 @@ func (g *GraderExtension) prepareReview(ctx context.Context, hctx *DurableHookCt
 	review := detailed.Review
 	deterministicChecks := detailed.DeterministicChecks
 	if deterministicChecks == nil {
-		deterministicChecks = []DeterministicCheckEvidence{}
+		deterministicChecks = []deterministicCheckEvidence{}
 	}
 	requireDet := g.requireDeterministicEvidence || detailed.RequireDeterministicEvidence
 	limit := review.Rubric.MaxIterations
@@ -314,7 +314,7 @@ func (g *GraderExtension) prepareReview(ctx context.Context, hctx *DurableHookCt
 			return err
 		}
 		limitCopy := limit
-		_, err = WriteDoc(tx, AgentDoc, ConversationScope, reference, &AgentState{
+		_, err = writeDoc(tx, agentDoc, conversationScope, reference, &agentState{
 			Role:          "outcome_grader",
 			Model:         "",
 			ReadOnly:      true,
@@ -335,7 +335,7 @@ func (g *GraderExtension) prepareReview(ctx context.Context, hctx *DurableHookCt
 	}, nil
 }
 
-func (g *GraderExtension) OnAfterRun(ctx context.Context, rctx *RunEndCtx) (HookOutcome, error) {
+func (g *graderExtension) OnAfterRun(ctx context.Context, rctx *RunEndCtx) (HookOutcome, error) {
 	hctx := rctx.Hook
 	conv := hctx.ConversationID
 	taskID := hctx.TaskID
@@ -353,7 +353,7 @@ func (g *GraderExtension) OnAfterRun(ctx context.Context, rctx *RunEndCtx) (Hook
 	var existingDoc *durable.Document
 	if err := hctx.Store.Read(ctx, func(r *durable.Read) error {
 		var err error
-		existingDoc, err = r.Document(ConversationScope, reference, "pi.verdict")
+		existingDoc, err = r.Document(conversationScope, reference, "pi.verdict")
 		return err
 	}); err != nil {
 		return HookOutcome{}, err
@@ -365,12 +365,12 @@ func (g *GraderExtension) OnAfterRun(ctx context.Context, rctx *RunEndCtx) (Hook
 			return HookOutcome{}, durable.WrapError(durable.ErrJSON, "decode existing grader verdict", err)
 		}
 	} else {
-		budget, err := CheckBudgetIfConfigured(ctx, hctx.Store, conv, taskID)
+		budget, err := checkBudgetIfConfigured(ctx, hctx.Store, conv, taskID)
 		if err != nil {
 			return HookOutcome{}, err
 		}
 		if budget.Reached {
-			return OutcomePark(BudgetSignal, nil), nil
+			return OutcomePark(budgetSignal, nil), nil
 		}
 		if hctx.Brain == nil {
 			return HookOutcome{}, durable.NewError(durable.ErrInvalid, "grader requires a resolved brain")
@@ -392,7 +392,7 @@ func (g *GraderExtension) OnAfterRun(ctx context.Context, rctx *RunEndCtx) (Hook
 			return HookOutcome{}, durable.NewError(durable.ErrInvalid, err.Error())
 		}
 		raw := resp.Message.ContentText()
-		clean := StripJSONFences(raw)
+		clean := stripJSONFences(raw)
 		if err := json.Unmarshal([]byte(clean), &verdict); err != nil {
 			return HookOutcome{}, durable.WrapError(durable.ErrJSON, "decode grader verdict JSON", err)
 		}
@@ -400,7 +400,7 @@ func (g *GraderExtension) OnAfterRun(ctx context.Context, rctx *RunEndCtx) (Hook
 		if verdict.UnmetItems == nil {
 			verdict.UnmetItems = []string{}
 		}
-		ApplyDeterministicGate(&verdict, review.deterministicChecks, review.requireDeterministicEvidence)
+		applyDeterministicGate(&verdict, review.deterministicChecks, review.requireDeterministicEvidence)
 
 		assistantBytes, err := json.Marshal(graderAssistantEntry{Text: raw})
 		if err != nil {
@@ -410,7 +410,7 @@ func (g *GraderExtension) OnAfterRun(ctx context.Context, rctx *RunEndCtx) (Hook
 		if err != nil {
 			return HookOutcome{}, durable.WrapError(durable.ErrJSON, "marshal grader verdict", err)
 		}
-		totals := UsageTotalsFromUsage(hctx.Brain.Model, resp.Usage)
+		totals := usageTotalsFromUsage(hctx.Brain.Model, resp.Usage)
 
 		if err := hctx.Store.Write(ctx, func(tx *durable.Tx) error {
 			task, err := tx.Task(taskID)
@@ -426,7 +426,7 @@ func (g *GraderExtension) OnAfterRun(ctx context.Context, rctx *RunEndCtx) (Hook
 			if err := totals.Record(tx, reference); err != nil {
 				return err
 			}
-			_, err = tx.PutDocument(ConversationScope, reference, "pi.verdict", verdictBytes)
+			_, err = tx.PutDocument(conversationScope, reference, "pi.verdict", verdictBytes)
 			return err
 		}); err != nil {
 			return HookOutcome{}, err
@@ -441,7 +441,7 @@ func (g *GraderExtension) OnAfterRun(ctx context.Context, rctx *RunEndCtx) (Hook
 		if task.Status != durable.TaskRunning || hctx.TC.IsCancelled() {
 			return durable.NewError(durable.ErrInvalid, "phase no longer owns generation")
 		}
-		_, err = UpdateDoc(tx, GovernanceDoc, ConversationScope, conv, func(gov *GovernanceState) error {
+		_, err = updateDoc(tx, governanceDoc, conversationScope, conv, func(gov *governanceState) error {
 			vCopy := verdict
 			gov.LastRubricVerdict = &vCopy
 			gov.RubricHistory = append(gov.RubricHistory, vCopy)

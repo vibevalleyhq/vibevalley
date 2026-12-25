@@ -10,73 +10,19 @@ import (
 
 const (
 	// MaxReconnectAttempts bounds automatic Session.Resume retries after a live drop.
-	MaxReconnectAttempts uint32 = 3
+	maxReconnectAttempts uint32 = 3
 	// SilentMicWarningTicks is 8 seconds of silent unmuted 20ms ticks before surfacing a mic check hint.
-	SilentMicWarningTicks uint64 = 400
+	silentMicWarningTicks uint64 = 400
 	// IdleHangupTicks is 5 minutes (15,000 * 20ms) of inactivity before auto-hangup.
-	IdleHangupTicks uint64 = 15_000
+	intIdleHangupTicks uint64 = 15_000
 	// DefaultSpeechHoldDuration is the maximum barge-in hold window applied when user speech starts.
-	DefaultSpeechHoldDuration = 3 * time.Second
+	defaultSpeechHoldDuration = 3 * time.Second
 )
 
 var reconnectBackoffMs = [3]time.Duration{
 	800 * time.Millisecond,
 	2000 * time.Millisecond,
 	4000 * time.Millisecond,
-}
-
-// LiveVoicePhase represents the connection lifecycle of a MOSS Live call.
-type LiveVoicePhase string
-
-const (
-	LiveVoicePhaseIdle         LiveVoicePhase = "idle"
-	LiveVoicePhaseConnecting   LiveVoicePhase = "connecting"
-	LiveVoicePhaseLive         LiveVoicePhase = "live"
-	LiveVoicePhaseReconnecting LiveVoicePhase = "reconnecting"
-	LiveVoicePhaseStopping     LiveVoicePhase = "stopping"
-)
-
-// LiveVoiceTurnPhase represents the conversational turn phase during a live call.
-type LiveVoiceTurnPhase string
-
-const (
-	LiveVoiceTurnIdle         LiveVoiceTurnPhase = "idle"
-	LiveVoiceTurnListening    LiveVoiceTurnPhase = "listening"
-	LiveVoiceTurnPaused       LiveVoiceTurnPhase = "paused"
-	LiveVoiceTurnUserSpeaking LiveVoiceTurnPhase = "user_speaking"
-	LiveVoiceTurnThinking     LiveVoiceTurnPhase = "thinking"
-	LiveVoiceTurnSpeaking     LiveVoiceTurnPhase = "speaking"
-	LiveVoiceTurnDelegating   LiveVoiceTurnPhase = "delegating"
-)
-
-// VoiceTrajectoryEvent is one typed entry in the live call conversation trajectory.
-type VoiceTrajectoryEvent struct {
-	Seq      int64  `json:"seq"`
-	Revision int64  `json:"revision"`
-	Time     int64  `json:"time"`
-	Run      string `json:"run"`
-	Kind     string `json:"kind"` // "user_message" | "assistant_message" | "tool_call" | "tool_result"
-	Text     string `json:"text"`
-	Tool     string `json:"tool,omitempty"`
-	Input    string `json:"input,omitempty"`
-	Output   string `json:"output,omitempty"`
-	CallSeq  *int64 `json:"call,omitempty"`
-	OK       *bool  `json:"ok,omitempty"`
-}
-
-// LiveVoiceState is the observable state of a MOSS Live voice call runtime.
-type LiveVoiceState struct {
-	Phase            LiveVoicePhase         `json:"phase"`
-	TurnPhase        LiveVoiceTurnPhase     `json:"turnPhase"`
-	SessionID        string                 `json:"sessionId,omitempty"`
-	Muted            bool                   `json:"muted"`
-	MicLevel         float64                `json:"micLevel"`
-	MicSilentWarning bool                   `json:"micSilentWarning"`
-	ReconnectAttempt uint32                 `json:"reconnectAttempt"`
-	Heard            string                 `json:"heard"`
-	Said             string                 `json:"said"`
-	Problem          *string                `json:"problem,omitempty"`
-	Trajectory       []VoiceTrajectoryEvent `json:"trajectory,omitempty"`
 }
 
 func defaultLiveState() LiveVoiceState {
@@ -110,7 +56,7 @@ func (rt *VoiceRuntime) LiveState(owner string) LiveVoiceState {
 // StartLive starts a full-duplex MOSS Live call, preempting any active TTS speech or ASR dictation.
 func (rt *VoiceRuntime) StartLive(port LiveVoicePort, owner string) (LiveVoiceState, error) {
 	if owner == "" || len(owner) > 128 {
-		return LiveVoiceState{}, &VoiceSessionError{Kind: ErrKindInvalidOwner, Message: "voice call requires an owner ID"}
+		return LiveVoiceState{}, &voiceSessionError{Kind: errKindInvalidOwner, Message: "voice call requires an owner ID"}
 	}
 	st, err := rt.live.TryStart(
 		"voice.live.run",
@@ -122,7 +68,7 @@ func (rt *VoiceRuntime) StartLive(port LiveVoicePort, owner string) (LiveVoiceSt
 				TurnPhase: LiveVoiceTurnIdle,
 			}
 		},
-		func(pair CancelPair) error {
+		func(pair cancelPair) error {
 			return rt.runLiveCall(pair.AbortCtx, port)
 		},
 		func(s *LiveVoiceState, err error) {
@@ -203,18 +149,18 @@ func (rt *VoiceRuntime) SayLive(owner, text string) (LiveVoiceState, error) {
 	tx := rt.userSayTx
 	rt.userSayMu.Unlock()
 	if tx == nil {
-		return LiveVoiceState{}, &VoiceSessionError{Kind: ErrKindWire, Message: "no active MOSS Live call"}
+		return LiveVoiceState{}, &voiceSessionError{Kind: errKindWire, Message: "no active MOSS Live call"}
 	}
 	select {
 	case tx <- trimmed:
 		return rt.LiveState(owner), nil
 	default:
-		return LiveVoiceState{}, &VoiceSessionError{Kind: ErrKindWire, Message: "MOSS Live message queue is full"}
+		return LiveVoiceState{}, &voiceSessionError{Kind: errKindWire, Message: "MOSS Live message queue is full"}
 	}
 }
 
 // VoiceTrajectoryLog tracks bounded conversation events with consecutive VAD-split user turn merging.
-type VoiceTrajectoryLog struct {
+type voiceTrajectoryLog struct {
 	events                []VoiceTrajectoryEvent
 	nextSeq               int64
 	turnIdx               uint64
@@ -226,18 +172,18 @@ type VoiceTrajectoryLog struct {
 	callSeqByID           map[string]int64
 }
 
-func (l *VoiceTrajectoryLog) allocSeq() int64 {
+func (l *voiceTrajectoryLog) allocSeq() int64 {
 	l.nextSeq++
 	return l.nextSeq
 }
 
-func (l *VoiceTrajectoryLog) monotonicNow() int64 {
+func (l *voiceTrajectoryLog) monotonicNow() int64 {
 	now := max(time.Now().UnixMilli(), l.lastTimeMs)
 	l.lastTimeMs = now
 	return now
 }
 
-func (l *VoiceTrajectoryLog) runID() string {
+func (l *voiceTrajectoryLog) runID() string {
 	idx := l.turnIdx
 	if idx == 0 {
 		idx = 1
@@ -245,7 +191,7 @@ func (l *VoiceTrajectoryLog) runID() string {
 	return fmt.Sprintf("voice-turn-%d", idx)
 }
 
-func (l *VoiceTrajectoryLog) trim() {
+func (l *voiceTrajectoryLog) trim() {
 	const maxEvents = 240
 	if len(l.events) > maxEvents {
 		dropN := len(l.events) - maxEvents
@@ -259,14 +205,14 @@ func (l *VoiceTrajectoryLog) trim() {
 	}
 }
 
-func (l *VoiceTrajectoryLog) snapshot() []VoiceTrajectoryEvent {
+func (l *voiceTrajectoryLog) snapshot() []VoiceTrajectoryEvent {
 	out := make([]VoiceTrajectoryEvent, len(l.events))
 	copy(out, l.events)
 	return out
 }
 
 // UpsertUser appends or updates the current user turn, merging consecutive VAD-split user segments.
-func (l *VoiceTrajectoryLog) UpsertUser(text string, isFinal bool) ([]VoiceTrajectoryEvent, bool) {
+func (l *voiceTrajectoryLog) UpsertUser(text string, isFinal bool) ([]VoiceTrajectoryEvent, bool) {
 	trimmed := strings.TrimSpace(text)
 	if trimmed == "" {
 		return nil, false
@@ -330,7 +276,7 @@ func (l *VoiceTrajectoryLog) UpsertUser(text string, isFinal bool) ([]VoiceTraje
 }
 
 // UpsertAssistant appends or updates the current assistant turn.
-func (l *VoiceTrajectoryLog) UpsertAssistant(text string, isFinal bool) ([]VoiceTrajectoryEvent, bool) {
+func (l *voiceTrajectoryLog) UpsertAssistant(text string, isFinal bool) ([]VoiceTrajectoryEvent, bool) {
 	trimmed := strings.TrimSpace(text)
 	if trimmed == "" {
 		return nil, false
@@ -375,7 +321,7 @@ func (l *VoiceTrajectoryLog) UpsertAssistant(text string, isFinal bool) ([]Voice
 }
 
 // RecordToolCall records an inbound tool or delegation call.
-func (l *VoiceTrajectoryLog) RecordToolCall(call ToolCall) []VoiceTrajectoryEvent {
+func (l *voiceTrajectoryLog) RecordToolCall(call ToolCall) []VoiceTrajectoryEvent {
 	now := l.monotonicNow()
 	if l.turnIdx == 0 {
 		l.turnIdx = 1
@@ -404,7 +350,7 @@ func (l *VoiceTrajectoryLog) RecordToolCall(call ToolCall) []VoiceTrajectoryEven
 }
 
 // RecordToolResult records a tool or delegation completion result.
-func (l *VoiceTrajectoryLog) RecordToolResult(callID, output string, isError bool) []VoiceTrajectoryEvent {
+func (l *voiceTrajectoryLog) RecordToolResult(callID, output string, isError bool) []VoiceTrajectoryEvent {
 	now := l.monotonicNow()
 	if l.turnIdx == 0 {
 		l.turnIdx = 1
@@ -435,7 +381,7 @@ func (l *VoiceTrajectoryLog) RecordToolResult(callID, output string, isError boo
 }
 
 // CallAudio abstracts full-duplex call audio I/O for live calls (production & tests).
-type CallAudio interface {
+type callAudio interface {
 	Start(outputSampleRate uint32) error
 	Microphone() ([]byte, error)
 	Append(pcm []byte) error
@@ -483,26 +429,26 @@ func (rt *VoiceRuntime) runLiveCall(ctx context.Context, port LiveVoicePort) err
 
 	host, err := InstalledAudioHost()
 	if err != nil {
-		return &VoiceSessionError{Kind: ErrKindAudio, Cause: err}
+		return &voiceSessionError{Kind: errKindAudio, Cause: err}
 	}
 	lease, err := host.ReserveForCall()
 	if err != nil {
-		return &VoiceSessionError{Kind: ErrKindAudio, Cause: err}
+		return &voiceSessionError{Kind: errKindAudio, Cause: err}
 	}
 	audio := &nativeCallAudio{host: host, lease: lease}
 	defer audio.Stop()
 
 	grant, err := port.Grant()
 	if err != nil {
-		return &VoiceSessionError{Kind: ErrKindHost, Cause: err}
+		return &voiceSessionError{Kind: errKindHost, Cause: err}
 	}
 	line, err := port.MossLine()
 	if err != nil {
-		return &VoiceSessionError{Kind: ErrKindHost, Cause: err}
+		return &voiceSessionError{Kind: errKindHost, Cause: err}
 	}
 	voiceCall, err := port.Start(grant.Channel, grant.UID)
 	if err != nil {
-		return &VoiceSessionError{Kind: ErrKindHost, Cause: err}
+		return &voiceSessionError{Kind: errKindHost, Cause: err}
 	}
 	defer port.Stop(voiceCall.AgentID)
 
@@ -520,7 +466,7 @@ func (rt *VoiceRuntime) runLiveCall(ctx context.Context, port LiveVoicePort) err
 
 	setup := line.Setup()
 	outgoing := line.TakeOutgoing()
-	handler := NewCallMossHandler(audio, &liveCallHooks{
+	handler := newCallMossHandler(audio, &liveCallHooks{
 		rt:      rt,
 		port:    port,
 		agentID: voiceCall.AgentID,
@@ -537,8 +483,8 @@ func (rt *VoiceRuntime) runLiveCall(ctx context.Context, port LiveVoicePort) err
 			if isWireCancelled(connErr) {
 				return nil
 			}
-			if attempt == 0 || attempt >= MaxReconnectAttempts {
-				return &VoiceSessionError{Kind: ErrKindWire, Message: connErr.Error(), Cause: connErr}
+			if attempt == 0 || attempt >= maxReconnectAttempts {
+				return &voiceSessionError{Kind: errKindWire, Message: connErr.Error(), Cause: connErr}
 			}
 			idx := min(int(attempt-1), len(reconnectBackoffMs)-1)
 			wait := reconnectBackoffMs[idx]
@@ -559,14 +505,14 @@ func (rt *VoiceRuntime) runLiveCall(ctx context.Context, port LiveVoicePort) err
 			continue
 		}
 
-		end, runErr := RunMossSession(ctx, sink, source, setup, outgoing, handler)
+		end, runErr := runMossSession(ctx, sink, source, setup, outgoing, handler)
 		if runErr != nil {
 			if isWireCancelled(runErr) {
 				return nil
 			}
-			return &VoiceSessionError{Kind: ErrKindWire, Message: runErr.Error(), Cause: runErr}
+			return &voiceSessionError{Kind: errKindWire, Message: runErr.Error(), Cause: runErr}
 		}
-		if end.Kind == SessionEndClean {
+		if end.Kind == sessionEndClean {
 			return nil
 		}
 		if ctx.Err() != nil {
@@ -580,10 +526,10 @@ func (rt *VoiceRuntime) runLiveCall(ctx context.Context, port LiveVoicePort) err
 			continue
 		}
 		attempt++
-		if attempt > MaxReconnectAttempts {
-			return &VoiceSessionError{
-				Kind:    ErrKindWire,
-				Message: fmt.Sprintf("MOSS Live disconnected after %d reconnect attempts: %s", MaxReconnectAttempts, end.Reason),
+		if attempt > maxReconnectAttempts {
+			return &voiceSessionError{
+				Kind:    errKindWire,
+				Message: fmt.Sprintf("MOSS Live disconnected after %d reconnect attempts: %s", maxReconnectAttempts, end.Reason),
 			}
 		}
 		idx := min(int(attempt-1), len(reconnectBackoffMs)-1)

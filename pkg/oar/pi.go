@@ -24,31 +24,31 @@ const (
 )
 
 // PiRuntime drives the Pi coding agent CLI via `pi --mode rpc` (JSONL stdin/stdout).
-type PiRuntime struct{}
+type piRuntime struct{}
 
-func NewPiRuntime() *PiRuntime { return &PiRuntime{} }
+func newPiRuntime() *piRuntime { return &piRuntime{} }
 
-func (r *PiRuntime) ID() string          { return piRuntimeID }
-func (r *PiRuntime) DisplayName() string { return "Pi" }
-func (r *PiRuntime) RefusedOptions() []core.RefusableOption {
+func (r *piRuntime) ID() string          { return piRuntimeID }
+func (r *piRuntime) DisplayName() string { return "Pi" }
+func (r *piRuntime) RefusedOptions() []core.RefusableOption {
 	return core.RuntimeRefusedOptions(piRuntimeID)
 }
-func (r *PiRuntime) ProbesStartAgent() bool { return false }
+func (r *piRuntime) ProbesStartAgent() bool { return false }
 
-func (r *PiRuntime) Capabilities() core.Capabilities {
+func (r *piRuntime) Capabilities() core.Capabilities {
 	spec, _ := core.LookupRuntimeSpec(piRuntimeID)
 	return spec.Capabilities
 }
 
-func (r *PiRuntime) Installation(ctx context.Context) core.Installation {
+func (r *piRuntime) Installation(ctx context.Context) core.Installation {
 	return core.ProbeInstallationWith(ctx, piRuntimeID, nil)
 }
 
-func (r *PiRuntime) AccountUsage(_ context.Context) (core.AccountUsage, error) {
+func (r *piRuntime) AccountUsage(_ context.Context) (core.AccountUsage, error) {
 	return core.AccountUsage{}, core.UnsupportedError("account_usage", "pi does not expose a single-provider account quota endpoint")
 }
 
-func (r *PiRuntime) ListModels(ctx context.Context) ([]core.ModelInfo, error) {
+func (r *piRuntime) ListModels(ctx context.Context) ([]core.ModelInfo, error) {
 	bin, err := core.RequireBinary(piRuntimeID)
 	if err != nil {
 		return nil, err
@@ -187,7 +187,7 @@ func (r *PiRuntime) ListModels(ctx context.Context) ([]core.ModelInfo, error) {
 }
 
 // Open starts a long-lived `pi --mode rpc` session wrapped in core.CoreSession.
-func (r *PiRuntime) Open(ctx context.Context, opts core.SessionOptions) (core.Session, error) {
+func (r *piRuntime) Open(ctx context.Context, opts core.SessionOptions) (core.Session, error) {
 	if err := opts.Prepare(piRuntimeID); err != nil {
 		return nil, err
 	}

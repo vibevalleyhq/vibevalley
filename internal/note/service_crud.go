@@ -10,7 +10,7 @@ import (
 )
 
 // Create initializes a new managed note directory, immutable v1 snapshot, CRDT snapshot, and host record.
-func (m *NoteManager) Create(ctx context.Context, maker Maker, req protocol.NoteRequest) (protocol.Note, error) {
+func (m *Service) Create(ctx context.Context, maker Maker, req protocol.NoteRequest) (protocol.Note, error) {
 	title, err := m.checkTitle(req.Title)
 	if err != nil {
 		return protocol.Note{}, err
@@ -100,7 +100,7 @@ func (m *NoteManager) Create(ctx context.Context, maker Maker, req protocol.Note
 		summary = &s
 	}
 	meta := CommitMetaForMaker(maker, summary, at)
-	doc := NewCollabDoc()
+	doc := newCollabDoc()
 	if err := ingestFilesIntoDoc(doc, initRes.Raw, nil); err != nil {
 		_ = m.Storage.DeleteDirectory(string(id))
 		return protocol.Note{}, err
@@ -116,15 +116,15 @@ func (m *NoteManager) Create(ctx context.Context, maker Maker, req protocol.Note
 		return protocol.Note{}, internalErr("export snapshot on create", err)
 	}
 
-	preview := ExtractNotePreview(ty, initRes.Raw)
+	preview := extractNotePreview(ty, initRes.Raw)
 	byName := m.actorName(maker.By)
 	noteMsg := cleanOptStr(req.Note)
 	paths := make([]string, len(initRes.Metas))
 	for i, fm := range initRes.Metas {
 		paths[i] = fm.Path
 	}
-	parsedLinks := ExtractNoteParsedLinks(id, title, ty, initRes.Raw)
-	if err := m.host.CreateNote(ctx, NoteCreateCommit{
+	parsedLinks := extractNoteParsedLinks(id, title, ty, initRes.Raw)
+	if err := m.host.CreateNote(ctx, CreateCommit{
 		Note: NewNote{
 			ID:        id,
 			Title:     title,
@@ -165,13 +165,13 @@ func (m *NoteManager) Create(ctx context.Context, maker Maker, req protocol.Note
 }
 
 // Version creates a new immutable version snapshot (optionally writing entry content first).
-func (m *NoteManager) Version(ctx context.Context, maker Maker, req protocol.NoteVersionRequest) (protocol.Note, error) {
+func (m *Service) Version(ctx context.Context, maker Maker, req protocol.NoteVersionRequest) (protocol.Note, error) {
 	meta := CommitMetaForMaker(maker, req.Note, m.host.Now())
 	return m.VersionWithMeta(ctx, maker, req, meta)
 }
 
 // VersionWithMeta creates an immutable version snapshot using explicit CommitMeta.
-func (m *NoteManager) VersionWithMeta(ctx context.Context, maker Maker, req protocol.NoteVersionRequest, meta crdt.CommitMeta) (protocol.Note, error) {
+func (m *Service) VersionWithMeta(ctx context.Context, maker Maker, req protocol.NoteVersionRequest, meta crdt.CommitMeta) (protocol.Note, error) {
 	m.FlushPendingWrites(ctx, req.ID)
 	row, err := m.row(ctx, req.ID)
 	if err != nil {
@@ -230,7 +230,7 @@ func (m *NoteManager) VersionWithMeta(ctx context.Context, maker Maker, req prot
 }
 
 // Update mutates note metadata (title, parentId, sortOrder, inTree, issue) with cycle-free PageTree checks.
-func (m *NoteManager) Update(ctx context.Context, req protocol.NoteUpdateRequest) (protocol.Note, error) {
+func (m *Service) Update(ctx context.Context, req protocol.NoteUpdateRequest) (protocol.Note, error) {
 	m.FlushPendingWrites(ctx, req.ID)
 	unlock, err := m.docLocks.Lock(ctx, req.ID)
 	if err != nil {
@@ -282,16 +282,16 @@ func (m *NoteManager) Update(ctx context.Context, req protocol.NoteUpdateRequest
 	}
 
 	if touchTree {
-		allNotes, err := m.host.ListNotes(ctx, NoteListFilter{Kind: NoteListFilterAll, Limit: 100_000})
+		allNotes, err := m.host.ListNotes(ctx, ListFilter{Kind: NoteListFilterAll, Limit: 100_000})
 		if err != nil {
 			return protocol.Note{}, err
 		}
-		treeMap := make(map[protocol.NoteId]PageTreeNode, len(allNotes))
+		treeMap := make(map[protocol.NoteId]pageTreeNode, len(allNotes))
 		for _, n := range allNotes {
 			inTree := n.InTree
-			treeMap[n.ID] = PageTreeNode{ID: n.ID, ParentID: n.ParentID, SortOrder: n.SortOrder, InTree: &inTree}
+			treeMap[n.ID] = pageTreeNode{ID: n.ID, ParentID: n.ParentID, SortOrder: n.SortOrder, InTree: &inTree}
 		}
-		if err := ValidatePageTreeMove(treeMap, row.ID, nextParent); err != nil {
+		if err := validatePageTreeMove(treeMap, row.ID, nextParent); err != nil {
 			return protocol.Note{}, err
 		}
 	}
@@ -309,7 +309,7 @@ func (m *NoteManager) Update(ctx context.Context, req protocol.NoteUpdateRequest
 		}
 	}
 
-	if err := m.host.UpdateNoteMeta(ctx, NoteMetaUpdate{
+	if err := m.host.UpdateNoteMeta(ctx, MetaUpdate{
 		NoteID:           row.ID,
 		NewTitle:         newTitle,
 		InTree:           req.InTree,
@@ -326,7 +326,7 @@ func (m *NoteManager) Update(ctx context.Context, req protocol.NoteUpdateRequest
 }
 
 // MoveInTree moves a note in the PageTree with cycle-free validation.
-func (m *NoteManager) MoveInTree(ctx context.Context, req protocol.NoteTreeMoveRequest) (protocol.Note, error) {
+func (m *Service) MoveInTree(ctx context.Context, req protocol.NoteTreeMoveRequest) (protocol.Note, error) {
 	parentStr := ""
 	if req.ParentId != nil {
 		parentStr = string(*req.ParentId)
@@ -341,7 +341,7 @@ func (m *NoteManager) MoveInTree(ctx context.Context, req protocol.NoteTreeMoveR
 
 // Delete promotes any direct children to the deleted note's parent (preventing orphans),
 // removes live & snapshot directories, evicts caches, and deletes the host record.
-func (m *NoteManager) Delete(ctx context.Context, id protocol.NoteId) error {
+func (m *Service) Delete(ctx context.Context, id protocol.NoteId) error {
 	m.FlushPendingWrites(ctx, id)
 	unlock, err := m.docLocks.Lock(ctx, id)
 	if err != nil {
@@ -355,20 +355,20 @@ func (m *NoteManager) Delete(ctx context.Context, id protocol.NoteId) error {
 	}
 
 	// Promote direct children before deleting parent.
-	allNotes, err := m.host.ListNotes(ctx, NoteListFilter{Kind: NoteListFilterAll, Limit: 100_000})
+	allNotes, err := m.host.ListNotes(ctx, ListFilter{Kind: NoteListFilterAll, Limit: 100_000})
 	if err != nil {
 		return err
 	}
-	treeMap := make(map[protocol.NoteId]PageTreeNode, len(allNotes))
+	treeMap := make(map[protocol.NoteId]pageTreeNode, len(allNotes))
 	for _, n := range allNotes {
 		inTree := n.InTree
-		treeMap[n.ID] = PageTreeNode{ID: n.ID, ParentID: n.ParentID, SortOrder: n.SortOrder, InTree: &inTree}
+		treeMap[n.ID] = pageTreeNode{ID: n.ID, ParentID: n.ParentID, SortOrder: n.SortOrder, InTree: &inTree}
 	}
-	if plan, pErr := PlanPageTreeDelete(treeMap, row.ID); pErr == nil {
+	if plan, pErr := planPageTreeDelete(treeMap, row.ID); pErr == nil {
 		at := m.host.Now()
 		for _, childID := range plan.PromotedChildID {
 			childNode := treeMap[childID]
-			if err := m.host.UpdateNoteMeta(ctx, NoteMetaUpdate{
+			if err := m.host.UpdateNoteMeta(ctx, MetaUpdate{
 				NoteID:       childID,
 				HasTreeOrder: true,
 				ParentID:     plan.NewChildParent,
@@ -395,7 +395,7 @@ func (m *NoteManager) Delete(ctx context.Context, id protocol.NoteId) error {
 }
 
 // SetCover sets, repositions, or clears a note cover image.
-func (m *NoteManager) SetCover(ctx context.Context, req protocol.NoteCoverSetRequest) (*protocol.NoteCover, error) {
+func (m *Service) SetCover(ctx context.Context, req protocol.NoteCoverSetRequest) (*protocol.NoteCover, error) {
 	m.FlushPendingWrites(ctx, req.ID)
 	unlock, err := m.docLocks.Lock(ctx, req.ID)
 	if err != nil {
@@ -468,7 +468,7 @@ func (m *NoteManager) SetCover(ctx context.Context, req protocol.NoteCoverSetReq
 }
 
 // Get returns a hydrated wire protocol.Note (including versions, preview, and cover).
-func (m *NoteManager) Get(ctx context.Context, id protocol.NoteId) (protocol.Note, error) {
+func (m *Service) Get(ctx context.Context, id protocol.NoteId) (protocol.Note, error) {
 	row, err := m.row(ctx, id)
 	if err != nil {
 		return protocol.Note{}, err
@@ -481,21 +481,21 @@ func (m *NoteManager) Get(ctx context.Context, id protocol.NoteId) (protocol.Not
 }
 
 // List lists notes filtered by channel, issue, parentId, or noteType.
-func (m *NoteManager) List(ctx context.Context, req protocol.NoteListRequest) ([]protocol.Note, error) {
-	var filter NoteListFilter
+func (m *Service) List(ctx context.Context, req protocol.NoteListRequest) ([]protocol.Note, error) {
+	var filter ListFilter
 	switch {
 	case req.Channel != nil && strings.TrimSpace(*req.Channel) != "":
-		filter = NoteListFilter{Kind: NoteListFilterInChannel, Channel: strings.TrimSpace(*req.Channel), NoteType: req.NoteType}
+		filter = ListFilter{Kind: NoteListFilterInChannel, Channel: strings.TrimSpace(*req.Channel), NoteType: req.NoteType}
 	case req.Issue != nil && strings.TrimSpace(*req.Issue) != "":
 		issueID, err := m.issueIDForRef(ctx, *req.Issue)
 		if err != nil {
 			return nil, err
 		}
-		filter = NoteListFilter{Kind: NoteListFilterForIssue, IssueID: issueID, NoteType: req.NoteType}
+		filter = ListFilter{Kind: NoteListFilterForIssue, IssueID: issueID, NoteType: req.NoteType}
 	case req.ParentId != nil:
-		filter = NoteListFilter{Kind: NoteListFilterChildren, ParentID: req.ParentId, NoteType: req.NoteType}
+		filter = ListFilter{Kind: NoteListFilterChildren, ParentID: req.ParentId, NoteType: req.NoteType}
 	default:
-		filter = NoteListFilter{Kind: NoteListFilterAll, NoteType: req.NoteType, Limit: 1000}
+		filter = ListFilter{Kind: NoteListFilterAll, NoteType: req.NoteType, Limit: 1000}
 	}
 	rows, err := m.host.ListNotes(ctx, filter)
 	if err != nil {
@@ -517,7 +517,7 @@ func (m *NoteManager) List(ctx context.Context, req protocol.NoteListRequest) ([
 }
 
 // Read reads the primary entry file (or directory summary) of a note at live head or a version.
-func (m *NoteManager) Read(ctx context.Context, req protocol.NoteReadRequest) (protocol.NoteContent, error) {
+func (m *Service) Read(ctx context.Context, req protocol.NoteReadRequest) (protocol.NoteContent, error) {
 	if req.Version == nil {
 		m.FlushPendingWrites(ctx, req.ID)
 	}
@@ -551,7 +551,7 @@ func (m *NoteManager) Read(ctx context.Context, req protocol.NoteReadRequest) (p
 	}, nil
 }
 
-func (m *NoteManager) hydrateNote(row *NoteRow, vers []VersionRow) protocol.Note {
+func (m *Service) hydrateNote(row *Row, vers []VersionRow) protocol.Note {
 	wireVers := make([]protocol.NoteVersion, len(vers))
 	for i, v := range vers {
 		noteStr := ""

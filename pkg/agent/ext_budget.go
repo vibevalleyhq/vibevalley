@@ -9,10 +9,10 @@ import (
 )
 
 // BudgetSignal is the durable signal name delivered when a conversation's budget is updated.
-const BudgetSignal = "budget.updated"
+const budgetSignal = "budget.updated"
 
 // Budget aliases BudgetSnapshot for Rust-parity ergonomic imports.
-type Budget = BudgetSnapshot
+type intBudget = intBudgetSnapshot
 
 func satAddInt64(a, b int64) int64 {
 	if b > 0 && a > math.MaxInt64-b {
@@ -26,7 +26,7 @@ func satAddInt64(a, b int64) int64 {
 
 // TreeSpend sums cost_micros across conv and its entire descendant tree of tasks,
 // child tasks, and task-owned conversations (subagents, graders, OAR child tasks).
-func TreeSpend(r *durable.Read, conv string) (int64, error) {
+func treeSpend(r *durable.Read, conv string) (int64, error) {
 	conversations := []string{conv}
 	seenConversations := make(map[string]struct{})
 	seenTasks := make(map[string]struct{})
@@ -40,7 +40,7 @@ func TreeSpend(r *durable.Read, conv string) (int64, error) {
 		}
 		seenConversations[id] = struct{}{}
 
-		convUsage, err := ReadDoc(r, UsageDoc, ConversationScope, id)
+		convUsage, err := readDoc(r, usageDoc, conversationScope, id)
 		if err != nil {
 			return 0, err
 		}
@@ -60,7 +60,7 @@ func TreeSpend(r *durable.Read, conv string) (int64, error) {
 			}
 			seenTasks[task.ID] = struct{}{}
 
-			taskUsage, err := ReadDoc(r, UsageDoc, TaskScope, task.ID)
+			taskUsage, err := readDoc(r, usageDoc, taskScope, task.ID)
 			if err != nil {
 				return 0, err
 			}
@@ -87,19 +87,19 @@ func TreeSpend(r *durable.Read, conv string) (int64, error) {
 	return total, nil
 }
 
-func budgetSnapshot(r *durable.Read, conv string, maxCostMicros int64) (Budget, error) {
-	spent, err := TreeSpend(r, conv)
+func budgetSnapshot(r *durable.Read, conv string, maxCostMicros int64) (intBudget, error) {
+	spent, err := treeSpend(r, conv)
 	if err != nil {
-		return Budget{}, err
+		return intBudget{}, err
 	}
-	return Budget{
+	return intBudget{
 		SpentMicros:   spent,
 		MaxCostMicros: maxCostMicros,
 		Reached:       maxCostMicros > 0 && spent >= maxCostMicros,
 	}, nil
 }
 
-func budgetStateEqual(prev, next *GovernanceState) bool {
+func budgetStateEqual(prev, next *governanceState) bool {
 	if prev.Status != next.Status {
 		return false
 	}
@@ -119,8 +119,8 @@ func budgetStateEqual(prev, next *GovernanceState) bool {
 }
 
 // SetBudget updates the budget ceiling for conv and optionally delivers BudgetSignal to taskID.
-func SetBudget(ctx context.Context, store *durable.Store, _ *durable.Scheduler, conv, taskID string, maxCostMicros int64) (Budget, error) {
-	var snap Budget
+func setBudget(ctx context.Context, store *durable.Store, _ *durable.Scheduler, conv, taskID string, maxCostMicros int64) (intBudget, error) {
+	var snap intBudget
 	err := store.Write(ctx, func(tx *durable.Tx) error {
 		if _, err := tx.Conversation(conv); err != nil {
 			return err
@@ -135,7 +135,7 @@ func SetBudget(ctx context.Context, store *durable.Store, _ *durable.Scheduler, 
 			}
 		}
 
-		gov, err := ReadDoc(tx.Read, GovernanceDoc, ConversationScope, conv)
+		gov, err := readDoc(tx.Read, governanceDoc, conversationScope, conv)
 		if err != nil {
 			return err
 		}
@@ -154,7 +154,7 @@ func SetBudget(ctx context.Context, store *durable.Store, _ *durable.Scheduler, 
 			return err
 		}
 		snapCopy := snap
-		gov.Budget = &BudgetConfig{MaxCostMicros: maxCostMicros}
+		gov.Budget = &budgetConfig{MaxCostMicros: maxCostMicros}
 		gov.BudgetSnapshot = &snapCopy
 		if snap.Reached {
 			gov.Status = "budget_reached"
@@ -164,13 +164,13 @@ func SetBudget(ctx context.Context, store *durable.Store, _ *durable.Scheduler, 
 
 		var rev int64
 		if !budgetStateEqual(&prev, &gov) {
-			doc, err := WriteDoc(tx, GovernanceDoc, ConversationScope, conv, &gov)
+			doc, err := writeDoc(tx, governanceDoc, conversationScope, conv, &gov)
 			if err != nil {
 				return err
 			}
 			rev = doc.Rev
 		} else {
-			doc, err := tx.Document(ConversationScope, conv, GovernanceDoc.Kind)
+			doc, err := tx.Document(conversationScope, conv, governanceDoc.Kind)
 			if err != nil {
 				return err
 			}
@@ -184,43 +184,43 @@ func SetBudget(ctx context.Context, store *durable.Store, _ *durable.Scheduler, 
 			if err != nil {
 				return durable.WrapError(durable.ErrJSON, "marshal budget snapshot", err)
 			}
-			if _, _, err := tx.SendSignal(taskID, BudgetSignal, fmt.Sprintf("budget:%d", rev), rawSnap); err != nil {
+			if _, _, err := tx.SendSignal(taskID, budgetSignal, fmt.Sprintf("budget:%d", rev), rawSnap); err != nil {
 				return err
 			}
 		}
 		return nil
 	})
 	if err != nil {
-		return Budget{}, err
+		return intBudget{}, err
 	}
 	return snap, nil
 }
 
 type budgetAlertPayload struct {
-	Kind           string `json:"kind"`
-	TaskID         string `json:"taskId"`
-	ConversationID string `json:"conversationId"`
-	Title          string `json:"title"`
-	Payload        Budget `json:"payload"`
-	CreatedAtMS    int64  `json:"createdAtMs"`
+	Kind           string    `json:"kind"`
+	TaskID         string    `json:"taskId"`
+	ConversationID string    `json:"conversationId"`
+	Title          string    `json:"title"`
+	Payload        intBudget `json:"payload"`
+	CreatedAtMS    int64     `json:"createdAtMs"`
 }
 
 // CheckBudget evaluates conv's tree spend against its configured budget within tx,
 // recording a budget_reached alert and persisting updated GovernanceDoc state when changed.
-func CheckBudget(tx *durable.Tx, conv, taskID string) (Budget, error) {
-	govPtr, err := ReadDocOpt(tx.Read, GovernanceDoc, ConversationScope, conv)
+func checkBudget(tx *durable.Tx, conv, taskID string) (intBudget, error) {
+	govPtr, err := readDocOpt(tx.Read, governanceDoc, conversationScope, conv)
 	if err != nil {
-		return Budget{}, err
+		return intBudget{}, err
 	}
 	if govPtr == nil || govPtr.Budget == nil || govPtr.Budget.MaxCostMicros <= 0 {
-		return Budget{}, nil
+		return intBudget{}, nil
 	}
 	gov := *govPtr
 	maxCost := gov.Budget.MaxCostMicros
 
 	snap, err := budgetSnapshot(tx.Read, conv, maxCost)
 	if err != nil {
-		return Budget{}, err
+		return intBudget{}, err
 	}
 	nextStatus := "active"
 	if snap.Reached {
@@ -238,10 +238,10 @@ func CheckBudget(tx *durable.Tx, conv, taskID string) (Budget, error) {
 			CreatedAtMS:    tx.NowMS,
 		})
 		if err != nil {
-			return Budget{}, durable.WrapError(durable.ErrJSON, "marshal budget alert", err)
+			return intBudget{}, durable.WrapError(durable.ErrJSON, "marshal budget alert", err)
 		}
 		if _, err := tx.Alert(conv, rawAlert); err != nil {
-			return Budget{}, err
+			return intBudget{}, err
 		}
 	}
 
@@ -249,8 +249,8 @@ func CheckBudget(tx *durable.Tx, conv, taskID string) (Budget, error) {
 		snapCopy := snap
 		gov.Status = nextStatus
 		gov.BudgetSnapshot = &snapCopy
-		if _, err := WriteDoc(tx, GovernanceDoc, ConversationScope, conv, &gov); err != nil {
-			return Budget{}, err
+		if _, err := writeDoc(tx, governanceDoc, conversationScope, conv, &gov); err != nil {
+			return intBudget{}, err
 		}
 	}
 	return snap, nil
@@ -258,54 +258,54 @@ func CheckBudget(tx *durable.Tx, conv, taskID string) (Budget, error) {
 
 // CheckBudgetIfConfigured checks budget via a read-only fast path so conversations
 // without a configured budget never open an empty write transaction.
-func CheckBudgetIfConfigured(ctx context.Context, store *durable.Store, conv, taskID string) (Budget, error) {
+func checkBudgetIfConfigured(ctx context.Context, store *durable.Store, conv, taskID string) (intBudget, error) {
 	var configured bool
 	if err := store.Read(ctx, func(r *durable.Read) error {
-		gov, err := ReadDocOpt(r, GovernanceDoc, ConversationScope, conv)
+		gov, err := readDocOpt(r, governanceDoc, conversationScope, conv)
 		if err != nil {
 			return err
 		}
 		configured = gov != nil && gov.Budget != nil && gov.Budget.MaxCostMicros > 0
 		return nil
 	}); err != nil {
-		return Budget{}, err
+		return intBudget{}, err
 	}
 	if !configured {
-		return Budget{}, nil
+		return intBudget{}, nil
 	}
-	var snap Budget
+	var snap intBudget
 	err := store.Write(ctx, func(tx *durable.Tx) error {
 		var err error
-		snap, err = CheckBudget(tx, conv, taskID)
+		snap, err = checkBudget(tx, conv, taskID)
 		return err
 	})
 	if err != nil {
-		return Budget{}, err
+		return intBudget{}, err
 	}
 	return snap, nil
 }
 
 // BudgetExtension enforces per-conversation tree spend limits before each generation turn.
-type BudgetExtension struct {
+type budgetExtension struct {
 	BaseExtension
 }
 
 // NewBudgetExtension creates a BudgetExtension.
-func NewBudgetExtension() *BudgetExtension {
-	return &BudgetExtension{}
+func newBudgetExtension() *budgetExtension {
+	return &budgetExtension{}
 }
 
-func (*BudgetExtension) Name() string {
+func (*budgetExtension) Name() string {
 	return "budget"
 }
 
-func (*BudgetExtension) OnBeforeTurn(ctx context.Context, hctx *DurableHookCtx) (HookOutcome, error) {
-	snap, err := CheckBudgetIfConfigured(ctx, hctx.Store, hctx.ConversationID, hctx.TaskID)
+func (*budgetExtension) OnBeforeTurn(ctx context.Context, hctx *DurableHookCtx) (HookOutcome, error) {
+	snap, err := checkBudgetIfConfigured(ctx, hctx.Store, hctx.ConversationID, hctx.TaskID)
 	if err != nil {
 		return HookOutcome{}, err
 	}
 	if snap.Reached {
-		return OutcomePark(BudgetSignal, nil), nil
+		return OutcomePark(budgetSignal, nil), nil
 	}
 	return OutcomeContinue(), nil
 }

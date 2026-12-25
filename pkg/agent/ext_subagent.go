@@ -15,87 +15,87 @@ import (
 const subagentSettledSignal = "pi.submission_settled"
 
 // SpawnAgentArgs decodes arguments for the `spawn_agent` tool.
-type SpawnAgentArgs struct {
+type spawnAgentArgs struct {
 	Brief string  `json:"brief" desc:"Clear, self-contained instructions for what the helper should do and report back."`
 	Label *string `json:"label,omitempty" desc:"Optional short label for the helper task."`
 }
 
 // SpawnAgentDetails carries structured metadata for a completed subagent call.
-type SpawnAgentDetails struct {
+type spawnAgentDetails struct {
 	ChildConversationID string `json:"childConversationId"`
 	Output              string `json:"output"`
 }
 
 // SpawnAgent is the typed tool declaration for durable subagent delegation.
-type SpawnAgent struct {
+type spawnAgent struct {
 	Parent string
 }
 
-func (*SpawnAgent) Name() string {
+func (*spawnAgent) Name() string {
 	return "spawn_agent"
 }
 
-func (*SpawnAgent) Description() string {
-	return Prompts().Subagent.SpawnDescription
+func (*spawnAgent) Description() string {
+	return prompts().Subagent.SpawnDescription
 }
 
-func (*SpawnAgent) Replay() tools.ReplayPolicy {
+func (*spawnAgent) Replay() tools.ReplayPolicy {
 	return tools.ReplaySafe
 }
 
-func (*SpawnAgent) ExecuteTyped(_ context.Context, _ SpawnAgentArgs, _ *tools.ToolContext) (tools.TypedToolOutput[SpawnAgentDetails], error) {
-	return tools.TypedToolOutput[SpawnAgentDetails]{}, tools.NewToolExecutionError("spawn_agent requires the durable engine dispatcher")
+func (*spawnAgent) ExecuteTyped(_ context.Context, _ spawnAgentArgs, _ *tools.ToolContext) (tools.TypedToolOutput[spawnAgentDetails], error) {
+	return tools.TypedToolOutput[spawnAgentDetails]{}, tools.NewToolExecutionError("spawn_agent requires the durable engine dispatcher")
 }
 
 // SubagentExtension dispatches `spawn_agent` tool calls into isolated durable child conversations.
-type SubagentExtension struct {
+type subagentExtension struct {
 	BaseExtension
 	parent      string
 	exposeTools bool
 }
 
 // NewSubagentExtension creates a SubagentExtension using parent as the delegating agent name.
-func NewSubagentExtension(parent string) *SubagentExtension {
-	return &SubagentExtension{
+func newSubagentExtension(parent string) *subagentExtension {
+	return &subagentExtension{
 		parent:      parent,
 		exposeTools: true,
 	}
 }
 
 // DefaultSubagentExtension creates a SubagentExtension named "VibeValley" with global tools enabled.
-func DefaultSubagentExtension() *SubagentExtension {
-	return NewSubagentExtension("VibeValley")
+func defaultSubagentExtension() *subagentExtension {
+	return newSubagentExtension("VibeValley")
 }
 
 // WithoutGlobalTools hides `spawn_agent` from the global tool list while retaining hooks and dispatch.
-func (s *SubagentExtension) WithoutGlobalTools() *SubagentExtension {
+func (s *subagentExtension) WithoutGlobalTools() *subagentExtension {
 	s.exposeTools = false
 	return s
 }
 
-func (s *SubagentExtension) helperSystem() string {
-	return RenderPrompt(Prompts().Subagent.HelperSystem, PromptVar{Key: "parent", Value: s.parent})
+func (s *subagentExtension) helperSystem() string {
+	return renderPrompt(prompts().Subagent.HelperSystem, promptVar{Key: "parent", Value: s.parent})
 }
 
-func (*SubagentExtension) Name() string {
+func (*subagentExtension) Name() string {
 	return "subagent"
 }
 
-func (s *SubagentExtension) Tools() []tools.Tool {
+func (s *subagentExtension) Tools() []tools.Tool {
 	if !s.exposeTools {
 		return nil
 	}
-	return []tools.Tool{tools.AdaptTypedTool(&SpawnAgent{Parent: s.parent})}
+	return []tools.Tool{tools.AdaptTypedTool(&spawnAgent{Parent: s.parent})}
 }
 
-func (*SubagentExtension) OnBeforeTool(_ context.Context, tctx *ToolCallHookCtx) (HookOutcome, error) {
+func (*subagentExtension) OnBeforeTool(_ context.Context, tctx *ToolCallHookCtx) (HookOutcome, error) {
 	if tctx.ToolName == "spawn_agent" && strings.HasPrefix(tctx.Hook.ConversationID, "subagent:") {
 		return OutcomeDeny("helpers cannot nest spawn_agent", false), nil
 	}
 	return OutcomeContinue(), nil
 }
 
-func (s *SubagentExtension) DispatchTool(ctx context.Context, call *ai.ToolCall, tc *durable.TaskContext, engine *Engine) (bool, durable.Transition, error) {
+func (s *subagentExtension) DispatchTool(ctx context.Context, call *ai.ToolCall, tc *durable.TaskContext, engine *Engine) (bool, durable.Transition, error) {
 	if call.Name != "spawn_agent" {
 		return false, durable.Transition{}, nil
 	}
@@ -108,7 +108,7 @@ func lastAssistantAnswer(r *durable.Read, conv string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	tr := Transcript{
+	tr := intTranscript{
 		ConversationID: conv,
 		Entries:        entries,
 	}
@@ -126,18 +126,18 @@ type submissionResultFields struct {
 	Error  *string `json:"error"`
 }
 
-func (s *SubagentExtension) dispatchSpawn(ctx context.Context, call *ai.ToolCall, tc *durable.TaskContext, engine *Engine) (durable.Transition, error) {
+func (s *subagentExtension) dispatchSpawn(ctx context.Context, call *ai.ToolCall, tc *durable.TaskContext, engine *Engine) (durable.Transition, error) {
 	if handled, tr, err := engine.CheckDispatchedMemo(tc); handled {
 		return tr, err
 	}
 
-	var args SpawnAgentArgs
+	var args spawnAgentArgs
 	if err := json.Unmarshal([]byte(call.Arguments), &args); err != nil {
 		return engine.CompleteDispatchedTool(ctx, tc, call, fmt.Sprintf("invalid arguments for `spawn_agent`: %v", err), true)
 	}
 	brief := strings.TrimSpace(args.Brief)
 	if brief == "" {
-		return engine.CompleteDispatchedTool(ctx, tc, call, Prompts().Subagent.EmptyBrief, true)
+		return engine.CompleteDispatchedTool(ctx, tc, call, prompts().Subagent.EmptyBrief, true)
 	}
 
 	parentConv := tc.Task.ConversationID
@@ -208,8 +208,8 @@ func (s *SubagentExtension) dispatchSpawn(ctx context.Context, call *ai.ToolCall
 				childTID = "gen-" + sub.ID
 			}
 			if strings.TrimSpace(answerText) == "" {
-				emptyOutput := Prompts().Subagent.EmptyOutput
-				engine.Emit(parentConv, toolTaskID, AgentEvent{
+				emptyOutput := prompts().Subagent.EmptyOutput
+				engine.Emit(parentConv, toolTaskID, Event{
 					Kind:                EventSubagentStatusChanged,
 					ChildConversationID: childConv,
 					TaskID:              childTID,
@@ -218,7 +218,7 @@ func (s *SubagentExtension) dispatchSpawn(ctx context.Context, call *ai.ToolCall
 				})
 				return engine.CompleteDispatchedTool(ctx, tc, call, emptyOutput, true)
 			}
-			engine.Emit(parentConv, toolTaskID, AgentEvent{
+			engine.Emit(parentConv, toolTaskID, Event{
 				Kind:                EventSubagentStatusChanged,
 				ChildConversationID: childConv,
 				TaskID:              childTID,
@@ -237,14 +237,14 @@ func (s *SubagentExtension) dispatchSpawn(ctx context.Context, call *ai.ToolCall
 			if err := json.Unmarshal(sub.Result, &fields); err == nil && fields.Error != nil && *fields.Error != "" {
 				errMsg = *fields.Error
 			}
-			engine.Emit(parentConv, toolTaskID, AgentEvent{
+			engine.Emit(parentConv, toolTaskID, Event{
 				Kind:                EventSubagentStatusChanged,
 				ChildConversationID: childConv,
 				TaskID:              childTID,
 				Status:              "errored",
 				Message:             errMsg,
 			})
-			rendered := RenderPrompt(Prompts().Subagent.Failed, PromptVar{Key: "err", Value: errMsg})
+			rendered := renderPrompt(prompts().Subagent.Failed, promptVar{Key: "err", Value: errMsg})
 			return engine.CompleteDispatchedTool(ctx, tc, call, rendered, true)
 
 		case durable.SubmissionQueued, durable.SubmissionPlaced:
@@ -253,7 +253,7 @@ func (s *SubagentExtension) dispatchSpawn(ctx context.Context, call *ai.ToolCall
 	}
 
 	system := s.helperSystem()
-	engine.Emit(parentConv, toolTaskID, AgentEvent{
+	engine.Emit(parentConv, toolTaskID, Event{
 		Kind:      EventToolStart,
 		ID:        call.ID,
 		Name:      call.Name,
@@ -279,7 +279,7 @@ func (s *SubagentExtension) dispatchSpawn(ctx context.Context, call *ai.ToolCall
 	if args.Label != nil {
 		label = *args.Label
 	}
-	engine.Emit(parentConv, toolTaskID, AgentEvent{
+	engine.Emit(parentConv, toolTaskID, Event{
 		Kind:                 EventSubagentSpawned,
 		ParentConversationID: parentConv,
 		ChildConversationID:  childConv,
@@ -287,7 +287,7 @@ func (s *SubagentExtension) dispatchSpawn(ctx context.Context, call *ai.ToolCall
 		Label:                label,
 		Brief:                brief,
 	})
-	engine.Emit(parentConv, toolTaskID, AgentEvent{
+	engine.Emit(parentConv, toolTaskID, Event{
 		Kind:                EventSubagentStatusChanged,
 		ChildConversationID: childConv,
 		TaskID:              childTask.ID,

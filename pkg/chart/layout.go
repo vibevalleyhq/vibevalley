@@ -14,14 +14,6 @@ const (
 	dataLabelFont = 10.0
 )
 
-// Rect is an axis-aligned rectangle in chart pixel coordinates.
-type Rect struct {
-	X      float64
-	Y      float64
-	Width  float64
-	Height float64
-}
-
 func (r Rect) Right() float64   { return r.X + r.Width }
 func (r Rect) Bottom() float64  { return r.Y + r.Height }
 func (r Rect) CenterX() float64 { return r.X + r.Width*0.5 }
@@ -100,14 +92,14 @@ type chromeLayout struct {
 	content       Rect
 }
 
-func computeChromeLayout(spec *ChartSpec, ctx drawCtx, legendItems []legendItem, defaultLegend resolvedLegend) chromeLayout {
+func computeChromeLayout(spec *Spec, ctx drawCtx, legendItems []legendItem, defaultLegend resolvedLegend) chromeLayout {
 	usableW := math.Max(ctx.width-padX*2.0, 80.0)
 	var titleLines, subtitleLines []string
 	if spec.Title != nil {
-		titleLines = WrapText(*spec.Title, usableW, titleFont, true, ctx.measurer)
+		titleLines = wrapText(*spec.Title, usableW, titleFont, true, ctx.measurer)
 	}
 	if spec.Subtitle != nil {
-		subtitleLines = WrapText(*spec.Subtitle, usableW, subtitleFont, false, ctx.measurer)
+		subtitleLines = wrapText(*spec.Subtitle, usableW, subtitleFont, false, ctx.measurer)
 	}
 
 	titleLH := titleFont * 1.32
@@ -157,7 +149,7 @@ func computeChromeLayout(spec *ChartSpec, ctx drawCtx, legendItems []legendItem,
 		maxLegendW := clampFloat(usableW*0.30, 84.0, 190.0)
 		longest := 0.0
 		for _, item := range legendItems {
-			trunc := TruncateText(item.label, maxLegendW-22.0, legendFont, false, ctx.measurer)
+			trunc := truncateText(item.label, maxLegendW-22.0, legendFont, false, ctx.measurer)
 			w := 18.0 + ctx.measurer.Measure(trunc, legendFont, false).Width
 			if w > longest {
 				longest = w
@@ -287,7 +279,7 @@ func packHorizontalLegend(items []legendItem, maxWidth float64, measurer TextMea
 		if item.swatch == swatchLine {
 			swatchW = 17.0
 		}
-		label := TruncateText(item.label, maxItemText, legendFont, false, measurer)
+		label := truncateText(item.label, maxItemText, legendFont, false, measurer)
 		itemW := swatchW + measurer.Measure(label, legendFont, false).Width
 
 		nextW := itemW
@@ -319,7 +311,7 @@ func packHorizontalLegend(items []legendItem, maxWidth float64, measurer TextMea
 }
 
 // CategoryXPlan is the label layout plan for a horizontal category X axis (rotation + stride thinning).
-type CategoryXPlan struct {
+type categoryXPlan struct {
 	RotationDeg *float64
 	Stride      int
 	LabelHeight float64
@@ -327,9 +319,9 @@ type CategoryXPlan struct {
 }
 
 // ComputeCategoryXPlan computes category X axis rotation and stride thinning.
-func ComputeCategoryXPlan(categories []string, plotWidth float64, measurer TextMeasurer) CategoryXPlan {
+func computeCategoryXPlan(categories []string, plotWidth float64, measurer TextMeasurer) categoryXPlan {
 	if measurer == nil {
-		measurer = DefaultTextMeasurer{}
+		measurer = defaultTextMeasurer{}
 	}
 	count := max(len(categories), 1)
 	slot := math.Max(plotWidth/float64(count), 1.0)
@@ -344,7 +336,7 @@ func ComputeCategoryXPlan(categories []string, plotWidth float64, measurer TextM
 	}
 
 	if maxW+6.0 <= slot {
-		return CategoryXPlan{
+		return categoryXPlan{
 			RotationDeg: nil,
 			Stride:      1,
 			LabelHeight: tickFont * 1.45,
@@ -361,7 +353,7 @@ func ComputeCategoryXPlan(categories []string, plotWidth float64, measurer TextM
 	}
 	projH := clampFloat(maxW*math.Sin(angleRad)+tickFont*math.Cos(angleRad), 24.0, 96.0)
 
-	return CategoryXPlan{
+	return categoryXPlan{
 		RotationDeg: &angleDeg,
 		Stride:      stride,
 		LabelHeight: projH,
@@ -373,14 +365,14 @@ type cartesianAxes struct {
 	xAxis       *AxisSpec
 	yAxis       *AxisSpec
 	y2Axis      *AxisSpec
-	yScale      *NumericScale
-	y2Scale     *NumericScale
+	yScale      *intNumericScale
+	y2Scale     *intNumericScale
 	xCategories []string
 	hasXCat     bool
-	xScale      *NumericScale
+	xScale      *intNumericScale
 }
 
-func computeCartesianPlot(content Rect, axes *cartesianAxes, measurer TextMeasurer) (Rect, *CategoryXPlan) {
+func computeCartesianPlot(content Rect, axes *cartesianAxes, measurer TextMeasurer) (Rect, *categoryXPlan) {
 	maxYTickW := 20.0
 	for _, s := range axes.yScale.TickLabels {
 		w := measurer.Measure(s, tickFont, false).Width
@@ -418,9 +410,9 @@ func computeCartesianPlot(content Rect, axes *cartesianAxes, measurer TextMeasur
 	}
 
 	plotW := math.Max(content.Width-leftMargin-rightMargin, 60.0)
-	var xPlan *CategoryXPlan
+	var xPlan *categoryXPlan
 	if axes.hasXCat {
-		p := ComputeCategoryXPlan(axes.xCategories, plotW, measurer)
+		p := computeCategoryXPlan(axes.xCategories, plotW, measurer)
 		xPlan = &p
 	}
 

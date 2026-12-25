@@ -9,35 +9,19 @@ import (
 
 const (
 	// MAX_DELEGATION_ID_BYTES is the maximum UTF-8 byte length of a delegation id.
-	MAX_DELEGATION_ID_BYTES = IDBytes
+	max_delegation_id_bytes = idBytes
 	// MAX_CONTENT_CHARS is the maximum Unicode scalar count in a delegation objective or append payload.
-	MAX_CONTENT_CHARS = AppendChars
+	max_content_chars = appendChars
 	// MAX_CONTEXT_LINES is the maximum recent conversation turns carried on a delegated task.
-	MAX_CONTEXT_LINES = 6
+	max_context_lines = 6
 	// MAX_CONTEXT_ROLE_BYTES is the maximum UTF-8 byte length of a context line role name.
-	MAX_CONTEXT_ROLE_BYTES = 64
+	max_context_role_bytes = 64
 	// MAX_CONTEXT_CONTENT_CHARS is the maximum Unicode scalar count in one context line.
-	MAX_CONTEXT_CONTENT_CHARS = 600
+	max_context_content_chars = 600
 )
-
-// TaskPurpose indicates why MOSS delegated work to the client runner.
-type TaskPurpose string
-
-const (
-	// TaskPurposeTask is a background long-running task; conversation continues concurrently.
-	TaskPurposeTask TaskPurpose = "task"
-	// TaskPurposeReasoning means the current turn waits briefly (timeout_ms) for the result.
-	TaskPurposeReasoning TaskPurpose = "reasoning"
-)
-
-// ContextLine is one recent dialogue excerpt attached to a delegated Task.
-type ContextLine struct {
-	Role    string `json:"role"`
-	Content string `json:"content"`
-}
 
 // Task is an immutable delegated task handed to a TaskRunner.
-type DelegatedTask struct {
+type delegatedTask struct {
 	SessionID    string        `json:"session_id"`
 	DelegationID string        `json:"delegation_id"`
 	Objective    string        `json:"objective"`
@@ -46,7 +30,7 @@ type DelegatedTask struct {
 }
 
 // Clone returns a deep copy of Task.
-func (t DelegatedTask) Clone() DelegatedTask {
+func (t delegatedTask) Clone() delegatedTask {
 	cp := t
 	if t.Context != nil {
 		cp.Context = make([]ContextLine, len(t.Context))
@@ -55,30 +39,8 @@ func (t DelegatedTask) Clone() DelegatedTask {
 	return cp
 }
 
-// OutboundFrameKind identifies the variant of an OutboundFrame.
-type OutboundFrameKind string
-
-const (
-	OutboundAttachSession      OutboundFrameKind = "attach_session"
-	OutboundThinkingAppend     OutboundFrameKind = "session.thinking.append"
-	OutboundCommentaryAppend   OutboundFrameKind = "session.commentary.append"
-	OutboundInstructionsAppend OutboundFrameKind = "session.instructions.append"
-	OutboundDelegationCancel   OutboundFrameKind = "session.delegation.cancel"
-)
-
-// OutboundFrame is a typed outbound frame emitted by DelegationBridge and ConnectLive.
-type OutboundFrame struct {
-	Kind         OutboundFrameKind
-	SessionID    *string
-	MemoryScope  *MemoryScope
-	EventID      string
-	DelegationID *string
-	Content      string
-	Status       *AppendStatus
-}
-
 // NewAttachSessionFrame builds an attach_session frame with delegation: {"type":"client"}.
-func NewAttachSessionFrame(sessionID *string, memoryScope *MemoryScope) OutboundFrame {
+func newAttachSessionFrame(sessionID *string, memoryScope *MemoryScope) OutboundFrame {
 	return OutboundFrame{
 		Kind:        OutboundAttachSession,
 		SessionID:   sessionID,
@@ -87,7 +49,7 @@ func NewAttachSessionFrame(sessionID *string, memoryScope *MemoryScope) Outbound
 }
 
 // NewThinkingAppendFrame builds a session.thinking.append frame.
-func NewThinkingAppendFrame(eventID, delegationID, content string, status AppendStatus) OutboundFrame {
+func newThinkingAppendFrameImpl(eventID, delegationID, content string, status AppendStatus) OutboundFrame {
 	did := delegationID
 	st := status
 	return OutboundFrame{
@@ -100,7 +62,7 @@ func NewThinkingAppendFrame(eventID, delegationID, content string, status Append
 }
 
 // NewCommentaryAppendFrame builds a session.commentary.append frame.
-func NewCommentaryAppendFrame(eventID, delegationID, content string, status AppendStatus) OutboundFrame {
+func newCommentaryAppendFrameImpl(eventID, delegationID, content string, status AppendStatus) OutboundFrame {
 	did := delegationID
 	st := status
 	return OutboundFrame{
@@ -186,57 +148,8 @@ func (f OutboundFrame) ToJSON() string {
 	return string(b)
 }
 
-// DelegationCreated is a validated session.delegation.created payload before binding to session_id.
-type DelegationCreated struct {
-	DelegationID string
-	Objective    string
-	Purpose      TaskPurpose
-	Context      []ContextLine
-	EventID      *string
-	OwnerTurnID  *string
-	OffsetMs     *uint64
-	TimeoutMs    *uint64
-}
-
-// InboundEventKind identifies the variant of a decoded InboundEvent.
-type InboundEventKind int
-
-const (
-	InboundOther InboundEventKind = iota
-	InboundSessionAttached
-	InboundDelegationCreated
-	InboundDelegationCancelled
-	InboundThinkingAppended
-	InboundCommentaryAppended
-	InboundInstructionsAppended
-	InboundError
-)
-
-// InboundEvent is a typed inbound WebSocket event decoded once at the boundary for DelegationBridge.
-type InboundEvent struct {
-	Kind InboundEventKind
-
-	// SessionAttached fields
-	SessionID   string
-	Delegation  string
-	MemoryScope *string
-
-	// DelegationCreated payload
-	Created *DelegationCreated
-
-	// DelegationCancelled / *Appended fields
-	DelegationID  string
-	Reason        *string
-	EventID       *string
-	ClientEventID *string
-
-	// Error fields
-	Code    *string
-	Message *string
-}
-
 func isValidContent(text string) bool {
-	return strings.TrimSpace(text) != "" && runeCount(text) <= MAX_CONTENT_CHARS
+	return strings.TrimSpace(text) != "" && runeCount(text) <= max_content_chars
 }
 
 func parseInboundDelegationMode(raw json.RawMessage) (string, bool) {
@@ -258,11 +171,11 @@ func parseInboundDelegationMode(raw json.RawMessage) (string, bool) {
 }
 
 // DecodeInbound decodes one inbound WebSocket text frame into a typed InboundEvent.
-func DecodeInbound(raw string) (InboundEvent, error) {
-	if len(raw) > TextFrameMax {
-		return InboundEvent{}, NewLiveErrorWithDetail(
-			LiveErrInvalidEvent,
-			fmt.Sprintf("frame is %d bytes (max %d)", len(raw), TextFrameMax),
+func decodeInbound(raw string) (InboundEvent, error) {
+	if len(raw) > textFrameMax {
+		return InboundEvent{}, newLiveErrorWithDetail(
+			liveErrInvalidEvent,
+			fmt.Sprintf("frame is %d bytes (max %d)", len(raw), textFrameMax),
 		)
 	}
 	var env struct {
@@ -270,10 +183,10 @@ func DecodeInbound(raw string) (InboundEvent, error) {
 		Data   json.RawMessage `json:"data"`
 	}
 	if err := json.Unmarshal([]byte(raw), &env); err != nil {
-		return InboundEvent{}, NewLiveErrorWithDetail(LiveErrInvalidEvent, err.Error())
+		return InboundEvent{}, newLiveErrorWithDetail(liveErrInvalidEvent, err.Error())
 	}
 	if env.Action == nil {
-		return InboundEvent{}, NewLiveErrorWithDetail(LiveErrInvalidEvent, "missing field `action`")
+		return InboundEvent{}, newLiveErrorWithDetail(liveErrInvalidEvent, "missing field `action`")
 	}
 	dataBytes := bytes.TrimSpace(env.Data)
 	if len(dataBytes) == 0 || bytes.Equal(dataBytes, []byte("null")) {
@@ -288,14 +201,14 @@ func DecodeInbound(raw string) (InboundEvent, error) {
 			MemoryScope *string         `json:"memory_scope"`
 		}
 		if err := json.Unmarshal(dataBytes, &payload); err != nil {
-			return InboundEvent{}, NewLiveError(LiveErrClientDelegationRequired)
+			return InboundEvent{}, newLiveError(liveErrClientDelegationRequired)
 		}
 		if payload.SessionID == nil || *payload.SessionID == "" {
-			return InboundEvent{}, NewLiveError(LiveErrClientDelegationRequired)
+			return InboundEvent{}, newLiveError(liveErrClientDelegationRequired)
 		}
 		delegation, ok := parseInboundDelegationMode(payload.Delegation)
 		if !ok {
-			return InboundEvent{}, NewLiveError(LiveErrClientDelegationRequired)
+			return InboundEvent{}, newLiveError(liveErrClientDelegationRequired)
 		}
 		return InboundEvent{
 			Kind:        InboundSessionAttached,
@@ -322,20 +235,20 @@ func DecodeInbound(raw string) (InboundEvent, error) {
 			TimeoutMs   *uint64 `json:"timeout_ms"`
 		}
 		if err := json.Unmarshal(dataBytes, &payload); err != nil {
-			return InboundEvent{}, NewLiveError(LiveErrInvalidDelegation)
+			return InboundEvent{}, newLiveError(liveErrInvalidDelegation)
 		}
-		if payload.Delegation == nil || payload.Delegation.ID == nil || *payload.Delegation.ID == "" || len(*payload.Delegation.ID) > MAX_DELEGATION_ID_BYTES {
-			return InboundEvent{}, NewLiveError(LiveErrInvalidDelegation)
+		if payload.Delegation == nil || payload.Delegation.ID == nil || *payload.Delegation.ID == "" || len(*payload.Delegation.ID) > max_delegation_id_bytes {
+			return InboundEvent{}, newLiveError(liveErrInvalidDelegation)
 		}
 		if payload.Delegation.Target != nil && *payload.Delegation.Target != "client" {
-			return InboundEvent{}, NewLiveError(LiveErrInvalidDelegation)
+			return InboundEvent{}, newLiveError(liveErrInvalidDelegation)
 		}
 		if payload.Objective == nil || !isValidContent(*payload.Objective) {
-			return InboundEvent{}, NewLiveError(LiveErrInvalidDelegation)
+			return InboundEvent{}, newLiveError(liveErrInvalidDelegation)
 		}
 		var purpose TaskPurpose
 		if payload.Purpose == nil {
-			return InboundEvent{}, NewLiveError(LiveErrInvalidDelegation)
+			return InboundEvent{}, newLiveError(liveErrInvalidDelegation)
 		}
 		switch *payload.Purpose {
 		case "task":
@@ -343,18 +256,18 @@ func DecodeInbound(raw string) (InboundEvent, error) {
 		case "reasoning":
 			purpose = TaskPurposeReasoning
 		default:
-			return InboundEvent{}, NewLiveError(LiveErrInvalidDelegation)
+			return InboundEvent{}, newLiveError(liveErrInvalidDelegation)
 		}
-		if len(payload.Context) > MAX_CONTEXT_LINES {
-			return InboundEvent{}, NewLiveError(LiveErrInvalidContext)
+		if len(payload.Context) > max_context_lines {
+			return InboundEvent{}, newLiveError(liveErrInvalidContext)
 		}
 		ctxLines := make([]ContextLine, 0, len(payload.Context))
 		for _, line := range payload.Context {
-			if line.Role == nil || len(*line.Role) > MAX_CONTEXT_ROLE_BYTES {
-				return InboundEvent{}, NewLiveError(LiveErrInvalidContext)
+			if line.Role == nil || len(*line.Role) > max_context_role_bytes {
+				return InboundEvent{}, newLiveError(liveErrInvalidContext)
 			}
-			if line.Content == nil || runeCount(*line.Content) > MAX_CONTEXT_CONTENT_CHARS {
-				return InboundEvent{}, NewLiveError(LiveErrInvalidContext)
+			if line.Content == nil || runeCount(*line.Content) > max_context_content_chars {
+				return InboundEvent{}, newLiveError(liveErrInvalidContext)
 			}
 			ctxLines = append(ctxLines, ContextLine{Role: *line.Role, Content: *line.Content})
 		}
@@ -379,7 +292,7 @@ func DecodeInbound(raw string) (InboundEvent, error) {
 			EventID      *string `json:"event_id"`
 		}
 		if err := json.Unmarshal(dataBytes, &payload); err != nil {
-			return InboundEvent{}, NewLiveError(LiveErrInvalidEvent)
+			return InboundEvent{}, newLiveError(liveErrInvalidEvent)
 		}
 		return InboundEvent{
 			Kind:         InboundDelegationCancelled,
@@ -394,7 +307,7 @@ func DecodeInbound(raw string) (InboundEvent, error) {
 			DelegationID  string  `json:"delegation_id"`
 		}
 		if err := json.Unmarshal(dataBytes, &payload); err != nil {
-			return InboundEvent{}, NewLiveError(LiveErrInvalidEvent)
+			return InboundEvent{}, newLiveError(liveErrInvalidEvent)
 		}
 		kind := InboundInstructionsAppended
 		switch *env.Action {

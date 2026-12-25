@@ -9,63 +9,8 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
-// Phase is the 11-state internal media job phase machine.
-type Phase string
-
-const (
-	PhaseAuthorized     Phase = "authorized"
-	PhaseQueued         Phase = "queued"
-	PhaseUploading      Phase = "uploading"
-	PhaseGenerating     Phase = "generating"
-	PhaseDownloading    Phase = "downloading"
-	PhaseReady          Phase = "ready"
-	PhaseIncomplete     Phase = "incomplete"
-	PhaseFailed         Phase = "failed"
-	PhaseUnknown        Phase = "unknown"
-	PhaseCanceled       Phase = "canceled"
-	PhaseDownloadFailed Phase = "download_failed"
-)
-
-var (
-	// AllPhases lists all 11 states in the media job state machine.
-	AllPhases = []Phase{
-		PhaseAuthorized,
-		PhaseQueued,
-		PhaseUploading,
-		PhaseGenerating,
-		PhaseDownloading,
-		PhaseReady,
-		PhaseIncomplete,
-		PhaseFailed,
-		PhaseUnknown,
-		PhaseCanceled,
-		PhaseDownloadFailed,
-	}
-	// EndedPhases lists the 6 terminal/settled states.
-	EndedPhases = []Phase{
-		PhaseReady,
-		PhaseIncomplete,
-		PhaseFailed,
-		PhaseUnknown,
-		PhaseCanceled,
-		PhaseDownloadFailed,
-	}
-	// ActivePhases lists the 5 active phases in the media job state machine.
-	ActivePhases = []Phase{
-		PhaseAuthorized,
-		PhaseQueued,
-		PhaseUploading,
-		PhaseGenerating,
-		PhaseDownloading,
-	}
-	// ActivePhaseStrings lists the 5 active phases counted toward the 8-job admission cap.
-	ActivePhaseStrings = []string{"queued", "generating", "downloading", "authorized", "uploading"}
-	// WaitingPhaseStrings lists the phases picked up by the scheduler.
-	WaitingPhaseStrings = []string{"queued", "generating", "downloading"}
-)
-
 // IsActive reports whether p is one of the 5 in-flight phases.
-func IsActive(p Phase) bool {
+func isActive(p Phase) bool {
 	switch p {
 	case PhaseAuthorized, PhaseQueued, PhaseUploading, PhaseGenerating, PhaseDownloading:
 		return true
@@ -138,43 +83,12 @@ func idOK(id string) bool {
 	return true
 }
 
-// RemoteState tracks the lifecycle of a file uploaded to the vendor.
-type RemoteState string
-
-const (
-	RemoteStateUploading RemoteState = "uploading"
-	RemoteStateReady     RemoteState = "ready"
-	RemoteStateRejected  RemoteState = "rejected"
-	RemoteStateUnknown   RemoteState = "unknown"
-	RemoteStateDeleted   RemoteState = "deleted"
-)
-
-// RemoteFile tracks a vendor-uploaded input file so cleanup can delete it reliably.
-type RemoteFile struct {
-	Input    string      `json:"input"`
-	Filename string      `json:"filename"`
-	State    RemoteState `json:"state"`
-	RemoteID *string     `json:"remoteId,omitempty"`
-}
-
 func (f RemoteFile) kept() bool {
 	return f.RemoteID != nil && f.State != RemoteStateDeleted
 }
 
 func (f RemoteFile) unresolved() bool {
 	return f.RemoteID == nil && (f.State == RemoteStateUploading || f.State == RemoteStateUnknown)
-}
-
-// Ask is the tagged union of all 7 media request kinds persisted inside Record.
-type Ask struct {
-	Kind          string                              `json:"kind"`
-	Image         *protocol.MediaImageRequest         `json:"-"`
-	Speech        *protocol.MediaSpeechRequest        `json:"-"`
-	Speakers      *protocol.MediaSpeakersRequest      `json:"-"`
-	VoiceDesign   *protocol.MediaVoiceDesignRequest   `json:"-"`
-	Clone         *protocol.MediaCloneRequest         `json:"-"`
-	Transcription *protocol.MediaTranscriptionRequest `json:"-"`
-	Understanding *protocol.MediaUnderstandingRequest `json:"-"`
 }
 
 type wireAsk struct {
@@ -305,14 +219,14 @@ func (a Ask) streamed() bool {
 	}
 }
 
-func (a Ask) taskKind() (TaskKind, bool) {
+func (a Ask) taskKind() (intTaskKind, bool) {
 	switch a.Kind {
 	case "speech", "speakers":
-		return TaskKindSpeech, true
+		return taskKindSpeech, true
 	case "voiceDesign":
-		return TaskKindVoiceGeneration, true
+		return taskKindVoiceGeneration, true
 	case "transcription":
-		return TaskKindTranscription, true
+		return taskKindTranscription, true
 	default:
 		return "", false
 	}
@@ -399,43 +313,6 @@ func (a Ask) words() phaseWords {
 	}
 }
 
-// RecordUsage holds either image or audio usage inside a persisted Record.
-type RecordUsage struct {
-	Image *protocol.MediaImageUsage `json:"image,omitempty"`
-	Audio *protocol.MediaAudioUsage `json:"audio,omitempty"`
-}
-
-// Record is the persisted internal state of any media job.
-type Record struct {
-	Ask           Ask                                       `json:"ask"`
-	Source        protocol.MediaSource                      `json:"source"`
-	Model         string                                    `json:"model"`
-	Connection    string                                    `json:"connection"`
-	Revision      int64                                     `json:"revision"`
-	Fingerprint   string                                    `json:"fingerprint"`
-	Phase         Phase                                     `json:"phase"`
-	Problem       string                                    `json:"problem"`
-	RemoteTask    *string                                   `json:"remoteTask,omitempty"`
-	URL           *string                                   `json:"url,omitempty"`
-	Usage         *RecordUsage                              `json:"usage,omitempty"`
-	Metadata      *protocol.MediaAudioMetadata              `json:"metadata,omitempty"`
-	ResultFormat  *protocol.MediaAudioFormat                `json:"resultFormat,omitempty"`
-	ContentType   *string                                   `json:"contentType,omitempty"`
-	Attachment    *protocol.Attachment                      `json:"attachment,omitempty"`
-	ResultInput   *protocol.MediaInputReference             `json:"resultInput,omitempty"`
-	Released      bool                                      `json:"released"`
-	Input         *protocol.MediaInputReference             `json:"input,omitempty"`
-	Inputs        []protocol.MediaInputReference            `json:"inputs,omitempty"`
-	PreviewInput  *string                                   `json:"previewInput,omitempty"`
-	Made          *protocol.MediaAudioResult                `json:"made,omitempty"`
-	Understood    *protocol.MediaUnderstandingResult        `json:"understood,omitempty"`
-	Authorization *protocol.MediaUnderstandingAuthorization `json:"authorization,omitempty"`
-	Remote        []RemoteFile                              `json:"remote,omitempty"`
-	Cleanup       *protocol.MediaCleanup                    `json:"cleanup,omitempty"`
-	CreatedAt     int64                                     `json:"createdAt"`
-	UpdatedAt     int64                                     `json:"updatedAt"`
-}
-
 func newRecord(ask Ask, source protocol.MediaSource, connection string, revision int64, model, fingerprint string, at int64) Record {
 	return Record{
 		Ask:         ask,
@@ -492,7 +369,7 @@ func (r *Record) releasable() bool {
 }
 
 func (r *Record) canRelease() bool {
-	return r.releasable() && !IsActive(r.Phase) && !r.Released
+	return r.releasable() && !isActive(r.Phase) && !r.Released
 }
 
 func (r *Record) canCleanupAudio() bool {
@@ -574,7 +451,7 @@ func (r *Record) audioView() (*protocol.MediaAudioJob, bool) {
 		Attachment:           r.Attachment,
 		PreviewInput:         r.PreviewInput,
 		Result:               r.Made,
-		CanCancel:            IsActive(r.Phase),
+		CanCancel:            isActive(r.Phase),
 		CanRetryDownload:     r.canRetryDownload(),
 		CanResume:            r.canResume(),
 		CanCleanup:           r.canCleanupAudio(),
@@ -617,8 +494,8 @@ func (r *Record) understandingView() protocol.MediaUnderstandingJob {
 		Result:           r.Understood,
 		Cleanup:          cleanup,
 		CleanupText:      string(cleanup),
-		CanCancel:        IsActive(r.Phase),
-		CanCleanup:       !IsActive(r.Phase) && (cleanup == protocol.MediaCleanupPending || cleanup == protocol.MediaCleanupBlocked),
+		CanCancel:        isActive(r.Phase),
+		CanCleanup:       !isActive(r.Phase) && (cleanup == protocol.MediaCleanupPending || cleanup == protocol.MediaCleanupBlocked),
 		CanRetryDownload: protocol.LitFalse{},
 		CreatedAt:        r.CreatedAt,
 		UpdatedAt:        r.UpdatedAt,
@@ -643,7 +520,7 @@ func (r *Record) imageView() protocol.MediaImageJob {
 		PhaseText:        r.phaseText(),
 		Problem:          r.Problem,
 		Attachment:       r.Attachment,
-		CanCancel:        IsActive(r.Phase),
+		CanCancel:        isActive(r.Phase),
 		CanRetryDownload: r.canRetryDownload(),
 		CreatedAt:        r.CreatedAt,
 		UpdatedAt:        r.UpdatedAt,
@@ -680,7 +557,7 @@ func (r *Record) speechView() protocol.MediaSpeechJob {
 		Problem:          r.Problem,
 		Attachment:       r.Attachment,
 		ResultInput:      r.ResultInput,
-		CanCancel:        IsActive(r.Phase),
+		CanCancel:        isActive(r.Phase),
 		CanRetryDownload: r.canRetryDownload(),
 		CreatedAt:        r.CreatedAt,
 		UpdatedAt:        r.UpdatedAt,
@@ -740,7 +617,7 @@ func decodeRows(rows []protocol.MediaJobRow) ([]Record, error) {
 	return out, nil
 }
 
-func imageAnnouncement(r *Record) (*MediaAnnouncement, bool) {
+func imageAnnouncement(r *Record) (*Announcement, bool) {
 	if r.Ask.Kind != "image" || r.Phase != PhaseReady || r.Source.Kind != protocol.MediaSourceKindOrchestrator || r.Attachment == nil {
 		return nil, false
 	}
@@ -748,7 +625,7 @@ func imageAnnouncement(r *Record) (*MediaAnnouncement, bool) {
 	if len(runes) > 80 {
 		runes = runes[:80]
 	}
-	return &MediaAnnouncement{
+	return &Announcement{
 		From:        r.Source.Agent,
 		Channel:     r.Source.Channel,
 		Text:        fmt.Sprintf("Generated image: %s", string(runes)),
@@ -772,6 +649,6 @@ func (r *Record) generatedLibraryEntry() *protocol.MediaGeneratedLibraryRecord {
 }
 
 type heldWork struct {
-	account Account
-	body    *MossBody
+	account intAccount
+	body    *mossBody
 }

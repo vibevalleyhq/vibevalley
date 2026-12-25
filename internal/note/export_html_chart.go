@@ -20,7 +20,7 @@ var exportChartSeriesColors = [6]string{
 }
 
 // RenderChartSVG renders a pure-vector SVG chart for BlockKindTypeChart (bar, line, area).
-func RenderChartSVG(title *string, kind protocol.ChartKind, labels []string, series []protocol.DocChartSeries) string {
+func renderChartSVG(title *string, kind protocol.ChartKind, labels []string, series []protocol.DocChartSeries) string {
 	var svg strings.Builder
 	svg.Grow(2048)
 

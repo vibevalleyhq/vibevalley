@@ -11,39 +11,39 @@ import (
 const qwenContextReadbackTimeout = 1 * time.Second
 
 // ContextCategoryKind classifies a runtime-reported context category.
-type ContextCategoryKind string
+type contextCategoryKind string
 
 const (
-	ContextCategoryUsed     ContextCategoryKind = "used"
-	ContextCategoryDeferred ContextCategoryKind = "deferred"
-	ContextCategoryReserved ContextCategoryKind = "reserved"
-	ContextCategoryFree     ContextCategoryKind = "free"
-	ContextCategoryUnknown  ContextCategoryKind = "unknown"
+	contextCategoryUsed     contextCategoryKind = "used"
+	contextCategoryDeferred contextCategoryKind = "deferred"
+	contextCategoryReserved contextCategoryKind = "reserved"
+	contextCategoryFree     contextCategoryKind = "free"
+	contextCategoryUnknown  contextCategoryKind = "unknown"
 )
 
 // ContextItem is one itemized entry inside a ContextCategory (e.g. a skill, MCP tool, or memory file).
-type ContextItem struct {
+type contextItem struct {
 	Name   string `json:"name"`
 	Tokens uint64 `json:"tokens"`
 }
 
 // ContextCategory is one category in a session's ContextBreakdown.
-type ContextCategory struct {
+type contextCategory struct {
 	Name   string              `json:"name"`
 	Tokens uint64              `json:"tokens"`
-	Kind   ContextCategoryKind `json:"kind"`
-	Items  []ContextItem       `json:"items,omitempty"`
+	Kind   contextCategoryKind `json:"kind"`
+	Items  []contextItem       `json:"items,omitempty"`
 }
 
 // ContextBreakdown reports what fills a live session's context window by native categories.
-type ContextBreakdown struct {
+type contextBreakdown struct {
 	Tokens        uint64            `json:"tokens"`
 	ContextWindow uint64            `json:"contextWindow"`
-	Categories    []ContextCategory `json:"categories"`
+	Categories    []contextCategory `json:"categories"`
 }
 
 // ParseClaudeContextBreakdown projects Claude's `get_context_usage` (`detail: "full"`) response payload.
-func ParseClaudeContextBreakdown(payload json.RawMessage) (*ContextBreakdown, error) {
+func parseClaudeContextBreakdown(payload json.RawMessage) (*contextBreakdown, error) {
 	var wire struct {
 		TotalTokens *uint64 `json:"totalTokens"`
 		MaxTokens   *uint64 `json:"maxTokens"`
@@ -86,22 +86,22 @@ func ParseClaudeContextBreakdown(payload json.RawMessage) (*ContextBreakdown, er
 		}
 	}
 
-	itemsByCat := make(map[string][]ContextItem, 5)
+	itemsByCat := make(map[string][]contextItem, 5)
 	for _, mf := range wire.MemoryFiles {
 		if mf.Path != "" && mf.Tokens != nil {
-			itemsByCat["Memory files"] = append(itemsByCat["Memory files"], ContextItem{Name: mf.Path, Tokens: *mf.Tokens})
+			itemsByCat["Memory files"] = append(itemsByCat["Memory files"], contextItem{Name: mf.Path, Tokens: *mf.Tokens})
 		}
 	}
 	if wire.Skills != nil {
 		for _, sk := range wire.Skills.SkillFrontmatter {
 			if sk.Name != "" && sk.Tokens != nil {
-				itemsByCat["Skills"] = append(itemsByCat["Skills"], ContextItem{Name: sk.Name, Tokens: *sk.Tokens})
+				itemsByCat["Skills"] = append(itemsByCat["Skills"], contextItem{Name: sk.Name, Tokens: *sk.Tokens})
 			}
 		}
 	}
 	for _, ag := range wire.Agents {
 		if ag.AgentType != "" && ag.Tokens != nil {
-			itemsByCat["Custom agents"] = append(itemsByCat["Custom agents"], ContextItem{Name: ag.AgentType, Tokens: *ag.Tokens})
+			itemsByCat["Custom agents"] = append(itemsByCat["Custom agents"], contextItem{Name: ag.AgentType, Tokens: *ag.Tokens})
 		}
 	}
 	const (
@@ -113,7 +113,7 @@ func ParseClaudeContextBreakdown(payload json.RawMessage) (*ContextBreakdown, er
 		if tool.Name == "" || tool.Tokens == nil {
 			continue
 		}
-		item := ContextItem{Name: tool.Name, Tokens: *tool.Tokens}
+		item := contextItem{Name: tool.Name, Tokens: *tool.Tokens}
 		switch {
 		case bothMCP && tool.IsLoaded:
 			itemsByCat[mcpLoaded] = append(itemsByCat[mcpLoaded], item)
@@ -126,32 +126,32 @@ func ParseClaudeContextBreakdown(payload json.RawMessage) (*ContextBreakdown, er
 		}
 	}
 
-	cats := make([]ContextCategory, 0, len(wire.Categories))
+	cats := make([]contextCategory, 0, len(wire.Categories))
 	for _, c := range wire.Categories {
 		if c.Name == "" || c.Tokens == nil {
 			continue
 		}
-		var kind ContextCategoryKind
+		var kind contextCategoryKind
 		switch c.Kind {
 		case "used":
-			kind = ContextCategoryUsed
+			kind = contextCategoryUsed
 		case "deferred":
-			kind = ContextCategoryDeferred
+			kind = contextCategoryDeferred
 		case "buffer":
-			kind = ContextCategoryReserved
+			kind = contextCategoryReserved
 		case "free":
-			kind = ContextCategoryFree
+			kind = contextCategoryFree
 		default:
-			kind = ContextCategoryUnknown
+			kind = contextCategoryUnknown
 		}
-		cats = append(cats, ContextCategory{
+		cats = append(cats, contextCategory{
 			Name:   c.Name,
 			Tokens: *c.Tokens,
 			Kind:   kind,
 			Items:  itemsByCat[c.Name],
 		})
 	}
-	return &ContextBreakdown{
+	return &contextBreakdown{
 		Tokens:        *wire.TotalTokens,
 		ContextWindow: *wire.MaxTokens,
 		Categories:    cats,
@@ -160,7 +160,7 @@ func ParseClaudeContextBreakdown(payload json.RawMessage) (*ContextBreakdown, er
 
 // ParseQwenContextUsage parses Qwen's `get_context_usage` (`show_details: false`) control response payload.
 // Estimated counts (`isEstimated: true`) are ignored for tokens, matching upstream `qwenContextUsage`.
-func ParseQwenContextUsage(payload json.RawMessage) (tokens uint64, window uint64, ok bool) {
+func parseQwenContextUsage(payload json.RawMessage) (tokens uint64, window uint64, ok bool) {
 	var wire struct {
 		Subtype           string  `json:"subtype"`
 		TotalTokens       *uint64 `json:"totalTokens"`
@@ -202,7 +202,7 @@ func (s *claudeShared) readbackQwenContextUsage() {
 	select {
 	case res := <-ch:
 		if res.OK {
-			if used, win, ok := ParseQwenContextUsage(res.Value); ok {
+			if used, win, ok := parseQwenContextUsage(res.Value); ok {
 				s.core.UpdateContextWindow(used, win)
 			}
 		}

@@ -8,7 +8,7 @@ import (
 )
 
 // ExportSVG renders doc to a standalone editorial SVG document.
-func ExportSVG(doc *BoardDoc, dark bool) string {
+func exportSVGImpl(doc *BoardDoc, dark bool) string {
 	colors := svgColorsForMode(dark)
 	bounds := ExportBounds(doc)
 	lookup := doc.RectLookup()
@@ -55,7 +55,7 @@ func ExportSVG(doc *BoardDoc, dark bool) string {
 
 // MatchesRenderPass reports whether kind belongs to render pass 0 (containers/timelines),
 // pass 1 (content shapes/cards), or pass 2 (arrows/paths).
-func MatchesRenderPass(kind ElementKind, pass int) bool { return matchesRenderPass(kind, pass) }
+func matchesRenderPassImpl(kind ElementKind, pass int) bool { return matchesRenderPass(kind, pass) }
 
 func matchesRenderPass(kind ElementKind, pass int) bool {
 	switch pass {
@@ -270,7 +270,7 @@ func writeSVGTimeline(out *strings.Builder, k *TimelineElement, colors *svgColor
 		}
 	}
 	segs := CatmullRomCubics(ribbonPts, 0.55)
-	d := CubicsToSVGPath(segs)
+	d := cubicsToSVGPath(segs)
 	fmt.Fprintf(out, `<path d="%s" fill="none" stroke="%s" stroke-opacity="0.78" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/>`+"\n",
 		d, colors.page)
 	fmt.Fprintf(out, `<path d="%s" fill="none" stroke="url(#wb-tl-grad)" stroke-width="11.5" stroke-linecap="round" stroke-linejoin="round"/>`+"\n", d)
@@ -685,7 +685,7 @@ func writeSVGPresences(out *strings.Builder, presences []Presence, colors *svgCo
 
 func routeShapeSVGD(shape RouteShape) string {
 	if shape.IsCubic {
-		return CubicsToSVGPath(shape.Cubics)
+		return cubicsToSVGPath(shape.Cubics)
 	}
 	var d strings.Builder
 	for i, p := range shape.Polyline {

@@ -14,29 +14,10 @@ import (
 	"vibevalley.dev/vibevalley/pkg/oar/mcp"
 )
 
-// HostMcpTransportKind discriminates Stdio vs StreamableHttp host MCP transports.
-type HostMcpTransportKind string
-
-const (
-	HostTransportStdio          HostMcpTransportKind = "stdio"
-	HostTransportStreamableHTTP HostMcpTransportKind = "streamableHttp"
-)
-
-// HostMcpTransport represents a transport parsed from or written to a host agent config.
-type HostMcpTransport struct {
-	Type      HostMcpTransportKind `json:"type"`
-	Command   string               `json:"command,omitempty"`
-	Args      []string             `json:"args,omitempty"`
-	Env       map[string]string    `json:"env,omitempty"`
-	URL       string               `json:"url,omitempty"`
-	Headers   map[string]string    `json:"headers,omitempty"`
-	Stateless bool                 `json:"stateless,omitempty"`
-}
-
-func HostMcpTransportFromSpec(spec mcp.McpTransportSpec) HostMcpTransport {
+func hostMcpTransportFromSpec(spec mcp.McpTransportSpec) HostMCPTransport {
 	hdrs := make(map[string]string, len(spec.Headers))
 	maps.Copy(hdrs, spec.Headers)
-	return HostMcpTransport{
+	return HostMCPTransport{
 		Type:      HostTransportStreamableHTTP,
 		URL:       spec.URL,
 		Headers:   hdrs,
@@ -44,7 +25,7 @@ func HostMcpTransportFromSpec(spec mcp.McpTransportSpec) HostMcpTransport {
 	}
 }
 
-func (t HostMcpTransport) Equal(other HostMcpTransport) bool {
+func (t HostMCPTransport) Equal(other HostMCPTransport) bool {
 	if t.Type != other.Type {
 		return false
 	}
@@ -58,20 +39,14 @@ func (t HostMcpTransport) Equal(other HostMcpTransport) bool {
 	}
 }
 
-// HostMcpConfig is a named host MCP entry (supports both stdio and HTTP).
-type HostMcpConfig struct {
-	Name      string           `json:"name"`
-	Transport HostMcpTransport `json:"transport"`
-}
-
-func HostMcpConfigFromServerConfig(cfg *mcp.McpServerConfig) HostMcpConfig {
-	return HostMcpConfig{
+func hostMcpConfigFromServerConfig(cfg *mcp.McpServerConfig) HostMCPConfig {
+	return HostMCPConfig{
 		Name:      cfg.Name,
-		Transport: HostMcpTransportFromSpec(cfg.Transport),
+		Transport: hostMcpTransportFromSpec(cfg.Transport),
 	}
 }
 
-func (h McpHostId) spec() *hostSpec {
+func (h MCPHostID) spec() *hostSpec {
 	for i := range mcpHostSpecs {
 		if mcpHostSpecs[i].id == h {
 			return &mcpHostSpecs[i]
@@ -80,20 +55,20 @@ func (h McpHostId) spec() *hostSpec {
 	return &mcpHostSpecs[0]
 }
 
-func (h McpHostId) String() string               { return h.spec().slug }
-func (h McpHostId) Label() string                { return h.spec().label }
-func (h McpHostId) ProjectConfigRelPath() string { return h.spec().projConfigRel }
-func (h McpHostId) ProjectConfigPath(repoRoot string) string {
+func (h MCPHostID) String() string               { return h.spec().slug }
+func (h MCPHostID) Label() string                { return h.spec().label }
+func (h MCPHostID) ProjectConfigRelPath() string { return h.spec().projConfigRel }
+func (h MCPHostID) ProjectConfigPath(repoRoot string) string {
 	return filepath.Join(repoRoot, filepath.FromSlash(h.spec().projConfigRel))
 }
-func (h McpHostId) SupportsStdio() bool { return false }
-func (h McpHostId) SupportsHTTP() bool  { return true }
-func (h McpHostId) ConfigPath(homeDir string) string {
+func (h MCPHostID) SupportsStdio() bool { return false }
+func (h MCPHostID) SupportsHTTP() bool  { return true }
+func (h MCPHostID) ConfigPath(homeDir string) string {
 	return filepath.Join(homeDir, filepath.FromSlash(h.spec().userConfigRel))
 }
 
 // ParseMcpHostId parses a canonical host slug or known alias.
-func ParseMcpHostId(raw string) (McpHostId, bool) {
+func parseMcpHostId(raw string) (MCPHostID, bool) {
 	lower := strings.ToLower(strings.TrimSpace(raw))
 	for i := range mcpHostSpecs {
 		sp := &mcpHostSpecs[i]
@@ -104,67 +79,7 @@ func ParseMcpHostId(raw string) (McpHostId, bool) {
 	return "", false
 }
 
-// McpInstallStateKind discriminates McpInstallState variants.
-type McpInstallStateKind string
-
-const (
-	McpStateNotInstalled McpInstallStateKind = "notInstalled"
-	McpStateInstalled    McpInstallStateKind = "installed"
-	McpStateOutdated     McpInstallStateKind = "outdated"
-	McpStateUnsupported  McpInstallStateKind = "unsupported"
-)
-
-// McpInstallState reports whether a desired MCP server entry is installed, drifted, or unsupported.
-type McpInstallState struct {
-	Kind      McpInstallStateKind `json:"kind"`
-	Transport *HostMcpTransport   `json:"transport,omitempty"`
-	Current   *HostMcpTransport   `json:"current,omitempty"`
-	Reason    string              `json:"reason,omitempty"`
-}
-
-// McpHostReport summarizes probe state for one coding agent host.
-type McpHostReport struct {
-	ID            McpHostId       `json:"id"`
-	Label         string          `json:"label"`
-	Installed     bool            `json:"installed"`
-	ConfigPath    *string         `json:"configPath"`
-	State         McpInstallState `json:"state"`
-	SupportsStdio bool            `json:"supportsStdio"`
-	SupportsHTTP  bool            `json:"supportsHttp"`
-}
-
-// HostMcpServer is one MCP server entry read from a host's config file.
-type HostMcpServer struct {
-	Host       McpHostId        `json:"host"`
-	Name       string           `json:"name"`
-	Transport  HostMcpTransport `json:"transport"`
-	Enabled    bool             `json:"enabled"`
-	ConfigPath string           `json:"configPath"`
-}
-
-// McpInstallErrorKind categorizes MCP host installation failures.
-type McpInstallErrorKind uint8
-
-const (
-	McpErrNoHomeDir McpInstallErrorKind = iota + 1
-	McpErrUnsupportedTransport
-	McpErrInvalidServerName
-	McpErrServerNotFound
-	McpErrInvalidConfig
-	McpErrIo
-)
-
-// McpInstallError is returned by MCP host management functions.
-type McpInstallError struct {
-	Kind    McpInstallErrorKind
-	Host    McpHostId
-	Name    string
-	Path    string
-	Reason  string
-	Message string
-}
-
-func (e *McpInstallError) Error() string {
+func (e *MCPInstallError) Error() string {
 	switch e.Kind {
 	case McpErrNoHomeDir:
 		return fmt.Sprintf("cannot determine home directory for MCP host `%s`", e.Host)
@@ -193,38 +108,38 @@ func currentHomeDir() (string, bool) {
 	return "", false
 }
 
-func requireHomeDir(host McpHostId) (string, error) {
+func requireHomeDir(host MCPHostID) (string, error) {
 	if h, ok := currentHomeDir(); ok {
 		return h, nil
 	}
-	return "", &McpInstallError{Kind: McpErrNoHomeDir, Host: host}
+	return "", &MCPInstallError{Kind: McpErrNoHomeDir, Host: host}
 }
 
 func validateMcpServerName(name string) (string, error) {
 	trimmed := strings.TrimSpace(name)
 	if trimmed == "" || trimmed != name {
-		return "", &McpInstallError{Kind: McpErrInvalidServerName, Name: name}
+		return "", &MCPInstallError{Kind: McpErrInvalidServerName, Name: name}
 	}
 	for _, r := range name {
 		if unicode.IsControl(r) {
-			return "", &McpInstallError{Kind: McpErrInvalidServerName, Name: name}
+			return "", &MCPInstallError{Kind: McpErrInvalidServerName, Name: name}
 		}
 	}
 	return trimmed, nil
 }
 
-func validateHostTransport(host McpHostId, t *HostMcpTransport) error {
+func validateHostTransport(host MCPHostID, t *HostMCPTransport) error {
 	switch t.Type {
 	case HostTransportStdio:
 		if strings.TrimSpace(t.Command) == "" {
-			return &McpInstallError{Kind: McpErrUnsupportedTransport, Host: host, Reason: "stdio command must not be empty"}
+			return &MCPInstallError{Kind: McpErrUnsupportedTransport, Host: host, Reason: "stdio command must not be empty"}
 		}
 	case HostTransportStreamableHTTP:
 		if !host.SupportsHTTP() {
-			return &McpInstallError{Kind: McpErrUnsupportedTransport, Host: host, Reason: "streamableHttp transport is not supported"}
+			return &MCPInstallError{Kind: McpErrUnsupportedTransport, Host: host, Reason: "streamableHttp transport is not supported"}
 		}
 		if strings.TrimSpace(t.URL) == "" {
-			return &McpInstallError{Kind: McpErrUnsupportedTransport, Host: host, Reason: "streamableHttp url must not be empty"}
+			return &MCPInstallError{Kind: McpErrUnsupportedTransport, Host: host, Reason: "streamableHttp url must not be empty"}
 		}
 	}
 	return nil
@@ -235,7 +150,7 @@ func pathExists(p string) bool {
 	return err == nil
 }
 
-func detectHostInstalled(host McpHostId, homeDir string, probeSystem bool) bool {
+func detectHostInstalled(host MCPHostID, homeDir string, probeSystem bool) bool {
 	sp := host.spec()
 	for _, m := range sp.homeMarkers {
 		if pathExists(filepath.Join(homeDir, filepath.FromSlash(m))) {
@@ -279,57 +194,57 @@ func headersMatchCI(a, b map[string]string) bool {
 	return true
 }
 
-func compareHostTransport(current HostMcpTransport, desired *HostMcpTransport) McpInstallState {
+func compareHostTransport(current HostMCPTransport, desired *HostMCPTransport) MCPInstallState {
 	cur := current
 	switch {
 	case current.Type == HostTransportStdio && desired.Type == HostTransportStdio:
 		if current.Command != desired.Command {
-			return McpInstallState{
+			return MCPInstallState{
 				Kind:    McpStateOutdated,
 				Current: &cur,
 				Reason:  fmt.Sprintf("command differs: configured `%s`, expected `%s`", current.Command, desired.Command),
 			}
 		}
 		if !slices.Equal(current.Args, desired.Args) {
-			return McpInstallState{
+			return MCPInstallState{
 				Kind:    McpStateOutdated,
 				Current: &cur,
 				Reason:  fmt.Sprintf("args differ: configured `%v`, expected `%v`", current.Args, desired.Args),
 			}
 		}
 		if !maps.Equal(current.Env, desired.Env) {
-			return McpInstallState{
+			return MCPInstallState{
 				Kind:    McpStateOutdated,
 				Current: &cur,
 				Reason:  "environment variables differ from desired configuration",
 			}
 		}
-		return McpInstallState{Kind: McpStateInstalled, Transport: &cur}
+		return MCPInstallState{Kind: McpStateInstalled, Transport: &cur}
 	case current.Type == HostTransportStreamableHTTP && desired.Type == HostTransportStreamableHTTP:
 		if strings.TrimSpace(current.URL) != strings.TrimSpace(desired.URL) {
-			return McpInstallState{
+			return MCPInstallState{
 				Kind:    McpStateOutdated,
 				Current: &cur,
 				Reason:  fmt.Sprintf("url differs: configured `%s`, expected `%s`", current.URL, desired.URL),
 			}
 		}
 		if !headersMatchCI(current.Headers, desired.Headers) {
-			return McpInstallState{
+			return MCPInstallState{
 				Kind:    McpStateOutdated,
 				Current: &cur,
 				Reason:  "HTTP headers differ from desired configuration",
 			}
 		}
 		cur.Stateless = desired.Stateless
-		return McpInstallState{Kind: McpStateInstalled, Transport: &cur}
+		return MCPInstallState{Kind: McpStateInstalled, Transport: &cur}
 	case current.Type == HostTransportStdio && desired.Type == HostTransportStreamableHTTP:
-		return McpInstallState{
+		return MCPInstallState{
 			Kind:    McpStateOutdated,
 			Current: &cur,
 			Reason:  "transport differs: legacy stdio entry must be upgraded to streamableHttp",
 		}
 	default:
-		return McpInstallState{
+		return MCPInstallState{
 			Kind:    McpStateOutdated,
 			Current: &cur,
 			Reason:  "transport differs: configured streamableHttp, expected stdio",
@@ -368,7 +283,7 @@ func projectMcpStore(home *string, repo *string, probeSystem bool) mcpConfigStor
 	return s
 }
 
-func (s mcpConfigStore) configPath(host McpHostId) (string, bool) {
+func (s mcpConfigStore) configPath(host MCPHostID) (string, bool) {
 	if s.scope == scopeUser {
 		return host.ConfigPath(s.home), true
 	}
@@ -378,8 +293,8 @@ func (s mcpConfigStore) configPath(host McpHostId) (string, bool) {
 	return "", false
 }
 
-func buildMcpHostReport(host McpHostId, installed bool, configPath *string, state McpInstallState) McpHostReport {
-	return McpHostReport{
+func buildMcpHostReport(host MCPHostID, installed bool, configPath *string, state MCPInstallState) MCPHostReport {
+	return MCPHostReport{
 		ID:            host,
 		Label:         host.Label(),
 		Installed:     installed,
@@ -390,119 +305,119 @@ func buildMcpHostReport(host McpHostId, installed bool, configPath *string, stat
 	}
 }
 
-func (s mcpConfigStore) probeReport(host McpHostId, desired *HostMcpConfig) McpHostReport {
+func (s mcpConfigStore) probeReport(host MCPHostID, desired *HostMCPConfig) MCPHostReport {
 	installed := s.hasHome && detectHostInstalled(host, s.home, s.probeSystem)
 	cfgPath, ok := s.configPath(host)
 	if !ok {
-		return buildMcpHostReport(host, installed, nil, McpInstallState{Kind: McpStateNotInstalled})
+		return buildMcpHostReport(host, installed, nil, MCPInstallState{Kind: McpStateNotInstalled})
 	}
 	p := cfgPath
 	name, err := validateMcpServerName(desired.Name)
 	if err != nil {
-		return buildMcpHostReport(host, installed, &p, McpInstallState{Kind: McpStateUnsupported, Reason: err.Error()})
+		return buildMcpHostReport(host, installed, &p, MCPInstallState{Kind: McpStateUnsupported, Reason: err.Error()})
 	}
 	cur, found, err := hostDocGet(host, cfgPath, name)
 	if err != nil {
-		return buildMcpHostReport(host, installed, &p, McpInstallState{Kind: McpStateUnsupported, Reason: err.Error()})
+		return buildMcpHostReport(host, installed, &p, MCPInstallState{Kind: McpStateUnsupported, Reason: err.Error()})
 	}
 	if !found {
-		return buildMcpHostReport(host, installed, &p, McpInstallState{Kind: McpStateNotInstalled})
+		return buildMcpHostReport(host, installed, &p, MCPInstallState{Kind: McpStateNotInstalled})
 	}
 	return buildMcpHostReport(host, installed, &p, compareHostTransport(cur, &desired.Transport))
 }
 
-func (s mcpConfigStore) install(host McpHostId, cfg *mcp.McpServerConfig, gitExclude bool) (McpHostReport, error) {
-	hostCfg := HostMcpConfigFromServerConfig(cfg)
+func (s mcpConfigStore) install(host MCPHostID, cfg *mcp.McpServerConfig, gitExclude bool) (MCPHostReport, error) {
+	hostCfg := hostMcpConfigFromServerConfig(cfg)
 	cfgPath, ok := s.configPath(host)
 	if !ok {
-		return McpHostReport{}, &McpInstallError{Kind: McpErrNoHomeDir, Host: host}
+		return MCPHostReport{}, &MCPInstallError{Kind: McpErrNoHomeDir, Host: host}
 	}
 	if _, err := upsertEntryAt(cfgPath, host, nil, &hostCfg, true); err != nil {
-		return McpHostReport{}, err
+		return MCPHostReport{}, err
 	}
 	if gitExclude && s.scope == scopeProject && s.hasRepo {
-		if _, err := EnsureGitExclude(s.repo, host.ProjectConfigRelPath()); err != nil {
-			return McpHostReport{}, err
+		if _, err := ensureGitExclude(s.repo, host.ProjectConfigRelPath()); err != nil {
+			return MCPHostReport{}, err
 		}
 	}
 	return s.probeReport(host, &hostCfg), nil
 }
 
-func (s mcpConfigStore) uninstall(host McpHostId, serverName string) (McpHostReport, error) {
+func (s mcpConfigStore) uninstall(host MCPHostID, serverName string) (MCPHostReport, error) {
 	name, err := validateMcpServerName(serverName)
 	if err != nil {
-		return McpHostReport{}, err
+		return MCPHostReport{}, err
 	}
 	cfgPath, ok := s.configPath(host)
 	if !ok {
-		return McpHostReport{}, &McpInstallError{Kind: McpErrNoHomeDir, Host: host}
+		return MCPHostReport{}, &MCPInstallError{Kind: McpErrNoHomeDir, Host: host}
 	}
 	if err := removeServerAt(cfgPath, host, name); err != nil {
-		return McpHostReport{}, err
+		return MCPHostReport{}, err
 	}
 	probeCfg := mcp.NewStreamableHTTPConfig(name, "http://127.0.0.1/mcp", true)
-	probe := HostMcpConfigFromServerConfig(&probeCfg)
+	probe := hostMcpConfigFromServerConfig(&probeCfg)
 	return s.probeReport(host, &probe), nil
 }
 
-func (s mcpConfigStore) listServers(host McpHostId) ([]HostMcpServer, error) {
+func (s mcpConfigStore) listServers(host MCPHostID) ([]HostMCPServer, error) {
 	cfgPath, ok := s.configPath(host)
 	if !ok {
-		return nil, &McpInstallError{Kind: McpErrNoHomeDir, Host: host}
+		return nil, &MCPInstallError{Kind: McpErrNoHomeDir, Host: host}
 	}
 	return hostDocList(host, cfgPath)
 }
 
-func (s mcpConfigStore) upsert(host McpHostId, previousName *string, cfg *HostMcpConfig, enabled bool) (HostMcpServer, error) {
+func (s mcpConfigStore) upsert(host MCPHostID, previousName *string, cfg *HostMCPConfig, enabled bool) (HostMCPServer, error) {
 	cfgPath, ok := s.configPath(host)
 	if !ok {
-		return HostMcpServer{}, &McpInstallError{Kind: McpErrNoHomeDir, Host: host}
+		return HostMCPServer{}, &MCPInstallError{Kind: McpErrNoHomeDir, Host: host}
 	}
 	return upsertEntryAt(cfgPath, host, previousName, cfg, enabled)
 }
 
-func (s mcpConfigStore) setEnabled(host McpHostId, serverName string, enabled bool) (HostMcpServer, error) {
+func (s mcpConfigStore) setEnabled(host MCPHostID, serverName string, enabled bool) (HostMCPServer, error) {
 	name, err := validateMcpServerName(serverName)
 	if err != nil {
-		return HostMcpServer{}, err
+		return HostMCPServer{}, err
 	}
 	cfgPath, ok := s.configPath(host)
 	if !ok {
-		return HostMcpServer{}, &McpInstallError{Kind: McpErrNoHomeDir, Host: host}
+		return HostMCPServer{}, &MCPInstallError{Kind: McpErrNoHomeDir, Host: host}
 	}
 	return hostDocSetEnabled(host, cfgPath, name, enabled)
 }
 
-func (s mcpConfigStore) remove(host McpHostId, serverName string) error {
+func (s mcpConfigStore) remove(host MCPHostID, serverName string) error {
 	cfgPath, ok := s.configPath(host)
 	if !ok {
-		return &McpInstallError{Kind: McpErrNoHomeDir, Host: host}
+		return &MCPInstallError{Kind: McpErrNoHomeDir, Host: host}
 	}
 	return removeServerAt(cfgPath, host, serverName)
 }
 
-func upsertEntryAt(configPath string, host McpHostId, previousName *string, cfg *HostMcpConfig, enabled bool) (HostMcpServer, error) {
+func upsertEntryAt(configPath string, host MCPHostID, previousName *string, cfg *HostMCPConfig, enabled bool) (HostMCPServer, error) {
 	name, err := validateMcpServerName(cfg.Name)
 	if err != nil {
-		return HostMcpServer{}, err
+		return HostMCPServer{}, err
 	}
 	var prev *string
 	if previousName != nil {
 		p, err := validateMcpServerName(*previousName)
 		if err != nil {
-			return HostMcpServer{}, err
+			return HostMCPServer{}, err
 		}
 		if p != name {
 			prev = &p
 		}
 	}
 	if err := validateHostTransport(host, &cfg.Transport); err != nil {
-		return HostMcpServer{}, err
+		return HostMCPServer{}, err
 	}
 	if err := hostDocUpsert(host, configPath, prev, name, &cfg.Transport, enabled); err != nil {
-		return HostMcpServer{}, err
+		return HostMCPServer{}, err
 	}
-	return HostMcpServer{
+	return HostMCPServer{
 		Host:       host,
 		Name:       name,
 		Transport:  cfg.Transport,
@@ -511,7 +426,7 @@ func upsertEntryAt(configPath string, host McpHostId, previousName *string, cfg 
 	}, nil
 }
 
-func removeServerAt(configPath string, host McpHostId, serverName string) error {
+func removeServerAt(configPath string, host MCPHostID, serverName string) error {
 	name, err := validateMcpServerName(serverName)
 	if err != nil {
 		return err
@@ -521,7 +436,7 @@ func removeServerAt(configPath string, host McpHostId, serverName string) error 
 
 // ---- Public User-Scope API --------------------------------------------------
 
-func ListHostMcpServers(host McpHostId) ([]HostMcpServer, error) {
+func listHostMcpServersImpl(host MCPHostID) ([]HostMCPServer, error) {
 	home, err := requireHomeDir(host)
 	if err != nil {
 		return nil, err
@@ -529,7 +444,7 @@ func ListHostMcpServers(host McpHostId) ([]HostMcpServer, error) {
 	return userMcpStore(home, false).listServers(host)
 }
 
-func HostMcpConfigPath(host McpHostId) (string, bool) {
+func hostMcpConfigPathImpl(host MCPHostID) (string, bool) {
 	home, ok := currentHomeDir()
 	if !ok {
 		return "", false
@@ -537,35 +452,35 @@ func HostMcpConfigPath(host McpHostId) (string, bool) {
 	return host.ConfigPath(home), true
 }
 
-func ListHostMcpServersIn(homeDir string, host McpHostId) ([]HostMcpServer, error) {
+func listHostMcpServersIn(homeDir string, host MCPHostID) ([]HostMCPServer, error) {
 	return userMcpStore(homeDir, false).listServers(host)
 }
 
-func UpsertHostMcpEntry(host McpHostId, previousName *string, cfg *HostMcpConfig, enabled bool) (HostMcpServer, error) {
+func upsertHostMcpEntryImpl(host MCPHostID, previousName *string, cfg *HostMCPConfig, enabled bool) (HostMCPServer, error) {
 	home, err := requireHomeDir(host)
 	if err != nil {
-		return HostMcpServer{}, err
+		return HostMCPServer{}, err
 	}
 	return userMcpStore(home, false).upsert(host, previousName, cfg, enabled)
 }
 
-func UpsertHostMcpEntryIn(homeDir string, host McpHostId, previousName *string, cfg *HostMcpConfig, enabled bool) (HostMcpServer, error) {
+func upsertHostMcpEntryIn(homeDir string, host MCPHostID, previousName *string, cfg *HostMCPConfig, enabled bool) (HostMCPServer, error) {
 	return userMcpStore(homeDir, false).upsert(host, previousName, cfg, enabled)
 }
 
-func SetHostMcpServerEnabled(host McpHostId, serverName string, enabled bool) (HostMcpServer, error) {
+func setHostMcpServerEnabledImpl(host MCPHostID, serverName string, enabled bool) (HostMCPServer, error) {
 	home, err := requireHomeDir(host)
 	if err != nil {
-		return HostMcpServer{}, err
+		return HostMCPServer{}, err
 	}
 	return userMcpStore(home, false).setEnabled(host, serverName, enabled)
 }
 
-func SetHostMcpServerEnabledIn(homeDir string, host McpHostId, serverName string, enabled bool) (HostMcpServer, error) {
+func setHostMcpServerEnabledIn(homeDir string, host MCPHostID, serverName string, enabled bool) (HostMCPServer, error) {
 	return userMcpStore(homeDir, false).setEnabled(host, serverName, enabled)
 }
 
-func RemoveHostMcpServer(host McpHostId, serverName string) error {
+func removeHostMcpServerImpl(host MCPHostID, serverName string) error {
 	home, err := requireHomeDir(host)
 	if err != nil {
 		return err
@@ -573,13 +488,13 @@ func RemoveHostMcpServer(host McpHostId, serverName string) error {
 	return userMcpStore(home, false).remove(host, serverName)
 }
 
-func RemoveHostMcpServerIn(homeDir string, host McpHostId, serverName string) error {
+func removeHostMcpServerIn(homeDir string, host MCPHostID, serverName string) error {
 	return userMcpStore(homeDir, false).remove(host, serverName)
 }
 
-// RenderMcpSnippet renders a copyable configuration snippet in host's native format.
-func RenderMcpSnippet(host McpHostId, cfg *mcp.McpServerConfig) string {
-	hc := HostMcpConfigFromServerConfig(cfg)
+// RenderMCPSnippet renders a copyable configuration snippet in host's native format.
+func renderMcpSnippetImpl(host MCPHostID, cfg *mcp.McpServerConfig) string {
+	hc := hostMcpConfigFromServerConfig(cfg)
 	if host.spec().format == hostFormatTOML {
 		return strings.TrimRight(formatCodexTomlSection(hc.Name, &hc.Transport, true), "\n")
 	}

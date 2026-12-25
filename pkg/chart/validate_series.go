@@ -13,22 +13,22 @@ func saturatingMul(a, b int) int {
 	return a * b
 }
 
-func validateBar(spec *ChartSpec, bar *BarSpec) error {
+func validateBar(spec *Spec, bar *BarSpec) error {
 	if len(bar.Categories) == 0 {
 		return errEmptyData("categories", "bar chart requires at least one category")
 	}
-	if len(bar.Categories) > MaxCategories {
-		return errLimitExceeded("categories", MaxCategories, len(bar.Categories))
+	if len(bar.Categories) > maxCategories {
+		return errLimitExceeded("categories", maxCategories, len(bar.Categories))
 	}
 	if len(bar.Series) == 0 {
 		return errEmptyData("series", "bar chart requires at least one series")
 	}
-	if len(bar.Series) > MaxSeries {
-		return errLimitExceeded("series", MaxSeries, len(bar.Series))
+	if len(bar.Series) > maxSeries {
+		return errLimitExceeded("series", maxSeries, len(bar.Series))
 	}
 	totalPoints := saturatingMul(len(bar.Categories), len(bar.Series))
-	if totalPoints > MaxTotalPoints {
-		return errLimitExceeded("points", MaxTotalPoints, totalPoints)
+	if totalPoints > maxTotalPoints {
+		return errLimitExceeded("points", maxTotalPoints, totalPoints)
 	}
 
 	if bar.CornerRadius != nil {
@@ -57,7 +57,7 @@ func validateBar(spec *ChartSpec, bar *BarSpec) error {
 	hasAny := false
 	for sIdx, s := range bar.Series {
 		if s.Color != nil {
-			if err := ValidateColor(fmt.Sprintf("series[%d].color", sIdx), *s.Color); err != nil {
+			if err := validateColor(fmt.Sprintf("series[%d].color", sIdx), *s.Color); err != nil {
 				return err
 			}
 		}
@@ -100,8 +100,8 @@ func validateXDomain(categories []string, xValues []float64, xAxis *AxisSpec) (i
 		return 0, errInvalidAxis("xAxis", "specify either `categories` or `xValues`, not both")
 	}
 	if !catEmpty {
-		if len(categories) > MaxCategories {
-			return 0, errLimitExceeded("categories", MaxCategories, len(categories))
+		if len(categories) > maxCategories {
+			return 0, errLimitExceeded("categories", maxCategories, len(categories))
 		}
 		return len(categories), nil
 	}
@@ -109,8 +109,8 @@ func validateXDomain(categories []string, xValues []float64, xAxis *AxisSpec) (i
 	if len(xValues) == 0 {
 		return 0, errEmptyData("xValues", "`xValues` must contain at least one value")
 	}
-	if len(xValues) > MaxPointsPerSeries {
-		return 0, errLimitExceeded("xValues", MaxPointsPerSeries, len(xValues))
+	if len(xValues) > maxPointsPerSeries {
+		return 0, errLimitExceeded("xValues", maxPointsPerSeries, len(xValues))
 	}
 	isLogX := xAxis.Scale.effective() == AxisScaleLog
 	for idx, x := range xValues {
@@ -128,7 +128,7 @@ func validateXDomain(categories []string, xValues []float64, xAxis *AxisSpec) (i
 	return len(xValues), nil
 }
 
-func validateLine(spec *ChartSpec, line *LineSpec) error {
+func validateLine(spec *Spec, line *LineSpec) error {
 	xLen, err := validateXDomain(line.Categories, line.XValues, &spec.XAxis)
 	if err != nil {
 		return err
@@ -136,12 +136,12 @@ func validateLine(spec *ChartSpec, line *LineSpec) error {
 	if len(line.Series) == 0 {
 		return errEmptyData("series", "line chart requires at least one series")
 	}
-	if len(line.Series) > MaxSeries {
-		return errLimitExceeded("series", MaxSeries, len(line.Series))
+	if len(line.Series) > maxSeries {
+		return errLimitExceeded("series", maxSeries, len(line.Series))
 	}
 	totalPoints := saturatingMul(xLen, len(line.Series))
-	if totalPoints > MaxTotalPoints {
-		return errLimitExceeded("points", MaxTotalPoints, totalPoints)
+	if totalPoints > maxTotalPoints {
+		return errLimitExceeded("points", maxTotalPoints, totalPoints)
 	}
 
 	isLogY := spec.YAxis.Scale.effective() == AxisScaleLog
@@ -149,7 +149,7 @@ func validateLine(spec *ChartSpec, line *LineSpec) error {
 
 	for sIdx, s := range line.Series {
 		if s.Color != nil {
-			if err := ValidateColor(fmt.Sprintf("series[%d].color", sIdx), *s.Color); err != nil {
+			if err := validateColor(fmt.Sprintf("series[%d].color", sIdx), *s.Color); err != nil {
 				return err
 			}
 		}
@@ -188,7 +188,7 @@ func validateLine(spec *ChartSpec, line *LineSpec) error {
 	return nil
 }
 
-func validateArea(spec *ChartSpec, area *AreaSpec) error {
+func validateArea(spec *Spec, area *AreaSpec) error {
 	xLen, err := validateXDomain(area.Categories, area.XValues, &spec.XAxis)
 	if err != nil {
 		return err
@@ -196,12 +196,12 @@ func validateArea(spec *ChartSpec, area *AreaSpec) error {
 	if len(area.Series) == 0 {
 		return errEmptyData("series", "area chart requires at least one series")
 	}
-	if len(area.Series) > MaxSeries {
-		return errLimitExceeded("series", MaxSeries, len(area.Series))
+	if len(area.Series) > maxSeries {
+		return errLimitExceeded("series", maxSeries, len(area.Series))
 	}
 	totalPoints := saturatingMul(xLen, len(area.Series))
-	if totalPoints > MaxTotalPoints {
-		return errLimitExceeded("points", MaxTotalPoints, totalPoints)
+	if totalPoints > maxTotalPoints {
+		return errLimitExceeded("points", maxTotalPoints, totalPoints)
 	}
 	if area.FillOpacity != nil {
 		if err := checkOpacity("fillOpacity", *area.FillOpacity); err != nil {
@@ -219,7 +219,7 @@ func validateArea(spec *ChartSpec, area *AreaSpec) error {
 	hasAny := false
 	for sIdx, s := range area.Series {
 		if s.Color != nil {
-			if err := ValidateColor(fmt.Sprintf("series[%d].color", sIdx), *s.Color); err != nil {
+			if err := validateColor(fmt.Sprintf("series[%d].color", sIdx), *s.Color); err != nil {
 				return err
 			}
 		}
@@ -261,12 +261,12 @@ func validateArea(spec *ChartSpec, area *AreaSpec) error {
 	return nil
 }
 
-func validateScatter(spec *ChartSpec, scatter *ScatterSpec, requireSize bool) error {
+func validateScatter(spec *Spec, scatter *ScatterSpec, requireSize bool) error {
 	if len(scatter.Series) == 0 {
 		return errEmptyData("series", "scatter/bubble chart requires at least one series")
 	}
-	if len(scatter.Series) > MaxSeries {
-		return errLimitExceeded("series", MaxSeries, len(scatter.Series))
+	if len(scatter.Series) > maxSeries {
+		return errLimitExceeded("series", maxSeries, len(scatter.Series))
 	}
 
 	if scatter.PointRadius != nil {
@@ -306,16 +306,16 @@ func validateScatter(spec *ChartSpec, scatter *ScatterSpec, requireSize bool) er
 
 	for sIdx, s := range scatter.Series {
 		if s.Color != nil {
-			if err := ValidateColor(fmt.Sprintf("series[%d].color", sIdx), *s.Color); err != nil {
+			if err := validateColor(fmt.Sprintf("series[%d].color", sIdx), *s.Color); err != nil {
 				return err
 			}
 		}
-		if len(s.Points) > MaxPointsPerSeries {
-			return errLimitExceeded("points", MaxPointsPerSeries, len(s.Points))
+		if len(s.Points) > maxPointsPerSeries {
+			return errLimitExceeded("points", maxPointsPerSeries, len(s.Points))
 		}
 		totalPoints += len(s.Points)
-		if totalPoints > MaxTotalPoints {
-			return errLimitExceeded("points", MaxTotalPoints, totalPoints)
+		if totalPoints > maxTotalPoints {
+			return errLimitExceeded("points", maxTotalPoints, totalPoints)
 		}
 
 		for pIdx, pt := range s.Points {
@@ -354,23 +354,23 @@ func validateScatter(spec *ChartSpec, scatter *ScatterSpec, requireSize bool) er
 	return nil
 }
 
-func validateCombo(spec *ChartSpec, combo *ComboSpec) error {
+func validateCombo(spec *Spec, combo *ComboSpec) error {
 	if len(combo.Categories) == 0 {
 		return errEmptyData("categories", "combo chart requires at least one category")
 	}
-	if len(combo.Categories) > MaxCategories {
-		return errLimitExceeded("categories", MaxCategories, len(combo.Categories))
+	if len(combo.Categories) > maxCategories {
+		return errLimitExceeded("categories", maxCategories, len(combo.Categories))
 	}
 	if len(combo.Bars) == 0 && len(combo.Lines) == 0 {
 		return errEmptyData("series", "combo chart requires at least one bar or line series")
 	}
 	seriesCount := len(combo.Bars) + len(combo.Lines)
-	if seriesCount > MaxSeries {
-		return errLimitExceeded("series", MaxSeries, seriesCount)
+	if seriesCount > maxSeries {
+		return errLimitExceeded("series", maxSeries, seriesCount)
 	}
 	totalPoints := saturatingMul(len(combo.Categories), seriesCount)
-	if totalPoints > MaxTotalPoints {
-		return errLimitExceeded("points", MaxTotalPoints, totalPoints)
+	if totalPoints > maxTotalPoints {
+		return errLimitExceeded("points", maxTotalPoints, totalPoints)
 	}
 
 	if combo.BarCornerRadius != nil {
@@ -392,7 +392,7 @@ func validateCombo(spec *ChartSpec, combo *ComboSpec) error {
 	hasAny := false
 	for idx, s := range combo.Bars {
 		if s.Color != nil {
-			if err := ValidateColor(fmt.Sprintf("bars[%d].color", idx), *s.Color); err != nil {
+			if err := validateColor(fmt.Sprintf("bars[%d].color", idx), *s.Color); err != nil {
 				return err
 			}
 		}
@@ -420,7 +420,7 @@ func validateCombo(spec *ChartSpec, combo *ComboSpec) error {
 
 	for idx, s := range combo.Lines {
 		if s.Color != nil {
-			if err := ValidateColor(fmt.Sprintf("lines[%d].color", idx), *s.Color); err != nil {
+			if err := validateColor(fmt.Sprintf("lines[%d].color", idx), *s.Color); err != nil {
 				return err
 			}
 		}
@@ -467,16 +467,16 @@ func validateSparkline(spark *SparklineSpec) error {
 	if len(spark.Data) == 0 {
 		return errEmptyData("data", "sparkline requires at least one data point")
 	}
-	if len(spark.Data) > MaxPointsPerSeries {
-		return errLimitExceeded("data", MaxPointsPerSeries, len(spark.Data))
+	if len(spark.Data) > maxPointsPerSeries {
+		return errLimitExceeded("data", maxPointsPerSeries, len(spark.Data))
 	}
 	if spark.Color != nil {
-		if err := ValidateColor("color", *spark.Color); err != nil {
+		if err := validateColor("color", *spark.Color); err != nil {
 			return err
 		}
 	}
 	if spark.NegativeColor != nil {
-		if err := ValidateColor("negativeColor", *spark.NegativeColor); err != nil {
+		if err := validateColor("negativeColor", *spark.NegativeColor); err != nil {
 			return err
 		}
 	}

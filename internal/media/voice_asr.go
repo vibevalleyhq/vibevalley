@@ -30,27 +30,6 @@ const (
 	asrMaxConcurrentChunks         = 2
 )
 
-// ASRPhase represents the dictation runtime phase.
-type ASRPhase string
-
-const (
-	ASRPhaseIdle       ASRPhase = "idle"
-	ASRPhaseConnecting ASRPhase = "connecting"
-	ASRPhaseListening  ASRPhase = "listening"
-	ASRPhaseFinishing  ASRPhase = "finishing"
-	ASRPhasePolishing  ASRPhase = "polishing"
-)
-
-// ASRState is the observable dictation state.
-type ASRState struct {
-	Phase    ASRPhase `json:"phase"`
-	Text     string   `json:"text"`
-	Partial  string   `json:"partial"`
-	RawText  *string  `json:"rawText,omitempty"`
-	MicLevel float64  `json:"micLevel"`
-	Problem  *string  `json:"problem,omitempty"`
-}
-
 func defaultASRState() ASRState { return ASRState{Phase: ASRPhaseIdle} }
 
 func cloneASRState(s ASRState) ASRState {
@@ -74,19 +53,19 @@ func (rt *VoiceRuntime) ASRStateOf(owner string) ASRState {
 // and falling back to MOSS Live streaming when no transcription model is bound.
 func (rt *VoiceRuntime) StartASR(port LiveVoicePort, owner string) (ASRState, error) {
 	if owner == "" || len(owner) > 128 {
-		return ASRState{}, &VoiceSessionError{Kind: ErrKindInvalidOwner, Message: "dictation requires an owner ID"}
+		return ASRState{}, &voiceSessionError{Kind: errKindInvalidOwner, Message: "dictation requires an owner ID"}
 	}
 	return rt.asr.TryStart(
 		"voice.asr.run",
 		owner,
 		"speech dictation is already active",
 		func() ASRState { return ASRState{Phase: ASRPhaseConnecting} },
-		func(pair CancelPair) error {
+		func(pair cancelPair) error {
 			return rt.runASR(port, pair.StopCtx, pair.AbortCtx)
 		},
 		func(s *ASRState, err error) {
 			if s.Partial != "" {
-				s.Text = AppendSegment(s.Text, s.Partial)
+				s.Text = appendSegment(s.Text, s.Partial)
 				s.Partial = ""
 			}
 			s.Phase = ASRPhaseIdle
@@ -130,7 +109,7 @@ func (rt *VoiceRuntime) PreemptASRForCall(ctx context.Context) {
 }
 
 // AppendSegment joins transcript pieces with ASCII-word spacing (no extra space for CJK).
-func AppendSegment(target, segment string) string {
+func appendSegment(target, segment string) string {
 	piece := strings.TrimSpace(segment)
 	if piece == "" {
 		return target
@@ -157,7 +136,7 @@ func AppendSegment(target, segment string) string {
 }
 
 // SmoothMicLevel applies fast-attack / moderate-decay smoothing for UI level meters.
-func SmoothMicLevel(prev, rawLevel float64) float64 {
+func smoothMicLevel(prev, rawLevel float64) float64 {
 	clamped := rawLevel
 	if math.IsNaN(clamped) || math.IsInf(clamped, 0) || clamped < 0 {
 		clamped = 0
@@ -194,19 +173,19 @@ func (rt *VoiceRuntime) updateASRMicLevel(rawLevel float64) {
 			s.MicLevel = 0
 			return
 		}
-		s.MicLevel = SmoothMicLevel(s.MicLevel, rawLevel)
+		s.MicLevel = smoothMicLevel(s.MicLevel, rawLevel)
 	})
 }
 
 // ChunkSegmenter segments continuous 16 kHz mono PCM16 capture on VAD pauses and max-window caps.
-type ChunkSegmenter struct {
+type chunkSegmenter struct {
 	buf       []byte
 	hasAudio  bool
 	hasSpeech bool
 	silenceMs uint64
 }
 
-func (c *ChunkSegmenter) takeChunk() []byte {
+func (c *chunkSegmenter) takeChunk() []byte {
 	c.hasAudio = false
 	c.hasSpeech = false
 	c.silenceMs = 0
@@ -216,7 +195,7 @@ func (c *ChunkSegmenter) takeChunk() []byte {
 }
 
 // Push appends captured PCM bytes and returns a completed chunk when a VAD pause or max window triggers.
-func (c *ChunkSegmenter) Push(pcm []byte, rms float64, tickMs uint64) []byte {
+func (c *chunkSegmenter) Push(pcm []byte, rms float64, tickMs uint64) []byte {
 	if len(pcm) == 0 {
 		if c.hasSpeech {
 			c.silenceMs += tickMs
@@ -261,7 +240,7 @@ func (c *ChunkSegmenter) Push(pcm []byte, rms float64, tickMs uint64) []byte {
 }
 
 // Flush emits any remaining voiced or quiet-enough audio at capture stop.
-func (c *ChunkSegmenter) Flush() []byte {
+func (c *chunkSegmenter) Flush() []byte {
 	enough := (c.hasSpeech && len(c.buf) >= asrMinFlushBytes) || (c.hasAudio && len(c.buf) >= asrMinQuietFlushBytes)
 	if enough {
 		return c.takeChunk()
@@ -275,7 +254,7 @@ func (c *ChunkSegmenter) Flush() []byte {
 
 // ChunkAggregator joins asynchronously transcribed chunks strictly in capture order
 // while surfacing ahead completions as Partial.
-type ChunkAggregator struct {
+type chunkAggregator struct {
 	nextSeq   int
 	completed map[int]*string
 	committed string
@@ -283,12 +262,12 @@ type ChunkAggregator struct {
 }
 
 // NewChunkAggregator constructs an empty ChunkAggregator.
-func NewChunkAggregator() *ChunkAggregator {
-	return &ChunkAggregator{completed: make(map[int]*string)}
+func newChunkAggregator() *chunkAggregator {
+	return &chunkAggregator{completed: make(map[int]*string)}
 }
 
 // Record records the outcome of chunk seq and returns (committed, partial).
-func (a *ChunkAggregator) Record(seq int, text string, err error) (string, string) {
+func (a *chunkAggregator) Record(seq int, text string, err error) (string, string) {
 	if err != nil {
 		a.lastErr = err
 		a.completed[seq] = nil
@@ -308,7 +287,7 @@ func (a *ChunkAggregator) Record(seq int, text string, err error) (string, strin
 		delete(a.completed, a.nextSeq)
 		a.nextSeq++
 		if entry != nil {
-			a.committed = AppendSegment(a.committed, *entry)
+			a.committed = appendSegment(a.committed, *entry)
 		}
 	}
 	keys := make([]int, 0, len(a.completed))
@@ -319,14 +298,14 @@ func (a *ChunkAggregator) Record(seq int, text string, err error) (string, strin
 	var ahead string
 	for _, k := range keys {
 		if entry := a.completed[k]; entry != nil {
-			ahead = AppendSegment(ahead, *entry)
+			ahead = appendSegment(ahead, *entry)
 		}
 	}
 	return a.committed, ahead
 }
 
 // Finish drains any remaining out-of-order entries and returns the committed transcript or lastErr.
-func (a *ChunkAggregator) Finish() (string, error) {
+func (a *chunkAggregator) Finish() (string, error) {
 	keys := make([]int, 0, len(a.completed))
 	for k := range a.completed {
 		keys = append(keys, k)
@@ -334,7 +313,7 @@ func (a *ChunkAggregator) Finish() (string, error) {
 	sort.Ints(keys)
 	for _, k := range keys {
 		if entry := a.completed[k]; entry != nil {
-			a.committed = AppendSegment(a.committed, *entry)
+			a.committed = appendSegment(a.committed, *entry)
 		}
 	}
 	a.completed = make(map[int]*string)
@@ -422,23 +401,23 @@ func transcribeChunkWithRetry(ctx context.Context, backend asrBackend, wav []byt
 	delay := time.Duration(retryBaseMs) * time.Millisecond
 	for attempt := 0; ; attempt++ {
 		if ctx.Err() != nil {
-			return "", &VoiceSessionError{Kind: ErrKindAborted}
+			return "", &voiceSessionError{Kind: errKindAborted}
 		}
 		text, err := backend.TranscribeWAV(ctx, wav)
 		if err == nil {
 			return text, nil
 		}
 		if ctx.Err() != nil {
-			return "", &VoiceSessionError{Kind: ErrKindAborted}
+			return "", &voiceSessionError{Kind: errKindAborted}
 		}
 		if !isRetryableASRError(err) || attempt >= asrMaxChunkRetries {
-			return "", &VoiceSessionError{Kind: ErrKindHost, Cause: err}
+			return "", &voiceSessionError{Kind: errKindHost, Cause: err}
 		}
 		timer := time.NewTimer(delay)
 		select {
 		case <-ctx.Done():
 			timer.Stop()
-			return "", &VoiceSessionError{Kind: ErrKindAborted}
+			return "", &voiceSessionError{Kind: errKindAborted}
 		case <-timer.C:
 		}
 		delay *= 2
@@ -480,7 +459,7 @@ func runChunkedASR(
 ) error {
 	defer audio.Stop()
 	if err := audio.Start(); err != nil {
-		return &VoiceSessionError{Kind: ErrKindAudio, Cause: err}
+		return &voiceSessionError{Kind: errKindAudio, Cause: err}
 	}
 	hooks.OnPhase(ASRPhaseListening)
 
@@ -498,8 +477,8 @@ func runChunkedASR(
 	sem := make(chan struct{}, asrMaxConcurrentChunks)
 	results := make(chan chunkOutcome, 32)
 	var (
-		segmenter ChunkSegmenter
-		agg       = NewChunkAggregator()
+		segmenter chunkSegmenter
+		agg       = newChunkAggregator()
 		nextSeq   = 0
 		inFlight  = 0
 		totalPCM  = 0
@@ -510,12 +489,12 @@ func runChunkedASR(
 		tg.Go("voice.asr.chunk", func(cctx context.Context) {
 			select {
 			case <-cctx.Done():
-				results <- chunkOutcome{seq: seq, err: &VoiceSessionError{Kind: ErrKindAborted}}
+				results <- chunkOutcome{seq: seq, err: &voiceSessionError{Kind: errKindAborted}}
 				return
 			case sem <- struct{}{}:
 			}
 			defer func() { <-sem }()
-			wav := PCM16ToWAV(pcm, asrPCMSampleRate, 1)
+			wav := pcM16ToWAV(pcm, asrPCMSampleRate, 1)
 			text, err := transcribeChunkWithRetry(cctx, backend, wav, opts.retryBaseMs)
 			results <- chunkOutcome{seq: seq, text: text, err: err}
 		})
@@ -541,11 +520,11 @@ captureLoop:
 		case <-ticker.C:
 			pcm, err := audio.Microphone()
 			if err != nil {
-				return &VoiceSessionError{Kind: ErrKindAudio, Cause: err}
+				return &voiceSessionError{Kind: errKindAudio, Cause: err}
 			}
 			var rms float64
 			if len(pcm) > 0 {
-				rms = PCM16RMSLevel(pcm)
+				rms = pcM16RMSLevel(pcm)
 				hooks.OnMicLevel(rms)
 				totalPCM += len(pcm)
 			}
@@ -560,7 +539,7 @@ captureLoop:
 	}
 
 	if tail, err := audio.Microphone(); err == nil && len(tail) > 0 {
-		rms := PCM16RMSLevel(tail)
+		rms := pcM16RMSLevel(tail)
 		if chunk := segmenter.Push(tail, rms, tickMs); len(chunk) > 0 {
 			spawnChunk(nextSeq, chunk)
 			nextSeq++
@@ -629,8 +608,8 @@ func (h *asrStreamHandler) AfterReady() {
 	}
 }
 
-func (h *asrStreamHandler) OnEffect(effect Effect) error {
-	if effect.Kind == EffectInputTranscript {
+func (h *asrStreamHandler) OnEffect(effect intEffect) error {
+	if effect.Kind == effectInputTranscript {
 		if !effect.IsFinal {
 			if effect.Text != "" && len(effect.Text) <= 16_000 && h.onPartial != nil {
 				h.onPartial(effect.Text)
@@ -647,22 +626,22 @@ func (h *asrStreamHandler) OnEffect(effect Effect) error {
 	return nil
 }
 
-func (h *asrStreamHandler) OnTick(_ *Session) (MossTick, error) {
+func (h *asrStreamHandler) OnTick(_ *intSession) (mossTick, error) {
 	pcm, err := h.audio.Microphone()
 	if err != nil {
-		return MossTick{}, wireFailed(err.Error())
+		return mossTick{}, wireFailed(err.Error())
 	}
 	if len(pcm) > 0 && h.onMicLevel != nil {
-		h.onMicLevel(PCM16RMSLevel(pcm))
+		h.onMicLevel(pcM16RMSLevel(pcm))
 	}
-	return MossTick{MicBytes: pcm}, nil
+	return mossTick{MicBytes: pcm}, nil
 }
 
-func (h *asrStreamHandler) BeforeText(_ *Session) []LiveFrame { return nil }
-func (h *asrStreamHandler) OnAudio(_ *Session, _ []byte) ([]LiveFrame, error) {
+func (h *asrStreamHandler) BeforeText(_ *intSession) []liveFrame { return nil }
+func (h *asrStreamHandler) OnAudio(_ *intSession, _ []byte) ([]liveFrame, error) {
 	return nil, nil
 }
-func (h *asrStreamHandler) OnOutbound(_ *Session, _ LiveVoiceOutbound) []LiveFrame {
+func (h *asrStreamHandler) OnOutbound(_ *intSession, _ LiveVoiceOutbound) []liveFrame {
 	return nil
 }
 
@@ -672,11 +651,11 @@ func (rt *VoiceRuntime) runASR(port LiveVoicePort, stopCtx, abortCtx context.Con
 	}
 	host, err := InstalledAudioHost()
 	if err != nil {
-		return &VoiceSessionError{Kind: ErrKindAudio, Cause: err}
+		return &voiceSessionError{Kind: errKindAudio, Cause: err}
 	}
 	lease, err := host.ReserveCapture()
 	if err != nil {
-		return &VoiceSessionError{Kind: ErrKindAudio, Cause: err}
+		return &voiceSessionError{Kind: errKindAudio, Cause: err}
 	}
 	capAudio := &nativeCaptureAudio{host: host, lease: lease}
 	if stopCtx.Err() != nil || abortCtx.Err() != nil {
@@ -695,7 +674,7 @@ func (rt *VoiceRuntime) runASR(port LiveVoicePort, stopCtx, abortCtx context.Con
 	line, err := port.ASRLine()
 	if err != nil {
 		capAudio.Stop()
-		return &VoiceSessionError{Kind: ErrKindHost, Cause: err}
+		return &voiceSessionError{Kind: errKindHost, Cause: err}
 	}
 	slog.Info("MOSS ASR dictation routed to MOSS Live realtime stream")
 	setup := line.Setup()
@@ -705,7 +684,7 @@ func (rt *VoiceRuntime) runASR(port LiveVoicePort, stopCtx, abortCtx context.Con
 		if isWireCancelled(err) {
 			return nil
 		}
-		return &VoiceSessionError{Kind: ErrKindWire, Message: err.Error(), Cause: err}
+		return &voiceSessionError{Kind: errKindWire, Message: err.Error(), Cause: err}
 	}
 
 	handler := &asrStreamHandler{
@@ -723,21 +702,21 @@ func (rt *VoiceRuntime) runASR(port LiveVoicePort, stopCtx, abortCtx context.Con
 		},
 		onFinal: func(done string) {
 			rt.asr.WithState(func(s *ASRState) {
-				s.Text = AppendSegment(s.Text, done)
+				s.Text = appendSegment(s.Text, done)
 				s.Partial = ""
 			})
 		},
 	}
-	_, runErr := RunMossSession(stopCtx, sink, source, setup, nil, handler)
+	_, runErr := runMossSession(stopCtx, sink, source, setup, nil, handler)
 	capAudio.Stop()
 	if runErr != nil && !isWireCancelled(runErr) {
-		return &VoiceSessionError{Kind: ErrKindWire, Message: runErr.Error(), Cause: runErr}
+		return &voiceSessionError{Kind: errKindWire, Message: runErr.Error(), Cause: runErr}
 	}
 
 	var raw string
 	rt.asr.WithState(func(s *ASRState) {
 		if s.Partial != "" {
-			s.Text = AppendSegment(s.Text, s.Partial)
+			s.Text = appendSegment(s.Text, s.Partial)
 			s.Partial = ""
 		}
 		raw = s.Text

@@ -7,7 +7,7 @@ import (
 
 // RuntimeDescriptor is the single-source metadata table for a runtime's vendor install spec,
 // non-interactive native upgrade command, and zero-turn skill/command discovery directories.
-type RuntimeDescriptor struct {
+type runtimeDescriptor struct {
 	ID                 string
 	Install            *vendorInstallSpec
 	UpgradeSubcmd      []string // appended to binary path when non-empty; npm specs upgrade via npm @latest
@@ -19,17 +19,19 @@ type RuntimeDescriptor struct {
 	UserCommandDirs    []string
 }
 
-var builtinRuntimeDescriptors = []RuntimeDescriptor{
+var builtinRuntimeDescriptors = []runtimeDescriptor{
 	{
 		ID: "antigravity",
 		Install: &vendorInstallSpec{
-			kind:          "script",
-			source:        "https://antigravity.google/docs/cli",
-			scriptURL:     "https://antigravity.google/cli/install.sh",
-			shell:         "bash",
-			display:       "curl -fsSL https://antigravity.google/cli/install.sh | bash",
-			tools:         []string{"curl", "bash"},
-			writeDirs:     func(h string) []string { return []string{filepath.Join(h, ".local", "bin"), filepath.Join(h, ".cache", "antigravity")} },
+			kind:      "script",
+			source:    "https://antigravity.google/docs/cli",
+			scriptURL: "https://antigravity.google/cli/install.sh",
+			shell:     "bash",
+			display:   "curl -fsSL https://antigravity.google/cli/install.sh | bash",
+			tools:     []string{"curl", "bash"},
+			writeDirs: func(h string) []string {
+				return []string{filepath.Join(h, ".local", "bin"), filepath.Join(h, ".cache", "antigravity")}
+			},
 			windowsDetail: "Google documents, in PowerShell: irm https://antigravity.google/cli/install.ps1 | iex",
 		},
 		UpgradeSubcmd:    []string{"update"},
@@ -40,13 +42,15 @@ var builtinRuntimeDescriptors = []RuntimeDescriptor{
 	{
 		ID: "claude",
 		Install: &vendorInstallSpec{
-			kind:          "script",
-			source:        "https://code.claude.com/docs/en/setup",
-			scriptURL:     "https://claude.ai/install.sh",
-			shell:         "bash",
-			display:       "curl -fsSL https://claude.ai/install.sh | bash",
-			tools:         []string{"curl", "bash"},
-			writeDirs:     func(h string) []string { return []string{filepath.Join(h, ".local", "bin"), filepath.Join(h, ".local", "share", "claude")} },
+			kind:      "script",
+			source:    "https://code.claude.com/docs/en/setup",
+			scriptURL: "https://claude.ai/install.sh",
+			shell:     "bash",
+			display:   "curl -fsSL https://claude.ai/install.sh | bash",
+			tools:     []string{"curl", "bash"},
+			writeDirs: func(h string) []string {
+				return []string{filepath.Join(h, ".local", "bin"), filepath.Join(h, ".local", "share", "claude")}
+			},
 			windowsDetail: "Anthropic documents, in PowerShell: irm https://claude.ai/install.ps1 | iex",
 		},
 		UpgradeSubcmd:      []string{"update"},
@@ -60,14 +64,16 @@ var builtinRuntimeDescriptors = []RuntimeDescriptor{
 	{
 		ID: "codex",
 		Install: &vendorInstallSpec{
-			kind:          "script",
-			source:        "https://github.com/openai/codex#installing-and-running-codex-cli",
-			scriptURL:     "https://chatgpt.com/codex/install.sh",
-			shell:         "sh",
-			shellEnv:      []string{"CODEX_NON_INTERACTIVE=1"},
-			display:       "curl -fsSL https://chatgpt.com/codex/install.sh | CODEX_NON_INTERACTIVE=1 sh",
-			tools:         []string{"curl", "sh"},
-			writeDirs:     func(h string) []string { return []string{filepath.Join(h, ".local", "bin"), filepath.Join(h, ".codex")} },
+			kind:      "script",
+			source:    "https://github.com/openai/codex#installing-and-running-codex-cli",
+			scriptURL: "https://chatgpt.com/codex/install.sh",
+			shell:     "sh",
+			shellEnv:  []string{"CODEX_NON_INTERACTIVE=1"},
+			display:   "curl -fsSL https://chatgpt.com/codex/install.sh | CODEX_NON_INTERACTIVE=1 sh",
+			tools:     []string{"curl", "sh"},
+			writeDirs: func(h string) []string {
+				return []string{filepath.Join(h, ".local", "bin"), filepath.Join(h, ".codex")}
+			},
 			windowsDetail: `OpenAI documents: powershell -ExecutionPolicy ByPass -c "irm https://chatgpt.com/codex/install.ps1 | iex"`,
 		},
 		UpgradeSubcmd:    []string{"update"},
@@ -149,14 +155,16 @@ var builtinRuntimeDescriptors = []RuntimeDescriptor{
 	{
 		ID: "qoder",
 		Install: &vendorInstallSpec{
-			kind:          "script",
-			source:        "https://docs.qoder.com/cli/troubleshoot-install",
-			scriptURL:     "https://qoder.com/install",
-			shell:         "bash",
-			shellArgs:     []string{"-s", "--", "--skip-path"},
-			display:       "curl -fsSL https://qoder.com/install | bash -s -- --skip-path",
-			tools:         []string{"curl", "bash"},
-			writeDirs:     func(h string) []string { return []string{filepath.Join(h, ".local", "bin"), filepath.Join(h, ".qoder")} },
+			kind:      "script",
+			source:    "https://docs.qoder.com/cli/troubleshoot-install",
+			scriptURL: "https://qoder.com/install",
+			shell:     "bash",
+			shellArgs: []string{"-s", "--", "--skip-path"},
+			display:   "curl -fsSL https://qoder.com/install | bash -s -- --skip-path",
+			tools:     []string{"curl", "bash"},
+			writeDirs: func(h string) []string {
+				return []string{filepath.Join(h, ".local", "bin"), filepath.Join(h, ".qoder")}
+			},
 			windowsDetail: "Follow Qoder's official Windows installation instructions at https://docs.qoder.com/cli/troubleshoot-install",
 		},
 	},
@@ -218,7 +226,7 @@ var builtinRuntimeDescriptors = []RuntimeDescriptor{
 }
 
 // LookupRuntimeDescriptor looks up static lifecycle and inventory metadata for runtimeID (stripping an optional "acp:" prefix).
-func LookupRuntimeDescriptor(runtimeID string) (*RuntimeDescriptor, bool) {
+func lookupRuntimeDescriptor(runtimeID string) (*runtimeDescriptor, bool) {
 	bare := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(runtimeID)), "acp:")
 	for i := range builtinRuntimeDescriptors {
 		if builtinRuntimeDescriptors[i].ID == bare {

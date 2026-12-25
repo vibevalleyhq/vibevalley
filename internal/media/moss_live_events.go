@@ -34,7 +34,7 @@ type appendPayload struct {
 }
 
 func (a appendPayload) check() error {
-	if err := limitChars("appended content", a.Content, 1, AppendChars); err != nil {
+	if err := limitChars("appended content", a.Content, 1, appendChars); err != nil {
 		return err
 	}
 	return checkEventID(a.EventID)
@@ -47,7 +47,7 @@ func checkEventID(id *string) error {
 	if *id == "" {
 		return newLimit("event_id", "empty", "1 byte or more")
 	}
-	return limitBytes("event_id", len(*id), EventIDBytes)
+	return limitBytes("event_id", len(*id), eventIDBytes)
 }
 
 type itemKind string
@@ -80,7 +80,7 @@ type messageItem struct {
 	ID    *string              `json:"id,omitempty"`
 	Role  string               `json:"role"`
 	Text  *string              `json:"-"`
-	Parts []MessageContentPart `json:"-"`
+	Parts []messageContentPart `json:"-"`
 }
 
 func (m messageItem) MarshalJSON() ([]byte, error) {
@@ -96,7 +96,7 @@ func (m messageItem) MarshalJSON() ([]byte, error) {
 		Kind    itemKind             `json:"type"`
 		ID      *string              `json:"id,omitempty"`
 		Role    string               `json:"role"`
-		Content []MessageContentPart `json:"content"`
+		Content []messageContentPart `json:"content"`
 	}{Kind: itemKindMessage, ID: m.ID, Role: m.Role, Content: m.Parts})
 }
 
@@ -105,7 +105,7 @@ func (m messageItem) check() error {
 		return newLimit("item.role", m.Role, "user or assistant")
 	}
 	if m.Text != nil {
-		return limitChars("item.content", *m.Text, 1, MessageTextChars)
+		return limitChars("item.content", *m.Text, 1, messageTextChars)
 	}
 	if len(m.Parts) == 0 {
 		return newLimit("item.content", "empty", "at least one content part")
@@ -114,7 +114,7 @@ func (m messageItem) check() error {
 	for _, p := range m.Parts {
 		switch p.Type {
 		case "input_text":
-			if err := limitChars("input_text", p.Text, 1, MessageTextChars); err != nil {
+			if err := limitChars("input_text", p.Text, 1, messageTextChars); err != nil {
 				return err
 			}
 		case "input_image":
@@ -149,13 +149,13 @@ func (r responseCreate) check() error {
 	}
 	if r.Speech != nil {
 		modes++
-		if err := limitChars("response.speech", *r.Speech, 1, SpeechChars); err != nil {
+		if err := limitChars("response.speech", *r.Speech, 1, speechChars); err != nil {
 			return err
 		}
 	}
 	if r.Instructions != nil {
 		modes++
-		if err := limitChars("response.instructions", *r.Instructions, 1, ResponseInstructionsChars); err != nil {
+		if err := limitChars("response.instructions", *r.Instructions, 1, responseInstructionsChars); err != nil {
 			return err
 		}
 	}
@@ -196,7 +196,7 @@ type clientEvent struct {
 	responseCancel *responseCancel
 	append         *appendPayload
 	delegationID   string
-	videoSource    VideoSource
+	videoSource    intVideoSource
 	videoEnabled   bool
 }
 
@@ -343,14 +343,14 @@ func (e clientEvent) encode() string {
 		}{Action: "session.delegation.cancel", DelegationID: e.delegationID})
 	case "video.state":
 		b, err = json.Marshal(struct {
-			Action  string      `json:"action"`
-			Source  VideoSource `json:"source"`
-			Enabled bool        `json:"enabled"`
+			Action  string         `json:"action"`
+			Source  intVideoSource `json:"source"`
+			Enabled bool           `json:"enabled"`
 		}{Action: "video.state", Source: e.videoSource, Enabled: e.videoEnabled})
 	case "video.stream_focus":
 		b, err = json.Marshal(struct {
-			Action string      `json:"action"`
-			Source VideoSource `json:"source"`
+			Action string         `json:"action"`
+			Source intVideoSource `json:"source"`
 		}{Action: "video.stream_focus", Source: e.videoSource})
 	default:
 		panic(fmt.Sprintf("unknown MOSS client event action %q", e.action))
@@ -367,7 +367,7 @@ func (e clientEvent) check() error {
 	}
 	switch e.action {
 	case "change_voice":
-		return limitChars("voice_name", e.voiceName, 1, IDBytes)
+		return limitChars("voice_name", e.voiceName, 1, idBytes)
 	case "session.update":
 		if e.session != nil {
 			return e.session.check()
@@ -397,7 +397,7 @@ func (e clientEvent) check() error {
 			return e.append.check()
 		}
 	case "session.delegation.cancel":
-		return limitBytes("delegation_id", len(e.delegationID), IDBytes)
+		return limitBytes("delegation_id", len(e.delegationID), idBytes)
 	}
 	return nil
 }

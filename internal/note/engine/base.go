@@ -15,7 +15,7 @@ import (
 func (n *Service) BaseView(ctx context.Context, req protocol.BaseViewRequest) (protocol.BaseViewSnapshot, *protocol.ApiError) {
 	res, err := n.mgr.BaseView(ctx, req)
 	if err != nil {
-		return protocol.BaseViewSnapshot{}, note.AsApiError(err)
+		return protocol.BaseViewSnapshot{}, note.AsAPIError(err)
 	}
 	return res, nil
 }
@@ -26,7 +26,7 @@ func (n *Service) BaseView(ctx context.Context, req protocol.BaseViewRequest) (p
 func (n *Service) AnnotationUpsert(ctx context.Context, req protocol.NoteAnnotationUpsertRequest) (protocol.NoteAnnotationMutationResult, *protocol.ApiError) {
 	res, err := n.mgr.UpsertAnnotation(ctx, noteMakerFromOrigin(req.Origin), req)
 	if err != nil {
-		return protocol.NoteAnnotationMutationResult{}, note.AsApiError(err)
+		return protocol.NoteAnnotationMutationResult{}, note.AsAPIError(err)
 	}
 	return res, nil
 }
@@ -100,7 +100,7 @@ func (n *Service) TypeRead(ctx context.Context, req protocol.NoteTypeReadRequest
 func (n *Service) FileList(ctx context.Context, req protocol.NoteFileListRequest) (protocol.NoteFileListResult, *protocol.ApiError) {
 	res, err := n.mgr.ListFiles(ctx, req)
 	if err != nil {
-		return protocol.NoteFileListResult{}, note.AsApiError(err)
+		return protocol.NoteFileListResult{}, note.AsAPIError(err)
 	}
 	return res, nil
 }
@@ -109,7 +109,7 @@ func (n *Service) FileList(ctx context.Context, req protocol.NoteFileListRequest
 func (n *Service) FileGet(ctx context.Context, req protocol.NoteFileGetRequest) (protocol.NoteFileContent, *protocol.ApiError) {
 	res, err := n.mgr.GetFile(ctx, req)
 	if err != nil {
-		return protocol.NoteFileContent{}, note.AsApiError(err)
+		return protocol.NoteFileContent{}, note.AsAPIError(err)
 	}
 	return res, nil
 }
@@ -120,7 +120,7 @@ func (n *Service) FileWrite(ctx context.Context, req protocol.NoteFileWriteReque
 	meta := note.CommitMetaForMaker(maker, req.Summary, n.nowMS())
 	res, err := n.mgr.WriteFilesWithMeta(ctx, maker, req, meta)
 	if err != nil {
-		return protocol.NoteFileWriteResult{}, note.AsApiError(err)
+		return protocol.NoteFileWriteResult{}, note.AsAPIError(err)
 	}
 	return res, nil
 }
@@ -131,7 +131,7 @@ func (n *Service) FileDelete(ctx context.Context, req protocol.NoteFileDeleteReq
 	meta := note.CommitMetaForMaker(maker, req.Summary, n.nowMS())
 	res, err := n.mgr.DeleteFileWithMeta(ctx, maker, req, meta)
 	if err != nil {
-		return protocol.NoteFileDeleteResult{}, note.AsApiError(err)
+		return protocol.NoteFileDeleteResult{}, note.AsAPIError(err)
 	}
 	return res, nil
 }
@@ -142,7 +142,7 @@ func (n *Service) FileDelete(ctx context.Context, req protocol.NoteFileDeleteReq
 func (n *Service) SuggestionList(ctx context.Context, noteID protocol.NoteId) ([]protocol.Suggestion, *protocol.ApiError) {
 	res, err := n.mgr.ListSuggestions(ctx, noteID)
 	if err != nil {
-		return nil, note.AsApiError(err)
+		return nil, note.AsAPIError(err)
 	}
 	return protocol.NonNilSlice(res), nil
 }
@@ -151,7 +151,7 @@ func (n *Service) SuggestionList(ctx context.Context, noteID protocol.NoteId) ([
 func (n *Service) SuggestionCreate(ctx context.Context, req protocol.NoteSuggestionCreateInput) (protocol.Suggestion, *protocol.ApiError) {
 	res, err := n.mgr.CreateSuggestion(ctx, defaultNoteMaker(), req)
 	if err != nil {
-		return protocol.Suggestion{}, note.AsApiError(err)
+		return protocol.Suggestion{}, note.AsAPIError(err)
 	}
 	return res, nil
 }
@@ -160,7 +160,7 @@ func (n *Service) SuggestionCreate(ctx context.Context, req protocol.NoteSuggest
 func (n *Service) SuggestionAccept(ctx context.Context, req protocol.NoteSuggestionAcceptInput) (protocol.Suggestion, *protocol.ApiError) {
 	res, err := n.mgr.AcceptSuggestion(ctx, defaultNoteMaker(), req)
 	if err != nil {
-		return protocol.Suggestion{}, note.AsApiError(err)
+		return protocol.Suggestion{}, note.AsAPIError(err)
 	}
 	return res, nil
 }
@@ -169,7 +169,7 @@ func (n *Service) SuggestionAccept(ctx context.Context, req protocol.NoteSuggest
 func (n *Service) SuggestionReject(ctx context.Context, req protocol.NoteSuggestionAcceptInput) (protocol.Suggestion, *protocol.ApiError) {
 	res, err := n.mgr.RejectSuggestion(ctx, defaultNoteMaker(), req)
 	if err != nil {
-		return protocol.Suggestion{}, note.AsApiError(err)
+		return protocol.Suggestion{}, note.AsAPIError(err)
 	}
 	return res, nil
 }
@@ -191,7 +191,7 @@ func (n *Service) PresenceUpdate(ctx context.Context, req protocol.NotePresenceU
 		}
 	}
 	if err := n.mgr.UpdatePresence(req); err != nil {
-		return note.AsApiError(err)
+		return note.AsAPIError(err)
 	}
 	return nil
 }
@@ -202,7 +202,7 @@ func (n *Service) PresenceUpdate(ctx context.Context, req protocol.NotePresenceU
 func (n *Service) HistoryList(ctx context.Context, req protocol.NoteHistoryListRequest) ([]protocol.NoteHistoryEntry, *protocol.ApiError) {
 	res, err := n.mgr.HistoryList(ctx, req)
 	if err != nil {
-		return nil, note.AsApiError(err)
+		return nil, note.AsAPIError(err)
 	}
 	return protocol.NonNilSlice(res), nil
 }
@@ -211,7 +211,7 @@ func (n *Service) HistoryList(ctx context.Context, req protocol.NoteHistoryListR
 func (n *Service) HistoryPreview(ctx context.Context, req protocol.NoteHistoryPreviewRequest) (protocol.NoteHistoryPreviewResult, *protocol.ApiError) {
 	res, err := n.mgr.HistoryPreview(ctx, req)
 	if err != nil {
-		return protocol.NoteHistoryPreviewResult{}, note.AsApiError(err)
+		return protocol.NoteHistoryPreviewResult{}, note.AsAPIError(err)
 	}
 	return res, nil
 }
@@ -220,7 +220,7 @@ func (n *Service) HistoryPreview(ctx context.Context, req protocol.NoteHistoryPr
 func (n *Service) HistoryRestore(ctx context.Context, req protocol.NoteHistoryRestoreRequest) (protocol.Note, *protocol.ApiError) {
 	res, err := n.mgr.HistoryRestore(ctx, defaultNoteMaker(), req)
 	if err != nil {
-		return protocol.Note{}, note.AsApiError(err)
+		return protocol.Note{}, note.AsAPIError(err)
 	}
 	return res, nil
 }
@@ -229,14 +229,14 @@ func (n *Service) HistoryRestore(ctx context.Context, req protocol.NoteHistoryRe
 func (n *Service) HistoryFork(ctx context.Context, req protocol.NoteHistoryForkRequest) (protocol.Note, *protocol.ApiError) {
 	src, err := n.mgr.Get(ctx, req.ID)
 	if err != nil {
-		return protocol.Note{}, note.AsApiError(err)
+		return protocol.Note{}, note.AsAPIError(err)
 	}
 	prev, err := n.mgr.HistoryPreview(ctx, protocol.NoteHistoryPreviewRequest{
 		ID:        req.ID,
 		Frontiers: req.Frontiers,
 	})
 	if err != nil {
-		return protocol.Note{}, note.AsApiError(err)
+		return protocol.Note{}, note.AsAPIError(err)
 	}
 	title := src.Title + " (Fork)"
 	if req.Title != nil && strings.TrimSpace(*req.Title) != "" {
@@ -268,7 +268,7 @@ func (n *Service) HistoryFork(ctx context.Context, req protocol.NoteHistoryForkR
 func (n *Service) HistoryUndoOrigin(ctx context.Context, req protocol.NoteHistoryUndoOriginRequest) (protocol.Note, *protocol.ApiError) {
 	res, err := n.mgr.HistoryUndoOrigin(ctx, defaultNoteMaker(), req)
 	if err != nil {
-		return protocol.Note{}, note.AsApiError(err)
+		return protocol.Note{}, note.AsAPIError(err)
 	}
 	return res, nil
 }
@@ -276,7 +276,7 @@ func (n *Service) HistoryUndoOrigin(ctx context.Context, req protocol.NoteHistor
 // HistoryCompact compacts operation history into a shallow snapshot and returns the Note.
 func (n *Service) HistoryCompact(ctx context.Context, req protocol.NoteHistoryCompactRequest) (protocol.Note, *protocol.ApiError) {
 	if err := n.mgr.HistoryCompact(ctx, req); err != nil {
-		return protocol.Note{}, note.AsApiError(err)
+		return protocol.Note{}, note.AsAPIError(err)
 	}
 	return n.Get(ctx, req.ID)
 }

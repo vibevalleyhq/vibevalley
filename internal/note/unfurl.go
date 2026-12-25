@@ -9,7 +9,6 @@ import (
 	"net/netip"
 	"net/url"
 	"strings"
-	"sync"
 	"time"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
@@ -26,28 +25,14 @@ const (
 	unfurlMaxRedirects  = 3
 )
 
-// UnfurlFetcher executes outbound HTTP GET requests for Unfurler (injectable for tests).
-type UnfurlFetcher interface {
-	Do(req *http.Request) (*http.Response, error)
-}
-
 type unfurlCacheEntry struct {
 	meta      protocol.EmbedMeta
 	expiresAt int64
 }
 
-// Unfurler is an SSRF-guarded, bounded-TTL metadata unfurler for external links in Block Doc notes.
-type Unfurler struct {
-	mu      sync.Mutex
-	clock   core.Clock
-	cache   *cache.LRU[string, unfurlCacheEntry]
-	fetcher UnfurlFetcher
-	enabled bool
-}
-
 // NewUnfurler creates a new Unfurler. When fetcher is nil and enabled is true, an SSRF-guarded
 // http.Client (with redirects disabled so Unfurler validates every hop) is used.
-func NewUnfurler(clock core.Clock, fetcher UnfurlFetcher, enabled bool) *Unfurler {
+func newUnfurler(clock core.Clock, fetcher UnfurlFetcher, enabled bool) *Unfurler {
 	if clock == nil {
 		clock = core.DefaultClock()
 	}
@@ -69,7 +54,7 @@ func NewUnfurler(clock core.Clock, fetcher UnfurlFetcher, enabled bool) *Unfurle
 
 // ValidateUnfurlURL verifies that raw uses http(s), has no embedded credentials, and does not
 // target localhost, loopback, RFC1918 private networks, CGNAT, or link-local/cloud metadata IPs.
-func ValidateUnfurlURL(parsed *url.URL) error {
+func validateUnfurlURL(parsed *url.URL) error {
 	if parsed == nil {
 		return noteRefusedErr("invalid embed url")
 	}
@@ -102,16 +87,16 @@ func (u *Unfurler) Unfurl(ctx context.Context, rawURL string) (protocol.EmbedMet
 	if err != nil {
 		return protocol.EmbedMeta{}, noteRefusedErr(fmt.Sprintf("invalid embed url: %v", err))
 	}
-	if err := ValidateUnfurlURL(parsed); err != nil {
+	if err := validateUnfurlURL(parsed); err != nil {
 		return protocol.EmbedMeta{}, err
 	}
 
-	meta, err := ParseEmbedURL(rawURL)
+	meta, err := parseEmbedURL(rawURL)
 	if err != nil {
 		return protocol.EmbedMeta{}, noteRefusedErr(err.Error())
 	}
 	if canon, err := url.Parse(meta.CanonicalUrl); err == nil {
-		if err := ValidateUnfurlURL(canon); err != nil {
+		if err := validateUnfurlURL(canon); err != nil {
 			return protocol.EmbedMeta{}, err
 		}
 	}
@@ -180,7 +165,7 @@ func (u *Unfurler) fetchPublicBytes(ctx context.Context, fetcher UnfurlFetcher, 
 	if err != nil {
 		return nil, nil
 	}
-	if err := ValidateUnfurlURL(current); err != nil {
+	if err := validateUnfurlURL(current); err != nil {
 		return nil, err
 	}
 
@@ -216,7 +201,7 @@ func (u *Unfurler) fetchPublicBytes(ctx context.Context, fetcher UnfurlFetcher, 
 				return nil, noteRefusedErr("invalid redirect url")
 			}
 			next := current.ResolveReference(rel)
-			if err := ValidateUnfurlURL(next); err != nil {
+			if err := validateUnfurlURL(next); err != nil {
 				return nil, err
 			}
 			current = next
@@ -270,7 +255,7 @@ func (u *Unfurler) enrichYouTube(ctx context.Context, fetcher UnfurlFetcher, met
 			}
 		}
 	} else if isHTMLMediaType(payload.mediaType) {
-		EnrichEmbedFromHTML(meta, payload.finalURL.String(), string(payload.body))
+		enrichEmbedFromHTML(meta, payload.finalURL.String(), string(payload.body))
 	}
 	return nil
 }
@@ -333,7 +318,7 @@ func (u *Unfurler) enrichBilibili(ctx context.Context, fetcher UnfurlFetcher, me
 			}
 		}
 	} else if isHTMLMediaType(payload.mediaType) {
-		EnrichEmbedFromHTML(meta, payload.finalURL.String(), string(payload.body))
+		enrichEmbedFromHTML(meta, payload.finalURL.String(), string(payload.body))
 	}
 	return nil
 }
@@ -350,7 +335,7 @@ func (u *Unfurler) enrichTwitter(ctx context.Context, fetcher UnfurlFetcher, met
 				return nil
 			}
 		} else if isHTMLMediaType(payload.mediaType) {
-			EnrichEmbedFromHTML(meta, payload.finalURL.String(), string(payload.body))
+			enrichEmbedFromHTML(meta, payload.finalURL.String(), string(payload.body))
 			return nil
 		}
 	}
@@ -363,7 +348,7 @@ func (u *Unfurler) enrichTwitter(ctx context.Context, fetcher UnfurlFetcher, met
 	if strings.Contains(payload.mediaType, "json") {
 		_ = applyTwitterJSON(meta, payload.body)
 	} else if isHTMLMediaType(payload.mediaType) {
-		EnrichEmbedFromHTML(meta, payload.finalURL.String(), string(payload.body))
+		enrichEmbedFromHTML(meta, payload.finalURL.String(), string(payload.body))
 	}
 	return nil
 }
@@ -374,7 +359,7 @@ func (u *Unfurler) enrichHTML(ctx context.Context, fetcher UnfurlFetcher, meta *
 		return err
 	}
 	if isHTMLMediaType(payload.mediaType) {
-		EnrichEmbedFromHTML(meta, payload.finalURL.String(), string(payload.body))
+		enrichEmbedFromHTML(meta, payload.finalURL.String(), string(payload.body))
 	}
 	return nil
 }

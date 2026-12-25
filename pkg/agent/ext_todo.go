@@ -12,7 +12,7 @@ import (
 )
 
 // Todo aliases TodoItem for ergonomic usage in todo graph helpers.
-type Todo = TodoItem
+type todo = todoItem
 
 // maxTodos caps a single conversation's todo graph size.
 const maxTodos = 30
@@ -46,13 +46,13 @@ func truncateRunes(s string, maxRunes int) string {
 }
 
 // edgeProblems checks duplicate IDs, self-waits, missing dependencies, and Kahn cycles.
-func edgeProblems(g []Todo) []string {
-	p := Prompts().Todo
+func edgeProblems(g []todo) []string {
+	p := prompts().Todo
 	var problems []string
 	ids := make(map[string]struct{}, len(g))
 	for _, t := range g {
 		if _, dup := ids[t.ID]; dup {
-			problems = append(problems, RenderPrompt(p.DupID, PromptVar{Key: "id", Value: t.ID}))
+			problems = append(problems, renderPrompt(p.DupID, promptVar{Key: "id", Value: t.ID}))
 		} else {
 			ids[t.ID] = struct{}{}
 		}
@@ -60,9 +60,9 @@ func edgeProblems(g []Todo) []string {
 	for _, t := range g {
 		for _, dep := range t.After {
 			if dep == t.ID {
-				problems = append(problems, RenderPrompt(p.SelfWait, PromptVar{Key: "id", Value: t.ID}))
+				problems = append(problems, renderPrompt(p.SelfWait, promptVar{Key: "id", Value: t.ID}))
 			} else if _, ok := ids[dep]; !ok {
-				problems = append(problems, RenderPrompt(p.MissingDep, PromptVar{Key: "id", Value: t.ID}, PromptVar{Key: "dep", Value: dep}))
+				problems = append(problems, renderPrompt(p.MissingDep, promptVar{Key: "id", Value: t.ID}, promptVar{Key: "dep", Value: dep}))
 			}
 		}
 	}
@@ -102,13 +102,13 @@ func edgeProblems(g []Todo) []string {
 	}
 	if len(circle) > 0 {
 		joined := strings.Join(circle, p.ListSep)
-		problems = append(problems, RenderPrompt(p.Cycle, PromptVar{Key: "circle", Value: joined}))
+		problems = append(problems, renderPrompt(p.Cycle, promptVar{Key: "circle", Value: joined}))
 	}
 	return problems
 }
 
-func todoReady(g []Todo, t Todo) bool {
-	if t.State != TodoWaiting {
+func todoReady(g []todo, t todo) bool {
+	if t.State != todoWaiting {
 		return false
 	}
 	for _, dep := range t.After {
@@ -127,8 +127,8 @@ func todoReady(g []Todo, t Todo) bool {
 }
 
 // TodoText renders the todo DAG as a localized status summary.
-func TodoText(g []Todo) string {
-	p := Prompts().Todo
+func todoText(g []todo) string {
+	p := prompts().Todo
 	if len(g) == 0 {
 		return p.Empty
 	}
@@ -139,14 +139,14 @@ func TodoText(g []Todo) string {
 		}
 	}
 	lines := make([]string, 0, len(g)+1)
-	lines = append(lines, RenderPrompt(
+	lines = append(lines, renderPrompt(
 		p.SummaryHead,
-		PromptVar{Key: "total", Value: strconv.Itoa(len(g))},
-		PromptVar{Key: "ready", Value: strconv.Itoa(readyCount)},
+		promptVar{Key: "total", Value: strconv.Itoa(len(g))},
+		promptVar{Key: "ready", Value: strconv.Itoa(readyCount)},
 	))
 	for _, t := range g {
 		var mark string
-		if t.State == TodoWaiting {
+		if t.State == todoWaiting {
 			if todoReady(g, t) {
 				mark = p.Ready
 			} else {
@@ -159,7 +159,7 @@ func TodoText(g []Todo) string {
 		fmt.Fprintf(&b, "- [%s] %s %s", mark, t.ID, t.Title)
 		if len(t.After) > 0 && !t.State.Settled() {
 			afterJoined := strings.Join(t.After, p.ListSep)
-			b.WriteString(RenderPrompt(p.AfterSuffix, PromptVar{Key: "after", Value: afterJoined}))
+			b.WriteString(renderPrompt(p.AfterSuffix, promptVar{Key: "after", Value: afterJoined}))
 		}
 		if t.Result != nil {
 			flat := truncateRunes(strings.Join(strings.Fields(*t.Result), " "), 80)
@@ -172,15 +172,15 @@ func TodoText(g []Todo) string {
 }
 
 // NewTodo specifies one task to add to the todo DAG.
-type NewTodo struct {
+type newTodo struct {
 	ID    string   `json:"id"`
 	Title string   `json:"title,omitempty"`
 	Brief string   `json:"brief"`
 	After []string `json:"after,omitempty"`
 }
 
-func cloneTodos(g []Todo) []Todo {
-	out := make([]Todo, len(g))
+func cloneTodos(g []todo) []todo {
+	out := make([]todo, len(g))
 	for i, item := range g {
 		cp := item
 		cp.After = slices.Clone(item.After)
@@ -197,8 +197,8 @@ func cloneTodos(g []Todo) []Todo {
 }
 
 // TodoAdd validates and atomically adds more items to g (all-or-nothing), returning localized problems on failure.
-func TodoAdd(g []Todo, more []NewTodo) ([]Todo, []string) {
-	p := Prompts().Todo
+func todoAdd(g []todo, more []newTodo) ([]todo, []string) {
+	p := prompts().Todo
 	var problems []string
 	if len(more) == 0 {
 		problems = append(problems, p.NoneGiven)
@@ -208,10 +208,10 @@ func TodoAdd(g []Todo, more []NewTodo) ([]Todo, []string) {
 		id := strings.TrimSpace(t.ID)
 		brief := strings.TrimSpace(t.Brief)
 		if !todoIDValid(id) {
-			problems = append(problems, RenderPrompt(p.BadID, PromptVar{Key: "id", Value: id}))
+			problems = append(problems, renderPrompt(p.BadID, promptVar{Key: "id", Value: id}))
 		}
 		if brief == "" {
-			problems = append(problems, RenderPrompt(p.EmptyBriefFor, PromptVar{Key: "id", Value: id}))
+			problems = append(problems, renderPrompt(p.EmptyBriefFor, promptVar{Key: "id", Value: id}))
 		}
 		title := strings.TrimSpace(t.Title)
 		if title == "" {
@@ -221,21 +221,21 @@ func TodoAdd(g []Todo, more []NewTodo) ([]Todo, []string) {
 		if after == nil {
 			after = []string{}
 		}
-		next = append(next, Todo{
+		next = append(next, todo{
 			ID:     id,
 			Title:  title,
 			Brief:  brief,
 			After:  after,
-			State:  TodoWaiting,
+			State:  todoWaiting,
 			Result: nil,
 			Tries:  0,
 		})
 	}
 	if len(next) > maxTodos {
-		problems = append(problems, RenderPrompt(
+		problems = append(problems, renderPrompt(
 			p.TooMany,
-			PromptVar{Key: "max", Value: strconv.Itoa(maxTodos)},
-			PromptVar{Key: "count", Value: strconv.Itoa(len(next))},
+			promptVar{Key: "max", Value: strconv.Itoa(maxTodos)},
+			promptVar{Key: "count", Value: strconv.Itoa(len(next))},
 		))
 	}
 	allProblems := problems
@@ -249,16 +249,16 @@ func TodoAdd(g []Todo, more []NewTodo) ([]Todo, []string) {
 }
 
 // TodoChange describes a partial mutation to an existing Todo item.
-type TodoChange struct {
-	State  *TodoState `json:"state,omitempty"`
+type todoChange struct {
+	State  *todoState `json:"state,omitempty"`
 	Result *string    `json:"result,omitempty"`
 	Brief  *string    `json:"brief,omitempty"`
 	After  *[]string  `json:"after,omitempty"`
 }
 
 // TodoUpdate validates and applies c to item id in g.
-func TodoUpdate(g []Todo, id string, c TodoChange) ([]Todo, error) {
-	p := Prompts().Todo
+func todoUpdate(g []todo, id string, c todoChange) ([]todo, error) {
+	p := prompts().Todo
 	idx := -1
 	for i, item := range g {
 		if item.ID == id {
@@ -267,17 +267,17 @@ func TodoUpdate(g []Todo, id string, c TodoChange) ([]Todo, error) {
 		}
 	}
 	if idx < 0 {
-		return nil, tools.NewToolNotFoundError(RenderPrompt(p.MissingTask, PromptVar{Key: "id", Value: id}))
+		return nil, tools.NewToolNotFoundError(renderPrompt(p.MissingTask, promptVar{Key: "id", Value: id}))
 	}
 
 	next := cloneTodos(g)
 	t := next[idx]
-	open := t.State == TodoWaiting || t.State == TodoFailed
+	open := t.State == todoWaiting || t.State == todoFailed
 	if (c.Brief != nil || c.After != nil) && !open {
-		return nil, tools.NewToolInvalidInputError(RenderPrompt(
+		return nil, tools.NewToolInvalidInputError(renderPrompt(
 			p.CannotEditClosed,
-			PromptVar{Key: "id", Value: id},
-			PromptVar{Key: "state", Value: t.State.Word()},
+			promptVar{Key: "id", Value: id},
+			promptVar{Key: "state", Value: t.State.Word()},
 		))
 	}
 	if c.Brief != nil {
@@ -301,17 +301,17 @@ func TodoUpdate(g []Todo, id string, c TodoChange) ([]Todo, error) {
 	if c.State != nil && *c.State != t.State {
 		to := *c.State
 		switch {
-		case (t.State == TodoFailed || t.State == TodoSkipped) && to == TodoWaiting:
+		case (t.State == todoFailed || t.State == todoSkipped) && to == todoWaiting:
 			t.Tries++
-			t.State = TodoWaiting
-		case (t.State == TodoWaiting || t.State == TodoWorking) && (to == TodoDone || to == TodoFailed || to == TodoSkipped):
+			t.State = todoWaiting
+		case (t.State == todoWaiting || t.State == todoWorking) && (to == todoDone || to == todoFailed || to == todoSkipped):
 			t.State = to
 		default:
-			return nil, tools.NewToolInvalidInputError(RenderPrompt(
+			return nil, tools.NewToolInvalidInputError(renderPrompt(
 				p.BadTransition,
-				PromptVar{Key: "id", Value: id},
-				PromptVar{Key: "from", Value: t.State.Word()},
-				PromptVar{Key: "to", Value: to.Word()},
+				promptVar{Key: "id", Value: id},
+				promptVar{Key: "from", Value: t.State.Word()},
+				promptVar{Key: "to", Value: to.Word()},
 			))
 		}
 	}
@@ -327,18 +327,18 @@ func TodoUpdate(g []Todo, id string, c TodoChange) ([]Todo, error) {
 }
 
 // TodoGraph is a concurrency-safe fallback in-memory todo graph used when tools run outside a durable store.
-type TodoGraph struct {
+type todoGraph struct {
 	mu    sync.Mutex
-	items []Todo
+	items []todo
 }
 
 // NewTodoGraph creates an empty TodoGraph.
-func NewTodoGraph() *TodoGraph {
-	return &TodoGraph{}
+func newTodoGraph() *todoGraph {
+	return &todoGraph{}
 }
 
 // Items returns a cloned snapshot of the graph's items.
-func (g *TodoGraph) Items() []Todo {
+func (g *todoGraph) Items() []todo {
 	if g == nil {
 		return nil
 	}
@@ -348,12 +348,12 @@ func (g *TodoGraph) Items() []Todo {
 }
 
 // TodoAddArgs decodes arguments for `todo_add`.
-type TodoAddArgs struct {
-	Tasks []NewTodo `json:"tasks"`
+type todoAddArgs struct {
+	Tasks []newTodo `json:"tasks"`
 }
 
 // TodoUpdateArgs decodes arguments for `todo_update`.
-type TodoUpdateArgs struct {
+type todoUpdateArgs struct {
 	ID     string    `json:"id"`
 	State  *string   `json:"state,omitempty" enum:"done,failed,skipped,waiting"`
 	Result *string   `json:"result,omitempty"`
@@ -362,33 +362,33 @@ type TodoUpdateArgs struct {
 }
 
 // TodoListArgs decodes arguments for `todo_list`.
-type TodoListArgs struct{}
+type todoListArgs struct{}
 
 // TodoDetails carries structured metadata returned by todo tools.
-type TodoDetails struct {
+type todoDetails struct {
 	Count int `json:"count"`
 }
 
-func parseTodoUpdateState(raw string) (TodoState, error) {
+func parseTodoUpdateState(raw string) (todoState, error) {
 	switch raw {
-	case string(TodoDone):
-		return TodoDone, nil
-	case string(TodoFailed):
-		return TodoFailed, nil
-	case string(TodoSkipped):
-		return TodoSkipped, nil
-	case string(TodoWaiting):
-		return TodoWaiting, nil
+	case string(todoDone):
+		return todoDone, nil
+	case string(todoFailed):
+		return todoFailed, nil
+	case string(todoSkipped):
+		return todoSkipped, nil
+	case string(todoWaiting):
+		return todoWaiting, nil
 	default:
 		return "", tools.NewToolInvalidInputError(fmt.Sprintf("invalid todo state %q: expected done, failed, skipped, or waiting", raw))
 	}
 }
 
-func readTodos(ctx context.Context, fallback *TodoGraph, tctx *tools.ToolContext) ([]Todo, error) {
+func readTodos(ctx context.Context, fallback *todoGraph, tctx *tools.ToolContext) ([]todo, error) {
 	if tctx != nil && tctx.Store != nil && tctx.ConversationID != "" {
-		var items []Todo
+		var items []todo
 		if err := tctx.Store.Read(ctx, func(r *durable.Read) error {
-			doc, err := ReadDoc(r, TodoDoc, ConversationScope, tctx.ConversationID)
+			doc, err := readDoc(r, todoDoc, conversationScope, tctx.ConversationID)
 			if err != nil {
 				return err
 			}
@@ -402,13 +402,13 @@ func readTodos(ctx context.Context, fallback *TodoGraph, tctx *tools.ToolContext
 	return fallback.Items(), nil
 }
 
-func mutateTodos[R any](ctx context.Context, fallback *TodoGraph, tctx *tools.ToolContext, fn func(items *[]Todo) (R, error)) (R, error) {
+func mutateTodos[R any](ctx context.Context, fallback *todoGraph, tctx *tools.ToolContext, fn func(items *[]todo) (R, error)) (R, error) {
 	var zero R
 	if tctx != nil && tctx.Store != nil && tctx.ConversationID != "" {
 		var out R
 		var toolErr error
 		err := tctx.Store.Write(ctx, func(tx *durable.Tx) error {
-			doc, err := ReadDoc(tx.Read, TodoDoc, ConversationScope, tctx.ConversationID)
+			doc, err := readDoc(tx.Read, todoDoc, conversationScope, tctx.ConversationID)
 			if err != nil {
 				return err
 			}
@@ -418,9 +418,9 @@ func mutateTodos[R any](ctx context.Context, fallback *TodoGraph, tctx *tools.To
 				return durable.NewError(durable.ErrInvalid, ferr.Error())
 			}
 			if doc.Items == nil {
-				doc.Items = []Todo{}
+				doc.Items = []todo{}
 			}
-			if _, err := WriteDoc(tx, TodoDoc, ConversationScope, tctx.ConversationID, &doc); err != nil {
+			if _, err := writeDoc(tx, todoDoc, conversationScope, tctx.ConversationID, &doc); err != nil {
 				return err
 			}
 			out = res
@@ -440,76 +440,76 @@ func mutateTodos[R any](ctx context.Context, fallback *TodoGraph, tctx *tools.To
 }
 
 // TodoAddTool implements the `todo_add` typed tool.
-type TodoAddTool struct {
-	Graph *TodoGraph
+type todoAddTool struct {
+	Graph *todoGraph
 }
 
-func (*TodoAddTool) Name() string {
+func (*todoAddTool) Name() string {
 	return "todo_add"
 }
 
-func (*TodoAddTool) Description() string {
-	return Prompts().Todo.AddDescription
+func (*todoAddTool) Description() string {
+	return prompts().Todo.AddDescription
 }
 
-func (*TodoAddTool) Replay() tools.ReplayPolicy {
+func (*todoAddTool) Replay() tools.ReplayPolicy {
 	return tools.ReplayUnsafe
 }
 
-func (t *TodoAddTool) ExecuteTyped(ctx context.Context, args TodoAddArgs, tctx *tools.ToolContext) (tools.TypedToolOutput[TodoDetails], error) {
-	return mutateTodos(ctx, t.Graph, tctx, func(g *[]Todo) (tools.TypedToolOutput[TodoDetails], error) {
-		next, problems := TodoAdd(*g, args.Tasks)
+func (t *todoAddTool) ExecuteTyped(ctx context.Context, args todoAddArgs, tctx *tools.ToolContext) (tools.TypedToolOutput[todoDetails], error) {
+	return mutateTodos(ctx, t.Graph, tctx, func(g *[]todo) (tools.TypedToolOutput[todoDetails], error) {
+		next, problems := todoAdd(*g, args.Tasks)
 		*g = next
 		if len(problems) == 0 {
-			return tools.TypedOKWith(TodoText(*g), TodoDetails{Count: len(*g)}), nil
+			return tools.TypedOKWith(todoText(*g), todoDetails{Count: len(*g)}), nil
 		}
 		joined := strings.Join(problems, "；")
-		board := TodoText(*g)
-		msg := RenderPrompt(
-			Prompts().Todo.Rejected,
-			PromptVar{Key: "problems", Value: joined},
-			PromptVar{Key: "board", Value: board},
+		board := todoText(*g)
+		msg := renderPrompt(
+			prompts().Todo.Rejected,
+			promptVar{Key: "problems", Value: joined},
+			promptVar{Key: "board", Value: board},
 		)
-		return tools.TypedToolOutput[TodoDetails]{}, tools.NewToolInvalidInputError(msg)
+		return tools.TypedToolOutput[todoDetails]{}, tools.NewToolInvalidInputError(msg)
 	})
 }
 
 // TodoUpdateTool implements the `todo_update` typed tool.
-type TodoUpdateTool struct {
-	Graph *TodoGraph
+type todoUpdateTool struct {
+	Graph *todoGraph
 }
 
-func (*TodoUpdateTool) Name() string {
+func (*todoUpdateTool) Name() string {
 	return "todo_update"
 }
 
-func (*TodoUpdateTool) Description() string {
-	return Prompts().Todo.UpdateDescription
+func (*todoUpdateTool) Description() string {
+	return prompts().Todo.UpdateDescription
 }
 
-func (*TodoUpdateTool) Replay() tools.ReplayPolicy {
+func (*todoUpdateTool) Replay() tools.ReplayPolicy {
 	return tools.ReplayUnsafe
 }
 
-func (t *TodoUpdateTool) ExecuteTyped(ctx context.Context, args TodoUpdateArgs, tctx *tools.ToolContext) (tools.TypedToolOutput[TodoDetails], error) {
-	var statePtr *TodoState
+func (t *todoUpdateTool) ExecuteTyped(ctx context.Context, args todoUpdateArgs, tctx *tools.ToolContext) (tools.TypedToolOutput[todoDetails], error) {
+	var statePtr *todoState
 	if args.State != nil {
 		parsed, err := parseTodoUpdateState(*args.State)
 		if err != nil {
-			return tools.TypedToolOutput[TodoDetails]{}, err
+			return tools.TypedToolOutput[todoDetails]{}, err
 		}
 		statePtr = &parsed
 	}
-	change := TodoChange{
+	change := todoChange{
 		State:  statePtr,
 		Result: args.Result,
 		Brief:  args.Brief,
 		After:  args.After,
 	}
-	return mutateTodos(ctx, t.Graph, tctx, func(g *[]Todo) (tools.TypedToolOutput[TodoDetails], error) {
-		next, err := TodoUpdate(*g, args.ID, change)
+	return mutateTodos(ctx, t.Graph, tctx, func(g *[]todo) (tools.TypedToolOutput[todoDetails], error) {
+		next, err := todoUpdate(*g, args.ID, change)
 		if err != nil {
-			return tools.TypedToolOutput[TodoDetails]{}, err
+			return tools.TypedToolOutput[todoDetails]{}, err
 		}
 		finished := len(next) > 0
 		for _, item := range next {
@@ -518,82 +518,82 @@ func (t *TodoUpdateTool) ExecuteTyped(ctx context.Context, args TodoUpdateArgs, 
 				break
 			}
 		}
-		text := TodoText(next)
+		text := todoText(next)
 		if finished {
-			*g = []Todo{}
-			text += Prompts().Todo.AllDoneSuffix
+			*g = []todo{}
+			text += prompts().Todo.AllDoneSuffix
 		} else {
 			*g = next
 		}
-		return tools.TypedOKWith(text, TodoDetails{Count: len(*g)}), nil
+		return tools.TypedOKWith(text, todoDetails{Count: len(*g)}), nil
 	})
 }
 
 // TodoListTool implements the `todo_list` typed tool.
-type TodoListTool struct {
-	Graph *TodoGraph
+type todoListTool struct {
+	Graph *todoGraph
 }
 
-func (*TodoListTool) Name() string {
+func (*todoListTool) Name() string {
 	return "todo_list"
 }
 
-func (*TodoListTool) Description() string {
-	return Prompts().Todo.ListDescription
+func (*todoListTool) Description() string {
+	return prompts().Todo.ListDescription
 }
 
-func (*TodoListTool) Replay() tools.ReplayPolicy {
+func (*todoListTool) Replay() tools.ReplayPolicy {
 	return tools.ReplaySafe
 }
 
-func (t *TodoListTool) ExecuteTyped(ctx context.Context, _ TodoListArgs, tctx *tools.ToolContext) (tools.TypedToolOutput[TodoDetails], error) {
+func (t *todoListTool) ExecuteTyped(ctx context.Context, _ todoListArgs, tctx *tools.ToolContext) (tools.TypedToolOutput[todoDetails], error) {
 	g, err := readTodos(ctx, t.Graph, tctx)
 	if err != nil {
-		return tools.TypedToolOutput[TodoDetails]{}, err
+		return tools.TypedToolOutput[todoDetails]{}, err
 	}
-	return tools.TypedOKWith(TodoText(g), TodoDetails{Count: len(g)}), nil
+	return tools.TypedOKWith(todoText(g), todoDetails{Count: len(g)}), nil
 }
 
 // TodoTools returns todo_add, todo_update, and todo_list backed by one shared graph / durable store.
-func TodoTools(graph *TodoGraph) []tools.Tool {
+func intTodoTools(graph *todoGraph) []tools.Tool {
 	if graph == nil {
-		graph = NewTodoGraph()
+		graph = newTodoGraph()
 	}
 	return []tools.Tool{
-		tools.AdaptTypedTool(&TodoAddTool{Graph: graph}),
-		tools.AdaptTypedTool(&TodoUpdateTool{Graph: graph}),
-		tools.AdaptTypedTool(&TodoListTool{Graph: graph}),
+		tools.AdaptTypedTool(&todoAddTool{Graph: graph}),
+		tools.AdaptTypedTool(&todoUpdateTool{Graph: graph}),
+		tools.AdaptTypedTool(&todoListTool{Graph: graph}),
 	}
 }
 
 // TodoExtension registers the todo DAG tools onto a durable Engine.
-type TodoExtension struct {
+type todoExtension struct {
 	BaseExtension
-	fallback    *TodoGraph
+	fallback    *todoGraph
 	exposeTools bool
 }
 
 // DefaultTodoExtension creates a TodoExtension with global todo tools enabled.
-func DefaultTodoExtension() *TodoExtension {
-	return &TodoExtension{
-		fallback:    NewTodoGraph(),
+func defaultTodoExtension() *todoExtension {
+	return &todoExtension{
+		fallback:    newTodoGraph(),
 		exposeTools: true,
 	}
 }
 
 // WithoutGlobalTools hides todo tools from the global tool list.
-func (e *TodoExtension) WithoutGlobalTools() *TodoExtension {
+func (e *todoExtension) WithoutGlobalTools() *todoExtension {
 	e.exposeTools = false
 	return e
 }
 
-func (*TodoExtension) Name() string {
+func (*todoExtension) Name() string {
 	return "todo"
 }
 
-func (e *TodoExtension) Tools() []tools.Tool {
+func (e *todoExtension) Tools() []tools.Tool {
 	if !e.exposeTools {
 		return nil
 	}
-	return TodoTools(e.fallback)
+	return intTodoTools(e.fallback)
 }

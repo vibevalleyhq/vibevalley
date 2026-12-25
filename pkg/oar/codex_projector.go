@@ -200,16 +200,16 @@ func codexFileChanges(item json.RawMessage) []core.EventKind {
 }
 
 // CodexServerRequestKind classifies a server-initiated Codex JSON-RPC request.
-type CodexServerRequestKind uint8
+type codexServerRequestKind uint8
 
 const (
-	CodexReqPermission CodexServerRequestKind = iota + 1
-	CodexReqQuestion
-	CodexReqUnsupported
+	codexReqPermission codexServerRequestKind = iota + 1
+	codexReqQuestion
+	codexReqUnsupported
 )
 
-type CodexServerRequest struct {
-	Kind      CodexServerRequestKind
+type codexServerRequest struct {
+	Kind      codexServerRequestKind
 	AgentPath []string
 	Tool      string
 	Input     json.RawMessage
@@ -224,7 +224,7 @@ type codexItemKey struct {
 }
 
 // CodexProjector folds Codex app-server notifications into OAR events.
-type CodexProjector struct {
+type codexProjector struct {
 	rootThread       string
 	subagents        *codexSubagents
 	recordedChildren map[string]struct{}
@@ -237,8 +237,8 @@ type CodexProjector struct {
 	lastError        *string
 }
 
-func NewCodexProjector(rootThread string) *CodexProjector {
-	return &CodexProjector{
+func newCodexProjector(rootThread string) *codexProjector {
+	return &codexProjector{
 		rootThread:       rootThread,
 		subagents:        newCodexSubagents(),
 		recordedChildren: make(map[string]struct{}),
@@ -248,7 +248,7 @@ func NewCodexProjector(rootThread string) *CodexProjector {
 	}
 }
 
-func (p *CodexProjector) threadOf(params json.RawMessage) string {
+func (p *codexProjector) threadOf(params json.RawMessage) string {
 	var parsed struct {
 		SubAgentActivity *struct {
 			AgentThreadID string `json:"agentThreadId"`
@@ -272,17 +272,17 @@ func (p *CodexProjector) threadOf(params json.RawMessage) string {
 	return p.rootThread
 }
 
-func (p *CodexProjector) Path(params json.RawMessage) []string {
+func (p *codexProjector) Path(params json.RawMessage) []string {
 	return p.subagents.path(p.rootThread, p.threadOf(params))
 }
 
 // Notification projects one Codex notification into (agentPath, EventKind) pairs.
-func (p *CodexProjector) Notification(method string, params json.RawMessage) []codexProjectedEvent {
+func (p *codexProjector) Notification(method string, params json.RawMessage) []codexProjectedEvent {
 	evs, _ := p.project(method, params)
 	return evs
 }
 
-func (p *CodexProjector) project(method string, params json.RawMessage) ([]codexProjectedEvent, bool) {
+func (p *codexProjector) project(method string, params json.RawMessage) ([]codexProjectedEvent, bool) {
 	thread := p.threadOf(params)
 	out, keep := p.subagents.observe(p.rootThread, thread, method, params)
 	if !keep {
@@ -547,7 +547,7 @@ func (p *CodexProjector) project(method string, params json.RawMessage) ([]codex
 }
 
 // ServerRequest classifies a server-initiated JSON-RPC request from Codex.
-func (p *CodexProjector) ServerRequest(method string, params json.RawMessage) CodexServerRequest {
+func (p *codexProjector) ServerRequest(method string, params json.RawMessage) codexServerRequest {
 	agentPath := p.Path(params)
 	reason, _ := core.StrOf(params, "reason")
 	switch method {
@@ -579,8 +579,8 @@ func (p *CodexProjector) ServerRequest(method string, params json.RawMessage) Co
 		if cmdStr == "" && reason != "" {
 			summary = reason
 		}
-		return CodexServerRequest{
-			Kind:      CodexReqPermission,
+		return codexServerRequest{
+			Kind:      codexReqPermission,
 			AgentPath: agentPath,
 			Tool:      "commandExecution",
 			Input:     mustMarshalRaw(inObj),
@@ -644,8 +644,8 @@ func (p *CodexProjector) ServerRequest(method string, params json.RawMessage) Co
 		} else if reason != "" {
 			summary = reason
 		}
-		return CodexServerRequest{
-			Kind:      CodexReqPermission,
+		return codexServerRequest{
+			Kind:      codexReqPermission,
 			AgentPath: agentPath,
 			Tool:      "fileChange",
 			Input:     mustMarshalRaw(inObj),
@@ -665,8 +665,8 @@ func (p *CodexProjector) ServerRequest(method string, params json.RawMessage) Co
 		if reason != "" {
 			summary = reason
 		}
-		return CodexServerRequest{
-			Kind:      CodexReqPermission,
+		return codexServerRequest{
+			Kind:      codexReqPermission,
 			AgentPath: agentPath,
 			Tool:      "permissions",
 			Input:     in,
@@ -732,19 +732,19 @@ func (p *CodexProjector) ServerRequest(method string, params json.RawMessage) Co
 				Secret:      q.IsSecret,
 			})
 		}
-		return CodexServerRequest{
-			Kind:      CodexReqQuestion,
+		return codexServerRequest{
+			Kind:      codexReqQuestion,
 			AgentPath: agentPath,
 			Text:      strings.Join(qs, "\n"),
 			Questions: items,
 		}
 	default:
-		return CodexServerRequest{Kind: CodexReqUnsupported}
+		return codexServerRequest{Kind: codexReqUnsupported}
 	}
 }
 
 // CodexDecisionReply encodes the JSON-RPC result body for a Codex approval request.
-func CodexDecisionReply(method string, params json.RawMessage, decision core.PermissionDecision) json.RawMessage {
+func codexDecisionReply(method string, params json.RawMessage, decision core.PermissionDecision) json.RawMessage {
 	modern := func(once, always, no string) json.RawMessage {
 		val := no
 		switch decision.Kind {

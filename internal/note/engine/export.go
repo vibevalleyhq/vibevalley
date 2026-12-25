@@ -19,7 +19,7 @@ import (
 func (n *Service) CoverSet(ctx context.Context, req protocol.NoteCoverSetRequest) (*protocol.NoteCover, *protocol.ApiError) {
 	res, err := n.mgr.SetCover(ctx, req)
 	if err != nil {
-		return nil, note.AsApiError(err)
+		return nil, note.AsAPIError(err)
 	}
 	n.notifyChange(string(req.ID))
 	return res, nil
@@ -28,7 +28,7 @@ func (n *Service) CoverSet(ctx context.Context, req protocol.NoteCoverSetRequest
 // OpenCover streams a note's cover image for HTTP serving (GET /note/{id}/cover).
 func (n *Service) OpenCover(ctx context.Context, id string) (*storage.MediaFile, *protocol.ApiError) {
 	if _, err := n.mgr.Get(ctx, id); err != nil {
-		return nil, note.AsApiError(err)
+		return nil, note.AsAPIError(err)
 	}
 	cover := n.mgr.Storage.Cover(id)
 	if cover == nil || strings.TrimSpace(cover.Path) == "" {
@@ -56,7 +56,7 @@ func (n *Service) OpenCover(ctx context.Context, id string) (*storage.MediaFile,
 // AssetImport imports an image into a note's asset/ directory from a local path or attachment id.
 func (n *Service) AssetImport(ctx context.Context, req protocol.NoteAssetImportRequest) (protocol.NoteAssetImportResult, *protocol.ApiError) {
 	if _, err := n.mgr.Get(ctx, req.ID); err != nil {
-		return protocol.NoteAssetImportResult{}, note.AsApiError(err)
+		return protocol.NoteAssetImportResult{}, note.AsAPIError(err)
 	}
 	var data []byte
 	var origName string
@@ -89,7 +89,7 @@ func (n *Service) AssetImport(ctx context.Context, req protocol.NoteAssetImportR
 	}
 	imgMime, ext, _, _, err := note.ValidateImageBytes(data, true)
 	if err != nil {
-		return protocol.NoteAssetImportResult{}, note.AsApiError(err)
+		return protocol.NoteAssetImportResult{}, note.AsAPIError(err)
 	}
 	targetPath := ""
 	if req.TargetPath != nil && strings.TrimSpace(*req.TargetPath) != "" {
@@ -117,7 +117,7 @@ func (n *Service) AssetImport(ctx context.Context, req protocol.NoteAssetImportR
 		Origin: req.Origin,
 	}, meta)
 	if err != nil {
-		return protocol.NoteAssetImportResult{}, note.AsApiError(err)
+		return protocol.NoteAssetImportResult{}, note.AsAPIError(err)
 	}
 	var fileMeta protocol.NoteFileMeta
 	for _, f := range wr.Files {
@@ -155,7 +155,7 @@ func (n *Service) AssetImport(ctx context.Context, req protocol.NoteAssetImportR
 func (n *Service) renderHTML(ctx context.Context, req protocol.NoteExportHtmlRequest) (string, protocol.NoteExportPreset, *protocol.ApiError) {
 	item, err := n.mgr.Get(ctx, req.ID)
 	if err != nil {
-		return "", "", note.AsApiError(err)
+		return "", "", note.AsAPIError(err)
 	}
 	preset := protocol.NoteExportPresetDoc
 	if req.Preset != nil && *req.Preset == protocol.NoteExportPresetSlides {
@@ -165,13 +165,13 @@ func (n *Service) renderHTML(ctx context.Context, req protocol.NoteExportHtmlReq
 	if item.NoteType == protocol.NoteTypeDoc {
 		dv, err := n.mgr.DocView(ctx, req.ID)
 		if err != nil {
-			return "", "", note.AsApiError(err)
+			return "", "", note.AsAPIError(err)
 		}
 		blocks = dv.Blocks
 	} else {
 		fc, err := n.mgr.Read(ctx, protocol.NoteReadRequest{ID: req.ID, Version: req.Version})
 		if err != nil {
-			return "", "", note.AsApiError(err)
+			return "", "", note.AsAPIError(err)
 		}
 		blocks = []protocol.DocBlock{{
 			ID: "blk_export",
@@ -215,13 +215,13 @@ func (n *Service) ExportHtml(ctx context.Context, req protocol.NoteExportHtmlReq
 	}
 	noteDir, err := n.mgr.Storage.NoteDir(req.ID)
 	if err != nil {
-		return protocol.NoteExportHtmlResult{}, note.AsApiError(err)
+		return protocol.NoteExportHtmlResult{}, note.AsAPIError(err)
 	}
 	filename := note.ExportHTMLFilename(req.ID, preset)
 	targetPath := filepath.Join(noteDir, ".exports", filename)
 	res, err := note.WriteExportHTMLAtomic(targetPath, html)
 	if err != nil {
-		return protocol.NoteExportHtmlResult{}, note.AsApiError(err)
+		return protocol.NoteExportHtmlResult{}, note.AsAPIError(err)
 	}
 	res.Url = note.ExportHTMLURL(req.ID, preset)
 	return res, nil
@@ -240,7 +240,7 @@ func (n *Service) ExportHTMLContent(ctx context.Context, id string) (string, *pr
 func (n *Service) EmbedUnfurl(ctx context.Context, req protocol.NoteEmbedUnfurlRequest) (protocol.EmbedMeta, *protocol.ApiError) {
 	res, err := n.mgr.UnfurlEmbed(ctx, req.Url)
 	if err != nil {
-		return protocol.EmbedMeta{}, note.AsApiError(err)
+		return protocol.EmbedMeta{}, note.AsAPIError(err)
 	}
 	return res, nil
 }
@@ -251,7 +251,7 @@ func (n *Service) FlushCollab(ctx context.Context) int {
 	return n.mgr.FlushAllCollabRooms(ctx)
 }
 
-// --- storesqlNoteHost: clean 1:1 bridge from internal/note.NoteHost to *store.Store ---
+// --- storesqlNoteHost: clean 1:1 bridge from internal/note.Host to *store.Store ---
 
 // SubscribeChanges registers a non-blocking listener notified when notes change (noteID or "*").
 func (n *Service) SubscribeChanges() (<-chan string, func()) {
@@ -293,18 +293,18 @@ func (h *storesqlNoteHost) nowMS() int64 {
 	return h.clock.Now().UnixMilli()
 }
 
-var _ note.NoteHost = (*storesqlNoteHost)(nil)
+var _ note.Host = (*storesqlNoteHost)(nil)
 
 func (h *storesqlNoteHost) Now() int64                  { return h.nowMS() }
 func (h *storesqlNoteHost) Clock() core.Clock           { return h.clock }
 func (h *storesqlNoteHost) Tasks() *core.TaskGroup      { return h.tasks }
 func (h *storesqlNoteHost) Fetcher() note.UnfurlFetcher { return nil }
 
-func toNoteRow(r *store.NoteRow) *note.NoteRow {
+func toNoteRow(r *store.NoteRow) *note.Row {
 	if r == nil {
 		return nil
 	}
-	return &note.NoteRow{
+	return &note.Row{
 		ID:                r.ID,
 		Title:             r.Title,
 		NoteType:          r.NoteType,
@@ -334,7 +334,7 @@ func toVersionRow(v store.VersionRow) note.VersionRow {
 	}
 }
 
-func (h *storesqlNoteHost) GetNote(ctx context.Context, id protocol.NoteId) (*note.NoteRow, error) {
+func (h *storesqlNoteHost) GetNote(ctx context.Context, id protocol.NoteId) (*note.Row, error) {
 	r, err := h.sql.Note.Get(ctx, id)
 	if err != nil {
 		return nil, err
@@ -342,7 +342,7 @@ func (h *storesqlNoteHost) GetNote(ctx context.Context, id protocol.NoteId) (*no
 	return toNoteRow(r), nil
 }
 
-func (h *storesqlNoteHost) ListNotes(ctx context.Context, filter note.NoteListFilter) ([]note.NoteRow, error) {
+func (h *storesqlNoteHost) ListNotes(ctx context.Context, filter note.ListFilter) ([]note.Row, error) {
 	limit := int(filter.Limit)
 	if limit <= 0 {
 		limit = 200
@@ -362,7 +362,7 @@ func (h *storesqlNoteHost) ListNotes(ctx context.Context, filter note.NoteListFi
 	if err != nil {
 		return nil, err
 	}
-	out := make([]note.NoteRow, 0, len(rows))
+	out := make([]note.Row, 0, len(rows))
 	for i := range rows {
 		out = append(out, *toNoteRow(&rows[i]))
 	}
@@ -453,7 +453,7 @@ func (h *storesqlNoteHost) ResolveSuggestion(ctx context.Context, id string, sta
 	return h.sql.Note.ResolveSuggestion(ctx, id, status, at, resolvedBy)
 }
 
-func (h *storesqlNoteHost) CreateNote(ctx context.Context, commit note.NoteCreateCommit) error {
+func (h *storesqlNoteHost) CreateNote(ctx context.Context, commit note.CreateCommit) error {
 	verNote := ""
 	if commit.Version.Note != nil {
 		verNote = *commit.Version.Note
@@ -494,7 +494,7 @@ func (h *storesqlNoteHost) CreateNote(ctx context.Context, commit note.NoteCreat
 	})
 }
 
-func (h *storesqlNoteHost) CommitNoteEdit(ctx context.Context, commit note.NoteCommitInput) (bool, error) {
+func (h *storesqlNoteHost) CommitNoteEdit(ctx context.Context, commit note.CommitInput) (bool, error) {
 	var parsedPtr *[]protocol.NoteLinkRef
 	if commit.HasParsedLinks {
 		cp := append([]protocol.NoteLinkRef(nil), commit.ParsedLinks...)
@@ -543,7 +543,7 @@ func (h *storesqlNoteHost) AddNoteVersion(ctx context.Context, ver note.NewVersi
 	})
 }
 
-func (h *storesqlNoteHost) UpdateNoteMeta(ctx context.Context, update note.NoteMetaUpdate) error {
+func (h *storesqlNoteHost) UpdateNoteMeta(ctx context.Context, update note.MetaUpdate) error {
 	upd := store.NoteMetaUpdate{
 		NoteID:   update.NoteID,
 		NewTitle: update.NewTitle,

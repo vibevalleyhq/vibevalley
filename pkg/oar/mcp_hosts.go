@@ -1,25 +1,5 @@
 package oar
 
-// McpHostId identifies a coding agent host OAR can probe and configure.
-type McpHostId string
-
-const (
-	McpHostAntigravity McpHostId = "antigravity"
-	McpHostClaude      McpHostId = "claude"
-	McpHostCodex       McpHostId = "codex"
-	McpHostCursor      McpHostId = "cursor"
-	McpHostPi          McpHostId = "pi"
-)
-
-// AllMcpHostIds lists all supported MCP host identifiers in canonical order.
-var AllMcpHostIds = []McpHostId{
-	McpHostAntigravity,
-	McpHostClaude,
-	McpHostCodex,
-	McpHostCursor,
-	McpHostPi,
-}
-
 type hostFormatKind uint8
 
 const (
@@ -28,7 +8,7 @@ const (
 )
 
 type hostSpec struct {
-	id              McpHostId
+	id              MCPHostID
 	slug            string
 	aliases         []string
 	label           string

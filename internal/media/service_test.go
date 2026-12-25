@@ -27,7 +27,7 @@ func TestMediaServiceIsolatedCASInputsJobsAndLibrary(t *testing.T) {
 	clk := kitcore.NewManualClock(1_735_000_000_000)
 	var opsSynced atomic.Bool
 	holdWorker := make(chan struct{})
-	svc := New(Deps{
+	svc := new(Deps{
 		MediaRepo:   sqlSvc.Media,
 		StorageRepo: sqlSvc.Storage,
 		Storage:     storage.NewMemoryBackend(clk),

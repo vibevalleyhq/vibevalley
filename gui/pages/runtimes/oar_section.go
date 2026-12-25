@@ -65,7 +65,7 @@ func ensureOarInventoryLoaded(s *state.App, st *Page, rt protocol.RuntimeInfo, f
 		opts := oar.InventoryOptions{Binary: binPath, ProbeLive: false}
 		skRes := oar.DiscoverSkills(ctx, rtID, opts)
 		cmdRes := oar.DiscoverCommands(ctx, rtID, opts)
-		mcpRes := oar.DiscoverMcpServers(ctx, rtID, opts)
+		mcpRes := oar.DiscoverMCPServers(ctx, rtID, opts)
 
 		next := runtimeOarInventory{
 			loaded:   true,
@@ -148,7 +148,7 @@ func convertCommandInventory(res oar.InventoryResult[oar.CommandEntry]) chat.Run
 	}
 }
 
-func convertMcpInventory(res oar.InventoryResult[oar.McpInventoryEntry]) chat.RuntimeInventoryCatalog {
+func convertMcpInventory(res oar.InventoryResult[oar.MCPInventoryEntry]) chat.RuntimeInventoryCatalog {
 	items := make([]chat.RuntimeInventoryItem, 0, len(res.Items))
 	for _, it := range res.Items {
 		en := it.Enabled

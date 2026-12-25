@@ -1,69 +1,31 @@
-// Package voice implements the isolated live voice workflow service.
-// It has zero SQL table dependencies and communicates solely via explicit ports and callbacks.
 package media
 
 import (
 	"context"
 	"strings"
-	"sync"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
 
-// VoiceDeps declares the explicit, immutable dependencies of the Voice workflow service.
-type VoiceDeps struct {
-	Readiness   func() map[protocol.Feature]protocol.Readiness
-	MossAccount func() (apiKey, wsURL, model string, ok bool)
-	Clock       kitcore.Clock
-	Runtime     *VoiceRuntime
-	Port        VoiceCallPort
-	NextSeq     func(ctx context.Context) int64
-	MarkDirty   func(protocol.SliceMask)
-}
-
-// VoiceCallPort abstracts the active live voice transport (MOSS Live or fake test port).
-type VoiceCallPort interface {
-	StartCall(ctx context.Context, agentID string) error
-	StopCall(ctx context.Context, reason string) error
-	State() protocol.CallState
-}
-
 // VoiceCallControls may be implemented by a VoiceCallPort to support mute, typed speech,
 // scene context priming, and delegated action status projection.
-type VoiceCallControls interface {
+type voiceCallControls interface {
 	SetCallContext(sceneCtx string)
 	MuteCall(muted bool) error
 	SayCall(text string) error
 	ActiveTask() string
 }
 
-// VoiceService coordinates live voice call state transitions directly over its owned VoiceRuntime
-// without maintaining a shadow LiveVoiceState mirror.
-type VoiceService struct {
-	mu          sync.Mutex
-	readiness   func() map[protocol.Feature]protocol.Readiness
-	mossAccount func() (apiKey, wsURL, model string, ok bool)
-	clock       kitcore.Clock
-	rt          *VoiceRuntime
-	port        VoiceCallPort
-	nextSeq     func(ctx context.Context) int64
-	markDirty   func(protocol.SliceMask)
-
-	agentID    string
-	stopReason string
-	updatedAt  int64
-}
-
 // NewVoiceService creates a VoiceService in Idle state owning an isolated VoiceRuntime.
-func NewVoiceService(deps VoiceDeps) *VoiceService {
+func newVoiceServiceImpl(deps VoiceDeps) *VoiceService {
 	clk := deps.Clock
 	if clk == nil {
 		clk = kitcore.SystemClock{}
 	}
 	rt := deps.Runtime
 	if rt == nil {
-		rt = NewVoiceRuntime()
+		rt = newVoiceRuntime()
 	}
 	v := &VoiceService{
 		readiness:   deps.Readiness,
@@ -151,7 +113,7 @@ func (v *VoiceService) CallStatus() protocol.VoiceCallStatus {
 		Reason:           reason,
 		UpdatedAt:        updatedAt,
 	}
-	if ctrl, ok := port.(VoiceCallControls); ok {
+	if ctrl, ok := port.(voiceCallControls); ok {
 		st.ActiveTask = ctrl.ActiveTask()
 	}
 	return st
@@ -249,7 +211,7 @@ func (v *VoiceService) StartCall(ctx context.Context, req protocol.VoiceCallStar
 	v.updatedAt = v.nowMS()
 	v.mu.Unlock()
 
-	if ctrl, ok := port.(VoiceCallControls); ok {
+	if ctrl, ok := port.(voiceCallControls); ok {
 		ctrl.SetCallContext(strings.TrimSpace(req.Context))
 	}
 
@@ -348,7 +310,7 @@ func (v *VoiceService) MuteCall(ctx context.Context, req protocol.VoiceCallMuteI
 	v.updatedAt = v.nowMS()
 	stopReason := v.stopReason
 	v.mu.Unlock()
-	if ctrl, ok := port.(VoiceCallControls); ok {
+	if ctrl, ok := port.(voiceCallControls); ok {
 		if err := ctrl.MuteCall(req.Muted); err != nil {
 			return v.CallStatus(), protocol.NewApiError(protocol.BizCodeVoiceCallFailed, err.Error())
 		}
@@ -371,7 +333,7 @@ func (v *VoiceService) SayCall(ctx context.Context, req protocol.VoiceCallSayInp
 	v.mu.Lock()
 	port := v.port
 	v.mu.Unlock()
-	if ctrl, ok := port.(VoiceCallControls); ok {
+	if ctrl, ok := port.(voiceCallControls); ok {
 		if err := ctrl.SayCall(text); err != nil {
 			return v.CallStatus(), protocol.NewApiError(protocol.BizCodeVoiceCallFailed, err.Error())
 		}
@@ -410,12 +372,12 @@ func (v *VoiceService) VerifyMoss(ctx context.Context) (protocol.Validation, *pr
 		if err != nil {
 			model = DefaultLiveModel
 		}
-		if _, err := ProbeAPIKey(ctx, wsURL, model, apiKey); err != nil {
+		if _, err := probeAPIKey(ctx, wsURL, model, apiKey); err != nil {
 			return protocol.Validation{Problem: err.Error()}, nil
 		}
 		return protocol.Validation{}, nil
 	}
-	if _, err := BuildConnectURL(LiveURL, DefaultLiveModel.String(), ""); err != nil {
+	if _, err := buildConnectURL(liveURL, DefaultLiveModel.String(), ""); err != nil {
 		return protocol.Validation{Problem: err.Error()}, nil
 	}
 	return protocol.Validation{}, nil

@@ -13,15 +13,6 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
-// BaseValidationError is a structured field-level validation diagnostic returned when
-// row cells violate column schema or constraints.
-type BaseValidationError struct {
-	ColumnID      string   `json:"columnId"`
-	ColumnName    string   `json:"columnName"`
-	Message       string   `json:"message"`
-	AllowedValues []string `json:"allowedValues,omitempty"`
-}
-
 func (e BaseValidationError) Error() string {
 	base := fmt.Sprintf("[%s (%s)]: %s", e.ColumnID, e.ColumnName, e.Message)
 	if len(e.AllowedValues) > 0 {
@@ -40,7 +31,7 @@ func (e BaseValidationError) ToApiError() *protocol.ApiError {
 }
 
 // FormatValidationErrors formats a slice of BaseValidationError into a single semicolon-delimited string.
-func FormatValidationErrors(errs []BaseValidationError) string {
+func formatValidationErrors(errs []BaseValidationError) string {
 	parts := make([]string, len(errs))
 	for i, e := range errs {
 		parts[i] = e.Error()
@@ -179,7 +170,7 @@ func parseDateBounds(cell protocol.BaseCellValue) (*string, *string, error) {
 }
 
 // RatingRange returns a rating column's range of stars: ratingMax, else max, else 5; from min, else 0.
-func RatingRange(constraints *protocol.BaseColumnConstraints) BaseRatingRange {
+func ratingRange(constraints *protocol.BaseColumnConstraints) baseRatingRange {
 	maxVal := 5.0
 	minVal := 0.0
 	if constraints != nil {
@@ -192,7 +183,7 @@ func RatingRange(constraints *protocol.BaseColumnConstraints) BaseRatingRange {
 			minVal = float64(*constraints.Min)
 		}
 	}
-	return BaseRatingRange{
+	return baseRatingRange{
 		Min: protocol.JsNumber(minVal),
 		Max: protocol.JsNumber(maxVal),
 	}
@@ -250,7 +241,7 @@ func hasOptionValue(opts []protocol.BaseSelectOption, val string) bool {
 
 // ValidateRowCells validates a complete or merged row cells map against sheet.Columns constraints
 // and uniqueness across existingRows. Returns nil when valid.
-func ValidateRowCells(
+func validateRowCellsImpl(
 	sheet *protocol.BaseSheet,
 	rowID *string,
 	cells map[string]protocol.BaseCellValue,
@@ -293,7 +284,7 @@ func ValidateRowCells(
 		constraints := col.Constraints
 		v := colValidator{col: col, errors: &errs}
 
-		if constraints != nil && constraints.Required != nil && *constraints.Required && CellIsEmpty(cellPtr) {
+		if constraints != nil && constraints.Required != nil && *constraints.Required && cellIsEmpty(cellPtr) {
 			v.err("field is required")
 			continue
 		}
@@ -304,7 +295,7 @@ func ValidateRowCells(
 			v.err(fmt.Sprintf("cell tag '%s' is incompatible with column kind '%s'", cellTagName(val), col.Kind))
 			continue
 		}
-		if constraints != nil && constraints.Unique != nil && *constraints.Unique && !CellIsEmpty(cellPtr) {
+		if constraints != nil && constraints.Unique != nil && *constraints.Unique && !cellIsEmpty(cellPtr) {
 			needle := asciiLower(strings.TrimSpace(CellAsText(val)))
 			dup := false
 			for _, other := range existingRows {
@@ -376,7 +367,7 @@ func ValidateRowCells(
 		case protocol.BaseColumnKindRating:
 			if val.Tag == protocol.BaseCellValueTagNumber {
 				n := float64(val.Number)
-				rr := RatingRange(constraints)
+				rr := ratingRange(constraints)
 				minStars, maxStars := float64(rr.Min), float64(rr.Max)
 				if !isFinite(n) || n < minStars || n > maxStars {
 					v.err(fmt.Sprintf("rating %v must be between %v and %v", n, minStars, maxStars))
@@ -542,22 +533,22 @@ func civilFromDays(days int64) (int64, uint32, uint32) {
 }
 
 // ParseIsoDayMs parses a leading YYYY-MM-DD token into UTC midnight milliseconds (matching JS Date.UTC).
-func ParseIsoDayMs(raw string) (int64, bool) {
+func parseIsoDayMs(raw string) (int64, bool) {
 	_, y, m, d, ok := parseIsoYMD(raw)
 	if !ok {
 		return 0, false
 	}
-	return daysFromCivil(y, m, d) * BaseTimelineDayMs, true
+	return daysFromCivil(y, m, d) * baseTimelineDayMs, true
 }
 
 // IsoDay returns the UTC day of ms as YYYY-MM-DD, the form a date cell stores.
-func IsoDay(ms int64) string {
-	y, m, d := civilFromDays(divEuclid(ms, BaseTimelineDayMs))
+func isoDay(ms int64) string {
+	y, m, d := civilFromDays(divEuclid(ms, baseTimelineDayMs))
 	return fmt.Sprintf("%04d-%02d-%02d", y, m, d)
 }
 
 func formatShortUTCDate(ms int64) string {
-	_, m, d := civilFromDays(divEuclid(ms, BaseTimelineDayMs))
+	_, m, d := civilFromDays(divEuclid(ms, baseTimelineDayMs))
 	return fmt.Sprintf("%d/%d", m, d)
 }
 

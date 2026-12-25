@@ -12,17 +12,17 @@ import (
 	"vibevalley.dev/vibevalley/pkg/agent/durable"
 )
 
-func makeSpec(script string) CodeModeSpec {
-	return CodeModeSpec{
+func makeSpec(script string) codeModeSpec {
+	return codeModeSpec{
 		Script:      script,
 		Seed:        42,
 		StartTimeMs: 1700000000000,
 	}
 }
 
-func makeTask(t *testing.T, spec CodeModeSpec) durable.Task {
+func makeTask(t *testing.T, spec codeModeSpec) durable.Task {
 	t.Helper()
-	task := durable.NewTask(Kind, Exec)
+	task := durable.NewTask(intKind, intExec)
 	b, err := json.Marshal(spec)
 	if err != nil {
 		t.Fatalf("marshal spec: %v", err)
@@ -31,7 +31,7 @@ func makeTask(t *testing.T, spec CodeModeSpec) durable.Task {
 	return task
 }
 
-func runTask(t *testing.T, s *durable.Scheduler, spec CodeModeSpec) durable.Task {
+func runTask(t *testing.T, s *durable.Scheduler, spec codeModeSpec) durable.Task {
 	t.Helper()
 	ctx := context.Background()
 	started, _, err := s.Start(ctx, makeTask(t, spec))
@@ -45,12 +45,12 @@ func runTask(t *testing.T, s *durable.Scheduler, spec CodeModeSpec) durable.Task
 	return done
 }
 
-func decodeDone(t *testing.T, task durable.Task) CodeModeResult {
+func decodeDone(t *testing.T, task durable.Task) codeModeResult {
 	t.Helper()
 	if task.TerminalReason != "completed" {
 		t.Fatalf("terminal_reason = %q (err=%q), want completed", task.TerminalReason, task.ErrorText)
 	}
-	var res CodeModeResult
+	var res codeModeResult
 	if err := json.Unmarshal(task.Result, &res); err != nil {
 		t.Fatalf("unmarshal result: %v", err)
 	}
@@ -69,7 +69,7 @@ func TestCodeModeDeterministicReplayOverDurableScheduler(t *testing.T) {
 	defer sched.Close(ctx)
 
 	var calls atomic.Int64
-	Register(sched, func(_ context.Context, _ *durable.TaskContext, name string, args json.RawMessage) (json.RawMessage, error) {
+	register(sched, func(_ context.Context, _ *durable.TaskContext, name string, args json.RawMessage) (json.RawMessage, error) {
 		calls.Add(1)
 		if name == "values" {
 			return json.RawMessage(`{"items":[1,2,3]}`), nil
@@ -116,7 +116,7 @@ func TestCodeModeCrashRecoveryWithoutRepeatingSiblingOrSleep(t *testing.T) {
 
 	entered := make(chan struct{}, 1)
 	var firstCalls atomic.Int64
-	Register(sched, func(ctx context.Context, tc *durable.TaskContext, name string, _ json.RawMessage) (json.RawMessage, error) {
+	register(sched, func(ctx context.Context, tc *durable.TaskContext, name string, _ json.RawMessage) (json.RawMessage, error) {
 		if name == "first" {
 			firstCalls.Add(1)
 			return json.RawMessage(`"product"`), nil
@@ -153,7 +153,7 @@ func TestCodeModeCrashRecoveryWithoutRepeatingSiblingOrSleep(t *testing.T) {
 	defer func() { _ = fresh.Close(ctx) }()
 	sched2 := durable.NewScheduler(fresh, 2)
 	defer sched2.Close(ctx)
-	Register(sched2, func(_ context.Context, _ *durable.TaskContext, name string, args json.RawMessage) (json.RawMessage, error) {
+	register(sched2, func(_ context.Context, _ *durable.TaskContext, name string, args json.RawMessage) (json.RawMessage, error) {
 		if name != "second" {
 			t.Errorf("unexpected re-execution of %q", name)
 		}
@@ -185,7 +185,7 @@ func TestCodeModeCatchableToolFailureAndParkedApproval(t *testing.T) {
 	sched := durable.NewScheduler(store, 1)
 	defer sched.Close(ctx)
 
-	Register(sched, func(_ context.Context, _ *durable.TaskContext, name string, args json.RawMessage) (json.RawMessage, error) {
+	register(sched, func(_ context.Context, _ *durable.TaskContext, name string, args json.RawMessage) (json.RawMessage, error) {
 		if name == "flaky" {
 			return nil, durable.NewError(durable.ErrInvalid, "empty harvest")
 		}
@@ -206,13 +206,13 @@ func TestCodeModeCatchableToolFailureAndParkedApproval(t *testing.T) {
 	defer sched2.Close(ctx)
 
 	parkedID := make(chan string, 1)
-	RegisterWith(sched2, func(_ context.Context, tc *durable.TaskContext, name string, args json.RawMessage) (durable.Transition, error) {
+	registerWith(sched2, func(_ context.Context, tc *durable.TaskContext, name string, args json.RawMessage) (durable.Transition, error) {
 		if tc.Task.IsModelTask || tc.Task.ConversationID != "conv" || name != "remember" {
 			t.Errorf("unexpected tool context: %+v name=%s", tc.Task, name)
 		}
 		if tc.Signal == nil {
 			parkedID <- tc.Task.ID
-			return durable.WaitSignal(Run, nil, "approved"), nil
+			return durable.WaitSignal(run, nil, "approved"), nil
 		}
 		return durable.Complete(args), nil
 	})

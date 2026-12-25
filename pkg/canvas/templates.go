@@ -2,47 +2,8 @@ package canvas
 
 import "slices"
 
-// TemplateKind selects one of the 6 starter whiteboard templates.
-type TemplateKind string
-
-const (
-	TemplateTimeline     TemplateKind = "timeline"
-	TemplateWorkshop     TemplateKind = "workshop"
-	TemplateArchitecture TemplateKind = "architecture"
-	TemplateUserJourney  TemplateKind = "user-journey"
-	TemplateQuadrant     TemplateKind = "quadrant"
-	TemplateComparison   TemplateKind = "comparison"
-)
-
-// AllTemplateKinds lists all 6 starter templates.
-var AllTemplateKinds = [6]TemplateKind{
-	TemplateTimeline,
-	TemplateWorkshop,
-	TemplateArchitecture,
-	TemplateUserJourney,
-	TemplateQuadrant,
-	TemplateComparison,
-}
-
-// TemplateCopy holds localized copy for starter templates.
-type TemplateCopy struct {
-	TimelineTitle     string
-	TimelineSubtitle  string
-	TimelineHighlight string
-	Days              [5]string
-	RoadCaption       string
-	Steps             [6][2]string
-	Callout           string
-	ArchTitle         string
-	ArchSubtitle      string
-	ArchHighlight     string
-	UserLabel         string
-	OrchestratorLabel string
-	TeammateLabel     string
-}
-
 // TemplateCopyZh returns Simplified Chinese starter template copy.
-func TemplateCopyZh() TemplateCopy {
+func templateCopyZhImpl() TemplateCopy {
 	return TemplateCopy{
 		TimelineTitle:     "产品发布时间线",
 		TimelineSubtitle:  "从方案锁定到正式交付上线：全链路协同冲刺 12 天",
@@ -68,7 +29,7 @@ func TemplateCopyZh() TemplateCopy {
 }
 
 // TemplateCopyEn returns English starter template copy.
-func TemplateCopyEn() TemplateCopy {
+func templateCopyEnImpl() TemplateCopy {
 	return TemplateCopy{
 		TimelineTitle:     "Launch Timeline",
 		TimelineSubtitle:  "From locked scope to holiday delivery in 12 days",
@@ -94,7 +55,7 @@ func TemplateCopyEn() TemplateCopy {
 }
 
 // BuildTemplateDoc constructs a starter BoardDoc with sequential z-order and auto-parented container children.
-func BuildTemplateDoc(kind TemplateKind, copy *TemplateCopy) BoardDoc {
+func buildTemplateDocImpl(kind TemplateKind, copy *TemplateCopy) BoardDoc {
 	var doc BoardDoc
 	switch kind {
 	case TemplateTimeline:
@@ -149,15 +110,15 @@ func BuildTemplateDoc(kind TemplateKind, copy *TemplateCopy) BoardDoc {
 }
 
 // BuildTemplateWrites builds the full list of store writes for a starter template.
-func BuildTemplateWrites(kind TemplateKind, copy *TemplateCopy) []WhiteboardWriteInput {
+func buildTemplateWrites(kind TemplateKind, copy *TemplateCopy) []WhiteboardWriteInput {
 	doc := BuildTemplateDoc(kind, copy)
 	writes := make([]WhiteboardWriteInput, 0, len(doc.Elements)+len(doc.Presences)+1)
-	writes = append(writes, EncodeMetaWrite(&doc.Meta))
+	writes = append(writes, encodeMetaWrite(&doc.Meta))
 	for i := range doc.Elements {
-		writes = append(writes, EncodeElementWrite(&doc.Elements[i], false))
+		writes = append(writes, encodeElementWrite(&doc.Elements[i], false))
 	}
 	for i := range doc.Presences {
-		writes = append(writes, EncodePresenceWrite(&doc.Presences[i]))
+		writes = append(writes, encodePresenceWrite(&doc.Presences[i]))
 	}
 	return writes
 }

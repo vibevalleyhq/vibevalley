@@ -8,7 +8,7 @@ import (
 )
 
 // CallHooks receives live call lifecycle, transcript, tool, delegation, and meter callbacks.
-type CallHooks interface {
+type callHooks interface {
 	OnInputTranscript(text string, turn *string, isFinal bool) error
 	OnOutputTranscript(text string, isFinal bool) error
 	OnUserTyped(text string)
@@ -29,7 +29,7 @@ type liveCallHooks struct {
 	port      LiveVoicePort
 	agentID   string
 	line      LiveVoiceLine
-	log       VoiceTrajectoryLog
+	log       voiceTrajectoryLog
 	sessionID string
 }
 
@@ -198,9 +198,9 @@ func (h *liveCallHooks) OnMicLevel(raw float64) {
 
 // CallMossHandler implements MossHandler for full-duplex MOSS Live calls with
 // 100ms interrupt slicing, played_audio_ms tracking, silent-mic hint, speech-hold gate, and 5-min idle hangup.
-type CallMossHandler struct {
-	audio              CallAudio
-	hooks              CallHooks
+type callMossHandler struct {
+	audio              callAudio
+	hooks              callHooks
 	liveHooks          *liveCallHooks
 	audioStarted       bool
 	outputRate         uint32
@@ -222,9 +222,9 @@ type CallMossHandler struct {
 }
 
 // NewCallMossHandler constructs a CallMossHandler for production or offline tests.
-func NewCallMossHandler(audio CallAudio, hooks CallHooks, userSayRx <-chan string, enforceIdleTimeout bool) *CallMossHandler {
+func newCallMossHandler(audio callAudio, hooks callHooks, userSayRx <-chan string, enforceIdleTimeout bool) *callMossHandler {
 	lh, _ := hooks.(*liveCallHooks)
-	return &CallMossHandler{
+	return &callMossHandler{
 		audio:              audio,
 		hooks:              hooks,
 		liveHooks:          lh,
@@ -233,25 +233,25 @@ func NewCallMossHandler(audio CallAudio, hooks CallHooks, userSayRx <-chan strin
 		activeDelegations:  make(map[string]struct{}),
 		turnPhase:          LiveVoiceTurnIdle,
 		enforceIdleTimeout: enforceIdleTimeout,
-		idleHangupTicks:    IdleHangupTicks,
+		idleHangupTicks:    intIdleHangupTicks,
 	}
 }
 
-func (h *CallMossHandler) Label() string { return "MOSS Live" }
+func (h *callMossHandler) Label() string { return "MOSS Live" }
 
-func (h *CallMossHandler) armSpeechHold(d time.Duration) {
+func (h *callMossHandler) armSpeechHold(d time.Duration) {
 	if h.liveHooks != nil && h.liveHooks.rt != nil {
 		h.liveHooks.rt.ArmSpeechHold(d)
 	}
 }
 
-func (h *CallMossHandler) clearSpeechHold() {
+func (h *callMossHandler) clearSpeechHold() {
 	if h.liveHooks != nil && h.liveHooks.rt != nil {
 		h.liveHooks.rt.ClearSpeechHold()
 	}
 }
 
-func (h *CallMossHandler) StopAudio() {
+func (h *callMossHandler) StopAudio() {
 	h.clearSpeechHold()
 	h.audio.Stop()
 	h.audioStarted = false
@@ -259,7 +259,7 @@ func (h *CallMossHandler) StopAudio() {
 
 // CanRollover reports whether the live voice call is currently in a quiet turn gap
 // suitable for proactive 55-minute WebSocket rollover before MOSS-Live-1.1's 60-minute cap.
-func (h *CallMossHandler) CanRollover() bool {
+func (h *callMossHandler) CanRollover() bool {
 	if len(h.activeDelegations) > 0 || len(h.pendingAudio) > 0 {
 		return false
 	}
@@ -270,16 +270,16 @@ func (h *CallMossHandler) CanRollover() bool {
 	return h.enqueuedFrames <= completed
 }
 
-func (h *CallMossHandler) setTurnPhase(next LiveVoiceTurnPhase) {
+func (h *callMossHandler) setTurnPhase(next LiveVoiceTurnPhase) {
 	if h.turnPhase != next {
 		h.turnPhase = next
 		h.hooks.OnTurnPhase(next)
 	}
 }
 
-func (h *CallMossHandler) markActivity() { h.idleTicks = 0 }
+func (h *callMossHandler) markActivity() { h.idleTicks = 0 }
 
-func (h *CallMossHandler) drainPendingAudio() error {
+func (h *callMossHandler) drainPendingAudio() error {
 	rate := h.outputRate
 	if rate == 0 {
 		rate = 1
@@ -306,7 +306,7 @@ func (h *CallMossHandler) drainPendingAudio() error {
 	return nil
 }
 
-func (h *CallMossHandler) enqueueAudio(pcm []byte) error {
+func (h *callMossHandler) enqueueAudio(pcm []byte) error {
 	if len(pcm) > 0 {
 		h.markActivity()
 		h.setTurnPhase(LiveVoiceTurnSpeaking)
@@ -336,7 +336,7 @@ func (h *CallMossHandler) enqueueAudio(pcm []byte) error {
 	return h.drainPendingAudio()
 }
 
-func (h *CallMossHandler) flushAudio(playedDelta time.Duration) error {
+func (h *callMossHandler) flushAudio(playedDelta time.Duration) error {
 	h.playedBase += playedDelta
 	h.pendingAudio = nil
 	h.pendingBytes = 0
@@ -354,16 +354,16 @@ func (h *CallMossHandler) flushAudio(playedDelta time.Duration) error {
 	return nil
 }
 
-func (h *CallMossHandler) BeforeText(session *Session) []LiveFrame {
+func (h *callMossHandler) BeforeText(session *intSession) []liveFrame {
 	if session.IsLive() {
-		h.curPlayed = PCM16FramesDuration(h.audio.Completed(), h.outputRate)
+		h.curPlayed = pcM16FramesDuration(h.audio.Completed(), h.outputRate)
 		return session.OnPlayed(h.playedBase + h.curPlayed)
 	}
 	h.curPlayed = 0
 	return nil
 }
 
-func (h *CallMossHandler) OnReady(sessionID string, outputPCMRate *uint32) error {
+func (h *callMossHandler) OnReady(sessionID string, outputPCMRate *uint32) error {
 	if outputPCMRate == nil {
 		return wireFailed("MOSS negotiated unsupported non-PCM output audio")
 	}
@@ -393,19 +393,19 @@ func (h *CallMossHandler) OnReady(sessionID string, outputPCMRate *uint32) error
 	return nil
 }
 
-func (h *CallMossHandler) AfterReady() { h.hooks.OnReady() }
+func (h *callMossHandler) AfterReady() { h.hooks.OnReady() }
 
-func (h *CallMossHandler) OnEffect(effect Effect) error {
+func (h *callMossHandler) OnEffect(effect intEffect) error {
 	switch effect.Kind {
-	case EffectPlay:
+	case effectPlay:
 		return h.enqueueAudio(effect.Audio)
-	case EffectFlush:
+	case effectFlush:
 		return h.flushAudio(h.curPlayed)
-	case EffectSpeechStarted:
-		h.armSpeechHold(DefaultSpeechHoldDuration)
+	case effectSpeechStarted:
+		h.armSpeechHold(defaultSpeechHoldDuration)
 		h.markActivity()
 		h.setTurnPhase(LiveVoiceTurnUserSpeaking)
-	case EffectInputCompleted:
+	case effectInputCompleted:
 		h.clearSpeechHold()
 		if effect.Outcome == "no_response" && h.turnPhase == LiveVoiceTurnUserSpeaking {
 			if len(h.activeDelegations) == 0 {
@@ -414,15 +414,15 @@ func (h *CallMossHandler) OnEffect(effect Effect) error {
 				h.setTurnPhase(LiveVoiceTurnDelegating)
 			}
 		}
-	case EffectPaused:
+	case effectPaused:
 		if len(h.activeDelegations) == 0 {
 			h.setTurnPhase(LiveVoiceTurnPaused)
 		}
-	case EffectResumed:
+	case effectResumed:
 		if h.turnPhase == LiveVoiceTurnPaused {
 			h.setTurnPhase(LiveVoiceTurnListening)
 		}
-	case EffectResponseEnded:
+	case effectResponseEnded:
 		completed := h.audio.Completed()
 		var inFlight uint64
 		if h.enqueuedFrames > completed {
@@ -435,15 +435,15 @@ func (h *CallMossHandler) OnEffect(effect Effect) error {
 				h.setTurnPhase(LiveVoiceTurnDelegating)
 			}
 		}
-	case EffectToolCall:
+	case effectToolCall:
 		if effect.ToolCall != nil {
 			h.markActivity()
 			h.setTurnPhase(LiveVoiceTurnThinking)
 			h.hooks.OnToolCall(*effect.ToolCall)
 		}
-	case EffectToolCancelled:
+	case effectToolCancelled:
 		h.hooks.OnToolCancelled(effect.CallID)
-	case EffectDelegationEvent:
+	case effectDelegationEvent:
 		if effect.DelegationEvent != nil {
 			h.markActivity()
 			ev := *effect.DelegationEvent
@@ -463,7 +463,7 @@ func (h *CallMossHandler) OnEffect(effect Effect) error {
 			}
 			h.hooks.OnDelegationEvent(ev)
 		}
-	case EffectInputTranscript:
+	case effectInputTranscript:
 		h.markActivity()
 		if effect.IsFinal {
 			h.clearSpeechHold()
@@ -476,33 +476,33 @@ func (h *CallMossHandler) OnEffect(effect Effect) error {
 			h.setTurnPhase(LiveVoiceTurnUserSpeaking)
 		}
 		return h.hooks.OnInputTranscript(effect.Text, effect.Turn, effect.IsFinal)
-	case EffectOutputTranscript:
+	case effectOutputTranscript:
 		h.markActivity()
 		return h.hooks.OnOutputTranscript(effect.Text, effect.IsFinal)
 	}
 	return nil
 }
 
-func (h *CallMossHandler) OnAudio(session *Session, audio []byte) ([]LiveFrame, error) {
+func (h *callMossHandler) OnAudio(session *intSession, audio []byte) ([]liveFrame, error) {
 	effects, err := session.OnBinary(audio)
 	if err != nil {
 		return nil, wireFailed(err.Error())
 	}
-	var toSend []LiveFrame
+	var toSend []liveFrame
 	for _, eff := range effects {
 		switch eff.Kind {
-		case EffectPlay:
+		case effectPlay:
 			if err := h.enqueueAudio(eff.Audio); err != nil {
 				return nil, err
 			}
-		case EffectSend:
+		case effectSend:
 			toSend = append(toSend, eff.Frame)
 		}
 	}
 	return toSend, nil
 }
 
-func (h *CallMossHandler) OnOutbound(session *Session, msg LiveVoiceOutbound) []LiveFrame {
+func (h *callMossHandler) OnOutbound(session *intSession, msg LiveVoiceOutbound) []liveFrame {
 	switch msg.Kind {
 	case LiveVoiceOutboundCommentary:
 		f, err := session.AppendCommentary(msg.EventID, msg.Content)
@@ -510,14 +510,14 @@ func (h *CallMossHandler) OnOutbound(session *Session, msg LiveVoiceOutbound) []
 			slog.Warn("dropped MOSS commentary frame", "error", err)
 			return nil
 		}
-		return []LiveFrame{f}
+		return []liveFrame{f}
 	case LiveVoiceOutboundContextUpdate:
 		f, err := session.AppendInstructions(msg.EventID, msg.Content)
 		if err != nil {
 			slog.Warn("dropped MOSS context update frame", "error", err)
 			return nil
 		}
-		return []LiveFrame{f}
+		return []liveFrame{f}
 	case LiveVoiceOutboundToolAnswer:
 		h.hooks.OnToolResult(msg.CallID, msg.Output, msg.IsError)
 		f, ok, err := session.ToolOutput(msg.CallID, msg.Output)
@@ -527,7 +527,7 @@ func (h *CallMossHandler) OnOutbound(session *Session, msg LiveVoiceOutbound) []
 			}
 			return nil
 		}
-		return []LiveFrame{f}
+		return []liveFrame{f}
 	case LiveVoiceOutboundDelegation:
 		if msg.Delegation == nil {
 			return nil
@@ -546,21 +546,21 @@ func (h *CallMossHandler) OnOutbound(session *Session, msg LiveVoiceOutbound) []
 			slog.Warn("dropped MOSS delegation frame", "error", err)
 			return nil
 		}
-		return []LiveFrame{f}
+		return []liveFrame{f}
 	case LiveVoiceOutboundSpeech:
 		f, err := session.CreateSpeechResponse(msg.EventID, msg.Content, msg.Interrupt)
 		if err != nil {
 			slog.Warn("dropped MOSS speech frame", "error", err)
 			return nil
 		}
-		return []LiveFrame{f}
+		return []liveFrame{f}
 	case LiveVoiceOutboundImageContext:
 		imf, err := session.CreateUserImageMessage(msg.ItemID, msg.Content, msg.ImageDataURLs...)
 		if err != nil {
 			slog.Warn("dropped MOSS image context frame", "error", err)
 			return nil
 		}
-		return []LiveFrame{imf}
+		return []liveFrame{imf}
 	case LiveVoiceOutboundImagePrompt:
 		imf, err := session.CreateUserImageMessage(msg.ItemID, msg.Content, msg.ImageDataURLs...)
 		if err != nil {
@@ -573,27 +573,27 @@ func (h *CallMossHandler) OnOutbound(session *Session, msg LiveVoiceOutbound) []
 		}
 		rf, err := session.CreateInstructedResponse(msg.EventID, prompt, msg.Interrupt)
 		if err != nil {
-			return []LiveFrame{imf}
+			return []liveFrame{imf}
 		}
-		return []LiveFrame{imf, rf}
+		return []liveFrame{imf, rf}
 	case LiveVoiceOutboundScenario:
 		f, err := session.UpdateScenario(msg.ScenarioPreset, msg.Content)
 		if err != nil {
 			slog.Warn("dropped MOSS scenario update", "error", err)
 			return nil
 		}
-		return []LiveFrame{f}
+		return []liveFrame{f}
 	default:
 		return nil
 	}
 }
 
-func (h *CallMossHandler) OnTick(session *Session) (MossTick, error) {
-	var out MossTick
+func (h *callMossHandler) OnTick(session *intSession) (mossTick, error) {
+	var out mossTick
 	if err := h.drainPendingAudio(); err != nil {
 		return out, err
 	}
-	h.curPlayed = PCM16FramesDuration(h.audio.Completed(), h.outputRate)
+	h.curPlayed = pcM16FramesDuration(h.audio.Completed(), h.outputRate)
 	if playedFrames := session.OnPlayed(h.playedBase + h.curPlayed); len(playedFrames) > 0 {
 		out.PostEvents = append(out.PostEvents, playedFrames...)
 	}
@@ -641,7 +641,7 @@ func (h *CallMossHandler) OnTick(session *Session) (MossTick, error) {
 		h.silentMicTicks = 0
 		h.hooks.OnMicSilentWarning(false)
 	} else {
-		rms := PCM16RMSLevel(pcm)
+		rms := pcM16RMSLevel(pcm)
 		h.hooks.OnMicLevel(rms)
 		if rms > 0.01 {
 			h.micEverActive = true
@@ -650,7 +650,7 @@ func (h *CallMossHandler) OnTick(session *Session) (MossTick, error) {
 			h.markActivity()
 		} else if !h.micEverActive {
 			h.silentMicTicks++
-			if h.silentMicTicks >= SilentMicWarningTicks {
+			if h.silentMicTicks >= silentMicWarningTicks {
 				h.hooks.OnMicSilentWarning(true)
 			}
 		}

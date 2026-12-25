@@ -23,7 +23,7 @@ func cloneBaseDocForTest(t *testing.T, doc *BaseDocument) BaseDocument {
 
 func TestPresetsSeedPendingStandardRowsWithShortIDs(t *testing.T) {
 	doc := AcceptanceBaseDocument(protocol.AcceptancePresetGeneral, []string{"跑通测试", " ", "页面能打开"}, nil, 5)
-	rows := AcceptanceRows(&doc)
+	rows := acceptanceRows(&doc)
 	if len(rows) != 2 || rows[0].Id != "r1" || rows[1].Id != "r2" {
 		t.Fatalf("unexpected rows: %+v", rows)
 	}
@@ -32,7 +32,7 @@ func TestPresetsSeedPendingStandardRowsWithShortIDs(t *testing.T) {
 			t.Fatalf("unexpected row state: %+v", r)
 		}
 	}
-	if !IsAcceptanceTable(&doc) || !IsAcceptanceSheet(&doc.Sheets[0]) {
+	if !IsAcceptanceTable(&doc) || !isAcceptanceSheet(&doc.Sheets[0]) {
 		t.Fatal("expected acceptance table")
 	}
 	for _, col := range doc.Sheets[0].Columns {
@@ -46,7 +46,7 @@ func TestPresetsSeedPendingStandardRowsWithShortIDs(t *testing.T) {
 	for _, col := range ui.Sheets[0].Columns {
 		colIDs[col.ID] = true
 	}
-	for _, want := range []string{AccColCompare, AccColModule, AccColSeverity, AccColToIssue} {
+	for _, want := range []string{accColCompare, accColModule, accColSeverity, accColToIssue} {
 		if !colIDs[want] {
 			t.Fatalf("missing column %s in ui_review preset", want)
 		}
@@ -58,13 +58,13 @@ func TestPresetsSeedPendingStandardRowsWithShortIDs(t *testing.T) {
 
 func TestProgressCountsRowsByResult(t *testing.T) {
 	doc := AcceptanceBaseDocument(protocol.AcceptancePresetGeneral, []string{"a", "b", "c", "d"}, nil, 1)
-	if err := SetRowResult(&doc, "r1", protocol.AcceptanceResultPass, 2); err != nil {
+	if err := setRowResult(&doc, "r1", protocol.AcceptanceResultPass, 2); err != nil {
 		t.Fatalf("r1: %v", err)
 	}
-	if err := SetRowResult(&doc, "r2", protocol.AcceptanceResultFail, 2); err != nil {
+	if err := setRowResult(&doc, "r2", protocol.AcceptanceResultFail, 2); err != nil {
 		t.Fatalf("r2: %v", err)
 	}
-	if err := SetRowResult(&doc, "r3", protocol.AcceptanceResultNotApplicable, 2); err != nil {
+	if err := setRowResult(&doc, "r3", protocol.AcceptanceResultNotApplicable, 2); err != nil {
 		t.Fatalf("r3: %v", err)
 	}
 	want := protocol.AcceptanceProgress{
@@ -82,11 +82,11 @@ func TestProgressCountsRowsByResult(t *testing.T) {
 		t.Fatalf("serialize: %v", err)
 	}
 	files := map[string][]byte{BaseFilePath: []byte(raw)}
-	gotFiles := AcceptanceProgressOfFiles(protocol.NoteTypeBase, files)
+	gotFiles := acceptanceProgressOfFiles(protocol.NoteTypeBase, files)
 	if gotFiles == nil || gotFiles.Total != 4 {
 		t.Fatalf("expected total 4, got %+v", gotFiles)
 	}
-	if AcceptanceProgressOfFiles(protocol.NoteTypeDoc, files) != nil {
+	if acceptanceProgressOfFiles(protocol.NoteTypeDoc, files) != nil {
 		t.Fatal("expected nil progress for doc note")
 	}
 }
@@ -95,61 +95,61 @@ func TestStandardsLockAfterDispatchAndNewRowsBecomeSupplements(t *testing.T) {
 	before := AcceptanceBaseDocument(protocol.AcceptancePresetGeneral, []string{"a", "b"}, nil, 1)
 
 	edited := cloneBaseDocForTest(t, &before)
-	edited.Sheets[0].Rows[0].Cells[AccColStandard] = TextCell("a, changed")
+	edited.Sheets[0].Rows[0].Cells[accColStandard] = TextCell("a, changed")
 	editedCopy := cloneBaseDocForTest(t, &edited)
-	if err := SettleAcceptanceEdit(&before, &editedCopy, false, "user", 2); err != nil {
+	if err := settleAcceptanceEdit(&before, &editedCopy, false, "user", 2); err != nil {
 		t.Fatalf("pre-dispatch edit should succeed: %v", err)
 	}
-	err := SettleAcceptanceEdit(&before, &edited, true, "user", 2)
-	var editErr *AcceptanceEditError
-	if !errors.As(err, &editErr) || editErr.Kind != AcceptanceEditStandardLocked || editErr.Row != "r1" {
+	err := settleAcceptanceEdit(&before, &edited, true, "user", 2)
+	var editErr *acceptanceEditError
+	if !errors.As(err, &editErr) || editErr.Kind != acceptanceEditStandardLocked || editErr.Row != "r1" {
 		t.Fatalf("expected StandardLocked(r1), got %v", err)
 	}
-	if apiErr := AsApiError(err); apiErr.BizCode != protocol.BizCodeNoteRefused {
+	if apiErr := AsAPIError(err); apiErr.BizCode != protocol.BizCodeNoteRefused {
 		t.Fatalf("expected BizCodeNoteRefused, got %+v", apiErr)
 	}
 
 	removed := cloneBaseDocForTest(t, &before)
 	removed.Sheets[0].Rows = removed.Sheets[0].Rows[:1]
-	err = SettleAcceptanceEdit(&before, &removed, true, "user", 2)
-	if !errors.As(err, &editErr) || editErr.Kind != AcceptanceEditStandardRemoved || editErr.Row != "r2" {
+	err = settleAcceptanceEdit(&before, &removed, true, "user", 2)
+	if !errors.As(err, &editErr) || editErr.Kind != acceptanceEditStandardRemoved || editErr.Row != "r2" {
 		t.Fatalf("expected StandardRemoved(r2), got %v", err)
 	}
 
 	emptied := BaseDocument{Version: 1, Sheets: []protocol.BaseSheet{}}
-	err = SettleAcceptanceEdit(&before, &emptied, true, "user", 2)
-	if !errors.As(err, &editErr) || editErr.Kind != AcceptanceEditStandardRemoved || editErr.Row != "r1" {
+	err = settleAcceptanceEdit(&before, &emptied, true, "user", 2)
+	if !errors.As(err, &editErr) || editErr.Kind != acceptanceEditStandardRemoved || editErr.Row != "r1" {
 		t.Fatalf("dropping sheet should fail StandardRemoved(r1), got %v", err)
 	}
 
 	// Retyping standard column fails StandardColumn
 	retyped := cloneBaseDocForTest(t, &before)
 	retyped.Sheets[0].Columns[0].Kind = protocol.BaseColumnKindNumber
-	err = ValidateAcceptanceLock(&before, &retyped, true)
-	if !errors.As(err, &editErr) || editErr.Kind != AcceptanceEditStandardColumn {
+	err = validateAcceptanceLock(&before, &retyped, true)
+	if !errors.As(err, &editErr) || editErr.Kind != acceptanceEditStandardColumn {
 		t.Fatalf("expected StandardColumn, got %v", err)
 	}
 
 	added := cloneBaseDocForTest(t, &before)
 	added.Sheets[0].Rows = append(added.Sheets[0].Rows, acceptanceStandardRow("r3", "c", protocol.AcceptanceRowKindStandard, 2))
-	if err := SetRowResult(&added, "r1", protocol.AcceptanceResultPass, 2); err != nil {
+	if err := setRowResult(&added, "r1", protocol.AcceptanceResultPass, 2); err != nil {
 		t.Fatalf("set result: %v", err)
 	}
-	if err := SettleAcceptanceEdit(&before, &added, true, "Ada", 86_400_000); err != nil {
+	if err := settleAcceptanceEdit(&before, &added, true, "Ada", 86_400_000); err != nil {
 		t.Fatalf("settle added: %v", err)
 	}
-	rows := AcceptanceRows(&added)
+	rows := acceptanceRows(&added)
 	if rows[2].Kind != protocol.AcceptanceRowKindSupplement {
 		t.Fatalf("new row after dispatch must become supplement, got %s", rows[2].Kind)
 	}
 	r1 := &added.Sheets[0].Rows[0]
-	if accTextOf(r1, AccColVerifier) != "Ada" {
-		t.Fatalf("expected verifier Ada, got %q", accTextOf(r1, AccColVerifier))
+	if accTextOf(r1, accColVerifier) != "Ada" {
+		t.Fatalf("expected verifier Ada, got %q", accTextOf(r1, accColVerifier))
 	}
-	if accTextOf(r1, AccColVerifiedAt) != "1970-01-02" {
-		t.Fatalf("expected verifiedAt 1970-01-02, got %q", accTextOf(r1, AccColVerifiedAt))
+	if accTextOf(r1, accColVerifiedAt) != "1970-01-02" {
+		t.Fatalf("expected verifiedAt 1970-01-02, got %q", accTextOf(r1, accColVerifiedAt))
 	}
-	if accTextOf(&added.Sheets[0].Rows[1], AccColVerifier) != "" {
+	if accTextOf(&added.Sheets[0].Rows[1], accColVerifier) != "" {
 		t.Fatal("unchanged row should not get verifier stamped")
 	}
 }
@@ -164,21 +164,21 @@ func TestChecksWriteByRowIDAndMergeComparePairsByLabel(t *testing.T) {
 			Annotations: []protocol.MediaAnnotation{},
 		}
 	}
-	check := AcceptanceCheck{
+	check := acceptanceCheck{
 		Row:     "r1",
 		Result:  protocol.AcceptanceResultPass,
 		Proof:   "cargo test ok",
 		Compare: []protocol.ComparePair{pair("浅色", "asset/a1.png")},
 	}
-	if err := ApplyAcceptanceCheck(&doc, check, 3); err != nil {
+	if err := applyAcceptanceCheck(&doc, check, 3); err != nil {
 		t.Fatalf("first check: %v", err)
 	}
 	check2 := check
 	check2.Compare = []protocol.ComparePair{pair("浅色", "asset/a2.png"), pair("深色", "asset/d.png")}
-	if err := ApplyAcceptanceCheck(&doc, check2, 4); err != nil {
+	if err := applyAcceptanceCheck(&doc, check2, 4); err != nil {
 		t.Fatalf("second check: %v", err)
 	}
-	row := AcceptanceRows(&doc)[0]
+	row := acceptanceRows(&doc)[0]
 	if row.Result != protocol.AcceptanceResultPass || row.Proof != "cargo test ok" {
 		t.Fatalf("unexpected row: %+v", row)
 	}
@@ -190,20 +190,20 @@ func TestChecksWriteByRowIDAndMergeComparePairsByLabel(t *testing.T) {
 
 	missing := check
 	missing.Row = "r9"
-	err := ApplyAcceptanceCheck(&doc, missing, 5)
-	var rowErr *AcceptanceRowError
+	err := applyAcceptanceCheck(&doc, missing, 5)
+	var rowErr *acceptanceRowError
 	if !errors.As(err, &rowErr) || rowErr.Row != "r9" {
 		t.Fatalf("expected AcceptanceRowError(r9), got %v", err)
 	}
 
-	shots, err := AttachCompareEvidence(&doc, "r1", protocol.EvidenceSideBefore, new("窄屏"), "asset/n0.png", 6)
+	shots, err := attachCompareEvidence(&doc, "r1", protocol.EvidenceSideBefore, new("窄屏"), "asset/n0.png", 6)
 	if err != nil {
 		t.Fatalf("attach before: %v", err)
 	}
 	if shots[2].Before == nil || *shots[2].Before != "asset/n0.png" || shots[2].After != "" {
 		t.Fatalf("unexpected shots[2]: %+v", shots[2])
 	}
-	shots, err = AttachCompareEvidence(&doc, "r1", protocol.EvidenceSideAfter, nil, "asset/first.png", 6)
+	shots, err = attachCompareEvidence(&doc, "r1", protocol.EvidenceSideAfter, nil, "asset/first.png", 6)
 	if err != nil {
 		t.Fatalf("attach after: %v", err)
 	}
@@ -214,15 +214,15 @@ func TestChecksWriteByRowIDAndMergeComparePairsByLabel(t *testing.T) {
 
 func TestEnsureCompareColumnInsertsAfterProof(t *testing.T) {
 	doc := AcceptanceBaseDocument(protocol.AcceptancePresetGeneral, []string{"a"}, nil, 1)
-	EnsureCompareColumn(&doc)
-	EnsureCompareColumn(&doc) // idempotent
+	ensureCompareColumn(&doc)
+	ensureCompareColumn(&doc) // idempotent
 	count := 0
 	proofIdx, compareIdx := -1, -1
 	for i, c := range doc.Sheets[0].Columns {
-		if c.ID == AccColProof {
+		if c.ID == accColProof {
 			proofIdx = i
 		}
-		if c.ID == AccColCompare {
+		if c.ID == accColCompare {
 			compareIdx = i
 			count++
 		}
@@ -242,8 +242,8 @@ func TestEnsureAndDropAcceptanceEmbed(t *testing.T) {
 			},
 		},
 	}
-	EnsureAcceptanceEmbed(&blocks, "n_acc")
-	EnsureAcceptanceEmbed(&blocks, "n_acc") // idempotent
+	ensureAcceptanceEmbed(&blocks, "n_acc")
+	ensureAcceptanceEmbed(&blocks, "n_acc") // idempotent
 	embedCount := 0
 	for i := range blocks {
 		if blockEmbedsNote(&blocks[i], "n_acc") {
@@ -259,12 +259,12 @@ func TestEnsureAndDropAcceptanceEmbed(t *testing.T) {
 		Type:  protocol.BlockKindTypeProse,
 		Prose: &protocol.BlockText{Text: "![[note:n_acc]]"},
 	}
-	EnsureAcceptanceEmbed(&blocks, "n_acc")
+	ensureAcceptanceEmbed(&blocks, "n_acc")
 	if len(blocks) != 3 || blocks[2].Kind.Type != protocol.BlockKindTypeBaseEmbed {
 		t.Fatalf("expected prose line converted back to BaseEmbed without duplicating: %+v", blocks)
 	}
 
-	DropAcceptanceEmbed(&blocks, "n_acc")
+	dropAcceptanceEmbed(&blocks, "n_acc")
 	if len(blocks) != 1 || blocks[0].ID != "b1" {
 		t.Fatalf("expected only original prose block remaining, got %+v", blocks)
 	}
@@ -272,14 +272,14 @@ func TestEnsureAndDropAcceptanceEmbed(t *testing.T) {
 
 func TestReplacingStandardsKeepsMatchingRowsAndFindings(t *testing.T) {
 	doc := AcceptanceBaseDocument(protocol.AcceptancePresetGeneral, []string{"a", "b"}, nil, 1)
-	if err := SetRowResult(&doc, "r2", protocol.AcceptanceResultPass, 2); err != nil {
+	if err := setRowResult(&doc, "r2", protocol.AcceptanceResultPass, 2); err != nil {
 		t.Fatalf("set result: %v", err)
 	}
-	if id, ok := AddFindingRow(&doc, "按钮错位", 2); !ok || id != "r3" {
+	if id, ok := addFindingRow(&doc, "按钮错位", 2); !ok || id != "r3" {
 		t.Fatalf("expected r3 finding, got %q %v", id, ok)
 	}
-	ReplaceStandards(&doc, []string{"b", "c"}, 3)
-	rows := AcceptanceRows(&doc)
+	replaceStandards(&doc, []string{"b", "c"}, 3)
+	rows := acceptanceRows(&doc)
 	type summary struct {
 		id, std string
 		res     protocol.AcceptanceResult

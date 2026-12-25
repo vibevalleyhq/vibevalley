@@ -12,7 +12,7 @@ import (
 )
 
 // UnderstandingApprovalMillis is the 15-minute authorization window for orchestrator understanding jobs.
-const UnderstandingApprovalMillis int64 = 15 * 60_000
+const understandingApprovalMillis int64 = 15 * 60_000
 
 func understandingStatusPhase(s protocol.MediaUnderstandingStatus) Phase {
 	if s == protocol.MediaUnderstandingStatusIncomplete {
@@ -81,7 +81,7 @@ func (m *Media) understandingFor(ctx context.Context, req protocol.MediaUndersta
 
 	seen := make(map[string]struct{}, len(req.Inputs))
 	inputs := make([]protocol.MediaInputReference, 0, len(req.Inputs))
-	uInputs := make([]UnderstandingInput, 0, len(req.Inputs))
+	uInputs := make([]understandingInput, 0, len(req.Inputs))
 	for _, id := range req.Inputs {
 		if _, dup := seen[id]; dup {
 			return protocol.MediaUnderstandingJob{}, refusedErr("inputInvalid")
@@ -100,9 +100,9 @@ func (m *Media) understandingFor(ctx context.Context, req protocol.MediaUndersta
 			Hash: *in.Hash,
 		}
 		inputs = append(inputs, ref)
-		uInputs = append(uInputs, UnderstandingInput{Kind: in.Kind, FileID: in.Id})
+		uInputs = append(uInputs, understandingInput{Kind: in.Kind, FileID: in.Id})
 	}
-	if _, verr := PrepareUnderstanding(account.Model, req.Prompt, uInputs, req.MaxOutputTokens); verr != nil {
+	if _, verr := prepareUnderstanding(account.Model, req.Prompt, uInputs, req.MaxOutputTokens); verr != nil {
 		return protocol.MediaUnderstandingJob{}, refusedErr("inputInvalid")
 	}
 
@@ -115,7 +115,7 @@ func (m *Media) understandingFor(ctx context.Context, req protocol.MediaUndersta
 		rec.Phase = PhaseAuthorized
 		rec.Authorization = &protocol.MediaUnderstandingAuthorization{
 			Channel:   *channel,
-			ExpiresAt: m.host.Now() + UnderstandingApprovalMillis,
+			ExpiresAt: m.host.Now() + understandingApprovalMillis,
 		}
 	} else {
 		held = &heldWork{account: account}
@@ -193,13 +193,13 @@ func (m *Media) StartUnderstandingWithAgent(ctx context.Context, id string, reso
 	return m.StartUnderstanding(ctx, id, agent, ch)
 }
 
-func (m *Media) understand(ctx context.Context, r *Record, req *protocol.MediaUnderstandingRequest, account Account, stop *Stop) {
+func (m *Media) understand(ctx context.Context, r *Record, req *protocol.MediaUnderstandingRequest, account intAccount, stop *intStop) {
 	const uploadConcurrency = 3
 	id := r.id()
 
 	type uploadRes struct {
 		fileID  string
-		outcome Outcome
+		outcome intOutcome
 	}
 	results := make([]uploadRes, len(r.Inputs))
 	if len(r.Inputs) <= 1 {
@@ -226,12 +226,12 @@ func (m *Media) understand(ctx context.Context, r *Record, req *protocol.MediaUn
 		wg.Wait()
 	}
 
-	sent := make([]UnderstandingInput, 0, len(results))
+	sent := make([]understandingInput, 0, len(results))
 	for i, res := range results {
 		if res.outcome != "" {
 			phase := PhaseFailed
 			key := "remoteUploadRejected"
-			if res.outcome == OutcomeUnknown {
+			if res.outcome == outcomeUnknown {
 				phase = PhaseUnknown
 				key = "remoteUploadUnknown"
 			}
@@ -241,7 +241,7 @@ func (m *Media) understand(ctx context.Context, r *Record, req *protocol.MediaUn
 			})
 			return
 		}
-		sent = append(sent, UnderstandingInput{Kind: r.Inputs[i].Kind, FileID: res.fileID})
+		sent = append(sent, understandingInput{Kind: r.Inputs[i].Kind, FileID: res.fileID})
 	}
 
 	moved, err := m.change(ctx, id, []Phase{PhaseUploading}, func(rec *Record) {
@@ -251,7 +251,7 @@ func (m *Media) understand(ctx context.Context, r *Record, req *protocol.MediaUn
 		return
 	}
 
-	body, verr := PrepareUnderstanding(account.Model, req.Prompt, sent, req.MaxOutputTokens)
+	body, verr := prepareUnderstanding(account.Model, req.Prompt, sent, req.MaxOutputTokens)
 	if verr != nil {
 		m.failed(ctx, id, verr.Outcome)
 		return
@@ -299,7 +299,7 @@ func (m *Media) tidyUnderstanding(ctx context.Context, id string) {
 				unresolved = append(unresolved, f.Filename)
 			}
 		}
-		_, _ = m.change(ctx, id, EndedPhases, func(r *Record) {
+		_, _ = m.change(ctx, id, endedPhases, func(r *Record) {
 			if len(unresolved) == 0 {
 				done := protocol.MediaCleanupDone
 				r.Cleanup = &done
@@ -311,7 +311,7 @@ func (m *Media) tidyUnderstanding(ctx context.Context, id string) {
 		})
 	} else {
 		slog.Warn("media cleanup is blocked", "media_id", id, "error", cleanErr)
-		_, _ = m.change(ctx, id, EndedPhases, func(r *Record) {
+		_, _ = m.change(ctx, id, endedPhases, func(r *Record) {
 			blocked := protocol.MediaCleanupBlocked
 			r.Cleanup = &blocked
 		})
@@ -327,7 +327,7 @@ func (m *Media) UnderstandingCleanup(ctx context.Context, id string) (protocol.M
 	if r.Ask.Kind != "understanding" {
 		return protocol.MediaUnderstandingJob{}, refusedErr("inputInvalid")
 	}
-	if IsActive(r.Phase) || (r.Cleanup != nil && *r.Cleanup == protocol.MediaCleanupRunning) {
+	if isActive(r.Phase) || (r.Cleanup != nil && *r.Cleanup == protocol.MediaCleanupRunning) {
 		return protocol.MediaUnderstandingJob{}, refusedErr("busy")
 	}
 	left := r.Cleanup == nil || (*r.Cleanup != protocol.MediaCleanupDone && *r.Cleanup != protocol.MediaCleanupUnknown)

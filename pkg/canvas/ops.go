@@ -7,54 +7,44 @@ import (
 )
 
 // DefaultHistoryLimit is the default maximum undo stack depth.
-const DefaultHistoryLimit = 200
-
-// ZOrderDir controls z-ordering mutations.
-type ZOrderDir uint8
-
-const (
-	ZOrderFront ZOrderDir = iota
-	ZOrderBack
-	ZOrderForward
-	ZOrderBackward
-)
+const defaultHistoryLimit = 200
 
 // BoardCommandKind identifies the mutation carried by a BoardCommand.
-type BoardCommandKind uint8
+type boardCommandKind uint8
 
 const (
-	CmdCreateElements BoardCommandKind = iota + 1
-	CmdDeleteElements
-	CmdMoveElements
-	CmdSetBounds
-	CmdSetRotation
-	CmdUpdateElement
-	CmdReorderZOrder
-	CmdGroupSelection
-	CmdUngroupSelection
-	CmdSetLocked
-	CmdWrapInContainer
-	CmdDuplicateSelection
-	CmdApplyDoc
-	CmdUpdateMeta
+	cmdCreateElements boardCommandKind = iota + 1
+	cmdDeleteElements
+	cmdMoveElements
+	cmdSetBounds
+	cmdSetRotation
+	cmdUpdateElement
+	cmdReorderZOrder
+	cmdGroupSelection
+	cmdUngroupSelection
+	cmdSetLocked
+	cmdWrapInContainer
+	cmdDuplicateSelection
+	cmdApplyDoc
+	cmdUpdateMeta
 )
 
 // RotationChange pairs an element ID with a target rotation in degrees.
-type RotationChange struct {
+type rotationChange struct {
 	ID  ElementID
 	Deg float64
 }
 
 // BoardCommand represents a high-level undoable board mutation.
-type BoardCommand struct {
-	Kind                     BoardCommandKind
+type boardCommand struct {
+	Kind                     boardCommandKind
 	Elements                 []ElementRecord
 	IDs                      []ElementID
-	Deltas                   []MoveDelta
+	Deltas                   []moveDelta
 	IncludeContainerChildren bool
 	ID                       ElementID
 	Rect                     Rect2
-	Rotations                []RotationChange
+	Rotations                []rotationChange
 	Updated                  *ElementRecord
 	Dir                      ZOrderDir
 	Locked                   bool
@@ -63,36 +53,8 @@ type BoardCommand struct {
 	Meta                     BoardMeta
 }
 
-// ElementDelta captures before/after state of a single element for undo/redo.
-type ElementDelta struct {
-	ID     ElementID
-	Before *ElementRecord
-	After  *ElementRecord
-}
-
-// MetaChange captures before/after BoardMeta for undo/redo.
-type MetaChange struct {
-	Before BoardMeta
-	After  BoardMeta
-}
-
-// HistoryEntry is one atomic undo/redo step.
-type HistoryEntry struct {
-	Label         string
-	CoalesceKey   *string
-	ElementDeltas []ElementDelta
-	MetaChange    *MetaChange
-}
-
-// UndoHistory maintains a bounded undo/redo stack with gesture coalescing.
-type UndoHistory struct {
-	limit int
-	undo  []HistoryEntry
-	redo  []HistoryEntry
-}
-
 // NewUndoHistory creates an UndoHistory with capacity max(limit, 1).
-func NewUndoHistory(limit int) UndoHistory {
+func newUndoHistory(limit int) UndoHistory {
 	if limit < 1 {
 		limit = 1
 	}
@@ -103,8 +65,8 @@ func NewUndoHistory(limit int) UndoHistory {
 }
 
 // DefaultUndoHistory creates an UndoHistory with DefaultHistoryLimit.
-func DefaultUndoHistory() UndoHistory {
-	return NewUndoHistory(DefaultHistoryLimit)
+func defaultUndoHistory() UndoHistory {
+	return newUndoHistory(defaultHistoryLimit)
 }
 
 func (h *UndoHistory) CanUndo() bool { return len(h.undo) > 0 }
@@ -116,7 +78,7 @@ func (h *UndoHistory) Push(entry HistoryEntry) {
 		return
 	}
 	if h.limit < 1 {
-		h.limit = DefaultHistoryLimit
+		h.limit = defaultHistoryLimit
 	}
 	h.redo = h.redo[:0]
 	if entry.CoalesceKey != nil && len(h.undo) > 0 {
@@ -188,13 +150,13 @@ func sameDeltaIDs(a, b []ElementDelta) bool {
 }
 
 // ApplyResult carries store writes and optional updated selection produced by ApplyCommand.
-type ApplyResult struct {
+type applyResult struct {
 	Writes      []WhiteboardWriteInput
 	SelectedIDs *[]ElementID
 }
 
 // ApplyCommand executes cmd against doc, optionally pushes an undo entry, and returns store writes.
-func ApplyCommand(doc *BoardDoc, history *UndoHistory, cmd BoardCommand, coalesceKey *string, includeIfRev bool) ApplyResult {
+func applyCommand(doc *BoardDoc, history *UndoHistory, cmd boardCommand, coalesceKey *string, includeIfRev bool) applyResult {
 	var deltas []ElementDelta
 	var writes []WhiteboardWriteInput
 	var metaChange *MetaChange
@@ -202,7 +164,7 @@ func ApplyCommand(doc *BoardDoc, history *UndoHistory, cmd BoardCommand, coalesc
 	label := ""
 
 	switch cmd.Kind {
-	case CmdCreateElements:
+	case cmdCreateElements:
 		label = "Create"
 		createdIDs := make([]ElementID, 0, len(cmd.Elements))
 		nextZ := doc.NextZ()
@@ -215,12 +177,12 @@ func ApplyCommand(doc *BoardDoc, history *UndoHistory, cmd BoardCommand, coalesc
 			}
 			if el.ParentID == nil && !el.IsContainer() && !el.IsArrow() {
 				center := el.BBox(lookup).Center()
-				if cid, ok := ContainerAtPoint(doc, lookup, center, nil); ok {
+				if cid, ok := containerAtPoint(doc, lookup, center, nil); ok {
 					el.ParentID = &cid
 				}
 			}
 			createdIDs = append(createdIDs, el.ID)
-			writes = append(writes, EncodeElementWrite(&el, false))
+			writes = append(writes, encodeElementWrite(&el, false))
 			after := el.Clone()
 			deltas = append(deltas, ElementDelta{ID: el.ID, Before: nil, After: &after})
 			retainElements(doc, func(e *ElementRecord) bool { return e.ID != el.ID })
@@ -229,7 +191,7 @@ func ApplyCommand(doc *BoardDoc, history *UndoHistory, cmd BoardCommand, coalesc
 		doc.SortByZ()
 		selectedIDs = &createdIDs
 
-	case CmdDeleteElements:
+	case cmdDeleteElements:
 		label = "Delete"
 		targetSet := make(map[ElementID]struct{}, len(cmd.IDs))
 		for _, id := range cmd.IDs {
@@ -258,7 +220,7 @@ func ApplyCommand(doc *BoardDoc, history *UndoHistory, cmd BoardCommand, coalesc
 			if _, targeted := targetSet[el.ID]; targeted && !el.Locked {
 				before := el.Clone()
 				deltas = append(deltas, ElementDelta{ID: el.ID, Before: &before, After: nil})
-				writes = append(writes, EncodeElementDelete(el.ID, el.Rev, includeIfRev))
+				writes = append(writes, encodeElementDelete(el.ID, el.Rev, includeIfRev))
 				deletedSet[el.ID] = struct{}{}
 			}
 		}
@@ -269,7 +231,7 @@ func ApplyCommand(doc *BoardDoc, history *UndoHistory, cmd BoardCommand, coalesc
 		empty := []ElementID{}
 		selectedIDs = &empty
 
-	case CmdMoveElements:
+	case cmdMoveElements:
 		label = "Move"
 		perID := make(map[ElementID]Vec2, len(cmd.Deltas))
 		roots := make([]ElementID, 0, len(cmd.Deltas))
@@ -280,7 +242,7 @@ func ApplyCommand(doc *BoardDoc, history *UndoHistory, cmd BoardCommand, coalesc
 			perID[md.ID] = md.Delta
 		}
 		if cmd.IncludeContainerChildren {
-			expanded := ExpandWithChildren(doc, roots)
+			expanded := expandWithChildren(doc, roots)
 			for _, cid := range expanded {
 				if _, exists := perID[cid]; exists {
 					continue
@@ -333,48 +295,48 @@ func ApplyCommand(doc *BoardDoc, history *UndoHistory, cmd BoardCommand, coalesc
 					}
 				}
 			}
-			writes = append(writes, EncodeElementPatch(&before, el, includeIfRev))
+			writes = append(writes, encodeElementPatch(&before, el, includeIfRev))
 			after := el.Clone()
 			deltas = append(deltas, ElementDelta{ID: el.ID, Before: &before, After: &after})
 		}
 
-	case CmdSetBounds:
+	case cmdSetBounds:
 		label = "Resize"
 		if el := doc.Element(cmd.ID); el != nil && !el.Locked {
 			before := el.Clone()
 			if el.SetBounds(cmd.Rect) {
-				writes = append(writes, EncodeElementPatch(&before, el, includeIfRev))
+				writes = append(writes, encodeElementPatch(&before, el, includeIfRev))
 				after := el.Clone()
 				deltas = append(deltas, ElementDelta{ID: cmd.ID, Before: &before, After: &after})
 			}
 		}
 
-	case CmdSetRotation:
+	case cmdSetRotation:
 		label = "Rotate"
 		for _, ch := range cmd.Rotations {
 			if el := doc.Element(ch.ID); el != nil && !el.Locked {
 				before := el.Clone()
 				el.RotationDeg = remEuclid(ch.Deg, 360.0)
-				writes = append(writes, EncodeElementPatch(&before, el, includeIfRev))
+				writes = append(writes, encodeElementPatch(&before, el, includeIfRev))
 				after := el.Clone()
 				deltas = append(deltas, ElementDelta{ID: ch.ID, Before: &before, After: &after})
 			}
 		}
 
-	case CmdUpdateElement:
+	case cmdUpdateElement:
 		label = "Update"
 		if cmd.Updated != nil {
 			if el := doc.Element(cmd.Updated.ID); el != nil {
 				before := el.Clone()
 				updated := cmd.Updated.Clone()
 				updated.Rev = before.Rev
-				writes = append(writes, EncodeElementPatch(&before, &updated, includeIfRev))
+				writes = append(writes, encodeElementPatch(&before, &updated, includeIfRev))
 				*el = updated.Clone()
 				deltas = append(deltas, ElementDelta{ID: updated.ID, Before: &before, After: &updated})
 			}
 		}
 
-	case CmdReorderZOrder:
+	case cmdReorderZOrder:
 		label = "Reorder"
 		set := idSet(cmd.IDs)
 		minZ, maxZ := int32(1), int32(1)
@@ -405,13 +367,13 @@ func ApplyCommand(doc *BoardDoc, history *UndoHistory, cmd BoardCommand, coalesc
 			case ZOrderBackward:
 				el.Z -= 2
 			}
-			writes = append(writes, EncodeElementPatch(&before, el, includeIfRev))
+			writes = append(writes, encodeElementPatch(&before, el, includeIfRev))
 			after := el.Clone()
 			deltas = append(deltas, ElementDelta{ID: el.ID, Before: &before, After: &after})
 		}
 		doc.SortByZ()
 
-	case CmdGroupSelection:
+	case cmdGroupSelection:
 		label = "Group"
 		if len(cmd.IDs) >= 2 {
 			gid := fmt.Sprintf("grp-%d", doc.NextZ())
@@ -424,13 +386,13 @@ func ApplyCommand(doc *BoardDoc, history *UndoHistory, cmd BoardCommand, coalesc
 				before := el.Clone()
 				g := gid
 				el.GroupID = &g
-				writes = append(writes, EncodeElementPatch(&before, el, includeIfRev))
+				writes = append(writes, encodeElementPatch(&before, el, includeIfRev))
 				after := el.Clone()
 				deltas = append(deltas, ElementDelta{ID: el.ID, Before: &before, After: &after})
 			}
 		}
 
-	case CmdUngroupSelection:
+	case cmdUngroupSelection:
 		label = "Ungroup"
 		set := idSet(cmd.IDs)
 		for i := range doc.Elements {
@@ -438,13 +400,13 @@ func ApplyCommand(doc *BoardDoc, history *UndoHistory, cmd BoardCommand, coalesc
 			if _, ok := set[el.ID]; ok && el.GroupID != nil {
 				before := el.Clone()
 				el.GroupID = nil
-				writes = append(writes, EncodeElementPatch(&before, el, includeIfRev))
+				writes = append(writes, encodeElementPatch(&before, el, includeIfRev))
 				after := el.Clone()
 				deltas = append(deltas, ElementDelta{ID: el.ID, Before: &before, After: &after})
 			}
 		}
 
-	case CmdSetLocked:
+	case cmdSetLocked:
 		if cmd.Locked {
 			label = "Lock"
 		} else {
@@ -456,13 +418,13 @@ func ApplyCommand(doc *BoardDoc, history *UndoHistory, cmd BoardCommand, coalesc
 			if _, ok := set[el.ID]; ok && el.Locked != cmd.Locked {
 				before := el.Clone()
 				el.Locked = cmd.Locked
-				writes = append(writes, EncodeElementPatch(&before, el, includeIfRev))
+				writes = append(writes, encodeElementPatch(&before, el, includeIfRev))
 				after := el.Clone()
 				deltas = append(deltas, ElementDelta{ID: el.ID, Before: &before, After: &after})
 			}
 		}
 
-	case CmdWrapInContainer:
+	case cmdWrapInContainer:
 		label = "Wrap container"
 		lookup := doc.RectLookup()
 		var rects []Rect2
@@ -506,7 +468,7 @@ func ApplyCommand(doc *BoardDoc, history *UndoHistory, cmd BoardCommand, coalesc
 				}
 			}
 			container.Z = minZ - 1
-			writes = append(writes, EncodeElementWrite(&container, false))
+			writes = append(writes, encodeElementWrite(&container, false))
 			afterCont := container.Clone()
 			deltas = append(deltas, ElementDelta{ID: cid, Before: nil, After: &afterCont})
 			doc.Elements = append(doc.Elements, container)
@@ -518,7 +480,7 @@ func ApplyCommand(doc *BoardDoc, history *UndoHistory, cmd BoardCommand, coalesc
 					before := el.Clone()
 					p := cid
 					el.ParentID = &p
-					writes = append(writes, EncodeElementPatch(&before, el, includeIfRev))
+					writes = append(writes, encodeElementPatch(&before, el, includeIfRev))
 					after := el.Clone()
 					deltas = append(deltas, ElementDelta{ID: el.ID, Before: &before, After: &after})
 				}
@@ -528,7 +490,7 @@ func ApplyCommand(doc *BoardDoc, history *UndoHistory, cmd BoardCommand, coalesc
 			selectedIDs = &sel
 		}
 
-	case CmdDuplicateSelection:
+	case cmdDuplicateSelection:
 		label = "Duplicate"
 		set := idSet(cmd.IDs)
 		idMap := make(map[ElementID]ElementID, len(cmd.IDs))
@@ -586,7 +548,7 @@ func ApplyCommand(doc *BoardDoc, history *UndoHistory, cmd BoardCommand, coalesc
 		newSel := make([]ElementID, 0, len(copies))
 		for _, c := range copies {
 			newSel = append(newSel, c.ID)
-			writes = append(writes, EncodeElementWrite(&c, false))
+			writes = append(writes, encodeElementWrite(&c, false))
 			after := c.Clone()
 			deltas = append(deltas, ElementDelta{ID: c.ID, Before: nil, After: &after})
 			doc.Elements = append(doc.Elements, c)
@@ -594,7 +556,7 @@ func ApplyCommand(doc *BoardDoc, history *UndoHistory, cmd BoardCommand, coalesc
 		doc.SortByZ()
 		selectedIDs = &newSel
 
-	case CmdApplyDoc:
+	case cmdApplyDoc:
 		label = "Template"
 		if cmd.Doc != nil {
 			nextDoc := cmd.Doc.Clone()
@@ -605,7 +567,7 @@ func ApplyCommand(doc *BoardDoc, history *UndoHistory, cmd BoardCommand, coalesc
 			for i := range doc.Elements {
 				prev := &doc.Elements[i]
 				if _, kept := nextIDs[prev.ID]; !kept {
-					writes = append(writes, EncodeElementDelete(prev.ID, prev.Rev, includeIfRev))
+					writes = append(writes, encodeElementDelete(prev.ID, prev.Rev, includeIfRev))
 					before := prev.Clone()
 					deltas = append(deltas, ElementDelta{ID: prev.ID, Before: &before, After: nil})
 				}
@@ -617,13 +579,13 @@ func ApplyCommand(doc *BoardDoc, history *UndoHistory, cmd BoardCommand, coalesc
 					cp := old.Clone()
 					before = &cp
 				}
-				writes = append(writes, EncodeElementWrite(nextEl, false))
+				writes = append(writes, encodeElementWrite(nextEl, false))
 				after := nextEl.Clone()
 				deltas = append(deltas, ElementDelta{ID: nextEl.ID, Before: before, After: &after})
 			}
 			if !doc.Meta.Equal(nextDoc.Meta) {
 				metaChange = &MetaChange{Before: doc.Meta.Clone(), After: nextDoc.Meta.Clone()}
-				writes = append(writes, EncodeMetaWrite(&nextDoc.Meta))
+				writes = append(writes, encodeMetaWrite(&nextDoc.Meta))
 			}
 			doc.Meta = nextDoc.Meta
 			doc.Elements = nextDoc.Elements
@@ -632,12 +594,12 @@ func ApplyCommand(doc *BoardDoc, history *UndoHistory, cmd BoardCommand, coalesc
 			selectedIDs = &empty
 		}
 
-	case CmdUpdateMeta:
+	case cmdUpdateMeta:
 		label = "Board meta"
 		if !doc.Meta.Equal(cmd.Meta) {
 			metaChange = &MetaChange{Before: doc.Meta.Clone(), After: cmd.Meta.Clone()}
 			doc.Meta = cmd.Meta.Clone()
-			writes = append(writes, EncodeMetaWrite(&doc.Meta))
+			writes = append(writes, encodeMetaWrite(&doc.Meta))
 		}
 	}
 
@@ -650,7 +612,7 @@ func ApplyCommand(doc *BoardDoc, history *UndoHistory, cmd BoardCommand, coalesc
 		})
 	}
 
-	return ApplyResult{Writes: writes, SelectedIDs: selectedIDs}
+	return applyResult{Writes: writes, SelectedIDs: selectedIDs}
 }
 
 // ApplyHistoryStep replays an undo or redo HistoryEntry against doc using live element revs.

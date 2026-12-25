@@ -37,7 +37,7 @@ type calloutItem struct {
 	color   string
 }
 
-func renderPie(spec *ChartSpec, pie *PieSpec, isDonut bool, ctx drawCtx, sink drawSink) ChartHitMap {
+func renderPie(spec *Spec, pie *PieSpec, isDonut bool, ctx drawCtx, sink drawSink) HitMap {
 	colors := make([]string, len(pie.Slices))
 	legendItems := make([]legendItem, len(pie.Slices))
 	for i, s := range pie.Slices {
@@ -168,15 +168,15 @@ func renderPie(spec *ChartSpec, pie *PieSpec, isDonut bool, ctx drawCtx, sink dr
 		maxCenterW := geom.innerR * 1.72
 		switch {
 		case pie.CenterLabel != nil && pie.CenterSublabel != nil:
-			mainT := TruncateText(*pie.CenterLabel, maxCenterW, 16.0, true, ctx.measurer)
-			subT := TruncateText(*pie.CenterSublabel, maxCenterW, 10.5, false, ctx.measurer)
+			mainT := truncateText(*pie.CenterLabel, maxCenterW, 16.0, true, ctx.measurer)
+			subT := truncateText(*pie.CenterSublabel, maxCenterW, 10.5, false, ctx.measurer)
 			sink.text(geom.cx, geom.cy-7.0, mainT, newTextStyle(ctx.tokens.text, 16.0).withBold(true).withAnchor(textAnchorMiddle).withBaseline(baselineCentral))
 			sink.text(geom.cx, geom.cy+11.0, subT, newTextStyle(ctx.tokens.textMuted, 10.5).withAnchor(textAnchorMiddle).withBaseline(baselineCentral))
 		case pie.CenterLabel != nil:
-			mainT := TruncateText(*pie.CenterLabel, maxCenterW, 16.0, true, ctx.measurer)
+			mainT := truncateText(*pie.CenterLabel, maxCenterW, 16.0, true, ctx.measurer)
 			sink.text(geom.cx, geom.cy, mainT, newTextStyle(ctx.tokens.text, 16.0).withBold(true).withAnchor(textAnchorMiddle).withBaseline(baselineCentral))
 		case pie.CenterSublabel != nil:
-			subT := TruncateText(*pie.CenterSublabel, maxCenterW, 11.0, false, ctx.measurer)
+			subT := truncateText(*pie.CenterSublabel, maxCenterW, 11.0, false, ctx.measurer)
 			sink.text(geom.cx, geom.cy, subT, newTextStyle(ctx.tokens.textMuted, 11.0).withAnchor(textAnchorMiddle).withBaseline(baselineCentral))
 		}
 		sink.closeGroup()
@@ -188,7 +188,7 @@ func renderPie(spec *ChartSpec, pie *PieSpec, isDonut bool, ctx drawCtx, sink dr
 
 	chrome.drawLegend(sink, ctx.tokens)
 
-	hitMap := NewChartHitMap(ctx.width, ctx.height)
+	hitMap := newChartHitMap(ctx.width, ctx.height)
 	hitMap.SetPlot(geom.bounds)
 	minDim := math.Max(math.Min(ctx.width, ctx.height), 1.0)
 	midR := geom.outerR * 0.58
@@ -198,11 +198,11 @@ func renderPie(spec *ChartSpec, pie *PieSpec, isDonut bool, ctx drawCtx, sink dr
 	for _, sg := range sliceGeoms {
 		hitMap.Categories = append(hitMap.Categories, sg.label)
 		hitMap.PushSeries(sg.idx, sg.label, sg.color)
-		valStr := FormatValue(sg.value, spec.YAxis.Format, spec.YAxis.CurrencySymbol, spec.YAxis.Decimals)
-		pctStr := FormatValue(sg.frac, FormatPercent, nil, nil)
+		valStr := formatValue(sg.value, spec.YAxis.Format, spec.YAxis.CurrencySymbol, spec.YAxis.Decimals)
+		pctStr := formatValue(sg.frac, FormatPercent, nil, nil)
 		anchorX := geom.cx + midR*math.Cos(sg.mid)
 		anchorY := geom.cy + midR*math.Sin(sg.mid)
-		hitMap.Points = append(hitMap.Points, ChartPointHit{
+		hitMap.Points = append(hitMap.Points, PointHit{
 			SeriesIndex:    sg.idx,
 			SeriesName:     sg.label,
 			Category:       sg.label,
@@ -225,7 +225,7 @@ func renderPie(spec *ChartSpec, pie *PieSpec, isDonut bool, ctx drawCtx, sink dr
 	return hitMap
 }
 
-func drawPieLabels(sink drawSink, slices []sliceGeom, pie *PieSpec, spec *ChartSpec, format PieLabelFormat, geom *pieGeometry, ctx drawCtx) {
+func drawPieLabels(sink drawSink, slices []sliceGeom, pie *PieSpec, spec *Spec, format PieLabelFormat, geom *pieGeometry, ctx drawCtx) {
 	var leftCallouts []calloutItem
 	var rightCallouts []calloutItem
 	ringThickness := geom.outerR - geom.innerR
@@ -291,7 +291,7 @@ func drawPieLabels(sink drawSink, slices []sliceGeom, pie *PieSpec, spec *ChartS
 
 	for _, item := range rightCallouts {
 		maxW := math.Max(geom.bounds.Right()-rightX-4.0, 24.0)
-		label := TruncateText(item.text, maxW, dataLabelFont, false, ctx.measurer)
+		label := truncateText(item.text, maxW, dataLabelFont, false, ctx.measurer)
 		elbowX := math.Min(item.elbowX, rightX-4.0)
 		d := fmt.Sprintf("M%s %sL%s %sL%s %s",
 			fmtNum(item.anchorX), fmtNum(item.anchorY),
@@ -304,7 +304,7 @@ func drawPieLabels(sink drawSink, slices []sliceGeom, pie *PieSpec, spec *ChartS
 
 	for _, item := range leftCallouts {
 		maxW := math.Max(leftX-geom.bounds.X-4.0, 24.0)
-		label := TruncateText(item.text, maxW, dataLabelFont, false, ctx.measurer)
+		label := truncateText(item.text, maxW, dataLabelFont, false, ctx.measurer)
 		elbowX := math.Max(item.elbowX, leftX+4.0)
 		d := fmt.Sprintf("M%s %sL%s %sL%s %s",
 			fmtNum(item.anchorX), fmtNum(item.anchorY),
@@ -351,9 +351,9 @@ func spreadCallouts(items []calloutItem, minY, maxY, minGap float64) {
 	}
 }
 
-func formatSliceLabel(sg *sliceGeom, format PieLabelFormat, spec *ChartSpec) string {
-	pct := FormatValue(sg.frac, FormatPercent, nil, nil)
-	val := FormatValue(sg.value, spec.YAxis.Format, spec.YAxis.CurrencySymbol, spec.YAxis.Decimals)
+func formatSliceLabel(sg *sliceGeom, format PieLabelFormat, spec *Spec) string {
+	pct := formatValue(sg.frac, FormatPercent, nil, nil)
+	val := formatValue(sg.value, spec.YAxis.Format, spec.YAxis.CurrencySymbol, spec.YAxis.Decimals)
 	switch format {
 	case PieLabelValue:
 		return val

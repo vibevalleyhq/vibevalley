@@ -7,57 +7,13 @@ import (
 	"strings"
 )
 
-// WhiteboardEntryKind classifies a store entry payload.
-type WhiteboardEntryKind string
-
-const (
-	EntryKindText  WhiteboardEntryKind = "text"
-	EntryKindJson  WhiteboardEntryKind = "json"
-	EntryKindAsset WhiteboardEntryKind = "asset"
-)
-
-// WhiteboardEntryOp identifies the write mutation applied to a store path.
-type WhiteboardEntryOp string
-
-const (
-	EntryOpSet    WhiteboardEntryOp = "set"
-	EntryOpPatch  WhiteboardEntryOp = "patch"
-	EntryOpDelete WhiteboardEntryOp = "delete"
-	EntryOpCopy   WhiteboardEntryOp = "copy"
-)
-
-// WhiteboardEntry is a single versioned CRDT/store entry on a whiteboard note.
-type WhiteboardEntry struct {
-	NoteID       string              `json:"noteId"`
-	Path         string              `json:"path"`
-	Kind         WhiteboardEntryKind `json:"kind"`
-	Mime         string              `json:"mime"`
-	Size         int64               `json:"size"`
-	Rev          int64               `json:"rev"`
-	UpdatedBy    string              `json:"updatedBy"`
-	Updated      int64               `json:"updated"`
-	Value        *string             `json:"value,omitempty"`
-	AttachmentID *string             `json:"attachmentId,omitempty"`
-}
-
-// WhiteboardWriteInput is a single batch write instruction emitted by whiteboard operations.
-type WhiteboardWriteInput struct {
-	Op    WhiteboardEntryOp    `json:"op"`
-	Path  string               `json:"path"`
-	Kind  *WhiteboardEntryKind `json:"kind,omitempty"`
-	Value *string              `json:"value,omitempty"`
-	From  *string              `json:"from,omitempty"`
-	Mime  *string              `json:"mime,omitempty"`
-	IfRev *int64               `json:"ifRev,omitempty"`
-}
-
 // CodecError reports wire JSON decoding errors or missing IDs.
-type CodecError struct {
+type codecError struct {
 	Kind string // "json" or "missing_id"
 	Msg  string
 }
 
-func (e *CodecError) Error() string {
+func (e *codecError) Error() string {
 	if e.Kind == "missing_id" {
 		return fmt.Sprintf("missing element id at path %s", e.Msg)
 	}
@@ -65,7 +21,7 @@ func (e *CodecError) Error() string {
 }
 
 // WirePresence is the wire JSON schema for live collaborator presences.
-type WirePresence struct {
+type wirePresence struct {
 	ID          *string           `json:"id,omitempty"`
 	Name        *string           `json:"name,omitempty"`
 	Color       *string           `json:"color,omitempty"`
@@ -248,7 +204,7 @@ func decodeWireEndpoint(ep *wireEndpoint) (ArrowEndpoint, bool) {
 		}
 		var side *AnchorSide
 		if ep.Side != nil {
-			if s, ok := ParseAnchorSide(*ep.Side); ok {
+			if s, ok := parseAnchorSide(*ep.Side); ok {
 				side = &s
 			}
 		}
@@ -270,7 +226,7 @@ func encodeWireEndpoint(ep ArrowEndpoint) *wireEndpoint {
 }
 
 // ParseAlign parses wire text alignment (defaults to Center).
-func ParseAlign(raw *string) TextAlign {
+func parseAlign(raw *string) TextAlign {
 	if raw == nil {
 		return TextAlignCenter
 	}
@@ -285,7 +241,7 @@ func ParseAlign(raw *string) TextAlign {
 }
 
 // ParseTextVariant parses wire text variant (defaults to Body).
-func ParseTextVariant(raw *string) TextVariant {
+func parseTextVariant(raw *string) TextVariant {
 	if raw == nil {
 		return TextBody
 	}
@@ -302,7 +258,7 @@ func ParseTextVariant(raw *string) TextVariant {
 }
 
 // ParseShapeKind parses a wire shape kind name (defaults to Card).
-func ParseShapeKind(raw string) ShapeKind {
+func parseShapeKindImpl(raw string) ShapeKind {
 	switch strings.ToLower(strings.TrimSpace(raw)) {
 	case "card":
 		return ShapeCard
@@ -328,7 +284,7 @@ func ParseShapeKind(raw string) ShapeKind {
 }
 
 // ParseStrokeStyle parses a wire stroke style (defaults to Solid).
-func ParseStrokeStyle(raw *string) StrokeStyle {
+func parseStrokeStyle(raw *string) StrokeStyle {
 	if raw == nil {
 		return StrokeSolid
 	}
@@ -343,7 +299,7 @@ func ParseStrokeStyle(raw *string) StrokeStyle {
 }
 
 // ParseArrowCurve parses a wire arrow curve (defaults to Smooth).
-func ParseArrowCurve(raw *string) ArrowCurve {
+func parseArrowCurve(raw *string) ArrowCurve {
 	if raw == nil {
 		return ArrowSmooth
 	}

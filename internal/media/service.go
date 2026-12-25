@@ -1,5 +1,3 @@
-// Package media implements the isolated CAS attachment, media input, async media job, and library service.
-// It explicitly depends only on store.MediaRepo, store.StorageRepo, storage.Backend, and kit/core.Clock.
 package media
 
 import (
@@ -18,7 +16,6 @@ import (
 	"vibevalley.dev/vibevalley/internal/env"
 	"vibevalley.dev/vibevalley/internal/media/storage"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/internal/store"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
 	xid "vibevalley.dev/vibevalley/pkg/x/id"
 )
@@ -31,42 +28,9 @@ const (
 	mediaInputTTLMS     int64 = 24 * 60 * 60 * 1000
 )
 
-// Deps declares the explicit, immutable dependencies of the Media service.
-type Deps struct {
-	MediaRepo           *store.MediaRepo
-	StorageRepo         *store.StorageRepo
-	Storage             storage.Backend
-	Clock               kitcore.Clock
-	Home                string
-	MarkDirty           func(protocol.SliceMask)
-	BumpDomain          func(...protocol.DomainStampKind)
-	SceneAccount        func(protocol.ProviderScene) (*protocol.SceneAccount, bool)
-	ProviderAccount     func(providerID, model string) (*protocol.SceneAccount, bool)
-	ResolveChannelAgent func(ctx context.Context, channelID string) string
-	HTTPFetcher         Fetcher
-	DownloadFetcher     Fetcher
-}
-
-// Service owns CAS attachments, media inputs, SQL-backed async media jobs, and media library items.
-type Service struct {
-	mediaRepo           *store.MediaRepo
-	storageRepo         *store.StorageRepo
-	storage             storage.Backend
-	clock               kitcore.Clock
-	home                string
-	markDirty           func(protocol.SliceMask)
-	bumpDomain          func(...protocol.DomainStampKind)
-	sceneAccount        func(protocol.ProviderScene) (*protocol.SceneAccount, bool)
-	providerAccount     func(providerID, model string) (*protocol.SceneAccount, bool)
-	resolveChannelAgent func(ctx context.Context, channelID string) string
-	httpFetcher         Fetcher
-	downloadFetcher     Fetcher
-	engine              *Media
-}
-
 // Open boots the Media Service, marks interrupted uploading media inputs failed,
 // and opens the underlying Media job engine with restart recovery.
-func Open(ctx context.Context, deps Deps) (*Service, error) {
+func openImpl(ctx context.Context, deps Deps) (*Service, error) {
 	clk := deps.Clock
 	if clk == nil {
 		clk = kitcore.SystemClock{}
@@ -97,7 +61,7 @@ func Open(ctx context.Context, deps Deps) (*Service, error) {
 		downloadFetcher:     dlFetch,
 	}
 	if deps.MediaRepo != nil {
-		eng, err := OpenWithHost(ctx, svc)
+		eng, err := openWithHost(ctx, svc)
 		if err != nil {
 			return nil, err
 		}
@@ -107,7 +71,7 @@ func Open(ctx context.Context, deps Deps) (*Service, error) {
 }
 
 // New opens a Media Service with context.Background() for unit test convenience.
-func New(deps Deps) *Service {
+func new(deps Deps) *Service {
 	svc, err := Open(context.Background(), deps)
 	if err != nil {
 		panic(err)
@@ -131,9 +95,9 @@ func (m *Service) SpeechStreams() *Media {
 }
 
 // SubscribeAnnouncements subscribes to orchestrator image ready announcements.
-func (m *Service) SubscribeAnnouncements() (<-chan MediaAnnouncement, func()) {
+func (m *Service) SubscribeAnnouncements() (<-chan Announcement, func()) {
 	if m == nil || m.engine == nil {
-		ch := make(chan MediaAnnouncement)
+		ch := make(chan Announcement)
 		close(ch)
 		return ch, func() {}
 	}

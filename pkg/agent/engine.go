@@ -6,50 +6,11 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"sync"
 	"vibevalley.dev/vibevalley/pkg/agent/ai"
 	"vibevalley.dev/vibevalley/pkg/agent/durable"
 	"vibevalley.dev/vibevalley/pkg/agent/tools"
 	oarcore "vibevalley.dev/vibevalley/pkg/oar/core"
 )
-
-const (
-	GenerationKind = "pi.generation"
-	ToolKind       = "pi.tool"
-	ToolRun        = "run"
-
-	PhasePrepare       = "prepare"
-	PhaseGenerate      = "generate"
-	PhaseToolDispatch  = "tool_dispatch"
-	PhaseToolJoin      = "tool_join"
-	PhaseYieldCheck    = "yield_check"
-	PhaseFollowUpCheck = "follow_up_check"
-
-	AttachedSignal   = "runtime.attached"
-	PermissionSignal = "permission.decision"
-)
-
-// BrainProvider resolves the model client/tool configuration for a conversation and receives live events.
-type BrainProvider interface {
-	// ResolveBrain returns (nil, nil) if the target runtime is temporarily detached and should sleep on AttachedSignal.
-	ResolveBrain(ctx context.Context, conversation, provider string) (*Brain, error)
-	Observe(conversation, taskID string, event AgentEvent)
-}
-
-// Request describes a prompt submission into the durable Engine.
-type Request struct {
-	Conversation  string
-	Provider      string
-	RequestID     string
-	Prompt        string
-	Source        string
-	System        string
-	TrustedIntent *string
-	Rubric        *Rubric
-	NotifyTask    string
-	OwnerTask     string
-	WhenBusy      WhenBusy
-}
 
 type preDenied struct {
 	Reason      string `json:"reason"`
@@ -125,23 +86,12 @@ const (
 	gpFollowUpCheck
 )
 
-// Engine drives durable six-phase agent turns, tool execution, codemode, and compaction.
-type Engine struct {
-	store    *durable.Store
-	provider BrainProvider
-
-	mu         sync.RWMutex
-	compactor  *Compactor
-	extensions *ExtensionRunner
-	scheduler  *durable.Scheduler
-}
-
 // NewEngine creates an Engine backed by store and provider.
-func NewEngine(store *durable.Store, provider BrainProvider) *Engine {
+func newEngine(store *durable.Store, provider BrainProvider) *Engine {
 	return &Engine{
 		store:      store,
 		provider:   provider,
-		extensions: NewExtensionRunner(nil),
+		extensions: newExtensionRunner(nil),
 	}
 }
 
@@ -167,7 +117,7 @@ func (e *Engine) SetCompactor(c *Compactor) {
 // SetExtensions replaces the active ExtensionRunner.
 func (e *Engine) SetExtensions(r *ExtensionRunner) {
 	if r == nil {
-		r = NewExtensionRunner(nil)
+		r = newExtensionRunner(nil)
 	}
 	e.mu.Lock()
 	e.extensions = r
@@ -195,8 +145,8 @@ func (e *Engine) ExtensionsSnapshot() *ExtensionRunner {
 	return r
 }
 
-// Emit forwards an AgentEvent to the BrainProvider observer.
-func (e *Engine) Emit(conversation, taskID string, event AgentEvent) {
+// Emit forwards an Event to the BrainProvider observer.
+func (e *Engine) Emit(conversation, taskID string, event Event) {
 	if e.provider != nil {
 		e.provider.Observe(conversation, taskID, event)
 	}
@@ -210,7 +160,7 @@ func (e *Engine) clearAttachedSignals(ctx context.Context, taskID string) error 
 			return err
 		}
 		for _, s := range sigs {
-			if s.SignalName == AttachedSignal {
+			if s.SignalName == attachedSignal {
 				hasPending = true
 				break
 			}
@@ -224,7 +174,7 @@ func (e *Engine) clearAttachedSignals(ctx context.Context, taskID string) error 
 	}
 	return e.store.Write(ctx, func(tx *durable.Tx) error {
 		for {
-			sig, err := tx.ConsumeFirstSignal(taskID, AttachedSignal)
+			sig, err := tx.ConsumeFirstSignal(taskID, attachedSignal)
 			if err != nil {
 				return err
 			}
@@ -241,7 +191,7 @@ func (e *Engine) Register(s *durable.Scheduler) {
 	e.scheduler = s
 	e.mu.Unlock()
 
-	RegisterWith(s, func(ctx context.Context, tc *durable.TaskContext, name string, args json.RawMessage) (durable.Transition, error) {
+	registerWith(s, func(ctx context.Context, tc *durable.TaskContext, name string, args json.RawMessage) (durable.Transition, error) {
 		return e.RunCodeModeTool(ctx, tc, name, args)
 	})
 
@@ -250,11 +200,11 @@ func (e *Engine) Register(s *durable.Scheduler) {
 		kind genPhase
 	}{
 		{PhasePrepare, gpPrepare},
-		{PhaseGenerate, gpGenerate},
-		{PhaseToolDispatch, gpToolDispatch},
-		{PhaseToolJoin, gpToolJoin},
-		{PhaseYieldCheck, gpYieldCheck},
-		{PhaseFollowUpCheck, gpFollowUpCheck},
+		{intPhaseGenerate, gpGenerate},
+		{intPhaseToolDispatch, gpToolDispatch},
+		{intPhaseToolJoin, gpToolJoin},
+		{intPhaseYieldCheck, gpYieldCheck},
+		{intPhaseFollowUpCheck, gpFollowUpCheck},
 	}
 
 	for _, ph := range phases {
@@ -290,7 +240,7 @@ func (e *Engine) Register(s *durable.Scheduler) {
 				return durable.Transition{}, err
 			}
 			if brain == nil {
-				return sleepTransition(phaseName, &cp, AttachedSignal, nil)
+				return sleepTransition(phaseName, &cp, attachedSignal, nil)
 			}
 			if strings.HasPrefix(conv, "worker:") {
 				if err := e.clearAttachedSignals(ctx, tc.Task.ID); err != nil {
@@ -320,7 +270,7 @@ func (e *Engine) Register(s *durable.Scheduler) {
 		})
 	}
 
-	s.Register(ToolKind, ToolRun, func(ctx context.Context, tc *durable.TaskContext) (durable.Transition, error) {
+	s.Register(intToolKind, toolRun, func(ctx context.Context, tc *durable.TaskContext) (durable.Transition, error) {
 		return e.phaseToolRun(ctx, tc)
 	})
 
@@ -393,12 +343,12 @@ func (e *Engine) SubmitWith(ctx context.Context, req Request, placed func(tx *du
 			case WhenBusyReject:
 				return durable.NewError(durable.ErrInvalid, "conversation already has an active generation")
 			case WhenBusySteer:
-				sub, _, err = SubmitSteer(tx, req.Conversation, req.RequestID, req.Prompt)
+				sub, _, err = submitSteer(tx, req.Conversation, req.RequestID, req.Prompt)
 				if err != nil {
 					return err
 				}
 			case WhenBusyQueue:
-				sub, _, err = SubmitFollowUp(tx, req.Conversation, req.RequestID, req.Prompt, req.NotifyTask)
+				sub, _, err = submitFollowUp(tx, req.Conversation, req.RequestID, req.Prompt, req.NotifyTask)
 				if err != nil {
 					return err
 				}
@@ -419,7 +369,7 @@ func (e *Engine) SubmitWith(ctx context.Context, req Request, placed func(tx *du
 		if err != nil {
 			return durable.WrapError(durable.ErrJSON, "marshal prompt payload", err)
 		}
-		sub, _, err := SubmitPrompt(tx, req.Conversation, req.RequestID, payloadBytes, req.NotifyTask)
+		sub, _, err := submitPrompt(tx, req.Conversation, req.RequestID, payloadBytes, req.NotifyTask)
 		if err != nil {
 			return err
 		}
@@ -500,8 +450,8 @@ func (e *Engine) SubmitWith(ctx context.Context, req Request, placed func(tx *du
 		return durable.Submission{}, durable.Task{}, false, err
 	}
 
-	if !dedup && outTask.Status != durable.TaskTerminal && outSub.Kind == KindPrompt {
-		e.Emit(req.Conversation, outTask.ID, AgentEvent{Kind: EventAgentStart})
+	if !dedup && outTask.Status != durable.TaskTerminal && outSub.Kind == kindPrompt {
+		e.Emit(req.Conversation, outTask.ID, Event{Kind: EventAgentStart})
 	}
 	if s := e.Scheduler(); s != nil {
 		s.Wake()
@@ -523,12 +473,12 @@ func (e *Engine) settleFailed(ctx context.Context, tc *durable.TaskContext, cp *
 		for _, fid := range cp.FollowUpSubmissions {
 			_, _ = tx.Settle(fid, durable.SubmissionUnanswered, payload)
 		}
-		if steers, err := TakePendingSteers(tx, conv); err == nil {
+		if steers, err := takePendingSteers(tx, conv); err == nil {
 			for _, q := range steers {
 				_, _ = tx.Settle(q.ID, durable.SubmissionUnanswered, payload)
 			}
 		}
-		if followUps, err := TakePendingFollowUps(tx, conv); err == nil {
+		if followUps, err := takePendingFollowUps(tx, conv); err == nil {
 			for _, q := range followUps {
 				_, _ = tx.Settle(q.ID, durable.SubmissionUnanswered, payload)
 			}
@@ -545,12 +495,12 @@ func (e *Engine) settleFailed(ctx context.Context, tc *durable.TaskContext, cp *
 		c := oarcore.ErrorCodeMissingApiKey
 		code = &c
 	}
-	e.Emit(conv, tc.Task.ID, AgentEvent{
+	e.Emit(conv, tc.Task.ID, Event{
 		Kind:    EventError,
 		Message: runErr.Error(),
 		Code:    code,
 	})
-	e.Emit(conv, tc.Task.ID, AgentEvent{
+	e.Emit(conv, tc.Task.ID, Event{
 		Kind:    EventAgentEnd,
 		Outcome: outcome,
 		Usage:   cp.Usage,
@@ -569,7 +519,7 @@ func (e *Engine) resolveBrainRequired(ctx context.Context, conv, provider string
 	return brain, nil
 }
 
-func (e *Engine) makeHookCtx(tc *durable.TaskContext, cp *checkpoint, brain *Brain, obs func(AgentEvent)) *DurableHookCtx {
+func (e *Engine) makeHookCtx(tc *durable.TaskContext, cp *checkpoint, brain *Brain, obs func(Event)) *DurableHookCtx {
 	return &DurableHookCtx{
 		Store:          e.store,
 		Scheduler:      e.Scheduler(),
@@ -596,5 +546,5 @@ func (e *Engine) effectiveCompactor(brain *Brain) *Compactor {
 	if custom != nil {
 		return custom
 	}
-	return WithLLM(e.store, brain.Client, brain.Model)
+	return withLLM(e.store, brain.Client, brain.Model)
 }

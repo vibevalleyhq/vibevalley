@@ -14,7 +14,7 @@ import (
 )
 
 // SkillInfo describes a discovered or inline agent skill.
-type SkillInfo struct {
+type skillInfo struct {
 	ID          string
 	Name        string
 	Description string
@@ -23,9 +23,9 @@ type SkillInfo struct {
 }
 
 // InlineSkill creates an in-memory SkillInfo backed by embedded markdown instead of a file on disk.
-func InlineSkill(id, name, description, path, content string) SkillInfo {
+func inlineSkill(id, name, description, path, content string) skillInfo {
 	c := content
-	return SkillInfo{
+	return skillInfo{
 		ID:          id,
 		Name:        name,
 		Description: description,
@@ -35,7 +35,7 @@ func InlineSkill(id, name, description, path, content string) SkillInfo {
 }
 
 // DefaultSkillDirs returns the standard skill search directories for cwd.
-func DefaultSkillDirs(cwd string) []string {
+func defaultSkillDirs(cwd string) []string {
 	home := strings.TrimSpace(os.Getenv("HOME"))
 	if home == "" {
 		if h, err := os.UserHomeDir(); err == nil {
@@ -50,7 +50,7 @@ func DefaultSkillDirs(cwd string) []string {
 }
 
 // FrontMatter parses YAML front matter lines using goccy/go-yaml.
-func FrontMatter(text string) map[string]string {
+func frontMatter(text string) map[string]string {
 	header, _, ok := frontmatter.Split(text)
 	if !ok {
 		return make(map[string]string)
@@ -59,7 +59,7 @@ func FrontMatter(text string) map[string]string {
 }
 
 // SkillBody returns the markdown body after YAML front matter, trimmed.
-func SkillBody(text string) string {
+func skillBody(text string) string {
 	_, body, ok := frontmatter.Split(text)
 	if !ok {
 		return strings.TrimSpace(text)
@@ -69,8 +69,8 @@ func SkillBody(text string) string {
 
 // ScanSkills scans dirs for `<folder>/SKILL.md` entries.
 // The first occurrence of a skill name wins; unreadable folders and files are skipped.
-func ScanSkills(dirs []string) []SkillInfo {
-	var found []SkillInfo
+func scanSkills(dirs []string) []skillInfo {
+	var found []skillInfo
 	seenNames := make(map[string]struct{})
 
 	for _, dir := range dirs {
@@ -96,7 +96,7 @@ func ScanSkills(dirs []string) []SkillInfo {
 				continue
 			}
 			text := string(raw)
-			fm := FrontMatter(text)
+			fm := frontMatter(text)
 			folder := filepath.Base(sub)
 			name := strings.TrimSpace(fm["name"])
 			if name == "" {
@@ -106,7 +106,7 @@ func ScanSkills(dirs []string) []SkillInfo {
 				continue
 			}
 			seenNames[name] = struct{}{}
-			found = append(found, SkillInfo{
+			found = append(found, skillInfo{
 				ID:          folder,
 				Name:        name,
 				Description: fm["description"],
@@ -116,7 +116,7 @@ func ScanSkills(dirs []string) []SkillInfo {
 		}
 	}
 
-	slices.SortFunc(found, func(a, b SkillInfo) int {
+	slices.SortFunc(found, func(a, b skillInfo) int {
 		al := strings.ToLower(a.Name)
 		bl := strings.ToLower(b.Name)
 		if al != bl {
@@ -128,7 +128,7 @@ func ScanSkills(dirs []string) []SkillInfo {
 }
 
 // SkillIndex formats skills as bullet lines for the system prompt skill section.
-func SkillIndex(skills []SkillInfo, max int) string {
+func skillIndex(skills []skillInfo, max int) string {
 	lines := make([]string, 0, len(skills))
 	for _, s := range skills {
 		runes := []rune(s.Description)
@@ -142,7 +142,7 @@ func SkillIndex(skills []SkillInfo, max int) string {
 }
 
 // FindSkill resolves a skill by exact name, exact ID, or ASCII case-insensitive name/ID.
-func FindSkill(skills []SkillInfo, key string) *SkillInfo {
+func findSkill(skills []skillInfo, key string) *skillInfo {
 	trimmed := strings.TrimSpace(key)
 	for i := range skills {
 		if skills[i].Name == trimmed {
@@ -163,9 +163,9 @@ func FindSkill(skills []SkillInfo, key string) *SkillInfo {
 }
 
 // ReadSkill loads and renders the full markdown body of a named skill.
-func ReadSkill(skills []SkillInfo, name string) (string, error) {
-	p := Prompts().Skills
-	skill := FindSkill(skills, name)
+func readSkill(skills []skillInfo, name string) (string, error) {
+	p := prompts().Skills
+	skill := findSkill(skills, name)
 	if skill == nil {
 		known := make([]string, len(skills))
 		for i, s := range skills {
@@ -175,9 +175,9 @@ func ReadSkill(skills []SkillInfo, name string) (string, error) {
 		if len(known) > 0 {
 			list = strings.Join(known, p.ListSep)
 		}
-		msg := RenderPrompt(p.NotFound,
-			PromptVar{Key: "name", Value: name},
-			PromptVar{Key: "list", Value: list},
+		msg := renderPrompt(p.NotFound,
+			promptVar{Key: "name", Value: name},
+			promptVar{Key: "list", Value: list},
 		)
 		return "", tools.NewToolNotFoundError(msg)
 	}
@@ -188,77 +188,77 @@ func ReadSkill(skills []SkillInfo, name string) (string, error) {
 	} else {
 		raw, err := os.ReadFile(skill.Path)
 		if err != nil {
-			msg := RenderPrompt(p.Unreadable, PromptVar{Key: "path", Value: skill.Path})
+			msg := renderPrompt(p.Unreadable, promptVar{Key: "path", Value: skill.Path})
 			return "", tools.WrapToolError(tools.ToolErrExecution, msg, err)
 		}
 		text = string(raw)
 	}
 
-	body := SkillBody(text)
-	return RenderPrompt(p.Loaded,
-		PromptVar{Key: "name", Value: skill.Name},
-		PromptVar{Key: "path", Value: skill.Path},
-		PromptVar{Key: "body", Value: body},
+	body := skillBody(text)
+	return renderPrompt(p.Loaded,
+		promptVar{Key: "name", Value: skill.Name},
+		promptVar{Key: "path", Value: skill.Path},
+		promptVar{Key: "body", Value: body},
 	), nil
 }
 
 // LoadSkillArgs are the JSON parameters for the load_skill tool.
-type LoadSkillArgs struct {
+type loadSkillArgs struct {
 	Name string `json:"name" desc:"Name of the skill to load."`
 }
 
 // LoadSkillDetails carries structured metadata for a load_skill tool call.
-type LoadSkillDetails struct {
+type loadSkillDetails struct {
 	Name string `json:"name"`
 	Path string `json:"path"`
 }
 
 // LoadSkill implements both tools.TypedTool[LoadSkillArgs, LoadSkillDetails] and tools.Tool.
-type LoadSkill struct {
-	Skills func() []SkillInfo
+type loadSkill struct {
+	Skills func() []skillInfo
 }
 
 // NewLoadSkill constructs a LoadSkill tool backed by the dynamic provider fn.
-func NewLoadSkill(fn func() []SkillInfo) *LoadSkill {
-	return &LoadSkill{Skills: fn}
+func newLoadSkill(fn func() []skillInfo) *loadSkill {
+	return &loadSkill{Skills: fn}
 }
 
-func (l *LoadSkill) Name() string {
+func (l *loadSkill) Name() string {
 	return "load_skill"
 }
 
-func (l *LoadSkill) Description() string {
-	return Prompts().Skills.LoadDescription
+func (l *loadSkill) Description() string {
+	return prompts().Skills.LoadDescription
 }
 
-func (l *LoadSkill) Replay() tools.ReplayPolicy {
+func (l *loadSkill) Replay() tools.ReplayPolicy {
 	return tools.ReplaySafe
 }
 
-func (l *LoadSkill) ExecuteTyped(ctx context.Context, args LoadSkillArgs, tctx *tools.ToolContext) (tools.TypedToolOutput[LoadSkillDetails], error) {
+func (l *loadSkill) ExecuteTyped(ctx context.Context, args loadSkillArgs, tctx *tools.ToolContext) (tools.TypedToolOutput[loadSkillDetails], error) {
 	if (ctx != nil && ctx.Err() != nil) || (tctx != nil && tctx.IsCancelled()) {
-		return tools.TypedToolOutput[LoadSkillDetails]{}, tools.NewToolCancelledError()
+		return tools.TypedToolOutput[loadSkillDetails]{}, tools.NewToolCancelledError()
 	}
 	if strings.TrimSpace(args.Name) == "" {
-		return tools.TypedToolOutput[LoadSkillDetails]{}, tools.NewToolInvalidInputError("invalid arguments for `load_skill`: name is required")
+		return tools.TypedToolOutput[loadSkillDetails]{}, tools.NewToolInvalidInputError("invalid arguments for `load_skill`: name is required")
 	}
 
-	var skills []SkillInfo
+	var skills []skillInfo
 	if l.Skills != nil {
 		skills = l.Skills()
 	}
-	text, err := ReadSkill(skills, args.Name)
+	text, err := readSkill(skills, args.Name)
 	if err != nil {
-		return tools.TypedToolOutput[LoadSkillDetails]{}, err
+		return tools.TypedToolOutput[loadSkillDetails]{}, err
 	}
-	matched := FindSkill(skills, args.Name)
+	matched := findSkill(skills, args.Name)
 	name := args.Name
 	path := ""
 	if matched != nil {
 		name = matched.Name
 		path = matched.Path
 	}
-	return tools.TypedOKWith(text, LoadSkillDetails{
+	return tools.TypedOKWith(text, loadSkillDetails{
 		Name: name,
 		Path: path,
 	}), nil
@@ -266,23 +266,23 @@ func (l *LoadSkill) ExecuteTyped(ctx context.Context, args LoadSkillArgs, tctx *
 
 // tools.Tool interface implementation on *LoadSkill.
 
-func (l *LoadSkill) Spec() ai.ToolSpec {
+func (l *loadSkill) Spec() ai.ToolSpec {
 	return tools.TypedSpec(l)
 }
 
-func (l *LoadSkill) IsMCP() bool {
+func (l *loadSkill) IsMCP() bool {
 	return false
 }
 
-func (l *LoadSkill) ReplaySafe() bool {
+func (l *loadSkill) ReplaySafe() bool {
 	return l.Replay() == tools.ReplaySafe
 }
 
-func (l *LoadSkill) Execute(ctx context.Context, args json.RawMessage, tctx *tools.ToolContext) tools.ToolOutput {
+func (l *loadSkill) Execute(ctx context.Context, args json.RawMessage, tctx *tools.ToolContext) tools.ToolOutput {
 	return tools.TypedExecute(ctx, l, args, tctx)
 }
 
 var (
-	_ tools.TypedTool[LoadSkillArgs, LoadSkillDetails] = (*LoadSkill)(nil)
-	_ tools.Tool                                       = (*LoadSkill)(nil)
+	_ tools.TypedTool[loadSkillArgs, loadSkillDetails] = (*loadSkill)(nil)
+	_ tools.Tool                                       = (*loadSkill)(nil)
 )

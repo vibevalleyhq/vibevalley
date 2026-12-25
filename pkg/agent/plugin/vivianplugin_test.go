@@ -207,7 +207,7 @@ export default function (vivian: any) {
 	}
 
 	// Verify context hook injects delta system message.
-	msgs := []agent.AgentMessage{agent.NewAgentMessage("user", ai.UserMessage("hello"))}
+	msgs := []agent.Message{agent.NewAgentMessage("user", ai.UserMessage("hello"))}
 	if err := p.OnContext(ctx, &agent.DurableHookCtx{ConversationID: "conv-1", Step: 3}, &msgs); err != nil {
 		t.Fatalf("OnContext: %v", err)
 	}

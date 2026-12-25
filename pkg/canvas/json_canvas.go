@@ -8,7 +8,7 @@ import (
 )
 
 // ImportJSONCanvas converts a JSON Canvas 1.0 document into a BoardDoc with auto-parented group children.
-func ImportJSONCanvas(c *Canvas, title string) BoardDoc {
+func importJSONCanvas(c *intCanvas, title string) BoardDoc {
 	doc := NewBoardDoc(title)
 	var zIdx int32 = 1
 
@@ -16,7 +16,7 @@ func ImportJSONCanvas(c *Canvas, title string) BoardDoc {
 		node := &c.Nodes[i]
 		var el ElementRecord
 		switch node.Type {
-		case NodeTypeGroup:
+		case nodeTypeGroup:
 			g := node.Group
 			if g == nil {
 				continue
@@ -38,7 +38,7 @@ func ImportJSONCanvas(c *Canvas, title string) BoardDoc {
 				Fill:      fill,
 				Collapsed: false,
 			})
-		case NodeTypeText:
+		case nodeTypeText:
 			t := node.Text
 			if t == nil {
 				continue
@@ -68,7 +68,7 @@ func ImportJSONCanvas(c *Canvas, title string) BoardDoc {
 				StrokeStyle: StrokeSolid,
 				Align:       TextAlignCenter,
 			})
-		case NodeTypeFile:
+		case nodeTypeFile:
 			f := node.File
 			if f == nil {
 				continue
@@ -95,7 +95,7 @@ func ImportJSONCanvas(c *Canvas, title string) BoardDoc {
 				Badge:       new("FILE"),
 				Align:       TextAlignCenter,
 			})
-		case NodeTypeLink:
+		case nodeTypeLink:
 			l := node.Link
 			if l == nil {
 				continue
@@ -139,17 +139,17 @@ func ImportJSONCanvas(c *Canvas, title string) BoardDoc {
 		if edge.Color != nil {
 			if edge.Color.IsPreset {
 				switch edge.Color.Preset {
-				case PresetRed:
+				case presetRed:
 					stroke = new("#a83a2c")
-				case PresetOrange:
+				case presetOrange:
 					stroke = new("#c96e52")
-				case PresetYellow:
+				case presetYellow:
 					stroke = new("#c77c1e")
-				case PresetGreen:
+				case presetGreen:
 					stroke = new("#4d7a2a")
-				case PresetCyan:
+				case presetCyan:
 					stroke = new("#2f6fa8")
-				case PresetPurple:
+				case presetPurple:
 					stroke = new("#7c5cdb")
 				}
 			} else if edge.Color.Hex != "" {
@@ -207,15 +207,15 @@ func ImportJSONCanvas(c *Canvas, title string) BoardDoc {
 }
 
 // ExportJSONCanvas exports doc to a pretty-printed JSON Canvas 1.0 string.
-func ExportJSONCanvas(doc *BoardDoc) (string, error) {
-	c := NewCanvas()
+func exportJSONCanvas(doc *BoardDoc) (string, error) {
+	c := newCanvas()
 	validNodes := make(map[ElementID]struct{}, len(doc.Elements))
 
 	for i := range doc.Elements {
 		el := &doc.Elements[i]
 		switch k := el.Kind.(type) {
 		case *ContainerElement:
-			bounds := NewNodeBounds(
+			bounds := newNodeBounds(
 				int64(math.Round(k.X)),
 				int64(math.Round(k.Y)),
 				int64(math.Round(math.Max(k.W, 40.0))),
@@ -225,14 +225,14 @@ func ExportJSONCanvas(doc *BoardDoc) (string, error) {
 			if k.Title != "" {
 				lbl = new(k.Title)
 			}
-			node := NewGroupNode(NodeID(el.ID), bounds, lbl)
+			node := newGroupNode(intNodeID(el.ID), bounds, lbl)
 			if col, ok := wbFillToCanvas(k.Fill); ok {
 				node = node.WithColor(col)
 			}
 			validNodes[el.ID] = struct{}{}
 			c.Nodes = append(c.Nodes, node)
 		case *ShapeElement:
-			bounds := NewNodeBounds(
+			bounds := newNodeBounds(
 				int64(math.Round(k.X)),
 				int64(math.Round(k.Y)),
 				int64(math.Round(math.Max(k.W, 40.0))),
@@ -249,20 +249,20 @@ func ExportJSONCanvas(doc *BoardDoc) (string, error) {
 			case hasBody:
 				text = k.Body
 			}
-			node := NewTextNode(NodeID(el.ID), bounds, text)
+			node := newTextNode(intNodeID(el.ID), bounds, text)
 			if col, ok := wbFillToCanvas(k.Fill); ok {
 				node = node.WithColor(col)
 			}
 			validNodes[el.ID] = struct{}{}
 			c.Nodes = append(c.Nodes, node)
 		case *TextElement:
-			bounds := NewNodeBounds(
+			bounds := newNodeBounds(
 				int64(math.Round(k.X)),
 				int64(math.Round(k.Y)),
 				int64(math.Round(math.Max(k.W, 40.0))),
 				int64(math.Round(math.Max(k.H, 32.0))),
 			)
-			node := NewTextNode(NodeID(el.ID), bounds, k.Label)
+			node := newTextNode(intNodeID(el.ID), bounds, k.Label)
 			if k.Fill != nil {
 				if col, ok := wbFillToCanvas(*k.Fill); ok {
 					node = node.WithColor(col)
@@ -271,7 +271,7 @@ func ExportJSONCanvas(doc *BoardDoc) (string, error) {
 			validNodes[el.ID] = struct{}{}
 			c.Nodes = append(c.Nodes, node)
 		case *TableElement:
-			bounds := NewNodeBounds(
+			bounds := newNodeBounds(
 				int64(math.Round(k.X)),
 				int64(math.Round(k.Y)),
 				int64(math.Round(math.Max(k.W, 80.0))),
@@ -283,22 +283,22 @@ func ExportJSONCanvas(doc *BoardDoc) (string, error) {
 				md.WriteByte('\n')
 				md.WriteString(strings.Join(row, " | "))
 			}
-			node := NewTextNode(NodeID(el.ID), bounds, md.String())
+			node := newTextNode(intNodeID(el.ID), bounds, md.String())
 			if col, ok := wbFillToCanvas(k.Fill); ok {
 				node = node.WithColor(col)
 			}
 			validNodes[el.ID] = struct{}{}
 			c.Nodes = append(c.Nodes, node)
 		case *ClaimElement:
-			bounds := NewNodeBounds(
+			bounds := newNodeBounds(
 				int64(math.Round(k.X)),
 				int64(math.Round(k.Y)),
 				int64(math.Round(math.Max(k.W, 40.0))),
 				int64(math.Round(math.Max(k.H, 40.0))),
 			)
 			validNodes[el.ID] = struct{}{}
-			node := NewTextNode(NodeID(el.ID), bounds, k.Label).
-				WithColor(PresetCanvasColor(PresetRed))
+			node := newTextNode(intNodeID(el.ID), bounds, k.Label).
+				WithColor(presetCanvasColor(presetRed))
 			c.Nodes = append(c.Nodes, node)
 		}
 	}
@@ -315,7 +315,7 @@ func ExportJSONCanvas(doc *BoardDoc) (string, error) {
 		if _, hasTo := validNodes[arr.To.ID]; !hasTo {
 			continue
 		}
-		var fSide, tSide *Side
+		var fSide, tSide *intSide
 		if arr.From.Side != nil {
 			s := mapAnchorSideToCanvas(*arr.From.Side)
 			fSide = &s
@@ -326,7 +326,7 @@ func ExportJSONCanvas(doc *BoardDoc) (string, error) {
 		}
 		fEnd := mapHeadToCanvas(arr.StartHead)
 		tEnd := mapHeadToCanvas(arr.EndHead)
-		edge := NewEdge(EdgeID(el.ID), NodeID(arr.From.ID), NodeID(arr.To.ID)).
+		edge := newEdge(edgeID(el.ID), intNodeID(arr.From.ID), intNodeID(arr.To.ID)).
 			WithSides(fSide, tSide).
 			WithEnds(&fEnd, &tEnd)
 		if arr.Label != nil {
@@ -338,20 +338,20 @@ func ExportJSONCanvas(doc *BoardDoc) (string, error) {
 	return c.ToJSONPretty()
 }
 
-func mapCanvasColor(c CanvasColor) WbFill {
+func mapCanvasColor(c canvasColor) WbFill {
 	if c.IsPreset {
 		switch c.Preset {
-		case PresetRed:
+		case presetRed:
 			return FillBerry
-		case PresetOrange:
+		case presetOrange:
 			return FillPeach
-		case PresetYellow:
+		case presetYellow:
 			return FillSun
-		case PresetGreen:
+		case presetGreen:
 			return FillLeaf
-		case PresetCyan:
+		case presetCyan:
 			return FillWater
-		case PresetPurple:
+		case presetPurple:
 			return FillLavender
 		default:
 			return FillDefault
@@ -360,85 +360,85 @@ func mapCanvasColor(c CanvasColor) WbFill {
 	return WbFill(c.Hex)
 }
 
-func wbFillToCanvas(fill WbFill) (CanvasColor, bool) {
+func wbFillToCanvas(fill WbFill) (canvasColor, bool) {
 	switch fill {
 	case FillBerry:
-		return PresetCanvasColor(PresetRed), true
+		return presetCanvasColor(presetRed), true
 	case FillPeach:
-		return PresetCanvasColor(PresetOrange), true
+		return presetCanvasColor(presetOrange), true
 	case FillSun:
-		return PresetCanvasColor(PresetYellow), true
+		return presetCanvasColor(presetYellow), true
 	case FillLeaf:
-		return PresetCanvasColor(PresetGreen), true
+		return presetCanvasColor(presetGreen), true
 	case FillWater:
-		return PresetCanvasColor(PresetCyan), true
+		return presetCanvasColor(presetCyan), true
 	case FillLavender:
-		return PresetCanvasColor(PresetPurple), true
+		return presetCanvasColor(presetPurple), true
 	case "", FillDefault, FillSide:
-		return CanvasColor{}, false
+		return canvasColor{}, false
 	default:
-		c, err := HexCanvasColor(string(fill))
+		c, err := hexCanvasColor(string(fill))
 		if err != nil {
-			return CanvasColor{}, false
+			return canvasColor{}, false
 		}
 		return c, true
 	}
 }
 
-func mapCanvasSide(s Side) AnchorSide {
+func mapCanvasSide(s intSide) AnchorSide {
 	switch s {
-	case SideTop:
+	case sideTop:
 		return AnchorN
-	case SideRight:
+	case sideRight:
 		return AnchorE
-	case SideBottom:
+	case sideBottom:
 		return AnchorS
-	case SideLeft:
+	case sideLeft:
 		return AnchorW
 	default:
 		return AnchorE
 	}
 }
 
-func mapAnchorSideToCanvas(side AnchorSide) Side {
+func mapAnchorSideToCanvas(side AnchorSide) intSide {
 	switch side {
 	case AnchorN:
-		return SideTop
+		return sideTop
 	case AnchorE:
-		return SideRight
+		return sideRight
 	case AnchorS:
-		return SideBottom
+		return sideBottom
 	case AnchorW:
-		return SideLeft
+		return sideLeft
 	default:
-		return SideRight
+		return sideRight
 	}
 }
 
-func mapCanvasEnd(end *End, defaultHead ArrowHead) ArrowHead {
+func mapCanvasEnd(end *intEnd, defaultHead ArrowHead) ArrowHead {
 	if end == nil {
 		return defaultHead
 	}
 	switch *end {
-	case EndNone:
+	case endNone:
 		return ArrowHeadNone
-	case EndArrow:
+	case endArrow:
 		return ArrowHeadArrow
 	default:
 		return defaultHead
 	}
 }
 
-func mapHeadToCanvas(h ArrowHead) End {
+func mapHeadToCanvas(h ArrowHead) intEnd {
 	if h == ArrowHeadNone {
-		return EndNone
+		return endNone
 	}
-	return EndArrow
+	return endArrow
 }
 
 // ParseAnyBoardJSON parses either a JSON Canvas 1.0 document ({"nodes":[...],"edges":[...]})
 // or a native VibeValley BoardDoc ({"version":1,"elements":{...}}) into a unified BoardDoc.
-func ParseAnyBoardJSON(raw []byte) (BoardDoc, error) {
+func parseAnyBoardJSONImpl(raw []byte) (BoardDoc, error) {
 	var probe struct {
 		Nodes    json.RawMessage `json:"nodes"`
 		Edges    json.RawMessage `json:"edges"`
@@ -448,11 +448,11 @@ func ParseAnyBoardJSON(raw []byte) (BoardDoc, error) {
 		return BoardDoc{}, err
 	}
 	if len(probe.Elements) == 0 && (len(probe.Nodes) > 0 || len(probe.Edges) > 0) {
-		cv, err := ParseCanvas(raw)
+		cv, err := parseCanvas(raw)
 		if err != nil {
 			return BoardDoc{}, err
 		}
-		return ImportJSONCanvas(cv, ""), nil
+		return importJSONCanvas(cv, ""), nil
 	}
 	return ParseBoardJSON(string(raw))
 }

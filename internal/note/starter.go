@@ -9,22 +9,22 @@ import (
 )
 
 // StarterFile is one initial file written when creating a note directory.
-type StarterFile struct {
+type starterFile struct {
 	Path    string `json:"path"`
 	MIME    string `json:"mime"`
 	Content string `json:"content"`
 }
 
 // StarterDirectory is the complete starter directory layout (`manifest.json` + dirs + `structure/*`).
-type StarterDirectory struct {
-	Manifest NoteManifest  `json:"manifest"`
+type starterDirectory struct {
+	Manifest noteManifest  `json:"manifest"`
 	Dirs     []string      `json:"dirs"`
-	Files    []StarterFile `json:"files"`
+	Files    []starterFile `json:"files"`
 }
 
-func starterJSONFile(path string, v any) StarterFile {
+func starterJSONFile(path string, v any) starterFile {
 	b, _ := json.MarshalIndent(v, "", "  ")
-	return StarterFile{
+	return starterFile{
 		Path:    path,
 		MIME:    "application/json",
 		Content: string(b) + "\n",
@@ -46,11 +46,11 @@ type starterMediaDoc struct {
 	Caption     string              `json:"caption"`
 	DurationSec *float64            `json:"durationSec"`
 	PosterAsset *string             `json:"posterAsset"`
-	Items       []MediaDocumentItem `json:"items"`
+	Items       []mediaDocumentItem `json:"items"`
 }
 
 // StarterFilesForType returns the initial `structure/*` starter files for noteType.
-func StarterFilesForType(noteType protocol.NoteType, title string) []StarterFile {
+func starterFilesForType(noteType protocol.NoteType, title string) []starterFile {
 	switch noteType {
 	case protocol.NoteTypeDoc:
 		label := cleanStarterTitle(title, "Untitled Doc")
@@ -73,17 +73,17 @@ func StarterFilesForType(noteType protocol.NoteType, title string) []StarterFile
 				},
 			},
 		}
-		enc, _ := SerializeDocDocument(&doc)
-		return []StarterFile{{
+		enc, _ := serializeDocDocument(&doc)
+		return []starterFile{{
 			Path:    DocFilePath,
 			MIME:    "application/json",
 			Content: enc,
 		}}
 
 	case protocol.NoteTypeBase:
-		doc := BaseDocumentForTemplate(protocol.BaseTemplateKindBlank, title)
+		doc := baseDocumentForTemplate(protocol.BaseTemplateKindBlank, title)
 		enc, _ := SerializeBaseDocument(&doc)
-		return []StarterFile{{
+		return []starterFile{{
 			Path:    BaseFilePath,
 			MIME:    "application/json",
 			Content: enc,
@@ -100,24 +100,24 @@ func StarterFilesForType(noteType protocol.NoteType, title string) []StarterFile
 			}),
 		}
 		enc, _ := canvas.EncodeBoardJSON(&doc)
-		return []StarterFile{{
-			Path:    BoardFilePath,
+		return []starterFile{{
+			Path:    boardFilePath,
 			MIME:    "application/json",
 			Content: enc + "\n",
 		}}
 
 	case protocol.NoteTypeMedia:
 		label := cleanStarterTitle(title, "Untitled Media")
-		return []StarterFile{starterJSONFile(MediaFilePath, starterMediaDoc{
-			Version:   MediaSchemaVersion,
+		return []starterFile{starterJSONFile(mediaFilePath, starterMediaDoc{
+			Version:   mediaSchemaVersion,
 			Title:     label,
 			MediaKind: "audio",
 			Caption:   "",
-			Items:     []MediaDocumentItem{},
+			Items:     []mediaDocumentItem{},
 		})}
 
 	default:
-		return StarterFilesForType(protocol.NoteTypeDoc, title)
+		return starterFilesForType(protocol.NoteTypeDoc, title)
 	}
 }
 
@@ -218,7 +218,7 @@ func starterDecoration(cover string, focalY float64, icon, accent, subtitle stri
 }
 
 // BaseDocumentForTemplate builds a rich starter BaseDocument for one of the BaseTemplateKind presets.
-func BaseDocumentForTemplate(template protocol.BaseTemplateKind, title string) BaseDocument {
+func baseDocumentForTemplate(template protocol.BaseTemplateKind, title string) BaseDocument {
 	strict := &protocol.BaseColumnConstraints{StrictOptions: new(true)}
 	rating5 := uint8(5)
 	min0 := protocol.JsNumber(0)
@@ -474,18 +474,18 @@ func BaseDocumentForTemplate(template protocol.BaseTemplateKind, title string) B
 	}
 
 	for i := range doc.Sheets {
-		EnsurePrimaryColumn(&doc.Sheets[i])
+		ensurePrimaryColumn(&doc.Sheets[i])
 	}
 	return doc
 }
 
 // MarkdownEntryContent builds the initial entry file content for a note seeded from Markdown.
-func MarkdownEntryContent(noteType protocol.NoteType, title, markdown string) string {
+func markdownEntryContentImpl(noteType protocol.NoteType, title, markdown string) string {
 	label := cleanStarterTitle(title, protocol.TypeSpec(noteType).Slug)
 	switch noteType {
 	case protocol.NoteTypeDoc:
-		doc := DocDocument{Version: DocSchemaVersion, Blocks: MarkdownToBlocks(markdown)}
-		enc, _ := SerializeDocDocument(&doc)
+		doc := DocDocument{Version: DocSchemaVersion, Blocks: markdownToBlocks(markdown)}
+		enc, _ := serializeDocDocument(&doc)
 		return enc
 	case protocol.NoteTypeBase:
 		doc := starterBaseDoc(
@@ -503,7 +503,7 @@ func MarkdownEntryContent(noteType protocol.NoteType, title, markdown string) st
 			[]protocol.BaseViewConfig{starterView("v_table", "表格", protocol.BaseViewKindTable)},
 			nil,
 		)
-		EnsurePrimaryColumn(&doc.Sheets[0])
+		ensurePrimaryColumn(&doc.Sheets[0])
 		enc, _ := SerializeBaseDocument(&doc)
 		return enc
 	case protocol.NoteTypeCanvas:
@@ -523,12 +523,12 @@ func MarkdownEntryContent(noteType protocol.NoteType, title, markdown string) st
 		enc, _ := canvas.EncodeBoardJSON(&doc)
 		return enc + "\n"
 	case protocol.NoteTypeMedia:
-		return starterJSONFile(MediaFilePath, starterMediaDoc{
-			Version:   MediaSchemaVersion,
+		return starterJSONFile(mediaFilePath, starterMediaDoc{
+			Version:   mediaSchemaVersion,
 			Title:     label,
 			MediaKind: "audio",
 			Caption:   markdown,
-			Items:     []MediaDocumentItem{},
+			Items:     []mediaDocumentItem{},
 		}).Content
 	default:
 		return MarkdownEntryContent(protocol.NoteTypeDoc, title, markdown)
@@ -536,24 +536,24 @@ func MarkdownEntryContent(noteType protocol.NoteType, title, markdown string) st
 }
 
 // StarterDirectoryFor builds the complete starter directory (`manifest.json`, dirs, `structure/*`).
-func StarterDirectoryFor(id string, noteType protocol.NoteType, title string) StarterDirectory {
+func starterDirectoryFor(id string, noteType protocol.NoteType, title string) starterDirectory {
 	spec := protocol.TypeSpec(noteType)
 	label := cleanStarterTitle(title, spec.Slug)
-	structureFiles := StarterFilesForType(noteType, label)
-	manifest := DefaultManifest(id, noteType, label)
+	structureFiles := starterFilesForType(noteType, label)
+	manifest := defaultManifest(id, noteType, label)
 	manifest.Files = make([]string, len(structureFiles))
 	for i, f := range structureFiles {
 		manifest.Files[i] = f.Path
 	}
-	manifestJSON, _ := SerializeManifest(&manifest)
-	files := make([]StarterFile, 0, len(structureFiles)+1)
-	files = append(files, StarterFile{
+	manifestJSON, _ := serializeManifest(&manifest)
+	files := make([]starterFile, 0, len(structureFiles)+1)
+	files = append(files, starterFile{
 		Path:    ManifestFile,
 		MIME:    "application/json",
 		Content: manifestJSON,
 	})
 	files = append(files, structureFiles...)
-	return StarterDirectory{
+	return starterDirectory{
 		Manifest: manifest,
 		Dirs:     append([]string(nil), spec.DefaultDirs...),
 		Files:    files,

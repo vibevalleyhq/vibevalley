@@ -14,9 +14,9 @@ import (
 )
 
 const (
-	DefaultTableColWidth  int32  = 180
-	DefaultTableRowHeight uint32 = 34
-	MinTableRowHeight     uint32 = 28
+	defaultTableColWidth  int32  = 180
+	defaultTableRowHeight uint32 = 34
+	minTableRowHeight     uint32 = 28
 )
 
 var (
@@ -79,7 +79,7 @@ func tableCellReadLength(raw string) uint32 {
 }
 
 // TableContentWeights computes proportional content weights per table column, clamped to [4, 40].
-func TableContentWeights(headers []string, rows [][]string) []uint32 {
+func tableContentWeightsImpl(headers []string, rows [][]string) []uint32 {
 	out := make([]uint32, len(headers))
 	for col, header := range headers {
 		longest := tableCellReadLength(header)
@@ -102,7 +102,7 @@ func TableContentWeights(headers []string, rows [][]string) []uint32 {
 
 // ParseSortableNumber parses a formatted table cell number (optional sign, currency symbol,
 // thousands commas, or unit suffix).
-func ParseSortableNumber(raw string) (float64, bool) {
+func parseSortableNumber(raw string) (float64, bool) {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" || trimmed == "-" || trimmed == "—" {
 		return 0, false
@@ -166,7 +166,7 @@ func ParseSortableNumber(raw string) (float64, bool) {
 
 // IsNumericTableColumn returns true when at least one cell is non-empty and every non-empty
 // body cell in col parses as a sortable number.
-func IsNumericTableColumn(rows [][]string, col int) bool {
+func isNumericTableColumnImpl(rows [][]string, col int) bool {
 	filled := 0
 	for _, row := range rows {
 		cell := ""
@@ -176,7 +176,7 @@ func IsNumericTableColumn(rows [][]string, col int) bool {
 		if cell == "" {
 			continue
 		}
-		if _, ok := ParseSortableNumber(cell); !ok {
+		if _, ok := parseSortableNumber(cell); !ok {
 			return false
 		}
 		filled++
@@ -185,7 +185,7 @@ func IsNumericTableColumn(rows [][]string, col int) bool {
 }
 
 // EffectiveTableAlignment resolves column alignment, right-aligning numeric columns by default.
-func EffectiveTableAlignment(align *protocol.ColumnAlign, numeric bool) protocol.ColumnAlign {
+func effectiveTableAlignmentImpl(align *protocol.ColumnAlign, numeric bool) protocol.ColumnAlign {
 	if align != nil {
 		if *align == protocol.ColumnAlignCenter {
 			return protocol.ColumnAlignCenter
@@ -294,7 +294,7 @@ func distributeProportionalWidths(weights []float64, targetTotal, minColWidth in
 }
 
 // ComputeTableColumnWidths computes integer pixel column widths for a table within containerWidth.
-func ComputeTableColumnWidths(
+func computeTableColumnWidthsImpl(
 	colCount int,
 	explicitWidths []float64,
 	containerWidth float64,
@@ -410,7 +410,7 @@ func naturalCmpCI(a, b string) int {
 }
 
 // ResolveTableRowOrder computes displayed-to-source row index mapping for a sorted table column.
-func ResolveTableRowOrder(rows [][]string, colCount int, sortCol *int, descending bool) []uint32 {
+func resolveTableRowOrderImpl(rows [][]string, colCount int, sortCol *int, descending bool) []uint32 {
 	indices := make([]uint32, len(rows))
 	for i := range rows {
 		indices[i] = uint32(i)
@@ -441,8 +441,8 @@ func ResolveTableRowOrder(rows [][]string, colCount int, sortCol *int, descendin
 			return -1
 		}
 		if numeric {
-			an, aOK := ParseSortableNumber(aRaw)
-			bn, bOK := ParseSortableNumber(bRaw)
+			an, aOK := parseSortableNumber(aRaw)
+			bn, bOK := parseSortableNumber(bRaw)
 			if aOK && bOK && math.Abs(an-bn) > eps {
 				if descending {
 					return cmp.Compare(bn, an)
@@ -462,39 +462,39 @@ func ResolveTableRowOrder(rows [][]string, colCount int, sortCol *int, descendin
 }
 
 // NextTableCellTarget computes keyboard navigation target ("next", "prev", "down", "up") in a table.
-func NextTableCellTarget(rowCount, colCount, row, col int32, dir string) (TableCellNavTarget, bool) {
+func nextTableCellTarget(rowCount, colCount, row, col int32, dir string) (tableCellNavTarget, bool) {
 	if colCount <= 0 || rowCount <= 0 {
-		return TableCellNavTarget{}, false
+		return tableCellNavTarget{}, false
 	}
 	switch dir {
 	case "next":
 		if col+1 < colCount {
-			return TableCellNavTarget{Row: row, Col: col + 1}, true
+			return tableCellNavTarget{Row: row, Col: col + 1}, true
 		}
 		if row+1 < rowCount {
-			return TableCellNavTarget{Row: row + 1, Col: 0}, true
+			return tableCellNavTarget{Row: row + 1, Col: 0}, true
 		}
-		return TableCellNavTarget{Row: rowCount, Col: 0, AddRow: true}, true
+		return tableCellNavTarget{Row: rowCount, Col: 0, AddRow: true}, true
 	case "prev":
 		if col > 0 {
-			return TableCellNavTarget{Row: row, Col: col - 1}, true
+			return tableCellNavTarget{Row: row, Col: col - 1}, true
 		}
 		if row > 0 {
-			return TableCellNavTarget{Row: row - 1, Col: colCount - 1}, true
+			return tableCellNavTarget{Row: row - 1, Col: colCount - 1}, true
 		}
-		return TableCellNavTarget{}, false
+		return tableCellNavTarget{}, false
 	case "down":
 		if row+1 < rowCount {
-			return TableCellNavTarget{Row: row + 1, Col: col}, true
+			return tableCellNavTarget{Row: row + 1, Col: col}, true
 		}
-		return TableCellNavTarget{Row: rowCount, Col: col, AddRow: true}, true
+		return tableCellNavTarget{Row: rowCount, Col: col, AddRow: true}, true
 	case "up":
 		if row > 0 {
-			return TableCellNavTarget{Row: row - 1, Col: col}, true
+			return tableCellNavTarget{Row: row - 1, Col: col}, true
 		}
-		return TableCellNavTarget{}, false
+		return tableCellNavTarget{}, false
 	default:
-		return TableCellNavTarget{}, false
+		return tableCellNavTarget{}, false
 	}
 }
 
@@ -503,15 +503,15 @@ func normalizedRowHeights(rowsLen int, rowHeights *[]uint32) *[]uint32 {
 		return nil
 	}
 	rh := *rowHeights
-	headerH := DefaultTableRowHeight
-	if len(rh) > 0 && rh[0] >= MinTableRowHeight {
+	headerH := defaultTableRowHeight
+	if len(rh) > 0 && rh[0] >= minTableRowHeight {
 		headerH = rh[0]
 	}
 	out := make([]uint32, 0, rowsLen+1)
 	out = append(out, headerH)
 	for idx := range rowsLen {
-		h := DefaultTableRowHeight
-		if idx+1 < len(rh) && rh[idx+1] >= MinTableRowHeight {
+		h := defaultTableRowHeight
+		if idx+1 < len(rh) && rh[idx+1] >= minTableRowHeight {
 			h = rh[idx+1]
 		}
 		out = append(out, h)
@@ -537,7 +537,7 @@ func reorderSlice[T any](items []T, from, to int) []T {
 // MutateTableBlock performs pure structural mutations on a Table DocBlock dispatched by op tag
 // ("addRow", "insertRowAt", "moveRow", "removeRow", "addColumn", "insertColumnAt", "moveColumn",
 // "removeColumn", "updateHeader", "updateCell", "cycleAlignment").
-func MutateTableBlock(block *protocol.DocBlock, op string, a, b int32, text *string) protocol.DocBlock {
+func mutateTableBlockImpl(block *protocol.DocBlock, op string, a, b int32, text *string) protocol.DocBlock {
 	if block == nil {
 		return protocol.DocBlock{}
 	}
@@ -557,7 +557,7 @@ func MutateTableBlock(block *protocol.DocBlock, op string, a, b int32, text *str
 		heights := normalizedRowHeights(len(tbl.Rows), tbl.RowHeights)
 		tbl.Rows = append(tbl.Rows, make([]string, colCount))
 		if heights != nil {
-			*heights = append(*heights, DefaultTableRowHeight)
+			*heights = append(*heights, defaultTableRowHeight)
 		}
 		tbl.RowHeights = heights
 
@@ -574,7 +574,7 @@ func MutateTableBlock(block *protocol.DocBlock, op string, a, b int32, text *str
 			insPos := clamped + 1
 			nh := make([]uint32, 0, len(h)+1)
 			nh = append(nh, h[:insPos]...)
-			nh = append(nh, DefaultTableRowHeight)
+			nh = append(nh, defaultTableRowHeight)
 			nh = append(nh, h[insPos:]...)
 			*heights = nh
 		}
@@ -626,7 +626,7 @@ func MutateTableBlock(block *protocol.DocBlock, op string, a, b int32, text *str
 		aligns = append(aligns, protocol.ColumnAlignLeft)
 		tbl.Alignments = &aligns
 		if tbl.ColumnWidths != nil {
-			*tbl.ColumnWidths = append(*tbl.ColumnWidths, uint32(DefaultTableColWidth))
+			*tbl.ColumnWidths = append(*tbl.ColumnWidths, uint32(defaultTableColWidth))
 		}
 
 	case "insertColumnAt":
@@ -667,7 +667,7 @@ func MutateTableBlock(block *protocol.DocBlock, op string, a, b int32, text *str
 			insPos := min(clamped, len(w))
 			nw := make([]uint32, 0, len(w)+1)
 			nw = append(nw, w[:insPos]...)
-			nw = append(nw, uint32(DefaultTableColWidth))
+			nw = append(nw, uint32(defaultTableColWidth))
 			nw = append(nw, w[insPos:]...)
 			*tbl.ColumnWidths = nw
 		}
@@ -695,7 +695,7 @@ func MutateTableBlock(block *protocol.DocBlock, op string, a, b int32, text *str
 					if i < len(*tbl.ColumnWidths) {
 						baseW[i] = (*tbl.ColumnWidths)[i]
 					} else {
-						baseW[i] = uint32(DefaultTableColWidth)
+						baseW[i] = uint32(defaultTableColWidth)
 					}
 				}
 				reorderedW := reorderSlice(baseW, f, t)

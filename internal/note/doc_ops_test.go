@@ -23,15 +23,15 @@ func TestDocOpsTreeIndentOutdentSplitMerge(t *testing.T) {
 	if !ok || len(split.Blocks) != 3 {
 		t.Fatalf("SplitBlockAtSelection failed: ok=%v", ok)
 	}
-	if ExtractBlockText(&split.Blocks[0]) != "Al" || ExtractBlockText(&split.Blocks[1]) != "pha" {
-		t.Fatalf("unexpected split texts: %q / %q", ExtractBlockText(&split.Blocks[0]), ExtractBlockText(&split.Blocks[1]))
+	if extractBlockText(&split.Blocks[0]) != "Al" || extractBlockText(&split.Blocks[1]) != "pha" {
+		t.Fatalf("unexpected split texts: %q / %q", extractBlockText(&split.Blocks[0]), extractBlockText(&split.Blocks[1]))
 	}
 	if split.Focus.BlockID != "b3" {
 		t.Fatalf("unexpected split focus: %+v", split.Focus)
 	}
 
 	merged, ok := MergeBlockBackward(split.Blocks, "b3")
-	if !ok || len(merged.Blocks) != 2 || ExtractBlockText(&merged.Blocks[0]) != "Alpha" {
+	if !ok || len(merged.Blocks) != 2 || extractBlockText(&merged.Blocks[0]) != "Alpha" {
 		t.Fatalf("MergeBlockBackward failed: ok=%v blocks=%+v", ok, merged)
 	}
 	if merged.Focus.BlockID != "b1" || merged.Focus.Caret == nil || merged.Focus.Caret.Offset != 2 {
@@ -53,7 +53,7 @@ func TestDocOpsTreeIndentOutdentSplitMerge(t *testing.T) {
 		t.Fatalf("top-level empty list enter should convert to prose: %+v", leaveRes)
 	}
 	splitListRes, ok := SplitListItem(listTree, "l1", "par", "ent", new("l3"))
-	if !ok || len(splitListRes.Blocks) != 2 || ExtractBlockText(&splitListRes.Blocks[1]) != "ent" {
+	if !ok || len(splitListRes.Blocks) != 2 || extractBlockText(&splitListRes.Blocks[1]) != "ent" {
 		t.Fatalf("non-empty list enter should split: %+v", splitListRes)
 	}
 }
@@ -65,20 +65,20 @@ func TestDocOpsColumnsAndDropTarget(t *testing.T) {
 		t.Fatalf("expected 2-column synthesis, got %+v", cols)
 	}
 
-	expanded := SetColumnsCount(&cols[0], 3)
+	expanded := setColumnsCount(&cols[0], 3)
 	if expanded.Children == nil || len(*expanded.Children) != 3 {
 		t.Fatalf("SetColumnsCount(3) failed: %+v", expanded)
 	}
-	preset := SetColumnsRatioPreset(&expanded, []float64{1, 2, 1})
+	preset := setColumnsRatioPreset(&expanded, []float64{1, 2, 1})
 	if (*preset.Children)[1].Kind.Column == nil || float64(*(*preset.Children)[1].Kind.Column.WidthRatio) != 2.0 {
 		t.Fatalf("SetColumnsRatioPreset failed")
 	}
-	reset := ResetColumnsRatio(&preset)
+	reset := resetColumnsRatio(&preset)
 	if (*reset.Children)[1].Kind.Column.WidthRatio != nil {
 		t.Fatalf("ResetColumnsRatio failed")
 	}
 
-	dissolved := RemoveColumnAt(cols, cols[0].ID, 0)
+	dissolved := removeColumnAt(cols, cols[0].ID, 0)
 	if len(dissolved) != 2 || dissolved[0].ID != "a" || dissolved[1].ID != "b" {
 		t.Fatalf("RemoveColumnAt dissolve failed: %+v", dissolved)
 	}
@@ -107,7 +107,7 @@ func TestDocOpsInputRulesAndSlashUTF16(t *testing.T) {
 		t.Fatalf("DetectSlashTrigger mismatch: %+v ok=%v", trig, ok)
 	}
 	end := 10
-	stripped := StripSlashTrigger("你好 /biaoti 世界", 3, &end)
+	stripped := stripSlashTrigger("你好 /biaoti 世界", 3, &end)
 	if stripped != "你好 世界" {
 		t.Fatalf("StripSlashTrigger=%q want %q", stripped, "你好 世界")
 	}
@@ -158,7 +158,7 @@ func TestDocOpsMutationsRoundtrip(t *testing.T) {
 		}
 	}
 
-	indices := FilterSlashCommandIndices([][]string{{"Heading", "标题"}, {"Code", "代码"}, {"Table"}}, "daima", func(field, q string) bool {
+	indices := filterSlashCommandIndices([][]string{{"Heading", "标题"}, {"Code", "代码"}, {"Table"}}, "daima", func(field, q string) bool {
 		return strings.Contains(strings.ToLower(field), q) || (field == "代码" && q == "daima")
 	})
 	if len(indices) != 1 || indices[0] != 1 {
@@ -186,7 +186,7 @@ func TestDocOpsEditHelpersAndTurnBlockInto(t *testing.T) {
 	if len(toc) != 2 || toc[0].BlockID != "h1" || toc[1].BlockID != "h2" {
 		t.Fatalf("ExtractTocEntries mismatch: %+v", toc)
 	}
-	stats := ComputeDocStats(blocks)
+	stats := computeDocStats(blocks)
 	if stats.BlockCount != 4 || stats.SlideCount != 2 || stats.WordCount != 4 {
 		t.Fatalf("ComputeDocStats mismatch: %+v", stats)
 	}
@@ -197,7 +197,7 @@ func TestDocOpsEditHelpersAndTurnBlockInto(t *testing.T) {
 	if prevID, ok := NeighborBlockID(blocks, "p1", true); !ok || prevID != "h1" {
 		t.Fatalf("NeighborBlockID prev mismatch: %q %v", prevID, ok)
 	}
-	rep := ReplaceBlockWithMany(blocks, "p1", []protocol.DocBlock{testProse("ins1", "mid")}, "before", "after")
+	rep := replaceBlockWithMany(blocks, "p1", []protocol.DocBlock{testProse("ins1", "mid")}, "before", "after")
 	if len(rep.Blocks) != 6 || rep.FocusBlockID == nil {
 		t.Fatalf("ReplaceBlockWithMany mismatch: len=%d", len(rep.Blocks))
 	}
@@ -237,7 +237,7 @@ func TestDocOpsTableSortingWidthsAndMutations(t *testing.T) {
 		t.Fatalf("width sum=%d want 600", sum)
 	}
 
-	nav, ok := NextTableCellTarget(2, 2, 1, 1, "next")
+	nav, ok := nextTableCellTarget(2, 2, 1, 1, "next")
 	if !ok || !nav.AddRow || nav.Row != 2 || nav.Col != 0 {
 		t.Fatalf("NextTableCellTarget wrap mismatch: %+v", nav)
 	}

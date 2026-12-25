@@ -13,14 +13,14 @@ const (
 )
 
 // EaseOutCubic maps t in [0, 1] along a smooth cubic ease-out curve.
-func EaseOutCubic(t float32) float32 {
+func easeOutCubicImpl(t float32) float32 {
 	t = clampF32(t, 0, 1)
 	u := 1.0 - t
 	return 1.0 - u*u*u
 }
 
 // EaseOutSpring maps t in [0, 1] with a gentle spring settle overshoot.
-func EaseOutSpring(t float32) float32 {
+func easeOutSpringImpl(t float32) float32 {
 	t = clampF32(t, 0, 1)
 	if t <= 0 {
 		return 0
@@ -72,7 +72,7 @@ func (c *WhiteboardController) DisplayedPose(p *Presence) AnimatedPresencePose {
 	if pose, ok := c.PresencePoses[p.ID]; ok {
 		return pose
 	}
-	return AnimatedPresencePoseFromPresence(p)
+	return animatedPresencePoseFromPresence(p)
 }
 
 // ComputeFollowCamera computes the target camera framing presence p.
@@ -130,7 +130,7 @@ func (c *WhiteboardController) SyncPresenceTargets(instant bool) {
 	}
 	for i := range c.Doc.Presences {
 		p := &c.Doc.Presences[i]
-		target := AnimatedPresencePoseFromPresence(p)
+		target := animatedPresencePoseFromPresence(p)
 		if instant {
 			c.PresencePoses[p.ID] = target
 			delete(c.presenceGlides, p.ID)
@@ -187,7 +187,7 @@ func (c *WhiteboardController) StepAnimations(dtSecs float64, instant bool) Anim
 		}
 		for i := range c.Doc.Presences {
 			p := &c.Doc.Presences[i]
-			target := AnimatedPresencePoseFromPresence(p)
+			target := animatedPresencePoseFromPresence(p)
 			cur, exists := c.PresencePoses[p.ID]
 			if !exists {
 				c.PresencePoses[p.ID] = target
@@ -303,7 +303,7 @@ func (c *WhiteboardController) ApplyLivePresences(storePresences, live []Presenc
 	for i := range storePresences {
 		c.Doc.Presences[i] = storePresences[i].Clone()
 	}
-	MergeLivePresences(&c.Doc, live)
+	mergeLivePresences(&c.Doc, live)
 	c.SyncPresenceTargets(!c.SmoothAnimations)
 	var effects []ControllerEffect
 	c.syncFollowCamera(&effects)
@@ -380,7 +380,7 @@ func (c *WhiteboardController) ApplyRemoteDelta(updated []WhiteboardEntry, delet
 	for i := range c.Doc.Elements {
 		prevIDs[c.Doc.Elements[i].ID] = struct{}{}
 	}
-	removed := ApplyRemoteEntries(&c.Doc, updated, deleted, seq)
+	removed := applyRemoteEntries(&c.Doc, updated, deleted, seq)
 	hadRemovals := len(removed) > 0
 	if hadRemovals {
 		remSet := idSet(removed)

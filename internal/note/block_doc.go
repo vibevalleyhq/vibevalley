@@ -10,17 +10,6 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
-const (
-	// DocSchemaVersion is the current structure/doc.json schema version.
-	DocSchemaVersion uint32 = 1
-	// DocFilePath is the canonical entry path for NoteTypeDoc.
-	DocFilePath = "structure/doc.json"
-
-	docTitleEchoLikeness      = 0.8
-	defaultDocExcerptMaxChars = 220
-	defaultDocOutlineMaxItems = 5
-)
-
 var (
 	reInlineLink        = regexp.MustCompile(`!?\[([^\]]*)\]\([^)]*\)`)
 	reSvgDangerousBlock = regexp.MustCompile(`(?is)<(script|foreignobject|iframe|object|embed)\b[^>]*>.*?</(?:script|foreignobject|iframe|object|embed)\s*>`)
@@ -29,14 +18,8 @@ var (
 	reSvgUnsafeHref     = regexp.MustCompile(`(?is)\s+(?:xlink:)?href\s*=\s*(?:"\s*(?:javascript|vbscript|data\s*:\s*text/html)[^"]*"|'\s*(?:javascript|vbscript|data\s*:\s*text/html)[^']*')`)
 )
 
-// DocDocument is the on-disk JSON shape of structure/doc.json.
-type DocDocument struct {
-	Version uint32              `json:"version"`
-	Blocks  []protocol.DocBlock `json:"blocks"`
-}
-
 // ParseDocDocument decodes structure/doc.json UTF-8 JSON into a DocDocument.
-func ParseDocDocument(raw string) (DocDocument, error) {
+func parseDocDocumentImpl(raw string) (DocDocument, error) {
 	var doc DocDocument
 	if err := json.Unmarshal([]byte(raw), &doc); err != nil {
 		return DocDocument{}, invalidInputErr("invalid doc.json", err)
@@ -51,7 +34,7 @@ func ParseDocDocument(raw string) (DocDocument, error) {
 }
 
 // SerializeDocDocument serializes a DocDocument to canonical pretty JSON with a trailing newline.
-func SerializeDocDocument(doc *DocDocument) (string, error) {
+func serializeDocDocument(doc *DocDocument) (string, error) {
 	if doc == nil {
 		return "", invalidInputErr("doc document is nil", nil)
 	}
@@ -70,8 +53,8 @@ func SerializeDocDocument(doc *DocDocument) (string, error) {
 }
 
 // DocFromMarkdown converts Markdown text into a DocDocument.
-func DocFromMarkdown(md string) DocDocument {
-	blocks := MarkdownToBlocks(md)
+func docFromMarkdownImpl(md string) DocDocument {
+	blocks := markdownToBlocks(md)
 	if blocks == nil {
 		blocks = []protocol.DocBlock{}
 	}
@@ -82,7 +65,7 @@ func DocFromMarkdown(md string) DocDocument {
 }
 
 // DocToMarkdown renders a DocDocument into readable Markdown.
-func DocToMarkdown(doc *DocDocument) string {
+func docToMarkdownImpl(doc *DocDocument) string {
 	if doc == nil {
 		return ""
 	}
@@ -90,7 +73,7 @@ func DocToMarkdown(doc *DocDocument) string {
 }
 
 // DocFromRaw decodes raw content as structure/doc.json if valid JSON, otherwise parses it as Markdown.
-func DocFromRaw(raw string) DocDocument {
+func docFromRaw(raw string) DocDocument {
 	trimmed := strings.TrimSpace(raw)
 	if strings.HasPrefix(trimmed, "{") {
 		if doc, err := ParseDocDocument(trimmed); err == nil {
@@ -102,7 +85,7 @@ func DocFromRaw(raw string) DocDocument {
 
 // SanitizeDocSvgMarkup strips executable tags, inline event handlers, and unsafe href schemes
 // from raw SVG markup while preserving safe vector elements and styles.
-func SanitizeDocSvgMarkup(raw string) string {
+func sanitizeDocSvgMarkup(raw string) string {
 	if strings.TrimSpace(raw) == "" {
 		return ""
 	}
@@ -116,7 +99,7 @@ func SanitizeDocSvgMarkup(raw string) string {
 // NormalizeDocBlocks deep-clones and normalizes a slice of DocBlocks:
 // assigns missing or duplicate IDs, clamps heading levels to 1..6, sanitizes SVG artifacts,
 // trims empty children pointers to nil, and normalizes nested children.
-func NormalizeDocBlocks(blocks []protocol.DocBlock) []protocol.DocBlock {
+func normalizeDocBlocks(blocks []protocol.DocBlock) []protocol.DocBlock {
 	if len(blocks) == 0 {
 		return []protocol.DocBlock{}
 	}
@@ -190,7 +173,7 @@ func normalizeBlockKind(k *protocol.BlockKind) {
 		}
 	case protocol.BlockKindTypeSvgArtifact:
 		if k.SvgArtifact != nil {
-			k.SvgArtifact.SvgMarkup = SanitizeDocSvgMarkup(k.SvgArtifact.SvgMarkup)
+			k.SvgArtifact.SvgMarkup = sanitizeDocSvgMarkup(k.SvgArtifact.SvgMarkup)
 		}
 	case protocol.BlockKindTypeTable:
 		if k.Table != nil {
@@ -238,7 +221,7 @@ func normalizeBlockKind(k *protocol.BlockKind) {
 }
 
 // ValidateDocBlocks validates structural invariants across all 30 BlockKind variants and nested trees.
-func ValidateDocBlocks(blocks []protocol.DocBlock) error {
+func validateDocBlocks(blocks []protocol.DocBlock) error {
 	seen := make(map[string]struct{}, len(blocks))
 	return validateDocBlocksRec(blocks, seen)
 }
@@ -433,7 +416,7 @@ func validateBlockKind(id string, k protocol.BlockKind) error {
 }
 
 // ListOrdinals returns the 1-based ordinal for each contiguous run of numbered items (0 for non-numbered).
-func ListOrdinals(numbered []bool) []uint32 {
+func listOrdinals(numbered []bool) []uint32 {
 	out := make([]uint32, len(numbered))
 	var run uint32
 	for i, isNum := range numbered {
@@ -448,12 +431,12 @@ func ListOrdinals(numbered []bool) []uint32 {
 }
 
 // BlockListOrdinals computes ListOrdinals for one sibling slice of DocBlocks.
-func BlockListOrdinals(siblings []protocol.DocBlock) []uint32 {
+func blockListOrdinalsImpl(siblings []protocol.DocBlock) []uint32 {
 	flags := make([]bool, len(siblings))
 	for i, b := range siblings {
 		flags[i] = b.Kind.Type == protocol.BlockKindTypeNumbered
 	}
-	return ListOrdinals(flags)
+	return listOrdinals(flags)
 }
 
 func isListItemKind(kind protocol.BlockKind) bool {
@@ -463,23 +446,23 @@ func isListItemKind(kind protocol.BlockKind) bool {
 }
 
 // VisitBlocks visits every DocBlock in pre-order, parents before their children.
-func VisitBlocks(blocks []protocol.DocBlock, fn func(*protocol.DocBlock)) {
+func visitBlocks(blocks []protocol.DocBlock, fn func(*protocol.DocBlock)) {
 	for i := range blocks {
 		fn(&blocks[i])
 		if blocks[i].Children != nil {
-			VisitBlocks(*blocks[i].Children, fn)
+			visitBlocks(*blocks[i].Children, fn)
 		}
 	}
 }
 
 // AppendDocBlock appends block after afterBlockID when found, or at the end of doc.Blocks,
 // deduplicating block.ID against existing IDs in the document.
-func AppendDocBlock(doc *DocDocument, block protocol.DocBlock, afterBlockID *string) {
+func appendDocBlock(doc *DocDocument, block protocol.DocBlock, afterBlockID *string) {
 	if doc == nil {
 		return
 	}
 	existing := make(map[string]struct{}, len(doc.Blocks))
-	VisitBlocks(doc.Blocks, func(b *protocol.DocBlock) {
+	visitBlocks(doc.Blocks, func(b *protocol.DocBlock) {
 		existing[b.ID] = struct{}{}
 	})
 	trimmedID := strings.TrimSpace(block.ID)

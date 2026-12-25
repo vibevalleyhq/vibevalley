@@ -88,7 +88,7 @@ type Bridge struct {
 	liveMu           sync.Mutex
 	liveSessions     map[string]*managedLiveSession
 	crewMu           sync.Mutex
-	sessionCrews     map[string]*oar.OarMcpHandler
+	sessionCrews     map[string]*oar.MCPHandler
 	onCrewChange     func(sessionID string)
 	onIdleCrewReport func(sessionID string, reports []sessionmodel.SubagentReport)
 	homeDir          string

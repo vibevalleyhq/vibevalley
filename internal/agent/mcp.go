@@ -21,7 +21,7 @@ func (a *Service) defaultMCPPort() uint16 {
 	return 4317
 }
 
-func toOarMcpHostID(id protocol.McpHostId) oar.McpHostId {
+func toOarMcpHostID(id protocol.McpHostId) oar.MCPHostID {
 	switch id {
 	case protocol.McpHostIdAntigravity:
 		return oar.McpHostAntigravity
@@ -34,11 +34,11 @@ func toOarMcpHostID(id protocol.McpHostId) oar.McpHostId {
 	case protocol.McpHostIdPi:
 		return oar.McpHostPi
 	default:
-		return oar.McpHostId(id)
+		return oar.MCPHostID(id)
 	}
 }
 
-func fromOarMcpHostID(id oar.McpHostId) protocol.McpHostId {
+func fromOarMcpHostID(id oar.MCPHostID) protocol.McpHostId {
 	switch id {
 	case oar.McpHostAntigravity:
 		return protocol.McpHostIdAntigravity
@@ -55,14 +55,14 @@ func fromOarMcpHostID(id oar.McpHostId) protocol.McpHostId {
 	}
 }
 
-func mapOarTransportKind(spec oar.HostMcpTransport) protocol.McpServerTransportKind {
+func mapOarTransportKind(spec oar.HostMCPTransport) protocol.McpServerTransportKind {
 	if spec.Type == oar.HostTransportStdio {
 		return protocol.McpServerTransportKindStdio
 	}
 	return protocol.McpServerTransportKindStreamableHttp
 }
 
-func mapOarMcpInstallStatus(state oar.McpInstallState) protocol.McpInstallStatus {
+func mapOarMcpInstallStatus(state oar.MCPInstallState) protocol.McpInstallStatus {
 	switch state.Kind {
 	case oar.McpStateInstalled:
 		t := protocol.McpServerTransportKindStreamableHttp
@@ -87,7 +87,7 @@ func mapOarMcpError(err error) *protocol.ApiError {
 	if err == nil {
 		return nil
 	}
-	if mie, ok := errors.AsType[*oar.McpInstallError](err); ok {
+	if mie, ok := errors.AsType[*oar.MCPInstallError](err); ok {
 		switch mie.Kind {
 		case oar.McpErrInvalidServerName, oar.McpErrUnsupportedTransport:
 			return protocol.NewApiError(protocol.BizCodeInvalidInput, mie.Error())
@@ -100,7 +100,7 @@ func mapOarMcpError(err error) *protocol.ApiError {
 	return protocol.NewApiError(protocol.BizCodeRuntimeRefused, err.Error())
 }
 
-func mapOarHostMcpServer(server oar.HostMcpServer) protocol.McpServerEntry {
+func mapOarHostMcpServer(server oar.HostMCPServer) protocol.McpServerEntry {
 	entry := protocol.McpServerEntry{
 		Host:       fromOarMcpHostID(server.Host),
 		Name:       server.Name,
@@ -133,9 +133,9 @@ func mapOarHostMcpServer(server oar.HostMcpServer) protocol.McpServerEntry {
 	return entry
 }
 
-func mapOarMcpHostReport(report oar.McpHostReport, httpCfg *oarmcp.McpServerConfig) protocol.McpHostInfo {
+func mapOarMcpHostReport(report oar.MCPHostReport, httpCfg *oarmcp.McpServerConfig) protocol.McpHostInfo {
 	rel := report.ID.ProjectConfigRelPath()
-	snippet := oar.RenderMcpSnippet(report.ID, httpCfg)
+	snippet := oar.RenderMCPSnippet(report.ID, httpCfg)
 	return protocol.McpHostInfo{
 		Id:             fromOarMcpHostID(report.ID),
 		Label:          report.Label,
@@ -176,7 +176,7 @@ func (a *Service) mcpHomeDir() string {
 	return strings.TrimSpace(a.home)
 }
 
-func (a *Service) mcpHTTPConfigForHost(host oar.McpHostId) oarmcp.McpServerConfig {
+func (a *Service) mcpHTTPConfigForHost(host oar.MCPHostID) oarmcp.McpServerConfig {
 	cfg := oarmcp.NewStreamableHTTPConfig(mcpServerName, a.mcpHTTPURL(), true)
 	if host == oar.McpHostPi && a.mcpAuthHeader != nil {
 		if hdr := a.mcpAuthHeader(a.mcpHomeDir()); hdr != "" {
@@ -194,10 +194,10 @@ func (a *Service) McpList(ctx context.Context, req protocol.McpListInput) protoc
 	hosts := make([]protocol.McpHostInfo, 0, len(oar.AllMcpHostIds))
 	for _, h := range oar.AllMcpHostIds {
 		cfg := a.mcpHTTPConfigForHost(h)
-		rep := oar.ProjectMcpStatus(repoRoot, h, &cfg)
+		rep := oar.ProjectMCPStatus(repoRoot, h, &cfg)
 		hosts = append(hosts, mapOarMcpHostReport(rep, &cfg))
 	}
-	rawLegacy := oar.DetectLegacyGlobalMcpHosts(mcpServerName)
+	rawLegacy := oar.DetectLegacyGlobalMCPHosts(mcpServerName)
 	var legacy *[]protocol.McpHostId
 	if len(rawLegacy) > 0 {
 		list := make([]protocol.McpHostId, 0, len(rawLegacy))
@@ -230,7 +230,7 @@ func (a *Service) McpInstall(ctx context.Context, req protocol.McpInstallInput) 
 	oarHost := toOarMcpHostID(req.Host)
 	httpCfg := a.mcpHTTPConfigForHost(oarHost)
 	gitExclude := req.GitExclude != nil && *req.GitExclude
-	if _, err := oar.InstallProjectMcpHost(*repoRoot, oarHost, &httpCfg, gitExclude); err != nil {
+	if _, err := oar.InstallProjectMCPHost(*repoRoot, oarHost, &httpCfg, gitExclude); err != nil {
 		return protocol.McpListResult{}, mapOarMcpError(err)
 	}
 	a.bumpDomain(protocol.StampRuntimes)
@@ -244,7 +244,7 @@ func (a *Service) McpUninstall(ctx context.Context, req protocol.McpUninstallInp
 	}
 	oarHost := toOarMcpHostID(req.Host)
 	if req.CleanupLegacyGlobal != nil && *req.CleanupLegacyGlobal {
-		if err := oar.CleanupLegacyGlobalMcpHost(oarHost, mcpServerName); err != nil {
+		if err := oar.CleanupLegacyGlobalMCPHost(oarHost, mcpServerName); err != nil {
 			return protocol.McpListResult{}, mapOarMcpError(err)
 		}
 		a.bumpDomain(protocol.StampRuntimes)
@@ -257,7 +257,7 @@ func (a *Service) McpUninstall(ctx context.Context, req protocol.McpUninstallInp
 	if repoRoot == nil {
 		return protocol.McpListResult{}, protocol.NewApiError(protocol.BizCodeInvalidInput, "no repository selected for MCP uninstall")
 	}
-	if _, err := oar.UninstallProjectMcpHost(*repoRoot, oarHost, mcpServerName); err != nil {
+	if _, err := oar.UninstallProjectMCPHost(*repoRoot, oarHost, mcpServerName); err != nil {
 		return protocol.McpListResult{}, mapOarMcpError(err)
 	}
 	a.bumpDomain(protocol.StampRuntimes)
@@ -271,7 +271,7 @@ func (a *Service) McpServerList(ctx context.Context, req protocol.McpServerListI
 		return protocol.McpServerListResult{}, protocol.NewApiError(protocol.BizCodeInvalidInput, "unknown mcp host")
 	}
 	oarHost := toOarMcpHostID(req.Host)
-	rawServers, err := oar.ListHostMcpServers(oarHost)
+	rawServers, err := oar.ListHostMCPServers(oarHost)
 	if err != nil {
 		return protocol.McpServerListResult{}, mapOarMcpError(err)
 	}
@@ -283,7 +283,7 @@ func (a *Service) McpServerList(ctx context.Context, req protocol.McpServerListI
 	if len(servers) > 0 && servers[0].ConfigPath != "" {
 		p := servers[0].ConfigPath
 		cfgPath = &p
-	} else if p, ok := oar.HostMcpConfigPath(oarHost); ok {
+	} else if p, ok := oar.HostMCPConfigPath(oarHost); ok {
 		cfgPath = &p
 	}
 	return protocol.McpServerListResult{
@@ -302,7 +302,7 @@ func (a *Service) McpServerSave(ctx context.Context, req protocol.McpServerSaveI
 	if name == "" {
 		return protocol.McpServerListResult{}, protocol.NewApiError(protocol.BizCodeInvalidInput, "mcp server name is required")
 	}
-	var transport oar.HostMcpTransport
+	var transport oar.HostMCPTransport
 	switch req.Transport {
 	case protocol.McpServerTransportKindStdio:
 		cmd := ""
@@ -314,7 +314,7 @@ func (a *Service) McpServerSave(ctx context.Context, req protocol.McpServerSaveI
 		}
 		env := make(map[string]string, len(req.Env))
 		maps.Copy(env, req.Env)
-		transport = oar.HostMcpTransport{
+		transport = oar.HostMCPTransport{
 			Type:    oar.HostTransportStdio,
 			Command: cmd,
 			Args:    append([]string(nil), req.Args...),
@@ -330,7 +330,7 @@ func (a *Service) McpServerSave(ctx context.Context, req protocol.McpServerSaveI
 		}
 		headers := make(map[string]string, len(req.Headers))
 		maps.Copy(headers, req.Headers)
-		transport = oar.HostMcpTransport{
+		transport = oar.HostMCPTransport{
 			Type:    oar.HostTransportStreamableHTTP,
 			URL:     url,
 			Headers: headers,
@@ -338,8 +338,8 @@ func (a *Service) McpServerSave(ctx context.Context, req protocol.McpServerSaveI
 	default:
 		return protocol.McpServerListResult{}, protocol.NewApiError(protocol.BizCodeInvalidInput, fmt.Sprintf("unsupported MCP transport %q", req.Transport))
 	}
-	cfg := oar.HostMcpConfig{Name: name, Transport: transport}
-	if _, err := oar.UpsertHostMcpEntry(toOarMcpHostID(req.Host), req.PreviousName, &cfg, req.Enabled); err != nil {
+	cfg := oar.HostMCPConfig{Name: name, Transport: transport}
+	if _, err := oar.UpsertHostMCPEntry(toOarMcpHostID(req.Host), req.PreviousName, &cfg, req.Enabled); err != nil {
 		return protocol.McpServerListResult{}, mapOarMcpError(err)
 	}
 	a.bumpDomain(protocol.StampRuntimes)
@@ -351,7 +351,7 @@ func (a *Service) McpServerToggle(ctx context.Context, req protocol.McpServerTog
 	if _, ok := protocol.ParseMcpHostId(string(req.Host)); !ok {
 		return protocol.McpServerListResult{}, protocol.NewApiError(protocol.BizCodeInvalidInput, "unknown mcp host")
 	}
-	if _, err := oar.SetHostMcpServerEnabled(toOarMcpHostID(req.Host), req.Name, req.Enabled); err != nil {
+	if _, err := oar.SetHostMCPServerEnabled(toOarMcpHostID(req.Host), req.Name, req.Enabled); err != nil {
 		return protocol.McpServerListResult{}, mapOarMcpError(err)
 	}
 	a.bumpDomain(protocol.StampRuntimes)
@@ -363,7 +363,7 @@ func (a *Service) McpServerRemove(ctx context.Context, req protocol.McpServerRem
 	if _, ok := protocol.ParseMcpHostId(string(req.Host)); !ok {
 		return protocol.McpServerListResult{}, protocol.NewApiError(protocol.BizCodeInvalidInput, "unknown mcp host")
 	}
-	if err := oar.RemoveHostMcpServer(toOarMcpHostID(req.Host), req.Name); err != nil {
+	if err := oar.RemoveHostMCPServer(toOarMcpHostID(req.Host), req.Name); err != nil {
 		return protocol.McpServerListResult{}, mapOarMcpError(err)
 	}
 	a.bumpDomain(protocol.StampRuntimes)

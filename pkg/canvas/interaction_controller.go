@@ -2,57 +2,26 @@ package canvas
 
 import "fmt"
 
-// WhiteboardController is the headless interaction, history, camera, and animation state machine.
-type WhiteboardController struct {
-	Doc               BoardDoc
-	Spatial           SpatialIndex
-	Lookup            map[ElementID]Rect2
-	Camera            Camera
-	ViewportW         float64
-	ViewportH         float64
-	Tool              Tool
-	Mode              InteractionMode
-	Selection         []ElementID
-	Hovered           *ElementID
-	ActiveGuides      []SnapGuide
-	SnapConfig        SnapConfig
-	History           UndoHistory
-	Clipboard         []ElementRecord
-	ActiveFill        WbFill
-	ActiveInkColor    string
-	ActiveStrokeWidth float32
-	FollowActor       *string
-	PresencePoses     map[string]AnimatedPresencePose
-	presenceGlides    map[string]presenceGlide
-	ElementAppear     map[ElementID]ElementAppearState
-	SmoothAnimations  bool
-	SketchMode        bool
-	cameraTarget      *Camera
-	nextIDSeq         uint64
-	gestureSeq        uint64
-	userMovedCamera   bool
-}
-
 // NewWhiteboardController initializes a controller for doc.
-func NewWhiteboardController(doc BoardDoc) *WhiteboardController {
+func newWhiteboardControllerImpl(doc BoardDoc) *WhiteboardController {
 	lookup := doc.RectLookup()
 	spatial := BuildSpatialIndex(&doc)
 	poses := make(map[string]AnimatedPresencePose, len(doc.Presences))
 	for i := range doc.Presences {
 		p := &doc.Presences[i]
-		poses[p.ID] = AnimatedPresencePoseFromPresence(p)
+		poses[p.ID] = animatedPresencePoseFromPresence(p)
 	}
 	return &WhiteboardController{
 		Doc:               doc,
 		Spatial:           spatial,
 		Lookup:            lookup,
-		Camera:            DefaultCamera(),
+		Camera:            defaultCamera(),
 		ViewportW:         1100.0,
 		ViewportH:         720.0,
 		Tool:              SelectTool(),
 		Mode:              InteractionMode{Kind: ModeIdle},
-		SnapConfig:        DefaultSnapConfig(),
-		History:           DefaultUndoHistory(),
+		SnapConfig:        defaultSnapConfig(),
+		History:           defaultUndoHistory(),
 		ActiveFill:        FillSun,
 		ActiveInkColor:    "#a83a2c",
 		ActiveStrokeWidth: 3.0,
@@ -144,8 +113,8 @@ func (c *WhiteboardController) nextCoalesceKey(kind string) string {
 	return k
 }
 
-func (c *WhiteboardController) hitCfg() HitConfig {
-	cfg := DefaultHitConfig()
+func (c *WhiteboardController) hitCfg() hitConfig {
+	cfg := defaultHitConfig()
 	cfg.Zoom = c.Camera.Zoom
 	cfg.ShowPorts = c.Tool.Kind == ToolSelect || c.Tool.Kind == ToolArrow
 	return cfg

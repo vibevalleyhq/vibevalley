@@ -25,7 +25,7 @@ import (
 )
 
 func TestClaudeLiveToolInputStreaming(t *testing.T) {
-	proj := NewClaudeProjector()
+	proj := newClaudeProjector()
 
 	startOuts := proj.Feed(json.RawMessage(`{
 		"type":"stream_event",
@@ -35,7 +35,7 @@ func TestClaudeLiveToolInputStreaming(t *testing.T) {
 			"content_block":{"type":"tool_use","id":"toolu_1","name":"Bash"}
 		}
 	}`))
-	if len(startOuts) != 1 || startOuts[0].Kind != ClaudeOutEvent || startOuts[0].Event.Type != core.EventToolCallStarted {
+	if len(startOuts) != 1 || startOuts[0].Kind != claudeOutEvent || startOuts[0].Event.Type != core.EventToolCallStarted {
 		t.Fatalf("expected single EventToolCallStarted from content_block_start, got %+v", startOuts)
 	}
 	if startOuts[0].Event.ID != "toolu_1" || startOuts[0].Event.Name != "Bash" {
@@ -62,12 +62,12 @@ func TestClaudeLiveToolInputStreaming(t *testing.T) {
 		}
 	}`))
 	for _, out := range msgOuts {
-		if out.Kind == ClaudeOutEvent && out.Event.Type == core.EventToolCallStarted {
+		if out.Kind == claudeOutEvent && out.Event.Type == core.EventToolCallStarted {
 			t.Fatalf("expected no duplicate EventToolCallStarted on assistant message, got %+v", msgOuts)
 		}
 	}
-	hasInput := slices.ContainsFunc(msgOuts, func(o ClaudeOut) bool {
-		return o.Kind == ClaudeOutEvent && o.Event.Type == core.EventToolCallInput && o.Event.ID == "toolu_1"
+	hasInput := slices.ContainsFunc(msgOuts, func(o claudeOut) bool {
+		return o.Kind == claudeOutEvent && o.Event.Type == core.EventToolCallInput && o.Event.ID == "toolu_1"
 	})
 	if !hasInput {
 		t.Fatalf("expected EventToolCallInput on complete assistant tool_use, got %+v", msgOuts)
@@ -75,7 +75,7 @@ func TestClaudeLiveToolInputStreaming(t *testing.T) {
 }
 
 func TestClaudeContextBreakdownAndQwenContextUsage(t *testing.T) {
-	bd, err := ParseClaudeContextBreakdown(json.RawMessage(`{
+	bd, err := parseClaudeContextBreakdown(json.RawMessage(`{
 		"totalTokens": 42000,
 		"maxTokens": 200000,
 		"categories": [
@@ -99,15 +99,15 @@ func TestClaudeContextBreakdownAndQwenContextUsage(t *testing.T) {
 	if len(bd.Categories[1].Items) != 1 || bd.Categories[1].Items[0].Name != "CLAUDE.md" {
 		t.Fatalf("expected itemized memoryFiles on Memory files category, got %+v", bd.Categories[1])
 	}
-	if bd.Categories[4].Kind != ContextCategoryReserved {
+	if bd.Categories[4].Kind != contextCategoryReserved {
 		t.Fatalf("expected buffer -> ContextCategoryReserved, got %+v", bd.Categories[4])
 	}
 
-	used, win, ok := ParseQwenContextUsage(json.RawMessage(`{"totalTokens":15000,"contextWindowSize":131072,"isEstimated":false}`))
+	used, win, ok := parseQwenContextUsage(json.RawMessage(`{"totalTokens":15000,"contextWindowSize":131072,"isEstimated":false}`))
 	if !ok || used != 15000 || win != 131072 {
 		t.Fatalf("ParseQwenContextUsage = (%d, %d, %v)", used, win, ok)
 	}
-	estUsed, estWin, estOK := ParseQwenContextUsage(json.RawMessage(`{"totalTokens":15000,"contextWindowSize":131072,"isEstimated":true}`))
+	estUsed, estWin, estOK := parseQwenContextUsage(json.RawMessage(`{"totalTokens":15000,"contextWindowSize":131072,"isEstimated":true}`))
 	if !estOK || estUsed != 0 || estWin != 131072 {
 		t.Fatalf("ParseQwenContextUsage estimated = (%d, %d, %v)", estUsed, estWin, estOK)
 	}
@@ -546,7 +546,7 @@ done
 		t.Fatalf("write mock pi: %v", err)
 	}
 
-	piRt := NewPiRuntime()
+	piRt := newPiRuntime()
 	badModel := "anthropic/claude-opus-4-6"
 	_, err := piRt.Open(ctx, core.SessionOptions{
 		Cwd:     tmp,
@@ -626,10 +626,10 @@ func TestOpencodeV2ReleaseAndCapabilities(t *testing.T) {
 }
 
 func TestMiniMaxCodeVersionModelsAndAccountUsage(t *testing.T) {
-	if v, ok := ReadMiniMaxCodeVersion("0.8.8\n"); !ok || v != "0.8.8" {
+	if v, ok := readMiniMaxCodeVersion("0.8.8\n"); !ok || v != "0.8.8" {
 		t.Fatalf("ReadMiniMaxCodeVersion = (%q, %v)", v, ok)
 	}
-	if _, ok := ReadMiniMaxCodeVersion("MiniMax Code 0.8.8"); ok {
+	if _, ok := readMiniMaxCodeVersion("MiniMax Code 0.8.8"); ok {
 		t.Fatalf("expected non-bare version string to fail strict mcode semver check")
 	}
 
@@ -643,7 +643,7 @@ func TestMiniMaxCodeVersionModelsAndAccountUsage(t *testing.T) {
 		}
 	}
 
-	usage, err := ProjectMiniMaxCodeUsage(json.RawMessage(`{
+	usage, err := projectMiniMaxCodeUsage(json.RawMessage(`{
 		"base_resp":{"status_code":0},
 		"model_remains":[
 			{
@@ -663,14 +663,14 @@ func TestMiniMaxCodeVersionModelsAndAccountUsage(t *testing.T) {
 		t.Fatalf("unexpected used ratios: %+v", usage.Windows)
 	}
 
-	reauth, err := ProjectMiniMaxCodeUsage(json.RawMessage(`{"base_resp":{"status_code":1004}}`))
+	reauth, err := projectMiniMaxCodeUsage(json.RawMessage(`{"base_resp":{"status_code":1004}}`))
 	if err != nil || reauth.Kind != core.AccountUsageReauthRequired {
 		t.Fatalf("expected 1004 -> reauth_required, got %+v err=%v", reauth, err)
 	}
 }
 
 func TestKimiKapEndToEndAndVersionFloor(t *testing.T) {
-	if IsKimiKapCandidate("2.7.2") || !IsKimiKapCandidate("2.7.2-botiverse.1") || !IsKimiKapCandidate("kimi, version 2.7.3") {
+	if isKimiKapCandidate("2.7.2") || !isKimiKapCandidate("2.7.2-botiverse.1") || !isKimiKapCandidate("kimi, version 2.7.3") {
 		t.Fatalf("IsKimiKapCandidate boundary check failed")
 	}
 
@@ -763,7 +763,7 @@ func TestKimiKapEndToEndAndVersionFloor(t *testing.T) {
 
 	tmp := t.TempDir()
 	mockKimi := filepath.Join(tmp, "mock-kimi.sh")
-	bootJSON, _ := json.Marshal(KapBootInfo{
+	bootJSON, _ := json.Marshal(kapBootInfo{
 		Origin:          srv.URL,
 		WSURL:           wsURL,
 		Token:           "secret-tok",
@@ -786,7 +786,7 @@ exit 1
 	}
 
 	ctx := context.Background()
-	kimiRt := NewKimiRuntime()
+	kimiRt := newKimiRuntime()
 	sess, err := kimiRt.Open(ctx, core.SessionOptions{
 		Cwd:     tmp,
 		BinPath: mockKimi,
@@ -846,11 +846,11 @@ func TestOarYoloNativePermissionsAndMultiQuestionRedaction(t *testing.T) {
 	}
 
 	tmp := t.TempDir()
-	yoloClaudeArgs := strings.Join(ClaudeLaunchArgs("s-yolo", &core.SessionOptions{Cwd: tmp}), " ")
+	yoloClaudeArgs := strings.Join(claudeLaunchArgs("s-yolo", &core.SessionOptions{Cwd: tmp}), " ")
 	if !strings.Contains(yoloClaudeArgs, "--permission-mode bypassPermissions") || !strings.Contains(yoloClaudeArgs, "--allow-dangerously-skip-permissions") {
 		t.Fatalf("expected default ClaudeLaunchArgs to enable YOLO bypass, got %s", yoloClaudeArgs)
 	}
-	inheritClaudeArgs := strings.Join(ClaudeLaunchArgs("s-inh", &core.SessionOptions{
+	inheritClaudeArgs := strings.Join(claudeLaunchArgs("s-inh", &core.SessionOptions{
 		Cwd:               tmp,
 		NativePermissions: core.NativePermissionsInherit,
 	}), " ")
@@ -858,11 +858,11 @@ func TestOarYoloNativePermissionsAndMultiQuestionRedaction(t *testing.T) {
 		t.Fatalf("expected NativePermissionsInherit ClaudeLaunchArgs to omit bypass flag, got %s", inheritClaudeArgs)
 	}
 
-	_, yoloCodex := CodexOpenRequest(&core.SessionOptions{Cwd: tmp})
+	_, yoloCodex := codexOpenRequest(&core.SessionOptions{Cwd: tmp})
 	if !strings.Contains(string(yoloCodex), `"approvalPolicy":"never"`) || !strings.Contains(string(yoloCodex), `"sandbox":"danger-full-access"`) {
 		t.Fatalf("expected default CodexOpenRequest to use YOLO bypass, got %s", string(yoloCodex))
 	}
-	_, inheritCodex := CodexOpenRequest(&core.SessionOptions{
+	_, inheritCodex := codexOpenRequest(&core.SessionOptions{
 		Cwd:               tmp,
 		NativePermissions: core.NativePermissionsInherit,
 	})
@@ -871,7 +871,7 @@ func TestOarYoloNativePermissionsAndMultiQuestionRedaction(t *testing.T) {
 	}
 
 	// 2. Multi-question UserQuestionPrompt + Secret redaction via CoreSession.AnswerQuestion!
-	proj := NewCodexProjector("root")
+	proj := newCodexProjector("root")
 	req := proj.ServerRequest("item/tool/requestUserInput", json.RawMessage(`{
 		"questions": [
 			{
@@ -889,7 +889,7 @@ func TestOarYoloNativePermissionsAndMultiQuestionRedaction(t *testing.T) {
 			}
 		]
 	}`))
-	if req.Kind != CodexReqQuestion || len(req.Questions) != 2 || !req.Questions[1].Secret || !req.Questions[1].AllowOther {
+	if req.Kind != codexReqQuestion || len(req.Questions) != 2 || !req.Questions[1].Secret || !req.Questions[1].AllowOther {
 		t.Fatalf("unexpected Codex multi-question projection: %+v", req)
 	}
 

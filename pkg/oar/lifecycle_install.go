@@ -17,65 +17,6 @@ const (
 	defaultUpgradeTimeout = 10 * time.Minute
 )
 
-// InstallUnsupportedReason explains why OAR cannot execute a vendor installer on this machine.
-type InstallUnsupportedReason string
-
-const (
-	InstallUnsupportedPlatform      InstallUnsupportedReason = "platform"
-	InstallUnsupportedPrivileges    InstallUnsupportedReason = "requires_privileges"
-	InstallUnsupportedRequiresGUI   InstallUnsupportedReason = "requires_gui"
-	InstallUnsupportedMissingTool   InstallUnsupportedReason = "missing_tool"
-	InstallUnsupportedConfiguration InstallUnsupportedReason = "configuration"
-	InstallUnsupportedBundled       InstallUnsupportedReason = "bundled"
-)
-
-// InstallFailureReason categorizes a failed InstallRuntime attempt.
-type InstallFailureReason string
-
-const (
-	InstallFailedDownload        InstallFailureReason = "download_failed"
-	InstallFailedNonScript       InstallFailureReason = "non_script_response"
-	InstallFailedTimedOut        InstallFailureReason = "timed_out"
-	InstallFailedInstaller       InstallFailureReason = "installer_failed"
-	InstallFailedNotFoundAfter   InstallFailureReason = "not_found_after_install"
-	InstallFailedUnusableAfter   InstallFailureReason = "unusable_after_install"
-)
-
-// InstallStep describes one non-interactive command in an InstallPlan.
-type InstallStep struct {
-	Command []string `json:"command"`
-	Display string   `json:"display"`
-}
-
-// InstallPlan previews what InstallRuntime would execute without mutating the machine.
-type InstallPlan struct {
-	Kind       string                   `json:"kind"` // "plan" or "unsupported"
-	Steps      []InstallStep            `json:"steps,omitempty"`
-	Source     string                   `json:"source,omitempty"`
-	Network    bool                     `json:"network,omitempty"`
-	Privileges bool                     `json:"privileges,omitempty"`
-	Reason     InstallUnsupportedReason `json:"reason,omitempty"`
-	Detail     string                   `json:"detail,omitempty"`
-}
-
-// InstallOptions configures PlanRuntimeInstall and InstallRuntime.
-type InstallOptions struct {
-	Timeout time.Duration
-	// LookPath overrides exec.LookPath in unit tests.
-	LookPath func(string) (string, error)
-}
-
-// InstallResult reports the outcome of InstallRuntime, judged by post-install Installation probing.
-type InstallResult struct {
-	Kind         string                   `json:"kind"` // "installed", "already_installed", "failed", or "unsupported"
-	Installation *core.Installation       `json:"installation,omitempty"`
-	Output       string                   `json:"output,omitempty"`
-	ExitCode     *int                     `json:"exitCode,omitempty"`
-	FailReason   InstallFailureReason     `json:"failReason,omitempty"`
-	Reason       InstallUnsupportedReason `json:"reason,omitempty"`
-	Detail       string                   `json:"detail,omitempty"`
-}
-
 type vendorInstallSpec struct {
 	kind          string // "script", "npm", "bundled"
 	source        string
@@ -92,7 +33,7 @@ type vendorInstallSpec struct {
 }
 
 func lookupVendorInstallSpec(runtimeID string) (*vendorInstallSpec, bool) {
-	desc, ok := LookupRuntimeDescriptor(runtimeID)
+	desc, ok := lookupRuntimeDescriptor(runtimeID)
 	if !ok || desc.Install == nil {
 		return nil, false
 	}
@@ -145,7 +86,7 @@ func isParentWritable(dir string) bool {
 }
 
 // PlanRuntimeInstall computes the non-interactive official install plan for runtimeID without changing machine state.
-func PlanRuntimeInstall(runtimeID string, opts InstallOptions) InstallPlan {
+func planRuntimeInstallImpl(runtimeID string, opts InstallOptions) InstallPlan {
 	leaf, unsupported := resolveLeafInstallSpec(runtimeID)
 	if unsupported != nil {
 		return *unsupported
@@ -231,7 +172,7 @@ func PlanRuntimeInstall(runtimeID string, opts InstallOptions) InstallPlan {
 
 // InstallRuntime runs the official vendor installer for rt when rt.Installation(ctx) is not yet available,
 // downloading script installers to a private temp file and verifying a leading `#!` shebang before execution.
-func InstallRuntime(ctx context.Context, rt core.Runtime, opts InstallOptions) InstallResult {
+func installRuntimeImpl(ctx context.Context, rt core.Runtime, opts InstallOptions) InstallResult {
 	if rt == nil {
 		return InstallResult{Kind: "unsupported", Reason: InstallUnsupportedConfiguration, Detail: "runtime is nil"}
 	}
@@ -345,25 +286,8 @@ func InstallRuntime(ctx context.Context, rt core.Runtime, opts InstallOptions) I
 	}
 }
 
-// UpgradeOptions bounds an UpgradeRuntime call.
-type UpgradeOptions struct {
-	Timeout time.Duration
-}
-
-// UpgradeResult reports the outcome of UpgradeRuntime, judged by before/after executable versions.
-type UpgradeResult struct {
-	Kind     string `json:"kind"` // "upgraded", "current", "unchanged", "failed", or "unsupported"
-	From     string `json:"from,omitempty"`
-	To       string `json:"to,omitempty"`
-	Version  string `json:"version,omitempty"`
-	Output   string `json:"output,omitempty"`
-	ExitCode *int   `json:"exitCode,omitempty"`
-	Reason   string `json:"reason,omitempty"`
-	Detail   string `json:"detail,omitempty"`
-}
-
 func nativeUpgradeCommand(runtimeID string, inst core.Installation) ([]string, string) {
-	if desc, ok := LookupRuntimeDescriptor(runtimeID); ok {
+	if desc, ok := lookupRuntimeDescriptor(runtimeID); ok {
 		if len(desc.UpgradeSubcmd) > 0 {
 			return append([]string{inst.Path}, desc.UpgradeSubcmd...), ""
 		}
@@ -381,7 +305,7 @@ func nativeUpgradeCommand(runtimeID string, inst core.Installation) ([]string, s
 
 // UpgradeRuntime runs rt's official non-interactive updater and judges the outcome strictly by
 // comparing rt.Installation(ctx).Version before and after the updater runs.
-func UpgradeRuntime(ctx context.Context, rt core.Runtime, opts UpgradeOptions) UpgradeResult {
+func upgradeRuntimeImpl(ctx context.Context, rt core.Runtime, opts UpgradeOptions) UpgradeResult {
 	if rt == nil {
 		return UpgradeResult{Kind: "unsupported", Reason: "unsupported_installation", Detail: "runtime is nil"}
 	}

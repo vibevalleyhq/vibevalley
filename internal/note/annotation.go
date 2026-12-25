@@ -12,7 +12,7 @@ import (
 )
 
 // DocAnnotationEntry is a flattened reference to a MediaAnnotation inside a DocDocument.
-type DocAnnotationEntry struct {
+type docAnnotationEntry struct {
 	BlockID    string
 	AssetSrc   string
 	Annotation protocol.MediaAnnotation
@@ -31,7 +31,7 @@ func clamp01(v float64) float64 {
 }
 
 // NormalizeRect clamps a normalized rectangle into [0, 1] with x + w <= 1 and y + h <= 1.
-func NormalizeRect(rect protocol.MediaAnnotationRect) protocol.MediaAnnotationRect {
+func normalizeRect(rect protocol.MediaAnnotationRect) protocol.MediaAnnotationRect {
 	x := clamp01(float64(rect.X))
 	y := clamp01(float64(rect.Y))
 	w := clamp01(math.Min(float64(rect.W), 1.0-x))
@@ -45,7 +45,7 @@ func NormalizeRect(rect protocol.MediaAnnotationRect) protocol.MediaAnnotationRe
 }
 
 // NormalizePoint clamps a normalized point into [0, 1].
-func NormalizePoint(point protocol.MediaAnnotationPoint) protocol.MediaAnnotationPoint {
+func normalizePoint(point protocol.MediaAnnotationPoint) protocol.MediaAnnotationPoint {
 	return protocol.MediaAnnotationPoint{
 		X: protocol.JsNumber(clamp01(float64(point.X))),
 		Y: protocol.JsNumber(clamp01(float64(point.Y))),
@@ -76,7 +76,7 @@ func cleanOptIssueID(raw *protocol.IssueId) *protocol.IssueId {
 }
 
 // NextAnnotationNumber returns one past the highest annotation number currently in use.
-func NextAnnotationNumber(existing []protocol.MediaAnnotation) uint32 {
+func nextAnnotationNumber(existing []protocol.MediaAnnotation) uint32 {
 	var maxNum uint32
 	for _, a := range existing {
 		if a.Number > maxNum {
@@ -90,7 +90,7 @@ func NextAnnotationNumber(existing []protocol.MediaAnnotation) uint32 {
 }
 
 // NormalizeAnnotation validates, normalizes coordinates, and assigns stable id / number / timestamps.
-func NormalizeAnnotation(
+func normalizeAnnotation(
 	input protocol.MediaAnnotation,
 	existing []protocol.MediaAnnotation,
 	generatedID string,
@@ -120,13 +120,13 @@ func NormalizeAnnotation(
 	case prior != nil:
 		number = prior.Number
 	default:
-		number = NextAnnotationNumber(existing)
+		number = nextAnnotationNumber(existing)
 	}
 
-	rect := NormalizeRect(input.Rect)
+	rect := normalizeRect(input.Rect)
 	var to *protocol.MediaAnnotationPoint
 	if input.To != nil {
-		p := NormalizePoint(*input.To)
+		p := normalizePoint(*input.To)
 		to = &p
 	}
 
@@ -187,7 +187,7 @@ func NormalizeAnnotation(
 }
 
 // SummarizeAnnotations computes an aggregate MediaAnnotationSummary over a slice of annotations.
-func SummarizeAnnotations(anns []protocol.MediaAnnotation) protocol.MediaAnnotationSummary {
+func summarizeAnnotations(anns []protocol.MediaAnnotation) protocol.MediaAnnotationSummary {
 	var s protocol.MediaAnnotationSummary
 	for _, ann := range anns {
 		s.Total++
@@ -218,7 +218,7 @@ func SummarizeAnnotations(anns []protocol.MediaAnnotation) protocol.MediaAnnotat
 }
 
 // ExtractAnnotationLinks extracts outgoing issue and wikilink references from a slice of MediaAnnotations.
-func ExtractAnnotationLinks(anns []protocol.MediaAnnotation) []protocol.NoteLinkRef {
+func extractAnnotationLinks(anns []protocol.MediaAnnotation) []protocol.NoteLinkRef {
 	var out []protocol.NoteLinkRef
 	for _, ann := range anns {
 		if ann.IssueId != nil {
@@ -235,22 +235,22 @@ func ExtractAnnotationLinks(anns []protocol.MediaAnnotation) []protocol.NoteLink
 				})
 			}
 		}
-		out = append(out, ExtractMarkdownLinks(ann.Title)...)
+		out = append(out, extractMarkdownLinks(ann.Title)...)
 		if ann.Body != nil {
-			out = append(out, ExtractMarkdownLinks(*ann.Body)...)
+			out = append(out, extractMarkdownLinks(*ann.Body)...)
 		}
 	}
-	return DedupLinks(out)
+	return dedupLinks(out)
 }
 
 // UpsertAnnotationInList upserts one normalized annotation into a list, sorting stably by (number, id).
-func UpsertAnnotationInList(
+func upsertAnnotationInList(
 	list *[]protocol.MediaAnnotation,
 	input protocol.MediaAnnotation,
 	generatedID string,
 	now int64,
 ) (protocol.MediaAnnotation, error) {
-	normalized, err := NormalizeAnnotation(input, *list, generatedID, now)
+	normalized, err := normalizeAnnotation(input, *list, generatedID, now)
 	if err != nil {
 		return protocol.MediaAnnotation{}, err
 	}
@@ -271,13 +271,13 @@ func UpsertAnnotationInList(
 	return normalized, nil
 }
 
-func collectDocAnnotationsRec(blocks []protocol.DocBlock, out *[]DocAnnotationEntry) {
+func collectDocAnnotationsRec(blocks []protocol.DocBlock, out *[]docAnnotationEntry) {
 	for _, block := range blocks {
 		switch block.Kind.Type {
 		case protocol.BlockKindTypeMedia:
 			if block.Kind.Media != nil && block.Kind.Media.Annotations != nil {
 				for _, ann := range *block.Kind.Media.Annotations {
-					*out = append(*out, DocAnnotationEntry{
+					*out = append(*out, docAnnotationEntry{
 						BlockID:    block.ID,
 						AssetSrc:   block.Kind.Media.Src,
 						Annotation: ann,
@@ -291,7 +291,7 @@ func collectDocAnnotationsRec(blocks []protocol.DocBlock, out *[]DocAnnotationEn
 					if ann.Side != nil && *ann.Side == protocol.MediaAnnotationSideBefore {
 						src = block.Kind.Compare.BeforeAsset
 					}
-					*out = append(*out, DocAnnotationEntry{
+					*out = append(*out, docAnnotationEntry{
 						BlockID:    block.ID,
 						AssetSrc:   src,
 						Annotation: ann,
@@ -306,15 +306,15 @@ func collectDocAnnotationsRec(blocks []protocol.DocBlock, out *[]DocAnnotationEn
 }
 
 // CollectDocAnnotations collects every MediaAnnotation across all Media and Compare blocks.
-func CollectDocAnnotations(blocks []protocol.DocBlock) []DocAnnotationEntry {
-	var out []DocAnnotationEntry
+func collectDocAnnotations(blocks []protocol.DocBlock) []docAnnotationEntry {
+	var out []docAnnotationEntry
 	collectDocAnnotationsRec(blocks, &out)
 	return out
 }
 
 // DocAnnotationSummary computes the aggregate MediaAnnotationSummary for a document, or nil when none exist.
-func DocAnnotationSummary(blocks []protocol.DocBlock) *protocol.MediaAnnotationSummary {
-	entries := CollectDocAnnotations(blocks)
+func docAnnotationSummary(blocks []protocol.DocBlock) *protocol.MediaAnnotationSummary {
+	entries := collectDocAnnotations(blocks)
 	if len(entries) == 0 {
 		return nil
 	}
@@ -322,12 +322,12 @@ func DocAnnotationSummary(blocks []protocol.DocBlock) *protocol.MediaAnnotationS
 	for i, e := range entries {
 		anns[i] = e.Annotation
 	}
-	s := SummarizeAnnotations(anns)
+	s := summarizeAnnotations(anns)
 	return &s
 }
 
 // FindFirstBaseEmbed finds the first BaseEmbed block in a block tree, returning (noteID, sheetID, found).
-func FindFirstBaseEmbed(blocks []protocol.DocBlock) (protocol.NoteId, *string, bool) {
+func findFirstBaseEmbed(blocks []protocol.DocBlock) (protocol.NoteId, *string, bool) {
 	for _, block := range blocks {
 		if block.Kind.Type == protocol.BlockKindTypeBaseEmbed && block.Kind.BaseEmbed != nil {
 			if strings.TrimSpace(string(block.Kind.BaseEmbed.NoteId)) != "" {
@@ -335,7 +335,7 @@ func FindFirstBaseEmbed(blocks []protocol.DocBlock) (protocol.NoteId, *string, b
 			}
 		}
 		if block.Children != nil {
-			if noteID, sheetID, ok := FindFirstBaseEmbed(*block.Children); ok {
+			if noteID, sheetID, ok := findFirstBaseEmbed(*block.Children); ok {
 				return noteID, sheetID, true
 			}
 		}
@@ -368,7 +368,7 @@ func findBlockAnnotationsSlot(blocks []protocol.DocBlock, blockID string) **[]pr
 }
 
 // UpsertDocBlockAnnotation upserts a normalized MediaAnnotation onto a Media or Compare block.
-func UpsertDocBlockAnnotation(
+func upsertDocBlockAnnotation(
 	blocks []protocol.DocBlock,
 	blockID string,
 	input protocol.MediaAnnotation,
@@ -383,7 +383,7 @@ func UpsertDocBlockAnnotation(
 		empty := make([]protocol.MediaAnnotation, 0, 1)
 		*slot = &empty
 	}
-	saved, err := UpsertAnnotationInList(*slot, input, generatedID, now)
+	saved, err := upsertAnnotationInList(*slot, input, generatedID, now)
 	if err != nil {
 		return protocol.MediaAnnotation{}, nil, err
 	}
@@ -392,7 +392,7 @@ func UpsertDocBlockAnnotation(
 }
 
 // MutateDocAnnotationByID mutates a specific annotation inside blockID in place; returns true when found and modified.
-func MutateDocAnnotationByID(
+func mutateDocAnnotationByID(
 	blocks []protocol.DocBlock,
 	blockID string,
 	annotationID string,
@@ -508,7 +508,7 @@ func mutateMediaDocAnnotations(
 }
 
 // UpsertMediaDocAnnotation upserts a normalized MediaAnnotation in `structure/media.json`.
-func UpsertMediaDocAnnotation(
+func upsertMediaDocAnnotation(
 	raw string,
 	itemID *string,
 	input protocol.MediaAnnotation,
@@ -516,7 +516,7 @@ func UpsertMediaDocAnnotation(
 	now int64,
 ) (string, protocol.MediaAnnotation, []protocol.MediaAnnotation, error) {
 	enc, saved, list, err := mutateMediaDocAnnotations(raw, itemID, func(l *[]protocol.MediaAnnotation) (*protocol.MediaAnnotation, error) {
-		a, err := UpsertAnnotationInList(l, input, generatedID, now)
+		a, err := upsertAnnotationInList(l, input, generatedID, now)
 		if err != nil {
 			return nil, err
 		}

@@ -22,7 +22,7 @@ const (
 )
 
 // ExtractNotePreview extracts a compact, typed NotePreview from a note's relative file map (`path -> bytes`).
-func ExtractNotePreview(noteType protocol.NoteType, files map[string][]byte) protocol.NotePreview {
+func extractNotePreview(noteType protocol.NoteType, files map[string][]byte) protocol.NotePreview {
 	switch noteType {
 	case protocol.NoteTypeDoc:
 		return extractDocPreview(files)
@@ -38,7 +38,7 @@ func ExtractNotePreview(noteType protocol.NoteType, files map[string][]byte) pro
 }
 
 // PreviewFrameAsset returns the relative `asset/...` path referenced by preview, if any.
-func PreviewFrameAsset(preview protocol.NotePreview) (string, bool) {
+func previewFrameAsset(preview protocol.NotePreview) (string, bool) {
 	if preview.Tag == protocol.NotePreviewTagMedia && preview.Media != nil && preview.Media.FrameAsset != nil {
 		return *preview.Media.FrameAsset, true
 	}
@@ -46,7 +46,7 @@ func PreviewFrameAsset(preview protocol.NotePreview) (string, bool) {
 }
 
 // SetPreviewFramePath attaches a resolved absolute local framePath onto visual preview variants.
-func SetPreviewFramePath(preview *protocol.NotePreview, path *string) {
+func setPreviewFramePath(preview *protocol.NotePreview, path *string) {
 	if preview != nil && preview.Tag == protocol.NotePreviewTagMedia && preview.Media != nil {
 		preview.Media.FramePath = path
 	}
@@ -95,11 +95,11 @@ func cleanPreviewOpt(raw *string, maxChars int) *string {
 }
 
 func isRasterImageAsset(path string) bool {
-	zone, err := ValidateNotePath(path)
-	if err != nil || zone != NotePathZoneAsset {
+	zone, err := validateNotePath(path)
+	if err != nil || zone != notePathZoneAsset {
 		return false
 	}
-	switch InferMIME(path) {
+	switch inferMIME(path) {
 	case "image/png", "image/jpeg", "image/webp", "image/gif":
 		return true
 	default:
@@ -615,8 +615,8 @@ func extractMediaPreview(files map[string][]byte) protocol.NotePreview {
 	var durationSec *protocol.JsNumber
 	var frameAsset *string
 
-	if raw, ok := readPreviewText(files, MediaFilePath); ok {
-		if doc, err := ParseMediaDocument(raw); err == nil {
+	if raw, ok := readPreviewText(files, mediaFilePath); ok {
+		if doc, err := parseMediaDocument(raw); err == nil {
 			mediaKind = doc.MediaKind
 			c := doc.Caption
 			caption = cleanPreviewOpt(&c, 160)

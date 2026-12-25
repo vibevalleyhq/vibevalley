@@ -12,41 +12,8 @@ import (
 
 var reCommentMention = regexp.MustCompile(`(?:^|[\s(])@([A-Za-z0-9_.-]{1,48})`)
 
-// CommentRecord is the domain-neutral representation of a stored inline comment or reply row.
-type CommentRecord struct {
-	ID          string
-	NoteID      protocol.NoteId
-	ParentID    *string
-	BlockID     string
-	Quote       string
-	CursorStart *string
-	CursorEnd   *string
-	StartOffset uint32
-	EndOffset   uint32
-	AuthorID    string
-	AuthorName  string
-	AuthorKind  protocol.ActorRefKind
-	Body        string
-	Mentions    []protocol.ActorRef
-	Status      protocol.NoteCommentStatus
-	CreatedAt   int64
-	UpdatedAt   int64
-	ResolvedAt  *int64
-	ResolvedBy  *string
-}
-
-// CommentAnchor holds the resolved persistent CRDT cursors, clamped offsets, and quote snippet.
-type CommentAnchor struct {
-	BlockID     string
-	StartOffset uint32
-	EndOffset   uint32
-	CursorStart *string
-	CursorEnd   *string
-	Quote       string
-}
-
 // ParseCommentMentions extracts @handle mentions from comment markdown prose.
-func ParseCommentMentions(body string) []protocol.ActorRef {
+func parseCommentMentionsImpl(body string) []protocol.ActorRef {
 	matches := reCommentMention.FindAllStringSubmatch(body, -1)
 	if len(matches) == 0 {
 		return []protocol.ActorRef{}
@@ -94,7 +61,7 @@ func sliceRunes(s string, start, end int) string {
 }
 
 // AnchorCommentOnDoc computes persistent CRDT cursors and quote text for a block rune range.
-func AnchorCommentOnDoc(doc *CollabDoc, blocks []protocol.DocBlock, blockID string, start, end uint32, fallbackQuote string) CommentAnchor {
+func anchorCommentOnDoc(doc *collabDoc, blocks []protocol.DocBlock, blockID string, start, end uint32, fallbackQuote string) CommentAnchor {
 	s, e := int(start), int(end)
 	if e < s {
 		s, e = e, s
@@ -138,7 +105,7 @@ func AnchorCommentOnDoc(doc *CollabDoc, blocks []protocol.DocBlock, blockID stri
 
 // ProjectCommentThreads groups flat CommentRecords into ordered NoteCommentThreads and
 // resolves each thread's CRDT cursor anchor against the live CollabDoc and block tree.
-func ProjectCommentThreads(records []CommentRecord, doc *CollabDoc, blocks []protocol.DocBlock) []protocol.NoteCommentThread {
+func projectCommentThreads(records []CommentRecord, doc *collabDoc, blocks []protocol.DocBlock) []protocol.NoteCommentThread {
 	if len(records) == 0 {
 		return []protocol.NoteCommentThread{}
 	}
@@ -252,7 +219,7 @@ func ProjectCommentThreads(records []CommentRecord, doc *CollabDoc, blocks []pro
 }
 
 // AnchorCommentSpan loads the note's live CollabDoc + DocBlocks and anchors [start, end) on blockID.
-func (m *NoteManager) AnchorCommentSpan(ctx context.Context, noteID protocol.NoteId, blockID string, start, end uint32, quote string) (CommentAnchor, error) {
+func (m *Service) AnchorCommentSpan(ctx context.Context, noteID protocol.NoteId, blockID string, start, end uint32, quote string) (CommentAnchor, error) {
 	m.FlushPendingWrites(ctx, noteID)
 	unlock, err := m.docLocks.Lock(ctx, noteID)
 	if err != nil {
@@ -279,13 +246,13 @@ func (m *NoteManager) AnchorCommentSpan(ctx context.Context, noteID protocol.Not
 	}
 	blocks := doc.ExportDocBlocks()
 	if len(blocks) == 0 {
-		blocks = ProjectDocView(row.ID, row.Title, diskFiles).Blocks
+		blocks = projectDocView(row.ID, row.Title, diskFiles).Blocks
 	}
-	return AnchorCommentOnDoc(doc, blocks, blockID, start, end, quote), nil
+	return anchorCommentOnDoc(doc, blocks, blockID, start, end, quote), nil
 }
 
 // ResolveComments projects stored CommentRecords against the live CollabDoc and DocBlocks of noteID.
-func (m *NoteManager) ResolveComments(ctx context.Context, noteID protocol.NoteId, records []CommentRecord) ([]protocol.NoteCommentThread, error) {
+func (m *Service) ResolveComments(ctx context.Context, noteID protocol.NoteId, records []CommentRecord) ([]protocol.NoteCommentThread, error) {
 	m.FlushPendingWrites(ctx, noteID)
 	unlock, err := m.docLocks.Lock(ctx, noteID)
 	if err != nil {
@@ -306,11 +273,11 @@ func (m *NoteManager) ResolveComments(ctx context.Context, noteID protocol.NoteI
 	}
 	doc, _, err := m.loadOrBootstrapDoc(ctx, row, diskFiles)
 	if err != nil {
-		return ProjectCommentThreads(records, nil, ProjectDocView(row.ID, row.Title, diskFiles).Blocks), nil
+		return projectCommentThreads(records, nil, projectDocView(row.ID, row.Title, diskFiles).Blocks), nil
 	}
 	blocks := doc.ExportDocBlocks()
 	if len(blocks) == 0 {
-		blocks = ProjectDocView(row.ID, row.Title, diskFiles).Blocks
+		blocks = projectDocView(row.ID, row.Title, diskFiles).Blocks
 	}
-	return ProjectCommentThreads(records, doc, blocks), nil
+	return projectCommentThreads(records, doc, blocks), nil
 }

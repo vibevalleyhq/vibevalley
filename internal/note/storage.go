@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
-	"sync"
 	"unicode/utf8"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
@@ -35,12 +34,6 @@ type storedPreviewCache struct {
 	Preview       protocol.NotePreview `json:"preview"`
 }
 
-// InitDirectoryResult holds the initial file metadata and raw contents created for a note.
-type InitDirectoryResult struct {
-	Metas []protocol.NoteFileMeta
-	Raw   map[string][]byte
-}
-
 type previewCacheEntry struct {
 	seq     int64
 	preview protocol.NotePreview
@@ -52,27 +45,12 @@ type fileHashKey struct {
 	mtime int64
 }
 
-// NoteStorage manages atomic directory-backed note storage (`<home>/note/<id>/`)
-// and immutable version snapshots (`<home>/note_snapshot/<id>/<storage_id>/`).
-// Dot-prefixed derived cache files (`.preview.json`, `.cover.json`, `.cover-*`) are
-// strictly excluded from note file listings, manifest.files, snapshots, and CRDT trees.
-type NoteStorage struct {
-	liveRoot     string
-	snapshotRoot string
-	clock        core.Clock
-
-	mu            sync.Mutex
-	previewCache  *cache.LRU[string, previewCacheEntry]
-	coverCache    *cache.LRU[string, coverCacheEntry]
-	fileHashCache *cache.LRU[fileHashKey, string]
-}
-
-// OpenNoteStorage opens or initializes a NoteStorage rooted under homeDir.
-func OpenNoteStorage(homeDir string, clock core.Clock) *NoteStorage {
+// OpenNoteStorage opens or initializes a Storage rooted under homeDir.
+func openNoteStorageImpl(homeDir string, clock core.Clock) *Storage {
 	if clock == nil {
 		clock = core.DefaultClock()
 	}
-	return &NoteStorage{
+	return &Storage{
 		liveRoot:      filepath.Join(homeDir, "note"),
 		snapshotRoot:  filepath.Join(homeDir, "note_snapshot"),
 		clock:         clock,
@@ -92,7 +70,7 @@ func validateNoteIDSegment(id string) error {
 }
 
 // NoteDir returns the absolute live directory path for noteID (validated against traversal).
-func (s *NoteStorage) NoteDir(noteID string) (string, error) {
+func (s *Storage) NoteDir(noteID string) (string, error) {
 	if err := validateNoteIDSegment(noteID); err != nil {
 		return "", err
 	}
@@ -108,13 +86,13 @@ func (s *NoteStorage) NoteDir(noteID string) (string, error) {
 }
 
 // SHA256Hex returns the lowercase hex SHA-256 digest of data.
-func SHA256Hex(data []byte) string {
+func sHA256HexImpl(data []byte) string {
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:])
 }
 
-func decodeWriteBytes(item protocol.NoteFileWriteItem, zone NotePathZone) ([]byte, error) {
-	enc := InferEncoding(item.Path)
+func decodeWriteBytes(item protocol.NoteFileWriteItem, zone notePathZone) ([]byte, error) {
+	enc := inferEncoding(item.Path)
 	if item.Encoding != nil {
 		enc = *item.Encoding
 	}
@@ -137,7 +115,7 @@ func decodeWriteBytes(item protocol.NoteFileWriteItem, zone NotePathZone) ([]byt
 	return data, nil
 }
 
-func (s *NoteStorage) cachedFileHash(root *os.Root, rootDir, rel string, info os.FileInfo) (string, int64, error) {
+func (s *Storage) cachedFileHash(root *os.Root, rootDir, rel string, info os.FileInfo) (string, int64, error) {
 	mtime := info.ModTime().UnixMilli()
 	if mtime <= 0 {
 		mtime = s.clock.NowMS()
@@ -161,16 +139,16 @@ func (s *NoteStorage) cachedFileHash(root *os.Root, rootDir, rel string, info os
 	return h, mtime, nil
 }
 
-func loadManifestOrDefault(root *os.Root, noteID string, noteType protocol.NoteType, title string) NoteManifest {
+func loadManifestOrDefault(root *os.Root, noteID string, noteType protocol.NoteType, title string) noteManifest {
 	if raw, err := root.ReadFile(ManifestFile); err == nil {
-		if parsed, err := ParseManifest(string(raw)); err == nil {
+		if parsed, err := parseManifest(string(raw)); err == nil {
 			return parsed
 		}
 	}
-	return DefaultManifest(noteID, noteType, title)
+	return defaultManifest(noteID, noteType, title)
 }
 
-func writeManifestWithFiles(root *os.Root, manifest *NoteManifest) error {
+func writeManifestWithFiles(root *os.Root, manifest *noteManifest) error {
 	filesMap, err := collectRelativeFiles(root, false)
 	if err != nil {
 		return internalErr("scan note directory for manifest", err)
@@ -184,7 +162,7 @@ func writeManifestWithFiles(root *os.Root, manifest *NoteManifest) error {
 	sort.Strings(fileList)
 	manifest.Files = fileList
 
-	encoded, err := SerializeManifest(manifest)
+	encoded, err := serializeManifest(manifest)
 	if err != nil {
 		return err
 	}
@@ -207,7 +185,7 @@ func refreshManifestFiles(root *os.Root, noteID string, noteType protocol.NoteTy
 	return writeManifestWithFiles(root, &manifest)
 }
 
-func (s *NoteStorage) fileMetaFor(root *os.Root, rel string) (protocol.NoteFileMeta, error) {
+func (s *Storage) fileMetaFor(root *os.Root, rel string) (protocol.NoteFileMeta, error) {
 	cleanRel := filepath.FromSlash(rel)
 	data, err := root.ReadFile(cleanRel)
 	if err != nil {
@@ -223,7 +201,7 @@ func (s *NoteStorage) fileMetaFor(root *os.Root, rel string) (protocol.NoteFileM
 	}
 	return protocol.NoteFileMeta{
 		Path:      rel,
-		Mime:      InferMIME(rel),
+		Mime:      inferMIME(rel),
 		Size:      int64(len(data)),
 		Hash:      SHA256Hex(data),
 		UpdatedAt: mtime,
@@ -231,7 +209,7 @@ func (s *NoteStorage) fileMetaFor(root *os.Root, rel string) (protocol.NoteFileM
 }
 
 // InitDirectory initializes `<home>/note/<id>/` with starter files for noteType plus any overrides.
-func (s *NoteStorage) InitDirectory(
+func (s *Storage) InitDirectory(
 	id string,
 	noteType protocol.NoteType,
 	title string,
@@ -244,7 +222,7 @@ func (s *NoteStorage) InitDirectory(
 	}
 	defer root.Close()
 
-	starter := StarterDirectoryFor(id, noteType, title)
+	starter := starterDirectoryFor(id, noteType, title)
 	for _, relDir := range starter.Dirs {
 		if err := root.MkdirAll(filepath.FromSlash(relDir), 0o755); err != nil {
 			return InitDirectoryResult{}, internalErr("create starter dir", err)
@@ -259,7 +237,7 @@ func (s *NoteStorage) InitDirectory(
 		entryPath := protocol.TypeSpec(noteType).EntryPath
 		enc := protocol.NoteFileEncodingUtf8
 		item := protocol.NoteFileWriteItem{Path: entryPath, Content: *entryOverride, Encoding: &enc}
-		zone, err := ValidateNotePath(item.Path)
+		zone, err := validateNotePath(item.Path)
 		if err != nil {
 			return InitDirectoryResult{}, noteRefusedErr(err.Error())
 		}
@@ -272,7 +250,7 @@ func (s *NoteStorage) InitDirectory(
 		}
 	}
 	for _, item := range initialFiles {
-		zone, err := ValidateNotePath(item.Path)
+		zone, err := validateNotePath(item.Path)
 		if err != nil {
 			return InitDirectoryResult{}, noteRefusedErr(err.Error())
 		}
@@ -280,11 +258,11 @@ func (s *NoteStorage) InitDirectory(
 		if err != nil {
 			return InitDirectoryResult{}, err
 		}
-		if zone == NotePathZoneManifest {
+		if zone == notePathZoneManifest {
 			if !utf8.Valid(data) {
 				return InitDirectoryResult{}, noteRefusedErr("manifest.json must be valid utf-8")
 			}
-			if _, err := ParseManifest(string(data)); err != nil {
+			if _, err := parseManifest(string(data)); err != nil {
 				return InitDirectoryResult{}, noteRefusedErr(err.Error())
 			}
 		}
@@ -293,7 +271,7 @@ func (s *NoteStorage) InitDirectory(
 		}
 	}
 	if _, err := root.Stat(ManifestFile); errors.Is(err, os.ErrNotExist) {
-		encoded, err := SerializeManifest(&starter.Manifest)
+		encoded, err := serializeManifest(&starter.Manifest)
 		if err != nil {
 			return InitDirectoryResult{}, err
 		}
@@ -309,8 +287,8 @@ func (s *NoteStorage) InitDirectory(
 	if err != nil {
 		return InitDirectoryResult{}, err
 	}
-	if len(metas) > FileMaxCount {
-		return InitDirectoryResult{}, noteRefusedErr(fmt.Sprintf("note exceeds %d file limit", FileMaxCount))
+	if len(metas) > fileMaxCount {
+		return InitDirectoryResult{}, noteRefusedErr(fmt.Sprintf("note exceeds %d file limit", fileMaxCount))
 	}
 	raw := make(map[string][]byte, len(metas))
 	for _, m := range metas {
@@ -325,10 +303,10 @@ func (s *NoteStorage) InitDirectory(
 
 // ListFiles lists all managed files inside `<home>/note/<id>/` matching optional prefix
 // (dot-prefixed derived cache files are strictly excluded).
-func (s *NoteStorage) ListFiles(id string, prefix string) ([]protocol.NoteFileMeta, error) {
+func (s *Storage) ListFiles(id string, prefix string) ([]protocol.NoteFileMeta, error) {
 	prefix = strings.TrimSpace(prefix)
 	if prefix != "" {
-		if err := ValidatePrefix(prefix); err != nil {
+		if err := validatePrefix(prefix); err != nil {
 			return nil, noteRefusedErr(err.Error())
 		}
 	}
@@ -344,8 +322,8 @@ func (s *NoteStorage) ListFiles(id string, prefix string) ([]protocol.NoteFileMe
 }
 
 // ReadRawEntry reads one raw managed file without scanning sibling assets.
-func (s *NoteStorage) ReadRawEntry(noteID, relPath string) ([]byte, bool, error) {
-	if _, err := ValidateNotePath(relPath); err != nil {
+func (s *Storage) ReadRawEntry(noteID, relPath string) ([]byte, bool, error) {
+	if _, err := validateNotePath(relPath); err != nil {
 		return nil, false, noteRefusedErr(err.Error())
 	}
 	root, _, err := s.openNoteRoot(noteID)
@@ -369,7 +347,7 @@ func (s *NoteStorage) ReadRawEntry(noteID, relPath string) ([]byte, bool, error)
 
 // WriteFiles validates paths, enforces optimistic ExpectedHash (returning BizCodeNoteRefused on conflict),
 // writes files atomically inside *os.Root, and refreshes manifest.json.
-func (s *NoteStorage) WriteFiles(
+func (s *Storage) WriteFiles(
 	noteID string,
 	noteType protocol.NoteType,
 	title string,
@@ -381,7 +359,7 @@ func (s *NoteStorage) WriteFiles(
 	}
 	defer root.Close()
 
-	if err := root.MkdirAll(StructureDir, 0o755); err != nil {
+	if err := root.MkdirAll(structureDir, 0o755); err != nil {
 		return nil, internalErr("create structure dir", err)
 	}
 
@@ -396,12 +374,12 @@ func (s *NoteStorage) WriteFiles(
 
 	type decodedItem struct {
 		path  string
-		zone  NotePathZone
+		zone  notePathZone
 		bytes []byte
 	}
 	decoded := make([]decodedItem, 0, len(items))
 	for _, item := range items {
-		zone, err := ValidateNotePath(item.Path)
+		zone, err := validateNotePath(item.Path)
 		if err != nil {
 			return nil, noteRefusedErr(err.Error())
 		}
@@ -426,25 +404,25 @@ func (s *NoteStorage) WriteFiles(
 		if err != nil {
 			return nil, err
 		}
-		if zone == NotePathZoneManifest {
+		if zone == notePathZoneManifest {
 			if !utf8.Valid(data) {
 				return nil, noteRefusedErr("manifest.json must be valid utf-8")
 			}
-			if _, err := ParseManifest(string(data)); err != nil {
+			if _, err := parseManifest(string(data)); err != nil {
 				return nil, noteRefusedErr(err.Error())
 			}
 		}
 		projectedPaths[item.Path] = struct{}{}
 		decoded = append(decoded, decodedItem{path: item.Path, zone: zone, bytes: data})
 	}
-	if len(projectedPaths) > FileMaxCount {
-		return nil, noteRefusedErr(fmt.Sprintf("note exceeds %d file limit", FileMaxCount))
+	if len(projectedPaths) > fileMaxCount {
+		return nil, noteRefusedErr(fmt.Sprintf("note exceeds %d file limit", fileMaxCount))
 	}
 
 	changed := make([]protocol.NoteFileMeta, 0, len(decoded))
 	wroteManifest := false
 	for _, dec := range decoded {
-		if dec.zone == NotePathZoneManifest {
+		if dec.zone == notePathZoneManifest {
 			wroteManifest = true
 		}
 		cleanRel := filepath.FromSlash(dec.path)
@@ -465,7 +443,7 @@ func (s *NoteStorage) WriteFiles(
 		s.mu.Unlock()
 		changed = append(changed, protocol.NoteFileMeta{
 			Path:      dec.path,
-			Mime:      InferMIME(dec.path),
+			Mime:      inferMIME(dec.path),
 			Size:      int64(len(dec.bytes)),
 			Hash:      hash,
 			UpdatedAt: mtime,
@@ -480,8 +458,8 @@ func (s *NoteStorage) WriteFiles(
 }
 
 // DeleteFile deletes one file under structure/ or asset/ (manifest.json cannot be deleted).
-func (s *NoteStorage) DeleteFile(noteID string, noteType protocol.NoteType, title, path string) error {
-	if _, err := ValidateDeletablePath(path); err != nil {
+func (s *Storage) DeleteFile(noteID string, noteType protocol.NoteType, title, path string) error {
+	if _, err := validateDeletablePath(path); err != nil {
 		return noteRefusedErr(err.Error())
 	}
 	root, _, err := s.openNoteRoot(noteID)
@@ -505,7 +483,7 @@ func (s *NoteStorage) DeleteFile(noteID string, noteType protocol.NoteType, titl
 }
 
 // SyncManifestTitle updates title inside manifest.json after note.update.
-func (s *NoteStorage) SyncManifestTitle(noteID string, noteType protocol.NoteType, title string) error {
+func (s *Storage) SyncManifestTitle(noteID string, noteType protocol.NoteType, title string) error {
 	root, _, err := s.openNoteRoot(noteID)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -518,7 +496,7 @@ func (s *NoteStorage) SyncManifestTitle(noteID string, noteType protocol.NoteTyp
 }
 
 // SetManifestInTree updates the inTree visibility flag inside manifest.json.
-func (s *NoteStorage) SetManifestInTree(noteID string, noteType protocol.NoteType, title string, inTree *bool) error {
+func (s *Storage) SetManifestInTree(noteID string, noteType protocol.NoteType, title string, inTree *bool) error {
 	root, _, err := s.openNoteRoot(noteID)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -530,7 +508,7 @@ func (s *NoteStorage) SetManifestInTree(noteID string, noteType protocol.NoteTyp
 
 	manifest := loadManifestOrDefault(root, noteID, noteType, title)
 	manifest.InTree = inTree
-	encoded, err := SerializeManifest(&manifest)
+	encoded, err := serializeManifest(&manifest)
 	if err != nil {
 		return err
 	}
@@ -540,10 +518,10 @@ func (s *NoteStorage) SetManifestInTree(noteID string, noteType protocol.NoteTyp
 	return refreshManifestFiles(root, noteID, noteType, title)
 }
 
-func (s *NoteStorage) resolveFramePath(root *os.Root, rootDir string, preview *protocol.NotePreview) {
+func (s *Storage) resolveFramePath(root *os.Root, rootDir string, preview *protocol.NotePreview) {
 	var resolved *string
-	if rel, ok := PreviewFrameAsset(*preview); ok {
-		if zone, err := ValidateNotePath(rel); err == nil && zone == NotePathZoneAsset {
+	if rel, ok := previewFrameAsset(*preview); ok {
+		if zone, err := validateNotePath(rel); err == nil && zone == notePathZoneAsset {
 			cleanRel := filepath.FromSlash(rel)
 			if info, statErr := root.Stat(cleanRel); statErr == nil && !info.IsDir() {
 				confined := filepath.Join(rootDir, cleanRel)
@@ -551,11 +529,11 @@ func (s *NoteStorage) resolveFramePath(root *os.Root, rootDir string, preview *p
 			}
 		}
 	}
-	SetPreviewFramePath(preview, resolved)
+	setPreviewFramePath(preview, resolved)
 }
 
 // HydratePreview populates local frame paths on a cached NotePreview.
-func (s *NoteStorage) HydratePreview(noteID string, preview *protocol.NotePreview) {
+func (s *Storage) HydratePreview(noteID string, preview *protocol.NotePreview) {
 	root, rootDir, err := s.openNoteRoot(noteID)
 	if err != nil {
 		return
@@ -565,7 +543,7 @@ func (s *NoteStorage) HydratePreview(noteID string, preview *protocol.NotePrevie
 }
 
 // Preview extracts (or serves from memory/`.preview.json` dot-prefix cache) a NotePreview keyed by (noteID, seq).
-func (s *NoteStorage) Preview(noteID string, noteType protocol.NoteType, seq int64) protocol.NotePreview {
+func (s *Storage) Preview(noteID string, noteType protocol.NoteType, seq int64) protocol.NotePreview {
 	s.mu.Lock()
 	if entry, ok := s.previewCache.Get(noteID); ok && entry.seq == seq {
 		s.mu.Unlock()
@@ -575,7 +553,7 @@ func (s *NoteStorage) Preview(noteID string, noteType protocol.NoteType, seq int
 
 	root, rootDir, err := s.openNoteRoot(noteID)
 	if err != nil {
-		preview := ExtractNotePreview(noteType, nil)
+		preview := extractNotePreview(noteType, nil)
 		if errors.Is(err, os.ErrNotExist) {
 			s.mu.Lock()
 			s.previewCache.Insert(noteID, previewCacheEntry{seq: seq, preview: preview})
@@ -610,7 +588,7 @@ func (s *NoteStorage) Preview(noteID string, noteType protocol.NoteType, seq int
 		}
 	}
 
-	preview := ExtractNotePreview(noteType, files)
+	preview := extractNotePreview(noteType, files)
 	s.resolveFramePath(root, rootDir, &preview)
 	_ = writeRootJSONAtomic(root, previewCacheFile, storedPreviewCache{
 		SchemaVersion: previewCacheVersion,

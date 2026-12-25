@@ -7,18 +7,18 @@ import (
 )
 
 // ContextFile pairs a discovered AGENTS.md / CLAUDE.md path with its contents.
-type ContextFile struct {
+type contextFile struct {
 	Path    string
 	Content string
 }
 
 // DiscoverContextFiles walks from cwd up to the nearest .git root collecting AGENTS.md or CLAUDE.md
 // files, returned in root-to-cwd order.
-func DiscoverContextFiles(cwd string) []ContextFile {
+func discoverContextFiles(cwd string) []contextFile {
 	if strings.TrimSpace(cwd) == "" {
 		return nil
 	}
-	var discovered []ContextFile
+	var discovered []contextFile
 	dir := filepath.Clean(cwd)
 	for {
 		for _, filename := range []string{"AGENTS.md", "CLAUDE.md"} {
@@ -26,7 +26,7 @@ func DiscoverContextFiles(cwd string) []ContextFile {
 			info, err := os.Stat(candidate)
 			if err == nil && !info.IsDir() {
 				if raw, readErr := os.ReadFile(candidate); readErr == nil && strings.TrimSpace(string(raw)) != "" {
-					discovered = append(discovered, ContextFile{
+					discovered = append(discovered, contextFile{
 						Path:    candidate,
 						Content: string(raw),
 					})
@@ -51,7 +51,7 @@ func DiscoverContextFiles(cwd string) []ContextFile {
 }
 
 // AssembleSystemPrompt concatenates base prompt and non-empty PromptSections.
-func AssembleSystemPrompt(base string, sections []PromptSection) string {
+func assembleSystemPrompt(base string, sections []PromptSection) string {
 	var parts []string
 	if trimmed := strings.TrimSpace(base); trimmed != "" {
 		parts = append(parts, trimmed)

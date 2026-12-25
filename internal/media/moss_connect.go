@@ -22,39 +22,39 @@ const (
 )
 
 // ClosedKind classifies MOSS Live WebSocket close conditions.
-type ClosedKind int
+type closedKind int
 
 const (
 	// ClosedRefused (1008): first frame was not attach_session or a session option was invalid.
-	ClosedRefused ClosedKind = iota
+	closedRefused closedKind = iota
 	// ClosedRetryLater (1013): sessions are full or server is draining; reconnect with backoff.
-	ClosedRetryLater
+	closedRetryLater
 	// ClosedOther carries any other RFC 6455 close code and reason.
-	ClosedOther
+	closedOther
 	// ClosedDropped indicates the connection ended without a close frame.
-	ClosedDropped
+	closedDropped
 )
 
 // Closed describes how a MOSS Live WebSocket closed.
-type Closed struct {
-	Kind   ClosedKind
+type intClosed struct {
+	Kind   closedKind
 	Code   uint16
 	Reason string
 }
 
 // IntoError returns a user-facing error message if the close was abnormal, or ("", false) for a clean close.
-func (c Closed) IntoError(isLive bool) (string, bool) {
+func (c intClosed) IntoError(isLive bool) (string, bool) {
 	switch c.Kind {
-	case ClosedRefused:
+	case closedRefused:
 		return fmt.Sprintf("MOSS refused the session: %s", c.Reason), true
-	case ClosedRetryLater:
+	case closedRetryLater:
 		return fmt.Sprintf("MOSS Live is busy, try again later: %s", c.Reason), true
-	case ClosedOther:
+	case closedOther:
 		if c.Code != 1000 && c.Code != 1001 {
 			return fmt.Sprintf("MOSS Live closed (%d): %s", c.Code, c.Reason), true
 		}
 		return "", false
-	case ClosedDropped:
+	case closedDropped:
 		if !isLive {
 			return "MOSS closed the connection during setup", true
 		}
@@ -64,58 +64,58 @@ func (c Closed) IntoError(isLive bool) (string, bool) {
 	}
 }
 
-func closedFromWSError(err error) (Closed, bool) {
+func closedFromWSError(err error) (intClosed, bool) {
 	if ce, ok := errors.AsType[websocket.CloseError](err); ok {
 		switch uint16(ce.Code) {
 		case 1008:
-			return Closed{Kind: ClosedRefused, Code: 1008, Reason: ce.Reason}, true
+			return intClosed{Kind: closedRefused, Code: 1008, Reason: ce.Reason}, true
 		case 1013:
-			return Closed{Kind: ClosedRetryLater, Code: 1013, Reason: ce.Reason}, true
+			return intClosed{Kind: closedRetryLater, Code: 1013, Reason: ce.Reason}, true
 		default:
-			return Closed{Kind: ClosedOther, Code: uint16(ce.Code), Reason: ce.Reason}, true
+			return intClosed{Kind: closedOther, Code: uint16(ce.Code), Reason: ce.Reason}, true
 		}
 	}
 	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, net.ErrClosed) {
-		return Closed{Kind: ClosedDropped}, true
+		return intClosed{Kind: closedDropped}, true
 	}
-	return Closed{}, false
+	return intClosed{}, false
 }
 
 // IncomingKind classifies frames read from LiveReader.
-type IncomingKind int
+type incomingKind int
 
 const (
-	IncomingText IncomingKind = iota
-	IncomingAudio
-	IncomingClosed
+	incomingText incomingKind = iota
+	incomingAudio
+	incomingClosed
 )
 
 // Incoming is a decoded frame or close notification from LiveReader.Recv.
-type Incoming struct {
-	Kind   IncomingKind
+type incoming struct {
+	Kind   incomingKind
 	Text   string
 	Audio  []byte
-	Closed Closed
+	Closed intClosed
 }
 
 // LiveWriter sends text and binary frames over a MOSS Live WebSocket.
-type LiveWriter struct {
+type liveWriter struct {
 	conn *websocket.Conn
 	mu   sync.Mutex
 }
 
 // LiveReader receives text, audio, and close notifications from a MOSS Live WebSocket.
-type LiveReader struct {
+type liveReader struct {
 	conn *websocket.Conn
 }
 
 // Connect opens rawURL with apiKey in the Authorization Bearer header (never in the query).
-func Connect(ctx context.Context, rawURL string, apiKey string) (*LiveWriter, *LiveReader, error) {
+func connect(ctx context.Context, rawURL string, apiKey string) (*liveWriter, *liveReader, error) {
 	if _, err := url.ParseRequestURI(rawURL); err != nil {
-		return nil, nil, NewNetworkError(fmt.Sprintf("invalid MOSS Live address: %v", err), err)
+		return nil, nil, newNetworkError(fmt.Sprintf("invalid MOSS Live address: %v", err), err)
 	}
 	if strings.ContainsAny(apiKey, "\r\n") {
-		return nil, nil, NewNetworkError("the MOSS key is not a valid header value", nil)
+		return nil, nil, newNetworkError("the MOSS key is not a valid header value", nil)
 	}
 	dialCtx, cancel := context.WithTimeout(ctx, connectTimeout)
 	defer cancel()
@@ -132,88 +132,88 @@ func Connect(ctx context.Context, rawURL string, apiKey string) (*LiveWriter, *L
 				body, _ = io.ReadAll(io.LimitReader(resp.Body, 64*1024))
 				_ = resp.Body.Close()
 			}
-			return nil, nil, NewAPIError(MossApiErrorFromResponse(resp.StatusCode, body))
+			return nil, nil, newAPIError(mossApiErrorFromResponse(resp.StatusCode, body))
 		}
 		if ctx.Err() == context.Canceled {
-			return nil, nil, NewCancelledError()
+			return nil, nil, newCancelledError()
 		}
 		if errors.Is(err, context.DeadlineExceeded) || dialCtx.Err() == context.DeadlineExceeded {
-			return nil, nil, NewTimeoutError()
+			return nil, nil, newTimeoutError()
 		}
-		return nil, nil, NewNetworkError(fmt.Sprintf("MOSS Live connection failed: %v", err), err)
+		return nil, nil, newNetworkError(fmt.Sprintf("MOSS Live connection failed: %v", err), err)
 	}
 	conn.SetReadLimit(wsReadLimitBytes)
-	return &LiveWriter{conn: conn}, &LiveReader{conn: conn}, nil
+	return &liveWriter{conn: conn}, &liveReader{conn: conn}, nil
 }
 
 // Send writes one LiveFrame JSON text payload with a bounded send timeout.
-func (w *LiveWriter) Send(ctx context.Context, frame LiveFrame) error {
+func (w *liveWriter) Send(ctx context.Context, frame liveFrame) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	sendCtx, cancel := context.WithTimeout(ctx, sendTimeout)
 	defer cancel()
 	if err := w.conn.Write(sendCtx, websocket.MessageText, []byte(frame.ToJSON())); err != nil {
 		if errors.Is(err, context.DeadlineExceeded) || sendCtx.Err() == context.DeadlineExceeded {
-			return NewTimeoutError()
+			return newTimeoutError()
 		}
-		return NewNetworkError(fmt.Sprintf("MOSS Live send failed: %v", err), err)
+		return newNetworkError(fmt.Sprintf("MOSS Live send failed: %v", err), err)
 	}
 	return nil
 }
 
 // SendBinary writes one tagged uplink binary frame (e.g. from Session.PushMic).
-func (w *LiveWriter) SendBinary(ctx context.Context, payload []byte) error {
+func (w *liveWriter) SendBinary(ctx context.Context, payload []byte) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	sendCtx, cancel := context.WithTimeout(ctx, sendTimeout)
 	defer cancel()
 	if err := w.conn.Write(sendCtx, websocket.MessageBinary, payload); err != nil {
 		if errors.Is(err, context.DeadlineExceeded) || sendCtx.Err() == context.DeadlineExceeded {
-			return NewTimeoutError()
+			return newTimeoutError()
 		}
-		return NewNetworkError(fmt.Sprintf("MOSS Live send failed: %v", err), err)
+		return newNetworkError(fmt.Sprintf("MOSS Live send failed: %v", err), err)
 	}
 	return nil
 }
 
 // Close sends a normal close frame and closes the socket.
-func (w *LiveWriter) Close() {
+func (w *liveWriter) Close() {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	_ = w.conn.Close(websocket.StatusNormalClosure, "")
 }
 
 // Recv waits for the next text, binary audio, or close notification.
-func (r *LiveReader) Recv(ctx context.Context) (Incoming, error) {
+func (r *liveReader) Recv(ctx context.Context) (incoming, error) {
 	msgType, data, err := r.conn.Read(ctx)
 	if err != nil {
 		if closed, ok := closedFromWSError(err); ok {
-			return Incoming{Kind: IncomingClosed, Closed: closed}, nil
+			return incoming{Kind: incomingClosed, Closed: closed}, nil
 		}
 		if ctx.Err() == context.Canceled {
-			return Incoming{}, NewCancelledError()
+			return incoming{}, newCancelledError()
 		}
 		if errors.Is(err, context.DeadlineExceeded) || ctx.Err() == context.DeadlineExceeded {
-			return Incoming{}, NewTimeoutError()
+			return incoming{}, newTimeoutError()
 		}
-		return Incoming{}, NewNetworkError(fmt.Sprintf("MOSS Live connection failed: %v", err), err)
+		return incoming{}, newNetworkError(fmt.Sprintf("MOSS Live connection failed: %v", err), err)
 	}
 	switch msgType {
 	case websocket.MessageText:
-		return Incoming{Kind: IncomingText, Text: string(data)}, nil
+		return incoming{Kind: incomingText, Text: string(data)}, nil
 	case websocket.MessageBinary:
-		return Incoming{Kind: IncomingAudio, Audio: data}, nil
+		return incoming{Kind: incomingAudio, Audio: data}, nil
 	default:
-		return Incoming{Kind: IncomingAudio, Audio: data}, nil
+		return incoming{Kind: incomingAudio, Audio: data}, nil
 	}
 }
 
 // BuildConnectURL validates and assembles a MOSS Live WebSocket URL
 // (`wss://` or loopback `ws://`, no credentials/query/fragment).
-func BuildConnectURL(rawURL, model, user string) (string, error) {
+func buildConnectURL(rawURL, model, user string) (string, error) {
 	parsed, err := url.Parse(rawURL)
 	if err != nil || parsed.Host == "" {
-		return "", NewLiveError(LiveErrPublicWssURLRequired)
+		return "", newLiveError(liveErrPublicWssURLRequired)
 	}
 	host := strings.ToLower(parsed.Hostname())
 	isLoopbackWS := parsed.Scheme == "ws" && (host == "localhost" || host == "127.0.0.1" || host == "::1")
@@ -223,7 +223,7 @@ func BuildConnectURL(rawURL, model, user string) (string, error) {
 		parsed.ForceQuery ||
 		parsed.Fragment != "" ||
 		strings.Contains(rawURL, "#") {
-		return "", NewLiveError(LiveErrPublicWssURLRequired)
+		return "", newLiveError(liveErrPublicWssURLRequired)
 	}
 	var pairs []string
 	if model != "" {

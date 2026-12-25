@@ -8,25 +8,16 @@ import (
 
 // CanvasSchemaVersion is the current canonical schema version persisted in
 // whiteboard structure/board.json files.
-const CanvasSchemaVersion int64 = 1
-
-// ElementID uniquely identifies an element on a board.
-type ElementID string
+const canvasSchemaVersion int64 = 1
 
 // String returns the raw element identifier.
 func (id ElementID) String() string { return string(id) }
 
-// Point2 is a 2D Cartesian point in world or screen space.
-type Point2 struct {
-	X float64 `json:"x"`
-	Y float64 `json:"y"`
-}
-
 // ZeroPoint is the origin (0, 0).
-var ZeroPoint = Point2{}
+var zeroPoint = Point2{}
 
 // NewPoint2 constructs a Point2.
-func NewPoint2(x, y float64) Point2 { return Point2{X: x, Y: y} }
+func newPoint2Impl(x, y float64) Point2 { return Point2{X: x, Y: y} }
 
 // Distance returns the Euclidean distance to other.
 func (p Point2) Distance(other Point2) float64 {
@@ -50,14 +41,8 @@ func (p Point2) Sub(rhs Point2) Vec2 {
 	return Vec2{X: p.X - rhs.X, Y: p.Y - rhs.Y}
 }
 
-// Vec2 is a 2D displacement vector.
-type Vec2 struct {
-	X float64 `json:"x"`
-	Y float64 `json:"y"`
-}
-
 // NewVec2 constructs a Vec2.
-func NewVec2(x, y float64) Vec2 { return Vec2{X: x, Y: y} }
+func newVec2(x, y float64) Vec2 { return Vec2{X: x, Y: y} }
 
 // Length returns the Euclidean length of v.
 func (v Vec2) Length() float64 { return math.Sqrt(v.X*v.X + v.Y*v.Y) }
@@ -86,22 +71,14 @@ func (v Vec2) Neg() Vec2 {
 	return Vec2{X: -v.X, Y: -v.Y}
 }
 
-// Rect2 is an axis-aligned 2D rectangle with float64 coordinates.
-type Rect2 struct {
-	X float64 `json:"x"`
-	Y float64 `json:"y"`
-	W float64 `json:"w"`
-	H float64 `json:"h"`
-}
-
 // ZeroRect is the empty rectangle at origin.
-var ZeroRect = Rect2{}
+var zeroRect = Rect2{}
 
 // NewRect2 constructs a Rect2.
-func NewRect2(x, y, w, h float64) Rect2 { return Rect2{X: x, Y: y, W: w, H: h} }
+func newRect2Impl(x, y, w, h float64) Rect2 { return Rect2{X: x, Y: y, W: w, H: h} }
 
 // Rect2FromCorners builds the smallest Rect2 containing a and b.
-func Rect2FromCorners(a, b Point2) Rect2 {
+func rect2FromCornersImpl(a, b Point2) Rect2 {
 	minX := math.Min(a.X, b.X)
 	minY := math.Min(a.Y, b.Y)
 	maxX := math.Max(a.X, b.X)
@@ -157,16 +134,8 @@ func (r Rect2) IntersectsWithMargin(other Rect2, margin float64) bool {
 	return r.X < other.Right()+margin && r.Right()+margin > other.X && r.Y < other.Bottom()+margin && r.Bottom()+margin > other.Y
 }
 
-// ScreenRect is an axis-aligned rectangle in float32 canvas view points.
-type ScreenRect struct {
-	X float32 `json:"x"`
-	Y float32 `json:"y"`
-	W float32 `json:"w"`
-	H float32 `json:"h"`
-}
-
 // NewScreenRect constructs a ScreenRect.
-func NewScreenRect(x, y, w, h float32) ScreenRect { return ScreenRect{X: x, Y: y, W: w, H: h} }
+func newScreenRectImpl(x, y, w, h float32) ScreenRect { return ScreenRect{X: x, Y: y, W: w, H: h} }
 
 // Right returns X + W.
 func (r ScreenRect) Right() float32 { return r.X + r.W }
@@ -208,7 +177,7 @@ func (r ScreenRect) Minus(cut ScreenRect, out *[]ScreenRect) {
 }
 
 // RotatePoint rotates pt around origin by angleDeg degrees clockwise.
-func RotatePoint(pt, origin Point2, angleDeg float64) Point2 {
+func rotatePointImpl(pt, origin Point2, angleDeg float64) Point2 {
 	if math.Abs(angleDeg) <= 1e-6 {
 		return pt
 	}
@@ -223,12 +192,12 @@ func RotatePoint(pt, origin Point2, angleDeg float64) Point2 {
 }
 
 // UnrotatePoint rotates pt around origin by -angleDeg degrees.
-func UnrotatePoint(pt, origin Point2, angleDeg float64) Point2 {
+func unrotatePoint(pt, origin Point2, angleDeg float64) Point2 {
 	return RotatePoint(pt, origin, -angleDeg)
 }
 
 // RotatedBBox computes the axis-aligned bounding box of rect rotated around its center.
-func RotatedBBox(rect Rect2, angleDeg float64) Rect2 {
+func rotatedBBox(rect Rect2, angleDeg float64) Rect2 {
 	if math.Abs(angleDeg) <= 1e-6 {
 		return rect
 	}
@@ -260,9 +229,6 @@ func RotatedBBox(rect Rect2, angleDeg float64) Rect2 {
 	return Rect2{X: minX, Y: minY, W: maxX - minX, H: maxY - minY}
 }
 
-// ExtraFields preserves unrecognized wire fields across codec round-trips.
-type ExtraFields map[string]json.RawMessage
-
 // Clone returns a deep copy of ExtraFields.
 func (e ExtraFields) Clone() ExtraFields {
 	if len(e) == 0 {
@@ -275,22 +241,6 @@ func (e ExtraFields) Clone() ExtraFields {
 		out[k] = cp
 	}
 	return out
-}
-
-// GridStyle controls the background grid rendering mode.
-type GridStyle string
-
-const (
-	GridArchitectural GridStyle = "architectural"
-	GridDots          GridStyle = "dots"
-	GridNone          GridStyle = "none"
-)
-
-// BoardMeta holds board-level display metadata.
-type BoardMeta struct {
-	Title      string    `json:"title"`
-	Grid       GridStyle `json:"grid"`
-	Background *string   `json:"background,omitempty"`
 }
 
 // Clone returns a deep copy of BoardMeta.
@@ -311,64 +261,8 @@ func (m BoardMeta) Equal(other BoardMeta) bool {
 	return strPtrEqual(m.Background, other.Background)
 }
 
-// TextVariant classifies text element styles.
-type TextVariant string
-
-const (
-	TextTitle    TextVariant = "title"
-	TextSubtitle TextVariant = "subtitle"
-	TextCallout  TextVariant = "callout"
-	TextBody     TextVariant = "body"
-)
-
-// TextAlign controls horizontal text alignment.
-type TextAlign string
-
-const (
-	TextAlignLeft   TextAlign = "left"
-	TextAlignCenter TextAlign = "center"
-	TextAlignRight  TextAlign = "right"
-)
-
-// ShapeKind identifies geometric shape variants.
-type ShapeKind string
-
-const (
-	ShapeCard     ShapeKind = "card"
-	ShapeSticky   ShapeKind = "sticky"
-	ShapeRect     ShapeKind = "rect"
-	ShapeRounded  ShapeKind = "rounded"
-	ShapeDiamond  ShapeKind = "diamond"
-	ShapeEllipse  ShapeKind = "ellipse"
-	ShapePill     ShapeKind = "pill"
-	ShapeTriangle ShapeKind = "triangle"
-	ShapeCylinder ShapeKind = "cylinder"
-)
-
-// StrokeStyle controls solid/dashed/dotted stroke rendering.
-type StrokeStyle string
-
-const (
-	StrokeSolid  StrokeStyle = "solid"
-	StrokeDashed StrokeStyle = "dashed"
-	StrokeDotted StrokeStyle = "dotted"
-)
-
-// AnchorSide identifies the four cardinal anchor ports on an element.
-type AnchorSide string
-
-const (
-	AnchorN AnchorSide = "n"
-	AnchorE AnchorSide = "e"
-	AnchorS AnchorSide = "s"
-	AnchorW AnchorSide = "w"
-)
-
-// AllAnchorSides lists the four cardinal anchor sides in canonical order.
-var AllAnchorSides = [4]AnchorSide{AnchorN, AnchorE, AnchorS, AnchorW}
-
 // ParseAnchorSide parses wire anchor names (n/top, e/right, s/bottom, w/left).
-func ParseAnchorSide(raw string) (AnchorSide, bool) {
+func parseAnchorSide(raw string) (AnchorSide, bool) {
 	switch strings.ToLower(strings.TrimSpace(raw)) {
 	case "n", "top":
 		return AnchorN, true
@@ -400,7 +294,7 @@ func (s AnchorSide) Normal() Vec2 {
 }
 
 // AnchorPoint returns the anchor point on rect for side.
-func AnchorPoint(rect Rect2, side AnchorSide) Point2 {
+func anchorPoint(rect Rect2, side AnchorSide) Point2 {
 	switch side {
 	case AnchorN:
 		return Point2{X: rect.X + rect.W*0.5, Y: rect.Y}
@@ -415,22 +309,8 @@ func AnchorPoint(rect Rect2, side AnchorSide) Point2 {
 	}
 }
 
-// WbFill represents either a semantic palette preset or a custom hex color string.
-type WbFill string
-
-const (
-	FillDefault  WbFill = "default"
-	FillSun      WbFill = "sun"
-	FillPeach    WbFill = "peach"
-	FillLeaf     WbFill = "leaf"
-	FillWater    WbFill = "water"
-	FillLavender WbFill = "lavender"
-	FillBerry    WbFill = "berry"
-	FillSide     WbFill = "side"
-)
-
 // WbFillFromWire normalizes a wire fill name or custom color string.
-func WbFillFromWire(raw string) WbFill {
+func wbFillFromWireImpl(raw string) WbFill {
 	switch strings.ToLower(strings.TrimSpace(raw)) {
 	case "", "default", "page", "white":
 		return FillDefault
@@ -461,16 +341,8 @@ func (f WbFill) String() string {
 	return string(f)
 }
 
-// ArrowEndpoint is either bound to an element anchor or free at a world Point2.
-type ArrowEndpoint struct {
-	Bound bool        `json:"-"`
-	ID    ElementID   `json:"id,omitempty"`
-	Side  *AnchorSide `json:"side,omitempty"`
-	Point Point2      `json:"-"`
-}
-
 // BoundEndpoint constructs a bound ArrowEndpoint.
-func BoundEndpoint(id ElementID, side *AnchorSide) ArrowEndpoint {
+func boundEndpointImpl(id ElementID, side *AnchorSide) ArrowEndpoint {
 	var s *AnchorSide
 	if side != nil {
 		v := *side
@@ -480,13 +352,13 @@ func BoundEndpoint(id ElementID, side *AnchorSide) ArrowEndpoint {
 }
 
 // BoundEndpointSide constructs a bound ArrowEndpoint with an explicit side.
-func BoundEndpointSide(id ElementID, side AnchorSide) ArrowEndpoint {
+func boundEndpointSideImpl(id ElementID, side AnchorSide) ArrowEndpoint {
 	s := side
 	return ArrowEndpoint{Bound: true, ID: id, Side: &s}
 }
 
 // FreeEndpoint constructs an unbound ArrowEndpoint at pt.
-func FreeEndpoint(pt Point2) ArrowEndpoint {
+func freeEndpointImpl(pt Point2) ArrowEndpoint {
 	return ArrowEndpoint{Bound: false, Point: pt}
 }
 
@@ -498,43 +370,6 @@ func (e ArrowEndpoint) Clone() ArrowEndpoint {
 		out.Side = &s
 	}
 	return out
-}
-
-// ArrowCurve selects connector routing geometry.
-type ArrowCurve string
-
-const (
-	ArrowSmooth     ArrowCurve = "smooth"
-	ArrowOrthogonal ArrowCurve = "orthogonal"
-	ArrowStraight   ArrowCurve = "straight"
-)
-
-// ArrowHead selects arrow endpoint markers.
-type ArrowHead string
-
-const (
-	ArrowHeadArrow   ArrowHead = "arrow"
-	ArrowHeadNone    ArrowHead = "none"
-	ArrowHeadDiamond ArrowHead = "diamond"
-	ArrowHeadDot     ArrowHead = "dot"
-)
-
-// MilestoneKind distinguishes major pill milestones from minor circle milestones.
-type MilestoneKind string
-
-const (
-	MilestoneMajor MilestoneKind = "major"
-	MilestoneMinor MilestoneKind = "minor"
-)
-
-// TimelineMilestone represents one milestone along a timeline ribbon.
-type TimelineMilestone struct {
-	T       *float64      `json:"t,omitempty"`
-	Pos     *Point2       `json:"pos,omitempty"`
-	Label   string        `json:"label"`
-	Kind    MilestoneKind `json:"kind"`
-	Tone    *string       `json:"tone,omitempty"`
-	Caption *string       `json:"caption,omitempty"`
 }
 
 // Clone returns a deep copy of TimelineMilestone.

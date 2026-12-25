@@ -9,7 +9,7 @@ import (
 
 func TestStripJSONC_PreservesEscapedQuotesAndBackslashes(t *testing.T) {
 	raw := `{"a": "trail\\","b": "// not a comment /* nope */",}`
-	stripped, err := StripJSONC(raw)
+	stripped, err := stripJSONC(raw)
 	if err != nil {
 		t.Fatalf("StripJSONC failed: %v", err)
 	}
@@ -20,7 +20,7 @@ func TestStripJSONC_PreservesEscapedQuotesAndBackslashes(t *testing.T) {
 }
 
 func TestStripJSONC_EmptyAndUnterminatedBlockComments(t *testing.T) {
-	got, err := StripJSONC(`/**/{"x":1,}`)
+	got, err := stripJSONC(`/**/{"x":1,}`)
 	if err != nil {
 		t.Fatalf("empty comment failed: %v", err)
 	}
@@ -28,23 +28,23 @@ func TestStripJSONC_EmptyAndUnterminatedBlockComments(t *testing.T) {
 		t.Fatalf("got %q, want %q", got, `{"x":1}`)
 	}
 
-	if _, err := StripJSONC("/*/"); err == nil {
+	if _, err := stripJSONC("/*/"); err == nil {
 		t.Fatal("expected error for /*/")
 	} else {
-		var ce *ChartError
-		if !errors.As(err, &ce) || ce.Kind != ErrJsoncSyntax {
+		var ce *chartError
+		if !errors.As(err, &ce) || ce.Kind != intErrJsoncSyntax {
 			t.Fatalf("expected ErrJsoncSyntax, got %v", err)
 		}
 	}
 
-	if _, err := StripJSONC(`{"x":1, /* trailing`); err == nil {
+	if _, err := stripJSONC(`{"x":1, /* trailing`); err == nil {
 		t.Fatal("expected error for unterminated block comment after comma")
 	}
 }
 
 func TestStripJSONC_StripsUTF8BOMAndComments(t *testing.T) {
 	raw := "\uFEFF{\n// header comment\n\"arr\": [1, 2, /* trailing */ ],\n}"
-	got, err := StripJSONC(raw)
+	got, err := stripJSONC(raw)
 	if err != nil {
 		t.Fatalf("StripJSONC failed: %v", err)
 	}
@@ -60,13 +60,13 @@ func TestStripJSONC_StripsUTF8BOMAndComments(t *testing.T) {
 }
 
 func TestParseSpec_InputTooLarge(t *testing.T) {
-	huge := strings.Repeat(" ", MaxInputBytes+1)
+	huge := strings.Repeat(" ", maxInputBytes+1)
 	_, err := ParseSpec(huge)
 	if err == nil {
 		t.Fatal("expected ErrInputTooLarge")
 	}
-	var ce *ChartError
-	if !errors.As(err, &ce) || ce.Kind != ErrInputTooLarge {
+	var ce *chartError
+	if !errors.As(err, &ce) || ce.Kind != intErrInputTooLarge {
 		t.Fatalf("expected ErrInputTooLarge, got %v", err)
 	}
 }
@@ -123,11 +123,11 @@ func TestParseSpec_SerdeAliasesAndRoundTrip(t *testing.T) {
 		if err != nil {
 			t.Fatalf("case %d MarshalJSON failed: %v", i, err)
 		}
-		var roundTripped ChartSpec
+		var roundTripped Spec
 		if err := json.Unmarshal(encoded, &roundTripped); err != nil {
 			t.Fatalf("case %d round-trip UnmarshalJSON failed: %v (json=%s)", i, err, string(encoded))
 		}
-		if err := ValidateSpec(&roundTripped); err != nil {
+		if err := validateSpec(&roundTripped); err != nil {
 			t.Fatalf("case %d round-trip ValidateSpec failed: %v", i, err)
 		}
 		if roundTripped.Kind.Type != spec.Kind.Type {

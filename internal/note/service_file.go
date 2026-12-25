@@ -13,7 +13,7 @@ import (
 )
 
 // ListFiles flushes pending writes and lists managed files for req.ID.
-func (m *NoteManager) ListFiles(ctx context.Context, req protocol.NoteFileListRequest) (protocol.NoteFileListResult, error) {
+func (m *Service) ListFiles(ctx context.Context, req protocol.NoteFileListRequest) (protocol.NoteFileListResult, error) {
 	m.FlushPendingWrites(ctx, req.ID)
 	row, err := m.row(ctx, req.ID)
 	if err != nil {
@@ -35,7 +35,7 @@ func (m *NoteManager) ListFiles(ctx context.Context, req protocol.NoteFileListRe
 }
 
 // GetFile reads one managed file from live storage or an immutable version snapshot.
-func (m *NoteManager) GetFile(ctx context.Context, req protocol.NoteFileGetRequest) (protocol.NoteFileContent, error) {
+func (m *Service) GetFile(ctx context.Context, req protocol.NoteFileGetRequest) (protocol.NoteFileContent, error) {
 	if req.Version == nil {
 		m.FlushPendingWrites(ctx, req.ID)
 	}
@@ -61,7 +61,7 @@ func (m *NoteManager) GetFile(ctx context.Context, req protocol.NoteFileGetReque
 
 // WriteFilesWithMeta writes files atomically, coalescing rapid same-origin writes via OriginWriteBatcher
 // and diverting agent overwrites of human-touched paths into note_suggestions.
-func (m *NoteManager) WriteFilesWithMeta(
+func (m *Service) WriteFilesWithMeta(
 	ctx context.Context,
 	maker Maker,
 	req protocol.NoteFileWriteRequest,
@@ -74,7 +74,7 @@ func (m *NoteManager) WriteFilesWithMeta(
 	batchable := req.Announce == nil || !*req.Announce
 	for i, item := range req.Files {
 		item.Path = strings.TrimSpace(item.Path)
-		if _, err := ValidateNotePath(item.Path); err != nil {
+		if _, err := validateNotePath(item.Path); err != nil {
 			return protocol.NoteFileWriteResult{}, noteRefusedErr(err.Error())
 		}
 		if item.ExpectedHash != nil {
@@ -118,7 +118,7 @@ func (m *NoteManager) WriteFilesWithMeta(
 	return m.executeWriteFilesNow(ctx, maker, normReq, effectiveMeta)
 }
 
-func (m *NoteManager) spawnBatchFlushTimer(key batchKey, window time.Duration) {
+func (m *Service) spawnBatchFlushTimer(key batchKey, window time.Duration) {
 	tasks := m.host.Tasks()
 	if tasks == nil {
 		return
@@ -135,7 +135,7 @@ func (m *NoteManager) spawnBatchFlushTimer(key batchKey, window time.Duration) {
 	})
 }
 
-func (m *NoteManager) flushBatchBucket(ctx context.Context, key batchKey) {
+func (m *Service) flushBatchBucket(ctx context.Context, key batchKey) {
 	batch, ok := m.writeBatcher.takeBucket(key)
 	if !ok {
 		return
@@ -155,7 +155,7 @@ func (m *NoteManager) flushBatchBucket(ctx context.Context, key batchKey) {
 }
 
 // FlushPendingWrites flushes all queued OriginWriteBatcher buckets for noteID.
-func (m *NoteManager) FlushPendingWrites(ctx context.Context, noteID protocol.NoteId) {
+func (m *Service) FlushPendingWrites(ctx context.Context, noteID protocol.NoteId) {
 	buckets := m.writeBatcher.takeNoteBuckets(noteID)
 	for _, entry := range buckets {
 		originCopy := entry.batch.meta.Origin
@@ -174,7 +174,7 @@ func (m *NoteManager) FlushPendingWrites(ctx context.Context, noteID protocol.No
 }
 
 // FlushAllPendingWrites flushes all queued OriginWriteBatcher buckets across all notes.
-func (m *NoteManager) FlushAllPendingWrites(ctx context.Context) {
+func (m *Service) FlushAllPendingWrites(ctx context.Context) {
 	buckets := m.writeBatcher.takeAllBuckets()
 	for _, entry := range buckets {
 		originCopy := entry.batch.meta.Origin
@@ -192,7 +192,7 @@ func (m *NoteManager) FlushAllPendingWrites(ctx context.Context) {
 	}
 }
 
-func (m *NoteManager) executeWriteFilesNow(
+func (m *Service) executeWriteFilesNow(
 	ctx context.Context,
 	maker Maker,
 	req protocol.NoteFileWriteRequest,
@@ -236,7 +236,7 @@ func (m *NoteManager) executeWriteFilesNow(
 	var diverted []protocol.Suggestion
 	for _, item := range req.Files {
 		item.Path = strings.TrimSpace(item.Path)
-		if _, err := ValidateNotePath(item.Path); err != nil {
+		if _, err := validateNotePath(item.Path); err != nil {
 			return protocol.NoteFileWriteResult{}, noteRefusedErr(err.Error())
 		}
 		_, touched := humanTouched[item.Path]
@@ -346,7 +346,7 @@ func (m *NoteManager) executeWriteFilesNow(
 	var newTitle *string
 	if sawManifest {
 		if mBytes, ok := freshDisk[ManifestFile]; ok && utf8.Valid(mBytes) {
-			if parsed, pErr := ParseManifest(string(mBytes)); pErr == nil {
+			if parsed, pErr := parseManifest(string(mBytes)); pErr == nil {
 				if trimmed := strings.TrimSpace(parsed.Title); trimmed != "" && trimmed != row.Title {
 					newTitle = &trimmed
 				}
@@ -383,14 +383,14 @@ func (m *NoteManager) executeWriteFilesNow(
 }
 
 // DeleteFileWithMeta deletes one file under structure/ or asset/ and commits the deletion to CRDT + host.
-func (m *NoteManager) DeleteFileWithMeta(
+func (m *Service) DeleteFileWithMeta(
 	ctx context.Context,
 	maker Maker,
 	req protocol.NoteFileDeleteRequest,
 	meta crdt.CommitMeta,
 ) (protocol.NoteFileDeleteResult, error) {
 	path := strings.TrimSpace(req.Path)
-	if _, err := ValidateDeletablePath(path); err != nil {
+	if _, err := validateDeletablePath(path); err != nil {
 		return protocol.NoteFileDeleteResult{}, noteRefusedErr(err.Error())
 	}
 	m.FlushPendingWrites(ctx, req.ID)
@@ -454,7 +454,7 @@ func (m *NoteManager) DeleteFileWithMeta(
 	}, nil
 }
 
-func (m *NoteManager) settleAcceptanceFile(
+func (m *Service) settleAcceptanceFile(
 	ctx context.Context,
 	maker Maker,
 	noteID protocol.NoteId,
@@ -490,7 +490,7 @@ func (m *NoteManager) settleAcceptanceFile(
 	if err != nil {
 		return nil, noteRefusedErr(err.Error())
 	}
-	if err := SettleAcceptanceEdit(&beforeDoc, &afterDoc, dispatched, maker.By, m.host.Now()); err != nil {
+	if err := settleAcceptanceEdit(&beforeDoc, &afterDoc, dispatched, maker.By, m.host.Now()); err != nil {
 		return nil, err
 	}
 	encoded, err := SerializeBaseDocument(&afterDoc)

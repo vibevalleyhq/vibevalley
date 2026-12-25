@@ -7,23 +7,11 @@ import (
 	"unicode/utf16"
 )
 
-// TextMetrics is the measured bounding box of a single line of text in CSS/SVG pixels.
-type TextMetrics struct {
-	Width  float64
-	Height float64
-}
-
-// TextMeasurer is a pluggable text measurement hook so callers (e.g. mygo/ui Painter)
-// can supply exact shaped font metrics while keeping a deterministic pure-Go default.
-type TextMeasurer interface {
-	Measure(text string, fontSize float64, bold bool) TextMetrics
-}
-
 // DefaultTextMeasurer is a deterministic pure-Go ASCII + CJK text measurer.
-type DefaultTextMeasurer struct{}
+type defaultTextMeasurer struct{}
 
 // Measure estimates text width and height for ASCII and CJK strings.
-func (DefaultTextMeasurer) Measure(text string, fontSize float64, bold bool) TextMetrics {
+func (defaultTextMeasurer) Measure(text string, fontSize float64, bold bool) TextMetrics {
 	units := 0.0
 	for _, r := range text {
 		units += charEmWidth(r)
@@ -39,7 +27,7 @@ func (DefaultTextMeasurer) Measure(text string, fontSize float64, bold bool) Tex
 }
 
 // IsWideChar returns whether a rune occupies a full-width CJK/wide cell.
-func IsWideChar(r rune) bool {
+func isWideChar(r rune) bool {
 	cp := uint32(r)
 	return (cp >= 0x1100 && cp <= 0x115F) ||
 		(cp >= 0x2329 && cp <= 0x232A) ||
@@ -64,7 +52,7 @@ const (
 )
 
 func inlineCharWidthXHeight(r rune) float64 {
-	if IsWideChar(r) {
+	if isWideChar(r) {
 		return 2.0
 	}
 	if strings.ContainsRune(inlineNarrowChars, r) {
@@ -81,7 +69,7 @@ func inlineCharWidthXHeight(r rune) float64 {
 
 // BoundaryAtX returns the UTF-16 code-unit boundary in line nearest to x points
 // from its start, given a font's xHeight.
-func BoundaryAtX(line string, x, xHeight float64) uint32 {
+func boundaryAtX(line string, x, xHeight float64) uint32 {
 	if !isFinite(x) || !isFinite(xHeight) || x <= 0.0 || xHeight <= 0.0 {
 		return 0
 	}
@@ -110,7 +98,7 @@ func charEmWidth(r rune) float64 {
 	if unicode.IsControl(r) {
 		return 0.0
 	}
-	if IsWideChar(r) {
+	if isWideChar(r) {
 		cp := uint32(r)
 		if cp >= 0x1F300 && cp <= 0x1FAFF {
 			return 1.15
@@ -150,9 +138,9 @@ func isKinsokuNoLineStart(r rune) bool {
 
 // WrapText wraps text to fit maxWidth, breaking on spaces for Latin text and
 // per-character (with kinsoku punctuation rules) for CJK text.
-func WrapText(text string, maxWidth, fontSize float64, bold bool, measurer TextMeasurer) []string {
+func wrapText(text string, maxWidth, fontSize float64, bold bool, measurer TextMeasurer) []string {
 	if measurer == nil {
-		measurer = DefaultTextMeasurer{}
+		measurer = defaultTextMeasurer{}
 	}
 	trimmed := strings.TrimSpace(text)
 	if trimmed == "" {
@@ -183,7 +171,7 @@ func wrapParagraph(text string, maxWidth, fontSize float64, bold bool, measurer 
 				current.Reset()
 			}
 			tokens = append(tokens, " ")
-		} else if IsWideChar(r) {
+		} else if isWideChar(r) {
 			if current.Len() > 0 {
 				tokens = append(tokens, current.String())
 				current.Reset()
@@ -251,9 +239,9 @@ func wrapParagraph(text string, maxWidth, fontSize float64, bold bool, measurer 
 }
 
 // TruncateText truncates text with an ellipsis (`…`) so it fits within maxWidth.
-func TruncateText(text string, maxWidth, fontSize float64, bold bool, measurer TextMeasurer) string {
+func truncateText(text string, maxWidth, fontSize float64, bold bool, measurer TextMeasurer) string {
 	if measurer == nil {
-		measurer = DefaultTextMeasurer{}
+		measurer = defaultTextMeasurer{}
 	}
 	if measurer.Measure(text, fontSize, bold).Width <= maxWidth {
 		return text

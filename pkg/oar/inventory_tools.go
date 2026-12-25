@@ -18,22 +18,10 @@ import (
 
 const inventoryProbeTimeout = 15 * time.Second
 
-// ToolEntry describes one tool discovered for a runtime without running a model turn.
-type ToolEntry struct {
-	Name        string          `json:"name"`
-	Description string          `json:"description,omitempty"`
-	McpServerID string          `json:"mcpServerId,omitempty"`
-	Source      string          `json:"source,omitempty"`
-	Enabled     *bool           `json:"enabled,omitempty"`
-	Active      *bool           `json:"active,omitempty"`
-	Loaded      *bool           `json:"loaded,omitempty"`
-	InputSchema json.RawMessage `json:"inputSchema,omitempty"`
-}
-
 // DiscoverTools queries the 4th native inventory (tools) for runtimeID without sending any model prompt.
 // For Pi (when executable is available), it queries `pi --mode rpc --no-session` (`ViewRegistered`).
 // For MCP-configured runtimes, it queries configured local stdio MCP servers via `tools/list` (`ViewMcpOnly`).
-func DiscoverTools(ctx context.Context, runtimeID string, opts InventoryOptions) InventoryResult[ToolEntry] {
+func discoverToolsImpl(ctx context.Context, runtimeID string, opts InventoryOptions) InventoryResult[ToolEntry] {
 	now := core.NowMs()
 	cwd, home, err := resolveInventoryDirs(opts)
 	if err != nil {

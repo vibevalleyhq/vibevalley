@@ -81,16 +81,15 @@ func (d *sseDecoder) feedLine(line string) (sseEvent, bool) {
 	return sseEvent{}, false
 }
 
-func (m Moss) streamSSE(
+func (m intMoss) streamSSE(
 	ctx context.Context,
 	key, path string,
 	rawBody []byte,
 	timeout time.Duration,
 	maxEventBytes, maxWireBytes int,
 	rejectedNotFound []string,
-	stop *Stop,
-	handle func(ev sseEvent) (done bool, err *StreamError),
-) *StreamError {
+	stop *intStop, handle func(ev sseEvent) (done bool, err *streamError),
+) *streamError {
 	started := time.Now()
 	resp, verr := m.send(ctx, vendorCall{
 		key:         key,
@@ -103,19 +102,19 @@ func (m Moss) streamSSE(
 		stop:        stop,
 	}, "text/event-stream")
 	if verr != nil {
-		return &StreamError{Vendor: verr}
+		return &streamError{Vendor: verr}
 	}
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.Status < 200 || resp.Status >= 300 {
-		raw, rerr := ReadMax(resp.Body, 1<<20, stop)
+		raw, rerr := readMax(resp.Body, 1<<20, stop)
 		if rerr != nil {
-			return &StreamError{Vendor: rerr}
+			return &streamError{Vendor: rerr}
 		}
-		return &StreamError{Vendor: classifyHTTPStatus(resp.Status, raw, rejectedNotFound, false)}
+		return &streamError{Vendor: classifyHTTPStatus(resp.Status, raw, rejectedNotFound, false)}
 	}
 	if resp.MediaType() != "text/event-stream" {
-		return &StreamError{Vendor: invalidResponseErr()}
+		return &streamError{Vendor: invalidResponseErr()}
 	}
 
 	dec := sseDecoder{maxLine: maxEventBytes}
@@ -123,14 +122,14 @@ func (m Moss) streamSSE(
 	total := 0
 	count := 0
 	done := false
-	tooLarge := func() *StreamError { return &StreamError{Vendor: newVendorError(ReasonTooLarge, OutcomeUnknown)} }
+	tooLarge := func() *streamError { return &streamError{Vendor: newVendorError(reasonTooLarge, outcomeUnknown)} }
 
 	for {
 		if stop != nil && stop.Aborted() {
-			return &StreamError{Stopped: true}
+			return &streamError{Stopped: true}
 		}
 		if time.Since(started) > timeout {
-			return &StreamError{Vendor: newVendorError(ReasonTimeout, OutcomeUnknown)}
+			return &streamError{Vendor: newVendorError(reasonTimeout, outcomeUnknown)}
 		}
 		n, err := resp.Body.Read(buf)
 		if n > 0 {
@@ -144,7 +143,7 @@ func (m Moss) streamSSE(
 			}
 			for _, ev := range events {
 				if ev.retry {
-					return &StreamError{Vendor: invalidResponseErr()}
+					return &streamError{Vendor: invalidResponseErr()}
 				}
 				if ev.data == "" && ev.event == "" {
 					continue
@@ -173,23 +172,23 @@ func (m Moss) streamSSE(
 			break
 		}
 		if err != nil {
-			return &StreamError{Vendor: newVendorError(ReasonNetwork, OutcomeUnknown)}
+			return &streamError{Vendor: newVendorError(reasonNetwork, outcomeUnknown)}
 		}
 	}
 	if !done {
-		return &StreamError{Vendor: invalidResponseErr()}
+		return &streamError{Vendor: invalidResponseErr()}
 	}
 	return nil
 }
 
 // SpeechStream streams SSE speech events from POST /audio/speech into emit.
-func (m Moss) SpeechStream(ctx context.Context, key string, body MossBody, stop *Stop, emit func(SpeechVendorEvent) error) *StreamError {
+func (m intMoss) SpeechStream(ctx context.Context, key string, body mossBody, stop *intStop, emit func(speechVendorEvent) error) *streamError {
 	if !isFlashSpeechModel(body.model) || body.fmt != "pcm" {
-		return &StreamError{Vendor: invalidInputErr()}
+		return &streamError{Vendor: invalidInputErr()}
 	}
 	var payload wireSpeechPayload
 	if err := json.Unmarshal(body.raw, &payload); err != nil {
-		return &StreamError{Vendor: invalidInputErr()}
+		return &streamError{Vendor: invalidInputErr()}
 	}
 	f := false
 	payload.DeliveryMethod = ""
@@ -203,7 +202,7 @@ func (m Moss) SpeechStream(ctx context.Context, key string, body MossBody, stop 
 		audio int
 		task  bool
 	)
-	return m.streamSSE(ctx, key, "/audio/speech", raw, 300*time.Second, 1<<20, 192<<20, []string{"voice_not_found"}, stop, func(ev sseEvent) (bool, *StreamError) {
+	return m.streamSSE(ctx, key, "/audio/speech", raw, 300*time.Second, 1<<20, 192<<20, []string{"voice_not_found"}, stop, func(ev sseEvent) (bool, *streamError) {
 		var wire struct {
 			Type       string          `json:"type"`
 			TaskID     string          `json:"task_id"`
@@ -220,19 +219,19 @@ func (m Moss) SpeechStream(ctx context.Context, key string, body MossBody, stop 
 			} `json:"meta_info"`
 		}
 		if err := json.Unmarshal([]byte(ev.data), &wire); err != nil {
-			return false, &StreamError{Vendor: invalidResponseErr()}
+			return false, &streamError{Vendor: invalidResponseErr()}
 		}
 		if ev.event != "" && ev.event != "message" && ev.event != wire.Type {
-			return false, &StreamError{Vendor: invalidResponseErr()}
+			return false, &streamError{Vendor: invalidResponseErr()}
 		}
 		switch wire.Type {
 		case "task.created":
-			if task || frame != 0 || !AudioIDOK(wire.TaskID) {
-				return false, &StreamError{Vendor: invalidResponseErr()}
+			if task || frame != 0 || !audioIDOK(wire.TaskID) {
+				return false, &streamError{Vendor: invalidResponseErr()}
 			}
 			task = true
-			if err := emit(SpeechVendorEvent{Kind: "task_created", TaskID: wire.TaskID}); err != nil {
-				return false, &StreamError{Mine: err.Error()}
+			if err := emit(speechVendorEvent{Kind: "task_created", TaskID: wire.TaskID}); err != nil {
+				return false, &streamError{Mine: err.Error()}
 			}
 			return false, nil
 		case "speech.created":
@@ -240,57 +239,57 @@ func (m Moss) SpeechStream(ctx context.Context, key string, body MossBody, stop 
 				wire.SampleRate < 8000 || wire.SampleRate > 192000 ||
 				wire.Channels < 1 || wire.Channels > 8 ||
 				(wire.BitDepth != 8 && wire.BitDepth != 16 && wire.BitDepth != 24 && wire.BitDepth != 32) {
-				return false, &StreamError{Vendor: invalidResponseErr()}
+				return false, &streamError{Vendor: invalidResponseErr()}
 			}
 			frame = wire.Channels * wire.BitDepth / 8
-			if err := emit(SpeechVendorEvent{Kind: "created", SampleRate: wire.SampleRate, Channels: wire.Channels, BitDepth: wire.BitDepth}); err != nil {
-				return false, &StreamError{Mine: err.Error()}
+			if err := emit(speechVendorEvent{Kind: "created", SampleRate: wire.SampleRate, Channels: wire.Channels, BitDepth: wire.BitDepth}); err != nil {
+				return false, &streamError{Mine: err.Error()}
 			}
 			return false, nil
 		case "speech.audio.delta":
 			cleaned := strings.NewReplacer("\n", "", "\r", "").Replace(wire.Audio)
 			if frame == 0 || cleaned == "" {
-				return false, &StreamError{Vendor: invalidResponseErr()}
+				return false, &streamError{Vendor: invalidResponseErr()}
 			}
 			decoded, err := base64.StdEncoding.DecodeString(cleaned)
 			if err != nil || len(decoded) == 0 {
-				return false, &StreamError{Vendor: invalidResponseErr()}
+				return false, &streamError{Vendor: invalidResponseErr()}
 			}
 			audio += len(decoded)
 			if len(decoded) > 512<<10 || audio > 128<<20 {
-				return false, &StreamError{Vendor: newVendorError(ReasonTooLarge, OutcomeUnknown)}
+				return false, &streamError{Vendor: newVendorError(reasonTooLarge, outcomeUnknown)}
 			}
-			if err := emit(SpeechVendorEvent{Kind: "delta", Audio: decoded}); err != nil {
-				return false, &StreamError{Mine: err.Error()}
+			if err := emit(speechVendorEvent{Kind: "delta", Audio: decoded}); err != nil {
+				return false, &streamError{Mine: err.Error()}
 			}
 			return false, nil
 		case "speech.audio.done":
 			if frame == 0 || audio == 0 || audio%int(frame) != 0 {
-				return false, &StreamError{Vendor: invalidResponseErr()}
+				return false, &streamError{Vendor: invalidResponseErr()}
 			}
 			usage, _ := convertAudioUsage(wire.Usage)
 			var dur *float64
 			if wire.MetaInfo != nil && wire.MetaInfo.Performance != nil {
 				dur = wire.MetaInfo.Performance.AudioDurationS
 			}
-			if err := emit(SpeechVendorEvent{Kind: "done", Usage: usage, Duration: dur}); err != nil {
-				return false, &StreamError{Mine: err.Error()}
+			if err := emit(speechVendorEvent{Kind: "done", Usage: usage, Duration: dur}); err != nil {
+				return false, &streamError{Mine: err.Error()}
 			}
 			return true, nil
 		default:
-			return false, &StreamError{Vendor: invalidResponseErr()}
+			return false, &streamError{Vendor: invalidResponseErr()}
 		}
 	})
 }
 
 // TranscriptionStream streams SSE transcription events from POST /audio/transcriptions into emit.
-func (m Moss) TranscriptionStream(ctx context.Context, key string, body MossBody, stop *Stop, emit func(TranscriptionVendorEvent) error) *StreamError {
-	if !StreamsTranscripts(body) {
-		return &StreamError{Vendor: invalidInputErr()}
+func (m intMoss) TranscriptionStream(ctx context.Context, key string, body mossBody, stop *intStop, emit func(transcriptionVendorEvent) error) *streamError {
+	if !streamsTranscripts(body) {
+		return &streamError{Vendor: invalidInputErr()}
 	}
 	var payload wireTranscriptionPayload
 	if err := json.Unmarshal(body.raw, &payload); err != nil {
-		return &StreamError{Vendor: invalidInputErr()}
+		return &streamError{Vendor: invalidInputErr()}
 	}
 	payload.ResponseFormat = "verbose_json"
 	payload.Stream = true
@@ -299,7 +298,7 @@ func (m Moss) TranscriptionStream(ctx context.Context, key string, body MossBody
 
 	first := true
 	deltas, segLen, segs := 0, 0, 0
-	return m.streamSSE(ctx, key, "/audio/transcriptions", raw, 900*time.Second, 4<<20, 32<<20, nil, stop, func(ev sseEvent) (bool, *StreamError) {
+	return m.streamSSE(ctx, key, "/audio/transcriptions", raw, 900*time.Second, 4<<20, 32<<20, nil, stop, func(ev sseEvent) (bool, *streamError) {
 		isFirst := first
 		first = false
 		var wire struct {
@@ -315,19 +314,19 @@ func (m Moss) TranscriptionStream(ctx context.Context, key string, body MossBody
 			Usage        *wireAudioUsage `json:"usage"`
 		}
 		if err := json.Unmarshal([]byte(ev.data), &wire); err != nil {
-			return false, &StreamError{Vendor: invalidResponseErr()}
+			return false, &streamError{Vendor: invalidResponseErr()}
 		}
 		if ev.event != "" && ev.event != "message" && ev.event != wire.Type {
-			return false, &StreamError{Vendor: invalidResponseErr()}
+			return false, &streamError{Vendor: invalidResponseErr()}
 		}
-		tooLarge := func() *StreamError { return &StreamError{Vendor: newVendorError(ReasonTooLarge, OutcomeUnknown)} }
+		tooLarge := func() *streamError { return &streamError{Vendor: newVendorError(reasonTooLarge, outcomeUnknown)} }
 		switch wire.Type {
 		case "task.created":
-			if !isFirst || !AudioIDOK(wire.TaskID) {
-				return false, &StreamError{Vendor: invalidResponseErr()}
+			if !isFirst || !audioIDOK(wire.TaskID) {
+				return false, &streamError{Vendor: invalidResponseErr()}
 			}
-			if err := emit(TranscriptionVendorEvent{Kind: "task_created", TaskID: wire.TaskID}); err != nil {
-				return false, &StreamError{Mine: err.Error()}
+			if err := emit(transcriptionVendorEvent{Kind: "task_created", TaskID: wire.TaskID}); err != nil {
+				return false, &streamError{Mine: err.Error()}
 			}
 			return false, nil
 		case "transcript.text.delta":
@@ -335,14 +334,14 @@ func (m Moss) TranscriptionStream(ctx context.Context, key string, body MossBody
 			if deltas > 1<<20 {
 				return false, tooLarge()
 			}
-			if err := emit(TranscriptionVendorEvent{Kind: "delta", Delta: wire.Delta}); err != nil {
-				return false, &StreamError{Mine: err.Error()}
+			if err := emit(transcriptionVendorEvent{Kind: "delta", Delta: wire.Delta}); err != nil {
+				return false, &streamError{Mine: err.Error()}
 			}
 			return false, nil
 		case "transcript.segment.done":
 			seg, ok := convertSegment(wire.Speaker, wire.Text, wire.Start, wire.End)
 			if !ok {
-				return false, &StreamError{Vendor: invalidResponseErr()}
+				return false, &streamError{Vendor: invalidResponseErr()}
 			}
 			segLen += utf16Len(seg.Text)
 			segs++
@@ -350,8 +349,8 @@ func (m Moss) TranscriptionStream(ctx context.Context, key string, body MossBody
 				return false, tooLarge()
 			}
 			usage, _ := convertAudioUsage(wire.SessionUsage)
-			if err := emit(TranscriptionVendorEvent{Kind: "segment", Index: wire.ContentIndex, Segment: &seg, Usage: usage}); err != nil {
-				return false, &StreamError{Mine: err.Error()}
+			if err := emit(transcriptionVendorEvent{Kind: "segment", Index: wire.ContentIndex, Segment: &seg, Usage: usage}); err != nil {
+				return false, &streamError{Mine: err.Error()}
 			}
 			return false, nil
 		case "transcript.text.done":
@@ -359,12 +358,12 @@ func (m Moss) TranscriptionStream(ctx context.Context, key string, body MossBody
 				return false, tooLarge()
 			}
 			usage, _ := convertAudioUsage(wire.Usage)
-			if err := emit(TranscriptionVendorEvent{Kind: "done", Text: wire.Text, Usage: usage}); err != nil {
-				return false, &StreamError{Mine: err.Error()}
+			if err := emit(transcriptionVendorEvent{Kind: "done", Text: wire.Text, Usage: usage}); err != nil {
+				return false, &streamError{Mine: err.Error()}
 			}
 			return true, nil
 		default:
-			return false, &StreamError{Vendor: invalidResponseErr()}
+			return false, &streamError{Vendor: invalidResponseErr()}
 		}
 	})
 }

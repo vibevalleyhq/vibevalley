@@ -7,7 +7,7 @@ import (
 )
 
 // EncodeElementRaw encodes el to its canonical compacted wire JSON bytes.
-func EncodeElementRaw(el *ElementRecord) json.RawMessage {
+func encodeElementRawImpl(el *ElementRecord) json.RawMessage {
 	wire := wireElement{
 		ID:      new(string(el.ID)),
 		GroupID: cloneStrPtr(el.GroupID),
@@ -253,7 +253,7 @@ func EncodeElementRaw(el *ElementRecord) json.RawMessage {
 }
 
 // EncodeElementJSON encodes el to a compacted canonical wire JSON string.
-func EncodeElementJSON(el *ElementRecord) string {
+func encodeElementJSON(el *ElementRecord) string {
 	raw := EncodeElementRaw(el)
 	if len(raw) == 0 {
 		return "{}"
@@ -277,9 +277,9 @@ func (el *ElementRecord) UnmarshalJSON(data []byte) error {
 }
 
 // EncodeElementWrite creates a Set write input for el.
-func EncodeElementWrite(el *ElementRecord, includeIfRev bool) WhiteboardWriteInput {
+func encodeElementWrite(el *ElementRecord, includeIfRev bool) WhiteboardWriteInput {
 	kind := EntryKindJson
-	val := EncodeElementJSON(el)
+	val := encodeElementJSON(el)
 	var ifRev *int64
 	if includeIfRev && el.Rev > 0 {
 		ifRev = new(el.Rev)
@@ -294,7 +294,7 @@ func EncodeElementWrite(el *ElementRecord, includeIfRev bool) WhiteboardWriteInp
 }
 
 // EncodeElementPatch creates an RFC 7396 merge Patch write input between before and after.
-func EncodeElementPatch(before, after *ElementRecord, includeIfRev bool) WhiteboardWriteInput {
+func encodeElementPatch(before, after *ElementRecord, includeIfRev bool) WhiteboardWriteInput {
 	prev := EncodeElementRaw(before)
 	next := EncodeElementRaw(after)
 	diff := jsonMergeDiff(prev, next)
@@ -314,7 +314,7 @@ func EncodeElementPatch(before, after *ElementRecord, includeIfRev bool) Whitebo
 }
 
 // EncodeElementDelete creates a Delete write input for id.
-func EncodeElementDelete(id ElementID, rev int64, includeIfRev bool) WhiteboardWriteInput {
+func encodeElementDelete(id ElementID, rev int64, includeIfRev bool) WhiteboardWriteInput {
 	var ifRev *int64
 	if includeIfRev && rev > 0 {
 		ifRev = new(rev)
@@ -327,8 +327,8 @@ func EncodeElementDelete(id ElementID, rev int64, includeIfRev bool) WhiteboardW
 }
 
 // EncodeMetaWrite creates a Set write input for board/meta.
-func EncodeMetaWrite(meta *BoardMeta) WhiteboardWriteInput {
-	gridRaw, _ := json.Marshal(GridStyleStr(meta.Grid))
+func encodeMetaWrite(meta *BoardMeta) WhiteboardWriteInput {
+	gridRaw, _ := json.Marshal(gridStyleStr(meta.Grid))
 	wire := wireMeta{
 		Title:      new(meta.Title),
 		Grid:       gridRaw,
@@ -349,7 +349,7 @@ func EncodeMetaWrite(meta *BoardMeta) WhiteboardWriteInput {
 }
 
 // EncodePresenceWrite creates a Set write input for presence/<id>.
-func EncodePresenceWrite(presence *Presence) WhiteboardWriteInput {
+func encodePresenceWrite(presence *Presence) WhiteboardWriteInput {
 	colorStr := presence.Color.String()
 	if presence.CustomColor != nil {
 		colorStr = *presence.CustomColor
@@ -362,7 +362,7 @@ func EncodePresenceWrite(presence *Presence) WhiteboardWriteInput {
 	for i, id := range presence.SelectedIDs {
 		selIDs[i] = string(id)
 	}
-	wire := WirePresence{
+	wire := wirePresence{
 		ID:          new(presence.ID),
 		Name:        new(presence.Name),
 		Color:       new(colorStr),

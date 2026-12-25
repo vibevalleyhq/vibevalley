@@ -9,19 +9,19 @@ import (
 )
 
 // DecodeError is returned when an inbound MOSS realtime text frame exceeds TextFrameMax or is malformed.
-type DecodeError struct {
+type decodeError struct {
 	TooLarge bool
 	Size     int
 	Action   string
 	Reason   string
 }
 
-func (e *DecodeError) Error() string {
+func (e *decodeError) Error() string {
 	if e == nil {
 		return ""
 	}
 	if e.TooLarge {
-		return fmt.Sprintf("MOSS text frame is %d bytes, over the %d-byte cap", e.Size, TextFrameMax)
+		return fmt.Sprintf("MOSS text frame is %d bytes, over the %d-byte cap", e.Size, textFrameMax)
 	}
 	return fmt.Sprintf("MOSS sent an unreadable `%s` frame: %s", e.Action, e.Reason)
 }
@@ -193,7 +193,7 @@ type closingData struct {
 
 type closedData struct {
 	sessionID string
-	usage     SessionUsage
+	usage     sessionUsage
 }
 
 type liveErrorFrameData struct {
@@ -359,8 +359,8 @@ func actionOf(raw string) string {
 }
 
 func decodeServerEvent(raw string) (serverEvent, error) {
-	if len(raw) > TextFrameMax {
-		return serverEvent{}, &DecodeError{TooLarge: true, Size: len(raw)}
+	if len(raw) > textFrameMax {
+		return serverEvent{}, &decodeError{TooLarge: true, Size: len(raw)}
 	}
 	var env struct {
 		Action *string         `json:"action"`
@@ -371,14 +371,14 @@ func decodeServerEvent(raw string) (serverEvent, error) {
 		if act == "" {
 			act = "?"
 		}
-		return serverEvent{}, &DecodeError{Action: act, Reason: err.Error()}
+		return serverEvent{}, &decodeError{Action: act, Reason: err.Error()}
 	}
 	if env.Action == nil {
-		return serverEvent{}, &DecodeError{Action: "?", Reason: "missing field `action`"}
+		return serverEvent{}, &decodeError{Action: "?", Reason: "missing field `action`"}
 	}
 	act := *env.Action
 	malformed := func(reason string) error {
-		return &DecodeError{Action: act, Reason: reason}
+		return &decodeError{Action: act, Reason: reason}
 	}
 	hasData := len(bytes.TrimSpace(env.Data)) > 0 && !bytes.Equal(bytes.TrimSpace(env.Data), []byte("null"))
 
@@ -757,7 +757,7 @@ func decodeServerEvent(raw string) (serverEvent, error) {
 		if hasData {
 			var payload struct {
 				SessionID string       `json:"session_id"`
-				Usage     SessionUsage `json:"usage"`
+				Usage     sessionUsage `json:"usage"`
 			}
 			if err := json.Unmarshal(env.Data, &payload); err != nil {
 				return serverEvent{}, malformed(err.Error())

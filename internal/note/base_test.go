@@ -50,7 +50,7 @@ func baseFiles(t *testing.T, doc *BaseDocument) map[string][]byte {
 
 func projectDoc(t *testing.T, id protocol.NoteId, doc *BaseDocument, sheetID, viewID, query *string) protocol.BaseViewSnapshot {
 	t.Helper()
-	snap, err := ProjectBaseView(id, baseFiles(t, doc), protocol.BaseViewRequest{
+	snap, err := projectBaseView(id, baseFiles(t, doc), protocol.BaseViewRequest{
 		ID:      id,
 		SheetId: sheetID,
 		ViewId:  viewID,
@@ -118,38 +118,38 @@ func TestRegressionCardsSkipEmptyUntickedAndUnrated(t *testing.T) {
 	numZero := NumberCell(0.0)
 	numThree := NumberCell(3.0)
 
-	if CardShowsCell(protocol.BaseColumnKindText, nil) {
+	if cardShowsCell(protocol.BaseColumnKindText, nil) {
 		t.Fatal("nil text cell should not show")
 	}
-	if CardShowsCell(protocol.BaseColumnKindText, &blank) {
+	if cardShowsCell(protocol.BaseColumnKindText, &blank) {
 		t.Fatal("blank text cell should not show")
 	}
-	if !CardShowsCell(protocol.BaseColumnKindText, &nonEmpty) {
+	if !cardShowsCell(protocol.BaseColumnKindText, &nonEmpty) {
 		t.Fatal("non-empty text cell should show")
 	}
-	if CardShowsCell(protocol.BaseColumnKindCheckbox, &boolFalse) {
+	if cardShowsCell(protocol.BaseColumnKindCheckbox, &boolFalse) {
 		t.Fatal("unticked checkbox should not show")
 	}
-	if !CardShowsCell(protocol.BaseColumnKindCheckbox, &boolTrue) {
+	if !cardShowsCell(protocol.BaseColumnKindCheckbox, &boolTrue) {
 		t.Fatal("ticked checkbox should show")
 	}
-	if CardShowsCell(protocol.BaseColumnKindRating, &numZero) {
+	if cardShowsCell(protocol.BaseColumnKindRating, &numZero) {
 		t.Fatal("unrated rating should not show")
 	}
-	if !CardShowsCell(protocol.BaseColumnKindRating, &numThree) {
+	if !cardShowsCell(protocol.BaseColumnKindRating, &numThree) {
 		t.Fatal("positive rating should show")
 	}
-	if !CardShowsCell(protocol.BaseColumnKindNumber, &numZero) {
+	if !cardShowsCell(protocol.BaseColumnKindNumber, &numZero) {
 		t.Fatal("zero number cell should show")
 	}
 }
 
 func TestRegressionDateBoundsCJKByteBoundary(t *testing.T) {
-	got := DateBounds("2026-11-3发布")
+	got := dateBounds("2026-11-3发布")
 	if got.IsRange || got.Start != nil || got.End != nil {
 		t.Fatalf("expected empty date bounds, got %+v", got)
 	}
-	got2 := DateBounds("2026-11-30 发布")
+	got2 := dateBounds("2026-11-30 发布")
 	if got2.Start == nil || *got2.Start != "2026-11-30" {
 		t.Fatalf("expected 2026-11-30, got %+v", got2)
 	}
@@ -157,52 +157,52 @@ func TestRegressionDateBoundsCJKByteBoundary(t *testing.T) {
 
 func TestRegressionCellItemsKeepDataImageURIsWhole(t *testing.T) {
 	dataURI := "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ"
-	if got := CellItems(TextCell(dataURI)); !reflect.DeepEqual(got, []string{dataURI}) {
+	if got := cellItems(TextCell(dataURI)); !reflect.DeepEqual(got, []string{dataURI}) {
 		t.Fatalf("data URI split unexpectedly: %v", got)
 	}
-	if got := CellItems(TextCell("asset/a.png, asset/b.png")); !reflect.DeepEqual(got, []string{"asset/a.png", "asset/b.png"}) {
+	if got := cellItems(TextCell("asset/a.png, asset/b.png")); !reflect.DeepEqual(got, []string{"asset/a.png", "asset/b.png"}) {
 		t.Fatalf("comma list mismatch: %v", got)
 	}
 	stringsCell := protocol.BaseCellValue{Tag: protocol.BaseCellValueTagStrings, Strings: []string{dataURI, ""}}
-	if got := CellItems(stringsCell); !reflect.DeepEqual(got, []string{dataURI}) {
+	if got := cellItems(stringsCell); !reflect.DeepEqual(got, []string{dataURI}) {
 		t.Fatalf("strings cell mismatch: %v", got)
 	}
 }
 
 func TestCellCoercionsDateBoundsAndRowTitles(t *testing.T) {
 	dataURI := "data:image/png;base64,AAA,BBB"
-	if got := CellItems(TextCell(dataURI)); !reflect.DeepEqual(got, []string{dataURI}) {
+	if got := cellItems(TextCell(dataURI)); !reflect.DeepEqual(got, []string{dataURI}) {
 		t.Fatalf("got %v", got)
 	}
-	if got := CellItems(TextCell(" a.png, ,b.png ")); !reflect.DeepEqual(got, []string{"a.png", "b.png"}) {
+	if got := cellItems(TextCell(" a.png, ,b.png ")); !reflect.DeepEqual(got, []string{"a.png", "b.png"}) {
 		t.Fatalf("got %v", got)
 	}
-	if got := CellItems(protocol.BaseCellValue{Tag: protocol.BaseCellValueTagStrings, Strings: []string{" x ", ""}}); !reflect.DeepEqual(got, []string{"x"}) {
+	if got := cellItems(protocol.BaseCellValue{Tag: protocol.BaseCellValueTagStrings, Strings: []string{" x ", ""}}); !reflect.DeepEqual(got, []string{"x"}) {
 		t.Fatalf("got %v", got)
 	}
 
-	r := DateBounds("2026-11-23 -> 2026-11-26")
+	r := dateBounds("2026-11-23 -> 2026-11-26")
 	if !r.IsRange || r.Start == nil || *r.Start != "2026-11-23" || r.End == nil || *r.End != "2026-11-26" {
 		t.Fatalf("unexpected range: %+v", r)
 	}
-	if b := DateBounds("2026-11-23 .. bad"); b.End != nil {
+	if b := dateBounds("2026-11-23 .. bad"); b.End != nil {
 		t.Fatalf("expected nil end, got %+v", b)
 	}
-	if b := DateBounds("2026-11-23 → 2026-11-26"); b.IsRange {
+	if b := dateBounds("2026-11-23 → 2026-11-26"); b.IsRange {
 		t.Fatalf("unicode arrow should not be range: %+v", b)
 	}
-	if b := DateBounds("  "); b.IsRange || b.Start != nil || b.End != nil {
+	if b := dateBounds("  "); b.IsRange || b.Start != nil || b.End != nil {
 		t.Fatalf("blank should be empty bounds: %+v", b)
 	}
 
 	row := trow("r1", 0, map[string]protocol.BaseCellValue{"c_title": TextCell("  Alpha ")})
-	if got := RowTitle(&row, new("c_title")); got != "Alpha" {
+	if got := rowTitle(&row, new("c_title")); got != "Alpha" {
 		t.Fatalf("expected Alpha, got %q", got)
 	}
-	if got := RowTitle(&row, new("c_missing")); got != "r1" {
+	if got := rowTitle(&row, new("c_missing")); got != "r1" {
 		t.Fatalf("expected r1, got %q", got)
 	}
-	if got := RowTitle(&row, nil); got != "r1" {
+	if got := rowTitle(&row, nil); got != "r1" {
 		t.Fatalf("expected r1, got %q", got)
 	}
 }
@@ -280,7 +280,7 @@ func TestProjectsFilteredSortedGroupedAndSummarizedSnapshot(t *testing.T) {
 		t.Fatalf("unexpected summaries: %+v", snap.Summaries)
 	}
 
-	prompt := FormatAgentPrompt("Evaluate {{Title}} ({{c_score}})", &doc.Sheets[0], &doc.Sheets[0].Rows[0])
+	prompt := formatAgentPrompt("Evaluate {{Title}} ({{c_score}})", &doc.Sheets[0], &doc.Sheets[0].Rows[0])
 	if prompt != "Evaluate Alpha (10)" {
 		t.Fatalf("unexpected prompt: %q", prompt)
 	}
@@ -383,7 +383,7 @@ func TestEvaluatesFormulasNoteRefAndPageNoteIDLinks(t *testing.T) {
 		t.Fatalf("expected n_child_page, got %s", gotR1.NoteId)
 	}
 	cRef := gotR1.Cells["c_ref"]
-	if CellAsText(cRef) != "n_linked" || CellIsEmpty(&cRef) {
+	if CellAsText(cRef) != "n_linked" || cellIsEmpty(&cRef) {
 		t.Fatalf("unexpected c_ref: %+v", cRef)
 	}
 	if CellAsText(gotR1.Cells["f_total"]) != "60" {
@@ -413,7 +413,7 @@ func TestEvaluatesFormulasNoteRefAndPageNoteIDLinks(t *testing.T) {
 		t.Fatalf("expected 62.5, got %s", snap.Summaries[0].Value)
 	}
 
-	links := ExtractBaseLinks(files)
+	links := extractBaseLinks(files)
 	hasChild, hasLinked := false, false
 	for _, l := range links {
 		if l.Kind == protocol.EntityKindNote && l.ID == "n_child_page" {
@@ -599,7 +599,7 @@ func TestRegressionBoardLanesCarryDropCellForEveryGroupableKind(t *testing.T) {
 		return protocol.BaseGroupSnapshot{}
 	}
 
-	tags := BuildBaseGroups(columns, rows, new("tags"), false)
+	tags := buildBaseGroups(columns, rows, new("tags"), false)
 	uiLane := findLane(tags, "ui")
 	if !reflect.DeepEqual(uiLane.RowIds, []string{"r1"}) {
 		t.Fatalf("ui lane rowIds: %v", uiLane.RowIds)
@@ -616,13 +616,13 @@ func TestRegressionBoardLanesCarryDropCellForEveryGroupableKind(t *testing.T) {
 		t.Fatalf("unexpected uncategorized lane: %+v", noneLane)
 	}
 
-	owners := BuildBaseGroups(columns, rows, new("owner"), false)
+	owners := buildBaseGroups(columns, rows, new("owner"), false)
 	lz := findLane(owners, "laozhou")
 	if lz.Cell == nil || lz.Cell.Tag != protocol.BaseCellValueTagAgentRef || lz.Cell.AgentId != "laozhou" {
 		t.Fatalf("unexpected owner lane cell: %+v", lz.Cell)
 	}
 
-	points := BuildBaseGroups(columns, rows, new("points"), false)
+	points := buildBaseGroups(columns, rows, new("points"), false)
 	three := findLane(points, "3")
 	if three.Cell != nil || three.Uncategorized {
 		t.Fatalf("number lane should not be a drop target: %+v", three)
@@ -634,7 +634,7 @@ func TestUpsertRowClearsListedCellsAfterSettingOthers(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ParseBaseDocument: %v", err)
 	}
-	if _, _, err := UpsertRow(&doc, protocol.BaseUpsertRowRequest{
+	if _, _, err := upsertRow(&doc, protocol.BaseUpsertRowRequest{
 		ID:      "n1",
 		SheetId: new("s1"),
 		RowId:   new("r1"),
@@ -645,7 +645,7 @@ func TestUpsertRowClearsListedCellsAfterSettingOthers(t *testing.T) {
 	}, 1, "r1"); err != nil {
 		t.Fatalf("insert: %v", err)
 	}
-	if _, _, err := UpsertRow(&doc, protocol.BaseUpsertRowRequest{
+	if _, _, err := upsertRow(&doc, protocol.BaseUpsertRowRequest{
 		ID:         "n1",
 		SheetId:    new("s1"),
 		RowId:      new("r1"),
@@ -700,32 +700,32 @@ func TestMultiViewRulesMatchSharedRustTSGoldenFixture(t *testing.T) {
 		t.Fatalf("parse base.golden.json: %v", err)
 	}
 
-	gotKeep := BuildBaseGroups(fixture.Columns, fixture.Rows, new("status"), false)
+	gotKeep := buildBaseGroups(fixture.Columns, fixture.Rows, new("status"), false)
 	if !reflect.DeepEqual(gotKeep, fixture.GroupsKeepEmpty) {
 		t.Fatalf("groupsKeepEmpty mismatch:\ngot:  %+v\nwant: %+v", gotKeep, fixture.GroupsKeepEmpty)
 	}
-	gotHide := BuildBaseGroups(fixture.Columns, fixture.Rows, new("status"), true)
+	gotHide := buildBaseGroups(fixture.Columns, fixture.Rows, new("status"), true)
 	if !reflect.DeepEqual(gotHide, fixture.GroupsHideEmpty) {
 		t.Fatalf("groupsHideEmpty mismatch:\ngot:  %+v\nwant: %+v", gotHide, fixture.GroupsHideEmpty)
 	}
-	if empty := BuildBaseGroups(fixture.Columns, fixture.Rows, nil, false); len(empty) != 0 {
+	if empty := buildBaseGroups(fixture.Columns, fixture.Rows, nil, false); len(empty) != 0 {
 		t.Fatalf("expected empty groups for nil groupColID, got %+v", empty)
 	}
 
-	gotSummaries := ComputeBaseSummaries(fixture.Rows, fixture.SummaryConfigs)
+	gotSummaries := computeBaseSummaries(fixture.Rows, fixture.SummaryConfigs)
 	if !reflect.DeepEqual(gotSummaries, fixture.Summaries) {
 		t.Fatalf("summaries mismatch:\ngot:  %+v\nwant: %+v", gotSummaries, fixture.Summaries)
 	}
 
 	for _, tc := range []struct {
 		name     string
-		scale    BaseTimelineScale
+		scale    baseTimelineScale
 		expected protocol.BaseTimelineSpan
 	}{
-		{"week", BaseTimelineScaleWeek, fixture.TimelineWeek},
-		{"month", BaseTimelineScaleMonth, fixture.TimelineMonth},
+		{"week", baseTimelineScaleWeek, fixture.TimelineWeek},
+		{"month", baseTimelineScaleMonth, fixture.TimelineMonth},
 	} {
-		actual := ProjectBaseTimeline(fixture.Rows, fixture.Columns, tc.scale)
+		actual := projectBaseTimeline(fixture.Rows, fixture.Columns, tc.scale)
 		if !reflect.DeepEqual(actual.DateColumnId, tc.expected.DateColumnId) {
 			t.Fatalf("%s dateColumnId mismatch: got %v want %v", tc.name, actual.DateColumnId, tc.expected.DateColumnId)
 		}
@@ -764,7 +764,7 @@ func TestBaseColumnViewAndRowMutations(t *testing.T) {
 
 	// Add column
 	newCol := tcol("c_notes", "Notes", protocol.BaseColumnKindText, nil)
-	if _, err := ApplyBaseColumnMutation(&doc, protocol.BaseColumnMutateRequest{
+	if _, err := applyBaseColumnMutation(&doc, protocol.BaseColumnMutateRequest{
 		ID:     "n1",
 		Op:     protocol.BaseMutateOpAdd,
 		Column: &newCol,
@@ -776,7 +776,7 @@ func TestBaseColumnViewAndRowMutations(t *testing.T) {
 	}
 
 	// Refuses deleting primary column
-	if _, err := ApplyBaseColumnMutation(&doc, protocol.BaseColumnMutateRequest{
+	if _, err := applyBaseColumnMutation(&doc, protocol.BaseColumnMutateRequest{
 		ID:       "n1",
 		Op:       protocol.BaseMutateOpDelete,
 		ColumnId: new("c_title"),
@@ -785,7 +785,7 @@ func TestBaseColumnViewAndRowMutations(t *testing.T) {
 	}
 
 	// Delete non-primary column removes cell and view references
-	if _, err := ApplyBaseColumnMutation(&doc, protocol.BaseColumnMutateRequest{
+	if _, err := applyBaseColumnMutation(&doc, protocol.BaseColumnMutateRequest{
 		ID:       "n1",
 		Op:       protocol.BaseMutateOpDelete,
 		ColumnId: new("c_status"),
@@ -798,14 +798,14 @@ func TestBaseColumnViewAndRowMutations(t *testing.T) {
 
 	// Add view & delete view
 	newView := protocol.BaseViewConfig{ID: "v_table", Name: "Table", Kind: protocol.BaseViewKindTable}
-	if _, vid, err := ApplyBaseViewMutation(&doc, protocol.BaseViewMutateRequest{
+	if _, vid, err := applyBaseViewMutation(&doc, protocol.BaseViewMutateRequest{
 		ID:   "n1",
 		Op:   protocol.BaseMutateOpAdd,
 		View: &newView,
 	}, newID); err != nil || vid == nil || *vid != "v_table" {
 		t.Fatalf("add view failed: vid=%v err=%v", vid, err)
 	}
-	if _, _, err := ApplyBaseViewMutation(&doc, protocol.BaseViewMutateRequest{
+	if _, _, err := applyBaseViewMutation(&doc, protocol.BaseViewMutateRequest{
 		ID:     "n1",
 		Op:     protocol.BaseMutateOpDelete,
 		ViewId: new("v_table"),
@@ -813,7 +813,7 @@ func TestBaseColumnViewAndRowMutations(t *testing.T) {
 		t.Fatalf("delete view: %v", err)
 	}
 	// Cannot delete last view
-	if _, _, err := ApplyBaseViewMutation(&doc, protocol.BaseViewMutateRequest{
+	if _, _, err := applyBaseViewMutation(&doc, protocol.BaseViewMutateRequest{
 		ID:     "n1",
 		Op:     protocol.BaseMutateOpDelete,
 		ViewId: new("v1"),
@@ -825,7 +825,7 @@ func TestBaseColumnViewAndRowMutations(t *testing.T) {
 	items := []protocol.BaseRowMutateItem{
 		{RowId: new("r3"), Cells: map[string]protocol.BaseCellValue{"c_title": TextCell("Gamma"), "c_score": NumberCell(25)}},
 	}
-	if _, touched, _, err := ApplyBaseRowMutation(&doc, protocol.BaseRowMutateRequest{
+	if _, touched, _, err := applyBaseRowMutation(&doc, protocol.BaseRowMutateRequest{
 		ID:   "n1",
 		Op:   protocol.BaseMutateOpAdd,
 		Rows: &items,
@@ -833,7 +833,7 @@ func TestBaseColumnViewAndRowMutations(t *testing.T) {
 		t.Fatalf("add row failed: touched=%v err=%v", touched, err)
 	}
 	order := []string{"r3", "r1", "r2"}
-	if _, _, _, err := ApplyBaseRowMutation(&doc, protocol.BaseRowMutateRequest{
+	if _, _, _, err := applyBaseRowMutation(&doc, protocol.BaseRowMutateRequest{
 		ID:     "n1",
 		Op:     protocol.BaseMutateOpReorder,
 		RowIds: &order,
@@ -845,7 +845,7 @@ func TestBaseColumnViewAndRowMutations(t *testing.T) {
 	}
 	doc.Sheets[0].Rows[0].NoteId = "n_page_r3"
 	delIDs := []string{"r3"}
-	if _, _, deletedDocs, err := ApplyBaseRowMutation(&doc, protocol.BaseRowMutateRequest{
+	if _, _, deletedDocs, err := applyBaseRowMutation(&doc, protocol.BaseRowMutateRequest{
 		ID:     "n1",
 		Op:     protocol.BaseMutateOpDelete,
 		RowIds: &delIDs,
@@ -865,26 +865,26 @@ func TestFormulaEdgeCases(t *testing.T) {
 	})
 
 	// Short-circuit && / || avoids 1/0
-	if got := EvaluateFormula("false && (1 / 0 == 1)", cols, &row); got.Tag != protocol.BaseCellValueTagBool || got.Bool {
+	if got := evaluateFormula("false && (1 / 0 == 1)", cols, &row); got.Tag != protocol.BaseCellValueTagBool || got.Bool {
 		t.Fatalf("expected false, got %+v", got)
 	}
-	if got := EvaluateFormula("true || (1 / 0 == 1)", cols, &row); got.Tag != protocol.BaseCellValueTagBool || !got.Bool {
+	if got := evaluateFormula("true || (1 / 0 == 1)", cols, &row); got.Tag != protocol.BaseCellValueTagBool || !got.Bool {
 		t.Fatalf("expected true, got %+v", got)
 	}
 	// Unary operators
-	if got := EvaluateFormula("-{A} + +3", cols, &row); CellAsText(got) != "-7" {
+	if got := evaluateFormula("-{A} + +3", cols, &row); CellAsText(got) != "-7" {
 		t.Fatalf("expected -7, got %+v", got)
 	}
-	if got := EvaluateFormula("!{B}", cols, &row); got.Tag != protocol.BaseCellValueTagBool || got.Bool {
+	if got := evaluateFormula("!{B}", cols, &row); got.Tag != protocol.BaseCellValueTagBool || got.Bool {
 		t.Fatalf("expected false, got %+v", got)
 	}
 	// Deep nesting > 64 fails cleanly to "—"
 	deep := strings.Repeat("(", 70) + "1" + strings.Repeat(")", 70)
-	if got := EvaluateFormula(deep, cols, &row); CellAsText(got) != "—" {
+	if got := evaluateFormula(deep, cols, &row); CellAsText(got) != "—" {
 		t.Fatalf("expected — for deep nesting, got %+v", got)
 	}
 	// Empty formula returns empty text
-	if got := EvaluateFormula("   ", cols, &row); got.Tag != protocol.BaseCellValueTagText || got.Text != "" {
+	if got := evaluateFormula("   ", cols, &row); got.Tag != protocol.BaseCellValueTagText || got.Text != "" {
 		t.Fatalf("expected empty text, got %+v", got)
 	}
 }
@@ -985,7 +985,7 @@ func TestValidateRowCellsComprehensiveAndExtractLinks(t *testing.T) {
 		"c_prog":  {Tag: protocol.BaseCellValueTagProgress, Progress: &protocol.BaseCellProgress{Current: 12, Total: &tot}},
 	}, nil)
 	if len(errs) < 7 {
-		t.Fatalf("expected >= 7 validation errors, got %d: %s", len(errs), FormatValidationErrors(errs))
+		t.Fatalf("expected >= 7 validation errors, got %d: %s", len(errs), formatValidationErrors(errs))
 	}
 
 	// ExtractBaseLinks covers IssueRef, AgentRun.SpawnedIssueId, AnnotationRef, and markdown wikilinks
@@ -1011,11 +1011,11 @@ func TestValidateRowCellsComprehensiveAndExtractLinks(t *testing.T) {
 			},
 		},
 	}
-	NormalizeBaseDocument(&doc)
+	normalizeBaseDocument(&doc)
 	if doc.Version != BaseSchemaVersion {
 		t.Fatalf("NormalizeBaseDocument should set BaseSchemaVersion, got %d", doc.Version)
 	}
-	links := ExtractBaseLinks(baseFiles(t, &doc))
+	links := extractBaseLinks(baseFiles(t, &doc))
 	seen := make(map[string]bool)
 	for _, l := range links {
 		seen[string(l.Kind)+":"+l.ID] = true

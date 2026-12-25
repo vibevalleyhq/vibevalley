@@ -10,13 +10,13 @@ import (
 
 const (
 	// ManifestSchemaVersion is the current manifest schema version for directory-backed notes.
-	ManifestSchemaVersion uint32 = 1
+	manifestSchemaVersion uint32 = 1
 	// TitleMaxLen is the maximum UTF-16 code-unit length for a note title.
-	TitleMaxLen = 200
+	titleMaxLen = 200
 )
 
 // NoteManifest is the on-disk `<storage>/note/<id>/manifest.json`.
-type NoteManifest struct {
+type noteManifest struct {
 	SchemaVersion uint32                     `json:"schemaVersion"`
 	ID            string                     `json:"id"`
 	NoteType      protocol.NoteType          `json:"noteType"`
@@ -28,10 +28,10 @@ type NoteManifest struct {
 }
 
 // DefaultManifest constructs a default manifest for a newly created note directory.
-func DefaultManifest(id string, noteType protocol.NoteType, title string) NoteManifest {
+func defaultManifest(id string, noteType protocol.NoteType, title string) noteManifest {
 	spec := protocol.TypeSpec(noteType)
-	return NoteManifest{
-		SchemaVersion: ManifestSchemaVersion,
+	return noteManifest{
+		SchemaVersion: manifestSchemaVersion,
 		ID:            id,
 		NoteType:      noteType,
 		Title:         title,
@@ -41,44 +41,44 @@ func DefaultManifest(id string, noteType protocol.NoteType, title string) NoteMa
 }
 
 // TitleProblem validates a note title; returns ("", false) when valid.
-func TitleProblem(title string) (string, bool) {
+func titleProblem(title string) (string, bool) {
 	trimmed := strings.TrimSpace(title)
 	if trimmed == "" {
 		return "note title cannot be empty", true
 	}
-	if utf16Len(trimmed) > TitleMaxLen {
-		return fmt.Sprintf("note title exceeds %d characters", TitleMaxLen), true
+	if utf16Len(trimmed) > titleMaxLen {
+		return fmt.Sprintf("note title exceeds %d characters", titleMaxLen), true
 	}
 	return "", false
 }
 
 // ValidateManifest validates structural invariants of a decoded `manifest.json`.
-func ValidateManifest(m *NoteManifest) error {
+func validateManifest(m *noteManifest) error {
 	if m == nil {
 		return invalidInputErr("manifest is nil", nil)
 	}
-	if m.SchemaVersion != ManifestSchemaVersion {
+	if m.SchemaVersion != manifestSchemaVersion {
 		return invalidInputErr(fmt.Sprintf("unsupported manifest schemaVersion %d", m.SchemaVersion), nil)
 	}
 	if strings.TrimSpace(m.ID) == "" {
 		return invalidInputErr("manifest.id cannot be empty", nil)
 	}
-	if problem, bad := TitleProblem(m.Title); bad {
+	if problem, bad := titleProblem(m.Title); bad {
 		return invalidInputErr(problem, nil)
 	}
-	entryZone, err := ValidateNotePath(m.Entry)
+	entryZone, err := validateNotePath(m.Entry)
 	if err != nil {
 		return err
 	}
-	if entryZone != NotePathZoneStructure {
+	if entryZone != notePathZoneStructure {
 		return invalidInputErr("manifest.entry must reside under structure/", nil)
 	}
 	for _, f := range m.Files {
-		zone, err := ValidateNotePath(f)
+		zone, err := validateNotePath(f)
 		if err != nil {
 			return err
 		}
-		if zone == NotePathZoneManifest {
+		if zone == notePathZoneManifest {
 			return invalidInputErr("manifest.files cannot list manifest.json", nil)
 		}
 	}
@@ -86,23 +86,23 @@ func ValidateManifest(m *NoteManifest) error {
 }
 
 // ParseManifest parses and validates `manifest.json` UTF-8 text.
-func ParseManifest(raw string) (NoteManifest, error) {
-	var m NoteManifest
+func parseManifest(raw string) (noteManifest, error) {
+	var m noteManifest
 	if err := json.Unmarshal([]byte(raw), &m); err != nil {
-		return NoteManifest{}, invalidInputErr("invalid manifest.json", err)
+		return noteManifest{}, invalidInputErr("invalid manifest.json", err)
 	}
 	if m.Files == nil {
 		m.Files = []string{}
 	}
-	if err := ValidateManifest(&m); err != nil {
-		return NoteManifest{}, err
+	if err := validateManifest(&m); err != nil {
+		return noteManifest{}, err
 	}
 	return m, nil
 }
 
 // SerializeManifest validates and serializes a NoteManifest as pretty JSON with trailing newline.
-func SerializeManifest(m *NoteManifest) (string, error) {
-	if err := ValidateManifest(m); err != nil {
+func serializeManifest(m *noteManifest) (string, error) {
+	if err := validateManifest(m); err != nil {
 		return "", err
 	}
 	cp := *m

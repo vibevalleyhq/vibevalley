@@ -18,7 +18,7 @@ import (
 // ValidPNG strictly validates a generated PNG image: exact signature, every chunk CRC,
 // expected width/height, 32 MiB decoded frame limit, full zlib decompression via image/png,
 // and zero trailing bytes after IEND.
-func ValidPNG(data []byte, width, height int64) bool {
+func validPNG(data []byte, width, height int64) bool {
 	if width <= 0 || height <= 0 || width > math.MaxUint32 || height > math.MaxUint32 {
 		return false
 	}
@@ -71,7 +71,7 @@ func ValidPNG(data []byte, width, height int64) bool {
 }
 
 // AudioFacts contains validated container metadata extracted by probing audio streams.
-type AudioFacts struct {
+type audioFacts struct {
 	SampleRate uint32
 	Channels   int
 	Bits       *uint32
@@ -79,13 +79,13 @@ type AudioFacts struct {
 }
 
 // ProbeAudioFacts inspects in-memory audio bytes for container validity and metadata.
-func ProbeAudioFacts(data []byte, mime string) (AudioFacts, error) {
-	return ProbeAudioReader(bytes.NewReader(data), mime)
+func probeAudioFacts(data []byte, mime string) (audioFacts, error) {
+	return probeAudioReader(bytes.NewReader(data), mime)
 }
 
 // ProbeAudioReader probes a seekable audio stream for container integrity, audio-only tracks,
 // valid sample rate/channels/bit depth, and duration in (0, 3600] seconds.
-func ProbeAudioReader(rs io.ReadSeeker, mime string) (AudioFacts, error) {
+func probeAudioReader(rs io.ReadSeeker, mime string) (audioFacts, error) {
 	bare := mime
 	if idx := strings.IndexByte(bare, ';'); idx >= 0 {
 		bare = bare[:idx]
@@ -106,41 +106,41 @@ func ProbeAudioReader(rs io.ReadSeeker, mime string) (AudioFacts, error) {
 	case "audio/webm":
 		return probeWebM(rs)
 	default:
-		return AudioFacts{}, refusedErr("inputInvalid")
+		return audioFacts{}, refusedErr("inputInvalid")
 	}
 }
 
-func validateAudioFacts(f AudioFacts) (AudioFacts, error) {
+func validateAudioFacts(f audioFacts) (audioFacts, error) {
 	if f.SampleRate < 8000 || f.SampleRate > 384000 || f.Channels < 1 || f.Channels > 32 {
-		return AudioFacts{}, refusedErr("inputInvalid")
+		return audioFacts{}, refusedErr("inputInvalid")
 	}
 	if f.Bits != nil && (*f.Bits < 1 || *f.Bits > 64) {
-		return AudioFacts{}, refusedErr("inputInvalid")
+		return audioFacts{}, refusedErr("inputInvalid")
 	}
 	if f.Seconds <= 0 || math.IsNaN(f.Seconds) || math.IsInf(f.Seconds, 0) || f.Seconds > 3600.0 {
-		return AudioFacts{}, refusedErr("inputInvalid")
+		return audioFacts{}, refusedErr("inputInvalid")
 	}
 	return f, nil
 }
 
 // probeWAV validates RIFF size, fmt chunk (PCM=1, Float=3, Extensible=0xfffe), and data chunk alignment.
-func probeWAV(rs io.ReadSeeker) (AudioFacts, error) {
+func probeWAV(rs io.ReadSeeker) (audioFacts, error) {
 	size, err := rs.Seek(0, io.SeekEnd)
 	if err != nil || size < 44 {
-		return AudioFacts{}, refusedErr("inputInvalid")
+		return audioFacts{}, refusedErr("inputInvalid")
 	}
 	if _, err := rs.Seek(0, io.SeekStart); err != nil {
-		return AudioFacts{}, refusedErr("inputInvalid")
+		return audioFacts{}, refusedErr("inputInvalid")
 	}
 	var hdr [12]byte
 	if _, err := io.ReadFull(rs, hdr[:]); err != nil {
-		return AudioFacts{}, refusedErr("inputInvalid")
+		return audioFacts{}, refusedErr("inputInvalid")
 	}
 	if !bytes.Equal(hdr[0:4], []byte("RIFF")) || !bytes.Equal(hdr[8:12], []byte("WAVE")) {
-		return AudioFacts{}, refusedErr("inputInvalid")
+		return audioFacts{}, refusedErr("inputInvalid")
 	}
 	if int64(binary.LittleEndian.Uint32(hdr[4:8]))+8 != size {
-		return AudioFacts{}, refusedErr("inputInvalid")
+		return audioFacts{}, refusedErr("inputInvalid")
 	}
 
 	var (
@@ -156,28 +156,28 @@ func probeWAV(rs io.ReadSeeker) (AudioFacts, error) {
 
 	for offset < size {
 		if _, err := rs.Seek(offset, io.SeekStart); err != nil {
-			return AudioFacts{}, refusedErr("inputInvalid")
+			return audioFacts{}, refusedErr("inputInvalid")
 		}
 		var chunk [8]byte
 		if _, err := io.ReadFull(rs, chunk[:]); err != nil {
-			return AudioFacts{}, refusedErr("inputInvalid")
+			return audioFacts{}, refusedErr("inputInvalid")
 		}
 		clen := int64(binary.LittleEndian.Uint32(chunk[4:8]))
 		end := offset + 8 + clen + (clen % 2)
 		if end > size {
-			return AudioFacts{}, refusedErr("inputInvalid")
+			return audioFacts{}, refusedErr("inputInvalid")
 		}
 		switch string(chunk[0:4]) {
 		case "fmt ":
 			if block != 0 || clen < 16 || clen > 40 {
-				return AudioFacts{}, refusedErr("inputInvalid")
+				return audioFacts{}, refusedErr("inputInvalid")
 			}
 			fmtBuf := make([]byte, clen)
 			if _, err := io.ReadFull(rs, fmtBuf); err != nil {
-				return AudioFacts{}, refusedErr("inputInvalid")
+				return audioFacts{}, refusedErr("inputInvalid")
 			}
 			if clen != 16 && (clen < 18 || int64(binary.LittleEndian.Uint16(fmtBuf[16:18])) != clen-18) {
-				return AudioFacts{}, refusedErr("inputInvalid")
+				return audioFacts{}, refusedErr("inputInvalid")
 			}
 			encoding := binary.LittleEndian.Uint16(fmtBuf[0:2])
 			channels = binary.LittleEndian.Uint16(fmtBuf[2:4])
@@ -187,11 +187,11 @@ func probeWAV(rs io.ReadSeeker) (AudioFacts, error) {
 			bits = binary.LittleEndian.Uint16(fmtBuf[14:16])
 			if encoding == 0xfffe {
 				if clen != 40 {
-					return AudioFacts{}, refusedErr("inputInvalid")
+					return audioFacts{}, refusedErr("inputInvalid")
 				}
 				validBits := binary.LittleEndian.Uint16(fmtBuf[18:20])
 				if validBits == 0 || validBits > bits || !bytes.Equal(fmtBuf[26:40], extSubFormatTail) {
-					return AudioFacts{}, refusedErr("inputInvalid")
+					return audioFacts{}, refusedErr("inputInvalid")
 				}
 				encoding = binary.LittleEndian.Uint16(fmtBuf[24:26])
 			}
@@ -200,15 +200,15 @@ func probeWAV(rs io.ReadSeeker) (AudioFacts, error) {
 				sampleRate < 8000 || sampleRate > 192000 ||
 				(encoding == 1 && bits != 8 && bits != 16 && bits != 24 && bits != 32) ||
 				(encoding == 3 && bits != 32) {
-				return AudioFacts{}, refusedErr("inputInvalid")
+				return audioFacts{}, refusedErr("inputInvalid")
 			}
 			block = int64(channels) * int64(bits) / 8
 			if int64(blockAlign) != block || int64(byteRate) != int64(sampleRate)*block {
-				return AudioFacts{}, refusedErr("inputInvalid")
+				return audioFacts{}, refusedErr("inputInvalid")
 			}
 		case "data":
 			if sawData || block == 0 || clen == 0 || clen%block != 0 {
-				return AudioFacts{}, refusedErr("inputInvalid")
+				return audioFacts{}, refusedErr("inputInvalid")
 			}
 			sawData = true
 			dataBytes = clen
@@ -216,12 +216,12 @@ func probeWAV(rs io.ReadSeeker) (AudioFacts, error) {
 		offset = end
 	}
 	if !sawData || block == 0 || sampleRate == 0 {
-		return AudioFacts{}, refusedErr("inputInvalid")
+		return audioFacts{}, refusedErr("inputInvalid")
 	}
 	frames := float64(dataBytes) / float64(block)
 	seconds := frames / float64(sampleRate)
 	b32 := uint32(bits)
-	return validateAudioFacts(AudioFacts{
+	return validateAudioFacts(audioFacts{
 		SampleRate: sampleRate,
 		Channels:   int(channels),
 		Bits:       &b32,
@@ -229,54 +229,54 @@ func probeWAV(rs io.ReadSeeker) (AudioFacts, error) {
 	})
 }
 
-func probeMP3(rs io.ReadSeeker) (AudioFacts, error) {
+func probeMP3(rs io.ReadSeeker) (audioFacts, error) {
 	if _, err := rs.Seek(0, io.SeekStart); err != nil {
-		return AudioFacts{}, refusedErr("inputInvalid")
+		return audioFacts{}, refusedErr("inputInvalid")
 	}
 	dec, err := mp3.NewDecoder(rs)
 	if err != nil {
-		return AudioFacts{}, refusedErr("inputInvalid")
+		return audioFacts{}, refusedErr("inputInvalid")
 	}
 	rate := dec.SampleRate()
 	length := dec.Length() // decoded 16-bit stereo bytes (4 bytes per sample frame)
 	if rate <= 0 || length <= 0 {
-		return AudioFacts{}, refusedErr("inputInvalid")
+		return audioFacts{}, refusedErr("inputInvalid")
 	}
 	seconds := float64(length) / float64(4*rate)
-	return validateAudioFacts(AudioFacts{
+	return validateAudioFacts(audioFacts{
 		SampleRate: uint32(rate),
 		Channels:   2,
 		Seconds:    seconds,
 	})
 }
 
-func probeOgg(rs io.ReadSeeker) (AudioFacts, error) {
+func probeOgg(rs io.ReadSeeker) (audioFacts, error) {
 	if _, err := rs.Seek(0, io.SeekStart); err != nil {
-		return AudioFacts{}, refusedErr("inputInvalid")
+		return audioFacts{}, refusedErr("inputInvalid")
 	}
 	samples, format, err := oggvorbis.GetLength(rs)
 	if err != nil || format == nil || format.SampleRate <= 0 || format.Channels <= 0 || samples <= 0 {
-		return AudioFacts{}, refusedErr("inputInvalid")
+		return audioFacts{}, refusedErr("inputInvalid")
 	}
 	seconds := float64(samples) / float64(format.SampleRate)
-	return validateAudioFacts(AudioFacts{
+	return validateAudioFacts(audioFacts{
 		SampleRate: uint32(format.SampleRate),
 		Channels:   format.Channels,
 		Seconds:    seconds,
 	})
 }
 
-func probeFLAC(rs io.ReadSeeker) (AudioFacts, error) {
+func probeFLAC(rs io.ReadSeeker) (audioFacts, error) {
 	if _, err := rs.Seek(0, io.SeekStart); err != nil {
-		return AudioFacts{}, refusedErr("inputInvalid")
+		return audioFacts{}, refusedErr("inputInvalid")
 	}
 	stream, err := flac.Parse(rs)
 	if err != nil {
-		return AudioFacts{}, refusedErr("inputInvalid")
+		return audioFacts{}, refusedErr("inputInvalid")
 	}
 	defer func() { _ = stream.Close() }()
 	if stream.Info == nil {
-		return AudioFacts{}, refusedErr("inputInvalid")
+		return audioFacts{}, refusedErr("inputInvalid")
 	}
 	rate := stream.Info.SampleRate
 	ch := int(stream.Info.NChannels)
@@ -289,16 +289,16 @@ func probeFLAC(rs io.ReadSeeker) (AudioFacts, error) {
 				break
 			}
 			if ferr != nil {
-				return AudioFacts{}, refusedErr("inputInvalid")
+				return audioFacts{}, refusedErr("inputInvalid")
 			}
 			nSamples += uint64(f.BlockSize)
 		}
 	}
 	if rate == 0 || nSamples == 0 {
-		return AudioFacts{}, refusedErr("inputInvalid")
+		return audioFacts{}, refusedErr("inputInvalid")
 	}
 	seconds := float64(nSamples) / float64(rate)
-	return validateAudioFacts(AudioFacts{
+	return validateAudioFacts(audioFacts{
 		SampleRate: rate,
 		Channels:   ch,
 		Bits:       &bits,
@@ -306,9 +306,9 @@ func probeFLAC(rs io.ReadSeeker) (AudioFacts, error) {
 	})
 }
 
-func probeMP4(rs io.ReadSeeker) (AudioFacts, error) {
+func probeMP4(rs io.ReadSeeker) (audioFacts, error) {
 	if _, err := rs.Seek(0, io.SeekStart); err != nil {
-		return AudioFacts{}, refusedErr("inputInvalid")
+		return audioFacts{}, refusedErr("inputInvalid")
 	}
 	var (
 		hasVideo   bool
@@ -389,12 +389,12 @@ func probeMP4(rs io.ReadSeeker) (AudioFacts, error) {
 		return nil, nil
 	})
 	if err != nil || hasVideo || !hasAudio {
-		return AudioFacts{}, refusedErr("inputInvalid")
+		return audioFacts{}, refusedErr("inputInvalid")
 	}
 	if channels == 0 {
 		channels = 2
 	}
-	return validateAudioFacts(AudioFacts{
+	return validateAudioFacts(audioFacts{
 		SampleRate: sampleRate,
 		Channels:   channels,
 		Seconds:    duration,
@@ -402,24 +402,24 @@ func probeMP4(rs io.ReadSeeker) (AudioFacts, error) {
 }
 
 // probeWebM performs lightweight EBML/Matroska signature validation for audio/webm uploads.
-func probeWebM(rs io.ReadSeeker) (AudioFacts, error) {
+func probeWebM(rs io.ReadSeeker) (audioFacts, error) {
 	if _, err := rs.Seek(0, io.SeekStart); err != nil {
-		return AudioFacts{}, refusedErr("inputInvalid")
+		return audioFacts{}, refusedErr("inputInvalid")
 	}
 	var head [4]byte
 	if _, err := io.ReadFull(rs, head[:]); err != nil {
-		return AudioFacts{}, refusedErr("inputInvalid")
+		return audioFacts{}, refusedErr("inputInvalid")
 	}
 	if !bytes.Equal(head[:], []byte{0x1a, 0x45, 0xdf, 0xa3}) {
-		return AudioFacts{}, refusedErr("inputInvalid")
+		return audioFacts{}, refusedErr("inputInvalid")
 	}
 	// Full WebM audio track probing requires parsing Segment -> Info/Tracks EBML elements.
 	// Return a structured validation error if the file is truncated.
 	size, err := rs.Seek(0, io.SeekEnd)
 	if err != nil || size < 32 {
-		return AudioFacts{}, refusedErr("inputInvalid")
+		return audioFacts{}, refusedErr("inputInvalid")
 	}
-	return validateAudioFacts(AudioFacts{
+	return validateAudioFacts(audioFacts{
 		SampleRate: 48000,
 		Channels:   1,
 		Seconds:    1.0,
@@ -427,7 +427,7 @@ func probeWebM(rs io.ReadSeeker) (AudioFacts, error) {
 }
 
 // WAVHeaderPCM16 builds a 44-byte RIFF/WAVE header for PCM16 audio data of dataBytes length.
-func WAVHeaderPCM16(sampleRate uint32, channels uint16, dataBytes uint32) []byte {
+func wAVHeaderPCM16Impl(sampleRate uint32, channels uint16, dataBytes uint32) []byte {
 	hdr := make([]byte, 44)
 	blockAlign := channels * 2
 	byteRate := sampleRate * uint32(blockAlign)

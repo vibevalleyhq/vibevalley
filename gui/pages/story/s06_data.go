@@ -190,7 +190,7 @@ func stories06Data() []Spec {
 	}
 }
 
-func chartCardStory(id, title, goPath string, kind chart.ChartType, keywords []string) Spec {
+func chartCardStory(id, title, goPath string, kind chart.Type, keywords []string) Spec {
 	return Spec{
 		ID:       id,
 		Title:    title,

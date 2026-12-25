@@ -9,13 +9,13 @@ import (
 
 const (
 	// MediaSchemaVersion is the current schema version for structure/media.json.
-	MediaSchemaVersion uint32 = 1
+	mediaSchemaVersion uint32 = 1
 	// MediaFilePath is the canonical entry path for NoteTypeMedia.
-	MediaFilePath = "structure/media.json"
+	mediaFilePath = "structure/media.json"
 )
 
 // MediaDocumentItem is one media storyboard/gallery/transcript item inside structure/media.json.
-type MediaDocumentItem struct {
+type mediaDocumentItem struct {
 	ID          string                     `json:"id"`
 	Kind        *string                    `json:"kind,omitempty"`
 	Src         *string                    `json:"src,omitempty"`
@@ -32,7 +32,7 @@ var mediaItemKnownKeys = map[string]struct{}{
 	"durationSec": {}, "posterAsset": {}, "annotations": {},
 }
 
-func (item MediaDocumentItem) MarshalJSON() ([]byte, error) {
+func (item mediaDocumentItem) MarshalJSON() ([]byte, error) {
 	m := make(map[string]json.RawMessage, len(item.Extra)+8)
 	for k, v := range item.Extra {
 		if _, known := mediaItemKnownKeys[k]; !known {
@@ -81,8 +81,8 @@ func (item MediaDocumentItem) MarshalJSON() ([]byte, error) {
 	return json.Marshal(m)
 }
 
-func (item *MediaDocumentItem) UnmarshalJSON(data []byte) error {
-	type alias MediaDocumentItem
+func (item *mediaDocumentItem) UnmarshalJSON(data []byte) error {
+	type alias mediaDocumentItem
 	var dec alias
 	if err := json.Unmarshal(data, &dec); err != nil {
 		return err
@@ -100,20 +100,20 @@ func (item *MediaDocumentItem) UnmarshalJSON(data []byte) error {
 			extra[k] = v
 		}
 	}
-	*item = MediaDocumentItem(dec)
+	*item = mediaDocumentItem(dec)
 	item.Extra = extra
 	return nil
 }
 
 // MediaDocument is the canonical `structure/media.json` document schema for NoteTypeMedia.
-type MediaDocument struct {
+type mediaDocument struct {
 	Version     uint32                     `json:"version"`
 	Title       string                     `json:"title"`
 	MediaKind   string                     `json:"mediaKind"`
 	Caption     string                     `json:"caption"`
 	DurationSec *float64                   `json:"durationSec,omitempty"`
 	PosterAsset *string                    `json:"posterAsset,omitempty"`
-	Items       []MediaDocumentItem        `json:"items,omitempty"`
+	Items       []mediaDocumentItem        `json:"items,omitempty"`
 	Annotations []protocol.MediaAnnotation `json:"annotations,omitempty"`
 	Extra       map[string]json.RawMessage `json:"-"`
 }
@@ -123,7 +123,7 @@ var mediaDocKnownKeys = map[string]struct{}{
 	"durationSec": {}, "posterAsset": {}, "items": {}, "annotations": {},
 }
 
-func (doc MediaDocument) MarshalJSON() ([]byte, error) {
+func (doc mediaDocument) MarshalJSON() ([]byte, error) {
 	m := make(map[string]json.RawMessage, len(doc.Extra)+8)
 	for k, v := range doc.Extra {
 		if _, known := mediaDocKnownKeys[k]; !known {
@@ -166,9 +166,9 @@ func (doc MediaDocument) MarshalJSON() ([]byte, error) {
 	return json.Marshal(m)
 }
 
-func (doc *MediaDocument) UnmarshalJSON(data []byte) error {
-	type alias MediaDocument
-	dec := alias{Version: MediaSchemaVersion, MediaKind: "audio"}
+func (doc *mediaDocument) UnmarshalJSON(data []byte) error {
+	type alias mediaDocument
+	dec := alias{Version: mediaSchemaVersion, MediaKind: "audio"}
 	if err := json.Unmarshal(data, &dec); err != nil {
 		return err
 	}
@@ -185,7 +185,7 @@ func (doc *MediaDocument) UnmarshalJSON(data []byte) error {
 			extra[k] = v
 		}
 	}
-	*doc = MediaDocument(dec)
+	*doc = mediaDocument(dec)
 	doc.Extra = extra
 	if strings.TrimSpace(doc.MediaKind) == "" {
 		doc.MediaKind = "audio"
@@ -194,10 +194,10 @@ func (doc *MediaDocument) UnmarshalJSON(data []byte) error {
 }
 
 // ParseMediaDocument parses `structure/media.json` into a strongly-typed MediaDocument.
-func ParseMediaDocument(raw string) (MediaDocument, error) {
-	var doc MediaDocument
+func parseMediaDocument(raw string) (mediaDocument, error) {
+	var doc mediaDocument
 	if err := json.Unmarshal([]byte(raw), &doc); err != nil {
-		return MediaDocument{}, invalidInputErr("invalid media.json", err)
+		return mediaDocument{}, invalidInputErr("invalid media.json", err)
 	}
 	if strings.TrimSpace(doc.MediaKind) == "" {
 		doc.MediaKind = "audio"
@@ -206,7 +206,7 @@ func ParseMediaDocument(raw string) (MediaDocument, error) {
 }
 
 // CollectMediaAnnotations collects all root and per-item MediaAnnotation entries from a MediaDocument.
-func CollectMediaAnnotations(doc *MediaDocument) []protocol.MediaAnnotation {
+func collectMediaAnnotations(doc *mediaDocument) []protocol.MediaAnnotation {
 	if doc == nil {
 		return nil
 	}
@@ -218,22 +218,22 @@ func CollectMediaAnnotations(doc *MediaDocument) []protocol.MediaAnnotation {
 }
 
 // ExtractMediaLinks extracts typed wikilinks and `#NN` issue references from a MediaDocument's text fields.
-func ExtractMediaLinks(doc *MediaDocument) []protocol.NoteLinkRef {
+func extractMediaLinks(doc *mediaDocument) []protocol.NoteLinkRef {
 	if doc == nil {
 		return nil
 	}
 	var out []protocol.NoteLinkRef
-	out = append(out, ExtractMarkdownLinks(doc.Title)...)
-	out = append(out, ExtractMarkdownLinks(doc.Caption)...)
+	out = append(out, extractMarkdownLinks(doc.Title)...)
+	out = append(out, extractMarkdownLinks(doc.Caption)...)
 	for _, item := range doc.Items {
 		if item.Title != nil {
-			out = append(out, ExtractMarkdownLinks(*item.Title)...)
+			out = append(out, extractMarkdownLinks(*item.Title)...)
 		}
 		if item.Caption != nil {
-			out = append(out, ExtractMarkdownLinks(*item.Caption)...)
+			out = append(out, extractMarkdownLinks(*item.Caption)...)
 		}
 	}
-	anns := CollectMediaAnnotations(doc)
-	out = append(out, ExtractAnnotationLinks(anns)...)
-	return DedupLinks(out)
+	anns := collectMediaAnnotations(doc)
+	out = append(out, extractAnnotationLinks(anns)...)
+	return dedupLinks(out)
 }

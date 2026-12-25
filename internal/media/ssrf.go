@@ -12,14 +12,14 @@ import (
 )
 
 // ErrRedirectDisallowed signals that an outbound download attempted an HTTP redirect.
-var ErrRedirectDisallowed = errors.New("redirects are disallowed")
+var errRedirectDisallowed = errors.New("redirects are disallowed")
 
 // NewSafeDownloadFetcher returns an outbound HTTP Fetcher enforcing:
 //   - HTTPS on port 443 only (validated via pkg/net.ValidatePublicHTTPSURL)
 //   - No redirects
 //   - No Authorization / Cookie headers forwarded
 //   - DNS-pinned socket DialContext rejecting all forbidden IPs via pkg/net.SSRFSafeDialer
-func NewSafeDownloadFetcher(defaultTimeout time.Duration) Fetcher {
+func newSafeDownloadFetcher(defaultTimeout time.Duration) Fetcher {
 	if defaultTimeout <= 0 {
 		defaultTimeout = 60 * time.Second
 	}
@@ -38,7 +38,7 @@ func NewSafeDownloadFetcher(defaultTimeout time.Duration) Fetcher {
 		Transport: transport,
 		Timeout:   defaultTimeout,
 		CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
-			return ErrRedirectDisallowed
+			return errRedirectDisallowed
 		},
 	}
 	return FetchFunc(func(ctx context.Context, req HTTPRequest) (*HTTPResponse, error) {
@@ -50,14 +50,14 @@ func NewSafeDownloadFetcher(defaultTimeout time.Duration) Fetcher {
 }
 
 // NewStandardHTTPFetcher returns a no-redirect HTTP client suitable for MOSS API calls.
-func NewStandardHTTPFetcher(defaultTimeout time.Duration) Fetcher {
+func newStandardHTTPFetcher(defaultTimeout time.Duration) Fetcher {
 	if defaultTimeout <= 0 {
 		defaultTimeout = 120 * time.Second
 	}
 	client := &http.Client{
 		Timeout: defaultTimeout,
 		CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
-			return ErrRedirectDisallowed
+			return errRedirectDisallowed
 		},
 	}
 	return FetchFunc(func(ctx context.Context, req HTTPRequest) (*HTTPResponse, error) {
@@ -84,7 +84,7 @@ func doHTTPFetch(ctx context.Context, client *http.Client, req HTTPRequest, stri
 	resp, err := client.Do(httpReq)
 	if err != nil {
 		if errors.Is(err, context.DeadlineExceeded) {
-			return nil, ErrFetchTimeout
+			return nil, errFetchTimeout
 		}
 		return nil, err
 	}

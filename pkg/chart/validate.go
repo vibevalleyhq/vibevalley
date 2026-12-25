@@ -5,26 +5,26 @@ import (
 )
 
 const (
-	MaxInputBytes      = 1024 * 1024
-	MaxSeries          = 32
-	MaxCategories      = 2_000
-	MaxPointsPerSeries = 5_000
-	MaxTotalPoints     = 20_000
-	MaxSlices          = 64
-	MaxHeatmapRows     = 100
-	MaxHeatmapCols     = 100
-	MaxHeatmapCells    = 2_500
-	MaxAnnotations     = 64
-	MaxBins            = 200
-	MaxHistogramValues = 50_000
-	MaxBoxplotGroups   = 64
-	MaxSamplesPerGroup = 10_000
-	MaxDimension       = 4096.0
+	maxInputBytes      = 1024 * 1024
+	maxSeries          = 32
+	maxCategories      = 2_000
+	maxPointsPerSeries = 5_000
+	maxTotalPoints     = 20_000
+	maxSlices          = 64
+	maxHeatmapRows     = 100
+	maxHeatmapCols     = 100
+	maxHeatmapCells    = 2_500
+	maxAnnotations     = 64
+	maxBins            = 200
+	maxHistogramValues = 50_000
+	maxBoxplotGroups   = 64
+	maxSamplesPerGroup = 10_000
+	maxDimension       = 4096.0
 )
 
 // ValidateSpec validates all dimensions, guardrails, colors, axes, annotations,
-// and chart-family invariants of a ChartSpec.
-func ValidateSpec(spec *ChartSpec) error {
+// and chart-family invariants of a Spec.
+func validateSpec(spec *Spec) error {
 	if spec == nil {
 		return errEmptyData("spec", "chart specification cannot be nil")
 	}
@@ -38,12 +38,12 @@ func ValidateSpec(spec *ChartSpec) error {
 	}
 
 	if spec.Width != nil {
-		if err := checkDimension("width", *spec.Width, minW, MaxDimension); err != nil {
+		if err := checkDimension("width", *spec.Width, minW, maxDimension); err != nil {
 			return err
 		}
 	}
 	if spec.Height != nil {
-		if err := checkDimension("height", *spec.Height, minH, MaxDimension); err != nil {
+		if err := checkDimension("height", *spec.Height, minH, maxDimension); err != nil {
 			return err
 		}
 	}
@@ -52,11 +52,11 @@ func ValidateSpec(spec *ChartSpec) error {
 		if len(spec.Palette) == 0 {
 			return errEmptyData("palette", "palette cannot be empty when specified")
 		}
-		if len(spec.Palette) > MaxSeries {
-			return errLimitExceeded("palette", MaxSeries, len(spec.Palette))
+		if len(spec.Palette) > maxSeries {
+			return errLimitExceeded("palette", maxSeries, len(spec.Palette))
 		}
 		for idx, color := range spec.Palette {
-			if err := ValidateColor(fmt.Sprintf("palette[%d]", idx), color); err != nil {
+			if err := validateColor(fmt.Sprintf("palette[%d]", idx), color); err != nil {
 				return err
 			}
 		}
@@ -72,8 +72,8 @@ func ValidateSpec(spec *ChartSpec) error {
 		return err
 	}
 
-	if len(spec.Annotations) > MaxAnnotations {
-		return errLimitExceeded("annotations", MaxAnnotations, len(spec.Annotations))
+	if len(spec.Annotations) > maxAnnotations {
+		return errLimitExceeded("annotations", maxAnnotations, len(spec.Annotations))
 	}
 	for idx := range spec.Annotations {
 		if err := validateAnnotation(idx, &spec.Annotations[idx]); err != nil {
@@ -201,7 +201,7 @@ func validateAnnotation(idx int, ann *Annotation) error {
 			return err
 		}
 		if ann.Color != nil {
-			if err := ValidateColor(fmt.Sprintf("annotations[%d].color", idx), *ann.Color); err != nil {
+			if err := validateColor(fmt.Sprintf("annotations[%d].color", idx), *ann.Color); err != nil {
 				return err
 			}
 		}
@@ -210,7 +210,7 @@ func validateAnnotation(idx int, ann *Annotation) error {
 			return err
 		}
 		if ann.Color != nil {
-			if err := ValidateColor(fmt.Sprintf("annotations[%d].color", idx), *ann.Color); err != nil {
+			if err := validateColor(fmt.Sprintf("annotations[%d].color", idx), *ann.Color); err != nil {
 				return err
 			}
 		}
@@ -222,7 +222,7 @@ func validateAnnotation(idx int, ann *Annotation) error {
 			return err
 		}
 		if ann.Color != nil {
-			if err := ValidateColor(fmt.Sprintf("annotations[%d].color", idx), *ann.Color); err != nil {
+			if err := validateColor(fmt.Sprintf("annotations[%d].color", idx), *ann.Color); err != nil {
 				return err
 			}
 		}
@@ -239,7 +239,7 @@ func validateAnnotation(idx int, ann *Annotation) error {
 			return err
 		}
 		if ann.Color != nil {
-			if err := ValidateColor(fmt.Sprintf("annotations[%d].color", idx), *ann.Color); err != nil {
+			if err := validateColor(fmt.Sprintf("annotations[%d].color", idx), *ann.Color); err != nil {
 				return err
 			}
 		}

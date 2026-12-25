@@ -6,8 +6,8 @@ func validatePie(pie *PieSpec, isDonut bool) error {
 	if len(pie.Slices) == 0 {
 		return errEmptyData("slices", "pie/donut chart requires at least one slice")
 	}
-	if len(pie.Slices) > MaxSlices {
-		return errLimitExceeded("slices", MaxSlices, len(pie.Slices))
+	if len(pie.Slices) > maxSlices {
+		return errLimitExceeded("slices", maxSlices, len(pie.Slices))
 	}
 	if pie.InnerRadiusRatio != nil {
 		ratio := *pie.InnerRadiusRatio
@@ -33,7 +33,7 @@ func validatePie(pie *PieSpec, isDonut bool) error {
 			return errOutOfRange(field, fmt.Sprintf("slice value must be non-negative (got %v)", slice.Value))
 		}
 		if slice.Color != nil {
-			if err := ValidateColor(fmt.Sprintf("slices[%d].color", idx), *slice.Color); err != nil {
+			if err := validateColor(fmt.Sprintf("slices[%d].color", idx), *slice.Color); err != nil {
 				return err
 			}
 		}

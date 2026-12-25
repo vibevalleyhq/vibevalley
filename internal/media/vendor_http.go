@@ -30,13 +30,13 @@ type wireUnderstandingPayload struct {
 }
 
 // UnderstandingInput pairs an input kind with its remote file ID.
-type UnderstandingInput struct {
+type understandingInput struct {
 	Kind   protocol.MediaInputKind
 	FileID string
 }
 
 // PrepareUnderstanding builds a validated MOSS /responses understanding payload.
-func PrepareUnderstanding(model, text string, inputs []UnderstandingInput, maxTokens int64) (MossBody, *VendorError) {
+func prepareUnderstanding(model, text string, inputs []understandingInput, maxTokens int64) (mossBody, *vendorError) {
 	allImages := len(inputs) >= 1 && len(inputs) <= 5
 	for _, in := range inputs {
 		if in.Kind != protocol.MediaInputKindImage {
@@ -46,12 +46,12 @@ func PrepareUnderstanding(model, text string, inputs []UnderstandingInput, maxTo
 	}
 	singleVideo := len(inputs) == 1 && inputs[0].Kind == protocol.MediaInputKindVideo
 	if !slices.Contains(protocol.UnderstandingModels, model) || !textOK(text, 64000) || !(allImages || singleVideo) || maxTokens < 1 || maxTokens > 8192 {
-		return MossBody{}, invalidInputErr()
+		return mossBody{}, invalidInputErr()
 	}
 	parts := []wireUnderstandingContentPart{{Type: "input_text", Text: text}}
 	for _, in := range inputs {
 		if !textOK(in.FileID, 256) {
-			return MossBody{}, invalidInputErr()
+			return mossBody{}, invalidInputErr()
 		}
 		typ := "input_image"
 		if in.Kind == protocol.MediaInputKindVideo {
@@ -68,9 +68,9 @@ func PrepareUnderstanding(model, text string, inputs []UnderstandingInput, maxTo
 	}{{Role: "user", Content: parts}}
 	raw, err := json.Marshal(payload)
 	if err != nil {
-		return MossBody{}, invalidInputErr()
+		return mossBody{}, invalidInputErr()
 	}
-	return MossBody{raw: raw, model: model}, nil
+	return mossBody{raw: raw, model: model}, nil
 }
 
 type vendorCall struct {
@@ -81,15 +81,15 @@ type vendorCall struct {
 	body        io.Reader
 	timeout     time.Duration
 	audio       bool
-	stop        *Stop
+	stop        *intStop
 }
 
-func (m Moss) send(ctx context.Context, req vendorCall, accept string) (*HTTPResponse, *VendorError) {
+func (m intMoss) send(ctx context.Context, req vendorCall, accept string) (*HTTPResponse, *vendorError) {
 	if badKey(req.key) {
-		return nil, newVendorError(ReasonCredentials, OutcomeNotSubmitted)
+		return nil, newVendorError(reasonCredentials, outcomeNotSubmitted)
 	}
 	if m.Fetch == nil {
-		return nil, newVendorError(ReasonNetwork, OutcomeUnknown)
+		return nil, newVendorError(reasonNetwork, outcomeUnknown)
 	}
 	headers := [][2]string{
 		{"authorization", mossBearerAuth(req.key)},
@@ -109,23 +109,23 @@ func (m Moss) send(ctx context.Context, req vendorCall, accept string) (*HTTPRes
 		Timeout: req.timeout,
 	})
 	if err != nil {
-		if errors.Is(err, ErrFetchTimeout) || errors.Is(err, context.DeadlineExceeded) {
-			return nil, newVendorError(ReasonTimeout, OutcomeUnknown)
+		if errors.Is(err, errFetchTimeout) || errors.Is(err, context.DeadlineExceeded) {
+			return nil, newVendorError(reasonTimeout, outcomeUnknown)
 		}
-		ve := newVendorError(ReasonNetwork, OutcomeUnknown)
+		ve := newVendorError(reasonNetwork, outcomeUnknown)
 		ve.Message = err.Error()
 		return nil, ve
 	}
 	return resp, nil
 }
 
-func (m Moss) callJSON(ctx context.Context, req vendorCall, dst any) *VendorError {
+func (m intMoss) callJSON(ctx context.Context, req vendorCall, dst any) *vendorError {
 	resp, verr := m.send(ctx, req, "application/json")
 	if verr != nil {
 		return verr
 	}
 	defer func() { _ = resp.Body.Close() }()
-	raw, verr := ReadMax(resp.Body, 1<<20, req.stop)
+	raw, verr := readMax(resp.Body, 1<<20, req.stop)
 	if verr != nil {
 		return verr
 	}
@@ -179,7 +179,7 @@ func convertAudioUsage(u *wireAudioUsage) (*protocol.MediaAudioUsage, bool) {
 	}, true
 }
 
-func convertAudioResult(rawURL, format, contentType string, u *wireAudioUsage) (*Generated, bool) {
+func convertAudioResult(rawURL, format, contentType string, u *wireAudioUsage) (*generated, bool) {
 	if !httpsURLOK(rawURL, 8192) || !slices.Contains(supportedFormats, format) || !codePoints(contentType, 1, 256) {
 		return nil, false
 	}
@@ -188,14 +188,14 @@ func convertAudioResult(rawURL, format, contentType string, u *wireAudioUsage) (
 		bare = bare[:idx]
 	}
 	bare = strings.ToLower(strings.TrimSpace(bare))
-	if !slices.Contains(AudioMimes(format), bare) {
+	if !slices.Contains(audioMimes(format), bare) {
 		return nil, false
 	}
 	usage, ok := convertAudioUsage(u)
 	if !ok {
 		return nil, false
 	}
-	return &Generated{
+	return &generated{
 		URL:         rawURL,
 		Format:      format,
 		ContentType: contentType,
@@ -216,7 +216,7 @@ func convertSegment(speaker, text string, start, end float64) (protocol.MediaAud
 }
 
 // Image calls POST /images/generations.
-func (m Moss) Image(ctx context.Context, key string, body MossBody, width, height int64, stop *Stop) (string, protocol.MediaImageUsage, *VendorError) {
+func (m intMoss) Image(ctx context.Context, key string, body mossBody, width, height int64, stop *intStop) (string, protocol.MediaImageUsage, *vendorError) {
 	var resp struct {
 		Created *int64 `json:"created"`
 		Data    []struct {
@@ -249,10 +249,10 @@ func (m Moss) Image(ctx context.Context, key string, body MossBody, width, heigh
 }
 
 // SpeechGenerate calls synchronous POST /audio/speech.
-func (m Moss) SpeechGenerate(ctx context.Context, key string, body MossBody, stop *Stop) (Generated, *VendorError) {
+func (m intMoss) SpeechGenerate(ctx context.Context, key string, body mossBody, stop *intStop) (generated, *vendorError) {
 	var payload wireSpeechPayload
 	if err := json.Unmarshal(body.raw, &payload); err != nil {
-		return Generated{}, invalidInputErr()
+		return generated{}, invalidInputErr()
 	}
 	f := false
 	payload.Async = &f
@@ -277,20 +277,20 @@ func (m Moss) SpeechGenerate(ctx context.Context, key string, body MossBody, sto
 		audio:       true,
 		stop:        stop,
 	}, &resp); verr != nil {
-		return Generated{}, verr
+		return generated{}, verr
 	}
-	if resp.Object != "audio.speech" || resp.Status != "SUCCESS" || !AudioIDOK(resp.ID) {
-		return Generated{}, invalidResponseErr()
+	if resp.Object != "audio.speech" || resp.Status != "SUCCESS" || !audioIDOK(resp.ID) {
+		return generated{}, invalidResponseErr()
 	}
 	g, ok := convertAudioResult(resp.URL, resp.ResponseFormat, resp.ContentType, resp.Usage)
 	if !ok {
-		return Generated{}, invalidResponseErr()
+		return generated{}, invalidResponseErr()
 	}
 	return *g, nil
 }
 
 // Submit starts an async MOSS audio task and returns its task_id.
-func (m Moss) Submit(ctx context.Context, key, path string, body MossBody, stop *Stop) (string, *VendorError) {
+func (m intMoss) Submit(ctx context.Context, key, path string, body mossBody, stop *intStop) (string, *vendorError) {
 	var resp struct {
 		TaskID string `json:"task_id"`
 	}
@@ -306,14 +306,14 @@ func (m Moss) Submit(ctx context.Context, key, path string, body MossBody, stop 
 	}, &resp); verr != nil {
 		return "", verr
 	}
-	if !AudioIDOK(resp.TaskID) {
+	if !audioIDOK(resp.TaskID) {
 		return "", invalidResponseErr()
 	}
 	return resp.TaskID, nil
 }
 
 // SpeechTask submits an asynchronous POST /audio/speech job.
-func (m Moss) SpeechTask(ctx context.Context, key string, body MossBody, stop *Stop) (string, *VendorError) {
+func (m intMoss) SpeechTask(ctx context.Context, key string, body mossBody, stop *intStop) (string, *vendorError) {
 	var payload wireSpeechPayload
 	if err := json.Unmarshal(body.raw, &payload); err != nil {
 		return "", invalidInputErr()
@@ -321,13 +321,13 @@ func (m Moss) SpeechTask(ctx context.Context, key string, body MossBody, stop *S
 	t := true
 	payload.Async = &t
 	raw, _ := json.Marshal(payload)
-	return m.Submit(ctx, key, "/audio/speech", MossBody{raw: raw, model: body.model, fmt: body.fmt}, stop)
+	return m.Submit(ctx, key, "/audio/speech", mossBody{raw: raw, model: body.model, fmt: body.fmt}, stop)
 }
 
 // Task polls GET /audio/tasks/{id}.
-func (m Moss) Task(ctx context.Context, key, id string, stop *Stop) (Task, *VendorError) {
-	if !AudioIDOK(id) {
-		return Task{}, invalidInputErr()
+func (m intMoss) Task(ctx context.Context, key, id string, stop *intStop) (intTask, *vendorError) {
+	if !audioIDOK(id) {
+		return intTask{}, invalidInputErr()
 	}
 	var resp struct {
 		Object         string  `json:"object"`
@@ -355,58 +355,58 @@ func (m Moss) Task(ctx context.Context, key, id string, stop *Stop) (Task, *Vend
 		audio:   true,
 		stop:    stop,
 	}, &resp); verr != nil {
-		return Task{}, verr
+		return intTask{}, verr
 	}
-	var kind TaskKind
+	var kind intTaskKind
 	switch resp.Object {
 	case "audio.speech":
-		kind = TaskKindSpeech
+		kind = taskKindSpeech
 	case "audio.voice_generation":
-		kind = TaskKindVoiceGeneration
+		kind = taskKindVoiceGeneration
 	case "audio.transcription":
-		kind = TaskKindTranscription
+		kind = taskKindTranscription
 	default:
-		return Task{}, invalidResponseErr()
+		return intTask{}, invalidResponseErr()
 	}
 	if resp.ID != id || resp.UpdatedAt < resp.CreatedAt {
-		return Task{}, invalidResponseErr()
+		return intTask{}, invalidResponseErr()
 	}
 	switch resp.Status {
 	case "PENDING", "PROCESSING":
-		return Task{State: TaskStateWaiting, Kind: kind}, nil
+		return intTask{State: taskStateWaiting, Kind: kind}, nil
 	case "FAILED":
-		return Task{State: TaskStateFailed, Kind: kind}, nil
+		return intTask{State: taskStateFailed, Kind: kind}, nil
 	case "SUCCESS":
-		if kind == TaskKindTranscription {
+		if kind == taskKindTranscription {
 			if resp.Text == nil || len(resp.Segments) > 10000 {
-				return Task{}, invalidResponseErr()
+				return intTask{}, invalidResponseErr()
 			}
 			segs := make([]protocol.MediaAudioSegment, 0, len(resp.Segments))
 			for _, s := range resp.Segments {
 				seg, ok := convertSegment(s.Speaker, s.Text, s.Start, s.End)
 				if !ok {
-					return Task{}, invalidResponseErr()
+					return intTask{}, invalidResponseErr()
 				}
 				segs = append(segs, seg)
 			}
 			usage, ok := convertAudioUsage(resp.Usage)
 			if !ok {
-				return Task{}, invalidResponseErr()
+				return intTask{}, invalidResponseErr()
 			}
-			return Task{State: TaskStateTranscription, Kind: kind, Text: *resp.Text, Segments: segs, Usage: usage}, nil
+			return intTask{State: taskStateTranscription, Kind: kind, Text: *resp.Text, Segments: segs, Usage: usage}, nil
 		}
 		g, ok := convertAudioResult(resp.URL, resp.ResponseFormat, resp.ContentType, resp.Usage)
 		if !ok {
-			return Task{}, invalidResponseErr()
+			return intTask{}, invalidResponseErr()
 		}
-		return Task{State: TaskStateAudio, Kind: kind, Audio: g}, nil
+		return intTask{State: taskStateAudio, Kind: kind, Audio: g}, nil
 	default:
-		return Task{}, invalidResponseErr()
+		return intTask{}, invalidResponseErr()
 	}
 }
 
 // Understand calls POST /responses for multimodal understanding.
-func (m Moss) Understand(ctx context.Context, key string, body MossBody, stop *Stop) (protocol.MediaUnderstandingResult, *VendorError) {
+func (m intMoss) Understand(ctx context.Context, key string, body mossBody, stop *intStop) (protocol.MediaUnderstandingResult, *vendorError) {
 	resp, verr := m.send(ctx, vendorCall{
 		key:         key,
 		method:      "POST",
@@ -420,7 +420,7 @@ func (m Moss) Understand(ctx context.Context, key string, body MossBody, stop *S
 		return protocol.MediaUnderstandingResult{}, verr
 	}
 	defer func() { _ = resp.Body.Close() }()
-	raw, verr := ReadMax(resp.Body, 1<<20, stop)
+	raw, verr := readMax(resp.Body, 1<<20, stop)
 	if verr != nil {
 		return protocol.MediaUnderstandingResult{}, verr
 	}
@@ -491,11 +491,11 @@ func (m Moss) Understand(ctx context.Context, key string, body MossBody, stop *S
 }
 
 // Upload uploads a file stream to POST /files.
-func (m Moss) Upload(ctx context.Context, key string, r io.Reader, size int64, filename, purpose string, stop *Stop) (string, Uploaded, *VendorError) {
+func (m intMoss) Upload(ctx context.Context, key string, r io.Reader, size int64, filename, purpose string, stop *intStop) (string, intUploaded, *vendorError) {
 	if size < 1 || size > 512_000_000 || !codePoints(filename, 1, 256) {
 		return "", "", invalidInputErr()
 	}
-	ct, body := BuildMultipart([]MultipartPart{
+	ct, body := buildMultipart([]multipartPart{
 		{Name: "purpose", Body: strings.NewReader(purpose)},
 		{Name: "file", Filename: filename, Kind: "application/octet-stream", Body: r},
 	})
@@ -520,20 +520,20 @@ func (m Moss) Upload(ctx context.Context, key string, r io.Reader, size int64, f
 	if !fileIDOK(resp.ID) || resp.Object != "file" || resp.Bytes != size || resp.Purpose != purpose {
 		return "", "", invalidResponseErr()
 	}
-	state := UploadedUnknown
+	state := uploadedUnknown
 	if resp.Status != nil {
 		switch *resp.Status {
 		case "processed", "active":
-			state = UploadedReady
+			state = uploadedReady
 		case "failed":
-			state = UploadedRejected
+			state = uploadedRejected
 		}
 	}
 	return resp.ID, state, nil
 }
 
 // DeleteFile deletes a remote file at DELETE /files/{id} (404 counts as deleted; retries once on transient failure).
-func (m Moss) DeleteFile(ctx context.Context, key, id string) *VendorError {
+func (m intMoss) DeleteFile(ctx context.Context, key, id string) *vendorError {
 	if !fileIDOK(id) {
 		return invalidInputErr()
 	}
@@ -564,14 +564,14 @@ func (m Moss) DeleteFile(ctx context.Context, key, id string) *VendorError {
 }
 
 // CloneVoice uploads an audio sample to POST /audio/voices.
-func (m Moss) CloneVoice(ctx context.Context, key string, audio []byte, filename string, name *string, stop *Stop) (protocol.MediaAudioVoice, *VendorError) {
-	parts := []MultipartPart{
+func (m intMoss) CloneVoice(ctx context.Context, key string, audio []byte, filename string, name *string, stop *intStop) (protocol.MediaAudioVoice, *vendorError) {
+	parts := []multipartPart{
 		{Name: "audio_sample", Filename: filename, Kind: "application/octet-stream", Body: bytes.NewReader(audio)},
 	}
 	if name != nil {
-		parts = append(parts, MultipartPart{Name: "name", Body: strings.NewReader(*name)})
+		parts = append(parts, multipartPart{Name: "name", Body: strings.NewReader(*name)})
 	}
-	ct, body := BuildMultipart(parts)
+	ct, body := buildMultipart(parts)
 	var resp struct {
 		ID        string `json:"id"`
 		Name      string `json:"name"`
@@ -589,7 +589,7 @@ func (m Moss) CloneVoice(ctx context.Context, key string, audio []byte, filename
 	}, &resp); verr != nil {
 		return protocol.MediaAudioVoice{}, verr
 	}
-	if !AudioIDOK(resp.ID) {
+	if !audioIDOK(resp.ID) {
 		return protocol.MediaAudioVoice{}, invalidResponseErr()
 	}
 	return protocol.MediaAudioVoice{

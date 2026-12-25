@@ -44,7 +44,7 @@ func (c *WhiteboardController) CommitInlineEdit(id ElementID, title, body string
 	if !changed {
 		return nil
 	}
-	res := ApplyCommand(&c.Doc, &c.History, BoardCommand{Kind: CmdUpdateElement, Updated: &el}, nil, true)
+	res := applyCommand(&c.Doc, &c.History, boardCommand{Kind: cmdUpdateElement, Updated: &el}, nil, true)
 	var effects []ControllerEffect
 	c.emitApplyEffects(res, &effects)
 	return effects
@@ -56,7 +56,7 @@ func (c *WhiteboardController) RunAction(action BoardAction) []ControllerEffect 
 	switch action.Kind {
 	case ActionUndo:
 		if entry, ok := c.History.PopUndo(); ok {
-			writes := ApplyHistoryStep(&c.Doc, &entry, true, true)
+			writes := applyHistoryStep(&c.Doc, &entry, true, true)
 			c.RebuildIndex()
 			c.pruneEphemeralRefs(&effects)
 			effects = append(effects, ControllerEffect{Kind: EffectFlushBatch, Writes: writes})
@@ -64,7 +64,7 @@ func (c *WhiteboardController) RunAction(action BoardAction) []ControllerEffect 
 		}
 	case ActionRedo:
 		if entry, ok := c.History.PopRedo(); ok {
-			writes := ApplyHistoryStep(&c.Doc, &entry, false, true)
+			writes := applyHistoryStep(&c.Doc, &entry, false, true)
 			c.RebuildIndex()
 			c.pruneEphemeralRefs(&effects)
 			effects = append(effects, ControllerEffect{Kind: EffectFlushBatch, Writes: writes})
@@ -72,16 +72,16 @@ func (c *WhiteboardController) RunAction(action BoardAction) []ControllerEffect 
 		}
 	case ActionDeleteSelection:
 		if len(c.Selection) > 0 {
-			res := ApplyCommand(&c.Doc, &c.History, BoardCommand{
-				Kind: CmdDeleteElements,
+			res := applyCommand(&c.Doc, &c.History, boardCommand{
+				Kind: cmdDeleteElements,
 				IDs:  append([]ElementID(nil), c.Selection...),
 			}, nil, true)
 			c.emitApplyEffects(res, &effects)
 		}
 	case ActionDuplicateSelection:
 		if len(c.Selection) > 0 {
-			res := ApplyCommand(&c.Doc, &c.History, BoardCommand{
-				Kind: CmdDuplicateSelection,
+			res := applyCommand(&c.Doc, &c.History, boardCommand{
+				Kind: cmdDuplicateSelection,
 				IDs:  append([]ElementID(nil), c.Selection...),
 			}, nil, false)
 			c.emitApplyEffects(res, &effects)
@@ -103,8 +103,8 @@ func (c *WhiteboardController) RunAction(action BoardAction) []ControllerEffect 
 			}
 		}
 		if len(c.Selection) > 0 {
-			res := ApplyCommand(&c.Doc, &c.History, BoardCommand{
-				Kind: CmdDeleteElements,
+			res := applyCommand(&c.Doc, &c.History, boardCommand{
+				Kind: cmdDeleteElements,
 				IDs:  append([]ElementID(nil), c.Selection...),
 			}, nil, true)
 			c.emitApplyEffects(res, &effects)
@@ -144,7 +144,7 @@ func (c *WhiteboardController) RunAction(action BoardAction) []ControllerEffect 
 			for i := range items {
 				c.Clipboard[i] = items[i].Clone()
 			}
-			res := ApplyCommand(&c.Doc, &c.History, BoardCommand{Kind: CmdCreateElements, Elements: items}, nil, false)
+			res := applyCommand(&c.Doc, &c.History, boardCommand{Kind: cmdCreateElements, Elements: items}, nil, false)
 			c.emitApplyEffects(res, &effects)
 		}
 	case ActionSelectAll:
@@ -154,44 +154,44 @@ func (c *WhiteboardController) RunAction(action BoardAction) []ControllerEffect 
 		}
 		effects = append(effects, ControllerEffect{Kind: EffectSelectionChanged, Selection: append([]ElementID(nil), c.Selection...)})
 	case ActionAlign:
-		deltas := ComputeAlignDeltas(&c.Doc, c.Selection, action.AlignOp)
+		deltas := computeAlignDeltas(&c.Doc, c.Selection, action.AlignOp)
 		if len(deltas) > 0 {
-			res := ApplyCommand(&c.Doc, &c.History, BoardCommand{
-				Kind: CmdMoveElements, Deltas: deltas, IncludeContainerChildren: false,
+			res := applyCommand(&c.Doc, &c.History, boardCommand{
+				Kind: cmdMoveElements, Deltas: deltas, IncludeContainerChildren: false,
 			}, nil, true)
 			c.emitApplyEffects(res, &effects)
 		}
 	case ActionDistribute:
-		deltas := ComputeDistributeDeltas(&c.Doc, c.Selection, action.DistAxis)
+		deltas := computeDistributeDeltas(&c.Doc, c.Selection, action.DistAxis)
 		if len(deltas) > 0 {
-			res := ApplyCommand(&c.Doc, &c.History, BoardCommand{
-				Kind: CmdMoveElements, Deltas: deltas, IncludeContainerChildren: false,
+			res := applyCommand(&c.Doc, &c.History, boardCommand{
+				Kind: cmdMoveElements, Deltas: deltas, IncludeContainerChildren: false,
 			}, nil, true)
 			c.emitApplyEffects(res, &effects)
 		}
 	case ActionTidyGrid:
-		deltas := ComputeTidyGridDeltas(&c.Doc, c.Selection, 36.0)
+		deltas := computeTidyGridDeltas(&c.Doc, c.Selection, 36.0)
 		if len(deltas) > 0 {
-			res := ApplyCommand(&c.Doc, &c.History, BoardCommand{
-				Kind: CmdMoveElements, Deltas: deltas, IncludeContainerChildren: false,
+			res := applyCommand(&c.Doc, &c.History, boardCommand{
+				Kind: cmdMoveElements, Deltas: deltas, IncludeContainerChildren: false,
 			}, nil, true)
 			c.emitApplyEffects(res, &effects)
 		}
 	case ActionReorder:
 		if len(c.Selection) > 0 {
-			res := ApplyCommand(&c.Doc, &c.History, BoardCommand{
-				Kind: CmdReorderZOrder, IDs: append([]ElementID(nil), c.Selection...), Dir: action.ZDir,
+			res := applyCommand(&c.Doc, &c.History, boardCommand{
+				Kind: cmdReorderZOrder, IDs: append([]ElementID(nil), c.Selection...), Dir: action.ZDir,
 			}, nil, true)
 			c.emitApplyEffects(res, &effects)
 		}
 	case ActionGroupSelection:
-		res := ApplyCommand(&c.Doc, &c.History, BoardCommand{
-			Kind: CmdGroupSelection, IDs: append([]ElementID(nil), c.Selection...),
+		res := applyCommand(&c.Doc, &c.History, boardCommand{
+			Kind: cmdGroupSelection, IDs: append([]ElementID(nil), c.Selection...),
 		}, nil, true)
 		c.emitApplyEffects(res, &effects)
 	case ActionUngroupSelection:
-		res := ApplyCommand(&c.Doc, &c.History, BoardCommand{
-			Kind: CmdUngroupSelection, IDs: append([]ElementID(nil), c.Selection...),
+		res := applyCommand(&c.Doc, &c.History, boardCommand{
+			Kind: cmdUngroupSelection, IDs: append([]ElementID(nil), c.Selection...),
 		}, nil, true)
 		c.emitApplyEffects(res, &effects)
 	case ActionToggleLockSelection:
@@ -202,13 +202,13 @@ func (c *WhiteboardController) RunAction(action BoardAction) []ControllerEffect 
 				break
 			}
 		}
-		res := ApplyCommand(&c.Doc, &c.History, BoardCommand{
-			Kind: CmdSetLocked, IDs: append([]ElementID(nil), c.Selection...), Locked: anyUnlocked,
+		res := applyCommand(&c.Doc, &c.History, boardCommand{
+			Kind: cmdSetLocked, IDs: append([]ElementID(nil), c.Selection...), Locked: anyUnlocked,
 		}, nil, true)
 		c.emitApplyEffects(res, &effects)
 	case ActionWrapInContainer:
-		res := ApplyCommand(&c.Doc, &c.History, BoardCommand{
-			Kind: CmdWrapInContainer, IDs: append([]ElementID(nil), c.Selection...), Title: action.Title,
+		res := applyCommand(&c.Doc, &c.History, boardCommand{
+			Kind: cmdWrapInContainer, IDs: append([]ElementID(nil), c.Selection...), Title: action.Title,
 		}, nil, true)
 		c.emitApplyEffects(res, &effects)
 	case ActionFitToContent:
@@ -250,7 +250,7 @@ func (c *WhiteboardController) RunAction(action BoardAction) []ControllerEffect 
 	case ActionSetGrid:
 		meta := c.Doc.Meta.Clone()
 		meta.Grid = action.Grid
-		res := ApplyCommand(&c.Doc, &c.History, BoardCommand{Kind: CmdUpdateMeta, Meta: meta}, nil, false)
+		res := applyCommand(&c.Doc, &c.History, boardCommand{Kind: cmdUpdateMeta, Meta: meta}, nil, false)
 		c.emitApplyEffects(res, &effects)
 		effects = append(effects, ControllerEffect{Kind: EffectGridChanged, Grid: action.Grid})
 	case ActionSetFillSelection:
@@ -332,7 +332,7 @@ func (c *WhiteboardController) RunAction(action BoardAction) []ControllerEffect 
 			copy = TemplateCopyEn()
 		}
 		doc := BuildTemplateDoc(action.Template, &copy)
-		res := ApplyCommand(&c.Doc, &c.History, BoardCommand{Kind: CmdApplyDoc, Doc: &doc}, nil, true)
+		res := applyCommand(&c.Doc, &c.History, boardCommand{Kind: cmdApplyDoc, Doc: &doc}, nil, true)
 		c.emitApplyEffects(res, &effects)
 		c.SyncPresenceTargets(true)
 		c.userMovedCamera = false
@@ -389,12 +389,12 @@ func (c *WhiteboardController) nudgeSelection(dx, dy float64) []ControllerEffect
 	if len(c.Selection) == 0 {
 		return nil
 	}
-	deltas := make([]MoveDelta, len(c.Selection))
+	deltas := make([]moveDelta, len(c.Selection))
 	for i, id := range c.Selection {
-		deltas[i] = MoveDelta{ID: id, Delta: Vec2{X: dx, Y: dy}}
+		deltas[i] = moveDelta{ID: id, Delta: Vec2{X: dx, Y: dy}}
 	}
-	res := ApplyCommand(&c.Doc, &c.History, BoardCommand{
-		Kind:                     CmdMoveElements,
+	res := applyCommand(&c.Doc, &c.History, boardCommand{
+		Kind:                     cmdMoveElements,
 		Deltas:                   deltas,
 		IncludeContainerChildren: true,
 	}, nil, true)
@@ -413,7 +413,7 @@ func (c *WhiteboardController) mutateSelection(effects *[]ControllerEffect, f fu
 		}
 		before := el.Clone()
 		if f(el) {
-			writes = append(writes, EncodeElementWrite(el, true))
+			writes = append(writes, encodeElementWrite(el, true))
 			after := el.Clone()
 			deltas = append(deltas, ElementDelta{ID: el.ID, Before: &before, After: &after})
 		}
@@ -429,7 +429,7 @@ func (c *WhiteboardController) mutateSelection(effects *[]ControllerEffect, f fu
 	}
 }
 
-func (c *WhiteboardController) finishCreate(res ApplyResult, effects *[]ControllerEffect) {
+func (c *WhiteboardController) finishCreate(res applyResult, effects *[]ControllerEffect) {
 	c.emitApplyEffects(res, effects)
 	switch c.Tool.Kind {
 	case ToolPen, ToolHighlighter, ToolEraser, ToolSelect, ToolHand:
@@ -439,7 +439,7 @@ func (c *WhiteboardController) finishCreate(res ApplyResult, effects *[]Controll
 	}
 }
 
-func (c *WhiteboardController) emitApplyEffects(res ApplyResult, effects *[]ControllerEffect) {
+func (c *WhiteboardController) emitApplyEffects(res applyResult, effects *[]ControllerEffect) {
 	c.RebuildIndex()
 	if res.SelectedIDs != nil {
 		c.Selection = append([]ElementID(nil), (*res.SelectedIDs)...)
@@ -538,14 +538,14 @@ func (c *WhiteboardController) buildNewElementInBox(tool Tool, rect Rect2) (Elem
 			Title: "Section", Fill: FillSide,
 		}), true
 	case ToolCard:
-		el := MakeStickyOrShape(string(c.freshID("c")), rect.X, rect.Y, ShapeCard, "Milestone", "Details", c.ActiveFill)
+		el := makeStickyOrShape(string(c.freshID("c")), rect.X, rect.Y, ShapeCard, "Milestone", "Details", c.ActiveFill)
 		if sh, ok := el.Kind.(*ShapeElement); ok {
 			sh.W = math.Max(sh.W, rect.W)
 			sh.H = math.Max(sh.H, rect.H)
 		}
 		return el, true
 	case ToolSticky:
-		el := MakeStickyOrShape(string(c.freshID("st")), rect.X, rect.Y, ShapeSticky, "Note", "", c.ActiveFill)
+		el := makeStickyOrShape(string(c.freshID("st")), rect.X, rect.Y, ShapeSticky, "Note", "", c.ActiveFill)
 		if sh, ok := el.Kind.(*ShapeElement); ok {
 			sh.W = math.Max(sh.W, rect.W)
 			sh.H = math.Max(sh.H, rect.H)

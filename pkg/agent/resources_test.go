@@ -25,11 +25,11 @@ import (
 )
 
 func TestSkillsScanIndexAndLoadSkill(t *testing.T) {
-	fm := FrontMatter("---\nname: deploy\ndescription: >\n  Ships the app\n  to prod\nquoted: \"x y\"\n---\nbody")
+	fm := frontMatter("---\nname: deploy\ndescription: >\n  Ships the app\n  to prod\nquoted: \"x y\"\n---\nbody")
 	if fm["name"] != "deploy" || fm["description"] != "Ships the app to prod" || fm["quoted"] != "x y" {
 		t.Fatalf("unexpected FrontMatter: %+v", fm)
 	}
-	if body := SkillBody("---\nname: a\n---\n\nThe body.\n"); body != "The body." {
+	if body := skillBody("---\nname: a\n---\n\nThe body.\n"); body != "The body." {
 		t.Fatalf("SkillBody = %q, want %q", body, "The body.")
 	}
 
@@ -52,39 +52,39 @@ func TestSkillsScanIndexAndLoadSkill(t *testing.T) {
 		}
 	}
 
-	skills := ScanSkills([]string{dirA, dirB, "/no/such/skill/dir"})
+	skills := scanSkills([]string{dirA, dirB, "/no/such/skill/dir"})
 	if len(skills) != 2 || skills[0].Name != "deploy" || skills[1].Name != "Lint" {
 		t.Fatalf("unexpected scanned skills: %+v", skills)
 	}
 	if skills[0].Description != "from a" {
 		t.Fatalf("expected first dir to win, got %q", skills[0].Description)
 	}
-	if idx := SkillIndex(skills, 160); idx != "- deploy：from a\n- Lint：checks" {
+	if idx := skillIndex(skills, 160); idx != "- deploy：from a\n- Lint：checks" {
 		t.Fatalf("unexpected SkillIndex: %q", idx)
 	}
-	loaded, err := ReadSkill(skills, "deploy")
+	loaded, err := readSkill(skills, "deploy")
 	if err != nil || !strings.HasSuffix(loaded, "\n\nA") {
 		t.Fatalf("ReadSkill(deploy) = %q, %v", loaded, err)
 	}
-	if _, err := ReadSkill(skills, "nope"); err == nil || !strings.Contains(err.Error(), "有：deploy、Lint") {
+	if _, err := readSkill(skills, "nope"); err == nil || !strings.Contains(err.Error(), "有：deploy、Lint") {
 		t.Fatalf("expected localized not-found list, got %v", err)
 	}
 
 	// InlineSkill test.
-	inline := InlineSkill("mem", "Memory Skill", "embedded", "builtin://mem", "---\nname: Memory Skill\n---\nInline Body")
-	inlineLoaded, err := ReadSkill([]SkillInfo{inline}, "mem")
+	inline := inlineSkill("mem", "Memory Skill", "embedded", "builtin://mem", "---\nname: Memory Skill\n---\nInline Body")
+	inlineLoaded, err := readSkill([]skillInfo{inline}, "mem")
 	if err != nil || !strings.HasSuffix(inlineLoaded, "\n\nInline Body") {
 		t.Fatalf("ReadSkill(inline) = %q, %v", inlineLoaded, err)
 	}
 
 	// DefaultSkillDirs test.
-	dirs := DefaultSkillDirs("/tmp/proj")
+	dirs := defaultSkillDirs("/tmp/proj")
 	if len(dirs) != 3 || !strings.HasSuffix(filepath.ToSlash(dirs[2]), "/tmp/proj/.agents/skills") {
 		t.Fatalf("unexpected DefaultSkillDirs: %v", dirs)
 	}
 
-	loader := NewLoadSkill(func() []SkillInfo {
-		return ScanSkills([]string{dirA, dirB})
+	loader := newLoadSkill(func() []skillInfo {
+		return scanSkills([]string{dirA, dirB})
 	})
 	if loader.Replay() != tools.ReplaySafe || !loader.ReplaySafe() {
 		t.Fatalf("load_skill must be ReplaySafe")
@@ -133,7 +133,7 @@ func TestDiscoverContextFilesAndAssembleSystemPrompt(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	found := DiscoverContextFiles(nested)
+	found := discoverContextFiles(nested)
 	if len(found) != 2 {
 		t.Fatalf("expected 2 context files, got %+v", found)
 	}
@@ -144,7 +144,7 @@ func TestDiscoverContextFilesAndAssembleSystemPrompt(t *testing.T) {
 		t.Errorf("unexpected found[1]: %+v", found[1])
 	}
 
-	prompt := AssembleSystemPrompt("  You are helpful.  ", []PromptSection{
+	prompt := assembleSystemPrompt("  You are helpful.  ", []PromptSection{
 		{Key: "Context", Content: "Follow AGENTS.md."},
 		{Key: "empty", Content: "   \n "},
 		{Key: "skills", Content: "## 技能\n- lint：checks"},
@@ -153,20 +153,20 @@ func TestDiscoverContextFilesAndAssembleSystemPrompt(t *testing.T) {
 	if prompt != want {
 		t.Fatalf("AssembleSystemPrompt =\n%q\nwant:\n%q", prompt, want)
 	}
-	if got := AssembleSystemPrompt("", []PromptSection{{Key: "", Content: "Only body"}}); got != "Only body" {
+	if got := assembleSystemPrompt("", []PromptSection{{Key: "", Content: "Only body"}}); got != "Only body" {
 		t.Fatalf("got %q, want Only body", got)
 	}
 }
 
 func TestMcpToolNameContentTextAndConfig(t *testing.T) {
-	if got := ToolName("my.server", "do thing"); got != "my_server__do_thing" {
+	if got := intToolName("my.server", "do thing"); got != "my_server__do_thing" {
 		t.Fatalf("ToolName = %q", got)
 	}
-	if got := len(ToolName(strings.Repeat("x", 70), "t")); got != 64 {
+	if got := len(intToolName(strings.Repeat("x", 70), "t")); got != 64 {
 		t.Fatalf("ToolName length = %d, want 64", got)
 	}
 
-	text := ContentText([]json.RawMessage{
+	text := contentText([]json.RawMessage{
 		json.RawMessage(`{"type":"text","text":"a"}`),
 		json.RawMessage(`{"type":"image","data":""}`),
 		json.RawMessage(`{"type":"resource","resource":{"uri":"file:///x"}}`),
@@ -176,7 +176,7 @@ func TestMcpToolNameContentTextAndConfig(t *testing.T) {
 		t.Fatalf("ContentText = %q", text)
 	}
 
-	if _, err := ReadMcpConfig("/no/such/mcp.json"); err == nil {
+	if _, err := readMcpConfig("/no/such/mcp.json"); err == nil {
 		t.Fatalf("expected error for missing mcp.json")
 	}
 
@@ -185,7 +185,7 @@ func TestMcpToolNameContentTextAndConfig(t *testing.T) {
 	if err := os.WriteFile(badPath, []byte("{not json"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := ReadMcpConfig(badPath); err == nil {
+	if _, err := readMcpConfig(badPath); err == nil {
 		t.Fatalf("expected error for invalid JSON")
 	}
 
@@ -193,7 +193,7 @@ func TestMcpToolNameContentTextAndConfig(t *testing.T) {
 	if err := os.WriteFile(goodPath, []byte(`{"mcpServers":{"s1":{"url":"http://127.0.0.1:9999/mcp","headers":{"Authorization":"Bearer k"}}}}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	cfg, err := ReadMcpConfig(goodPath)
+	cfg, err := readMcpConfig(goodPath)
 	if err != nil || !cfg.Servers["s1"].IsHTTP() || cfg.Servers["s1"].Headers["Authorization"] != "Bearer k" {
 		t.Fatalf("ReadMcpConfig valid failed: %+v, %v", cfg, err)
 	}
@@ -270,8 +270,8 @@ func TestMcpStreamableHTTPServer(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	cfg := McpConfig{
-		Servers: map[string]McpServerConfig{
+	cfg := mcpConfig{
+		Servers: map[string]mcpServerConfig{
 			"remote": {
 				URL:     srv.URL + "/mcp",
 				Headers: map[string]string{"Authorization": "Bearer secret-key"},
@@ -279,7 +279,7 @@ func TestMcpStreamableHTTPServer(t *testing.T) {
 		},
 	}
 
-	hub := ConnectMcpHub(context.Background(), cfg)
+	hub := connectMcpHub(context.Background(), cfg)
 	defer func() { _ = hub.Close() }()
 
 	if len(hub.Failures) != 0 {
@@ -310,8 +310,8 @@ func TestMcpStreamableHTTPServer(t *testing.T) {
 
 func TestMcpStdioServerAndCancellation(t *testing.T) {
 	// Part 1: echo_mcp + unreachable server.
-	cfg := McpConfig{
-		Servers: map[string]McpServerConfig{
+	cfg := mcpConfig{
+		Servers: map[string]mcpServerConfig{
 			"echo srv": {
 				Command: os.Args[0],
 				Args:    []string{"-test.run=^TestHelperMCPProcess$"},
@@ -322,7 +322,7 @@ func TestMcpStdioServerAndCancellation(t *testing.T) {
 			},
 		},
 	}
-	hub := ConnectMcpHub(context.Background(), cfg)
+	hub := connectMcpHub(context.Background(), cfg)
 	if len(hub.Failures) != 1 || !strings.HasPrefix(hub.Failures[0].Message, "连不上 MCP 服务 gone") {
 		t.Fatalf("unexpected failures: %+v", hub.Failures)
 	}
@@ -360,8 +360,8 @@ func TestMcpStdioServerAndCancellation(t *testing.T) {
 	defer func() { _ = ln.Close() }()
 
 	port := ln.Addr().(*net.TCPAddr).Port
-	cancelCfg := McpConfig{
-		Servers: map[string]McpServerConfig{
+	cancelCfg := mcpConfig{
+		Servers: map[string]mcpServerConfig{
 			"slow": {
 				Command: os.Args[0],
 				Args:    []string{"-test.run=^TestHelperMCPProcess$"},
@@ -382,7 +382,7 @@ func TestMcpStdioServerAndCancellation(t *testing.T) {
 		}
 	})
 
-	slowHub := ConnectMcpHub(context.Background(), cancelCfg)
+	slowHub := connectMcpHub(context.Background(), cancelCfg)
 	if len(slowHub.Failures) != 0 {
 		t.Fatalf("slowHub failed: %+v", slowHub.Failures)
 	}

@@ -36,7 +36,7 @@ func defaultCellsForColumns(columns []protocol.BaseColumn) map[string]protocol.B
 }
 
 // UpsertRow inserts or updates a row in doc and returns (sheetID, rowID, err).
-func UpsertRow(
+func upsertRow(
 	doc *BaseDocument,
 	req protocol.BaseUpsertRowRequest,
 	now int64,
@@ -112,7 +112,7 @@ func reorderByID[T any](items *[]T, orderedIDs []string, idOf func(T) string) {
 }
 
 // ApplyBaseColumnMutation applies an add/update/upsert/delete/reorder column mutation purely in-memory.
-func ApplyBaseColumnMutation(
+func applyBaseColumnMutation(
 	doc *BaseDocument,
 	req protocol.BaseColumnMutateRequest,
 	newID func(prefix string) string,
@@ -147,7 +147,7 @@ func ApplyBaseColumnMutation(
 			}
 		}
 		sheet.Columns = append(sheet.Columns, col)
-		EnsurePrimaryColumn(sheet)
+		ensurePrimaryColumn(sheet)
 
 	case protocol.BaseMutateOpUpdate, protocol.BaseMutateOpUpsert:
 		if req.Column == nil {
@@ -162,7 +162,7 @@ func ApplyBaseColumnMutation(
 			if req.Op == protocol.BaseMutateOpUpsert {
 				col.ID = newID("col")
 				sheet.Columns = append(sheet.Columns, col)
-				EnsurePrimaryColumn(sheet)
+				ensurePrimaryColumn(sheet)
 			} else {
 				return "", noteRefusedErr("columnId is required for update")
 			}
@@ -191,7 +191,7 @@ func ApplyBaseColumnMutation(
 					return "", noteRefusedErr(fmt.Sprintf("column '%s' not found", targetID))
 				}
 			}
-			EnsurePrimaryColumn(sheet)
+			ensurePrimaryColumn(sheet)
 		}
 
 	case protocol.BaseMutateOpDelete:
@@ -204,7 +204,7 @@ func ApplyBaseColumnMutation(
 		if targetID == "" {
 			return "", noteRefusedErr("columnId is required for delete")
 		}
-		EnsurePrimaryColumn(sheet)
+		ensurePrimaryColumn(sheet)
 		idx := -1
 		for i := range sheet.Columns {
 			if sheet.Columns[i].ID == targetID {
@@ -294,7 +294,7 @@ func ApplyBaseColumnMutation(
 }
 
 // ApplyBaseViewMutation applies an add/update/upsert/delete/reorder view and decoration mutation purely in-memory.
-func ApplyBaseViewMutation(
+func applyBaseViewMutation(
 	doc *BaseDocument,
 	req protocol.BaseViewMutateRequest,
 	newID func(prefix string) string,
@@ -412,7 +412,7 @@ func ApplyBaseViewMutation(
 
 // ApplyBaseRowMutation applies an add/update/upsert/delete/reorder row batch mutation purely in-memory,
 // validating cell constraints and returning (sheetID, touchedRowIDs, deletedDocNoteIDs, err).
-func ApplyBaseRowMutation(
+func applyBaseRowMutation(
 	doc *BaseDocument,
 	req protocol.BaseRowMutateRequest,
 	now int64,
@@ -424,7 +424,7 @@ func ApplyBaseRowMutation(
 	}
 	sheet := &doc.Sheets[sheetIdx]
 	sheetID := sheet.ID
-	EnsurePrimaryColumn(sheet)
+	ensurePrimaryColumn(sheet)
 
 	var touchedRowIDs []string
 	var deletedDocIDs []protocol.NoteId
@@ -505,7 +505,7 @@ func ApplyBaseRowMutation(
 				checkRowID = new(effRowID)
 			}
 			if errs := ValidateRowCells(sheet, checkRowID, merged, sheet.Rows); len(errs) > 0 {
-				return "", nil, nil, noteRefusedErr(fmt.Sprintf("Base schema validation failed: %s", FormatValidationErrors(errs)))
+				return "", nil, nil, noteRefusedErr(fmt.Sprintf("Base schema validation failed: %s", formatValidationErrors(errs)))
 			}
 
 			if existingIdx >= 0 {

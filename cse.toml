@@ -80,12 +80,16 @@ max_pkg_files = 42
 
 [[deep_modules]]
 path = "pkg/canvas"
+strict_facade = true
+max_facade_lines = 1400
 public_subpackages = ["pkg/canvas/paint"]
 max_func_cc = 60
 max_pkg_files = 40
 
 [[deep_modules]]
 path = "pkg/oar"
+strict_facade = true
+max_facade_lines = 1050
 public_subpackages = ["pkg/oar/core", "pkg/oar/mcp"]
 max_func_cc = 60
 max_pkg_lines = 16500
@@ -93,6 +97,8 @@ max_pkg_files = 36
 
 [[deep_modules]]
 path = "pkg/agent"
+strict_facade = true
+max_facade_lines = 500
 public_subpackages = ["pkg/agent/ai", "pkg/agent/durable", "pkg/agent/plugin", "pkg/agent/tools"]
 max_func_cc = 50
 max_pkg_files = 38
@@ -120,6 +126,8 @@ max_facade_lines = 400
 
 [[deep_modules]]
 path = "pkg/chart"
+strict_facade = true
+max_facade_lines = 650
 max_func_cc = 45
 
 [[deep_modules]]
@@ -157,6 +165,8 @@ max_facade_lines = 400
 
 [[deep_modules]]
 path = "internal/note"
+strict_facade = true
+max_facade_lines = 850
 public_subpackages = ["internal/note/engine"]
 max_func_cc = 60
 max_pkg_lines = 25000
@@ -164,6 +174,8 @@ max_pkg_files = 56
 
 [[deep_modules]]
 path = "internal/media"
+strict_facade = true
+max_facade_lines = 750
 public_subpackages = ["internal/media/storage"]
 max_func_cc = 50
 max_pkg_lines = 16500

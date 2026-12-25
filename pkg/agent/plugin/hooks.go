@@ -127,7 +127,7 @@ func (p *Plugin) OnAfterRun(ctx context.Context, rctx *agent.RunEndCtx) (agent.H
 	return p.runOutcomeHooks(ctx, "after_run", payload)
 }
 
-func (p *Plugin) OnContext(ctx context.Context, hctx *agent.DurableHookCtx, messages *[]agent.AgentMessage) error {
+func (p *Plugin) OnContext(ctx context.Context, hctx *agent.DurableHookCtx, messages *[]agent.Message) error {
 	handlers := p.hooks["context"]
 	if len(handlers) == 0 || messages == nil {
 		return nil

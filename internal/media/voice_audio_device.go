@@ -1,5 +1,3 @@
-// Package voice implements VibeValley's cross-platform MOSS Live voice call,
-// dictation ASR, and streamed TTS speech runtimes.
 package media
 
 import (
@@ -10,29 +8,29 @@ import (
 )
 
 // AudioDeviceErrorKind classifies platform audio device errors.
-type AudioDeviceErrorKind uint8
+type audioDeviceErrorKind uint8
 
 const (
-	AudioDeviceErrorInvalidPcmFormat AudioDeviceErrorKind = iota
-	AudioDeviceErrorHostNotInstalled
-	AudioDeviceErrorOutputStopped
-	AudioDeviceErrorDevice
+	audioDeviceErrorInvalidPcmFormat audioDeviceErrorKind = iota
+	audioDeviceErrorHostNotInstalled
+	audioDeviceErrorOutputStopped
+	audioDeviceErrorDevice
 )
 
 // AudioDeviceError represents errors from platform PCM audio I/O operations.
-type AudioDeviceError struct {
-	Kind    AudioDeviceErrorKind
+type audioDeviceError struct {
+	Kind    audioDeviceErrorKind
 	Message string
 	Cause   error
 }
 
-func (e *AudioDeviceError) Error() string {
+func (e *audioDeviceError) Error() string {
 	switch e.Kind {
-	case AudioDeviceErrorInvalidPcmFormat:
+	case audioDeviceErrorInvalidPcmFormat:
 		return "PCM requires 8000-192000 Hz, mono or stereo signed 16-bit little-endian samples"
-	case AudioDeviceErrorHostNotInstalled:
+	case audioDeviceErrorHostNotInstalled:
 		return "platform audio host is not installed"
-	case AudioDeviceErrorOutputStopped:
+	case audioDeviceErrorOutputStopped:
 		return "the audio output device stopped"
 	default:
 		if e.Message != "" {
@@ -45,68 +43,38 @@ func (e *AudioDeviceError) Error() string {
 	}
 }
 
-func (e *AudioDeviceError) Unwrap() error {
+func (e *audioDeviceError) Unwrap() error {
 	return e.Cause
 }
 
-func newDeviceErr(err error) *AudioDeviceError {
+func newDeviceErr(err error) *audioDeviceError {
 	if err == nil {
 		return nil
 	}
-	if ade, ok := errors.AsType[*AudioDeviceError](err); ok {
+	if ade, ok := errors.AsType[*audioDeviceError](err); ok {
 		return ade
 	}
 	if errors.Is(err, voiceio.ErrInvalidPcmFormat) {
-		return &AudioDeviceError{Kind: AudioDeviceErrorInvalidPcmFormat, Cause: err}
+		return &audioDeviceError{Kind: audioDeviceErrorInvalidPcmFormat, Cause: err}
 	}
-	return &AudioDeviceError{Kind: AudioDeviceErrorDevice, Message: err.Error(), Cause: err}
+	return &audioDeviceError{Kind: audioDeviceErrorDevice, Message: err.Error(), Cause: err}
 }
 
-// AudioLease is a releasable audio device reservation (output, capture, or full-duplex call).
-type AudioLease = voiceio.Lease
-
-// PcmFormat describes signed 16-bit little-endian PCM parameters.
-type PcmFormat = voiceio.PcmFormat
-
 // ValidatePcmFormat checks that sample rate is 8000..=192000 Hz and channels is 1 or 2.
-func ValidatePcmFormat(f PcmFormat) error {
+func validatePcmFormat(f PcmFormat) error {
 	if err := f.Validate(); err != nil {
-		return &AudioDeviceError{Kind: AudioDeviceErrorInvalidPcmFormat, Cause: err}
+		return &audioDeviceError{Kind: audioDeviceErrorInvalidPcmFormat, Cause: err}
 	}
 	return nil
 }
 
 // PCM16RMSLevel computes calibrated microphone RMS amplitude in [0.0, 1.0].
-func PCM16RMSLevel(pcm []byte) float64 {
+func pcM16RMSLevel(pcm []byte) float64 {
 	return voiceio.PCM16RMSLevel(pcm)
 }
 
-// VoiceAudioHost is the platform audio I/O backend implemented by desktop/mobile hosts
-// (via kit/voiceio) or fake test backends.
-type VoiceAudioHost interface {
-	ReserveOutput() (AudioLease, error)
-	ReserveCapture() (AudioLease, error)
-	ReserveForCall() (AudioLease, error)
-	OutputReserved() bool
-	CaptureReserved() bool
-	StartPCM(format PcmFormat) error
-	StartCallDuplex(format PcmFormat) error
-	AppendBytes(pcm []byte) error
-	QueuedSeconds() float64
-	CompletedFrames() uint64
-	StopOutput()
-	CaptureStart() error
-	CaptureRead() ([]byte, error)
-	CaptureStop()
-}
-
-// EngineAudioHost adapts a kit/voiceio.Engine to VoiceAudioHost.
-type EngineAudioHost struct {
-	engine *voiceio.Engine
-}
-
 // NewEngineAudioHost wraps engine as a VoiceAudioHost.
-func NewEngineAudioHost(engine *voiceio.Engine) *EngineAudioHost {
+func newEngineAudioHostImpl(engine *voiceio.Engine) *EngineAudioHost {
 	if engine == nil {
 		engine = voiceio.NewEngine(nil)
 	}
@@ -176,19 +144,19 @@ var (
 )
 
 // InstallAudioHost installs the process-wide platform audio backend at startup.
-func InstallAudioHost(host VoiceAudioHost) {
+func installAudioHostImpl(host VoiceAudioHost) {
 	audioHostMu.Lock()
 	audioHost = host
 	audioHostMu.Unlock()
 }
 
 // InstalledAudioHost returns the installed VoiceAudioHost or HostNotInstalled error.
-func InstalledAudioHost() (VoiceAudioHost, error) {
+func installedAudioHostImpl() (VoiceAudioHost, error) {
 	audioHostMu.RLock()
 	h := audioHost
 	audioHostMu.RUnlock()
 	if h == nil {
-		return nil, &AudioDeviceError{Kind: AudioDeviceErrorHostNotInstalled}
+		return nil, &audioDeviceError{Kind: audioDeviceErrorHostNotInstalled}
 	}
 	return h, nil
 }

@@ -19,7 +19,7 @@ func readOptionalFile(path string) (string, bool, error) {
 		if errors.Is(err, os.ErrNotExist) {
 			return "", false, nil
 		}
-		return "", false, &McpInstallError{Kind: McpErrIo, Path: path, Message: err.Error()}
+		return "", false, &MCPInstallError{Kind: McpErrIo, Path: path, Message: err.Error()}
 	}
 	return string(data), true, nil
 }
@@ -27,11 +27,11 @@ func readOptionalFile(path string) (string, bool, error) {
 func writePrivateAtomic(path string, data []byte) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return &McpInstallError{Kind: McpErrIo, Path: path, Message: err.Error()}
+		return &MCPInstallError{Kind: McpErrIo, Path: path, Message: err.Error()}
 	}
 	tmp, err := os.CreateTemp(dir, ".vv-mcp-*")
 	if err != nil {
-		return &McpInstallError{Kind: McpErrIo, Path: path, Message: err.Error()}
+		return &MCPInstallError{Kind: McpErrIo, Path: path, Message: err.Error()}
 	}
 	tmpName := tmp.Name()
 	cleanup := func() {
@@ -40,23 +40,23 @@ func writePrivateAtomic(path string, data []byte) error {
 	}
 	if err := tmp.Chmod(0o600); err != nil {
 		cleanup()
-		return &McpInstallError{Kind: McpErrIo, Path: path, Message: err.Error()}
+		return &MCPInstallError{Kind: McpErrIo, Path: path, Message: err.Error()}
 	}
 	if _, err := tmp.Write(data); err != nil {
 		cleanup()
-		return &McpInstallError{Kind: McpErrIo, Path: path, Message: err.Error()}
+		return &MCPInstallError{Kind: McpErrIo, Path: path, Message: err.Error()}
 	}
 	if err := tmp.Sync(); err != nil {
 		cleanup()
-		return &McpInstallError{Kind: McpErrIo, Path: path, Message: err.Error()}
+		return &MCPInstallError{Kind: McpErrIo, Path: path, Message: err.Error()}
 	}
 	if err := tmp.Close(); err != nil {
 		_ = os.Remove(tmpName)
-		return &McpInstallError{Kind: McpErrIo, Path: path, Message: err.Error()}
+		return &MCPInstallError{Kind: McpErrIo, Path: path, Message: err.Error()}
 	}
 	if err := os.Rename(tmpName, path); err != nil {
 		_ = os.Remove(tmpName)
-		return &McpInstallError{Kind: McpErrIo, Path: path, Message: err.Error()}
+		return &MCPInstallError{Kind: McpErrIo, Path: path, Message: err.Error()}
 	}
 	_ = os.Chmod(path, 0o600)
 	return nil
@@ -64,12 +64,12 @@ func writePrivateAtomic(path string, data []byte) error {
 
 // ---- Format-agnostic dispatch -----------------------------------------------
 
-func hostDocList(host McpHostId, path string) ([]HostMcpServer, error) {
+func hostDocList(host MCPHostID, path string) ([]HostMCPServer, error) {
 	raw, exists, err := readOptionalFile(path)
 	if err != nil || !exists || strings.TrimSpace(raw) == "" {
-		return []HostMcpServer{}, err
+		return []HostMCPServer{}, err
 	}
-	var servers []HostMcpServer
+	var servers []HostMCPServer
 	if host.spec().format == hostFormatTOML {
 		servers, err = codexTomlList(path, raw)
 	} else {
@@ -78,14 +78,14 @@ func hostDocList(host McpHostId, path string) ([]HostMcpServer, error) {
 	if err != nil {
 		return nil, err
 	}
-	slices.SortFunc(servers, func(a, b HostMcpServer) int { return strings.Compare(a.Name, b.Name) })
+	slices.SortFunc(servers, func(a, b HostMCPServer) int { return strings.Compare(a.Name, b.Name) })
 	return servers, nil
 }
 
-func hostDocGet(host McpHostId, path, name string) (HostMcpTransport, bool, error) {
+func hostDocGet(host MCPHostID, path, name string) (HostMCPTransport, bool, error) {
 	raw, exists, err := readOptionalFile(path)
 	if err != nil || !exists || strings.TrimSpace(raw) == "" {
-		return HostMcpTransport{}, false, err
+		return HostMCPTransport{}, false, err
 	}
 	if host.spec().format == hostFormatTOML {
 		return codexTomlGet(path, raw, name)
@@ -93,7 +93,7 @@ func hostDocGet(host McpHostId, path, name string) (HostMcpTransport, bool, erro
 	return jsonHostGet(host, path, raw, name)
 }
 
-func hostDocUpsert(host McpHostId, path string, prev *string, name string, transport *HostMcpTransport, enabled bool) error {
+func hostDocUpsert(host MCPHostID, path string, prev *string, name string, transport *HostMCPTransport, enabled bool) error {
 	raw, _, err := readOptionalFile(path)
 	if err != nil {
 		return err
@@ -110,15 +110,15 @@ func hostDocUpsert(host McpHostId, path string, prev *string, name string, trans
 	return writePrivateAtomic(path, out)
 }
 
-func hostDocSetEnabled(host McpHostId, path, name string, enabled bool) (HostMcpServer, error) {
+func hostDocSetEnabled(host MCPHostID, path, name string, enabled bool) (HostMCPServer, error) {
 	raw, exists, err := readOptionalFile(path)
 	if err != nil {
-		return HostMcpServer{}, err
+		return HostMCPServer{}, err
 	}
 	if !exists || strings.TrimSpace(raw) == "" {
-		return HostMcpServer{}, &McpInstallError{Kind: McpErrServerNotFound, Host: host, Name: name}
+		return HostMCPServer{}, &MCPInstallError{Kind: McpErrServerNotFound, Host: host, Name: name}
 	}
-	var srv HostMcpServer
+	var srv HostMCPServer
 	var out []byte
 	if host.spec().format == hostFormatTOML {
 		srv, out, err = codexTomlSetEnabled(path, raw, name, enabled)
@@ -126,15 +126,15 @@ func hostDocSetEnabled(host McpHostId, path, name string, enabled bool) (HostMcp
 		srv, out, err = jsonHostSetEnabled(host, path, raw, name, enabled)
 	}
 	if err != nil {
-		return HostMcpServer{}, err
+		return HostMCPServer{}, err
 	}
 	if err := writePrivateAtomic(path, out); err != nil {
-		return HostMcpServer{}, err
+		return HostMCPServer{}, err
 	}
 	return srv, nil
 }
 
-func hostDocRemove(host McpHostId, path, name string) error {
+func hostDocRemove(host MCPHostID, path, name string) error {
 	raw, exists, err := readOptionalFile(path)
 	if err != nil || !exists || strings.TrimSpace(raw) == "" {
 		return err
@@ -161,18 +161,18 @@ func parseJSONRoot(path, raw string) (map[string]json.RawMessage, error) {
 	}
 	if trimmed[0] != '{' {
 		if !json.Valid([]byte(trimmed)) {
-			return nil, &McpInstallError{Kind: McpErrInvalidConfig, Path: path, Message: "invalid JSON"}
+			return nil, &MCPInstallError{Kind: McpErrInvalidConfig, Path: path, Message: "invalid JSON"}
 		}
-		return nil, &McpInstallError{Kind: McpErrInvalidConfig, Path: path, Message: "root JSON value must be an object"}
+		return nil, &MCPInstallError{Kind: McpErrInvalidConfig, Path: path, Message: "root JSON value must be an object"}
 	}
 	var root map[string]json.RawMessage
 	if err := json.Unmarshal([]byte(trimmed), &root); err != nil {
-		return nil, &McpInstallError{Kind: McpErrInvalidConfig, Path: path, Message: err.Error()}
+		return nil, &MCPInstallError{Kind: McpErrInvalidConfig, Path: path, Message: err.Error()}
 	}
 	return root, nil
 }
 
-func claudeDisabledSet(host McpHostId, root map[string]json.RawMessage) map[string]bool {
+func claudeDisabledSet(host MCPHostID, root map[string]json.RawMessage) map[string]bool {
 	if !host.spec().hasRootDisabled {
 		return nil
 	}
@@ -191,7 +191,7 @@ func claudeDisabledSet(host McpHostId, root map[string]json.RawMessage) map[stri
 	return out
 }
 
-func clearClaudeDisabled(host McpHostId, root map[string]json.RawMessage, name string) bool {
+func clearClaudeDisabled(host MCPHostID, root map[string]json.RawMessage, name string) bool {
 	if !host.spec().hasRootDisabled {
 		return false
 	}
@@ -226,7 +226,7 @@ func decodeJSONServersMap(path string, root map[string]json.RawMessage) (map[str
 	}
 	var servers map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &servers); err != nil {
-		return nil, false, &McpInstallError{Kind: McpErrInvalidConfig, Path: path, Message: "`mcpServers` must be a JSON object"}
+		return nil, false, &MCPInstallError{Kind: McpErrInvalidConfig, Path: path, Message: "`mcpServers` must be a JSON object"}
 	}
 	return servers, true, nil
 }
@@ -237,41 +237,41 @@ func decodeJSONStringMap(path, field string, raw json.RawMessage) (map[string]st
 		return map[string]string{}, nil
 	}
 	if trimmed[0] != '{' {
-		return nil, &McpInstallError{Kind: McpErrInvalidConfig, Path: path, Message: fmt.Sprintf("`%s` must be a JSON object", field)}
+		return nil, &MCPInstallError{Kind: McpErrInvalidConfig, Path: path, Message: fmt.Sprintf("`%s` must be a JSON object", field)}
 	}
 	var rawMap map[string]json.RawMessage
 	if err := json.Unmarshal(trimmed, &rawMap); err != nil {
-		return nil, &McpInstallError{Kind: McpErrInvalidConfig, Path: path, Message: fmt.Sprintf("`%s` must be a JSON object", field)}
+		return nil, &MCPInstallError{Kind: McpErrInvalidConfig, Path: path, Message: fmt.Sprintf("`%s` must be a JSON object", field)}
 	}
 	out := make(map[string]string, len(rawMap))
 	for k, v := range rawMap {
 		var s string
 		if err := json.Unmarshal(v, &s); err != nil {
-			return nil, &McpInstallError{Kind: McpErrInvalidConfig, Path: path, Message: fmt.Sprintf("`%s.%s` must be a string", field, k)}
+			return nil, &MCPInstallError{Kind: McpErrInvalidConfig, Path: path, Message: fmt.Sprintf("`%s.%s` must be a string", field, k)}
 		}
 		out[k] = s
 	}
 	return out, nil
 }
 
-func decodeJSONHostEntry(path string, raw json.RawMessage, rootDisabled bool) (HostMcpTransport, bool, error) {
+func decodeJSONHostEntry(path string, raw json.RawMessage, rootDisabled bool) (HostMCPTransport, bool, error) {
 	trimmed := bytes.TrimSpace(raw)
 	if len(trimmed) == 0 || trimmed[0] != '{' {
-		return HostMcpTransport{}, false, &McpInstallError{Kind: McpErrInvalidConfig, Path: path, Message: "MCP server entry must be a JSON object"}
+		return HostMCPTransport{}, false, &MCPInstallError{Kind: McpErrInvalidConfig, Path: path, Message: "MCP server entry must be a JSON object"}
 	}
 	var obj map[string]json.RawMessage
 	if err := json.Unmarshal(trimmed, &obj); err != nil {
-		return HostMcpTransport{}, false, &McpInstallError{Kind: McpErrInvalidConfig, Path: path, Message: "MCP server entry must be a JSON object"}
+		return HostMCPTransport{}, false, &MCPInstallError{Kind: McpErrInvalidConfig, Path: path, Message: "MCP server entry must be a JSON object"}
 	}
 	entryDisabled := false
 	if dRaw, ok := obj["disabled"]; ok {
 		if err := json.Unmarshal(dRaw, &entryDisabled); err != nil {
-			return HostMcpTransport{}, false, &McpInstallError{Kind: McpErrInvalidConfig, Path: path, Message: "`disabled` must be a JSON boolean"}
+			return HostMCPTransport{}, false, &MCPInstallError{Kind: McpErrInvalidConfig, Path: path, Message: "`disabled` must be a JSON boolean"}
 		}
 	} else if eRaw, ok := obj["enabled"]; ok {
 		var en bool
 		if err := json.Unmarshal(eRaw, &en); err != nil {
-			return HostMcpTransport{}, false, &McpInstallError{Kind: McpErrInvalidConfig, Path: path, Message: "`enabled` must be a JSON boolean"}
+			return HostMCPTransport{}, false, &MCPInstallError{Kind: McpErrInvalidConfig, Path: path, Message: "`enabled` must be a JSON boolean"}
 		}
 		entryDisabled = !en
 	}
@@ -284,20 +284,20 @@ func decodeJSONHostEntry(path string, raw json.RawMessage, rootDisabled bool) (H
 			if aRaw, hasArgs := obj["args"]; hasArgs && len(bytes.TrimSpace(aRaw)) > 0 && !bytes.Equal(bytes.TrimSpace(aRaw), []byte("null")) {
 				var rawArgs []json.RawMessage
 				if err := json.Unmarshal(aRaw, &rawArgs); err != nil {
-					return HostMcpTransport{}, false, &McpInstallError{Kind: McpErrInvalidConfig, Path: path, Message: "`args` must be a JSON array"}
+					return HostMCPTransport{}, false, &MCPInstallError{Kind: McpErrInvalidConfig, Path: path, Message: "`args` must be a JSON array"}
 				}
 				args = make([]string, len(rawArgs))
 				for i, ra := range rawArgs {
 					if err := json.Unmarshal(ra, &args[i]); err != nil {
-						return HostMcpTransport{}, false, &McpInstallError{Kind: McpErrInvalidConfig, Path: path, Message: "`args` entries must be strings"}
+						return HostMCPTransport{}, false, &MCPInstallError{Kind: McpErrInvalidConfig, Path: path, Message: "`args` entries must be strings"}
 					}
 				}
 			}
 			env, err := decodeJSONStringMap(path, "env", obj["env"])
 			if err != nil {
-				return HostMcpTransport{}, false, err
+				return HostMCPTransport{}, false, err
 			}
-			return HostMcpTransport{Type: HostTransportStdio, Command: cmd, Args: args, Env: env}, enabled, nil
+			return HostMCPTransport{Type: HostTransportStdio, Command: cmd, Args: args, Env: env}, enabled, nil
 		}
 	}
 	for _, key := range []string{"url", "serverUrl", "httpUrl"} {
@@ -306,16 +306,16 @@ func decodeJSONHostEntry(path string, raw json.RawMessage, rootDisabled bool) (H
 			if json.Unmarshal(uRaw, &u) == nil {
 				hdrs, err := decodeJSONStringMap(path, "headers", obj["headers"])
 				if err != nil {
-					return HostMcpTransport{}, false, err
+					return HostMCPTransport{}, false, err
 				}
-				return HostMcpTransport{Type: HostTransportStreamableHTTP, URL: u, Headers: hdrs, Stateless: false}, enabled, nil
+				return HostMCPTransport{Type: HostTransportStreamableHTTP, URL: u, Headers: hdrs, Stateless: false}, enabled, nil
 			}
 		}
 	}
-	return HostMcpTransport{}, false, &McpInstallError{Kind: McpErrInvalidConfig, Path: path, Message: "MCP server entry defines neither `command` nor `url`"}
+	return HostMCPTransport{}, false, &MCPInstallError{Kind: McpErrInvalidConfig, Path: path, Message: "MCP server entry defines neither `command` nor `url`"}
 }
 
-func encodeJSONHostEntry(host McpHostId, t *HostMcpTransport, enabled bool) json.RawMessage {
+func encodeJSONHostEntry(host MCPHostID, t *HostMCPTransport, enabled bool) json.RawMessage {
 	obj := map[string]json.RawMessage{}
 	switch t.Type {
 	case HostTransportStdio:
@@ -352,49 +352,49 @@ func encodeJSONHostEntry(host McpHostId, t *HostMcpTransport, enabled bool) json
 	return mustMarshalRaw(obj)
 }
 
-func jsonHostList(host McpHostId, path, raw string) ([]HostMcpServer, error) {
+func jsonHostList(host MCPHostID, path, raw string) ([]HostMCPServer, error) {
 	root, err := parseJSONRoot(path, raw)
 	if err != nil {
 		return nil, err
 	}
 	servers, ok, err := decodeJSONServersMap(path, root)
 	if err != nil || !ok {
-		return []HostMcpServer{}, err
+		return []HostMCPServer{}, err
 	}
 	disabled := claudeDisabledSet(host, root)
-	out := make([]HostMcpServer, 0, len(servers))
+	out := make([]HostMCPServer, 0, len(servers))
 	for name, entry := range servers {
 		tr, en, err := decodeJSONHostEntry(path, entry, disabled[name])
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, HostMcpServer{Host: host, Name: name, Transport: tr, Enabled: en, ConfigPath: path})
+		out = append(out, HostMCPServer{Host: host, Name: name, Transport: tr, Enabled: en, ConfigPath: path})
 	}
 	return out, nil
 }
 
-func jsonHostGet(host McpHostId, path, raw, name string) (HostMcpTransport, bool, error) {
+func jsonHostGet(host MCPHostID, path, raw, name string) (HostMCPTransport, bool, error) {
 	root, err := parseJSONRoot(path, raw)
 	if err != nil {
-		return HostMcpTransport{}, false, err
+		return HostMCPTransport{}, false, err
 	}
 	servers, ok, err := decodeJSONServersMap(path, root)
 	if err != nil || !ok {
-		return HostMcpTransport{}, false, err
+		return HostMCPTransport{}, false, err
 	}
 	entry, exists := servers[name]
 	if !exists {
-		return HostMcpTransport{}, false, nil
+		return HostMCPTransport{}, false, nil
 	}
 	disabled := claudeDisabledSet(host, root)
 	tr, _, err := decodeJSONHostEntry(path, entry, disabled[name])
 	if err != nil {
-		return HostMcpTransport{}, false, err
+		return HostMCPTransport{}, false, err
 	}
 	return tr, true, nil
 }
 
-func jsonHostUpsert(host McpHostId, path, raw string, prev *string, name string, transport *HostMcpTransport, enabled bool) ([]byte, error) {
+func jsonHostUpsert(host MCPHostID, path, raw string, prev *string, name string, transport *HostMCPTransport, enabled bool) ([]byte, error) {
 	root, err := parseJSONRoot(path, raw)
 	if err != nil {
 		return nil, err
@@ -419,33 +419,33 @@ func jsonHostUpsert(host McpHostId, path, raw string, prev *string, name string,
 	root["mcpServers"] = mustMarshalRaw(servers)
 	encoded, err := json.MarshalIndent(root, "", "  ")
 	if err != nil {
-		return nil, &McpInstallError{Kind: McpErrIo, Path: path, Message: err.Error()}
+		return nil, &MCPInstallError{Kind: McpErrIo, Path: path, Message: err.Error()}
 	}
 	return append(encoded, '\n'), nil
 }
 
-func jsonHostSetEnabled(host McpHostId, path, raw, name string, enabled bool) (HostMcpServer, []byte, error) {
+func jsonHostSetEnabled(host MCPHostID, path, raw, name string, enabled bool) (HostMCPServer, []byte, error) {
 	root, err := parseJSONRoot(path, raw)
 	if err != nil {
-		return HostMcpServer{}, nil, err
+		return HostMCPServer{}, nil, err
 	}
 	if enabled {
 		clearClaudeDisabled(host, root, name)
 	}
 	servers, ok, err := decodeJSONServersMap(path, root)
 	if err != nil {
-		return HostMcpServer{}, nil, err
+		return HostMCPServer{}, nil, err
 	}
 	if !ok {
-		return HostMcpServer{}, nil, &McpInstallError{Kind: McpErrServerNotFound, Host: host, Name: name}
+		return HostMCPServer{}, nil, &MCPInstallError{Kind: McpErrServerNotFound, Host: host, Name: name}
 	}
 	entryRaw, exists := servers[name]
 	if !exists {
-		return HostMcpServer{}, nil, &McpInstallError{Kind: McpErrServerNotFound, Host: host, Name: name}
+		return HostMCPServer{}, nil, &MCPInstallError{Kind: McpErrServerNotFound, Host: host, Name: name}
 	}
 	var entryObj map[string]json.RawMessage
 	if err := json.Unmarshal(entryRaw, &entryObj); err != nil {
-		return HostMcpServer{}, nil, &McpInstallError{Kind: McpErrInvalidConfig, Path: path, Message: "MCP server entry must be a JSON object"}
+		return HostMCPServer{}, nil, &MCPInstallError{Kind: McpErrInvalidConfig, Path: path, Message: "MCP server entry must be a JSON object"}
 	}
 	delete(entryObj, "enabled")
 	delete(entryObj, "disabled")
@@ -459,15 +459,15 @@ func jsonHostSetEnabled(host McpHostId, path, raw, name string, enabled bool) (H
 	newEntry := mustMarshalRaw(entryObj)
 	tr, finalEnabled, err := decodeJSONHostEntry(path, newEntry, false)
 	if err != nil {
-		return HostMcpServer{}, nil, err
+		return HostMCPServer{}, nil, err
 	}
 	servers[name] = newEntry
 	root["mcpServers"] = mustMarshalRaw(servers)
 	encoded, err := json.MarshalIndent(root, "", "  ")
 	if err != nil {
-		return HostMcpServer{}, nil, &McpInstallError{Kind: McpErrIo, Path: path, Message: err.Error()}
+		return HostMCPServer{}, nil, &MCPInstallError{Kind: McpErrIo, Path: path, Message: err.Error()}
 	}
-	return HostMcpServer{
+	return HostMCPServer{
 		Host:       host,
 		Name:       name,
 		Transport:  tr,
@@ -476,7 +476,7 @@ func jsonHostSetEnabled(host McpHostId, path, raw, name string, enabled bool) (H
 	}, append(encoded, '\n'), nil
 }
 
-func jsonHostRemove(host McpHostId, path, raw, name string) ([]byte, bool, error) {
+func jsonHostRemove(host MCPHostID, path, raw, name string) ([]byte, bool, error) {
 	root, err := parseJSONRoot(path, raw)
 	if err != nil {
 		return nil, false, err
@@ -499,10 +499,9 @@ func jsonHostRemove(host McpHostId, path, raw, name string) ([]byte, bool, error
 	}
 	encoded, err := json.MarshalIndent(root, "", "  ")
 	if err != nil {
-		return nil, false, &McpInstallError{Kind: McpErrIo, Path: path, Message: err.Error()}
+		return nil, false, &MCPInstallError{Kind: McpErrIo, Path: path, Message: err.Error()}
 	}
 	return append(encoded, '\n'), true, nil
 }
 
 // ---- Comment-preserving TOML codec for Codex (~/.codex/config.toml) --------
-

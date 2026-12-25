@@ -183,7 +183,7 @@ func openBridgeImpl(ctx context.Context, opts Options) (*Bridge, error) {
 		locale:            locale,
 		homeDir:           strings.TrimSpace(opts.Home),
 		liveSessions:      make(map[string]*managedLiveSession),
-		sessionCrews:      make(map[string]*oar.OarMcpHandler),
+		sessionCrews:      make(map[string]*oar.MCPHandler),
 		liveProbes:        make(map[string]cachedRuntimeProbe),
 		modelsCache:       make(map[string][]protocol.ModelEntry),
 		diskProbeCache:    make(map[string]persistedRuntimeProbe),

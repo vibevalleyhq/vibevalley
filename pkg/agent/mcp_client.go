@@ -116,7 +116,7 @@ type mcpClient struct {
 	nextID    atomic.Int64
 }
 
-func connectMcpClient(ctx context.Context, cfg McpServerConfig) (*mcpClient, error) {
+func connectMcpClient(ctx context.Context, cfg mcpServerConfig) (*mcpClient, error) {
 	connCtx, cancel := context.WithTimeout(ctx, mcpCallTimeout)
 	defer cancel()
 
@@ -128,7 +128,7 @@ func connectMcpClient(ctx context.Context, cfg McpServerConfig) (*mcpClient, err
 	case cfg.IsHTTP():
 		tr, err = newHTTPTransport(cfg)
 	default:
-		return nil, &McpError{Kind: McpErrInvalidConfig, Message: "MCP server config must specify command or url"}
+		return nil, &mcpError{Kind: mcpErrInvalidConfig, Message: "MCP server config must specify command or url"}
 	}
 	if err != nil {
 		return nil, err
@@ -153,20 +153,20 @@ func (c *mcpClient) initialize(ctx context.Context) error {
 		},
 	})
 	if err != nil {
-		var me *McpError
+		var me *mcpError
 		if errors.As(err, &me) && (me.IsCancelled() || me.IsTimedOut()) {
 			return me
 		}
-		return &McpError{Kind: McpErrInitialize, Message: "MCP initialize failed", Cause: err}
+		return &mcpError{Kind: mcpErrInitialize, Message: "MCP initialize failed", Cause: err}
 	}
 	var initRes mcpInitializeResult
 	if len(raw) > 0 {
 		if uErr := json.Unmarshal(raw, &initRes); uErr != nil {
-			return &McpError{Kind: McpErrInitialize, Message: "invalid MCP initialize response", Cause: uErr}
+			return &mcpError{Kind: mcpErrInitialize, Message: "invalid MCP initialize response", Cause: uErr}
 		}
 	}
 	if err := c.transport.notify(ctx, "notifications/initialized", nil); err != nil {
-		return &McpError{Kind: McpErrInitialize, Message: "MCP notifications/initialized failed", Cause: err}
+		return &mcpError{Kind: mcpErrInitialize, Message: "MCP notifications/initialized failed", Cause: err}
 	}
 	return nil
 }
@@ -191,7 +191,7 @@ func (c *mcpClient) listTools(ctx context.Context) ([]mcpRemoteTool, error) {
 		}
 		var res mcpListToolsResult
 		if err := json.Unmarshal(raw, &res); err != nil {
-			return nil, &McpError{Kind: McpErrService, Message: "invalid tools/list response", Cause: err}
+			return nil, &mcpError{Kind: mcpErrService, Message: "invalid tools/list response", Cause: err}
 		}
 		all = append(all, res.Tools...)
 		if strings.TrimSpace(res.NextCursor) == "" {
@@ -204,7 +204,7 @@ func (c *mcpClient) listTools(ctx context.Context) ([]mcpRemoteTool, error) {
 
 func (c *mcpClient) callTool(ctx context.Context, name string, arguments json.RawMessage) (mcpCallToolResult, error) {
 	if ctx.Err() != nil {
-		return mcpCallToolResult{}, &McpError{Kind: McpErrCancelled, Message: "aborted by the user", Cause: ctx.Err()}
+		return mcpCallToolResult{}, &mcpError{Kind: mcpErrCancelled, Message: "aborted by the user", Cause: ctx.Err()}
 	}
 	callCtx, cancel := context.WithTimeout(ctx, mcpCallTimeout)
 	defer cancel()
@@ -219,7 +219,7 @@ func (c *mcpClient) callTool(ctx context.Context, name string, arguments json.Ra
 	}
 	var res mcpCallToolResult
 	if err := json.Unmarshal(raw, &res); err != nil {
-		return mcpCallToolResult{}, &McpError{Kind: McpErrService, Message: "invalid tools/call response", Cause: err}
+		return mcpCallToolResult{}, &mcpError{Kind: mcpErrService, Message: "invalid tools/call response", Cause: err}
 	}
 	return res, nil
 }
@@ -251,7 +251,7 @@ type stdioTransport struct {
 	waitDone chan struct{}
 }
 
-func startStdioTransport(cfg McpServerConfig) (*stdioTransport, error) {
+func startStdioTransport(cfg mcpServerConfig) (*stdioTransport, error) {
 	cmd := exec.Command(cfg.Command, cfg.Args...)
 	if strings.TrimSpace(cfg.Cwd) != "" {
 		cmd.Dir = cfg.Cwd
@@ -263,17 +263,17 @@ func startStdioTransport(cfg McpServerConfig) (*stdioTransport, error) {
 
 	stdinPipe, err := cmd.StdinPipe()
 	if err != nil {
-		return nil, &McpError{Kind: McpErrSpawn, Message: "create MCP stdin pipe", Cause: err}
+		return nil, &mcpError{Kind: mcpErrSpawn, Message: "create MCP stdin pipe", Cause: err}
 	}
 	stdoutPipe, err := cmd.StdoutPipe()
 	if err != nil {
 		_ = stdinPipe.Close()
-		return nil, &McpError{Kind: McpErrSpawn, Message: "create MCP stdout pipe", Cause: err}
+		return nil, &mcpError{Kind: mcpErrSpawn, Message: "create MCP stdout pipe", Cause: err}
 	}
 	if err := cmd.Start(); err != nil {
 		_ = stdinPipe.Close()
 		_ = stdoutPipe.Close()
-		return nil, &McpError{Kind: McpErrSpawn, Message: "spawn MCP stdio server", Cause: err}
+		return nil, &mcpError{Kind: mcpErrSpawn, Message: "spawn MCP stdio server", Cause: err}
 	}
 
 	tg := kitcore.NewTaskGroup(context.Background())
@@ -311,7 +311,7 @@ func (t *stdioTransport) readLoop() {
 			}
 		}
 		if err != nil {
-			t.failAllPending(&McpError{Kind: McpErrService, Message: "MCP stdio stream closed", Cause: err})
+			t.failAllPending(&mcpError{Kind: mcpErrService, Message: "MCP stdio stream closed", Cause: err})
 			return
 		}
 	}
@@ -329,8 +329,8 @@ func (t *stdioTransport) deliver(id int64, msg jsonRPCResponse) {
 	}
 	if msg.Error != nil {
 		ch <- rpcResultMsg{
-			err: &McpError{
-				Kind:    McpErrService,
+			err: &mcpError{
+				Kind:    mcpErrService,
 				Message: fmt.Sprintf("MCP error %d: %s", msg.Error.Code, msg.Error.Message),
 			},
 		}
@@ -354,14 +354,14 @@ func (t *stdioTransport) failAllPending(err error) {
 func (t *stdioTransport) writeMessage(msg jsonRPCRequest) error {
 	payload, err := json.Marshal(msg)
 	if err != nil {
-		return &McpError{Kind: McpErrService, Message: "encode JSON-RPC message", Cause: err}
+		return &mcpError{Kind: mcpErrService, Message: "encode JSON-RPC message", Cause: err}
 	}
 	payload = append(payload, '\n')
 
 	t.writeMu.Lock()
 	defer t.writeMu.Unlock()
 	if _, err := t.stdin.Write(payload); err != nil {
-		return &McpError{Kind: McpErrService, Message: "write MCP stdio message", Cause: err}
+		return &mcpError{Kind: mcpErrService, Message: "write MCP stdio message", Cause: err}
 	}
 	return nil
 }
@@ -375,7 +375,7 @@ func (t *stdioTransport) request(ctx context.Context, id int64, method string, p
 	t.mu.Lock()
 	if t.closed {
 		t.mu.Unlock()
-		return nil, &McpError{Kind: McpErrService, Message: "MCP stdio client is closed"}
+		return nil, &mcpError{Kind: mcpErrService, Message: "MCP stdio client is closed"}
 	}
 	t.pending[id] = ch
 	t.mu.Unlock()
@@ -447,7 +447,7 @@ func (t *stdioTransport) close() error {
 		<-t.waitDone
 	}
 
-	t.failAllPending(&McpError{Kind: McpErrService, Message: "MCP stdio client closed"})
+	t.failAllPending(&mcpError{Kind: mcpErrService, Message: "MCP stdio client closed"})
 	t.tg.Shutdown(time.Second)
 	return nil
 }
@@ -462,14 +462,14 @@ type httpTransport struct {
 	sessionID string
 }
 
-func newHTTPTransport(cfg McpServerConfig) (*httpTransport, error) {
+func newHTTPTransport(cfg mcpServerConfig) (*httpTransport, error) {
 	headers := make(map[string]string, len(cfg.Headers))
 	for k, v := range cfg.Headers {
 		if !isValidHeaderName(k) {
-			return nil, &McpError{Kind: McpErrInvalidHeader, Message: fmt.Sprintf("invalid MCP header name: %s", k)}
+			return nil, &mcpError{Kind: mcpErrInvalidHeader, Message: fmt.Sprintf("invalid MCP header name: %s", k)}
 		}
 		if !isValidHeaderValue(v) {
-			return nil, &McpError{Kind: McpErrInvalidHeader, Message: fmt.Sprintf("invalid MCP header value for %s", k)}
+			return nil, &mcpError{Kind: mcpErrInvalidHeader, Message: fmt.Sprintf("invalid MCP header value for %s", k)}
 		}
 		headers[k] = v
 	}
@@ -499,11 +499,11 @@ func (h *httpTransport) setSessionID(id string) {
 func (h *httpTransport) doPost(ctx context.Context, msg jsonRPCRequest) (*http.Response, error) {
 	payload, err := json.Marshal(msg)
 	if err != nil {
-		return nil, &McpError{Kind: McpErrService, Message: "encode JSON-RPC request", Cause: err}
+		return nil, &mcpError{Kind: mcpErrService, Message: "encode JSON-RPC request", Cause: err}
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, h.endpoint, bytes.NewReader(payload))
 	if err != nil {
-		return nil, &McpError{Kind: McpErrService, Message: "build MCP HTTP request", Cause: err}
+		return nil, &mcpError{Kind: mcpErrService, Message: "build MCP HTTP request", Cause: err}
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json, text/event-stream")
@@ -519,7 +519,7 @@ func (h *httpTransport) doPost(ctx context.Context, msg jsonRPCRequest) (*http.R
 		if ctx.Err() != nil {
 			return nil, contextToMcpError(ctx.Err())
 		}
-		return nil, &McpError{Kind: McpErrService, Message: "MCP HTTP request failed", Cause: err}
+		return nil, &mcpError{Kind: mcpErrService, Message: "MCP HTTP request failed", Cause: err}
 	}
 	if sid := resp.Header.Get("Mcp-Session-Id"); sid != "" {
 		h.setSessionID(sid)
@@ -542,8 +542,8 @@ func (h *httpTransport) request(ctx context.Context, id int64, method string, pa
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-		return nil, &McpError{
-			Kind:    McpErrService,
+		return nil, &mcpError{
+			Kind:    mcpErrService,
 			Message: fmt.Sprintf("MCP HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(body))),
 		}
 	}
@@ -558,15 +558,15 @@ func (h *httpTransport) request(ctx context.Context, id int64, method string, pa
 		if ctx.Err() != nil {
 			return nil, contextToMcpError(ctx.Err())
 		}
-		return nil, &McpError{Kind: McpErrService, Message: "read MCP HTTP response", Cause: readErr}
+		return nil, &mcpError{Kind: mcpErrService, Message: "read MCP HTTP response", Cause: readErr}
 	}
 	var rpcResp jsonRPCResponse
 	if err := json.Unmarshal(body, &rpcResp); err != nil {
-		return nil, &McpError{Kind: McpErrService, Message: "decode MCP HTTP JSON-RPC response", Cause: err}
+		return nil, &mcpError{Kind: mcpErrService, Message: "decode MCP HTTP JSON-RPC response", Cause: err}
 	}
 	if rpcResp.Error != nil {
-		return nil, &McpError{
-			Kind:    McpErrService,
+		return nil, &mcpError{
+			Kind:    mcpErrService,
 			Message: fmt.Sprintf("MCP error %d: %s", rpcResp.Error.Code, rpcResp.Error.Message),
 		}
 	}
@@ -608,14 +608,14 @@ func parseMcpSSEResponse(ctx context.Context, r io.Reader, expectedID int64) (js
 		if ctx.Err() != nil {
 			return nil, contextToMcpError(ctx.Err())
 		}
-		return nil, &McpError{Kind: McpErrService, Message: "read MCP SSE stream", Cause: err}
+		return nil, &mcpError{Kind: mcpErrService, Message: "read MCP SSE stream", Cause: err}
 	}
 	if !found {
-		return nil, &McpError{Kind: McpErrService, Message: "MCP SSE stream ended without JSON-RPC response"}
+		return nil, &mcpError{Kind: mcpErrService, Message: "MCP SSE stream ended without JSON-RPC response"}
 	}
 	if rpcErr != nil {
-		return nil, &McpError{
-			Kind:    McpErrService,
+		return nil, &mcpError{
+			Kind:    mcpErrService,
 			Message: fmt.Sprintf("MCP error %d: %s", rpcErr.Code, rpcErr.Message),
 		}
 	}
@@ -634,8 +634,8 @@ func (h *httpTransport) notify(ctx context.Context, method string, params any) e
 	defer func() { _ = resp.Body.Close() }()
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return &McpError{
-			Kind:    McpErrService,
+		return &mcpError{
+			Kind:    mcpErrService,
 			Message: fmt.Sprintf("MCP notification %s failed with HTTP %d", method, resp.StatusCode),
 		}
 	}
@@ -651,9 +651,9 @@ func (h *httpTransport) close() error {
 
 func contextToMcpError(err error) error {
 	if errors.Is(err, context.DeadlineExceeded) {
-		return &McpError{Kind: McpErrTimedOut, Message: "timed out", Cause: err}
+		return &mcpError{Kind: mcpErrTimedOut, Message: "timed out", Cause: err}
 	}
-	return &McpError{Kind: McpErrCancelled, Message: "aborted by the user", Cause: err}
+	return &mcpError{Kind: mcpErrCancelled, Message: "aborted by the user", Cause: err}
 }
 
 func isValidHeaderName(name string) bool {

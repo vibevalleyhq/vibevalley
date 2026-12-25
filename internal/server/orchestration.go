@@ -269,7 +269,7 @@ func (o *Orchestration) drainMediaOutbox(ctx context.Context) {
 			return
 		}
 		for _, item := range items {
-			var ann domainmedia.MediaAnnouncement
+			var ann domainmedia.Announcement
 			if uerr := json.Unmarshal([]byte(item.PayloadJSON), &ann); uerr != nil {
 				_ = o.store.SQL.Outbox.Fail(ctx, item.ID, "invalid media.announcement payload: "+uerr.Error())
 				continue

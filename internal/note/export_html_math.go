@@ -48,7 +48,7 @@ var mathFunctions = map[string]struct{}{
 // RenderMathHTML parses a LaTeX math expression and returns self-contained MathML HTML
 // (`<math xmlns="http://www.w3.org/1998/Math/MathML" display="...">...</math>`).
 // Returns ("", false) when the expression is empty or has unbalanced braces / missing arguments.
-func RenderMathHTML(tex string, display bool) (string, bool) {
+func renderMathHTML(tex string, display bool) (string, bool) {
 	trimmed := strings.TrimSpace(tex)
 	if trimmed == "" {
 		return "", false

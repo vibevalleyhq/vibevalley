@@ -12,10 +12,10 @@ import (
 	"vibevalley.dev/vibevalley/pkg/oar/mcp"
 )
 
-func testStdioHostCfg(name, cmd string, args ...string) HostMcpConfig {
-	return HostMcpConfig{
+func testStdioHostCfg(name, cmd string, args ...string) HostMCPConfig {
+	return HostMCPConfig{
 		Name: name,
-		Transport: HostMcpTransport{
+		Transport: HostMCPTransport{
 			Type:    HostTransportStdio,
 			Command: cmd,
 			Args:    args,
@@ -24,7 +24,7 @@ func testStdioHostCfg(name, cmd string, args ...string) HostMcpConfig {
 	}
 }
 
-func withHostEnv(cfg HostMcpConfig, k, v string) HostMcpConfig {
+func withHostEnv(cfg HostMCPConfig, k, v string) HostMCPConfig {
 	if cfg.Transport.Env == nil {
 		cfg.Transport.Env = map[string]string{}
 	}
@@ -34,22 +34,22 @@ func withHostEnv(cfg HostMcpConfig, k, v string) HostMcpConfig {
 
 func TestMcpHostIdParseAndDisplayRoundTrip(t *testing.T) {
 	for _, host := range AllMcpHostIds {
-		parsed, ok := ParseMcpHostId(host.String())
+		parsed, ok := parseMcpHostId(host.String())
 		if !ok || parsed != host {
 			t.Fatalf("ParseMcpHostId(%q) = (%q, %v), want %q", host.String(), parsed, ok, host)
 		}
 	}
-	for raw, want := range map[string]McpHostId{
+	for raw, want := range map[string]MCPHostID{
 		"agy":             McpHostAntigravity,
 		"acp:antigravity": McpHostAntigravity,
 		"claude-code":     McpHostClaude,
 	} {
-		got, ok := ParseMcpHostId(raw)
+		got, ok := parseMcpHostId(raw)
 		if !ok || got != want {
 			t.Fatalf("ParseMcpHostId(%q) = (%q, %v), want %q", raw, got, ok, want)
 		}
 	}
-	if _, ok := ParseMcpHostId("unknown"); ok {
+	if _, ok := parseMcpHostId("unknown"); ok {
 		t.Fatalf("expected unknown host to fail parse")
 	}
 }
@@ -68,8 +68,8 @@ func TestMcpInstallFullLifecycleAcrossAllHosts(t *testing.T) {
 		WithHeader("MCP-Protocol-Version", mcp.ProtocolStateless)
 
 	store := userMcpStore(home, false)
-	desiredHostCfg := HostMcpConfigFromServerConfig(&desiredHTTP)
-	driftedHostCfg := HostMcpConfigFromServerConfig(&driftedHTTP)
+	desiredHostCfg := hostMcpConfigFromServerConfig(&desiredHTTP)
+	driftedHostCfg := hostMcpConfigFromServerConfig(&driftedHTTP)
 	for _, host := range AllMcpHostIds {
 		rep := store.probeReport(host, &desiredHostCfg)
 		if rep.State.Kind != McpStateNotInstalled || rep.Installed || rep.SupportsStdio || !rep.SupportsHTTP {
@@ -78,7 +78,7 @@ func TestMcpInstallFullLifecycleAcrossAllHosts(t *testing.T) {
 	}
 
 	for _, host := range AllMcpHostIds {
-		if _, err := UpsertHostMcpEntryIn(home, host, nil, &legacyStdio, true); err != nil {
+		if _, err := upsertHostMcpEntryIn(home, host, nil, &legacyStdio, true); err != nil {
 			t.Fatalf("upsert legacy stdio on %s: %v", host, err)
 		}
 		if runtime.GOOS != "windows" {
@@ -100,7 +100,7 @@ func TestMcpInstallFullLifecycleAcrossAllHosts(t *testing.T) {
 		if err != nil {
 			t.Fatalf("install http on %s: %v", host, err)
 		}
-		wantTransport := HostMcpTransportFromSpec(desiredHTTP.Transport)
+		wantTransport := hostMcpTransportFromSpec(desiredHTTP.Transport)
 		if installed.State.Kind != McpStateInstalled || installed.State.Transport == nil || !installed.State.Transport.Equal(wantTransport) {
 			t.Fatalf("host=%s expected installed %+v, got %+v", host, wantTransport, installed.State)
 		}
@@ -167,7 +167,7 @@ func TestMcpInstallPreservesSiblingsAndSettingsInJSONHosts(t *testing.T) {
 		WithHeader("Authorization", "Bearer vv-token")
 
 	store := userMcpStore(home, false)
-	for _, host := range []McpHostId{McpHostAntigravity, McpHostClaude, McpHostCursor} {
+	for _, host := range []MCPHostID{McpHostAntigravity, McpHostClaude, McpHostCursor} {
 		rep, err := store.install(host, &vv, false)
 		if err != nil || rep.State.Kind != McpStateInstalled {
 			t.Fatalf("install on %s failed: rep=%+v err=%v", host, rep, err)
@@ -193,7 +193,7 @@ func TestMcpInstallPreservesSiblingsAndSettingsInJSONHosts(t *testing.T) {
 		t.Fatalf("unexpected claude doc: %+v", claudeDoc)
 	}
 
-	for _, host := range []McpHostId{McpHostAntigravity, McpHostClaude, McpHostCursor} {
+	for _, host := range []MCPHostID{McpHostAntigravity, McpHostClaude, McpHostCursor} {
 		if _, err := store.uninstall(host, "vibevalley"); err != nil {
 			t.Fatal(err)
 		}
@@ -238,7 +238,7 @@ line two
 	desired := mcp.NewStreamableHTTPConfig("vibevalley", "http://127.0.0.1:8789/mcp", true).
 		WithHeader("X-Keep", "line1\nline2\n# keep")
 	store := userMcpStore(home, false)
-	desiredHostCfg := HostMcpConfigFromServerConfig(&desired)
+	desiredHostCfg := hostMcpConfigFromServerConfig(&desired)
 	if st := store.probeReport(McpHostCodex, &desiredHostCfg).State.Kind; st != McpStateNotInstalled {
 		t.Fatalf("decoy inside multiline string must not match: got %s", st)
 	}
@@ -247,7 +247,7 @@ line two
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantTr := HostMcpTransportFromSpec(desired.Transport)
+	wantTr := hostMcpTransportFromSpec(desired.Transport)
 	if installed.State.Kind != McpStateInstalled || !installed.State.Transport.Equal(wantTr) {
 		t.Fatalf("unexpected install state: %+v", installed.State)
 	}
@@ -281,7 +281,7 @@ func TestMcpInstallRefusesCorruptConfigAndRendersSnippets(t *testing.T) {
 	cfg := mcp.NewStreamableHTTPConfig("vibevalley", "http://127.0.0.1:8789/mcp", true)
 	store := userMcpStore(home, false)
 	_, err := store.install(McpHostClaude, &cfg, false)
-	var me *McpInstallError
+	var me *MCPInstallError
 	if err == nil || !strings.Contains(err.Error(), "invalid config") {
 		t.Fatalf("expected InvalidConfig error, got %v", err)
 	}
@@ -290,22 +290,22 @@ func TestMcpInstallRefusesCorruptConfigAndRendersSnippets(t *testing.T) {
 	if string(raw) != "{ not valid json" {
 		t.Fatalf("corrupt file must not be overwritten")
 	}
-	hostCfg := HostMcpConfigFromServerConfig(&cfg)
+	hostCfg := hostMcpConfigFromServerConfig(&cfg)
 	if st := store.probeReport(McpHostClaude, &hostCfg).State.Kind; st != McpStateUnsupported {
 		t.Fatalf("expected Unsupported on corrupt config, got %s", st)
 	}
 
-	// RenderMcpSnippet across all 4 hosts.
-	if s := RenderMcpSnippet(McpHostClaude, &cfg); !strings.Contains(s, `"type": "http"`) || !strings.Contains(s, `"url": "http://127.0.0.1:8789/mcp"`) {
+	// RenderMCPSnippet across all 4 hosts.
+	if s := RenderMCPSnippet(McpHostClaude, &cfg); !strings.Contains(s, `"type": "http"`) || !strings.Contains(s, `"url": "http://127.0.0.1:8789/mcp"`) {
 		t.Fatalf("unexpected claude snippet: %s", s)
 	}
-	if s := RenderMcpSnippet(McpHostCursor, &cfg); strings.Contains(s, `"type"`) || !strings.Contains(s, `"url": "http://127.0.0.1:8789/mcp"`) {
+	if s := RenderMCPSnippet(McpHostCursor, &cfg); strings.Contains(s, `"type"`) || !strings.Contains(s, `"url": "http://127.0.0.1:8789/mcp"`) {
 		t.Fatalf("unexpected cursor snippet: %s", s)
 	}
-	if s := RenderMcpSnippet(McpHostAntigravity, &cfg); !strings.Contains(s, `"httpUrl": "http://127.0.0.1:8789/mcp"`) {
+	if s := RenderMCPSnippet(McpHostAntigravity, &cfg); !strings.Contains(s, `"httpUrl": "http://127.0.0.1:8789/mcp"`) {
 		t.Fatalf("unexpected agy snippet: %s", s)
 	}
-	if s := RenderMcpSnippet(McpHostCodex, &cfg); !strings.Contains(s, "[mcp_servers.vibevalley]") || !strings.Contains(s, `url = "http://127.0.0.1:8789/mcp"`) {
+	if s := RenderMCPSnippet(McpHostCodex, &cfg); !strings.Contains(s, "[mcp_servers.vibevalley]") || !strings.Contains(s, `url = "http://127.0.0.1:8789/mcp"`) {
 		t.Fatalf("unexpected codex snippet: %s", s)
 	}
 }
@@ -313,7 +313,7 @@ func TestMcpInstallRefusesCorruptConfigAndRendersSnippets(t *testing.T) {
 func TestMcpHostInventoryCRUDAndEnableToggleAndProjectScope(t *testing.T) {
 	home := t.TempDir()
 	for _, host := range AllMcpHostIds {
-		list, err := ListHostMcpServersIn(home, host)
+		list, err := listHostMcpServersIn(home, host)
 		if err != nil || len(list) != 0 {
 			t.Fatalf("host=%s expected empty list, got %v err=%v", host, list, err)
 		}
@@ -328,41 +328,41 @@ func TestMcpHostInventoryCRUDAndEnableToggleAndProjectScope(t *testing.T) {
     "sentry": { "type": "http", "url": "https://mcp.sentry.dev/mcp" }
   }
 }`), 0o600)
-	cl, err := ListHostMcpServersIn(home, McpHostClaude)
+	cl, err := listHostMcpServersIn(home, McpHostClaude)
 	if err != nil || len(cl) != 1 || cl[0].Name != "sentry" || cl[0].Enabled {
 		t.Fatalf("unexpected claude list: %+v err=%v", cl, err)
 	}
-	en, err := SetHostMcpServerEnabledIn(home, McpHostClaude, "sentry", true)
+	en, err := setHostMcpServerEnabledIn(home, McpHostClaude, "sentry", true)
 	if err != nil || !en.Enabled {
 		t.Fatalf("expected enabled sentry, got %+v err=%v", en, err)
 	}
 
 	for _, host := range AllMcpHostIds {
 		entry := withHostEnv(testStdioHostCfg("context7", "npx", "-y", "@upstash/context7-mcp"), "API_KEY", "k1")
-		created, err := UpsertHostMcpEntryIn(home, host, nil, &entry, true)
+		created, err := upsertHostMcpEntryIn(home, host, nil, &entry, true)
 		if err != nil || !created.Enabled {
 			t.Fatalf("host=%s create failed: %+v err=%v", host, created, err)
 		}
-		dis, err := SetHostMcpServerEnabledIn(home, host, "context7", false)
+		dis, err := setHostMcpServerEnabledIn(home, host, "context7", false)
 		if err != nil || dis.Enabled {
 			t.Fatalf("host=%s disable failed: %+v err=%v", host, dis, err)
 		}
-		reen, err := SetHostMcpServerEnabledIn(home, host, "context7", true)
+		reen, err := setHostMcpServerEnabledIn(home, host, "context7", true)
 		if err != nil || !reen.Enabled {
 			t.Fatalf("host=%s re-enable failed: %+v err=%v", host, reen, err)
 		}
 		prev := "context7"
 		renamedCfg := mcp.NewStreamableHTTPConfig("context7-http", "https://mcp.context7.com/mcp", true).
 			WithHeader("Authorization", "Bearer tok")
-		renamedHC := HostMcpConfigFromServerConfig(&renamedCfg)
-		renamed, err := UpsertHostMcpEntryIn(home, host, &prev, &renamedHC, false)
+		renamedHC := hostMcpConfigFromServerConfig(&renamedCfg)
+		renamed, err := upsertHostMcpEntryIn(home, host, &prev, &renamedHC, false)
 		if err != nil || renamed.Name != "context7-http" || renamed.Enabled {
 			t.Fatalf("host=%s rename failed: %+v err=%v", host, renamed, err)
 		}
-		if err := RemoveHostMcpServerIn(home, host, "context7-http"); err != nil {
+		if err := removeHostMcpServerIn(home, host, "context7-http"); err != nil {
 			t.Fatalf("host=%s remove failed: %v", host, err)
 		}
-		if _, err := SetHostMcpServerEnabledIn(home, host, "does-not-exist", true); err == nil {
+		if _, err := setHostMcpServerEnabledIn(home, host, "does-not-exist", true); err == nil {
 			t.Fatalf("host=%s expected ServerNotFound error", host)
 		}
 	}
@@ -374,7 +374,7 @@ func TestMcpHostInventoryCRUDAndEnableToggleAndProjectScope(t *testing.T) {
 	desired := mcp.NewStreamableHTTPConfig("vibevalley", "http://127.0.0.1:8790/mcp", true)
 
 	for _, host := range AllMcpHostIds {
-		rep, err := InstallProjectMcpHostIn(&projHome, repo, host, &desired, true, false)
+		rep, err := installProjectMcpHostIn(&projHome, repo, host, &desired, true, false)
 		if err != nil || rep.State.Kind != McpStateInstalled {
 			t.Fatalf("project install host=%s failed: %+v err=%v", host, rep, err)
 		}
@@ -383,7 +383,7 @@ func TestMcpHostInventoryCRUDAndEnableToggleAndProjectScope(t *testing.T) {
 		}
 	}
 	// Idempotent exclude check.
-	if _, err := InstallProjectMcpHostIn(&projHome, repo, McpHostClaude, &desired, true, false); err != nil {
+	if _, err := installProjectMcpHostIn(&projHome, repo, McpHostClaude, &desired, true, false); err != nil {
 		t.Fatal(err)
 	}
 	excludeRaw, _ := os.ReadFile(filepath.Join(repo, ".git", "info", "exclude"))
@@ -404,24 +404,24 @@ func TestMcpHostInventoryCRUDAndEnableToggleAndProjectScope(t *testing.T) {
 	// Legacy global detection & cleanup.
 	legacy := testStdioHostCfg("vibevalley", "vibevalley", "mcp")
 	sibling := testStdioHostCfg("github", "npx", "-y", "@modelcontextprotocol/server-github")
-	for _, host := range []McpHostId{McpHostClaude, McpHostCodex} {
-		_, _ = UpsertHostMcpEntryIn(projHome, host, nil, &sibling, true)
-		_, _ = UpsertHostMcpEntryIn(projHome, host, nil, &legacy, true)
+	for _, host := range []MCPHostID{McpHostClaude, McpHostCodex} {
+		_, _ = upsertHostMcpEntryIn(projHome, host, nil, &sibling, true)
+		_, _ = upsertHostMcpEntryIn(projHome, host, nil, &legacy, true)
 	}
-	detected := DetectLegacyGlobalMcpHostsIn(projHome, "vibevalley")
-	if !slices.Equal(detected, []McpHostId{McpHostClaude, McpHostCodex}) {
+	detected := detectLegacyGlobalMcpHostsIn(projHome, "vibevalley")
+	if !slices.Equal(detected, []MCPHostID{McpHostClaude, McpHostCodex}) {
 		t.Fatalf("unexpected legacy detected: %v", detected)
 	}
 	for _, host := range detected {
-		if err := RemoveHostMcpServerIn(projHome, host, "vibevalley"); err != nil {
+		if err := removeHostMcpServerIn(projHome, host, "vibevalley"); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if rem := DetectLegacyGlobalMcpHostsIn(projHome, "vibevalley"); len(rem) != 0 {
+	if rem := detectLegacyGlobalMcpHostsIn(projHome, "vibevalley"); len(rem) != 0 {
 		t.Fatalf("expected empty after cleanup, got %v", rem)
 	}
-	for _, host := range []McpHostId{McpHostClaude, McpHostCodex} {
-		srvs, err := ListHostMcpServersIn(projHome, host)
+	for _, host := range []MCPHostID{McpHostClaude, McpHostCodex} {
+		srvs, err := listHostMcpServersIn(projHome, host)
 		if err != nil || len(srvs) != 1 || srvs[0].Name != "github" {
 			t.Fatalf("sibling must survive cleanup on %s: %+v err=%v", host, srvs, err)
 		}
@@ -430,7 +430,7 @@ func TestMcpHostInventoryCRUDAndEnableToggleAndProjectScope(t *testing.T) {
 
 func TestMcpHostPiConfigPathsAndEnabledField(t *testing.T) {
 	for _, alias := range []string{"pi", "pi-agent", "pi-coding-agent"} {
-		got, ok := ParseMcpHostId(alias)
+		got, ok := parseMcpHostId(alias)
 		if !ok || got != McpHostPi {
 			t.Fatalf("ParseMcpHostId(%q) = (%q, %v), want %q", alias, got, ok, McpHostPi)
 		}
@@ -448,7 +448,7 @@ func TestMcpHostPiConfigPathsAndEnabledField(t *testing.T) {
 	cfg := mcp.NewStreamableHTTPConfig("vibevalley", "http://127.0.0.1:8789/mcp", true).
 		WithHeader("Authorization", "!echo Bearer test")
 
-	rep, err := InstallProjectMcpHostIn(&home, repo, McpHostPi, &cfg, false, false)
+	rep, err := installProjectMcpHostIn(&home, repo, McpHostPi, &cfg, false, false)
 	if err != nil {
 		t.Fatalf("InstallProjectMcpHostIn(pi): %v", err)
 	}
@@ -457,11 +457,11 @@ func TestMcpHostPiConfigPathsAndEnabledField(t *testing.T) {
 	}
 
 	// Verify user-level toggle writes Pi's native `"enabled": false` instead of `"disabled": true`.
-	piHC := HostMcpConfigFromServerConfig(&cfg)
-	if _, err := UpsertHostMcpEntryIn(home, McpHostPi, nil, &piHC, true); err != nil {
+	piHC := hostMcpConfigFromServerConfig(&cfg)
+	if _, err := upsertHostMcpEntryIn(home, McpHostPi, nil, &piHC, true); err != nil {
 		t.Fatalf("UpsertHostMcpEntryIn(pi): %v", err)
 	}
-	disabledSrv, err := SetHostMcpServerEnabledIn(home, McpHostPi, "vibevalley", false)
+	disabledSrv, err := setHostMcpServerEnabledIn(home, McpHostPi, "vibevalley", false)
 	if err != nil || disabledSrv.Enabled {
 		t.Fatalf("SetHostMcpServerEnabledIn(pi, false): srv=%+v err=%v", disabledSrv, err)
 	}

@@ -402,7 +402,7 @@ func pushBlockBodyMarkdown(block *protocol.DocBlock, out *[]string, childrenInli
 }
 
 // BlocksToMarkdown renders structured DocBlocks into readable Markdown.
-func BlocksToMarkdown(blocks []protocol.DocBlock) string {
+func blocksToMarkdownImpl(blocks []protocol.DocBlock) string {
 	ordinals := BlockListOrdinals(blocks)
 	var parts []markdownPart
 	for i := range blocks {

@@ -8,7 +8,7 @@ import (
 )
 
 func runRuntimeMcp(ctx context.Context, client *Client, cmd RuntimeMcpCmd) *Failure {
-	handler := oar.NewOarMcpHandler(oar.OarMcpOptions{
+	handler := oar.NewMCPHandler(oar.MCPOptions{
 		AllowedRuntimes: cmd.Runtimes,
 		Crew: oar.CrewOptions{
 			MaxRunning:     cmd.MaxRunning,
@@ -18,7 +18,7 @@ func runRuntimeMcp(ctx context.Context, client *Client, cmd RuntimeMcpCmd) *Fail
 			PermissionMode: core.PermissionMode(cmd.PermissionMode),
 		},
 	})
-	if err := oar.ServeOarMcpStdio(ctx, client.Stdin, client.Output.Out, handler); err != nil {
+	if err := oar.ServeMCPStdio(ctx, client.Stdin, client.Output.Out, handler); err != nil {
 		return NewFailure(ExitOther, "OarMcp", err.Error())
 	}
 	return nil

@@ -12,7 +12,7 @@ import (
 	"vibevalley.dev/vibevalley/internal/store"
 )
 
-var _ MediaHost = (*Service)(nil)
+var _ mediaHost = (*Service)(nil)
 
 // Now returns the current clock timestamp in Unix milliseconds.
 func (m *Service) Now() int64 {
@@ -168,9 +168,9 @@ func (m *Service) AdmitMediaJob(
 }
 
 func defaultHTTPFetcher() Fetcher {
-	return NewStandardHTTPFetcher(120 * time.Second)
+	return newStandardHTTPFetcher(120 * time.Second)
 }
 
 func defaultDownloadFetcher() Fetcher {
-	return NewSafeDownloadFetcher(60 * time.Second)
+	return newSafeDownloadFetcher(60 * time.Second)
 }

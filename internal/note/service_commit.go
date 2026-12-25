@@ -15,7 +15,7 @@ import (
 const assetSentinelPrefix = "__vvAssetSha256:"
 
 type noteTxCommit struct {
-	doc                *CollabDoc
+	doc                *collabDoc
 	finalFiles         map[string][]byte
 	commitMeta         *crdt.CommitMeta // non-nil when Commit() should be called
 	alreadyFrontiers   string
@@ -56,7 +56,7 @@ func applyOriginOverride(meta *crdt.CommitMeta, rawOrigin *string) {
 }
 
 func guessMIME(path string, data []byte) string {
-	inferred := InferMIME(path)
+	inferred := inferMIME(path)
 	if inferred != "application/octet-stream" {
 		return inferred
 	}
@@ -66,12 +66,12 @@ func guessMIME(path string, data []byte) string {
 	return inferred
 }
 
-func upsertAssetRefInDoc(doc *CollabDoc, path, mime, hash string) error {
+func upsertAssetRefInDoc(doc *collabDoc, path, mime, hash string) error {
 	return doc.UpsertStoreEntry(path, "text", mime, assetSentinelPrefix+hash)
 }
 
-func upsertSingleFileInDoc(doc *CollabDoc, path, mime string, data []byte) error {
-	if (IsTextMIME(mime) || !strings.HasPrefix(path, "asset/")) && utf8.Valid(data) {
+func upsertSingleFileInDoc(doc *collabDoc, path, mime string, data []byte) error {
+	if (isTextMIME(mime) || !strings.HasPrefix(path, "asset/")) && utf8.Valid(data) {
 		text := string(data)
 		switch path {
 		case DocFilePath:
@@ -81,9 +81,9 @@ func upsertSingleFileInDoc(doc *CollabDoc, path, mime string, data []byte) error
 				}
 				return doc.Raw().EntrySetMeta(path, "projected", mime)
 			}
-		case BoardFilePath:
+		case boardFilePath:
 			if parsedBoard, err := canvas.ParseBoardJSON(text); err == nil {
-				if err := SyncCanvasFullIntoDoc(doc, &parsedBoard); err != nil {
+				if err := syncCanvasFullIntoDoc(doc, &parsedBoard); err != nil {
 					return internalErr("collab sync canvas elements", err)
 				}
 				return doc.Raw().EntrySetMeta(path, "projected", mime)
@@ -98,7 +98,7 @@ func upsertSingleFileInDoc(doc *CollabDoc, path, mime string, data []byte) error
 	return upsertAssetRefInDoc(doc, path, mime, SHA256Hex(data))
 }
 
-func ingestFilesIntoDoc(doc *CollabDoc, files map[string][]byte, existingPaths map[string]struct{}) error {
+func ingestFilesIntoDoc(doc *collabDoc, files map[string][]byte, existingPaths map[string]struct{}) error {
 	for deletedPath := range existingPaths {
 		if _, exists := files[deletedPath]; !exists {
 			_ = doc.DeleteStoreEntry(deletedPath)
@@ -118,7 +118,7 @@ func ingestFilesIntoDoc(doc *CollabDoc, files map[string][]byte, existingPaths m
 }
 
 // SnapshotFromMarkdownSeed materializes a canonical CRDT CollabDoc snapshot from a legacy migration markdown seed payload.
-func SnapshotFromMarkdownSeed(noteType protocol.NoteType, title, rawPayload string, at int64) ([]byte, error) {
+func snapshotFromMarkdownSeed(noteType protocol.NoteType, title, rawPayload string, at int64) ([]byte, error) {
 	md := rawPayload
 	if trimmed := strings.TrimSpace(rawPayload); strings.HasPrefix(trimmed, "{") {
 		var envelope struct {
@@ -135,7 +135,7 @@ func SnapshotFromMarkdownSeed(noteType protocol.NoteType, title, rawPayload stri
 	}
 	entryPath := protocol.TypeSpec(noteType).EntryPath
 	content := MarkdownEntryContent(noteType, title, md)
-	doc := NewCollabDoc()
+	doc := newCollabDoc()
 	if err := ingestFilesIntoDoc(doc, map[string][]byte{entryPath: []byte(content)}, nil); err != nil {
 		return nil, err
 	}
@@ -148,25 +148,25 @@ func SnapshotFromMarkdownSeed(noteType protocol.NoteType, title, rawPayload stri
 
 // loadOrBootstrapDoc loads the hot CollabDoc from LRU cache or SQLite snapshot,
 // seeding from on-disk files only when no snapshot exists yet.
-func (m *NoteManager) loadOrBootstrapDoc(
+func (m *Service) loadOrBootstrapDoc(
 	ctx context.Context,
-	row *NoteRow,
+	row *Row,
 	diskFiles map[string][]byte,
-) (*CollabDoc, bool, error) {
+) (*collabDoc, bool, error) {
 	now := m.host.Now()
-	return m.collabCache.GetOrLoad(string(row.ID), now, func() (*CollabDoc, bool, error) {
+	return m.collabCache.GetOrLoad(string(row.ID), now, func() (*collabDoc, bool, error) {
 		snapBytes, ok, err := m.host.CollabSnapshot(ctx, row.ID)
 		if err != nil {
 			return nil, false, err
 		}
 		if ok && len(snapBytes) > 0 {
-			cd, decErr := CollabDocFromSnapshot(snapBytes)
+			cd, decErr := collabDocFromSnapshot(snapBytes)
 			if decErr != nil {
 				return nil, false, internalErr("decode collab snapshot", decErr)
 			}
 			return cd, false, nil
 		}
-		seeded, err := SeedCollabDocFromFiles(row.NoteType, diskFiles, row.ByID, now)
+		seeded, err := seedCollabDocFromFiles(row.NoteType, diskFiles, row.ByID, now)
 		if err != nil {
 			return nil, false, internalErr("cold-boot seed collab doc", err)
 		}
@@ -174,15 +174,15 @@ func (m *NoteManager) loadOrBootstrapDoc(
 	})
 }
 
-func (m *NoteManager) invalidateCollabRoom(noteID protocol.NoteId) {
+func (m *Service) invalidateCollabRoom(noteID protocol.NoteId) {
 	m.collabCache.Invalidate(string(noteID))
 }
 
-func (m *NoteManager) cacheCreatedDoc(noteID protocol.NoteId, doc *CollabDoc, nowMS int64) {
+func (m *Service) cacheCreatedDoc(noteID protocol.NoteId, doc *collabDoc, nowMS int64) {
 	m.collabCache.Insert(string(noteID), doc, nowMS)
 }
 
-func (m *NoteManager) finalizeNoteCommit(ctx context.Context, row *NoteRow, commit noteTxCommit) (committedEdit, error) {
+func (m *Service) finalizeNoteCommit(ctx context.Context, row *Row, commit noteTxCommit) (committedEdit, error) {
 	ty := row.NoteType
 	var frontiersB64, actor string
 	if commit.commitMeta != nil {
@@ -197,7 +197,7 @@ func (m *NoteManager) finalizeNoteCommit(ctx context.Context, row *NoteRow, comm
 	}
 
 	m.collabCache.MarkDirty(string(row.ID), commit.at)
-	prepared, err := m.collabCache.PrepareFlush(string(row.ID), FlushModeFullOrCompact)
+	prepared, err := m.collabCache.PrepareFlush(string(row.ID), flushModeFullOrCompact)
 	if err != nil {
 		return committedEdit{}, internalErr("collab prepare flush", err)
 	}
@@ -233,12 +233,12 @@ func (m *NoteManager) finalizeNoteCommit(ctx context.Context, row *NoteRow, comm
 		effectiveTitle = *commit.newTitle
 	}
 
-	parsedLinks := ExtractNoteParsedLinks(row.ID, effectiveTitle, ty, commit.finalFiles)
-	preview := ExtractNotePreview(ty, commit.finalFiles)
-	acceptance := AcceptanceProgressOfFiles(ty, commit.finalFiles)
+	parsedLinks := extractNoteParsedLinks(row.ID, effectiveTitle, ty, commit.finalFiles)
+	preview := extractNotePreview(ty, commit.finalFiles)
+	acceptance := acceptanceProgressOfFiles(ty, commit.finalFiles)
 
 	frontiersCopy := frontiersB64
-	_, err = m.host.CommitNoteEdit(ctx, NoteCommitInput{
+	_, err = m.host.CommitNoteEdit(ctx, CommitInput{
 		NoteID:             row.ID,
 		NoteType:           ty,
 		NewSeq:             newSeq,
@@ -277,38 +277,38 @@ func (m *NoteManager) finalizeNoteCommit(ctx context.Context, row *NoteRow, comm
 }
 
 // ExtractNoteParsedLinks extracts outgoing cross-entity links from any of the 4 NoteType primitives.
-func ExtractNoteParsedLinks(noteID protocol.NoteId, title string, ty protocol.NoteType, files map[string][]byte) []protocol.NoteLinkRef {
+func extractNoteParsedLinks(noteID protocol.NoteId, title string, ty protocol.NoteType, files map[string][]byte) []protocol.NoteLinkRef {
 	var links []protocol.NoteLinkRef
-	links = append(links, ExtractMarkdownLinks(title)...)
+	links = append(links, extractMarkdownLinks(title)...)
 	switch ty {
 	case protocol.NoteTypeDoc:
 		if raw, ok := files[DocFilePath]; ok && utf8.Valid(raw) {
 			if doc, err := ParseDocDocument(string(raw)); err == nil {
-				links = append(links, ExtractDocLinks(doc.Blocks)...)
+				links = append(links, extractDocLinks(doc.Blocks)...)
 			}
 		}
 	case protocol.NoteTypeBase:
-		links = append(links, ExtractBaseLinks(files)...)
+		links = append(links, extractBaseLinks(files)...)
 	case protocol.NoteTypeMedia:
-		if raw, ok := files[MediaFilePath]; ok && utf8.Valid(raw) {
-			if doc, err := ParseMediaDocument(string(raw)); err == nil {
-				links = append(links, ExtractMediaLinks(&doc)...)
+		if raw, ok := files[mediaFilePath]; ok && utf8.Valid(raw) {
+			if doc, err := parseMediaDocument(string(raw)); err == nil {
+				links = append(links, extractMediaLinks(&doc)...)
 			}
 		}
 	case protocol.NoteTypeCanvas:
-		if raw, ok := files[BoardFilePath]; ok && utf8.Valid(raw) {
+		if raw, ok := files[boardFilePath]; ok && utf8.Valid(raw) {
 			if board, err := canvas.ParseBoardJSON(string(raw)); err == nil {
 				for i := range board.Elements {
 					el := &board.Elements[i]
-					links = append(links, ExtractMarkdownLinks(el.DisplayTitle())...)
+					links = append(links, extractMarkdownLinks(el.DisplayTitle())...)
 					if s, ok := el.Kind.(*canvas.ShapeElement); ok && s.Body != "" {
-						links = append(links, ExtractMarkdownLinks(s.Body)...)
+						links = append(links, extractMarkdownLinks(s.Body)...)
 					}
 				}
 			}
 		}
 	}
-	deduped := DedupLinks(links)
+	deduped := dedupLinks(links)
 	// Filter out self-links to this note.
 	out := make([]protocol.NoteLinkRef, 0, len(deduped))
 	for _, l := range deduped {
@@ -337,16 +337,16 @@ func projectSnapshotToFiles(noteType protocol.NoteType, snap crdt.DocSnapshot, e
 		files[entry.Path] = []byte(entry.Content)
 	}
 	if noteType == protocol.NoteTypeDoc {
-		blocks := DocBlocksFromSnapshot(snap)
+		blocks := docBlocksFromSnapshot(snap)
 		doc := DocDocument{Version: DocSchemaVersion, Blocks: blocks}
-		if encoded, err := SerializeDocDocument(&doc); err == nil {
+		if encoded, err := serializeDocDocument(&doc); err == nil {
 			files[DocFilePath] = []byte(encoded)
 		}
 	}
 	if noteType == protocol.NoteTypeCanvas {
-		if board, ok := ProjectCanvasFromSnapshot(snap); ok {
+		if board, ok := projectCanvasFromSnapshot(snap); ok {
 			if encoded, err := canvas.EncodeBoardJSON(board); err == nil {
-				files[BoardFilePath] = []byte(encoded)
+				files[boardFilePath] = []byte(encoded)
 			}
 		}
 	}

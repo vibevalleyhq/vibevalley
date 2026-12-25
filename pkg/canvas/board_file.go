@@ -9,12 +9,12 @@ import (
 )
 
 // BoardCodecError represents strict parse/serialize errors for structure/board.json.
-type BoardCodecError struct {
+type boardCodecError struct {
 	Kind string // "invalid_json", "root_not_object", "serialize"
 	Err  error
 }
 
-func (e *BoardCodecError) Error() string {
+func (e *boardCodecError) Error() string {
 	switch e.Kind {
 	case "root_not_object":
 		return "board JSON root must be an object"
@@ -25,7 +25,7 @@ func (e *BoardCodecError) Error() string {
 	}
 }
 
-func (e *BoardCodecError) Unwrap() error { return e.Err }
+func (e *boardCodecError) Unwrap() error { return e.Err }
 
 type orderedElementEntry struct {
 	id  string
@@ -88,12 +88,12 @@ func decodeBoardFileStruct(raw string) (boardFileParsed, error) {
 		// Distinguish non-object valid JSON from invalid JSON.
 		var probe json.RawMessage
 		if err2 := json.Unmarshal([]byte(trimmed), &probe); err2 == nil {
-			return boardFileParsed{}, &BoardCodecError{Kind: "root_not_object"}
+			return boardFileParsed{}, &boardCodecError{Kind: "root_not_object"}
 		}
-		return boardFileParsed{}, &BoardCodecError{Kind: "invalid_json", Err: err}
+		return boardFileParsed{}, &boardCodecError{Kind: "invalid_json", Err: err}
 	}
 	if rawMap == nil {
-		return boardFileParsed{}, &BoardCodecError{Kind: "root_not_object"}
+		return boardFileParsed{}, &boardCodecError{Kind: "root_not_object"}
 	}
 
 	var out boardFileParsed
@@ -132,7 +132,7 @@ func decodeBoardFileStruct(raw string) (boardFileParsed, error) {
 }
 
 // GridStyleFromRaw decodes a JSON boolean or string into a GridStyle.
-func GridStyleFromRaw(raw json.RawMessage) GridStyle {
+func gridStyleFromRawImpl(raw json.RawMessage) GridStyle {
 	trimmed := bytes.TrimSpace(raw)
 	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
 		return GridArchitectural
@@ -159,7 +159,7 @@ func GridStyleFromRaw(raw json.RawMessage) GridStyle {
 }
 
 // GridStyleStr returns the canonical wire name for grid.
-func GridStyleStr(grid GridStyle) string {
+func gridStyleStr(grid GridStyle) string {
 	switch grid {
 	case GridDots:
 		return "dots"
@@ -171,8 +171,8 @@ func GridStyleStr(grid GridStyle) string {
 }
 
 // ViewportFromRaw decodes a JSON viewport object with defaults (0, 0, 1).
-func ViewportFromRaw(raw json.RawMessage) BoardViewport {
-	vp := DefaultBoardViewport()
+func viewportFromRawImpl(raw json.RawMessage) BoardViewport {
+	vp := defaultBoardViewport()
 	trimmed := bytes.TrimSpace(raw)
 	if len(trimmed) == 0 || trimmed[0] != '{' {
 		return vp
@@ -227,7 +227,7 @@ func boardFileToDoc(file boardFileParsed, title string, seq int64, normalizeZ bo
 }
 
 // ParseBoardJSON strictly parses structure/board.json into a BoardDoc.
-func ParseBoardJSON(raw string) (BoardDoc, error) {
+func parseBoardJSONImpl(raw string) (BoardDoc, error) {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
 		return DefaultBoardDoc(), nil
@@ -240,7 +240,7 @@ func ParseBoardJSON(raw string) (BoardDoc, error) {
 }
 
 // DecodeBoardJSON tolerantly decodes structure/board.json into a sorted BoardDoc.
-func DecodeBoardJSON(raw, title string, seq int64) BoardDoc {
+func decodeBoardJSON(raw, title string, seq int64) BoardDoc {
 	file, err := decodeBoardFileStruct(raw)
 	if err != nil {
 		file = boardFileParsed{}
@@ -249,12 +249,12 @@ func DecodeBoardJSON(raw, title string, seq int64) BoardDoc {
 }
 
 // EncodeBoardJSON serializes doc to canonical pretty-printed structure/board.json with trailing newline.
-func EncodeBoardJSON(doc *BoardDoc) (string, error) {
+func encodeBoardJSONImpl(doc *BoardDoc) (string, error) {
 	root := make(map[string]json.RawMessage)
 	maps.Copy(root, doc.Extra)
 	verB, _ := json.Marshal(doc.Version)
 	root["version"] = verB
-	gridB, _ := json.Marshal(GridStyleStr(doc.Meta.Grid))
+	gridB, _ := json.Marshal(gridStyleStr(doc.Meta.Grid))
 	root["grid"] = gridB
 	if doc.Theme != nil {
 		b, _ := json.Marshal(*doc.Theme)
@@ -284,13 +284,13 @@ func EncodeBoardJSON(doc *BoardDoc) (string, error) {
 
 	out, err := json.MarshalIndent(root, "", "  ")
 	if err != nil {
-		return "", &BoardCodecError{Kind: "serialize", Err: err}
+		return "", &boardCodecError{Kind: "serialize", Err: err}
 	}
 	return string(out) + "\n", nil
 }
 
 // EncodeBoardMetaRaw builds the canonical board/meta JSON object stored in CRDT entries.
-func EncodeBoardMetaRaw(doc *BoardDoc) json.RawMessage {
+func encodeBoardMetaRawImpl(doc *BoardDoc) json.RawMessage {
 	type metaPayload struct {
 		Grid       string        `json:"grid"`
 		Theme      *string       `json:"theme,omitempty"`
@@ -298,7 +298,7 @@ func EncodeBoardMetaRaw(doc *BoardDoc) json.RawMessage {
 		Viewport   BoardViewport `json:"viewport"`
 	}
 	b, err := json.Marshal(metaPayload{
-		Grid:       GridStyleStr(doc.Meta.Grid),
+		Grid:       gridStyleStr(doc.Meta.Grid),
 		Theme:      doc.Theme,
 		Background: doc.Meta.Background,
 		Viewport:   doc.Viewport,
@@ -326,7 +326,7 @@ func makeJSONEntry(path, value string, seq int64) WhiteboardEntry {
 
 // BoardFileEntries converts a raw structure/board.json into one board/meta entry followed
 // by one elements/<id> entry per valid object element in file order.
-func BoardFileEntries(raw, title string, seq int64) []WhiteboardEntry {
+func boardFileEntries(raw, title string, seq int64) []WhiteboardEntry {
 	file, err := decodeBoardFileStruct(raw)
 	if err != nil {
 		file = boardFileParsed{}

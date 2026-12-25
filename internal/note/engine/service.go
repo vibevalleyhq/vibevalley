@@ -1,6 +1,6 @@
 // Package engine implements the server-side directory-backed collaborative note engine.
 // It explicitly depends on store.Store (for cross-table note commits), storage.Backend,
-// internal/note.NoteManager, and optional issue-link callbacks — zero sibling domain or server imports.
+// internal/note.Service, and optional issue-link callbacks — zero sibling domain or server imports.
 package engine
 
 import (
@@ -44,7 +44,7 @@ type Service struct {
 	sql               *store.Store
 	storage           storage.Backend
 	clock             core.Clock
-	mgr               *note.NoteManager
+	mgr               *note.Service
 	actorOf           func(context.Context) Actor
 	issueBodyNoteID   func(ctx context.Context, issueRef string) (string, string, bool)
 	createWrapUpIssue func(ctx context.Context, title string, repo *string) (string, int64, bool)
@@ -52,7 +52,7 @@ type Service struct {
 	subs              map[chan string]struct{}
 }
 
-// Open initializes Note Service backed by internal/note.NoteManager and store.Store.
+// Open initializes Note Service backed by internal/note.Service and store.Store.
 func Open(_ context.Context, deps Deps) *Service {
 	clk := deps.Clock
 	if clk == nil {
@@ -101,7 +101,7 @@ func (n *Service) nowMS() int64 {
 }
 
 // Manager exposes the underlying collaborative NoteManager for live change/suggestion/presence subscriptions.
-func (n *Service) Manager() *note.NoteManager {
+func (n *Service) Manager() *note.Service {
 	return n.mgr
 }
 
@@ -123,7 +123,7 @@ func noteMakerFromOrigin(origin *string) note.Maker {
 func (n *Service) List(ctx context.Context, req protocol.NoteListRequest) ([]protocol.Note, *protocol.ApiError) {
 	items, err := n.mgr.List(ctx, req)
 	if err != nil {
-		return nil, note.AsApiError(err)
+		return nil, note.AsAPIError(err)
 	}
 	return protocol.NonNilSlice(items), nil
 }
@@ -132,7 +132,7 @@ func (n *Service) List(ctx context.Context, req protocol.NoteListRequest) ([]pro
 func (n *Service) Get(ctx context.Context, id protocol.NoteId) (protocol.Note, *protocol.ApiError) {
 	res, err := n.mgr.Get(ctx, id)
 	if err != nil {
-		return protocol.Note{}, note.AsApiError(err)
+		return protocol.Note{}, note.AsAPIError(err)
 	}
 	return res, nil
 }
@@ -141,7 +141,7 @@ func (n *Service) Get(ctx context.Context, id protocol.NoteId) (protocol.Note, *
 func (n *Service) ContentGet(ctx context.Context, req protocol.NoteReadRequest) (protocol.NoteContent, *protocol.ApiError) {
 	res, err := n.mgr.Read(ctx, req)
 	if err != nil {
-		return protocol.NoteContent{}, note.AsApiError(err)
+		return protocol.NoteContent{}, note.AsAPIError(err)
 	}
 	return res, nil
 }
@@ -150,7 +150,7 @@ func (n *Service) ContentGet(ctx context.Context, req protocol.NoteReadRequest) 
 func (n *Service) Create(ctx context.Context, req protocol.NoteRequest) (protocol.Note, *protocol.ApiError) {
 	res, err := n.mgr.Create(ctx, defaultNoteMaker(), req)
 	if err != nil {
-		return protocol.Note{}, note.AsApiError(err)
+		return protocol.Note{}, note.AsAPIError(err)
 	}
 	if req.Issue != nil && strings.TrimSpace(*req.Issue) != "" && res.NoteType == protocol.NoteTypeDoc && n.issueBodyNoteID != nil && n.setIssueBodyNote != nil {
 		issueRef := strings.TrimSpace(*req.Issue)
@@ -220,7 +220,7 @@ func (n *Service) SyncIssueBodyNote(ctx context.Context, issueID, title, existin
 func (n *Service) VersionCreate(ctx context.Context, req protocol.NoteVersionRequest) (protocol.Note, *protocol.ApiError) {
 	res, err := n.mgr.Version(ctx, defaultNoteMaker(), req)
 	if err != nil {
-		return protocol.Note{}, note.AsApiError(err)
+		return protocol.Note{}, note.AsAPIError(err)
 	}
 	return res, nil
 }
@@ -229,7 +229,7 @@ func (n *Service) VersionCreate(ctx context.Context, req protocol.NoteVersionReq
 func (n *Service) Update(ctx context.Context, req protocol.NoteUpdateRequest) (protocol.Note, *protocol.ApiError) {
 	res, err := n.mgr.Update(ctx, req)
 	if err != nil {
-		return protocol.Note{}, note.AsApiError(err)
+		return protocol.Note{}, note.AsAPIError(err)
 	}
 	return res, nil
 }
@@ -237,7 +237,7 @@ func (n *Service) Update(ctx context.Context, req protocol.NoteUpdateRequest) (p
 // Delete removes a note from SQL and disk.
 func (n *Service) Delete(ctx context.Context, id protocol.NoteId) *protocol.ApiError {
 	if err := n.mgr.Delete(ctx, id); err != nil {
-		return note.AsApiError(err)
+		return note.AsAPIError(err)
 	}
 	return nil
 }
@@ -246,7 +246,7 @@ func (n *Service) Delete(ctx context.Context, id protocol.NoteId) *protocol.ApiE
 func (n *Service) TreeMove(ctx context.Context, req protocol.NoteTreeMoveRequest) (protocol.Note, *protocol.ApiError) {
 	res, err := n.mgr.MoveInTree(ctx, req)
 	if err != nil {
-		return protocol.Note{}, note.AsApiError(err)
+		return protocol.Note{}, note.AsAPIError(err)
 	}
 	return res, nil
 }
@@ -268,7 +268,7 @@ func (n *Service) EntityLinkList(ctx context.Context, req protocol.EntityLinkLis
 func (n *Service) DocView(ctx context.Context, req protocol.NoteDocViewRequest) (protocol.DocView, *protocol.ApiError) {
 	res, err := n.mgr.DocView(ctx, req.ID)
 	if err != nil {
-		return protocol.DocView{}, note.AsApiError(err)
+		return protocol.DocView{}, note.AsAPIError(err)
 	}
 	return res, nil
 }
@@ -277,7 +277,7 @@ func (n *Service) DocView(ctx context.Context, req protocol.NoteDocViewRequest) 
 func (n *Service) DocAppendBlock(ctx context.Context, req protocol.NoteDocAppendBlockRequest) (protocol.DocView, *protocol.ApiError) {
 	res, err := n.mgr.DocAppendBlock(ctx, noteMakerFromOrigin(req.Origin), req)
 	if err != nil {
-		return protocol.DocView{}, note.AsApiError(err)
+		return protocol.DocView{}, note.AsAPIError(err)
 	}
 	return res, nil
 }
@@ -286,7 +286,7 @@ func (n *Service) DocAppendBlock(ctx context.Context, req protocol.NoteDocAppend
 func (n *Service) DocApplyOps(ctx context.Context, req protocol.NoteDocApplyOpsRequest) (protocol.DocView, *protocol.ApiError) {
 	res, err := n.mgr.DocApplyOps(ctx, noteMakerFromOrigin(req.Origin), req)
 	if err != nil {
-		return protocol.DocView{}, note.AsApiError(err)
+		return protocol.DocView{}, note.AsAPIError(err)
 	}
 	return res, nil
 }
@@ -296,7 +296,7 @@ func (n *Service) DocApplyOps(ctx context.Context, req protocol.NoteDocApplyOpsR
 func (n *Service) loadCanvasBoard(ctx context.Context, id protocol.NoteId) (canvas.BoardDoc, *protocol.ApiError) {
 	item, err := n.mgr.Get(ctx, id)
 	if err != nil {
-		return canvas.BoardDoc{}, note.AsApiError(err)
+		return canvas.BoardDoc{}, note.AsAPIError(err)
 	}
 	if item.NoteType != protocol.NoteTypeCanvas {
 		return canvas.BoardDoc{}, protocol.NewApiError(protocol.BizCodeNoteRefused, "note is not a canvas note")
@@ -331,7 +331,7 @@ func (n *Service) saveCanvasBoard(ctx context.Context, id protocol.NoteId, board
 		Summary: summary,
 	}, meta)
 	if err != nil {
-		return 0, note.AsApiError(err)
+		return 0, note.AsAPIError(err)
 	}
 	return res.Seq, nil
 }
@@ -360,7 +360,7 @@ func (n *Service) CanvasApplyTemplate(ctx context.Context, req protocol.NoteCanv
 			Height: &h,
 		}, xid.Prefixed("frame"))
 		if err != nil {
-			return protocol.NoteCanvasApplyTemplateResult{}, note.AsApiError(err)
+			return protocol.NoteCanvasApplyTemplateResult{}, note.AsAPIError(err)
 		}
 		frameIDs = append(frameIDs, alloc.FrameID)
 		createdIDs = append(createdIDs, alloc.FrameID)

@@ -5,12 +5,7 @@ import (
 	"vibevalley.dev/vibevalley/pkg/oar/core"
 )
 
-// Registry holds registered coding-agent Runtime implementations.
-type Registry struct {
-	runtimes []core.Runtime
-}
-
-func NewRegistry() *Registry {
+func newRegistryImpl() *Registry {
 	return &Registry{}
 }
 
@@ -41,25 +36,25 @@ func (r *Registry) Require(id string) (core.Runtime, error) {
 
 // DefaultRuntimes returns a Registry populated with every built-in runtime:
 // antigravity (#1), pi (#2), claude, codex, remaining acp:* runtimes, qwen, qoder, and scripted.
-func DefaultRuntimes() *Registry {
+func defaultRuntimesImpl() *Registry {
 	reg := NewRegistry()
 	for _, spec := range acp.BuiltinAgents() {
 		if spec.ID == "antigravity" {
 			reg.Register(acp.NewAcpRuntime(spec))
 		}
 	}
-	reg.Register(NewPiRuntime())
-	reg.Register(NewClaudeRuntime())
-	reg.Register(NewCodexRuntime())
+	reg.Register(newPiRuntime())
+	reg.Register(newClaudeRuntime())
+	reg.Register(newCodexRuntime())
 	for _, spec := range acp.BuiltinAgents() {
 		if spec.ID != "antigravity" {
 			reg.Register(acp.NewAcpRuntime(spec))
 		}
 	}
-	reg.Register(NewKimiRuntime())
-	reg.Register(NewMiniMaxCodeRuntime())
-	reg.Register(SdkQwen)
-	reg.Register(SdkQoder)
+	reg.Register(newKimiRuntime())
+	reg.Register(newMiniMaxCodeRuntime())
+	reg.Register(sdkQwen)
+	reg.Register(sdkQoder)
 	reg.Register(DemoScriptedRuntime())
 	return reg
 }

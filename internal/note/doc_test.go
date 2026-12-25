@@ -98,11 +98,11 @@ func all30VariantBlocks() []protocol.DocBlock {
 
 func TestDocParseSerializeAndAll30Variants(t *testing.T) {
 	blocks := all30VariantBlocks()
-	if err := ValidateDocBlocks(blocks); err != nil {
+	if err := validateDocBlocks(blocks); err != nil {
 		t.Fatalf("ValidateDocBlocks failed on valid 30-variant tree: %v", err)
 	}
 	doc := DocDocument{Version: DocSchemaVersion, Blocks: blocks}
-	raw, err := SerializeDocDocument(&doc)
+	raw, err := serializeDocDocument(&doc)
 	if err != nil {
 		t.Fatalf("SerializeDocDocument: %v", err)
 	}
@@ -118,11 +118,11 @@ func TestDocParseSerializeAndAll30Variants(t *testing.T) {
 	}
 
 	// DocFromRaw parses JSON when valid and falls back to Markdown otherwise.
-	fromJSON := DocFromRaw(raw)
+	fromJSON := docFromRaw(raw)
 	if len(fromJSON.Blocks) != len(blocks) {
 		t.Fatalf("DocFromRaw JSON len=%d want %d", len(fromJSON.Blocks), len(blocks))
 	}
-	fromMD := DocFromRaw("# Hello\n\nBody text")
+	fromMD := docFromRaw("# Hello\n\nBody text")
 	if len(fromMD.Blocks) != 2 || fromMD.Blocks[0].Kind.Type != protocol.BlockKindTypeHeading {
 		t.Fatalf("DocFromRaw markdown failed: %+v", fromMD.Blocks)
 	}
@@ -132,7 +132,7 @@ func TestDocParseSerializeAndAll30Variants(t *testing.T) {
 	if !strings.Contains(md, "# Title") || !strings.Contains(md, "::: columns") || !strings.Contains(md, "```widget") {
 		t.Fatalf("DocToMarkdown missing expected sections:\n%s", md)
 	}
-	links := DocLinks(parsed.Blocks)
+	links := docLinks(parsed.Blocks)
 	wantLinks := map[string]bool{"n1": false, "base-1": false, "iss-7": false, "i42": false, "n_ann": false, "n_svg": false, "99": false}
 	for _, l := range links {
 		if _, ok := wantLinks[l.ID]; ok {
@@ -144,19 +144,19 @@ func TestDocParseSerializeAndAll30Variants(t *testing.T) {
 			t.Errorf("expected link %q in DocLinks, got %+v", id, links)
 		}
 	}
-	if wc := DocWordCount(parsed.Blocks); wc < 20 {
+	if wc := docWordCount(parsed.Blocks); wc < 20 {
 		t.Fatalf("unexpected low word count: %d", wc)
 	}
-	if sc := DocSlideCount(parsed.Blocks); sc != 2 {
+	if sc := docSlideCount(parsed.Blocks); sc != 2 {
 		t.Fatalf("DocSlideCount=%d want 2", sc)
 	}
-	if outline := DocOutline(parsed.Blocks); len(outline) != 5 {
+	if outline := docOutline(parsed.Blocks); len(outline) != 5 {
 		t.Fatalf("DocOutline len=%d want 5", len(outline))
 	}
-	if excerpt := DocExtractExcerpt(parsed.Blocks, 40); excerpt == "" {
+	if excerpt := docExtractExcerpt(parsed.Blocks, 40); excerpt == "" {
 		t.Fatalf("DocExtractExcerpt should be non-empty")
 	}
-	view := DocToView("note-1", "Title", &parsed)
+	view := docToView("note-1", "Title", &parsed)
 	if view.SlideCount != 2 || view.AnnotationSummary == nil || view.AnnotationSummary.Total != 1 {
 		t.Fatalf("unexpected DocView: %+v", view)
 	}
@@ -187,7 +187,7 @@ func TestMarkdownRoundtripTableNestedListsToggleColumnsMediaCompare(t *testing.T
 		`| :--- | :---: | ---: |`,
 		`| **1. Smoke** | ` + "`a | b`" + ` | line one<br>line two |`,
 	}, "\n")
-	blocks := MarkdownToBlocks(tableMD)
+	blocks := markdownToBlocks(tableMD)
 	if len(blocks) != 1 || blocks[0].Kind.Type != protocol.BlockKindTypeTable {
 		t.Fatalf("expected 1 table block, got %+v", blocks)
 	}
@@ -195,14 +195,14 @@ func TestMarkdownRoundtripTableNestedListsToggleColumnsMediaCompare(t *testing.T
 	if tbl.Headers[1] != "`Pipe | Code`" || tbl.Rows[0][2] != "line one\nline two" {
 		t.Fatalf("unexpected table parse: %+v", tbl)
 	}
-	again := MarkdownToBlocks(BlocksToMarkdown(blocks))
+	again := markdownToBlocks(BlocksToMarkdown(blocks))
 	if !docBlocksEqualJSON(blocks[0], again[0]) {
 		t.Fatalf("table roundtrip mismatch")
 	}
 
 	// Nested lists
 	listMD := "- a\n  - b\n    - c\n- d\n\n1. one\n   1. inner\n2. two\n\n- [ ] task\n  - [x] sub task"
-	listBlocks := MarkdownToBlocks(listMD)
+	listBlocks := markdownToBlocks(listMD)
 	if len(listBlocks) != 5 {
 		t.Fatalf("expected 5 top-level list blocks, got %d", len(listBlocks))
 	}
@@ -223,7 +223,7 @@ func TestMarkdownRoundtripTableNestedListsToggleColumnsMediaCompare(t *testing.T
 	if toggleMD != wantToggle {
 		t.Fatalf("toggle md mismatch:\ngot:\n%s\nwant:\n%s", toggleMD, wantToggle)
 	}
-	toggleBack := MarkdownToBlocks(toggleMD)
+	toggleBack := markdownToBlocks(toggleMD)
 	if len(toggleBack) != 1 || toggleBack[0].Collapsed == nil || !*toggleBack[0].Collapsed {
 		t.Fatalf("toggle roundtrip failed: %+v", toggleBack)
 	}
@@ -242,7 +242,7 @@ func TestMarkdownRoundtripTableNestedListsToggleColumnsMediaCompare(t *testing.T
 	if !strings.Contains(colsMD, "::: column width=1") || !strings.Contains(colsMD, "::: column width=2.5") {
 		t.Fatalf("columns markdown missing width ratios:\n%s", colsMD)
 	}
-	colsBack := MarkdownToBlocks(colsMD)
+	colsBack := markdownToBlocks(colsMD)
 	if len(colsBack) != 1 || colsBack[0].Kind.Type != protocol.BlockKindTypeColumns || colsBack[0].Children == nil || len(*colsBack[0].Children) != 2 {
 		t.Fatalf("columns roundtrip failed: %+v", colsBack)
 	}
@@ -253,7 +253,7 @@ func TestMarkdownRoundtripTableNestedListsToggleColumnsMediaCompare(t *testing.T
 
 	// Standalone images and compare blocks
 	imgCompareMD := "Intro text\n![Before capture](/api/v1/attachment/att_1)\n![](asset/hero.png \"Hero\")\n\n![[note:n_embed]]\n\n```compare\n{\"title\":\"Card Spacing\",\"before\":{\"url\":\"asset/before.png\",\"label\":\"Before\"},\"after\":{\"attachment\":\"att_after\",\"label\":\"After\"}}\n```\n\n<!-- compare:Header Audit (Old vs New) -->\n"
-	icBlocks := MarkdownToBlocks(imgCompareMD)
+	icBlocks := markdownToBlocks(imgCompareMD)
 	if len(icBlocks) != 6 {
 		t.Fatalf("expected 6 blocks, got %d", len(icBlocks))
 	}
@@ -273,7 +273,7 @@ func TestMarkdownRoundtripTableNestedListsToggleColumnsMediaCompare(t *testing.T
 
 func TestNormalizeValidateSanitizeAndAppend(t *testing.T) {
 	dirtySvg := `<svg viewBox="0 0 20 20" onload="alert(1)"><script>evil()</script><foreignObject>bad</foreignObject><a href="javascript:alert(2)"><rect onclick="x()" width="10" height="10"/></a></svg>`
-	clean := SanitizeDocSvgMarkup(dirtySvg)
+	clean := sanitizeDocSvgMarkup(dirtySvg)
 	if strings.Contains(clean, "<script") || strings.Contains(clean, "foreignObject") || strings.Contains(clean, "onload") || strings.Contains(clean, "onclick") || strings.Contains(clean, "javascript:") {
 		t.Fatalf("SanitizeDocSvgMarkup leaked unsafe content: %s", clean)
 	}
@@ -287,8 +287,8 @@ func TestNormalizeValidateSanitizeAndAppend(t *testing.T) {
 		{ID: "b1", Kind: protocol.BlockKind{Type: protocol.BlockKindTypeSvgArtifact, SvgArtifact: &protocol.BlockSvgArtifact{SvgMarkup: dirtySvg}}},
 		{ID: "b1", Kind: protocol.BlockKind{Type: protocol.BlockKindTypeProse, Prose: &protocol.BlockText{Text: "dup id"}}},
 	}
-	norm := NormalizeDocBlocks(rawBlocks)
-	if err := ValidateDocBlocks(norm); err != nil {
+	norm := normalizeDocBlocks(rawBlocks)
+	if err := validateDocBlocks(norm); err != nil {
 		t.Fatalf("normalized blocks should validate cleanly: %v", err)
 	}
 	if norm[0].Kind.Heading.Level != 6 || norm[0].Children != nil {
@@ -302,16 +302,16 @@ func TestNormalizeValidateSanitizeAndAppend(t *testing.T) {
 	}
 
 	// Validation catches errors
-	if err := ValidateDocBlocks([]protocol.DocBlock{testProse("dup", "a"), testProse("dup", "b")}); err == nil {
+	if err := validateDocBlocks([]protocol.DocBlock{testProse("dup", "a"), testProse("dup", "b")}); err == nil {
 		t.Fatalf("expected duplicate ID validation error")
 	}
-	if err := ValidateDocBlocks([]protocol.DocBlock{testBlk("cols", protocol.BlockKind{Type: protocol.BlockKindTypeColumns}, testProse("p", "not a column"))}); err == nil {
+	if err := validateDocBlocks([]protocol.DocBlock{testBlk("cols", protocol.BlockKind{Type: protocol.BlockKindTypeColumns}, testProse("p", "not a column"))}); err == nil {
 		t.Fatalf("expected non-column child validation error")
 	}
 
 	// AppendDocBlock inside nested tree & dedup ID
 	doc := DocDocument{Version: 1, Blocks: []protocol.DocBlock{testProse("a", "one"), testProse("b", "two")}}
-	AppendDocBlock(&doc, testProse("a", "inserted"), new("a"))
+	appendDocBlock(&doc, testProse("a", "inserted"), new("a"))
 	if len(doc.Blocks) != 3 || doc.Blocks[1].ID != "a_2" {
 		t.Fatalf("AppendDocBlock failed: %+v", doc.Blocks)
 	}

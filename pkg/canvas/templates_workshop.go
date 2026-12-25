@@ -147,11 +147,11 @@ func buildWorkshopDoc(copy *TemplateCopy) BoardDoc {
 		tplConnectorArrow("ws-vd-2", "ws-d-2", AnchorS, "ws-d-3", AnchorN, ArrowHeadArrow),
 	)
 
-	p1 := DefaultPresence()
+	p1 := defaultPresence()
 	p1.ID, p1.Name, p1.Color, p1.X, p1.Y, p1.Rev = "kenji", kenjiName, PresenceLeaf, 344.0, 388.0, 1
-	p2 := DefaultPresence()
+	p2 := defaultPresence()
 	p2.ID, p2.Name, p2.Color, p2.X, p2.Y, p2.Rev = "rosa", rosaName, PresenceBlue, 906.0, 388.0, 1
-	p3 := DefaultPresence()
+	p3 := defaultPresence()
 	p3.ID, p3.Name, p3.Color, p3.X, p3.Y, p3.Status, p3.Rev = "orchestrator", copy.OrchestratorLabel, PresenceCoral, 212.0, 658.0, new(proposalNote), 1
 
 	doc := DefaultBoardDoc()

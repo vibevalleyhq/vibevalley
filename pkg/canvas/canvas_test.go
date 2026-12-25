@@ -21,7 +21,7 @@ func TestModelJSONRoundTripAndExtensions(t *testing.T) {
 		"x-canvas-version": 2
 	}`
 
-	c, err := ParseCanvas([]byte(raw))
+	c, err := parseCanvas([]byte(raw))
 	if err != nil {
 		t.Fatalf("ParseCanvas failed: %v", err)
 	}
@@ -44,7 +44,7 @@ func TestModelJSONRoundTripAndExtensions(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ToJSONPretty failed: %v", err)
 	}
-	c2, err := ParseCanvas([]byte(encoded))
+	c2, err := parseCanvas([]byte(encoded))
 	if err != nil {
 		t.Fatalf("re-parse failed: %v", err)
 	}
@@ -62,7 +62,7 @@ func TestModelJSONRoundTripAndExtensions(t *testing.T) {
 }
 
 func TestExtensionFiniteFloatAndNormalization(t *testing.T) {
-	ext := NewExtensionFields()
+	ext := newExtensionFields()
 	if err := ext.InsertAs("", 1); err == nil {
 		t.Fatalf("expected error for empty extension key")
 	}
@@ -76,7 +76,7 @@ func TestExtensionFiniteFloatAndNormalization(t *testing.T) {
 	if err := ext.InsertAs("z", negZero); err != nil {
 		t.Fatalf("unexpected error for -0.0: %v", err)
 	}
-	ext2 := NewExtensionFields()
+	ext2 := newExtensionFields()
 	if err := ext2.InsertAs("z", 0.0); err != nil {
 		t.Fatalf("unexpected error for 0.0: %v", err)
 	}
@@ -87,66 +87,66 @@ func TestExtensionFiniteFloatAndNormalization(t *testing.T) {
 
 func TestColorsAndValidation(t *testing.T) {
 	for _, code := range []string{"1", "2", "3", "4", "5", "6"} {
-		c, err := ParseCanvasColor(code)
+		c, err := parseCanvasColor(code)
 		if err != nil || !c.IsPreset || c.String() != code {
 			t.Fatalf("preset %q failed: %+v err=%v", code, c, err)
 		}
 	}
-	rgba, ok := ParseHexRGBA("#f0a")
-	if !ok || rgba != RGB(0xff, 0x00, 0xaa) {
+	rgba, ok := parseHexRGBA("#f0a")
+	if !ok || rgba != rgb(0xff, 0x00, 0xaa) {
 		t.Fatalf("short hex failed: %+v ok=%v", rgba, ok)
 	}
-	rgba, ok = ParseHexRGBA("#11223380")
-	if !ok || rgba != RGBA(0x11, 0x22, 0x33, 0x80) {
+	rgba, ok = parseHexRGBA("#11223380")
+	if !ok || rgba != intRGBA(0x11, 0x22, 0x33, 0x80) {
 		t.Fatalf("8-digit hex failed: %+v ok=%v", rgba, ok)
 	}
-	if _, err := ParseCanvasColor("invalid"); err == nil {
+	if _, err := parseCanvasColor("invalid"); err == nil {
 		t.Fatalf("expected error for invalid color")
 	}
 
-	if !IsValidURL("https://vibevalley.dev") || !IsValidURL("mailto:a@b.c") || !IsValidURL("vv://note/1") {
+	if !isValidURL("https://vibevalley.dev") || !isValidURL("mailto:a@b.c") || !isValidURL("vv://note/1") {
 		t.Fatalf("expected valid URLs to pass")
 	}
-	if IsValidURL("") || IsValidURL("no-scheme") || IsValidURL("https://") || IsValidURL("https://bad space") {
+	if isValidURL("") || isValidURL("no-scheme") || isValidURL("https://") || isValidURL("https://bad space") {
 		t.Fatalf("expected invalid URLs to fail")
 	}
-	if !IsValidSubpath("#heading") || IsValidSubpath("#") || IsValidSubpath("heading") {
+	if !isValidSubpath("#heading") || isValidSubpath("#") || isValidSubpath("heading") {
 		t.Fatalf("subpath validation mismatch")
 	}
 
-	bad := NewCanvas()
+	bad := newCanvas()
 	bad.Nodes = append(bad.Nodes,
-		NewTextNode("", NewNodeBounds(0, 0, 0, -5), "empty id and bad dims"),
-		NewTextNode("dup", NewNodeBounds(0, 0, 100, 50), "ok"),
-		NewTextNode("dup", NewNodeBounds(0, 0, 100, 50), "dup id"),
-		NewFileNode("f1", NewNodeBounds(0, 0, 100, 50), ""),
-		NewLinkNode("l1", NewNodeBounds(0, 0, 100, 50), "not a url"),
+		newTextNode("", newNodeBounds(0, 0, 0, -5), "empty id and bad dims"),
+		newTextNode("dup", newNodeBounds(0, 0, 100, 50), "ok"),
+		newTextNode("dup", newNodeBounds(0, 0, 100, 50), "dup id"),
+		newFileNode("f1", newNodeBounds(0, 0, 100, 50), ""),
+		newLinkNode("l1", newNodeBounds(0, 0, 100, 50), "not a url"),
 	)
 	badSub := "bad"
 	bad.Nodes[3].AsFile().Subpath = &badSub
 	bad.Edges = append(bad.Edges,
-		NewEdge("", "missing-src", "missing-dst"),
-		NewEdge("e1", "dup", "dup"),
-		NewEdge("e1", "dup", "dup"),
+		newEdge("", "missing-src", "missing-dst"),
+		newEdge("e1", "dup", "dup"),
+		newEdge("e1", "dup", "dup"),
 	)
 	err := bad.Validate()
 	if err == nil {
 		t.Fatalf("expected validation failure")
 	}
-	report, ok := err.(*ValidationReport)
+	report, ok := err.(*validationReport)
 	if !ok || report.Len() < 8 {
 		t.Fatalf("expected detailed ValidationReport, got %T (%v)", err, err)
 	}
 }
 
 func TestParseAnyBoardJSONAndExportSVG(t *testing.T) {
-	c := NewCanvas()
+	c := newCanvas()
 	c.Nodes = append(c.Nodes,
-		NewGroupNode("g1", NewNodeBounds(0, 0, 520, 300), new("System")).WithColor(PresetCanvasColor(PresetCyan)),
-		NewTextNode("t1", NewNodeBounds(24, 32, 200, 120), "# Heading\n- Alpha").WithColor(PresetCanvasColor(PresetYellow)),
-		NewFileNode("f1", NewNodeBounds(280, 32, 210, 110), "docs/spec.md").WithColor(PresetCanvasColor(PresetGreen)),
+		newGroupNode("g1", newNodeBounds(0, 0, 520, 300), new("System")).WithColor(presetCanvasColor(presetCyan)),
+		newTextNode("t1", newNodeBounds(24, 32, 200, 120), "# Heading\n- Alpha").WithColor(presetCanvasColor(presetYellow)),
+		newFileNode("f1", newNodeBounds(280, 32, 210, 110), "docs/spec.md").WithColor(presetCanvasColor(presetGreen)),
 	)
-	c.Edges = append(c.Edges, NewEdge("e1", "t1", "f1").WithLabel("syncs"))
+	c.Edges = append(c.Edges, newEdge("e1", "t1", "f1").WithLabel("syncs"))
 
 	raw, err := json.Marshal(c)
 	if err != nil {

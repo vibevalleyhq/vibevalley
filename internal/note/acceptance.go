@@ -8,40 +8,22 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
-const (
-	// AcceptanceSheet is the canonical sheet ID of an issue acceptance table.
-	AcceptanceSheet = "sheet1"
-
-	AccColStandard   = "c_standard"
-	AccColKind       = "c_kind"
-	AccColMethod     = "c_method"
-	AccColResult     = "c_result"
-	AccColProof      = "c_proof"
-	AccColCompare    = "c_compare"
-	AccColMedia      = "c_media"
-	AccColModule     = "c_module"
-	AccColSeverity   = "c_severity"
-	AccColVerifier   = "c_verifier"
-	AccColVerifiedAt = "c_verified_at"
-	AccColToIssue    = "c_to_issue"
-)
-
 // AcceptanceEditErrorKind classifies why an edit to a dispatched issue's acceptance table was refused.
-type AcceptanceEditErrorKind string
+type acceptanceEditErrorKind string
 
 const (
-	AcceptanceEditStandardLocked  AcceptanceEditErrorKind = "standard_locked"
-	AcceptanceEditStandardRemoved AcceptanceEditErrorKind = "standard_removed"
-	AcceptanceEditStandardColumn  AcceptanceEditErrorKind = "standard_column"
+	acceptanceEditStandardLocked  acceptanceEditErrorKind = "standard_locked"
+	acceptanceEditStandardRemoved acceptanceEditErrorKind = "standard_removed"
+	acceptanceEditStandardColumn  acceptanceEditErrorKind = "standard_column"
 )
 
 // AcceptanceEditError describes why an edit to a dispatched issue's acceptance table is refused.
-type AcceptanceEditError struct {
-	Kind AcceptanceEditErrorKind
+type acceptanceEditError struct {
+	Kind acceptanceEditErrorKind
 	Row  string
 }
 
-func (e *AcceptanceEditError) Error() string {
+func (e *acceptanceEditError) Error() string {
 	if e == nil {
 		return ""
 	}
@@ -49,23 +31,23 @@ func (e *AcceptanceEditError) Error() string {
 }
 
 // Message returns the localized human-readable refusal message for e.
-func (e *AcceptanceEditError) Message() string {
+func (e *acceptanceEditError) Message() string {
 	if e == nil {
 		return ""
 	}
 	switch e.Kind {
-	case AcceptanceEditStandardLocked:
+	case acceptanceEditStandardLocked:
 		return acceptanceT("zh", "locked", "row", e.Row)
-	case AcceptanceEditStandardRemoved:
+	case acceptanceEditStandardRemoved:
 		return acceptanceT("zh", "removed", "row", e.Row)
-	case AcceptanceEditStandardColumn:
+	case acceptanceEditStandardColumn:
 		return acceptanceT("zh", "standardColumn")
 	default:
 		return string(e.Kind)
 	}
 }
 
-func (e *AcceptanceEditError) Unwrap() error {
+func (e *acceptanceEditError) Unwrap() error {
 	if e == nil {
 		return nil
 	}
@@ -73,7 +55,7 @@ func (e *AcceptanceEditError) Unwrap() error {
 }
 
 // ToApiError converts e to a protocol.ApiError with BizCodeNoteRefused.
-func (e *AcceptanceEditError) ToApiError() *protocol.ApiError {
+func (e *acceptanceEditError) ToApiError() *protocol.ApiError {
 	if e == nil {
 		return nil
 	}
@@ -81,18 +63,18 @@ func (e *AcceptanceEditError) ToApiError() *protocol.ApiError {
 }
 
 // AcceptanceRowError is returned when an acceptance row mutation targets a missing row.
-type AcceptanceRowError struct {
+type acceptanceRowError struct {
 	Row string
 }
 
-func (e *AcceptanceRowError) Error() string {
+func (e *acceptanceRowError) Error() string {
 	if e == nil {
 		return ""
 	}
 	return acceptanceT("zh", "noRow", "row", e.Row)
 }
 
-func (e *AcceptanceRowError) Unwrap() error {
+func (e *acceptanceRowError) Unwrap() error {
 	if e == nil {
 		return nil
 	}
@@ -100,7 +82,7 @@ func (e *AcceptanceRowError) Unwrap() error {
 }
 
 // ToApiError converts e to a protocol.ApiError with BizCodeNoteRefused.
-func (e *AcceptanceRowError) ToApiError() *protocol.ApiError {
+func (e *acceptanceRowError) ToApiError() *protocol.ApiError {
 	if e == nil {
 		return nil
 	}
@@ -242,19 +224,19 @@ func accResultOption(result protocol.AcceptanceResult, color string) protocol.Ba
 
 func acceptanceColumns(preset protocol.AcceptancePreset, spawnIssueRepo *string) []protocol.BaseColumn {
 	ui := preset == protocol.AcceptancePresetUiReview
-	stdCol := accCol(AccColStandard, "standard", protocol.BaseColumnKindText, 280)
+	stdCol := accCol(accColStandard, "standard", protocol.BaseColumnKindText, 280)
 	stdCol.IsPrimary = new(true)
 
 	kindDefault := string(protocol.AcceptanceRowKindStandard)
 	resultDefault := string(protocol.AcceptanceResultPending)
 
 	methodColors := []struct {
-		method VerifyMethod
+		method verifyMethod
 		color  string
 	}{
-		{VerifyMethodTest, "green"},
-		{VerifyMethodVdp, "water"},
-		{VerifyMethodManual, "stone"},
+		{verifyMethodTest, "green"},
+		{verifyMethodVdp, "water"},
+		{verifyMethodManual, "stone"},
 	}
 	methodOpts := make([]protocol.BaseSelectOption, len(methodColors))
 	for i, mc := range methodColors {
@@ -264,7 +246,7 @@ func acceptanceColumns(preset protocol.AcceptancePreset, spawnIssueRepo *string)
 	out := []protocol.BaseColumn{
 		stdCol,
 		accSelect(
-			AccColKind,
+			accColKind,
 			"kind",
 			110,
 			[]protocol.BaseSelectOption{
@@ -274,7 +256,7 @@ func acceptanceColumns(preset protocol.AcceptancePreset, spawnIssueRepo *string)
 			},
 			&kindDefault,
 		),
-		accSelect(AccColMethod, "method", 110, methodOpts, nil),
+		accSelect(accColMethod, "method", 110, methodOpts, nil),
 		accSelect(
 			AccColResult,
 			"result",
@@ -287,17 +269,17 @@ func acceptanceColumns(preset protocol.AcceptancePreset, spawnIssueRepo *string)
 			},
 			&resultDefault,
 		),
-		accCol(AccColProof, "proof", protocol.BaseColumnKindText, 240),
+		accCol(accColProof, "proof", protocol.BaseColumnKindText, 240),
 	}
 	if ui {
-		out = append(out, accCol(AccColCompare, "compare", protocol.BaseColumnKindCompare, 200))
+		out = append(out, accCol(accColCompare, "compare", protocol.BaseColumnKindCompare, 200))
 	}
-	out = append(out, accCol(AccColMedia, "media", protocol.BaseColumnKindMedia, 140))
+	out = append(out, accCol(accColMedia, "media", protocol.BaseColumnKindMedia, 140))
 	if ui {
 		out = append(out,
-			accCol(AccColModule, "module", protocol.BaseColumnKindText, 120),
+			accCol(accColModule, "module", protocol.BaseColumnKindText, 120),
 			accSelect(
-				AccColSeverity,
+				accColSeverity,
 				"severity",
 				100,
 				[]protocol.BaseSelectOption{
@@ -311,8 +293,8 @@ func acceptanceColumns(preset protocol.AcceptancePreset, spawnIssueRepo *string)
 		)
 	}
 	out = append(out,
-		accCol(AccColVerifier, "verifier", protocol.BaseColumnKindText, 110),
-		accCol(AccColVerifiedAt, "verifiedAt", protocol.BaseColumnKindDate, 120),
+		accCol(accColVerifier, "verifier", protocol.BaseColumnKindText, 110),
+		accCol(accColVerifiedAt, "verifiedAt", protocol.BaseColumnKindDate, 120),
 	)
 	if ui {
 		var cleanRepo *string
@@ -321,11 +303,11 @@ func acceptanceColumns(preset protocol.AcceptancePreset, spawnIssueRepo *string)
 				cleanRepo = &t
 			}
 		}
-		toIssue := accCol(AccColToIssue, "toIssue", protocol.BaseColumnKindAgentAction, 160)
+		toIssue := accCol(accColToIssue, "toIssue", protocol.BaseColumnKindAgentAction, 160)
 		toIssue.AgentConfig = &protocol.BaseAgentColumnConfig{
 			PromptTemplate: fmt.Sprintf(
 				"修复走查发现（{{row_id}}）：{{%s}} [{{%s}}]，模块 {{%s}}；证据：{{%s}}",
-				AccColStandard, AccColSeverity, AccColModule, AccColProof,
+				accColStandard, accColSeverity, accColModule, accColProof,
 			),
 			SpawnIssueRepo: cleanRepo,
 		}
@@ -336,7 +318,7 @@ func acceptanceColumns(preset protocol.AcceptancePreset, spawnIssueRepo *string)
 
 func acceptanceViews(preset protocol.AcceptancePreset) []protocol.BaseViewConfig {
 	summaries := []protocol.BaseSummaryConfig{
-		{ColumnId: AccColStandard, Op: protocol.BaseSummaryOpCount},
+		{ColumnId: accColStandard, Op: protocol.BaseSummaryOpCount},
 	}
 	table := protocol.BaseViewConfig{
 		ID:        "v_table",
@@ -356,7 +338,7 @@ func acceptanceViews(preset protocol.AcceptancePreset) []protocol.BaseViewConfig
 			Name: acceptanceT("zh", "view.gallery"),
 			Kind: protocol.BaseViewKindGallery,
 			Gallery: &protocol.BaseGalleryConfig{
-				CoverColumnId: new(AccColCompare),
+				CoverColumnId: new(accColCompare),
 			},
 		}
 		return []protocol.BaseViewConfig{gallery, table, board}
@@ -368,8 +350,8 @@ func acceptanceStandardRow(id, standard string, kind protocol.AcceptanceRowKind,
 	return protocol.BaseRow{
 		ID: id,
 		Cells: map[string]protocol.BaseCellValue{
-			AccColStandard: TextCell(strings.TrimSpace(standard)),
-			AccColKind:     TextCell(string(kind)),
+			accColStandard: TextCell(strings.TrimSpace(standard)),
+			accColKind:     TextCell(string(kind)),
 			AccColResult:   TextCell(string(protocol.AcceptanceResultPending)),
 		},
 		NoteId:    "",
@@ -379,7 +361,7 @@ func acceptanceStandardRow(id, standard string, kind protocol.AcceptanceRowKind,
 }
 
 // NextAcceptanceRowID returns the next free rN row id: short, so a brief can name it and a worker can echo it back.
-func NextAcceptanceRowID(sheet *protocol.BaseSheet) string {
+func nextAcceptanceRowID(sheet *protocol.BaseSheet) string {
 	taken := make(map[string]struct{}, len(sheet.Rows))
 	for _, r := range sheet.Rows {
 		taken[r.ID] = struct{}{}
@@ -393,14 +375,14 @@ func NextAcceptanceRowID(sheet *protocol.BaseSheet) string {
 }
 
 // AcceptanceBaseDocument creates a fresh acceptance table with one pending standard row per non-empty line in standards.
-func AcceptanceBaseDocument(
+func acceptanceBaseDocumentImpl(
 	preset protocol.AcceptancePreset,
 	standards []string,
 	spawnIssueRepo *string,
 	now int64,
 ) BaseDocument {
 	sheet := protocol.BaseSheet{
-		ID:      AcceptanceSheet,
+		ID:      acceptanceSheet,
 		Name:    acceptanceT("zh", "sheet"),
 		Columns: acceptanceColumns(preset, spawnIssueRepo),
 		Rows:    []protocol.BaseRow{},
@@ -411,7 +393,7 @@ func AcceptanceBaseDocument(
 		if trimmed == "" {
 			continue
 		}
-		id := NextAcceptanceRowID(&sheet)
+		id := nextAcceptanceRowID(&sheet)
 		sheet.Rows = append(sheet.Rows, acceptanceStandardRow(id, trimmed, protocol.AcceptanceRowKindStandard, now))
 	}
 	return BaseDocument{
@@ -425,7 +407,7 @@ func acceptanceSheetOf(doc *BaseDocument) *protocol.BaseSheet {
 		return nil
 	}
 	for i := range doc.Sheets {
-		if doc.Sheets[i].ID == AcceptanceSheet {
+		if doc.Sheets[i].ID == acceptanceSheet {
 			return &doc.Sheets[i]
 		}
 	}
@@ -433,14 +415,14 @@ func acceptanceSheetOf(doc *BaseDocument) *protocol.BaseSheet {
 }
 
 // IsAcceptanceSheet reports whether sheet has the fixed standard (text) and result columns.
-func IsAcceptanceSheet(sheet *protocol.BaseSheet) bool {
+func isAcceptanceSheet(sheet *protocol.BaseSheet) bool {
 	if sheet == nil {
 		return false
 	}
 	hasStandard := false
 	hasResult := false
 	for _, c := range sheet.Columns {
-		if c.ID == AccColStandard && c.Kind == protocol.BaseColumnKindText {
+		if c.ID == accColStandard && c.Kind == protocol.BaseColumnKindText {
 			hasStandard = true
 		}
 		if c.ID == AccColResult {
@@ -451,8 +433,8 @@ func IsAcceptanceSheet(sheet *protocol.BaseSheet) bool {
 }
 
 // IsAcceptanceTable reports whether a BaseDocument is an acceptance table.
-func IsAcceptanceTable(doc *BaseDocument) bool {
-	return IsAcceptanceSheet(acceptanceSheetOf(doc))
+func isAcceptanceTableImpl(doc *BaseDocument) bool {
+	return isAcceptanceSheet(acceptanceSheetOf(doc))
 }
 
 func accTextOf(row *protocol.BaseRow, col string) string {
@@ -467,7 +449,7 @@ func accTextOf(row *protocol.BaseRow, col string) string {
 }
 
 func accKindOf(row *protocol.BaseRow) protocol.AcceptanceRowKind {
-	if k, ok := protocol.ParseAcceptanceRowKind(accTextOf(row, AccColKind)); ok {
+	if k, ok := protocol.ParseAcceptanceRowKind(accTextOf(row, accColKind)); ok {
 		return k
 	}
 	return protocol.AcceptanceRowKindStandard
@@ -484,7 +466,7 @@ func accCompareOf(row *protocol.BaseRow) []protocol.ComparePair {
 	if row == nil || row.Cells == nil {
 		return nil
 	}
-	c, ok := row.Cells[AccColCompare]
+	c, ok := row.Cells[accColCompare]
 	if !ok || c.Tag != protocol.BaseCellValueTagCompare {
 		return nil
 	}
@@ -504,7 +486,7 @@ func accCompareOf(row *protocol.BaseRow) []protocol.ComparePair {
 }
 
 // AcceptanceRows returns the acceptance table's non-empty standard rows in table order.
-func AcceptanceRows(doc *BaseDocument) []protocol.AcceptanceRow {
+func acceptanceRows(doc *BaseDocument) []protocol.AcceptanceRow {
 	sheet := acceptanceSheetOf(doc)
 	if sheet == nil {
 		return []protocol.AcceptanceRow{}
@@ -512,12 +494,12 @@ func AcceptanceRows(doc *BaseDocument) []protocol.AcceptanceRow {
 	out := make([]protocol.AcceptanceRow, 0, len(sheet.Rows))
 	for i := range sheet.Rows {
 		r := &sheet.Rows[i]
-		std := accTextOf(r, AccColStandard)
+		std := accTextOf(r, accColStandard)
 		if std == "" {
 			continue
 		}
 		var method *string
-		if m := accTextOf(r, AccColMethod); m != "" {
+		if m := accTextOf(r, accColMethod); m != "" {
 			method = &m
 		}
 		out = append(out, protocol.AcceptanceRow{
@@ -526,7 +508,7 @@ func AcceptanceRows(doc *BaseDocument) []protocol.AcceptanceRow {
 			Kind:     accKindOf(r),
 			Method:   method,
 			Result:   accResultOf(r),
-			Proof:    accTextOf(r, AccColProof),
+			Proof:    accTextOf(r, accColProof),
 			Compare:  accCompareOf(r),
 		})
 	}
@@ -534,9 +516,9 @@ func AcceptanceRows(doc *BaseDocument) []protocol.AcceptanceRow {
 }
 
 // AcceptanceProgress computes the tally of acceptance rows by verdict.
-func AcceptanceProgress(doc *BaseDocument) protocol.AcceptanceProgress {
+func acceptanceProgressImpl(doc *BaseDocument) protocol.AcceptanceProgress {
 	var p protocol.AcceptanceProgress
-	for _, row := range AcceptanceRows(doc) {
+	for _, row := range acceptanceRows(doc) {
 		p.Total++
 		switch row.Result {
 		case protocol.AcceptanceResultPending:
@@ -553,7 +535,7 @@ func AcceptanceProgress(doc *BaseDocument) protocol.AcceptanceProgress {
 }
 
 // AcceptanceProgressFromDoc returns the acceptance progress of doc when it is an acceptance table, or nil otherwise.
-func AcceptanceProgressFromDoc(doc *BaseDocument) *protocol.AcceptanceProgress {
+func acceptanceProgressFromDoc(doc *BaseDocument) *protocol.AcceptanceProgress {
 	if !IsAcceptanceTable(doc) {
 		return nil
 	}
@@ -562,7 +544,7 @@ func AcceptanceProgressFromDoc(doc *BaseDocument) *protocol.AcceptanceProgress {
 }
 
 // AcceptanceProgressOfFiles computes the acceptance progress of a note's files when they hold an acceptance table.
-func AcceptanceProgressOfFiles(ty protocol.NoteType, files map[string][]byte) *protocol.AcceptanceProgress {
+func acceptanceProgressOfFiles(ty protocol.NoteType, files map[string][]byte) *protocol.AcceptanceProgress {
 	if ty != protocol.NoteTypeBase {
 		return nil
 	}
@@ -574,5 +556,5 @@ func AcceptanceProgressOfFiles(ty protocol.NoteType, files map[string][]byte) *p
 	if err != nil {
 		return nil
 	}
-	return AcceptanceProgressFromDoc(&doc)
+	return acceptanceProgressFromDoc(&doc)
 }

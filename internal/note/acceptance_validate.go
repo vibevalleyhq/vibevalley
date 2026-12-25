@@ -9,7 +9,7 @@ import (
 
 // ReplaceStandards replaces the standard rows with standards before dispatch: a row whose text is kept
 // keeps its id and verdict; findings and supplements stay where they are.
-func ReplaceStandards(doc *BaseDocument, standards []string, now int64) {
+func replaceStandards(doc *BaseDocument, standards []string, now int64) {
 	sheet := acceptanceSheetOf(doc)
 	if sheet == nil {
 		return
@@ -32,7 +32,7 @@ func ReplaceStandards(doc *BaseDocument, standards []string, now int64) {
 		}
 		matchIdx := -1
 		for i := range old {
-			if accTextOf(&old[i], AccColStandard) == s {
+			if accTextOf(&old[i], accColStandard) == s {
 				matchIdx = i
 				break
 			}
@@ -52,7 +52,7 @@ func ReplaceStandards(doc *BaseDocument, standards []string, now int64) {
 			probeRows = append(probeRows, rows...)
 			probeRows = append(probeRows, others...)
 			probe := protocol.BaseSheet{Rows: probeRows}
-			row.ID = NextAcceptanceRowID(&probe)
+			row.ID = nextAcceptanceRowID(&probe)
 		}
 		rows = append(rows, row)
 	}
@@ -61,12 +61,12 @@ func ReplaceStandards(doc *BaseDocument, standards []string, now int64) {
 }
 
 func isNonEmptyStandardRow(r *protocol.BaseRow) bool {
-	return accKindOf(r) == protocol.AcceptanceRowKindStandard && accTextOf(r, AccColStandard) != ""
+	return accKindOf(r) == protocol.AcceptanceRowKindStandard && accTextOf(r, accColStandard) != ""
 }
 
 // ValidateAcceptanceLock verifies that after does not violate the dispatch lock relative to before
 // without mutating after.
-func ValidateAcceptanceLock(before *BaseDocument, after *BaseDocument, dispatched bool) error {
+func validateAcceptanceLock(before *BaseDocument, after *BaseDocument, dispatched bool) error {
 	if !dispatched {
 		return nil
 	}
@@ -78,8 +78,8 @@ func ValidateAcceptanceLock(before *BaseDocument, after *BaseDocument, dispatche
 	if newSheet == nil {
 		for i := range oldSheet.Rows {
 			if isNonEmptyStandardRow(&oldSheet.Rows[i]) {
-				return &AcceptanceEditError{
-					Kind: AcceptanceEditStandardRemoved,
+				return &acceptanceEditError{
+					Kind: acceptanceEditStandardRemoved,
 					Row:  oldSheet.Rows[i].ID,
 				}
 			}
@@ -88,13 +88,13 @@ func ValidateAcceptanceLock(before *BaseDocument, after *BaseDocument, dispatche
 	}
 	hasStdCol := false
 	for _, c := range newSheet.Columns {
-		if c.ID == AccColStandard && c.Kind == protocol.BaseColumnKindText {
+		if c.ID == accColStandard && c.Kind == protocol.BaseColumnKindText {
 			hasStdCol = true
 			break
 		}
 	}
 	if !hasStdCol {
-		return &AcceptanceEditError{Kind: AcceptanceEditStandardColumn}
+		return &acceptanceEditError{Kind: acceptanceEditStandardColumn}
 	}
 	newRowsByID := make(map[string]*protocol.BaseRow, len(newSheet.Rows))
 	for i := range newSheet.Rows {
@@ -107,15 +107,15 @@ func ValidateAcceptanceLock(before *BaseDocument, after *BaseDocument, dispatche
 		}
 		newRow, exists := newRowsByID[oldRow.ID]
 		if !exists {
-			return &AcceptanceEditError{
-				Kind: AcceptanceEditStandardRemoved,
+			return &acceptanceEditError{
+				Kind: acceptanceEditStandardRemoved,
 				Row:  oldRow.ID,
 			}
 		}
-		if accTextOf(newRow, AccColStandard) != accTextOf(oldRow, AccColStandard) ||
+		if accTextOf(newRow, accColStandard) != accTextOf(oldRow, accColStandard) ||
 			accKindOf(newRow) != protocol.AcceptanceRowKindStandard {
-			return &AcceptanceEditError{
-				Kind: AcceptanceEditStandardLocked,
+			return &acceptanceEditError{
+				Kind: acceptanceEditStandardLocked,
 				Row:  oldRow.ID,
 			}
 		}
@@ -126,7 +126,7 @@ func ValidateAcceptanceLock(before *BaseDocument, after *BaseDocument, dispatche
 // SettleAcceptanceEdit settles an edit of an acceptance table: after dispatch a standard's text and existence
 // are locked and new rows marked as standards become supplements; a row whose verdict changed records
 // who verified it and when.
-func SettleAcceptanceEdit(
+func settleAcceptanceEdit(
 	before *BaseDocument,
 	after *BaseDocument,
 	dispatched bool,
@@ -137,7 +137,7 @@ func SettleAcceptanceEdit(
 	if oldSheet == nil {
 		return nil
 	}
-	if err := ValidateAcceptanceLock(before, after, dispatched); err != nil {
+	if err := validateAcceptanceLock(before, after, dispatched); err != nil {
 		return err
 	}
 	newSheet := acceptanceSheetOf(after)
@@ -153,10 +153,10 @@ func SettleAcceptanceEdit(
 	hasVerifier := false
 	hasVerifiedAt := false
 	for _, c := range newSheet.Columns {
-		if c.ID == AccColVerifier {
+		if c.ID == accColVerifier {
 			hasVerifier = true
 		}
-		if c.ID == AccColVerifiedAt {
+		if c.ID == accColVerifiedAt {
 			hasVerifiedAt = true
 		}
 	}
@@ -169,7 +169,7 @@ func SettleAcceptanceEdit(
 		}
 		oldRow, existed := oldRows[row.ID]
 		if !existed && dispatched && accKindOf(row) == protocol.AcceptanceRowKindStandard {
-			row.Cells[AccColKind] = TextCell(string(protocol.AcceptanceRowKindSupplement))
+			row.Cells[accColKind] = TextCell(string(protocol.AcceptanceRowKindSupplement))
 		}
 		var verdictChanged bool
 		if existed {
@@ -179,10 +179,10 @@ func SettleAcceptanceEdit(
 		}
 		if verdictChanged {
 			if hasVerifier && trimmedVerifier != "" {
-				row.Cells[AccColVerifier] = TextCell(trimmedVerifier)
+				row.Cells[accColVerifier] = TextCell(trimmedVerifier)
 			}
 			if hasVerifiedAt {
-				row.Cells[AccColVerifiedAt] = TextCell(IsoDay(now))
+				row.Cells[accColVerifiedAt] = TextCell(isoDay(now))
 			}
 		}
 	}
@@ -190,7 +190,7 @@ func SettleAcceptanceEdit(
 }
 
 // MergeComparePair puts pair into shots, replacing any existing pair with the same label.
-func MergeComparePair(shots *[]protocol.ComparePair, pair protocol.ComparePair) {
+func mergeComparePair(shots *[]protocol.ComparePair, pair protocol.ComparePair) {
 	for i := range *shots {
 		if (*shots)[i].Label == pair.Label {
 			(*shots)[i] = pair
@@ -210,11 +210,11 @@ func acceptanceRowMut(doc *BaseDocument, rowID string) (*protocol.BaseRow, error
 			}
 		}
 	}
-	return nil, &AcceptanceRowError{Row: trimmed}
+	return nil, &acceptanceRowError{Row: trimmed}
 }
 
 // ApplyAcceptanceCheck writes a worker's verdict into its row: result, proof, and compare pairs.
-func ApplyAcceptanceCheck(doc *BaseDocument, check AcceptanceCheck, now int64) error {
+func applyAcceptanceCheck(doc *BaseDocument, check acceptanceCheck, now int64) error {
 	row, err := acceptanceRowMut(doc, check.Row)
 	if err != nil {
 		return err
@@ -224,14 +224,14 @@ func ApplyAcceptanceCheck(doc *BaseDocument, check AcceptanceCheck, now int64) e
 	}
 	row.Cells[AccColResult] = TextCell(string(check.Result))
 	if trimmedProof := strings.TrimSpace(check.Proof); trimmedProof != "" {
-		row.Cells[AccColProof] = TextCell(trimmedProof)
+		row.Cells[accColProof] = TextCell(trimmedProof)
 	}
 	if len(check.Compare) > 0 {
 		shots := accCompareOf(row)
 		for _, pair := range check.Compare {
-			MergeComparePair(&shots, pair)
+			mergeComparePair(&shots, pair)
 		}
-		row.Cells[AccColCompare] = protocol.BaseCellValue{
+		row.Cells[accColCompare] = protocol.BaseCellValue{
 			Tag:   protocol.BaseCellValueTagCompare,
 			Shots: shots,
 		}
@@ -242,7 +242,7 @@ func ApplyAcceptanceCheck(doc *BaseDocument, check AcceptanceCheck, now int64) e
 
 // AttachCompareEvidence puts asset on one side of the row's pair named label (else its first pair,
 // else a new default pair) and returns the row's pairs.
-func AttachCompareEvidence(
+func attachCompareEvidence(
 	doc *BaseDocument,
 	rowID string,
 	side protocol.EvidenceSide,
@@ -296,7 +296,7 @@ func AttachCompareEvidence(
 
 	stored := make([]protocol.ComparePair, len(shots))
 	copy(stored, shots)
-	row.Cells[AccColCompare] = protocol.BaseCellValue{
+	row.Cells[accColCompare] = protocol.BaseCellValue{
 		Tag:   protocol.BaseCellValueTagCompare,
 		Shots: stored,
 	}
@@ -305,31 +305,31 @@ func AttachCompareEvidence(
 }
 
 // EnsureCompareColumn ensures the table has the compare column so evidence can land on a general table too.
-func EnsureCompareColumn(doc *BaseDocument) {
+func ensureCompareColumn(doc *BaseDocument) {
 	sheet := acceptanceSheetOf(doc)
 	if sheet == nil {
 		return
 	}
 	for _, c := range sheet.Columns {
-		if c.ID == AccColCompare {
+		if c.ID == accColCompare {
 			return
 		}
 	}
 	at := len(sheet.Columns)
 	for i, c := range sheet.Columns {
-		if c.ID == AccColProof {
+		if c.ID == accColProof {
 			at = i + 1
 			break
 		}
 	}
-	compareCol := accCol(AccColCompare, "compare", protocol.BaseColumnKindCompare, 200)
+	compareCol := accCol(accColCompare, "compare", protocol.BaseColumnKindCompare, 200)
 	sheet.Columns = append(sheet.Columns, protocol.BaseColumn{})
 	copy(sheet.Columns[at+1:], sheet.Columns[at:])
 	sheet.Columns[at] = compareCol
 }
 
 // SetRowResult sets one row's verdict as a person reviewing it, keeping everything else.
-func SetRowResult(doc *BaseDocument, rowID string, result protocol.AcceptanceResult, now int64) error {
+func setRowResult(doc *BaseDocument, rowID string, result protocol.AcceptanceResult, now int64) error {
 	row, err := acceptanceRowMut(doc, rowID)
 	if err != nil {
 		return err
@@ -343,12 +343,12 @@ func SetRowResult(doc *BaseDocument, rowID string, result protocol.AcceptanceRes
 }
 
 // AddFindingRow appends a new finding row with Fail result and returns (rowID, true).
-func AddFindingRow(doc *BaseDocument, standard string, now int64) (string, bool) {
+func addFindingRow(doc *BaseDocument, standard string, now int64) (string, bool) {
 	sheet := acceptanceSheetOf(doc)
 	if sheet == nil {
 		return "", false
 	}
-	id := NextAcceptanceRowID(sheet)
+	id := nextAcceptanceRowID(sheet)
 	row := acceptanceStandardRow(id, standard, protocol.AcceptanceRowKindFinding, now)
 	row.Cells[AccColResult] = TextCell(string(protocol.AcceptanceResultFail))
 	sheet.Rows = append(sheet.Rows, row)
@@ -396,7 +396,7 @@ func freeAcceptanceBlockID(blocks []protocol.DocBlock, n *int) string {
 // EnsureAcceptanceEmbed makes an issue body embed its acceptance table: a `![[note:id]]` prose line
 // that came back from Markdown turns back into the BaseEmbed, and a body without one gets an
 // acceptance criteria heading section holding it.
-func EnsureAcceptanceEmbed(blocks *[]protocol.DocBlock, noteID protocol.NoteId) {
+func ensureAcceptanceEmbed(blocks *[]protocol.DocBlock, noteID protocol.NoteId) {
 	if blocks == nil {
 		return
 	}
@@ -448,7 +448,7 @@ func EnsureAcceptanceEmbed(blocks *[]protocol.DocBlock, noteID protocol.NoteId) 
 
 // DropAcceptanceEmbed removes the acceptance embed and its preceding acceptance heading from blocks,
 // for prompts that list the table's rows themselves.
-func DropAcceptanceEmbed(blocks *[]protocol.DocBlock, noteID protocol.NoteId) {
+func dropAcceptanceEmbed(blocks *[]protocol.DocBlock, noteID protocol.NoteId) {
 	if blocks == nil {
 		return
 	}

@@ -38,7 +38,7 @@ var (
 )
 
 // RequiredKapCapabilities lists the `/api/v1/meta` capability keys required to run Kimi over KAP.
-var RequiredKapCapabilities = []string{
+var requiredKapCapabilities = []string{
 	"websocket",
 	"tasks",
 	"session_ephemeral_mcp",
@@ -53,7 +53,7 @@ var kimiKapManagedFlags = []string{
 }
 
 // KapBootInfo holds the ephemeral local origin, WebSocket URL, and bearer token printed by `kimi web --json`.
-type KapBootInfo struct {
+type kapBootInfo struct {
 	Origin          string `json:"origin"`
 	WSURL           string `json:"ws_url"`
 	Token           string `json:"token"`
@@ -61,29 +61,29 @@ type KapBootInfo struct {
 }
 
 // ParseKimiKapBootLine parses one JSON stdout line from `kimi web --json --host 127.0.0.1 --port 0`.
-func ParseKimiKapBootLine(line string) (KapBootInfo, bool) {
-	var info KapBootInfo
+func parseKimiKapBootLine(line string) (kapBootInfo, bool) {
+	var info kapBootInfo
 	if json.Unmarshal([]byte(strings.TrimSpace(line)), &info) != nil {
-		return KapBootInfo{}, false
+		return kapBootInfo{}, false
 	}
 	if info.Token == "" || info.ProtocolVersion == "" {
-		return KapBootInfo{}, false
+		return kapBootInfo{}, false
 	}
 	if !kapOriginRE.MatchString(info.Origin) || !kapWSURLRE.MatchString(info.WSURL) {
-		return KapBootInfo{}, false
+		return kapBootInfo{}, false
 	}
 	return info, true
 }
 
 // HasRequiredKapCapabilities verifies that `/api/v1/meta` data advertises all RequiredKapCapabilities.
-func HasRequiredKapCapabilities(metaData json.RawMessage) bool {
+func hasRequiredKapCapabilities(metaData json.RawMessage) bool {
 	var parsed struct {
 		Capabilities map[string]bool `json:"capabilities"`
 	}
 	if json.Unmarshal(metaData, &parsed) != nil || parsed.Capabilities == nil {
 		return false
 	}
-	for _, key := range RequiredKapCapabilities {
+	for _, key := range requiredKapCapabilities {
 		if !parsed.Capabilities[key] {
 			return false
 		}
@@ -92,7 +92,7 @@ func HasRequiredKapCapabilities(metaData json.RawMessage) bool {
 }
 
 // IsKimiKapCandidate reports whether version is Kimi `>= 2.7.3` or `>= 2.7.2-botiverse.1`.
-func IsKimiKapCandidate(version string) bool {
+func isKimiKapCandidate(version string) bool {
 	v := strings.TrimSpace(version)
 	if v == "" {
 		return false
@@ -144,24 +144,24 @@ func checkKimiKapLaunchArgs(args []string) error {
 }
 
 // KimiRuntime drives Kimi CLI over KAP WebSocket (`>= 2.7.3` / `2.7.2-botiverse.1+`).
-type KimiRuntime struct{}
+type kimiRuntime struct{}
 
 // NewKimiRuntime constructs a KimiRuntime.
-func NewKimiRuntime() *KimiRuntime {
-	return &KimiRuntime{}
+func newKimiRuntime() *kimiRuntime {
+	return &kimiRuntime{}
 }
 
-func (r *KimiRuntime) ID() string             { return kimiRuntimeID }
-func (r *KimiRuntime) DisplayName() string    { return "Kimi CLI" }
-func (r *KimiRuntime) ProbesStartAgent() bool { return true }
-func (r *KimiRuntime) Capabilities() core.Capabilities {
+func (r *kimiRuntime) ID() string             { return kimiRuntimeID }
+func (r *kimiRuntime) DisplayName() string    { return "Kimi CLI" }
+func (r *kimiRuntime) ProbesStartAgent() bool { return true }
+func (r *kimiRuntime) Capabilities() core.Capabilities {
 	spec, _ := core.LookupRuntimeSpec(kimiRuntimeID)
 	return spec.Capabilities
 }
-func (r *KimiRuntime) RefusedOptions() []core.RefusableOption {
+func (r *kimiRuntime) RefusedOptions() []core.RefusableOption {
 	return core.RuntimeRefusedOptions(kimiRuntimeID)
 }
-func (r *KimiRuntime) Installation(ctx context.Context) core.Installation {
+func (r *kimiRuntime) Installation(ctx context.Context) core.Installation {
 	path, ok := core.FindBinary(kimiRuntimeID)
 	if !ok {
 		return core.Installation{Kind: core.InstallNotInstalled}
@@ -171,7 +171,7 @@ func (r *KimiRuntime) Installation(ctx context.Context) core.Installation {
 	if ver != "" {
 		verPtr = &ver
 	}
-	if !IsKimiKapCandidate(ver) {
+	if !isKimiKapCandidate(ver) {
 		return core.Installation{
 			Kind:    core.InstallUnusable,
 			Version: verPtr,
@@ -185,18 +185,18 @@ func (r *KimiRuntime) Installation(ctx context.Context) core.Installation {
 		Path:    path,
 	}
 }
-func (r *KimiRuntime) ListModels(ctx context.Context) ([]core.ModelInfo, error) {
+func (r *kimiRuntime) ListModels(ctx context.Context) ([]core.ModelInfo, error) {
 	opts := core.SessionOptions{}
 	path, err := opts.ResolveBinary(kimiRuntimeID)
 	if err != nil {
 		return nil, err
 	}
-	if !IsKimiKapCandidate(probeKimiVersion(ctx, path)) {
+	if !isKimiKapCandidate(probeKimiVersion(ctx, path)) {
 		return nil, core.NotAvailableError("requires kimi >= 2.7.3 (KAP WebSocket)")
 	}
 	return listKimiKapModels(ctx, path)
 }
-func (r *KimiRuntime) AccountUsage(_ context.Context) (core.AccountUsage, error) {
+func (r *kimiRuntime) AccountUsage(_ context.Context) (core.AccountUsage, error) {
 	return core.AccountUsage{
 		Kind:   core.AccountUsageUnsupported,
 		Reason: "not_supported",
@@ -213,7 +213,7 @@ func probeKimiVersion(ctx context.Context, binary string) string {
 	return strings.TrimSpace(string(out))
 }
 
-func (r *KimiRuntime) Open(ctx context.Context, opts core.SessionOptions) (core.Session, error) {
+func (r *kimiRuntime) Open(ctx context.Context, opts core.SessionOptions) (core.Session, error) {
 	if err := opts.Prepare(kimiRuntimeID); err != nil {
 		return nil, err
 	}
@@ -222,7 +222,7 @@ func (r *KimiRuntime) Open(ctx context.Context, opts core.SessionOptions) (core.
 		return nil, err
 	}
 	version := probeKimiVersion(ctx, binary)
-	if !IsKimiKapCandidate(version) {
+	if !isKimiKapCandidate(version) {
 		return nil, core.NotAvailableError("requires kimi >= 2.7.3 (KAP WebSocket)")
 	}
 	return openKimiKapSession(ctx, binary, opts)

@@ -50,7 +50,7 @@ func getExportHighlighter() *shiki.Highlighter {
 
 // RenderCodeHTML renders a code block as <pre class="code"> with syntax-highlighted inline spans
 // via kit/shiki using the light print theme; unknown or plain languages render as escaped plain text.
-func RenderCodeHTML(language *string, code string) string {
+func renderCodeHTML(language *string, code string) string {
 	lang := "plaintext"
 	if language != nil {
 		if t := strings.TrimSpace(*language); t != "" {

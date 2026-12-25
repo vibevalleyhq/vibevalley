@@ -211,8 +211,8 @@ func toFloatPtrs(vals []float64) []*float64 {
 	return out
 }
 
-// FixtureChartSpec builds a valid kit/chart.ChartSpec for chart card stories.
-func fixtureChartSpec(kind chart.ChartType, d Dataset) *chart.ChartSpec {
+// FixtureChartSpec builds a valid kit/chart.Spec for chart card stories.
+func fixtureChartSpec(kind chart.Type, d Dataset) *chart.Spec {
 	labels := []string{"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"}
 	valsA := []float64{24, 38, 31, 52, 47, 63, 58}
 	valsB := []float64{18, 22, 29, 34, 41, 39, 46}
@@ -225,10 +225,10 @@ func fixtureChartSpec(kind chart.ChartType, d Dataset) *chart.ChartSpec {
 	if d == DataWorstCase {
 		title = FixtureTitle(d)
 	}
-	var ck chart.ChartKind
+	var ck chart.Kind
 	switch kind {
 	case chart.ChartTypeBar:
-		ck = chart.ChartKind{
+		ck = chart.Kind{
 			Type: chart.ChartTypeBar,
 			Bar: &chart.BarSpec{
 				Categories: labels,
@@ -239,7 +239,7 @@ func fixtureChartSpec(kind chart.ChartType, d Dataset) *chart.ChartSpec {
 			},
 		}
 	case chart.ChartTypeArea:
-		ck = chart.ChartKind{
+		ck = chart.Kind{
 			Type: chart.ChartTypeArea,
 			Area: &chart.AreaSpec{
 				Categories: labels,
@@ -250,7 +250,7 @@ func fixtureChartSpec(kind chart.ChartType, d Dataset) *chart.ChartSpec {
 			},
 		}
 	case chart.ChartTypeCombo:
-		ck = chart.ChartKind{
+		ck = chart.Kind{
 			Type: chart.ChartTypeCombo,
 			Combo: &chart.ComboSpec{
 				Categories: labels,
@@ -263,14 +263,14 @@ func fixtureChartSpec(kind chart.ChartType, d Dataset) *chart.ChartSpec {
 		for i := range valsA {
 			pts[i] = chart.ScatterPoint{X: float64(i+1) * 10, Y: valsA[i], Label: chart.StringPtr(labels[i])}
 		}
-		ck = chart.ChartKind{
+		ck = chart.Kind{
 			Type: chart.ChartTypeScatter,
 			Scatter: &chart.ScatterSpec{
 				Series: []chart.ScatterSeries{{Name: "Latency vs Load", Points: pts}},
 			},
 		}
 	case chart.ChartTypeHeatmap:
-		ck = chart.ChartKind{
+		ck = chart.Kind{
 			Type: chart.ChartTypeHeatmap,
 			Heatmap: &chart.HeatmapSpec{
 				YLabels: []string{"AM", "PM", "Eve"},
@@ -283,7 +283,7 @@ func fixtureChartSpec(kind chart.ChartType, d Dataset) *chart.ChartSpec {
 			},
 		}
 	default:
-		ck = chart.ChartKind{
+		ck = chart.Kind{
 			Type: chart.ChartTypeLine,
 			Line: &chart.LineSpec{
 				Categories: labels,

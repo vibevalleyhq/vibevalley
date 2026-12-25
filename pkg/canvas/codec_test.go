@@ -114,9 +114,9 @@ func TestCodecRoundtripAll12ElementKindsExtraFieldsAndJSONCanvas(t *testing.T) {
 		}),
 		NewElementRecord("el-ink", &PathElement{
 			Points: []StrokePoint{
-				NewStrokePoint(100, 380, 0.4),
-				NewStrokePoint(140, 392, 0.8),
-				NewStrokePoint(180, 384, 0.6),
+				newStrokePoint(100, 380, 0.4),
+				newStrokePoint(140, 392, 0.8),
+				newStrokePoint(180, 384, 0.6),
 			},
 			Stroke:      "#a83a2c",
 			StrokeWidth: 3.5,
@@ -165,7 +165,7 @@ func TestCodecRoundtripAll12ElementKindsExtraFieldsAndJSONCanvas(t *testing.T) {
 		original.Elements[i].Z = int32(i + 1)
 		original.Elements[i].Rev = int64(i + 1)
 	}
-	p := DefaultPresence()
+	p := defaultPresence()
 	p.ID = "orchestrator"
 	p.Name = "Orchestrator"
 	p.Color = PresenceCoral
@@ -177,11 +177,11 @@ func TestCodecRoundtripAll12ElementKindsExtraFieldsAndJSONCanvas(t *testing.T) {
 	original.Presences = append(original.Presences, p)
 
 	var entries []WhiteboardEntry
-	metaWrite := EncodeMetaWrite(&original.Meta)
+	metaWrite := encodeMetaWrite(&original.Meta)
 	entries = append(entries, makeTestEntry(metaWrite.Path, 1, *metaWrite.Value))
 	for i := range original.Elements {
 		el := &original.Elements[i]
-		w := EncodeElementWrite(el, true)
+		w := encodeElementWrite(el, true)
 		if w.Op != EntryOpSet {
 			t.Fatalf("expected set op, got %v", w.Op)
 		}
@@ -192,11 +192,11 @@ func TestCodecRoundtripAll12ElementKindsExtraFieldsAndJSONCanvas(t *testing.T) {
 	}
 	for i := range original.Presences {
 		pr := &original.Presences[i]
-		w := EncodePresenceWrite(pr)
+		w := encodePresenceWrite(pr)
 		entries = append(entries, makeTestEntry(w.Path, pr.Rev, *w.Value))
 	}
 
-	decoded := DecodeBoardEntries(entries, 42)
+	decoded := decodeBoardEntries(entries, 42)
 	if decoded.Seq != 42 {
 		t.Fatalf("expected seq 42, got %d", decoded.Seq)
 	}
@@ -238,7 +238,7 @@ func TestCodecRoundtripAll12ElementKindsExtraFieldsAndJSONCanvas(t *testing.T) {
 	// Verify RFC 7396 merge patch only sends changed fields and omits unchanged fields.
 	updatedCard := decodedCard.Clone()
 	updatedCard.Translate(25, 15)
-	patch := EncodeElementPatch(decodedCard, &updatedCard, true)
+	patch := encodeElementPatch(decodedCard, &updatedCard, true)
 	if patch.Op != EntryOpPatch {
 		t.Fatalf("expected patch op, got %v", patch.Op)
 	}
@@ -267,14 +267,14 @@ func TestCodecRoundtripAll12ElementKindsExtraFieldsAndJSONCanvas(t *testing.T) {
 			{"id":"e1","fromNode":"t1","fromSide":"right","toNode":"t2","toSide":"left","fromEnd":"none","toEnd":"arrow","label":"links"}
 		]
 	}`
-	jc, err := ParseCanvas([]byte(canvasJSON))
+	jc, err := parseCanvas([]byte(canvasJSON))
 	if err != nil {
 		t.Fatalf("unmarshal json canvas: %v", err)
 	}
-	if jc.Nodes[0].Type != NodeTypeGroup {
+	if jc.Nodes[0].Type != nodeTypeGroup {
 		t.Fatalf("expected group node, got %v", jc.Nodes[0].Type)
 	}
-	imported := ImportJSONCanvas(jc, "Imported")
+	imported := importJSONCanvas(jc, "Imported")
 	if len(imported.Elements) != 4 {
 		t.Fatalf("expected 4 imported elements, got %d", len(imported.Elements))
 	}
@@ -290,11 +290,11 @@ func TestCodecRoundtripAll12ElementKindsExtraFieldsAndJSONCanvas(t *testing.T) {
 		t.Fatalf("expected t2 FillLeaf, got %+v", t2.Kind)
 	}
 
-	exportedJSON, err := ExportJSONCanvas(&imported)
+	exportedJSON, err := exportJSONCanvas(&imported)
 	if err != nil {
 		t.Fatalf("ExportJSONCanvas failed: %v", err)
 	}
-	exported, err := ParseCanvas([]byte(exportedJSON))
+	exported, err := parseCanvas([]byte(exportedJSON))
 	if err != nil {
 		t.Fatalf("re-parse exported JSON canvas failed: %v", err)
 	}
@@ -335,7 +335,7 @@ func TestWhiteboardEntryNoteIDAndArtifactIDAliases(t *testing.T) {
 	if len(entries) != 2 || entries[0].NoteID != "note_01" {
 		t.Fatalf("unexpected noteId entries: %+v", entries)
 	}
-	doc := DecodeBoardEntries(entries, 1)
+	doc := decodeBoardEntries(entries, 1)
 	if len(doc.Elements) != 1 || doc.Elements[0].ID != "t1" {
 		t.Fatalf("unexpected decoded doc: %+v", doc.Elements)
 	}
@@ -352,7 +352,7 @@ func TestBoardFileRoundtripPreservesOrderAndSkipsMalformed(t *testing.T) {
 			"m-mid": {"type": "shape", "shape": "card", "x": 200, "y": 10, "w": 160, "h": 90, "title": "Third"}
 		}
 	}`
-	doc := DecodeBoardJSON(raw, "Order Test", 7)
+	doc := decodeBoardJSON(raw, "Order Test", 7)
 	if doc.Seq != 7 || doc.Meta.Title != "Order Test" || doc.Meta.Grid != GridDots {
 		t.Fatalf("unexpected meta/seq: seq=%d meta=%+v", doc.Seq, doc.Meta)
 	}
@@ -375,7 +375,7 @@ func TestBoardFileRoundtripPreservesOrderAndSkipsMalformed(t *testing.T) {
 		t.Fatalf("roundtrip board file mismatch: %+v", redecoded)
 	}
 
-	entries := BoardFileEntries(raw, "Order Test", 7)
+	entries := boardFileEntries(raw, "Order Test", 7)
 	if len(entries) < 4 {
 		t.Fatalf("BoardFileEntries failed: len=%d", len(entries))
 	}
@@ -389,7 +389,7 @@ func TestDecodePresencesJSONDedupAndRegions(t *testing.T) {
 		{"id":"vp-only","name":"Observer","color":"lavender","kind":"viewport","viewport":{"x":900,"y":600,"w":600,"h":400,"zoom":0.9},"updatedAt":150},
 		{"id":"claim-1","name":"Coder","color":"coral","kind":"claim","x":50,"y":80,"w":220,"h":120,"status":"重构模块"}
 	]`
-	decoded := DecodePresencesJSON(raw)
+	decoded := decodePresencesJSON(raw)
 	if len(decoded) != 4 {
 		t.Fatalf("duplicate id must keep newer updatedAt; expected 4, got %d", len(decoded))
 	}

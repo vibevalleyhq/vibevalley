@@ -11,7 +11,7 @@ func TestExecuteVMDeterminismAndQuotas(t *testing.T) {
 	ctx := context.Background()
 
 	// Test deterministic clock, PRNG, and replayed tool/sleep.
-	spec := &CodeModeSpec{
+	spec := &codeModeSpec{
 		Script: `
 			class Acc { sum(xs) { return xs.reduce((a,b)=>a+b,0); } }
 			const {items} = callTool("values", {});
@@ -82,32 +82,32 @@ func TestExecuteVMDeterminismAndQuotas(t *testing.T) {
 	// Quota tests mirroring codemode_parity.rs
 	cases := []struct {
 		script   string
-		mod      func(*CodeModeSpec)
+		mod      func(*codeModeSpec)
 		expected string
 	}{
-		{"while(true){}", func(s *CodeModeSpec) { s.MaxSteps = 30 }, "step quota"},
-		{"while(true);", func(s *CodeModeSpec) { s.MaxSteps = 30 }, "step quota"},
-		{"try{while(true){}}catch(e){return 'ignored';}", func(s *CodeModeSpec) { s.MaxSteps = 30 }, "step quota"},
-		{"eval('while(true){}')", func(s *CodeModeSpec) { s.MaxSteps = 30 }, "step quota"},
-		{"const f=(()=>{}).constructor('while(true){}'); f();", func(s *CodeModeSpec) { s.MaxSteps = 30 }, "step quota"},
-		{"while(true){}", func(s *CodeModeSpec) { s.MaxSteps = 100000000; s.TimeoutMs = 25 }, "timeout"},
-		{"let s='x'; for(let i=0;i<20;i++){s+=s;} return s.length", func(s *CodeModeSpec) { s.MaxStringBytes = 4096 }, "quota"},
-		{"let s='x'; for(let i=0;i<20;i++){s=`${s}${s}`;} return s.length", func(s *CodeModeSpec) { s.MaxStringBytes = 4096 }, "quota"},
-		{"return 'x'.repeat(200000)", func(s *CodeModeSpec) { s.MaxStringBytes = 256 }, "quota"},
-		{"return new Array(200000).join('a')", func(s *CodeModeSpec) { s.MaxStringBytes = 256 }, "quota"},
-		{"return new Uint8Array(1<<20).byteLength", func(s *CodeModeSpec) { s.MaxMemoryBytes = 65536 }, "quota"},
-		{"return 'x'.repeat(100)", func(s *CodeModeSpec) { s.MaxOutputBytes = 64 }, "quota"},
-		{"let a=1;let b=1;let c=1;return a+b+c", func(s *CodeModeSpec) { s.MaxVars = 2 }, "variable limit"},
-		{"for(let i=0;i<32;i++)globalThis['key'+i]=i", func(s *CodeModeSpec) { s.MaxVars = 3 }, "variable limit"},
-		{"let x='xy';for(let i=0;i<20;i++)x=x+x;return x.length", func(s *CodeModeSpec) { s.MaxStringBytes = 1024 }, "quota"},
-		{"return 'x'.padStart(16000,'z')", func(s *CodeModeSpec) { s.MaxStringBytes = 1024 }, "quota"},
-		{"const b=new ArrayBuffer(65536);return b.byteLength", func(s *CodeModeSpec) { s.MaxMemoryBytes = 32768 }, "quota"},
-		{"function deep(){return deep()+1;}return deep()", func(s *CodeModeSpec) { s.MaxSteps = 100000 }, "quota"},
-		{"let x=;", func(s *CodeModeSpec) {}, "syntax"},
+		{"while(true){}", func(s *codeModeSpec) { s.MaxSteps = 30 }, "step quota"},
+		{"while(true);", func(s *codeModeSpec) { s.MaxSteps = 30 }, "step quota"},
+		{"try{while(true){}}catch(e){return 'ignored';}", func(s *codeModeSpec) { s.MaxSteps = 30 }, "step quota"},
+		{"eval('while(true){}')", func(s *codeModeSpec) { s.MaxSteps = 30 }, "step quota"},
+		{"const f=(()=>{}).constructor('while(true){}'); f();", func(s *codeModeSpec) { s.MaxSteps = 30 }, "step quota"},
+		{"while(true){}", func(s *codeModeSpec) { s.MaxSteps = 100000000; s.TimeoutMs = 25 }, "timeout"},
+		{"let s='x'; for(let i=0;i<20;i++){s+=s;} return s.length", func(s *codeModeSpec) { s.MaxStringBytes = 4096 }, "quota"},
+		{"let s='x'; for(let i=0;i<20;i++){s=`${s}${s}`;} return s.length", func(s *codeModeSpec) { s.MaxStringBytes = 4096 }, "quota"},
+		{"return 'x'.repeat(200000)", func(s *codeModeSpec) { s.MaxStringBytes = 256 }, "quota"},
+		{"return new Array(200000).join('a')", func(s *codeModeSpec) { s.MaxStringBytes = 256 }, "quota"},
+		{"return new Uint8Array(1<<20).byteLength", func(s *codeModeSpec) { s.MaxMemoryBytes = 65536 }, "quota"},
+		{"return 'x'.repeat(100)", func(s *codeModeSpec) { s.MaxOutputBytes = 64 }, "quota"},
+		{"let a=1;let b=1;let c=1;return a+b+c", func(s *codeModeSpec) { s.MaxVars = 2 }, "variable limit"},
+		{"for(let i=0;i<32;i++)globalThis['key'+i]=i", func(s *codeModeSpec) { s.MaxVars = 3 }, "variable limit"},
+		{"let x='xy';for(let i=0;i<20;i++)x=x+x;return x.length", func(s *codeModeSpec) { s.MaxStringBytes = 1024 }, "quota"},
+		{"return 'x'.padStart(16000,'z')", func(s *codeModeSpec) { s.MaxStringBytes = 1024 }, "quota"},
+		{"const b=new ArrayBuffer(65536);return b.byteLength", func(s *codeModeSpec) { s.MaxMemoryBytes = 32768 }, "quota"},
+		{"function deep(){return deep()+1;}return deep()", func(s *codeModeSpec) { s.MaxSteps = 100000 }, "quota"},
+		{"let x=;", func(s *codeModeSpec) {}, "syntax"},
 	}
 
 	for _, tc := range cases {
-		s := &CodeModeSpec{
+		s := &codeModeSpec{
 			Script:      tc.script,
 			Seed:        42,
 			StartTimeMs: 1700000000000,

@@ -176,7 +176,7 @@ func parseFencedBlock(lang *string, code string) protocol.BlockKind {
 				}
 			}
 			var meta *protocol.EmbedMeta
-			if m, err := ParseEmbedURL(rawURL); err == nil {
+			if m, err := parseEmbedURL(rawURL); err == nil {
 				meta = &m
 			}
 			return protocol.BlockKind{
@@ -213,7 +213,7 @@ func parseFencedBlock(lang *string, code string) protocol.BlockKind {
 }
 
 // MarkdownToBlocks converts Markdown text into a sequence of structured DocBlocks via pkg/markdown.
-func MarkdownToBlocks(md string) []protocol.DocBlock {
+func markdownToBlocks(md string) []protocol.DocBlock {
 	astBlocks := markdown.SplitStandaloneImages(markdown.ParseBlocks(md))
 	idx := 1
 	return convertASTBlocksToDoc(astBlocks, &idx)

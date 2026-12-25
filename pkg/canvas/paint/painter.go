@@ -29,7 +29,7 @@ type FramePaintInput struct {
 	Dark             bool
 	AnimHiddenIDs    map[canvas.ElementID]struct{}
 	DismissedNotes   map[string]struct{}
-	Guidance         *canvas.CanvasGuidance
+	Guidance         *canvas.Guidance
 	FastShadows      bool
 }
 

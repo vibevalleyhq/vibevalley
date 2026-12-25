@@ -10,17 +10,17 @@ import (
 
 const (
 	// DefaultCollabCacheCapacity is the default number of hot CollabDoc rooms kept resident in LRU.
-	DefaultCollabCacheCapacity = 12
+	defaultCollabCacheCapacity = 12
 	// DefaultFlushAfterEdits is the default dirty edit count before a room becomes due for flush.
-	DefaultFlushAfterEdits uint64 = 32
+	defaultFlushAfterEdits uint64 = 32
 	// DefaultCompactAfterEdits is the default cumulative edit count before shallow compaction.
-	DefaultCompactAfterEdits uint64 = 256
+	defaultCompactAfterEdits uint64 = 256
 	// DefaultMaxDirtyAgeMS is the default max age (ms) a dirty room stays unflushed.
-	DefaultMaxDirtyAgeMS int64 = 5_000
+	defaultMaxDirtyAgeMS int64 = 5_000
 )
 
 // CollabCacheConfig configures CollabRoomCache.
-type CollabCacheConfig struct {
+type collabCacheConfig struct {
 	Capacity          int
 	FlushAfterEdits   uint64
 	CompactAfterEdits uint64
@@ -28,30 +28,30 @@ type CollabCacheConfig struct {
 }
 
 // DefaultCollabCacheConfig returns the canonical default tuning parameters.
-func DefaultCollabCacheConfig() CollabCacheConfig {
-	return CollabCacheConfig{
-		Capacity:          DefaultCollabCacheCapacity,
-		FlushAfterEdits:   DefaultFlushAfterEdits,
-		CompactAfterEdits: DefaultCompactAfterEdits,
-		MaxDirtyAgeMS:     DefaultMaxDirtyAgeMS,
+func defaultCollabCacheConfig() collabCacheConfig {
+	return collabCacheConfig{
+		Capacity:          defaultCollabCacheCapacity,
+		FlushAfterEdits:   defaultFlushAfterEdits,
+		CompactAfterEdits: defaultCompactAfterEdits,
+		MaxDirtyAgeMS:     defaultMaxDirtyAgeMS,
 	}
 }
 
 // FlushMode selects the export strategy used by CollabRoomCache.PrepareFlush.
-type FlushMode int
+type flushMode int
 
 const (
 	// FlushModeIncremental exports only incremental CRDT updates since the last flushed VersionVector,
 	// falling back to a full snapshot if no baseline exists or the doc is shallow behind it.
-	FlushModeIncremental FlushMode = iota
+	flushModeIncremental flushMode = iota
 	// FlushModeFullOrCompact exports a full snapshot (or shallow-compacted snapshot once CompactAfterEdits is hit).
-	FlushModeFullOrCompact
+	flushModeFullOrCompact
 	// FlushModeCompact forces shallow compaction at the document's current frontiers.
-	FlushModeCompact
+	flushModeCompact
 )
 
 // FlushPayload holds snapshot/delta bytes prepared for persistence without holding cache locks.
-type FlushPayload struct {
+type flushPayload struct {
 	NoteID            string
 	Frontiers         crdt.Frontiers
 	VersionVector     crdt.VersionVector
@@ -62,7 +62,7 @@ type FlushPayload struct {
 }
 
 // RoomDirtyState summarizes dirty/compaction thresholds returned by MarkDirty.
-type RoomDirtyState struct {
+type roomDirtyState struct {
 	DirtyEdits        uint64
 	EditsSinceCompact uint64
 	ShouldFlush       bool
@@ -81,12 +81,12 @@ type roomMeta struct {
 }
 
 type hotRoom struct {
-	doc  *CollabDoc
+	doc  *collabDoc
 	mu   sync.Mutex
 	meta roomMeta
 }
 
-func newCleanRoom(doc *CollabDoc, nowMS int64) *hotRoom {
+func newCleanRoom(doc *collabDoc, nowMS int64) *hotRoom {
 	vv := doc.VersionVector()
 	flushed := nowMS
 	return &hotRoom{
@@ -101,7 +101,7 @@ func newCleanRoom(doc *CollabDoc, nowMS int64) *hotRoom {
 	}
 }
 
-func newDirtyRoom(doc *CollabDoc, nowMS int64) *hotRoom {
+func newDirtyRoom(doc *collabDoc, nowMS int64) *hotRoom {
 	since := nowMS
 	return &hotRoom{
 		doc: doc,
@@ -119,8 +119,8 @@ func newDirtyRoom(doc *CollabDoc, nowMS int64) *hotRoom {
 
 // CollabRoomCache is a bounded hot CollabDoc LRU cache with crash-safe two-phase dirty-flush tracking.
 // Dirty rooms are pinned until MarkFlushed confirms durable persistence so LRU eviction never drops edits.
-type CollabRoomCache struct {
-	config           CollabCacheConfig
+type collabRoomCache struct {
+	config           collabCacheConfig
 	mu               sync.Mutex
 	lru              *cache.LRU[string, *hotRoom]
 	dirty            map[string]*hotRoom
@@ -129,11 +129,11 @@ type CollabRoomCache struct {
 }
 
 // NewCollabRoomCache creates a bounded CollabRoomCache with config.
-func NewCollabRoomCache(config CollabCacheConfig) *CollabRoomCache {
+func newCollabRoomCache(config collabCacheConfig) *collabRoomCache {
 	if config.Capacity < 1 {
-		config.Capacity = DefaultCollabCacheCapacity
+		config.Capacity = defaultCollabCacheCapacity
 	}
-	return &CollabRoomCache{
+	return &collabRoomCache{
 		config: config,
 		lru:    cache.NewLRU[string, *hotRoom](config.Capacity),
 		dirty:  make(map[string]*hotRoom),
@@ -141,7 +141,7 @@ func NewCollabRoomCache(config CollabCacheConfig) *CollabRoomCache {
 }
 
 // Get returns a hot CollabDoc handle, promoting it to MRU.
-func (c *CollabRoomCache) Get(noteID string, nowMS int64) (*CollabDoc, bool) {
+func (c *collabRoomCache) Get(noteID string, nowMS int64) (*collabDoc, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
@@ -162,7 +162,7 @@ func (c *CollabRoomCache) Get(noteID string, nowMS int64) (*CollabDoc, bool) {
 }
 
 // Insert inserts a clean (already persisted) CollabDoc into the hot LRU cache.
-func (c *CollabRoomCache) Insert(noteID string, doc *CollabDoc, nowMS int64) *CollabDoc {
+func (c *collabRoomCache) Insert(noteID string, doc *collabDoc, nowMS int64) *collabDoc {
 	room := newCleanRoom(doc, nowMS)
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -172,7 +172,7 @@ func (c *CollabRoomCache) Insert(noteID string, doc *CollabDoc, nowMS int64) *Co
 }
 
 // InsertDirty inserts a newly bootstrapped or mutated CollabDoc that still requires persistence.
-func (c *CollabRoomCache) InsertDirty(noteID string, doc *CollabDoc, nowMS int64) *CollabDoc {
+func (c *collabRoomCache) InsertDirty(noteID string, doc *collabDoc, nowMS int64) *collabDoc {
 	room := newDirtyRoom(doc, nowMS)
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -182,11 +182,11 @@ func (c *CollabRoomCache) InsertDirty(noteID string, doc *CollabDoc, nowMS int64
 }
 
 // GetOrLoad returns a cached CollabDoc or loads one via load (returning doc, bootstrapped, err).
-func (c *CollabRoomCache) GetOrLoad(
+func (c *collabRoomCache) GetOrLoad(
 	noteID string,
 	nowMS int64,
-	load func() (*CollabDoc, bool, error),
-) (*CollabDoc, bool, error) {
+	load func() (*collabDoc, bool, error),
+) (*collabDoc, bool, error) {
 	if doc, ok := c.Get(noteID, nowMS); ok {
 		return doc, false, nil
 	}
@@ -201,7 +201,7 @@ func (c *CollabRoomCache) GetOrLoad(
 }
 
 // MarkDirty records that a cached room was mutated in memory and pins it for flushing.
-func (c *CollabRoomCache) MarkDirty(noteID string, nowMS int64) (RoomDirtyState, bool) {
+func (c *collabRoomCache) MarkDirty(noteID string, nowMS int64) (roomDirtyState, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
@@ -209,7 +209,7 @@ func (c *CollabRoomCache) MarkDirty(noteID string, nowMS int64) (RoomDirtyState,
 	if !ok {
 		room, ok = c.dirty[noteID]
 		if !ok {
-			return RoomDirtyState{}, false
+			return roomDirtyState{}, false
 		}
 	}
 	room.mu.Lock()
@@ -221,7 +221,7 @@ func (c *CollabRoomCache) MarkDirty(noteID string, nowMS int64) (RoomDirtyState,
 	room.meta.dirtyEdits++
 	room.meta.editsSinceCompact++
 	room.meta.lastAccessedMS = nowMS
-	state := RoomDirtyState{
+	state := roomDirtyState{
 		DirtyEdits:        room.meta.dirtyEdits,
 		EditsSinceCompact: room.meta.editsSinceCompact,
 		ShouldFlush:       c.config.FlushAfterEdits > 0 && room.meta.dirtyEdits >= c.config.FlushAfterEdits,
@@ -233,7 +233,7 @@ func (c *CollabRoomCache) MarkDirty(noteID string, nowMS int64) (RoomDirtyState,
 }
 
 // IsDirty reports whether noteID currently has unflushed changes.
-func (c *CollabRoomCache) IsDirty(noteID string) bool {
+func (c *collabRoomCache) IsDirty(noteID string) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	_, ok := c.dirty[noteID]
@@ -241,7 +241,7 @@ func (c *CollabRoomCache) IsDirty(noteID string) bool {
 }
 
 // DirtyRoomsDue returns sorted note IDs that are due for persistence.
-func (c *CollabRoomCache) DirtyRoomsDue(nowMS int64) []string {
+func (c *collabRoomCache) DirtyRoomsDue(nowMS int64) []string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
@@ -263,7 +263,7 @@ func (c *CollabRoomCache) DirtyRoomsDue(nowMS int64) []string {
 }
 
 // AllDirtyRooms returns all dirty note IDs in deterministic sorted order.
-func (c *CollabRoomCache) AllDirtyRooms() []string {
+func (c *collabRoomCache) AllDirtyRooms() []string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
@@ -277,7 +277,7 @@ func (c *CollabRoomCache) AllDirtyRooms() []string {
 
 // PrepareFlush (Phase 1) exports incremental update and/or snapshot bytes for a dirty room
 // without clearing its dirty flag or holding the cache mutex during export.
-func (c *CollabRoomCache) PrepareFlush(noteID string, mode FlushMode) (*FlushPayload, error) {
+func (c *collabRoomCache) PrepareFlush(noteID string, mode flushMode) (*flushPayload, error) {
 	c.mu.Lock()
 	room, ok := c.dirty[noteID]
 	c.mu.Unlock()
@@ -317,14 +317,14 @@ func (c *CollabRoomCache) PrepareFlush(noteID string, mode FlushMode) (*FlushPay
 	var snapshot []byte
 	compacted := false
 	switch mode {
-	case FlushModeCompact:
+	case flushModeCompact:
 		var err error
 		snapshot, err = room.doc.CompactShallowSnapshot()
 		if err != nil {
 			return nil, err
 		}
 		compacted = true
-	case FlushModeFullOrCompact:
+	case flushModeFullOrCompact:
 		var err error
 		if autoCompact {
 			snapshot, err = room.doc.CompactShallowSnapshot()
@@ -335,7 +335,7 @@ func (c *CollabRoomCache) PrepareFlush(noteID string, mode FlushMode) (*FlushPay
 		if err != nil {
 			return nil, err
 		}
-	case FlushModeIncremental:
+	case flushModeIncremental:
 		if len(fallbackSnapshot) > 0 {
 			snapshot = fallbackSnapshot
 		} else if !hasPersistedSnapshot {
@@ -347,7 +347,7 @@ func (c *CollabRoomCache) PrepareFlush(noteID string, mode FlushMode) (*FlushPay
 		}
 	}
 
-	return &FlushPayload{
+	return &flushPayload{
 		NoteID:            noteID,
 		Frontiers:         frontiers,
 		VersionVector:     vv,
@@ -359,7 +359,7 @@ func (c *CollabRoomCache) PrepareFlush(noteID string, mode FlushMode) (*FlushPay
 }
 
 // MarkFlushed (Phase 2) marks flushedVV as durably written. Returns true when clean & unpinned.
-func (c *CollabRoomCache) MarkFlushed(noteID string, flushedVV crdt.VersionVector, compacted bool, nowMS int64) bool {
+func (c *collabRoomCache) MarkFlushed(noteID string, flushedVV crdt.VersionVector, compacted bool, nowMS int64) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
@@ -406,13 +406,13 @@ func (c *CollabRoomCache) MarkFlushed(noteID string, flushedVV crdt.VersionVecto
 
 // MarkFlushedAndShrink marks a shallow-compacted flush durable AND swaps the resident CollabDoc
 // to the compacted shallow snapshot when no concurrent edits landed after flushedVV.
-func (c *CollabRoomCache) MarkFlushedAndShrink(
+func (c *collabRoomCache) MarkFlushedAndShrink(
 	noteID string,
 	flushedVV crdt.VersionVector,
 	compactedSnapshot []byte,
 	nowMS int64,
 ) (bool, error) {
-	compactedDoc, err := CollabDocFromSnapshot(compactedSnapshot)
+	compactedDoc, err := collabDocFromSnapshot(compactedSnapshot)
 	if err != nil {
 		return false, err
 	}
@@ -455,7 +455,7 @@ func (c *CollabRoomCache) MarkFlushedAndShrink(
 }
 
 // Invalidate removes noteID from both the hot LRU and dirty tracking.
-func (c *CollabRoomCache) Invalidate(noteID string) bool {
+func (c *collabRoomCache) Invalidate(noteID string) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 

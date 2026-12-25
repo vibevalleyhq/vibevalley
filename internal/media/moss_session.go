@@ -9,23 +9,11 @@ import (
 
 const (
 	// SETUP_TIMEOUT is how long session setup may take before the caller gives up.
-	SETUP_TIMEOUT = 20 * time.Second
+	setup_timeout = 20 * time.Second
 	// CloseDrainTimeout is the MOSS-Live-1.1 5-second window to wait for session.closed after session.close.
-	CloseDrainTimeout  = 5 * time.Second
+	closeDrainTimeout  = 5 * time.Second
 	rememberedCapacity = 512
 )
-
-// Setup configures everything a MOSS Live Session asks for.
-// Session.Resume returns a cloned Setup with attach.SessionID filled in.
-type Setup struct {
-	endpoint endpoint
-	attach   attachPayload
-	voice    string
-	session  sessionPatch
-	media    mediaConfig
-	context  *clientContext
-	mic      bool
-}
 
 func newBaseSetup(ep endpoint) Setup {
 	return Setup{
@@ -37,7 +25,7 @@ func newBaseSetup(ep endpoint) Setup {
 
 // CallSetup configures a two-way MOSS Live voice call
 // (16 kHz PCM16 uplink, 48 kHz PCM16 downlink, client playback receipts).
-func CallSetup(model LiveModel) Setup {
+func callSetupImpl(model LiveModel) Setup {
 	s := newBaseSetup(newEndpoint(model))
 	outRate := uint32(48_000)
 	pb := playbackModeClient
@@ -51,7 +39,7 @@ func CallSetup(model LiveModel) Setup {
 
 // DictationSetup configures a dictation-only MOSS Live ASR session
 // (16 kHz PCM16 uplink, server playback, empty tool list).
-func DictationSetup(model LiveModel) Setup {
+func dictationSetupImpl(model LiveModel) Setup {
 	s := newBaseSetup(newEndpoint(model))
 	emptyTools := []toolSpec{}
 	s.session.tools = &emptyTools
@@ -79,7 +67,7 @@ func (s Setup) WithPersona(name, prompt string) Setup {
 	s = s.clone()
 	s.session.persona = personaPatch{
 		state: patchSet,
-		value: persona{Name: name, Prompt: takeRunes(prompt, PersonaPromptChars)},
+		value: persona{Name: name, Prompt: takeRunes(prompt, personaPromptChars)},
 	}
 	return s
 }
@@ -87,7 +75,7 @@ func (s Setup) WithPersona(name, prompt string) Setup {
 // WithInstructions sets the initial session instructions (truncated to InstructionsChars runes).
 func (s Setup) WithInstructions(text string) Setup {
 	s = s.clone()
-	clipped := takeRunes(text, InstructionsChars)
+	clipped := takeRunes(text, instructionsChars)
 	s.session.instructions = &clipped
 	return s
 }
@@ -103,9 +91,9 @@ func (s Setup) WithReplyLanguage(lang string) Setup {
 // WithScenario sets session.scenario preset ("eager", "normal", "cautious") and description.
 func (s Setup) WithScenario(preset ScenarioPreset, description string) Setup {
 	s = s.clone()
-	s.session.scenario = &ScenarioConfig{
+	s.session.scenario = &scenarioConfig{
 		Preset:      preset,
-		Description: takeRunes(description, ScenarioDescChars),
+		Description: takeRunes(description, scenarioDescChars),
 	}
 	return s
 }
@@ -235,34 +223,34 @@ const (
 )
 
 // EffectKind identifies the variant of a Sans-IO Effect returned by Session.
-type EffectKind int
+type effectKind int
 
 const (
-	EffectSend EffectKind = iota
-	EffectReady
-	EffectPlay
-	EffectFlush
-	EffectSpeechStarted
-	EffectInputCompleted
-	EffectResponseEnded
-	EffectToolCall
-	EffectToolCancelled
-	EffectDelegationEvent
-	EffectInputTranscript
-	EffectOutputTranscript
-	EffectPaused
-	EffectResumed
-	EffectWarning
-	EffectClosing
-	EffectClosed
+	effectSend effectKind = iota
+	effectReady
+	effectPlay
+	effectFlush
+	effectSpeechStarted
+	effectInputCompleted
+	effectResponseEnded
+	effectToolCall
+	effectToolCancelled
+	effectDelegationEvent
+	effectInputTranscript
+	effectOutputTranscript
+	effectPaused
+	effectResumed
+	effectWarning
+	effectClosing
+	effectClosed
 )
 
 // Effect is a side-effect instruction produced by Session for the caller to execute.
-type Effect struct {
-	Kind EffectKind
+type intEffect struct {
+	Kind effectKind
 
 	// EffectSend
-	Frame LiveFrame
+	Frame liveFrame
 
 	// EffectReady
 	SessionID     string
@@ -299,52 +287,52 @@ type Effect struct {
 	Reconnect *bool
 
 	// EffectClosed
-	Usage *SessionUsage
+	Usage *sessionUsage
 }
 
 // SessionErrorKind categorizes errors produced by Session.
-type SessionErrorKind string
+type sessionErrorKind string
 
 const (
-	SessionErrRefused     SessionErrorKind = "refused"
-	SessionErrProtocol    SessionErrorKind = "protocol"
-	SessionErrDecode      SessionErrorKind = "decode"
-	SessionErrLimit       SessionErrorKind = "limit"
-	SessionErrNotLive     SessionErrorKind = "not_live"
-	SessionErrUnknownCall SessionErrorKind = "unknown_call"
+	sessionErrRefused     sessionErrorKind = "refused"
+	sessionErrProtocol    sessionErrorKind = "protocol"
+	sessionErrDecode      sessionErrorKind = "decode"
+	sessionErrLimit       sessionErrorKind = "limit"
+	sessionErrNotLive     sessionErrorKind = "not_live"
+	sessionErrUnknownCall sessionErrorKind = "unknown_call"
 )
 
 // SessionError is returned by Session methods when a protocol rule or limit is violated.
-type SessionError struct {
-	Kind   SessionErrorKind
+type sessionError struct {
+	Kind   sessionErrorKind
 	Detail string
 	Cause  error
 }
 
-func (e *SessionError) Error() string {
+func (e *sessionError) Error() string {
 	if e == nil {
 		return ""
 	}
 	switch e.Kind {
-	case SessionErrRefused:
+	case sessionErrRefused:
 		return fmt.Sprintf("MOSS refused the session: %s", e.Detail)
-	case SessionErrProtocol:
+	case sessionErrProtocol:
 		return fmt.Sprintf("MOSS broke the realtime protocol: %s", e.Detail)
-	case SessionErrDecode, SessionErrLimit:
+	case sessionErrDecode, sessionErrLimit:
 		if e.Cause != nil {
 			return e.Cause.Error()
 		}
 		return e.Detail
-	case SessionErrNotLive:
+	case sessionErrNotLive:
 		return "the MOSS session is not live"
-	case SessionErrUnknownCall:
+	case sessionErrUnknownCall:
 		return fmt.Sprintf("MOSS never asked for tool call `%s`", e.Detail)
 	default:
 		return e.Detail
 	}
 }
 
-func (e *SessionError) Unwrap() error {
+func (e *sessionError) Unwrap() error {
 	if e == nil {
 		return nil
 	}
@@ -352,19 +340,19 @@ func (e *SessionError) Unwrap() error {
 }
 
 // SessionErrorKindOf extracts the SessionErrorKind when err wraps *SessionError.
-func SessionErrorKindOf(err error) (SessionErrorKind, bool) {
-	var se *SessionError
+func sessionErrorKindOf(err error) (sessionErrorKind, bool) {
+	var se *sessionError
 	if errors.As(err, &se) && se != nil {
 		return se.Kind, true
 	}
 	return "", false
 }
 
-func protocolErr(what string) *SessionError {
-	return &SessionError{Kind: SessionErrProtocol, Detail: what}
+func protocolErr(what string) *sessionError {
+	return &sessionError{Kind: sessionErrProtocol, Detail: what}
 }
 
-func mossIDOK(id string) bool { return len(id) > 0 && len(id) <= IDBytes }
+func mossIDOK(id string) bool { return len(id) > 0 && len(id) <= idBytes }
 
 type remembered struct {
 	order []string

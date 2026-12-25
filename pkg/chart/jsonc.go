@@ -7,7 +7,7 @@ import (
 
 // StripJSONC strips `//` line comments, `/* ... */` block comments, and trailing commas
 // before `}` or `]` in a single linear pass while preserving string contents.
-func StripJSONC(input string) (string, error) {
+func stripJSONC(input string) (string, error) {
 	n := len(input)
 	out := make([]byte, 0, n)
 	i := 0
@@ -145,19 +145,19 @@ func isASCIIWhitespace(b byte) bool {
 }
 
 // ParseSpec parses a JSON or JSONC chart specification string and validates all domain invariants.
-func ParseSpec(input string) (*ChartSpec, error) {
-	if len(input) > MaxInputBytes {
-		return nil, errInputTooLarge(len(input), MaxInputBytes)
+func parseSpecImpl(input string) (*Spec, error) {
+	if len(input) > maxInputBytes {
+		return nil, errInputTooLarge(len(input), maxInputBytes)
 	}
-	cleanJSON, err := StripJSONC(input)
+	cleanJSON, err := stripJSONC(input)
 	if err != nil {
 		return nil, err
 	}
-	var spec ChartSpec
+	var spec Spec
 	if err := json.Unmarshal([]byte(cleanJSON), &spec); err != nil {
 		return nil, errJsonParse(err)
 	}
-	if err := ValidateSpec(&spec); err != nil {
+	if err := validateSpec(&spec); err != nil {
 		return nil, err
 	}
 	return &spec, nil

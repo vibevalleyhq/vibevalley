@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"slices"
 	"sync"
-	"sync/atomic"
 	"time"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/pkg/core"
@@ -61,7 +60,7 @@ func (s *kindSemaphores) forAsk(ask Ask) chan struct{} {
 }
 
 type runningJob struct {
-	stop *Stop
+	stop *intStop
 	sem  chan struct{}
 }
 
@@ -103,36 +102,17 @@ func (h *heldStore) forget(id string) (heldWork, bool) {
 	return w, ok
 }
 
-// Media is the 11-state media job engine managing image, speech, multi-speaker,
-// voice design, voice clone, transcription, and multimodal understanding jobs.
-type Media struct {
-	host          MediaHost
-	moss          Moss
-	download      Fetcher
-	held          *heldStore
-	runsMu        sync.Mutex
-	runs          map[string]*runningJob
-	semaphores    kindSemaphores
-	scheduleMu    sync.Mutex
-	cleaningMu    sync.Mutex
-	announcements *broadcaster[MediaAnnouncement]
-	streamsMu     sync.Mutex
-	streams       map[string]*speechStreamSlot
-	closed        atomic.Bool
-	tasks         *core.TaskGroup
-}
-
 // OpenWithHost opens the Media engine owning all 7 media job kinds.
-func OpenWithHost(ctx context.Context, host MediaHost) (*Media, error) {
+func openWithHost(ctx context.Context, host mediaHost) (*Media, error) {
 	tasks := core.NewTaskGroup(context.Background())
 	m := &Media{
 		host:          host,
-		moss:          Moss{Fetch: host.HTTP()},
+		moss:          intMoss{Fetch: host.HTTP()},
 		download:      host.Download(),
 		held:          newHeldStore(heldCacheCap),
 		runs:          make(map[string]*runningJob),
 		semaphores:    newKindSemaphores(),
-		announcements: newBroadcaster[MediaAnnouncement](128),
+		announcements: newBroadcaster[Announcement](128),
 		streams:       make(map[string]*speechStreamSlot),
 		tasks:         tasks,
 	}
@@ -158,7 +138,7 @@ func (m *Media) startSweeper() {
 }
 
 // SubscribeAnnouncements subscribes to orchestrator image ready announcements.
-func (m *Media) SubscribeAnnouncements() (<-chan MediaAnnouncement, func()) {
+func (m *Media) SubscribeAnnouncements() (<-chan Announcement, func()) {
 	return m.announcements.subscribe()
 }
 
@@ -229,7 +209,7 @@ func (m *Media) recent(ctx context.Context) ([]Record, error) {
 }
 
 func (m *Media) waitingJobs(ctx context.Context) ([]Record, error) {
-	rows, err := m.host.ListMediaJobsByPhases(ctx, WaitingPhaseStrings, true)
+	rows, err := m.host.ListMediaJobsByPhases(ctx, waitingPhaseStrings, true)
 	if err != nil {
 		return nil, err
 	}
@@ -265,7 +245,7 @@ func (m *Media) changeWithEffects(ctx context.Context, id string, before []Phase
 		return false, nil
 	}
 	at := m.host.Now()
-	var emittedAnn *MediaAnnouncement
+	var emittedAnn *Announcement
 	changed, err := m.host.MutateMediaJob(ctx, id, ActivePhaseStrings, maxAdmittedJobs, func(row protocol.MediaJobRow) (protocol.MediaJobMutateDecision, error) {
 		r, err := decodeRow(row)
 		if err != nil {
@@ -274,10 +254,10 @@ func (m *Media) changeWithEffects(ctx context.Context, id string, before []Phase
 		if !slices.Contains(before, r.Phase) {
 			return protocol.MediaJobMutateDecision{}, nil
 		}
-		wasActive := IsActive(r.Phase)
+		wasActive := isActive(r.Phase)
 		wasReady := r.Phase == PhaseReady
 		patch(&r)
-		checkCap := !wasActive && IsActive(r.Phase)
+		checkCap := !wasActive && isActive(r.Phase)
 		r.UpdatedAt = at
 		updated, err := r.toRow()
 		if err != nil {
@@ -317,7 +297,7 @@ func (m *Media) changeWithEffects(ctx context.Context, id string, before []Phase
 }
 
 func (m *Media) note(ctx context.Context, id string, patch func(*Record)) (bool, *protocol.ApiError) {
-	return m.change(ctx, id, AllPhases, patch)
+	return m.change(ctx, id, allPhases, patch)
 }
 
 func (m *Media) known(ctx context.Context, ask Ask, alike func(*Record) bool) (*Record, *protocol.ApiError) {
@@ -414,30 +394,30 @@ func (m *Media) admit(ctx context.Context, r Record, held *heldWork, wantStream 
 	return rec, nil
 }
 
-func (m *Media) bound(scene protocol.ProviderScene) (Account, *protocol.ApiError) {
+func (m *Media) bound(scene protocol.ProviderScene) (intAccount, *protocol.ApiError) {
 	acc, ok := m.host.SceneAccount(scene)
 	if !ok || acc == nil {
-		return Account{}, protocol.NewApiError(protocol.BizCodeProviderRefused, fmt.Sprintf("provider scene %s is unbound", scene))
+		return intAccount{}, protocol.NewApiError(protocol.BizCodeProviderRefused, fmt.Sprintf("provider scene %s is unbound", scene))
 	}
 	return keyedAccount(*acc), nil
 }
 
-func (m *Media) onConnection(providerID string) (Account, bool) {
+func (m *Media) onConnection(providerID string) (intAccount, bool) {
 	acc, ok := m.host.ProviderAccount(providerID, "")
 	if !ok || acc == nil {
-		return Account{}, false
+		return intAccount{}, false
 	}
 	return keyedAccount(*acc), true
 }
 
-func (m *Media) accountOf(r *Record) (Account, *protocol.ApiError) {
+func (m *Media) accountOf(r *Record) (intAccount, *protocol.ApiError) {
 	acc, ok := m.host.ProviderAccount(r.Connection, r.Model)
 	if !ok || acc == nil {
-		return Account{}, refusedErr(r.Ask.words().accountChanged)
+		return intAccount{}, refusedErr(r.Ask.words().accountChanged)
 	}
 	k := keyedAccount(*acc)
 	if k.Fingerprint != r.Fingerprint {
-		return Account{}, refusedErr(r.Ask.words().accountChanged)
+		return intAccount{}, refusedErr(r.Ask.words().accountChanged)
 	}
 	k.Revision = r.Revision
 	return k, nil
@@ -448,7 +428,7 @@ func (m *Media) Image(ctx context.Context, req protocol.MediaImageRequest, sourc
 	if err := m.openForWork(); err != nil {
 		return protocol.MediaImageJob{}, err
 	}
-	if err := ValidateImageRequest(req); err != nil {
+	if err := validateImageRequest(req); err != nil {
 		return protocol.MediaImageJob{}, refusedErr("invalid")
 	}
 	if source.Kind == protocol.MediaSourceKindOrchestrator && (source.Agent == "" || source.Channel == "") {
@@ -468,7 +448,7 @@ func (m *Media) Image(ctx context.Context, req protocol.MediaImageRequest, sourc
 	if !slices.Contains(protocol.ImageModels, account.Model) {
 		return protocol.MediaImageJob{}, protocol.NewApiError(protocol.BizCodeProviderRefused, "unsupported image model")
 	}
-	body, verr := PrepareImage(account.Model, req)
+	body, verr := prepareImage(account.Model, req)
 	if verr != nil {
 		return protocol.MediaImageJob{}, refusedErr("invalid")
 	}
@@ -509,7 +489,7 @@ func (m *Media) schedule(ctx context.Context) {
 			m.runsMu.Unlock()
 			continue
 		}
-		stop := NewStop(m.tasks.Context())
+		stop := newStop(m.tasks.Context())
 		run := &runningJob{stop: stop, sem: sem}
 		m.runs[id] = run
 		m.runsMu.Unlock()
@@ -532,7 +512,7 @@ func (m *Media) schedule(ctx context.Context) {
 	m.scheduleMu.Unlock()
 }
 
-func (m *Media) work(ctx context.Context, id string, stop *Stop) {
+func (m *Media) work(ctx context.Context, id string, stop *intStop) {
 	r, err := m.found(ctx, id)
 	if err != nil {
 		return
@@ -559,7 +539,7 @@ func (m *Media) settle(ctx context.Context, id string) {
 	}
 }
 
-func (m *Media) generate(ctx context.Context, r Record, stop *Stop) {
+func (m *Media) generate(ctx context.Context, r Record, stop *intStop) {
 	id := r.id()
 	held, hasHeld := m.held.forget(id)
 	first := r.initialWorkPhase()
@@ -570,7 +550,7 @@ func (m *Media) generate(ctx context.Context, r Record, stop *Stop) {
 		return
 	}
 	if !hasHeld {
-		m.failed(ctx, id, OutcomeUnknown)
+		m.failed(ctx, id, outcomeUnknown)
 		return
 	}
 	switch r.Ask.Kind {
@@ -580,13 +560,13 @@ func (m *Media) generate(ctx context.Context, r Record, stop *Stop) {
 		m.generateAudio(ctx, &r, held.account, stop)
 	case "image":
 		if held.body == nil {
-			m.failed(ctx, id, OutcomeUnknown)
+			m.failed(ctx, id, outcomeUnknown)
 			return
 		}
 		m.generateImage(ctx, id, r.Ask.Image.Width, r.Ask.Image.Height, held.account, *held.body, stop)
 	case "speech":
 		if held.body == nil {
-			m.failed(ctx, id, OutcomeUnknown)
+			m.failed(ctx, id, outcomeUnknown)
 			return
 		}
 		req := r.Ask.Speech
@@ -617,11 +597,11 @@ func (m *Media) generate(ctx context.Context, r Record, stop *Stop) {
 			}
 		}
 	default:
-		m.failed(ctx, id, OutcomeUnknown)
+		m.failed(ctx, id, outcomeUnknown)
 	}
 }
 
-func (m *Media) generateImage(ctx context.Context, id string, width, height int64, account Account, body MossBody, stop *Stop) {
+func (m *Media) generateImage(ctx context.Context, id string, width, height int64, account intAccount, body mossBody, stop *intStop) {
 	rawURL, usage, verr := m.moss.forAccount(account).Image(ctx, account.Key, body, width, height, stop)
 	if stop.Aborted() {
 		return

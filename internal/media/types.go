@@ -1,7 +1,3 @@
-// Package media implements VibeValley's L1 media domain:
-// container/image/audio validation, SSRF-guarded downloads, MOSS multimodal
-// vendor pipelines, 11-state media job engine, streamed speech delivery, and
-// confined workspace media imports.
 package media
 
 import (
@@ -108,44 +104,24 @@ func mediaMessage(key string) string {
 	}
 }
 
-// MediaAnnouncement is emitted (and persisted to transactional outbox) when an
-// orchestrator-originated image job becomes ready.
-type MediaAnnouncement struct {
-	From        string   `json:"from"`
-	Channel     string   `json:"channel"`
-	Text        string   `json:"text"`
-	Attachments []string `json:"attachments"`
-	SendKey     string   `json:"sendKey"`
-}
-
-// SpeechStreamEventPayload aliases protocol.MediaSpeechEvent for streamed speech SSE delivery.
-type SpeechStreamEventPayload = protocol.MediaSpeechEvent
-
-// SpeechClaim is returned when a caller claims a streamed speech job's SSE feed.
-type SpeechClaim struct {
-	Events <-chan SpeechStreamEventPayload
-	// Gone must be called once when the reader disconnects; cancels asynchronously.
-	Gone func()
-}
-
 // Stop is a cooperative cancellation token for vendor and download tasks.
-type Stop struct {
+type intStop struct {
 	ctx     context.Context
 	cancel  context.CancelFunc
 	aborted atomic.Bool
 }
 
 // NewStop creates a fresh cooperative cancellation token.
-func NewStop(parent context.Context) *Stop {
+func newStop(parent context.Context) *intStop {
 	if parent == nil {
 		parent = context.Background()
 	}
 	ctx, cancel := context.WithCancel(parent)
-	return &Stop{ctx: ctx, cancel: cancel}
+	return &intStop{ctx: ctx, cancel: cancel}
 }
 
 // Abort cancels the token immediately.
-func (s *Stop) Abort() {
+func (s *intStop) Abort() {
 	if s == nil {
 		return
 	}
@@ -154,7 +130,7 @@ func (s *Stop) Abort() {
 }
 
 // Aborted reports whether the token has been canceled.
-func (s *Stop) Aborted() bool {
+func (s *intStop) Aborted() bool {
 	if s == nil {
 		return false
 	}
@@ -162,7 +138,7 @@ func (s *Stop) Aborted() bool {
 }
 
 // Context returns the underlying cancellable context.
-func (s *Stop) Context() context.Context {
+func (s *intStop) Context() context.Context {
 	if s == nil {
 		return context.Background()
 	}
@@ -170,7 +146,7 @@ func (s *Stop) Context() context.Context {
 }
 
 // WaitTimeout waits for d or returns true early if aborted.
-func (s *Stop) WaitTimeout(d time.Duration) bool {
+func (s *intStop) WaitTimeout(d time.Duration) bool {
 	if s.Aborted() {
 		return true
 	}
@@ -182,22 +158,6 @@ func (s *Stop) WaitTimeout(d time.Duration) bool {
 	case <-timer.C:
 		return false
 	}
-}
-
-// HTTPRequest is the narrow outbound HTTP request passed to Fetcher.
-type HTTPRequest struct {
-	Method  string
-	URL     string
-	Headers [][2]string
-	Body    io.Reader
-	Timeout time.Duration
-}
-
-// HTTPResponse is the narrow outbound HTTP response returned by Fetcher.
-type HTTPResponse struct {
-	Status  int
-	Headers [][2]string
-	Body    io.ReadCloser
 }
 
 // Header returns the first case-insensitive matching header value.
@@ -219,24 +179,16 @@ func (r *HTTPResponse) MediaType() string {
 	return strings.ToLower(strings.TrimSpace(ct))
 }
 
-// Fetcher abstracts outbound HTTP requests so unit tests run 100% offline.
-type Fetcher interface {
-	Fetch(ctx context.Context, req HTTPRequest) (*HTTPResponse, error)
-}
-
-// FetchFunc adapts a plain function to Fetcher.
-type FetchFunc func(ctx context.Context, req HTTPRequest) (*HTTPResponse, error)
-
 func (f FetchFunc) Fetch(ctx context.Context, req HTTPRequest) (*HTTPResponse, error) {
 	return f(ctx, req)
 }
 
 // ErrFetchTimeout signals a transport timeout.
-var ErrFetchTimeout = errors.New("http fetch timeout")
+var errFetchTimeout = errors.New("http fetch timeout")
 
 // MediaHost decouples Media from SQLite transactions, CAS storage, provider settings, and HTTP plumbing.
 // Every method on MediaHost has direct callers inside the Media job engine.
-type MediaHost interface {
+type mediaHost interface {
 	Now() int64
 	HTTP() Fetcher
 	Download() Fetcher
@@ -262,7 +214,7 @@ type MediaHost interface {
 }
 
 // Fingerprint computes the lowercase hex SHA-256 of an API key.
-func Fingerprint(key string) string {
+func fingerprintImpl(key string) string {
 	return core.SHA256Hex([]byte(key))
 }
 

@@ -76,7 +76,7 @@ func registeredReposIn(reposDir string) []namedRepo {
 }
 
 // ResolveProjectRepoRoot resolves an optional repo name or path against reposDir.
-func ResolveProjectRepoRoot(reposDir *string, requested *string) (*string, error) {
+func resolveProjectRepoRootImpl(reposDir *string, requested *string) (*string, error) {
 	if requested != nil {
 		target := strings.TrimSpace(*requested)
 		if target != "" {
@@ -92,7 +92,7 @@ func ResolveProjectRepoRoot(reposDir *string, requested *string) (*string, error
 				p := canonicalDir(target)
 				return &p, nil
 			}
-			return nil, &McpInstallError{
+			return nil, &MCPInstallError{
 				Kind:    McpErrIo,
 				Path:    target,
 				Message: "repository path does not exist: " + target,
@@ -116,43 +116,43 @@ func optHomeDir() *string {
 	return nil
 }
 
-func ProjectMcpStatus(repoRoot *string, host McpHostId, desired *mcp.McpServerConfig) McpHostReport {
-	hc := HostMcpConfigFromServerConfig(desired)
+func projectMcpStatusImpl(repoRoot *string, host MCPHostID, desired *mcp.McpServerConfig) MCPHostReport {
+	hc := hostMcpConfigFromServerConfig(desired)
 	return projectMcpStore(optHomeDir(), repoRoot, true).probeReport(host, &hc)
 }
 
-func InstallProjectMcpHost(repoRoot string, host McpHostId, cfg *mcp.McpServerConfig, gitExclude bool) (McpHostReport, error) {
-	return InstallProjectMcpHostIn(optHomeDir(), repoRoot, host, cfg, gitExclude, true)
+func installProjectMcpHostImpl(repoRoot string, host MCPHostID, cfg *mcp.McpServerConfig, gitExclude bool) (MCPHostReport, error) {
+	return installProjectMcpHostIn(optHomeDir(), repoRoot, host, cfg, gitExclude, true)
 }
 
-func InstallProjectMcpHostIn(homeDir *string, repoRoot string, host McpHostId, cfg *mcp.McpServerConfig, gitExclude, probeSystem bool) (McpHostReport, error) {
+func installProjectMcpHostIn(homeDir *string, repoRoot string, host MCPHostID, cfg *mcp.McpServerConfig, gitExclude, probeSystem bool) (MCPHostReport, error) {
 	r := repoRoot
 	return projectMcpStore(homeDir, &r, probeSystem).install(host, cfg, gitExclude)
 }
 
-func UninstallProjectMcpHost(repoRoot string, host McpHostId, serverName string) (McpHostReport, error) {
-	return UninstallProjectMcpHostIn(optHomeDir(), repoRoot, host, serverName, true)
+func uninstallProjectMcpHostImpl(repoRoot string, host MCPHostID, serverName string) (MCPHostReport, error) {
+	return uninstallProjectMcpHostIn(optHomeDir(), repoRoot, host, serverName, true)
 }
 
-func UninstallProjectMcpHostIn(homeDir *string, repoRoot string, host McpHostId, serverName string, probeSystem bool) (McpHostReport, error) {
+func uninstallProjectMcpHostIn(homeDir *string, repoRoot string, host MCPHostID, serverName string, probeSystem bool) (MCPHostReport, error) {
 	r := repoRoot
 	return projectMcpStore(homeDir, &r, probeSystem).uninstall(host, serverName)
 }
 
-func DetectLegacyGlobalMcpHosts(serverName string) []McpHostId {
+func detectLegacyGlobalMcpHostsImpl(serverName string) []MCPHostID {
 	h, ok := currentHomeDir()
 	if !ok {
 		return nil
 	}
-	return DetectLegacyGlobalMcpHostsIn(h, serverName)
+	return detectLegacyGlobalMcpHostsIn(h, serverName)
 }
 
-func DetectLegacyGlobalMcpHostsIn(homeDir string, serverName string) []McpHostId {
+func detectLegacyGlobalMcpHostsIn(homeDir string, serverName string) []MCPHostID {
 	name, err := validateMcpServerName(serverName)
 	if err != nil {
 		return nil
 	}
-	var out []McpHostId
+	var out []MCPHostID
 	for _, host := range AllMcpHostIds {
 		if _, found, err := hostDocGet(host, host.ConfigPath(homeDir), name); err == nil && found {
 			out = append(out, host)
@@ -161,8 +161,8 @@ func DetectLegacyGlobalMcpHostsIn(homeDir string, serverName string) []McpHostId
 	return out
 }
 
-func CleanupLegacyGlobalMcpHost(host McpHostId, serverName string) error {
-	return RemoveHostMcpServer(host, serverName)
+func cleanupLegacyGlobalMcpHostImpl(host MCPHostID, serverName string) error {
+	return RemoveHostMCPServer(host, serverName)
 }
 
 func resolveGitDir(repoRoot string) (string, bool) {
@@ -194,7 +194,7 @@ func resolveGitDir(repoRoot string) (string, bool) {
 }
 
 // EnsureGitExclude idempotently appends relPath to <repo>/.git/info/exclude.
-func EnsureGitExclude(repoRoot, relPath string) (bool, error) {
+func ensureGitExclude(repoRoot, relPath string) (bool, error) {
 	gitDir, ok := resolveGitDir(repoRoot)
 	if !ok {
 		return false, nil

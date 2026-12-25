@@ -10,68 +10,44 @@ import (
 
 const (
 	// TextFrameMax is the cap on one inbound text frame (256 KiB).
-	TextFrameMax = 256 * 1024
+	textFrameMax = 256 * 1024
 	// PersonaPromptChars is the maximum persona prompt rune length.
-	PersonaPromptChars = 8000
+	personaPromptChars = 8000
 	// InstructionsChars is the maximum cumulative instructions rune length.
-	InstructionsChars = 16_000
+	instructionsChars = 16_000
 	// ScenarioDescChars is the maximum scenario description rune length.
-	ScenarioDescChars = 4000
+	scenarioDescChars = 4000
 	// SpeechChars is the maximum response.create speech rune length.
-	SpeechChars = 2000
+	speechChars = 2000
 	// ResponseInstructionsChars is the maximum response.create instructions rune length.
-	ResponseInstructionsChars = 4000
+	responseInstructionsChars = 4000
 	// MessageTextChars is the maximum conversation.item.create text rune length.
-	MessageTextChars = 8000
+	messageTextChars = 8000
 	// ToolsMax is the maximum number of tools registered on a session.
-	ToolsMax = 128
+	toolsMax = 128
 	// ToolNameChars is the maximum tool name rune length.
-	ToolNameChars = 64
+	toolNameChars = 64
 	// AppendChars is the maximum rune length of a single append frame.
-	AppendChars = 2000
+	appendChars = 2000
 	// EventIDBytes is the maximum UTF-8 byte length of an event_id.
-	EventIDBytes = 256
+	eventIDBytes = 256
 	// IDBytes is the maximum UTF-8 byte length of MOSS identifiers (session, run, turn, chunk, call).
-	IDBytes = 256
+	idBytes = 256
 )
 
 // SplitInstructionChunks splits text into MOSS-bounded commentary/instruction chunks
 // (at most AppendChars Unicode runes each, after trimming surrounding whitespace).
-func SplitInstructionChunks(text string) []string {
+func splitInstructionChunks(text string) []string {
 	runes := []rune(strings.TrimSpace(text))
 	if len(runes) == 0 {
 		return nil
 	}
-	out := make([]string, 0, (len(runes)+AppendChars-1)/AppendChars)
-	for i := 0; i < len(runes); i += AppendChars {
-		end := min(i+AppendChars, len(runes))
+	out := make([]string, 0, (len(runes)+appendChars-1)/appendChars)
+	for i := 0; i < len(runes); i += appendChars {
+		end := min(i+appendChars, len(runes))
 		out = append(out, string(runes[i:end]))
 	}
 	return out
-}
-
-// MemoryScope selects session-scoped vs user-scoped memory on attach_session.
-type MemoryScope string
-
-const (
-	MemoryScopeSession MemoryScope = "session"
-	MemoryScopeUser    MemoryScope = "user"
-)
-
-// AppendStatus indicates progress/terminal state on append frames.
-type AppendStatus string
-
-const (
-	AppendStatusCompleted  AppendStatus = "completed"
-	AppendStatusInProgress AppendStatus = "in_progress"
-	AppendStatusFailed     AppendStatus = "failed"
-)
-
-// ToolCall describes one function call requested by the voice model.
-type ToolCall struct {
-	CallID    string `json:"call_id"`
-	Name      string `json:"name"`
-	Arguments string `json:"arguments"`
 }
 
 // DecodeArguments unmarshals the JSON arguments text into dst.
@@ -80,15 +56,15 @@ func (tc ToolCall) DecodeArguments(dst any) error {
 }
 
 // LiveFrame is an encoded-on-demand outbound MOSS Live control frame produced by Session.
-type LiveFrame struct {
+type liveFrame struct {
 	event clientEvent
 }
 
 // ToJSON serializes this LiveFrame to its wire JSON representation.
-func (f LiveFrame) ToJSON() string { return f.event.encode() }
+func (f liveFrame) ToJSON() string { return f.event.encode() }
 
 // Action returns the wire action name of this LiveFrame.
-func (f LiveFrame) Action() string { return f.event.action }
+func (f liveFrame) Action() string { return f.event.action }
 
 type endpoint struct {
 	baseURL string
@@ -96,12 +72,12 @@ type endpoint struct {
 	user    string
 }
 
-func newEndpoint(model LiveModel) endpoint { return endpoint{baseURL: LiveURL, model: model} }
+func newEndpoint(model LiveModel) endpoint { return endpoint{baseURL: liveURL, model: model} }
 
 func (e endpoint) url() string {
 	base := strings.TrimSpace(e.baseURL)
 	if base == "" {
-		base = LiveURL
+		base = liveURL
 	}
 	pairs := []string{"model=" + url.QueryEscape(e.model.String())}
 	if e.user != "" {
@@ -188,7 +164,7 @@ func (t toolSpec) withReadOnly() toolSpec {
 }
 
 func (t toolSpec) check() error {
-	if err := limitChars("tool name", t.Name, 1, ToolNameChars); err != nil {
+	if err := limitChars("tool name", t.Name, 1, toolNameChars); err != nil {
 		return err
 	}
 	for i := 0; i < len(t.Name); i++ {
@@ -213,7 +189,7 @@ type sessionPatch struct {
 	instructions  *string
 	tools         *[]toolSpec
 	replyLanguage *string
-	scenario      *ScenarioConfig
+	scenario      *scenarioConfig
 	idleTimeoutS  *uint32
 	wakePolicy    *WakePolicy
 }
@@ -257,12 +233,12 @@ func (p sessionPatch) clone() sessionPatch {
 
 func (p sessionPatch) check() error {
 	if p.persona.state == patchSet {
-		if err := limitChars("persona prompt", p.persona.value.Prompt, 0, PersonaPromptChars); err != nil {
+		if err := limitChars("persona prompt", p.persona.value.Prompt, 0, personaPromptChars); err != nil {
 			return err
 		}
 	}
 	if p.instructions != nil {
-		if err := limitChars("session instructions", *p.instructions, 0, InstructionsChars); err != nil {
+		if err := limitChars("session instructions", *p.instructions, 0, instructionsChars); err != nil {
 			return err
 		}
 	}
@@ -273,7 +249,7 @@ func (p sessionPatch) check() error {
 		if p.scenario.Preset != "" && p.scenario.Preset != ScenarioEager && p.scenario.Preset != ScenarioNormal && p.scenario.Preset != ScenarioCautious {
 			return newLimit("scenario.preset", string(p.scenario.Preset), "eager, normal, or cautious")
 		}
-		if err := limitChars("scenario.description", p.scenario.Description, 0, ScenarioDescChars); err != nil {
+		if err := limitChars("scenario.description", p.scenario.Description, 0, scenarioDescChars); err != nil {
 			return err
 		}
 	}
@@ -283,7 +259,7 @@ func (p sessionPatch) check() error {
 		}
 	}
 	if p.tools != nil {
-		if err := limitCount("tools", len(*p.tools), 0, ToolsMax); err != nil {
+		if err := limitCount("tools", len(*p.tools), 0, toolsMax); err != nil {
 			return err
 		}
 		seen := make(map[string]struct{}, len(*p.tools))

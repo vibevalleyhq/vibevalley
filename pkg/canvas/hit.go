@@ -2,25 +2,6 @@ package canvas
 
 import "math"
 
-// ResizeHandle8 identifies the 8 standard box resize handles.
-type ResizeHandle8 uint8
-
-const (
-	HandleNw ResizeHandle8 = iota
-	HandleN
-	HandleNe
-	HandleE
-	HandleSe
-	HandleS
-	HandleSw
-	HandleW
-)
-
-// AllResizeHandles lists all 8 resize handles in clockwise order from NW.
-var AllResizeHandles = [8]ResizeHandle8{
-	HandleNw, HandleN, HandleNe, HandleE, HandleSe, HandleS, HandleSw, HandleW,
-}
-
 // PositionOn returns the world-space position of h on rect r.
 func (h ResizeHandle8) PositionOn(r Rect2) Point2 {
 	switch h {
@@ -46,24 +27,24 @@ func (h ResizeHandle8) PositionOn(r Rect2) Point2 {
 }
 
 // HitTargetKind identifies what the pointer hit on the canvas.
-type HitTargetKind uint8
+type hitTargetKind uint8
 
 const (
-	HitBackground HitTargetKind = iota
-	HitRotateHandle
-	HitResizeHandle
-	HitAnchorPort
-	HitArrowEndpoint
-	HitArrowBend
-	HitTimelineControl
-	HitTimelineMilestone
-	HitContainerHeader
-	HitElement
+	hitBackground hitTargetKind = iota
+	hitRotateHandle
+	hitResizeHandle
+	hitAnchorPort
+	hitArrowEndpoint
+	hitArrowBend
+	hitTimelineControl
+	hitTimelineMilestone
+	hitContainerHeader
+	hitElement
 )
 
 // HitTarget describes the highest-priority interactive target under a world point.
-type HitTarget struct {
-	Kind    HitTargetKind
+type hitTarget struct {
+	Kind    hitTargetKind
 	ID      ElementID
 	Handle  ResizeHandle8
 	Side    AnchorSide
@@ -72,7 +53,7 @@ type HitTarget struct {
 }
 
 // HitConfig tunes pointer hit-test tolerances in screen pixels.
-type HitConfig struct {
+type hitConfig struct {
 	Zoom              float64
 	HandleRadiusPx    float64
 	RotateOffsetPx    float64
@@ -83,8 +64,8 @@ type HitConfig struct {
 }
 
 // DefaultHitConfig returns standard hit-testing tolerances at zoom 1.0.
-func DefaultHitConfig() HitConfig {
-	return HitConfig{
+func defaultHitConfig() hitConfig {
+	return hitConfig{
 		Zoom:              1.0,
 		HandleRadiusPx:    7.0,
 		RotateOffsetPx:    26.0,
@@ -96,23 +77,23 @@ func DefaultHitConfig() HitConfig {
 }
 
 // RotateHandlePos returns the world-space position of an element's top rotation handle.
-func RotateHandlePos(rect Rect2, rotationDeg, worldOffset float64) Point2 {
+func rotateHandlePosImpl(rect Rect2, rotationDeg, worldOffset float64) Point2 {
 	topMid := Point2{X: rect.X + rect.W*0.5, Y: rect.Y - worldOffset}
 	return RotatePoint(topMid, rect.Center(), rotationDeg)
 }
 
 // AnchorPortPos returns the outward-offset world position of an anchor connection port.
-func AnchorPortPos(rect Rect2, side AnchorSide, worldOutwardOffset float64) Point2 {
-	return AnchorPoint(rect, side).Offset(side.Normal().Scale(worldOutwardOffset))
+func anchorPortPosImpl(rect Rect2, side AnchorSide, worldOutwardOffset float64) Point2 {
+	return anchorPoint(rect, side).Offset(side.Normal().Scale(worldOutwardOffset))
 }
 
 // ContainerHeaderRect returns the clickable header band above/at the top of a container.
-func ContainerHeaderRect(rect Rect2) Rect2 {
+func containerHeaderRect(rect Rect2) Rect2 {
 	return Rect2{X: rect.X, Y: rect.Y - 26.0, W: math.Min(rect.W, 280.0), H: 44.0}
 }
 
 // HitTest resolves the top-most interactive target at worldPt.
-func HitTest(doc *BoardDoc, lookup map[ElementID]Rect2, selection []ElementID, hovered *ElementID, worldPt Point2, cfg HitConfig) HitTarget {
+func hitTest(doc *BoardDoc, lookup map[ElementID]Rect2, selection []ElementID, hovered *ElementID, worldPt Point2, cfg hitConfig) hitTarget {
 	zoom := math.Max(cfg.Zoom, 0.1)
 	handleRSq := math.Pow(cfg.HandleRadiusPx/zoom, 2)
 	portRSq := math.Pow(cfg.PortRadiusPx/zoom, 2)
@@ -127,14 +108,14 @@ func HitTest(doc *BoardDoc, lookup map[ElementID]Rect2, selection []ElementID, h
 			case *ArrowElement:
 				if geom, ok := RouteArrow(k.From, k.To, k.Bends, k.Curve, lookup); ok {
 					if geom.Start.DistanceSq(worldPt) <= handleRSq*1.4 {
-						return HitTarget{Kind: HitArrowEndpoint, ID: el.ID, IsStart: true}
+						return hitTarget{Kind: hitArrowEndpoint, ID: el.ID, IsStart: true}
 					}
 					if geom.End.DistanceSq(worldPt) <= handleRSq*1.4 {
-						return HitTarget{Kind: HitArrowEndpoint, ID: el.ID, IsStart: false}
+						return hitTarget{Kind: hitArrowEndpoint, ID: el.ID, IsStart: false}
 					}
 					for idx, bend := range k.Bends {
 						if bend.DistanceSq(worldPt) <= handleRSq*1.3 {
-							return HitTarget{Kind: HitArrowBend, ID: el.ID, Index: idx}
+							return hitTarget{Kind: hitArrowBend, ID: el.ID, Index: idx}
 						}
 					}
 				}
@@ -151,12 +132,12 @@ func HitTest(doc *BoardDoc, lookup map[ElementID]Rect2, selection []ElementID, h
 						pt = SamplePolyline(k.Points, t)
 					}
 					if pt.DistanceSq(worldPt) <= math.Max(handleRSq*2.0, 169.0) {
-						return HitTarget{Kind: HitTimelineMilestone, ID: el.ID, Index: idx}
+						return hitTarget{Kind: hitTimelineMilestone, ID: el.ID, Index: idx}
 					}
 				}
 				for idx, p := range k.Points {
 					if p.DistanceSq(worldPt) <= handleRSq*1.4 {
-						return HitTarget{Kind: HitTimelineControl, ID: el.ID, Index: idx}
+						return hitTarget{Kind: hitTimelineControl, ID: el.ID, Index: idx}
 					}
 				}
 			default:
@@ -164,10 +145,10 @@ func HitTest(doc *BoardDoc, lookup map[ElementID]Rect2, selection []ElementID, h
 					if !el.IsContainer() {
 						rotPos := RotateHandlePos(rect, el.RotationDeg, rotateOffset)
 						if rotPos.DistanceSq(worldPt) <= handleRSq*1.3 {
-							return HitTarget{Kind: HitRotateHandle, ID: el.ID}
+							return hitTarget{Kind: hitRotateHandle, ID: el.ID}
 						}
 					}
-					localPt := UnrotatePoint(worldPt, rect.Center(), el.RotationDeg)
+					localPt := unrotatePoint(worldPt, rect.Center(), el.RotationDeg)
 					bestFound := false
 					var bestHandle ResizeHandle8
 					bestDSq := math.Inf(1)
@@ -180,7 +161,7 @@ func HitTest(doc *BoardDoc, lookup map[ElementID]Rect2, selection []ElementID, h
 						}
 					}
 					if bestFound {
-						return HitTarget{Kind: HitResizeHandle, ID: el.ID, Handle: bestHandle}
+						return hitTarget{Kind: hitResizeHandle, ID: el.ID, Handle: bestHandle}
 					}
 				}
 			}
@@ -203,10 +184,10 @@ func HitTest(doc *BoardDoc, lookup map[ElementID]Rect2, selection []ElementID, h
 			if !ok {
 				continue
 			}
-			localPt := UnrotatePoint(worldPt, rect.Center(), el.RotationDeg)
+			localPt := unrotatePoint(worldPt, rect.Center(), el.RotationDeg)
 			for _, side := range AllAnchorSides {
 				if AnchorPortPos(rect, side, portOffset).DistanceSq(localPt) <= portRSq {
-					return HitTarget{Kind: HitAnchorPort, ID: el.ID, Side: side}
+					return hitTarget{Kind: hitAnchorPort, ID: el.ID, Side: side}
 				}
 			}
 		}
@@ -223,7 +204,7 @@ func HitTest(doc *BoardDoc, lookup map[ElementID]Rect2, selection []ElementID, h
 			if geom, ok := RouteArrow(k.From, k.To, k.Bends, k.Curve, lookup); ok {
 				tol := math.Max(strokeTol, float64(k.StrokeWidth)*0.5+3.0)
 				if geom.DistanceToPoint(worldPt) <= tol {
-					return HitTarget{Kind: HitElement, ID: el.ID}
+					return hitTarget{Kind: hitElement, ID: el.ID}
 				}
 			}
 		case *PathElement:
@@ -232,8 +213,8 @@ func HitTest(doc *BoardDoc, lookup map[ElementID]Rect2, selection []ElementID, h
 				pts[j] = p.Point2()
 			}
 			tol := math.Max(strokeTol, float64(k.StrokeWidth)*0.75+2.0)
-			if DistanceToPolyline(pts, worldPt) <= tol {
-				return HitTarget{Kind: HitElement, ID: el.ID}
+			if distanceToPolyline(pts, worldPt) <= tol {
+				return hitTarget{Kind: hitElement, ID: el.ID}
 			}
 		case *TimelineElement:
 			if len(k.Points) >= 2 {
@@ -249,22 +230,22 @@ func HitTest(doc *BoardDoc, lookup map[ElementID]Rect2, selection []ElementID, h
 						pt = SamplePolyline(k.Points, t)
 					}
 					if pt.DistanceSq(worldPt) <= 18.0*18.0 {
-						return HitTarget{Kind: HitTimelineMilestone, ID: el.ID, Index: idx}
+						return hitTarget{Kind: hitTimelineMilestone, ID: el.ID, Index: idx}
 					}
 				}
 				dense := make([]Point2, 41)
 				for s := 0; s <= 40; s++ {
 					dense[s] = SamplePolyline(k.Points, float64(s)/40.0)
 				}
-				if DistanceToPolyline(dense, worldPt) <= strokeTol+6.0 {
-					return HitTarget{Kind: HitElement, ID: el.ID}
+				if distanceToPolyline(dense, worldPt) <= strokeTol+6.0 {
+					return hitTarget{Kind: hitElement, ID: el.ID}
 				}
 			}
 		default:
 			if rect, ok := lookup[el.ID]; ok {
-				localPt := UnrotatePoint(worldPt, rect.Center(), el.RotationDeg)
+				localPt := unrotatePoint(worldPt, rect.Center(), el.RotationDeg)
 				if rect.ContainsPoint(localPt) {
-					return HitTarget{Kind: HitElement, ID: el.ID}
+					return hitTarget{Kind: hitElement, ID: el.ID}
 				}
 			}
 		}
@@ -281,20 +262,20 @@ func HitTest(doc *BoardDoc, lookup map[ElementID]Rect2, selection []ElementID, h
 		if !ok {
 			continue
 		}
-		if ContainerHeaderRect(rect).ContainsPoint(worldPt) {
-			return HitTarget{Kind: HitContainerHeader, ID: el.ID}
+		if containerHeaderRect(rect).ContainsPoint(worldPt) {
+			return hitTarget{Kind: hitContainerHeader, ID: el.ID}
 		}
 		nearBorder := rect.Expand(borderTol*0.5).ContainsPoint(worldPt) && !rect.Expand(-borderTol).ContainsPoint(worldPt)
 		if nearBorder {
-			return HitTarget{Kind: HitElement, ID: el.ID}
+			return hitTarget{Kind: hitElement, ID: el.ID}
 		}
 	}
 
-	return HitTarget{Kind: HitBackground}
+	return hitTarget{Kind: hitBackground}
 }
 
 // CanHostAnchorPort reports whether elements of kind expose N/E/S/W anchor ports.
-func CanHostAnchorPort(kind ElementKind) bool {
+func canHostAnchorPortImpl(kind ElementKind) bool {
 	switch kind.(type) {
 	case *ShapeElement, *TextElement, *ContainerElement, *TableElement, *ImageElement:
 		return true
@@ -303,15 +284,8 @@ func CanHostAnchorPort(kind ElementKind) bool {
 	}
 }
 
-// AnchorSnapTarget holds a snapped element anchor port and its world coordinate.
-type AnchorSnapTarget struct {
-	ID    ElementID
-	Side  AnchorSide
-	Point Point2
-}
-
 // SnapAnchorEndpoint snaps worldPt to the nearest anchor port within worldRadius, or inside an element.
-func SnapAnchorEndpoint(doc *BoardDoc, lookup map[ElementID]Rect2, worldPt Point2, excludeID *ElementID, worldRadius float64) (AnchorSnapTarget, bool) {
+func snapAnchorEndpoint(doc *BoardDoc, lookup map[ElementID]Rect2, worldPt Point2, excludeID *ElementID, worldRadius float64) (AnchorSnapTarget, bool) {
 	rSq := worldRadius * worldRadius
 	bestFound := false
 	var best AnchorSnapTarget
@@ -326,9 +300,9 @@ func SnapAnchorEndpoint(doc *BoardDoc, lookup map[ElementID]Rect2, worldPt Point
 		if !ok {
 			continue
 		}
-		localPt := UnrotatePoint(worldPt, rect.Center(), el.RotationDeg)
+		localPt := unrotatePoint(worldPt, rect.Center(), el.RotationDeg)
 		for _, side := range AllAnchorSides {
-			pLocal := AnchorPoint(rect, side)
+			pLocal := anchorPoint(rect, side)
 			pWorld := RotatePoint(pLocal, rect.Center(), el.RotationDeg)
 			dSq := pLocal.DistanceSq(localPt)
 			if dSq <= rSq && (!bestFound || dSq < bestDSq) {
@@ -341,13 +315,13 @@ func SnapAnchorEndpoint(doc *BoardDoc, lookup map[ElementID]Rect2, worldPt Point
 			bestSide := AnchorE
 			sideDist := math.Inf(1)
 			for _, side := range AllAnchorSides {
-				d := AnchorPoint(rect, side).DistanceSq(localPt)
+				d := anchorPoint(rect, side).DistanceSq(localPt)
 				if d < sideDist {
 					sideDist = d
 					bestSide = side
 				}
 			}
-			pWorld := RotatePoint(AnchorPoint(rect, bestSide), rect.Center(), el.RotationDeg)
+			pWorld := RotatePoint(anchorPoint(rect, bestSide), rect.Center(), el.RotationDeg)
 			return AnchorSnapTarget{ID: el.ID, Side: bestSide, Point: pWorld}, true
 		}
 	}
@@ -355,19 +329,19 @@ func SnapAnchorEndpoint(doc *BoardDoc, lookup map[ElementID]Rect2, worldPt Point
 }
 
 // MarqueeMode selects directional marquee containment vs intersection behavior.
-type MarqueeMode uint8
+type marqueeMode uint8
 
 const (
-	MarqueeContained MarqueeMode = iota
-	MarqueeIntersects
+	marqueeContained marqueeMode = iota
+	marqueeIntersects
 )
 
 // MarqueeSelect selects non-container elements using L->R containment or R->L intersection.
-func MarqueeSelect(doc *BoardDoc, spatial *SpatialIndex, lookup map[ElementID]Rect2, start, end Point2) []ElementID {
+func marqueeSelect(doc *BoardDoc, spatial *SpatialIndex, lookup map[ElementID]Rect2, start, end Point2) []ElementID {
 	boxRect := Rect2FromCorners(start, end)
-	mode := MarqueeContained
+	mode := marqueeContained
 	if end.X < start.X {
-		mode = MarqueeIntersects
+		mode = marqueeIntersects
 	}
 	candidates := spatial.QueryRect(boxRect)
 	var selected []ElementID
@@ -381,7 +355,7 @@ func MarqueeSelect(doc *BoardDoc, spatial *SpatialIndex, lookup map[ElementID]Re
 		}
 		var rect Rect2
 		var hits bool
-		if mode == MarqueeContained {
+		if mode == marqueeContained {
 			rect = el.BBox(lookup)
 			hits = boxRect.ContainsRect(rect)
 		} else {
@@ -396,7 +370,7 @@ func MarqueeSelect(doc *BoardDoc, spatial *SpatialIndex, lookup map[ElementID]Re
 }
 
 // ContainerAtPoint returns the topmost non-excluded container containing pt.
-func ContainerAtPoint(doc *BoardDoc, lookup map[ElementID]Rect2, pt Point2, exclude map[ElementID]struct{}) (ElementID, bool) {
+func containerAtPoint(doc *BoardDoc, lookup map[ElementID]Rect2, pt Point2, exclude map[ElementID]struct{}) (ElementID, bool) {
 	for i := len(doc.Elements) - 1; i >= 0; i-- {
 		el := &doc.Elements[i]
 		if !el.IsContainer() {
@@ -413,7 +387,7 @@ func ContainerAtPoint(doc *BoardDoc, lookup map[ElementID]Rect2, pt Point2, excl
 }
 
 // ExpandWithChildren appends direct children of any container listed in ids.
-func ExpandWithChildren(doc *BoardDoc, ids []ElementID) []ElementID {
+func expandWithChildren(doc *BoardDoc, ids []ElementID) []ElementID {
 	set := make(map[ElementID]struct{}, len(ids))
 	out := make([]ElementID, 0, len(ids))
 	for _, id := range ids {

@@ -9,15 +9,15 @@ func validateHeatmap(hm *HeatmapSpec) error {
 	if len(hm.YLabels) == 0 {
 		return errEmptyData("yLabels", "heatmap requires at least one row label")
 	}
-	if len(hm.XLabels) > MaxHeatmapCols {
-		return errLimitExceeded("xLabels", MaxHeatmapCols, len(hm.XLabels))
+	if len(hm.XLabels) > maxHeatmapCols {
+		return errLimitExceeded("xLabels", maxHeatmapCols, len(hm.XLabels))
 	}
-	if len(hm.YLabels) > MaxHeatmapRows {
-		return errLimitExceeded("yLabels", MaxHeatmapRows, len(hm.YLabels))
+	if len(hm.YLabels) > maxHeatmapRows {
+		return errLimitExceeded("yLabels", maxHeatmapRows, len(hm.YLabels))
 	}
 	cells := saturatingMul(len(hm.XLabels), len(hm.YLabels))
-	if cells > MaxHeatmapCells {
-		return errLimitExceeded("values", MaxHeatmapCells, cells)
+	if cells > maxHeatmapCells {
+		return errLimitExceeded("values", maxHeatmapCells, cells)
 	}
 	if len(hm.Values) != len(hm.YLabels) {
 		return errLengthMismatch("values", len(hm.YLabels), len(hm.Values))
@@ -61,15 +61,15 @@ func validateHeatmap(hm *HeatmapSpec) error {
 	}
 
 	if hm.ColorScale.effectiveKind() == HeatmapScaleCustom {
-		if err := ValidateColor("colorScale.low", hm.ColorScale.Low); err != nil {
+		if err := validateColor("colorScale.low", hm.ColorScale.Low); err != nil {
 			return err
 		}
 		if hm.ColorScale.Mid != nil {
-			if err := ValidateColor("colorScale.mid", *hm.ColorScale.Mid); err != nil {
+			if err := validateColor("colorScale.mid", *hm.ColorScale.Mid); err != nil {
 				return err
 			}
 		}
-		if err := ValidateColor("colorScale.high", hm.ColorScale.High); err != nil {
+		if err := validateColor("colorScale.high", hm.ColorScale.High); err != nil {
 			return err
 		}
 	}
@@ -96,12 +96,12 @@ func validateHeatmap(hm *HeatmapSpec) error {
 	return nil
 }
 
-func validateBoxplot(spec *ChartSpec, bp *BoxplotSpec) error {
+func validateBoxplot(spec *Spec, bp *BoxplotSpec) error {
 	if len(bp.Groups) == 0 {
 		return errEmptyData("groups", "boxplot requires at least one group")
 	}
-	if len(bp.Groups) > MaxBoxplotGroups {
-		return errLimitExceeded("groups", MaxBoxplotGroups, len(bp.Groups))
+	if len(bp.Groups) > maxBoxplotGroups {
+		return errLimitExceeded("groups", maxBoxplotGroups, len(bp.Groups))
 	}
 
 	valueAxis := &spec.YAxis
@@ -112,7 +112,7 @@ func validateBoxplot(spec *ChartSpec, bp *BoxplotSpec) error {
 
 	for idx, group := range bp.Groups {
 		if group.Color != nil {
-			if err := ValidateColor(fmt.Sprintf("groups[%d].color", idx), *group.Color); err != nil {
+			if err := validateColor(fmt.Sprintf("groups[%d].color", idx), *group.Color); err != nil {
 				return err
 			}
 		}
@@ -127,8 +127,8 @@ func validateBoxplot(spec *ChartSpec, bp *BoxplotSpec) error {
 			if len(group.Samples) == 0 {
 				return errEmptyData("samples", fmt.Sprintf("groups[%d].samples cannot be empty", idx))
 			}
-			if len(group.Samples) > MaxSamplesPerGroup {
-				return errLimitExceeded("samples", MaxSamplesPerGroup, len(group.Samples))
+			if len(group.Samples) > maxSamplesPerGroup {
+				return errLimitExceeded("samples", maxSamplesPerGroup, len(group.Samples))
 			}
 			for sIdx, val := range group.Samples {
 				field := fmt.Sprintf("groups[%d].samples[%d]", idx, sIdx)
@@ -182,27 +182,27 @@ func validateBoxplot(spec *ChartSpec, bp *BoxplotSpec) error {
 	return nil
 }
 
-func validateHistogram(spec *ChartSpec, hist *HistogramSpec) error {
+func validateHistogram(spec *Spec, hist *HistogramSpec) error {
 	if len(hist.Values) == 0 {
 		return errEmptyData("values", "histogram requires at least one numeric value")
 	}
-	if len(hist.Values) > MaxHistogramValues {
-		return errLimitExceeded("values", MaxHistogramValues, len(hist.Values))
+	if len(hist.Values) > maxHistogramValues {
+		return errLimitExceeded("values", maxHistogramValues, len(hist.Values))
 	}
 	if hist.Color != nil {
-		if err := ValidateColor("color", *hist.Color); err != nil {
+		if err := validateColor("color", *hist.Color); err != nil {
 			return err
 		}
 	}
-	if hist.Bins != nil && (*hist.Bins <= 0 || *hist.Bins > MaxBins) {
-		return errOutOfRange("bins", fmt.Sprintf("bins must be between 1 and %d (got %d)", MaxBins, *hist.Bins))
+	if hist.Bins != nil && (*hist.Bins <= 0 || *hist.Bins > maxBins) {
+		return errOutOfRange("bins", fmt.Sprintf("bins must be between 1 and %d (got %d)", maxBins, *hist.Bins))
 	}
 	if hist.BinEdges != nil {
 		if len(hist.BinEdges) < 2 {
 			return errOutOfRange("binEdges", "binEdges must contain at least 2 edges")
 		}
-		if len(hist.BinEdges) > MaxBins+1 {
-			return errLimitExceeded("binEdges", MaxBins+1, len(hist.BinEdges))
+		if len(hist.BinEdges) > maxBins+1 {
+			return errLimitExceeded("binEdges", maxBins+1, len(hist.BinEdges))
 		}
 		for i, e := range hist.BinEdges {
 			if err := checkFinite(fmt.Sprintf("binEdges[%d]", i), e); err != nil {

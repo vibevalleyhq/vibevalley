@@ -11,29 +11,29 @@ import (
 
 var (
 	// ErrEmptyExtensionKey is returned when inserting an empty extension key.
-	ErrEmptyExtensionKey = errors.New("extension key cannot be empty")
+	errEmptyExtensionKey = errors.New("extension key cannot be empty")
 	// ErrNonFiniteFloat is returned when a non-finite float is passed as an extension value.
-	ErrNonFiniteFloat = errors.New("non-finite floating point number in JSON extension")
+	errNonFiniteFloat = errors.New("non-finite floating point number in JSON extension")
 )
 
 // ExtensionFields holds opaque non-standard JSON Canvas fields so third-party
 // metadata survives load/save round-trips without exposing untyped maps.
-type ExtensionFields struct {
+type extensionFields struct {
 	entries map[string]json.RawMessage
 }
 
 // NewExtensionFields creates an empty ExtensionFields container.
-func NewExtensionFields() ExtensionFields {
-	return ExtensionFields{}
+func newExtensionFields() extensionFields {
+	return extensionFields{}
 }
 
 // IsEmpty reports whether there are no extension fields.
-func (e *ExtensionFields) IsEmpty() bool {
+func (e *extensionFields) IsEmpty() bool {
 	return e == nil || len(e.entries) == 0
 }
 
 // Len returns the number of extension fields.
-func (e *ExtensionFields) Len() int {
+func (e *extensionFields) Len() int {
 	if e == nil {
 		return 0
 	}
@@ -41,7 +41,7 @@ func (e *ExtensionFields) Len() int {
 }
 
 // Keys returns all extension keys in sorted deterministic order.
-func (e *ExtensionFields) Keys() []string {
+func (e *extensionFields) Keys() []string {
 	if e == nil || len(e.entries) == 0 {
 		return nil
 	}
@@ -54,7 +54,7 @@ func (e *ExtensionFields) Keys() []string {
 }
 
 // GetAs decodes the extension value at key into dst. Returns (false, nil) if key is absent.
-func (e *ExtensionFields) GetAs(key string, dst any) (bool, error) {
+func (e *extensionFields) GetAs(key string, dst any) (bool, error) {
 	if e == nil {
 		return false, nil
 	}
@@ -69,13 +69,13 @@ func (e *ExtensionFields) GetAs(key string, dst any) (bool, error) {
 }
 
 // InsertAs encodes value as JSON and stores it under key.
-func (e *ExtensionFields) InsertAs(key string, value any) error {
+func (e *extensionFields) InsertAs(key string, value any) error {
 	if key == "" {
-		return ErrEmptyExtensionKey
+		return errEmptyExtensionKey
 	}
 	if f, ok := value.(float64); ok {
 		if math.IsNaN(f) || math.IsInf(f, 0) {
-			return ErrNonFiniteFloat
+			return errNonFiniteFloat
 		}
 		if f == 0 {
 			value = 0.0
@@ -83,7 +83,7 @@ func (e *ExtensionFields) InsertAs(key string, value any) error {
 	}
 	if f, ok := value.(float32); ok {
 		if math.IsNaN(float64(f)) || math.IsInf(float64(f), 0) {
-			return ErrNonFiniteFloat
+			return errNonFiniteFloat
 		}
 		if f == 0 {
 			value = float32(0)
@@ -101,26 +101,26 @@ func (e *ExtensionFields) InsertAs(key string, value any) error {
 }
 
 // Clear removes all extension fields.
-func (e *ExtensionFields) Clear() {
+func (e *extensionFields) Clear() {
 	if e != nil {
 		clear(e.entries)
 	}
 }
 
 // Clone returns a deep copy of the extension fields.
-func (e ExtensionFields) Clone() ExtensionFields {
+func (e extensionFields) Clone() extensionFields {
 	if len(e.entries) == 0 {
-		return ExtensionFields{}
+		return extensionFields{}
 	}
 	out := make(map[string]json.RawMessage, len(e.entries))
 	for k, v := range e.entries {
 		out[k] = slices.Clone(v)
 	}
-	return ExtensionFields{entries: out}
+	return extensionFields{entries: out}
 }
 
 // Equal reports whether two ExtensionFields contain identical keys and JSON values.
-func (e ExtensionFields) Equal(other ExtensionFields) bool {
+func (e extensionFields) Equal(other extensionFields) bool {
 	if len(e.entries) != len(other.entries) {
 		return false
 	}
@@ -137,7 +137,7 @@ func (e ExtensionFields) Equal(other ExtensionFields) bool {
 }
 
 // MarshalJSON encodes extension fields as a sorted JSON object.
-func (e ExtensionFields) MarshalJSON() ([]byte, error) {
+func (e extensionFields) MarshalJSON() ([]byte, error) {
 	if len(e.entries) == 0 {
 		return []byte("{}"), nil
 	}
@@ -161,7 +161,7 @@ func (e ExtensionFields) MarshalJSON() ([]byte, error) {
 }
 
 // UnmarshalJSON decodes a JSON object into ExtensionFields.
-func (e *ExtensionFields) UnmarshalJSON(data []byte) error {
+func (e *extensionFields) UnmarshalJSON(data []byte) error {
 	var raw map[string]json.RawMessage
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return err
@@ -185,7 +185,7 @@ func normalizeJSON(raw json.RawMessage) json.RawMessage {
 	return slices.Clone(b)
 }
 
-func mergeExtensionsIntoObject(baseJSON []byte, ext ExtensionFields) ([]byte, error) {
+func mergeExtensionsIntoObject(baseJSON []byte, ext extensionFields) ([]byte, error) {
 	if ext.IsEmpty() {
 		return baseJSON, nil
 	}
@@ -214,12 +214,12 @@ func mergeExtensionsIntoObject(baseJSON []byte, ext ExtensionFields) ([]byte, er
 	return buf.Bytes(), nil
 }
 
-func extractExtensions(data []byte, knownKeys map[string]struct{}) (ExtensionFields, error) {
+func extractExtensions(data []byte, knownKeys map[string]struct{}) (extensionFields, error) {
 	var all map[string]json.RawMessage
 	if err := json.Unmarshal(data, &all); err != nil {
-		return ExtensionFields{}, err
+		return extensionFields{}, err
 	}
-	ext := ExtensionFields{}
+	ext := extensionFields{}
 	for k, v := range all {
 		if _, ok := knownKeys[k]; ok {
 			continue

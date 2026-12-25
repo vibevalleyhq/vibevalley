@@ -52,30 +52,30 @@ func remoteExtension(mime string) (string, bool) {
 
 // upload uploads an input once per job, recording the uploading entry before calling the vendor
 // so a restart or lost response leaves a trackable remote file entry.
-func (m *Media) upload(ctx context.Context, id string, input protocol.MediaInputReference, account Account, stop *Stop) (string, Outcome) {
+func (m *Media) upload(ctx context.Context, id string, input protocol.MediaInputReference, account intAccount, stop *intStop) (string, intOutcome) {
 	r, err := m.found(ctx, id)
 	if err != nil {
-		return "", OutcomeNotSubmitted
+		return "", outcomeNotSubmitted
 	}
 	for _, sent := range r.Remote {
 		if sent.Input == input.Id {
 			if sent.State == RemoteStateReady && sent.RemoteID != nil {
 				return *sent.RemoteID, ""
 			}
-			return "", OutcomeUnknown
+			return "", outcomeUnknown
 		}
 	}
 	ext, ok := remoteExtension(input.Mime)
 	if !ok {
-		return "", OutcomeNotSubmitted
+		return "", outcomeNotSubmitted
 	}
 	rc, oerr := m.host.OpenInput(ctx, input.Id)
 	if oerr != nil {
-		return "", OutcomeNotSubmitted
+		return "", outcomeNotSubmitted
 	}
 	defer func() { _ = rc.Close() }()
 	if stop.Aborted() {
-		return "", OutcomeNotSubmitted
+		return "", outcomeNotSubmitted
 	}
 	filename := "vv-" + strings.ReplaceAll(uuid.New().String(), "-", "") + "." + ext
 	wrote, werr := m.note(ctx, id, func(rec *Record) {
@@ -86,7 +86,7 @@ func (m *Media) upload(ctx context.Context, id string, input protocol.MediaInput
 		})
 	})
 	if werr != nil || !wrote {
-		return "", OutcomeNotSubmitted
+		return "", outcomeNotSubmitted
 	}
 
 	remoteID, uploaded, verr := m.moss.forAccount(account).Upload(ctx, account.Key, rc, input.Size, filename, string(input.Kind), stop)
@@ -94,28 +94,28 @@ func (m *Media) upload(ctx context.Context, id string, input protocol.MediaInput
 		state    RemoteState
 		storedID *string
 		retFile  string
-		retOut   Outcome
+		retOut   intOutcome
 	)
 	if verr != nil {
 		if verr.Unknown() {
 			state = RemoteStateUnknown
-			retOut = OutcomeUnknown
+			retOut = outcomeUnknown
 		} else {
 			state = RemoteStateRejected
-			retOut = OutcomeRejected
+			retOut = outcomeRejected
 		}
 	} else {
 		storedID = &remoteID
 		switch uploaded {
-		case UploadedReady:
+		case uploadedReady:
 			state = RemoteStateReady
 			retFile = remoteID
-		case UploadedRejected:
+		case uploadedRejected:
 			state = RemoteStateRejected
-			retOut = OutcomeRejected
+			retOut = outcomeRejected
 		default:
 			state = RemoteStateUnknown
-			retOut = OutcomeUnknown
+			retOut = outcomeUnknown
 		}
 	}
 	_, _ = m.note(ctx, id, func(rec *Record) {
@@ -148,7 +148,7 @@ func (m *Media) removeRemote(ctx context.Context, id string) error {
 	if len(left) == 0 {
 		return nil
 	}
-	var account *Account
+	var account *intAccount
 	if hasKept {
 		acc, err := m.accountOf(&r)
 		if err != nil {

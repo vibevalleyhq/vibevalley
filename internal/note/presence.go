@@ -14,9 +14,6 @@ import (
 	"vibevalley.dev/vibevalley/pkg/core"
 )
 
-// DefaultPresenceTTLMS is the default presence inactivity TTL in milliseconds (30 seconds).
-const DefaultPresenceTTLMS int64 = 30_000
-
 var presenceMagic = [4]byte{'V', 'V', 'P', 'R'}
 
 const presenceWireVersion byte = 1
@@ -30,7 +27,7 @@ type presenceRecord struct {
 // PresenceHub is a pure in-memory real-time presence store with configurable TTL eviction
 // (default 30s), monotonic per-key timestamp bumping, and binary incremental encode/apply sync.
 // Never writes to SQLite and never bumps note.seq.
-type PresenceHub struct {
+type presenceHub struct {
 	mu      sync.Mutex
 	clock   core.Clock
 	ttlMS   int64
@@ -38,14 +35,14 @@ type PresenceHub struct {
 }
 
 // NewPresenceHub creates a PresenceHub with ttlMS (clamped to >= 1ms) and optional clock.
-func NewPresenceHub(ttlMS int64, clock core.Clock) *PresenceHub {
+func newPresenceHub(ttlMS int64, clock core.Clock) *presenceHub {
 	if ttlMS < 1 {
 		ttlMS = 1
 	}
 	if clock == nil {
 		clock = core.DefaultClock()
 	}
-	return &PresenceHub{
+	return &presenceHub{
 		clock:   clock,
 		ttlMS:   ttlMS,
 		records: make(map[string]presenceRecord),
@@ -53,13 +50,13 @@ func NewPresenceHub(ttlMS int64, clock core.Clock) *PresenceHub {
 }
 
 // NewDefaultPresenceHub creates a PresenceHub with the default 30s TTL and optional clock.
-func NewDefaultPresenceHub(clock core.Clock) *PresenceHub {
-	return NewPresenceHub(DefaultPresenceTTLMS, clock)
+func newDefaultPresenceHub(clock core.Clock) *presenceHub {
+	return newPresenceHub(DefaultPresenceTTLMS, clock)
 }
 
 // Upsert inserts or updates a participant's presence (including CanvasGuidance) and returns
 // the incremental binary payload to broadcast to peers.
-func (h *PresenceHub) Upsert(payload protocol.NotePresence) ([]byte, error) {
+func (h *presenceHub) Upsert(payload protocol.NotePresence) ([]byte, error) {
 	encoded, err := json.Marshal(payload)
 	if err != nil {
 		return nil, internalErr("encode presence payload", err)
@@ -82,7 +79,7 @@ func (h *PresenceHub) Upsert(payload protocol.NotePresence) ([]byte, error) {
 }
 
 // Remove deletes a participant's presence and returns the encoded tombstone update.
-func (h *PresenceHub) Remove(id string) []byte {
+func (h *presenceHub) Remove(id string) []byte {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
@@ -100,7 +97,7 @@ func (h *PresenceHub) Remove(id string) []byte {
 }
 
 // Apply merges a binary delta produced by Upsert, Remove, or EncodeAll using per-key LWW timestamps.
-func (h *PresenceHub) Apply(data []byte) error {
+func (h *presenceHub) Apply(data []byte) error {
 	if len(data) == 0 {
 		return nil
 	}
@@ -126,7 +123,7 @@ func (h *PresenceHub) Apply(data []byte) error {
 
 // EvictStale evicts entries past wall-clock TTL AND entries whose payload UpdatedAt is older
 // than nowMS - ttlMS (deterministic clock-driven eviction).
-func (h *PresenceHub) EvictStale(nowMS int64) []string {
+func (h *presenceHub) EvictStale(nowMS int64) []string {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
@@ -157,7 +154,7 @@ func (h *PresenceHub) EvictStale(nowMS int64) []string {
 	return out
 }
 
-func (h *PresenceHub) evictExpiredLocked(nowMS int64) []string {
+func (h *presenceHub) evictExpiredLocked(nowMS int64) []string {
 	var evicted []string
 	for id, rec := range h.records {
 		if nowMS-rec.timestampMS > h.ttlMS {
@@ -172,7 +169,7 @@ func (h *PresenceHub) evictExpiredLocked(nowMS int64) []string {
 }
 
 // Get returns the active presence for id, or (zero, false) if absent, deleted, or expired.
-func (h *PresenceHub) Get(id string) (protocol.NotePresence, bool) {
+func (h *presenceHub) Get(id string) (protocol.NotePresence, bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
@@ -189,7 +186,7 @@ func (h *PresenceHub) Get(id string) (protocol.NotePresence, bool) {
 }
 
 // Snapshot returns all active non-expired presence payloads sorted deterministically by ID.
-func (h *PresenceHub) Snapshot() []protocol.NotePresence {
+func (h *presenceHub) Snapshot() []protocol.NotePresence {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
@@ -209,7 +206,7 @@ func (h *PresenceHub) Snapshot() []protocol.NotePresence {
 }
 
 // Len returns the number of active non-expired participants.
-func (h *PresenceHub) Len() int {
+func (h *presenceHub) Len() int {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
@@ -224,7 +221,7 @@ func (h *PresenceHub) Len() int {
 }
 
 // IsEmpty reports whether there are zero active participants.
-func (h *PresenceHub) IsEmpty() bool {
+func (h *presenceHub) IsEmpty() bool {
 	return h.Len() == 0
 }
 

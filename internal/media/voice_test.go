@@ -133,19 +133,19 @@ func makeSpeechPCM(sample int16, ms int) []byte {
 }
 
 func TestASRSegmenterAggregatorAndSpacing(t *testing.T) {
-	if got := AppendSegment("hello", "world"); got != "hello world" {
+	if got := appendSegment("hello", "world"); got != "hello world" {
 		t.Fatalf("ASCII spacing = %q, want 'hello world'", got)
 	}
-	if got := AppendSegment("你好", "世界"); got != "你好世界" {
+	if got := appendSegment("你好", "世界"); got != "你好世界" {
 		t.Fatalf("CJK spacing = %q, want '你好世界'", got)
 	}
 
-	var seg ChunkSegmenter
+	var seg chunkSegmenter
 	loud := makeSpeechPCM(1500, 100) // speech RMS well above 0.15
 	silent := makeSpeechPCM(0, 100)
 	var chunk []byte
 	for i := range 12 {
-		if c := seg.Push(loud, PCM16RMSLevel(loud), 100); c != nil {
+		if c := seg.Push(loud, pcM16RMSLevel(loud), 100); c != nil {
 			t.Fatalf("cut too early at %d", i)
 		}
 	}
@@ -160,7 +160,7 @@ func TestASRSegmenterAggregatorAndSpacing(t *testing.T) {
 	}
 
 	// Out-of-order ChunkAggregator assembly.
-	agg := NewChunkAggregator()
+	agg := newChunkAggregator()
 	committed, partial := agg.Record(1, "world", nil)
 	if committed != "" || partial != "world" {
 		t.Fatalf("seq 1 early = (%q, %q)", committed, partial)
@@ -274,7 +274,7 @@ type fakeLiveSink struct {
 	notify chan struct{}
 }
 
-func (s *fakeLiveSink) SendEvent(_ context.Context, frame LiveFrame) error {
+func (s *fakeLiveSink) SendEvent(_ context.Context, frame liveFrame) error {
 	s.mu.Lock()
 	s.events = append(s.events, frame.ToJSON())
 	ch := s.notify
@@ -331,16 +331,16 @@ func (s *fakeLiveSink) waitForAction(t *testing.T, action string) map[string]any
 }
 
 type fakeLiveSource struct {
-	ch chan Incoming
+	ch chan incoming
 }
 
-func (s *fakeLiveSource) Recv(ctx context.Context) (Incoming, error) {
+func (s *fakeLiveSource) Recv(ctx context.Context) (incoming, error) {
 	select {
 	case <-ctx.Done():
-		return Incoming{}, ctx.Err()
+		return incoming{}, ctx.Err()
 	case msg, ok := <-s.ch:
 		if !ok {
-			return Incoming{Kind: IncomingClosed, Closed: Closed{Kind: ClosedDropped}}, nil
+			return incoming{Kind: incomingClosed, Closed: intClosed{Kind: closedDropped}}, nil
 		}
 		return msg, nil
 	}
@@ -417,28 +417,28 @@ func (h *noopCallHooks) OnMicLevel(float64) {}
 func TestLiveCallInterruptReportsPlayedAudioMsAndIgnores1008Reconnect(t *testing.T) {
 	setup := CallSetup(LiveModelLive).WithVoice("test-voice")
 	sink := &fakeLiveSink{}
-	src := &fakeLiveSource{ch: make(chan Incoming, 32)}
+	src := &fakeLiveSource{ch: make(chan incoming, 32)}
 	audio := &fakeCallAudio{appendedCh: make(chan struct{}, 8)}
 	hooks := &noopCallHooks{readyCh: make(chan struct{}, 1)}
-	handler := NewCallMossHandler(audio, hooks, nil, false)
+	handler := newCallMossHandler(audio, hooks, nil, false)
 
 	ctx := t.Context()
 
 	type res struct {
-		end SessionEnd
+		end sessionEnd
 		err error
 	}
 	done := make(chan res, 1)
 	go func() {
-		end, err := RunMossSession(ctx, sink, src, setup, nil, handler)
+		end, err := runMossSession(ctx, sink, src, setup, nil, handler)
 		done <- res{end: end, err: err}
 	}()
 
 	// Complete MOSS handshake: session_attached -> voice_changed -> session.updated -> media.configured.
-	src.ch <- Incoming{Kind: IncomingText, Text: `{"action":"session_attached","data":{"session_id":"sess-1","memory_scope":"session","delegation":"none"}}`}
-	src.ch <- Incoming{Kind: IncomingText, Text: `{"action":"voice_changed","data":{"name":"test-voice"}}`}
-	src.ch <- Incoming{Kind: IncomingText, Text: `{"action":"session.updated","data":{"error":""}}`}
-	src.ch <- Incoming{Kind: IncomingText, Text: `{"action":"media.configured","data":{"output_audio":{"format":"pcm16","sample_rate":48000},"playback":"client"}}`}
+	src.ch <- incoming{Kind: incomingText, Text: `{"action":"session_attached","data":{"session_id":"sess-1","memory_scope":"session","delegation":"none"}}`}
+	src.ch <- incoming{Kind: incomingText, Text: `{"action":"voice_changed","data":{"name":"test-voice"}}`}
+	src.ch <- incoming{Kind: incomingText, Text: `{"action":"session.updated","data":{"error":""}}`}
+	src.ch <- incoming{Kind: incomingText, Text: `{"action":"media.configured","data":{"output_audio":{"format":"pcm16","sample_rate":48000},"playback":"client"}}`}
 
 	select {
 	case <-hooks.readyCh:
@@ -447,8 +447,8 @@ func TestLiveCallInterruptReportsPlayedAudioMsAndIgnores1008Reconnect(t *testing
 	}
 
 	// Send 200ms of 48kHz mono PCM (19200 bytes) for run r1; wait until audio is queued, then simulate 100ms (4800 frames) rendered.
-	src.ch <- Incoming{Kind: IncomingText, Text: `{"action":"response.audio.context","data":{"chunk_id":"c1","run_id":"r1","turn_id":"t"}}`}
-	src.ch <- Incoming{Kind: IncomingAudio, Audio: make([]byte, 19_200)}
+	src.ch <- incoming{Kind: incomingText, Text: `{"action":"response.audio.context","data":{"chunk_id":"c1","run_id":"r1","turn_id":"t"}}`}
+	src.ch <- incoming{Kind: incomingAudio, Audio: make([]byte, 19_200)}
 	for range 2 {
 		select {
 		case <-audio.appendedCh:
@@ -457,7 +457,7 @@ func TestLiveCallInterruptReportsPlayedAudioMsAndIgnores1008Reconnect(t *testing
 		}
 	}
 	audio.completed.Store(4800)
-	src.ch <- Incoming{Kind: IncomingText, Text: `{"action":"response.interrupted","data":{"run_id":"r1","turn_id":"t"}}`}
+	src.ch <- incoming{Kind: incomingText, Text: `{"action":"response.interrupted","data":{"run_id":"r1","turn_id":"t"}}`}
 
 	stopped := sink.waitForAction(t, "playback.stopped")
 	if got := int(stopped["played_audio_ms"].(float64)); got != 100 {
@@ -475,13 +475,13 @@ func TestLiveCallInterruptReportsPlayedAudioMsAndIgnores1008Reconnect(t *testing
 	audio.mu.Unlock()
 
 	// Closing with 1008 policy rejection MUST NOT trigger SessionEndReconnect.
-	src.ch <- Incoming{
-		Kind:   IncomingClosed,
-		Closed: Closed{Kind: ClosedRefused, Code: 1008, Reason: "policy"},
+	src.ch <- incoming{
+		Kind:   incomingClosed,
+		Closed: intClosed{Kind: closedRefused, Code: 1008, Reason: "policy"},
 	}
 
 	r := <-done
-	if r.end.Kind == SessionEndReconnect {
+	if r.end.Kind == sessionEndReconnect {
 		t.Fatalf("WS close 1008 must NOT trigger auto-reconnect")
 	}
 	if r.err == nil || !strings.Contains(r.err.Error(), "policy") {
@@ -492,21 +492,21 @@ func TestLiveCallInterruptReportsPlayedAudioMsAndIgnores1008Reconnect(t *testing
 func TestLiveCallAutoResumeOnDropAndTrajectoryMerge(t *testing.T) {
 	setup := CallSetup(LiveModelLive).WithVoice("test-voice")
 	sink := &fakeLiveSink{}
-	src := &fakeLiveSource{ch: make(chan Incoming, 16)}
+	src := &fakeLiveSource{ch: make(chan incoming, 16)}
 	audio := &fakeCallAudio{appendedCh: make(chan struct{}, 8)}
 	hooks := &noopCallHooks{readyCh: make(chan struct{}, 1)}
-	handler := NewCallMossHandler(audio, hooks, nil, false)
+	handler := newCallMossHandler(audio, hooks, nil, false)
 
-	done := make(chan SessionEnd, 1)
+	done := make(chan sessionEnd, 1)
 	go func() {
-		end, _ := RunMossSession(context.Background(), sink, src, setup, nil, handler)
+		end, _ := runMossSession(context.Background(), sink, src, setup, nil, handler)
 		done <- end
 	}()
 
-	src.ch <- Incoming{Kind: IncomingText, Text: `{"action":"session_attached","data":{"session_id":"sess-2","memory_scope":"session","delegation":"none"}}`}
-	src.ch <- Incoming{Kind: IncomingText, Text: `{"action":"voice_changed","data":{"name":"test-voice"}}`}
-	src.ch <- Incoming{Kind: IncomingText, Text: `{"action":"session.updated","data":{"error":""}}`}
-	src.ch <- Incoming{Kind: IncomingText, Text: `{"action":"media.configured","data":{"output_audio":{"format":"pcm16","sample_rate":24000},"playback":"client"}}`}
+	src.ch <- incoming{Kind: incomingText, Text: `{"action":"session_attached","data":{"session_id":"sess-2","memory_scope":"session","delegation":"none"}}`}
+	src.ch <- incoming{Kind: incomingText, Text: `{"action":"voice_changed","data":{"name":"test-voice"}}`}
+	src.ch <- incoming{Kind: incomingText, Text: `{"action":"session.updated","data":{"error":""}}`}
+	src.ch <- incoming{Kind: incomingText, Text: `{"action":"media.configured","data":{"output_audio":{"format":"pcm16","sample_rate":24000},"playback":"client"}}`}
 	select {
 	case <-hooks.readyCh:
 	case <-time.After(3 * time.Second):
@@ -514,15 +514,15 @@ func TestLiveCallAutoResumeOnDropAndTrajectoryMerge(t *testing.T) {
 	}
 
 	// Simulate unexpected network drop -> must return SessionEndReconnect with ResumeSetup.
-	src.ch <- Incoming{Kind: IncomingClosed, Closed: Closed{Kind: ClosedDropped}}
+	src.ch <- incoming{Kind: incomingClosed, Closed: intClosed{Kind: closedDropped}}
 
 	end := <-done
-	if end.Kind != SessionEndReconnect || end.ResumeSetup == nil {
+	if end.Kind != sessionEndReconnect || end.ResumeSetup == nil {
 		t.Fatalf("expected SessionEndReconnect with ResumeSetup, got %+v", end)
 	}
 
 	// Verify VoiceTrajectoryLog merges consecutive VAD-split user segments and bridges EngineAudioHost.
-	var log VoiceTrajectoryLog
+	var log voiceTrajectoryLog
 	ev1, _ := log.UpsertUser("open", true)
 	ev2, _ := log.UpsertUser("the board", true)
 	if len(ev1) != 1 || len(ev2) != 1 || ev2[0].Text != "open the board" {

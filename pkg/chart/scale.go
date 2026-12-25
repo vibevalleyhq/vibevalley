@@ -8,7 +8,7 @@ import (
 )
 
 // NumericScale is a computed numeric scale with Heckbert Nice-Number tick positions and formatted labels.
-type NumericScale struct {
+type intNumericScale struct {
 	DomainMin  float64
 	DomainMax  float64
 	Scale      AxisScale
@@ -17,7 +17,7 @@ type NumericScale struct {
 }
 
 // BuildNumericScale builds a linear or logarithmic scale from observed data range and axis options.
-func BuildNumericScale(dataMin, dataMax float64, axis *AxisSpec, includeZero bool, defaultFormat NumberFormat) NumericScale {
+func buildNumericScale(dataMin, dataMax float64, axis *AxisSpec, includeZero bool, defaultFormat NumberFormat) intNumericScale {
 	if axis == nil {
 		axis = &AxisSpec{}
 	}
@@ -45,7 +45,7 @@ func BuildNumericScale(dataMin, dataMax float64, axis *AxisSpec, includeZero boo
 }
 
 // Normalize maps a domain value to `[0.0, 1.0]` along the scale (not clamped).
-func (s *NumericScale) Normalize(value float64) float64 {
+func (s *intNumericScale) Normalize(value float64) float64 {
 	const eps = 2.220446049250313e-16
 	switch s.Scale.effective() {
 	case AxisScaleLog:
@@ -66,13 +66,13 @@ func (s *NumericScale) Normalize(value float64) float64 {
 }
 
 // Map maps a domain value onto `[rangeStart, rangeEnd]` in SVG coordinates.
-func (s *NumericScale) Map(value, rangeStart, rangeEnd float64) float64 {
+func (s *intNumericScale) Map(value, rangeStart, rangeEnd float64) float64 {
 	t := s.Normalize(value)
 	return rangeStart + (rangeEnd-rangeStart)*t
 }
 
 // NiceNumber implements Paul Heckbert's "Nice Numbers for Graph Labels" helper.
-func NiceNumber(rng float64, round bool) float64 {
+func niceNumber(rng float64, round bool) float64 {
 	if !isFinite(rng) || rng <= 0.0 {
 		return 1.0
 	}
@@ -106,7 +106,7 @@ func NiceNumber(rng float64, round bool) float64 {
 	return niceFraction * pow10
 }
 
-func buildLinearScale(dataMin, dataMax float64, axis *AxisSpec, includeZero bool, format NumberFormat, targetTicks int) NumericScale {
+func buildLinearScale(dataMin, dataMax float64, axis *AxisSpec, includeZero bool, format NumberFormat, targetTicks int) intNumericScale {
 	rawMin := dataMin
 	if axis.Min != nil {
 		rawMin = *axis.Min
@@ -140,9 +140,9 @@ func buildLinearScale(dataMin, dataMax float64, axis *AxisSpec, includeZero bool
 		}
 	}
 
-	rng := NiceNumber(rawMax-rawMin, false)
+	rng := niceNumber(rawMax-rawMin, false)
 	denom := max(targetTicks-1, 1)
-	step := NiceNumber(rng/float64(denom), true)
+	step := niceNumber(rng/float64(denom), true)
 
 	var domainMin, domainMax float64
 	if axis.Min != nil {
@@ -178,10 +178,10 @@ func buildLinearScale(dataMin, dataMax float64, axis *AxisSpec, includeZero bool
 
 	labels := make([]string, len(ticks))
 	for i, t := range ticks {
-		labels[i] = FormatValue(t, format, axis.CurrencySymbol, axis.Decimals)
+		labels[i] = formatValue(t, format, axis.CurrencySymbol, axis.Decimals)
 	}
 
-	return NumericScale{
+	return intNumericScale{
 		DomainMin:  domainMin,
 		DomainMax:  domainMax,
 		Scale:      AxisScaleLinear,
@@ -190,7 +190,7 @@ func buildLinearScale(dataMin, dataMax float64, axis *AxisSpec, includeZero bool
 	}
 }
 
-func buildLogScale(dataMin, dataMax float64, axis *AxisSpec, format NumberFormat) NumericScale {
+func buildLogScale(dataMin, dataMax float64, axis *AxisSpec, format NumberFormat) intNumericScale {
 	rawMin := dataMin
 	if axis.Min != nil {
 		rawMin = *axis.Min
@@ -255,10 +255,10 @@ func buildLogScale(dataMin, dataMax float64, axis *AxisSpec, format NumberFormat
 
 	labels := make([]string, len(ticks))
 	for i, t := range ticks {
-		labels[i] = FormatValue(t, format, axis.CurrencySymbol, axis.Decimals)
+		labels[i] = formatValue(t, format, axis.CurrencySymbol, axis.Decimals)
 	}
 
-	return NumericScale{
+	return intNumericScale{
 		DomainMin:  domainMin,
 		DomainMax:  domainMax,
 		Scale:      AxisScaleLog,
@@ -283,7 +283,7 @@ func cleanFloat(value, step float64) float64 {
 }
 
 // FormatValue formats a numeric value according to NumberFormat.
-func FormatValue(value float64, format NumberFormat, currencySymbol *string, decimals *uint8) string {
+func formatValue(value float64, format NumberFormat, currencySymbol *string, decimals *uint8) string {
 	v := value
 	if math.Abs(v) < 1e-12 {
 		v = 0.0

@@ -60,7 +60,7 @@ func TestPainterAdapter_CompileAndPaintAllChartTypes(t *testing.T) {
 			// Nil painter safety check
 			PaintScene(nil, scene, nil)
 
-			var hover *ChartHoverTarget
+			var hover *HoverTarget
 			if len(scene.HitMap.Columns) > 0 {
 				c := scene.HitMap.Columns[0]
 				hover = scene.HitMap.HitTest(c.XNorm, scene.HitMap.Plot.Y+scene.HitMap.Plot.Height*0.5, nil)
@@ -101,7 +101,7 @@ func TestPainterAdapter_PaintSpecDirectAndDarkTheme(t *testing.T) {
 	}
 
 	darkOpts := DarkRenderOptions()
-	var gotHitMap ChartHitMap
+	var gotHitMap HitMap
 	var paintErr error
 
 	img := ui.Render(func() {
@@ -126,7 +126,7 @@ func TestPainterAdapter_PaintSpecDirectAndDarkTheme(t *testing.T) {
 	}
 
 	// Verify PainterTextMeasurer nil fallback
-	m := PainterTextMeasurer{Painter: nil}.Measure("Hello", 12, true)
+	m := painterTextMeasurer{Painter: nil}.Measure("Hello", 12, true)
 	if m.Width <= 0 || m.Height <= 0 {
 		t.Fatalf("expected positive metrics from nil-painter fallback, got %+v", m)
 	}

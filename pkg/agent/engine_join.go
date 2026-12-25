@@ -11,7 +11,7 @@ import (
 
 func (e *Engine) phaseToolJoin(ctx context.Context, tc *durable.TaskContext, cp *checkpoint) (durable.Transition, error) {
 	conv := tc.Task.ConversationID
-	tr, err := LoadTranscript(ctx, e.store, conv)
+	tr, err := loadTranscript(ctx, e.store, conv)
 	if err != nil {
 		return durable.Transition{}, err
 	}
@@ -21,7 +21,7 @@ func (e *Engine) phaseToolJoin(ctx context.Context, tc *durable.TaskContext, cp 
 	}
 	runner := e.ExtensionsSnapshot()
 	extTools := runner.Tools()
-	obs := func(ev AgentEvent) { e.Emit(conv, tc.Task.ID, ev) }
+	obs := func(ev Event) { e.Emit(conv, tc.Task.ID, ev) }
 
 	type joinedRecord struct {
 		call ai.ToolCall
@@ -112,7 +112,7 @@ func (e *Engine) phaseToolJoin(ctx context.Context, tc *durable.TaskContext, cp 
 		if _, err := runner.RunAfterTool(ctx, afterCtx); err != nil {
 			return durable.Transition{}, err
 		}
-		e.Emit(conv, tc.Task.ID, AgentEvent{
+		e.Emit(conv, tc.Task.ID, Event{
 			Kind:   EventToolEnd,
 			ID:     call.ID,
 			Name:   call.Name,
@@ -151,7 +151,7 @@ func (e *Engine) phaseToolJoin(ctx context.Context, tc *durable.TaskContext, cp 
 				return err
 			}
 			if !item.rec.IsError {
-				if _, err := UpdateDoc(tx, FileOpsDoc, ConversationScope, conv, func(ops *FileOps) error {
+				if _, err := updateDoc(tx, fileOpsDoc, conversationScope, conv, func(ops *intFileOps) error {
 					recordToolFileOp(ops, item.call.Name, item.args)
 					return nil
 				}); err != nil {
@@ -163,7 +163,7 @@ func (e *Engine) phaseToolJoin(ctx context.Context, tc *durable.TaskContext, cp 
 		cp.Index += batchLen
 		cp.BatchCalls = nil
 
-		steers, err := TakePendingSteers(tx, conv)
+		steers, err := takePendingSteers(tx, conv)
 		if err != nil {
 			return err
 		}
@@ -198,7 +198,7 @@ func (e *Engine) phaseToolJoin(ctx context.Context, tc *durable.TaskContext, cp 
 			cp.PreDenied = nil
 			next = PhasePrepare
 		} else if cp.Index < len(cp.Calls) {
-			next = PhaseToolDispatch
+			next = intPhaseToolDispatch
 		} else {
 			cp.Calls = nil
 			cp.Index = 0
@@ -241,7 +241,7 @@ func (e *Engine) phaseYieldCheck(ctx context.Context, tc *durable.TaskContext, c
 		return durable.Transition{}, err
 	}
 	runner := e.ExtensionsSnapshot()
-	obs := func(ev AgentEvent) { e.Emit(conv, tc.Task.ID, ev) }
+	obs := func(ev Event) { e.Emit(conv, tc.Task.ID, ev) }
 	hctx := e.makeHookCtx(tc, cp, brain, obs)
 
 	rctx := &RunEndCtx{
@@ -254,7 +254,7 @@ func (e *Engine) phaseYieldCheck(ctx context.Context, tc *durable.TaskContext, c
 	}
 	switch out.Kind {
 	case HookPark:
-		return sleepTransition(PhaseYieldCheck, cp, out.Signal, out.UntilMS)
+		return sleepTransition(intPhaseYieldCheck, cp, out.Signal, out.UntilMS)
 	case HookRetry:
 		cp.Iteration++
 		if err := e.store.Write(ctx, func(tx *durable.Tx) error {
@@ -298,11 +298,11 @@ func (e *Engine) phaseYieldCheck(ctx context.Context, tc *durable.TaskContext, c
 		if err != nil {
 			return err
 		}
-		return checkpointTransition(&task, tx, cp, PhaseFollowUpCheck)
+		return checkpointTransition(&task, tx, cp, intPhaseFollowUpCheck)
 	}); err != nil {
 		return durable.Transition{}, err
 	}
-	return nextPhaseTransition(cp, PhaseFollowUpCheck)
+	return nextPhaseTransition(cp, intPhaseFollowUpCheck)
 }
 
 func (e *Engine) phaseFollowUpCheck(ctx context.Context, tc *durable.TaskContext, cp *checkpoint) (durable.Transition, error) {
@@ -325,7 +325,7 @@ func (e *Engine) phaseFollowUpCheck(ctx context.Context, tc *durable.TaskContext
 		if err != nil {
 			return err
 		}
-		followUps, err := TakePendingFollowUps(tx, conv)
+		followUps, err := takePendingFollowUps(tx, conv)
 		if err != nil {
 			return err
 		}
@@ -368,7 +368,7 @@ func (e *Engine) phaseFollowUpCheck(ctx context.Context, tc *durable.TaskContext
 		return nextPhaseTransition(cp, PhasePrepare)
 	}
 
-	e.Emit(conv, tc.Task.ID, AgentEvent{
+	e.Emit(conv, tc.Task.ID, Event{
 		Kind:    EventAgentEnd,
 		Outcome: TurnCompleted,
 		Usage:   cp.Usage,

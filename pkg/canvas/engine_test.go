@@ -10,8 +10,8 @@ import (
 func TestSpatialIndexViewportCullingPointQueriesAndGuard(t *testing.T) {
 	doc := NewBoardDoc("Spatial")
 	doc.Elements = append(doc.Elements,
-		MakeStickyOrShape("near", 50, 60, ShapeRect, "Near", "", FillDefault),
-		MakeStickyOrShape("far", 4200, 3600, ShapeRect, "Far", "", FillDefault),
+		makeStickyOrShape("near", 50, 60, ShapeRect, "Near", "", FillDefault),
+		makeStickyOrShape("far", 4200, 3600, ShapeRect, "Far", "", FillDefault),
 	)
 	spatial := BuildSpatialIndex(&doc)
 	visible := spatial.VisibleElementIDs(&doc, NewRect2(0, 0, 800, 600), 32)
@@ -48,17 +48,17 @@ func TestGeometryCameraSplinesArrowRoutingTrimAndRotationBBox(t *testing.T) {
 	if sampled.X <= 60 || sampled.X >= 160 {
 		t.Fatalf("unexpected SamplePolyline midpoint: %+v", sampled)
 	}
-	tProj := ProjectPointToPolyline(pts, sampled)
+	tProj := projectPointToPolyline(pts, sampled)
 	if math.Abs(tProj-0.5) >= 0.15 {
 		t.Fatalf("ProjectPointToPolyline drift: got %v", tProj)
 	}
 
 	// TrimPolyline & TrimStrokePoints progressive reveal.
-	trimmed := TrimPolyline([]Point2{NewPoint2(0, 0), NewPoint2(100, 0), NewPoint2(100, 100)}, 0.5)
+	trimmed := trimPolyline([]Point2{NewPoint2(0, 0), NewPoint2(100, 0), NewPoint2(100, 100)}, 0.5)
 	if len(trimmed) < 2 || math.Abs(trimmed[len(trimmed)-1].X-100) > 1e-6 || math.Abs(trimmed[len(trimmed)-1].Y-0) > 1e-6 {
 		t.Fatalf("TrimPolyline(0.5) unexpected: %+v", trimmed)
 	}
-	trimmedStroke := TrimStrokePoints([]StrokePoint{NewStrokePoint(0, 0, 0.5), NewStrokePoint(100, 0, 0.9)}, 0.5)
+	trimmedStroke := TrimStrokePoints([]StrokePoint{newStrokePoint(0, 0, 0.5), newStrokePoint(100, 0, 0.9)}, 0.5)
 	if len(trimmedStroke) != 2 || math.Abs(trimmedStroke[1].X-50) > 1e-6 {
 		t.Fatalf("TrimStrokePoints(0.5) unexpected: %+v", trimmedStroke)
 	}
@@ -116,7 +116,7 @@ func TestGeometryCameraSplinesArrowRoutingTrimAndRotationBBox(t *testing.T) {
 	}
 
 	r := NewRect2(100, 100, 160, 80)
-	rot90 := RotatedBBox(r, 90)
+	rot90 := rotatedBBox(r, 90)
 	if math.Abs(rot90.W-80) > 1e-4 || math.Abs(rot90.H-160) > 1e-4 {
 		t.Fatalf("RotatedBBox(90) unexpected: %+v", rot90)
 	}
@@ -141,9 +141,9 @@ func TestSnapAlignDistributeAndTidyGrid(t *testing.T) {
 	}
 
 	lookup := doc.RectLookup()
-	cfg := DefaultSnapConfig()
+	cfg := defaultSnapConfig()
 	proposed := NewRect2(420, 103, 120, 80)
-	delta, guides := ComputeMoveSnap(&doc, lookup, []ElementID{"c"}, proposed, cfg)
+	delta, guides := computeMoveSnap(&doc, lookup, []ElementID{"c"}, proposed, cfg)
 	if math.Abs(delta.Y-(-3.0)) > 1e-6 {
 		t.Fatalf("expected snap delta Y = -3, got %v", delta.Y)
 	}
@@ -161,18 +161,18 @@ func TestSnapAlignDistributeAndTidyGrid(t *testing.T) {
 		t.Fatalf("expected both Align and Spacing(40) guides, got %+v", guides)
 	}
 
-	resized, resGuides := ComputeResizeSnap(&doc, lookup, "c", HandleSe, NewRect2(425, 104, 120, 74), cfg)
+	resized, resGuides := computeResizeSnap(&doc, lookup, "c", HandleSe, NewRect2(425, 104, 120, 74), cfg)
 	if math.Abs(resized.Bottom()-180) > 1e-6 || len(resGuides) == 0 {
 		t.Fatalf("ComputeResizeSnap mismatch: rect=%+v guides=%+v", resized, resGuides)
 	}
 
 	ids := []ElementID{"a", "b", "c"}
-	alignTop := ComputeAlignDeltas(&doc, ids, AlignTop)
+	alignTop := computeAlignDeltas(&doc, ids, AlignTop)
 	if len(alignTop) != 3 || math.Abs(alignTop[2].Delta.Y-(-4.0)) > 1e-6 {
 		t.Fatalf("ComputeAlignDeltas mismatch: %+v", alignTop)
 	}
 
-	distH := ComputeDistributeDeltas(&doc, ids, DistributeHorizontal)
+	distH := computeDistributeDeltas(&doc, ids, DistributeHorizontal)
 	if len(distH) != 3 {
 		t.Fatalf("ComputeDistributeDeltas len=%d", len(distH))
 	}
@@ -181,7 +181,7 @@ func TestSnapAlignDistributeAndTidyGrid(t *testing.T) {
 		t.Fatalf("expected distributed b.x = 262.5, got %v", bNewX)
 	}
 
-	tidy := ComputeTidyGridDeltas(&doc, ids, 24)
+	tidy := computeTidyGridDeltas(&doc, ids, 24)
 	if len(tidy) != 3 {
 		t.Fatalf("ComputeTidyGridDeltas len=%d", len(tidy))
 	}
@@ -194,9 +194,9 @@ func TestInkSimplifyTaperedOutlineAndEraserHit(t *testing.T) {
 		if i == 6 {
 			y = 100.2
 		}
-		line[i] = NewStrokePoint(float64(i)*20, y, 0.7)
+		line[i] = newStrokePoint(float64(i)*20, y, 0.7)
 	}
-	simplified := SimplifyStrokePoints(line, 1.5)
+	simplified := simplifyStrokePoints(line, 1.5)
 	if len(simplified) != 2 {
 		t.Fatalf("expected 2 simplified points, got %d", len(simplified))
 	}
@@ -214,11 +214,11 @@ func TestInkSimplifyTaperedOutlineAndEraserHit(t *testing.T) {
 		StrokeWidth: 4.0,
 		Mode:        InkPen,
 	}))
-	hits := StrokesHitByEraser(&doc, []Point2{NewPoint2(100, 104)}, 8.0)
+	hits := strokesHitByEraser(&doc, []Point2{NewPoint2(100, 104)}, 8.0)
 	if len(hits) != 1 || hits[0] != "p-1" {
 		t.Fatalf("expected hit [p-1], got %v", hits)
 	}
-	misses := StrokesHitByEraser(&doc, []Point2{NewPoint2(100, 160)}, 8.0)
+	misses := strokesHitByEraser(&doc, []Point2{NewPoint2(100, 160)}, 8.0)
 	if len(misses) != 0 {
 		t.Fatalf("expected miss, got %v", misses)
 	}
@@ -254,14 +254,14 @@ func TestLayoutCJKOrphanPreventionTruncationAndPresenceColors(t *testing.T) {
 	}
 
 	// Presence colors are deterministic and spread across distinct actors.
-	c1 := PresenceColorForActorID("agent:claude-1")
-	c2 := PresenceColorForActorID("agent:codex-2")
-	c3 := PresenceColorForActorID("agent:gemini-3")
+	c1 := presenceColorForActorID("agent:claude-1")
+	c2 := presenceColorForActorID("agent:codex-2")
+	c3 := presenceColorForActorID("agent:gemini-3")
 	unique := map[PresenceColor]struct{}{c1: {}, c2: {}, c3: {}}
 	if len(unique) < 2 {
 		t.Fatalf("distinct agent IDs should hash across palette colors: %v %v %v", c1, c2, c3)
 	}
-	if c1 != PresenceColorForActorID("agent:claude-1") {
+	if c1 != presenceColorForActorID("agent:claude-1") {
 		t.Fatal("PresenceColorForActorID is not deterministic")
 	}
 }
@@ -270,8 +270,8 @@ func TestOpsCascadeDeleteBoundArrowsAndHistoryCap(t *testing.T) {
 	sideE := AnchorE
 	sideW := AnchorW
 	doc := NewBoardDoc("Cascade")
-	a := MakeStickyOrShape("a", 0, 0, ShapeCard, "A", "", FillDefault)
-	b := MakeStickyOrShape("b", 300, 0, ShapeCard, "B", "", FillDefault)
+	a := makeStickyOrShape("a", 0, 0, ShapeCard, "A", "", FillDefault)
+	b := makeStickyOrShape("b", 300, 0, ShapeCard, "B", "", FillDefault)
 	arrow := NewElementRecord("e1", &ArrowElement{
 		From:        BoundEndpoint("a", &sideE),
 		To:          BoundEndpoint("b", &sideW),
@@ -283,9 +283,9 @@ func TestOpsCascadeDeleteBoundArrowsAndHistoryCap(t *testing.T) {
 	})
 	doc.Elements = []ElementRecord{a, b, arrow}
 
-	hist := DefaultUndoHistory()
-	ApplyCommand(&doc, &hist, BoardCommand{
-		Kind: CmdDeleteElements,
+	hist := defaultUndoHistory()
+	applyCommand(&doc, &hist, boardCommand{
+		Kind: cmdDeleteElements,
 		IDs:  []ElementID{"a"},
 	}, nil, false)
 
@@ -303,22 +303,22 @@ func TestOpsCascadeDeleteBoundArrowsAndHistoryCap(t *testing.T) {
 	if !ok {
 		t.Fatal("expected undo step")
 	}
-	ApplyHistoryStep(&doc, &step, true, false)
+	applyHistoryStep(&doc, &step, true, false)
 	if doc.Element("a") == nil || doc.Element("e1") == nil {
 		t.Fatal("single undo must restore both node a and bound arrow e1")
 	}
 
 	// Bounded 200-step undo history cap.
 	doc2 := NewBoardDoc("Bounded")
-	hist2 := DefaultUndoHistory()
-	ApplyCommand(&doc2, &hist2, BoardCommand{
-		Kind:     CmdCreateElements,
-		Elements: []ElementRecord{MakeStickyOrShape("item", 0, 0, ShapeRect, "Box", "", FillDefault)},
+	hist2 := defaultUndoHistory()
+	applyCommand(&doc2, &hist2, boardCommand{
+		Kind:     cmdCreateElements,
+		Elements: []ElementRecord{makeStickyOrShape("item", 0, 0, ShapeRect, "Box", "", FillDefault)},
 	}, nil, false)
-	for range DefaultHistoryLimit + 15 {
-		ApplyCommand(&doc2, &hist2, BoardCommand{
-			Kind:   CmdMoveElements,
-			Deltas: []MoveDelta{{ID: "item", Delta: NewVec2(2, 0)}},
+	for range defaultHistoryLimit + 15 {
+		applyCommand(&doc2, &hist2, boardCommand{
+			Kind:   cmdMoveElements,
+			Deltas: []moveDelta{{ID: "item", Delta: newVec2(2, 0)}},
 		}, nil, false)
 	}
 	popped := 0
@@ -328,12 +328,12 @@ func TestOpsCascadeDeleteBoundArrowsAndHistoryCap(t *testing.T) {
 		}
 		popped++
 	}
-	if popped != DefaultHistoryLimit {
-		t.Fatalf("expected history cap %d, got %d", DefaultHistoryLimit, popped)
+	if popped != defaultHistoryLimit {
+		t.Fatalf("expected history cap %d, got %d", defaultHistoryLimit, popped)
 	}
 
 	// Remote delete removes item cleanly.
-	removed := ApplyRemoteEntries(&doc2, nil, []string{"elements/item"}, 100)
+	removed := applyRemoteEntries(&doc2, nil, []string{"elements/item"}, 100)
 	if len(removed) != 1 || removed[0] != "item" || len(doc2.Elements) != 0 {
 		t.Fatalf("ApplyRemoteEntries delete failed: removed=%v len=%d", removed, len(doc2.Elements))
 	}
@@ -342,10 +342,10 @@ func TestOpsCascadeDeleteBoundArrowsAndHistoryCap(t *testing.T) {
 func TestCanvasGuidanceFollowFocusAndHighlight(t *testing.T) {
 	doc := NewBoardDoc("Guidance")
 	doc.Elements = append(doc.Elements,
-		MakeStickyOrShape("c1", 200, 150, ShapeCard, "Card 1", "", FillWater),
-		MakeStickyOrShape("c2", 520, 150, ShapeCard, "Card 2", "", FillLeaf),
+		makeStickyOrShape("c1", 200, 150, ShapeCard, "Card 1", "", FillWater),
+		makeStickyOrShape("c2", 520, 150, ShapeCard, "Card 2", "", FillLeaf),
 	)
-	p := DefaultPresence()
+	p := defaultPresence()
 	p.ID = "agent-1"
 	p.Name = "Planner"
 	p.X = 300
@@ -357,7 +357,7 @@ func TestCanvasGuidanceFollowFocusAndHighlight(t *testing.T) {
 	ctrl := NewWhiteboardController(doc)
 	ctrl.SetViewportSize(1200, 800)
 
-	var g CanvasGuidance
+	var g Guidance
 	g.Follow("agent-1")
 	if g.FollowActorID == nil || *g.FollowActorID != "agent-1" {
 		t.Fatal("expected following agent-1")
@@ -393,11 +393,11 @@ func TestCanvasGuidanceFollowFocusAndHighlight(t *testing.T) {
 }
 
 func TestStickersAndTemplatesAllValidAndBilingual(t *testing.T) {
-	if len(Stickers) < 25 {
-		t.Fatalf("expected >=25 built-in stickers, got %d", len(Stickers))
+	if len(stickers) < 25 {
+		t.Fatalf("expected >=25 built-in stickers, got %d", len(stickers))
 	}
-	for _, spec := range Stickers {
-		if svg, ok := StickerSVG(spec.ID); !ok || svg == "" {
+	for _, spec := range stickers {
+		if svg, ok := intStickerSVG(spec.ID); !ok || svg == "" {
 			t.Fatalf("sticker %q has empty SVG", spec.ID)
 		}
 	}
@@ -416,7 +416,7 @@ func TestStickersAndTemplatesAllValidAndBilingual(t *testing.T) {
 		if _, ok := en.ContentBounds(); !ok {
 			t.Fatalf("template %v EN missing content bounds", kind)
 		}
-		writes := BuildTemplateWrites(kind, &enCopy)
+		writes := buildTemplateWrites(kind, &enCopy)
 		if len(writes) < 2 {
 			t.Fatalf("BuildTemplateWrites(%v) returned too few writes: %d", kind, len(writes))
 		}

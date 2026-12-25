@@ -85,7 +85,7 @@ func (n *Service) CommentList(ctx context.Context, req protocol.NoteCommentListI
 	}
 	threads, err := n.mgr.ResolveComments(ctx, protocol.NoteId(noteID), storeRowsToCommentRecords(rows))
 	if err != nil {
-		return nil, note.AsApiError(err)
+		return nil, note.AsAPIError(err)
 	}
 	return protocol.NonNilSlice(threads), nil
 }
@@ -103,7 +103,7 @@ func (n *Service) CommentCreate(ctx context.Context, req protocol.NoteCommentCre
 	}
 	anchor, err := n.mgr.AnchorCommentSpan(ctx, protocol.NoteId(noteID), blockID, req.StartOffset, req.EndOffset, req.Quote)
 	if err != nil {
-		return protocol.NoteCommentThread{}, note.AsApiError(err)
+		return protocol.NoteCommentThread{}, note.AsAPIError(err)
 	}
 	authorID, authorName, authorKind := n.resolveCommentAuthor(ctx, req.AuthorId, req.AuthorName, req.AuthorKind)
 	now := n.nowMS()
