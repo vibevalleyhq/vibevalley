@@ -257,41 +257,9 @@ func openConfig(ctx context.Context, cfg db.DatabaseConfig) (*Database, error) {
 
 	switch cfg.Backend {
 	case db.BackendSQLite:
-		if cfg.Path == "" {
-			pool, err = db.OpenSQLiteInMemory(ctx)
-			if err != nil {
-				return nil, wrapErr("open in-memory sqlite", err)
-			}
-			if err := runMigrationsAndVerify(ctx, pool, ""); err != nil {
-				_ = pool.Close()
-				return nil, err
-			}
-		} else {
-			dbPath = cfg.Path
-			// Open writer first, migrate + verify + PRAGMA optimize(0x10002), then attach read pool.
-			wCfg := db.WriterSQLiteConfig(dbPath).WithServerPragmas()
-			rCfg := db.ReaderSQLiteConfig(dbPath, readPoolMaxConnections).WithServerPragmas()
-			if isGoTestBinary() {
-				if _, statErr := os.Stat(dbPath); os.IsNotExist(statErr) {
-					if tpl := loadTestTemplateBytes(); len(tpl) > 0 {
-						if mkErr := os.MkdirAll(filepath.Dir(dbPath), 0o755); mkErr == nil {
-							if wErr := os.WriteFile(dbPath, tpl, 0o600); wErr == nil {
-								seededFromTemplate = true
-							}
-						}
-					}
-				}
-			}
-			pool, err = db.OpenSQLiteSplit(ctx, dbPath, wCfg, rCfg)
-			if err != nil {
-				return nil, wrapErr("open split sqlite pools", err)
-			}
-			if !seededFromTemplate {
-				if err := runMigrationsAndVerify(ctx, pool, dbPath); err != nil {
-					_ = pool.Close()
-					return nil, err
-				}
-			}
+		pool, dbPath, seededFromTemplate, err = openSQLitePool(ctx, cfg.Path)
+		if err != nil {
+			return nil, err
 		}
 	default:
 		return nil, errCustom(fmt.Sprintf("unsupported database backend: %v", cfg.Backend))
@@ -326,6 +294,53 @@ func openConfig(ctx context.Context, cfg db.DatabaseConfig) (*Database, error) {
 	}
 
 	return d, nil
+}
+
+func openSQLitePool(ctx context.Context, path string) (pool *db.SqlPool, dbPath string, seededFromTemplate bool, err error) {
+	if path == "" {
+		pool, err = db.OpenSQLiteInMemory(ctx)
+		if err != nil {
+			return nil, "", false, wrapErr("open in-memory sqlite", err)
+		}
+		if err := runMigrationsAndVerify(ctx, pool, ""); err != nil {
+			_ = pool.Close()
+			return nil, "", false, err
+		}
+		return pool, "", false, nil
+	}
+	dbPath = path
+	// Open writer first, migrate + verify + PRAGMA optimize(0x10002), then attach read pool.
+	wCfg := db.WriterSQLiteConfig(dbPath).WithServerPragmas()
+	rCfg := db.ReaderSQLiteConfig(dbPath, readPoolMaxConnections).WithServerPragmas()
+	seededFromTemplate = seedTestDBFromTemplate(dbPath)
+	pool, err = db.OpenSQLiteSplit(ctx, dbPath, wCfg, rCfg)
+	if err != nil {
+		return nil, "", false, wrapErr("open split sqlite pools", err)
+	}
+	if !seededFromTemplate {
+		if err := runMigrationsAndVerify(ctx, pool, dbPath); err != nil {
+			_ = pool.Close()
+			return nil, "", false, err
+		}
+	}
+	return pool, dbPath, seededFromTemplate, nil
+}
+
+func seedTestDBFromTemplate(dbPath string) bool {
+	if !isGoTestBinary() {
+		return false
+	}
+	if _, statErr := os.Stat(dbPath); !os.IsNotExist(statErr) {
+		return false
+	}
+	tpl := loadTestTemplateBytes()
+	if len(tpl) == 0 {
+		return false
+	}
+	if mkErr := os.MkdirAll(filepath.Dir(dbPath), 0o755); mkErr != nil {
+		return false
+	}
+	return os.WriteFile(dbPath, tpl, 0o600) == nil
 }
 
 func (d *Database) rawPool() *db.SqlPool        { return d.pool }

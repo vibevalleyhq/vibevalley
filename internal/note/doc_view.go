@@ -376,231 +376,212 @@ func collectDocOutlineRec(blocks []protocol.DocBlock, outline *[]protocol.NotePr
 			return
 		}
 		block := &blocks[i]
-		switch block.Kind.Type {
-		case protocol.BlockKindTypeHeading:
-			if block.Kind.Heading != nil {
-				clean := collapseWhitespace(block.Kind.Heading.Text)
-				if clean != "" {
-					*outline = append(*outline, protocol.NotePreviewOutlineItem{
-						Depth: uint32(block.Kind.Heading.Level),
-						Text:  truncateRunesEllipsis(clean, 80),
-						Kind:  "heading",
-					})
-				}
-			}
-		case protocol.BlockKindTypeTodo:
-			if block.Kind.Todo != nil {
-				clean := collapseWhitespace(block.Kind.Todo.Text)
-				if clean != "" {
-					checked := block.Kind.Todo.Checked
-					*outline = append(*outline, protocol.NotePreviewOutlineItem{
-						Depth:   1,
-						Text:    truncateRunesEllipsis(clean, 80),
-						Kind:    "todo",
-						Checked: &checked,
-					})
-				}
-			}
-		case protocol.BlockKindTypeKpi:
-			if block.Kind.Kpi != nil {
-				var parts []string
-				for idx, item := range block.Kind.Kpi.Items {
-					if idx >= 2 {
-						break
-					}
-					lbl := collapseWhitespace(item.Label)
-					val := collapseWhitespace(item.Value)
-					if lbl != "" && val != "" {
-						parts = append(parts, lbl+" "+val)
-					} else if val != "" {
-						parts = append(parts, val)
-					}
-				}
-				if summary := strings.Join(parts, " · "); summary != "" {
-					*outline = append(*outline, protocol.NotePreviewOutlineItem{
-						Depth: 0,
-						Text:  truncateRunesEllipsis(summary, 80),
-						Kind:  "kpi",
-					})
-				}
-			}
-		case protocol.BlockKindTypeChart:
-			if block.Kind.Chart != nil {
-				chosen := ""
-				if block.Kind.Chart.Title != nil {
-					chosen = collapseWhitespace(*block.Kind.Chart.Title)
-				}
-				if chosen == "" {
-					var fb []string
-					for idx, l := range block.Kind.Chart.Labels {
-						if idx >= 3 {
-							break
-						}
-						if c := collapseWhitespace(l); c != "" {
-							fb = append(fb, c)
-						}
-					}
-					chosen = strings.Join(fb, " · ")
-				}
-				if chosen != "" {
-					*outline = append(*outline, protocol.NotePreviewOutlineItem{
-						Depth: 0,
-						Text:  truncateRunesEllipsis(chosen, 80),
-						Kind:  "chart",
-					})
-				}
-			}
-		case protocol.BlockKindTypeDiagram:
-			if block.Kind.Diagram != nil {
-				cleanTitle := ""
-				if block.Kind.Diagram.Title != nil {
-					cleanTitle = collapseWhitespace(*block.Kind.Diagram.Title)
-				}
-				firstLine := ""
-				for _, l := range splitMarkdownLines(block.Kind.Diagram.Source) {
-					t := strings.TrimSpace(l)
-					if t != "" && !strings.HasPrefix(t, "flowchart") && !strings.HasPrefix(t, "graph") && !strings.HasPrefix(t, "sequenceDiagram") {
-						firstLine = collapseWhitespace(t)
-						break
-					}
-				}
-				label := firstLine
-				if label == "" {
-					label = cleanTitle
-				}
-				if label != "" {
-					*outline = append(*outline, protocol.NotePreviewOutlineItem{
-						Depth: 0,
-						Text:  truncateRunesEllipsis(label, 80),
-						Kind:  "diagram",
-					})
-				}
-			}
-		case protocol.BlockKindTypeTable:
-			if block.Kind.Table != nil {
-				var hdrs []string
-				for idx, h := range block.Kind.Table.Headers {
-					if idx >= 3 {
-						break
-					}
-					if c := collapseWhitespace(h); c != "" {
-						hdrs = append(hdrs, c)
-					}
-				}
-				if hdr := strings.Join(hdrs, " · "); hdr != "" {
-					summary := fmt.Sprintf("%s (%d×%d)", hdr, len(block.Kind.Table.Rows), len(block.Kind.Table.Headers))
-					*outline = append(*outline, protocol.NotePreviewOutlineItem{
-						Depth: 0,
-						Text:  truncateRunesEllipsis(summary, 80),
-						Kind:  "table",
-					})
-				}
-			}
-		case protocol.BlockKindTypePreview:
-			if block.Kind.Preview != nil {
-				label := ""
-				if block.Kind.Preview.Title != nil {
-					label = collapseWhitespace(*block.Kind.Preview.Title)
-				}
-				if label == "" {
-					label = collapseWhitespace(block.Kind.Preview.Entry)
-				}
-				if label != "" {
-					*outline = append(*outline, protocol.NotePreviewOutlineItem{
-						Depth: 0,
-						Text:  truncateRunesEllipsis(label, 80),
-						Kind:  "preview",
-					})
-				}
-			}
-		case protocol.BlockKindTypeCode:
-			if block.Kind.Code != nil {
-				lang := "code"
-				if block.Kind.Code.Language != nil {
-					if c := collapseWhitespace(*block.Kind.Code.Language); c != "" {
-						lang = c
-					}
-				}
-				first := ""
-				for _, l := range splitMarkdownLines(block.Kind.Code.Code) {
-					if t := strings.TrimSpace(l); t != "" {
-						first = t
-						break
-					}
-				}
-				summary := lang
-				if first != "" {
-					summary = lang + ": " + first
-				}
-				if summary != "" {
-					*outline = append(*outline, protocol.NotePreviewOutlineItem{
-						Depth: 0,
-						Text:  truncateRunesEllipsis(summary, 80),
-						Kind:  "code",
-					})
-				}
-			}
-		case protocol.BlockKindTypeSvgArtifact:
-			if block.Kind.SvgArtifact != nil {
-				summary := "Interactive SVG"
-				if block.Kind.SvgArtifact.Title != nil {
-					if c := collapseWhitespace(*block.Kind.SvgArtifact.Title); c != "" {
-						summary = c
-					}
-				}
-				*outline = append(*outline, protocol.NotePreviewOutlineItem{
-					Depth: 0,
-					Text:  truncateRunesEllipsis(summary, 80),
-					Kind:  "svgArtifact",
-				})
-			}
-		case protocol.BlockKindTypeEmbed:
-			if block.Kind.Embed != nil {
-				summary := block.Kind.Embed.Url
-				if block.Kind.Embed.Meta != nil && block.Kind.Embed.Meta.Title != nil && strings.TrimSpace(*block.Kind.Embed.Meta.Title) != "" {
-					summary = *block.Kind.Embed.Meta.Title
-				}
-				if clean := collapseWhitespace(summary); clean != "" {
-					*outline = append(*outline, protocol.NotePreviewOutlineItem{
-						Depth: 0,
-						Text:  truncateRunesEllipsis(clean, 80),
-						Kind:  "embed",
-					})
-				}
-			}
-		case protocol.BlockKindTypeMotionScene:
-			if block.Kind.MotionScene != nil {
-				summary := "Dolly 2D Motion"
-				if block.Kind.MotionScene.Title != nil {
-					if c := collapseWhitespace(*block.Kind.MotionScene.Title); c != "" {
-						summary = c
-					}
-				}
-				*outline = append(*outline, protocol.NotePreviewOutlineItem{
-					Depth: 0,
-					Text:  truncateRunesEllipsis(summary, 80),
-					Kind:  "motionScene",
-				})
-			}
-		case protocol.BlockKindTypeWidget:
-			if block.Kind.Widget != nil {
-				summary := block.Kind.Widget.WidgetId
-				if block.Kind.Widget.Title != nil && strings.TrimSpace(*block.Kind.Widget.Title) != "" {
-					summary = *block.Kind.Widget.Title
-				}
-				if clean := collapseWhitespace(summary); clean != "" {
-					*outline = append(*outline, protocol.NotePreviewOutlineItem{
-						Depth: 0,
-						Text:  truncateRunesEllipsis(clean, 80),
-						Kind:  "widget",
-					})
-				}
-			}
+		if item, ok := outlineItemForDocBlock(block); ok {
+			*outline = append(*outline, item)
 		}
 		if block.Children != nil && len(*outline) < defaultDocOutlineMaxItems {
 			collectDocOutlineRec(*block.Children, outline)
 		}
 	}
+}
+
+func outlineItemForDocBlock(block *protocol.DocBlock) (protocol.NotePreviewOutlineItem, bool) {
+	switch block.Kind.Type {
+	case protocol.BlockKindTypeHeading:
+		if block.Kind.Heading == nil {
+			return protocol.NotePreviewOutlineItem{}, false
+		}
+		clean := collapseWhitespace(block.Kind.Heading.Text)
+		if clean == "" {
+			return protocol.NotePreviewOutlineItem{}, false
+		}
+		return protocol.NotePreviewOutlineItem{Depth: uint32(block.Kind.Heading.Level), Text: truncateRunesEllipsis(clean, 80), Kind: "heading"}, true
+	case protocol.BlockKindTypeTodo:
+		if block.Kind.Todo == nil {
+			return protocol.NotePreviewOutlineItem{}, false
+		}
+		clean := collapseWhitespace(block.Kind.Todo.Text)
+		if clean == "" {
+			return protocol.NotePreviewOutlineItem{}, false
+		}
+		checked := block.Kind.Todo.Checked
+		return protocol.NotePreviewOutlineItem{Depth: 1, Text: truncateRunesEllipsis(clean, 80), Kind: "todo", Checked: &checked}, true
+	case protocol.BlockKindTypeKpi:
+		return outlineItemKPI(block.Kind.Kpi)
+	case protocol.BlockKindTypeChart:
+		return outlineItemChart(block.Kind.Chart)
+	case protocol.BlockKindTypeDiagram:
+		return outlineItemDiagram(block.Kind.Diagram)
+	case protocol.BlockKindTypeTable:
+		return outlineItemTable(block.Kind.Table)
+	case protocol.BlockKindTypePreview:
+		return outlineItemPreview(block.Kind.Preview)
+	case protocol.BlockKindTypeCode:
+		return outlineItemCode(block.Kind.Code)
+	case protocol.BlockKindTypeSvgArtifact:
+		if block.Kind.SvgArtifact == nil {
+			return protocol.NotePreviewOutlineItem{}, false
+		}
+		summary := optionalCollapsed(block.Kind.SvgArtifact.Title, "Interactive SVG")
+		return protocol.NotePreviewOutlineItem{Depth: 0, Text: truncateRunesEllipsis(summary, 80), Kind: "svgArtifact"}, true
+	case protocol.BlockKindTypeEmbed:
+		if block.Kind.Embed == nil {
+			return protocol.NotePreviewOutlineItem{}, false
+		}
+		summary := block.Kind.Embed.Url
+		if block.Kind.Embed.Meta != nil && block.Kind.Embed.Meta.Title != nil && strings.TrimSpace(*block.Kind.Embed.Meta.Title) != "" {
+			summary = *block.Kind.Embed.Meta.Title
+		}
+		clean := collapseWhitespace(summary)
+		if clean == "" {
+			return protocol.NotePreviewOutlineItem{}, false
+		}
+		return protocol.NotePreviewOutlineItem{Depth: 0, Text: truncateRunesEllipsis(clean, 80), Kind: "embed"}, true
+	case protocol.BlockKindTypeMotionScene:
+		if block.Kind.MotionScene == nil {
+			return protocol.NotePreviewOutlineItem{}, false
+		}
+		summary := optionalCollapsed(block.Kind.MotionScene.Title, "Dolly 2D Motion")
+		return protocol.NotePreviewOutlineItem{Depth: 0, Text: truncateRunesEllipsis(summary, 80), Kind: "motionScene"}, true
+	case protocol.BlockKindTypeWidget:
+		if block.Kind.Widget == nil {
+			return protocol.NotePreviewOutlineItem{}, false
+		}
+		summary := optionalCollapsed(block.Kind.Widget.Title, block.Kind.Widget.WidgetId)
+		clean := collapseWhitespace(summary)
+		if clean == "" {
+			return protocol.NotePreviewOutlineItem{}, false
+		}
+		return protocol.NotePreviewOutlineItem{Depth: 0, Text: truncateRunesEllipsis(clean, 80), Kind: "widget"}, true
+	}
+	return protocol.NotePreviewOutlineItem{}, false
+}
+
+func optionalCollapsed(p *string, fallback string) string {
+	if p != nil {
+		if c := collapseWhitespace(*p); c != "" {
+			return c
+		}
+	}
+	return fallback
+}
+
+func outlineItemKPI(kpi *protocol.BlockKpi) (protocol.NotePreviewOutlineItem, bool) {
+	if kpi == nil {
+		return protocol.NotePreviewOutlineItem{}, false
+	}
+	var parts []string
+	for idx, item := range kpi.Items {
+		if idx >= 2 {
+			break
+		}
+		lbl, val := collapseWhitespace(item.Label), collapseWhitespace(item.Value)
+		if lbl != "" && val != "" {
+			parts = append(parts, lbl+" "+val)
+		} else if val != "" {
+			parts = append(parts, val)
+		}
+	}
+	summary := strings.Join(parts, " · ")
+	if summary == "" {
+		return protocol.NotePreviewOutlineItem{}, false
+	}
+	return protocol.NotePreviewOutlineItem{Depth: 0, Text: truncateRunesEllipsis(summary, 80), Kind: "kpi"}, true
+}
+
+func outlineItemChart(chart *protocol.BlockChart) (protocol.NotePreviewOutlineItem, bool) {
+	if chart == nil {
+		return protocol.NotePreviewOutlineItem{}, false
+	}
+	chosen := optionalCollapsed(chart.Title, "")
+	if chosen == "" {
+		var fb []string
+		for idx, l := range chart.Labels {
+			if idx >= 3 {
+				break
+			}
+			if c := collapseWhitespace(l); c != "" {
+				fb = append(fb, c)
+			}
+		}
+		chosen = strings.Join(fb, " · ")
+	}
+	if chosen == "" {
+		return protocol.NotePreviewOutlineItem{}, false
+	}
+	return protocol.NotePreviewOutlineItem{Depth: 0, Text: truncateRunesEllipsis(chosen, 80), Kind: "chart"}, true
+}
+
+func outlineItemDiagram(diag *protocol.BlockDiagram) (protocol.NotePreviewOutlineItem, bool) {
+	if diag == nil {
+		return protocol.NotePreviewOutlineItem{}, false
+	}
+	label := ""
+	for _, l := range splitMarkdownLines(diag.Source) {
+		t := strings.TrimSpace(l)
+		if t != "" && !strings.HasPrefix(t, "flowchart") && !strings.HasPrefix(t, "graph") && !strings.HasPrefix(t, "sequenceDiagram") {
+			label = collapseWhitespace(t)
+			break
+		}
+	}
+	if label == "" {
+		label = optionalCollapsed(diag.Title, "")
+	}
+	if label == "" {
+		return protocol.NotePreviewOutlineItem{}, false
+	}
+	return protocol.NotePreviewOutlineItem{Depth: 0, Text: truncateRunesEllipsis(label, 80), Kind: "diagram"}, true
+}
+
+func outlineItemTable(tbl *protocol.BlockTable) (protocol.NotePreviewOutlineItem, bool) {
+	if tbl == nil {
+		return protocol.NotePreviewOutlineItem{}, false
+	}
+	var hdrs []string
+	for idx, h := range tbl.Headers {
+		if idx >= 3 {
+			break
+		}
+		if c := collapseWhitespace(h); c != "" {
+			hdrs = append(hdrs, c)
+		}
+	}
+	hdr := strings.Join(hdrs, " · ")
+	if hdr == "" {
+		return protocol.NotePreviewOutlineItem{}, false
+	}
+	summary := fmt.Sprintf("%s (%d×%d)", hdr, len(tbl.Rows), len(tbl.Headers))
+	return protocol.NotePreviewOutlineItem{Depth: 0, Text: truncateRunesEllipsis(summary, 80), Kind: "table"}, true
+}
+
+func outlineItemPreview(pv *protocol.BlockPreview) (protocol.NotePreviewOutlineItem, bool) {
+	if pv == nil {
+		return protocol.NotePreviewOutlineItem{}, false
+	}
+	label := optionalCollapsed(pv.Title, collapseWhitespace(pv.Entry))
+	if label == "" {
+		return protocol.NotePreviewOutlineItem{}, false
+	}
+	return protocol.NotePreviewOutlineItem{Depth: 0, Text: truncateRunesEllipsis(label, 80), Kind: "preview"}, true
+}
+
+func outlineItemCode(code *protocol.BlockCode) (protocol.NotePreviewOutlineItem, bool) {
+	if code == nil {
+		return protocol.NotePreviewOutlineItem{}, false
+	}
+	lang := optionalCollapsed(code.Language, "code")
+	first := ""
+	for _, l := range splitMarkdownLines(code.Code) {
+		if t := strings.TrimSpace(l); t != "" {
+			first = t
+			break
+		}
+	}
+	summary := lang
+	if first != "" {
+		summary = lang + ": " + first
+	}
+	return protocol.NotePreviewOutlineItem{Depth: 0, Text: truncateRunesEllipsis(summary, 80), Kind: "code"}, true
 }
 
 // DocExtractExcerpt extracts a clean single-paragraph excerpt from doc blocks,

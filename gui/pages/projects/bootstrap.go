@@ -437,22 +437,20 @@ func (pg *Page) syncReposFromBridgeLocked(s *state.App) *pendingDiffLoad {
 		}
 	}
 
-	// Prune sessions closed or archived on the backend so they do not linger in active workspace tabs.
 	for _, r := range pg.Repos {
 		for i := len(r.Layout.Sessions) - 1; i >= 0; i-- {
-			sw := r.Layout.Sessions[i]
-			sid := sw.SessionID()
-			if sid != "" && pg.knownBridgeSessions[sid] && !liveIDs[sid] {
-				r.Layout.CloseSession(sid)
-				if pg.SessionUI != nil {
-					sessKey := intSessionKey(sid)
-					if ui := pg.SessionUI[sessKey]; ui != nil {
-						for _, rt := range ui.RightTerminals {
-							pg.closePTYLocked(rt.TermID)
-						}
+			sid := r.Layout.Sessions[i].SessionID()
+			if sid == "" || !pg.knownBridgeSessions[sid] || liveIDs[sid] {
+				continue
+			}
+			r.Layout.CloseSession(sid)
+			if pg.SessionUI != nil {
+				if ui := pg.SessionUI[intSessionKey(sid)]; ui != nil {
+					for _, rt := range ui.RightTerminals {
+						pg.closePTYLocked(rt.TermID)
 					}
-					delete(pg.SessionUI, sessKey)
 				}
+				delete(pg.SessionUI, intSessionKey(sid))
 			}
 		}
 	}

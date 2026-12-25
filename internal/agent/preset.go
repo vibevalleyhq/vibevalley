@@ -209,55 +209,8 @@ func moneyStop(info *protocol.RuntimeInfo, locale string) string {
 	if info == nil {
 		return ""
 	}
-	if info.Usage != nil {
-		switch info.Usage.Status {
-		case protocol.AccountUsageStatusOk:
-			if info.Usage.Ok != nil && len(info.Usage.Ok.Windows) > 0 {
-				groups := groupWindows(info.Usage.Ok.Windows)
-				var exhausted []*protocol.UsageWindow
-				for i := range groups {
-					if w := exhaustedWindow(&groups[i]); w != nil {
-						exhausted = append(exhausted, w)
-					}
-				}
-				if len(groups) > 0 && len(exhausted) == len(groups) {
-					earliest := exhausted[0]
-					earliestAt := int64(math.MaxInt64)
-					if earliest.ResetsAt != nil && *earliest.ResetsAt != 0 {
-						earliestAt = *earliest.ResetsAt
-					}
-					for _, w := range exhausted[1:] {
-						at := int64(math.MaxInt64)
-						if w.ResetsAt != nil && *w.ResetsAt != 0 {
-							at = *w.ResetsAt
-						}
-						if at < earliestAt {
-							earliest = w
-							earliestAt = at
-						}
-					}
-					resets := ""
-					if earliest.ResetsAt != nil && *earliest.ResetsAt != 0 {
-						t := time.UnixMilli(*earliest.ResetsAt).Local()
-						resets = fmt.Sprintf("（%d月%d日 %02d:%02d 重置）", int(t.Month()), t.Day(), t.Hour(), t.Minute())
-					}
-					return fmt.Sprintf("%s 的 %s 额度已用完%s", runtimeLabel(info.Id, locale), earliest.Label, resets)
-				}
-			}
-		case protocol.AccountUsageStatusBalance:
-			if b := info.Usage.Balance; b != nil && len(b.Balances) > 0 {
-				allZero := true
-				for _, item := range b.Balances {
-					if float64(item.Amount) > 0 {
-						allZero = false
-						break
-					}
-				}
-				if !b.Available || allZero {
-					return fmt.Sprintf("%s 余额不足", b.Provider)
-				}
-			}
-		}
+	if reason := usageStopReason(info, locale); reason != "" {
+		return reason
 	}
 	var budget, spent float64
 	if info.Settings.DailyBudget != nil {
@@ -270,6 +223,68 @@ func moneyStop(info *protocol.RuntimeInfo, locale string) string {
 		return fmt.Sprintf("今日花费已达上限（已花 %s / 上限 %s）", yuan(spent), yuan(budget))
 	}
 	return ""
+}
+
+func usageStopReason(info *protocol.RuntimeInfo, locale string) string {
+	if info.Usage == nil {
+		return ""
+	}
+	switch info.Usage.Status {
+	case protocol.AccountUsageStatusOk:
+		return exhaustedWindowReason(info, locale)
+	case protocol.AccountUsageStatusBalance:
+		b := info.Usage.Balance
+		if b == nil || len(b.Balances) == 0 {
+			return ""
+		}
+		allZero := true
+		for _, item := range b.Balances {
+			if float64(item.Amount) > 0 {
+				allZero = false
+				break
+			}
+		}
+		if !b.Available || allZero {
+			return fmt.Sprintf("%s 余额不足", b.Provider)
+		}
+	}
+	return ""
+}
+
+func exhaustedWindowReason(info *protocol.RuntimeInfo, locale string) string {
+	if info.Usage.Ok == nil || len(info.Usage.Ok.Windows) == 0 {
+		return ""
+	}
+	groups := groupWindows(info.Usage.Ok.Windows)
+	var exhausted []*protocol.UsageWindow
+	for i := range groups {
+		if w := exhaustedWindow(&groups[i]); w != nil {
+			exhausted = append(exhausted, w)
+		}
+	}
+	if len(groups) == 0 || len(exhausted) != len(groups) {
+		return ""
+	}
+	earliest := exhausted[0]
+	earliestAt := resetTimeOrMax(earliest)
+	for _, w := range exhausted[1:] {
+		if at := resetTimeOrMax(w); at < earliestAt {
+			earliest, earliestAt = w, at
+		}
+	}
+	resets := ""
+	if earliest.ResetsAt != nil && *earliest.ResetsAt != 0 {
+		t := time.UnixMilli(*earliest.ResetsAt).Local()
+		resets = fmt.Sprintf("（%d月%d日 %02d:%02d 重置）", int(t.Month()), t.Day(), t.Hour(), t.Minute())
+	}
+	return fmt.Sprintf("%s 的 %s 额度已用完%s", runtimeLabel(info.Id, locale), earliest.Label, resets)
+}
+
+func resetTimeOrMax(w *protocol.UsageWindow) int64 {
+	if w.ResetsAt != nil && *w.ResetsAt != 0 {
+		return *w.ResetsAt
+	}
+	return math.MaxInt64
 }
 
 // QuotaLeft returns the best remaining quota percentage across independent window groups.

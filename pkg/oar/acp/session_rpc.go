@@ -509,95 +509,7 @@ func runConnection(
 		default:
 		}
 	} else {
-		sessionID := opened.sessionID
-		shared.setAcpSessionID(sessionID)
-		if opened.title != nil {
-			shared.setSessionTitle(*opened.title, true)
-		}
-		shared.availableModesMu.Lock()
-		shared.availableModes = append([]string(nil), opened.availableModes...)
-		shared.availableModesMu.Unlock()
-		shared.configOptionsMu.Lock()
-		shared.configOptions = append([]json.RawMessage(nil), opened.configOptions...)
-		shared.configOptionsMu.Unlock()
-		shared.imageInput.Store(opened.imageInput)
-
-		select {
-		case ready <- openResult{opened: opened}:
-		case <-readerDone:
-		}
-
-	serveLoop:
-		for {
-			select {
-			case <-readerDone:
-				break serveLoop
-			case cmd := <-shared.commands:
-				switch cmd.kind {
-				case cmdPrompt:
-					if err := dispatchPrompt(connCtx, conn, shared, sessionID, cmd.blocks); err != nil {
-						connErr = err
-						break serveLoop
-					}
-				case cmdSteer:
-					switch {
-					case shared.flavor == FlavorAntigravity:
-						if err := dispatchPrompt(connCtx, conn, shared, sessionID, cmd.blocks); err != nil {
-							connErr = err
-							break serveLoop
-						}
-					case shared.opencodeV2Steer.Load():
-						outcome := dispatchOpencodeV2Steer(connCtx, conn, sessionID, cmd.blocks)
-						if cmd.reply != nil {
-							select {
-							case cmd.reply <- outcome:
-							default:
-							}
-						}
-					default:
-						params := mustMarshalJSON(struct {
-							SessionID string            `json:"sessionId"`
-							Prompt    []json.RawMessage `json:"prompt"`
-						}{
-							SessionID: sessionID,
-							Prompt:    cmd.blocks,
-						})
-						if err := conn.sendNotification("session/steer", params); err != nil {
-							connErr = err
-							break serveLoop
-						}
-					}
-				case cmdSetConfig:
-					cfgCtx, cfgCancel := context.WithTimeout(connCtx, configTimeout)
-					outcome := applyLiveConfig(cfgCtx, conn, shared, sessionID, cmd.model, cmd.effort, cmd.permissionMode)
-					cfgCancel()
-					if cmd.reply != nil {
-						select {
-						case cmd.reply <- outcome:
-						default:
-						}
-					}
-				case cmdCancel:
-					shared.cancelPending()
-					shared.backgroundMu.Lock()
-					shared.background.Clear()
-					shared.backgroundMu.Unlock()
-					cancelOutcome := shared.turn.OnCancel()
-					cancelParams := mustMarshalJSON(struct {
-						SessionID string `json:"sessionId"`
-					}{SessionID: sessionID})
-					if err := conn.sendNotification("session/cancel", cancelParams); err != nil {
-						connErr = err
-						break serveLoop
-					}
-					if cancelOutcome == CancelFinishAborted {
-						shared.turnFinished(core.StopAborted, nil)
-					}
-				case cmdShutdown:
-					break serveLoop
-				}
-			}
-		}
+		connErr = serveACPConnection(connCtx, conn, shared, opened, readerDone, ready)
 	}
 
 	shared.markConnClosed()
@@ -623,4 +535,107 @@ func runConnection(
 	killCancel()
 	<-readerDone
 	shared.proc.FinishExit(shared.corePtr.Load(), message)
+}
+
+func serveACPConnection(
+	connCtx context.Context,
+	conn *jsonRPCConn,
+	shared *acpShared,
+	opened *openedSession,
+	readerDone <-chan struct{},
+	ready chan<- openResult,
+) error {
+	sessionID := opened.sessionID
+	shared.setAcpSessionID(sessionID)
+	if opened.title != nil {
+		shared.setSessionTitle(*opened.title, true)
+	}
+	shared.availableModesMu.Lock()
+	shared.availableModes = append([]string(nil), opened.availableModes...)
+	shared.availableModesMu.Unlock()
+	shared.configOptionsMu.Lock()
+	shared.configOptions = append([]json.RawMessage(nil), opened.configOptions...)
+	shared.configOptionsMu.Unlock()
+	shared.imageInput.Store(opened.imageInput)
+
+	select {
+	case ready <- openResult{opened: opened}:
+	case <-readerDone:
+	}
+
+	for {
+		select {
+		case <-readerDone:
+			return nil
+		case cmd := <-shared.commands:
+			done, err := handleACPCommand(connCtx, conn, shared, sessionID, cmd)
+			if done || err != nil {
+				return err
+			}
+		}
+	}
+}
+
+func handleACPCommand(connCtx context.Context, conn *jsonRPCConn, shared *acpShared, sessionID string, cmd command) (bool, error) {
+	switch cmd.kind {
+	case cmdPrompt:
+		return false, dispatchPrompt(connCtx, conn, shared, sessionID, cmd.blocks)
+	case cmdSteer:
+		return false, handleACPSteer(connCtx, conn, shared, sessionID, cmd)
+	case cmdSetConfig:
+		cfgCtx, cfgCancel := context.WithTimeout(connCtx, configTimeout)
+		outcome := applyLiveConfig(cfgCtx, conn, shared, sessionID, cmd.model, cmd.effort, cmd.permissionMode)
+		cfgCancel()
+		if cmd.reply != nil {
+			select {
+			case cmd.reply <- outcome:
+			default:
+			}
+		}
+		return false, nil
+	case cmdCancel:
+		shared.cancelPending()
+		shared.backgroundMu.Lock()
+		shared.background.Clear()
+		shared.backgroundMu.Unlock()
+		cancelOutcome := shared.turn.OnCancel()
+		cancelParams := mustMarshalJSON(struct {
+			SessionID string `json:"sessionId"`
+		}{SessionID: sessionID})
+		if err := conn.sendNotification("session/cancel", cancelParams); err != nil {
+			return false, err
+		}
+		if cancelOutcome == CancelFinishAborted {
+			shared.turnFinished(core.StopAborted, nil)
+		}
+		return false, nil
+	case cmdShutdown:
+		return true, nil
+	}
+	return false, nil
+}
+
+func handleACPSteer(connCtx context.Context, conn *jsonRPCConn, shared *acpShared, sessionID string, cmd command) error {
+	switch {
+	case shared.flavor == FlavorAntigravity:
+		return dispatchPrompt(connCtx, conn, shared, sessionID, cmd.blocks)
+	case shared.opencodeV2Steer.Load():
+		outcome := dispatchOpencodeV2Steer(connCtx, conn, sessionID, cmd.blocks)
+		if cmd.reply != nil {
+			select {
+			case cmd.reply <- outcome:
+			default:
+			}
+		}
+		return nil
+	default:
+		params := mustMarshalJSON(struct {
+			SessionID string            `json:"sessionId"`
+			Prompt    []json.RawMessage `json:"prompt"`
+		}{
+			SessionID: sessionID,
+			Prompt:    cmd.blocks,
+		})
+		return conn.sendNotification("session/steer", params)
+	}
 }

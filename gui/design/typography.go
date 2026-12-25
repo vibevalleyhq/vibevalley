@@ -1,6 +1,8 @@
 package design
 
 import (
+	"strings"
+
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 )
@@ -118,3 +120,12 @@ func FontSans() style.Attr { return style.Font(DefaultTypography.Sans) }
 
 // FontMono returns the canonical monospace font-family style attribute from DefaultTypography.
 func FontMono() style.Attr { return style.Font(DefaultTypography.Mono) }
+
+// FontMonoPreview returns a monospace preview font-family attribute with CJK and monospace fallbacks.
+func FontMonoPreview(family string) style.Attr {
+	family = strings.TrimSpace(family)
+	if family == "" {
+		return style.Font("PingFang SC, Menlo, monospace") //cse:allow raw-font font picker CJK preview fallback
+	}
+	return style.Font(family + ", PingFang SC, Menlo, monospace")
+}

@@ -121,152 +121,155 @@ func parseEventModelingModel(src string, ctx *parseContext) (diagramModel, *Erro
 			}
 		case "data":
 			// `data Name [`lang`] { ... }`
-			if len(fields) >= 2 {
-				name := fields[1]
-				var body strings.Builder
-				if _, afterRaw, ok := strings.Cut(line, "{"); ok {
-					after := strings.TrimSpace(afterRaw)
-					if before, ok := strings.CutSuffix(after, "}"); ok {
-						body.WriteString(strings.TrimSpace(before))
-					} else {
-						if after != "" {
-							body.WriteString(after + "\n")
-						}
-						for i+1 < len(lines) {
-							i++
-							ln := strings.TrimSpace(lines[i])
-							if ln == "}" {
-								break
-							}
-							body.WriteString(ln + "\n")
-						}
-					}
-				}
-				m.dataBlocks[name] = strings.TrimSpace(body.String())
+			if len(fields) < 2 {
+				continue
 			}
+			var body string
+			body, i = emConsumeBraceBlock(lines, i, line, "\n")
+			m.dataBlocks[fields[1]] = body
 		case "note":
-			if len(fields) >= 2 {
-				target := fields[1]
-				var body strings.Builder
-				if _, afterRaw, ok := strings.Cut(line, "{"); ok {
-					after := strings.TrimSpace(afterRaw)
-					if before, ok := strings.CutSuffix(after, "}"); ok {
-						body.WriteString(strings.TrimSpace(before))
-					} else {
-						if after != "" {
-							body.WriteString(after + "\n")
-						}
-						for i+1 < len(lines) {
-							i++
-							ln := strings.TrimSpace(lines[i])
-							if ln == "}" {
-								break
-							}
-							body.WriteString(ln + " ")
-						}
-					}
-				}
-				m.notes = append(m.notes, emNote{targetID: target, body: strings.TrimSpace(body.String())})
+			if len(fields) < 2 {
+				continue
 			}
+			var body string
+			body, i = emConsumeBraceBlock(lines, i, line, " ")
+			m.notes = append(m.notes, emNote{targetID: fields[1], body: body})
 		case "gwt":
-			target := ""
-			if len(fields) >= 2 {
-				target = fields[1]
-			}
-			spec := &emGWT{targetID: target}
-			for i+1 < len(lines) {
-				next := strings.TrimSpace(lines[i+1])
-				if next == "" {
-					break
-				}
-				nf := strings.Fields(next)
-				nkw := strings.ToLower(nf[0])
-				if nkw == "given" || nkw == "when" || nkw == "then" {
-					rest := strings.TrimSpace(next[len(nf[0]):])
-					switch nkw {
-					case "given":
-						spec.given = append(spec.given, rest)
-					case "when":
-						spec.when = append(spec.when, rest)
-					case "then":
-						spec.then = append(spec.then, rest)
-					}
-					i++
-					continue
-				}
-				break
-			}
+			var spec *emGWT
+			spec, i = emConsumeGWT(lines, i, fields)
 			m.gwts = append(m.gwts, spec)
 		case "tf", "rf":
 			if len(fields) < 3 {
 				continue
 			}
-			id := fields[1]
-			if _, dup := m.byID[id]; dup {
-				return nil, newError("duplicate event modeling id: "+id, ErrorSemantic).WithDiagramType(DiagramEventModeling)
+			if err := emParseFrame(m, kw, line, fields); err != nil {
+				return nil, err
 			}
-			// Extract inline `{ props }` and `[[DataRef]]` before splitting tokens
-			rest := strings.TrimSpace(line[strings.Index(line, id)+len(id):])
-			props := ""
-			if lb := strings.Index(rest, "{"); lb >= 0 {
-				if rb := strings.LastIndex(rest, "}"); rb > lb {
-					props = strings.TrimSpace(rest[lb+1 : rb])
-					rest = strings.TrimSpace(rest[:lb] + " " + rest[rb+1:])
-				}
-			}
-			dataRef := ""
-			if lb := strings.Index(rest, "[["); lb >= 0 {
-				if rb := strings.Index(rest[lb+2:], "]]"); rb >= 0 {
-					dataRef = strings.TrimSpace(rest[lb+2 : lb+2+rb])
-					rest = strings.TrimSpace(rest[:lb] + " " + rest[lb+2+rb+2:])
-				}
-			}
-			// Split `->> target` relations
-			parts := strings.Split(rest, "->>")
-			headFields := strings.Fields(strings.TrimSpace(parts[0]))
-			kind := "evt"
-			rawName := ""
-			if len(headFields) >= 2 {
-				k := strings.ToLower(headFields[0])
-				switch k {
-				case "ui", "cmd", "evt", "rmo", "pcr":
-					kind = k
-					rawName = strings.Join(headFields[1:], " ")
-				default:
-					rawName = strings.Join(headFields, " ")
-				}
-			} else if len(headFields) == 1 {
-				rawName = headFields[0]
-			}
-			entity, name := "", rawName
-			if e, n, ok := strings.Cut(rawName, "."); ok {
-				entity, name = e, n
-			}
-			var targets []string
-			for _, p := range parts[1:] {
-				for tf := range strings.FieldsSeq(p) {
-					targets = append(targets, tf)
-				}
-			}
-			box := &emBox{
-				id:       id,
-				frame:    kw,
-				kind:     kind,
-				entity:   entity,
-				name:     name,
-				props:    props,
-				dataRef:  dataRef,
-				targets:  targets,
-				colIndex: len(m.boxes),
-			}
-			m.boxes = append(m.boxes, box)
-			m.byID[id] = box
 		}
 	}
 	if !started {
 		return nil, syntaxError(DiagramEventModeling, src, 0, "Expected eventmodeling header", false, ctx.Origin)
 	}
 	return m, nil
+}
+
+func emConsumeBraceBlock(lines []string, i int, line, joiner string) (string, int) {
+	var body strings.Builder
+	_, afterRaw, ok := strings.Cut(line, "{")
+	if !ok {
+		return "", i
+	}
+	after := strings.TrimSpace(afterRaw)
+	if before, closed := strings.CutSuffix(after, "}"); closed {
+		return strings.TrimSpace(before), i
+	}
+	if after != "" {
+		body.WriteString(after + "\n")
+	}
+	for i+1 < len(lines) {
+		i++
+		ln := strings.TrimSpace(lines[i])
+		if ln == "}" {
+			break
+		}
+		body.WriteString(ln + joiner)
+	}
+	return strings.TrimSpace(body.String()), i
+}
+
+func emConsumeGWT(lines []string, i int, fields []string) (*emGWT, int) {
+	target := ""
+	if len(fields) >= 2 {
+		target = fields[1]
+	}
+	spec := &emGWT{targetID: target}
+	for i+1 < len(lines) {
+		next := strings.TrimSpace(lines[i+1])
+		if next == "" {
+			break
+		}
+		nf := strings.Fields(next)
+		nkw := strings.ToLower(nf[0])
+		if nkw != "given" && nkw != "when" && nkw != "then" {
+			break
+		}
+		rest := strings.TrimSpace(next[len(nf[0]):])
+		switch nkw {
+		case "given":
+			spec.given = append(spec.given, rest)
+		case "when":
+			spec.when = append(spec.when, rest)
+		case "then":
+			spec.then = append(spec.then, rest)
+		}
+		i++
+	}
+	return spec, i
+}
+
+func emParseFrame(m *eventModelingModel, kw, line string, fields []string) *Error {
+	id := fields[1]
+	if _, dup := m.byID[id]; dup {
+		return newError("duplicate event modeling id: "+id, ErrorSemantic).WithDiagramType(DiagramEventModeling)
+	}
+	// Extract inline `{ props }` and `[[DataRef]]` before splitting tokens.
+	rest := strings.TrimSpace(line[strings.Index(line, id)+len(id):])
+	props := ""
+	if lb := strings.Index(rest, "{"); lb >= 0 {
+		if rb := strings.LastIndex(rest, "}"); rb > lb {
+			props = strings.TrimSpace(rest[lb+1 : rb])
+			rest = strings.TrimSpace(rest[:lb] + " " + rest[rb+1:])
+		}
+	}
+	dataRef := ""
+	if lb := strings.Index(rest, "[["); lb >= 0 {
+		if rb := strings.Index(rest[lb+2:], "]]"); rb >= 0 {
+			dataRef = strings.TrimSpace(rest[lb+2 : lb+2+rb])
+			rest = strings.TrimSpace(rest[:lb] + " " + rest[lb+2+rb+2:])
+		}
+	}
+	parts := strings.Split(rest, "->>")
+	headFields := strings.Fields(strings.TrimSpace(parts[0]))
+	kind, rawName := emFrameKindAndName(headFields)
+	entity, name := "", rawName
+	if e, n, ok := strings.Cut(rawName, "."); ok {
+		entity, name = e, n
+	}
+	var targets []string
+	for _, p := range parts[1:] {
+		for tf := range strings.FieldsSeq(p) {
+			targets = append(targets, tf)
+		}
+	}
+	box := &emBox{
+		id:       id,
+		frame:    kw,
+		kind:     kind,
+		entity:   entity,
+		name:     name,
+		props:    props,
+		dataRef:  dataRef,
+		targets:  targets,
+		colIndex: len(m.boxes),
+	}
+	m.boxes = append(m.boxes, box)
+	m.byID[id] = box
+	return nil
+}
+
+func emFrameKindAndName(headFields []string) (kind, rawName string) {
+	if len(headFields) == 0 {
+		return "evt", ""
+	}
+	if len(headFields) == 1 {
+		return "evt", headFields[0]
+	}
+	switch k := strings.ToLower(headFields[0]); k {
+	case "ui", "cmd", "evt", "rmo", "pcr":
+		return k, strings.Join(headFields[1:], " ")
+	default:
+		return "evt", strings.Join(headFields, " ")
+	}
 }
 
 func emLaneForKind(kind string) (row int, label string) {

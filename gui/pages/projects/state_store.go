@@ -325,38 +325,39 @@ func (pg *Page) applyLoadedPersistedState(s *state.App, loaded persistedLoadResu
 	if len(savedLayouts) > 0 {
 		pg.savedLayoutsByPath = savedLayouts
 		for _, r := range pg.Repos {
-			if l, ok := savedLayouts[filepath.Clean(r.Path)]; ok && len(l.Sessions) > 0 {
-				prevSessions := r.Layout.Sessions
-				r.Layout = l.Clone()
-				var savedActiveSID string
-				if activeSW := r.Layout.ActiveSessionPtr(); activeSW != nil && activeSW.SessionID() != "" {
-					savedActiveSID = activeSW.SessionID()
-				}
-				// Preserve any live sessions already discovered before persistence finished loading.
-				for _, sw := range prevSessions {
-					sid := sw.SessionID()
-					if sid == "" {
-						continue
-					}
-					if existing := r.Layout.SessionPtr(sid); existing != nil {
-						if sw.Title != nil && *sw.Title != "" {
-							tCopy := *sw.Title
-							existing.Title = &tCopy
-						}
-						continue
-					}
-					var titlePtr *string
-					if sw.Title != nil {
-						tCopy := *sw.Title
-						titlePtr = &tCopy
-					}
-					r.Layout.OpenChatSession(sid, sw.Runtime, sw.CWD(), titlePtr)
-				}
-				if savedActiveSID != "" {
-					r.Layout.Activate(savedActiveSID)
-				}
-				pg.SyncedRepoKeys = ""
+			l, ok := savedLayouts[filepath.Clean(r.Path)]
+			if !ok || len(l.Sessions) == 0 {
+				continue
 			}
+			prevSessions := r.Layout.Sessions
+			r.Layout = l.Clone()
+			var savedActiveSID string
+			if activeSW := r.Layout.ActiveSessionPtr(); activeSW != nil {
+				savedActiveSID = activeSW.SessionID()
+			}
+			// Preserve any live sessions already discovered before persistence finished loading.
+			for _, sw := range prevSessions {
+				sid := sw.SessionID()
+				if sid == "" {
+					continue
+				}
+				var titlePtr *string
+				if sw.Title != nil && *sw.Title != "" {
+					tCopy := *sw.Title
+					titlePtr = &tCopy
+				}
+				if existing := r.Layout.SessionPtr(sid); existing != nil {
+					if titlePtr != nil {
+						existing.Title = titlePtr
+					}
+					continue
+				}
+				r.Layout.OpenChatSession(sid, sw.Runtime, sw.CWD(), titlePtr)
+			}
+			if savedActiveSID != "" {
+				r.Layout.Activate(savedActiveSID)
+			}
+			pg.SyncedRepoKeys = ""
 		}
 	}
 	if hasEnv {

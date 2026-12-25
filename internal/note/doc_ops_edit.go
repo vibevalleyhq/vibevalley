@@ -158,69 +158,7 @@ func mergeBackwardInList(blocks []protocol.DocBlock, blockID string) ([]protocol
 		}
 	}
 	if idx >= 0 {
-		cur := &blocks[idx]
-		var prev *protocol.DocBlock
-		var prevTB *textBlock
-		if idx > 0 {
-			prev = &blocks[idx-1]
-			tb := textBlockKind(prev)
-			prevTB = &tb
-		}
-		curText, _ := textHolderText(cur)
-		switch backspaceAtStartRule(textBlockKind(cur), prevTB, curText == "") {
-		case backspaceBecomeParagraph:
-			next := deepCloneDocBlocks(blocks)
-			var kids *[]protocol.DocBlock
-			if cur.Children != nil {
-				cp := deepCloneDocBlocks(*cur.Children)
-				kids = &cp
-			}
-			next[idx] = protocol.DocBlock{
-				ID:       cur.ID,
-				Kind:     protocol.BlockKind{Type: protocol.BlockKindTypeProse, Prose: &protocol.BlockText{Text: curText}},
-				Children: kids,
-			}
-			return next, &BlockFocus{
-				BlockID: cur.ID,
-				Caret:   &FocusCaret{Kind: FocusCaretOffset, Offset: 0},
-			}
-		case backspaceJoinPrevious:
-			if prev != nil {
-				if prevText, ok := textHolderText(prev); ok {
-					joinOffset := uint32(utf16Len(prevText))
-					mergedPrev := deepCloneDocBlock(*prev)
-					setTextHolderText(&mergedPrev, prevText+curText)
-					if cur.Children != nil && len(*cur.Children) > 0 {
-						var ch []protocol.DocBlock
-						if mergedPrev.Children != nil {
-							ch = append(ch, *mergedPrev.Children...)
-						}
-						ch = append(ch, deepCloneDocBlocks(*cur.Children)...)
-						mergedPrev.Children = &ch
-					}
-					out := make([]protocol.DocBlock, 0, len(blocks)-1)
-					out = append(out, deepCloneDocBlocks(blocks[:idx-1])...)
-					out = append(out, mergedPrev)
-					out = append(out, deepCloneDocBlocks(blocks[idx+1:])...)
-					return out, &BlockFocus{
-						BlockID: prev.ID,
-						Caret:   &FocusCaret{Kind: FocusCaretOffset, Offset: joinOffset},
-					}
-				}
-			}
-		case backspaceRemoveEmpty:
-			if prev != nil {
-				out := make([]protocol.DocBlock, 0, len(blocks)-1)
-				out = append(out, deepCloneDocBlocks(blocks[:idx])...)
-				out = append(out, deepCloneDocBlocks(blocks[idx+1:])...)
-				return out, &BlockFocus{
-					BlockID: prev.ID,
-					Caret:   &FocusCaret{Kind: FocusCaretEnd},
-				}
-			}
-		case backspaceNothing:
-		}
-		return deepCloneDocBlocks(blocks), nil
+		return mergeBackwardAtIndex(blocks, idx)
 	}
 
 	var focus *BlockFocus
@@ -237,6 +175,76 @@ func mergeBackwardInList(blocks []protocol.DocBlock, blockID string) ([]protocol
 		out[i] = next
 	}
 	return out, focus
+}
+
+func mergeBackwardAtIndex(blocks []protocol.DocBlock, idx int) ([]protocol.DocBlock, *BlockFocus) {
+	cur := &blocks[idx]
+	var prev *protocol.DocBlock
+	var prevTB *textBlock
+	if idx > 0 {
+		prev = &blocks[idx-1]
+		tb := textBlockKind(prev)
+		prevTB = &tb
+	}
+	curText, _ := textHolderText(cur)
+	switch backspaceAtStartRule(textBlockKind(cur), prevTB, curText == "") {
+	case backspaceBecomeParagraph:
+		next := deepCloneDocBlocks(blocks)
+		var kids *[]protocol.DocBlock
+		if cur.Children != nil {
+			cp := deepCloneDocBlocks(*cur.Children)
+			kids = &cp
+		}
+		next[idx] = protocol.DocBlock{
+			ID:       cur.ID,
+			Kind:     protocol.BlockKind{Type: protocol.BlockKindTypeProse, Prose: &protocol.BlockText{Text: curText}},
+			Children: kids,
+		}
+		return next, &BlockFocus{
+			BlockID: cur.ID,
+			Caret:   &FocusCaret{Kind: FocusCaretOffset, Offset: 0},
+		}
+	case backspaceJoinPrevious:
+		if prev == nil {
+			break
+		}
+		prevText, ok := textHolderText(prev)
+		if !ok {
+			break
+		}
+		joinOffset := uint32(utf16Len(prevText))
+		mergedPrev := deepCloneDocBlock(*prev)
+		setTextHolderText(&mergedPrev, prevText+curText)
+		if cur.Children != nil && len(*cur.Children) > 0 {
+			var ch []protocol.DocBlock
+			if mergedPrev.Children != nil {
+				ch = append(ch, *mergedPrev.Children...)
+			}
+			ch = append(ch, deepCloneDocBlocks(*cur.Children)...)
+			mergedPrev.Children = &ch
+		}
+		out := make([]protocol.DocBlock, 0, len(blocks)-1)
+		out = append(out, deepCloneDocBlocks(blocks[:idx-1])...)
+		out = append(out, mergedPrev)
+		out = append(out, deepCloneDocBlocks(blocks[idx+1:])...)
+		return out, &BlockFocus{
+			BlockID: prev.ID,
+			Caret:   &FocusCaret{Kind: FocusCaretOffset, Offset: joinOffset},
+		}
+	case backspaceRemoveEmpty:
+		if prev == nil {
+			break
+		}
+		out := make([]protocol.DocBlock, 0, len(blocks)-1)
+		out = append(out, deepCloneDocBlocks(blocks[:idx])...)
+		out = append(out, deepCloneDocBlocks(blocks[idx+1:])...)
+		return out, &BlockFocus{
+			BlockID: prev.ID,
+			Caret:   &FocusCaret{Kind: FocusCaretEnd},
+		}
+	case backspaceNothing:
+	}
+	return deepCloneDocBlocks(blocks), nil
 }
 
 // ReplaceBlockWithMany replaces targetID with one or more blocks while preserving optional beforeText / afterText.

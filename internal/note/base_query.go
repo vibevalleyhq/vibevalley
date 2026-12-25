@@ -540,69 +540,9 @@ func projectBaseViewDocImpl(
 		sheet = &doc.Sheets[0]
 	}
 
-	fallbackView := protocol.BaseViewConfig{
-		ID:   "default",
-		Name: "Table",
-		Kind: protocol.BaseViewKindTable,
-	}
-
-	var view protocol.BaseViewConfig
-	reqViewID := ""
-	if req.ViewId != nil {
-		reqViewID = strings.TrimSpace(*req.ViewId)
-	}
-	if reqViewID != "" {
-		foundExact := false
-		for i := range sheet.Views {
-			if sheet.Views[i].ID == reqViewID {
-				view = sheet.Views[i]
-				foundExact = true
-				break
-			}
-		}
-		if !foundExact {
-			requestedKind, isKind := protocol.ParseBaseViewKind(reqViewID)
-			if !isKind {
-				return protocol.BaseViewSnapshot{}, noteNotFoundErr(fmt.Sprintf("view %s not found", reqViewID))
-			}
-			foundByKind := false
-			for i := range sheet.Views {
-				if sheet.Views[i].Kind == requestedKind {
-					view = sheet.Views[i]
-					foundByKind = true
-					break
-				}
-			}
-			if !foundByKind {
-				baseCfg := fallbackView
-				if len(sheet.Views) > 0 {
-					baseCfg = sheet.Views[0]
-				}
-				defaultGroupBy := baseCfg.GroupBy
-				if requestedKind == protocol.BaseViewKindBoard {
-					var foundGB *string
-					for i := range sheet.Views {
-						if sheet.Views[i].GroupBy != nil {
-							foundGB = sheet.Views[i].GroupBy
-							break
-						}
-					}
-					if foundGB != nil {
-						defaultGroupBy = foundGB
-					} else {
-						defaultGroupBy = defaultBoardGroupColumn(sheet.Columns)
-					}
-				}
-				view = baseCfg
-				view.ID = reqViewID
-				view.Kind = requestedKind
-				view.GroupBy = defaultGroupBy
-			}
-		}
-	} else if len(sheet.Views) > 0 {
-		view = sheet.Views[0]
-	} else {
-		view = fallbackView
+	view, err := resolveBaseViewConfig(sheet, req.ViewId)
+	if err != nil {
+		return protocol.BaseViewSnapshot{}, err
 	}
 
 	hiddenSet := make(map[string]struct{})
@@ -747,4 +687,60 @@ func projectBaseViewDocImpl(
 		TotalRows:       uint32(len(rows)),
 		Timeline:        timeline,
 	}, nil
+}
+
+func resolveBaseViewConfig(sheet *protocol.BaseSheet, rawViewID *string) (protocol.BaseViewConfig, error) {
+	fallbackView := protocol.BaseViewConfig{
+		ID:   "default",
+		Name: "Table",
+		Kind: protocol.BaseViewKindTable,
+	}
+	reqViewID := ""
+	if rawViewID != nil {
+		reqViewID = strings.TrimSpace(*rawViewID)
+	}
+	if reqViewID == "" {
+		if len(sheet.Views) > 0 {
+			return sheet.Views[0], nil
+		}
+		return fallbackView, nil
+	}
+	for i := range sheet.Views {
+		if sheet.Views[i].ID == reqViewID {
+			return sheet.Views[i], nil
+		}
+	}
+	requestedKind, isKind := protocol.ParseBaseViewKind(reqViewID)
+	if !isKind {
+		return protocol.BaseViewConfig{}, noteNotFoundErr(fmt.Sprintf("view %s not found", reqViewID))
+	}
+	for i := range sheet.Views {
+		if sheet.Views[i].Kind == requestedKind {
+			return sheet.Views[i], nil
+		}
+	}
+	baseCfg := fallbackView
+	if len(sheet.Views) > 0 {
+		baseCfg = sheet.Views[0]
+	}
+	defaultGroupBy := baseCfg.GroupBy
+	if requestedKind == protocol.BaseViewKindBoard {
+		var foundGB *string
+		for i := range sheet.Views {
+			if sheet.Views[i].GroupBy != nil {
+				foundGB = sheet.Views[i].GroupBy
+				break
+			}
+		}
+		if foundGB != nil {
+			defaultGroupBy = foundGB
+		} else {
+			defaultGroupBy = defaultBoardGroupColumn(sheet.Columns)
+		}
+	}
+	view := baseCfg
+	view.ID = reqViewID
+	view.Kind = requestedKind
+	view.GroupBy = defaultGroupBy
+	return view, nil
 }

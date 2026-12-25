@@ -117,45 +117,7 @@ func buildFoothills() *mesh.Mesh {
 		x, z, r, h := site[0], site[1], site[2], site[3]
 		mesh.AddCylinder(m, x, -.25, z, r*1.1, r*1.09, .09, 13, c(0x66ab9c), c(0x47867e))
 		for j, spur := range [...][4]float32{{-.42, .18, .55, .72}, {.32, -.28, .58, .63}, {0, 0, .69, 1}, {.43, .22, .39, .42}} {
-			base := v(x+spur[0]*r, -.17, z+spur[1]*r)
-			height := h * spur[3]
-			radius := r * spur[2]
-			offset := v(-.18*radius, height, .08*radius)
-			if i%2 == 0 {
-				offset.X, offset.Z = -offset.Z, offset.X
-			}
-			var prev [8]math3d.Vec3
-			for tier, profile := range [...][2]float32{{0, 1}, {.28, .76}, {.79, .48}, {.96, .35}} {
-				var ring [8]math3d.Vec3
-				for k := range ring {
-					a := float32(k)*math.Pi/4 + .19*float32(i+j)
-					t := profile[0] + .024*float32((k*7+j)%4)
-					d := radius * profile[1] * (.8 + .078*float32((k*5+i+j)%5))
-					ring[k] = base.Add(offset.Mul(t)).Add(v(d, 0, 0).RotateY(a))
-					if tier == 0 {
-						ring[k].Y = -.17
-					}
-				}
-				if tier > 0 {
-					for k, a := range prev {
-						n := (k + 1) % len(ring)
-						rock := c(0x436f77).Mix(c(0x89a697), .106*float32((k*5+i*3+j)%7))
-						if tier == 3 || (k+j)%5 == 0 {
-							rock = rock.Mix(c(0x619261), .72)
-						}
-						m.AddTri(a, prev[n], ring[n], rock)
-						m.AddTri(a, ring[n], ring[k], rock.Mul(1.07))
-					}
-				}
-				prev = ring
-			}
-			top := base.Add(offset.Mul(1.064))
-			for k, a := range prev {
-				m.AddTri(a, prev[(k+1)%len(prev)], top, c(0x8ca657))
-			}
-			if j == 0 || j == 2 && i%2 == 0 {
-				ridgePine(m, top, .38*radius, i+j)
-			}
+			addFoothillSpur(m, i, j, x, z, r, h, spur)
 		}
 		for k := range 16 {
 			sn, cs := math.Sincos(float64(k)*.215 - .7)
@@ -168,6 +130,48 @@ func buildFoothills() *mesh.Mesh {
 		}
 	}
 	return m
+}
+
+func addFoothillSpur(m *mesh.Mesh, i, j int, x, z, r, h float32, spur [4]float32) {
+	c, v := math3d.HexRGB, math3d.V3
+	base := v(x+spur[0]*r, -.17, z+spur[1]*r)
+	height, radius := h*spur[3], r*spur[2]
+	offset := v(-.18*radius, height, .08*radius)
+	if i%2 == 0 {
+		offset.X, offset.Z = -offset.Z, offset.X
+	}
+	var prev [8]math3d.Vec3
+	for tier, profile := range [...][2]float32{{0, 1}, {.28, .76}, {.79, .48}, {.96, .35}} {
+		var ring [8]math3d.Vec3
+		for k := range ring {
+			a := float32(k)*math.Pi/4 + .19*float32(i+j)
+			t := profile[0] + .024*float32((k*7+j)%4)
+			d := radius * profile[1] * (.8 + .078*float32((k*5+i+j)%5))
+			ring[k] = base.Add(offset.Mul(t)).Add(v(d, 0, 0).RotateY(a))
+			if tier == 0 {
+				ring[k].Y = -.17
+			}
+		}
+		if tier > 0 {
+			for k, a := range prev {
+				n := (k + 1) % len(ring)
+				rock := c(0x436f77).Mix(c(0x89a697), .106*float32((k*5+i*3+j)%7))
+				if tier == 3 || (k+j)%5 == 0 {
+					rock = rock.Mix(c(0x619261), .72)
+				}
+				m.AddTri(a, prev[n], ring[n], rock)
+				m.AddTri(a, ring[n], ring[k], rock.Mul(1.07))
+			}
+		}
+		prev = ring
+	}
+	top := base.Add(offset.Mul(1.064))
+	for k, a := range prev {
+		m.AddTri(a, prev[(k+1)%len(prev)], top, c(0x8ca657))
+	}
+	if j == 0 || j == 2 && i%2 == 0 {
+		ridgePine(m, top, .38*radius, i+j)
+	}
 }
 
 // Cluster flattened fans of needles along the trunk, with the highest

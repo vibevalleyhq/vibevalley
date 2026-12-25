@@ -31,24 +31,30 @@ func resolveDispatchMeta(meta *RemoteDispatchMeta, mcpServers []oarcore.McpServe
 		resolved.McpSessionToken = nonEmptyPtr(meta.McpSessionToken)
 	}
 	if resolved.McpSessionToken == nil {
-		for _, srv := range mcpServers {
-			if srv.Kind == oarcore.McpServerHttp && srv.Name == "vibevalley" {
-				for _, h := range srv.Headers {
-					if strings.EqualFold(h.Key, "authorization") {
-						fields := strings.Fields(h.Value)
-						if len(fields) >= 2 && strings.EqualFold(fields[0], "bearer") {
-							tok := strings.TrimSpace(fields[1])
-							if tok != "" {
-								resolved.McpSessionToken = &tok
-								break
-							}
-						}
-					}
-				}
+		resolved.McpSessionToken = extractMCPBearerToken(mcpServers)
+	}
+	return resolved
+}
+
+func extractMCPBearerToken(mcpServers []oarcore.McpServer) *string {
+	for _, srv := range mcpServers {
+		if srv.Kind != oarcore.McpServerHttp || srv.Name != "vibevalley" {
+			continue
+		}
+		for _, h := range srv.Headers {
+			if !strings.EqualFold(h.Key, "authorization") {
+				continue
+			}
+			fields := strings.Fields(h.Value)
+			if len(fields) < 2 || !strings.EqualFold(fields[0], "bearer") {
+				continue
+			}
+			if tok := strings.TrimSpace(fields[1]); tok != "" {
+				return &tok
 			}
 		}
 	}
-	return resolved
+	return nil
 }
 
 func renderContent(blocks []oarcore.ContentBlock) string {

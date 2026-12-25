@@ -195,36 +195,7 @@ func applyDocMutationOpsImpl(blocks []protocol.DocBlock, ops []protocol.DocMutat
 			cleaned := findAndRemoveBlock(cur, ins.Block.ID).Blocks
 			if ins.ParentId != nil {
 				cur = ReplaceBlockByID(cleaned, *ins.ParentId, func(parent *protocol.DocBlock) protocol.DocBlock {
-					updated := deepCloneDocBlock(*parent)
-					var children []protocol.DocBlock
-					if updated.Children != nil {
-						children = append(children, *updated.Children...)
-					}
-					if ins.AfterBlockId != nil {
-						pos := -1
-						for i := range children {
-							if children[i].ID == *ins.AfterBlockId {
-								pos = i
-								break
-							}
-						}
-						if pos >= 0 {
-							rebuilt := make([]protocol.DocBlock, 0, len(children)+1)
-							rebuilt = append(rebuilt, children[:pos+1]...)
-							rebuilt = append(rebuilt, deepCloneDocBlock(ins.Block))
-							rebuilt = append(rebuilt, children[pos+1:]...)
-							children = rebuilt
-						} else {
-							children = append(children, deepCloneDocBlock(ins.Block))
-						}
-					} else {
-						rebuilt := make([]protocol.DocBlock, 0, len(children)+1)
-						rebuilt = append(rebuilt, deepCloneDocBlock(ins.Block))
-						rebuilt = append(rebuilt, children...)
-						children = rebuilt
-					}
-					updated.Children = &children
-					return updated
+					return insertChildIntoParent(parent, ins.Block, ins.AfterBlockId)
 				})
 			} else if ins.AfterBlockId != nil {
 				cur = InsertBlockAfter(cleaned, ins.AfterBlockId, ins.Block)
@@ -313,4 +284,37 @@ func filterSlashCommandIndices(candidates [][]string, query string, matcher func
 		}
 	}
 	return out
+}
+
+func insertChildIntoParent(parent *protocol.DocBlock, blk protocol.DocBlock, afterID *string) protocol.DocBlock {
+	updated := deepCloneDocBlock(*parent)
+	var children []protocol.DocBlock
+	if updated.Children != nil {
+		children = append(children, *updated.Children...)
+	}
+	if afterID == nil {
+		rebuilt := make([]protocol.DocBlock, 0, len(children)+1)
+		rebuilt = append(rebuilt, deepCloneDocBlock(blk))
+		rebuilt = append(rebuilt, children...)
+		updated.Children = &rebuilt
+		return updated
+	}
+	pos := -1
+	for i := range children {
+		if children[i].ID == *afterID {
+			pos = i
+			break
+		}
+	}
+	if pos < 0 {
+		children = append(children, deepCloneDocBlock(blk))
+		updated.Children = &children
+		return updated
+	}
+	rebuilt := make([]protocol.DocBlock, 0, len(children)+1)
+	rebuilt = append(rebuilt, children[:pos+1]...)
+	rebuilt = append(rebuilt, deepCloneDocBlock(blk))
+	rebuilt = append(rebuilt, children[pos+1:]...)
+	updated.Children = &rebuilt
+	return updated
 }

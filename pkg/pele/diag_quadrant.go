@@ -90,28 +90,8 @@ func parseQuadrantModel(src string, ctx *parseContext) (diagramModel, *Error) {
 		case "classdef":
 			continue
 		default:
-			// Point: `Alpha: [0.25, 0.85]`
-			if namePart, rhs, ok := strings.Cut(line, ":"); ok {
-				if lb := strings.Index(rhs, "["); lb >= 0 {
-					if rb := strings.Index(rhs[lb:], "]"); rb > 0 {
-						parts := strings.Split(rhs[lb+1:lb+rb], ",")
-						if len(parts) >= 2 {
-							x, err1 := strconv.ParseFloat(strings.TrimSpace(parts[0]), 64)
-							y, err2 := strconv.ParseFloat(strings.TrimSpace(parts[1]), 64)
-							if err1 == nil && err2 == nil {
-								name := namePart
-								if before, _, hasCls := strings.Cut(name, ":::"); hasCls {
-									name = before
-								}
-								m.points = append(m.points, quadrantPoint{
-									label: strings.Trim(strings.TrimSpace(name), `"`),
-									x:     min(1.0, max(0.0, x)),
-									y:     min(1.0, max(0.0, y)),
-								})
-							}
-						}
-					}
-				}
+			if pt, ok := parseQuadrantPoint(line); ok {
+				m.points = append(m.points, pt)
 			}
 		}
 	}
@@ -119,6 +99,40 @@ func parseQuadrantModel(src string, ctx *parseContext) (diagramModel, *Error) {
 		return nil, syntaxError(DiagramQuadrantChart, src, 0, "Expected quadrantChart header", false, ctx.Origin)
 	}
 	return m, nil
+}
+
+// parseQuadrantPoint parses a point line like `Alpha: [0.25, 0.85]`.
+func parseQuadrantPoint(line string) (quadrantPoint, bool) {
+	namePart, rhs, ok := strings.Cut(line, ":")
+	if !ok {
+		return quadrantPoint{}, false
+	}
+	lb := strings.Index(rhs, "[")
+	if lb < 0 {
+		return quadrantPoint{}, false
+	}
+	rb := strings.Index(rhs[lb:], "]")
+	if rb <= 0 {
+		return quadrantPoint{}, false
+	}
+	parts := strings.Split(rhs[lb+1:lb+rb], ",")
+	if len(parts) < 2 {
+		return quadrantPoint{}, false
+	}
+	x, err1 := strconv.ParseFloat(strings.TrimSpace(parts[0]), 64)
+	y, err2 := strconv.ParseFloat(strings.TrimSpace(parts[1]), 64)
+	if err1 != nil || err2 != nil {
+		return quadrantPoint{}, false
+	}
+	name := namePart
+	if before, _, hasCls := strings.Cut(name, ":::"); hasCls {
+		name = before
+	}
+	return quadrantPoint{
+		label: strings.Trim(strings.TrimSpace(name), `"`),
+		x:     min(1.0, max(0.0, x)),
+		y:     min(1.0, max(0.0, y)),
+	}, true
 }
 
 func (m *quadrantModel) Render(ctx *renderContext) (intRendered, *Error) {

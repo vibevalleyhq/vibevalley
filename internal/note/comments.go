@@ -170,26 +170,7 @@ func projectCommentThreads(records []CommentRecord, doc *collabDoc, blocks []pro
 
 		// Fallback substring re-anchor if CRDT cursors were absent or block text changed offline.
 		if !orphaned && len(blocks) > 0 {
-			txt := blockTexts[root.BlockID]
-			rLen := uint32(utf8.RuneCountInString(txt))
-			if end > rLen {
-				if q := strings.TrimSpace(root.Quote); q != "" && txt != "" {
-					if before, _, ok := strings.Cut(txt, q); ok {
-						rs := uint32(utf8.RuneCountInString(before))
-						start = rs
-						end = rs + uint32(utf8.RuneCountInString(q))
-					} else {
-						start = min(start, rLen)
-						end = min(end, rLen)
-						if start == end {
-							orphaned = true
-						}
-					}
-				} else {
-					start = min(start, rLen)
-					end = min(end, rLen)
-				}
-			}
+			start, end, orphaned = reanchorCommentSubstring(blockTexts[root.BlockID], root.Quote, start, end)
 		}
 
 		out = append(out, protocol.NoteCommentThread{
@@ -216,6 +197,24 @@ func projectCommentThreads(records []CommentRecord, doc *collabDoc, blocks []pro
 		})
 	}
 	return out
+}
+
+func reanchorCommentSubstring(txt, quote string, start, end uint32) (uint32, uint32, bool) {
+	rLen := uint32(utf8.RuneCountInString(txt))
+	if end <= rLen {
+		return start, end, false
+	}
+	q := strings.TrimSpace(quote)
+	if q == "" || txt == "" {
+		return min(start, rLen), min(end, rLen), false
+	}
+	before, _, ok := strings.Cut(txt, q)
+	if ok {
+		rs := uint32(utf8.RuneCountInString(before))
+		return rs, rs + uint32(utf8.RuneCountInString(q)), false
+	}
+	ns, ne := min(start, rLen), min(end, rLen)
+	return ns, ne, ns == ne
 }
 
 // AnchorCommentSpan loads the note's live CollabDoc + DocBlocks and anchors [start, end) on blockID.

@@ -287,9 +287,10 @@ func renderToolUseVerb(p design.Palette, pv ToolPreviewData, verb string) {
 
 func renderToolUseHeadline(p design.Palette, props ToolUseBarProps, headline string) {
 	pv := props.Preview
-	headFont := design.DefaultTypography.Mono
-	if pv.Kind == ToolPreviewWeb || pv.Kind == ToolPreviewTodo || pv.Kind == ToolPreviewSubagent || (pv.Kind == ToolPreviewBash && pv.Description != "") {
-		headFont = design.DefaultTypography.Sans
+	useSans := pv.Kind == ToolPreviewWeb || pv.Kind == ToolPreviewTodo || pv.Kind == ToolPreviewSubagent || (pv.Kind == ToolPreviewBash && pv.Description != "")
+	headFont := design.FontMono()
+	if useSans {
+		headFont = design.FontSans()
 	}
 	headCol := p.Muted
 	if pv.Failed {
@@ -302,14 +303,14 @@ func renderToolUseHeadline(p design.Palette, props ToolUseBarProps, headline str
 		displayHeadline := formatToolUseDisplayHeadline(props, headline)
 		if props.Running {
 			shimmerAttr := toolTreeMono12Shimmer
-			if headFont == design.DefaultTypography.Sans {
+			if useSans {
 				shimmerAttr = toolTreeSans12Shimmer
 			}
 			agentShimmerText(displayHeadline, shimmerAttr, headCol, p.Ink, true)
 			return
 		}
 		myui.Text(displayHeadline).Style(
-			style.Font(headFont),
+			headFont,
 			style.FontSize(12),
 			style.TextColor(headCol),
 			style.SingleLine(true),
@@ -351,14 +352,14 @@ func renderToolUseTrailingStatus(p design.Palette, props ToolUseBarProps) {
 }
 
 func renderToolMetaChip(p design.Palette, text string, mono bool, fg, bg style.Color) {
-	fam := design.DefaultTypography.Sans
+	font := design.FontSans()
 	if mono {
-		fam = design.DefaultTypography.Mono
+		font = design.FontMono()
 	}
 	myui.Box().
 		Style(style.Padding(1, 6, 1, 6), style.Radius(4), style.Background(bg), style.BorderWidth(1), style.BorderColor(p.Line)).
 		Children(func() {
-			myui.Text(text).Style(style.Font(fam), style.FontSize(10.5), style.TextColor(fg), style.SingleLine(true))
+			myui.Text(text).Style(font, style.FontSize(10.5), style.TextColor(fg), style.SingleLine(true))
 		})
 }
 

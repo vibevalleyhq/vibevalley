@@ -67,141 +67,14 @@ func renderRichInlinesAligned(
 	}
 
 	myui.RichText(func() {
-		var prevRune rune
-		var walk func(nodes []markdown.Inline, st inlineStyle)
-		walk = func(nodes []markdown.Inline, st inlineStyle) {
-			for _, n := range nodes {
-				switch n.Kind {
-				case markdown.InlineText:
-					tokens := ScanInlineEntities(n.Text, props.Mentions)
-					for _, tok := range tokens {
-						switch tok.Kind {
-						case InlineEntityText:
-							if tok.Text != "" {
-								emitAutospacedText(tok.Text, st, p, &prevRune)
-							}
-						case InlineEntityIssue:
-							compact := seenIssues[tok.IssueNumber]
-							seenIssues[tok.IssueNumber] = true
-							RenderIssueChip(p, tok.IssueNumber, compact, dir, func(num uint32) {
-								if props.OnIssuePress != nil {
-									props.OnIssuePress(VvIssuePressEvent{Number: num})
-								}
-							})
-							prevRune = 0
-						case InlineEntityMention:
-							renderMentionPill(p, tok.MentionName, props.OnMentionPress)
-							prevRune = 0
-						case InlineEntityNote:
-							renderNoteCardPill(p, tok.NoteID, tok.NoteLabel, props.OnNotePress, props.OnLinkPress)
-							prevRune = 0
-						case InlineEntityFileLink:
-							if tok.FileURL != nil {
-								RenderFileLink(p, *tok.FileURL, "", func(u string) {
-									if props.OnLinkPress != nil {
-										props.OnLinkPress(VvLinkPressEvent{URL: u})
-									}
-								})
-							}
-							prevRune = 0
-						}
-					}
-
-				case markdown.InlineRawHTML:
-					rawTag := strings.ToLower(strings.TrimSpace(n.Text))
-					if rawTag == "<br>" || rawTag == "<br/>" || rawTag == "<br />" {
-						emitInlineText("\n", st, p, 0)
-						prevRune = 0
-					} else if n.Text != "" {
-						emitAutospacedText(n.Text, st, p, &prevRune)
-					}
-
-				case markdown.InlineCode:
-					if props.OnLinkPress != nil {
-						if parsed, ok := ResolveInlineCodeLocalFile(n.Text, props.BaseDir); ok {
-							RenderFileLink(p, parsed, n.Text, func(u string) {
-								props.OnLinkPress(VvLinkPressEvent{URL: u})
-							})
-							prevRune = 0
-							continue
-						}
-					}
-					cst := st
-					cst.code = true
-					emitAutospacedText(n.Text, cst, p, &prevRune)
-
-				case markdown.InlineMath:
-					cst := st
-					cst.code = true
-					emitAutospacedText(n.Text, cst, p, &prevRune)
-
-				case markdown.InlineStrong:
-					nst := st
-					if nst.weight < 600 {
-						nst.weight = 600
-					} else {
-						nst.weight = 700
-					}
-					walk(n.Children, nst)
-
-				case markdown.InlineEmphasis:
-					nst := st
-					nst.italic = true
-					walk(n.Children, nst)
-
-				case markdown.InlineStrikethrough:
-					nst := st
-					nst.strike = true
-					nst.color = p.Muted
-					walk(n.Children, nst)
-
-				case markdown.InlineLink:
-					label := markdown.InlinesPlainText(n.Children)
-					if label == "" {
-						label = n.URL
-					}
-					if parsed, ok := ParseMarkdownLocalFileURL(n.URL); ok {
-						RenderFileLink(p, parsed, label, func(u string) {
-							if props.OnLinkPress != nil {
-								props.OnLinkPress(VvLinkPressEvent{URL: u})
-							}
-						})
-					} else {
-						renderStandardLink(p, label, n.URL, st, props.OnLinkPress)
-					}
-					prevRune = 0
-
-				case markdown.InlineImage:
-					renderMarkdownImageInline(p, n.Alt, n.URL, props.BaseDir, props.OnAttachmentPress, props.OnImageCopy, props.OnImageShare, props.OnLinkPress, width)
-					prevRune = 0
-
-				case markdown.InlineRefNode:
-					if n.Ref != nil {
-						if n.Ref.Kind == markdown.RefNote {
-							renderNoteCardPill(p, n.Ref.ID, n.Ref.Label, props.OnNotePress, props.OnLinkPress)
-						} else {
-							renderStandardLink(p, n.Ref.Label, n.Ref.ID, st, props.OnLinkPress)
-						}
-					}
-					prevRune = 0
-
-				case markdown.InlineSoftBreak:
-					if props.PreserveLineBreaks {
-						emitInlineText("\n", st, p, 0)
-						prevRune = 0
-						continue
-					}
-					emitInlineText(" ", st, p, 0)
-					prevRune = ' '
-
-				case markdown.InlineHardBreak:
-					emitInlineText("\n", st, p, 0)
-					prevRune = 0
-				}
-			}
+		rc := richInlineCtx{
+			p:          p,
+			props:      props,
+			dir:        dir,
+			seenIssues: seenIssues,
+			width:      width,
 		}
-
-		walk(inlines, baseStyle)
+		rc.walk(inlines, baseStyle)
 	}).Style(
 		style.Width(style.Percent(100)),
 		style.TextAlign(textAlign),
@@ -211,6 +84,146 @@ func renderRichInlinesAligned(
 		style.FontWeight(weight),
 		style.TextColor(color),
 	)
+}
+
+type richInlineCtx struct {
+	p          design.Palette
+	props      VvMarkdownProps
+	dir        *IssueDirectory
+	seenIssues map[uint32]bool
+	width      float32
+	prevRune   rune
+}
+
+func (rc *richInlineCtx) walk(nodes []markdown.Inline, st inlineStyle) {
+	for _, n := range nodes {
+		rc.emitNode(n, st)
+	}
+}
+
+func (rc *richInlineCtx) emitNode(n markdown.Inline, st inlineStyle) {
+	switch n.Kind {
+	case markdown.InlineText:
+		rc.emitTextTokens(n.Text, st)
+	case markdown.InlineRawHTML:
+		rawTag := strings.ToLower(strings.TrimSpace(n.Text))
+		if rawTag == "<br>" || rawTag == "<br/>" || rawTag == "<br />" {
+			emitInlineText("\n", st, rc.p, 0)
+			rc.prevRune = 0
+		} else if n.Text != "" {
+			emitAutospacedText(n.Text, st, rc.p, &rc.prevRune)
+		}
+	case markdown.InlineCode:
+		if rc.props.OnLinkPress != nil {
+			if parsed, ok := ResolveInlineCodeLocalFile(n.Text, rc.props.BaseDir); ok {
+				RenderFileLink(rc.p, parsed, n.Text, func(u string) {
+					rc.props.OnLinkPress(VvLinkPressEvent{URL: u})
+				})
+				rc.prevRune = 0
+				return
+			}
+		}
+		cst := st
+		cst.code = true
+		emitAutospacedText(n.Text, cst, rc.p, &rc.prevRune)
+	case markdown.InlineMath:
+		cst := st
+		cst.code = true
+		emitAutospacedText(n.Text, cst, rc.p, &rc.prevRune)
+	case markdown.InlineStrong:
+		nst := st
+		nst.weight = 600
+		if st.weight >= 600 {
+			nst.weight = 700
+		}
+		rc.walk(n.Children, nst)
+	case markdown.InlineEmphasis:
+		nst := st
+		nst.italic = true
+		rc.walk(n.Children, nst)
+	case markdown.InlineStrikethrough:
+		nst := st
+		nst.strike = true
+		nst.color = rc.p.Muted
+		rc.walk(n.Children, nst)
+	case markdown.InlineLink:
+		rc.emitLinkNode(n, st)
+	case markdown.InlineImage:
+		renderMarkdownImageInline(rc.p, n.Alt, n.URL, rc.props.BaseDir, rc.props.OnAttachmentPress, rc.props.OnImageCopy, rc.props.OnImageShare, rc.props.OnLinkPress, rc.width)
+		rc.prevRune = 0
+	case markdown.InlineRefNode:
+		if n.Ref != nil {
+			if n.Ref.Kind == markdown.RefNote {
+				renderNoteCardPill(rc.p, n.Ref.ID, n.Ref.Label, rc.props.OnNotePress, rc.props.OnLinkPress)
+			} else {
+				renderStandardLink(rc.p, n.Ref.Label, n.Ref.ID, st, rc.props.OnLinkPress)
+			}
+		}
+		rc.prevRune = 0
+	case markdown.InlineSoftBreak:
+		if rc.props.PreserveLineBreaks {
+			emitInlineText("\n", st, rc.p, 0)
+			rc.prevRune = 0
+			return
+		}
+		emitInlineText(" ", st, rc.p, 0)
+		rc.prevRune = ' '
+	case markdown.InlineHardBreak:
+		emitInlineText("\n", st, rc.p, 0)
+		rc.prevRune = 0
+	}
+}
+
+func (rc *richInlineCtx) emitLinkNode(n markdown.Inline, st inlineStyle) {
+	label := markdown.InlinesPlainText(n.Children)
+	if label == "" {
+		label = n.URL
+	}
+	if parsed, ok := ParseMarkdownLocalFileURL(n.URL); ok {
+		RenderFileLink(rc.p, parsed, label, func(u string) {
+			if rc.props.OnLinkPress != nil {
+				rc.props.OnLinkPress(VvLinkPressEvent{URL: u})
+			}
+		})
+	} else {
+		renderStandardLink(rc.p, label, n.URL, st, rc.props.OnLinkPress)
+	}
+	rc.prevRune = 0
+}
+
+func (rc *richInlineCtx) emitTextTokens(text string, st inlineStyle) {
+	for _, tok := range ScanInlineEntities(text, rc.props.Mentions) {
+		switch tok.Kind {
+		case InlineEntityText:
+			if tok.Text != "" {
+				emitAutospacedText(tok.Text, st, rc.p, &rc.prevRune)
+			}
+		case InlineEntityIssue:
+			compact := rc.seenIssues[tok.IssueNumber]
+			rc.seenIssues[tok.IssueNumber] = true
+			RenderIssueChip(rc.p, tok.IssueNumber, compact, rc.dir, func(num uint32) {
+				if rc.props.OnIssuePress != nil {
+					rc.props.OnIssuePress(VvIssuePressEvent{Number: num})
+				}
+			})
+			rc.prevRune = 0
+		case InlineEntityMention:
+			renderMentionPill(rc.p, tok.MentionName, rc.props.OnMentionPress)
+			rc.prevRune = 0
+		case InlineEntityNote:
+			renderNoteCardPill(rc.p, tok.NoteID, tok.NoteLabel, rc.props.OnNotePress, rc.props.OnLinkPress)
+			rc.prevRune = 0
+		case InlineEntityFileLink:
+			if tok.FileURL != nil {
+				RenderFileLink(rc.p, *tok.FileURL, "", func(u string) {
+					if rc.props.OnLinkPress != nil {
+						rc.props.OnLinkPress(VvLinkPressEvent{URL: u})
+					}
+				})
+			}
+			rc.prevRune = 0
+		}
+	}
 }
 
 func renderMentionPill(p design.Palette, name string, onPress func(VvMentionPressEvent)) {

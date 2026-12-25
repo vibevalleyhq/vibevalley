@@ -206,33 +206,9 @@ func normalizeHTMLAttrQuotes(text string) string {
 	out.Grow(len(text))
 	for i := 0; i < len(prefix); {
 		if prefix[i] == '<' {
-			j := i + 1
-			for j < len(prefix) && isWord(rune(prefix[j])) {
-				j++
-			}
-			if j > i+1 {
-				if rel := strings.IndexByte(prefix[j:], '>'); rel >= 0 {
-					closeIdx := j + rel
-					out.WriteString(prefix[i:j])
-					attrs := prefix[j:closeIdx]
-					for k := 0; k < len(attrs); {
-						if attrs[k] == '=' && k+1 < len(attrs) && attrs[k+1] == '"' {
-							if qrel := strings.IndexByte(attrs[k+2:], '"'); qrel >= 0 {
-								out.WriteString("='")
-								out.WriteString(attrs[k+2 : k+2+qrel])
-								out.WriteByte('\'')
-								k = k + 2 + qrel + 1
-								continue
-							}
-						}
-						r, sz := utf8.DecodeRuneInString(attrs[k:])
-						out.WriteRune(r)
-						k += sz
-					}
-					out.WriteByte('>')
-					i = closeIdx + 1
-					continue
-				}
+			if closeIdx, ok := writeNormalizedHTMLTag(&out, prefix, i); ok {
+				i = closeIdx + 1
+				continue
 			}
 		}
 		r, sz := utf8.DecodeRuneInString(prefix[i:])
@@ -241,6 +217,39 @@ func normalizeHTMLAttrQuotes(text string) string {
 	}
 	out.WriteString(text[lastClose+1:])
 	return out.String()
+}
+
+func writeNormalizedHTMLTag(out *strings.Builder, prefix string, i int) (int, bool) {
+	j := i + 1
+	for j < len(prefix) && isWord(rune(prefix[j])) {
+		j++
+	}
+	if j <= i+1 {
+		return 0, false
+	}
+	rel := strings.IndexByte(prefix[j:], '>')
+	if rel < 0 {
+		return 0, false
+	}
+	closeIdx := j + rel
+	out.WriteString(prefix[i:j])
+	attrs := prefix[j:closeIdx]
+	for k := 0; k < len(attrs); {
+		if attrs[k] == '=' && k+1 < len(attrs) && attrs[k+1] == '"' {
+			if qrel := strings.IndexByte(attrs[k+2:], '"'); qrel >= 0 {
+				out.WriteString("='")
+				out.WriteString(attrs[k+2 : k+2+qrel])
+				out.WriteByte('\'')
+				k = k + 2 + qrel + 1
+				continue
+			}
+		}
+		r, sz := utf8.DecodeRuneInString(attrs[k:])
+		out.WriteRune(r)
+		k += sz
+	}
+	out.WriteByte('>')
+	return closeIdx, true
 }
 
 func extractDirectives(text string, rawConfig *YamlMap, steps *[][]intEdit) string {

@@ -306,71 +306,13 @@ func parseInlineSpans(line *[]intSpan, source string, markdown bool, base TextSt
 	for i := 0; i < n; {
 		b := source[i]
 		if b == '<' {
-			if end, tagRaw, closing, ok := matchHTMLTag(source, i); ok {
-				tag := strings.ToLower(tagRaw)
-				bit := htmlTagStyle(tag)
-				if bit.Intersects(shiftMask) {
-					flush()
-					if !closing {
-						open.shifts = append(open.shifts, bit)
-					} else {
-						for idx, v := range slices.Backward(open.shifts) {
-							if v == bit {
-								open.shifts = append(open.shifts[:idx], open.shifts[idx+1:]...)
-								break
-							}
-						}
-					}
-				} else if !bit.IsEmpty() {
-					flush()
-					if closing {
-						open.style = (open.style & ^bit) | (base & bit)
-						style = (style & ^bit) | (base & bit)
-					} else {
-						open.style |= bit
-						style |= bit
-					}
-				}
-				_, known := knownHTMLTags[tag]
-				if !bit.IsEmpty() || known {
-					i = end
-					continue
-				}
+			if next, ok := consumeInlineHTMLTag(source, i, base, shiftMask, open, &style, flush); ok {
+				i = next
+				continue
 			}
 		} else if markdown && (b == '*' || b == '_') {
-			double := i+1 < n && source[i+1] == b
-			bit := TextStyleItalic
-			tokLen := 1
-			if double {
-				bit = TextStyleBold
-				tokLen = 2
-			}
-			isOpen := !marked.Intersects(bit)
-			prev := ' '
-			if i > 0 {
-				prev, _ = utf8.DecodeLastRuneInString(source[:i])
-			}
-			next := ' '
-			if i+tokLen < n {
-				next, _ = utf8.DecodeRuneInString(source[i+tokLen:])
-			}
-			needle := string(b)
-			if double {
-				needle = string([]byte{b, b})
-			}
-			canOpen := isOpen && !unicode.IsSpace(next) && strings.Contains(source[i+tokLen:], needle)
-			canClose := !isOpen && !unicode.IsSpace(prev)
-			wordy := b == '_' && isWord(prev) && isWord(next)
-			if (canOpen || canClose) && !wordy {
-				flush()
-				if canOpen {
-					marked |= bit
-					style |= bit
-				} else {
-					marked &= ^bit
-					style = (style & ^bit) | (base & bit)
-				}
-				i += tokLen
+			if next, ok := consumeInlineMarkdownMarker(source, i, b, base, &marked, &style, flush); ok {
+				i = next
 				continue
 			}
 		}
@@ -379,6 +321,83 @@ func parseInlineSpans(line *[]intSpan, source string, markdown bool, base TextSt
 		i += sz
 	}
 	flush()
+}
+
+func consumeInlineHTMLTag(source string, i int, base, shiftMask TextStyle, open *openInlineState, style *TextStyle, flush func()) (int, bool) {
+	end, tagRaw, closing, ok := matchHTMLTag(source, i)
+	if !ok {
+		return 0, false
+	}
+	tag := strings.ToLower(tagRaw)
+	bit := htmlTagStyle(tag)
+	if bit.Intersects(shiftMask) {
+		flush()
+		applyShiftTag(open, bit, closing)
+	} else if !bit.IsEmpty() {
+		flush()
+		if closing {
+			open.style = (open.style & ^bit) | (base & bit)
+			*style = (*style & ^bit) | (base & bit)
+		} else {
+			open.style |= bit
+			*style |= bit
+		}
+	}
+	_, known := knownHTMLTags[tag]
+	if !bit.IsEmpty() || known {
+		return end, true
+	}
+	return 0, false
+}
+
+func applyShiftTag(open *openInlineState, bit TextStyle, closing bool) {
+	if !closing {
+		open.shifts = append(open.shifts, bit)
+		return
+	}
+	for idx, v := range slices.Backward(open.shifts) {
+		if v == bit {
+			open.shifts = append(open.shifts[:idx], open.shifts[idx+1:]...)
+			break
+		}
+	}
+}
+
+func consumeInlineMarkdownMarker(source string, i int, b byte, base TextStyle, marked, style *TextStyle, flush func()) (int, bool) {
+	n := len(source)
+	double := i+1 < n && source[i+1] == b
+	bit := TextStyleItalic
+	tokLen := 1
+	needle := string(b)
+	if double {
+		bit = TextStyleBold
+		tokLen = 2
+		needle = string([]byte{b, b})
+	}
+	isOpen := !marked.Intersects(bit)
+	prev := ' '
+	if i > 0 {
+		prev, _ = utf8.DecodeLastRuneInString(source[:i])
+	}
+	next := ' '
+	if i+tokLen < n {
+		next, _ = utf8.DecodeRuneInString(source[i+tokLen:])
+	}
+	canOpen := isOpen && !unicode.IsSpace(next) && strings.Contains(source[i+tokLen:], needle)
+	canClose := !isOpen && !unicode.IsSpace(prev)
+	wordy := b == '_' && isWord(prev) && isWord(next)
+	if (!canOpen && !canClose) || wordy {
+		return 0, false
+	}
+	flush()
+	if canOpen {
+		*marked |= bit
+		*style |= bit
+	} else {
+		*marked &= ^bit
+		*style = (*style & ^bit) | (base & bit)
+	}
+	return i + tokLen, true
 }
 
 func splitLabelBreaks(source string) []string {

@@ -416,21 +416,8 @@ func pruneEmptyColumnsContainersImpl(blocks []protocol.DocBlock) []protocol.DocB
 	out := make([]protocol.DocBlock, 0, len(blocks))
 	for i := range blocks {
 		b := &blocks[i]
-		if b.Kind.Type == protocol.BlockKindTypeColumns {
-			allEmpty := true
-			if b.Children != nil {
-				for _, c := range *b.Children {
-					if c.Kind.Type == protocol.BlockKindTypeColumn {
-						if c.Children != nil && len(*c.Children) > 0 {
-							allEmpty = false
-							break
-						}
-					}
-				}
-			}
-			if allEmpty {
-				continue
-			}
+		if b.Kind.Type == protocol.BlockKindTypeColumns && columnsContainerEmpty(b) {
+			continue
 		}
 		next := deepCloneDocBlock(*b)
 		if next.Children != nil {
@@ -440,6 +427,18 @@ func pruneEmptyColumnsContainersImpl(blocks []protocol.DocBlock) []protocol.DocB
 		out = append(out, next)
 	}
 	return out
+}
+
+func columnsContainerEmpty(b *protocol.DocBlock) bool {
+	if b.Children == nil {
+		return true
+	}
+	for _, c := range *b.Children {
+		if c.Kind.Type == protocol.BlockKindTypeColumn && c.Children != nil && len(*c.Children) > 0 {
+			return false
+		}
+	}
+	return true
 }
 
 // IndentBlock (Tab): id becomes the last child of the sibling right before it (expanding it if folded).

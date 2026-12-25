@@ -17,15 +17,6 @@ var terminalFontSizes = []int{11, 12, 13, 14, 15, 16, 18, 20}
 // UIScales are the selectable UI scale percentages.
 var uiScales = []int{90, 100, 110, 125}
 
-// FontFamilyStack appends CJK and monospace fallbacks so every family renders Latin and Chinese cleanly.
-func fontFamilyStack(family string) string {
-	family = strings.TrimSpace(family)
-	if family == "" {
-		return "PingFang SC, Menlo, monospace"
-	}
-	return family + ", PingFang SC, Menlo, monospace"
-}
-
 // BuildMonoFontOptions puts genuinely installed fonts first (curated order, then alphabetical)
 // followed by uninstalled preset fallbacks. Without a host font list only presets are returned.
 func buildMonoFontOptionsImpl(hostFonts []string, current string) []MonoFontOption {
@@ -131,7 +122,7 @@ func monoFontPicker(p design.Palette, props AppearancePanelProps) {
 		OnClick(func() { props.FontPickerOpen.Set(!props.FontPickerOpen.Peek()) }).
 		Children(func() {
 			myui.Text(cur).Style(
-				style.Font(fontFamilyStack(cur)),
+				design.FontMonoPreview(cur),
 				style.FontSize(13),
 				style.TextColor(p.Ink),
 				style.SingleLine(true),
@@ -220,7 +211,7 @@ func monoFontOptionRow(p design.Palette, props AppearancePanelProps, o MonoFontO
 		}).
 		Children(func() {
 			myui.Text(o.Value).Style(
-				style.Font(fontFamilyStack(o.Value)),
+				design.FontMonoPreview(o.Value),
 				style.FontSize(13),
 				style.TextColor(fg),
 				style.SingleLine(true),
@@ -272,7 +263,6 @@ func fontSpecimen(p design.Palette, props AppearancePanelProps) {
 					if font == "" {
 						font = DefaultMonoFonts[0]
 					}
-					fam := fontFamilyStack(font)
 					sz := float32(term)
 					myui.Row().Style(style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
 						caption(p, tr(props.Zh, "Code", "代码"), 11, design.FontWeightRegular, p.Faint)
@@ -289,9 +279,9 @@ func fontSpecimen(p design.Palette, props AppearancePanelProps) {
 							style.BorderColor(p.Line),
 						).
 						Children(func() {
-							specimenLine("// 中英文等宽对齐：连字与易混淆字符", fam, sz, p.Muted, "specimen-code-comment")
-							specimenLine("const check = (x: number) => x !== 0O1lI;", fam, sz, p.Ink, "specimen-code-line")
-							specimenLine(`const font = "`+font+`"; // `+strconv.Itoa(term)+"pt", fam, sz, p.Accent, "specimen-code-meta-line")
+							specimenLine("// 中英文等宽对齐：连字与易混淆字符", font, sz, p.Muted, "specimen-code-comment")
+							specimenLine("const check = (x: number) => x !== 0O1lI;", font, sz, p.Ink, "specimen-code-line")
+							specimenLine(`const font = "`+font+`"; // `+strconv.Itoa(term)+"pt", font, sz, p.Accent, "specimen-code-meta-line")
 						})
 				})
 			})
@@ -299,5 +289,5 @@ func fontSpecimen(p design.Palette, props AppearancePanelProps) {
 }
 
 func specimenLine(text, family string, size float32, c style.Color, label string) {
-	myui.Text(text).Label(label).Style(style.Font(family), style.FontSize(size), style.TextColor(c))
+	myui.Text(text).Label(label).Style(design.FontMonoPreview(family), style.FontSize(size), style.TextColor(c))
 }

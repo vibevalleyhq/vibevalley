@@ -435,93 +435,11 @@ func applyBaseRowMutation(
 			return "", nil, nil, noteRefusedErr("rows is required for add/update/upsert")
 		}
 		for _, item := range *req.Rows {
-			var rowIDOpt *string
-			if item.RowId != nil && strings.TrimSpace(*item.RowId) != "" {
-				trimmed := strings.TrimSpace(*item.RowId)
-				rowIDOpt = &trimmed
+			id, err := applyOneBaseRow(sheet, req.Op, item, now, newID)
+			if err != nil {
+				return "", nil, nil, err
 			}
-			existingIdx := -1
-			if rowIDOpt != nil {
-				for i := range sheet.Rows {
-					if sheet.Rows[i].ID == *rowIDOpt {
-						existingIdx = i
-						break
-					}
-				}
-			}
-			if req.Op == protocol.BaseMutateOpUpdate && existingIdx < 0 {
-				missing := ""
-				if rowIDOpt != nil {
-					missing = *rowIDOpt
-				}
-				return "", nil, nil, noteRefusedErr(fmt.Sprintf("row '%s' not found", missing))
-			}
-
-			var merged map[string]protocol.BaseCellValue
-			if existingIdx >= 0 {
-				merged = make(map[string]protocol.BaseCellValue, len(sheet.Rows[existingIdx].Cells)+len(item.Cells))
-				for k, v := range sheet.Rows[existingIdx].Cells {
-					merged[k] = cloneBaseCellValue(v)
-				}
-			} else {
-				merged = defaultCellsForColumns(sheet.Columns)
-			}
-			for k, v := range item.Cells {
-				merged[k] = cloneBaseCellValue(v)
-			}
-			if item.CoverAssetPath != nil && strings.TrimSpace(*item.CoverAssetPath) != "" {
-				coverPath := strings.TrimSpace(*item.CoverAssetPath)
-				coverCol := ""
-				if item.CoverColumnId != nil {
-					for _, c := range sheet.Columns {
-						if c.ID == *item.CoverColumnId {
-							coverCol = c.ID
-							break
-						}
-					}
-				}
-				if coverCol == "" {
-					for _, c := range sheet.Columns {
-						if c.Kind == protocol.BaseColumnKindMedia {
-							coverCol = c.ID
-							break
-						}
-					}
-				}
-				if coverCol != "" {
-					merged[coverCol] = TextCell(coverPath)
-				}
-			}
-
-			effRowID := ""
-			if rowIDOpt != nil {
-				effRowID = *rowIDOpt
-			} else {
-				effRowID = newID("row")
-			}
-
-			var checkRowID *string
-			if existingIdx >= 0 {
-				checkRowID = new(effRowID)
-			}
-			if errs := ValidateRowCells(sheet, checkRowID, merged, sheet.Rows); len(errs) > 0 {
-				return "", nil, nil, noteRefusedErr(fmt.Sprintf("Base schema validation failed: %s", formatValidationErrors(errs)))
-			}
-
-			if existingIdx >= 0 {
-				sheet.Rows[existingIdx].Cells = merged
-				sheet.Rows[existingIdx].UpdatedAt = now
-				touchedRowIDs = append(touchedRowIDs, sheet.Rows[existingIdx].ID)
-			} else {
-				sheet.Rows = append(sheet.Rows, protocol.BaseRow{
-					ID:        effRowID,
-					Cells:     merged,
-					NoteId:    "",
-					CreatedAt: now,
-					UpdatedAt: now,
-				})
-				touchedRowIDs = append(touchedRowIDs, effRowID)
-			}
+			touchedRowIDs = append(touchedRowIDs, id)
 		}
 
 	case protocol.BaseMutateOpDelete:
@@ -555,4 +473,99 @@ func applyBaseRowMutation(
 	}
 
 	return sheetID, touchedRowIDs, deletedDocIDs, nil
+}
+
+func applyOneBaseRow(
+	sheet *protocol.BaseSheet,
+	op protocol.BaseMutateOp,
+	item protocol.BaseRowMutateItem,
+	now int64,
+	newID func(prefix string) string,
+) (string, error) {
+	var rowIDOpt *string
+	if item.RowId != nil && strings.TrimSpace(*item.RowId) != "" {
+		trimmed := strings.TrimSpace(*item.RowId)
+		rowIDOpt = &trimmed
+	}
+	existingIdx := -1
+	if rowIDOpt != nil {
+		for i := range sheet.Rows {
+			if sheet.Rows[i].ID == *rowIDOpt {
+				existingIdx = i
+				break
+			}
+		}
+	}
+	if op == protocol.BaseMutateOpUpdate && existingIdx < 0 {
+		missing := ""
+		if rowIDOpt != nil {
+			missing = *rowIDOpt
+		}
+		return "", noteRefusedErr(fmt.Sprintf("row '%s' not found", missing))
+	}
+
+	var merged map[string]protocol.BaseCellValue
+	if existingIdx >= 0 {
+		merged = make(map[string]protocol.BaseCellValue, len(sheet.Rows[existingIdx].Cells)+len(item.Cells))
+		for k, v := range sheet.Rows[existingIdx].Cells {
+			merged[k] = cloneBaseCellValue(v)
+		}
+	} else {
+		merged = defaultCellsForColumns(sheet.Columns)
+	}
+	for k, v := range item.Cells {
+		merged[k] = cloneBaseCellValue(v)
+	}
+	applyRowCoverAsset(sheet.Columns, item, merged)
+
+	effRowID := newID("row")
+	if rowIDOpt != nil {
+		effRowID = *rowIDOpt
+	}
+	var checkRowID *string
+	if existingIdx >= 0 {
+		checkRowID = new(effRowID)
+	}
+	if errs := ValidateRowCells(sheet, checkRowID, merged, sheet.Rows); len(errs) > 0 {
+		return "", noteRefusedErr(fmt.Sprintf("Base schema validation failed: %s", formatValidationErrors(errs)))
+	}
+	if existingIdx >= 0 {
+		sheet.Rows[existingIdx].Cells = merged
+		sheet.Rows[existingIdx].UpdatedAt = now
+		return sheet.Rows[existingIdx].ID, nil
+	}
+	sheet.Rows = append(sheet.Rows, protocol.BaseRow{
+		ID:        effRowID,
+		Cells:     merged,
+		NoteId:    "",
+		CreatedAt: now,
+		UpdatedAt: now,
+	})
+	return effRowID, nil
+}
+
+func applyRowCoverAsset(cols []protocol.BaseColumn, item protocol.BaseRowMutateItem, merged map[string]protocol.BaseCellValue) {
+	if item.CoverAssetPath == nil || strings.TrimSpace(*item.CoverAssetPath) == "" {
+		return
+	}
+	coverCol := ""
+	if item.CoverColumnId != nil {
+		for _, c := range cols {
+			if c.ID == *item.CoverColumnId {
+				coverCol = c.ID
+				break
+			}
+		}
+	}
+	if coverCol == "" {
+		for _, c := range cols {
+			if c.Kind == protocol.BaseColumnKindMedia {
+				coverCol = c.ID
+				break
+			}
+		}
+	}
+	if coverCol != "" {
+		merged[coverCol] = TextCell(strings.TrimSpace(*item.CoverAssetPath))
+	}
 }

@@ -569,22 +569,31 @@ func (a *Service) reconcileSessionsOnBoot(ctx context.Context) {
 		cfg := configs[s.Id]
 		hasExplicitTitle := cfg.Title != nil && strings.TrimSpace(*cfg.Title) != ""
 		if s.Controller == protocol.SessionControllerUser && !hasExplicitTitle && isDefaultSessionName(s.Name, s.Runtime) {
-			if evs, evErr := a.sessionRepo.ListEventsAfter(ctx, s.Id, "", 0, 20); evErr == nil {
-				for _, ev := range evs {
-					if ev.Type == protocol.SessionEventTypeUserMessage {
-						if derived := deriveSessionTitleFromPrompt(ev.Text); derived != "" {
-							s.Name = derived
-							changed = true
-							break
-						}
-					}
-				}
+			if derived := a.deriveFirstPromptTitle(ctx, s.Id); derived != "" {
+				s.Name = derived
+				changed = true
 			}
 		}
 		if changed {
 			_ = a.sessionRepo.Put(ctx, &s, false)
 		}
 	}
+}
+
+func (a *Service) deriveFirstPromptTitle(ctx context.Context, id protocol.SessionId) string {
+	evs, err := a.sessionRepo.ListEventsAfter(ctx, id, "", 0, 20)
+	if err != nil {
+		return ""
+	}
+	for _, ev := range evs {
+		if ev.Type != protocol.SessionEventTypeUserMessage {
+			continue
+		}
+		if derived := deriveSessionTitleFromPrompt(ev.Text); derived != "" {
+			return derived
+		}
+	}
+	return ""
 }
 
 func isDefaultSessionName(name, runtimeID string) bool {

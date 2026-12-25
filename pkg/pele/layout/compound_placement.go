@@ -88,70 +88,73 @@ func buildLevel(
 	}
 	for i := range lv.ports {
 		port := &lv.ports[i]
-		if port.side == start || port.side == start.opposite() {
-			d := len(lnodes)
-			k := KindEndPort
-			if port.side == start {
-				k = KindStartPort
-			}
-			ln := NewLNode(0.0, 0.0, k)
-			if keyed {
-				if port.out {
-					ln.Key = key[edges[port.e].Dst]
-				} else {
-					ln.Key = key[edges[port.e].Src]
-				}
-			} else {
-				ln.Key = math.NaN()
-			}
-			if math.IsNaN(port.hint) && keyed {
-				if fg != nil {
-					le := fg.ledgeOf[port.e]
-					if le < 0 || lv.id < 0 || !port.out || port.side != startSide(lv.dir).opposite() {
-						ln.Hint = math.NaN()
-					} else {
-						points := fg.ledges[le].Points
-						inside := key[edges[port.e].Src]
-						outside := 0.0
-						lastR := float64(fg.last[lv.id])
-						for idx := 0; idx+1 < len(points); idx += 2 {
-							if points[idx] == lastR {
-								inside = points[idx+1]
-							}
-							if points[idx] == lastR+1.0 {
-								outside = points[idx+1]
-							}
-						}
-						ln.Hint = inside + outside*1e-6
-					}
-				} else {
-					ln.Hint = math.NaN()
-				}
-			} else {
-				ln.Hint = port.hint
-			}
-			lnodes = append(lnodes, ln)
-			dummies[i] = int32(d)
-			var edge LEdge
-			if port.out {
-				edge = NewLEdge(local[port.inner], d, 1, 0.0, 0.0)
-				edge.TailDX = offset(port.inner, port.e, true)
-				edge.TailFixed = held(port.inner, port.e, true)
-			} else {
-				edge = NewLEdge(d, local[port.inner], 1, 0.0, 0.0)
-				edge.HeadDX = offset(port.inner, port.e, false)
-				edge.HeadFixed = held(port.inner, port.e, false)
-			}
-			ledges = append(ledges, edge)
-		} else {
+		if port.side != start && port.side != start.opposite() {
 			if port.side == sideTop || port.side == sideLeft {
 				lnodes[local[port.inner]].Pin = -1
 			} else {
 				lnodes[local[port.inner]].Pin = 1
 			}
+			continue
 		}
+		d := len(lnodes)
+		k := KindEndPort
+		if port.side == start {
+			k = KindStartPort
+		}
+		ln := NewLNode(0.0, 0.0, k)
+		ln.Key = levelPortKey(port, edges, keyed, key)
+		ln.Hint = levelPortHint(lv, port, edges, keyed, key, fg)
+		lnodes = append(lnodes, ln)
+		dummies[i] = int32(d)
+		var edge LEdge
+		if port.out {
+			edge = NewLEdge(local[port.inner], d, 1, 0.0, 0.0)
+			edge.TailDX = offset(port.inner, port.e, true)
+			edge.TailFixed = held(port.inner, port.e, true)
+		} else {
+			edge = NewLEdge(d, local[port.inner], 1, 0.0, 0.0)
+			edge.HeadDX = offset(port.inner, port.e, false)
+			edge.HeadFixed = held(port.inner, port.e, false)
+		}
+		ledges = append(ledges, edge)
 	}
 	return lnodes, ledges, dummies
+}
+
+func levelPortKey(port *portEdge, edges []CEdge, keyed bool, key []float64) float64 {
+	if !keyed {
+		return math.NaN()
+	}
+	if port.out {
+		return key[edges[port.e].Dst]
+	}
+	return key[edges[port.e].Src]
+}
+
+func levelPortHint(lv *level, port *portEdge, edges []CEdge, keyed bool, key []float64, fg *flatGuide) float64 {
+	if !math.IsNaN(port.hint) || !keyed {
+		return port.hint
+	}
+	if fg == nil {
+		return math.NaN()
+	}
+	le := fg.ledgeOf[port.e]
+	if le < 0 || lv.id < 0 || !port.out || port.side != startSide(lv.dir).opposite() {
+		return math.NaN()
+	}
+	points := fg.ledges[le].Points
+	inside := key[edges[port.e].Src]
+	outside := 0.0
+	lastR := float64(fg.last[lv.id])
+	for idx := 0; idx+1 < len(points); idx += 2 {
+		if points[idx] == lastR {
+			inside = points[idx+1]
+		}
+		if points[idx] == lastR+1.0 {
+			outside = points[idx+1]
+		}
+	}
+	return inside + outside*1e-6
 }
 
 func cloneLEdges(src []LEdge) []LEdge {

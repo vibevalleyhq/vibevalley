@@ -365,101 +365,112 @@ func settle(g *layeredGraph, nodes []LNode, xs []float64, efk, etk []endKind, fr
 	for pass := range 6 {
 		moved := false
 		for si := range sides {
-			sg := &sides[si]
-			v := sg.v
-			side := sg.side
-			span := sg.span
-			kinds := efk
-			if side == 0 {
-				kinds = etk
-			}
-			k := 0
-			lo := -span / 2.0
-			for i := 0; i <= len(sg.all); i++ {
-				held := i < len(sg.all) && kinds[sg.all[i]] == endHeld
-				if i < len(sg.all) && !held {
-					continue
-				}
-				size := 0
-				j := i
-				for j > 0 && kinds[sg.all[j-1]] != endHeld {
-					size++
-					j--
-				}
-				hi := span / 2.0
-				if held {
-					var dxVal float64
-					if side == 0 {
-						dxVal = g.etd[sg.all[i]]
-					} else {
-						dxVal = g.efd[sg.all[i]]
-					}
-					hi = dxVal - portPitch
-				}
-				if size > 0 {
-					sum := make([]float64, 0, size)
-					count := make([]int, 0, size)
-					before := 0.0
-					for jj := 0; jj < size; jj++ {
-						if jj > 0 {
-							before += sg.room[k+jj]
-						}
-						wVal := wantedEnd(g, nodes, xs, efk, etk, free, empty, sg.ids[k+jj], side, v, span, pass > 0)
-						sum = append(sum, wVal-before)
-						count = append(count, 1)
-						together := jj > 0 && sg.room[k+jj] == 0.0
-						for len(sum) > 1 && (together || sum[len(sum)-2]/float64(count[len(count)-2]) > sum[len(sum)-1]/float64(count[len(count)-1])) {
-							together = false
-							top := sum[len(sum)-1]
-							sum = sum[:len(sum)-1]
-							pooled := count[len(count)-1]
-							count = count[:len(count)-1]
-							sum[len(sum)-1] += top
-							count[len(count)-1] += pooled
-						}
-					}
-					total := before
-					jj := 0
-					before = 0.0
-					dx := g.efd
-					if side == 0 {
-						dx = g.etd
-					}
-					for b := 0; b < len(sum); b++ {
-						var level float64
-						if hi-total < lo {
-							level = (lo + hi - total) / 2.0
-						} else {
-							level = clampFloat(sum[b]/float64(count[b]), lo, hi-total)
-						}
-						for c := 0; c < count[b]; c++ {
-							if jj > 0 {
-								before += sg.room[k+jj]
-							}
-							if math.Abs(dx[sg.ids[k+jj]]-level-before) > 0.01 {
-								moved = true
-							}
-							dx[sg.ids[k+jj]] = level + before
-							jj++
-						}
-					}
-					k += size
-				}
-				if held {
-					var dxVal float64
-					if side == 0 {
-						dxVal = g.etd[sg.all[i]]
-					} else {
-						dxVal = g.efd[sg.all[i]]
-					}
-					lo = dxVal + portPitch
-				}
+			if settleSideGroup(g, nodes, xs, efk, etk, free, empty, &sides[si], pass > 0) {
+				moved = true
 			}
 		}
 		if !moved {
 			break
 		}
 	}
+}
+
+func settleSideGroup(
+	g *layeredGraph,
+	nodes []LNode,
+	xs []float64,
+	efk, etk []endKind,
+	free *[2][]int32,
+	empty []bool,
+	sg *sideGroup,
+	usePeers bool,
+) bool {
+	moved := false
+	kinds, dx, otherDx := efk, g.efd, g.efd
+	if sg.side == 0 {
+		kinds, dx, otherDx = etk, g.etd, g.etd
+	}
+	k := 0
+	lo := -sg.span / 2.0
+	for i := 0; i <= len(sg.all); i++ {
+		held := i < len(sg.all) && kinds[sg.all[i]] == endHeld
+		if i < len(sg.all) && !held {
+			continue
+		}
+		size := 0
+		for j := i; j > 0 && kinds[sg.all[j-1]] != endHeld; j-- {
+			size++
+		}
+		hi := sg.span / 2.0
+		if held {
+			hi = otherDx[sg.all[i]] - portPitch
+		}
+		if size > 0 {
+			if settleRun(g, nodes, xs, efk, etk, free, empty, sg, dx, k, size, lo, hi, usePeers) {
+				moved = true
+			}
+			k += size
+		}
+		if held {
+			lo = otherDx[sg.all[i]] + portPitch
+		}
+	}
+	return moved
+}
+
+func settleRun(
+	g *layeredGraph,
+	nodes []LNode,
+	xs []float64,
+	efk, etk []endKind,
+	free *[2][]int32,
+	empty []bool,
+	sg *sideGroup,
+	dx []float64,
+	k, size int,
+	lo, hi float64,
+	usePeers bool,
+) bool {
+	sum := make([]float64, 0, size)
+	count := make([]int, 0, size)
+	before := 0.0
+	for jj := range size {
+		if jj > 0 {
+			before += sg.room[k+jj]
+		}
+		wVal := wantedEnd(g, nodes, xs, efk, etk, free, empty, sg.ids[k+jj], sg.side, sg.v, sg.span, usePeers)
+		sum = append(sum, wVal-before)
+		count = append(count, 1)
+		together := jj > 0 && sg.room[k+jj] == 0.0
+		for len(sum) > 1 && (together || sum[len(sum)-2]/float64(count[len(count)-2]) > sum[len(sum)-1]/float64(count[len(count)-1])) {
+			together = false
+			sum[len(sum)-2] += sum[len(sum)-1]
+			count[len(count)-2] += count[len(count)-1]
+			sum = sum[:len(sum)-1]
+			count = count[:len(count)-1]
+		}
+	}
+	total := before
+	jj := 0
+	before = 0.0
+	moved := false
+	for b := range sum {
+		level := clampFloat(sum[b]/float64(count[b]), lo, hi-total)
+		if hi-total < lo {
+			level = (lo + hi - total) / 2.0
+		}
+		for range count[b] {
+			if jj > 0 {
+				before += sg.room[k+jj]
+			}
+			if math.Abs(dx[sg.ids[k+jj]]-level-before) > 0.01 {
+				moved = true
+			}
+			dx[sg.ids[k+jj]] = level + before
+			jj++
+		}
+	}
+	return moved
 }
 
 func wantedEnd(
