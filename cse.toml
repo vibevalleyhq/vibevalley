@@ -28,13 +28,186 @@ check_orphans = true
 check_package_mapping = true
 
 [layers]
-ring0_kit = ["pkg/", "gui/design", "gui/engine"]
+ring0_kit = ["pkg", "gui/design", "gui/engine"]
 l0_pure = ["internal/protocol", "internal/game", "internal/core"]
 l1_leaves = ["internal/env", "internal/note", "internal/agent/pool", "internal/media/storage"]
 l2_storage = ["internal/store"]
 l3_domains = ["internal/agent", "internal/note/engine", "internal/media", "internal/connector", "internal/setting"]
 l3_clients = ["internal/client", "internal/cli", "gui/components", "gui/state", "gui/host", "gui/pages", "gui/desktop", "gui/mobile"]
 l4_entrypoints = ["internal/server", "cmd/vibevalley", "cmd/vibevalley-mobile", "cmd/vibevalley-server", "cmd/vibevalley-cli", "cmd/cse"]
+
+# Deep Modules: explicit anti-penetration boundaries, doc.go+api.go facade contracts,
+# and scoped complexity envelopes for algorithmic/engine/UI modules.
+
+[[deep_modules]]
+path = "pkg/cse"
+strict_facade = true
+
+[[deep_modules]]
+path = "pkg/git"
+strict_facade = true
+max_facade_lines = 400
+encapsulates = ["os/exec"]
+
+[[deep_modules]]
+path = "pkg/pele"
+strict_facade = true
+max_func_cc = 60
+max_pkg_lines = 26000
+max_pkg_files = 75
+
+[[deep_modules]]
+path = "pkg/motion"
+strict_facade = true
+max_facade_lines = 400
+max_func_cc = 60
+max_pkg_lines = 16000
+max_pkg_files = 48
+
+[[deep_modules]]
+path = "gui/host/workspace"
+strict_facade = true
+max_facade_lines = 400
+encapsulates = ["internal/store/client", "github.com/fsnotify/fsnotify"]
+
+[[deep_modules]]
+path = "internal/store"
+public_subpackages = ["internal/store/client"]
+encapsulates = ["pkg/db", "database/sql"]
+max_pkg_files = 42
+
+[[deep_modules]]
+path = "pkg/canvas"
+public_subpackages = ["pkg/canvas/paint"]
+max_func_cc = 60
+max_pkg_files = 40
+
+[[deep_modules]]
+path = "pkg/oar"
+public_subpackages = ["pkg/oar/core", "pkg/oar/mcp"]
+max_func_cc = 60
+max_pkg_lines = 16500
+max_pkg_files = 36
+
+[[deep_modules]]
+path = "pkg/agent"
+public_subpackages = ["pkg/agent/ai", "pkg/agent/durable", "pkg/agent/plugin", "pkg/agent/tools"]
+max_func_cc = 50
+max_pkg_files = 38
+
+[[deep_modules]]
+path = "pkg/browser"
+
+[[deep_modules]]
+path = "pkg/computer"
+
+[[deep_modules]]
+path = "pkg/crdt"
+max_func_cc = 45
+
+[[deep_modules]]
+path = "pkg/shiki"
+
+[[deep_modules]]
+path = "pkg/chart"
+max_func_cc = 45
+
+[[deep_modules]]
+path = "pkg/markdown"
+max_func_cc = 45
+
+[[deep_modules]]
+path = "pkg/genui"
+
+[[deep_modules]]
+path = "pkg/nativeabi"
+
+[[deep_modules]]
+path = "pkg/voiceio"
+
+[[deep_modules]]
+path = "internal/agent"
+public_subpackages = ["internal/agent/pool"]
+max_pkg_files = 34
+
+[[deep_modules]]
+path = "internal/note"
+public_subpackages = ["internal/note/engine"]
+max_func_cc = 60
+max_pkg_lines = 25000
+max_pkg_files = 56
+
+[[deep_modules]]
+path = "internal/media"
+public_subpackages = ["internal/media/storage"]
+max_func_cc = 50
+max_pkg_lines = 16500
+max_pkg_files = 40
+
+[[deep_modules]]
+path = "internal/connector"
+
+[[deep_modules]]
+path = "internal/setting"
+
+[[deep_modules]]
+path = "internal/env"
+
+[[deep_modules]]
+path = "gui/engine"
+public_subpackages = ["gui/engine/input"]
+max_func_cc = 45
+
+[[deep_modules]]
+path = "gui/host/island"
+
+[[deep_modules]]
+path = "gui/host/updater"
+
+[[deep_modules]]
+path = "gui/host/platform"
+
+[[deep_modules]]
+path = "gui/host/device"
+
+[[deep_modules]]
+path = "gui/pages/projects"
+
+[[deep_modules]]
+path = "gui/pages/board"
+
+[[deep_modules]]
+path = "gui/pages/notes"
+
+[[deep_modules]]
+path = "gui/pages/channels"
+
+[[deep_modules]]
+path = "gui/pages/settings"
+
+[[deep_modules]]
+path = "gui/pages/farm"
+
+[[deep_modules]]
+path = "gui/pages/media"
+
+[[deep_modules]]
+path = "gui/pages/agents"
+
+[[deep_modules]]
+path = "gui/pages/dashboard"
+
+[[deep_modules]]
+path = "gui/pages/inbox"
+
+[[deep_modules]]
+path = "gui/pages/runtimes"
+
+[[deep_modules]]
+path = "gui/pages/story"
+
+[[deep_modules]]
+path = "gui/pages/dev"
 
 [package_docs]
 # Code Self-Examination (CSE)
@@ -43,6 +216,7 @@ l4_entrypoints = ["internal/server", "cmd/vibevalley", "cmd/vibevalley-mobile", 
 
 # Foundation & Ring-0 primitives
 "pkg/core" = "docs/subsystems/foundation.md"
+"pkg/git" = "docs/subsystems/foundation.md"
 "pkg/nativeabi" = "docs/subsystems/foundation.md"
 "pkg/db" = "docs/subsystems/foundation.md"
 "pkg/net" = "docs/subsystems/foundation.md"

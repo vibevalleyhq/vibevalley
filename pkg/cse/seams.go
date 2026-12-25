@@ -10,43 +10,8 @@ import (
 	"golang.org/x/tools/go/packages"
 )
 
-// PackageSeamMetric captures coupling, blast radius, and module depth for one package.
-type PackageSeamMetric struct {
-	Package       string  `json:"package"`
-	Subsystem     string  `json:"subsystem,omitempty"`
-	Lines         int     `json:"lines"`
-	ExportedDecls int     `json:"exportedDecls"`
-	DepthRatio    float64 `json:"depthRatio"`
-	FanIn         int     `json:"fanIn"`
-	FanOut        int     `json:"fanOut"`
-	Instability   float64 `json:"instability"`
-	BlastCount    int     `json:"blastCount"`
-	BlastRatio    float64 `json:"blastRatio"`
-	IsCompRoot    bool    `json:"isCompositionRoot,omitempty"`
-}
-
-// FakeInterfaceMetric records an internal interface implemented by <= 1 concrete workspace type.
-type FakeInterfaceMetric struct {
-	Key        string `json:"key"`
-	Package    string `json:"package"`
-	File       string `json:"file"`
-	Line       int    `json:"line"`
-	Name       string `json:"name"`
-	Methods    int    `json:"methods"`
-	ImplCount  int    `json:"implCount"`
-	SingleImpl string `json:"singleImpl,omitempty"`
-}
-
-// SeamSummary aggregates fan-in/out, blast radius, exported surface, and fake interface seams.
-type SeamSummary struct {
-	Packages         []PackageSeamMetric   `json:"packages"`
-	HighFanOut       []PackageSeamMetric   `json:"highFanOut,omitempty"`
-	HighBlast        []PackageSeamMetric   `json:"highBlast,omitempty"`
-	SingleImplIfaces []FakeInterfaceMetric `json:"singleImplInterfaces,omitempty"`
-}
-
 // RegisterSeamRules registers fan-out, blast-radius, and fake-interface rules into reg.
-func RegisterSeamRules(reg *Registry) {
+func registerSeamRulesCore(reg *Registry) {
 	reg.Register(
 		RuleSpec{ID: "ratchet/pkg-fanout", Dimension: DimSeams, Scope: "cse doctor --strict (non-composition-roots)", Description: "Enforces max_pkg_fanout local package dependencies on non-composition-root packages and ratchets legacy hubs downward."},
 		RuleSpec{ID: "ratchet/high-blast-exports", Dimension: DimSeams, Scope: "cse doctor --strict (blast_ratio >= high_blast_ratio)", Description: "Ratchets exported declaration counts on high-blast-radius core packages so shared foundations stay narrow."},
@@ -55,7 +20,7 @@ func RegisterSeamRules(reg *Registry) {
 }
 
 // AnalyzeSeams computes package fan-in/out, blast radius, module depth, and 1-impl fake interfaces.
-func AnalyzeSeams(snap *Snapshot, graph DepGraph, comp ComplexitySummary, cfg Config) SeamSummary {
+func analyzeSeamsCore(snap *Snapshot, graph DepGraph, comp ComplexitySummary, cfg Config) SeamSummary {
 	pkgLines := make(map[string]int, len(comp.AllPkgSizes))
 	for _, ps := range comp.AllPkgSizes {
 		pkgLines[ps.Package] = ps.Lines
@@ -91,6 +56,10 @@ func AnalyzeSeams(snap *Snapshot, graph DepGraph, comp ComplexitySummary, cfg Co
 			out.HighFanOut = append(out.HighFanOut, pm)
 		}
 		isGlobalUtil := matchesAnyPrefix(node, cfg.Topology.GlobalUtilityPrefixes)
+		isContractVocab := matchesAnyPrefix(node, cfg.Topology.ContractVocabPrefixes)
+		if (isGlobalUtil || isContractVocab) && pm.FanIn > 0 {
+			out.AdvocatedHighFanIn = append(out.AdvocatedHighFanIn, pm)
+		}
 		if !isGlobalUtil && pm.BlastRatio >= cfg.Thresholds.HighBlastRatio && pm.ExportedDecls > 0 {
 			out.HighBlast = append(out.HighBlast, pm)
 		}
@@ -103,6 +72,12 @@ func AnalyzeSeams(snap *Snapshot, graph DepGraph, comp ComplexitySummary, cfg Co
 
 func sortSeamSummary(out *SeamSummary) {
 	slices.SortFunc(out.Packages, func(a, b PackageSeamMetric) int {
+		return cmp.Compare(a.Package, b.Package)
+	})
+	slices.SortFunc(out.AdvocatedHighFanIn, func(a, b PackageSeamMetric) int {
+		if c := cmp.Compare(b.FanIn, a.FanIn); c != 0 {
+			return c
+		}
 		return cmp.Compare(a.Package, b.Package)
 	})
 	slices.SortFunc(out.HighFanOut, func(a, b PackageSeamMetric) int {
@@ -192,7 +167,7 @@ type concreteNamedType struct {
 }
 
 func detectSingleImplInterfaces(snap *Snapshot, cfg Config) []FakeInterfaceMetric {
-	ifaces, concretes := collectWorkspaceTypes(snap, cfg.Topology.AllowedSeamPrefixes)
+	ifaces, concretes := collectWorkspaceTypes(snap, cfg.Topology.AllowedSeamPrefixes, cfg.Topology.AdvocatedC4SeamPrefixes)
 	if len(ifaces) == 0 {
 		return nil
 	}
@@ -225,7 +200,7 @@ func detectSingleImplInterfaces(snap *Snapshot, cfg Config) []FakeInterfaceMetri
 	return out
 }
 
-func collectWorkspaceTypes(snap *Snapshot, allowedSeams []string) ([]declaredIface, []concreteNamedType) {
+func collectWorkspaceTypes(snap *Snapshot, allowedSeams, advocatedC4 []string) ([]declaredIface, []concreteNamedType) {
 	var ifaces []declaredIface
 	var concretes []concreteNamedType
 	seenPkg := make(map[string]bool, len(snap.Packages))
@@ -240,6 +215,7 @@ func collectWorkspaceTypes(snap *Snapshot, allowedSeams []string) ([]declaredIfa
 		}
 		seenPkg[rp] = true
 		exemptSeam := matchesAnyPrefix(rp, allowedSeams)
+		isAdvocatedC4 := matchesAnyPrefix(rp, advocatedC4)
 		scope := pkg.Types.Scope()
 		for _, name := range scope.Names() {
 			tn, ok := scope.Lookup(name).(*types.TypeName)
@@ -255,7 +231,8 @@ func collectWorkspaceTypes(snap *Snapshot, allowedSeams []string) ([]declaredIfa
 				continue
 			}
 			if iface, isIface := named.Underlying().(*types.Interface); isIface {
-				if !exemptSeam && iface.NumMethods() > 0 && iface.IsMethodSet() {
+				narrowC4 := isAdvocatedC4 && iface.NumMethods() <= 4
+				if !exemptSeam && !narrowC4 && iface.NumMethods() > 0 && iface.IsMethodSet() {
 					ifaces = append(ifaces, declaredIface{
 						pkgRel: rp,
 						file:   RelPath(snap.AbsRoot, pos.Filename),

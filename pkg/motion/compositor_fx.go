@@ -11,7 +11,7 @@ import (
 )
 
 // BoxEffectSpec is a strongly-typed composable GPU modifier attached to a <Box effect={[...]}>.
-type BoxEffectSpec struct {
+type boxEffectSpec struct {
 	Kind      string          `json:"kind"` // "paper" | "grain" | "blur" | "bloom" | "vignette" | "glass" | "sheen" | "shader"
 	Amount    float64         `json:"amount,omitempty"`
 	Radius    float64         `json:"radius,omitempty"`
@@ -52,7 +52,7 @@ func isSpecialBlend(mode string) bool {
 	return blendModeCode(mode) > 0
 }
 
-func nodeNeedsGPUCompositor(n *ReactiveNode) bool {
+func nodeNeedsGPUCompositor(n *reactiveNode) bool {
 	if n == nil {
 		return false
 	}
@@ -71,7 +71,7 @@ func nodeNeedsGPUCompositor(n *ReactiveNode) bool {
 	return false
 }
 
-func (p *Project) paintNodeFrostedGlass(painter *ui.Painter, r ui.Rect, rad, scale float32, effects []BoxEffectSpec, alpha float64) {
+func (p *Project) paintNodeFrostedGlass(painter *ui.Painter, r ui.Rect, rad, scale float32, effects []boxEffectSpec, alpha float64) {
 	if r.W <= 1 || r.H <= 1 || len(effects) == 0 {
 		return
 	}
@@ -85,8 +85,8 @@ func (p *Project) paintNodeFrostedGlass(painter *ui.Painter, r ui.Rect, rad, sca
 			continue
 		}
 		blurDIP := float32(nonZero(fx.Radius, 22)) * scale
-		tint := RGBAf{0.08, 0.11, 0.18, 0.48}
-		if c, ok := ParseColorCached(fx.Color); ok {
+		tint := rgbAf{0.08, 0.11, 0.18, 0.48}
+		if c, ok := parseColorCached(fx.Color); ok {
 			tint = c
 		}
 		sheen := float32(fx.Amount)
@@ -189,7 +189,7 @@ func (p *Project) gpuBloomCanvas(painter *ui.Painter, src *ui.Canvas, strength, 
 
 // paintReactiveNodeGPU renders a node requiring offscreen FX, Mask, Blend, or 2.5D perspective
 // 100% on the GPU via pooled ui.Canvas targets and Kage fragment shaders (live preview + export).
-func (p *Project) paintReactiveNodeGPU(painter *ui.Painter, n *ReactiveNode, scale float32, alpha, sat float64) {
+func (p *Project) paintReactiveNodeGPU(painter *ui.Painter, n *reactiveNode, scale float32, alpha, sat float64) {
 	sh, err := getFXShaders()
 	if err != nil || sh == nil {
 		return
@@ -400,13 +400,13 @@ func (p *Project) paintReactiveNodeGPU(painter *ui.Painter, n *ReactiveNode, sca
 		var hasGlass float32
 		var glassBlur float32
 		var glassSheen float32
-		glassTint := RGBAf{0.08, 0.11, 0.18, 0.48}
+		glassTint := rgbAf{0.08, 0.11, 0.18, 0.48}
 		for i := range n.Effects {
 			if strings.EqualFold(strings.TrimSpace(n.Effects[i].Kind), "glass") {
 				hasGlass = 1
 				glassBlur = float32(nonZero(n.Effects[i].Radius, 22)) * scale
 				glassSheen = float32(nonZero(n.Effects[i].Amount, 0.20))
-				if c, ok := ParseColorCached(n.Effects[i].Color); ok {
+				if c, ok := parseColorCached(n.Effects[i].Color); ok {
 					glassTint = c
 				}
 			}
@@ -500,7 +500,7 @@ func (p *Project) gpuCompositeBitmap(painter *ui.Painter, dstRect ui.Rect, conte
 }
 
 // paintDrawCmdGPU renders a Canvas2D command or group with Blur or W3C Blend Mode directly on the GPU.
-func (p *Project) paintDrawCmdGPU(painter *ui.Painter, cmd *DrawCmd, scale float32, alpha float64, curM ui.Matrix) {
+func (p *Project) paintDrawCmdGPU(painter *ui.Painter, cmd *drawCmd, scale float32, alpha float64, curM ui.Matrix) {
 	blend := cmd.Blend
 	blurR := cmd.Blur
 	if cmd.Group != nil {
@@ -587,10 +587,10 @@ func (p *Project) paintDrawCmdGPU(painter *ui.Painter, cmd *DrawCmd, scale float
 	cv := p.allocFXCanvas(pixW, pixH)
 	cv.Draw(painter, func(cp *ui.Painter) {
 		if scaledM == ui.Identity {
-			p.execDrawCmdList(cp, []DrawCmd{clean}, scale*fboScale, alpha, ui.Identity)
+			p.execDrawCmdList(cp, []drawCmd{clean}, scale*fboScale, alpha, ui.Identity)
 		} else {
 			cp.Transform(scaledM, func() {
-				p.execDrawCmdList(cp, []DrawCmd{clean}, scale*fboScale, alpha, scaledM)
+				p.execDrawCmdList(cp, []drawCmd{clean}, scale*fboScale, alpha, scaledM)
 			})
 		}
 	})
@@ -610,7 +610,7 @@ func (p *Project) paintDrawCmdGPU(painter *ui.Painter, cmd *DrawCmd, scale float
 	drawOut()
 }
 
-func paintAnalyticalSoftFill(painter *ui.Painter, cmd *DrawCmd, scale float32, alpha, blurR float64) bool {
+func paintAnalyticalSoftFill(painter *ui.Painter, cmd *drawCmd, scale float32, alpha, blurR float64) bool {
 	if cmd.Path == nil || cmd.Paint == nil || cmd.Paint.Kind != "color" {
 		return false
 	}
@@ -681,7 +681,7 @@ func paintAnalyticalSoftFill(painter *ui.Painter, cmd *DrawCmd, scale float32, a
 	return true
 }
 
-func paintAnalyticalDirectBlend(painter *ui.Painter, cmd *DrawCmd, scale float32, alpha float64, bCode int) bool {
+func paintAnalyticalDirectBlend(painter *ui.Painter, cmd *drawCmd, scale float32, alpha float64, bCode int) bool {
 	if bCode <= 0 || bCode == 8 || bCode == 9 || cmd.Path == nil || cmd.Paint == nil || cmd.Paint.Kind != "color" {
 		return false
 	}

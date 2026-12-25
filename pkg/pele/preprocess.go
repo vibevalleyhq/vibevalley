@@ -7,7 +7,7 @@ import (
 	"unicode/utf8"
 )
 
-type Preprocessed struct {
+type preprocessed struct {
 	Text         string
 	Title        *string
 	Config       DiagramConfig
@@ -16,7 +16,7 @@ type Preprocessed struct {
 	LineOffset   int
 }
 
-func NormalizeLineBreaks(text string) string {
+func normalizeLineBreaks(text string) string {
 	if !strings.ContainsRune(text, '\r') {
 		return text
 	}
@@ -35,7 +35,7 @@ func NormalizeLineBreaks(text string) string {
 	return out.String()
 }
 
-func CleanupComments(text string, steps *[][]Edit) string {
+func cleanupComments(text string, steps *[][]intEdit) string {
 	without := text
 	if strings.Contains(text, "%%") {
 		without = removeCommentLines(text, steps)
@@ -43,15 +43,15 @@ func CleanupComments(text string, steps *[][]Edit) string {
 	trimmed := strings.TrimLeftFunc(without, unicode.IsSpace)
 	dropped := len(without) - len(trimmed)
 	if steps != nil {
-		*steps = append(*steps, []Edit{{From: 0, To: dropped, Length: 0}})
+		*steps = append(*steps, []intEdit{{From: 0, To: dropped, Length: 0}})
 	}
 	return trimmed
 }
 
-func removeCommentLines(text string, steps *[][]Edit) string {
+func removeCommentLines(text string, steps *[][]intEdit) string {
 	var out strings.Builder
 	out.Grow(len(text))
-	var edits []Edit
+	var edits []intEdit
 	i := 0
 	last := 0
 	for i < len(text) {
@@ -68,7 +68,7 @@ func removeCommentLines(text string, steps *[][]Edit) string {
 		trimmed := strings.TrimLeftFunc(line, unicode.IsSpace)
 		if after, ok := strings.CutPrefix(trimmed, "%%"); ok && !strings.HasPrefix(after, "{") && after != "" {
 			out.WriteString(text[last:lineStart])
-			edits = append(edits, Edit{From: lineStart, To: next, Length: 0})
+			edits = append(edits, intEdit{From: lineStart, To: next, Length: 0})
 			last = next
 		}
 		i = next
@@ -207,7 +207,7 @@ func normalizeHTMLAttrQuotes(text string) string {
 	for i := 0; i < len(prefix); {
 		if prefix[i] == '<' {
 			j := i + 1
-			for j < len(prefix) && IsWord(rune(prefix[j])) {
+			for j < len(prefix) && isWord(rune(prefix[j])) {
 				j++
 			}
 			if j > i+1 {
@@ -243,13 +243,13 @@ func normalizeHTMLAttrQuotes(text string) string {
 	return out.String()
 }
 
-func extractDirectives(text string, rawConfig *YamlMap, steps *[][]Edit) string {
+func extractDirectives(text string, rawConfig *YamlMap, steps *[][]intEdit) string {
 	if !strings.Contains(text, "%%{") {
 		return text
 	}
 	var out strings.Builder
 	out.Grow(len(text))
-	var edits []Edit
+	var edits []intEdit
 	cursor := 0
 	for {
 		rel := strings.Index(text[cursor:], "%%{")
@@ -267,7 +267,7 @@ func extractDirectives(text string, rawConfig *YamlMap, steps *[][]Edit) string 
 		body := strings.TrimSpace(text[innerStart:innerEnd])
 		parseDirectiveBody(body, rawConfig)
 		out.WriteString(text[cursor:start])
-		edits = append(edits, Edit{From: start, To: end, Length: 0})
+		edits = append(edits, intEdit{From: start, To: end, Length: 0})
 		cursor = end
 	}
 	out.WriteString(text[cursor:])
@@ -280,7 +280,7 @@ func extractDirectives(text string, rawConfig *YamlMap, steps *[][]Edit) string 
 func parseDirectiveBody(body string, rawConfig *YamlMap) {
 	normalized := strings.ReplaceAll(body, "'", "\"")
 	i := 0
-	for i < len(normalized) && IsWord(rune(normalized[i])) {
+	for i < len(normalized) && isWord(rune(normalized[i])) {
 		i++
 	}
 	if i == 0 {
@@ -288,31 +288,31 @@ func parseDirectiveBody(body string, rawConfig *YamlMap) {
 	}
 	kind := normalized[:i]
 	if strings.EqualFold(kind, "wrap") {
-		rawConfig.Set("wrap", YamlBoolVal(true))
+		rawConfig.Set("wrap", yamlBoolVal(true))
 		return
 	}
 	if strings.EqualFold(kind, "init") || strings.EqualFold(kind, "initialize") {
 		rest := strings.TrimSpace(normalized[i:])
 		rest = strings.TrimSpace(strings.TrimPrefix(rest, ":"))
 		if rest != "" {
-			if val, err := ParseJSONToYAML(rest); err == nil {
+			if val, err := parseJSONToYAML(rest); err == nil {
 				if m, ok := val.AsMap(); ok {
-					MergeYAMLMaps(rawConfig, m)
+					mergeYAMLMaps(rawConfig, m)
 				}
 			}
 		}
 	}
 }
 
-func Preprocess(source string) (Preprocessed, *PeleError) {
-	return PreprocessWithSteps(source, nil)
+func preprocess(source string) (preprocessed, *Error) {
+	return preprocessWithSteps(source, nil)
 }
 
-func PreprocessWithSteps(source string, steps *[][]Edit) (Preprocessed, *PeleError) {
-	text := NormalizeLineBreaks(source)
+func preprocessWithSteps(source string, steps *[][]intEdit) (preprocessed, *Error) {
+	text := normalizeLineBreaks(source)
 	text = normalizeHTMLAttrQuotes(text)
 
-	rawConfig := NewYamlMap()
+	rawConfig := newYamlMap()
 	var title *string
 	lineOffset := 0
 
@@ -326,9 +326,9 @@ func PreprocessWithSteps(source string, steps *[][]Edit) (Preprocessed, *PeleErr
 				}
 				body = strings.Join(lines, "\n")
 			}
-			parsed, err := ParseYAML(body)
+			parsed, err := parseYAML(body)
 			if err != nil {
-				return Preprocessed{}, NewPeleError(fmt.Sprintf("Front matter is not valid YAML. %s", err.Error()), ErrorSyntax)
+				return preprocessed{}, newError(fmt.Sprintf("Front matter is not valid YAML. %s", err.Error()), ErrorSyntax)
 			}
 			if m, ok := parsed.AsMap(); ok {
 				if t, ok := m.Get("title"); ok && t.IsTruthy() {
@@ -337,7 +337,7 @@ func PreprocessWithSteps(source string, steps *[][]Edit) (Preprocessed, *PeleErr
 				}
 				if cfgVal, ok := m.Get("config"); ok {
 					if cfgMap, ok := cfgVal.AsMap(); ok {
-						MergeYAMLMaps(rawConfig, cfgMap)
+						mergeYAMLMaps(rawConfig, cfgMap)
 					}
 				}
 				if dm, ok := m.Get("displayMode"); ok && dm.IsTruthy() {
@@ -345,24 +345,24 @@ func PreprocessWithSteps(source string, steps *[][]Edit) (Preprocessed, *PeleErr
 					if cur := rawConfig.GetPtr("gantt"); cur != nil && cur.Kind == YamlMapKind && cur.Map != nil {
 						ganttMap = cur.Map
 					} else {
-						ganttMap = NewYamlMap()
-						rawConfig.Set("gantt", YamlMapVal(ganttMap))
+						ganttMap = newYamlMap()
+						rawConfig.Set("gantt", yamlMapVal(ganttMap))
 					}
-					ganttMap.Set("displayMode", YamlStrVal(dm.ToDisplayString()))
+					ganttMap.Set("displayMode", yamlStrVal(dm.ToDisplayString()))
 				}
 			}
 			lineOffset = strings.Count(text[:front.length], "\n")
 			text = text[front.length:]
 			if steps != nil {
-				*steps = append(*steps, []Edit{{From: 0, To: front.length, Length: 0}})
+				*steps = append(*steps, []intEdit{{From: 0, To: front.length, Length: 0}})
 			}
 		}
 	}
 
 	text = extractDirectives(text, rawConfig, steps)
-	cleaned := CleanupComments(text, nil)
-	cfg := DiagramConfigFromYAMLMap(rawConfig)
-	return Preprocessed{
+	cleaned := cleanupComments(text, nil)
+	cfg := diagramConfigFromYAMLMap(rawConfig)
+	return preprocessed{
 		Text:         cleaned,
 		Title:        title,
 		Config:       cfg,
@@ -375,7 +375,7 @@ func PreprocessWithSteps(source string, steps *[][]Edit) (Preprocessed, *PeleErr
 func findPreprocessLineEnd(text string, from int) int {
 	for i := from; i < len(text); {
 		r, sz := utf8.DecodeRuneInString(text[i:])
-		if IsLineEnd(r) {
+		if isLineEnd(r) {
 			return i
 		}
 		i += sz
@@ -383,8 +383,8 @@ func findPreprocessLineEnd(text string, from int) int {
 	return len(text)
 }
 
-func dropColorSemicolons(text, keyword string, steps *[][]Edit) string {
-	var edits []Edit
+func dropColorSemicolons(text, keyword string, steps *[][]intEdit) string {
+	var edits []intEdit
 	from := strings.Index(text, keyword)
 	if from < 0 {
 		if steps != nil {
@@ -408,14 +408,14 @@ func dropColorSemicolons(text, keyword string, steps *[][]Edit) string {
 					hash = i
 					break
 				}
-			} else if IsSpace(r) {
+			} else if isSpace(r) {
 				afterColon = false
 			}
 			i += sz
 		}
 		if hash >= 0 {
 			if semi := strings.LastIndexByte(text[:lineEnd], ';'); semi > hash {
-				edits = append(edits, Edit{From: semi, To: semi + 1, Length: 0})
+				edits = append(edits, intEdit{From: semi, To: semi + 1, Length: 0})
 				out.WriteString(text[last:semi])
 				last = semi + 1
 			}
@@ -445,13 +445,13 @@ func dropColorSemicolons(text, keyword string, steps *[][]Edit) string {
 }
 
 // EncodeEntities encodes Mermaid `#name;` / `#35;` codes behind placeholders so `#` and `;` survive lexing.
-func EncodeEntities(text string, steps *[][]Edit) string {
+func encodeEntities(text string, steps *[][]intEdit) string {
 	if !strings.ContainsRune(text, '#') {
 		return text
 	}
 	t1 := dropColorSemicolons(text, "style", steps)
 	t2 := dropColorSemicolons(t1, "classDef", steps)
-	var edits []Edit
+	var edits []intEdit
 	var out strings.Builder
 	out.Grow(len(t2))
 	i := 0
@@ -459,7 +459,7 @@ func EncodeEntities(text string, steps *[][]Edit) string {
 	for i < len(t2) {
 		if t2[i] == '#' {
 			j := i + 1
-			for j < len(t2) && IsWord(rune(t2[j])) {
+			for j < len(t2) && isWord(rune(t2[j])) {
 				j++
 			}
 			if j > i+1 && j < len(t2) && t2[j] == ';' {
@@ -479,7 +479,7 @@ func EncodeEntities(text string, steps *[][]Edit) string {
 				code := prefix + inner + "¶ß"
 				out.WriteString(t2[last:i])
 				out.WriteString(code)
-				edits = append(edits, Edit{From: i, To: j + 1, Length: len(code)})
+				edits = append(edits, intEdit{From: i, To: j + 1, Length: len(code)})
 				i = j + 1
 				last = i
 				continue

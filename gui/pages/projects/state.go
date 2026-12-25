@@ -18,6 +18,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/host/workspace"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/pkg/git"
 )
 
 // RightHubTab identifies the active tab inside the right-hand workspace hub.
@@ -58,24 +59,16 @@ type RightTerminalTab struct {
 }
 
 // WorktreeItem represents a Git worktree discovered on disk for a repository.
-type WorktreeItem struct {
-	Path         string
-	ResolvedPath string
-	Branch       string
-	Main         bool
-	Changed      int
-	Ahead        int
-	Behind       int
-}
+type WorktreeItem = git.Worktree
 
 // GitChange represents one staged, unstaged, or untracked working-tree change.
-type GitChange struct {
-	Path    string
-	Status  string // "M" | "A" | "D"
-	Added   int
-	Removed int
-	Staged  bool
-}
+type GitChange = git.Change
+
+// GitBranch describes a local or remote Git branch discovered in a repository.
+type GitBranch = git.Branch
+
+// GitCommit describes one commit entry in the Git log.
+type GitCommit = git.Commit
 
 // RepoEntry holds live workspace state for a logical Project and its optional attached Repository carrier.
 // When IsLogical is true (0 attached Repositories), Path is empty and no disk/Git I/O is ever performed.

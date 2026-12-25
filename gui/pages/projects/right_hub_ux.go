@@ -17,6 +17,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
+	"vibevalley.dev/vibevalley/pkg/git"
 )
 
 // ── #045, #056, #066: Keyboard Session Switching, Optimistic New, Archive Undo
@@ -327,9 +328,9 @@ func (pg *Page) toggleStageFileOptimistic(s *state.App, repo *RepoEntry, wt stri
 	runGit := func() {
 		var err error
 		if cur.Staged {
-			err = gitUnstageFile(wt, cur.Path)
+			err = git.Open(wt).Unstage(cur.Path)
 		} else {
-			err = gitStageFile(wt, cur.Path)
+			err = git.Open(wt).Stage(cur.Path)
 		}
 		if err != nil {
 			repo.Changes = prevChanges
@@ -365,7 +366,7 @@ func (pg *Page) discardUnstagedFileWithUndo(s *state.App, repo *RepoEntry, wt st
 	if snap.Untracked {
 		err = os.Remove(fullPath)
 	} else {
-		_, err = runGitCommand(wt, "checkout", "--", cur.Path)
+		err = git.Open(wt).DiscardFile(cur.Path)
 	}
 	if err != nil {
 		pg.CommitNotice = err.Error()
@@ -406,7 +407,7 @@ func renderNonGitEmptyState(p design.Palette, s *state.App, pg *Page, repo *Repo
 		Zh:       zh,
 		GitError: gitErr,
 		OnInitGit: func() {
-			if _, err := runGitCommand(wt, "init"); err != nil {
+			if err := git.Open(wt).Init(context.Background()); err != nil {
 				pg.CommitNotice = err.Error()
 				pg.bumpDomains(s, DomainRightHub)
 				return
@@ -498,10 +499,10 @@ func buildGitDiffReviewPrompt(wt string, changes []GitChange, zh bool) string {
 		fmt.Fprintf(&b, "- [%s %s] `%s` (+%d -%d)\n", ch.Status, tag, ch.Path, ch.Added, ch.Removed)
 	}
 	var diffParts []string
-	if stagedOut, err := runGitCommand(wt, "diff", "--cached", "--no-color"); err == nil && strings.TrimSpace(stagedOut) != "" {
+	if stagedOut, err := git.Open(wt).DiffText(true); err == nil && strings.TrimSpace(stagedOut) != "" {
 		diffParts = append(diffParts, stagedOut)
 	}
-	if unstagedOut, err := runGitCommand(wt, "diff", "--no-color"); err == nil && strings.TrimSpace(unstagedOut) != "" {
+	if unstagedOut, err := git.Open(wt).DiffText(false); err == nil && strings.TrimSpace(unstagedOut) != "" {
 		diffParts = append(diffParts, unstagedOut)
 	}
 	if combined := strings.TrimSpace(strings.Join(diffParts, "\n")); combined != "" {

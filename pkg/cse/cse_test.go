@@ -170,7 +170,7 @@ func Pyramid(xs []int, a, b, c bool) int {
 	}
 
 	// Empty lock -> strict ratchet catches func-cc, func-nesting, and legacy-sort-slice.
-	metrics := cse.BuildMetricsReport(cfg, graph, comp, seams, mod, cse.DocsReport{})
+	metrics := cse.BuildMetricsReport(cfg, graph, comp, seams, cse.DeepModuleSummary{}, cse.UberNamingSummary{}, mod, cse.DocsReport{})
 	violations := cse.CheckRatchet(cfg, &metrics, cse.LockFile{})
 	for _, want := range []string{"ratchet/func-cc", "ratchet/func-nesting", "ratchet/legacy-sort-slice"} {
 		if !hasFinding(violations, want) {
@@ -366,7 +366,7 @@ func Touch() { globalMu.Lock(); _ = registry["k"]; globalMu.Unlock() }
 	}
 
 	// 4. Ratchet catches pkg-files, receiver-scatter, mutable-globals, and high-blast-exports against an empty lock.
-	metrics := cse.BuildMetricsReport(cfg, graph, comp, seams, &cse.ModernizeReport{}, cse.DocsReport{})
+	metrics := cse.BuildMetricsReport(cfg, graph, comp, seams, cse.DeepModuleSummary{}, cse.UberNamingSummary{}, &cse.ModernizeReport{}, cse.DocsReport{})
 	violations := cse.CheckRatchet(cfg, &metrics, cse.LockFile{})
 	for _, want := range []string{
 		"ratchet/pkg-files",
@@ -376,6 +376,95 @@ func Touch() { globalMu.Lock(); _ = registry["k"]; globalMu.Unlock() }
 	} {
 		if !hasFinding(violations, want) {
 			t.Errorf("expected ratchet violation %q, got %+v", want, violations)
+		}
+	}
+}
+
+func TestDeepModuleCustomsAntiPenetrationAndUberNaming(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	writeFile(t, dir, "go.mod", "module example.com/deep\n\ngo 1.27\n")
+
+	// Encapsulated low-level dependency.
+	writeFile(t, dir, "pkg/rawdb/rawdb.go", "package rawdb\ntype Tx struct{}\n")
+
+	// Impure doc.go with code declaration.
+	writeFile(t, dir, "pkg/baddoc/doc.go", "package baddoc\ntype Leaked struct{}\n")
+
+	// Strict deep module with internal subpackage, leaked non-api export, opaque handle breach,
+	// encapsulated signature leak, and Uber naming violations in api.go.
+	writeFile(t, dir, "pkg/engine/doc.go", "// Package engine owns core scheduling.\npackage engine\n")
+	writeFile(t, dir, "pkg/engine/secret/secret.go", "package secret\nfunc Internal() {}\n")
+	writeFile(t, dir, "pkg/engine/api.go", `package engine
+import (
+	"errors"
+	"sync"
+	"example.com/deep/pkg/rawdb"
+)
+var NotFound = errors.New("missing")
+type EngineConfig struct{}
+type BadApiManager struct{}
+type ServiceImpl struct{}
+type IRunner interface { Run() }
+type Handle struct {
+	mu sync.Mutex
+	State map[string]int
+}
+func (h *Handle) GetCount() int { return len(h.State) }
+func Open(tx *rawdb.Tx) *Handle { return &Handle{} }
+`)
+	writeFile(t, dir, "pkg/engine/impl.go", "package engine\nfunc LeakedOutsideAPI() {}\n")
+
+	// External caller penetrating pkg/engine/secret.
+	writeFile(t, dir, "cmd/app/main.go", `package main
+import (
+	"example.com/deep/pkg/engine"
+	"example.com/deep/pkg/engine/secret"
+)
+func main() {
+	_ = engine.Open(nil)
+	secret.Internal()
+}
+`)
+
+	cfg := cse.DefaultConfig()
+	cfg.ModulePrefix = "example.com/deep"
+	cfg.DeepModules = []cse.DeepModuleSpec{{
+		Path:         "pkg/engine",
+		StrictFacade: true,
+		Encapsulates: []string{"pkg/rawdb"},
+	}}
+
+	snap, err := cse.LoadSnapshot(dir, cse.DefaultPatterns, cfg, cse.LoadOptions{
+		NeedPackages: true,
+		NeedDiskGo:   true,
+	})
+	if err != nil {
+		t.Fatalf("LoadSnapshot: %v", err)
+	}
+	graph := cse.BuildDepGraphFromPackages(snap, cfg)
+
+	deepFindings, _ := cse.CheckDeepModules(snap, graph, cfg)
+	for _, want := range []string{
+		"doc-go-purity",
+		"deep-subpackage-penetration",
+		"deep-facade-strict",
+		"deep-opaque-handle",
+		"deep-signature-leak",
+	} {
+		if !hasFinding(deepFindings, want) {
+			t.Errorf("expected deep-module finding %q, got %+v", want, deepFindings)
+		}
+	}
+
+	namingFindings, _ := cse.CheckUberNaming(snap, cfg)
+	// Expect at least: *Impl, IRunner, EngineConfig stutter, BadApiManager (Manager + Api), NotFound error var, GetCount getter.
+	if len(namingFindings) < 6 {
+		t.Fatalf("expected >=6 uber-naming findings, got %d: %+v", len(namingFindings), namingFindings)
+	}
+	for _, f := range namingFindings {
+		if f.Rule != "uber-naming" {
+			t.Errorf("unexpected rule %q in naming findings", f.Rule)
 		}
 	}
 }

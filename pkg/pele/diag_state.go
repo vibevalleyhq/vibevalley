@@ -6,42 +6,42 @@ import (
 )
 
 func registerDiag_state() {
-	RegisterBuiltin(FuncDiagramSpec{
+	registerBuiltin(funcDiagramSpec{
 		Type:    DiagramState,
 		Section: "state",
 		Math:    true,
-		ParseFn: func(src string, ctx *ParseContext) (DiagramModel, *PeleError) {
+		ParseFn: func(src string, ctx *parseContext) (diagramModel, *Error) {
 			return parseStateDiagram(src, ctx)
 		},
 	})
 }
 
-type StateModel struct {
-	Flow *FlowDb
+type stateModel struct {
+	Flow *flowDb
 }
 
-func (m *StateModel) DiagramType() DiagramType {
+func (m *stateModel) DiagramType() DiagramType {
 	return DiagramState
 }
 
-func (m *StateModel) HitGraph() ExtractedModelGraph {
+func (m *stateModel) HitGraph() extractedModelGraph {
 	return m.Flow.HitGraph()
 }
 
-func (m *StateModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
-	res := RenderFlowchart(m.Flow, ctx, nil)
+func (m *stateModel) Render(ctx *renderContext) (intRendered, *Error) {
+	res := renderFlowchart(m.Flow, ctx, nil)
 	res.SVG = strings.Replace(res.SVG, `class="pele pele-flowchart"`, `class="pele pele-state"`, 1)
 	res.SVG = strings.Replace(res.SVG, `aria-roledescription="flowchart"`, `aria-roledescription="state"`, 1)
 	return res, nil
 }
 
-func parseStateDiagram(src string, ctx *ParseContext) (*StateModel, *PeleError) {
-	db := NewFlowDb(DiagramState, ctx.MaxEdges, true)
+func parseStateDiagram(src string, ctx *parseContext) (*stateModel, *Error) {
+	db := newFlowDb(DiagramState, ctx.MaxEdges, true)
 	db.Title = ctx.Title
 
 	lines := strings.Split(src, "\n")
 	started := false
-	var sgStack []*FlowSubgraph
+	var sgStack []*flowSubgraph
 	startCount := 0
 	endCount := 0
 	noteCount := 0
@@ -85,16 +85,16 @@ func parseStateDiagram(src string, ctx *ParseContext) (*StateModel, *PeleError) 
 				started = true
 				continue
 			}
-			return nil, SyntaxError(DiagramState, src, 0, "Expected stateDiagram header", false, ctx.Origin)
+			return nil, syntaxError(DiagramState, src, 0, "Expected stateDiagram header", false, ctx.Origin)
 		}
 		if strings.HasPrefix(line, "accTitle") {
-			if v := AccTitleValue(line); v != "" {
+			if v := accTitleValue(line); v != "" {
 				db.AccTitle = v
 			}
 			continue
 		}
 		if strings.HasPrefix(line, "accDescr") {
-			if v := AccDescrValue(line); v != "" {
+			if v := accDescrValue(line); v != "" {
 				db.AccDescr = v
 			}
 			continue
@@ -167,7 +167,7 @@ func parseStateDiagram(src string, ctx *ParseContext) (*StateModel, *PeleError) 
 			db.addNodeToActiveSubgraph(nid, sgStack)
 			if target != "" {
 				ensureStateNode(target, false, false)
-				db.Edges = append(db.Edges, &FlowEdge{
+				db.Edges = append(db.Edges, &flowEdge{
 					ID:        fmt.Sprintf("state-note-%d", noteCount),
 					Start:     target,
 					End:       nid,
@@ -223,7 +223,7 @@ func parseStateDiagram(src string, ctx *ParseContext) (*StateModel, *PeleError) 
 				if title == "" {
 					title = id
 				}
-				sg := &FlowSubgraph{ID: id, Title: title, LabelType: FlowLabelText}
+				sg := &flowSubgraph{ID: id, Title: title, LabelType: flowLabelText}
 				if len(sgStack) > 0 {
 					sg.ParentID = sgStack[len(sgStack)-1].ID
 				}
@@ -256,9 +256,9 @@ func parseStateDiagram(src string, ctx *ParseContext) (*StateModel, *PeleError) 
 			srcID := ensureStateNode(left, true, false)
 			dstID := ensureStateNode(right, false, true)
 			if len(db.Edges) >= db.MaxEdges {
-				return nil, NewPeleError(fmt.Sprintf("Maximum number of edges (%d) exceeded.", db.MaxEdges), ErrorLimit).WithDiagramType(DiagramState)
+				return nil, newError(fmt.Sprintf("Maximum number of edges (%d) exceeded.", db.MaxEdges), ErrorLimit).WithDiagramType(DiagramState)
 			}
-			db.Edges = append(db.Edges, &FlowEdge{
+			db.Edges = append(db.Edges, &flowEdge{
 				ID:        fmt.Sprintf("state-edge-%d", len(db.Edges)),
 				Start:     srcID,
 				End:       dstID,
@@ -299,5 +299,5 @@ func parseStateDiagram(src string, ctx *ParseContext) (*StateModel, *PeleError) 
 		}
 	}
 
-	return &StateModel{Flow: db}, nil
+	return &stateModel{Flow: db}, nil
 }

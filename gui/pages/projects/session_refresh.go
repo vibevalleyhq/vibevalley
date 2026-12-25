@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"vibevalley.dev/vibevalley/gui/design"
+	"vibevalley.dev/vibevalley/gui/host/workspace"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
@@ -76,7 +77,7 @@ func (pg *Page) hydrateRestoredSessionFilesAsync(s *state.App, repo *RepoEntry) 
 		var content, errMsg, lang string
 		if needFile {
 			var ferr error
-			content, ferr = readRealRepoFile(wt, selFile)
+			content, ferr = workspace.ReadRepoFile(wt, selFile)
 			if ferr != nil {
 				errMsg = ferr.Error()
 			}

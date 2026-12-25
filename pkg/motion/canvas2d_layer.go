@@ -51,7 +51,7 @@ func rasterizeLayerJSON(absDir string, w, h int, cmdsJSON string) (*image.RGBA, 
 	}
 	layerImgCacheMu.Unlock()
 
-	var cmds []DrawCmd
+	var cmds []drawCmd
 	if err := json.Unmarshal([]byte(cmdsJSON), &cmds); err != nil {
 		return nil, err
 	}
@@ -68,7 +68,7 @@ func rasterizeLayerJSON(absDir string, w, h int, cmdsJSON string) (*image.RGBA, 
 // rasterizeLayer renders an offscreen vv:motion Layer command list to an RGBA image.
 // On macOS it renders via lock-free CoreGraphics + CoreText (safe inside and outside UI paint);
 // on other platforms it falls back to the pure-Go software rasterizer.
-func rasterizeLayer(absDir string, w, h int, cmds []DrawCmd) (*image.RGBA, error) {
+func rasterizeLayer(absDir string, w, h int, cmds []drawCmd) (*image.RGBA, error) {
 	if w <= 0 {
 		w = 1
 	}
@@ -83,7 +83,7 @@ func rasterizeLayer(absDir string, w, h int, cmds []DrawCmd) (*image.RGBA, error
 	return img, nil
 }
 
-func cpuExecDrawCmds(img *image.RGBA, cmds []DrawCmd, ox, oy, sx, sy, alpha float64) {
+func cpuExecDrawCmds(img *image.RGBA, cmds []drawCmd, ox, oy, sx, sy, alpha float64) {
 	for i := range cmds {
 		c := &cmds[i]
 		a := alpha
@@ -117,7 +117,7 @@ func cpuExecDrawCmds(img *image.RGBA, cmds []DrawCmd, ox, oy, sx, sy, alpha floa
 	}
 }
 
-func cpuBlendPixel(img *image.RGBA, x, y int, c RGBAf, a float64) {
+func cpuBlendPixel(img *image.RGBA, x, y int, c rgbAf, a float64) {
 	b := img.Bounds()
 	if x < b.Min.X || x >= b.Max.X || y < b.Min.Y || y >= b.Max.Y {
 		return
@@ -141,9 +141,9 @@ func cpuBlendPixel(img *image.RGBA, x, y int, c RGBAf, a float64) {
 	img.Pix[o+3] = uint8(math.Round(clamp01(sa+da*inv) * 255))
 }
 
-func cpuEvalPaint(pt *PaintSpec, lx, ly float64) (RGBAf, bool) {
+func cpuEvalPaint(pt *paintSpec, lx, ly float64) (rgbAf, bool) {
 	if pt == nil {
-		return RGBAf{}, false
+		return rgbAf{}, false
 	}
 	if pt.Kind == "linear" && len(pt.Stops) >= 2 {
 		dx, dy := pt.X1-pt.X0, pt.Y1-pt.Y0
@@ -162,27 +162,27 @@ func cpuEvalPaint(pt *PaintSpec, lx, ly float64) (RGBAf, bool) {
 	return motionPaintSolidColor(pt)
 }
 
-func cpuSampleStops(stops []VectorGradStop, u float64) RGBAf {
+func cpuSampleStops(stops []vectorGradStop, u float64) rgbAf {
 	if len(stops) == 0 {
-		return RGBAf{}
+		return rgbAf{}
 	}
 	if u <= stops[0].Offset {
-		c, _ := ParseColorCached(stops[0].Color)
+		c, _ := parseColorCached(stops[0].Color)
 		return c
 	}
 	for i := 1; i < len(stops); i++ {
 		if u <= stops[i].Offset {
-			c0, _ := ParseColorCached(stops[i-1].Color)
-			c1, _ := ParseColorCached(stops[i].Color)
+			c0, _ := parseColorCached(stops[i-1].Color)
+			c1, _ := parseColorCached(stops[i].Color)
 			span := max(1e-6, stops[i].Offset-stops[i-1].Offset)
 			return lerpColor(c0, c1, (u-stops[i-1].Offset)/span)
 		}
 	}
-	c, _ := ParseColorCached(stops[len(stops)-1].Color)
+	c, _ := parseColorCached(stops[len(stops)-1].Color)
 	return c
 }
 
-func cpuFillMotionCmd(img *image.RGBA, c *DrawCmd, ox, oy, sx, sy, a float64) {
+func cpuFillMotionCmd(img *image.RGBA, c *drawCmd, ox, oy, sx, sy, a float64) {
 	if c.Path == nil || c.Paint == nil {
 		return
 	}
@@ -237,7 +237,7 @@ func cpuFillMotionCmd(img *image.RGBA, c *DrawCmd, ox, oy, sx, sy, a float64) {
 	}
 }
 
-func cpuStrokeMotionCmd(img *image.RGBA, c *DrawCmd, ox, oy, sx, sy, a float64) {
+func cpuStrokeMotionCmd(img *image.RGBA, c *drawCmd, ox, oy, sx, sy, a float64) {
 	if c.Path == nil || c.Paint == nil || c.Path.Box == nil {
 		return
 	}

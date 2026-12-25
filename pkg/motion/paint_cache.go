@@ -9,7 +9,7 @@ import (
 )
 
 type colorCacheEntry struct {
-	c  RGBAf
+	c  rgbAf
 	ok bool
 }
 
@@ -19,9 +19,9 @@ var (
 )
 
 // ParseColorCached parses a CSS color string with a bounded fast-path cache.
-func ParseColorCached(s string) (RGBAf, bool) {
+func parseColorCached(s string) (rgbAf, bool) {
 	if s == "" {
-		return RGBAf{}, false
+		return rgbAf{}, false
 	}
 	colorCacheMu.RLock()
 	ent, hit := colorCache[s]
@@ -29,7 +29,7 @@ func ParseColorCached(s string) (RGBAf, bool) {
 	if hit {
 		return ent.c, ent.ok
 	}
-	c, ok := ParseColor(s)
+	c, ok := parseColor(s)
 	colorCacheMu.Lock()
 	if len(colorCache) >= 4096 {
 		clear(colorCache)
@@ -115,12 +115,12 @@ func (p *Project) shapeTextCached(painter *ui.Painter, s, fam string, fs float32
 	return entry
 }
 
-func paintReactiveShadows(painter *ui.Painter, r ui.Rect, rad float32, shadows []ReactiveShadow, scale float32, alpha float64) {
+func paintReactiveShadows(painter *ui.Painter, r ui.Rect, rad float32, shadows []reactiveShadow, scale float32, alpha float64) {
 	if len(shadows) == 0 || r.W <= 0 || r.H <= 0 {
 		return
 	}
 	for _, sh := range shadows {
-		col, ok := ParseColorCached(sh.Color)
+		col, ok := parseColorCached(sh.Color)
 		if !ok || col.A*alpha <= 0.002 {
 			continue
 		}
@@ -128,15 +128,15 @@ func paintReactiveShadows(painter *ui.Painter, r ui.Rect, rad float32, shadows [
 	}
 }
 
-func paintReactiveRadialGrad(painter *ui.Painter, r ui.Rect, rad float32, rg *ReactiveRadialGrad, alpha float64) {
+func paintReactiveRadialGrad(painter *ui.Painter, r ui.Rect, rad float32, rg *reactiveRadialGrad, alpha float64) {
 	if rg == nil || len(rg.Stops) < 2 || r.W <= 0 || r.H <= 0 {
 		return
 	}
 	stops := make([]ui.GradientStop, 0, len(rg.Stops))
 	for _, st := range rg.Stops {
-		c, ok := ParseColorCached(st.Color)
+		c, ok := parseColorCached(st.Color)
 		if !ok {
-			c = RGBAf{0, 0, 0, 0}
+			c = rgbAf{0, 0, 0, 0}
 		}
 		stops = append(stops, ui.GradientStop{At: float32(clamp01(st.Offset)), Color: c.StyleColor(alpha)})
 	}

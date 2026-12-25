@@ -98,12 +98,12 @@ func paintRoundLine(p *ui.Painter, pts [][2]float32, width float32, col style.Co
 	return true
 }
 
-func (p *Project) paintCanvasLines(painter *ui.Painter, cmd *DrawCmd, scale float32, alpha float64) {
+func (p *Project) paintCanvasLines(painter *ui.Painter, cmd *drawCmd, scale float32, alpha float64) {
 	for _, seg := range cmd.Lines {
 		if seg.Width <= 0 {
 			continue
 		}
-		col, ok := ParseColorCached(seg.Color)
+		col, ok := parseColorCached(seg.Color)
 		if !ok {
 			continue
 		}

@@ -4,69 +4,7 @@ import "maps"
 
 import "math"
 
-type FlowchartConfig struct {
-	Curve         *string
-	NodeSpacing   *float64
-	RankSpacing   *float64
-	WrappingWidth *float64
-	InheritDir    bool
-	UseMaxWidth   *bool
-}
-
-type MessageAlign int
-
-const (
-	MessageAlignCenter MessageAlign = iota
-	MessageAlignLeft
-	MessageAlignRight
-)
-
-type SequenceConfig struct {
-	Wrap                   bool
-	MirrorActors           *bool
-	RightAngles            bool
-	ActorMargin            *float64
-	Width                  *float64
-	Height                 *float64
-	MessageMargin          *float64
-	NoteMargin             *float64
-	BoxMargin              *float64
-	MessageAlign           *MessageAlign
-	ShowSequenceNumbers    bool
-	HideUnusedParticipants bool
-	UseMaxWidth            *bool
-}
-
-type PieConfig struct {
-	TextPosition   *float64
-	DonutHole      *float64
-	LegendPosition *string
-	UseMaxWidth    *bool
-}
-
-type GanttConfig struct {
-	DisplayMode *string
-	UseMaxWidth *bool
-}
-
-type ThemeVariables struct {
-	Values             map[string]string
-	XYPlotColorPalette *string
-}
-
-// DiagramConfig holds typed configuration decoded once at the front-matter / directive boundary.
-type DiagramConfig struct {
-	Wrap                 *bool
-	Flowchart            FlowchartConfig
-	Sequence             SequenceConfig
-	Pie                  PieConfig
-	Gantt                GanttConfig
-	ThemeVariables       ThemeVariables
-	UseMaxWidthBySection map[string]bool
-	Sections             map[string]*YamlMap
-}
-
-func DiagramConfigFromYAMLMap(m *YamlMap) DiagramConfig {
+func diagramConfigFromYAMLMap(m *YamlMap) DiagramConfig {
 	var cfg DiagramConfig
 	cfg.ApplyYAMLMap(m)
 	return cfg
@@ -270,10 +208,10 @@ func (c *DiagramConfig) MergeOver(ov *DiagramConfig) {
 		for sec, entries := range ov.Sections {
 			target, ok := c.Sections[sec]
 			if !ok || target == nil {
-				target = NewYamlMap()
+				target = newYamlMap()
 				c.Sections[sec] = target
 			}
-			MergeYAMLMaps(target, entries)
+			mergeYAMLMaps(target, entries)
 		}
 	}
 }
@@ -420,10 +358,10 @@ func (c *DiagramConfig) ApplyYAMLMap(m *YamlMap) {
 			}
 			target, ok := c.Sections[e.Key]
 			if !ok || target == nil {
-				target = NewYamlMap()
+				target = newYamlMap()
 				c.Sections[e.Key] = target
 			}
-			MergeYAMLMaps(target, sub)
+			mergeYAMLMaps(target, sub)
 		}
 	}
 }

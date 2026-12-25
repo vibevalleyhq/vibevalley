@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"maps"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -14,6 +13,7 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/store"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
+	"vibevalley.dev/vibevalley/pkg/git"
 )
 
 func (s *issueService) CommentList(ctx context.Context, issueID string) ([]protocol.IssueComment, *protocol.ApiError) {
@@ -371,43 +371,34 @@ func (s *issueService) resolveRepoDir(ctx context.Context, repoName string) stri
 }
 
 func (s *issueService) populateGitChanges(ctx context.Context, repoDir string, out *protocol.Changes) {
-	if br := gitOutputLine(ctx, repoDir, "rev-parse", "--abbrev-ref", "HEAD"); br != "" && br != "HEAD" {
+	repo := git.Open(repoDir)
+	if br := repo.CurrentBranch(ctx); br != "" {
 		out.Branch = &br
 	}
-	if base := resolveGitBaseBranch(ctx, repoDir); base != "" {
+	if base := repo.BaseBranch(ctx); base != "" {
 		out.Base = base
 	}
-	logOut := gitOutput(ctx, repoDir, "log", "-n", "20", "--format=%H\t%s\t%ct")
-	for line := range strings.SplitSeq(strings.TrimSpace(logOut), "\n") {
-		if line == "" {
-			continue
-		}
-		parts := strings.SplitN(line, "\t", 3)
-		if len(parts) < 3 {
-			continue
-		}
-		sec, _ := strconv.ParseInt(strings.TrimSpace(parts[2]), 10, 64)
+	for _, c := range repo.Commits(20) {
 		out.Commits = append(out.Commits, protocol.Commit{
-			Hash:    strings.TrimSpace(parts[0]),
-			Subject: parts[1],
-			At:      sec * 1000,
+			Hash:    c.Hash,
+			Subject: c.Subject,
+			At:      c.CommittedAtMs,
 		})
 	}
 	var diffNumstat string
 	diffRef := "HEAD"
-	if out.Branch != nil && *out.Branch != out.Base {
-		if _, err := exec.CommandContext(ctx, "git", "-C", repoDir, "rev-parse", "--verify", out.Base).CombinedOutput(); err == nil {
-			diffRef = out.Base + "...HEAD"
-			diffNumstat = gitOutput(ctx, repoDir, "diff", "--numstat", diffRef)
-		}
+	if out.Branch != nil && *out.Branch != out.Base && repo.VerifyRef(ctx, out.Base) {
+		diffRef = out.Base + "...HEAD"
+		diffNumstat, _ = repo.DiffNumstatRaw(ctx, diffRef)
 	}
 	if diffNumstat == "" {
 		diffRef = "HEAD"
-		diffNumstat = gitOutput(ctx, repoDir, "diff", "--numstat", "HEAD")
+		diffNumstat, _ = repo.DiffNumstatRaw(ctx, "HEAD")
 	}
 	var patchesByPath map[string]string
 	if strings.TrimSpace(diffNumstat) != "" {
-		patchesByPath = splitGitDiffByFile(gitOutput(ctx, repoDir, "diff", "-U3", diffRef), 8192)
+		rawDiff, _ := repo.DiffPatch(ctx, diffRef, 3)
+		patchesByPath = splitGitDiffByFile(rawDiff, 8192)
 	}
 	for line := range strings.SplitSeq(strings.TrimSpace(diffNumstat), "\n") {
 		if line == "" {
@@ -432,7 +423,7 @@ func (s *issueService) populateGitChanges(ctx context.Context, repoDir string, o
 			Patch:   patchPtr,
 		})
 	}
-	porcelain := gitOutput(ctx, repoDir, "status", "--porcelain")
+	porcelain, _ := repo.StatusPorcelain(ctx)
 	for line := range strings.SplitSeq(strings.TrimRight(porcelain, "\r\n"), "\n") {
 		if len(line) < 4 {
 			continue
@@ -505,28 +496,6 @@ func parseGitDiffSectionPath(section string) string {
 		}
 	}
 	return ""
-}
-
-func resolveGitBaseBranch(ctx context.Context, repoDir string) string {
-	for _, candidate := range []string{"main", "master"} {
-		if err := exec.CommandContext(ctx, "git", "-C", repoDir, "rev-parse", "--verify", candidate).Run(); err == nil {
-			return candidate
-		}
-	}
-	return ""
-}
-
-func gitOutputLine(ctx context.Context, repoDir string, args ...string) string {
-	return strings.TrimSpace(gitOutput(ctx, repoDir, args...))
-}
-
-func gitOutput(ctx context.Context, repoDir string, args ...string) string {
-	full := append([]string{"-C", repoDir}, args...)
-	out, err := exec.CommandContext(ctx, "git", full...).Output()
-	if err != nil {
-		return ""
-	}
-	return string(out)
 }
 
 func stageForStatus(st protocol.IssueStatus) protocol.IssueStageKind {

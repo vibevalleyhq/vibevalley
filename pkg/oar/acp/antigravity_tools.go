@@ -662,4 +662,3 @@ func (t *ChildActivityTracker) OnToolUpdate(parentSessionID string, update json.
 	}
 	return true, events
 }
-

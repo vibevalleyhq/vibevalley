@@ -270,7 +270,7 @@ func parseSVGPathPoints(d string) [][2]float64 {
 		if i >= len(d) {
 			break
 		}
-		if IsLetter(rune(d[i])) {
+		if isLetter(rune(d[i])) {
 			cmd = d[i]
 			i++
 			continue

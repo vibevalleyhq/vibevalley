@@ -168,10 +168,12 @@ func (s *Store) emitTelemetry(ev TelemetryEvent) {
 	}
 }
 
-func (s *Store) BackendKind() string                                     { return db.BackendSQLite.String() }
-func (s *Store) NowMS() int64                                            { return s.hub.NowMS() }
-func (s *Store) SubscribeDocuments() (<-chan DocumentEvent, func(), error) { return s.hub.SubscribeDocuments() }
-func (s *Store) SubscribeTasks() (<-chan struct{}, func(), error)        { return s.hub.SubscribeTasks() }
+func (s *Store) BackendKind() string { return db.BackendSQLite.String() }
+func (s *Store) NowMS() int64        { return s.hub.NowMS() }
+func (s *Store) SubscribeDocuments() (<-chan DocumentEvent, func(), error) {
+	return s.hub.SubscribeDocuments()
+}
+func (s *Store) SubscribeTasks() (<-chan struct{}, func(), error) { return s.hub.SubscribeTasks() }
 
 // Close closes the store, all live subscriptions, and the underlying pool if owned.
 func (s *Store) Close(_ context.Context) error {

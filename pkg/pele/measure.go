@@ -12,19 +12,6 @@ const (
 	smallerRatio  = 1.2
 )
 
-// TextStyle is a bitmask of inline font/decoration flags.
-type TextStyle uint8
-
-const (
-	TextStyleNone      TextStyle = 0
-	TextStyleBold      TextStyle = 1
-	TextStyleItalic    TextStyle = 2
-	TextStyleMono      TextStyle = 4
-	TextStyleSub       TextStyle = 8
-	TextStyleSup       TextStyle = 16
-	TextStyleUnderline TextStyle = 32
-)
-
 func (s TextStyle) Contains(other TextStyle) bool {
 	return (s & other) == other
 }
@@ -37,17 +24,12 @@ func (s TextStyle) IsEmpty() bool {
 	return s == 0
 }
 
-// TextMeasurer is a pluggable text width measurement interface.
-type TextMeasurer interface {
-	Width(text string, size float64, style TextStyle) float64
-}
-
 // MonoMeasurer wraps a TextMeasurer and forces monospace measurement.
-type MonoMeasurer struct {
+type monoMeasurer struct {
 	Inner TextMeasurer
 }
 
-func (m MonoMeasurer) Width(text string, size float64, style TextStyle) float64 {
+func (m monoMeasurer) Width(text string, size float64, style TextStyle) float64 {
 	return m.Inner.Width(text, size, style|TextStyleMono)
 }
 
@@ -95,12 +77,12 @@ func isZeroWidthCodepoint(c rune) bool {
 }
 
 // MetricsMeasurer uses deterministic ASCII + CJK advance tables.
-type MetricsMeasurer struct{}
+type metricsMeasurer struct{}
 
 // DefaultMeasurer is the singleton deterministic TextMeasurer.
-var DefaultMeasurer TextMeasurer = MetricsMeasurer{}
+var defaultMeasurer TextMeasurer = metricsMeasurer{}
 
-func (MetricsMeasurer) Width(text string, size float64, style TextStyle) float64 {
+func (metricsMeasurer) Width(text string, size float64, style TextStyle) float64 {
 	ensureMetricsTables()
 	mono := style.Contains(TextStyleMono)
 	eff := size

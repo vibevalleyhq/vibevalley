@@ -51,7 +51,11 @@ func RunGuardOnSnapshot(snap *cse.Snapshot, graph cse.DepGraph, cfg cse.Config, 
 	}
 
 	report.Violations = append(report.Violations, cse.CheckTopology(snap, graph, cfg)...)
+	deepFindings, _ := cse.CheckDeepModules(snap, graph, cfg)
+	report.Violations = append(report.Violations, deepFindings...)
 	report.Violations = append(report.Violations, cse.CheckLexicon(snap, cfg)...)
+	namingFindings, _ := cse.CheckUberNaming(snap, cfg)
+	report.Violations = append(report.Violations, namingFindings...)
 	report.Violations = append(report.Violations, CheckVibeValleyCoreRules(snap, reg)...)
 	report.Violations = append(report.Violations, CheckVibeValleyUIRules(snap)...)
 	report.Violations = append(report.Violations, CheckLeakedMyGoTesters(snap)...)
@@ -87,12 +91,16 @@ func ComputeFullMetrics(root string, patterns []string, cfg cse.Config) (cse.Met
 		innerWG sync.WaitGroup
 		comp    cse.ComplexitySummary
 		seams   cse.SeamSummary
+		deep    cse.DeepModuleSummary
+		naming  cse.UberNamingSummary
 		modRep  *cse.ModernizeReport
 		modErr  error
 	)
 	innerWG.Go(func() {
 		comp = cse.AnalyzeComplexity(snap, cfg)
 		seams = cse.AnalyzeSeams(snap, graph, comp, cfg)
+		_, deep = cse.CheckDeepModules(snap, graph, cfg)
+		_, naming = cse.CheckUberNaming(snap, cfg)
 	})
 	innerWG.Go(func() {
 		modRep, modErr = cse.RunModernize(snap)
@@ -101,7 +109,7 @@ func ComputeFullMetrics(root string, patterns []string, cfg cse.Config) (cse.Met
 	if modErr != nil {
 		return cse.MetricsReport{}, modErr
 	}
-	return cse.BuildMetricsReport(cfg, graph, comp, seams, modRep, docsRep), nil
+	return cse.BuildMetricsReport(cfg, graph, comp, seams, deep, naming, modRep, docsRep), nil
 }
 
 // RunAllCLI runs guard, modernize, docs, and the 7-dimension doctor ratchet concurrently in one pass.
@@ -128,6 +136,8 @@ func RunAllCLI(root string, patterns []string, cfg cse.Config, reg *cse.Registry
 		graph    cse.DepGraph
 		comp     cse.ComplexitySummary
 		seams    cse.SeamSummary
+		deep     cse.DeepModuleSummary
+		naming   cse.UberNamingSummary
 	)
 	if loadErr == nil {
 		graph = cse.BuildDepGraphFromPackages(snap, cfg)
@@ -141,12 +151,14 @@ func RunAllCLI(root string, patterns []string, cfg cse.Config, reg *cse.Registry
 		wg.Go(func() {
 			comp = cse.AnalyzeComplexity(snap, cfg)
 			seams = cse.AnalyzeSeams(snap, graph, comp, cfg)
+			_, deep = cse.CheckDeepModules(snap, graph, cfg)
+			_, naming = cse.CheckUberNaming(snap, cfg)
 		})
 		wg.Wait()
 	}
 	docsWG.Wait()
 
-	return reportAllResults(root, cfg, loadErr, guardRep, modRep, modErr, docsRep, docsErr, graph, comp, seams, strict)
+	return reportAllResults(root, cfg, loadErr, guardRep, modRep, modErr, docsRep, docsErr, graph, comp, seams, deep, naming, strict)
 }
 
 func reportAllResults(
@@ -161,6 +173,8 @@ func reportAllResults(
 	graph cse.DepGraph,
 	comp cse.ComplexitySummary,
 	seams cse.SeamSummary,
+	deep cse.DeepModuleSummary,
+	naming cse.UberNamingSummary,
 	strict bool,
 ) int {
 	code := 0
@@ -207,7 +221,7 @@ func reportAllResults(
 	}
 
 	if loadErr == nil && docsErr == nil {
-		metrics := cse.BuildMetricsReport(cfg, graph, comp, seams, modRep, docsRep)
+		metrics := cse.BuildMetricsReport(cfg, graph, comp, seams, deep, naming, modRep, docsRep)
 		docCode := evaluateAndPrintDoctor(root, cfg, &metrics, strict)
 		if docCode > code {
 			code = docCode
@@ -249,19 +263,21 @@ func WriteMetricsDashboard(w io.Writer, m cse.MetricsReport, topN int) {
 	}
 	fmt.Fprintf(w, "CSE 7-Dimension Summary: %d packages · %d Go files · %d lines\n",
 		m.TotalPackages, m.TotalFiles, m.TotalLines)
-	fmt.Fprintf(w, "  1. Cycles:      %d subsystem cycle SCCs\n", len(m.SubsystemCycles))
-	fmt.Fprintf(w, "  2. Complexity:  %d funcs > CC %d · %d funcs > nesting %d · %d files > %dL · %d pkgs > %dL · %d pkgs > %d files · %d God structs > %d files\n",
-		len(m.ComplexFuncs), m.Thresholds.MaxFuncCC,
+	fmt.Fprintf(w, "  1. Cycles:      %d same-layer subsystem cycle SCCs\n", len(m.SubsystemCycles))
+	fmt.Fprintf(w, "  2. Complexity:  %d funcs > scoped CC · %d funcs > nesting %d · %d files > %dL · %d pkgs > scoped lines · %d pkgs > scoped files · %d God structs > %d files\n",
+		len(m.ComplexFuncs),
 		len(m.DeepFuncs), m.Thresholds.MaxFuncNesting,
 		len(m.OversizedFiles), m.Thresholds.MaxFileLines,
-		len(m.OversizedPkgs), m.Thresholds.MaxPkgLines,
-		len(m.OversizedPkgFiles), m.Thresholds.MaxPkgFiles,
+		len(m.OversizedPkgs),
+		len(m.OversizedPkgFiles),
 		len(m.ScatteredReceivers), m.Thresholds.MaxReceiverFiles)
-	fmt.Fprintf(w, "  3. Blast/Seams: %d non-root pkgs > Ce %d · %d high-blast core pkgs (excl. pkg/x) · %d single-impl interfaces · %d mutable globals\n",
+	fmt.Fprintf(w, "  3. Deep/Seams:  %d/%d strict doc.go+api.go deep modules · %d non-root pkgs > Ce %d · %d high-blast core pkgs (excl. pkg/x) · %d C1 single-impl interfaces · %d mutable globals\n",
+		m.DeepModules.CertifiedCount, m.DeepModules.TotalDeclared,
 		len(m.HighFanOut), m.Thresholds.MaxPkgFanOut, len(m.HighBlast), m.SingleImplCount, m.MutableGlobalCount)
-	fmt.Fprintf(w, "  4. Syntax/UI:   %d legacy sort.Slice calls · %d raw UI style.Font calls\n",
-		m.LegacySortCalls, m.UIRawFontCalls)
-	fmt.Fprintf(w, "  5. Context:     %d L3 docs above target byte budget\n", len(m.OversizedDocs))
+	fmt.Fprintf(w, "  4. Advocated:   %d high-Ca SSOT/utility hubs (pkg/x, protocol, design, state)\n", len(m.AdvocatedHighFanIn))
+	fmt.Fprintf(w, "  5. Naming/UI:   %d legacy Uber naming issues · %d legacy sort.Slice calls · %d raw UI style.Font calls\n",
+		m.UberNamingCount, m.LegacySortCalls, m.UIRawFontCalls)
+	fmt.Fprintf(w, "  6. Context:     %d L3 docs above target byte budget\n", len(m.OversizedDocs))
 
 	printTopComplexFuncs(w, m.ComplexFuncs, topN)
 	printTopScatteredReceivers(w, m.ScatteredReceivers, topN)

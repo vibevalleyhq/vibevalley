@@ -9,11 +9,11 @@ import (
 )
 
 func registerDiag_usecase() {
-	RegisterBuiltin(FuncDiagramSpec{
+	registerBuiltin(funcDiagramSpec{
 		Type:    DiagramUsecase,
 		Section: "usecase",
 		Math:    true,
-		ParseFn: func(src string, ctx *ParseContext) (DiagramModel, *PeleError) {
+		ParseFn: func(src string, ctx *parseContext) (diagramModel, *Error) {
 			return parseUsecase(src, ctx.Title, ctx.Origin)
 		},
 	})
@@ -53,7 +53,7 @@ type ucEdge struct {
 	dashed     bool
 }
 
-type UsecaseModel struct {
+type usecaseModel struct {
 	Title     string
 	AccTitle  string
 	AccDescr  string
@@ -64,24 +64,24 @@ type UsecaseModel struct {
 	ClassDefs map[string][]string
 }
 
-func (m *UsecaseModel) DiagramType() DiagramType { return DiagramUsecase }
+func (m *usecaseModel) DiagramType() DiagramType { return DiagramUsecase }
 
-func (m *UsecaseModel) HitGraph() ExtractedModelGraph {
-	nodes := make(map[string]ModelNodeMeta, len(m.Nodes))
+func (m *usecaseModel) HitGraph() extractedModelGraph {
+	nodes := make(map[string]modelNodeMeta, len(m.Nodes))
 	for _, n := range m.Nodes {
 		if n.kind == ucKindBoundary {
 			continue
 		}
-		nodes[n.id] = ModelNodeMeta{ID: n.id, Label: n.label}
+		nodes[n.id] = modelNodeMeta{ID: n.id, Label: n.label}
 	}
-	edges := make([]ModelEdgeMeta, 0, len(m.Edges))
+	edges := make([]modelEdgeMeta, 0, len(m.Edges))
 	for _, e := range m.Edges {
-		edges = append(edges, ModelEdgeMeta{ID: e.id, FromID: e.from, ToID: e.to, Label: e.label})
+		edges = append(edges, modelEdgeMeta{ID: e.id, FromID: e.from, ToID: e.to, Label: e.label})
 	}
-	return ExtractedModelGraph{Nodes: nodes, Edges: edges}
+	return extractedModelGraph{Nodes: nodes, Edges: edges}
 }
 
-func (m *UsecaseModel) ensureNode(id string, kind ucNodeKind, parentID string) *ucNode {
+func (m *usecaseModel) ensureNode(id string, kind ucNodeKind, parentID string) *ucNode {
 	if existing, ok := m.NodeByID[id]; ok {
 		if existing.parentID == "" && parentID != "" && existing.id != parentID {
 			existing.parentID = parentID
@@ -282,8 +282,8 @@ var ucArrows = []ucArrowSpec{
 	{"---", "association", "none", "none", false},
 }
 
-func parseUsecase(src, title string, origin *SourceMap) (*UsecaseModel, *PeleError) {
-	m := &UsecaseModel{
+func parseUsecase(src, title string, origin *sourceMap) (*usecaseModel, *Error) {
+	m := &usecaseModel{
 		Title:     title,
 		Direction: "TB",
 		NodeByID:  map[string]*ucNode{},
@@ -313,16 +313,16 @@ func parseUsecase(src, title string, origin *SourceMap) (*UsecaseModel, *PeleErr
 				started = true
 				continue
 			}
-			return nil, SyntaxError(DiagramUsecase, src, 0, "Expected usecase header", false, origin)
+			return nil, syntaxError(DiagramUsecase, src, 0, "Expected usecase header", false, origin)
 		}
 		if strings.HasPrefix(line, "accTitle") {
-			if v := AccTitleValue(line); v != "" {
+			if v := accTitleValue(line); v != "" {
 				m.AccTitle = v
 			}
 			continue
 		}
 		if strings.HasPrefix(line, "accDescr") {
-			if v := AccDescrValue(line); v != "" {
+			if v := accDescrValue(line); v != "" {
 				m.AccDescr = v
 			}
 			continue
@@ -410,7 +410,7 @@ func parseUsecase(src, title string, origin *SourceMap) (*UsecaseModel, *PeleErr
 			rest := strings.TrimSpace(line[len(fields[0]):])
 			atIdx := strings.Index(rest, "@{")
 			if atIdx <= 0 {
-				return nil, SyntaxError(DiagramUsecase, src, 0, "Expected json id@{...}", false, origin)
+				return nil, syntaxError(DiagramUsecase, src, 0, "Expected json id@{...}", false, origin)
 			}
 			id := strings.TrimSpace(rest[:atIdx])
 			buf := strings.Builder{}
@@ -424,7 +424,7 @@ func parseUsecase(src, title string, origin *SourceMap) (*UsecaseModel, *PeleErr
 			}
 			rows, err := ucParseOrderedJSON(buf.String())
 			if err != nil {
-				return nil, NewPeleError(fmt.Sprintf("Invalid JSON object for %s: %v", id, err), ErrorSemantic).WithDiagramType(DiagramUsecase)
+				return nil, newError(fmt.Sprintf("Invalid JSON object for %s: %v", id, err), ErrorSemantic).WithDiagramType(DiagramUsecase)
 			}
 			n := m.ensureNode(id, ucKindJSON, curParent())
 			n.kind = ucKindJSON
@@ -475,12 +475,12 @@ func parseUsecase(src, title string, origin *SourceMap) (*UsecaseModel, *PeleErr
 	}
 
 	if !started {
-		return nil, SyntaxError(DiagramUsecase, src, 0, "Expected usecase header", false, origin)
+		return nil, syntaxError(DiagramUsecase, src, 0, "Expected usecase header", false, origin)
 	}
 	return m, nil
 }
 
-func ucTryParseEdge(m *UsecaseModel, line, parentID string) (ucEdge, bool, *PeleError) {
+func ucTryParseEdge(m *usecaseModel, line, parentID string) (ucEdge, bool, *Error) {
 	// Generalization: a --|> b
 	if lhs, rhs, ok := strings.Cut(line, "--|>"); ok {
 		return ucBuildEdge(m, lhs, rhs, ucArrowSpec{"--|>", "generalization", "none", "generalization", false}, parentID)
@@ -496,7 +496,7 @@ func ucTryParseEdge(m *UsecaseModel, line, parentID string) (ucEdge, bool, *Pele
 	return ucEdge{}, false, nil
 }
 
-func ucBuildEdge(m *UsecaseModel, lhs, rhs string, spec ucArrowSpec, parentID string) (ucEdge, bool, *PeleError) {
+func ucBuildEdge(m *usecaseModel, lhs, rhs string, spec ucArrowSpec, parentID string) (ucEdge, bool, *Error) {
 	fromID := strings.TrimSpace(lhs)
 	rhs = strings.TrimSpace(rhs)
 	label := ""
@@ -539,11 +539,11 @@ func ucBuildEdge(m *UsecaseModel, lhs, rhs string, spec ucArrowSpec, parentID st
 
 	if relType == "include" || relType == "extend" {
 		if fromNode.kind != ucKindUsecase || toNode.kind != ucKindUsecase {
-			return ucEdge{}, false, NewPeleError(fmt.Sprintf("%s relationship must connect two use cases (%s -> %s)", relType, fromID, toID), ErrorSemantic).WithDiagramType(DiagramUsecase)
+			return ucEdge{}, false, newError(fmt.Sprintf("%s relationship must connect two use cases (%s -> %s)", relType, fromID, toID), ErrorSemantic).WithDiagramType(DiagramUsecase)
 		}
 	}
 	if relType == "generalization" && fromNode.kind != toNode.kind {
-		return ucEdge{}, false, NewPeleError(fmt.Sprintf("generalization must connect nodes of the same kind (%s -> %s)", fromID, toID), ErrorSemantic).WithDiagramType(DiagramUsecase)
+		return ucEdge{}, false, newError(fmt.Sprintf("generalization must connect nodes of the same kind (%s -> %s)", fromID, toID), ErrorSemantic).WithDiagramType(DiagramUsecase)
 	}
 
 	return ucEdge{

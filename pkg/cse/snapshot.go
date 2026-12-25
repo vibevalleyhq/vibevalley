@@ -3,7 +3,6 @@ package cse
 import (
 	"bufio"
 	"fmt"
-	"go/ast"
 	"go/parser"
 	"go/token"
 	"io/fs"
@@ -16,47 +15,8 @@ import (
 	"golang.org/x/tools/go/packages"
 )
 
-// DefaultPatterns lists the standard repository package roots scanned when none are specified.
-var DefaultPatterns = []string{"./pkg/...", "./gui/...", "./internal/...", "./cmd/..."}
-
-// ParsedDiskFile represents a Go file parsed directly from disk (e.g. OS build-tagged or *_test.go).
-type ParsedDiskFile struct {
-	AbsPath string
-	RelPath string
-	PkgDir  string
-	Fset    *token.FileSet
-	File    *ast.File
-}
-
-// FileMetric records line and raw token counts for a single non-test, non-generated Go file.
-type FileMetric struct {
-	RelPath  string `json:"path"`
-	PkgDir   string `json:"package"`
-	Lines    int    `json:"lines"`
-	RawFonts int    `json:"rawFonts,omitempty"`
-}
-
-// Snapshot holds the immutable single-pass workspace facts shared across all self-examination engines.
-type Snapshot struct {
-	AbsRoot          string
-	ModulePrefix     string
-	ResolvedPatterns []string
-	Packages         []*packages.Package
-	LoadedFiles      map[string]bool
-	UnloadedGoFiles  []ParsedDiskFile
-	TestGoFiles      []ParsedDiskFile
-	FileMetrics      []FileMetric
-}
-
-// LoadOptions controls which workspace artifacts Snapshot loads.
-type LoadOptions struct {
-	NeedPackages bool
-	NeedDiskGo   bool
-	NeedTests    bool
-}
-
 // LoadSnapshot builds an immutable workspace Snapshot in one pass.
-func LoadSnapshot(root string, patterns []string, cfg Config, opts LoadOptions) (*Snapshot, error) {
+func loadSnapshotCore(root string, patterns []string, cfg Config, opts LoadOptions) (*Snapshot, error) {
 	if len(patterns) == 0 {
 		patterns = DefaultPatterns
 	}
@@ -256,7 +216,7 @@ func appendTestDirs(absRoot string, rawPatterns []string, dirs []string) []strin
 }
 
 // FilterExistingPatterns retains only package patterns whose root directory exists under absRoot.
-func FilterExistingPatterns(absRoot string, patterns []string) []string {
+func filterExistingPatternsCore(absRoot string, patterns []string) []string {
 	var out []string
 	for _, p := range patterns {
 		if p == "./..." || p == "." {
@@ -276,7 +236,7 @@ func FilterExistingPatterns(absRoot string, patterns []string) []string {
 }
 
 // CollectScanDirs resolves package patterns to existing root directories on disk.
-func CollectScanDirs(absRoot string, patterns []string) []string {
+func collectScanDirsCore(absRoot string, patterns []string) []string {
 	var dirs []string
 	for _, p := range patterns {
 		clean := cleanPatternPrefix(p)
@@ -299,7 +259,7 @@ func cleanPatternPrefix(p string) string {
 }
 
 // NormalizeGoToolchainEnv aligns the process PATH/GOROOT with the module toolchain in root.
-func NormalizeGoToolchainEnv(root string) {
+func normalizeGoToolchainEnvCore(root string) {
 	absRoot, err := filepath.Abs(root)
 	if err != nil {
 		return
@@ -320,7 +280,7 @@ func NormalizeGoToolchainEnv(root string) {
 }
 
 // GoPackagesEnv constructs a clean CGO_ENABLED=0 environment for x/tools/go/packages.
-func GoPackagesEnv(absRoot string) []string {
+func goPackagesEnvCore(absRoot string) []string {
 	base, pathIdx := cleanGoEnv()
 	goroot := resolveToolchainRoot(absRoot, base)
 	if goroot == "" {

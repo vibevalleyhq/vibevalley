@@ -267,7 +267,7 @@ func getBuiltinShaders() (*shader.Shader, *shader.Shader, error) {
 	return bgSDFShader, shaderGraphShader, builtinShadersErr
 }
 
-func (p *Project) paintReactiveShader(painter *ui.Painter, r ui.Rect, kind string, sd *ReactiveShaderData, rad float32) {
+func (p *Project) paintReactiveShader(painter *ui.Painter, r ui.Rect, kind string, sd *reactiveShaderData, rad float32) {
 	if sd == nil || r.W <= 1 || r.H <= 1 {
 		return
 	}
@@ -362,7 +362,7 @@ func (p *Project) renderBinaryCanvas(painter *ui.Painter, reveal, prog float64) 
 				if a <= 0.01 {
 					continue
 				}
-				idx := ((y + cycles) % stepsY + stepsY) % stepsY
+				idx := ((y+cycles)%stepsY + stepsY) % stepsY
 				lay := lay0
 				if colBits[idx] {
 					lay = lay1

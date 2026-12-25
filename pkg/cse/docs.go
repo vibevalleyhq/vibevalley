@@ -11,19 +11,8 @@ import (
 	"strings"
 )
 
-// DocsReport summarizes documentation governance findings, soft warnings, and L3 byte metrics.
-type DocsReport struct {
-	FilesScanned  int            `json:"filesScanned"`
-	LinksChecked  int            `json:"linksChecked"`
-	DirsChecked   int            `json:"dirsChecked"`
-	SkillsBytes   int64          `json:"skillsBytes"`
-	Findings      []Finding      `json:"findings"`
-	Warnings      []Finding      `json:"warnings,omitempty"`
-	OversizedDocs map[string]int `json:"oversizedDocs,omitempty"`
-}
-
 // RegisterContextRules registers documentation, budget, orphan, and package-map rules into reg.
-func RegisterContextRules(reg *Registry) {
+func registerContextRulesCore(reg *Registry) {
 	reg.Register(
 		RuleSpec{ID: "docs-broken-link", Dimension: DimContext, Scope: "cse docs", Description: "Validates local relative Markdown file links outside fenced and inline code."},
 		RuleSpec{ID: "docs-broken-anchor", Dimension: DimContext, Scope: "cse docs", Description: "Validates same-file and cross-file #heading anchors against GitHub-style heading slugs."},
@@ -40,7 +29,7 @@ func RegisterContextRules(reg *Registry) {
 }
 
 // RunDocs executes all documentation and context-explosion governance checks under root.
-func RunDocs(root string, cfg Config) (DocsReport, error) {
+func runDocsCore(root string, cfg Config) (DocsReport, error) {
 	absRoot, err := filepath.Abs(root)
 	if err != nil {
 		return DocsReport{}, err

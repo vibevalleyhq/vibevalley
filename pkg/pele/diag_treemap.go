@@ -7,10 +7,10 @@ import (
 )
 
 func registerDiag_treemap() {
-	RegisterBuiltin(FuncDiagramSpec{
+	registerBuiltin(funcDiagramSpec{
 		Type:    DiagramTreemap,
 		Section: "treemap",
-		ParseFn: func(src string, ctx *ParseContext) (DiagramModel, *PeleError) {
+		ParseFn: func(src string, ctx *parseContext) (diagramModel, *Error) {
 			return parseTreemapModel(src, ctx)
 		},
 	})
@@ -43,7 +43,7 @@ type treemapModel struct {
 
 func (m *treemapModel) DiagramType() DiagramType { return DiagramTreemap }
 
-func parseTreemapModel(src string, ctx *ParseContext) (DiagramModel, *PeleError) {
+func parseTreemapModel(src string, ctx *parseContext) (diagramModel, *Error) {
 	m := &treemapModel{title: ctx.Title}
 	started := false
 	type entry struct {
@@ -62,16 +62,16 @@ func parseTreemapModel(src string, ctx *ParseContext) (DiagramModel, *PeleError)
 				started = true
 				continue
 			}
-			return nil, SyntaxError(DiagramTreemap, src, 0, "Expected treemap header", false, ctx.Origin)
+			return nil, syntaxError(DiagramTreemap, src, 0, "Expected treemap header", false, ctx.Origin)
 		}
 		if strings.HasPrefix(tr, "accTitle") {
-			if v := AccTitleValue(tr); v != "" {
+			if v := accTitleValue(tr); v != "" {
 				m.accTitle = v
 			}
 			continue
 		}
 		if strings.HasPrefix(tr, "accDescr") {
-			if v := AccDescrValue(tr); v != "" {
+			if v := accDescrValue(tr); v != "" {
 				m.accDescr = v
 			}
 			continue
@@ -120,12 +120,12 @@ func parseTreemapModel(src string, ctx *ParseContext) (DiagramModel, *PeleError)
 		stack = append(stack, entry{indent: indent, node: node})
 	}
 	if !started {
-		return nil, SyntaxError(DiagramTreemap, src, 0, "Expected treemap header", false, ctx.Origin)
+		return nil, syntaxError(DiagramTreemap, src, 0, "Expected treemap header", false, ctx.Origin)
 	}
 	return m, nil
 }
 
-func (m *treemapModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
+func (m *treemapModel) Render(ctx *renderContext) (intRendered, *Error) {
 	size := spOptFloat(ctx.Options.FontSize, 13.0)
 	small := size * 0.85
 	pad := spOptFloat(ctx.Options.Padding, 16.0)
@@ -169,10 +169,10 @@ func (m *treemapModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 			if len(n.children) > 0 {
 				const hdrH = 22.0
 				out.WriteString(fmt.Sprintf(`<g class="pele-treemap-section"><rect x="%s" y="%s" width="%s" height="%s" rx="4" fill="%s" fill-opacity="0.16" stroke="%s" stroke-width="1.2"/>`,
-					Num(rx), Num(ry), Num(rw), Num(rh), col, ctx.Theme.Border()))
+					intNum(rx), intNum(ry), intNum(rw), intNum(rh), col, ctx.Theme.Border()))
 				if rw > 28 && rh > 18 {
 					out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" font-size="%s" font-weight="700" fill="%s">%s</text>`,
-						Num(rx+6), Num(ry+15), Num(small), ctx.Theme.Fg(), EscText(n.name)))
+						intNum(rx+6), intNum(ry+15), intNum(small), ctx.Theme.Fg(), escText(n.name)))
 				}
 				if rh > hdrH+6 {
 					drawList(n.children, rx+2, ry+hdrH, rw-4, rh-hdrH-2, depth+1, cIdx)
@@ -180,13 +180,13 @@ func (m *treemapModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 				out.WriteString(`</g>`)
 			} else {
 				out.WriteString(fmt.Sprintf(`<g class="pele-treemap-leaf"><rect x="%s" y="%s" width="%s" height="%s" rx="3" fill="%s" fill-opacity="0.34" stroke="%s" stroke-width="1"/>`,
-					Num(rx), Num(ry), Num(rw), Num(rh), col, ctx.Theme.Border()))
+					intNum(rx), intNum(ry), intNum(rw), intNum(rh), col, ctx.Theme.Border()))
 				if rw > 24 && rh > 20 {
 					out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" text-anchor="middle" dominant-baseline="central" font-size="%s" font-weight="600" fill="%s">%s</text>`,
-						Num(rx+rw/2.0), Num(ry+rh/2.0-6), Num(small), ctx.Theme.Fg(), EscText(n.name)))
+						intNum(rx+rw/2.0), intNum(ry+rh/2.0-6), intNum(small), ctx.Theme.Fg(), escText(n.name)))
 					if n.value > 0 && rh > 34 {
 						out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" text-anchor="middle" dominant-baseline="central" font-size="%s" fill="%s">%s</text>`,
-							Num(rx+rw/2.0), Num(ry+rh/2.0+10), Num(small*0.88), ctx.Theme.Muted(), Num(n.value)))
+							intNum(rx+rw/2.0), intNum(ry+rh/2.0+10), intNum(small*0.88), ctx.Theme.Muted(), intNum(n.value)))
 					}
 				}
 				out.WriteString(`</g>`)
@@ -196,6 +196,6 @@ func (m *treemapModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 
 	drawList(m.roots, pad, pad, plotW, plotH, 0, 0)
 
-	titled := WithTitle(m.title, ctx.Measurer, size*1.15, pad, plotW+pad*2, plotH+pad*2, out.String(), ctx.Theme)
-	return ctx.Finish("treemap", titled.Width, titled.Height, size, Accessible{AccTitle: m.accTitle, AccDescr: m.accDescr}, titled.Content, nil), nil
+	titled := withTitle(m.title, ctx.Measurer, size*1.15, pad, plotW+pad*2, plotH+pad*2, out.String(), ctx.Theme)
+	return ctx.Finish("treemap", titled.Width, titled.Height, size, accessible{AccTitle: m.accTitle, AccDescr: m.accDescr}, titled.Content, nil), nil
 }

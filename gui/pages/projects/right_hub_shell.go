@@ -312,7 +312,7 @@ func (pg *Page) openFileInPrimarySource(s *state.App, repo *RepoEntry, relPath s
 	if absPath != "" {
 		readTarget = absPath
 	}
-	content, err := readRealRepoFile(wt, readTarget)
+	content, err := workspace.ReadRepoFile(wt, readTarget)
 	lang := design.DetectCodeLanguage(displayPath)
 
 	entry := RightOpenFile{

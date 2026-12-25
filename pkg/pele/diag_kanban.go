@@ -6,10 +6,10 @@ import (
 )
 
 func registerDiag_kanban() {
-	RegisterBuiltin(FuncDiagramSpec{
+	registerBuiltin(funcDiagramSpec{
 		Type:    DiagramKanban,
 		Section: "kanban",
-		ParseFn: func(src string, ctx *ParseContext) (DiagramModel, *PeleError) {
+		ParseFn: func(src string, ctx *parseContext) (diagramModel, *Error) {
 			return parseKanbanModel(src, ctx)
 		},
 	})
@@ -75,7 +75,7 @@ func kanbanParseNode(line string) (id, label string, meta map[string]string) {
 	return id, id, meta
 }
 
-func parseKanbanModel(src string, ctx *ParseContext) (DiagramModel, *PeleError) {
+func parseKanbanModel(src string, ctx *parseContext) (diagramModel, *Error) {
 	m := &kanbanModel{title: ctx.Title}
 	if sec := ctx.Config.Section("kanban"); sec != nil {
 		if v, ok := sec.Get("ticketBaseUrl"); ok {
@@ -99,16 +99,16 @@ func parseKanbanModel(src string, ctx *ParseContext) (DiagramModel, *PeleError) 
 				started = true
 				continue
 			}
-			return nil, SyntaxError(DiagramKanban, src, 0, "Expected kanban header", false, ctx.Origin)
+			return nil, syntaxError(DiagramKanban, src, 0, "Expected kanban header", false, ctx.Origin)
 		}
 		if strings.HasPrefix(line, "accTitle") {
-			if v := AccTitleValue(line); v != "" {
+			if v := accTitleValue(line); v != "" {
 				m.accTitle = v
 			}
 			continue
 		}
 		if strings.HasPrefix(line, "accDescr") {
-			if v := AccDescrValue(line); v != "" {
+			if v := accDescrValue(line); v != "" {
 				m.accDescr = v
 			}
 			continue
@@ -135,12 +135,12 @@ func parseKanbanModel(src string, ctx *ParseContext) (DiagramModel, *PeleError) 
 		}
 	}
 	if !started {
-		return nil, SyntaxError(DiagramKanban, src, 0, "Expected kanban header", false, ctx.Origin)
+		return nil, syntaxError(DiagramKanban, src, 0, "Expected kanban header", false, ctx.Origin)
 	}
 	return m, nil
 }
 
-func kanbanPriorityColor(ctx *RenderContext, prio string) string {
+func kanbanPriorityColor(ctx *renderContext, prio string) string {
 	switch strings.ToLower(strings.TrimSpace(prio)) {
 	case "very high", "high":
 		return ctx.Theme.Critical()
@@ -151,7 +151,7 @@ func kanbanPriorityColor(ctx *RenderContext, prio string) string {
 	}
 }
 
-func (m *kanbanModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
+func (m *kanbanModel) Render(ctx *renderContext) (intRendered, *Error) {
 	size := spOptFloat(ctx.Options.FontSize, 13.0)
 	small := size * 0.82
 	pad := spOptFloat(ctx.Options.Padding, 16.0)
@@ -187,13 +187,13 @@ func (m *kanbanModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 		cx := pad + float64(i)*(colW+colGap)
 		cy := pad
 		accent := ctx.Theme.SeriesColor(i, ctx.Palette)
-		out.WriteString(fmt.Sprintf(`<g class="pele-kanban-col" data-id="%s">`, EscText(col.id)))
+		out.WriteString(fmt.Sprintf(`<g class="pele-kanban-col" data-id="%s">`, escText(col.id)))
 		out.WriteString(fmt.Sprintf(`<rect x="%s" y="%s" width="%s" height="%s" rx="8" fill="%s" stroke="%s" stroke-width="1.2"/>`,
-			Num(cx), Num(cy), Num(colW), Num(maxColH), ctx.Theme.Surface(), ctx.Theme.Border()))
+			intNum(cx), intNum(cy), intNum(colW), intNum(maxColH), ctx.Theme.Surface(), ctx.Theme.Border()))
 		out.WriteString(fmt.Sprintf(`<rect x="%s" y="%s" width="%s" height="4" rx="2" fill="%s"/>`,
-			Num(cx), Num(cy), Num(colW), accent))
+			intNum(cx), intNum(cy), intNum(colW), accent))
 		out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" font-size="%s" font-weight="700" fill="%s">%s</text>`,
-			Num(cx+12), Num(cy+22), Num(size), ctx.Theme.Fg(), EscText(col.title)))
+			intNum(cx+12), intNum(cy+22), intNum(size), ctx.Theme.Fg(), escText(col.title)))
 
 		cardY := cy + colHeaderH + 6.0
 		for _, card := range col.cards {
@@ -205,34 +205,34 @@ func (m *kanbanModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 			cardX := cx + cardPad
 			cardW := colW - cardPad*2
 
-			out.WriteString(fmt.Sprintf(`<g class="pele-kanban-card" data-id="%s">`, EscText(card.id)))
+			out.WriteString(fmt.Sprintf(`<g class="pele-kanban-card" data-id="%s">`, escText(card.id)))
 			out.WriteString(fmt.Sprintf(`<rect x="%s" y="%s" width="%s" height="%s" rx="6" fill="%s" stroke="%s" stroke-width="1"/>`,
-				Num(cardX), Num(cardY), Num(cardW), Num(cardH), ctx.Theme.Bg(), ctx.Theme.Border()))
+				intNum(cardX), intNum(cardY), intNum(cardW), intNum(cardH), ctx.Theme.Bg(), ctx.Theme.Border()))
 			if card.priority != "" {
 				out.WriteString(fmt.Sprintf(`<rect x="%s" y="%s" width="3.5" height="%s" rx="1.5" fill="%s"/>`,
-					Num(cardX), Num(cardY+4), Num(cardH-8), kanbanPriorityColor(ctx, card.priority)))
+					intNum(cardX), intNum(cardY+4), intNum(cardH-8), kanbanPriorityColor(ctx, card.priority)))
 			}
-			lbl := LayoutLabel(card.label, false, ctx.Measurer, size*0.92, cardW-18, TextStyleNone, nil, nil)
-			out.WriteString(LabelSVG(&lbl, cardX+10+lbl.Width/2.0, cardY+19, fmt.Sprintf(` font-size="%s" fill="%s"`, Num(size*0.92), ctx.Theme.Fg()), ctx.Theme, ctx.Icons))
+			lbl := layoutLabel(card.label, false, ctx.Measurer, size*0.92, cardW-18, TextStyleNone, nil, nil)
+			out.WriteString(labelSVG(&lbl, cardX+10+lbl.Width/2.0, cardY+19, fmt.Sprintf(` font-size="%s" fill="%s"`, intNum(size*0.92), ctx.Theme.Fg()), ctx.Theme, ctx.Icons))
 
 			if hasMeta {
 				my := cardY + cardH - 10.0
 				mx := cardX + 10.0
 				if card.ticket != "" {
 					if m.ticketBaseURL != "" {
-						href := SanitizeURL(strings.ReplaceAll(m.ticketBaseURL, "#TICKET#", card.ticket))
+						href := sanitizeURL(strings.ReplaceAll(m.ticketBaseURL, "#TICKET#", card.ticket))
 						links = append(links, LinkInfo{ID: card.id, Href: href})
 						out.WriteString(fmt.Sprintf(`<a href="%s"><text x="%s" y="%s" font-size="%s" font-weight="600" fill="%s">%s</text></a>`,
-							EscText(href), Num(mx), Num(my), Num(small*0.9), ctx.Theme.Accent(), EscText(card.ticket)))
+							escText(href), intNum(mx), intNum(my), intNum(small*0.9), ctx.Theme.Accent(), escText(card.ticket)))
 					} else {
 						out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" font-size="%s" font-weight="600" fill="%s">%s</text>`,
-							Num(mx), Num(my), Num(small*0.9), ctx.Theme.Accent(), EscText(card.ticket)))
+							intNum(mx), intNum(my), intNum(small*0.9), ctx.Theme.Accent(), escText(card.ticket)))
 					}
 					mx += ctx.Measurer.Width(card.ticket, small*0.9, TextStyleNone) + 10.0
 				}
 				if card.assigned != "" {
 					out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" font-size="%s" fill="%s">%s</text>`,
-						Num(mx), Num(my), Num(small*0.88), ctx.Theme.Muted(), EscText(card.assigned)))
+						intNum(mx), intNum(my), intNum(small*0.88), ctx.Theme.Muted(), escText(card.assigned)))
 				}
 			}
 			out.WriteString(`</g>`)
@@ -241,6 +241,6 @@ func (m *kanbanModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 		out.WriteString(`</g>`)
 	}
 
-	titled := WithTitle(m.title, ctx.Measurer, size*1.15, pad, totalW, totalH, out.String(), ctx.Theme)
-	return ctx.Finish("kanban", titled.Width, titled.Height, size, Accessible{AccTitle: m.accTitle, AccDescr: m.accDescr}, titled.Content, links), nil
+	titled := withTitle(m.title, ctx.Measurer, size*1.15, pad, totalW, totalH, out.String(), ctx.Theme)
+	return ctx.Finish("kanban", titled.Width, titled.Height, size, accessible{AccTitle: m.accTitle, AccDescr: m.accDescr}, titled.Content, links), nil
 }

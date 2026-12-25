@@ -26,9 +26,9 @@ type playbackPump struct {
 	pending    playbackEvalReq
 	hasPending bool
 	shownT     float64
-	shownFrame *ReactiveFrame
+	shownFrame *reactiveFrame
 	readyT     float64
-	readyFrame *ReactiveFrame
+	readyFrame *reactiveFrame
 	wakeCh     chan struct{}
 	doneCh     chan struct{}
 	stopCh     chan struct{}

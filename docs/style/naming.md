@@ -21,9 +21,13 @@
 | **Engine** | 封装文件、媒体、连接器、设置或运行机能力的横向隔离深域引擎（同层零互导、零导 `internal/server`） | `internal/{agent,note/engine,media,connector,setting}` |
 | **Projector / App / Gateway** | 唯一的 L4 扇入层：6 路只读投影、组合根 `app.go`、扁平 CRUD 处理器 `domain_*.go`、跨域编排与 HTTP/SSE/MCP 门 | `internal/server/` + `gateway/` |
 
-## 选词与禁用空词
+## 选词、Uber Go 命名与禁用空词
 
-业务用业务词（`Issue`、`Session`、`Note`、`Channel`），技术机制用直白工程词（`App`、`Router`、`Projector`、`TaskGroup`、`Outbox`、`StateFeed`、`Storage`、`Bridge`、`Gate`）；跨层纯无状态工具统一放入 `pkg/x/<name>`（如 `pkg/x/date`）。严禁 `utils.go`、`helpers.go`、`common.go`、`misc.go`、`*_extra.go`、`*_more.go`、`*_polish.go`、`*2.go`、`XManager` 等伪分片或空洞命名（由 `cse` `[no-shard-filename]` 零容忍拦截），按所管对象或正交职责直接命名。
+业务用业务词（`Issue`、`Session`、`Note`、`Channel`），技术机制用直白工程词（`App`、`Router`、`Projector`、`TaskGroup`、`Outbox`、`StateFeed`、`Storage`、`Bridge`、`Gate`）；跨层纯无状态工具统一放入 `pkg/x/<name>`（如 `pkg/x/date`）。参考 Uber Go Style Guide，全仓由 `cse`（`[no-shard-filename]`、`[uber-naming]`、`[doc-go-purity]`）静态执纪以下规则：
+
+- **深模块三件套**：`doc.go`（纯 `// Package <name> ...` 包文档，零 `import` 与代码声明）、`api.go`（深模块唯一顶层公开契约入口）、`export_test.go`（仅 `go test` 编译的白盒测试桥）。
+- **无包名口吃与一致缩略词**：导出符号不重复包名前缀（`pele.Error` 而非 `pele.PeleError`，`note.Manifest` 而非 `note.NoteManifest`）；缩略词全大写/全小写一致（`ID`、`API`、`MCP`、`URL`、`HTTP`、`JSON`、`SQL`、`SSE`、`WS`、`UI`、`AI`、`RPC`、`HTML`）。
+- **错误与类型净空**：自定义错误类型叫 `Error` 或 `<Kind>Error`，导出哨兵错误变量必须 `Err*` 前缀；零容忍禁止 `*Impl` 实现后缀、`I*` 匈牙利接口前缀、新增 `*Manager` 空洞类型以及 `*2.go` / `*_extra.go` / `helpers.go` / `ux_polish.go` 等伪分片文件名。
 
 ## 单数和复数
 
@@ -37,7 +41,7 @@
 | 意图 | 形状 | 例子 |
 |---|---|---|
 | 构造（纯内存 vs 外部状态） | 零 IO 纯构造用 `New(deps)`；触盘/读库/种子化用 `Open(ctx, deps)` | `cron.New`、`media.New` vs `issue.Open`、`project.Open` |
-| 查询 / 判定 / 解析 / 校验 / 预览 | `Get*`、`List*`、`Is/Has/Can*`、`Parse*`、`Validate*`、`Preview*` | `GetChannel`、`IsClosed`、`ParsePairURL`、`PreviewDelete` |
+| 查询 / 判定 / 解析 / 校验 / 预览 | 内存字段 Getter 直呼名词（不加 `Get`）；I/O 或可失败查询用 `Load*`/`Find*`/`Lookup*`/`List*`，判定用 `Is/Has/Can*`，解析校验用 `Parse*`/`Validate*` | `p.ActiveTab()`、`IsClosed`、`ParsePairURL`、`LookupChannel` |
 | 变更 / 建删 / 持久化提交 | 动词、`Create`/`Delete`（与协议一致） | `issue.edit`、`channel.create`、`agent.delete` |
 
 - 时长优先使用 `time.Duration`，跨线 JSON 字段带单位后缀（如 `TimeoutMs`）；时间戳字段用 `At` 后缀（如 `CreatedAt`）。

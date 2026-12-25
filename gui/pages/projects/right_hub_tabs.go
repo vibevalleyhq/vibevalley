@@ -15,6 +15,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
+	"vibevalley.dev/vibevalley/pkg/git"
 	"vibevalley.dev/vibevalley/pkg/x/date"
 )
 
@@ -134,7 +135,7 @@ func renderRightBranchesTab(
 		Branches:       branchItems,
 		Worktrees:      wtItems,
 		OnCreateBranch: func(name string) {
-			if err := gitCreateBranch(wt, name); err != nil {
+			if err := git.Open(wt).CreateBranch(name); err != nil {
 				pg.BranchNotice = err.Error()
 			} else {
 				pg.NewBranchInput.Set("")
@@ -144,7 +145,7 @@ func renderRightBranchesTab(
 			pg.bumpDomains(s, DomainRightHub)
 		},
 		OnCheckoutBranch: func(name string) {
-			if err := gitCheckoutBranch(wt, name); err != nil {
+			if err := git.Open(wt).Checkout(name); err != nil {
 				pg.BranchNotice = err.Error()
 			} else {
 				pg.BranchNotice = locales.ProjectsSwitchedTo() + name
@@ -205,7 +206,7 @@ func renderRightCommitsTab(p design.Palette, s *state.App, pg *Page, repo *RepoE
 			pg.bumpDomains(s, DomainRightHub)
 		},
 		OnSelectCommit: func(c ide.CommitItem) {
-			diffText := loadRealGitCommitDiff(wt, c.Hash)
+			diffText := git.Open(wt).CommitDiff(c.Hash)
 			curUI := pg.activeUI()
 			curUI.SelectedCommitHash = c.Hash
 			curUI.SelectedCommitDiff = diffText
@@ -313,7 +314,7 @@ func renderCompanionGitDiff(
 				pg.bumpDomains(s, DomainRightHub)
 				return
 			}
-			if _, err := gitCommitStaged(wt, msg); err != nil {
+			if _, err := git.Open(wt).CommitStaged(msg); err != nil {
 				pg.CommitNotice = err.Error()
 			} else {
 				pg.CommitNotice = fmt.Sprintf("%s: %s", locales.ProjectsCommitted(), msg)
@@ -323,7 +324,7 @@ func renderCompanionGitDiff(
 			pg.bumpDomains(s, DomainRightHub)
 		},
 		OnStageAll: func() {
-			if err := gitStageAll(wt); err != nil {
+			if err := git.Open(wt).StageAll(); err != nil {
 				pg.CommitNotice = err.Error()
 			} else {
 				pg.CommitNotice = locales.ProjectsStagedAllChangesGit()

@@ -9,53 +9,8 @@ import (
 	"strings"
 )
 
-// FuncMetric records cyclomatic complexity, max control-flow nesting depth,
-// and line span for one Go function or method.
-type FuncMetric struct {
-	Key        string `json:"key"`
-	Package    string `json:"package"`
-	File       string `json:"file"`
-	Line       int    `json:"line"`
-	Name       string `json:"name"`
-	Lines      int    `json:"lines"`
-	Cyclomatic int    `json:"cyclomatic"`
-	MaxNesting int    `json:"maxNesting"`
-}
-
-// PkgSizeMetric summarizes total non-test lines and file count for a Go package directory.
-type PkgSizeMetric struct {
-	Package string `json:"package"`
-	Files   int    `json:"files"`
-	Lines   int    `json:"lines"`
-}
-
-// ReceiverScatterMetric records how many files in one package define methods on a single struct receiver.
-type ReceiverScatterMetric struct {
-	Key      string `json:"key"`
-	Package  string `json:"package"`
-	Receiver string `json:"receiver"`
-	Files    int    `json:"files"`
-	Methods  int    `json:"methods"`
-}
-
-// ComplexitySummary aggregates file, package, receiver-scatter, global-state, and function complexity metrics.
-type ComplexitySummary struct {
-	TotalFiles         int                     `json:"totalFiles"`
-	TotalLines         int                     `json:"totalLines"`
-	UIRawFontCalls     int                     `json:"uiRawFontCalls,omitempty"`
-	OversizedFiles     []FileMetric            `json:"oversizedFiles,omitempty"`
-	OversizedPkgs      []PkgSizeMetric         `json:"oversizedPackages,omitempty"`
-	OversizedPkgFiles  []PkgSizeMetric         `json:"oversizedPackageFiles,omitempty"`
-	ScatteredReceivers []ReceiverScatterMetric `json:"scatteredReceivers,omitempty"`
-	MutableGlobals     map[string]int          `json:"mutableGlobals,omitempty"`
-	ComplexFuncs       []FuncMetric            `json:"complexFuncs,omitempty"`
-	DeepFuncs          []FuncMetric            `json:"deepFuncs,omitempty"`
-	AllPkgSizes        []PkgSizeMetric         `json:"-"`
-	AllFuncs           []FuncMetric            `json:"-"`
-}
-
 // RegisterComplexityRules registers complexity, sprawl, receiver-scatter, and global-state rules into reg.
-func RegisterComplexityRules(reg *Registry) {
+func registerComplexityRulesCore(reg *Registry) {
 	reg.Register(
 		RuleSpec{ID: "ratchet/file-lines", Dimension: DimComplexity, Scope: "cse doctor --strict", Description: "Enforces max_file_lines (1500) physical ceiling on Go files."},
 		RuleSpec{ID: "ratchet/pkg-lines", Dimension: DimComplexity, Scope: "cse doctor --strict", Description: "Enforces max_pkg_lines on total non-test package lines."},
@@ -68,7 +23,7 @@ func RegisterComplexityRules(reg *Registry) {
 }
 
 // AnalyzeComplexity computes file, package, and function complexity metrics from snap.
-func AnalyzeComplexity(snap *Snapshot, cfg Config) ComplexitySummary {
+func analyzeComplexityCore(snap *Snapshot, cfg Config) ComplexitySummary {
 	var sum ComplexitySummary
 	pkgLines := make(map[string]int)
 	pkgFiles := make(map[string]int)
@@ -87,10 +42,11 @@ func AnalyzeComplexity(snap *Snapshot, cfg Config) ComplexitySummary {
 	for pkg, lines := range pkgLines {
 		pm := PkgSizeMetric{Package: pkg, Files: pkgFiles[pkg], Lines: lines}
 		sum.AllPkgSizes = append(sum.AllPkgSizes, pm)
-		if lines > cfg.Thresholds.MaxPkgLines {
+		maxLines, maxFiles := effectivePkgCaps(pkg, cfg)
+		if lines > maxLines {
 			sum.OversizedPkgs = append(sum.OversizedPkgs, pm)
 		}
-		if pm.Files > cfg.Thresholds.MaxPkgFiles {
+		if pm.Files > maxFiles {
 			sum.OversizedPkgFiles = append(sum.OversizedPkgFiles, pm)
 		}
 	}
@@ -100,7 +56,7 @@ func AnalyzeComplexity(snap *Snapshot, cfg Config) ComplexitySummary {
 	sum.ScatteredReceivers = scatter
 	sum.MutableGlobals = mutGlobals
 	for _, fn := range sum.AllFuncs {
-		if fn.Cyclomatic > cfg.Thresholds.MaxFuncCC {
+		if fn.Cyclomatic > effectiveFuncCCCap(fn.Package, cfg) {
 			sum.ComplexFuncs = append(sum.ComplexFuncs, fn)
 		}
 		if fn.MaxNesting > cfg.Thresholds.MaxFuncNesting {
@@ -110,6 +66,32 @@ func AnalyzeComplexity(snap *Snapshot, cfg Config) ComplexitySummary {
 
 	sortComplexitySummary(&sum)
 	return sum
+}
+
+func effectivePkgCaps(relPkg string, cfg Config) (maxLines, maxFiles int) {
+	maxLines = cfg.Thresholds.MaxPkgLines
+	maxFiles = cfg.Thresholds.MaxPkgFiles
+	if dm, ok := cfg.FindDeepModule(relPkg); ok {
+		if dm.MaxPkgLines > maxLines {
+			maxLines = dm.MaxPkgLines
+		}
+		if dm.MaxPkgFiles > maxFiles {
+			maxFiles = dm.MaxPkgFiles
+		}
+	}
+	return maxLines, maxFiles
+}
+
+func effectiveFuncCCCap(relPkg string, cfg Config) int {
+	capCC := cfg.Thresholds.MaxFuncCC
+	bestLen := 0
+	for _, dm := range cfg.DeepModules {
+		if IsPkgOrSub(relPkg, dm.Path) && len(dm.Path) > bestLen && dm.MaxFuncCC > capCC {
+			bestLen = len(dm.Path)
+			capCC = dm.MaxFuncCC
+		}
+	}
+	return capCC
 }
 
 func sortComplexitySummary(sum *ComplexitySummary) {

@@ -1,6 +1,3 @@
-// Package workspace implements UI-independent workbench state:
-//   - Session-centric project Layout (ordered sessions keyed by VibeValley SessionID or DraftKey)
-//   - Persistent SQLite state.db Store (projects, layouts, terminals, settings) via internal/store/client
 package workspace
 
 import (
@@ -11,25 +8,6 @@ import (
 
 	"vibevalley.dev/vibevalley/pkg/core"
 )
-
-const (
-	DefaultSplitRatio float32 = 0.52
-	MinSplitRatio     float32 = 0.25
-	MaxSplitRatio     float32 = 0.75
-)
-
-// SessionWorkspace represents one session's workspace entry inside a project Layout.
-// Materialized sessions are identified by VibeValley's internal SessionID ("sess_...");
-// optimistic unmaterialized draft slots carry an empty ID and a unique DraftKey ("draft_...")
-// until session.openWorkspace binds their permanent SessionID.
-type SessionWorkspace struct {
-	ID         string  `json:"session_id,omitempty"`
-	DraftKey   string  `json:"draft_key,omitempty"`
-	Runtime    string  `json:"runtime,omitempty"`
-	Dir        string  `json:"cwd,omitempty"`
-	Title      *string `json:"title,omitempty"`
-	SplitRatio float32 `json:"split_ratio,omitempty"`
-}
 
 // SessionID returns VibeValley's persisted session ID (or "" for an unmaterialized draft slot).
 func (s *SessionWorkspace) SessionID() string {
@@ -80,22 +58,14 @@ func clampSplitRatio(r float32) float32 {
 	return r
 }
 
-// Layout is the serializable session-dimensioned workspace layout for one project.
-type Layout struct {
-	Sessions      []SessionWorkspace `json:"sessions"`
-	ActiveSession int                `json:"active_session"`
-}
-
-// NewLayout creates an empty Layout.
-func NewLayout() Layout {
+func newLayout() Layout {
 	return Layout{
 		Sessions:      []SessionWorkspace{},
 		ActiveSession: 0,
 	}
 }
 
-// LayoutFromJSON decodes stored JSON and repairs indices, duplicate session IDs, and ratios.
-func LayoutFromJSON(raw json.RawMessage) (Layout, bool) {
+func layoutFromJSON(raw json.RawMessage) (Layout, bool) {
 	if len(bytes.TrimSpace(raw)) == 0 {
 		return Layout{}, false
 	}

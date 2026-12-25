@@ -8,12 +8,6 @@ import (
 
 const paletteSlots = 8
 
-type PaletteOverrides struct {
-	Style  string
-	Colors [paletteSlots]string
-	Inks   [paletteSlots]InkTone
-}
-
 func isAllowedColorFn(name string) bool {
 	switch name {
 	case "rgb", "rgba", "hsl", "hsla", "hwb", "lab", "lch", "oklab", "oklch", "color", "color-mix", "light-dark", "var":
@@ -23,7 +17,7 @@ func isAllowedColorFn(name string) bool {
 }
 
 func isSafeColorChar(c rune) bool {
-	if IsWord(c) || unicode.IsSpace(c) {
+	if isWord(c) || unicode.IsSpace(c) {
 		return true
 	}
 	switch c {
@@ -44,7 +38,7 @@ func safeColor(raw string) (string, bool) {
 		}
 	}
 	if !strings.ContainsRune(color, '(') {
-		if PlainColor(color) {
+		if plainColor(color) {
 			return color, true
 		}
 		return "", false
@@ -70,7 +64,7 @@ func safeColor(raw string) (string, bool) {
 				end--
 			}
 			start := end
-			for start > 0 && (IsWord(rune(color[start-1])) || color[start-1] == '-') {
+			for start > 0 && (isWord(rune(color[start-1])) || color[start-1] == '-') {
 				start--
 			}
 			fnName := strings.ToLower(color[start:end])
@@ -132,7 +126,7 @@ func getPaletteSpec(dt DiagramType) (paletteSpec, bool) {
 	}
 }
 
-func BuildPaletteOverrides(dt DiagramType, vars *ThemeVariables) PaletteOverrides {
+func buildPaletteOverrides(dt DiagramType, vars *ThemeVariables) PaletteOverrides {
 	if vars == nil {
 		return PaletteOverrides{}
 	}
@@ -179,12 +173,12 @@ func BuildPaletteOverrides(dt DiagramType, vars *ThemeVariables) PaletteOverride
 			continue
 		}
 		style.WriteString(fmt.Sprintf(";--pele-series-%d:%s", i+1, color))
-		out.Inks[i] = InkToneFor(";fill:"+color, "")
+		out.Inks[i] = inkToneFor(";fill:"+color, "")
 		out.Colors[i] = color
 	}
 	if style.Len() == 0 {
 		return PaletteOverrides{}
 	}
-	out.Style = Esc(style.String())
+	out.Style = intEsc(style.String())
 	return out
 }

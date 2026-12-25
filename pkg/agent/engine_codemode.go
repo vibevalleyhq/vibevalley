@@ -9,7 +9,7 @@ import (
 	"vibevalley.dev/vibevalley/pkg/agent/ai"
 	"vibevalley.dev/vibevalley/pkg/agent/durable"
 	"vibevalley.dev/vibevalley/pkg/agent/tools"
-	kitcore "vibevalley.dev/vibevalley/pkg/core"
+	"vibevalley.dev/vibevalley/pkg/git"
 )
 
 type codemodeToolMemo struct {
@@ -415,7 +415,7 @@ func GitStatusSummary(ctx context.Context, cwd string) string {
 	if strings.TrimSpace(cwd) == "" {
 		return ""
 	}
-	repo := kitcore.NewGitRepo(cwd)
+	repo := git.Open(cwd)
 	if _, err := repo.TopLevel(ctx); err != nil {
 		return ""
 	}

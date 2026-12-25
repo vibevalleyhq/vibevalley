@@ -16,22 +16,6 @@ import (
 	"vibevalley.dev/vibevalley/gui/design"
 )
 
-// TerminalHoverLink carries the link currently Cmd/Ctrl-hovered inside a Ghostty terminal view.
-type TerminalHoverLink struct {
-	Link string
-	Path bool
-}
-
-// ResolvedTerminalFile is an existing local file or directory resolved from a
-// Cmd/Ctrl-clicked terminal link (plain path, git diff path, or OSC 8 file:// URL).
-type ResolvedTerminalFile struct {
-	AbsPath string
-	RelPath string
-	Line    int
-	Col     int
-	IsDir   bool
-}
-
 // TargetWithLine returns RelPath (or RelPath:Line when a 1-based line number was parsed).
 func (r ResolvedTerminalFile) TargetWithLine() string {
 	base := r.RelPath
@@ -44,11 +28,7 @@ func (r ResolvedTerminalFile) TargetWithLine() string {
 	return base
 }
 
-// ResolveTerminalFileLink resolves a terminal link (plain path, :line:col, (line,col),
-// #Lline, git diff a/ b/ path, ~/path, or OSC 8 file:// URL) against searchDirs in order.
-// External http/https/ftp/mailto URLs and non-existent paths return (zero, false) so the
-// terminal plugin can pass external URLs to the OS and ignore dotted false positives.
-func ResolveTerminalFileLink(raw string, searchDirs ...string) (ResolvedTerminalFile, bool) {
+func resolveTerminalFileLink(raw string, searchDirs ...string) (ResolvedTerminalFile, bool) {
 	s := strings.TrimSpace(raw)
 	if s == "" {
 		return ResolvedTerminalFile{}, false
@@ -250,9 +230,7 @@ func locateExistingTerminalPath(cleanPath string, searchDirs []string) (string, 
 	return "", nil, false
 }
 
-// RenderTerminalHoverPill renders a floating bottom-left link preview badge inside
-// a Position(Relative) terminal container whenever the user Cmd/Ctrl-hovers a link.
-func RenderTerminalHoverPill(p design.Palette, h *PTYHandle) {
+func renderTerminalHoverPill(p design.Palette, h *PTYHandle) {
 	if h == nil || h.HoveredLink() == nil {
 		return
 	}
@@ -338,10 +316,7 @@ func isTerminalImagePath(raw string) bool {
 	}
 }
 
-// ExtractTerminalImageLinks scans the trailing lines of terminal text for existing
-// local image paths or file:// image URLs, returning up to limit deduplicated entries
-// ordered from most recent to oldest.
-func ExtractTerminalImageLinks(termText string, limit int, searchDirs ...string) []ResolvedTerminalFile {
+func extractTerminalImageLinks(termText string, limit int, searchDirs ...string) []ResolvedTerminalFile {
 	if strings.TrimSpace(termText) == "" {
 		return nil
 	}

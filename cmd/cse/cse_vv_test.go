@@ -361,3 +361,35 @@ func Bad() string {
 		t.Fatalf("expected 5 pkg-x-purity violations on pkg/x/impure, got %d: %+v", pkgXCount, rep.Violations)
 	}
 }
+
+func TestGUICapabilityBypassBlocked(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	writeTestFile(t, dir, "go.mod", "module example.com/guibypass\n\ngo 1.27\n")
+	writeTestFile(t, dir, "gui/pages/demo/bad.go", `package demo
+import "os/exec"
+func Run() error { return exec.Command("git", "status").Run() }
+`)
+	writeTestFile(t, dir, "gui/host/workspace/ok.go", `package workspace
+import "os/exec"
+func Run() error { return exec.Command("git", "status").Run() }
+`)
+
+	cfg := VibeValleyDefaultConfig()
+	cfg.ModulePrefix = "example.com/guibypass"
+	cfg.Topology.EntrypointPrefixes = nil
+	reg := BuildVibeValleyRegistry()
+
+	rep, err := RunGuard(dir, []string{"./gui/..."}, cfg, reg)
+	if err != nil {
+		t.Fatalf("RunGuard: %v", err)
+	}
+	if !hasRule(rep.Violations, "deep-capability-bypass") {
+		t.Fatalf("expected deep-capability-bypass on gui/pages/demo, got %+v", rep.Violations)
+	}
+	for _, f := range rep.Violations {
+		if strings.HasPrefix(f.File, "gui/host/workspace/") {
+			t.Fatalf("gui/host/workspace must be allowed to use os/exec, got %s", f.String())
+		}
+	}
+}

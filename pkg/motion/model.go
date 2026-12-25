@@ -6,148 +6,17 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"sync"
-	"sync/atomic"
 
-	"github.com/MoeForge/moejs"
 	"github.com/egoist/mygo/audio"
 	_ "github.com/egoist/mygo/audio/mp3"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-
-	"vibevalley.dev/vibevalley/pkg/cache"
 )
-
-// StageSpec defines the canonical logical canvas (always 1080p-family logical coordinates)
-// and frame rate of a motion project.
-type StageSpec struct {
-	Width      int     `json:"width"`
-	Height     int     `json:"height"`
-	FPS        float64 `json:"fps"`
-	Duration   float64 `json:"duration"`
-	Background string  `json:"background"`
-}
-
-// FontAsset declares a custom font file loaded into mygo for the project.
-type FontAsset struct {
-	Family string `json:"family"`
-	Src    string `json:"src"`
-	Weight int    `json:"weight"`
-}
-
-// AudioClip declares an audio track aligned on the project timeline.
-type AudioClip struct {
-	ID       string  `json:"id"`
-	Label    string  `json:"label"`
-	Src      string  `json:"src"`
-	FullPath string  `json:"-"`
-	Start    float64 `json:"start"`
-	Duration float64 `json:"duration"`
-	GainDB   float64 `json:"gainDb"`
-}
-
-// CueMarker is a named timeline anchor defined via tl.cue(...) or tl.until(...).
-type CueMarker struct {
-	Name   string  `json:"name"`
-	AtSecs float64 `json:"atSecs"`
-}
-
-// TransitionSpec describes how a scene enters over the previous scene.
-type TransitionSpec struct {
-	Kind     string  `json:"kind"` // "none" | "fade" | "slideLeft" | "slideUp" | "wipe"
-	Duration float64 `json:"duration"`
-}
-
-// OutlineItem is one layout-resolved node row for Studio Inspector and Stage hit-testing.
-type OutlineItem struct {
-	ID        string
-	Kind      string
-	Depth     int
-	X, Y      float64
-	W, H      float64
-	Opacity   float64
-	Rotation  float64
-	FillHex   string
-	Summary   string
-	SourceLoc string
-}
-
-// Scene is one compiled time segment in a Project.
-type Scene struct {
-	ID         string
-	Name       string
-	Start      float64
-	Duration   float64
-	Background string
-	Transition TransitionSpec
-	Cues       []CueMarker
-}
 
 type reactiveFrameEntry struct {
 	t           float64
 	wantOutline bool
-	frame       *ReactiveFrame
-}
-
-// Project is a loaded, validated, ready-to-render TSX/TS motion project.
-type Project struct {
-	Dir        string
-	EntryFile  string
-	Title      string
-	Blurb      string
-	PosterTime float64
-	Stage      StageSpec
-	Fonts      []FontAsset
-	Audio      []AudioClip
-	SFX        []SFXEvent
-	Scenes     []*Scene
-	Files      []string // relative source & asset paths
-
-	synthOnce      sync.Once
-	synthAudioPath string
-	peaksOnce      sync.Once
-	audioPeaks    []float32
-	audioDuration float64
-
-	shaderMu         sync.Mutex
-	paintMu          sync.Mutex
-	livePaintMode    bool
-	shaderCanvas     map[string]*ui.Canvas
-	fxCanvases       []*ui.Canvas
-	fxCanvasCursor   int
-	recentCurves     [8]curveStroke
-	layerCanvases    *cache.ByteWeightedLRU[layerCanvasKey, *ui.Canvas]
-	layerDefMu       sync.RWMutex
-	layerDefs        map[string][]DrawCmd
-	layerDefOrder    []string
-	hasBinaryCache   bool
-	lastBinaryReveal float64
-	lastBinaryProg   float64
-	outlineMu        sync.Mutex
-	lastOutlineT     float64
-	lastOutline      []OutlineItem
-
-	// Retained moejs runtime and linked module for reactive motion projects ("vv:motion").
-	linkedMod        *moejs.Module
-	reactiveRT       *moejs.Runtime
-	prefetchMu       sync.Mutex
-	prefetchRT       *moejs.Runtime
-	lastPrefetchAt   int64
-	prefetchIdle     bool
-	evalMu           sync.Mutex
-	frameCacheMu     sync.Mutex
-	reactiveCache    [32]reactiveFrameEntry
-	reactiveCacheIdx int
-	playbackMu       sync.Mutex
-	playback         *playbackPump
-	prefetchBusy     atomic.Int32
-	closed           atomic.Bool
-	assetMu          sync.Mutex
-	bitmaps          map[string]*ui.Bitmap
-	svgPaths         map[string]*ui.Path
-	textLayouts      map[textCacheKey]*cachedTextLayout
-	gpuBox           *gpuHostBox
-	videoCache       *videoDecoderCache
+	frame       *reactiveFrame
 }
 
 // Close releases cached GPU resources held by the project.
@@ -337,7 +206,7 @@ func (p *Project) allocFXCanvas(w, h int) *ui.Canvas {
 
 // CanonicalCanvas resolves canvas preset names ("1080p", "1080p-vertical", "9:16", "4:5")
 // or custom dimensions into canonical 1080p logical dimensions.
-func CanonicalCanvas(preset string, w, h int) (int, int) {
+func canonicalCanvas(preset string, w, h int) (int, int) {
 	switch strings.ToLower(strings.TrimSpace(preset)) {
 	case "1080p-vertical", "9:16", "vertical", "portrait":
 		return 1080, 1920
@@ -355,11 +224,11 @@ func CanonicalCanvas(preset string, w, h int) (int, int) {
 }
 
 // RGBAf represents a normalized [0, 1] RGBA color for smooth interpolation.
-type RGBAf struct {
+type rgbAf struct {
 	R, G, B, A float64
 }
 
-func (c RGBAf) StyleColor(alphaMul float64) style.Color {
+func (c rgbAf) StyleColor(alphaMul float64) style.Color {
 	a := clamp01(c.A * alphaMul)
 	return style.RGBA(
 		uint8(math.Round(clamp01(c.R)*255)),
@@ -386,10 +255,10 @@ var cssNamedColors = map[string]string{
 }
 
 // ParseColor parses #rgb, #rgba, #rrggbb, #rrggbbaa, rgb(...), rgba(...), hsl(...), named colors, or "transparent".
-func ParseColor(s string) (RGBAf, bool) {
+func parseColor(s string) (rgbAf, bool) {
 	s = strings.TrimSpace(strings.ToLower(s))
 	if s == "" || s == "none" || s == "transparent" {
-		return RGBAf{}, false
+		return rgbAf{}, false
 	}
 	if named, ok := cssNamedColors[s]; ok {
 		s = named
@@ -402,7 +271,7 @@ func ParseColor(s string) (RGBAf, bool) {
 			g, e2 := strconv.ParseUint(h[1:2]+h[1:2], 16, 8)
 			b, e3 := strconv.ParseUint(h[2:3]+h[2:3], 16, 8)
 			if e1 == nil && e2 == nil && e3 == nil {
-				return RGBAf{float64(r) / 255, float64(g) / 255, float64(b) / 255, 1}, true
+				return rgbAf{float64(r) / 255, float64(g) / 255, float64(b) / 255, 1}, true
 			}
 		case 4:
 			r, e1 := strconv.ParseUint(h[0:1]+h[0:1], 16, 8)
@@ -410,20 +279,20 @@ func ParseColor(s string) (RGBAf, bool) {
 			b, e3 := strconv.ParseUint(h[2:3]+h[2:3], 16, 8)
 			a, e4 := strconv.ParseUint(h[3:4]+h[3:4], 16, 8)
 			if e1 == nil && e2 == nil && e3 == nil && e4 == nil {
-				return RGBAf{float64(r) / 255, float64(g) / 255, float64(b) / 255, float64(a) / 255}, true
+				return rgbAf{float64(r) / 255, float64(g) / 255, float64(b) / 255, float64(a) / 255}, true
 			}
 		case 6:
 			v, err := strconv.ParseUint(h, 16, 32)
 			if err == nil {
-				return RGBAf{float64((v>>16)&0xff) / 255, float64((v>>8)&0xff) / 255, float64(v&0xff) / 255, 1}, true
+				return rgbAf{float64((v>>16)&0xff) / 255, float64((v>>8)&0xff) / 255, float64(v&0xff) / 255, 1}, true
 			}
 		case 8:
 			v, err := strconv.ParseUint(h, 16, 32)
 			if err == nil {
-				return RGBAf{float64((v>>24)&0xff) / 255, float64((v>>16)&0xff) / 255, float64((v>>8)&0xff) / 255, float64(v&0xff) / 255}, true
+				return rgbAf{float64((v>>24)&0xff) / 255, float64((v>>16)&0xff) / 255, float64((v>>8)&0xff) / 255, float64(v&0xff) / 255}, true
 			}
 		}
-		return RGBAf{}, false
+		return rgbAf{}, false
 	}
 	if strings.HasPrefix(s, "rgba(") || strings.HasPrefix(s, "rgb(") {
 		inner := s[strings.IndexByte(s, '(')+1:]
@@ -437,14 +306,14 @@ func ParseColor(s string) (RGBAf, bool) {
 			if len(parts) >= 4 {
 				a, _ = strconv.ParseFloat(strings.TrimSpace(parts[3]), 64)
 			}
-			return RGBAf{clamp01(r / 255), clamp01(g / 255), clamp01(b / 255), clamp01(a)}, true
+			return rgbAf{clamp01(r / 255), clamp01(g / 255), clamp01(b / 255), clamp01(a)}, true
 		}
 	}
-	return RGBAf{}, false
+	return rgbAf{}, false
 }
 
-func lerpColor(a, b RGBAf, u float64) RGBAf {
-	return RGBAf{
+func lerpColor(a, b rgbAf, u float64) rgbAf {
+	return rgbAf{
 		R: a.R + (b.R-a.R)*u,
 		G: a.G + (b.G-a.G)*u,
 		B: a.B + (b.B-a.B)*u,

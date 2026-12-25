@@ -2,45 +2,6 @@ package pele
 
 import "strings"
 
-// DiagramType enumerates all 33 supported Mermaid diagram families.
-type DiagramType int
-
-const (
-	DiagramFlowchart DiagramType = iota
-	DiagramSequence
-	DiagramClass
-	DiagramState
-	DiagramEr
-	DiagramPie
-	DiagramGantt
-	DiagramGitGraph
-	DiagramMindmap
-	DiagramTimeline
-	DiagramJourney
-	DiagramXyChart
-	DiagramQuadrantChart
-	DiagramRequirement
-	DiagramC4
-	DiagramSankey
-	DiagramBlock
-	DiagramPacket
-	DiagramKanban
-	DiagramArchitecture
-	DiagramRadar
-	DiagramTreemap
-	DiagramInfo
-	DiagramAgentflow
-	DiagramUsecase
-	DiagramRailroad
-	DiagramTreeView
-	DiagramVenn
-	DiagramCynefin
-	DiagramWardley
-	DiagramSwimlane
-	DiagramIshikawa
-	DiagramEventModeling
-)
-
 func (d DiagramType) String() string {
 	switch d {
 	case DiagramFlowchart:
@@ -113,49 +74,6 @@ func (d DiagramType) String() string {
 		return "unknown"
 	}
 }
-
-// MermaidType preserves the specific Mermaid syntax variant detected.
-type MermaidType int
-
-const (
-	MermaidFlowchartElk MermaidType = iota
-	MermaidFlowchartV2
-	MermaidMindmap
-	MermaidArchitecture
-	MermaidAgentflow
-	MermaidC4
-	MermaidKanban
-	MermaidClassDiagram
-	MermaidEr
-	MermaidGantt
-	MermaidInfo
-	MermaidPie
-	MermaidRequirement
-	MermaidSequence
-	MermaidSwimlane
-	MermaidTimeline
-	MermaidGitGraph
-	MermaidStateDiagram
-	MermaidJourney
-	MermaidQuadrantChart
-	MermaidSankey
-	MermaidPacket
-	MermaidXyChart
-	MermaidBlock
-	MermaidEventModeling
-	MermaidTreeView
-	MermaidRadar
-	MermaidIshikawa
-	MermaidTreemap
-	MermaidRailroad
-	MermaidRailroadEbnf
-	MermaidRailroadAbnf
-	MermaidRailroadPeg
-	MermaidVenn
-	MermaidWardley
-	MermaidCynefin
-	MermaidUsecase
-)
 
 func (m MermaidType) String() string {
 	switch m {
@@ -238,16 +156,11 @@ func (m MermaidType) String() string {
 	}
 }
 
-type Detected struct {
-	DiagramType DiagramType
-	MermaidType MermaidType
-}
-
 func startsWithWord(s, prefix string) bool {
 	if !strings.HasPrefix(s, prefix) {
 		return false
 	}
-	return len(s) == len(prefix) || !IsWord(rune(s[len(prefix)]))
+	return len(s) == len(prefix) || !isWord(rune(s[len(prefix)]))
 }
 
 func startsWithASCIICI(s, prefix string) bool {
@@ -258,12 +171,12 @@ func startsWithWordCI(s, prefix string) bool {
 	if !startsWithASCIICI(s, prefix) {
 		return false
 	}
-	return len(s) == len(prefix) || !IsWord(rune(s[len(prefix)]))
+	return len(s) == len(prefix) || !isWord(rune(s[len(prefix)]))
 }
 
 // DetectDiagram runs Mermaid's detectors in registration order so the first match wins.
-func DetectDiagram(cleaned string) (Detected, bool) {
-	s := strings.TrimLeftFunc(cleaned, IsSpace)
+func detectDiagram(cleaned string) (Detected, bool) {
+	s := strings.TrimLeftFunc(cleaned, isSpace)
 	if strings.HasPrefix(s, "flowchart-elk") {
 		return Detected{DiagramFlowchart, MermaidFlowchartElk}, true
 	}
@@ -386,13 +299,7 @@ func DetectDiagram(cleaned string) (Detected, bool) {
 
 func isFirstRuneSpace(s string) bool {
 	for _, r := range s {
-		return IsSpace(r)
+		return isSpace(r)
 	}
 	return false
-}
-
-// Detect returns the detected DiagramType for cleaned Mermaid text.
-func Detect(cleaned string) (DiagramType, bool) {
-	d, ok := DetectDiagram(cleaned)
-	return d.DiagramType, ok
 }

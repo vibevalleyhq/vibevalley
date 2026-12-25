@@ -611,4 +611,3 @@ func wireModeForAntigravity(mode core.PermissionMode, available []string, leavin
 		return nil, nil
 	}
 }
-

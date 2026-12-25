@@ -58,12 +58,14 @@ func parseColor(s string) (rgbaF, bool) {
 
 type vec3f struct{ x, y, z float64 }
 
-func (a vec3f) add(b vec3f) vec3f    { return vec3f{a.x + b.x, a.y + b.y, a.z + b.z} }
-func (a vec3f) sub(b vec3f) vec3f    { return vec3f{a.x - b.x, a.y - b.y, a.z - b.z} }
-func (a vec3f) mul(s float64) vec3f  { return vec3f{a.x * s, a.y * s, a.z * s} }
-func (a vec3f) dot(b vec3f) float64  { return a.x*b.x + a.y*b.y + a.z*b.z }
-func (a vec3f) cross(b vec3f) vec3f  { return vec3f{a.y*b.z - a.z*b.y, a.z*b.x - a.x*b.z, a.x*b.y - a.y*b.x} }
-func (a vec3f) len() float64         { return math.Sqrt(a.x*a.x + a.y*a.y + a.z*a.z) }
+func (a vec3f) add(b vec3f) vec3f   { return vec3f{a.x + b.x, a.y + b.y, a.z + b.z} }
+func (a vec3f) sub(b vec3f) vec3f   { return vec3f{a.x - b.x, a.y - b.y, a.z - b.z} }
+func (a vec3f) mul(s float64) vec3f { return vec3f{a.x * s, a.y * s, a.z * s} }
+func (a vec3f) dot(b vec3f) float64 { return a.x*b.x + a.y*b.y + a.z*b.z }
+func (a vec3f) cross(b vec3f) vec3f {
+	return vec3f{a.y*b.z - a.z*b.y, a.z*b.x - a.x*b.z, a.x*b.y - a.y*b.x}
+}
+func (a vec3f) len() float64 { return math.Sqrt(a.x*a.x + a.y*a.y + a.z*a.z) }
 func (a vec3f) norm() vec3f {
 	l := a.len()
 	if l < 1e-9 {
@@ -465,4 +467,3 @@ func makeTorusTris(r, tr float64, segU, segV int) []tri3D {
 	}
 	return out
 }
-

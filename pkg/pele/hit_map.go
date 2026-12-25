@@ -6,77 +6,27 @@ import (
 	"strings"
 )
 
-type LinkTargetKind uint8
-
-const (
-	LinkTargetNone LinkTargetKind = iota
-	LinkTargetIssue
-	LinkTargetNote
-	LinkTargetURL
-)
-
-// DiagramLinkTarget is a structured link target extracted from click hrefs or inline labels.
-type DiagramLinkTarget struct {
-	Kind   LinkTargetKind
-	Issue  uint32
-	NoteID string
-	Alias  string
-	URL    string
-}
-
-type DiagramNodeHit struct {
-	ID         string
-	Label      string
-	X, Y, W, H float64 // Normalized [0.0, 1.0]
-	LinkTarget *DiagramLinkTarget
-}
-
-type DiagramEdgeHit struct {
-	ID         string
-	FromID     string
-	ToID       string
-	Label      string
-	X, Y, W, H float64
-	Points     [][2]float64 // Normalized [0.0, 1.0]
-}
-
-type DiagramConnectivity struct {
-	UpstreamNodes   []int
-	DownstreamNodes []int
-	UpstreamEdges   []int
-	DownstreamEdges []int
-}
-
-type DiagramHitMap struct {
-	Width      float64
-	Height     float64
-	Nodes      []DiagramNodeHit
-	Edges      []DiagramEdgeHit
-	Upstream   map[string][]int
-	Downstream map[string][]int
-}
-
 // HitGraphProvider can be implemented by parsed diagram models to expose logical graph topology.
-type HitGraphProvider interface {
-	HitGraph() ExtractedModelGraph
+type hitGraphProvider interface {
+	HitGraph() extractedModelGraph
 }
 
-type ModelNodeMeta struct {
+type modelNodeMeta struct {
 	ID    string
 	Label string
 	Link  string
 }
 
-type ModelEdgeMeta struct {
+type modelEdgeMeta struct {
 	ID     string
 	FromID string
 	ToID   string
 	Label  string
 }
 
-type ExtractedModelGraph struct {
-	Nodes map[string]ModelNodeMeta
-	Edges []ModelEdgeMeta
+type extractedModelGraph struct {
+	Nodes map[string]modelNodeMeta
+	Edges []modelEdgeMeta
 }
 
 // HitTestNode returns the index of the smallest-area node whose normalized [0,1] box contains (nx, ny).
@@ -174,7 +124,7 @@ func bfsWalkHitMap(startID string, adj map[string][]int, edges []DiagramEdgeHit,
 }
 
 // ParseLinkTarget parses `#12`, `[[note:<id>]]`, `[[note:<id>|alias]]`, `/notes/<id>`, `/issues/<n>`, or URLs.
-func ParseLinkTarget(raw string) *DiagramLinkTarget {
+func parseLinkTarget(raw string) *DiagramLinkTarget {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
 		return nil
@@ -244,11 +194,11 @@ func isASCIIAlphaNum(b byte) bool {
 	return (b >= '0' && b <= '9') || (b >= 'A' && b <= 'Z') || (b >= 'a' && b <= 'z')
 }
 
-func BuildDiagramHitMap(model DiagramModel, svg string, width, height float64, links []LinkInfo) DiagramHitMap {
+func buildDiagramHitMap(model diagramModel, svg string, width, height float64, links []LinkInfo) DiagramHitMap {
 	w := math.Max(width, 1.0)
 	h := math.Max(height, 1.0)
-	var graph ExtractedModelGraph
-	if p, ok := model.(HitGraphProvider); ok {
+	var graph extractedModelGraph
+	if p, ok := model.(hitGraphProvider); ok {
 		graph = p.HitGraph()
 	}
 	linkByID := make(map[string]string, len(links))
@@ -259,26 +209,26 @@ func BuildDiagramHitMap(model DiagramModel, svg string, width, height float64, l
 	svgNodes, svgEdges := scanSVGElements(svg)
 	nodes := make([]DiagramNodeHit, 0, len(svgNodes))
 	for _, sn := range svgNodes {
-		var meta ModelNodeMeta
+		var meta modelNodeMeta
 		hasMeta := false
 		if graph.Nodes != nil {
 			meta, hasMeta = graph.Nodes[sn.id]
 		}
 		label := sn.label
 		if hasMeta {
-			if decoded := DecodeEntities(meta.Label); decoded != "" {
+			if decoded := decodeEntities(meta.Label); decoded != "" {
 				label = decoded
 			}
 		}
 		var target *DiagramLinkTarget
 		if href, ok := linkByID[sn.id]; ok {
-			target = ParseLinkTarget(href)
+			target = parseLinkTarget(href)
 		}
 		if target == nil && hasMeta && meta.Link != "" {
-			target = ParseLinkTarget(meta.Link)
+			target = parseLinkTarget(meta.Link)
 		}
 		if target == nil {
-			target = ParseLinkTarget(label)
+			target = parseLinkTarget(label)
 		}
 		x0 := clamp01(sn.minX / w)
 		y0 := clamp01(sn.minY / h)
@@ -329,7 +279,7 @@ func BuildDiagramHitMap(model DiagramModel, svg string, width, height float64, l
 			ID:     me.ID,
 			FromID: me.FromID,
 			ToID:   me.ToID,
-			Label:  DecodeEntities(me.Label),
+			Label:  decodeEntities(me.Label),
 			X:      x0,
 			Y:      y0,
 			W:      ew,

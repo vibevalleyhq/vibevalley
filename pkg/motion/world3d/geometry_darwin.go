@@ -541,4 +541,3 @@ func s3dTube(rawPts []float64, closed bool, tSegs int, radius float64, rSegs int
 	}
 	return s3dFromF64(p, n, uv, idx)
 }
-

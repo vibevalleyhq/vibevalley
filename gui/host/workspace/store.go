@@ -10,54 +10,6 @@ import (
 	clientstore "vibevalley.dev/vibevalley/internal/store/client"
 )
 
-const (
-	// SchemaVersion is the SQLite PRAGMA user_version for state.db.
-	SchemaVersion int64 = clientstore.SchemaVersion
-	// MaxTerminalScrollbackBytes caps persisted terminal scrollback per row (512 KiB tail).
-	MaxTerminalScrollbackBytes = clientstore.MaxTerminalScrollbackBytes
-)
-
-// ErrNotFound is returned when a project row does not exist in state.db.
-var ErrNotFound = clientstore.ErrNotFound
-
-// ProjectID is the SQLite primary key for an open project row.
-type ProjectID int64
-
-// Project represents one row in the `projects` table of state.db.
-type Project struct {
-	ID           ProjectID `json:"id"`
-	Path         string    `json:"path"`
-	Name         string    `json:"name"`
-	Position     int64     `json:"position"`
-	LastOpenedMS int64     `json:"last_opened_ms"`
-}
-
-// SavedTerminal represents one row in the `terminals` table of state.db.
-type SavedTerminal struct {
-	ID         string    `json:"id"`
-	ProjectID  ProjectID `json:"project_id"`
-	CWD        string    `json:"cwd"`
-	Title      *string   `json:"title,omitempty"`
-	Scrollback string    `json:"scrollback"`
-}
-
-// Persistence abstracts the desktop workspace state.db store for testing without SQLite.
-type Persistence interface {
-	Projects(ctx context.Context) ([]Project, error)
-	AddProject(ctx context.Context, path string) (Project, error)
-	RemoveProject(ctx context.Context, id ProjectID) error
-	RenameProject(ctx context.Context, id ProjectID, name string) error
-	RelocateProject(ctx context.Context, id ProjectID, path string) error
-	ReorderProjects(ctx context.Context, idsInOrder []ProjectID) error
-	TouchProject(ctx context.Context, id ProjectID) error
-	Layout(ctx context.Context, id ProjectID) (json.RawMessage, bool, error)
-	SetLayout(ctx context.Context, id ProjectID, layout json.RawMessage) error
-	Terminals(ctx context.Context, id ProjectID) ([]SavedTerminal, error)
-	SetTerminals(ctx context.Context, id ProjectID, terms []SavedTerminal) error
-	Setting(ctx context.Context, key string) (json.RawMessage, bool, error)
-	SetSetting(ctx context.Context, key string, value json.RawMessage) error
-}
-
 func boundScrollback(raw string) string {
 	return clientstore.BoundScrollback(raw)
 }
@@ -87,13 +39,7 @@ func mapErr(err error) error {
 	return err
 }
 
-// Store is the solo SQLite persistence engine for desktop `state.db` backed by internal/store/client.
-type Store struct {
-	inner *clientstore.WorkspaceStore
-}
-
-// OpenStore opens (creating and migrating as needed) a workspace state.db at path.
-func OpenStore(ctx context.Context, path string) (*Store, error) {
+func openStore(ctx context.Context, path string) (*Store, error) {
 	inner, err := clientstore.OpenWorkspaceStore(ctx, path)
 	if err != nil {
 		return nil, err
@@ -101,8 +47,7 @@ func OpenStore(ctx context.Context, path string) (*Store, error) {
 	return &Store{inner: inner}, nil
 }
 
-// OpenInMemoryStore opens an in-memory SQLite workspace store (for tests).
-func OpenInMemoryStore(ctx context.Context) (*Store, error) {
+func openInMemoryStore(ctx context.Context) (*Store, error) {
 	inner, err := clientstore.OpenInMemoryWorkspaceStore(ctx)
 	if err != nil {
 		return nil, err
@@ -110,18 +55,12 @@ func OpenInMemoryStore(ctx context.Context) (*Store, error) {
 	return &Store{inner: inner}, nil
 }
 
-// DefaultStorePathFor returns ~/<homeDirName>/shell/state.db.
-func DefaultStorePathFor(homeDirName string) string {
+func defaultStorePathFor(homeDirName string) string {
 	home, err := os.UserHomeDir()
 	if err != nil || home == "" {
 		home = "."
 	}
 	return filepath.Join(home, homeDirName, "shell", "state.db")
-}
-
-// DefaultStorePath returns ~/.vibevalley/shell/state.db.
-func DefaultStorePath() string {
-	return DefaultStorePathFor(".vibevalley")
 }
 
 // Close optimizes and closes the underlying SQLite pool.
@@ -236,8 +175,7 @@ func (s *Store) SetSetting(ctx context.Context, key string, value json.RawMessag
 	return s.inner.SetSetting(ctx, key, value)
 }
 
-// LoadSetting decodes a typed JSON setting, returning zero T when missing or invalid.
-func LoadSetting[T any](ctx context.Context, store Persistence, key string) T {
+func loadSetting[T any](ctx context.Context, store Persistence, key string) T {
 	var zero T
 	raw, ok, err := store.Setting(ctx, key)
 	if err != nil || !ok {
@@ -250,8 +188,7 @@ func LoadSetting[T any](ctx context.Context, store Persistence, key string) T {
 	return out
 }
 
-// SaveSetting encodes value as JSON and writes it under key.
-func SaveSetting[T any](ctx context.Context, store Persistence, key string, value T) error {
+func saveSetting[T any](ctx context.Context, store Persistence, key string, value T) error {
 	raw, err := json.Marshal(value)
 	if err != nil {
 		return err

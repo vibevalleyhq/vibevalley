@@ -269,10 +269,10 @@ deaccelerator Legacy [0.25, 0.40]`,
 		},
 	}
 
-	reg := NewBuiltinRegistry()
+	reg := newBuiltinRegistry()
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			opts := DefaultRenderOptions()
+			opts := defaultRenderOptions()
 			res, err := reg.Render(tc.src, opts)
 			if err != nil {
 				t.Fatalf("%s: Render failed: %v", tc.name, err)
@@ -288,7 +288,7 @@ deaccelerator Legacy [0.25, 0.40]`,
 			assertValidSVGAndPNG(t, tc.name+"/light", res)
 
 			// Dark mode
-			darkOpts := DefaultRenderOptions()
+			darkOpts := defaultRenderOptions()
 			darkOpts.ThemeMode = ThemeModeDark()
 			darkRes, err := reg.Render(tc.src, darkOpts)
 			if err != nil {
@@ -297,8 +297,8 @@ deaccelerator Legacy [0.25, 0.40]`,
 			assertValidSVGAndPNG(t, tc.name+"/dark", darkRes)
 
 			// CSS variables mode (XML well-formedness)
-			cssOpts := DefaultRenderOptions()
-			cssOpts.ThemeMode = ThemeModeCSSVars()
+			cssOpts := defaultRenderOptions()
+			cssOpts.ThemeMode = themeModeCSSVars()
 			cssRes, err := reg.Render(tc.src, cssOpts)
 			if err != nil {
 				t.Fatalf("%s/css: Render failed: %v", tc.name, err)
@@ -310,7 +310,7 @@ deaccelerator Legacy [0.25, 0.40]`,
 
 func TestDiagSpecialNarrowMaxWidth(t *testing.T) {
 	maxW := 260.0
-	reg := NewBuiltinRegistry()
+	reg := newBuiltinRegistry()
 	samples := []struct {
 		name string
 		src  string
@@ -324,7 +324,7 @@ func TestDiagSpecialNarrowMaxWidth(t *testing.T) {
 	}
 	for _, s := range samples {
 		t.Run(s.name, func(t *testing.T) {
-			opts := DefaultRenderOptions()
+			opts := defaultRenderOptions()
 			opts.MaxWidth = &maxW
 			opts.Monospace = []MonospacePart{MonoFiles}
 			res, err := reg.Render(s.src, opts)
@@ -337,7 +337,7 @@ func TestDiagSpecialNarrowMaxWidth(t *testing.T) {
 }
 
 func TestDiagSpecialErrors(t *testing.T) {
-	reg := NewBuiltinRegistry()
+	reg := newBuiltinRegistry()
 	errCases := []struct {
 		name     string
 		src      string
@@ -353,7 +353,7 @@ func TestDiagSpecialErrors(t *testing.T) {
 	}
 	for _, tc := range errCases {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := reg.Render(tc.src, DefaultRenderOptions())
+			_, err := reg.Render(tc.src, defaultRenderOptions())
 			if err == nil {
 				t.Fatalf("%s: expected error, got nil", tc.name)
 			}

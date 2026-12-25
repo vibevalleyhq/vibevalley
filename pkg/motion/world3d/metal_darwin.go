@@ -736,7 +736,7 @@ func (e *s3dMetalEngine) ensureTexture(ts *TexSpec, raster LayerRasterizer) *s3d
 	case "layer":
 		if ts.W > 0 && ts.H > 0 {
 			if raster != nil {
-			if img, err := raster(ts.W, ts.H, ts.Cmds); err == nil && img != nil {
+				if img, err := raster(ts.W, ts.H, ts.Cmds); err == nil && img != nil {
 					gt = e.uploadRGBA(img, true)
 				}
 			}
@@ -766,4 +766,3 @@ func (e *s3dMetalEngine) ensureTexture(ts *TexSpec, raster LayerRasterizer) *s3d
 	}
 	return gt
 }
-

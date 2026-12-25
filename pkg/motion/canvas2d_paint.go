@@ -12,7 +12,7 @@ import (
 // paintDrawCmds renders an immediate-mode vv:motion command stream
 // directly onto a mygo GPU ui.Painter. Coordinates in cmds are top-left logical units
 // [0..stageW, 0..stageH]; this function translates from the centered ReactiveNode space.
-func (p *Project) paintDrawCmds(painter *ui.Painter, cmds []DrawCmd, scale float32, stageW, stageH float32, parentAlpha float64) {
+func (p *Project) paintDrawCmds(painter *ui.Painter, cmds []drawCmd, scale float32, stageW, stageH float32, parentAlpha float64) {
 	if len(cmds) == 0 || parentAlpha <= 0.002 {
 		return
 	}
@@ -24,7 +24,7 @@ func (p *Project) paintDrawCmds(painter *ui.Painter, cmds []DrawCmd, scale float
 	})
 }
 
-func (p *Project) prewarmMotionText(painter *ui.Painter, cmds []DrawCmd, scale float32, curM ui.Matrix) {
+func (p *Project) prewarmMotionText(painter *ui.Painter, cmds []drawCmd, scale float32, curM ui.Matrix) {
 	for i := range cmds {
 		cmd := &cmds[i]
 		switch cmd.Op {
@@ -58,7 +58,7 @@ func (p *Project) prewarmMotionText(painter *ui.Painter, cmds []DrawCmd, scale f
 	}
 }
 
-func motionGroupMatrix(g *GroupSpec, scale float32) (ui.Matrix, bool) {
+func motionGroupMatrix(g *groupSpec, scale float32) (ui.Matrix, bool) {
 	if g == nil {
 		return ui.Identity, true
 	}
@@ -92,7 +92,7 @@ func motionGroupMatrix(g *GroupSpec, scale float32) (ui.Matrix, bool) {
 	return m, true
 }
 
-func (p *Project) execDrawCmdList(painter *ui.Painter, cmds []DrawCmd, scale float32, alpha float64, curM ui.Matrix) {
+func (p *Project) execDrawCmdList(painter *ui.Painter, cmds []drawCmd, scale float32, alpha float64, curM ui.Matrix) {
 	for i := 0; i < len(cmds); i++ {
 		cmd := &cmds[i]
 		cmdAlpha := alpha
@@ -146,7 +146,7 @@ func (p *Project) execDrawCmdList(painter *ui.Painter, cmds []DrawCmd, scale flo
 	}
 }
 
-func (p *Project) paintCanvasGroup(painter *ui.Painter, cmd *DrawCmd, scale float32, parentAlpha float64, curM ui.Matrix) {
+func (p *Project) paintCanvasGroup(painter *ui.Painter, cmd *drawCmd, scale float32, parentAlpha float64, curM ui.Matrix) {
 	g := cmd.Group
 	if g == nil {
 		p.execDrawCmdList(painter, cmd.Children, scale, parentAlpha, curM)
@@ -221,7 +221,7 @@ func (p *Project) paintCanvasGroup(painter *ui.Painter, cmd *DrawCmd, scale floa
 	}
 }
 
-func (p *Project) paintMotionFill(painter *ui.Painter, cmd *DrawCmd, scale float32, alpha float64) {
+func (p *Project) paintMotionFill(painter *ui.Painter, cmd *drawCmd, scale float32, alpha float64) {
 	if cmd.Path == nil || cmd.Paint == nil {
 		return
 	}
@@ -326,7 +326,7 @@ func (p *Project) paintMotionFill(painter *ui.Painter, cmd *DrawCmd, scale float
 	}
 }
 
-func (p *Project) paintMotionStroke(painter *ui.Painter, cmd *DrawCmd, scale float32, alpha float64) {
+func (p *Project) paintMotionStroke(painter *ui.Painter, cmd *drawCmd, scale float32, alpha float64) {
 	if cmd.Path == nil || cmd.Paint == nil || cmd.LineWidth <= 0 {
 		return
 	}
@@ -408,7 +408,7 @@ func (p *Project) paintMotionStroke(painter *ui.Painter, cmd *DrawCmd, scale flo
 	}
 }
 
-func (p *Project) paintCanvasText(painter *ui.Painter, cmd *DrawCmd, scale float32, alpha float64) {
+func (p *Project) paintCanvasText(painter *ui.Painter, cmd *drawCmd, scale float32, alpha float64) {
 	if cmd.Text == "" {
 		return
 	}
@@ -445,8 +445,8 @@ func (p *Project) paintCanvasText(painter *ui.Painter, cmd *DrawCmd, scale float
 		dst := ui.Rect{X: bx - ct.pad, Y: by - ct.baseFromTop, W: float32(ct.pixW) / ct.hiDPI, H: float32(ct.pixH) / ct.hiDPI}
 		drawCT := func() {
 			if cmd.Shadow != nil {
-				if shCol, sok := ParseColorCached(cmd.Shadow.Color); sok {
-					if shCT, ok2 := coreTextRenderLine(cmd.Text, fam, float64(scaledFS), fw, italic, cmd.LetterSpacing*float64(scale), shCol, true, RGBAf{}, 0); ok2 && shCT != nil {
+				if shCol, sok := parseColorCached(cmd.Shadow.Color); sok {
+					if shCT, ok2 := coreTextRenderLine(cmd.Text, fam, float64(scaledFS), fw, italic, cmd.LetterSpacing*float64(scale), shCol, true, rgbAf{}, 0); ok2 && shCT != nil {
 						sd := dst
 						sd.X += float32(cmd.Shadow.OX) * scale
 						sd.Y += float32(cmd.Shadow.OY) * scale
@@ -499,7 +499,7 @@ func (p *Project) paintCanvasText(painter *ui.Painter, cmd *DrawCmd, scale float
 
 	drawRun := func() {
 		if cmd.Shadow != nil {
-			if sc, ok := ParseColorCached(cmd.Shadow.Color); ok {
+			if sc, ok := parseColorCached(cmd.Shadow.Color); ok {
 				lay.draw(painter, tx+float32(cmd.Shadow.OX)*scale, ty+float32(cmd.Shadow.OY)*scale, sc.StyleColor(alpha*0.85))
 			}
 		}
@@ -530,7 +530,7 @@ func (p *Project) paintCanvasText(painter *ui.Painter, cmd *DrawCmd, scale float
 	drawRun()
 }
 
-func (p *Project) paintCanvasImage(painter *ui.Painter, cmd *DrawCmd, scale float32, alpha float64) {
+func (p *Project) paintCanvasImage(painter *ui.Painter, cmd *drawCmd, scale float32, alpha float64) {
 	if cmd.ImgSrc == "" {
 		return
 	}
@@ -562,12 +562,12 @@ func (p *Project) paintCanvasImage(painter *ui.Painter, cmd *DrawCmd, scale floa
 	})
 }
 
-func (p *Project) paintCanvasDiscs(painter *ui.Painter, cmd *DrawCmd, scale float32, alpha float64) {
+func (p *Project) paintCanvasDiscs(painter *ui.Painter, cmd *drawCmd, scale float32, alpha float64) {
 	for _, d := range cmd.Discs {
 		if d.R <= 0 {
 			continue
 		}
-		col, ok := ParseColorCached(d.Color)
+		col, ok := parseColorCached(d.Color)
 		if !ok {
 			continue
 		}
@@ -591,7 +591,7 @@ func (p *Project) paintCanvasDiscs(painter *ui.Painter, cmd *DrawCmd, scale floa
 	}
 }
 
-func (p *Project) paintCanvasRibbon(painter *ui.Painter, cmd *DrawCmd, scale float32, alpha float64) {
+func (p *Project) paintCanvasRibbon(painter *ui.Painter, cmd *drawCmd, scale float32, alpha float64) {
 	n := len(cmd.RibbonPts)
 	if n < 2 || cmd.Paint == nil {
 		return
@@ -623,7 +623,7 @@ func (p *Project) paintCanvasRibbon(painter *ui.Painter, cmd *DrawCmd, scale flo
 	}
 }
 
-func (p *Project) resolveMotionPath(spec *PathSpec, scale float32) (path *ui.Path, isLogical bool) {
+func (p *Project) resolveMotionPath(spec *pathSpec, scale float32) (path *ui.Path, isLogical bool) {
 	if spec == nil {
 		return nil, false
 	}
@@ -675,14 +675,14 @@ func buildEllipsePath(cx, cy, rx, ry float32) *ui.Path {
 	return p
 }
 
-func paintMotionRectShadow(painter *ui.Painter, r ui.Rect, rad float32, sh *ReactiveShadow, scale float32, alpha float64) {
+func paintMotionRectShadow(painter *ui.Painter, r ui.Rect, rad float32, sh *reactiveShadow, scale float32, alpha float64) {
 	if sh == nil || sh.Color == "" {
 		return
 	}
-	paintReactiveShadows(painter, r, rad, []ReactiveShadow{*sh}, scale, alpha)
+	paintReactiveShadows(painter, r, rad, []reactiveShadow{*sh}, scale, alpha)
 }
 
-func paintMotionRectWithPaint(painter *ui.Painter, r ui.Rect, rad float32, pt *PaintSpec, scale float32, alpha float64) {
+func paintMotionRectWithPaint(painter *ui.Painter, r ui.Rect, rad float32, pt *paintSpec, scale float32, alpha float64) {
 	if pt == nil {
 		return
 	}
@@ -719,26 +719,26 @@ func paintMotionRectWithPaint(painter *ui.Painter, r ui.Rect, rad float32, pt *P
 	}
 }
 
-func buildGradStops(in []VectorGradStop, alpha float64) []ui.GradientStop {
+func buildGradStops(in []vectorGradStop, alpha float64) []ui.GradientStop {
 	stops := make([]ui.GradientStop, 0, len(in))
 	for _, st := range in {
-		c, _ := ParseColorCached(st.Color)
+		c, _ := parseColorCached(st.Color)
 		stops = append(stops, ui.GradientStop{At: float32(clamp01(st.Offset)), Color: c.StyleColor(alpha)})
 	}
 	return stops
 }
 
-func motionPaintSolidColor(pt *PaintSpec) (RGBAf, bool) {
+func motionPaintSolidColor(pt *paintSpec) (rgbAf, bool) {
 	if pt == nil {
-		return RGBAf{}, false
+		return rgbAf{}, false
 	}
 	if pt.Color != "" {
-		return ParseColorCached(pt.Color)
+		return parseColorCached(pt.Color)
 	}
 	if len(pt.Stops) > 0 {
-		return ParseColorCached(pt.Stops[0].Color)
+		return parseColorCached(pt.Stops[0].Color)
 	}
-	return RGBAf{}, false
+	return rgbAf{}, false
 }
 
 // parseCSSFont extracts family, pixel size, and font weight from CSS font shorthands

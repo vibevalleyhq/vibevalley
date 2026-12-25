@@ -16,6 +16,7 @@ import (
 
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
+	"vibevalley.dev/vibevalley/pkg/git"
 )
 
 func (pg *Page) scheduleBootstrap(s *state.App) {
@@ -755,7 +756,7 @@ func buildRepoEntry(name, repoPath string, branchHint *string, sessions []protoc
 		}
 	}
 
-	gitSnap := inspectRealGitRepo(clean)
+	gitSnap := git.Open(clean).Inspect()
 	if gitSnap.Branch != "" {
 		branch = gitSnap.Branch
 	}

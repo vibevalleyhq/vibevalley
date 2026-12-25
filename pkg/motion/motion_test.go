@@ -13,7 +13,7 @@ func TestOpenMultiFileTSXProjectEvalAndRenderStill(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(dir, "scenes"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := WriteEnvDTS(dir); err != nil {
+	if err := writeEnvDTS(dir); err != nil {
 		t.Fatalf("WriteEnvDTS: %v", err)
 	}
 

@@ -7,10 +7,10 @@ import (
 )
 
 func registerDiag_packet() {
-	RegisterBuiltin(FuncDiagramSpec{
+	registerBuiltin(funcDiagramSpec{
 		Type:    DiagramPacket,
 		Section: "packet",
-		ParseFn: func(src string, ctx *ParseContext) (DiagramModel, *PeleError) {
+		ParseFn: func(src string, ctx *parseContext) (diagramModel, *Error) {
 			return parsePacketModel(src, ctx)
 		},
 	})
@@ -30,7 +30,7 @@ type packetModel struct {
 
 func (m *packetModel) DiagramType() DiagramType { return DiagramPacket }
 
-func parsePacketModel(src string, ctx *ParseContext) (DiagramModel, *PeleError) {
+func parsePacketModel(src string, ctx *parseContext) (diagramModel, *Error) {
 	m := &packetModel{
 		title:      ctx.Title,
 		bitsPerRow: 32,
@@ -60,16 +60,16 @@ func parsePacketModel(src string, ctx *ParseContext) (DiagramModel, *PeleError) 
 				started = true
 				continue
 			}
-			return nil, SyntaxError(DiagramPacket, src, 0, "Expected packet header", false, ctx.Origin)
+			return nil, syntaxError(DiagramPacket, src, 0, "Expected packet header", false, ctx.Origin)
 		}
 		if strings.HasPrefix(line, "accTitle") {
-			if v := AccTitleValue(line); v != "" {
+			if v := accTitleValue(line); v != "" {
 				m.accTitle = v
 			}
 			continue
 		}
 		if strings.HasPrefix(line, "accDescr") {
-			if v := AccDescrValue(line); v != "" {
+			if v := accDescrValue(line); v != "" {
 				m.accDescr = v
 			}
 			continue
@@ -90,7 +90,7 @@ func parsePacketModel(src string, ctx *ParseContext) (DiagramModel, *PeleError) 
 		if after, isRel := strings.CutPrefix(spec, "+"); isRel {
 			n, err := strconv.Atoi(strings.TrimSpace(after))
 			if err != nil || n <= 0 {
-				return nil, NewPeleError("packet field bit count must be positive", ErrorSemantic).WithDiagramType(DiagramPacket)
+				return nil, newError("packet field bit count must be positive", ErrorSemantic).WithDiagramType(DiagramPacket)
 			}
 			start = nextBit
 			end = nextBit + n - 1
@@ -98,13 +98,13 @@ func parsePacketModel(src string, ctx *ParseContext) (DiagramModel, *PeleError) 
 			lo, err1 := strconv.Atoi(strings.TrimSpace(loStr))
 			hi, err2 := strconv.Atoi(strings.TrimSpace(hiStr))
 			if err1 != nil || err2 != nil {
-				return nil, SyntaxError(DiagramPacket, src, 0, "Invalid bit range: "+spec, false, ctx.Origin)
+				return nil, syntaxError(DiagramPacket, src, 0, "Invalid bit range: "+spec, false, ctx.Origin)
 			}
 			if hi < lo {
-				return nil, NewPeleError("packet bit range end before start: "+spec, ErrorSemantic).WithDiagramType(DiagramPacket)
+				return nil, newError("packet bit range end before start: "+spec, ErrorSemantic).WithDiagramType(DiagramPacket)
 			}
 			if lo != nextBit {
-				return nil, NewPeleError(fmt.Sprintf("packet bit range %d-%d is not contiguous with expected bit %d", lo, hi, nextBit), ErrorSemantic).WithDiagramType(DiagramPacket)
+				return nil, newError(fmt.Sprintf("packet bit range %d-%d is not contiguous with expected bit %d", lo, hi, nextBit), ErrorSemantic).WithDiagramType(DiagramPacket)
 			}
 			start, end = lo, hi
 		} else {
@@ -113,7 +113,7 @@ func parsePacketModel(src string, ctx *ParseContext) (DiagramModel, *PeleError) 
 				continue
 			}
 			if b != nextBit {
-				return nil, NewPeleError(fmt.Sprintf("packet bit %d is not contiguous with expected bit %d", b, nextBit), ErrorSemantic).WithDiagramType(DiagramPacket)
+				return nil, newError(fmt.Sprintf("packet bit %d is not contiguous with expected bit %d", b, nextBit), ErrorSemantic).WithDiagramType(DiagramPacket)
 			}
 			start, end = b, b
 		}
@@ -121,12 +121,12 @@ func parsePacketModel(src string, ctx *ParseContext) (DiagramModel, *PeleError) 
 		nextBit = end + 1
 	}
 	if !started {
-		return nil, SyntaxError(DiagramPacket, src, 0, "Expected packet header", false, ctx.Origin)
+		return nil, syntaxError(DiagramPacket, src, 0, "Expected packet header", false, ctx.Origin)
 	}
 	return m, nil
 }
 
-func (m *packetModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
+func (m *packetModel) Render(ctx *renderContext) (intRendered, *Error) {
 	size := spOptFloat(ctx.Options.FontSize, 13.0)
 	small := size * 0.82
 	pad := spOptFloat(ctx.Options.Padding, 16.0)
@@ -167,15 +167,15 @@ func (m *packetModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 			y := pad + 16.0 + float64(row)*(rowH+rowGap)
 
 			out.WriteString(fmt.Sprintf(`<g class="pele-packet-field"><rect x="%s" y="%s" width="%s" height="%s" rx="2" fill="%s" fill-opacity="0.18" stroke="%s" stroke-width="1.2"/>`,
-				Num(x), Num(y), Num(w), Num(rowH), col, ctx.Theme.Border()))
+				intNum(x), intNum(y), intNum(w), intNum(rowH), col, ctx.Theme.Border()))
 			out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" text-anchor="middle" dominant-baseline="central" font-size="%s" fill="%s">%s</text>`,
-				Num(x+w/2.0), Num(y+rowH/2.0), Num(small), ctx.Theme.Fg(), EscText(f.label)))
+				intNum(x+w/2.0), intNum(y+rowH/2.0), intNum(small), ctx.Theme.Fg(), escText(f.label)))
 			// Bit index annotations above corners
 			out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" font-size="%s" fill="%s">%d</text>`,
-				Num(x+2), Num(y-4), Num(small*0.78), ctx.Theme.Muted(), cur))
+				intNum(x+2), intNum(y-4), intNum(small*0.78), ctx.Theme.Muted(), cur))
 			if segEnd > cur {
 				out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" text-anchor="end" font-size="%s" fill="%s">%d</text>`,
-					Num(x+w-2), Num(y-4), Num(small*0.78), ctx.Theme.Muted(), segEnd))
+					intNum(x+w-2), intNum(y-4), intNum(small*0.78), ctx.Theme.Muted(), segEnd))
 			}
 			out.WriteString(`</g>`)
 			cur = segEnd + 1
@@ -184,6 +184,6 @@ func (m *packetModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 
 	totalW := rowW + pad*2
 	totalH := pad*2 + 16.0 + float64(nRows)*rowH + float64(max(0, nRows-1))*rowGap
-	titled := WithTitle(m.title, ctx.Measurer, size*1.15, pad, totalW, totalH, out.String(), ctx.Theme)
-	return ctx.Finish("packet", titled.Width, titled.Height, size, Accessible{AccTitle: m.accTitle, AccDescr: m.accDescr}, titled.Content, nil), nil
+	titled := withTitle(m.title, ctx.Measurer, size*1.15, pad, totalW, totalH, out.String(), ctx.Theme)
+	return ctx.Finish("packet", titled.Width, titled.Height, size, accessible{AccTitle: m.accTitle, AccDescr: m.accDescr}, titled.Content, nil), nil
 }

@@ -6,42 +6,42 @@ import (
 )
 
 func registerDiag_agentflow() {
-	RegisterBuiltin(FuncDiagramSpec{
+	registerBuiltin(funcDiagramSpec{
 		Type:    DiagramAgentflow,
 		Section: "agentflow",
 		Math:    true,
-		ParseFn: func(src string, ctx *ParseContext) (DiagramModel, *PeleError) {
+		ParseFn: func(src string, ctx *parseContext) (diagramModel, *Error) {
 			return parseAgentflow(src, ctx)
 		},
 	})
 }
 
-type AgentVertexKind uint8
+type agentVertexKind uint8
 
 const (
-	AgentKindTask AgentVertexKind = iota
-	AgentKindTool
-	AgentKindAction
-	AgentKindInput
-	AgentKindRefdoc
-	AgentKindDecision
-	AgentKindConnector
+	agentKindTask agentVertexKind = iota
+	agentKindTool
+	agentKindAction
+	agentKindInput
+	agentKindRefdoc
+	agentKindDecision
+	agentKindConnector
 )
 
-type AgentflowModel struct {
-	Flow      *FlowDb
-	NodeKinds map[string]AgentVertexKind
+type agentflowModel struct {
+	Flow      *flowDb
+	NodeKinds map[string]agentVertexKind
 }
 
-func (m *AgentflowModel) DiagramType() DiagramType {
+func (m *agentflowModel) DiagramType() DiagramType {
 	return DiagramAgentflow
 }
 
-func (m *AgentflowModel) HitGraph() ExtractedModelGraph {
+func (m *agentflowModel) HitGraph() extractedModelGraph {
 	return m.Flow.HitGraph()
 }
 
-func (m *AgentflowModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
+func (m *agentflowModel) Render(ctx *renderContext) (intRendered, *Error) {
 	// Apply semantic series colors to typed agent nodes before delegating to flowchart renderer.
 	for _, n := range m.Flow.Nodes {
 		if len(n.Styles) > 0 {
@@ -53,56 +53,56 @@ func (m *AgentflowModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 			n.Styles = append(n.Styles, fmt.Sprintf("stroke:%s", col), "stroke-width:1.8")
 		}
 	}
-	res := RenderFlowchart(m.Flow, ctx, nil)
+	res := renderFlowchart(m.Flow, ctx, nil)
 	res.SVG = strings.Replace(res.SVG, `class="pele pele-flowchart"`, `class="pele pele-agentflow"`, 1)
 	res.SVG = strings.Replace(res.SVG, `aria-roledescription="flowchart"`, `aria-roledescription="agentflow"`, 1)
 	return res, nil
 }
 
-func agentKindColorSlot(kind AgentVertexKind) int {
+func agentKindColorSlot(kind agentVertexKind) int {
 	switch kind {
-	case AgentKindTool:
+	case agentKindTool:
 		return 0
-	case AgentKindTask:
+	case agentKindTask:
 		return 1
-	case AgentKindDecision:
+	case agentKindDecision:
 		return 2
-	case AgentKindInput:
+	case agentKindInput:
 		return 3
-	case AgentKindRefdoc:
+	case agentKindRefdoc:
 		return 4
-	case AgentKindConnector:
+	case agentKindConnector:
 		return 5
-	case AgentKindAction:
+	case agentKindAction:
 		return 6
 	default:
 		return 1
 	}
 }
 
-func agentKindShape(kind AgentVertexKind) string {
+func agentKindShape(kind agentVertexKind) string {
 	switch kind {
-	case AgentKindTool:
+	case agentKindTool:
 		return "hex"
-	case AgentKindAction:
+	case agentKindAction:
 		return "stadium"
-	case AgentKindInput:
+	case agentKindInput:
 		return "lean-r"
-	case AgentKindRefdoc:
+	case agentKindRefdoc:
 		return "doc"
-	case AgentKindDecision:
+	case agentKindDecision:
 		return "diam"
-	case AgentKindConnector:
+	case agentKindConnector:
 		return "sm-circ"
 	default:
 		return "rounded"
 	}
 }
 
-func parseAgentflow(src string, ctx *ParseContext) (*AgentflowModel, *PeleError) {
+func parseAgentflow(src string, ctx *parseContext) (*agentflowModel, *Error) {
 	// Preprocess agentflow-specific keywords (`agent`, `group`, `tool`, `action`, `input`, `refdoc`, `decision`, `task`, `connector`)
 	// into flowchart-compatible statements while tracking semantic vertex kinds.
-	kinds := make(map[string]AgentVertexKind)
+	kinds := make(map[string]agentVertexKind)
 	var rewritten strings.Builder
 	lines := strings.Split(src, "\n")
 	headerDone := false
@@ -151,33 +151,33 @@ func parseAgentflow(src string, ctx *ParseContext) (*AgentflowModel, *PeleError)
 			n.ShapeType = agentKindShape(kind)
 		}
 	}
-	return &AgentflowModel{Flow: db, NodeKinds: kinds}, nil
+	return &agentflowModel{Flow: db, NodeKinds: kinds}, nil
 }
 
-func cutAgentVertexKeyword(line string) (AgentVertexKind, string, bool) {
+func cutAgentVertexKeyword(line string) (agentVertexKind, string, bool) {
 	kws := []struct {
 		kw   string
-		kind AgentVertexKind
+		kind agentVertexKind
 	}{
-		{"tool", AgentKindTool},
-		{"action", AgentKindAction},
-		{"input", AgentKindInput},
-		{"refdoc", AgentKindRefdoc},
-		{"decision", AgentKindDecision},
-		{"connector", AgentKindConnector},
-		{"task", AgentKindTask},
+		{"tool", agentKindTool},
+		{"action", agentKindAction},
+		{"input", agentKindInput},
+		{"refdoc", agentKindRefdoc},
+		{"decision", agentKindDecision},
+		{"connector", agentKindConnector},
+		{"task", agentKindTask},
 	}
 	for _, item := range kws {
 		if rest, ok := cutKeyword(line, item.kw); ok {
 			return item.kind, rest, true
 		}
 	}
-	return AgentKindTask, "", false
+	return agentKindTask, "", false
 }
 
 func extractLeadingIdent(s string) string {
 	i := 0
-	for i < len(s) && (IsWord(rune(s[i])) || s[i] == '-') {
+	for i < len(s) && (isWord(rune(s[i])) || s[i] == '-') {
 		i++
 	}
 	return s[:i]

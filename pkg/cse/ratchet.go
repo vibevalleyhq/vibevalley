@@ -9,62 +9,14 @@ import (
 	"slices"
 )
 
-// Ratchet namespace keys stored in cse.lock.
-const (
-	RatchetFileLines       = "file_lines"
-	RatchetPkgLines        = "pkg_lines"
-	RatchetPkgFiles        = "pkg_files"
-	RatchetReceiverScatter = "receiver_scatter"
-	RatchetMutableGlobals  = "mutable_globals"
-	RatchetFuncCC          = "func_cc"
-	RatchetFuncNesting     = "func_nesting"
-	RatchetPkgFanOut       = "pkg_fanout"
-	RatchetBlastExports    = "high_blast_exports"
-	RatchetSingleImpl      = "single_impl_interfaces"
-	RatchetSubsysCycles    = "subsystem_cycles"
-	RatchetDocBytes        = "doc_bytes"
-	RatchetLegacySort      = "legacy_sort_slice"
-	RatchetUIRawFont       = "ui_raw_font"
-)
-
-// LockFile stores multi-dimensional high-water-mark ratchets in cse.lock.
-type LockFile struct {
-	Thresholds ThresholdConfig           `json:"thresholds"`
-	Ratchets   map[string]map[string]int `json:"ratchets"`
-}
-
-// MetricsReport provides the 7-dimension quantitative health dashboard (`cse metrics` / `cse doctor`).
-type MetricsReport struct {
-	TotalPackages      int                     `json:"totalPackages"`
-	TotalFiles         int                     `json:"totalFiles"`
-	TotalLines         int                     `json:"totalLines"`
-	UIRawFontCalls     int                     `json:"uiRawFontCalls,omitempty"`
-	Thresholds         ThresholdConfig         `json:"thresholds"`
-	SubsystemCycles    []SubsystemCycle        `json:"subsystemCycles,omitempty"`
-	OversizedFiles     []FileMetric            `json:"oversizedFiles,omitempty"`
-	OversizedPkgs      []PkgSizeMetric         `json:"oversizedPackages,omitempty"`
-	OversizedPkgFiles  []PkgSizeMetric         `json:"oversizedPackageFiles,omitempty"`
-	ScatteredReceivers []ReceiverScatterMetric `json:"scatteredReceivers,omitempty"`
-	MutableGlobalCount int                     `json:"mutableGlobalCount"`
-	MutableGlobals     map[string]int          `json:"mutableGlobals,omitempty"`
-	ComplexFuncs       []FuncMetric            `json:"complexFuncs,omitempty"`
-	DeepFuncs          []FuncMetric            `json:"deepFuncs,omitempty"`
-	HighFanOut         []PackageSeamMetric     `json:"highFanOut,omitempty"`
-	HighBlast          []PackageSeamMetric     `json:"highBlast,omitempty"`
-	SingleImplCount    int                     `json:"singleImplInterfaceCount"`
-	SingleImpls        []FakeInterfaceMetric   `json:"singleImplInterfaces,omitempty"`
-	OversizedDocs      map[string]int          `json:"oversizedDocs,omitempty"`
-	LegacySortCalls    int                     `json:"legacySortSliceCalls"`
-	LegacySortByPkg    map[string]int          `json:"legacySortSliceByPkg,omitempty"`
-	Violations         []Finding               `json:"violations,omitempty"`
-}
-
 // BuildMetricsReport assembles the unified 7-dimension metrics report.
-func BuildMetricsReport(
+func buildMetricsReportCore(
 	cfg Config,
 	graph DepGraph,
 	comp ComplexitySummary,
 	seams SeamSummary,
+	deep DeepModuleSummary,
+	naming UberNamingSummary,
 	mod *ModernizeReport,
 	docs DocsReport,
 ) MetricsReport {
@@ -79,6 +31,10 @@ func BuildMetricsReport(
 	mutTotal := 0
 	for _, n := range comp.MutableGlobals {
 		mutTotal += n
+	}
+	namingTotal := 0
+	for _, n := range naming.TotalByPkg {
+		namingTotal += n
 	}
 	return MetricsReport{
 		TotalPackages:      len(graph.Nodes),
@@ -97,6 +53,10 @@ func BuildMetricsReport(
 		DeepFuncs:          comp.DeepFuncs,
 		HighFanOut:         seams.HighFanOut,
 		HighBlast:          seams.HighBlast,
+		AdvocatedHighFanIn: seams.AdvocatedHighFanIn,
+		DeepModules:        deep,
+		UberNamingCount:    namingTotal,
+		UberNamingByPkg:    naming.TotalByPkg,
 		SingleImplCount:    len(seams.SingleImplIfaces),
 		SingleImpls:        seams.SingleImplIfaces,
 		OversizedDocs:      docs.OversizedDocs,
@@ -106,7 +66,7 @@ func BuildMetricsReport(
 }
 
 // BuildLockFromMetrics extracts current high-water marks from m into a deterministic LockFile.
-func BuildLockFromMetrics(cfg Config, m MetricsReport) LockFile {
+func buildLockFromMetricsCore(cfg Config, m MetricsReport) LockFile {
 	r := make(map[string]map[string]int)
 	put := func(ns, key string, val int) {
 		if val <= 0 {
@@ -154,6 +114,15 @@ func BuildLockFromMetrics(cfg Config, m MetricsReport) LockFile {
 	for _, cyc := range m.SubsystemCycles {
 		put(RatchetSubsysCycles, cyc.Key, cyc.EdgeCount)
 	}
+	for pkg, cnt := range m.DeepModules.NonFacadeExports {
+		put(RatchetDeepNonFacade, pkg, cnt)
+	}
+	for pkg, cnt := range m.DeepModules.SignatureLeaks {
+		put(RatchetDeepSigLeaks, pkg, cnt)
+	}
+	for pkg, cnt := range m.UberNamingByPkg {
+		put(RatchetUberNaming, pkg, cnt)
+	}
 	for doc, size := range m.OversizedDocs {
 		put(RatchetDocBytes, doc, size)
 	}
@@ -171,7 +140,7 @@ func BuildLockFromMetrics(cfg Config, m MetricsReport) LockFile {
 }
 
 // LoadLock reads <root>/cse.lock.
-func LoadLock(root string) (LockFile, error) {
+func loadLockCore(root string) (LockFile, error) {
 	path := filepath.Join(root, "cse.lock")
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -188,7 +157,7 @@ func LoadLock(root string) (LockFile, error) {
 }
 
 // WriteLock atomically writes lock to <root>/cse.lock.
-func WriteLock(root string, lock LockFile) error {
+func writeLockCore(root string, lock LockFile) error {
 	data, err := json.MarshalIndent(lock, "", "  ")
 	if err != nil {
 		return err
@@ -212,7 +181,7 @@ type ratchetSpec struct {
 }
 
 // CheckRatchet compares current metrics m against lock high-water marks across all 7 dimensions.
-func CheckRatchet(cfg Config, m *MetricsReport, lock LockFile) []Finding {
+func checkRatchetCore(cfg Config, m *MetricsReport, lock LockFile) []Finding {
 	current := BuildLockFromMetrics(cfg, *m)
 	specs := []ratchetSpec{
 		{RatchetFileLines, "ratchet/file-lines", DimComplexity, cfg.Thresholds.MaxFileLines, "lines", "Split distinct orthogonal responsibilities into sub-modules rather than growing past 1500 lines."},
@@ -226,6 +195,9 @@ func CheckRatchet(cfg Config, m *MetricsReport, lock LockFile) []Finding {
 		{RatchetBlastExports, "ratchet/high-blast-exports", DimSeams, 0, "exports", "Keep high-blast-radius core packages narrow; unexport internal helpers or move domain-specific types closer to their owners."},
 		{RatchetSingleImpl, "ratchet/single-impl-interfaces", DimSeams, 0, "1-impl interfaces", "Delete C1/C2 single-implementation fake interfaces and depend on the concrete deep module directly."},
 		{RatchetSubsysCycles, "subsystem-cycle", DimTopology, 0, "cross-subsystem cycle edges", "Break bidirectional dependencies between subsystems so the subsystem graph converges to a strict DAG."},
+		{RatchetDeepNonFacade, "ratchet/deep-non-facade-exports", DimSeams, 0, "non-api.go exports", "Move public symbols into api.go or unexport internal declarations inside deep modules."},
+		{RatchetDeepSigLeaks, "ratchet/deep-signature-leaks", DimSeams, 0, "encapsulated type leaks", "Wrap encapsulated underlying dependency types behind opaque deep-module types in api.go."},
+		{RatchetUberNaming, "ratchet/uber-naming", DimLexicon, 0, "naming issues", "Follow Uber Go Style naming: drop package stutter, fix initialisms, avoid *Manager, name errors Error/Err*, and drop Get on memory getters."},
 		{RatchetDocBytes, "ratchet/doc-bytes", DimContext, 0, "bytes", "Trim redundant prose/tables so reference documents shrink toward the L3 context budget."},
 		{RatchetLegacySort, "ratchet/legacy-sort-slice", DimSyntax, 0, "sort.Slice calls", "Use generic slices.SortFunc / slices.SortStableFunc with cmp.Compare instead of reflection-based sort.Slice."},
 		{RatchetUIRawFont, "ui-typography-ssot", DimRuntime, 0, "style.Font calls", "Use design.Text / Ellipsis / TextAttrs instead of raw style.Font(...) calls."},

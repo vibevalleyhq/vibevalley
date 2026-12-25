@@ -36,7 +36,6 @@ func entrySeqSlice(entries []Entry) []int64 {
 	return out
 }
 
-
 // --- 1. Core SQLite Persistence, Fork/Compaction/Reset, Cursor Queries, and File Reopen ---
 
 func TestSQLiteCoreOperationsQueriesAndFileReopen(t *testing.T) {
@@ -450,7 +449,6 @@ func TestSQLiteSameTxRollbackAndSavepointRecovery(t *testing.T) {
 		t.Fatalf("verify savepoint commit: %v", err)
 	}
 }
-
 
 // --- 5. Scheduler Parity Tests (from scheduler.rs & durable_parity.rs) ---
 

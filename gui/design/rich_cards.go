@@ -30,7 +30,7 @@ var (
 )
 
 // RenderMermaid parses and renders Mermaid diagram source via pkg/pele with LRU caching.
-func RenderMermaid(source string, dark bool, width float32) (*pele.RenderResult, *pele.PeleError) {
+func RenderMermaid(source string, dark bool, width float32) (*pele.RenderResult, *pele.Error) {
 	maxW := int(max(width, 160))
 	key := diagramCacheKey{
 		h1:    maphash.String(diagramSeedA, source),

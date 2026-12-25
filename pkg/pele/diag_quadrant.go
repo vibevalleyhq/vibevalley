@@ -7,10 +7,10 @@ import (
 )
 
 func registerDiag_quadrant() {
-	RegisterBuiltin(FuncDiagramSpec{
+	registerBuiltin(funcDiagramSpec{
 		Type:    DiagramQuadrantChart,
 		Section: "quadrantChart",
-		ParseFn: func(src string, ctx *ParseContext) (DiagramModel, *PeleError) {
+		ParseFn: func(src string, ctx *parseContext) (diagramModel, *Error) {
 			return parseQuadrantModel(src, ctx)
 		},
 	})
@@ -31,7 +31,7 @@ type quadrantModel struct {
 
 func (m *quadrantModel) DiagramType() DiagramType { return DiagramQuadrantChart }
 
-func parseQuadrantModel(src string, ctx *ParseContext) (DiagramModel, *PeleError) {
+func parseQuadrantModel(src string, ctx *parseContext) (diagramModel, *Error) {
 	m := &quadrantModel{title: ctx.Title}
 	started := false
 
@@ -45,16 +45,16 @@ func parseQuadrantModel(src string, ctx *ParseContext) (DiagramModel, *PeleError
 				started = true
 				continue
 			}
-			return nil, SyntaxError(DiagramQuadrantChart, src, 0, "Expected quadrantChart header", false, ctx.Origin)
+			return nil, syntaxError(DiagramQuadrantChart, src, 0, "Expected quadrantChart header", false, ctx.Origin)
 		}
 		if strings.HasPrefix(line, "accTitle") {
-			if v := AccTitleValue(line); v != "" {
+			if v := accTitleValue(line); v != "" {
 				m.accTitle = v
 			}
 			continue
 		}
 		if strings.HasPrefix(line, "accDescr") {
-			if v := AccDescrValue(line); v != "" {
+			if v := accDescrValue(line); v != "" {
 				m.accDescr = v
 			}
 			continue
@@ -116,12 +116,12 @@ func parseQuadrantModel(src string, ctx *ParseContext) (DiagramModel, *PeleError
 		}
 	}
 	if !started {
-		return nil, SyntaxError(DiagramQuadrantChart, src, 0, "Expected quadrantChart header", false, ctx.Origin)
+		return nil, syntaxError(DiagramQuadrantChart, src, 0, "Expected quadrantChart header", false, ctx.Origin)
 	}
 	return m, nil
 }
 
-func (m *quadrantModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
+func (m *quadrantModel) Render(ctx *renderContext) (intRendered, *Error) {
 	size := spOptFloat(ctx.Options.FontSize, 13.0)
 	small := size * 0.85
 	pad := spOptFloat(ctx.Options.Padding, 18.0)
@@ -134,10 +134,10 @@ func (m *quadrantModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 	var out strings.Builder
 	// 4 quadrant fills: Q2(TL), Q1(TR), Q3(BL), Q4(BR)
 	type qBox struct {
-		idx        int
-		x, y       float64
-		label      string
-		palIdx     int
+		idx    int
+		x, y   float64
+		label  string
+		palIdx int
 	}
 	boxes := []qBox{
 		{1, plotX, plotY, m.quads[1], 1},
@@ -148,35 +148,35 @@ func (m *quadrantModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 	for _, b := range boxes {
 		fill := ctx.Theme.SeriesColor(b.palIdx, ctx.Palette)
 		out.WriteString(fmt.Sprintf(`<rect x="%s" y="%s" width="%s" height="%s" fill="%s" fill-opacity="0.14" stroke="%s" stroke-width="1"/>`,
-			Num(b.x), Num(b.y), Num(halfW), Num(halfH), fill, ctx.Theme.Border()))
+			intNum(b.x), intNum(b.y), intNum(halfW), intNum(halfH), fill, ctx.Theme.Border()))
 		if b.label != "" {
 			out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" text-anchor="middle" font-size="%s" font-weight="600" fill="%s">%s</text>`,
-				Num(b.x+halfW/2.0), Num(b.y+20), Num(small), ctx.Theme.Muted(), EscText(b.label)))
+				intNum(b.x+halfW/2.0), intNum(b.y+20), intNum(small), ctx.Theme.Muted(), escText(b.label)))
 		}
 	}
 
 	// Outer border + crosshairs
 	out.WriteString(fmt.Sprintf(`<rect x="%s" y="%s" width="%s" height="%s" fill="none" stroke="%s" stroke-width="1.5"/>`,
-		Num(plotX), Num(plotY), Num(plotW), Num(plotH), ctx.Theme.Line()))
+		intNum(plotX), intNum(plotY), intNum(plotW), intNum(plotH), ctx.Theme.Line()))
 
 	// Axis labels
 	if m.xLeft != "" {
 		out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" text-anchor="middle" font-size="%s" font-weight="600" fill="%s">%s</text>`,
-			Num(plotX+halfW/2.0), Num(plotY+plotH+20), Num(small), ctx.Theme.Fg(), EscText(m.xLeft)))
+			intNum(plotX+halfW/2.0), intNum(plotY+plotH+20), intNum(small), ctx.Theme.Fg(), escText(m.xLeft)))
 	}
 	if m.xRight != "" {
 		out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" text-anchor="middle" font-size="%s" font-weight="600" fill="%s">%s</text>`,
-			Num(plotX+halfW*1.5), Num(plotY+plotH+20), Num(small), ctx.Theme.Fg(), EscText(m.xRight)))
+			intNum(plotX+halfW*1.5), intNum(plotY+plotH+20), intNum(small), ctx.Theme.Fg(), escText(m.xRight)))
 	}
 	if m.yTop != "" {
 		tx, ty := pad+14.0, plotY+halfH/2.0
 		out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" text-anchor="middle" font-size="%s" font-weight="600" fill="%s" transform="rotate(-90 %s %s)">%s</text>`,
-			Num(tx), Num(ty), Num(small), ctx.Theme.Fg(), Num(tx), Num(ty), EscText(m.yTop)))
+			intNum(tx), intNum(ty), intNum(small), ctx.Theme.Fg(), intNum(tx), intNum(ty), escText(m.yTop)))
 	}
 	if m.yBottom != "" {
 		tx, ty := pad+14.0, plotY+halfH*1.5
 		out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" text-anchor="middle" font-size="%s" font-weight="600" fill="%s" transform="rotate(-90 %s %s)">%s</text>`,
-			Num(tx), Num(ty), Num(small), ctx.Theme.Fg(), Num(tx), Num(ty), EscText(m.yBottom)))
+			intNum(tx), intNum(ty), intNum(small), ctx.Theme.Fg(), intNum(tx), intNum(ty), escText(m.yBottom)))
 	}
 
 	// Plotted points
@@ -185,13 +185,13 @@ func (m *quadrantModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 		py := plotY + (1.0-pt.y)*plotH
 		col := ctx.Theme.SeriesColor(i, ctx.Palette)
 		out.WriteString(fmt.Sprintf(`<g class="pele-quadrant-point"><circle cx="%s" cy="%s" r="6" fill="%s" stroke="%s" stroke-width="1.5"/>`,
-			Num(px), Num(py), col, ctx.Theme.Bg()))
+			intNum(px), intNum(py), col, ctx.Theme.Bg()))
 		out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" text-anchor="middle" font-size="%s" fill="%s">%s</text></g>`,
-			Num(px), Num(py+18), Num(small), ctx.Theme.Fg(), EscText(pt.label)))
+			intNum(px), intNum(py+18), intNum(small), ctx.Theme.Fg(), escText(pt.label)))
 	}
 
 	totalW := plotX + plotW + pad
 	totalH := plotY + plotH + bottomMargin + pad
-	titled := WithTitle(m.title, ctx.Measurer, size*1.15, pad, totalW, totalH, out.String(), ctx.Theme)
-	return ctx.Finish("quadrantChart", titled.Width, titled.Height, size, Accessible{AccTitle: m.accTitle, AccDescr: m.accDescr}, titled.Content, nil), nil
+	titled := withTitle(m.title, ctx.Measurer, size*1.15, pad, totalW, totalH, out.String(), ctx.Theme)
+	return ctx.Finish("quadrantChart", titled.Width, titled.Height, size, accessible{AccTitle: m.accTitle, AccDescr: m.accDescr}, titled.Content, nil), nil
 }

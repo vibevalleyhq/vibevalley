@@ -35,19 +35,8 @@ func cachedPeleUIPath(d string) (*ui.Path, bool) {
 	return parsed, true
 }
 
-// PaintOptions controls direct GPU rendering of a Pele diagram onto a mygo/ui *ui.Painter.
-type PaintOptions struct {
-	Scale          float64 // 0 => auto-fit to bounds
-	OffsetX        float64
-	OffsetY        float64
-	HoverNodeID    string
-	SelectedNodeID string
-	HighlightColor string
-	DimOpacity     float32
-}
-
 // MyGoPainterTarget implements RenderTarget by issuing native GPU draw calls to *ui.Painter.
-type MyGoPainterTarget struct {
+type myGoPainterTarget struct {
 	painter *ui.Painter
 	originX float64
 	originY float64
@@ -57,11 +46,11 @@ type MyGoPainterTarget struct {
 	curTY   float64
 }
 
-func NewMyGoPainterTarget(p *ui.Painter, originX, originY, scale float64) *MyGoPainterTarget {
+func newMyGoPainterTarget(p *ui.Painter, originX, originY, scale float64) *myGoPainterTarget {
 	if scale <= 0 || math.IsNaN(scale) || math.IsInf(scale, 0) {
 		scale = 1.0
 	}
-	return &MyGoPainterTarget{
+	return &myGoPainterTarget{
 		painter: p,
 		originX: originX,
 		originY: originY,
@@ -69,19 +58,19 @@ func NewMyGoPainterTarget(p *ui.Painter, originX, originY, scale float64) *MyGoP
 	}
 }
 
-func (t *MyGoPainterTarget) sx(x float64) float32 {
+func (t *myGoPainterTarget) sx(x float64) float32 {
 	return float32(t.originX + (x+t.curTX)*t.scale)
 }
 
-func (t *MyGoPainterTarget) sy(y float64) float32 {
+func (t *myGoPainterTarget) sy(y float64) float32 {
 	return float32(t.originY + (y+t.curTY)*t.scale)
 }
 
-func (t *MyGoPainterTarget) sd(v float64) float32 {
+func (t *myGoPainterTarget) sd(v float64) float32 {
 	return float32(v * t.scale)
 }
 
-func (t *MyGoPainterTarget) Begin(width, height float64, bg string) {
+func (t *myGoPainterTarget) Begin(width, height float64, bg string) {
 	if t.painter == nil {
 		return
 	}
@@ -95,7 +84,7 @@ func (t *MyGoPainterTarget) Begin(width, height float64, bg string) {
 	}
 }
 
-func (t *MyGoPainterTarget) DrawRect(x, y, w, h, rx, _ float64, ds DrawStyle) {
+func (t *myGoPainterTarget) DrawRect(x, y, w, h, rx, _ float64, ds DrawStyle) {
 	if t.painter == nil || w <= 0 || h <= 0 {
 		return
 	}
@@ -114,7 +103,7 @@ func (t *MyGoPainterTarget) DrawRect(x, y, w, h, rx, _ float64, ds DrawStyle) {
 	}
 }
 
-func (t *MyGoPainterTarget) DrawCircle(cx, cy, r float64, ds DrawStyle) {
+func (t *myGoPainterTarget) DrawCircle(cx, cy, r float64, ds DrawStyle) {
 	if t.painter == nil || r <= 0 {
 		return
 	}
@@ -123,7 +112,7 @@ func (t *MyGoPainterTarget) DrawCircle(cx, cy, r float64, ds DrawStyle) {
 	t.paintPath(&p, ds)
 }
 
-func (t *MyGoPainterTarget) DrawEllipse(cx, cy, rx, ry float64, ds DrawStyle) {
+func (t *myGoPainterTarget) DrawEllipse(cx, cy, rx, ry float64, ds DrawStyle) {
 	if t.painter == nil || rx <= 0 || ry <= 0 {
 		return
 	}
@@ -143,7 +132,7 @@ func (t *MyGoPainterTarget) DrawEllipse(cx, cy, rx, ry float64, ds DrawStyle) {
 	t.paintPath(&p, ds)
 }
 
-func (t *MyGoPainterTarget) DrawLine(x1, y1, x2, y2 float64, ds DrawStyle) {
+func (t *myGoPainterTarget) DrawLine(x1, y1, x2, y2 float64, ds DrawStyle) {
 	if t.painter == nil {
 		return
 	}
@@ -174,7 +163,7 @@ func (t *MyGoPainterTarget) DrawLine(x1, y1, x2, y2 float64, ds DrawStyle) {
 	t.painter.StrokePolyline(seg[:], sw, sc)
 }
 
-func (t *MyGoPainterTarget) DrawPolygon(points [][2]float64, closed bool, ds DrawStyle) {
+func (t *myGoPainterTarget) DrawPolygon(points [][2]float64, closed bool, ds DrawStyle) {
 	if t.painter == nil || len(points) < 2 {
 		return
 	}
@@ -192,7 +181,7 @@ func (t *MyGoPainterTarget) DrawPolygon(points [][2]float64, closed bool, ds Dra
 	t.paintPath(&p, ds)
 }
 
-func (t *MyGoPainterTarget) DrawPath(d string, ds DrawStyle) {
+func (t *myGoPainterTarget) DrawPath(d string, ds DrawStyle) {
 	if t.painter == nil || d == "" {
 		return
 	}
@@ -213,7 +202,7 @@ func (t *MyGoPainterTarget) DrawPath(d string, ds DrawStyle) {
 	})
 }
 
-func (t *MyGoPainterTarget) paintPath(p *ui.Path, ds DrawStyle) {
+func (t *myGoPainterTarget) paintPath(p *ui.Path, ds DrawStyle) {
 	if fc, ok := parseMyGoColor(ds.Fill, ds.Opacity*ds.FillOpacity); ok && fc.A > 0 {
 		t.painter.FillPath(p, fc)
 	}
@@ -229,7 +218,7 @@ func (t *MyGoPainterTarget) paintPath(p *ui.Path, ds DrawStyle) {
 	}
 }
 
-func (t *MyGoPainterTarget) paintPathRaw(p *ui.Path, ds DrawStyle) {
+func (t *myGoPainterTarget) paintPathRaw(p *ui.Path, ds DrawStyle) {
 	if fc, ok := parseMyGoColor(ds.Fill, ds.Opacity*ds.FillOpacity); ok && fc.A > 0 {
 		t.painter.FillPath(p, fc)
 	}
@@ -245,7 +234,7 @@ func (t *MyGoPainterTarget) paintPathRaw(p *ui.Path, ds DrawStyle) {
 	}
 }
 
-func (t *MyGoPainterTarget) DrawText(x, y float64, text string, ds DrawStyle) {
+func (t *myGoPainterTarget) DrawText(x, y float64, text string, ds DrawStyle) {
 	if t.painter == nil || text == "" {
 		return
 	}
@@ -266,10 +255,10 @@ func (t *MyGoPainterTarget) DrawText(x, y float64, text string, ds DrawStyle) {
 	}
 	drawX := x
 	if ds.TextAnchor == "middle" {
-		w := DefaultMeasurer.Width(text, fontSize, ts)
+		w := defaultMeasurer.Width(text, fontSize, ts)
 		drawX = x - w/2.0
 	} else if ds.TextAnchor == "end" {
-		w := DefaultMeasurer.Width(text, fontSize, ts)
+		w := defaultMeasurer.Width(text, fontSize, ts)
 		drawX = x - w
 	}
 	// SVG text y is baseline; ui.Painter.Text y is top-left.
@@ -282,13 +271,13 @@ func (t *MyGoPainterTarget) DrawText(x, y float64, text string, ds DrawStyle) {
 	t.painter.Text(shaped, t.sx(drawX), t.sy(drawY), c)
 }
 
-func (t *MyGoPainterTarget) PushGroup(tx, ty float64, _, _ string, _ DrawStyle) {
+func (t *myGoPainterTarget) PushGroup(tx, ty float64, _, _ string, _ DrawStyle) {
 	t.txStack = append(t.txStack, [2]float64{t.curTX, t.curTY})
 	t.curTX += tx
 	t.curTY += ty
 }
 
-func (t *MyGoPainterTarget) PopGroup() {
+func (t *myGoPainterTarget) PopGroup() {
 	if len(t.txStack) > 0 {
 		prev := t.txStack[len(t.txStack)-1]
 		t.txStack = t.txStack[:len(t.txStack)-1]
@@ -297,7 +286,7 @@ func (t *MyGoPainterTarget) PopGroup() {
 }
 
 // PaintScene renders a retained Scene directly onto a mygo/ui Painter within bounds.
-func PaintScene(p *ui.Painter, scene *Scene, bounds ui.Rect, opts PaintOptions) {
+func paintScene(p *ui.Painter, scene *Scene, bounds ui.Rect, opts PaintOptions) {
 	if p == nil || scene == nil {
 		return
 	}
@@ -311,7 +300,7 @@ func PaintScene(p *ui.Painter, scene *Scene, bounds ui.Rect, opts PaintOptions) 
 	}
 	ox := float64(bounds.X) + opts.OffsetX
 	oy := float64(bounds.Y) + opts.OffsetY
-	target := NewMyGoPainterTarget(p, ox, oy, scale)
+	target := newMyGoPainterTarget(p, ox, oy, scale)
 	scene.Replay(target)
 }
 
@@ -329,7 +318,7 @@ func (r *RenderResult) Paint(p *ui.Painter, bounds ui.Rect, opts PaintOptions) {
 			scale = 1.0
 		}
 	}
-	PaintScene(p, scene, bounds, PaintOptions{
+	paintScene(p, scene, bounds, PaintOptions{
 		Scale:   scale,
 		OffsetX: opts.OffsetX,
 		OffsetY: opts.OffsetY,
@@ -398,7 +387,7 @@ func parseMyGoColor(raw string, opacity float64) (style.Color, bool) {
 	if opacity > 1 {
 		opacity = 1
 	}
-	if r, g, b, ok := ParseHexRGB(s); ok {
+	if r, g, b, ok := parseHexRGB(s); ok {
 		return style.RGBA(r, g, b, float32(opacity)), true
 	}
 	switch s {

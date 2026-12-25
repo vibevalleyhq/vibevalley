@@ -70,10 +70,10 @@ func fuzzExerciseMermaid(t *testing.T, src string) {
 		return
 	}
 
-	_, _ = DetectType(src)
-	_ = Supports(src)
-	_, _ = Preprocess(src)
-	_ = ParseLinkTarget(src)
+	_, _ = detectType(src)
+	_ = supports(src)
+	_, _ = preprocess(src)
+	_ = parseLinkTarget(src)
 
 	mode := ThemeModeLight()
 	if len(src)&1 == 1 {
@@ -86,11 +86,11 @@ func fuzzExerciseMermaid(t *testing.T, src string) {
 		OutputLimit: 512_000,
 	}
 
-	if repaired, ok := RepairStreamingPrefix(src); ok && len(repaired.Source) <= 16_384 {
+	if repaired, ok := repairStreamingPrefix(src); ok && len(repaired.Source) <= 16_384 {
 		_, _ = Render(repaired.Source, opts)
 	}
 
-	parsed, parseErr := Parse(src, ParseOptions{
+	parsed, parseErr := parse(src, parseOptions{
 		Limit:    opts.Limit,
 		MaxEdges: opts.MaxEdges,
 	})
@@ -98,7 +98,7 @@ func fuzzExerciseMermaid(t *testing.T, src string) {
 		return
 	}
 
-	res, renderErr := RenderModel(parsed, opts)
+	res, renderErr := renderModel(parsed, opts)
 	if renderErr != nil || res == nil {
 		return
 	}

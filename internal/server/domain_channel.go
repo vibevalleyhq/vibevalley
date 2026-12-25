@@ -33,14 +33,14 @@ type channelDeps struct {
 // channelService owns collaboration channels, threads, messages, reactions, pins,
 // and unread tracking backed by store.ChannelRepo.
 type channelService struct {
-	mu              sync.Mutex
-	chRepo          *store.ChannelRepo
-	userRepo        *store.UserRepo
-	storageRepo     *store.StorageRepo
-	kv              *store.KVRepo
-	machineBindings map[string]string
-	storage         storage.Backend
-	clock           kitcore.Clock
+	mu                  sync.Mutex
+	chRepo              *store.ChannelRepo
+	userRepo            *store.UserRepo
+	storageRepo         *store.StorageRepo
+	kv                  *store.KVRepo
+	machineBindings     map[string]string
+	storage             storage.Backend
+	clock               kitcore.Clock
 	resolveHandle       func(ctx context.Context, raw string) (*store.UserRow, error)
 	onNewMessage        func(ctx context.Context, msg protocol.ChatMessage)
 	onChannelEnvChanged func(ctx context.Context, channelID string)

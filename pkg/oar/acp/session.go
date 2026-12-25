@@ -51,17 +51,17 @@ type command struct {
 }
 
 type openedSession struct {
-	sessionID        string
-	model            *string
-	title            *string
-	imageInput       bool
-	session          json.RawMessage
-	probedModels     []core.ModelInfo
-	hasProbed        bool
-	availableModes   []string
-	configOptions    []json.RawMessage
-	steerSupported   *bool
-	attributionTier  core.AttributionTier
+	sessionID       string
+	model           *string
+	title           *string
+	imageInput      bool
+	session         json.RawMessage
+	probedModels    []core.ModelInfo
+	hasProbed       bool
+	availableModes  []string
+	configOptions   []json.RawMessage
+	steerSupported  *bool
+	attributionTier core.AttributionTier
 }
 
 type openResult struct {

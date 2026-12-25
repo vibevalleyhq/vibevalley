@@ -7,54 +7,54 @@ import (
 )
 
 func registerDiag_sequence() {
-	RegisterBuiltin(FuncDiagramSpec{
+	registerBuiltin(funcDiagramSpec{
 		Type:    DiagramSequence,
 		Section: "sequence",
 		Math:    true,
-		ParseFn: func(src string, ctx *ParseContext) (DiagramModel, *PeleError) {
+		ParseFn: func(src string, ctx *parseContext) (diagramModel, *Error) {
 			return parseSequence(src, ctx)
 		},
 	})
 }
 
-type SeqArrowStyle uint8
+type seqArrowStyle uint8
 
 const (
-	SeqSolidArrow SeqArrowStyle = iota
-	SeqDottedArrow
-	SeqSolidLine
-	SeqDottedLine
-	SeqSolidCross
-	SeqDottedCross
-	SeqSolidOpen
-	SeqDottedOpen
-	SeqBidirSolid
-	SeqBidirDotted
+	seqSolidArrow seqArrowStyle = iota
+	seqDottedArrow
+	seqSolidLine
+	seqDottedLine
+	seqSolidCross
+	seqDottedCross
+	seqSolidOpen
+	seqDottedOpen
+	seqBidirSolid
+	seqBidirDotted
 )
 
-type SeqItemKind uint8
+type seqItemKind uint8
 
 const (
-	SeqItemMessage SeqItemKind = iota
-	SeqItemNote
-	SeqItemBlockStart
-	SeqItemBlockBranch
-	SeqItemBlockEnd
-	SeqItemActivate
-	SeqItemDeactivate
-	SeqItemDestroy
-	SeqItemAutonumber
+	seqItemMessage seqItemKind = iota
+	seqItemNote
+	seqItemBlockStart
+	seqItemBlockBranch
+	seqItemBlockEnd
+	seqItemActivate
+	seqItemDeactivate
+	seqItemDestroy
+	seqItemAutonumber
 )
 
-type SeqNotePlacement uint8
+type seqNotePlacement uint8
 
 const (
-	SeqNoteLeft SeqNotePlacement = iota
-	SeqNoteRight
-	SeqNoteOver
+	seqNoteLeft seqNotePlacement = iota
+	seqNoteRight
+	seqNoteOver
 )
 
-type SeqActor struct {
+type seqActor struct {
 	ID          string
 	Description string
 	ActorType   string // participant, actor, boundary, control, entity, database, collections, queue
@@ -63,22 +63,22 @@ type SeqActor struct {
 	DestroyedAt int    // -1 if never destroyed
 }
 
-type SeqBox struct {
+type seqBox struct {
 	Label  string
 	Color  string
 	Actors []string
 }
 
-type SeqItem struct {
-	Kind       SeqItemKind
+type seqItem struct {
+	Kind       seqItemKind
 	ID         string
 	From       string
 	To         string
 	Text       string
-	Arrow      SeqArrowStyle
+	Arrow      seqArrowStyle
 	Activate   bool
 	Deactivate bool
-	Placement  SeqNotePlacement
+	Placement  seqNotePlacement
 	BlockKind  string // loop, alt, opt, par, critical, break, rect
 	BlockColor string
 	NumStart   int
@@ -86,26 +86,26 @@ type SeqItem struct {
 	NumVisible bool
 }
 
-type SeqDb struct {
+type seqDb struct {
 	Title      string
 	AccTitle   string
 	AccDescr   string
-	Actors     []*SeqActor
-	ActorByID  map[string]*SeqActor
-	Boxes      []*SeqBox
-	Items      []SeqItem
+	Actors     []*seqActor
+	ActorByID  map[string]*seqActor
+	Boxes      []*seqBox
+	Items      []seqItem
 	Autonumber bool
 }
 
-func (db *SeqDb) DiagramType() DiagramType {
+func (db *seqDb) DiagramType() DiagramType {
 	return DiagramSequence
 }
 
-func (db *SeqDb) ensureActor(id string) *SeqActor {
+func (db *seqDb) ensureActor(id string) *seqActor {
 	if a, ok := db.ActorByID[id]; ok {
 		return a
 	}
-	a := &SeqActor{
+	a := &seqActor{
 		ID:          id,
 		Description: id,
 		ActorType:   "participant",
@@ -118,15 +118,15 @@ func (db *SeqDb) ensureActor(id string) *SeqActor {
 	return a
 }
 
-func (db *SeqDb) HitGraph() ExtractedModelGraph {
-	nodes := make(map[string]ModelNodeMeta, len(db.Actors))
+func (db *seqDb) HitGraph() extractedModelGraph {
+	nodes := make(map[string]modelNodeMeta, len(db.Actors))
 	for _, a := range db.Actors {
-		nodes[a.ID] = ModelNodeMeta{ID: a.ID, Label: a.Description}
+		nodes[a.ID] = modelNodeMeta{ID: a.ID, Label: a.Description}
 	}
-	var edges []ModelEdgeMeta
+	var edges []modelEdgeMeta
 	for _, item := range db.Items {
-		if item.Kind == SeqItemMessage && item.From != "" && item.To != "" {
-			edges = append(edges, ModelEdgeMeta{
+		if item.Kind == seqItemMessage && item.From != "" && item.To != "" {
+			edges = append(edges, modelEdgeMeta{
 				ID:     item.ID,
 				FromID: item.From,
 				ToID:   item.To,
@@ -134,13 +134,13 @@ func (db *SeqDb) HitGraph() ExtractedModelGraph {
 			})
 		}
 	}
-	return ExtractedModelGraph{Nodes: nodes, Edges: edges}
+	return extractedModelGraph{Nodes: nodes, Edges: edges}
 }
 
-func parseSequence(src string, ctx *ParseContext) (*SeqDb, *PeleError) {
-	db := &SeqDb{
+func parseSequence(src string, ctx *parseContext) (*seqDb, *Error) {
+	db := &seqDb{
 		Title:     ctx.Title,
-		ActorByID: make(map[string]*SeqActor),
+		ActorByID: make(map[string]*seqActor),
 	}
 	rawLines := strings.Split(src, "\n")
 	started := false
@@ -158,29 +158,29 @@ func parseSequence(src string, ctx *ParseContext) (*SeqDb, *PeleError) {
 				started = true
 				continue
 			}
-			return nil, SyntaxError(DiagramSequence, src, 0, "Expected sequenceDiagram header", false, ctx.Origin)
+			return nil, syntaxError(DiagramSequence, src, 0, "Expected sequenceDiagram header", false, ctx.Origin)
 		}
 		if strings.HasPrefix(line, "title") {
-			if v := TitleValue(line); v != "" {
+			if v := titleValue(line); v != "" {
 				db.Title = v
 			}
 			continue
 		}
 		if strings.HasPrefix(line, "accTitle") {
-			if v := AccTitleValue(line); v != "" {
+			if v := accTitleValue(line); v != "" {
 				db.AccTitle = v
 			}
 			continue
 		}
 		if strings.HasPrefix(line, "accDescr") {
-			if v := AccDescrValue(line); v != "" {
+			if v := accDescrValue(line); v != "" {
 				db.AccDescr = v
 			}
 			continue
 		}
 		if strings.EqualFold(line, "autonumber") || strings.HasPrefix(strings.ToLower(line), "autonumber ") {
 			parts := strings.Fields(line)
-			item := SeqItem{Kind: SeqItemAutonumber, NumStart: 1, NumStep: 1, NumVisible: true}
+			item := seqItem{Kind: seqItemAutonumber, NumStart: 1, NumStep: 1, NumVisible: true}
 			if len(parts) >= 2 && strings.EqualFold(parts[1], "off") {
 				item.NumVisible = false
 			} else {
@@ -202,14 +202,14 @@ func parseSequence(src string, ctx *ParseContext) (*SeqDb, *PeleError) {
 		if rest, ok := cutKeywordCI(line, "box"); ok {
 			color, label := parseSeqBoxHeader(strings.TrimSpace(rest))
 			activeBox = len(db.Boxes)
-			db.Boxes = append(db.Boxes, &SeqBox{Label: label, Color: color})
+			db.Boxes = append(db.Boxes, &seqBox{Label: label, Color: color})
 			continue
 		}
 		if strings.EqualFold(line, "end") {
 			if activeBox >= 0 {
 				activeBox = -1
 			} else {
-				db.Items = append(db.Items, SeqItem{Kind: SeqItemBlockEnd})
+				db.Items = append(db.Items, seqItem{Kind: seqItemBlockEnd})
 			}
 			continue
 		}
@@ -243,7 +243,7 @@ func parseSequence(src string, ctx *ParseContext) (*SeqDb, *PeleError) {
 			if id != "" {
 				a := db.ensureActor(id)
 				a.DestroyedAt = len(db.Items)
-				db.Items = append(db.Items, SeqItem{Kind: SeqItemDestroy, From: id})
+				db.Items = append(db.Items, seqItem{Kind: seqItemDestroy, From: id})
 			}
 			continue
 		}
@@ -251,7 +251,7 @@ func parseSequence(src string, ctx *ParseContext) (*SeqDb, *PeleError) {
 			id := strings.TrimSpace(rest)
 			if id != "" {
 				db.ensureActor(id)
-				db.Items = append(db.Items, SeqItem{Kind: SeqItemActivate, From: id})
+				db.Items = append(db.Items, seqItem{Kind: seqItemActivate, From: id})
 			}
 			continue
 		}
@@ -259,7 +259,7 @@ func parseSequence(src string, ctx *ParseContext) (*SeqDb, *PeleError) {
 			id := strings.TrimSpace(rest)
 			if id != "" {
 				db.ensureActor(id)
-				db.Items = append(db.Items, SeqItem{Kind: SeqItemDeactivate, From: id})
+				db.Items = append(db.Items, seqItem{Kind: seqItemDeactivate, From: id})
 			}
 			continue
 		}
@@ -270,7 +270,7 @@ func parseSequence(src string, ctx *ParseContext) (*SeqDb, *PeleError) {
 			continue
 		}
 		if blockKind, rest, ok := cutSeqBlockStart(line); ok {
-			item := SeqItem{Kind: SeqItemBlockStart, BlockKind: blockKind, Text: strings.TrimSpace(rest)}
+			item := seqItem{Kind: seqItemBlockStart, BlockKind: blockKind, Text: strings.TrimSpace(rest)}
 			if blockKind == "rect" {
 				item.BlockColor = strings.TrimSpace(rest)
 				item.Text = ""
@@ -279,7 +279,7 @@ func parseSequence(src string, ctx *ParseContext) (*SeqDb, *PeleError) {
 			continue
 		}
 		if blockKind, rest, ok := cutSeqBlockBranch(line); ok {
-			db.Items = append(db.Items, SeqItem{Kind: SeqItemBlockBranch, BlockKind: blockKind, Text: strings.TrimSpace(rest)})
+			db.Items = append(db.Items, seqItem{Kind: seqItemBlockBranch, BlockKind: blockKind, Text: strings.TrimSpace(rest)})
 			continue
 		}
 		// Links / properties lines ignored gracefully
@@ -319,7 +319,7 @@ func parseSeqBoxHeader(rest string) (string, string) {
 		}
 	}
 	fields := strings.Fields(rest)
-	if len(fields) > 0 && (PlainColor(fields[0]) || strings.EqualFold(fields[0], "transparent")) {
+	if len(fields) > 0 && (plainColor(fields[0]) || strings.EqualFold(fields[0], "transparent")) {
 		return fields[0], strings.TrimSpace(strings.TrimPrefix(rest, fields[0]))
 	}
 	return "", rest
@@ -364,28 +364,28 @@ func cutSeqBlockBranch(line string) (string, string, bool) {
 	return "", "", false
 }
 
-func parseSeqNote(rest string, db *SeqDb) (SeqItem, bool) {
+func parseSeqNote(rest string, db *seqDb) (seqItem, bool) {
 	before, after, ok := strings.Cut(rest, ":")
 	if !ok {
-		return SeqItem{}, false
+		return seqItem{}, false
 	}
 	head := strings.TrimSpace(before)
 	msg := strings.TrimSpace(after)
 	lower := strings.ToLower(head)
-	item := SeqItem{Kind: SeqItemNote, Text: msg}
+	item := seqItem{Kind: seqItemNote, Text: msg}
 	var target string
 	switch {
 	case strings.HasPrefix(lower, "left of "):
-		item.Placement = SeqNoteLeft
+		item.Placement = seqNoteLeft
 		target = strings.TrimSpace(head[8:])
 	case strings.HasPrefix(lower, "right of "):
-		item.Placement = SeqNoteRight
+		item.Placement = seqNoteRight
 		target = strings.TrimSpace(head[9:])
 	case strings.HasPrefix(lower, "over "):
-		item.Placement = SeqNoteOver
+		item.Placement = seqNoteOver
 		target = strings.TrimSpace(head[5:])
 	default:
-		return SeqItem{}, false
+		return seqItem{}, false
 	}
 	if a, b, ok := strings.Cut(target, ","); ok {
 		item.From = strings.TrimSpace(a)
@@ -402,23 +402,23 @@ func parseSeqNote(rest string, db *SeqDb) (SeqItem, bool) {
 
 type seqArrowToken struct {
 	sym   string
-	style SeqArrowStyle
+	style seqArrowStyle
 }
 
 var seqArrowTokens = []seqArrowToken{
-	{"<<-->>", SeqBidirDotted},
-	{"<<->>", SeqBidirSolid},
-	{"-->>", SeqDottedArrow},
-	{"->>", SeqSolidArrow},
-	{"--x", SeqDottedCross},
-	{"-x", SeqSolidCross},
-	{"--)", SeqDottedOpen},
-	{"-)", SeqSolidOpen},
-	{"-->", SeqDottedLine},
-	{"->", SeqSolidLine},
+	{"<<-->>", seqBidirDotted},
+	{"<<->>", seqBidirSolid},
+	{"-->>", seqDottedArrow},
+	{"->>", seqSolidArrow},
+	{"--x", seqDottedCross},
+	{"-x", seqSolidCross},
+	{"--)", seqDottedOpen},
+	{"-)", seqSolidOpen},
+	{"-->", seqDottedLine},
+	{"->", seqSolidLine},
 }
 
-func parseSeqMessage(line string, db *SeqDb, msgCount *int) (SeqItem, bool) {
+func parseSeqMessage(line string, db *seqDb, msgCount *int) (seqItem, bool) {
 	before, after, ok := strings.Cut(line, ":")
 	head := line
 	msg := ""
@@ -451,8 +451,8 @@ func parseSeqMessage(line string, db *SeqDb, msgCount *int) (SeqItem, bool) {
 		db.ensureActor(from)
 		db.ensureActor(toRaw)
 		*msgCount++
-		return SeqItem{
-			Kind:       SeqItemMessage,
+		return seqItem{
+			Kind:       seqItemMessage,
 			ID:         fmt.Sprintf("seq-msg-%d", *msgCount),
 			From:       from,
 			To:         toRaw,
@@ -462,5 +462,5 @@ func parseSeqMessage(line string, db *SeqDb, msgCount *int) (SeqItem, bool) {
 			Deactivate: deact,
 		}, true
 	}
-	return SeqItem{}, false
+	return seqItem{}, false
 }

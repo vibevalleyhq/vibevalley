@@ -8,10 +8,10 @@ import (
 )
 
 func registerDiag_git() {
-	RegisterBuiltin(FuncDiagramSpec{
+	registerBuiltin(funcDiagramSpec{
 		Type:    DiagramGitGraph,
 		Section: "gitGraph",
-		ParseFn: func(src string, ctx *ParseContext) (DiagramModel, *PeleError) {
+		ParseFn: func(src string, ctx *parseContext) (diagramModel, *Error) {
 			return parseGitGraphModel(src, ctx)
 		},
 	})
@@ -94,7 +94,7 @@ func gitParseKV(s string) map[string]string {
 	return out
 }
 
-func parseGitGraphModel(src string, ctx *ParseContext) (DiagramModel, *PeleError) {
+func parseGitGraphModel(src string, ctx *parseContext) (diagramModel, *Error) {
 	mainBranch := &gitBranch{name: "main", order: 0, head: -1}
 	m := &gitGraphModel{
 		title:        ctx.Title,
@@ -151,16 +151,16 @@ func parseGitGraphModel(src string, ctx *ParseContext) (DiagramModel, *PeleError
 				}
 				continue
 			}
-			return nil, SyntaxError(DiagramGitGraph, src, 0, "Expected gitGraph header", false, ctx.Origin)
+			return nil, syntaxError(DiagramGitGraph, src, 0, "Expected gitGraph header", false, ctx.Origin)
 		}
 		if strings.HasPrefix(line, "accTitle") {
-			if v := AccTitleValue(line); v != "" {
+			if v := accTitleValue(line); v != "" {
 				m.accTitle = v
 			}
 			continue
 		}
 		if strings.HasPrefix(line, "accDescr") {
-			if v := AccDescrValue(line); v != "" {
+			if v := accDescrValue(line); v != "" {
 				m.accDescr = v
 			}
 			continue
@@ -186,7 +186,7 @@ func parseGitGraphModel(src string, ctx *ParseContext) (DiagramModel, *PeleError
 			}
 			name := strings.Trim(fields[1], `"`)
 			if _, exists := m.branchByName[name]; exists {
-				return nil, NewPeleError("branch already exists: "+name, ErrorSemantic).WithDiagramType(DiagramGitGraph)
+				return nil, newError("branch already exists: "+name, ErrorSemantic).WithDiagramType(DiagramGitGraph)
 			}
 			order := len(m.branches)
 			kv := gitParseKV(strings.TrimSpace(rest[len(fields[1]):]))
@@ -206,7 +206,7 @@ func parseGitGraphModel(src string, ctx *ParseContext) (DiagramModel, *PeleError
 			name := strings.Trim(fields[1], `"`)
 			b, ok := m.branchByName[name]
 			if !ok {
-				return nil, NewPeleError("unknown branch: "+name, ErrorSemantic).WithDiagramType(DiagramGitGraph)
+				return nil, newError("unknown branch: "+name, ErrorSemantic).WithDiagramType(DiagramGitGraph)
 			}
 			cur = b
 		case "merge":
@@ -215,11 +215,11 @@ func parseGitGraphModel(src string, ctx *ParseContext) (DiagramModel, *PeleError
 			}
 			name := strings.Trim(fields[1], `"`)
 			if name == cur.name {
-				return nil, NewPeleError("cannot merge branch into itself: "+name, ErrorSemantic).WithDiagramType(DiagramGitGraph)
+				return nil, newError("cannot merge branch into itself: "+name, ErrorSemantic).WithDiagramType(DiagramGitGraph)
 			}
 			other, ok := m.branchByName[name]
 			if !ok {
-				return nil, NewPeleError("unknown merge branch: "+name, ErrorSemantic).WithDiagramType(DiagramGitGraph)
+				return nil, newError("unknown merge branch: "+name, ErrorSemantic).WithDiagramType(DiagramGitGraph)
 			}
 			kv := gitParseKV(strings.TrimSpace(rest[len(fields[1]):]))
 			var parents []int
@@ -235,7 +235,7 @@ func parseGitGraphModel(src string, ctx *ParseContext) (DiagramModel, *PeleError
 			srcID := kv["id"]
 			srcIdx, ok := m.commitByID[srcID]
 			if !ok {
-				return nil, NewPeleError("unknown cherry-pick commit: "+srcID, ErrorSemantic).WithDiagramType(DiagramGitGraph)
+				return nil, newError("unknown cherry-pick commit: "+srcID, ErrorSemantic).WithDiagramType(DiagramGitGraph)
 			}
 			var parents []int
 			if cur.head >= 0 {
@@ -245,12 +245,12 @@ func parseGitGraphModel(src string, ctx *ParseContext) (DiagramModel, *PeleError
 		}
 	}
 	if !started {
-		return nil, SyntaxError(DiagramGitGraph, src, 0, "Expected gitGraph header", false, ctx.Origin)
+		return nil, syntaxError(DiagramGitGraph, src, 0, "Expected gitGraph header", false, ctx.Origin)
 	}
 	return m, nil
 }
 
-func (m *gitGraphModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
+func (m *gitGraphModel) Render(ctx *renderContext) (intRendered, *Error) {
 	size := spOptFloat(ctx.Options.FontSize, 13.0)
 	small := size * 0.82
 	pad := spOptFloat(ctx.Options.Padding, 20.0)
@@ -310,19 +310,19 @@ func (m *gitGraphModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 		if !vertical {
 			y := pad + 24.0 + float64(i)*laneGap
 			out.WriteString(fmt.Sprintf(`<line x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s" stroke-opacity="0.35" stroke-width="2" stroke-dasharray="3 3"/>`,
-				Num(pad+labelSpace), Num(y), Num(totalW-pad), Num(y), col))
+				intNum(pad+labelSpace), intNum(y), intNum(totalW-pad), intNum(y), col))
 			out.WriteString(fmt.Sprintf(`<rect x="%s" y="%s" width="%s" height="22" rx="4" fill="%s" fill-opacity="0.22" stroke="%s"/>`,
-				Num(pad), Num(y-11), Num(labelSpace-12), col, col))
+				intNum(pad), intNum(y-11), intNum(labelSpace-12), col, col))
 			out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" text-anchor="middle" dominant-baseline="central" font-size="%s" font-weight="600" fill="%s">%s</text>`,
-				Num(pad+(labelSpace-12)/2), Num(y), Num(small), ctx.Theme.Fg(), EscText(b.name)))
+				intNum(pad+(labelSpace-12)/2), intNum(y), intNum(small), ctx.Theme.Fg(), escText(b.name)))
 		} else {
 			x := pad + 44.0 + float64(i)*laneGap
 			out.WriteString(fmt.Sprintf(`<line x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s" stroke-opacity="0.35" stroke-width="2" stroke-dasharray="3 3"/>`,
-				Num(x), Num(pad+28), Num(x), Num(totalH-pad), col))
+				intNum(x), intNum(pad+28), intNum(x), intNum(totalH-pad), col))
 			out.WriteString(fmt.Sprintf(`<rect x="%s" y="%s" width="50" height="20" rx="4" fill="%s" fill-opacity="0.22" stroke="%s"/>`,
-				Num(x-25), Num(pad), col, col))
+				intNum(x-25), intNum(pad), col, col))
 			out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" text-anchor="middle" dominant-baseline="central" font-size="%s" font-weight="600" fill="%s">%s</text>`,
-				Num(x), Num(pad+10), Num(small*0.9), ctx.Theme.Fg(), EscText(b.name)))
+				intNum(x), intNum(pad+10), intNum(small*0.9), ctx.Theme.Fg(), escText(b.name)))
 		}
 	}
 
@@ -335,16 +335,16 @@ func (m *gitGraphModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 			mx, my := (src[0]+dst[0])/2.0, (src[1]+dst[1])/2.0
 			var d string
 			if !vertical {
-				d = fmt.Sprintf("M %s %s C %s %s, %s %s, %s %s", Num(src[0]), Num(src[1]), Num(mx), Num(src[1]), Num(mx), Num(dst[1]), Num(dst[0]), Num(dst[1]))
+				d = fmt.Sprintf("M %s %s C %s %s, %s %s, %s %s", intNum(src[0]), intNum(src[1]), intNum(mx), intNum(src[1]), intNum(mx), intNum(dst[1]), intNum(dst[0]), intNum(dst[1]))
 			} else {
-				d = fmt.Sprintf("M %s %s C %s %s, %s %s, %s %s", Num(src[0]), Num(src[1]), Num(src[0]), Num(my), Num(dst[0]), Num(my), Num(dst[0]), Num(dst[1]))
+				d = fmt.Sprintf("M %s %s C %s %s, %s %s, %s %s", intNum(src[0]), intNum(src[1]), intNum(src[0]), intNum(my), intNum(dst[0]), intNum(my), intNum(dst[0]), intNum(dst[1]))
 			}
 			out.WriteString(fmt.Sprintf(`<path d="%s" fill="none" stroke="%s" stroke-width="2.5"/>`, d, col))
 		}
 		if c.cherryFrom >= 0 {
 			src := pos[c.cherryFrom]
 			out.WriteString(fmt.Sprintf(`<line x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s" stroke-width="1.5" stroke-dasharray="4 3"/>`,
-				Num(src[0]), Num(src[1]), Num(dst[0]), Num(dst[1]), ctx.Theme.Accent()))
+				intNum(src[0]), intNum(src[1]), intNum(dst[0]), intNum(dst[1]), ctx.Theme.Accent()))
 		}
 	}
 
@@ -352,39 +352,39 @@ func (m *gitGraphModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 	for i, c := range m.commits {
 		p := pos[i]
 		col := ctx.Theme.SeriesColor(laneOf[c.branch], ctx.Palette)
-		out.WriteString(fmt.Sprintf(`<g class="pele-git-commit" data-id="%s">`, EscText(c.id)))
+		out.WriteString(fmt.Sprintf(`<g class="pele-git-commit" data-id="%s">`, escText(c.id)))
 		switch c.kind {
 		case "HIGHLIGHT":
 			out.WriteString(fmt.Sprintf(`<rect x="%s" y="%s" width="16" height="16" rx="3" fill="%s" stroke="%s" stroke-width="2"/>`,
-				Num(p[0]-8), Num(p[1]-8), col, ctx.Theme.Bg()))
+				intNum(p[0]-8), intNum(p[1]-8), col, ctx.Theme.Bg()))
 		case "REVERSE":
-			out.WriteString(fmt.Sprintf(`<circle cx="%s" cy="%s" r="8" fill="%s" stroke="%s" stroke-width="2"/>`, Num(p[0]), Num(p[1]), ctx.Theme.Bg(), col))
+			out.WriteString(fmt.Sprintf(`<circle cx="%s" cy="%s" r="8" fill="%s" stroke="%s" stroke-width="2"/>`, intNum(p[0]), intNum(p[1]), ctx.Theme.Bg(), col))
 			out.WriteString(fmt.Sprintf(`<path d="M %s %s L %s %s M %s %s L %s %s" stroke="%s" stroke-width="1.6"/>`,
-				Num(p[0]-4), Num(p[1]-4), Num(p[0]+4), Num(p[1]+4), Num(p[0]+4), Num(p[1]-4), Num(p[0]-4), Num(p[1]+4), col))
+				intNum(p[0]-4), intNum(p[1]-4), intNum(p[0]+4), intNum(p[1]+4), intNum(p[0]+4), intNum(p[1]-4), intNum(p[0]-4), intNum(p[1]+4), col))
 		default:
-			out.WriteString(fmt.Sprintf(`<circle cx="%s" cy="%s" r="7.5" fill="%s" stroke="%s" stroke-width="2"/>`, Num(p[0]), Num(p[1]), col, ctx.Theme.Bg()))
+			out.WriteString(fmt.Sprintf(`<circle cx="%s" cy="%s" r="7.5" fill="%s" stroke="%s" stroke-width="2"/>`, intNum(p[0]), intNum(p[1]), col, ctx.Theme.Bg()))
 		}
 		if !vertical {
 			out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" text-anchor="middle" font-size="%s" fill="%s">%s</text>`,
-				Num(p[0]), Num(p[1]+21), Num(small*0.9), ctx.Theme.Muted(), EscText(c.id)))
+				intNum(p[0]), intNum(p[1]+21), intNum(small*0.9), ctx.Theme.Muted(), escText(c.id)))
 			if c.tag != "" {
 				tw := ctx.Measurer.Width(c.tag, small*0.85, TextStyleNone) + 12
 				out.WriteString(fmt.Sprintf(`<rect x="%s" y="%s" width="%s" height="16" rx="3" fill="%s" stroke="%s"/>`,
-					Num(p[0]-tw/2), Num(p[1]-28), Num(tw), ctx.Theme.Surface(), ctx.Theme.Border()))
+					intNum(p[0]-tw/2), intNum(p[1]-28), intNum(tw), ctx.Theme.Surface(), ctx.Theme.Border()))
 				out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" text-anchor="middle" dominant-baseline="central" font-size="%s" fill="%s">%s</text>`,
-					Num(p[0]), Num(p[1]-20), Num(small*0.85), ctx.Theme.Fg(), EscText(c.tag)))
+					intNum(p[0]), intNum(p[1]-20), intNum(small*0.85), ctx.Theme.Fg(), escText(c.tag)))
 			}
 		} else {
 			out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" dominant-baseline="central" font-size="%s" fill="%s">%s</text>`,
-				Num(p[0]+14), Num(p[1]), Num(small*0.9), ctx.Theme.Muted(), EscText(c.id)))
+				intNum(p[0]+14), intNum(p[1]), intNum(small*0.9), ctx.Theme.Muted(), escText(c.id)))
 			if c.tag != "" {
 				out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" dominant-baseline="central" font-size="%s" font-weight="600" fill="%s">[%s]</text>`,
-					Num(p[0]+14), Num(p[1]-14), Num(small*0.82), ctx.Theme.Accent(), EscText(c.tag)))
+					intNum(p[0]+14), intNum(p[1]-14), intNum(small*0.82), ctx.Theme.Accent(), escText(c.tag)))
 			}
 		}
 		out.WriteString(`</g>`)
 	}
 
-	titled := WithTitle(m.title, ctx.Measurer, size*1.15, pad, totalW, totalH, out.String(), ctx.Theme)
-	return ctx.Finish("gitGraph", titled.Width, titled.Height, size, Accessible{AccTitle: m.accTitle, AccDescr: m.accDescr}, titled.Content, nil), nil
+	titled := withTitle(m.title, ctx.Measurer, size*1.15, pad, totalW, totalH, out.String(), ctx.Theme)
+	return ctx.Finish("gitGraph", titled.Width, titled.Height, size, accessible{AccTitle: m.accTitle, AccDescr: m.accDescr}, titled.Content, nil), nil
 }

@@ -8,7 +8,7 @@ import (
 )
 
 func registerDiag_block() {
-	RegisterBuiltin(FuncDiagramSpec{
+	registerBuiltin(funcDiagramSpec{
 		Type:    DiagramBlock,
 		Section: "block",
 		ParseFn: parseBlockModel,
@@ -46,22 +46,22 @@ type blkModel struct {
 
 func (m *blkModel) DiagramType() DiagramType { return DiagramBlock }
 
-func (m *blkModel) HitGraph() ExtractedModelGraph {
-	nodes := make(map[string]ModelNodeMeta, len(m.byID))
+func (m *blkModel) HitGraph() extractedModelGraph {
+	nodes := make(map[string]modelNodeMeta, len(m.byID))
 	for id, it := range m.byID {
 		if it.shape == "space" || it.shape == "group" {
 			continue
 		}
-		nodes[id] = ModelNodeMeta{ID: id, Label: it.label}
+		nodes[id] = modelNodeMeta{ID: id, Label: it.label}
 	}
-	edges := make([]ModelEdgeMeta, 0, len(m.edges))
+	edges := make([]modelEdgeMeta, 0, len(m.edges))
 	for _, e := range m.edges {
-		edges = append(edges, ModelEdgeMeta{ID: e.id, FromID: e.from, ToID: e.to, Label: e.label})
+		edges = append(edges, modelEdgeMeta{ID: e.id, FromID: e.from, ToID: e.to, Label: e.label})
 	}
-	return ExtractedModelGraph{Nodes: nodes, Edges: edges}
+	return extractedModelGraph{Nodes: nodes, Edges: edges}
 }
 
-func (m *blkModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
+func (m *blkModel) Render(ctx *renderContext) (intRendered, *Error) {
 	return drawBlock(m, ctx), nil
 }
 
@@ -170,7 +170,7 @@ func blkSplitTokens(line string) []string {
 	return out
 }
 
-func parseBlockModel(src string, ctx *ParseContext) (DiagramModel, *PeleError) {
+func parseBlockModel(src string, ctx *parseContext) (diagramModel, *Error) {
 	m := &blkModel{
 		title:     ctx.Title,
 		byID:      map[string]*blkItem{},
@@ -202,16 +202,16 @@ func parseBlockModel(src string, ctx *ParseContext) (DiagramModel, *PeleError) {
 				started = true
 				continue
 			}
-			return nil, SyntaxError(DiagramBlock, src, 0, "Expected block header", false, ctx.Origin)
+			return nil, syntaxError(DiagramBlock, src, 0, "Expected block header", false, ctx.Origin)
 		}
 		if strings.HasPrefix(line, "accTitle") {
-			if v := AccTitleValue(line); v != "" {
+			if v := accTitleValue(line); v != "" {
 				m.accTitle = v
 			}
 			continue
 		}
 		if strings.HasPrefix(line, "accDescr") {
-			if v := AccDescrValue(line); v != "" {
+			if v := accDescrValue(line); v != "" {
 				m.accDescr = v
 			}
 			continue
@@ -226,7 +226,7 @@ func parseBlockModel(src string, ctx *ParseContext) (DiagramModel, *PeleError) {
 		if kw == "columns" && len(fields) >= 2 {
 			n, err := strconv.Atoi(fields[1])
 			if err != nil || n <= 0 {
-				return nil, NewPeleError(fmt.Sprintf("invalid block columns %q", fields[1]), ErrorSemantic).WithDiagramType(DiagramBlock)
+				return nil, newError(fmt.Sprintf("invalid block columns %q", fields[1]), ErrorSemantic).WithDiagramType(DiagramBlock)
 			}
 			if len(stack) == 0 {
 				m.columns = n
@@ -302,16 +302,16 @@ func parseBlockModel(src string, ctx *ParseContext) (DiagramModel, *PeleError) {
 	}
 
 	if !started {
-		return nil, SyntaxError(DiagramBlock, src, 0, "Expected block header", false, ctx.Origin)
+		return nil, syntaxError(DiagramBlock, src, 0, "Expected block header", false, ctx.Origin)
 	}
 	return m, nil
 }
 
 func blkTryParseEdge(m *blkModel, line string) (blkEdge, bool) {
 	arrows := []struct {
-		tok         string
-		dashed      bool
-		start, end  bool
+		tok        string
+		dashed     bool
+		start, end bool
 	}{
 		{"<-->", false, true, true},
 		{"-.->", true, false, true},
@@ -344,7 +344,7 @@ func blkTryParseEdge(m *blkModel, line string) (blkEdge, bool) {
 			continue
 		}
 		return blkEdge{
-			id: fmt.Sprintf("L-%s-%s-%d", from, to, len(m.edges)),
+			id:   fmt.Sprintf("L-%s-%s-%d", from, to, len(m.edges)),
 			from: from, to: to, label: label,
 			dashed: a.dashed, startArrow: a.start, endArrow: a.end,
 		}, true
@@ -418,7 +418,7 @@ func blkLayoutItems(items []*blkItem, cols int, ox, oy, cellW, cellH, gap float6
 	return usedW, usedH
 }
 
-func drawBlock(m *blkModel, ctx *RenderContext) Rendered {
+func drawBlock(m *blkModel, ctx *renderContext) intRendered {
 	size := spOptFloat(ctx.Options.FontSize, 16.0)
 	pad := spOptFloat(ctx.Options.Padding, 16.0)
 	cellW, cellH, gap := 132.0, 48.0, 18.0
@@ -428,7 +428,7 @@ func drawBlock(m *blkModel, ctx *RenderContext) Rendered {
 		}
 	}
 
-	titleLbl := TitleLabel(m.title, ctx.Measurer, size, TitleRoom(ctx.Options))
+	titleLbl := titleLabel(m.title, ctx.Measurer, size, titleRoom(ctx.Options))
 	topY := pad
 	if titleLbl.Height > 0 {
 		topY += titleLbl.Height + 12.0
@@ -457,13 +457,13 @@ func drawBlock(m *blkModel, ctx *RenderContext) Rendered {
 			rawStyles = append(rawStyles, m.classDefs[c]...)
 		}
 		rawStyles = append(rawStyles, it.styles...)
-		st := ResolveStyle(rawStyles)
-		color := InkFill(st.Shape, st.Text, ctx.Theme, "")
+		st := resolveStyle(rawStyles)
+		color := inkFill(st.Shape, st.Text, ctx.Theme, "")
 		cx, cy := r.x+r.w/2, r.y+r.h/2
 
 		if it.shape == "group" {
 			groupsOut.WriteString(fmt.Sprintf(`<g class="pele-cluster pele-block-group" data-id="%s"><rect %s rx="6" fill="%s" stroke="%s" stroke-dasharray="4 3"%s/></g>`,
-				EscText(it.id), RectBox(r.x, r.y, r.w, r.h), surfaceAlt, border, st.Shape))
+				escText(it.id), rectBox(r.x, r.y, r.w, r.h), surfaceAlt, border, st.Shape))
 			for _, ch := range it.children {
 				emitItem(ch)
 			}
@@ -474,23 +474,23 @@ func drawBlock(m *blkModel, ctx *RenderContext) Rendered {
 		var shapeSVG string
 		switch it.shape {
 		case "circle":
-			shapeSVG = fmt.Sprintf(`<ellipse cx="0" cy="0" rx="%s" ry="%s"%s/>`, Num(r.w/2), Num(r.h/2), shapeAttr)
+			shapeSVG = fmt.Sprintf(`<ellipse cx="0" cy="0" rx="%s" ry="%s"%s/>`, intNum(r.w/2), intNum(r.h/2), shapeAttr)
 		case "db":
 			rx, ry := r.w/2, math.Min(10.0, r.h*0.22)
 			shapeSVG = fmt.Sprintf(`<path d="M%s,%sA%s,%s 0 0,0 %s,%sV%sA%s,%s 0 0,0 %s,%sZ" %s/><ellipse cx="0" cy="%s" rx="%s" ry="%s"%s/>`,
-				Num(-rx), Num(-r.h/2+ry), Num(rx), Num(ry), Num(rx), Num(-r.h/2+ry), Num(r.h/2-ry), Num(rx), Num(ry), Num(-rx), Num(r.h/2-ry), shapeAttr,
-				Num(-r.h/2+ry), Num(rx), Num(ry), shapeAttr)
+				intNum(-rx), intNum(-r.h/2+ry), intNum(rx), intNum(ry), intNum(rx), intNum(-r.h/2+ry), intNum(r.h/2-ry), intNum(rx), intNum(ry), intNum(-rx), intNum(r.h/2-ry), shapeAttr,
+				intNum(-r.h/2+ry), intNum(rx), intNum(ry), shapeAttr)
 		case "diamond":
-			shapeSVG = fmt.Sprintf(`<polygon points="0,%s %s,0 0,%s %s,0"%s/>`, Num(-r.h/2), Num(r.w/2), Num(r.h/2), Num(-r.w/2), shapeAttr)
+			shapeSVG = fmt.Sprintf(`<polygon points="0,%s %s,0 0,%s %s,0"%s/>`, intNum(-r.h/2), intNum(r.w/2), intNum(r.h/2), intNum(-r.w/2), shapeAttr)
 		case "round":
-			shapeSVG = fmt.Sprintf(`<rect %s rx="%s"%s/>`, RectBox(-r.w/2, -r.h/2, r.w, r.h), Num(r.h/2), shapeAttr)
+			shapeSVG = fmt.Sprintf(`<rect %s rx="%s"%s/>`, rectBox(-r.w/2, -r.h/2, r.w, r.h), intNum(r.h/2), shapeAttr)
 		default:
-			shapeSVG = fmt.Sprintf(`<rect %s rx="4"%s/>`, RectBox(-r.w/2, -r.h/2, r.w, r.h), shapeAttr)
+			shapeSVG = fmt.Sprintf(`<rect %s rx="4"%s/>`, rectBox(-r.w/2, -r.h/2, r.w, r.h), shapeAttr)
 		}
-		lbl := LayoutLabel(it.label, false, ctx.Measurer, size, r.w-12, TextStyleNone, nil, nil)
+		lbl := layoutLabel(it.label, false, ctx.Measurer, size, r.w-12, TextStyleNone, nil, nil)
 		nodesOut.WriteString(fmt.Sprintf(`<g class="pele-node pele-block" data-id="%s" %s>%s%s</g>`,
-			EscText(it.id), TranslateAttr(cx, cy), shapeSVG,
-			LabelSVG(&lbl, 0, 0, ` class="pele-label"`+color+st.Text, ctx.Theme, ctx.Icons),
+			escText(it.id), translateAttr(cx, cy), shapeSVG,
+			labelSVG(&lbl, 0, 0, ` class="pele-label"`+color+st.Text, ctx.Theme, ctx.Icons),
 		))
 	}
 	for _, it := range m.root {
@@ -531,22 +531,22 @@ func drawBlock(m *blkModel, ctx *RenderContext) Rendered {
 		}
 		marks := ""
 		if e.startArrow {
-			marks += Marker("arrow_point", sx, sy, -ux, -uy, lineCol, "none")
+			marks += marker("arrow_point", sx, sy, -ux, -uy, lineCol, "none")
 		}
 		if e.endArrow {
-			marks += Marker("arrow_point", ex, ey, ux, uy, lineCol, "none")
+			marks += marker("arrow_point", ex, ey, ux, uy, lineCol, "none")
 		}
 		edgesOut.WriteString(fmt.Sprintf(`<g class="pele-edge" data-id="%s"><path d="M%s,%sL%s,%s" fill="none" stroke="%s"%s/>%s</g>`,
-			EscText(e.id), Num(sx), Num(sy), Num(ex), Num(ey), lineCol, dash, marks))
+			escText(e.id), intNum(sx), intNum(sy), intNum(ex), intNum(ey), lineCol, dash, marks))
 	}
 
 	var content strings.Builder
 	if titleLbl.Height > 0 {
-		content.WriteString(TitleSVG(&titleLbl, totalW/2, pad+titleLbl.Height/2, ctx.Theme, ctx.Icons))
+		content.WriteString(titleSVG(&titleLbl, totalW/2, pad+titleLbl.Height/2, ctx.Theme, ctx.Icons))
 	}
-	PushGroup(&content, "pele-clusters", groupsOut.String())
-	PushGroup(&content, "pele-edges", edgesOut.String())
-	PushGroup(&content, "pele-nodes", nodesOut.String())
+	pushGroup(&content, "pele-clusters", groupsOut.String())
+	pushGroup(&content, "pele-edges", edgesOut.String())
+	pushGroup(&content, "pele-nodes", nodesOut.String())
 
-	return ctx.Finish("block", totalW, totalH, size, Accessible{AccTitle: m.accTitle, AccDescr: m.accDescr}, content.String(), nil)
+	return ctx.Finish("block", totalW, totalH, size, accessible{AccTitle: m.accTitle, AccDescr: m.accDescr}, content.String(), nil)
 }

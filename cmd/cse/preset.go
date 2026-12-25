@@ -8,12 +8,20 @@ func BuildVibeValleyRegistry() *cse.Registry {
 	cse.RegisterTopologyRules(reg)
 	cse.RegisterComplexityRules(reg)
 	cse.RegisterSeamRules(reg)
+	cse.RegisterDeepModuleRules(reg)
 	cse.RegisterLexiconRules(reg)
+	cse.RegisterNamingRules(reg)
 	cse.RegisterSyntaxRules(reg)
 	registerVibeValleyCoreRules(reg)
 	registerVibeValleyUIRules(reg)
 	registerVibeValleyMyGoRules(reg)
 	cse.RegisterContextRules(reg)
+	reg.Register(cse.RuleSpec{
+		ID:          "deep-capability-bypass",
+		Dimension:   cse.DimTopology,
+		Scope:       "gui/design, gui/components/*, gui/pages/*",
+		Description: "Forbids UI design, component, and page layers from bypassing gui/host/* to call os/exec, database/sql, or fsnotify directly.",
+	})
 	return reg
 }
 
@@ -42,11 +50,13 @@ func defaultVibeValleyTopology() cse.TopologyConfig {
 			"github.com/aws/aws-sdk-go-v2",
 			"github.com/jackc/pgx",
 		},
-		EntrypointPrefixes:    []string{"cmd"},
-		CompositionRoots:      []string{"internal/server", "gui/desktop", "gui/mobile", "cmd"},
-		TestSupportPackages:   []string{"gui/testkit", "internal/server/servertest"},
-		AllowedSeamPrefixes:   []string{"pkg", "internal/protocol", "gui/design", "gui/engine", "gui/testkit"},
-		GlobalUtilityPrefixes: []string{"pkg/x", "locales"},
+		EntrypointPrefixes:      []string{"cmd"},
+		CompositionRoots:        []string{"internal/server", "internal/cli", "gui/desktop", "gui/mobile", "cmd"},
+		TestSupportPackages:     []string{"gui/testkit", "internal/server/servertest"},
+		AllowedSeamPrefixes:     []string{"pkg", "internal/protocol", "gui/design", "gui/engine", "gui/testkit"},
+		AdvocatedC4SeamPrefixes: []string{"pkg/voiceio", "pkg/browser", "pkg/computer", "pkg/oar", "pkg/agent/ai", "internal/client/bridge", "internal/media/storage", "gui/host"},
+		ContractVocabPrefixes:   []string{"internal/protocol", "pkg/sessionmodel", "gui/design", "gui/components", "gui/state"},
+		GlobalUtilityPrefixes:   []string{"pkg/x", "locales"},
 		Encapsulated: []cse.EncapsulationRule{
 			{
 				Rule:             "pkg-db-encapsulation",
@@ -91,14 +101,14 @@ func defaultForbiddenEdges() []cse.ForbiddenEdgeRule {
 		},
 		{
 			FromPrefixes:    []string{"pkg/cache", "pkg/audio"},
-			ToPrefixes:      []string{"pkg/core", "pkg/db", "pkg/net"},
+			ToPrefixes:      []string{"pkg/core", "pkg/db", "pkg/git", "pkg/net"},
 			ExternalImports: []string{"net/http", "database/sql"},
 			Message:         "pure leaf package must stay free of runtime/HTTP/DB dependencies",
 			Fix:             "Keep leaf pkg packages pure synchronous primitives.",
 		},
 		{
 			FromPrefixes:    []string{"pkg/core"},
-			ToPrefixes:      []string{"pkg/telemetry", "pkg/db", "pkg/net"},
+			ToPrefixes:      []string{"pkg/telemetry", "pkg/db", "pkg/git", "pkg/net"},
 			ExternalImports: []string{"net/http", "database/sql"},
 			Message:         "pkg/core must stay below telemetry, net, and db layers",
 			Fix:             "Keep pkg/core below telemetry, net, and db layers.",
@@ -106,7 +116,7 @@ func defaultForbiddenEdges() []cse.ForbiddenEdgeRule {
 		{
 			Rule:            "core-purity",
 			FromPrefixes:    []string{"internal/protocol", "internal/game", "internal/core"},
-			ToPrefixes:      []string{"pkg/db", "pkg/net", "internal/store", "internal/server", "internal/note", "internal/media", "internal/agent", "internal/connector", "internal/setting", "internal/client", "internal/cli"},
+			ToPrefixes:      []string{"pkg/db", "pkg/git", "pkg/net", "internal/store", "internal/server", "internal/note", "internal/media", "internal/agent", "internal/connector", "internal/setting", "internal/client", "internal/cli"},
 			ExternalImports: []string{"net/http", "database/sql", "os/exec"},
 			Message:         "L0 pure package must not import IO/SQL/HTTP or higher layers",
 			Fix:             "Keep internal/protocol, internal/game, and internal/core pure deterministic.",
@@ -180,7 +190,7 @@ func defaultForbiddenEdges() []cse.ForbiddenEdgeRule {
 		},
 		{
 			FromPrefixes: []string{"internal/client"},
-			ToPrefixes:   []string{"internal/server", "internal/store", "internal/cli", "pkg/oar", "pkg/db"},
+			ToPrefixes:   []string{"internal/server", "internal/store", "internal/cli", "pkg/oar", "pkg/db", "pkg/git"},
 			Message:      "cross-platform internal/client must stay free of server/PTY/DB dependencies",
 			Fix:          "Keep internal/client portable across desktop and mobile.",
 		},
@@ -193,7 +203,7 @@ func defaultForbiddenEdges() []cse.ForbiddenEdgeRule {
 		},
 		{
 			FromPrefixes:    []string{"gui/mobile", "gui/host/device", "cmd/vibevalley-mobile"},
-			ToPrefixes:      []string{"gui/desktop", "gui/host/platform", "gui/host/island", "gui/host/updater", "gui/host/workspace", "internal/server", "internal/store", "internal/cli", "pkg/oar", "pkg/db"},
+			ToPrefixes:      []string{"gui/desktop", "gui/host/platform", "gui/host/island", "gui/host/updater", "gui/host/workspace", "internal/server", "internal/store", "internal/cli", "pkg/oar", "pkg/db", "pkg/git"},
 			ExternalImports: []string{"github.com/egoist/mygo/plugins/terminal", "github.com/egoist/mygo/plugins/updater"},
 			Message:         "mobile package must not import desktop/server/PTY/DB/updater packages",
 			Fix:             "Keep mobile packages pure remote clients.",
@@ -219,7 +229,7 @@ func defaultForbiddenEdges() []cse.ForbiddenEdgeRule {
 		},
 		{
 			FromPrefixes: []string{"gui/design"},
-			ToPrefixes:   []string{"gui/components", "gui/pages", "gui/engine", "gui/state", "gui/host", "gui/desktop", "gui/mobile", "internal", "cmd"},
+			ToPrefixes:   []string{"gui/components", "gui/pages", "gui/engine", "gui/state", "gui/host", "gui/desktop", "gui/mobile", "internal", "cmd", "pkg/git"},
 			Message:      "Ring-0 gui/design must stay free of higher GUI, internal, and cmd layers",
 			Fix:          "Keep gui/design self-contained.",
 		},
@@ -231,7 +241,7 @@ func defaultForbiddenEdges() []cse.ForbiddenEdgeRule {
 		},
 		{
 			FromPrefixes: []string{"gui/components"},
-			ToPrefixes:   []string{"gui/pages", "gui/desktop", "gui/mobile", "gui/host", "gui/state", "cmd", "internal/client/bridge", "internal/client/vdp"},
+			ToPrefixes:   []string{"gui/pages", "gui/desktop", "gui/mobile", "gui/host", "gui/state", "cmd", "internal/client/bridge", "internal/client/vdp", "pkg/git"},
 			Message:      "gui/components/* must stay stateless/reactive below state, host, pages, and shells",
 			Fix:          "Pass Props/Signals/Callbacks into gui/components/* instead.",
 		},
@@ -247,6 +257,13 @@ func defaultForbiddenEdges() []cse.ForbiddenEdgeRule {
 			ToPrefixes:   []string{"gui/components", "gui/pages", "gui/desktop", "gui/mobile", "gui/host", "cmd"},
 			Message:      "gui/state must stay below components, host, pages, and shells",
 			Fix:          "Keep gui/state as a shared cross-platform reactive store.",
+		},
+		{
+			Rule:            "deep-capability-bypass",
+			FromPrefixes:    []string{"gui/design", "gui/components", "gui/pages"},
+			ExternalImports: []string{"os/exec", "database/sql", "github.com/fsnotify/fsnotify"},
+			Message:         "UI package must not bypass gui/host/* to invoke OS subprocesses, SQL, or fsnotify directly",
+			Fix:             "Route local Git, filesystem watching, and OS process execution through gui/host/workspace or gui/host/platform.",
 		},
 		{
 			FromPrefixes: []string{"gui/pages"},

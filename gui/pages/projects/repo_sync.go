@@ -13,12 +13,13 @@ import (
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
+	"vibevalley.dev/vibevalley/pkg/git"
 	"vibevalley.dev/vibevalley/pkg/vfs"
 )
 
 type repoDiskSnapshot struct {
 	Dir        string
-	Git        projectGitSnapshot
+	Git        git.Snapshot
 	Tree       []design.TreeItemNode
 	LoadedDirs map[string]bool
 }
@@ -54,7 +55,7 @@ func (pg *Page) ensureRepoServiceLocked(s *state.App) *workspace.RepoWatchServic
 }
 
 func (pg *Page) inspectWorkspaceDir(canonicalDir string) repoDiskSnapshot {
-	gitSnap := inspectRealGitRepo(canonicalDir)
+	gitSnap := git.Open(canonicalDir).Inspect()
 	var expanded map[string]bool
 	if raw, ok := pg.expandedDirsByDir.Load(canonicalDir); ok {
 		if dirs, ok := raw.([]string); ok && len(dirs) > 0 {
@@ -115,7 +116,7 @@ func (pg *Page) applyRepoDiskSnapshot(canonicalDir string, snap repoDiskSnapshot
 	pg.onMain(sh, apply)
 }
 
-func applySnapshotToRepoLocked(repo *RepoEntry, gitSnap projectGitSnapshot, tree []design.TreeItemNode, loadedDirs map[string]bool) {
+func applySnapshotToRepoLocked(repo *RepoEntry, gitSnap git.Snapshot, tree []design.TreeItemNode, loadedDirs map[string]bool) {
 	repo.IsGit = gitSnap.IsRepo
 	if gitSnap.Branch != "" {
 		repo.Branch = gitSnap.Branch
@@ -212,7 +213,49 @@ type pendingDiffLoad struct {
 }
 
 // gitFileDiffLoader is a package-private hook so tests can verify lock-free execution.
-var gitFileDiffLoader = loadRealGitFileDiff
+var gitFileDiffLoader = func(repoPath string, ch GitChange) (string, string) {
+	return git.Open(repoPath).FileDiff(ch)
+}
+
+type gitTreeMark struct {
+	code  string
+	count int
+}
+
+// computeGitTreeStatus counts each path once even when it has both staged
+// and unstaged edits. Ancestor counts include directories not yet expanded.
+func computeGitTreeStatus(changes []GitChange) map[string]gitTreeMark {
+	if len(changes) == 0 {
+		return nil
+	}
+	marks := make(map[string]gitTreeMark, len(changes)*2)
+	for _, ch := range changes {
+		rel := filepath.ToSlash(filepath.Clean(ch.Path))
+		if rel == "." || rel == "/" {
+			continue
+		}
+		mark := marks[rel]
+		seen := mark.code != ""
+		if mark.code != "A" {
+			mark.code = ch.Status
+		}
+		marks[rel] = mark
+		if seen {
+			continue
+		}
+		for dir := filepath.ToSlash(filepath.Dir(rel)); dir != "." && dir != "/"; {
+			parent := marks[dir]
+			parent.count++
+			marks[dir] = parent
+			next := filepath.ToSlash(filepath.Dir(dir))
+			if next == dir {
+				break
+			}
+			dir = next
+		}
+	}
+	return marks
+}
 
 func (pg *Page) syncActiveRepoSelectionLocked(s *state.App, repo *RepoEntry) *pendingDiffLoad {
 	if repo == nil {

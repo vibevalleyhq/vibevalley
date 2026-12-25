@@ -5,7 +5,7 @@ import "slices"
 import "strings"
 
 // StreamingMermaidPrefix is a repaired Mermaid prefix ready for progressive streaming layout.
-type StreamingMermaidPrefix struct {
+type streamingMermaidPrefix struct {
 	Source            string
 	CompleteLines     int
 	SyntheticClosures int
@@ -30,10 +30,10 @@ const (
 )
 
 // RepairStreamingPrefix repairs a streaming Mermaid source prefix up to the last complete `\n`-terminated line.
-func RepairStreamingPrefix(source string) (StreamingMermaidPrefix, bool) {
+func repairStreamingPrefix(source string) (streamingMermaidPrefix, bool) {
 	before, _, ok0 := strings.CutLast(source, "\n")
 	if !ok0 {
-		return StreamingMermaidPrefix{}, false
+		return streamingMermaidPrefix{}, false
 	}
 	complete := before
 	rawLines := strings.Split(strings.ReplaceAll(complete, "\r\n", "\n"), "\n")
@@ -42,7 +42,7 @@ func RepairStreamingPrefix(source string) (StreamingMermaidPrefix, bool) {
 		rawLines = rawLines[:len(rawLines)-1]
 	}
 	if len(rawLines) == 0 {
-		return StreamingMermaidPrefix{}, false
+		return streamingMermaidPrefix{}, false
 	}
 
 	bodyStart := 0
@@ -58,7 +58,7 @@ func RepairStreamingPrefix(source string) (StreamingMermaidPrefix, bool) {
 			}
 		}
 		if closed < 0 {
-			return StreamingMermaidPrefix{}, false
+			return streamingMermaidPrefix{}, false
 		}
 		bodyStart = closed + 1
 		for bodyStart < len(rawLines) && isStreamBlankOrComment(rawLines[bodyStart]) {
@@ -67,11 +67,11 @@ func RepairStreamingPrefix(source string) (StreamingMermaidPrefix, bool) {
 	}
 
 	if bodyStart >= len(rawLines) {
-		return StreamingMermaidPrefix{}, false
+		return streamingMermaidPrefix{}, false
 	}
 	family, ok := classifyStreamHeader(strings.TrimSpace(rawLines[bodyStart]))
 	if !ok {
-		return StreamingMermaidPrefix{}, false
+		return streamingMermaidPrefix{}, false
 	}
 
 	keptEnd := len(rawLines)
@@ -97,7 +97,7 @@ func RepairStreamingPrefix(source string) (StreamingMermaidPrefix, bool) {
 		}
 	}
 	if bodyCount == 0 {
-		return StreamingMermaidPrefix{}, false
+		return streamingMermaidPrefix{}, false
 	}
 
 	kept := rawLines[:keptEnd]
@@ -127,7 +127,7 @@ func RepairStreamingPrefix(source string) (StreamingMermaidPrefix, bool) {
 			out.WriteByte('}')
 		}
 	}
-	return StreamingMermaidPrefix{
+	return streamingMermaidPrefix{
 		Source:            out.String(),
 		CompleteLines:     len(kept),
 		SyntheticClosures: syntheticClosures,

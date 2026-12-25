@@ -9,11 +9,11 @@ import (
 )
 
 const (
-	LineHeightRatio        = 1.5
+	lineHeightRatio        = 1.5
 	wrappedLineHeightRatio = 1.3
 )
 
-type Span struct {
+type intSpan struct {
 	Text  string
 	Style TextStyle
 	Icon  string
@@ -21,16 +21,16 @@ type Span struct {
 	Width float64
 }
 
-func PlainSpan(text string, style TextStyle, width float64) Span {
-	return Span{Text: text, Style: style, Width: width}
+func plainSpan(text string, style TextStyle, width float64) intSpan {
+	return intSpan{Text: text, Style: style, Width: width}
 }
 
-func (s Span) IsPlain() bool {
+func (s intSpan) IsPlain() bool {
 	return s.Icon == "" && s.Math == nil
 }
 
-type Label struct {
-	Lines      [][]Span
+type intLabel struct {
+	Lines      [][]intSpan
 	Widths     []float64
 	Width      float64
 	Height     float64
@@ -39,11 +39,11 @@ type Label struct {
 	Heights    []float64
 }
 
-func EmptyLabel() Label {
-	return Label{}
+func emptyLabel() intLabel {
+	return intLabel{}
 }
 
-func (l *Label) SingleLine(i int) Label {
+func (l *intLabel) SingleLine(i int) intLabel {
 	w := l.Widths[i]
 	h := l.LineHeight
 	if len(l.Heights) > i {
@@ -53,10 +53,10 @@ func (l *Label) SingleLine(i int) Label {
 	if math.Abs(h-l.LineHeight) > 1e-12 {
 		hs = []float64{h}
 	}
-	lineCopy := make([]Span, len(l.Lines[i]))
+	lineCopy := make([]intSpan, len(l.Lines[i]))
 	copy(lineCopy, l.Lines[i])
-	return Label{
-		Lines:      [][]Span{lineCopy},
+	return intLabel{
+		Lines:      [][]intSpan{lineCopy},
 		Widths:     []float64{w},
 		Width:      w,
 		Height:     h,
@@ -143,8 +143,8 @@ func dedentText(text string) string {
 	return strings.Join(lines, "\n")
 }
 
-func pushPlainSpan(line *[]Span, text string, style TextStyle) {
-	decoded := DecodeEntities(text)
+func pushPlainSpan(line *[]intSpan, text string, style TextStyle) {
+	decoded := decodeEntities(text)
 	if len(*line) > 0 {
 		last := &(*line)[len(*line)-1]
 		if last.IsPlain() && last.Style == style {
@@ -152,10 +152,10 @@ func pushPlainSpan(line *[]Span, text string, style TextStyle) {
 			return
 		}
 	}
-	*line = append(*line, PlainSpan(decoded, style, 0))
+	*line = append(*line, plainSpan(decoded, style, 0))
 }
 
-func pushTextSpans(line *[]Span, text string, style TextStyle, marks *mathMarks) {
+func pushTextSpans(line *[]intSpan, text string, style TextStyle, marks *mathMarks) {
 	if text == "" {
 		return
 	}
@@ -169,7 +169,7 @@ func pushTextSpans(line *[]Span, text string, style TextStyle, marks *mathMarks)
 				at := int(ch - mathMarkBase)
 				if at < len(marks.math) && marks.math[at] != nil {
 					m := marks.math[at]
-					*line = append(*line, Span{
+					*line = append(*line, intSpan{
 						Style: style,
 						Math:  m,
 						Width: m.Width,
@@ -206,7 +206,7 @@ func matchFAIcon(text string, from int) (int, string, bool) {
 	}
 	nameStart := colonAt + 4
 	end := nameStart
-	for end < len(rest) && (IsWord(rune(rest[end])) || rest[end] == '-') {
+	for end < len(rest) && (isWord(rune(rest[end])) || rest[end] == '-') {
 		end++
 	}
 	if end == nameStart {
@@ -215,7 +215,7 @@ func matchFAIcon(text string, from int) (int, string, bool) {
 	return from + end, rest[:end], true
 }
 
-func pushIconSpans(line *[]Span, text string, style TextStyle, marks *mathMarks, icons IconResolver) {
+func pushIconSpans(line *[]intSpan, text string, style TextStyle, marks *mathMarks, icons IconResolver) {
 	if !strings.Contains(text, ":fa-") {
 		pushTextSpans(line, text, style, marks)
 		return
@@ -231,7 +231,7 @@ func pushIconSpans(line *[]Span, text string, style TextStyle, marks *mathMarks,
 					markup = icons(icon)
 				}
 				if markup != "" {
-					*line = append(*line, Span{Style: style, Icon: icon})
+					*line = append(*line, intSpan{Style: style, Icon: icon})
 				} else if last < len(text) && text[last] == ' ' {
 					last++
 				} else if last == len(text) && len(*line) > 0 && (*line)[len(*line)-1].IsPlain() {
@@ -261,11 +261,11 @@ func matchHTMLTag(source string, at int) (int, string, bool, bool) {
 		i++
 	}
 	nameStart := i
-	if i >= len(source) || !IsLetter(rune(source[i])) {
+	if i >= len(source) || !isLetter(rune(source[i])) {
 		return 0, "", false, false
 	}
 	i++
-	for i < len(source) && (IsWord(rune(source[i])) || source[i] == '-') {
+	for i < len(source) && (isWord(rune(source[i])) || source[i] == '-') {
 		i++
 	}
 	name := source[nameStart:i]
@@ -285,7 +285,7 @@ func matchHTMLTag(source string, at int) (int, string, bool, bool) {
 	return i + 1, name, closing, true
 }
 
-func parseInlineSpans(line *[]Span, source string, markdown bool, base TextStyle, open *openInlineState, marks *mathMarks, icons IconResolver) {
+func parseInlineSpans(line *[]intSpan, source string, markdown bool, base TextStyle, open *openInlineState, marks *mathMarks, icons IconResolver) {
 	shiftMask := TextStyleSub | TextStyleSup
 	style := open.style
 	marked := TextStyleNone
@@ -360,7 +360,7 @@ func parseInlineSpans(line *[]Span, source string, markdown bool, base TextStyle
 			}
 			canOpen := isOpen && !unicode.IsSpace(next) && strings.Contains(source[i+tokLen:], needle)
 			canClose := !isOpen && !unicode.IsSpace(prev)
-			wordy := b == '_' && IsWord(prev) && IsWord(next)
+			wordy := b == '_' && isWord(prev) && isWord(next)
 			if (canOpen || canClose) && !wordy {
 				flush()
 				if canOpen {
@@ -457,7 +457,7 @@ func replaceMathMarkers(raw string, size float64, mathRes MathResolver) (string,
 	}
 	out.WriteString(raw[cursor:])
 	for _, tex := range found.tex {
-		m := mathRes(DecodeEntities(tex), size)
+		m := mathRes(decodeEntities(tex), size)
 		if m != nil && (math.IsNaN(m.Width) || math.IsInf(m.Width, 0) || m.Width <= 0 || math.IsNaN(m.Height) || math.IsInf(m.Height, 0) || m.Height <= 0) {
 			m = nil
 		}

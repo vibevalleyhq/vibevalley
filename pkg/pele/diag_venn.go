@@ -10,10 +10,10 @@ import (
 )
 
 func registerDiag_venn() {
-	RegisterBuiltin(FuncDiagramSpec{
+	registerBuiltin(funcDiagramSpec{
 		Type:    DiagramVenn,
 		Section: "venn",
-		ParseFn: func(src string, ctx *ParseContext) (DiagramModel, *PeleError) {
+		ParseFn: func(src string, ctx *parseContext) (diagramModel, *Error) {
 			return parseVennModel(src, ctx)
 		},
 	})
@@ -95,7 +95,7 @@ func vennSplitStyleProps(s string) map[string]string {
 	return props
 }
 
-func parseVennModel(src string, ctx *ParseContext) (DiagramModel, *PeleError) {
+func parseVennModel(src string, ctx *parseContext) (diagramModel, *Error) {
 	m := &vennModel{
 		title:  ctx.Title,
 		setIdx: map[string]int{},
@@ -114,16 +114,16 @@ func parseVennModel(src string, ctx *ParseContext) (DiagramModel, *PeleError) {
 				started = true
 				continue
 			}
-			return nil, SyntaxError(DiagramVenn, src, 0, "Expected venn header", false, ctx.Origin)
+			return nil, syntaxError(DiagramVenn, src, 0, "Expected venn header", false, ctx.Origin)
 		}
 		if strings.HasPrefix(line, "accTitle") {
-			if v := AccTitleValue(line); v != "" {
+			if v := accTitleValue(line); v != "" {
 				m.accTitle = v
 			}
 			continue
 		}
 		if strings.HasPrefix(line, "accDescr") {
-			if v := AccDescrValue(line); v != "" {
+			if v := accDescrValue(line); v != "" {
 				m.accDescr = v
 			}
 			continue
@@ -162,7 +162,7 @@ func parseVennModel(src string, ctx *ParseContext) (DiagramModel, *PeleError) {
 				}
 			}
 			if len(ids) < 2 {
-				return nil, NewPeleError("union requires multiple identifiers", ErrorSemantic).WithDiagramType(DiagramVenn)
+				return nil, newError("union requires multiple identifiers", ErrorSemantic).WithDiagramType(DiagramVenn)
 			}
 			var unknown []string
 			for _, id := range ids {
@@ -171,14 +171,14 @@ func parseVennModel(src string, ctx *ParseContext) (DiagramModel, *PeleError) {
 				}
 			}
 			if len(unknown) > 0 {
-				return nil, NewPeleError("unknown set identifier: "+strings.Join(unknown, ", "), ErrorSemantic).WithDiagramType(DiagramVenn)
+				return nil, newError("unknown set identifier: "+strings.Join(unknown, ", "), ErrorSemantic).WithDiagramType(DiagramVenn)
 			}
 			u := &vennUnion{ids: ids, label: lbl, size: sz}
 			m.unions = append(m.unions, u)
 			curTexts = &u.texts
 		case "text":
 			if curTexts == nil {
-				return nil, NewPeleError("text requires set", ErrorSemantic).WithDiagramType(DiagramVenn)
+				return nil, newError("text requires set", ErrorSemantic).WithDiagramType(DiagramVenn)
 			}
 			id, lbl, _ := vennParseBracketLabel(rest)
 			if lbl == "" {
@@ -206,19 +206,19 @@ func parseVennModel(src string, ctx *ParseContext) (DiagramModel, *PeleError) {
 		}
 	}
 	if !started {
-		return nil, SyntaxError(DiagramVenn, src, 0, "Expected venn header", false, ctx.Origin)
+		return nil, syntaxError(DiagramVenn, src, 0, "Expected venn header", false, ctx.Origin)
 	}
 	return m, nil
 }
 
-func (m *vennModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
+func (m *vennModel) Render(ctx *renderContext) (intRendered, *Error) {
 	size := spOptFloat(ctx.Options.FontSize, 14.0)
 	small := size * 0.85
 	pad := spOptFloat(ctx.Options.Padding, 20.0)
 
 	n := len(m.sets)
 	if n == 0 {
-		return ctx.Finish("venn", 200, 100, size, Accessible{AccTitle: m.accTitle, AccDescr: m.accDescr}, "", nil), nil
+		return ctx.Finish("venn", 200, 100, size, accessible{AccTitle: m.accTitle, AccDescr: m.accDescr}, "", nil), nil
 	}
 
 	maxSz := 1.0
@@ -299,7 +299,7 @@ func (m *vennModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 			}
 		}
 		out.WriteString(fmt.Sprintf(`<circle class="pele-venn-set" data-id="%s" cx="%s" cy="%s" r="%s" fill="%s" fill-opacity="%s" stroke="%s" stroke-width="2"/>`,
-			EscText(s.id), Num(c.x), Num(c.y), Num(c.r), EscText(fill), EscText(opacity), EscText(stroke)))
+			escText(s.id), intNum(c.x), intNum(c.y), intNum(c.r), escText(fill), escText(opacity), escText(stroke)))
 	}
 
 	// Set labels + nested texts
@@ -307,10 +307,10 @@ func (m *vennModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 		c := circles[i]
 		y0 := c.ly - float64(len(s.texts))*8.0
 		out.WriteString(fmt.Sprintf(`<text class="pele-venn-label" x="%s" y="%s" text-anchor="middle" font-size="%s" font-weight="700" fill="%s">%s</text>`,
-			Num(c.lx), Num(y0), Num(size), ctx.Theme.Fg(), EscText(s.label)))
+			intNum(c.lx), intNum(y0), intNum(size), ctx.Theme.Fg(), escText(s.label)))
 		for j, txt := range s.texts {
 			out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" text-anchor="middle" font-size="%s" fill="%s">%s</text>`,
-				Num(c.lx), Num(y0+float64(j+1)*16.0), Num(small), ctx.Theme.Muted(), EscText(txt)))
+				intNum(c.lx), intNum(y0+float64(j+1)*16.0), intNum(small), ctx.Theme.Muted(), escText(txt)))
 		}
 	}
 
@@ -332,14 +332,14 @@ func (m *vennModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 		}
 		if u.label != "" {
 			out.WriteString(fmt.Sprintf(`<text class="pele-venn-union" x="%s" y="%s" text-anchor="middle" font-size="%s" font-weight="600" fill="%s">%s</text>`,
-				Num(ux), Num(uy), Num(small), EscText(fill), EscText(u.label)))
+				intNum(ux), intNum(uy), intNum(small), escText(fill), escText(u.label)))
 		}
 		for j, txt := range u.texts {
 			out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" text-anchor="middle" font-size="%s" fill="%s">%s</text>`,
-				Num(ux), Num(uy+float64(j+1)*15.0), Num(small*0.9), ctx.Theme.Muted(), EscText(txt)))
+				intNum(ux), intNum(uy+float64(j+1)*15.0), intNum(small*0.9), ctx.Theme.Muted(), escText(txt)))
 		}
 	}
 
-	titled := WithTitle(m.title, ctx.Measurer, size*1.1, pad, totalW, totalH, out.String(), ctx.Theme)
-	return ctx.Finish("venn", titled.Width, titled.Height, size, Accessible{AccTitle: m.accTitle, AccDescr: m.accDescr}, titled.Content, nil), nil
+	titled := withTitle(m.title, ctx.Measurer, size*1.1, pad, totalW, totalH, out.String(), ctx.Theme)
+	return ctx.Finish("venn", titled.Width, titled.Height, size, accessible{AccTitle: m.accTitle, AccDescr: m.accDescr}, titled.Content, nil), nil
 }

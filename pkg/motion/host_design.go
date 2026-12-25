@@ -20,7 +20,7 @@ type shikiTokenOut struct {
 }
 
 // TextRunMetric is one kerning-preserved word or character box inside a laid-out block.
-type TextRunMetric struct {
+type textRunMetric struct {
 	Text  string  `json:"text"`
 	X     float64 `json:"x"`     // left edge relative to line start [0..LineW]
 	Y     float64 `json:"y"`     // top edge relative to block top [0..Height]
@@ -32,11 +32,11 @@ type TextRunMetric struct {
 }
 
 // TextRunLayout is the measured block returned by __vvLayoutTextRuns.
-type TextRunLayout struct {
+type textRunLayout struct {
 	Width     float64         `json:"width"`
 	Height    float64         `json:"height"`
 	LineCount int             `json:"lineCount"`
-	Runs      []TextRunMetric `json:"runs"`
+	Runs      []textRunMetric `json:"runs"`
 }
 
 var (
@@ -163,7 +163,7 @@ func wrapParagraphLines(para, fontSpec string, maxWidth, tracking float64) []str
 	return lines
 }
 
-func computeTextRunLayout(text, fontSpec, mode string, maxWidth, lineHeight, tracking float64) TextRunLayout {
+func computeTextRunLayout(text, fontSpec, mode string, maxWidth, lineHeight, tracking float64) textRunLayout {
 	registerMotionBuiltinFonts()
 	_, sz, _, _ := parseCSSFont(fontSpec)
 	if sz <= 0 {
@@ -182,7 +182,7 @@ func computeTextRunLayout(text, fontSpec, mode string, maxWidth, lineHeight, tra
 		wrapped = []string{""}
 	}
 
-	var runs []TextRunMetric
+	var runs []textRunMetric
 	var maxLineW float64
 	runIdx := 0
 
@@ -197,7 +197,7 @@ func computeTextRunLayout(text, fontSpec, mode string, maxWidth, lineHeight, tra
 			endAdv := measureAdvanceFallback(ln[:sp.end], fontSpec, tracking)
 			w := max(0, endAdv-prevAdv)
 			if !sp.space {
-				runs = append(runs, TextRunMetric{
+				runs = append(runs, textRunMetric{
 					Text:  ln[sp.start:sp.end],
 					X:     prevAdv,
 					Y:     float64(lineNo) * lineHeight,
@@ -213,7 +213,7 @@ func computeTextRunLayout(text, fontSpec, mode string, maxWidth, lineHeight, tra
 		}
 	}
 
-	return TextRunLayout{
+	return textRunLayout{
 		Width:     maxLineW,
 		Height:    float64(len(wrapped)) * lineHeight,
 		LineCount: len(wrapped),

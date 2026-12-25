@@ -8,7 +8,7 @@ import (
 	"vibevalley.dev/vibevalley/pkg/pele/layout"
 )
 
-func (m *UsecaseModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
+func (m *usecaseModel) Render(ctx *renderContext) (intRendered, *Error) {
 	return drawUsecase(m, ctx), nil
 }
 
@@ -27,19 +27,19 @@ func ucDir(s string) layout.Dir {
 func ucMarkerSVG(kind string, x, y, dx, dy float64, color, bg string) string {
 	if kind == "generalization" {
 		nx, ny, bx, by := -dy, dx, x-dx*10.0, y-dy*10.0
-		return fmt.Sprintf(`<path class="pele-marker" d="M%s,%sL%s,%sL%s,%sZ" fill="%s" stroke="%s"/>`, Num(x), Num(y), Num(bx+nx*5), Num(by+ny*5), Num(bx-nx*5), Num(by-ny*5), bg, color)
+		return fmt.Sprintf(`<path class="pele-marker" d="M%s,%sL%s,%sL%s,%sZ" fill="%s" stroke="%s"/>`, intNum(x), intNum(y), intNum(bx+nx*5), intNum(by+ny*5), intNum(bx-nx*5), intNum(by-ny*5), bg, color)
 	}
-	return Marker(kind, x, y, dx, dy, color, "none")
+	return marker(kind, x, y, dx, dy, color, "none")
 }
 
 func ucMarkerTrim(kind string) float64 {
 	if kind == "generalization" {
 		return 10.0
 	}
-	return MarkerTrim(kind)
+	return markerTrim(kind)
 }
 
-func drawUsecase(m *UsecaseModel, ctx *RenderContext) Rendered {
+func drawUsecase(m *usecaseModel, ctx *renderContext) intRendered {
 	size := spOptFloat(ctx.Options.FontSize, 16.0)
 	small := math.Round(size * 0.84)
 	tiny := math.Round(size * 0.78)
@@ -47,8 +47,8 @@ func drawUsecase(m *UsecaseModel, ctx *RenderContext) Rendered {
 
 	index := make(map[string]int, len(m.Nodes))
 	cnodes := make([]layout.CNode, len(m.Nodes))
-	labels := make([]Label, len(m.Nodes))
-	styles := make([]ResolvedStyle, len(m.Nodes))
+	labels := make([]intLabel, len(m.Nodes))
+	styles := make([]resolvedStyle, len(m.Nodes))
 
 	for i, n := range m.Nodes {
 		index[n.id] = i
@@ -57,18 +57,18 @@ func drawUsecase(m *UsecaseModel, ctx *RenderContext) Rendered {
 			rawStyles = append(rawStyles, m.ClassDefs[c]...)
 		}
 		rawStyles = append(rawStyles, n.styles...)
-		styles[i] = ResolveStyle(rawStyles)
+		styles[i] = resolveStyle(rawStyles)
 
 		lblSize := size
 		if n.kind == ucKindNote {
 			lblSize = small
 		}
-		lbl := LayoutLabel(n.label, false, ctx.Measurer, lblSize, 220.0, TextStyleNone, nil, nil)
+		lbl := layoutLabel(n.label, false, ctx.Measurer, lblSize, 220.0, TextStyleNone, nil, nil)
 		labels[i] = lbl
 
 		switch n.kind {
 		case ucKindBoundary:
-			cnodes[i] = GroupCNode(nil, 24.0, math.Max(34.0, lbl.Height+18.0), 20.0, math.Max(120.0, lbl.Width+32.0))
+			cnodes[i] = groupCNode(nil, 24.0, math.Max(34.0, lbl.Height+18.0), 20.0, math.Max(120.0, lbl.Width+32.0))
 		case ucKindActor:
 			w := math.Max(64.0, lbl.Width+16.0)
 			h := 56.0 + lbl.Height + 10.0
@@ -104,16 +104,16 @@ func drawUsecase(m *UsecaseModel, ctx *RenderContext) Rendered {
 
 	cedges := make([]layout.CEdge, 0, len(m.Edges))
 	drawnEdges := make([]ucEdge, 0, len(m.Edges))
-	edgeLabels := make([]Label, 0, len(m.Edges))
+	edgeLabels := make([]intLabel, 0, len(m.Edges))
 	for _, e := range m.Edges {
 		src, ok1 := index[e.from]
 		dst, ok2 := index[e.to]
 		if !ok1 || !ok2 {
 			continue
 		}
-		var lbl Label
+		var lbl intLabel
 		if e.label != "" {
-			lbl = LayoutLabel(e.label, false, ctx.Measurer, small, 200.0, TextStyleNone, nil, nil)
+			lbl = layoutLabel(e.label, false, ctx.Measurer, small, 200.0, TextStyleNone, nil, nil)
 		}
 		lw, lh := 0.0, 0.0
 		if lbl.Width > 0 {
@@ -132,7 +132,7 @@ func drawUsecase(m *UsecaseModel, ctx *RenderContext) Rendered {
 	res := layout.CompoundLayout(cnodes, cedges, rootDir, layout.LayeredOptions{
 		NodeSep: nodeSep, EdgeSep: 16.0, RankSep: rankSep, PortSep: 20.0,
 	})
-	framed := FrameCompoundLayout(cnodes, cedges, res, m.Title, size, 4000.0, ctx)
+	framed := frameCompoundLayout(cnodes, cedges, res, m.Title, size, 4000.0, ctx)
 
 	var clusters, nodesOut, edgesOut, labelsOut strings.Builder
 	bg := ctx.Theme.Bg()
@@ -146,15 +146,15 @@ func drawUsecase(m *UsecaseModel, ctx *RenderContext) Rendered {
 		lbl := &labels[i]
 		st := styles[i]
 		shapeAttrs := fmt.Sprintf(` fill="%s" stroke="%s"`, surface, border)
-		color := InkFill(st.Shape, st.Text, ctx.Theme, "")
-		idAttr := EscText(n.id)
+		color := inkFill(st.Shape, st.Text, ctx.Theme, "")
+		idAttr := escText(n.id)
 
 		switch n.kind {
 		case ucKindBoundary:
 			x, y := c.X-c.W/2.0, c.Y-c.H/2.0
 			clusters.WriteString(fmt.Sprintf(`<g class="pele-cluster pele-boundary" data-id="%s"><rect %s fill="%s" stroke="%s" stroke-dasharray="4 3"%s/>%s</g>`,
-				idAttr, RectBox(x, y, c.W, c.H), surfaceAlt, border, st.Shape,
-				LabelSVG(lbl, x+12.0+lbl.Width/2.0, y+14.0+lbl.Height/2.0, fmt.Sprintf(` class="pele-label" font-weight="%s"%s`, ctx.Theme.HeadingWeight(), color), ctx.Theme, ctx.Icons),
+				idAttr, rectBox(x, y, c.W, c.H), surfaceAlt, border, st.Shape,
+				labelSVG(lbl, x+12.0+lbl.Width/2.0, y+14.0+lbl.Height/2.0, fmt.Sprintf(` class="pele-label" font-weight="%s"%s`, ctx.Theme.HeadingWeight(), color), ctx.Theme, ctx.Icons),
 			))
 		case ucKindActor:
 			top := -c.H / 2.0
@@ -165,11 +165,11 @@ func drawUsecase(m *UsecaseModel, ctx *RenderContext) Rendered {
 			body := fmt.Sprintf(
 				`<circle cx="0" cy="%s" r="9" fill="%s" stroke="%s" stroke-width="1.5"%s/>`+
 					`<path d="M0,%sV%sM-14,%sH14M0,%sL-11,%sM0,%sL11,%s" fill="none" stroke="%s" stroke-width="1.5" stroke-linecap="round"/>`,
-				Num(top+12), headFill, border, st.Shape,
-				Num(top+21), Num(top+40), Num(top+27), Num(top+40), Num(top+52), Num(top+40), Num(top+52), border,
+				intNum(top+12), headFill, border, st.Shape,
+				intNum(top+21), intNum(top+40), intNum(top+27), intNum(top+40), intNum(top+52), intNum(top+40), intNum(top+52), border,
 			)
-			body += LabelSVG(lbl, 0, c.H/2.0-lbl.Height/2.0-2.0, ` class="pele-label"`+color+st.Text, ctx.Theme, ctx.Icons)
-			nodesOut.WriteString(fmt.Sprintf(`<g class="pele-node pele-actor" data-id="%s" %s>%s</g>`, idAttr, TranslateAttr(c.X, c.Y), body))
+			body += labelSVG(lbl, 0, c.H/2.0-lbl.Height/2.0-2.0, ` class="pele-label"`+color+st.Text, ctx.Theme, ctx.Icons)
+			nodesOut.WriteString(fmt.Sprintf(`<g class="pele-node pele-actor" data-id="%s" %s>%s</g>`, idAttr, translateAttr(c.X, c.Y), body))
 		case ucKindJSON:
 			x, y := -c.W/2.0, -c.H/2.0
 			headH := 26.0
@@ -177,43 +177,43 @@ func drawUsecase(m *UsecaseModel, ctx *RenderContext) Rendered {
 			for ri, row := range n.jsonRows {
 				ry := y + headH + 14.0 + float64(ri)*20.0
 				rows.WriteString(fmt.Sprintf(`<text x="%s" y="%s" font-weight="%s" font-size="%s">%s</text><text x="%s" y="%s" font-size="%s" text-anchor="end">%s</text>`,
-					Num(x+10), Num(ry), ctx.Theme.BoldWeight(), Num(small), EscText(row[0]),
-					Num(x+c.W-10), Num(ry), Num(small), EscText(row[1]),
+					intNum(x+10), intNum(ry), ctx.Theme.BoldWeight(), intNum(small), escText(row[0]),
+					intNum(x+c.W-10), intNum(ry), intNum(small), escText(row[1]),
 				))
 			}
 			body := fmt.Sprintf(`<rect %s%s/><line x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s"/>%s%s`,
-				RectBox(x, y, c.W, c.H), ctx.Theme.Rounded(shapeAttrs+st.Shape),
-				Num(x), Num(y+headH), Num(x+c.W), Num(y+headH), border,
-				LabelSVG(lbl, 0, y+headH/2.0, fmt.Sprintf(` class="pele-label" font-weight="%s"%s`, ctx.Theme.HeadingWeight(), color), ctx.Theme, ctx.Icons),
+				rectBox(x, y, c.W, c.H), ctx.Theme.Rounded(shapeAttrs+st.Shape),
+				intNum(x), intNum(y+headH), intNum(x+c.W), intNum(y+headH), border,
+				labelSVG(lbl, 0, y+headH/2.0, fmt.Sprintf(` class="pele-label" font-weight="%s"%s`, ctx.Theme.HeadingWeight(), color), ctx.Theme, ctx.Icons),
 				rows.String(),
 			)
-			nodesOut.WriteString(fmt.Sprintf(`<g class="pele-node pele-json" data-id="%s" %s>%s</g>`, idAttr, TranslateAttr(c.X, c.Y), body))
+			nodesOut.WriteString(fmt.Sprintf(`<g class="pele-node pele-json" data-id="%s" %s>%s</g>`, idAttr, translateAttr(c.X, c.Y), body))
 		case ucKindNote:
 			r, b, fold := c.W/2.0, c.H/2.0, 10.0
 			body := fmt.Sprintf(`<path d="M%s,%sH%sL%s,%sV%sH%sZ" fill="%s" stroke="%s"%s/><path d="M%s,%sV%sH%s" fill="none" stroke="%s"/>%s`,
-				Num(-r), Num(-b), Num(r-fold), Num(r), Num(fold-b), Num(b), Num(-r), surfaceAlt, border, st.Shape,
-				Num(r-fold), Num(-b), Num(fold-b), Num(r), border,
-				LabelSVG(lbl, 0, 0, fmt.Sprintf(` class="pele-label" font-size="%s"%s%s`, Num(small), color, st.Text), ctx.Theme, ctx.Icons),
+				intNum(-r), intNum(-b), intNum(r-fold), intNum(r), intNum(fold-b), intNum(b), intNum(-r), surfaceAlt, border, st.Shape,
+				intNum(r-fold), intNum(-b), intNum(fold-b), intNum(r), border,
+				labelSVG(lbl, 0, 0, fmt.Sprintf(` class="pele-label" font-size="%s"%s%s`, intNum(small), color, st.Text), ctx.Theme, ctx.Icons),
 			)
-			nodesOut.WriteString(fmt.Sprintf(`<g class="pele-node pele-note" data-id="%s" %s>%s</g>`, idAttr, TranslateAttr(c.X, c.Y), body))
+			nodesOut.WriteString(fmt.Sprintf(`<g class="pele-node pele-note" data-id="%s" %s>%s</g>`, idAttr, translateAttr(c.X, c.Y), body))
 		default:
 			var outline string
 			if n.shape == "ellipse" {
-				outline = fmt.Sprintf(`<ellipse rx="%s" ry="%s"%s%s/>`, Num(c.W/2.0), Num(c.H/2.0), shapeAttrs, st.Shape)
+				outline = fmt.Sprintf(`<ellipse rx="%s" ry="%s"%s%s/>`, intNum(c.W/2.0), intNum(c.H/2.0), shapeAttrs, st.Shape)
 				if n.business {
 					outline += fmt.Sprintf(`<line class="pele-business" x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s"/>`,
-						Num(c.W/2.0-14), Num(c.H/2.0-8), Num(c.W/2.0-6), Num(-c.H/2.0+8), border)
+						intNum(c.W/2.0-14), intNum(c.H/2.0-8), intNum(c.W/2.0-6), intNum(-c.H/2.0+8), border)
 				}
 			} else {
-				outline = fmt.Sprintf(`<rect %s%s/>`, RectBox(-c.W/2.0, -c.H/2.0, c.W, c.H), ctx.Theme.Rounded(shapeAttrs+st.Shape))
+				outline = fmt.Sprintf(`<rect %s%s/>`, rectBox(-c.W/2.0, -c.H/2.0, c.W, c.H), ctx.Theme.Rounded(shapeAttrs+st.Shape))
 			}
 			var stereo string
 			if n.stereotype != "" {
-				stLbl := LayoutLabel("«"+n.stereotype+"»", false, ctx.Measurer, tiny, c.W-12, TextStyleNone, nil, nil)
-				stereo = LabelSVG(&stLbl, 0, -lbl.Height/2.0-4.0, fmt.Sprintf(` class="pele-stereotype" font-size="%s" fill="%s"`, Num(tiny), ctx.Theme.Muted()), ctx.Theme, ctx.Icons)
+				stLbl := layoutLabel("«"+n.stereotype+"»", false, ctx.Measurer, tiny, c.W-12, TextStyleNone, nil, nil)
+				stereo = labelSVG(&stLbl, 0, -lbl.Height/2.0-4.0, fmt.Sprintf(` class="pele-stereotype" font-size="%s" fill="%s"`, intNum(tiny), ctx.Theme.Muted()), ctx.Theme, ctx.Icons)
 			}
-			body := outline + stereo + LabelSVG(lbl, 0, 0, ` class="pele-label"`+color+st.Text, ctx.Theme, ctx.Icons)
-			nodesOut.WriteString(fmt.Sprintf(`<g class="pele-node pele-usecase" data-id="%s" %s>%s</g>`, idAttr, TranslateAttr(c.X, c.Y), body))
+			body := outline + stereo + labelSVG(lbl, 0, 0, ` class="pele-label"`+color+st.Text, ctx.Theme, ctx.Icons)
+			nodesOut.WriteString(fmt.Sprintf(`<g class="pele-node pele-usecase" data-id="%s" %s>%s</g>`, idAttr, translateAttr(c.X, c.Y), body))
 		}
 	}
 
@@ -222,26 +222,26 @@ func drawUsecase(m *UsecaseModel, ctx *RenderContext) Rendered {
 		if len(ce.Route) < 6 {
 			continue
 		}
-		path := RoutePath(ce.Route, "", ucMarkerTrim(e.arrowStart), ucMarkerTrim(e.arrowEnd), nil, nil)
+		path := routePath(ce.Route, "", ucMarkerTrim(e.arrowStart), ucMarkerTrim(e.arrowEnd), nil, nil)
 		dash := ""
 		if e.dashed {
 			dash = ` stroke-dasharray="5 4"`
 		}
 		marks := ucMarkerSVG(e.arrowStart, path.SX, path.SY, path.SDX, path.SDY, lineCol, bg) +
 			ucMarkerSVG(e.arrowEnd, path.EX, path.EY, path.EDX, path.EDY, lineCol, bg)
-		edgesOut.WriteString(fmt.Sprintf(`<g class="pele-edge pele-%s" data-id="%s"><path d="%s"%s/>%s</g>`, e.relType, EscText(e.id), path.D, dash, marks))
+		edgesOut.WriteString(fmt.Sprintf(`<g class="pele-edge pele-%s" data-id="%s"><path d="%s"%s/>%s</g>`, e.relType, escText(e.id), path.D, dash, marks))
 		if lbl.Width > 0 {
 			fill := ""
 			if e.relType == "include" || e.relType == "extend" {
 				fill = fmt.Sprintf(` fill="%s"`, ctx.Theme.Muted())
 			}
-			labelsOut.WriteString(EdgeLabelSVG(e.id, lbl, ce.LabelX, ce.LabelY, fill, ctx.Theme, ctx.Icons))
+			labelsOut.WriteString(edgeLabelSVG(e.id, lbl, ce.LabelX, ce.LabelY, fill, ctx.Theme, ctx.Icons))
 		}
 	}
 	var content strings.Builder
 	content.WriteString(framed.TitleSVG(ctx))
-	PushGroup(&content, "pele-clusters", clusters.String())
-	AppendEdgeLayers(&content, "", edgesOut.String(), "", labelsOut.String(), &small, ctx.Theme)
+	pushGroup(&content, "pele-clusters", clusters.String())
+	appendEdgeLayers(&content, "", edgesOut.String(), "", labelsOut.String(), &small, ctx.Theme)
 	content.WriteString(fmt.Sprintf(`<g class="pele-nodes">%s</g>`, nodesOut.String()))
-	return ctx.Finish("usecase", framed.Width, framed.Height, size, Accessible{AccTitle: m.AccTitle, AccDescr: m.AccDescr}, content.String(), nil)
+	return ctx.Finish("usecase", framed.Width, framed.Height, size, accessible{AccTitle: m.AccTitle, AccDescr: m.AccDescr}, content.String(), nil)
 }

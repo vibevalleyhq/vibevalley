@@ -12,11 +12,11 @@ type parsedArrow struct {
 	thickness  string
 	minLen     int32
 	label      string
-	labelType  FlowLabelType
+	labelType  flowLabelType
 	endIdx     int
 }
 
-func parseFlowEdgeOrNodeLine(line string, db *FlowDb, sgStack []*FlowSubgraph, dt DiagramType) *PeleError {
+func parseFlowEdgeOrNodeLine(line string, db *flowDb, sgStack []*flowSubgraph, dt DiagramType) *Error {
 	pos := 0
 	leftIDs, nextPos := parseFlowNodeGroup(line, pos, db, sgStack)
 	if len(leftIDs) == 0 {
@@ -49,14 +49,14 @@ func parseFlowEdgeOrNodeLine(line string, db *FlowDb, sgStack []*FlowSubgraph, d
 		for _, srcID := range leftIDs {
 			for _, dstID := range rightIDs {
 				if len(db.Edges) >= db.MaxEdges {
-					return NewPeleError(fmt.Sprintf("Maximum number of edges (%d) exceeded.", db.MaxEdges), ErrorLimit).WithDiagramType(dt)
+					return newError(fmt.Sprintf("Maximum number of edges (%d) exceeded.", db.MaxEdges), ErrorLimit).WithDiagramType(dt)
 				}
 				edgeID := arr.id
 				userID := edgeID != ""
 				if edgeID == "" {
 					edgeID = fmt.Sprintf("L_%s_%s_%d", srcID, dstID, len(db.Edges))
 				}
-				db.Edges = append(db.Edges, &FlowEdge{
+				db.Edges = append(db.Edges, &flowEdge{
 					ID:              edgeID,
 					Start:           srcID,
 					End:             dstID,
@@ -83,7 +83,7 @@ func skipFlowWS(s string, p int) int {
 	return p
 }
 
-func parseFlowNodeGroup(line string, pos int, db *FlowDb, sgStack []*FlowSubgraph) ([]string, int) {
+func parseFlowNodeGroup(line string, pos int, db *flowDb, sgStack []*flowSubgraph) ([]string, int) {
 	var ids []string
 	for {
 		pos = skipFlowWS(line, pos)
@@ -105,7 +105,7 @@ func parseFlowNodeGroup(line string, pos int, db *FlowDb, sgStack []*FlowSubgrap
 	return ids, pos
 }
 
-func parseFlowNodeAtom(line string, pos int, db *FlowDb, sgStack []*FlowSubgraph) (string, int, bool) {
+func parseFlowNodeAtom(line string, pos int, db *flowDb, sgStack []*flowSubgraph) (string, int, bool) {
 	start := pos
 	for pos < len(line) {
 		c := line[pos]
@@ -152,7 +152,7 @@ func parseFlowNodeAtom(line string, pos int, db *FlowDb, sgStack []*FlowSubgraph
 	if strings.HasPrefix(line[pos:], ":::") {
 		cStart := pos + 3
 		cEnd := cStart
-		for cEnd < len(line) && (IsWord(rune(line[cEnd])) || line[cEnd] == '-' || line[cEnd] == ',') {
+		for cEnd < len(line) && (isWord(rune(line[cEnd])) || line[cEnd] == '-' || line[cEnd] == ',') {
 			cEnd++
 		}
 		for cls := range strings.SplitSeq(line[cStart:cEnd], ",") {
@@ -165,7 +165,7 @@ func parseFlowNodeAtom(line string, pos int, db *FlowDb, sgStack []*FlowSubgraph
 	return id, pos, true
 }
 
-func scanFlowNodeShape(s string, pos int) (string, string, FlowLabelType, int, bool) {
+func scanFlowNodeShape(s string, pos int) (string, string, flowLabelType, int, bool) {
 	type delim struct {
 		open  string
 		close string
@@ -201,7 +201,7 @@ func scanFlowNodeShape(s string, pos int) (string, string, FlowLabelType, int, b
 		lbl, lt := decodeFlowLabel(raw)
 		return d.shape, lbl, lt, closeIdx + len(d.close), true
 	}
-	return "", "", FlowLabelText, pos, false
+	return "", "", flowLabelText, pos, false
 }
 
 func findMatchingFlowClose(s string, start int, open, close string) int {
@@ -240,7 +240,7 @@ func findMatchingFlowClose(s string, start int, open, close string) int {
 	return -1
 }
 
-func applyFlowNodeMetadata(line string, pos int, node *FlowNode) (int, bool) {
+func applyFlowNodeMetadata(line string, pos int, node *flowNode) (int, bool) {
 	// Starts with "@{"
 	depth := 0
 	inQuote := false
@@ -276,7 +276,7 @@ func applyFlowNodeMetadata(line string, pos int, node *FlowNode) (int, bool) {
 	if end < 0 {
 		return pos, false
 	}
-	val, err := ParseYAML(line[pos+1 : end])
+	val, err := parseYAML(line[pos+1 : end])
 	if err != nil {
 		return end, true
 	}
@@ -285,7 +285,7 @@ func applyFlowNodeMetadata(line string, pos int, node *FlowNode) (int, bool) {
 		return end, true
 	}
 	if s, ok := getMapStr(m, "shape"); ok {
-		node.ShapeType = CanonicalFlowShape(s)
+		node.ShapeType = canonicalFlowShape(s)
 	}
 	if s, ok := getMapStr(m, "label"); ok {
 		lbl, lt := decodeFlowLabel(s)
@@ -328,14 +328,14 @@ func applyFlowNodeMetadata(line string, pos int, node *FlowNode) (int, bool) {
 	return end, true
 }
 
-func decodeFlowLabel(raw string) (string, FlowLabelType) {
+func decodeFlowLabel(raw string) (string, flowLabelType) {
 	if strings.HasPrefix(raw, "\"`") && strings.HasSuffix(raw, "`\"") && len(raw) >= 4 {
-		return raw[2 : len(raw)-2], FlowLabelMarkdown
+		return raw[2 : len(raw)-2], flowLabelMarkdown
 	}
 	if strings.HasPrefix(raw, "\"") && strings.HasSuffix(raw, "\"") && len(raw) >= 2 {
-		return unquoteFlowText(raw), FlowLabelString
+		return unquoteFlowText(raw), flowLabelString
 	}
-	return raw, FlowLabelText
+	return raw, flowLabelText
 }
 
 func unquoteFlowText(s string) string {
@@ -350,8 +350,8 @@ func scanFlowArrow(line string, pos int) (parsedArrow, bool) {
 	p := pos
 
 	// Optional edge ID prefix: `e1@-->`
-	if idEnd := p; idEnd < len(line) && IsWord(rune(line[idEnd])) {
-		for idEnd < len(line) && (IsWord(rune(line[idEnd])) || line[idEnd] == '-') {
+	if idEnd := p; idEnd < len(line) && isWord(rune(line[idEnd])) {
+		for idEnd < len(line) && (isWord(rune(line[idEnd])) || line[idEnd] == '-') {
 			idEnd++
 		}
 		if idEnd < len(line) && line[idEnd] == '@' && (idEnd+1 >= len(line) || line[idEnd+1] != '{') {

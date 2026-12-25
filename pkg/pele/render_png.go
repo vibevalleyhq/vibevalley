@@ -15,7 +15,7 @@ import (
 )
 
 // RenderSVGToPNG rasterizes an SVG document to PNG bytes using oksvg & rasterx (pure Go, CGO_ENABLED=0).
-func RenderSVGToPNG(svg string, width, height int, bg color.RGBA) ([]byte, error) {
+func renderSVGToPNG(svg string, width, height int, bg color.RGBA) ([]byte, error) {
 	if width <= 0 {
 		width = 1
 	}
@@ -57,17 +57,17 @@ func (r *RenderResult) PNG(scale float64) ([]byte, error) {
 	bg := color.RGBA{R: 255, G: 255, B: 255, A: 255}
 	if r.Theme != nil {
 		pal := r.Theme.Palette()
-		if cr, cg, cb, ok := ParseHexRGB(pal.Bg); ok {
+		if cr, cg, cb, ok := parseHexRGB(pal.Bg); ok {
 			bg = color.RGBA{R: cr, G: cg, B: cb, A: 255}
 		}
 	}
-	return RenderSVGToPNG(r.SVG, w, h, bg)
+	return renderSVGToPNG(r.SVG, w, h, bg)
 }
 
 // sanitizeSVGForOKSVG strips XML/CSS features oksvg cannot parse (e.g. CSS var(), color-mix(), nested <svg> icons).
 func sanitizeSVGForOKSVG(svg string) string {
 	// Resolve any remaining CSS custom properties for CssVariables mode.
-	pal := LightPalette()
+	pal := lightPalette()
 	if strings.Contains(svg, "var(--") {
 		r := strings.NewReplacer(
 			"var(--_bg)", pal.Bg,

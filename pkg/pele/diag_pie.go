@@ -8,10 +8,10 @@ import (
 )
 
 func registerDiag_pie() {
-	RegisterBuiltin(FuncDiagramSpec{
+	registerBuiltin(funcDiagramSpec{
 		Type:    DiagramPie,
 		Section: "pie",
-		ParseFn: func(src string, ctx *ParseContext) (DiagramModel, *PeleError) {
+		ParseFn: func(src string, ctx *parseContext) (diagramModel, *Error) {
 			return parsePieModel(src, ctx)
 		},
 	})
@@ -30,7 +30,7 @@ type pieModel struct {
 
 func (m *pieModel) DiagramType() DiagramType { return DiagramPie }
 
-func parsePieModel(src string, ctx *ParseContext) (DiagramModel, *PeleError) {
+func parsePieModel(src string, ctx *parseContext) (diagramModel, *Error) {
 	m := &pieModel{title: ctx.Title}
 	started := false
 
@@ -51,16 +51,16 @@ func parsePieModel(src string, ctx *ParseContext) (DiagramModel, *PeleError) {
 				}
 				continue
 			}
-			return nil, SyntaxError(DiagramPie, src, 0, "Expected pie header", false, ctx.Origin)
+			return nil, syntaxError(DiagramPie, src, 0, "Expected pie header", false, ctx.Origin)
 		}
 		if strings.HasPrefix(line, "accTitle") {
-			if v := AccTitleValue(line); v != "" {
+			if v := accTitleValue(line); v != "" {
 				m.accTitle = v
 			}
 			continue
 		}
 		if strings.HasPrefix(line, "accDescr") {
-			if v := AccDescrValue(line); v != "" {
+			if v := accDescrValue(line); v != "" {
 				m.accDescr = v
 			}
 			continue
@@ -83,12 +83,12 @@ func parsePieModel(src string, ctx *ParseContext) (DiagramModel, *PeleError) {
 		}
 	}
 	if !started {
-		return nil, SyntaxError(DiagramPie, src, 0, "Expected pie header", false, ctx.Origin)
+		return nil, syntaxError(DiagramPie, src, 0, "Expected pie header", false, ctx.Origin)
 	}
 	return m, nil
 }
 
-func (m *pieModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
+func (m *pieModel) Render(ctx *renderContext) (intRendered, *Error) {
 	size := spOptFloat(ctx.Options.FontSize, 13.5)
 	small := size * 0.86
 	pad := spOptFloat(ctx.Options.Padding, 20.0)
@@ -98,7 +98,7 @@ func (m *pieModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 		total += s.value
 	}
 	if total <= 0 {
-		return ctx.Finish("pie", 220, 120, size, Accessible{AccTitle: m.accTitle, AccDescr: m.accDescr}, "", nil), nil
+		return ctx.Finish("pie", 220, 120, size, accessible{AccTitle: m.accTitle, AccDescr: m.accDescr}, "", nil), nil
 	}
 
 	const radius = 128.0
@@ -115,7 +115,7 @@ func (m *pieModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 
 		if len(m.slices) == 1 || sweep >= 2.0*math.Pi-1e-6 {
 			out.WriteString(fmt.Sprintf(`<circle class="pele-pie-slice" cx="%s" cy="%s" r="%s" fill="%s" stroke="%s" stroke-width="1.5"/>`,
-				Num(cx), Num(cy), Num(radius), col, ctx.Theme.Bg()))
+				intNum(cx), intNum(cy), intNum(radius), col, ctx.Theme.Bg()))
 		} else {
 			x1, y1 := cx+radius*math.Cos(ang), cy+radius*math.Sin(ang)
 			x2, y2 := cx+radius*math.Cos(ang+sweep), cy+radius*math.Sin(ang+sweep)
@@ -124,7 +124,7 @@ func (m *pieModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 				large = 1
 			}
 			d := fmt.Sprintf("M %s %s L %s %s A %s %s 0 %d 1 %s %s Z",
-				Num(cx), Num(cy), Num(x1), Num(y1), Num(radius), Num(radius), large, Num(x2), Num(y2))
+				intNum(cx), intNum(cy), intNum(x1), intNum(y1), intNum(radius), intNum(radius), large, intNum(x2), intNum(y2))
 			out.WriteString(fmt.Sprintf(`<path class="pele-pie-slice" d="%s" fill="%s" stroke="%s" stroke-width="1.5"/>`, d, col, ctx.Theme.Bg()))
 		}
 
@@ -133,24 +133,24 @@ func (m *pieModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 			mid := ang + sweep/2.0
 			lx, ly := cx+radius*0.64*math.Cos(mid), cy+radius*0.64*math.Sin(mid)
 			out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" text-anchor="middle" dominant-baseline="central" font-size="%s" font-weight="600" fill="%s">%d%%</text>`,
-				Num(lx), Num(ly), Num(small), ctx.Theme.Fg(), int(math.Round(frac*100))))
+				intNum(lx), intNum(ly), intNum(small), ctx.Theme.Fg(), int(math.Round(frac*100))))
 		}
 
 		// Legend row
 		ly := pad + 26.0 + float64(i)*24.0
 		legText := s.label
 		if m.showData {
-			legText = fmt.Sprintf("%s [%s]", s.label, Num(s.value))
+			legText = fmt.Sprintf("%s [%s]", s.label, intNum(s.value))
 		}
 		legendW = max(legendW, ctx.Measurer.Width(legText, small, TextStyleNone)+28.0)
-		out.WriteString(fmt.Sprintf(`<rect x="%s" y="%s" width="14" height="14" rx="3" fill="%s"/>`, Num(legendX), Num(ly-7), col))
+		out.WriteString(fmt.Sprintf(`<rect x="%s" y="%s" width="14" height="14" rx="3" fill="%s"/>`, intNum(legendX), intNum(ly-7), col))
 		out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" dominant-baseline="central" font-size="%s" fill="%s">%s</text>`,
-			Num(legendX+22), Num(ly), Num(small), ctx.Theme.Fg(), EscText(legText)))
+			intNum(legendX+22), intNum(ly), intNum(small), ctx.Theme.Fg(), escText(legText)))
 		ang += sweep
 	}
 
 	totalW := legendX + legendW + pad
 	totalH := max(cy+radius+8.0+pad, pad*2+float64(len(m.slices))*24.0+24.0)
-	titled := WithTitle(m.title, ctx.Measurer, size*1.15, pad, totalW, totalH, out.String(), ctx.Theme)
-	return ctx.Finish("pie", titled.Width, titled.Height, size, Accessible{AccTitle: m.accTitle, AccDescr: m.accDescr}, titled.Content, nil), nil
+	titled := withTitle(m.title, ctx.Measurer, size*1.15, pad, totalW, totalH, out.String(), ctx.Theme)
+	return ctx.Finish("pie", titled.Width, titled.Height, size, accessible{AccTitle: m.accTitle, AccDescr: m.accDescr}, titled.Content, nil), nil
 }

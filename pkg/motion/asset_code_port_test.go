@@ -19,7 +19,7 @@ func TestAssetCodeFullPortAll13Scenes(t *testing.T) {
 	if _, err := os.Stat(dir); err != nil {
 		t.Skipf("P932-asset-code not present: %v", err)
 	}
-	_ = WriteEnvDTS(dir)
+	_ = writeEnvDTS(dir)
 
 	t0 := time.Now()
 	proj, err := OpenProject(dir)

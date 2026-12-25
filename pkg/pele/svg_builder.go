@@ -7,13 +7,13 @@ import (
 	"strings"
 )
 
-func IsInvalidXMLChar(c rune) bool {
+func isInvalidXMLChar(c rune) bool {
 	return c <= 0x08 || c == 0x0b || c == 0x0c || (c >= 0x0e && c <= 0x1f) || c == 0x7f || c == 0xfffe || c == 0xffff
 }
 
-func HasInvalidXMLChar(text string) bool {
+func hasInvalidXMLChar(text string) bool {
 	for _, c := range text {
-		if IsInvalidXMLChar(c) {
+		if isInvalidXMLChar(c) {
 			return true
 		}
 	}
@@ -21,10 +21,10 @@ func HasInvalidXMLChar(text string) bool {
 }
 
 // Esc escapes text for XML and strips invalid XML control characters.
-func Esc(text string) string {
+func intEsc(text string) string {
 	needs := false
 	for _, c := range text {
-		if c == '&' || c == '<' || c == '>' || c == '"' || IsInvalidXMLChar(c) {
+		if c == '&' || c == '<' || c == '>' || c == '"' || isInvalidXMLChar(c) {
 			needs = true
 			break
 		}
@@ -45,7 +45,7 @@ func Esc(text string) string {
 		case '"':
 			out.WriteString("&quot;")
 		default:
-			if !IsInvalidXMLChar(ch) {
+			if !isInvalidXMLChar(ch) {
 				out.WriteRune(ch)
 			}
 		}
@@ -54,12 +54,12 @@ func Esc(text string) string {
 }
 
 // EscText decodes Mermaid/HTML entities first, then XML-escapes for display text.
-func EscText(text string) string {
-	return Esc(DecodeEntities(text))
+func escText(text string) string {
+	return intEsc(decodeEntities(text))
 }
 
 // Num formats coordinates rounded to two decimals matching Pele's num().
-func Num(value float64) string {
+func intNum(value float64) string {
 	n := math.Round(value * 100.0)
 	if n == 0 || math.IsNaN(n) || math.IsInf(n, 0) {
 		return "0"
@@ -84,7 +84,7 @@ func Num(value float64) string {
 	return strconv.FormatFloat(n/100.0, 'g', -1, 64)
 }
 
-func SpanStyle(style TextStyle, theme *SvgTheme) string {
+func spanStyle(style TextStyle, theme *SvgTheme) string {
 	var out strings.Builder
 	if style.Contains(TextStyleBold) {
 		out.WriteString(fmt.Sprintf(` font-weight="%s"`, theme.BoldWeight()))
@@ -106,7 +106,7 @@ func SpanStyle(style TextStyle, theme *SvgTheme) string {
 	return out.String()
 }
 
-func SharedStyle(label *Label) TextStyle {
+func sharedStyle(label *intLabel) TextStyle {
 	shared := TextStyleBold | TextStyleItalic | TextStyleMono
 	any := false
 	for _, line := range label.Lines {
@@ -124,7 +124,7 @@ func SharedStyle(label *Label) TextStyle {
 	return TextStyleNone
 }
 
-func TextStyleAttrs(attrs string, shared TextStyle, theme *SvgTheme) string {
+func textStyleAttrs(attrs string, shared TextStyle, theme *SvgTheme) string {
 	var out strings.Builder
 	out.WriteString(attrs)
 	if shared.Contains(TextStyleBold) && !strings.Contains(attrs, ` font-weight="`) {
@@ -161,7 +161,7 @@ type mathLook struct {
 
 func computeMathLook(attrs string) mathLook {
 	style, _ := extractSVGAttr(attrs, "style")
-	fill, ok := ExtractCSSProp(style, "fill")
+	fill, ok := extractCSSProp(style, "fill")
 	if !ok {
 		fill, _ = extractSVGAttr(attrs, "fill")
 	}
@@ -173,7 +173,7 @@ func computeMathLook(attrs string) mathLook {
 		}
 		return mathLook{halo: stroke, isHalo: true}
 	}
-	op, _ := ExtractCSSProp(style, "opacity")
+	op, _ := extractCSSProp(style, "opacity")
 	op = strings.TrimSpace(op)
 	var out strings.Builder
 	if fill != "" {
@@ -186,7 +186,7 @@ func computeMathLook(attrs string) mathLook {
 }
 
 // LabelSVG writes a measured label as pure SVG <text> / <tspan> centered on (cx, cy).
-func LabelSVG(label *Label, cx, cy float64, attrs string, theme *SvgTheme, icons IconResolver) string {
+func labelSVG(label *intLabel, cx, cy float64, attrs string, theme *SvgTheme, icons IconResolver) string {
 	if label == nil || len(label.Lines) == 0 {
 		return ""
 	}
@@ -198,13 +198,13 @@ func LabelSVG(label *Label, cx, cy float64, attrs string, theme *SvgTheme, icons
 		only := label.Lines[0][0]
 		if only.Icon == "" && only.Math == nil && only.Style.IsEmpty() {
 			return fmt.Sprintf(`<text%s x="%s" y="%s" text-anchor="middle">%s</text>`,
-				attrs, Num(cx), Num(top+lh/2.0+shift), Esc(only.Text))
+				attrs, intNum(cx), intNum(top+lh/2.0+shift), intEsc(only.Text))
 		}
 	}
 
-	shared := SharedStyle(label)
+	shared := sharedStyle(label)
 	var look *mathLook
-	resolvedAttrs := TextStyleAttrs(attrs, shared, theme)
+	resolvedAttrs := textStyleAttrs(attrs, shared, theme)
 	var body, extra strings.Builder
 
 	for i, line := range label.Lines {
@@ -226,7 +226,7 @@ func LabelSVG(label *Label, cx, cy float64, attrs string, theme *SvgTheme, icons
 			for _, span := range line {
 				if span.Math != nil {
 					boxAttrs := fmt.Sprintf(`x="%s" y="%s" width="%s" height="%s"`,
-						Num(x), Num(mid-span.Math.Height/2.0), Num(span.Math.Width), Num(span.Math.Height))
+						intNum(x), intNum(mid-span.Math.Height/2.0), intNum(span.Math.Width), intNum(span.Math.Height))
 					if look == nil {
 						l := computeMathLook(attrs)
 						look = &l
@@ -244,10 +244,10 @@ func LabelSVG(label *Label, cx, cy float64, attrs string, theme *SvgTheme, icons
 					}
 					extra.WriteString(fmt.Sprintf(
 						`<svg class="pele-icon" data-icon="%s" x="%s" y="%s" width="%s" height="%s" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">%s</svg>`,
-						EscText(span.Icon), Num(x), Num(mid-side/2.0), Num(side), Num(side), inner))
+						escText(span.Icon), intNum(x), intNum(mid-side/2.0), intNum(side), intNum(side), inner))
 				} else if span.Text != "" {
 					body.WriteString(fmt.Sprintf(`<tspan x="%s" y="%s" text-anchor="start"%s>%s</tspan>`,
-						Num(x), Num(y), SpanStyle(span.Style & ^shared, theme), Esc(span.Text)))
+						intNum(x), intNum(y), spanStyle(span.Style & ^shared, theme), intEsc(span.Text)))
 				}
 				x += span.Width
 			}
@@ -255,12 +255,12 @@ func LabelSVG(label *Label, cx, cy float64, attrs string, theme *SvgTheme, icons
 			for j, span := range line {
 				pos := ""
 				if j == 0 {
-					pos = fmt.Sprintf(` x="%s" y="%s"`, Num(cx), Num(y))
+					pos = fmt.Sprintf(` x="%s" y="%s"`, intNum(cx), intNum(y))
 				}
-				body.WriteString(fmt.Sprintf("<tspan%s%s>%s</tspan>", pos, SpanStyle(span.Style & ^shared, theme), Esc(span.Text)))
+				body.WriteString(fmt.Sprintf("<tspan%s%s>%s</tspan>", pos, spanStyle(span.Style & ^shared, theme), intEsc(span.Text)))
 			}
 			if len(line) == 0 {
-				body.WriteString(fmt.Sprintf(`<tspan x="%s" y="%s"> </tspan>`, Num(cx), Num(y)))
+				body.WriteString(fmt.Sprintf(`<tspan x="%s" y="%s"> </tspan>`, intNum(cx), intNum(y)))
 			}
 		}
 		top += h
@@ -268,24 +268,24 @@ func LabelSVG(label *Label, cx, cy float64, attrs string, theme *SvgTheme, icons
 	return fmt.Sprintf(`<text%s text-anchor="middle" xml:space="preserve">%s</text>%s`, resolvedAttrs, body.String(), extra.String())
 }
 
-func PushGroup(out *strings.Builder, class, body string) {
+func pushGroup(out *strings.Builder, class, body string) {
 	if body != "" {
 		out.WriteString(fmt.Sprintf(`<g class="%s">%s</g>`, class, body))
 	}
 }
 
-func RectBox(x, y, w, h float64) string {
-	return fmt.Sprintf(`x="%s" y="%s" width="%s" height="%s"`, Num(x), Num(y), Num(w), Num(h))
+func rectBox(x, y, w, h float64) string {
+	return fmt.Sprintf(`x="%s" y="%s" width="%s" height="%s"`, intNum(x), intNum(y), intNum(w), intNum(h))
 }
 
-func CircleBox(cx, cy, r float64) string {
-	return fmt.Sprintf(`cx="%s" cy="%s" r="%s"`, Num(cx), Num(cy), Num(r))
+func circleBox(cx, cy, r float64) string {
+	return fmt.Sprintf(`cx="%s" cy="%s" r="%s"`, intNum(cx), intNum(cy), intNum(r))
 }
 
-func XYAttrs(x, y float64) string {
-	return fmt.Sprintf(`x="%s" y="%s"`, Num(x), Num(y))
+func xyAttrs(x, y float64) string {
+	return fmt.Sprintf(`x="%s" y="%s"`, intNum(x), intNum(y))
 }
 
-func TranslateAttr(x, y float64) string {
-	return fmt.Sprintf(`transform="translate(%s,%s)"`, Num(x), Num(y))
+func translateAttr(x, y float64) string {
+	return fmt.Sprintf(`transform="translate(%s,%s)"`, intNum(x), intNum(y))
 }

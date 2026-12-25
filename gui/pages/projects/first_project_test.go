@@ -11,6 +11,7 @@ import (
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
+	"vibevalley.dev/vibevalley/pkg/git"
 	"vibevalley.dev/vibevalley/pkg/x/date"
 )
 
@@ -116,7 +117,7 @@ func TestTreeCountAndGitCommitTimestamp(t *testing.T) {
 		t.Fatalf("bad marks: %+v", marks)
 	}
 	repo := initTempGitRepoUX(t)
-	commits := parseRealGitCommits(repo, 1)
+	commits := git.Open(repo).Commits(1)
 	if len(commits) != 1 || commits[0].Author != "Tester" || commits[0].ShortHash == "" || commits[0].Hash == "" {
 		t.Fatalf("expected commit: %+v", commits)
 	}

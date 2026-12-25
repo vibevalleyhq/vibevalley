@@ -130,7 +130,7 @@ func TestProfileHeavyPlaybackBottlenecks(t *testing.T) {
 					}
 					fStart := time.Now()
 
-					var fr *ReactiveFrame
+					var fr *reactiveFrame
 					err := proj.reactiveRT.RunContext(context.Background(), func(rt *moejs.Runtime) error {
 						t0 := time.Now()
 						res, err := callReactiveFrame(rt, ts, false)

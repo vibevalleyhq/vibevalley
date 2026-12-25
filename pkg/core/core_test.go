@@ -284,34 +284,4 @@ func TestProcessAndGit(t *testing.T) {
 	if !errors.As(err, &pe) || !pe.IsCancelled() {
 		t.Fatalf("expected ProcessErrCancelled, got %v", err)
 	}
-
-	// Test porcelain v2 parser directly.
-	sample := "# branch.oid abc123\x00# branch.head main\x00# branch.upstream origin/main\x00# branch.ab +2 -1\x001 M. N... 100644 100644 100644 a b modified file.go\x00? untracked.txt\x00"
-	st, err := ParsePorcelainV2Z([]byte(sample))
-	if err != nil {
-		t.Fatalf("ParsePorcelainV2Z failed: %v", err)
-	}
-	if st.Head != "abc123" || st.Branch != "main" || st.Ahead != 2 || st.Behind != 1 || len(st.Entries) != 2 {
-		t.Fatalf("unexpected parsed git status: %+v", st)
-	}
-	if st.Entries[0].Path != "modified file.go" || st.Entries[0].Index != GitModified || st.Entries[1].Worktree != GitUntracked {
-		t.Fatalf("unexpected entries: %+v", st.Entries)
-	}
-
-	// Real temp git repo smoke test.
-	repoDir := t.TempDir()
-	if _, err := Command("git", "init", "-q").Dir(repoDir).Run(context.Background()); err != nil {
-		t.Skipf("git not available: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(repoDir, "hello.txt"), []byte("hi\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	repo := NewGitRepo(repoDir)
-	gst, err := repo.Status(context.Background())
-	if err != nil {
-		t.Fatalf("git status failed: %v", err)
-	}
-	if len(gst.Entries) != 1 || gst.Entries[0].Path != "hello.txt" || gst.Entries[0].Worktree != GitUntracked {
-		t.Fatalf("unexpected real git status: %+v", gst)
-	}
 }

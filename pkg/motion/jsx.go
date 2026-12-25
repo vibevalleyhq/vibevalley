@@ -10,7 +10,7 @@ import (
 // while preserving exact newline counts (1:1 line-number parity with the input).
 // Non-JSX TypeScript syntax (type annotations, generics, interfaces, arrow functions,
 // comments, strings, template literals, and regexes) is preserved verbatim for moejs.CompileTS.
-func TranspileTSX(src string) (out string, usedJSX bool) {
+func transpileTSX(src string) (out string, usedJSX bool) {
 	t := &tsxTranspiler{src: src, n: len(src)}
 	body := t.scanCode(0, false)
 	if !t.usedJSX {

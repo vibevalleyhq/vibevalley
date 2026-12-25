@@ -15,43 +15,8 @@ import (
 	"golang.org/x/tools/go/packages"
 )
 
-// GraphEdge represents a directed local package dependency From -> To.
-type GraphEdge struct {
-	From string `json:"from"`
-	To   string `json:"to"`
-}
-
-// GraphNodeMetrics summarizes coupling and blast-radius metrics for one package node.
-type GraphNodeMetrics struct {
-	Package    string  `json:"package"`
-	Subsystem  string  `json:"subsystem,omitempty"`
-	FanIn      int     `json:"fanIn"`
-	FanOut     int     `json:"fanOut"`
-	BlastCount int     `json:"blastCount"`
-	BlastRatio float64 `json:"blastRatio"`
-	Reachable  bool    `json:"reachable"`
-}
-
-// SubsystemCycle describes a strongly connected component or bidirectional pair among subsystems.
-type SubsystemCycle struct {
-	Key        string      `json:"key"`
-	Subsystems []string    `json:"subsystems"`
-	SampleEdge []GraphEdge `json:"sampleEdges"`
-	EdgeCount  int         `json:"edgeCount"`
-}
-
-// DepGraph holds the repository's directed package dependency graph and derived coupling metrics.
-type DepGraph struct {
-	Module          string                      `json:"module"`
-	Nodes           []string                    `json:"nodes"`
-	Edges           []GraphEdge                 `json:"edges"`
-	NodeMetrics     map[string]GraphNodeMetrics `json:"nodeMetrics"`
-	Unreachable     []string                    `json:"unreachable,omitempty"`
-	SubsystemCycles []SubsystemCycle            `json:"subsystemCycles,omitempty"`
-}
-
 // RegisterTopologyRules registers the built-in topology and cycle rules into reg.
-func RegisterTopologyRules(reg *Registry) {
+func registerTopologyRulesCore(reg *Registry) {
 	reg.Register(
 		RuleSpec{ID: "zero-cgo", Dimension: DimTopology, Scope: "all packages + build-tagged files + transitive deps", Description: `Forbids import "C" and CgoFiles across direct, build-tagged, and transitive dependencies.`},
 		RuleSpec{ID: "banned-dep", Dimension: DimTopology, Scope: "all packages", Description: "Forbids banned third-party dependencies listed in cse.toml."},
@@ -64,7 +29,7 @@ func RegisterTopologyRules(reg *Registry) {
 }
 
 // BuildDepGraphFromPackages computes DepGraph directly from preloaded go/packages.
-func BuildDepGraphFromPackages(snap *Snapshot, cfg Config) DepGraph {
+func buildDepGraphFromPackagesCore(snap *Snapshot, cfg Config) DepGraph {
 	adj := make(map[string][]string)
 	for _, pkg := range snap.Packages {
 		from := RelPkg(pkg.PkgPath, snap.ModulePrefix)
@@ -88,7 +53,7 @@ func BuildDepGraphFromPackages(snap *Snapshot, cfg Config) DepGraph {
 }
 
 // BuildDepGraphFast computes DepGraph via `go list -json` for standalone `cse graph`.
-func BuildDepGraphFast(root string, patterns []string, cfg Config) (DepGraph, error) {
+func buildDepGraphFastCore(root string, patterns []string, cfg Config) (DepGraph, error) {
 	if len(patterns) == 0 {
 		patterns = DefaultPatterns
 	}
@@ -193,7 +158,7 @@ func finalizeDepGraph(mod string, adj map[string][]string, cfg Config, checkReac
 		Edges:           edges,
 		NodeMetrics:     metrics,
 		Unreachable:     unreachable,
-		SubsystemCycles: detectSubsystemCycles(edges, cfg.PackageDocs, cfg.Topology.CompositionRoots),
+		SubsystemCycles: detectSubsystemCycles(edges, cfg.PackageDocs, cfg.Topology.CompositionRoots, cfg.Layers),
 	}
 }
 
@@ -262,7 +227,7 @@ func reverseBlastCount(start string, rev map[string][]string) int {
 }
 
 // SubsystemOfPackage maps relPkg to its owning subsystem basename via longest prefix in packageDocs.
-func SubsystemOfPackage(relPkg string, packageDocs map[string]string) string {
+func subsystemOfPackageCore(relPkg string, packageDocs map[string]string) string {
 	bestKey := ""
 	bestDoc := ""
 	for k, doc := range packageDocs {
@@ -277,8 +242,10 @@ func SubsystemOfPackage(relPkg string, packageDocs map[string]string) string {
 	return strings.TrimSuffix(filepath.Base(bestDoc), ".md")
 }
 
-// detectSubsystemCycles runs Tarjan SCC over the non-composition-root subsystem dependency graph.
-func detectSubsystemCycles(edges []GraphEdge, packageDocs map[string]string, compRoots []string) []SubsystemCycle {
+// detectSubsystemCycles runs Tarjan SCC over same-layer non-composition-root subsystem edges.
+// Cross-layer direction is strictly enforced by layer-dag, so partitioning by architectural layer
+// prevents vertical subsystem docs (spanning Ring 0..L3) from creating false topological cycles.
+func detectSubsystemCycles(edges []GraphEdge, packageDocs map[string]string, compRoots []string, layers LayerMapConfig) []SubsystemCycle {
 	if len(packageDocs) == 0 {
 		return nil
 	}
@@ -289,6 +256,9 @@ func detectSubsystemCycles(edges []GraphEdge, packageDocs map[string]string, com
 
 	for _, e := range edges {
 		if matchesAnyPrefix(e.From, compRoots) {
+			continue
+		}
+		if layerOfPackage(e.From, layers) != layerOfPackage(e.To, layers) {
 			continue
 		}
 		sa := SubsystemOfPackage(e.From, packageDocs)
@@ -398,7 +368,7 @@ func tarjanSCC(nodes map[string]bool, adj map[string][]string) [][]string {
 }
 
 // CheckTopology evaluates zero-CGO, banned deps, declarative DAG/isolation rules, and dead packages.
-func CheckTopology(snap *Snapshot, graph DepGraph, cfg Config) []Finding {
+func checkTopologyCore(snap *Snapshot, graph DepGraph, cfg Config) []Finding {
 	var findings []Finding
 	for _, pkg := range snap.Packages {
 		findings = append(findings, checkPackageZeroCGO(pkg, snap.AbsRoot)...)
@@ -416,7 +386,42 @@ func CheckTopology(snap *Snapshot, graph DepGraph, cfg Config) []Finding {
 			Fix:       "Delete the dead package, wire it into an active command/service, or list it under [topology].test_support_packages if test-only.",
 		})
 	}
+	for _, cyc := range graph.SubsystemCycles {
+		findings = append(findings, Finding{
+			Rule:      "subsystem-cycle",
+			Dimension: DimTopology,
+			File:      cyc.Key,
+			Message:   fmt.Sprintf("same-layer subsystem cycle %q (%d cross-subsystem edges)", cyc.Key, cyc.EdgeCount),
+			Fix:       "Break bidirectional same-layer dependencies so peer subsystems form a strict DAG.",
+		})
+	}
 	return findings
+}
+
+func layerOfPackage(relPkg string, layers LayerMapConfig) string {
+	groups := []struct {
+		name     string
+		prefixes []string
+	}{
+		{"ring0", layers.Ring0Kit},
+		{"l0", layers.L0Pure},
+		{"l1", layers.L1Leaves},
+		{"l2", layers.L2Storage},
+		{"l3_domain", layers.L3Domains},
+		{"l3_client", layers.L3Clients},
+		{"l4", layers.L4Entrypoints},
+	}
+	bestLen := 0
+	bestName := ""
+	for _, g := range groups {
+		for _, p := range g.prefixes {
+			if IsPkgOrSub(relPkg, p) && len(p) > bestLen {
+				bestLen = len(p)
+				bestName = g.name
+			}
+		}
+	}
+	return bestName
 }
 
 func checkPackageZeroCGO(pkg *packages.Package, absRoot string) []Finding {

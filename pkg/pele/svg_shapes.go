@@ -6,195 +6,195 @@ import (
 	"vibevalley.dev/vibevalley/pkg/pele/layout"
 )
 
-type ShapeKind uint8
+type shapeKind uint8
 
 const (
-	ShapeRect ShapeKind = iota
-	ShapeRounded
-	ShapeStadium
-	ShapeFrRect
-	ShapeCyl
-	ShapeCircle
-	ShapeDblCirc
-	ShapeEllipse
-	ShapeDiam
-	ShapeHex
-	ShapeOdd
-	ShapeLeanR
-	ShapeLeanL
-	ShapeTrapB
-	ShapeTrapT
-	ShapeText
-	ShapeSmCirc
-	ShapeFCirc
-	ShapeFrCirc
-	ShapeFork
-	ShapeNotchRect
-	ShapeLinRect
-	ShapeDivRect
-	ShapeWinPane
-	ShapeTri
-	ShapeFlipTri
-	ShapeSlRect
-	ShapeNotchPent
-	ShapeHourglass
-	ShapeDelay
-	ShapeHCyl
-	ShapeCrossCirc
-	ShapeStRect
-	ShapeDoc
-	ShapeFlag
-	ShapeDatastore
-	ShapeFolder
-	ShapeBucket
-	ShapeConsole
-	ShapeBrowser
-	ShapePerson
-	ShapeBang
-	ShapeCloud
-	ShapeBrace
-	ShapeBraceR
-	ShapeBraces
-	ShapeBolt
-	ShapeLinCyl
-	ShapeCurvTrap
-	ShapeDocs
-	ShapeBowRect
-	ShapeTagRect
-	ShapeTagDoc
-	ShapeLinDoc
-	ShapeCollapsedGroup
+	shapeRect shapeKind = iota
+	shapeRounded
+	shapeStadium
+	shapeFrRect
+	shapeCyl
+	shapeCircle
+	shapeDblCirc
+	shapeEllipse
+	shapeDiam
+	shapeHex
+	shapeOdd
+	shapeLeanR
+	shapeLeanL
+	shapeTrapB
+	shapeTrapT
+	shapeText
+	shapeSmCirc
+	shapeFCirc
+	shapeFrCirc
+	shapeFork
+	shapeNotchRect
+	shapeLinRect
+	shapeDivRect
+	shapeWinPane
+	shapeTri
+	shapeFlipTri
+	shapeSlRect
+	shapeNotchPent
+	shapeHourglass
+	shapeDelay
+	shapeHCyl
+	shapeCrossCirc
+	shapeStRect
+	shapeDoc
+	shapeFlag
+	shapeDatastore
+	shapeFolder
+	shapeBucket
+	shapeConsole
+	shapeBrowser
+	shapePerson
+	shapeBang
+	shapeCloud
+	shapeBrace
+	shapeBraceR
+	shapeBraces
+	shapeBolt
+	shapeLinCyl
+	shapeCurvTrap
+	shapeDocs
+	shapeBowRect
+	shapeTagRect
+	shapeTagDoc
+	shapeLinDoc
+	shapeCollapsedGroup
 )
 
-func ShapeKindFromCanonical(name string) ShapeKind {
+func shapeKindFromCanonical(name string) shapeKind {
 	switch name {
 	case "rect":
-		return ShapeRect
+		return shapeRect
 	case "rounded":
-		return ShapeRounded
+		return shapeRounded
 	case "stadium":
-		return ShapeStadium
+		return shapeStadium
 	case "fr-rect":
-		return ShapeFrRect
+		return shapeFrRect
 	case "cyl":
-		return ShapeCyl
+		return shapeCyl
 	case "circle":
-		return ShapeCircle
+		return shapeCircle
 	case "dbl-circ":
-		return ShapeDblCirc
+		return shapeDblCirc
 	case "ellipse":
-		return ShapeEllipse
+		return shapeEllipse
 	case "diam":
-		return ShapeDiam
+		return shapeDiam
 	case "hex":
-		return ShapeHex
+		return shapeHex
 	case "odd":
-		return ShapeOdd
+		return shapeOdd
 	case "lean-r":
-		return ShapeLeanR
+		return shapeLeanR
 	case "lean-l":
-		return ShapeLeanL
+		return shapeLeanL
 	case "trap-b":
-		return ShapeTrapB
+		return shapeTrapB
 	case "trap-t":
-		return ShapeTrapT
+		return shapeTrapT
 	case "text":
-		return ShapeText
+		return shapeText
 	case "sm-circ":
-		return ShapeSmCirc
+		return shapeSmCirc
 	case "f-circ":
-		return ShapeFCirc
+		return shapeFCirc
 	case "fr-circ":
-		return ShapeFrCirc
+		return shapeFrCirc
 	case "fork":
-		return ShapeFork
+		return shapeFork
 	case "notch-rect":
-		return ShapeNotchRect
+		return shapeNotchRect
 	case "lin-rect":
-		return ShapeLinRect
+		return shapeLinRect
 	case "div-rect":
-		return ShapeDivRect
+		return shapeDivRect
 	case "win-pane":
-		return ShapeWinPane
+		return shapeWinPane
 	case "tri":
-		return ShapeTri
+		return shapeTri
 	case "flip-tri":
-		return ShapeFlipTri
+		return shapeFlipTri
 	case "sl-rect":
-		return ShapeSlRect
+		return shapeSlRect
 	case "notch-pent":
-		return ShapeNotchPent
+		return shapeNotchPent
 	case "hourglass":
-		return ShapeHourglass
+		return shapeHourglass
 	case "delay":
-		return ShapeDelay
+		return shapeDelay
 	case "h-cyl":
-		return ShapeHCyl
+		return shapeHCyl
 	case "cross-circ":
-		return ShapeCrossCirc
+		return shapeCrossCirc
 	case "st-rect":
-		return ShapeStRect
+		return shapeStRect
 	case "doc":
-		return ShapeDoc
+		return shapeDoc
 	case "flag":
-		return ShapeFlag
+		return shapeFlag
 	case "datastore":
-		return ShapeDatastore
+		return shapeDatastore
 	case "folder":
-		return ShapeFolder
+		return shapeFolder
 	case "bucket":
-		return ShapeBucket
+		return shapeBucket
 	case "console":
-		return ShapeConsole
+		return shapeConsole
 	case "browser":
-		return ShapeBrowser
+		return shapeBrowser
 	case "person":
-		return ShapePerson
+		return shapePerson
 	case "bang":
-		return ShapeBang
+		return shapeBang
 	case "cloud":
-		return ShapeCloud
+		return shapeCloud
 	case "brace":
-		return ShapeBrace
+		return shapeBrace
 	case "brace-r":
-		return ShapeBraceR
+		return shapeBraceR
 	case "braces":
-		return ShapeBraces
+		return shapeBraces
 	case "bolt":
-		return ShapeBolt
+		return shapeBolt
 	case "lin-cyl":
-		return ShapeLinCyl
+		return shapeLinCyl
 	case "curv-trap":
-		return ShapeCurvTrap
+		return shapeCurvTrap
 	case "docs":
-		return ShapeDocs
+		return shapeDocs
 	case "bow-rect":
-		return ShapeBowRect
+		return shapeBowRect
 	case "tag-rect":
-		return ShapeTagRect
+		return shapeTagRect
 	case "tag-doc":
-		return ShapeTagDoc
+		return shapeTagDoc
 	case "lin-doc":
-		return ShapeLinDoc
+		return shapeLinDoc
 	case "collapsedGroup":
-		return ShapeCollapsedGroup
+		return shapeCollapsedGroup
 	default:
-		return ShapeRect
+		return shapeRect
 	}
 }
 
-func ShapeHasLabel(shape ShapeKind) bool {
+func shapeHasLabel(shape shapeKind) bool {
 	switch shape {
-	case ShapeSmCirc, ShapeFCirc, ShapeFrCirc, ShapeFork, ShapeHourglass, ShapeCrossCirc, ShapeBolt:
+	case shapeSmCirc, shapeFCirc, shapeFrCirc, shapeFork, shapeHourglass, shapeCrossCirc, shapeBolt:
 		return false
 	default:
 		return true
 	}
 }
 
-func ShapeFilled(shape ShapeKind) bool {
+func shapeFilled(shape shapeKind) bool {
 	switch shape {
-	case ShapeText, ShapeBrace, ShapeBraceR, ShapeBraces:
+	case shapeText, shapeBrace, shapeBraceR, shapeBraces:
 		return false
 	default:
 		return true
@@ -202,12 +202,12 @@ func ShapeFilled(shape ShapeKind) bool {
 }
 
 const (
-	ShapePadX   = 18.0
-	ShapePadY   = 12.0
+	shapePadX   = 18.0
+	shapePadY   = 12.0
 	shapeCorner = 12.0
 )
 
-type ShapeSize struct {
+type shapeSize struct {
 	W  float64
 	H  float64
 	DY float64
@@ -233,195 +233,195 @@ func capInset(w float64, side int32, t float64) float64 {
 	return shapeBulge(t, w/2.0, ry)
 }
 
-func triSize(tw, th float64, flip bool) ShapeSize {
+func triSize(tw, th float64, flip bool) shapeSize {
 	w := math.Max(1.6*tw+40.0, 80.0)
 	h := (th + 10.0) / (1.0 - (tw+8.0)/w)
 	dy := h/2.0 - 10.0 - th/2.0
 	if flip {
 		dy = -dy
 	}
-	return ShapeSize{W: w, H: h, DY: dy}
+	return shapeSize{W: w, H: h, DY: dy}
 }
 
-func boxSize(tw, th float64) ShapeSize {
-	return ShapeSize{W: math.Max(tw+2.0*ShapePadX, 2.0*ShapePadX+12.0), H: th + 2.0*ShapePadY}
+func boxSize(tw, th float64) shapeSize {
+	return shapeSize{W: math.Max(tw+2.0*shapePadX, 2.0*shapePadX+12.0), H: th + 2.0*shapePadY}
 }
 
-func CalcShapeSize(shape ShapeKind, tw, th float64) ShapeSize {
+func calcShapeSize(shape shapeKind, tw, th float64) shapeSize {
 	switch shape {
-	case ShapeRect, ShapeRounded, ShapeNotchRect, ShapeDatastore, ShapeTagRect:
+	case shapeRect, shapeRounded, shapeNotchRect, shapeDatastore, shapeTagRect:
 		return boxSize(tw, th)
-	case ShapeStadium:
-		h := th + 2.0*ShapePadY
-		return ShapeSize{W: tw + h*0.5 + 2.0*ShapePadX - 8.0, H: h}
-	case ShapeFrRect:
-		return ShapeSize{W: tw + 2.0*ShapePadX + 16.0, H: th + 2.0*ShapePadY}
-	case ShapeCyl:
-		w := math.Max(tw+2.0*ShapePadX, 56.0)
+	case shapeStadium:
+		h := th + 2.0*shapePadY
+		return shapeSize{W: tw + h*0.5 + 2.0*shapePadX - 8.0, H: h}
+	case shapeFrRect:
+		return shapeSize{W: tw + 2.0*shapePadX + 16.0, H: th + 2.0*shapePadY}
+	case shapeCyl:
+		w := math.Max(tw+2.0*shapePadX, 56.0)
 		ry := math.Max(6.0, math.Min(12.0, w/14.0))
-		return ShapeSize{W: w, H: th + 2.0*ShapePadY + 2.0*ry, DY: ry / 2.0}
-	case ShapeCircle:
+		return shapeSize{W: w, H: th + 2.0*shapePadY + 2.0*ry, DY: ry / 2.0}
+	case shapeCircle:
 		d := math.Max(math.Hypot(tw, th)+16.0, 44.0)
-		return ShapeSize{W: d, H: d}
-	case ShapeDblCirc:
+		return shapeSize{W: d, H: d}
+	case shapeDblCirc:
 		d := math.Max(math.Hypot(tw, th)+26.0, 54.0)
-		return ShapeSize{W: d, H: d}
-	case ShapeEllipse:
-		return ShapeSize{W: tw*1.3 + 2.0*ShapePadX, H: th*1.2 + 2.0*ShapePadY}
-	case ShapeDiam:
+		return shapeSize{W: d, H: d}
+	case shapeEllipse:
+		return shapeSize{W: tw*1.3 + 2.0*shapePadX, H: th*1.2 + 2.0*shapePadY}
+	case shapeDiam:
 		a := tw + 16.0
 		b := th + 8.0
-		return ShapeSize{W: a + 1.6*b, H: a/1.6 + b}
-	case ShapeHex, ShapeLeanR, ShapeLeanL, ShapeTrapB, ShapeTrapT:
-		h := th + 2.0*ShapePadY
-		return ShapeSize{W: tw + 2.0*ShapePadX + h/2.0, H: h}
-	case ShapeOdd, ShapeDelay:
-		h := th + 2.0*ShapePadY
-		return ShapeSize{W: tw + 2.0*ShapePadX + h/4.0, H: h}
-	case ShapeText:
-		return ShapeSize{W: tw + 8.0, H: th + 8.0}
-	case ShapeSmCirc, ShapeFCirc:
-		return ShapeSize{W: 14.0, H: 14.0}
-	case ShapeFrCirc:
-		return ShapeSize{W: 18.0, H: 18.0}
-	case ShapeFork:
-		return ShapeSize{W: 72.0, H: 8.0}
-	case ShapeLinRect:
-		return ShapeSize{W: tw + 2.0*ShapePadX + 8.0, H: th + 2.0*ShapePadY}
-	case ShapeDivRect:
-		return ShapeSize{W: tw + 2.0*ShapePadX, H: th + 2.0*ShapePadY + 8.0, DY: 4.0}
-	case ShapeWinPane:
-		return ShapeSize{W: tw + 2.0*ShapePadX + 8.0, H: th + 2.0*ShapePadY + 8.0, DY: 4.0}
-	case ShapeTri:
+		return shapeSize{W: a + 1.6*b, H: a/1.6 + b}
+	case shapeHex, shapeLeanR, shapeLeanL, shapeTrapB, shapeTrapT:
+		h := th + 2.0*shapePadY
+		return shapeSize{W: tw + 2.0*shapePadX + h/2.0, H: h}
+	case shapeOdd, shapeDelay:
+		h := th + 2.0*shapePadY
+		return shapeSize{W: tw + 2.0*shapePadX + h/4.0, H: h}
+	case shapeText:
+		return shapeSize{W: tw + 8.0, H: th + 8.0}
+	case shapeSmCirc, shapeFCirc:
+		return shapeSize{W: 14.0, H: 14.0}
+	case shapeFrCirc:
+		return shapeSize{W: 18.0, H: 18.0}
+	case shapeFork:
+		return shapeSize{W: 72.0, H: 8.0}
+	case shapeLinRect:
+		return shapeSize{W: tw + 2.0*shapePadX + 8.0, H: th + 2.0*shapePadY}
+	case shapeDivRect:
+		return shapeSize{W: tw + 2.0*shapePadX, H: th + 2.0*shapePadY + 8.0, DY: 4.0}
+	case shapeWinPane:
+		return shapeSize{W: tw + 2.0*shapePadX + 8.0, H: th + 2.0*shapePadY + 8.0, DY: 4.0}
+	case shapeTri:
 		return triSize(tw, th, false)
-	case ShapeFlipTri:
+	case shapeFlipTri:
 		return triSize(tw, th, true)
-	case ShapeSlRect:
-		return ShapeSize{W: tw + 2.0*ShapePadX, H: th + 2.0*ShapePadY + 10.0, DY: 5.0}
-	case ShapeNotchPent:
-		return ShapeSize{W: tw + 2.0*ShapePadX, H: th + 2.0*ShapePadY}
-	case ShapeHourglass:
-		return ShapeSize{W: 32.0, H: 40.0}
-	case ShapeHCyl:
-		h := th + 2.0*ShapePadY
+	case shapeSlRect:
+		return shapeSize{W: tw + 2.0*shapePadX, H: th + 2.0*shapePadY + 10.0, DY: 5.0}
+	case shapeNotchPent:
+		return shapeSize{W: tw + 2.0*shapePadX, H: th + 2.0*shapePadY}
+	case shapeHourglass:
+		return shapeSize{W: 32.0, H: 40.0}
+	case shapeHCyl:
+		h := th + 2.0*shapePadY
 		rx := math.Min(h/4.0, 12.0)
-		return ShapeSize{W: tw + 2.0*ShapePadX + 2.0*rx, H: h}
-	case ShapeCrossCirc:
-		return ShapeSize{W: 44.0, H: 44.0}
-	case ShapeStRect:
-		return ShapeSize{W: tw + 2.0*ShapePadX + 8.0, H: th + 2.0*ShapePadY + 8.0, DY: 4.0}
-	case ShapeDoc, ShapeTagDoc:
-		return ShapeSize{W: tw + 2.0*ShapePadX, H: th + 2.0*ShapePadY + 10.0, DY: -5.0}
-	case ShapeFlag:
-		return ShapeSize{W: tw + 2.0*ShapePadX, H: th + 2.0*ShapePadY + 16.0}
-	case ShapeFolder:
-		return ShapeSize{W: math.Max(tw+2.0*ShapePadX, 64.0), H: th + 2.0*ShapePadY + 8.0, DY: 4.0}
-	case ShapeBucket:
-		return ShapeSize{W: tw + 2.0*ShapePadX + 20.0, H: th + 2.0*ShapePadY + 10.0, DY: 3.0}
-	case ShapeConsole, ShapeBrowser:
-		return ShapeSize{W: math.Max(tw+2.0*ShapePadX, 72.0), H: th + 2.0*ShapePadY + 12.0, DY: 6.0}
-	case ShapePerson:
-		return ShapeSize{W: math.Max(tw+2.0*ShapePadX, 56.0), H: th + 2.0*ShapePadY + 26.0, DY: 13.0}
-	case ShapeBang:
-		return ShapeSize{W: tw + 2.0*ShapePadX + 28.0, H: th + 2.0*ShapePadY + 24.0}
-	case ShapeCloud:
-		return ShapeSize{W: tw + 2.0*ShapePadX + 32.0, H: th + 2.0*ShapePadY + 24.0}
-	case ShapeBrace, ShapeBraceR:
-		return ShapeSize{W: tw + 2.0*ShapePadX + 12.0, H: th + 2.0*ShapePadY}
-	case ShapeBraces:
-		return ShapeSize{W: tw + 2.0*ShapePadX + 24.0, H: th + 2.0*ShapePadY}
-	case ShapeBolt:
-		return ShapeSize{W: 36.0, H: 56.0}
-	case ShapeLinCyl:
-		w := math.Max(tw+2.0*ShapePadX, 56.0)
+		return shapeSize{W: tw + 2.0*shapePadX + 2.0*rx, H: h}
+	case shapeCrossCirc:
+		return shapeSize{W: 44.0, H: 44.0}
+	case shapeStRect:
+		return shapeSize{W: tw + 2.0*shapePadX + 8.0, H: th + 2.0*shapePadY + 8.0, DY: 4.0}
+	case shapeDoc, shapeTagDoc:
+		return shapeSize{W: tw + 2.0*shapePadX, H: th + 2.0*shapePadY + 10.0, DY: -5.0}
+	case shapeFlag:
+		return shapeSize{W: tw + 2.0*shapePadX, H: th + 2.0*shapePadY + 16.0}
+	case shapeFolder:
+		return shapeSize{W: math.Max(tw+2.0*shapePadX, 64.0), H: th + 2.0*shapePadY + 8.0, DY: 4.0}
+	case shapeBucket:
+		return shapeSize{W: tw + 2.0*shapePadX + 20.0, H: th + 2.0*shapePadY + 10.0, DY: 3.0}
+	case shapeConsole, shapeBrowser:
+		return shapeSize{W: math.Max(tw+2.0*shapePadX, 72.0), H: th + 2.0*shapePadY + 12.0, DY: 6.0}
+	case shapePerson:
+		return shapeSize{W: math.Max(tw+2.0*shapePadX, 56.0), H: th + 2.0*shapePadY + 26.0, DY: 13.0}
+	case shapeBang:
+		return shapeSize{W: tw + 2.0*shapePadX + 28.0, H: th + 2.0*shapePadY + 24.0}
+	case shapeCloud:
+		return shapeSize{W: tw + 2.0*shapePadX + 32.0, H: th + 2.0*shapePadY + 24.0}
+	case shapeBrace, shapeBraceR:
+		return shapeSize{W: tw + 2.0*shapePadX + 12.0, H: th + 2.0*shapePadY}
+	case shapeBraces:
+		return shapeSize{W: tw + 2.0*shapePadX + 24.0, H: th + 2.0*shapePadY}
+	case shapeBolt:
+		return shapeSize{W: 36.0, H: 56.0}
+	case shapeLinCyl:
+		w := math.Max(tw+2.0*shapePadX, 56.0)
 		ry := math.Max(6.0, math.Min(12.0, w/14.0))
-		return ShapeSize{W: w, H: th + 2.0*ShapePadY + 2.0*ry + 8.0, DY: ry/2.0 + 4.0}
-	case ShapeCurvTrap:
-		h := th + 2.0*ShapePadY
-		return ShapeSize{W: tw + 2.0*ShapePadX + h*0.6, H: h}
-	case ShapeDocs:
-		return ShapeSize{W: tw + 2.0*ShapePadX + 8.0, H: th + 2.0*ShapePadY + 18.0, DY: -1.0}
-	case ShapeBowRect:
-		h := th + 2.0*ShapePadY
-		return ShapeSize{W: tw + 2.0*ShapePadX + h*0.4, H: h}
-	case ShapeLinDoc:
-		return ShapeSize{W: tw + 2.0*ShapePadX + 8.0, H: th + 2.0*ShapePadY + 10.0, DY: -5.0}
-	case ShapeCollapsedGroup:
-		return ShapeSize{W: tw + 2.0*ShapePadX + 8.0, H: th + 2.0*ShapePadY + 8.0, DY: -2.0}
+		return shapeSize{W: w, H: th + 2.0*shapePadY + 2.0*ry + 8.0, DY: ry/2.0 + 4.0}
+	case shapeCurvTrap:
+		h := th + 2.0*shapePadY
+		return shapeSize{W: tw + 2.0*shapePadX + h*0.6, H: h}
+	case shapeDocs:
+		return shapeSize{W: tw + 2.0*shapePadX + 8.0, H: th + 2.0*shapePadY + 18.0, DY: -1.0}
+	case shapeBowRect:
+		h := th + 2.0*shapePadY
+		return shapeSize{W: tw + 2.0*shapePadX + h*0.4, H: h}
+	case shapeLinDoc:
+		return shapeSize{W: tw + 2.0*shapePadX + 8.0, H: th + 2.0*shapePadY + 10.0, DY: -5.0}
+	case shapeCollapsedGroup:
+		return shapeSize{W: tw + 2.0*shapePadX + 8.0, H: th + 2.0*shapePadY + 8.0, DY: -2.0}
 	default:
 		return boxSize(tw, th)
 	}
 }
 
-func ShapeInset(shape ShapeKind, w, h float64, side int32, t float64) float64 {
+func shapeInset(shape shapeKind, w, h float64, side int32, t float64) float64 {
 	switch shape {
-	case ShapeStadium:
+	case shapeStadium:
 		if (side & 1) != 0 {
 			return shapeBulge(t, h/2.0, h/2.0)
 		}
 		return 0
-	case ShapeCyl, ShapeLinCyl:
+	case shapeCyl, shapeLinCyl:
 		return capInset(w, side, t)
-	case ShapeCircle, ShapeDblCirc, ShapeEllipse, ShapeSmCirc, ShapeFCirc, ShapeFrCirc, ShapeCrossCirc:
+	case shapeCircle, shapeDblCirc, shapeEllipse, shapeSmCirc, shapeFCirc, shapeFrCirc, shapeCrossCirc:
 		return roundInset(w, h, side, t)
-	case ShapeDiam:
+	case shapeDiam:
 		if (side & 1) != 0 {
 			return (math.Abs(t) * w) / h
 		}
 		return (math.Abs(t) * h) / w
-	case ShapeHex:
+	case shapeHex:
 		if (side & 1) != 0 {
 			return math.Abs(t) / 2.0
 		}
 		return 0
-	case ShapeOdd:
+	case shapeOdd:
 		if side == 3 {
 			return h / 4.0
 		}
 		return 0
-	case ShapeLeanR, ShapeLeanL, ShapeTrapB, ShapeTrapT:
+	case shapeLeanR, shapeLeanL, shapeTrapB, shapeTrapT:
 		if (side & 1) != 0 {
 			return h / 8.0
 		}
 		return 0
-	case ShapeTri, ShapeFlipTri, ShapeBolt:
+	case shapeTri, shapeFlipTri, shapeBolt:
 		if (side & 1) != 0 {
 			return w / 4.0
 		}
 		return 0
-	case ShapeSlRect:
+	case shapeSlRect:
 		if side == 0 {
 			return 5.0
 		}
 		return 0
-	case ShapeHourglass:
+	case shapeHourglass:
 		if (side & 1) != 0 {
 			return w / 2.0
 		}
 		return 0
-	case ShapeDoc, ShapeDocs, ShapeTagDoc, ShapeLinDoc:
+	case shapeDoc, shapeDocs, shapeTagDoc, shapeLinDoc:
 		if side == 2 {
 			return 10.0
 		}
 		return 0
-	case ShapeFlag:
+	case shapeFlag:
 		if (side & 1) != 0 {
 			return 0
 		}
 		return 8.0
-	case ShapeBucket:
+	case shapeBucket:
 		if (side & 1) != 0 {
 			return h / 12.0
 		}
 		return 0
-	case ShapeBang:
+	case shapeBang:
 		return 3.0
-	case ShapeCloud:
+	case shapeCloud:
 		if (side & 1) != 0 {
 			return 2.0
 		}
 		return 1.0
-	case ShapeBowRect:
+	case shapeBowRect:
 		if side == 1 {
 			return h * 0.2
 		}
@@ -431,7 +431,7 @@ func ShapeInset(shape ShapeKind, w, h float64, side int32, t float64) float64 {
 	}
 }
 
-func ShapeSpan(shape ShapeKind, w, h float64, sideways bool) float64 {
+func shapeSpan(shape shapeKind, w, h float64, sideways bool) float64 {
 	flat := func() float64 {
 		if sideways {
 			return h - 2.0*shapeCorner
@@ -440,54 +440,54 @@ func ShapeSpan(shape ShapeKind, w, h float64, sideways bool) float64 {
 	}
 	raw := 0.0
 	switch shape {
-	case ShapeRect, ShapeRounded, ShapeFrRect, ShapeText, ShapeNotchRect, ShapeLinRect, ShapeDivRect, ShapeWinPane,
-		ShapeNotchPent, ShapeDatastore, ShapeConsole, ShapeBrowser, ShapeTagRect:
+	case shapeRect, shapeRounded, shapeFrRect, shapeText, shapeNotchRect, shapeLinRect, shapeDivRect, shapeWinPane,
+		shapeNotchPent, shapeDatastore, shapeConsole, shapeBrowser, shapeTagRect:
 		raw = flat()
-	case ShapeStadium:
+	case shapeStadium:
 		if sideways {
 			raw = h * 0.6
 		} else {
 			raw = w - h
 		}
-	case ShapeCyl:
+	case shapeCyl:
 		if sideways {
 			raw = h - 2.0*shapeCorner - 12.0
 		} else {
 			raw = w * 0.6
 		}
-	case ShapeLinCyl:
+	case shapeLinCyl:
 		if sideways {
 			raw = h - 2.0*shapeCorner - 20.0
 		} else {
 			raw = w * 0.6
 		}
-	case ShapeCircle, ShapeDblCirc, ShapeEllipse, ShapeDiam, ShapeSmCirc, ShapeFCirc, ShapeFrCirc, ShapeCrossCirc:
+	case shapeCircle, shapeDblCirc, shapeEllipse, shapeDiam, shapeSmCirc, shapeFCirc, shapeFrCirc, shapeCrossCirc:
 		if sideways {
 			raw = h * 0.6
 		} else {
 			raw = w * 0.6
 		}
-	case ShapeHex:
+	case shapeHex:
 		if sideways {
 			raw = h * 0.5
 		} else {
 			raw = w - h/2.0 - shapeCorner
 		}
-	case ShapeOdd:
+	case shapeOdd:
 		if !sideways {
 			raw = w - 2.0*shapeCorner
 		}
-	case ShapeLeanR, ShapeLeanL, ShapeTrapB, ShapeTrapT:
+	case shapeLeanR, shapeLeanL, shapeTrapB, shapeTrapT:
 		if !sideways {
 			raw = w - h/2.0 - 2.0*shapeCorner
 		}
-	case ShapeFork:
+	case shapeFork:
 		if sideways {
 			raw = h - 8.0
 		} else {
 			raw = w - 8.0
 		}
-	case ShapeStRect:
+	case shapeStRect:
 		if sideways {
 			raw = h - 2.0*shapeCorner - 8.0
 		} else {
@@ -500,7 +500,7 @@ func ShapeSpan(shape ShapeKind, w, h float64, sideways bool) float64 {
 	return raw
 }
 
-func EndSide(route []float64, at int, c *layout.CNode) int32 {
+func endSide(route []float64, at int, c *layout.CNode) int32 {
 	dx := route[at] - c.X
 	dy := route[at+1] - c.Y
 	if math.Abs(math.Abs(dy)-c.H/2.0) < 0.5 {
@@ -518,20 +518,20 @@ func EndSide(route []float64, at int, c *layout.CNode) int32 {
 	return -1
 }
 
-func InsetRoute(route []float64, at int, shape ShapeKind, w, h float64, c *layout.CNode) {
+func insetRoute(route []float64, at int, shape shapeKind, w, h float64, c *layout.CNode) {
 	if c.IsGroup {
 		return
 	}
-	side := EndSide(route, at, c)
+	side := endSide(route, at, c)
 	if side == 0 || side == 2 {
-		amount := ShapeInset(shape, w, h, side, route[at]-c.X) + (c.H-h)/2.0
+		amount := shapeInset(shape, w, h, side, route[at]-c.X) + (c.H-h)/2.0
 		if side == 0 {
 			route[at+1] += amount
 		} else {
 			route[at+1] -= amount
 		}
 	} else if side >= 0 {
-		amount := ShapeInset(shape, w, h, side, route[at+1]-c.Y) + (c.W-w)/2.0
+		amount := shapeInset(shape, w, h, side, route[at+1]-c.Y) + (c.W-w)/2.0
 		if side == 3 {
 			route[at] += amount
 		} else {

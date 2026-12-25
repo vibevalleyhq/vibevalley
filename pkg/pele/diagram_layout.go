@@ -9,7 +9,7 @@ import (
 const defaultDirectionBreakpoint = 640.0
 
 // FitWidth draws a chart whose plot can be any width so the whole diagram fits max_width.
-func FitWidth(options *RenderOptions, natural, least float64, draw func(plot float64, fitted bool) Rendered) Rendered {
+func fitWidth(options *RenderOptions, natural, least float64, draw func(plot float64, fitted bool) intRendered) intRendered {
 	result := draw(natural, false)
 	if options == nil || options.MaxWidth == nil {
 		return result
@@ -31,7 +31,7 @@ func FitWidth(options *RenderOptions, natural, least float64, draw func(plot flo
 	return result
 }
 
-func TitleRoom(options *RenderOptions) float64 {
+func titleRoom(options *RenderOptions) float64 {
 	if options != nil && options.MaxWidth != nil && *options.MaxWidth > 0 {
 		pad := 8.0
 		if options.Padding != nil {
@@ -42,7 +42,7 @@ func TitleRoom(options *RenderOptions) float64 {
 	return 4000.0
 }
 
-func TurnToFit(options *RenderOptions, draw func(turnDown bool) Rendered) Rendered {
+func turnToFit(options *RenderOptions, draw func(turnDown bool) intRendered) intRendered {
 	across := draw(false)
 	if options == nil || options.MaxWidth == nil {
 		return across
@@ -65,11 +65,11 @@ func TurnToFit(options *RenderOptions, draw func(turnDown bool) Rendered) Render
 	return across
 }
 
-func RunsAcross(dir string) bool {
+func runsAcross(dir string) bool {
 	return dir == "LR" || dir == "RL"
 }
 
-func Tighten(options *RenderOptions, draw func(tight bool) Rendered) Rendered {
+func tighten(options *RenderOptions, draw func(tight bool) intRendered) intRendered {
 	loose := draw(false)
 	if options == nil || options.MaxWidth == nil {
 		return loose
@@ -112,7 +112,7 @@ func pairTildes(text string) string {
 	return string(chars)
 }
 
-func ParseGenericTypes(input string) string {
+func parseGenericTypes(input string) string {
 	if !strings.ContainsRune(input, '~') {
 		return input
 	}
@@ -140,13 +140,13 @@ func ParseGenericTypes(input string) string {
 	return strings.Join(output, "")
 }
 
-func IconSVG(name string, x, y, side float64, icons IconResolver) string {
+func iconSVG(name string, x, y, side float64, icons IconResolver) string {
 	inner := ""
 	if icons != nil {
 		inner = icons(name)
 	}
 	return fmt.Sprintf(`<svg class="pele-icon" data-icon="%s" %s viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">%s</svg>`,
-		EscText(name), RectBox(x, y, side, side), inner)
+		escText(name), rectBox(x, y, side, side), inner)
 }
 
 // --- Shared lexer helpers (ported from diagram/common/lex.rs) ---
@@ -170,14 +170,14 @@ func collapseSingleSpace(text string) string {
 	return out.String()
 }
 
-func TitleValue(text string) string {
+func titleValue(text string) string {
 	if _, after, ok := strings.Cut(text, "title"); ok {
 		return collapseSingleSpace(after)
 	}
 	return ""
 }
 
-func AccTitleValue(text string) string {
+func accTitleValue(text string) string {
 	if _, after, ok := strings.Cut(text, "accTitle"); ok {
 		rest := after
 		if _, after, ok := strings.Cut(rest, ":"); ok {
@@ -187,7 +187,7 @@ func AccTitleValue(text string) string {
 	return ""
 }
 
-func AccDescrValue(text string) string {
+func accDescrValue(text string) string {
 	_, after, ok := strings.Cut(text, "accDescr")
 	if !ok {
 		return ""

@@ -19,23 +19,23 @@ import (
 var nextMotionVMID atomic.Int64
 
 // ReactiveFrame is the single-frame 1080p scene snapshot emitted by __vvEvalFrame(tSecs).
-type ReactiveFrame struct {
+type reactiveFrame struct {
 	TSecs   float64         `json:"tSecs"`
 	Width   float64         `json:"width"`
 	Height  float64         `json:"height"`
-	Layers  []ReactiveLayer `json:"layers"`
+	Layers  []reactiveLayer `json:"layers"`
 	Outline []OutlineItem   `json:"outline"`
 }
 
 // ReactiveLayer is one active scene's root node tree at scene-local timestamp LocalT.
-type ReactiveLayer struct {
+type reactiveLayer struct {
 	SceneID string        `json:"sceneId"`
 	LocalT  float64       `json:"localT"`
-	Root    *ReactiveNode `json:"root"`
+	Root    *reactiveNode `json:"root"`
 }
 
 // ReactiveNode is one layout-resolved 1080p node for direct 4K mygo painting.
-type ReactiveNode struct {
+type reactiveNode struct {
 	ID          string              `json:"id"`
 	Kind        string              `json:"kind"`
 	X           float64             `json:"x"`
@@ -50,10 +50,10 @@ type ReactiveNode struct {
 	RotateY     float64             `json:"rotateY,omitempty"`
 	Perspective float64             `json:"perspective,omitempty"`
 	Fill        string              `json:"fill"`
-	RadialGrad  *ReactiveRadialGrad `json:"radialGrad"`
-	LinearGrad  *ReactiveLinearGrad `json:"linearGrad"`
+	RadialGrad  *reactiveRadialGrad `json:"radialGrad"`
+	LinearGrad  *reactiveLinearGrad `json:"linearGrad"`
 	Stroke      string              `json:"stroke"`
-	Shadows     []ReactiveShadow    `json:"shadows"`
+	Shadows     []reactiveShadow    `json:"shadows"`
 	LineWidth   float64             `json:"lineWidth"`
 	StrokeFirst bool                `json:"strokeFirst"`
 	Radii       [4]float64          `json:"radii"`
@@ -88,27 +88,27 @@ type ReactiveNode struct {
 	Fit         string              `json:"fit"`
 	Smoothing   bool                `json:"smoothing"`
 	ShaderKind  string              `json:"shaderKind"`
-	ShaderData  *ReactiveShaderData `json:"shaderData"`
-	Atlas       *ReactiveAtlas      `json:"atlas"`
-	CodeFrags   *ReactiveCodeFrags  `json:"codeFrags"`
-	DrawOps     *ReactiveDrawOps    `json:"drawOps"`
-	DrawCmds    []DrawCmd           `json:"drawCmds"`
-	Effects     []BoxEffectSpec     `json:"effects,omitempty"`
-	Mask        *ReactiveNode       `json:"mask,omitempty"`
+	ShaderData  *reactiveShaderData `json:"shaderData"`
+	Atlas       *reactiveAtlas      `json:"atlas"`
+	CodeFrags   *reactiveCodeFrags  `json:"codeFrags"`
+	DrawOps     *reactiveDrawOps    `json:"drawOps"`
+	DrawCmds    []drawCmd           `json:"drawCmds"`
+	Effects     []boxEffectSpec     `json:"effects,omitempty"`
+	Mask        *reactiveNode       `json:"mask,omitempty"`
 	MaskMode    string              `json:"maskMode,omitempty"`
-	Children    []*ReactiveNode     `json:"children"`
+	Children    []*reactiveNode     `json:"children"`
 }
 
 // ReactiveRadialGrad describes a GPU radial gradient fill on a reactive node.
-type ReactiveRadialGrad struct {
+type reactiveRadialGrad struct {
 	CX    float64          `json:"cx"`
 	CY    float64          `json:"cy"`
 	RX    float64          `json:"rx"`
-	Stops []VectorGradStop `json:"stops"`
+	Stops []vectorGradStop `json:"stops"`
 }
 
 // ReactiveShadow describes one GPU drop shadow on a reactive node.
-type ReactiveShadow struct {
+type reactiveShadow struct {
 	Color string  `json:"color"`
 	Blur  float64 `json:"blur"`
 	OX    float64 `json:"ox"`
@@ -116,7 +116,7 @@ type ReactiveShadow struct {
 }
 
 // ReactiveShaderData carries strongly-typed uniforms for built-in Kage GPU shaders.
-type ReactiveShaderData struct {
+type reactiveShaderData struct {
 	// Background SDF shader uniforms
 	CodeMatrix   []float64  `json:"codeMatrix"`
 	DataMatrix   []float64  `json:"dataMatrix"`
@@ -144,7 +144,7 @@ type ReactiveShaderData struct {
 }
 
 // ReactiveAtlas specifies one sprite-sheet cell draw (e.g. jeff.png 8x10).
-type ReactiveAtlas struct {
+type reactiveAtlas struct {
 	Src   string `json:"src"`
 	GridX int    `json:"gridX"`
 	GridY int    `json:"gridY"`
@@ -153,17 +153,17 @@ type ReactiveAtlas struct {
 }
 
 // ReactiveCodeFrags holds pre-laid-out Motion-Canvas CodeCursor token fragments.
-type ReactiveCodeFrags struct {
+type reactiveCodeFrags struct {
 	FontFamily string             `json:"fontFamily"`
 	FontSize   float64            `json:"fontSize"`
 	FontWeight int                `json:"fontWeight"`
 	OriginX    float64            `json:"originX"`
 	OriginY    float64            `json:"originY"`
-	Fragments  []ReactiveCodeFrag `json:"fragments"`
+	Fragments  []reactiveCodeFrag `json:"fragments"`
 }
 
 // ReactiveCodeFrag is one positioned, syntax-highlighted token run.
-type ReactiveCodeFrag struct {
+type reactiveCodeFrag struct {
 	Text  string  `json:"text"`
 	X     float64 `json:"x"`
 	Y     float64 `json:"y"`
@@ -172,48 +172,48 @@ type ReactiveCodeFrag struct {
 }
 
 // ReactiveDrawOps holds procedural 2D vector commands emitted by Canvas.drawFn (Tetrahedron / Three).
-type ReactiveDrawOps struct {
-	GradRects []VectorGradRect `json:"gradRects"`
-	Polys     []VectorPoly     `json:"polys"`
-	GradPolys []VectorGradPoly `json:"gradPolys"`
-	Lines     []VectorLine     `json:"lines"`
-	Circles   []VectorCircle   `json:"circles"`
+type reactiveDrawOps struct {
+	GradRects []vectorGradRect `json:"gradRects"`
+	Polys     []vectorPoly     `json:"polys"`
+	GradPolys []vectorGradPoly `json:"gradPolys"`
+	Lines     []vectorLine     `json:"lines"`
+	Circles   []vectorCircle   `json:"circles"`
 }
 
 // VectorGradRect is an axis-aligned vertical linear-gradient quad (GPU-direct, zero path mask).
-type VectorGradRect struct {
+type vectorGradRect struct {
 	X     float64          `json:"x"`
 	Y     float64          `json:"y"`
 	W     float64          `json:"w"`
 	H     float64          `json:"h"`
-	Stops []VectorGradStop `json:"stops"`
+	Stops []vectorGradStop `json:"stops"`
 }
 
 // VectorPoly is a solid-filled polygon.
-type VectorPoly struct {
+type vectorPoly struct {
 	Points [][2]float64 `json:"pts"`
 	Fill   string       `json:"fill"`
 	Blur   float64      `json:"blur"`
 }
 
 // VectorGradStop is one linear-gradient stop.
-type VectorGradStop struct {
+type vectorGradStop struct {
 	Offset float64 `json:"o"`
 	Color  string  `json:"c"`
 }
 
 // VectorGradPoly is a linear-gradient-filled polygon (used by Three lit faces).
-type VectorGradPoly struct {
+type vectorGradPoly struct {
 	Points [][2]float64     `json:"pts"`
 	X0     float64          `json:"x0"`
 	Y0     float64          `json:"y0"`
 	X1     float64          `json:"x1"`
 	Y1     float64          `json:"y1"`
-	Stops  []VectorGradStop `json:"stops"`
+	Stops  []vectorGradStop `json:"stops"`
 }
 
 // VectorLine is a 2D line segment with optional dash or vertical fade gradient.
-type VectorLine struct {
+type vectorLine struct {
 	X0         float64   `json:"x0"`
 	Y0         float64   `json:"y0"`
 	X1         float64   `json:"x1"`
@@ -228,7 +228,7 @@ type VectorLine struct {
 }
 
 // VectorCircle is a filled 2D circle.
-type VectorCircle struct {
+type vectorCircle struct {
 	X     float64 `json:"x"`
 	Y     float64 `json:"y"`
 	R     float64 `json:"r"`
@@ -351,11 +351,11 @@ func installReactiveHostGlobals(rt *moejs.Runtime, absDir string, gpuBox *gpuHos
 	installMotionGPUBridge(rt, absDir, gpuBox)
 }
 
-func evalReactiveFrameOnRuntime(ctx context.Context, rt *moejs.Runtime, tSecs float64, wantOutline bool) (*ReactiveFrame, error) {
+func evalReactiveFrameOnRuntime(ctx context.Context, rt *moejs.Runtime, tSecs float64, wantOutline bool) (*reactiveFrame, error) {
 	if rt == nil {
 		return nil, nil
 	}
-	var frame *ReactiveFrame
+	var frame *reactiveFrame
 	err := rt.RunContext(ctx, func(rt *moejs.Runtime) error {
 		res, err := callReactiveFrame(rt, tSecs, wantOutline)
 		if err != nil {
@@ -379,10 +379,10 @@ func callReactiveFrame(rt *moejs.Runtime, tSecs float64, wantOutline bool) (moej
 	return rt.CallFunction(evalFn, moejs.Undefined(), moejs.Number(tSecs), moejs.Bool(wantOutline))
 }
 
-func decodeReactiveFrame(rt *moejs.Runtime, res moejs.Value) (*ReactiveFrame, error) {
+func decodeReactiveFrame(rt *moejs.Runtime, res moejs.Value) (*reactiveFrame, error) {
 	// moejs decodes plain frame trees directly and preserves JSON semantics for
 	// values that need a conversion hook, including custom toJSON methods.
-	var frame ReactiveFrame
+	var frame reactiveFrame
 	if err := rt.Unmarshal(res, &frame); err != nil {
 		return nil, fmt.Errorf("motion: decode reactive frame: %w", err)
 	}
@@ -392,13 +392,13 @@ func decodeReactiveFrame(rt *moejs.Runtime, res moejs.Value) (*ReactiveFrame, er
 	return &frame, nil
 }
 
-func (p *Project) lookupCachedFrame(tSecs, tol float64, wantOutline bool) *ReactiveFrame {
+func (p *Project) lookupCachedFrame(tSecs, tol float64, wantOutline bool) *reactiveFrame {
 	if p == nil {
 		return nil
 	}
 	p.frameCacheMu.Lock()
 	defer p.frameCacheMu.Unlock()
-	var best *ReactiveFrame
+	var best *reactiveFrame
 	bestDiff := tol
 	for i := range p.reactiveCache {
 		ent := &p.reactiveCache[i]
@@ -413,7 +413,7 @@ func (p *Project) lookupCachedFrame(tSecs, tol float64, wantOutline bool) *React
 	return best
 }
 
-func (p *Project) storeCachedFrame(tSecs float64, wantOutline bool, frame *ReactiveFrame) {
+func (p *Project) storeCachedFrame(tSecs float64, wantOutline bool, frame *reactiveFrame) {
 	if p == nil || frame == nil || p.closed.Load() {
 		return
 	}
@@ -427,7 +427,7 @@ func (p *Project) storeCachedFrame(tSecs float64, wantOutline bool, frame *React
 	p.frameCacheMu.Unlock()
 }
 
-func (p *Project) evalReactiveFrame(tSecs float64, wantOutlineOpt ...bool) (*ReactiveFrame, error) {
+func (p *Project) evalReactiveFrame(tSecs float64, wantOutlineOpt ...bool) (*reactiveFrame, error) {
 	if p == nil || p.closed.Load() {
 		return nil, nil
 	}

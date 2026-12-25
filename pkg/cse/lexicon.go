@@ -14,7 +14,7 @@ import (
 )
 
 // RegisterLexiconRules registers terminology, skin-fence, glyph, filename, and retired-symbol rules.
-func RegisterLexiconRules(reg *Registry) {
+func registerLexiconRulesCore(reg *Registry) {
 	reg.Register(
 		RuleSpec{ID: "no-shard-filename", Dimension: DimLexicon, Scope: "all non-test Go files", Description: "Zero-tolerance ban on vague or mechanical shard filenames (*2.go, *_extra.go, *_more.go, *helper(s).go, *util(s).go, *common.go, *_polish.go, *_parity.go, *_alt.go)."},
 		RuleSpec{ID: "lexicon-forbidden-term", Dimension: DimLexicon, Scope: "locales/*.json", Description: "Forbids blacklisted UI terms from docs/README.md#用语 in locale dictionaries."},
@@ -26,7 +26,7 @@ func RegisterLexiconRules(reg *Registry) {
 }
 
 // CheckLexicon evaluates filename discipline, terminology purity, skin metaphor fences, retired symbols, and locale glyphs.
-func CheckLexicon(snap *Snapshot, cfg Config) []Finding {
+func checkLexiconCore(snap *Snapshot, cfg Config) []Finding {
 	var out []Finding
 	retiredMap := toStringSet(cfg.Lexicon.RetiredIdents)
 	retiredStoreMap := toStringSet(cfg.Lexicon.RetiredStoreIdents)
@@ -371,7 +371,7 @@ func hasAllowedNumericDomainToken(lower string) bool {
 }
 
 // FindForbiddenUIGlyph returns the first disallowed pseudo-icon Unicode glyph in s.
-func FindForbiddenUIGlyph(s string) (rune, bool) {
+func findForbiddenUIGlyphCore(s string) (rune, bool) {
 	for _, r := range s {
 		if isForbiddenUIGlyphRune(r) {
 			return r, true

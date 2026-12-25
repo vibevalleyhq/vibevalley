@@ -13,7 +13,7 @@ type rrLayout struct {
 	children    []*rrLayout
 }
 
-func rrMeasure(n *rrNode, ctx *RenderContext, size float64) *rrLayout {
+func rrMeasure(n *rrNode, ctx *renderContext, size float64) *rrLayout {
 	if n == nil {
 		return &rrLayout{w: 20, up: 10, down: 10, node: &rrNode{kind: rrSkip}}
 	}
@@ -76,7 +76,7 @@ func rrMeasure(n *rrNode, ctx *RenderContext, size float64) *rrLayout {
 	}
 }
 
-func rrDraw(out *strings.Builder, l *rrLayout, x, y float64, ctx *RenderContext, size float64) {
+func rrDraw(out *strings.Builder, l *rrLayout, x, y float64, ctx *renderContext, size float64) {
 	lineCol := ctx.Theme.Line()
 	const gap = 14.0
 	const r = 8.0
@@ -84,7 +84,7 @@ func rrDraw(out *strings.Builder, l *rrLayout, x, y float64, ctx *RenderContext,
 	switch l.node.kind {
 	case rrSkip:
 		out.WriteString(fmt.Sprintf(`<line x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s" stroke-width="1.6"/>`,
-			Num(x), Num(y), Num(x+l.w), Num(y), lineCol))
+			intNum(x), intNum(y), intNum(x+l.w), intNum(y), lineCol))
 	case rrTerm, rrNonTerm, rrSpecial:
 		h := l.up + l.down
 		rx := "3"
@@ -93,7 +93,7 @@ func rrDraw(out *strings.Builder, l *rrLayout, x, y float64, ctx *RenderContext,
 		weight := ""
 		switch l.node.kind {
 		case rrTerm:
-			rx = Num(h / 2.0)
+			rx = intNum(h / 2.0)
 			fill = ctx.Theme.SeriesColor(0, ctx.Palette)
 			weight = ` font-weight="600"`
 		case rrSpecial:
@@ -105,15 +105,15 @@ func rrDraw(out *strings.Builder, l *rrLayout, x, y float64, ctx *RenderContext,
 			op = "0.24"
 		}
 		out.WriteString(fmt.Sprintf(`<rect x="%s" y="%s" width="%s" height="%s" rx="%s" fill="%s" fill-opacity="%s" stroke="%s" stroke-width="1.4"%s/>`,
-			Num(x), Num(y-l.up), Num(l.w), Num(h), rx, fill, op, ctx.Theme.Border(), dash))
+			intNum(x), intNum(y-l.up), intNum(l.w), intNum(h), rx, fill, op, ctx.Theme.Border(), dash))
 		out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" text-anchor="middle" dominant-baseline="central" font-size="%s"%s fill="%s">%s</text>`,
-			Num(x+l.w/2.0), Num(y), Num(size), weight, ctx.Theme.Fg(), EscText(l.node.text)))
+			intNum(x+l.w/2.0), intNum(y), intNum(size), weight, ctx.Theme.Fg(), escText(l.node.text)))
 	case rrSeq:
 		cx := x
 		for i, ch := range l.children {
 			if i > 0 {
 				out.WriteString(fmt.Sprintf(`<line x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s" stroke-width="1.6"/>`,
-					Num(cx), Num(y), Num(cx+gap), Num(y), lineCol))
+					intNum(cx), intNum(y), intNum(cx+gap), intNum(y), lineCol))
 				cx += gap
 			}
 			rrDraw(out, ch, cx, y, ctx, size)
@@ -126,51 +126,51 @@ func rrDraw(out *strings.Builder, l *rrLayout, x, y float64, ctx *RenderContext,
 		for i, ch := range l.children {
 			if i == 0 {
 				out.WriteString(fmt.Sprintf(`<line x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s" stroke-width="1.6"/>`,
-					Num(x), Num(y), Num(innerX), Num(y), lineCol))
+					intNum(x), intNum(y), intNum(innerX), intNum(y), lineCol))
 				rrDraw(out, ch, innerX, y, ctx, size)
 				out.WriteString(fmt.Sprintf(`<line x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s" stroke-width="1.6"/>`,
-					Num(innerX+ch.w), Num(y), Num(x+l.w), Num(y), lineCol))
+					intNum(innerX+ch.w), intNum(y), intNum(x+l.w), intNum(y), lineCol))
 				cy = y + ch.down
 			} else {
 				by := cy + 12.0 + ch.up
 				out.WriteString(fmt.Sprintf(`<path d="M %s %s Q %s %s %s %s L %s %s Q %s %s %s %s" fill="none" stroke="%s" stroke-width="1.6"/>`,
-					Num(x+4), Num(y), Num(x+12), Num(y), Num(x+12), Num(y+r), Num(x+12), Num(by-r), Num(x+12), Num(by), Num(innerX), Num(by), lineCol))
+					intNum(x+4), intNum(y), intNum(x+12), intNum(y), intNum(x+12), intNum(y+r), intNum(x+12), intNum(by-r), intNum(x+12), intNum(by), intNum(innerX), intNum(by), lineCol))
 				rrDraw(out, ch, innerX, by, ctx, size)
 				out.WriteString(fmt.Sprintf(`<path d="M %s %s H %s Q %s %s %s %s L %s %s Q %s %s %s %s" fill="none" stroke="%s" stroke-width="1.6"/>`,
-					Num(innerX+ch.w), Num(by), Num(innerX+innerW), Num(x+l.w-12), Num(by), Num(x+l.w-12), Num(by-r), Num(x+l.w-12), Num(y+r), Num(x+l.w-12), Num(y), Num(x+l.w-4), Num(y), lineCol))
+					intNum(innerX+ch.w), intNum(by), intNum(innerX+innerW), intNum(x+l.w-12), intNum(by), intNum(x+l.w-12), intNum(by-r), intNum(x+l.w-12), intNum(y+r), intNum(x+l.w-12), intNum(y), intNum(x+l.w-4), intNum(y), lineCol))
 				cy = by + ch.down
 			}
 		}
 	case rrOpt:
 		ch := l.children[0]
-		out.WriteString(fmt.Sprintf(`<line x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s" stroke-width="1.6"/>`, Num(x), Num(y), Num(x+20), Num(y), lineCol))
+		out.WriteString(fmt.Sprintf(`<line x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s" stroke-width="1.6"/>`, intNum(x), intNum(y), intNum(x+20), intNum(y), lineCol))
 		rrDraw(out, ch, x+20, y, ctx, size)
-		out.WriteString(fmt.Sprintf(`<line x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s" stroke-width="1.6"/>`, Num(x+20+ch.w), Num(y), Num(x+l.w), Num(y), lineCol))
+		out.WriteString(fmt.Sprintf(`<line x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s" stroke-width="1.6"/>`, intNum(x+20+ch.w), intNum(y), intNum(x+l.w), intNum(y), lineCol))
 		by := y - ch.up - 12.0
 		out.WriteString(fmt.Sprintf(`<path d="M %s %s C %s %s, %s %s, %s %s H %s C %s %s, %s %s, %s %s" fill="none" stroke="%s" stroke-width="1.5"/>`,
-			Num(x+4), Num(y), Num(x+12), Num(y), Num(x+12), Num(by), Num(x+20), Num(by), Num(x+20+ch.w), Num(x+l.w-12), Num(by), Num(x+l.w-12), Num(y), Num(x+l.w-4), Num(y), lineCol))
+			intNum(x+4), intNum(y), intNum(x+12), intNum(y), intNum(x+12), intNum(by), intNum(x+20), intNum(by), intNum(x+20+ch.w), intNum(x+l.w-12), intNum(by), intNum(x+l.w-12), intNum(y), intNum(x+l.w-4), intNum(y), lineCol))
 	case rrZeroMore, rrOneMore, rrRepeat:
 		ch := l.children[0]
 		padL := (l.w - ch.w) / 2.0
-		out.WriteString(fmt.Sprintf(`<line x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s" stroke-width="1.6"/>`, Num(x), Num(y), Num(x+padL), Num(y), lineCol))
+		out.WriteString(fmt.Sprintf(`<line x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s" stroke-width="1.6"/>`, intNum(x), intNum(y), intNum(x+padL), intNum(y), lineCol))
 		rrDraw(out, ch, x+padL, y, ctx, size)
-		out.WriteString(fmt.Sprintf(`<line x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s" stroke-width="1.6"/>`, Num(x+padL+ch.w), Num(y), Num(x+l.w), Num(y), lineCol))
+		out.WriteString(fmt.Sprintf(`<line x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s" stroke-width="1.6"/>`, intNum(x+padL+ch.w), intNum(y), intNum(x+l.w), intNum(y), lineCol))
 		if l.node.kind == rrZeroMore {
 			topY := y - ch.up - 12.0
 			out.WriteString(fmt.Sprintf(`<path d="M %s %s C %s %s, %s %s, %s %s H %s C %s %s, %s %s, %s %s" fill="none" stroke="%s" stroke-width="1.5"/>`,
-				Num(x+4), Num(y), Num(x+12), Num(y), Num(x+12), Num(topY), Num(x+padL), Num(topY), Num(x+padL+ch.w), Num(x+l.w-12), Num(topY), Num(x+l.w-12), Num(y), Num(x+l.w-4), Num(y), lineCol))
+				intNum(x+4), intNum(y), intNum(x+12), intNum(y), intNum(x+12), intNum(topY), intNum(x+padL), intNum(topY), intNum(x+padL+ch.w), intNum(x+l.w-12), intNum(topY), intNum(x+l.w-12), intNum(y), intNum(x+l.w-4), intNum(y), lineCol))
 		}
 		botY := y + ch.down + 12.0
 		out.WriteString(fmt.Sprintf(`<path d="M %s %s C %s %s, %s %s, %s %s H %s C %s %s, %s %s, %s %s" fill="none" stroke="%s" stroke-width="1.5"/>`,
-			Num(x+padL+ch.w+8), Num(y), Num(x+l.w-8), Num(y), Num(x+l.w-8), Num(botY), Num(x+padL+ch.w), Num(botY), Num(x+padL), Num(x+8), Num(botY), Num(x+8), Num(y), Num(x+padL-8), Num(y), lineCol))
+			intNum(x+padL+ch.w+8), intNum(y), intNum(x+l.w-8), intNum(y), intNum(x+l.w-8), intNum(botY), intNum(x+padL+ch.w), intNum(botY), intNum(x+padL), intNum(x+8), intNum(botY), intNum(x+8), intNum(y), intNum(x+padL-8), intNum(y), lineCol))
 		if l.node.badge != "" {
 			out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" text-anchor="middle" font-size="%s" fill="%s">%s</text>`,
-				Num(x+l.w/2.0), Num(botY+12), Num(size*0.8), ctx.Theme.Muted(), EscText(l.node.badge)))
+				intNum(x+l.w/2.0), intNum(botY+12), intNum(size*0.8), ctx.Theme.Muted(), escText(l.node.badge)))
 		}
 	}
 }
 
-func (m *railroadModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
+func (m *railroadModel) Render(ctx *renderContext) (intRendered, *Error) {
 	size := spOptFloat(ctx.Options.FontSize, 13.0)
 	pad := spOptFloat(ctx.Options.Padding, 16.0)
 
@@ -194,18 +194,18 @@ func (m *railroadModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 		l := layouts[i]
 		ry := ruleYs[i]
 		out.WriteString(fmt.Sprintf(`<g class="pele-rr-rule"><text x="%s" y="%s" font-size="%s" font-weight="700" fill="%s">%s</text>`,
-			Num(pad), Num(ry+14), Num(size*1.02), ctx.Theme.Fg(), EscText(rule.name)))
+			intNum(pad), intNum(ry+14), intNum(size*1.02), ctx.Theme.Fg(), escText(rule.name)))
 		trackY := ry + 22.0 + l.up
 		sx := pad + 10.0
 		ex := sx + 16.0 + l.w + 16.0
-		out.WriteString(fmt.Sprintf(`<circle cx="%s" cy="%s" r="4" fill="%s"/>`, Num(sx), Num(trackY), ctx.Theme.Line()))
-		out.WriteString(fmt.Sprintf(`<line x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s" stroke-width="1.6"/>`, Num(sx+4), Num(trackY), Num(sx+16), Num(trackY), ctx.Theme.Line()))
+		out.WriteString(fmt.Sprintf(`<circle cx="%s" cy="%s" r="4" fill="%s"/>`, intNum(sx), intNum(trackY), ctx.Theme.Line()))
+		out.WriteString(fmt.Sprintf(`<line x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s" stroke-width="1.6"/>`, intNum(sx+4), intNum(trackY), intNum(sx+16), intNum(trackY), ctx.Theme.Line()))
 		rrDraw(&out, l, sx+16, trackY, ctx, size)
-		out.WriteString(fmt.Sprintf(`<line x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s" stroke-width="1.6"/>`, Num(sx+16+l.w), Num(trackY), Num(ex-4), Num(trackY), ctx.Theme.Line()))
-		out.WriteString(fmt.Sprintf(`<circle cx="%s" cy="%s" r="4" fill="%s" stroke="%s" stroke-width="1.6"/>`, Num(ex), Num(trackY), ctx.Theme.Bg(), ctx.Theme.Line()))
+		out.WriteString(fmt.Sprintf(`<line x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s" stroke-width="1.6"/>`, intNum(sx+16+l.w), intNum(trackY), intNum(ex-4), intNum(trackY), ctx.Theme.Line()))
+		out.WriteString(fmt.Sprintf(`<circle cx="%s" cy="%s" r="4" fill="%s" stroke="%s" stroke-width="1.6"/>`, intNum(ex), intNum(trackY), ctx.Theme.Bg(), ctx.Theme.Line()))
 		out.WriteString(`</g>`)
 	}
 
-	titled := WithTitle(m.title, ctx.Measurer, size*1.15, pad, totalW, totalH, out.String(), ctx.Theme)
-	return ctx.Finish("railroad", titled.Width, titled.Height, size, Accessible{AccTitle: m.accTitle, AccDescr: m.accDescr}, titled.Content, nil), nil
+	titled := withTitle(m.title, ctx.Measurer, size*1.15, pad, totalW, totalH, out.String(), ctx.Theme)
+	return ctx.Finish("railroad", titled.Width, titled.Height, size, accessible{AccTitle: m.accTitle, AccDescr: m.accDescr}, titled.Content, nil), nil
 }

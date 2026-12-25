@@ -9,17 +9,17 @@ import (
 )
 
 func registerDiag_class() {
-	RegisterBuiltin(FuncDiagramSpec{
+	registerBuiltin(funcDiagramSpec{
 		Type:    DiagramClass,
 		Section: "class",
 		Math:    true,
-		ParseFn: func(src string, ctx *ParseContext) (DiagramModel, *PeleError) {
+		ParseFn: func(src string, ctx *parseContext) (diagramModel, *Error) {
 			return parseClassDiagram(src, ctx)
 		},
 	})
 }
 
-type ClassNode struct {
+type classNode struct {
 	ID          string
 	Label       string
 	Annotations []string
@@ -32,89 +32,89 @@ type ClassNode struct {
 	Namespace   string
 }
 
-type ClassRelEnd uint8
+type classRelEnd uint8
 
 const (
-	ClassRelNone ClassRelEnd = iota
-	ClassRelAggregation
-	ClassRelExtension
-	ClassRelComposition
-	ClassRelDependency
-	ClassRelLollipop
+	classRelNone classRelEnd = iota
+	classRelAggregation
+	classRelExtension
+	classRelComposition
+	classRelDependency
+	classRelLollipop
 )
 
-type ClassRelation struct {
+type classRelation struct {
 	ID1    string
 	ID2    string
 	Card1  string
 	Card2  string
-	End1   ClassRelEnd
-	End2   ClassRelEnd
+	End1   classRelEnd
+	End2   classRelEnd
 	Dashed bool
 	Title  string
 }
 
-type ClassNote struct {
+type classNote struct {
 	ID   string
 	For  string
 	Text string
 }
 
-type ClassDb struct {
+type classDb struct {
 	Title      string
 	AccTitle   string
 	AccDescr   string
 	Direction  string
-	Classes    []*ClassNode
-	ClassByID  map[string]*ClassNode
+	Classes    []*classNode
+	ClassByID  map[string]*classNode
 	Namespaces []string
-	Relations  []ClassRelation
-	Notes      []ClassNote
-	ClassDefs  map[string]*FlowClassDef
+	Relations  []classRelation
+	Notes      []classNote
+	ClassDefs  map[string]*flowClassDef
 }
 
-func (db *ClassDb) DiagramType() DiagramType { return DiagramClass }
+func (db *classDb) DiagramType() DiagramType { return DiagramClass }
 
-func (db *ClassDb) ensureClass(id string) *ClassNode {
+func (db *classDb) ensureClass(id string) *classNode {
 	if c, ok := db.ClassByID[id]; ok {
 		return c
 	}
-	c := &ClassNode{
+	c := &classNode{
 		ID:    id,
-		Label: ParseGenericTypes(id),
+		Label: parseGenericTypes(id),
 	}
 	db.Classes = append(db.Classes, c)
 	db.ClassByID[id] = c
 	return c
 }
 
-func (db *ClassDb) HitGraph() ExtractedModelGraph {
-	nodes := make(map[string]ModelNodeMeta, len(db.Classes))
+func (db *classDb) HitGraph() extractedModelGraph {
+	nodes := make(map[string]modelNodeMeta, len(db.Classes))
 	for _, c := range db.Classes {
-		nodes[c.ID] = ModelNodeMeta{ID: c.ID, Label: c.Label, Link: c.Link}
+		nodes[c.ID] = modelNodeMeta{ID: c.ID, Label: c.Label, Link: c.Link}
 	}
-	edges := make([]ModelEdgeMeta, 0, len(db.Relations))
+	edges := make([]modelEdgeMeta, 0, len(db.Relations))
 	for i, rel := range db.Relations {
-		edges = append(edges, ModelEdgeMeta{
+		edges = append(edges, modelEdgeMeta{
 			ID:     fmt.Sprintf("class-rel-%d", i),
 			FromID: rel.ID1,
 			ToID:   rel.ID2,
 			Label:  rel.Title,
 		})
 	}
-	return ExtractedModelGraph{Nodes: nodes, Edges: edges}
+	return extractedModelGraph{Nodes: nodes, Edges: edges}
 }
 
-func parseClassDiagram(src string, ctx *ParseContext) (*ClassDb, *PeleError) {
-	db := &ClassDb{
+func parseClassDiagram(src string, ctx *parseContext) (*classDb, *Error) {
+	db := &classDb{
 		Title:     ctx.Title,
 		Direction: "TB",
-		ClassByID: make(map[string]*ClassNode),
-		ClassDefs: make(map[string]*FlowClassDef),
+		ClassByID: make(map[string]*classNode),
+		ClassDefs: make(map[string]*flowClassDef),
 	}
 	lines := strings.Split(src, "\n")
 	started := false
-	var activeClass *ClassNode
+	var activeClass *classNode
 	activeNamespace := ""
 	nsSeen := make(map[string]bool)
 
@@ -128,16 +128,16 @@ func parseClassDiagram(src string, ctx *ParseContext) (*ClassDb, *PeleError) {
 				started = true
 				continue
 			}
-			return nil, SyntaxError(DiagramClass, src, 0, "Expected classDiagram header", false, ctx.Origin)
+			return nil, syntaxError(DiagramClass, src, 0, "Expected classDiagram header", false, ctx.Origin)
 		}
 		if strings.HasPrefix(line, "accTitle") {
-			if v := AccTitleValue(line); v != "" {
+			if v := accTitleValue(line); v != "" {
 				db.AccTitle = v
 			}
 			continue
 		}
 		if strings.HasPrefix(line, "accDescr") {
-			if v := AccDescrValue(line); v != "" {
+			if v := accDescrValue(line); v != "" {
 				db.AccDescr = v
 			}
 			continue
@@ -175,7 +175,7 @@ func parseClassDiagram(src string, ctx *ParseContext) (*ClassDb, *PeleError) {
 			idx := strings.IndexAny(rest, " \t")
 			if idx > 0 {
 				name := strings.TrimSpace(rest[:idx])
-				db.ClassDefs[name] = &FlowClassDef{ID: name, Styles: splitStyleDecls(strings.TrimSpace(rest[idx+1:]))}
+				db.ClassDefs[name] = &flowClassDef{ID: name, Styles: splitStyleDecls(strings.TrimSpace(rest[idx+1:]))}
 			}
 			continue
 		}
@@ -209,9 +209,9 @@ func parseClassDiagram(src string, ctx *ParseContext) (*ClassDb, *PeleError) {
 			if len(tokens) >= 2 {
 				c := db.ensureClass(tokens[0])
 				if len(tokens) >= 3 && strings.EqualFold(tokens[1], "href") {
-					c.Link = SafeURL(unquoteFlowText(tokens[2]))
+					c.Link = safeURL(unquoteFlowText(tokens[2]))
 				} else {
-					c.Link = SafeURL(unquoteFlowText(tokens[1]))
+					c.Link = safeURL(unquoteFlowText(tokens[1]))
 				}
 			}
 			continue
@@ -270,7 +270,7 @@ func parseClassDiagram(src string, ctx *ParseContext) (*ClassDb, *PeleError) {
 		// Relation line
 		if rel, ok := parseClassRelation(line, db); ok {
 			if len(db.Relations) >= ctx.MaxEdges {
-				return nil, NewPeleError(fmt.Sprintf("Maximum number of edges (%d) exceeded.", ctx.MaxEdges), ErrorLimit).WithDiagramType(DiagramClass)
+				return nil, newError(fmt.Sprintf("Maximum number of edges (%d) exceeded.", ctx.MaxEdges), ErrorLimit).WithDiagramType(DiagramClass)
 			}
 			if activeNamespace != "" {
 				if db.ClassByID[rel.ID1].Namespace == "" {
@@ -299,12 +299,12 @@ func parseClassDiagram(src string, ctx *ParseContext) (*ClassDb, *PeleError) {
 	return db, nil
 }
 
-func addClassBodyLine(c *ClassNode, line string) {
+func addClassBodyLine(c *classNode, line string) {
 	if strings.HasPrefix(line, "<<") && strings.HasSuffix(line, ">>") && len(line) > 4 {
 		c.Annotations = append(c.Annotations, strings.TrimSpace(line[2:len(line)-2]))
 		return
 	}
-	formatted := ParseGenericTypes(line)
+	formatted := parseGenericTypes(line)
 	if strings.ContainsRune(formatted, '(') && strings.ContainsRune(formatted, ')') {
 		c.Methods = append(c.Methods, formatted)
 	} else {
@@ -312,7 +312,7 @@ func addClassBodyLine(c *ClassNode, line string) {
 	}
 }
 
-func parseClassNote(rest string, db *ClassDb) {
+func parseClassNote(rest string, db *classDb) {
 	// `note for ClassA "text"` or `note "text"`
 	target := ""
 	text := ""
@@ -326,7 +326,7 @@ func parseClassNote(rest string, db *ClassDb) {
 		text = unquoteFlowText(rest)
 	}
 	if text != "" {
-		db.Notes = append(db.Notes, ClassNote{
+		db.Notes = append(db.Notes, classNote{
 			ID:   fmt.Sprintf("__class_note_%d", len(db.Notes)),
 			For:  target,
 			Text: text,
@@ -336,37 +336,37 @@ func parseClassNote(rest string, db *ClassDb) {
 
 type classRelOp struct {
 	sym    string
-	end1   ClassRelEnd
-	end2   ClassRelEnd
+	end1   classRelEnd
+	end2   classRelEnd
 	dashed bool
 }
 
 var classRelOps = []classRelOp{
-	{"<|..", ClassRelExtension, ClassRelNone, true},
-	{"..|>", ClassRelNone, ClassRelExtension, true},
-	{"<|--", ClassRelExtension, ClassRelNone, false},
-	{"--|>", ClassRelNone, ClassRelExtension, false},
-	{"*--", ClassRelComposition, ClassRelNone, false},
-	{"--*", ClassRelNone, ClassRelComposition, false},
-	{"*..", ClassRelComposition, ClassRelNone, true},
-	{"..*", ClassRelNone, ClassRelComposition, true},
-	{"o--", ClassRelAggregation, ClassRelNone, false},
-	{"--o", ClassRelNone, ClassRelAggregation, false},
-	{"o..", ClassRelAggregation, ClassRelNone, true},
-	{"..o", ClassRelNone, ClassRelAggregation, true},
-	{"<-->", ClassRelDependency, ClassRelDependency, false},
-	{"<..>", ClassRelDependency, ClassRelDependency, true},
-	{"-->", ClassRelNone, ClassRelDependency, false},
-	{"<--", ClassRelDependency, ClassRelNone, false},
-	{"..>", ClassRelNone, ClassRelDependency, true},
-	{"<..", ClassRelDependency, ClassRelNone, true},
-	{"()--", ClassRelLollipop, ClassRelNone, false},
-	{"--()", ClassRelNone, ClassRelLollipop, false},
-	{"--", ClassRelNone, ClassRelNone, false},
-	{"..", ClassRelNone, ClassRelNone, true},
+	{"<|..", classRelExtension, classRelNone, true},
+	{"..|>", classRelNone, classRelExtension, true},
+	{"<|--", classRelExtension, classRelNone, false},
+	{"--|>", classRelNone, classRelExtension, false},
+	{"*--", classRelComposition, classRelNone, false},
+	{"--*", classRelNone, classRelComposition, false},
+	{"*..", classRelComposition, classRelNone, true},
+	{"..*", classRelNone, classRelComposition, true},
+	{"o--", classRelAggregation, classRelNone, false},
+	{"--o", classRelNone, classRelAggregation, false},
+	{"o..", classRelAggregation, classRelNone, true},
+	{"..o", classRelNone, classRelAggregation, true},
+	{"<-->", classRelDependency, classRelDependency, false},
+	{"<..>", classRelDependency, classRelDependency, true},
+	{"-->", classRelNone, classRelDependency, false},
+	{"<--", classRelDependency, classRelNone, false},
+	{"..>", classRelNone, classRelDependency, true},
+	{"<..", classRelDependency, classRelNone, true},
+	{"()--", classRelLollipop, classRelNone, false},
+	{"--()", classRelNone, classRelLollipop, false},
+	{"--", classRelNone, classRelNone, false},
+	{"..", classRelNone, classRelNone, true},
 }
 
-func parseClassRelation(line string, db *ClassDb) (ClassRelation, bool) {
+func parseClassRelation(line string, db *classDb) (classRelation, bool) {
 	head, title, _ := strings.Cut(line, ":")
 	title = strings.TrimSpace(title)
 	for _, op := range classRelOps {
@@ -383,7 +383,7 @@ func parseClassRelation(line string, db *ClassDb) (ClassRelation, bool) {
 		}
 		db.ensureClass(id1)
 		db.ensureClass(id2)
-		return ClassRelation{
+		return classRelation{
 			ID1:    id1,
 			ID2:    id2,
 			Card1:  card1,
@@ -394,7 +394,7 @@ func parseClassRelation(line string, db *ClassDb) (ClassRelation, bool) {
 			Title:  title,
 		}, true
 	}
-	return ClassRelation{}, false
+	return classRelation{}, false
 }
 
 func splitClassEndAndCard(part string, cardAtEnd bool) (string, string) {
@@ -414,7 +414,7 @@ func splitClassEndAndCard(part string, cardAtEnd bool) (string, string) {
 
 // --- Class Diagram Renderer ---
 
-func (db *ClassDb) Render(ctx *RenderContext) (Rendered, *PeleError) {
+func (db *classDb) Render(ctx *renderContext) (intRendered, *Error) {
 	size := 14.0
 	if ctx.Options != nil && ctx.Options.FontSize != nil {
 		size = *ctx.Options.FontSize
@@ -422,19 +422,19 @@ func (db *ClassDb) Render(ctx *RenderContext) (Rendered, *PeleError) {
 	memberSize := math.Max(size-1.5, 11.0)
 	memberMeasurer := ctx.Measurer
 	if ctx.Options != nil && ctx.Options.HasMonospace(MonoMembers) {
-		memberMeasurer = MonoMeasurer{Inner: ctx.Measurer}
+		memberMeasurer = monoMeasurer{Inner: ctx.Measurer}
 	}
 
 	type classBoxMetrics struct {
-		titleLbl   Label
-		annLbls    []Label
-		memberLbls []Label
-		methodLbls []Label
+		titleLbl   intLabel
+		annLbls    []intLabel
+		memberLbls []intLabel
+		methodLbls []intLabel
 		headH      float64
 		membersH   float64
 		methodsH   float64
 		w, h       float64
-		style      ResolvedStyle
+		style      resolvedStyle
 	}
 
 	var cnodes []layout.CNode
@@ -443,8 +443,8 @@ func (db *ClassDb) Render(ctx *RenderContext) (Rendered, *PeleError) {
 	// Namespace group nodes first
 	nsIndex := make(map[string]int)
 	for _, ns := range db.Namespaces {
-		lbl := LayoutLabel(ns, false, ctx.Measurer, size, 300.0, TextStyleBold, nil, nil)
-		c := GroupCNode(nil, 20.0, lbl.Height+18.0, 20.0, lbl.Width+28.0)
+		lbl := layoutLabel(ns, false, ctx.Measurer, size, 300.0, TextStyleBold, nil, nil)
+		c := groupCNode(nil, 20.0, lbl.Height+18.0, 20.0, lbl.Width+28.0)
 		nsIndex[ns] = len(cnodes)
 		cnodes = append(cnodes, c)
 	}
@@ -452,34 +452,34 @@ func (db *ClassDb) Render(ctx *RenderContext) (Rendered, *PeleError) {
 	metrics := make([]classBoxMetrics, len(db.Classes))
 	for i, cls := range db.Classes {
 		compiled := compileFlowClasses(cls.Classes, db.ClassDefs)
-		st := ResolveCombinedStyle(compiled, cls.Styles)
-		titleLbl := LayoutLabel(cls.Label, false, ctx.Measurer, size, 260.0, TextStyleBold, ctx.Icons, ctx.Math)
+		st := resolveCombinedStyle(compiled, cls.Styles)
+		titleLbl := layoutLabel(cls.Label, false, ctx.Measurer, size, 260.0, TextStyleBold, ctx.Icons, ctx.Math)
 		maxW := math.Max(titleLbl.Width+28.0, 110.0)
 		headH := titleLbl.Height + 14.0
-		var annLbls []Label
+		var annLbls []intLabel
 		for _, a := range cls.Annotations {
-			al := LayoutLabel("«"+a+"»", false, ctx.Measurer, memberSize, 260.0, TextStyleItalic, nil, nil)
+			al := layoutLabel("«"+a+"»", false, ctx.Measurer, memberSize, 260.0, TextStyleItalic, nil, nil)
 			annLbls = append(annLbls, al)
 			maxW = math.Max(maxW, al.Width+24.0)
 			headH += al.Height + 2.0
 		}
-		var memLbls []Label
+		var memLbls []intLabel
 		memH := 0.0
 		if len(cls.Members) > 0 {
 			memH = 12.0
 			for _, m := range cls.Members {
-				ml := LayoutLabel(m, false, memberMeasurer, memberSize, 320.0, TextStyleNone, nil, nil)
+				ml := layoutLabel(m, false, memberMeasurer, memberSize, 320.0, TextStyleNone, nil, nil)
 				memLbls = append(memLbls, ml)
 				maxW = math.Max(maxW, ml.Width+24.0)
 				memH += ml.Height + 2.0
 			}
 		}
-		var methLbls []Label
+		var methLbls []intLabel
 		methH := 0.0
 		if len(cls.Methods) > 0 {
 			methH = 12.0
 			for _, m := range cls.Methods {
-				ml := LayoutLabel(m, false, memberMeasurer, memberSize, 320.0, TextStyleNone, nil, nil)
+				ml := layoutLabel(m, false, memberMeasurer, memberSize, 320.0, TextStyleNone, nil, nil)
 				methLbls = append(methLbls, ml)
 				maxW = math.Max(maxW, ml.Width+24.0)
 				methH += ml.Height + 2.0
@@ -507,9 +507,9 @@ func (db *ClassDb) Render(ctx *RenderContext) (Rendered, *PeleError) {
 	}
 
 	noteStartIdx := len(cnodes)
-	noteLabels := make([]Label, len(db.Notes))
+	noteLabels := make([]intLabel, len(db.Notes))
 	for i, note := range db.Notes {
-		nl := LayoutLabel(note.Text, false, ctx.Measurer, memberSize, 220.0, TextStyleNone, ctx.Icons, ctx.Math)
+		nl := layoutLabel(note.Text, false, ctx.Measurer, memberSize, 220.0, TextStyleNone, ctx.Icons, ctx.Math)
 		noteLabels[i] = nl
 		c := layout.NewCNode(nl.Width+24.0, nl.Height+18.0, -1)
 		c.Seq = len(cnodes)
@@ -518,14 +518,14 @@ func (db *ClassDb) Render(ctx *RenderContext) (Rendered, *PeleError) {
 	}
 
 	var cedges []layout.CEdge
-	var relLabels []Label
+	var relLabels []intLabel
 	for _, rel := range db.Relations {
 		s, ok1 := idxByID[rel.ID1]
 		d, ok2 := idxByID[rel.ID2]
 		if !ok1 || !ok2 {
 			continue
 		}
-		lbl := LayoutLabel(rel.Title, false, ctx.Measurer, memberSize, 200.0, TextStyleNone, ctx.Icons, ctx.Math)
+		lbl := layoutLabel(rel.Title, false, ctx.Measurer, memberSize, 200.0, TextStyleNone, ctx.Icons, ctx.Math)
 		relLabels = append(relLabels, lbl)
 		lw, lh := 0.0, 0.0
 		if lbl.Width > 0 {
@@ -547,7 +547,7 @@ func (db *ClassDb) Render(ctx *RenderContext) (Rendered, *PeleError) {
 	opt.RankSep = 60.0
 	opt.HeadRoom = 12.0
 	res := layout.CompoundLayout(cnodes, cedges, rootDir, opt)
-	framed := FrameCompoundLayout(cnodes, cedges, res, db.Title, size+2.0, 4000.0, ctx)
+	framed := frameCompoundLayout(cnodes, cedges, res, db.Title, size+2.0, 4000.0, ctx)
 
 	var content strings.Builder
 	content.WriteString(framed.TitleSVG(ctx))
@@ -555,11 +555,11 @@ func (db *ClassDb) Render(ctx *RenderContext) (Rendered, *PeleError) {
 	// Namespaces
 	for ni, ns := range db.Namespaces {
 		c := &cnodes[ni]
-		lbl := LayoutLabel(ns, false, ctx.Measurer, size, 300.0, TextStyleBold, nil, nil)
+		lbl := layoutLabel(ns, false, ctx.Measurer, size, 300.0, TextStyleBold, nil, nil)
 		content.WriteString(fmt.Sprintf(
 			`<g class="pele-cluster" data-id="%s"><rect %s rx="4" fill="%s" fill-opacity="0.4" stroke="%s"/>%s</g>`,
-			EscText(ns), RectBox(c.X-c.W/2.0, c.Y-c.H/2.0, c.W, c.H), ctx.Theme.SurfaceAlt(), ctx.Theme.Border(),
-			LabelSVG(&lbl, c.X, c.Y-c.H/2.0+lbl.Height/2.0+6.0, fmt.Sprintf(` fill="%s"`, ctx.Theme.Muted()), ctx.Theme, nil),
+			escText(ns), rectBox(c.X-c.W/2.0, c.Y-c.H/2.0, c.W, c.H), ctx.Theme.SurfaceAlt(), ctx.Theme.Border(),
+			labelSVG(&lbl, c.X, c.Y-c.H/2.0+lbl.Height/2.0+6.0, fmt.Sprintf(` fill="%s"`, ctx.Theme.Muted()), ctx.Theme, nil),
 		))
 	}
 
@@ -572,7 +572,7 @@ func (db *ClassDb) Render(ctx *RenderContext) (Rendered, *PeleError) {
 		ce := &cedges[i]
 		trim1 := classMarkerTrim(rel.End1)
 		trim2 := classMarkerTrim(rel.End2)
-		path := RoutePath(ce.Route, "", trim1, trim2, nil, nil)
+		path := routePath(ce.Route, "", trim1, trim2, nil, nil)
 		dashAttr := ""
 		if rel.Dashed {
 			dashAttr = ` stroke-dasharray="4 3"`
@@ -583,16 +583,16 @@ func (db *ClassDb) Render(ctx *RenderContext) (Rendered, *PeleError) {
 			classMarkerSVG(rel.End2, path.EX, path.EY, path.EDX, path.EDY, ctx.Theme),
 		))
 		if relLabels[i].Width > 0 {
-			labelsOut.WriteString(EdgeLabelSVG(fmt.Sprintf("class-rel-%d", i), &relLabels[i], ce.LabelX, ce.LabelY, "", ctx.Theme, ctx.Icons))
+			labelsOut.WriteString(edgeLabelSVG(fmt.Sprintf("class-rel-%d", i), &relLabels[i], ce.LabelX, ce.LabelY, "", ctx.Theme, ctx.Icons))
 		}
 	}
 	for i := len(db.Relations); i < len(cedges); i++ {
 		if len(cedges[i].Route) >= 6 {
-			path := RoutePath(cedges[i].Route, "", 0, 0, nil, nil)
+			path := routePath(cedges[i].Route, "", 0, 0, nil, nil)
 			edgesOut.WriteString(fmt.Sprintf(`<g class="pele-edge"><path d="%s" stroke-dasharray="3 3"/></g>`, path.D))
 		}
 	}
-	AppendEdgeLayers(&content, "", edgesOut.String(), "", labelsOut.String(), &memberSize, ctx.Theme)
+	appendEdgeLayers(&content, "", edgesOut.String(), "", labelsOut.String(), &memberSize, ctx.Theme)
 
 	// Class boxes
 	var nodesOut strings.Builder
@@ -603,89 +603,89 @@ func (db *ClassDb) Render(ctx *RenderContext) (Rendered, *PeleError) {
 		x0, y0 := -m.w/2.0, -m.h/2.0
 		var box strings.Builder
 		box.WriteString(fmt.Sprintf(`<rect %s%s fill="%s" stroke="%s"%s/>`,
-			RectBox(x0, y0, m.w, m.h), ctx.Theme.RoundedStandalone(), ctx.Theme.Surface(), ctx.Theme.Border(), m.style.Shape))
+			rectBox(x0, y0, m.w, m.h), ctx.Theme.RoundedStandalone(), ctx.Theme.Surface(), ctx.Theme.Border(), m.style.Shape))
 		curY := y0 + 6.0
 		for ai := range m.annLbls {
-			box.WriteString(LabelSVG(&m.annLbls[ai], 0, curY+m.annLbls[ai].Height/2.0, fmt.Sprintf(` fill="%s"`, ctx.Theme.Muted()), ctx.Theme, nil))
+			box.WriteString(labelSVG(&m.annLbls[ai], 0, curY+m.annLbls[ai].Height/2.0, fmt.Sprintf(` fill="%s"`, ctx.Theme.Muted()), ctx.Theme, nil))
 			curY += m.annLbls[ai].Height + 2.0
 		}
-		box.WriteString(LabelSVG(&m.titleLbl, 0, curY+m.titleLbl.Height/2.0, m.style.Text, ctx.Theme, ctx.Icons))
+		box.WriteString(labelSVG(&m.titleLbl, 0, curY+m.titleLbl.Height/2.0, m.style.Text, ctx.Theme, ctx.Icons))
 		curY = y0 + m.headH
 		if m.membersH > 0 {
-			box.WriteString(fmt.Sprintf(`<line x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s"/>`, Num(x0), Num(curY), Num(x0+m.w), Num(curY), ctx.Theme.Border()))
+			box.WriteString(fmt.Sprintf(`<line x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s"/>`, intNum(x0), intNum(curY), intNum(x0+m.w), intNum(curY), ctx.Theme.Border()))
 			my := curY + 6.0
 			for mi := range m.memberLbls {
-				box.WriteString(LeftLabelSVG(&m.memberLbls[mi], x0+10.0, my, "", ctx.Theme))
+				box.WriteString(leftLabelSVG(&m.memberLbls[mi], x0+10.0, my, "", ctx.Theme))
 				my += m.memberLbls[mi].Height + 2.0
 			}
 			curY += m.membersH
 		}
 		if m.methodsH > 0 {
-			box.WriteString(fmt.Sprintf(`<line x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s"/>`, Num(x0), Num(curY), Num(x0+m.w), Num(curY), ctx.Theme.Border()))
+			box.WriteString(fmt.Sprintf(`<line x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s"/>`, intNum(x0), intNum(curY), intNum(x0+m.w), intNum(curY), ctx.Theme.Border()))
 			my := curY + 6.0
 			for mi := range m.methodLbls {
-				box.WriteString(LeftLabelSVG(&m.methodLbls[mi], x0+10.0, my, "", ctx.Theme))
+				box.WriteString(leftLabelSVG(&m.methodLbls[mi], x0+10.0, my, "", ctx.Theme))
 				my += m.methodLbls[mi].Height + 2.0
 			}
 		}
 		inner := box.String()
 		if cls.Link != "" {
-			inner = Linked(inner, cls.Link, cls.ID, &links, ctx.Options, "")
+			inner = linked(inner, cls.Link, cls.ID, &links, ctx.Options, "")
 		}
 		nodesOut.WriteString(fmt.Sprintf(`<g class="pele-node pele-class" data-id="%s" %s>%s</g>`,
-			EscText(cls.ID), TranslateAttr(c.X, c.Y), inner))
+			escText(cls.ID), translateAttr(c.X, c.Y), inner))
 	}
 
 	// Notes
 	for i, note := range db.Notes {
 		c := &cnodes[noteStartIdx+i]
 		nodesOut.WriteString(fmt.Sprintf(`<g class="pele-note" data-id="%s" %s><rect %s rx="3" fill="%s" stroke="%s"/>%s</g>`,
-			EscText(note.ID), TranslateAttr(c.X, c.Y), RectBox(-c.W/2.0, -c.H/2.0, c.W, c.H),
-			ctx.Theme.SurfaceAlt(), ctx.Theme.Border(), LabelSVG(&noteLabels[i], 0, 0, "", ctx.Theme, ctx.Icons)))
+			escText(note.ID), translateAttr(c.X, c.Y), rectBox(-c.W/2.0, -c.H/2.0, c.W, c.H),
+			ctx.Theme.SurfaceAlt(), ctx.Theme.Border(), labelSVG(&noteLabels[i], 0, 0, "", ctx.Theme, ctx.Icons)))
 	}
 	content.WriteString(fmt.Sprintf(`<g class="pele-nodes">%s</g>`, nodesOut.String()))
 
-	return ctx.Finish("class", framed.Width, framed.Height, size, Accessible{AccTitle: db.AccTitle, AccDescr: db.AccDescr}, content.String(), links), nil
+	return ctx.Finish("class", framed.Width, framed.Height, size, accessible{AccTitle: db.AccTitle, AccDescr: db.AccDescr}, content.String(), links), nil
 }
 
-func classMarkerTrim(end ClassRelEnd) float64 {
+func classMarkerTrim(end classRelEnd) float64 {
 	switch end {
-	case ClassRelExtension:
+	case classRelExtension:
 		return 11.0
-	case ClassRelComposition, ClassRelAggregation:
+	case classRelComposition, classRelAggregation:
 		return 14.0
-	case ClassRelDependency:
+	case classRelDependency:
 		return 8.0
-	case ClassRelLollipop:
+	case classRelLollipop:
 		return 9.0
 	default:
 		return 0
 	}
 }
 
-func classMarkerSVG(end ClassRelEnd, x, y, dx, dy float64, theme *SvgTheme) string {
+func classMarkerSVG(end classRelEnd, x, y, dx, dy float64, theme *SvgTheme) string {
 	nx, ny := -dy, dx
 	switch end {
-	case ClassRelExtension:
+	case classRelExtension:
 		bx, by := x-dx*11.0, y-dy*11.0
 		return fmt.Sprintf(`<path class="pele-marker" d="M%s,%sL%s,%sL%s,%sZ" fill="%s" stroke="%s"/>`,
-			Num(x), Num(y), Num(bx+nx*6.0), Num(by+ny*6.0), Num(bx-nx*6.0), Num(by-ny*6.0), theme.Bg(), theme.Line())
-	case ClassRelComposition, ClassRelAggregation:
+			intNum(x), intNum(y), intNum(bx+nx*6.0), intNum(by+ny*6.0), intNum(bx-nx*6.0), intNum(by-ny*6.0), theme.Bg(), theme.Line())
+	case classRelComposition, classRelAggregation:
 		mx, my := x-dx*7.0, y-dy*7.0
 		bx, by := x-dx*14.0, y-dy*14.0
 		fill := theme.Line()
-		if end == ClassRelAggregation {
+		if end == classRelAggregation {
 			fill = theme.Bg()
 		}
 		return fmt.Sprintf(`<path class="pele-marker" d="M%s,%sL%s,%sL%s,%sL%s,%sZ" fill="%s" stroke="%s"/>`,
-			Num(x), Num(y), Num(mx+nx*4.5), Num(my+ny*4.5), Num(bx), Num(by), Num(mx-nx*4.5), Num(my-ny*4.5), fill, theme.Line())
-	case ClassRelDependency:
+			intNum(x), intNum(y), intNum(mx+nx*4.5), intNum(my+ny*4.5), intNum(bx), intNum(by), intNum(mx-nx*4.5), intNum(my-ny*4.5), fill, theme.Line())
+	case classRelDependency:
 		bx, by := x-dx*8.0, y-dy*8.0
 		return fmt.Sprintf(`<path class="pele-marker" d="M%s,%sL%s,%sL%s,%s" fill="none" stroke="%s"/>`,
-			Num(bx+nx*5.0), Num(by+ny*5.0), Num(x), Num(y), Num(bx-nx*5.0), Num(by-ny*5.0), theme.Line())
-	case ClassRelLollipop:
+			intNum(bx+nx*5.0), intNum(by+ny*5.0), intNum(x), intNum(y), intNum(bx-nx*5.0), intNum(by-ny*5.0), theme.Line())
+	case classRelLollipop:
 		return fmt.Sprintf(`<circle class="pele-marker" cx="%s" cy="%s" r="4.5" fill="%s" stroke="%s"/>`,
-			Num(x-dx*4.5), Num(y-dy*4.5), theme.Bg(), theme.Line())
+			intNum(x-dx*4.5), intNum(y-dy*4.5), theme.Bg(), theme.Line())
 	default:
 		return ""
 	}

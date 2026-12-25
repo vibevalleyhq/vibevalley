@@ -16,32 +16,32 @@ type LayerRasterizer func(w, h int, rawCmds json.RawMessage) (*image.RGBA, error
 // SceneSpec is the strongly-typed 3D scene snapshot rendered via Metal PBR on macOS
 // (with CPU Z-buffer fallback on other platforms).
 type SceneSpec struct {
-	Width        int             `json:"w"`
-	Height       int             `json:"h"`
-	Background   string          `json:"bg,omitempty"`
-	SkyTop       string          `json:"skyTop,omitempty"`
-	SkyBot       string          `json:"skyBot,omitempty"`
-	CamPos       [3]float64      `json:"camPos"`
-	CamTarget    [3]float64      `json:"camTarget"`
-	CamWorld     [16]float64     `json:"camWorld,omitempty"`
-	HasCamWorld  bool            `json:"hasCamWorld,omitempty"`
-	CamFOV       float64         `json:"camFov"`
-	CamNear      float64         `json:"camNear,omitempty"`
-	CamFar       float64         `json:"camFar,omitempty"`
-	HasEnv       bool            `json:"hasEnv,omitempty"`
-	EnvPreset    int             `json:"envPreset,omitempty"`
-	EnvBlur      float64         `json:"envBlur,omitempty"`
-	EnvIntensity float64         `json:"envIntensity,omitempty"`
-	NeutralTone  bool            `json:"neutralTone,omitempty"`
-	Exposure     float64         `json:"exposure,omitempty"`
-	Transparent  bool            `json:"transparent,omitempty"`
-	Time         float64         `json:"time,omitempty"`
-	Bloom        BloomSpec       `json:"bloom,omitempty"`
-	Grade        GradeSpec       `json:"grade,omitempty"`
-	Lights       []LightSpec     `json:"lights,omitempty"`
-	Textures     []TexSpec       `json:"textures,omitempty"`
-	Draws        []DrawSpec      `json:"draws,omitempty"`
-	Meshes       []MeshSpec      `json:"meshes,omitempty"`
+	Width        int         `json:"w"`
+	Height       int         `json:"h"`
+	Background   string      `json:"bg,omitempty"`
+	SkyTop       string      `json:"skyTop,omitempty"`
+	SkyBot       string      `json:"skyBot,omitempty"`
+	CamPos       [3]float64  `json:"camPos"`
+	CamTarget    [3]float64  `json:"camTarget"`
+	CamWorld     [16]float64 `json:"camWorld,omitempty"`
+	HasCamWorld  bool        `json:"hasCamWorld,omitempty"`
+	CamFOV       float64     `json:"camFov"`
+	CamNear      float64     `json:"camNear,omitempty"`
+	CamFar       float64     `json:"camFar,omitempty"`
+	HasEnv       bool        `json:"hasEnv,omitempty"`
+	EnvPreset    int         `json:"envPreset,omitempty"`
+	EnvBlur      float64     `json:"envBlur,omitempty"`
+	EnvIntensity float64     `json:"envIntensity,omitempty"`
+	NeutralTone  bool        `json:"neutralTone,omitempty"`
+	Exposure     float64     `json:"exposure,omitempty"`
+	Transparent  bool        `json:"transparent,omitempty"`
+	Time         float64     `json:"time,omitempty"`
+	Bloom        BloomSpec   `json:"bloom,omitempty"`
+	Grade        GradeSpec   `json:"grade,omitempty"`
+	Lights       []LightSpec `json:"lights,omitempty"`
+	Textures     []TexSpec   `json:"textures,omitempty"`
+	Draws        []DrawSpec  `json:"draws,omitempty"`
+	Meshes       []MeshSpec  `json:"meshes,omitempty"`
 }
 
 // BloomSpec configures HDR bloom post-processing for a 3D scene.

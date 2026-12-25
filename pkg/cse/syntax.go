@@ -14,17 +14,8 @@ import (
 	"golang.org/x/tools/go/packages"
 )
 
-// ModernizeReport summarizes Go 1.27 modernize, deprecated API, and legacy stdlib findings.
-type ModernizeReport struct {
-	PackagesScanned int            `json:"packagesScanned"`
-	FilesScanned    int            `json:"filesScanned"`
-	AnalyzersRun    int            `json:"analyzersRun"`
-	Findings        []Finding      `json:"findings"`
-	LegacySortSlice map[string]int `json:"legacySortSlice,omitempty"`
-}
-
 // RegisterSyntaxRules registers modernization and stdlib syntax rules into reg.
-func RegisterSyntaxRules(reg *Registry) {
+func registerSyntaxRulesCore(reg *Registry) {
 	reg.Register(
 		RuleSpec{ID: "modernize/*", Dimension: DimSyntax, Scope: "cse modernize", AllowTag: "modernize, any", Description: "Runs Go 1.27 modernize.Suite (excluding behavior-changing omitzero), build-tagged interface{} checks, and cross-package modernize/deprecated analysis."},
 		RuleSpec{ID: "ratchet/legacy-sort-slice", Dimension: DimSyntax, Scope: "cse doctor --strict", Description: "Ratchets reflection-based sort.Slice / sort.SliceStable calls downward in favor of generic slices.SortFunc."},
@@ -33,7 +24,7 @@ func RegisterSyntaxRules(reg *Registry) {
 
 // RunModernize executes the modernize suite, deprecated analyzer, build-tagged syntax scan,
 // and legacy sort.Slice census over snap.
-func RunModernize(snap *Snapshot) (*ModernizeReport, error) {
+func runModernizeCore(snap *Snapshot) (*ModernizeReport, error) {
 	report := &ModernizeReport{
 		Findings:        make([]Finding, 0),
 		LegacySortSlice: make(map[string]int),

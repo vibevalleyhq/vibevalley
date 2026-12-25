@@ -2,10 +2,10 @@ package workspace
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/fsnotify/fsnotify"
@@ -13,22 +13,6 @@ import (
 )
 
 const defaultRepoWatchDebounce = 250 * time.Millisecond
-
-// RepoWatchOptions configures a directory-scoped RepoWatchService.
-type RepoWatchOptions[T any] struct {
-	// Inspect computes a fresh snapshot for canonicalDir. Required.
-	Inspect func(ctx context.Context, canonicalDir string) T
-	// OnUpdate is invoked whenever a refresh finishes for canonicalDir.
-	OnUpdate func(canonicalDir string, snap T)
-	// Debounce coalesces rapid filesystem events before scheduling a refresh.
-	// Defaults to 250ms when <= 0.
-	Debounce time.Duration
-	// SyncMode executes refreshes synchronously and skips fsnotify watching.
-	// Used by headless UI tests where platform.IsAppRunning() is false.
-	SyncMode bool
-	// DisableWatch disables fsnotify even in async mode.
-	DisableWatch bool
-}
 
 type repoWatchEntry[T any] struct {
 	snap     T
@@ -38,29 +22,7 @@ type repoWatchEntry[T any] struct {
 	debounce *time.Timer
 }
 
-// RepoWatchService owns workspace-scoped repository snapshots keyed by canonical
-// directory (repo root or active worktree path). Focusing a workspace activates
-// filesystem and Git metadata watching for that directory while sharing a single
-// immutable snapshot across every session and UI tab pointing at the same directory.
-type RepoWatchService[T any] struct {
-	inspect      func(ctx context.Context, canonicalDir string) T
-	onUpdate     func(canonicalDir string, snap T)
-	debounce     time.Duration
-	syncMode     bool
-	disableWatch bool
-
-	tasks *kitcore.TaskGroup
-
-	mu          sync.Mutex
-	closed      bool
-	focusedDir  string
-	entries     map[string]*repoWatchEntry[T]
-	watcher     *fsnotify.Watcher
-	watchedDirs []string
-}
-
-// NewRepoWatchService constructs a new workspace-scoped RepoWatchService.
-func NewRepoWatchService[T any](opts RepoWatchOptions[T]) *RepoWatchService[T] {
+func newRepoWatchService[T any](opts RepoWatchOptions[T]) *RepoWatchService[T] {
 	debounce := opts.Debounce
 	if debounce <= 0 {
 		debounce = defaultRepoWatchDebounce
@@ -85,8 +47,7 @@ func NewRepoWatchService[T any](opts RepoWatchOptions[T]) *RepoWatchService[T] {
 	return svc
 }
 
-// CanonicalRepoDir normalizes a workspace directory path for service keying.
-func CanonicalRepoDir(dir string) string {
+func canonicalRepoDir(dir string) string {
 	trimmed := strings.TrimSpace(dir)
 	if trimmed == "" {
 		return ""
@@ -449,4 +410,34 @@ func resolveRepoWatchDirs(dir string) []string {
 		}
 	}
 	return dirs
+}
+
+func readRepoFile(repoRoot, relPath string) (string, error) {
+	if relPath == "" {
+		return "", fmt.Errorf("no file selected")
+	}
+	full := filepath.FromSlash(relPath)
+	if !filepath.IsAbs(full) {
+		if repoRoot == "" {
+			return "", fmt.Errorf("no file selected")
+		}
+		full = filepath.Join(repoRoot, full)
+	} else {
+		full = filepath.Clean(full)
+	}
+	info, err := os.Stat(full)
+	if err != nil {
+		return "", err
+	}
+	if info.IsDir() {
+		return "", fmt.Errorf("%s is a directory", relPath)
+	}
+	data, err := os.ReadFile(full)
+	if err != nil {
+		return "", err
+	}
+	if len(data) > 64*1024 {
+		return string(data[:64*1024]) + "\n// ... truncated at 64 KiB ...", nil
+	}
+	return string(data), nil
 }

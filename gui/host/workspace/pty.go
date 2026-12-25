@@ -3,34 +3,12 @@ package workspace
 import (
 	"os"
 	"strings"
-	"sync"
 
 	myterm "github.com/egoist/mygo/plugins/terminal"
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
 )
-
-// PTYHandle owns a real OS PTY terminal session backed by MyGo's official
-// Ghostty terminal plugin (github.com/egoist/mygo/plugins/terminal, purego + libghostty-vt).
-type PTYHandle struct {
-	mu           sync.Mutex
-	term         *myterm.Terminal
-	cwd          string
-	title        string
-	errMsg       string
-	exited       bool
-	closed       bool
-	lastPalette  design.TerminalPalette
-	hasPalette   bool
-	focused      bool
-	searchOpen   bool
-	searchQuery  *myui.Signal[string]
-	searchStatus myterm.SearchStatus
-	hoveredLink  *myui.Signal[TerminalHoverLink]
-	onOpenLink   func(string) bool
-	onWake       func()
-}
 
 func papertrailsTerminalTheme(pal design.TerminalPalette, focused bool) *myterm.Theme {
 	cursor := pal.Cursor
@@ -48,16 +26,13 @@ func papertrailsTerminalTheme(pal design.TerminalPalette, focused bool) *myterm.
 	}
 }
 
-// SpawnTerminal spawns a real interactive OS shell PTY in cwd via MyGo's official
-// Ghostty terminal plugin (libghostty-vt). Title/exit/search changes invoke onWake;
-// terminal cell output repaints natively on the GPU without rebuilding the surrounding view tree.
-func SpawnTerminal(cwd string, pal design.TerminalPalette, onWake func()) (*PTYHandle, error) {
-	resolvedCWD := ResolveTerminalCWD(cwd)
-	shellBin := ResolveLoginShell()
+func spawnTerminal(cwd string, pal design.TerminalPalette, onWake func()) (*PTYHandle, error) {
+	resolvedCWD := resolveTerminalCWD(cwd)
+	shellBin := resolveLoginShell()
 	th := papertrailsTerminalTheme(pal, false)
 	handle := &PTYHandle{
 		cwd:         resolvedCWD,
-		title:       ShellDisplayTitle(shellBin),
+		title:       shellDisplayTitle(shellBin),
 		lastPalette: pal,
 		hasPalette:  true,
 		searchQuery: myui.NewSignal(""),
@@ -128,8 +103,7 @@ func SpawnTerminal(cwd string, pal design.TerminalPalette, onWake func()) (*PTYH
 	return handle, nil
 }
 
-// ResolveTerminalCWD resolves a valid working directory for a newly spawned PTY.
-func ResolveTerminalCWD(cwd string) string {
+func resolveTerminalCWD(cwd string) string {
 	clean := strings.TrimSpace(cwd)
 	if clean != "" && !strings.HasPrefix(clean, "~") {
 		if info, err := os.Stat(clean); err == nil && info.IsDir() {
@@ -153,8 +127,7 @@ func ResolveTerminalCWD(cwd string) string {
 	return "/"
 }
 
-// ResolveLoginShell locates the user's configured login shell binary.
-func ResolveLoginShell() string {
+func resolveLoginShell() string {
 	if sh := strings.TrimSpace(os.Getenv("SHELL")); sh != "" {
 		if _, err := os.Stat(sh); err == nil {
 			return sh
@@ -168,8 +141,7 @@ func ResolveLoginShell() string {
 	return "/bin/sh"
 }
 
-// ShellDisplayTitle returns the short display name of a shell binary path.
-func ShellDisplayTitle(shellBin string) string {
+func shellDisplayTitle(shellBin string) string {
 	parts := strings.Split(shellBin, "/")
 	if len(parts) > 0 && parts[len(parts)-1] != "" {
 		return parts[len(parts)-1]

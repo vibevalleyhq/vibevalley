@@ -190,27 +190,27 @@ func pointsEnterRect(points []float64, l, t, r, b float64) bool {
 	return false
 }
 
-type Fill struct {
+type intFill struct {
 	Bounds [4]float64
 	Shape  string
 }
 
-type FillRelationKind uint8
+type fillRelationKind uint8
 
 const (
-	FillOutside FillRelationKind = iota
-	FillCrossesBorder
-	FillInside
+	fillOutside fillRelationKind = iota
+	fillCrossesBorder
+	fillInside
 )
 
-type FillRelation struct {
-	Kind FillRelationKind
-	Fill *Fill
+type fillRelation struct {
+	Kind fillRelationKind
+	Fill *intFill
 }
 
-func FillUnder(d string, tips []float64, fills []Fill, tokens []float64) FillRelation {
+func fillUnder(d string, tips []float64, fills []intFill, tokens []float64) fillRelation {
 	if len(fills) == 0 {
-		return FillRelation{Kind: FillOutside}
+		return fillRelation{Kind: fillOutside}
 	}
 	var pts []float64
 	if tokens != nil {
@@ -240,7 +240,7 @@ func FillUnder(d string, tips []float64, fills []Fill, tokens []float64) FillRel
 	update(pts)
 	update(tips)
 
-	var holder *Fill
+	var holder *intFill
 	least := math.Inf(1)
 	for i := range fills {
 		fill := &fills[i]
@@ -262,7 +262,7 @@ func FillUnder(d string, tips []float64, fills []Fill, tokens []float64) FillRel
 			continue
 		}
 		if minX < l || maxX > r || minY < t || maxY > b {
-			return FillRelation{Kind: FillCrossesBorder}
+			return fillRelation{Kind: fillCrossesBorder}
 		}
 		area := (r - l) * (b - t)
 		if area < least {
@@ -271,47 +271,47 @@ func FillUnder(d string, tips []float64, fills []Fill, tokens []float64) FillRel
 		}
 	}
 	if holder != nil {
-		return FillRelation{Kind: FillInside, Fill: holder}
+		return fillRelation{Kind: fillInside, Fill: holder}
 	}
-	return FillRelation{Kind: FillOutside}
+	return fillRelation{Kind: fillOutside}
 }
 
-type OverFillKind uint8
+type overFillKind uint8
 
 const (
-	OverFillNone OverFillKind = iota
-	OverFillCasing
-	OverFillInk
+	overFillNone overFillKind = iota
+	overFillCasing
+	overFillInk
 )
 
-type OverFill struct {
-	Kind  OverFillKind
+type overFill struct {
+	Kind  overFillKind
 	Color string
 }
 
-func OverFills(d string, tips []float64, fills []Fill, line string, tokens []float64, theme *SvgTheme) OverFill {
-	rel := FillUnder(d, tips, fills, tokens)
+func overFills(d string, tips []float64, fills []intFill, line string, tokens []float64, theme *SvgTheme) overFill {
+	rel := fillUnder(d, tips, fills, tokens)
 	switch rel.Kind {
-	case FillOutside:
-		return OverFill{Kind: OverFillNone}
-	case FillCrossesBorder:
-		return OverFill{Kind: OverFillCasing}
-	case FillInside:
-		if _, ok := ExtractCSSProp(line, "stroke"); ok {
-			return OverFill{Kind: OverFillCasing}
+	case fillOutside:
+		return overFill{Kind: overFillNone}
+	case fillCrossesBorder:
+		return overFill{Kind: overFillCasing}
+	case fillInside:
+		if _, ok := extractCSSProp(line, "stroke"); ok {
+			return overFill{Kind: overFillCasing}
 		}
-		if color, ok := Ink(rel.Fill.Shape, "", theme); ok {
-			return OverFill{Kind: OverFillInk, Color: color}
+		if color, ok := intInk(rel.Fill.Shape, "", theme); ok {
+			return overFill{Kind: overFillInk, Color: color}
 		}
-		return OverFill{Kind: OverFillCasing}
+		return overFill{Kind: overFillCasing}
 	}
-	return OverFill{Kind: OverFillNone}
+	return overFill{Kind: overFillNone}
 }
 
-func Casing(d, markers, line string, thick bool) string {
+func casing(d, markers, line string, thick bool) string {
 	decl := func(prop string) (string, bool) {
 		if strings.Contains(line, prop) {
-			if v, ok := ExtractCSSProp(line, prop); ok {
+			if v, ok := extractCSSProp(line, prop); ok {
 				return strings.TrimSpace(v), true
 			}
 		}
@@ -339,13 +339,13 @@ func Casing(d, markers, line string, thick bool) string {
 		if valid {
 			if parsed, err := strconv.ParseFloat(stripped, 64); err == nil {
 				if math.Abs(parsed-1.0) > 1e-12 {
-					attrs = fmt.Sprintf(` stroke-width="%s"`, Num(parsed+edgeCase))
+					attrs = fmt.Sprintf(` stroke-width="%s"`, intNum(parsed+edgeCase))
 				}
 			} else {
-				style.WriteString(fmt.Sprintf("stroke-width:calc(%s + %spx);", width, Num(edgeCase)))
+				style.WriteString(fmt.Sprintf("stroke-width:calc(%s + %spx);", width, intNum(edgeCase)))
 			}
 		} else {
-			style.WriteString(fmt.Sprintf("stroke-width:calc(%s + %spx);", width, Num(edgeCase)))
+			style.WriteString(fmt.Sprintf("stroke-width:calc(%s + %spx);", width, intNum(edgeCase)))
 		}
 	}
 	for _, prop := range []string{"opacity", "stroke-opacity"} {
@@ -364,30 +364,30 @@ func Casing(d, markers, line string, thick bool) string {
 	return body
 }
 
-func EdgeCasing(path *EdgePath, startType, endType, line string, thick bool, theme *SvgTheme) string {
+func edgeCasing(path *edgePath, startType, endType, line string, thick bool, theme *SvgTheme) string {
 	bg := theme.Bg()
-	markers := Marker(startType, path.SX, path.SY, path.SDX, path.SDY, bg, bg) +
-		Marker(endType, path.EX, path.EY, path.EDX, path.EDY, bg, bg)
-	return Casing(path.D, markers, line, thick)
+	markers := marker(startType, path.SX, path.SY, path.SDX, path.SDY, bg, bg) +
+		marker(endType, path.EX, path.EY, path.EDX, path.EDY, bg, bg)
+	return casing(path.D, markers, line, thick)
 }
 
-func CasingsSVG(casings string, theme *SvgTheme) string {
+func casingsSVG(casings string, theme *SvgTheme) string {
 	if casings == "" {
 		return ""
 	}
 	return fmt.Sprintf(`<g class="pele-casings" fill="none" stroke="%s" stroke-width="%s" stroke-linecap="round" stroke-linejoin="round" pointer-events="none">%s</g>`,
-		theme.Bg(), Num(1.0+edgeCase), casings)
+		theme.Bg(), intNum(1.0+edgeCase), casings)
 }
 
-func EdgeLabelSVG(id string, label *Label, x, y float64, attrs string, theme *SvgTheme, icons IconResolver) string {
+func edgeLabelSVG(id string, label *intLabel, x, y float64, attrs string, theme *SvgTheme, icons IconResolver) string {
 	w := label.Width + 8.0
 	h := label.Height
 	return fmt.Sprintf(`<g class="pele-edge-label" data-id="%s"><rect %s rx="3" fill="%s"/>%s</g>`,
-		EscText(id), RectBox(x-w/2.0, y-h/2.0, w, h), theme.Bg(), LabelSVG(label, x, y, attrs, theme, icons))
+		escText(id), rectBox(x-w/2.0, y-h/2.0, w, h), theme.Bg(), labelSVG(label, x, y, attrs, theme, icons))
 }
 
-func AppendEdgeLayers(content *strings.Builder, casings, edges, struckTitles, labels string, edgeSize *float64, theme *SvgTheme) {
-	content.WriteString(CasingsSVG(casings, theme))
+func appendEdgeLayers(content *strings.Builder, casings, edges, struckTitles, labels string, edgeSize *float64, theme *SvgTheme) {
+	content.WriteString(casingsSVG(casings, theme))
 	if edges != "" {
 		content.WriteString(fmt.Sprintf(`<g class="pele-edges" fill="none" stroke="%s" stroke-linecap="round">%s</g>`, theme.Line(), edges))
 	}
@@ -396,24 +396,24 @@ func AppendEdgeLayers(content *strings.Builder, casings, edges, struckTitles, la
 	}
 	if labels != "" {
 		if edgeSize != nil {
-			content.WriteString(fmt.Sprintf(`<g class="pele-edge-labels" font-size="%s">%s</g>`, Num(*edgeSize), labels))
+			content.WriteString(fmt.Sprintf(`<g class="pele-edge-labels" font-size="%s">%s</g>`, intNum(*edgeSize), labels))
 		} else {
 			content.WriteString(fmt.Sprintf(`<g class="pele-edge-labels">%s</g>`, labels))
 		}
 	}
 }
 
-func ResolveEdgePaint(path *EdgePath, endpoints []float64, fills []Fill, lineStyle, strokeOpt, startType, endType string, thick bool, theme *SvgTheme, casings *strings.Builder) (string, string) {
-	over := OverFills(path.D, endpoints, fills, lineStyle, path.Tokens, theme)
+func resolveEdgePaint(path *edgePath, endpoints []float64, fills []intFill, lineStyle, strokeOpt, startType, endType string, thick bool, theme *SvgTheme, casings *strings.Builder) (string, string) {
+	over := overFills(path.D, endpoints, fills, lineStyle, path.Tokens, theme)
 	defaultStroke := theme.Line()
 	if strokeOpt != "" {
-		defaultStroke = Esc(strokeOpt)
+		defaultStroke = intEsc(strokeOpt)
 	}
 	switch over.Kind {
-	case OverFillInk:
+	case overFillInk:
 		return over.Color, fmt.Sprintf(` stroke="%s"`, over.Color)
-	case OverFillCasing:
-		casings.WriteString(EdgeCasing(path, startType, endType, lineStyle, thick, theme))
+	case overFillCasing:
+		casings.WriteString(edgeCasing(path, startType, endType, lineStyle, thick, theme))
 		return defaultStroke, ""
 	default:
 		return defaultStroke, ""

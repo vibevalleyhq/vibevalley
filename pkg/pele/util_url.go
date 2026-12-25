@@ -74,7 +74,7 @@ func replaceURLHTMLEntities(s string) (string, bool) {
 	for i := 0; i < len(s); {
 		if s[i] == '&' && i+1 < len(s) && s[i+1] == '#' {
 			j := i + 2
-			for j < len(s) && (IsWord(rune(s[j]))) {
+			for j < len(s) && (isWord(rune(s[j]))) {
 				j++
 			}
 			if j > i+2 {
@@ -221,7 +221,7 @@ func extractSchemePrefix(s string) (string, bool) {
 func isInvalidProtocol(protocol string) bool {
 	for line := range strings.SplitSeq(protocol, "\n") {
 		rest := strings.TrimLeftFunc(line, func(c rune) bool {
-			return !IsWord(c)
+			return !isWord(c)
 		})
 		lower := strings.ToLower(rest)
 		if strings.HasPrefix(lower, "javascript") || strings.HasPrefix(lower, "data") || strings.HasPrefix(lower, "vbscript") {
@@ -304,7 +304,7 @@ func normalizeHTTPURL(raw string) (string, bool) {
 }
 
 // SanitizeURL refuses javascript:/data:/vbscript: URLs while preserving percent escapes.
-func SanitizeURL(url string) string {
+func sanitizeURL(url string) string {
 	if url == "" {
 		return blankURL
 	}
@@ -337,16 +337,16 @@ func SanitizeURL(url string) string {
 	return normalized
 }
 
-func SafeURL(url string) string {
-	return SanitizeURL(DecodeEntities(url))
+func safeURL(url string) string {
+	return sanitizeURL(decodeEntities(url))
 }
 
 func schemeName(url string) (string, bool) {
-	if len(url) == 0 || !IsLetter(rune(url[0])) {
+	if len(url) == 0 || !isLetter(rune(url[0])) {
 		return "", false
 	}
 	i := 1
-	for i < len(url) && (IsLetter(rune(url[i])) || IsDigit(rune(url[i])) || url[i] == '+' || url[i] == '.' || url[i] == '-') {
+	for i < len(url) && (isLetter(rune(url[i])) || isDigit(rune(url[i])) || url[i] == '+' || url[i] == '.' || url[i] == '-') {
 		i++
 	}
 	if i < len(url) && url[i] == ':' {
@@ -382,7 +382,7 @@ func allowURL(url string, schemes []string) (string, bool) {
 	return "", false
 }
 
-func LinkURL(url string, options *RenderOptions) (string, bool) {
+func linkURL(url string, options *RenderOptions) (string, bool) {
 	if !options.LinksEnabled() {
 		return "", false
 	}
@@ -393,7 +393,7 @@ func LinkURL(url string, options *RenderOptions) (string, bool) {
 	return allowURL(url, schemes)
 }
 
-func ImageURL(url string, options *RenderOptions) (string, bool) {
+func imageURL(url string, options *RenderOptions) (string, bool) {
 	if !options.ImagesEnabled() {
 		return "", false
 	}
@@ -404,26 +404,26 @@ func ImageURL(url string, options *RenderOptions) (string, bool) {
 	return allowURL(url, schemes)
 }
 
-func InternalLink(name string, options *RenderOptions) bool {
-	url := SanitizeURL(name)
+func internalLink(name string, options *RenderOptions) bool {
+	url := sanitizeURL(name)
 	if url == blankURL {
 		return false
 	}
-	if _, ok := LinkURL(url, options); !ok {
+	if _, ok := linkURL(url, options); !ok {
 		return false
 	}
 	var b strings.Builder
 	for _, c := range name {
-		if !IsInvalidXMLChar(c) && c != '\t' && c != '\n' && c != '\r' {
+		if !isInvalidXMLChar(c) && c != '\t' && c != '\n' && c != '\r' {
 			b.WriteRune(c)
 		}
 	}
 	seen := strings.TrimLeftFunc(b.String(), func(c rune) bool { return c <= 0x20 })
-	_, ok := LinkURL(seen, options)
+	_, ok := linkURL(seen, options)
 	return ok
 }
 
-func RelAttr(options *RenderOptions) string {
+func relAttr(options *RenderOptions) string {
 	rel := "noopener"
 	if options.LinkRel != nil {
 		rel = *options.LinkRel
@@ -431,24 +431,24 @@ func RelAttr(options *RenderOptions) string {
 	if rel == "" {
 		return ""
 	}
-	return fmt.Sprintf(` rel="%s"`, Esc(rel))
+	return fmt.Sprintf(` rel="%s"`, intEsc(rel))
 }
 
-func Linked(body, url, id string, links *[]LinkInfo, options *RenderOptions, attrs string) string {
-	href, ok := LinkURL(url, options)
+func linked(body, url, id string, links *[]LinkInfo, options *RenderOptions, attrs string) string {
+	href, ok := linkURL(url, options)
 	if !ok {
 		return body
 	}
 	*links = append(*links, LinkInfo{ID: id, Href: href, Internal: false})
-	return fmt.Sprintf(`<a href="%s"%s%s>%s</a>`, Esc(href), attrs, RelAttr(options), body)
+	return fmt.Sprintf(`<a href="%s"%s%s>%s</a>`, intEsc(href), attrs, relAttr(options), body)
 }
 
-func LinkedInternal(body, name, id string, links *[]LinkInfo, options *RenderOptions) string {
-	safe := InternalLink(name, options)
-	target := Esc(name)
+func linkedInternal(body, name, id string, links *[]LinkInfo, options *RenderOptions) string {
+	safe := internalLink(name, options)
+	target := intEsc(name)
 	hrefAttr := ""
 	if safe {
-		hrefAttr = fmt.Sprintf(` href="%s"%s`, target, RelAttr(options))
+		hrefAttr = fmt.Sprintf(` href="%s"%s`, target, relAttr(options))
 	}
 	*links = append(*links, LinkInfo{ID: id, Href: name, Internal: true})
 	return fmt.Sprintf(`<a class="internal-link"%s data-href="%s">%s</a>`, hrefAttr, target, body)

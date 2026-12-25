@@ -194,7 +194,7 @@ func shortenPolyline(pts [][2]float32, startOff, endOff float32) [][2]float32 {
 	return out
 }
 
-func buildPolylineClipPath(n *ReactiveNode, scale float32) *ui.Path {
+func buildPolylineClipPath(n *reactiveNode, scale float32) *ui.Path {
 	pts := make([][2]float32, len(n.Points))
 	for i, pt := range n.Points {
 		pts[i] = [2]float32{float32(pt[0]) * scale, float32(pt[1]) * scale}
@@ -202,7 +202,7 @@ func buildPolylineClipPath(n *ReactiveNode, scale float32) *ui.Path {
 	return buildFilletPolylinePath(pts, float32(n.Radii[0])*scale, true)
 }
 
-func paintReactivePolyline(painter *ui.Painter, n *ReactiveNode, scale float32, alpha float64) {
+func paintReactivePolyline(painter *ui.Painter, n *reactiveNode, scale float32, alpha float64) {
 	if len(n.Points) < 2 {
 		return
 	}
@@ -230,8 +230,8 @@ func paintReactivePolyline(painter *ui.Painter, n *ReactiveNode, scale float32, 
 		path.Dash(float32(n.DashOffset)*scale, dashes...)
 	}
 
-	fillCol, hasFill := ParseColor(n.Fill)
-	strokeCol, hasStroke := ParseColor(n.Stroke)
+	fillCol, hasFill := parseColor(n.Fill)
+	strokeCol, hasStroke := parseColor(n.Stroke)
 	sw := float32(n.LineWidth) * scale
 
 	drawStroke := func() {
@@ -291,11 +291,11 @@ func trimmedPolyEndTangent(pts [][2]float32, endU float64) (from, to [2]float32)
 	return pts[n-2], pts[n-1]
 }
 
-func paintReactiveBezier(painter *ui.Painter, n *ReactiveNode, scale float32, alpha float64) {
+func paintReactiveBezier(painter *ui.Painter, n *reactiveNode, scale float32, alpha float64) {
 	if len(n.Bezier) < 8 || n.End <= n.Start+0.001 {
 		return
 	}
-	strokeCol, hasStroke := ParseColor(n.Stroke)
+	strokeCol, hasStroke := parseColor(n.Stroke)
 	sw := float32(n.LineWidth) * scale
 	if !hasStroke || sw <= 0 {
 		return
@@ -313,8 +313,8 @@ func paintReactiveBezier(painter *ui.Painter, n *ReactiveNode, scale float32, al
 	painter.StrokePath(p, sw, strokeCol.StyleColor(alpha))
 }
 
-func paintReactiveGrid(painter *ui.Painter, r ui.Rect, n *ReactiveNode, scale float32, alpha float64) {
-	strokeCol, hasStroke := ParseColor(n.Stroke)
+func paintReactiveGrid(painter *ui.Painter, r ui.Rect, n *reactiveNode, scale float32, alpha float64) {
+	strokeCol, hasStroke := parseColor(n.Stroke)
 	sw := float32(n.LineWidth) * scale
 	sp := float32(nonZero(n.Spacing, 80)) * scale
 	if !hasStroke || sw <= 0 || sp < 2 {
@@ -363,7 +363,7 @@ func paintReactiveGrid(painter *ui.Painter, r ui.Rect, n *ReactiveNode, scale fl
 	painter.StrokePath(p, sw, col)
 }
 
-func paintVectorDrawOps(painter *ui.Painter, originX, originY, scale float32, ops *ReactiveDrawOps, alpha float64) {
+func paintVectorDrawOps(painter *ui.Painter, originX, originY, scale float32, ops *reactiveDrawOps, alpha float64) {
 	if ops == nil {
 		return
 	}
@@ -373,7 +373,7 @@ func paintVectorDrawOps(painter *ui.Painter, originX, originY, scale float32, op
 		}
 		stops := make([]ui.GradientStop, 0, len(gr.Stops))
 		for _, st := range gr.Stops {
-			c, _ := ParseColorCached(st.Color)
+			c, _ := parseColorCached(st.Color)
 			stops = append(stops, ui.GradientStop{At: float32(clamp01(st.Offset)), Color: c.StyleColor(alpha)})
 		}
 		rect := ui.Rect{
@@ -388,7 +388,7 @@ func paintVectorDrawOps(painter *ui.Painter, originX, originY, scale float32, op
 		if len(poly.Points) < 3 {
 			continue
 		}
-		col, ok := ParseColor(poly.Fill)
+		col, ok := parseColor(poly.Fill)
 		if !ok {
 			continue
 		}
@@ -422,7 +422,7 @@ func paintVectorDrawOps(painter *ui.Painter, originX, originY, scale float32, op
 		p.Close()
 		stops := make([]ui.GradientStop, 0, len(gp.Stops))
 		for _, st := range gp.Stops {
-			c, _ := ParseColor(st.Color)
+			c, _ := parseColor(st.Color)
 			stops = append(stops, ui.GradientStop{At: float32(clamp01(st.Offset)), Color: c.StyleColor(alpha)})
 		}
 		dx := gp.X1 - gp.X0
@@ -431,7 +431,7 @@ func paintVectorDrawOps(painter *ui.Painter, originX, originY, scale float32, op
 		painter.FillPathGradient(p, ui.LinearGradient{Angle: angle, Stops: stops})
 	}
 	for _, ln := range ops.Lines {
-		col, ok := ParseColor(ln.Color)
+		col, ok := parseColor(ln.Color)
 		if !ok || ln.Width <= 0 {
 			continue
 		}
@@ -444,7 +444,7 @@ func paintVectorDrawOps(painter *ui.Painter, originX, originY, scale float32, op
 			if ln.FadeFrom != "" {
 				// Split perspective floor grid line into 2 GPU-direct StrokePolyline segments
 				// (0 mask atlas) approximating the top-to-bottom fade without full-stage StrokePathGradient masks.
-				fromCol, _ := ParseColorCached(ln.FadeFrom)
+				fromCol, _ := parseColorCached(ln.FadeFrom)
 				mx, my := (x0+x1)*0.5, (y0+y1)*0.5
 				topAlpha := clamp01((float64(y0) - float64(originY+float32(ln.FadeY0)*scale)) / max(1, float64(ln.FadeY1-ln.FadeY0)*float64(scale)))
 				midAlpha := clamp01((float64(my) - float64(originY+float32(ln.FadeY0)*scale)) / max(1, float64(ln.FadeY1-ln.FadeY0)*float64(scale)))
@@ -474,7 +474,7 @@ func paintVectorDrawOps(painter *ui.Painter, originX, originY, scale float32, op
 			p.Dash(float32(ln.DashOffset)*scale, dashes...)
 		}
 		if ln.FadeFrom != "" {
-			fromCol, _ := ParseColor(ln.FadeFrom)
+			fromCol, _ := parseColor(ln.FadeFrom)
 			painter.StrokePathGradient(p, lw, ui.LinearGradient{
 				From:  fromCol.StyleColor(alpha),
 				To:    col.StyleColor(alpha),
@@ -485,7 +485,7 @@ func paintVectorDrawOps(painter *ui.Painter, originX, originY, scale float32, op
 		}
 	}
 	for _, ci := range ops.Circles {
-		col, ok := ParseColor(ci.Color)
+		col, ok := parseColor(ci.Color)
 		if !ok || ci.R <= 0 {
 			continue
 		}
@@ -515,13 +515,13 @@ func applyCapJoin(p *ui.Path, capStr, joinStr string) {
 	}
 }
 
-func desaturateColor(c RGBAf, sat float64) RGBAf {
+func desaturateColor(c rgbAf, sat float64) rgbAf {
 	if sat >= 0.999 {
 		return c
 	}
 	s := clamp01(sat)
 	lum := 0.2126*c.R + 0.7152*c.G + 0.0722*c.B
-	return RGBAf{
+	return rgbAf{
 		R: lum + (c.R-lum)*s,
 		G: lum + (c.G-lum)*s,
 		B: lum + (c.B-lum)*s,
@@ -529,7 +529,7 @@ func desaturateColor(c RGBAf, sat float64) RGBAf {
 	}
 }
 
-func styleColorSat(c RGBAf, alpha, sat float64) style.Color {
+func styleColorSat(c rgbAf, alpha, sat float64) style.Color {
 	return desaturateColor(c, sat).StyleColor(alpha)
 }
 

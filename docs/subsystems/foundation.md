@@ -16,7 +16,7 @@
 | 位置 | 职责 |
 |---|---|
 | `go.mod`、`Makefile`、`cse.toml`、`pkg/cse/`、`cmd/cse/` | 模块配置、命令入口与七维代码自省引擎 |
-| `pkg/{core,cache,telemetry,db,net,vfs,crdt}/` | 生命周期/`TaskGroup`/时钟、缓存、日志/指标/Perfetto、SQLite 池、HTTP/WS/SSRF、索引与 CRDT |
+| `pkg/{core,git,cache,telemetry,db,net,vfs,crdt}/` | 生命周期/`TaskGroup`/时钟、Git 深模块（`doc.go` + `api.go`）、缓存、日志/指标/Perfetto、SQLite 池、HTTP/WS/SSRF、索引与 CRDT |
 | `pkg/{agent,oar,browser,computer,js}/` | `vivian` 构建块、ACP/MCP 驱动、CDP 浏览器、`purego` 桌面驱动与 `moejs` 沙箱 |
 | `pkg/{markdown,pinyin,shiki,pele,chart,canvas,genui,gfx,motion,audio,voiceio}/` | Markdown、拼音、高亮、Mermaid、图表、画布、GenUI、光栅、TSX 动效（`world3d`）与音视频语音 |
 | `pkg/x/date/` | 全端唯一日期/时间文案格式化：时钟、日期、日期分隔、消息时间、相对时间与天数回退（显式 locale 与 now） |

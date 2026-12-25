@@ -1,7 +1,3 @@
-// Package cse implements VibeValley's Ring-0 Code Self-Examination engine:
-// static dependency topology, cyclomatic/nesting complexity, blast radius and
-// seam depth, domain lexicon fences, Go 1.27 syntax modernization, Markdown
-// context budgets, and a unified high-water-mark metric ratchet.
 package cse
 
 import (
@@ -13,31 +9,6 @@ import (
 	"slices"
 	"strings"
 )
-
-// Dimension classifies each self-examination rule and metric into one of the
-// seven structural anti-entropy dimensions.
-type Dimension string
-
-const (
-	DimTopology   Dimension = "topology"
-	DimComplexity Dimension = "complexity"
-	DimSeams      Dimension = "seams"
-	DimLexicon    Dimension = "lexicon"
-	DimSyntax     Dimension = "syntax"
-	DimRuntime    Dimension = "runtime"
-	DimContext    Dimension = "context"
-)
-
-// Finding represents a single rule breach, warning, or ratchet regression.
-type Finding struct {
-	Rule      string    `json:"rule"`
-	Dimension Dimension `json:"dimension,omitempty"`
-	Package   string    `json:"package,omitempty"`
-	File      string    `json:"file,omitempty"`
-	Line      int       `json:"line,omitempty"`
-	Message   string    `json:"message"`
-	Fix       string    `json:"fix,omitempty"`
-}
 
 func (f Finding) String() string {
 	loc := f.Location()
@@ -59,7 +30,7 @@ func (f Finding) Location() string {
 }
 
 // SortFindings sorts findings deterministically by file, line, rule, and message.
-func SortFindings(fs []Finding) {
+func sortFindingsCore(fs []Finding) {
 	slices.SortFunc(fs, func(a, b Finding) int {
 		if c := cmp.Compare(a.File, b.File); c != 0 {
 			return c
@@ -77,31 +48,8 @@ func SortFindings(fs []Finding) {
 	})
 }
 
-// RuleSpec describes one enforced rule in the self-examination catalog.
-type RuleSpec struct {
-	ID          string    `json:"id"`
-	Dimension   Dimension `json:"dimension"`
-	Scope       string    `json:"scope"`
-	AllowTag    string    `json:"allowTag,omitempty"`
-	Description string    `json:"description"`
-}
-
-// RulesReport is emitted by `cse rules --json`.
-type RulesReport struct {
-	Config    Config     `json:"config"`
-	AllowTags []string   `json:"allowTags"`
-	Rules     []RuleSpec `json:"rules"`
-}
-
-// Registry maintains the single source of truth for rules and //cse:allow tags.
-type Registry struct {
-	rules     []RuleSpec
-	ruleIDs   map[string]bool
-	allowTags map[string]bool
-}
-
 // NewRegistry creates a new rule and allow-tag registry.
-func NewRegistry() *Registry {
+func newRegistryCore() *Registry {
 	return &Registry{
 		ruleIDs:   make(map[string]bool),
 		allowTags: make(map[string]bool),
@@ -156,15 +104,8 @@ func (r *Registry) BuildReport(cfg Config) RulesReport {
 	}
 }
 
-// AllowSet holds parsed //cse:allow and //cse:allow-file directives for one Go file.
-type AllowSet struct {
-	FileAll      map[string]bool
-	FileAllLines map[string]int
-	ByLine       map[int]map[string]bool
-}
-
 // ParseAllowComments extracts //cse:allow <tag> and //cse:allow-file <tags...> directives.
-func ParseAllowComments(fset *token.FileSet, file *ast.File) AllowSet {
+func parseAllowCommentsCore(fset *token.FileSet, file *ast.File) AllowSet {
 	out := AllowSet{
 		FileAll:      make(map[string]bool),
 		FileAllLines: make(map[string]int),
@@ -248,7 +189,7 @@ func unknownTagFinding(pkgPath, relFile string, line int, directive, tag string)
 }
 
 // RelPath formats file relative to root using forward slashes.
-func RelPath(root, file string) string {
+func relPathCore(root, file string) string {
 	rel, err := filepath.Rel(root, file)
 	if err != nil {
 		return filepath.ToSlash(file)
@@ -257,7 +198,7 @@ func RelPath(root, file string) string {
 }
 
 // RelPkg strips modPrefix from pkgPath, returning "" for the module root itself.
-func RelPkg(pkgPath, modPrefix string) string {
+func relPkgCore(pkgPath, modPrefix string) string {
 	if modPrefix == "" {
 		return pkgPath
 	}
@@ -268,7 +209,7 @@ func RelPkg(pkgPath, modPrefix string) string {
 }
 
 // IsPkgOrSub reports whether pkg equals prefix or lies under prefix/.
-func IsPkgOrSub(pkg, prefix string) bool {
+func isPkgOrSubCore(pkg, prefix string) bool {
 	trimmed := strings.TrimSuffix(prefix, "/")
 	if trimmed == "" {
 		return false
