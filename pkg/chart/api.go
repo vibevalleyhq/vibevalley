@@ -79,6 +79,7 @@ type PointHit struct {
 
 // HoverTarget is the result of hit-testing a normalized `(nx, ny)` cursor position.
 type HoverTarget struct {
+	Index          int
 	Title          string
 	CrosshairXNorm *float64
 	Entries        []DatumHit
@@ -141,6 +142,8 @@ type PainterOptions struct {
 	Clip bool
 	// FillBackground paints the resolved theme background rectangle before drawing chart geometry.
 	FillBackground bool
+	// Selected optionally draws an active selection ring and value badge for a chosen datum/column.
+	Selected *HoverTarget
 	// Hover optionally draws an interactive crosshair and active datum highlight overlay.
 	Hover *HoverTarget
 	// Render configures theme and text measurement when using PaintSpec.

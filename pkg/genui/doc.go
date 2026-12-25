@@ -1,3 +1,3 @@
-// Package genui implements VibeValley's streaming generative UI component parser,
-// reactive state store, expression evaluator, and resolved widget tree runtime.
+// Package genui compiles, auto-closes, and evaluates streaming TypeScript/TSX
+// Intelligent UI modules (` ```ui `) inside an isolated zero-I/O moejs sandbox.
 package genui

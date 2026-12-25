@@ -354,6 +354,15 @@ func agentToolPreview(kind string, d Dataset) chat.ToolPreviewData {
 			Kind: chat.ToolPreviewRead, ToolName: "Read", Title: "Read", FilePath: path, StartLine: 90, EndLine: 93, LineRange: "L90-93", Language: "go",
 			Output: "func ByID(id string) (Spec, bool) {\n\tinitRegistry()\n\tspec, ok := registryByID[id]\n\treturn spec, ok\n}", OutputLines: 5,
 		}
+	case "read-image":
+		imgPath := "docs/assets/preview.png"
+		if long {
+			imgPath = "/Users/lucasay/.gemini/antigravity-cli/brain/02_chart_click_run3_hover_run6.png"
+		}
+		return chat.ToolPreviewData{
+			Kind: chat.ToolPreviewRead, ToolName: "Read", Title: "Read", FilePath: imgPath, Language: "png",
+			Output: "Showing binary file of type image/png (MediaResolution=high)", OutputLines: 1,
+		}
 	case "edit":
 		return chat.ToolPreviewData{
 			Kind: chat.ToolPreviewEdit, ToolName: "Edit", Title: "Edit", FilePath: path, Added: 2, Removed: 1,
@@ -417,7 +426,7 @@ func agentToolRow(p design.Palette, seq int64, kind, state string, d Dataset, op
 }
 
 func agentToolCallRowStory() Spec {
-	kinds := []string{"bash", "read", "edit", "search", "web", "mcp"}
+	kinds := []string{"bash", "read", "read-image", "edit", "search", "web", "mcp"}
 	states := []string{"done", "running", "denied", "failed"}
 	declare := func(k *Knobs) {
 		k.Enum("kind", "Tool Kind", "bash", kinds...)

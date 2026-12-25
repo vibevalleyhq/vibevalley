@@ -20,8 +20,17 @@ func TestChatAnswerSelectionToComposer(t *testing.T) {
 	pg.Repos = []*RepoEntry{repo}
 	pg.ActiveRepoID = repo.ID
 	pg.markSessionEventsLoadedLocked("sess")
-	msg := "CI\n\n```ui\n" + `<Slider label="Workers" bind="n" min="1" max="6" initial="3"/>
-<Metric label="Minutes" value="2+2*ceil(12/n)"/>` + "\n```"
+	msg := "CI\n\n```ui\n" + `import { useState, Card, Slider, Metric } from "vv:ui";
+
+export default function CIEstimate() {
+  const [n, setN] = useState(3);
+  return (
+    <Card>
+      <Slider label="Workers" value={n} min={1} max={6} step={1} onChange={setN} />
+      <Metric label="Minutes" value={String(2 + 2 * Math.ceil(12 / n))} />
+    </Card>
+  );
+}` + "\n```"
 	pg.SessionEvents["sess"] = []protocol.SessionEvent{{Seq: 1, Type: protocol.SessionEventTypeAssistantMessage, Text: msg, Time: 1730000000000}}
 	const original = "保留草稿"
 	pg.ChatDraft.Set(original)
@@ -33,8 +42,17 @@ func TestChatAnswerSelectionToComposer(t *testing.T) {
 	}, 880, 860)
 	defer tt.Close()
 	tt.Frame()
-	if err := tt.Click("+"); err != nil || !tt.HasExactText("8") {
-		t.Fatal(err, tt.Texts())
+	sliderInfo, ok := tt.AccessByRole(myui.RoleSlider, "Workers")
+	if !ok {
+		t.Fatalf("missing Workers slider: %+v", tt.AccessAll())
+	}
+	sr := sliderInfo.Bounds
+	tt.ClickAt(myui.Point{X: sr.X + sr.W*0.4, Y: sr.Y + sr.H*0.5})
+	tt.Frame()
+	tt.Key(0, myui.KeyRight)
+	tt.Frame()
+	if !tt.HasExactText("8") {
+		t.Fatal(tt.Texts())
 	}
 	pg.ux.ComposerInputRef.SetTextSelection(2, 2)
 	if err := tt.Click(locales.ChatAddSelection()); err != nil {

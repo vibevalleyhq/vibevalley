@@ -16,7 +16,7 @@
 | 位置 | 职责 |
 |---|---|
 | `internal/client/{bridge,vdp}/` | 零 `mygo` 传输核（直调 / `vibevalley://pair` 续传、`Bridge.Call[Req, Resp]`）与 11 端点 VDP |
-| `gui/design/`、`gui/components/*` | `ThemePaper`、层栈与通用控件；8 组组件（`rich`、`ide`、`blockeditor`、`board`/`charts`/`chat`/`sharecard`/`trajectory`） |
+| `gui/design/`、`gui/components/*` | `ThemePaper`、层栈与控件；8 组组件（`rich` 统一收口 `genui`、`ide`、`blockeditor`、`board`/`charts`/`chat`/`sharecard`/`trajectory`） |
 | `gui/state/`、`gui/host/{platform,island,updater,workspace,device}/` | Solid-2 `myui.Store` 6 切片 + `Stamps`、`Draft[T]`、`Query[T]`、宿主桥、更新、布局库（`internal/store/client`）与设备桥 |
 | `gui/pages/*` | 14 个隔离桌面页（`inbox`/`board`/`sessions`/`channels`/`notes`/`projects`/`agents`/`runtimes`/`media`/`story`/`farm`/`dashboard`/`settings`/`dev`），零 `sync.Mutex` |
 | `cmd/vibevalley/`、`gui/desktop/`、`cmd/vibevalley-mobile/`、`gui/mobile/`、`apps/island/` | 桌面壳（`myui.Router` 嵌套布局、`MaxKeepAlive = -1`、`HostOp`）、移动壳（`SystemStack` + 6 页）与 Swift 岛 |
