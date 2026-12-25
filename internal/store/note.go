@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"sort"
 
+	"cmp"
+	"slices"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	sqlitegen "vibevalley.dev/vibevalley/internal/store/sqlite/generated"
 	"vibevalley.dev/vibevalley/pkg/db"
@@ -164,14 +166,12 @@ func listLinkedNotesImpl(ctx context.Context, exec db.Executor, sourceKind proto
 	if err != nil {
 		return nil, err
 	}
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].SortOrder != out[j].SortOrder {
-			return out[i].SortOrder < out[j].SortOrder
-		}
-		if out[i].UpdatedAt != out[j].UpdatedAt {
-			return out[i].UpdatedAt > out[j].UpdatedAt
-		}
-		return out[i].ID < out[j].ID
+	slices.SortFunc(out, func(a, b NoteRow) int {
+		return cmp.Or(
+			cmp.Compare(a.SortOrder, b.SortOrder),
+			cmp.Compare(b.UpdatedAt, a.UpdatedAt),
+			cmp.Compare(a.ID, b.ID),
+		)
 	})
 	return out, nil
 }

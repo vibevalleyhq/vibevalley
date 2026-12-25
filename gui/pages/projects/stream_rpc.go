@@ -43,8 +43,8 @@ func (pg *Page) sendSessionPromptToSessionRPC(s *state.App, repo *RepoEntry, tar
 	if clean == "" && len(attachments) == 0 {
 		return
 	}
-	effs := pg.stepTurnLocked(targetKey, TurnEvent{
-		Kind: TurnEvSubmitPrompt,
+	effs := pg.stepTurnLocked(targetKey, turnEvent{
+		Kind: turnEvSubmitPrompt,
 		Prompt: chat.QueuedPrompt{
 			Text:        clean,
 			Attachments: attachments,
@@ -54,7 +54,7 @@ func (pg *Page) sendSessionPromptToSessionRPC(s *state.App, repo *RepoEntry, tar
 	if !consumeComposer {
 		filtered := effs[:0]
 		for _, e := range effs {
-			if e.Kind != TurnEffClearComposer {
+			if e.Kind != turnEffClearComposer {
 				filtered = append(filtered, e)
 			}
 		}
@@ -67,9 +67,9 @@ func (pg *Page) stopSessionRPC(s *state.App, sessionID string) {
 	if sessionID == "" {
 		return
 	}
-	sessKey := SessionKey(sessionID)
+	sessKey := intSessionKey(sessionID)
 	targetRepo := pg.repoForSessionLocked(sessionID)
-	effs := pg.stepTurnLocked(sessKey, TurnEvent{Kind: TurnEvRequestStop})
+	effs := pg.stepTurnLocked(sessKey, turnEvent{Kind: turnEvRequestStop})
 	if len(effs) == 0 {
 		pg.execStopSessionRPC(s, sessionID)
 		return
@@ -156,7 +156,7 @@ func (pg *Page) drainPendingPolledEvents(s *state.App) {
 			pg.applyFetchedSessionEventsOnMain(s, sid, batch.page, batch.usedAfterSeq, batch.ended)
 		}
 		if batch.failed {
-			sessKey := SessionKey(sid)
+			sessKey := intSessionKey(sid)
 			f := pg.turnFactsLocked(sessKey)
 			f.LiveActive = false
 			f.EventWorking = false
@@ -165,9 +165,9 @@ func (pg *Page) drainPendingPolledEvents(s *state.App) {
 			pg.wakeDomainsFromBackground(s, DomainFeed|DomainNav)
 		}
 		if batch.settled {
-			sessKey := SessionKey(sid)
+			sessKey := intSessionKey(sid)
 			tRepo := pg.repoForSessionLocked(sid)
-			sEffs := pg.stepTurnLocked(sessKey, TurnEvent{Kind: TurnEvTurnSettled})
+			sEffs := pg.stepTurnLocked(sessKey, turnEvent{Kind: turnEvTurnSettled})
 			pg.runTurnEffects(s, tRepo, sid, sessKey, sEffs, true)
 		}
 		return true
@@ -240,7 +240,7 @@ func (pg *Page) applyFetchedSessionEventsOnMain(
 	}
 	firstLoad := pg.markSessionEventsLoadedLocked(sessionID)
 	crewChanged := pg.updateSessionCrewLocked(sessionID, page.Crew)
-	sessKey := SessionKey(sessionID)
+	sessKey := intSessionKey(sessionID)
 	wasWorking := pg.isSessionBusyLocked(sessionID)
 	existing := pg.SessionEvents[sessionID]
 	prevSig := sessionEventsSignature(existing)
@@ -276,8 +276,8 @@ func (pg *Page) applyFetchedSessionEventsOnMain(
 		pg.storeSessionDerivedLocked(sessionID, derived)
 		if !ended {
 			curFacts := pg.turnFactsLocked(sessKey)
-			_ = pg.stepTurnLocked(sessKey, TurnEvent{
-				Kind:        TurnEvSyncServerFacts,
+			_ = pg.stepTurnLocked(sessKey, turnEvent{
+				Kind:        turnEvSyncServerFacts,
 				EventWork:   derived.eventWorking,
 				LiveActive:  curFacts.LiveActive,
 				HasEvents:   len(candidateEvents) > 0,
@@ -286,11 +286,11 @@ func (pg *Page) applyFetchedSessionEventsOnMain(
 		}
 	}
 	justSettled := ended && (wasWorking || (changed && !firstLoad))
-	var settleEffs []TurnEffect
+	var settleEffs []turnEffect
 	var targetRepo *RepoEntry
 	if ended {
 		targetRepo = pg.repoForSessionLocked(sessionID)
-		settleEffs = pg.stepTurnLocked(sessKey, TurnEvent{Kind: TurnEvTurnSettled})
+		settleEffs = pg.stepTurnLocked(sessKey, turnEvent{Kind: turnEvTurnSettled})
 	}
 	reconcileOptimisticMessages(pg, sessionID, page.Events)
 	if justSettled || (changed && !firstLoad) {
@@ -299,7 +299,7 @@ func (pg *Page) applyFetchedSessionEventsOnMain(
 	drainedQueue := false
 	if len(settleEffs) > 0 {
 		for _, e := range settleEffs {
-			if e.Kind == TurnEffSendRPC {
+			if e.Kind == turnEffSendRPC {
 				drainedQueue = true
 			}
 		}
@@ -382,7 +382,7 @@ func (pg *Page) ensureStreamPoller(s *state.App, sessionID string) {
 						pg.pendingPolledEvents.Store(sessionID, &polledEventBatch{failed: true})
 					} else {
 						pg.onMain(s, func() {
-							sessKey := SessionKey(sessionID)
+							sessKey := intSessionKey(sessionID)
 							f := pg.turnFactsLocked(sessKey)
 							f.LiveActive = false
 							f.EventWorking = false
@@ -411,9 +411,9 @@ func (pg *Page) ensureStreamPoller(s *state.App, sessionID string) {
 					}
 				} else {
 					pg.onMain(s, func() {
-						sessKey := SessionKey(sessionID)
+						sessKey := intSessionKey(sessionID)
 						tRepo := pg.repoForSessionLocked(sessionID)
-						sEffs := pg.stepTurnLocked(sessKey, TurnEvent{Kind: TurnEvTurnSettled})
+						sEffs := pg.stepTurnLocked(sessKey, turnEvent{Kind: turnEvTurnSettled})
 						pg.runTurnEffects(s, tRepo, sessionID, sessKey, sEffs, true)
 					})
 				}

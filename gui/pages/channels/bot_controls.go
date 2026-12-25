@@ -69,7 +69,7 @@ func resolveChannelLivePermMode(activeCh *protocol.Channel, sessions []protocol.
 	var boundMode protocol.SessionPermissionMode
 	isWorking := false
 	isWaiting := false
-	for _, sv := range FilterSessionsForChannel(sessions, activeCh.Id) {
+	for _, sv := range filterSessionsForChannel(sessions, activeCh.Id) {
 		if sv.Policy.PermissionMode != "" {
 			boundMode = sv.Policy.PermissionMode
 		}

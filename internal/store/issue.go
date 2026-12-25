@@ -5,10 +5,10 @@ import (
 	"database/sql"
 	"encoding/json"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 
+	"cmp"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	sqlitegen "vibevalley.dev/vibevalley/internal/store/sqlite/generated"
 	"vibevalley.dev/vibevalley/pkg/db"
@@ -437,7 +437,7 @@ func listBoardWindowImpl(ctx context.Context, exec db.Executor, keepClosed int, 
 	for _, iss := range byID {
 		out = append(out, iss)
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Number < out[j].Number })
+	slices.SortFunc(out, func(a, b protocol.Issue) int { return cmp.Compare(a.Number, b.Number) })
 	if err := hydrateIssueLinks(ctx, exec, out); err != nil {
 		return nil, err
 	}

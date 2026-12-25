@@ -8,6 +8,8 @@ import (
 	"sort"
 	"sync"
 
+	"cmp"
+	"slices"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/pkg/core"
 )
@@ -202,7 +204,7 @@ func (h *PresenceHub) Snapshot() []protocol.NotePresence {
 			out = append(out, p)
 		}
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	slices.SortFunc(out, func(a, b protocol.NotePresence) int { return cmp.Compare(a.ID, b.ID) })
 	return out
 }
 

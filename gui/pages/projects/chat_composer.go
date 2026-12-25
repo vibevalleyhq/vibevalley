@@ -14,7 +14,7 @@ import (
 )
 
 // ChatComposerOptions parameterizes ChatComposer, Model/Mode Popovers, and FloatingTaskHud.
-type ChatComposerOptions struct {
+type chatComposerOptions struct {
 	SessionID                   string
 	Repo                        *RepoEntry
 	ActiveRuntime               string
@@ -137,14 +137,14 @@ func chatModelDisplayLabel(runtimes []protocol.RuntimeInfo, modelID, runtimeID s
 		}
 		return modelID
 	}
-	return RuntimeDisplayName(runtimes, runtimeID)
+	return runtimeDisplayName(runtimes, runtimeID)
 }
 
 func chatPermissionModeDisplay(mode protocol.SessionPermissionMode, zh bool) (icon, label, hint string) {
 	return chat.PermissionModeDisplay(string(mode), zh)
 }
 
-func buildAgentOptions(opts ChatComposerOptions) []chat.AgentOption {
+func buildAgentOptions(opts chatComposerOptions) []chat.AgentOption {
 	if len(opts.Runtimes) > 0 {
 		collect := func(filterAvailable bool) []chat.AgentOption {
 			var primary, secondary, rest []chat.AgentOption
@@ -160,12 +160,12 @@ func buildAgentOptions(opts ChatComposerOptions) []chat.AgentOption {
 				if name == "" {
 					name = rt.Id
 				}
-				if IsAntigravityRuntime(rt.Id) {
+				if isAntigravityRuntime(rt.Id) {
 					name = "Antigravity (agy)"
 					primary = append(primary, chat.AgentOption{ID: rt.Id, Name: name, Runtime: rt.Id})
 					continue
 				}
-				if IsPiRuntime(rt.Id) {
+				if isPiRuntime(rt.Id) {
 					name = "Pi"
 					secondary = append(secondary, chat.AgentOption{ID: rt.Id, Name: name, Runtime: rt.Id})
 					continue
@@ -219,7 +219,7 @@ func syncComposerPopoverLayer(s *state.App, id string, open bool, onClose func()
 }
 
 // FloatingTaskHud renders the top-right floating task radar pill or expanded card via `gui/components/chat`.
-func FloatingTaskHud(p design.Palette, s *state.App, pg *Page, opts ChatComposerOptions) {
+func floatingTaskHud(p design.Palette, s *state.App, pg *Page, opts chatComposerOptions) {
 	if !opts.HudSummary.HasContent {
 		return
 	}
@@ -288,9 +288,9 @@ func FloatingTaskHud(p design.Palette, s *state.App, pg *Page, opts ChatComposer
 	})
 }
 
-func buildComposerSnapshot(s *state.App, pg *Page, opts ChatComposerOptions) chat.ComposerSnapshot {
+func buildComposerSnapshot(s *state.App, pg *Page, opts chatComposerOptions) chat.ComposerSnapshot {
 	zh := s != nil && s.Locale == protocol.LocaleZh
-	rtName := RuntimeDisplayName(opts.Runtimes, opts.ActiveRuntime)
+	rtName := runtimeDisplayName(opts.Runtimes, opts.ActiveRuntime)
 	models, efforts := runtimeModelsFor(opts.Runtimes, opts.ActiveRuntime, opts.ActiveModel)
 
 	var branch string
@@ -391,7 +391,7 @@ func buildComposerSnapshot(s *state.App, pg *Page, opts ChatComposerOptions) cha
 
 // ChatComposer renders the persistent multi-line composer card + footer by assembling `gui/components/chat.Composer`.
 func ChatComposer(p design.Palette, s *state.App, pg *Page) {
-	readOpts := func() ChatComposerOptions {
+	readOpts := func() chatComposerOptions {
 		s.TrackSlices(protocol.SliceMaskSessions | protocol.SliceMaskBoard)
 		if pg.domains != nil {
 			state.TrackLocal(pg.domains.ComposerRev, pg.domains.FeedRev)
@@ -480,7 +480,7 @@ func ChatComposer(p design.Palette, s *state.App, pg *Page) {
 			if key.IsEmpty() {
 				key = pg.ActiveSessionUIKey
 			}
-			effs := pg.stepTurnLocked(key, TurnEvent{Kind: TurnEvTriggerQueued, QueueIndex: i})
+			effs := pg.stepTurnLocked(key, turnEvent{Kind: turnEvTriggerQueued, QueueIndex: i})
 			pg.runTurnEffects(s, repo, sid, key, effs, false)
 		},
 		OnRemoveQueued: func(i int) {
@@ -495,7 +495,7 @@ func ChatComposer(p design.Palette, s *state.App, pg *Page) {
 			if key.IsEmpty() {
 				key = pg.ActiveSessionUIKey
 			}
-			effs := pg.stepTurnLocked(key, TurnEvent{Kind: TurnEvRemoveQueued, QueueIndex: i})
+			effs := pg.stepTurnLocked(key, turnEvent{Kind: turnEvRemoveQueued, QueueIndex: i})
 			pg.runTurnEffects(s, repo, sid, key, effs, false)
 		},
 		OnCancelEditing: func() {

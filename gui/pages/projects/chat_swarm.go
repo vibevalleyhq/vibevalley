@@ -83,7 +83,7 @@ func toChatSwarmView(swarm *SessionSwarmState) *chat.SwarmView {
 }
 
 // SwarmPanel renders the multi-agent swarm inspection panel by assembling `gui/components/chat.SwarmPanel`.
-func SwarmPanel(
+func swarmPanel(
 	p design.Palette,
 	s *state.App,
 	pg *Page,
@@ -283,7 +283,7 @@ func (pg *Page) executeSlashItem(s *state.App, repo *RepoEntry, sessionID string
 	case SlashActionCompact:
 		pg.ChatDraft.Set("")
 		pg.compactSessionRPC(s, sessionID)
-	case SlashActionClear:
+	case slashActionClear:
 		pg.ChatDraft.Set("")
 		ui := pg.activeUI()
 		ui.Draft = ""
@@ -295,22 +295,22 @@ func (pg *Page) executeSlashItem(s *state.App, repo *RepoEntry, sessionID string
 		if activeKey.IsEmpty() {
 			activeKey = pg.activeSessionKeyLocked()
 		}
-		_ = pg.stepTurnLocked(activeKey, TurnEvent{Kind: TurnEvClearQueue})
+		_ = pg.stepTurnLocked(activeKey, turnEvent{Kind: turnEvClearQueue})
 		pg.SessionStatusNotice = locales.ChatClearedDraft()
 		if repo != nil {
 			pg.openNewSessionOptimistic(s, repo)
 		}
 		pg.bump(s)
-	case SlashActionStop:
+	case slashActionStop:
 		pg.ChatDraft.Set("")
 		pg.stopSessionRPC(s, sessionID)
-	case SlashActionModel:
+	case slashActionModel:
 		pg.ChatDraft.Set("")
 		pg.cycleChatModelRPC(s, sessionID)
-	case SlashActionEffort:
+	case slashActionEffort:
 		pg.ChatDraft.Set("")
 		pg.cycleChatEffortRPC(s, sessionID)
-	case SlashActionPlan:
+	case slashActionPlan:
 		pg.ChatDraft.Set("")
 		ui := pg.activeUI()
 		if ui.ActivePermissionMode == protocol.SessionPermissionModePlan {
@@ -328,7 +328,7 @@ func (pg *Page) executeSlashItem(s *state.App, repo *RepoEntry, sessionID string
 			})
 		}
 		pg.bump(s)
-	case SlashActionReview:
+	case slashActionReview:
 		pg.ChatDraft.Set("")
 		pg.sendSessionPromptRPC(s, repo, "Review the current uncommitted Git diff and summarize any bugs or risks.")
 	default:

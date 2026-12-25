@@ -2,41 +2,16 @@ package voiceio
 
 import (
 	"sync"
-	"sync/atomic"
 )
-
-// Backend abstracts the OS full-duplex voice audio driver (macOS AudioToolbox
-// VPIO, Windows WASAPI Voice Capture DSP, Linux PipeWire/PulseAudio, or an
-// offline LoopbackBackend for tests).
-type Backend interface {
-	AECMode() AECMode
-	StartPCM(format PcmFormat) error
-	StartCallDuplex(format PcmFormat) error
-	AppendBytes(pcm []byte) error
-	PlaybackState() PlaybackState
-	CompletedFrames() uint64
-	StopOutput()
-	CaptureStart() error
-	CaptureRead(dst []byte) (int, error)
-	CaptureStop()
-	Close() error
-}
-
-// Engine coordinates mutually exclusive audio leases, the platform Backend,
-// and an optional PlaybackScheduler.
-type Engine struct {
-	backend Backend
-	leases  *LeaseManager
-}
 
 // NewEngine creates an Engine backed by backend. If backend is nil, it uses
 // NewPlatformBackend().
-func NewEngine(backend Backend) *Engine {
+func newEngineImpl(backend Backend) *Engine {
 	if backend == nil {
 		backend = NewPlatformBackend()
 	}
 	e := &Engine{backend: backend}
-	e.leases = NewLeaseManager(
+	e.leases = newLeaseManager(
 		func() { e.backend.CaptureStop() },
 		func() { e.backend.StopOutput() },
 		nil,
@@ -117,7 +92,7 @@ func (e *Engine) CaptureStart() error {
 
 // CaptureRead reads available complete 20 ms (640-byte) capture frames.
 func (e *Engine) CaptureRead() ([]byte, error) {
-	buf := make([]byte, CaptureFrameBytes*10)
+	buf := make([]byte, captureFrameBytes*10)
 	n, err := e.backend.CaptureRead(buf)
 	if err != nil {
 		return nil, err
@@ -153,7 +128,7 @@ type playbackFIFO struct {
 func (f *playbackFIFO) start(format PcmFormat) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	capBytes := max(format.BytesPerSecond()*MaxDeviceQueueSeconds, 4096)
+	capBytes := max(format.BytesPerSecond()*maxDeviceQueueSeconds, 4096)
 	f.format = format
 	f.started = true
 	f.generation++
@@ -179,23 +154,23 @@ func (f *playbackFIFO) appendPCM(pcm []byte) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if !f.started {
-		return ErrOutputNotStarted
+		return errOutputNotStarted
 	}
 	bpf := f.format.BytesPerFrame()
 	if len(pcm)%bpf != 0 {
-		return ErrPartialSampleFrame
+		return errPartialSampleFrame
 	}
 	if len(pcm) == 0 {
 		return nil
 	}
 	frames := uint64(len(pcm) / bpf)
-	maxFrames := uint64(f.format.SampleRate) * MaxDeviceQueueSeconds
+	maxFrames := uint64(f.format.SampleRate) * maxDeviceQueueSeconds
 	if frames+f.queuedFrames > maxFrames {
-		return ErrPlaybackQueueFull
+		return errPlaybackQueueFull
 	}
 	capBytes := len(f.buf)
 	if f.length+len(pcm) > capBytes {
-		return ErrPlaybackQueueFull
+		return errPlaybackQueueFull
 	}
 	tail := (f.head + f.length) % capBytes
 	first := capBytes - tail
@@ -269,24 +244,11 @@ func (f *playbackFIFO) completed() uint64 {
 	return c
 }
 
-// LoopbackBackend is a deterministic, cross-platform in-memory Backend for
-// offline testing and headless environments.
-type LoopbackBackend struct {
-	mu            sync.Mutex
-	aecMode       AECMode
-	captureRing   *CaptureRing
-	playback      playbackFIFO
-	captureActive bool
-	duplexActive  bool
-	playedHistory [][]byte
-	closed        atomic.Bool
-}
-
 // NewLoopbackBackend constructs a deterministic in-memory Backend reporting hardware AEC.
-func NewLoopbackBackend() *LoopbackBackend {
+func newLoopbackBackendImpl() *LoopbackBackend {
 	return &LoopbackBackend{
 		aecMode:     AECModeHardware,
-		captureRing: NewCaptureRing(CaptureRingCapacity, CaptureFrameBytes),
+		captureRing: NewCaptureRing(captureRingCapacity, captureFrameBytes),
 	}
 }
 
@@ -312,7 +274,7 @@ func (b *LoopbackBackend) StartCallDuplex(format PcmFormat) error {
 	b.mu.Lock()
 	if b.captureActive {
 		b.mu.Unlock()
-		return ErrCaptureAlreadyActive
+		return errCaptureAlreadyActive
 	}
 	b.captureActive = true
 	b.duplexActive = true
@@ -387,7 +349,7 @@ func (b *LoopbackBackend) CaptureStart() error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.captureActive {
-		return ErrCaptureAlreadyActive
+		return errCaptureAlreadyActive
 	}
 	b.captureActive = true
 	b.captureRing.Reset()

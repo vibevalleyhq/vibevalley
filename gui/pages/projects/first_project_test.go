@@ -58,7 +58,7 @@ func TestBlankProjectFromEmptyStateAndDraftOnly(t *testing.T) {
 	if pg.ChatDraft.Peek() != locales.ProjectsOrganizeRequirementsPrompt() {
 		t.Fatalf("draft %q", pg.ChatDraft.Peek())
 	}
-	if cards := BuildContextStarterPrompts(&RepoEntry{Path: "/repo", IsGit: true}, nil, true); cards[1].Title != locales.ChatReviewUncommittedGitChanges() {
+	if cards := buildContextStarterPrompts(&RepoEntry{Path: "/repo", IsGit: true}, nil, true); cards[1].Title != locales.ChatReviewUncommittedGitChanges() {
 		t.Fatalf("missing repository suggestions: %+v", cards)
 	}
 }

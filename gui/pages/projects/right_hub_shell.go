@@ -257,7 +257,7 @@ func (pg *Page) openFileInPrimarySource(s *state.App, repo *RepoEntry, relPath s
 		displayPath = relPath
 	}
 
-	if IsImageFilePath(absPath) || IsImageFilePath(displayPath) {
+	if isImageFilePath(absPath) || isImageFilePath(displayPath) {
 		errMsg := ""
 		if absPath != "" {
 			if info, err := os.Stat(absPath); err != nil {

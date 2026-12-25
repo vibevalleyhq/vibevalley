@@ -11,8 +11,8 @@ import (
 
 // stories07OarComponents registers interactive Group 07 stories for the newly ported OAR
 // user-question, failure-recovery, context-attribution, heterogeneous crew, lifecycle, and inventory cards.
-func stories07OarComponents() []StorySpec {
-	return []StorySpec{
+func stories07OarComponents() []Spec {
+	return []Spec{
 		// 1. UserQuestionCard (OAR multi-question + secret redaction)
 		{
 			ID: "oar-user-question-card", Title: "OAR User Question Card", Group: GroupAgentic, Ring: 2,
@@ -119,7 +119,7 @@ func stories07OarComponents() []StorySpec {
 						props := chat.FailureRecoveryBannerProps{
 							ID:              "story",
 							Class:           cls,
-							Reason:          FixtureSubtitle(d),
+							Reason:          fixtureSubtitle(d),
 							Zh:              zhSig.Get(),
 							Retryable:       true,
 							OnPrimaryAction: func(act string) { last.Set("advice action: " + act) },
@@ -183,7 +183,7 @@ func stories07OarComponents() []StorySpec {
 						if agSig.Get() {
 							agents = []chat.AgentUsageSlice{
 								{AgentName: "coordinator", Runtime: "antigravity", InputTokens: 64_000, CachedTokens: 48_000, OutputTokens: 6_200, CostMicros: 92_000},
-								{AgentName: FixtureShortName(d), Runtime: "codex", InputTokens: 52_000, CachedTokens: 31_000, OutputTokens: 8_400, CostMicros: 74_000},
+								{AgentName: fixtureShortName(d), Runtime: "codex", InputTokens: 52_000, CachedTokens: 31_000, OutputTokens: 8_400, CostMicros: 74_000},
 								{AgentName: "visual-tuner", Runtime: "minimax-code", InputTokens: 21_000, OutputTokens: 3_100, CostMicros: 18_000},
 								{Unattributed: true, InputTokens: 4_800, OutputTokens: 900},
 							}
@@ -244,10 +244,10 @@ func stories07OarComponents() []StorySpec {
 									Summary: "Produced typed OAR workflow specification and verification rubric.",
 								},
 								{
-									ID: "sub-codex", Name: "ui-builder", Role: FixtureShortName(d),
+									ID: "sub-codex", Name: "ui-builder", Role: fixtureShortName(d),
 									Runtime: "codex", Model: "gpt-5.3-codex", Attribution: "nested",
 									Status: "running", Depth: 2, Tokens: 46_100, DurationMs: 14_800,
-									Summary: FixtureSubtitle(d),
+									Summary: fixtureSubtitle(d),
 								},
 								{
 									ID: "sub-kimi", Name: "copywriter", Role: "KAP Copy Polish",
@@ -341,7 +341,7 @@ func stories07OarComponents() []StorySpec {
 							props.InstalledVersion = "2.3.4"
 							props.SuggestedVersion = "2.3.0"
 							props.MeetsSuggestion = true
-							props.VersionReason = FixtureSubtitle(d)
+							props.VersionReason = fixtureSubtitle(d)
 							props.UpgradeCommand = "opencode upgrade"
 							props.AuthStatus = "authenticated"
 						}
@@ -380,7 +380,7 @@ func stories07OarComponents() []StorySpec {
 								Status: "ok", View: "discovered", Partial: partial,
 								Items: []chat.RuntimeInventoryItem{
 									{Name: "mygo-maintenance", Scope: "project", Description: "MyGo signal, lifetime, threading, and testing rules"},
-									{Name: "vv-arch", Scope: "project", Description: FixtureSubtitle(d)},
+									{Name: "vv-arch", Scope: "project", Description: fixtureSubtitle(d)},
 									{Name: "emil-design-eng", Scope: "user", Description: "UI polish, tactile states, and restrained transitions"},
 								},
 							},

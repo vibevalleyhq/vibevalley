@@ -68,7 +68,7 @@ func TestChatUIDropFilesFoldersDocumentsImagesAndLargeFiles(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create huge_bundle.pdf: %v", err)
 	}
-	if err := f.Truncate(MaxDropAttachmentBytes + (2 << 20)); err != nil {
+	if err := f.Truncate(maxDropAttachmentBytes + (2 << 20)); err != nil {
 		_ = f.Close()
 		t.Fatalf("truncate huge_bundle.pdf: %v", err)
 	}
@@ -114,7 +114,7 @@ func TestChatUIDropFilesFoldersDocumentsImagesAndLargeFiles(t *testing.T) {
 	pg.Repos = []*RepoEntry{repo}
 	pg.ActiveRepoID = repo.ID
 	pg.markSessionEventsLoadedLocked("sess-drop")
-	pg.restoreSessionUILocked(SessionKey("sess-drop"), "antigravity")
+	pg.restoreSessionUILocked(intSessionKey("sess-drop"), "antigravity")
 	pg.activeUI().ExpandedTreeDirs["pkg"] = true
 
 	tt := myui.NewTester(func() {

@@ -30,7 +30,7 @@ type rightImageCacheEntry struct {
 }
 
 // IsImageFilePath reports whether raw refers to an image file.
-func IsImageFilePath(raw string) bool {
+func isImageFilePath(raw string) bool {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
 		return false
@@ -198,7 +198,7 @@ func (pg *Page) openMemoryImageInPrimarySource(s *state.App, repo *RepoEntry, id
 	if cleanTitle == "" {
 		cleanTitle = cleanID
 	}
-	imgKey := AttachmentImageKey(cleanID)
+	imgKey := attachmentImageKey(cleanID)
 	tabPath := imgKey.TabID()
 	src, err := myui.DecodeImage(rawBytes)
 	entryCache := rightImageCacheEntry{

@@ -130,6 +130,8 @@ max_facade_lines = 400
 
 [[deep_modules]]
 path = "pkg/voiceio"
+strict_facade = true
+max_facade_lines = 400
 
 [[deep_modules]]
 path = "internal/agent"
@@ -178,6 +180,8 @@ path = "gui/host/island"
 
 [[deep_modules]]
 path = "gui/host/updater"
+strict_facade = true
+max_facade_lines = 400
 
 [[deep_modules]]
 path = "gui/host/platform"
@@ -200,6 +204,8 @@ max_facade_lines = 400
 
 [[deep_modules]]
 path = "gui/pages/channels"
+strict_facade = true
+max_facade_lines = 400
 
 [[deep_modules]]
 path = "gui/pages/settings"
@@ -216,6 +222,8 @@ max_facade_lines = 400
 
 [[deep_modules]]
 path = "gui/pages/agents"
+strict_facade = true
+max_facade_lines = 400
 
 [[deep_modules]]
 path = "gui/pages/dashboard"
@@ -234,6 +242,8 @@ max_facade_lines = 400
 
 [[deep_modules]]
 path = "gui/pages/story"
+strict_facade = true
+max_facade_lines = 400
 
 [[deep_modules]]
 path = "gui/pages/dev"

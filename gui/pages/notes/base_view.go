@@ -1,6 +1,7 @@
 package notes
 
 import (
+	"cmp"
 	"fmt"
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
@@ -109,24 +110,30 @@ func (st *Page) computeBaseViewSnapshot(s *state.App, noteID string, track bool)
 		evaluatedRows = filtered
 	}
 	if sortColID != "" {
-		sort.SliceStable(evaluatedRows, func(i, j int) bool {
-			a := note.CellAsText(evaluatedRows[i].Cells[sortColID])
-			b := note.CellAsText(evaluatedRows[j].Cells[sortColID])
+		slices.SortStableFunc(evaluatedRows, func(ra, rb protocol.BaseRow) int {
+			a := note.CellAsText(ra.Cells[sortColID])
+			b := note.CellAsText(rb.Cells[sortColID])
 			if a == "" || b == "" {
-				return a != ""
+				if a == b {
+					return 0
+				}
+				if a != "" {
+					return -1
+				}
+				return 1
 			}
 			if fa, ea := strconv.ParseFloat(a, 64); ea == nil {
 				if fb, eb := strconv.ParseFloat(b, 64); eb == nil {
 					if sortDesc {
-						return fa > fb
+						return cmp.Compare(fb, fa)
 					}
-					return fa < fb
+					return cmp.Compare(fa, fb)
 				}
 			}
 			if sortDesc {
-				return a > b
+				return cmp.Compare(b, a)
 			}
-			return a < b
+			return cmp.Compare(a, b)
 		})
 	}
 

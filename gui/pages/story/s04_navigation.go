@@ -8,8 +8,8 @@ import (
 	"vibevalley.dev/vibevalley/gui/design"
 )
 
-func stories04Navigation() []StorySpec {
-	return []StorySpec{
+func stories04Navigation() []Spec {
+	return []Spec{
 		{
 			ID: "breadcrumb", Title: "Breadcrumb", Group: GroupNavigation, Ring: 0,
 			GoPath: "gui/design.Breadcrumb",
@@ -97,7 +97,7 @@ func stories04Navigation() []StorySpec {
 						Side:       side,
 						OnClose:    func() { k.NotifyLayers() },
 						Body: func() {
-							myui.Text(FixtureSubtitle(d)).Style(
+							myui.Text(fixtureSubtitle(d)).Style(
 								design.FontSans(),
 								style.FontSize(design.DefaultTypography.SizeSM.Size),
 								style.TextColor(p.Muted),
@@ -131,7 +131,7 @@ func stories04Navigation() []StorySpec {
 				varSig := k.Enum("variant", "Variant", "underline", "underline", "pill")
 				sel := myui.NewSignal(0)
 				items := []design.TabItem{
-					{ID: "overview", Label: "Overview", Icon: "catalog", Count: FixtureCount(d)},
+					{ID: "overview", Label: "Overview", Icon: "catalog", Count: fixtureCount(d)},
 					{ID: "diff", Label: "Diff", Icon: "git", Count: 3},
 					{ID: "logs", Label: "Logs", Icon: "terminal"},
 				}
@@ -160,7 +160,7 @@ func stories04Navigation() []StorySpec {
 				sections := []design.AccordionSection{
 					{
 						Open:   open1,
-						Header: design.CollapsibleHeader{Title: "Design Tokens", Subtitle: FixtureSubtitle(d), Badge: "R0", Icon: "catalog"},
+						Header: design.CollapsibleHeader{Title: "Design Tokens", Subtitle: fixtureSubtitle(d), Badge: "R0", Icon: "catalog"},
 						Body: func() {
 							myui.Text("Warm paper surfaces with hairline borders and 4-level elevation.").Style(
 								style.FontSize(12), style.TextColor(p.Muted),
@@ -196,7 +196,7 @@ func stories04Navigation() []StorySpec {
 					Subtitle: "Click header to toggle",
 					Badge:    "3 items",
 				}, func() {
-					myui.Text(FixtureSubtitle(d)).Style(style.FontSize(12), style.TextColor(p.Muted))
+					myui.Text(fixtureSubtitle(d)).Style(style.FontSize(12), style.TextColor(p.Muted))
 				}, p)
 			},
 		},
@@ -280,7 +280,7 @@ func stories04Navigation() []StorySpec {
 					Width:      420,
 					OnClose:    func() { k.NotifyLayers() },
 					Body: func() {
-						myui.Text(FixtureSubtitle(d)).Style(style.FontSize(12), style.TextColor(p.Muted))
+						myui.Text(fixtureSubtitle(d)).Style(style.FontSize(12), style.TextColor(p.Muted))
 					},
 					Footer: func() {
 						design.ActionButton("Done", design.ButtonPrimary, p).OnClick(func() {
@@ -340,7 +340,7 @@ func stories04Navigation() []StorySpec {
 			},
 			Render: func(p design.Palette, k *Knobs, d Dataset) {
 				selSig := k.String("selected", "Selected Node ID", "view")
-				roots := FixtureTreeNodes(d)
+				roots := fixtureTreeNodes(d)
 				myui.Box().Style(
 					style.Width(style.Percent(100)), style.MaxWidth(340),
 					style.Background(p.Card), style.BorderWidth(1), style.BorderColor(p.Line),

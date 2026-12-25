@@ -25,21 +25,21 @@ func (pg *Page) turnFactsLocked(key SessionUIKey) SessionTurnFacts {
 	return pg.TurnFacts[key]
 }
 
-func (pg *Page) turnStateForKeyLocked(key SessionUIKey) SessionTurnState {
-	return DeriveTurnState(pg.turnFactsLocked(key))
+func (pg *Page) turnStateForKeyLocked(key SessionUIKey) sessionTurnState {
+	return deriveTurnState(pg.turnFactsLocked(key))
 }
 
 func (pg *Page) isSessionBusyLocked(sessionID string) bool {
 	if sessionID == "" {
 		return false
 	}
-	return pg.turnStateForKeyLocked(SessionKey(sessionID)).Phase.IsBusy()
+	return pg.turnStateForKeyLocked(intSessionKey(sessionID)).Phase.IsBusy()
 }
 
 func (pg *Page) busySessionMapLocked() map[string]bool {
 	out := make(map[string]bool, len(pg.TurnFacts))
 	for k, facts := range pg.TurnFacts {
-		if sid, ok := k.SessionID(); ok && DeriveTurnState(facts).Phase.IsBusy() {
+		if sid, ok := k.SessionID(); ok && deriveTurnState(facts).Phase.IsBusy() {
 			out[sid] = true
 		}
 	}
@@ -50,12 +50,12 @@ func (pg *Page) queuedPromptsForKeyLocked(key SessionUIKey) []chat.QueuedPrompt 
 	return cloneQueuedPromptSlice(pg.turnFactsLocked(key).Queue)
 }
 
-func (pg *Page) stepTurnLocked(key SessionUIKey, ev TurnEvent) []TurnEffect {
+func (pg *Page) stepTurnLocked(key SessionUIKey, ev turnEvent) []turnEffect {
 	if key.IsEmpty() {
 		return nil
 	}
 	pg.ensureTurnFactsMapLocked()
-	next, effs := StepTurnMachine(pg.TurnFacts[key], ev)
+	next, effs := stepTurnMachine(pg.TurnFacts[key], ev)
 	pg.TurnFacts[key] = next
 	return effs
 }
@@ -67,7 +67,7 @@ func (pg *Page) SetActiveQueuedPromptsLocked(items []chat.QueuedPrompt) {
 		key = pg.activeSessionKeyLocked()
 	}
 	if key.IsEmpty() {
-		key = DefaultSessionKey()
+		key = defaultSessionKey()
 	}
 	pg.ensureTurnFactsMapLocked()
 	f := pg.TurnFacts[key]
@@ -84,7 +84,7 @@ func (pg *Page) migrateTurnFactsLocked(oldKey SessionUIKey, newSessionID string)
 		return
 	}
 	delete(pg.TurnFacts, oldKey)
-	newKey := SessionKey(newSessionID)
+	newKey := intSessionKey(newSessionID)
 	cur, exists := pg.TurnFacts[newKey]
 	if !exists {
 		pg.TurnFacts[newKey] = oldFacts
@@ -119,12 +119,12 @@ func (pg *Page) runTurnEffects(
 	repo *RepoEntry,
 	sessionID string,
 	targetKey SessionUIKey,
-	effs []TurnEffect,
+	effs []turnEffect,
 	asyncSend bool,
 ) {
 	for _, eff := range effs {
 		switch eff.Kind {
-		case TurnEffClearComposer:
+		case turnEffClearComposer:
 			pg.clearComposerForTargetLocked(repo, sessionID, targetKey)
 			stillActive := pg.ActiveSessionUIKey.IsEmpty() || pg.ActiveSessionUIKey == targetKey
 			if stillActive && pg.ChatDraft != nil {
@@ -133,18 +133,18 @@ func (pg *Page) runTurnEffects(
 			pg.schedulePersistProjectsState(s)
 			pg.bumpDomains(s, DomainComposer)
 
-		case TurnEffPersistQueue:
+		case turnEffPersistQueue:
 			pg.markProjectsPersistDirtyLocked()
 			pg.schedulePersistProjectsState(s)
 			pg.bumpDomains(s, DomainComposer)
 
-		case TurnEffEnsurePoller:
+		case turnEffEnsurePoller:
 			if sessionID != "" {
 				pg.loadSessionEventsRPC(s, sessionID)
 				pg.ensureStreamPoller(s, sessionID)
 			}
 
-		case TurnEffDropOptimistic:
+		case turnEffDropOptimistic:
 			if sessionID != "" && eff.OptID != "" {
 				removeOptimisticUserMessage(pg, sessionID, eff.OptID)
 				if asyncSend {
@@ -154,7 +154,7 @@ func (pg *Page) runTurnEffects(
 				}
 			}
 
-		case TurnEffFailOptimistic:
+		case turnEffFailOptimistic:
 			if sessionID != "" && eff.OptID != "" {
 				markOptimisticUserMessageFailed(pg, sessionID, eff.OptID, eff.ErrText)
 			}
@@ -165,12 +165,12 @@ func (pg *Page) runTurnEffects(
 				pg.bumpDomains(s, DomainFeed|DomainNav)
 			}
 
-		case TurnEffStopRPC:
+		case turnEffStopRPC:
 			if sessionID != "" {
 				pg.execStopSessionRPC(s, sessionID)
 			}
 
-		case TurnEffSendRPC:
+		case turnEffSendRPC:
 			prompt := eff.Prompt
 			if asyncSend && sessionID != "" && s != nil && s.IsLiveUI() {
 				pg.execSendPromptAsync(s, repo, sessionID, targetKey, prompt)
@@ -212,7 +212,7 @@ func (pg *Page) execSendPromptAsync(
 		return
 	}
 	if targetKey.IsEmpty() {
-		targetKey = SessionKey(sid)
+		targetKey = intSessionKey(sid)
 	}
 	sendKey := prompt.SendKey
 	if sendKey == "" {
@@ -220,7 +220,7 @@ func (pg *Page) execSendPromptAsync(
 	}
 	req := buildSessionSendInput(sid, clean, sendKey, prompt.Attachments)
 	optID := pushOptimisticUserMessage(pg, sid, sendKey, clean, prompt.Attachments)
-	_ = pg.stepTurnLocked(targetKey, TurnEvent{Kind: TurnEvBindOptimisticID, OptID: optID})
+	_ = pg.stepTurnLocked(targetKey, turnEvent{Kind: turnEvBindOptimisticID, OptID: optID})
 	pg.bump(s)
 
 	s.Tasks().Go("chat-queue-drain-"+sid, func(context.Context) {
@@ -246,7 +246,7 @@ func (pg *Page) finishSendPromptOnMain(
 		if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) || s.Disconnected() {
 			reason = locales.ProjectUnconfirmed()
 		}
-		failEffs := pg.stepTurnLocked(targetKey, TurnEvent{Kind: TurnEvSendFailed, ErrText: reason})
+		failEffs := pg.stepTurnLocked(targetKey, turnEvent{Kind: turnEvSendFailed, ErrText: reason})
 		pg.runTurnEffects(s, repo, sid, targetKey, failEffs, false)
 		if reason == locales.ProjectUnconfirmed() {
 			pg.checkDelivery(s, sid, optID)
@@ -263,7 +263,7 @@ func (pg *Page) finishSendPromptOnMain(
 		pg.optimisticArchived[sid] = false
 		unarchivedOnSend = true
 	}
-	okEffs := pg.stepTurnLocked(targetKey, TurnEvent{Kind: TurnEvSendSucceeded})
+	okEffs := pg.stepTurnLocked(targetKey, turnEvent{Kind: turnEvSendSucceeded})
 	if unarchivedOnSend {
 		pg.bumpDomains(s, DomainNav)
 	}
@@ -299,10 +299,10 @@ func (pg *Page) execSendPromptRPC(
 			pg.restoreUnsent(s, targetKey, prompt)
 			return
 		}
-		targetKey = SessionKey(sid)
+		targetKey = intSessionKey(sid)
 	}
 	if targetKey.IsEmpty() && sid != "" {
-		targetKey = SessionKey(sid)
+		targetKey = intSessionKey(sid)
 	}
 
 	if s == nil || s.Bridge == nil {
@@ -323,7 +323,7 @@ func (pg *Page) execSendPromptRPC(
 	req := buildSessionSendInput(sid, clean, sendKey, prompt.Attachments)
 
 	optID := pushOptimisticUserMessage(pg, sid, sendKey, clean, prompt.Attachments)
-	_ = pg.stepTurnLocked(targetKey, TurnEvent{Kind: TurnEvBindOptimisticID, OptID: optID})
+	_ = pg.stepTurnLocked(targetKey, turnEvent{Kind: turnEvBindOptimisticID, OptID: optID})
 	pg.bump(s)
 
 	ctx, cancel := rpcTimeoutCtx()
@@ -336,10 +336,10 @@ func (pg *Page) execStopSessionRPC(s *state.App, sessionID string) {
 	if sessionID == "" {
 		return
 	}
-	sessKey := SessionKey(sessionID)
+	sessKey := intSessionKey(sessionID)
 	if s == nil || s.Bridge == nil {
 		targetRepo := pg.repoForSessionLocked(sessionID)
-		effs := pg.stepTurnLocked(sessKey, TurnEvent{Kind: TurnEvTurnSettled})
+		effs := pg.stepTurnLocked(sessKey, turnEvent{Kind: turnEvTurnSettled})
 		pg.runTurnEffects(s, targetRepo, sessionID, sessKey, effs, false)
 		pg.bump(s)
 		return
@@ -347,16 +347,16 @@ func (pg *Page) execStopSessionRPC(s *state.App, sessionID string) {
 	ctx, cancel := rpcTimeoutCtx()
 	defer cancel()
 	err := s.Bridge.CallVoid(ctx, protocol.OpSessionStop, protocol.SessionStopInput{Id: sessionID})
-	var effs []TurnEffect
+	var effs []turnEffect
 	var targetRepo *RepoEntry
 	var hasRemainingQueue bool
 	if err != nil {
 		pg.SessionStatusNotice = err.Error()
-		effs = pg.stepTurnLocked(sessKey, TurnEvent{Kind: TurnEvStopFailed})
+		effs = pg.stepTurnLocked(sessKey, turnEvent{Kind: turnEvStopFailed})
 	} else {
 		pg.SessionStatusNotice = locales.ProjectsStopRequested()
 		targetRepo = pg.repoForSessionLocked(sessionID)
-		effs = pg.stepTurnLocked(sessKey, TurnEvent{Kind: TurnEvTurnSettled})
+		effs = pg.stepTurnLocked(sessKey, turnEvent{Kind: turnEvTurnSettled})
 		hasRemainingQueue = pg.turnStateForKeyLocked(sessKey).Phase.IsBusy()
 	}
 	if pg.StreamSessionID == sessionID && !hasRemainingQueue {

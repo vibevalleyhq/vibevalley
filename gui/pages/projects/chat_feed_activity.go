@@ -41,11 +41,11 @@ func toChatChildSteps(steps []protocol.SessionChildStep) []chat.ChildStep {
 }
 
 // ActivityWidgets renders a calm single-line parameter-aware ToolCallRow via gui/components/chat.
-func ActivityWidgets(
+func activityWidgets(
 	p design.Palette,
 	s *state.App,
 	pg *Page,
-	opts ChatFeedOptions,
+	opts chatFeedOptions,
 	ev protocol.SessionEvent,
 	durationMs int64,
 	embedded bool,
@@ -70,14 +70,14 @@ func ActivityWidgets(
 	if opts.ToolChildren != nil {
 		childCalls = opts.ToolChildren[ev.Seq]
 	} else {
-		childCalls = BuildToolCallChildren(opts.Events)[ev.Seq]
+		childCalls = buildToolCallChildren(opts.Events)[ev.Seq]
 	}
 	var renderChildren func()
 	if len(childCalls) > 0 {
 		renderChildren = func() {
 			for i, childEv := range childCalls {
 				childSpine := chat.TreeSpineProps{ConnectBelow: i < len(childCalls)-1}
-				ActivityWidgets(p, s, pg, opts, childEv, opts.StepDurations[childEv.Seq], true, childSpine)
+				activityWidgets(p, s, pg, opts, childEv, opts.StepDurations[childEv.Seq], true, childSpine)
 			}
 		}
 	}
@@ -184,14 +184,14 @@ func toChatInteractionPrompt(req protocol.SessionInteractionRequest) chat.Intera
 }
 
 // ChatPromptDock renders pending Plan, Permission, and Ask-User cards via gui/components/chat.
-func ChatPromptDock(p design.Palette, s *state.App, pg *Page) {
+func chatPromptDock(p design.Palette, s *state.App, pg *Page) {
 	myui.Dynamic(func() {
 		s.TrackSlices(protocol.SliceMaskSessions)
 		if pg.domains != nil {
 			state.TrackLocal(pg.domains.FeedRev)
 		}
 		opts := pg.snapshotChatFeedOptions(s)
-		rawPrompts, nonPlanPerms := CollectPendingPrompts(opts.Events, opts.ResolvedRequests)
+		rawPrompts, nonPlanPerms := collectPendingPrompts(opts.Events, opts.ResolvedRequests)
 		safePerms, _ := PartitionBatchPermissions(nonPlanPerms)
 		optNotices := collectOptimisticPermNotices(pg, opts)
 

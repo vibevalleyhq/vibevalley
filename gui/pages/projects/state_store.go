@@ -370,7 +370,7 @@ func (pg *Page) applyLoadedPersistedState(s *state.App, loaded persistedLoadResu
 		for k, snap := range envSnap.Sessions {
 			openFiles := make([]RightOpenFile, 0, len(snap.OpenFiles))
 			for _, it := range snap.OpenFiles {
-				isImg := IsImageFilePath(it.Path)
+				isImg := isImageFilePath(it.Path)
 				lang := design.DetectCodeLanguage(it.Path)
 				if isImg {
 					lang = "image"
@@ -395,8 +395,8 @@ func (pg *Page) applyLoadedPersistedState(s *state.App, loaded persistedLoadResu
 				perm = defaultPermissionModeForRuntime(snap.ActiveRuntime)
 			}
 			if len(snap.QueuedPrompts) > 0 {
-				_ = pg.stepTurnLocked(k, TurnEvent{
-					Kind:     TurnEvRestorePersistedQueue,
+				_ = pg.stepTurnLocked(k, turnEvent{
+					Kind:     turnEvRestorePersistedQueue,
 					Restored: snap.QueuedPrompts,
 				})
 			}

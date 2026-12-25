@@ -38,12 +38,12 @@ func TestChatHarnessPriorityAntigravityFirstPiSecond(t *testing.T) {
 	}
 
 	// Case 3: Composer agent options place Antigravity #1, Pi #2, then others.
-	opts := buildAgentOptions(ChatComposerOptions{Runtimes: all})
+	opts := buildAgentOptions(chatComposerOptions{Runtimes: all})
 	if len(opts) != 3 || opts[0].ID != "antigravity" || opts[1].ID != "pi" || opts[2].ID != "claude" {
 		t.Fatalf("unexpected composer harness order: %+v", opts)
 	}
 
-	if opts := buildAgentOptions(ChatComposerOptions{}); len(opts) != 0 {
+	if opts := buildAgentOptions(chatComposerOptions{}); len(opts) != 0 {
 		t.Fatalf("unreported runtimes listed: %v", opts)
 	}
 
@@ -84,7 +84,7 @@ func TestSelectChatAgentClearsCrossRuntimeModelAndSwitchesSessionInPlace(t *test
 	repo.Layout.OpenChatSession("sess-agy-history", "antigravity", dir, new("Existing Chat"))
 	st.Repos = []*RepoEntry{repo}
 	st.ActiveRepoID = repo.ID
-	st.ActiveSessionUIKey = SessionKey("sess-agy-history")
+	st.ActiveSessionUIKey = intSessionKey("sess-agy-history")
 	st.activeUI().ActiveRuntime = "antigravity"
 	st.activeUI().ActiveModel = "gemini-2.5-pro"
 	st.SessionEvents["sess-agy-history"] = []protocol.SessionEvent{
@@ -126,7 +126,7 @@ func TestSelectChatAgentClearsCrossRuntimeModelAndSwitchesSessionInPlace(t *test
 	st.Runtimes[1].Models = &codexModels
 	st.activeUI().ActiveModel = "gpt-6.3-astra"
 	st.ensureTurnFactsMapLocked()
-	st.TurnFacts[SessionKey("sess-agy-history")] = SessionTurnFacts{EventWorking: true}
+	st.TurnFacts[intSessionKey("sess-agy-history")] = SessionTurnFacts{EventWorking: true}
 
 	st.selectChatAgent(sh, "antigravity", "antigravity")
 	if st.activeUI().ActiveRuntime != "codex" || repo.Layout.Sessions[0].Runtime != "codex" {
@@ -137,7 +137,7 @@ func TestSelectChatAgentClearsCrossRuntimeModelAndSwitchesSessionInPlace(t *test
 	}
 
 	// 3. If session.setConfig fails on the server, optimistic runtime/model/tab mutations must roll back.
-	st.TurnFacts[SessionKey("sess-agy-history")] = SessionTurnFacts{}
+	st.TurnFacts[intSessionKey("sess-agy-history")] = SessionTurnFacts{}
 	stub.callFn = func(op string, _ json.RawMessage) (bridge.CallReply, error) {
 		if op == protocol.OpSessionSetConfig.Op() {
 			return bridge.CallReply{}, errors.New("runtime refused")
@@ -179,13 +179,13 @@ func TestBuildAgentOptionsHidesUninstalledAndDisabledRuntimes(t *testing.T) {
 		{Id: "grok", Preset: protocol.RuntimePreset{Label: "Grok"}, Installation: unsupported, Settings: protocol.RuntimeSettings{Enabled: true}},
 		{Id: "codex", Preset: protocol.RuntimePreset{Label: "Codex"}, Installation: avail, Settings: protocol.RuntimeSettings{Enabled: false}},
 	}
-	opts := buildAgentOptions(ChatComposerOptions{Runtimes: runtimes})
+	opts := buildAgentOptions(chatComposerOptions{Runtimes: runtimes})
 	if len(opts) != 2 || opts[0].ID != "antigravity" || opts[1].ID != "dsh" {
 		t.Fatalf("expected only installed+enabled runtimes (antigravity, dsh), got %+v", opts)
 	}
 
 	// If an uninstalled/disabled runtime is currently active, keep it visible until the user switches away.
-	withActive := buildAgentOptions(ChatComposerOptions{Runtimes: runtimes, ActiveRuntime: "codex"})
+	withActive := buildAgentOptions(chatComposerOptions{Runtimes: runtimes, ActiveRuntime: "codex"})
 	if len(withActive) != 3 || withActive[2].ID != "codex" {
 		t.Fatalf("expected active runtime codex retained alongside available runtimes, got %+v", withActive)
 	}

@@ -11,6 +11,8 @@ import (
 
 	"github.com/goccy/go-yaml"
 
+	"cmp"
+	"slices"
 	"vibevalley.dev/vibevalley/assets"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/store"
@@ -193,7 +195,7 @@ func (a *Service) SkillList(ctx context.Context) []protocol.Skill {
 	for _, sk := range byID {
 		out = append(out, sk)
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Id < out[j].Id })
+	slices.SortFunc(out, func(a, b protocol.Skill) int { return cmp.Compare(a.Id, b.Id) })
 	return out
 }
 

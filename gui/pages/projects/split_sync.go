@@ -27,7 +27,7 @@ func (pg *Page) fetchSessionEventsDeltaAndWake(s *state.App, sessionID string, a
 	ended := sessionEndedByEvents(page.Events)
 	pg.onMain(s, func() {
 		pg.clearSessionEventsLoadingLocked(sessionID)
-		sessKey := SessionKey(sessionID)
+		sessKey := intSessionKey(sessionID)
 		wasWorking := pg.isSessionBusyLocked(sessionID)
 		existing := pg.SessionEvents[sessionID]
 		var lastSeq int64
@@ -49,8 +49,8 @@ func (pg *Page) fetchSessionEventsDeltaAndWake(s *state.App, sessionID string, a
 			pg.storeSessionDerivedLocked(sessionID, derived)
 			if !ended {
 				curFacts := pg.turnFactsLocked(sessKey)
-				_ = pg.stepTurnLocked(sessKey, TurnEvent{
-					Kind:        TurnEvSyncServerFacts,
+				_ = pg.stepTurnLocked(sessKey, turnEvent{
+					Kind:        turnEvSyncServerFacts,
 					EventWork:   derived.eventWorking,
 					LiveActive:  curFacts.LiveActive,
 					HasEvents:   len(existing) > 0,
@@ -59,11 +59,11 @@ func (pg *Page) fetchSessionEventsDeltaAndWake(s *state.App, sessionID string, a
 			}
 		}
 		justSettled := ended && (wasWorking || added)
-		var settleEffs []TurnEffect
+		var settleEffs []turnEffect
 		var targetRepo *RepoEntry
 		if ended {
 			targetRepo = pg.repoForSessionLocked(sessionID)
-			settleEffs = pg.stepTurnLocked(sessKey, TurnEvent{Kind: TurnEvTurnSettled})
+			settleEffs = pg.stepTurnLocked(sessKey, turnEvent{Kind: turnEvTurnSettled})
 		}
 		if !added && !justSettled && len(settleEffs) == 0 {
 			return
@@ -73,7 +73,7 @@ func (pg *Page) fetchSessionEventsDeltaAndWake(s *state.App, sessionID string, a
 		drainedQueue := false
 		if len(settleEffs) > 0 {
 			for _, e := range settleEffs {
-				if e.Kind == TurnEffSendRPC {
+				if e.Kind == turnEffSendRPC {
 					drainedQueue = true
 				}
 			}
@@ -112,22 +112,22 @@ func (pg *Page) syncLiveSessionStreaming(s *state.App, sessionID string) bool {
 		working:   bridgeWorking,
 	})
 
-	sessKey := SessionKey(sessionID)
+	sessKey := intSessionKey(sessionID)
 	wasWorking := pg.isSessionBusyLocked(sessionID)
 	seqChanged := sessSlice.Seq != pg.LastSessionsSeq
-	var settleEffs []TurnEffect
+	var settleEffs []turnEffect
 	var targetRepo *RepoEntry
 	if seqChanged {
 		pg.LastSessionsSeq = sessSlice.Seq
 		if bridgeFound && !bridgeWorking && wasWorking {
 			targetRepo = pg.repoForSessionLocked(sessionID)
-			settleEffs = pg.stepTurnLocked(sessKey, TurnEvent{Kind: TurnEvTurnSettled})
+			settleEffs = pg.stepTurnLocked(sessKey, turnEvent{Kind: turnEvTurnSettled})
 		}
 	}
 	if bridgeFound && bridgeWorking {
 		curFacts := pg.turnFactsLocked(sessKey)
-		_ = pg.stepTurnLocked(sessKey, TurnEvent{
-			Kind:        TurnEvSyncServerFacts,
+		_ = pg.stepTurnLocked(sessKey, turnEvent{
+			Kind:        turnEvSyncServerFacts,
 			EventWork:   curFacts.EventWorking,
 			LiveActive:  true,
 			HasEvents:   curFacts.HasEvents || len(pg.SessionEvents[sessionID]) > 0,

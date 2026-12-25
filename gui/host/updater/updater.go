@@ -3,66 +3,13 @@ package updater
 import (
 	"context"
 	"errors"
-	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 
 	"vibevalley.dev/vibevalley/internal/env"
 	hostproto "vibevalley.dev/vibevalley/internal/protocol/host"
 )
-
-// UpdatePhase tracks the lifecycle of the pure-Go desktop self-updater.
-type UpdatePhase string
-
-const (
-	UpdateDisabled    UpdatePhase = "disabled"
-	UpdateIdle        UpdatePhase = "idle"
-	UpdateChecking    UpdatePhase = "checking"
-	UpdateDownloading UpdatePhase = "downloading"
-	UpdateVerifying   UpdatePhase = "verifying"
-	UpdateReady       UpdatePhase = "ready"
-	UpdateInstalling  UpdatePhase = "installing"
-	UpdateManual      UpdatePhase = "manual"
-	UpdateError       UpdatePhase = "error"
-)
-
-// ReleaseBuild describes one architecture-specific archive entry in release.json.
-type ReleaseBuild struct {
-	Arch   string `json:"arch"`
-	File   string `json:"file"`
-	Size   int64  `json:"size"`
-	SHA512 string `json:"sha512"`
-}
-
-// ReleaseManifest matches the release.json emitted by `make alpha` and release feeds.
-type ReleaseManifest struct {
-	Version string         `json:"version"`
-	Notes   []string       `json:"notes,omitempty"`
-	Page    string         `json:"page,omitempty"`
-	Builds  []ReleaseBuild `json:"builds"`
-}
-
-// UpdateSnapshot reports current updater state to UI views, HostOp, and VDP.
-type UpdateSnapshot struct {
-	Phase           UpdatePhase                 `json:"phase"`
-	CurrentVersion  string                      `json:"currentVersion"`
-	FeedURL         string                      `json:"feedUrl,omitempty"`
-	BundlePath      string                      `json:"bundlePath,omitempty"`
-	CheckedAt       int64                       `json:"checkedAt,omitempty"`
-	NextVersion     string                      `json:"nextVersion,omitempty"`
-	Notes           []string                    `json:"notes,omitempty"`
-	Page            string                      `json:"page,omitempty"`
-	Percent         uint8                       `json:"percent,omitempty"`
-	DownloadedBytes int64                       `json:"downloadedBytes,omitempty"`
-	TotalBytes      int64                       `json:"totalBytes,omitempty"`
-	SpeedBPS        int64                       `json:"speedBps,omitempty"`
-	StagedPath      string                      `json:"stagedPath,omitempty"`
-	ManualReason    hostproto.UpdateManual      `json:"manualReason,omitempty"`
-	FailureKind     hostproto.UpdateFailureKind `json:"failureKind,omitempty"`
-	ErrorMessage    string                      `json:"errorMessage,omitempty"`
-}
 
 // ToProtocol converts UpdateSnapshot into the closed hostproto.UpdateState wire union.
 func (s UpdateSnapshot) ToProtocol() hostproto.UpdateState {
@@ -172,43 +119,9 @@ type stagedBundle struct {
 	bundlePath string
 }
 
-// UpdaterConfig configures an Updater instance.
-type UpdaterConfig struct {
-	Client         *http.Client
-	CurrentVersion string
-	BundlePath     string
-	FeedURL        string
-	StageDir       string
-	Arch           string
-	AllowAdhoc     bool
-	SkipCodesign   bool // test-only hook when testing without real macOS codesign
-}
-
-// Updater checks local file:// or HTTP(S) release.json feeds, downloads with HTTP Range
-// resume, verifies SHA-512 / zip structure / Info.plist / codesign, stages the unpacked
-// .app bundle, and coordinates atomic post-exit swap + relaunch.
-type Updater struct {
-	Client         *http.Client
-	CurrentVersion string
-	BundlePath     string
-	FeedURL        string
-	StageDir       string
-	Arch           string
-	AllowAdhoc     bool
-	SkipCodesign   bool
-
-	// WaitPID overrides os.Getpid() when launching swap.sh in unit tests.
-	WaitPID int
-
-	mu        sync.RWMutex
-	snapshot  UpdateSnapshot
-	staged    *stagedBundle
-	listeners []func(UpdateSnapshot)
-}
-
 // NewUpdater constructs an Updater from explicit configuration and recovers any prior
 // post-exit swap failure recorded in StageDir.
-func NewUpdater(cfg UpdaterConfig) *Updater {
+func newUpdaterImpl(cfg Config) *Updater {
 	ver := strings.TrimSpace(cfg.CurrentVersion)
 	if ver == "" {
 		ver = "0.0.0"
@@ -255,12 +168,12 @@ func NewUpdater(cfg UpdaterConfig) *Updater {
 
 // NewUpdaterFromEnv inspects the running executable's .app bundle, Info.plist, and
 // VIBEVALLEY_UPDATE_FEED environment variable to build a configured Updater.
-func NewUpdaterFromEnv(homeDir string) *Updater {
+func newUpdaterFromEnvImpl(homeDir string) *Updater {
 	exePath, _ := os.Executable()
 	if resolved, err := filepath.EvalSymlinks(exePath); err == nil && resolved != "" {
 		exePath = resolved
 	}
-	bundlePath, packaged := BundleRootOf(exePath)
+	bundlePath, packaged := bundleRootOf(exePath)
 
 	var plistXML string
 	if packaged {
@@ -275,14 +188,14 @@ func NewUpdaterFromEnv(homeDir string) *Updater {
 	}
 	plistFeed, _ := env.PlistString(plistXML, "VibeValleyUpdateFeed")
 	envFeed, _ := env.VarTrimmed("VIBEVALLEY_UPDATE_FEED")
-	feed := ResolveFeedURL(envFeed, plistFeed, packaged, ver)
+	feed := resolveFeedURL(envFeed, plistFeed, packaged, ver)
 	allowAdhoc := env.VarFlag("VIBEVALLEY_UPDATE_ALLOW_ADHOC")
 
 	if strings.TrimSpace(homeDir) == "" {
 		homeDir = env.Home()
 	}
 
-	return NewUpdater(UpdaterConfig{
+	return NewUpdater(Config{
 		CurrentVersion: ver,
 		BundlePath:     bundlePath,
 		FeedURL:        feed,

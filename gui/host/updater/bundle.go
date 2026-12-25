@@ -176,7 +176,7 @@ func verifyDownloadedArchive(zipPath string, expectedSize int64, expectedSHA512,
 	if st.Size() != expectedSize {
 		return failUpdate(hostproto.UpdateFailureKindIntegrity, fmt.Sprintf("%s: size mismatch (got %d, want %d)", fileName, st.Size(), expectedSize))
 	}
-	if err := VerifyFileSHA512(zipPath, expectedSHA512); err != nil {
+	if err := verifyFileSHA512(zipPath, expectedSHA512); err != nil {
 		return failUpdate(hostproto.UpdateFailureKindIntegrity, fmt.Sprintf("%s: %v", fileName, err))
 	}
 	return inspectZipArchive(zipPath)
@@ -286,7 +286,7 @@ func findUnpackedApp(dir, runningBundle string) (string, error) {
 			return expected, nil
 		}
 	}
-	for _, name := range ChannelBundleNames {
+	for _, name := range channelBundleNames {
 		cand := filepath.Join(dir, name)
 		if st, err := os.Stat(cand); err == nil && st.IsDir() {
 			return cand, nil
@@ -367,7 +367,7 @@ func cleanupOldVersionDirs(stageDir, keepVersion string) {
 			continue
 		}
 		name := e.Name()
-		if name != keepVersion && IsValidReleaseVersion(name) {
+		if name != keepVersion && isValidReleaseVersion(name) {
 			_ = os.RemoveAll(filepath.Join(stageDir, name))
 		}
 	}
@@ -429,7 +429,7 @@ func dirWritable(dir string) bool {
 // AtomicReplace atomically swaps a file or macOS `.app` bundle directory at targetPath
 // with stagedPath while keeping a rollback backup at targetPath+".prev".
 // If promoting stagedPath fails, the previous bundle/binary is automatically restored.
-func AtomicReplace(targetPath, stagedPath string) (backupPath string, err error) {
+func atomicReplaceImpl(targetPath, stagedPath string) (backupPath string, err error) {
 	if strings.TrimSpace(targetPath) == "" || strings.TrimSpace(stagedPath) == "" {
 		return "", errors.New("updater: targetPath and stagedPath are required")
 	}

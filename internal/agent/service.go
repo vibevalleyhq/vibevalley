@@ -8,11 +8,12 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"sync"
 	"time"
 
+	"cmp"
+	"slices"
 	"vibevalley.dev/vibevalley/assets"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/store"
@@ -311,7 +312,7 @@ func (a *Service) listAgents(ctx context.Context) []protocol.Agent {
 			out = append(out, ag)
 		}
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Id < out[j].Id })
+	slices.SortFunc(out, func(a, b protocol.Agent) int { return cmp.Compare(a.Id, b.Id) })
 	return out
 }
 

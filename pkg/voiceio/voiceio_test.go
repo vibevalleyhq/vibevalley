@@ -11,11 +11,11 @@ import (
 
 func TestPcmFormatAndPositionValidation(t *testing.T) {
 	for _, bad := range []float64{math.NaN(), math.Inf(1), math.Inf(-1), -1.0} {
-		if _, err := ValidatePosition(bad); err == nil {
+		if _, err := validatePosition(bad); err == nil {
 			t.Fatalf("expected error for position %v", bad)
 		}
 	}
-	if pos, err := ValidatePosition(1.25); err != nil || pos != 1.25 {
+	if pos, err := validatePosition(1.25); err != nil || pos != 1.25 {
 		t.Fatalf("ValidatePosition(1.25) = (%v, %v)", pos, err)
 	}
 
@@ -87,10 +87,10 @@ func TestPCM16RMSLevelCalibration(t *testing.T) {
 }
 
 func TestCaptureRingFrameAlignmentAndOverflow(t *testing.T) {
-	ring := NewCaptureRing(CaptureFrameBytes*3, CaptureFrameBytes)
+	ring := NewCaptureRing(captureFrameBytes*3, captureFrameBytes)
 
 	frame := func(tag byte) []byte {
-		b := make([]byte, CaptureFrameBytes)
+		b := make([]byte, captureFrameBytes)
 		for i := range b {
 			b[i] = tag
 		}
@@ -100,41 +100,41 @@ func TestCaptureRingFrameAlignmentAndOverflow(t *testing.T) {
 	// Write 2.5 frames -> only 2 whole frames readable.
 	ring.Write(frame(1))
 	ring.Write(frame(2))
-	ring.Write(frame(3)[:CaptureFrameBytes/2])
+	ring.Write(frame(3)[:captureFrameBytes/2])
 
-	dst := make([]byte, CaptureFrameBytes*4)
+	dst := make([]byte, captureFrameBytes*4)
 	n := ring.ReadAligned(dst)
-	if n != CaptureFrameBytes*2 {
-		t.Fatalf("ReadAligned = %d, want %d", n, CaptureFrameBytes*2)
+	if n != captureFrameBytes*2 {
+		t.Fatalf("ReadAligned = %d, want %d", n, captureFrameBytes*2)
 	}
-	if dst[0] != 1 || dst[CaptureFrameBytes] != 2 {
-		t.Fatalf("unexpected frame bytes: %d, %d", dst[0], dst[CaptureFrameBytes])
+	if dst[0] != 1 || dst[captureFrameBytes] != 2 {
+		t.Fatalf("unexpected frame bytes: %d, %d", dst[0], dst[captureFrameBytes])
 	}
-	if ring.Len() != CaptureFrameBytes/2 {
-		t.Fatalf("remaining len = %d, want %d", ring.Len(), CaptureFrameBytes/2)
+	if ring.Len() != captureFrameBytes/2 {
+		t.Fatalf("remaining len = %d, want %d", ring.Len(), captureFrameBytes/2)
 	}
 
 	// Complete frame 3, then write frames 4, 5, 6 to trigger frame-aligned overflow drop.
-	ring.Write(frame(3)[CaptureFrameBytes/2:])
+	ring.Write(frame(3)[captureFrameBytes/2:])
 	ring.Write(frame(4))
 	ring.Write(frame(5))
 	ring.Write(frame(6))
 
-	if ring.DroppedBytes() == 0 || ring.DroppedBytes()%uint64(CaptureFrameBytes) != 0 {
-		t.Fatalf("DroppedBytes = %d, want non-zero multiple of %d", ring.DroppedBytes(), CaptureFrameBytes)
+	if ring.DroppedBytes() == 0 || ring.DroppedBytes()%uint64(captureFrameBytes) != 0 {
+		t.Fatalf("DroppedBytes = %d, want non-zero multiple of %d", ring.DroppedBytes(), captureFrameBytes)
 	}
 	n = ring.ReadAligned(dst)
-	if n != CaptureFrameBytes*3 {
-		t.Fatalf("ReadAligned after overflow = %d, want %d", n, CaptureFrameBytes*3)
+	if n != captureFrameBytes*3 {
+		t.Fatalf("ReadAligned after overflow = %d, want %d", n, captureFrameBytes*3)
 	}
-	if dst[0] != 4 || dst[CaptureFrameBytes] != 5 || dst[CaptureFrameBytes*2] != 6 {
-		t.Fatalf("expected newest 3 frames [4,5,6], got [%d,%d,%d]", dst[0], dst[CaptureFrameBytes], dst[CaptureFrameBytes*2])
+	if dst[0] != 4 || dst[captureFrameBytes] != 5 || dst[captureFrameBytes*2] != 6 {
+		t.Fatalf("expected newest 3 frames [4,5,6], got [%d,%d,%d]", dst[0], dst[captureFrameBytes], dst[captureFrameBytes*2])
 	}
 }
 
 func TestLeaseManagerMutualExclusion(t *testing.T) {
 	var capStops, outStops atomic.Int32
-	mgr := NewLeaseManager(
+	mgr := newLeaseManager(
 		func() { capStops.Add(1) },
 		func() { outStops.Add(1) },
 		nil,
@@ -144,7 +144,7 @@ func TestLeaseManagerMutualExclusion(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ReserveCapture failed: %v", err)
 	}
-	if _, err := mgr.ReserveCapture(); !errors.Is(err, ErrCaptureAlreadyActive) {
+	if _, err := mgr.ReserveCapture(); !errors.Is(err, errCaptureAlreadyActive) {
 		t.Fatalf("second ReserveCapture got %v, want ErrCaptureAlreadyActive", err)
 	}
 	outLease, err := mgr.ReserveOutput()
@@ -158,7 +158,7 @@ func TestLeaseManagerMutualExclusion(t *testing.T) {
 
 	outLease.Release()
 	// Now only capture is held -> ReserveForCall must acquire output, fail on capture, and roll back output!
-	if _, err := mgr.ReserveForCall(); !errors.Is(err, ErrCaptureAlreadyActive) {
+	if _, err := mgr.ReserveForCall(); !errors.Is(err, errCaptureAlreadyActive) {
 		t.Fatalf("ReserveForCall with capture held got %v, want ErrCaptureAlreadyActive", err)
 	}
 	if mgr.OutputReserved() {
@@ -190,7 +190,7 @@ func TestLeaseManagerMutualExclusion(t *testing.T) {
 
 func TestPlaybackSchedulerSlicingTombstonesAndPlayedMs(t *testing.T) {
 	format := PcmFormat{SampleRate: 48_000, Channels: 1}
-	sched, err := NewPlaybackScheduler(format)
+	sched, err := newPlaybackScheduler(format)
 	if err != nil {
 		t.Fatalf("NewPlaybackScheduler: %v", err)
 	}
@@ -265,7 +265,7 @@ func TestPlaybackSchedulerSlicingTombstonesAndPlayedMs(t *testing.T) {
 
 func TestPlaybackSchedulerLookaheadPacingAndLimit(t *testing.T) {
 	format := PcmFormat{SampleRate: 16_000, Channels: 1}
-	sched, err := NewPlaybackScheduler(format)
+	sched, err := newPlaybackScheduler(format)
 	if err != nil {
 		t.Fatalf("NewPlaybackScheduler: %v", err)
 	}
@@ -295,7 +295,7 @@ func TestPlaybackSchedulerLookaheadPacingAndLimit(t *testing.T) {
 
 	// Enqueueing >60s must fail with ErrPendingBufferLimit.
 	pcm61s := make([]byte, format.BytesPerSecond()*61)
-	if _, err := sched.Enqueue("r-huge", pcm61s, 0); !errors.Is(err, ErrPendingBufferLimit) {
+	if _, err := sched.Enqueue("r-huge", pcm61s, 0); !errors.Is(err, errPendingBufferLimit) {
 		t.Fatalf("Enqueue 61s got %v, want ErrPendingBufferLimit", err)
 	}
 }
@@ -326,7 +326,7 @@ func TestEngineFullDuplexAndConcurrentRing(t *testing.T) {
 	wg.Add(2)
 	go func() {
 		defer wg.Done()
-		frame := make([]byte, CaptureFrameBytes)
+		frame := make([]byte, captureFrameBytes)
 		for i := range 50 {
 			frame[0] = byte(i)
 			lb.InjectCapture(frame)
@@ -352,7 +352,7 @@ func TestEngineFullDuplexAndConcurrentRing(t *testing.T) {
 	} else {
 		totalRead.Add(int64(len(rem)))
 	}
-	if totalRead.Load()%int64(CaptureFrameBytes) != 0 {
+	if totalRead.Load()%int64(captureFrameBytes) != 0 {
 		t.Fatalf("totalRead = %d not frame-aligned", totalRead.Load())
 	}
 }

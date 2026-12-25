@@ -358,7 +358,7 @@ func hasNoRepository(repo *RepoEntry) bool {
 }
 
 // BuildContextStarterPrompts generates 3 workspace-aware starter intent cards.
-func BuildContextStarterPrompts(repo *RepoEntry, issues []protocol.Issue, zh bool) []chat.StarterCard {
+func buildContextStarterPrompts(repo *RepoEntry, issues []protocol.Issue, zh bool) []chat.StarterCard {
 	if hasNoRepository(repo) {
 		return []chat.StarterCard{
 			{Icon: "issues", Title: locales.ProjectsOrganizeRequirements(), Prompt: locales.ProjectsOrganizeRequirementsPrompt()},

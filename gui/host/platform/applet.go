@@ -9,10 +9,11 @@ import (
 	"net"
 	"os"
 	"path/filepath"
-	"sort"
 	"sync"
 
+	"cmp"
 	"github.com/egoist/mygo"
+	"slices"
 )
 
 // AppletSocketFilename is the Unix domain socket filename for out-of-process applet shims.
@@ -258,7 +259,7 @@ func (r *AppletRegistry) List() []AppletSpec {
 		out = append(out, spec)
 	}
 	r.mu.Unlock()
-	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	slices.SortFunc(out, func(a, b AppletSpec) int { return cmp.Compare(a.ID, b.ID) })
 	return out
 }
 
@@ -280,7 +281,7 @@ func (r *AppletRegistry) RemoteLayers() []RemoteLayer {
 		out = append(out, l)
 	}
 	r.mu.Unlock()
-	sort.Slice(out, func(i, j int) bool { return out[i].NoteID < out[j].NoteID })
+	slices.SortFunc(out, func(a, b RemoteLayer) int { return cmp.Compare(a.NoteID, b.NoteID) })
 	return out
 }
 

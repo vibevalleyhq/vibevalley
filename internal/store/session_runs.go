@@ -2,8 +2,9 @@ package store
 
 import (
 	"context"
-	"sort"
 
+	"cmp"
+	"slices"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	sqlitegen "vibevalley.dev/vibevalley/internal/store/sqlite/generated"
 	"vibevalley.dev/vibevalley/pkg/db"
@@ -81,14 +82,12 @@ func (s *SessionRepo) RunsForSessions(ctx context.Context, sessionIDs []string) 
 	if err != nil {
 		return nil, err
 	}
-	sort.Slice(all, func(i, j int) bool {
-		if all[i].StartedAt != all[j].StartedAt {
-			return all[i].StartedAt < all[j].StartedAt
-		}
-		if len(all[i].Id) != len(all[j].Id) {
-			return len(all[i].Id) < len(all[j].Id)
-		}
-		return all[i].Id < all[j].Id
+	slices.SortFunc(all, func(a, b protocol.Run) int {
+		return cmp.Or(
+			cmp.Compare(a.StartedAt, b.StartedAt),
+			cmp.Compare(len(a.Id), len(b.Id)),
+			cmp.Compare(a.Id, b.Id),
+		)
 	})
 	return all, nil
 }

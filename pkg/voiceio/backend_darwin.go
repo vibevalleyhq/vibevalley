@@ -104,7 +104,7 @@ var (
 
 func init() {
 	nativeabi.RegisterProbe("voiceio", func() nativeabi.ProbeReport {
-		_ = LoadAudioToolbox()
+		_ = loadAudioToolbox()
 		if darwinAudioLib == nil {
 			rep := nativeabi.ProbeReport{Subsystem: "voiceio", Available: false, Degraded: true}
 			if darwinAudioErr != nil {
@@ -117,11 +117,11 @@ func init() {
 }
 
 // LoadAudioToolbox dynamically resolves AudioToolbox VPIO symbols via nativeabi (CGO_ENABLED=0).
-func LoadAudioToolbox() error {
+func loadAudioToolbox() error {
 	darwinAudioOnce.Do(func() {
 		lib, err := nativeabi.Open("/System/Library/Frameworks/AudioToolbox.framework/AudioToolbox")
 		if err != nil {
-			darwinAudioErr = &DeviceError{Op: "dlopen", Message: "AudioToolbox.framework unavailable", Err: err}
+			darwinAudioErr = &deviceError{Op: "dlopen", Message: "AudioToolbox.framework unavailable", Err: err}
 			return
 		}
 		lib.Bind(&auComponentFindNext, "AudioComponentFindNext")
@@ -205,10 +205,10 @@ func darwinInputCallback(inRefCon uintptr, ioActionFlags *uint32, inTimeStamp un
 	status := auUnitRender(unit, &flags, inTimeStamp, inBusNumber, inNumberFrames, &abl)
 	if status == 0 && abl.buffer.dataByteSize > 0 {
 		n := min(int(abl.buffer.dataByteSize), len(buf))
-		if inst.captureRate == DefaultCaptureSampleRate {
+		if inst.captureRate == defaultCaptureSampleRate {
 			inst.captureRing.Write(buf[:n])
 		} else {
-			resampled := resampleMonoPCM16(buf[:n], inst.captureRate, DefaultCaptureSampleRate)
+			resampled := resampleMonoPCM16(buf[:n], inst.captureRate, defaultCaptureSampleRate)
 			inst.captureRing.Write(resampled)
 		}
 	}
@@ -267,12 +267,12 @@ type darwinVPIOBackend struct {
 }
 
 // NewPlatformBackend returns the macOS AudioToolbox VoiceProcessingIO (VPIO) backend.
-func NewPlatformBackend() Backend {
+func newPlatformBackend() Backend {
 	handle := darwinNextHandle.Add(1)
 	b := &darwinVPIOBackend{
 		handle:      handle,
-		captureRate: DefaultCaptureSampleRate,
-		captureRing: NewCaptureRing(CaptureRingCapacity, CaptureFrameBytes),
+		captureRate: defaultCaptureSampleRate,
+		captureRing: NewCaptureRing(captureRingCapacity, captureFrameBytes),
 	}
 	darwinInstancesMu.Lock()
 	darwinInstances[handle] = b
@@ -281,14 +281,14 @@ func NewPlatformBackend() Backend {
 }
 
 func (b *darwinVPIOBackend) AECMode() AECMode {
-	if err := LoadAudioToolbox(); err != nil {
+	if err := loadAudioToolbox(); err != nil {
 		return AECModePTTFallback
 	}
 	return AECModeHardware
 }
 
 func (b *darwinVPIOBackend) startUnitLocked(enableInput, enableOutput bool, playFormat PcmFormat) error {
-	if err := LoadAudioToolbox(); err != nil {
+	if err := loadAudioToolbox(); err != nil {
 		return err
 	}
 	initDarwinCallbacks()
@@ -300,11 +300,11 @@ func (b *darwinVPIOBackend) startUnitLocked(enableInput, enableOutput bool, play
 	}
 	comp := auComponentFindNext(0, &desc)
 	if comp == 0 {
-		return &DeviceError{Op: "AudioComponentFindNext", Message: "kAudioUnitSubType_VoiceProcessingIO not found", Err: ErrDeviceUnavailable}
+		return &deviceError{Op: "AudioComponentFindNext", Message: "kAudioUnitSubType_VoiceProcessingIO not found", Err: errDeviceUnavailable}
 	}
 	var unit uintptr
 	if st := auComponentInstanceNew(comp, &unit); st != 0 || unit == 0 {
-		return &DeviceError{Op: "AudioComponentInstanceNew", Message: fmt.Sprintf("OSStatus %d", st), Err: ErrDeviceUnavailable}
+		return &deviceError{Op: "AudioComponentInstanceNew", Message: fmt.Sprintf("OSStatus %d", st), Err: errDeviceUnavailable}
 	}
 
 	cleanup := func() {
@@ -319,7 +319,7 @@ func (b *darwinVPIOBackend) startUnitLocked(enableInput, enableOutput bool, play
 	}
 	if st := auUnitSetProperty(unit, kAudioOutputUnitPropertyEnableIO, kAudioUnitScopeInput, kAudioUnitElementInput, unsafe.Pointer(&inFlag), uint32(unsafe.Sizeof(inFlag))); st != 0 {
 		cleanup()
-		return &DeviceError{Op: "EnableIO(input)", Message: fmt.Sprintf("OSStatus %d", st)}
+		return &deviceError{Op: "EnableIO(input)", Message: fmt.Sprintf("OSStatus %d", st)}
 	}
 
 	var outFlag uint32
@@ -328,7 +328,7 @@ func (b *darwinVPIOBackend) startUnitLocked(enableInput, enableOutput bool, play
 	}
 	if st := auUnitSetProperty(unit, kAudioOutputUnitPropertyEnableIO, kAudioUnitScopeOutput, kAudioUnitElementOutput, unsafe.Pointer(&outFlag), uint32(unsafe.Sizeof(outFlag))); st != 0 {
 		cleanup()
-		return &DeviceError{Op: "EnableIO(output)", Message: fmt.Sprintf("OSStatus %d", st)}
+		return &deviceError{Op: "EnableIO(output)", Message: fmt.Sprintf("OSStatus %d", st)}
 	}
 
 	// Ensure hardware AEC + AGC are enabled on the VoiceProcessingIO unit.
@@ -338,19 +338,19 @@ func (b *darwinVPIOBackend) startUnitLocked(enableInput, enableOutput bool, play
 	_ = auUnitSetProperty(unit, kAUVoiceIOPropertyVoiceProcessingEnableAGC, kAudioUnitScopeGlobal, kAudioUnitElementInput, unsafe.Pointer(&agc), uint32(unsafe.Sizeof(agc)))
 
 	if enableInput {
-		capDesc := makePCM16ASBD(DefaultCaptureSampleRate, DefaultCaptureChannels)
+		capDesc := makePCM16ASBD(defaultCaptureSampleRate, defaultCaptureChannels)
 		if st := auUnitSetProperty(unit, kAudioUnitPropertyStreamFormat, kAudioUnitScopeOutput, kAudioUnitElementInput, unsafe.Pointer(&capDesc), uint32(unsafe.Sizeof(capDesc))); st != 0 {
 			cleanup()
-			return &DeviceError{Op: "StreamFormat(input)", Message: fmt.Sprintf("OSStatus %d", st)}
+			return &deviceError{Op: "StreamFormat(input)", Message: fmt.Sprintf("OSStatus %d", st)}
 		}
-		b.captureRate = DefaultCaptureSampleRate
+		b.captureRate = defaultCaptureSampleRate
 		inCB := auRenderCallbackStruct{
 			inputProc:       darwinInputCB,
 			inputProcRefCon: b.handle,
 		}
 		if st := auUnitSetProperty(unit, kAudioOutputUnitPropertySetInputCallback, kAudioUnitScopeGlobal, kAudioUnitElementInput, unsafe.Pointer(&inCB), uint32(unsafe.Sizeof(inCB))); st != 0 {
 			cleanup()
-			return &DeviceError{Op: "SetInputCallback", Message: fmt.Sprintf("OSStatus %d", st)}
+			return &deviceError{Op: "SetInputCallback", Message: fmt.Sprintf("OSStatus %d", st)}
 		}
 	}
 
@@ -358,7 +358,7 @@ func (b *darwinVPIOBackend) startUnitLocked(enableInput, enableOutput bool, play
 		playDesc := makePCM16ASBD(playFormat.SampleRate, playFormat.Channels)
 		if st := auUnitSetProperty(unit, kAudioUnitPropertyStreamFormat, kAudioUnitScopeInput, kAudioUnitElementOutput, unsafe.Pointer(&playDesc), uint32(unsafe.Sizeof(playDesc))); st != 0 {
 			cleanup()
-			return &DeviceError{Op: "StreamFormat(output)", Message: fmt.Sprintf("OSStatus %d", st)}
+			return &deviceError{Op: "StreamFormat(output)", Message: fmt.Sprintf("OSStatus %d", st)}
 		}
 		renCB := auRenderCallbackStruct{
 			inputProc:       darwinRenderCB,
@@ -366,13 +366,13 @@ func (b *darwinVPIOBackend) startUnitLocked(enableInput, enableOutput bool, play
 		}
 		if st := auUnitSetProperty(unit, kAudioUnitPropertySetRenderCallback, kAudioUnitScopeInput, kAudioUnitElementOutput, unsafe.Pointer(&renCB), uint32(unsafe.Sizeof(renCB))); st != 0 {
 			cleanup()
-			return &DeviceError{Op: "SetRenderCallback", Message: fmt.Sprintf("OSStatus %d", st)}
+			return &deviceError{Op: "SetRenderCallback", Message: fmt.Sprintf("OSStatus %d", st)}
 		}
 	}
 
 	if st := auUnitInitialize(unit); st != 0 {
 		cleanup()
-		return &DeviceError{Op: "AudioUnitInitialize", Message: fmt.Sprintf("OSStatus %d", st)}
+		return &deviceError{Op: "AudioUnitInitialize", Message: fmt.Sprintf("OSStatus %d", st)}
 	}
 	b.unit = unit
 	b.activeUnit.Store(unit)
@@ -380,7 +380,7 @@ func (b *darwinVPIOBackend) startUnitLocked(enableInput, enableOutput bool, play
 		b.activeUnit.Store(0)
 		b.unit = 0
 		cleanup()
-		return &DeviceError{Op: "AudioOutputUnitStart", Message: fmt.Sprintf("OSStatus %d", st)}
+		return &deviceError{Op: "AudioOutputUnitStart", Message: fmt.Sprintf("OSStatus %d", st)}
 	}
 	return nil
 }
@@ -439,7 +439,7 @@ func (b *darwinVPIOBackend) StartCallDuplex(format PcmFormat) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.captureActive {
-		return ErrCaptureAlreadyActive
+		return errCaptureAlreadyActive
 	}
 	b.teardownUnitLocked()
 	b.captureRing.Reset()
@@ -479,7 +479,7 @@ func (b *darwinVPIOBackend) CaptureStart() error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.captureActive {
-		return ErrCaptureAlreadyActive
+		return errCaptureAlreadyActive
 	}
 	b.captureRing.Reset()
 	if err := b.startUnitLocked(true, false, PcmFormat{}); err != nil {

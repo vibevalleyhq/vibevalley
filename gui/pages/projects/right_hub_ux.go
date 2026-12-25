@@ -142,7 +142,7 @@ func (pg *Page) archiveSessionWithUndo(s *state.App, repo *RepoEntry, sessionKey
 				Runtime: sw.Runtime, CWD: sw.CWD(), Title: title,
 				Events: append([]protocol.SessionEvent(nil), pg.SessionEvents[sw.SessionID()]...),
 			}
-			if ui := pg.SessionUI[SessionKey(sw.SessionID())]; ui != nil {
+			if ui := pg.SessionUI[intSessionKey(sw.SessionID())]; ui != nil {
 				copyUI := *ui
 				snap.UI = &copyUI
 			}
@@ -232,7 +232,7 @@ func (pg *Page) restoreArchivedSession(s *state.App, snap archivedSessionSnapsho
 	if snap.SessionID != "" {
 		if snap.UI != nil {
 			pg.ensureSessionUIMapLocked()
-			pg.SessionUI[SessionKey(snap.SessionID)] = snap.UI
+			pg.SessionUI[intSessionKey(snap.SessionID)] = snap.UI
 		}
 		if len(snap.Events) > 0 {
 			pg.SessionEvents[snap.SessionID] = snap.Events
@@ -272,7 +272,7 @@ func renderProjectSourcePaneFocused(p design.Palette, s *state.App, pg *Page, op
 		renderProjectSourcePane(p, s, "", "", "", "", 0)
 		return
 	}
-	if open.IsImage || IsImageFilePath(open.Path) {
+	if open.IsImage || isImageFilePath(open.Path) {
 		renderProjectImagePane(p, s, pg, open)
 		return
 	}

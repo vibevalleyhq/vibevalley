@@ -38,8 +38,8 @@ func (pg *Page) submitChatComposer(s *state.App, repo *RepoEntry, sessionID stri
 	if draft == "" && len(attIDs) == 0 {
 		return
 	}
-	effs := pg.stepTurnLocked(targetKey, TurnEvent{
-		Kind: TurnEvSubmitPrompt,
+	effs := pg.stepTurnLocked(targetKey, turnEvent{
+		Kind: turnEvSubmitPrompt,
 		Prompt: chat.QueuedPrompt{
 			Text:        draft,
 			Attachments: attIDs,
@@ -339,8 +339,8 @@ func (pg *Page) toggleVoiceDictate(s *state.App) {
 	pg.bump(s)
 }
 
-// ProjectsChatSnapshot exposes read-only Agent ChatUI state for behavioral tests and telemetry.
-type ProjectsChatSnapshot struct {
+// ChatSnapshot exposes read-only Agent ChatUI state for behavioral tests and telemetry.
+type ChatSnapshot struct {
 	ActiveSessionID string
 	ActiveRuntime   string
 	ActiveModel     string
@@ -362,9 +362,9 @@ type ProjectsChatSnapshot struct {
 }
 
 // SnapshotChatUI returns a snapshot of `/projects` Agent ChatUI state.
-func (pg *Page) SnapshotChatUI() ProjectsChatSnapshot {
+func (pg *Page) SnapshotChatUI() ChatSnapshot {
 	if pg == nil {
-		return ProjectsChatSnapshot{}
+		return ChatSnapshot{}
 	}
 	pg.drainPendingPolledEvents(nil)
 	var sid string
@@ -376,7 +376,7 @@ func (pg *Page) SnapshotChatUI() ProjectsChatSnapshot {
 	ui := pg.activeUI()
 	exp := make(map[string]bool, len(ui.ChatExpandedKeys))
 	maps.Copy(exp, ui.ChatExpandedKeys)
-	return ProjectsChatSnapshot{
+	return ChatSnapshot{
 		ActiveSessionID: sid,
 		ActiveRuntime:   ui.ActiveRuntime,
 		ActiveModel:     ui.ActiveModel,
@@ -428,7 +428,7 @@ type projectsUXState struct {
 	FileFocusPath       string
 	FileFocusLine       int
 	RightHubScrolls     map[string]*myui.ScrollState
-	LocalPromptHistory  map[RepoSessionKey][]string
+	LocalPromptHistory  map[repoSessionKey][]string
 	ComposerInputRef    *myui.TextAreaElement
 	EscStopArmedUntil   time.Time
 	LastNonSlashDraft   string
@@ -451,12 +451,12 @@ func chatModelTriggerTooltip(modelLabel, effort string, zh bool) string {
 	return chat.ModelTriggerTooltip(modelLabel, effort, zh)
 }
 
-func (pg *Page) composerSentCount(opts ChatComposerOptions) int {
+func (pg *Page) composerSentCount(opts chatComposerOptions) int {
 	local := pg.ux.SentMessageCount
 	return max(local, opts.Telemetry.Turns)
 }
 
-func renderComposerShortcutHint(p design.Palette, s *state.App, pg *Page, opts ChatComposerOptions, zh bool) {
+func renderComposerShortcutHint(p design.Palette, s *state.App, pg *Page, opts chatComposerOptions, zh bool) {
 	hintOpen := pg.ux.ShortcutHintOpen
 	chat.ShortcutHint(p, opts.Working, pg.composerSentCount(opts), hintOpen, nil, zh, func() {
 		pg.ux.ShortcutHintOpen = !pg.ux.ShortcutHintOpen
@@ -493,7 +493,7 @@ func (pg *Page) activeSnippetKeyLocked() SessionUIKey {
 	if key := pg.activeSessionKeyLocked(); !key.IsEmpty() {
 		return key
 	}
-	return DefaultSessionKey()
+	return defaultSessionKey()
 }
 
 func (pg *Page) appendSnippetLocked(item chat.PastedSnippet) {
@@ -543,7 +543,7 @@ func (pg *Page) recordLocalPromptHistoryLocked(repo *RepoEntry, sid, text string
 	}
 	key := sessionDraftKey(repo, sid)
 	if pg.ux.LocalPromptHistory == nil {
-		pg.ux.LocalPromptHistory = make(map[RepoSessionKey][]string)
+		pg.ux.LocalPromptHistory = make(map[repoSessionKey][]string)
 	}
 	list := pg.ux.LocalPromptHistory[key]
 	if len(list) == 0 || list[len(list)-1] != clean {
@@ -570,7 +570,7 @@ func (pg *Page) collectSessionPromptHistoryLocked(repo *RepoEntry, sid string) [
 	return out
 }
 
-func (pg *Page) handleComposerHistoryKey(inp *myui.TextAreaElement, ev myui.TextKey, draft string, opts ChatComposerOptions) bool {
+func (pg *Page) handleComposerHistoryKey(inp *myui.TextAreaElement, ev myui.TextKey, draft string, opts chatComposerOptions) bool {
 	if (ev.Key != myui.KeyUp && ev.Key != myui.KeyDown) || ev.Mods != 0 {
 		return false
 	}
@@ -744,7 +744,7 @@ func (pg *Page) submitComposerWithUX(s *state.App, repo *RepoEntry, sessionID st
 }
 
 func (pg *Page) executeSlashItemWithUX(s *state.App, repo *RepoEntry, sessionID string, item chat.SlashItem) {
-	if item.Action == SlashActionClear {
+	if item.Action == slashActionClear {
 		pg.clearDraftWithUndo(s, repo)
 		return
 	}
@@ -771,7 +771,7 @@ func (pg *Page) clearDraftWithUndo(s *state.App, _ *RepoEntry) {
 	if hasContent {
 		pg.ux.LastClearedDraft = &snap
 	}
-	_ = pg.stepTurnLocked(activeKey, TurnEvent{Kind: TurnEvClearQueue})
+	_ = pg.stepTurnLocked(activeKey, turnEvent{Kind: turnEvClearQueue})
 	pg.ux.LastNonSlashDraft = ""
 	delete(pg.ux.PastedSnippets, activeKey)
 	ui.Draft, ui.PendingAttachments, ui.PendingAttachNames = "", nil, nil

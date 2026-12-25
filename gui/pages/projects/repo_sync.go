@@ -727,7 +727,7 @@ func (pg *Page) commitOpenedWorkspace(s *state.App, repo *RepoEntry, expectedKey
 	tCopy := openedTitle
 	repo.Layout.BindDraftSession(pendingDraftKey, openedID, rt, plan.wt, &tCopy)
 	pg.ensureSessionUIMapLocked()
-	sessKey := SessionKey(openedID)
+	sessKey := intSessionKey(openedID)
 	ui := pg.SessionUI[sessKey]
 	if ui == nil {
 		ui = pg.defaultSessionUILocked(rt)

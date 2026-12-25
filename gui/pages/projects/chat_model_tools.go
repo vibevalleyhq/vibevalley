@@ -190,11 +190,11 @@ const (
 	ToolPreviewMCP      = chat.ToolPreviewMCP
 	ToolPreviewSubagent = chat.ToolPreviewSubagent
 	ToolPreviewTodo     = chat.ToolPreviewTodo
-	ToolPreviewOther    = chat.ToolPreviewOther
+	toolPreviewOther    = chat.ToolPreviewOther
 )
 
 // BuildToolCallChildren groups nested child tool calls (`ev.Under != nil`) by their parent Seq.
-func BuildToolCallChildren(events []protocol.SessionEvent) map[int64][]protocol.SessionEvent {
+func buildToolCallChildren(events []protocol.SessionEvent) map[int64][]protocol.SessionEvent {
 	out := make(map[int64][]protocol.SessionEvent)
 	for _, ev := range events {
 		if ev.Type == protocol.SessionEventTypeToolCall && ev.Under != nil && *ev.Under > 0 {
@@ -242,7 +242,7 @@ func BuildToolPreview(ev protocol.SessionEvent) chat.ToolPreviewData {
 }
 
 // ToolOperationVerb returns the short Chinese/English verb for a tool call (`读`/`改`/`写`/`删`/`搜`/`网`/`计划`).
-func ToolOperationVerb(ev protocol.SessionEvent, pv chat.ToolPreviewData, zh bool) string {
+func toolOperationVerb(ev protocol.SessionEvent, pv chat.ToolPreviewData, zh bool) string {
 	actText := ""
 	if ev.ActionText != nil {
 		actText = *ev.ActionText
@@ -299,7 +299,7 @@ func SummarizeActiveWork(events []protocol.SessionEvent, zh bool, nowMs int64) s
 		dur := chat.FormatDuration(elapsed)
 		if ev.Type == protocol.SessionEventTypeToolCall && ev.Ok == nil {
 			pv := BuildToolPreview(ev)
-			verb := ToolOperationVerb(ev, pv, zh)
+			verb := toolOperationVerb(ev, pv, zh)
 			head := pv.Title
 			if pv.Kind == ToolPreviewBash && pv.Description == "" && pv.Command != "" {
 				head = pv.Command
@@ -335,7 +335,7 @@ func SummarizeActiveWork(events []protocol.SessionEvent, zh bool, nowMs int64) s
 }
 
 // IsAntigravityRuntime returns true for any Antigravity runtime alias ("antigravity", "agy", "acp:antigravity").
-func IsAntigravityRuntime(id string) bool {
+func isAntigravityRuntime(id string) bool {
 	switch strings.ToLower(strings.TrimSpace(id)) {
 	case "antigravity", "agy", "acp:antigravity":
 		return true
@@ -345,7 +345,7 @@ func IsAntigravityRuntime(id string) bool {
 }
 
 // IsPiRuntime returns true for any Pi runtime alias ("pi", "pi-agent", "pi-coding-agent").
-func IsPiRuntime(id string) bool {
+func isPiRuntime(id string) bool {
 	switch strings.ToLower(strings.TrimSpace(id)) {
 	case "pi", "pi-agent", "pi-coding-agent":
 		return true
@@ -355,7 +355,7 @@ func IsPiRuntime(id string) bool {
 }
 
 // IsDSHRuntime returns true for any DeepSeek Harness runtime alias ("dsh", "deepseek", "deepseek-harness").
-func IsDSHRuntime(id string) bool {
+func isDSHRuntime(id string) bool {
 	switch strings.ToLower(strings.TrimSpace(id)) {
 	case "dsh", "acp:dsh", "deepseek", "acp:deepseek", "deepseek-harness", "acp:deepseek-harness":
 		return true
@@ -365,19 +365,19 @@ func IsDSHRuntime(id string) bool {
 }
 
 // IsCodexRuntime returns true for the Codex runtime ID.
-func IsCodexRuntime(id string) bool {
+func isCodexRuntime(id string) bool {
 	return strings.EqualFold(strings.TrimSpace(id), "codex")
 }
 
 func sameRuntimeID(a, b string) bool {
 	return strings.EqualFold(a, b) ||
-		(IsAntigravityRuntime(a) && IsAntigravityRuntime(b)) ||
-		(IsPiRuntime(a) && IsPiRuntime(b)) ||
-		(IsDSHRuntime(a) && IsDSHRuntime(b))
+		(isAntigravityRuntime(a) && isAntigravityRuntime(b)) ||
+		(isPiRuntime(a) && isPiRuntime(b)) ||
+		(isDSHRuntime(a) && isDSHRuntime(b))
 }
 
 // RuntimeDisplayName returns the human-friendly label for a runtime ID.
-func RuntimeDisplayName(runtimes []protocol.RuntimeInfo, id string) string {
+func runtimeDisplayName(runtimes []protocol.RuntimeInfo, id string) string {
 	for _, rt := range runtimes {
 		if sameRuntimeID(rt.Id, id) {
 			if strings.TrimSpace(rt.Preset.Label) != "" {
@@ -386,16 +386,16 @@ func RuntimeDisplayName(runtimes []protocol.RuntimeInfo, id string) string {
 			return rt.Id
 		}
 	}
-	if IsAntigravityRuntime(id) || id == "" {
+	if isAntigravityRuntime(id) || id == "" {
 		return "Antigravity"
 	}
-	if IsPiRuntime(id) {
+	if isPiRuntime(id) {
 		return "Pi"
 	}
-	if IsDSHRuntime(id) {
+	if isDSHRuntime(id) {
 		return "DeepSeek Harness"
 	}
-	if IsCodexRuntime(id) {
+	if isCodexRuntime(id) {
 		return "Codex"
 	}
 	if strings.EqualFold(id, "claude") {
@@ -451,12 +451,12 @@ func PickPreferredRuntime(runtimes []protocol.RuntimeInfo, current string, userP
 		return current, ""
 	}
 	for _, rt := range runtimes {
-		if IsAntigravityRuntime(rt.Id) && rt.Installation.Status == protocol.InstallationStatusAvailable && rt.Settings.Enabled {
+		if isAntigravityRuntime(rt.Id) && rt.Installation.Status == protocol.InstallationStatusAvailable && rt.Settings.Enabled {
 			return rt.Id, defaultModelForRuntimeInfo(rt)
 		}
 	}
 	for _, rt := range runtimes {
-		if IsPiRuntime(rt.Id) && rt.Installation.Status == protocol.InstallationStatusAvailable && rt.Settings.Enabled {
+		if isPiRuntime(rt.Id) && rt.Installation.Status == protocol.InstallationStatusAvailable && rt.Settings.Enabled {
 			return rt.Id, defaultModelForRuntimeInfo(rt)
 		}
 	}
@@ -466,12 +466,12 @@ func PickPreferredRuntime(runtimes []protocol.RuntimeInfo, current string, userP
 		}
 	}
 	for _, rt := range runtimes {
-		if IsAntigravityRuntime(rt.Id) {
+		if isAntigravityRuntime(rt.Id) {
 			return rt.Id, defaultModelForRuntimeInfo(rt)
 		}
 	}
 	for _, rt := range runtimes {
-		if IsPiRuntime(rt.Id) {
+		if isPiRuntime(rt.Id) {
 			return rt.Id, defaultModelForRuntimeInfo(rt)
 		}
 	}
@@ -485,7 +485,7 @@ func PickPreferredRuntime(runtimes []protocol.RuntimeInfo, current string, userP
 }
 
 // RuntimeHasModel reports whether modelID exists in the probed model list for runtimeID.
-func RuntimeHasModel(runtimes []protocol.RuntimeInfo, runtimeID, modelID string) bool {
+func runtimeHasModel(runtimes []protocol.RuntimeInfo, runtimeID, modelID string) bool {
 	if strings.TrimSpace(modelID) == "" {
 		return false
 	}

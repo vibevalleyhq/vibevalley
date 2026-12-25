@@ -48,7 +48,7 @@ func (pg *Page) RenderEmojiPicker(s *state.App, p design.Palette) {
 				).OnClick(func() { ex.emojiSearchQuery.Set("") }).Children(func() {
 					design.Text(allLabel, design.RoleCaption, p, style.TextColor(p.Muted))
 				})
-				for _, grp := range ChannelEmojiGroups {
+				for _, grp := range channelEmojiGroups {
 					g := grp
 					myui.ButtonBase().Label("emoji-cat-"+g.ID).Style(
 						style.Height(20), style.PaddingX(6), style.Align(style.Center), style.Radius(design.DefaultRadii.SM),

@@ -9,8 +9,8 @@ import (
 	"vibevalley.dev/vibevalley/gui/design"
 )
 
-func stories02Inputs() []StorySpec {
-	return []StorySpec{
+func stories02Inputs() []Spec {
+	return []Spec{
 		{
 			ID: "button", Title: "Button", Group: GroupInputs, Ring: 0,
 			GoPath: "gui/design.Button",
@@ -169,7 +169,7 @@ func stories02Inputs() []StorySpec {
 				valSig := k.String("value", "Input Value", "shenkuo@vibevalley.dev")
 				ph := "Enter email or identifier..."
 				if d == DataWorstCase {
-					ph = FixtureEmail(d)
+					ph = fixtureEmail(d)
 				}
 				myui.Column().Style(style.Gap(8), style.Width(style.Percent(100)), style.MaxWidth(360)).Children(func() {
 					design.Input(valSig, design.InputOptions{
@@ -208,7 +208,7 @@ func stories02Inputs() []StorySpec {
 				bodySig := k.String("body", "Body Text", "Drafting release checklist for Story workbench...")
 				ph := "Write multi-line prompt or note..."
 				if d == DataWorstCase {
-					ph = FixtureSubtitle(d)
+					ph = fixtureSubtitle(d)
 				}
 				design.Textarea(bodySig, design.TextareaOptions{
 					Placeholder: ph,
@@ -379,7 +379,7 @@ func stories02Inputs() []StorySpec {
 			Render: func(p design.Palette, _ *Knobs, d Dataset) {
 				parts := []chat.DraftInlinePart{
 					{Key: "p1", Kind: "file", Token: "@gui/pages/story/view.go", Label: "gui/pages/story/view.go"},
-					{Key: "p2", Kind: "skill", Token: "/" + FixtureName(d), Label: "/" + FixtureName(d)},
+					{Key: "p2", Kind: "skill", Token: "/" + fixtureName(d), Label: "/" + fixtureName(d)},
 					{Key: "p3", Kind: "issue", Token: "#42", Label: "#42"},
 				}
 				myui.Row().Style(style.Wrap(true), style.Gap(6)).Children(func() {

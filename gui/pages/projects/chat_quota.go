@@ -12,11 +12,11 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
-func buildRuntimeQuotaSummary(_ *state.App, opts ChatComposerOptions, zh bool) chat.RuntimeQuotaSummary {
+func buildRuntimeQuotaSummary(_ *state.App, opts chatComposerOptions, zh bool) chat.RuntimeQuotaSummary {
 	rtID := strings.TrimSpace(opts.ActiveRuntime)
 	summary := chat.RuntimeQuotaSummary{
 		RuntimeID:    rtID,
-		RuntimeLabel: RuntimeDisplayName(opts.Runtimes, rtID),
+		RuntimeLabel: runtimeDisplayName(opts.Runtimes, rtID),
 		PrimaryLeft:  -1,
 		Refreshing:   opts.RuntimeRefreshing,
 	}

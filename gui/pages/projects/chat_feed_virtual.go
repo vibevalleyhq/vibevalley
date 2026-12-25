@@ -61,7 +61,7 @@ func chatEventContentSig(ev protocol.SessionEvent) uint64 {
 
 func buildChatFeedRows(
 	s *state.App,
-	opts ChatFeedOptions,
+	opts chatFeedOptions,
 	entries []ChatFeedEntry,
 	optMsgs []optimisticUserMsg,
 ) ([]chatFeedRowItem, *chatFeedPayloadCache) {
@@ -521,7 +521,7 @@ type chatFeedRowItem struct {
 }
 
 type chatFeedPayloadCache struct {
-	opts                    ChatFeedOptions
+	opts                    chatFeedOptions
 	entries                 []ChatFeedEntry
 	entryByKey              map[string]ChatFeedEntry
 	editGroupsByKey         map[string][]ChatFeedEntry
@@ -866,7 +866,7 @@ func optimisticMessagesSnapshot(pg *Page, sessionID string) []optimisticUserMsg 
 	return append([]optimisticUserMsg(nil), src...)
 }
 
-func renderOptimisticUserBubble(p design.Palette, s *state.App, pg *Page, opts ChatFeedOptions, m optimisticUserMsg) {
+func renderOptimisticUserBubble(p design.Palette, s *state.App, pg *Page, opts chatFeedOptions, m optimisticUserMsg) {
 	zh := s != nil && s.Locale == protocol.LocaleZh
 	item := chat.OptimisticMessage{
 		LocalID:     m.localID,
@@ -909,7 +909,7 @@ func clearOptimisticPermission(pg *Page, requestID string) {
 	delete(chatUXFor(pg).optimisticPerms, requestID)
 }
 
-func collectOptimisticPermNotices(pg *Page, opts ChatFeedOptions) []chat.OptimisticPermNotice {
+func collectOptimisticPermNotices(pg *Page, opts chatFeedOptions) []chat.OptimisticPermNotice {
 	ux := chatUXFor(pg)
 	var out []chat.OptimisticPermNotice
 	now := time.Now().UnixMilli()

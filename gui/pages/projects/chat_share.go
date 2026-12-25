@@ -51,7 +51,7 @@ func repoSourceLabel(repo *RepoEntry) string {
 }
 
 func buildChatMessageShareRequest(
-	opts ChatFeedOptions,
+	opts chatFeedOptions,
 	ev protocol.SessionEvent,
 	selectedText string,
 	imageRaw []byte,
@@ -65,8 +65,8 @@ func buildChatMessageShareRequest(
 	author := "User"
 	model := ""
 	if ev.Type != protocol.SessionEventTypeUserMessage {
-		author = RuntimeDisplayName(nil, opts.ActiveRuntime)
-		model = RuntimeDisplayName(nil, opts.ActiveRuntime)
+		author = runtimeDisplayName(nil, opts.ActiveRuntime)
+		model = runtimeDisplayName(nil, opts.ActiveRuntime)
 	}
 	ts := date.FormatDateTime(ev.Time)
 	return state.ShareCardRequest{
@@ -99,7 +99,7 @@ func (pg *Page) attachShareContextMenu(el myui.Element, s *state.App, reqFn func
 	})
 }
 
-func (pg *Page) attachChatMessageShare(el myui.Element, s *state.App, opts ChatFeedOptions, ev protocol.SessionEvent) {
+func (pg *Page) attachChatMessageShare(el myui.Element, s *state.App, opts chatFeedOptions, ev protocol.SessionEvent) {
 	pg.attachShareContextMenu(el, s, func(selected string) state.ShareCardRequest {
 		var imgRaw []byte
 		var imgName string

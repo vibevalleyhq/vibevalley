@@ -5,7 +5,7 @@ import "sync"
 const defaultMaxTombstones = 256
 
 // PCMOutputSink is the narrow playback sink driven by PlaybackScheduler.
-type PCMOutputSink interface {
+type pcmOutputSink interface {
 	AppendBytes(pcm []byte) error
 	CompletedFrames() uint64
 	StopOutput()
@@ -16,7 +16,7 @@ type PCMOutputSink interface {
 //   - 2-second hardware lookahead pacing + 60-second max pending buffer guard
 //   - run tombstones so late audio chunks or done signals for interrupted runs are dropped
 //   - played_audio_ms tracking derived from actual completed hardware frames
-type PlaybackScheduler struct {
+type playbackScheduler struct {
 	mu             sync.Mutex
 	format         PcmFormat
 	activeRunID    string
@@ -30,11 +30,11 @@ type PlaybackScheduler struct {
 }
 
 // NewPlaybackScheduler creates a PlaybackScheduler configured for format.
-func NewPlaybackScheduler(format PcmFormat) (*PlaybackScheduler, error) {
+func newPlaybackScheduler(format PcmFormat) (*playbackScheduler, error) {
 	if err := format.Validate(); err != nil {
 		return nil, err
 	}
-	return &PlaybackScheduler{
+	return &playbackScheduler{
 		format:        format,
 		tombstones:    make(map[string]struct{}),
 		maxTombstones: defaultMaxTombstones,
@@ -42,7 +42,7 @@ func NewPlaybackScheduler(format PcmFormat) (*PlaybackScheduler, error) {
 }
 
 // Format returns the scheduler's configured PCM format.
-func (s *PlaybackScheduler) Format() PcmFormat {
+func (s *playbackScheduler) Format() PcmFormat {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.format
@@ -50,7 +50,7 @@ func (s *PlaybackScheduler) Format() PcmFormat {
 
 // Reset clears pending audio, run state, and frame counters while optionally
 // preserving tombstones.
-func (s *PlaybackScheduler) Reset(format PcmFormat, clearTombstones bool) error {
+func (s *playbackScheduler) Reset(format PcmFormat, clearTombstones bool) error {
 	if err := format.Validate(); err != nil {
 		return err
 	}
@@ -70,7 +70,7 @@ func (s *PlaybackScheduler) Reset(format PcmFormat, clearTombstones bool) error 
 }
 
 // IsTombstoned reports whether runID was interrupted and must ignore late audio/done.
-func (s *PlaybackScheduler) IsTombstoned(runID string) bool {
+func (s *playbackScheduler) IsTombstoned(runID string) bool {
 	if runID == "" {
 		return false
 	}
@@ -83,7 +83,7 @@ func (s *PlaybackScheduler) IsTombstoned(runID string) bool {
 // Enqueue validates and slices pcm into <=100 ms sub-chunks for runID.
 // If runID is tombstoned, the chunk is silently dropped and Enqueue returns (false, nil).
 // Otherwise returns (true, nil) on success.
-func (s *PlaybackScheduler) Enqueue(runID string, pcm []byte, completedFrames uint64) (bool, error) {
+func (s *playbackScheduler) Enqueue(runID string, pcm []byte, completedFrames uint64) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -104,11 +104,11 @@ func (s *PlaybackScheduler) Enqueue(runID string, pcm []byte, completedFrames ui
 	}
 	bpf := s.format.BytesPerFrame()
 	if len(pcm)%bpf != 0 {
-		return false, ErrPartialSampleFrame
+		return false, errPartialSampleFrame
 	}
-	maxPendingBytes := s.format.BytesPerSecond() * MaxPendingPlaybackSeconds
+	maxPendingBytes := s.format.BytesPerSecond() * maxPendingPlaybackSeconds
 	if s.pendingBytes+len(pcm) > maxPendingBytes {
-		return false, ErrPendingBufferLimit
+		return false, errPendingBufferLimit
 	}
 	sliceBytes := s.format.SliceBytes()
 	if len(pcm) <= sliceBytes {
@@ -130,13 +130,13 @@ func (s *PlaybackScheduler) Enqueue(runID string, pcm []byte, completedFrames ui
 
 // Drain feeds pending <=100 ms slices into sink while keeping hardware lookahead
 // within MaxHardwareLookaheadSeconds (2 s).
-func (s *PlaybackScheduler) Drain(sink PCMOutputSink) error {
+func (s *playbackScheduler) Drain(sink pcmOutputSink) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if sink == nil {
 		return nil
 	}
-	maxLookahead := uint64(s.format.SampleRate) * MaxHardwareLookaheadSeconds
+	maxLookahead := uint64(s.format.SampleRate) * maxHardwareLookaheadSeconds
 	for len(s.pending) > 0 {
 		front := s.pending[0]
 		chunkFrames := s.format.FramesFromBytes(len(front))
@@ -159,7 +159,7 @@ func (s *PlaybackScheduler) Drain(sink PCMOutputSink) error {
 }
 
 // PendingChunks returns the number of unsent <=100 ms slices queued.
-func (s *PlaybackScheduler) PendingChunks() int {
+func (s *playbackScheduler) PendingChunks() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return len(s.pending)
@@ -168,7 +168,7 @@ func (s *PlaybackScheduler) PendingChunks() int {
 // Interrupt immediately records a tombstone for runID (preventing late audio or
 // done events from replaying), computes played_audio_ms from sink.CompletedFrames(),
 // clears pending audio, and stops output on sink.
-func (s *PlaybackScheduler) Interrupt(runID string, sink PCMOutputSink) uint64 {
+func (s *playbackScheduler) Interrupt(runID string, sink pcmOutputSink) uint64 {
 	var completedFrames uint64
 	if sink != nil {
 		completedFrames = sink.CompletedFrames()
@@ -201,7 +201,7 @@ func (s *PlaybackScheduler) Interrupt(runID string, sink PCMOutputSink) uint64 {
 
 // FinishRun marks runID complete if it is not tombstoned and matches activeRunID.
 // Returns (accepted, playedMs). If runID was tombstoned, returns (false, 0).
-func (s *PlaybackScheduler) FinishRun(runID string, completedFrames uint64) (bool, uint64) {
+func (s *playbackScheduler) FinishRun(runID string, completedFrames uint64) (bool, uint64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if runID != "" {
@@ -217,14 +217,14 @@ func (s *PlaybackScheduler) FinishRun(runID string, completedFrames uint64) (boo
 	return true, playedMs
 }
 
-func (s *PlaybackScheduler) completedSinceBaseLocked(totalCompleted uint64) uint64 {
+func (s *playbackScheduler) completedSinceBaseLocked(totalCompleted uint64) uint64 {
 	if totalCompleted <= s.baseCompleted {
 		return 0
 	}
 	return totalCompleted - s.baseCompleted
 }
 
-func (s *PlaybackScheduler) addTombstoneLocked(runID string) {
+func (s *playbackScheduler) addTombstoneLocked(runID string) {
 	if _, exists := s.tombstones[runID]; exists {
 		return
 	}

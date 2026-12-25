@@ -16,7 +16,7 @@ import (
 )
 
 // ChannelBundleNames lists the known VibeValley macOS .app bundle directory names.
-var ChannelBundleNames = []string{
+var channelBundleNames = []string{
 	"VibeValley.app",
 	"VibeValley-Alpha.app",
 	"VibeValley-Beta.app",
@@ -24,7 +24,7 @@ var ChannelBundleNames = []string{
 }
 
 // ChannelBundleIDs lists the known VibeValley macOS CFBundleIdentifier values.
-var ChannelBundleIDs = []string{
+var channelBundleIDs = []string{
 	"dev.vibevalley.app",
 	"dev.vibevalley.app.alpha",
 	"dev.vibevalley.app.beta",
@@ -32,7 +32,7 @@ var ChannelBundleIDs = []string{
 }
 
 // BundleRootOf returns the enclosing .app bundle directory if exePath lives inside one.
-func BundleRootOf(exePath string) (string, bool) {
+func bundleRootOf(exePath string) (string, bool) {
 	const marker = ".app/Contents/MacOS/"
 	norm := filepath.ToSlash(exePath)
 	idx := strings.LastIndex(norm, marker)
@@ -45,7 +45,7 @@ func BundleRootOf(exePath string) (string, bool) {
 // ResolveFeedURL determines the active update feed URL from env override and Info.plist.
 // GitHub Release auto-discovery is intentionally omitted; feeds must be explicitly configured
 // via VIBEVALLEY_UPDATE_FEED or Info.plist VibeValleyUpdateFeed.
-func ResolveFeedURL(envFeed, plistFeed string, packaged bool, version string) string {
+func resolveFeedURL(envFeed, plistFeed string, packaged bool, version string) string {
 	asked := strings.TrimSpace(envFeed)
 	if strings.EqualFold(asked, "off") {
 		return ""
@@ -60,7 +60,7 @@ func ResolveFeedURL(envFeed, plistFeed string, packaged bool, version string) st
 	if pf == "" {
 		return ""
 	}
-	stage := ReleaseStageOf(version)
+	stage := releaseStageOf(version)
 	if stage == "alpha" && strings.HasPrefix(pf, "file://") {
 		return pf
 	}
@@ -136,13 +136,13 @@ func stageRank(stage string) int {
 }
 
 // IsValidReleaseVersion reports whether v matches major.minor.patch[-alpha.N|-beta.N].
-func IsValidReleaseVersion(v string) bool {
+func isValidReleaseVersion(v string) bool {
 	_, ok := parseReleaseSemver(v)
 	return ok
 }
 
 // ReleaseStageOf returns "stable", "beta", "alpha", or "" if v is not a valid release version.
-func ReleaseStageOf(v string) string {
+func releaseStageOf(v string) string {
 	p, ok := parseReleaseSemver(v)
 	if !ok {
 		return ""
@@ -154,7 +154,7 @@ func ReleaseStageOf(v string) string {
 }
 
 // IsNewerVersion reports whether candidate is strictly newer than current using SemVer order.
-func IsNewerVersion(candidate, current string) bool {
+func isNewerVersion(candidate, current string) bool {
 	a, okA := parseReleaseSemver(candidate)
 	b, okB := parseReleaseSemver(current)
 	if !okA || !okB {
@@ -177,7 +177,7 @@ func IsNewerVersion(candidate, current string) bool {
 }
 
 // CurrentUpdateArch returns the normalized architecture tag used in release manifests.
-func CurrentUpdateArch() string {
+func currentUpdateArchImpl() string {
 	switch runtime.GOARCH {
 	case "arm64":
 		return "arm64"
@@ -200,7 +200,7 @@ func normalizeArch(arch string) string {
 }
 
 // FindBuildForArch selects the build entry matching arch (normalizing x64/amd64/x86_64).
-func FindBuildForArch(builds []ReleaseBuild, arch string) (*ReleaseBuild, bool) {
+func findBuildForArch(builds []ReleaseBuild, arch string) (*ReleaseBuild, bool) {
 	want := normalizeArch(arch)
 	for i := range builds {
 		if normalizeArch(builds[i].Arch) == want {
@@ -212,7 +212,7 @@ func FindBuildForArch(builds []ReleaseBuild, arch string) (*ReleaseBuild, bool) 
 }
 
 // CheckBundlePlacement validates whether bundlePath can be updated in place.
-func CheckBundlePlacement(bundlePath string, writable bool) (hostproto.UpdateManual, bool) {
+func checkBundlePlacement(bundlePath string, writable bool) (hostproto.UpdateManual, bool) {
 	norm := filepath.ToSlash(bundlePath)
 	if strings.Contains(norm, "/AppTranslocation/") {
 		return hostproto.UpdateManualTranslocated, true
@@ -227,13 +227,13 @@ func CheckBundlePlacement(bundlePath string, writable bool) (hostproto.UpdateMan
 }
 
 // IsChannelBundleID reports whether id is one of the 4 known VibeValley channel bundle IDs.
-func IsChannelBundleID(id string) bool {
-	return slices.Contains(ChannelBundleIDs, id)
+func isChannelBundleID(id string) bool {
+	return slices.Contains(channelBundleIDs, id)
 }
 
 // ValidUpdateBundleID checks that nextID is a known VibeValley channel ID and matches runningID.
-func ValidUpdateBundleID(runningID, nextID string) bool {
-	if !IsChannelBundleID(nextID) {
+func validUpdateBundleID(runningID, nextID string) bool {
+	if !isChannelBundleID(nextID) {
 		return false
 	}
 	if runningID != "" && runningID != nextID {
@@ -244,7 +244,7 @@ func ValidUpdateBundleID(runningID, nextID string) bool {
 
 // TeamIDFromCodesign parses TeamIdentifier from `codesign -dv --verbose=2` output.
 // Returns "" for ad-hoc ("not set") or unsigned bundles.
-func TeamIDFromCodesign(output string) string {
+func teamIDFromCodesign(output string) string {
 	for line := range strings.SplitSeq(output, "\n") {
 		if team, ok := strings.CutPrefix(line, "TeamIdentifier="); ok {
 			team = strings.TrimSpace(team)
@@ -257,7 +257,7 @@ func TeamIDFromCodesign(output string) string {
 }
 
 // SameSigner enforces signing continuity between running and next bundles.
-func SameSigner(runningTeam, nextTeam string, allowAdhoc bool) bool {
+func sameSigner(runningTeam, nextTeam string, allowAdhoc bool) bool {
 	if runningTeam != "" && nextTeam != "" {
 		return runningTeam == nextTeam
 	}
@@ -269,14 +269,14 @@ func SameSigner(runningTeam, nextTeam string, allowAdhoc bool) bool {
 
 // ResolveSiblingURL resolves a plain archive filename beside manifestURL without allowing
 // path traversal, subdirectories, or cross-origin redirects.
-func ResolveSiblingURL(manifestURL, file string) (string, error) {
+func resolveSiblingURL(manifestURL, file string) (string, error) {
 	if file == "" || file == "." || file == ".." ||
 		strings.ContainsAny(file, "/\\?#@\x00") ||
 		strings.Contains(file, "://") {
 		return "", fmt.Errorf("%q: not a plain filename beside release.json", file)
 	}
 	if strings.HasPrefix(manifestURL, "file://") {
-		manifestPath, err := LocalFilePathFromURL(manifestURL)
+		manifestPath, err := localFilePathFromURL(manifestURL)
 		if err != nil {
 			return "", err
 		}
@@ -299,7 +299,7 @@ func ResolveSiblingURL(manifestURL, file string) (string, error) {
 }
 
 // ExtractLoginPath extracts the shell PATH wrapped between __VV_PATH__ and __VV_END__.
-func ExtractLoginPath(output string) (string, bool) {
+func extractLoginPathImpl(output string) (string, bool) {
 	_, rest, ok := strings.Cut(output, "__VV_PATH__")
 	if !ok {
 		return "", false
@@ -313,7 +313,7 @@ func ExtractLoginPath(output string) (string, bool) {
 
 // MergePathEntries merges existing PATH entries with login-shell PATH entries without duplicates,
 // keeping unique existing entries first, then login entries.
-func MergePathEntries(existing, login string) string {
+func mergePathEntriesImpl(existing, login string) string {
 	sep := string(os.PathListSeparator)
 	splitClean := func(raw string) []string {
 		var out []string

@@ -25,25 +25,25 @@ const (
 )
 
 // TurnPhase is Region 1 of L2 derived state: mutually exclusive execution phase of a session.
-type TurnPhase uint8
+type turnPhase uint8
 
 const (
-	TurnPhaseIdle TurnPhase = iota
-	TurnPhaseSending
-	TurnPhaseStreaming
-	TurnPhaseAwaitingGate
-	TurnPhaseStopping
+	turnPhaseIdle turnPhase = iota
+	turnPhaseSending
+	turnPhaseStreaming
+	turnPhaseAwaitingGate
+	turnPhaseStopping
 )
 
-func (p TurnPhase) String() string {
+func (p turnPhase) String() string {
 	switch p {
-	case TurnPhaseSending:
+	case turnPhaseSending:
 		return "sending"
-	case TurnPhaseStreaming:
+	case turnPhaseStreaming:
 		return "streaming"
-	case TurnPhaseAwaitingGate:
+	case turnPhaseAwaitingGate:
 		return "awaiting_gate"
-	case TurnPhaseStopping:
+	case turnPhaseStopping:
 		return "stopping"
 	default:
 		return "idle"
@@ -51,34 +51,34 @@ func (p TurnPhase) String() string {
 }
 
 // IsBusy reports whether the session cannot accept an immediate direct RPC send.
-func (p TurnPhase) IsBusy() bool {
-	return p != TurnPhaseIdle
+func (p turnPhase) IsBusy() bool {
+	return p != turnPhaseIdle
 }
 
 // CanStop reports whether an active server turn can be interrupted via session.stop.
-func (p TurnPhase) CanStop() bool {
-	return p == TurnPhaseStreaming || p == TurnPhaseAwaitingGate
+func (p turnPhase) CanStop() bool {
+	return p == turnPhaseStreaming || p == turnPhaseAwaitingGate
 }
 
 // QueuePhase is Region 2 of L2 derived state: scheduling status of the session's pending queue.
-type QueuePhase uint8
+type queuePhase uint8
 
 const (
-	QueuePhaseEmpty QueuePhase = iota
-	QueuePhaseArmed
-	QueuePhasePaused
-	QueuePhaseSteering
+	queuePhaseEmpty queuePhase = iota
+	queuePhaseArmed
+	queuePhasePaused
+	queuePhaseSteering
 )
 
 // ComposerPrimaryAction is the L3 lookup projection for the composer primary action button.
-type ComposerPrimaryAction uint8
+type composerPrimaryAction uint8
 
 const (
-	ComposerActionDisabled ComposerPrimaryAction = iota
-	ComposerActionSend
-	ComposerActionEnqueue
-	ComposerActionStop
-	ComposerActionBusy
+	composerActionDisabled composerPrimaryAction = iota
+	composerActionSend
+	composerActionEnqueue
+	composerActionStop
+	composerActionBusy
 )
 
 // SessionTurnFacts holds the L1 canonical facts for one session (single source of truth).
@@ -99,42 +99,42 @@ type SessionTurnFacts struct {
 }
 
 // SessionTurnState holds the L2 orthogonal finite state combination derived purely from SessionTurnFacts.
-type SessionTurnState struct {
-	Phase      TurnPhase
-	QueuePhase QueuePhase
+type sessionTurnState struct {
+	Phase      turnPhase
+	QueuePhase queuePhase
 	QueueLen   int
 }
 
 // DeriveTurnState computes L2 (TurnPhase x QueuePhase) deterministically from L1 facts.
-func DeriveTurnState(f SessionTurnFacts) SessionTurnState {
+func deriveTurnState(f SessionTurnFacts) sessionTurnState {
 	serverRunning := f.EventWorking || (f.LiveActive && f.HasEvents)
-	var phase TurnPhase
+	var phase turnPhase
 	switch {
 	case f.InFlight == InFlightStopping:
-		phase = TurnPhaseStopping
+		phase = turnPhaseStopping
 	case f.InFlight == InFlightSending:
-		phase = TurnPhaseSending
+		phase = turnPhaseSending
 	case serverRunning && f.GatePending:
-		phase = TurnPhaseAwaitingGate
+		phase = turnPhaseAwaitingGate
 	case serverRunning:
-		phase = TurnPhaseStreaming
+		phase = turnPhaseStreaming
 	default:
-		phase = TurnPhaseIdle
+		phase = turnPhaseIdle
 	}
 
-	var qPhase QueuePhase
+	var qPhase queuePhase
 	switch {
 	case len(f.Queue) == 0:
-		qPhase = QueuePhaseEmpty
+		qPhase = queuePhaseEmpty
 	case f.SteerTargetID != "":
-		qPhase = QueuePhaseSteering
+		qPhase = queuePhaseSteering
 	case f.Queue[0].Paused:
-		qPhase = QueuePhasePaused
+		qPhase = queuePhasePaused
 	default:
-		qPhase = QueuePhaseArmed
+		qPhase = queuePhaseArmed
 	}
 
-	return SessionTurnState{
+	return sessionTurnState{
 		Phase:      phase,
 		QueuePhase: qPhase,
 		QueueLen:   len(f.Queue),
@@ -142,50 +142,50 @@ func DeriveTurnState(f SessionTurnFacts) SessionTurnState {
 }
 
 // DeriveComposerAction projects L2 TurnPhase + draft presence into the L3 primary composer action.
-func DeriveComposerAction(phase TurnPhase, hasDraftContent bool) ComposerPrimaryAction {
+func deriveComposerAction(phase turnPhase, hasDraftContent bool) composerPrimaryAction {
 	switch phase {
-	case TurnPhaseIdle:
+	case turnPhaseIdle:
 		if hasDraftContent {
-			return ComposerActionSend
+			return composerActionSend
 		}
-		return ComposerActionDisabled
-	case TurnPhaseStreaming, TurnPhaseAwaitingGate:
+		return composerActionDisabled
+	case turnPhaseStreaming, turnPhaseAwaitingGate:
 		if hasDraftContent {
-			return ComposerActionEnqueue
+			return composerActionEnqueue
 		}
-		return ComposerActionStop
-	case TurnPhaseSending, TurnPhaseStopping:
+		return composerActionStop
+	case turnPhaseSending, turnPhaseStopping:
 		if hasDraftContent {
-			return ComposerActionEnqueue
+			return composerActionEnqueue
 		}
-		return ComposerActionBusy
+		return composerActionBusy
 	default:
-		return ComposerActionDisabled
+		return composerActionDisabled
 	}
 }
 
 // TurnEventKind enumerates all events accepted by StepTurnMachine.
-type TurnEventKind uint8
+type turnEventKind uint8
 
 const (
-	TurnEvSubmitPrompt TurnEventKind = iota
-	TurnEvBindOptimisticID
-	TurnEvSendSucceeded
-	TurnEvSendConflictActiveTurn
-	TurnEvSendFailed
-	TurnEvRequestStop
-	TurnEvStopFailed
-	TurnEvTurnSettled
-	TurnEvTriggerQueued
-	TurnEvRemoveQueued
-	TurnEvClearQueue
-	TurnEvRestorePersistedQueue
-	TurnEvSyncServerFacts
+	turnEvSubmitPrompt turnEventKind = iota
+	turnEvBindOptimisticID
+	turnEvSendSucceeded
+	turnEvSendConflictActiveTurn
+	turnEvSendFailed
+	turnEvRequestStop
+	turnEvStopFailed
+	turnEvTurnSettled
+	turnEvTriggerQueued
+	turnEvRemoveQueued
+	turnEvClearQueue
+	turnEvRestorePersistedQueue
+	turnEvSyncServerFacts
 )
 
 // TurnEvent represents an input event into the pure session turn state machine.
-type TurnEvent struct {
-	Kind        TurnEventKind
+type turnEvent struct {
+	Kind        turnEventKind
 	Prompt      chat.QueuedPrompt
 	OptID       string
 	ErrText     string
@@ -199,21 +199,21 @@ type TurnEvent struct {
 }
 
 // TurnEffectKind enumerates side-effects returned as data by StepTurnMachine.
-type TurnEffectKind uint8
+type turnEffectKind uint8
 
 const (
-	TurnEffSendRPC TurnEffectKind = iota
-	TurnEffStopRPC
-	TurnEffClearComposer
-	TurnEffEnsurePoller
-	TurnEffDropOptimistic
-	TurnEffFailOptimistic
-	TurnEffPersistQueue
+	turnEffSendRPC turnEffectKind = iota
+	turnEffStopRPC
+	turnEffClearComposer
+	turnEffEnsurePoller
+	turnEffDropOptimistic
+	turnEffFailOptimistic
+	turnEffPersistQueue
 )
 
 // TurnEffect describes one decoupled side-effect to execute outside the state lock.
-type TurnEffect struct {
-	Kind    TurnEffectKind
+type turnEffect struct {
+	Kind    turnEffectKind
 	Prompt  chat.QueuedPrompt
 	OptID   string
 	ErrText string
@@ -256,7 +256,7 @@ func isActiveTurnConflictError(errText string) bool {
 // StepTurnMachine is the pure XState-style transition function:
 // (SessionTurnFacts, TurnEvent) -> (SessionTurnFacts, []TurnEffect).
 // It performs zero I/O, zero locking, and zero UI mutation.
-func StepTurnMachine(f SessionTurnFacts, ev TurnEvent) (SessionTurnFacts, []TurnEffect) {
+func stepTurnMachine(f SessionTurnFacts, ev turnEvent) (SessionTurnFacts, []turnEffect) {
 	next := f
 	next.Queue = cloneQueuedPromptSlice(f.Queue)
 	if f.InFlightPrompt != nil {
@@ -264,58 +264,58 @@ func StepTurnMachine(f SessionTurnFacts, ev TurnEvent) (SessionTurnFacts, []Turn
 		next.InFlightPrompt = &cp
 	}
 
-	var effects []TurnEffect
+	var effects []turnEffect
 
 	switch ev.Kind {
-	case TurnEvSyncServerFacts:
+	case turnEvSyncServerFacts:
 		next.EventWorking = ev.EventWork
 		next.LiveActive = ev.LiveActive
 		next.HasEvents = ev.HasEvents
 		next.GatePending = ev.GatePending
 		return next, nil
 
-	case TurnEvSubmitPrompt:
+	case turnEvSubmitPrompt:
 		p := cloneQueuedPrompt(ev.Prompt)
 		p.Text = strings.TrimSpace(p.Text)
 		p.Paused = false
 		if p.Text == "" && len(p.Attachments) == 0 {
 			return next, nil
 		}
-		st := DeriveTurnState(next)
-		if st.Phase == TurnPhaseIdle {
+		st := deriveTurnState(next)
+		if st.Phase == turnPhaseIdle {
 			next.InFlight = InFlightSending
 			next.InFlightPrompt = &p
 			next.InFlightOptID = ""
 			effects = append(effects,
-				TurnEffect{Kind: TurnEffClearComposer},
-				TurnEffect{Kind: TurnEffSendRPC, Prompt: p},
+				turnEffect{Kind: turnEffClearComposer},
+				turnEffect{Kind: turnEffSendRPC, Prompt: p},
 			)
 			return next, effects
 		}
 		// Busy (Sending, Streaming, AwaitingGate, Stopping): unconditionally enqueue (text, image, or mixed).
 		next.Queue = append(next.Queue, p)
 		effects = append(effects,
-			TurnEffect{Kind: TurnEffClearComposer},
-			TurnEffect{Kind: TurnEffPersistQueue},
+			turnEffect{Kind: turnEffClearComposer},
+			turnEffect{Kind: turnEffPersistQueue},
 		)
 		return next, effects
 
-	case TurnEvBindOptimisticID:
+	case turnEvBindOptimisticID:
 		if next.InFlight == InFlightSending {
 			next.InFlightOptID = ev.OptID
 		}
 		return next, nil
 
-	case TurnEvSendSucceeded:
+	case turnEvSendSucceeded:
 		next.InFlight = InFlightNone
 		next.InFlightPrompt = nil
 		next.InFlightOptID = ""
 		next.LiveActive = true
 		next.HasEvents = true
-		effects = append(effects, TurnEffect{Kind: TurnEffEnsurePoller})
+		effects = append(effects, turnEffect{Kind: turnEffEnsurePoller})
 		return next, effects
 
-	case TurnEvSendConflictActiveTurn:
+	case turnEvSendConflictActiveTurn:
 		// Server confirmed an active turn is running: reconcile L1 facts and seamlessly move prompt to queue head.
 		optID := next.InFlightOptID
 		inFlight := next.InFlightPrompt
@@ -325,53 +325,53 @@ func StepTurnMachine(f SessionTurnFacts, ev TurnEvent) (SessionTurnFacts, []Turn
 		next.LiveActive = true
 		next.HasEvents = true
 		if optID != "" {
-			effects = append(effects, TurnEffect{Kind: TurnEffDropOptimistic, OptID: optID})
+			effects = append(effects, turnEffect{Kind: turnEffDropOptimistic, OptID: optID})
 		}
 		if inFlight != nil && (inFlight.Text != "" || len(inFlight.Attachments) > 0) {
 			inFlight.Paused = false
 			next.Queue = append([]chat.QueuedPrompt{*inFlight}, next.Queue...)
-			effects = append(effects, TurnEffect{Kind: TurnEffPersistQueue})
+			effects = append(effects, turnEffect{Kind: turnEffPersistQueue})
 		}
-		effects = append(effects, TurnEffect{Kind: TurnEffEnsurePoller})
+		effects = append(effects, turnEffect{Kind: turnEffEnsurePoller})
 		return next, effects
 
-	case TurnEvSendFailed:
+	case turnEvSendFailed:
 		if isActiveTurnConflictError(ev.ErrText) {
-			return StepTurnMachine(f, TurnEvent{Kind: TurnEvSendConflictActiveTurn})
+			return stepTurnMachine(f, turnEvent{Kind: turnEvSendConflictActiveTurn})
 		}
 		optID := next.InFlightOptID
 		next.InFlight = InFlightNone
 		next.InFlightPrompt = nil
 		next.InFlightOptID = ""
 		if optID != "" {
-			effects = append(effects, TurnEffect{Kind: TurnEffFailOptimistic, OptID: optID, ErrText: ev.ErrText})
+			effects = append(effects, turnEffect{Kind: turnEffFailOptimistic, OptID: optID, ErrText: ev.ErrText})
 		}
 		return next, effects
 
-	case TurnEvRequestStop:
-		st := DeriveTurnState(next)
+	case turnEvRequestStop:
+		st := deriveTurnState(next)
 		if st.Phase.CanStop() || next.InFlight == InFlightSending {
 			next.InFlight = InFlightStopping
-			effects = append(effects, TurnEffect{Kind: TurnEffStopRPC})
+			effects = append(effects, turnEffect{Kind: turnEffStopRPC})
 		}
 		return next, effects
 
-	case TurnEvStopFailed:
+	case turnEvStopFailed:
 		if next.InFlight == InFlightStopping {
 			next.InFlight = InFlightNone
 			next.SteerTargetID = ""
 		}
 		return next, effects
 
-	case TurnEvTriggerQueued:
+	case turnEvTriggerQueued:
 		idx := findQueuedIndex(next.Queue, ev.QueueIndex, ev.QueueID)
 		if idx < 0 {
 			return next, nil
 		}
 		target := next.Queue[idx]
 		target.Paused = false
-		st := DeriveTurnState(next)
-		if st.Phase == TurnPhaseIdle {
+		st := deriveTurnState(next)
+		if st.Phase == turnPhaseIdle {
 			// Idle (e.g. after app restart): pop and send immediately on user's manual trigger!
 			next.Queue = append(next.Queue[:idx], next.Queue[idx+1:]...)
 			next.SteerTargetID = ""
@@ -379,8 +379,8 @@ func StepTurnMachine(f SessionTurnFacts, ev TurnEvent) (SessionTurnFacts, []Turn
 			next.InFlightPrompt = &target
 			next.InFlightOptID = ""
 			effects = append(effects,
-				TurnEffect{Kind: TurnEffPersistQueue},
-				TurnEffect{Kind: TurnEffSendRPC, Prompt: target},
+				turnEffect{Kind: turnEffPersistQueue},
+				turnEffect{Kind: turnEffSendRPC, Prompt: target},
 			)
 			return next, effects
 		}
@@ -388,14 +388,14 @@ func StepTurnMachine(f SessionTurnFacts, ev TurnEvent) (SessionTurnFacts, []Turn
 		rest := append(next.Queue[:idx], next.Queue[idx+1:]...)
 		next.Queue = append([]chat.QueuedPrompt{target}, rest...)
 		next.SteerTargetID = target.ID
-		effects = append(effects, TurnEffect{Kind: TurnEffPersistQueue})
+		effects = append(effects, turnEffect{Kind: turnEffPersistQueue})
 		if st.Phase.CanStop() {
 			next.InFlight = InFlightStopping
-			effects = append(effects, TurnEffect{Kind: TurnEffStopRPC})
+			effects = append(effects, turnEffect{Kind: turnEffStopRPC})
 		}
 		return next, effects
 
-	case TurnEvRemoveQueued:
+	case turnEvRemoveQueued:
 		idx := findQueuedIndex(next.Queue, ev.QueueIndex, ev.QueueID)
 		if idx < 0 {
 			return next, nil
@@ -405,19 +405,19 @@ func StepTurnMachine(f SessionTurnFacts, ev TurnEvent) (SessionTurnFacts, []Turn
 		if next.SteerTargetID != "" && next.SteerTargetID == removedID {
 			next.SteerTargetID = ""
 		}
-		effects = append(effects, TurnEffect{Kind: TurnEffPersistQueue})
+		effects = append(effects, turnEffect{Kind: turnEffPersistQueue})
 		return next, effects
 
-	case TurnEvClearQueue:
+	case turnEvClearQueue:
 		if len(next.Queue) == 0 {
 			return next, nil
 		}
 		next.Queue = nil
 		next.SteerTargetID = ""
-		effects = append(effects, TurnEffect{Kind: TurnEffPersistQueue})
+		effects = append(effects, turnEffect{Kind: turnEffPersistQueue})
 		return next, effects
 
-	case TurnEvRestorePersistedQueue:
+	case turnEvRestorePersistedQueue:
 		// Restored across restart: preserve items & attachments, but mark Paused=true so they never auto-fire.
 		restored := make([]chat.QueuedPrompt, 0, len(ev.Restored))
 		for _, raw := range ev.Restored {
@@ -433,7 +433,7 @@ func StepTurnMachine(f SessionTurnFacts, ev TurnEvent) (SessionTurnFacts, []Turn
 		next.SteerTargetID = ""
 		return next, nil
 
-	case TurnEvTurnSettled:
+	case turnEvTurnSettled:
 		next.EventWorking = false
 		next.LiveActive = false
 		next.GatePending = false
@@ -460,8 +460,8 @@ func StepTurnMachine(f SessionTurnFacts, ev TurnEvent) (SessionTurnFacts, []Turn
 			next.InFlightPrompt = &head
 			next.InFlightOptID = ""
 			effects = append(effects,
-				TurnEffect{Kind: TurnEffPersistQueue},
-				TurnEffect{Kind: TurnEffSendRPC, Prompt: head},
+				turnEffect{Kind: turnEffPersistQueue},
+				turnEffect{Kind: turnEffSendRPC, Prompt: head},
 			)
 		}
 		return next, effects

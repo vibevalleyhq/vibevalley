@@ -2,9 +2,10 @@ package island
 
 import (
 	"fmt"
-	"sort"
 	"strings"
 
+	"cmp"
+	"slices"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	hostproto "vibevalley.dev/vibevalley/internal/protocol/host"
 )
@@ -306,11 +307,14 @@ func BuildGlanceAndTargetsFromSlices(
 			return 2
 		}
 	}
-	sort.SliceStable(entries, func(i, j int) bool {
-		if entries[i].pinned != entries[j].pinned {
-			return entries[i].pinned
+	slices.SortStableFunc(entries, func(a, b entry) int {
+		if a.pinned != b.pinned {
+			if a.pinned {
+				return -1
+			}
+			return 1
 		}
-		return tonePriority(entries[i].row.Tone) < tonePriority(entries[j].row.Tone)
+		return cmp.Compare(tonePriority(a.row.Tone), tonePriority(b.row.Tone))
 	})
 
 	// Reserve the first visible row independently of pinned alerts and counters.

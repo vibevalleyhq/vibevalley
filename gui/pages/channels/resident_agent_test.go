@@ -121,12 +121,12 @@ func TestChannelSlashAutocompleteAgentMentionsAndRichPresence(t *testing.T) {
 	if _, ok := ParseTypedChannelTrigger("path/to/file", len("path/to/file")); ok {
 		t.Fatalf("mid-word slash must not trigger command autocomplete")
 	}
-	cmds := FilterChannelNameables(BuildChannelSlashCommandCandidates(true), "approve")
+	cmds := FilterChannelNameables(buildChannelSlashCommandCandidates(true), "approve")
 	if len(cmds) < 2 || cmds[0].Token != "/approve" {
 		t.Fatalf("expected /approve commands, got %+v", cmds)
 	}
 
-	cands := BuildChannelAgentMentionCandidates([]protocol.Agent{
+	cands := buildChannelAgentMentionCandidates([]protocol.Agent{
 		{Id: "be", Code: "backend", Name: "后端专家", Runtime: "codex", Enabled: true},
 		{Id: "off", Code: "disabled", Name: "停用", Runtime: "codex", Enabled: false},
 	}, nil)

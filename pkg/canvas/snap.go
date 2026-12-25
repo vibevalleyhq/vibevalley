@@ -1,9 +1,9 @@
 package canvas
 
 import (
+	"cmp"
 	"math"
 	"slices"
-	"sort"
 )
 
 // SnapAxis identifies the X (vertical line) or Y (horizontal line) alignment axis.
@@ -177,7 +177,7 @@ func detectSpacingGuides(doc *BoardDoc, lookup map[ElementID]Rect2, moving map[E
 			horizOthers = append(horizOthers, r)
 		}
 	}
-	sort.Slice(horizOthers, func(i, j int) bool { return horizOthers[i].X < horizOthers[j].X })
+	slices.SortFunc(horizOthers, func(a, b Rect2) int { return cmp.Compare(a.X, b.X) })
 
 	leftIdx := -1
 	for i, horizOther := range slices.Backward(horizOthers) {
@@ -443,7 +443,7 @@ func ComputeDistributeDeltas(doc *BoardDoc, ids []ElementID, axis DistributeAxis
 
 	out := make([]MoveDelta, len(items))
 	if axis == DistributeHorizontal {
-		sort.Slice(items, func(i, j int) bool { return items[i].rect.X < items[j].rect.X })
+		slices.SortFunc(items, func(a, b item) int { return cmp.Compare(a.rect.X, b.rect.X) })
 		startX := items[0].rect.X
 		endRight := items[len(items)-1].rect.Right()
 		totalW := 0.0
@@ -459,7 +459,7 @@ func ComputeDistributeDeltas(doc *BoardDoc, ids []ElementID, axis DistributeAxis
 		return out
 	}
 
-	sort.Slice(items, func(i, j int) bool { return items[i].rect.Y < items[j].rect.Y })
+	slices.SortFunc(items, func(a, b item) int { return cmp.Compare(a.rect.Y, b.rect.Y) })
 	startY := items[0].rect.Y
 	endBottom := items[len(items)-1].rect.Bottom()
 	totalH := 0.0
@@ -499,11 +499,8 @@ func ComputeTidyGridDeltas(doc *BoardDoc, ids []ElementID, gap float64) []MoveDe
 		return nil
 	}
 
-	sort.Slice(items, func(i, j int) bool {
-		if items[i].rect.Y != items[j].rect.Y {
-			return items[i].rect.Y < items[j].rect.Y
-		}
-		return items[i].rect.X < items[j].rect.X
+	slices.SortFunc(items, func(a, b item) int {
+		return cmp.Or(cmp.Compare(a.rect.Y, b.rect.Y), cmp.Compare(a.rect.X, b.rect.X))
 	})
 	cols := int(math.Max(math.Ceil(math.Sqrt(float64(len(items)))), 1.0))
 	originX, originY := math.Inf(1), math.Inf(1)

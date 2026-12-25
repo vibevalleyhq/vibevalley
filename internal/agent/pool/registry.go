@@ -6,6 +6,8 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"cmp"
+	"slices"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	oarcore "vibevalley.dev/vibevalley/pkg/oar/core"
 )
@@ -146,11 +148,14 @@ func (r *MachineRegistry) List() []MachineDescriptor {
 	for _, m := range tbl.machines {
 		out = append(out, m.Descriptor())
 	}
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].Local != out[j].Local {
-			return out[i].Local
+	slices.SortFunc(out, func(a, b MachineDescriptor) int {
+		if a.Local != b.Local {
+			if a.Local {
+				return -1
+			}
+			return 1
 		}
-		return out[i].MachineID < out[j].MachineID
+		return cmp.Compare(a.MachineID, b.MachineID)
 	})
 	return out
 }

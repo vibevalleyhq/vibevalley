@@ -17,12 +17,12 @@ var reIssueMentionRef = regexp.MustCompile(`(?:^|[\s(\x{FF08}[\x{3010}\x{300C}\x
 
 const (
 	SlashActionCompact = chat.SlashActionCompact
-	SlashActionClear   = chat.SlashActionClear
-	SlashActionModel   = chat.SlashActionModel
-	SlashActionPlan    = chat.SlashActionPlan
-	SlashActionStop    = chat.SlashActionStop
-	SlashActionEffort  = chat.SlashActionEffort
-	SlashActionReview  = chat.SlashActionReview
+	slashActionClear   = chat.SlashActionClear
+	slashActionModel   = chat.SlashActionModel
+	slashActionPlan    = chat.SlashActionPlan
+	slashActionStop    = chat.SlashActionStop
+	slashActionEffort  = chat.SlashActionEffort
+	slashActionReview  = chat.SlashActionReview
 )
 
 func slashCommandInputs(commands []SessionSlashCommand) []chat.SlashCommandInput {
@@ -128,7 +128,7 @@ func CollectResolvedRequestIDs(events []protocol.SessionEvent, local map[string]
 }
 
 // PendingChatPrompt is one unresolved plan, permission, or ask-user interaction card queued in FIFO order.
-type PendingChatPrompt struct {
+type pendingChatPrompt struct {
 	RequestID    string
 	Permission   *protocol.SessionPermissionRequest
 	Interaction  *protocol.SessionInteractionRequest
@@ -136,12 +136,12 @@ type PendingChatPrompt struct {
 }
 
 // IsPlan reports whether this pending prompt is an ExitPlanMode / plan-review proposal.
-func (p PendingChatPrompt) IsPlan() bool {
+func (p pendingChatPrompt) IsPlan() bool {
 	return p.Permission != nil && p.Permission.Plan != nil && strings.TrimSpace(*p.Permission.Plan) != ""
 }
 
 // CollectPendingPrompts partitions unresolved plan, permission, and interaction events in FIFO order.
-func CollectPendingPrompts(events []protocol.SessionEvent, resolved map[string]bool) (prompts []PendingChatPrompt, nonPlanPerms []protocol.SessionPermissionRequest) {
+func collectPendingPrompts(events []protocol.SessionEvent, resolved map[string]bool) (prompts []pendingChatPrompt, nonPlanPerms []protocol.SessionPermissionRequest) {
 	seen := make(map[string]bool)
 	for _, ev := range events {
 		if ev.Type == protocol.SessionEventTypePermissionRequest && ev.Permission != nil {
@@ -150,7 +150,7 @@ func CollectPendingPrompts(events []protocol.SessionEvent, resolved map[string]b
 				continue
 			}
 			seen[req.RequestId] = true
-			prompts = append(prompts, PendingChatPrompt{
+			prompts = append(prompts, pendingChatPrompt{
 				RequestID:    req.RequestId,
 				Permission:   &req,
 				FallbackText: ev.Text,
@@ -164,7 +164,7 @@ func CollectPendingPrompts(events []protocol.SessionEvent, resolved map[string]b
 				continue
 			}
 			seen[req.RequestId] = true
-			prompts = append(prompts, PendingChatPrompt{
+			prompts = append(prompts, pendingChatPrompt{
 				RequestID:   req.RequestId,
 				Interaction: &req,
 			})

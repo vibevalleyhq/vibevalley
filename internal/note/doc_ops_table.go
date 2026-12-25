@@ -4,11 +4,12 @@ import (
 	"fmt"
 	"math"
 	"regexp"
-	"sort"
 	"strconv"
 	"strings"
 	"unicode"
 
+	"cmp"
+	"slices"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
@@ -273,8 +274,8 @@ func distributeProportionalWidths(weights []float64, targetTotal, minColWidth in
 	}
 
 	leftover := targetTotal - allocated
-	sort.Slice(remainders, func(i, j int) bool {
-		return remainders[i].frac > remainders[j].frac
+	slices.SortFunc(remainders, func(a, b remEntry) int {
+		return cmp.Compare(b.frac, a.frac)
 	})
 	if leftover > 0 && len(remainders) > 0 {
 		for k := 0; k < int(leftover); k++ {
@@ -421,9 +422,7 @@ func ResolveTableRowOrder(rows [][]string, colCount int, sortCol *int, descendin
 	numeric := IsNumericTableColumn(rows, colIdx)
 	const eps = 2.220446049250313e-16
 
-	sort.Slice(indices, func(i, j int) bool {
-		aIdx := indices[i]
-		bIdx := indices[j]
+	slices.SortFunc(indices, func(aIdx, bIdx uint32) int {
 		aRaw := ""
 		if colIdx < len(rows[aIdx]) {
 			aRaw = strings.TrimSpace(rows[aIdx][colIdx])
@@ -433,32 +432,31 @@ func ResolveTableRowOrder(rows [][]string, colCount int, sortCol *int, descendin
 			bRaw = strings.TrimSpace(rows[bIdx][colIdx])
 		}
 		if aRaw == "" && bRaw == "" {
-			return aIdx < bIdx
+			return cmp.Compare(aIdx, bIdx)
 		}
 		if aRaw == "" {
-			return false
+			return 1
 		}
 		if bRaw == "" {
-			return true
+			return -1
 		}
 		if numeric {
 			an, aOK := ParseSortableNumber(aRaw)
 			bn, bOK := ParseSortableNumber(bRaw)
 			if aOK && bOK && math.Abs(an-bn) > eps {
 				if descending {
-					return an > bn
+					return cmp.Compare(bn, an)
 				}
-				return an < bn
+				return cmp.Compare(an, bn)
 			}
 		}
-		ord := naturalCmpCI(aRaw, bRaw)
-		if ord != 0 {
+		if ord := naturalCmpCI(aRaw, bRaw); ord != 0 {
 			if descending {
-				return ord > 0
+				return -ord
 			}
-			return ord < 0
+			return ord
 		}
-		return aIdx < bIdx
+		return cmp.Compare(aIdx, bIdx)
 	})
 	return indices
 }

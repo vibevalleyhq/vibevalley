@@ -1,8 +1,9 @@
 package canvas
 
 import (
+	"cmp"
 	"math"
-	"sort"
+	"slices"
 )
 
 func (el *ElementRecord) Translate(dx, dy float64) {
@@ -274,11 +275,8 @@ func (d *BoardDoc) ContainerCount() int {
 
 // SortByZ sorts elements stably by (z, id).
 func (d *BoardDoc) SortByZ() {
-	sort.Slice(d.Elements, func(i, j int) bool {
-		if d.Elements[i].Z != d.Elements[j].Z {
-			return d.Elements[i].Z < d.Elements[j].Z
-		}
-		return d.Elements[i].ID < d.Elements[j].ID
+	slices.SortFunc(d.Elements, func(a, b ElementRecord) int {
+		return cmp.Or(cmp.Compare(a.Z, b.Z), cmp.Compare(a.ID, b.ID))
 	})
 }
 
@@ -348,11 +346,11 @@ func clonePtr[T any](p *T) *T {
 	return &v
 }
 
-func cloneStrPtr(p *string) *string       { return clonePtr(p) }
-func cloneIDPtr(p *ElementID) *ElementID  { return clonePtr(p) }
-func cloneF32Ptr(p *float32) *float32     { return clonePtr(p) }
-func cloneF64Ptr(p *float64) *float64     { return clonePtr(p) }
-func cloneFillPtr(p *WbFill) *WbFill      { return clonePtr(p) }
+func cloneStrPtr(p *string) *string      { return clonePtr(p) }
+func cloneIDPtr(p *ElementID) *ElementID { return clonePtr(p) }
+func cloneF32Ptr(p *float32) *float32    { return clonePtr(p) }
+func cloneF64Ptr(p *float64) *float64    { return clonePtr(p) }
+func cloneFillPtr(p *WbFill) *WbFill     { return clonePtr(p) }
 
 func strPtrEqual(a, b *string) bool {
 	if (a == nil) != (b == nil) {

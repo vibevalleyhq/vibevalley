@@ -34,10 +34,10 @@ func (u *Updater) lookAndStage(ctx context.Context) (UpdateSnapshot, error) {
 			CheckedAt: time.Now().UnixMilli(),
 		}, nil
 	}
-	if !IsValidReleaseVersion(manifest.Version) {
+	if !isValidReleaseVersion(manifest.Version) {
 		return UpdateSnapshot{}, withPage(failUpdate(hostproto.UpdateFailureKindIntegrity, "release.json: invalid version"), manifest.Page)
 	}
-	if !IsNewerVersion(manifest.Version, u.CurrentVersion) {
+	if !isNewerVersion(manifest.Version, u.CurrentVersion) {
 		return UpdateSnapshot{
 			Phase:     UpdateIdle,
 			CheckedAt: time.Now().UnixMilli(),
@@ -58,7 +58,7 @@ func (u *Updater) lookAndStage(ctx context.Context) (UpdateSnapshot, error) {
 	if arch == "" {
 		arch = CurrentUpdateArch()
 	}
-	build, ok := FindBuildForArch(manifest.Builds, arch)
+	build, ok := findBuildForArch(manifest.Builds, arch)
 	if !ok {
 		return manualSnap(hostproto.UpdateManualNoBuild), nil
 	}
@@ -67,11 +67,11 @@ func (u *Updater) lookAndStage(ctx context.Context) (UpdateSnapshot, error) {
 		return manualSnap(hostproto.UpdateManualReadOnly), nil
 	}
 	canWrite := dirWritable(u.BundlePath) && dirWritable(filepath.Dir(u.BundlePath))
-	if why, bad := CheckBundlePlacement(u.BundlePath, canWrite); bad {
+	if why, bad := checkBundlePlacement(u.BundlePath, canWrite); bad {
 		return manualSnap(why), nil
 	}
 
-	archiveURL, err := ResolveSiblingURL(u.FeedURL, build.File)
+	archiveURL, err := resolveSiblingURL(u.FeedURL, build.File)
 	if err != nil {
 		return UpdateSnapshot{}, withPage(failUpdate(hostproto.UpdateFailureKindIntegrity, err.Error()), manifest.Page)
 	}
@@ -148,7 +148,7 @@ func (u *Updater) CheckRelease(ctx context.Context, manifestURL string) (*Releas
 
 func (u *Updater) readManifestBytes(ctx context.Context, rawURL string) ([]byte, bool, error) {
 	if strings.HasPrefix(rawURL, "file://") {
-		p, err := LocalFilePathFromURL(rawURL)
+		p, err := localFilePathFromURL(rawURL)
 		if err != nil {
 			return nil, false, err
 		}
@@ -280,8 +280,8 @@ func (u *Updater) stageAppArchive(
 		return "", failUpdate(hostproto.UpdateFailureKindIntegrity, fmt.Sprintf("%s: expected VibeValley %s, got %q", build.File, version, gotVersion))
 	}
 	nextBundleID, _ := env.PlistString(nextPlist, "CFBundleIdentifier")
-	if !ValidUpdateBundleID(runningBundleID, nextBundleID) {
-		if runningBundleID != "" && IsChannelBundleID(nextBundleID) {
+	if !validUpdateBundleID(runningBundleID, nextBundleID) {
+		if runningBundleID != "" && isChannelBundleID(nextBundleID) {
 			return "", failUpdate(hostproto.UpdateFailureKindSignature, fmt.Sprintf("%s: bundle identifier %s does not match running app %s", build.File, nextBundleID, runningBundleID))
 		}
 		return "", failUpdate(hostproto.UpdateFailureKindSignature, fmt.Sprintf("%s: not a VibeValley app bundle", build.File))
@@ -293,7 +293,7 @@ func (u *Updater) stageAppArchive(
 			return "", failUpdate(hostproto.UpdateFailureKindSignature, fmt.Sprintf("%s: signature invalid: %v", build.File, err))
 		}
 		allowAdhoc := u.AllowAdhoc || strings.HasPrefix(archiveURL, "file://") || isLoopbackHTTPURL(archiveURL)
-		if !SameSigner(TeamIDFromCodesign(runningSig), TeamIDFromCodesign(nextSig), allowAdhoc) {
+		if !sameSigner(teamIDFromCodesign(runningSig), teamIDFromCodesign(nextSig), allowAdhoc) {
 			return "", failUpdate(hostproto.UpdateFailureKindSignature, fmt.Sprintf("%s: not signed by the team that signed this app", build.File))
 		}
 	}
@@ -308,7 +308,7 @@ func (u *Updater) downloadArchive(
 	onProgress func(done, total, speed int64, pct uint8),
 ) error {
 	if strings.HasPrefix(archiveURL, "file://") {
-		srcPath, err := LocalFilePathFromURL(archiveURL)
+		srcPath, err := localFilePathFromURL(archiveURL)
 		if err != nil {
 			return err
 		}
@@ -481,7 +481,7 @@ func streamBounded(
 
 // LocalFilePathFromURL validates a local file:/// URL and rejects traversal, remote hosts,
 // queries, fragments, and NUL bytes.
-func LocalFilePathFromURL(rawURL string) (string, error) {
+func localFilePathFromURL(rawURL string) (string, error) {
 	rest, ok := strings.CutPrefix(rawURL, "file://")
 	if !ok {
 		return "", failUpdate(hostproto.UpdateFailureKindNetwork, "local file URL must start with file:///")
@@ -551,7 +551,7 @@ func computeSpeedBPS(bytes int64, elapsed time.Duration) int64 {
 }
 
 // VerifyFileSHA512 hashes path and verifies it equals expectedHex (case-insensitive).
-func VerifyFileSHA512(path, expectedHex string) error {
+func verifyFileSHA512(path, expectedHex string) error {
 	f, err := os.Open(path)
 	if err != nil {
 		return fmt.Errorf("updater: open for sha512: %w", err)

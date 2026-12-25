@@ -51,7 +51,7 @@ func (pg *Page) renderInspector(p design.Palette, layers *design.LayerStack, lay
 					}, func(id string) {
 						spec := pg.activeSpec(id)
 						knobs := pg.knobsFor(spec, layers)
-						RenderInspectorKnobs(p, knobs)
+						renderInspectorKnobs(p, knobs)
 					})
 
 					design.Divider(p)

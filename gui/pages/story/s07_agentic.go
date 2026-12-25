@@ -12,8 +12,8 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
-func stories07Agentic() []StorySpec {
-	return []StorySpec{
+func stories07Agentic() []Spec {
+	return []Spec{
 		// 1. WelcomePrompts
 		{
 			ID: "welcome-prompts", Title: "Welcome Prompts", Group: GroupAgentic, Ring: 2,
@@ -42,7 +42,7 @@ func stories07Agentic() []StorySpec {
 							RuntimeLabel: "Claude Opus 4.6",
 							StarterCards: []chat.StarterCard{
 								{Title: "Review staged diff", Prompt: "Review the current uncommitted Git diff and summarize any bugs or risks.", Icon: "diff"},
-								{Title: FixtureTitle(d), Prompt: FixtureSubtitle(d), Icon: "terminal"},
+								{Title: FixtureTitle(d), Prompt: fixtureSubtitle(d), Icon: "terminal"},
 								{Title: "Explain architecture", Prompt: "Summarize how StateFeed feeds the 3-pane workspace.", Icon: "compass"},
 								{Title: "Write unit tests", Prompt: "Add regression tests for the new context quote flow.", Icon: "check"},
 							},
@@ -69,7 +69,7 @@ func stories07Agentic() []StorySpec {
 				copiedSig := k.Bool("copied", "Copied Feedback", false)
 				text := "Please inspect @gui/components/chat/messages.go and fix #128 hover alignment."
 				if d == DataWorstCase {
-					text = FixtureTitle(d) + "\n" + FixtureSubtitle(d) + "\nLine 3\nLine 4\nLine 5\nLine 6\nLine 7\nLine 8\nLine 9"
+					text = FixtureTitle(d) + "\n" + fixtureSubtitle(d) + "\nLine 3\nLine 4\nLine 5\nLine 6\nLine 7\nLine 8\nLine 9"
 				}
 				myui.Dynamic(func() {
 					chat.MessageBubble(p, chat.MessageBubbleProps{
@@ -105,7 +105,7 @@ func stories07Agentic() []StorySpec {
 					chat.StreamingReply(p, chat.StreamingReplyProps{
 						Seq:            2,
 						TimeMs:         time.Date(2026, 12, 10, 14, 33, 0, 0, time.UTC).UnixMilli(),
-						Text:           FixtureMarkdown(d),
+						Text:           fixtureMarkdown(d),
 						TurnDurationMs: 2400,
 						Streaming:      streamSig.Get(),
 						Copied:         copiedSig.Get(),
@@ -140,7 +140,7 @@ func stories07Agentic() []StorySpec {
 				txt := "StateFeed delivers 6 immutable slices directly to desktop views without duplicating business state."
 				src := "Assistant · #4"
 				if d == DataWorstCase {
-					txt = FixtureTitle(d) + "\n" + FixtureSubtitle(d)
+					txt = FixtureTitle(d) + "\n" + fixtureSubtitle(d)
 					src = "gui/pages/projects/very_long_module_name_context_quote.go:112-148"
 				}
 				myui.Column().Style(style.Width(style.Percent(100)), style.Gap(6)).Children(func() {
@@ -170,7 +170,7 @@ func stories07Agentic() []StorySpec {
 				items := []chat.NextStepSuggestion{
 					{Label: "Run unit tests", Prompt: "go test ./gui/components/chat/...", Action: "send"},
 					{Label: "Inspect diff", Prompt: "Open Changes tab", Action: "diff"},
-					{Label: FixtureShortName(d), Prompt: FixtureSubtitle(d), Action: "draft"},
+					{Label: fixtureShortName(d), Prompt: fixtureSubtitle(d), Action: "draft"},
 				}
 				myui.Column().Style(style.Width(style.Percent(100)), style.Gap(6)).Children(func() {
 					chat.FollowUpList(p, chat.FollowUpListProps{
@@ -199,7 +199,7 @@ func stories07Agentic() []StorySpec {
 				now := time.Date(2026, 12, 10, 15, 0, 0, 0, time.UTC).UnixMilli()
 				items := []chat.SessionHistoryItem{
 					{ID: "sess-1", Title: "Agentic UI 25-component suite", Preview: "Wiring Process Spine & /story Group 07", Branch: "feat/agentic-ui-suite", UpdatedAtMs: now - 120_000, Working: true, PendingApproval: 1},
-					{ID: "sess-2", Title: FixtureTitle(d), Preview: FixtureSubtitle(d), Branch: "main", UpdatedAtMs: now - 3_600_000},
+					{ID: "sess-2", Title: FixtureTitle(d), Preview: fixtureSubtitle(d), Branch: "main", UpdatedAtMs: now - 3_600_000},
 					{ID: "sess-3", Title: "Gateway rate limiter cleanup", Preview: "Removed duplicate token bucket config", Branch: "fix/limiter", UpdatedAtMs: now - 48*3_600_000},
 				}
 				myui.Column().Style(style.Width(style.Percent(100)), style.Gap(6)).Children(func() {
@@ -239,7 +239,7 @@ func stories07Agentic() []StorySpec {
 						Mode:       chat.ThinkingMode(modeSig.Get()),
 						Label:      "Inspecting contract invariants",
 						Stage:      "Tool Call",
-						Detail:     FixtureSubtitle(d),
+						Detail:     fixtureSubtitle(d),
 						ElapsedSec: 14,
 						Active:     actSig.Get(),
 						OnCancel:   func() {},
@@ -334,7 +334,7 @@ func stories07Agentic() []StorySpec {
 				myui.Dynamic(func() {
 					chat.ThinkingBlock(p, chat.ThinkingBlockProps{
 						Seq:        1,
-						Text:       "1. Read gui/pages/projects/chat_feed.go\n2. Verify TreeSpineProps continuity\n3. " + FixtureSubtitle(d),
+						Text:       "1. Read gui/pages/projects/chat_feed.go\n2. Verify TreeSpineProps continuity\n3. " + fixtureSubtitle(d),
 						DurationMs: 3600,
 						Streaming:  streamSig.Get(),
 						Open:       openSig.Get(),
@@ -411,7 +411,7 @@ func stories07Agentic() []StorySpec {
 			Render: func(p design.Palette, k *Knobs, d Dataset) {
 				modeSig := k.Enum("mode", "Source Mode", "both", "both", "web", "code")
 				sources := []chat.WebSearchSource{
-					{Title: "Papertrails Design Tokens", Domain: "vibevalley.dev", Snippet: FixtureSubtitle(d), URL: "https://vibevalley.dev/docs"},
+					{Title: "Papertrails Design Tokens", Domain: "vibevalley.dev", Snippet: fixtureSubtitle(d), URL: "https://vibevalley.dev/docs"},
 					{Title: "MyGo Run-Once Reactivity", Domain: "github.com", Snippet: "Fine-grained signals with zero-rebuild layout passes.", URL: "https://github.com/egoist/mygo"},
 				}
 				codeGroups := []chat.SearchMatchGroup{
@@ -442,8 +442,8 @@ func stories07Agentic() []StorySpec {
 	}
 }
 
-func stories07AgenticMore() []StorySpec {
-	return []StorySpec{
+func stories07AgenticMore() []Spec {
+	return []Spec{
 		// 14. AgentTaskList
 		{
 			ID: "agent-task-list", Title: "Agent Task List", Group: GroupAgentic, Ring: 2,
@@ -520,7 +520,7 @@ func stories07AgenticMore() []StorySpec {
 							Zh:          zhSig.Get(),
 							Steps: []chat.PlanStep{
 								{Title: "Wire canonical components into Chat UI", Detail: "Preserve all existing test labels", State: chat.AgentStepDone, Files: []string{"gui/pages/projects/chat_feed.go"}},
-								{Title: "Register 25 Group 07 stories", Detail: FixtureSubtitle(d), State: chat.AgentStepRunning, Files: []string{"gui/pages/story/s07_agentic.go"}},
+								{Title: "Register 25 Group 07 stories", Detail: fixtureSubtitle(d), State: chat.AgentStepRunning, Files: []string{"gui/pages/story/s07_agentic.go"}},
 								{Title: "Verify make check & VDP screenshots", State: chat.AgentStepPending},
 							},
 							OnApprove: func() bool { appSig.Set(true); last.Set("plan approved"); return true },
@@ -558,7 +558,7 @@ func stories07AgenticMore() []StorySpec {
 							cmd = "git status --short"
 						}
 						if d == DataWorstCase {
-							cmd = cmd + " # " + FixtureSubtitle(d)
+							cmd = cmd + " # " + fixtureSubtitle(d)
 						}
 						chat.ToolApprovalCard(p, chat.ToolApprovalCardProps{
 							RequestID:      "perm-story-1",
@@ -599,7 +599,7 @@ func stories07AgenticMore() []StorySpec {
 					active := chat.WorkspaceTab(tabSig.Get())
 					path := "gui/pages/projects/chat_feed.go"
 					if d == DataWorstCase {
-						path = "internal/server/gateway/very_long_directory_name/" + FixtureShortName(d) + ".go"
+						path = "internal/server/gateway/very_long_directory_name/" + fixtureShortName(d) + ".go"
 					}
 					chat.AgentWorkspace(p, chat.AgentWorkspaceProps{
 						ActiveTab:    active,
@@ -610,7 +610,7 @@ func stories07AgenticMore() []StorySpec {
 						OnToggle:     func() { colSig.Set(!colSig.Peek()) },
 						Body: func() {
 							myui.Box().Style(style.Padding(12)).Children(func() {
-								design.Text("Active workspace tab: "+string(active)+" — "+FixtureSubtitle(d), design.RoleMuted, p)
+								design.Text("Active workspace tab: "+string(active)+" — "+fixtureSubtitle(d), design.RoleMuted, p)
 							})
 						},
 					})
@@ -642,7 +642,7 @@ func stories07AgenticMore() []StorySpec {
 					}
 					cmd := "CGO_ENABLED=0 go test ./gui/components/chat/... ./gui/pages/story/..."
 					if d == DataWorstCase {
-						cmd = cmd + " # " + FixtureSubtitle(d)
+						cmd = cmd + " # " + fixtureSubtitle(d)
 					}
 					chat.CommandRunCard(chat.CommandRunCardProps{
 						Command:        cmd,
@@ -685,7 +685,7 @@ func stories07AgenticMore() []StorySpec {
 						props.Failed = 2
 						props.Failures = []chat.FailedTest{
 							{Name: "TestContextQuoteDismiss", Message: "expected quote bar to unmount after click", File: "gui/components/chat/chat_test.go:412"},
-							{Name: FixtureShortName(d), Message: FixtureSubtitle(d), File: "gui/desktop/chatui_test.go:1870"},
+							{Name: fixtureShortName(d), Message: fixtureSubtitle(d), File: "gui/desktop/chatui_test.go:1870"},
 						}
 					}
 					chat.TestResultCard(props, p)
@@ -710,7 +710,7 @@ func stories07AgenticMore() []StorySpec {
 						kd := chat.CheckpointBarKind(kindSig.Get())
 						sum := "18 earlier turns · saved 42k tokens"
 						if d == DataWorstCase {
-							sum = FixtureSubtitle(d)
+							sum = fixtureSubtitle(d)
 						}
 						chat.CheckpointBar(chat.CheckpointBarProps{
 							Kind:      kd,
@@ -741,7 +741,7 @@ func stories07AgenticMore() []StorySpec {
 				myui.Dynamic(func() {
 					steps := []chat.ChildStep{
 						{StepIndex: 1, Kind: "tool", Content: "go test ./gui/components/chat/...", HasTokens: true, InputTokens: 1240, OutputTokens: 380},
-						{StepIndex: 2, Kind: "assistant", Content: FixtureSubtitle(d), HasTokens: true, InputTokens: 980, OutputTokens: 210},
+						{StepIndex: 2, Kind: "assistant", Content: fixtureSubtitle(d), HasTokens: true, InputTokens: 980, OutputTokens: 210},
 					}
 					if stSig.Get() == "failed" {
 						steps = append(steps, chat.ChildStep{StepIndex: 3, Kind: "error", Content: "ward guard check", Error: "file exceeds 800 lines"})
@@ -827,7 +827,7 @@ func stories07AgenticMore() []StorySpec {
 						chat.RunStatusAlert(p, chat.RunStatusAlertProps{
 							Seq:            1,
 							Kind:           kd,
-							Summary:        FixtureSubtitle(d),
+							Summary:        fixtureSubtitle(d),
 							Detail:         "POST /v1/messages returned HTTP 429: requests per minute limit exceeded (org_demo).",
 							RetryAfterSec:  retrySec,
 							ShowSettings:   true,
@@ -908,7 +908,7 @@ func stories07AgenticMore() []StorySpec {
 					if stSig.Get() == "failed" {
 						st = rich.ConnectionBannerFailed
 					}
-					rich.ConnectionBanner(st, FixtureSubtitle(d), func() {}, "Reconnect", p)
+					rich.ConnectionBanner(st, fixtureSubtitle(d), func() {}, "Reconnect", p)
 				})
 			},
 		},

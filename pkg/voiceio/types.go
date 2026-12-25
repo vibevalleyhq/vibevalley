@@ -1,67 +1,49 @@
-// Package voiceio provides cross-platform full-duplex 16 kHz PCM voice I/O
-// with OS hardware acoustic echo cancellation (AEC) without CGo, mutually
-// exclusive audio leases, 100 ms interrupt slicing, run tombstones, and
-// played_audio_ms tracking.
 package voiceio
 
 import (
 	"encoding/binary"
-	"errors"
 	"fmt"
 	"math"
 )
 
 const (
 	// DefaultCaptureSampleRate is the canonical uplink voice sample rate (16 kHz).
-	DefaultCaptureSampleRate uint32 = 16_000
+	defaultCaptureSampleRate uint32 = 16_000
 	// DefaultCaptureChannels is the canonical uplink channel count (mono).
-	DefaultCaptureChannels uint32 = 1
+	defaultCaptureChannels uint32 = 1
 	// CaptureFrameMillis is the canonical uplink packet cadence (20 ms).
-	CaptureFrameMillis = 20
+	captureFrameMillis = 20
 	// CaptureFrameBytes is one 20 ms frame at 16 kHz mono signed 16-bit PCM (640 bytes).
-	CaptureFrameBytes = int(DefaultCaptureSampleRate) * int(DefaultCaptureChannels) * 2 * CaptureFrameMillis / 1000
+	captureFrameBytes = int(defaultCaptureSampleRate) * int(defaultCaptureChannels) * 2 * captureFrameMillis / 1000
 	// CaptureRingSeconds is the sliding-window capacity of the capture ring buffer.
-	CaptureRingSeconds = 5
+	captureRingSeconds = 5
 	// CaptureRingCapacity is 5 seconds of 16 kHz mono PCM16 (160,000 bytes).
-	CaptureRingCapacity = int(DefaultCaptureSampleRate) * int(DefaultCaptureChannels) * 2 * CaptureRingSeconds
+	captureRingCapacity = int(defaultCaptureSampleRate) * int(defaultCaptureChannels) * 2 * captureRingSeconds
 
 	// InterruptSliceMillis bounds each scheduled playback sub-chunk to 100 ms so
 	// hardware completion receipts stay accurate on barge-in.
-	InterruptSliceMillis = 100
+	interruptSliceMillis = 100
 	// MaxHardwareLookaheadSeconds bounds frames queued in the OS audio buffer.
-	MaxHardwareLookaheadSeconds = 2
+	maxHardwareLookaheadSeconds = 2
 	// MaxPendingPlaybackSeconds bounds buffered playback ahead of the device.
-	MaxPendingPlaybackSeconds = 60
+	maxPendingPlaybackSeconds = 60
 	// MaxDeviceQueueSeconds bounds pending frames inside the OS audio driver.
-	MaxDeviceQueueSeconds = 5
+	maxDeviceQueueSeconds = 5
 
 	// MinSampleRate is the minimum supported PCM sample rate in Hz.
-	MinSampleRate uint32 = 8_000
+	minSampleRate uint32 = 8_000
 	// MaxSampleRate is the maximum supported PCM sample rate in Hz.
-	MaxSampleRate uint32 = 192_000
-)
-
-// Sentinel errors returned by voiceio operations.
-var (
-	ErrInvalidPcmFormat     = errors.New("PCM requires 8000-192000 Hz, mono or stereo signed 16-bit little-endian samples")
-	ErrCaptureAlreadyActive = errors.New("microphone capture is already active")
-	ErrOutputReservedByCall = errors.New("audio is already reserved by a call")
-	ErrOutputNotStarted     = errors.New("PCM playback has not started")
-	ErrPartialSampleFrame   = errors.New("PCM chunk contains a partial sample frame")
-	ErrPlaybackQueueFull    = errors.New("PCM playback queue is full")
-	ErrPendingBufferLimit   = errors.New("PCM playback buffer exceeded 60s limit")
-	ErrDeviceUnavailable    = errors.New("audio device is unavailable")
-	ErrInvalidPosition      = errors.New("audio position must be finite and non-negative")
+	maxSampleRate uint32 = 192_000
 )
 
 // DeviceError wraps an OS-level audio backend error with an operation name.
-type DeviceError struct {
+type deviceError struct {
 	Op      string
 	Message string
 	Err     error
 }
 
-func (e *DeviceError) Error() string {
+func (e *deviceError) Error() string {
 	if e.Message != "" && e.Err != nil {
 		return fmt.Sprintf("voiceio %s: %s: %v", e.Op, e.Message, e.Err)
 	}
@@ -74,23 +56,9 @@ func (e *DeviceError) Error() string {
 	return fmt.Sprintf("voiceio %s: device error", e.Op)
 }
 
-func (e *DeviceError) Unwrap() error {
+func (e *deviceError) Unwrap() error {
 	return e.Err
 }
-
-// AECMode describes how acoustic echo cancellation is provided by the platform backend.
-type AECMode uint8
-
-const (
-	// AECModeHardware indicates OS-level hardware/DSP echo cancellation is active
-	// (macOS VPIO, Windows WASAPI Voice Capture DSP, Linux PipeWire/Pulse echo-cancel).
-	AECModeHardware AECMode = iota
-	// AECModeSoftwareFallback indicates software-assisted capture without confirmed OS AEC.
-	AECModeSoftwareFallback
-	// AECModePTTFallback indicates full-duplex AEC is unavailable; callers should degrade to
-	// unidirectional playback or push-to-talk (PTT).
-	AECModePTTFallback
-)
 
 func (m AECMode) String() string {
 	switch m {
@@ -105,23 +73,17 @@ func (m AECMode) String() string {
 	}
 }
 
-// PcmFormat describes signed 16-bit little-endian interleaved PCM parameters.
-type PcmFormat struct {
-	SampleRate uint32
-	Channels   uint32
-}
-
 // DefaultCaptureFormat returns 16 kHz mono PCM16.
-func DefaultCaptureFormat() PcmFormat {
+func defaultCaptureFormatImpl() PcmFormat {
 	return PcmFormat{
-		SampleRate: DefaultCaptureSampleRate,
-		Channels:   DefaultCaptureChannels,
+		SampleRate: defaultCaptureSampleRate,
+		Channels:   defaultCaptureChannels,
 	}
 }
 
 // Validate checks that sample rate is 8000..=192000 Hz and channels is 1 or 2.
 func (f PcmFormat) Validate() error {
-	if f.SampleRate < MinSampleRate || f.SampleRate > MaxSampleRate || f.Channels < 1 || f.Channels > 2 {
+	if f.SampleRate < minSampleRate || f.SampleRate > maxSampleRate || f.Channels < 1 || f.Channels > 2 {
 		return ErrInvalidPcmFormat
 	}
 	return nil
@@ -156,22 +118,14 @@ func (f PcmFormat) MillisFromFrames(frames uint64) uint64 {
 
 // SliceBytes returns the byte size of one InterruptSliceMillis (100 ms) chunk.
 func (f PcmFormat) SliceBytes() int {
-	sliceFrames := max(int(f.SampleRate)/(1000/InterruptSliceMillis), 1)
+	sliceFrames := max(int(f.SampleRate)/(1000/interruptSliceMillis), 1)
 	return sliceFrames * f.BytesPerFrame()
 }
 
-// PlaybackState is a point-in-time snapshot of output playback progress.
-type PlaybackState struct {
-	Playing         bool
-	QueuedSeconds   float64
-	CompletedFrames uint64
-	PlayedAudioMs   uint64
-}
-
 // ValidatePosition checks that a playback seek position in seconds is finite and non-negative.
-func ValidatePosition(seconds float64) (float64, error) {
+func validatePosition(seconds float64) (float64, error) {
 	if math.IsNaN(seconds) || math.IsInf(seconds, 0) || seconds < 0 {
-		return 0, ErrInvalidPosition
+		return 0, errInvalidPosition
 	}
 	return seconds, nil
 }
@@ -180,7 +134,7 @@ func ValidatePosition(seconds float64) (float64, error) {
 // signed 16-bit little-endian PCM bytes. It applies a -54 dBFS noise-floor gate
 // and dB/gamma curve so quiet room noise stays at 0 while normal speech maps
 // prominently across 0.25..0.95.
-func PCM16RMSLevel(pcm []byte) float64 {
+func pCM16RMSLevelImpl(pcm []byte) float64 {
 	const (
 		noiseFloorRMS = 0.002 // ~ -54 dBFS
 		floorDB       = -54.0

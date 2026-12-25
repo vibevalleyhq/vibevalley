@@ -21,23 +21,23 @@ import (
 
 // MaxDropAttachmentBytes caps inline attachment uploads for dropped images and documents (10 MiB).
 // Dropped files exceeding this threshold skip byte reading/uploading and insert only an @path reference.
-const MaxDropAttachmentBytes int64 = 10 << 20
+const maxDropAttachmentBytes int64 = 10 << 20
 
 // DroppedPathKind classifies how a dropped filesystem or workspace path enters ChatUI.
-type DroppedPathKind uint8
+type droppedPathKind uint8
 
 const (
-	DroppedKindInvalid DroppedPathKind = iota
-	DroppedKindFolder
-	DroppedKindFile
-	DroppedKindLargeFile
-	DroppedKindImage
-	DroppedKindDocument
+	droppedKindInvalid droppedPathKind = iota
+	droppedKindFolder
+	droppedKindFile
+	droppedKindLargeFile
+	droppedKindImage
+	droppedKindDocument
 )
 
 // DroppedPathPlan describes the resolved drop disposition for one dropped path.
-type DroppedPathPlan struct {
-	Kind    DroppedPathKind
+type droppedPathPlan struct {
+	Kind    droppedPathKind
 	AbsPath string
 	RefPath string
 	Name    string
@@ -52,10 +52,10 @@ type DroppedPathPlan struct {
 //   - Image         -> inline multimodal image attachment upload (<= MaxDropAttachmentBytes)
 //   - Document      -> dedicated document attachment upload (<= MaxDropAttachmentBytes)
 //   - Regular File  -> @file path mention
-func ClassifyDroppedPath(rawPath, workspaceRoot string) DroppedPathPlan {
+func classifyDroppedPath(rawPath, workspaceRoot string) droppedPathPlan {
 	trimmed := strings.TrimSpace(rawPath)
 	if trimmed == "" {
-		return DroppedPathPlan{Kind: DroppedKindInvalid}
+		return droppedPathPlan{Kind: droppedKindInvalid}
 	}
 	dirHint := strings.HasSuffix(trimmed, "/") || strings.HasSuffix(trimmed, `\`)
 	cleanRaw := strings.TrimRight(trimmed, `/\`)
@@ -77,8 +77,8 @@ func ClassifyDroppedPath(rawPath, workspaceRoot string) DroppedPathPlan {
 		// Allow dragging virtual/in-memory workspace tree nodes in headless workspaces without disk files.
 		if isRelInput && errors.Is(statErr, os.ErrNotExist) {
 			if dirHint {
-				return DroppedPathPlan{
-					Kind:    DroppedKindFolder,
+				return droppedPathPlan{
+					Kind:    droppedKindFolder,
 					AbsPath: absPath,
 					RefPath: refPath,
 					Name:    baseName,
@@ -86,8 +86,8 @@ func ClassifyDroppedPath(rawPath, workspaceRoot string) DroppedPathPlan {
 				}
 			}
 			if !chat.IsImageFilename(baseName) && !chat.IsDocumentFilename(baseName) {
-				return DroppedPathPlan{
-					Kind:    DroppedKindFile,
+				return droppedPathPlan{
+					Kind:    droppedKindFile,
 					AbsPath: absPath,
 					RefPath: refPath,
 					Name:    baseName,
@@ -95,8 +95,8 @@ func ClassifyDroppedPath(rawPath, workspaceRoot string) DroppedPathPlan {
 				}
 			}
 		}
-		return DroppedPathPlan{
-			Kind:    DroppedKindInvalid,
+		return droppedPathPlan{
+			Kind:    droppedKindInvalid,
 			AbsPath: absPath,
 			RefPath: refPath,
 			Name:    baseName,
@@ -105,8 +105,8 @@ func ClassifyDroppedPath(rawPath, workspaceRoot string) DroppedPathPlan {
 	}
 
 	if info.IsDir() {
-		return DroppedPathPlan{
-			Kind:    DroppedKindFolder,
+		return droppedPathPlan{
+			Kind:    droppedKindFolder,
 			AbsPath: absPath,
 			RefPath: refPath,
 			Name:    baseName,
@@ -114,8 +114,8 @@ func ClassifyDroppedPath(rawPath, workspaceRoot string) DroppedPathPlan {
 		}
 	}
 	if !info.Mode().IsRegular() {
-		return DroppedPathPlan{
-			Kind:    DroppedKindInvalid,
+		return droppedPathPlan{
+			Kind:    droppedKindInvalid,
 			AbsPath: absPath,
 			RefPath: refPath,
 			Name:    baseName,
@@ -124,9 +124,9 @@ func ClassifyDroppedPath(rawPath, workspaceRoot string) DroppedPathPlan {
 	}
 
 	size := info.Size()
-	if size > MaxDropAttachmentBytes {
-		return DroppedPathPlan{
-			Kind:    DroppedKindLargeFile,
+	if size > maxDropAttachmentBytes {
+		return droppedPathPlan{
+			Kind:    droppedKindLargeFile,
 			AbsPath: absPath,
 			RefPath: refPath,
 			Name:    baseName,
@@ -137,8 +137,8 @@ func ClassifyDroppedPath(rawPath, workspaceRoot string) DroppedPathPlan {
 
 	if size > 0 {
 		if chat.IsImageFilename(baseName) {
-			return DroppedPathPlan{
-				Kind:    DroppedKindImage,
+			return droppedPathPlan{
+				Kind:    droppedKindImage,
 				AbsPath: absPath,
 				RefPath: refPath,
 				Name:    baseName,
@@ -146,8 +146,8 @@ func ClassifyDroppedPath(rawPath, workspaceRoot string) DroppedPathPlan {
 			}
 		}
 		if chat.IsDocumentFilename(baseName) {
-			return DroppedPathPlan{
-				Kind:    DroppedKindDocument,
+			return droppedPathPlan{
+				Kind:    droppedKindDocument,
 				AbsPath: absPath,
 				RefPath: refPath,
 				Name:    baseName,
@@ -156,8 +156,8 @@ func ClassifyDroppedPath(rawPath, workspaceRoot string) DroppedPathPlan {
 		}
 	}
 
-	return DroppedPathPlan{
-		Kind:    DroppedKindFile,
+	return droppedPathPlan{
+		Kind:    droppedKindFile,
 		AbsPath: absPath,
 		RefPath: refPath,
 		Name:    baseName,
@@ -318,18 +318,18 @@ func (pg *Page) HandleChatDroppedPaths(s *state.App, paths []string) {
 			if ctx.Err() != nil {
 				return
 			}
-			plan := ClassifyDroppedPath(rawPath, workspaceRoot)
+			plan := classifyDroppedPath(rawPath, workspaceRoot)
 			switch plan.Kind {
-			case DroppedKindFolder, DroppedKindFile:
+			case droppedKindFolder, droppedKindFile:
 				if plan.Token != "" {
 					tokens = append(tokens, plan.Token)
 				}
-			case DroppedKindLargeFile:
+			case droppedKindLargeFile:
 				if plan.Token != "" {
 					tokens = append(tokens, plan.Token)
 				}
 				largeNames = append(largeNames, fmt.Sprintf("%s (%s)", plan.Name, design.FormatHumanBytes(plan.Size)))
-			case DroppedKindImage, DroppedKindDocument:
+			case droppedKindImage, droppedKindDocument:
 				if s == nil || s.Bridge == nil {
 					// Offline/bridge-less fallback: still reference by path so nothing is lost.
 					if tok := chat.FormatPathMention(plan.RefPath, false); tok != "" {
@@ -344,7 +344,7 @@ func (pg *Page) HandleChatDroppedPaths(s *state.App, paths []string) {
 					}
 					continue
 				}
-				if int64(len(raw)) > MaxDropAttachmentBytes {
+				if int64(len(raw)) > maxDropAttachmentBytes {
 					if tok := chat.FormatPathMention(plan.RefPath, false); tok != "" {
 						tokens = append(tokens, tok)
 					}
@@ -373,7 +373,7 @@ func (pg *Page) HandleChatDroppedPaths(s *state.App, paths []string) {
 						raw:      raw,
 					})
 				}
-			case DroppedKindInvalid:
+			case droppedKindInvalid:
 				if plan.Err != nil && firstErr == "" {
 					firstErr = plan.Err.Error()
 				}
@@ -514,7 +514,7 @@ func (pg *Page) HandlePastedClipboardImages(s *state.App, imgs []platform.Pasted
 			if mimeType == "" {
 				mimeType = detectDroppedMimeType(name, img.Data)
 			}
-			if int64(len(img.Data)) > MaxDropAttachmentBytes || s == nil || s.Bridge == nil {
+			if int64(len(img.Data)) > maxDropAttachmentBytes || s == nil || s.Bridge == nil {
 				savedPath, err := platform.SaveClipboardTempImage(name, img.Data)
 				if err != nil {
 					if firstErr == "" {
@@ -525,7 +525,7 @@ func (pg *Page) HandlePastedClipboardImages(s *state.App, imgs []platform.Pasted
 				if tok := chat.FormatPathMention(filepath.ToSlash(savedPath), false); tok != "" {
 					tokens = append(tokens, tok)
 				}
-				if int64(len(img.Data)) > MaxDropAttachmentBytes {
+				if int64(len(img.Data)) > maxDropAttachmentBytes {
 					largeNames = append(largeNames, fmt.Sprintf("%s (%s)", filepath.Base(savedPath), design.FormatHumanBytes(int64(len(img.Data)))))
 				}
 				continue

@@ -3,11 +3,12 @@ package note
 import (
 	"fmt"
 	"math"
-	"sort"
 	"strconv"
 	"strings"
 	"unicode/utf8"
 
+	"cmp"
+	"slices"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
@@ -627,8 +628,8 @@ func ProjectBaseViewDoc(
 			}
 			return math.MaxInt
 		}
-		sort.SliceStable(columns, func(i, j int) bool {
-			return posOf(columns[i].ID) < posOf(columns[j].ID)
+		slices.SortStableFunc(columns, func(a, b protocol.BaseColumn) int {
+			return cmp.Compare(posOf(a.ID), posOf(b.ID))
 		})
 	}
 
@@ -679,8 +680,8 @@ func ProjectBaseViewDoc(
 
 	if view.Sorts != nil && len(*view.Sorts) > 0 {
 		sorts := *view.Sorts
-		sort.SliceStable(rows, func(i, j int) bool {
-			return compareRows(&rows[i], &rows[j], sorts) < 0
+		slices.SortStableFunc(rows, func(a, b protocol.BaseRow) int {
+			return compareRows(&a, &b, sorts)
 		})
 	}
 

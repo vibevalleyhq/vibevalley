@@ -178,7 +178,7 @@ func TestUpdaterFSMAndAtomicBundleReplace(t *testing.T) {
 		`<plist><dict><key>CFBundleIdentifier</key><string>dev.vibevalley.app</string><key>VibeValleyVersion</key><string>0.1.0</string></dict></plist>`,
 	), 0o644)
 
-	u := updater.NewUpdater(updater.UpdaterConfig{
+	u := updater.NewUpdater(updater.Config{
 		Client:         srv.Client(),
 		CurrentVersion: "0.1.0",
 		BundlePath:     bundleDir,

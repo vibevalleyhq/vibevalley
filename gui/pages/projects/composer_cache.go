@@ -39,7 +39,7 @@ type composerMemoCache struct {
 	branchRemoved int
 }
 
-func makeComposerMentionKey(opts ChatComposerOptions) composerMentionCacheKey {
+func makeComposerMentionKey(opts chatComposerOptions) composerMentionCacheKey {
 	k := composerMentionCacheKey{
 		openTabsLen: len(opts.OpenFileTabs),
 		agentsLen:   len(opts.Agents),
@@ -75,7 +75,7 @@ func makeComposerHashRefKey(issues []protocol.Issue, notes []protocol.Note) comp
 	return k
 }
 
-func (pg *Page) cachedComposerMentions(opts ChatComposerOptions) ([]chat.MentionFileItem, map[string]string, int, int) {
+func (pg *Page) cachedComposerMentions(opts chatComposerOptions) ([]chat.MentionFileItem, map[string]string, int, int) {
 	key := makeComposerMentionKey(opts)
 	if pg != nil {
 		if pg.composerCache.hasMentions && pg.composerCache.mentionKey == key {

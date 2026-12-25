@@ -12,7 +12,7 @@ import (
 // Route through the existing text editor so insertion has a single undo step.
 // Never dispatch a command or overwrite the draft of another conversation.
 func (pg *Page) insertAnswerSelection(s *state.App, sid string, fields []rich.Selection) {
-	active := sid != "" && pg.activeSessionKeyLocked() == SessionKey(sid)
+	active := sid != "" && pg.activeSessionKeyLocked() == intSessionKey(sid)
 	input := pg.ux.ComposerInputRef
 	if !active || len(fields) == 0 {
 		return

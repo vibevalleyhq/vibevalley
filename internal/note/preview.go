@@ -7,6 +7,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"cmp"
+	"slices"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/pkg/canvas"
 )
@@ -562,7 +564,7 @@ func extractCanvasPreview(files map[string][]byte) protocol.NotePreview {
 	}
 	theme := cleanPreviewOpt(board.Theme, 32)
 	elems := append([]canvas.ElementRecord(nil), board.Elements...)
-	sort.Slice(elems, func(i, j int) bool { return elems[i].ID < elems[j].ID })
+	slices.SortFunc(elems, func(a, b canvas.ElementRecord) int { return cmp.Compare(a.ID, b.ID) })
 
 	shapes := make([]protocol.NotePreviewMinimapShape, 0, min(len(elems), canvasMaxShapes))
 	for i := range elems {

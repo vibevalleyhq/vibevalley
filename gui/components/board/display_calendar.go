@@ -2,7 +2,6 @@ package board
 
 import (
 	"fmt"
-	"sort"
 	"strings"
 	"time"
 
@@ -10,6 +9,8 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
 
+	"cmp"
+	"slices"
 	"vibevalley.dev/vibevalley/locales"
 )
 
@@ -189,14 +190,12 @@ func ComputeCalendarMonthGrid(year int, month time.Month, todayMs int64, issues 
 			})
 		}
 
-		sort.Slice(segs, func(i, j int) bool {
-			if segs[i].StartCol != segs[j].StartCol {
-				return segs[i].StartCol < segs[j].StartCol
-			}
-			if segs[i].SpanCols != segs[j].SpanCols {
-				return segs[i].SpanCols > segs[j].SpanCols
-			}
-			return segs[i].Issue.Number < segs[j].Issue.Number
+		slices.SortFunc(segs, func(a, b CalendarWeekBar) int {
+			return cmp.Or(
+				cmp.Compare(a.StartCol, b.StartCol),
+				cmp.Compare(b.SpanCols, a.SpanCols),
+				cmp.Compare(a.Issue.Number, b.Issue.Number),
+			)
 		})
 
 		var laneEnds []int

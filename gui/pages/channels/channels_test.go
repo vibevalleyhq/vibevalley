@@ -102,10 +102,10 @@ func newSeededChannelsHarness(t *testing.T) (*Page, *state.App, *stubTransport) 
 				Chat: &protocol.Chat{
 					Channels: []protocol.Channel{
 						{
-							Id:           "general",
-							Title:        "general",
-							Description:  "Core gateway coordination",
-							Type:         protocol.ChannelTypeChannel,
+							Id:          "general",
+							Title:       "general",
+							Description: "Core gateway coordination",
+							Type:        protocol.ChannelTypeChannel,
 							Default:     true,
 							Repo:        &repo,
 							Members:     &generalMembers,

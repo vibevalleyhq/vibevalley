@@ -334,11 +334,6 @@ func agentAvatarHint(ag protocol.Agent) string {
 
 // --- #011 Natural-Language Teammate Capability Labels ---
 
-type CapabilityTag struct {
-	Label string
-	Tone  design.TagTone
-}
-
 var toolsetCapLabels = map[protocol.Toolset][2]string{
 	protocol.ToolsetIssue:  {"管理工单", "Manages issues"},
 	protocol.ToolsetNote:   {"读写笔记", "Edits notes"},
@@ -347,7 +342,7 @@ var toolsetCapLabels = map[protocol.Toolset][2]string{
 	protocol.ToolsetMemory: {"长期记忆", "Long-term memory"},
 }
 
-func CapabilityLabels(zh bool, ag protocol.Agent) []CapabilityTag {
+func capabilityLabels(zh bool, ag protocol.Agent) []CapabilityTag {
 	var out []CapabilityTag
 	add := func(zhLbl, enLbl string, tone design.TagTone) {
 		lbl := design.PickLocale(zh, zhLbl, enLbl)

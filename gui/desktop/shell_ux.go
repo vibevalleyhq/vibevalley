@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -8,7 +9,7 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 	"time"
 	"vibevalley.dev/vibevalley/gui/design"
@@ -779,11 +780,8 @@ func formatChannelUnreadLines(collab *protocol.CollabSlice, limit int) []string 
 			unreadList = append(unreadList, chUnread{id: id, count: n})
 		}
 	}
-	sort.Slice(unreadList, func(i, j int) bool {
-		if unreadList[i].count != unreadList[j].count {
-			return unreadList[i].count > unreadList[j].count
-		}
-		return unreadList[i].id < unreadList[j].id
+	slices.SortFunc(unreadList, func(a, b chUnread) int {
+		return cmp.Or(cmp.Compare(b.count, a.count), cmp.Compare(a.id, b.id))
 	})
 	var lines []string
 	for _, u := range unreadList {

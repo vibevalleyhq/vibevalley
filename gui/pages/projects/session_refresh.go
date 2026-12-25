@@ -60,7 +60,7 @@ func (pg *Page) hydrateRestoredSessionFilesAsync(s *state.App, repo *RepoEntry) 
 	}
 	ui := pg.activeUI()
 	selFile := ui.SelectedFilePath
-	needFile := selFile != "" && !IsImageFilePath(selFile) && ui.SelectedFileContent == "" && ui.SelectedFileError == ""
+	needFile := selFile != "" && !isImageFilePath(selFile) && ui.SelectedFileContent == "" && ui.SelectedFileError == ""
 	var pendingDiff *pendingDiffLoad
 	if ui.SelectedDiffPath != "" && ui.DiffOldText == "" && ui.DiffNewText == "" {
 		pendingDiff = &pendingDiffLoad{

@@ -154,7 +154,7 @@ func TestChatUIHeterogeneousCrewCardSteerStopInspectAndReportReceipt(t *testing.
 			},
 		},
 	}
-	pg.restoreSessionUILocked(SessionKey("sess-crew"), "antigravity")
+	pg.restoreSessionUILocked(intSessionKey("sess-crew"), "antigravity")
 
 	tt := myui.NewTester(func() {
 		myui.Box().

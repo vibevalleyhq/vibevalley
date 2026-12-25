@@ -1,14 +1,15 @@
 package design
 
 import (
-	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"cmp"
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
+	"slices"
 )
 
 // ToastLabels provides injectable localized labels for ToastStack.
@@ -447,11 +448,8 @@ func FilterCommands(items []CommandItem, query string) []CommandItem {
 			matches = append(matches, scored{item: it, score: best, idx: i})
 		}
 	}
-	sort.Slice(matches, func(i, j int) bool {
-		if matches[i].score != matches[j].score {
-			return matches[i].score > matches[j].score
-		}
-		return matches[i].idx < matches[j].idx
+	slices.SortFunc(matches, func(a, b scored) int {
+		return cmp.Or(cmp.Compare(b.score, a.score), cmp.Compare(a.idx, b.idx))
 	})
 	out := make([]CommandItem, len(matches))
 	for i, m := range matches {

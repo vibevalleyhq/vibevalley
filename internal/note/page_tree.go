@@ -2,8 +2,9 @@ package note
 
 import (
 	"fmt"
-	"sort"
 
+	"cmp"
+	"slices"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
@@ -82,12 +83,9 @@ func PlanPageTreeDelete(
 			promoted = append(promoted, id)
 		}
 	}
-	sort.Slice(promoted, func(i, j int) bool {
-		a, b := nodes[promoted[i]], nodes[promoted[j]]
-		if a.SortOrder != b.SortOrder {
-			return a.SortOrder < b.SortOrder
-		}
-		return a.ID < b.ID
+	slices.SortFunc(promoted, func(ia, ib protocol.NoteId) int {
+		a, b := nodes[ia], nodes[ib]
+		return cmp.Or(cmp.Compare(a.SortOrder, b.SortOrder), cmp.Compare(a.ID, b.ID))
 	})
 
 	var newParent *protocol.NoteId

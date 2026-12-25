@@ -10,32 +10,8 @@ import (
 	"vibevalley.dev/vibevalley/pkg/pinyin"
 )
 
-// ChannelNameable represents an @mention or #reference autocomplete candidate matching mentions.ts.
-type ChannelNameable struct {
-	Token       string
-	Name        string
-	Note        string
-	Shown       string
-	IssueID     protocol.IssueId
-	IssueStatus protocol.IssueStatus
-	IsAgent     bool
-}
-
-// PickedChannelName pairs a human-readable draft label (@沈括) with its canonical server token (@agent:ext-arch).
-type PickedChannelName struct {
-	Shown string
-	Token string
-}
-
-// ChannelTriggerMatch locates an active @, #, or / autocomplete token before the composer caret.
-type ChannelTriggerMatch struct {
-	Trigger byte // '@', '#', or '/'
-	Start   int
-	Query   string
-}
-
 // ParseTypedChannelTrigger detects an active @mention, #issue, or leading /command autocomplete token before caret.
-func ParseTypedChannelTrigger(text string, caret int) (ChannelTriggerMatch, bool) {
+func parseTypedChannelTriggerImpl(text string, caret int) (ChannelTriggerMatch, bool) {
 	if caret < 0 || caret > len(text) {
 		caret = len(text)
 	}
@@ -67,7 +43,7 @@ func ParseTypedChannelTrigger(text string, caret int) (ChannelTriggerMatch, bool
 }
 
 // FilterChannelNameables filters autocomplete candidates by token/name prefix or substring (max 6 rows matching mentions.ts).
-func FilterChannelNameables(all []ChannelNameable, query string) []ChannelNameable {
+func filterChannelNameablesImpl(all []ChannelNameable, query string) []ChannelNameable {
 	q := strings.ToLower(strings.TrimSpace(query))
 	out := make([]ChannelNameable, 0, 6)
 	for _, item := range all {
@@ -84,7 +60,7 @@ func FilterChannelNameables(all []ChannelNameable, query string) []ChannelNameab
 }
 
 // InsertChannelToken replaces text[start:caret] with token + trailing space matching mentions.ts:insertName.
-func InsertChannelToken(text string, caret, start int, token string) (string, int) {
+func insertChannelTokenImpl(text string, caret, start int, token string) (string, int) {
 	if start < 0 {
 		start = 0
 	}
@@ -102,7 +78,7 @@ func InsertChannelToken(text string, caret, start int, token string) (string, in
 }
 
 // SpellOutChannelMentions rewrites picked human labels (@沈括) to their canonical protocol tokens (@agent:ext-arch).
-func SpellOutChannelMentions(text string, picked []PickedChannelName) string {
+func spellOutChannelMentionsImpl(text string, picked []PickedChannelName) string {
 	out := text
 	for _, pk := range picked {
 		if pk.Shown == "" || pk.Token == "" || pk.Shown == pk.Token {
@@ -114,13 +90,13 @@ func SpellOutChannelMentions(text string, picked []PickedChannelName) string {
 }
 
 // BuildChannelMentionCandidates collects live @orchestrator, @everyone, and active sessions.
-func BuildChannelMentionCandidates(sessions []protocol.SessionView) []ChannelNameable {
-	return BuildChannelAgentMentionCandidates(nil, sessions)
+func buildChannelMentionCandidatesImpl(sessions []protocol.SessionView) []ChannelNameable {
+	return buildChannelAgentMentionCandidates(nil, sessions)
 }
 
 // BuildChannelAgentMentionCandidates merges enabled workspace agents (including idle teammates)
 // with live sessions so multi-bot @mentions are always discoverable.
-func BuildChannelAgentMentionCandidates(agents []protocol.Agent, sessions []protocol.SessionView) []ChannelNameable {
+func buildChannelAgentMentionCandidates(agents []protocol.Agent, sessions []protocol.SessionView) []ChannelNameable {
 	out := []ChannelNameable{
 		{Token: "@orchestrator", Name: "全能主助手", Note: "频道主助手", Shown: "@全能主助手", IsAgent: true},
 	}
@@ -177,7 +153,7 @@ func BuildChannelAgentMentionCandidates(agents []protocol.Agent, sessions []prot
 }
 
 // BuildChannelSlashCommandCandidates returns zero-token channel Bot slash commands for composer / autocomplete.
-func BuildChannelSlashCommandCandidates(zh bool) []ChannelNameable {
+func buildChannelSlashCommandCandidates(zh bool) []ChannelNameable {
 	if zh {
 		return []ChannelNameable{
 			{Token: "/status", Name: "查看 Bot 状态、权限模式与排队数", Note: "零 Token"},
@@ -211,7 +187,7 @@ func BuildChannelSlashCommandCandidates(zh bool) []ChannelNameable {
 }
 
 // BuildChannelHashRefCandidates collects #N issues for composer # autocomplete.
-func BuildChannelHashRefCandidates(issues []protocol.Issue) []ChannelNameable {
+func buildChannelHashRefCandidates(issues []protocol.Issue) []ChannelNameable {
 	out := make([]ChannelNameable, 0, len(issues))
 	for _, iss := range issues {
 		out = append(out, ChannelNameable{
@@ -225,11 +201,8 @@ func BuildChannelHashRefCandidates(issues []protocol.Issue) []ChannelNameable {
 	return out
 }
 
-// QuickReactions mirrors apps/mac/ui/features/channel/views/EmojiPicker.tsx:16.
-var QuickReactions = []string{"👍", "❤️", "😂", "🎉", "👀", "✅", "🙏", "🤔"} //cse:allow ui-glyph emoji reaction picker
-
 // EmojiGroup groups emojis by category inside EmojiPicker.
-type EmojiGroup struct {
+type emojiGroup struct {
 	ID    string
 	Label string
 	Items []string
@@ -251,7 +224,7 @@ func emojiGroupLabel(id string) string {
 }
 
 // ChannelEmojiGroups provides categorized emoji groups matching EmojiPicker.tsx.
-var ChannelEmojiGroups = []EmojiGroup{
+var channelEmojiGroups = []emojiGroup{
 	{ID: "faces", Label: "faces", Items: []string{"😀", "😄", "😅", "😂", "🙂", "😉", "😊", "🥰", "🤔", "😎", "🥳", "🤯"}},
 	{ID: "hands", Label: "hands", Items: []string{"👍", "👎", "👏", "🙌", "🤝", "🙏", "👌", "✌️", "💪", "🫡"}},
 	{ID: "work", Label: "work", Items: []string{"🚀", "🔥", "⚡", "✨", "🐛", "🔧", "📌", "📝", "✅", "❌", "⚠️", "👀"}}, //cse:allow ui-glyph emoji reaction picker
@@ -259,13 +232,13 @@ var ChannelEmojiGroups = []EmojiGroup{
 }
 
 // FilterChannelEmojis searches emojis by group label or emoji glyph.
-func FilterChannelEmojis(query string) []string {
+func filterChannelEmojisImpl(query string) []string {
 	q := strings.ToLower(strings.TrimSpace(query))
 	if q == "" {
 		return QuickReactions
 	}
 	var out []string
-	for _, g := range ChannelEmojiGroups {
+	for _, g := range channelEmojiGroups {
 		if strings.Contains(strings.ToLower(g.ID), q) || strings.Contains(strings.ToLower(g.Label), q) || strings.Contains(strings.ToLower(emojiGroupLabel(g.ID)), q) {
 			out = append(out, g.Items...)
 			continue
@@ -280,7 +253,7 @@ func FilterChannelEmojis(query string) []string {
 }
 
 // ChannelReactionNextOn mirrors EmojiPicker.tsx:12 — toggles off if selfID already reacted, else on.
-func ChannelReactionNextOn(reactions []protocol.Reaction, emoji, selfID string) bool {
+func channelReactionNextOnImpl(reactions []protocol.Reaction, emoji, selfID string) bool {
 	if selfID == "" {
 		selfID = "user"
 	}
@@ -295,24 +268,14 @@ func ChannelReactionNextOn(reactions []protocol.Reaction, emoji, selfID string) 
 	return true
 }
 
-// QuickSwitchTarget represents a channel, thread, or DM jump candidate for QuickSwitcher (⌘J).
-type QuickSwitchTarget struct {
-	Kind    string // "channel" | "thread" | "direct" | "profile"
-	ID      string
-	Label   string
-	Detail  string
-	Unread  int64
-	AgentID string
-}
-
 // FilterQuickSwitchTargets fuzzy-matches channels, threads, DMs, and local teammate profiles for QuickSwitcher (⌘J).
-func FilterQuickSwitchTargets(channels []protocol.Channel, sessions []protocol.SessionView, query string) []QuickSwitchTarget {
+func filterQuickSwitchTargetsImpl(channels []protocol.Channel, sessions []protocol.SessionView, query string) []QuickSwitchTarget {
 	return FilterQuickSwitchTargetsRanked(channels, sessions, query, nil)
 }
 
 // FilterQuickSwitchTargetsRanked matches by substring or Hanyu Pinyin (initials & full)
 // and sorts by Unread > Recently Visited > Alphabetical (#044).
-func FilterQuickSwitchTargetsRanked(channels []protocol.Channel, sessions []protocol.SessionView, query string, recentIDs []string) []QuickSwitchTarget {
+func filterQuickSwitchTargetsRankedImpl(channels []protocol.Channel, sessions []protocol.SessionView, query string, recentIDs []string) []QuickSwitchTarget {
 	q := strings.TrimSpace(query)
 	qLow := strings.ToLower(q)
 	recentRank := make(map[string]int, len(recentIDs))
@@ -417,19 +380,8 @@ func FilterQuickSwitchTargetsRanked(channels []protocol.Channel, sessions []prot
 	return out
 }
 
-// ChannelPresenceEntry represents a live working/typing participant in the channel presence strip.
-type ChannelPresenceEntry struct {
-	SessionID   string
-	Name        string
-	Status      string
-	Action      protocol.SessionAction
-	Since       int64
-	Active      bool
-	WaitingPerm bool
-}
-
 // FilterSessionsForChannel returns only sessions bound to channelID.
-func FilterSessionsForChannel(sessions []protocol.SessionView, channelID string) []protocol.SessionView {
+func filterSessionsForChannel(sessions []protocol.SessionView, channelID string) []protocol.SessionView {
 	if channelID == "" {
 		return nil
 	}
@@ -500,7 +452,7 @@ func formatSessionWorkingStatus(w *protocol.PhaseWorkingView) (string, protocol.
 }
 
 // ActiveChannelPresences derives live typing/working indicators from active sessions (matching presence.tsx).
-func ActiveChannelPresences(sessions []protocol.SessionView) []ChannelPresenceEntry {
+func activeChannelPresencesImpl(sessions []protocol.SessionView) []ChannelPresenceEntry {
 	var out []ChannelPresenceEntry
 	for _, sess := range sessions {
 		if sess.Phase.Tag == protocol.PhaseKindWorking || sess.Phase.Tag == protocol.PhaseKindFailed {
@@ -528,19 +480,13 @@ func ActiveChannelPresences(sessions []protocol.SessionView) []ChannelPresenceEn
 	return out
 }
 
-// ChannelReactionPartition separates automated agent/session 👀 acks from human emoji reactions (MessageParts.tsx:363).
-type ChannelReactionPartition struct {
-	HandedBy []string
-	Emojis   []protocol.Reaction
-}
-
 func isChannelHumanParticipant(id string) bool {
 	low := strings.ToLower(strings.TrimSpace(id))
 	return low == "user" || low == "human" || low == "owner" || low == "local" || low == "you" || low == "你"
 }
 
 // PartitionChannelReactions splits automated agent 👀 receipts into HandedBy while preserving human reactions.
-func PartitionChannelReactions(reactions []protocol.Reaction) ChannelReactionPartition {
+func partitionChannelReactionsImpl(reactions []protocol.Reaction) ChannelReactionPartition {
 	var out ChannelReactionPartition
 	for _, r := range reactions {
 		if r.Emoji == "👀" {

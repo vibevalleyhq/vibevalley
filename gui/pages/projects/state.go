@@ -47,9 +47,9 @@ type RightOpenFile struct {
 
 func (f RightOpenFile) ImageKey() ImageSourceKey {
 	if f.AttachmentID != "" {
-		return AttachmentImageKey(f.AttachmentID)
+		return attachmentImageKey(f.AttachmentID)
 	}
-	return FileImageKey(f.Path)
+	return fileImageKey(f.Path)
 }
 
 // RightTerminalTab represents one live terminal tab inside the right Terminal pane.
@@ -441,15 +441,15 @@ func (pg *Page) ensureSessionUIMapLocked() {
 
 func (pg *Page) sessionKeyForRepoSessionLocked(repo *RepoEntry, sid string) SessionUIKey {
 	if sid != "" {
-		return SessionKey(sid)
+		return intSessionKey(sid)
 	}
 	if repo == nil {
 		return SessionUIKey{}
 	}
 	if sw := repo.Layout.ActiveSessionPtr(); sw != nil && sw.Key() != "" {
-		return RepoDraftKey(repo.ID, sw.Key())
+		return repoDraftKey(repo.ID, sw.Key())
 	}
-	return RepoRootKey(repo.ID)
+	return repoRootKey(repo.ID)
 }
 
 func (pg *Page) activeSessionKeyLocked() SessionUIKey {

@@ -201,7 +201,7 @@ func TestUpdaterResumableRangeSHA512AndStage(t *testing.T) {
 		t.Fatalf("seed part: %v", err)
 	}
 
-	upd := updater.NewUpdater(updater.UpdaterConfig{
+	upd := updater.NewUpdater(updater.Config{
 		Client:         srv.Client(),
 		CurrentVersion: "1.9.0",
 		BundlePath:     bundleDir,

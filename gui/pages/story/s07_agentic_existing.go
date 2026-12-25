@@ -14,8 +14,8 @@ import (
 
 // stories07AgenticExisting mounts VibeValley's heavyweight Agent surfaces (PromptInput, PromptDock,
 // ToolUseBar, trajectory waterfall + step inspector, AgentTeamPanel) as live, interactive stories.
-func stories07AgenticExisting() []StorySpec {
-	return []StorySpec{
+func stories07AgenticExisting() []Spec {
+	return []Spec{
 		agentComposerStory(),
 		agentPromptDockStory(),
 		agentToolCallRowStory(),
@@ -35,7 +35,7 @@ func lastDecision(sig *myui.Signal[string]) {
 func agentSwarmFixture(d Dataset) *chat.SwarmView {
 	return &chat.SwarmView{
 		Title: "story-purge swarm", WorkingCount: 2, ActiveCount: 3, TotalMessages: 4,
-		GoalTitle: FixtureTitle(d), GoalLine: FixtureSubtitle(d),
+		GoalTitle: FixtureTitle(d), GoalLine: fixtureSubtitle(d),
 		Threads: []chat.SwarmThreadView{{ID: "t1", Title: "Story catalog", Goal: "Mount real Agent components", Members: []string{"story-purge", "agent-suite"}}},
 		Tasks:   map[string]string{"story-purge": "Mount Composer / PromptDock stories", "agent-suite": "Rename gui/design"},
 		Members: []chat.SwarmMemberView{
@@ -48,12 +48,12 @@ func agentSwarmFixture(d Dataset) *chat.SwarmView {
 			{Seq: 76, Agent: "coordinator", Text: "@story-purge drop the external-link field, then mount real Agent stories", Time: "18:03"},
 			{Seq: 77, Agent: "story-purge", Text: "[done] seq 76 #128 ready", Time: "18:21"},
 			{Seq: 78, Agent: "agent-suite", Text: "@verifier-4 renamed design package", Time: "18:24"},
-			{Seq: 79, Agent: "verifier-4", Text: FixtureSubtitle(d), Time: "18:30"},
+			{Seq: 79, Agent: "verifier-4", Text: fixtureSubtitle(d), Time: "18:30"},
 		},
 	}
 }
 
-func agentComposerStory() StorySpec {
+func agentComposerStory() Spec {
 	declare := func(k *Knobs) {
 		k.Bool("working", "Agent Working", false)
 		k.Bool("zh", "Chinese UI", true)
@@ -64,7 +64,7 @@ func agentComposerStory() StorySpec {
 		k.Bool("quote", "Context Quote", true)
 		k.Bool("swarm", "Swarm Chip", true)
 	}
-	return StorySpec{
+	return Spec{
 		ID: "prompt-input", Title: "Prompt Input", Group: GroupAgentic, Ring: 2,
 		GoPath: "gui/components/chat.PromptInput",
 		Status: StatusReady, Summary: "Interactive multi-line prompt input: live ContextQuote bar, autocomplete (/ @ #), model and permission menus, queue, telemetry drawer, swarm chip and stop.",
@@ -80,7 +80,7 @@ func agentComposerStory() StorySpec {
 
 			draftInit := "请把 #128 的限流改造拆成两步，先看 @internal/server/gateway/limiter.go 再补测试"
 			if d == DataWorstCase {
-				draftInit = FixtureTitle(d) + "\n" + FixtureSubtitle(d)
+				draftInit = FixtureTitle(d) + "\n" + fixtureSubtitle(d)
 			}
 			draft, focused := myui.NewSignal(draftInit), myui.NewSignal(false)
 			modelMenu, modeMenu, modelSearch := myui.NewSignal(false), myui.NewSignal(false), myui.NewSignal("")
@@ -93,7 +93,7 @@ func agentComposerStory() StorySpec {
 			models := []chat.ModelOption{
 				{ID: "gemini-3-pro", Label: "Gemini 3 Pro"},
 				{ID: "claude-opus-4", Label: "Claude Opus 4", Orchestrator: true},
-				{ID: "gpt-5-codex", Label: FixtureShortName(d)},
+				{ID: "gpt-5-codex", Label: fixtureShortName(d)},
 			}
 			modelLabel := func(id string) string {
 				for _, m := range models {
@@ -138,7 +138,7 @@ func agentComposerStory() StorySpec {
 				if b(queued) {
 					snap.QueuedPrompts = []chat.QueuedPrompt{
 						{ID: "q-1", Text: "补一条 Worst-Case 契约测试"},
-						{ID: "q-2", Text: FixtureSubtitle(d), Paused: true},
+						{ID: "q-2", Text: fixtureSubtitle(d), Paused: true},
 					}
 				}
 				if b(quoteOn) {
@@ -198,9 +198,9 @@ func agentComposerStory() StorySpec {
 			{Name: "Narrow 360", Render: func(p design.Palette, k *Knobs, d Dataset) {
 				myui.Box().Style(style.Width(360)).Children(func() {
 					chat.PromptInput(p, chat.PromptInputProps{
-						DraftSig: myui.NewSignal(FixtureSubtitle(d)), FocusedSig: myui.NewSignal(false), ModelMenuSig: myui.NewSignal(false), ModeMenuSig: myui.NewSignal(false), ModelSearchSig: myui.NewSignal(""),
+						DraftSig: myui.NewSignal(fixtureSubtitle(d)), FocusedSig: myui.NewSignal(false), ModelMenuSig: myui.NewSignal(false), ModeMenuSig: myui.NewSignal(false), ModelSearchSig: myui.NewSignal(""),
 						ReadSnapshot: func() chat.ComposerSnapshot {
-							return chat.ComposerSnapshot{SessionID: "sess_narrow", ModelTriggerLabel: FixtureShortName(d), PermissionMode: "plan", Branch: "main", Working: true, Zh: false}
+							return chat.ComposerSnapshot{SessionID: "sess_narrow", ModelTriggerLabel: fixtureShortName(d), PermissionMode: "plan", Branch: "main", Working: true, Zh: false}
 						},
 					})
 				})
@@ -217,7 +217,7 @@ func agentPromptFixtures(kind string, d Dataset) []chat.PendingPrompt {
 	}
 	plan := chat.PendingPrompt{RequestID: "plan-1", Permission: &chat.PermissionPrompt{
 		RequestID: "plan-1", Tool: "ExitPlanMode", Summary: FixtureTitle(d),
-		Plan: "## 计划\n1. 删除 StorySpec 上的外链字段\n2. 挂载 Composer / PromptDock 实机故事\n3. 跑 `go test ./gui/pages/story/...` 验收\n\n" + FixtureSubtitle(d),
+		Plan: "## 计划\n1. 删除 Spec 上的外链字段\n2. 挂载 Composer / PromptDock 实机故事\n3. 跑 `go test ./gui/pages/story/...` 验收\n\n" + fixtureSubtitle(d),
 	}}
 	ask := func(id string, multi bool) chat.PendingPrompt {
 		return chat.PendingPrompt{RequestID: id, Interaction: &chat.InteractionPrompt{
@@ -248,19 +248,19 @@ func agentPromptFixtures(kind string, d Dataset) []chat.PendingPrompt {
 	}
 	summary := "go test ./gui/pages/story/..."
 	if d == DataWorstCase {
-		summary = FixtureSubtitle(d)
+		summary = fixtureSubtitle(d)
 	}
 	return []chat.PendingPrompt{perm("perm-1", "Bash", summary, bashInput)}
 }
 
-func agentPromptDockStory() StorySpec {
+func agentPromptDockStory() Spec {
 	kinds := []string{"permission", "high-risk", "plan", "ask", "multi-ask", "batch"}
 	declare := func(k *Knobs) {
 		k.Enum("kind", "Prompt Kind", "permission", kinds...)
 		k.Bool("zh", "Chinese UI", true)
 		k.Bool("optimistic", "Optimistic Notice", false)
 	}
-	return StorySpec{
+	return Spec{
 		ID: "agent-prompt-dock", Title: "Prompt Dock", Group: GroupAgentic, Ring: 2,
 		GoPath: "gui/components/chat.PromptDock",
 		Status: StatusReady, Summary: "Docked permission, plan-approval and ask-user prompts with 1/N pager, risk tinting, batch allow/deny and keyboard shortcuts.",
@@ -346,20 +346,20 @@ func agentToolPreview(kind string, d Dataset) chat.ToolPreviewData {
 	long := d == DataWorstCase
 	path := "gui/pages/story/registry.go"
 	if long {
-		path = "internal/server/gateway/rate_limiter_sliding_window_v2/多租户限流/" + FixtureShortName(d) + ".go"
+		path = "internal/server/gateway/rate_limiter_sliding_window_v2/多租户限流/" + fixtureShortName(d) + ".go"
 	}
 	switch kind {
 	case "read":
 		return chat.ToolPreviewData{
 			Kind: chat.ToolPreviewRead, ToolName: "Read", Title: "Read", FilePath: path, StartLine: 90, EndLine: 93, LineRange: "L90-93", Language: "go",
-			Output: "func ByID(id string) (StorySpec, bool) {\n\tinitRegistry()\n\tspec, ok := registryByID[id]\n\treturn spec, ok\n}", OutputLines: 5,
+			Output: "func ByID(id string) (Spec, bool) {\n\tinitRegistry()\n\tspec, ok := registryByID[id]\n\treturn spec, ok\n}", OutputLines: 5,
 		}
 	case "edit":
 		return chat.ToolPreviewData{
 			Kind: chat.ToolPreviewEdit, ToolName: "Edit", Title: "Edit", FilePath: path, Added: 2, Removed: 1,
 			DiffLines: []design.DiffLine{
 				{Kind: design.DiffHunkHeader, Text: "@@ -105,3 +105,4 @@"},
-				{Kind: design.DiffContext, OldLine: 105, NewLine: 105, Text: "type StorySpec struct {"},
+				{Kind: design.DiffContext, OldLine: 105, NewLine: 105, Text: "type Spec struct {"},
 				{Kind: design.DiffRemoved, OldLine: 106, Text: "\tDocsURL  string"},
 				{Kind: design.DiffAdded, NewLine: 106, Text: "\tStatus   Status"},
 				{Kind: design.DiffAdded, NewLine: 107, Text: "\tSummary  string"},
@@ -370,7 +370,7 @@ func agentToolPreview(kind string, d Dataset) chat.ToolPreviewData {
 			Kind: chat.ToolPreviewSearch, ToolName: "Grep", Title: "Grep", Command: "PromptDock", SearchDir: "gui/components/chat", SearchGlob: "*.go", SearchMatchCount: 3,
 			SearchGroups: []chat.SearchMatchGroup{
 				{FilePath: "gui/components/chat/prompts.go", Matches: []chat.SearchMatchLine{{Line: 66, Text: "func PromptDock(p design.Palette, props PromptDockProps) {"}}},
-				{FilePath: "gui/components/chat/chat_test.go", Matches: []chat.SearchMatchLine{{Line: 173, Text: "chat.PromptDock(design.LightPalette, chat.PromptDockProps{"}, {Line: 402, Text: FixtureShortName(d)}}},
+				{FilePath: "gui/components/chat/chat_test.go", Matches: []chat.SearchMatchLine{{Line: 173, Text: "chat.PromptDock(design.LightPalette, chat.PromptDockProps{"}, {Line: 402, Text: fixtureShortName(d)}}},
 			},
 		}
 	case "web":
@@ -378,19 +378,19 @@ func agentToolPreview(kind string, d Dataset) chat.ToolPreviewData {
 			Kind: chat.ToolPreviewWeb, ToolName: "WebFetch", Title: "WebFetch", WebURL: "https://go.dev/doc/go1.26", WebDomain: "go.dev",
 			WebSources: []chat.WebSourceItem{
 				{Title: "Go 1.26 Release Notes", URL: "https://go.dev/doc/go1.26", Domain: "go.dev", Snippet: "new(expr) now accepts an initial value."},
-				{Title: FixtureTitle(d), URL: "https://pkg.go.dev/github.com/egoist/mygo", Domain: "pkg.go.dev", Snippet: FixtureSubtitle(d)},
+				{Title: FixtureTitle(d), URL: "https://pkg.go.dev/github.com/egoist/mygo", Domain: "pkg.go.dev", Snippet: fixtureSubtitle(d)},
 			},
 		}
 	case "mcp":
 		return chat.ToolPreviewData{
 			Kind: chat.ToolPreviewMCP, ToolName: "mcp__github__get_pull_request", Title: "github · get_pull_request",
-			Params: []chat.ToolParamKV{{Key: "owner", Value: "vibevalley"}, {Key: "repo", Value: "vibevalley"}, {Key: "number", Value: "412"}, {Key: "note", Value: FixtureSubtitle(d), Long: true}},
+			Params: []chat.ToolParamKV{{Key: "owner", Value: "vibevalley"}, {Key: "repo", Value: "vibevalley"}, {Key: "number", Value: "412"}, {Key: "note", Value: fixtureSubtitle(d), Long: true}},
 			Output: "{\n  \"title\": \"feat: agent stories\",\n  \"state\": \"open\",\n  \"mergeable\": true\n}", OutputLines: 5,
 		}
 	}
 	cmd := "go test ./gui/pages/story/..."
 	if long {
-		cmd = "cd /Users/administrator/workspaces/vibevalley-monorepo && " + FixtureSubtitle(d)
+		cmd = "cd /Users/administrator/workspaces/vibevalley-monorepo && " + fixtureSubtitle(d)
 	}
 	return chat.ToolPreviewData{
 		Kind: chat.ToolPreviewBash, ToolName: "Bash", Title: "Bash", Description: "Run story contract tests", Command: cmd, Cwd: "/Users/lucasay/vibevalley",
@@ -416,7 +416,7 @@ func agentToolRow(p design.Palette, seq int64, kind, state string, d Dataset, op
 	})
 }
 
-func agentToolCallRowStory() StorySpec {
+func agentToolCallRowStory() Spec {
 	kinds := []string{"bash", "read", "edit", "search", "web", "mcp"}
 	states := []string{"done", "running", "denied", "failed"}
 	declare := func(k *Knobs) {
@@ -505,7 +505,7 @@ func agentToolCallRowStory() StorySpec {
 			})
 		})
 	}})
-	return StorySpec{
+	return Spec{
 		ID: "tool-use-bar", Title: "Tool Use Bar", Group: GroupAgentic, Ring: 2,
 		GoPath: "gui/components/chat.ToolUseBar",
 		Status: StatusReady, Summary: "Stable single-line tool use bar for bash, read, edit, search, web and MCP with expandable preview, output copy and running, denied and failed states.",
@@ -541,10 +541,10 @@ func agentTrajectoryRows(d Dataset, live, failed bool) map[int64]trajectory.RowS
 	}
 	steps := []protocol.SessionEvent{
 		ev(1, protocol.SessionEventTypeUserMessage, FixtureTitle(d)),
-		ev(2, protocol.SessionEventTypeAssistantThinking, "先读 registry.go 的 StorySpec，再决定挂载位置。"),
-		tool(3, "Read", `{"filePath":"gui/pages/story/registry.go"}`, "type StorySpec struct {\n\tID string\n}", new(true)),
+		ev(2, protocol.SessionEventTypeAssistantThinking, "先读 registry.go 的 Spec，再决定挂载位置。"),
+		tool(3, "Read", `{"filePath":"gui/pages/story/registry.go"}`, "type Spec struct {\n\tID string\n}", new(true)),
 		tool(4, "Bash", `{"command":"go test ./gui/pages/story/..."}`, "ok  \tvibevalley.dev/vibevalley/gui/pages/story\t3.2s", bashOK),
-		ev(5, protocol.SessionEventTypeAssistantMessage, FixtureSubtitle(d)),
+		ev(5, protocol.SessionEventTypeAssistantMessage, fixtureSubtitle(d)),
 	}
 	meta := map[int64]protocol.TrajectoryStepMeta{
 		3: {Seq: 3, DurationMs: 900, ToolName: new("Read"), ArgSummary: new("registry.go"), ResultSummary: new("5 lines"), Target: &protocol.ToolTarget{Path: "gui/pages/story/registry.go", Line: new(int64(105)), CanDiff: true}},
@@ -561,12 +561,12 @@ func agentTrajectoryRows(d Dataset, live, failed bool) map[int64]trajectory.RowS
 	return rows
 }
 
-func agentTrajectoryStory() StorySpec {
+func agentTrajectoryStory() Spec {
 	declare := func(k *Knobs) {
 		k.Bool("live", "Tool Still Running", false)
 		k.Bool("failed", "Tool Failed", false)
 	}
-	return StorySpec{
+	return Spec{
 		ID: "agent-trajectory", Title: "Trajectory Waterfall & Step Inspector", Group: GroupAgentic, Ring: 2,
 		GoPath: "gui/components/trajectory.WaterfallView / StepInspector",
 		Status: StatusReady, Summary: "Three-lane (asked, model, tool) run waterfall with Duration/Wall scale and a Summary/Payload/Result step inspector with prev/next stepping.",
@@ -626,7 +626,7 @@ func agentTrajectoryStory() StorySpec {
 
 // ---------- SwarmPanel ----------
 
-func agentSwarmPanelStory() StorySpec {
+func agentSwarmPanelStory() Spec {
 	tabs := []string{"overview", "roster", "board"}
 	declare := func(k *Knobs) {
 		k.Enum("tab", "Tab", "overview", tabs...)
@@ -634,7 +634,7 @@ func agentSwarmPanelStory() StorySpec {
 		k.Enum("filter", "Board Agent Filter", "all", "all", "coordinator", "story-purge", "agent-suite", "verifier-4")
 		k.Bool("zh", "Chinese UI", false)
 	}
-	return StorySpec{
+	return Spec{
 		ID: "agent-team-panel", Title: "Agent Team Panel", Group: GroupAgentic, Ring: 2,
 		GoPath: "gui/components/chat.AgentTeamPanel",
 		Status: StatusReady, Summary: "Multi-agent team drawer: overview threads, roster with live pulsing state and diff stats, and a filterable message board.",

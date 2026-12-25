@@ -23,8 +23,8 @@ type storyTableRow struct {
 	Count  int
 }
 
-func stories06Data() []StorySpec {
-	return []StorySpec{
+func stories06Data() []Spec {
+	return []Spec{
 		{
 			ID: "stat-cards", Title: "Stat Cards", Group: GroupData, Ring: 2,
 			GoPath: "gui/components/charts.StatCards",
@@ -33,7 +33,7 @@ func stories06Data() []StorySpec {
 			Snippet:  "charts.StatCards(items, p)",
 			Render: func(p design.Palette, _ *Knobs, d Dataset) {
 				items := []charts.StatCardItem{
-					{Label: "Resolved Issues", Value: fmt.Sprintf("%d", FixtureCount(d)), Delta: "+18%", Tone: design.TagToneOk, Icon: "check"},
+					{Label: "Resolved Issues", Value: fmt.Sprintf("%d", fixtureCount(d)), Delta: "+18%", Tone: design.TagToneOk, Icon: "check"},
 					{Label: "Active Agents", Value: "6", Delta: "100%", Tone: design.TagToneInfo, Icon: "agent"},
 					{Label: "Avg Latency", Value: "1.4s", Delta: "-12%", Tone: design.TagToneOk, Icon: "clock"},
 					{Label: "Failed Runs", Value: "2", Delta: "+1", Tone: design.TagToneBad, Icon: "warn"},
@@ -41,7 +41,7 @@ func stories06Data() []StorySpec {
 				if d == DataWorstCase {
 					items[0].Label = FixtureTitle(d)
 					items[0].Value = "9,999,999"
-					items[1].Label = FixtureName(d)
+					items[1].Label = fixtureName(d)
 				}
 				charts.StatCards(items, p)
 			},
@@ -55,8 +55,8 @@ func stories06Data() []StorySpec {
 			Render: func(p design.Palette, _ *Knobs, d Dataset) {
 				sel := myui.NewSignal("r1")
 				rows := []storyTableRow{
-					{ID: "r1", Name: FixtureName(d), Role: "Backend", Status: "Active", Count: FixtureCount(d)},
-					{ID: "r2", Name: FixtureShortName(d), Role: "Frontend", Status: "Review", Count: 4},
+					{ID: "r1", Name: fixtureName(d), Role: "Backend", Status: "Active", Count: fixtureCount(d)},
+					{ID: "r2", Name: fixtureShortName(d), Role: "Frontend", Status: "Review", Count: 4},
 					{ID: "r3", Name: "周密", Role: "QA", Status: "Done", Count: 19},
 				}
 				myui.Box().Style(style.Width(style.Percent(100)), style.Height(180)).Children(func() {
@@ -109,7 +109,7 @@ func stories06Data() []StorySpec {
 						func(v int) int { return v },
 						func(item int, _ myui.ListRow) {
 							myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.SpaceBetween), style.PaddingX(8)).Children(func() {
-								myui.Text(fmt.Sprintf("Row #%d · %s", item, FixtureShortName(d))).Style(style.FontSize(12), style.TextColor(p.Ink))
+								myui.Text(fmt.Sprintf("Row #%d · %s", item, fixtureShortName(d))).Style(style.FontSize(12), style.TextColor(p.Ink))
 								design.CountPill(fmt.Sprintf("%d", item*3), false, p)
 							})
 						},
@@ -158,7 +158,7 @@ func stories06Data() []StorySpec {
 					{Label: "gui/pages/story", ValueLabel: "42.1k", Value: 42100, Tone: design.TagToneOk},
 					{Label: "gui/design", ValueLabel: "28.4k", Value: 28400, Tone: design.TagToneInfo},
 					{Label: "internal/server", ValueLabel: "19.7k", Value: 19700, Tone: design.TagToneWarn},
-					{Label: FixtureName(d), ValueLabel: "8.2k", Value: 8200, Tone: design.TagToneNeutral},
+					{Label: fixtureName(d), ValueLabel: "8.2k", Value: 8200, Tone: design.TagToneNeutral},
 				}
 				charts.BarListCard(charts.ChartCardOptions{
 					Title:    "Token Usage by Package",
@@ -178,7 +178,7 @@ func stories06Data() []StorySpec {
 				rings := []charts.ActivityRingItem{
 					{Label: "Story Coverage", ValueLabel: "92%", Ratio: 0.92, Color: p.Accent},
 					{Label: "Ward Checks", ValueLabel: "100%", Ratio: 1.0, Color: p.Water},
-					{Label: FixtureShortName(d) + " Reviews", ValueLabel: "64%", Ratio: 0.64, Color: p.Wheat},
+					{Label: fixtureShortName(d) + " Reviews", ValueLabel: "64%", Ratio: 0.64, Color: p.Wheat},
 				}
 				charts.ActivityRingsCard(charts.ChartCardOptions{
 					Title:    "Daily Quality Rings",
@@ -190,8 +190,8 @@ func stories06Data() []StorySpec {
 	}
 }
 
-func chartCardStory(id, title, goPath string, kind chart.ChartType, keywords []string) StorySpec {
-	return StorySpec{
+func chartCardStory(id, title, goPath string, kind chart.ChartType, keywords []string) Spec {
+	return Spec{
 		ID:       id,
 		Title:    title,
 		Group:    GroupData,
@@ -206,7 +206,7 @@ func chartCardStory(id, title, goPath string, kind chart.ChartType, keywords []s
 		},
 		Render: func(p design.Palette, k *Knobs, d Dataset) {
 			rangeSig := k.Enum("range", "Time Range", "7D", "7D", "30D", "90D")
-			spec := FixtureChartSpec(kind, d)
+			spec := fixtureChartSpec(kind, d)
 			cardTitle := title
 			if spec.Title != nil && *spec.Title != "" {
 				cardTitle = *spec.Title
@@ -215,7 +215,7 @@ func chartCardStory(id, title, goPath string, kind chart.ChartType, keywords []s
 				opts := charts.ChartCardOptions{
 					Title:       cardTitle,
 					Subtitle:    "Live telemetry · " + rangeSig.Get(),
-					Value:       fmt.Sprintf("%d", FixtureCount(d)*4),
+					Value:       fmt.Sprintf("%d", fixtureCount(d)*4),
 					Delta:       "+14.2%",
 					DeltaTone:   design.TagToneOk,
 					Height:      200,

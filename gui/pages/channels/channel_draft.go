@@ -349,7 +349,7 @@ func (pg *Page) renderChannelSearchEmptyState(s *state.App, p design.Palette, ex
 }
 
 // BuildComposerPlaceholder builds the context-aware composer placeholder showing bound repo & responder.
-func BuildComposerPlaceholder(s *state.App, tl TimelineSnapshot) string {
+func buildComposerPlaceholderImpl(s *state.App, tl TimelineSnapshot) string {
 	return buildChannelComposerPlaceholder(s, tl)
 }
 
